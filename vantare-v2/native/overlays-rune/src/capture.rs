@@ -493,6 +493,11 @@ fn prepare(
     capture.images = capture.runtime.state.capture_images();
     capture.assets.wait(&capture.images)?;
     capture.runtime.invalidate();
+    // Sin movimiento la captura es la imagen asentada: un fotograma de 0 s no avanza las
+    // entradas de Rune, y lo recién montado (p. ej. el aviso de vuelta rápida) quedaba invisible.
+    if reduced {
+        capture.runtime.settle_all();
+    }
     capture.runtime.frame(0.0);
     Ok(capture)
 }
@@ -776,6 +781,64 @@ mod tests {
                     .any(|e| e.text.as_deref() == Some("EN PAUSA"))
             );
         }
+    }
+    /// Jugador y rival de la misma clase; `best` es la mejor vuelta del jugador.
+    fn lap_photo(sequence: u64, best: f64) -> Snapshot {
+        use vantare_domain::{
+            Capability, Car, CarId, Class, ClassId, Driver, Player, Quality, SourceState,
+        };
+        let car = |id: u32, name: &str, best: f64| Car {
+            id: CarId(id),
+            number: id.to_string(),
+            driver: Driver {
+                name: name.into(),
+                ..Driver::default()
+            },
+            class: Some(Class {
+                id: ClassId(1),
+                name: "GT3".into(),
+            }),
+            laps: Quality::Reliable(4),
+            last_lap_s: Quality::Reliable(best),
+            best_lap_s: Quality::Reliable(best),
+            ..Car::default()
+        };
+        let mut snapshot = Snapshot {
+            sequence,
+            ..Snapshot::default()
+        };
+        snapshot.state.source_state = SourceState::Live;
+        snapshot.state.capabilities.lap_times = Capability::Fresh;
+        snapshot.state.player = Some(Player {
+            car: CarId(1),
+            ..Player::default()
+        });
+        snapshot.state.cars = vec![car(1, "Player", best), car(2, "Rival", 91.0)];
+        snapshot
+    }
+    #[test]
+    fn still_capture_settles_a_notice_mounted_on_its_last_photo() {
+        // Tanda del 29-nov: fotos y --at-ms en 0 ms dejaban el aviso sin pintar.
+        let design = Layout::from_json(
+            br#"{"version":1,"instances":[{"id":"qa","x":0,"y":0,"settings":{"kind":"fastest-lap"}}]}"#,
+        )
+        .unwrap();
+        let photos = [(0, lap_photo(1, 90.0)), (0, lap_photo(2, 89.5))];
+        let still = prepare(&design, &photos, 1.0, true, WALL_MS, Some(0), None).unwrap();
+        assert!(
+            still
+                .runtime
+                .elements()
+                .iter()
+                .any(|e| e.text.as_deref() == Some("1:29.500"))
+        );
+        assert!(!still.runtime.instances.is_empty(), "el aviso se pinta");
+        // Con movimiento, 0 ms sigue siendo el primer instante de la entrada.
+        let moving = prepare(&design, &photos, 1.0, false, WALL_MS, Some(0), None).unwrap();
+        assert_ne!(
+            moving.runtime.instances.len(),
+            still.runtime.instances.len()
+        );
     }
     #[test]
     fn malformed_arguments_fail_and_standings_efficiency_prepares_without_gpu() {

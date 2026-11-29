@@ -33,7 +33,8 @@ function Invoke-TandaLicenseCli {param($Image,$Arguments,$Environment)
     $Environment.ContainsKey('VANTARE_NATIVE_DATA_ROOT')){throw 'Instalación fuera de QA o sin la credencial aprobada'}
  $script:events.Add('install:qa')
  $script:qaProfiles.Add($directory)
- $rights=Join-Path $Arguments[4] 'Vantare/native/rights/nightly'
+ # Layout real del CLI: rights/nightly/<sha256('core-rights-v1')>/binding.dpapi.
+ $rights=Join-Path $Arguments[4] 'Vantare/native/rights/nightly/6babc361d329063f0cec2dec739db93d68c9865f25c8176f332006ff8a1c147f'
  $null=New-Item -ItemType Directory -Path $rights -Force
  if($script:installBehavior -eq 'rejected'){throw 'INSTALL_PARTIAL_FAKE'}
  if($script:installBehavior -eq 'valid'){Set-Content -LiteralPath (Join-Path $rights 'binding.dpapi') 'QA FALSA'}

@@ -414,6 +414,10 @@ trabajador instala la credencial y exige el binding en un perfil QA
 nuevo antes de arrancar el núcleo. Comprueba el perfil personal antes y
 después de cada ronda. El servidor elimina el material temporal antes
 de pedir apagado y conserva la autorización en el log y en la evidencia.
+Con `-SinApagado`, la medición hace lo mismo (ventana, autorización,
+licencia, copia verificada y limpieza), pero no escribe el ACK ni lanza
+`-Modo Apagar`: el PC queda encendido y la salida es
+`COMPLETADO_SIN_APAGADO`. Sin esa opción, el apagado no cambia.
 
 Para una cita limitada a paridad visual y ciclo de vida, usar el workflow
 `QA kit artifacts` de nightly. La rama `qa-kit/<sha8>` debe apuntar al SHA ya

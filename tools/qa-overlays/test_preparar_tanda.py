@@ -175,6 +175,21 @@ class InputsTests(unittest.TestCase):
         self.assertEqual(prefixes(197), [1, 3, 10, 121, 197])
         self.assertEqual(prefixes(8), list(range(1, 9)))
 
+    def test_capture_layout_names_an_instance_that_survives_companion_normalization(self):
+        # Lector Rust (ipc::layout::normalize_companions): a cada Session Alerts
+        # principal le añade «<id>-mini» y descarta la mini sin principal. Sin
+        # --instance, la tanda del 29-nov abortó con «elige una instancia».
+        plain = packaging.capture_layout({"kind": "relative"})
+        self.assertEqual([i["id"] for i in plain["instances"]], [packaging.CAPTURE_INSTANCE])
+        self.assertEqual(plain["performance"]["widgets"], {packaging.CAPTURE_INSTANCE: 15})
+        mini = {"kind": "session-alerts", "companionFor": "session-alerts-r4", "miniSize": "m", "miniLimit": 3}
+        layout = packaging.capture_layout(mini)
+        self.assertEqual([i["id"] for i in layout["instances"]], [packaging.CAPTURE_INSTANCE, "session-alerts-r4"])
+        self.assertEqual(layout["instances"][0]["settings"], mini)
+        # La mini hereda los ajustes del principal: deben ser los mismos salvo companionFor.
+        self.assertEqual(layout["instances"][1]["settings"], {"kind": "session-alerts", "miniSize": "m", "miniLimit": 3})
+        self.assertEqual(len(packaging.capture_layout({"kind": "session-alerts"})["instances"]), 1)
+
     def test_only_supported_looks_are_claimed(self):
         self.assertEqual(looks("radar"), ("funcional",))
         self.assertEqual(looks("session-alerts"), ("funcional",))
@@ -229,6 +244,13 @@ class InputsTests(unittest.TestCase):
                 if case["kind"] in {"relative", "standings", "fuel-strategy", "delta"}:
                     self.assertEqual(layout["instances"][0]["settings"]["contentVersion"], 1)
                 self.assertEqual(case["effective_host_hz"], 0 if case["kind"] == "racing-flags" else 15)
+            for case in manifest["captures"]:
+                layout = json.loads((root / "output" / case["layout"]).read_text(encoding="utf-8"))
+                ids = [instance["id"] for instance in layout["instances"]]
+                self.assertEqual(case["instance"], "qa")
+                self.assertEqual(ids[0], case["instance"])
+                settings = layout["instances"][0]["settings"]
+                self.assertEqual(ids[1:], [settings["companionFor"]] if "companionFor" in settings else [])
             self.assertFalse(manifest["production_rights_configured"])
             self.assertTrue(any(case["source_catalog_entry"] == "many-slots" for case in manifest["captures"]))
             self.assertFalse(any(case["kind"] == "radar" and case["look"] == "eficiencia" for case in manifest["captures"]))

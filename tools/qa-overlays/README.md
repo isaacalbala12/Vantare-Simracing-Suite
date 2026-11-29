@@ -435,7 +435,10 @@ las condiciones de apagado. El modo completo mantiene la comprobación Machine.
 
 Rune despacha `--capture-scene` antes de entrar en el host; GPUI despacha
 `--capture-batch` antes de abrir el feed de derechos. Ambos leen entradas
-guardadas. Los cuatro tests de ciclo de vida arrancan un launcher real con
+guardadas. Cada captura del manifiesto nombra su `instance` y la tanda la pasa
+siempre a Rune con `--instance`: el lector de layouts añade a Session Alerts la
+compañera `<id>-mini` y descarta una mini sin principal, así que el layout de
+una mini incluye también su principal (mismos ajustes, sin `companionFor`). Los cuatro tests de ciclo de vida arrancan un launcher real con
 `--overlays-bin` y un núcleo sintético propio de los tests. La tanda visual
 invoca los mismos cuatro escenarios vía `lifecycle.exe rune-lifecycle
 <eof|restart|exit-zero|single>`, como hace el wrapper ignorado. El ensayo de

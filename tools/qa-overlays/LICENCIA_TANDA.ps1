@@ -88,6 +88,27 @@ function New-TandaSignedCredential([string]$Image,[string]$Fingerprint,[string]$
  }
  $transfer
 }
+# Layout real del binding, el mismo que lee el núcleo QA con VANTARE_NATIVE_DATA_ROOT=<native>:
+# - vantare-qa-license install-credential abre <qa-root>/Vantare/native/rights/nightly (cli.rs, install_binding);
+# - el núcleo resuelve Root::rights()/<canal> = <root>/Vantare/native/rights/nightly (ipc/paths.rs, rights/owner.rs; CI QA usa canal nightly);
+# - rights::Owner usa Store::open(root,'core-rights-v1'), que crea el subdirectorio <sha256 hex del contexto>
+#   y guarda '<nombre>.dpapi' en Windows (services/storage.rs). test_contrato_licencia.py falla si cambia.
+$script:TandaRightsContext='core-rights-v1'
+function Get-TandaQaBindingPath([string]$NativeRoot){
+ $namespace=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($script:TandaRightsContext))).ToLowerInvariant()
+ Join-Path $NativeRoot "Vantare/native/rights/nightly/$namespace/binding.dpapi"
+}
+function Assert-TandaQaBinding([string]$NativeRoot){
+ $binding=Get-TandaQaBindingPath $NativeRoot
+ Assert-TandaLicensePath $binding
+ $rights=Join-Path $NativeRoot 'Vantare/native/rights/nightly'
+ $found=@(if(Test-Path -LiteralPath $rights -PathType Container){Get-ChildItem -LiteralPath $rights -Recurse -Force -Filter 'binding.dpapi'})
+ if(-not(Test-Path -LiteralPath $binding -PathType Leaf) -or (Get-Item -LiteralPath $binding).Length -le 0 -or
+    $found.Count -ne 1 -or [IO.Path]::GetFullPath($found[0].FullName) -ine [IO.Path]::GetFullPath($binding)){
+  throw 'QA_BINDING_MISSING: no arrancar el núcleo sin binding en el perfil QA'
+ }
+ $binding
+}
 function Install-TandaQaCredential([string]$Image,[string]$Credential,[string]$Registry,[string]$ApprovedKeyId,[string]$Directory){
  Assert-TandaApprovedRegistry $Registry $ApprovedKeyId
  Assert-TandaTransferKey $Credential $ApprovedKeyId
@@ -100,11 +121,7 @@ function Install-TandaQaCredential([string]$Image,[string]$Credential,[string]$R
  $null=Invoke-TandaLicenseCli $Image @('install-credential','--credential',$Credential,'--qa-root',$native) @{
   VANTARE_LICENSE_PUBLIC_KEYS=$Registry
  }
- $binding=Join-Path $native 'Vantare/native/rights/nightly/binding.dpapi'
- Assert-TandaLicensePath $binding
- if(-not(Test-Path -LiteralPath $binding -PathType Leaf) -or (Get-Item -LiteralPath $binding).Length -le 0){
-  throw 'QA_BINDING_MISSING: no arrancar el núcleo sin binding en el perfil QA'
- }
+ $null=Assert-TandaQaBinding $native
  $local=Join-Path $Directory 'local'
  $roaming=Join-Path $Directory 'roaming'
  $null=New-Item -ItemType Directory -Path $local,$roaming

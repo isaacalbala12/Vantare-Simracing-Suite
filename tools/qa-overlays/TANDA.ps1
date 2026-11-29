@@ -509,6 +509,8 @@ function Assert-TandaPolicy($Policy){
  $until=$Policy.grace_until_ms ?? $Policy.signed_until_ms
  if($null -ne $until -and $now -ge $until){throw 'Derechos caducados; no renovar ni simular acceso'}
 }
+# Contrato de ipc::services_protocol (VERSION y Reply::License); test_contrato_licencia.py falla si cambia.
+$script:TandaServicesVersion=21
 function Read-TandaPolicy([string]$Root,[string]$PhotoPipe,[string]$Log){
  # Binario REAL de Services, misma base. ÚNICA operación LicenseStatus/Read.
  # No login, renew, mutación, credenciales copiadas ni identidades simuladas.
@@ -535,10 +537,10 @@ function Read-TandaPolicy([string]$Root,[string]$PhotoPipe,[string]$Log){
   # Nonce efímero solo en memoria. Nunca entra en logs, CLI o evidencia.
   $pipe=[IO.Pipes.NamedPipeClientStream]::new('.',$name,[IO.Pipes.PipeDirection]::InOut,[IO.Pipes.PipeOptions]::Asynchronous)
   $pipe.Connect(5000)
-  Write-TandaFrame $pipe @{version=20;sequence=1;nonce=$nonce;command=@{command='LicenseStatus'}}
+  Write-TandaFrame $pipe @{version=$script:TandaServicesVersion;sequence=1;nonce=$nonce;command=@{command='LicenseStatus'}}
   $response=Read-TandaFrame $pipe
   $nonce=$null
-  if($response.version -ne 20 -or $response.sequence -ne 1 -or $response.reply.result -ne 'License'){throw 'Respuesta de Services incompatible; no degradar a lectura de archivos'}
+  if($response.version -ne $script:TandaServicesVersion -or $response.sequence -ne 1 -or $response.reply.result -cne 'License'){throw 'Respuesta de Services incompatible; no degradar a lectura de archivos'}
   $policy=$response.reply.policy
   Write-TandaJson (Convert-TandaPolicyEvidence $policy) $Log
   Assert-TandaPolicy $policy

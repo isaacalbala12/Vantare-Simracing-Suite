@@ -116,10 +116,10 @@ $rejected=$false
 try {$null=Read-TandaPngSize $png} catch {$rejected=$true}
 if(-not $rejected){throw 'Salida no PNG aceptada'}
 $stream=[IO.MemoryStream]::new()
-Write-TandaFrame $stream @{version=20;sequence=1;command=@{command='LicenseStatus'}}
+Write-TandaFrame $stream @{version=$script:TandaServicesVersion;sequence=1;command=@{command='LicenseStatus'}}
 $stream.Position=0
 $frame=Read-TandaFrame $stream
-if($frame.command.command -ne 'LicenseStatus' -or $frame.version -ne 20){throw 'Frame Services no preserva el contrato existente'}
+if($frame.command.command -ne 'LicenseStatus' -or $frame.version -ne $script:TandaServicesVersion){throw 'Frame Services no preserva el contrato existente'}
 $stream.Dispose()
 $policy=@{version=7;revision=1;state=@{kind='active'};catalog='pro';checked_at_ms=[DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds();signed_until_ms=$null;grace_until_ms=$null}
 Assert-TandaPolicy $policy

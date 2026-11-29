@@ -21,7 +21,7 @@ $temp=Join-Path ([IO.Path]::GetTempPath()) ('vantare-license-flow-'+[guid]::NewG
 $null=New-Item -ItemType Directory -Path $temp
 try {
 $script:fingerprint='a'*64
-$script:bindings=$true
+$script:bindings='real'
 $script:commands=[Collections.Generic.List[string]]::new()
 $script:qaRoot=Join-Path $temp 'qa-core/native'
 $registry='qa-aabbccdd:'+('A'*43)
@@ -55,10 +55,19 @@ function Invoke-TandaLicenseCli {
     $Environment.VANTARE_LICENSE_PUBLIC_KEYS -cne $registry -or $Environment.ContainsKey('VANTARE_NATIVE_DATA_ROOT')){
   throw 'La instalación no recibió exclusivamente la credencial firmada y el registro público'
  }
- if($script:bindings){
-  $rights=Join-Path $script:qaRoot 'Vantare/native/rights/nightly'
+ # Layout real del CLI: rights/nightly/<sha256('core-rights-v1')>/binding.dpapi (+ owner.lock).
+ $rights=Join-Path $script:qaRoot 'Vantare/native/rights/nightly'
+ $namespace=Join-Path $rights '6babc361d329063f0cec2dec739db93d68c9865f25c8176f332006ff8a1c147f'
+ if($script:bindings -ceq 'real'){
+  $null=New-Item -ItemType Directory -Path $namespace -Force
+  Set-Content -LiteralPath (Join-Path $namespace 'owner.lock') ''
+  Set-Content -LiteralPath (Join-Path $namespace 'binding.dpapi') 'FAKE QA BINDING'
+ }elseif($script:bindings -ceq 'antiguo'){
   $null=New-Item -ItemType Directory -Path $rights -Force
   Set-Content -LiteralPath (Join-Path $rights 'binding.dpapi') 'FAKE QA BINDING'
+ }elseif($script:bindings -ceq 'vacio'){
+  $null=New-Item -ItemType Directory -Path $namespace -Force
+  Set-Content -LiteralPath (Join-Path $namespace 'binding.dpapi') '' -NoNewline
  }
 }
 
@@ -67,12 +76,18 @@ $envQa=Install-TandaQaCredential 'fake-cli.exe' $cred $registry 'qa-aabbccdd' (J
 if($envQa.VANTARE_NATIVE_DATA_ROOT -cne $script:qaRoot -or $envQa.LOCALAPPDATA -eq $env:LOCALAPPDATA -or $envQa.APPDATA -eq $env:APPDATA -or ($script:commands -join ',') -cne 'fingerprint,install-credential'){
  throw 'Entorno QA o secuencia incorrectos'
 }
-$script:bindings=$false
-$script:qaRoot=Join-Path $temp 'missing/native'
-$rejected=$false
-try{ $null=Install-TandaQaCredential 'fake-cli.exe' $cred $registry 'qa-aabbccdd' (Join-Path $temp 'missing') }
-catch{ $rejected=$_.Exception.Message -like 'QA_BINDING_MISSING*' }
-if(-not $rejected){throw 'El éxito del CLI sin binding QA habilitó la ronda'}
+if((Get-TandaQaBindingPath $script:qaRoot) -cne (Join-Path $script:qaRoot 'Vantare/native/rights/nightly/6babc361d329063f0cec2dec739db93d68c9865f25c8176f332006ff8a1c147f/binding.dpapi')){
+ throw 'Ruta del binding distinta del almacén real del núcleo'
+}
+# Sin binding, con el layout antiguo (binding directo en nightly) o vacío: nunca arrancar el núcleo.
+foreach($layout in 'ninguno','antiguo','vacio'){
+ $script:bindings=$layout
+ $script:qaRoot=Join-Path $temp "missing-$layout/native"
+ $rejected=$false
+ try{ $null=Install-TandaQaCredential 'fake-cli.exe' $cred $registry 'qa-aabbccdd' (Join-Path $temp "missing-$layout") }
+ catch{ $rejected=$_.Exception.Message -like 'QA_BINDING_MISSING*' }
+ if(-not $rejected){throw "El CLI con binding '$layout' habilitó la ronda"}
+}
 $script:commands.Clear()
 $rejected=$false
 try{ $null=Install-TandaQaCredential 'fake-cli.exe' $cred $registry 'qa-eeff0011' (Join-Path $temp 'other') }

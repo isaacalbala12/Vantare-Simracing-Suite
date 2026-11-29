@@ -239,8 +239,9 @@ TSV: una fila `t_ms<TAB>ruta.json`; las rutas relativas parten de su directorio.
 Tiempos enteros no decrecientes, empates en orden de archivo; cada foto llega
 una vez a update aunque `sequence` se repita o retroceda. `--at-ms` no puede
 preceder la última foto y por defecto vale su instante. El reloj es virtual,
-incluye animate/schedule/Runtime y no usa settle_all. `--motion false` es el
-valor por defecto; `--motion true` muestrea el movimiento en el instante pedido.
+incluye animate/schedule/Runtime. Con `--motion false` (valor por defecto) la
+imagen se asienta con settle_all antes del último fotograma; `--motion true`
+muestrea el movimiento en el instante pedido, sin asentar.
 `--wall-ms` fija solo Avisos antes del primer update; su valor por defecto es
 1767225600000 (2026-01-01T00:00:00Z), nunca la hora de la máquina.
 

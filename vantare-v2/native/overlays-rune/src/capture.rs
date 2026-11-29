@@ -493,8 +493,7 @@ fn prepare(
     capture.images = capture.runtime.state.capture_images();
     capture.assets.wait(&capture.images)?;
     capture.runtime.invalidate();
-    // Sin movimiento la captura es la imagen asentada: un fotograma de 0 s no avanza las
-    // entradas de Rune, y lo recién montado (p. ej. el aviso de vuelta rápida) quedaba invisible.
+    // Sin movimiento la imagen es la asentada: un fotograma de 0 s no hace entrar lo recién montado.
     if reduced {
         capture.runtime.settle_all();
     }
@@ -835,10 +834,7 @@ mod tests {
         assert!(!still.runtime.instances.is_empty(), "el aviso se pinta");
         // Con movimiento, 0 ms sigue siendo el primer instante de la entrada.
         let moving = prepare(&design, &photos, 1.0, false, WALL_MS, Some(0), None).unwrap();
-        assert_ne!(
-            moving.runtime.instances.len(),
-            still.runtime.instances.len()
-        );
+        assert!(moving.runtime.instances.is_empty());
     }
     #[test]
     fn malformed_arguments_fail_and_standings_efficiency_prepares_without_gpu() {

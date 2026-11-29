@@ -30,9 +30,10 @@ pub fn color(rgb: u32, alpha: f32) -> Color {
     }
 }
 
-pub fn font(size: f32, weight: u16, tracking_em: f32) -> TextStyle {
-    // Las instancias estáticas tienen familia propia y peso interno 400.
-    let family = match weight {
+/// Familia de la instancia estática de Inter para `weight`: cada archivo tiene
+/// familia propia («Inter W700») y peso interno 400.
+pub fn inter_family(weight: u16) -> &'static str {
+    match weight {
         500 => "Inter W500",
         600 => "Inter W600",
         650 => "Inter W650",
@@ -40,9 +41,12 @@ pub fn font(size: f32, weight: u16, tracking_em: f32) -> TextStyle {
         750 => "Inter W750",
         800 => "Inter W800",
         _ => "Inter W400",
-    };
+    }
+}
+
+pub fn font(size: f32, weight: u16, tracking_em: f32) -> TextStyle {
     TextStyle {
-        family: Family::Named(family),
+        family: Family::Named(inter_family(weight)),
         tracking: tracking_em * size,
         features: "'tnum' 1, 'kern' 1",
         line_height: (size * 1984.0 / 2048.0).round() + (size * 494.0 / 2048.0).round(),

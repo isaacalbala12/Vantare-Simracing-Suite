@@ -81,6 +81,17 @@ def boxes(mask: np.ndarray, merge: int, min_area: int) -> list[dict[str, int]]:
     return sorted(result, key=lambda box: -box["pixels"])
 
 
+def json_default(value: object) -> object:
+    """Serializa escalares numpy (int64 de las cajas, etc.) como tipos nativos."""
+    if isinstance(value, np.bool_):
+        return bool(value)
+    if isinstance(value, np.integer):
+        return int(value)
+    if isinstance(value, np.floating):
+        return float(value)
+    raise TypeError(f"Object of type {type(value).__name__} is not JSON serializable")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("candidate", type=Path)
@@ -102,7 +113,7 @@ def main() -> int:
     reference = load_premultiplied(args.reference)
     if candidate.shape != reference.shape:
         message = {"error": "size mismatch", "candidate": [candidate.shape[1], candidate.shape[0]], "reference": [reference.shape[1], reference.shape[0]]}
-        print(json.dumps(message) if args.json else f"size mismatch: candidate {message['candidate']} vs reference {message['reference']}", file=sys.stderr)
+        print(json.dumps(message, default=json_default) if args.json else f"size mismatch: candidate {message['candidate']} vs reference {message['reference']}", file=sys.stderr)
         return 2
 
     delta = np.abs(candidate - reference).max(axis=2)
@@ -133,7 +144,7 @@ def main() -> int:
         "masks": [list(mask) for mask in args.mask], "diff_png": str(args.out) if args.out else None,
     }
     if args.json:
-        print(json.dumps(report, indent=2))
+        print(json.dumps(report, indent=2, default=json_default))
     else:
         print(f"{changed}/{total} px distintos ({percent:.4f} %), umbral por canal {args.threshold}, delta máx {report['max_channel_delta']}")
         for box in found[:20]:

@@ -23,8 +23,20 @@ Write-TandaJson @(@{version=11;state=@{}}) (Join-Path $root 'inputs/case/scene.j
 Set-Content (Join-Path $root 'inputs/case/photos.tsv') "0`tphoto.json" -Encoding utf8
 Write-TandaJson @{version=1;instances=@(@{id='qa';x=0;y=0;settings=@{kind='relative';designSystem='vantare'}})} (Join-Path $root 'inputs/case/layout.json')
 $files=@(Get-ChildItem $root -File -Recurse|ForEach-Object {@{path=[IO.Path]::GetRelativePath($root,$_.FullName);sha256=(Get-FileHash $_.FullName).Hash}})
-$case=@{id='relative-vantare';kind='relative';layout='inputs/case/layout.json';settings='inputs/case/settings.json';scene='inputs/case/scene.json';sequence='inputs/case/photos.tsv';at_ms=0;scale=1;motion=$false;wall_ms=1767225600000}
+$case=@{id='relative-vantare';kind='relative';layout='inputs/case/layout.json';instance='qa';settings='inputs/case/settings.json';scene='inputs/case/scene.json';sequence='inputs/case/photos.tsv';at_ms=0;scale=1;motion=$false;wall_ms=1767225600000}
 $manifest=@{schema=1;source_sha=('a'*40);production_rights_configured=$true;presentmon=@{version='2.6.0';repository='GameTechDev/PresentMon'};captures=@($case);measurements=@(@{id='relative-replay-gpui';motor='gpui';state='replay';layout='inputs/case/settings.json'}) ;files=$files}
+Write-TandaJson $manifest (Join-Path $root 'manifiesto.json')
+$null=Assert-TandaInputs $root
+# Sin instancia o con una que no está en el layout, Rune fallaría a mitad de tanda.
+foreach($instance in @($null,'otra','QA')){
+ $broken=$manifest.Clone();$brokenCase=$case.Clone()
+ if($null -eq $instance){$brokenCase.Remove('instance')}else{$brokenCase.instance=$instance}
+ $broken.captures=@($brokenCase)
+ Write-TandaJson $broken (Join-Path $root 'manifiesto.json')
+ $reject=$false
+ try{$null=Assert-TandaInputs $root}catch{$reject=$_.Exception.Message -like 'Instancia de captura*'}
+ if(-not $reject){throw "Instancia de captura inválida aceptada: $instance"}
+}
 Write-TandaJson $manifest (Join-Path $root 'manifiesto.json')
 $null=Assert-TandaInputs $root
 
@@ -150,6 +162,10 @@ function Invoke-TandaProcess {param($Image,$Arguments,$Log,$Timeout=120,[switch]
   foreach($key in @('VANTARE_NATIVE_DATA_ROOT','LOCALAPPDATA','APPDATA')){if(-not $Environment[$key] -or $Environment[$key] -notlike '*capture-data*'){throw 'Captura fuera de QA aislado'}}
  }
  $script:events.Add('process:'+([IO.Path]::GetFileName($Image)))
+ if($Arguments[0] -eq '--capture-scene'){
+  $at=[array]::IndexOf([string[]]$Arguments,'--instance')
+  if($at -lt 0 -or $Arguments[$at+1] -cne 'qa'){throw 'Rune sin --instance del manifiesto'}
+ }
  if($Arguments[0] -eq '--capture-batch'){
   if(-not (Get-Content -LiteralPath $Arguments[1] -Raw).TrimStart().StartsWith('[')){throw 'GPUI recibió objeto en vez de array de Request'}
  }

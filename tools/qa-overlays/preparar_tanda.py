@@ -113,6 +113,23 @@ def write_json(path, value):
     Path(path).write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
+# Instancia que captura Rune. El lector de layouts normaliza Session Alerts:
+# añade la compañera «<id>-mini» a cada principal y descarta una mini cuyo
+# principal no existe. Por eso el lanzador siempre nombra la instancia.
+CAPTURE_INSTANCE = "qa"
+
+
+def capture_layout(settings):
+    instances = [{"id": CAPTURE_INSTANCE, "x": 0, "y": 0, "settings": settings}]
+    parent = settings.get("companionFor") if settings.get("kind") == "session-alerts" else None
+    if parent:
+        # La mini copia los ajustes de su principal al normalizar: el principal
+        # lleva los mismos ajustes (sin companionFor) para no perder miniSize/miniLimit.
+        main = {key: value for key, value in settings.items() if key != "companionFor"}
+        instances.append({"id": parent, "x": 0, "y": 0, "settings": main})
+    return {"version": 1, "performance": {"level": "balanced", "widgets": {CAPTURE_INSTANCE: 15}}, "instances": instances}
+
+
 def photos(value):
     if isinstance(value, list):
         result = value
@@ -374,10 +391,10 @@ def prepare(repo, output, binary_directory, presentmon=None, corpus=None, invent
                 settings_name = f"{directory}/{tag}.settings.json"
                 layout_name = f"{directory}/{tag}.layout.json"
                 write_json(output / settings_name, settings)
-                write_json(output / layout_name, {"version": 1, "performance": {"level": "balanced", "widgets": {"qa": 15}}, "instances": [{"id": "qa", "x": 0, "y": 0, "settings": settings}]})
+                write_json(output / layout_name, capture_layout(settings))
                 for count in counts:
                     manifest["captures"].append({"id": f"{kind}-{spec['name']}-{tag}-p{count}", "kind": kind,
-                        "look": look, "tone": tone, "content_model": "catalog defaults preserved" if "catalog" in spec else "current defaults", "settings": settings_name, "layout": layout_name,
+                        "look": look, "tone": tone, "content_model": "catalog defaults preserved" if "catalog" in spec else "current defaults", "settings": settings_name, "layout": layout_name, "instance": CAPTURE_INSTANCE,
                         "scene": f"{directory}/scene-p{count}.json", "sequence": f"{directory}/photos-p{count}.tsv", "scale": 1,
                         "at_ms": 0, "motion": False, "wall_ms": values[0]["epoch"] if kind == "session-alerts" else 1767225600000,
                         "expected_size_hint": spec.get("size_hint"), "size_contract": "natural size_for(snapshot); compare actual PNG dimensions",

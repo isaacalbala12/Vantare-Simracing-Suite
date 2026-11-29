@@ -483,6 +483,40 @@ describe("SettingsState through createMockHost and a real MessageChannel", () =>
       String(view.profiles.length + 1),
     );
   });
+  // Issue 2649: el «hay más» de los perfiles de la barra lateral avisa arriba y
+  // abajo, cada uno solo mientras queda algo que desplazar hacia ese lado.
+  // jsdom no tiene layout: la lista mide lo que se le fija aquí (sin reloj).
+  it("marks the rail profile cues above and below from the list scroll", async () => {
+    const hook = mount("launcher-ready", <Shell />);
+    await loaded(hook);
+    await screen.findAllByRole("button", { name: /^Lanzar perfil/ });
+    const section = document.querySelector<HTMLElement>(".v-sidebar-profiles");
+    const list = document.querySelector<HTMLElement>(".v-sidebar-profile-list");
+    if (!section || !list) throw new Error("Missing rail profiles");
+    const box = { scrollTop: 0, scrollHeight: 86, clientHeight: 59 };
+    for (const key of Object.keys(box) as (keyof typeof box)[])
+      Object.defineProperty(list, key, {
+        configurable: true,
+        get: () => box[key],
+      });
+    const at = (scrollTop: number, scrollHeight = 86) => {
+      box.scrollTop = scrollTop;
+      box.scrollHeight = scrollHeight;
+      act(() => {
+        list.dispatchEvent(new Event("scroll"));
+      });
+      return [section.dataset.moreAbove ?? null, section.dataset.more ?? null];
+    };
+    // 1280×720: 27 px por desplazar (dos perfiles de 42 px en 59 px).
+    expect(at(0)).toEqual([null, "true"]);
+    expect(at(14)).toEqual(["true", "true"]);
+    expect(at(27)).toEqual(["true", null]);
+    // Restos de redondeo (≤ 1 px) no encienden ningún aviso.
+    expect(at(1)).toEqual([null, "true"]);
+    expect(at(26)).toEqual(["true", null]);
+    // Todo cabe: ningún aviso.
+    expect(at(0, 59)).toEqual([null, null]);
+  });
   it.each([
     "noSteps",
     "noResident",

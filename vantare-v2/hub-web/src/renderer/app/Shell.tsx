@@ -68,18 +68,25 @@ export function Shell() {
   );
 }
 /**
- * «Hay más» cue for the sidebar profile list: true while the list can still
- * scroll down. Reads layout only after paint, so the list is measured once it
- * has its rows.
+ * «Hay más» cues for the sidebar profile list: `below` while the list can
+ * still scroll down, `above` once it has scrolled away from the top (issue 2649).
+ * Reads layout only after paint, so the list is measured once it has its rows.
  */
-function useMoreBelow() {
+function useMoreProfiles() {
   const ref = useRef<HTMLDivElement>(null);
-  const [more, setMore] = useState(false);
+  const [more, setMore] = useState({ above: false, below: false });
   useEffect(() => {
     const node = ref.current;
     if (!node) return;
-    const update = () =>
-      setMore(node.scrollHeight - node.scrollTop - node.clientHeight > 1);
+    const update = () => {
+      const above = node.scrollTop > 1;
+      const below = node.scrollHeight - node.scrollTop - node.clientHeight > 1;
+      setMore((current) =>
+        current.above === above && current.below === below
+          ? current
+          : { above, below },
+      );
+    };
     update();
     node.addEventListener("scroll", update, { passive: true });
     // jsdom (unit tests) has no ResizeObserver; the web QA and the app do.
@@ -100,7 +107,7 @@ function useMoreBelow() {
 }
 function ShellContent() {
   const zoomLimit = useWindowZoomLimit();
-  const [profileList, moreProfiles] = useMoreBelow();
+  const [profileList, moreProfiles] = useMoreProfiles();
   const host = useHost();
   const query = useQueryClient();
   const settings = useSettings();
@@ -555,7 +562,8 @@ function ShellContent() {
               <section
                 className="v-sidebar-profiles"
                 aria-label={shellText.profiles}
-                data-more={moreProfiles ? "true" : undefined}
+                data-more={moreProfiles.below ? "true" : undefined}
+                data-more-above={moreProfiles.above ? "true" : undefined}
               >
                 <div className="v-nav-heading">
                   <TrackedCaps>{shellText.profiles}</TrackedCaps>

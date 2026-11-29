@@ -750,7 +750,12 @@
   border-inline-start-color: var(--ok);
 }
 .strategy-certificate[data-tone="ok"] > .strategy-icon {
-  color: var(--ok);
+  /* Issue 2761: el verde puro da 1,76:1 sobre el panel claro. En claro, la
+     mezcla de E5h (strategyAmounts.css) llega a 4,5:1; el oscuro no cambia. */
+  color: light-dark(
+    color-mix(in srgb, var(--ok) 55%, var(--text-1)),
+    var(--ok)
+  );
 }
 .strategy-certificate[data-tone="warn"] {
   border-inline-start-color: var(--warn);

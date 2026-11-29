@@ -829,6 +829,11 @@ textarea.v-input:read-only {
   overflow-x: auto;
   /* Allow for fractional scrollWidth rounding when focusing the last tab. */
   padding-inline-end: 1px;
+  /* Issue 2897: la lista es el offsetParent de sus pestañas. Base UI coloca la
+     pestaña elegida al montar sumando offsetLeft hasta la lista; sin esto suma
+     también la distancia de la lista a la ventana y, con la barra lateral
+     abierta, desplaza la lista 23 px y esconde «Cuenta». */
+  position: relative;
 }
 .v-section-tab {
   position: relative;

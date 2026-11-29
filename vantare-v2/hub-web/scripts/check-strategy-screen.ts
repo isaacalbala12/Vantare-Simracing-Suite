@@ -457,6 +457,66 @@ async function checkTimeline(page: Page, scene: string) {
   assert(drawn.stops.every(Boolean), `stop outside the timeline: ${scene}`);
 }
 
+// #2761: the green ✓ of «Comprobado» carries meaning, so it needs 3:1 against
+// the panel it sits on (WCAG 1.4.11). The pure `--ok` gave 1.76:1 in light;
+// light uses the E5h mix and dark keeps the pure `--ok`. The colours are
+// composited on a canvas, as the browser paints them (the panel is translucent).
+async function provenIconContrast(page: Page, scheme: Scheme, name: string) {
+  const measured = await page
+    .locator(".strategy-certificate[data-tone=ok]")
+    .evaluate((certificate) => {
+      const icon = certificate.querySelector(".strategy-icon");
+      if (!icon) throw new Error("certificate without icon");
+      const canvas = document.createElement("canvas");
+      canvas.width = 1;
+      canvas.height = 1;
+      const context = canvas.getContext("2d", { willReadFrequently: true });
+      if (!context) throw new Error("no canvas");
+      const layers: string[] = [];
+      for (
+        let node: Element | null = certificate;
+        node;
+        node = node.parentElement
+      )
+        layers.unshift(getComputedStyle(node).backgroundColor);
+      context.fillStyle = "white";
+      context.fillRect(0, 0, 1, 1);
+      for (const layer of layers) {
+        context.fillStyle = layer;
+        context.fillRect(0, 0, 1, 1);
+      }
+      const background = [...context.getImageData(0, 0, 1, 1).data.slice(0, 3)];
+      const colour = getComputedStyle(icon).color;
+      context.fillStyle = colour;
+      context.fillRect(0, 0, 1, 1);
+      const foreground = [...context.getImageData(0, 0, 1, 1).data.slice(0, 3)];
+      const ok = getComputedStyle(certificate).getPropertyValue("--ok").trim();
+      context.fillStyle = ok;
+      context.fillRect(0, 0, 1, 1);
+      const pure = [...context.getImageData(0, 0, 1, 1).data.slice(0, 3)];
+      const luminance = (rgb: number[]) => {
+        const [r, g, b] = rgb.map((value) => {
+          const c = value / 255;
+          return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+        });
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      };
+      const [high, low] = [luminance(foreground), luminance(background)].sort(
+        (a, b) => b - a,
+      );
+      return {
+        ratio: (high + 0.05) / (low + 0.05),
+        pure: foreground.every((value, index) => value === pure[index]),
+      };
+    });
+  assert.ok(
+    measured.ratio >= 3,
+    `${name}: «Comprobado» ✓ contrast ${measured.ratio.toFixed(2)}:1 (min 3:1)`,
+  );
+  // dark is unchanged: the pure `--ok`; light is the mix
+  assert.equal(measured.pure, scheme === "dark", `${name}: ✓ colour`);
+}
+
 // Every state of the plan tab, one scene each. A calculation is started from
 // the tab where the scene needs it, as a person would.
 async function planStates(
@@ -529,6 +589,7 @@ async function planStates(
   await ready("plannedFuji");
   await visible(page.getByRole("heading", { name: "Plan calculado" }));
   await summaryOnly("plan-ok");
+  await provenIconContrast(page, scheme, `plan-ok ${scheme} ${width}`);
   await checkTimeline(page, "plan-ok");
   assert.equal(
     await page

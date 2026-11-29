@@ -452,3 +452,98 @@ describe("tolerancia del recorte con zoom fraccionario", () => {
     expect(clippedNames()).toContain("General");
   });
 });
+
+// Issue 2897. Al montar, Base UI (CompositeRoot → scrollIntoViewIfNeeded) lleva
+// la pestaña elegida a la vista sumando `offsetLeft` por la cadena de
+// `offsetParent` hasta la lista. Si la lista no es el `offsetParent` de sus
+// pestañas (sin `position`), la suma incluye también la distancia de la lista
+// al borde de la ventana: con la barra lateral abierta, General «se sale» por
+// la derecha, la lista se desplaza 23 px en Chromium y «Cuenta» queda oculta.
+// Aquí se simula esa cadena: el `offsetParent` sale de la cascada real de
+// ui.css (`position` de la lista), no del código del componente.
+describe("al montar con la barra lateral abierta (issue 2897)", () => {
+  // Borde izquierdo de la lista en Chromium a 1280×900 con la barra abierta.
+  const LIST_LEFT = 395;
+  const positioned = (list: Element) =>
+    (cascade.value(list, "position", { width: 1280, height: 900 }) ??
+      "static") !== "static";
+  beforeEach(() => {
+    const isTab = (node: Element) =>
+      node.matches(".v-section-tab-list [role=tab]");
+    const titlebar = () => document.querySelector(".v-titlebar");
+    vi.spyOn(HTMLElement.prototype, "offsetParent", "get").mockImplementation(
+      function (this: HTMLElement) {
+        if (isTab(this))
+          return positioned(row.list()) ? row.list() : titlebar();
+        if (this.matches(".v-section-tab-list")) return titlebar();
+        return null;
+      },
+    );
+    vi.spyOn(HTMLElement.prototype, "offsetLeft", "get").mockImplementation(
+      function (this: HTMLElement) {
+        if (this.matches(".v-section-tab-list")) return LIST_LEFT;
+        if (!isTab(this)) return 0;
+        const index = [...row.list().querySelectorAll("[role=tab]")].indexOf(
+          this,
+        );
+        const left = row.offsets()[index] ?? 0;
+        return positioned(row.list()) ? left : LIST_LEFT + left - row.scroll;
+      },
+    );
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(
+      function (this: HTMLElement) {
+        return this.getBoundingClientRect().width;
+      },
+    );
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(
+      function (this: HTMLElement) {
+        return this.matches(".v-section-tab-list") ? row.listWidth() : 0;
+      },
+    );
+    vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockImplementation(
+      function (this: HTMLElement) {
+        return this.matches(".v-section-tab-list") ? row.content() : 0;
+      },
+    );
+    vi.spyOn(HTMLElement.prototype, "scrollLeft", "get").mockImplementation(
+      function (this: HTMLElement) {
+        return this.matches(".v-section-tab-list") ? row.scroll : 0;
+      },
+    );
+    Element.prototype.scrollTo = vi.fn(function (
+      this: Element,
+      options?: ScrollToOptions | number,
+    ) {
+      if (!this.matches(".v-section-tab-list")) return;
+      const left = typeof options === "number" ? options : options?.left;
+      if (left === undefined) return;
+      row.scroll = Math.max(0, Math.min(left, row.content() - row.listWidth()));
+      this.dispatchEvent(new Event("scroll"));
+    }) as typeof Element.prototype.scrollTo;
+  });
+  afterEach(() => {
+    // biome-ignore lint/suspicious/noExplicitAny: jsdom no define scrollTo en Element.
+    delete (Element.prototype as any).scrollTo;
+  });
+
+  it("la lista es el offsetParent de sus pestañas", () => {
+    row.slot = SLOT["1280 con la barra lateral abierta"];
+    mount({ initial: "general" });
+    expect(positioned(row.list())).toBe(true);
+  });
+
+  it("General elegida: la lista no se desplaza y «Cuenta» se ve", () => {
+    row.slot = SLOT["1280 con la barra lateral abierta"];
+    mount({ initial: "general" });
+    expect(row.scroll).toBe(0);
+    expect(visibleNames()[0]).toBe("Cuenta");
+    expect(clippedNames()).not.toContain("Cuenta");
+  });
+
+  it("Diagnóstico elegida al montar: sí se desplaza hasta ella", () => {
+    row.slot = SLOT["1280 con la barra lateral abierta"];
+    mount({ initial: "diagnostics" });
+    expect(row.scroll).toBeGreaterThan(0);
+    expect(clippedNames()).not.toContain("Diagnóstico");
+  });
+});

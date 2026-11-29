@@ -11,6 +11,11 @@ import type { Page } from "playwright-core";
  * - the «hay más» cue is on exactly while the profile list has something left
  *   to scroll and turns off at the end.
  *
+ * #2649 adds the cue above: it hangs from the «PERFILES» title while the list
+ * has scrolled away from the top, symmetric with the one below. Both are a
+ * translucent edge shadow, so the profile under them stays readable even when
+ * the cut falls exactly on a row edge.
+ *
  * #2645 compacts the navigation and footer rows to 36 px only at window
  * heights of 767 px or less, so that «PERFILES» shows one whole profile at
  * 1280×720. Two more rules pin that:
@@ -18,6 +23,24 @@ import type { Page } from "playwright-core";
  * - at 1280×720 at least one profile is whole between the «PERFILES» title and
  *   «Contraer barra», with no clipping ancestor left to shave it.
  */
+interface Cue {
+  content: string;
+  display: string;
+  background: string;
+}
+const painted = (cue: Cue) => cue.content !== "none" && cue.display === "block";
+/** Highest alpha among the colours of a computed gradient (1 if opaque). */
+function maxAlpha(background: string) {
+  const colours = background.match(/rgba?\([^)]*\)|color\([^)]*\)/g) ?? [];
+  assert.ok(colours.length > 0, `cue without colours: ${background}`);
+  return Math.max(
+    ...colours.map((colour) => {
+      const alpha = /(?:,|\/)\s*([\d.]+)\s*\)$/.exec(colour);
+      if (colour.startsWith("rgb(") && !colour.includes("/")) return 1;
+      return alpha ? Number(alpha[1]) : 1;
+    }),
+  );
+}
 export async function checkSidebarProfiles(page: Page, base: string) {
   const viewport = page.viewportSize();
   try {
@@ -149,8 +172,17 @@ export async function checkSidebarProfiles(page: Page, base: string) {
               .filter(scrolls)
               .map((node) => (node.getAttribute("class") ?? "").slice(0, 40)),
             more: section.dataset.more === "true",
+            above: section.dataset.moreAbove === "true",
             cue: (() => {
               const style = getComputedStyle(section, "::after");
+              return {
+                content: style.content,
+                display: style.display,
+                background: style.backgroundImage,
+              };
+            })(),
+            topCue: (() => {
+              const style = getComputedStyle(title, "::after");
               return {
                 content: style.content,
                 display: style.display,
@@ -284,7 +316,50 @@ export async function checkSidebarProfiles(page: Page, base: string) {
         `${at}: the profile cue gradient must be painted only with overflow (${first.cue.display}/${first.cue.content})`,
       );
 
+      // #2649: at rest nothing is above, so the top cue is off.
+      assert.equal(first.above, false, `${at}: no cue above at rest`);
+      assert.equal(
+        painted(first.topCue),
+        false,
+        `${at}: the top cue must not be painted at rest`,
+      );
+      for (const [name, cue] of [
+        ["below", first.cue],
+        ["above", first.topCue],
+      ] as const)
+        assert.ok(
+          maxAlpha(cue.background) <= 0.25,
+          `${at}: the cue ${name} must stay translucent so the profile under it is readable (${cue.background})`,
+        );
+
       if (overflowing) {
+        // Half way: something on both sides, both cues on.
+        await page.evaluate(() => {
+          const list = document.querySelector<HTMLElement>(
+            ".v-sidebar-profile-list",
+          );
+          if (list)
+            list.scrollTop = Math.round(
+              (list.scrollHeight - list.clientHeight) / 2,
+            );
+        });
+        await page.waitForFunction(
+          () =>
+            document.querySelector<HTMLElement>(".v-sidebar-profiles")?.dataset
+              .moreAbove === "true",
+        );
+        const middle = await measure();
+        assert.equal(middle.more, true, `${at}: cue below half way`);
+        assert.equal(
+          painted(middle.cue),
+          true,
+          `${at}: gradient below half way`,
+        );
+        assert.equal(
+          painted(middle.topCue),
+          true,
+          `${at}: gradient above half way`,
+        );
         await page.evaluate(() => {
           const list = document.querySelector<HTMLElement>(
             ".v-sidebar-profile-list",
@@ -307,6 +382,14 @@ export async function checkSidebarProfiles(page: Page, base: string) {
           end.cue.content !== "none" && end.cue.display === "block",
           false,
           `${at}: the cue gradient must disappear once the list ends`,
+        );
+        // #2649: at the end the first profile sits cut under «PERFILES»: the
+        // cue above says so.
+        assert.equal(end.above, true, `${at}: cue above at the end`);
+        assert.equal(
+          painted(end.topCue),
+          true,
+          `${at}: the top cue must be painted at the end of the list`,
         );
         if (wholeRowsFit)
           assert.equal(

@@ -29,6 +29,11 @@ interface Caso {
   /** A 1280 y 1440 caben todas; si no, hay «⋯». */
   todas: boolean;
   lateral?: boolean;
+  /**
+   * Issue 2897: la barra lateral se abre en otra pantalla y Ajustes se monta
+   * después, con la barra ya abierta (sin carrera: siempre en ese orden).
+   */
+  montarConLateral?: boolean;
   /** Zoom automático que aplica el Hub a ese tamaño (window-zoom.ts). */
   zoom: string;
 }
@@ -40,10 +45,17 @@ const CASOS: readonly Caso[] = [
   { ventana: [1093, 583], todas: false, zoom: "0.9" },
   { ventana: [1024, 592], todas: false, zoom: "0.9" },
   { ventana: [1280, 900], todas: false, lateral: true, zoom: "1" },
+  {
+    ventana: [1280, 900],
+    todas: false,
+    lateral: true,
+    montarConLateral: true,
+    zoom: "1",
+  },
 ];
 
 const nombre = (caso: Caso) =>
-  `${caso.ventana.join("×")}${caso.lateral ? " con la barra lateral abierta" : ""}`;
+  `${caso.ventana.join("×")}${caso.lateral ? " con la barra lateral abierta" : ""}${caso.montarConLateral ? " antes de montar Ajustes" : ""}`;
 
 /** El ResizeObserver ya marcó el recorte y «⋯» está en su estado final. */
 function asentada(page: Page) {
@@ -166,9 +178,26 @@ async function abrirAjustes(browser: Browser, base: string, caso: Caso) {
     reducedMotion: "reduce",
   });
   const page = await context.newPage();
-  await page.goto(`${base}?escena=visual-dark:inicio-base`);
+  if (caso.montarConLateral) {
+    await page.goto(`${base}?escena=launcher-base`);
+    await page.locator(".v-sidebar").waitFor();
+    if (
+      await page
+        .locator(".v-sidebar")
+        .evaluate((node) => node.classList.contains("v-sidebar--collapsed"))
+    )
+      await page
+        .getByRole("button", {
+          name: "Contraer o ampliar navegación",
+          exact: true,
+        })
+        .first()
+        .click();
+    await page.locator(".v-sidebar:not(.v-sidebar--collapsed)").waitFor();
+    await page.getByRole("button", { name: "Ajustes", exact: true }).click();
+  } else await page.goto(`${base}?escena=visual-dark:inicio-base`);
   await page.locator(".v-section-title", { hasText: /^Ajustes$/ }).waitFor();
-  if (caso.lateral) {
+  if (caso.lateral && !caso.montarConLateral) {
     await page
       .getByRole("button", {
         name: "Contraer o ampliar navegación",
@@ -201,6 +230,25 @@ async function casoAjustes(browser: Browser, base: string, caso: Caso) {
     assert.deepEqual(tabs, AJUSTES, `${label}: pestañas de Ajustes del mock`);
     await sinSolapes(page, label);
     const vistas = await alcanzables(page);
+    // Issue 2897: en reposo, con General elegida (cabe desde el principio), la
+    // lista no se desplaza y «Cuenta» se ve: las que faltan son las del final.
+    assert.equal(
+      await page.getByRole("tab", { selected: true }).textContent(),
+      "General",
+      `${label}: General elegida al abrir Ajustes`,
+    );
+    assert.equal(
+      await page
+        .locator(".v-section-tab-list")
+        .evaluate((list) => list.scrollLeft),
+      0,
+      `${label}: la lista sale desplazada al abrir Ajustes`,
+    );
+    assert.deepEqual(
+      vistas,
+      AJUSTES.slice(0, vistas.length),
+      `${label}: en reposo se ven las primeras pestañas, desde «Cuenta»`,
+    );
     const enMenu = await menu(page, label);
     if (caso.todas) {
       assert.deepEqual(vistas, AJUSTES, `${label}: se ven las 8 pestañas`);

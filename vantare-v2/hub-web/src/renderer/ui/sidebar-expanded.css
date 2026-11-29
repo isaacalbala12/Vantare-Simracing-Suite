@@ -58,18 +58,33 @@
   display: flex;
   flex-direction: column;
 }
-/* Issue 2632: «hay más» cue. It stays off while every profile is visible and
-   the list turns it off as soon as it reaches the end. */
+/* Issues 2632 y 2649: «hay más» arriba y abajo. Cada sombra sale solo mientras
+   la lista puede desplazarse hacia ese lado. Es una sombra translúcida en el
+   borde, no un degradado opaco: el perfil que queda debajo se sigue leyendo
+   aunque el corte caiga justo en el borde de una fila. La de arriba cuelga del
+   título «PERFILES»; la de abajo, del final de la sección. */
+.v-sidebar-profiles .v-nav-heading {
+  position: relative;
+}
+.v-sidebar-profiles .v-nav-heading::after,
 .v-sidebar-profiles::after {
   content: "";
   position: absolute;
+  z-index: 1;
   inset-inline: 0;
-  bottom: 0;
-  height: 18px;
+  height: 10px;
   display: none;
   pointer-events: none;
-  background: linear-gradient(to bottom, transparent, var(--bg-sidebar));
 }
+.v-sidebar-profiles .v-nav-heading::after {
+  top: 100%;
+  background: linear-gradient(to bottom, var(--line-3), transparent);
+}
+.v-sidebar-profiles::after {
+  bottom: 0;
+  background: linear-gradient(to top, var(--line-3), transparent);
+}
+.v-sidebar-profiles[data-more-above="true"] .v-nav-heading::after,
 .v-sidebar-profiles[data-more="true"]::after {
   display: block;
 }

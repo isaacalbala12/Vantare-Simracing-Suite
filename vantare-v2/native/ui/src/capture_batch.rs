@@ -188,12 +188,18 @@ pub struct Cache {
 }
 impl Cache {
     pub fn new(output: PathBuf, inputs: &[u8], common: &str) -> Result<Self, String> {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .ancestors()
-            .nth(3)
-            .ok_or("raíz del repo")?
-            .canonicalize()
-            .map_err(|e| e.to_string())?;
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(3);
+        Self::new_with_repo(output, inputs, common, repo)
+    }
+
+    fn new_with_repo(
+        output: PathBuf,
+        inputs: &[u8],
+        common: &str,
+        repo: Option<&Path>,
+    ) -> Result<Self, String> {
+        // Los binarios de CI pueden ejecutarse en un equipo sin ese checkout.
+        let root = repo.and_then(|path| path.canonicalize().ok());
         if let Some(parent) = output.parent().filter(|p| !p.as_os_str().is_empty()) {
             fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
@@ -203,7 +209,7 @@ impl Cache {
             .unwrap_or(Path::new("."))
             .canonicalize()
             .map_err(|e| e.to_string())?;
-        if parent.starts_with(root) {
+        if root.is_some_and(|root| parent.starts_with(root)) {
             return Err("la evidencia debe quedar fuera del repo".into());
         }
         let receipt = output.with_extension("png.capture.json");
@@ -248,6 +254,34 @@ impl Cache {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn capture_writes_evidence_when_build_checkout_is_absent() {
+        let temp = std::env::temp_dir().join(format!("capture-no-checkout-{}", std::process::id()));
+        let checkout = temp.join("checkout-ci");
+        let output = temp.join("evidence").join("scene.png");
+        let cache = Cache::new_with_repo(output.clone(), b"scene", "binary", Some(&checkout))
+            .expect("la ruta de compilación no existe en el equipo de captura");
+        fs::write(&output, b"png").expect("evidencia");
+        cache.commit().expect("recibo");
+        assert!(cache.fresh());
+        fs::remove_file(output).expect("limpiar evidencia");
+        fs::remove_file(cache.receipt).expect("limpiar recibo");
+        fs::remove_dir(temp.join("evidence")).expect("limpiar salida");
+        fs::remove_dir(temp).expect("limpiar temporal");
+    }
+
+    #[test]
+    fn capture_rejects_evidence_inside_an_existing_checkout() {
+        let checkout =
+            std::env::temp_dir().join(format!("capture-checkout-{}", std::process::id()));
+        let output = checkout.join("scene.png");
+        fs::create_dir(&checkout).expect("checkout");
+        let result = Cache::new_with_repo(output.clone(), b"scene", "binary", Some(&checkout));
+        assert!(result.is_err());
+        assert!(!output.exists());
+        fs::remove_dir(checkout).expect("limpiar checkout");
+    }
+
     #[test]
     fn preview_contents_invalidate_inputs_without_environment_mutation() {
         let path =

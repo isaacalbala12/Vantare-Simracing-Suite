@@ -424,10 +424,14 @@ credencial, binding, núcleo QA y política. No mide ninguna ronda ni
 apaga, limpia el perfil y deja `cadena-ok.json`. La salida es
 `COMPLETADO_CADENA_SIN_APAGADO`.
 Lanzar el coordinador con `pwsh -NoProfile -NonInteractive -OutputFormat Text -File`
-para que los errores lleguen en texto. Si la tanda aborta, el servidor
-guarda `aborto.json` en la carpeta de evidencia del destino. Ese fichero
-recoge el motivo, el estado de la tarea programada y
-`trabajador-error.json`, que el trabajador escribe fuera de `evidence`.
+para que los errores lleguen en texto. Si la tanda aborta después de
+crear la carpeta remota, el servidor guarda `aborto.json` en la carpeta
+de evidencia del destino. Ese fichero recoge el motivo, el estado de la
+tarea programada y `trabajador-error.json`, que el trabajador escribe
+fuera de `evidence`. Todo el texto va saneado: sin custodia, claves,
+credenciales, huellas ni variables. Los fallos anteriores (sesión,
+ventana o destino ya existente) solo aparecen en la salida del
+coordinador.
 
 Para una cita limitada a paridad visual y ciclo de vida, usar el workflow
 `QA kit artifacts` de nightly. La rama `qa-kit/<sha8>` debe apuntar al SHA ya

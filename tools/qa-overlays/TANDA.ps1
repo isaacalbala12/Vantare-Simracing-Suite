@@ -717,11 +717,28 @@ function Invoke-TandaChainCheck([string]$Root,[string]$Output,[hashtable]$Licens
  Write-TandaJson $steps (Join-Path $directory 'cadena-trabajador.json')
  $steps
 }
+# Diagnóstico sin secretos: rutas de custodia, claves, credenciales, huellas/hashes completos, registro público
+# y asignaciones de variables de entorno se redactan antes de escribir aborto.json o trabajador-error.json.
+function Protect-TandaDiagnosticText([string]$Text){
+ if(-not $Text){return $Text}
+ $text=$Text
+ $text=$text -replace '(?i)[A-Za-z]:[\\/](?:[^\s''"<>|]*[\\/])?custodia(?:[\\/][^\s''"<>|]*)?','<ruta-protegida>'
+ $text=$text -replace '(?i)[^\s''"<>|]*\.key\b','<clave>'
+ $text=$text -replace '(?i)[^\s''"<>|]*credential(?:-signed)?\.json','<credencial>'
+ $text=$text -replace '(?i)custodia','<protegido>'
+ $text=$text -replace '\bqa-[0-9a-f]{8}:[A-Za-z0-9_-]{43}\b','<registro>'
+ $text=$text -replace '(?i)\b[0-9a-f]{64}\b','<hash>'
+ $text=$text -replace '\b([A-Z][A-Z0-9_]{2,})=\S+','$1=<redactado>'
+ $text
+}
+function ConvertTo-TandaWorkerFailure($ErrorRecord){
+ @{utc=[DateTime]::UtcNow.ToString('o');error=(Protect-TandaDiagnosticText $ErrorRecord.Exception.Message);stack=(Protect-TandaDiagnosticText $ErrorRecord.ScriptStackTrace)}
+}
 # El trabajador deja su error fuera de evidence para que el servidor lo recoja aunque no haya creado nada.
 function Write-TandaWorkerFailure([string]$Root,$ErrorRecord){
  $session=[IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($Root)).Replace('\','/')
  if($session -cnotmatch '\AC:/VantareQA/tanda-\d{8}T\d{6}Z\z'){return}
- try{Write-TandaJson @{utc=[DateTime]::UtcNow.ToString('o');error=$ErrorRecord.Exception.Message;stack=$ErrorRecord.ScriptStackTrace} (Join-Path $session 'trabajador-error.json')}
+ try{Write-TandaJson (ConvertTo-TandaWorkerFailure $ErrorRecord) (Join-Path $session 'trabajador-error.json')}
  catch{Write-Warning "No se pudo guardar el error del trabajador: $($_.Exception.Message)"}
 }
 function Invoke-TandaLifecycle([string]$Root,[string]$Output){
@@ -833,8 +850,17 @@ function Invoke-TandaWorker([string]$Root,[string]$Output,[hashtable]$License){
 }
 function Invoke-TandaSsh([string]$Target,[string]$Code){
  $encoded=[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($Code))
- $result=& ssh -o BatchMode=yes -o ConnectTimeout=15 -o StrictHostKeyChecking=yes $Target "pwsh -NoProfile -NonInteractive -EncodedCommand $encoded"
- if($LASTEXITCODE){throw 'SSH falló; nunca apagar sin evidencia verificada'}
+ # stderr aparte (nunca mezclado con la salida) y en texto; su comienzo (el motivo) entra saneado en el error.
+ $stderr=[IO.Path]::GetTempFileName()
+ try{
+  $result=& ssh -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=10 -o ServerAliveCountMax=2 -o StrictHostKeyChecking=yes $Target "pwsh -NoProfile -NonInteractive -OutputFormat Text -EncodedCommand $encoded" 2>$stderr
+  if($LASTEXITCODE){
+   $detail=@(Get-Content -LiteralPath $stderr -ErrorAction SilentlyContinue|Where-Object {$_ -and $_ -notmatch 'post-quantum|store now, decrypt later|openssh\.com/pq'}) -join ' '
+   if($detail.Length -gt 800){$detail=$detail.Substring(0,800)}
+   $suffix=if($detail){': '+(Protect-TandaDiagnosticText $detail)}else{''}
+   throw ('SSH falló; nunca apagar sin evidencia verificada'+$suffix)
+  }
+ }finally{Remove-Item -LiteralPath $stderr -Force -ErrorAction SilentlyContinue}
  $result -join "`n"
 }
 function New-TandaRemoteMeasurement([string]$Root,[string]$Remote,$Measurement){
@@ -931,22 +957,30 @@ while((Get-ScheduledTask -TaskName '{0}' -ErrorAction SilentlyContinue).State -e
  Start-Sleep -Milliseconds 200
 }}
 & {{ {1} }} '{2}'
+if((Test-Path -LiteralPath '{2}/measurement-qa') -or (Test-Path -LiteralPath '{2}/qa-core')){{throw 'QA_PROFILE_CLEANUP: quedó material QA tras limpiar'}}
 '@ -f $Task,$cleanup,$Remote)
 }
 # El servidor guarda siempre el motivo del aborto en D:, aunque el trabajador no haya creado evidencia.
 # Solo mensajes propios, estado de la tarea y el error del trabajador: nunca credenciales ni rutas de custodia.
 function Write-TandaServerAbort($ErrorRecord,[string]$Destination,[string]$Remote,[string]$Task){
- $record=[ordered]@{utc=[DateTime]::UtcNow.ToString('o');error=$ErrorRecord.Exception.Message;last_exit_code=$global:LASTEXITCODE;remote=$Remote;task=$Task;solo_cadena=[bool]$SoloCadena}
+ $exit=Get-Variable -Name LASTEXITCODE -Scope Global -ValueOnly -ErrorAction Ignore
+ $record=[ordered]@{utc=[DateTime]::UtcNow.ToString('o');error=(Protect-TandaDiagnosticText $ErrorRecord.Exception.Message);last_exit_code=$exit;remote=$Remote;task=$Task;solo_cadena=[bool]$SoloCadena}
+ # Una sola conexión (ConnectTimeout/ServerAlive acotados) para no retrasar la limpieza con el PC caído.
+ $probe=@'
+$ErrorActionPreference='Stop';$r=[ordered]@{{}}
+try{{$t=Get-ScheduledTask -TaskName '{0}';$i=Get-ScheduledTaskInfo -TaskName '{0}';$r.task_info=@{{state=[string]$t.State;last_result=$i.LastTaskResult;last_run_utc=$i.LastRunTime.ToUniversalTime().ToString('o')}}}}catch{{$r.task_info_error=$_.Exception.Message}}
+try{{$f='{1}/trabajador-error.json';if(Test-Path -LiteralPath $f){{$r.worker=Get-Content -LiteralPath $f -Raw|ConvertFrom-Json}}}}catch{{$r.worker_error=$_.Exception.Message}}
+try{{if(Test-Path -LiteralPath '{1}'){{$r.remote_entries=@(Get-ChildItem -LiteralPath '{1}' -Name)}}}}catch{{$r.remote_entries_error=$_.Exception.Message}}
+$r|ConvertTo-Json -Depth 5 -Compress
+'@ -f $Task,$Remote
  try{
-  $info=Invoke-TandaSsh $Pc ("`$ErrorActionPreference='Stop';`$t=Get-ScheduledTask -TaskName '{0}';`$i=Get-ScheduledTaskInfo -TaskName '{0}';@{{state=[string]`$t.State;last_result=`$i.LastTaskResult;last_run_utc=`$i.LastRunTime.ToUniversalTime().ToString('o')}}|ConvertTo-Json -Compress" -f $Task)
-  $record.task_info=$info|ConvertFrom-Json -AsHashtable
+  $remoteInfo=(Invoke-TandaSsh $Pc $probe)|ConvertFrom-Json -AsHashtable
+  foreach($key in 'task_info','task_info_error','worker','worker_error','remote_entries','remote_entries_error'){if($remoteInfo.Contains($key)){$record[$key]=$remoteInfo[$key]}}
  }catch{$record.task_info_error=$_.Exception.Message}
- try{
-  $worker=Invoke-TandaSsh $Pc ("`$f='{0}/trabajador-error.json';if(Test-Path -LiteralPath `$f){{Get-Content -LiteralPath `$f -Raw}}" -f $Remote)
-  if($worker){$record.worker=$worker|ConvertFrom-Json -AsHashtable}
- }catch{$record.worker_error=$_.Exception.Message}
- try{$record.remote_entries=@((Invoke-TandaSsh $Pc ("if(Test-Path -LiteralPath '{0}'){{(Get-ChildItem -LiteralPath '{0}' -Name) -join ','}}" -f $Remote)) -split ','|Where-Object {$_})}
- catch{$record.remote_entries_error=$_.Exception.Message}
+ foreach($key in 'task_info_error','worker_error','remote_entries_error'){if($record.Contains($key)){$record[$key]=Protect-TandaDiagnosticText ([string]$record[$key])}}
+ if($record.Contains('worker') -and $record.worker -is [Collections.IDictionary]){
+  foreach($key in @($record.worker.Keys)){$record.worker[$key]=Protect-TandaDiagnosticText ([string]$record.worker[$key])}
+ }
  try{
   if(-not(Test-Path -LiteralPath $Destination)){$null=New-Item -ItemType Directory -Path $Destination}
   Write-TandaJson $record (Join-Path $Destination 'aborto.json')
@@ -975,13 +1009,17 @@ function Invoke-TandaServer([string]$Root,[hashtable]$Measurement){
  $registered=@()
  $licenseCleaned=$false
  $failed=$false
+ # Pasos del servidor registrados solo cuando ocurren de verdad (cadena-ok.json).
+ $serverSteps=[ordered]@{sesion_unica='ok'}
  try {
   Assert-TandaCitaContinues
   & scp -q -o BatchMode=yes -o ConnectTimeout=15 -o StrictHostKeyChecking=yes -r $Root "${Pc}:$remote/kit"
   if($LASTEXITCODE){throw 'Copia del kit falló; no apagar'}
+  $serverSteps.kit_copiado='ok'
   if($Measurement){
    $null=Assert-TandaMeasurementDeadline $MedicionAutorizadaHasta ([DateTimeOffset]::UtcNow)
    $session=New-TandaRemoteMeasurement $Root $remote $Measurement
+   $serverSteps.huella_firma_transferencia='ok'
    $action+=" -MedicionAutorizadaHasta $MedicionAutorizadaHasta -SesionMedicionQA $session"
    if($SoloCadena){$action+=' -SoloCadena'}
   }
@@ -993,6 +1031,7 @@ function Invoke-TandaServer([string]$Root,[hashtable]$Measurement){
   Assert-TandaCitaContinues
   $null=Invoke-TandaSsh $Pc "`$ErrorActionPreference='Stop';`$a=New-ScheduledTaskAction -Execute (Get-Command pwsh).Source -Argument '$action';`$p=New-ScheduledTaskPrincipal -UserId 'isaac' -LogonType Interactive -RunLevel Limited;Register-ScheduledTask -TaskName '$task' -Action `$a -Principal `$p|Out-Null;Start-ScheduledTask -TaskName '$task'"
   $registered+=$task
+  $serverSteps.tarea_trabajador='ok'
   do {
    if([DateTimeOffset]::UtcNow -ge [DateTimeOffset]::Parse($LimiteUtc)){throw 'Fin de ventana: no apagar'}
    Start-Sleep -Seconds 10
@@ -1013,6 +1052,7 @@ function Invoke-TandaServer([string]$Root,[hashtable]$Measurement){
    $path=Resolve-TandaPath $destination $file.path
    if((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ine $file.sha256){throw 'Hash de evidencia incorrecto: no apagar'}
   }
+  $serverSteps.evidencia_copiada_verificada='ok'
   $state=Read-TandaJson (Join-Path $destination 'estado.json')
   if($Measurement){Write-TandaJson $Measurement.authorization (Join-Path $destination 'autorizacion-medicion.json')}
   if($state.status -ne 'complete' -or -not $state.completed_without_error){throw 'Tanda abortada: evidencia copiada, no apagar'}
@@ -1022,8 +1062,10 @@ function Invoke-TandaServer([string]$Root,[hashtable]$Measurement){
   Assert-TandaCitaContinues
   if($Measurement -and $SoloCadena){
    $chain=$state['cadena']
+   $required='install_credential_binding','nucleo_qa_live','politica_derechos','perfil_personal_sin_cambios'
    if($state.scope -cne 'measurement-qa-cadena' -or $state.source_sha -cne $manifest.source_sha -or $state.captures.Count -ne 0 -or
-      @($state.measurements|Where-Object {$_}).Count -ne 0 -or $chain -isnot [Collections.IDictionary] -or -not $chain.Count -or @($chain.Values|Where-Object {$_ -cne 'ok'}).Count){
+      @($state.measurements|Where-Object {$_}).Count -ne 0 -or $chain -isnot [Collections.IDictionary] -or
+      @($required|Where-Object {-not $chain.Contains($_)}).Count -or @($chain.Values|Where-Object {$_ -cne 'ok'}).Count){
     throw 'Cadena QA incompleta: ningún paso puede faltar; no medir ni apagar'
    }
   }elseif($Measurement){
@@ -1032,15 +1074,19 @@ function Invoke-TandaServer([string]$Root,[hashtable]$Measurement){
       @($state.measurements|Where-Object status -cne 'complete').Count){
     throw 'Evidencia de medición incompleta: no apagar'
    }
+  }
+  if($Measurement){
    # El trabajador puede estar terminando su propia limpieza: un reintento evita un falso aborto.
+   # Si el reintento falla, es un aborto (aborto.json), nunca un paso «ok».
    try{Remove-TandaRemoteMeasurement $remote $task}
    catch{Write-Warning "Limpieza de medición (reintento): $($_.Exception.Message)";Remove-TandaRemoteMeasurement $remote $task}
    $licenseCleaned=$true
+   $serverSteps.credencial_y_perfiles_retirados='ok'
   }
-  # Cadena: todo hasta antes de medir, ya limpio; nunca ACK ni -Modo Apagar.
+  # Cadena: todo hasta antes de medir, con la limpieza ya ejecutada y verificada; nunca ACK ni -Modo Apagar.
   if($SoloCadena){
-   $steps=[ordered]@{sesion_unica='ok';kit_copiado='ok';huella_firma_transferencia='ok';tarea_trabajador='ok';evidencia_copiada_verificada='ok';credencial_y_perfiles_retirados='ok'}
-   Write-TandaJson @{utc=[DateTime]::UtcNow.ToString('o');source_sha=$manifest.source_sha;rondas_medidas=0;apagado=$false;servidor=$steps;trabajador=$state['cadena']} (Join-Path $destination 'cadena-ok.json')
+   if($serverSteps.Count -ne 6){throw 'Cadena QA incompleta en el servidor: no medir ni apagar'}
+   Write-TandaJson @{utc=[DateTime]::UtcNow.ToString('o');source_sha=$manifest.source_sha;rondas_medidas=0;apagado=$false;servidor=$serverSteps;trabajador=$state['cadena']} (Join-Path $destination 'cadena-ok.json')
    return 'COMPLETADO_CADENA_SIN_APAGADO'
   }
   # Sin apagado: evidencia copiada y verificada y credencial retirada; nunca ACK ni -Modo Apagar.

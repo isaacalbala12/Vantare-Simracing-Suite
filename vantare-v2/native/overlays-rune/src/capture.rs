@@ -462,6 +462,9 @@ fn prepare(
         text,
     );
     runtime.transparent = true;
+    // La ventana y el overlay reales mezclan en sRGB (`App`/`OverlaySpec` por defecto);
+    // `Runtime::with_text` arranca en luz lineal y aclararía paneles translúcidos y texto.
+    runtime.set_srgb_blend(true);
     runtime.reduced_motion = reduced;
     runtime.poll = Some(poll);
     let mut capture = Capture {
@@ -776,6 +779,25 @@ mod tests {
                     .any(|e| e.text.as_deref() == Some("EN PAUSA"))
             );
         }
+    }
+    #[test]
+    fn capture_blends_translucent_paint_in_srgb_like_the_overlay_window() {
+        // La tanda del 29-nov salió más clara que GPUI: la captura mezclaba en luz lineal.
+        let snapshot = vantare_ipc::snapshot_from_saved_json(PHOTO).expect("GPUI photo");
+        let mut capture = single(&layout(), &snapshot, 1.0).expect("CPU preparation");
+        assert!(capture.runtime.srgb_blend(), "misma mezcla que la ventana");
+        let fills = |c: &Capture| {
+            c.runtime
+                .instances
+                .iter()
+                .map(|i| i.fill.map(f32::to_bits))
+                .collect::<Vec<_>>()
+        };
+        let srgb = fills(&capture);
+        capture.runtime.set_srgb_blend(false);
+        capture.runtime.invalidate();
+        capture.runtime.frame(0.0);
+        assert_ne!(srgb, fills(&capture), "la mezcla llega al flujo de pintura");
     }
     #[test]
     fn malformed_arguments_fail_and_standings_efficiency_prepares_without_gpu() {

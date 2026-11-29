@@ -28,12 +28,16 @@ param(
  [string[]]$LogsQA=@(),
  [switch]$SoloVisual,
  [switch]$SinApagado,
+ [switch]$SoloCadena,
  [switch]$CitaProgramada,
  [switch]$ValidarEnlace,
  [switch]$SoloFunciones
 )
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
+# Errores en texto plano, sin ANSI ni CLIXML, aunque el padre redirija stderr (aborto del 29-nov sin motivo legible).
+$ErrorView='NormalView'
+if($PSStyle){$PSStyle.OutputRendering='PlainText'}
 . (Join-Path $PSScriptRoot 'SEGURIDAD_TANDA.ps1')
 . (Join-Path $PSScriptRoot 'LICENCIA_TANDA.ps1')
 
@@ -668,6 +672,58 @@ function Invoke-TandaMeasurement([string]$Root,[string]$Output,$Case,[hashtable]
   $analysis=Invoke-TandaPython @((Join-Path $Root 'tools/qa-overlays/medidas.py'),(Join-Path $round 'muestreo'),(Join-Path $round 'identidad.json'),(Join-Path $round 'resultado.json'),[string]$anchor) (Join-Path $round 'analisis') 30
   if($analysis.code -ne 0){throw 'Ventana QPC/CSV inválida; no fabricar números'}
 }
+# Cadena real de una ronda hasta justo antes de medir: credencial, binding, núcleo QA y política. Sin sampler,
+# host ni rondas; limpia el perfil QA y comprueba el perfil personal igual que Invoke-TandaMeasurement.
+function Invoke-TandaChainCheck([string]$Root,[string]$Output,[hashtable]$License){
+ $steps=[ordered]@{}
+ $directory=Join-Path $Output 'cadena'
+ $null=New-Item -ItemType Directory -Path $directory
+ $profileRoots=@(Get-TandaProfileRoots)
+ $profileBefore=@(Get-TandaProfileSnapshot $profileRoots)
+ Write-TandaJson $profileBefore (Join-Path $directory 'perfil-antes.json')
+ $steps.perfil_personal_antes='ok'
+ $profileBase=Join-Path (Split-Path $Output -Parent) 'qa-core'
+ $coreProfile=Join-Path $profileBase ('round-'+[guid]::NewGuid().ToString('N'))
+ if(Test-Path -LiteralPath $coreProfile){throw 'QA_PROFILE_EXISTS: no se reutiliza un perfil'}
+ $core=$null
+ try{
+  Assert-TandaUnattended
+  $coreEnvironment=Install-TandaQaCredential $License.cli $License.credential $License.registry $License.key_id $coreProfile
+  $steps.install_credential_binding='ok'
+  $manifest=Read-TandaJson (Join-Path $Root 'manifiesto.json')
+  if(-not $CorpusQA -or (Get-FileHash -LiteralPath $CorpusQA -Algorithm SHA256).Hash -ine $manifest.external_corpus.sha256){throw 'QA_PACKAGE_RECEIPT: el corpus cambió antes del replay'}
+  $steps.corpus='ok'
+  Assert-TandaUnattended
+  $pipe='vantare-tanda-'+[guid]::NewGuid().ToString('N')
+  $core=Start-TandaOwned (Join-Path $Root 'bin/vantare-core.exe') @('--replay',$CorpusQA,'--velocidad','1','--pipe',$pipe) (Join-Path $directory 'core') $coreEnvironment
+  $null=Get-TandaLiveClock $core
+  $steps.nucleo_qa_live='ok'
+  $null=Read-TandaPolicy $Root $pipe (Join-Path $directory 'rights.json')
+  $steps.politica_derechos='ok'
+ } finally {
+  $cleanupErrors=[Collections.Generic.List[string]]::new()
+  try {
+   try {Close-TandaOwned $core} catch {$cleanupErrors.Add($_.Exception.Message)}
+   try {Remove-TandaQaRoundProfile $coreProfile $profileBase} catch {$cleanupErrors.Add($_.Exception.Message)}
+  } finally {
+   $profileAfter=@(Get-TandaProfileSnapshot $profileRoots)
+   Write-TandaJson $profileAfter (Join-Path $directory 'perfil-despues.json')
+   Assert-TandaProfileUnchanged $profileBefore $profileAfter
+  }
+  if($cleanupErrors.Count){throw ('ROUND_CLOSE_FAILED: '+($cleanupErrors -join '; '))}
+ }
+ $steps.nucleo_cerrado_perfil_qa_borrado='ok'
+ $steps.perfil_personal_sin_cambios='ok'
+ Write-TandaJson $steps (Join-Path $directory 'cadena-trabajador.json')
+ $steps
+}
+# El trabajador deja su error fuera de evidence para que el servidor lo recoja aunque no haya creado nada.
+function Write-TandaWorkerFailure([string]$Root,$ErrorRecord){
+ $session=[IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($Root)).Replace('\','/')
+ if($session -cnotmatch '\AC:/VantareQA/tanda-\d{8}T\d{6}Z\z'){return}
+ try{Write-TandaJson @{utc=[DateTime]::UtcNow.ToString('o');error=$ErrorRecord.Exception.Message;stack=$ErrorRecord.ScriptStackTrace} (Join-Path $session 'trabajador-error.json')}
+ catch{Write-Warning "No se pudo guardar el error del trabajador: $($_.Exception.Message)"}
+}
 function Invoke-TandaLifecycle([string]$Root,[string]$Output){
  Assert-TandaUnattended
  $directory=Join-Path $Output 'lifecycle'
@@ -720,7 +776,7 @@ function Invoke-TandaWorker([string]$Root,[string]$Output,[hashtable]$License){
  }
  $state=@{source_sha=$manifest.source_sha;status='running';completed_without_error=$false;captures=@();measurements=@()}
  if($SoloVisual){$state.scope='visual-lifecycle'}
- if($License){$state.scope='measurement-qa'}
+ if($License){$state.scope=if($SoloCadena){'measurement-qa-cadena'}else{'measurement-qa'}}
  try {
   $python=Invoke-TandaPython @('-c','import sys, PIL, numpy; print(sys.version); print(PIL.__version__); print(numpy.__version__)') (Join-Path $Output 'logs/python-preflight') 30
   if($python.code -ne 0){throw 'BLOCKED_PYTHON: faltan Python/Pillow/numpy ya instalados; no instalar durante la tanda'}
@@ -753,7 +809,12 @@ function Invoke-TandaWorker([string]$Root,[string]$Output,[hashtable]$License){
    Invoke-TandaLifecycle $Root $Output
    $state.lifecycle='4 passed; 0 failed'
   }
-  $measurementCases=if(-not $SoloVisual){$manifest.measurements}
+  if($SoloCadena){
+   if(-not $License){throw 'QA_MEASUREMENT_LICENSE_MISSING: la cadena requiere la credencial QA'}
+   Assert-TandaWindow $NoAntesUtc $LimiteUtc;Assert-TandaSession $Sesion $Usuario
+   $state.cadena=Invoke-TandaChainCheck $Root $Output $License
+  }
+  $measurementCases=if(-not $SoloVisual -and -not $SoloCadena){$manifest.measurements}
   foreach($case in $measurementCases){
    Assert-TandaWindow $NoAntesUtc $LimiteUtc;Assert-TandaSession $Sesion $Usuario
    try {Invoke-TandaMeasurement $Root $Output $case $License;$state.measurements+=@{id=$case.id;status='complete'}}
@@ -872,6 +933,26 @@ while((Get-ScheduledTask -TaskName '{0}' -ErrorAction SilentlyContinue).State -e
 & {{ {1} }} '{2}'
 '@ -f $Task,$cleanup,$Remote)
 }
+# El servidor guarda siempre el motivo del aborto en D:, aunque el trabajador no haya creado evidencia.
+# Solo mensajes propios, estado de la tarea y el error del trabajador: nunca credenciales ni rutas de custodia.
+function Write-TandaServerAbort($ErrorRecord,[string]$Destination,[string]$Remote,[string]$Task){
+ $record=[ordered]@{utc=[DateTime]::UtcNow.ToString('o');error=$ErrorRecord.Exception.Message;last_exit_code=$global:LASTEXITCODE;remote=$Remote;task=$Task;solo_cadena=[bool]$SoloCadena}
+ try{
+  $info=Invoke-TandaSsh $Pc ("`$ErrorActionPreference='Stop';`$t=Get-ScheduledTask -TaskName '{0}';`$i=Get-ScheduledTaskInfo -TaskName '{0}';@{{state=[string]`$t.State;last_result=`$i.LastTaskResult;last_run_utc=`$i.LastRunTime.ToUniversalTime().ToString('o')}}|ConvertTo-Json -Compress" -f $Task)
+  $record.task_info=$info|ConvertFrom-Json -AsHashtable
+ }catch{$record.task_info_error=$_.Exception.Message}
+ try{
+  $worker=Invoke-TandaSsh $Pc ("`$f='{0}/trabajador-error.json';if(Test-Path -LiteralPath `$f){{Get-Content -LiteralPath `$f -Raw}}" -f $Remote)
+  if($worker){$record.worker=$worker|ConvertFrom-Json -AsHashtable}
+ }catch{$record.worker_error=$_.Exception.Message}
+ try{$record.remote_entries=@((Invoke-TandaSsh $Pc ("if(Test-Path -LiteralPath '{0}'){{(Get-ChildItem -LiteralPath '{0}' -Name) -join ','}}" -f $Remote)) -split ','|Where-Object {$_})}
+ catch{$record.remote_entries_error=$_.Exception.Message}
+ try{
+  if(-not(Test-Path -LiteralPath $Destination)){$null=New-Item -ItemType Directory -Path $Destination}
+  Write-TandaJson $record (Join-Path $Destination 'aborto.json')
+  Write-Warning "Motivo del aborto guardado en $(Join-Path $Destination 'aborto.json')"
+ }catch{Write-Warning "No se pudo guardar aborto.json: $($_.Exception.Message)"}
+}
 function Invoke-TandaServer([string]$Root,[hashtable]$Measurement){
  Assert-TandaCitaContinues
  Assert-TandaWindow $NoAntesUtc $LimiteUtc
@@ -902,8 +983,9 @@ function Invoke-TandaServer([string]$Root,[hashtable]$Measurement){
    $null=Assert-TandaMeasurementDeadline $MedicionAutorizadaHasta ([DateTimeOffset]::UtcNow)
    $session=New-TandaRemoteMeasurement $Root $remote $Measurement
    $action+=" -MedicionAutorizadaHasta $MedicionAutorizadaHasta -SesionMedicionQA $session"
+   if($SoloCadena){$action+=' -SoloCadena'}
   }
-  $samplerDefinitions=if(-not $SoloVisual){Get-TandaSamplerDefinitions ($remote+'/kit') ($remote+'/evidence') $task $manifest.measurements}
+  $samplerDefinitions=if(-not $SoloVisual -and -not $SoloCadena){Get-TandaSamplerDefinitions ($remote+'/kit') ($remote+'/evidence') $task $manifest.measurements}
   foreach($definition in $samplerDefinitions){
    $null=Invoke-TandaSsh $Pc "`$a=New-ScheduledTaskAction -Execute (Get-Command pwsh).Source -Argument '$($definition.arguments)';`$p=New-ScheduledTaskPrincipal -UserId 'isaac' -LogonType Interactive -RunLevel Highest;Register-ScheduledTask -TaskName '$($definition.name)' -Action `$a -Principal `$p|Out-Null"
    $registered+= $definition.name
@@ -938,7 +1020,13 @@ function Invoke-TandaServer([string]$Root,[hashtable]$Measurement){
    throw 'Evidencia visual/lifecycle incompleta o de otra tanda: no apagar'
   }
   Assert-TandaCitaContinues
-  if($Measurement){
+  if($Measurement -and $SoloCadena){
+   $chain=$state['cadena']
+   if($state.scope -cne 'measurement-qa-cadena' -or $state.source_sha -cne $manifest.source_sha -or $state.captures.Count -ne 0 -or
+      @($state.measurements|Where-Object {$_}).Count -ne 0 -or $chain -isnot [Collections.IDictionary] -or -not $chain.Count -or @($chain.Values|Where-Object {$_ -cne 'ok'}).Count){
+    throw 'Cadena QA incompleta: ningún paso puede faltar; no medir ni apagar'
+   }
+  }elseif($Measurement){
    if($state.scope -cne 'measurement-qa' -or $state.source_sha -cne $manifest.source_sha -or $state.captures.Count -ne 0 -or
       ($state.measurements.id -join ',') -cne ($manifest.measurements.id -join ',') -or
       @($state.measurements|Where-Object status -cne 'complete').Count){
@@ -948,6 +1036,12 @@ function Invoke-TandaServer([string]$Root,[hashtable]$Measurement){
    try{Remove-TandaRemoteMeasurement $remote $task}
    catch{Write-Warning "Limpieza de medición (reintento): $($_.Exception.Message)";Remove-TandaRemoteMeasurement $remote $task}
    $licenseCleaned=$true
+  }
+  # Cadena: todo hasta antes de medir, ya limpio; nunca ACK ni -Modo Apagar.
+  if($SoloCadena){
+   $steps=[ordered]@{sesion_unica='ok';kit_copiado='ok';huella_firma_transferencia='ok';tarea_trabajador='ok';evidencia_copiada_verificada='ok';credencial_y_perfiles_retirados='ok'}
+   Write-TandaJson @{utc=[DateTime]::UtcNow.ToString('o');source_sha=$manifest.source_sha;rondas_medidas=0;apagado=$false;servidor=$steps;trabajador=$state['cadena']} (Join-Path $destination 'cadena-ok.json')
+   return 'COMPLETADO_CADENA_SIN_APAGADO'
   }
   # Sin apagado: evidencia copiada y verificada y credencial retirada; nunca ACK ni -Modo Apagar.
   if($SinApagado){return 'COMPLETADO_SIN_APAGADO'}
@@ -967,6 +1061,7 @@ function Invoke-TandaServer([string]$Root,[hashtable]$Measurement){
   if(-not ($ack|ConvertFrom-Json -AsHashtable).accepted){throw 'Apagado rechazado por la comprobación interactiva'}
  }catch{
   $failed=$true
+  Write-TandaServerAbort $_ $destination $remote $task
   throw
  }finally{
   # La limpieza nunca sustituye al error original; se reintenta al final, tras retirar las tareas.
@@ -1015,6 +1110,9 @@ function Assert-TandaCitaContinues {
 }
 # La medición directa también admite dejar el PC encendido; sigue exigiendo su autorización.
 if($SinApagado -and ($Modo -cne 'Servidor' -or -not ($SoloVisual -or $MedicionAutorizadaHasta))){throw 'SinApagado requiere Modo Servidor y SoloVisual o MedicionAutorizadaHasta'}
+if($SoloCadena -and ($Modo -cnotin @('Servidor','Trabajador') -or $SoloVisual -or $CitaProgramada -or -not $MedicionAutorizadaHasta)){
+ throw 'SoloCadena requiere la medición directa (Servidor/Trabajador con MedicionAutorizadaHasta), nunca visual ni cita'
+}
 if($SoloFunciones -or $ValidarEnlace){return}
 if($CitaProgramada -and ($Modo -cne 'Servidor' -or -not $SoloVisual)){throw 'Cita programada requiere Servidor y SoloVisual'}
 if($MedicionAutorizadaHasta -and ($SoloVisual -or $CitaProgramada -or $Modo -cnotin @('Servidor','Trabajador','Apagar'))){
@@ -1050,11 +1148,15 @@ switch($Modo){
   New-TandaSignedCredential $image $FingerprintQA $KeyIdQA $CliSha256QA
  }
  'Trabajador' {
-  if(-not $Salida){throw 'Falta -Salida nueva'}
-  if($SoloVisual){Invoke-TandaWorker $Kit $Salida;break}
-  $absolute=[IO.Path]::GetFullPath($Kit).Replace('\','/')
-  if($absolute -cnotmatch '\AC:/VantareQA/tanda-\d{8}T\d{6}Z/kit\z'){throw 'QA_PROFILE_CLEANUP: raíz del trabajador fuera de QA'}
-  Invoke-TandaMeasurementWorker $Kit $Salida ([IO.Path]::GetDirectoryName($absolute))
+  try{
+   if(-not $Salida){throw 'Falta -Salida nueva'}
+   if($SoloVisual){Invoke-TandaWorker $Kit $Salida}
+   else{
+    $absolute=[IO.Path]::GetFullPath($Kit).Replace('\','/')
+    if($absolute -cnotmatch '\AC:/VantareQA/tanda-\d{8}T\d{6}Z/kit\z'){throw 'QA_PROFILE_CLEANUP: raíz del trabajador fuera de QA'}
+    Invoke-TandaMeasurementWorker $Kit $Salida ([IO.Path]::GetDirectoryName($absolute))
+   }
+  }catch{Write-TandaWorkerFailure $Kit $_;throw}
  }
  'Servidor' {
   $measurement=if(-not $SoloVisual){Get-TandaMeasurementContext $Kit}

@@ -936,7 +936,6 @@ function Invoke-TandaServer([string]$Root,[hashtable]$Measurement){
    throw 'Evidencia visual/lifecycle incompleta o de otra tanda: no apagar'
   }
   Assert-TandaCitaContinues
-  if($SinApagado){return 'COMPLETADO_SIN_APAGADO'}
   if($Measurement){
    if($state.scope -cne 'measurement-qa' -or $state.source_sha -cne $manifest.source_sha -or $state.captures.Count -ne 0 -or
       ($state.measurements.id -join ',') -cne ($manifest.measurements.id -join ',') -or
@@ -948,6 +947,8 @@ function Invoke-TandaServer([string]$Root,[hashtable]$Measurement){
    catch{Write-Warning "Limpieza de medición (reintento): $($_.Exception.Message)";Remove-TandaRemoteMeasurement $remote $task}
    $licenseCleaned=$true
   }
+  # Sin apagado: evidencia copiada y verificada y credencial retirada; nunca ACK ni -Modo Apagar.
+  if($SinApagado){return 'COMPLETADO_SIN_APAGADO'}
   # ACK solo tras verificar archivo y hashes de CADA fichero en servidor.
   $hash=(Get-FileHash -LiteralPath (Join-Path $destination 'evidence-hashes.json') -Algorithm SHA256).Hash
   $null=Invoke-TandaSsh $Pc "if(Test-Path '$remote/evidence/copia-servidor.json'){throw 'ACK ya existe'};@{verified=`$true;hash_manifest='$hash';destination='$destination'}|ConvertTo-Json|Set-Content '$remote/evidence/copia-servidor.json' -Encoding utf8"
@@ -1010,7 +1011,8 @@ function Assert-TandaCitaContinues {
  if(-not $directory.PSIsContainer -or ($directory.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'No se puede comprobar CITA-CANCELAR'}
  if(@($directory.EnumerateFileSystemInfos('CITA-CANCELAR')).Count){throw 'CITA-CANCELAR activo: no lanzar ni apagar'}
 }
-if($SinApagado -and ($Modo -cne 'Servidor' -or -not $SoloVisual)){throw 'SinApagado requiere Modo Servidor y SoloVisual'}
+# La medición directa también admite dejar el PC encendido; sigue exigiendo su autorización.
+if($SinApagado -and ($Modo -cne 'Servidor' -or -not ($SoloVisual -or $MedicionAutorizadaHasta))){throw 'SinApagado requiere Modo Servidor y SoloVisual o MedicionAutorizadaHasta'}
 if($SoloFunciones -or $ValidarEnlace){return}
 if($CitaProgramada -and ($Modo -cne 'Servidor' -or -not $SoloVisual)){throw 'Cita programada requiere Servidor y SoloVisual'}
 if($MedicionAutorizadaHasta -and ($SoloVisual -or $CitaProgramada -or $Modo -cnotin @('Servidor','Trabajador','Apagar'))){

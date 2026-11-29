@@ -95,6 +95,10 @@ $script:NoAntesUtc=$now.AddMinutes(-10).ToString($format)
 $script:LimiteUtc=$now.AddMinutes(45).ToString($format)
 $script:fakeTar=Join-Path $scratch 'result.tar'
 function Invoke-TandaSsh {param($Target,$Code)
+ # Sin apagado, cualquier ACK, -Modo Apagar o shutdown es un fallo duro del test.
+ if($script:SinApagado -and $Code -match 'copia-servidor|apagado\.json|Set-ScheduledTask|Modo Apagar|shutdown'){
+  $script:trace.Add('APAGADO-PROHIBIDO');throw 'SIN_APAGADO_VIOLADO'
+ }
  if($Code -like '*Win32_ComputerSystem*'){return '{"user":"PC\\isaac","sessions":[1]}'}
  if($Code -like '* fingerprint*'){
   $script:trace.Add('huella')
@@ -155,12 +159,16 @@ function Invoke-TandaSsh {param($Target,$Code)
  if($Code -like '*New-Item*VantareQA*'){return ''}
  throw 'Transporte inesperado en coordinador'
 }
+function shutdown {$script:trace.Add('APAGADO-PROHIBIDO');throw 'shutdown invocado en el coordinador'}
+foreach($sinApagado in $false,$true){
+$script:SinApagado=$sinApagado
 foreach($case in 'valid','bad-fingerprint','bad-sign','bad-install','missing-binding','changed-profile','bad-copy','active-worker','worker-finishing','cleanup-down'){
  $script:behavior=$case;$script:trace.Clear()
- $script:DestinoServidor=Join-Path $scratch $case
+ $script:DestinoServidor=Join-Path $scratch "$case-$sinApagado"
  $null=New-Item -ItemType Directory $DestinoServidor
- $failure=$null
- try{Invoke-TandaServer $scratch $context}catch{$failure=$_.Exception.Message}
+ $failure=$null;$outcome=$null
+ try{$outcome=Invoke-TandaServer $scratch $context}catch{$failure=$_.Exception.Message}
+ if($script:trace.Contains('APAGADO-PROHIBIDO')){throw "Se intentó apagar en modo sin apagado ($case): $($script:trace -join ',')"}
  if($case -eq 'cleanup-down'){
   # SSH caído durante la limpieza: se conserva la causa original y se reintenta tras retirar las tareas.
   if($failure -cne 'Fin de ventana simulado' -or ($script:trace -join ',') -cne 'kit,huella,firma,registro,credencial,corpus,trabajador,limpieza-fallida,retirar,limpieza-fallida'){
@@ -168,11 +176,21 @@ foreach($case in 'valid','bad-fingerprint','bad-sign','bad-install','missing-bin
   }
   Clear-TandaMeasurementFiles $scratch
  }elseif($case -in @('valid','worker-finishing')){
-  $expected='kit,huella,firma,registro,credencial,corpus,trabajador,evidencia,limpiar,ack,apagar,retirar'
+  $expected=if($sinApagado){'kit,huella,firma,registro,credencial,corpus,trabajador,evidencia,limpiar,retirar'}
+   else{'kit,huella,firma,registro,credencial,corpus,trabajador,evidencia,limpiar,ack,apagar,retirar'}
   if($case -eq 'worker-finishing'){$expected=$expected.Replace('evidencia,limpiar','evidencia,limpieza-aplazada,limpiar')}
   if($failure -or ($script:trace -join ',') -cne $expected){throw "Coordinación incompleta: $($script:trace -join ',') / $failure"}
+  if($sinApagado -and $outcome -cne 'COMPLETADO_SIN_APAGADO'){throw "La medición sin apagado no devolvió COMPLETADO_SIN_APAGADO: $outcome"}
+  if(-not $sinApagado -and $outcome){throw "La medición con apagado devolvió un resultado inesperado: $outcome"}
   $audit=Get-ChildItem -LiteralPath $DestinoServidor -Recurse -Filter 'autorizacion-medicion.json'|Get-Content -Raw|ConvertFrom-Json
   if($audit.zip_sha256 -cne $context.authorization.zip_sha256 -or $audit.key_id -cne 'qa-d0143296'){throw 'Falta auditoría de autorización'}
+  # La evidencia queda copiada y verificada fichero a fichero en el servidor.
+  $copied=@(Get-ChildItem -LiteralPath $DestinoServidor -Directory)
+  if($copied.Count -ne 1){throw 'Falta la copia de evidencia en el servidor'}
+  foreach($file in (Read-TandaJson (Join-Path $copied[0].FullName 'evidence-hashes.json'))){
+   if((Get-FileHash -LiteralPath (Resolve-TandaPath $copied[0].FullName $file.path)).Hash -ine $file.sha256){throw 'Evidencia copiada sin verificar'}
+  }
+  if($sinApagado -eq (Test-Path -LiteralPath (Join-Path $copied[0].FullName 'apagado.json'))){throw 'apagado.json no corresponde al modo'}
  }elseif(-not $failure -or -not $script:trace.Contains('limpiar') -or $script:trace.Contains('ack') -or $script:trace.Contains('apagar')){
   throw "Aborto sin limpieza o con apagado para $case : $($script:trace -join ',') / $failure"
  }
@@ -184,6 +202,19 @@ foreach($case in 'valid','bad-fingerprint','bad-sign','bad-install','missing-bin
   throw 'La limpieza ocultó el fallo original o no llegó a completarse'
  }
 }
+}
+$script:SinApagado=$false
+# Guardas: sin apagado solo en Servidor, con SoloVisual o con la autorización de medición.
+$guard=@{MedicionAutorizadaHasta=$script:MedicionAutorizadaHasta;SinApagado=$true;ValidarEnlace=$true}
+& "$PSScriptRoot/TANDA.ps1" -Modo Servidor @guard
+foreach($mode in 'Trabajador','Apagar','Ensayo'){
+ $rejected=$false
+ try{& "$PSScriptRoot/TANDA.ps1" -Modo $mode @guard}catch{$rejected=$_.Exception.Message -like 'SinApagado requiere*'}
+ if(-not $rejected){throw "SinApagado aceptado en modo $mode"}
+}
+$rejected=$false
+try{& "$PSScriptRoot/TANDA.ps1" -Modo Servidor -SinApagado -ValidarEnlace}catch{$rejected=$_.Exception.Message -like 'SinApagado requiere*'}
+if(-not $rejected){throw 'SinApagado aceptado en Servidor sin autorización de medición ni SoloVisual'}
 # El trabajador borra su propia sesión (credencial, registro, corpus y perfiles QA) y conserva la evidencia.
 function Read-TandaWorkerLicense {param($Root)
  if($script:behavior -eq 'license-fail'){throw 'QA_KEY_NOT_APPROVED: registro simulado distinto'}
@@ -207,4 +238,4 @@ foreach($case in 'worker-ok','worker-abort','license-fail'){
  if((Test-Path -LiteralPath (Join-Path $session 'measurement-qa')) -or (Test-Path -LiteralPath (Join-Path $session 'qa-core'))){throw "El trabajador dejó material de sesión en $case"}
  if(-not (Test-Path -LiteralPath $evidence)){throw "El trabajador borró la evidencia en $case"}
 }
-'PASS: autorización UTC, ruta automática bloqueada, coordinación con PC simulado, abortos sin ACK ni apagado y autolimpieza del trabajador.'
+'PASS: autorización UTC, ruta automática bloqueada, coordinación con PC simulado, abortos sin ACK ni apagado, medición sin apagado y autolimpieza del trabajador.'

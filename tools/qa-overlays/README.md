@@ -181,9 +181,19 @@ Ensayo permitido en el servidor, sin dispositivo gráfico:
 pwsh -NoProfile -File <kit>/TANDA.ps1 -Modo Ensayo -Kit <kit> -Salida <salida-nueva>
 ```
 
-Fija VANTARE_SIN_GRAFICOS=1, valida rutas/hashes/TSV, ejecuta SOLO el guard Rune
-(6 GRAPHICS_DISABLED), el controlador con procesos/transporte/apagado falsos y
-las regresiones CSV. No ejecuta GPUI, PresentMon ni captura real, SSH o shutdown.
+Usa una salida nueva fuera del repo. Fija `VANTARE_SIN_GRAFICOS=1` y valida
+rutas, hashes y TSV. En los kits CI visual y de medición exige las dos guardas:
+Rune debe devolver `6 / GRAPHICS_DISABLED` y el lote GPUI de una escena debe
+devolver `1 / GRAPHICS_DISABLED` sin generar PNG ni recibo.
+GPUI solo se lanza tras cotejar el ejecutable con el recibo CI y comprobar en
+Git que el SHA fuente contiene #2909. Si el checkout de verificación está
+en otra ruta, pásala con `-RepoEnsayo`. Los kits anteriores al arreglo
+se rechazan antes de lanzar GPUI.
+`PROBAR_CAPTURA_GPUI.ps1` cubre con procesos falsos el fallo histórico
+`os error 3`, un retorno inesperado y la negativa a ejecutar un binario
+sin guarda comprobada. También se ejecutan el controlador falso y las
+regresiones CSV. El ensayo se queda en el servidor sin GPU, PresentMon, SSH
+ni apagado.
 PROBAR_DERECHOS.ps1 verifica IPC Core/Services real pero solo CPU y QA vacío:
 debe DENEGAR, sin fabricar acceso. VERIFICAR_DLLS.ps1 lee imports con dumpbin,
 sin ejecutar binarios. Todo resultado de ensayo va en logs externos al repo.

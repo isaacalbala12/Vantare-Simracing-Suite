@@ -24,6 +24,7 @@ param(
  [string]$SesionMedicionQA='',
  [string]$EnsayoMedicionQA='',
  [string]$PythonServidorQA='',
+ [string]$RepoEnsayo='C:/VantareServer/Vantare-Overlays',
  [string[]]$LogsQA=@(),
  [switch]$SoloVisual,
  [switch]$SinApagado,
@@ -79,7 +80,8 @@ function Get-TandaMeasurementContext([string]$Root){
  if($receipt.qa_license.key_id -cne $KeyIdQA){throw 'QA_KEY_NOT_APPROVED'}
  if(-not $EnsayoMedicionQA){throw 'BLOCKED_MEASUREMENT_AUTHORIZATION: falta el recibo del ensayo'}
  $dry=Read-TandaJson $EnsayoMedicionQA
- if($dry.guard_code -ne 6 -or $dry.gpu_executed -isnot [bool] -or $dry.gpu_executed -or $dry.input_hashes -cne 'PASS' -or
+ if($dry.guard_code -ne 6 -or $dry['gpui_guard_code'] -ne 1 -or $dry['gpui_guard_token'] -cne 'GRAPHICS_DISABLED' -or
+    $dry.gpu_executed -isnot [bool] -or $dry.gpu_executed -or $dry.input_hashes -cne 'PASS' -or
     $dry.shutdown_executed -isnot [bool] -or $dry.shutdown_executed -or $dry.measurements -ne 48 -or $dry.zip_sha256 -cne $receipt.zip_sha256 -or
     $dry.license_key_id -cne $KeyIdQA -or $dry.package_receipt_sha256 -ine (Get-FileHash -LiteralPath $ReciboPaqueteQA).Hash){
   throw 'BLOCKED_MEASUREMENT_AUTHORIZATION: el ensayo no corresponde al ZIP autorizado'
@@ -199,6 +201,11 @@ function Assert-TandaInputs([string]$Root,[switch]$DryValidation){
   $path=Resolve-TandaPath $Root $required
   if(-not $seen.ContainsKey($path)){throw "Binario sin hash: $required"}
  }
+ if($Manifest.ContainsKey('gpui_probe')){
+  foreach($relative in @($manifest.gpui_probe.scene,$manifest.gpui_probe.settings)){
+   if(-not $seen.ContainsKey((Resolve-TandaPath $Root $relative))){throw 'Escena de ensayo GPUI sin hash'}
+  }
+ }
  if(-not $SoloVisual -and ($manifest.presentmon.version -ne '2.6.0' -or $manifest.presentmon.repository -ne 'GameTechDev/PresentMon')){throw 'PresentMon sin procedencia oficial fijada'}
  foreach($case in $manifest.measurements){
   if($case.id -notmatch '^[a-z0-9][a-z0-9-]+$' -or $case.motor -notin @('gpui','rune') -or $case.state -notin @('waiting','replay')){throw 'Caso de medición inválido'}
@@ -316,6 +323,48 @@ function Assert-TandaUnattended {
  if([TandaIdle]::Milliseconds() -lt 600000){throw 'Actividad de usuario en los últimos diez minutos'}
  if(-not [TandaIdle]::OnlyExpectedSession($Sesion,$Usuario)){throw 'Sesión ausente/adicional o usuario inesperado'}
 }
+function Assert-TandaGpuiGuardSource([string]$SourceSha){
+ # Corte mínimo que coloca el guard delante de la inicialización de GPUI (#2909).
+ $firstGuard='06290d96f735fa916c1b5f1ede454a88ab5f46e2'
+ if($SourceSha -cnotmatch '\A[0-9a-f]{40}\z'){throw 'GPUI_GUARD_UNVERIFIED: SHA fuente inválido'}
+ & git -C $RepoEnsayo merge-base --is-ancestor $firstGuard $SourceSha 2>$null
+ if($LASTEXITCODE){throw 'GPUI_GUARD_UNVERIFIED: el SHA no acredita la guarda de GPUI'}
+ & git -C $RepoEnsayo merge-base --is-ancestor $SourceSha origin/nightly 2>$null
+ if($LASTEXITCODE){throw 'GPUI_GUARD_UNVERIFIED: el SHA no pertenece a nightly'}
+}
+function Invoke-TandaGpuiDryRun([string]$Root,[string]$Output,[hashtable]$Manifest){
+ if($env:VANTARE_SIN_GRAFICOS -cne '1'){throw 'GPUI_GUARD_UNVERIFIED: falta VANTARE_SIN_GRAFICOS=1'}
+ if(-not $Manifest.ContainsKey('ci_artifact') -or -not $Manifest.ContainsKey('gpui_probe')){
+  throw 'GPUI_GUARD_UNVERIFIED: el kit requiere recibo de CI y escena de ensayo'
+ }
+ Assert-TandaGpuiGuardSource $Manifest.source_sha
+ $receipt=Join-Path $Root 'ci-binarios.json'
+ $image=Get-Item -LiteralPath (Join-Path $Root 'bin/vantare-overlays.exe')
+ $ci=Read-TandaJson $receipt
+ $binary=@($ci.files|Where-Object file -CEQ 'vantare-overlays.exe')
+ if($ci.source_sha -cne $Manifest.source_sha -or [string]$ci.run_id -cne [string]$Manifest.ci_artifact.run_id -or
+    (Get-FileHash -LiteralPath $receipt -Algorithm SHA256).Hash -ine $Manifest.ci_artifact.receipt_sha256 -or
+    $image.PSIsContainer -or ($image.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+    $binary.Count -ne 1 -or (Get-FileHash -LiteralPath $image.FullName -Algorithm SHA256).Hash -ine $binary[0].sha256){
+  throw 'GPUI_GUARD_UNVERIFIED: el ejecutable no coincide con el recibo de CI'
+ }
+ $probe=$Manifest.gpui_probe
+ $batch=Join-Path $Output 'ensayo-gpui-batch.json'
+ $png=Join-Path ([IO.Path]::GetFullPath($Output)) 'ensayo-gpui.png'
+ Write-TandaJson @(@{scene=(Resolve-TandaPath $Root $probe.scene);output=$png;widget=$probe.kind;
+  settings=(Read-TandaJson (Resolve-TandaPath $Root $probe.settings));parameters=@{language='es'}}) $batch
+ $environment=@{VANTARE_SIN_GRAFICOS='1'}
+ foreach($name in @('VANTARE_NATIVE_DATA_ROOT','LOCALAPPDATA','APPDATA')){
+  $environment[$name]=Join-Path ([IO.Path]::GetFullPath($Output)) "gpui-data/$name"
+  $null=New-Item -ItemType Directory -Path $environment[$name] -Force
+ }
+ $result=Invoke-TandaProcess $image.FullName @('--capture-batch',$batch) (Join-Path $Output 'guard-gpui') 30 -Environment $environment
+ if($result.code -ne 1 -or $result.stderr.Trim() -cne 'captura: GRAPHICS_DISABLED' -or
+    (Test-Path -LiteralPath $png) -or (Test-Path -LiteralPath ([IO.Path]::ChangeExtension($png,'png.capture.json')))){
+  throw 'GPUI_GUARD_FAILED: el lote debe devolver 1 / GRAPHICS_DISABLED antes de pintar; consultar guard-gpui.stderr.txt'
+ }
+ $result
+}
 function Invoke-TandaDryRun([string]$Root,[string]$Output){
  $env:VANTARE_SIN_GRAFICOS='1'
  Assert-TandaPython $PythonExe
@@ -327,6 +376,9 @@ function Invoke-TandaDryRun([string]$Root,[string]$Output){
  $env:VANTARE_SIN_GRAFICOS='1'
  $guard=Invoke-TandaProcess (Join-Path $Root 'bin/vantare-overlays-rune.exe') @('--capture-scene') (Join-Path $Output 'guard') 20
  if($guard.code -ne 6 -or $guard.stderr -notmatch '^GRAPHICS_DISABLED\b'){throw 'El binario no cumple el guard gráfico'}
+ $gpuiGuard=Invoke-TandaGpuiDryRun $Root $Output $manifest
+ $gpuiTest=Invoke-TandaProcess (Get-Process -Id $PID).Path @('-NoProfile','-File',(Join-Path $Root 'tools/qa-overlays/PROBAR_CAPTURA_GPUI.ps1')) (Join-Path $Output 'gpui-falso') 30
+ if($gpuiTest.code -ne 0){throw 'Las regresiones del ensayo GPUI fallaron'}
  if(-not $SoloVisual -and -not $qaKit){
   $list=Invoke-TandaProcess (Join-Path $Root 'bin/lifecycle-rune-tests.exe') @('--list','--ignored') (Join-Path $Output 'lifecycle-list') 20
   if($list.code -ne 0 -or @($list.stdout -split "`n"|Where-Object {$_ -match '^rune_[a-z_]+: test\s*$'}).Count -ne 4){throw 'No se enumeraron exactamente cuatro tests lifecycle, sin ejecutarlos'}
@@ -351,6 +403,8 @@ function Invoke-TandaDryRun([string]$Root,[string]$Output){
  $csv=Invoke-TandaPython @('-m','unittest','discover','-s',(Join-Path $Root 'tools/qa-overlays'),'-p','test_*.py') (Join-Path $Output 'csv-falsos') 180
  if($csv.code -ne 0){throw 'Las regresiones de CSV falsos fallaron'}
  $result=@{source_sha=$manifest.source_sha;production_rights_configured=$manifest.production_rights_configured;guard_code=6;guard_token='GRAPHICS_DISABLED';input_hashes='PASS';captures=$manifest.captures.Count;measurements=$manifest.measurements.Count;gpu_executed=$false;shutdown_executed=$false;utc=[DateTime]::UtcNow.ToString('o')}
+ $result.gpui_guard_code=$gpuiGuard.code
+ $result.gpui_guard_token='GRAPHICS_DISABLED'
  if($SoloVisual -or $qaKit){$result.ci_run_id=$manifest.ci_artifact.run_id;$result.lifecycle_executed=$false}
  if($qaKit){
   $result.zip_sha256=$receipt.zip_sha256

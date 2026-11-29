@@ -87,6 +87,8 @@ class InputsTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "Licencia QA"):
                     packaging.prepare(repo, root / "rejected", binaries, pm, corpus, inventory, measurement_sha=sha)
             self.assertEqual(manifest["scope"], "measurement-qa")
+            self.assertEqual(manifest["gpui_probe"],
+                             {field: manifest["captures"][0][field] for field in ("kind", "scene", "settings")})
             self.assertEqual(manifest["ci_artifact"]["receipt_sha256"], packaging.digest(output / "ci-binarios.json"))
             self.assertEqual(manifest["qa_license"]["key_id"], key_id)
             self.assertEqual(manifest["external_corpus"]["sha256"], packaging.digest(corpus))
@@ -137,6 +139,8 @@ class InputsTests(unittest.TestCase):
             self.assertEqual(manifest["scope"], "visual-lifecycle")
             self.assertEqual(manifest["source_sha"], sha)
             self.assertTrue(manifest["captures"])
+            self.assertEqual(manifest["gpui_probe"],
+                             {field: manifest["captures"][0][field] for field in ("kind", "scene", "settings")})
             self.assertEqual(manifest["measurements"], [])
             self.assertFalse(manifest["production_rights_configured"])
             self.assertNotIn("presentmon", manifest)

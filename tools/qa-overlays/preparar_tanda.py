@@ -396,6 +396,9 @@ def prepare(repo, output, binary_directory, presentmon=None, corpus=None, invent
     penalty = repo / "vantare-v2/native/ui/fixtures/racing-flags-design-system.penalties.json"
     shutil.copyfile(penalty, output / penalty.relative_to(repo))
     manifest["look_support"] = {kind: list(looks(kind)) for kind in SCENES}
+    # Conservar una entrada real aunque el subconjunto de medición omita capturas.
+    probe = manifest["captures"][0]
+    manifest["gpui_probe"] = {field: probe[field] for field in ("kind", "scene", "settings")}
     # Keep the original sampler tree: imports and guards are shared, not forked.
     scripts = Path(__file__).resolve().parent
     manifest["tools_sha"] = subprocess.check_output(["git", "-C", str(scripts), "rev-parse", "HEAD"], text=True).strip()

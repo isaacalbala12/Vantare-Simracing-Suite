@@ -88,9 +88,11 @@ function Assert-TandaPython {param($Path,[switch]$SyntaxOnly)}
 function Assert-TandaWindow {param($From,$Until)}
 function Get-TandaSamplerDefinitions {param($Kit,$Output,$Task,$Cases) @()}
 function Start-Sleep {param($Seconds)}
-$script:MedicionAutorizadaHasta=[DateTimeOffset]::UtcNow.AddHours(1).ToString("yyyy-MM-ddTHH:mm:ss'Z'")
-$script:NoAntesUtc='2026-11-27T01:45:00Z'
-$script:LimiteUtc='2026-11-27T03:45:00Z'
+$now=[DateTimeOffset]::UtcNow
+$format="yyyy-MM-ddTHH:mm:ss'Z'"
+$script:MedicionAutorizadaHasta=$now.AddHours(1).ToString($format)
+$script:NoAntesUtc=$now.AddMinutes(-10).ToString($format)
+$script:LimiteUtc=$now.AddMinutes(45).ToString($format)
 $script:fakeTar=Join-Path $scratch 'result.tar'
 function Invoke-TandaSsh {param($Target,$Code)
  if($Code -like '*Win32_ComputerSystem*'){return '{"user":"PC\\isaac","sessions":[1]}'}

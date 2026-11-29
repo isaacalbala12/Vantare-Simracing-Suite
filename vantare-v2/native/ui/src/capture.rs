@@ -564,6 +564,10 @@ fn run_jobs(jobs: Vec<Job>) -> Result<(), String> {
     if jobs.is_empty() {
         return Ok(());
     }
+    if std::env::var_os("VANTARE_SIN_GRAFICOS").as_deref() == Some(std::ffi::OsStr::new("1")) {
+        // El ensayo valida el lote y la caché antes de llegar a este punto.
+        return Err("GRAPHICS_DISABLED".into());
+    }
     let _lock = crate::capture_window::lock()?;
     let mut options = crate::capture_window::options(2304, 1440)?;
     options.window_background = gpui::WindowBackgroundAppearance::Transparent;

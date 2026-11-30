@@ -242,7 +242,7 @@ function Invoke-TandaSsh {param($Target,$Code)
  if($Code -like '*apagado.json*'){return '{"accepted":true}'}
  if($Code -like '*Unregister-ScheduledTask*'){$script:transfer.Add('unregister');return ''}
  if($Code -like '*Register-ScheduledTask*'){
-  if($Code -like '*SAMPLER_TANDA.ps1*'){if($Code -notlike '*RunLevel Highest*'){throw 'Sampler no elevado'};$script:transfer.Add('register-sampler')}
+  if($Code -like '*SAMPLER_TANDA.ps1*'){if($Code -notlike '*RunLevel Highest*' -or $Code -notlike "*`$exe='C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'*" -or $Code -like '*Get-Command pwsh*'){throw 'Sampler no elevado o sin ruta canónica'};$script:transfer.Add('register-sampler')}
   else {if($Code -notlike '*RunLevel Limited*'){throw 'Capturas/lifecycle elevados'};$script:transfer.Add('register-worker')}
   return ''
  }

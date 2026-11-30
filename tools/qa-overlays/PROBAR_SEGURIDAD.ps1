@@ -103,4 +103,149 @@ function Invoke-TandaProcess {param($Image,$Arguments,$Log,$Timeout=120)
  @{code=0;stdout='';stderr=''}
 }
 $null=Invoke-TandaPython @('-c','print(1)') (Join-Path $base 'python')
-'PASS: strict UTC, games, profile hashes, redacted rights, atomic manifest, shutdown cancellation, archive links and isolated Python; no GPU'
+# --- Preautorización del sampler elevado (aborto real del 30-nov: Execute era el alias de WindowsApps) ---
+# Qué demuestra: lo elevado se registra y se acepta SOLO con Windows PowerShell 5.1 del sistema, sea cual sea el pwsh
+# del trabajador (alias de la Store, ruta de paquete o instalación clásica) y lo que resuelva PATH.
+# Qué NO demuestra: que el Programador de tareas del PC lance esa ruta; eso lo prueba sampler_lanzable en -SoloCadena.
+$shell='C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'
+Require ((Get-TandaElevatedShell) -ceq $shell) 'El ejecutable elevado no es Windows PowerShell 5.1 del sistema'
+$definition=@(Get-TandaSamplerDefinitions 'C:/VantareQA/tanda-20261130T150500Z/kit' 'C:/VantareQA/tanda-20261130T150500Z/evidence' 'Vantare-tanda-20261130T150500Z' @(@{id='standings-vantare-replay-gpui';state='replay'}))[0]
+Require ($definition.arguments.StartsWith('-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File C:/VantareQA/')) 'Argumentos elevados fuera del contrato'
+function New-FakeTask([string]$Execute,[string]$Arguments=$definition.arguments,[string]$Level='Highest',[int]$Actions=1){
+ [pscustomobject]@{Principal=[pscustomobject]@{RunLevel=$Level};Actions=@(1..$Actions|ForEach-Object {[pscustomobject]@{Execute=$Execute;Arguments=$Arguments}})}
+}
+function Test-Rejected($Task,[string]$Expected){
+ try{Assert-TandaSamplerTask $Task $definition $shell;return $false}catch{return $_.Exception.Message -like "Sampler elevado no corresponde a la acción preautorizada: $Expected*"}
+}
+Assert-TandaSamplerTask (New-FakeTask $shell) $definition $shell
+# Layout de la Store: el alias de WindowsApps (reparse point) va antes en PATH y el trabajador corre desde la ruta de paquete.
+$alias=Join-Path $base 'WindowsApps'
+$pwshExe=(Get-Process -Id $PID).Path
+$null=New-Item -ItemType Junction -Path $alias -Target (Split-Path $pwshExe)
+$oldPath=$env:PATH
+try{$env:PATH=$alias+[IO.Path]::PathSeparator+$oldPath;$registeredBefore=(Get-Command pwsh -CommandType Application|Select-Object -First 1).Source}finally{$env:PATH=$oldPath}
+Require ($registeredBefore -ieq (Join-Path $alias (Split-Path $pwshExe -Leaf))) 'El ensayo no reproduce el alias de PATH'
+# Con el código del 30-nov, Execute=(Get-Command pwsh).Source no coincidía con la ruta de paquete del trabajador.
+$packagePath='C:\Program Files\WindowsApps\Microsoft.PowerShell_7.5.4.0_x64__8wekyb3d8bbwe\pwsh.exe'
+Require ($registeredBefore -ine $packagePath) 'El layout no reproduce el aborto real'
+Require (Test-Rejected (New-FakeTask $registeredBefore) 'ejecutable') 'Se aceptó el alias de WindowsApps'
+Require (Test-Rejected (New-FakeTask $packagePath) 'ejecutable') 'Se aceptó la ruta de paquete de pwsh'
+Require (Test-Rejected (New-FakeTask $pwshExe) 'ejecutable') 'Se aceptó pwsh 7 para lo elevado'
+Require (Test-Rejected (New-FakeTask (Join-Path $env:SystemRoot 'System32\cmd.exe')) 'ejecutable') 'Se aceptó un ejecutable ajeno'
+Require (Test-Rejected (New-FakeTask $shell.ToUpperInvariant()) 'ejecutable') 'Se aceptó otra grafía de la ruta fija'
+$copy=Join-Path $base 'otra\powershell.exe';$null=New-Item -ItemType Directory -Path (Split-Path $copy);Copy-Item -LiteralPath $shell -Destination $copy
+Require (Test-Rejected (New-FakeTask $copy) 'ejecutable') 'Se aceptó otra copia de powershell.exe'
+$linkedShell=Join-Path $base 'v1'
+$null=New-Item -ItemType Junction -Path $linkedShell -Target (Split-Path $shell)
+Require (Test-Rejected (New-FakeTask (Join-Path $linkedShell 'powershell.exe')) 'ejecutable') 'Se aceptó powershell.exe tras un junction'
+Require (Test-Rejected (New-FakeTask $shell -Level 'Limited') 'nivel') 'Se aceptó un nivel distinto de Highest'
+Require (Test-Rejected (New-FakeTask $shell -Actions 2) 'número de acciones') 'Se aceptaron dos acciones'
+Require (Test-Rejected (New-FakeTask $shell -Arguments $definition.arguments.ToUpperInvariant()) 'argumentos') 'Se aceptaron argumentos distintos'
+# Defensa adicional: un ejecutable o carpeta modificable por no administradores se rechaza aunque coincidiera la ruta.
+$writable=$false;try{Assert-TandaAdminOnlyWritable $copy}catch{$writable=$_.Exception.Message -like 'QA_SAMPLER_EXE: * es modificable por *' -or $_.Exception.Message -like 'QA_SAMPLER_EXE: * propietario no confiable *'}
+Require $writable 'Se aceptó un ejecutable en carpeta modificable por el usuario'
+# ACL exactas por SDDL: árbol de confianza (propietario Administradores, solo BA/SY escriben, usuarios leen).
+$trustedTree=Join-Path $base 'acl\WindowsPowerShell\v1.0'
+$null=New-Item -ItemType Directory -Path $trustedTree -Force
+$trustedExe=Join-Path $trustedTree 'powershell.exe';Copy-Item -LiteralPath $shell -Destination $trustedExe
+$dirSddl='O:BAG:SYD:PAI(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)(A;OICI;0x1200a9;;;BU)'
+function Set-TestSddl([string]$Path,[string]$Sddl){$acl=Get-Acl -LiteralPath $Path;$acl.SetSecurityDescriptorSddlForm($Sddl);Set-Acl -LiteralPath $Path -AclObject $acl}
+foreach($dir in @((Split-Path $trustedTree),$trustedTree)){Set-TestSddl $dir $dirSddl}
+Set-TestSddl $trustedExe 'O:BAG:SYD:PAI(A;;FA;;;BA)(A;;FA;;;SY)(A;;0x1200a9;;;BU)'
+Assert-TandaAdminOnlyWritable $trustedExe
+function Test-AclRejected([string]$Sddl,[string]$Expected){
+ Set-TestSddl $trustedExe $Sddl
+ try{Assert-TandaAdminOnlyWritable $trustedExe;return $false}catch{return $_.Exception.Message -like $Expected}
+ finally{Set-TestSddl $trustedExe 'O:BAG:SYD:PAI(A;;FA;;;BA)(A;;FA;;;SY)(A;;0x1200a9;;;BU)'}
+}
+# GENERIC_WRITE y GENERIC_ALL para Usuarios (Get-Acl los muestra como números): antes se aceptaban.
+Require (Test-AclRejected 'O:BAG:SYD:PAI(A;;FA;;;BA)(A;;FA;;;SY)(A;;GW;;;BU)' '*es modificable por*') 'Se aceptó GENERIC_WRITE para Usuarios'
+Require (Test-AclRejected 'O:BAG:SYD:PAI(A;;FA;;;BA)(A;;FA;;;SY)(A;;GA;;;WD)' '*es modificable por*') 'Se aceptó GENERIC_ALL para Todos'
+# Lectura y ejecución genéricas (GENERIC_READ|GENERIC_EXECUTE) para Usuarios siguen siendo válidas.
+Set-TestSddl $trustedExe 'O:BAG:SYD:PAI(A;;FA;;;BA)(A;;FA;;;SY)(A;;GRGX;;;BU)'
+Assert-TandaAdminOnlyWritable $trustedExe
+Set-TestSddl $trustedExe 'O:BAG:SYD:PAI(A;;FA;;;BA)(A;;FA;;;SY)(A;;0x1200a9;;;BU)'
+# Propietario no confiable (el usuario actual): puede cambiar permisos aunque no tenga ACE de escritura.
+$me=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+Require (Test-AclRejected "O:$($me)G:SYD:PAI(A;;FA;;;BA)(A;;FA;;;SY)(A;;0x1200a9;;;BU)" '*propietario no confiable*') 'Se aceptó un propietario no confiable'
+# La carpeta superior (WindowsPowerShell) también se comprueba.
+Set-TestSddl (Split-Path $trustedTree) 'O:BAG:SYD:PAI(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)(A;OICI;0x1301bf;;;BU)'
+$upper=$false;try{Assert-TandaAdminOnlyWritable $trustedExe}catch{$upper=$_.Exception.Message -like '*WindowsPowerShell*es modificable por*'}
+Require $upper 'No se comprobó la carpeta WindowsPowerShell'
+Set-TestSddl (Split-Path $trustedTree) $dirSddl
+# Derechos genéricos en bruto (Set-Acl los traduce al aplicarlos a un fichero, pero una ACL puede contenerlos tal cual):
+# GENERIC_WRITE (0x40000000) y GENERIC_ALL (0x10000000) para Usuarios no caben en la máscara anterior y se aceptaban.
+foreach($generic in 0x40000000,0x10000000){
+ $rawRejected=& {
+  function Get-Acl {param([string]$LiteralPath,$ErrorAction)
+   $acl=[pscustomobject]@{Access=@([pscustomobject]@{AccessControlType='Allow';PropagationFlags=[Security.AccessControl.PropagationFlags]::None;
+     FileSystemRights=[Enum]::ToObject([Security.AccessControl.FileSystemRights],$generic);IdentityReference=[Security.Principal.SecurityIdentifier]'S-1-5-32-545'})}
+   $acl|Add-Member ScriptMethod GetOwner {param($Type) [Security.Principal.SecurityIdentifier]'S-1-5-32-544'};$acl
+  }
+  try{Assert-TandaAdminOnlyWritable $trustedExe;$false}catch{$_.Exception.Message -like '*es modificable por*'}
+ }
+ Require $rawRejected ('Se aceptó el derecho genérico 0x{0:X8} para Usuarios' -f $generic)
+}
+# Get-Acl que no devuelve nada con el llamador en Continue: antes recorría una lista vacía y aceptaba.
+$unreadable=& {
+ $ErrorActionPreference='Continue'
+ function Get-Acl {param([string]$LiteralPath,$ErrorAction) Write-Error 'acceso denegado' -ErrorAction Continue 2>$null}
+ try{Assert-TandaAdminOnlyWritable $trustedExe;$false}catch{$_.Exception.Message -like 'QA_SAMPLER_EXE: no se pudo leer la ACL*'}
+}
+Require $unreadable 'Se aceptó un ejecutable cuya ACL no se pudo leer'
+$reparse=$false;try{Assert-TandaNoReparseChain (Join-Path $linkedShell 'powershell.exe')}catch{$reparse=$_.Exception.Message -like '*reparse point*'}
+Require $reparse 'Se aceptó una ruta con junction'
+# Registro: el código remoto usa la ruta fija aunque PATH apunte al alias, y comprueba ruta y ACL en el propio PC.
+$code=New-TandaElevatedTaskCode $definition
+Require ($code -notmatch 'Get-Command pwsh' -and $code -match 'RunLevel Highest' -and $code -match 'Assert-TandaAdminOnlyWritable \$exe') 'Registro elevado fuera del contrato'
+$probe="function New-ScheduledTaskAction{param(`$Execute,`$Argument) [pscustomobject]@{Execute=`$Execute;Arguments=`$Argument}}`nfunction New-ScheduledTaskPrincipal{param(`$UserId,`$LogonType,`$RunLevel) [pscustomobject]@{RunLevel=`$RunLevel}}`nfunction Register-ScheduledTask{param(`$TaskName,`$Action,`$Principal) [Console]::Out.WriteLine((@{name=`$TaskName;execute=`$Action.Execute;arguments=`$Action.Arguments;level=`$Principal.RunLevel}|ConvertTo-Json -Compress))}`n"+$code
+try{
+ $env:PATH=$alias+[IO.Path]::PathSeparator+$oldPath
+ $registered=& $pwshExe -NoProfile -NonInteractive -OutputFormat Text -EncodedCommand ([Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($probe)))|ConvertFrom-Json
+}finally{$env:PATH=$oldPath}
+Require ($registered.execute -ceq $shell -and $registered.arguments -ceq $definition.arguments -and $registered.level -ceq 'Highest' -and $registered.name -ceq $definition.name) "El registro no usó Windows PowerShell 5.1: $($registered.execute)"
+Assert-TandaSamplerTask (New-FakeTask $registered.execute $registered.arguments $registered.level) $definition $shell
+foreach($bad in @(@{name='otra-tarea';run_level='Highest';arguments=$definition.arguments},@{name=$definition.name;run_level='Limited';arguments=$definition.arguments},
+                  @{name=$definition.name;run_level='Highest';arguments="$($definition.arguments)'; Remove-Item C:\"},@{name=$definition.name;run_level='Highest';arguments='-File C:/x.ps1'})){
+ $rejected=$false;try{$null=New-TandaElevatedTaskCode $bad}catch{$rejected=$_.Exception.Message -ceq 'Tarea elevada fuera del contrato'}
+ Require $rejected 'Se generó una tarea elevada fuera del contrato'
+}
+# Lo elevado es compatible con Windows PowerShell 5.1 (sin #requires 7, ArgumentList ni $IsWindows).
+$elevatedScripts=@((Join-Path $PSScriptRoot 'SAMPLER_TANDA.ps1'),(Join-Path $PSScriptRoot 'VIDA_SAMPLER.ps1'))
+$sampler=Join-Path $PSScriptRoot '../../vantare-v2/native/pruebas-rune/muestreador'
+if(Test-Path -LiteralPath $sampler){$elevatedScripts+=@((Join-Path $sampler 'MUESTREAR.ps1'),(Join-Path $sampler 'FAMILIA.ps1'))}
+foreach($script in $elevatedScripts){
+ $text=Get-Content -LiteralPath $script -Raw
+ Require ($text -notmatch '(?m)^#requires -Version [67]' -and $text -notmatch '\.ArgumentList\.' -and $text -notmatch '\$IsWindows') "Script elevado incompatible con 5.1: $script"
+}
+if(Test-Path -LiteralPath $shell){
+ $parse=& $shell -NoProfile -NonInteractive -Command "`$n=0;foreach(`$f in @('$($elevatedScripts -join "','")')){`$e=`$null;`$null=[System.Management.Automation.Language.Parser]::ParseFile(`$f,[ref]`$null,[ref]`$e);`$n+=`$e.Count};`$n"
+ Require ([int]$parse -eq 0) 'Los scripts elevados no se analizan en Windows PowerShell 5.1'
+}
+# Prueba de vida: arranca de verdad la tarea, exige LastTaskResult=0, elevación, 5.1 y la ruta fija.
+$lifeOutput=Join-Path $base 'evidence';$null=New-Item -ItemType Directory -Path (Join-Path $lifeOutput 'cadena') -Force
+foreach($case in 'ok','acceso-denegado','sin-elevar','otra-ruta','pwsh7'){
+ $script:lifeCase=$case;$script:lifeStarted=$false
+ Remove-Item -LiteralPath (Join-Path $lifeOutput 'cadena/sampler-vida.json') -ErrorAction SilentlyContinue
+ $lifeDefinition=Get-TandaSamplerLifeDefinition 'C:/VantareQA/tanda-20261130T150500Z/kit' $lifeOutput 'Vantare-tanda-20261130T150500Z'
+ function Get-ScheduledTask {param($TaskName,$ErrorAction)
+  if($TaskName -cne $lifeDefinition.name){throw 'Tarea inesperada'}
+  $task=New-FakeTask $shell $lifeDefinition.arguments;$task|Add-Member NoteProperty State 'Ready';$task
+ }
+ function Start-ScheduledTask {param($TaskName)
+  $script:lifeStarted=$true
+  # Acceso denegado: el Programador no lanza el ejecutable y no aparece el fichero de vida.
+  if($script:lifeCase -eq 'acceso-denegado'){return}
+  $exe=if($script:lifeCase -eq 'otra-ruta'){$copy}else{$shell}
+  @{utc='x';exe=$exe;elevated=($script:lifeCase -ne 'sin-elevar');ps_major=if($script:lifeCase -eq 'pwsh7'){7}else{5}}|ConvertTo-Json|Set-Content -LiteralPath (Join-Path $lifeOutput 'cadena/sampler-vida.json')
+ }
+ function Get-ScheduledTaskInfo {param($TaskName) [pscustomobject]@{LastTaskResult=if($script:lifeCase -eq 'acceso-denegado'){2147942405}else{0}}}
+ function Start-Sleep {param($Milliseconds)}
+ $failure=$null;try{$null=Invoke-TandaSamplerLifeCheck 'C:/VantareQA/tanda-20261130T150500Z/kit' $lifeOutput 'Vantare-tanda-20261130T150500Z'}catch{$failure=$_.Exception.Message}
+ Require $script:lifeStarted "La prueba de vida no arrancó la tarea ($case)"
+ if($case -eq 'ok'){Require (-not $failure) "Prueba de vida válida rechazada: $failure"}
+ elseif($case -eq 'acceso-denegado'){Require ($failure -like 'QA_SAMPLER_LAUNCH: LastTaskResult=2147942405 sin prueba de vida*') "El acceso denegado no muestra LastTaskResult: $failure"}
+ else{Require ($failure -like 'QA_SAMPLER_LAUNCH*') "Prueba de vida inválida aceptada ($case): $failure"}
+}
+Remove-Item Function:Get-ScheduledTask,Function:Start-ScheduledTask,Function:Get-ScheduledTaskInfo,Function:Start-Sleep
+'PASS: strict UTC, games, profile hashes, redacted rights, atomic manifest, shutdown cancellation, archive links and isolated Python, sampler elevado solo con Windows PowerShell 5.1 del sistema (sin alias, pwsh, copias ni enlaces) y prueba de vida; no GPU'

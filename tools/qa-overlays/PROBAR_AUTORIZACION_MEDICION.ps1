@@ -128,6 +128,13 @@ function Invoke-TandaSsh {param($Target,$Code)
   $script:trace.Add('registro');return ''
  }
  if($Code -like '*Unregister-ScheduledTask*'){$script:trace.Add('retirar');return ''}
+ if($Code -like '*Register-ScheduledTask*' -and $Code -like '*-sampler-*'){
+  # Tarea elevada: ruta canónica resuelta en el PC, nunca el pwsh que resuelve PATH (alias de WindowsApps).
+  $null=[scriptblock]::Create($Code)
+  if($Code -notlike '*RunLevel Highest*' -or $Code -notlike "*`$exe='C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'*" -or $Code -like '*Get-Command pwsh*' -or
+     $Code -notlike '*Assert-TandaAdminOnlyWritable $exe*' -or ($Code -notlike '*VIDA_SAMPLER.ps1*' -and $Code -notlike '*SAMPLER_TANDA.ps1*') -or -not $script:SoloCadena){throw 'Tarea elevada fuera del contrato'}
+  $script:trace.Add('sampler-registrado');return ''
+ }
  if($Code -like '*Register-ScheduledTask*'){
   if(-not $script:trace.Contains('credencial') -or -not $script:trace.Contains('corpus') -or
      $Code -notlike '*-MedicionAutorizadaHasta*' -or $Code -notlike '*-SesionMedicionQA*'){throw 'Trabajador sin autorización, credencial o corpus'}
@@ -146,7 +153,7 @@ function Invoke-TandaSsh {param($Target,$Code)
   $state=@{scope=if($script:SoloCadena){'measurement-qa-cadena'}else{'measurement-qa'};source_sha=$manifest.source_sha;completed_without_error=$complete;
    status=if($complete){'complete'}else{'aborted'};captures=@();measurements=if($complete -and -not $script:SoloCadena){@($manifest.measurements|ForEach-Object {@{id=$_.id;status='complete'}})}else{@()}}
   if($script:SoloCadena -and $complete){
-   $state.cadena=@{install_credential_binding='ok';nucleo_qa_live='ok';perfil_personal_sin_cambios='ok';politica_derechos=if($script:behavior -eq 'cadena-incompleta'){'fallo'}else{'ok'}}
+   $state.cadena=@{install_credential_binding='ok';nucleo_qa_live='ok';sampler_preautorizado='ok';sampler_lanzable='ok';perfil_personal_sin_cambios='ok';politica_derechos=if($script:behavior -eq 'cadena-incompleta'){'fallo'}else{'ok'}}
   }
   Write-TandaJson $state (Join-Path $remoteEvidence 'estado.json')
   Write-TandaEvidenceHashes $remoteEvidence
@@ -228,6 +235,11 @@ foreach($case in 'valid','bad-fingerprint','bad-sign','bad-install','missing-bin
 $script:SinApagado=$false
 # Trabajador vacío: toda la cadena hasta antes de medir, cero rondas, nunca ACK ni apagado.
 $script:SoloCadena=$true
+# En cadena se registran DOS tareas elevadas: la del primer caso real (solo se comprueba) y la de vida.
+function Get-TandaSamplerDefinitions {param($Kit,$Output,$Task,$Cases)
+ if(@($Cases).Count -ne 1 -or $Cases[0].id -cne 'round-1'){throw 'La cadena debe preautorizar solo el primer caso'}
+ @{name="$Task-sampler-round-1";run_level='Highest';arguments="-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File $Kit/tools/qa-overlays/SAMPLER_TANDA.ps1 -Kit $Kit -Round x -Seconds 65"}
+}
 foreach($case in 'valid','bad-install','cadena-incompleta','bad-copy','limpieza-cadena-falla'){
  $script:behavior=$case;$script:trace.Clear()
  $script:DestinoServidor=Join-Path $scratch "cadena-$case"
@@ -237,7 +249,7 @@ foreach($case in 'valid','bad-install','cadena-incompleta','bad-copy','limpieza-
  if($script:trace.Contains('APAGADO-PROHIBIDO') -or $script:trace.Contains('ack') -or $script:trace.Contains('apagar')){throw "La cadena intentó apagar ($case): $($script:trace -join ',')"}
  Assert-AbortoRegistrado $DestinoServidor $failure "cadena-$case"
  if($case -eq 'valid'){
-  if($failure -or $outcome -cne 'COMPLETADO_CADENA_SIN_APAGADO' -or ($script:trace -join ',') -cne 'kit,huella,firma,registro,credencial,corpus,trabajador,evidencia,limpiar,retirar'){
+  if($failure -or $outcome -cne 'COMPLETADO_CADENA_SIN_APAGADO' -or ($script:trace -join ',') -cne 'kit,huella,firma,registro,credencial,corpus,sampler-registrado,sampler-registrado,trabajador,evidencia,limpiar,retirar,retirar,retirar'){
    throw "Cadena incompleta: $($script:trace -join ',') / $outcome / $failure"
   }
   $ok=Get-ChildItem -LiteralPath $DestinoServidor -Recurse -Filter 'cadena-ok.json'|Get-Content -Raw|ConvertFrom-Json -AsHashtable
@@ -246,7 +258,7 @@ foreach($case in 'valid','bad-install','cadena-incompleta','bad-copy','limpieza-
  }elseif($case -eq 'limpieza-cadena-falla'){
   # La limpieza fallida es un aborto: nunca cadena-ok.json ni un «ok» de limpieza.
   if(-not $failure -or $outcome -or @(Get-ChildItem -LiteralPath $DestinoServidor -Recurse -Filter 'cadena-ok.json').Count -or
-     ($script:trace -join ',') -cne 'kit,huella,firma,registro,credencial,corpus,trabajador,evidencia,limpieza-fallida,limpieza-fallida,limpieza-fallida,retirar,limpieza-fallida'){
+     ($script:trace -join ',') -cne 'kit,huella,firma,registro,credencial,corpus,sampler-registrado,sampler-registrado,trabajador,evidencia,limpieza-fallida,limpieza-fallida,limpieza-fallida,retirar,retirar,retirar,limpieza-fallida'){
    throw "Una limpieza fallida dio la cadena por completada: $($script:trace -join ',') / $outcome / $failure"
   }
   Clear-TandaMeasurementFiles $scratch
@@ -257,6 +269,7 @@ foreach($case in 'valid','bad-install','cadena-incompleta','bad-copy','limpieza-
  if((Test-Path -LiteralPath $script:pcSimulado) -or (Test-Path -LiteralPath $script:signed) -or (Test-Path -LiteralPath (Join-Path $scratch 'qa-core'))){throw 'La cadena dejó material de sesión'}
 }
 $script:SoloCadena=$false
+function Get-TandaSamplerDefinitions {param($Kit,$Output,$Task,$Cases) @()}
 # Guardas: sin apagado solo en Servidor, con SoloVisual o con la autorización de medición.
 $guard=@{MedicionAutorizadaHasta=$script:MedicionAutorizadaHasta;SinApagado=$true;ValidarEnlace=$true}
 & "$PSScriptRoot/TANDA.ps1" -Modo Servidor @guard
@@ -298,7 +311,7 @@ $script:events=[Collections.Generic.List[string]]::new()
 $chainRoot=Join-Path $scratch 'cadena-kit'
 $null=New-Item -ItemType Directory $chainRoot
 $script:CorpusQA=Join-Path $scratch 'corpus.tar.gz'
-$chainManifest=@{source_sha='a'*40;measurements=@(1..48|ForEach-Object {@{id="round-$_"}});captures=@();
+$chainManifest=@{source_sha=('a'*40);measurements=@(1..48|ForEach-Object {@{id="round-$_";state='replay'}});captures=@();
  external_corpus=@{sha256=(Get-FileHash -LiteralPath $CorpusQA).Hash.ToLowerInvariant()}}
 Write-TandaJson $chainManifest (Join-Path $chainRoot 'manifiesto.json')
 $script:fakeProfile=Join-Path $scratch 'perfil-personal'
@@ -324,6 +337,12 @@ function Start-TandaOwned {param($Image,$Arguments,$Log,$Environment)
 }
 function Get-TandaLiveClock {param($Handle) $script:events.Add('live');1}
 function Read-TandaPolicy {param($Root,$Pipe,$Log) $script:events.Add('politica');@{}}
+$script:SamplerTaskPrefix='Vantare-tanda-20261130T150500Z'
+function Assert-TandaSamplerPreauthorized {param($Definition)
+ if($Definition.name -cne 'Vantare-tanda-20261130T150500Z-sampler-round-1' -or $Definition.arguments -notlike '*SAMPLER_TANDA.ps1*'){throw 'Preautorización de otro caso'}
+ $script:events.Add('preautorizado');'C:\pwsh.exe'
+}
+function Invoke-TandaSamplerLifeCheck {param($Root,$Output,$Prefix) $script:events.Add('vida');@{last_task_result=0;elevated=$true}}
 function Close-TandaOwned {param($Handle) if($Handle){$script:events.Add('cerrar')}}
 foreach($case in 'ok','politica-falla'){
  $script:events.Clear()
@@ -336,7 +355,7 @@ foreach($case in 'ok','politica-falla'){
  if(@(Get-ChildItem -LiteralPath (Join-Path (Split-Path $chainOutput -Parent) 'qa-core') -Force -ErrorAction SilentlyContinue).Count){throw 'La cadena dejó el perfil QA'}
  if($case -eq 'ok'){
   if($state.status -cne 'complete' -or $state.scope -cne 'measurement-qa-cadena' -or @($state.measurements).Count -ne 0 -or
-     @($state.cadena.Values|Where-Object {$_ -cne 'ok'}).Count -or ($script:events -join ',') -cne 'sesion,sesion,actividad,install,actividad,nucleo,live,politica,cerrar'){
+     @($state.cadena.Values|Where-Object {$_ -cne 'ok'}).Count -or ($script:events -join ',') -cne 'sesion,sesion,actividad,install,actividad,nucleo,live,politica,preautorizado,vida,cerrar'){
    throw "Cadena del trabajador incompleta: $($script:events -join ',')"
   }
  }elseif($state.status -cne 'aborted' -or $state.error -cnotlike 'Derechos reales*' -or -not $script:events.Contains('cerrar')){

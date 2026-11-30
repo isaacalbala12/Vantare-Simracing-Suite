@@ -285,6 +285,7 @@ fn session(
                 mut snapshot,
                 requested,
                 delivered,
+                ..
             } => {
                 requested.validate()?;
                 // La lista delivered es parcial: las identidades pueden quedar retenidas.
@@ -393,6 +394,50 @@ mod tests {
         assert!(stop.is_set());
         assert!(subscriber.worker.is_some());
         assert!(!subscriber.stop.is_set());
+    }
+
+    #[test]
+    fn rune_layout_feed_delivers_a_v11_photo_with_recording_event() {
+        use crate::codec::{RecordingEvent, RecordingEventState};
+        use crate::dto::SnapshotDto;
+
+        let name = format!("vantare-recording-event-{}", std::process::id());
+        let mut listener =
+            Listener::new(&name, Arc::new(Event::new().unwrap()), IO_TIMEOUT).unwrap();
+        let server = thread::spawn(move || {
+            let mut pipe = listener.instance().unwrap();
+            pipe.accept().unwrap();
+            let Message::Hello {
+                min_version: 11,
+                max_version: 11,
+                demand: Some(requested),
+                ..
+            } = read_message(&mut pipe).unwrap()
+            else {
+                panic!("expected the v11 layout hello");
+            };
+            write_message(&mut pipe, &Message::Welcome { version: 11 }).unwrap();
+            let photo = crate::codec::tests::rich_snapshot(3, 42);
+            write_message(
+                &mut pipe,
+                &Message::DemandSnapshot {
+                    snapshot: SnapshotDto::selected(&photo, &requested).unwrap(),
+                    delivered: requested.clone(),
+                    requested,
+                    recording_event: Some(RecordingEvent {
+                        started_at_ms: 1_700_000_000_000,
+                        state: RecordingEventState::Stopped,
+                    }),
+                },
+            )
+            .unwrap();
+        });
+        let feed =
+            crate::source::layout_feed(&name, crate::source::DemandHandle::new(Demand::all()))
+                .unwrap();
+        let photo = feed.recv_timeout(IO_TIMEOUT).unwrap();
+        assert_eq!((photo.snapshot.epoch, photo.snapshot.sequence), (3, 42));
+        server.join().unwrap();
     }
 
     #[test]

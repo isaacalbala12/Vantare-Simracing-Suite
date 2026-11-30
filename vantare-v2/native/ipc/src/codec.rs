@@ -42,6 +42,20 @@ impl Revision {
     }
 }
 
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct RecordingEvent {
+    pub started_at_ms: u64,
+    pub state: RecordingEventState,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum RecordingEventState {
+    Degraded,
+    Stopped,
+}
+
 // La foto pesa más que el resto, pero el mensaje vive solo lo que tarda en (de)serializarse.
 #[allow(clippy::large_enum_variant)]
 #[derive(Debug, Serialize, Deserialize)]
@@ -69,6 +83,12 @@ pub(crate) enum Message {
         snapshot: SnapshotDto,
         requested: crate::Demand,
         delivered: crate::Demand,
+        #[serde(
+            rename = "recordingEvent",
+            default,
+            skip_serializing_if = "Option::is_none"
+        )]
+        recording_event: Option<RecordingEvent>,
     },
 }
 
@@ -734,6 +754,100 @@ pub(crate) mod tests {
             "{len} bytes: menos del doble de margen"
         );
         assert_eq!(round_trip(&snapshot), snapshot);
+    }
+
+    // Original v11 shape of this variant on nightly. The nested DTO is unchanged.
+    #[derive(Debug, Serialize, Deserialize)]
+    #[serde(rename_all = "snake_case")]
+    enum LegacyMessage {
+        DemandSnapshot {
+            snapshot: SnapshotDto,
+            requested: crate::Demand,
+            delivered: crate::Demand,
+        },
+    }
+
+    #[test]
+    fn v11_demand_snapshot_recording_event_is_compatible_in_both_directions() {
+        let golden = include_str!("../../ui/fixtures/telemetry-real/lmu47.snapshot.json");
+        let snapshot: SnapshotDto = serde_json::from_str(golden).expect("golden v11");
+        assert_eq!(snapshot.version, 11);
+        let demand = crate::Demand::all();
+        let legacy = LegacyMessage::DemandSnapshot {
+            snapshot: snapshot.clone(),
+            requested: demand.clone(),
+            delivered: demand.clone(),
+        };
+        let mut frozen_bytes = vec![0; 4];
+        serde_json::to_writer(&mut frozen_bytes, &legacy).unwrap();
+        let len = u32::try_from(frozen_bytes.len() - 4).unwrap();
+        frozen_bytes[..4].copy_from_slice(&len.to_le_bytes());
+        let decoded = read_message(&mut Cursor::new(&frozen_bytes)).unwrap();
+        assert!(matches!(
+            decoded,
+            Message::DemandSnapshot {
+                recording_event: None,
+                ..
+            }
+        ));
+        assert_eq!(frame(&decoded), frozen_bytes);
+
+        for state in [RecordingEventState::Degraded, RecordingEventState::Stopped] {
+            let event = RecordingEvent {
+                started_at_ms: 1_700_000_000_000,
+                state,
+            };
+            let encoded = frame(&Message::DemandSnapshot {
+                snapshot: snapshot.clone(),
+                requested: demand.clone(),
+                delivered: demand.clone(),
+                recording_event: Some(event),
+            });
+            let LegacyMessage::DemandSnapshot {
+                snapshot: old_photo,
+                requested,
+                delivered,
+            } = serde_json::from_slice(&encoded[4..])
+                .expect("v11 reader must ignore the added field");
+            assert_eq!(
+                serde_json::to_vec(&old_photo).unwrap(),
+                serde_json::to_vec(&snapshot).unwrap()
+            );
+            assert_eq!(requested, demand);
+            assert_eq!(delivered, demand);
+
+            let json: serde_json::Value = serde_json::from_slice(&encoded[4..]).unwrap();
+            let inner = &json["demand_snapshot"];
+            assert!(
+                !inner["snapshot"]
+                    .as_object()
+                    .unwrap()
+                    .contains_key("recordingEvent")
+            );
+            assert_eq!(
+                inner["recordingEvent"]["startedAtMs"],
+                1_700_000_000_000_u64
+            );
+            assert_eq!(
+                inner["recordingEvent"]["state"],
+                if matches!(state, RecordingEventState::Degraded) {
+                    "degraded"
+                } else {
+                    "stopped"
+                }
+            );
+            assert!(matches!(
+                read_message(&mut Cursor::new(&encoded)).unwrap(),
+                Message::DemandSnapshot { recording_event: Some(RecordingEvent { state: actual, .. }), .. }
+                if actual == state
+            ));
+        }
+
+        let mut null_fixture: serde_json::Value =
+            serde_json::from_slice(&frozen_bytes[4..]).unwrap();
+        null_fixture["demand_snapshot"]["recordingEvent"] = serde_json::Value::Null;
+        let null_snapshot: Message = serde_json::from_value(null_fixture).unwrap();
+        assert_eq!(frame(&null_snapshot), frozen_bytes);
     }
 
     fn frame(message: &Message) -> Vec<u8> {

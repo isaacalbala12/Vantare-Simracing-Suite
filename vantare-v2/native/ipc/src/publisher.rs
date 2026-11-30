@@ -263,6 +263,7 @@ fn serve(mut pipe: Pipe, shared: &Shared) -> Result<(), Error> {
                             snapshot: dto,
                             requested: requested.clone(),
                             delivered,
+                            recording_event: None,
                         })?;
                     } else {
                         transmit(&Message::Snapshot(SnapshotDto::from(&*snapshot)))?;

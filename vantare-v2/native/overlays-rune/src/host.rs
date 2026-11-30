@@ -1264,6 +1264,7 @@ mod tests {
             shown: true,
             reduced_motion: false,
             calendar: Arc::default(),
+            recording: None,
         });
         state.frames = Some(frames.clone());
         state.seen = 10;
@@ -1678,6 +1679,7 @@ mod tests {
             shown: true,
             reduced_motion: true,
             calendar: Arc::default(),
+            recording: None,
         };
         let display = Display {
             id: None,

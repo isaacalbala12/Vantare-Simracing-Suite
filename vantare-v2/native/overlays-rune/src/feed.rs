@@ -2,6 +2,7 @@
 use crate::{
     host::{CloseReason, Shared},
     options::Source,
+    recording_notice,
     scene::Scene,
 };
 use std::{
@@ -88,7 +89,7 @@ impl DataFeed {
             appearance_path,
             appearance,
         };
-        let demand = DemandHandle::new(scene.required());
+        let demand = DemandHandle::new(scene.requested());
         // Publicar antes del setup también respeta inicio oculto y EOF temprano.
         shared.publish_frames(Arc::new(scene.frames.clone()));
         match source {
@@ -135,7 +136,7 @@ impl DataFeed {
             .name("rune-data".into())
             .spawn(move || {
                 let mut observed = Instant::now();
-                let mut requested = scene.required();
+                let mut requested = scene.requested();
                 while bus.close_reason().is_none() {
                     let photo = match next(RECEIVE_INTERVAL) {
                         Ok(photo) => photo,
@@ -154,14 +155,15 @@ impl DataFeed {
                             vantare_ipc::control::wall_ms().unwrap_or(0),
                         );
                     }
-                    let required = scene.required();
-                    if required != requested {
-                        demand.set(required.clone());
-                        requested = required;
+                    let wanted = scene.requested();
+                    if wanted != requested {
+                        demand.set(wanted.clone());
+                        requested = wanted;
                     }
                     if let Some(photo) = photo {
-                        changed |= scene.ingest(photo, now);
+                        changed |= receive(&mut scene, photo, now);
                     }
+                    changed |= scene.publish_recording(now);
                     if changed {
                         bus.publish_frames(Arc::new(scene.frames.clone()));
                     }
@@ -174,6 +176,14 @@ impl DataFeed {
         })
     }
 }
+/// Una foto recibida. El aviso de grabación se lee ANTES del filtro de demanda
+/// de `Scene::ingest`: una foto que no sirve a los widgets sigue avisando.
+fn receive(scene: &mut Scene, photo: Photo, now: Instant) -> bool {
+    let event = recording_notice::event_of(&photo);
+    let noticed = scene.observe_recording(event, &photo.snapshot, now);
+    scene.ingest(photo, now) | noticed
+}
+
 impl Drop for DataFeed {
     fn drop(&mut self) {
         self.shared.close(CloseReason::Window);
@@ -254,6 +264,99 @@ mod tests {
         assert!(watched.poll(&mut scene, now, 0));
         assert!(!scene.frames.shown);
         fs::remove_dir_all(dir).expect("cleanup own fixture");
+    }
+    fn relative_scene() -> Scene {
+        let layout = vantare_ipc::layout::Layout::from_json(
+            br#"{"version":1,"instances":[{"id":"relative","x":10,"y":20,"settings":{"kind":"relative"}}]}"#,
+        )
+        .expect("layout");
+        Scene::new(
+            layout,
+            crate::host::Access::LocalPreview,
+            true,
+            MotionPolicy(false),
+        )
+    }
+    /// Foto sintética de `ipc` con el aviso tal como lo entrega el suscriptor.
+    fn photo(
+        session: u64,
+        sequence: u64,
+        notice: Option<(u64, vantare_ipc::RecordingEventState)>,
+    ) -> Photo {
+        let mut snapshot = vantare_ipc::source::fixed();
+        snapshot.sequence = sequence;
+        snapshot.state.session.id = vantare_domain::SessionId(session);
+        let mut photo = Photo::full(Arc::new(snapshot));
+        photo.recording = notice.map(|(started_at_ms, state)| vantare_ipc::RecordingEvent {
+            started_at_ms,
+            state,
+        });
+        photo
+    }
+    fn shown(scene: &Scene) -> Option<recording_notice::Kind> {
+        scene.frames.recording.map(|shown| shown.kind)
+    }
+    #[test]
+    fn a_recording_notice_counts_even_in_a_photo_the_demand_filter_discards() {
+        use vantare_ipc::RecordingEventState::Stopped;
+        let now = Instant::now();
+        let mut scene = relative_scene();
+        let mut stopped = photo(1, 1, Some((5, Stopped)));
+        stopped.demand = vantare_ipc::Demand::default();
+        assert!(receive(&mut scene, stopped, now));
+        assert!(
+            scene.frames.photos.is_empty(),
+            "la foto no cubre la demanda"
+        );
+        assert_eq!(shown(&scene), Some(recording_notice::Kind::Stopped));
+        // Sin aviso una foto descartada no cambia nada.
+        let mut plain = photo(1, 2, None);
+        plain.demand = vantare_ipc::Demand::default();
+        assert!(!receive(&mut scene, plain, now));
+    }
+    #[test]
+    fn synthetic_ipc_photos_drive_the_notice_through_the_reader_step() {
+        use recording_notice::Kind;
+        use vantare_ipc::RecordingEventState::{Degraded, Stopped};
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        let mut scene = relative_scene();
+        // Overlay que arranca tarde: la primera foto ya trae A y lo enseña.
+        receive(&mut scene, photo(1, 1, Some((5, Degraded))), at(0));
+        let first = scene.frames.recording.expect("A en la primera foto");
+        assert_eq!(first.kind, Kind::Degraded);
+        // Repetido en cada foto (100 fotos, 40 ms): no se alarga ni se reinicia.
+        for sequence in 2..102 {
+            receive(
+                &mut scene,
+                photo(1, sequence, Some((5, Degraded))),
+                at(sequence * 40),
+            );
+            assert_eq!(scene.frames.recording.map(|s| s.since), Some(first.since));
+        }
+        // Caduca a los 6 s sin otra foto y no vuelve aunque siga llegando.
+        assert!(scene.publish_recording(at(6000)));
+        assert_eq!(shown(&scene), None);
+        receive(&mut scene, photo(1, 200, Some((5, Degraded))), at(7000));
+        assert_eq!(shown(&scene), None);
+        // Desaparece del cable: la ausencia no hace nada.
+        receive(&mut scene, photo(1, 201, None), at(8000));
+        assert_eq!(shown(&scene), None);
+        // B tras A: sale enseguida, 10 s.
+        receive(&mut scene, photo(1, 202, Some((5, Stopped))), at(9000));
+        assert_eq!(scene.frames.recording.map(|s| s.until), Some(at(19_000)));
+        receive(&mut scene, photo(1, 203, Some((5, Stopped))), at(15_000));
+        assert_eq!(scene.frames.recording.map(|s| s.since), Some(at(9000)));
+        assert!(scene.publish_recording(at(19_000)));
+        // Misma sesión: nada. Sesión nueva del juego: recordatorio de B.
+        receive(&mut scene, photo(1, 204, Some((5, Stopped))), at(30_000));
+        assert_eq!(shown(&scene), None);
+        receive(&mut scene, photo(2, 205, Some((5, Stopped))), at(40_000));
+        assert_eq!(shown(&scene), Some(Kind::Stopped));
+        // Una sesión nueva sin aviso no recuerda nada.
+        assert!(scene.publish_recording(at(50_000)));
+        receive(&mut scene, photo(3, 206, None), at(60_000));
+        assert_eq!(shown(&scene), None);
     }
     #[test]
     fn dropping_the_reader_joins_it_with_a_live_source_and_without_a_window() {
@@ -344,6 +447,60 @@ mod tests {
                 );
                 assert!(photo.demand.contains(vantare_ipc::Signal::Cars));
                 assert!(!photo.snapshot.state.cars.is_empty());
+                break;
+            }
+            wakes
+                .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                .expect("explicit data wake");
+        }
+        drop(feed);
+        drop(publisher);
+        fs::remove_dir_all(dir).expect("cleanup own fixture");
+    }
+    #[test]
+    fn the_pipe_notice_reaches_the_host_without_any_widget_through_the_minimum_demand() {
+        let dir = directory();
+        let path = dir.join("layout.json");
+        fs::write(&path, br#"{"version":1,"instances":[]}"#).expect("diseño vacío");
+        let name = format!("rune-recording-test-{}", std::process::id());
+        let mut publisher = vantare_ipc::Publisher::new(&name, |_| true).expect("test publisher");
+        let bus = Shared::new(true);
+        let (sent, wakes) = std::sync::mpsc::channel();
+        bus.install_waker(Arc::new(move || {
+            let _ = sent.send(());
+        }));
+        let feed = DataFeed::start(Source::Pipe(Some(name)), path, None, false, bus.clone())
+            .expect("data feed");
+        let deadline = Instant::now() + Duration::from_secs(3);
+        // Sin widgets solo la demanda mínima abre el canal.
+        while publisher.demand_source().mask() == 0 {
+            assert!(Instant::now() < deadline, "demanda mínima");
+            // DemandSource no ofrece evento de cambio; sondeo del handshake a 5 ms en este test.
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        publisher.set_recording_event(Some(vantare_ipc::RecordingEvent {
+            started_at_ms: 1_700_000_000_000,
+            state: vantare_ipc::RecordingEventState::Stopped,
+        }));
+        publisher
+            .publish(Arc::new(vantare_ipc::source::fixed()))
+            .expect("test photo");
+        let mut runtime = rune::Runtime::new(
+            crate::host::State::new(bus),
+            crate::host::view,
+            (1280.0, 720.0),
+            rune::Env::new(true, 1.0),
+        );
+        runtime.poll = Some(crate::host::poll);
+        loop {
+            runtime.frame(0.0);
+            if let Some(shown) = runtime
+                .state
+                .frames
+                .as_ref()
+                .and_then(|frames| frames.recording)
+            {
+                assert_eq!(shown.kind, recording_notice::Kind::Stopped);
                 break;
             }
             wakes

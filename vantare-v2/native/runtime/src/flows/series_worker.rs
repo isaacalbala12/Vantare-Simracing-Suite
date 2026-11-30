@@ -682,6 +682,8 @@ impl Relaunch {
         if self.attempts >= 3 {
             return None;
         }
+        // 250, 500 y 1000 ms. El tope de 2 s es parte de la política aprobada,
+        // pero con tres intentos no llega a actuar.
         let delay = Duration::from_millis(250 * (1 << self.attempts)).min(Duration::from_secs(2));
         self.attempts += 1;
         Some(delay)
@@ -783,6 +785,9 @@ fn cancelled() -> io::Error {
     io::Error::new(io::ErrorKind::Interrupted, "grabación cancelada")
 }
 
+/// Solo una tubería rota o cerrada. Un fallo propio de storage (disco lleno,
+/// base incoherente, bloque distinto) también llega así, porque storage sale: se
+/// reintenta hasta agotar la política. `InvalidData` es lo que detecta el Core.
 fn can_relaunch(error: &io::Error) -> bool {
     matches!(
         error.kind(),

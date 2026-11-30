@@ -181,6 +181,8 @@ impl Status {
 
 /// Espera del hilo de estado entre dos intentos cuando el disco no deja
 /// escribir. Un estado nuevo o el cierre la interrumpen; el Core nunca espera.
+/// Si tampoco se escribe `stopped`, reintenta hasta que sale el proceso y puede
+/// quedar publicado un estado atrasado.
 const RETRY: Duration = Duration::from_millis(500);
 const OPEN: u8 = 0;
 /// Cierre: no llegan más estados; lo pendiente se sigue intentando.

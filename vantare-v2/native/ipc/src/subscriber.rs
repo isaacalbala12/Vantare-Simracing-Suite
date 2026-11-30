@@ -402,6 +402,7 @@ mod tests {
         use crate::dto::SnapshotDto;
 
         let name = format!("vantare-recording-event-{}", std::process::id());
+        let (delivered, wait_for_delivery) = std::sync::mpsc::channel();
         let mut listener =
             Listener::new(&name, Arc::new(Event::new().unwrap()), IO_TIMEOUT).unwrap();
         let server = thread::spawn(move || {
@@ -431,13 +432,15 @@ mod tests {
                 },
             )
             .unwrap();
+            wait_for_delivery.recv().expect("photo received");
         });
         let feed =
             crate::source::layout_feed(&name, crate::source::DemandHandle::new(Demand::all()))
                 .unwrap();
         let photo = feed.recv_timeout(IO_TIMEOUT).unwrap();
-        assert_eq!((photo.snapshot.epoch, photo.snapshot.sequence), (3, 42));
+        delivered.send(()).unwrap();
         server.join().unwrap();
+        assert_eq!((photo.snapshot.epoch, photo.snapshot.sequence), (3, 42));
     }
 
     #[test]

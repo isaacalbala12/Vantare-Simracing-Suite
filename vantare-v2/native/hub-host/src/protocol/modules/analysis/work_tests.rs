@@ -126,7 +126,11 @@ fn recording_status_is_host_only_and_blocks_open_and_inspect() {
     std::fs::write(root.join("recording-status.json"), b"broken").unwrap();
     assert!(!state.catalog().unwrap()[0].recording);
     // Un `file` con ruta o `..` jamás se casa con una grabación.
-    for file in ["../private.duckdb", "sub/private.duckdb", r"C:\private.duckdb"] {
+    for file in [
+        "../private.duckdb",
+        "sub/private.duckdb",
+        r"C:\private.duckdb",
+    ] {
         std::fs::write(
             root.join("recording-status.json"),
             serde_json::to_vec(&serde_json::json!({"state":"recording","file":file})).unwrap(),
@@ -195,6 +199,7 @@ fn full_catalog_and_open_with_256_sessions_and_laps_fit_the_frame() {
         total: u64::MAX.to_string(),
         lost_blocks: u64::MAX.to_string(),
         lost_tail_blocks: u64::MAX.to_string(),
+        loss_cause: None,
         finished: true,
         laps: vec![lap.clone(); 256],
         sessions: (0..256)
@@ -271,6 +276,7 @@ fn full_channel_is_busy_and_late_results_cannot_resurrect_tokens() {
             total: "0".into(),
             lost_blocks: "0".into(),
             lost_tail_blocks: "0".into(),
+            loss_cause: None,
             finished: false,
             laps: vec![],
             sessions: vec![],

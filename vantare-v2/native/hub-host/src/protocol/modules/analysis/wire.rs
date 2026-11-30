@@ -1,6 +1,16 @@
 use serde::{Deserialize, Serialize};
 #[cfg(any(test, feature = "bindings"))]
 use ts_rs::TS;
+
+#[cfg_attr(any(test, feature = "bindings"), derive(TS))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AnalysisLossCause {
+    CaptureBackpressure,
+    WriterDown,
+    Mixed,
+    Unknown,
+}
 #[cfg_attr(any(test, feature = "bindings"), derive(TS))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "method", rename_all = "camelCase", deny_unknown_fields)]
@@ -57,6 +67,9 @@ pub enum Reply {
         // Bloques del final perdidos por carga: nunca llegaron a la base.
         #[serde(rename = "lostTailBlocks")]
         lost_tail_blocks: String,
+        #[serde(rename = "lossCause", default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(any(test, feature = "bindings"), ts(optional = nullable))]
+        loss_cause: Option<AnalysisLossCause>,
         laps: Vec<crate::analysis::catalog::AnalysisLap>,
         sessions: Vec<crate::analysis::catalog::AnalysisSessionSummary>,
     },

@@ -262,8 +262,9 @@ fn open_reply(
                 lap_time_approx_ms: approx_ms(lap),
                 session,
                 lap_time_ms: official.and_then(|lap| lap.official_ms),
-                sectors_ms: official
-                    .and_then(|lap| metadata::valid_sectors(lap.official_ms, lap.sector_ms.as_deref())),
+                sectors_ms: official.and_then(|lap| {
+                    metadata::valid_sectors(lap.official_ms, lap.sector_ms.as_deref())
+                }),
                 speed: signal(&lap.speed),
                 throttle: signal(&lap.throttle),
                 brake: signal(&lap.brake),
@@ -278,6 +279,7 @@ fn open_reply(
         total: summary.total.to_string(),
         lost_blocks: summary.lost.to_string(),
         lost_tail_blocks: summary.lost_tail().to_string(),
+        loss_cause: None,
         laps,
         sessions: metadata::project_sessions(sessions)?,
     };

@@ -40,6 +40,54 @@ describe("analysis contract", () => {
       new Set(analysisMethods.map((method) => JSON.stringify(method))),
     );
   });
+  it("accepts absent and null v74 fields, and validates the present corpus cases", () => {
+    const replies = corpus.host.flatMap((frame) =>
+      frame.kind === "response" && frame.result ? [frame.result] : [],
+    );
+    const opened = replies.find(
+      (reply) => reply.method === "analysis.open" && "lossCause" in reply,
+    );
+    const withPrevious = replies.find(
+      (reply) =>
+        reply.method === "analysis.status" &&
+        reply.status &&
+        "previous" in reply.status,
+    );
+    if (
+      !opened ||
+      !withPrevious ||
+      !("status" in withPrevious) ||
+      !withPrevious.status
+    )
+      throw new Error("Missing v74 corpus replies");
+    const { lossCause, ...legacyOpen } = opened;
+    const { previous, ...legacyStatus } = withPrevious.status;
+    expect(lossCause).toBe("unknown");
+    expect(previous).toEqual({
+      startedAtMs: 1700000000000,
+      cause: "writerDown",
+    });
+    expect(isReply(legacyOpen)).toBe(true);
+    for (const lossCause of [
+      null,
+      "mixed",
+      "unknown",
+      "writerDown",
+      "captureBackpressure",
+    ])
+      expect(isReply({ ...legacyOpen, lossCause })).toBe(true);
+    expect(isReply({ ...legacyOpen, lossCause: "invented" })).toBe(false);
+    const statusReply = (status: unknown) =>
+      isReply({ method: "analysis.status", status });
+    expect(statusReply(legacyStatus)).toBe(true);
+    expect(statusReply({ ...legacyStatus, previous: null })).toBe(true);
+    expect(
+      statusReply({
+        ...legacyStatus,
+        previous: { startedAtMs: 0, cause: "unknown" },
+      }),
+    ).toBe(false);
+  });
   it("keeps the full unsigned 64-bit range exact and rejects noncanonical counters", () => {
     for (const value of ["0", "9007199254740993", "18446744073709551615"])
       expect(decimal(value)).toBe(true);

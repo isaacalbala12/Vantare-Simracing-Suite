@@ -8,6 +8,8 @@
 //! - «parada» (B) sustituye a «con pérdidas» (A) y un A posterior de la misma
 //!   grabación se ignora;
 //! - B se recuerda al empezar cada sesión nueva del juego, mientras siga llegando;
+//!   si B ya está en pantalla, cambiar de sesión no reinicia sus 10 s (un id de
+//!   sesión provisional que pasa al real no alarga el aviso);
 //! - con los overlays ocultos o en repetición el aviso espera sin marcarse visto;
 //! - el aviso siempre caduca: nunca queda fijo.
 use std::time::{Duration, Instant};
@@ -143,7 +145,15 @@ impl Notices {
         }
         match event.kind {
             Kind::Degraded => self.degraded_seen = Some(recording),
-            Kind::Stopped => self.stopped_seen = Some((recording, session)),
+            Kind::Stopped => {
+                let same_recording = self.stopped_seen.is_some_and(|(seen, _)| seen == recording);
+                self.stopped_seen = Some((recording, session));
+                // B de esta grabación ya en pantalla: la sesión nueva cuenta como
+                // vista y el temporizador sigue; nunca se alarga por un cambio de id.
+                if same_recording && self.running(now).is_some_and(|a| a.kind == Kind::Stopped) {
+                    return;
+                }
+            }
         }
         self.active = Some(Shown {
             kind: event.kind,
@@ -264,6 +274,24 @@ mod tests {
     }
 
     #[test]
+    fn a_provisional_session_id_becoming_real_never_restarts_a_visible_b() {
+        let start = Instant::now();
+        let mut notices = Notices::new(true);
+        notices.observe(event(5, Kind::Stopped), &on_track(0), start);
+        let shown = notices.visible(start).expect("B");
+        // El id provisional pasa al real dos segundos después: B sigue igual.
+        notices.observe(event(5, Kind::Stopped), &on_track(7), ms(start, 2000));
+        assert_eq!(notices.visible(ms(start, 2000)), Some(shown));
+        assert_eq!(notices.visible(ms(start, 10_000)), None, "no se alarga");
+        // Y esa sesión ya cuenta como vista: no hay recordatorio al caducar.
+        notices.observe(event(5, Kind::Stopped), &on_track(7), ms(start, 11_000));
+        assert_eq!(notices.visible(ms(start, 11_000)), None);
+        // La sesión siguiente sí lo recuerda.
+        notices.observe(event(5, Kind::Stopped), &on_track(8), ms(start, 30_000));
+        assert!(notices.visible(ms(start, 30_000)).is_some());
+    }
+
+    #[test]
     fn a_new_recording_warns_again() {
         let start = Instant::now();
         let mut notices = Notices::new(true);
@@ -360,9 +388,13 @@ mod tests {
             );
             assert!(text.title.contains('\u{a0}'));
             for line in [text.label, text.title, text.detail] {
-                assert_ne!(line.trim(), "Grabando");
-                assert!(!line.contains("Completa") && !line.contains("OK"));
-                assert!(!line.chars().any(|c| c.is_ascii_digit()));
+                // Se compara el texto normalizado: el NBSP no debe esconder nada.
+                let plain = line.replace('\u{a0}', " ");
+                assert_ne!(plain.trim(), "Grabando");
+                for banned in ["Completa", "OK", "Sin grabar"] {
+                    assert!(!plain.contains(banned), "{kind:?}: «{banned}»");
+                }
+                assert!(!plain.chars().any(|c| c.is_ascii_digit()));
             }
         }
         assert_eq!(

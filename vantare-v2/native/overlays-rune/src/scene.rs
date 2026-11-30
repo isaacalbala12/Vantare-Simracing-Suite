@@ -229,6 +229,7 @@ impl Scene {
         }
         self.frames.shown = shown;
         self.notices.set_shown(shown);
+        // Su retorno sobra: cambiar `shown` ya obliga a publicar (`true` abajo).
         self.publish_recording(now);
         self.frames.photos.clear();
         self.refresh(now);

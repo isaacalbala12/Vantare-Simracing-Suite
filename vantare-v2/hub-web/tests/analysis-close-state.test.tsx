@@ -115,35 +115,22 @@ const lostCases = [
   ["3", "2", "una parte y el final"],
 ] as const;
 const lostRow = () => screen.getByText("Se perdió").closest("div")?.textContent;
+/** The row with every no-break space read as a space. */
+const lostWords = () => lostRow()?.replaceAll("\u00a0", " ");
+// Issue 2916: what follows the missing part, word for word. Ausente: una
+// grabación o un host anteriores al dato.
+const reasons = [
+  ["captureBackpressure", " · el PC iba muy cargado"],
+  ["writerDown", " · falló el guardado"],
+  ["mixed", " · el PC iba muy cargado y falló el guardado"],
+  ["unknown", ""],
+  [null, ""],
+  [undefined, ""],
+] as const;
 
-it("a finished recording that lost blocks under load is not complete and says what (#2883)", () => {
-  const load = unbroken("el PC iba muy cargado");
-  for (const [lostBlocks, lostTailBlocks, part] of lostCases) {
-    rail({
-      ...opened(true, [lap(1, 4)]),
-      lostBlocks,
-      lostTailBlocks,
-      lossCause: "captureBackpressure",
-    });
-    expect(screen.getByText("Incompleta")).toBeTruthy();
-    expect(screen.queryByText("Completa")).toBeNull();
-    expect(lostRow()).toBe(`Se perdió${unbroken(`${part},`)} ${load}`);
-    cleanup();
-  }
-  rail(opened(true, [lap(1, 4)]));
-  expect(screen.getByText("Completa")).toBeTruthy();
-  expect(screen.queryByText("Se perdió")).toBeNull();
-});
-
-it("without a confirmed load cause the lost row never says why (#2916)", () => {
-  // Ausente: una grabación o un host anteriores al dato.
-  for (const lossCause of [
-    "writerDown",
-    "mixed",
-    "unknown",
-    null,
-    undefined,
-  ] as const) {
+it.each(reasons)(
+  "an incomplete recording says what was lost and only a confirmed why (%s)",
+  (lossCause, why) => {
     for (const [lostBlocks, lostTailBlocks, part] of lostCases) {
       rail({
         ...opened(true, [lap(1, 4)]),
@@ -152,17 +139,50 @@ it("without a confirmed load cause the lost row never says why (#2916)", () => {
         ...(lossCause === undefined ? {} : { lossCause }),
       });
       expect(screen.getByText("Incompleta")).toBeTruthy();
-      expect(lostRow()).toBe(`Se perdió${unbroken(part)}`);
-      expect(document.body.textContent).not.toMatch(/cargado/);
+      expect(screen.queryByText("Completa")).toBeNull();
+      expect(lostWords()).toBe(`Se perdió${part}${why}`);
+      // The PC is blamed only with proof of load, saving only with its own.
+      expect(/cargado/.test(document.body.textContent ?? "")).toBe(
+        lossCause === "captureBackpressure" || lossCause === "mixed",
+      );
+      expect(/falló/.test(document.body.textContent ?? "")).toBe(
+        lossCause === "writerDown" || lossCause === "mixed",
+      );
       cleanup();
     }
-  }
-});
+  },
+);
 
-it("a load cause without losses adds no row and keeps it complete (#2916)", () => {
-  rail({ ...opened(true, [lap(1, 4)]), lossCause: "captureBackpressure" });
-  expect(screen.getByText("Completa")).toBeTruthy();
-  expect(screen.queryByText("Se perdió")).toBeNull();
+it.each([
+  ["captureBackpressure", ["· el PC iba muy cargado"]],
+  ["writerDown", ["· falló el guardado"]],
+  ["mixed", ["· el PC iba muy cargado", "y falló el guardado"]],
+  ["unknown", []],
+] as const)(
+  "the lost row only breaks before «·» and before a second reason (%s)",
+  (lossCause, why) => {
+    for (const [lostBlocks, lostTailBlocks, part] of lostCases) {
+      rail({
+        ...opened(true, [lap(1, 4)]),
+        lostBlocks,
+        lostTailBlocks,
+        lossCause,
+      });
+      expect(lostRow()).toBe(
+        `Se perdió${[part, ...why].map(unbroken).join(" ")}`,
+      );
+      cleanup();
+    }
+  },
+);
+
+it("a cause without losses adds no row and keeps it complete (#2883)", () => {
+  for (const [lossCause] of reasons) {
+    rail({ ...opened(true, [lap(1, 4)]), lossCause });
+    expect(screen.getByText("Completa")).toBeTruthy();
+    expect(screen.queryByText("Se perdió")).toBeNull();
+    cleanup();
+  }
 });
 
 const indicator = (
@@ -259,6 +279,94 @@ it("the reason leaves when the indicator moves on to another recording", () => {
   expect(screen.getByText("Motivo")).toBeTruthy();
   rerender(view(indicator(null, "2", "recording")));
   expect(document.body.textContent).not.toMatch(anyReason);
+});
+// Issue 2916: with «Motivo» saying that saving failed, the lost row does not say
+// it again. The load, which «Motivo» never mentions, stays.
+const untold = [
+  ["captureBackpressure", " · el PC iba muy cargado"],
+  ["writerDown", ""],
+  ["mixed", " · el PC iba muy cargado"],
+  ["unknown", ""],
+  [null, ""],
+  [undefined, ""],
+] as const;
+const reasonRow = () => screen.queryByText("Motivo")?.nextElementSibling;
+const times = (words: RegExp) =>
+  document.body.textContent?.match(words)?.length ?? 0;
+
+it.each(untold)(
+  "a failure the reason row reports is not said again (%s)",
+  (lossCause, why) => {
+    for (const [lostBlocks, lostTailBlocks, part] of lostCases)
+      for (const finished of [true, false]) {
+        rail(
+          {
+            ...opened(finished, [lap(1, 4)]),
+            lostBlocks,
+            lostTailBlocks,
+            ...(lossCause === undefined ? {} : { lossCause }),
+          },
+          indicator("writerDown"),
+        );
+        expect(reasonRow()?.textContent).toBe(unbroken("falló al guardar"));
+        expect(lostWords()).toBe(`Se perdió${part}${why}`);
+        expect(times(/falló/g)).toBe(1);
+        expect(times(/cargado/g)).toBe(why ? 1 : 0);
+        cleanup();
+      }
+  },
+);
+it("the lost row keeps its cause when the reason row is absent or says something else (#2916)", () => {
+  for (const status of [
+    indicator("finishTimeout"),
+    indicator("writerDown", "2"),
+    indicator("writerDown", null),
+    indicator(null),
+    null,
+    undefined,
+  ])
+    for (const [lossCause, why] of reasons) {
+      rail(
+        {
+          ...opened(true, [lap(1, 4)]),
+          lostBlocks: "3",
+          ...(lossCause === undefined ? {} : { lossCause }),
+        },
+        status,
+      );
+      expect(!!reasonRow()).toBe(
+        status?.cause === "finishTimeout" && status.rowId === row.id,
+      );
+      expect(lostWords()).toBe(`Se perdióuna parte${why}`);
+      cleanup();
+    }
+});
+it("the lost row says the failure again once the reason row leaves (#2916)", () => {
+  const view = (recordingStatus: AnalysisRecordingStatus) => (
+    <AnalysisRail
+      state={{
+        rows: [row],
+        inspections: {},
+        rowErrors: {},
+        loading: false,
+        opening: false,
+        selected: row,
+        opened: {
+          ...opened(true, [lap(1, 4)]),
+          lostBlocks: "3",
+          lossCause: "writerDown",
+        },
+        recordingStatus,
+      }}
+      clock={() => 2}
+      timeZone="Europe/Madrid"
+    />
+  );
+  const { rerender } = render(view(indicator("writerDown")));
+  expect(lostWords()).toBe("Se perdióuna parte");
+  rerender(view(indicator(null, "2", "recording")));
+  expect(reasonRow()).toBeUndefined();
+  expect(lostWords()).toBe("Se perdióuna parte · falló el guardado");
 });
 it("no other cause, nor the lack of one, gives a reason", () => {
   const others = analysisRecordingCauses.filter(

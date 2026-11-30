@@ -373,6 +373,79 @@ fn opened_handle_remains_authoritative_after_atomic_path_replacement() {
     assert_eq!(status.started_at_ms, 42);
     assert!(read(&owned.0, &BTreeMap::new(), alive).is_none());
 }
+// #2916: `previous` (v74) se lee solo con la forma exacta del contrato; lo demás
+// no dice nada de la grabación anterior y no estropea el resto del estado.
+#[test]
+fn previous_is_read_only_in_the_contract_shape() {
+    use AnalysisPreviousRecordingCause::WriterDown;
+    let owned = Directory::new();
+    let told = |previous: Option<Value>| {
+        let mut status = core();
+        if let Some(previous) = previous {
+            status["previous"] = previous;
+        }
+        let path = owned.0.join("recording-status.json");
+        fs::write(path, serde_json::to_vec(&status).unwrap()).unwrap();
+        let told = read(&owned.0, &BTreeMap::new(), alive).expect("el estado se lee");
+        assert_eq!(told.started_at_ms, 42);
+        assert_eq!(told.state, AnalysisRecordingState::Recording);
+        told
+    };
+    for started_at_ms in [7, 9_007_199_254_740_991_u64] {
+        let stop = json!({"startedAtMs": started_at_ms, "cause": "writerDown"});
+        let said = told(Some(stop.clone()));
+        assert_eq!(
+            said.previous,
+            Some(AnalysisPreviousRecording {
+                started_at_ms,
+                cause: WriterDown
+            })
+        );
+        // Sale al puente con los mismos nombres y valores.
+        assert_eq!(serde_json::to_value(said).unwrap()["previous"], stop);
+    }
+    // Sin dato no se escribe el campo, como antes de v74.
+    let silent = serde_json::to_value(told(None)).unwrap();
+    assert!(silent.get("previous").is_none(), "{silent}");
+    for bad in [
+        json!(null),
+        json!({}),
+        json!("writerDown"),
+        json!([7, "writerDown"]),
+        json!({"startedAtMs": 7}),
+        json!({"cause": "writerDown"}),
+        json!({"startedAtMs": 7, "cause": null}),
+        // El texto interno del Core no es el valor del contrato.
+        json!({"startedAtMs": 7, "cause": "writer caído"}),
+        json!({"startedAtMs": 7, "cause": "finishTimeout"}),
+        json!({"startedAtMs": 7, "cause": {"writerDown": null}}),
+        json!({"startedAtMs": -1, "cause": "writerDown"}),
+        json!({"startedAtMs": 7.5, "cause": "writerDown"}),
+        json!({"startedAtMs": "7", "cause": "writerDown"}),
+        json!({"startedAtMs": 9_007_199_254_740_992_u64, "cause": "writerDown"}),
+        json!({"startedAtMs": 7, "cause": "writerDown", "file": "series-1-2.duckdb"}),
+    ] {
+        assert_eq!(told(Some(bad.clone())).previous, None, "{bad}");
+    }
+}
+// La parada anterior es de otra grabación: no depende de que el Core de la
+// actual siga en marcha ni de cómo vaya esta.
+#[test]
+fn previous_survives_whatever_the_current_recording_does() {
+    for state in ["recording", "degraded", "stopped"] {
+        for core_alive in [alive as CoreAlive, |_| false] {
+            let mut status = core();
+            status["state"] = json!(state);
+            status["previous"] = json!({"startedAtMs": 7, "cause": "writerDown"});
+            let said = project(&status, Path::new("."), &BTreeMap::default(), core_alive).unwrap();
+            assert_eq!(
+                said.previous.map(|stop| stop.started_at_ms),
+                Some(7),
+                "{state}"
+            );
+        }
+    }
+}
 // #2916: el indicador sigue al Core, no al archivo. Con su Core en marcha dice
 // lo que este publica; sin él es una parada sin causa, salvo que ya fuese final.
 #[test]

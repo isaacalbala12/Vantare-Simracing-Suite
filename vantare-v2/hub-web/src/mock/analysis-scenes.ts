@@ -4,6 +4,20 @@ import { sectorsData } from "./analysis-sectors-scene";
 import type { MockContext } from "./context";
 import { create } from "./modules/analysis";
 export const analysisQaNow = Date.UTC(2026, 10, 17, 12);
+// Issues 2883 and 2916: what each of these scenes lost (blocks in the middle, at
+// the end) and why. The «cause-» ones also have the indicator's reason.
+const lostScenes = {
+  "cause-writer-lost": ["3", "0", "writerDown"],
+  "cause-writer-mixed": ["3", "0", "mixed"],
+  "cause-timeout-lost": ["3", "0", "writerDown"],
+  "lost-part": ["3", "0", "captureBackpressure"],
+  "lost-end": ["0", "2", "captureBackpressure"],
+  "lost-both": ["3", "2", "captureBackpressure"],
+  "lost-unknown": ["3", "0", "unknown"],
+  "lost-writer": ["3", "0", "writerDown"],
+  "lost-mixed": ["3", "0", "mixed"],
+  "lost-both-mixed": ["3", "2", "mixed"],
+} as const;
 /** QA-only fixture adapter. Keeps the contract mock untouched for C3. */
 export function analysisScene(context: MockContext, clock = Date.now) {
   if (!context.sceneName.startsWith("analysis-qa-")) return undefined;
@@ -35,11 +49,14 @@ export function analysisScene(context: MockContext, clock = Date.now) {
   const closeCause = (
     {
       "cause-writer": "writerDown",
+      "cause-writer-lost": "writerDown",
+      "cause-writer-mixed": "writerDown",
       "cause-timeout": "finishTimeout",
+      "cause-timeout-lost": "finishTimeout",
       "cause-complete": "writerDown",
     } as const
   )[name as "cause-writer"];
-  const cut = name === "cause-writer" || name === "cause-timeout";
+  const cut = !!closeCause && name !== "cause-complete";
   let pendingOpen: Extract<UiToHost, { kind: "request" }>["id"] | undefined;
   return (value: UiToHost): HostToUi | null | undefined => {
     if (
@@ -68,25 +85,34 @@ export function analysisScene(context: MockContext, clock = Date.now) {
       return undefined;
     const { id, request } = value;
     if (request.method === "analysis.status") {
-      // Issue 2916: Vantare stayed open after the race and saving had died.
-      if (name === "reopen-stopped")
+      // Issue 2916: saving had died. Vantare stayed open after the race, or it
+      // restarted and now records anew, naming that recording in `previous`.
+      if (name === "reopen-stopped" || name === "reopen-previous") {
+        const restarted = name === "reopen-previous";
         return {
           kind: "response",
           id,
           result: {
             method: request.method,
             status: {
-              state: "degraded",
-              cause: "writerDown",
+              state: restarted ? "recording" : "degraded",
+              cause: restarted ? null : "writerDown",
               rowId: null,
               startedAtMs: clock() - 20 * 60_000,
               durableWatermark: null,
               attempted: null,
               limits: { maxRecordings: 200, maxBytes: 5_000_000_000 },
               lastPrune: { atMs: clock() - 40 * 60_000, items: [] },
+              ...(restarted && {
+                previous: {
+                  startedAtMs: clock() - 24 * 3_600_000,
+                  cause: "writerDown" as const,
+                },
+              }),
             },
           },
         };
+      }
       if (closeCause)
         return {
           kind: "response",
@@ -352,28 +378,18 @@ export function analysisScene(context: MockContext, clock = Date.now) {
             : name === "incomplete-none"
               ? false
               : i !== 13;
+        const lost =
+          lostScenes[name as keyof typeof lostScenes] ??
+          (["0", "0", null] as const);
         return {
           ...original,
           result: {
             ...original.result,
             watermark: incomplete ? "9" : "18446744073709551615",
             finished: !incomplete,
-            // Issue 2883: blocks dropped under load, in the middle and/or at the end.
-            lostBlocks:
-              name === "lost-part" ||
-              name === "lost-both" ||
-              name === "lost-unknown"
-                ? "3"
-                : "0",
-            lostTailBlocks:
-              name === "lost-end" || name === "lost-both" ? "2" : "0",
-            // Issue 2916: these three lost to load; «-unknown» has no cause.
-            lossCause:
-              name === "lost-unknown"
-                ? ("unknown" as const)
-                : name.startsWith("lost-")
-                  ? ("captureBackpressure" as const)
-                  : null,
+            lostBlocks: lost[0],
+            lostTailBlocks: lost[1],
+            lossCause: lost[2],
             laps: Array.from({ length: incomplete ? 9 : 14 }, (_, i) => {
               const lap = base[i % base.length];
               return {

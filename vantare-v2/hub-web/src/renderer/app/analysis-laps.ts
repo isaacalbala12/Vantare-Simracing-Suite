@@ -59,8 +59,8 @@ export function savedLaps(laps: readonly AnalysisLap[]) {
 /**
  * What a recording lost (issue 2883): blocks the Core dropped in the middle,
  * the end that never reached the disk, or both. Nothing lost: none.
- * `load` (issue 2916) only when the recording confirms the PC was too busy:
- * any other cause, or none (an older recording), is never named.
+ * `cause` (issue 2916) only when the recording confirms it: an unknown one, or
+ * none (an older recording), is never named.
  */
 export function lostBlocks(opened: {
   lostBlocks: string;
@@ -75,7 +75,24 @@ export function lostBlocks(opened: {
     : !middle
       ? "end"
       : "both";
-  return { part, load: opened.lossCause === "captureBackpressure" };
+  const { lossCause } = opened;
+  return {
+    part,
+    cause: lossCause && lossCause !== "unknown" ? lossCause : undefined,
+  };
+}
+
+/**
+ * The cause the lost row still has to say (issue 2916). When the «Motivo» row
+ * already reports that saving failed, the lost row does not say it again; a
+ * confirmed load, which that row never mentions, stays.
+ */
+export function untoldCause(
+  cause: Exclude<AnalysisLossCause, "unknown"> | undefined,
+  reason: "writerDown" | "finishTimeout" | undefined,
+) {
+  if (reason !== "writerDown" || cause === "captureBackpressure") return cause;
+  return cause === "mixed" ? "captureBackpressure" : undefined;
 }
 
 export const validLapTime = (lap: AnalysisLap) => lapTime(lap).ms;

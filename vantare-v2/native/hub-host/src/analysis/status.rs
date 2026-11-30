@@ -124,6 +124,19 @@ fn text(v: &Value) -> Result<Option<&str>, ()> {
         v.as_str().map(Some).ok_or(())
     }
 }
+/// `previous` (v74, #2916): la grabación anterior que paró la caída del
+/// guardado, solo con la forma exacta del contrato. Con cualquier otra no hay
+/// parada confirmada, y el resto del estado se sigue leyendo.
+fn previous(v: &Value) -> Option<AnalysisPreviousRecording> {
+    let fields = v.as_object().filter(|fields| fields.len() == 2)?;
+    if fields.get("cause")?.as_str()? != "writerDown" {
+        return None;
+    }
+    Some(AnalysisPreviousRecording {
+        started_at_ms: safe(fields.get("startedAtMs")?)?,
+        cause: AnalysisPreviousRecordingCause::WriterDown,
+    })
+}
 // Same grammar as runtime::service::series::prune; no cross-crate dependency.
 pub fn recording_name(name: &str) -> bool {
     fn pair(s: &str) -> bool {
@@ -354,7 +367,7 @@ fn project(
         said = Some(AnalysisRecordingCause::Unknown);
     }
     Some(AnalysisRecordingStatus {
-        previous: None,
+        previous: v.get("previous").and_then(previous),
         state,
         cause: said,
         row_id,

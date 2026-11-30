@@ -2,6 +2,18 @@ import type { AnalysisSessionSummary } from "../../contract/generated/analysis";
 import { recordingGroup, recordingZone } from "../app/analysis-dates";
 /** Espacios de no separación (U+00A0): el tramo no se corta al ajustar líneas. */
 export const unbroken = (text: string) => text.replaceAll(" ", "\u00a0");
+/** Qué falta de una grabación (issue 2883), cada tramo entero. */
+const lostPart = {
+  part: unbroken("una parte"),
+  end: unbroken("el final"),
+  both: unbroken("una parte y el final"),
+};
+/** Por qué falta (issue 2916). Con dos motivos se puede partir antes de la «y». */
+const lostCause = {
+  captureBackpressure: unbroken("· el PC iba muy cargado"),
+  writerDown: unbroken("· falló el guardado"),
+  mixed: `${unbroken("· el PC iba muy cargado")} ${unbroken("y falló el guardado")}`,
+};
 export const analysisText = {
   title: "Análisis",
   recordings: "Grabaciones",
@@ -58,19 +70,10 @@ export const analysisText = {
       .map(unbroken)
       .join(" "),
   lost: "Se perdió",
-  // Sin motivo (issue 2916): los mismos tramos, sin decir por qué.
-  lostPart: {
-    part: unbroken("una parte"),
-    end: unbroken("el final"),
-    both: unbroken("una parte y el final"),
-  },
-  // Solo si la grabación dice que fue por carga. Cada tramo entero: solo se
-  // parte tras la coma.
-  lostToLoad: {
-    part: `${unbroken("una parte,")} ${unbroken("el PC iba muy cargado")}`,
-    end: `${unbroken("el final,")} ${unbroken("el PC iba muy cargado")}`,
-    both: `${unbroken("una parte y el final,")} ${unbroken("el PC iba muy cargado")}`,
-  },
+  // Sin un motivo que decir, solo el tramo. Con él, como en «Se guardó», la
+  // línea se parte antes de «·».
+  lostValue: (part: keyof typeof lostPart, cause?: keyof typeof lostCause) =>
+    cause ? `${lostPart[part]} ${lostCause[cause]}` : lostPart[part],
   locked: "Abierta por otro programa",
   incompatible: "De otra versión",
   unreadable: "No se puede leer",

@@ -113,11 +113,16 @@ it("names what was lost: a part, the end or both (#2883)", () => {
   expect(lost("3", "2")).toBe("both");
   expect(lost("18446744073709551615", "0")).toBe("part");
 });
-it("blames load only when the recording confirms it (#2916)", () => {
-  const load = (lossCause?: AnalysisLossCause | null) =>
-    lostBlocks({ lostBlocks: "3", lostTailBlocks: "0", lossCause })?.load;
-  expect(load("captureBackpressure")).toBe(true);
-  for (const other of ["writerDown", "mixed", "unknown", null] as const)
-    expect(load(other)).toBe(false);
-  expect(load()).toBe(false);
+it("names a cause only when the recording confirms it (#2916)", () => {
+  const cause = (lossCause?: AnalysisLossCause | null) =>
+    lostBlocks({ lostBlocks: "3", lostTailBlocks: "0", lossCause })?.cause;
+  for (const confirmed of [
+    "captureBackpressure",
+    "writerDown",
+    "mixed",
+  ] as const)
+    expect(cause(confirmed)).toBe(confirmed);
+  expect(cause("unknown")).toBeUndefined();
+  expect(cause(null)).toBeUndefined();
+  expect(cause()).toBeUndefined();
 });

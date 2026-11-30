@@ -419,6 +419,33 @@ fn recording_without_a_writer_reads_as_stopped_without_a_cause() {
     assert_eq!(dead.cause, None);
     std::fs::remove_dir_all(root).unwrap();
 }
+// #2916: sin nadie que retenga la base (storage caído), una degradación se
+// cuenta como la dice el Core; mirar el archivo no la convierte en parada.
+#[cfg(windows)]
+#[test]
+fn a_degraded_recording_without_a_writer_is_reported_as_the_core_says() {
+    use AnalysisRecordingCause::WriterDown;
+    use AnalysisRecordingState::{Degraded, Stopped};
+    let owned = Directory::new();
+    write_recording(&owned.0);
+    backdate(&owned.0.join("series-123-456.duckdb"));
+    for (state, cause, expected) in [
+        ("degraded", None, (Degraded, None)),
+        ("degraded", Some("writer caído"), (Degraded, Some(WriterDown))),
+        ("stopped", Some("writer caído"), (Stopped, Some(WriterDown))),
+    ] {
+        let mut status = core();
+        status["state"] = json!(state);
+        status["cause"] = json!(cause);
+        fs::write(
+            owned.0.join("recording-status.json"),
+            serde_json::to_vec(&status).unwrap(),
+        )
+        .unwrap();
+        let said = read(&owned.0, &BTreeMap::new()).unwrap();
+        assert_eq!((said.state, said.cause), expected, "{state} {cause:?}");
+    }
+}
 #[test]
 fn only_plain_names_are_probed() {
     for name in ["series-1-2.duckdb", "a.duckdb"] {

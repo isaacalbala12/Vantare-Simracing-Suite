@@ -370,6 +370,109 @@ fn recording_stopped_and_different_file_do_not_mark_the_row() {
     drop(state);
     std::fs::remove_dir_all(root).unwrap();
 }
+/// Una grabación publicada con ese estado y el worker retenido: a `commands`
+/// llega todo lo que podría abrir la base.
+struct Published {
+    root: PathBuf,
+    state: State,
+    commands: std::sync::mpsc::Receiver<worker::Command>,
+    _results: std::sync::mpsc::SyncSender<worker::Completion>,
+}
+impl Published {
+    fn new(status: &str, cause: Option<&str>) -> Self {
+        let root = std::env::temp_dir().join(vantare_services::random_id().unwrap());
+        std::fs::create_dir(&root).unwrap();
+        std::fs::write(root.join("a.duckdb"), []).unwrap();
+        let json = serde_json::json!({"state":status,"cause":cause,"file":"a.duckdb"});
+        std::fs::write(
+            root.join("recording-status.json"),
+            serde_json::to_vec(&json).unwrap(),
+        )
+        .unwrap();
+        let (mut state, commands, results) = held();
+        state.root.clone_from(&root);
+        Self {
+            root,
+            state,
+            commands,
+            _results: results,
+        }
+    }
+    /// ¿Sale «Grabando ahora»? Abrir e inspeccionar van a la par: o se rechazan
+    /// sin que el worker reciba nada, o le llega la orden.
+    fn live(&mut self) -> bool {
+        let row = self.state.catalog().unwrap().remove(0);
+        for request in [
+            Request::AnalysisOpen { id: row.id.clone() },
+            Request::AnalysisInspect { id: row.id.clone() },
+        ] {
+            let answer = self.state.start(1, &request, Instant::now());
+            if row.recording {
+                assert_eq!(answer, Err(HostError::AnalysisLocked));
+                assert!(self.commands.try_recv().is_err(), "{request:?}");
+            } else {
+                assert_eq!(answer, Ok(None));
+                assert!(matches!(
+                    self.commands.try_recv(),
+                    Ok(worker::Command::Job(_))
+                ));
+                self.state.pending = None;
+            }
+        }
+        row.recording
+    }
+}
+impl Drop for Published {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+#[test]
+fn degraded_with_a_cause_is_live_only_while_a_writer_holds_the_database() {
+    for cause in ["poda incompleta", "cuota no alcanzada"] {
+        let mut recording = Published::new("degraded", Some(cause));
+        let live = writer(recording.root.join("a.duckdb"));
+        assert!(recording.live(), "{cause}");
+        drop(live);
+        #[cfg(windows)]
+        {
+            crate::analysis::status::backdate(&recording.root.join("a.duckdb"));
+            assert!(!recording.live(), "{cause}");
+        }
+    }
+}
+#[test]
+fn degraded_without_a_cause_stays_live_without_touching_the_database() {
+    let mut recording = Published::new("degraded", None);
+    // Como durante un relanzamiento: archivo asentado y nadie que lo retenga.
+    #[cfg(windows)]
+    crate::analysis::status::backdate(&recording.root.join("a.duckdb"));
+    assert_eq!(
+        recording
+            .state
+            .recording_file_with(|_| panic!("abrió la base")),
+        Some("a.duckdb".to_owned())
+    );
+    assert!(recording.live());
+}
+#[test]
+fn a_final_stop_is_not_live_even_with_the_database_still_held() {
+    for (status, cause) in [
+        ("degraded", Some("writer caído")),
+        ("stopped", Some("writer caído")),
+        ("stopped", None),
+    ] {
+        let mut recording = Published::new(status, cause);
+        let _held = writer(recording.root.join("a.duckdb"));
+        assert_eq!(
+            recording
+                .state
+                .recording_file_with(|_| panic!("abrió la base")),
+            None
+        );
+        assert!(!recording.live(), "{status} {cause:?}");
+    }
+}
 #[test]
 fn start_reports_too_many_recordings_as_catalog_does() {
     let root = std::env::temp_dir().join(vantare_services::random_id().unwrap());

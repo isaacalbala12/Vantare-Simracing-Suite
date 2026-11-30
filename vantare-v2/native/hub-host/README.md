@@ -805,12 +805,27 @@ mediante pub use cfg(windows), autorizada por raíz; sin algoritmo Win32 nuevo.
 
 ## Grabación activa y bloqueo de analysis (C2b-2)
 
-El catálogo marca `AnalysisRow.recording=true` cuando `recording-status.json`
-del mismo directorio contiene `state: "recording"` y `file` coincide con esa DB.
-Un estado obsoleto tras morir el Core conserva esa fila marcada y bloqueada:
-el Hub la muestra «Grabando ahora». No se deduce la vida del Core ni se ignora
-la marca por antigüedad. `state: "stopped"`, un archivo de estado ilegible o un
-`file` que no corresponde a la fila no la marcan.
+El catálogo marca `AnalysisRow.recording=true` (el Hub la muestra «Grabando
+ahora») cuando `recording-status.json` del mismo directorio nombra en `file` esa
+DB y además (#2916):
+
+| `state` | `cause` | ¿Fila viva? |
+|---|---|---|
+| `recording` | cualquiera | solo si un writer retiene el archivo |
+| `degraded` | otra (poda o cuota) | solo si un writer retiene el archivo |
+| `degraded` | `null` | **siempre, sin tocar el archivo** |
+| `degraded` | `writer caído` | no (parada definitiva) |
+| `stopped` | cualquiera | no |
+
+`degraded` sin causa es lo que publica el Core cuando storage se cae y lo
+relanza: no puede haber writer que probar y el relanzamiento necesita la base en
+escritura. Una apertura del Hub se lo impediría, así que manda el estado.
+
+Si el writer no retiene el archivo (corte del Core), `recording` y `degraded`
+con causa dejan de marcar la fila. `degraded` sin causa no tiene esa salida: si
+Vantare entero se corta en ese estado, la fila sigue marcada hasta que un Core
+que grabe reescriba el estado. Un archivo de estado ilegible o un `file` que no
+corresponde a la fila no la marcan.
 
 `analysis.inspect` sobre una fila `recording` responde al error
 `analysisLocked`, igual que `analysis.open`. Un archivo bloqueado por otro

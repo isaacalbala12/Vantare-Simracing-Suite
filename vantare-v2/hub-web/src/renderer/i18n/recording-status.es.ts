@@ -28,7 +28,7 @@ export const recordingStatusText = {
       : `Empezó el ${date(ms, timeZone)}.`,
   quotaUnmetHelp:
     "No se pudo liberar suficiente espacio. La grabación sigue activa.",
-  degradedHelp: "La grabación sigue activa y puede faltar información.",
+  degradedHelp: "La grabación sigue activa, pero falta un tramo.",
   pruneIncompleteHelp:
     "No se pudieron borrar todas las grabaciones antiguas. La grabación sigue activa.",
   stoppedHelp:

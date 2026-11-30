@@ -69,19 +69,21 @@ export function RecordingStatus({
             kind.startsWith("pending")
           ? "warn"
           : "neutral";
+  const pruneIncomplete =
+    kind === "degraded" && status?.cause === "pruneIncomplete";
   const help =
     kind === "recording" &&
     status &&
     Number.isFinite(new Date(status.startedAtMs).getTime())
       ? `${t.started(status.startedAtMs, now, timeZone)} ${t.recordingHelp}`
-      : kind === "degraded" && status?.cause === "pruneIncomplete"
+      : pruneIncomplete
         ? t.pruneIncompleteHelp
         : t[`${kind}Help`];
   const content = (
     <>
       <div className="v-an-status-message" data-kind={kind}>
         <Badge tone={tone} dot>
-          <span role="status">{t[kind]}</span>
+          <span role="status">{pruneIncomplete ? t.recording : t[kind]}</span>
         </Badge>
         <p>{help}</p>
         {compact && status && usage && (

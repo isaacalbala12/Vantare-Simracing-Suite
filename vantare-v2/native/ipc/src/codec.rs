@@ -56,7 +56,7 @@ pub struct RecordingEvent {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum RecordingEventState {
-    /// La grabación sigue, pero puede faltar un tramo.
+    /// La grabación sigue, pero falta un tramo.
     Degraded,
     /// La grabación se ha parado.
     Stopped,

@@ -30,9 +30,13 @@ interface State extends Center {
   read: (id?: string) => void;
   clear: () => void;
   resetReports: () => void;
+  /** A status read whose reply must not publish the cleanup notice. */
+  quietStatus: (id: number) => void;
+  takeQuietStatus: (id: number) => boolean;
 }
 export function createNotifications() {
   const dismissed = new Set<string>();
+  const quiet = new Set<number>();
   const store = createStore<State>((set, get) => ({
     filter: "all",
     setFilter: (filter) => set({ filter }),
@@ -68,6 +72,10 @@ export function createNotifications() {
         records: get().records.filter((record) => record.source !== "report"),
       });
     },
+    quietStatus: (id) => {
+      quiet.add(id);
+    },
+    takeQuietStatus: (id) => quiet.delete(id),
   }));
   seedNotificationScene(store.getState().add);
   return store;
@@ -95,7 +103,8 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     const dispose = client?.listen((message) => {
       if (
         message.kind === "response" &&
-        message.result.method === "analysis.status"
+        message.result.method === "analysis.status" &&
+        !store.getState().takeQuietStatus(message.id)
       ) {
         const batch = deletedRecordings(message.result.status);
         if (batch)

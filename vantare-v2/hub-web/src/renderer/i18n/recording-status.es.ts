@@ -33,6 +33,9 @@ export const recordingStatusText = {
     "No se pudieron borrar todas las grabaciones antiguas. La grabación sigue activa.",
   stoppedHelp:
     "La grabación se ha detenido. Se volverá a intentar la próxima vez que arranque Vantare.",
+  // Issue 2916: copy approved word for word.
+  lastSessionStopped:
+    "La grabación de la última sesión se paró antes de terminar. Lo guardado hasta ahora se conserva.",
   folderUnusableHelp:
     "La carpeta de grabaciones es un enlace, una unión o un archivo, y Vantare no la usa. Las grabaciones están desactivadas. Para activarlas, deja «recordings» como una carpeta normal dentro de la instalación y vuelve a abrir Vantare.",
   limitHelp:

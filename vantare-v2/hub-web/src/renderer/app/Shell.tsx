@@ -53,6 +53,7 @@ import {
   visible,
 } from "./navigation";
 import { profileCommands } from "./profile-commands";
+import { RecordingStoppedNotice } from "./RecordingStoppedNotice";
 import { RegisteredScreen } from "./ScreenRegistry";
 import { useSettings } from "./SettingsState";
 import { type Section, useUi } from "./UiState";
@@ -756,6 +757,8 @@ function ShellContent() {
         {ui.section !== "settings" && (
           <SaveWarnings onSettings={() => ui.navigate("settings")} />
         )}
+        {/* Studio fills a fixed height that cannot scroll past a banner. */}
+        <RecordingStoppedNotice hidden={section === "studio"} />
         <RegisteredScreen
           section={section}
           loading={t("settings.loading")}

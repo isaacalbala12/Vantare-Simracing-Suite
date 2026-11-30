@@ -108,9 +108,9 @@ impl SessionPump {
                     self.delivery.enabled.store(false, Ordering::Release);
                 }
                 Some([Value::String(kind), Value::String(reason)]) if kind == "rejected" => {
-                    if self.resumed && reason == "conflict" {
-                        return Err(invalid("conflicto de metadatos tras reanudar"));
-                    }
+                    // Aviso, también tras relanzar: repetir la orden pendiente
+                    // nunca da conflicto (storage ya la tiene igual) y uno
+                    // posterior no pone en duda lo guardado.
                     if !self.rejected_warned {
                         eprintln!("grabación: evento de sesión rechazado: {reason}");
                         self.rejected_warned = true;

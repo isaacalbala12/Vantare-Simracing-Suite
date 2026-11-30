@@ -719,34 +719,41 @@ fn missing_session_is_reopened_with_original_fields_before_retrying_the_lap() {
 }
 
 #[test]
-fn an_open_without_ack_is_replayed_once_and_a_conflict_is_final() {
-    for (response, expected) in [
-        (
-            concat!(
-                "[\"ready\",0,false,0]\n",
-                "[\"ack-session\",\"open\",1,2]\n",
-                "[\"finished\",0,true,4]\n"
-            ),
-            None,
+fn an_open_without_ack_is_replayed_once_and_a_conflict_is_only_a_warning() {
+    // Todo en orden; conflicto en una vuelta posterior; conflicto en la repetida.
+    for response in [
+        concat!(
+            "[\"ready\",0,false,0]\n",
+            "[\"ack-session\",\"open\",1,2]\n",
+            "[\"ack-lap\",1,2,4,1]\n",
+            "[\"finished\",0,true,4]\n",
         ),
-        (
-            concat!("[\"ready\",0,false,0]\n", "[\"rejected\",\"conflict\"]\n"),
-            Some(io::ErrorKind::InvalidData),
+        concat!(
+            "[\"ready\",0,false,0]\n",
+            "[\"ack-session\",\"open\",1,2]\n",
+            "[\"rejected\",\"conflict\"]\n",
+            "[\"finished\",0,true,4]\n",
+        ),
+        concat!(
+            "[\"ready\",0,false,0]\n",
+            "[\"rejected\",\"conflict\"]\n",
+            "[\"ack-lap\",1,2,4,1]\n",
+            "[\"finished\",0,true,4]\n",
         ),
     ] {
         let run = recover_against(
             storage("", None),
             Script {
                 replacements: [storage(response, None)].into(),
-                finish_on_replace: expected.is_none(),
                 ..Script::default()
             },
             vec![],
-            vec![session_open()],
-            false,
+            vec![session_open(), session_lap()],
+            true,
         );
-        assert_eq!(run.result.as_ref().err().map(io::Error::kind), expected);
+        assert!(run.result.expect(response).finished, "{response}");
         assert_eq!(run.commands[1].matches("[\"session-open\",").count(), 1);
+        assert!(run.commands[1].contains("[\"finish\",4]"), "{response}");
         assert_eq!(
             run.commands[0].lines().next(),
             run.commands[1].lines().next()

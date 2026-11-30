@@ -14,6 +14,7 @@ use std::{
     thread::JoinHandle,
     time::{Duration, Instant, SystemTime},
 };
+use crate::protocol::modules::analysis::AnalysisLossCause;
 mod session_index;
 mod session_reader;
 mod types;
@@ -137,8 +138,11 @@ pub struct Summary {
     pub attempted: u64,
     pub total: u64,
     pub laps: Vec<Lap>,
-    /// Bloques que el Core descartó por carga antes de uno guardado (#2883).
+    /// Bloques que el Core descartó antes de uno guardado (#2883).
     pub lost: u64,
+    /// Motivo anotado en la base (#2916). `None`: no hay ninguno legible,
+    /// como en una grabación anterior a este dato.
+    pub recorded_cause: Option<AnalysisLossCause>,
 }
 
 impl Summary {
@@ -156,6 +160,16 @@ impl Summary {
     /// ningún bloque, ni en medio ni al final (#2883).
     pub fn complete(&self) -> bool {
         self.finished && self.lost == 0 && self.lost_tail() == 0
+    }
+
+    /// Motivo de lo perdido (#2916). Sin pérdidas, ninguno. Con pérdidas y sin
+    /// motivo anotado, desconocido: nunca se deduce.
+    pub fn loss_cause(&self) -> Option<AnalysisLossCause> {
+        (self.lost > 0 || self.lost_tail() > 0).then(|| {
+            self.recorded_cause
+                .clone()
+                .unwrap_or(AnalysisLossCause::Unknown)
+        })
     }
 }
 /// El cursor se conserva en el host, nunca se reconstruye a partir del renderer.
@@ -267,6 +281,7 @@ impl Reader {
                 total: 0,
                 laps: vec![],
                 lost: 0,
+                recorded_cause: None,
             },
         };
         let result = (|| {
@@ -362,10 +377,13 @@ impl Reader {
             let lost = frame[4]
                 .as_u64()
                 .ok_or_else(|| invalid("Bloques perdidos inválidos"))?;
+            // Null, ausente (helper anterior) o un texto desconocido: ninguno.
+            let cause = serde_json::from_value(frame[5].clone()).ok();
             self.unchanged(deadline)?;
             self.summary.total = total;
             self.summary.laps = laps;
             self.summary.lost = lost;
+            self.summary.recorded_cause = cause;
             Ok(self.summary.clone())
         })();
         self.finish_result(result)

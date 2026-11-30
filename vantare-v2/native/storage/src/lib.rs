@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use duckdb::{Config, Connection, params};
 use serde_json::{Value, json};
-use vantare_runtime::flows::{MAX_CHUNK_BYTES, SeriesAnalysis, SeriesChunk};
+use vantare_runtime::flows::{LossCause, MAX_CHUNK_BYTES, SeriesAnalysis, SeriesChunk};
 mod inspection;
 mod metadata;
 
@@ -133,6 +133,10 @@ struct Store {
     attempted: u64,
     analysis: SeriesAnalysis,
     failed: bool,
+    /// Motivo anotado de las pérdidas (#2916); `None` si no hay nada anotado.
+    cause: Option<LossCause>,
+    /// Suma de `lost_before` de lo guardado. Solo se cuenta al escribir.
+    lost: u64,
 }
 
 impl Store {
@@ -164,10 +168,10 @@ impl Store {
             #[cfg(test)]
             tests::creation_step("before-meta");
             let tx = connection.transaction()?;
-            tx.execute_batch("CREATE TABLE series_meta (singleton BOOLEAN PRIMARY KEY CHECK(singleton), schema_version VARCHAR NOT NULL, watermark UBIGINT NOT NULL, finished BOOLEAN NOT NULL, attempted UBIGINT NOT NULL); CREATE TABLE series_chunks (idx UBIGINT PRIMARY KEY, payload BLOB NOT NULL CHECK(octet_length(payload) <= 32768));")?;
+            tx.execute_batch("CREATE TABLE series_meta (singleton BOOLEAN PRIMARY KEY CHECK(singleton), schema_version VARCHAR NOT NULL, watermark UBIGINT NOT NULL, finished BOOLEAN NOT NULL, attempted UBIGINT NOT NULL, loss_cause VARCHAR); CREATE TABLE series_chunks (idx UBIGINT PRIMARY KEY, payload BLOB NOT NULL CHECK(octet_length(payload) <= 32768));")?;
             tx.execute_batch(metadata::TABLES)?;
             tx.execute(
-                "INSERT INTO series_meta VALUES (true, ?, 0, false, 0)",
+                "INSERT INTO series_meta VALUES (true, ?, 0, false, 0, NULL)",
                 [SCHEMA],
             )?;
             tx.commit()?;
@@ -205,9 +209,12 @@ impl Store {
             attempted,
             analysis,
             failed: false,
+            cause: None,
+            lost: 0,
         };
         // Consultas históricas no recorren toda la sesión al abrir.
         if read_only {
+            store.cause = store.recorded_cause()?;
             return Ok(store);
         }
         let mut after = 0;
@@ -218,10 +225,62 @@ impl Store {
             }
             for chunk in page {
                 store.analysis.consume(&chunk)?;
+                store.lost = store.lost.saturating_add(chunk.lost_before);
                 after = chunk.index;
             }
         }
+        // La columna es aditiva y anulable, y se añade tras validar la base
+        // entera; un binario anterior la ignora porque lee y actualiza
+        // `series_meta` por nombre de columna.
+        if store.records_cause() {
+            store.connection.execute_batch(
+                "ALTER TABLE series_meta ADD COLUMN IF NOT EXISTS loss_cause VARCHAR",
+            )?;
+        }
+        store.cause = store.recorded_cause()?;
         Ok(store)
+    }
+
+    /// Solo se anota al escribir una v2: v1 se sigue abriendo sin migrarla.
+    fn records_cause(&self) -> bool {
+        !self.read_only && matches!(self.format, Format::V2)
+    }
+
+    /// La base ya declara pérdidas: en medio o en la cola de un cierre.
+    fn lossy(&self) -> bool {
+        self.lost > 0 || (self.finished && self.attempted > self.watermark)
+    }
+
+    /// Lo anotado en la base. `None` si no hay nada o la base es anterior a la
+    /// columna: nunca se deduce. Un texto que no se conoce es `Unknown`.
+    fn recorded_cause(&self) -> Result<Option<LossCause>> {
+        let columns: i64 = self.connection.query_row(
+            "SELECT count(*) FROM duckdb_columns() WHERE database_name = current_database() AND schema_name = current_schema() AND table_name = 'series_meta' AND column_name = 'loss_cause'",
+            [],
+            |row| row.get(0),
+        )?;
+        if columns == 0 {
+            return Ok(None);
+        }
+        let name: Option<String> = self.connection.query_row(
+            "SELECT loss_cause FROM series_meta WHERE singleton",
+            [],
+            |row| row.get(0),
+        )?;
+        Ok(name.map(|name| LossCause::from_name(&name).unwrap_or(LossCause::Unknown)))
+    }
+
+    /// El motivo que describe todas las pérdidas de la base tras una orden que
+    /// declara más (`adds`) y llega con `sent`, acumulado por el productor.
+    /// Nunca se deduce: lo que ya faltaba sin motivo anotado (grabación de un
+    /// binario anterior) o lo que llega sin él deja el conjunto en `Unknown`.
+    fn cause_after(&self, adds: bool, sent: Option<LossCause>) -> Option<LossCause> {
+        if !self.records_cause() || !(self.lossy() || adds) {
+            return self.cause;
+        }
+        let before = self.cause.or(self.lossy().then_some(LossCause::Unknown));
+        let now = sent.or(adds.then_some(LossCause::Unknown));
+        before.into_iter().chain(now).reduce(LossCause::merge)
     }
 
     fn page(&self, after: u64, limit: usize) -> Result<Vec<SeriesChunk>> {
@@ -244,7 +303,7 @@ impl Store {
         Ok(chunks)
     }
 
-    fn append(&mut self, chunk: &SeriesChunk) -> Result<u64> {
+    fn append(&mut self, chunk: &SeriesChunk, sent: Option<LossCause>) -> Result<u64> {
         if self.read_only {
             return Err("histórico read-only".into());
         }
@@ -266,6 +325,7 @@ impl Store {
         if self.finished {
             return Err("grabación ya finalizada; usar una DB nueva".into());
         }
+        let cause = self.cause_after(chunk.lost_before > 0, sent);
         self.analysis.consume(chunk)?;
         // Si SQL/COMMIT falla, el estado en memoria ya no describe la DB.
         // Fallar cerrado: solo reabrir recupera el último prefijo confirmado.
@@ -277,14 +337,20 @@ impl Store {
             .execute(params![chunk.index, payload])?;
         tx.prepare_cached("UPDATE series_meta SET watermark = ? WHERE singleton")?
             .execute([chunk.index])?;
+        // En la misma transacción que declara la pérdida; solo si cambia.
+        if cause != self.cause {
+            record_cause(&tx, cause)?;
+        }
         tx.commit()?;
         // El cliente nunca recibe watermark adelantado a un COMMIT efectivo.
         self.watermark = chunk.index;
+        self.cause = cause;
+        self.lost = self.lost.saturating_add(chunk.lost_before);
         self.failed = false;
         Ok(self.watermark)
     }
 
-    fn finish(&mut self, attempted: u64) -> Result<()> {
+    fn finish(&mut self, attempted: u64, sent: Option<LossCause>) -> Result<()> {
         if self.read_only
             || self.failed
             || attempted < self.watermark
@@ -292,21 +358,50 @@ impl Store {
         {
             return Err("cierre incompatible con estado durable".into());
         }
+        // Repetir el cierre no cambia lo anotado.
+        let cause = if self.finished {
+            self.cause
+        } else {
+            self.cause_after(attempted > self.watermark, sent)
+        };
         self.failed = true;
         let tx = self.connection.transaction()?;
         tx.execute(
             "UPDATE series_meta SET finished=true, attempted=? WHERE singleton",
             [attempted],
         )?;
+        if cause != self.cause {
+            record_cause(&tx, cause)?;
+        }
         tx.commit()?;
         self.finished = true;
         self.attempted = attempted;
+        self.cause = cause;
         self.failed = false;
         Ok(())
     }
 
     fn state(&self, kind: &str) -> Value {
         json!([kind, self.watermark, self.finished, self.attempted])
+    }
+}
+
+fn record_cause(connection: &Connection, cause: Option<LossCause>) -> duckdb::Result<()> {
+    connection.execute(
+        "UPDATE series_meta SET loss_cause = ? WHERE singleton",
+        [cause.map(LossCause::name)],
+    )?;
+    Ok(())
+}
+
+/// El motivo opcional que cierra `append` y `finish`; comandos cerrados.
+fn sent_cause(fields: &[Value]) -> Result<Option<LossCause>> {
+    match fields {
+        [] => Ok(None),
+        [Value::String(name)] => LossCause::from_name(name)
+            .map(Some)
+            .ok_or_else(|| "motivo de pérdida desconocido".into()),
+        _ => Err("comando desconocido o campos inválidos".into()),
     }
 }
 
@@ -364,9 +459,10 @@ pub fn serve_mode(
         let command: Value = serde_json::from_slice(&bytes)?;
         let fields = command.as_array().ok_or("comando inválido")?;
         let response = match fields.as_slice() {
-            [Value::String(name), chunk] if name == "append" => {
+            [Value::String(name), chunk, cause @ ..] if name == "append" => {
+                let cause = sent_cause(cause)?;
                 let chunk = SeriesChunk::from_bytes(&serde_json::to_vec(chunk)?)?;
-                json!(["ack", store.append(&chunk)?])
+                json!(["ack", store.append(&chunk, cause)?])
             }
             [Value::String(name), event]
                 if matches!(name.as_str(), "session-open" | "session-close" | "lap") =>
@@ -389,8 +485,9 @@ pub fn serve_mode(
                 let limit = usize::try_from(limit.as_u64().ok_or("límite inválido")?)?;
                 inspection::page(&store, after, limit)?
             }
-            [Value::String(name), attempted] if name == "finish" => {
-                store.finish(attempted.as_u64().ok_or("intentos inválidos")?)?;
+            [Value::String(name), attempted, cause @ ..] if name == "finish" => {
+                let attempted = attempted.as_u64().ok_or("intentos inválidos")?;
+                store.finish(attempted, sent_cause(cause)?)?;
                 store.state("finished")
             }
             [Value::String(name), after, limit] if name == "page" => {

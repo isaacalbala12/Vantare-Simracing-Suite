@@ -360,9 +360,20 @@ export function analysisScene(context: MockContext, clock = Date.now) {
             finished: !incomplete,
             // Issue 2883: blocks dropped under load, in the middle and/or at the end.
             lostBlocks:
-              name === "lost-part" || name === "lost-both" ? "3" : "0",
+              name === "lost-part" ||
+              name === "lost-both" ||
+              name === "lost-unknown"
+                ? "3"
+                : "0",
             lostTailBlocks:
               name === "lost-end" || name === "lost-both" ? "2" : "0",
+            // Issue 2916: these three lost to load; «-unknown» has no cause.
+            lossCause:
+              name === "lost-unknown"
+                ? ("unknown" as const)
+                : name.startsWith("lost-")
+                  ? ("captureBackpressure" as const)
+                  : null,
             laps: Array.from({ length: incomplete ? 9 : 14 }, (_, i) => {
               const lap = base[i % base.length];
               return {

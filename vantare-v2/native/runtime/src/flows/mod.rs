@@ -12,6 +12,7 @@ mod recording;
 mod series;
 mod series_close;
 mod series_feed;
+mod series_loss;
 mod series_session;
 #[cfg(test)]
 mod series_session_tests;
@@ -27,6 +28,7 @@ pub use series_close::{CloseLimits, Closed};
 pub use series_feed::{MAX_QUEUED_CHUNKS, PublicationStatus};
 #[cfg(all(test, windows))]
 pub(crate) use series_feed_tests::photo as series_photo;
+pub use series_loss::{LossCause, SeriesLosses};
 pub use series_session::{SessionEvent, SessionTracker};
 #[cfg(test)]
 pub(crate) use series_worker::stop_tests::{FakeStorage, close_against, outage_then_a_good_minute};

@@ -1,11 +1,14 @@
 import { expect, it } from "vitest";
-import type { AnalysisLap } from "../src/contract/generated/analysis";
+import type {
+  AnalysisLap,
+  AnalysisLossCause,
+} from "../src/contract/generated/analysis";
 import { analysisQaNow } from "../src/mock/analysis-scenes";
 import { createMockHost } from "../src/mock/host";
 import {
   estimatedLap,
   lapDataKind,
-  lostToLoad,
+  lostBlocks,
   savedLaps,
   summarizeLaps,
   validLapTime,
@@ -101,12 +104,20 @@ it("an incomplete recording keeps up to its last sealed lap and names a half one
   expect(savedLaps([lap(0, 1, false)])).toBeUndefined();
   expect(savedLaps([])).toBeUndefined();
 });
-it("names what was lost to load: a part, the end or both (#2883)", () => {
-  const lost = (lostBlocks: string, lostTailBlocks: string) =>
-    lostToLoad({ lostBlocks, lostTailBlocks });
+it("names what was lost: a part, the end or both (#2883)", () => {
+  const lost = (blocks: string, lostTailBlocks: string) =>
+    lostBlocks({ lostBlocks: blocks, lostTailBlocks })?.part;
   expect(lost("0", "0")).toBeUndefined();
   expect(lost("3", "0")).toBe("part");
   expect(lost("0", "2")).toBe("end");
   expect(lost("3", "2")).toBe("both");
   expect(lost("18446744073709551615", "0")).toBe("part");
+});
+it("blames load only when the recording confirms it (#2916)", () => {
+  const load = (lossCause?: AnalysisLossCause | null) =>
+    lostBlocks({ lostBlocks: "3", lostTailBlocks: "0", lossCause })?.load;
+  expect(load("captureBackpressure")).toBe(true);
+  for (const other of ["writerDown", "mixed", "unknown", null] as const)
+    expect(load(other)).toBe(false);
+  expect(load()).toBe(false);
 });

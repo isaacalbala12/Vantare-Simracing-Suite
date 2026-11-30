@@ -1,5 +1,6 @@
 import type {
   AnalysisLap,
+  AnalysisLossCause,
   AnalysisSessionSummary,
 } from "../../contract/generated/analysis";
 
@@ -56,16 +57,25 @@ export function savedLaps(laps: readonly AnalysisLap[]) {
 }
 
 /**
- * What a recording lost to load (issue 2883): blocks the Core dropped in the
- * middle, the end that never reached the disk, or both. Nothing lost: none.
+ * What a recording lost (issue 2883): blocks the Core dropped in the middle,
+ * the end that never reached the disk, or both. Nothing lost: none.
+ * `load` (issue 2916) only when the recording confirms the PC was too busy:
+ * any other cause, or none (an older recording), is never named.
  */
-export function lostToLoad(opened: {
+export function lostBlocks(opened: {
   lostBlocks: string;
   lostTailBlocks: string;
+  lossCause?: AnalysisLossCause | null;
 }) {
   const middle = opened.lostBlocks !== "0";
   const end = opened.lostTailBlocks !== "0";
-  return middle && end ? "both" : middle ? "part" : end ? "end" : undefined;
+  if (!middle && !end) return undefined;
+  const part: "part" | "end" | "both" = !end
+    ? "part"
+    : !middle
+      ? "end"
+      : "both";
+  return { part, load: opened.lossCause === "captureBackpressure" };
 }
 
 export const validLapTime = (lap: AnalysisLap) => lapTime(lap).ms;

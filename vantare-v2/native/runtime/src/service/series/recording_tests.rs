@@ -283,6 +283,62 @@ fn storage_killed_with_pending_blocks_leaves_one_complete_recording() {
     eprintln!("E1b storage real: 3 caídas, {blocks} bloques y {photos} muestras completos");
 }
 
+/// Lo que Análisis leería: `["summaries", …, perdidos, motivo]`.
+fn summaries(path: &Path) -> Value {
+    use std::os::windows::process::CommandExt;
+    let mut child = Command::new(helper())
+        .arg(path)
+        .arg("--read-only")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .creation_flags(0x0800_0000)
+        .spawn()
+        .expect("lector real");
+    // Una consulta y fin de entrada: se espera al helper, sin esperas a ciegas.
+    writeln!(child.stdin.take().expect("stdin"), "[\"summaries\"]").expect("consulta");
+    let output = child.wait_with_output().expect("salida");
+    assert!(output.status.success());
+    let text = String::from_utf8(output.stdout).expect("UTF-8");
+    serde_json::from_str(text.lines().nth(1).expect("resúmenes")).expect("JSON")
+}
+
+/// #2916: la grabación del producto anota que lo perdido fue por storage caído,
+/// y lo conserva tras relanzarlo y cerrar.
+#[test]
+fn blocks_lost_while_storage_is_down_are_stored_as_writer_down() {
+    let dir = Directory::new();
+    let mut core = Core::new(50);
+    let mut photos = 0;
+    let recording = SeriesRecording::start(&mut core, Some(&dir.0), 50, || Ok(helper()));
+    let path = dir.0.join(dir.state()["file"].as_str().expect("archivo"));
+    let sent = acquire(&mut core, &mut photos, 4);
+    wait_for(|| worker(&recording).watermark() == sent);
+    worker(&recording).kill_for_test();
+    // Solo se descarta cuando el pump ya sabe que storage ha caído.
+    wait_for(|| worker(&recording).down());
+    // Más bloques que la cola, antes de que acabe la primera espera (250 ms).
+    for _ in 0..=SERIES_QUEUE {
+        photos += 1;
+        core.observe(crate::flows::series_photo(photos, 0))
+            .expect("foto de prueba");
+        core.series_mut().flush();
+    }
+    assert!(
+        core.series()
+            .publication_status()
+            .expect("grabando")
+            .dropped
+            > 0
+    );
+    recording.finish(&mut core);
+
+    let state = dir.state();
+    assert_eq!(state["state"], "stopped");
+    assert!(state["cause"].is_null(), "{state}");
+    assert_ne!(state["attempted"], state["durableWatermark"]);
+    assert_eq!(summaries(&path)[5], "writerDown");
+}
+
 /// Copia del helper junto al real (mismas DLL) que el test puede retirar.
 struct DisposableHelper(PathBuf);
 impl DisposableHelper {

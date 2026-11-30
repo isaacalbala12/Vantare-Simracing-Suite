@@ -108,8 +108,9 @@ impl SeriesRecording {
                 cause = "writer caído";
                 let writer = PendingStatus::spawn()?;
                 let receiver = core.series_mut().subscribe(SERIES_QUEUE)?;
+                let losses = core.series().losses();
                 cause = "helper ausente";
-                let worker = SeriesWorker::start_new(&helper, &path, receiver)?;
+                let worker = SeriesWorker::start_new_attributed(&helper, &path, receiver, losses)?;
                 status.file = path
                     .file_name()
                     .map(|name| name.to_string_lossy().into_owned());

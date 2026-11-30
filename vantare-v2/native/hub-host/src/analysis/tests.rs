@@ -212,7 +212,13 @@ mod real {
     /// #2883: bloque 1, `lost` bloques descartados en medio, el bloque
     /// siguiente con `lost_before`, y `finish` con `tail` bloques más
     /// intentados que nunca llegaron (la cola final descartada).
-    fn lossy(db: &Path, lost: u64, tail: u64) {
+    fn lossy(db: &Path, lost: u64, tail: u64, cause: Option<&str>) {
+        // El motivo viaja al final de cada orden, como lo manda el Core.
+        let order = |name: &str, value: Value| {
+            let mut command = vec![Value::from(name), value];
+            command.extend(cause.map(Value::from));
+            Value::Array(command)
+        };
         let mut child = writer(db);
         let mut out = BufReader::new(child.stdout.take().unwrap());
         let mut line = String::new();
@@ -236,12 +242,7 @@ mod real {
                 offset,
                 ["vantare.player-lap.v1", 1, 3, 7, 5, null, false, [sample]]
             ]);
-            writeln!(
-                child.stdin.as_mut().unwrap(),
-                "{}",
-                json!(["append", chunk])
-            )
-            .unwrap();
+            writeln!(child.stdin.as_mut().unwrap(), "{}", order("append", chunk)).unwrap();
             line.clear();
             out.read_line(&mut line).unwrap();
             assert_eq!(
@@ -253,7 +254,7 @@ mod real {
         writeln!(
             child.stdin.as_mut().unwrap(),
             "{}",
-            json!(["finish", second + tail])
+            order("finish", (second + tail).into())
         )
         .unwrap();
         line.clear();
@@ -267,12 +268,97 @@ mod real {
         // (perdidos en medio, cola final perdida) -> lo que dice el resumen.
         for (lost, tail) in [(0, 0), (2, 0), (0, 3), (2, 3)] {
             let dir = Directory::new();
-            lossy(&dir.db(), lost, tail);
+            lossy(&dir.db(), lost, tail, None);
             let mut reader = Reader::open(&exe(), &dir.db(), cancel()).unwrap();
             let summary = reader.summaries().unwrap();
             assert!(summary.finished);
             assert_eq!((summary.lost, summary.lost_tail()), (lost, tail));
             assert_eq!(summary.complete(), lost == 0 && tail == 0, "{lost} {tail}");
+        }
+    }
+    #[test]
+    fn the_loss_cause_is_the_stored_one_and_only_exists_with_losses() {
+        use AnalysisLossCause::{CaptureBackpressure, Mixed, Unknown, WriterDown};
+        for (lost, tail, sent, expected) in [
+            (0, 0, None, None),
+            (0, 0, Some("captureBackpressure"), None),
+            (
+                2,
+                0,
+                Some("captureBackpressure"),
+                Some(CaptureBackpressure),
+            ),
+            (0, 3, Some("writerDown"), Some(WriterDown)),
+            (2, 3, Some("mixed"), Some(Mixed)),
+            (2, 3, Some("unknown"), Some(Unknown)),
+            (2, 0, None, Some(Unknown)),
+            (0, 3, None, Some(Unknown)),
+        ] {
+            let dir = Directory::new();
+            lossy(&dir.db(), lost, tail, sent);
+            let mut reader = Reader::open(&exe(), &dir.db(), cancel()).unwrap();
+            let summary = reader.summaries().unwrap();
+            assert_eq!(summary.loss_cause(), expected, "{lost} {tail} {sent:?}");
+        }
+    }
+    #[test]
+    fn a_recording_without_the_cause_column_is_unknown_only_if_it_lost_blocks() {
+        // Escritas por el storage anterior (ver fixtures/old-v2.md).
+        for (bytes, lost, tail, expected) in [
+            (
+                &include_bytes!("fixtures/old-v2-complete.duckdb")[..],
+                0,
+                0,
+                None,
+            ),
+            (
+                &include_bytes!("fixtures/old-v2-lossy.duckdb")[..],
+                2,
+                3,
+                Some(AnalysisLossCause::Unknown),
+            ),
+        ] {
+            let dir = Directory::new();
+            fs::write(dir.db(), bytes).unwrap();
+            let mut reader = Reader::open(&exe(), &dir.db(), cancel()).unwrap();
+            let summary = reader.summaries().unwrap();
+            assert_eq!((summary.lost, summary.lost_tail()), (lost, tail));
+            assert_eq!(summary.recorded_cause, None);
+            assert_eq!(summary.loss_cause(), expected);
+            assert_eq!(summary.complete(), expected.is_none());
+            drop(reader);
+            assert_eq!(fs::read(dir.db()).unwrap(), bytes, "leer no migra");
+        }
+    }
+    #[test]
+    fn a_helper_without_the_cause_or_with_an_unreadable_one_reads_as_unknown() {
+        for cause in [None, Some(json!(null)), Some(json!("pcBusy")), Some(json!(7))] {
+            let dir = Directory::new();
+            fixture(&dir.db(), 7, 1, false);
+            let mut reader = Reader::open(&exe(), &dir.db(), cancel()).unwrap();
+            let mut summaries = vec![
+                json!("summaries"),
+                json!(vantare_ipc::series::ANALYSIS_VERSION),
+                json!(0),
+                json!([]),
+                json!(2),
+            ];
+            summaries.extend(cause.clone());
+            let status = status(&reader);
+            inject(
+                &mut reader,
+                vec![
+                    Ok(status.clone()),
+                    Ok(Value::Array(summaries)),
+                    Ok(status),
+                ],
+            );
+            let summary = reader.summaries().unwrap();
+            assert_eq!(
+                summary.loss_cause(),
+                Some(AnalysisLossCause::Unknown),
+                "{cause:?}"
+            );
         }
     }
     #[test]
@@ -945,7 +1031,15 @@ fn complete_needs_finished_and_no_lost_block_in_the_middle_or_at_the_end() {
         total: 1,
         laps: vec![],
         lost,
+        recorded_cause: Some(AnalysisLossCause::CaptureBackpressure),
     };
+    // Sin pérdidas no hay motivo, aunque la base trajese uno.
+    assert_eq!(summary(true, 10, 0).loss_cause(), None);
+    assert_eq!(summary(false, 0, 0).loss_cause(), None);
+    assert_eq!(
+        summary(true, 13, 0).loss_cause(),
+        Some(AnalysisLossCause::CaptureBackpressure)
+    );
     assert!(summary(true, 10, 0).complete());
     // La cola final solo se conoce con `finished`.
     assert_eq!(summary(true, 13, 0).lost_tail(), 3);

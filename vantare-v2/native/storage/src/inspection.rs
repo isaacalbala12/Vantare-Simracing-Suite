@@ -82,7 +82,16 @@ pub(super) fn summaries(store: &Store) -> Result<Value> {
             value
         })
         .collect();
-    Ok(json!(["summaries", ANALYSIS_VERSION, total, values, lost]))
+    // #2916: el motivo anotado, o null si no hay (nada perdido o base anterior).
+    let cause = store.cause.map(vantare_runtime::flows::LossCause::name);
+    Ok(json!([
+        "summaries",
+        ANALYSIS_VERSION,
+        total,
+        values,
+        lost,
+        cause
+    ]))
 }
 
 pub(super) fn page(store: &Store, after: u64, limit: usize) -> Result<Value> {

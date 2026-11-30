@@ -266,6 +266,9 @@ fn a_finished_exactly_at_the_last_ack_is_confirmed() {
     }
 }
 
+#[path = "series_loss_pump_tests.rs"]
+mod loss_pump;
+
 type FakePipe = Pipe<Input, Cursor<&'static [u8]>>;
 
 #[derive(Default)]
@@ -281,6 +284,8 @@ struct Script {
     receives: usize,
     cancelled: AtomicBool,
     during_wait: Option<Box<dyn FnOnce()>>,
+    /// Uno por cada petición de bloque, antes de contestarla.
+    during_receive: std::collections::VecDeque<Box<dyn FnOnce()>>,
 }
 
 #[derive(Default)]
@@ -322,6 +327,9 @@ impl PumpStorage<Input, Cursor<&'static [u8]>> for Script {
     ) -> Result<SeriesChunk, mpsc::RecvTimeoutError> {
         self.receives += 1;
         assert!(self.receives < 16, "el pump dejó de avanzar");
+        if let Some(callback) = self.during_receive.pop_front() {
+            callback();
+        }
         receiver.try_recv().map_err(|error| match error {
             mpsc::TryRecvError::Empty => mpsc::RecvTimeoutError::Timeout,
             mpsc::TryRecvError::Disconnected => mpsc::RecvTimeoutError::Disconnected,

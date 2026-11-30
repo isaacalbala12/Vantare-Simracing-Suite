@@ -62,16 +62,18 @@ Reanudar exige el mismo prefijo/identidad y enviar índices posteriores.
 Protocolo local UTF-8, array JSON por línea, entrada acotada a 32 KiB+128:
 
 - Arranque devuelve `["ready", watermark, finished, attempted]`.
-- `["append", SeriesChunk-v1]` devuelve `["ack", watermark]` tras COMMIT.
+- `["append", SeriesChunk-v1]` o `["append", SeriesChunk-v1, motivo]` devuelve
+  `["ack", watermark]` tras COMMIT.
 - `["status"]` devuelve `["status", watermark, finished, attempted]`.
 - `["page", after_index, limit]` devuelve `["page", [SeriesChunk-v1...]]`.
   `limit` entre 1 y 16; cursor por índice, orden creciente. Sin filtros SQL
   arbitrarios. Leer páginas y consumir con `SeriesAnalysis` (flows) reproduce
   el mismo cálculo que live. Las pérdidas de índice/offset siguen siendo huecos.
 - Solo en modo read-only: `["summaries"]` devuelve
-  `["summaries", "series-summary.v1", total_segmentos, resúmenes, perdidos]`;
-  `perdidos` suma los `lost_before` de los bloques guardados (descartes por
-  cola llena en medio; la cola final es `attempted − watermark`, #2883).
+  `["summaries", "series-summary.v1", total_segmentos, resúmenes, perdidos, motivo]`;
+  `perdidos` suma los `lost_before` de los bloques guardados (descartes del
+  productor en medio; la cola final es `attempted − watermark`, #2883).
+  `motivo` es lo anotado en la base o `null` (ver «Motivo de las pérdidas»).
   Recorre páginas de 16 mediante `SeriesAnalysis`, con 255 recientes + una
   activa como máximo; total permite mostrar la retención explícitamente.
   Cada resumen expone identidad completa, `first_chunk`, `next_chunk` (null
@@ -88,11 +90,38 @@ Protocolo local UTF-8, array JSON por línea, entrada acotada a 32 KiB+128:
   antes de salir con error. La distinción lock usa el diagnóstico de DuckDB;
   no se inventa que una DB con finished=false siga teniendo un writer activo.
 - `["stop"]` o EOF cierra la conexión y el proceso.
-- `["finish", attempted]` confirma COMMIT del cierre con
-  `["finished", watermark, true, attempted]`. `attempted >= watermark`.
+- `["finish", attempted]` o `["finish", attempted, motivo]` confirma COMMIT del
+  cierre con `["finished", watermark, true, attempted]`.
+  `attempted >= watermark`.
   `finished` significa productor detenido, no sesión sin huecos/vueltas completas.
   La diferencia attempted-watermark hace visible la pérdida de cola final.
   EOF/caída deja finished=false: el total de intentos final es desconocido.
+
+### Motivo de las pérdidas (#2916)
+
+`series_meta.loss_cause` es una columna `VARCHAR` anulable con
+`captureBackpressure`, `writerDown`, `mixed`, `unknown` o `NULL`. El Core manda
+en `append`/`finish` el motivo **acumulado** de todo lo descartado hasta esa
+orden (reglas en [runtime/flows](../runtime/src/flows/README.md)); cualquier
+otro texto es un comando inválido.
+
+- Se escribe en la misma transacción que declara la pérdida (`lost_before` o
+  cola final): nunca queda una pérdida con el motivo de otra.
+- Sin pérdidas no se anota nada, aunque llegue un motivo.
+- Storage combina lo anotado con lo que llega: dos causas confirmadas distintas
+  dan `mixed`; una pérdida sin motivo, o anterior sin anotar, da `unknown` y ya
+  no cambia.
+- Repetir un bloque confirmado o un `finish` no cambia lo anotado.
+- **Bases anteriores sin la columna:** en solo lectura no se migran y
+  `summaries` devuelve `null`; Análisis lo muestra como desconocido si hay
+  pérdidas. Al abrir una v2 para escribir (tras validarla) se añade con
+  `ALTER TABLE … ADD COLUMN IF NOT EXISTS`, vacía. Las v1 no se migran y no
+  guardan motivo.
+- **Binario anterior sobre una base con la columna:** la lee y la actualiza
+  igual, porque `series_meta` se consulta y modifica por nombre de columna (solo
+  el `INSERT` de creación es posicional, y solo sobre su propia tabla). No
+  actualiza `loss_cause`: en el producto cada grabación la escribe un único
+  arranque del Core, así que no se alternan versiones sobre una misma base.
 
 Sin SQL arbitrario. Índice ya guardado con bytes iguales es idempotente;
 contenido distinto, orden/progreso inválido o entrada corrupta de chunks falla sin ACK.

@@ -1,5 +1,6 @@
 #![allow(clippy::unwrap_used)]
 use super::*;
+use crate::protocol::modules::analysis::AnalysisLossCause;
 use std::cell::Cell;
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, Command, Stdio};
@@ -20,10 +21,11 @@ fn fixture_with_metadata(
     commands: &[serde_json::Value],
     legacy: bool,
 ) -> (PathBuf, Option<(Reader, Cancel)>) {
-    fixture_with_lost_tail(ids, chunks, count, gap, commands, legacy, 0)
+    fixture_with_lost_tail(ids, chunks, count, gap, commands, legacy, (0, None))
 }
 
-/// `tail`: bloques del final que el Core intentó y nunca llegaron (#2883).
+/// `tail`: bloques del final que el Core intentó y nunca llegaron (#2883),
+/// con el motivo que mande al cerrar (#2916).
 fn fixture_with_lost_tail(
     ids: &[(u64, u64, u32)],
     chunks: u32,
@@ -31,7 +33,7 @@ fn fixture_with_lost_tail(
     gap: bool,
     commands: &[serde_json::Value],
     legacy: bool,
-    tail: usize,
+    (tail, cause): (usize, Option<&str>),
 ) -> (PathBuf, Option<(Reader, Cancel)>) {
     let helper = std::env::current_exe()
         .unwrap()
@@ -121,6 +123,7 @@ fn fixture_with_lost_tail(
         &mut writer,
         &mut output,
         ids.len() * usize::try_from(chunks).unwrap() + tail,
+        cause,
     );
     let cancel = Arc::new(AtomicBool::new(false));
     let mut reader = Reader::open(&helper, &db, cancel.clone()).unwrap();
@@ -128,11 +131,18 @@ fn fixture_with_lost_tail(
     (root, Some((reader, cancel)))
 }
 
-fn finish_writer(writer: &mut Child, output: &mut impl BufRead, attempted: usize) {
+fn finish_writer(
+    writer: &mut Child,
+    output: &mut impl BufRead,
+    attempted: usize,
+    cause: Option<&str>,
+) {
+    let mut command = vec![serde_json::json!("finish"), serde_json::json!(attempted)];
+    command.extend(cause.map(serde_json::Value::from));
     writeln!(
         writer.stdin.as_mut().unwrap(),
         "{}",
-        serde_json::json!(["finish", attempted])
+        serde_json::Value::Array(command)
     )
     .unwrap();
     let mut line = String::new();
@@ -280,12 +290,29 @@ fn metadata_commands() -> Vec<serde_json::Value> {
 fn inspect_and_open_say_incomplete_when_the_end_was_lost_under_load() {
     // #2883: con `finished` confirmado pero la cola final perdida, ni la lista
     // ni la grabación abierta dicen «Completa».
-    for (tail, state) in [
-        (0, AnalysisState::Complete),
-        (3, AnalysisState::Unconfirmed),
+    for (tail, sent, state, expected) in [
+        (0, None, AnalysisState::Complete, None),
+        (
+            3,
+            None,
+            AnalysisState::Unconfirmed,
+            Some(AnalysisLossCause::Unknown),
+        ),
+        (
+            3,
+            Some("writerDown"),
+            AnalysisState::Unconfirmed,
+            Some(AnalysisLossCause::WriterDown),
+        ),
+        (
+            3,
+            Some("captureBackpressure"),
+            AnalysisState::Unconfirmed,
+            Some(AnalysisLossCause::CaptureBackpressure),
+        ),
     ] {
         let (root, reader) =
-            fixture_with_lost_tail(&[(1, 3, 7)], 2, 4, false, &[], false, tail);
+            fixture_with_lost_tail(&[(1, 3, 7)], 2, 4, false, &[], false, (tail, sent));
         drop(reader);
         let exe = std::env::current_exe()
             .unwrap()
@@ -318,6 +345,7 @@ fn inspect_and_open_say_incomplete_when_the_end_was_lost_under_load() {
             finished,
             lost_blocks,
             lost_tail_blocks,
+            loss_cause,
             ..
         } = execute(&exe, &request, &mut current, &mut cache).unwrap()
         else {
@@ -328,6 +356,7 @@ fn inspect_and_open_say_incomplete_when_the_end_was_lost_under_load() {
             (lost_blocks.as_str(), lost_tail_blocks),
             ("0", tail.to_string())
         );
+        assert_eq!(loss_cause, expected, "{tail} {sent:?}");
     }
 }
 

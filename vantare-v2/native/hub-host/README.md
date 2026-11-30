@@ -807,25 +807,37 @@ mediante pub use cfg(windows), autorizada por raíz; sin algoritmo Win32 nuevo.
 
 El catálogo marca `AnalysisRow.recording=true` (el Hub la muestra «Grabando
 ahora») cuando `recording-status.json` del mismo directorio nombra en `file` esa
-DB y además (#2916):
+DB, el estado admite que se siga escribiendo y **el Core que la creó sigue en
+marcha** (#2916):
 
-| `state` | `cause` | ¿Fila viva? |
-|---|---|---|
-| `recording` | cualquiera | solo si un writer retiene el archivo |
-| `degraded` | otra (poda o cuota) | solo si un writer retiene el archivo |
-| `degraded` | `null` | **siempre, sin tocar el archivo** |
-| `degraded` | `writer caído` | no (parada definitiva) |
-| `stopped` | cualquiera | no |
+| `state` | `cause` | Con su Core en marcha | Sin su Core |
+|---|---|---|---|
+| `recording` | cualquiera | viva | `stopped`, se puede abrir |
+| `degraded` | ninguna, poda, cuota u otra | viva | `stopped`, se puede abrir |
+| `degraded` | `writer caído` | se puede abrir | igual |
+| `stopped` | cualquiera | se puede abrir | igual |
 
-`degraded` sin causa es lo que publica el Core cuando storage se cae y lo
-relanza: no puede haber writer que probar y el relanzamiento necesita la base en
-escritura. Una apertura del Hub se lo impediría, así que manda el estado.
+El archivo de la grabación no se toca para decidirlo. Mientras su Core vive puede
+necesitar la base en escritura (storage caído o relanzándose, o la caída aún sin
+publicar): una apertura del Hub se lo impediría aunque nadie la retenga ahora.
 
-Si el writer no retiene el archivo (corte del Core), `recording` y `degraded`
-con causa dejan de marcar la fila. `degraded` sin causa no tiene esa salida: si
-Vantare entero se corta en ese estado, la fila sigue marcada hasta que un Core
-que grabe reescriba el estado. Un archivo de estado ilegible o un `file` que no
+`status::core_alive` lee el PID y la época del nombre
+`series-<época>-<pid>.duckdb`. Cuenta como muerto si el PID no existe, si ese
+proceso ya terminó (aunque otro conserve su acceso) o si nació más de 60 s
+después de la época (PID reutilizado). Cualquier duda cuenta como vivo: nombre
+sin época o PID, proceso que no se deja consultar u otro sistema que no sea
+Windows. `analysis.status` aplica la misma regla y, sin Core, dice `stopped` sin
+causa en la siguiente consulta. Un archivo de estado ilegible o un `file` que no
 corresponde a la fila no la marcan.
+
+Límites: si el Core vive pero no puede escribir el estado (disco lleno), el Hub
+sigue mostrando lo último publicado; y la regla supone que el Core publica la
+caída de storage, que sin juego detecta con la sonda de #2945.
+
+**Riesgo para quien conecte `SessionIndex`** (índice del Calendario, hoy solo lo
+usan los tests): abre todas las grabaciones sin mirar si están en curso. Antes de
+usarlo en producto hay que excluir la grabación viva con esta misma regla, o
+puede impedir un relanzamiento de storage.
 
 `analysis.inspect` sobre una fila `recording` responde al error
 `analysisLocked`, igual que `analysis.open`. Un archivo bloqueado por otro

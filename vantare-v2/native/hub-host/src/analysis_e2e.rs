@@ -264,11 +264,11 @@ fn verify_live_writer(fixture: &Fixture, helper: PathBuf) {
         panic!("faltó recording-status.json en vivo");
     };
     assert_eq!(status.state, AnalysisRecordingState::Recording);
-    println!("Host mantuvo bloqueada la grabación con el writer vivo (Grabando ahora)");
+    println!("Host mantuvo bloqueada la grabación con su Core en marcha (Grabando ahora)");
 }
 
-/// Tras el corte el JSON del Core sigue en «recording», pero ningún writer
-/// retiene el archivo: el host lo muestra como parada, sin causa inventada.
+/// Tras el corte el JSON del Core sigue en «recording», pero ese Core ya no está
+/// en marcha: el host lo muestra como parada, sin causa inventada.
 fn verify_cut_status(session: &mut Session, id: &str) {
     let Reply::AnalysisStatus {
         status: Some(status),
@@ -335,7 +335,7 @@ fn verify(fixture: &Fixture, helper: PathBuf, interrupted: bool) {
     assert!(row.size_bytes > 0);
     assert!(
         !row.recording,
-        "sin writer no se marca como grabando: {row:?}"
+        "sin Core no se marca como grabando: {row:?}"
     );
     if interrupted {
         verify_cut_status(&mut session, &id);

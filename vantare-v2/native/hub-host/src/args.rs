@@ -152,7 +152,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn the_recordings_folder_is_exactly_the_one_of_this_installation() {
-        use crate::analysis::status::{AnalysisRecordingCause::InvalidDirectory, read};
+        use crate::analysis::status::{AnalysisRecordingCause::InvalidDirectory, core_alive, read};
         use std::os::windows::fs::symlink_dir;
         let name = format!("vantare-host-recordings-{}", std::process::id());
         let base = std::env::temp_dir().join(name);
@@ -197,8 +197,8 @@ mod tests {
                 Err(crate::analysis::ErrorCode::Unreadable),
                 "{kind}"
             );
-            let status =
-                read(&named.recordings(), &std::collections::BTreeMap::new()).expect("a status");
+            let paths = std::collections::BTreeMap::new();
+            let status = read(&named.recordings(), &paths, core_alive).expect("a status");
             assert_eq!(status.cause, Some(InvalidDirectory), "{kind}");
             if kind != "file" {
                 std::fs::remove_dir(&single).expect("fixture");

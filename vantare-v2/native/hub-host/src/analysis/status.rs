@@ -162,65 +162,116 @@ fn cause(s: &str) -> AnalysisRecordingCause {
         "directorio inválido" => InvalidDirectory,
         "helper ausente" => HelperMissing,
         "volumen sin enlaces duros (NTFS/ReFS)" => VolumeWithoutHardLinks,
-        "writer caído" => WriterDown,
+        WRITER_DOWN => WriterDown,
         "finish vencido" => FinishTimeout,
         "cuota no alcanzada" => QuotaUnmet,
         "poda incompleta" => PruneIncomplete,
         _ => Unknown,
     }
 }
-/// Margen tras crear el archivo: el helper lo publica (`hard_link`, `storage`
-/// `create_database`) y solo después lo abre en escritura y avisa «ready», mientras
-/// el Core ya escribió «recording». Dentro de ese margen no se afirma nada.
-const PUBLISH_GRACE: std::time::Duration = std::time::Duration::from_secs(5);
-/// ¿Tiene un writer abierta esta grabación? Apertura exclusiva de solo lectura,
-/// sin efectos: solo una apertura correcta de un archivo ya asentado prueba que
-/// no. Cualquier duda (en uso, sin permiso, recién creado, otro sistema) cuenta
-/// como viva para no abrir una grabación en escritura.
-pub fn writer_alive(path: &Path) -> bool {
+/// Con esta causa el guardado cayó del todo: el Core ya no vuelve a escribir.
+const WRITER_DOWN: &str = "writer caído";
+/// ¿Puede el Core volver a escribir en la grabación que describe el estado? No
+/// si está parada o su guardado cayó del todo.
+pub fn expects_writer(state: &AnalysisRecordingState, cause: Option<&str>) -> bool {
+    match state {
+        AnalysisRecordingState::Recording => true,
+        AnalysisRecordingState::Degraded => cause != Some(WRITER_DOWN),
+        AnalysisRecordingState::Stopped => false,
+    }
+}
+/// ¿Sigue en marcha el Core de esta grabación? Se pasa como argumento para que
+/// los tests lo decidan sin procesos reales.
+pub type CoreAlive = fn(&str) -> bool;
+/// Lo dice el nombre, `series-<época>-<pid>.duckdb`, sin tocar el archivo
+/// (#2916): mientras viva, su Core puede necesitarlo en escritura aunque ahora
+/// nadie lo retenga. Cualquier duda (nombre sin época o PID, proceso que no se
+/// deja consultar, otro sistema) cuenta como vivo.
+pub fn core_alive(file: &str) -> bool {
     #[cfg(windows)]
     {
-        use std::os::windows::fs::OpenOptionsExt;
-        let settled = fs::metadata(path)
-            .and_then(|metadata| metadata.created())
-            .ok()
-            .and_then(|created| std::time::SystemTime::now().duration_since(created).ok())
-            .is_some_and(|age| age >= PUBLISH_GRACE);
-        !settled
-            || fs::OpenOptions::new()
-                .read(true)
-                .share_mode(0)
-                .open(path)
-                .is_err()
+        core_owner(file).is_none_or(|(epoch_ms, pid)| process_owns(pid, epoch_ms))
     }
     #[cfg(not(windows))]
     {
-        let _ = (path, PUBLISH_GRACE);
+        let _ = file;
         true
     }
 }
-/// Solo tests: hace «asentado» un archivo recién creado.
-#[cfg(all(test, windows))]
-#[allow(clippy::unwrap_used)]
-pub fn backdate(path: &Path) {
-    use std::os::windows::fs::FileTimesExt;
-    let old = std::time::SystemTime::now() - PUBLISH_GRACE * 2;
-    fs::OpenOptions::new()
-        .write(true)
-        .open(path)
-        .unwrap()
-        .set_times(fs::FileTimes::new().set_created(old))
-        .unwrap();
+/// Época (ms) y PID del Core que lleva el nombre de una grabación.
+#[cfg(windows)]
+fn core_owner(file: &str) -> Option<(u64, u32)> {
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_millis();
+    let epoch_ms = recording_epoch_ms(Path::new(file), u64::try_from(now_ms).ok()?)?;
+    let (_, pid) = file
+        .strip_prefix("series-")?
+        .strip_suffix(".duckdb")?
+        .split_once('-')?;
+    Some((epoch_ms, pid.parse().ok()?))
 }
-/// Nombre de archivo de grabación sin ruta: lo que escribe el Core en `file`.
-pub fn plain_name(file: &str) -> bool {
-    let mut parts = Path::new(file).components();
-    matches!(parts.next(), Some(std::path::Component::Normal(_))) && parts.next().is_none()
+/// ¿Pudo un proceso nacido en `created` (`FILETIME`: centenas de ns desde 1601)
+/// crear una grabación con esa época? El Core toma la época al arrancar; quien
+/// reutiliza su PID nace después. El minuto cubre un ajuste del reloj.
+#[cfg(windows)]
+fn born_in_time(created: u64, epoch_ms: u64) -> bool {
+    const UNIX_EPOCH_SINCE_1601_MS: u64 = 11_644_473_600_000;
+    const MARGIN_MS: u64 = 60_000;
+    (created / 10_000).saturating_sub(UNIX_EPOCH_SINCE_1601_MS)
+        <= epoch_ms.saturating_add(MARGIN_MS)
+}
+/// ¿Está en marcha el proceso `pid` y es el de esa época?
+#[cfg(windows)]
+#[allow(
+    unsafe_code,
+    reason = "query-only Win32 process handle, owned until return"
+)]
+fn process_owns(pid: u32, epoch_ms: u64) -> bool {
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+    use windows_sys::Win32::{
+        Foundation::{ERROR_INVALID_PARAMETER, FILETIME, GetLastError, STILL_ACTIVE},
+        System::Threading::{
+            GetExitCodeProcess, GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+        },
+    };
+    // SAFETY: query-only access; a null result is handled below.
+    let raw = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+    if raw.is_null() {
+        // «Parámetro no válido» es que ese PID no existe.
+        // SAFETY: reads this thread's error from the call that just failed.
+        return unsafe { GetLastError() } != ERROR_INVALID_PARAMETER;
+    }
+    // SAFETY: a new handle owned only by this value, which closes it.
+    let process = unsafe { OwnedHandle::from_raw_handle(raw) };
+    let mut code = 0;
+    // Un proceso terminado se sigue abriendo mientras otro conserve su acceso.
+    // SAFETY: owned handle and valid output pointer.
+    if unsafe { GetExitCodeProcess(process.as_raw_handle(), &raw mut code) } != 0
+        && i64::from(code) != i64::from(STILL_ACTIVE)
+    {
+        return false;
+    }
+    let [mut created, mut exited, mut kernel, mut user] = [FILETIME::default(); 4];
+    // SAFETY: owned handle and four valid output pointers.
+    let dated = unsafe {
+        GetProcessTimes(
+            process.as_raw_handle(),
+            &raw mut created,
+            &raw mut exited,
+            &raw mut kernel,
+            &raw mut user,
+        )
+    };
+    let created = u64::from(created.dwHighDateTime) << 32 | u64::from(created.dwLowDateTime);
+    dated == 0 || born_in_time(created, epoch_ms)
 }
 fn project(
     v: &Value,
     root: &Path,
     paths: &BTreeMap<String, PathBuf>,
+    core_alive: CoreAlive,
 ) -> Option<AnalysisRecordingStatus> {
     if v.get("schema")?.as_str()? != "vantare.recording-status.v1" {
         return None;
@@ -230,13 +281,10 @@ fn project(
     if file.is_some_and(|name| !recording_name(name)) {
         return None;
     }
-    // Tras un corte del Core el JSON sigue diciendo «recording». Sin writer, el
-    // host lo muestra como parada (sin causa inventada).
-    let dead = state == AnalysisRecordingState::Recording
-        && file.is_some_and(|name| {
-            let path = root.join(name);
-            path.is_file() && !writer_alive(&path)
-        });
+    let reported = text(v.get("cause")?).ok()?;
+    // Un corte del Core deja su JSON como estaba. Si ya no está en marcha nadie
+    // va a escribir: el host lo muestra como parada, sin causa inventada.
+    let dead = expects_writer(&state, reported) && file.is_some_and(|name| !core_alive(name));
     if dead {
         state = AnalysisRecordingState::Stopped;
     }
@@ -278,11 +326,7 @@ fn project(
             result,
         });
     }
-    let mut said = if dead {
-        None
-    } else {
-        text(v.get("cause")?).ok()?.map(cause)
-    };
+    let mut said = if dead { None } else { reported.map(cause) };
     // `stopped` + `invalidDirectory` solo lo dice el anfitrión, de una carpeta
     // que no es una carpeta normal (read_with). El núcleo cierra como `stopped`
     // con esa misma causa una grabación que no pudo empezar en su carpeta: es
@@ -309,8 +353,12 @@ fn project(
         },
     })
 }
-pub fn read(root: &Path, paths: &BTreeMap<String, PathBuf>) -> Option<AnalysisRecordingStatus> {
-    read_with(root, paths, open_status)
+pub fn read(
+    root: &Path,
+    paths: &BTreeMap<String, PathBuf>,
+    core_alive: CoreAlive,
+) -> Option<AnalysisRecordingStatus> {
+    read_with(root, paths, core_alive, open_status)
 }
 fn open_status(path: &Path) -> std::io::Result<fs::File> {
     let mut options = fs::OpenOptions::new();
@@ -335,6 +383,7 @@ fn open_status(path: &Path) -> std::io::Result<fs::File> {
 fn read_with(
     root: &Path,
     paths: &BTreeMap<String, PathBuf>,
+    core_alive: CoreAlive,
     open: impl FnOnce(&Path) -> std::io::Result<fs::File>,
 ) -> Option<AnalysisRecordingStatus> {
     match super::regular_directory(root) {
@@ -374,7 +423,12 @@ fn read_with(
     if bytes.len() as u64 > LIMIT {
         return None;
     }
-    project(&serde_json::from_slice(&bytes).ok()?, root, paths)
+    project(
+        &serde_json::from_slice(&bytes).ok()?,
+        root,
+        paths,
+        core_alive,
+    )
 }
 #[cfg(test)]
 #[path = "status_tests.rs"]

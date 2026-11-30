@@ -177,8 +177,10 @@ fn the_recording_notice_repeats_on_every_demanded_photo_until_changed() {
 
     let name = unique_name("recording-notice");
     let mut publisher = Publisher::new(&name, any_peer).expect("publicador");
+    // Una señal en cada foto y otra lenta: tras la primera, las entregas son parciales.
     let mut demand = Demand::default();
     demand.request(Signal::SessionInfo, 0);
+    demand.request(Signal::TrackName, 5000);
     let mut demanded =
         Subscriber::connect_requested(&name, demand.clone(), any_peer).expect("con demanda");
     let source = publisher.demand_source();

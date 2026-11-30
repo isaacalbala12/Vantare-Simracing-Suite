@@ -386,6 +386,64 @@ mod tests {
     }
 
     #[test]
+    fn the_recording_notice_travels_with_partial_deliveries_and_after_skipped_photos() {
+        use crate::{Demand, Signal};
+        /// Revisión, señales entregadas y aviso de la siguiente foto con demanda.
+        fn next_demanded(client: &mut Pipe) -> (u64, Demand, Option<RecordingEvent>) {
+            let Message::DemandSnapshot {
+                snapshot,
+                delivered,
+                recording_event,
+                ..
+            } = serde_json::from_slice(&next_body(client)).unwrap()
+            else {
+                panic!("se esperaba una foto con demanda");
+            };
+            (snapshot.sequence, delivered, recording_event)
+        }
+        let (mut publisher, name) = start("notice-partial");
+        // Una señal tan lenta que en este test no vuelve a tocar, y otra en cada foto.
+        let mut slow = Demand::default();
+        slow.request(Signal::TrackName, 5000);
+        let mut mixed = slow.clone();
+        mixed.request(Signal::SessionInfo, 0);
+        let greet = |demand: &Demand| {
+            let mut client = raw_client(&name);
+            let hello = crate::codec::hello_requested(None, demand.clone());
+            write_message(&mut client, &hello).unwrap();
+            assert!(matches!(
+                read_message(&mut client),
+                Ok(Message::Welcome { .. })
+            ));
+            client
+        };
+        let (mut frequent, mut rare) = (greet(&mixed), greet(&slow));
+        let notice = Some(RecordingEvent {
+            started_at_ms: 1_700_000_000_000,
+            state: crate::RecordingEventState::Stopped,
+        });
+        publisher.set_recording_event(notice);
+        let mut photo = crate::codec::tests::rich_snapshot(1, 1);
+        for sequence in 1..=3 {
+            photo.sequence = sequence;
+            publisher.publish(Arc::new(photo.clone())).unwrap();
+            let (received, delivered, event) = next_demanded(&mut frequent);
+            assert_eq!((received, event), (sequence, notice));
+            // La primera entrega hidrata todo; las siguientes son parciales.
+            assert_eq!(delivered == mixed, sequence == 1, "{delivered:?}");
+            if sequence == 1 {
+                assert_eq!(next_demanded(&mut rare), (1, slow.clone(), notice));
+            }
+        }
+        // Al consumidor lento no le toca ni la 2 ni la 3: lo siguiente que recibe,
+        // al cambiar de sesión, es la 4 y lleva el aviso.
+        photo.sequence = 4;
+        photo.state.session.id = vantare_domain::SessionId(7);
+        publisher.publish(Arc::new(photo)).unwrap();
+        assert_eq!(next_demanded(&mut rare), (4, slow, notice));
+    }
+
+    #[test]
     fn incompatible_version_is_rejected_in_the_handshake() {
         let (_publisher, name) = start("version");
         let mut client = raw_client(&name);

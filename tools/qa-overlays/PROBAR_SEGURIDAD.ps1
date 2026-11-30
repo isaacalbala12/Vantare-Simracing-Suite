@@ -142,8 +142,57 @@ Require (Test-Rejected (New-FakeTask $shell -Level 'Limited') 'nivel') 'Se acept
 Require (Test-Rejected (New-FakeTask $shell -Actions 2) 'número de acciones') 'Se aceptaron dos acciones'
 Require (Test-Rejected (New-FakeTask $shell -Arguments $definition.arguments.ToUpperInvariant()) 'argumentos') 'Se aceptaron argumentos distintos'
 # Defensa adicional: un ejecutable o carpeta modificable por no administradores se rechaza aunque coincidiera la ruta.
-$writable=$false;try{Assert-TandaAdminOnlyWritable $copy}catch{$writable=$_.Exception.Message -like 'QA_SAMPLER_EXE: * es modificable por *'}
+$writable=$false;try{Assert-TandaAdminOnlyWritable $copy}catch{$writable=$_.Exception.Message -like 'QA_SAMPLER_EXE: * es modificable por *' -or $_.Exception.Message -like 'QA_SAMPLER_EXE: * propietario no confiable *'}
 Require $writable 'Se aceptó un ejecutable en carpeta modificable por el usuario'
+# ACL exactas por SDDL: árbol de confianza (propietario Administradores, solo BA/SY escriben, usuarios leen).
+$trustedTree=Join-Path $base 'acl\WindowsPowerShell\v1.0'
+$null=New-Item -ItemType Directory -Path $trustedTree -Force
+$trustedExe=Join-Path $trustedTree 'powershell.exe';Copy-Item -LiteralPath $shell -Destination $trustedExe
+$dirSddl='O:BAG:SYD:PAI(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)(A;OICI;0x1200a9;;;BU)'
+function Set-TestSddl([string]$Path,[string]$Sddl){$acl=Get-Acl -LiteralPath $Path;$acl.SetSecurityDescriptorSddlForm($Sddl);Set-Acl -LiteralPath $Path -AclObject $acl}
+foreach($dir in @((Split-Path $trustedTree),$trustedTree)){Set-TestSddl $dir $dirSddl}
+Set-TestSddl $trustedExe 'O:BAG:SYD:PAI(A;;FA;;;BA)(A;;FA;;;SY)(A;;0x1200a9;;;BU)'
+Assert-TandaAdminOnlyWritable $trustedExe
+function Test-AclRejected([string]$Sddl,[string]$Expected){
+ Set-TestSddl $trustedExe $Sddl
+ try{Assert-TandaAdminOnlyWritable $trustedExe;return $false}catch{return $_.Exception.Message -like $Expected}
+ finally{Set-TestSddl $trustedExe 'O:BAG:SYD:PAI(A;;FA;;;BA)(A;;FA;;;SY)(A;;0x1200a9;;;BU)'}
+}
+# GENERIC_WRITE y GENERIC_ALL para Usuarios (Get-Acl los muestra como números): antes se aceptaban.
+Require (Test-AclRejected 'O:BAG:SYD:PAI(A;;FA;;;BA)(A;;FA;;;SY)(A;;GW;;;BU)' '*es modificable por*') 'Se aceptó GENERIC_WRITE para Usuarios'
+Require (Test-AclRejected 'O:BAG:SYD:PAI(A;;FA;;;BA)(A;;FA;;;SY)(A;;GA;;;WD)' '*es modificable por*') 'Se aceptó GENERIC_ALL para Todos'
+# Lectura y ejecución genéricas (GENERIC_READ|GENERIC_EXECUTE) para Usuarios siguen siendo válidas.
+Set-TestSddl $trustedExe 'O:BAG:SYD:PAI(A;;FA;;;BA)(A;;FA;;;SY)(A;;GRGX;;;BU)'
+Assert-TandaAdminOnlyWritable $trustedExe
+Set-TestSddl $trustedExe 'O:BAG:SYD:PAI(A;;FA;;;BA)(A;;FA;;;SY)(A;;0x1200a9;;;BU)'
+# Propietario no confiable (el usuario actual): puede cambiar permisos aunque no tenga ACE de escritura.
+$me=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+Require (Test-AclRejected "O:$($me)G:SYD:PAI(A;;FA;;;BA)(A;;FA;;;SY)(A;;0x1200a9;;;BU)" '*propietario no confiable*') 'Se aceptó un propietario no confiable'
+# La carpeta superior (WindowsPowerShell) también se comprueba.
+Set-TestSddl (Split-Path $trustedTree) 'O:BAG:SYD:PAI(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)(A;OICI;0x1301bf;;;BU)'
+$upper=$false;try{Assert-TandaAdminOnlyWritable $trustedExe}catch{$upper=$_.Exception.Message -like '*WindowsPowerShell*es modificable por*'}
+Require $upper 'No se comprobó la carpeta WindowsPowerShell'
+Set-TestSddl (Split-Path $trustedTree) $dirSddl
+# Derechos genéricos en bruto (Set-Acl los traduce al aplicarlos a un fichero, pero una ACL puede contenerlos tal cual):
+# GENERIC_WRITE (0x40000000) y GENERIC_ALL (0x10000000) para Usuarios no caben en la máscara anterior y se aceptaban.
+foreach($generic in 0x40000000,0x10000000){
+ $rawRejected=& {
+  function Get-Acl {param([string]$LiteralPath,$ErrorAction)
+   $acl=[pscustomobject]@{Access=@([pscustomobject]@{AccessControlType='Allow';PropagationFlags=[Security.AccessControl.PropagationFlags]::None;
+     FileSystemRights=[Enum]::ToObject([Security.AccessControl.FileSystemRights],$generic);IdentityReference=[Security.Principal.SecurityIdentifier]'S-1-5-32-545'})}
+   $acl|Add-Member ScriptMethod GetOwner {param($Type) [Security.Principal.SecurityIdentifier]'S-1-5-32-544'};$acl
+  }
+  try{Assert-TandaAdminOnlyWritable $trustedExe;$false}catch{$_.Exception.Message -like '*es modificable por*'}
+ }
+ Require $rawRejected ('Se aceptó el derecho genérico 0x{0:X8} para Usuarios' -f $generic)
+}
+# Get-Acl que no devuelve nada con el llamador en Continue: antes recorría una lista vacía y aceptaba.
+$unreadable=& {
+ $ErrorActionPreference='Continue'
+ function Get-Acl {param([string]$LiteralPath,$ErrorAction) Write-Error 'acceso denegado' -ErrorAction Continue 2>$null}
+ try{Assert-TandaAdminOnlyWritable $trustedExe;$false}catch{$_.Exception.Message -like 'QA_SAMPLER_EXE: no se pudo leer la ACL*'}
+}
+Require $unreadable 'Se aceptó un ejecutable cuya ACL no se pudo leer'
 $reparse=$false;try{Assert-TandaNoReparseChain (Join-Path $linkedShell 'powershell.exe')}catch{$reparse=$_.Exception.Message -like '*reparse point*'}
 Require $reparse 'Se aceptó una ruta con junction'
 # Registro: el código remoto usa la ruta fija aunque PATH apunte al alias, y comprueba ruta y ACL en el propio PC.

@@ -931,9 +931,8 @@ Ausente, `null` o con cualquier otra forma no se publica `previous` y el resto
 del estado se lee igual. No depende del estado de la grabación actual ni de que
 su Core siga en marcha.
 
-**El aviso por `previous` no sale en la app hasta R3** (#2916): hoy el Core no
-escribe el campo y sobrescribe el estado de la sesión anterior sin leerlo. R3
-tiene que leerlo antes y cumplir:
+Al iniciar una grabación, el Core lee el estado que dejó la anterior antes de
+sustituirlo (#2916). El campo sigue estas reglas:
 
 - `previous` nombra **solo la grabación inmediatamente anterior**, y solo si se
   paró porque cayó el guardado (`writerDown`);

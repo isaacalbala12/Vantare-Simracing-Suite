@@ -167,6 +167,35 @@ fn existing_recording_name_is_preserved_and_status_names_the_new_database() {
 }
 
 #[test]
+fn a_normal_start_publishes_the_previous_writer_failure() {
+    let dir = Directory::new();
+    fs::write(
+        dir.0.join("recording-status.json"),
+        serde_json::to_vec(&serde_json::json!({
+            "schema": "vantare.recording-status.v1",
+            "state": "stopped",
+            "cause": "writer caído",
+            "startedAtMs": 41
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+
+    let mut core = Core::new(44);
+    let recording = SeriesRecording::start(&mut core, Some(&dir.0), 44, || Ok(helper()));
+    let state = dir.state();
+    assert_eq!(state["state"], "recording");
+    assert_eq!(state["startedAtMs"], 44);
+    assert_eq!(
+        state["previous"],
+        serde_json::json!({"startedAtMs": 41, "cause": "writerDown"})
+    );
+    recording.finish(&mut core);
+    assert_eq!(dir.state()["state"], "stopped");
+    assert_eq!(dir.state()["previous"], state["previous"]);
+}
+
+#[test]
 fn idle_storage_is_relaunched_and_finishes_on_the_same_database() {
     let dir = Directory::new();
     let mut core = Core::new(43);
@@ -311,7 +340,7 @@ fn blocks_lost_while_storage_is_down_are_stored_as_writer_down() {
     let dir = Directory::new();
     let mut core = Core::new(50);
     let mut photos = 0;
-    let recording = SeriesRecording::start(&mut core, Some(&dir.0), 50, || Ok(helper()));
+    let mut recording = SeriesRecording::start(&mut core, Some(&dir.0), 50, || Ok(helper()));
     let path = dir.0.join(dir.state()["file"].as_str().expect("archivo"));
     let sent = acquire(&mut core, &mut photos, 4);
     wait_for(|| worker(&recording).watermark() == sent);
@@ -332,8 +361,13 @@ fn blocks_lost_while_storage_is_down_are_stored_as_writer_down() {
             .dropped
             > 0
     );
-    recording.finish(&mut core);
+    recording.check(&core);
+    recording.pending_status.take().unwrap().join();
+    let live = dir.state();
+    assert_eq!(live["state"], "degraded");
+    assert!(live["cause"].is_null(), "{live}");
 
+    recording.finish(&mut core);
     let state = dir.state();
     assert_eq!(state["state"], "stopped");
     assert!(state["cause"].is_null(), "{state}");

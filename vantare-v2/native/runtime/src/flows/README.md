@@ -373,6 +373,14 @@ Solo empeora mientras viva el Core. Sin juego, la sonda de reposo detecta el
 incidente igualmente; el aviso viaja con la siguiente foto, porque sin foto
 nueva no se envía nada.
 
+En `recording-status.json`, la primera pérdida registrada publica `degraded`
+sin causa y ese estado se conserva hasta que termine o se pare la grabación.
+Si el guardado se relanza y recupera todos los bloques, se conserva el estado
+previo. Al iniciar una grabación, el Core lee el estado anterior antes de
+sustituirlo. Si la grabación inmediatamente anterior terminó con `stopped` y
+`writer caído`, todas las escrituras nuevas incluyen `previous` con su época
+y la causa `writerDown`.
+
 ## Captura del resumen de sesión — D8a-2 / #1974
 
 Con `--series-dir`, `SeriesRecording::check` entrega cada foto al tracker puro

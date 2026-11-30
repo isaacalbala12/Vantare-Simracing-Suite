@@ -420,8 +420,12 @@ licencia, copia verificada y limpieza), pero no escribe el ACK ni lanza
 `COMPLETADO_SIN_APAGADO`. Sin esa opción, el apagado no cambia.
 Con `-SoloCadena` (solo `-Modo Servidor` con `-MedicionAutorizadaHasta`,
 nunca visual ni cita), el trabajador hace la cadena real de una ronda:
-credencial, binding, núcleo QA y política. No mide ninguna ronda ni
-apaga, limpia el perfil y deja `cadena-ok.json`. La salida es
+credencial, binding, núcleo QA y política. Comprueba además la tarea
+elevada del primer caso sin arrancarla (`sampler_preautorizado`). También
+arranca de verdad una tarea elevada inocua, `VIDA_SAMPLER.ps1`
+(`sampler_lanzable`), y exige `LastTaskResult=0`, token elevado y
+Windows PowerShell 5.1 del sistema. No mide ninguna ronda ni apaga,
+limpia el perfil y deja `cadena-ok.json`. La salida es
 `COMPLETADO_CADENA_SIN_APAGADO`.
 Lanzar el coordinador con `pwsh -NoProfile -NonInteractive -OutputFormat Text -File`
 para que los errores lleguen en texto. Si la tanda aborta después de
@@ -470,9 +474,16 @@ análisis/diff y ensayos. No se busca ni ejecuta python por PATH. Para el
 ensayo servidor usar C:/Program Files/Python313/python.exe. El preflight de
 privados responde siempre con QA_PRIVATE_PREFLIGHT_OK o el mensaje fijo
 QA_PRIVATE_PREFLIGHT_FAILED y salida distinta de 0, sin traceback ni rutas.
-Capturas/lifecycle/host/núcleo trabajan con token Limited. El coordinador
-preautoriza una tarea Highest por ronda, con acción fija SAMPLER_TANDA.ps1;
-solo ejecuta MUESTREAR/PresentMon, nunca Python ni ventanas. Al abortar se
+Capturas/lifecycle/host/núcleo trabajan con token Limited (pwsh 7). Lo
+elevado se ejecuta SOLO con Windows PowerShell 5.1 del sistema
+(`C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe`, ruta fija,
+carpeta solo de administradores, sin MSIX ni alias de WindowsApps). Al
+registrar, el PC comprueba esa ruta, que no haya reparse points y su ACL.
+Antes de arrancar, el trabajador exige exactamente esa ruta, `Highest`,
+una sola acción y argumentos idénticos. El coordinador preautoriza una
+tarea Highest por cada ronda de la medición (en `-SoloCadena`, la del
+primer caso y la de vida), con acción fija `SAMPLER_TANDA.ps1`. Solo
+ejecuta MUESTREAR/PresentMon, nunca Python ni ventanas. Al abortar se
 cierran hosts de inmediato y se espera el finally temporizado del sampler
 para que cierre su ETW; si no termina, no se afirma cierre ni se apaga.
 

@@ -131,8 +131,8 @@ function Invoke-TandaSsh {param($Target,$Code)
  if($Code -like '*Register-ScheduledTask*' -and $Code -like '*-sampler-*'){
   # Tarea elevada: ruta canónica resuelta en el PC, nunca el pwsh que resuelve PATH (alias de WindowsApps).
   $null=[scriptblock]::Create($Code)
-  if($Code -notlike '*RunLevel Highest*' -or $Code -notlike '*$exe=Get-TandaCanonicalPwsh*' -or $Code -like '*Get-Command pwsh*' -or
-     $Code -notlike '*VIDA_SAMPLER.ps1*' -or -not $script:SoloCadena){throw 'Tarea elevada fuera del contrato'}
+  if($Code -notlike '*RunLevel Highest*' -or $Code -notlike "*`$exe='C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'*" -or $Code -like '*Get-Command pwsh*' -or
+     $Code -notlike '*Assert-TandaAdminOnlyWritable $exe*' -or ($Code -notlike '*VIDA_SAMPLER.ps1*' -and $Code -notlike '*SAMPLER_TANDA.ps1*') -or -not $script:SoloCadena){throw 'Tarea elevada fuera del contrato'}
   $script:trace.Add('sampler-registrado');return ''
  }
  if($Code -like '*Register-ScheduledTask*'){
@@ -235,6 +235,11 @@ foreach($case in 'valid','bad-fingerprint','bad-sign','bad-install','missing-bin
 $script:SinApagado=$false
 # Trabajador vacío: toda la cadena hasta antes de medir, cero rondas, nunca ACK ni apagado.
 $script:SoloCadena=$true
+# En cadena se registran DOS tareas elevadas: la del primer caso real (solo se comprueba) y la de vida.
+function Get-TandaSamplerDefinitions {param($Kit,$Output,$Task,$Cases)
+ if(@($Cases).Count -ne 1 -or $Cases[0].id -cne 'round-1'){throw 'La cadena debe preautorizar solo el primer caso'}
+ @{name="$Task-sampler-round-1";run_level='Highest';arguments="-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File $Kit/tools/qa-overlays/SAMPLER_TANDA.ps1 -Kit $Kit -Round x -Seconds 65"}
+}
 foreach($case in 'valid','bad-install','cadena-incompleta','bad-copy','limpieza-cadena-falla'){
  $script:behavior=$case;$script:trace.Clear()
  $script:DestinoServidor=Join-Path $scratch "cadena-$case"
@@ -244,7 +249,7 @@ foreach($case in 'valid','bad-install','cadena-incompleta','bad-copy','limpieza-
  if($script:trace.Contains('APAGADO-PROHIBIDO') -or $script:trace.Contains('ack') -or $script:trace.Contains('apagar')){throw "La cadena intentó apagar ($case): $($script:trace -join ',')"}
  Assert-AbortoRegistrado $DestinoServidor $failure "cadena-$case"
  if($case -eq 'valid'){
-  if($failure -or $outcome -cne 'COMPLETADO_CADENA_SIN_APAGADO' -or ($script:trace -join ',') -cne 'kit,huella,firma,registro,credencial,corpus,sampler-registrado,trabajador,evidencia,limpiar,retirar,retirar'){
+  if($failure -or $outcome -cne 'COMPLETADO_CADENA_SIN_APAGADO' -or ($script:trace -join ',') -cne 'kit,huella,firma,registro,credencial,corpus,sampler-registrado,sampler-registrado,trabajador,evidencia,limpiar,retirar,retirar,retirar'){
    throw "Cadena incompleta: $($script:trace -join ',') / $outcome / $failure"
   }
   $ok=Get-ChildItem -LiteralPath $DestinoServidor -Recurse -Filter 'cadena-ok.json'|Get-Content -Raw|ConvertFrom-Json -AsHashtable
@@ -253,7 +258,7 @@ foreach($case in 'valid','bad-install','cadena-incompleta','bad-copy','limpieza-
  }elseif($case -eq 'limpieza-cadena-falla'){
   # La limpieza fallida es un aborto: nunca cadena-ok.json ni un «ok» de limpieza.
   if(-not $failure -or $outcome -or @(Get-ChildItem -LiteralPath $DestinoServidor -Recurse -Filter 'cadena-ok.json').Count -or
-     ($script:trace -join ',') -cne 'kit,huella,firma,registro,credencial,corpus,sampler-registrado,trabajador,evidencia,limpieza-fallida,limpieza-fallida,limpieza-fallida,retirar,retirar,limpieza-fallida'){
+     ($script:trace -join ',') -cne 'kit,huella,firma,registro,credencial,corpus,sampler-registrado,sampler-registrado,trabajador,evidencia,limpieza-fallida,limpieza-fallida,limpieza-fallida,retirar,retirar,retirar,limpieza-fallida'){
    throw "Una limpieza fallida dio la cadena por completada: $($script:trace -join ',') / $outcome / $failure"
   }
   Clear-TandaMeasurementFiles $scratch
@@ -264,6 +269,7 @@ foreach($case in 'valid','bad-install','cadena-incompleta','bad-copy','limpieza-
  if((Test-Path -LiteralPath $script:pcSimulado) -or (Test-Path -LiteralPath $script:signed) -or (Test-Path -LiteralPath (Join-Path $scratch 'qa-core'))){throw 'La cadena dejó material de sesión'}
 }
 $script:SoloCadena=$false
+function Get-TandaSamplerDefinitions {param($Kit,$Output,$Task,$Cases) @()}
 # Guardas: sin apagado solo en Servidor, con SoloVisual o con la autorización de medición.
 $guard=@{MedicionAutorizadaHasta=$script:MedicionAutorizadaHasta;SinApagado=$true;ValidarEnlace=$true}
 & "$PSScriptRoot/TANDA.ps1" -Modo Servidor @guard

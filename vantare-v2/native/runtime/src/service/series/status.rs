@@ -4,7 +4,7 @@ use serde::Serialize;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -137,18 +137,22 @@ impl Status {
     pub fn write(&self) {
         self.write_with_gate(None);
     }
-    pub fn write_with_gate(&self, gate: Option<&Mutex<bool>>) {
-        if let Err(error) = self.persist(gate) {
+    /// `false`: no se pudo escribir y en disco sigue el estado anterior.
+    pub fn write_with_gate(&self, gate: Option<&Mutex<bool>>) -> bool {
+        let written = self.persist(gate);
+        if let Err(error) = &written {
             eprintln!("escribir estado de grabación: {error}");
         }
+        written.is_ok()
     }
     // El hilo lento prepara el temporal sin bloquear al Core ni al cierre.
-    // Solo el rename comparte la guarda: un hilo abandonado no publica después
-    // de stopped. Finish cancela bajo esa misma guarda antes de escribir.
+    // Solo el rename comparte la guarda: un hilo que sigue escribiendo no
+    // publica después de stopped. Solo un stopped que ya está en disco cancela
+    // lo pendiente; si falla, la degradación todavía puede publicarse (#2916).
     pub fn persist(&self, cancelled: Option<&Mutex<bool>>) -> io::Result<()> {
         let path = self.directory.join("recording-status.json");
         let (temporary, mut file) = temporary(&self.directory, "recording-status")?;
-        let result = (|| {
+        let result = (|| -> io::Result<()> {
             file.write_all(&serde_json::to_vec(self)?)?;
             file.sync_all()?;
             drop(file);
@@ -156,14 +160,15 @@ impl Status {
                 gate.lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
             });
-            if self.state == "stopped" {
-                if let Some(cancelled) = guard.as_mut() {
-                    **cancelled = true;
-                }
-            } else if guard.as_ref().is_some_and(|cancelled| **cancelled) {
+            let stopped = self.state == "stopped";
+            if !stopped && guard.as_ref().is_some_and(|cancelled| **cancelled) {
                 return Ok(());
             }
-            replace(&temporary, &path)
+            replace(&temporary, &path)?;
+            if stopped && let Some(cancelled) = guard.as_mut() {
+                **cancelled = true;
+            }
+            Ok(())
         })();
         if let Err(error) = fs::remove_file(&temporary)
             && error.kind() != io::ErrorKind::NotFound
@@ -174,48 +179,106 @@ impl Status {
     }
 }
 
+/// Espera del hilo de estado entre dos intentos cuando el disco no deja
+/// escribir. Un estado nuevo o el cierre la interrumpen; el Core nunca espera.
+const RETRY: Duration = Duration::from_millis(500);
+const OPEN: u8 = 0;
+/// Cierre: no llegan más estados; lo pendiente se sigue intentando.
+const FINISHING: u8 = 1;
+/// Soltado sin cierre (el Core se desmorona): un último intento.
+const DROPPED: u8 = 2;
+
+/// La última escritura gana y ninguna se tira (#2916): un estado se conserva
+/// hasta que está en disco, lo sustituye uno más nuevo o un `stopped` ya escrito
+/// lo cancela (`write` responde entonces `Ok`). `wait` aguarda un cambio; con
+/// `true` hay un intento pendiente.
+fn publish_latest(
+    latest: &ArcSwapOption<Status>,
+    phase: &AtomicU8,
+    mut write: impl FnMut(&Status) -> io::Result<()>,
+    mut wait: impl FnMut(bool),
+) {
+    let mut owed: Option<Arc<Status>> = None;
+    let mut reported = false;
+    loop {
+        // La fase se lee antes de recoger: lo entregado antes de cerrar se ve.
+        let phase_now = phase.load(Ordering::Acquire);
+        if let Some(status) = latest.swap(None) {
+            owed = Some(status);
+        }
+        if let Some(status) = &owed {
+            match write(status) {
+                Ok(()) => {
+                    owed = None;
+                    reported = false;
+                }
+                Err(error) => {
+                    // Una vez por racha: un disco lleno no llena el registro.
+                    if !reported {
+                        eprintln!("escribir estado de grabación: {error}; se reintenta");
+                    }
+                    reported = true;
+                }
+            }
+        }
+        if phase_now == DROPPED || (phase_now == FINISHING && owed.is_none()) {
+            return;
+        }
+        // `write` puede haber consumido el aviso de `unpark` (`park` es del
+        // hilo): se mira otra vez antes de aguardar. Lo que cambie después de
+        // esta mirada sí despierta a `wait`.
+        if latest.load().is_none() && phase.load(Ordering::Acquire) == phase_now {
+            wait(owed.is_some());
+        }
+    }
+}
+
 pub(super) struct PendingStatus {
     task: Option<std::thread::JoinHandle<()>>,
     cancelled: Arc<Mutex<bool>>,
     latest: Arc<ArcSwapOption<Status>>,
-    closing: Arc<AtomicBool>,
+    phase: Arc<AtomicU8>,
 }
 impl PendingStatus {
-    pub fn spawn(
-        status: Status,
-        before_write: Option<std::sync::mpsc::Receiver<()>>,
+    /// Nace con la grabación: degradar después no depende de crear un hilo.
+    pub fn spawn() -> io::Result<Self> {
+        Self::spawn_with(Status::persist)
+    }
+
+    fn spawn_with(
+        mut write: impl FnMut(&Status, Option<&Mutex<bool>>) -> io::Result<()> + Send + 'static,
     ) -> io::Result<Self> {
         let cancelled = Arc::new(Mutex::new(false));
         let gate = Arc::clone(&cancelled);
-        let latest = Arc::new(ArcSwapOption::from_pointee(status));
+        let latest = Arc::new(ArcSwapOption::empty());
         let pending = Arc::clone(&latest);
-        let closing = Arc::new(AtomicBool::new(false));
-        let stop = Arc::clone(&closing);
+        let phase = Arc::new(AtomicU8::new(OPEN));
+        let current = Arc::clone(&phase);
         let task = std::thread::Builder::new()
             .name("series-status".into())
             .spawn(move || {
-                if let Some(release) = before_write {
-                    let _ = release.recv();
-                }
-                loop {
-                    let closing = stop.load(Ordering::Acquire);
-                    if let Some(status) = pending.swap(None) {
-                        status.write_with_gate(Some(&gate));
-                    }
-                    if closing {
-                        break;
-                    }
-                    std::thread::park();
-                }
+                publish_latest(
+                    &pending,
+                    &current,
+                    |status| write(status, Some(&gate)),
+                    |retry| {
+                        if retry {
+                            std::thread::park_timeout(RETRY);
+                        } else {
+                            std::thread::park();
+                        }
+                    },
+                );
             })?;
         Ok(Self {
             task: Some(task),
             cancelled,
             latest,
-            closing,
+            phase,
         })
     }
 
+    /// No espera: entrega el estado al hilo y vuelve.
     pub fn replace(&self, status: Status) {
         self.latest.store(Some(Arc::new(status)));
         if let Some(task) = &self.task {
@@ -223,9 +286,12 @@ impl PendingStatus {
         }
     }
 
+    /// El plazo solo evita retener al Core en el cierre: vencido, el hilo
+    /// conserva lo pendiente y lo sigue intentando hasta escribirlo o hasta que
+    /// `stopped` esté en disco. Devuelve la guarda que ese `stopped` necesita.
     pub fn finish(mut self) -> Arc<Mutex<bool>> {
         const JOIN_TIMEOUT: Duration = Duration::from_millis(100);
-        self.closing.store(true, Ordering::Release);
+        self.phase.store(FINISHING, Ordering::Release);
         let task = self.task.take().expect("hilo de estado presente");
         task.thread().unpark();
         let deadline = std::time::Instant::now() + JOIN_TIMEOUT;
@@ -237,7 +303,7 @@ impl PendingStatus {
                 eprintln!("hilo de estado de grabación terminó con panic");
             }
         } else {
-            eprintln!("hilo de estado de grabación excedió plazo; se abandona sin publicar");
+            eprintln!("hilo de estado de grabación sigue escribiendo; el cierre no lo espera");
         }
         Arc::clone(&self.cancelled)
     }
@@ -245,9 +311,43 @@ impl PendingStatus {
 
 impl Drop for PendingStatus {
     fn drop(&mut self) {
-        self.closing.store(true, Ordering::Release);
         if let Some(task) = &self.task {
+            self.phase.store(DROPPED, Ordering::Release);
             task.thread().unpark();
+        }
+    }
+}
+
+/// Los tests deciden cuándo escribe el hilo y esperan al hilo, nunca al reloj.
+#[cfg(test)]
+impl PendingStatus {
+    /// Hilo retenido en su escritura hasta que se suelte el emisor.
+    pub fn held() -> (Self, std::sync::mpsc::Sender<()>) {
+        let (release, released) = std::sync::mpsc::channel::<()>();
+        let writer = Self::spawn_with(move |status, gate| {
+            let _ = released.recv(); // `Err` en cuanto el test suelta el emisor.
+            status.persist(gate)
+        })
+        .expect("hilo de estado");
+        (writer, release)
+    }
+
+    /// Cierra y espera sin plazo. Un cuelgue lo corta el límite de Nextest.
+    pub fn join(mut self) {
+        self.phase.store(FINISHING, Ordering::Release);
+        let task = self.task.take().expect("hilo de estado presente");
+        task.thread().unpark();
+        task.join().expect("hilo de estado");
+    }
+
+    /// Devuelve una espera sin plazo a que el hilo termine, también si `finish`
+    /// ya dejó de esperarlo.
+    pub fn exit(&self) -> impl FnOnce() + use<> {
+        let held_by_thread = Arc::downgrade(&self.latest);
+        move || {
+            while held_by_thread.strong_count() != 0 {
+                std::thread::yield_now();
+            }
         }
     }
 }

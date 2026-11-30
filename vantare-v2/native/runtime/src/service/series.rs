@@ -102,16 +102,20 @@ impl SeriesRecording {
                     path = directory.join(format!("series-{suffix}-{}.duckdb", std::process::id()));
                 }
                 cause = "writer caído";
+                let writer = PendingStatus::spawn()?;
                 let receiver = core.series_mut().subscribe(SERIES_QUEUE)?;
                 cause = "helper ausente";
                 let worker = SeriesWorker::start_new(&helper, &path, receiver)?;
                 status.file = path
                     .file_name()
                     .map(|name| name.to_string_lossy().into_owned());
-                Ok::<_, std::io::Error>(worker)
+                Ok::<_, std::io::Error>((worker, writer))
             })();
             match result {
-                Ok(worker) => recording.worker = Some(worker),
+                Ok((worker, writer)) => {
+                    recording.worker = Some(worker);
+                    recording.pending_status = Some(writer);
+                }
                 Err(error) => {
                     eprintln!("grabación de series desactivada: {error}");
                     recording.failed = true;
@@ -126,7 +130,7 @@ impl SeriesRecording {
     }
 
     fn check(&mut self, core: &Core) {
-        self.check_with_delay(core, None);
+        self.check_storage(core);
         if !self.failed
             && let Some(worker) = &self.worker
             && worker.session_events_enabled()
@@ -136,7 +140,9 @@ impl SeriesRecording {
             }
         }
     }
-    fn check_with_delay(&mut self, core: &Core, delay: Option<std::sync::mpsc::Receiver<()>>) {
+    /// Corre en cada vuelta del bucle, también sin juego, cuando no hay fotos
+    /// nuevas (#2916). Solo mira banderas; escribir es cosa del hilo de estado.
+    fn check_storage(&mut self, core: &Core) {
         if self.failed {
             return;
         }
@@ -153,16 +159,10 @@ impl SeriesRecording {
             return;
         }
         let file = worker.database.load_full();
-        self.update_storage_status(failed, down, &file, delay);
+        self.update_storage_status(failed, down, &file);
     }
 
-    fn update_storage_status(
-        &mut self,
-        failed: bool,
-        down: bool,
-        file: &Path,
-        delay: Option<std::sync::mpsc::Receiver<()>>,
-    ) {
+    fn update_storage_status(&mut self, failed: bool, down: bool, file: &Path) {
         if failed {
             eprintln!("grabación de series terminada: writer desconectado");
             self.failed = true;
@@ -188,11 +188,6 @@ impl SeriesRecording {
             .map(|name| name.to_string_lossy().into_owned());
         if let Some(pending) = &self.pending_status {
             pending.replace(status.clone());
-        } else {
-            match PendingStatus::spawn(status.clone(), delay) {
-                Ok(task) => self.pending_status = Some(task),
-                Err(error) => eprintln!("arrancar hilo de estado: {error}"),
-            }
         }
     }
 
@@ -211,7 +206,7 @@ impl SeriesRecording {
         close: impl FnOnce(SeriesWorker, u64, &mut dyn FnMut(&SeriesStorageState)) -> SeriesClose,
     ) {
         // El bucle ya no llama al adaptador. Core conserva el sender hasta terminar finish.
-        self.check_with_delay(core, None);
+        self.check_storage(core);
         if !self.failed
             && let Some(worker) = &self.worker
             && worker.session_events_enabled()
@@ -221,6 +216,14 @@ impl SeriesRecording {
             }
         }
         core.series_mut().flush();
+        // Cerrando con storage caído: el estado final recupera la causa de antes
+        // de la caída. Solo un fallo del cierre la cambia.
+        if !self.failed
+            && let Some(previous) = self.before_storage_down.take()
+            && let Some(status) = self.status.as_mut()
+        {
+            (status.state, status.cause) = previous;
+        }
         let gate = self.pending_status.take().map(PendingStatus::finish);
         let mut written = false;
         if let Some(worker) = self.worker.take() {
@@ -258,7 +261,8 @@ impl SeriesRecording {
 }
 
 /// Cierra con `close`, que llama a lo que recibe en cuanto `finished` está en
-/// disco. `true`: el estado de la grabación terminada ya se escribió.
+/// disco. `true`: el estado de la grabación terminada ya está escrito. Con
+/// `false`, `finish_with` lo escribe (o lo vuelve a intentar) tras el cierre.
 fn close_and_publish(
     status: &mut Option<Status>,
     gate: Option<&Mutex<bool>>,
@@ -273,9 +277,8 @@ fn close_and_publish(
             confirmed(status, state);
             status.file = file();
             status.state = "stopped";
-            status.write_with_gate(gate);
+            written = status.write_with_gate(gate);
         }
-        written = true;
     });
     match &close.closed {
         Closed::Clean(_) => {}
@@ -331,9 +334,15 @@ pub fn drive_core_recorded(
     mut recording: SeriesRecording,
     mut publish: impl FnMut(&Core) -> Result<(), vantare_ipc::Error>,
 ) -> Result<(), vantare_ipc::Error> {
-    let result = super::drive_core_demanded(core, adapter, speed, stop, demand, |core| {
-        recording.check(core);
-        publish(core)
+    let result = super::drive_cycles(core, adapter, speed, stop, demand, |core, fresh| {
+        if fresh {
+            recording.check(core);
+            publish(core)
+        } else {
+            // Sin juego no hay fotos nuevas y la caída de storage se publica igual.
+            recording.check_storage(core);
+            Ok(())
+        }
     });
     recording.finish(core);
     result
@@ -583,48 +592,137 @@ mod tests {
         }
     }
 
-    #[test]
-    fn storage_down_and_recovery_write_only_the_latest_recording_status() {
-        let dir = std::env::temp_dir().join(format!("series-state-r1-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let file = dir.join("series-1.duckdb");
-        let read = || {
-            serde_json::from_slice::<serde_json::Value>(
-                &std::fs::read(dir.join("recording-status.json")).unwrap(),
-            )
-            .unwrap()
-        };
-        let mut core = Core::new(1);
-        let make_recording = |core: &mut Core| {
-            let mut recording = SeriesRecording::start(core, None, 1, || unreachable!());
-            let status = Status::new(&dir, 1, prune::PruneReport::default());
+    /// Grabación sin proceso de storage que publica su estado en `directory`
+    /// con el hilo que le dé el test.
+    struct Published {
+        directory: std::path::PathBuf,
+        core: Core,
+    }
+
+    impl Published {
+        fn new(name: &str) -> Self {
+            let directory =
+                std::env::temp_dir().join(format!("series-{name}-{}", std::process::id()));
+            if directory.exists() {
+                std::fs::remove_dir_all(&directory).unwrap();
+            }
+            std::fs::create_dir_all(&directory).unwrap();
+            Self {
+                directory,
+                core: Core::new(1),
+            }
+        }
+
+        fn recording(&mut self, writer: PendingStatus) -> SeriesRecording {
+            let mut recording = SeriesRecording::start(&mut self.core, None, 1, || unreachable!());
+            let status = Status::new(&self.directory, 1, prune::PruneReport::default());
             status.write();
             recording.status = Some(status);
+            recording.pending_status = Some(writer);
             recording
-        };
-        let mut recording = make_recording(&mut core);
-        recording.update_storage_status(false, true, &file, None);
-        recording.pending_status.take().unwrap().finish();
-        assert_eq!(read()["state"], "degraded");
-        assert!(read()["cause"].is_null());
-        recording.update_storage_status(false, false, &file, None);
-        recording.finish(&mut core);
-        assert_eq!(read()["state"], "stopped");
-        assert!(read()["cause"].is_null());
+        }
 
-        let mut recording = make_recording(&mut core);
-        let (release, released) = std::sync::mpsc::channel();
-        recording.update_storage_status(false, true, &file, Some(released));
-        recording.update_storage_status(false, false, &file, None);
-        release.send(()).unwrap();
-        recording.pending_status.take().unwrap().finish();
-        assert_eq!(read()["state"], "recording");
-        assert!(read()["cause"].is_null());
-        recording.update_storage_status(true, true, &file, None);
-        recording.finish(&mut core);
-        assert_eq!(read()["state"], "stopped");
-        assert_eq!(read()["cause"], "writer caído");
-        std::fs::remove_dir_all(dir).unwrap();
+        fn path(&self) -> std::path::PathBuf {
+            self.directory.join("recording-status.json")
+        }
+
+        fn state(&self) -> (String, Option<String>) {
+            let value: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(self.path()).unwrap()).unwrap();
+            (
+                value["state"].as_str().unwrap().to_owned(),
+                value["cause"].as_str().map(str::to_owned),
+            )
+        }
+    }
+
+    fn said(state: &str, cause: Option<&str>) -> (String, Option<String>) {
+        (state.to_owned(), cause.map(str::to_owned))
+    }
+
+    #[test]
+    fn storage_down_and_recovery_write_only_the_latest_recording_status() {
+        let mut published = Published::new("state-r1");
+        let file = published.directory.join("series-1.duckdb");
+
+        let mut recording = published.recording(PendingStatus::spawn().unwrap());
+        recording.update_storage_status(false, true, &file);
+        recording.pending_status.take().unwrap().join();
+        assert_eq!(published.state(), said("degraded", None));
+        recording.update_storage_status(false, false, &file);
+        recording.finish(&mut published.core);
+        assert_eq!(published.state(), said("stopped", None));
+
+        // Se recupera con el hilo todavía retenido: solo queda lo último.
+        let (writer, release) = PendingStatus::held();
+        let mut recording = published.recording(writer);
+        recording.update_storage_status(false, true, &file);
+        recording.update_storage_status(false, false, &file);
+        // Lo que se lea después solo puede haberlo escrito el hilo.
+        std::fs::remove_file(published.path()).unwrap();
+        drop(release);
+        recording.pending_status.take().unwrap().join();
+        assert_eq!(published.state(), said("recording", None));
+
+        let mut recording = published.recording(PendingStatus::spawn().unwrap());
+        recording.update_storage_status(true, true, &file);
+        recording.finish(&mut published.core);
+        assert_eq!(published.state(), said("stopped", Some("writer caído")));
+        std::fs::remove_dir_all(published.directory).unwrap();
+    }
+
+    #[test]
+    fn closing_with_a_status_still_pending_keeps_the_final_one() {
+        let mut published = Published::new("close-pending");
+        let file = published.directory.join("series-1.duckdb");
+        let (writer, release) = PendingStatus::held();
+        let exited = writer.exit();
+        let mut recording = published.recording(writer);
+        recording.update_storage_status(true, true, &file);
+        // El hilo no puede escribir: el cierre deja de esperarlo y publica.
+        recording.finish(&mut published.core);
+        assert_eq!(published.state(), said("stopped", Some("writer caído")));
+        drop(release);
+        exited();
+        // La degradación atrasada no pisa el estado final.
+        assert_eq!(published.state(), said("stopped", Some("writer caído")));
+        std::fs::remove_dir_all(published.directory).unwrap();
+    }
+
+    #[test]
+    fn closing_while_storage_is_down_keeps_the_cause_it_had_before() {
+        let mut published = Published::new("close-down");
+        let file = published.directory.join("series-1.duckdb");
+        let mut recording = published.recording(PendingStatus::spawn().unwrap());
+        let status = recording.status.as_mut().unwrap();
+        (status.state, status.cause) = ("degraded", Some("poda incompleta"));
+        recording.update_storage_status(false, true, &file);
+        recording.finish(&mut published.core);
+        assert_eq!(published.state(), said("stopped", Some("poda incompleta")));
+        std::fs::remove_dir_all(published.directory).unwrap();
+    }
+
+    #[test]
+    fn a_final_status_that_could_not_be_written_is_not_taken_as_published() {
+        let published = Published::new("final-blocked");
+        // Una carpeta en el sitio del estado: sustituirlo falla.
+        std::fs::create_dir(published.path()).unwrap();
+        let mut status = Some(Status::new(
+            &published.directory,
+            1,
+            prune::PruneReport::default(),
+        ));
+        let written = close_and_publish(
+            &mut status,
+            None,
+            || None,
+            |publish| {
+                publish(&FINISHED);
+                close(Closed::Clean(FINISHED), 3)
+            },
+        );
+        assert!(!written, "`finish_with` tiene que volver a escribirlo");
+        std::fs::remove_dir_all(published.directory).unwrap();
     }
 
     #[test]

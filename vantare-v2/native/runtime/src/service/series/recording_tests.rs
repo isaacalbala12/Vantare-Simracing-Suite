@@ -5,7 +5,9 @@ use std::fs;
 use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime};
+use vantare_domain::{AdapterError, Observation};
 
 pub(super) struct Directory(pub(super) PathBuf);
 impl Directory {
@@ -192,6 +194,85 @@ fn idle_storage_is_relaunched_and_finishes_on_the_same_database() {
             .state()
             .finished
     );
+}
+
+/// Copia del helper junto al real (mismas DLL) que el test puede retirar.
+struct DisposableHelper(PathBuf);
+impl DisposableHelper {
+    fn new() -> Self {
+        let source = helper();
+        let name = format!("vantare-storage-idle-{}.exe", std::process::id());
+        let path = source.with_file_name(name);
+        fs::copy(source, &path).expect("copiar helper");
+        Self(path)
+    }
+    fn retired(&self) -> PathBuf {
+        self.0.with_extension("gone")
+    }
+}
+impl Drop for DisposableHelper {
+    fn drop(&mut self) {
+        for path in [self.0.clone(), self.retired()] {
+            if let Err(error) = fs::remove_file(&path)
+                && error.kind() != std::io::ErrorKind::NotFound
+            {
+                eprintln!("limpiar copia del helper: {error}");
+            }
+        }
+    }
+}
+
+#[test]
+fn an_idle_core_publishes_a_dead_writer_without_any_new_snapshot() {
+    /// Sin juego: nunca observa nada; mira lo que leería el anfitrión.
+    struct NoGame<'a> {
+        status: PathBuf,
+        stop: &'a AtomicBool,
+        deadline: Instant,
+        published: bool,
+    }
+    impl Adapter for NoGame<'_> {
+        fn poll(&mut self, _: Duration) -> Result<Option<Observation>, AdapterError> {
+            self.published = fs::read(&self.status)
+                .ok()
+                .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+                .is_some_and(|state| {
+                    state["state"] == "degraded" && state["cause"] == "writer caído"
+                });
+            // El plazo solo corta el caso roto: nadie publica y el bucle seguiría.
+            if self.published || Instant::now() >= self.deadline {
+                self.stop.store(true, Ordering::Relaxed);
+            }
+            Ok(None)
+        }
+    }
+
+    let dir = Directory::new();
+    let copy = DisposableHelper::new();
+    let mut core = Core::new(48);
+    let recording = SeriesRecording::start(&mut core, Some(&dir.0), 48, || Ok(copy.0.clone()));
+    let worker = recording.worker.as_ref().expect("grabación arrancada");
+    wait_for(|| worker.responses() >= 1);
+    // Sin ejecutable no hay relanzamiento posible: el fallo es definitivo.
+    fs::rename(&copy.0, copy.retired()).expect("retirar helper");
+    worker.kill_for_test();
+    let stop = AtomicBool::new(false);
+    let mut no_game = NoGame {
+        status: dir.0.join("recording-status.json"),
+        stop: &stop,
+        deadline: Instant::now() + Duration::from_secs(30),
+        published: false,
+    };
+    let mut snapshots = 0;
+    drive_core_recorded(&mut core, &mut no_game, 1.0, &stop, None, recording, |_| {
+        snapshots += 1;
+        Ok(())
+    })
+    .expect("bucle del núcleo");
+    assert_eq!(snapshots, 0, "sin juego no hay fotos nuevas");
+    assert!(no_game.published, "la caída no se publicó en reposo");
+    assert_eq!(dir.state()["state"], "stopped");
+    assert_eq!(dir.state()["cause"], "writer caído");
 }
 
 #[test]

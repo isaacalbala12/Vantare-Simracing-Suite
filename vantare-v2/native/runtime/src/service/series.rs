@@ -34,6 +34,7 @@ pub struct SeriesRecording {
     failed: bool,
     status: Option<Status>,
     pending_status: Option<PendingStatus>,
+    before_storage_down: Option<(&'static str, Option<&'static str>)>,
 }
 
 impl SeriesRecording {
@@ -50,6 +51,7 @@ impl SeriesRecording {
             failed: false,
             status: None,
             pending_status: None,
+            before_storage_down: None,
         };
         if let Some(directory) = directory {
             // ADR 0111 T2b: el supervisor reinicia el núcleo con los mismos
@@ -135,32 +137,61 @@ impl SeriesRecording {
         }
     }
     fn check_with_delay(&mut self, core: &Core, delay: Option<std::sync::mpsc::Receiver<()>>) {
-        if !self.failed
-            && self.worker.as_ref().is_some_and(|worker| {
-                worker.failed()
-                    || core
-                        .series()
-                        .publication_status()
-                        .is_some_and(|status| status.disconnected)
-            })
-        {
+        if self.failed {
+            return;
+        }
+        let Some(worker) = &self.worker else {
+            return;
+        };
+        let failed = worker.failed()
+            || core
+                .series()
+                .publication_status()
+                .is_some_and(|status| status.disconnected);
+        let down = worker.down();
+        if !failed && down == self.before_storage_down.is_some() {
+            return;
+        }
+        let file = worker.database.load_full();
+        self.update_storage_status(failed, down, &file, delay);
+    }
+
+    fn update_storage_status(
+        &mut self,
+        failed: bool,
+        down: bool,
+        file: &Path,
+        delay: Option<std::sync::mpsc::Receiver<()>>,
+    ) {
+        if failed {
             eprintln!("grabación de series terminada: writer desconectado");
             self.failed = true;
-            if let Some(status) = self.status.as_mut() {
-                status.file = self.worker.as_ref().and_then(|worker| {
-                    worker
-                        .database
-                        .load_full()
-                        .file_name()
-                        .map(|name| name.to_string_lossy().into_owned())
-                });
-                status.state = "degraded";
-                status.cause = Some("writer caído");
-                let pending = PendingStatus::spawn(status.clone(), delay);
-                match pending {
-                    Ok(task) => self.pending_status = Some(task),
-                    Err(error) => eprintln!("arrancar hilo de estado: {error}"),
-                }
+        }
+        let Some(status) = self.status.as_mut() else {
+            return;
+        };
+        (status.state, status.cause) = if failed {
+            ("degraded", Some("writer caído"))
+        } else if down && self.before_storage_down.is_none() {
+            self.before_storage_down = Some((status.state, status.cause));
+            ("degraded", None)
+        } else if !down {
+            let Some(previous) = self.before_storage_down.take() else {
+                return;
+            };
+            previous
+        } else {
+            return;
+        };
+        status.file = file
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned());
+        if let Some(pending) = &self.pending_status {
+            pending.replace(status.clone());
+        } else {
+            match PendingStatus::spawn(status.clone(), delay) {
+                Ok(task) => self.pending_status = Some(task),
+                Err(error) => eprintln!("arrancar hilo de estado: {error}"),
             }
         }
     }
@@ -550,6 +581,50 @@ mod tests {
             assert_eq!(status.durable_watermark.as_deref(), Some("2"), "{name}");
             assert_eq!(status.attempted.as_deref(), Some("3"), "{name}");
         }
+    }
+
+    #[test]
+    fn storage_down_and_recovery_write_only_the_latest_recording_status() {
+        let dir = std::env::temp_dir().join(format!("series-state-r1-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("series-1.duckdb");
+        let read = || {
+            serde_json::from_slice::<serde_json::Value>(
+                &std::fs::read(dir.join("recording-status.json")).unwrap(),
+            )
+            .unwrap()
+        };
+        let mut core = Core::new(1);
+        let make_recording = |core: &mut Core| {
+            let mut recording = SeriesRecording::start(core, None, 1, || unreachable!());
+            let status = Status::new(&dir, 1, prune::PruneReport::default());
+            status.write();
+            recording.status = Some(status);
+            recording
+        };
+        let mut recording = make_recording(&mut core);
+        recording.update_storage_status(false, true, &file, None);
+        recording.pending_status.take().unwrap().finish();
+        assert_eq!(read()["state"], "degraded");
+        assert!(read()["cause"].is_null());
+        recording.update_storage_status(false, false, &file, None);
+        recording.finish(&mut core);
+        assert_eq!(read()["state"], "stopped");
+        assert!(read()["cause"].is_null());
+
+        let mut recording = make_recording(&mut core);
+        let (release, released) = std::sync::mpsc::channel();
+        recording.update_storage_status(false, true, &file, Some(released));
+        recording.update_storage_status(false, false, &file, None);
+        release.send(()).unwrap();
+        recording.pending_status.take().unwrap().finish();
+        assert_eq!(read()["state"], "recording");
+        assert!(read()["cause"].is_null());
+        recording.update_storage_status(true, true, &file, None);
+        recording.finish(&mut core);
+        assert_eq!(read()["state"], "stopped");
+        assert_eq!(read()["cause"], "writer caído");
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

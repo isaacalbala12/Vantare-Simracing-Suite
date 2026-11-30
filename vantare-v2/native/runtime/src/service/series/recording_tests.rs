@@ -163,36 +163,35 @@ fn existing_recording_name_is_preserved_and_status_names_the_new_database() {
 }
 
 #[test]
-fn writer_crash_persists_degraded_once_and_slow_status_does_not_block_core() {
-    for delay in [false, true] {
-        let dir = Directory::new();
-        let mut core = Core::new(43);
-        let mut recording = SeriesRecording::start(&mut core, Some(&dir.0), 43, || Ok(helper()));
-        let path = dir.0.join(dir.state()["file"].as_str().unwrap());
-        wait_for(|| path.exists());
-        let worker = recording.worker.as_ref().unwrap();
-        worker.kill_for_test();
-        wait_for(|| worker.failed());
-        let (release, released) = std::sync::mpsc::channel();
-        recording.check_with_delay(&core, delay.then_some(released));
-        assert!(recording.pending_status.is_some());
-        for _ in 0..1000 {
-            core.observe(vantare_domain::Observation::default())
-                .unwrap();
-            recording.check(&core);
-        }
-        assert_eq!(core.snapshot().sequence, 1000);
-        if delay {
-            assert_eq!(dir.state()["state"], "recording");
-            release.send(()).unwrap();
-        } else {
-            wait_for(|| dir.state()["state"] == "degraded");
-            assert_eq!(dir.state()["cause"], "writer caído");
-        }
-        recording.finish(&mut core);
-        assert_eq!(dir.state()["state"], "stopped");
-        assert_eq!(dir.state()["cause"], "writer caído");
-    }
+fn idle_storage_is_relaunched_and_finishes_on_the_same_database() {
+    let dir = Directory::new();
+    let mut core = Core::new(43);
+    let mut recording = SeriesRecording::start(&mut core, Some(&dir.0), 43, || Ok(helper()));
+    let path = dir.0.join(dir.state()["file"].as_str().unwrap());
+    let worker = recording.worker.as_ref().unwrap();
+    wait_for(|| worker.responses() >= 1);
+    let started = Instant::now();
+    worker.kill_for_test();
+    wait_for(|| worker.relaunches() == 1 && !worker.down());
+    let recovered = started.elapsed();
+    assert_eq!(worker.database.load_full().as_ref(), &path);
+    assert!(!worker.failed());
+    assert!(worker.responses() >= 2);
+    assert_eq!(worker.watermark(), 0);
+    recording.check(&core);
+    let closing = Instant::now();
+    recording.finish(&mut core);
+    let closed = closing.elapsed();
+    eprintln!("E1 storage real: relanzamiento {recovered:?}, cierre {closed:?}");
+    assert!(closed < SERIES_CLOSE_LIMITS.cap);
+    assert_eq!(dir.state()["state"], "stopped");
+    assert!(dir.state()["cause"].is_null());
+    assert!(
+        SeriesReader::open(&helper(), &path)
+            .unwrap()
+            .state()
+            .finished
+    );
 }
 
 #[test]

@@ -1,8 +1,10 @@
 use super::prune::{MAX_BYTES, MAX_RECORDINGS, PruneReport};
+use arc_swap::ArcSwapOption;
 use serde::Serialize;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -173,8 +175,10 @@ impl Status {
 }
 
 pub(super) struct PendingStatus {
-    task: std::thread::JoinHandle<()>,
+    task: Option<std::thread::JoinHandle<()>>,
     cancelled: Arc<Mutex<bool>>,
+    latest: Arc<ArcSwapOption<Status>>,
+    closing: Arc<AtomicBool>,
 }
 impl PendingStatus {
     pub fn spawn(
@@ -182,33 +186,69 @@ impl PendingStatus {
         before_write: Option<std::sync::mpsc::Receiver<()>>,
     ) -> io::Result<Self> {
         let cancelled = Arc::new(Mutex::new(false));
-        let gate = cancelled.clone();
+        let gate = Arc::clone(&cancelled);
+        let latest = Arc::new(ArcSwapOption::from_pointee(status));
+        let pending = Arc::clone(&latest);
+        let closing = Arc::new(AtomicBool::new(false));
+        let stop = Arc::clone(&closing);
         let task = std::thread::Builder::new()
-            .name("series-status-degraded".into())
+            .name("series-status".into())
             .spawn(move || {
                 if let Some(release) = before_write {
                     let _ = release.recv();
                 }
-                if let Err(error) = status.persist(Some(&gate)) {
-                    eprintln!("escribir degradación de grabación: {error}");
+                loop {
+                    let closing = stop.load(Ordering::Acquire);
+                    if let Some(status) = pending.swap(None) {
+                        status.write_with_gate(Some(&gate));
+                    }
+                    if closing {
+                        break;
+                    }
+                    std::thread::park();
                 }
             })?;
-        Ok(Self { task, cancelled })
+        Ok(Self {
+            task: Some(task),
+            cancelled,
+            latest,
+            closing,
+        })
     }
-    pub fn finish(self) -> Arc<Mutex<bool>> {
+
+    pub fn replace(&self, status: Status) {
+        self.latest.store(Some(Arc::new(status)));
+        if let Some(task) = &self.task {
+            task.thread().unpark();
+        }
+    }
+
+    pub fn finish(mut self) -> Arc<Mutex<bool>> {
         const JOIN_TIMEOUT: Duration = Duration::from_millis(100);
+        self.closing.store(true, Ordering::Release);
+        let task = self.task.take().expect("hilo de estado presente");
+        task.thread().unpark();
         let deadline = std::time::Instant::now() + JOIN_TIMEOUT;
-        while !self.task.is_finished() && std::time::Instant::now() < deadline {
+        while !task.is_finished() && std::time::Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(1));
         }
-        if self.task.is_finished() {
-            if self.task.join().is_err() {
+        if task.is_finished() {
+            if task.join().is_err() {
                 eprintln!("hilo de estado de grabación terminó con panic");
             }
         } else {
             eprintln!("hilo de estado de grabación excedió plazo; se abandona sin publicar");
         }
-        self.cancelled
+        Arc::clone(&self.cancelled)
+    }
+}
+
+impl Drop for PendingStatus {
+    fn drop(&mut self) {
+        self.closing.store(true, Ordering::Release);
+        if let Some(task) = &self.task {
+            task.thread().unpark();
+        }
     }
 }
 

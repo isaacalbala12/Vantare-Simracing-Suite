@@ -1,5 +1,5 @@
 # Solo PC de juego; este guion nunca se ejecuta en el servidor.
-#requires -Version 7.0
+#requires -Version 5.1
 [CmdletBinding(DefaultParameterSetName='Direct')]
 param(
     [Parameter(Mandatory,ParameterSetName='Direct')][ValidateRange(1,2147483647)][int]$RootProcessId,
@@ -14,7 +14,8 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 if ($ProcessOnly -and $Aguante) { throw 'ProcessOnly requiere PresentMon; no combinar con Aguante.' }
-if (-not $IsWindows -or [IntPtr]::Size -ne 8) { throw 'Usar PowerShell 7 x64 en Windows.' }
+# Lo lanza Windows PowerShell 5.1 elevado (tanda) o pwsh 7 (pruebas manuales); ambos x64 en Windows.
+if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT -or [IntPtr]::Size -ne 8) { throw 'Usar PowerShell x64 en Windows.' }
 if ([Environment]::MachineName -ieq 'SAPPHIREOS') { throw 'Parada grafica del servidor: ejecutar solo en el PC de juego.' }
 . (Join-Path $PSScriptRoot 'FAMILIA.ps1')
 $out = [IO.Path]::GetFullPath($OutputDirectory)
@@ -25,7 +26,17 @@ if ((Get-FileHash -LiteralPath $PresentMon -Algorithm SHA256).Hash.ToLowerInvari
 if (-not $Aguante -and @(Get-Process PresentMon* -ErrorAction SilentlyContinue).Count) { throw 'Cerrar el otro PresentMon antes de empezar.' }
 foreach ($file in @('Contadores','Captura','Temperatura')) {
     if (-not (('Vantare141.' + @{Contadores='Counters';Captura='CaptureSession';Temperatura='GpuThermals'}[$file]) -as [type])) {
-        Add-Type -Path (Join-Path $PSScriptRoot ($file+'.cs')) -CompilerOptions @('/optimize+','/debug-')
+        $source=Join-Path $PSScriptRoot ($file+'.cs')
+        if ($PSVersionTable.PSVersion.Major -ge 6) { Add-Type -Path $source -CompilerOptions @('/optimize+','/debug-') }
+        else {
+            # Windows PowerShell 5.1 (sampler elevado): mismo C# y mismas opciones con el compilador de .NET Framework.
+            $parameters=New-Object System.CodeDom.Compiler.CompilerParameters
+            $parameters.CompilerOptions='/optimize+ /debug-'
+            $parameters.GenerateInMemory=$true
+            $parameters.ReferencedAssemblies.AddRange([string[]]@('System.dll','System.Core.dll'))
+            $compiled=(New-Object Microsoft.CSharp.CSharpCodeProvider).CompileAssemblyFromFile($parameters,[string[]]@($source))
+            if ($compiled.Errors.HasErrors) { throw ('No compila '+$file+'.cs en Windows PowerShell 5.1.') }
+        }
     }
 }
 $environment = [ordered]@{
@@ -45,7 +56,12 @@ $sessionName = 'vantare141-' + [Guid]::NewGuid().ToString('N')
 $info = [Diagnostics.ProcessStartInfo]::new([IO.Path]::GetFullPath($PresentMon))
 $info.UseShellExecute=$false; $info.CreateNoWindow=$true
 $info.RedirectStandardOutput=$true; $info.RedirectStandardError=$true
-foreach ($argument in @('--output_file',(Join-Path $out 'presentmon.csv'),'--qpc_time','--timed',[string]$Seconds,'--terminate_after_timed','--no_console_stats','--write_display_metadata','--session_name',$sessionName)) { $info.ArgumentList.Add($argument) }
+# .Arguments (no ArgumentList, que no existe en .NET Framework/5.1); ningún argumento lleva comillas.
+$arguments=foreach ($argument in @('--output_file',(Join-Path $out 'presentmon.csv'),'--qpc_time','--timed',[string]$Seconds,'--terminate_after_timed','--no_console_stats','--write_display_metadata','--session_name',$sessionName)) {
+    if ($argument.Contains('"')) { throw 'Argumento de PresentMon con comillas.' }
+    if ($argument -match '\s') { '"' + $argument + '"' } else { $argument }
+}
+$info.Arguments=$arguments -join ' '
 $pm=[Diagnostics.Process]::new(); $pm.StartInfo=$info
 $pmStarted=$false; $counter=$null; $thermals=$null; $subscription=$null
 $stdout=$null; $stderr=$null; $failed=$false

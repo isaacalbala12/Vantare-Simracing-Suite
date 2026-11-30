@@ -136,6 +136,10 @@ impl Core {
     pub(crate) fn watch_source(&mut self, pipe: &str) {
         self.source = source_watch::SourceWatch::start(pipe, |_| true).expect("source watch");
     }
+    #[cfg(test)]
+    pub(crate) fn source_activity(&self) -> u64 {
+        self.source.activity()
+    }
     /// Rights served by the test process itself.
     #[cfg(test)]
     pub(crate) fn watch_rights(&mut self, photo: &str) {
@@ -283,7 +287,7 @@ impl Core {
     pub fn status(&mut self, now: Instant) -> CoreStatus {
         let activity = self.photos.activity();
         if activity != self.last_activity {
-            self.last_photo = Some(Instant::now());
+            self.last_photo = Some(now);
             self.last_activity = activity;
         }
         let policy = self.rights.policy();
@@ -297,7 +301,7 @@ impl Core {
                 LinkState::Incompatible
             } else if self
                 .last_photo
-                .is_some_and(|time| time.elapsed() < Duration::from_secs(2))
+                .is_some_and(|time| now.saturating_duration_since(time) < Duration::from_secs(2))
             {
                 LinkState::Connected
             } else {

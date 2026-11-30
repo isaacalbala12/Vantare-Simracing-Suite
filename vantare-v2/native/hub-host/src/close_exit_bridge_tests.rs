@@ -3,8 +3,8 @@
 //! only on 11. Built on the characterisation of #2916.
 //! #2935: the X is decided at confirmation by the photos a fake core publishes to
 //! the host's own source watch.
-//! #2940: a stopping session gets a plain exit, and a silence counts only while it
-//! lasts.
+//! #2940: a stopping session gets a plain exit, and a silent core's source comes
+//! back only with a new photo.
 use super::*;
 use crate::protocol::Request;
 use std::{
@@ -426,37 +426,52 @@ fn the_owners_end_over_a_pending_race_close_is_a_plain_exit() {
     }
 }
 
-/// The silence runs on the session's clock and counts only while it lasts: a core
-/// back with nothing but heartbeats restores what its last photo said (#2940).
+/// A silence on the session's clock loses the source until a core sends a photo
+/// again: a restarted core with no game only greets and beats, so the X closes
+/// everything; one that still has the game sends one, and the X detaches (#2940).
 #[test]
-fn the_x_still_detaches_after_a_silent_core_comes_back() {
-    let mut ui = Ui::admitted("close-allow");
-    ui.publish(SourceKind::Live, SourceState::Paused, true);
-    let FakeCore {
-        name, publisher, ..
-    } = ui.source.take().expect("fake core");
-    drop(publisher);
-    // Looks a second apart on the injected clock, far quicker than the machine's.
-    let mut now = Instant::now();
-    assert!((0..100).any(|_| {
-        now += Duration::from_secs(1);
-        ui.session.core.status(now);
-        !ui.session.core.source_connected(now)
-    }));
-    let mut back = None;
-    until("the core comes back", || {
-        back = Publisher::new(&name, |_| true).ok();
-        back.is_some()
-    });
-    // No photo this time: only the greeting and the heartbeats.
-    until("the source is back", || {
-        ui.session.core.source_connected(now)
-    });
-    ui.close(CloseReason::Window, Instant::now())
-        .expect("close request");
-    assert_eq!(ui.serve().expect("host end"), 11);
-    ui.done.set();
-    assert!(ui.left());
+fn after_a_silent_core_only_a_new_photo_brings_the_source_back() {
+    for (has_the_game, expected) in [(false, 0), (true, 11)] {
+        let mut ui = Ui::admitted("close-allow");
+        ui.publish(SourceKind::Live, SourceState::Paused, true);
+        let FakeCore {
+            name,
+            publisher,
+            sequence,
+        } = ui.source.take().expect("fake core");
+        drop(publisher);
+        // Looks a second apart on the injected clock, far quicker than the machine's.
+        let mut now = Instant::now();
+        assert!((0..100).any(|_| {
+            now += Duration::from_secs(1);
+            ui.session.core.status(now);
+            !ui.session.core.source_connected(now)
+        }));
+        let heard = ui.session.core.source_activity();
+        let mut back = None;
+        until("the core comes back", || {
+            back = Publisher::new(&name, |_| true).ok();
+            back.is_some()
+        });
+        // Its greeting and a heartbeat reach a host that keeps looking.
+        until("the core beats again", || {
+            assert!(!ui.session.core.source_connected(now), "no photo yet");
+            ui.session.core.source_activity() >= heard + 2
+        });
+        if has_the_game {
+            ui.source = Some(FakeCore {
+                name,
+                publisher: back.take().expect("fake core"),
+                sequence,
+            });
+            ui.publish(SourceKind::Live, SourceState::Paused, true);
+        }
+        ui.close(CloseReason::Window, Instant::now())
+            .expect("close request");
+        assert_eq!(ui.serve().expect("host end"), expected, "{has_the_game}");
+        ui.done.set();
+        assert!(ui.left());
+    }
 }
 
 #[test]

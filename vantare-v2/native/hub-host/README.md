@@ -87,10 +87,11 @@ aceptar el usuario, o al irse la interfaz antes de que se lea esa respuesta
 aparte de la que Inicio enciende y apaga: pide solo `SessionInfo` a 1 Hz (un
 cambio de estado llega al momento), ocupa una de las 8 plazas del núcleo y se
 cancela al salir. Un pipe callado durante su plazo de E/S (5 s) cuenta como
-fuente perdida **solo mientras dura el silencio**: un latido o una foto devuelven
-lo que diga la última foto. El silencio se mide con el reloj de la sesión y solo
-mientras el anfitrión mira: un salto de 2 s o más entre dos consultas (un PC
-suspendido) no cuenta.
+fuente perdida **hasta la siguiente foto**: un latido no basta, porque puede
+venir de un núcleo reiniciado sin juego, que no publica ninguna (#2940). Un
+núcleo con datos publica una foto cuando el anfitrión reconecta. El silencio se
+mide con el reloj de la sesión y solo mientras el anfitrión mira: un salto de 2 s
+o más entre dos consultas (un PC suspendido) no cuenta.
 
 ## Arranque instalado y confirmación (P6, #2785)
 

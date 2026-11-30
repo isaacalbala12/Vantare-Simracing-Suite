@@ -42,6 +42,7 @@ pub struct SeriesRecording {
     before_interruption: Option<BeforeInterruption>,
     /// Época de la grabación que llegó a arrancar; un arranque fallido no la tiene.
     started: Option<u64>,
+    has_losses: bool,
 }
 
 impl SeriesRecording {
@@ -60,6 +61,7 @@ impl SeriesRecording {
             pending_status: None,
             before_interruption: None,
             started: None,
+            has_losses: false,
         };
         if let Some(directory) = directory {
             // ADR 0111 T2b: el supervisor reinicia el núcleo con los mismos
@@ -156,14 +158,12 @@ impl SeriesRecording {
         if self.failed {
             return;
         }
+        let publication = core.series().publication_status();
+        self.has_losses |= publication.is_some_and(|status| status.dropped > 0);
         let Some(worker) = &self.worker else {
             return;
         };
-        let failed = worker.failed()
-            || core
-                .series()
-                .publication_status()
-                .is_some_and(|status| status.disconnected);
+        let failed = worker.failed() || publication.is_some_and(|status| status.disconnected);
         let interrupted = worker.interrupted();
         if !failed && interrupted == self.before_interruption.is_some() {
             return;
@@ -198,16 +198,17 @@ impl SeriesRecording {
         }
     }
 
-    /// Aviso para los overlays (#2932): `degraded` desde la primera caída de
-    /// storage y `stopped` al agotar los intentos; solo empeora. Sin incidentes,
-    /// o si la grabación no llegó a arrancar, no hay aviso.
+    /// Aviso para los overlays (#2932): `degraded` desde la primera pérdida
+    /// registrada y `stopped` al agotar los intentos. Solo empeora mientras
+    /// dure esta grabación. Si no llegó a arrancar, no hay aviso.
     pub fn recording_event(&self) -> Option<RecordingEvent> {
         let started_at_ms = self.started?;
         let state = if self.failed {
             RecordingEventState::Stopped
-        } else {
-            self.before_interruption.as_ref()?;
+        } else if self.has_losses {
             RecordingEventState::Degraded
+        } else {
+            return None;
         };
         Some(RecordingEvent {
             started_at_ms,
@@ -731,20 +732,21 @@ mod tests {
             })
         };
         assert_eq!(recording.recording_event(), None);
-        // Storage falso que cae, vuelve y escribe bien más de un minuto.
-        let mut seen = Vec::new();
+        // Storage falso que cae, vuelve y escribe bien más de un minuto sin pérdidas.
         crate::flows::outage_then_a_good_minute(|interrupted| {
             recording.update_storage_status(false, interrupted, &file);
-            seen.push(recording.recording_event());
+            assert_eq!(recording.recording_event(), None);
         });
+
         let degraded = notice(RecordingEventState::Degraded);
-        assert!(seen.contains(&degraded), "{seen:?}");
-        assert!(
-            seen.iter()
-                .skip_while(|event| event.is_none())
-                .all(|event| *event == degraded),
-            "{seen:?}"
-        );
+        // Otra caída llena la cola durante el relanzamiento. La pérdida
+        // sigue registrada al volver storage, aunque aún no se haya escrito.
+        crate::flows::outage_filling_queue(|core| {
+            recording.check_storage(core);
+            assert_eq!(recording.recording_event(), degraded);
+        });
+        // Una lectura posterior sin el contador de la suscripción no borra el aviso.
+        recording.check_storage(&published.core);
         assert_eq!(recording.recording_event(), degraded);
         // Intentos agotados: parada, y una lectura posterior no la rebaja.
         for failed in [true, false] {
@@ -755,6 +757,9 @@ mod tests {
             );
         }
         recording.finish(&mut published.core);
+        let next = published.recording(PendingStatus::spawn().unwrap());
+        assert_eq!(next.recording_event(), None);
+        next.pending_status.unwrap().join();
         std::fs::remove_dir_all(published.directory).unwrap();
     }
 

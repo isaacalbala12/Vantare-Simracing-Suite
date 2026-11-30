@@ -366,7 +366,7 @@ foto a `Publisher::set_recording_event` (canal en
 | Situación | Aviso |
 | --- | --- |
 | Sin incidentes, sin grabación o fallo de arranque | Ninguno |
-| Storage se ha caído alguna vez, aunque haya vuelto | `degraded` |
+| Al menos un bloque perdido y registrado en esta grabación | `degraded` |
 | Intentos agotados | `stopped` |
 
 Solo empeora mientras viva el Core. Sin juego, la sonda de reposo detecta el

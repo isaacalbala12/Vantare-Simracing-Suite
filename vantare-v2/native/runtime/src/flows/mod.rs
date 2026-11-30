@@ -31,7 +31,9 @@ pub(crate) use series_feed_tests::photo as series_photo;
 pub use series_loss::{LossCause, SeriesLosses};
 pub use series_session::{SessionEvent, SessionTracker};
 #[cfg(test)]
-pub(crate) use series_worker::stop_tests::{FakeStorage, close_against, outage_then_a_good_minute};
+pub(crate) use series_worker::stop_tests::{
+    FakeStorage, close_against, outage_filling_queue, outage_then_a_good_minute,
+};
 pub use series_worker::{
     MAX_STORAGE_PAGE_CHUNKS, RecordedSeriesSummary, SeriesClose, SeriesReader, SeriesStorageState,
     SeriesWorker,

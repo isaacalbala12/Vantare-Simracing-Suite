@@ -452,12 +452,9 @@ fn the_recording_notice_travels_with_every_photo_after_storage_incidents() {
 
     worker(&recording).kill_for_test();
     wait_for(|| worker(&recording).relaunches() == 1 && !worker(&recording).down());
-    // Sin juego: basta la sonda de reposo, sin ninguna foto.
+    // Se recuperó en reposo sin descartar ningún bloque.
     recording.check_storage(&core);
-    assert_eq!(
-        recording.recording_event(),
-        notice(RecordingEventState::Degraded)
-    );
+    assert_eq!(recording.recording_event(), None);
 
     // Sin ejecutable no hay relanzamiento posible: se agotan los intentos.
     fs::rename(&copy.0, copy.retired()).expect("retirar helper");

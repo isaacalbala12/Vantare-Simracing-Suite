@@ -42,6 +42,7 @@ pub struct SeriesRecording {
     before_interruption: Option<BeforeInterruption>,
     /// Época de la grabación que llegó a arrancar; un arranque fallido no la tiene.
     started: Option<u64>,
+    /// Se fija cuando la suscripción de esta grabación registra un descarte.
     has_losses: bool,
 }
 
@@ -761,6 +762,23 @@ mod tests {
         assert_eq!(next.recording_event(), None);
         next.pending_status.unwrap().join();
         std::fs::remove_dir_all(published.directory).unwrap();
+    }
+
+    #[test]
+    fn backpressure_without_a_storage_outage_sets_the_recording_notice() {
+        let mut core = Core::new(1);
+        let mut recording = SeriesRecording::start(&mut core, None, 1, || unreachable!());
+        recording.started = Some(1);
+        assert_eq!(recording.recording_event(), None);
+        let _receiver = crate::flows::overfill_while_writing(&mut core);
+        recording.check_storage(&core);
+        assert_eq!(
+            recording.recording_event(),
+            Some(RecordingEvent {
+                started_at_ms: 1,
+                state: RecordingEventState::Degraded,
+            })
+        );
     }
 
     #[test]

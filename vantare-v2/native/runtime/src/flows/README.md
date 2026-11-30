@@ -365,8 +365,8 @@ foto a `Publisher::set_recording_event` (canal en
 
 | Situación | Aviso |
 | --- | --- |
-| Sin incidentes, sin grabación o fallo de arranque | Ninguno |
-| Al menos un bloque perdido y registrado en esta grabación | `degraded` |
+| Sin pérdidas ni parada por fallo de guardado, sin grabación o con fallo al arrancar | Ninguno |
+| Al menos un bloque perdido registrado en esta grabación, por carga o por caída del guardado | `degraded` |
 | Intentos agotados | `stopped` |
 
 Solo empeora mientras viva el Core. Sin juego, la sonda de reposo detecta el

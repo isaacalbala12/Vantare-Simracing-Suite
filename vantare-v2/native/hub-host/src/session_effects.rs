@@ -44,6 +44,25 @@ pub(super) fn finish_session(exit_code: u8, cancel: impl FnOnce() -> io::Result<
     let _ = cancel();
     exit_code
 }
+/// The supervisor keeps the session (core, overlays, recording) and drops only the Hub.
+const DETACH: u8 = 11;
+/// Exit code a close deserves while its answer is not in. An update restart earns
+/// its own code only once the UI accepts it.
+pub(super) fn close_code(reason: CloseReason, source_connected: bool) -> u8 {
+    match reason {
+        CloseReason::Live => DETACH,
+        CloseReason::Window if source_connected => DETACH,
+        CloseReason::Window | CloseReason::Restart | CloseReason::ControlEof => 0,
+    }
+}
+/// A close that only drops the Hub keeps that result even if the UI or its pipe
+/// fail meanwhile: a failure would make the supervisor reopen the Hub (#2934).
+pub(super) fn conclude(exit_code: u8, ended: io::Result<()>) -> io::Result<u8> {
+    if exit_code == DETACH {
+        return Ok(exit_code);
+    }
+    ended.map(|()| exit_code)
+}
 impl Session {
     pub(super) fn request_remote(
         &mut self,
@@ -126,6 +145,8 @@ impl Session {
         if !close_can_advance(self.closing.map(|(reason, _)| reason), reason) {
             return Ok(());
         }
+        // Decided before any write: a UI that is already leaving cannot change it.
+        self.exit_code = close_code(reason, self.current.live);
         self.cancel_pending(pipe)?;
         self.closing = Some((reason, now));
         self.strategy.retire();

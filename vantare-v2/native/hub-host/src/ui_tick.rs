@@ -25,14 +25,16 @@ impl Session {
         if let Some(confirmation) = &self.confirmation {
             confirmation.check_confirmation_at(now)?;
         }
-        if args.controlled
-            && control_closed()
-            && session_effects::close_can_advance(
+        if args.controlled && control_closed() {
+            if session_effects::close_can_advance(
                 self.closing.map(|(reason, _)| reason),
                 CloseReason::ControlEof,
-            )
-        {
-            self.request_close_at(pipe, CloseReason::ControlEof, now)?;
+            ) {
+                self.request_close_at(pipe, CloseReason::ControlEof, now)?;
+            }
+            // The session is stopping, even over a pending race close: it waits
+            // for a plain exit, not for a request to detach the Hub.
+            self.exit_code = 0;
         }
         self.current = self.core.status();
         self.observe_profile_account();

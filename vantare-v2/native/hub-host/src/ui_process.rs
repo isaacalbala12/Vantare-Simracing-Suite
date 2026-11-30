@@ -274,14 +274,13 @@ impl Session {
                 self.subscriptions.remove(topic);
             }
             UiToHost::CloseAnswer { allow: true } if self.closing.is_some() => {
-                self.exit_code = if self
+                // Every other reason already fixed its code when it was requested.
+                if self
                     .closing
                     .is_some_and(|(reason, _)| reason == CloseReason::Restart)
                 {
-                    10
-                } else {
-                    0
-                };
+                    self.exit_code = 10;
+                }
                 return Ok(false);
             }
             UiToHost::CloseAnswer { allow: false }
@@ -290,6 +289,7 @@ impl Session {
                 }) =>
             {
                 self.closing = None;
+                self.exit_code = 0;
             }
             UiToHost::CloseAnswer { .. } => {}
         }
@@ -396,17 +396,31 @@ pub fn run(args: &Args) -> io::Result<u8> {
     frame::write(&mut pipe, &protocol::hello(&session.settings.view())?)?;
     #[cfg(feature = "qa-e2e")]
     qa_phase(args, "hello-sent")?;
+    serve_ui(
+        args,
+        &mut session,
+        &mut child,
+        &mut pipe,
+        &mut reader,
+        crate::control_stdin::closed,
+    )
+}
+/// Serves an admitted UI until it leaves or a close ends the session, and returns
+/// the host's exit code.
+fn serve_ui(
+    args: &Args,
+    session: &mut Session,
+    child: &mut UiChild,
+    pipe: &mut Pipe,
+    reader: &mut frame::Reader,
+    control_closed: impl Fn() -> bool,
+) -> io::Result<u8> {
     let run_result = (|| -> io::Result<()> {
         while child.0.try_wait()?.is_none()
-            && session.tick(
-                args,
-                &mut pipe,
-                Instant::now(),
-                crate::control_stdin::closed,
-            )?
+            && session.tick(args, pipe, Instant::now(), &control_closed)?
         {
-            if let Some(message) = reader.next::<UiToHost>(&mut pipe)?
-                && !session.receive(&mut pipe, &message)?
+            if let Some(message) = reader.next::<UiToHost>(pipe)?
+                && !session.receive(pipe, &message)?
             {
                 break;
             }
@@ -414,12 +428,14 @@ pub fn run(args: &Args) -> io::Result<u8> {
         Ok(())
     })();
     let exit_code =
-        session_effects::finish_session(session.exit_code, || session.cancel_pending(&mut pipe));
-    run_result?;
-    if child.0.try_wait()?.is_some_and(|status| !status.success()) {
-        return Err(io::ErrorKind::BrokenPipe.into());
-    }
-    Ok(exit_code)
+        session_effects::finish_session(session.exit_code, || session.cancel_pending(pipe));
+    let ended = run_result.and_then(|()| {
+        if child.0.try_wait()?.is_some_and(|status| !status.success()) {
+            return Err(io::ErrorKind::BrokenPipe.into());
+        }
+        Ok(())
+    });
+    session_effects::conclude(exit_code, ended)
 }
 #[cfg(test)]
 mod tests {

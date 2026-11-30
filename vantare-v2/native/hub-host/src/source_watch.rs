@@ -106,7 +106,7 @@ mod tests {
     fn a_silent_core_loses_the_source_until_it_sends_a_photo_again() {
         let paused = photo(SourceKind::Live, SourceState::Paused);
         let start = Instant::now();
-        let almost = IO_TIMEOUT - Duration::from_millis(1);
+        let almost = IO_TIMEOUT.saturating_sub(Duration::from_millis(1));
         let mut heard = Heard::default();
         assert!(!heard.observe(0, None, start), "nothing heard yet");
         assert!(heard.observe(2, Some(&paused), start));

@@ -274,7 +274,8 @@ impl Session {
                 self.subscriptions.remove(topic);
             }
             UiToHost::CloseAnswer { allow: true } if self.closing.is_some() => {
-                // Every other reason already fixed its code when it was requested.
+                // A race and the owner's EOF fixed their code when requested; the X
+                // is settled when the loop ends, right after this answer.
                 if self
                     .closing
                     .is_some_and(|(reason, _)| reason == CloseReason::Restart)
@@ -427,6 +428,7 @@ fn serve_ui(
         }
         Ok(())
     })();
+    session.settle_close();
     let exit_code =
         session_effects::finish_session(session.exit_code, || session.cancel_pending(pipe));
     let ended = run_result.and_then(|()| {

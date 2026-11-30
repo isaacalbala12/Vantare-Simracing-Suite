@@ -39,10 +39,14 @@ struct Core {
     cancelled: Vec<u32>,
     available: bool,
     busy: bool,
+    connected: bool,
 }
 impl Core {
     fn status(&mut self) -> protocol::CoreStatus {
         self.status.clone()
+    }
+    fn source_connected(&mut self) -> bool {
+        self.connected
     }
     fn reply(
         &mut self,

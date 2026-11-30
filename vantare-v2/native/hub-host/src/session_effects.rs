@@ -133,6 +133,20 @@ impl Session {
         let deferred = self.cancel_deferred(pipe);
         analysis.and(deferred)
     }
+    /// `current.live` comes from the rights feed and the rest from the photos:
+    /// either one is enough.
+    fn source_connected(&mut self) -> bool {
+        // Always polled: the photo link notices its own silence this way.
+        self.core.source_connected() || self.current.live
+    }
+    /// The X earns its code when it is settled, not when it is pressed: the user
+    /// accepting it, or the UI leaving before that answer is read (#2935).
+    pub(super) fn settle_close(&mut self) {
+        if matches!(self.closing, Some((CloseReason::Window, _))) {
+            let connected = self.source_connected();
+            self.exit_code = close_code(CloseReason::Window, connected);
+        }
+    }
     pub(super) fn request_close(&mut self, pipe: &mut Pipe, reason: CloseReason) -> io::Result<()> {
         self.request_close_at(pipe, reason, Instant::now())
     }
@@ -145,8 +159,10 @@ impl Session {
         if !close_can_advance(self.closing.map(|(reason, _)| reason), reason) {
             return Ok(());
         }
-        // Decided before any write: a UI that is already leaving cannot change it.
-        self.exit_code = close_code(reason, self.current.live);
+        // Set before any write, so a UI that is already leaving cannot change a race
+        // close. For the X this is provisional until `settle_close`.
+        let connected = self.source_connected();
+        self.exit_code = close_code(reason, connected);
         self.cancel_pending(pipe)?;
         self.closing = Some((reason, now));
         self.strategy.retire();

@@ -1605,19 +1605,6 @@ fn recalculating_runs_in_the_worker_with_a_new_id_and_keeps_the_edited_schedule(
         "the base plan stays in view"
     );
     assert_eq!(started.plan.edit.as_ref().unwrap().stints, wanted.stints);
-    assert_eq!(
-        failure(&mut session, &recalculate(&started)),
-        HostError::Busy
-    );
-    assert_eq!(
-        failure(&mut session, &stop(&started, 0, 1)),
-        HostError::Busy,
-        "the schedule is frozen while it recalculates"
-    );
-    assert_eq!(
-        failure(&mut session, &edit_compute(&started)),
-        HostError::Busy
-    );
 
     session.strategy.test_join_calculation();
     let done = view_strategy(&mut session);
@@ -1655,6 +1642,41 @@ fn recalculating_runs_in_the_worker_with_a_new_id_and_keeps_the_edited_schedule(
         failure(&mut session, &stop(&moved, 0, 1)),
         HostError::StrategyConflict { .. }
     ));
+}
+
+#[test]
+fn a_running_recalculation_is_busy_for_another_one_an_edit_and_a_new_calculation() {
+    let fixture = Fixture::new();
+    let mut session = fixture.session();
+    moved_plan(&mut session);
+    // The worker cannot end before the release, however fast the machine is.
+    let held = hold_recalculation(&mut session);
+    let running = view_strategy(&mut session);
+    assert_eq!(running.plan.state, StrategyPlanState::Calculating);
+    assert_eq!(
+        failure(&mut session, &recalculate(&running)),
+        HostError::Busy
+    );
+    assert_eq!(
+        failure(&mut session, &stop(&running, 0, 1)),
+        HostError::Busy,
+        "the schedule is frozen while it recalculates"
+    );
+    assert_eq!(
+        failure(&mut session, &edit_compute(&running)),
+        HostError::Busy
+    );
+    assert_eq!(
+        view_strategy(&mut session),
+        running,
+        "a refusal changes nothing"
+    );
+    held.release.send(()).unwrap();
+    assert!(
+        !held.observed.recv().unwrap(),
+        "a refusal never cancels the worker"
+    );
+    session.strategy.test_join_calculation();
 }
 
 #[test]
@@ -1792,9 +1814,16 @@ fn the_edit_is_dropped_when_the_data_the_account_or_the_document_change() {
     };
     assert_eq!(value.plan.edit, None);
     assert_eq!(value.plan.state, StrategyPlanState::Uncalculated);
-    let started = compute_ok(&mut session, &value);
-    let cancelled = cancel(&mut session, started.plan.compute_id.unwrap());
+    let held = hold(&mut session);
+    let running = view_strategy(&mut session);
+    let cancelled = cancel(&mut session, running.plan.compute_id.unwrap());
+    assert_eq!(cancelled.plan.compute_id, None);
     assert_eq!(cancelled.plan.edit, None);
+    held.release.send(()).unwrap();
+    assert!(
+        held.observed.recv().unwrap(),
+        "the cancel reached the running worker"
+    );
     session.strategy.test_join_calculation();
 }
 
@@ -1881,14 +1910,19 @@ fn a_new_calculation_replaces_the_editable_plan_and_cancel_does_not_revive_it() 
     let mut session = fixture.session();
     let view = planned_strategy(&mut session);
     assert!(view.plan.edit.is_some());
-    let current = view_strategy(&mut session);
-    let started = compute_ok(&mut session, &current);
+    let held = hold(&mut session);
+    let started = view_strategy(&mut session);
     assert_eq!(started.plan.state, StrategyPlanState::Calculating);
     assert_eq!(started.plan.edit, None, "the old schedule is gone at once");
     let cancelled = cancel(&mut session, started.plan.compute_id.unwrap());
     assert_eq!(cancelled.plan.state, StrategyPlanState::Uncalculated);
     assert_eq!(cancelled.plan.edit, None, "cancel does not bring it back");
     assert_eq!(cancelled.plan.result, None);
+    held.release.send(()).unwrap();
+    assert!(
+        held.observed.recv().unwrap(),
+        "the cancel reached the running worker"
+    );
     session.strategy.test_join_calculation();
     let after = view_strategy(&mut session);
     assert_eq!(after.plan.edit, None);

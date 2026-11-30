@@ -468,6 +468,14 @@ fn a_recording_of_a_gone_core_is_stopped_and_openable_even_with_the_database_hel
         assert_eq!(recording.said(), (AnalysisRecordingState::Stopped, None));
     }
 }
+/// Windows se apaga o el Core muere tras un relanzamiento (#2916): el estado se
+/// queda en «degraded» sin causa y ya no hay nadie grabando.
+#[test]
+fn a_degraded_recording_left_by_a_gone_core_is_stopped_and_openable() {
+    let mut recording = Published::new("degraded", None, false);
+    assert!(!recording.live());
+    assert_eq!(recording.said(), (AnalysisRecordingState::Stopped, None));
+}
 #[test]
 fn a_final_stop_is_openable_with_its_core_still_running() {
     for (status, cause) in [

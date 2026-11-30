@@ -26,11 +26,26 @@ struct SessionDelivery {
 struct SessionPump {
     receiver: mpsc::Receiver<SessionEvent>,
     delivery: Arc<SessionDelivery>,
+    pending: Option<SessionEvent>,
+    confirmed_open: Option<SessionEvent>,
+    resumed: bool,
     rejected_warned: bool,
     loss_warned: bool,
 }
 
 impl SessionPump {
+    fn new(receiver: mpsc::Receiver<SessionEvent>, delivery: Arc<SessionDelivery>) -> Self {
+        Self {
+            receiver,
+            delivery,
+            pending: None,
+            confirmed_open: None,
+            resumed: false,
+            rejected_warned: false,
+            loss_warned: false,
+        }
+    }
+
     fn warn_loss(&mut self) {
         if !self.loss_warned && self.delivery.dropped.load(Ordering::Relaxed) > 0 {
             eprintln!("grabación: eventos de sesión descartados por cola llena/desconectada");
@@ -40,16 +55,50 @@ impl SessionPump {
 
     fn drain(&mut self, pipe: &mut Pipe<impl Write, impl BufRead>) -> io::Result<()> {
         self.warn_loss();
-        for _ in 0..SESSION_QUEUE {
-            let Ok(event) = self.receiver.try_recv() else {
+        let limit = SESSION_QUEUE + usize::from(self.pending.is_some());
+        for _ in 0..limit {
+            if self.pending.is_none() {
+                self.pending = self.receiver.try_recv().ok();
+            }
+            let Some(event) = self.pending.as_ref() else {
                 break;
             };
             if !self.delivery.enabled.load(Ordering::Acquire) {
+                self.pending = None;
                 continue;
             }
             pipe.send(&event.command())?;
-            let response = pipe.response()?;
+            let mut response = pipe.response()?;
+            // Storage confirma los metadatos tras COMMIT. Resume normalmente
+            // ya tiene la apertura. Si solicita la sesión, repetir su orden
+            // original (el coche y la hora del tracker pueden haber cambiado).
+            if self.resumed
+                && !matches!(event, SessionEvent::Open { .. })
+                && response == json!(["rejected", "missing"])
+                && let Some(open) = &self.confirmed_open
+                && session_key(open) == session_key(event)
+            {
+                pipe.send(&open.command())?;
+                if pipe.response()? != open.acknowledgment() {
+                    return Err(invalid("reapertura de sesión rechazada"));
+                }
+                pipe.send(&event.command())?;
+                response = pipe.response()?;
+            }
             if response == event.acknowledgment() {
+                match event {
+                    SessionEvent::Open { .. } => self.confirmed_open = self.pending.take(),
+                    SessionEvent::Close { .. }
+                        if self
+                            .confirmed_open
+                            .as_ref()
+                            .is_some_and(|open| session_key(open) == session_key(event)) =>
+                    {
+                        self.confirmed_open = None;
+                    }
+                    _ => {}
+                }
+                self.pending = None;
                 continue;
             }
             match response.as_array().map(Vec::as_slice) {
@@ -59,6 +108,9 @@ impl SessionPump {
                     self.delivery.enabled.store(false, Ordering::Release);
                 }
                 Some([Value::String(kind), Value::String(reason)]) if kind == "rejected" => {
+                    // Aviso, también tras relanzar: repetir la orden pendiente
+                    // nunca da conflicto (storage ya la tiene igual) y uno
+                    // posterior no pone en duda lo guardado.
                     if !self.rejected_warned {
                         eprintln!("grabación: evento de sesión rechazado: {reason}");
                         self.rejected_warned = true;
@@ -66,8 +118,17 @@ impl SessionPump {
                 }
                 _ => return Err(invalid("ACK de sesión desconocido")),
             }
+            self.pending = None;
         }
         Ok(())
+    }
+}
+
+fn session_key(event: &SessionEvent) -> (u64, u64) {
+    match *event {
+        SessionEvent::Open { epoch, session, .. }
+        | SessionEvent::Lap { epoch, session, .. }
+        | SessionEvent::Close { epoch, session, .. } => (epoch, session),
     }
 }
 
@@ -301,6 +362,7 @@ pub struct SeriesWorker {
     session_events: mpsc::SyncSender<SessionEvent>,
     session_delivery: Arc<SessionDelivery>,
     progress: Arc<AtomicU64>,
+    health: Arc<StorageHealth>,
     pub(crate) database: Arc<ArcSwap<PathBuf>>,
 }
 
@@ -352,12 +414,9 @@ impl SeriesWorker {
             enabled: AtomicBool::new(true),
             dropped: AtomicU64::new(0),
         });
-        let mut sessions = SessionPump {
-            receiver: event_receiver,
-            delivery: Arc::clone(&session_delivery),
-            rejected_warned: false,
-            loss_warned: false,
-        };
+        let mut sessions = SessionPump::new(event_receiver, Arc::clone(&session_delivery));
+        let health = Arc::new(StorageHealth::default());
+        let storage_health = Arc::clone(&health);
         let analysis = Arc::new(ArcSwap::from_pointee(RecordedSeriesSummary::default()));
         let summaries = Arc::clone(&analysis);
         let failed = Arc::new(AtomicBool::new(false));
@@ -382,13 +441,27 @@ impl SeriesWorker {
                             ready,
                         );
                     }
-                    pump(
-                        &mut pipe,
+                    let mut pump = Pump::new(
                         &receiver,
                         &control,
                         &summaries,
-                        ready?,
                         &mut sessions,
+                        Instant::now(),
+                    )?;
+                    let path = recording_database.load_full();
+                    let mut storage = LiveStorage {
+                        process: &child,
+                        executable: &executable,
+                        database: &path,
+                        cancelled: &cancellation,
+                    };
+                    let mut now = Instant::now;
+                    pump.initialize(&mut pipe, &mut storage, &storage_health, ready, &mut now)?;
+                    pump.run(
+                        &mut pipe,
+                        &mut storage,
+                        &storage_health,
+                        now,
                         &mut io::stderr(),
                     )
                 })();
@@ -410,6 +483,7 @@ impl SeriesWorker {
             session_events,
             session_delivery,
             progress,
+            health,
             database: current_database,
         })
     }
@@ -447,6 +521,19 @@ impl SeriesWorker {
 
     pub fn failed(&self) -> bool {
         self.failed.load(Ordering::Acquire)
+    }
+
+    pub fn relaunches(&self) -> u64 {
+        self.health.relaunches.load(Ordering::Acquire)
+    }
+
+    pub fn down(&self) -> bool {
+        self.health.down.load(Ordering::Acquire)
+    }
+
+    /// Storage se ha caído alguna vez en esta grabación, siga caído o no.
+    pub fn interrupted(&self) -> bool {
+        self.health.interrupted()
     }
 
     /// Respuestas completas de storage hasta ahora (también tras recrear el
@@ -581,89 +668,368 @@ impl Drop for SeriesWorker {
     }
 }
 
-fn pump(
-    pipe: &mut Pipe<impl Write, impl BufRead>,
-    receiver: &mpsc::Receiver<SeriesChunk>,
-    control: &mpsc::Receiver<Option<u64>>,
-    latest: &ArcSwap<RecordedSeriesSummary>,
-    ready: SeriesStorageState,
-    sessions: &mut SessionPump,
-    log: &mut impl Write,
-) -> io::Result<SeriesStorageState> {
-    let mut analysis = SeriesAnalysis::new(MAX_ANALYZED_LAPS)?;
-    let mut watermark = 0;
-    while watermark < ready.watermark {
-        let page = pipe.page(watermark, MAX_STORAGE_PAGE_CHUNKS, ready.watermark)?;
-        if page.is_empty() {
-            return Err(invalid("prefijo incompleto al reanudar"));
+const IDLE_PROBE: Duration = Duration::from_secs(1);
+
+#[derive(Default)]
+struct Relaunch {
+    attempts: u32,
+    writing_since: Option<Instant>,
+}
+
+impl Relaunch {
+    fn delay(&mut self) -> Option<Duration> {
+        self.writing_since = None;
+        if self.attempts >= 3 {
+            return None;
         }
-        for chunk in page {
-            analysis.consume(&chunk)?;
-            watermark = chunk.index;
+        // 250, 500 y 1000 ms. El tope de 2 s es parte de la política aprobada,
+        // pero con tres intentos no llega a actuar.
+        let delay = Duration::from_millis(250 * (1 << self.attempts)).min(Duration::from_secs(2));
+        self.attempts += 1;
+        Some(delay)
+    }
+
+    fn written(&mut self, now: Instant) {
+        let since = *self.writing_since.get_or_insert(now);
+        if now.duration_since(since) >= Duration::from_secs(60) {
+            self.attempts = 0;
         }
     }
-    publish_analysis(latest, &analysis, watermark);
-    loop {
-        match control.try_recv() {
-            Ok(Some(attempted)) => {
-                // El productor ya paró: como máximo 64 eventos, vueltas antes de Close.
-                sessions.drain(pipe)?;
-                while let Ok(chunk) = receiver.try_recv() {
-                    let confirmed = pipe.append(&chunk)?;
-                    if chunk.index > watermark {
-                        analysis.consume(&chunk)?;
-                    }
-                    watermark = confirmed;
-                    publish_analysis(latest, &analysis, watermark);
-                }
-                pipe.send(&json!(["finish", attempted]))?;
-                let state = pipe.state("finished")?;
-                // #2905: lo confirmado no puede quedar por detrás del último ACK
-                // ni hablar de otros intentos que los pedidos.
-                if state.watermark < watermark || state.attempted != attempted {
-                    return Err(invalid("finished contradice lo confirmado o lo pedido"));
-                }
-                // `finished` ya está en disco (storage guarda antes de
-                // responder) y `stop` no guarda nada: si storage salió sin
-                // recibirlo, la grabación está terminada y solo se anota (#2884).
-                match pipe.send(&json!(["stop"])) {
-                    Err(error) if state.finished => {
-                        // Si el registro tampoco se puede escribir, no queda
-                        // otro sitio donde avisar.
-                        writeln!(log, "cierre de grabación: stop no enviado: {error}").ok();
-                    }
-                    sent => sent?,
-                }
-                return Ok(state);
+}
+
+#[derive(Default)]
+struct StorageHealth {
+    relaunches: AtomicU64,
+    down: AtomicBool,
+}
+
+impl StorageHealth {
+    /// Nunca vuelve a `false`: los relanzamientos se acumulan en la grabación
+    /// (el contador de intentos de `Relaunch` es otro y sí se reinicia).
+    fn interrupted(&self) -> bool {
+        // `down` primero: quien lo lee ya en `false` ve el relanzamiento contado.
+        self.down.load(Ordering::Acquire) || self.relaunches.load(Ordering::Acquire) > 0
+    }
+}
+
+trait PumpStorage<W, R> {
+    fn replace(&mut self, pipe: &mut Pipe<W, R>) -> io::Result<()>;
+    fn probe(&mut self) -> io::Result<()>;
+
+    fn receive(
+        &mut self,
+        receiver: &mpsc::Receiver<SeriesChunk>,
+    ) -> Result<SeriesChunk, mpsc::RecvTimeoutError> {
+        receiver.recv_timeout(Duration::from_millis(20))
+    }
+
+    fn wait(
+        &mut self,
+        control: &mpsc::Receiver<Option<u64>>,
+        delay: Duration,
+    ) -> Result<Option<u64>, mpsc::RecvTimeoutError> {
+        control.recv_timeout(delay)
+    }
+}
+
+struct LiveStorage<'a> {
+    process: &'a Mutex<Process>,
+    executable: &'a Path,
+    database: &'a Path,
+    cancelled: &'a AtomicBool,
+}
+
+impl PumpStorage<ChildStdin, BufReader<ChildStdout>> for LiveStorage<'_> {
+    fn replace(&mut self, pipe: &mut Pipe) -> io::Result<()> {
+        let mut process = lock_for_relaunch(self.process, self.cancelled)?;
+        // El hijo anterior aún podría tener la base abierta tras romper un pipe.
+        process.abort()?;
+        let mut replacement = Process::spawn(self.executable, self.database, Some("--resume"))?;
+        let mut next = replacement
+            .pipe
+            .take()
+            .ok_or_else(|| invalid("pipes ausentes"))?;
+        next.progress = Arc::clone(&pipe.progress);
+        *pipe = next;
+        *process = replacement;
+        Ok(())
+    }
+
+    fn probe(&mut self) -> io::Result<()> {
+        let mut process = self
+            .process
+            .lock()
+            .map_err(|_| invalid("proceso envenenado"))?;
+        if process.child.try_wait()?.is_some() {
+            return Err(io::Error::new(
+                io::ErrorKind::BrokenPipe,
+                "storage salió en reposo",
+            ));
+        }
+        Ok(())
+    }
+}
+
+fn lock_for_relaunch<'a, T>(
+    process: &'a Mutex<T>,
+    cancellation: &AtomicBool,
+) -> io::Result<std::sync::MutexGuard<'a, T>> {
+    let guard = process.lock().map_err(|_| invalid("proceso envenenado"))?;
+    if cancellation.load(Ordering::Acquire) {
+        return Err(cancelled());
+    }
+    Ok(guard)
+}
+
+fn cancelled() -> io::Error {
+    io::Error::new(io::ErrorKind::Interrupted, "grabación cancelada")
+}
+
+/// Solo una tubería rota o cerrada. Un fallo propio de storage (disco lleno,
+/// base incoherente, bloque distinto) también llega así, porque storage sale: se
+/// reintenta hasta agotar la política. `InvalidData` es lo que detecta el Core.
+fn can_relaunch(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        io::ErrorKind::BrokenPipe | io::ErrorKind::UnexpectedEof
+    )
+}
+
+struct Pump<'a> {
+    receiver: &'a mpsc::Receiver<SeriesChunk>,
+    control: &'a mpsc::Receiver<Option<u64>>,
+    latest: &'a ArcSwap<RecordedSeriesSummary>,
+    sessions: &'a mut SessionPump,
+    analysis: SeriesAnalysis,
+    watermark: u64,
+    chunk: Option<SeriesChunk>,
+    append_started: bool,
+    closing: Option<u64>,
+    close_relaunched: bool,
+    policy: Relaunch,
+    next_probe: Instant,
+}
+
+impl<'a> Pump<'a> {
+    fn new(
+        receiver: &'a mpsc::Receiver<SeriesChunk>,
+        control: &'a mpsc::Receiver<Option<u64>>,
+        latest: &'a ArcSwap<RecordedSeriesSummary>,
+        sessions: &'a mut SessionPump,
+        now: Instant,
+    ) -> io::Result<Self> {
+        Ok(Self {
+            receiver,
+            control,
+            latest,
+            sessions,
+            analysis: SeriesAnalysis::new(MAX_ANALYZED_LAPS)?,
+            watermark: 0,
+            chunk: None,
+            append_started: false,
+            closing: None,
+            close_relaunched: false,
+            policy: Relaunch::default(),
+            next_probe: now + IDLE_PROBE,
+        })
+    }
+
+    // Solo al abrir por primera vez. Una reconexión conserva el análisis y el
+    // bloque en vuelo, aun si el helper llegó al COMMIT antes de perder el ACK.
+    fn load(
+        &mut self,
+        pipe: &mut Pipe<impl Write, impl BufRead>,
+        ready: SeriesStorageState,
+    ) -> io::Result<()> {
+        while self.watermark < ready.watermark {
+            let page = pipe.page(self.watermark, MAX_STORAGE_PAGE_CHUNKS, ready.watermark)?;
+            if page.is_empty() {
+                return Err(invalid("prefijo incompleto al reanudar"));
             }
-            Ok(None) | Err(mpsc::TryRecvError::Disconnected) => {
-                return Err(io::Error::new(
-                    io::ErrorKind::BrokenPipe,
-                    "propietario desconectado",
-                ));
+            for chunk in page {
+                self.analysis.consume(&chunk)?;
+                self.watermark = chunk.index;
             }
+        }
+        publish_analysis(self.latest, &self.analysis, self.watermark);
+        Ok(())
+    }
+
+    fn initialize<W: Write, R: BufRead>(
+        &mut self,
+        pipe: &mut Pipe<W, R>,
+        storage: &mut impl PumpStorage<W, R>,
+        health: &StorageHealth,
+        mut ready: io::Result<SeriesStorageState>,
+        now: &mut impl FnMut() -> Instant,
+    ) -> io::Result<()> {
+        loop {
+            match ready.and_then(|state| self.load(pipe, state)) {
+                Err(error) if can_relaunch(&error) => {
+                    ready = Ok(self.recover(pipe, storage, health, now, error)?);
+                }
+                outcome => return outcome,
+            }
+        }
+    }
+
+    fn run<W: Write, R: BufRead>(
+        &mut self,
+        pipe: &mut Pipe<W, R>,
+        storage: &mut impl PumpStorage<W, R>,
+        health: &StorageHealth,
+        mut now: impl FnMut() -> Instant,
+        log: &mut impl Write,
+    ) -> io::Result<SeriesStorageState> {
+        loop {
+            match self.drive(pipe, storage, &mut now, log) {
+                Err(error) if can_relaunch(&error) => {
+                    self.recover(pipe, storage, health, &mut now, error)?;
+                }
+                outcome => return outcome,
+            }
+        }
+    }
+
+    fn recover<W: Write, R: BufRead>(
+        &mut self,
+        pipe: &mut Pipe<W, R>,
+        storage: &mut impl PumpStorage<W, R>,
+        health: &StorageHealth,
+        now: &mut impl FnMut() -> Instant,
+        mut error: io::Error,
+    ) -> io::Result<SeriesStorageState> {
+        health.down.store(true, Ordering::Release);
+        loop {
+            self.check_control()?;
+            if self.closing.is_none() {
+                let Some(delay) = self.policy.delay() else {
+                    return Err(error);
+                };
+                match storage.wait(self.control, delay) {
+                    Ok(Some(attempted)) => self.closing = Some(attempted),
+                    Ok(None) | Err(mpsc::RecvTimeoutError::Disconnected) => return Err(cancelled()),
+                    Err(mpsc::RecvTimeoutError::Timeout) => self.check_control()?,
+                }
+            }
+            if self.closing.is_some() {
+                if self.close_relaunched {
+                    return Err(error);
+                }
+                self.close_relaunched = true;
+            }
+            match storage.replace(pipe).and_then(|()| pipe.state("ready")) {
+                Ok(ready) => {
+                    if ready.finished || ready.watermark < self.watermark {
+                        return Err(invalid(
+                            "ready contradice el prefijo de grabación confirmado",
+                        ));
+                    }
+                    self.sessions.resumed = true;
+                    self.next_probe = now() + IDLE_PROBE;
+                    health.relaunches.fetch_add(1, Ordering::Release);
+                    health.down.store(false, Ordering::Release);
+                    return Ok(ready);
+                }
+                Err(next) if can_relaunch(&next) => error = next,
+                Err(next) => return Err(next),
+            }
+        }
+    }
+
+    fn check_control(&mut self) -> io::Result<()> {
+        match self.control.try_recv() {
+            Ok(Some(attempted)) => self.closing = Some(attempted),
+            Ok(None) | Err(mpsc::TryRecvError::Disconnected) => return Err(cancelled()),
             Err(mpsc::TryRecvError::Empty) => {}
         }
-        sessions.drain(pipe)?;
-        match receiver.recv_timeout(Duration::from_millis(20)) {
-            Ok(chunk) => {
-                sessions.drain(pipe)?;
-                let confirmed = pipe.append(&chunk)?;
-                if chunk.index > watermark {
-                    analysis.consume(&chunk)?;
-                }
-                watermark = confirmed;
-                publish_analysis(latest, &analysis, watermark);
+        Ok(())
+    }
+
+    fn append(
+        &mut self,
+        pipe: &mut Pipe<impl Write, impl BufRead>,
+        now: &mut impl FnMut() -> Instant,
+    ) -> io::Result<()> {
+        if let Some(chunk) = &self.chunk {
+            self.append_started = true;
+            let confirmed = pipe.append(chunk)?;
+            if chunk.index > self.watermark {
+                self.analysis.consume(chunk)?;
             }
-            Err(mpsc::RecvTimeoutError::Timeout) => {}
-            Err(mpsc::RecvTimeoutError::Disconnected) => {
-                return Err(io::Error::new(
-                    io::ErrorKind::BrokenPipe,
-                    "productor terminó sin finish",
-                ));
+            self.watermark = confirmed;
+            self.chunk = None;
+            self.append_started = false;
+            self.policy.written(now());
+            publish_analysis(self.latest, &self.analysis, self.watermark);
+        }
+        Ok(())
+    }
+
+    fn drive<W: Write, R: BufRead>(
+        &mut self,
+        pipe: &mut Pipe<W, R>,
+        storage: &mut impl PumpStorage<W, R>,
+        now: &mut impl FnMut() -> Instant,
+        log: &mut impl Write,
+    ) -> io::Result<SeriesStorageState> {
+        loop {
+            self.check_control()?;
+            // Las órdenes laterales en cola no adelantan al append sin ACK.
+            if self.append_started {
+                self.append(pipe, now)?;
+            }
+            self.sessions.drain(pipe)?;
+            self.append(pipe, now)?;
+            if let Some(attempted) = self.closing {
+                // El productor se detuvo antes de pedir el cierre.
+                while let Ok(chunk) = self.receiver.try_recv() {
+                    self.chunk = Some(chunk);
+                    self.append(pipe, now)?;
+                }
+                return finish_storage(pipe, self.watermark, attempted, log);
+            }
+            match storage.receive(self.receiver) {
+                Ok(chunk) => self.chunk = Some(chunk),
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    let current = now();
+                    if current >= self.next_probe {
+                        storage.probe()?;
+                        self.next_probe = current + IDLE_PROBE;
+                    }
+                }
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    return Err(io::Error::new(
+                        io::ErrorKind::Interrupted,
+                        "productor terminó sin finish",
+                    ));
+                }
             }
         }
     }
+}
+
+fn finish_storage(
+    pipe: &mut Pipe<impl Write, impl BufRead>,
+    watermark: u64,
+    attempted: u64,
+    log: &mut impl Write,
+) -> io::Result<SeriesStorageState> {
+    pipe.send(&json!(["finish", attempted]))?;
+    let state = pipe.state("finished")?;
+    // #2905: lo confirmado no puede quedar por detrás del último ACK
+    // ni hablar de otros intentos que los pedidos.
+    if state.watermark < watermark || state.attempted != attempted {
+        return Err(invalid("finished contradice lo confirmado o lo pedido"));
+    }
+    // El fallo de stop no invalida la confirmación durable (#2884).
+    match pipe.send(&json!(["stop"])) {
+        Err(error) if state.finished => {
+            writeln!(log, "cierre de grabación: stop no enviado: {error}").ok();
+        }
+        sent => sent?,
+    }
+    Ok(state)
 }
 
 const MAX_CREATE_RETRIES: u128 = 3;
@@ -825,6 +1191,7 @@ mod poison_tests {
             session_events: mpsc::sync_channel(SESSION_QUEUE).0,
             session_delivery: Arc::new(SessionDelivery::default()),
             progress: Arc::default(),
+            health: Arc::default(),
             database: Arc::new(ArcSwap::from_pointee(PathBuf::new())),
         };
         let poisoned = Arc::clone(&process);

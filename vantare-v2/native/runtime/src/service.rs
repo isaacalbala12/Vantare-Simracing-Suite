@@ -177,6 +177,21 @@ pub fn drive_core_demanded<E>(
     demand: Option<&vantare_ipc::DemandSource>,
     mut publish: impl FnMut(&Core) -> Result<(), E>,
 ) -> Result<(), E> {
+    drive_cycles(core, adapter, speed, stop, demand, |core, fresh| {
+        if fresh { publish(core) } else { Ok(()) }
+    })
+}
+
+/// Llama a `cycle` en cada vuelta; el `bool` dice si hay foto nueva. Sin juego
+/// no la hay, y la grabación tiene que seguir vigilando a storage (#2916).
+fn drive_cycles<E>(
+    core: &mut Core,
+    adapter: &mut dyn Adapter,
+    speed: f64,
+    stop: &AtomicBool,
+    demand: Option<&vantare_ipc::DemandSource>,
+    mut cycle: impl FnMut(&Core, bool) -> Result<(), E>,
+) -> Result<(), E> {
     let start = Instant::now();
     #[cfg(feature = "paint-stats")]
     let mut report_at = Instant::now();
@@ -213,9 +228,11 @@ pub fn drive_core_demanded<E>(
         let idle = snapshot.sequence <= sent;
         if !idle {
             sent = snapshot.sequence;
+        }
+        {
             #[cfg(feature = "paint-stats")]
-            let _span = crate::profiling::begin(crate::profiling::Stage::Publish);
-            publish(core)?;
+            let _span = (!idle).then(|| crate::profiling::begin(crate::profiling::Stage::Publish));
+            cycle(core, !idle)?;
         }
         let next = adapter.next_poll().map(|next| {
             core.freshness_deadline()

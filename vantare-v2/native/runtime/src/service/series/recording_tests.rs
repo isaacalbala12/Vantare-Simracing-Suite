@@ -1,11 +1,15 @@
 use super::*;
-use crate::flows::SeriesReader;
+use crate::flows::{
+    MAX_ANALYZED_LAPS, MAX_CHUNK_SAMPLES, MAX_STORAGE_PAGE_CHUNKS, SeriesReader, SeriesWorker,
+};
 use serde_json::Value;
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime};
+use vantare_domain::{AdapterError, Observation};
 
 pub(super) struct Directory(pub(super) PathBuf);
 impl Directory {
@@ -163,36 +167,199 @@ fn existing_recording_name_is_preserved_and_status_names_the_new_database() {
 }
 
 #[test]
-fn writer_crash_persists_degraded_once_and_slow_status_does_not_block_core() {
-    for delay in [false, true] {
-        let dir = Directory::new();
-        let mut core = Core::new(43);
-        let mut recording = SeriesRecording::start(&mut core, Some(&dir.0), 43, || Ok(helper()));
-        let path = dir.0.join(dir.state()["file"].as_str().unwrap());
-        wait_for(|| path.exists());
-        let worker = recording.worker.as_ref().unwrap();
-        worker.kill_for_test();
-        wait_for(|| worker.failed());
-        let (release, released) = std::sync::mpsc::channel();
-        recording.check_with_delay(&core, delay.then_some(released));
-        assert!(recording.pending_status.is_some());
-        for _ in 0..1000 {
-            core.observe(vantare_domain::Observation::default())
-                .unwrap();
-            recording.check(&core);
-        }
-        assert_eq!(core.snapshot().sequence, 1000);
-        if delay {
-            assert_eq!(dir.state()["state"], "recording");
-            release.send(()).unwrap();
-        } else {
-            wait_for(|| dir.state()["state"] == "degraded");
-            assert_eq!(dir.state()["cause"], "writer caído");
-        }
-        recording.finish(&mut core);
-        assert_eq!(dir.state()["state"], "stopped");
-        assert_eq!(dir.state()["cause"], "writer caído");
+fn idle_storage_is_relaunched_and_finishes_on_the_same_database() {
+    let dir = Directory::new();
+    let mut core = Core::new(43);
+    let mut recording = SeriesRecording::start(&mut core, Some(&dir.0), 43, || Ok(helper()));
+    let path = dir.0.join(dir.state()["file"].as_str().unwrap());
+    let worker = recording.worker.as_ref().unwrap();
+    wait_for(|| worker.responses() >= 1);
+    let started = Instant::now();
+    worker.kill_for_test();
+    wait_for(|| worker.relaunches() == 1 && !worker.down());
+    let recovered = started.elapsed();
+    assert_eq!(worker.database.load_full().as_ref(), &path);
+    assert!(!worker.failed());
+    assert!(worker.responses() >= 2);
+    assert_eq!(worker.watermark(), 0);
+    // El Core mira cuando storage ya ha vuelto: aun así la grabación lo dice.
+    recording.check(&core);
+    wait_for(|| dir.state()["state"] == "degraded");
+    assert!(dir.state()["cause"].is_null());
+    let closing = Instant::now();
+    recording.finish(&mut core);
+    let closed = closing.elapsed();
+    eprintln!("E1 storage real: relanzamiento {recovered:?}, cierre {closed:?}");
+    assert!(closed < SERIES_CLOSE_LIMITS.cap);
+    assert_eq!(dir.state()["state"], "stopped");
+    assert!(dir.state()["cause"].is_null());
+    assert!(
+        SeriesReader::open(&helper(), &path)
+            .unwrap()
+            .state()
+            .finished
+    );
+}
+
+/// `blocks` × 64 fotos, en vueltas de 128. Devuelve los bloques emitidos.
+fn acquire(core: &mut Core, photos: &mut u32, blocks: usize) -> u64 {
+    for _ in 0..blocks * MAX_CHUNK_SAMPLES {
+        *photos += 1;
+        let photo = crate::flows::series_photo(*photos, *photos / 128);
+        core.observe(photo).expect("foto de prueba");
     }
+    let status = core.series().publication_status().expect("grabando");
+    assert_eq!(status.dropped, 0, "la cola cubre cada corte");
+    status.attempted
+}
+
+fn worker(recording: &SeriesRecording) -> &SeriesWorker {
+    recording.worker.as_ref().expect("grabación arrancada")
+}
+
+/// La base contiene cada foto una sola vez y en orden, y está terminada.
+fn assert_complete(path: &Path, blocks: u64, photos: u32) {
+    let mut reader = SeriesReader::open(&helper(), path).expect("base legible");
+    let stored = reader.state();
+    assert!(stored.finished);
+    assert_eq!((stored.watermark, stored.attempted), (blocks, blocks));
+    let (mut index, mut samples) = (0, Vec::new());
+    while index < stored.watermark {
+        let page = reader.page(index, MAX_STORAGE_PAGE_CHUNKS).expect("página");
+        assert!(!page.is_empty(), "falta el prefijo desde {index}");
+        for chunk in page {
+            index += 1;
+            assert_eq!((chunk.index, chunk.lost_before), (index, 0));
+            samples.extend(chunk.block.samples.iter().map(|sample| sample.sequence));
+        }
+    }
+    // Ni huecos ni duplicados.
+    assert_eq!(samples, (1..=u64::from(photos)).collect::<Vec<_>>());
+    reader
+        .analyze(MAX_ANALYZED_LAPS)
+        .expect("histórico coherente");
+}
+
+/// E1b (#2916): storage real muerto tres veces con bloques sin confirmar.
+#[test]
+fn storage_killed_with_pending_blocks_leaves_one_complete_recording() {
+    let dir = Directory::new();
+    let mut core = Core::new(49);
+    let mut photos = 0;
+    let mut recording = SeriesRecording::start(&mut core, Some(&dir.0), 49, || Ok(helper()));
+    let path = dir.0.join(dir.state()["file"].as_str().expect("archivo"));
+    let sent = acquire(&mut core, &mut photos, 4);
+    wait_for(|| worker(&recording).watermark() == sent);
+
+    // 1. Muere parado y le llegan bloques; 2. muere en mitad de una tanda.
+    for (relaunch, before, after) in [(1, 0, 12), (2, 8, 8)] {
+        acquire(&mut core, &mut photos, before);
+        worker(&recording).kill_for_test();
+        let sent = acquire(&mut core, &mut photos, after);
+        assert!(worker(&recording).watermark() < sent, "sin pendientes");
+        wait_for(|| {
+            worker(&recording).relaunches() == relaunch && worker(&recording).watermark() == sent
+        });
+        recording.check(&core);
+        wait_for(|| dir.state()["state"] == "degraded");
+        assert!(dir.state()["cause"].is_null());
+    }
+
+    // 3. Muere con bloques pendientes y se cierra sin esperar a nada.
+    let confirmed = worker(&recording).watermark();
+    worker(&recording).kill_for_test();
+    let pending = acquire(&mut core, &mut photos, 8);
+    assert!(confirmed < pending && worker(&recording).watermark() < pending);
+    recording.finish(&mut core);
+
+    // El cierre publica además el resto de la vuelta abierta.
+    let blocks = acquire(&mut core, &mut photos, 0);
+    let state = dir.state();
+    assert_eq!(state["state"], "stopped");
+    assert!(state["cause"].is_null(), "{state}");
+    assert_eq!(state["attempted"], blocks.to_string());
+    assert_eq!(state["durableWatermark"], blocks.to_string());
+    assert_complete(&path, blocks, photos);
+    eprintln!("E1b storage real: 3 caídas, {blocks} bloques y {photos} muestras completos");
+}
+
+/// Copia del helper junto al real (mismas DLL) que el test puede retirar.
+struct DisposableHelper(PathBuf);
+impl DisposableHelper {
+    fn new() -> Self {
+        let source = helper();
+        let name = format!("vantare-storage-idle-{}.exe", std::process::id());
+        let path = source.with_file_name(name);
+        fs::copy(source, &path).expect("copiar helper");
+        Self(path)
+    }
+    fn retired(&self) -> PathBuf {
+        self.0.with_extension("gone")
+    }
+}
+impl Drop for DisposableHelper {
+    fn drop(&mut self) {
+        for path in [self.0.clone(), self.retired()] {
+            if let Err(error) = fs::remove_file(&path)
+                && error.kind() != std::io::ErrorKind::NotFound
+            {
+                eprintln!("limpiar copia del helper: {error}");
+            }
+        }
+    }
+}
+
+#[test]
+fn an_idle_core_publishes_a_dead_writer_without_any_new_snapshot() {
+    /// Sin juego: nunca observa nada; mira lo que leería el anfitrión.
+    struct NoGame<'a> {
+        status: PathBuf,
+        stop: &'a AtomicBool,
+        deadline: Instant,
+        published: bool,
+    }
+    impl Adapter for NoGame<'_> {
+        fn poll(&mut self, _: Duration) -> Result<Option<Observation>, AdapterError> {
+            self.published = fs::read(&self.status)
+                .ok()
+                .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+                .is_some_and(|state| {
+                    state["state"] == "degraded" && state["cause"] == "writer caído"
+                });
+            // El plazo solo corta el caso roto: nadie publica y el bucle seguiría.
+            if self.published || Instant::now() >= self.deadline {
+                self.stop.store(true, Ordering::Relaxed);
+            }
+            Ok(None)
+        }
+    }
+
+    let dir = Directory::new();
+    let copy = DisposableHelper::new();
+    let mut core = Core::new(48);
+    let recording = SeriesRecording::start(&mut core, Some(&dir.0), 48, || Ok(copy.0.clone()));
+    let worker = recording.worker.as_ref().expect("grabación arrancada");
+    wait_for(|| worker.responses() >= 1);
+    // Sin ejecutable no hay relanzamiento posible: el fallo es definitivo.
+    fs::rename(&copy.0, copy.retired()).expect("retirar helper");
+    worker.kill_for_test();
+    let stop = AtomicBool::new(false);
+    let mut no_game = NoGame {
+        status: dir.0.join("recording-status.json"),
+        stop: &stop,
+        deadline: Instant::now() + Duration::from_secs(30),
+        published: false,
+    };
+    let mut snapshots = 0;
+    drive_core_recorded(&mut core, &mut no_game, 1.0, &stop, None, recording, |_| {
+        snapshots += 1;
+        Ok(())
+    })
+    .expect("bucle del núcleo");
+    assert_eq!(snapshots, 0, "sin juego no hay fotos nuevas");
+    assert!(no_game.published, "la caída no se publicó en reposo");
+    assert_eq!(dir.state()["state"], "stopped");
+    assert_eq!(dir.state()["cause"], "writer caído");
 }
 
 #[test]

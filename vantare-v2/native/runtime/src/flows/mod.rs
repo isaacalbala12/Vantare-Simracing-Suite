@@ -25,9 +25,11 @@ pub use journal::{Consumer, Cursor, Delivery, GapReason, Journal, PitEvent, Reco
 pub use series::{MAX_LAP_SAMPLES, Series};
 pub use series_close::{CloseLimits, Closed};
 pub use series_feed::{MAX_QUEUED_CHUNKS, PublicationStatus};
+#[cfg(all(test, windows))]
+pub(crate) use series_feed_tests::photo as series_photo;
 pub use series_session::{SessionEvent, SessionTracker};
 #[cfg(test)]
-pub(crate) use series_worker::stop_tests::{FakeStorage, close_against};
+pub(crate) use series_worker::stop_tests::{FakeStorage, close_against, outage_then_a_good_minute};
 pub use series_worker::{
     MAX_STORAGE_PAGE_CHUNKS, RecordedSeriesSummary, SeriesClose, SeriesReader, SeriesStorageState,
     SeriesWorker,

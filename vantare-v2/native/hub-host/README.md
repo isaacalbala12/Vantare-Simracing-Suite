@@ -57,6 +57,20 @@ la intención pendiente y permite cerrar. En EOF el
 anfitrión aplica un límite de dos segundos para un renderer bloqueado. Una
 entrada en Live cierra el Hub. `hub-ready` solo se publica tras mostrar la ventana.
 
+El código de salida del anfitrión decide qué hace el supervisor:
+
+| Cierre | Salida | Sesión |
+| --- | --- | --- |
+| Reinicio para actualizar, aceptado | 10 | se para para reiniciar |
+| Entrada en Live | 11 | sigue; solo se cierra el Hub |
+| X de la ventana con `Policy.live` | 11 | sigue; solo se cierra el Hub |
+| X sin Live, o EOF del supervisor | 0 | se para |
+
+El 11 se fija al **pedir** el cierre: vale aunque Electron no conteste, salga
+antes de que se lea su respuesta o se rompa el pipe (#2934). Un veto de la X lo
+retira y el EOF del supervisor lo sustituye por 0. La X con la fuente en pausa o
+parada todavía sale con 0; el Hub GPUI salía con 11 (pendiente: #2935).
+
 ## Arranque instalado y confirmación (P6, #2785)
 
 Electron envía `ready` una sola vez, cuando se cumplen tres cosas: la ventana

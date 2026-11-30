@@ -283,6 +283,9 @@ fn peer_process() {
     if mode.starts_with("restart-") {
         restart_peer(&mut pipe, &mode);
     }
+    if mode.starts_with("close-") {
+        close_exit::peer(&mut pipe, &mode);
+    }
     if mode == "valid" {
         let mut reader = frame::Reader::default();
         let hello = loop {
@@ -628,6 +631,9 @@ fn stale_profile_revision_is_a_conflict_even_before_discovery_finishes() {
     ));
     assert_eq!(std::fs::read(&session.launcher).unwrap(), before);
 }
+
+#[path = "close_exit_bridge_tests.rs"]
+mod close_exit;
 
 #[path = "testing_bridge_tests.rs"]
 mod testing;

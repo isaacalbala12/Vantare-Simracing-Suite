@@ -53,6 +53,56 @@ fn every_close_reason_pair_only_advances_and_never_repeats_a_forced_close() {
 }
 
 #[test]
+fn a_stopping_session_or_a_restart_replaces_a_pending_detach() {
+    use protocol::CloseReason::{ControlEof, Live, Restart, Window};
+    let fixture = Fixture::new();
+    let args = Args {
+        controlled: true,
+        pipe: String::new(),
+        data: fixture.0.join("hub"),
+        layout: fixture.0.join("layout.json"),
+        launcher: fixture.0.join("launcher.json"),
+        engineer: fixture.0.join("engineer.json"),
+        recordings: None,
+    };
+    for next in [ControlEof, Restart, Live] {
+        let mut session = fixture.session();
+        session.current.live = true;
+        let mut pipe = Pipe::new(Vec::new());
+        session.request_close(&mut pipe, Window).unwrap();
+        assert_eq!(session.exit_code, 11);
+        session.request_close(&mut pipe, next).unwrap();
+        assert_eq!(
+            session.exit_code,
+            if next == Live { 11 } else { 0 },
+            "{next:?}"
+        );
+    }
+    // The owner's EOF cannot advance past a race close, but it still means "stop".
+    let mut session = fixture.session();
+    let mut pipe = Pipe::new(Vec::new());
+    session.request_close(&mut pipe, Live).unwrap();
+    assert_eq!(session.exit_code, 11);
+    assert!(
+        session
+            .tick(&args, &mut pipe, Instant::now(), || true)
+            .unwrap()
+    );
+    assert_eq!(session.closing.map(|(reason, _)| reason), Some(Live));
+    assert_eq!(session.exit_code, 0);
+}
+
+#[test]
+fn only_a_detaching_close_outlives_a_failed_ending() {
+    let failed = || Err(io::Error::from(io::ErrorKind::BrokenPipe));
+    assert_eq!(session_effects::conclude(11, failed()).unwrap(), 11);
+    for code in [0, 10] {
+        assert!(session_effects::conclude(code, failed()).is_err());
+        assert_eq!(session_effects::conclude(code, Ok(())).unwrap(), code);
+    }
+}
+
+#[test]
 fn production_tick_replaces_window_with_live_and_eof_and_renews_the_two_second_deadline() {
     for reason in [CloseReason::Live, CloseReason::ControlEof] {
         let fixture = Fixture::new();

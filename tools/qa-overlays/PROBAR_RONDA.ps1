@@ -59,7 +59,7 @@ function Start-TandaSampler {param($Root,$Round,$Case)
  $script:events.Add('start:sampler')
  $null=New-Item -ItemType Directory -Path (Join-Path $Round 'muestreo')
  Write-TandaJson @{ready=$true} (Join-Path $Round 'muestreo/CAPTURA-LISTA.json')
- @{round=$Round;closed=$false}
+ @{round=$Round;out=$Round;closed=$false}
 }
 function Test-TandaSamplerFinished {param($Handle) $true}
 function Get-TandaSamplerExitCode {param($Handle) 0}

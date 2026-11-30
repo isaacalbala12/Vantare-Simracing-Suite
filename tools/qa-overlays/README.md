@@ -483,7 +483,28 @@ Antes de arrancar, el trabajador exige exactamente esa ruta, `Highest`,
 una sola acción y argumentos idénticos. El coordinador preautoriza una
 tarea Highest por cada ronda de la medición (en `-SoloCadena`, la del
 primer caso y la de vida), con acción fija `SAMPLER_TANDA.ps1`. Solo
-ejecuta MUESTREAR/PresentMon, nunca Python ni ventanas. Al abortar se
+ejecuta MUESTREAR/PresentMon, nunca Python ni ventanas.
+La tanda en el PC la prepara el servidor por SSH con la sesión elevada de
+`isaac`. Antes de copiar nada borra las tareas del sampler de tandas
+anteriores y aborta si queda cualquier tarea `Vantare*` con `RunLevel
+Highest`. Todas las ACL van por SID (S-1-5-18, S-1-5-32-544, TrustedInstaller
+y el SID del usuario), nunca por nombre de grupo: en el PC el grupo se llama
+«Administradores».
+- `C:/VantareQA` y `tanda-<stamp>`: sin herencia, control total solo de
+  SYSTEM y Administradores, lectura para el usuario. El kit copiado por scp
+  se asigna a Administradores (`icacls /setowner`).
+- `evidence`, `qa-core`, `measurement-qa` y `diagnostico`: escribibles por el
+  trabajador. `salida-elevada` (y su `temp`): solo de administradores; ahí
+  escribe el proceso elevado, y el trabajador lo copia a la evidencia.
+
+El trabajador comprueba esa disposición por SID. Justo antes de cada
+`Start-ScheduledTask` vuelve a comprobar la ACL y el hash del árbol elevado
+frente al manifiesto, que el entorno del usuario no tiene perfiladores del
+CLR y que la tarea es la preautorizada: principal, ajustes, sin disparadores
+ni carpeta de trabajo. `SAMPLER_TANDA.ps1` repite el hash dentro del proceso
+elevado antes de cargar nada. Además usa solo los módulos del sistema y
+pone `TEMP` en `salida-elevada/temp`. Al terminar, el servidor verifica que
+sus tareas ya no están registradas. Al abortar se
 cierran hosts de inmediato y se espera el finally temporizado del sampler
 para que cierre su ETW; si no termina, no se afirma cierre ni se apaga.
 

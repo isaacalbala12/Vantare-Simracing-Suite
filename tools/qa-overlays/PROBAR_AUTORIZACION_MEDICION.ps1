@@ -127,6 +127,14 @@ function Invoke-TandaSsh {param($Target,$Code)
   [IO.File]::WriteAllText((Join-Path $script:pcSimulado 'registry.txt'),$context.registry)
   $script:trace.Add('registro');return ''
  }
+ if($Code -like '*QA_TASK_FOREIGN*'){
+  $null=[scriptblock]::Create($Code)
+  if($script:behavior -eq 'tarea-ajena'){throw 'QA_TASK_FOREIGN: tareas Vantare elevadas ajenas a la tanda: \Vantare1793-antigua'}
+  if($script:behavior -eq 'tarea-huerfana'){throw 'QA_TASK_STALE: siguen registradas tareas del sampler de tandas anteriores'}
+  return '{"tareas_huerfanas_borradas":0}'
+ }
+ if($Code -like '*QA_LAYOUT*'){$null=[scriptblock]::Create($Code);return ''}
+ if($Code -like '*Unregister-ScheduledTask*' -and $script:behavior -eq 'tarea-persistente'){$script:trace.Add('retirar-fallido');throw 'QA_TASK_CLEANUP: la tarea propia sigue registrada'}
  if($Code -like '*Unregister-ScheduledTask*'){$script:trace.Add('retirar');return ''}
  if($Code -like '*Register-ScheduledTask*' -and $Code -like '*-sampler-*'){
   # Tarea elevada: ruta canónica resuelta en el PC, nunca el pwsh que resuelve PATH (alias de WindowsApps).
@@ -148,7 +156,7 @@ function Invoke-TandaSsh {param($Target,$Code)
   Set-Content -LiteralPath (Join-Path $profile 'binding.dpapi') 'perfil QA simulado'
   $script:remoteEvidence=Join-Path $scratch ([guid]::NewGuid().ToString('N'))
   $null=New-Item -ItemType Directory $remoteEvidence
-  $complete=$script:behavior -in @('valid','bad-copy','active-worker','worker-finishing','cleanup-down','cadena-incompleta','limpieza-cadena-falla')
+  $complete=$script:behavior -in @('valid','bad-copy','active-worker','worker-finishing','cleanup-down','cadena-incompleta','limpieza-cadena-falla','tarea-persistente')
   if($script:SoloCadena -ne ($Code -like '*-SoloCadena*')){throw 'El modo cadena no llegó igual al trabajador'}
   $state=@{scope=if($script:SoloCadena){'measurement-qa-cadena'}else{'measurement-qa'};source_sha=$manifest.source_sha;completed_without_error=$complete;
    status=if($complete){'complete'}else{'aborted'};captures=@();measurements=if($complete -and -not $script:SoloCadena){@($manifest.measurements|ForEach-Object {@{id=$_.id;status='complete'}})}else{@()}}
@@ -233,6 +241,19 @@ foreach($case in 'valid','bad-fingerprint','bad-sign','bad-install','missing-bin
 }
 }
 $script:SinApagado=$false
+# Tareas: una Vantare elevada ajena o una huérfana que no se deja borrar abortan ANTES de copiar nada; una tarea propia
+# que no se retira tras la tanda es un fallo, nunca un «completado».
+foreach($case in 'tarea-ajena','tarea-huerfana','tarea-persistente'){
+ $script:behavior=$case;$script:trace.Clear()
+ $script:DestinoServidor=Join-Path $scratch "tareas-$case"
+ $null=New-Item -ItemType Directory $DestinoServidor
+ $failure=$null;try{$null=Invoke-TandaServer $scratch $context}catch{$failure=$_.Exception.Message}
+ if($case -eq 'tarea-persistente'){
+  if($failure -cnotlike 'QA_TASK_CLEANUP*' -or -not $script:trace.Contains('retirar-fallido')){throw "Tarea propia persistente aceptada: $failure / $($script:trace -join ',')"}
+  Clear-TandaMeasurementFiles $scratch
+ }elseif($failure -cnotlike 'QA_TASK_*' -or $script:trace.Count){throw "La guarda de tareas no abortó antes de copiar ($case): $failure / $($script:trace -join ',')"}
+}
+$script:behavior='valid'
 # Trabajador vacío: toda la cadena hasta antes de medir, cero rondas, nunca ACK ni apagado.
 $script:SoloCadena=$true
 # En cadena se registran DOS tareas elevadas: la del primer caso real (solo se comprueba) y la de vida.

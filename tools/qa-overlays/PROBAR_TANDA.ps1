@@ -240,6 +240,8 @@ function Invoke-TandaSsh {param($Target,$Code)
   $script:transfer.Add('interactive-finish');return ''
  }
  if($Code -like '*apagado.json*'){return '{"accepted":true}'}
+ if($Code -like '*QA_TASK_FOREIGN*'){$null=[scriptblock]::Create($Code);return '{"tareas_huerfanas_borradas":0}'}
+ if($Code -like '*QA_LAYOUT*'){$null=[scriptblock]::Create($Code);return ''}
  if($Code -like '*Unregister-ScheduledTask*'){$script:transfer.Add('unregister');return ''}
  if($Code -like '*Register-ScheduledTask*'){
   if($Code -like '*SAMPLER_TANDA.ps1*'){if($Code -notlike '*RunLevel Highest*' -or $Code -notlike "*`$exe='C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'*" -or $Code -like '*Get-Command pwsh*'){throw 'Sampler no elevado o sin ruta canónica'};$script:transfer.Add('register-sampler')}

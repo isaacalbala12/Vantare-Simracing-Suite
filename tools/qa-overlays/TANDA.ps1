@@ -324,7 +324,7 @@ public static class TandaIdle {
  }
  Assert-TandaUnattended
  $principal=[Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
- if($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)){throw 'Capturas/lifecycle/hosts requieren token limitado; elevar solo el sampler preautorizado'}
+ if($principal.IsInRole([Security.Principal.SecurityIdentifier]'S-1-5-32-544')){throw 'Capturas/lifecycle/hosts requieren token limitado; elevar solo el sampler preautorizado'}
 }
 function Assert-TandaUnattended {
  Assert-TandaWindow $NoAntesUtc $LimiteUtc
@@ -585,7 +585,7 @@ function Invoke-TandaMeasurement([string]$Root,[string]$Output,$Case,[hashtable]
   $rootInfo=Join-Path $round 'root-info.json'
   if($Case.state -eq 'replay'){
    $sampler=Start-TandaSampler $Root $round $Case
-   $ready=Join-Path $round 'muestreo/CAPTURA-LISTA.json'
+   $ready=Join-Path $sampler.out 'muestreo/CAPTURA-LISTA.json'
    $deadline=[DateTime]::UtcNow.AddSeconds(20)
    while(-not(Test-Path -LiteralPath $ready)){
     Assert-TandaUnattended
@@ -620,7 +620,7 @@ function Invoke-TandaMeasurement([string]$Root,[string]$Output,$Case,[hashtable]
   Write-TandaJson $identity (Join-Path $round 'identidad.json')
   if($Case.state -eq 'waiting'){
    $sampler=Start-TandaSampler $Root $round $Case
-   $ready=Join-Path $round 'muestreo/CAPTURA-LISTA.json'
+   $ready=Join-Path $sampler.out 'muestreo/CAPTURA-LISTA.json'
    $deadline=[DateTime]::UtcNow.AddSeconds(20)
    while(-not(Test-Path -LiteralPath $ready)){
     Assert-TandaUnattended
@@ -661,6 +661,8 @@ function Invoke-TandaMeasurement([string]$Root,[string]$Output,$Case,[hashtable]
    }
    # No omitir el cierre del sampler porque haya fallado el cierre de un host.
    try {Close-TandaSampler $sampler} catch {$cleanupErrors.Add($_.Exception.Message)}
+   # La salida del proceso elevado se copia a la evidencia, también tras un aborto, para el análisis y el diagnóstico.
+   try {Copy-TandaSamplerOutput $sampler} catch {$cleanupErrors.Add($_.Exception.Message)}
    try {Remove-TandaQaRoundProfile $coreProfile $profileBase} catch {$cleanupErrors.Add($_.Exception.Message)}
   } finally {
    $profileAfter=@(Get-TandaProfileSnapshot $profileRoots)
@@ -744,7 +746,7 @@ function ConvertTo-TandaWorkerFailure($ErrorRecord){
 function Write-TandaWorkerFailure([string]$Root,$ErrorRecord){
  $session=[IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($Root)).Replace('\','/')
  if($session -cnotmatch '\AC:/VantareQA/tanda-\d{8}T\d{6}Z\z'){return}
- try{Write-TandaJson (ConvertTo-TandaWorkerFailure $ErrorRecord) (Join-Path $session 'trabajador-error.json')}
+ try{Write-TandaJson (ConvertTo-TandaWorkerFailure $ErrorRecord) (Join-Path $session 'diagnostico/trabajador-error.json')}
  catch{Write-Warning "No se pudo guardar el error del trabajador: $($_.Exception.Message)"}
 }
 function Invoke-TandaLifecycle([string]$Root,[string]$Output){
@@ -788,8 +790,9 @@ function Invoke-TandaWorker([string]$Root,[string]$Output,[hashtable]$License){
  Assert-TandaSession $Sesion $Usuario
  $manifest=Assert-TandaInputs $Root
  Assert-TandaPython $PythonExe
- if(Test-Path -LiteralPath $Output){throw 'Salida ya existe'}
- $null=New-Item -ItemType Directory -Path $Output
+ if(Test-Path -LiteralPath $Output){
+  if(@(Get-ChildItem -LiteralPath $Output -Force).Count){throw 'Salida ya existe y no está vacía'}
+ }else{$null=New-Item -ItemType Directory -Path $Output}
  foreach($dir in @('logs','gpui','rune','diff','perf','pares','texto')){$null=New-Item -ItemType Directory -Path (Join-Path $Output $dir)}
  Copy-Item -LiteralPath (Join-Path $Root 'manifiesto.json') -Destination (Join-Path $Output 'manifiesto-usado.json')
  $captureEnvironment=@{}
@@ -869,6 +872,59 @@ function Invoke-TandaSsh([string]$Target,[string]$Code){
  }finally{Remove-Item -LiteralPath $stderr -Force -ErrorAction SilentlyContinue}
  $result -join "`n"
 }
+# Al inicio: borra las tareas del sampler de tandas anteriores, verifica su ausencia y aborta si queda CUALQUIER
+# tarea Vantare* elevada (Highest) ajena a esta tanda (p. ej. las Vantare1793-* de octubre).
+function New-TandaTaskGuardCode {
+@'
+$ErrorActionPreference='Stop'
+$stale=@(Get-ScheduledTask|Where-Object {$_.TaskName -match '^Vantare-tanda-\d{8}T\d{6}Z-sampler-[a-z0-9-]+$'})
+foreach($t in $stale){Unregister-ScheduledTask -TaskName $t.TaskName -TaskPath $t.TaskPath -Confirm:$false}
+if(@(Get-ScheduledTask|Where-Object {$_.TaskName -match '^Vantare-tanda-\d{8}T\d{6}Z-sampler-'}).Count){throw 'QA_TASK_STALE: siguen registradas tareas del sampler de tandas anteriores'}
+$foreign=@(Get-ScheduledTask|Where-Object {$_.TaskName -like 'Vantare*' -and [string]$_.Principal.RunLevel -eq 'Highest'})
+if($foreign.Count){throw ('QA_TASK_FOREIGN: tareas Vantare elevadas ajenas a la tanda: '+(($foreign|ForEach-Object {$_.TaskPath+$_.TaskName}) -join ', '))}
+@{tareas_huerfanas_borradas=$stale.Count}|ConvertTo-Json -Compress
+'@
+}
+# Disposición de la tanda, creada por la sesión SSH ya elevada de isaac (hecho comprobado por la raíz): C:/VantareQA y
+# la tanda sin herencia, control total solo SYSTEM/Administradores (por SID) y lectura para el usuario; evidencia,
+# qa-core, measurement-qa y diagnostico con modificación para el usuario; salida-elevada (y su temp) solo administradores.
+function New-TandaRemoteLayoutCode([string]$Remote){
+ if($Remote -cnotmatch '\AC:/VantareQA/tanda-\d{8}T\d{6}Z\z'){throw 'QA_LAYOUT: ruta de tanda no autorizada'}
+ @"
+`$ErrorActionPreference='Stop'
+`$identity=[Security.Principal.WindowsIdentity]::GetCurrent()
+if(-not ([Security.Principal.WindowsPrincipal]`$identity).IsInRole([Security.Principal.SecurityIdentifier]'S-1-5-32-544')){throw 'QA_LAYOUT: la sesión SSH no tiene el token de Administradores'}
+`$user=`$identity.User.Value
+function Set-TandaSddl([string]`$Path,[string]`$Sddl){`$acl=Get-Acl -LiteralPath `$Path;`$acl.SetSecurityDescriptorSddlForm(`$Sddl);Set-Acl -LiteralPath `$Path -AclObject `$acl}
+`$qa='C:/VantareQA'
+if(-not (Test-Path -LiteralPath `$qa)){`$null=New-Item -ItemType Directory -Path `$qa}
+if((Get-Item -LiteralPath `$qa -Force).Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'QA_LAYOUT: C:/VantareQA es un enlace'}
+Set-TandaSddl `$qa 'O:BAG:SYD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;AU)'
+if(Test-Path -LiteralPath '$Remote'){throw 'Ruta ya existe'}
+`$null=New-Item -ItemType Directory -Path '$Remote'
+Set-TandaSddl '$Remote' "O:BAG:SYD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;`$user)"
+foreach(`$name in 'salida-elevada','salida-elevada/temp'){
+ `$path='$Remote/'+`$name
+ `$null=New-Item -ItemType Directory -Path `$path
+ Set-TandaSddl `$path "O:BAG:SYD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;`$user)"
+}
+foreach(`$name in 'evidence','qa-core','measurement-qa','diagnostico'){
+ `$path='$Remote/'+`$name
+ `$null=New-Item -ItemType Directory -Path `$path
+ Set-TandaSddl `$path "O:BAG:SYD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1301bf;;;`$user)"
+}
+"@
+}
+# Tras copiar el kit por scp: propietario Administradores (por SID) en todo el árbol. Un propietario usuario podría
+# cambiar la DACL desde un proceso medio aunque no tenga ACE de escritura.
+function New-TandaSealKitCode([string]$Remote){
+ if($Remote -cnotmatch '\AC:/VantareQA/tanda-\d{8}T\d{6}Z\z'){throw 'QA_LAYOUT: ruta de tanda no autorizada'}
+ @"
+`$ErrorActionPreference='Stop'
+`$null=& icacls.exe '$($Remote.Replace('/','\'))\kit' /setowner '*S-1-5-32-544' /T /C /Q
+if(`$LASTEXITCODE){throw 'QA_LAYOUT: no se pudo asignar el kit a Administradores'}
+"@
+}
 function New-TandaRemoteMeasurement([string]$Root,[string]$Remote,$Measurement){
  $cli="$Remote/kit/bin/vantare-qa-license.exe"
  $qa=$Measurement.license
@@ -878,7 +934,7 @@ function New-TandaRemoteMeasurement([string]$Root,[string]$Remote,$Measurement){
  Assert-TandaApprovedRegistry $Measurement.registry $qa.key_id
  $credential=New-TandaSignedCredential (Join-Path $Root 'bin/vantare-qa-license.exe') $fingerprint $qa.key_id $qa.cli_sha256
  try{
-  $null=Invoke-TandaSsh $Pc ('$ErrorActionPreference="Stop"; New-Item -ItemType Directory -Path "{0}" | Out-Null; [IO.File]::WriteAllText("{0}/registry.txt","{1}")' -f $session,$Measurement.registry)
+  $null=Invoke-TandaSsh $Pc ('$ErrorActionPreference="Stop"; if(@(Get-ChildItem -LiteralPath "{0}" -Force).Count){{throw "QA_SESSION: measurement-qa no está vacía"}}; [IO.File]::WriteAllText("{0}/registry.txt","{1}")' -f $session,$Measurement.registry)
   & scp -q -o BatchMode=yes -o ConnectTimeout=15 -o StrictHostKeyChecking=yes $credential "$($Pc):$session/credential.json"
   if($LASTEXITCODE){throw 'QA_TRANSFER_FAILED: copia de credencial'}
   & scp -q -o BatchMode=yes -o ConnectTimeout=15 -o StrictHostKeyChecking=yes $CorpusQA "$($Pc):$session/corpus.tar.gz"
@@ -893,6 +949,8 @@ function Read-TandaWorkerLicense([string]$Root){
   throw 'QA_MEASUREMENT_LICENSE_MISSING: rutas de trabajador fuera de QA'
  }
  Assert-TandaLicensePath $absolute
+ # Tanda y árbol elevado solo de administradores; evidencia y sesiones escribibles por el trabajador (por SID).
+ Assert-TandaWorkspace $Root $Salida
  $manifest=Assert-TandaInputs $Root
  Assert-TandaMeasurementPreset $manifest
  $session=Join-Path (Split-Path $Root -Parent) 'measurement-qa'
@@ -975,7 +1033,7 @@ function Write-TandaServerAbort($ErrorRecord,[string]$Destination,[string]$Remot
  $probe=@'
 $ErrorActionPreference='Stop';$r=[ordered]@{{}}
 try{{$t=Get-ScheduledTask -TaskName '{0}';$i=Get-ScheduledTaskInfo -TaskName '{0}';$r.task_info=@{{state=[string]$t.State;last_result=$i.LastTaskResult;last_run_utc=$i.LastRunTime.ToUniversalTime().ToString('o')}}}}catch{{$r.task_info_error=$_.Exception.Message}}
-try{{$f='{1}/trabajador-error.json';if(Test-Path -LiteralPath $f){{$r.worker=Get-Content -LiteralPath $f -Raw|ConvertFrom-Json}}}}catch{{$r.worker_error=$_.Exception.Message}}
+try{{$f='{1}/diagnostico/trabajador-error.json';if(Test-Path -LiteralPath $f){{$r.worker=Get-Content -LiteralPath $f -Raw|ConvertFrom-Json}}}}catch{{$r.worker_error=$_.Exception.Message}}
 try{{if(Test-Path -LiteralPath '{1}'){{$r.remote_entries=@(Get-ChildItem -LiteralPath '{1}' -Name)}}}}catch{{$r.remote_entries_error=$_.Exception.Message}}
 $r|ConvertTo-Json -Depth 5 -Compress
 '@ -f $Task,$Remote
@@ -1007,7 +1065,9 @@ function Invoke-TandaServer([string]$Root,[hashtable]$Measurement){
  $remote="C:/VantareQA/tanda-$stamp"
  $destination=Join-Path $DestinoServidor "tanda-pc-$stamp-$($manifest.source_sha.Substring(0,9))"
  if(Test-Path -LiteralPath $destination){throw 'Destino de evidencia ya existe'}
- $null=Invoke-TandaSsh $Pc "`$ErrorActionPreference='Stop';`$qa=Get-Item -LiteralPath 'C:/VantareQA' -Force;if(-not `$qa.PSIsContainer -or (`$qa.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Raíz QA no verificable'};if(Test-Path -LiteralPath '$remote'){throw 'Ruta ya existe'};New-Item -ItemType Directory '$remote'|Out-Null"
+ # Antes de copiar nada: tareas huérfanas fuera y ninguna tarea Vantare elevada ajena; después, la disposición por SID.
+ $null=Invoke-TandaSsh $Pc (New-TandaTaskGuardCode)
+ $null=Invoke-TandaSsh $Pc (New-TandaRemoteLayoutCode $remote)
  $task="Vantare-tanda-$stamp"
  $start=$NoAntesUtc;$end=$LimiteUtc
  $action="-NoProfile -WindowStyle Hidden -File $remote/kit/TANDA.ps1 -Modo Trabajador -Kit $remote/kit -Salida $remote/evidence -Sesion $Sesion -Usuario isaac -NoAntesUtc $start -LimiteUtc $end -SamplerTaskPrefix $task -PythonExe `"$PythonExe`""
@@ -1021,6 +1081,7 @@ function Invoke-TandaServer([string]$Root,[hashtable]$Measurement){
   Assert-TandaCitaContinues
   & scp -q -o BatchMode=yes -o ConnectTimeout=15 -o StrictHostKeyChecking=yes -r $Root "${Pc}:$remote/kit"
   if($LASTEXITCODE){throw 'Copia del kit falló; no apagar'}
+  $null=Invoke-TandaSsh $Pc (New-TandaSealKitCode $remote)
   $serverSteps.kit_copiado='ok'
   if($Measurement){
    $null=Assert-TandaMeasurementDeadline $MedicionAutorizadaHasta ([DateTimeOffset]::UtcNow)
@@ -1126,7 +1187,7 @@ function Invoke-TandaServer([string]$Root,[hashtable]$Measurement){
    catch{Write-Warning "Limpieza de medición aplazada: $($_.Exception.Message)"}
   }
   foreach($name in $registered){
-   try{$null=Invoke-TandaSsh $Pc "Unregister-ScheduledTask -TaskName '$name' -Confirm:`$false -ErrorAction SilentlyContinue"}
+   try{$null=Invoke-TandaSsh $Pc "`$ErrorActionPreference='Stop';if(Get-ScheduledTask -TaskName '$name' -ErrorAction SilentlyContinue){Unregister-ScheduledTask -TaskName '$name' -Confirm:`$false};if(Get-ScheduledTask -TaskName '$name' -ErrorAction SilentlyContinue){throw 'QA_TASK_CLEANUP: la tarea propia sigue registrada'}"}
    catch{if(-not $failed){throw};Write-Warning "No se pudo retirar la tarea propia: $($_.Exception.Message)"}
   }
   if($Measurement -and -not $licenseCleaned){

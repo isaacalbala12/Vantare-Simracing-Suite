@@ -425,6 +425,59 @@ fn recover_against(
     }
 }
 
+/// Storage cae en el primer bloque, vuelve y escribe bien durante más de un
+/// minuto de reloj inyectado. `observe` recibe lo que vería el Core en cada
+/// lectura del reloj. Devuelve los relanzamientos, los intentos aún gastados y
+/// lo que vería el Core al final.
+pub(crate) fn outage_then_a_good_minute(mut observe: impl FnMut(bool)) -> (u64, u32, bool) {
+    const STEP: Duration = Duration::from_secs(61);
+    let (sender, receiver) = mpsc::channel();
+    for index in 1..=3 {
+        let mut chunk = pending_chunk();
+        chunk.index = index;
+        chunk.lost_before = 0;
+        for _ in 1..index {
+            chunk.offset += 1;
+            chunk.block.samples[0].sequence += 1;
+        }
+        sender.send(chunk).unwrap();
+    }
+    drop(sender); // Sin más bloques el pump sale solo.
+    let (_finish, control) = mpsc::channel();
+    let (_events, events) = mpsc::sync_channel(SESSION_QUEUE);
+    let mut sessions = SessionPump::new(events, Arc::new(SessionDelivery::default()));
+    let latest = ArcSwap::from_pointee(RecordedSeriesSummary::default());
+    let answers = "[\"ready\",0,false,0]\n[\"ack\",1]\n[\"ack\",2]\n[\"ack\",3]\n";
+    let mut script = Script {
+        replacements: [storage(answers, None)].into(),
+        ..Script::default()
+    };
+    let mut pipe = fake_pipe(storage("", None));
+    let time = Instant::now();
+    let mut elapsed = Duration::ZERO;
+    let mut pump = Pump::new(&receiver, &control, &latest, &mut sessions, time).unwrap();
+    let health = StorageHealth::default();
+    let end = pump.run(
+        &mut pipe,
+        &mut script,
+        &health,
+        || {
+            observe(health.interrupted());
+            elapsed += STEP;
+            time + elapsed
+        },
+        &mut Vec::new(),
+    );
+    assert_eq!(end.unwrap_err().kind(), io::ErrorKind::Interrupted);
+    assert_eq!(latest.load().watermark, 3, "tres bloques confirmados");
+    assert!(!health.down.load(Ordering::Acquire));
+    (
+        health.relaunches.load(Ordering::Acquire),
+        pump.policy.attempts,
+        health.interrupted(),
+    )
+}
+
 #[test]
 fn a_committed_append_without_ack_is_replayed_once_with_no_paging() {
     let mut first = pending_chunk();

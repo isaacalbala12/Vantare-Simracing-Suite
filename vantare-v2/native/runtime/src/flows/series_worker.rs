@@ -531,6 +531,11 @@ impl SeriesWorker {
         self.health.down.load(Ordering::Acquire)
     }
 
+    /// Storage se ha caído alguna vez en esta grabación, siga caído o no.
+    pub fn interrupted(&self) -> bool {
+        self.health.interrupted()
+    }
+
     /// Respuestas completas de storage hasta ahora (también tras recrear el
     /// proceso al crear la base): el progreso que mira `close` (#2871).
     pub fn responses(&self) -> u64 {
@@ -694,6 +699,15 @@ impl Relaunch {
 struct StorageHealth {
     relaunches: AtomicU64,
     down: AtomicBool,
+}
+
+impl StorageHealth {
+    /// Nunca vuelve a `false`: los relanzamientos se acumulan en la grabación
+    /// (el contador de intentos de `Relaunch` es otro y sí se reinicia).
+    fn interrupted(&self) -> bool {
+        // `down` primero: quien lo lee ya en `false` ve el relanzamiento contado.
+        self.down.load(Ordering::Acquire) || self.relaunches.load(Ordering::Acquire) > 0
+    }
 }
 
 trait PumpStorage<W, R> {

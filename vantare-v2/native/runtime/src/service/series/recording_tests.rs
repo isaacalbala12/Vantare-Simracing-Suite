@@ -180,7 +180,10 @@ fn idle_storage_is_relaunched_and_finishes_on_the_same_database() {
     assert!(!worker.failed());
     assert!(worker.responses() >= 2);
     assert_eq!(worker.watermark(), 0);
+    // El Core mira cuando storage ya ha vuelto: aun así la grabación lo dice.
     recording.check(&core);
+    wait_for(|| dir.state()["state"] == "degraded");
+    assert!(dir.state()["cause"].is_null());
     let closing = Instant::now();
     recording.finish(&mut core);
     let closed = closing.elapsed();

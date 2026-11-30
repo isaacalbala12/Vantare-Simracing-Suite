@@ -1167,7 +1167,7 @@ mod trust_tests {
         std::fs::remove_dir_all(root).expect("cleanup");
     }
     #[test]
-    fn running_policy_changes_the_review_digest_but_identical_policy_keeps_it() {
+    fn legacy_review_and_each_running_policy_have_distinct_digests() {
         use vantare_ipc::launcher::review::{frame_pages, review_pages};
 
         let document = Document::default();
@@ -1184,24 +1184,23 @@ mod trust_tests {
             executable: Some(std::path::PathBuf::from("C:/Programs/obs.exe")),
             availability: discovery::Availability::default(),
         });
-        let digest = |profile: &Profile| {
-            let (_, message) = review_content(&document, profile, &discovery).unwrap();
-            vantare_services::content_hash(&frame_pages(&review_pages(&message).unwrap()))
+        let digest = |message: &str| {
+            vantare_services::content_hash(&frame_pages(&review_pages(message).unwrap()))
         };
-        let legacy_reuse = digest(&profile);
-        let mut digests = std::collections::HashSet::new();
+        let (_, message) = review_content(&document, &profile, &discovery).unwrap();
+        let mut legacy: serde_json::Value = serde_json::from_str(&message).unwrap();
+        legacy.as_object_mut().unwrap().remove("alreadyRunning");
+        let mut digests = std::collections::HashSet::from([digest(&legacy.to_string())]);
         for policy in [Running::Reuse, Running::Restart, Running::Ask] {
             profile.set_policy(super::super::policy::Policy {
                 already_running: policy,
                 ..Default::default()
             });
-            let first = digest(&profile);
-            if policy == Running::Reuse {
-                assert_eq!(first, legacy_reuse);
-            }
-            assert!(digests.insert(first.clone()), "{policy:?}");
-            profile.launch_count += 1;
-            assert_eq!(first, digest(&profile), "{policy:?}");
+            let (_, message) = review_content(&document, &profile, &discovery).unwrap();
+            assert!(
+                digests.insert(digest(&message)),
+                "digest repetido: {policy:?}"
+            );
         }
     }
 

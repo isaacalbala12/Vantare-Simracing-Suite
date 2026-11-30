@@ -441,6 +441,10 @@ mod tests {
     ) -> (Status, bool, Option<serde_json::Value>) {
         let directory =
             std::env::temp_dir().join(format!("series-stop-{name}-{}", std::process::id()));
+        // Un resto de otra ejecución con el mismo PID falsearía lo publicado.
+        if directory.exists() {
+            std::fs::remove_dir_all(&directory).unwrap();
+        }
         std::fs::create_dir_all(&directory).unwrap();
         let mut status = Status::new(&directory, 1, prune::PruneReport::default());
         // Lo anotado antes de cerrar: todavía sin ningún ACK.
@@ -461,15 +465,20 @@ mod tests {
     }
 
     #[test]
-    fn storage_gone_before_stop_publishes_a_finished_recording_without_cause() {
-        // #2884, caso B: salga limpio o con error, `finished` ya estaba en disco.
-        for (name, exits_with_error) in [("exit-ok", false), ("exit-error", true)] {
+    fn a_valid_finished_publishes_a_finished_recording_without_cause() {
+        // Cierre sano y #2884, caso B (se va antes de `stop`, salga limpio o
+        // con error): `finished` ya estaba en disco.
+        for (name, dies_on, exits_with_error) in [
+            ("healthy", None, false),
+            ("exit-ok", Some("stop"), false),
+            ("exit-error", Some("stop"), true),
+        ] {
             let (status, written, published) = close_with_fake_storage(
                 name,
                 crate::flows::FakeStorage {
                     // ACK 2 y `finished` 3: se ve de dónde sale cada número.
                     answers: concat!(r#"["ack",2]"#, "\n", r#"["finished",3,true,4]"#, "\n"),
-                    dies_on: Some("stop"),
+                    dies_on,
                     exits_with_error,
                 },
             );
@@ -493,7 +502,7 @@ mod tests {
             ("no-answer", concat!(r#"["ack",2]"#, "\n"), "stop"),
             (
                 "not-finished",
-                concat!(r#"["ack",2]"#, "\n", r#"["finished",3,false,3]"#, "\n"),
+                concat!(r#"["ack",2]"#, "\n", r#"["finished",3,false,4]"#, "\n"),
                 "stop",
             ),
         ] {
@@ -510,6 +519,36 @@ mod tests {
             assert!(published.is_none(), "{name}");
             assert_eq!(status.cause, Some("writer caído"), "{name}");
             assert_eq!(status.durable_watermark.as_deref(), Some("2"), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_finished_that_contradicts_the_close_is_a_dead_writer() {
+        // #2905: aunque storage siga sano y salga bien.
+        for (name, answers) in [
+            (
+                "behind-ack",
+                concat!(r#"["ack",2]"#, "\n", r#"["finished",1,true,4]"#, "\n"),
+            ),
+            (
+                "other-attempts",
+                concat!(r#"["ack",2]"#, "\n", r#"["finished",3,true,5]"#, "\n"),
+            ),
+        ] {
+            let (status, written, published) = close_with_fake_storage(
+                name,
+                crate::flows::FakeStorage {
+                    answers,
+                    dies_on: None,
+                    exits_with_error: false,
+                },
+            );
+            assert!(!written, "{name}");
+            assert!(published.is_none(), "{name}");
+            assert_eq!(status.cause, Some("writer caído"), "{name}");
+            // El último ACK y lo anotado antes de cerrar; nada de `finished`.
+            assert_eq!(status.durable_watermark.as_deref(), Some("2"), "{name}");
+            assert_eq!(status.attempted.as_deref(), Some("3"), "{name}");
         }
     }
 

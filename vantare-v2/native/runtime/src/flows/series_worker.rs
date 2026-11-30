@@ -618,6 +618,11 @@ fn pump(
                 }
                 pipe.send(&json!(["finish", attempted]))?;
                 let state = pipe.state("finished")?;
+                // #2905: lo confirmado no puede quedar por detrás del último ACK
+                // ni hablar de otros intentos que los pedidos.
+                if state.watermark < watermark || state.attempted != attempted {
+                    return Err(invalid("finished contradice lo confirmado o lo pedido"));
+                }
                 // `finished` ya está en disco (storage guarda antes de
                 // responder) y `stop` no guarda nada: si storage salió sin
                 // recibirlo, la grabación está terminada y solo se anota (#2884).

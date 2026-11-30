@@ -16,6 +16,9 @@ pub(crate) struct FakeStorage {
 /// Causa que da la tubería rota del falso.
 const BROKEN: &str = "tubería rota por el storage falso";
 
+/// Intentos que pide el Core al cerrar.
+const REQUESTED: u64 = 4;
+
 /// Un bloque pendiente confirmado hasta 2 y `finished` en 3: valores distintos
 /// para ver de dónde sale cada número.
 const FINISHED: &str = concat!(r#"["ack",2]"#, "\n", r#"["finished",3,true,4]"#, "\n");
@@ -65,7 +68,7 @@ fn pump_against(storage: FakeStorage) -> Pumped {
     let (chunks, receiver) = mpsc::channel();
     chunks.send(pending_chunk()).expect("bloque pendiente");
     let (finish, control) = mpsc::channel();
-    finish.send(Some(3)).expect("pedir cierre");
+    finish.send(Some(REQUESTED)).expect("pedir cierre");
     let (_events, event_receiver) = mpsc::sync_channel(1);
     let mut sessions = SessionPump {
         receiver: event_receiver,
@@ -175,7 +178,7 @@ fn a_stop_that_cannot_be_sent_after_finished_is_only_logged() {
             attempted: 4,
         }
     );
-    assert!(pumped.received.ends_with("[\"finish\",3]\n"));
+    assert!(pumped.received.ends_with("[\"finish\",4]\n"));
     // Una sola línea, con la causa.
     assert_eq!(pumped.log.lines().count(), 1, "{}", pumped.log);
     assert!(pumped.log.contains(BROKEN), "{}", pumped.log);
@@ -186,7 +189,7 @@ fn a_healthy_storage_still_receives_stop_and_nothing_is_logged() {
     let pumped = pump_against(storage(FINISHED, None));
     assert_eq!(pumped.outcome.expect("cierre sano").watermark, 3);
     assert!(
-        pumped.received.ends_with("[\"finish\",3]\n[\"stop\"]\n"),
+        pumped.received.ends_with("[\"finish\",4]\n[\"stop\"]\n"),
         "{}",
         pumped.received
     );
@@ -214,7 +217,7 @@ fn an_unreadable_finished_never_becomes_complete() {
         concat!(r#"["ack",2]"#, "\n", r#"["status",3,true,4]"#, "\n"),
         concat!(r#"["ack",2]"#, "\n", r#"["finished",3,true]"#, "\n"),
         concat!(r#"["ack",2]"#, "\n", r#"["finished","3",true,4]"#, "\n"),
-        concat!(r#"["ack",2]"#, "\n", r#"["finished",3,true,2]"#, "\n"),
+        concat!(r#"["ack",2]"#, "\n", r#"["finished",5,true,4]"#, "\n"),
         concat!(r#"["ack",2]"#, "\n", "basura\n"),
     ] {
         let pumped = pump_against(storage(answers, Some("stop")));
@@ -226,9 +229,47 @@ fn an_unreadable_finished_never_becomes_complete() {
 
 #[test]
 fn a_finished_answer_that_says_not_finished_keeps_the_stop_error() {
-    let answers = concat!(r#"["ack",2]"#, "\n", r#"["finished",3,false,3]"#, "\n");
+    let answers = concat!(r#"["ack",2]"#, "\n", r#"["finished",3,false,4]"#, "\n");
     let pumped = pump_against(storage(answers, Some("stop")));
     let error = pumped.outcome.expect_err("finished=false no confirma nada");
     assert_eq!(error.kind(), io::ErrorKind::BrokenPipe);
     assert!(pumped.log.is_empty(), "{}", pumped.log);
+}
+
+#[test]
+fn a_finished_behind_the_last_ack_or_for_other_attempts_is_not_confirmed() {
+    // #2905: ACK 2 y cierre pedido con 4 intentos.
+    for answers in [
+        // Watermark anterior al último ACK.
+        concat!(r#"["ack",2]"#, "\n", r#"["finished",1,true,4]"#, "\n"),
+        // Menos y más intentos de los pedidos.
+        concat!(r#"["ack",2]"#, "\n", r#"["finished",3,true,3]"#, "\n"),
+        concat!(r#"["ack",2]"#, "\n", r#"["finished",3,true,5]"#, "\n"),
+    ] {
+        // Con storage sano y con el que se va antes de `stop`.
+        for dies_on in [None, Some("stop")] {
+            let pumped = pump_against(storage(answers, dies_on));
+            let error = pumped.outcome.expect_err(answers);
+            assert_eq!(error.kind(), io::ErrorKind::InvalidData, "{answers}");
+            assert!(pumped.log.is_empty(), "{answers}: {}", pumped.log);
+            assert_eq!(pumped.analysis.watermark, 2, "{answers}");
+        }
+    }
+}
+
+#[test]
+fn a_finished_exactly_at_the_last_ack_is_confirmed() {
+    let answers = concat!(r#"["ack",2]"#, "\n", r#"["finished",2,true,4]"#, "\n");
+    for dies_on in [None, Some("stop")] {
+        let pumped = pump_against(storage(answers, dies_on));
+        assert_eq!(
+            pumped.outcome.expect("igual al último ACK"),
+            SeriesStorageState {
+                watermark: 2,
+                finished: true,
+                attempted: 4,
+            },
+            "{dies_on:?}"
+        );
+    }
 }

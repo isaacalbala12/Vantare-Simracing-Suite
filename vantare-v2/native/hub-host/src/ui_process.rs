@@ -365,7 +365,7 @@ pub fn run(args: &Args) -> io::Result<u8> {
     let mut listener = Listener::new(&name, Arc::clone(&stop), Duration::from_millis(100))?;
     let pipe = listener.instance()?;
     let (mut child, ui) = spawn_ui(args, &executable, &name, &token)?;
-    let Some((mut pipe, mut reader)) = accept_ui(
+    let Some((mut pipe, reader)) = accept_ui(
         args,
         &mut child,
         &ui,
@@ -385,7 +385,7 @@ pub fn run(args: &Args) -> io::Result<u8> {
     let settings = Settings::load(args);
     #[cfg(feature = "qa-e2e")]
     qa_phase(args, "settings-loaded")?;
-    let mut session = Session::new(
+    let session = Session::new(
         args,
         core,
         settings,
@@ -397,14 +397,39 @@ pub fn run(args: &Args) -> io::Result<u8> {
     frame::write(&mut pipe, &protocol::hello(&session.settings.view())?)?;
     #[cfg(feature = "qa-e2e")]
     qa_phase(args, "hello-sent")?;
-    serve_ui(
+    serve_to_the_end(
+        args,
+        session,
+        child,
+        pipe,
+        reader,
+        crate::control_stdin::closed,
+    )
+}
+/// Serves an admitted UI and then lets go of the session and the UI. Releasing
+/// them takes long enough for the owner to start stopping, so the code is checked
+/// once more.
+fn serve_to_the_end(
+    args: &Args,
+    mut session: Session,
+    mut child: UiChild,
+    mut pipe: Pipe,
+    mut reader: frame::Reader,
+    control_closed: impl Fn() -> bool,
+) -> io::Result<u8> {
+    let ended = serve_ui(
         args,
         &mut session,
         &mut child,
         &mut pipe,
         &mut reader,
-        crate::control_stdin::closed,
-    )
+        &control_closed,
+    );
+    drop(session);
+    // Closed first, so the UI can leave on its own before it is reaped.
+    drop(pipe);
+    drop(child);
+    ended.map(|code| session_effects::code_for_owner(code, args.controlled, &control_closed))
 }
 /// Serves an admitted UI until it leaves or a close ends the session, and returns
 /// the host's exit code.
@@ -428,9 +453,10 @@ fn serve_ui(
         }
         Ok(())
     })();
-    session.settle_close();
-    let exit_code =
-        session_effects::finish_session(session.exit_code, || session.cancel_pending(pipe));
+    session.settle_close(Instant::now());
+    // The owner may have let go after the loop last looked.
+    let code = session_effects::code_for_owner(session.exit_code, args.controlled, &control_closed);
+    let exit_code = session_effects::finish_session(code, || session.cancel_pending(pipe));
     let ended = run_result.and_then(|()| {
         if child.0.try_wait()?.is_some_and(|status| !status.success()) {
             return Err(io::ErrorKind::BrokenPipe.into());

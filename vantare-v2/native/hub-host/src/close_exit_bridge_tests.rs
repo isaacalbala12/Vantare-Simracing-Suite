@@ -3,20 +3,32 @@
 //! only on 11. Built on the characterisation of #2916.
 //! #2935: the X is decided at confirmation by the photos a fake core publishes to
 //! the host's own source watch.
+//! #2940: a stopping session gets a plain exit, and a silent core's source comes
+//! back only with a new photo.
 use super::*;
 use crate::protocol::Request;
+use std::{
+    cell::Cell,
+    sync::atomic::{AtomicBool, Ordering},
+    thread::JoinHandle,
+};
 use vantare_domain::{Snapshot, SourceKind, SourceState};
-use vantare_ipc::{Demand, Publisher};
+use vantare_ipc::{Demand, Publisher, control, transport::IO_TIMEOUT};
 
 /// UI side: after the close request it accepts (`close-allow`), vetoes
 /// (`close-veto`), stays silent (`close-silent`), accepts and leaves at once
-/// (`close-leave`) or dies without answering (`close-crash`). `close-gone` reads
-/// nothing: it leaves as soon as the test releases it.
+/// (`close-leave`) or dies without answering (`close-crash`). `close-hangup` takes
+/// any frame as the order to close its end of the pipe.
 pub(super) fn peer(pipe: &mut Pipe, mode: &str) {
-    if mode == "close-gone" {
+    let mut reader = frame::Reader::default();
+    if mode == "close-hangup" {
+        while reader
+            .next::<HostToUi>(pipe)
+            .expect("hang up order")
+            .is_none()
+        {}
         return;
     }
-    let mut reader = frame::Reader::default();
     while !matches!(
         reader.next::<HostToUi>(pipe).expect("host frame"),
         Some(HostToUi::CloseRequested { .. })
@@ -43,9 +55,72 @@ fn until(what: &str, mut done: impl FnMut() -> bool) {
     }
 }
 
+/// An instant whose two-second close deadline is already over.
+fn overdue() -> Instant {
+    Instant::now()
+        .checked_sub(Duration::from_millis(2001))
+        .expect("host older than the close deadline")
+}
+
 struct FakeCore {
+    name: String,
     publisher: Publisher,
     sequence: u64,
+}
+
+/// A fake core's rights on the real pipe: connected, and live once the test says so.
+struct FakeRights {
+    live: Arc<AtomicBool>,
+    stop: Arc<Stop>,
+    server: Option<JoinHandle<()>>,
+}
+impl FakeRights {
+    fn serve(photo: &str) -> Self {
+        let live = Arc::new(AtomicBool::new(false));
+        let stop = Arc::new(Stop::new().expect("rights stop"));
+        let mut listener = Listener::new(&control::pipe_name(photo), Arc::clone(&stop), IO_TIMEOUT)
+            .expect("rights listener");
+        let mut next = listener.instance().expect("rights pipe");
+        let observed = Arc::clone(&live);
+        // One request per connection; cancelling the accept ends the thread.
+        let server = std::thread::spawn(move || {
+            while next.accept().is_ok() {
+                let fresh = listener.instance().expect("next rights pipe");
+                let mut pipe = std::mem::replace(&mut next, fresh);
+                let Ok(request) = control::read::<control::Request>(&mut pipe) else {
+                    continue;
+                };
+                let _delivered = control::write(
+                    &mut pipe,
+                    &control::Response {
+                        version: control::VERSION,
+                        sequence: request.sequence,
+                        policy: control::Policy {
+                            epoch: 1,
+                            revision: 1,
+                            checked_at_ms: control::wall_ms().expect("clock"),
+                            live: observed.load(Ordering::Acquire),
+                            ..control::Policy::denied(control::AccessState::Unconfigured)
+                        },
+                        error: None,
+                    },
+                );
+            }
+        });
+        Self {
+            live,
+            stop,
+            server: Some(server),
+        }
+    }
+}
+impl Drop for FakeRights {
+    fn drop(&mut self) {
+        self.stop.set();
+        if let Some(server) = self.server.take() {
+            let _joined = server.join();
+        }
+    }
 }
 
 struct Ui {
@@ -106,11 +181,12 @@ impl Ui {
                 demand.current().contains(vantare_ipc::Signal::SessionInfo)
             });
             FakeCore {
+                name,
                 publisher,
                 sequence: 0,
             }
         });
-        assert_ne!(session.core.source_connected(), connected);
+        assert_ne!(session.core.source_connected(Instant::now()), connected);
         core.sequence += 1;
         let mut snapshot = Snapshot {
             epoch: 1,
@@ -124,7 +200,7 @@ impl Ui {
             .publish(Arc::new(snapshot))
             .expect("fake photo");
         until(&format!("{kind:?} {state:?} reaches the host"), || {
-            session.core.source_connected() == connected
+            session.core.source_connected(Instant::now()) == connected
         });
     }
     /// The X travels as the UI's own `window.close` request; the rest start in the host.
@@ -140,13 +216,17 @@ impl Ui {
         self.session.request_close_at(&mut self.pipe, reason, now)
     }
     fn serve(&mut self) -> io::Result<u8> {
+        self.serve_with(|| false)
+    }
+    /// The production loop with the supervisor's control stdin as the test says.
+    fn serve_with(&mut self, control_closed: impl Fn() -> bool) -> io::Result<u8> {
         serve_ui(
             &self.args,
             &mut self.session,
             &mut self.child,
             &mut self.pipe,
             &mut self.reader,
-            || false,
+            control_closed,
         )
     }
     fn answer(&mut self) -> UiToHost {
@@ -195,10 +275,8 @@ fn an_accepted_close_exits_with_the_code_of_its_reason_and_source() {
 #[test]
 fn a_live_close_without_answer_exits_eleven_after_two_seconds() {
     let mut ui = Ui::admitted("close-silent");
-    let asked = Instant::now()
-        .checked_sub(Duration::from_millis(2001))
-        .expect("host older than the close deadline");
-    ui.close(CloseReason::Live, asked).expect("close request");
+    ui.close(CloseReason::Live, overdue())
+        .expect("close request");
     assert_eq!(ui.serve().expect("host end"), 11);
     ui.done.set();
 }
@@ -242,17 +320,158 @@ fn a_ui_gone_before_its_answer_is_read_still_gets_the_code_of_the_close() {
     }
 }
 
+/// The loop itself sees the race start and cannot tell the UI: it still detaches.
 #[test]
 fn a_race_that_starts_with_the_pipe_already_broken_still_exits_eleven() {
-    let mut ui = Ui::admitted("close-gone");
-    // Released only now: a UI that leaves during admission is refused instead.
+    let mut ui = Ui::admitted("close-hangup");
+    let name = format!(
+        "vantare-hub-test-rights-{}",
+        vantare_services::random_id().expect("endpoint id")
+    );
+    let rights = FakeRights::serve(&name);
+    ui.session.core.watch_rights(&name);
+    // The race counts only after a connected, non-live observation.
+    until("the rights link is up", || {
+        let status = ui.session.core.status(Instant::now());
+        let connected = status.rights == protocol::LinkState::Connected;
+        ui.session.last = Some(status);
+        connected
+    });
+    rights.live.store(true, Ordering::Release);
+    until("the race starts", || ui.session.core.policy().live);
+    // Ordered only now: a UI that leaves during admission is refused instead.
+    let order = HostToUi::Event {
+        event: Event::SimStatus { live: true },
+    };
+    frame::write(&mut ui.pipe, &order).expect("hang up order");
+    until("the UI hangs up", || {
+        ui.reader.next::<UiToHost>(&mut ui.pipe).is_err()
+    });
+    assert!(ui.session.closing.is_none());
+    assert_eq!(ui.serve().expect("detach survives the broken pipe"), 11);
+    assert!(matches!(ui.session.closing, Some((CloseReason::Live, _))));
     ui.done.set();
     assert!(ui.left());
-    let failed = ui
-        .close(CloseReason::Live, Instant::now())
-        .expect_err("nobody reads the pipe");
-    let code = session_effects::conclude(ui.session.exit_code, Err(failed));
-    assert_eq!(code.expect("detach survives the broken pipe"), 11);
+}
+
+/// The supervisor lets go of the control stdin after the loop has last looked at
+/// it: that session is stopping, ignores a detach and gets a plain exit (#2940).
+#[test]
+fn an_owner_gone_after_the_loops_last_look_gets_a_plain_exit() {
+    // `gone`: the first look at the control stdin that finds it closed.
+    for (controlled, gone, expected) in [(true, Some(1), 0), (true, None, 11), (false, Some(0), 11)]
+    {
+        let mut ui = Ui::admitted("close-silent");
+        ui.args.controlled = controlled;
+        // Overdue, so the loop's first look is also its last.
+        ui.close(CloseReason::Live, overdue())
+            .expect("close request");
+        let looks = Cell::new(0);
+        let code = ui.serve_with(|| {
+            let look = looks.replace(looks.get() + 1);
+            gone.is_some_and(|first| look >= first)
+        });
+        assert_eq!(code.expect("host end"), expected, "{controlled} {gone:?}");
+        ui.done.set();
+        assert!(ui.left());
+    }
+    // A pending X on a paused game, and a UI gone before the loop looks even once.
+    let mut ui = Ui::admitted("close-leave");
+    ui.args.controlled = true;
+    ui.publish(SourceKind::Live, SourceState::Paused, true);
+    ui.close(CloseReason::Window, Instant::now())
+        .expect("close request");
+    assert!(ui.left());
+    assert_eq!(ui.serve_with(|| true).expect("host end"), 0);
+}
+
+/// Releasing the session and the UI takes a while: an owner that lets go in the
+/// meantime still gets a plain exit (#2940).
+#[test]
+fn an_owner_gone_while_the_ui_is_released_gets_a_plain_exit() {
+    for (controlled, expected) in [(true, 0), (false, 11)] {
+        let mut ui = Ui::admitted("close-silent");
+        ui.args.controlled = controlled;
+        ui.close(CloseReason::Live, overdue())
+            .expect("close request");
+        let process = test_support::process(ui.child.0.id()).expect("UI handle");
+        let Ui {
+            args,
+            session,
+            child,
+            pipe,
+            reader,
+            ..
+        } = ui;
+        // The owner lets go once the UI is reaped: after the loop's own check.
+        let code = serve_to_the_end(&args, session, child, pipe, reader, || {
+            !test_support::running(&process)
+        });
+        assert_eq!(code.expect("host end"), expected, "{controlled}");
+    }
+}
+
+/// The supervisor ends the session over a race close, answered or not.
+#[test]
+fn the_owners_end_over_a_pending_race_close_is_a_plain_exit() {
+    for (mode, asked) in [("close-allow", Instant::now()), ("close-silent", overdue())] {
+        let mut ui = Ui::admitted(mode);
+        ui.args.controlled = true;
+        ui.close(CloseReason::Live, asked).expect("close request");
+        assert_eq!(ui.session.exit_code, 11);
+        assert_eq!(ui.serve_with(|| true).expect("host end"), 0, "{mode}");
+        assert!(matches!(ui.session.closing, Some((CloseReason::Live, _))));
+        ui.done.set();
+        assert!(ui.left());
+    }
+}
+
+/// A silence on the session's clock loses the source until a core sends a photo
+/// again: a restarted core with no game only greets and beats, so the X closes
+/// everything; one that still has the game sends one, and the X detaches (#2940).
+#[test]
+fn after_a_silent_core_only_a_new_photo_brings_the_source_back() {
+    for (has_the_game, expected) in [(false, 0), (true, 11)] {
+        let mut ui = Ui::admitted("close-allow");
+        ui.publish(SourceKind::Live, SourceState::Paused, true);
+        let FakeCore {
+            name,
+            publisher,
+            sequence,
+        } = ui.source.take().expect("fake core");
+        drop(publisher);
+        // Looks a second apart on the injected clock, far quicker than the machine's.
+        let mut now = Instant::now();
+        assert!((0..100).any(|_| {
+            now += Duration::from_secs(1);
+            ui.session.core.status(now);
+            !ui.session.core.source_connected(now)
+        }));
+        let heard = ui.session.core.source_activity();
+        let mut back = None;
+        until("the core comes back", || {
+            back = Publisher::new(&name, |_| true).ok();
+            back.is_some()
+        });
+        // Its greeting and a heartbeat reach a host that keeps looking.
+        until("the core beats again", || {
+            assert!(!ui.session.core.source_connected(now), "no photo yet");
+            ui.session.core.source_activity() >= heard + 2
+        });
+        if has_the_game {
+            ui.source = Some(FakeCore {
+                name,
+                publisher: back.take().expect("fake core"),
+                sequence,
+            });
+            ui.publish(SourceKind::Live, SourceState::Paused, true);
+        }
+        ui.close(CloseReason::Window, Instant::now())
+            .expect("close request");
+        assert_eq!(ui.serve().expect("host end"), expected, "{has_the_game}");
+        ui.done.set();
+        assert!(ui.left());
+    }
 }
 
 #[test]

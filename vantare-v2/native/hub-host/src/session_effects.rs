@@ -46,6 +46,20 @@ pub(super) fn finish_session(exit_code: u8, cancel: impl FnOnce() -> io::Result<
 }
 /// The supervisor keeps the session (core, overlays, recording) and drops only the Hub.
 const DETACH: u8 = 11;
+/// A stopping session ignores a detach and would go on waiting for a Hub that has
+/// already left: once the owner lets go of the control stdin, it is a plain exit
+/// (#2940).
+pub(super) fn code_for_owner(
+    exit_code: u8,
+    controlled: bool,
+    control_closed: impl FnOnce() -> bool,
+) -> u8 {
+    if exit_code == DETACH && controlled && control_closed() {
+        0
+    } else {
+        exit_code
+    }
+}
 /// Exit code a close deserves while its answer is not in. An update restart earns
 /// its own code only once the UI accepts it.
 pub(super) fn close_code(reason: CloseReason, source_connected: bool) -> u8 {
@@ -135,15 +149,15 @@ impl Session {
     }
     /// `current.live` comes from the rights feed and the rest from the photos:
     /// either one is enough.
-    fn source_connected(&mut self) -> bool {
+    fn source_connected(&mut self, now: Instant) -> bool {
         // Always polled: the photo link notices its own silence this way.
-        self.core.source_connected() || self.current.live
+        self.core.source_connected(now) || self.current.live
     }
     /// The X earns its code when it is settled, not when it is pressed: the user
     /// accepting it, or the UI leaving before that answer is read (#2935).
-    pub(super) fn settle_close(&mut self) {
+    pub(super) fn settle_close(&mut self, now: Instant) {
         if matches!(self.closing, Some((CloseReason::Window, _))) {
-            let connected = self.source_connected();
+            let connected = self.source_connected(now);
             self.exit_code = close_code(CloseReason::Window, connected);
         }
     }
@@ -161,7 +175,7 @@ impl Session {
         }
         // Set before any write, so a UI that is already leaving cannot change a race
         // close. For the X this is provisional until `settle_close`.
-        let connected = self.source_connected();
+        let connected = self.source_connected(now);
         self.exit_code = close_code(reason, connected);
         self.cancel_pending(pipe)?;
         self.closing = Some((reason, now));

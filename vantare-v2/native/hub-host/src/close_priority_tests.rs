@@ -102,8 +102,25 @@ fn settling_re_decides_only_a_pending_x_with_the_source_at_that_moment() {
         let mut pipe = Pipe::new(Vec::new());
         session.request_close(&mut pipe, reason).unwrap();
         session.core.connected = true;
-        session.settle_close();
+        session.settle_close(Instant::now());
         assert_eq!(session.exit_code, settled, "{reason:?}");
+    }
+}
+
+#[test]
+fn only_a_detach_is_dropped_for_an_owner_that_let_go() {
+    for (code, controlled, gone, expected) in [
+        (11, true, true, 0),
+        (11, true, false, 11),
+        (11, false, true, 11),
+        (10, true, true, 10),
+        (0, true, true, 0),
+    ] {
+        assert_eq!(
+            session_effects::code_for_owner(code, controlled, || gone),
+            expected,
+            "{code} {controlled} {gone}"
+        );
     }
 }
 

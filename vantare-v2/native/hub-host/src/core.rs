@@ -128,12 +128,23 @@ impl Core {
     }
     /// The source is live, paused or stalled: closing the Hub now must keep the
     /// session (#2935). `status` polls it too, so a silent core is noticed.
-    pub fn source_connected(&mut self) -> bool {
-        self.source.connected(Instant::now())
+    /// `now` times that silence.
+    pub fn source_connected(&mut self, now: Instant) -> bool {
+        self.source.connected(now)
     }
     #[cfg(test)]
     pub(crate) fn watch_source(&mut self, pipe: &str) {
         self.source = source_watch::SourceWatch::start(pipe, |_| true).expect("source watch");
+    }
+    #[cfg(test)]
+    pub(crate) fn source_activity(&self) -> u64 {
+        self.source.activity()
+    }
+    /// Rights served by the test process itself.
+    #[cfg(test)]
+    pub(crate) fn watch_rights(&mut self, photo: &str) {
+        let image = std::env::current_exe().expect("test image");
+        self.rights = control::Feed::connect(photo, image).expect("rights feed");
     }
     pub fn policy(&self) -> control::Policy {
         self.rights.policy()
@@ -273,24 +284,24 @@ impl Core {
         let access = access_view(&policy, now);
         (access.verified && !access.blocked).then_some(policy.catalog)
     }
-    pub fn status(&mut self) -> CoreStatus {
+    pub fn status(&mut self, now: Instant) -> CoreStatus {
         let activity = self.photos.activity();
         if activity != self.last_activity {
-            self.last_photo = Some(Instant::now());
+            self.last_photo = Some(now);
             self.last_activity = activity;
         }
         let policy = self.rights.policy();
         let access = control::wall_ms().map_or_default(|now| access_view(&policy, now));
         self.observe_account_generation(self.rights.account_observation().map(|o| o.generation));
         self.observe_authority(access.clone());
-        self.source_connected();
+        self.source_connected(now);
         CoreStatus {
             account_generation: self.account_generation.clone().map(Into::into),
             photos: if self.photos.connection().incompatible() {
                 LinkState::Incompatible
             } else if self
                 .last_photo
-                .is_some_and(|time| time.elapsed() < Duration::from_secs(2))
+                .is_some_and(|time| now.saturating_duration_since(time) < Duration::from_secs(2))
             {
                 LinkState::Connected
             } else {

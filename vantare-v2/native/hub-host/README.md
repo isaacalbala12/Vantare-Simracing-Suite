@@ -71,6 +71,12 @@ El 11 de la **entrada en Live** se fija al pedir el cierre: vale aunque Electron
 no conteste, salga antes de que se lea su respuesta o se rompa el pipe (#2934).
 El EOF del supervisor lo sustituye por 0.
 
+Ningún 11 sale con el supervisor ya parando, que lo ignoraría y esperaría a un
+Hub que ya no está (#2940). Con `--control-stdin` el anfitrión vuelve a mirar el
+EOF al acabar el bucle y otra vez tras liberar la sesión y Electron; si el
+supervisor ya soltó stdin, sale con 0. Solo queda fuera el instante en que el
+proceso termina.
+
 El código de la **X** se decide al **confirmar** el cierre, no al pulsarla: al
 aceptar el usuario, o al irse la interfaz antes de que se lea esa respuesta
 (#2935). Un veto lo retira.
@@ -81,7 +87,11 @@ aceptar el usuario, o al irse la interfaz antes de que se lea esa respuesta
 aparte de la que Inicio enciende y apaga: pide solo `SessionInfo` a 1 Hz (un
 cambio de estado llega al momento), ocupa una de las 8 plazas del núcleo y se
 cancela al salir. Un pipe callado durante su plazo de E/S (5 s) cuenta como
-fuente perdida.
+fuente perdida **hasta la siguiente foto**: un latido no basta, porque puede
+venir de un núcleo reiniciado sin juego, que no publica ninguna (#2940). Un
+núcleo con datos publica una foto cuando el anfitrión reconecta. El silencio se
+mide con el reloj de la sesión y solo mientras el anfitrión mira: un salto de 2 s
+o más entre dos consultas (un PC suspendido) no cuenta.
 
 ## Arranque instalado y confirmación (P6, #2785)
 

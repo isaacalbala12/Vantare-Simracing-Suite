@@ -24,6 +24,9 @@ pub(super) struct Publisher {
     status: PublicationStatus,
     /// Por qué se descarta (#2916).
     losses: SeriesLosses,
+    /// Pruebas: detiene una vez a la adquisición entre enviar y anotar.
+    #[cfg(test)]
+    after_send: Option<Box<dyn FnOnce() + Send>>,
 }
 
 impl Series {
@@ -51,6 +54,8 @@ impl Series {
             lost_before: 0,
             status: PublicationStatus::default(),
             losses: SeriesLosses::default(),
+            #[cfg(test)]
+            after_send: None,
         });
         Ok(receiver)
     }
@@ -63,6 +68,15 @@ impl Series {
             .as_ref()
             .map(|publisher| publisher.losses.clone())
             .unwrap_or_default()
+    }
+
+    /// El siguiente envío ejecuta `pause` antes de volver, como un hilo que
+    /// se queda sin CPU justo ahí mientras el pump avanza (#2958).
+    #[cfg(test)]
+    pub(super) fn pause_after_next_send(&mut self, pause: impl FnOnce() + Send + 'static) {
+        if let Some(publisher) = &mut self.publication {
+            publisher.after_send = Some(Box::new(pause));
+        }
     }
 
     pub fn publication_status(&self) -> Option<PublicationStatus> {
@@ -110,7 +124,7 @@ impl Publisher {
         if self.status.disconnected {
             self.status.dropped += 1;
             self.lost_before += 1;
-            self.losses.dropped(index, true);
+            self.losses.dropped(index, self.losses.seen(), true);
             return;
         }
         let chunk = SeriesChunk {
@@ -127,17 +141,33 @@ impl Publisher {
                 samples: samples.to_vec(),
             },
         };
-        match self.sender.try_send(chunk) {
+        // Antes de enviar (#2958): leído después, el pump ya podría haber
+        // cambiado de estado y la pérdida heredaría una causa que no es suya.
+        let seen = self.losses.seen();
+        match self.send(chunk) {
             Ok(()) => {
                 self.status.delivered += 1;
                 self.lost_before = 0;
             }
-            Err(error) => {
-                self.status.disconnected = matches!(error, TrySendError::Disconnected(_));
+            Err(disconnected) => {
+                self.status.disconnected = disconnected;
                 self.status.dropped += 1;
                 self.lost_before += 1;
-                self.losses.dropped(index, self.status.disconnected);
+                self.losses.dropped(index, seen, disconnected);
             }
         }
+    }
+
+    /// `Err(true)`: ya no hay receptor; `Err(false)`: cola llena.
+    fn send(&mut self, chunk: SeriesChunk) -> Result<(), bool> {
+        let sent = self
+            .sender
+            .try_send(chunk)
+            .map_err(|error| matches!(error, TrySendError::Disconnected(_)));
+        #[cfg(test)]
+        if let Some(pause) = self.after_send.take() {
+            pause();
+        }
+        sent
     }
 }

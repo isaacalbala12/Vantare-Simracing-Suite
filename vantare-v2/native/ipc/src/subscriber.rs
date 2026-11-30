@@ -285,7 +285,7 @@ fn session(
                 mut snapshot,
                 requested,
                 delivered,
-                ..
+                recording_event,
             } => {
                 requested.validate()?;
                 // La lista delivered es parcial: las identidades pueden quedar retenidas.
@@ -316,6 +316,7 @@ fn session(
                     latest.put(Arc::new(Photo {
                         snapshot: Arc::new(decoded),
                         demand: requested,
+                        recording: recording_event,
                     }));
                     *cursor = Some(revision);
                 }
@@ -418,29 +419,46 @@ mod tests {
                 panic!("expected the v11 layout hello");
             };
             write_message(&mut pipe, &Message::Welcome { version: 11 }).unwrap();
-            let photo = crate::codec::tests::rich_snapshot(3, 42);
-            write_message(
-                &mut pipe,
-                &Message::DemandSnapshot {
-                    snapshot: SnapshotDto::selected(&photo, &requested).unwrap(),
-                    delivered: requested.clone(),
-                    requested,
-                    recording_event: Some(RecordingEvent {
-                        started_at_ms: 1_700_000_000_000,
-                        state: RecordingEventState::Stopped,
-                    }),
-                },
-            )
-            .unwrap();
-            wait_for_delivery.recv().expect("photo received");
+            let event = RecordingEvent {
+                started_at_ms: 1_700_000_000_000,
+                state: RecordingEventState::Stopped,
+            };
+            // La segunda foto llega sin aviso: no hereda el de la primera.
+            for (sequence, recording_event) in [(42, Some(event)), (43, None)] {
+                let photo = crate::codec::tests::rich_snapshot(3, sequence);
+                write_message(
+                    &mut pipe,
+                    &Message::DemandSnapshot {
+                        snapshot: SnapshotDto::selected(&photo, &requested).unwrap(),
+                        delivered: requested.clone(),
+                        requested: requested.clone(),
+                        recording_event,
+                    },
+                )
+                .unwrap();
+                wait_for_delivery.recv().expect("photo received");
+            }
         });
         let feed =
             crate::source::layout_feed(&name, crate::source::DemandHandle::new(Demand::all()))
                 .unwrap();
-        let photo = feed.recv_timeout(IO_TIMEOUT).unwrap();
-        delivered.send(()).unwrap();
+        let receive = || {
+            let photo = feed.recv_timeout(IO_TIMEOUT).unwrap();
+            delivered.send(()).unwrap();
+            (photo.snapshot.sequence, photo.recording)
+        };
+        assert_eq!(
+            receive(),
+            (
+                42,
+                Some(RecordingEvent {
+                    started_at_ms: 1_700_000_000_000,
+                    state: RecordingEventState::Stopped,
+                })
+            )
+        );
+        assert_eq!(receive(), (43, None));
         server.join().unwrap();
-        assert_eq!((photo.snapshot.epoch, photo.snapshot.sequence), (3, 42));
     }
 
     #[test]

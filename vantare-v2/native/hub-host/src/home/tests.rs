@@ -145,6 +145,7 @@ fn live_source_observation_is_not_a_core_heartbeat_or_replay() {
         let photo = vantare_ipc::Photo {
             snapshot: Arc::new(snapshot),
             demand,
+            recording: None,
         };
         let observed = HomeSim::from_photo(&photo);
         assert_eq!(observed.connected, connected);

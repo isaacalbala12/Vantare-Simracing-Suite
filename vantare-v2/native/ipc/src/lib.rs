@@ -35,6 +35,7 @@ pub mod services_protocol;
 
 mod codec;
 mod demand;
+pub use codec::{RecordingEvent, RecordingEventState};
 pub use demand::{Demand, Photo, Signal, SignalState};
 /// Opt-in account scope observation; legacy response envelopes remain unchanged.
 pub mod account_session;

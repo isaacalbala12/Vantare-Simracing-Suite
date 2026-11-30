@@ -158,8 +158,13 @@ Contrato, relojes, límites y conexión con #1653:
 
 `Message::DemandSnapshot` admite `recordingEvent?: { startedAtMs: number,
 state: "degraded" | "stopped" }`, en la envoltura y fuera de `SnapshotDto`.
-El cable sigue en v11 y, sin aviso, los bytes son los de antes. Todavía no hay
-emisor ni consumidor (#2932).
+El cable sigue en v11 y, sin aviso, los bytes son los de antes.
+
+Canal (#2932): `Publisher::set_recording_event` fija el aviso vigente, que viaja
+con cada foto publicada desde entonces; el consumidor lo recibe en
+`Photo::recording`, foto a foto. `Photo::full`, la foto sin demanda y las copias
+locales de silencio o incompatibilidad llevan `None`. Todavía no hay emisor ni
+consumidor.
 
 La lectura es tolerante, porque no subir la versión solo funciona si cada lector
 acepta lo que no conoce:

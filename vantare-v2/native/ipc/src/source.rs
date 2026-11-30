@@ -113,6 +113,7 @@ fn start_feed<T: Send + 'static>(
                     health.incompatible().map(|snapshot| Photo {
                         snapshot,
                         demand: requested.clone(),
+                        recording: None,
                     })
                 } else if let Some(photo) = incoming {
                     #[cfg(feature = "paint-stats")]
@@ -130,6 +131,7 @@ fn start_feed<T: Send + 'static>(
                     health.silence(start.elapsed()).map(|snapshot| Photo {
                         snapshot,
                         demand: requested.clone(),
+                        recording: None,
                     })
                 };
                 if let Some(photo) = next {

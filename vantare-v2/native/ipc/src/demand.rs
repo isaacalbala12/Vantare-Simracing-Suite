@@ -184,6 +184,9 @@ pub enum SignalState {
 pub struct Photo {
     pub snapshot: std::sync::Arc<vantare_domain::Snapshot>,
     pub demand: Demand,
+    /// Aviso de grabación que llegó con ESTA foto (#2932). El Core lo repite en
+    /// cada foto con demanda mientras dure; su ausencia no afirma nada.
+    pub recording: Option<crate::RecordingEvent>,
 }
 
 impl Photo {
@@ -191,6 +194,7 @@ impl Photo {
         Self {
             snapshot,
             demand: Demand::all(),
+            recording: None,
         }
     }
 
@@ -241,6 +245,7 @@ mod tests {
         let mut photo = Photo {
             snapshot: std::sync::Arc::default(),
             demand: Demand::default(),
+            recording: None,
         };
         assert_eq!(photo.signal_state(Signal::Delta), SignalState::NotRequested);
         photo.demand.request(Signal::Delta, 16);

@@ -42,19 +42,23 @@ impl Revision {
     }
 }
 
-/// Aviso del Core sobre la grabación (#2933). Se lee con tolerancia: ver
-/// [`readable_event`].
-#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// Aviso del Core sobre la grabación (#2933), tal como llega en
+/// [`Photo::recording`](crate::Photo::recording). La lectura es tolerante: un
+/// aviso que el lector no entiende se descarta y la foto se conserva.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct RecordingEvent {
+pub struct RecordingEvent {
+    /// Época de la grabación (ms Unix): identifica la grabación, no el incidente.
     pub started_at_ms: u64,
     pub state: RecordingEventState,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) enum RecordingEventState {
+pub enum RecordingEventState {
+    /// La grabación sigue, pero puede faltar un tramo.
     Degraded,
+    /// La grabación se ha parado.
     Stopped,
 }
 

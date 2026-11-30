@@ -172,6 +172,69 @@ fn a_partial_after_situation_rehydration_keeps_the_new_slow_signal() {
 }
 
 #[test]
+fn the_recording_notice_repeats_on_every_demanded_photo_until_changed() {
+    use vantare_ipc::{Demand, RecordingEvent, RecordingEventState, Signal};
+
+    let name = unique_name("recording-notice");
+    let mut publisher = Publisher::new(&name, any_peer).expect("publicador");
+    // Una señal en cada foto y otra lenta: tras la primera, las entregas son parciales.
+    let mut demand = Demand::default();
+    demand.request(Signal::SessionInfo, 0);
+    demand.request(Signal::TrackName, 5000);
+    let mut demanded =
+        Subscriber::connect_requested(&name, demand.clone(), any_peer).expect("con demanda");
+    let source = publisher.demand_source();
+    let deadline = Instant::now() + WAIT;
+    while source.mask() != demand.mask() {
+        assert!(Instant::now() < deadline, "saludo con demanda");
+        thread::yield_now();
+    }
+    let mut full = Subscriber::connect(&name, any_peer).expect("sin demanda");
+    let degraded = RecordingEvent {
+        started_at_ms: 1_700_000_000_000,
+        state: RecordingEventState::Degraded,
+    };
+    let stopped = RecordingEvent {
+        state: RecordingEventState::Stopped,
+        ..degraded
+    };
+    let mut sequence = 0;
+    for (notice, photos) in [
+        (None, 1),
+        (Some(degraded), 5),
+        (Some(stopped), 3),
+        (None, 2),
+    ] {
+        publisher.set_recording_event(notice);
+        for _ in 0..photos {
+            sequence += 1;
+            publisher.publish(snapshot(1, sequence)).expect("foto");
+            // Barrera: no se publica otra revisión hasta recibir esta.
+            let photo = demanded.next_photo(WAIT).expect("foto con demanda");
+            assert_eq!(
+                (photo.snapshot.sequence, photo.recording),
+                (sequence, notice)
+            );
+            let photo = full.next_photo(WAIT).expect("foto completa");
+            assert_eq!((photo.snapshot.sequence, photo.recording), (sequence, None));
+        }
+    }
+    // Un consumidor atrasado ve el aviso de la foto más nueva, no uno anterior.
+    for notice in [degraded, stopped] {
+        sequence += 1;
+        publisher.set_recording_event(Some(notice));
+        publisher.publish(snapshot(1, sequence)).expect("foto");
+    }
+    let latest = loop {
+        let photo = demanded.next_photo(WAIT).expect("foto atrasada");
+        if photo.snapshot.sequence == sequence {
+            break photo;
+        }
+    };
+    assert_eq!(latest.recording, Some(stopped));
+}
+
+#[test]
 fn heartbeats_advance_activity_without_repeating_the_last_photo() {
     let name = unique_name("activity");
     let mut publisher = Publisher::new(&name, any_peer).expect("publicador");

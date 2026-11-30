@@ -899,6 +899,21 @@ carpeta normal (un fallo pasajero), y el anfitrión lo traduce a «causa
 desconocida» para que el aviso de la carpeta no salga sin motivo. La interfaz
 sigue sin ver rutas y el protocolo no cambia.
 
+## Parada anterior y motivo de pérdida en Análisis (#2933, v74)
+
+El puente Hub–Electron añade dos campos opcionales. Sin valor no se escriben:
+
+| Respuesta | Campo | Significado |
+|---|---|---|
+| `analysis.status` | `status.previous?: { startedAtMs, cause: "writerDown" } \| null` | La grabación anterior se paró porque cayó el guardado, y está confirmado. Ausente o `null`: no hay ninguna parada así confirmada. |
+| `analysis.open` | `lossCause?: "captureBackpressure" \| "writerDown" \| "mixed" \| "unknown" \| null` | Motivo de `lostBlocks` y `lostTailBlocks`. `mixed` exige pruebas de las dos causas; si queda alguna pérdida sin causa confirmada es `unknown`. Con pérdidas, ausente o `null` se lee como desconocido. |
+
+El anfitrión todavía no rellena ninguno de los dos: aquí solo queda el contrato.
+La UI y el anfitrión exigen la misma versión. Una interfaz v73 muestra
+«Componentes incompatibles» ante un anfitrión v74, y si llegara a saludar con 73
+el anfitrión responde `incompatible` y cierra. El aviso de grabación para los
+overlays no pasa por este puente: viaja en las fotos de `ipc`.
+
 ## Motivo del bloqueo en la revisión (#2881, v73)
 
 `launcher.resident.get` publica `decision.review` como una cadena cerrada. Además

@@ -536,6 +536,7 @@ pub(crate) mod tests {
             shown: true,
             reduced_motion: false,
             calendar: Arc::default(),
+            recording: None,
         };
         let shared = Sharing::default();
         let mut painters = Painters {
@@ -601,6 +602,7 @@ pub(crate) mod tests {
             shown: true,
             reduced_motion: false,
             calendar,
+            recording: None,
         }
     }
     fn viewport() -> crate::scene::Viewport {

@@ -1,5 +1,8 @@
 //! Estado de datos del proceso; sin ventanas, persistencia ni proyecciones gráficas.
-use crate::host::Access;
+use crate::{
+    host::Access,
+    recording_notice::{self, Event, Notices},
+};
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::Arc,
@@ -23,6 +26,8 @@ pub struct FrameSet {
     pub reduced_motion: bool,
     /// Local calendar agenda, read by the host; widgets never touch the disk.
     pub calendar: Arc<Vec<vantare_domain::session_alerts::CalendarInput>>,
+    /// Aviso de grabación en pantalla (#2932); lo pinta el anfitrión, no un widget.
+    pub recording: Option<recording_notice::Shown>,
 }
 impl FrameSet {
     pub fn visible_instances<'a>(
@@ -85,6 +90,7 @@ pub(crate) struct Scene {
     cadences: BTreeMap<String, Cadence>,
     last: Option<Photo>,
     access: Access,
+    notices: Notices,
 }
 impl Scene {
     pub fn new(layout: Layout, access: Access, shown: bool, appearance: MotionPolicy) -> Self {
@@ -97,10 +103,12 @@ impl Scene {
                 shown,
                 reduced_motion,
                 calendar: Arc::new(Vec::new()),
+                recording: None,
             },
             cadences: BTreeMap::new(),
             last: None,
             access,
+            notices: Notices::new(shown),
         }
     }
     /// La primera familia conectada es Relative. No adquirir datos de widgets sin migrar.
@@ -121,6 +129,34 @@ impl Scene {
             }
         }
         demand
+    }
+    /// Lo que se pide al Core: lo de los widgets más la demanda mínima del
+    /// aviso de grabación, que llega aunque ningún widget pida datos. El filtro
+    /// de `ingest` sigue usando solo lo de los widgets.
+    pub fn requested(&self) -> Demand {
+        let mut demand = self.required();
+        demand.union(&recording_notice::minimum_demand(self.frames.shown));
+        demand
+    }
+    /// Aviso de grabación de una foto. Va antes de `ingest`, cuyo filtro de
+    /// demanda puede descartar la foto: el aviso cuenta igual.
+    pub fn observe_recording(
+        &mut self,
+        event: Option<Event>,
+        snapshot: &vantare_domain::Snapshot,
+        now: Instant,
+    ) -> bool {
+        self.notices.observe(event, snapshot, now);
+        self.publish_recording(now)
+    }
+    /// Publica el aviso visible; también lo retira al caducar sin esperar otra foto.
+    pub fn publish_recording(&mut self, now: Instant) -> bool {
+        let visible = self.notices.visible(now);
+        if self.frames.recording == visible {
+            return false;
+        }
+        self.frames.recording = visible;
+        true
     }
     fn refresh_visibility(&mut self) -> bool {
         let snapshot = self.last.as_ref().map(|p| &*p.snapshot);
@@ -192,6 +228,8 @@ impl Scene {
             return false;
         }
         self.frames.shown = shown;
+        self.notices.set_shown(shown);
+        self.publish_recording(now);
         self.frames.photos.clear();
         self.refresh(now);
         true
@@ -365,6 +403,53 @@ mod tests {
         assert!(!scene.set_layout(design, MotionPolicy(false), now));
         assert!(!scene.set_shown(true, now));
         assert!(!scene.set_access(Access::LocalPreview, now));
+    }
+    #[test]
+    fn the_recording_notice_keeps_a_minimum_demand_without_widgets() {
+        let now = Instant::now();
+        let mut design = layout();
+        design.instances.clear();
+        let mut scene = Scene::new(design, Access::LocalPreview, true, MotionPolicy(false));
+        assert_eq!(
+            scene.required(),
+            Demand::default(),
+            "los widgets no piden nada"
+        );
+        let requested = scene.requested();
+        assert!(requested.contains(vantare_ipc::Signal::SessionInfo));
+        assert!(scene.set_shown(false, now));
+        assert_eq!(
+            scene.requested(),
+            Demand::default(),
+            "ocultos no se pide nada"
+        );
+        // Con widgets, la demanda mínima se suma sin quitarles nada.
+        let scene = Scene::new(layout(), Access::LocalPreview, true, MotionPolicy(false));
+        let requested = scene.requested();
+        assert!(requested.covers(&scene.required()));
+        assert!(requested.contains(vantare_ipc::Signal::SessionInfo));
+    }
+    #[test]
+    fn the_recording_notice_follows_show_and_expires_without_another_photo() {
+        use crate::recording_notice::Kind;
+        let now = Instant::now();
+        let mut scene = Scene::new(layout(), Access::LocalPreview, false, MotionPolicy(false));
+        let degraded = Some(Event {
+            started_at_ms: 5,
+            kind: Kind::Degraded,
+        });
+        let snapshot = vantare_ipc::source::fixed();
+        assert!(!scene.observe_recording(degraded, &snapshot, now));
+        assert!(scene.set_shown(true, now));
+        assert_eq!(
+            scene.frames.recording, None,
+            "retenido hasta la próxima foto"
+        );
+        assert!(scene.observe_recording(degraded, &snapshot, now));
+        let shown = scene.frames.recording.expect("visible");
+        assert!(!scene.publish_recording(now + Duration::from_millis(5999)));
+        assert!(scene.publish_recording(shown.until));
+        assert_eq!(scene.frames.recording, None);
     }
     #[test]
     fn geometry_maps_negative_origins_and_clips_spanning_widgets() {

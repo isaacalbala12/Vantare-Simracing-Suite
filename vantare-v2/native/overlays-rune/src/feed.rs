@@ -2,6 +2,7 @@
 use crate::{
     host::{CloseReason, Shared},
     options::Source,
+    recording_notice::{self, Event},
     scene::Scene,
 };
 use std::{
@@ -88,7 +89,7 @@ impl DataFeed {
             appearance_path,
             appearance,
         };
-        let demand = DemandHandle::new(scene.required());
+        let demand = DemandHandle::new(scene.requested());
         // Publicar antes del setup también respeta inicio oculto y EOF temprano.
         shared.publish_frames(Arc::new(scene.frames.clone()));
         match source {
@@ -135,7 +136,7 @@ impl DataFeed {
             .name("rune-data".into())
             .spawn(move || {
                 let mut observed = Instant::now();
-                let mut requested = scene.required();
+                let mut requested = scene.requested();
                 while bus.close_reason().is_none() {
                     let photo = match next(RECEIVE_INTERVAL) {
                         Ok(photo) => photo,
@@ -154,14 +155,16 @@ impl DataFeed {
                             vantare_ipc::control::wall_ms().unwrap_or(0),
                         );
                     }
-                    let required = scene.required();
-                    if required != requested {
-                        demand.set(required.clone());
-                        requested = required;
+                    let wanted = scene.requested();
+                    if wanted != requested {
+                        demand.set(wanted.clone());
+                        requested = wanted;
                     }
                     if let Some(photo) = photo {
-                        changed |= scene.ingest(photo, now);
+                        let event = recording_notice::event_of(&photo);
+                        changed |= receive(&mut scene, event, photo, now);
                     }
+                    changed |= scene.publish_recording(now);
                     if changed {
                         bus.publish_frames(Arc::new(scene.frames.clone()));
                     }
@@ -174,6 +177,13 @@ impl DataFeed {
         })
     }
 }
+/// Una foto recibida. El aviso de grabación se lee ANTES del filtro de demanda
+/// de `Scene::ingest`: una foto que no sirve a los widgets sigue avisando.
+fn receive(scene: &mut Scene, event: Option<Event>, photo: Photo, now: Instant) -> bool {
+    let noticed = scene.observe_recording(event, &photo.snapshot, now);
+    scene.ingest(photo, now) | noticed
+}
+
 impl Drop for DataFeed {
     fn drop(&mut self) {
         self.shared.close(CloseReason::Window);
@@ -254,6 +264,37 @@ mod tests {
         assert!(watched.poll(&mut scene, now, 0));
         assert!(!scene.frames.shown);
         fs::remove_dir_all(dir).expect("cleanup own fixture");
+    }
+    #[test]
+    fn a_recording_notice_counts_even_in_a_photo_the_demand_filter_discards() {
+        let now = Instant::now();
+        let layout = vantare_ipc::layout::Layout::from_json(
+            br#"{"version":1,"instances":[{"id":"relative","x":10,"y":20,"settings":{"kind":"relative"}}]}"#,
+        )
+        .expect("layout");
+        let mut scene = Scene::new(
+            layout,
+            crate::host::Access::LocalPreview,
+            true,
+            MotionPolicy(false),
+        );
+        let mut photo = Photo::full(Arc::new(vantare_ipc::source::fixed()));
+        photo.demand = vantare_ipc::Demand::default();
+        let event = Some(Event {
+            started_at_ms: 5,
+            kind: recording_notice::Kind::Stopped,
+        });
+        assert!(receive(&mut scene, event, photo.clone(), now));
+        assert!(
+            scene.frames.photos.is_empty(),
+            "la foto no cubre la demanda"
+        );
+        assert_eq!(
+            scene.frames.recording.map(|shown| shown.kind),
+            Some(recording_notice::Kind::Stopped)
+        );
+        // Sin aviso la misma foto no cambia nada.
+        assert!(!receive(&mut scene, None, photo, now));
     }
     #[test]
     fn dropping_the_reader_joins_it_with_a_live_source_and_without_a_window() {

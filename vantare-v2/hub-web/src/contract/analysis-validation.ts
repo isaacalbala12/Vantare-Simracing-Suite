@@ -217,7 +217,14 @@ export function recordingStatus(v: unknown): boolean {
       "attempted",
       "limits",
       "lastPrune",
+      ...(Object.hasOwn(v, "previous") ? ["previous"] : []),
     ]) &&
+    (!Object.hasOwn(v, "previous") ||
+      v.previous === null ||
+      (record(v.previous) &&
+        exact(v.previous, ["startedAtMs", "cause"]) &&
+        safe(v.previous.startedAtMs) &&
+        v.previous.cause === "writerDown")) &&
     oneOf(v.state, analysisRecordingStates) &&
     (v.cause === null || oneOf(v.cause, analysisRecordingCauses)) &&
     (v.rowId === null || token(v.rowId)) &&

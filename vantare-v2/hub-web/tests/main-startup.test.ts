@@ -444,20 +444,25 @@ it("does not count signals that are untrusted or whose port was lost", async () 
   expect(readies(calls)).toEqual([]);
   window.webContents.emit("destroyed");
 }, 15000);
-it("never acknowledges an incompatible host, even painted and mounted", async () => {
-  const { window, calls, send, usable } = await boot(false, false, false, {
-    version: HOST_PROTOCOL_VERSION + 1,
-  });
-  window.emit("ready-to-show");
-  usable();
-  // The user sees the incompatibility screen; the launcher reverts.
-  expect(calls).toContain("show");
-  expect(readies(calls)).toEqual([]);
-  expect(send.mock.calls.map(([message]) => message.kind)).not.toContain(
-    "hello",
-  );
-  window.webContents.emit("destroyed");
-}, 15000);
+it.each([73, 75])(
+  "v74 never acknowledges a v%i host, even painted and mounted",
+  async (version) => {
+    expect(HOST_PROTOCOL_VERSION).toBe(74);
+    const { window, calls, send, usable } = await boot(false, false, false, {
+      version,
+    });
+    window.emit("ready-to-show");
+    usable();
+    // The user sees the incompatibility screen; the launcher reverts.
+    expect(calls).toContain("show");
+    expect(readies(calls)).toEqual([]);
+    expect(send.mock.calls.map(([message]) => message.kind)).not.toContain(
+      "hello",
+    );
+    window.webContents.emit("destroyed");
+  },
+  15000,
+);
 it("a host bootstrap failure explains it and exits without a window", async () => {
   const { windows, send, failure } = await refused({ helloFails: true });
   expect(failure).toHaveBeenCalledOnce();

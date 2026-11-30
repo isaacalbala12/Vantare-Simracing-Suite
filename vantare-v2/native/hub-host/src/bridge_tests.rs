@@ -440,13 +440,11 @@ fn ready_confirms_only_after_a_compatible_hello() {
 }
 
 #[test]
-fn a_v72_ui_is_refused_when_it_says_hello() {
-    // #2881: a v72 UI does not know the blocked review reasons, so it must never
-    // reach a reply that carries one.
+fn a_v73_ui_is_refused_by_the_v74_host_at_hello() {
     let root = Root::new();
     let (mut server, mut client, _listener) = connected();
     let mut session = confirming_session(&root.path, "0123456789abcdef0123456789abcdef");
-    let refused = session.receive(&mut server, &UiToHost::Hello { version: 72 });
+    let refused = session.receive(&mut server, &UiToHost::Hello { version: 73 });
     assert!(matches!(refused, Err(error) if error.kind() == io::ErrorKind::InvalidData));
     let mut reader = frame::Reader::default();
     let answer = loop {
@@ -459,8 +457,8 @@ fn a_v72_ui_is_refused_when_it_says_hello() {
         HostToUi::Failure {
             id: 0,
             error: HostError::Incompatible {
-                expected: protocol::VERSION,
-                found: 72
+                expected: 74,
+                found: 73
             }
         }
     ));

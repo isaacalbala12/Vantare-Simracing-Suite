@@ -4,7 +4,7 @@
 
 use std::io::{Read, Write};
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use vantare_domain::Snapshot;
 
 use crate::Error;
@@ -42,6 +42,34 @@ impl Revision {
     }
 }
 
+/// Aviso del Core sobre la grabación (#2933). Se lee con tolerancia: ver
+/// [`readable_event`].
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct RecordingEvent {
+    pub started_at_ms: u64,
+    pub state: RecordingEventState,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum RecordingEventState {
+    Degraded,
+    Stopped,
+}
+
+/// El canal sigue en v11 porque cada lector tolera lo que no conoce, así que el
+/// aviso nunca invalida la foto: un campo nuevo se ignora y un aviso que este
+/// lector no entiende (estado nuevo, `startedAtMs` ausente o inválido, otra
+/// forma) se descarta. Descartado equivale a ausente, y la ausencia no afirma
+/// que la grabación vaya bien ni que esté completa.
+fn readable_event<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<RecordingEvent>, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(serde_json::from_value(value).ok())
+}
+
 // La foto pesa más que el resto, pero el mensaje vive solo lo que tarda en (de)serializarse.
 #[allow(clippy::large_enum_variant)]
 #[derive(Debug, Serialize, Deserialize)]
@@ -69,6 +97,13 @@ pub(crate) enum Message {
         snapshot: SnapshotDto,
         requested: crate::Demand,
         delivered: crate::Demand,
+        #[serde(
+            rename = "recordingEvent",
+            default,
+            deserialize_with = "readable_event",
+            skip_serializing_if = "Option::is_none"
+        )]
+        recording_event: Option<RecordingEvent>,
     },
 }
 
@@ -734,6 +769,163 @@ pub(crate) mod tests {
             "{len} bytes: menos del doble de margen"
         );
         assert_eq!(round_trip(&snapshot), snapshot);
+    }
+
+    // Original v11 shape of this variant on nightly. The nested DTO is unchanged.
+    #[derive(Debug, Serialize, Deserialize)]
+    #[serde(rename_all = "snake_case")]
+    enum LegacyMessage {
+        DemandSnapshot {
+            snapshot: SnapshotDto,
+            requested: crate::Demand,
+            delivered: crate::Demand,
+        },
+    }
+
+    #[test]
+    fn v11_demand_snapshot_recording_event_is_compatible_in_both_directions() {
+        let golden = include_str!("../../ui/fixtures/telemetry-real/lmu47.snapshot.json");
+        let snapshot: SnapshotDto = serde_json::from_str(golden).expect("golden v11");
+        assert_eq!(snapshot.version, 11);
+        let demand = crate::Demand::all();
+        let legacy = LegacyMessage::DemandSnapshot {
+            snapshot: snapshot.clone(),
+            requested: demand.clone(),
+            delivered: demand.clone(),
+        };
+        let mut frozen_bytes = vec![0; 4];
+        serde_json::to_writer(&mut frozen_bytes, &legacy).unwrap();
+        let len = u32::try_from(frozen_bytes.len() - 4).unwrap();
+        frozen_bytes[..4].copy_from_slice(&len.to_le_bytes());
+        let decoded = read_message(&mut Cursor::new(&frozen_bytes)).unwrap();
+        assert!(matches!(
+            decoded,
+            Message::DemandSnapshot {
+                recording_event: None,
+                ..
+            }
+        ));
+        assert_eq!(frame(&decoded), frozen_bytes);
+
+        for state in [RecordingEventState::Degraded, RecordingEventState::Stopped] {
+            let event = RecordingEvent {
+                started_at_ms: 1_700_000_000_000,
+                state,
+            };
+            let encoded = frame(&Message::DemandSnapshot {
+                snapshot: snapshot.clone(),
+                requested: demand.clone(),
+                delivered: demand.clone(),
+                recording_event: Some(event),
+            });
+            let LegacyMessage::DemandSnapshot {
+                snapshot: old_photo,
+                requested,
+                delivered,
+            } = serde_json::from_slice(&encoded[4..])
+                .expect("v11 reader must ignore the added field");
+            assert_eq!(
+                serde_json::to_vec(&old_photo).unwrap(),
+                serde_json::to_vec(&snapshot).unwrap()
+            );
+            assert_eq!(requested, demand);
+            assert_eq!(delivered, demand);
+
+            let json: serde_json::Value = serde_json::from_slice(&encoded[4..]).unwrap();
+            let inner = &json["demand_snapshot"];
+            assert!(
+                !inner["snapshot"]
+                    .as_object()
+                    .unwrap()
+                    .contains_key("recordingEvent")
+            );
+            assert_eq!(
+                inner["recordingEvent"]["startedAtMs"],
+                1_700_000_000_000_u64
+            );
+            assert_eq!(
+                inner["recordingEvent"]["state"],
+                if matches!(state, RecordingEventState::Degraded) {
+                    "degraded"
+                } else {
+                    "stopped"
+                }
+            );
+            assert!(matches!(
+                read_message(&mut Cursor::new(&encoded)).unwrap(),
+                Message::DemandSnapshot { recording_event: Some(RecordingEvent { state: actual, .. }), .. }
+                if actual == state
+            ));
+        }
+
+        let mut null_fixture: serde_json::Value =
+            serde_json::from_slice(&frozen_bytes[4..]).unwrap();
+        null_fixture["demand_snapshot"]["recordingEvent"] = serde_json::Value::Null;
+        let null_snapshot: Message = serde_json::from_value(null_fixture).unwrap();
+        assert_eq!(frame(&null_snapshot), frozen_bytes);
+    }
+
+    #[test]
+    fn v11_unreadable_recording_event_never_invalidates_the_photo() {
+        let demand = crate::Demand::all();
+        let photo = SnapshotDto::selected(&rich_snapshot(3, 42), &demand).unwrap();
+        let plain = frame(&Message::DemandSnapshot {
+            snapshot: photo.clone(),
+            requested: demand.clone(),
+            delivered: demand,
+            recording_event: None,
+        });
+        let body = std::str::from_utf8(&plain[4..]).unwrap();
+        let open = body.strip_suffix("}}").unwrap();
+        // El marco que escribiría un productor posterior, leído por el camino real.
+        let read = |event: &str| {
+            let body = format!(r#"{open},"recordingEvent":{event}}}}}"#);
+            let mut bytes = u32::try_from(body.len()).unwrap().to_le_bytes().to_vec();
+            bytes.extend_from_slice(body.as_bytes());
+            let Message::DemandSnapshot {
+                snapshot,
+                recording_event,
+                ..
+            } = read_message(&mut Cursor::new(&bytes)).expect(event)
+            else {
+                panic!("expected a demanded photo: {event}");
+            };
+            assert_eq!(
+                serde_json::to_vec(&snapshot).unwrap(),
+                serde_json::to_vec(&photo).unwrap(),
+                "{event}"
+            );
+            recording_event
+        };
+
+        // Un campo nuevo se ignora y el aviso conocido se conserva.
+        assert_eq!(
+            read(r#"{"startedAtMs":7,"state":"stopped","lostMs":5}"#),
+            Some(RecordingEvent {
+                started_at_ms: 7,
+                state: RecordingEventState::Stopped,
+            })
+        );
+        for unreadable in [
+            // Estado de una versión posterior, solo o con datos nuevos.
+            r#"{"startedAtMs":7,"state":"recovered"}"#,
+            r#"{"startedAtMs":7,"state":"recovered","lostMs":5}"#,
+            r#"{"startedAtMs":7,"state":{"recovered":{"lostMs":5}}}"#,
+            // `startedAtMs` ausente o inválido.
+            r#"{"state":"stopped"}"#,
+            r#"{"startedAtMs":null,"state":"stopped"}"#,
+            r#"{"startedAtMs":-1,"state":"stopped"}"#,
+            r#"{"startedAtMs":1.5,"state":"stopped"}"#,
+            r#"{"startedAtMs":"7","state":"stopped"}"#,
+            r#"{"startedAtMs":18446744073709551616,"state":"stopped"}"#,
+            // Sin estado u otra forma.
+            r#"{"startedAtMs":7}"#,
+            r#""stopped""#,
+            "7",
+            "{}",
+        ] {
+            assert_eq!(read(unreadable), None, "{unreadable}");
+        }
     }
 
     fn frame(message: &Message) -> Vec<u8> {

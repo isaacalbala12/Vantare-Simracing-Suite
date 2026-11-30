@@ -67,6 +67,7 @@
             }
           }
         ],
+        "lossCause": "unknown",
         "lostBlocks": "18446744073709551615",
         "lostTailBlocks": "18446744073709551615",
         "method": "analysis.open",
@@ -528,6 +529,55 @@
           "limits": {
             "maxBytes": 5368709120,
             "maxRecordings": 200
+          },
+          "rowId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "startedAtMs": 1700000120000,
+          "state": "recording"
+        }
+      }
+    },
+    {
+      "id": 1,
+      "kind": "response",
+      "result": {
+        "method": "analysis.status",
+        "status": {
+          "attempted": "18446744073709551615",
+          "cause": null,
+          "durableWatermark": "18446744073709551615",
+          "lastPrune": {
+            "atMs": 1700000100000,
+            "items": [
+              {
+                "modifiedAtMs": 1700000000000,
+                "name": "series-1-2.duckdb",
+                "reason": "count",
+                "result": "deleted",
+                "sizeBytes": 4096
+              },
+              {
+                "modifiedAtMs": 1700000000000,
+                "name": "series-3-4.duckdb",
+                "reason": "bytes",
+                "result": "skippedInUse",
+                "sizeBytes": 4096
+              },
+              {
+                "modifiedAtMs": 1700000000000,
+                "name": "series-5-6.duckdb.creating-7-8",
+                "reason": "orphan",
+                "result": "error",
+                "sizeBytes": 4096
+              }
+            ]
+          },
+          "limits": {
+            "maxBytes": 5368709120,
+            "maxRecordings": 200
+          },
+          "previous": {
+            "cause": "writerDown",
+            "startedAtMs": 1700000000000
           },
           "rowId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
           "startedAtMs": 1700000120000,

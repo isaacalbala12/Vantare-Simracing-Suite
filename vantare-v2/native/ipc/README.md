@@ -154,6 +154,31 @@ geometría demo usan ese lector de fixtures, nunca el pipe productivo.
 Contrato, relojes, límites y conexión con #1653:
 [`session-alerts-contract.md`](../../docs/telemetria/session-alerts-contract.md).
 
+## #2933 · Aviso de grabación en la foto con demanda
+
+`Message::DemandSnapshot` admite `recordingEvent?: { startedAtMs: number,
+state: "degraded" | "stopped" }`, en la envoltura y fuera de `SnapshotDto`.
+El cable sigue en v11 y, sin aviso, los bytes son los de antes. Todavía no hay
+emisor ni consumidor (#2932).
+
+La lectura es tolerante, porque no subir la versión solo funciona si cada lector
+acepta lo que no conoce:
+
+| Lo que llega | Lo que lee este lector |
+| --- | --- |
+| Campo ausente o `null` | Sin aviso |
+| Campo nuevo dentro del aviso | Se ignora; el aviso se conserva |
+| Estado desconocido | Se descarta el aviso; la foto se conserva |
+| `startedAtMs` ausente o inválido, u otra forma | Se descarta el aviso; la foto se conserva |
+
+Un aviso descartado equivale a uno ausente. **La ausencia no afirma nada**: quien
+consuma el aviso no puede deducir de ella que la grabación va («Grabando») o que
+está entera («Completa»).
+
+Para el emisor (#2932): el aviso solo viaja en las fotos de suscriptores con
+demanda y el suscriptor conserva solo la última foto, así que debe repetirlo en
+cada foto mientras dure la situación.
+
 ## #1868 · Caracterización y frontera compartida (pasos 0–1)
 
 Las fronteras actuales no son equivalentes. Los tests conservan esta tabla

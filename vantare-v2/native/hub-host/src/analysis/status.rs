@@ -48,6 +48,20 @@ pub enum AnalysisPruneResult {
 #[cfg_attr(any(test, feature = "bindings"), derive(ts_rs::TS))]
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub enum AnalysisPreviousRecordingCause {
+    WriterDown,
+}
+#[cfg_attr(any(test, feature = "bindings"), derive(ts_rs::TS))]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AnalysisPreviousRecording {
+    #[cfg_attr(any(test, feature = "bindings"), ts(type = "number"))]
+    pub started_at_ms: u64,
+    pub cause: AnalysisPreviousRecordingCause,
+}
+#[cfg_attr(any(test, feature = "bindings"), derive(ts_rs::TS))]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AnalysisRecordingStatus {
     pub state: AnalysisRecordingState,
     pub cause: Option<AnalysisRecordingCause>,
@@ -58,6 +72,9 @@ pub struct AnalysisRecordingStatus {
     pub attempted: Option<String>,
     pub limits: AnalysisRecordingLimits,
     pub last_prune: AnalysisLastPrune,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(any(test, feature = "bindings"), ts(optional = nullable))]
+    pub previous: Option<AnalysisPreviousRecording>,
 }
 #[cfg_attr(any(test, feature = "bindings"), derive(ts_rs::TS))]
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -337,6 +354,7 @@ fn project(
         said = Some(AnalysisRecordingCause::Unknown);
     }
     Some(AnalysisRecordingStatus {
+        previous: None,
         state,
         cause: said,
         row_id,
@@ -393,6 +411,7 @@ fn read_with(
         // pareja es solo del anfitrión: `project` nunca la pasa desde el núcleo.
         Err(error) if error.code == super::ErrorCode::Unreadable => {
             return Some(AnalysisRecordingStatus {
+                previous: None,
                 state: AnalysisRecordingState::Stopped,
                 cause: Some(AnalysisRecordingCause::InvalidDirectory),
                 row_id: None,

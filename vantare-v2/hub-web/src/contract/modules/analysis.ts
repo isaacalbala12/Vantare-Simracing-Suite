@@ -10,6 +10,7 @@ import {
 import {
   analysisErrors,
   analysisInspectKeys,
+  analysisLossCauses,
   analysisMax,
   analysisOpenKeys,
   analysisStates,
@@ -70,7 +71,15 @@ export function isReply(v: Record<string, unknown>): boolean {
     case "analysis.open": {
       const rows = v.sessions;
       return (
-        exact(v, [...analysisOpenKeys]) &&
+        exact(
+          v,
+          Object.hasOwn(v, "lossCause")
+            ? [...analysisOpenKeys]
+            : analysisOpenKeys.filter((key) => key !== "lossCause"),
+        ) &&
+        (!Object.hasOwn(v, "lossCause") ||
+          v.lossCause === null ||
+          oneOf(v.lossCause, analysisLossCauses)) &&
         token(v.session) &&
         [
           v.watermark,

@@ -83,6 +83,7 @@ impl ScriptedPhotos {
                             )?,
                             requested: wanted.clone(),
                             delivered: delivery.delivered,
+                            recording_event: None,
                         },
                     )?;
                 }

@@ -387,6 +387,7 @@ fn verify(fixture: &Fixture, helper: PathBuf, interrupted: bool) {
         total,
         lost_blocks,
         lost_tail_blocks,
+        loss_cause: None,
     } = request(&mut session, &Request::AnalysisOpen { id: id.clone() })
     else {
         panic!("faltó open");

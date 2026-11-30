@@ -1,3 +1,4 @@
+use super::AnalysisLossCause;
 use crate::analysis::catalog::{
     AnalysisLap, AnalysisRow, AnalysisSessionEndReason, AnalysisSessionKind,
     AnalysisSessionSummary, AnalysisSignal, AnalysisState,
@@ -6,16 +7,29 @@ use crate::analysis::projection::{
     AnalysisGaps, AnalysisPoint, AnalysisRange, AnalysisSeries, DeltaUnavailable,
 };
 use crate::analysis::status::{
-    AnalysisLastPrune, AnalysisPruneItem, AnalysisPruneReason, AnalysisPruneResult,
-    AnalysisRecordingCause, AnalysisRecordingLimits, AnalysisRecordingState,
-    AnalysisRecordingStatus, PRUNE_MAX,
+    AnalysisLastPrune, AnalysisPreviousRecording, AnalysisPreviousRecordingCause,
+    AnalysisPruneItem, AnalysisPruneReason, AnalysisPruneResult, AnalysisRecordingCause,
+    AnalysisRecordingLimits, AnalysisRecordingState, AnalysisRecordingStatus, PRUNE_MAX,
 };
 use crate::protocol::bindings::{constants, declare, sample_response};
 use crate::protocol::{HostError, HostToUi, Reply, Request, UiToHost};
 pub(crate) fn typescript() -> String {
     let mut text = String::new();
     declare::<AnalysisRecordingStatus>(&mut text);
+    declare::<AnalysisPreviousRecording>(&mut text);
+    declare::<AnalysisPreviousRecordingCause>(&mut text);
+    declare::<AnalysisLossCause>(&mut text);
     declare::<AnalysisRecordingState>(&mut text);
+    constants!(
+        &mut text,
+        "analysisLossCauses",
+        [
+            AnalysisLossCause::CaptureBackpressure,
+            AnalysisLossCause::WriterDown,
+            AnalysisLossCause::Mixed,
+            AnalysisLossCause::Unknown,
+        ]
+    );
     declare::<AnalysisRecordingCause>(&mut text);
     declare::<AnalysisRecordingLimits>(&mut text);
     declare::<AnalysisLastPrune>(&mut text);
@@ -181,6 +195,7 @@ pub(crate) fn corpus() -> serde_json::Value {
             total: u64::MAX.to_string(),
             lost_blocks: u64::MAX.to_string(),
             lost_tail_blocks: u64::MAX.to_string(),
+            loss_cause: Some(AnalysisLossCause::Unknown),
             laps: vec![AnalysisLap {
                 index: 0,
                 lap: 1,
@@ -212,6 +227,7 @@ pub(crate) fn corpus() -> serde_json::Value {
         total: "0".into(),
         lost_blocks: "0".into(),
         lost_tail_blocks: "0".into(),
+        loss_cause: None,
         laps: vec![],
         sessions: vec![],
     }));
@@ -234,6 +250,15 @@ pub(crate) fn corpus() -> serde_json::Value {
     host.push(sample_response(Reply::AnalysisStatus { status: None }));
     host.push(sample_response(Reply::AnalysisStatus {
         status: Some(status_sample()),
+    }));
+    host.push(sample_response(Reply::AnalysisStatus {
+        status: Some(AnalysisRecordingStatus {
+            previous: Some(AnalysisPreviousRecording {
+                started_at_ms: 1_700_000_000_000,
+                cause: AnalysisPreviousRecordingCause::WriterDown,
+            }),
+            ..status_sample()
+        }),
     }));
     serde_json::json!({"host": host, "ui": requests()})
 }
@@ -319,6 +344,7 @@ fn compare_corpus(host: &mut Vec<HostToUi>) {
 
 pub(crate) fn status_sample() -> AnalysisRecordingStatus {
     AnalysisRecordingStatus {
+        previous: None,
         state: AnalysisRecordingState::Recording,
         cause: None,
         row_id: Some("b".repeat(64)),

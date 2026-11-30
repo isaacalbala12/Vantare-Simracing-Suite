@@ -358,15 +358,20 @@ fn a_race_that_starts_with_the_pipe_already_broken_still_exits_eleven() {
 /// it: that session is stopping, ignores a detach and gets a plain exit (#2940).
 #[test]
 fn an_owner_gone_after_the_loops_last_look_gets_a_plain_exit() {
-    for (controlled, lets_go, expected) in [(true, true, 0), (true, false, 11), (false, true, 11)] {
+    // `gone`: the first look at the control stdin that finds it closed.
+    for (controlled, gone, expected) in [(true, Some(1), 0), (true, None, 11), (false, Some(0), 11)]
+    {
         let mut ui = Ui::admitted("close-silent");
         ui.args.controlled = controlled;
         // Overdue, so the loop's first look is also its last.
         ui.close(CloseReason::Live, overdue())
             .expect("close request");
         let looks = Cell::new(0);
-        let code = ui.serve_with(|| looks.replace(looks.get() + 1) > 0 && lets_go);
-        assert_eq!(code.expect("host end"), expected, "{controlled} {lets_go}");
+        let code = ui.serve_with(|| {
+            let look = looks.replace(looks.get() + 1);
+            gone.is_some_and(|first| look >= first)
+        });
+        assert_eq!(code.expect("host end"), expected, "{controlled} {gone:?}");
         ui.done.set();
         assert!(ui.left());
     }

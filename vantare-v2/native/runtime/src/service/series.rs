@@ -7,6 +7,7 @@ use std::path::Path;
 use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
 use vantare_domain::Adapter;
+use vantare_ipc::{RecordingEvent, RecordingEventState};
 mod prune;
 mod status;
 use status::{PendingStatus, Status};
@@ -39,6 +40,10 @@ pub struct SeriesRecording {
     pending_status: Option<PendingStatus>,
     /// `Some` desde la primera caída de storage hasta que se cierra.
     before_interruption: Option<BeforeInterruption>,
+    /// Época de la grabación que llegó a arrancar; un arranque fallido no la tiene.
+    started: Option<u64>,
+    /// Se fija cuando la suscripción de esta grabación registra un descarte.
+    has_losses: bool,
 }
 
 impl SeriesRecording {
@@ -56,6 +61,8 @@ impl SeriesRecording {
             status: None,
             pending_status: None,
             before_interruption: None,
+            started: None,
+            has_losses: false,
         };
         if let Some(directory) = directory {
             // ADR 0111 T2b: el supervisor reinicia el núcleo con los mismos
@@ -120,6 +127,7 @@ impl SeriesRecording {
                 Ok((worker, writer)) => {
                     recording.worker = Some(worker);
                     recording.pending_status = Some(writer);
+                    recording.started = Some(epoch);
                 }
                 Err(error) => {
                     eprintln!("grabación de series desactivada: {error}");
@@ -151,14 +159,12 @@ impl SeriesRecording {
         if self.failed {
             return;
         }
+        let publication = core.series().publication_status();
+        self.has_losses |= publication.is_some_and(|status| status.dropped > 0);
         let Some(worker) = &self.worker else {
             return;
         };
-        let failed = worker.failed()
-            || core
-                .series()
-                .publication_status()
-                .is_some_and(|status| status.disconnected);
+        let failed = worker.failed() || publication.is_some_and(|status| status.disconnected);
         let interrupted = worker.interrupted();
         if !failed && interrupted == self.before_interruption.is_some() {
             return;
@@ -191,6 +197,24 @@ impl SeriesRecording {
         if let Some(pending) = &self.pending_status {
             pending.replace(status.clone());
         }
+    }
+
+    /// Aviso para los overlays (#2932): `degraded` desde la primera pérdida
+    /// registrada y `stopped` al agotar los intentos. Solo empeora mientras
+    /// dure esta grabación. Si no llegó a arrancar, no hay aviso.
+    pub fn recording_event(&self) -> Option<RecordingEvent> {
+        let started_at_ms = self.started?;
+        let state = if self.failed {
+            RecordingEventState::Stopped
+        } else if self.has_losses {
+            RecordingEventState::Degraded
+        } else {
+            return None;
+        };
+        Some(RecordingEvent {
+            started_at_ms,
+            state,
+        })
     }
 
     fn finish(self, core: &mut Core) {
@@ -326,6 +350,8 @@ fn wall_ms() -> u64 {
 }
 
 /// Mismo bucle y resultado; el cierre se ejecuta también tras error de publicación.
+/// `publish` recibe con cada foto el aviso de grabación vigente (#2932): hay que
+/// entregarlo con todas, porque el suscriptor solo conserva la última.
 #[allow(clippy::too_many_arguments)]
 pub fn drive_core_recorded(
     core: &mut Core,
@@ -334,12 +360,12 @@ pub fn drive_core_recorded(
     stop: &AtomicBool,
     demand: Option<&vantare_ipc::DemandSource>,
     mut recording: SeriesRecording,
-    mut publish: impl FnMut(&Core) -> Result<(), vantare_ipc::Error>,
+    mut publish: impl FnMut(&Core, Option<RecordingEvent>) -> Result<(), vantare_ipc::Error>,
 ) -> Result<(), vantare_ipc::Error> {
     let result = super::drive_cycles(core, adapter, speed, stop, demand, |core, fresh| {
         if fresh {
             recording.check(core);
-            publish(core)
+            publish(core, recording.recording_event())
         } else {
             // Sin juego no hay fotos nuevas y la caída de storage se publica igual.
             recording.check_storage(core);
@@ -621,6 +647,7 @@ mod tests {
             status.write();
             recording.status = Some(status);
             recording.pending_status = Some(writer);
+            recording.started = Some(1);
             recording
         }
 
@@ -695,6 +722,66 @@ mod tests {
     }
 
     #[test]
+    fn the_recording_notice_follows_storage_incidents_and_never_goes_back() {
+        let mut published = Published::new("notice");
+        let file = published.directory.join("series-1.duckdb");
+        let mut recording = published.recording(PendingStatus::spawn().unwrap());
+        let notice = |state| {
+            Some(RecordingEvent {
+                started_at_ms: 1,
+                state,
+            })
+        };
+        assert_eq!(recording.recording_event(), None);
+        // Storage falso que cae, vuelve y escribe bien más de un minuto sin pérdidas.
+        crate::flows::outage_then_a_good_minute(|interrupted| {
+            recording.update_storage_status(false, interrupted, &file);
+            assert_eq!(recording.recording_event(), None);
+        });
+
+        let degraded = notice(RecordingEventState::Degraded);
+        // Otra caída llena la cola durante el relanzamiento. La pérdida
+        // sigue registrada al volver storage, aunque aún no se haya escrito.
+        crate::flows::outage_filling_queue(|core| {
+            recording.check_storage(core);
+            assert_eq!(recording.recording_event(), degraded);
+        });
+        // Una lectura posterior sin el contador de la suscripción no borra el aviso.
+        recording.check_storage(&published.core);
+        assert_eq!(recording.recording_event(), degraded);
+        // Intentos agotados: parada, y una lectura posterior no la rebaja.
+        for failed in [true, false] {
+            recording.update_storage_status(failed, true, &file);
+            assert_eq!(
+                recording.recording_event(),
+                notice(RecordingEventState::Stopped)
+            );
+        }
+        recording.finish(&mut published.core);
+        let next = published.recording(PendingStatus::spawn().unwrap());
+        assert_eq!(next.recording_event(), None);
+        next.pending_status.unwrap().join();
+        std::fs::remove_dir_all(published.directory).unwrap();
+    }
+
+    #[test]
+    fn backpressure_without_a_storage_outage_sets_the_recording_notice() {
+        let mut core = Core::new(1);
+        let mut recording = SeriesRecording::start(&mut core, None, 1, || unreachable!());
+        recording.started = Some(1);
+        assert_eq!(recording.recording_event(), None);
+        let _receiver = crate::flows::overfill_while_writing(&mut core);
+        recording.check_storage(&core);
+        assert_eq!(
+            recording.recording_event(),
+            Some(RecordingEvent {
+                started_at_ms: 1,
+                state: RecordingEventState::Degraded,
+            })
+        );
+    }
+
+    #[test]
     fn closing_with_a_status_still_pending_keeps_the_final_one() {
         let mut published = Published::new("close-pending");
         let file = published.directory.join("series-1.duckdb");
@@ -719,6 +806,9 @@ mod tests {
         let mut recording = published.recording(PendingStatus::spawn().unwrap());
         let status = recording.status.as_mut().unwrap();
         (status.state, status.cause) = ("degraded", Some("poda incompleta"));
+        // #2932: arrancar «degradada» por poda o cuota no es una caída de storage;
+        // avisar en pista diría «con pérdidas» en cada grabación.
+        assert_eq!(recording.recording_event(), None);
         recording.update_storage_status(false, true, &file);
         recording.finish(&mut published.core);
         assert_eq!(published.state(), said("stopped", Some("poda incompleta")));
@@ -774,6 +864,8 @@ mod tests {
         });
         assert!(recording.worker.is_none());
         assert!(recording.failed);
+        // #2932: un fallo de arranque no es una parada a mitad; sin aviso en pista.
+        assert_eq!(recording.recording_event(), None);
         let status: serde_json::Value = serde_json::from_slice(
             &std::fs::read(directory.join("recording-status.json")).unwrap(),
         )

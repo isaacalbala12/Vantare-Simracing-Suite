@@ -788,6 +788,10 @@ fn cancellation_during_the_timeout_race_is_seen_under_the_process_lock() {
 
 #[test]
 fn a_full_queue_keeps_its_loss_marker_through_a_storage_recovery() {
+    outage_filling_queue(|_| {});
+}
+
+pub(crate) fn outage_filling_queue(observe: impl FnOnce(&crate::core::Core)) {
     use super::super::series_feed_tests::photo;
     use crate::core::Core;
     use std::cell::RefCell;
@@ -825,6 +829,7 @@ fn a_full_queue_keeps_its_loss_marker_through_a_storage_recovery() {
     drop(finish);
     let dropped = core.borrow().series().publication_status().unwrap().dropped;
     assert!(dropped > 0);
+    observe(&core.borrow());
     assert_eq!(receiver.try_iter().count(), 32);
     let mut core = core.borrow_mut();
     core.observe(photo(34, 0)).unwrap();

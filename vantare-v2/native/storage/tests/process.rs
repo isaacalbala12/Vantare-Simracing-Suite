@@ -729,7 +729,7 @@ fn recorded_drive_finishes_even_when_publication_returns_error() {
         &AtomicBool::new(false),
         None,
         recording,
-        |core| {
+        |core, _| {
             if core.snapshot().sequence >= 70 {
                 Err(vantare_ipc::Error::TooLarge { len: 123 })
             } else {
@@ -994,7 +994,7 @@ fn missing_helper_or_invalid_directory_degrades_without_stopping_photos() {
                 &AtomicBool::new(true),
                 None,
                 recording,
-                |_| Ok(())
+                |_, _| Ok(())
             )
             .is_ok()
         );

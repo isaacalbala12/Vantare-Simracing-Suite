@@ -309,9 +309,10 @@ fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
         &stop,
         Some(&demand),
         recording,
-        |core| {
+        |core, notice| {
             let snapshot = core.snapshot();
             events.publish(Arc::clone(&snapshot), core.events());
+            publisher.set_recording_event(notice);
             publisher.publish(snapshot)
         },
     )?;

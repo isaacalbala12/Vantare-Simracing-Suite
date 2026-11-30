@@ -155,6 +155,25 @@ fn the_subscription_records_every_drop_for_its_writer() {
     assert_eq!((status.dropped, status.disconnected), (3, true));
 }
 
+/// Llena la cola con un escritor vivo y confirma el descarte por carga.
+pub(crate) fn overfill_while_writing(
+    core: &mut Core,
+) -> std::sync::mpsc::Receiver<super::super::SeriesChunk> {
+    let receiver = core.series_mut().subscribe(1).unwrap();
+    let losses = core.series().losses();
+    losses.caught_up();
+    for tick in 1..=2 {
+        core.observe(photo(tick, 0)).unwrap();
+        core.series_mut().flush();
+    }
+    assert_eq!(receiver.try_recv().unwrap().index, 1);
+    losses.answered();
+    assert_eq!(losses.before(3), Some(Capture));
+    let status = core.series().publication_status().unwrap();
+    assert_eq!((status.dropped, status.disconnected), (1, false));
+    receiver
+}
+
 /// El escritor ya relanzado, aún sin ponerse al día.
 fn relaunched(losses: &SeriesLosses) {
     losses.caught_up();

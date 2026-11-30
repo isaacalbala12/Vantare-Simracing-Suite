@@ -187,4 +187,4 @@ impl SeriesLosses {
 
 #[cfg(test)]
 #[path = "series_loss_tests.rs"]
-mod tests;
+pub(super) mod tests;

@@ -1,5 +1,8 @@
 //! Proceso Rune y ventanas; los contratos de datos se comparten mediante domain/ipc.
-use crate::scene::{FrameSet, Viewport};
+use crate::{
+    recording_notice_painter,
+    scene::{FrameSet, Viewport},
+};
 use rune::{App, AppSpec, Cx, Display, El, Tx, Waker, WindowHandle, WindowOptions, WindowSpec};
 use std::{
     collections::{BTreeMap, VecDeque},
@@ -9,8 +12,9 @@ use std::{
         atomic::{AtomicBool, Ordering},
     },
     thread::JoinHandle,
-    time::Duration,
+    time::{Duration, Instant},
 };
+use vantare_domain::widget_settings::Kind;
 use vantare_ipc::control::{AccessState, CatalogAccess, Feed, Policy};
 
 pub(crate) const OBSERVE_INTERVAL: Duration = Duration::from_millis(250);
@@ -286,6 +290,8 @@ pub struct State {
     #[cfg(test)]
     deliveries: Vec<u64>,
     painters: crate::renderer::Painters,
+    recording_notice: recording_notice_painter::Painter,
+    recording_wake: Option<f64>,
     pub meter: crate::stats::Meter,
     pub access: Access,
     pub monitor: Option<Display>,
@@ -314,6 +320,8 @@ impl State {
             meter: crate::stats::Meter::new(shared.counts.clone()),
             next_shortcut_poll: None,
             painters: crate::renderer::Painters::default(),
+            recording_notice: recording_notice_painter::Painter::default(),
+            recording_wake: None,
             shared,
             seen: 0,
             cursor,
@@ -342,13 +350,17 @@ impl State {
         }
         let viewport = Viewport::of(&display);
         let changed = self.viewport != viewport;
+        let primary_changed = self
+            .monitor
+            .as_ref()
+            .is_none_or(|old| old.primary != display.primary);
         self.monitor = Some(display);
         if changed {
             self.viewport = viewport;
             self.seen = 0;
             self.meter.mark(crate::stats::Cause::Design);
         }
-        changed
+        changed || (primary_changed && self.frames.as_ref().is_some_and(|f| f.recording.is_some()))
     }
     pub fn on_display(shared: Arc<Shared>, display: &Display) -> Self {
         let mut state = Self::new(shared);
@@ -423,6 +435,43 @@ fn pressed_keys(keys: u16, mut read: impl FnMut(i32) -> bool) -> u16 {
         .fold(0, |mask, n| mask | (1 << n))
 }
 impl State {
+    fn update_recording_notice(&mut self, now: Instant, clock: f64, tx: &mut Tx) -> bool {
+        let frames = self
+            .frames
+            .as_deref()
+            .filter(|f| f.shown && self.monitor.as_ref().is_some_and(|monitor| monitor.primary));
+        let (update, wake) = self.recording_notice.update(
+            frames.and_then(|f| f.recording),
+            frames.is_some_and(|f| f.reduced_motion),
+            now,
+            || {
+                let obstacles = frames
+                    .into_iter()
+                    .flat_map(|f| &f.layout.instances)
+                    .filter(|i| {
+                        matches!(i.settings.kind(), Kind::RacingFlags | Kind::SessionAlerts)
+                    })
+                    .filter_map(|i| self.painters.placement(&i.id));
+                recording_notice_painter::position(self.viewport, obstacles)
+            },
+        );
+        if let Some(after) = wake {
+            let deadline = clock + after.as_secs_f64();
+            // Fotos de widgets entre los dos fundidos no acumulan timers casi iguales.
+            if self
+                .recording_wake
+                .is_none_or(|old| clock >= old || deadline + 0.001 < old)
+            {
+                self.recording_wake = Some(deadline);
+                tx.wake_at(deadline);
+            }
+        }
+        if update.build || update.pixels {
+            self.meter.mark(crate::stats::Cause::Animation);
+        }
+        update.build
+    }
+
     fn poll_shortcuts(&mut self, clock: f64, tx: &mut Tx, read: impl FnMut(i32) -> bool) -> bool {
         let keys = self.painters.shortcut_keys();
         if keys == 0 {
@@ -526,6 +575,7 @@ fn poll_with_keys(
         build |= state.poll_shortcuts(clock, tx, read);
     }
     build |= state.painters.animate(clock, tx, &state.meter);
+    build |= state.update_recording_notice(Instant::now(), clock, tx);
     build
 }
 fn visibility(state: &mut State, visible: bool, _: &mut Tx) {
@@ -543,7 +593,12 @@ fn close(state: &mut State, tx: &mut Tx) {
     tx.quit();
 }
 pub fn view(state: &State, _: &mut Cx<State>) -> El {
-    state.painters.view()
+    let root = state.painters.view();
+    if let Some(notice) = state.recording_notice.view() {
+        root.child(notice)
+    } else {
+        root
+    }
 }
 
 /// Solo describe ventanas. No crea dispositivos: también se usa desde tests CPU.
@@ -675,6 +730,91 @@ mod tests {
     use super::*;
     use rune::{Env, Runtime, Shell};
     use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn recording_notice_follows_primary_and_avoids_visible_layout_widgets() {
+        use crate::recording_notice::event_of;
+        use vantare_domain::{DrivingSituation, motion_policy::MotionPolicy};
+        use vantare_ipc::{Photo, RecordingEvent, RecordingEventState, layout::Layout};
+
+        let layout = Layout::from_json(
+            br#"{"version":2,"instances":[
+            {"id":"flags","x":-1180,"y":110,"settings":{"kind":"racing-flags"}},
+            {"id":"alerts","x":-1180,"y":240,"settings":{"kind":"session-alerts","sound":false}},
+            {"id":"delta","x":-1180,"y":336,"settings":{"kind":"delta"}}
+        ]}"#,
+        )
+        .unwrap();
+        let mut scene =
+            crate::scene::Scene::new(layout, Access::LocalPreview, false, MotionPolicy(true));
+        let bus = Shared::new(true);
+        let mut rt = live_runtime(bus.clone());
+        rt.set_viewport((1920.0, 1080.0), 1.0);
+        rt.state.viewport.origin = (-1920.0, 0.0);
+        rt.state.viewport.size = vantare_domain::geometry::Size {
+            width: 1920.0,
+            height: 1080.0,
+        };
+        rt.state.monitor = Some(Display {
+            id: None,
+            name: None,
+            position: (-1920, 0),
+            size: (1920, 1080),
+            scale: 1.0,
+            primary: true,
+        });
+
+        let start = Instant::now();
+        let event = Some(RecordingEvent {
+            started_at_ms: 1,
+            state: RecordingEventState::Stopped,
+        });
+        let mut submit = |shown, situation| {
+            let mut snapshot = crate::testdata::snapshot();
+            snapshot.state.driving_situation = situation;
+            scene.set_shown(shown, start);
+            let mut photo = Photo::full(Arc::new(snapshot));
+            photo.recording = event;
+            scene.observe_recording(event_of(&photo), &photo.snapshot, start);
+            scene.ingest(photo, start);
+            bus.publish_frames(Arc::new(scene.frames.clone()));
+        };
+        for (shown, situation) in [
+            (false, DrivingSituation::OnTrack),
+            (true, DrivingSituation::Replay),
+        ] {
+            submit(shown, situation);
+            rt.frame(0.0);
+            assert!(rt.find("recording-notice").is_none());
+        }
+        submit(true, DrivingSituation::Garage);
+        rt.frame(0.0);
+        assert_eq!(rt.find("recording-notice"), Some((960.0, 374.0)));
+        assert!(rt.find("widget-delta").is_some());
+
+        let mut display = rt.state.monitor.clone().unwrap();
+        display.primary = false;
+        #[cfg(windows)]
+        assert!(rt.update_if(|state, _| state.set_monitor(display.clone())));
+        #[cfg(not(windows))]
+        {
+            rt.state.monitor = Some(display.clone());
+        }
+        rt.frame(0.0);
+        assert!(rt.find("recording-notice").is_none());
+
+        display.primary = true;
+        rt.state.monitor = Some(display);
+        submit(false, DrivingSituation::Paused);
+        rt.frame(0.0);
+        assert!(rt.find("recording-notice").is_none());
+        submit(true, DrivingSituation::Paused);
+        rt.frame(0.0);
+        assert!(rt.find("recording-notice").is_some());
+        submit(true, DrivingSituation::Replay);
+        rt.frame(0.0);
+        assert!(rt.find("recording-notice").is_none());
+    }
 
     #[test]
     fn setup_attaches_one_shared_cache_to_widgets_created_before_it() {

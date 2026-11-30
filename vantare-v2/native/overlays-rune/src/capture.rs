@@ -29,10 +29,10 @@ impl Failure {
             detail: detail.to_string(),
         }
     }
-    fn input(detail: impl std::fmt::Display) -> Self {
+    pub(crate) fn input(detail: impl std::fmt::Display) -> Self {
         Self::new(2, "INVALID_INPUT", detail)
     }
-    fn capture(detail: impl std::fmt::Display) -> Self {
+    pub(crate) fn capture(detail: impl std::fmt::Display) -> Self {
         Self::new(5, "CAPTURE_FAILED", detail)
     }
 }
@@ -257,7 +257,10 @@ fn read(path: &Path, max: u64) -> io::Result<Vec<u8>> {
     }
     Ok(bytes)
 }
-fn dimensions(size: vantare_domain::geometry::Size, scale: f32) -> Result<(u32, u32), Failure> {
+pub(crate) fn dimensions(
+    size: vantare_domain::geometry::Size,
+    scale: f32,
+) -> Result<(u32, u32), Failure> {
     let (w, h) = ((size.width * scale).round(), (size.height * scale).round());
     if ![1.0, 1.25, 1.5].contains(&scale)
         || ![w, h]
@@ -515,9 +518,16 @@ fn render(capture: &mut Capture) -> Result<Vec<u8>, Failure> {
             return Err(Failure::capture(error));
         }
     }
+    render_runtime(&mut capture.runtime, (capture.width, capture.height))
+}
+
+pub(crate) fn render_runtime<S: 'static>(
+    runtime: &mut Runtime<S>,
+    size: (u32, u32),
+) -> Result<Vec<u8>, Failure> {
     let gpu =
         Gpu::try_new(Gpu::instance(), None).map_err(|e| Failure::new(4, "GPU_UNAVAILABLE", e))?;
-    let srgb = capture.runtime.srgb_blend();
+    let srgb = runtime.srgb_blend();
     let format = if srgb {
         OFFSCREEN_FORMAT.remove_srgb_suffix()
     } else {
@@ -525,9 +535,7 @@ fn render(capture: &mut Capture) -> Result<Vec<u8>, Failure> {
     };
     let mut renderer = Renderer::new(&gpu.device, format);
     renderer.set_srgb_blend(srgb);
-    let runtime = &mut capture.runtime;
     renderer.attach_text(&mut runtime.text.atlas);
-    let size = (capture.width, capture.height);
     let target = Offscreen::with_format(&gpu.device, size.0, size.1, format);
     renderer.upload_images(&gpu.device, &gpu.queue, &mut runtime.images);
     renderer.prepare_surfaces(&gpu.device, &gpu.queue, &runtime.surfaces, size);
@@ -598,20 +606,25 @@ fn execute(args: &[OsString]) -> Result<(), Failure> {
         id,
     )?;
     // Complete validation precedes even the fast existing-file check.
-    if !std::fs::metadata(output_parent(&request.output))
-        .map_err(Failure::capture)?
-        .is_dir()
-    {
-        return Err(Failure::capture("el padre de salida no es un directorio"));
-    }
-    if request.output.try_exists().map_err(Failure::capture)? {
-        return Err(Failure::capture("conservar evidencia anterior"));
-    }
+    check_output(&request.output)?;
     let size = (capture.width, capture.height);
     let pixels = render(&mut capture);
     let cleanup = capture.finish();
     cleanup?;
     publish_png(&request.output, size, &pixels?)
+}
+
+pub(crate) fn check_output(output: &Path) -> Result<(), Failure> {
+    if !std::fs::metadata(output_parent(output))
+        .map_err(Failure::capture)?
+        .is_dir()
+    {
+        return Err(Failure::capture("el padre de salida no es un directorio"));
+    }
+    if output.try_exists().map_err(Failure::capture)? {
+        return Err(Failure::capture("conservar evidencia anterior"));
+    }
+    Ok(())
 }
 fn output_parent(output: &Path) -> &Path {
     output
@@ -656,7 +669,7 @@ impl Drop for TempPng {
         let _ = self.remove();
     }
 }
-fn publish_png(output: &Path, size: (u32, u32), pixels: &[u8]) -> Result<(), Failure> {
+pub(crate) fn publish_png(output: &Path, size: (u32, u32), pixels: &[u8]) -> Result<(), Failure> {
     validate_pixels(pixels, size.0, size.1).map_err(Failure::capture)?;
     let temp = TempPng::new(output_parent(output)).map_err(Failure::capture)?;
     let result = (|| {

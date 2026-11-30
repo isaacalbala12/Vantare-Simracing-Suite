@@ -6,11 +6,11 @@ use crate::protocol::Request;
 
 /// UI side: after the close request it accepts (`close-allow`), vetoes
 /// (`close-veto`), stays silent (`close-silent`), accepts and leaves at once
-/// (`close-leave`) or dies without answering (`close-crash`). `close-gone` leaves
-/// before reading anything.
+/// (`close-leave`) or dies without answering (`close-crash`). `close-gone` reads
+/// nothing: it leaves as soon as the test releases it.
 pub(super) fn peer(pipe: &mut Pipe, mode: &str) {
     if mode == "close-gone" {
-        std::process::exit(0);
+        return;
     }
     let mut reader = frame::Reader::default();
     while !matches!(
@@ -164,6 +164,8 @@ fn a_ui_gone_before_its_answer_is_read_does_not_change_the_exit() {
 #[test]
 fn a_race_that_starts_with_the_pipe_already_broken_still_exits_eleven() {
     let mut ui = Ui::admitted("close-gone");
+    // Released only now: a UI that leaves during admission is refused instead.
+    ui.done.set();
     assert!(ui.left());
     let failed = ui
         .close(CloseReason::Live, Instant::now())

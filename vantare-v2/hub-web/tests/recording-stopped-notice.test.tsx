@@ -130,13 +130,14 @@ beforeEach(() => {
     addEventListener() {},
     removeEventListener() {},
   }));
-  vi.stubGlobal(
-    "ResizeObserver",
-    class {
-      observe() {}
-      disconnect() {}
-    },
-  );
+  for (const observer of ["ResizeObserver", "IntersectionObserver"])
+    vi.stubGlobal(
+      observer,
+      class {
+        observe() {}
+        disconnect() {}
+      },
+    );
   window.history.replaceState(null, "", "/?escena=analysis-qa-reopen-stopped");
 });
 afterEach(() => {
@@ -543,6 +544,11 @@ it.each([
       </QueryClientProvider>,
     );
     const text = await screen.findByText(words, undefined, { timeout: 5000 });
+    // The scene opens Analysis: wait for its lazy screen and its list, so the
+    // navigation below never races them.
+    await screen.findAllByText("Circuito sin identificar", undefined, {
+      timeout: 5000,
+    });
     const main = screen.getByRole("main");
     expect(main.contains(text)).toBe(true);
     const sidebar = within(screen.getByRole("navigation"));

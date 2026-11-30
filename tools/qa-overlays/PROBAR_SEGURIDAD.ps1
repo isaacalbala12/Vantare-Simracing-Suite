@@ -103,4 +103,83 @@ function Invoke-TandaProcess {param($Image,$Arguments,$Log,$Timeout=120)
  @{code=0;stdout='';stderr=''}
 }
 $null=Invoke-TandaPython @('-c','print(1)') (Join-Path $base 'python')
-'PASS: strict UTC, games, profile hashes, redacted rights, atomic manifest, shutdown cancellation, archive links and isolated Python; no GPU'
+# --- Preautorización del sampler elevado (aborto real del 30-nov: Execute era el alias de WindowsApps) ---
+$canonical=Get-TandaCanonicalPwsh
+Require ($canonical -ieq [IO.Path]::GetFullPath((Get-Process -Id $PID).Path)) 'La ruta canónica no es la del propio proceso'
+$definition=@{name='Vantare-tanda-20261130T150500Z-sampler-standings-vantare-replay-gpui';run_level='Highest';
+ arguments='-NoProfile -WindowStyle Hidden -File C:/VantareQA/tanda-20261130T150500Z/kit/tools/qa-overlays/SAMPLER_TANDA.ps1 -Kit C:/VantareQA/tanda-20261130T150500Z/kit -Round C:\VantareQA\tanda-20261130T150500Z\evidence\perf\standings-vantare-replay-gpui -Seconds 65'}
+function New-FakeTask([string]$Execute,[string]$Arguments=$definition.arguments,[string]$Level='Highest',[int]$Actions=1){
+ [pscustomobject]@{Principal=[pscustomobject]@{RunLevel=$Level};Actions=@(1..$Actions|ForEach-Object {[pscustomobject]@{Execute=$Execute;Arguments=$Arguments}})}
+}
+function Test-Rejected($Task,[string]$Expected){
+ try{Assert-TandaSamplerTask $Task $definition $canonical;return $false}catch{return $_.Exception.Message -like "Sampler elevado no corresponde a la acción preautorizada: $Expected*"}
+}
+Assert-TandaSamplerTask (New-FakeTask $canonical) $definition $canonical
+# Layout real: el alias de WindowsApps es un reparse point que PATH resuelve antes que el ejecutable de paquete.
+$alias=Join-Path $base 'WindowsApps'
+$null=New-Item -ItemType Junction -Path $alias -Target (Split-Path $canonical)
+$aliasExe=Join-Path $alias (Split-Path $canonical -Leaf)
+$oldPath=$env:PATH
+try{
+ $env:PATH=$alias+[IO.Path]::PathSeparator+$oldPath
+ $registeredBefore=(Get-Command pwsh -CommandType Application|Select-Object -First 1).Source
+}finally{$env:PATH=$oldPath}
+Require ($registeredBefore -ieq $aliasExe) 'El ensayo no reproduce el alias de PATH'
+# Con el código anterior (Execute=(Get-Command pwsh).Source frente a la ruta del proceso) la ronda abortaba.
+Require ($registeredBefore -ine (Get-Process -Id $PID).Path) 'El layout no reproduce el aborto real'
+Require (Test-Rejected (New-FakeTask $registeredBefore) 'ejecutable') 'Se aceptó el alias de WindowsApps como ejecutable elevado'
+# Ejecutable ajeno, otra copia de pwsh y cualquier desviación de nivel, acciones o argumentos.
+Require (Test-Rejected (New-FakeTask (Join-Path $env:SystemRoot 'System32\cmd.exe')) 'ejecutable') 'Se aceptó un ejecutable ajeno'
+$copy=Join-Path $base 'otro\pwsh.exe';$null=New-Item -ItemType Directory -Path (Split-Path $copy);Copy-Item -LiteralPath $canonical -Destination $copy
+Require (Test-Rejected (New-FakeTask $copy) 'ejecutable') 'Se aceptó otra copia de pwsh'
+Require (Test-Rejected (New-FakeTask 'pwsh.exe') 'ejecutable') 'Se aceptó un ejecutable relativo'
+Require (Test-Rejected (New-FakeTask $canonical -Level 'Limited') 'nivel') 'Se aceptó un nivel distinto de Highest'
+Require (Test-Rejected (New-FakeTask $canonical -Actions 2) 'número de acciones') 'Se aceptaron dos acciones'
+Require (Test-Rejected (New-FakeTask $canonical -Arguments $definition.arguments.ToUpperInvariant()) 'argumentos') 'Se aceptaron argumentos distintos'
+# La ruta canónica nunca puede pasar por un enlace, aunque coincida con la del proceso.
+$linked=$false;try{Assert-TandaSamplerTask (New-FakeTask $aliasExe) $definition $aliasExe}catch{$linked=$_.Exception.Message -like '*reparse point*'}
+Require $linked 'Se aceptó un ejecutable tras un junction'
+# Registro: el código remoto resuelve la ruta canónica en el propio PC aunque PATH apunte al alias.
+$code=New-TandaElevatedTaskCode $definition
+Require ($code -notmatch 'Get-Command pwsh' -and $code -match 'RunLevel Highest') 'Registro elevado fuera del contrato'
+$probe="function New-ScheduledTaskAction{param(`$Execute,`$Argument) [pscustomobject]@{Execute=`$Execute;Arguments=`$Argument}}`nfunction New-ScheduledTaskPrincipal{param(`$UserId,`$LogonType,`$RunLevel) [pscustomobject]@{RunLevel=`$RunLevel}}`nfunction Register-ScheduledTask{param(`$TaskName,`$Action,`$Principal) [Console]::Out.WriteLine((@{name=`$TaskName;execute=`$Action.Execute;arguments=`$Action.Arguments;level=`$Principal.RunLevel}|ConvertTo-Json -Compress))}`n"+$code
+try{
+ $env:PATH=$alias+[IO.Path]::PathSeparator+$oldPath
+ $registered=& $canonical -NoProfile -NonInteractive -OutputFormat Text -EncodedCommand ([Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($probe)))|ConvertFrom-Json
+}finally{$env:PATH=$oldPath}
+Require ($registered.execute -ieq $canonical -and $registered.arguments -ceq $definition.arguments -and $registered.level -ceq 'Highest' -and $registered.name -ceq $definition.name) "El registro no usó la ruta canónica: $($registered.execute)"
+Assert-TandaSamplerTask (New-FakeTask $registered.execute $registered.arguments $registered.level) $definition $canonical
+foreach($bad in @(@{name='otra-tarea';run_level='Highest';arguments='x'},@{name=$definition.name;run_level='Limited';arguments='x'},@{name=$definition.name;run_level='Highest';arguments="x'; Remove-Item C:\"})){
+ $rejected=$false;try{$null=New-TandaElevatedTaskCode $bad}catch{$rejected=$_.Exception.Message -ceq 'Tarea elevada fuera del contrato'}
+ Require $rejected 'Se generó una tarea elevada fuera del contrato'
+}
+# Prueba de vida: arranca de verdad la tarea, exige LastTaskResult=0, elevación y la misma ruta canónica.
+$lifeOutput=Join-Path $base 'evidence';$null=New-Item -ItemType Directory -Path (Join-Path $lifeOutput 'cadena') -Force
+foreach($case in 'ok','acceso-denegado','sin-elevar','otra-ruta'){
+ $script:lifeCase=$case;$script:lifeStarted=$false
+ Remove-Item -LiteralPath (Join-Path $lifeOutput 'cadena/sampler-vida.json') -ErrorAction SilentlyContinue
+ $lifeDefinition=Get-TandaSamplerLifeDefinition 'C:/VantareQA/tanda-20261130T150500Z/kit' $lifeOutput 'Vantare-tanda-20261130T150500Z'
+ function Get-ScheduledTask {param($TaskName,$ErrorAction)
+  if($TaskName -cne $lifeDefinition.name){throw 'Tarea inesperada'}
+  $task=New-FakeTask $canonical $lifeDefinition.arguments;$task|Add-Member NoteProperty State 'Ready';$task
+ }
+ function Start-ScheduledTask {param($TaskName)
+  $script:lifeStarted=$true
+  if($script:lifeCase -eq 'acceso-denegado'){return}
+  $exe=if($script:lifeCase -eq 'otra-ruta'){$copy}else{$canonical}
+  @{utc='x';exe=$exe;elevated=($script:lifeCase -ne 'sin-elevar')}|ConvertTo-Json|Set-Content -LiteralPath (Join-Path $lifeOutput 'cadena/sampler-vida.json')
+  if($script:lifeCase -eq 'acceso-denegado'){return}
+ }
+ function Get-ScheduledTaskInfo {param($TaskName) [pscustomobject]@{LastTaskResult=if($script:lifeCase -eq 'acceso-denegado'){2147942405}else{0}}}
+ function Start-Sleep {param($Milliseconds)}
+ if($case -eq 'acceso-denegado'){
+  # La ruta de paquete no se puede lanzar: sin fichero de vida y LastTaskResult distinto de 0.
+  function Start-ScheduledTask {param($TaskName) $script:lifeStarted=$true;@{utc='x';exe=$canonical;elevated=$true}|ConvertTo-Json|Set-Content -LiteralPath (Join-Path $lifeOutput 'cadena/sampler-vida.json')}
+ }
+ $failure=$null;try{$null=Invoke-TandaSamplerLifeCheck 'C:/VantareQA/tanda-20261130T150500Z/kit' $lifeOutput 'Vantare-tanda-20261130T150500Z'}catch{$failure=$_.Exception.Message}
+ Require $script:lifeStarted "La prueba de vida no arrancó la tarea ($case)"
+ if($case -eq 'ok'){Require (-not $failure) "Prueba de vida válida rechazada: $failure"}
+ else{Require ($failure -like 'QA_SAMPLER_LAUNCH*') "Prueba de vida inválida aceptada ($case): $failure"}
+}
+Remove-Item Function:Get-ScheduledTask,Function:Start-ScheduledTask,Function:Get-ScheduledTaskInfo,Function:Start-Sleep
+'PASS: strict UTC, games, profile hashes, redacted rights, atomic manifest, shutdown cancellation, archive links and isolated Python, sampler elevado solo por ruta canónica sin alias ni enlaces y prueba de vida; no GPU'

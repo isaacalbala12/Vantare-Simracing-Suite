@@ -700,6 +700,12 @@ function Invoke-TandaChainCheck([string]$Root,[string]$Output,[hashtable]$Licens
   $steps.nucleo_qa_live='ok'
   $null=Read-TandaPolicy $Root $pipe (Join-Path $directory 'rights.json')
   $steps.politica_derechos='ok'
+  # Preautorización elevada: la tarea del primer caso real se comprueba sin arrancarla; la de vida se lanza de verdad.
+  $case=@($manifest.measurements)[0]
+  $null=Assert-TandaSamplerPreauthorized @(Get-TandaSamplerDefinitions $Root $Output $SamplerTaskPrefix @($case))[0]
+  $steps.sampler_preautorizado='ok'
+  $null=Invoke-TandaSamplerLifeCheck $Root $Output $SamplerTaskPrefix
+  $steps.sampler_lanzable='ok'
  } finally {
   $cleanupErrors=[Collections.Generic.List[string]]::new()
   try {
@@ -1023,9 +1029,13 @@ function Invoke-TandaServer([string]$Root,[hashtable]$Measurement){
    $action+=" -MedicionAutorizadaHasta $MedicionAutorizadaHasta -SesionMedicionQA $session"
    if($SoloCadena){$action+=' -SoloCadena'}
   }
-  $samplerDefinitions=if(-not $SoloVisual -and -not $SoloCadena){Get-TandaSamplerDefinitions ($remote+'/kit') ($remote+'/evidence') $task $manifest.measurements}
+  # Cadena: la tarea del primer caso real (solo se comprueba) y la de vida (se lanza); medición: una por ronda.
+  $samplerDefinitions=if($SoloCadena){
+   @(Get-TandaSamplerDefinitions ($remote+'/kit') ($remote+'/evidence') $task @(@($manifest.measurements)[0]))
+   Get-TandaSamplerLifeDefinition ($remote+'/kit') ($remote+'/evidence') $task
+  }elseif(-not $SoloVisual){Get-TandaSamplerDefinitions ($remote+'/kit') ($remote+'/evidence') $task $manifest.measurements}
   foreach($definition in $samplerDefinitions){
-   $null=Invoke-TandaSsh $Pc "`$a=New-ScheduledTaskAction -Execute (Get-Command pwsh).Source -Argument '$($definition.arguments)';`$p=New-ScheduledTaskPrincipal -UserId 'isaac' -LogonType Interactive -RunLevel Highest;Register-ScheduledTask -TaskName '$($definition.name)' -Action `$a -Principal `$p|Out-Null"
+   $null=Invoke-TandaSsh $Pc (New-TandaElevatedTaskCode $definition)
    $registered+= $definition.name
   }
   Assert-TandaCitaContinues
@@ -1062,7 +1072,7 @@ function Invoke-TandaServer([string]$Root,[hashtable]$Measurement){
   Assert-TandaCitaContinues
   if($Measurement -and $SoloCadena){
    $chain=$state['cadena']
-   $required='install_credential_binding','nucleo_qa_live','politica_derechos','perfil_personal_sin_cambios'
+   $required='install_credential_binding','nucleo_qa_live','politica_derechos','sampler_preautorizado','sampler_lanzable','perfil_personal_sin_cambios'
    if($state.scope -cne 'measurement-qa-cadena' -or $state.source_sha -cne $manifest.source_sha -or $state.captures.Count -ne 0 -or
       @($state.measurements|Where-Object {$_}).Count -ne 0 -or $chain -isnot [Collections.IDictionary] -or
       @($required|Where-Object {-not $chain.Contains($_)}).Count -or @($chain.Values|Where-Object {$_ -cne 'ok'}).Count){

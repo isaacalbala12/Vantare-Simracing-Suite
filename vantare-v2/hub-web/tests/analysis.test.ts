@@ -81,12 +81,23 @@ describe("analysis contract", () => {
       isReply({ method: "analysis.status", status });
     expect(statusReply(legacyStatus)).toBe(true);
     expect(statusReply({ ...legacyStatus, previous: null })).toBe(true);
-    expect(
-      statusReply({
-        ...legacyStatus,
-        previous: { startedAtMs: 0, cause: "unknown" },
-      }),
-    ).toBe(false);
+    const before = { startedAtMs: 0, cause: "writerDown" };
+    expect(statusReply({ ...legacyStatus, previous: before })).toBe(true);
+    for (const previous of [
+      { ...before, cause: "unknown" },
+      { ...before, extra: 1 },
+      { cause: "writerDown" },
+      { startedAtMs: 0 },
+      { ...before, startedAtMs: -1 },
+      { ...before, startedAtMs: 1.5 },
+      { ...before, startedAtMs: "0" },
+      { ...before, startedAtMs: null },
+      { ...before, startedAtMs: Number.MAX_SAFE_INTEGER + 1 },
+    ])
+      expect(
+        statusReply({ ...legacyStatus, previous }),
+        JSON.stringify(previous),
+      ).toBe(false);
   });
   it("keeps the full unsigned 64-bit range exact and rejects noncanonical counters", () => {
     for (const value of ["0", "9007199254740993", "18446744073709551615"])

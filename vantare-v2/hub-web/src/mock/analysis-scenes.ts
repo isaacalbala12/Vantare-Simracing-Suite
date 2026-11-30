@@ -4,9 +4,12 @@ import { sectorsData } from "./analysis-sectors-scene";
 import type { MockContext } from "./context";
 import { create } from "./modules/analysis";
 export const analysisQaNow = Date.UTC(2026, 10, 17, 12);
-// Issues 2883 and 2916: what each «lost-» scene lost (blocks in the middle, at
-// the end) and why.
+// Issues 2883 and 2916: what each of these scenes lost (blocks in the middle, at
+// the end) and why. The «cause-» ones also have the indicator's reason.
 const lostScenes = {
+  "cause-writer-lost": ["3", "0", "writerDown"],
+  "cause-writer-mixed": ["3", "0", "mixed"],
+  "cause-timeout-lost": ["3", "0", "writerDown"],
   "lost-part": ["3", "0", "captureBackpressure"],
   "lost-end": ["0", "2", "captureBackpressure"],
   "lost-both": ["3", "2", "captureBackpressure"],
@@ -46,11 +49,14 @@ export function analysisScene(context: MockContext, clock = Date.now) {
   const closeCause = (
     {
       "cause-writer": "writerDown",
+      "cause-writer-lost": "writerDown",
+      "cause-writer-mixed": "writerDown",
       "cause-timeout": "finishTimeout",
+      "cause-timeout-lost": "finishTimeout",
       "cause-complete": "writerDown",
     } as const
   )[name as "cause-writer"];
-  const cut = name === "cause-writer" || name === "cause-timeout";
+  const cut = !!closeCause && name !== "cause-complete";
   let pendingOpen: Extract<UiToHost, { kind: "request" }>["id"] | undefined;
   return (value: UiToHost): HostToUi | null | undefined => {
     if (

@@ -914,7 +914,8 @@ sin un motivo legible —grabación anterior al dato, helper anterior o texto
 desconocido— es `unknown`. Nunca se deduce del estado de la grabación, y la
 grabación en curso no se abre, así que no aporta nada. La interfaz solo dice
 «el PC iba muy cargado» con `captureBackpressure` o `mixed`, y «falló el
-guardado» con `writerDown` o `mixed`.
+guardado» con `writerDown` o `mixed`; esto último no lo repite si el mismo panel
+ya dice «Motivo · falló al guardar».
 
 `previous` (#2916) lo copia `analysis.status` del campo del mismo nombre de
 `recording-status.json`, junto a los demás:
@@ -928,9 +929,18 @@ Se lee solo con esa forma exacta: un objeto con esos dos campos y ninguno más,
 anterior) y `cause` literal `writerDown` (no el texto interno `writer caído`).
 Ausente, `null` o con cualquier otra forma no se publica `previous` y el resto
 del estado se lee igual. No depende del estado de la grabación actual ni de que
-su Core siga en marcha. **El Core todavía no escribe el campo**: leer el estado
-de la sesión anterior antes de sobrescribirlo es trabajo pendiente del runtime
-(#2916), así que en producto aún no llega.
+su Core siga en marcha.
+
+**El aviso por `previous` no sale en la app hasta R3** (#2916): hoy el Core no
+escribe el campo y sobrescribe el estado de la sesión anterior sin leerlo. R3
+tiene que leerlo antes y cumplir:
+
+- `previous` nombra **solo la grabación inmediatamente anterior**, y solo si se
+  paró porque cayó el guardado (`writerDown`);
+- va en **todas** las escrituras del estado de la grabación nueva, no solo en la
+  primera;
+- no se arrastra a sesiones posteriores: la web recuerda solo el último
+  descarte.
 
 La UI y el anfitrión exigen la misma versión. Una interfaz v73 muestra
 «Componentes incompatibles» ante un anfitrión v74, y si llegara a saludar con 73

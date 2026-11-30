@@ -10,9 +10,9 @@ const lostPart = {
 };
 /** Por qué falta (issue 2916). Con dos motivos se puede partir antes de la «y». */
 const lostCause = {
-  captureBackpressure: unbroken("el PC iba muy cargado"),
-  writerDown: unbroken("falló el guardado"),
-  mixed: `${unbroken("el PC iba muy cargado")} ${unbroken("y falló el guardado")}`,
+  captureBackpressure: unbroken("· el PC iba muy cargado"),
+  writerDown: unbroken("· falló el guardado"),
+  mixed: `${unbroken("· el PC iba muy cargado")} ${unbroken("y falló el guardado")}`,
 };
 export const analysisText = {
   title: "Análisis",
@@ -70,10 +70,10 @@ export const analysisText = {
       .map(unbroken)
       .join(" "),
   lost: "Se perdió",
-  // Sin un motivo confirmado, solo el tramo. Con él, tras una coma, que es
-  // donde se puede partir la línea.
+  // Sin un motivo que decir, solo el tramo. Con él, como en «Se guardó», la
+  // línea se parte antes de «·».
   lostValue: (part: keyof typeof lostPart, cause?: keyof typeof lostCause) =>
-    cause ? `${lostPart[part]}, ${lostCause[cause]}` : lostPart[part],
+    cause ? `${lostPart[part]} ${lostCause[cause]}` : lostPart[part],
   locked: "Abierta por otro programa",
   incompatible: "De otra versión",
   unreadable: "No se puede leer",

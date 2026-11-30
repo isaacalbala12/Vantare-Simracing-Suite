@@ -82,6 +82,19 @@ export function lostBlocks(opened: {
   };
 }
 
+/**
+ * The cause the lost row still has to say (issue 2916). When the «Motivo» row
+ * already reports that saving failed, the lost row does not say it again; a
+ * confirmed load, which that row never mentions, stays.
+ */
+export function untoldCause(
+  cause: Exclude<AnalysisLossCause, "unknown"> | undefined,
+  reason: "writerDown" | "finishTimeout" | undefined,
+) {
+  if (reason !== "writerDown" || cause === "captureBackpressure") return cause;
+  return cause === "mixed" ? "captureBackpressure" : undefined;
+}
+
 export const validLapTime = (lap: AnalysisLap) => lapTime(lap).ms;
 
 // The reply's original position is what lap.session refers to.

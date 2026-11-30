@@ -15,6 +15,7 @@ import {
   orderedSessions,
   recordingBestTime,
   savedLaps,
+  untoldCause,
 } from "../../app/analysis-laps";
 import {
   folderUnusable,
@@ -79,7 +80,14 @@ export function AnalysisRail({
               ...(saved
                 ? [[t.saved, t.savedUntil(saved.complete, saved.partial)]]
                 : []),
-              ...(lost ? [[t.lost, t.lostValue(lost.part, lost.cause)]] : []),
+              ...(lost
+                ? [
+                    [
+                      t.lost,
+                      t.lostValue(lost.part, untoldCause(lost.cause, failure)),
+                    ],
+                  ]
+                : []),
             ].map(([label, value]) => (
               <div key={String(label)}>
                 <dt>{label}</dt>

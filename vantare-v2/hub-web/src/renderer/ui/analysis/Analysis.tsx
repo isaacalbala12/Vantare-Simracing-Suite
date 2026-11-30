@@ -79,9 +79,7 @@ export function AnalysisRail({
               ...(saved
                 ? [[t.saved, t.savedUntil(saved.complete, saved.partial)]]
                 : []),
-              ...(lost
-                ? [[t.lost, (lost.load ? t.lostToLoad : t.lostPart)[lost.part]]]
-                : []),
+              ...(lost ? [[t.lost, t.lostValue(lost.part, lost.cause)]] : []),
             ].map(([label, value]) => (
               <div key={String(label)}>
                 <dt>{label}</dt>

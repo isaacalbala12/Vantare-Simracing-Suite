@@ -8,15 +8,16 @@ import { ActionGroup } from "../ui/ShellLayout";
 import { coreKey, offline, useHost } from "./Host";
 import { visible } from "./navigation";
 import {
-  dismissedStop,
-  rememberDismissedStop,
+  dismissedStops,
+  rememberDismissedStops,
   stoppedByError,
 } from "./recording-stopped";
 import { useSettings } from "./SettingsState";
 
 /** Issue 2916: reopening the Hub after a session says once that its recording
- * stopped early, until the user dismisses it. Known limit: after Vantare or the
- * PC restarts, the status already describes the new recording. */
+ * stopped early, until the user dismisses it. Also after Vantare or the PC
+ * restarted, when the status names that recording in `previous`. One notice,
+ * even if both stopped. */
 export function RecordingStoppedNotice({ hidden }: { hidden?: boolean }) {
   const { client } = useHost();
   const settings = useSettings();
@@ -50,11 +51,11 @@ export function RecordingStoppedNotice({ hidden }: { hidden?: boolean }) {
       const reply = await pending;
       if (reply.method !== "analysis.status")
         throw new Error("Unexpected analysis reply");
-      return stoppedByError(reply.status) ?? null;
+      return stoppedByError(reply.status);
     },
   });
-  const [dismissed, setDismissed] = useState(dismissedStop);
-  if (hidden || !allowed || typeof data !== "number" || data === dismissed)
+  const [dismissed, setDismissed] = useState(dismissedStops);
+  if (hidden || !allowed || !data?.some((stop) => !dismissed.includes(stop)))
     return null;
   return (
     <Callout
@@ -67,7 +68,7 @@ export function RecordingStoppedNotice({ hidden }: { hidden?: boolean }) {
             onClick={(event) => {
               // The button disappears: keep the keyboard on the screen.
               event.currentTarget.closest("main")?.focus();
-              rememberDismissedStop(data);
+              rememberDismissedStops(data);
               setDismissed(data);
             }}
           >

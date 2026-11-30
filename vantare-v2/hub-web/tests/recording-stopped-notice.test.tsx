@@ -29,6 +29,7 @@ import {
 } from "../src/renderer/app/Host";
 import { PilotProvider } from "../src/renderer/app/PilotState";
 import { RecordingStoppedNotice } from "../src/renderer/app/RecordingStoppedNotice";
+import { stoppedByError } from "../src/renderer/app/recording-stopped";
 import { SettingsProvider } from "../src/renderer/app/SettingsState";
 import { Shell } from "../src/renderer/app/Shell";
 import { UiProvider } from "../src/renderer/app/UiState";
@@ -205,8 +206,24 @@ it.each(["degraded", "stopped"] as const)(
   },
 );
 
+/** Issue 2916: the status after a restart also names the recording that the
+ * one before left stopped. */
+const before = (
+  current: AnalysisRecordingStatus,
+  startedAtMs = 500,
+): AnalysisRecordingStatus => ({
+  ...current,
+  previous: { startedAtMs, cause: "writerDown" },
+});
+const restarted = (startedAtMs = 2_000) =>
+  before(status("recording", null, startedAtMs));
+
 const silent: [string, AnalysisRecordingStatus | null][] = [
   ["nothing was ever recorded", null],
+  [
+    "no earlier stop is confirmed",
+    { ...status("recording", null, 2_000), previous: null },
+  ],
   ["a new recording is running", status("recording", null, 2_000)],
   // A complete recording, one with losses under load (#2883) and one whose Core
   // died (#2871, seen by the host without a writer) all end without a cause.
@@ -231,6 +248,129 @@ it.each(silent)("says nothing when %s", async (_, value) => {
   expect(notices()).toHaveLength(0);
   expect(screen.queryByRole("button", { name: "Entendido" })).toBeNull();
 });
+
+const dismiss = () =>
+  fireEvent.click(screen.getByRole("button", { name: "Entendido" }));
+const stored = () =>
+  localStorage.getItem("vantare.analysis.recording-stopped.dismissed");
+/** Opens the Hub, waits for the status and says how many notices it shows. */
+async function noticesOnOpening(value: AnalysisRecordingStatus) {
+  cleanup();
+  host.status = value;
+  const { cache } = openHub();
+  await read(cache);
+  return notices().length;
+}
+
+it("counts each recording once, and only when saving is what stopped it (#2916)", () => {
+  const stopped = status("degraded", "writerDown", 1_000);
+  expect(stoppedByError(before(stopped))).toEqual([1_000, 500]);
+  expect(stoppedByError(before(stopped, 1_000))).toEqual([1_000]);
+  expect(stoppedByError(restarted())).toEqual([500]);
+  const running = status("recording", null);
+  for (const previous of [
+    undefined,
+    null,
+    { startedAtMs: 500, cause: "finishTimeout" as never },
+  ])
+    expect(stoppedByError({ ...running, previous })).toEqual([]);
+  expect(stoppedByError(null)).toEqual([]);
+  expect(stoppedByError(undefined)).toEqual([]);
+});
+
+it.each([
+  ["the new one runs", status("recording", null, 2_000)],
+  ["the new one ended well", status("stopped", null, 2_000)],
+  ["the new one is losing data", status("degraded", null, 2_000)],
+  ["the new one was cut", status("stopped", "finishTimeout", 2_000)],
+])(
+  "says after a restart that the recording before stopped, while %s (#2916)",
+  async (_, current) => {
+    expect(await noticesOnOpening(before(current))).toBe(1);
+    expect(screen.getByRole("button", { name: "Entendido" })).toBeTruthy();
+  },
+);
+
+it("dismisses the earlier stop by its own start time: it never returns (#2916)", async () => {
+  expect(await noticesOnOpening(restarted())).toBe(1);
+  dismiss();
+  expect(notices()).toHaveLength(0);
+  expect(stored()?.split(",")).toContain("500");
+  // Another session: a new current recording, the same earlier one named.
+  expect(await noticesOnOpening(restarted(3_000))).toBe(0);
+  // Another earlier recording does speak.
+  expect(await noticesOnOpening(before(status("recording", null), 3_000))).toBe(
+    1,
+  );
+});
+
+it("stays quiet after a restart about a stop dismissed while Vantare was open (#2916)", async () => {
+  expect(await noticesOnOpening(status("degraded", "writerDown"))).toBe(1);
+  dismiss();
+  expect(await noticesOnOpening(before(status("recording", null), 1_000))).toBe(
+    0,
+  );
+});
+
+it("shows one notice for a recording named as current and as earlier (#2916)", async () => {
+  const same = before(status("degraded", "writerDown", 1_000), 1_000);
+  expect(await noticesOnOpening(same)).toBe(1);
+  dismiss();
+  expect(notices()).toHaveLength(0);
+  expect(stored()).toBe("1000");
+  expect(await noticesOnOpening(same)).toBe(0);
+});
+
+it("covers two stopped recordings with one notice and one dismissal (#2916)", async () => {
+  const both = before(status("stopped", "writerDown", 2_000), 1_000);
+  expect(await noticesOnOpening(both)).toBe(1);
+  dismiss();
+  expect(notices()).toHaveLength(0);
+  // Neither comes back, together or on its own as the status moves on.
+  for (const later of [
+    both,
+    before(status("recording", null, 3_000), 2_000),
+    status("stopped", "writerDown", 2_000),
+    before(status("recording", null, 3_000), 1_000),
+  ])
+    expect(await noticesOnOpening(later)).toBe(0);
+});
+
+it("keeps the earlier dismissal when a newer stop is dismissed (#2916)", async () => {
+  expect(await noticesOnOpening(restarted())).toBe(1);
+  dismiss();
+  // The new recording stops too; the earlier one is still named.
+  const next = before(status("stopped", "writerDown", 2_000));
+  expect(await noticesOnOpening(next)).toBe(1);
+  dismiss();
+  expect(await noticesOnOpening(next)).toBe(0);
+});
+
+it.each([
+  ["another cause", { startedAtMs: 500, cause: "finishTimeout" }],
+  ["no cause", { startedAtMs: 500 }],
+  ["an impossible time", { startedAtMs: -1, cause: "writerDown" }],
+  ["not an object", "writerDown"],
+])(
+  "says nothing and keeps working when the earlier stop has %s (#2916)",
+  async (_, previous) => {
+    host.status = {
+      ...status("degraded", "writerDown"),
+      previous,
+    } as unknown as AnalysisRecordingStatus;
+    const { cache } = openHub();
+    // The contract rejects the whole reply; only this reading fails.
+    await waitFor(() =>
+      expect(cache.getQueryState(noticeKey)?.status).toBe("error"),
+    );
+    await act(async () => {});
+    expect(notices()).toHaveLength(0);
+    host.status = restarted();
+    await expect(
+      client?.request({ method: "analysis.status" }),
+    ).resolves.toMatchObject({ method: "analysis.status" });
+  },
+);
 
 it("is dismissed for good: the next opening does not repeat that recording", async () => {
   openHub();
@@ -371,40 +511,47 @@ it("leaves the notification centre to the Analysis screen's own reads", async ()
   expect(cleanupNotices).toEqual(["analysis.prune.700"]);
 });
 
-it("is part of the Hub's frame, keeps out of Studio and returns the focus", async () => {
-  const cache = newCache();
-  render(
-    <QueryClientProvider client={cache}>
-      <HostProvider>
-        <UiProvider>
-          <CSPProvider disableStyleElements>
-            <TooltipProvider delay={0}>
-              <ToastProvider>
-                <AccountProvider>
-                  <PilotProvider>
-                    <SettingsProvider>
-                      <WindowDialogProvider>
-                        <Shell />
-                      </WindowDialogProvider>
-                    </SettingsProvider>
-                  </PilotProvider>
-                </AccountProvider>
-              </ToastProvider>
-            </TooltipProvider>
-          </CSPProvider>
-        </UiProvider>
-      </HostProvider>
-    </QueryClientProvider>,
-  );
-  const text = await screen.findByText(words, undefined, { timeout: 5000 });
-  const main = screen.getByRole("main");
-  expect(main.contains(text)).toBe(true);
-  const sidebar = within(screen.getByRole("navigation"));
-  fireEvent.click(sidebar.getByRole("button", { name: /Studio/ }));
-  expect(notices()).toHaveLength(0);
-  fireEvent.click(sidebar.getByRole("button", { name: /^Inicio/ }));
-  expect(notices()).toHaveLength(1);
-  fireEvent.click(screen.getByRole("button", { name: "Entendido" }));
-  expect(notices()).toHaveLength(0);
-  expect(document.activeElement).toBe(main);
-});
+it.each([
+  ["with Vantare still open", () => status("degraded", "writerDown")],
+  ["after a restart", () => restarted()],
+])(
+  "is part of the Hub's frame, keeps out of Studio and returns the focus (%s)",
+  async (_, value) => {
+    host.status = value();
+    const cache = newCache();
+    render(
+      <QueryClientProvider client={cache}>
+        <HostProvider>
+          <UiProvider>
+            <CSPProvider disableStyleElements>
+              <TooltipProvider delay={0}>
+                <ToastProvider>
+                  <AccountProvider>
+                    <PilotProvider>
+                      <SettingsProvider>
+                        <WindowDialogProvider>
+                          <Shell />
+                        </WindowDialogProvider>
+                      </SettingsProvider>
+                    </PilotProvider>
+                  </AccountProvider>
+                </ToastProvider>
+              </TooltipProvider>
+            </CSPProvider>
+          </UiProvider>
+        </HostProvider>
+      </QueryClientProvider>,
+    );
+    const text = await screen.findByText(words, undefined, { timeout: 5000 });
+    const main = screen.getByRole("main");
+    expect(main.contains(text)).toBe(true);
+    const sidebar = within(screen.getByRole("navigation"));
+    fireEvent.click(sidebar.getByRole("button", { name: /Studio/ }));
+    expect(notices()).toHaveLength(0);
+    fireEvent.click(sidebar.getByRole("button", { name: /^Inicio/ }));
+    expect(notices()).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Entendido" }));
+    expect(notices()).toHaveLength(0);
+    expect(document.activeElement).toBe(main);
+  },
+);

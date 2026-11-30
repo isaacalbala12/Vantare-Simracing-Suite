@@ -115,35 +115,22 @@ const lostCases = [
   ["3", "2", "una parte y el final"],
 ] as const;
 const lostRow = () => screen.getByText("Se perdió").closest("div")?.textContent;
+/** The row with every no-break space read as a space. */
+const lostWords = () => lostRow()?.replaceAll("\u00a0", " ");
+// Issue 2916: what follows the missing part, word for word. Ausente: una
+// grabación o un host anteriores al dato.
+const reasons = [
+  ["captureBackpressure", ", el PC iba muy cargado"],
+  ["writerDown", ", falló el guardado"],
+  ["mixed", ", el PC iba muy cargado y falló el guardado"],
+  ["unknown", ""],
+  [null, ""],
+  [undefined, ""],
+] as const;
 
-it("a finished recording that lost blocks under load is not complete and says what (#2883)", () => {
-  const load = unbroken("el PC iba muy cargado");
-  for (const [lostBlocks, lostTailBlocks, part] of lostCases) {
-    rail({
-      ...opened(true, [lap(1, 4)]),
-      lostBlocks,
-      lostTailBlocks,
-      lossCause: "captureBackpressure",
-    });
-    expect(screen.getByText("Incompleta")).toBeTruthy();
-    expect(screen.queryByText("Completa")).toBeNull();
-    expect(lostRow()).toBe(`Se perdió${unbroken(`${part},`)} ${load}`);
-    cleanup();
-  }
-  rail(opened(true, [lap(1, 4)]));
-  expect(screen.getByText("Completa")).toBeTruthy();
-  expect(screen.queryByText("Se perdió")).toBeNull();
-});
-
-it("without a confirmed load cause the lost row never says why (#2916)", () => {
-  // Ausente: una grabación o un host anteriores al dato.
-  for (const lossCause of [
-    "writerDown",
-    "mixed",
-    "unknown",
-    null,
-    undefined,
-  ] as const) {
+it.each(reasons)(
+  "an incomplete recording says what was lost and only a confirmed why (%s)",
+  (lossCause, why) => {
     for (const [lostBlocks, lostTailBlocks, part] of lostCases) {
       rail({
         ...opened(true, [lap(1, 4)]),
@@ -152,17 +139,40 @@ it("without a confirmed load cause the lost row never says why (#2916)", () => {
         ...(lossCause === undefined ? {} : { lossCause }),
       });
       expect(screen.getByText("Incompleta")).toBeTruthy();
-      expect(lostRow()).toBe(`Se perdió${unbroken(part)}`);
-      expect(document.body.textContent).not.toMatch(/cargado/);
+      expect(screen.queryByText("Completa")).toBeNull();
+      expect(lostWords()).toBe(`Se perdió${part}${why}`);
+      // The PC is blamed only with proof of load, saving only with its own.
+      expect(/cargado/.test(document.body.textContent ?? "")).toBe(
+        lossCause === "captureBackpressure" || lossCause === "mixed",
+      );
+      expect(/falló/.test(document.body.textContent ?? "")).toBe(
+        lossCause === "writerDown" || lossCause === "mixed",
+      );
       cleanup();
     }
+  },
+);
+
+it("the lost row only breaks after the comma and before a second reason (#2916)", () => {
+  for (const [lossCause, pieces] of [
+    ["captureBackpressure", ["una parte,", "el PC iba muy cargado"]],
+    ["writerDown", ["una parte,", "falló el guardado"]],
+    ["mixed", ["una parte,", "el PC iba muy cargado", "y falló el guardado"]],
+    ["unknown", ["una parte"]],
+  ] as const) {
+    rail({ ...opened(true, [lap(1, 4)]), lostBlocks: "3", lossCause });
+    expect(lostRow()).toBe(`Se perdió${pieces.map(unbroken).join(" ")}`);
+    cleanup();
   }
 });
 
-it("a load cause without losses adds no row and keeps it complete (#2916)", () => {
-  rail({ ...opened(true, [lap(1, 4)]), lossCause: "captureBackpressure" });
-  expect(screen.getByText("Completa")).toBeTruthy();
-  expect(screen.queryByText("Se perdió")).toBeNull();
+it("a cause without losses adds no row and keeps it complete (#2883)", () => {
+  for (const [lossCause] of reasons) {
+    rail({ ...opened(true, [lap(1, 4)]), lossCause });
+    expect(screen.getByText("Completa")).toBeTruthy();
+    expect(screen.queryByText("Se perdió")).toBeNull();
+    cleanup();
+  }
 });
 
 const indicator = (

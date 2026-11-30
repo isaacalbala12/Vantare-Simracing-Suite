@@ -163,8 +163,9 @@ El cable sigue en v11 y, sin aviso, los bytes son los de antes.
 Canal (#2932): `Publisher::set_recording_event` fija el aviso vigente, que viaja
 con cada foto publicada desde entonces; el consumidor lo recibe en
 `Photo::recording`, foto a foto. `Photo::full`, la foto sin demanda y las copias
-locales de silencio o incompatibilidad llevan `None`. Todavía no hay emisor ni
-consumidor.
+locales de silencio o incompatibilidad llevan `None`. El emisor es el Core
+([grabación](../runtime/src/flows/README.md)); el consumidor de overlays todavía
+no está.
 
 La lectura es tolerante, porque no subir la versión solo funciona si cada lector
 acepta lo que no conoce:

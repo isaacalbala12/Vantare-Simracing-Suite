@@ -137,10 +137,11 @@ pub fn run_controlled(
         stop,
         Some(&demand),
         recording,
-        |core| {
+        |core, notice| {
             let snapshot = core.snapshot();
             rights.publish(Arc::clone(&snapshot));
             events.publish(Arc::clone(&snapshot), core.events());
+            publisher.set_recording_event(notice);
             publisher.publish(snapshot)
         },
     )

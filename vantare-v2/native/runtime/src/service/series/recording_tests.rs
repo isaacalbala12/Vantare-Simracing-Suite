@@ -342,9 +342,9 @@ fn blocks_lost_while_storage_is_down_are_stored_as_writer_down() {
 /// Copia del helper junto al real (mismas DLL) que el test puede retirar.
 struct DisposableHelper(PathBuf);
 impl DisposableHelper {
-    fn new() -> Self {
+    fn new(tag: &str) -> Self {
         let source = helper();
-        let name = format!("vantare-storage-idle-{}.exe", std::process::id());
+        let name = format!("vantare-storage-{tag}-{}.exe", std::process::id());
         let path = source.with_file_name(name);
         fs::copy(source, &path).expect("copiar helper");
         Self(path)
@@ -391,7 +391,7 @@ fn an_idle_core_publishes_a_dead_writer_without_any_new_snapshot() {
     }
 
     let dir = Directory::new();
-    let copy = DisposableHelper::new();
+    let copy = DisposableHelper::new("idle");
     let mut core = Core::new(48);
     let recording = SeriesRecording::start(&mut core, Some(&dir.0), 48, || Ok(copy.0.clone()));
     let worker = recording.worker.as_ref().expect("grabación arrancada");
@@ -407,15 +407,85 @@ fn an_idle_core_publishes_a_dead_writer_without_any_new_snapshot() {
         published: false,
     };
     let mut snapshots = 0;
-    drive_core_recorded(&mut core, &mut no_game, 1.0, &stop, None, recording, |_| {
-        snapshots += 1;
-        Ok(())
-    })
+    drive_core_recorded(
+        &mut core,
+        &mut no_game,
+        1.0,
+        &stop,
+        None,
+        recording,
+        |_, _| {
+            snapshots += 1;
+            Ok(())
+        },
+    )
     .expect("bucle del núcleo");
     assert_eq!(snapshots, 0, "sin juego no hay fotos nuevas");
     assert!(no_game.published, "la caída no se publicó en reposo");
     assert_eq!(dir.state()["state"], "stopped");
     assert_eq!(dir.state()["cause"], "writer caído");
+}
+
+/// #2932: el aviso sale de la grabación real, con su época, y el bucle del Core
+/// lo entrega con cada foto.
+#[test]
+fn the_recording_notice_travels_with_every_photo_after_storage_incidents() {
+    struct Photos;
+    impl Adapter for Photos {
+        fn poll(&mut self, _: Duration) -> Result<Option<Observation>, AdapterError> {
+            Ok(Some(Observation::default()))
+        }
+    }
+    let dir = Directory::new();
+    let copy = DisposableHelper::new("notice");
+    let mut core = Core::new(52);
+    let mut recording = SeriesRecording::start(&mut core, Some(&dir.0), 52, || Ok(copy.0.clone()));
+    let notice = |state| {
+        Some(RecordingEvent {
+            started_at_ms: 52,
+            state,
+        })
+    };
+    wait_for(|| worker(&recording).responses() >= 1);
+    recording.check_storage(&core);
+    assert_eq!(recording.recording_event(), None);
+
+    worker(&recording).kill_for_test();
+    wait_for(|| worker(&recording).relaunches() == 1 && !worker(&recording).down());
+    // Sin juego: basta la sonda de reposo, sin ninguna foto.
+    recording.check_storage(&core);
+    assert_eq!(
+        recording.recording_event(),
+        notice(RecordingEventState::Degraded)
+    );
+
+    // Sin ejecutable no hay relanzamiento posible: se agotan los intentos.
+    fs::rename(&copy.0, copy.retired()).expect("retirar helper");
+    worker(&recording).kill_for_test();
+    wait_for(|| worker(&recording).failed());
+    recording.check_storage(&core);
+    let stopped = notice(RecordingEventState::Stopped);
+    assert_eq!(recording.recording_event(), stopped);
+
+    let stop = AtomicBool::new(false);
+    let mut sent = Vec::new();
+    drive_core_recorded(
+        &mut core,
+        &mut Photos,
+        1.0,
+        &stop,
+        None,
+        recording,
+        |_, event| {
+            sent.push(event);
+            if sent.len() == 3 {
+                stop.store(true, Ordering::Relaxed);
+            }
+            Ok(())
+        },
+    )
+    .expect("bucle del núcleo");
+    assert_eq!(sent, [stopped; 3]);
 }
 
 #[test]

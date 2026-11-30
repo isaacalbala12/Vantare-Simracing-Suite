@@ -84,7 +84,7 @@ fn recording_loop_observes_and_seals_both_sessions_through_the_product_path() {
         &stop,
         None,
         recording,
-        |core| {
+        |core, _| {
             if core.snapshot().sequence >= 4 {
                 stop.store(true, Ordering::Relaxed);
             }

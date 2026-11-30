@@ -7,6 +7,7 @@ use std::path::Path;
 use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
 use vantare_domain::Adapter;
+use vantare_ipc::{RecordingEvent, RecordingEventState};
 mod prune;
 mod status;
 use status::{PendingStatus, Status};
@@ -39,6 +40,8 @@ pub struct SeriesRecording {
     pending_status: Option<PendingStatus>,
     /// `Some` desde la primera caída de storage hasta que se cierra.
     before_interruption: Option<BeforeInterruption>,
+    /// Época de la grabación que llegó a arrancar; un arranque fallido no la tiene.
+    started: Option<u64>,
 }
 
 impl SeriesRecording {
@@ -56,6 +59,7 @@ impl SeriesRecording {
             status: None,
             pending_status: None,
             before_interruption: None,
+            started: None,
         };
         if let Some(directory) = directory {
             // ADR 0111 T2b: el supervisor reinicia el núcleo con los mismos
@@ -120,6 +124,7 @@ impl SeriesRecording {
                 Ok((worker, writer)) => {
                     recording.worker = Some(worker);
                     recording.pending_status = Some(writer);
+                    recording.started = Some(epoch);
                 }
                 Err(error) => {
                     eprintln!("grabación de series desactivada: {error}");
@@ -191,6 +196,23 @@ impl SeriesRecording {
         if let Some(pending) = &self.pending_status {
             pending.replace(status.clone());
         }
+    }
+
+    /// Aviso para los overlays (#2932): `degraded` desde la primera caída de
+    /// storage y `stopped` al agotar los intentos; solo empeora. Sin incidentes,
+    /// o si la grabación no llegó a arrancar, no hay aviso.
+    pub fn recording_event(&self) -> Option<RecordingEvent> {
+        let started_at_ms = self.started?;
+        let state = if self.failed {
+            RecordingEventState::Stopped
+        } else {
+            self.before_interruption.as_ref()?;
+            RecordingEventState::Degraded
+        };
+        Some(RecordingEvent {
+            started_at_ms,
+            state,
+        })
     }
 
     fn finish(self, core: &mut Core) {
@@ -326,6 +348,8 @@ fn wall_ms() -> u64 {
 }
 
 /// Mismo bucle y resultado; el cierre se ejecuta también tras error de publicación.
+/// `publish` recibe con cada foto el aviso de grabación vigente (#2932): hay que
+/// entregarlo con todas, porque el suscriptor solo conserva la última.
 #[allow(clippy::too_many_arguments)]
 pub fn drive_core_recorded(
     core: &mut Core,
@@ -334,12 +358,12 @@ pub fn drive_core_recorded(
     stop: &AtomicBool,
     demand: Option<&vantare_ipc::DemandSource>,
     mut recording: SeriesRecording,
-    mut publish: impl FnMut(&Core) -> Result<(), vantare_ipc::Error>,
+    mut publish: impl FnMut(&Core, Option<RecordingEvent>) -> Result<(), vantare_ipc::Error>,
 ) -> Result<(), vantare_ipc::Error> {
     let result = super::drive_cycles(core, adapter, speed, stop, demand, |core, fresh| {
         if fresh {
             recording.check(core);
-            publish(core)
+            publish(core, recording.recording_event())
         } else {
             // Sin juego no hay fotos nuevas y la caída de storage se publica igual.
             recording.check_storage(core);
@@ -621,6 +645,7 @@ mod tests {
             status.write();
             recording.status = Some(status);
             recording.pending_status = Some(writer);
+            recording.started = Some(1);
             recording
         }
 
@@ -691,6 +716,45 @@ mod tests {
             recording.finish(&mut published.core);
             assert_eq!(published.state(), said("stopped", None), "{watching}");
         }
+        std::fs::remove_dir_all(published.directory).unwrap();
+    }
+
+    #[test]
+    fn the_recording_notice_follows_storage_incidents_and_never_goes_back() {
+        let mut published = Published::new("notice");
+        let file = published.directory.join("series-1.duckdb");
+        let mut recording = published.recording(PendingStatus::spawn().unwrap());
+        let notice = |state| {
+            Some(RecordingEvent {
+                started_at_ms: 1,
+                state,
+            })
+        };
+        assert_eq!(recording.recording_event(), None);
+        // Storage falso que cae, vuelve y escribe bien más de un minuto.
+        let mut seen = Vec::new();
+        crate::flows::outage_then_a_good_minute(|interrupted| {
+            recording.update_storage_status(false, interrupted, &file);
+            seen.push(recording.recording_event());
+        });
+        let degraded = notice(RecordingEventState::Degraded);
+        assert!(seen.contains(&degraded), "{seen:?}");
+        assert!(
+            seen.iter()
+                .skip_while(|event| event.is_none())
+                .all(|event| *event == degraded),
+            "{seen:?}"
+        );
+        assert_eq!(recording.recording_event(), degraded);
+        // Intentos agotados: parada, y una lectura posterior no la rebaja.
+        for failed in [true, false] {
+            recording.update_storage_status(failed, true, &file);
+            assert_eq!(
+                recording.recording_event(),
+                notice(RecordingEventState::Stopped)
+            );
+        }
+        recording.finish(&mut published.core);
         std::fs::remove_dir_all(published.directory).unwrap();
     }
 
@@ -774,6 +838,8 @@ mod tests {
         });
         assert!(recording.worker.is_none());
         assert!(recording.failed);
+        // #2932: un fallo de arranque no es una parada a mitad; sin aviso en pista.
+        assert_eq!(recording.recording_event(), None);
         let status: serde_json::Value = serde_json::from_slice(
             &std::fs::read(directory.join("recording-status.json")).unwrap(),
         )

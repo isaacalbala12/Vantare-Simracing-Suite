@@ -356,6 +356,23 @@ El [crate storage](../../../storage/README.md) documenta protocolo y esquema.
 No dependencia de DuckDB en runtime: solo transporte stdio, con codec y análisis puros en `ipc::series`.
 
 
+## Aviso de grabación en pista — #2932
+
+`SeriesRecording::recording_event()` es el aviso que el Core entrega con cada
+foto a `Publisher::set_recording_event` (canal en
+[ipc](../../../ipc/README.md)). Identifica la grabación con su época
+(`startedAtMs`, la misma de `recording-status.json`):
+
+| Situación | Aviso |
+| --- | --- |
+| Sin incidentes, sin grabación o fallo de arranque | Ninguno |
+| Storage se ha caído alguna vez, aunque haya vuelto | `degraded` |
+| Intentos agotados | `stopped` |
+
+Solo empeora mientras viva el Core. Sin juego, la sonda de reposo detecta el
+incidente igualmente; el aviso viaja con la siguiente foto, porque sin foto
+nueva no se envía nada.
+
 ## Captura del resumen de sesión — D8a-2 / #1974
 
 Con `--series-dir`, `SeriesRecording::check` entrega cada foto al tracker puro

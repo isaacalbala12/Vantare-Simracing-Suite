@@ -325,3 +325,6 @@ mod installed_exit_tests {
         );
     }
 }
+
+#[cfg(all(test, windows))]
+mod hub_exit_tests;

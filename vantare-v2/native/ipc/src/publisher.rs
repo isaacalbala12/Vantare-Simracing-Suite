@@ -7,11 +7,11 @@ use std::time::{Duration, Instant};
 
 use vantare_domain::Snapshot;
 
-use crate::Error;
 use crate::codec::{Message, Revision, negotiate, read_message};
 use crate::dto::{Boundary, SnapshotDto};
 use crate::latest::{Slot, Wait};
 use crate::pipe::{Event, IO_TIMEOUT, Listener, Peer, Pipe};
+use crate::{Error, RecordingEvent};
 
 /// Sin fotos nuevas, cada cuánto se envía un latido (así un par muerto se
 /// nota por el fallo de escritura y uno mudo por el plazo de lectura).
@@ -19,8 +19,15 @@ const HEARTBEAT: Duration = Duration::from_secs(1);
 /// Suscriptores simultáneos; los de más se cierran al conectar.
 const MAX_CLIENTS: usize = 8;
 
+/// Una foto publicada y el aviso de grabación vigente al publicarla: viajan
+/// juntos, así ningún suscriptor mezcla el aviso de una foto con otra.
+struct Published {
+    snapshot: Arc<Snapshot>,
+    recording: Option<RecordingEvent>,
+}
+
 struct Shared {
-    latest: Slot<Snapshot>,
+    latest: Slot<Published>,
     stop: Arc<Event>,
     accept_peer: Box<dyn Fn(&Peer) -> bool + Send + Sync>,
     demands: Arc<[AtomicU64; MAX_CLIENTS]>,
@@ -30,6 +37,7 @@ struct Shared {
 pub struct Publisher {
     shared: Arc<Shared>,
     last: Option<Revision>,
+    recording: Option<RecordingEvent>,
     accept: Option<JoinHandle<()>>,
 }
 
@@ -62,6 +70,7 @@ impl Publisher {
         Ok(Self {
             shared,
             last: None,
+            recording: None,
             accept: Some(accept),
         })
     }
@@ -75,6 +84,13 @@ impl Publisher {
         )
     }
 
+    /// Fija el aviso de grabación vigente; `None` lo retira. Acompaña a cada
+    /// foto publicada desde ahora en las entregas con demanda, nunca en las
+    /// fotos completas sin demanda. Sin una foto nueva no se envía nada.
+    pub fn set_recording_event(&mut self, event: Option<RecordingEvent>) {
+        self.recording = event;
+    }
+
     /// Publica la foto más reciente. No espera a nadie: los suscriptores lentos
     /// se saltan las intermedias.
     ///
@@ -86,7 +102,10 @@ impl Publisher {
             return Err(Error::NotNewer);
         }
         self.last = Some(revision);
-        self.shared.latest.put(snapshot);
+        self.shared.latest.put(Arc::new(Published {
+            snapshot,
+            recording: self.recording,
+        }));
         Ok(())
     }
 }
@@ -210,7 +229,9 @@ fn serve(mut pipe: Pipe, shared: &Shared) -> Result<(), Error> {
     // Registrar antes de responder, pero no servir una foto anterior a la demanda.
     let before_demand = if demand.is_some() {
         match shared.latest.wait(0, Duration::ZERO) {
-            Wait::Value(snapshot, generation) => Some((Revision::of(&snapshot), generation)),
+            Wait::Value(published, generation) => {
+                Some((Revision::of(&published.snapshot), generation))
+            }
             Wait::Timeout | Wait::Closed => None,
         }
     } else {
@@ -238,12 +259,13 @@ fn serve(mut pipe: Pipe, shared: &Shared) -> Result<(), Error> {
                 transmit(&Message::Ping)?;
                 last_message = Instant::now();
             }
-            Wait::Value(snapshot, generation) => {
+            Wait::Value(published, generation) => {
                 seen = generation;
-                let revision = Revision::of(&snapshot);
+                let snapshot = &published.snapshot;
+                let revision = Revision::of(snapshot);
                 if revision.is_newer(sent) {
                     if demand.is_some() {
-                        let next_boundary = Boundary::of(&snapshot);
+                        let next_boundary = Boundary::of(snapshot);
                         let reset = boundary.as_ref() != Some(&next_boundary);
                         boundary = Some(next_boundary);
                         let delivered = cadence.due(&requested, start.elapsed(), reset);
@@ -257,16 +279,16 @@ fn serve(mut pipe: Pipe, shared: &Shared) -> Result<(), Error> {
                         }
                         let dto = {
                             let _span = crate::profiling::begin(crate::profiling::Stage::Dto);
-                            SnapshotDto::selected(&snapshot, &delivered)?
+                            SnapshotDto::selected(snapshot, &delivered)?
                         };
                         transmit(&Message::DemandSnapshot {
                             snapshot: dto,
                             requested: requested.clone(),
                             delivered,
-                            recording_event: None,
+                            recording_event: published.recording,
                         })?;
                     } else {
-                        transmit(&Message::Snapshot(SnapshotDto::from(&*snapshot)))?;
+                        transmit(&Message::Snapshot(SnapshotDto::from(&**snapshot)))?;
                     }
                     last_message = Instant::now();
                     sent = Some(revision);
@@ -305,6 +327,62 @@ mod tests {
         };
         snapshot.state.session.track_name = Quality::Reliable("x".repeat(300_000));
         Arc::new(snapshot)
+    }
+
+    /// Cuerpo del siguiente marco que no sea un latido.
+    fn next_body(client: &mut Pipe) -> Vec<u8> {
+        use std::io::Read;
+        loop {
+            let mut header = [0; 4];
+            client.read_exact(&mut header).unwrap();
+            let mut body = vec![0; u32::from_le_bytes(header) as usize];
+            client.read_exact(&mut body).unwrap();
+            if body != serde_json::to_vec(&Message::Ping).unwrap() {
+                return body;
+            }
+        }
+    }
+
+    #[test]
+    fn the_recording_notice_travels_only_with_demanded_photos() {
+        let (mut publisher, name) = start("notice-wire");
+        let demand = crate::Demand::all();
+        let greet = |hello: Message| {
+            let mut client = raw_client(&name);
+            write_message(&mut client, &hello).unwrap();
+            assert!(matches!(
+                read_message(&mut client),
+                Ok(Message::Welcome { .. })
+            ));
+            client
+        };
+        let mut full = greet(hello(None));
+        let mut demanded = greet(crate::codec::hello_requested(None, demand.clone()));
+        let event = RecordingEvent {
+            started_at_ms: 1_700_000_000_000,
+            state: crate::RecordingEventState::Degraded,
+        };
+        for (sequence, notice) in [(1, None), (2, Some(event)), (3, None)] {
+            let snapshot = Arc::new(crate::codec::tests::rich_snapshot(1, sequence));
+            publisher.set_recording_event(notice);
+            publisher.publish(Arc::clone(&snapshot)).unwrap();
+            // Sin demanda: los mismos bytes haya aviso o no.
+            let plain = Message::Snapshot(SnapshotDto::from(&*snapshot));
+            assert_eq!(next_body(&mut full), serde_json::to_vec(&plain).unwrap());
+            // Con demanda: sin aviso, los bytes de siempre; con él, solo en la envoltura.
+            let expected = Message::DemandSnapshot {
+                snapshot: SnapshotDto::selected(&snapshot, &demand).unwrap(),
+                requested: demand.clone(),
+                delivered: demand.clone(),
+                recording_event: notice,
+            };
+            let body = next_body(&mut demanded);
+            assert_eq!(body, serde_json::to_vec(&expected).unwrap());
+            assert_eq!(
+                String::from_utf8(body).unwrap().contains("recordingEvent"),
+                notice.is_some()
+            );
+        }
     }
 
     #[test]

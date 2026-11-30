@@ -41,6 +41,11 @@ pub(crate) fn waiting(facts: Option<(vantare_domain::SourceState, bool)>) -> boo
             )
     })
 }
+/// Familia real (nameID 1) del `Rajdhani.ttf` de `FONTS`. Duplica a propósito
+/// `fonts.display_family` («Rajdhani» en `vantare.json`, que GPUI/DirectWrite
+/// agrupa con su peso): Rune busca el nombre exacto y con «Rajdhani» caía a una
+/// fuente del sistema. Un test exige que siga empezando por la del estilo.
+pub const DISPLAY_FAMILY: &str = "Rajdhani SemiBold";
 pub const FONTS: &[&[u8]] = &[
     include_bytes!("../../../ui/assets/fonts/Inter-400.ttf"),
     include_bytes!("../../../ui/assets/fonts/Inter-500.ttf"),

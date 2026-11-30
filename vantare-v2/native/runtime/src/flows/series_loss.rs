@@ -53,7 +53,7 @@ impl LossCause {
 }
 
 /// Qué hacía el escritor cuando se descarta un bloque.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum Writer {
     /// Arrancando o poniéndose al día tras una caída: una cola llena ahora no
     /// se puede atribuir a nada.
@@ -70,6 +70,8 @@ enum Writer {
 #[derive(Default)]
 struct Ledger {
     writer: Writer,
+    /// Veces que ha cambiado `writer`.
+    changes: u64,
     capture: Option<u64>,
     writer_down: Option<u64>,
     unknown: Option<u64>,
@@ -78,12 +80,26 @@ struct Ledger {
     unanswered: Option<u64>,
 }
 
+impl Ledger {
+    fn set(&mut self, writer: Writer) {
+        if self.writer != writer {
+            self.writer = writer;
+            self.changes += 1;
+        }
+    }
+}
+
 fn earliest(first: &mut Option<u64>, index: u64) {
     *first = Some(first.map_or(index, |previous| previous.min(index)));
 }
 
-/// Registro compartido entre una suscripción de series y su escritor. Solo se
-/// toca al descartar y en el hilo del pump: el candado dura unas asignaciones.
+/// El estado del escritor leído antes de intentar una entrega (#2958).
+#[derive(Clone, Copy)]
+pub(super) struct Seen(u64);
+
+/// Registro compartido entre una suscripción de series y su escritor. Se toca
+/// antes de cada envío, al descartar y en el hilo del pump: el candado dura
+/// unas asignaciones.
 #[derive(Clone, Default)]
 pub struct SeriesLosses(Arc<Mutex<Ledger>>);
 
@@ -93,19 +109,27 @@ impl SeriesLosses {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// El productor no pudo entregar `index`. `disconnected`: ya no hay pump.
-    pub(super) fn dropped(&self, index: u64, disconnected: bool) {
+    /// Se pide antes de enviar: al descartar, el escritor ya puede ser otro.
+    pub(super) fn seen(&self) -> Seen {
+        Seen(self.ledger().changes)
+    }
+
+    /// El productor no pudo entregar `index`. `seen`: lo leído antes de
+    /// intentarlo; si el escritor ha cambiado desde entonces, no se sabe qué
+    /// hacía al descartar. `disconnected`: ya no hay pump.
+    pub(super) fn dropped(&self, index: u64, seen: Seen, disconnected: bool) {
         let mut ledger = self.ledger();
-        let writer = if disconnected {
-            Writer::Down
-        } else {
-            ledger.writer
-        };
         let ledger = &mut *ledger;
-        let first = match writer {
-            Writer::CatchingUp => &mut ledger.unknown,
-            Writer::Writing => &mut ledger.unanswered,
-            Writer::Down => &mut ledger.writer_down,
+        let first = if disconnected {
+            &mut ledger.writer_down
+        } else if ledger.changes != seen.0 {
+            &mut ledger.unknown
+        } else {
+            match ledger.writer {
+                Writer::CatchingUp => &mut ledger.unknown,
+                Writer::Writing => &mut ledger.unanswered,
+                Writer::Down => &mut ledger.writer_down,
+            }
         };
         earliest(first, index);
     }
@@ -114,7 +138,7 @@ impl SeriesLosses {
     /// queda en duda: no se sabe si la cola se llenó por carga o por la caída.
     pub(super) fn down(&self) {
         let mut ledger = self.ledger();
-        ledger.writer = Writer::Down;
+        ledger.set(Writer::Down);
         if let Some(index) = ledger.unanswered.take() {
             earliest(&mut ledger.unknown, index);
         }
@@ -122,14 +146,14 @@ impl SeriesLosses {
 
     /// Storage ha vuelto, con la cola aún por vaciar.
     pub(super) fn resumed(&self) {
-        self.ledger().writer = Writer::CatchingUp;
+        self.ledger().set(Writer::CatchingUp);
     }
 
     /// El pump ha encontrado la cola vacía: va al día.
     pub(super) fn caught_up(&self) {
         let mut ledger = self.ledger();
         if matches!(ledger.writer, Writer::CatchingUp) {
-            ledger.writer = Writer::Writing;
+            ledger.set(Writer::Writing);
         }
     }
 

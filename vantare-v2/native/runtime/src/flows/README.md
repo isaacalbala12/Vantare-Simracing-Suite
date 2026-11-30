@@ -237,6 +237,11 @@ guarda `unknown`.
 | Cola llena con el pump al día **y** storage responde después (o confirma la orden que declara la pérdida) | `captureBackpressure` |
 | Cola llena con el pump al día y storage cae antes de volver a responder | `unknown` |
 | Antes de que el pump vacíe la cola por primera vez, al arrancar o tras relanzar | `unknown` |
+| El estado del guardado cambia entre justo antes del envío y la anotación de la pérdida | `unknown` |
+
+El productor lee ese estado **antes** de intentar el envío (#2958): si su hilo
+se queda parado mientras el pump cambia de estado, la pérdida queda en duda en
+vez de heredar el estado nuevo. Sin pump que reciba es siempre `writerDown`.
 
 Dos motivos confirmados distintos son `mixed`; con una sola parte en duda, todo
 es `unknown`. El registro vive en el Core: sobrevive a un `--resume`. Las

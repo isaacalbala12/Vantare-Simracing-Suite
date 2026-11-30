@@ -122,6 +122,12 @@ otro texto es un comando inválido.
   el `INSERT` de creación es posicional, y solo sobre su propia tabla). No
   actualiza `loss_cause`: en el producto cada grabación la escribe un único
   arranque del Core, así que no se alternan versiones sobre una misma base.
+- **Core nuevo con un storage anterior a #2916:** con la primera pérdida ese
+  storage rechaza la orden con motivo, lo dice en stderr y termina; el Core lo
+  relanza 3 veces y la grabación se para por «fallo del guardado» (si solo se
+  perdió la cola final, el cierre queda sin confirmar). Lo ya confirmado queda
+  íntegro. Los dos binarios van siempre juntos: mismo manifiesto con hash,
+  Setup exige cerrar Vantare y no permite bajar de versión.
 
 Sin SQL arbitrario. Índice ya guardado con bytes iguales es idempotente;
 contenido distinto, orden/progreso inválido o entrada corrupta de chunks falla sin ACK.

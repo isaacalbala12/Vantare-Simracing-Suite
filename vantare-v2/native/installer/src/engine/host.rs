@@ -940,6 +940,20 @@ exit EXIT_CODE
         assert!(other.join("Uninstall.exe").exists());
     }
 
+    /// La misma imagen puede llegar escrita de otra forma (aquí con `/`): el
+    /// proceso se reconoce por su ruta canónica, no por el texto (#2829).
+    #[test]
+    fn a_live_uninstaller_is_found_however_its_path_is_written() {
+        let stale = Stale::new();
+        let running = Running::start(&stale.image());
+        let image = stale.image();
+        let written = PathBuf::from(image.to_str().expect("UTF-8 path").replace('\\', "/"));
+        assert_eq!(
+            crate::engine::windows::running_image(&written).expect("process list"),
+            Some(running.0.id())
+        );
+    }
+
     #[test]
     fn an_uninstaller_held_open_by_anyone_is_kept() {
         let stale = Stale::new();

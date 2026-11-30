@@ -1,8 +1,12 @@
 //! #2934: the host's exit code per close, with the UI as a real child on the real
 //! pipe and the production loop. The supervisor keeps core, overlays and recording
 //! only on 11. Built on the characterisation of #2916.
+//! #2935: the X is decided at confirmation by the photos a fake core publishes to
+//! the host's own source watch.
 use super::*;
 use crate::protocol::Request;
+use vantare_domain::{Snapshot, SourceKind, SourceState};
+use vantare_ipc::{Demand, Publisher};
 
 /// UI side: after the close request it accepts (`close-allow`), vetoes
 /// (`close-veto`), stays silent (`close-silent`), accepts and leaves at once
@@ -29,7 +33,23 @@ pub(super) fn peer(pipe: &mut Pipe, mode: &str) {
     }
 }
 
+/// Bounded wait for something that crosses the real pipe; the deadline only
+/// turns a hang into a failure.
+fn until(what: &str, mut done: impl FnMut() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !done() {
+        assert!(Instant::now() < deadline, "{what}");
+        std::thread::yield_now();
+    }
+}
+
+struct FakeCore {
+    publisher: Publisher,
+    sequence: u64,
+}
+
 struct Ui {
+    source: Option<FakeCore>,
     args: Args,
     session: Session,
     child: UiChild,
@@ -59,6 +79,7 @@ impl Ui {
         .expect("connected");
         let session = restart_session(&root.path, &name);
         Self {
+            source: None,
             args,
             session,
             child,
@@ -68,6 +89,43 @@ impl Ui {
             _listener: listener,
             _root: root,
         }
+    }
+    /// Publishes a photo from a fake core and waits until the host's watch has
+    /// taken it in. Every call must change "connected", so the wait proves it.
+    fn publish(&mut self, kind: SourceKind, state: SourceState, connected: bool) {
+        let session = &mut self.session;
+        let core = self.source.get_or_insert_with(|| {
+            let name = format!(
+                "vantare-hub-test-source-{}",
+                vantare_services::random_id().expect("endpoint id")
+            );
+            let publisher = Publisher::new(&name, |_| true).expect("fake core");
+            session.core.watch_source(&name);
+            let demand = publisher.demand_source();
+            until("the host subscribes", || {
+                demand.current().contains(vantare_ipc::Signal::SessionInfo)
+            });
+            FakeCore {
+                publisher,
+                sequence: 0,
+            }
+        });
+        assert_ne!(session.core.source_connected(), connected);
+        core.sequence += 1;
+        let mut snapshot = Snapshot {
+            epoch: 1,
+            sequence: core.sequence,
+            ..Snapshot::default()
+        };
+        snapshot.origin.source.simulator = "lmu";
+        snapshot.origin.source.kind = kind;
+        snapshot.state.source_state = state;
+        core.publisher
+            .publish(Arc::new(snapshot))
+            .expect("fake photo");
+        until(&format!("{kind:?} {state:?} reaches the host"), || {
+            session.core.source_connected() == connected
+        });
     }
     /// The X travels as the UI's own `window.close` request; the rest start in the host.
     fn close(&mut self, reason: CloseReason, now: Instant) -> io::Result<()> {
@@ -109,8 +167,9 @@ impl Ui {
 
 #[test]
 fn an_accepted_close_exits_with_the_code_of_its_reason_and_source() {
-    for (reason, live, expected) in [
+    for (reason, connected, expected) in [
         (CloseReason::Live, true, 11),
+        (CloseReason::Live, false, 11),
         (CloseReason::Window, true, 11),
         (CloseReason::Window, false, 0),
         (CloseReason::Restart, false, 10),
@@ -119,9 +178,15 @@ fn an_accepted_close_exits_with_the_code_of_its_reason_and_source() {
         (CloseReason::ControlEof, false, 0),
     ] {
         let mut ui = Ui::admitted("close-allow");
-        ui.session.current.live = live;
+        if connected {
+            ui.publish(SourceKind::Live, SourceState::Live, true);
+        }
         ui.close(reason, Instant::now()).expect("close request");
-        assert_eq!(ui.serve().expect("host end"), expected, "{reason:?} {live}");
+        assert_eq!(
+            ui.serve().expect("host end"),
+            expected,
+            "{reason:?} {connected}"
+        );
         ui.done.set();
         assert!(ui.left());
     }
@@ -139,24 +204,40 @@ fn a_live_close_without_answer_exits_eleven_after_two_seconds() {
 }
 
 /// The UI is already gone when the loop looks at it, so its answer is never read.
+/// The X is then decided by the source as the host ends; a race stays fixed.
 #[test]
-fn a_ui_gone_before_its_answer_is_read_does_not_change_the_exit() {
-    for (mode, reason, live, expected) in [
-        ("close-leave", CloseReason::Live, true, Some(11)),
-        ("close-crash", CloseReason::Live, true, Some(11)),
-        ("close-leave", CloseReason::Window, true, Some(11)),
-        ("close-crash", CloseReason::Window, true, Some(11)),
-        ("close-leave", CloseReason::Window, false, Some(0)),
-        ("close-crash", CloseReason::Window, false, None),
+fn a_ui_gone_before_its_answer_is_read_still_gets_the_code_of_the_close() {
+    use CloseReason::{Live, Window};
+    for (mode, reason, pressed, ended, expected) in [
+        ("close-leave", Live, false, false, Some(11)),
+        ("close-crash", Live, false, false, Some(11)),
+        ("close-leave", Window, true, true, Some(11)),
+        ("close-crash", Window, true, true, Some(11)),
+        ("close-leave", Window, false, false, Some(0)),
+        ("close-crash", Window, false, false, None),
+        ("close-leave", Window, false, true, Some(11)),
+        ("close-leave", Window, true, false, Some(0)),
+        ("close-crash", Window, true, false, None),
     ] {
         let mut ui = Ui::admitted(mode);
-        ui.session.current.live = live;
+        if pressed {
+            ui.publish(SourceKind::Live, SourceState::Paused, true);
+        }
         ui.close(reason, Instant::now()).expect("close request");
         assert_eq!(ui.left(), mode == "close-leave");
+        if pressed != ended {
+            let state = if ended {
+                SourceState::Stale
+            } else {
+                SourceState::Waiting
+            };
+            ui.publish(SourceKind::Live, state, ended);
+        }
+        let case = format!("{mode} {reason:?} {pressed} -> {ended}");
         match (ui.serve(), expected) {
-            (Ok(code), Some(expected)) => assert_eq!(code, expected, "{mode} {reason:?} {live}"),
+            (Ok(code), Some(expected)) => assert_eq!(code, expected, "{case}"),
             (Err(error), None) => assert_eq!(error.kind(), io::ErrorKind::BrokenPipe),
-            (result, _) => panic!("{mode} {reason:?} {live}: {result:?}"),
+            (result, _) => panic!("{case}: {result:?}"),
         }
     }
 }
@@ -177,7 +258,7 @@ fn a_race_that_starts_with_the_pipe_already_broken_still_exits_eleven() {
 #[test]
 fn a_vetoed_x_forgets_its_exit_code() {
     let mut ui = Ui::admitted("close-veto");
-    ui.session.current.live = true;
+    ui.publish(SourceKind::Live, SourceState::Paused, true);
     ui.close(CloseReason::Window, Instant::now())
         .expect("close request");
     let answer = ui.answer();
@@ -188,32 +269,87 @@ fn a_vetoed_x_forgets_its_exit_code() {
     );
     assert!(ui.session.closing.is_none());
     assert_eq!(ui.session.exit_code, 0);
+    // Leaving later, with no close pending, never detaches a connected session.
     ui.done.set();
     assert!(ui.left());
+    assert_eq!(ui.serve().expect("host end"), 0);
 }
 
-/// Today's boundary, pending #2935: the host only receives the core's
-/// `domain::is_live`, so the X over a paused or stalled source still ends the
-/// whole session. The GPUI Hub detached there too.
 #[test]
-fn the_x_detaches_only_while_the_core_reports_live() {
-    use vantare_domain::{Snapshot, SourceKind, SourceState, is_live};
-    for (state, expected) in [
-        (SourceState::Live, 11),
-        (SourceState::Paused, 0),
-        (SourceState::Stale, 0),
-        (SourceState::Waiting, 0),
-        (SourceState::Lost, 0),
+fn the_x_detaches_while_the_source_is_connected() {
+    use SourceKind::{Live, Replay};
+    for (kind, state, expected) in [
+        (Live, SourceState::Live, 11),
+        (Live, SourceState::Paused, 11),
+        (Live, SourceState::Stale, 11),
+        (Live, SourceState::Waiting, 0),
+        (Live, SourceState::Lost, 0),
+        (Replay, SourceState::Live, 0),
+        (Replay, SourceState::Stale, 0),
     ] {
-        let mut snapshot = Snapshot::default();
-        snapshot.origin.source.kind = SourceKind::Live;
-        snapshot.state.source_state = state;
         let mut ui = Ui::admitted("close-allow");
-        ui.session.current.live = is_live(&snapshot);
+        if expected == 0 {
+            ui.publish(Live, SourceState::Paused, true);
+        }
+        ui.publish(kind, state, expected == 11);
         ui.close(CloseReason::Window, Instant::now())
             .expect("close request");
-        assert_eq!(ui.serve().expect("host end"), expected, "{state:?}");
+        assert_eq!(
+            ui.serve().expect("host end"),
+            expected,
+            "{kind:?} {state:?}"
+        );
         ui.done.set();
         assert!(ui.left());
     }
+}
+
+/// The dialog stays open between the X and its answer: the source at that second
+/// moment decides (#2935). The rights link is down, so no race close can step in.
+#[test]
+fn the_x_is_decided_when_it_is_confirmed_not_when_it_is_pressed() {
+    use SourceState::{Live, Paused, Waiting};
+    for (pressed, confirmed, expected) in [
+        // The race ends with the dialog open.
+        (Some(Live), Waiting, 0),
+        // A race starts with the dialog open.
+        (None, Live, 11),
+        // The game opens already paused.
+        (None, Paused, 11),
+    ] {
+        let mut ui = Ui::admitted("close-allow");
+        if let Some(state) = pressed {
+            ui.publish(SourceKind::Live, state, true);
+        }
+        ui.close(CloseReason::Window, Instant::now())
+            .expect("close request");
+        ui.publish(SourceKind::Live, confirmed, expected == 11);
+        assert_eq!(
+            ui.serve().expect("host end"),
+            expected,
+            "{pressed:?} -> {confirmed:?}"
+        );
+        assert_ne!(ui.session.current.rights, protocol::LinkState::Connected);
+        ui.done.set();
+        assert!(ui.left());
+    }
+}
+
+/// The watch asks for one signal, apart from Home's demand, and gives its place in
+/// the core back when the host's session ends.
+#[test]
+fn the_source_watch_is_cancelled_with_the_session() {
+    let mut ui = Ui::admitted("close-allow");
+    ui.publish(SourceKind::Live, SourceState::Paused, true);
+    let core = ui.source.take().expect("fake core");
+    let demand = core.publisher.demand_source();
+    let mut only_session = Demand::default();
+    only_session.request(vantare_ipc::Signal::SessionInfo, 0);
+    assert_eq!(demand.current(), only_session);
+    drop(ui.session);
+    // The publisher notices on its next heartbeat.
+    until("the core place is free again", || {
+        demand.current().is_empty()
+    });
+    ui.done.set();
 }

@@ -93,6 +93,21 @@ fn a_stopping_session_or_a_restart_replaces_a_pending_detach() {
 }
 
 #[test]
+fn settling_re_decides_only_a_pending_x_with_the_source_at_that_moment() {
+    use protocol::CloseReason::{ControlEof, Live, Restart, Window};
+    // Every close is asked for with no source, which connects before it settles.
+    for (reason, settled) in [(Window, 11), (Live, 11), (Restart, 0), (ControlEof, 0)] {
+        let fixture = Fixture::new();
+        let mut session = fixture.session();
+        let mut pipe = Pipe::new(Vec::new());
+        session.request_close(&mut pipe, reason).unwrap();
+        session.core.connected = true;
+        session.settle_close();
+        assert_eq!(session.exit_code, settled, "{reason:?}");
+    }
+}
+
+#[test]
 fn only_a_detaching_close_outlives_a_failed_ending() {
     let failed = || Err(io::Error::from(io::ErrorKind::BrokenPipe));
     assert_eq!(session_effects::conclude(11, failed()).unwrap(), 11);

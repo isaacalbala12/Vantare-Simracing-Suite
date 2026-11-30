@@ -12,6 +12,8 @@ use std::{
 use vantare_ipc::{Demand, Subscriber, control, transport::Event};
 #[path = "services_client.rs"]
 mod client;
+#[path = "source_watch.rs"]
+mod source_watch;
 type ServiceRequest = (u32, vantare_ipc::services_protocol::Command, Instant);
 type ServiceReply = (
     u32,
@@ -36,6 +38,7 @@ pub(crate) struct TestServices {
 }
 pub struct Core {
     photos: Subscriber,
+    source: source_watch::SourceWatch,
     rights: control::Feed,
     requests: std::sync::mpsc::SyncSender<ServiceRequest>,
     replies: std::sync::mpsc::Receiver<ServiceReply>,
@@ -59,6 +62,9 @@ impl Core {
             peer.is_image(&image)
         })
         .map_err(io::Error::other)?;
+        let image = core_image.clone();
+        let source = source_watch::SourceWatch::start(photo, move |peer| peer.is_image(&image))
+            .map_err(io::Error::other)?;
         let rights = control::Feed::connect_account(photo, core_image)?;
         let service_ok = Arc::new(AtomicBool::new(false));
         let stop = Arc::new(Event::new()?);
@@ -78,6 +84,7 @@ impl Core {
             replies,
             queue: crate::service_queue::Queue::default(),
             photos,
+            source,
             rights,
             service_ok,
             stop,
@@ -118,6 +125,15 @@ impl Core {
         } else {
             crate::home::HomeSim::default()
         }
+    }
+    /// The source is live, paused or stalled: closing the Hub now must keep the
+    /// session (#2935). `status` polls it too, so a silent core is noticed.
+    pub fn source_connected(&mut self) -> bool {
+        self.source.connected(Instant::now())
+    }
+    #[cfg(test)]
+    pub(crate) fn watch_source(&mut self, pipe: &str) {
+        self.source = source_watch::SourceWatch::start(pipe, |_| true).expect("source watch");
     }
     pub fn policy(&self) -> control::Policy {
         self.rights.policy()
@@ -267,6 +283,7 @@ impl Core {
         let access = control::wall_ms().map_or_default(|now| access_view(&policy, now));
         self.observe_account_generation(self.rights.account_observation().map(|o| o.generation));
         self.observe_authority(access.clone());
+        self.source_connected();
         CoreStatus {
             account_generation: self.account_generation.clone().map(Into::into),
             photos: if self.photos.connection().incompatible() {

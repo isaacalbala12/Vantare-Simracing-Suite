@@ -47,8 +47,9 @@ de autenticar el pipe es un error de arranque, no un cierre limpio.
 
 El anfitrión abre las fotos con demanda vacía, los derechos con `Feed` y los
 servicios del supervisor con `Probe`. Con demanda vacía el pipe de fotos solo
-entrega latidos: Live se lee de `Policy.live` en el Feed autenticado, calculado
-por el núcleo con el predicado oficial de dominio. Una desconexión retira la conexión y los
+entrega latidos (la fuente conectada usa la segunda suscripción descrita abajo):
+Live se lee de `Policy.live` en el Feed autenticado, calculado por el núcleo con
+el predicado oficial de dominio. Una desconexión retira la conexión y los
 derechos de la vista; no concede permisos por ausencia de datos. Las operaciones
 no idempotentes no se reenvían automáticamente. `--control-stdin` conserva el
 cierre por EOF. Electron confirma el cierre cuando terminan las solicitudes
@@ -63,13 +64,24 @@ El código de salida del anfitrión decide qué hace el supervisor:
 | --- | --- | --- |
 | Reinicio para actualizar, aceptado | 10 | se para para reiniciar |
 | Entrada en Live | 11 | sigue; solo se cierra el Hub |
-| X de la ventana con `Policy.live` | 11 | sigue; solo se cierra el Hub |
-| X sin Live, o EOF del supervisor | 0 | se para |
+| X de la ventana con la fuente conectada | 11 | sigue; solo se cierra el Hub |
+| X sin fuente, o EOF del supervisor | 0 | se para |
 
-El 11 se fija al **pedir** el cierre: vale aunque Electron no conteste, salga
-antes de que se lea su respuesta o se rompa el pipe (#2934). Un veto de la X lo
-retira y el EOF del supervisor lo sustituye por 0. La X con la fuente en pausa o
-parada todavía sale con 0; el Hub GPUI salía con 11 (pendiente: #2935).
+El 11 de la **entrada en Live** se fija al pedir el cierre: vale aunque Electron
+no conteste, salga antes de que se lea su respuesta o se rompa el pipe (#2934).
+El EOF del supervisor lo sustituye por 0.
+
+El código de la **X** se decide al **confirmar** el cierre, no al pulsarla: al
+aceptar el usuario, o al irse la interfaz antes de que se lea esa respuesta
+(#2935). Un veto lo retira.
+
+«Fuente conectada» es la regla del Hub GPUI: fuente real que no está en
+`Waiting` ni `Lost` (incluye `Live`, `Paused` y `Stale`); también basta
+`Policy.live`. El anfitrión la lee con una **segunda suscripción** de fotos,
+aparte de la que Inicio enciende y apaga: pide solo `SessionInfo` a 1 Hz (un
+cambio de estado llega al momento), ocupa una de las 8 plazas del núcleo y se
+cancela al salir. Un pipe callado durante su plazo de E/S (5 s) cuenta como
+fuente perdida.
 
 ## Arranque instalado y confirmación (P6, #2785)
 

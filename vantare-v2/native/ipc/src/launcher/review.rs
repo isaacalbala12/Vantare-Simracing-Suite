@@ -268,7 +268,7 @@ pub fn review_pages(message: &str) -> Result<Vec<String>, ReviewError> {
     let running_notice = match &profile.already_running {
         serde_json::Value::Null => None,
         policy => Some(match policy.as_str() {
-            Some("restart") => "Si ya está abierta: la reinicia",
+            Some("restart") => "Si ya está abierta: la reinicia si la abrió Vantare",
             Some("reuse") => "Si ya está abierta: la usa",
             Some("ask") => "Si ya está abierta: te pregunta",
             _ => return Err(ReviewError::Unavailable),

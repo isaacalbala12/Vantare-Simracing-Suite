@@ -287,7 +287,7 @@ La política efectiva se aplica a todo el perfil y se muestra en cada paso:
 
 | Política | Línea de la revisión |
 | --- | --- |
-| Reiniciar | Si ya está abierta: la reinicia |
+| Reiniciar | Si ya está abierta: la reinicia si la abrió Vantare |
 | Usar | Si ya está abierta: la usa |
 | Preguntar | Si ya está abierta: te pregunta |
 

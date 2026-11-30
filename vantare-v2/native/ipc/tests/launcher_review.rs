@@ -1011,7 +1011,10 @@ fn lookalike_words_are_judged_against_their_own_alphabet() {
 fn every_step_shows_the_exact_notice_for_the_profile_policy() {
     let mut profile = corto();
     for (policy, notice) in [
-        ("restart", "   Si ya está abierta: la reinicia"),
+        (
+            "restart",
+            "   Si ya está abierta: la reinicia si la abrió Vantare",
+        ),
         ("reuse", "   Si ya está abierta: la usa"),
         ("ask", "   Si ya está abierta: te pregunta"),
     ] {
@@ -1057,7 +1060,7 @@ fn the_notice_counts_towards_the_three_page_budget() {
     });
     let mut profile = serde_json::json!({
         "name": "QA", "startup": false, "hotkey": "", "firstDelay": 0, "retries": 0,
-        "alreadyRunning": "reuse", "steps": vec![step.clone(); 12],
+        "alreadyRunning": "restart", "steps": vec![step.clone(); 12],
     });
     let pages = review_pages(&profile.to_string()).unwrap();
     assert_eq!(pages.len(), 3);
@@ -1088,7 +1091,7 @@ fn the_notice_counts_towards_the_three_page_budget() {
     profile.as_object_mut().unwrap().remove("alreadyRunning");
     assert_eq!(review_pages(&profile.to_string()).unwrap().len(), 3);
 
-    profile["alreadyRunning"] = "reuse".into();
+    profile["alreadyRunning"] = "restart".into();
     profile["steps"] = serde_json::json!(vec![step; 128]);
     assert_eq!(
         review_pages(&profile.to_string()),

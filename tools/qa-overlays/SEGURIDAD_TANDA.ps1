@@ -130,20 +130,30 @@ function Get-TandaSamplerLifeDefinition([string]$Root,[string]$Output,[string]$P
 # La ruta del ejecutable de una tarea elevada no puede contener enlaces, junctions ni alias.
 function Assert-TandaNoReparseChain {
  param([string]$Path)
- if(-not $Path -or -not [IO.Path]::IsPathRooted($Path) -or -not [IO.File]::Exists($Path)){throw 'QA_SAMPLER_EXE: el ejecutable no existe o no es una ruta absoluta'}
+ if(-not $Path -or -not [IO.Path]::IsPathFullyQualified($Path) -or -not [IO.File]::Exists($Path)){throw 'QA_SAMPLER_EXE: el ejecutable no existe o no es una ruta absoluta'}
  for($entry=[IO.Path]::GetFullPath($Path);$entry;$entry=[IO.Path]::GetDirectoryName($entry)){
   if([IO.File]::GetAttributes($entry) -band [IO.FileAttributes]::ReparsePoint){throw 'QA_SAMPLER_EXE: enlace, alias o reparse point en la ruta del ejecutable'}
  }
 }
-# El ejecutable y su carpeta solo pueden ser modificables por SYSTEM, Administradores o TrustedInstaller.
+# El ejecutable, su carpeta y la superior solo pueden ser modificables por SYSTEM, Administradores o TrustedInstaller,
+# que también deben ser sus propietarios. Fuera de lectura/ejecución, cualquier derecho (también GENERIC_WRITE o
+# GENERIC_ALL, que Get-Acl muestra como números) exige un SID de confianza. Si no se puede leer la ACL, se rechaza.
 function Assert-TandaAdminOnlyWritable {
  param([string]$Path)
+ $ErrorActionPreference='Stop'
  $trusted='S-1-5-18','S-1-5-32-544','S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464'
- $write=[Security.AccessControl.FileSystemRights]'WriteData,AppendData,WriteExtendedAttributes,WriteAttributes,Delete,DeleteSubdirectoriesAndFiles,ChangePermissions,TakeOwnership'
- foreach($item in @($Path,[IO.Path]::GetDirectoryName($Path))){
-  foreach($rule in (Get-Acl -LiteralPath $item).Access){
+ # ReadAndExecute+Synchronize (0x1200A9), GENERIC_READ (0x80000000) y GENERIC_EXECUTE (0x20000000).
+ $readOnly=0x1200A9L -bor 0x80000000L -bor 0x20000000L
+ $parent=[IO.Path]::GetDirectoryName($Path)
+ foreach($item in @($Path,$parent,[IO.Path]::GetDirectoryName($parent))){
+  $acl=Get-Acl -LiteralPath $item -ErrorAction Stop
+  if(-not $acl){throw "QA_SAMPLER_EXE: no se pudo leer la ACL de '$item'"}
+  $owner=$acl.GetOwner([Security.Principal.SecurityIdentifier]).Value
+  if($owner -notin $trusted){throw "QA_SAMPLER_EXE: '$item' tiene un propietario no confiable ($owner)"}
+  foreach($rule in $acl.Access){
    if($rule.AccessControlType -ne 'Allow' -or ($rule.PropagationFlags -band [Security.AccessControl.PropagationFlags]::InheritOnly)){continue}
-   if(-not ($rule.FileSystemRights -band $write)){continue}
+   $rights=[long][int]$rule.FileSystemRights -band 0xFFFFFFFFL
+   if(-not ($rights -band (-bnot $readOnly) -band 0xFFFFFFFFL)){continue}
    $sid=try{$rule.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value}catch{[string]$rule.IdentityReference}
    if($sid -notin $trusted){throw "QA_SAMPLER_EXE: '$item' es modificable por $($rule.IdentityReference)"}
   }

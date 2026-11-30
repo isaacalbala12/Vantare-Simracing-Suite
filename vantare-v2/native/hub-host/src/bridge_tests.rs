@@ -286,6 +286,12 @@ fn peer_process() {
     if mode.starts_with("close-") {
         close_exit::peer(&mut pipe, &mode);
     }
+    if mode == "close-hangup" {
+        // Its end of the pipe closes while the process stays up for the host's loop.
+        drop(pipe);
+        done.wait();
+        return;
+    }
     if mode == "valid" {
         let mut reader = frame::Reader::default();
         let hello = loop {

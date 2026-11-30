@@ -42,10 +42,10 @@ struct Core {
     connected: bool,
 }
 impl Core {
-    fn status(&mut self) -> protocol::CoreStatus {
+    fn status(&mut self, _now: Instant) -> protocol::CoreStatus {
         self.status.clone()
     }
-    fn source_connected(&mut self) -> bool {
+    fn source_connected(&mut self, _now: Instant) -> bool {
         self.connected
     }
     fn reply(

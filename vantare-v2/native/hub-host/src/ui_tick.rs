@@ -36,7 +36,7 @@ impl Session {
             // for a plain exit, not for a request to detach the Hub.
             self.exit_code = 0;
         }
-        self.current = self.core.status();
+        self.current = self.core.status(now);
         self.observe_profile_account();
         if let Some((id, result)) = self.core.reply() {
             let result = self.service_reply(id, result);

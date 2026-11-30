@@ -126,11 +126,7 @@ fn recording_status_is_host_only_and_blocks_open_and_inspect() {
     std::fs::write(root.join("recording-status.json"), b"broken").unwrap();
     assert!(!state.catalog().unwrap()[0].recording);
     // Un `file` con ruta o `..` jamás se casa con una grabación.
-    for file in [
-        "../private.duckdb",
-        "sub/private.duckdb",
-        r"C:\private.duckdb",
-    ] {
+    for file in ["../private.duckdb", "sub/private.duckdb", r"C:\private.duckdb"] {
         std::fs::write(
             root.join("recording-status.json"),
             serde_json::to_vec(&serde_json::json!({"state":"recording","file":file})).unwrap(),

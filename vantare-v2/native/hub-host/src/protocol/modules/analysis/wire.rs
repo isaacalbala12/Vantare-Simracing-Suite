@@ -69,7 +69,7 @@ pub enum Reply {
         lost_tail_blocks: String,
         #[serde(rename = "lossCause", default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(any(test, feature = "bindings"), ts(optional = nullable))]
-        loss_cause: Option<AnalysisLossCause>,
+        loss_cause: Option<crate::protocol::modules::analysis::AnalysisLossCause>,
         laps: Vec<crate::analysis::catalog::AnalysisLap>,
         sessions: Vec<crate::analysis::catalog::AnalysisSessionSummary>,
     },

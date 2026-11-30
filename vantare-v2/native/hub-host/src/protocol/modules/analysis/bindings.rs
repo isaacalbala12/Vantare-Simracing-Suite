@@ -1,4 +1,4 @@
-use super::wire::AnalysisLossCause;
+use super::AnalysisLossCause;
 use crate::analysis::catalog::{
     AnalysisLap, AnalysisRow, AnalysisSessionEndReason, AnalysisSessionKind,
     AnalysisSessionSummary, AnalysisSignal, AnalysisState,

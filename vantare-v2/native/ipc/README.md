@@ -281,6 +281,35 @@ Consecuencias:
   U+200B es otro archivo, que Windows ejecuta igual, y bloquea porque su extensión
   no es ASCII.
 
+### Programas ya abiertos (#2584)
+
+La política efectiva se aplica a todo el perfil y se muestra en cada paso:
+
+| Política | Línea de la revisión |
+| --- | --- |
+| Reiniciar | Si ya está abierta: la reinicia si la abrió Vantare |
+| Usar | Si ya está abierta: la usa |
+| Preguntar | Si ya está abierta: te pregunta |
+
+El mensaje privado lleva el valor de la política. Los mensajes antiguos sin
+ese campo conservan sus páginas y su digest. Un valor nulo equivale a un
+campo ausente. Si llega un valor desconocido, la revisión queda no disponible
+y no se puede confiar. Las rutas bloqueadas se comprueban primero.
+
+La línea cuenta en el presupuesto de 76 columnas, 26 líneas y tres páginas.
+En los mensajes nuevos se reserva también el salto en blanco entre la
+cabecera y los pasos, que el cálculo anterior omitía. En el caso de prueba
+con rutas cortas, 12 pasos llenan la última página justo hasta la línea 26 y
+una línea más da `TooLong`. Trece pasos cortos que cabían sin el aviso dejan
+de caber. El documento sigue admitiendo hasta 128 pasos. Si el perfil excede
+la capacidad de la revisión, el Hub avisa y no ofrece «Confiar».
+
+El host liga el ticket al digest de las páginas y vuelve a calcularlo antes de
+entregarlas y al confirmar. Si cambia, invalida el ticket. El residente también
+recalcula el digest y rechaza una aprobación que corresponda a otras páginas.
+La huella que guarda Launcher al confiar es la del perfil y sus comandos
+efectivos. Los perfiles ya confiados para esa misma huella siguen confiados.
+
 ### Motivo del bloqueo (#2881)
 
 El error dice por qué, con una lista cerrada (`BlockedReason`):

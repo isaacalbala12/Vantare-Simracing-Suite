@@ -1006,3 +1006,95 @@ fn lookalike_words_are_judged_against_their_own_alphabet() {
     // Junto a latín, el ancho completo sí se marca.
     assert!(with_path("C:\\Games\\obs\u{ff16}\u{ff14}.exe").contains("obs[U+FF16][U+FF14]"));
 }
+
+#[test]
+fn every_step_shows_the_exact_notice_for_the_profile_policy() {
+    let mut profile = corto();
+    for (policy, notice) in [
+        (
+            "restart",
+            "   Si ya está abierta: la reinicia si la abrió Vantare",
+        ),
+        ("reuse", "   Si ya está abierta: la usa"),
+        ("ask", "   Si ya está abierta: te pregunta"),
+    ] {
+        profile["alreadyRunning"] = policy.into();
+        let pages = review_pages(&profile.to_string()).unwrap();
+        let notices: Vec<_> = pages
+            .iter()
+            .flat_map(|page| page.lines())
+            .filter(|line| line.trim_start().starts_with("Si ya está abierta"))
+            .collect();
+        assert_eq!(notices, [notice; 3], "{policy}");
+    }
+}
+
+#[test]
+fn legacy_messages_have_no_notice_and_unknown_policies_fail_closed() {
+    let mut profile = corto();
+    let pages = review_pages(&profile.to_string()).unwrap();
+    assert!(can_trust(&pages));
+    assert!(!pages.concat().contains("Si ya está abierta"));
+    profile["alreadyRunning"] = serde_json::Value::Null;
+    assert_eq!(review_pages(&profile.to_string()).unwrap(), pages);
+
+    for unknown in [serde_json::json!("future"), serde_json::json!({})] {
+        profile["alreadyRunning"] = unknown;
+        assert_eq!(
+            review_pages(&profile.to_string()),
+            Err(ReviewError::Unavailable),
+        );
+        profile["steps"][0]["path"] = "C:/QA/programa".into();
+        assert_eq!(
+            review_pages(&profile.to_string()),
+            Err(ReviewError::Blocked(BlockedReason::UnusualPath)),
+        );
+        profile = corto();
+    }
+}
+
+#[test]
+fn the_notice_counts_towards_the_three_page_budget() {
+    let step = serde_json::json!({
+        "app": "QA", "path": "C:/QA/app.exe", "args": [], "steam": false, "delay": 0,
+    });
+    let mut profile = serde_json::json!({
+        "name": "QA", "startup": false, "hotkey": "", "firstDelay": 0, "retries": 0,
+        "alreadyRunning": "restart", "steps": vec![step.clone(); 12],
+    });
+    let pages = review_pages(&profile.to_string()).unwrap();
+    assert_eq!(pages.len(), 3);
+    let line_counts: Vec<_> = pages
+        .iter()
+        .map(|page| {
+            page.lines()
+                .map(|line| line.chars().count().div_ceil(76).max(1))
+                .sum::<usize>()
+        })
+        .collect();
+    assert_eq!(line_counts, [23, 23, 26]);
+
+    // Un salto adicional rebasa las 26 líneas de la última página.
+    profile["steps"][11]["path"] = format!("C:/QA/{}.exe", "a".repeat(61)).into();
+    assert_eq!(
+        review_pages(&profile.to_string()),
+        Err(ReviewError::TooLong)
+    );
+
+    // Con pasos cortos, caben 12 con el aviso, pero no 13. El mismo
+    // perfil de 13 pasos sí cabía sin los avisos.
+    profile["steps"] = serde_json::json!(vec![step.clone(); 13]);
+    assert_eq!(
+        review_pages(&profile.to_string()),
+        Err(ReviewError::TooLong)
+    );
+    profile.as_object_mut().unwrap().remove("alreadyRunning");
+    assert_eq!(review_pages(&profile.to_string()).unwrap().len(), 3);
+
+    profile["alreadyRunning"] = "restart".into();
+    profile["steps"] = serde_json::json!(vec![step; 128]);
+    assert_eq!(
+        review_pages(&profile.to_string()),
+        Err(ReviewError::TooLong)
+    );
+}

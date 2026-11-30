@@ -135,10 +135,8 @@ struct Store {
     failed: bool,
     /// Motivo anotado de las pérdidas (#2916); `None` si no hay nada anotado.
     cause: Option<LossCause>,
-    /// La base declara pérdidas: `lost_before` o cola final. Solo al escribir.
-    lossy: bool,
-    /// La base tiene la columna del motivo y se puede escribir en ella.
-    records_cause: bool,
+    /// Suma de `lost_before` de lo guardado. Solo se cuenta al escribir.
+    lost: u64,
 }
 
 impl Store {
@@ -212,8 +210,7 @@ impl Store {
             analysis,
             failed: false,
             cause: None,
-            lossy: false,
-            records_cause: false,
+            lost: 0,
         };
         // Consultas históricas no recorren toda la sesión al abrir.
         if read_only {
@@ -228,22 +225,30 @@ impl Store {
             }
             for chunk in page {
                 store.analysis.consume(&chunk)?;
-                store.lossy |= chunk.lost_before > 0;
+                store.lost = store.lost.saturating_add(chunk.lost_before);
                 after = chunk.index;
             }
         }
-        store.lossy |= finished && attempted > watermark;
-        // Solo v2: v1 se sigue abriendo sin migrarla. La columna es aditiva y
-        // anulable, tras validar la base entera; un binario anterior la ignora
-        // porque lee y actualiza `series_meta` por nombre de columna.
-        if matches!(store.format, Format::V2) {
+        // La columna es aditiva y anulable, y se añade tras validar la base
+        // entera; un binario anterior la ignora porque lee y actualiza
+        // `series_meta` por nombre de columna.
+        if store.records_cause() {
             store.connection.execute_batch(
                 "ALTER TABLE series_meta ADD COLUMN IF NOT EXISTS loss_cause VARCHAR",
             )?;
-            store.records_cause = true;
         }
         store.cause = store.recorded_cause()?;
         Ok(store)
+    }
+
+    /// Solo se anota al escribir una v2: v1 se sigue abriendo sin migrarla.
+    fn records_cause(&self) -> bool {
+        !self.read_only && matches!(self.format, Format::V2)
+    }
+
+    /// La base ya declara pérdidas: en medio o en la cola de un cierre.
+    fn lossy(&self) -> bool {
+        self.lost > 0 || (self.finished && self.attempted > self.watermark)
     }
 
     /// Lo anotado en la base. `None` si no hay nada o la base es anterior a la
@@ -270,10 +275,10 @@ impl Store {
     /// Nunca se deduce: lo que ya faltaba sin motivo anotado (grabación de un
     /// binario anterior) o lo que llega sin él deja el conjunto en `Unknown`.
     fn cause_after(&self, adds: bool, sent: Option<LossCause>) -> Option<LossCause> {
-        if !self.records_cause || !(self.lossy || adds) {
+        if !self.records_cause() || !(self.lossy() || adds) {
             return self.cause;
         }
-        let before = self.cause.or(self.lossy.then_some(LossCause::Unknown));
+        let before = self.cause.or(self.lossy().then_some(LossCause::Unknown));
         let now = sent.or(adds.then_some(LossCause::Unknown));
         before.into_iter().chain(now).reduce(LossCause::merge)
     }
@@ -320,8 +325,7 @@ impl Store {
         if self.finished {
             return Err("grabación ya finalizada; usar una DB nueva".into());
         }
-        let loses = chunk.lost_before > 0;
-        let cause = self.cause_after(loses, sent);
+        let cause = self.cause_after(chunk.lost_before > 0, sent);
         self.analysis.consume(chunk)?;
         // Si SQL/COMMIT falla, el estado en memoria ya no describe la DB.
         // Fallar cerrado: solo reabrir recupera el último prefijo confirmado.
@@ -341,7 +345,7 @@ impl Store {
         // El cliente nunca recibe watermark adelantado a un COMMIT efectivo.
         self.watermark = chunk.index;
         self.cause = cause;
-        self.lossy |= loses;
+        self.lost = self.lost.saturating_add(chunk.lost_before);
         self.failed = false;
         Ok(self.watermark)
     }
@@ -354,12 +358,11 @@ impl Store {
         {
             return Err("cierre incompatible con estado durable".into());
         }
-        let loses = !self.finished && attempted > self.watermark;
         // Repetir el cierre no cambia lo anotado.
         let cause = if self.finished {
             self.cause
         } else {
-            self.cause_after(loses, sent)
+            self.cause_after(attempted > self.watermark, sent)
         };
         self.failed = true;
         let tx = self.connection.transaction()?;
@@ -374,7 +377,6 @@ impl Store {
         self.finished = true;
         self.attempted = attempted;
         self.cause = cause;
-        self.lossy |= loses;
         self.failed = false;
         Ok(())
     }

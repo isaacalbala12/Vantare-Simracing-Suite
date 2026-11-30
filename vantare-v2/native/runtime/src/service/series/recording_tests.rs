@@ -1,9 +1,11 @@
 use super::*;
-use crate::flows::SeriesReader;
+use crate::flows::{
+    MAX_ANALYZED_LAPS, MAX_CHUNK_SAMPLES, MAX_STORAGE_PAGE_CHUNKS, SeriesReader, SeriesWorker,
+};
 use serde_json::Value;
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime};
@@ -197,6 +199,88 @@ fn idle_storage_is_relaunched_and_finishes_on_the_same_database() {
             .state()
             .finished
     );
+}
+
+/// `blocks` × 64 fotos, en vueltas de 128. Devuelve los bloques emitidos.
+fn acquire(core: &mut Core, photos: &mut u32, blocks: usize) -> u64 {
+    for _ in 0..blocks * MAX_CHUNK_SAMPLES {
+        *photos += 1;
+        let photo = crate::flows::series_photo(*photos, *photos / 128);
+        core.observe(photo).expect("foto de prueba");
+    }
+    let status = core.series().publication_status().expect("grabando");
+    assert_eq!(status.dropped, 0, "la cola cubre cada corte");
+    status.attempted
+}
+
+fn worker(recording: &SeriesRecording) -> &SeriesWorker {
+    recording.worker.as_ref().expect("grabación arrancada")
+}
+
+/// La base contiene cada foto una sola vez y en orden, y está terminada.
+fn assert_complete(path: &Path, blocks: u64, photos: u32) {
+    let mut reader = SeriesReader::open(&helper(), path).expect("base legible");
+    let stored = reader.state();
+    assert!(stored.finished);
+    assert_eq!((stored.watermark, stored.attempted), (blocks, blocks));
+    let (mut index, mut samples) = (0, Vec::new());
+    while index < stored.watermark {
+        let page = reader.page(index, MAX_STORAGE_PAGE_CHUNKS).expect("página");
+        assert!(!page.is_empty(), "falta el prefijo desde {index}");
+        for chunk in page {
+            index += 1;
+            assert_eq!((chunk.index, chunk.lost_before), (index, 0));
+            samples.extend(chunk.block.samples.iter().map(|sample| sample.sequence));
+        }
+    }
+    // Ni huecos ni duplicados.
+    assert_eq!(samples, (1..=u64::from(photos)).collect::<Vec<_>>());
+    reader
+        .analyze(MAX_ANALYZED_LAPS)
+        .expect("histórico coherente");
+}
+
+/// E1b (#2916): storage real muerto tres veces con bloques sin confirmar.
+#[test]
+fn storage_killed_with_pending_blocks_leaves_one_complete_recording() {
+    let dir = Directory::new();
+    let mut core = Core::new(49);
+    let mut photos = 0;
+    let mut recording = SeriesRecording::start(&mut core, Some(&dir.0), 49, || Ok(helper()));
+    let path = dir.0.join(dir.state()["file"].as_str().expect("archivo"));
+    let sent = acquire(&mut core, &mut photos, 4);
+    wait_for(|| worker(&recording).watermark() == sent);
+
+    // 1. Muere parado y le llegan bloques; 2. muere en mitad de una tanda.
+    for (relaunch, before, after) in [(1, 0, 12), (2, 8, 8)] {
+        acquire(&mut core, &mut photos, before);
+        worker(&recording).kill_for_test();
+        let sent = acquire(&mut core, &mut photos, after);
+        assert!(worker(&recording).watermark() < sent, "sin pendientes");
+        wait_for(|| {
+            worker(&recording).relaunches() == relaunch && worker(&recording).watermark() == sent
+        });
+        recording.check(&core);
+        wait_for(|| dir.state()["state"] == "degraded");
+        assert!(dir.state()["cause"].is_null());
+    }
+
+    // 3. Muere con bloques pendientes y se cierra sin esperar a nada.
+    let confirmed = worker(&recording).watermark();
+    worker(&recording).kill_for_test();
+    let pending = acquire(&mut core, &mut photos, 8);
+    assert!(confirmed < pending && worker(&recording).watermark() < pending);
+    recording.finish(&mut core);
+
+    // El cierre publica además el resto de la vuelta abierta.
+    let blocks = acquire(&mut core, &mut photos, 0);
+    let state = dir.state();
+    assert_eq!(state["state"], "stopped");
+    assert!(state["cause"].is_null(), "{state}");
+    assert_eq!(state["attempted"], blocks.to_string());
+    assert_eq!(state["durableWatermark"], blocks.to_string());
+    assert_complete(&path, blocks, photos);
+    eprintln!("E1b storage real: 3 caídas, {blocks} bloques y {photos} muestras completos");
 }
 
 /// Copia del helper junto al real (mismas DLL) que el test puede retirar.

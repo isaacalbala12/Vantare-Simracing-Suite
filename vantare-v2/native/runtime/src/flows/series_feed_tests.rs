@@ -7,7 +7,7 @@ use vantare_domain::{Observation, Quality, SessionId};
 use super::*;
 use crate::core::Core;
 
-pub(super) fn photo(index: u32, lap: u32) -> Observation {
+pub(crate) fn photo(index: u32, lap: u32) -> Observation {
     let mut observation = super::tests::photo(u64::from(index), false);
     let car = &mut observation.state.cars[0];
     car.laps = Quality::Reliable(lap);

@@ -3,7 +3,8 @@
 //! estado global.
 //!
 //! El Core repite `recordingEvent` en cada foto mientras dure la situación y
-//! la ausencia no afirma nada (contrato v74 / IPC v11). Por eso:
+//! la ausencia no afirma nada (contrato v74 / IPC v11). `degraded` solo llega
+//! cuando ya se perdió al menos un bloque de esa grabación. Por eso:
 //! - la clave `(startedAtMs, estado)` deduplica: repetirla no alarga el aviso;
 //! - «parada» (B) sustituye a «con pérdidas» (A) y un A posterior de la misma
 //!   grabación se ignora;
@@ -14,12 +15,14 @@
 //! - el aviso siempre caduca: nunca queda fijo.
 use std::time::{Duration, Instant};
 use vantare_domain::{DrivingSituation, Snapshot};
-use vantare_ipc::{Demand, Photo, Signal};
+use vantare_ipc::{Demand, Photo, RecordingEventState, Signal};
 
 /// Situación de la grabación que el Core anuncia.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
-    /// A: el guardado se reinició y la grabación sigue, con un posible hueco.
+    /// A: la grabación sigue, pero ya falta al menos un tramo. El Core solo lo
+    /// emite tras registrar un bloque perdido en esa grabación; un relanzamiento
+    /// del guardado sin pérdida no avisa. Por eso «Falta un tramo» es exacto.
     Degraded,
     /// B: la grabación se ha parado.
     Stopped,
@@ -32,8 +35,9 @@ pub struct Event {
     pub kind: Kind,
 }
 
-/// Textos aprobados por la raíz el 30-nov. Los títulos van unidos con NBSP
-/// (U+00A0) para que nunca se partan; el pintor pone la etiqueta en mayúsculas.
+/// Textos aprobados por la raíz (30-nov; el detalle de A pasó a «Falta un
+/// tramo» en la revisión de #2955). Los títulos van unidos con NBSP (U+00A0)
+/// para que nunca se partan; el pintor pone la etiqueta en mayúsculas.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Text {
     pub label: &'static str,
@@ -44,7 +48,7 @@ pub struct Text {
 pub const DEGRADED_TEXT: Text = Text {
     label: "Grabación",
     title: "Grabando\u{a0}con\u{a0}pérdidas",
-    detail: "Puede faltar un tramo",
+    detail: "Falta un tramo",
 };
 pub const STOPPED_TEXT: Text = Text {
     label: "Grabación",
@@ -70,10 +74,16 @@ impl Kind {
     }
 }
 
-/// Punto de enchufe con P1: hoy `Photo` todavía no expone el aviso, así que
-/// no hay ninguno. Cuando P1 añada `Photo.recording` se traduce aquí, y solo aquí.
-pub fn event_of(_photo: &Photo) -> Option<Event> {
-    None
+/// Único punto que traduce el aviso público de `ipc` (#2963) a los tipos del
+/// overlay. Viaja con la foto en la que llegó; su ausencia no afirma nada.
+pub fn event_of(photo: &Photo) -> Option<Event> {
+    photo.recording.map(|event| Event {
+        started_at_ms: event.started_at_ms,
+        kind: match event.state {
+            RecordingEventState::Degraded => Kind::Degraded,
+            RecordingEventState::Stopped => Kind::Stopped,
+        },
+    })
 }
 
 /// Lo mínimo que se pide al Core mientras los overlays estén a la vista, para
@@ -274,6 +284,22 @@ mod tests {
     }
 
     #[test]
+    fn event_of_translates_every_ipc_state_and_absence_stays_absent() {
+        let mut photo = Photo::full(std::sync::Arc::new(vantare_ipc::source::fixed()));
+        assert_eq!(event_of(&photo), None);
+        for (state, kind) in [
+            (RecordingEventState::Degraded, Kind::Degraded),
+            (RecordingEventState::Stopped, Kind::Stopped),
+        ] {
+            photo.recording = Some(vantare_ipc::RecordingEvent {
+                started_at_ms: 1_700_000_000_000,
+                state,
+            });
+            assert_eq!(event_of(&photo), event(1_700_000_000_000, kind));
+        }
+    }
+
+    #[test]
     fn a_provisional_session_id_becoming_real_never_restarts_a_visible_b() {
         let start = Instant::now();
         let mut notices = Notices::new(true);
@@ -391,7 +417,7 @@ mod tests {
                 // Se compara el texto normalizado: el NBSP no debe esconder nada.
                 let plain = line.replace('\u{a0}', " ");
                 assert_ne!(plain.trim(), "Grabando");
-                for banned in ["Completa", "OK", "Sin grabar"] {
+                for banned in ["Completa", "OK", "Sin grabar", "Puede faltar"] {
                     assert!(!plain.contains(banned), "{kind:?}: «{banned}»");
                 }
                 assert!(!plain.chars().any(|c| c.is_ascii_digit()));
@@ -401,7 +427,7 @@ mod tests {
             Kind::Degraded.text().title.replace('\u{a0}', " "),
             "Grabando con pérdidas"
         );
-        assert_eq!(Kind::Degraded.text().detail, "Puede faltar un tramo");
+        assert_eq!(Kind::Degraded.text().detail, "Falta un tramo");
         assert_eq!(
             Kind::Stopped.text().title.replace('\u{a0}', " "),
             "La grabación se ha parado"

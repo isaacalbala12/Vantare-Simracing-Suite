@@ -805,12 +805,39 @@ mediante pub use cfg(windows), autorizada por raíz; sin algoritmo Win32 nuevo.
 
 ## Grabación activa y bloqueo de analysis (C2b-2)
 
-El catálogo marca `AnalysisRow.recording=true` cuando `recording-status.json`
-del mismo directorio contiene `state: "recording"` y `file` coincide con esa DB.
-Un estado obsoleto tras morir el Core conserva esa fila marcada y bloqueada:
-el Hub la muestra «Grabando ahora». No se deduce la vida del Core ni se ignora
-la marca por antigüedad. `state: "stopped"`, un archivo de estado ilegible o un
-`file` que no corresponde a la fila no la marcan.
+El catálogo marca `AnalysisRow.recording=true` (el Hub la muestra «Grabando
+ahora») cuando `recording-status.json` del mismo directorio nombra en `file` esa
+DB, el estado admite que se siga escribiendo y **el Core que la creó sigue en
+marcha** (#2916):
+
+| `state` | `cause` | Con su Core en marcha | Sin su Core |
+|---|---|---|---|
+| `recording` | cualquiera | viva | `stopped`, se puede abrir |
+| `degraded` | ninguna, poda, cuota u otra | viva | `stopped`, se puede abrir |
+| `degraded` | `writer caído` | se puede abrir | igual |
+| `stopped` | cualquiera | se puede abrir | igual |
+
+El archivo de la grabación no se toca para decidirlo. Mientras su Core vive puede
+necesitar la base en escritura (storage caído o relanzándose, o la caída aún sin
+publicar): una apertura del Hub se lo impediría aunque nadie la retenga ahora.
+
+`status::core_alive` lee el PID y la época del nombre
+`series-<época>-<pid>.duckdb`. Cuenta como muerto si el PID no existe, si ese
+proceso ya terminó (aunque otro conserve su acceso) o si nació más de 60 s
+después de la época (PID reutilizado). Cualquier duda cuenta como vivo: nombre
+sin época o PID, proceso que no se deja consultar u otro sistema que no sea
+Windows. `analysis.status` aplica la misma regla y, sin Core, dice `stopped` sin
+causa en la siguiente consulta. Un archivo de estado ilegible o un `file` que no
+corresponde a la fila no la marcan.
+
+Límites: si el Core vive pero no puede escribir el estado (disco lleno), el Hub
+sigue mostrando lo último publicado; y la regla supone que el Core publica la
+caída de storage, que sin juego detecta con la sonda de #2945.
+
+**Riesgo para quien conecte `SessionIndex`** (índice del Calendario, hoy solo lo
+usan los tests): abre todas las grabaciones sin mirar si están en curso. Antes de
+usarlo en producto hay que excluir la grabación viva con esta misma regla, o
+puede impedir un relanzamiento de storage.
 
 `analysis.inspect` sobre una fila `recording` responde al error
 `analysisLocked`, igual que `analysis.open`. Un archivo bloqueado por otro

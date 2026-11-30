@@ -44,6 +44,7 @@ pub struct State {
     session_cancel: Option<super::Cancel>,
     helper: Option<PathBuf>,
     cancelled: bool,
+    core_alive: crate::analysis::status::CoreAlive,
     #[cfg(test)]
     test_result: Option<worker::Completion>,
     #[cfg(test)]
@@ -61,6 +62,7 @@ impl State {
             session_cancel: None,
             helper: None,
             cancelled: false,
+            core_alive: crate::analysis::status::core_alive,
             #[cfg(test)]
             test_result: None,
             #[cfg(test)]
@@ -68,7 +70,7 @@ impl State {
         }
     }
     pub fn status(&self) -> Option<crate::analysis::status::AnalysisRecordingStatus> {
-        crate::analysis::status::read(&self.root, &self.paths)
+        crate::analysis::status::read(&self.root, &self.paths, self.core_alive)
     }
     pub fn clear(&mut self) {
         self.paths.clear();
@@ -139,6 +141,7 @@ impl State {
         self.paths = tokens;
         Ok(rows)
     }
+    /// La grabación en curso: sale «Grabando ahora» y no se abre ni se inspecciona.
     fn recording_file(&self) -> Option<String> {
         let status = self.root.join("recording-status.json");
         let metadata = std::fs::symlink_metadata(&status).ok()?;
@@ -147,16 +150,11 @@ impl State {
         }
         let bytes = std::fs::read(status).ok()?;
         let value = serde_json::from_slice::<serde_json::Value>(&bytes).ok()?;
-        if value["state"] != "recording" {
-            return None;
-        }
-        // Un corte del Core deja el JSON en «recording»: solo vale una grabación
-        // que un writer tenga realmente abierta.
+        let state = serde_json::from_value(value["state"].clone()).ok()?;
+        // Solo se compara con nombres reales del catálogo: nunca es una ruta.
         let file = value["file"].as_str()?;
-        // Un `file` con ruta o `..` no se sondea (nada fuera del directorio): se
-        // trata como dudoso, es decir, vivo; luego solo coincide con un nombre real.
-        (!crate::analysis::status::plain_name(file)
-            || crate::analysis::status::writer_alive(&self.root.join(file)))
+        (crate::analysis::status::expects_writer(&state, value["cause"].as_str())
+            && (self.core_alive)(file))
         .then(|| file.to_owned())
     }
     pub fn start(

@@ -1,5 +1,6 @@
 #![allow(clippy::unwrap_used)]
 use super::*;
+use crate::analysis::status::{AnalysisRecordingCause, AnalysisRecordingState};
 use crate::protocol::{Reply, Request};
 use std::time::{Duration, Instant};
 
@@ -105,8 +106,8 @@ fn recording_status_is_host_only_and_blocks_open_and_inspect() {
         br#"{"state":"recording","file":"private.duckdb"}"#,
     )
     .unwrap();
-    let live = writer(root.join("private.duckdb"));
     let mut state = State::new(root.clone());
+    state.core_alive = |_| true;
     let rows = state.catalog().unwrap();
     assert!(rows[0].recording);
     for request in [
@@ -122,19 +123,9 @@ fn recording_status_is_host_only_and_blocks_open_and_inspect() {
             Err(HostError::AnalysisLocked)
         );
     }
-    // Tras un corte del Core el JSON sigue en «recording» pero nadie retiene
-    // el archivo: deja de tratarse como viva.
-    drop(live);
-    #[cfg(windows)]
-    {
-        // Recién creado y libre aún cuenta como vivo (margen de publicación).
-        assert!(state.catalog().unwrap()[0].recording);
-        crate::analysis::status::backdate(&root.join("private.duckdb"));
-        assert!(!state.catalog().unwrap()[0].recording);
-    }
     std::fs::write(root.join("recording-status.json"), b"broken").unwrap();
     assert!(!state.catalog().unwrap()[0].recording);
-    // Un `file` con ruta o `..` jamás se sondea ni se casa con una grabación.
+    // Un `file` con ruta o `..` jamás se casa con una grabación.
     for file in ["../private.duckdb", "sub/private.duckdb", r"C:\private.duckdb"] {
         std::fs::write(
             root.join("recording-status.json"),
@@ -369,6 +360,132 @@ fn recording_stopped_and_different_file_do_not_mark_the_row() {
     drop(writers);
     drop(state);
     std::fs::remove_dir_all(root).unwrap();
+}
+const CORE_FILE: &str = "series-123-456.duckdb";
+/// Lo que publica el Core, con ese Core en marcha o no, y el worker retenido: a
+/// `commands` llega todo lo que podría abrir la base.
+struct Published {
+    root: PathBuf,
+    state: State,
+    commands: std::sync::mpsc::Receiver<worker::Command>,
+    _results: std::sync::mpsc::SyncSender<worker::Completion>,
+}
+impl Published {
+    fn new(status: &str, cause: Option<&str>, core_runs: bool) -> Self {
+        let root = std::env::temp_dir().join(vantare_services::random_id().unwrap());
+        std::fs::create_dir(&root).unwrap();
+        std::fs::write(root.join(CORE_FILE), []).unwrap();
+        let json = serde_json::json!({
+            "schema": "vantare.recording-status.v1", "state": status, "cause": cause,
+            "file": CORE_FILE, "startedAtMs": 42, "durableWatermark": null, "attempted": null,
+            "limits": {"maxRecordings": 200, "maxBytes": 1}, "lastPrune": {"atMs": 0, "items": []},
+        });
+        std::fs::write(
+            root.join("recording-status.json"),
+            serde_json::to_vec(&json).unwrap(),
+        )
+        .unwrap();
+        let (mut state, commands, results) = held();
+        state.root.clone_from(&root);
+        state.core_alive = if core_runs {
+            |file| file == CORE_FILE
+        } else {
+            |_| false
+        };
+        Self {
+            root,
+            state,
+            commands,
+            _results: results,
+        }
+    }
+    /// ¿Sale «Grabando ahora»? Abrir e inspeccionar van a la par: o se rechazan
+    /// sin que el worker reciba nada, o le llega la orden.
+    fn live(&mut self) -> bool {
+        let row = self.state.catalog().unwrap().remove(0);
+        for request in [
+            Request::AnalysisOpen { id: row.id.clone() },
+            Request::AnalysisInspect { id: row.id.clone() },
+        ] {
+            let answer = self.state.start(1, &request, Instant::now());
+            if row.recording {
+                assert_eq!(answer, Err(HostError::AnalysisLocked));
+                assert!(self.commands.try_recv().is_err(), "{request:?}");
+            } else {
+                assert_eq!(answer, Ok(None));
+                assert!(matches!(
+                    self.commands.try_recv(),
+                    Ok(worker::Command::Job(_))
+                ));
+                self.state.pending = None;
+            }
+        }
+        row.recording
+    }
+    /// Lo que cuenta el indicador.
+    fn said(&self) -> (AnalysisRecordingState, Option<AnalysisRecordingCause>) {
+        let status = self.state.status().unwrap();
+        (status.state, status.cause)
+    }
+}
+impl Drop for Published {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+/// El hueco entre la caída de storage y su publicación (#2916): el estado aún
+/// dice «recording», nadie retiene la base y el Core sigue en marcha.
+#[test]
+fn a_fallen_storage_not_yet_published_cannot_be_opened() {
+    let mut recording = Published::new("recording", None, true);
+    assert!(recording.live());
+    assert_eq!(recording.said(), (AnalysisRecordingState::Recording, None));
+}
+#[test]
+fn a_degraded_recording_is_locked_while_its_core_runs_with_nobody_holding_the_database() {
+    use AnalysisRecordingCause::{PruneIncomplete, QuotaUnmet};
+    for (cause, said) in [
+        (None, None),
+        (Some("poda incompleta"), Some(PruneIncomplete)),
+        (Some("cuota no alcanzada"), Some(QuotaUnmet)),
+    ] {
+        let mut recording = Published::new("degraded", cause, true);
+        assert!(recording.live(), "{cause:?}");
+        assert_eq!(recording.said(), (AnalysisRecordingState::Degraded, said));
+    }
+}
+#[test]
+fn a_recording_of_a_gone_core_is_stopped_and_openable_even_with_the_database_held() {
+    for (status, cause) in [
+        ("recording", None),
+        ("degraded", None),
+        ("degraded", Some("poda incompleta")),
+        ("degraded", Some("cuota no alcanzada")),
+    ] {
+        let mut recording = Published::new(status, cause, false);
+        let _held = writer(recording.root.join(CORE_FILE));
+        assert!(!recording.live(), "{status} {cause:?}");
+        assert_eq!(recording.said(), (AnalysisRecordingState::Stopped, None));
+    }
+}
+/// Windows se apaga o el Core muere tras un relanzamiento (#2916): el estado se
+/// queda en «degraded» sin causa y ya no hay nadie grabando.
+#[test]
+fn a_degraded_recording_left_by_a_gone_core_is_stopped_and_openable() {
+    let mut recording = Published::new("degraded", None, false);
+    assert!(!recording.live());
+    assert_eq!(recording.said(), (AnalysisRecordingState::Stopped, None));
+}
+#[test]
+fn a_final_stop_is_openable_with_its_core_still_running() {
+    for (status, cause) in [
+        ("degraded", Some("writer caído")),
+        ("stopped", Some("writer caído")),
+        ("stopped", None),
+    ] {
+        let mut recording = Published::new(status, cause, true);
+        assert!(!recording.live(), "{status} {cause:?}");
+    }
 }
 #[test]
 fn start_reports_too_many_recordings_as_catalog_does() {

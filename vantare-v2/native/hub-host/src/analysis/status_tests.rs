@@ -1,6 +1,10 @@
 #![allow(clippy::unwrap_used)]
 use super::*;
 use serde_json::{Value, json};
+/// El Core de la grabación sigue en marcha.
+fn alive(_: &str) -> bool {
+    true
+}
 // Literal format from runtime::service::series::{status,prune}, G4a.
 fn core() -> Value {
     json!({"schema":"vantare.recording-status.v1","state":"recording",
@@ -19,20 +23,20 @@ fn core_format_and_broken_files() {
     std::fs::create_dir(&root).unwrap();
     let paths =
         std::collections::BTreeMap::from([("a".repeat(64), root.join("series-123-456.duckdb"))]);
-    assert!(read(&root, &paths).is_none());
+    assert!(read(&root, &paths, alive).is_none());
     let path = root.join("recording-status.json");
     for bytes in [vec![], b"{".to_vec(), vec![b' '; 65537]] {
         std::fs::write(&path, bytes).unwrap();
-        assert!(read(&root, &paths).is_none());
+        assert!(read(&root, &paths, alive).is_none());
     }
     std::fs::write(&path, serde_json::to_vec(&core()).unwrap()).unwrap();
-    let status = read(&root, &paths).unwrap();
+    let status = read(&root, &paths, alive).unwrap();
     assert_eq!(status.row_id, Some("a".repeat(64)));
     assert_eq!(
         status.durable_watermark.as_deref(),
         Some("18446744073709551615")
     );
-    assert_eq!(read(&root, &BTreeMap::default()).unwrap().row_id, None);
+    assert_eq!(read(&root, &BTreeMap::default(), alive).unwrap().row_id, None);
     std::fs::write(root.join("series-123-456.duckdb"), []).unwrap();
     let mut catalog = crate::analysis::catalog::State::new(root.clone());
     assert_eq!(catalog.status().unwrap().row_id, None);
@@ -46,10 +50,10 @@ fn core_format_and_broken_files() {
     let mut boundary = serde_json::to_vec(&core()).unwrap();
     boundary.resize(65536, b' ');
     std::fs::write(&path, &boundary).unwrap();
-    assert!(read(&root, &paths).is_some());
+    assert!(read(&root, &paths, alive).is_some());
     boundary.push(b' ');
     std::fs::write(&path, boundary).unwrap();
-    assert!(read(&root, &paths).is_none());
+    assert!(read(&root, &paths, alive).is_none());
     #[cfg(windows)]
     {
         use std::os::windows::fs::OpenOptionsExt;
@@ -59,7 +63,7 @@ fn core_format_and_broken_files() {
             .share_mode(0)
             .open(&path)
             .unwrap();
-        assert!(read(&root, &paths).is_none());
+        assert!(read(&root, &paths, alive).is_none());
         drop(guard);
     }
     std::fs::remove_dir_all(root).unwrap();
@@ -100,7 +104,7 @@ fn invalid_fields_reject_the_whole_file_and_fifty_items_fit() {
     bad.push(v);
     for v in bad {
         std::fs::write(&path, serde_json::to_vec(&v).unwrap()).unwrap();
-        assert!(read(&root, &paths).is_none(), "{v}");
+        assert!(read(&root, &paths, alive).is_none(), "{v}");
     }
     for name in [
         "series-123-456.duckdb",
@@ -111,14 +115,14 @@ fn invalid_fields_reject_the_whole_file_and_fifty_items_fit() {
         v["lastPrune"]["items"][0]["name"] = json!(name);
         std::fs::write(&path, serde_json::to_vec(&v).unwrap()).unwrap();
         assert_eq!(
-            read(&root, &paths).unwrap().cause,
+            read(&root, &paths, alive).unwrap().cause,
             Some(AnalysisRecordingCause::Unknown)
         );
     }
     let mut v = core();
     v["lastPrune"]["items"] = json!(vec![v["lastPrune"]["items"][0].clone(); 50]);
     std::fs::write(&path, serde_json::to_vec(&v).unwrap()).unwrap();
-    let status = read(&root, &paths).unwrap();
+    let status = read(&root, &paths, alive).unwrap();
     assert_eq!(status.last_prune.items.len(), 50);
     let result = crate::protocol::Reply::AnalysisStatus {
         status: Some(status),
@@ -157,7 +161,7 @@ fn maps_core_text_once_and_rejects_unsafe_fields() {
         let mut v = core();
         v["cause"] = json!(text);
         assert_eq!(
-            project(&v, Path::new("."), &BTreeMap::default())
+            project(&v, Path::new("."), &BTreeMap::default(), alive)
                 .unwrap()
                 .cause,
             Some(expected)
@@ -168,7 +172,7 @@ fn maps_core_text_once_and_rejects_unsafe_fields() {
     let mut v = core();
     v["state"] = json!("stopped");
     v["cause"] = json!("directorio inválido");
-    let said = project(&v, Path::new("."), &BTreeMap::default()).unwrap();
+    let said = project(&v, Path::new("."), &BTreeMap::default(), alive).unwrap();
     assert_eq!(said.cause, Some(Unknown));
     for (reason, result) in [
         ("cuota de nº", "borrada"),
@@ -178,7 +182,7 @@ fn maps_core_text_once_and_rejects_unsafe_fields() {
         let mut v = core();
         v["lastPrune"]["items"][0]["reason"] = json!(reason);
         v["lastPrune"]["items"][0]["result"] = json!(result);
-        assert!(project(&v, Path::new("."), &BTreeMap::default()).is_some());
+        assert!(project(&v, Path::new("."), &BTreeMap::default(), alive).is_some());
     }
     for pointer in [
         "/limits/maxBytes",
@@ -191,7 +195,7 @@ fn maps_core_text_once_and_rejects_unsafe_fields() {
             let mut v = core();
             *v.pointer_mut(pointer).unwrap() = number;
             assert!(
-                project(&v, Path::new("."), &BTreeMap::default()).is_none(),
+                project(&v, Path::new("."), &BTreeMap::default(), alive).is_none(),
                 "{pointer}"
             );
         }
@@ -269,7 +273,7 @@ fn write_recording(root: &Path) {
 }
 fn rejects_recording_directory(root: &Path) {
     // Never read; and the Hub says that nothing is recorded there.
-    let said = read(root, &BTreeMap::new()).expect("a status of its own");
+    let said = read(root, &BTreeMap::new(), alive).expect("a status of its own");
     let stopped = AnalysisRecordingState::Stopped;
     let cause = Some(AnalysisRecordingCause::InvalidDirectory);
     assert_eq!((said.state, said.cause, said.row_id), (stopped, cause, None));
@@ -297,7 +301,7 @@ fn data_dir_inside_a_relocated_profile_keeps_status_catalog_and_stamps_working()
     let _link = LinkGuard(link.clone());
     assert!(super::super::reparse(&fs::symlink_metadata(&link).unwrap()));
     let aliased = link.join("AppData/Vantare/native/recordings");
-    assert!(read(&aliased, &BTreeMap::new()).is_some());
+    assert!(read(&aliased, &BTreeMap::new(), alive).is_some());
     let paths = super::super::recordings(&aliased).unwrap();
     assert_eq!(paths, vec![aliased.join("series-123-456.duckdb")]);
     assert!(super::super::stamp(&paths[0]).is_ok());
@@ -326,10 +330,10 @@ fn rejects_a_link_at_recordings_or_between_data_dir_and_recordings() {
 #[test]
 fn a_recordings_folder_that_does_not_exist_yet_has_no_status() {
     let owned = Directory::new();
-    assert!(read(&owned.0.join("recordings"), &BTreeMap::new()).is_none());
+    assert!(read(&owned.0.join("recordings"), &BTreeMap::new(), alive).is_none());
     // Tampoco si falta su carpeta madre.
     let deeper = owned.0.join("sin-crear").join("recordings");
-    assert!(read(&deeper, &BTreeMap::new()).is_none());
+    assert!(read(&deeper, &BTreeMap::new(), alive).is_none());
 }
 #[test]
 fn rejects_file_links_including_a_swap_at_open_without_reading_the_target() {
@@ -341,12 +345,12 @@ fn rejects_file_links_including_a_swap_at_open_without_reading_the_target() {
         return;
     }
     let _path = LinkGuard(path.clone());
-    assert!(read(&owned.0, &BTreeMap::new()).is_none());
+    assert!(read(&owned.0, &BTreeMap::new(), alive).is_none());
     fs::remove_file(&path).unwrap();
     fs::write(&path, serde_json::to_vec(&core()).unwrap()).unwrap();
     // Deterministic replacement exactly between path validation and opening.
     assert!(
-        read_with(&owned.0, &BTreeMap::new(), |path| {
+        read_with(&owned.0, &BTreeMap::new(), alive, |path| {
             fs::remove_file(path).unwrap();
             assert!(file_link(&target, path));
             open_status(path)
@@ -359,7 +363,7 @@ fn opened_handle_remains_authoritative_after_atomic_path_replacement() {
     let owned = Directory::new();
     let path = owned.0.join("recording-status.json");
     fs::write(&path, serde_json::to_vec(&core()).unwrap()).unwrap();
-    let status = read_with(&owned.0, &BTreeMap::new(), |path| {
+    let status = read_with(&owned.0, &BTreeMap::new(), alive, |path| {
         let file = open_status(path)?;
         fs::rename(path, owned.0.join("previous.json")).unwrap();
         fs::write(path, vec![b' '; usize::try_from(LIMIT + 1).unwrap()]).unwrap();
@@ -367,73 +371,94 @@ fn opened_handle_remains_authoritative_after_atomic_path_replacement() {
     })
     .expect("read metadata and bytes from the original handle, not its replaced path");
     assert_eq!(status.started_at_ms, 42);
-    assert!(read(&owned.0, &BTreeMap::new()).is_none());
+    assert!(read(&owned.0, &BTreeMap::new(), alive).is_none());
+}
+// #2916: el indicador sigue al Core, no al archivo. Con su Core en marcha dice
+// lo que este publica; sin él es una parada sin causa, salvo que ya fuese final.
+#[test]
+fn the_indicator_follows_the_core_that_owns_the_recording() {
+    use AnalysisRecordingCause::{PruneIncomplete, QuotaUnmet, WriterDown};
+    use AnalysisRecordingState::{Degraded, Recording, Stopped};
+    let running: CoreAlive = |file| file == "series-123-456.duckdb";
+    for (state, cause, said, without_core) in [
+        ("recording", None, (Recording, None), (Stopped, None)),
+        ("degraded", None, (Degraded, None), (Stopped, None)),
+        (
+            "degraded",
+            Some("poda incompleta"),
+            (Degraded, Some(PruneIncomplete)),
+            (Stopped, None),
+        ),
+        (
+            "degraded",
+            Some("cuota no alcanzada"),
+            (Degraded, Some(QuotaUnmet)),
+            (Stopped, None),
+        ),
+        (
+            "degraded",
+            Some("writer caído"),
+            (Degraded, Some(WriterDown)),
+            (Degraded, Some(WriterDown)),
+        ),
+        (
+            "stopped",
+            Some("writer caído"),
+            (Stopped, Some(WriterDown)),
+            (Stopped, Some(WriterDown)),
+        ),
+    ] {
+        let mut status = core();
+        status["state"] = json!(state);
+        status["cause"] = json!(cause);
+        for (core_alive, expected) in [(running, said), (|_| false, without_core)] {
+            let told = project(&status, Path::new("."), &BTreeMap::default(), core_alive).unwrap();
+            assert_eq!((told.state, told.cause), expected, "{state} {cause:?}");
+        }
+    }
 }
 #[cfg(windows)]
 #[test]
-fn recording_without_a_writer_reads_as_stopped_without_a_cause() {
-    use std::os::windows::fs::OpenOptionsExt;
-    let root = fs::canonicalize(std::env::temp_dir())
-        .unwrap()
-        .join(vantare_services::random_id().unwrap());
-    std::fs::create_dir(&root).unwrap();
-    let database = root.join("series-123-456.duckdb");
-    let mut status = core();
-    status["cause"] = json!("writer caído");
-    std::fs::write(
-        root.join("recording-status.json"),
-        serde_json::to_vec(&status).unwrap(),
-    )
-    .unwrap();
-    let paths = BTreeMap::default();
-    // Archivo inexistente: duda, se conserva lo que dice el Core.
-    assert!(writer_alive(&database));
-    assert_eq!(
-        read(&root, &paths).unwrap().state,
-        AnalysisRecordingState::Recording
-    );
-    // Recién publicado y aún sin writer: dentro del margen se trata como vivo.
-    std::fs::write(&database, []).unwrap();
-    assert!(writer_alive(&database));
-    assert_eq!(
-        read(&root, &paths).unwrap().state,
-        AnalysisRecordingState::Recording
-    );
-    backdate(&database);
-    // Writer vivo (apertura exclusiva): sigue «recording».
-    let writer = std::fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .share_mode(0)
-        .open(&database)
+fn a_core_is_alive_only_while_the_process_that_owns_the_name_runs() {
+    use std::os::windows::process::CommandExt;
+    let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    let now = u64::try_from(since.unwrap().as_millis()).unwrap();
+    let name = |epoch: u64, pid: u32| format!("series-{epoch}-{pid}.duckdb");
+    let own = std::process::id();
+    assert!(core_alive(&name(now, own)));
+    // PID reutilizado: este proceso nació mucho después de esa época.
+    assert!(!core_alive(&name(1_000_000_000_000, own)));
+    // Ningún proceso tiene ese PID.
+    assert!(!core_alive(&name(now, u32::MAX - 3)));
+    // Terminado, con su acceso todavía abierto por quien lo lanzó.
+    let mut child = std::process::Command::new("cmd.exe")
+        .args(["/d", "/c", "exit", "0"])
+        .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+        .spawn()
         .unwrap();
-    assert!(writer_alive(&database));
-    let live = read(&root, &paths).unwrap();
-    assert_eq!(live.state, AnalysisRecordingState::Recording);
-    assert_eq!(live.cause, Some(AnalysisRecordingCause::WriterDown));
-    // Corte del Core: el archivo queda libre y se muestra como parada.
-    drop(writer);
-    assert!(!writer_alive(&database));
-    let dead = read(&root, &paths).unwrap();
-    assert_eq!(dead.state, AnalysisRecordingState::Stopped);
-    assert_eq!(dead.cause, None);
-    std::fs::remove_dir_all(root).unwrap();
+    child.wait().unwrap();
+    assert!(!core_alive(&name(now, child.id())));
+}
+#[cfg(windows)]
+#[test]
+fn only_a_process_born_up_to_a_minute_after_the_epoch_can_own_it() {
+    let epoch = 1_700_000_000_000_u64;
+    // FILETIME: centenas de ns desde 1601.
+    let born = |unix_ms: u64| born_in_time((unix_ms + 11_644_473_600_000) * 10_000, epoch);
+    assert!(born(epoch - 1));
+    assert!(born(epoch + 60_000));
+    assert!(!born(epoch + 60_001));
 }
 #[test]
-fn only_plain_names_are_probed() {
-    for name in ["series-1-2.duckdb", "a.duckdb"] {
-        assert!(plain_name(name), "{name}");
-    }
+fn a_name_without_an_epoch_or_a_pid_counts_as_alive() {
     for name in [
-        "",
-        "..",
-        "../x.duckdb",
-        "sub/x.duckdb",
-        r"sub\x.duckdb",
-        r"C:\x.duckdb",
-        "/x.duckdb",
+        "a.duckdb",
+        "series-0-1.duckdb",
+        "series-x-1.duckdb",
+        "series-17.duckdb",
+        "series-17-x.duckdb",
     ] {
-        assert!(!plain_name(name), "{name}");
+        assert!(core_alive(name), "{name}");
     }
 }
 #[test]

@@ -252,6 +252,9 @@ solo se anota por stderr y la grabación cuenta como terminada: `finished`
 estaba en disco y `stop` no guarda nada (#2884). Hueco aceptado: si el helper
 muere entre guardar `finished` y responder (microsegundos), el Core no puede
 saberlo y el estado dice «writer caído» aunque la base esté finalizada.
+`finished` solo confirma el cierre si su watermark llega al menos al último ACK
+y sus `attempted` son los pedidos (#2905); si no, la respuesta es ilegible:
+«writer caído» con el último ACK.
 Sin confirmar, solo el prefijo ACK es conocido durable y el
 estado lo dice. EOF al morir Core cierra stdin del helper y su conexión;
 apagar o cerrar la sesión de Windows puede terminar al Core antes de esos

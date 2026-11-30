@@ -453,6 +453,7 @@ it.each([
     }),
   );
   expect(await screen.findByText(copy)).toBeTruthy();
+  expect(screen.queryByText(statusText.degraded)).toBeNull();
   expect(screen.queryByText(statusText.limitHelp)).toBeNull();
 });
 

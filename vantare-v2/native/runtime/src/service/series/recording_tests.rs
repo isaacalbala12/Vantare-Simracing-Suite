@@ -182,9 +182,10 @@ fn idle_storage_is_relaunched_and_finishes_on_the_same_database() {
     assert!(!worker.failed());
     assert!(worker.responses() >= 2);
     assert_eq!(worker.watermark(), 0);
-    // El Core mira cuando storage ya ha vuelto: aun así la grabación lo dice.
+    // El Core mira cuando storage ya ha vuelto sin perder ningún bloque.
     recording.check(&core);
-    wait_for(|| dir.state()["state"] == "degraded");
+    recording.pending_status.take().unwrap().join();
+    assert_eq!(dir.state()["state"], "recording");
     assert!(dir.state()["cause"].is_null());
     let closing = Instant::now();
     recording.finish(&mut core);
@@ -261,7 +262,8 @@ fn storage_killed_with_pending_blocks_leaves_one_complete_recording() {
             worker(&recording).relaunches() == relaunch && worker(&recording).watermark() == sent
         });
         recording.check(&core);
-        wait_for(|| dir.state()["state"] == "degraded");
+        assert!(recording.before_loss.is_none());
+        assert_eq!(dir.state()["state"], "recording");
         assert!(dir.state()["cause"].is_null());
     }
 

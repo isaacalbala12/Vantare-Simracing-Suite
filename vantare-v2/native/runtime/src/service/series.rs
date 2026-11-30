@@ -10,7 +10,7 @@ use vantare_domain::Adapter;
 use vantare_ipc::{RecordingEvent, RecordingEventState};
 mod prune;
 mod status;
-use status::{PendingStatus, Status};
+use status::{PendingStatus, Status, WRITER_DOWN};
 #[cfg(all(test, windows))]
 #[path = "series/measurement_tests.rs"]
 mod measurement_tests;
@@ -29,8 +29,8 @@ const SERIES_CLOSE_LIMITS: CloseLimits = CloseLimits::PRODUCT;
 #[path = "series/session_capture_tests.rs"]
 mod session_capture_tests;
 
-/// La causa que había antes de la primera caída de storage.
-struct BeforeInterruption(Option<&'static str>);
+/// La causa que había antes de la primera pérdida registrada.
+struct BeforeLoss(Option<&'static str>);
 
 pub struct SeriesRecording {
     worker: Option<SeriesWorker>,
@@ -38,8 +38,8 @@ pub struct SeriesRecording {
     failed: bool,
     status: Option<Status>,
     pending_status: Option<PendingStatus>,
-    /// `Some` desde la primera caída de storage hasta que se cierra.
-    before_interruption: Option<BeforeInterruption>,
+    /// `Some` desde que se publica la primera pérdida hasta el cierre.
+    before_loss: Option<BeforeLoss>,
     /// Época de la grabación que llegó a arrancar; un arranque fallido no la tiene.
     started: Option<u64>,
     /// Se fija cuando la suscripción de esta grabación registra un descarte.
@@ -60,7 +60,7 @@ impl SeriesRecording {
             failed: false,
             status: None,
             pending_status: None,
-            before_interruption: None,
+            before_loss: None,
             started: None,
             has_losses: false,
         };
@@ -73,6 +73,7 @@ impl SeriesRecording {
                 recording.failed = true;
                 return recording;
             }
+            let previous = Status::read_previous(directory);
             let mut status = Status::new(directory, epoch, prune::PruneReport::default());
             let mut cause = "directorio inválido";
             let result = (|| {
@@ -112,7 +113,7 @@ impl SeriesRecording {
                         .as_nanos();
                     path = directory.join(format!("series-{suffix}-{}.duckdb", std::process::id()));
                 }
-                cause = "writer caído";
+                cause = WRITER_DOWN;
                 let writer = PendingStatus::spawn()?;
                 let receiver = core.series_mut().subscribe(SERIES_QUEUE)?;
                 let losses = core.series().losses();
@@ -136,6 +137,7 @@ impl SeriesRecording {
                     status.cause = Some(cause);
                 }
             }
+            status.previous = previous;
             status.write();
             recording.status = Some(status);
         }
@@ -165,17 +167,16 @@ impl SeriesRecording {
             return;
         };
         let failed = worker.failed() || publication.is_some_and(|status| status.disconnected);
-        let interrupted = worker.interrupted();
-        if !failed && interrupted == self.before_interruption.is_some() {
+        if !failed && (!self.has_losses || self.before_loss.is_some()) {
             return;
         }
         let file = worker.database.load_full();
-        self.update_storage_status(failed, interrupted, &file);
+        self.update_storage_status(failed, self.has_losses, &file);
     }
 
-    /// Una caída deja la grabación `degraded` sin causa hasta que termina, aunque
-    /// storage vuelva: puede faltar un tramo (#2916). Solo empeora.
-    fn update_storage_status(&mut self, failed: bool, interrupted: bool, file: &Path) {
+    /// La primera pérdida deja la grabación `degraded` sin causa hasta el
+    /// cierre, salvo que se agoten los intentos de recuperar storage (#2916).
+    fn update_storage_status(&mut self, failed: bool, lost: bool, file: &Path) {
         if failed {
             eprintln!("grabación de series terminada: writer desconectado");
             self.failed = true;
@@ -184,9 +185,9 @@ impl SeriesRecording {
             return;
         };
         (status.state, status.cause) = if failed {
-            ("degraded", Some("writer caído"))
-        } else if interrupted && self.before_interruption.is_none() {
-            self.before_interruption = Some(BeforeInterruption(status.cause));
+            ("degraded", Some(WRITER_DOWN))
+        } else if lost && self.before_loss.is_none() {
+            self.before_loss = Some(BeforeLoss(status.cause));
             ("degraded", None)
         } else {
             return;
@@ -242,10 +243,10 @@ impl SeriesRecording {
             }
         }
         core.series_mut().flush();
-        // El aviso de la caída es de la grabación en curso: el estado final
+        // El aviso de pérdida es de la grabación en curso: el estado final
         // recupera la causa que había. Solo un fallo del cierre la cambia.
         if !self.failed
-            && let Some(BeforeInterruption(previous)) = self.before_interruption.take()
+            && let Some(BeforeLoss(previous)) = self.before_loss.take()
             && let Some(status) = self.status.as_mut()
         {
             status.cause = previous;
@@ -336,7 +337,7 @@ fn settle(status: &mut Status, close: &SeriesClose) {
         status.cause = Some(if error.kind() == std::io::ErrorKind::TimedOut {
             "finish vencido"
         } else {
-            "writer caído"
+            WRITER_DOWN
         });
     }
 }
@@ -655,9 +656,22 @@ mod tests {
             self.directory.join("recording-status.json")
         }
 
+        fn start_without_helper(&mut self, epoch: u64) -> SeriesRecording {
+            SeriesRecording::start(&mut self.core, Some(&self.directory), epoch, || {
+                Err(std::io::ErrorKind::NotFound.into())
+            })
+        }
+
+        fn seed_previous(&self, value: &serde_json::Value) {
+            std::fs::write(self.path(), serde_json::to_vec(value).unwrap()).unwrap();
+        }
+
+        fn json(&self) -> serde_json::Value {
+            serde_json::from_slice(&std::fs::read(self.path()).unwrap()).unwrap()
+        }
+
         fn state(&self) -> (String, Option<String>) {
-            let value: serde_json::Value =
-                serde_json::from_slice(&std::fs::read(self.path()).unwrap()).unwrap();
+            let value = self.json();
             (
                 value["state"].as_str().unwrap().to_owned(),
                 value["cause"].as_str().map(str::to_owned),
@@ -697,26 +711,110 @@ mod tests {
     }
 
     #[test]
-    fn after_a_relaunch_the_recording_stays_degraded_until_it_stops() {
-        // #2916: volver y escribir bien más de un minuto no borra el aviso.
+    fn published_recording_status_only_degrades_after_a_loss_and_stays_degraded() {
         let mut published = Published::new("relaunched");
         let file = published.directory.join("series-1.duckdb");
-        // Un Core que mira durante la caída y otro que solo mira al final.
-        for watching in [true, false] {
-            let mut recording = published.recording(PendingStatus::spawn().unwrap());
-            let (relaunches, attempts, interrupted) =
-                crate::flows::outage_then_a_good_minute(|interrupted| {
-                    if watching {
-                        recording.update_storage_status(false, interrupted, &file);
-                    }
-                });
-            // Un relanzamiento, y el contador de intentos ya reiniciado.
-            assert_eq!((relaunches, attempts), (1, 0));
-            recording.update_storage_status(false, interrupted, &file);
-            recording.pending_status.take().unwrap().join();
-            assert_eq!(published.state(), said("degraded", None), "{watching}");
-            recording.finish(&mut published.core);
-            assert_eq!(published.state(), said("stopped", None), "{watching}");
+        let mut recording = published.recording(PendingStatus::spawn().unwrap());
+        let (relaunches, attempts, interrupted) = crate::flows::outage_then_a_good_minute(|_| {
+            recording.update_storage_status(false, recording.has_losses, &file);
+        });
+        assert_eq!((relaunches, attempts, interrupted), (1, 0, true));
+        recording.pending_status.take().unwrap().join();
+        assert_eq!(published.state(), said("recording", None));
+
+        recording.pending_status = Some(PendingStatus::spawn().unwrap());
+        crate::flows::outage_filling_queue(|core| {
+            recording.check_storage(core);
+            recording.update_storage_status(false, recording.has_losses, &file);
+        });
+        recording.pending_status.take().unwrap().join();
+        assert_eq!(published.state(), said("degraded", None));
+
+        recording.pending_status = Some(PendingStatus::spawn().unwrap());
+        recording.update_storage_status(false, false, &file);
+        recording.pending_status.take().unwrap().join();
+        assert_eq!(published.state(), said("degraded", None));
+        recording.finish(&mut published.core);
+        assert_eq!(published.state(), said("stopped", None));
+        std::fs::remove_dir_all(published.directory).unwrap();
+    }
+
+    #[test]
+    fn published_recording_status_keeps_only_the_immediately_previous_writer_failure() {
+        let mut published = Published::new("previous");
+        let file = published.directory.join("series-2.duckdb");
+        let previous = serde_json::json!({"startedAtMs": 1, "cause": "writerDown"});
+        published.seed_previous(&serde_json::json!({
+            "schema": "vantare.recording-status.v1",
+            "state": "stopped",
+            "cause": "writer caído",
+            "startedAtMs": 1,
+            "previous": {"startedAtMs": 0, "cause": "writerDown"}
+        }));
+
+        let mut recording = published.start_without_helper(2);
+        assert_eq!(published.json()["previous"], previous);
+        // Storage falso: una pérdida y un cierre limpio en esta segunda grabación.
+        recording.failed = false;
+        let status = recording.status.as_mut().unwrap();
+        (status.state, status.cause) = ("recording", None);
+        recording.pending_status = Some(PendingStatus::spawn().unwrap());
+        recording.update_storage_status(false, true, &file);
+        recording.pending_status.take().unwrap().join();
+        assert_eq!(published.state(), said("degraded", None));
+        assert_eq!(published.json()["previous"], previous);
+        recording.finish(&mut published.core);
+        assert_eq!(published.state(), said("stopped", None));
+        assert_eq!(published.json()["previous"], previous);
+
+        let _third = published.start_without_helper(3);
+        assert!(published.json().get("previous").is_none());
+        std::fs::remove_dir_all(published.directory).unwrap();
+    }
+
+    #[test]
+    fn published_recording_status_ignores_unknown_previous_states() {
+        let mut published = Published::new("previous-unknown");
+        for (schema, state, cause, epoch) in [
+            (
+                "vantare.recording-status.v1",
+                "stopped",
+                "finish vencido",
+                1,
+            ),
+            ("vantare.recording-status.v1", "degraded", "writer caído", 1),
+            ("vantare.recording-status.v2", "stopped", "writer caído", 1),
+            (
+                "vantare.recording-status.v1",
+                "stopped",
+                "writer caído",
+                1_u64 << 53,
+            ),
+        ] {
+            published.seed_previous(&serde_json::json!({
+                "schema": schema, "state": state, "cause": cause, "startedAtMs": epoch
+            }));
+            let _recording = published.start_without_helper(2);
+            assert!(
+                published.json().get("previous").is_none(),
+                "{state} {cause}"
+            );
+        }
+        std::fs::remove_dir_all(published.directory).unwrap();
+    }
+
+    #[test]
+    fn published_recording_status_starts_with_an_unreadable_previous_status() {
+        let mut published = Published::new("previous-unreadable");
+        for bytes in [None, Some(b"{JSON truncado".as_slice()), Some(&[0xff][..])] {
+            if let Some(bytes) = bytes {
+                std::fs::write(published.path(), bytes).unwrap();
+            }
+            let _recording = published.start_without_helper(2);
+            let current = published.json();
+            assert_eq!(current["startedAtMs"], 2);
+            assert_eq!(current["cause"], "helper ausente");
+            assert!(current.get("previous").is_none());
         }
         std::fs::remove_dir_all(published.directory).unwrap();
     }
@@ -734,8 +832,7 @@ mod tests {
         };
         assert_eq!(recording.recording_event(), None);
         // Storage falso que cae, vuelve y escribe bien más de un minuto sin pérdidas.
-        crate::flows::outage_then_a_good_minute(|interrupted| {
-            recording.update_storage_status(false, interrupted, &file);
+        crate::flows::outage_then_a_good_minute(|_| {
             assert_eq!(recording.recording_event(), None);
         });
 

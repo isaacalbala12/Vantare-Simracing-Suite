@@ -1,12 +1,16 @@
 use super::prune::{MAX_BYTES, MAX_RECORDINGS, PruneReport};
 use arc_swap::ArcSwapOption;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::fs::{self, OpenOptions};
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+
+const STATUS_SCHEMA: &str = "vantare.recording-status.v1";
+const STATUS_FILE: &str = "recording-status.json";
+pub(super) const WRITER_DOWN: &str = "writer caído";
 
 fn temporary(directory: &Path, prefix: &str) -> io::Result<(PathBuf, fs::File)> {
     loop {
@@ -103,6 +107,8 @@ pub(super) struct Status {
     pub cause: Option<&'static str>,
     pub durable_watermark: Option<String>,
     pub attempted: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub previous: Option<PreviousRecording>,
     limits: Limits,
     counts: super::prune::Counts,
     last_prune: PruneReport,
@@ -115,16 +121,61 @@ struct Limits {
     max_recordings: usize,
     max_bytes: u64,
 }
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct PreviousRecording {
+    started_at_ms: u64,
+    cause: &'static str,
+}
+
 impl Status {
+    /// Solo cuenta el estado propio de la última grabación. Su campo
+    /// previous, si lo tenía, queda fuera de esta lectura.
+    pub fn read_previous(directory: &Path) -> Option<PreviousRecording> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct LastStatus {
+            schema: String,
+            state: String,
+            cause: Option<String>,
+            started_at_ms: u64,
+        }
+
+        const MAX_STATUS_BYTES: u64 = 64 * 1024;
+        let path = directory.join(STATUS_FILE);
+        if !fs::symlink_metadata(&path).ok()?.is_file() {
+            return None;
+        }
+        let mut bytes = Vec::new();
+        fs::File::open(path)
+            .ok()?
+            .take(MAX_STATUS_BYTES + 1)
+            .read_to_end(&mut bytes)
+            .ok()?;
+        if bytes.len() as u64 > MAX_STATUS_BYTES {
+            return None;
+        }
+        let last: LastStatus = serde_json::from_slice(&bytes).ok()?;
+        (last.schema == STATUS_SCHEMA
+            && last.state == "stopped"
+            && last.cause.as_deref() == Some(WRITER_DOWN)
+            && last.started_at_ms < (1 << 53))
+            .then_some(PreviousRecording {
+                started_at_ms: last.started_at_ms,
+                cause: "writerDown",
+            })
+    }
+
     pub fn new(directory: &Path, epoch: u64, report: PruneReport) -> Self {
         Self {
-            schema: "vantare.recording-status.v1",
+            schema: STATUS_SCHEMA,
             state: "recording",
             file: None,
             started_at_ms: epoch,
             cause: None,
             durable_watermark: None,
             attempted: None,
+            previous: None,
             limits: Limits {
                 max_recordings: MAX_RECORDINGS,
                 max_bytes: MAX_BYTES,
@@ -150,7 +201,7 @@ impl Status {
     // publica después de stopped. Solo un stopped que ya está en disco cancela
     // lo pendiente; si falla, la degradación todavía puede publicarse (#2916).
     pub fn persist(&self, cancelled: Option<&Mutex<bool>>) -> io::Result<()> {
-        let path = self.directory.join("recording-status.json");
+        let path = self.directory.join(STATUS_FILE);
         let (temporary, mut file) = temporary(&self.directory, "recording-status")?;
         let result = (|| -> io::Result<()> {
             file.write_all(&serde_json::to_vec(self)?)?;

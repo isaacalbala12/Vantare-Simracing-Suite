@@ -68,6 +68,25 @@ export function analysisScene(context: MockContext, clock = Date.now) {
       return undefined;
     const { id, request } = value;
     if (request.method === "analysis.status") {
+      // Issue 2916: Vantare stayed open after the race and saving had died.
+      if (name === "reopen-stopped")
+        return {
+          kind: "response",
+          id,
+          result: {
+            method: request.method,
+            status: {
+              state: "degraded",
+              cause: "writerDown",
+              rowId: null,
+              startedAtMs: clock() - 20 * 60_000,
+              durableWatermark: null,
+              attempted: null,
+              limits: { maxRecordings: 200, maxBytes: 5_000_000_000 },
+              lastPrune: { atMs: clock() - 40 * 60_000, items: [] },
+            },
+          },
+        };
       if (closeCause)
         return {
           kind: "response",
@@ -213,6 +232,7 @@ export function analysisScene(context: MockContext, clock = Date.now) {
                       index === 0 &&
                       !closeCause &&
                       ![
+                        "reopen-stopped",
                         "status-idle",
                         "status-stopped",
                         "status-disabled",

@@ -783,6 +783,9 @@ mod tests {
         let mut recording = published.recording(PendingStatus::spawn().unwrap());
         let status = recording.status.as_mut().unwrap();
         (status.state, status.cause) = ("degraded", Some("poda incompleta"));
+        // #2932: arrancar «degradada» por poda o cuota no es una caída de storage;
+        // avisar en pista diría «con pérdidas» en cada grabación.
+        assert_eq!(recording.recording_event(), None);
         recording.update_storage_status(false, true, &file);
         recording.finish(&mut published.core);
         assert_eq!(published.state(), said("stopped", Some("poda incompleta")));

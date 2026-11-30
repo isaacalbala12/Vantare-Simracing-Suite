@@ -165,7 +165,9 @@ con cada foto publicada desde entonces; el consumidor lo recibe en
 `Photo::recording`, foto a foto. `Photo::full`, la foto sin demanda y las copias
 locales de silencio o incompatibilidad llevan `None`. El emisor es el Core
 ([grabación](../runtime/src/flows/README.md)); el consumidor de overlays todavía
-no está.
+no está. `startedAtMs` es la época de la grabación, que no siempre coincide con
+la hora del nombre del archivo: no sirve para emparejar el aviso con las filas
+del catálogo.
 
 La lectura es tolerante, porque no subir la versión solo funciona si cada lector
 acepta lo que no conoce:

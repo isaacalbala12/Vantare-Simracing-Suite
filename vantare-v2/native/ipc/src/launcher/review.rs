@@ -44,6 +44,9 @@ struct Profile {
     hotkey: String,
     first_delay: u32,
     retries: u8,
+    // Una política desconocida no impide examinar primero las rutas.
+    #[serde(default)]
+    already_running: serde_json::Value,
     steps: Vec<Step>,
 }
 
@@ -144,7 +147,7 @@ impl Step {
         Ok(())
     }
 
-    fn format(&self, number: usize) -> String {
+    fn format(&self, number: usize, running_notice: Option<&str>) -> String {
         let mut output = format!("{number}. {}", label(&self.app, 40));
         if self.steam {
             output.push_str(" (se abre con Steam)");
@@ -173,6 +176,9 @@ impl Step {
                 line.push_str(&arg);
             }
             write!(output, "\n     {line}").expect("write to String");
+        }
+        if let Some(notice) = running_notice {
+            write!(output, "\n   {notice}").expect("write to String");
         }
         output
     }
@@ -259,6 +265,15 @@ pub fn review_pages(message: &str) -> Result<Vec<String>, ReviewError> {
         return Err(ReviewError::TooLong);
     }
     let profile = profile.ok_or(ReviewError::Unavailable)?;
+    let running_notice = match &profile.already_running {
+        serde_json::Value::Null => None,
+        policy => Some(match policy.as_str() {
+            Some("restart") => "Si ya está abierta: la reinicia",
+            Some("reuse") => "Si ya está abierta: la usa",
+            Some("ask") => "Si ya está abierta: te pregunta",
+            _ => return Err(ReviewError::Unavailable),
+        }),
+    };
     for step in &profile.steps {
         step.check()?;
     }
@@ -270,13 +285,16 @@ pub fn review_pages(message: &str) -> Result<Vec<String>, ReviewError> {
     }
     let last = profile.footer();
     let next = "\nSigue en la parte siguiente.";
-    let available = BUDGET.saturating_sub(lines(&header) + 1 + lines(&last).max(lines(next)));
+    // Los mensajes anteriores conservan sus páginas y su digest. En los nuevos
+    // reservamos también la línea en blanco entre la cabecera y los pasos.
+    let overhead = lines(&header) + 1 + usize::from(running_notice.is_some());
+    let available = BUDGET.saturating_sub(overhead + lines(&last).max(lines(next)));
     let mut blocks = Vec::new();
     let mut page = Vec::new();
     let mut used = 0;
     let total = profile.steps.len();
     for (index, step) in profile.steps.iter().enumerate() {
-        let block = step.format(index + 1);
+        let block = step.format(index + 1, running_notice);
         let needed = lines(&block);
         if needed > available {
             return Err(ReviewError::TooLong);

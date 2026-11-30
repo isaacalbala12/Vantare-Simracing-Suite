@@ -806,6 +806,7 @@ fn review_content(
         "hotkey": profile.hotkey,
         "firstDelay": policy.first_step_delay,
         "retries": policy.max_retries,
+        "alreadyRunning": policy.already_running,
         "steps": review_steps,
     })
     .to_string();
@@ -1165,6 +1166,45 @@ mod trust_tests {
             .expect("new trust replaces old hash");
         std::fs::remove_dir_all(root).expect("cleanup");
     }
+    #[test]
+    fn running_policy_changes_the_review_digest_but_identical_policy_keeps_it() {
+        use vantare_ipc::launcher::review::{frame_pages, review_pages};
+
+        let document = Document::default();
+        let mut profile = Profile::new("imported".into(), "Perfil externo".into());
+        profile.imported = true;
+        profile.steps.push(Step {
+            app_id: "obs".into(),
+            delay_seconds: 0,
+            args_override: None,
+        });
+        let mut discovery = Discovery::default();
+        discovery.apps.push(discovery::Detected {
+            id: "obs".into(),
+            executable: Some(std::path::PathBuf::from("C:/Programs/obs.exe")),
+            availability: discovery::Availability::default(),
+        });
+        let digest = |profile: &Profile| {
+            let (_, message) = review_content(&document, profile, &discovery).unwrap();
+            vantare_services::content_hash(&frame_pages(&review_pages(&message).unwrap()))
+        };
+        let legacy_reuse = digest(&profile);
+        let mut digests = std::collections::HashSet::new();
+        for policy in [Running::Reuse, Running::Restart, Running::Ask] {
+            profile.set_policy(super::super::policy::Policy {
+                already_running: policy,
+                ..Default::default()
+            });
+            let first = digest(&profile);
+            if policy == Running::Reuse {
+                assert_eq!(first, legacy_reuse);
+            }
+            assert!(digests.insert(first.clone()), "{policy:?}");
+            profile.launch_count += 1;
+            assert_eq!(first, digest(&profile), "{policy:?}");
+        }
+    }
+
     #[test]
     fn reviewed_content_changes_with_profile_arguments_and_resolved_paths() {
         let mut document = Document::default();

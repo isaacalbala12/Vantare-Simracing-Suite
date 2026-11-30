@@ -223,6 +223,25 @@ de identidad; los goldens LapBlock v1 anteriores siguen obligatorios.
 El [microplan](../../../../docs/superpowers/plans/2026-09-30-fase-4-series-grabacion-analisis.md)
 registra la autorización DuckDB y los presupuestos físicos pendientes.
 
+### Motivo de cada pérdida — #2916
+
+`Series::losses()` da el `SeriesLosses` de la suscripción;
+`SeriesWorker::start_new_attributed` se lo entrega al pump. El productor anota
+cada descarte y el pump manda el motivo acumulado en la orden de storage que
+hace visible la pérdida. Con `start`/`start_new` no se atribuye nada y storage
+guarda `unknown`.
+
+| Al descartar | Motivo |
+|---|---|
+| Storage caído o relanzándose, o sin pump | `writerDown` |
+| Cola llena con el pump al día **y** storage responde después (o confirma la orden que declara la pérdida) | `captureBackpressure` |
+| Cola llena con el pump al día y storage cae antes de volver a responder | `unknown` |
+| Antes de que el pump vacíe la cola por primera vez, al arrancar o tras relanzar | `unknown` |
+
+Dos motivos confirmados distintos son `mixed`; con una sola parte en duda, todo
+es `unknown`. El registro vive en el Core: sobrevive a un `--resume`. Las
+pruebas están en `series_loss_tests.rs` y `series_loss_pump_tests.rs`.
+
 ## Versiones independientes
 
 El wire de eventos v1, los registros de eventos v1/v3, LapBlock v1,

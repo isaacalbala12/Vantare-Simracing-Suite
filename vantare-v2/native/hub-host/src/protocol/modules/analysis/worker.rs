@@ -278,7 +278,7 @@ fn open_reply(
         total: summary.total.to_string(),
         lost_blocks: summary.lost.to_string(),
         lost_tail_blocks: summary.lost_tail().to_string(),
-        loss_cause: None,
+        loss_cause: summary.loss_cause(),
         laps,
         sessions: metadata::project_sessions(sessions)?,
     };

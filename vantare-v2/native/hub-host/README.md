@@ -908,7 +908,14 @@ El puente Hub–Electron añade dos campos opcionales. Sin valor no se escriben:
 | `analysis.status` | `status.previous?: { startedAtMs, cause: "writerDown" } \| null` | La grabación anterior se paró porque cayó el guardado, y está confirmado. Ausente o `null`: no hay ninguna parada así confirmada. |
 | `analysis.open` | `lossCause?: "captureBackpressure" \| "writerDown" \| "mixed" \| "unknown" \| null` | Motivo de `lostBlocks` y `lostTailBlocks`. `mixed` exige pruebas de las dos causas; si queda alguna pérdida sin causa confirmada es `unknown`. Con pérdidas, ausente o `null` se lee como desconocido. |
 
-El anfitrión todavía no rellena ninguno de los dos: aquí solo queda el contrato.
+`lossCause` (#2916) sale de lo que `storage` tenga anotado en la grabación (el
+sexto elemento de `["summaries"]`): sin pérdidas no se escribe; con pérdidas y
+sin un motivo legible —grabación anterior al dato, helper anterior o texto
+desconocido— es `unknown`. Nunca se deduce del estado de la grabación, y la
+grabación en curso no se abre, así que no aporta nada. La interfaz solo dice
+«el PC iba muy cargado» con `captureBackpressure`. El anfitrión todavía no
+rellena `previous`: de él solo queda el contrato.
+
 La UI y el anfitrión exigen la misma versión. Una interfaz v73 muestra
 «Componentes incompatibles» ante un anfitrión v74, y si llegara a saludar con 73
 el anfitrión responde `incompatible` y cierra. El aviso de grabación para los

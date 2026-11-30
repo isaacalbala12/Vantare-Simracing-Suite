@@ -2,6 +2,8 @@
 
 use super::*;
 
+mod loss_cause;
+
 #[test]
 fn actual_metadata_faults_expose_current_open_error_codes_without_matching_text() {
     for (sql, code) in [
@@ -45,7 +47,7 @@ fn paged_history_is_read_only_and_matches_live_analysis_with_quality_intact() {
                 _ => vantare_domain::Quality::Unavailable,
             };
             live.consume(&value).unwrap();
-            store.append(&value).unwrap();
+            store.append(&value, None).unwrap();
         }
     }
     let original = std::fs::read(&db.0).unwrap();
@@ -53,7 +55,7 @@ fn paged_history_is_read_only_and_matches_live_analysis_with_quality_intact() {
         let mut store = Store::open(&db.0, true).unwrap();
         assert!(store.page(0, 0).is_err());
         assert!(store.page(0, MAX_PAGE_CHUNKS + 1).is_err());
-        assert!(store.append(&chunk(41, 0)).is_err());
+        assert!(store.append(&chunk(41, 0), None).is_err());
         let mut replay = SeriesAnalysis::new(4).unwrap();
         let mut after = 0;
         let mut count = 0;
@@ -85,11 +87,11 @@ fn historical_replay_preserves_loss_and_rejects_unknown_database_versions() {
     let db = Database::new();
     {
         let mut store = Store::open(&db.0, false).unwrap();
-        store.append(&chunk(1, 0)).unwrap();
+        store.append(&chunk(1, 0), None).unwrap();
         let mut value = chunk(4, 3);
         value.lost_before = 2;
         value.block.sealed_at = Some(5);
-        store.append(&value).unwrap();
+        store.append(&value, None).unwrap();
     }
     // #2883: `summaries` cuenta los bloques descartados en medio (2 antes del 4).
     assert_eq!(
@@ -147,8 +149,8 @@ fn hub_inspection_uses_canonical_summary_and_read_only_pages() {
     first.block.sealed_at = Some(2);
     {
         let mut store = Store::open(&db.0, false).unwrap();
-        store.append(&first).unwrap();
-        store.finish(1).unwrap();
+        store.append(&first, None).unwrap();
+        store.finish(1, None).unwrap();
     }
     let original = std::fs::read(&db.0).unwrap();
     let mut output = Vec::new();
@@ -189,17 +191,17 @@ fn finish_records_the_lost_tail_and_refuses_new_data_or_invented_totals() {
     let db = Database::new();
     {
         let mut store = Store::open(&db.0, false).unwrap();
-        store.append(&chunk(1, 0)).unwrap();
-        assert!(store.finish(0).is_err());
+        store.append(&chunk(1, 0), None).unwrap();
+        assert!(store.finish(0, None).is_err());
         assert!(!store.finished);
-        store.finish(4).unwrap();
+        store.finish(4, None).unwrap();
         assert_eq!(
             (store.watermark, store.finished, store.attempted),
             (1, true, 4)
         );
-        assert_eq!(store.append(&chunk(1, 0)).unwrap(), 1);
-        assert!(store.append(&chunk(2, 1)).is_err());
-        assert!(store.finish(5).is_err());
+        assert_eq!(store.append(&chunk(1, 0), None).unwrap(), 1);
+        assert!(store.append(&chunk(2, 1), None).is_err());
+        assert!(store.finish(5, None).is_err());
     }
     let recovered = Store::open(&db.0, true).unwrap();
     assert_eq!(recovered.state("status"), json!(["status", 1, true, 4]));
@@ -210,13 +212,13 @@ fn sql_failure_after_insert_rolls_back_both_chunk_and_watermark() {
     let db = Database::new();
     {
         let mut store = Store::open(&db.0, false).unwrap();
-        store.append(&chunk(1, 0)).unwrap();
+        store.append(&chunk(1, 0), None).unwrap();
         // Error real del engine entre INSERT y COMMIT; no simula disco lleno.
-        store.connection.execute_batch("CREATE TABLE guarded_meta AS SELECT * FROM series_meta; DROP TABLE series_meta; CREATE TABLE series_meta (singleton BOOLEAN PRIMARY KEY, schema_version VARCHAR, watermark UBIGINT CHECK(watermark <= 1), finished BOOLEAN, attempted UBIGINT); INSERT INTO series_meta SELECT * FROM guarded_meta; DROP TABLE guarded_meta;").unwrap();
-        assert!(store.append(&chunk(2, 1)).is_err());
+        store.connection.execute_batch("CREATE TABLE guarded_meta AS SELECT * FROM series_meta; DROP TABLE series_meta; CREATE TABLE series_meta (singleton BOOLEAN PRIMARY KEY, schema_version VARCHAR, watermark UBIGINT CHECK(watermark <= 1), finished BOOLEAN, attempted UBIGINT, loss_cause VARCHAR); INSERT INTO series_meta SELECT * FROM guarded_meta; DROP TABLE guarded_meta;").unwrap();
+        assert!(store.append(&chunk(2, 1), None).is_err());
         assert!(store.failed);
         assert_eq!(store.watermark, 1);
-        assert!(store.append(&chunk(3, 1)).is_err());
+        assert!(store.append(&chunk(3, 1), None).is_err());
         let count: u64 = store
             .connection
             .query_row("SELECT count(*)::UBIGINT FROM series_chunks", [], |row| {
@@ -235,7 +237,7 @@ fn inconsistent_watermark_and_corrupt_payload_fail_without_repairing_originals()
     let db = Database::new();
     {
         let mut store = Store::open(&db.0, false).unwrap();
-        store.append(&chunk(1, 0)).unwrap();
+        store.append(&chunk(1, 0), None).unwrap();
         store
             .connection
             .execute_batch("UPDATE series_meta SET watermark=99")
@@ -295,7 +297,7 @@ fn lost_ack_is_uncertain_for_the_client_but_identical_retry_is_safe() {
     assert_eq!(output.bytes, b"[\"ready\",0,false,0]\n");
     let mut recovered = Store::open(&db.0, false).unwrap();
     assert_eq!(recovered.watermark, 1, "COMMIT anterior al fallo del ACK");
-    assert_eq!(recovered.append(&chunk(1, 0)).unwrap(), 1);
+    assert_eq!(recovered.append(&chunk(1, 0), None).unwrap(), 1);
 }
 
 struct Database(PathBuf);
@@ -338,17 +340,17 @@ fn commit_reopen_and_identical_retry_preserve_exact_original_bytes() {
     {
         let mut store = Store::open(&db.0, false).unwrap();
         assert_eq!(store.watermark, 0);
-        assert_eq!(store.append(&first).unwrap(), 1);
-        assert_eq!(store.append(&second).unwrap(), 2);
-        assert_eq!(store.append(&first).unwrap(), 2);
+        assert_eq!(store.append(&first, None).unwrap(), 1);
+        assert_eq!(store.append(&second, None).unwrap(), 2);
+        assert_eq!(store.append(&first, None).unwrap(), 2);
         let mut conflict = chunk(1, 0);
         conflict.block.gap = true;
-        assert!(store.append(&conflict).is_err());
+        assert!(store.append(&conflict, None).is_err());
         assert_eq!(store.watermark, 2);
     }
     let mut recovered = Store::open(&db.0, false).unwrap();
     assert_eq!(recovered.watermark, 2);
-    assert_eq!(recovered.append(&second).unwrap(), 2);
+    assert_eq!(recovered.append(&second, None).unwrap(), 2);
     let bytes: Vec<u8> = recovered
         .connection
         .query_row("SELECT payload FROM series_chunks WHERE idx=1", [], |row| {
@@ -363,13 +365,13 @@ fn commit_reopen_and_identical_retry_preserve_exact_original_bytes() {
 fn bad_progress_and_invalid_chunks_do_not_change_the_confirmed_prefix() {
     let db = Database::new();
     let mut store = Store::open(&db.0, false).unwrap();
-    store.append(&chunk(1, 0)).unwrap();
-    assert!(store.append(&chunk(2, 0)).is_err());
+    store.append(&chunk(1, 0), None).unwrap();
+    assert!(store.append(&chunk(2, 0), None).is_err());
     let mut invalid = chunk(2, 1);
     invalid.block.samples[0].sequence = 0;
-    assert!(store.append(&invalid).is_err());
+    assert!(store.append(&invalid, None).is_err());
     assert_eq!(store.watermark, 1);
-    assert_eq!(store.append(&chunk(2, 1)).unwrap(), 2);
+    assert_eq!(store.append(&chunk(2, 1), None).unwrap(), 2);
 }
 
 #[test]
@@ -982,7 +984,7 @@ fn metadata_invalid_event_does_not_write_or_poison_the_store() {
         metadata::sessions(&store).unwrap(),
         json!(["session-summaries", "series-session.v1", 0, []])
     );
-    assert_eq!(store.append(&chunk(1, 0)).unwrap(), 1);
+    assert_eq!(store.append(&chunk(1, 0), None).unwrap(), 1);
 }
 
 #[test]

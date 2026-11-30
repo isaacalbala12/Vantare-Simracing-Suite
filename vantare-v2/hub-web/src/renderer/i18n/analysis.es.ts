@@ -58,7 +58,14 @@ export const analysisText = {
       .map(unbroken)
       .join(" "),
   lost: "Se perdió",
-  // Cada tramo entero: solo se parte tras la coma.
+  // Sin motivo (issue 2916): los mismos tramos, sin decir por qué.
+  lostPart: {
+    part: unbroken("una parte"),
+    end: unbroken("el final"),
+    both: unbroken("una parte y el final"),
+  },
+  // Solo si la grabación dice que fue por carga. Cada tramo entero: solo se
+  // parte tras la coma.
   lostToLoad: {
     part: `${unbroken("una parte,")} ${unbroken("el PC iba muy cargado")}`,
     end: `${unbroken("el final,")} ${unbroken("el PC iba muy cargado")}`,

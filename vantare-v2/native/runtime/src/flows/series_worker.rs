@@ -10,7 +10,8 @@ use std::time::{Duration, Instant};
 
 use super::series_close::{self, CloseLimits, CloseProbe, Closed};
 use super::{
-    LapSummary, MAX_ANALYZED_LAPS, MAX_CHUNK_BYTES, SeriesAnalysis, SeriesChunk, SessionEvent,
+    LapSummary, LossCause, MAX_ANALYZED_LAPS, MAX_CHUNK_BYTES, SeriesAnalysis, SeriesChunk,
+    SeriesLosses, SessionEvent,
 };
 use arc_swap::ArcSwap;
 use serde_json::{Value, json};
@@ -266,9 +267,17 @@ impl<W: Write, R: BufRead> Pipe<W, R> {
         Ok(chunks)
     }
 
-    fn append(&mut self, chunk: &SeriesChunk) -> io::Result<u64> {
+    /// Una orden y, solo si hay pérdidas, su motivo: storage lo guarda en la
+    /// misma transacción (#2916).
+    fn order(&mut self, name: &str, value: Value, cause: Option<LossCause>) -> io::Result<()> {
+        let mut command = vec![Value::from(name), value];
+        command.extend(cause.map(|cause| Value::from(cause.name())));
+        self.send(&Value::Array(command))
+    }
+
+    fn append(&mut self, chunk: &SeriesChunk, cause: Option<LossCause>) -> io::Result<u64> {
         let value: Value = serde_json::from_slice(&chunk.to_bytes()?)?;
-        self.send(&json!(["append", value]))?;
+        self.order("append", value, cause)?;
         let value = self.response()?;
         match value.as_array().map(Vec::as_slice) {
             Some([Value::String(kind), index]) if kind == "ack" => {
@@ -379,7 +388,13 @@ impl SeriesWorker {
         database: &Path,
         receiver: mpsc::Receiver<SeriesChunk>,
     ) -> io::Result<Self> {
-        Self::start_mode(executable, database, receiver, false)
+        Self::start_mode(
+            executable,
+            database,
+            receiver,
+            false,
+            SeriesLosses::default(),
+        )
     }
 
     /// DB nueva; como start, no espera ready ni SQL en el hilo del Core.
@@ -388,7 +403,25 @@ impl SeriesWorker {
         database: &Path,
         receiver: mpsc::Receiver<SeriesChunk>,
     ) -> io::Result<Self> {
-        Self::start_mode(executable, database, receiver, true)
+        Self::start_mode(
+            executable,
+            database,
+            receiver,
+            true,
+            SeriesLosses::default(),
+        )
+    }
+
+    /// Como `start_new`, anotando con cada avance por qué se perdió lo que
+    /// falte (#2916). `losses` es el de la suscripción de `receiver`; sin él
+    /// las pérdidas se guardan como de motivo desconocido.
+    pub fn start_new_attributed(
+        executable: &Path,
+        database: &Path,
+        receiver: mpsc::Receiver<SeriesChunk>,
+        losses: SeriesLosses,
+    ) -> io::Result<Self> {
+        Self::start_mode(executable, database, receiver, true, losses)
     }
 
     fn start_mode(
@@ -396,6 +429,7 @@ impl SeriesWorker {
         database: &Path,
         receiver: mpsc::Receiver<SeriesChunk>,
         create: bool,
+        losses: SeriesLosses,
     ) -> io::Result<Self> {
         let mut process = Process::spawn(executable, database, create.then_some("--create"))?;
         let mut pipe = process
@@ -448,6 +482,7 @@ impl SeriesWorker {
                         &mut sessions,
                         Instant::now(),
                     )?;
+                    pump.losses = losses;
                     let path = recording_database.load_full();
                     let mut storage = LiveStorage {
                         process: &child,
@@ -808,6 +843,8 @@ struct Pump<'a> {
     close_relaunched: bool,
     policy: Relaunch,
     next_probe: Instant,
+    /// Motivos de lo que descarta el productor (#2916).
+    losses: SeriesLosses,
 }
 
 impl<'a> Pump<'a> {
@@ -831,6 +868,7 @@ impl<'a> Pump<'a> {
             close_relaunched: false,
             policy: Relaunch::default(),
             next_probe: now + IDLE_PROBE,
+            losses: SeriesLosses::default(),
         })
     }
 
@@ -900,6 +938,7 @@ impl<'a> Pump<'a> {
         mut error: io::Error,
     ) -> io::Result<SeriesStorageState> {
         health.down.store(true, Ordering::Release);
+        self.losses.down();
         loop {
             self.check_control()?;
             if self.closing.is_none() {
@@ -927,6 +966,7 @@ impl<'a> Pump<'a> {
                     }
                     self.sessions.resumed = true;
                     self.next_probe = now() + IDLE_PROBE;
+                    self.losses.resumed();
                     health.relaunches.fetch_add(1, Ordering::Release);
                     health.down.store(false, Ordering::Release);
                     return Ok(ready);
@@ -953,7 +993,9 @@ impl<'a> Pump<'a> {
     ) -> io::Result<()> {
         if let Some(chunk) = &self.chunk {
             self.append_started = true;
-            let confirmed = pipe.append(chunk)?;
+            // Se calcula en cada envío, también al reenviar tras relanzar.
+            let confirmed = pipe.append(chunk, self.losses.before(chunk.index))?;
+            self.losses.answered();
             if chunk.index > self.watermark {
                 self.analysis.consume(chunk)?;
             }
@@ -987,11 +1029,14 @@ impl<'a> Pump<'a> {
                     self.chunk = Some(chunk);
                     self.append(pipe, now)?;
                 }
-                return finish_storage(pipe, self.watermark, attempted, log);
+                // Incluye la cola final: todo lo descartado hasta `attempted`.
+                let cause = self.losses.before(attempted.saturating_add(1));
+                return finish_storage(pipe, self.watermark, attempted, cause, log);
             }
             match storage.receive(self.receiver) {
                 Ok(chunk) => self.chunk = Some(chunk),
                 Err(mpsc::RecvTimeoutError::Timeout) => {
+                    self.losses.caught_up();
                     let current = now();
                     if current >= self.next_probe {
                         storage.probe()?;
@@ -1013,9 +1058,10 @@ fn finish_storage(
     pipe: &mut Pipe<impl Write, impl BufRead>,
     watermark: u64,
     attempted: u64,
+    cause: Option<LossCause>,
     log: &mut impl Write,
 ) -> io::Result<SeriesStorageState> {
-    pipe.send(&json!(["finish", attempted]))?;
+    pipe.order("finish", attempted.into(), cause)?;
     let state = pipe.state("finished")?;
     // #2905: lo confirmado no puede quedar por detrás del último ACK
     // ni hablar de otros intentos que los pedidos.

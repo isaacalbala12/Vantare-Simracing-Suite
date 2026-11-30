@@ -11,7 +11,7 @@ import {
   recordingZone,
 } from "../../app/analysis-dates";
 import {
-  lostToLoad,
+  lostBlocks,
   orderedSessions,
   recordingBestTime,
   savedLaps,
@@ -53,7 +53,7 @@ export function AnalysisRail({
   // Issue 2871: lo que guardó una grabación sin cierre confirmado.
   const saved = opened && !opened.finished ? savedLaps(opened.laps) : undefined;
   // Issue 2883: «Completa» solo si se confirmó el final y no se perdió nada.
-  const lost = opened && lostToLoad(opened);
+  const lost = opened && lostBlocks(opened);
   const complete = !!opened?.finished && !lost;
   // Issue 2884: el motivo va justo bajo «Estado», que es lo que explica.
   const failure =
@@ -79,7 +79,9 @@ export function AnalysisRail({
               ...(saved
                 ? [[t.saved, t.savedUntil(saved.complete, saved.partial)]]
                 : []),
-              ...(lost ? [[t.lost, t.lostToLoad[lost]]] : []),
+              ...(lost
+                ? [[t.lost, (lost.load ? t.lostToLoad : t.lostPart)[lost.part]]]
+                : []),
             ].map(([label, value]) => (
               <div key={String(label)}>
                 <dt>{label}</dt>

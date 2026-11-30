@@ -3,7 +3,7 @@
 use std::io;
 use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
 
-use super::{LapBlock, MAX_CHUNK_SAMPLES, Series, SeriesChunk};
+use super::{LapBlock, MAX_CHUNK_SAMPLES, Series, SeriesChunk, SeriesLosses};
 
 pub const MAX_QUEUED_CHUNKS: usize = 256;
 
@@ -22,6 +22,8 @@ pub(super) struct Publisher {
     last_gap: bool,
     lost_before: u64,
     status: PublicationStatus,
+    /// Por qué se descarta (#2916).
+    losses: SeriesLosses,
 }
 
 impl Series {
@@ -48,8 +50,19 @@ impl Series {
             last_gap: false,
             lost_before: 0,
             status: PublicationStatus::default(),
+            losses: SeriesLosses::default(),
         });
         Ok(receiver)
+    }
+
+    /// El registro de motivos de la suscripción, para su escritor; sin ella,
+    /// uno vacío.
+    #[must_use]
+    pub fn losses(&self) -> SeriesLosses {
+        self.publication
+            .as_ref()
+            .map(|publisher| publisher.losses.clone())
+            .unwrap_or_default()
     }
 
     pub fn publication_status(&self) -> Option<PublicationStatus> {
@@ -97,6 +110,7 @@ impl Publisher {
         if self.status.disconnected {
             self.status.dropped += 1;
             self.lost_before += 1;
+            self.losses.dropped(index, true);
             return;
         }
         let chunk = SeriesChunk {
@@ -122,6 +136,7 @@ impl Publisher {
                 self.status.disconnected = matches!(error, TrySendError::Disconnected(_));
                 self.status.dropped += 1;
                 self.lost_before += 1;
+                self.losses.dropped(index, self.status.disconnected);
             }
         }
     }

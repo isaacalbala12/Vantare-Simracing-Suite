@@ -109,22 +109,58 @@ it("without a sealed lap the saved row does not appear", () => {
   expect(saved()).toBeUndefined();
 });
 
+const lostCases = [
+  ["3", "0", "una parte"],
+  ["0", "2", "el final"],
+  ["3", "2", "una parte y el final"],
+] as const;
+const lostRow = () => screen.getByText("Se perdió").closest("div")?.textContent;
+
 it("a finished recording that lost blocks under load is not complete and says what (#2883)", () => {
   const load = unbroken("el PC iba muy cargado");
-  for (const [lostBlocks, lostTailBlocks, text] of [
-    ["3", "0", `${unbroken("una parte,")} ${load}`],
-    ["0", "2", `${unbroken("el final,")} ${load}`],
-    ["3", "2", `${unbroken("una parte y el final,")} ${load}`],
-  ] as const) {
-    rail({ ...opened(true, [lap(1, 4)]), lostBlocks, lostTailBlocks });
+  for (const [lostBlocks, lostTailBlocks, part] of lostCases) {
+    rail({
+      ...opened(true, [lap(1, 4)]),
+      lostBlocks,
+      lostTailBlocks,
+      lossCause: "captureBackpressure",
+    });
     expect(screen.getByText("Incompleta")).toBeTruthy();
     expect(screen.queryByText("Completa")).toBeNull();
-    expect(screen.getByText("Se perdió").closest("div")?.textContent).toBe(
-      `Se perdió${text}`,
-    );
+    expect(lostRow()).toBe(`Se perdió${unbroken(`${part},`)} ${load}`);
     cleanup();
   }
   rail(opened(true, [lap(1, 4)]));
+  expect(screen.getByText("Completa")).toBeTruthy();
+  expect(screen.queryByText("Se perdió")).toBeNull();
+});
+
+it("without a confirmed load cause the lost row never says why (#2916)", () => {
+  // Ausente: una grabación o un host anteriores al dato.
+  for (const lossCause of [
+    "writerDown",
+    "mixed",
+    "unknown",
+    null,
+    undefined,
+  ] as const) {
+    for (const [lostBlocks, lostTailBlocks, part] of lostCases) {
+      rail({
+        ...opened(true, [lap(1, 4)]),
+        lostBlocks,
+        lostTailBlocks,
+        ...(lossCause === undefined ? {} : { lossCause }),
+      });
+      expect(screen.getByText("Incompleta")).toBeTruthy();
+      expect(lostRow()).toBe(`Se perdió${unbroken(part)}`);
+      expect(document.body.textContent).not.toMatch(/cargado/);
+      cleanup();
+    }
+  }
+});
+
+it("a load cause without losses adds no row and keeps it complete (#2916)", () => {
+  rail({ ...opened(true, [lap(1, 4)]), lossCause: "captureBackpressure" });
   expect(screen.getByText("Completa")).toBeTruthy();
   expect(screen.queryByText("Se perdió")).toBeNull();
 });

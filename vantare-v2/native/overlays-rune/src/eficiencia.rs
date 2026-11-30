@@ -30,18 +30,24 @@ pub fn color(rgb: u32, alpha: f32) -> Color {
     }
 }
 
-/// Familia de la instancia estática de Inter para `weight`: cada archivo tiene
-/// familia propia («Inter W700») y peso interno 400.
+/// Instancias estáticas de Inter incluidas: cada archivo tiene familia propia
+/// («Inter W700») y peso interno 400.
+const INTER: [(u16, &str); 7] = [
+    (400, "Inter W400"),
+    (500, "Inter W500"),
+    (600, "Inter W600"),
+    (650, "Inter W650"),
+    (700, "Inter W700"),
+    (750, "Inter W750"),
+    (800, "Inter W800"),
+];
+
+/// Familia de la instancia de Inter más cercana a `weight` (empate: la más ligera).
 pub fn inter_family(weight: u16) -> &'static str {
-    match weight {
-        500 => "Inter W500",
-        600 => "Inter W600",
-        650 => "Inter W650",
-        700 => "Inter W700",
-        750 => "Inter W750",
-        800 => "Inter W800",
-        _ => "Inter W400",
-    }
+    INTER
+        .iter()
+        .min_by_key(|(instance, _)| instance.abs_diff(weight))
+        .map_or("Inter W400", |(_, family)| family)
 }
 
 pub fn font(size: f32, weight: u16, tracking_em: f32) -> TextStyle {
@@ -179,7 +185,10 @@ mod tests {
             (700, "Inter W700"),
             (750, "Inter W750"),
             (800, "Inter W800"),
-            (550, "Inter W400"),
+            (550, "Inter W500"),
+            (450, "Inter W400"),
+            (0, "Inter W400"),
+            (900, "Inter W800"),
         ] {
             let style = font(14.0, weight, 0.0);
             assert!(matches!(style.family, Family::Named(name) if name == family));

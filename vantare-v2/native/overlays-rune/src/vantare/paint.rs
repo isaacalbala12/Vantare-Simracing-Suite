@@ -97,73 +97,109 @@ pub fn pill(s: &Style, value: &LiveText, key: impl Into<String>, fill: Color, in
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::vantare::{DISPLAY_FAMILY, FONTS};
 
-    /// Archivo de `FONTS` con el que Rune da forma al texto; `None` si es otro.
-    fn resolved(style: TextStyle) -> Vec<Option<usize>> {
-        let mut text = rune::text::TextSystem::new(super::super::FONTS, ("Inter", "Inter"));
-        let layout = text.layout_rich("CARRERA LOT HAN 01:59", &[], style, 1.0, None);
+    /// Índice en `FONTS` del archivo con el que Rune da forma a cada tramo de
+    /// `value`; `None` si es otra fuente (una del sistema).
+    fn resolved(style: TextStyle, value: &str) -> Vec<Option<usize>> {
+        let mut text = rune::text::TextSystem::new(FONTS, ("Inter", "Inter"));
+        let layout = text.layout_rich(value, &[], style, 1.0, None);
         layout
             .lines()
             .flat_map(|line| {
                 line.runs()
-                    .map(|run| {
-                        let data = run.font().data.data();
-                        super::super::FONTS.iter().position(|font| *font == data)
-                    })
+                    .map(|run| file(run.font().data.data()))
                     .collect::<Vec<_>>()
             })
             .collect()
     }
 
     fn file(bytes: &[u8]) -> Option<usize> {
-        super::super::FONTS.iter().position(|font| *font == bytes)
+        FONTS.iter().position(|font| *font == bytes)
     }
+
+    /// Todos los tramos salen del archivo `expected`, sin respaldo por glifo.
+    fn all_from(style: TextStyle, value: &str, expected: &[u8]) -> bool {
+        let runs = resolved(style, value);
+        !runs.is_empty() && runs.iter().all(|run| *run == file(expected))
+    }
+
+    // Símbolos que usan los widgets y que los archivos incluidos sí tienen.
+    // ▲ ▼ ◆ no están en ninguno (GPUI y Rune dependen del sistema): fuera de aquí.
+    const LATIN: &str = "CARRERA LOT · VUELTA RÁPIDA — ÑÚ −1:29.402 … 21°";
 
     #[test]
     fn titles_are_shaped_with_the_bundled_rajdhani_never_a_fallback() {
         let s = Style::compiled();
         // El estilo canónico sigue nombrando la misma fuente que se incluye.
-        assert!(super::super::DISPLAY_FAMILY.starts_with(s.fonts.display_family));
-        let rajdhani = file(include_bytes!("../../../ui/assets/fonts/Rajdhani.ttf"));
-        assert!(rajdhani.is_some());
+        assert!(DISPLAY_FAMILY.starts_with(s.fonts.display_family));
+        let rajdhani = include_bytes!("../../../ui/assets/fonts/Rajdhani.ttf");
+        assert!(file(rajdhani).is_some());
         let title = font(&s, Face::Display, 12.0, 16.0, 1.6, 600.0);
-        assert_eq!(resolved(title), vec![rajdhani], "títulos en Rajdhani");
+        assert!(all_from(title, LATIN, rajdhani), "títulos en Rajdhani");
     }
 
     #[test]
-    fn body_and_mono_text_use_the_bundled_files_at_every_style_weight() {
+    fn body_text_uses_the_bundled_inter_instance_of_every_weight() {
         let s = Style::compiled();
-        for (weight, bytes) in [
+        let files: [(f32, &[u8]); 7] = [
             (
                 400.0,
-                &include_bytes!("../../../ui/assets/fonts/Inter-400.ttf")[..],
+                include_bytes!("../../../ui/assets/fonts/Inter-400.ttf"),
+            ),
+            (
+                500.0,
+                include_bytes!("../../../ui/assets/fonts/Inter-500.ttf"),
             ),
             (
                 600.0,
-                &include_bytes!("../../../ui/assets/fonts/Inter-600.ttf")[..],
+                include_bytes!("../../../ui/assets/fonts/Inter-600.ttf"),
+            ),
+            (
+                650.0,
+                include_bytes!("../../../ui/assets/fonts/Inter-650.ttf"),
             ),
             (
                 700.0,
-                &include_bytes!("../../../ui/assets/fonts/Inter-700.ttf")[..],
+                include_bytes!("../../../ui/assets/fonts/Inter-700.ttf"),
             ),
             (
                 750.0,
-                &include_bytes!("../../../ui/assets/fonts/Inter-750.ttf")[..],
+                include_bytes!("../../../ui/assets/fonts/Inter-750.ttf"),
             ),
-        ] {
-            let body = font(&s, Face::Body, 12.0, 16.0, 0.0, weight);
-            assert_eq!(resolved(body), vec![file(bytes)], "Inter {weight}");
+            (
+                800.0,
+                include_bytes!("../../../ui/assets/fonts/Inter-800.ttf"),
+            ),
+        ];
+        let body = |weight| font(&s, Face::Body, 12.0, 16.0, 0.0, weight);
+        for (weight, bytes) in files {
+            assert!(all_from(body(weight), LATIN, bytes), "Inter {weight}");
         }
-        for weight in [
-            s.fonts.regular_weight,
-            s.fonts.bold_weight,
-            s.fonts.pill_weight,
+        // Los pesos del estilo, y uno sin instancia propia, van a la más cercana.
+        for (weight, nearest) in [
+            (s.fonts.regular_weight, s.fonts.regular_weight),
+            (s.fonts.bold_weight, s.fonts.bold_weight),
+            (s.fonts.pill_weight, s.fonts.pill_weight),
+            (550.0, 500.0),
         ] {
-            let body = font(&s, Face::Body, 12.0, 16.0, 0.0, weight);
-            assert!(resolved(body).iter().all(Option::is_some), "peso {weight}");
+            let bytes = files
+                .iter()
+                .find(|(w, _)| *w == nearest)
+                .expect("instancia")
+                .1;
+            assert!(
+                all_from(body(weight), "Pit ±0.3 × 2º", bytes),
+                "peso {weight}"
+            );
         }
+    }
+
+    #[test]
+    fn mono_text_uses_the_bundled_space_mono() {
+        let s = Style::compiled();
         let mono = font(&s, Face::Mono, 12.0, 16.0, 0.0, 400.0);
-        let space = file(include_bytes!("../../../ui/assets/fonts/SpaceMono.ttf"));
-        assert_eq!(resolved(mono), vec![space]);
+        let space = include_bytes!("../../../ui/assets/fonts/SpaceMono.ttf");
+        assert!(all_from(mono, "V 128 · 01:59:58 — ÑÚ", space));
     }
 }

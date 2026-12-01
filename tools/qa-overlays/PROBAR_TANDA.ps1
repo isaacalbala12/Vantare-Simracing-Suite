@@ -232,6 +232,9 @@ function scp {
  }
  $global:LASTEXITCODE=0
 }
+# Controlador elevado: solo la medición lo lanza (nunca la tanda visual) y se cierra con la evidencia ya verificada.
+function Start-TandaServerController {param($Root,$Manifest,$Stamp) $script:transfer.Add('controller');@{process=[pscustomobject]@{HasExited=$false}}}
+function Stop-TandaServerController {param($Handle,$Remote,$Destination) $script:transfer.Add('controller-stop')}
 function Invoke-TandaSsh {param($Target,$Code)
  $script:sshTargets.Add([string]$Target)
  if($Code -like '*Win32_ComputerSystem*') {return (@{user=$script:fakeUser;sessions=@(1);sids=@('S-1-5-21-1111111111-2222222222-3333333333-1001');accounts=@($script:fakeUser)}|ConvertTo-Json -Compress)}
@@ -246,8 +249,9 @@ function Invoke-TandaSsh {param($Target,$Code)
  if($Code -like '*apagado.json*'){return '{"accepted":true}'}
  if($Code -like '*Unregister-ScheduledTask*'){$script:transfer.Add('unregister');return ''}
  if($Code -like '*Register-ScheduledTask*'){
-  if($Code -like '*SAMPLER_TANDA.ps1*'){if($Code -notlike '*RunLevel Highest*' -or $Code -notlike "*`$exe='C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'*" -or $Code -like '*Get-Command pwsh*'){throw 'Sampler no elevado o sin ruta canónica'};$script:transfer.Add('register-sampler')}
-  else {if($Code -notlike '*RunLevel Limited*'){throw 'Capturas/lifecycle elevados'};$script:transfer.Add('register-worker')}
+  # Sin tarea elevada: el sampler lo lanza el controlador por SSH; solo se registra el trabajador Limited.
+  if($Code -like '*RunLevel Highest*' -or $Code -like '*-sampler-*'){throw 'Se registró una tarea elevada del sampler'}
+  if($Code -notlike '*RunLevel Limited*'){throw 'Capturas/lifecycle elevados'};$script:transfer.Add('register-worker')
   return ''
  }
  return ''
@@ -255,7 +259,7 @@ function Invoke-TandaSsh {param($Target,$Code)
 $script:DestinoServidor=Join-Path $sandbox 'server-copy'
 $null=New-Item -ItemType Directory -Path $script:DestinoServidor
 Invoke-TandaServer $root
-if(($script:transfer -join ',') -ne 'upload,register-sampler,register-worker,download,verified-ack,interactive-finish,unregister,unregister'){throw ('Orden de transferencia/apagado incorrecto: '+($script:transfer -join ','))}
+if(($script:transfer -join ',') -ne 'upload,controller,register-worker,download,controller-stop,verified-ack,interactive-finish,unregister'){throw ('Orden de transferencia/apagado incorrecto: '+($script:transfer -join ','))}
 # Cuenta SSH dedicada: todo SSH/scp de la tanda visual va a vantare-qa@, nunca a isaac@ (la sesión es de isaac).
 if($script:sshTargets.Count -lt 8 -or @($script:sshTargets|Where-Object {$_ -cne 'vantare-qa@100.83.142.118' -and -not $_.StartsWith('vantare-qa@100.83.142.118:',[StringComparison]::Ordinal)}).Count){
  throw ('SSH/scp de la tanda visual fuera de vantare-qa@: '+(($script:sshTargets|Select-Object -Unique) -join ','))

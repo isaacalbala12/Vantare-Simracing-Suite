@@ -5,7 +5,6 @@ param(
  [ValidateSet('Validar','Ensayo','VerificarCustodiaQA','FirmarCredencialQA','Servidor','Trabajador','Apagar')][string]$Modo='Validar',
  [string]$Kit=$PSScriptRoot,
  [string]$PythonExe='',
- [string]$SamplerTaskPrefix='',
  [string]$Pc='',
  [ValidateSet('vantare-qa','isaac')][string]$UsuarioSsh='vantare-qa',
  [string]$Usuario='isaac',
@@ -45,6 +44,7 @@ $script:TandaPcHost='100.83.142.118'
 if(-not $Pc){$Pc="$UsuarioSsh@$script:TandaPcHost"}
 . (Join-Path $PSScriptRoot 'DISPOSICION_TANDA.ps1')
 . (Join-Path $PSScriptRoot 'SEGURIDAD_TANDA.ps1')
+. (Join-Path $PSScriptRoot 'CONTROLADOR_TANDA.ps1')
 . (Join-Path $PSScriptRoot 'LICENCIA_TANDA.ps1')
 
 function Read-TandaJson([string]$Path){ Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json -AsHashtable -NoEnumerate }
@@ -411,6 +411,8 @@ function Invoke-TandaDryRun([string]$Root,[string]$Output){
  }
  $security=Invoke-TandaProcess (Get-Process -Id $PID).Path @('-NoProfile','-File',(Join-Path $Root 'tools/qa-overlays/PROBAR_SEGURIDAD.ps1')) (Join-Path $Output 'seguridad-falsa') 60
  if($security.code -ne 0){throw 'Regresiones de seguridad fallaron'}
+ $controllerTests=Invoke-TandaProcess (Get-Process -Id $PID).Path @('-NoProfile','-File',(Join-Path $Root 'tools/qa-overlays/PROBAR_CONTROLADOR.ps1')) (Join-Path $Output 'controlador-falso') 420
+ if($controllerTests.code -ne 0){throw 'Regresiones del controlador elevado del sampler fallaron'}
  $layoutTests=Invoke-TandaProcess (Get-Process -Id $PID).Path @('-NoProfile','-File',(Join-Path $Root 'tools/qa-overlays/PROBAR_DISPOSICION.ps1')) (Join-Path $Output 'disposicion-falsa') 240
  if($layoutTests.code -ne 0){throw 'Regresiones de la disposición por SID fallaron'}
  $credentialTests=Join-Path $Root 'tools/qa-overlays/PROBAR_CREDENCIAL_TANDA.ps1'
@@ -593,7 +595,7 @@ function Invoke-TandaMeasurement([string]$Root,[string]$Output,$Case,[hashtable]
   $rootInfo=Join-Path $round 'root-info.json'
   if($Case.state -eq 'replay'){
    $sampler=Start-TandaSampler $Root $round $Case
-   $ready=Join-Path $round 'muestreo/CAPTURA-LISTA.json'
+   $ready=Join-Path $sampler.out 'muestreo/CAPTURA-LISTA.json'
    $deadline=[DateTime]::UtcNow.AddSeconds(20)
    while(-not(Test-Path -LiteralPath $ready)){
     Assert-TandaUnattended
@@ -628,7 +630,7 @@ function Invoke-TandaMeasurement([string]$Root,[string]$Output,$Case,[hashtable]
   Write-TandaJson $identity (Join-Path $round 'identidad.json')
   if($Case.state -eq 'waiting'){
    $sampler=Start-TandaSampler $Root $round $Case
-   $ready=Join-Path $round 'muestreo/CAPTURA-LISTA.json'
+   $ready=Join-Path $sampler.out 'muestreo/CAPTURA-LISTA.json'
    $deadline=[DateTime]::UtcNow.AddSeconds(20)
    while(-not(Test-Path -LiteralPath $ready)){
     Assert-TandaUnattended
@@ -669,6 +671,8 @@ function Invoke-TandaMeasurement([string]$Root,[string]$Output,$Case,[hashtable]
    }
    # No omitir el cierre del sampler porque haya fallado el cierre de un host.
    try {Close-TandaSampler $sampler} catch {$cleanupErrors.Add($_.Exception.Message)}
+   # La salida del controlador elevado se copia a la evidencia, también tras un aborto, para el análisis y el diagnóstico.
+   try {Copy-TandaSamplerOutput $sampler} catch {$cleanupErrors.Add($_.Exception.Message)}
    try {Remove-TandaQaRoundProfile $coreProfile $profileBase} catch {$cleanupErrors.Add($_.Exception.Message)}
   } finally {
    $profileAfter=@(Get-TandaProfileSnapshot $profileRoots)
@@ -708,12 +712,10 @@ function Invoke-TandaChainCheck([string]$Root,[string]$Output,[hashtable]$Licens
   $steps.nucleo_qa_live='ok'
   $null=Read-TandaPolicy $Root $pipe (Join-Path $directory 'rights.json')
   $steps.politica_derechos='ok'
-  # Preautorización elevada: la tarea del primer caso real se comprueba sin arrancarla; la de vida se lanza de verdad.
-  $case=@($manifest.measurements)[0]
-  $null=Assert-TandaSamplerPreauthorized @(Get-TandaSamplerDefinitions $Root $Output $SamplerTaskPrefix @($case))[0]
-  $steps.sampler_preautorizado='ok'
-  $null=Invoke-TandaSamplerLifeCheck $Root $Output $SamplerTaskPrefix
-  $steps.sampler_lanzable='ok'
+  # Sin tarea elevada: el servidor lanzó el controlador por SSH. Desde el trabajador se comprueba que está vivo, elevado,
+  # con Windows PowerShell 5.1 y con el PID y la hora de inicio que declaró en salida-elevada (solo administradores).
+  $null=Assert-TandaControllerAlive ([IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($Root)))
+  $steps.controlador_vivo='ok'
  } finally {
   $cleanupErrors=[Collections.Generic.List[string]]::new()
   try {
@@ -1005,6 +1007,24 @@ $r|ConvertTo-Json -Depth 5 -Compress
   Write-Warning "Motivo del aborto guardado en $(Join-Path $Destination 'aborto.json')"
  }catch{Write-Warning "No se pudo guardar aborto.json: $($_.Exception.Message)"}
 }
+# Controlador elevado del sampler: lo lanza el servidor por SSH (cuenta dedicada) con su código por stdin y verificado por hash.
+function Start-TandaServerController([string]$Root,$Manifest,[string]$Stamp){
+ $payload=New-TandaControllerPayload $Root $Manifest "tanda-$Stamp" $LimiteUtc
+ $command=New-TandaElevatedCommand (Get-TandaPayloadSha256 $payload)
+ $ssh=(Get-Command ssh -CommandType Application|Select-Object -First 1).Source
+ Start-TandaController -Payload $payload -Log (Join-Path ([IO.Path]::GetTempPath()) "vantare-controlador-$Stamp") -Ssh $ssh -SshArguments (Get-TandaControllerSshArguments $Pc $command)
+}
+# Cierra el controlador (EOF en su stdin), comprueba que no deja árbol elevado ni sesiones ETW y guarda su registro de SSH.
+function Stop-TandaServerController($Handle,[string]$Remote,[string]$Destination){
+ Close-TandaOwned $Handle
+ $null=Invoke-TandaSsh $Pc (New-TandaControllerEndCheckCode $Remote)
+ if(Test-Path -LiteralPath $Destination -PathType Container){
+  foreach($stream in 'stdout','stderr'){
+   $file=$Handle.log+'.'+$stream+'.txt'
+   if(Test-Path -LiteralPath $file){Copy-Item -LiteralPath $file -Destination (Join-Path $Destination "controlador-ssh.$stream.txt")}
+  }
+ }
+}
 function Invoke-TandaServer([string]$Root,[hashtable]$Measurement){
  Assert-TandaCitaContinues
  Assert-TandaWindow $NoAntesUtc $LimiteUtc
@@ -1020,13 +1040,16 @@ function Invoke-TandaServer([string]$Root,[hashtable]$Measurement){
  $remote="C:/VantareQA/tanda-$stamp"
  $destination=Join-Path $DestinoServidor "tanda-pc-$stamp-$($manifest.source_sha.Substring(0,9))"
  if(Test-Path -LiteralPath $destination){throw 'Destino de evidencia ya existe'}
+ # Higiene: ninguna tarea Vantare* elevada (Highest) ajena; el sampler ya no usa tareas.
+ $null=Invoke-TandaSsh $Pc (New-TandaTaskGuardCode)
  # Disposición por SID creada ATÓMICA y asegurada ANTES de copiar nada (el kit llega a una carpeta ya solo-administradores).
  $null=Invoke-TandaSsh $Pc (New-TandaRemoteLayoutCode $remote $workerSid)
  $task="Vantare-tanda-$stamp"
  $start=$NoAntesUtc;$end=$LimiteUtc
- $action="-NoProfile -WindowStyle Hidden -File $remote/kit/TANDA.ps1 -Modo Trabajador -Kit $remote/kit -Salida $remote/evidence -Sesion $Sesion -Usuario $Usuario -NoAntesUtc $start -LimiteUtc $end -SamplerTaskPrefix $task -PythonExe `"$PythonExe`""
+ $action="-NoProfile -WindowStyle Hidden -File $remote/kit/TANDA.ps1 -Modo Trabajador -Kit $remote/kit -Salida $remote/evidence -Sesion $Sesion -Usuario $Usuario -NoAntesUtc $start -LimiteUtc $end -PythonExe `"$PythonExe`""
  if($SoloVisual){$action+=' -SoloVisual'}
  $registered=@()
+ $controller=$null
  $licenseCleaned=$false
  $failed=$false
  # Pasos del servidor registrados solo cuando ocurren de verdad (cadena-ok.json).
@@ -1046,14 +1069,11 @@ function Invoke-TandaServer([string]$Root,[hashtable]$Measurement){
    $action+=" -MedicionAutorizadaHasta $MedicionAutorizadaHasta -SesionMedicionQA $session"
    if($SoloCadena){$action+=' -SoloCadena'}
   }
-  # Cadena: la tarea del primer caso real (solo se comprueba) y la de vida (se lanza); medición: una por ronda.
-  $samplerDefinitions=if($SoloCadena){
-   @(Get-TandaSamplerDefinitions ($remote+'/kit') ($remote+'/evidence') $task @(@($manifest.measurements)[0]))
-   Get-TandaSamplerLifeDefinition ($remote+'/kit') ($remote+'/evidence') $task
-  }elseif(-not $SoloVisual){Get-TandaSamplerDefinitions ($remote+'/kit') ($remote+'/evidence') $task $manifest.measurements}
-  foreach($definition in $samplerDefinitions){
-   $null=Invoke-TandaSsh $Pc (New-TandaElevatedTaskCode $definition)
-   $registered+= $definition.name
+  # Controlador elevado del sampler (medición y cadena): lanzado por SSH, con su árbol copiado y verificado en el PC.
+  if(-not $SoloVisual){
+   Assert-TandaCitaContinues
+   $controller=Start-TandaServerController $Root $manifest $stamp
+   $serverSteps.controlador_listo='ok'
   }
   Assert-TandaCitaContinues
   $null=Invoke-TandaSsh $Pc "`$ErrorActionPreference='Stop';`$a=New-ScheduledTaskAction -Execute (Get-Command pwsh).Source -Argument '$action';`$p=New-ScheduledTaskPrincipal -UserId '$Usuario' -LogonType Interactive -RunLevel Limited;Register-ScheduledTask -TaskName '$task' -Action `$a -Principal `$p|Out-Null;Start-ScheduledTask -TaskName '$task'"
@@ -1062,6 +1082,7 @@ function Invoke-TandaServer([string]$Root,[hashtable]$Measurement){
   do {
    if([DateTimeOffset]::UtcNow -ge [DateTimeOffset]::Parse($LimiteUtc)){throw 'Fin de ventana: no apagar'}
    Start-Sleep -Seconds 10
+   if($controller -and $controller.process.HasExited){throw 'El controlador elevado del sampler terminó antes de tiempo; no apagar'}
    $ready=Invoke-TandaSsh $Pc "Test-Path '$remote/evidence/evidence-hashes.json'"
    if($ready.Trim() -ne 'True'){
     $taskState=Invoke-TandaSsh $Pc "`$t=Get-ScheduledTask -TaskName '$task';`$i=Get-ScheduledTaskInfo -TaskName '$task';@{state=[string]`$t.State;code=`$i.LastTaskResult}|ConvertTo-Json -Compress"|ConvertFrom-Json -AsHashtable
@@ -1086,10 +1107,12 @@ function Invoke-TandaServer([string]$Root,[hashtable]$Measurement){
   if($SoloVisual -and ($state.scope -cne 'visual-lifecycle' -or $state.source_sha -cne $manifest.source_sha -or $state.measurements.Count -ne 0 -or $state.lifecycle -cne '4 passed; 0 failed' -or $state.captures.Count -ne (3*$manifest.captures.Count))){
    throw 'Evidencia visual/lifecycle incompleta o de otra tanda: no apagar'
   }
+  # Evidencia verificada: se cierra el controlador (EOF) y se comprueba que su árbol elevado y su TEMP ya no están en el PC.
+  if($controller){Stop-TandaServerController $controller $remote $destination;$controller=$null}
   Assert-TandaCitaContinues
   if($Measurement -and $SoloCadena){
    $chain=$state['cadena']
-   $required='install_credential_binding','nucleo_qa_live','politica_derechos','sampler_preautorizado','sampler_lanzable','perfil_personal_sin_cambios'
+   $required='install_credential_binding','nucleo_qa_live','politica_derechos','controlador_vivo','perfil_personal_sin_cambios'
    if($state.scope -cne 'measurement-qa-cadena' -or $state.source_sha -cne $manifest.source_sha -or $state.captures.Count -ne 0 -or
       @($state.measurements|Where-Object {$_}).Count -ne 0 -or $chain -isnot [Collections.IDictionary] -or
       @($required|Where-Object {-not $chain.Contains($_)}).Count -or @($chain.Values|Where-Object {$_ -cne 'ok'}).Count){
@@ -1112,7 +1135,7 @@ function Invoke-TandaServer([string]$Root,[hashtable]$Measurement){
   }
   # Cadena: todo hasta antes de medir, con la limpieza ya ejecutada y verificada; nunca ACK ni -Modo Apagar.
   if($SoloCadena){
-   if($serverSteps.Count -ne 6){throw 'Cadena QA incompleta en el servidor: no medir ni apagar'}
+   if($serverSteps.Count -ne 7){throw 'Cadena QA incompleta en el servidor: no medir ni apagar'}
    Write-TandaJson @{utc=[DateTime]::UtcNow.ToString('o');source_sha=$manifest.source_sha;rondas_medidas=0;apagado=$false;servidor=$serverSteps;trabajador=$state['cadena']} (Join-Path $destination 'cadena-ok.json')
    return 'COMPLETADO_CADENA_SIN_APAGADO'
   }
@@ -1138,6 +1161,10 @@ function Invoke-TandaServer([string]$Root,[hashtable]$Measurement){
   throw
  }finally{
   # La limpieza nunca sustituye al error original; se reintenta al final, tras retirar las tareas.
+  if($controller){
+   try{Stop-TandaServerController $controller $remote $destination;$controller=$null}
+   catch{if(-not $failed){throw};Write-Warning "No se pudo cerrar el controlador del sampler: $($_.Exception.Message)"}
+  }
   if($Measurement -and -not $licenseCleaned){
    try{Remove-TandaRemoteMeasurement $remote $task;$licenseCleaned=$true}
    catch{Write-Warning "Limpieza de medición aplazada: $($_.Exception.Message)"}

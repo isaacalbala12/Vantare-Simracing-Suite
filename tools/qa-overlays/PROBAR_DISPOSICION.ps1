@@ -130,7 +130,7 @@ $null=& icacls.exe $extra.session /inheritance:e /Q
 Require (Test-Throws {Assert-TandaProtectedLayout $extra.session $adminSddl} '*hereda permisos*') 'Una DACL no protegida pasó'
 $null=& icacls.exe $extra.session /inheritance:r /Q
 Grant $extra.session 'S-1-1-0' 'RX'
-Require (Test-Throws {Assert-TandaProtectedLayout $extra.session $adminSddl} '*no es la de la disposición*') 'Una ACE de más pasó'
+Require (Test-Throws {Assert-TandaProtectedLayout $extra.session $adminSddl} '*no es la de la disposicion*') 'Una ACE de más pasó'
 # El código remoto no depende de PATH ni de nombres de grupo.
 $layoutCode=New-TandaRemoteLayoutCode 'C:/VantareQA/tanda-20261201T120000Z' $worker
 Require ($layoutCode -notmatch '(?i)NTAccount|isaac|vantare-qa' -and $layoutCode -match 'S-1-5-32-544' -and $layoutCode -match [regex]::Escape($worker)) 'La disposición usa nombres en vez de SID'

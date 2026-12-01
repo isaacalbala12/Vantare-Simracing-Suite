@@ -108,29 +108,13 @@ function New-TandaQaEnvironment([string]$Directory){
  }
  $environment
 }
-function Get-TandaSamplerDefinitions([string]$Root,[string]$Output,[string]$Prefix,$Cases){
- if($Prefix -notmatch '^Vantare-tanda-\d{8}T\d{6}Z$'){throw 'Prefijo de tareas no autorizado'}
- foreach($case in $Cases){
-  $round=Join-Path $Output ('perf/'+$case.id)
-  $seconds=if($case.state -eq 'replay'){65}else{60}
-  @{name=($Prefix+'-sampler-'+$case.id);run_level='Highest';
-    arguments="$script:TandaElevatedPrefix $Root/tools/qa-overlays/SAMPLER_TANDA.ps1 -Kit $Root -Round $round -Seconds $seconds"}
- }
-}
-# Lo elevado se ejecuta SOLO con Windows PowerShell 5.1 del sistema: ruta fija, carpeta solo de administradores,
-# ni MSIX ni alias de WindowsApps. El trabajador (Limited) sigue con pwsh 7.
-$script:TandaElevatedShell='C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'
-$script:TandaElevatedPrefix='-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File'
-# Tarea elevada de prueba de vida: mismo principal, acción y ejecutable que el sampler, argumentos inocuos (VIDA_SAMPLER.ps1).
-function Get-TandaSamplerLifeDefinition([string]$Root,[string]$Output,[string]$Prefix){
- if($Prefix -notmatch '^Vantare-tanda-\d{8}T\d{6}Z$'){throw 'Prefijo de tareas no autorizado'}
- @{name=($Prefix+'-sampler-vida');run_level='Highest';
-   arguments="$script:TandaElevatedPrefix $Root/tools/qa-overlays/VIDA_SAMPLER.ps1 -Salida $(Join-Path $Output 'cadena/sampler-vida.json')"}
-}
-# La ruta del ejecutable de una tarea elevada no puede contener enlaces, junctions ni alias.
+# --- Sampler: el trabajador (Limited) solo PIDE cada ronda con un fichero; lo elevado lo hace el controlador que el servidor
+# lanza por SSH (CONTROLADOR_TANDA.ps1 / SAMPLER_CONTROL.ps1). No hay tarea Highest ni nada que registrar. ---
+# Una ruta de ejecutable elevado no puede contener enlaces, junctions ni alias.
 function Assert-TandaNoReparseChain {
  param([string]$Path)
- if(-not $Path -or -not [IO.Path]::IsPathFullyQualified($Path) -or -not [IO.File]::Exists($Path)){throw 'QA_SAMPLER_EXE: el ejecutable no existe o no es una ruta absoluta'}
+ # IsPathFullyQualified no existe en .NET Framework (Windows PowerShell 5.1, donde se ejecuta tambien este codigo).
+ if(-not $Path -or $Path -notmatch '\A[A-Za-z]:[\\/]' -or -not [IO.File]::Exists($Path)){throw 'QA_SAMPLER_EXE: el ejecutable no existe o no es una ruta absoluta'}
  for($entry=[IO.Path]::GetFullPath($Path);$entry;$entry=[IO.Path]::GetDirectoryName($entry)){
   if([IO.File]::GetAttributes($entry) -band [IO.FileAttributes]::ReparsePoint){throw 'QA_SAMPLER_EXE: enlace, alias o reparse point en la ruta del ejecutable'}
  }
@@ -141,83 +125,41 @@ function Assert-TandaAdminOnlyWritable {
  $parent=[IO.Path]::GetDirectoryName($Path)
  foreach($item in @($Path,$parent,[IO.Path]::GetDirectoryName($parent))){Assert-TandaAdminOnlyItem $item}
 }
-function Get-TandaElevatedShell {
- $exe=$script:TandaElevatedShell
- Assert-TandaNoReparseChain $exe
- Assert-TandaAdminOnlyWritable $exe
- $exe
+# Salida del proceso elevado de una ronda: <tanda>/salida-elevada/<id> (solo administradores; el trabajador solo lee).
+function Get-TandaElevatedOutput([string]$Root,[string]$Name){Join-Path (Split-Path ([IO.Path]::GetFullPath($Root))) ('salida-elevada/'+$Name)}
+# El controlador deja controlador.json en salida-elevada al estar listo. Desde el trabajador (Limited) se comprueba que
+# es elevado, 5.1 y que ese PID existe con esa hora de inicio: no se puede falsificar (solo administradores escriben ahí).
+function Assert-TandaControllerAlive([string]$Session){
+ $file=Join-Path $Session 'salida-elevada/controlador.json'
+ if(-not (Test-Path -LiteralPath $file -PathType Leaf) -or ([IO.File]::GetAttributes($file) -band [IO.FileAttributes]::ReparsePoint)){throw 'QA_CONTROLADOR: el controlador del sampler no está listo (sin controlador.json)'}
+ $info=Read-TandaJson $file
+ if($info['elevated'] -isnot [bool] -or -not $info['elevated'] -or $info['ps_major'] -ne 5){throw 'QA_CONTROLADOR: el controlador no es elevado con Windows PowerShell 5.1'}
+ $process=Get-Process -Id ([int]$info['pid']) -ErrorAction SilentlyContinue
+ $declared=$info['started_utc']
+ $declared=if($declared -is [DateTime]){$declared.ToUniversalTime()}else{[DateTime]::Parse([string]$declared,[Globalization.CultureInfo]::InvariantCulture,[Globalization.DateTimeStyles]::AdjustToUniversal)}
+ if(-not $process -or [Math]::Abs(($process.StartTime.ToUniversalTime()-$declared).TotalSeconds) -gt 2){throw 'QA_CONTROLADOR: el controlador del sampler ya no está en ejecución'}
+ @{pid=[int]$info['pid'];started_utc=$declared.ToString('o')}
 }
-# Código remoto que registra una tarea elevada con el ejecutable fijo, verificado en el propio PC.
-function New-TandaElevatedTaskCode($Definition){
- if($Definition.run_level -cne 'Highest' -or $Definition.name -notmatch '^Vantare-tanda-\d{8}T\d{6}Z-sampler-[a-z0-9-]+$' -or $Definition.arguments -match "'" -or
-    -not $Definition.arguments.StartsWith($script:TandaElevatedPrefix+' ',[StringComparison]::Ordinal)){throw 'Tarea elevada fuera del contrato'}
- $chain=(Get-Command Assert-TandaNoReparseChain -CommandType Function).ScriptBlock.ToString()
- $item=(Get-Command Assert-TandaAdminOnlyItem -CommandType Function).ScriptBlock.ToString()
- $acl=(Get-Command Assert-TandaAdminOnlyWritable -CommandType Function).ScriptBlock.ToString()
- @"
-`$ErrorActionPreference='Stop'
-function Assert-TandaNoReparseChain {$chain}
-function Assert-TandaAdminOnlyItem {$item}
-function Assert-TandaAdminOnlyWritable {$acl}
-`$exe='$script:TandaElevatedShell'
-Assert-TandaNoReparseChain `$exe
-Assert-TandaAdminOnlyWritable `$exe
-`$a=New-ScheduledTaskAction -Execute `$exe -Argument '$($Definition.arguments)'
-`$p=New-ScheduledTaskPrincipal -UserId 'isaac' -LogonType Interactive -RunLevel Highest
-Register-ScheduledTask -TaskName '$($Definition.name)' -Action `$a -Principal `$p|Out-Null
-"@
-}
-# Una sola ruta, constante: Windows PowerShell 5.1 del sistema; ni pwsh, ni alias, ni copias en otra carpeta.
-function Assert-TandaSamplerTask($Task,$Definition,[string]$Executable){
- $prefix='Sampler elevado no corresponde a la acción preautorizada: '
- if([string]$Task.Principal.RunLevel -cne 'Highest'){throw ($prefix+'nivel de ejecución')}
- if(@($Task.Actions).Count -ne 1){throw ($prefix+'número de acciones')}
- if([string]$Task.Actions[0].Arguments -cne $Definition.arguments){throw ($prefix+'argumentos')}
- $execute=[string]$Task.Actions[0].Execute
- if($execute -cne $Executable){throw ($prefix+'ejecutable distinto de Windows PowerShell 5.1 del sistema')}
- try{Assert-TandaNoReparseChain $execute;Assert-TandaAdminOnlyWritable $execute}catch{throw ($prefix+$_.Exception.Message)}
-}
-function Assert-TandaSamplerPreauthorized($Definition){
- $executable=Get-TandaElevatedShell
- $task=Get-ScheduledTask -TaskName $Definition.name -ErrorAction Stop
- Assert-TandaSamplerTask $task $Definition $executable
- $executable
-}
+# Pide la ronda: un fichero de <256 B con solo el id, escrito atómicamente en la carpeta de la ronda (evidence/perf/<id>).
+# Segundos, PresentMon y opciones salen del manifiesto en el controlador, nunca de este fichero.
 function Start-TandaSampler([string]$Root,[string]$Round,$Case){
  if($env:VANTARE_SIN_GRAFICOS -eq '1' -or $env:COMPUTERNAME -ieq 'SAPPHIREOS'){throw 'GRAPHICS_DISABLED: no iniciar sampler real en servidor'}
- $definition=@(Get-TandaSamplerDefinitions $Root (Split-Path (Split-Path $Round)) $SamplerTaskPrefix @($Case))[0]
- $null=Assert-TandaSamplerPreauthorized $definition
- Start-ScheduledTask -TaskName $definition.name
- @{task_name=$definition.name;round=$Round;closed=$false}
-}
-# Arranca DE VERDAD la tarea elevada de vida: LastTaskResult=0, token elevado y el mismo ejecutable.
-function Invoke-TandaSamplerLifeCheck([string]$Root,[string]$Output,[string]$Prefix){
- $definition=Get-TandaSamplerLifeDefinition $Root $Output $Prefix
- $executable=Assert-TandaSamplerPreauthorized $definition
- $life=Join-Path $Output 'cadena/sampler-vida.json'
- if(Test-Path -LiteralPath $life){throw 'QA_SAMPLER_LAUNCH: prueba de vida ya existente'}
- Start-ScheduledTask -TaskName $definition.name
- $deadline=[DateTime]::UtcNow.AddSeconds(45)
- # 267009=en ejecución, 267011=aún no ejecutada, 267045=en cola: cualquier otro resultado ya es definitivo.
- $pending=267009,267011,267045
- do{
-  Start-Sleep -Milliseconds 250
-  $running=[string](Get-ScheduledTask -TaskName $definition.name).State -ceq 'Running'
-  $result=(Get-ScheduledTaskInfo -TaskName $definition.name).LastTaskResult
-  $written=Test-Path -LiteralPath $life
-  if(-not $running -and -not $written -and $result -notin $pending){throw "QA_SAMPLER_LAUNCH: LastTaskResult=$result sin prueba de vida al lanzar $executable"}
-  if([DateTime]::UtcNow -ge $deadline){throw "QA_SAMPLER_LAUNCH: la tarea elevada de vida no terminó a tiempo (LastTaskResult=$result)"}
- }while($running -or -not $written)
- if($result -ne 0){throw "QA_SAMPLER_LAUNCH: LastTaskResult=$result al lanzar $executable"}
- $proof=Read-TandaJson $life
- if(-not $proof.elevated -or [string]$proof.exe -ine $executable -or [int]$proof.ps_major -ne 5){throw 'QA_SAMPLER_LAUNCH: la tarea no se ejecutó elevada con Windows PowerShell 5.1 del sistema'}
- @{last_task_result=$result;elevated=$true}
+ if([string]$Case.id -cnotmatch '\A[a-z0-9][a-z0-9-]+\z'){throw 'SAMPLER: id de ronda fuera de contrato'}
+ $out=Get-TandaElevatedOutput $Root $Case.id
+ if(Test-Path -LiteralPath $out){throw 'SAMPLER: la salida elevada de la ronda ya existe'}
+ $request=Join-Path $Round 'sampler-pedido.json'
+ if(Test-Path -LiteralPath $request){throw 'SAMPLER: el pedido de la ronda ya existe'}
+ $null=Assert-TandaControllerAlive (Split-Path ([IO.Path]::GetFullPath($Root)))
+ $temporary=$request+'.tmp'
+ [IO.File]::WriteAllText($temporary,(ConvertTo-Json -Compress -InputObject @{id=[string]$Case.id}),[Text.UTF8Encoding]::new($false))
+ [IO.File]::Move($temporary,$request)
+ @{id=$Case.id;round=$Round;out=$out;closed=$false}
 }
 function Test-TandaSamplerFinished($Handle){
- Test-Path -LiteralPath (Join-Path $Handle.round 'sampler-result.json')
+ Test-Path -LiteralPath (Join-Path $Handle.out 'sampler-result.json')
 }
 function Get-TandaSamplerExitCode($Handle){
- [int](Read-TandaJson (Join-Path $Handle.round 'sampler-result.json')).code
+ [int](Read-TandaJson (Join-Path $Handle.out 'sampler-result.json')).code
 }
 function Close-TandaSampler($Handle){
  if(-not $Handle -or $Handle.closed){return}
@@ -228,6 +170,15 @@ function Close-TandaSampler($Handle){
  }
  $Handle.closed=$true
  if((Get-TandaSamplerExitCode $Handle) -ne 0){throw 'SAMPLER_FAILED: consultar sampler-result.json; no apagar'}
+}
+# Copia la salida del controlador (solo administradores) a la ronda de la evidencia, también tras un aborto. La identidad
+# del host ya está en la evidencia (la escribió el trabajador); la copia validada por el controlador se queda en la salida.
+function Copy-TandaSamplerOutput($Handle){
+ if(-not $Handle -or -not $Handle.out -or -not (Test-Path -LiteralPath $Handle.out)){return}
+ foreach($item in Get-ChildItem -LiteralPath $Handle.out -Force){
+  if($item.Name -ceq 'root-info.json'){continue}
+  Copy-Item -LiteralPath $item.FullName -Destination (Join-Path $Handle.round $item.Name) -Recurse -Force
+ }
 }
 function Expand-TandaEvidence([string]$Archive,[string]$Destination){
  if(Test-Path -LiteralPath $Destination){throw 'Destino de extracción ya existe'}

@@ -135,7 +135,7 @@ La ausencia de esa configuración impide lanzar/apagar el PC, pero permite el
 ensayo gráfico deshabilitado, que queda rotulado como NO listo para derechos.
 
 El coordinador copia a una carpeta QA nueva y registra una tarea /IT con el
-usuario ya conectado, sin contraseña. Solo los samplers fijos preautorizados usan Highest; trabajador y capturas/lifecycle usan Limited. El trabajador exige sesión única esperada,
+usuario ya conectado, sin contraseña. El trabajador y las capturas/lifecycle usan Limited; no hay ninguna tarea Highest (el sampler elevado es el controlador de más abajo). El trabajador exige sesión única esperada,
 token limitado, GPU física, diez minutos de inactividad y ningún juego/Vantare
 ajeno abierto. Nunca cierra procesos de Isaac. Crear ventanas/capturar no está
 autorizado hasta la cita; el modo Trabajador se rechaza en el servidor incluso
@@ -420,11 +420,10 @@ licencia, copia verificada y limpieza), pero no escribe el ACK ni lanza
 `COMPLETADO_SIN_APAGADO`. Sin esa opción, el apagado no cambia.
 Con `-SoloCadena` (solo `-Modo Servidor` con `-MedicionAutorizadaHasta`,
 nunca visual ni cita), el trabajador hace la cadena real de una ronda:
-credencial, binding, núcleo QA y política. Comprueba además la tarea
-elevada del primer caso sin arrancarla (`sampler_preautorizado`). También
-arranca de verdad una tarea elevada inocua, `VIDA_SAMPLER.ps1`
-(`sampler_lanzable`), y exige `LastTaskResult=0`, token elevado y
-Windows PowerShell 5.1 del sistema. No mide ninguna ronda ni apaga,
+credencial, binding, núcleo QA y política. El servidor lanza además el
+controlador elevado del sampler (`controlador_listo`, con su token
+elevado, Windows PowerShell 5.1 del sistema, Job y árbol verificado) y el
+trabajador comprueba que sigue vivo (`controlador_vivo`). No mide ninguna ronda ni apaga,
 limpia el perfil y deja `cadena-ok.json`. La salida es
 `COMPLETADO_CADENA_SIN_APAGADO`.
 Lanzar el coordinador con `pwsh -NoProfile -NonInteractive -OutputFormat Text -File`
@@ -506,16 +505,53 @@ privados responde siempre con QA_PRIVATE_PREFLIGHT_OK o el mensaje fijo
 QA_PRIVATE_PREFLIGHT_FAILED y salida distinta de 0, sin traceback ni rutas.
 Capturas/lifecycle/host/núcleo trabajan con token Limited (pwsh 7). Lo
 elevado se ejecuta SOLO con Windows PowerShell 5.1 del sistema
-(`C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe`, ruta fija,
-carpeta solo de administradores, sin MSIX ni alias de WindowsApps). Al
-registrar, el PC comprueba esa ruta, que no haya reparse points y su ACL.
-Antes de arrancar, el trabajador exige exactamente esa ruta, `Highest`,
-una sola acción y argumentos idénticos. El coordinador preautoriza una
-tarea Highest por cada ronda de la medición (en `-SoloCadena`, la del
-primer caso y la de vida), con acción fija `SAMPLER_TANDA.ps1`. Solo
-ejecuta MUESTREAR/PresentMon, nunca Python ni ventanas. Al abortar se
-cierran hosts de inmediato y se espera el finally temporizado del sampler
-para que cierre su ETW; si no termina, no se afirma cierre ni se apaga.
+(`C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe`, ruta fija sin
+enlaces ni copias modificables) y SIN tarea Highest.
+
+Controlador elevado del sampler (ISA-2365). El servidor lanza por SSH, con
+`vantare-qa`, UN controlador por tanda (`SAMPLER_CONTROL.ps1`, lado servidor en
+`CONTROLADOR_TANDA.ps1`):
+- **Código por stdin, verificado.** La línea de comandos entra por `cmd.exe`,
+  fija literales (`SystemRoot`, `PATH`, `PATHEXT`, `PSModulePath`, `TEMP`),
+  vacía una lista cerrada de variables del CLR (`COR_*`, `CORECLR_*`,
+  `COMPLUS_*`, `APPDOMAIN_MANAGER_*`, `DOTNET_STARTUP_HOOKS`; sin `for /f`) y
+  lanza `powershell.exe` 5.1 por ruta literal. Su arranque `-EncodedCommand`
+  lee stdin hasta la marca `#FIN-CARGA`, comprueba el SHA-256 que fijó el
+  servidor y solo entonces ejecuta (si no, sale con 97 sin ejecutar nada). El
+  controlador no se ejecuta con `-File` sobre el kit.
+- **Árbol elevado.** Copia `MUESTREAR.ps1`, `FAMILIA.ps1`, los `.cs` y
+  PresentMon del kit sellado a `salida-elevada/arbol` (carpeta solo de
+  administradores creada atómica), verifica el hash que fijó el servidor, y
+  solo ejecuta esa copia; antes de cada ronda re-verifica hashes y rechaza
+  ficheros sobrantes. Al terminar lo borra y el servidor lo comprueba.
+- **Una petición por ronda.** El trabajador (Limited) escribe
+  `evidence/perf/<id>/sampler-pedido.json` (solo `{"id":"<id>"}`, ≤ 256 B). El
+  controlador sondea cada 50 ms y acepta solo el SIGUIENTE id del manifiesto, una
+  vez y en orden; segundos, PresentMon y opciones salen del manifiesto, nunca del
+  pedido. No escribe, borra ni renombra nada en `evidence` (junctions), y rechaza
+  reparse points. La identidad del host (`root-info.json`) la copia validada
+  (cinco campos, formato estricto) a `salida-elevada/<id>`, que es lo que lee
+  MUESTREAR.
+- **Resultados.** `salida-elevada/<id>` (muestreo, `sampler.log`,
+  `hashes.json` con el SHA-256 de cada fichero y, al final, `sampler-result.json`).
+  El trabajador lo copia a la evidencia.
+- **Vida y cierre.** `controlador.json` (PID, hora, elevación). Sale en EOF de
+  stdin (el servidor cierra al verificar la evidencia, o cae SSH), al llegar el
+  plazo `LimiteUtc` o con una ronda excedida. Corre dentro de un Job que
+  cierra todo su árbol al salir (MUESTREAR y PresentMon), con los hijos con
+  entorno de lista blanca y `TEMP` solo de administradores. Para sesiones ETW
+  `vantare141-*`/`vantare-sonda-*` al empezar y al terminar.
+- Antes de crear nada, el servidor aborta si existe cualquier tarea `Vantare*`
+  con RunLevel Highest (no borra ninguna).
+
+`PROBAR_CONTROLADOR.ps1` ejecuta el controlador REAL (5.1, el mismo arranque por
+hash, aquí con `cmd.exe` haciendo de `sshd`) con una MUESTREAR simulada y una
+disposición real por SID: pedidos fuera de orden, grandes, con campos de más o
+por enlace; identidad inválida; evidencia intacta; EOF, plazo y ronda excedida
+(el Job se lleva a MUESTREAR); carga, kit o árbol alterados; entorno hostil. No
+demuestra que PresentMon lanzado desde la sesión SSH vea la sesión 1 ni que la
+sesión SSH de `vantare-qa` sea elevada: es el primer acceso (solo lectura) y la
+sonda 2.
 
 GetLastInputInfo NO detecta de forma fiable un volante/DirectInput. La
 constante TandaGameProcesses añade iRacing, ACC/EVO, AMS2, rF2, SimHub y otros

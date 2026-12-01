@@ -57,9 +57,11 @@ function Start-TandaOwned {param($Image,$Arguments,$Log,$Environment=@{})
 }
 function Start-TandaSampler {param($Root,$Round,$Case)
  $script:events.Add('start:sampler')
- $null=New-Item -ItemType Directory -Path (Join-Path $Round 'muestreo')
- Write-TandaJson @{ready=$true} (Join-Path $Round 'muestreo/CAPTURA-LISTA.json')
- @{round=$Round;closed=$false}
+ # La salida del controlador elevado vive fuera de la evidencia (salida-elevada); el trabajador la copia al cerrar.
+ $out=$Round+'-elevada'
+ $null=New-Item -ItemType Directory -Path (Join-Path $out 'muestreo')
+ Write-TandaJson @{ready=$true} (Join-Path $out 'muestreo/CAPTURA-LISTA.json')
+ @{round=$Round;out=$out;closed=$false}
 }
 function Test-TandaSamplerFinished {param($Handle) $true}
 function Get-TandaSamplerExitCode {param($Handle) 0}

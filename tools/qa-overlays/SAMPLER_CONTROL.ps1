@@ -1,0 +1,380 @@
+# SAMPLER_CONTROL.ps1 -- controlador elevado del sampler de la tanda (ISA-2365). Solo ASCII; Windows PowerShell 5.1.
+# NO se ejecuta con -File sobre el kit: el servidor lo manda por stdin (CONTROLADOR_TANDA.ps1), verificado por su SHA-256 en
+# el arranque, precedido de $P (parametros de la tanda) y de las funciones de comprobacion de ACL. Vive lo que dura la
+# sesion SSH: sale en EOF de stdin, al llegar el plazo (limite_epoch) o ante cualquier error. No hay tarea Highest.
+#
+# Que hace (y nada mas):
+#  1. Comprueba entorno cerrado, token de Administradores, PowerShell 5.1 y las carpetas de la tanda (solo-administradores).
+#  2. Crea TEMP solo-administradores, mete este proceso en un Job que cierra todo su arbol al terminar y para las
+#     sesiones ETW vantare141-*/vantare-sonda-* huerfanas.
+#  3. COPIA los ficheros elevados del kit a salida-elevada\arbol (atomica, solo-administradores), verifica su hash contra el
+#     que fijo el servidor y SOLO ejecuta esa copia (hash re-verificado antes de cada ronda; se rechazan sobrantes).
+#  4. Atiende el pedido de cada ronda: evidence\perf\<id>\sampler-pedido.json (<= 256 B, solo {"id":"<id>"}), solo el id
+#     SIGUIENTE del manifiesto y una sola vez. Segundos y opciones salen de $P, nunca del pedido. No escribe, borra ni renombra
+#     nada en evidence (junctions) y rechaza reparse points.
+#  5. Lanza MUESTREAR.ps1 de la copia con entorno de lista blanca, copia a salida-elevada\<id> una identidad validada de
+#     root-info.json, y deja resultados, sampler-result.json y hashes.json en salida-elevada\<id>.
+$ErrorActionPreference='Stop'
+Set-StrictMode -Version Latest
+$script:Code=1
+$script:Reason='error'
+$script:Out=$null
+$script:Arbol=$null
+$script:Job=[IntPtr]::Zero
+$script:CompiledAssemblies=@{}
+$script:Utf8=New-Object Text.UTF8Encoding $false
+function Write-Line([string]$Text){[Console]::Out.WriteLine($Text);[Console]::Out.Flush()}
+function Add-Log([string]$Text){
+ if(-not $script:Out){return}
+ try{[IO.File]::AppendAllText((Join-Path $script:Out 'controlador.log'),([DateTime]::UtcNow.ToString('o')+' '+$Text+"`r`n"))}catch{}
+}
+# Un rechazo repetido (el fichero sigue igual) se anota una sola vez.
+$script:Noted=@{}
+function Add-LogOnce([string]$Key,[string]$Text){if(-not $script:Noted.ContainsKey($Key)){$script:Noted[$Key]=$true;Add-Log $Text}}
+function Write-Atomic([string]$Path,[string]$Text){
+ $temporary=$Path+'.'+[guid]::NewGuid().ToString('N')+'.tmp'
+ [IO.File]::WriteAllText($temporary,$Text,$script:Utf8)
+ [IO.File]::Move($temporary,$Path)
+}
+function Get-Sha256([string]$Path){(Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()}
+# --- 1) entorno cerrado: valores literales exactos, ningun prefijo de riesgo, token y version ---
+# powershell.exe 5.1 anade .CPL a PATHEXT y Documents del usuario a PSModulePath al arrancar: se fijan de nuevo
+# ANTES de cualquier autocarga de modulos y se comprueba la lista cerrada completa.
+$fixed=[ordered]@{SystemRoot='C:\WINDOWS';windir='C:\WINDOWS';PATHEXT='.COM;.EXE;.BAT;.CMD';ComSpec='C:\WINDOWS\System32\cmd.exe'
+ PSModulePath='C:\WINDOWS\System32\WindowsPowerShell\v1.0\Modules';PATH='C:\WINDOWS\System32;C:\WINDOWS;C:\WINDOWS\System32\WindowsPowerShell\v1.0'}
+$env:PSModulePath=$fixed.PSModulePath
+$env:PATHEXT=$fixed.PATHEXT
+function Assert-ElevatedEnvironment {
+ foreach($name in $fixed.Keys){if([Environment]::GetEnvironmentVariable($name) -cne $fixed[$name]){throw "ENTORNO: $name no es el literal fijado"}}
+ $risk=@([Environment]::GetEnvironmentVariables().Keys|Where-Object {$_ -match '^(COR_|CORECLR_|COMPLUS_|APPDOMAIN_MANAGER_)' -or $_ -match '^DOTNET_(STARTUP_HOOKS|ADDITIONAL_DEPS|SHARED_STORE)$'})
+ if($risk.Count){throw 'ENTORNO: quedan variables con prefijo de riesgo'}
+ $principal=New-Object Security.Principal.WindowsPrincipal ([Security.Principal.WindowsIdentity]::GetCurrent())
+ if(-not $principal.IsInRole([Security.Principal.SecurityIdentifier]'S-1-5-32-544')){throw 'ELEVACION: la sesion SSH no tiene el token de Administradores'}
+ if($PSVersionTable.PSVersion.Major -ne 5){throw 'ENTORNO: se requiere Windows PowerShell 5.1'}
+ if($P.modo -ceq 'real' -and ($env:VANTARE_SIN_GRAFICOS -eq '1' -or $env:COMPUTERNAME -ieq 'SAPPHIREOS')){throw 'GRAPHICS_DISABLED: sampler real prohibido en servidor'}
+}
+# --- hijos: entorno de LISTA BLANCA (valores fijos + variables benignas de la propia cuenta) ---
+$passThrough='ALLUSERSPROFILE','APPDATA','COMPUTERNAME','LOCALAPPDATA','NUMBER_OF_PROCESSORS','OS','PROCESSOR_ARCHITECTURE','ProgramData',
+ 'ProgramFiles','ProgramFiles(x86)','ProgramW6432','CommonProgramFiles','CommonProgramFiles(x86)','CommonProgramW6432','PUBLIC','SystemDrive','USERDOMAIN','USERNAME','USERPROFILE'
+function Set-ChildEnvironment($Info){
+ $Info.EnvironmentVariables.Clear()
+ foreach($name in $fixed.Keys){$Info.EnvironmentVariables[$name]=$fixed[$name]}
+ foreach($name in $passThrough){$value=[Environment]::GetEnvironmentVariable($name);if($value){$Info.EnvironmentVariables[$name]=$value}}
+ $Info.EnvironmentVariables['TEMP']=$env:TEMP
+ $Info.EnvironmentVariables['TMP']=$env:TEMP
+}
+function Start-Child([string]$Exe,[string]$Arguments){
+ $info=New-Object Diagnostics.ProcessStartInfo $Exe
+ $info.Arguments=$Arguments;$info.UseShellExecute=$false;$info.CreateNoWindow=$true
+ $info.RedirectStandardOutput=$true;$info.RedirectStandardError=$true
+ Set-ChildEnvironment $info
+ [Diagnostics.Process]::Start($info)
+}
+function Invoke-Child([string]$Exe,[string]$Arguments,[int]$Milliseconds){
+ $process=Start-Child $Exe $Arguments
+ $stdout=$process.StandardOutput.ReadToEndAsync();$null=$process.StandardError.ReadToEndAsync()
+ # Sin terminacion propia: si no acaba, el Job lo cierra con el controlador.
+ if(-not $process.WaitForExit($Milliseconds)){throw ('HIJO: sin terminar '+[IO.Path]::GetFileName($Exe))}
+ @{code=$process.ExitCode;out=$stdout.Result}
+}
+# --- 2) TEMP solo-administradores, Job y sesiones ETW ---
+$adminOnlySddl='O:BAG:SYD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)'
+function Import-ControllerType {
+ param([string]$Name,[string]$Source)
+ $parameters=New-Object System.CodeDom.Compiler.CompilerParameters
+ $parameters.CompilerOptions='/optimize+ /debug-'
+ $parameters.GenerateInMemory=$false
+ $parameters.OutputAssembly=Join-Path $env:TEMP ('controlador-'+$Name+'-'+[guid]::NewGuid().ToString('N')+'.dll')
+ $parameters.ReferencedAssemblies.AddRange([string[]]@('System.dll'))
+ $compiled=(New-Object Microsoft.CSharp.CSharpCodeProvider).CompileAssemblyFromSource($parameters,[string[]]@($Source))
+ if($compiled.Errors.HasErrors){throw ('JOB: no compila '+$Name)}
+ try{
+  $bytes=[IO.File]::ReadAllBytes($compiled.PathToAssembly)
+  $script:CompiledAssemblies[$Name]=[BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($bytes)).Replace('-','').ToLowerInvariant()
+  $null=[Reflection.Assembly]::Load($bytes)
+ }finally{Remove-Item -LiteralPath $compiled.PathToAssembly -Force -ErrorAction SilentlyContinue}
+}
+$jobSource=@'
+using System;
+using System.Runtime.InteropServices;
+public static class TandaJob {
+ [StructLayout(LayoutKind.Sequential)] struct BASIC {public long a; public long b; public uint LimitFlags; public UIntPtr c; public UIntPtr d; public uint e; public UIntPtr f; public uint g; public uint h;}
+ [StructLayout(LayoutKind.Sequential)] struct IOC {public ulong a; public ulong b; public ulong c; public ulong d; public ulong e; public ulong f;}
+ [StructLayout(LayoutKind.Sequential)] struct EXT {public BASIC Basic; public IOC Io; public UIntPtr p; public UIntPtr j; public UIntPtr pp; public UIntPtr pj;}
+ [DllImport("kernel32.dll", SetLastError=true)] static extern IntPtr CreateJobObject(IntPtr attributes, string name);
+ [DllImport("kernel32.dll", SetLastError=true)] static extern bool SetInformationJobObject(IntPtr job, int kind, ref EXT info, uint length);
+ [DllImport("kernel32.dll", SetLastError=true)] static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
+ [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
+ // Job con cierre del arbol al soltar el ultimo handle: este proceso y todo lo que lance quedan dentro.
+ public static IntPtr JoinNewJob() {
+  IntPtr job = CreateJobObject(IntPtr.Zero, null);
+  if (job == IntPtr.Zero) throw new Exception("job");
+  EXT ext = new EXT(); ext.Basic.LimitFlags = 0x2000;
+  if (!SetInformationJobObject(job, 9, ref ext, (uint)Marshal.SizeOf(typeof(EXT)))) throw new Exception("job info");
+  if (!AssignProcessToJobObject(job, GetCurrentProcess())) throw new Exception("job assign");
+  return job;
+ }
+}
+'@
+function Stop-OwnedEtw {
+ # Solo las sesiones propias, por nombre exacto: vantare141-<guid> (MUESTREAR) y vantare-sonda-<guid>.
+ # La consulta a veces falla un instante si otra sesion ETW se esta creando o parando: se repite antes de rendirse
+ # (una lista vacia no es posible: el sistema siempre tiene sesiones propias).
+ for($attempt=1;$attempt -le 4;$attempt++){
+  $result=Invoke-Child 'C:\WINDOWS\System32\logman.exe' 'query -ets' 20000
+  if($result.code -eq 0 -and $result.out.Trim()){break}
+  Add-Log ('ETW consulta intento '+$attempt+' codigo '+$result.code)
+  if($attempt -eq 4){throw 'ETW: no se pudo consultar las sesiones propias'}
+  Start-Sleep -Milliseconds 300
+ }
+ $stopped=0
+ foreach($line in ($result.out -split "`r?`n")){
+  $name=($line.Trim() -split '\s+')[0]
+  if($name -cmatch '\A(vantare141|vantare-sonda)-[0-9a-f]{32}\z'){
+   $stop=Invoke-Child 'C:\WINDOWS\System32\logman.exe' ('stop '+$name+' -ets') 20000
+   Add-Log ('ETW parada '+$name+' codigo '+$stop.code)
+   $stopped++
+  }
+ }
+ $stopped
+}
+# --- 3) arbol elevado: copia verificada ---
+function Resolve-Relative([string]$Base,[string]$Relative){
+ if($Relative -cnotmatch '\A[A-Za-z0-9_][A-Za-z0-9_./-]*\z' -or $Relative.Contains('..') -or $Relative.Contains('//')){throw "ARBOL: ruta no valida $Relative"}
+ Join-Path $Base $Relative.Replace('/','\')
+}
+function Copy-VerifiedTree([string]$Kit,[string]$Arbol){
+ foreach($file in @($P.files)){
+  $source=Resolve-Relative $Kit $file.path
+  for($entry=$source;$entry.Length -gt $Kit.Length;$entry=[IO.Path]::GetDirectoryName($entry)){Assert-TandaAdminOnlyItem $entry}
+  $bytes=[IO.File]::ReadAllBytes($source)
+  $digest=[BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($bytes)).Replace('-','').ToLowerInvariant()
+  if($digest -cne $file.sha256){throw "ARBOL: hash distinto en el kit para $($file.path)"}
+  $target=Resolve-Relative $Arbol $file.path
+  $null=New-Item -ItemType Directory -Path ([IO.Path]::GetDirectoryName($target)) -Force
+  $stream=[IO.File]::Open($target,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write)
+  try{$stream.Write($bytes,0,$bytes.Length)}finally{$stream.Dispose()}
+ }
+}
+# Lo que crea esta sesion queda a nombre de la cuenta: propietario Administradores (por SID, icacls por ruta literal).
+function Set-AdminOwner([string]$Path){
+ $result=Invoke-Child 'C:\WINDOWS\System32\icacls.exe' ('"'+$Path+'" /setowner *S-1-5-32-544 /T /C /Q') 60000
+ if($result.code){throw 'ARBOL: no se pudo asignar el propietario Administradores'}
+}
+# Antes de cada ronda: solo-administradores, ningun sobrante y todos los hashes del servidor.
+function Assert-Arbol {
+ $expected=@{}
+ foreach($file in @($P.files)){$expected[(Resolve-Relative $script:Arbol $file.path).ToLowerInvariant()]=$file.sha256}
+ foreach($directory in @(Get-ChildItem -LiteralPath $script:Arbol -Directory -Recurse -Force)){Assert-TandaAdminOnlyItem $directory.FullName}
+ $seen=0
+ foreach($item in @(Get-ChildItem -LiteralPath $script:Arbol -File -Recurse -Force)){
+  $key=$item.FullName.ToLowerInvariant()
+  if(-not $expected.ContainsKey($key)){throw 'ARBOL: fichero sobrante'}
+  Assert-TandaAdminOnlyItem $item.FullName
+  if((Get-Sha256 $item.FullName) -cne $expected[$key]){throw ('ARBOL: hash distinto en la copia: '+$item.Name)}
+  $seen++
+ }
+ if($seen -ne @($P.files).Count){throw 'ARBOL: faltan ficheros'}
+}
+# --- 4) pedido y root-info, siempre de solo lectura sobre evidence ---
+function Test-ReparseChain([string]$Path,[string]$Stop){
+ for($entry=$Path;$entry -and $entry.Length -ge $Stop.Length;$entry=[IO.Path]::GetDirectoryName($entry)){
+  if([IO.File]::Exists($entry) -or [IO.Directory]::Exists($entry)){
+   if([IO.File]::GetAttributes($entry) -band [IO.FileAttributes]::ReparsePoint){return $true}
+  }
+ }
+ $false
+}
+function Read-SmallFile([string]$Path,[int]$Max){
+ $stream=New-Object IO.FileStream $Path,([IO.FileMode]::Open),([IO.FileAccess]::Read),([IO.FileShare]'ReadWrite,Delete')
+ try{
+  if($stream.Length -gt $Max){return $null}
+  $buffer=New-Object byte[] ([int]$stream.Length);$count=0
+  while($count -lt $buffer.Length){$read=$stream.Read($buffer,$count,$buffer.Length-$count);if($read -le 0){break};$count+=$read}
+  $script:Utf8.GetString($buffer,0,$count).TrimStart([char]0xFEFF)
+ }finally{$stream.Dispose()}
+}
+function Test-RoundRequest([string]$Id){
+ $path=Join-Path $script:Evidence ('perf\'+$Id+'\sampler-pedido.json')
+ try{
+  if(-not [IO.File]::Exists($path)){return $false}
+  if(Test-ReparseChain $path $script:Session){Add-LogOnce ('p'+$Id+'enlace') "pedido rechazado (enlace) $Id";return $false}
+  $text=Read-SmallFile $path 256
+  if($null -eq $text){Add-LogOnce ('p'+$Id+'grande') "pedido rechazado (>256 B) $Id";return $false}
+  if($text -cmatch ('\A\s*\{\s*"id"\s*:\s*"'+[regex]::Escape($Id)+'"\s*\}\s*\z')){return $true}
+  Add-LogOnce ('p'+$Id+'contenido') "pedido rechazado (contenido) $Id"
+ }catch{Add-Log ('pedido no legible '+$Id+': '+$_.Exception.Message)}
+ $false
+}
+# Identidad del host medido: solo estos campos y con este formato; la copia validada es la que lee MUESTREAR.
+function Get-RootIdentity([string]$Id){
+ $path=Join-Path $script:Evidence ('perf\'+$Id+'\root-info.json')
+ try{
+  if(-not [IO.File]::Exists($path) -or (Test-ReparseChain $path $script:Session)){return $null}
+  $text=Read-SmallFile $path 4096
+  if($null -eq $text){return $null}
+  $data=$text|ConvertFrom-Json
+  if($data.process_id -isnot [int] -or $data.process_id -le 0 -or [string]$data.created_utc -cnotmatch '\A[0-9TZ:.+\-]{10,40}\z' -or
+     [string]$data.image_name -cnotmatch '\A[A-Za-z0-9._-]{1,64}\z' -or [string]$data.image_sha256 -cnotmatch '\A[0-9a-fA-F]{64}\z' -or
+     (-not ($data.start_qpc -is [int] -or $data.start_qpc -is [long]))){Add-LogOnce ('r'+$Id) "root-info rechazado $Id";return $null}
+  $created=[DateTime]::Parse([string]$data.created_utc,[Globalization.CultureInfo]::InvariantCulture,[Globalization.DateTimeStyles]::AdjustToUniversal)
+  [ordered]@{process_id=[int]$data.process_id;created_utc=$created.ToString('o');image_name=[string]$data.image_name;image_sha256=([string]$data.image_sha256).ToLowerInvariant();start_qpc=[long]$data.start_qpc}
+ }catch{$null}
+}
+# hashes.json lista todos los ficheros de la ronda (SHA-256). sampler-result.json es la senal de 'terminado': se escribe
+# DESPUES y su hash entra en la lista desde su texto (mismos bytes), asi quien lo ve ya encuentra hashes.json completo.
+function Write-RoundResult([string]$Directory,[int]$Code){
+ $text=ConvertTo-Json -Compress -InputObject @{code=$Code;finished=$true;role='PresentMon/ETW only'}
+ $digest=[BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($script:Utf8.GetBytes($text))).Replace('-','').ToLowerInvariant()
+ Write-Hashes $Directory @{'sampler-result.json'=$digest}
+ Write-Atomic (Join-Path ([IO.Path]::GetFullPath($Directory)) 'sampler-result.json') $text
+}
+function Write-Hashes([string]$Directory,[hashtable]$Extra=@{}){
+ $root=[IO.Path]::GetFullPath($Directory)
+ $rows=@()
+ foreach($item in @(Get-ChildItem -LiteralPath $root -File -Recurse -Force)){
+  if($item.Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'HASHES: enlace en la salida'}
+  if($item.Name -ceq 'hashes.json' -and $item.DirectoryName -ceq $root){continue}
+  $rows+=,[ordered]@{path=$item.FullName.Substring($root.Length+1).Replace('\','/');sha256=(Get-Sha256 $item.FullName)}
+ }
+ foreach($key in $Extra.Keys){$rows+=,[ordered]@{path=$key;sha256=[string]$Extra[$key]}}
+ Write-Atomic (Join-Path $root 'hashes.json') (ConvertTo-Json -InputObject @($rows) -Compress)
+}
+function Start-Round($Round){
+ Assert-Arbol
+ Assert-TandaNoReparseChain 'C:\WINDOWS\System32\WindowsPowerShell\v1.0\powershell.exe'
+ Assert-TandaAdminOnlyWritable 'C:\WINDOWS\System32\WindowsPowerShell\v1.0\powershell.exe'
+ $roundOut=Join-Path $script:Out $Round.id
+ $null=New-Item -ItemType Directory -Path $roundOut
+ Set-AdminOwner $roundOut
+ Assert-TandaAdminOnlyItem $roundOut
+ $sampler=Join-Path $script:Arbol 'vantare-v2\native\pruebas-rune\muestreador\MUESTREAR.ps1'
+ $presentMon=Join-Path $script:Arbol 'bin\PresentMon-2.6.0-x64.exe'
+ $arguments='-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "'+$sampler+'" -RootInfoFile "'+(Join-Path $roundOut 'root-info.json')+
+  '" -PresentMon "'+$presentMon+'" -OutputDirectory "'+(Join-Path $roundOut 'muestreo')+'" -Seconds '+[int]$Round.seconds+' -ProcessOnly'
+ if($arguments.Contains("'")){throw 'RONDA: ruta con comilla'}
+ $process=Start-Child 'C:\WINDOWS\System32\WindowsPowerShell\v1.0\powershell.exe' $arguments
+ @{id=$Round.id;dir=$roundOut;process=$process;stdout=$process.StandardOutput.ReadToEndAsync();stderr=$process.StandardError.ReadToEndAsync()
+   started=[DateTime]::UtcNow;seconds=[int]$Round.seconds;identity=$false}
+}
+function Complete-Round($Active,[int]$Code){
+ try{
+  # Un nieto que aun tiene las tuberias abiertas no puede dejar colgado el cierre: espera acotada.
+  $out=if($Active.stdout.Wait(3000)){$Active.stdout.Result}else{'(salida sin cerrar)'}
+  $err=if($Active.stderr.Wait(3000)){$Active.stderr.Result}else{'(error sin cerrar)'}
+  [IO.File]::WriteAllText((Join-Path $Active.dir 'sampler.log'),($out+"`r`n"+$err),$script:Utf8)
+ }catch{Add-Log ('sampler.log: '+$_.Exception.Message)}
+ $null=Stop-OwnedEtw
+ Write-RoundResult $Active.dir $Code
+ Write-Line ('RONDA_FIN '+$Active.id+' '+$Code)
+ Add-Log ('ronda fin '+$Active.id+' codigo '+$Code)
+}
+# --- ejecucion ---
+$active=$null;$pending=$null
+try{
+ Assert-ElevatedEnvironment
+ $baseText=([string]$P.base).Replace('/','\').TrimEnd('\')
+ if($baseText -cnotmatch '\A[A-Za-z]:\\[A-Za-z0-9_ .\\()-]+\z' -or [string]$P.tanda -cnotmatch '\Atanda-\d{8}T\d{6}Z\z' -or $P.modo -cnotin @('real','prueba')){throw 'TANDA: parametros fuera de contrato'}
+ $script:Session=Join-Path ([IO.Path]::GetFullPath($baseText)) ([string]$P.tanda)
+ $kit=Join-Path $script:Session 'kit'
+ $script:Evidence=Join-Path $script:Session 'evidence'
+ $script:Out=Join-Path $script:Session 'salida-elevada'
+ foreach($directory in @([IO.Path]::GetDirectoryName($script:Session),$script:Session,$kit,$script:Out)){Assert-TandaAdminOnlyItem $directory}
+ $rounds=@($P.rounds)
+ # Segundos: 60/65 en real (los que fija el manifiesto); en las pruebas del propio controlador, rondas cortas.
+ foreach($round in $rounds){
+  $seconds=[int]$round.seconds
+  if([string]$round.id -cnotmatch '\A[a-z0-9][a-z0-9-]+\z' -or ($P.modo -ceq 'real' -and $seconds -notin @(60,65)) -or $seconds -lt 1 -or $seconds -gt 120){throw 'TANDA: ronda fuera de contrato'}
+ }
+ $grace=[int]$P.grace_seconds
+ if($grace -lt 1 -or $grace -gt 60 -or ($P.modo -ceq 'real' -and $grace -ne 40)){throw 'TANDA: margen de ronda fuera de contrato'}
+ $deadline=[DateTimeOffset]::FromUnixTimeSeconds([long]$P.limite_epoch).UtcDateTime
+ if([DateTime]::UtcNow -ge $deadline){throw 'PLAZO: la ventana ya termino'}
+ # TEMP solo-administradores ANTES de compilar nada (csc.exe escribe ahi).
+ $temp=Join-Path $script:Out 'temp'
+ New-TandaSecureDirectory $temp $adminOnlySddl
+ $env:TEMP=$temp;$env:TMP=$temp
+ Import-ControllerType 'job' $jobSource
+ $script:Job=[TandaJob]::JoinNewJob()
+ $null=Stop-OwnedEtw
+ $script:Arbol=Join-Path $script:Out 'arbol'
+ New-TandaSecureDirectory $script:Arbol $adminOnlySddl
+ Copy-VerifiedTree $kit $script:Arbol
+ Set-AdminOwner $script:Arbol
+ Assert-Arbol
+ $me=[Diagnostics.Process]::GetCurrentProcess()
+ $ready=[ordered]@{pid=$PID;started_utc=$me.StartTime.ToUniversalTime().ToString('o');elevated=$true;ps_major=$PSVersionTable.PSVersion.Major
+  exe=$me.MainModule.FileName;session_id=$me.SessionId;deadline_utc=$deadline.ToString('o');rounds=$rounds.Count;job=$true;tree_files=@($P.files).Count
+  assemblies=$script:CompiledAssemblies}
+ Write-Atomic (Join-Path $script:Out 'controlador.json') (ConvertTo-Json -Compress -Depth 4 -InputObject $ready)
+ Add-Log 'controlador listo'
+ Write-Line ('CONTROLADOR_LISTO '+(ConvertTo-Json -Compress -Depth 4 -InputObject $ready))
+ # EOF de stdin = salir. Console.In.ReadLineAsync bloquea (lectura sincrona): se lee el flujo crudo con ReadAsync.
+ $stdinStream=[Console]::OpenStandardInput()
+ $stdinBuffer=New-Object byte[] 256
+ $stdin=$stdinStream.ReadAsync($stdinBuffer,0,$stdinBuffer.Length)
+ $index=0
+ while($true){
+  if([DateTime]::UtcNow -ge $deadline){$script:Reason='plazo';break}
+  if($stdin.IsCompleted){
+   $count=0;$eof=$false
+   try{$count=$stdin.Result}catch{$eof=$true}
+   if($eof -or $count -le 0){$script:Reason='eof';break}
+   $stdin=$stdinStream.ReadAsync($stdinBuffer,0,$stdinBuffer.Length)   # nada que leer por aqui: se ignora cualquier dato
+  }
+  if($active){
+   if(-not $active.identity){
+    $identity=Get-RootIdentity $active.id
+    if($identity){
+     Write-Atomic (Join-Path $active.dir 'root-info.json') (ConvertTo-Json -Compress -InputObject $identity)
+     $active.identity=$true
+     Add-Log ('identidad copiada '+$active.id)
+    }
+   }
+   if($active.process.HasExited){
+    Complete-Round $active $active.process.ExitCode
+    $active=$null;$index++
+   }elseif(([DateTime]::UtcNow-$active.started).TotalSeconds -gt ($active.seconds+$grace)){
+    # Ronda excedida: se cierra TODO (el Job se lleva al hijo) en lugar de dejar una medicion colgada.
+    Complete-Round $active 124
+    $script:Reason='ronda-excedida';break
+   }
+  }elseif($index -lt $rounds.Count){
+   if(Test-RoundRequest ([string]$rounds[$index].id)){
+    Add-Log ('ronda aceptada '+$rounds[$index].id)
+    Write-Line ('RONDA_ACEPTADA '+$rounds[$index].id)
+    $pending=$rounds[$index]
+    $active=Start-Round $rounds[$index]
+    $pending=$null
+   }
+  }
+  Start-Sleep -Milliseconds 50
+ }
+ $script:Code=$(if($script:Reason -ceq 'ronda-excedida'){1}else{0})
+}catch{
+ $script:Reason='error'
+ if($active){try{Complete-Round $active 125}catch{}}
+ elseif($pending){
+  # La ronda se acepto pero no llego a arrancar (arbol alterado, carpeta ocupada...): resultado de fallo para que el trabajador no espere.
+  try{
+   $failedDir=Join-Path $script:Out $pending.id
+   if(-not [IO.Directory]::Exists($failedDir)){$null=New-Item -ItemType Directory -Path $failedDir}
+   Write-RoundResult $failedDir 126
+  }catch{}
+ }
+ $message=($_.Exception.Message -replace '[^\x20-\x7E]','?' -replace '[A-Za-z]:\\[^\s"]*','<ruta>')
+ Add-Log ('ERROR '+$message)
+ Write-Line ('CONTROLADOR_ERROR '+$message)
+}finally{
+ try{$null=Stop-OwnedEtw}catch{Add-Log 'ETW final: no se pudo consultar'}
+ foreach($path in @($script:Arbol,$(if($script:Out){Join-Path $script:Out 'temp'}))){
+  if($path -and [IO.Directory]::Exists($path)){
+   try{Remove-Item -LiteralPath $path -Recurse -Force}catch{Add-Log ('limpieza: '+$_.Exception.Message)}
+  }
+ }
+ $leftover=@($script:Arbol|Where-Object {$_ -and [IO.Directory]::Exists($_)})
+ if($leftover.Count){$script:Code=1;Write-Line 'CONTROLADOR_ERROR arbol elevado sin borrar'}
+ Add-Log ('fin '+$script:Reason)
+ Write-Line ('CONTROLADOR_FIN '+$script:Reason)
+}
+exit $script:Code

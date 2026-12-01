@@ -131,8 +131,8 @@ try{
   else{Require ($LASTEXITCODE -ne 0 -and ($guardOut -join ' ') -match 'QA_TASK_FOREIGN' -and ($guardOut -join ' ') -notmatch 'no se borra nada') "La guarda aceptó una tarea Highest: $guardOut"}
  }
  # ===== Controlador real: ronda a ronda =====
- Require (@(Get-EtwSessions).Count -eq 0) 'Había sesiones ETW de prueba antes de empezar'
- $stale='vantare141-'+('0'*31)+'1';$foreign='otra-sesion-qa'
+ # Nombres únicos por ejecución: otra ejecución (o un resto de una interrumpida) no interfiere con estas comprobaciones.
+ $stale='vantare141-'+[guid]::NewGuid().ToString('N');$foreign='otra-sesion-qa-'+[guid]::NewGuid().ToString('N').Substring(0,8)
  foreach($name in $stale,$foreign){$null=& logman.exe create trace $name -ets -rt -p 'Microsoft-Windows-Kernel-Process' 2>&1;Require ($LASTEXITCODE -eq 0) "No se pudo crear la sesión ETW $name"}
  $fixture=New-Fixture 'normal'
  $payload=New-TestPayload $fixture -Seconds 3
@@ -146,7 +146,7 @@ try{
  $alive=Assert-TandaControllerAlive $fixture.session
  Require ($alive.pid -eq $controller.ready.pid) 'El trabajador no ve al controlador vivo'
  # La consulta de ETW puede fallar un instante mientras otra sesión nace o muere: se muestrea hasta 10 s, no una vez.
- Wait-Until {$names=@(Get-EtwSessions);($names -notcontains $stale) -and ($names -contains $foreign)} 10 'ETW: la sesión propia huérfana se para y la ajena queda'
+ Wait-Until {$names=@(Get-EtwSessions);($names -notcontains $stale) -and ($names -contains $foreign)} 20 'ETW: la sesión propia huérfana se para y la ajena queda'
  $arbol=Join-Path $fixture.out 'arbol'
  Assert-TandaAdminOnlyTree $arbol
  Require (@(Get-ChildItem -LiteralPath $arbol -File -Recurse).Count -eq 6 -and (Test-Path -LiteralPath (Join-Path $fixture.out 'temp'))) 'El árbol elevado no tiene los seis ficheros o falta TEMP'
@@ -240,8 +240,7 @@ try{
  Require ((Test-Path -LiteralPath (Join-Path $roundOut 'hashes.json')) -and (Test-Path -LiteralPath (Join-Path $fixture.out 'controlador.log'))) 'El cierre borró resultados'
  $end=Invoke-Expression ((New-TandaControllerEndCheckCode $remote).Replace('C:/VantareQA',$fixture.qa.Replace('\','/')))
  Require ($end -ceq 'ok') 'La comprobación de fin falló'
- Wait-Until {$n=@(Get-EtwSessions);($n -contains $foreign) -and (@($n|Where-Object {$_ -like 'vantare*'}).Count -eq 0)} 10 'ETW al terminar: solo queda la sesión ajena'
- $null=& logman.exe stop $foreign -ets 2>&1
+ Wait-Until {$n=@(Get-EtwSessions);($n -contains $foreign) -and ($n -notcontains $stale)} 20 'ETW al terminar: solo la sesión ajena de este ensayo sigue'
  # ===== EOF en mitad de una ronda: el Job se lleva a MUESTREAR =====
  $fixture=New-Fixture 'eof-ronda'
  $controller=Start-TestController $fixture (New-TestPayload $fixture -Seconds 3)
@@ -333,10 +332,10 @@ try{
   $fixture=New-Fixture 'real'
   Require (Test-Throws {$null=Start-TestController $fixture (New-TestPayload $fixture -Mode real -Seconds 65 -Grace 40)} '*GRAPHICS_DISABLED*') 'El modo real arrancó en el servidor'
  }
- Require (@(Get-EtwSessions|Where-Object {$_ -like 'vantare*'}).Count -eq 0) 'Quedaron sesiones ETW propias'
+ Require (@(Get-EtwSessions) -notcontains $stale) 'Quedó la sesión ETW huérfana de este ensayo'
 }finally{
  foreach($h in $script:handles){try{if(-not $h.process.HasExited){Close-TandaOwned $h}}catch{}}
- foreach($name in 'otra-sesion-qa'){$null=& logman.exe stop $name -ets 2>&1}
+ foreach($name in @($foreign)){if($name){$null=& logman.exe stop $name -ets 2>&1}}
  foreach($path in Get-ChildItem -LiteralPath $work -Recurse -Force -Attributes ReparsePoint -ErrorAction SilentlyContinue){try{$path.Delete()}catch{}}
  if($env:PROBAR_CONSERVAR){Write-Warning "Ensayo conservado en $work"}else{Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue}
 }

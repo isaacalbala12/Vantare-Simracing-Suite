@@ -101,6 +101,41 @@ public static class TandaJob {
  }
 }
 '@
+# Lectura de ficheros de EVIDENCIA con tiempo limite. Un proceso del usuario puede poner un oplock (bloqueo oportunista) sobre
+# sampler-pedido.json o root-info.json: abrirlo para leer queda bloqueado hasta que el dueno lo libere y, si el bucle principal
+# esperase ahi, dejaria de vigilar el plazo y el EOF de stdin. La lectura va en una tarea aparte: si no termina en timeoutMs el
+# bucle sigue (una sola tarea pendiente por ruta, sin acumular hilos) y la reutiliza cuando acaba.
+$ioSource=@'
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Text;
+using System.Threading.Tasks;
+public static class TandaIo {
+ static readonly Dictionary<string, Task<string>> Pending = new Dictionary<string, Task<string>>(StringComparer.OrdinalIgnoreCase);
+ static string Read(string path, int max) {
+  using (FileStream stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) {
+   if (stream.Length > max) return null;
+   byte[] buffer = new byte[(int)stream.Length]; int count = 0;
+   while (count < buffer.Length) { int read = stream.Read(buffer, count, buffer.Length - count); if (read <= 0) break; count += read; }
+   return new UTF8Encoding(false).GetString(buffer, 0, count).TrimStart((char)0xFEFF);
+  }
+ }
+ // state: 0 = sigue pendiente (oplock), 1 = leido, 2 = mayor que max, 3 = error.
+ public static string ReadSmall(string path, int max, int timeoutMs, out int state) {
+  Task<string> task;
+  lock (Pending) { if (!Pending.TryGetValue(path, out task)) { task = Task.Run(() => Read(path, max)); Pending[path] = task; } }
+  bool done;
+  try { done = task.Wait(timeoutMs); } catch (AggregateException) { done = true; }
+  if (!done) { state = 0; return null; }
+  lock (Pending) { Pending.Remove(path); }
+  if (task.IsFaulted || task.IsCanceled) { state = 3; return null; }
+  string text = task.Result;
+  if (text == null) { state = 2; return null; }
+  state = 1; return text;
+ }
+}
+'@
 function Stop-OwnedEtw {
  # Solo las sesiones propias, por nombre exacto: vantare141-<guid> (MUESTREAR) y vantare-sonda-<guid>.
  # La consulta a veces falla un instante si otra sesion ETW se esta creando o parando: se repite antes de rendirse
@@ -170,14 +205,13 @@ function Test-ReparseChain([string]$Path,[string]$Stop){
  }
  $false
 }
+$script:ReadState=3
 function Read-SmallFile([string]$Path,[int]$Max){
- $stream=New-Object IO.FileStream $Path,([IO.FileMode]::Open),([IO.FileAccess]::Read),([IO.FileShare]'ReadWrite,Delete')
- try{
-  if($stream.Length -gt $Max){return $null}
-  $buffer=New-Object byte[] ([int]$stream.Length);$count=0
-  while($count -lt $buffer.Length){$read=$stream.Read($buffer,$count,$buffer.Length-$count);if($read -le 0){break};$count+=$read}
-  $script:Utf8.GetString($buffer,0,$count).TrimStart([char]0xFEFF)
- }finally{$stream.Dispose()}
+ $state=0
+ $text=[TandaIo]::ReadSmall($Path,$Max,1000,[ref]$state)
+ $script:ReadState=$state
+ if($state -eq 0){Add-LogOnce ('o'+$Path) ('lectura de evidencia sin completar (oplock?): '+[IO.Path]::GetFileName($Path))}
+ $text
 }
 function Test-RoundRequest([string]$Id){
  $path=Join-Path $script:Evidence ('perf\'+$Id+'\sampler-pedido.json')
@@ -185,7 +219,8 @@ function Test-RoundRequest([string]$Id){
   if(-not [IO.File]::Exists($path)){return $false}
   if(Test-ReparseChain $path $script:Session){Add-LogOnce ('p'+$Id+'enlace') "pedido rechazado (enlace) $Id";return $false}
   $text=Read-SmallFile $path 256
-  if($null -eq $text){Add-LogOnce ('p'+$Id+'grande') "pedido rechazado (>256 B) $Id";return $false}
+  if($script:ReadState -eq 2){Add-LogOnce ('p'+$Id+'grande') "pedido rechazado (>256 B) $Id";return $false}
+  if($script:ReadState -ne 1){return $false}
   if($text -cmatch ('\A\s*\{\s*"id"\s*:\s*"'+[regex]::Escape($Id)+'"\s*\}\s*\z')){return $true}
   Add-LogOnce ('p'+$Id+'contenido') "pedido rechazado (contenido) $Id"
  }catch{Add-Log ('pedido no legible '+$Id+': '+$_.Exception.Message)}
@@ -197,7 +232,7 @@ function Get-RootIdentity([string]$Id){
  try{
   if(-not [IO.File]::Exists($path) -or (Test-ReparseChain $path $script:Session)){return $null}
   $text=Read-SmallFile $path 4096
-  if($null -eq $text){return $null}
+  if($script:ReadState -ne 1){return $null}
   $data=$text|ConvertFrom-Json
   if($data.process_id -isnot [int] -or $data.process_id -le 0 -or [string]$data.created_utc -cnotmatch '\A[0-9TZ:.+\-]{10,40}\z' -or
      [string]$data.image_name -cnotmatch '\A[A-Za-z0-9._-]{1,64}\z' -or [string]$data.image_sha256 -cnotmatch '\A[0-9a-fA-F]{64}\z' -or
@@ -281,6 +316,7 @@ try{
  New-TandaSecureDirectory $temp $adminOnlySddl
  $env:TEMP=$temp;$env:TMP=$temp
  Import-ControllerType 'job' $jobSource
+ Import-ControllerType 'io' $ioSource
  $script:Job=[TandaJob]::JoinNewJob()
  $null=Stop-OwnedEtw
  $script:Arbol=Join-Path $script:Out 'arbol'

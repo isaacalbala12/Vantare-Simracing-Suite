@@ -129,3 +129,10 @@ activar ETW y antes de la interfaz. Se corrige Set-Content -NoClobber por
 Out-File -NoClobber; el contrato de parámetros PowerShell pasa en servidor.
 No se han ejecutado sensores, PDH ni PresentMon aquí. C# y ABI sin cambios
 respecto a la compilación af3f611f5 ya verificada. Ejecución física pendiente PC.
+
+1/12 (ISA-2365): con Windows PowerShell 5.1 (sampler elevado de la tanda) los .cs se
+compilan a una DLL en `%TEMP%` (en la tanda, carpeta solo de administradores), se lee
+una vez, su SHA-256 queda en `entorno.json` (`compiled_assemblies_sha256`) y se carga
+desde esos mismos bytes; pwsh 7 sigue con Add-Type. `powercfg` se llama por la carpeta
+del sistema (API), no por PATH. `test_compilar_tipos.ps1` lo comprueba con el 5.1 real.
+La medición no cambia.

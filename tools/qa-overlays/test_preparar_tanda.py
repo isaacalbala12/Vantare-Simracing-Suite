@@ -118,6 +118,14 @@ class InputsTests(unittest.TestCase):
         for name in packaging.ROOT_SCRIPTS:
             self.assertTrue((scripts / name).is_file(), name)
 
+    def test_sampler_comes_from_the_tools_commit_not_from_the_source_repo(self):
+        source = Path(packaging.prepare.__code__.co_filename).read_text(encoding="utf-8")
+        self.assertIn('copy_tracked_tree(scripts.parents[1] / sampler, output / sampler)', source)
+        self.assertNotIn('copy_tracked_tree(repo / sampler, output / sampler)', source)
+        # La disposición supuesta existe: tools/qa-overlays está dos niveles bajo la raíz que contiene el muestreador.
+        scripts = Path(packaging.__file__).resolve().parent
+        self.assertTrue((scripts.parents[1] / "vantare-v2/native/pruebas-rune/muestreador/MUESTREAR.ps1").is_file())
+
     def test_copy_tools_excludes_untracked_files(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

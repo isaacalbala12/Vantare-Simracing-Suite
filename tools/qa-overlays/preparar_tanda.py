@@ -425,8 +425,11 @@ def prepare(repo, output, binary_directory, presentmon=None, corpus=None, invent
     scripts = Path(__file__).resolve().parent
     manifest["tools_sha"] = subprocess.check_output(["git", "-C", str(scripts), "rev-parse", "HEAD"], text=True).strip()
     copy_tracked_tree(scripts, output / "tools/qa-overlays")
+    # El muestreador es HERRAMIENTA de la tanda, no producto: sale del mismo commit que las herramientas (tools_sha), no del
+    # SHA fuente de los binarios. Si no, un kit con binarios de un commit anterior llevaría un MUESTREAR sin las correcciones
+    # que exige el controlador (Windows PowerShell 5.1, powercfg por API, DLL con hash).
     sampler = Path("vantare-v2/native/pruebas-rune/muestreador")
-    copy_tracked_tree(repo / sampler, output / sampler)
+    copy_tracked_tree(scripts.parents[1] / sampler, output / sampler)
     for name in ROOT_SCRIPTS:
         shutil.copyfile(scripts / name, output / name)
     shutil.copyfile(repo / "vantare-v2/native/ui/diff.py", output / "diff.py")

@@ -18,7 +18,8 @@ CORPUS_SHA = "c5b827ce1cfa558e732da934f11eb0f83f5dfb9e8a3c793f4d3f65ef8ca2a01c"
 # No se redimensiona la salida para superar el diff.
 # TANDA.ps1 se ejecuta desde la raíz del kit y carga estos scripts de su misma carpeta ($PSScriptRoot): sin ellos el
 # coordinador no arranca en el kit aunque las pruebas pasen desde tools/qa-overlays.
-ROOT_SCRIPTS = ("TANDA.ps1", "SEGURIDAD_TANDA.ps1", "LICENCIA_TANDA.ps1", "DISPOSICION_TANDA.ps1")
+ROOT_SCRIPTS = ("TANDA.ps1", "SEGURIDAD_TANDA.ps1", "LICENCIA_TANDA.ps1", "DISPOSICION_TANDA.ps1",
+                "CONTROLADOR_TANDA.ps1", "SAMPLER_CONTROL.ps1")
 
 SCENES = {
     "delta-trace": ("delta-trace-design-system.sequence.json", (760, 192)),

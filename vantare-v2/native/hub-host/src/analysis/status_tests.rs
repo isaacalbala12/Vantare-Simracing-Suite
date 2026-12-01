@@ -498,9 +498,16 @@ fn a_core_is_alive_only_while_the_process_that_owns_the_name_runs() {
     let now = u64::try_from(since.unwrap().as_millis()).unwrap();
     let name = |epoch: u64, pid: u32| format!("series-{epoch}-{pid}.duckdb");
     let own = std::process::id();
-    assert!(core_alive(&name(now, own)));
+    let exe = std::env::current_exe().unwrap();
+    let image = exe.file_name().unwrap().to_str().unwrap();
+    assert!(process_owns(own, now, image));
+    // Mayúsculas distintas: el nombre se compara sin distinguirlas.
+    assert!(process_owns(own, now, &image.to_uppercase()));
+    // PID reutilizado por otro programa: este test no se llama vantare-core.exe.
+    assert!(!core_alive(&name(now, own)));
+    assert!(!process_owns(own, now, "otro-programa.exe"));
     // PID reutilizado: este proceso nació mucho después de esa época.
-    assert!(!core_alive(&name(1_000_000_000_000, own)));
+    assert!(!process_owns(own, 1_000_000_000_000, image));
     // Ningún proceso tiene ese PID.
     assert!(!core_alive(&name(now, u32::MAX - 3)));
     // Terminado, con su acceso todavía abierto por quien lo lanzó.
@@ -511,6 +518,14 @@ fn a_core_is_alive_only_while_the_process_that_owns_the_name_runs() {
         .unwrap();
     child.wait().unwrap();
     assert!(!core_alive(&name(now, child.id())));
+}
+#[cfg(windows)]
+#[test]
+fn only_the_file_name_of_the_image_counts_not_the_folder() {
+    assert!(is_image(r"C:\Vantare\VANTARE-CORE.EXE", "vantare-core.exe"));
+    assert!(is_image("vantare-core.exe", "vantare-core.exe"));
+    assert!(!is_image(r"C:\vantare-core.exe\otro.exe", "vantare-core.exe"));
+    assert!(!is_image(r"C:\Vantare\vantare-core.exe.bak", "vantare-core.exe"));
 }
 #[cfg(windows)]
 #[test]

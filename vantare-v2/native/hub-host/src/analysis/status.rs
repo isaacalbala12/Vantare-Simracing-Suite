@@ -220,7 +220,8 @@ pub type CoreAlive = fn(&str) -> bool;
 pub fn core_alive(file: &str) -> bool {
     #[cfg(windows)]
     {
-        core_owner(file).is_none_or(|(epoch_ms, pid)| process_owns(pid, epoch_ms))
+        core_owner(file)
+            .is_none_or(|(epoch_ms, pid)| process_owns(pid, epoch_ms, CORE_IMAGE))
     }
     #[cfg(not(windows))]
     {
@@ -228,6 +229,9 @@ pub fn core_alive(file: &str) -> bool {
         true
     }
 }
+/// Nombre de archivo (sin ruta) del ejecutable del Core.
+#[cfg(windows)]
+const CORE_IMAGE: &str = "vantare-core.exe";
 /// Época (ms) y PID del Core que lleva el nombre de una grabación.
 #[cfg(windows)]
 fn core_owner(file: &str) -> Option<(u64, u32)> {
@@ -252,18 +256,28 @@ fn born_in_time(created: u64, epoch_ms: u64) -> bool {
     (created / 10_000).saturating_sub(UNIX_EPOCH_SINCE_1601_MS)
         <= epoch_ms.saturating_add(MARGIN_MS)
 }
-/// ¿Está en marcha el proceso `pid` y es el de esa época?
+/// ¿Es `path` (ruta del ejecutable de un proceso) el programa `image`? Solo
+/// cuenta el nombre de archivo, sin distinguir mayúsculas.
+#[cfg(windows)]
+fn is_image(path: &str, image: &str) -> bool {
+    path.rsplit(['\\', '/']).next().is_some_and(|name| name.eq_ignore_ascii_case(image))
+}
+/// ¿Está en marcha el proceso `pid`, es el programa `image` y nació en esa
+/// época? Si Windows no deja consultar su nombre o su fecha de nacimiento (por
+/// ejemplo un proceso de otro usuario), cuenta como el Core: es el lado seguro,
+/// no se abre una grabación que quizá siga escribiendo.
 #[cfg(windows)]
 #[allow(
     unsafe_code,
     reason = "query-only Win32 process handle, owned until return"
 )]
-fn process_owns(pid: u32, epoch_ms: u64) -> bool {
+fn process_owns(pid: u32, epoch_ms: u64, image: &str) -> bool {
     use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
     use windows_sys::Win32::{
         Foundation::{ERROR_INVALID_PARAMETER, FILETIME, GetLastError, STILL_ACTIVE},
         System::Threading::{
             GetExitCodeProcess, GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+            QueryFullProcessImageNameW,
         },
     };
     // SAFETY: query-only access; a null result is handled below.
@@ -281,6 +295,16 @@ fn process_owns(pid: u32, epoch_ms: u64) -> bool {
     if unsafe { GetExitCodeProcess(process.as_raw_handle(), &raw mut code) } != 0
         && i64::from(code) != i64::from(STILL_ACTIVE)
     {
+        return false;
+    }
+    // Un PID reutilizado por otro programa en el primer minuto no es el Core.
+    let mut buffer = [0_u16; 1024];
+    let mut length = 1024;
+    // SAFETY: owned handle; the buffer holds `length` units and both outlive the call.
+    let named = unsafe {
+        QueryFullProcessImageNameW(process.as_raw_handle(), 0, buffer.as_mut_ptr(), &raw mut length)
+    };
+    if named != 0 && !is_image(&String::from_utf16_lossy(&buffer[..length as usize]), image) {
         return false;
     }
     let [mut created, mut exited, mut kernel, mut user] = [FILETIME::default(); 4];

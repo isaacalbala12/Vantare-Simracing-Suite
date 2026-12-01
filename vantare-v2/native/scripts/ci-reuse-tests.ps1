@@ -91,6 +91,8 @@ try {
             & rustup run 1.99.1 cargo tree --offline --locked --workspace --depth 0 --prefix none
             if ($LASTEXITCODE) { throw 'El workspace no se puede resolver sin red tras preparar las fuentes.' }
         }
+        # Tests build their QA roots from RUNNER_TEMP: only this process sees the NTFS folder (#2977).
+        if ($env:VANTARE_CI_NTFS_TEMP) { $env:RUNNER_TEMP = $env:VANTARE_CI_NTFS_TEMP }
         $env:CARGO_TARGET_DIR = $target
         $profile = if ($Suite -eq 'telemetria') { 'telemetria' } else { 'default' }
         $partitionArgs = if ($Partition) { @('--partition', $Partition) } else { @() }

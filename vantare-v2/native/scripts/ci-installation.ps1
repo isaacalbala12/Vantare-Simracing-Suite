@@ -1,6 +1,14 @@
 $ErrorActionPreference = 'Stop'
 if (-not $env:VANTARE_SLOT_TARGET) { throw 'Invocar por compilar.ps1.' }
 $target = $env:VANTARE_SLOT_TARGET
+# #2977: unit tests and the matrix build their QA roots from the RUNNER_TEMP variable. When that
+# volume is not NTFS, only those test processes see the NTFS folder as RUNNER_TEMP; targets,
+# caches and artifacts keep the real one.
+function Invoke-TestsOnNtfs([scriptblock]$Tests) {
+    $real = $env:RUNNER_TEMP
+    if ($env:VANTARE_CI_NTFS_TEMP) { $env:RUNNER_TEMP = $env:VANTARE_CI_NTFS_TEMP }
+    try { & $Tests } finally { $env:RUNNER_TEMP = $real }
+}
 Remove-Item Env:CARGO_TARGET_DIR -ErrorAction SilentlyContinue
 & cargo build --manifest-path native/Cargo.toml -p vantare-services --example matrix-verifier --locked --offline -j 4 --target-dir $target
 if ($LASTEXITCODE) { throw 'matrix TEST verifier build failed' }
@@ -8,9 +16,9 @@ if ($LASTEXITCODE) { throw 'matrix TEST verifier build failed' }
 if ($LASTEXITCODE) { throw 'real services signer build failed' }
 & cargo build --manifest-path native/Cargo.toml -p vantare-installer --example verify-package --no-default-features --features write-engine --locked --offline -j 4 --target-dir $target
 if ($LASTEXITCODE) { throw 'real package verifier build failed' }
-& cargo test --manifest-path native/Cargo.toml -p vantare-runtime --bin vantare --features hub-update-qa --locked --offline -j 4 --target-dir $target hub_update_feed::tests
+Invoke-TestsOnNtfs { & cargo test --manifest-path native/Cargo.toml -p vantare-runtime --bin vantare --features hub-update-qa --locked --offline -j 4 --target-dir $target hub_update_feed::tests }
 if ($LASTEXITCODE) { throw 'isolated Hub feed QA authority regression' }
-& cargo test --manifest-path native/Cargo.toml -p vantare-services --features hub-update-qa --lib --locked --offline -j 4 --target-dir $target update_manifest
+Invoke-TestsOnNtfs { & cargo test --manifest-path native/Cargo.toml -p vantare-services --features hub-update-qa --lib --locked --offline -j 4 --target-dir $target update_manifest }
 if ($LASTEXITCODE) { throw 'regresión de la autoridad TEST en update_manifest' }
 # #2771: activar solo la feature de services (p. ej. por unificación) no puede compilar
 # un vantare.exe con la clave TEST sin los guards ni el contexto aislado de runtime.
@@ -61,21 +69,19 @@ if ($electronBuilt) {
 if (-not $electronBuilt) { Write-Host '::warning::El anfitrión real o la UI de pega (electron-boot) no compiló; se omite el arranque Electron instalado' }
 & cargo build --manifest-path native/Cargo.toml -p vantare-runtime --bin vantare --features installer-qa --locked --offline -j 4 --target-dir $target
 if ($LASTEXITCODE) { throw 'matrix root launcher build failed' }
-& cargo test --manifest-path native/Cargo.toml -p vantare-hub --test installed_data_root --features installer-qa --locked --offline -j 4 --target-dir $target
+Invoke-TestsOnNtfs { & cargo test --manifest-path native/Cargo.toml -p vantare-hub --test installed_data_root --features installer-qa --locked --offline -j 4 --target-dir $target }
 if ($LASTEXITCODE) { throw 'installed Hub data-root regression' }
 & cargo build --manifest-path native/Cargo.toml -p vantare-hub --bin vantare-hub --features installer-qa --locked --offline -j 4 --target-dir $target
 if ($LASTEXITCODE) { throw 'standalone Hub QA build failed' }
 pwsh -NoProfile -File native/hub/tests/development-fallback.ps1 -HubExecutable "$target/debug/vantare-hub.exe" -QaRoot "$env:RUNNER_TEMP/installation-hub-fallback"
 if ($LASTEXITCODE) { throw 'development Hub data-root fallback' }
-# #2977: the matrix creates the product data roots; move them off RUNNER_TEMP only when it is not NTFS.
-$matrixBase = if ($env:VANTARE_CI_NTFS_TEMP) { $env:VANTARE_CI_NTFS_TEMP -replace '\\', '/' } else { $env:RUNNER_TEMP }
 $legacy = Join-Path $env:RUNNER_TEMP 'matrix-legacy'
 New-Item -ItemType Directory -Path $legacy -Force | Out-Null
 gh release download native-beta-v0.0.975 --repo $env:GITHUB_REPOSITORY --pattern vantare-native-amd64-package.zip --dir $legacy
 if ($LASTEXITCODE) { throw 'pinned historical package unavailable' }
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File native/packaging/matrix/guard-tests.ps1 -Root "$matrixBase/installation-matrix-guard"
+Invoke-TestsOnNtfs { powershell.exe -NoProfile -ExecutionPolicy Bypass -File native/packaging/matrix/guard-tests.ps1 -Root "$env:RUNNER_TEMP/installation-matrix-guard" }
 if ($LASTEXITCODE) { throw 'installation matrix isolation failed' }
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File native/packaging/installation-matrix-tests.ps1 -Root "$matrixBase/installation-matrix" -LegacyPackage "$legacy/vantare-native-amd64-package.zip" -TestVerifier "$target/debug/examples/matrix-verifier.exe" -BootProbe "$target/debug/examples/boot-confirmation-matrix.exe" -ReadProbe "$target/debug/examples/probe-read-matrix.exe" -WriteEngine "$target/debug/examples/installer-write-matrix.exe" -RootLauncher "$target/debug/vantare.exe" -HubExecutable "$target/debug/vantare-hub.exe"
+Invoke-TestsOnNtfs { powershell.exe -NoProfile -ExecutionPolicy Bypass -File native/packaging/installation-matrix-tests.ps1 -Root "$env:RUNNER_TEMP/installation-matrix" -LegacyPackage "$legacy/vantare-native-amd64-package.zip" -TestVerifier "$target/debug/examples/matrix-verifier.exe" -BootProbe "$target/debug/examples/boot-confirmation-matrix.exe" -ReadProbe "$target/debug/examples/probe-read-matrix.exe" -WriteEngine "$target/debug/examples/installer-write-matrix.exe" -RootLauncher "$target/debug/vantare.exe" -HubExecutable "$target/debug/vantare-hub.exe" }
 if ($LASTEXITCODE) { throw 'installation matrix regression' }
 # #2771 (P5 PR C): actualización firmada con la raíz, la sesión y el feed reales. Todavía NO
 # bloquea (condición de la raíz): un fallo deja un aviso en el job y no lo tumba.

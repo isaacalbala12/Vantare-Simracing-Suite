@@ -7,11 +7,8 @@ function Assert-MatrixRoot([string]$Path) {
     # RUNNER_TEMP remains stable when child TEMP/TMP are isolated per row.
     $ciTemp = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { [IO.Path]::GetTempPath() }
     $ciPrefix = [IO.Path]::GetFullPath($ciTemp).TrimEnd('\', '/') + '\'
-    # #2977: CI-created NTFS folder used only when RUNNER_TEMP is not NTFS.
-    $ntfsPrefix = if ($env:VANTARE_CI_NTFS_TEMP) { [IO.Path]::GetFullPath($env:VANTARE_CI_NTFS_TEMP).TrimEnd('\', '/') + '\' } else { $null }
     if (-not $full.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase) -and
-        -not ($env:CI -ceq 'true' -and $full.StartsWith($ciPrefix, [StringComparison]::OrdinalIgnoreCase)) -and
-        -not ($env:CI -ceq 'true' -and $ntfsPrefix -and $full.StartsWith($ntfsPrefix, [StringComparison]::OrdinalIgnoreCase))) {
+        -not ($env:CI -ceq 'true' -and $full.StartsWith($ciPrefix, [StringComparison]::OrdinalIgnoreCase))) {
         throw 'MATRIX_ROOT_REJECTED'
     }
     for ($ancestor = $full; $ancestor; $ancestor = [IO.Path]::GetDirectoryName($ancestor)) {

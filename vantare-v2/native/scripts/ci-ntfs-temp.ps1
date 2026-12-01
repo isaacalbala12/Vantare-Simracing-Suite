@@ -40,18 +40,19 @@ if (-not $candidates) {
 $run = if ($env:GITHUB_RUN_ID) { "$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT" } else { [string]$PID }
 $folder = Join-Path $candidates[0].Name "vantare-ci-tmp\$run-$Label"
 [IO.Directory]::CreateDirectory($folder) | Out-Null
-# Some tests rely on 8.3 short names (SERIES~1.DUC). The runner's C: may not create them,
-# unlike the volume the suite was written against: probe, and enable per volume if needed.
+# installation_write.rs expects the NTFS behaviour of the volumes it was written against:
+# no 8.3 aliases (a file literally named SERIES~1.DUC must be its own directory entry, not an
+# alias of series-1-1.duckdb). The runner's C: creates aliases: probe, and disable them there.
 function Test-ShortNames([string]$Directory) {
     $probe = Join-Path $Directory 'series-9-9.duckdb'
     [IO.File]::WriteAllBytes($probe, [byte[]]@())
     try { return (New-Object -ComObject Scripting.FileSystemObject).GetFile($probe).ShortName -cne 'series-9-9.duckdb' }
     finally { Remove-Item -LiteralPath $probe -Force }
 }
-Write-Host ("Nombres cortos 8.3 en {0}: {1}" -f $folder, (Test-ShortNames $folder))
-if (-not (Test-ShortNames $folder)) {
-    fsutil 8dot3name set $candidates[0].Name.TrimEnd('\') 0
-    Write-Host ("Nombres cortos 8.3 tras activarlos: {0}" -f (Test-ShortNames $folder))
+Write-Host ("Alias 8.3 en {0}: {1}" -f $folder, (Test-ShortNames $folder))
+if (Test-ShortNames $folder) {
+    fsutil 8dot3name set $candidates[0].Name.TrimEnd('\') 1
+    Write-Host ("Alias 8.3 tras desactivarlos: {0}" -f (Test-ShortNames $folder))
 }
 Write-Host "RUNNER_TEMP no es NTFS: temporales de los tests en $folder (NTFS)."
 if ($env:GITHUB_ENV) { "VANTARE_CI_NTFS_TEMP=$folder" >> $env:GITHUB_ENV }

@@ -20,16 +20,35 @@ const GAP: f32 = 8.0;
 const FADE: Duration = Duration::from_millis(150);
 const FRAME: Duration = Duration::from_nanos(16_666_667);
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct PanelPosition {
+    x: f32,
+    y: f32,
+    scale: f32,
+}
+
 /// Los rectángulos de los widgets ya vienen transformados a este monitor.
 pub(crate) fn position(
     viewport: Viewport,
     obstacles: impl Iterator<Item = Placement> + Clone,
-) -> Option<(f32, f32)> {
-    let x = ((viewport.size.width - SIZE.width) * 0.5).round();
-    let limit = viewport.size.height - SIZE.height;
-    if viewport.size.width < SIZE.width || limit < 0.0 {
+) -> Option<PanelPosition> {
+    let Size {
+        width: monitor_width,
+        height: monitor_height,
+    } = viewport.size;
+    if monitor_width <= 0.0 || monitor_height <= 0.0 {
         return None;
     }
+    // Al 60 % el título aún mide 12,6 px. Si el monitor exige menos,
+    // se sigue reduciendo para que el aviso completo quepa.
+    let scale = (monitor_width / SIZE.width)
+        .min(monitor_height / SIZE.height)
+        .min(1.0);
+    let width = SIZE.width * scale;
+    let height = SIZE.height * scale;
+    let x = ((monitor_width - width) * 0.5).max(0.0);
+    let limit = (monitor_height - height).max(0.0);
+    let base_y = (monitor_height * 0.13).round().min(limit);
     let find_gap = |mut y| {
         while y <= limit {
             let below = obstacles
@@ -37,20 +56,21 @@ pub(crate) fn position(
                 .filter(|p| {
                     p.opacity > 0.0
                         && x < p.x + p.size.width
-                        && x + SIZE.width > p.x
+                        && x + width > p.x
                         && y < p.y + p.size.height
-                        && y + SIZE.height > p.y
+                        && y + height > p.y
                 })
                 .map(|p| p.y + p.size.height + GAP)
                 .reduce(f32::max);
             match below {
                 Some(next) => y = next,
-                None => return Some((x, y)),
+                None => return Some(y),
             }
         }
         None
     };
-    find_gap((viewport.size.height * 0.13).round()).or_else(|| find_gap(0.0))
+    let y = find_gap(base_y).or_else(|| find_gap(0.0)).unwrap_or(base_y);
+    Some(PanelPosition { x, y, scale })
 }
 
 fn timing(notice: Shown, reduced: bool, now: Instant) -> (f32, Duration) {
@@ -72,7 +92,7 @@ fn timing(notice: Shown, reduced: bool, now: Instant) -> (f32, Duration) {
 }
 
 pub(crate) struct Painter {
-    panel: Option<(Kind, (f32, f32))>,
+    panel: Option<(Kind, PanelPosition)>,
     opacity: Live<f32>,
 }
 
@@ -91,7 +111,7 @@ impl Painter {
         notice: Option<Shown>,
         reduced: bool,
         now: Instant,
-        place: impl FnOnce() -> Option<(f32, f32)>,
+        place: impl FnOnce() -> Option<PanelPosition>,
     ) -> (Update, Option<Duration>) {
         let (panel, opacity, wake) = if let Some(notice) = notice.filter(|n| now < n.until)
             && let Some(at) = place()
@@ -108,7 +128,7 @@ impl Painter {
     }
 
     pub fn view(&self) -> Option<El> {
-        let (kind, (x, y)) = self.panel?;
+        let (kind, PanelPosition { x, y, scale }) = self.panel?;
         let style = Style::compiled();
         let neo = &style.styles.neo;
         let (accent, ink) = match kind {
@@ -141,6 +161,8 @@ impl Painter {
                 .size(SIZE.width, SIZE.height)
                 .pin(Some(x), Some(y), None, None)
                 .motion(Spring::NONE)
+                .origin(0.0, 0.0)
+                .scale(scale)
                 .live_opacity(&self.opacity)
                 .child(
                     el().size(SIZE.width, SIZE.height)
@@ -200,6 +222,10 @@ fn icon(kind: Kind, accent: Color) -> El {
 mod tests {
     use super::*;
 
+    fn at(x: f32, y: f32) -> Option<PanelPosition> {
+        Some(PanelPosition { x, y, scale: 1.0 })
+    }
+
     #[test]
     fn fade_takes_150_ms_on_each_side_of_either_notice_and_then_stops() {
         let start = Instant::now();
@@ -219,9 +245,7 @@ mod tests {
                     (ends_at - 75, 0.5, FRAME),
                 ] {
                     let (_, next) =
-                        painter.update(Some(notice), reduced, start + ms(elapsed), || {
-                            Some((0.0, 0.0))
-                        });
+                        painter.update(Some(notice), reduced, start + ms(elapsed), || at(0.0, 0.0));
                     assert_eq!(painter.opacity.get(), if reduced { 1.0 } else { expected });
                     assert_eq!(
                         next,
@@ -229,7 +253,7 @@ mod tests {
                     );
                 }
                 let (update, next) =
-                    painter.update(Some(notice), reduced, notice.until, || Some((0.0, 0.0)));
+                    painter.update(Some(notice), reduced, notice.until, || at(0.0, 0.0));
                 assert!(update.build);
                 assert!(painter.view().is_none());
                 assert_eq!(next, None);
@@ -245,11 +269,11 @@ mod tests {
         };
         assert_eq!(
             position(viewport(1920.0, 1080.0), [].into_iter()),
-            Some((740.0, 140.0))
+            at(740.0, 140.0)
         );
         assert_eq!(
             position(viewport(2560.0, 1440.0), [].into_iter()),
-            Some((1060.0, 187.0))
+            at(1060.0, 187.0)
         );
         let onboarding_flags = Placement {
             x: 580.0,
@@ -262,7 +286,57 @@ mod tests {
         };
         assert_eq!(
             position(viewport(1920.0, 1080.0), [onboarding_flags].into_iter()),
-            Some((740.0, 166.0))
+            at(740.0, 166.0)
         );
+    }
+
+    #[test]
+    fn stacked_obstacles_use_base_position_when_there_is_no_gap() {
+        let viewport = Viewport {
+            origin: (0.0, 0.0),
+            size: Size {
+                width: 800.0,
+                height: 240.0,
+            },
+        };
+        let flags = Placement {
+            x: 200.0,
+            y: 0.0,
+            size: Size {
+                width: 380.0,
+                height: 110.0,
+            },
+            opacity: 1.0,
+        };
+        let alerts = Placement {
+            y: 115.0,
+            size: Size {
+                height: 125.0,
+                ..flags.size
+            },
+            ..flags
+        };
+        assert_eq!(
+            position(viewport, [flags, alerts].into_iter()),
+            at(180.0, 31.0)
+        );
+    }
+
+    #[test]
+    fn a_fully_transparent_obstacle_does_not_move_the_notice() {
+        let viewport = Viewport {
+            origin: (0.0, 0.0),
+            size: Size {
+                width: 800.0,
+                height: 600.0,
+            },
+        };
+        let hidden = Placement {
+            x: 200.0,
+            y: 60.0,
+            size: SIZE,
+            opacity: 0.0,
+        };
+        assert_eq!(position(viewport, [hidden].into_iter()), at(180.0, 78.0));
     }
 }

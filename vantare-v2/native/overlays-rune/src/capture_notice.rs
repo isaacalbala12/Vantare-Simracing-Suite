@@ -100,33 +100,105 @@ fn prepare(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rune::render::cpu_boot::{CpuPainter, Scene, Target};
 
     #[test]
-    fn cpu_capture_contains_both_notice_variants_and_all_three_text_lines() {
-        for (state, size, center) in [
+    fn cpu_capture_paints_the_panel_and_status_accent_over_transparency() {
+        let mut cpu = CpuPainter::new(1);
+        for (state, (width, height), (left, top), accent) in [
             (
                 RecordingEventState::Degraded,
-                Size {
-                    width: 1920.0,
-                    height: 1080.0,
-                },
-                (960.0, 178.0),
+                (1920, 1080),
+                (740, 140),
+                [0xf5_u8, 0x9e, 0x0b, 0xff],
             ),
             (
                 RecordingEventState::Stopped,
-                Size {
-                    width: 2560.0,
-                    height: 1440.0,
-                },
-                (1280.0, 225.0),
+                (2560, 1440),
+                (1060, 187),
+                [0xe1, 0x4a, 0x54, 0xff],
             ),
         ] {
-            let runtime = prepare(state, size, Instant::now()).unwrap();
-            assert_eq!(runtime.find("recording-notice"), Some(center));
+            let size = Size {
+                width: width as f32,
+                height: height as f32,
+            };
+            let mut runtime = prepare(state, size, Instant::now()).unwrap();
+            assert_eq!(
+                runtime.find("recording-notice"),
+                Some(((left + 220) as f32, (top + 38) as f32))
+            );
             for part in ["label", "title", "detail"] {
                 assert!(runtime.find(&format!("recording-notice-{part}")).is_some());
             }
-            assert!(!runtime.instances.is_empty());
+
+            // Rune consume las mismas instancias que Offscreen y escribe BGRA premultiplicado.
+            cpu.fill_masks(&mut runtime.text.atlas);
+            let scene = Scene::new(
+                &runtime.instances,
+                &runtime.text.atlas,
+                &runtime.images,
+                (width, height),
+                runtime.clear_color(),
+            )
+            .srgb_blend(runtime.srgb_blend());
+            let mut pixels = vec![0; (width * height * 4) as usize];
+            cpu.paint(&scene, &mut Target::new(&mut pixels, width, height))
+                .expect("pintura CPU del aviso");
+            let pixel = |x, y| -> [u8; 4] {
+                let i = ((y * width + x) * 4) as usize;
+                let [b, g, r, a] = pixels[i..i + 4].try_into().unwrap();
+                [r, g, b, a]
+            };
+            assert!(pixel(left + 220, top + 38)[3] > 230, "{state:?}: panel");
+            assert_eq!(pixel(0, 0), [0; 4], "{state:?}: fondo");
+            let edge = pixel(left + 2, top + 38);
+            assert!(
+                edge.iter()
+                    .zip(accent)
+                    .all(|(&got, want)| got.abs_diff(want) <= 2),
+                "{state:?}: borde {edge:?}, esperado {accent:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn cpu_capture_scales_panel_and_text_to_fit_narrow_or_short_monitors() {
+        for (size, scale) in [
+            (
+                Size {
+                    width: 320.0,
+                    height: 240.0,
+                },
+                320.0 / 440.0,
+            ),
+            (
+                Size {
+                    width: 800.0,
+                    height: 60.0,
+                },
+                60.0 / 76.0,
+            ),
+        ] {
+            let runtime = prepare(RecordingEventState::Stopped, size, Instant::now()).unwrap();
+            let ([x, y, width, height], _) = runtime.presented("recording-notice").unwrap();
+            let close = |got: f32, expected: f32| {
+                assert!((got - expected).abs() < 0.01, "{got} en vez de {expected}");
+            };
+            close(width, 440.0 * scale);
+            close(height, 76.0 * scale);
+            close(x + width * 0.5, size.width * 0.5);
+            close(y, (size.height * 0.13).round().min(size.height - height));
+            let elements = runtime.elements();
+            for part in ["label", "title", "detail"] {
+                let key = format!("recording-notice-{part}");
+                let text = elements
+                    .iter()
+                    .find(|e| e.key.as_deref() == Some(&key))
+                    .unwrap();
+                close(text.scale, scale);
+                assert!(text.rect[0] + text.rect[2] <= size.width);
+            }
         }
     }
 }

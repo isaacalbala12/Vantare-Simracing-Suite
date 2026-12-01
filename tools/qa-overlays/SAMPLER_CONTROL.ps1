@@ -37,22 +37,7 @@ function Write-Atomic([string]$Path,[string]$Text){
  [IO.File]::Move($temporary,$Path)
 }
 function Get-Sha256([string]$Path){(Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()}
-# --- 1) entorno cerrado: valores literales exactos, ningun prefijo de riesgo, token y version ---
-# powershell.exe 5.1 anade .CPL a PATHEXT y Documents del usuario a PSModulePath al arrancar: se fijan de nuevo
-# ANTES de cualquier autocarga de modulos y se comprueba la lista cerrada completa.
-$fixed=[ordered]@{SystemRoot='C:\WINDOWS';windir='C:\WINDOWS';PATHEXT='.COM;.EXE;.BAT;.CMD';ComSpec='C:\WINDOWS\System32\cmd.exe'
- PSModulePath='C:\WINDOWS\System32\WindowsPowerShell\v1.0\Modules';PATH='C:\WINDOWS\System32;C:\WINDOWS;C:\WINDOWS\System32\WindowsPowerShell\v1.0'}
-$env:PSModulePath=$fixed.PSModulePath
-$env:PATHEXT=$fixed.PATHEXT
-function Assert-ElevatedEnvironment {
- foreach($name in $fixed.Keys){if([Environment]::GetEnvironmentVariable($name) -cne $fixed[$name]){throw "ENTORNO: $name no es el literal fijado"}}
- $risk=@([Environment]::GetEnvironmentVariables().Keys|Where-Object {$_ -match '^(COR_|CORECLR_|COMPLUS_|APPDOMAIN_MANAGER_)' -or $_ -match '^DOTNET_(STARTUP_HOOKS|ADDITIONAL_DEPS|SHARED_STORE)$'})
- if($risk.Count){throw 'ENTORNO: quedan variables con prefijo de riesgo'}
- $principal=New-Object Security.Principal.WindowsPrincipal ([Security.Principal.WindowsIdentity]::GetCurrent())
- if(-not $principal.IsInRole([Security.Principal.SecurityIdentifier]'S-1-5-32-544')){throw 'ELEVACION: la sesion SSH no tiene el token de Administradores'}
- if($PSVersionTable.PSVersion.Major -ne 5){throw 'ENTORNO: se requiere Windows PowerShell 5.1'}
- if($P.modo -ceq 'real' -and ($env:VANTARE_SIN_GRAFICOS -eq '1' -or $env:COMPUTERNAME -ieq 'SAPPHIREOS')){throw 'GRAPHICS_DISABLED: sampler real prohibido en servidor'}
-}
+# --- 1) entorno cerrado ($fixed y Assert-ElevatedEnvironment vienen de ENTORNO_ELEVADO.ps1, delante de este codigo) ---
 # --- hijos: entorno de LISTA BLANCA (valores fijos + variables benignas de la propia cuenta) ---
 $passThrough='ALLUSERSPROFILE','APPDATA','COMPUTERNAME','LOCALAPPDATA','NUMBER_OF_PROCESSORS','OS','PROCESSOR_ARCHITECTURE','ProgramData',
  'ProgramFiles','ProgramFiles(x86)','ProgramW6432','CommonProgramFiles','CommonProgramFiles(x86)','CommonProgramW6432','PUBLIC','SystemDrive','USERDOMAIN','USERNAME','USERPROFILE'
@@ -273,6 +258,7 @@ function Complete-Round($Active,[int]$Code){
 $active=$null;$pending=$null
 try{
  Assert-ElevatedEnvironment
+ if($P.modo -ceq 'real' -and ($env:VANTARE_SIN_GRAFICOS -eq '1' -or $env:COMPUTERNAME -ieq 'SAPPHIREOS')){throw 'GRAPHICS_DISABLED: sampler real prohibido en servidor'}
  $baseText=([string]$P.base).Replace('/','\').TrimEnd('\')
  if($baseText -cnotmatch '\A[A-Za-z]:\\[A-Za-z0-9_ .\\()-]+\z' -or [string]$P.tanda -cnotmatch '\Atanda-\d{8}T\d{6}Z\z' -or $P.modo -cnotin @('real','prueba')){throw 'TANDA: parametros fuera de contrato'}
  $script:Session=Join-Path ([IO.Path]::GetFullPath($baseText)) ([string]$P.tanda)

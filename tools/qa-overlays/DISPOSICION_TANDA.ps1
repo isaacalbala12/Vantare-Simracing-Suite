@@ -119,7 +119,7 @@ function New-TandaRemoteLayoutCode([string]$Remote,[string]$UserSid){
 `$ErrorActionPreference='Stop'
 $($functions -join "`n")
 `$identity=[Security.Principal.WindowsIdentity]::GetCurrent()
-if(-not (New-Object Security.Principal.WindowsPrincipal `$identity).IsInRole([Security.Principal.SecurityIdentifier]'S-1-5-32-544')){throw 'QA_LAYOUT: la sesión SSH no tiene el token de Administradores'}
+if(-not (New-Object Security.Principal.WindowsPrincipal `$identity).IsInRole([Security.Principal.SecurityIdentifier]'S-1-5-32-544')){throw 'QA_LAYOUT: la sesion SSH no tiene el token de Administradores'}
 Set-TandaSecureRoot 'C:/VantareQA' '$admin'
 New-TandaSecureDirectory '$Remote' '$admin'
 foreach(`$name in 'kit','salida-elevada'){New-TandaSecureDirectory ('$Remote/'+`$name) '$admin'}

@@ -544,6 +544,21 @@ Controlador elevado del sampler (ISA-2365). El servidor lanza por SSH, con
 - Antes de crear nada, el servidor aborta si existe cualquier tarea `Vantare*`
   con RunLevel Highest (no borra ninguna).
 
+Saneado de TODO lo elevado por SSH (ISA-2365, defensa en profundidad). Aunque
+`vantare-qa` solo tenga HKCU propio, cada comando que el servidor manda al PC
+entra por el mismo arranque verificado que el controlador (`Invoke-TandaSsh`):
+`cmd.exe` con literales y la lista cerrada de variables del CLR vaciada,
+`powershell.exe` 5.1 por ruta literal (nunca `pwsh` de PATH) y el código por
+stdin con su SHA-256 fijado por el servidor (alterado o truncado: sale con 97
+sin ejecutar nada). El preámbulo `ENTORNO_ELEVADO.ps1` vuelve a fijar
+`PSModulePath` y `PATHEXT` (5.1 los cambia al arrancar), exige los literales,
+rechaza cualquier variable con prefijo `COR_`/`CORECLR_`/`COMPLUS_`/
+`APPDOMAIN_MANAGER_` (y `DOTNET_STARTUP_HOOKS`) y el token de Administradores.
+La carga es ASCII (si no, se rechaza antes de lanzar ssh), sin la marca
+`#FIN-CARGA` dentro, con tiempo límite (300 s) y el error llega en texto, saneado.
+`tar` y `icacls` se llaman por ruta literal. `PROBAR_SSH.ps1` prueba el
+`Invoke-TandaSsh` real con un «ssh» de ensayo.
+
 `PROBAR_CONTROLADOR.ps1` ejecuta el controlador REAL (5.1, el mismo arranque por
 hash, aquí con `cmd.exe` haciendo de `sshd`) con una MUESTREAR simulada y una
 disposición real por SID: pedidos fuera de orden, grandes, con campos de más o

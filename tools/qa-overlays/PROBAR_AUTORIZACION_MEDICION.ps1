@@ -20,6 +20,7 @@ $scratch=Join-Path ([IO.Path]::GetTempPath()) ('vantare-autorizacion-'+[guid]::N
 $null=New-Item -ItemType Directory $scratch
 $script:trace=[Collections.Generic.List[string]]::new()
 $script:sshTargets=[Collections.Generic.List[string]]::new()
+$script:remoteCodes=[Collections.Generic.List[string]]::new()
 $script:scpTargets=[Collections.Generic.List[string]]::new()
 $script:workerCodes=[Collections.Generic.List[string]]::new()
 $script:consoleUser='PC\isaac'
@@ -37,6 +38,8 @@ $context=@{registry=('qa-d0143296:'+('A'*43));license=@{key_id='qa-d0143296';cli
  authorization=@{valid_to_utc='vigente';checked_utc='comprobado';key_id='qa-d0143296';zip_sha256='c'*64}}
 function Invoke-TandaSsh {param($Target,$Code)
  $script:sshTargets.Add([string]$Target)
+ # Todo lo que el servidor manda al PC viaja por el arranque verificado: ASCII, sin la marca de fin y analizable por Windows PowerShell 5.1.
+ $null=New-TandaSshPayload $Code;$script:remoteCodes.Add($Code)
  if($Code -like '* fingerprint*'){
   $script:trace.Add('huella')
   if($script:behavior -eq 'bad-fingerprint'){return 'incorrecta'}
@@ -110,6 +113,8 @@ $script:LimiteUtc=$now.AddMinutes(45).ToString($format)
 $script:fakeTar=Join-Path $scratch 'result.tar'
 function Invoke-TandaSsh {param($Target,$Code)
  $script:sshTargets.Add([string]$Target)
+ # Todo lo que el servidor manda al PC viaja por el arranque verificado: ASCII, sin la marca de fin y analizable por Windows PowerShell 5.1.
+ $null=New-TandaSshPayload $Code;$script:remoteCodes.Add($Code)
  # Sin apagado, cualquier ACK, -Modo Apagar o shutdown es un fallo duro del test.
  if(($script:SinApagado -or $script:SoloCadena) -and $Code -match 'copia-servidor|apagado\.json|Set-ScheduledTask|Modo Apagar|shutdown'){
   $script:trace.Add('APAGADO-PROHIBIDO');throw 'SIN_APAGADO_VIOLADO'
@@ -176,7 +181,7 @@ function Invoke-TandaSsh {param($Target,$Code)
   if($script:behavior -in @('active-worker','cleanup-down')){throw 'Fin de ventana simulado'}
   return 'True'
  }
- if($Code -like '*tar -cf*'){return (Get-FileHash -LiteralPath $script:fakeTar).Hash}
+ if($Code -like '*tar.exe* -cf*'){return (Get-FileHash -LiteralPath $script:fakeTar).Hash}
  if($Code -like '*Set-Content*copia-servidor.json*'){
   if(-not $script:trace.Contains('limpiar')){throw 'ACK antes de retirar la credencial'}
   $script:trace.Add('ack');return ''
@@ -324,6 +329,13 @@ foreach($case in 'valid','bad-install','cadena-incompleta','bad-copy','limpieza-
  if((Test-Path -LiteralPath $script:pcSimulado) -or (Test-Path -LiteralPath $script:signed) -or (Test-Path -LiteralPath (Join-Path $scratch 'qa-core'))){throw 'La cadena dejó material de sesión'}
 }
 $script:SoloCadena=$false
+# Todo el código remoto que generó el servidor (incluido el inline) se analiza con Windows PowerShell 5.1 real: sin sintaxis de 7.
+$unique=@($script:remoteCodes|Sort-Object -Unique)
+if($unique.Count -lt 15){throw "Pocos códigos remotos distintos observados: $($unique.Count)"}
+$parseDir=Join-Path $scratch 'parse51';$null=New-Item -ItemType Directory $parseDir
+for($i=0;$i -lt $unique.Count;$i++){[IO.File]::WriteAllText((Join-Path $parseDir "codigo-$i.ps1"),(New-TandaSshPayload $unique[$i]))}
+$parsed=& (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') -NoProfile -NonInteractive -Command "`$n=0;foreach(`$f in Get-ChildItem -LiteralPath '$parseDir' -Filter *.ps1){`$e=`$null;`$null=[System.Management.Automation.Language.Parser]::ParseFile(`$f.FullName,[ref]`$null,[ref]`$e);`$n+=`$e.Count};`$n"
+if([int]$parsed -ne 0){throw "Código remoto que Windows PowerShell 5.1 no analiza: $parsed errores"}
 # Guardas: sin apagado solo en Servidor, con SoloVisual o con la autorización de medición.
 $guard=@{MedicionAutorizadaHasta=$script:MedicionAutorizadaHasta;SinApagado=$true;ValidarEnlace=$true}
 & "$PSScriptRoot/TANDA.ps1" -Modo Servidor @guard
@@ -417,21 +429,7 @@ $secret='Remove-Item: D:\VantareServer\custodia\qa-license-cred\0a1b.json; D:/Va
 try{throw $secret}catch{$secretError=$_}
 $failureJson=ConvertTo-TandaWorkerFailure $secretError|ConvertTo-Json -Compress
 if($failureJson -match '(?i)custodia|credential\.json|\.key\b|[0-9a-f]{64}|qa-d0143296:A'){throw "trabajador-error.json sin sanear: $failureJson"}
-function ssh {
- $ErrorActionPreference='Continue'
- if($script:sshBehavior -eq 'ok'){$global:LASTEXITCODE=0;return 'salida remota'}
- Write-Error '** WARNING: connection is not using a post-quantum key exchange algorithm.'
- Write-Error "MOTIVO_REMOTO $secret"
- $global:LASTEXITCODE=255
-}
-$script:sshBehavior='ok'
-if((Invoke-TandaSsh 'isaac@pc' 'Get-Date') -cne 'salida remota'){throw 'Invoke-TandaSsh mezcló stderr con la salida'}
-$script:sshBehavior='falla';$sshError=$null
-try{$null=Invoke-TandaSsh 'isaac@pc' 'Get-Date'}catch{$sshError=$_.Exception.Message}
-if($sshError -cnotlike 'SSH falló; nunca apagar sin evidencia verificada: *MOTIVO_REMOTO*' -or $sshError -match '(?i)custodia|credential\.json|\.key\b|[0-9a-f]{64}|qa-d0143296:A|post-quantum'){
- throw "Error SSH sin motivo remoto o sin sanear: $sshError"
-}
-Remove-Item Function:ssh
+# El error de SSH (stderr aparte, motivo saneado) y el arranque verificado se prueban con el Invoke-TandaSsh real en PROBAR_SSH.ps1.
 $hasta=[DateTimeOffset]::UtcNow.AddHours(1).ToString("yyyy-MM-ddTHH:mm:ss'Z'")
 foreach($invalid in @(@{Modo='Servidor';SoloVisual=$true},@{Modo='Apagar'},@{Modo='Ensayo'},@{Modo='Servidor'})){
  $rejected=$false

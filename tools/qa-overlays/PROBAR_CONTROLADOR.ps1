@@ -110,7 +110,7 @@ try{
  Require (Test-Throws {$null=New-TandaControllerPayload -Root $fixture.kit -Manifest $badManifest -Tanda "tanda-$stamp" -LimiteUtc '2026-12-01T12:00:00Z'} '*no está en el manifiesto*') 'Fichero elevado fuera del manifiesto aceptado'
  $command=New-TandaElevatedCommand (Get-TandaPayloadSha256 $payload)
  Require ($command.StartsWith('set "SystemRoot=C:\WINDOWS"&') -and $command -notmatch '(?i)for\s+/f' -and $command -notmatch '(?i)\bpwsh\b' -and $command.Length -lt 8000 -and
-  $command -match [regex]::Escape('C:\WINDOWS\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand')) 'La línea de comandos no entra por cmd con rutas literales'
+  $command -match [regex]::Escape('C:\WINDOWS\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -OutputFormat Text -EncodedCommand')) 'La línea de comandos no entra por cmd con rutas literales'
  foreach($name in $script:TandaClearedVariables){Require ($command.Contains('set "'+$name+'="')) "No se vacía $name"}
  foreach($name in 'COR_ENABLE_PROFILING','COR_PROFILER','CORECLR_ENABLE_PROFILING','COMPLUS_VERSION','APPDOMAIN_MANAGER_ASM','APPDOMAIN_MANAGER_TYPE','DOTNET_STARTUP_HOOKS'){
   Require ($script:TandaClearedVariables -contains $name) "La lista cerrada no incluye $name"

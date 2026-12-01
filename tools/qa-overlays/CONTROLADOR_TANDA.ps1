@@ -35,12 +35,22 @@ function New-TandaControllerPayload {
  $functions=foreach($name in 'Assert-TandaAdminOnlyItem','Assert-TandaProtectedLayout','New-TandaSecureDirectory','Assert-TandaNoReparseChain','Assert-TandaAdminOnlyWritable'){
   "function $name {$((Get-Command $name -CommandType Function).ScriptBlock.ToString())}"
  }
- $body=Get-Content -LiteralPath (Join-Path $PSScriptRoot 'SAMPLER_CONTROL.ps1') -Raw
+ $body=(Get-Content -LiteralPath (Join-Path $PSScriptRoot 'ENTORNO_ELEVADO.ps1') -Raw)+"`n"+(Get-Content -LiteralPath (Join-Path $PSScriptRoot 'SAMPLER_CONTROL.ps1') -Raw)
  $json=ConvertTo-Json -InputObject $parameters -Compress -Depth 6
  if($json.Contains("'")){throw 'QA_CONTROLADOR: comilla en los parámetros de la carga'}
  $payload="`$P=ConvertFrom-Json @'`n$json`n'@`n$($functions -join "`n")`n$body"
  $payload=$payload.Replace("`r`n","`n").TrimEnd("`n")+"`n#FIN-CARGA`n"
  if($payload -match '[^\x00-\x7F]'){throw 'QA_CONTROLADOR: la carga útil no es ASCII'}
+ $payload
+}
+# Carga util de un comando SSH cualquiera: el mismo preambulo y comprobacion de entorno que el controlador (Windows PowerShell
+# 5.1, token de Administradores, variables del CLR fuera) y despues el codigo, todo ASCII y terminado en la marca.
+function New-TandaSshPayload([string]$Code){
+ $prologue=(Get-Content -LiteralPath (Join-Path $PSScriptRoot 'ENTORNO_ELEVADO.ps1') -Raw).Replace("`r`n","`n").TrimEnd("`n")
+ $body=$Code.Replace("`r`n","`n").Trim("`n")
+ if(@($body -split "`n"|Where-Object {$_.Trim() -ceq '#FIN-CARGA'}).Count){throw 'QA_SSH: el codigo remoto contiene la marca de fin de carga'}
+ $payload=$prologue+"`nAssert-ElevatedEnvironment`n"+$body+"`n#FIN-CARGA`n"
+ if($payload -match '[^\x00-\x7F]'){throw 'QA_SSH: el codigo remoto no es ASCII (viaja por stdin verificado)'}
  $payload
 }
 function Get-TandaPayloadSha256([string]$Payload){
@@ -49,18 +59,19 @@ function Get-TandaPayloadSha256([string]$Payload){
 # Línea de comandos SSH: entra por cmd.exe (nativo, sin CLR), fija LITERALES y vacía la lista cerrada de variables del CLR
 # antes de arrancar Windows PowerShell 5.1 por ruta literal. El arranque -EncodedCommand lee stdin HASTA la marca
 # #FIN-CARGA, verifica el SHA-256 fijado por el servidor y solo entonces ejecuta; el resto de stdin queda para el
-# controlador (EOF = salir). Truncada o alterada: sale con 97 sin ejecutar nada.
+# controlador (EOF = salir). Truncada o alterada: sale con 97 sin ejecutar nada. Un error del código sale con 1 y su mensaje en TEXTO
+# por stderr (con -EncodedCommand, 5.1 los emitiría como CLIXML).
 function New-TandaElevatedCommand([string]$PayloadSha256){
  if($PayloadSha256 -cnotmatch '\A[0-9a-f]{64}\z'){throw 'QA_CONTROLADOR: hash de carga inválido'}
  $boot='$b=New-Object Text.StringBuilder;while(($l=[Console]::In.ReadLine()) -ne $null){[void]$b.Append($l).Append([char]10);if($l -ceq ''#FIN-CARGA''){break}};$s=$b.ToString();'+
   '$h=-join([Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::ASCII.GetBytes($s))|ForEach-Object {$_.ToString(''x2'')});'+
-  'if($h -cne '''+$PayloadSha256+'''){[Console]::Out.WriteLine(''CONTROLADOR_ERROR carga alterada o truncada'');exit 97};& ([scriptblock]::Create($s))'
+  'if($h -cne '''+$PayloadSha256+'''){[Console]::Out.WriteLine(''CONTROLADOR_ERROR carga alterada o truncada'');exit 97};try{& ([scriptblock]::Create($s))}catch{[Console]::Error.WriteLine($_.Exception.Message);exit 1}'
  $bootstrap=[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($boot))
  $clear=($script:TandaClearedVariables|ForEach-Object {'set "'+$_+'="'}) -join '& '
  $command='set "SystemRoot=C:\WINDOWS"& set "windir=C:\WINDOWS"& set "ComSpec=C:\WINDOWS\System32\cmd.exe"& '+
   'set "PATH=C:\WINDOWS\System32;C:\WINDOWS;C:\WINDOWS\System32\WindowsPowerShell\v1.0"& set "PATHEXT=.COM;.EXE;.BAT;.CMD"& '+
   'set "PSModulePath=C:\WINDOWS\System32\WindowsPowerShell\v1.0\Modules"& set "TEMP=C:\WINDOWS\Temp"& set "TMP=C:\WINDOWS\Temp"& '+
-  $clear+'& C:\WINDOWS\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand '+$bootstrap
+  $clear+'& C:\WINDOWS\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -OutputFormat Text -EncodedCommand '+$bootstrap
  if($command.Length -gt 8000){throw 'QA_CONTROLADOR: comando demasiado largo para cmd.exe'}
  $command
 }

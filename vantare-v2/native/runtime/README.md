@@ -244,8 +244,11 @@ La cola de 32 chunks nunca espera ready, ACK ni SQL al adquirir; saturación
 pierde chunks y deja huecos visibles. Fallos desactivan esa grabación con un
 diagnóstico, sin reiniciarla ni parar fotos. Al salir del bucle, incluso con
 error, hace flush y finish manteniendo Core vivo. El cierre espera por progreso
-(#2871): cada respuesta del helper reinicia el margen; solo se le mata tras 10 s
-sin avanzar o a los 15 s en total (el supervisor da 16 s al Core, #2873). Con `finished` confirmado, el estado se
+(#2871, #2966). Cada respuesta del helper y cada arranque efectivo de un
+reemplazo tras pedir el cierre reinician el margen. La espera vence tras 10 s
+sin avance o a los 15 s en total (el supervisor da 16 s al Core, #2873).
+Una reapertura que supere los 10 s sin responder mantiene la grabación incompleta
+con los bloques confirmados intactos (#2948). Con `finished` confirmado, el estado se
 publica en ese momento y sin causa, aunque luego haya que matar al helper al
 cerrar la base. Si el helper ya ha salido al ir a enviarle `stop`, el fallo
 solo se anota por stderr y la grabación cuenta como terminada: `finished`

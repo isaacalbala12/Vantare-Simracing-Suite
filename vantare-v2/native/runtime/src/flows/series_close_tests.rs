@@ -95,7 +95,8 @@ fn close(script: Script, limits: CloseLimits) -> Run {
     let start = fake.start;
     let mut now = || clock.get();
     let seen = Cell::new(None);
-    let closed = run(&mut fake, &mut now, limits, |_| {
+    let deadline = Deadline::new(limits, start, fake.progress());
+    let closed = run(&mut fake, &mut now, deadline, |_| {
         seen.set(Some(clock.get() - start));
     });
     Run {

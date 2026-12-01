@@ -1,5 +1,6 @@
 """Valida selección y orden de fixtures existentes, sin ejecutables ni GPU."""
 import json
+import re
 import shutil
 import unittest
 import tempfile
@@ -101,6 +102,21 @@ class InputsTests(unittest.TestCase):
             self.assertEqual(receipt["ci_receipt_sha256"], manifest["ci_artifact"]["receipt_sha256"])
             with self.assertRaises(FileExistsError):
                 packaging.seal_measurement(output, archive)
+
+    def test_root_scripts_cover_every_script_tanda_loads_from_its_own_folder(self):
+        scripts = Path(packaging.__file__).resolve().parent
+        reachable, pending = set(), ["TANDA.ps1"]
+        while pending:
+            name = pending.pop()
+            if name in reachable:
+                continue
+            reachable.add(name)
+            text = (scripts / name).read_text(encoding="utf-8-sig")
+            pending += re.findall(r"\$PSScriptRoot\s+'([A-Za-z_]+\.ps1)'", text)
+        self.assertGreater(len(reachable), 1)
+        self.assertEqual(sorted(reachable - set(packaging.ROOT_SCRIPTS)), [], "el kit no copia a su raíz un script que TANDA.ps1 carga")
+        for name in packaging.ROOT_SCRIPTS:
+            self.assertTrue((scripts / name).is_file(), name)
 
     def test_copy_tools_excludes_untracked_files(self):
         with tempfile.TemporaryDirectory() as temporary:

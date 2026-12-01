@@ -16,6 +16,10 @@ PRESENTMON_SHA = "b2a706bc6ad475749e3b7e3409263aa1e6906d45bdcf993f6dbc0f660188f1
 CORPUS_SHA = "c5b827ce1cfa558e732da934f11eb0f83f5dfb9e8a3c793f4d3f65ef8ca2a01c"
 # Tamaños son orientativos del plan; se exige igualdad del tamaño real de ambos PNG.
 # No se redimensiona la salida para superar el diff.
+# TANDA.ps1 se ejecuta desde la raíz del kit y carga estos scripts de su misma carpeta ($PSScriptRoot): sin ellos el
+# coordinador no arranca en el kit aunque las pruebas pasen desde tools/qa-overlays.
+ROOT_SCRIPTS = ("TANDA.ps1", "SEGURIDAD_TANDA.ps1", "LICENCIA_TANDA.ps1", "DISPOSICION_TANDA.ps1")
+
 SCENES = {
     "delta-trace": ("delta-trace-design-system.sequence.json", (760, 192)),
     "car-damage-visual": ("car-damage-visual-design-system.sequence.json", (200, 272)),
@@ -422,9 +426,8 @@ def prepare(repo, output, binary_directory, presentmon=None, corpus=None, invent
     copy_tracked_tree(scripts, output / "tools/qa-overlays")
     sampler = Path("vantare-v2/native/pruebas-rune/muestreador")
     copy_tracked_tree(repo / sampler, output / sampler)
-    shutil.copyfile(scripts / "TANDA.ps1", output / "TANDA.ps1")
-    shutil.copyfile(scripts / "SEGURIDAD_TANDA.ps1", output / "SEGURIDAD_TANDA.ps1")
-    shutil.copyfile(scripts / "LICENCIA_TANDA.ps1", output / "LICENCIA_TANDA.ps1")
+    for name in ROOT_SCRIPTS:
+        shutil.copyfile(scripts / name, output / name)
     shutil.copyfile(repo / "vantare-v2/native/ui/diff.py", output / "diff.py")
     (output / "vantare-v2/native/ui").mkdir(parents=True, exist_ok=True)
     shutil.copyfile(repo / "vantare-v2/native/ui/diff.py", output / "vantare-v2/native/ui/diff.py")

@@ -447,6 +447,26 @@ trabajador. Cualquier otro destino se rechaza antes del primer SSH. La
 cuenta la crea la raíz en el PC (administradora local, sin inicio de sesión
 interactivo, solo la clave del servidor); sin ella, el kit no puede lanzarse.
 
+Disposición por SID (`DISPOSICION_TANDA.ps1`, ISA-2365). Todo por SID, nunca
+por nombre (Windows en español llama «Administradores» al grupo):
+Administradores `S-1-5-32-544`, SYSTEM `S-1-5-18`, TrustedInstaller y OWNER
+RIGHTS `S-1-3-4`. El SID del trabajador es el propietario de `explorer.exe` de
+la sesión interactiva (`GetOwnerSid`, una sola sesión y un solo SID), no el de
+la cuenta SSH. `C:/VantareQA`, la tanda, `kit` y `salida-elevada` son de
+Administradores, con DACL protegida: escriben SYSTEM y Administradores
+(incluida `vantare-qa`) y el trabajador solo lee. `evidence`, `qa-core`,
+`measurement-qa` y `diagnostico` dan modificación al SID del trabajador. Las
+carpetas nacen ATÓMICAS con su descriptor (`CreateDirectory` con
+`DirectorySecurity`; si existen, se falla) y `kit` nace vacío y ya asegurado:
+el kit se copia dentro, sin ventana entre copiar y sellar. Después se asigna
+el propietario Administradores a todo el árbol y se comprueba que nada sea
+modificable por otro ni un enlace. El trabajador repite la comprobación
+(`Assert-TandaWorkspace`) antes de empezar. `PROBAR_DISPOSICION.ps1` ejecuta
+el mismo código en `pwsh` 7 y en Windows PowerShell 5.1 sobre una carpeta
+temporal del servidor y rechaza permisos amplios y enlaces. El kit queda de
+solo lectura para el trabajador: si algo escribía junto a los binarios, fallará
+al primer uso en el PC (paquete 6).
+
 Para una cita limitada a paridad visual y ciclo de vida, usar el workflow
 `QA kit artifacts` de nightly. La rama `qa-kit/<sha8>` debe apuntar al SHA ya
 integrado. Con el ID del run push exitoso, importar con `COMPILAR_TANDA.ps1

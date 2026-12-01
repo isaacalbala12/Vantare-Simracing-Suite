@@ -7,7 +7,7 @@ param(
  [string]$PythonExe='',
  [string]$SamplerTaskPrefix='',
  [string]$Pc='',
- [ValidateSet('vantare-qa','isaac')][string]$UsuarioSsh='vantare-qa',
+ [ValidateSet('vantare-qa')][string]$UsuarioSsh='vantare-qa',
  [string]$Usuario='isaac',
  [int]$Sesion=-1,
  [string]$NoAntesUtc='',
@@ -39,7 +39,7 @@ Set-StrictMode -Version Latest
 # Errores en texto plano, sin ANSI ni CLIXML, aunque el padre redirija stderr (aborto del 29-nov sin motivo legible).
 $ErrorView='NormalView'
 if($PSStyle){$PSStyle.OutputRendering='PlainText'}
-# SSH/scp entran con la cuenta administradora dedicada (-UsuarioSsh, solo SSH; isaac queda de respaldo). -Usuario es OTRA
+# SSH/scp entran con la cuenta administradora dedicada (-UsuarioSsh, solo SSH). isaac NO es destino SSH de TANDA: su HKCU/perfil lo escribe un proceso medio. -Usuario es OTRA
 # cosa: el usuario de la sesión interactiva del PC y el principal Limited del trabajador.
 $script:TandaPcHost='100.83.142.118'
 if(-not $Pc){$Pc="$UsuarioSsh@$script:TandaPcHost"}
@@ -1011,7 +1011,7 @@ function Invoke-TandaServer([string]$Root,[hashtable]$Measurement){
  if(-not $SoloVisual -and -not $Measurement){Assert-TandaMachineRegistry}
  Assert-TandaPython $PythonExe -SyntaxOnly
  $manifest=Assert-TandaInputs $Root
- if($Pc -cne "$UsuarioSsh@$script:TandaPcHost" -or $Usuario -cne 'isaac'){throw 'Destino/usuario fuera de autorización'}
+ if($UsuarioSsh -cne 'vantare-qa' -or $Pc -cne "vantare-qa@$script:TandaPcHost" -or $Usuario -cne 'isaac'){throw 'Destino/usuario fuera de autorización'}
  $sessionInfo=Invoke-TandaSsh $Pc (New-TandaPreflightCode)|ConvertFrom-Json -AsHashtable
  # El SID del trabajador es el del propietario de explorer.exe de la sesión interactiva, nunca el de la cuenta SSH.
  $workerSid=Assert-TandaConsoleSession $sessionInfo $Usuario

@@ -40,4 +40,6 @@ try {
     $broken=Invoke-Compile (Join-Path $work 'tmp') 'Contadores' $bad
     if ($broken.code -eq 0 -or $broken.out -notmatch 'No compila') { throw 'Un C# roto no se rechazó.' }
 } finally { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
+# Los hijos de las pruebas negativas terminan con codigo != 0 a proposito; no se lo dejamos a quien nos llama (el paso de CI usa $LASTEXITCODE).
+$global:LASTEXITCODE=0
 Write-Output 'PASS: 5.1 compila Contadores/Captura/Temperatura a DLL en TEMP con SHA-256 y carga los mismos bytes; powercfg por carpeta del sistema.'

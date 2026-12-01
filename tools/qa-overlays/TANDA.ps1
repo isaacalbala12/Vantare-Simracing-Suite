@@ -893,6 +893,8 @@ function New-TandaRemoteMeasurement([string]$Root,[string]$Remote,$Measurement){
   if($LASTEXITCODE){throw 'QA_TRANSFER_FAILED: copia de credencial'}
   & scp -q -o BatchMode=yes -o ConnectTimeout=15 -o StrictHostKeyChecking=yes $CorpusQA "$($Pc):$session/corpus.tar.gz"
   if($LASTEXITCODE){throw 'QA_TRANSFER_FAILED: copia de corpus'}
+  # measurement-qa es solo de administradores: lo copiado queda a nombre de Administradores y el trabajador solo lo lee.
+  $null=Invoke-TandaSsh $Pc (New-TandaSealKitCode $Remote 'measurement-qa')
  }finally{Remove-Item -LiteralPath $credential -ErrorAction Stop}
  $session
 }
@@ -933,23 +935,36 @@ function Read-TandaMeasurementFiles([string]$Root,[string]$Session,$Manifest){
  if((Get-FileHash -LiteralPath $corpus -Algorithm SHA256).Hash -ine $manifest.external_corpus.sha256){throw 'QA_PACKAGE_RECEIPT: corpus remoto distinto'}
  @{cli=$cli;credential=$credential;registry=$registry;key_id=$qa.key_id;corpus=$corpus}
 }
+# Limpieza ELEVADA (la ejecuta el servidor por SSH): solo donde escribe lo elevado, measurement-qa (carpeta solo de
+# administradores: isaac no puede cambiarla por un mount point). qa-core es del trabajador (isaac escribe ahí): lo elevado NO
+# recorre ni borra nada en ella; solo comprueba que el trabajador la dejó vacía.
 function Clear-TandaMeasurementFiles {
  param([string]$SessionRoot)
  $root=[IO.Path]::GetFullPath($SessionRoot)
  foreach($dir in @([IO.Path]::GetDirectoryName($root),$root,(Join-Path $root 'measurement-qa'),(Join-Path $root 'qa-core'))){
-  if((Test-Path -LiteralPath $dir) -and ((Get-Item -LiteralPath $dir -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'QA_PROFILE_CLEANUP: enlace en sesión QA'}
+  if((Test-Path -LiteralPath $dir) -and ((Get-Item -LiteralPath $dir -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'QA_PROFILE_CLEANUP: enlace en sesion QA'}
  }
  $session=Join-Path $root 'measurement-qa'
  foreach($name in 'credential.json','registry.txt','corpus.tar.gz'){
   $file=Join-Path $session $name
   if(Test-Path -LiteralPath $file -PathType Leaf){Remove-Item -LiteralPath $file -Force}
  }
- if((Test-Path -LiteralPath $session -PathType Container) -and -not (Get-ChildItem -LiteralPath $session -Force)){Remove-Item -LiteralPath $session}
+ if((Test-Path -LiteralPath $session -PathType Container) -and @(Get-ChildItem -LiteralPath $session -Force).Count){throw 'QA_PROFILE_CLEANUP: quedo material en measurement-qa'}
+ $profiles=Join-Path $root 'qa-core'
+ if((Test-Path -LiteralPath $profiles -PathType Container) -and @(Get-ChildItem -LiteralPath $profiles -Force).Count){throw 'QA_PROFILE_CLEANUP: qa-core sigue con el perfil del trabajador; lo limpia el propio trabajador'}
+}
+# Limpieza del TRABAJADOR (Limited, isaac): sus perfiles QA, en una carpeta suya. Rechaza enlaces y no sigue ninguno.
+function Clear-TandaWorkerProfiles {
+ param([string]$SessionRoot)
+ $root=[IO.Path]::GetFullPath($SessionRoot)
+ foreach($dir in @([IO.Path]::GetDirectoryName($root),$root,(Join-Path $root 'qa-core'))){
+  if((Test-Path -LiteralPath $dir) -and ((Get-Item -LiteralPath $dir -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'QA_PROFILE_CLEANUP: enlace en sesión QA'}
+ }
  $profiles=Join-Path $root 'qa-core'
  if(Test-Path -LiteralPath $profiles -PathType Container){
   $item=Get-Item -LiteralPath $profiles -Force
   if($item.FullName -ine $profiles -or (Get-ChildItem -LiteralPath $profiles -Force -Recurse -Attributes ReparsePoint)){throw 'QA_PROFILE_CLEANUP: raíz de perfiles no verificable'}
-  Remove-Item -LiteralPath $profiles -Recurse -Force
+  Get-ChildItem -LiteralPath $profiles -Force|Remove-Item -Recurse -Force
  }
 }
 # El trabajador borra su propia sesión aunque el servidor haya abortado o perdido el SSH.
@@ -960,7 +975,8 @@ function Invoke-TandaMeasurementWorker([string]$Root,[string]$Output,[string]$Se
   Invoke-TandaWorker $Root $Output $license
  }catch{$workerFailed=$true;throw}
  finally{
-  try{Clear-TandaMeasurementFiles $SessionRoot}
+  # El trabajador solo limpia lo suyo (qa-core); las credenciales de measurement-qa las retira el servidor.
+  try{Clear-TandaWorkerProfiles $SessionRoot}
   catch{if(-not $workerFailed){throw};Write-Warning "Limpieza del trabajador: $($_.Exception.Message)"}
  }
 }
@@ -975,7 +991,7 @@ while((Get-ScheduledTask -TaskName '{0}' -ErrorAction SilentlyContinue).State -e
  Start-Sleep -Milliseconds 200
 }}
 & {{ {1} }} '{2}'
-if((Test-Path -LiteralPath '{2}/measurement-qa') -or (Test-Path -LiteralPath '{2}/qa-core')){{throw 'QA_PROFILE_CLEANUP: quedó material QA tras limpiar'}}
+if(@(Get-ChildItem -LiteralPath '{2}/measurement-qa' -Force).Count -or @(Get-ChildItem -LiteralPath '{2}/qa-core' -Force).Count){{throw 'QA_PROFILE_CLEANUP: quedó material QA tras limpiar'}}
 '@ -f $Task,$cleanup,$Remote)
 }
 # El servidor guarda siempre el motivo del aborto en D:, aunque el trabajador no haya creado evidencia.

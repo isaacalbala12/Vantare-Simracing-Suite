@@ -486,6 +486,17 @@ temporal del servidor y rechaza permisos amplios y enlaces. El kit queda de
 solo lectura para el trabajador: si algo escribía junto a los binarios, fallará
 al primer uso en el PC (paquete 6).
 
+Raíz existente y `measurement-qa`. Si `C:/VantareQA` ya existe y no cumple la
+disposición (propietario Administradores, DACL protegida exacta) **se aborta
+sin tocarla**: corregirla con `Set-Acl` dejaría que un proceso medio la
+cambiara por un junction entre la comprobación y el cambio. La raíz de tandas
+antiguas hay que borrarla a mano UNA vez (y dejar que TANDA la cree). Por la
+misma razón `measurement-qa` es solo de administradores (el trabajador solo
+lee): el servidor escribe ahí la credencial, el registro y el corpus y los
+borra al terminar (la limpieza elevada no recorre `qa-core`, que es del
+trabajador y la limpia él, sin seguir enlaces). Si el servidor muere a mitad,
+la credencial queda en `measurement-qa` hasta la siguiente limpieza.
+
 Para una cita limitada a paridad visual y ciclo de vida, usar el workflow
 `QA kit artifacts` de nightly. La rama `qa-kit/<sha8>` debe apuntar al SHA ya
 integrado. Con el ID del run push exitoso, importar con `COMPILAR_TANDA.ps1

@@ -35,11 +35,14 @@ if (Test-Path -LiteralPath $target) { throw 'El job de ejecución debe empezar s
 if (-not (Test-VantareTargetPath $target) -or -not (Test-VantareTargetPath $extract)) { throw 'Extracción fuera de RUNNER_TEMP.' }
 [IO.Directory]::CreateDirectory((Split-Path $target)) | Out-Null
 Move-Item -LiteralPath (Join-Path $extract 'target') -Destination $target
-$env:VANTARE_NATIVE_DATA_ROOT = Join-Path $target 'qa-data'
+# #2977: when RUNNER_TEMP is not NTFS, only what the tests write (data and temp) moves
+# to the NTFS folder published by ci-ntfs-temp.ps1; target and caches stay put.
+$scratch = if ($env:VANTARE_CI_NTFS_TEMP) { Join-Path $env:VANTARE_CI_NTFS_TEMP "tests-$Suite" } else { $target }
+$env:VANTARE_NATIVE_DATA_ROOT = Join-Path $scratch 'qa-data'
 $env:LOCALAPPDATA = $env:VANTARE_NATIVE_DATA_ROOT
 $env:APPDATA = $env:VANTARE_NATIVE_DATA_ROOT
 [IO.Directory]::CreateDirectory($env:VANTARE_NATIVE_DATA_ROOT) | Out-Null
-$env:TMP = Join-Path $target 'tmp'
+$env:TMP = Join-Path $scratch 'tmp'
 $env:TEMP = $env:TMP
 [IO.Directory]::CreateDirectory($env:TMP) | Out-Null
 $env:PATH = "$(Join-Path $target 'debug');$env:PATH"

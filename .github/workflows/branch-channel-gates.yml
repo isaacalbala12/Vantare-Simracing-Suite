@@ -460,6 +460,9 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
           ref: ${{ github.sha }}
+      # #2977: log the runner filesystems; move only the tests' temp/data off a non-NTFS RUNNER_TEMP.
+      - name: Diagnose runner filesystem and require NTFS for test temp
+        run: pwsh -NoProfile -File native/scripts/ci-ntfs-temp.ps1 -Label '${{ matrix.suite }}'
       # Architecture tests call cargo tree --offline: reuse sources, never targets.
       - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
         if: matrix.suite == 'test'
@@ -649,6 +652,9 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
           ref: ${{ github.sha }}
+      # #2977: log the runner filesystems; move only the matrix data roots off a non-NTFS RUNNER_TEMP.
+      - name: Diagnose runner filesystem and require NTFS for installation roots
+        run: pwsh -NoProfile -File native/scripts/ci-ntfs-temp.ps1 -Label installation
       - uses: ./.github/actions/native-build-setup
       - name: Characterize Windows installation operations
         if: needs.policy.outputs.native != 'false'
@@ -670,6 +676,10 @@ jobs:
             ${{ runner.temp }}/installation-matrix/**/stdout.log
             ${{ runner.temp }}/installation-matrix/**/stderr.log
             ${{ runner.temp }}/installation-matrix/results.json
+            ${{ env.VANTARE_CI_NTFS_TEMP || runner.temp }}/installation-matrix/**/snapshot.json
+            ${{ env.VANTARE_CI_NTFS_TEMP || runner.temp }}/installation-matrix/**/stdout.log
+            ${{ env.VANTARE_CI_NTFS_TEMP || runner.temp }}/installation-matrix/**/stderr.log
+            ${{ env.VANTARE_CI_NTFS_TEMP || runner.temp }}/installation-matrix/results.json
           if-no-files-found: ignore
 
 

@@ -67,13 +67,15 @@ if ($LASTEXITCODE) { throw 'installed Hub data-root regression' }
 if ($LASTEXITCODE) { throw 'standalone Hub QA build failed' }
 pwsh -NoProfile -File native/hub/tests/development-fallback.ps1 -HubExecutable "$target/debug/vantare-hub.exe" -QaRoot "$env:RUNNER_TEMP/installation-hub-fallback"
 if ($LASTEXITCODE) { throw 'development Hub data-root fallback' }
+# #2977: the matrix creates the product data roots; move them off RUNNER_TEMP only when it is not NTFS.
+$matrixBase = if ($env:VANTARE_CI_NTFS_TEMP) { $env:VANTARE_CI_NTFS_TEMP -replace '\\', '/' } else { $env:RUNNER_TEMP }
 $legacy = Join-Path $env:RUNNER_TEMP 'matrix-legacy'
 New-Item -ItemType Directory -Path $legacy -Force | Out-Null
 gh release download native-beta-v0.0.975 --repo $env:GITHUB_REPOSITORY --pattern vantare-native-amd64-package.zip --dir $legacy
 if ($LASTEXITCODE) { throw 'pinned historical package unavailable' }
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File native/packaging/matrix/guard-tests.ps1 -Root "$env:RUNNER_TEMP/installation-matrix-guard"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File native/packaging/matrix/guard-tests.ps1 -Root "$matrixBase/installation-matrix-guard"
 if ($LASTEXITCODE) { throw 'installation matrix isolation failed' }
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File native/packaging/installation-matrix-tests.ps1 -Root "$env:RUNNER_TEMP/installation-matrix" -LegacyPackage "$legacy/vantare-native-amd64-package.zip" -TestVerifier "$target/debug/examples/matrix-verifier.exe" -BootProbe "$target/debug/examples/boot-confirmation-matrix.exe" -ReadProbe "$target/debug/examples/probe-read-matrix.exe" -WriteEngine "$target/debug/examples/installer-write-matrix.exe" -RootLauncher "$target/debug/vantare.exe" -HubExecutable "$target/debug/vantare-hub.exe"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File native/packaging/installation-matrix-tests.ps1 -Root "$matrixBase/installation-matrix" -LegacyPackage "$legacy/vantare-native-amd64-package.zip" -TestVerifier "$target/debug/examples/matrix-verifier.exe" -BootProbe "$target/debug/examples/boot-confirmation-matrix.exe" -ReadProbe "$target/debug/examples/probe-read-matrix.exe" -WriteEngine "$target/debug/examples/installer-write-matrix.exe" -RootLauncher "$target/debug/vantare.exe" -HubExecutable "$target/debug/vantare-hub.exe"
 if ($LASTEXITCODE) { throw 'installation matrix regression' }
 # #2771 (P5 PR C): actualización firmada con la raíz, la sesión y el feed reales. Todavía NO
 # bloquea (condición de la raíz): un fallo deja un aviso en el job y no lo tumba.

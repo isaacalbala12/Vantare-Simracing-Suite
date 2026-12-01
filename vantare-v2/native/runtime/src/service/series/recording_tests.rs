@@ -56,8 +56,12 @@ fn ready(path: &Path) {
     // Abrir read-only confirma ready/COMMIT y el cierre del writer anterior.
     let _reader = SeriesReader::open(&helper(), path).expect("fixture de grabación");
 }
-pub(super) fn wait_for(mut condition: impl FnMut() -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(10);
+pub(super) fn wait_for(condition: impl FnMut() -> bool) {
+    wait_within(Duration::from_secs(10), condition);
+}
+
+fn wait_within(timeout: Duration, mut condition: impl FnMut() -> bool) {
+    let deadline = Instant::now() + timeout;
     while !condition() {
         assert!(Instant::now() < deadline, "transición no observada");
         std::thread::sleep(Duration::from_millis(2)); // Solo espera una transición real del proceso.
@@ -274,20 +278,22 @@ fn assert_complete(path: &Path, blocks: u64, photos: u32) {
 #[test]
 fn storage_killed_with_pending_blocks_leaves_one_complete_recording() {
     let dir = Directory::new();
+    let budget = Duration::from_secs(60);
     let mut core = Core::new(49);
     let mut photos = 0;
     let mut recording = SeriesRecording::start(&mut core, Some(&dir.0), 49, || Ok(helper()));
     let path = dir.0.join(dir.state()["file"].as_str().expect("archivo"));
     let sent = acquire(&mut core, &mut photos, 4);
-    wait_for(|| worker(&recording).watermark() == sent);
+    wait_within(budget, || worker(&recording).watermark() == sent);
 
     // 1. Muere parado y le llegan bloques; 2. muere en mitad de una tanda.
     for (relaunch, before, after) in [(1, 0, 12), (2, 8, 8)] {
         acquire(&mut core, &mut photos, before);
+        let confirmed = worker(&recording).watermark();
         worker(&recording).kill_for_test();
         let sent = acquire(&mut core, &mut photos, after);
-        assert!(worker(&recording).watermark() < sent, "sin pendientes");
-        wait_for(|| {
+        assert!(confirmed < sent, "sin pendientes");
+        wait_within(budget, || {
             worker(&recording).relaunches() == relaunch && worker(&recording).watermark() == sent
         });
         recording.check(&core);
@@ -300,8 +306,12 @@ fn storage_killed_with_pending_blocks_leaves_one_complete_recording() {
     let confirmed = worker(&recording).watermark();
     worker(&recording).kill_for_test();
     let pending = acquire(&mut core, &mut photos, 8);
-    assert!(confirmed < pending && worker(&recording).watermark() < pending);
-    recording.finish(&mut core);
+    assert!(confirmed < pending);
+    // E1b verifica el contenido en disco. El reloj inyectado comprueba los
+    // límites de producto por separado, sin depender de la carga del servidor.
+    recording.finish_with(&mut core, |worker, attempted, publish| {
+        worker.close(attempted, CloseLimits::fixed(budget), publish)
+    });
 
     // El cierre publica además el resto de la vuelta abierta.
     let blocks = acquire(&mut core, &mut photos, 0);

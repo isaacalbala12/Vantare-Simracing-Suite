@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use super::series_close::{self, CloseLimits, CloseProbe, Closed};
+use super::series_close::{self, CloseLimits, CloseProbe, Closed, Deadline};
 use super::{
     LapSummary, LossCause, MAX_ANALYZED_LAPS, MAX_CHUNK_BYTES, SeriesAnalysis, SeriesChunk,
     SeriesLosses, SessionEvent,
@@ -610,23 +610,22 @@ impl SeriesWorker {
         limits: CloseLimits,
         on_confirmed: impl FnOnce(&SeriesStorageState),
     ) -> SeriesClose {
+        let mut probe = LiveClose(&mut self);
+        // Toma la referencia antes de pedir finish: el pump puede arrancar
+        // el reemplazo en cuanto se despierta para atenderlo.
+        let deadline = Deadline::new(limits, Instant::now(), probe.progress());
         let closed = if limits.stall.is_zero() || limits.cap.is_zero() {
             Closed::Unconfirmed(io::Error::new(
                 io::ErrorKind::TimedOut,
                 "plazo de cierre agotado",
             ))
-        } else if self.finish.send(Some(attempted)).is_err() {
+        } else if probe.0.finish.send(Some(attempted)).is_err() {
             Closed::Unconfirmed(io::Error::new(
                 io::ErrorKind::BrokenPipe,
                 "worker terminó antes de finish",
             ))
         } else {
-            series_close::run(
-                &mut LiveClose(&mut self),
-                &mut Instant::now,
-                limits,
-                on_confirmed,
-            )
+            series_close::run(&mut probe, &mut Instant::now, deadline, on_confirmed)
         };
         SeriesClose {
             closed,
@@ -640,7 +639,7 @@ struct LiveClose<'a>(&'a mut SeriesWorker);
 
 impl CloseProbe for LiveClose<'_> {
     fn progress(&self) -> u64 {
-        self.0.responses()
+        self.0.health.close_progress(self.0.responses())
     }
 
     fn confirmation(&mut self, wait: Duration) -> Option<io::Result<SeriesStorageState>> {
@@ -734,11 +733,16 @@ impl Relaunch {
 
 #[derive(Default)]
 struct StorageHealth {
+    replacement_starts: AtomicU64,
     relaunches: AtomicU64,
     down: AtomicBool,
 }
 
 impl StorageHealth {
+    fn close_progress(&self, responses: u64) -> u64 {
+        responses + self.replacement_starts.load(Ordering::Acquire)
+    }
+
     /// Nunca vuelve a `false`: los relanzamientos se acumulan en la grabación
     /// (el contador de intentos de `Relaunch` es otro y sí se reinicia).
     fn interrupted(&self) -> bool {
@@ -957,7 +961,12 @@ impl<'a> Pump<'a> {
                 }
                 self.close_relaunched = true;
             }
-            match storage.replace(pipe).and_then(|()| pipe.state("ready")) {
+            match storage.replace(pipe).and_then(|()| {
+                // El reemplazo ya arrancó. Su primera respuesta solo llega tras
+                // reabrir la base. El tope absoluto del cierre sigue corriendo.
+                health.replacement_starts.fetch_add(1, Ordering::Release);
+                pipe.state("ready")
+            }) {
                 Ok(ready) => {
                     if ready.finished || ready.watermark < self.watermark {
                         return Err(invalid(

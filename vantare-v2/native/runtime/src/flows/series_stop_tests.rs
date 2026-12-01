@@ -56,15 +56,7 @@ struct Pumped {
 
 /// El productor deja un bloque pendiente (índice 2) y pide cerrar.
 fn pump_against(storage: FakeStorage) -> Pumped {
-    let mut pipe = Pipe {
-        input: Input {
-            dies_on: storage.dies_on,
-            dead: false,
-            received: Vec::new(),
-        },
-        output: Cursor::new(storage.answers.as_bytes()),
-        progress: Arc::default(),
-    };
+    let mut pipe = fake_pipe(storage);
     let (chunks, receiver) = mpsc::channel();
     chunks.send(pending_chunk()).expect("bloque pendiente");
     let (finish, control) = mpsc::channel();
@@ -142,7 +134,7 @@ pub(crate) fn close_against(
         },
         // Instante fijo: el falso contesta a la primera.
         &mut || start,
-        CloseLimits::PRODUCT,
+        Deadline::new(CloseLimits::PRODUCT, start, 0),
         publish,
     );
     SeriesClose {
@@ -269,11 +261,41 @@ fn a_finished_exactly_at_the_last_ack_is_confirmed() {
 #[path = "series_loss_pump_tests.rs"]
 mod loss_pump;
 
-type FakePipe = Pipe<Input, Cursor<&'static [u8]>>;
+type FakePipe = Pipe<Input, FakeOutput>;
+
+struct FakeOutput {
+    bytes: Cursor<&'static [u8]>,
+    before_ready: Option<Box<dyn FnOnce() -> io::Result<()>>>,
+}
+
+impl io::Read for FakeOutput {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let bytes = self.fill_buf()?;
+        let read = std::cmp::min(buf.len(), bytes.len());
+        buf[..read].copy_from_slice(&bytes[..read]);
+        self.consume(read);
+        Ok(read)
+    }
+}
+
+impl BufRead for FakeOutput {
+    fn fill_buf(&mut self) -> io::Result<&[u8]> {
+        if let Some(before_ready) = self.before_ready.take() {
+            before_ready()?;
+        }
+        self.bytes.fill_buf()
+    }
+
+    fn consume(&mut self, amount: usize) {
+        self.bytes.consume(amount);
+    }
+}
 
 #[derive(Default)]
 struct Script {
     replacements: std::collections::VecDeque<FakeStorage>,
+    before_ready: Option<Box<dyn FnOnce() -> io::Result<()>>>,
+    health: Arc<StorageHealth>,
     previous: Vec<String>,
     waits: Vec<Duration>,
     finish: Option<mpsc::Sender<Option<u64>>>,
@@ -296,7 +318,7 @@ enum WaitAction {
     CancelRace,
 }
 
-impl PumpStorage<Input, Cursor<&'static [u8]>> for Script {
+impl PumpStorage<Input, FakeOutput> for Script {
     fn replace(&mut self, pipe: &mut FakePipe) -> io::Result<()> {
         let process = Mutex::new(());
         let _guard = lock_for_relaunch(&process, &self.cancelled)?;
@@ -306,7 +328,10 @@ impl PumpStorage<Input, Cursor<&'static [u8]>> for Script {
             .expect("relanzamiento inesperado");
         self.previous
             .push(String::from_utf8(std::mem::take(&mut pipe.input.received)).unwrap());
+        let progress = Arc::clone(&pipe.progress);
         *pipe = fake_pipe(next);
+        pipe.progress = progress;
+        pipe.output.before_ready = self.before_ready.take();
         if self.finish_on_replace {
             self.finish.take().unwrap().send(Some(REQUESTED)).unwrap();
         }
@@ -366,7 +391,10 @@ fn fake_pipe(script: FakeStorage) -> FakePipe {
             dead: false,
             received: Vec::new(),
         },
-        output: Cursor::new(script.answers.as_bytes()),
+        output: FakeOutput {
+            bytes: Cursor::new(script.answers.as_bytes()),
+            before_ready: None,
+        },
         progress: Arc::default(),
     }
 }
@@ -411,7 +439,7 @@ fn recover_against(
     let mut elapsed = Duration::ZERO;
     let mut pipe = fake_pipe(first);
     let mut pump = Pump::new(&receiver, &control, &latest, &mut sessions, time).unwrap();
-    let health = StorageHealth::default();
+    let health = Arc::clone(&script.health);
     let result = pump.run(
         &mut pipe,
         &mut script,
@@ -612,18 +640,120 @@ fn drop_interrupts_backoff_and_invalid_data_never_enters_it() {
 #[test]
 fn closing_restarts_once_immediately_even_when_the_replacement_also_dies() {
     let run = recover_against(
+        storage("[\"ack\",1]\n", None),
+        Script {
+            replacements: [storage("[\"ready\",1,false,0]\n", None)].into(),
+            ..Script::default()
+        },
+        close_chunks(),
+        vec![],
+        true,
+    );
+    assert_eq!(run.result.unwrap_err().kind(), io::ErrorKind::BrokenPipe);
+    assert_eq!(run.watermark, 1);
+    assert_eq!(run.commands.len(), 2);
+    assert_eq!(run.script.waits, []);
+}
+
+fn close_chunks() -> Vec<SeriesChunk> {
+    (1..=4)
+        .map(|index| {
+            let mut chunk = pending_chunk();
+            chunk.index = index;
+            chunk.offset += usize::try_from(index - 1).unwrap();
+            chunk.lost_before = 0;
+            chunk.block.samples[0].sequence += index - 1;
+            chunk
+        })
+        .collect()
+}
+
+fn close_during_reopen(replaced_at: u64, ready_at: u64) -> Recovered {
+    let second = Duration::from_secs;
+    let start = Instant::now();
+    let mut deadline = series_close::Deadline::new(CloseLimits::PRODUCT, start, 1);
+    let health = Arc::new(StorageHealth::default());
+    let observed = Arc::clone(&health);
+    let before_ready = move || {
+        // Un ACK previo, luego la caída con el segundo bloque en vuelo.
+        // Avanza el reloj al arrancar y hasta el instante anterior a `ready`.
+        // Durante ese intervalo no llega ninguna respuesta.
+        for at in replaced_at..=ready_at {
+            deadline.check(start + second(at), observed.close_progress(1))?;
+        }
+        Ok(())
+    };
+    recover_against(
+        storage("[\"ack\",1]\n", None),
+        Script {
+            replacements: [storage(
+                concat!(
+                    "[\"ready\",1,false,0]\n",
+                    "[\"ack\",2]\n[\"ack\",3]\n[\"ack\",4]\n",
+                    "[\"finished\",4,true,4]\n"
+                ),
+                None,
+            )]
+            .into(),
+            before_ready: Some(Box::new(before_ready)),
+            health,
+            ..Script::default()
+        },
+        close_chunks(),
+        vec![],
+        true,
+    )
+}
+
+#[test]
+fn a_replacement_makes_progress_before_ready_and_closes_with_all_blocks() {
+    // Arranca a los 3 s, responde a los 11: sin contar el arranque, vence a los 10.
+    let run = close_during_reopen(3, 11);
+    assert_eq!(
+        run.result.unwrap(),
+        SeriesStorageState {
+            watermark: REQUESTED,
+            finished: true,
+            attempted: REQUESTED,
+        }
+    );
+    assert_eq!(run.watermark, REQUESTED);
+}
+
+#[test]
+fn a_replacement_stuck_before_ready_times_out_with_the_confirmed_prefix() {
+    // Tras arrancar no hay más avance. Vence justo a los 12 s por inactividad.
+    assert!(close_during_reopen(2, 11).result.is_ok());
+    let stalled = close_during_reopen(2, 12);
+    assert_eq!(stalled.result.unwrap_err().kind(), io::ErrorKind::TimedOut);
+    assert_eq!(stalled.watermark, 1);
+    assert!(stalled.commands[1].is_empty());
+}
+
+#[test]
+fn a_replacement_cannot_extend_the_cap_even_after_late_progress() {
+    // El margen renovado llegaría a los 16 s, pero el cierre se corta a los 15.
+    assert!(close_during_reopen(6, 14).result.is_ok());
+    let capped = close_during_reopen(6, 15);
+    assert_eq!(capped.result.unwrap_err().kind(), io::ErrorKind::TimedOut);
+    assert_eq!(capped.watermark, 1);
+}
+
+#[test]
+fn a_replacement_that_never_starts_is_not_progress() {
+    let run = recover_against(
         storage("", None),
         Script {
-            replacements: [storage(READY, None)].into(),
+            cancelled: AtomicBool::new(true),
             ..Script::default()
         },
         vec![pending_chunk()],
         vec![],
         true,
     );
-    assert_eq!(run.result.unwrap_err().kind(), io::ErrorKind::BrokenPipe);
-    assert_eq!(run.commands.len(), 2);
-    assert_eq!(run.script.waits, []);
+    assert_eq!(run.result.unwrap_err().kind(), io::ErrorKind::Interrupted);
+    assert_eq!(run.script.health.close_progress(0), 0);
+    assert_eq!(run.commands.len(), 1);
 }
 
 #[test]

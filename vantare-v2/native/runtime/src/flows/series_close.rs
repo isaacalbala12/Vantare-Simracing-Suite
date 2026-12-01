@@ -3,9 +3,9 @@
 //! decide cuánto esperarle. Bajo disco ocupado cada COMMIT tarda, pero avanza:
 //! no se le mata mientras siga respondiendo.
 //!
-//! Progreso = cada respuesta que storage ya envía (ACK de bloque, ACK de evento
-//! de sesión, `finished`) y su salida. Sin señal ni protocolo nuevos: el cierre
-//! de la base (`stop` → checkpoint) es un único paso que debe caber en `stall`.
+//! El arranque de un reemplazo y cada respuesta de storage (incluido `ready`)
+//! reinician el margen sin progreso. La reapertura y el checkpoint final son
+//! pasos sin respuestas intermedias que deben caber en `stall`.
 //!
 //! Cierre de Vantare: el supervisor da al Core 16 s desde que le pide cerrar
 //! (#2873), más que este tope. Apagar o cerrar la sesión de Windows termina
@@ -62,7 +62,7 @@ pub enum Closed {
 
 /// Lo que el bucle observa de storage. Real: hilo y proceso; tests: guion.
 pub(super) trait CloseProbe {
-    /// Respuestas recibidas hasta ahora; solo crece.
+    /// Arranques de reemplazo y respuestas recibidas hasta ahora; solo crece.
     fn progress(&self) -> u64;
     /// Espera como mucho `wait` el resultado de `finish`.
     fn confirmation(&mut self, wait: Duration) -> Option<io::Result<SeriesStorageState>>;
@@ -119,10 +119,9 @@ impl Deadline {
 pub(super) fn run(
     probe: &mut impl CloseProbe,
     now: &mut impl FnMut() -> Instant,
-    limits: CloseLimits,
+    mut deadline: Deadline,
     on_confirmed: impl FnOnce(&SeriesStorageState),
 ) -> Closed {
-    let mut deadline = Deadline::new(limits, now(), probe.progress());
     let state = loop {
         if let Err(error) = deadline.check(now(), probe.progress()) {
             // Al vencer, se mira una vez más sin esperar: un `finished` que ya

@@ -415,6 +415,8 @@ function Invoke-TandaDryRun([string]$Root,[string]$Output){
  }
  $security=Invoke-TandaProcess (Get-Process -Id $PID).Path @('-NoProfile','-File',(Join-Path $Root 'tools/qa-overlays/PROBAR_SEGURIDAD.ps1')) (Join-Path $Output 'seguridad-falsa') 60
  if($security.code -ne 0){throw 'Regresiones de seguridad fallaron'}
+ $integrityTests=Invoke-TandaProcess (Get-Process -Id $PID).Path @('-NoProfile','-File',(Join-Path $Root 'tools/qa-overlays/PROBAR_INTEGRIDAD.ps1')) (Join-Path $Output 'integridad-falsa') 240
+ if($integrityTests.code -ne 0){throw 'Regresiones de la integridad de resultados fallaron'}
  $sshTests=Invoke-TandaProcess (Get-Process -Id $PID).Path @('-NoProfile','-File',(Join-Path $Root 'tools/qa-overlays/PROBAR_SSH.ps1')) (Join-Path $Output 'ssh-falso') 180
  if($sshTests.code -ne 0){throw 'Regresiones del arranque verificado de SSH fallaron'}
  $controllerTests=Invoke-TandaProcess (Get-Process -Id $PID).Path @('-NoProfile','-File',(Join-Path $Root 'tools/qa-overlays/PROBAR_CONTROLADOR.ps1')) (Join-Path $Output 'controlador-falso') 420
@@ -870,6 +872,8 @@ function Invoke-TandaWorker([string]$Root,[string]$Output,[hashtable]$License){
   @('# Revisión de texto — PENDIENTE','','Revisar parejas a tamaño real: mismo contenido/elipsis, baseline, tracking, sombra y recorte. No excluir texto del diff ni aprobar solo por <5 %.','') + @($manifest.captures|ForEach-Object {"- [ ] $($_.id): [GPUI](../gpui/$($_.id).png) | [Rune](../rune/$($_.id).png) | [pareja](../pares/$($_.id).png). Puede faltar PNG si falló la CLI; consultar estado/logs."}) | Set-Content -LiteralPath (Join-Path $Output 'texto/REVISION.md') -Encoding utf8
   Write-TandaJson $state (Join-Path $Output 'estado.json')
   Write-TandaEvidenceHashes $Output
+  # Con la evidencia ya sellada por hashes: archivo hecho por el propio trabajador (no por el servidor elevado).
+  $null=New-TandaEvidenceArchive $Output
  }
 }
 # TODO lo que el servidor ejecuta en el PC entra por el mismo arranque verificado que el controlador del sampler: cmd.exe con
@@ -1096,14 +1100,16 @@ function Invoke-TandaServer([string]$Root,[hashtable]$Measurement){
    if([DateTimeOffset]::UtcNow -ge [DateTimeOffset]::Parse($LimiteUtc)){throw 'Fin de ventana: no apagar'}
    Start-Sleep -Seconds 10
    if($controller -and $controller.process.HasExited){throw 'El controlador elevado del sampler terminó antes de tiempo; no apagar'}
-   $ready=Invoke-TandaSsh $Pc "Test-Path '$remote/evidence/evidence-hashes.json'"
+   # El trabajador deja el archivo de la evidencia (y su marcador) en diagnostico/ cuando termina, también si abortó.
+   $ready=Invoke-TandaSsh $Pc "Test-Path '$remote/diagnostico/evidence-tar.json'"
    if($ready.Trim() -ne 'True'){
     $taskState=Invoke-TandaSsh $Pc "`$t=Get-ScheduledTask -TaskName '$task';`$i=Get-ScheduledTaskInfo -TaskName '$task';@{state=[string]`$t.State;code=`$i.LastTaskResult}|ConvertTo-Json -Compress"|ConvertFrom-Json -AsHashtable
     if($taskState.state -ne 'Running' -and $taskState.code -ne 267009){throw "Trabajador no produjo evidencia: código $($taskState.code); no apagar"}
    }
   } until($ready.Trim() -eq 'True')
-  $archive="$remote/evidence.tar"
-  $expected=Invoke-TandaSsh $Pc "& 'C:\Windows\System32\tar.exe' -cf '$archive' -C '$remote/evidence' .;if(`$LASTEXITCODE){throw 'tar fallo'};(Get-FileHash '$archive' -Algorithm SHA256).Hash"
+  $archive="$remote/diagnostico/evidence.tar"
+  # El archivo lo hizo el trabajador; aqui solo se calcula SU hash (leer un fichero no ejecuta ni recorre nada del usuario).
+  $expected=Invoke-TandaSsh $Pc "(Get-FileHash -LiteralPath '$archive' -Algorithm SHA256).Hash"
   $temp=Join-Path $DestinoServidor ('.tanda-'+$stamp+'.tar')
   if(Test-Path -LiteralPath $temp){throw 'Descarga temporal ya existe'}
   & scp -q -o BatchMode=yes -o ConnectTimeout=15 -o StrictHostKeyChecking=yes "${Pc}:$archive" $temp
@@ -1119,6 +1125,12 @@ function Invoke-TandaServer([string]$Root,[hashtable]$Measurement){
   if($state.status -ne 'complete' -or -not $state.completed_without_error){throw 'Tanda abortada: evidencia copiada, no apagar'}
   if($SoloVisual -and ($state.scope -cne 'visual-lifecycle' -or $state.source_sha -cne $manifest.source_sha -or $state.measurements.Count -ne 0 -or $state.lifecycle -cne '4 passed; 0 failed' -or $state.captures.Count -ne (3*$manifest.captures.Count))){
    throw 'Evidencia visual/lifecycle incompleta o de otra tanda: no apagar'
+  }
+  # Integridad de resultados: cada fichero que produjo el sampler elevado (hashes.json, solo administradores) debe llegar
+  # idéntico en la evidencia; el usuario no puede haber cambiado un CSV entre medias. Cadena y visual no miden rondas.
+  if($Measurement -and -not $SoloCadena -and -not $SoloVisual){
+   $elevated=Invoke-TandaSsh $Pc (New-TandaElevatedHashesCode $remote)|ConvertFrom-Json -AsHashtable
+   Assert-TandaElevatedHashes $destination $elevated @($manifest.measurements|ForEach-Object {[string]$_.id})
   }
   # Evidencia verificada: se cierra el controlador (EOF) y se comprueba que su árbol elevado y su TEMP ya no están en el PC.
   if($controller){Stop-TandaServerController $controller $remote $destination;$controller=$null}

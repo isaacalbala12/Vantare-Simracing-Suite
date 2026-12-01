@@ -559,6 +559,23 @@ La carga es ASCII (si no, se rechaza antes de lanzar ssh), sin la marca
 `tar` y `icacls` se llaman por ruta literal. `PROBAR_SSH.ps1` prueba el
 `Invoke-TandaSsh` real con un «ssh» de ensayo.
 
+Integridad de resultados (ISA-2365). La evidencia pasa por manos del usuario
+(`evidence` es escribible por él), así que no es la referencia de lo que midió
+el sampler elevado. El servidor lee por SSH el `hashes.json` de cada ronda en
+`salida-elevada` (solo administradores) y, tras copiar la evidencia, exige que
+cada fichero listado esté idéntico en `perf/<id>/` (SHA-256), que existan
+`sampler-result.json` y `muestreo/completo.json`, que no haya ficheros de
+`muestreo/` que el controlador no produjo y que el `hashes.json` copiado sea el
+mismo; una ronda ausente o un CSV alterado, borrado o inventado aborta sin ACK
+ni apagado (`QA_INTEGRIDAD`). `root-info.json` queda fuera (lo escribe el
+trabajador). El archivo `evidence.tar` ya no lo crea el servidor elevado: lo
+hace el trabajador (Limited) en `diagnostico/` con un marcador `evidence-tar.json`
+y, si hay algún enlace en la evidencia, no se archiva; el servidor solo calcula
+su hash y lo verifica tras la copia. Lo que el trabajador deriva de los CSV
+(`resultado.json`) no está cubierto: hay que recalcularlo en el servidor desde
+los CSV verificados si se va a usar como veredicto. `PROBAR_INTEGRIDAD.ps1` lo
+prueba con el código remoto real en Windows PowerShell 5.1.
+
 `PROBAR_CONTROLADOR.ps1` ejecuta el controlador REAL (5.1, el mismo arranque por
 hash, aquí con `cmd.exe` haciendo de `sshd`) con una MUESTREAR simulada y una
 disposición real por SID: pedidos fuera de orden, grandes, con campos de más o

@@ -180,6 +180,23 @@ function Copy-TandaSamplerOutput($Handle){
   Copy-Item -LiteralPath $item.FullName -Destination (Join-Path $Handle.round $item.Name) -Recurse -Force
  }
 }
+# El archivo de la evidencia lo hace el TRABAJADOR (Limited): lo elevado nunca recorre un árbol que escribe el usuario (un
+# junction ahí haría que tar elevado leyera lo que no debe). Queda en diagnostico/ (fuera de evidence) con un marcador que
+# solo avisa de que está listo; el servidor calcula su propio hash y lo verifica tras la copia.
+function New-TandaEvidenceArchive([string]$Output){
+ $output=[IO.Path]::GetFullPath($Output)
+ $diagnostico=Join-Path (Split-Path $output -Parent) 'diagnostico'
+ if(-not (Test-Path -LiteralPath $diagnostico -PathType Container)){return $null}
+ if(@(Get-ChildItem -LiteralPath $output -Recurse -Force -Attributes ReparsePoint -ErrorAction SilentlyContinue).Count){throw 'QA_EVIDENCIA: enlace en la evidencia; no se archiva'}
+ $archive=Join-Path $diagnostico 'evidence.tar'
+ $marker=Join-Path $diagnostico 'evidence-tar.json'
+ if((Test-Path -LiteralPath $archive) -or (Test-Path -LiteralPath $marker)){throw 'QA_EVIDENCIA: el archivo de la evidencia ya existe'}
+ $result=Invoke-TandaProcess (Join-Path $env:SystemRoot 'System32\tar.exe') @('-cf',$archive,'-C',$output,'.') (Join-Path $diagnostico 'tar') 300
+ if($result.code){throw 'QA_EVIDENCIA: tar de la evidencia falló'}
+ Write-TandaJson @{bytes=(Get-Item -LiteralPath $archive).Length;utc=[DateTime]::UtcNow.ToString('o')} ($marker+'.tmp')
+ [IO.File]::Move($marker+'.tmp',$marker)
+ $archive
+}
 function Expand-TandaEvidence([string]$Archive,[string]$Destination){
  if(Test-Path -LiteralPath $Destination){throw 'Destino de extracción ya existe'}
  $names=@{}

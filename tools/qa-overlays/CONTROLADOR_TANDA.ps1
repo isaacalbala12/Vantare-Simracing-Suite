@@ -155,3 +155,56 @@ if(`$sessions.Count){throw 'QA_CONTROLADOR: quedan sesiones ETW propias tras cer
 'ok'
 "@
 }
+# Integridad de resultados: lo que produjo el controlador (salida-elevada/<id>/hashes.json, solo administradores) es la
+# referencia; el servidor la lee por SSH y la compara con lo que llegó en la evidencia (que pasó por manos del usuario).
+function New-TandaElevatedHashesCode([string]$Remote){
+ if($Remote -cnotmatch '\AC:/VantareQA/tanda-\d{8}T\d{6}Z\z'){throw 'QA_INTEGRIDAD: ruta de tanda no autorizada'}
+@"
+`$ErrorActionPreference='Stop'
+`$rounds=@()
+foreach(`$directory in Get-ChildItem -LiteralPath '$Remote/salida-elevada' -Directory -Force){
+ if(`$directory.Name -ceq 'arbol' -or `$directory.Name -ceq 'temp'){continue}
+ `$file=Join-Path `$directory.FullName 'hashes.json'
+ if(-not (Test-Path -LiteralPath `$file -PathType Leaf)){`$rounds+=,@{id=`$directory.Name;missing=`$true};continue}
+ # Windows PowerShell 5.1 no desenrolla el array de ConvertFrom-Json por la tuberia: se asigna antes de envolverlo.
+ `$parsed=Get-Content -LiteralPath `$file -Raw|ConvertFrom-Json
+ `$rows=@(`$parsed)
+ `$rounds+=,@{id=`$directory.Name;missing=`$false;hashes_sha256=(Get-FileHash -LiteralPath `$file -Algorithm SHA256).Hash.ToLowerInvariant();rows=@(foreach(`$row in `$rows){@{path=[string]`$row.path;sha256=[string]`$row.sha256}})}
+}
+@{rounds=`$rounds}|ConvertTo-Json -Compress -Depth 6
+"@
+}
+# Compara, ronda a ronda, cada fichero que el controlador hasheó con el que llegó en la evidencia. Falla si falta una
+# ronda, si un fichero distinto/ausente, si hay ficheros de muestreo que el controlador no produjo o si faltan los
+# imprescindibles. root-info.json queda fuera: lo escribe el trabajador y el controlador solo guarda una copia validada.
+function Assert-TandaElevatedHashes([string]$Destination,$Info,[string[]]$Ids){
+ $rounds=@{}
+ foreach($round in @($Info['rounds'])){$rounds[[string]$round['id']]=$round}
+ foreach($id in $Ids){
+  if($id -cnotmatch '\A[a-z0-9][a-z0-9-]+\z'){throw "QA_INTEGRIDAD: id de ronda inválido: $id"}
+  if(-not $rounds.ContainsKey($id) -or $rounds[$id]['missing']){throw "QA_INTEGRIDAD: la ronda $id no tiene hashes.json del sampler elevado"}
+  $round=$rounds[$id]
+  $perf=Join-Path $Destination "perf/$id"
+  $listed=@{}
+  foreach($row in @($round['rows'])){
+   $path=[string]$row['path'];$expected=[string]$row['sha256']
+   if($path -cnotmatch '\A[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*\z' -or $path.Split('/') -contains '..' -or $expected -cnotmatch '\A[0-9a-f]{64}\z'){throw "QA_INTEGRIDAD: fila de hashes inválida en $id"}
+   if($listed.ContainsKey($path)){throw "QA_INTEGRIDAD: fila duplicada en $id"}
+   $listed[$path]=$expected
+   if($path -ceq 'root-info.json'){continue}
+   $local=Resolve-TandaPath $perf $path
+   if(-not (Test-Path -LiteralPath $local -PathType Leaf)){throw "QA_INTEGRIDAD: falta $id/$path, producido por el sampler elevado"}
+   if((Get-FileHash -LiteralPath $local -Algorithm SHA256).Hash -ine $expected){throw "QA_INTEGRIDAD: $id/$path es distinto de lo que produjo el sampler elevado"}
+  }
+  foreach($required in 'sampler-result.json','muestreo/completo.json'){if(-not $listed.ContainsKey($required)){throw "QA_INTEGRIDAD: $id no tiene $required del sampler elevado"}}
+  $own=Join-Path $perf 'muestreo'
+  if(Test-Path -LiteralPath $own){
+   foreach($file in Get-ChildItem -LiteralPath $own -File -Recurse -Force){
+    $relative='muestreo/'+[IO.Path]::GetRelativePath($own,$file.FullName).Replace('\','/')
+    if(-not $listed.ContainsKey($relative)){throw "QA_INTEGRIDAD: $id/$relative no lo produjo el sampler elevado"}
+   }
+  }
+  $hashesFile=Join-Path $perf 'hashes.json'
+  if(-not (Test-Path -LiteralPath $hashesFile) -or (Get-FileHash -LiteralPath $hashesFile -Algorithm SHA256).Hash -ine [string]$round['hashes_sha256']){throw "QA_INTEGRIDAD: $id/hashes.json no coincide con el del sampler elevado"}
+ }
+}

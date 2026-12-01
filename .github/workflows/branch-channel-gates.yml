@@ -666,7 +666,7 @@ jobs:
           if ($LASTEXITCODE) { throw 'Installation characterization failed' }
 
       - name: Preserve installation matrix snapshots
-        if: always() && needs.policy.outputs.native != 'false'
+        if: always() && needs.policy.outputs.native != 'false' && env.VANTARE_CI_NTFS_TEMP == ''
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: installation-matrix-windows
@@ -676,10 +676,19 @@ jobs:
             ${{ runner.temp }}/installation-matrix/**/stdout.log
             ${{ runner.temp }}/installation-matrix/**/stderr.log
             ${{ runner.temp }}/installation-matrix/results.json
-            ${{ env.VANTARE_CI_NTFS_TEMP || runner.temp }}/installation-matrix/**/snapshot.json
-            ${{ env.VANTARE_CI_NTFS_TEMP || runner.temp }}/installation-matrix/**/stdout.log
-            ${{ env.VANTARE_CI_NTFS_TEMP || runner.temp }}/installation-matrix/**/stderr.log
-            ${{ env.VANTARE_CI_NTFS_TEMP || runner.temp }}/installation-matrix/results.json
+          if-no-files-found: ignore
+      # upload-artifact needs one common root: the NTFS folder (#2977) is a separate step.
+      - name: Preserve installation matrix snapshots from the NTFS folder
+        if: always() && needs.policy.outputs.native != 'false' && env.VANTARE_CI_NTFS_TEMP != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: installation-matrix-windows
+          overwrite: true
+          path: |
+            ${{ env.VANTARE_CI_NTFS_TEMP }}/installation-matrix/**/snapshot.json
+            ${{ env.VANTARE_CI_NTFS_TEMP }}/installation-matrix/**/stdout.log
+            ${{ env.VANTARE_CI_NTFS_TEMP }}/installation-matrix/**/stderr.log
+            ${{ env.VANTARE_CI_NTFS_TEMP }}/installation-matrix/results.json
           if-no-files-found: ignore
 
 

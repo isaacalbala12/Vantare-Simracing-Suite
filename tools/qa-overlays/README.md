@@ -571,6 +571,12 @@ Controlador elevado del sampler (ISA-2365). El servidor lanza por SSH, con
   cierra todo su árbol al salir (MUESTREAR y PresentMon), con los hijos con
   entorno de lista blanca y `TEMP` solo de administradores. Para sesiones ETW
   `vantare141-*`/`vantare-sonda-*` al empezar y al terminar.
+- **Lecturas con tiempo límite.** Un proceso del usuario puede poner un oplock sobre
+  `sampler-pedido.json` o `root-info.json`: abrir el fichero se queda bloqueado. Las lecturas
+  de evidencia van en una tarea aparte con tiempo límite (una sola pendiente por ruta), así el
+  bucle sigue vigilando plazo y EOF. La comprobación de vida del controlador desde el trabajador
+  (Limited) usa CIM (`Win32_Process.CreationDate`), no `Get-Process` (acceso denegado a procesos
+  elevados de otra cuenta); se prueba de verdad en el PC en el paquete 6.
 - Antes de crear nada, el servidor aborta si existe cualquier tarea `Vantare*`
   con RunLevel Highest (no borra ninguna).
 

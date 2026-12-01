@@ -35,14 +35,11 @@ if (Test-Path -LiteralPath $target) { throw 'El job de ejecución debe empezar s
 if (-not (Test-VantareTargetPath $target) -or -not (Test-VantareTargetPath $extract)) { throw 'Extracción fuera de RUNNER_TEMP.' }
 [IO.Directory]::CreateDirectory((Split-Path $target)) | Out-Null
 Move-Item -LiteralPath (Join-Path $extract 'target') -Destination $target
-# #2977: when RUNNER_TEMP is not NTFS, only what the tests write (data and temp) moves
-# to the NTFS folder published by ci-ntfs-temp.ps1; target and caches stay put.
-$scratch = if ($env:VANTARE_CI_NTFS_TEMP) { Join-Path $env:VANTARE_CI_NTFS_TEMP "tests-$Suite" } else { $target }
-$env:VANTARE_NATIVE_DATA_ROOT = Join-Path $scratch 'qa-data'
+$env:VANTARE_NATIVE_DATA_ROOT = Join-Path $target 'qa-data'
 $env:LOCALAPPDATA = $env:VANTARE_NATIVE_DATA_ROOT
 $env:APPDATA = $env:VANTARE_NATIVE_DATA_ROOT
 [IO.Directory]::CreateDirectory($env:VANTARE_NATIVE_DATA_ROOT) | Out-Null
-$env:TMP = Join-Path $scratch 'tmp'
+$env:TMP = Join-Path $target 'tmp'
 $env:TEMP = $env:TMP
 [IO.Directory]::CreateDirectory($env:TMP) | Out-Null
 $env:PATH = "$(Join-Path $target 'debug');$env:PATH"
@@ -91,7 +88,8 @@ try {
             & rustup run 1.99.1 cargo tree --offline --locked --workspace --depth 0 --prefix none
             if ($LASTEXITCODE) { throw 'El workspace no se puede resolver sin red tras preparar las fuentes.' }
         }
-        # Tests build their QA roots from RUNNER_TEMP: only this process sees the NTFS folder (#2977).
+        # Tests build their QA roots from RUNNER_TEMP (not TEMP/TMP): only this process sees the
+        # NTFS folder published by ci-ntfs-temp.ps1 when the real RUNNER_TEMP is not NTFS (#2977).
         if ($env:VANTARE_CI_NTFS_TEMP) { $env:RUNNER_TEMP = $env:VANTARE_CI_NTFS_TEMP }
         $env:CARGO_TARGET_DIR = $target
         $profile = if ($Suite -eq 'telemetria') { 'telemetria' } else { 'default' }

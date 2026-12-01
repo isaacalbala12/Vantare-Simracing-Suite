@@ -322,8 +322,7 @@ try {
     $env:VANTARE_CARGO_QUEUE_OWNER = [string]$PID
     $env:VANTARE_SLOT_TARGET = $slotTarget
     $env:CARGO_TARGET_DIR = $slotTarget
-    # #2977: ci-ntfs-temp.ps1 publishes this folder only when RUNNER_TEMP is not NTFS.
-    $env:TMP = if ($env:VANTARE_CI_NTFS_TEMP) { Join-Path $env:VANTARE_CI_NTFS_TEMP 'cargo-tmp' } else { Join-Path $slotTarget 'tmp' }
+    $env:TMP = Join-Path $slotTarget 'tmp'
     $env:TEMP = $env:TMP
     [IO.Directory]::CreateDirectory($env:TMP) | Out-Null
     # gates.ps1 lee VANTARE_BUILD_JOBS para -j/--build-jobs; no toca CARGO_BUILD_JOBS,

@@ -31,14 +31,22 @@ if ((Get-VolumeFormat $env:RUNNER_TEMP).Format -ceq 'NTFS') {
     Write-Host 'RUNNER_TEMP ya es NTFS: no se mueve nada.'
     return
 }
-$candidates = @([IO.DriveInfo]::GetDrives() | Where-Object {
-    $_.DriveType -eq 'Fixed' -and $_.IsReady -and $_.DriveFormat -ceq 'NTFS' -and $_.AvailableFreeSpace -ge 5GB
-} | Sort-Object { $_.Name -ne 'C:\' })
-if (-not $candidates) {
-    throw "El ejecutor no ofrece NTFS: RUNNER_TEMP está en $((Get-VolumeFormat $env:RUNNER_TEMP).Format) y no hay otro volumen fijo NTFS con 5 GB libres. El producto exige NTFS; no se omite el test."
-}
 $run = if ($env:GITHUB_RUN_ID) { "$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT" } else { [string]$PID }
-$folder = Join-Path $candidates[0].Name "vantare-ci-tmp\$run-$Label"
+# Prefer a subfolder of the user's NTFS temp: same ACLs, owner and AV exclusions the tests had
+# before. Otherwise another known NTFS fixed volume with room.
+if ($env:TEMP -and (Get-VolumeFormat $env:TEMP).Format -ceq 'NTFS') {
+    $volume = (Get-VolumeFormat $env:TEMP).Root
+    $folder = Join-Path $env:TEMP "vantare-ci\$run-$Label"
+} else {
+    $candidates = @([IO.DriveInfo]::GetDrives() | Where-Object {
+        $_.DriveType -eq 'Fixed' -and $_.IsReady -and $_.DriveFormat -ceq 'NTFS' -and $_.AvailableFreeSpace -ge 5GB
+    } | Sort-Object { $_.Name -ne 'C:\' })
+    if (-not $candidates) {
+        throw "El ejecutor no ofrece NTFS: RUNNER_TEMP está en $((Get-VolumeFormat $env:RUNNER_TEMP).Format), TEMP en $((Get-VolumeFormat $env:TEMP).Format) y no hay otro volumen fijo NTFS con 5 GB libres. El producto exige NTFS; no se omite el test."
+    }
+    $volume = $candidates[0].Name
+    $folder = Join-Path $volume "vantare-ci-tmp\$run-$Label"
+}
 [IO.Directory]::CreateDirectory($folder) | Out-Null
 # installation_write.rs expects the NTFS behaviour of the volumes it was written against:
 # no 8.3 aliases (a file literally named SERIES~1.DUC must be its own directory entry, not an
@@ -51,7 +59,7 @@ function Test-ShortNames([string]$Directory) {
 }
 Write-Host ("Alias 8.3 en {0}: {1}" -f $folder, (Test-ShortNames $folder))
 if (Test-ShortNames $folder) {
-    fsutil 8dot3name set $candidates[0].Name.TrimEnd('\') 1
+    fsutil 8dot3name set $volume.TrimEnd('\') 1
     Write-Host ("Alias 8.3 tras desactivarlos: {0}" -f (Test-ShortNames $folder))
 }
 Write-Host "RUNNER_TEMP no es NTFS: temporales de los tests en $folder (NTFS)."

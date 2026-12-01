@@ -230,8 +230,7 @@ pub fn core_alive(file: &str) -> bool {
     }
 }
 /// Nombre de archivo (sin ruta) del ejecutable del Core.
-#[cfg(windows)]
-const CORE_IMAGE: &str = "vantare-core.exe";
+pub(crate) const CORE_IMAGE: &str = "vantare-core.exe";
 /// Época (ms) y PID del Core que lleva el nombre de una grabación.
 #[cfg(windows)]
 fn core_owner(file: &str) -> Option<(u64, u32)> {

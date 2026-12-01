@@ -88,10 +88,11 @@ aparte de la que Inicio enciende y apaga: pide solo `SessionInfo` a 1 Hz (un
 cambio de estado llega al momento), ocupa una de las 8 plazas del núcleo y se
 cancela al salir. Un pipe callado durante su plazo de E/S (5 s) cuenta como
 fuente perdida **hasta la siguiente foto**: un latido no basta, porque puede
-venir de un núcleo reiniciado sin juego, que no publica ninguna (#2940). Este
-lector no se reconecta por su cuenta: solo una foto nueva que el núcleo publique
-(por ejemplo, con datos tras reconectar otra parte del Hub) lo devuelve a
-«conectada». El silencio se
+venir de un núcleo reiniciado sin juego, que no publica ninguna (#2940). Si el
+pipe calla su plazo, el lector se reconecta solo; tras reconectar, un núcleo con
+datos le manda una foto y vuelve a «conectada»; uno reiniciado sin juego no manda
+ninguna. Si lo que se para es el hilo lector del anfitrión (N3, #2946), el pipe no
+calla, no hay reconexión y sigue «perdida» hasta la siguiente foto. El silencio se
 mide con el reloj de la sesión y solo mientras el anfitrión mira: un salto de 2 s
 o más entre dos consultas (un PC suspendido) no cuenta.
 

@@ -526,6 +526,8 @@ fn only_the_file_name_of_the_image_counts_not_the_folder() {
     assert!(is_image("vantare-core.exe", "vantare-core.exe"));
     assert!(!is_image(r"C:\vantare-core.exe\otro.exe", "vantare-core.exe"));
     assert!(!is_image(r"C:\Vantare\vantare-core.exe.bak", "vantare-core.exe"));
+    // Un nombre que solo TERMINA como el del Core no es el Core.
+    assert!(!is_image(r"C:\Vantare\no-vantare-core.exe", "vantare-core.exe"));
 }
 #[cfg(windows)]
 #[test]

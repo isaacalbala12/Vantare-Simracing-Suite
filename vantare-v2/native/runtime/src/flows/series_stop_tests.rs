@@ -727,7 +727,7 @@ fn a_replacement_stuck_before_ready_times_out_with_the_confirmed_prefix() {
     let stalled = close_during_reopen(2, 12);
     assert_eq!(stalled.result.unwrap_err().kind(), io::ErrorKind::TimedOut);
     assert_eq!(stalled.watermark, 1);
-    assert!(stalled.commands[1].is_empty());
+    assert_eq!(stalled.commands[1], "");
 }
 
 #[test]

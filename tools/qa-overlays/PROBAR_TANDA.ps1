@@ -221,7 +221,9 @@ $script:transfer=[Collections.Generic.List[string]]::new()
 $script:fakeUser='PC\isaac';$script:tamper=$false
 function Assert-TandaMachineRegistry {}
 function Start-Sleep {param($Seconds,$Milliseconds)}
+$script:sshTargets=[Collections.Generic.List[string]]::new()
 function scp {
+ $script:sshTargets.Add([string]($args|Where-Object {$_ -match '^[^@\s]+@[^:\s]+:'}|Select-Object -First 1))
  if($args -contains '-r'){$script:transfer.Add('upload')}
  else {
   $script:transfer.Add('download')
@@ -231,6 +233,7 @@ function scp {
  $global:LASTEXITCODE=0
 }
 function Invoke-TandaSsh {param($Target,$Code)
+ $script:sshTargets.Add([string]$Target)
  if($Code -like '*Win32_ComputerSystem*') {return (@{user=$script:fakeUser;sessions=@(1)}|ConvertTo-Json -Compress)}
  if($Code -like '*evidence-hashes.json*' -and $Code.StartsWith('Test-Path')){return 'True'}
  if($Code -like '*tar -cf*'){return $script:fakeHash}
@@ -252,6 +255,10 @@ $script:DestinoServidor=Join-Path $sandbox 'server-copy'
 $null=New-Item -ItemType Directory -Path $script:DestinoServidor
 Invoke-TandaServer $root
 if(($script:transfer -join ',') -ne 'upload,register-sampler,register-worker,download,verified-ack,interactive-finish,unregister,unregister'){throw ('Orden de transferencia/apagado incorrecto: '+($script:transfer -join ','))}
+# Cuenta SSH dedicada: todo SSH/scp de la tanda visual va a vantare-qa@, nunca a isaac@ (la sesión es de isaac).
+if($script:sshTargets.Count -lt 8 -or @($script:sshTargets|Where-Object {$_ -cne 'vantare-qa@100.83.142.118' -and -not $_.StartsWith('vantare-qa@100.83.142.118:',[StringComparison]::Ordinal)}).Count){
+ throw ('SSH/scp de la tanda visual fuera de vantare-qa@: '+(($script:sshTargets|Select-Object -Unique) -join ','))
+}
 # Sesión ausente: nada de copiar, registrar tareas o apagar.
 $script:transfer.Clear();$script:fakeUser=$null
 $rejected=$false

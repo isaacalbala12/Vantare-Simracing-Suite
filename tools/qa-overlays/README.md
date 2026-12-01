@@ -437,6 +437,16 @@ credenciales, huellas ni variables. Los fallos anteriores (sesión,
 ventana o destino ya existente) solo aparecen en la salida del
 coordinador.
 
+Dos usuarios distintos (ISA-2365). `-UsuarioSsh` (defecto `vantare-qa`, o
+`isaac` como respaldo) es la cuenta administradora local, solo SSH, con la
+que el servidor entra en el PC: SSH, scp y el preflight usan
+`<UsuarioSsh>@100.83.142.118`. `-Usuario` (defecto `isaac`) sigue siendo el
+usuario de la sesión interactiva, el que comprueba el preflight (consola y
+`explorer.exe`, sesión única) y el principal de la tarea Limited del
+trabajador. Cualquier otro destino se rechaza antes del primer SSH. La
+cuenta la crea la raíz en el PC (administradora local, sin inicio de sesión
+interactivo, solo la clave del servidor); sin ella, el kit no puede lanzarse.
+
 Para una cita limitada a paridad visual y ciclo de vida, usar el workflow
 `QA kit artifacts` de nightly. La rama `qa-kit/<sha8>` debe apuntar al SHA ya
 integrado. Con el ID del run push exitoso, importar con `COMPILAR_TANDA.ps1
@@ -564,7 +574,7 @@ canal seguro (nunca en el repositorio) y acceso SSH real al PC con su
 huella ya verificada. La comprobación es de solo lectura.
 
 1. Preparar un script temporal que ejecute una única consulta inocua
-   `ssh.exe -o BatchMode=yes -o ConnectTimeout=15 -o StrictHostKeyChecking=yes isaac@100.83.142.118 "exit 0"`.
+   `ssh.exe -o BatchMode=yes -o ConnectTimeout=15 -o StrictHostKeyChecking=yes vantare-qa@100.83.142.118 "exit 0"`.
    Fijar la ruta absoluta local de ssh.exe. Guardar stderr y el código local
    en un log, devolver ese código y usar el known_hosts del mismo usuario.
    La consulta es de solo lectura y no abre ventanas en el PC. Declarar

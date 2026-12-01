@@ -19,6 +19,10 @@ if((Get-Content -LiteralPath "$PSScriptRoot/LANZAR-CITA.ps1" -Raw).Contains('Med
 $scratch=Join-Path ([IO.Path]::GetTempPath()) ('vantare-autorizacion-'+[guid]::NewGuid().ToString('N'))
 $null=New-Item -ItemType Directory $scratch
 $script:trace=[Collections.Generic.List[string]]::new()
+$script:sshTargets=[Collections.Generic.List[string]]::new()
+$script:scpTargets=[Collections.Generic.List[string]]::new()
+$script:workerCodes=[Collections.Generic.List[string]]::new()
+$script:consoleUser='PC\isaac'
 $script:behavior='valid'
 $script:pcSimulado=Join-Path $scratch 'measurement-qa'
 $script:CorpusQA=Join-Path $scratch 'corpus.tar.gz'
@@ -31,6 +35,7 @@ $script:signed=Join-Path $scratch 'credential-signed.json'
 $context=@{registry=('qa-d0143296:'+('A'*43));license=@{key_id='qa-d0143296';cli_sha256=$cliHash}
  authorization=@{valid_to_utc='vigente';checked_utc='comprobado';key_id='qa-d0143296';zip_sha256='c'*64}}
 function Invoke-TandaSsh {param($Target,$Code)
+ $script:sshTargets.Add([string]$Target)
  if($Code -like '* fingerprint*'){
   $script:trace.Add('huella')
   if($script:behavior -eq 'bad-fingerprint'){return 'incorrecta'}
@@ -49,6 +54,7 @@ function New-TandaSignedCredential {param($Image,$Fingerprint,$ApprovedKeyId,$Cl
  $script:signed
 }
 function scp {
+ $script:scpTargets.Add([string]($args|Where-Object {$_ -match '^[^@\s]+@[^:\s]+:'}|Select-Object -First 1))
  if($args -contains '-r'){$script:trace.Add('kit')}
  elseif($args[-2] -eq $script:signed){
   $script:trace.Add('credencial')
@@ -95,11 +101,12 @@ $script:NoAntesUtc=$now.AddMinutes(-10).ToString($format)
 $script:LimiteUtc=$now.AddMinutes(45).ToString($format)
 $script:fakeTar=Join-Path $scratch 'result.tar'
 function Invoke-TandaSsh {param($Target,$Code)
+ $script:sshTargets.Add([string]$Target)
  # Sin apagado, cualquier ACK, -Modo Apagar o shutdown es un fallo duro del test.
  if(($script:SinApagado -or $script:SoloCadena) -and $Code -match 'copia-servidor|apagado\.json|Set-ScheduledTask|Modo Apagar|shutdown'){
   $script:trace.Add('APAGADO-PROHIBIDO');throw 'SIN_APAGADO_VIOLADO'
  }
- if($Code -like '*Win32_ComputerSystem*'){return '{"user":"PC\\isaac","sessions":[1]}'}
+ if($Code -like '*Win32_ComputerSystem*'){return (@{user=$script:consoleUser;sessions=@(1)}|ConvertTo-Json -Compress)}
  if($Code -like '*trabajador-error.json*'){
   $null=[scriptblock]::Create($Code)
   return '{"task_info_error":"sin tarea en D:\\VantareServer\\custodia\\qa-license-cred\\a.json","worker":{"utc":"2026-11-29T22:30:00Z","error":"MOTIVO_DEL_TRABAJADOR","stack":"at C:/VantareQA/t/measurement-qa/credential.json y D:/VantareServer/custodia/qa-license/qa-d0143296/qa-license.key"},"remote_entries":["kit"]}'
@@ -136,6 +143,7 @@ function Invoke-TandaSsh {param($Target,$Code)
   $script:trace.Add('sampler-registrado');return ''
  }
  if($Code -like '*Register-ScheduledTask*'){
+  $script:workerCodes.Add($Code)
   if(-not $script:trace.Contains('credencial') -or -not $script:trace.Contains('corpus') -or
      $Code -notlike '*-MedicionAutorizadaHasta*' -or $Code -notlike '*-SesionMedicionQA*'){throw 'Trabajador sin autorización, credencial o corpus'}
   $license=Read-TandaMeasurementFiles $scratch $script:pcSimulado $manifest
@@ -233,6 +241,47 @@ foreach($case in 'valid','bad-fingerprint','bad-sign','bad-install','missing-bin
 }
 }
 $script:SinApagado=$false
+# Usuario SSH distinto del usuario de la sesión: SSH, scp y preflight entran con la cuenta administradora dedicada
+# (vantare-qa); la sesión interactiva y la tarea Limited del trabajador siguen siendo de isaac.
+$expectedPc='vantare-qa@100.83.142.118'
+$badTargets=@($script:sshTargets|Where-Object {$_ -cne $expectedPc}|Select-Object -Unique)
+if($script:sshTargets.Count -lt 50 -or $badTargets.Count){throw "SSH fuera de la cuenta dedicada ($($script:sshTargets.Count) llamadas): $($badTargets -join ',')"}
+$badScp=@($script:scpTargets|Where-Object {-not $_.StartsWith($expectedPc+':',[StringComparison]::Ordinal)}|Select-Object -Unique)
+if($script:scpTargets.Count -lt 20 -or $badScp.Count){throw "scp fuera de la cuenta dedicada ($($script:scpTargets.Count) llamadas): $($badScp -join ',')"}
+if($script:workerCodes.Count -lt 10){throw 'No se registró la tarea del trabajador'}
+foreach($code in $script:workerCodes){
+ if($code -notlike "*-UserId 'isaac' -LogonType Interactive -RunLevel Limited*" -or $code -notlike '*-Usuario isaac *' -or $code -like '*vantare-qa*'){
+  throw 'La tarea del trabajador no es Limited/Interactive de isaac con -Usuario isaac'
+ }
+}
+# El preflight sigue exigiendo la sesión única de isaac: si la consola fuera de vantare-qa se aborta sin tocar el PC.
+$script:consoleUser='PC\vantare-qa'
+$script:trace.Clear();$script:sshTargets.Clear();$script:scpTargets.Clear()
+$script:DestinoServidor=Join-Path $scratch 'consola-ajena';$null=New-Item -ItemType Directory $DestinoServidor
+$rejected=$null;try{$null=Invoke-TandaServer $scratch $context}catch{$rejected=$_.Exception.Message}
+if($rejected -cne 'Sin sesión única legítima: abortar sin copiar/lanzar/apagar' -or $script:scpTargets.Count -or $script:trace.Count){throw "La sesión de otro usuario no se rechazó antes de copiar: $rejected"}
+$script:consoleUser='PC\isaac'
+# Destino SSH que no es la cuenta dedicada (ni su respaldo declarado) = fuera de autorización, antes de cualquier SSH.
+foreach($bad in 'isaac@100.83.142.118','vantare-qa@100.83.142.119','root@100.83.142.118','vantare-qa@100.83.142.118 -oProxyCommand=x'){
+ $script:Pc=$bad;$script:sshTargets.Clear()
+ $rejected=$null;try{$null=Invoke-TandaServer $scratch $context}catch{$rejected=$_.Exception.Message}
+ if($rejected -cne 'Destino/usuario fuera de autorización' -or $script:sshTargets.Count){throw "Destino SSH no autorizado aceptado: $bad / $rejected"}
+}
+# Respaldo explícito: -UsuarioSsh isaac mantiene el destino isaac@ y solo ese.
+$script:UsuarioSsh='isaac';$script:Pc='isaac@100.83.142.118';$script:sshTargets.Clear()
+$script:DestinoServidor=Join-Path $scratch 'respaldo';$null=New-Item -ItemType Directory $DestinoServidor
+$script:behavior='valid';$script:trace.Clear()
+$null=Invoke-TandaServer $scratch $context
+if(-not $script:sshTargets.Count -or @($script:sshTargets|Where-Object {$_ -cne 'isaac@100.83.142.118'}).Count){throw 'El respaldo -UsuarioSsh isaac no usó isaac@'}
+$script:UsuarioSsh='vantare-qa';$script:Pc=$expectedPc
+# Parámetros reales: defecto vantare-qa; el usuario SSH no cambia -Usuario ni admite otras cuentas.
+$pwshExe=Join-Path $PSHOME 'pwsh.exe'
+$defaults=@(& $pwshExe -NoProfile -NonInteractive -Command ". '$PSScriptRoot/TANDA.ps1' -SoloFunciones; `$Pc; `$UsuarioSsh; `$Usuario")
+if(($defaults -join '|') -cne 'vantare-qa@100.83.142.118|vantare-qa|isaac'){throw "Parámetros por defecto incorrectos: $($defaults -join '|')"}
+$backup=@(& $pwshExe -NoProfile -NonInteractive -Command ". '$PSScriptRoot/TANDA.ps1' -SoloFunciones -UsuarioSsh isaac; `$Pc; `$UsuarioSsh; `$Usuario")
+if(($backup -join '|') -cne 'isaac@100.83.142.118|isaac|isaac'){throw "El respaldo -UsuarioSsh isaac no fija Pc: $($backup -join '|')"}
+$null=& $pwshExe -NoProfile -NonInteractive -Command ". '$PSScriptRoot/TANDA.ps1' -SoloFunciones -UsuarioSsh otro" 2>&1
+if($LASTEXITCODE -eq 0){throw '-UsuarioSsh acepta cuentas fuera de la lista cerrada'}
 # Trabajador vacío: toda la cadena hasta antes de medir, cero rondas, nunca ACK ni apagado.
 $script:SoloCadena=$true
 # En cadena se registran DOS tareas elevadas: la del primer caso real (solo se comprueba) y la de vida.

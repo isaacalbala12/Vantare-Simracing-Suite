@@ -267,21 +267,24 @@ foreach($bad in 'isaac@100.83.142.118','vantare-qa@100.83.142.119','root@100.83.
  $rejected=$null;try{$null=Invoke-TandaServer $scratch $context}catch{$rejected=$_.Exception.Message}
  if($rejected -cne 'Destino/usuario fuera de autorización' -or $script:sshTargets.Count){throw "Destino SSH no autorizado aceptado: $bad / $rejected"}
 }
-# Respaldo explícito: -UsuarioSsh isaac mantiene el destino isaac@ y solo ese.
+# Con isaac por SSH volverían el AutoRun de cmd de su HKCU (sshd usa cmd /c sin /d), COMPlus_* y los módulos de Documents:
+# -UsuarioSsh isaac queda PROHIBIDO para todo lo que ejecuta el servidor (preflight, disposición, controlador, medición).
+# El parámetro real ya no admite isaac (ValidateSet): se retira su atributo para probar también la guarda interna.
+Remove-Variable -Name UsuarioSsh -Scope Script -Force
 $script:UsuarioSsh='isaac';$script:Pc='isaac@100.83.142.118';$script:sshTargets.Clear()
 $script:DestinoServidor=Join-Path $scratch 'respaldo';$null=New-Item -ItemType Directory $DestinoServidor
 $script:behavior='valid';$script:trace.Clear()
-$null=Invoke-TandaServer $scratch $context
-if(-not $script:sshTargets.Count -or @($script:sshTargets|Where-Object {$_ -cne 'isaac@100.83.142.118'}).Count){throw 'El respaldo -UsuarioSsh isaac no usó isaac@'}
+$rejected=$null;try{$null=Invoke-TandaServer $scratch $context}catch{$rejected=$_.Exception.Message}
+if($rejected -cne 'Destino/usuario fuera de autorización' -or $script:sshTargets.Count -or $script:trace.Count){throw "-UsuarioSsh isaac se aceptó para la medición: $rejected"}
 $script:UsuarioSsh='vantare-qa';$script:Pc=$expectedPc
-# Parámetros reales: defecto vantare-qa; el usuario SSH no cambia -Usuario ni admite otras cuentas.
+# Parámetros reales: defecto vantare-qa; la lista cerrada solo admite vantare-qa y no cambia -Usuario.
 $pwshExe=Join-Path $PSHOME 'pwsh.exe'
 $defaults=@(& $pwshExe -NoProfile -NonInteractive -Command ". '$PSScriptRoot/TANDA.ps1' -SoloFunciones; `$Pc; `$UsuarioSsh; `$Usuario")
 if(($defaults -join '|') -cne 'vantare-qa@100.83.142.118|vantare-qa|isaac'){throw "Parámetros por defecto incorrectos: $($defaults -join '|')"}
-$backup=@(& $pwshExe -NoProfile -NonInteractive -Command ". '$PSScriptRoot/TANDA.ps1' -SoloFunciones -UsuarioSsh isaac; `$Pc; `$UsuarioSsh; `$Usuario")
-if(($backup -join '|') -cne 'isaac@100.83.142.118|isaac|isaac'){throw "El respaldo -UsuarioSsh isaac no fija Pc: $($backup -join '|')"}
-$null=& $pwshExe -NoProfile -NonInteractive -Command ". '$PSScriptRoot/TANDA.ps1' -SoloFunciones -UsuarioSsh otro" 2>&1
-if($LASTEXITCODE -eq 0){throw '-UsuarioSsh acepta cuentas fuera de la lista cerrada'}
+foreach($other in 'isaac','otro'){
+ $null=& $pwshExe -NoProfile -NonInteractive -Command ". '$PSScriptRoot/TANDA.ps1' -SoloFunciones -UsuarioSsh $other" 2>&1
+ if($LASTEXITCODE -eq 0){throw "-UsuarioSsh $other aceptado: solo vantare-qa"}
+}
 # Trabajador vacío: toda la cadena hasta antes de medir, cero rondas, nunca ACK ni apagado.
 $script:SoloCadena=$true
 # En cadena se registran DOS tareas elevadas: la del primer caso real (solo se comprueba) y la de vida.

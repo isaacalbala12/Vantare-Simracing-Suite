@@ -639,7 +639,7 @@ struct LiveClose<'a>(&'a mut SeriesWorker);
 
 impl CloseProbe for LiveClose<'_> {
     fn progress(&self) -> u64 {
-        self.0.health.close_progress(self.0.responses())
+        self.0.health.close_progress(&self.0.progress)
     }
 
     fn confirmation(&mut self, wait: Duration) -> Option<io::Result<SeriesStorageState>> {
@@ -739,8 +739,8 @@ struct StorageHealth {
 }
 
 impl StorageHealth {
-    fn close_progress(&self, responses: u64) -> u64 {
-        responses + self.replacement_starts.load(Ordering::Acquire)
+    fn close_progress(&self, responses: &AtomicU64) -> u64 {
+        responses.load(Ordering::Acquire) + self.replacement_starts.load(Ordering::Acquire)
     }
 
     /// Nunca vuelve a `false`: los relanzamientos se acumulan en la grabación

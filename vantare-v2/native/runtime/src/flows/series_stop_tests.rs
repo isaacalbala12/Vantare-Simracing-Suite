@@ -291,10 +291,12 @@ impl BufRead for FakeOutput {
     }
 }
 
+type BeforeReady = Box<dyn FnOnce(&AtomicU64) -> io::Result<()>>;
+
 #[derive(Default)]
 struct Script {
     replacements: std::collections::VecDeque<FakeStorage>,
-    before_ready: Option<Box<dyn FnOnce() -> io::Result<()>>>,
+    before_ready: Option<BeforeReady>,
     health: Arc<StorageHealth>,
     previous: Vec<String>,
     waits: Vec<Duration>,
@@ -330,8 +332,10 @@ impl PumpStorage<Input, FakeOutput> for Script {
             .push(String::from_utf8(std::mem::take(&mut pipe.input.received)).unwrap());
         let progress = Arc::clone(&pipe.progress);
         *pipe = fake_pipe(next);
-        pipe.progress = progress;
-        pipe.output.before_ready = self.before_ready.take();
+        pipe.progress = Arc::clone(&progress);
+        if let Some(before_ready) = self.before_ready.take() {
+            pipe.output.before_ready = Some(Box::new(move || before_ready(&progress)));
+        }
         if self.finish_on_replace {
             self.finish.take().unwrap().send(Some(REQUESTED)).unwrap();
         }
@@ -674,12 +678,13 @@ fn close_during_reopen(replaced_at: u64, ready_at: u64) -> Recovered {
     let mut deadline = series_close::Deadline::new(CloseLimits::PRODUCT, start, 1);
     let health = Arc::new(StorageHealth::default());
     let observed = Arc::clone(&health);
-    let before_ready = move || {
+    let before_ready = move |responses: &AtomicU64| {
         // Un ACK previo, luego la caída con el segundo bloque en vuelo.
         // Avanza el reloj al arrancar y hasta el instante anterior a `ready`.
         // Durante ese intervalo no llega ninguna respuesta.
+        assert_eq!(responses.load(Ordering::Acquire), 1);
         for at in replaced_at..=ready_at {
-            deadline.check(start + second(at), observed.close_progress(1))?;
+            deadline.check(start + second(at), observed.close_progress(responses))?;
         }
         Ok(())
     };
@@ -752,7 +757,7 @@ fn a_replacement_that_never_starts_is_not_progress() {
         true,
     );
     assert_eq!(run.result.unwrap_err().kind(), io::ErrorKind::Interrupted);
-    assert_eq!(run.script.health.close_progress(0), 0);
+    assert_eq!(run.script.health.close_progress(&AtomicU64::default()), 0);
     assert_eq!(run.commands.len(), 1);
 }
 

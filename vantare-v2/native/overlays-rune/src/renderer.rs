@@ -87,6 +87,10 @@ pub(crate) struct Painters {
     sound: crate::session_alerts::sound::Speaker,
 }
 impl Painters {
+    pub fn placement(&self, id: &str) -> Option<Placement> {
+        self.entries.get(id).map(|entry| entry.placement)
+    }
+
     pub fn attach_assets(&mut self, assets: &Arc<rune::ImageCache>) {
         if self
             .assets

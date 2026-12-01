@@ -21,8 +21,13 @@ fn main() -> ExitCode {
     }
 
     let args: Vec<_> = std::env::args_os().skip(1).collect();
-    if args.first().is_some_and(|a| a == "--capture-scene") {
-        return match vantare_overlays_rune::capture::run(&args[1..]) {
+    let capture = match args.first().and_then(|arg| arg.to_str()) {
+        Some("--capture-scene") => Some(vantare_overlays_rune::capture::run(&args[1..])),
+        Some("--capture-notice") => Some(vantare_overlays_rune::capture_notice::run(&args[1..])),
+        _ => None,
+    };
+    if let Some(result) = capture {
+        return match result {
             Ok(()) => {
                 eprintln!("OK");
                 ExitCode::SUCCESS

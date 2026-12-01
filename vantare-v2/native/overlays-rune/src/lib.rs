@@ -1,5 +1,6 @@
 //! Arranque y política del proceso de overlays; sin crear dispositivos gráficos.
 pub mod capture;
+pub mod capture_notice;
 pub mod eficiencia;
 pub mod host;
 pub mod input_telemetry;
@@ -29,6 +30,7 @@ pub mod pedals_telemetry;
 pub mod racing_flags;
 mod radar;
 pub mod recording_notice;
+mod recording_notice_painter;
 pub mod relative;
 mod relative_eficiencia;
 mod renderer;

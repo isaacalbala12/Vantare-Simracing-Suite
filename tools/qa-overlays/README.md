@@ -627,7 +627,12 @@ camino alternativo. Los ficheros deben ser de disco, sin reparse point ni más d
 (`NtQueryDirectoryFile`). Nunca se acepta una ruta UNC, `\\?\` ni `\??\`. Los errores son tipados (`TandaFsException.Kind`), no se
 distinguen por su texto. (C) Todas las esperas tienen plazo: el `scp` va por `Invoke-TandaScp` (`Invoke-TandaProcess` con plazo total) y
 el controlador lee el pedido y hace el hash de los ficheros de cada ronda con plazo (un oplock del trabajador no lo congela); su
-registro y su señal viven en `privado`, que el trabajador no puede abrir. `evidence.tar` se lee de un solo handle (tamaño, hash y copia
+registro y su señal viven en `privado`, que el trabajador no puede abrir, y la salida de cada ronda se PRODUCE en `privado\<id>`
+(MUESTREAR, `root-info.json`, `hashes.json`, `sampler-result.json`) y se PUBLICA en `salida-elevada\<id>` con ficheros nuevos
+(`CreateNew`, nunca renombrar) desde una tarea con plazo: `CAPTURA-LISTA.json` en cuanto aparece y, al cerrar la ronda, el resto con
+`hashes.json` y, el último, `sampler-result.json`. Una creación que se quede esperando (un lease del trabajador sobre la carpeta
+pública) no congela el bucle, que sigue vigilando plazo y EOF (`PROBAR_CONTROLADOR.ps1`, con un gancho solo de modo prueba que simula
+la espera: en este Windows no se pudo conseguir un lease de directorio real); si la publicación no termina en 30 s la ronda falla. `evidence.tar` se lee de un solo handle (tamaño, hash y copia
 a `privado`, con el tope también durante la copia) y el `scp` sale de esa copia. La limpieza elevada solo borra en `measurement-qa`
 (de administradores) y cuenta `qa-core` sobre el handle fijado; tolera que no exista y rechaza un enlace.
 `PROBAR_FS_SEGURO.ps1` (pwsh 7 y 5.1, incluida la carpeta convertida en junction EN SITIO tras fijarla), `PROBAR_LECTURAS_ELEVADAS.ps1`

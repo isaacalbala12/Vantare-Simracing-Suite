@@ -111,6 +111,14 @@ function Stop-TestController($Handle,[int]$Seconds=20){
  Close-TandaOwned $Handle
  @{code=$code;out=[IO.File]::ReadAllText($Handle.log+'.stdout.txt')}
 }
+# Payload con el gancho SOLO de modo prueba que hace que cada creacion publicada en salida-elevada se quede esperando (simula un lease/oplock del
+# trabajador sobre la carpeta publica, que en este Windows no se ha podido reproducir de verdad).
+function New-StalledPayload($Fixture,[int]$StallMs){
+ $payload=New-TestPayload $Fixture -Seconds 3
+ $patched=[regex]::Replace($payload,'("modo"\s*:\s*"prueba")',('$1,"retraso_publicacion_ms":'+$StallMs),1)
+ Require ($patched -cne $payload) 'No se pudo añadir el retraso de publicación al payload'
+ $patched
+}
 function Request-Round($Fixture,[string]$Id,[string]$Content='',[switch]$Mode){
  $round=Join-Path $Fixture.evidence "perf\$Id"
  $null=New-Item -ItemType Directory -Path $round -Force
@@ -372,16 +380,31 @@ Require (Test-Throws {Assert-TandaPrivateDirectory $inheritDir} '*') 'Una carpet
   $stop=Stop-TestController $controller 15
   Require ($stop.code -eq 0 -and $stop.out -match 'CONTROLADOR_FIN eof' -and $clock.Elapsed.TotalSeconds -lt 15) "Con un oplock sobre el pedido el controlador no salió por EOF a tiempo: $($stop.out)"
  }finally{$null=[OplockHolder]::CloseHandle($handle)}
+ # ===== Una creacion que se queda esperando al publicar NO congela el bucle: sigue vigilando plazo y EOF =====
+ # La ronda se produce en privado\<id> y se publica con ficheros NUEVOS desde una tarea con plazo (nunca en el hilo del bucle).
+ $fixture=New-Fixture 'publicacion-bloqueada'
+ $controller=Start-TestController $fixture (New-StalledPayload $fixture 600000)
+ Request-Round $fixture 'round-1'
+ [IO.File]::WriteAllText((Join-Path $fixture.evidence 'perf\round-1\root-info.json'),$identity)
+ Wait-Until {Test-Path -LiteralPath (Join-Path $fixture.session 'privado\round-1\sampler-result.json')} 60 'resultado de la ronda en privado'
+ $before=Get-ControllerCycles $fixture
+ Wait-Until {(Get-ControllerCycles $fixture) -ge ($before+20)} 20 'el bucle sigue dando vueltas con la publicacion bloqueada'
+ Require (-not (Test-Path -LiteralPath (Join-Path $fixture.out 'round-1\sampler-result.json'))) 'Se publico la salida a pesar de la creacion bloqueada'
+ Require (-not $controller.process.HasExited) 'El controlador salio con la publicacion bloqueada'
+ $clock=[Diagnostics.Stopwatch]::StartNew()
+ $stop=Stop-TestController $controller 20
+ Require ($stop.code -eq 0 -and $stop.out -match 'CONTROLADOR_FIN eof' -and $clock.Elapsed.TotalSeconds -lt 20) "Con la publicacion bloqueada el controlador no salio por EOF a tiempo: $($stop.out)"
+ Require (-not (Test-Path -LiteralPath (Join-Path $fixture.out 'arbol'))) 'El arbol elevado sigue tras EOF con la publicacion bloqueada'
  # ===== EOF en mitad de una ronda: el Job se lleva a MUESTREAR =====
  $fixture=New-Fixture 'eof-ronda'
  $controller=Start-TestController $fixture (New-TestPayload $fixture -Seconds 3)
  Request-Round $fixture 'round-1'
  [IO.File]::WriteAllText((Join-Path $fixture.evidence 'perf\round-1\fake-modo.txt'),'cuelga')
  [IO.File]::WriteAllText((Join-Path $fixture.evidence 'perf\round-1\root-info.json'),$identity)
- Wait-Until {Test-Path -LiteralPath (Join-Path $fixture.out 'round-1\muestreo\fake.json')} 30 'MUESTREAR colgada'
- $hung=(Read-CompleteJson (Join-Path $fixture.out 'round-1\muestreo\fake.json')).pid
- Wait-Until {Test-Path -LiteralPath (Join-Path $fixture.out 'round-1\muestreo\nieto.pid')} 20 'nieto de MUESTREAR'
- $grandchild=Read-CompletePid (Join-Path $fixture.out 'round-1\muestreo\nieto.pid')
+ Wait-Until {Test-Path -LiteralPath (Join-Path $fixture.session 'privado\round-1\muestreo\fake.json')} 30 'MUESTREAR colgada'
+ $hung=(Read-CompleteJson (Join-Path $fixture.session 'privado\round-1\muestreo\fake.json')).pid
+ Wait-Until {Test-Path -LiteralPath (Join-Path $fixture.session 'privado\round-1\muestreo\nieto.pid')} 20 'nieto de MUESTREAR'
+ $grandchild=Read-CompletePid (Join-Path $fixture.session 'privado\round-1\muestreo\nieto.pid')
  Require (($null -ne (Get-Process -Id $hung -ErrorAction SilentlyContinue)) -and ($null -ne (Get-Process -Id $grandchild -ErrorAction SilentlyContinue))) 'La MUESTREAR de prueba o su nieto no están vivos'
  $stop=Stop-TestController $controller
  Wait-Until {$null -eq (Get-Process -Id $hung -ErrorAction SilentlyContinue)} 15 'cierre de MUESTREAR por el Job'
@@ -393,10 +416,10 @@ Require (Test-Throws {Assert-TandaPrivateDirectory $inheritDir} '*') 'Una carpet
  Request-Round $fixture 'round-1'
  [IO.File]::WriteAllText((Join-Path $fixture.evidence 'perf\round-1\fake-modo.txt'),'cuelga')
  [IO.File]::WriteAllText((Join-Path $fixture.evidence 'perf\round-1\root-info.json'),$identity)
- Wait-Until {Test-Path -LiteralPath (Join-Path $fixture.out 'round-1\muestreo\fake.json')} 30 'MUESTREAR colgada (plazo)'
- $hung=(Read-CompleteJson (Join-Path $fixture.out 'round-1\muestreo\fake.json')).pid
- Wait-Until {Test-Path -LiteralPath (Join-Path $fixture.out 'round-1\muestreo\nieto.pid')} 20 'nieto de MUESTREAR (plazo)'
- $grandchild=Read-CompletePid (Join-Path $fixture.out 'round-1\muestreo\nieto.pid')
+ Wait-Until {Test-Path -LiteralPath (Join-Path $fixture.session 'privado\round-1\muestreo\fake.json')} 30 'MUESTREAR colgada (plazo)'
+ $hung=(Read-CompleteJson (Join-Path $fixture.session 'privado\round-1\muestreo\fake.json')).pid
+ Wait-Until {Test-Path -LiteralPath (Join-Path $fixture.session 'privado\round-1\muestreo\nieto.pid')} 20 'nieto de MUESTREAR (plazo)'
+ $grandchild=Read-CompletePid (Join-Path $fixture.session 'privado\round-1\muestreo\nieto.pid')
  Wait-Until {$controller.process.HasExited} 40 'salida por plazo'
  Wait-Until {$null -eq (Get-Process -Id $hung -ErrorAction SilentlyContinue)} 15 'cierre de MUESTREAR por el plazo'
  Wait-Until {$null -eq (Get-Process -Id $grandchild -ErrorAction SilentlyContinue)} 15 'cierre del nieto por el plazo'

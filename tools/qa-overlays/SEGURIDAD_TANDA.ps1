@@ -95,7 +95,8 @@ function Invoke-TandaShutdownCountdown([scriptblock]$Request,[scriptblock]$Cance
 }
 # La huella de la copia verificada llega como ARGUMENTO de la tarea de apagado que registra el servidor (canal explicito y minimo:
 # el trabajador no puede cambiar los argumentos de una tarea de administradores). Antes era un fichero escrito por lo elevado dentro
-# de evidence/, que es del trabajador: lo elevado no escribe ahi.
+# de evidence/, que es del trabajador: lo elevado no escribe ahi. NO es una barrera contra un trabajador hostil (puede apagar el PC el
+# mismo): solo evita apagar POR ERROR si la copia no se verifico o no es la de esta evidencia.
 function Assert-TandaShutdownEvidence([string]$Output,[string]$Verified){
  if($Verified -cnotmatch '\A[A-Fa-f0-9]{64}\z'){throw 'Falta la huella de la copia verificada; no apagar'}
  $state=Read-TandaJson (Join-Path $Output 'estado.json')

@@ -267,4 +267,168 @@ mod tests {
             }
         }
     }
+
+    /// Volcado de PNG con el render CPU (sin ventana ni GPU) para comparar
+    /// antes/después a mano. Uso: VANTARE_DUMP_DIR=<carpeta> cargo test --lib
+    /// dump_notice_pngs -- --ignored
+    #[test]
+    #[ignore = "genera PNG a mano; necesita VANTARE_DUMP_DIR"]
+    #[allow(clippy::type_complexity)]
+    fn dump_notice_pngs() {
+        use RecordingEventState::{Degraded, Stopped};
+        let Some(dir) = std::env::var_os("VANTARE_DUMP_DIR") else {
+            return;
+        };
+        let dir = PathBuf::from(dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let obstacle = |y, height| Placement {
+            x: 0.0,
+            y,
+            size: Size {
+                width: 320.0,
+                height,
+            },
+            opacity: 1.0,
+        };
+        let stacked = vec![obstacle(0.0, 100.0), obstacle(108.0, 40.0)];
+        // (nombre, ancho, alto, obstáculos, pasos (ms, aviso que llega), foto en ms)
+        type Step = (u64, Option<RecordingEventState>);
+        let cases: Vec<(&str, f32, f32, Vec<Placement>, Vec<Step>, u64)> = vec![
+            (
+                "a-1920x1080-t75",
+                1920.0,
+                1080.0,
+                vec![],
+                vec![(0, Some(Degraded)), (75, None)],
+                75,
+            ),
+            (
+                "a-1920x1080-t150",
+                1920.0,
+                1080.0,
+                vec![],
+                vec![(0, Some(Degraded)), (150, None)],
+                150,
+            ),
+            (
+                "b-1920x1080-t150",
+                1920.0,
+                1080.0,
+                vec![],
+                vec![(0, Some(Stopped)), (150, None)],
+                150,
+            ),
+            (
+                "b-320x240-obstaculos-t150",
+                320.0,
+                240.0,
+                stacked.clone(),
+                vec![(0, Some(Stopped)), (150, None)],
+                150,
+            ),
+            (
+                "a-320x240-obstaculos-t150",
+                320.0,
+                240.0,
+                stacked,
+                vec![(0, Some(Degraded)), (150, None)],
+                150,
+            ),
+            (
+                "b-1921x1080-t150",
+                1921.0,
+                1080.0,
+                vec![],
+                vec![(0, Some(Stopped)), (150, None)],
+                150,
+            ),
+            (
+                "b-801x60-t150",
+                801.0,
+                60.0,
+                vec![],
+                vec![(0, Some(Stopped)), (150, None)],
+                150,
+            ),
+            (
+                "ab-1920x1080-t2075",
+                1920.0,
+                1080.0,
+                vec![],
+                vec![
+                    (0, Some(Degraded)),
+                    (150, None),
+                    (2000, Some(Stopped)),
+                    (2075, None),
+                ],
+                2075,
+            ),
+        ];
+        let mut cpu = CpuPainter::new(1);
+        for (name, w, h, obstacles, steps, _shot) in cases {
+            let size = Size {
+                width: w,
+                height: h,
+            };
+            let (width, height) = (w as u32, h as u32);
+            let viewport = Viewport {
+                origin: (0.0, 0.0),
+                size,
+            };
+            let start = Instant::now();
+            let mut notices = Notices::new(true);
+            let mut painter = Painter::default();
+            let recording = 1;
+            for (ms, arrives) in steps {
+                let now = start + Duration::from_millis(ms);
+                if let Some(state) = arrives {
+                    let mut snapshot = vantare_ipc::source::fixed();
+                    snapshot.state.driving_situation = DrivingSituation::OnTrack;
+                    let mut photo = Photo::full(Arc::new(snapshot));
+                    photo.recording = Some(RecordingEvent {
+                        state,
+                        started_at_ms: recording,
+                    });
+                    notices.observe(event_of(&photo), &photo.snapshot, now);
+                }
+                painter.update(notices.visible(now), false, now, || {
+                    position(viewport, obstacles.iter().copied())
+                });
+            }
+            let fonts = rune::text::TextSystem::new(crate::vantare::FONTS, ("Inter", "Inter"));
+            let _families = rune::text::with_families("Inter", "Inter");
+            let mut runtime = Runtime::with_text(
+                painter,
+                |painter, _| {
+                    el().w_full()
+                        .h_full()
+                        .child(painter.view().expect("aviso visible"))
+                },
+                (w, h),
+                Env::new(true, 1.0),
+                fonts,
+            );
+            runtime.transparent = true;
+            runtime.set_srgb_blend(true);
+            runtime.settle_all();
+            runtime.frame(0.0);
+            cpu.fill_masks(&mut runtime.text.atlas);
+            let scene = Scene::new(
+                &runtime.instances,
+                &runtime.text.atlas,
+                &runtime.images,
+                (width, height),
+                runtime.clear_color(),
+            )
+            .srgb_blend(runtime.srgb_blend());
+            let mut pixels = vec![0; (width * height * 4) as usize];
+            cpu.paint(&scene, &mut Target::new(&mut pixels, width, height))
+                .unwrap();
+            for px in pixels.as_chunks_mut::<4>().0 {
+                px.swap(0, 2);
+            }
+            rune::render::write_png(&dir.join(format!("{name}.png")), width, height, &pixels)
+                .unwrap();
+        }
+    }
 }

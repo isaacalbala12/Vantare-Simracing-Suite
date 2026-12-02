@@ -135,7 +135,7 @@ La ausencia de esa configuración impide lanzar/apagar el PC, pero permite el
 ensayo gráfico deshabilitado, que queda rotulado como NO listo para derechos.
 
 El coordinador copia a una carpeta QA nueva y registra una tarea /IT con el
-usuario ya conectado, sin contraseña. Solo los samplers fijos preautorizados usan Highest; trabajador y capturas/lifecycle usan Limited. El trabajador exige sesión única esperada,
+usuario ya conectado, sin contraseña. El trabajador y las capturas/lifecycle usan Limited; no hay ninguna tarea Highest (el sampler elevado es el controlador de más abajo). El trabajador exige sesión única esperada,
 token limitado, GPU física, diez minutos de inactividad y ningún juego/Vantare
 ajeno abierto. Nunca cierra procesos de Isaac. Crear ventanas/capturar no está
 autorizado hasta la cita; el modo Trabajador se rechaza en el servidor incluso
@@ -420,11 +420,10 @@ licencia, copia verificada y limpieza), pero no escribe el ACK ni lanza
 `COMPLETADO_SIN_APAGADO`. Sin esa opción, el apagado no cambia.
 Con `-SoloCadena` (solo `-Modo Servidor` con `-MedicionAutorizadaHasta`,
 nunca visual ni cita), el trabajador hace la cadena real de una ronda:
-credencial, binding, núcleo QA y política. Comprueba además la tarea
-elevada del primer caso sin arrancarla (`sampler_preautorizado`). También
-arranca de verdad una tarea elevada inocua, `VIDA_SAMPLER.ps1`
-(`sampler_lanzable`), y exige `LastTaskResult=0`, token elevado y
-Windows PowerShell 5.1 del sistema. No mide ninguna ronda ni apaga,
+credencial, binding, núcleo QA y política. El servidor lanza además el
+controlador elevado del sampler (`controlador_listo`, con su token
+elevado, Windows PowerShell 5.1 del sistema, Job y árbol verificado) y el
+trabajador comprueba que sigue vivo (`controlador_vivo`). No mide ninguna ronda ni apaga,
 limpia el perfil y deja `cadena-ok.json`. La salida es
 `COMPLETADO_CADENA_SIN_APAGADO`.
 Lanzar el coordinador con `pwsh -NoProfile -NonInteractive -OutputFormat Text -File`
@@ -436,6 +435,66 @@ fuera de `evidence`. Todo el texto va saneado: sin custodia, claves,
 credenciales, huellas ni variables. Los fallos anteriores (sesión,
 ventana o destino ya existente) solo aparecen en la salida del
 coordinador.
+
+Dos usuarios distintos (ISA-2365). `-UsuarioSsh` (solo `vantare-qa`) es la
+cuenta administradora local, solo SSH, con la que el servidor entra en el PC:
+SSH, scp y el preflight usan `vantare-qa@100.83.142.118`. `-Usuario` (defecto
+`isaac`) sigue siendo el usuario de la sesión interactiva, el que comprueba el
+preflight (consola y `explorer.exe`, sesión única) y el principal de la tarea
+Limited del trabajador. Cualquier otro destino se rechaza antes del primer SSH.
+**`-UsuarioSsh isaac` está prohibido** para todo lo que ejecuta el servidor
+(preflight, disposición, controlador y medición): con `isaac` por SSH volverían
+el AutoRun de `cmd` de su HKCU (sshd usa `cmd /c` sin `/d`), las variables
+`COMPlus_*` y los módulos de `Documents`. `isaac@` queda solo como acceso manual
+de respaldo de la raíz. La cuenta la crea la raíz en el PC (administradora
+local, sin inicio de sesión interactivo, solo la clave del servidor); sin ella,
+el kit no puede lanzarse.
+
+Qué defiende y qué no (leer antes de fiarse). `isaac` es administrador con UAC
+en el nivel por defecto: **no es una frontera de seguridad**. Un proceso de
+integridad media de `isaac` puede elevarse (auto-elevación de ciertos binarios
+de Windows, o aceptando un aviso) y entonces escribir donde escribe un
+administrador, incluida la clave de `vantare-qa` si la ve. Todo lo de esta
+herramienta (carpetas solo de administradores, hashes, cuenta separada,
+controlador verificado) es **defensa en profundidad frente a un proceso medio
+de `isaac` o frente a un error**, no frente a un atacante que ya controle la
+sesión de `isaac` con elevación. Riesgos que asume la cuenta dedicada: una
+cuenta administradora persistente mientras exista (se acota con denegación de
+inicio de sesión interactivo y remoto, contraseña inutilizable, clave solo del
+servidor con `from=`, oculta y script de retirada) y que la clave del servidor
+sea la misma que ya entra como `isaac` (con `AllowUsers`/`DenyUsers` o quitando
+la clave de `isaac` en `administrators_authorized_keys`, decisión de Isaac).
+
+Disposición por SID (`DISPOSICION_TANDA.ps1`, ISA-2365). Todo por SID, nunca
+por nombre (Windows en español llama «Administradores» al grupo):
+Administradores `S-1-5-32-544`, SYSTEM `S-1-5-18`, TrustedInstaller y OWNER
+RIGHTS `S-1-3-4`. El SID del trabajador es el propietario de `explorer.exe` de
+la sesión interactiva (`GetOwnerSid`, una sola sesión y un solo SID), no el de
+la cuenta SSH. `C:/VantareQA`, la tanda, `kit` y `salida-elevada` son de
+Administradores, con DACL protegida: escriben SYSTEM y Administradores
+(incluida `vantare-qa`) y el trabajador solo lee. `evidence`, `qa-core`,
+`measurement-qa` y `diagnostico` dan modificación al SID del trabajador. Las
+carpetas nacen ATÓMICAS con su descriptor (`CreateDirectory` con
+`DirectorySecurity`; si existen, se falla) y `kit` nace vacío y ya asegurado:
+el kit se copia dentro, sin ventana entre copiar y sellar. Después se asigna
+el propietario Administradores a todo el árbol y se comprueba que nada sea
+modificable por otro ni un enlace. El trabajador repite la comprobación
+(`Assert-TandaWorkspace`) antes de empezar. `PROBAR_DISPOSICION.ps1` ejecuta
+el mismo código en `pwsh` 7 y en Windows PowerShell 5.1 sobre una carpeta
+temporal del servidor y rechaza permisos amplios y enlaces. El kit queda de
+solo lectura para el trabajador: si algo escribía junto a los binarios, fallará
+al primer uso en el PC (paquete 6).
+
+Raíz existente y `measurement-qa`. Si `C:/VantareQA` ya existe y no cumple la
+disposición (propietario Administradores, DACL protegida exacta) **se aborta
+sin tocarla**: corregirla con `Set-Acl` dejaría que un proceso medio la
+cambiara por un junction entre la comprobación y el cambio. La raíz de tandas
+antiguas hay que borrarla a mano UNA vez (y dejar que TANDA la cree). Por la
+misma razón `measurement-qa` es solo de administradores (el trabajador solo
+lee): el servidor escribe ahí la credencial, el registro y el corpus y los
+borra al terminar (la limpieza elevada no recorre `qa-core`, que es del
+trabajador y la limpia él, sin seguir enlaces). Si el servidor muere a mitad,
+la credencial queda en `measurement-qa` hasta la siguiente limpieza.
 
 Para una cita limitada a paridad visual y ciclo de vida, usar el workflow
 `QA kit artifacts` de nightly. La rama `qa-kit/<sha8>` debe apuntar al SHA ya
@@ -476,16 +535,125 @@ privados responde siempre con QA_PRIVATE_PREFLIGHT_OK o el mensaje fijo
 QA_PRIVATE_PREFLIGHT_FAILED y salida distinta de 0, sin traceback ni rutas.
 Capturas/lifecycle/host/núcleo trabajan con token Limited (pwsh 7). Lo
 elevado se ejecuta SOLO con Windows PowerShell 5.1 del sistema
-(`C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe`, ruta fija,
-carpeta solo de administradores, sin MSIX ni alias de WindowsApps). Al
-registrar, el PC comprueba esa ruta, que no haya reparse points y su ACL.
-Antes de arrancar, el trabajador exige exactamente esa ruta, `Highest`,
-una sola acción y argumentos idénticos. El coordinador preautoriza una
-tarea Highest por cada ronda de la medición (en `-SoloCadena`, la del
-primer caso y la de vida), con acción fija `SAMPLER_TANDA.ps1`. Solo
-ejecuta MUESTREAR/PresentMon, nunca Python ni ventanas. Al abortar se
-cierran hosts de inmediato y se espera el finally temporizado del sampler
-para que cierre su ETW; si no termina, no se afirma cierre ni se apaga.
+(`C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe`, ruta fija sin
+enlaces ni copias modificables) y SIN tarea Highest.
+
+Controlador elevado del sampler (ISA-2365). El servidor lanza por SSH, con
+`vantare-qa`, UN controlador por tanda (`SAMPLER_CONTROL.ps1`, lado servidor en
+`CONTROLADOR_TANDA.ps1`):
+- **Código por stdin, verificado.** La línea de comandos entra por `cmd.exe`,
+  fija literales (`SystemRoot`, `PATH`, `PATHEXT`, `PSModulePath`, `TEMP`),
+  vacía una lista cerrada de variables del CLR (`COR_*`, `CORECLR_*`,
+  `COMPLUS_*`, `APPDOMAIN_MANAGER_*`, `DOTNET_STARTUP_HOOKS`; sin `for /f`) y
+  lanza `powershell.exe` 5.1 por ruta literal. Su arranque `-EncodedCommand`
+  lee stdin hasta la marca `#FIN-CARGA`, comprueba el SHA-256 que fijó el
+  servidor y solo entonces ejecuta (si no, sale con 97 sin ejecutar nada). El
+  controlador no se ejecuta con `-File` sobre el kit.
+- **Árbol elevado.** Copia `MUESTREAR.ps1`, `FAMILIA.ps1`, los `.cs` y
+  PresentMon del kit sellado a `salida-elevada/arbol` (carpeta solo de
+  administradores creada atómica), verifica el hash que fijó el servidor, y
+  solo ejecuta esa copia; antes de cada ronda re-verifica hashes y rechaza
+  ficheros sobrantes. Al terminar lo borra y el servidor lo comprueba.
+- **Una petición por ronda.** El trabajador (Limited) escribe
+  `evidence/perf/<id>/sampler-pedido.json` (solo `{"id":"<id>"}`, ≤ 256 B). El
+  controlador sondea cada 50 ms y acepta solo el SIGUIENTE id del manifiesto, una
+  vez y en orden; segundos, PresentMon y opciones salen del manifiesto, nunca del
+  pedido. No escribe, borra ni renombra nada en `evidence` (junctions), y rechaza
+  reparse points. La identidad del host (`root-info.json`) la copia validada
+  (cinco campos, formato estricto) a `salida-elevada/<id>`, que es lo que lee
+  MUESTREAR.
+- **Resultados.** `salida-elevada/<id>` (muestreo, `sampler.log`,
+  `hashes.json` con el SHA-256 de cada fichero y, al final, `sampler-result.json`).
+  El trabajador lo copia a la evidencia.
+- **Vida y cierre.** `controlador.json` (PID, hora, elevación). Sale en EOF de
+  stdin (el servidor cierra al verificar la evidencia, o cae SSH), al llegar el
+  plazo `LimiteUtc` o con una ronda excedida. Corre dentro de un Job que
+  cierra todo su árbol al salir (MUESTREAR y PresentMon), con los hijos con
+  entorno de lista blanca y `TEMP` solo de administradores. Para sesiones ETW
+  `vantare141-*`/`vantare-sonda-*` al empezar y al terminar.
+- **Lecturas con tiempo límite.** Un proceso del usuario puede poner un oplock sobre
+  `sampler-pedido.json` o `root-info.json`: abrir el fichero se queda bloqueado. Las lecturas
+  de evidencia van en una tarea aparte con tiempo límite (una sola pendiente por ruta), así el
+  bucle sigue vigilando plazo y EOF. La comprobación de vida del controlador desde el trabajador
+  (Limited) usa CIM (`Win32_Process.CreationDate`), no `Get-Process` (acceso denegado a procesos
+  elevados de otra cuenta); se prueba de verdad en el PC en el paquete 6.
+- Antes de crear nada, el servidor aborta si existe cualquier tarea `Vantare*`
+  con RunLevel Highest (no borra ninguna).
+
+Saneado de TODO lo elevado por SSH (ISA-2365, defensa en profundidad). Aunque
+`vantare-qa` solo tenga HKCU propio, cada comando que el servidor manda al PC
+entra por el mismo arranque verificado que el controlador (`Invoke-TandaSsh`):
+`cmd.exe` con literales y la lista cerrada de variables del CLR vaciada,
+`powershell.exe` 5.1 por ruta literal (nunca `pwsh` de PATH) y el código por
+stdin con su SHA-256 fijado por el servidor (alterado o truncado: sale con 97
+sin ejecutar nada). El preámbulo `ENTORNO_ELEVADO.ps1` vuelve a fijar
+`PSModulePath` y `PATHEXT` (5.1 los cambia al arrancar), exige los literales,
+rechaza cualquier variable con prefijo `COR_`/`CORECLR_`/`COMPLUS_`/
+`APPDOMAIN_MANAGER_` (y `DOTNET_STARTUP_HOOKS`) y el token de Administradores.
+La carga es ASCII (si no, se rechaza antes de lanzar ssh), sin la marca
+`#FIN-CARGA` dentro, con tiempo límite (300 s) y el error llega en texto, saneado.
+`tar` y `icacls` se llaman por ruta literal. `PROBAR_SSH.ps1` prueba el
+`Invoke-TandaSsh` real con un «ssh» de ensayo.
+
+Origen de las herramientas (ISA-2365). `TANDA.ps1 -Modo Servidor` exige, antes
+del primer SSH, que el `tools_sha` del manifiesto sea ancestro de `origin/nightly`
+del repositorio de ensayo (`TOOLS_UNVERIFIED` si no): las herramientas elevadas del
+kit no pueden venir de una rama sin fusionar, igual que ya se exigía al `source_sha`
+de los binarios. El Ensayo no lo exige. `preparar_tanda.py` aborta si el checkout de
+herramientas tiene ficheros versionados modificados o borrados y si el muestreador no
+trae las correcciones de #2976: toda mención de `powercfg` en su código (sin
+comentarios) debe ser `(Join-Path ([Environment]::SystemDirectory) 'powercfg.exe')`,
+así que `& powercfg`, `& 'powercfg'`, `powercfg.exe`, `Start-Process` o `cmd /c` se
+rechazan. `PROBAR_FUENTE_HERRAMIENTAS.ps1` prueba lo primero con un repositorio de
+prueba. Los kits sellados antes de fusionar (por ejemplo los provisionales de
+`vantare-qa-20261202-dd9a91d16`) no se pueden lanzar hasta resellarlos con `TOOLS`
+explícito apuntando a un nightly limpio: `RESELLAR.sh` usa por defecto un worktree
+concreto, así que hay que pasarlo siempre.
+
+Integridad de resultados (ISA-2365). La evidencia pasa por manos del usuario
+(`evidence` es escribible por él), así que no es la referencia de lo que midió
+el sampler elevado. El servidor lee por SSH el `hashes.json` de cada ronda en
+`salida-elevada` (solo administradores) y, tras copiar la evidencia, exige que
+cada fichero listado esté idéntico en `perf/<id>/` (SHA-256), que existan
+`sampler-result.json` y `muestreo/completo.json`, que no haya ficheros de
+`muestreo/` que el controlador no produjo y que el `hashes.json` copiado sea el
+mismo; una ronda ausente o un CSV alterado, borrado o inventado aborta sin ACK
+ni apagado (`QA_INTEGRIDAD`). `root-info.json` del
+trabajador queda fuera del hash, pero el controlador elevado guarda el suyo
+(`root-info-controlador.json`) y el servidor compara con él el PID y la fecha de
+creación que declara el trabajador. El archivo `evidence.tar` ya no lo crea el servidor elevado: lo
+hace el trabajador (Limited) en `diagnostico/` con un marcador `evidence-tar.json`
+y, si hay algún enlace en la evidencia, no se archiva; el servidor solo calcula
+su hash y lo verifica tras la copia. Lo que el trabajador deriva de los CSV
+(`resultado.json`) ya no se acepta sin más: tras verificar los hashes el
+servidor ejecuta `medidas.py` (`-I -B`, Python del servidor) sobre los CSV
+verificados con la identidad del controlador y comprueba que el ancla de QPC
+cae dentro de la ventana del sampler; las 11 cifras del `resultado.json` del
+trabajador deben coincidir con `resultado-servidor.json` (`QA_INTEGRIDAD` si no).
+El archivo de evidencia tiene un tope de 2 GB (`QA_EVIDENCIA`), comprobado antes
+de archivar y de nuevo en el servidor antes de copiarlo (disco D:). `PROBAR_INTEGRIDAD.ps1` lo
+prueba con el código remoto real en Windows PowerShell 5.1.
+
+`pwsh` del trabajador. `vantare-qa` no ve `pwsh` (su PATH no lo tiene y el paquete de la
+Store no se puede lanzar como otra cuenta), así que la tarea del trabajador (Limited,
+Interactive, de `isaac`) se registra con la RUTA ABSOLUTA del alias de pwsh del PERFIL de
+`isaac` (`<perfil>\AppData\Local\Microsoft\WindowsApps\pwsh.exe`), con el perfil leído por
+el SID del propietario de `explorer.exe` (ProfileList), validado por el preflight (existe) y
+por patrón de ruta. El alias es aceptable porque el trabajador NO es elevado; todo lo
+elevado sigue siendo `powershell.exe` 5.1 por ruta literal. `TEMP`/`TMP` de las cargas SSH
+son `C:\Windows\Tempantare-qa-ssh`, creada atómica solo de administradores: si ya
+existe y no cumple, se aborta y un administrador la borra a mano. El arranque que verifica
+el hash no usa cmdlets (solo tipos de .NET), para que nada se autocargue antes de la
+verificación. Que el Programador lance el trabajador así se verifica en el PC (paquete 6).
+
+`PROBAR_CONTROLADOR.ps1` ejecuta el controlador REAL (5.1, el mismo arranque por
+hash, aquí con `cmd.exe` haciendo de `sshd`) con una MUESTREAR simulada y una
+disposición real por SID: pedidos fuera de orden, grandes, con campos de más o
+por enlace; identidad inválida; evidencia intacta; EOF, plazo y ronda excedida
+(el Job se lleva a MUESTREAR); carga, kit o árbol alterados; entorno hostil. No
+demuestra que PresentMon lanzado desde la sesión SSH vea la sesión 1 ni que la
+sesión SSH de `vantare-qa` sea elevada: es el primer acceso (solo lectura) y la
+sonda 2.
 
 GetLastInputInfo NO detecta de forma fiable un volante/DirectInput. La
 constante TandaGameProcesses añade iRacing, ACC/EVO, AMS2, rF2, SimHub y otros
@@ -564,7 +732,7 @@ canal seguro (nunca en el repositorio) y acceso SSH real al PC con su
 huella ya verificada. La comprobación es de solo lectura.
 
 1. Preparar un script temporal que ejecute una única consulta inocua
-   `ssh.exe -o BatchMode=yes -o ConnectTimeout=15 -o StrictHostKeyChecking=yes isaac@100.83.142.118 "exit 0"`.
+   `ssh.exe -o BatchMode=yes -o ConnectTimeout=15 -o StrictHostKeyChecking=yes vantare-qa@100.83.142.118 "exit 0"`.
    Fijar la ruta absoluta local de ssh.exe. Guardar stderr y el código local
    en un log, devolver ese código y usar el known_hosts del mismo usuario.
    La consulta es de solo lectura y no abre ventanas en el PC. Declarar

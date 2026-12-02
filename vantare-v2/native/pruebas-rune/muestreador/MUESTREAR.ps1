@@ -24,19 +24,30 @@ $null = New-Item -ItemType Directory -Path $out
 $expected = 'b2a706bc6ad475749e3b7e3409263aa1e6906d45bdcf993f6dbc0f660188f1af'
 if ((Get-FileHash -LiteralPath $PresentMon -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected) { throw 'PresentMon no coincide con 2.6.0 oficial.' }
 if (-not $Aguante -and @(Get-Process PresentMon* -ErrorAction SilentlyContinue).Count) { throw 'Cerrar el otro PresentMon antes de empezar.' }
+# Compila un .cs del sampler. pwsh 7: Add-Type. Windows PowerShell 5.1 (sampler elevado): mismo C# y mismas opciones con
+# el compilador de .NET Framework, con la DLL escrita en TEMP (en la tanda, una carpeta solo de administradores), leída UNA
+# vez, con su SHA-256 anotado, y cargada desde esos mismos bytes: nada que otro proceso cambie entre compilar y cargar.
+$script:CompiledAssemblies=[ordered]@{}
+function Import-Vantare141Source {
+    param([Parameter(Mandatory)][string]$Source,[Parameter(Mandatory)][string]$Name)
+    if ($PSVersionTable.PSVersion.Major -ge 6) { Add-Type -Path $Source -CompilerOptions @('/optimize+','/debug-'); return }
+    $parameters=New-Object System.CodeDom.Compiler.CompilerParameters
+    $parameters.CompilerOptions='/optimize+ /debug-'
+    $parameters.GenerateInMemory=$false
+    $parameters.OutputAssembly=Join-Path ([IO.Path]::GetFullPath($env:TEMP)) ('vantare141-'+$Name+'-'+[guid]::NewGuid().ToString('N')+'.dll')
+    $parameters.ReferencedAssemblies.AddRange([string[]]@('System.dll','System.Core.dll'))
+    $compiled=(New-Object Microsoft.CSharp.CSharpCodeProvider).CompileAssemblyFromFile($parameters,[string[]]@($Source))
+    if ($compiled.Errors.HasErrors) { throw ('No compila '+$Name+'.cs en Windows PowerShell 5.1.') }
+    $path=$compiled.PathToAssembly
+    try {
+        $bytes=[IO.File]::ReadAllBytes($path)
+        $script:CompiledAssemblies[$Name]=[BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($bytes)).Replace('-','').ToLowerInvariant()
+        $null=[Reflection.Assembly]::Load($bytes)
+    } finally { Remove-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue }
+}
 foreach ($file in @('Contadores','Captura','Temperatura')) {
     if (-not (('Vantare141.' + @{Contadores='Counters';Captura='CaptureSession';Temperatura='GpuThermals'}[$file]) -as [type])) {
-        $source=Join-Path $PSScriptRoot ($file+'.cs')
-        if ($PSVersionTable.PSVersion.Major -ge 6) { Add-Type -Path $source -CompilerOptions @('/optimize+','/debug-') }
-        else {
-            # Windows PowerShell 5.1 (sampler elevado): mismo C# y mismas opciones con el compilador de .NET Framework.
-            $parameters=New-Object System.CodeDom.Compiler.CompilerParameters
-            $parameters.CompilerOptions='/optimize+ /debug-'
-            $parameters.GenerateInMemory=$true
-            $parameters.ReferencedAssemblies.AddRange([string[]]@('System.dll','System.Core.dll'))
-            $compiled=(New-Object Microsoft.CSharp.CSharpCodeProvider).CompileAssemblyFromFile($parameters,[string[]]@($source))
-            if ($compiled.Errors.HasErrors) { throw ('No compila '+$file+'.cs en Windows PowerShell 5.1.') }
-        }
+        Import-Vantare141Source (Join-Path $PSScriptRoot ($file+'.cs')) $file
     }
 }
 $environment = [ordered]@{
@@ -46,11 +57,12 @@ $environment = [ordered]@{
     gpu=@(Get-CimInstance Win32_VideoController | Select-Object Name,DriverVersion,CurrentHorizontalResolution,CurrentVerticalResolution,CurrentRefreshRate)
     cpu=@(Get-CimInstance Win32_Processor | Select-Object Name,NumberOfLogicalProcessors,MaxClockSpeed)
     logical_processors=[Environment]::ProcessorCount
-    power_scheme=(& powercfg /getactivescheme | Out-String).Trim()
+    power_scheme=(& (Join-Path ([Environment]::SystemDirectory) 'powercfg.exe') /getactivescheme | Out-String).Trim()  # ruta del sistema por API, no PATH
     started_utc=[DateTime]::UtcNow.ToString('o');cpu_temperature='no_disponible: decisión de Isaac, sin sensor/controlador añadido'
     cpu_thermal_policy='TERMICA.ps1: flags no cero, límite <100% o rendimiento nominal <100% en CPU activa invalidan la ronda'
     gpu_metric='raw PDH; family utilization uses busiest physical engine, not sum of parallel engines'
     health_only=[bool]$Aguante
+    compiled_assemblies_sha256=$script:CompiledAssemblies
 }
 $sessionName = 'vantare141-' + [Guid]::NewGuid().ToString('N')
 $info = [Diagnostics.ProcessStartInfo]::new([IO.Path]::GetFullPath($PresentMon))

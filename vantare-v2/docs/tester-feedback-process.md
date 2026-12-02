@@ -2,15 +2,7 @@
 
 ## Dónde avisar
 
-> **A DEFINIR POR LA RAÍZ:** canal oficial para testers (dónde se envía el aviso, quién lo recibe y cómo se responde).
-
-Hasta que se indique, sigue las instrucciones que acompañen a la versión que te enviemos.
-
-La aplicación tiene una pantalla de informes («Informes», o «Testing Center» con acceso de tester).
-
-> **A DEFINIR POR LA RAÍZ:** si los testers deben usar esa pantalla como canal.
-
-Si te pedimos usarla, ten en cuenta que **no todos sus formularios envían lo que escribes**: lee el texto que aparece junto al botón de enviar. En particular, el «Título local» y las «Notas locales» no se envían. Las capturas y los registros todavía no se pueden adjuntar.
+Avisa por el canal que te indiquemos en la invitación. Si te lo pedimos, adjunta el [informe de diagnóstico](#diagnóstico) copiado.
 
 ## Qué incluir
 

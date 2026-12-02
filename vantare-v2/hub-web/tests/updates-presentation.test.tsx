@@ -45,6 +45,11 @@ it("keeps beta separate and lists the installed version even with an empty feed"
     </>,
   );
   expect(screen.getByRole("region", { name: "Beta" })).toBeTruthy();
+  expect(
+    screen.getByText(
+      "La actualización desde la app llegará más adelante. Por ahora, instala la versión nueva con el Setup que te enviemos.",
+    ),
+  ).toBeTruthy();
   expect(screen.queryByText("No seleccionado")).toBeNull();
   expect(screen.getByText(base.version)).toBeTruthy();
   expect(screen.getByText("Instalada")).toBeTruthy();

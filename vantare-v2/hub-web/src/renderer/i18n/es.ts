@@ -252,7 +252,7 @@ export const settingsText = {
   "updates.channelsHelp":
     "El instalador mantiene tu canal de distribución. Las actualizaciones disponibles se muestran aquí.",
   "updates.betaHelp":
-    "Las nuevas versiones beta se descargan automáticamente y se aplican al cerrar o reiniciar el Hub.",
+    "La actualización desde la app llegará más adelante. Por ahora, instala la versión nueva con el Setup que te enviemos.",
   "updates.checking": "Consultando la instalación",
 
   "settings.performance": "Rendimiento en pista",

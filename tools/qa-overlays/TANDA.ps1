@@ -255,7 +255,9 @@ function Assert-TandaInputs([string]$Root,[switch]$DryValidation){
 }
 # Plazo de las pruebas LOCALES del ensayo (sus propios scripts de regresion): el nominal vale en un servidor libre; el tope real es x4 para que una
 # carga ajena (otra compilacion, varias pasadas) no haga fallar el ensayo. Un cuelgue real sigue venciendo. No se usa en lo que corre en la cita.
-function Get-TandaTestTimeout([int]$Nominal){4*$Nominal}
+function Get-TandaTestTimeout([int]$Nominal){
+ 4*$Nominal
+}
 function Invoke-TandaProcess([string]$Image,[string[]]$Arguments,[string]$Log,[int]$Timeout=120,[switch]$WatchSession,[hashtable]$Environment=@{},[string]$InputText=$null,[switch]$NoLog){
  # ArgumentList conserva rutas con espacios sin construir código de shell.
  $info=[Diagnostics.ProcessStartInfo]::new($Image)

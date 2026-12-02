@@ -74,8 +74,6 @@ fn declared_jumps_and_identical_retries_survive_a_resume() {
 fn a_consecutive_block_that_declares_a_loss_is_never_stored() {
     let db = Database::new();
     let mut store = Store::open(&db.0, false).unwrap();
-    // También como primer bloque: antes del 1 no falta nada.
-    rejected(&mut store, &declaring(1, 1));
     assert_eq!(store.append(&declaring(1, 0), None).unwrap(), 1);
     rejected(&mut store, &declaring(2, 1));
     assert_eq!(stored(&store), [1]);

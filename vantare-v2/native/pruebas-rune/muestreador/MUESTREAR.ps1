@@ -45,8 +45,9 @@ function Import-Vantare141Source {
         $null=[Reflection.Assembly]::Load($bytes)
     } finally { Remove-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue }
 }
-foreach ($file in @('Contadores','Captura','Temperatura')) {
-    if (-not (('Vantare141.' + @{Contadores='Counters';Captura='CaptureSession';Temperatura='GpuThermals'}[$file]) -as [type])) {
+# TandaFs.cs: lectura sin seguir enlaces y bloqueo del exe medido (misma fuente que usan el servidor por SSH y el controlador).
+foreach ($file in @('Contadores','Captura','Temperatura','TandaFs')) {
+    if (-not (@{Contadores='Vantare141.Counters';Captura='Vantare141.CaptureSession';Temperatura='Vantare141.GpuThermals';TandaFs='TandaFs'}[$file] -as [type])) {
         Import-Vantare141Source (Join-Path $PSScriptRoot ($file+'.cs')) $file
     }
 }
@@ -81,6 +82,7 @@ $rows=[Collections.Generic.List[object]]::new(); $rawCounters=[Collections.Gener
 $thermalRows=[Collections.Generic.List[object]]::new(); $processStarts=[Collections.Generic.List[object]]::new()
 $family=@{}; $approximateFamily=@{}; $seenStarts=@{}; $sampler=[Diagnostics.Process]::GetCurrentProcess()
 $sourceId='vantare141-start-'+[Guid]::NewGuid().ToString('N')
+$rootImageLock=$null
 try {
     # Subscribe before the UI exists; short-lived Electron children still belong to
     # the family used to identify its first Present. Never record command lines.
@@ -122,8 +124,10 @@ try {
             if ([math]::Abs(($root.StartTime.ToUniversalTime()-[DateTime]::Parse($rootInfo.created_utc).ToUniversalTime()).TotalMilliseconds) -gt 1) { throw 'PID raiz cambiado antes de muestrear.' }
             $rootImagePath=$root.MainModule.FileName
             if ([IO.Path]::GetFileName($rootImagePath) -ine $rootInfo.image_name) { throw 'Nombre de imagen raiz distinto del declarado.' }
-            # Hash after sampling: reading a 200 MB Electron image during its
-            # startup would contaminate the cold-start measurement and caches.
+            # Se BLOQUEA ya la imagen (cada componente de la ruta sin seguir enlaces; handle sin compartir escritura ni borrado):
+            # no se puede cambiar ni renombrar durante la ronda. No se lee nada ahora: leer una imagen de 200 MB durante el
+            # arranque contaminaria la medicion. El hash se calcula al final DESDE ESE MISMO HANDLE.
+            $rootImageLock=[TandaFs]::LockFile($rootImagePath)
             $rootImageHash=[string]$rootInfo.image_sha256
             $environment.root_start_qpc=[long]$rootInfo.start_qpc
             $environment.capture_precedes_root=($captureQpc -le [long]$rootInfo.start_qpc)
@@ -201,7 +205,7 @@ try {
         [IO.File]::WriteAllText((Join-Path $out 'presentmon.stderr.txt'),$stderr.GetAwaiter().GetResult())
         if ($pm.ExitCode -ne 0 -or -not (Test-Path -LiteralPath (Join-Path $out 'presentmon.csv'))) { throw 'PresentMon fallo o no produjo CSV.' }
     }
-    if ($PSCmdlet.ParameterSetName -eq 'Deferred' -and (Get-FileHash -LiteralPath $rootImagePath -Algorithm SHA256).Hash.ToLowerInvariant() -ne $rootImageHash) { throw 'Imagen raiz distinta al verificar despues de la muestra.' }
+    if ($PSCmdlet.ParameterSetName -eq 'Deferred' -and $rootImageLock.ComputeSha256() -ne $rootImageHash.ToLowerInvariant()) { throw 'Imagen raiz distinta al verificar despues de la muestra.' }
     if ($NoiseExclusionsFile) {
         $exclusions=@(Get-Content -LiteralPath $NoiseExclusionsFile -Raw | ConvertFrom-Json)
         if ($exclusions.Count -gt 16) { throw 'Demasiadas exclusiones de ruido.' }
@@ -226,6 +230,7 @@ try {
     $processStarts | Export-Csv -LiteralPath (Join-Path $out 'procesos-iniciados-incompletos.csv') -NoTypeInformation -Encoding utf8
     throw
 } finally {
+    if ($rootImageLock) { $rootImageLock.Dispose() }
     if ($subscription) { Unregister-Event -SourceIdentifier $sourceId }
     foreach ($processEvent in @(Get-Event -SourceIdentifier $sourceId -ErrorAction SilentlyContinue)) { Remove-Event -EventIdentifier $processEvent.EventIdentifier }
     if ($thermals) { $thermals.Dispose() }

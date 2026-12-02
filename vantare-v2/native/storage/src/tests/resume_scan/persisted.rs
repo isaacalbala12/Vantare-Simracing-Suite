@@ -113,6 +113,30 @@ fn stale_state_after_an_old_writer_falls_back_in_both_modes() {
 }
 
 #[test]
+fn lap_state_with_wrong_watermark_is_rejected_even_when_counts_match() {
+    let db = with(&contiguous(20));
+    drop(Store::open(&db.0, false).unwrap());
+    {
+        let connection = Connection::open(&db.0).unwrap();
+        let text: String = connection
+            .query_row("SELECT lap_state FROM series_meta", [], |row| row.get(0))
+            .unwrap();
+        let mut state: Value = serde_json::from_str(&text).unwrap();
+        state[1] = json!(22);
+        state[3] = json!(2);
+        connection
+            .execute("UPDATE series_meta SET lap_state = ?", [state.to_string()])
+            .unwrap();
+    }
+    let read = Store::open(&db.0, true).unwrap();
+    assert!(lap_cache::read(&read).is_err());
+    assert_eq!(
+        inspection::summaries(&read).unwrap(),
+        inspection::summaries_by_windows(&read).unwrap()
+    );
+}
+
+#[test]
 fn missing_summary_rows_fall_back_even_when_the_watermark_matches() {
     let db = with(&contiguous(20));
     drop(Store::open(&db.0, false).unwrap());

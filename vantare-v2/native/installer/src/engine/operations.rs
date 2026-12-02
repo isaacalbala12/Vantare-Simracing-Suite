@@ -1220,8 +1220,17 @@ pub fn uninstall(
         let manifest = super::Manifest::authenticated(&directory, reference, &state.channel)?;
         owned.push((id, directory, manifest));
     }
+    // El que quedó de una desinstalación cortada puede nombrar una generación
+    // anterior a las actualizaciones posteriores (#2893): ese se rehace. Uno
+    // ilegible o de otro canal se conserva tal cual.
     let retained = root.join("retained-data.json");
-    if !retained.try_exists()? {
+    let outdated = installation::read_retained(&root)
+        .ok()
+        .flatten()
+        .is_some_and(|saved| {
+            saved.channel() == state.channel && saved.generation != state.active.generation
+        });
+    if outdated || !retained.try_exists()? {
         let version = owned
             .iter()
             .find(|(id, _, _)| id == &state.active.generation)
@@ -1236,7 +1245,7 @@ pub fn uninstall(
         if state.channel != product::UNDECLARED_CHANNEL {
             saved["channel"] = state.channel.clone().into();
         }
-        disk::write_json(&retained, &saved)?;
+        disk::publish_json(&retained, &saved)?;
     }
     // Before anything is retired and while `state.json` still names `previous`.
     gather(

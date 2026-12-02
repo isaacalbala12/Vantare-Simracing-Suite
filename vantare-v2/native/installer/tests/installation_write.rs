@@ -955,6 +955,11 @@ fn interrupted_uninstall_resumes_and_preserves_data_empty_folders_and_foreign_fi
     };
     assert!(operations::uninstall(&fixture.root, "beta", &mut control, |_| Ok(())).is_err());
     assert!(fixture.root.join("state.json").is_file());
+    // A marker that already names the active generation is not rewritten (#2893):
+    // the compact copy would not survive a second serialisation.
+    let marker = fixture.root.join("retained-data.json");
+    let compact = serde_json::to_vec(&disk::read_json(&marker, None).expect("marker")).unwrap();
+    fs::write(&marker, &compact).expect("compact marker");
     let mut control = Control {
         cancel: &cancel,
         progress: &mut |_| {},
@@ -972,6 +977,7 @@ fn interrupted_uninstall_resumes_and_preserves_data_empty_folders_and_foreign_fi
         b"foreign bytes"
     );
     assert!(active.join("data/empty/child").is_dir());
+    assert_eq!(fs::read(&marker).expect("marker kept"), compact);
     assert_eq!(
         disk::read_json(&fixture.root.join("retained-data.json"), None).expect("retained marker")["version"],
         "1.0.0"
@@ -6799,4 +6805,105 @@ fn the_beta_feed_chain_and_the_nightly_setup_chain_never_touch_each_other() {
     assert_eq!(beta_state(), beta_before, "nightly chain");
     assert_eq!(channel_of(&nightly_fixture), "nightly");
     assert_eq!(channel_of(&beta_fixture), "beta");
+}
+
+// #2893: `retained-data.json` atrasado. Una desinstalación cortada lo deja
+// apuntando a la generación de entonces; la actualización por el feed no lo toca.
+fn uninstall_cut_before_retiring(fixture: &Fixture) {
+    let cancel = AtomicBool::new(false);
+    let mut checkpoint = |point: &str| {
+        if point == "adopt-move" {
+            Err(engine::WriteError::new(1, "injected interruption"))
+        } else {
+            Ok(())
+        }
+    };
+    let mut control = Control {
+        cancel: &cancel,
+        progress: &mut |_| {},
+        checkpoint: &mut checkpoint,
+        warning: &mut |_| {},
+    };
+    assert!(operations::uninstall(&fixture.root, "beta", &mut control, |_| Ok(())).is_err());
+    assert!(fixture.root.join("state.json").is_file());
+}
+
+#[test]
+fn an_uninstall_after_a_cut_one_and_a_feed_update_never_leaves_stale_retained_data() {
+    let fixture = Fixture::new();
+    fixture
+        .install(&fixture.package("1.0.0"), Mode::Auto, false, false)
+        .expect("A");
+    fixture.write_data();
+    let a = fixture.active();
+    record(&recordings(&a), &[(IN_A, &duck(1, 0xA1))]);
+    uninstall_cut_before_retiring(&fixture);
+    let marker = fixture.root.join("retained-data.json");
+    let generation = |marker: &Path| {
+        disk::read_json(marker, None).expect("retained marker")["generation"]
+            .as_str()
+            .expect("generation")
+            .to_owned()
+    };
+    assert_eq!(
+        generation(&marker),
+        a.file_name().unwrap().to_string_lossy()
+    );
+
+    fixture.feed(&fixture.package("1.0.1")).expect("B by feed");
+    fixture.confirm();
+    let b = fixture.active();
+    fs::write(b.join("data/solo en B.bin"), b"newer").expect("newer data");
+    let before_a = without_recordings(index(&a.join("data")));
+    let before_b = without_recordings(index(&b.join("data")));
+    let cancel = AtomicBool::new(false);
+    let mut control = Control {
+        cancel: &cancel,
+        progress: &mut |_| {},
+        checkpoint: &mut |_| Ok(()),
+        warning: &mut |_| {},
+    };
+    operations::uninstall(&fixture.root, "beta", &mut control, |_| Ok(())).expect("uninstall B");
+    let saved = disk::read_json(&marker, None).expect("retained marker");
+    assert_eq!(without_recordings(index(&a.join("data"))), before_a);
+    assert_eq!(without_recordings(index(&b.join("data"))), before_b);
+
+    fixture
+        .install(&fixture.package("1.0.1"), Mode::Auto, false, false)
+        .expect("Setup again");
+    assert_eq!(
+        fs::read(fixture.data().join("solo en B.bin")).expect("newer data adopted"),
+        b"newer"
+    );
+    assert_eq!(
+        saved["generation"],
+        &*b.file_name().unwrap().to_string_lossy()
+    );
+    assert_eq!(saved["version"], "1.0.1");
+}
+
+/// Ilegible o de otro canal: no es este caso (#2891) y se conserva tal cual.
+#[test]
+fn uninstall_keeps_a_retained_data_it_cannot_prove_stale() {
+    let foreign = format!(
+        r#"{{"schema":1,"generation":"{}","version":"1.0.0","channel":"nightly"}}"#,
+        "a".repeat(32)
+    );
+    for content in ["{damaged", foreign.as_str()] {
+        let fixture = Fixture::new();
+        fixture
+            .install(&fixture.package("1.0.0"), Mode::Auto, false, false)
+            .expect("install");
+        let marker = fixture.root.join("retained-data.json");
+        fs::write(&marker, content).expect("existing marker");
+        let cancel = AtomicBool::new(false);
+        let mut control = Control {
+            cancel: &cancel,
+            progress: &mut |_| {},
+            checkpoint: &mut |_| Ok(()),
+            warning: &mut |_| {},
+        };
+        operations::uninstall(&fixture.root, "beta", &mut control, |_| Ok(())).expect("uninstall");
+        assert_eq!(fs::read_to_string(&marker).expect("kept"), content);
+    }
 }

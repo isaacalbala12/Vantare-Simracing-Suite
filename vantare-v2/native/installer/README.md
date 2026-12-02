@@ -781,7 +781,10 @@ nightly a la vez con sesión real y SmartScreen. La raíz por defecto tampoco se
 puede ejercitar con carpetas QA inyectadas (cae dentro de su LocalAppData).
 
 **Datos conservados y restos de una desinstalación.** Desinstalar deja
-`retained-data.json` junto a los datos. Nightly escribe en él
+`retained-data.json` junto a los datos. Si ya había uno legible y del mismo
+canal que nombra otra generación (una desinstalación cortada seguida de una
+actualización), lo rehace con la activa (#2893); ilegible o de otro canal se
+conserva tal cual. Nightly escribe en él
 `"channel":"nightly"`; beta no escribe canal, así que su documento sigue siendo
 idéntico y los Setup beta publicados lo leen igual (un documento sin canal es
 de beta). Un producto nunca adopta, mueve ni borra los datos conservados de

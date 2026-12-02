@@ -178,6 +178,15 @@ acepta lo que no conoce:
 | Campo nuevo dentro del aviso | Se ignora; el aviso se conserva |
 | Estado desconocido | Se descarta el aviso; la foto se conserva |
 | `startedAtMs` ausente o inválido, u otra forma | Se descarta el aviso; la foto se conserva |
+| Campo `recordingEvent` repetido; un número fuera de rango (`1e400`, 401 dígitos); más de 128 niveles de anidamiento | **Se rechaza la foto entera** (#2952) |
+
+La última fila es una excepción conocida: el lector pasa por `serde_json::Value`
+y esos cuatro marcos fallan antes de poder descartar el aviso. Ningún productor
+serde los emite y el Core es de confianza; el lector de nightly sí los aceptaba.
+No merece tocar el código ni activar `raw_value` para tres de los cuatro casos.
+Cubierto por `v11_four_odd_recording_event_frames_still_reject_the_whole_photo`.
+Si un campo futuro cambia el significado de `state`, hace falta un estado nuevo o
+pasar a IPC v12.
 
 Un aviso descartado equivale a uno ausente. **La ausencia no afirma nada**: quien
 consuma el aviso no puede deducir de ella que la grabación va («Grabando») o que

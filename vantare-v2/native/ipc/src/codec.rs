@@ -62,11 +62,16 @@ pub enum RecordingEventState {
     Stopped,
 }
 
-/// El canal sigue en v11 porque cada lector tolera lo que no conoce, así que el
-/// aviso nunca invalida la foto: un campo nuevo se ignora y un aviso que este
-/// lector no entiende (estado nuevo, `startedAtMs` ausente o inválido, otra
-/// forma) se descarta. Descartado equivale a ausente, y la ausencia no afirma
-/// que la grabación vaya bien ni que esté completa.
+/// El canal sigue en v11 porque cada lector tolera lo que no conoce, así que un
+/// aviso bien formado que este lector no entiende no invalida la foto: un campo
+/// nuevo se ignora y un aviso con estado nuevo, `startedAtMs` ausente o inválido
+/// u otra forma se descarta. Descartado equivale a ausente, y la ausencia no
+/// afirma que la grabación vaya bien ni que esté completa.
+///
+/// Excepción (#2952): este lector pasa por `serde_json::Value`, así que cuatro
+/// marcos que ningún productor serde emite siguen rechazando la foto entera: el
+/// campo repetido, un número fuera de rango (`1e400`, 401 dígitos) y más de 128
+/// niveles de anidamiento. El Core es de confianza y no los produce.
 fn readable_event<'de, D: Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Option<RecordingEvent>, D::Error> {
@@ -870,7 +875,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn v11_unreadable_recording_event_never_invalidates_the_photo() {
+    fn v11_well_formed_unreadable_recording_event_keeps_the_photo() {
         let demand = crate::Demand::all();
         let photo = SnapshotDto::selected(&rich_snapshot(3, 42), &demand).unwrap();
         let plain = frame(&Message::DemandSnapshot {
@@ -929,6 +934,48 @@ pub(crate) mod tests {
             "{}",
         ] {
             assert_eq!(read(unreadable), None, "{unreadable}");
+        }
+    }
+
+    /// Los cuatro marcos raros de #2952: el lector los rechaza enteros (la foto
+    /// incluida). Está documentado en el README; si esto cambia, el README también.
+    #[test]
+    fn v11_four_odd_recording_event_frames_still_reject_the_whole_photo() {
+        let demand = crate::Demand::all();
+        let photo = SnapshotDto::selected(&rich_snapshot(3, 42), &demand).unwrap();
+        let plain = frame(&Message::DemandSnapshot {
+            snapshot: photo,
+            requested: demand.clone(),
+            delivered: demand,
+            recording_event: None,
+        });
+        let body = std::str::from_utf8(&plain[4..]).unwrap();
+        let open = body.strip_suffix("}}").unwrap();
+        let ok = r#"{"startedAtMs":7,"state":"stopped"}"#;
+        let deep = format!("{}{}", "[".repeat(200), "]".repeat(200));
+        let digits = "9".repeat(401);
+        for (name, tail) in [
+            (
+                "campo repetido",
+                format!(r#","recordingEvent":{ok},"recordingEvent":{ok}"#),
+            ),
+            (
+                "1e400",
+                r#","recordingEvent":{"startedAtMs":1e400,"state":"stopped"}"#.into(),
+            ),
+            (
+                "401 dígitos",
+                format!(r#","recordingEvent":{{"startedAtMs":{digits},"state":"stopped"}}"#),
+            ),
+            (
+                "200 niveles",
+                format!(r#","recordingEvent":{{"startedAtMs":7,"state":"stopped","x":{deep}}}"#),
+            ),
+        ] {
+            let body = format!("{open}{tail}}}}}");
+            let mut bytes = u32::try_from(body.len()).unwrap().to_le_bytes().to_vec();
+            bytes.extend_from_slice(body.as_bytes());
+            assert!(read_message(&mut Cursor::new(&bytes)).is_err(), "{name}");
         }
     }
 

@@ -610,20 +610,30 @@ prueba. Los kits sellados antes de fusionar (por ejemplo los provisionales de
 explícito apuntando a un nightly limpio: `RESELLAR.sh` usa por defecto un worktree
 concreto, así que hay que pasarlo siempre.
 
-Lecturas elevadas de datos del trabajador (ISA-2365). El trabajador es dueño de `evidence/`, `diagnostico/` y `qa-core/` y
-puede cambiar en cualquier momento un fichero por un enlace simbólico, una carpeta por un junction (también hacia una ruta de red
-`\\servidor\...`, que haría autenticarse a la cuenta elevada por SMB), o dejar un fichero con dos enlaces duros. `Test-Path`,
-`Get-Content`, `Get-FileHash`, `Set-Content` y `scp` siguen todo eso y vuelven a resolver la ruta en cada llamada. Por eso todo
-acceso elevado a esas carpetas pasa por `TandaFs.cs` (misma fuente en TANDA por SSH, en el controlador del sampler y, en un PR
-aparte, en MUESTREAR; `PROBAR_CONTROLADOR.ps1` exige que la copia embebida sea idéntica): se parte de una raíz de confianza (solo
-administradores) y cada componente se abre con `FILE_FLAG_OPEN_REPARSE_POINT` y sin `FILE_SHARE_DELETE`, de modo que un reparse
-point se rechaza sin seguirlo y el directorio fijado no se puede renombrar ni borrar mientras se usa. Los ficheros se abren una
-vez y deben ser de disco, sin reparse point ni más de un enlace duro, con la ruta final esperada. No se acepta nunca una ruta UNC,
-`\\?\` ni `\??\`. `evidence.tar` se lee de un solo handle (tamaño, hash y copia a `salida-elevada/`, con el tope también
-durante la copia) y el `scp` sale de la copia; el ACK `copia-servidor.json` es un fichero nuevo (nunca sobre un enlace);
-`apagado.json` y `trabajador-error.json` se leen con el ayudante; la limpieza elevada cuenta `qa-core` sobre el directorio fijado.
-`PROBAR_FS_SEGURO.ps1` (pwsh 7 y 5.1), `PROBAR_LECTURAS_ELEVADAS.ps1` (el código remoto real en 5.1 con un trabajador hostil) y
-`PROBAR_ENLACE_PEDIDO.ps1` (la carrera con el código real del controlador) lo prueban; las dos últimas fallan sobre el código anterior.
+Lecturas elevadas de datos del trabajador (ISA-2365). El trabajador es dueño de `evidence/`, `diagnostico/` y `qa-core/` y puede
+cambiar en cualquier momento un fichero por un enlace simbólico, una carpeta por un junction (también hacia una ruta de red, que haría
+autenticarse a la cuenta elevada por SMB), convertir EN SITIO una carpeta vacía en junction, o dejar un fichero con dos enlaces duros.
+`Test-Path`, `Get-Content`, `Get-FileHash`, `Set-Content` y `scp` siguen todo eso y vuelven a resolver la ruta en cada llamada.
+Reglas: (A) **lo elevado nunca crea, escribe ni borra nada bajo carpetas del trabajador**; lo que escribe va a `<tanda>\privado`
+(solo SYSTEM y Administradores, sin lectura para usuarios: copia del archivo de evidencia, registro y señal del controlador) o a
+`salida-elevada`. El ACK `copia-servidor.json` ya no existe: la huella de la copia verificada viaja como argumento
+`-CopiaVerificada` de la tarea de apagado que registra el servidor, y el trabajador la compara con su `evidence-hashes.json`.
+(B) Todo acceso elevado a esas carpetas pasa por `TandaFs.cs` (misma fuente en TANDA por SSH, en el controlador del sampler y, en un PR
+aparte, en MUESTREAR; `PROBAR_CONTROLADOR.ps1` exige que la copia embebida sea idéntica): se abre UNA raíz de confianza (solo
+administradores) y cada componente se abre con `NtCreateFile` **relativa al handle anterior**, con `OBJ_DONT_REPARSE` +
+`FILE_OPEN_REPARSE_POINT` y sin `FILE_SHARE_DELETE`; no se vuelve a abrir nada por ruta absoluta. Un reparse point (también el de la
+carpeta ya fijada, convertida en sitio) hace fallar la apertura CERRADA; si el sistema no admite `OBJ_DONT_REPARSE` falla cerrado, sin
+camino alternativo. Los ficheros deben ser de disco, sin reparse point ni más de un enlace duro; la enumeración es por handle
+(`NtQueryDirectoryFile`). Nunca se acepta una ruta UNC, `\\?\` ni `\??\`. Los errores son tipados (`TandaFsException.Kind`), no se
+distinguen por su texto. (C) Todas las esperas tienen plazo: el `scp` va por `Invoke-TandaScp` (`Invoke-TandaProcess` con plazo total) y
+el controlador lee el pedido y hace el hash de los ficheros de cada ronda con plazo (un oplock del trabajador no lo congela); su
+registro y su señal viven en `privado`, que el trabajador no puede abrir. `evidence.tar` se lee de un solo handle (tamaño, hash y copia
+a `privado`, con el tope también durante la copia) y el `scp` sale de esa copia. La limpieza elevada solo borra en `measurement-qa`
+(de administradores) y cuenta `qa-core` sobre el handle fijado; tolera que no exista y rechaza un enlace.
+`PROBAR_FS_SEGURO.ps1` (pwsh 7 y 5.1, incluida la carpeta convertida en junction EN SITIO tras fijarla), `PROBAR_LECTURAS_ELEVADAS.ps1`
+(el código remoto real en 5.1 contra un trabajador hostil, la limpieza completa con la ruta `C:/` real y sin `qa-core`, y que nada
+elevado cambie nada bajo `evidence/`) y `PROBAR_ENLACE_PEDIDO.ps1` (la carrera con el código real del controlador) lo prueban; fallan
+sobre el código anterior.
 
 Integridad de resultados (ISA-2365). La evidencia pasa por manos del usuario
 (`evidence` es escribible por él), así que no es la referencia de lo que midió

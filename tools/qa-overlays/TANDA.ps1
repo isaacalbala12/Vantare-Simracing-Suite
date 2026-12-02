@@ -31,6 +31,7 @@ param(
  [switch]$SoloCadena,
  [switch]$CitaProgramada,
  [switch]$ValidarEnlace,
+ [string]$CopiaVerificada='',
  [switch]$SoloFunciones
 )
 $ErrorActionPreference='Stop'
@@ -280,6 +281,13 @@ function Invoke-TandaProcess([string]$Image,[string[]]$Arguments,[string]$Log,[i
   }
   @{code=$p.ExitCode;stderr=$err;stdout=$out}
  } finally {if($started -and -not $p.HasExited){$p.Kill($true);$p.WaitForExit()};$p.Dispose()}
+}
+# scp con PLAZO total (un PC o un fichero colgado no deja la tanda esperando para siempre). Devuelve el codigo de salida (124 = plazo).
+function Invoke-TandaScp([string[]]$Arguments,[int]$Seconds=600){
+ if(-not $script:TandaScpExe){$script:TandaScpExe=(Get-Command scp -CommandType Application|Select-Object -First 1).Source}
+ try{$result=Invoke-TandaProcess $script:TandaScpExe (@('-q','-o','BatchMode=yes','-o','ConnectTimeout=15','-o','StrictHostKeyChecking=yes')+$Arguments) '' $Seconds -NoLog}
+ catch{if($_.Exception.Message -like 'Timeout:*'){return 124};throw}
+ [int]$result.code
 }
 function Read-TandaPngSize([string]$Path){
  $stream=[IO.File]::OpenRead($Path)
@@ -915,10 +923,8 @@ function New-TandaRemoteMeasurement([string]$Root,[string]$Remote,$Measurement){
  $credential=New-TandaSignedCredential (Join-Path $Root 'bin/vantare-qa-license.exe') $fingerprint $qa.key_id $qa.cli_sha256
  try{
   $null=Invoke-TandaSsh $Pc ('$ErrorActionPreference="Stop"; if(@(Get-ChildItem -LiteralPath "{0}" -Force).Count){{throw "QA_SESSION: measurement-qa no esta vacia"}}; [IO.File]::WriteAllText("{0}/registry.txt","{1}")' -f $session,$Measurement.registry)
-  & scp -q -o BatchMode=yes -o ConnectTimeout=15 -o StrictHostKeyChecking=yes $credential "$($Pc):$session/credential.json"
-  if($LASTEXITCODE){throw 'QA_TRANSFER_FAILED: copia de credencial'}
-  & scp -q -o BatchMode=yes -o ConnectTimeout=15 -o StrictHostKeyChecking=yes $CorpusQA "$($Pc):$session/corpus.tar.gz"
-  if($LASTEXITCODE){throw 'QA_TRANSFER_FAILED: copia de corpus'}
+  if(Invoke-TandaScp @($credential,"$($Pc):$session/credential.json") 120){throw 'QA_TRANSFER_FAILED: copia de credencial'}
+  if(Invoke-TandaScp @($CorpusQA,"$($Pc):$session/corpus.tar.gz") 900){throw 'QA_TRANSFER_FAILED: copia de corpus'}
   # measurement-qa es solo de administradores: lo copiado queda a nombre de Administradores y el trabajador solo lo lee.
   $null=Invoke-TandaSsh $Pc (New-TandaSealKitCode $Remote 'measurement-qa')
  }finally{Remove-Item -LiteralPath $credential -ErrorAction Stop}
@@ -979,7 +985,12 @@ function Clear-TandaMeasurementFiles {
  # qa-core es del trabajador: se fija la cadena sin seguir enlaces (un junction puesto tras la comprobacion de arriba no se sigue).
  if(-not ('TandaFs' -as [type])){Add-Type -TypeDefinition (Get-TandaFsSource)}
  $pin=$null
- try{$pin=[TandaFs]::OpenDirectory($root,'qa-core')}catch{if($_.Exception.Message -notlike '*no existe*'){throw ('QA_PROFILE_CLEANUP: '+$_.Exception.Message)}}
+ try{$pin=[TandaFs]::OpenDirectory($root,'qa-core')}
+ catch{
+  # Por TIPO de error, no por su texto: una qa-core inexistente se tolera; un enlace o cualquier otro fallo, no.
+  $e=$_.Exception;$kind=0;while($e){if($e.GetType().Name -ceq 'TandaFsException'){$kind=[int]$e.Kind;break};$e=$e.InnerException}
+  if($kind -ne 1){throw ('QA_PROFILE_CLEANUP: '+$_.Exception.Message)}
+ }
  if($pin){try{if([TandaFs]::CountEntries($pin)){throw 'QA_PROFILE_CLEANUP: qa-core sigue con el perfil del trabajador; lo limpia el propio trabajador'}}finally{$pin.Dispose()}}
 }
 # Limpieza del TRABAJADOR (Limited, isaac): sus perfiles QA, en una carpeta suya. Rechaza enlaces y no sigue ninguno.
@@ -1019,10 +1030,12 @@ while((Get-ScheduledTask -TaskName '{0}' -ErrorAction SilentlyContinue).State -e
  if([DateTime]::UtcNow -ge $deadline){{throw 'QA_PROFILE_CLEANUP: trabajador propio aun activo'}}
  Start-Sleep -Milliseconds 200
 }}
-& {{ {1} }} '{2}'
-if(@(Get-ChildItem -LiteralPath '{2}/measurement-qa' -Force).Count){{throw 'QA_PROFILE_CLEANUP: quedo material QA tras limpiar'}}
-$pin=[TandaFs]::OpenDirectory('{2}','qa-core');try{{if([TandaFs]::CountEntries($pin)){{throw 'QA_PROFILE_CLEANUP: quedo material QA tras limpiar'}}}}finally{{$pin.Dispose()}}
-'@ -f $Task,$cleanup,$Remote)
+& {{ {1} }} '{3}'
+if(@(Get-ChildItem -LiteralPath '{3}\measurement-qa' -Force).Count){{throw 'QA_PROFILE_CLEANUP: quedo material QA tras limpiar'}}
+$pin=$null
+try{{$pin=[TandaFs]::OpenDirectory('{3}','qa-core')}}catch{{$e=$_.Exception;$kind=0;while($e){{if($e.GetType().Name -ceq 'TandaFsException'){{$kind=[int]$e.Kind;break}};$e=$e.InnerException}};if($kind -ne 1){{throw}}}}
+if($pin){{try{{if([TandaFs]::CountEntries($pin)){{throw 'QA_PROFILE_CLEANUP: quedo material QA tras limpiar'}}}}finally{{$pin.Dispose()}}}}
+'@ -f $Task,$cleanup,$Remote,(ConvertTo-TandaRemoteRoot $Remote))
 }
 # El servidor guarda siempre el motivo del aborto en D:, aunque el trabajador no haya creado evidencia.
 # Solo mensajes propios, estado de la tarea y el error del trabajador: nunca credenciales ni rutas de custodia.
@@ -1107,8 +1120,7 @@ function Invoke-TandaServer([string]$Root,[hashtable]$Measurement){
   Assert-TandaCitaContinues
   # El kit se copia DENTRO de la carpeta ya asegurada: los hijos del kit, no el kit mismo.
   $kitEntries=@(Get-ChildItem -LiteralPath $Root -Force|ForEach-Object {$_.FullName})
-  & scp -q -o BatchMode=yes -o ConnectTimeout=15 -o StrictHostKeyChecking=yes -r @kitEntries "${Pc}:$remote/kit/"
-  if($LASTEXITCODE){throw 'Copia del kit falló; no apagar'}
+  if(Invoke-TandaScp (@('-r')+$kitEntries+@("${Pc}:$remote/kit/")) 1800){throw 'Copia del kit falló o excedió el plazo; no apagar'}
   $null=Invoke-TandaSsh $Pc (New-TandaSealKitCode $remote)
   $serverSteps.kit_copiado='ok'
   if($Measurement){
@@ -1140,15 +1152,14 @@ function Invoke-TandaServer([string]$Root,[hashtable]$Measurement){
    }
   } until($ready.Trim() -eq 'True')
   # El archivo lo hizo el trabajador (diagnostico/ es suyo): el servidor lo abre UNA vez sin seguir enlaces y de ese mismo handle
-  # saca el tamano (tope), el hash y una copia en salida-elevada/ (solo administradores); el scp sale de esa copia.
-  $archive="$remote/salida-elevada/evidence.tar"
+  # saca el tamano (tope), el hash y una copia en privado/ (solo administradores, sin acceso para usuarios); el scp sale de esa copia.
+  $archive="$remote/privado/evidence.tar"
   $expected=Invoke-TandaSsh $Pc (New-TandaArchiveCopyCode $remoteRoot $script:TandaMaxEvidenceBytes)
   if($expected.Trim() -cnotmatch '\A[0-9a-f]{64}\z'){throw 'Copia de evidencia no verificada: hash remoto inesperado; no apagar'}
   $temp=Join-Path $DestinoServidor ('.tanda-'+$stamp+'.tar')
   if(Test-Path -LiteralPath $temp){throw 'Descarga temporal ya existe'}
-  & scp -q -o BatchMode=yes -o ConnectTimeout=15 -o StrictHostKeyChecking=yes "${Pc}:$archive" $temp
-  $copyFailed=[bool]$LASTEXITCODE
-  try{$null=Invoke-TandaSsh $Pc "Remove-Item -LiteralPath '$remoteRoot\salida-elevada\evidence.tar' -Force"}catch{Write-Warning "No se pudo retirar la copia temporal del archivo: $($_.Exception.Message)"}
+  $copyFailed=[bool](Invoke-TandaScp @("${Pc}:$archive",$temp) 1800)
+  try{$null=Invoke-TandaSsh $Pc "Remove-Item -LiteralPath '$remoteRoot\privado\evidence.tar' -Force"}catch{Write-Warning "No se pudo retirar la copia temporal del archivo: $($_.Exception.Message)"}
   if($copyFailed -or (Get-Item -LiteralPath $temp).Length -gt $script:TandaMaxEvidenceBytes -or (Get-FileHash -LiteralPath $temp -Algorithm SHA256).Hash -ine $expected.Trim()){throw 'Copia de evidencia no verificada: no apagar'}
   Expand-TandaEvidence $temp $destination
   foreach($file in (Read-TandaJson (Join-Path $destination 'evidence-hashes.json'))){
@@ -1208,8 +1219,9 @@ function Invoke-TandaServer([string]$Root,[hashtable]$Measurement){
   if($SinApagado){return 'COMPLETADO_SIN_APAGADO'}
   # ACK solo tras verificar archivo y hashes de CADA fichero en servidor.
   $hash=(Get-FileHash -LiteralPath (Join-Path $destination 'evidence-hashes.json') -Algorithm SHA256).Hash
-  $null=Invoke-TandaSsh $Pc (New-TandaAckCode $remoteRoot $hash $destination)
-  $finish=$action.Replace('-Modo Trabajador','-Modo Apagar')
+  # Sin ACK en disco: lo elevado no escribe bajo evidence/. La huella de la copia verificada va como ARGUMENTO de la tarea de apagado.
+  if($hash -cnotmatch '\A[A-Fa-f0-9]{64}\z'){throw 'Huella de la copia inválida; no apagar'}
+  $finish=$action.Replace('-Modo Trabajador','-Modo Apagar')+" -CopiaVerificada $hash"
   Assert-TandaCitaContinues
   $null=Invoke-TandaSsh $Pc (New-TandaWorkerFinishCode $task $finish $workerPwsh)
   $until=[DateTime]::UtcNow.AddSeconds(75)
@@ -1250,7 +1262,7 @@ function Invoke-TandaShutdown([string]$Root,[string]$Output){
  try {
   Assert-TandaWindow $NoAntesUtc $LimiteUtc
   Assert-TandaSession $Sesion $Usuario
-  Assert-TandaShutdownEvidence $Output
+  Assert-TandaShutdownEvidence $Output $CopiaVerificada
   $result=Invoke-TandaShutdownCountdown {
    param($Arguments) & shutdown @Arguments
    if($LASTEXITCODE){throw 'shutdown rechazado'}

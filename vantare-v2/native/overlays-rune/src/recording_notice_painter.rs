@@ -46,7 +46,8 @@ pub(crate) fn position(
         .min(1.0);
     let width = SIZE.width * scale;
     let height = SIZE.height * scale;
-    let x = ((monitor_width - width) * 0.5).max(0.0);
+    // Redondeado: con ancho impar o escala <1 el borde caería en medio píxel.
+    let x = ((monitor_width - width) * 0.5).round().max(0.0);
     let limit = (monitor_height - height).max(0.0);
     let base_y = (monitor_height * 0.13).round().min(limit);
     let find_gap = |mut y| {
@@ -73,9 +74,11 @@ pub(crate) fn position(
     Some(PanelPosition { x, y, scale })
 }
 
-fn timing(notice: Shown, reduced: bool, now: Instant) -> (f32, Duration) {
+/// `faded_in_at`: instante en que el panel empezó a verse en el pintor; el
+/// fundido de entrada cuenta desde ahí, no desde el origen del aviso.
+fn timing(notice: Shown, reduced: bool, now: Instant, faded_in_at: Instant) -> (f32, Duration) {
     let remaining = notice.until.saturating_duration_since(now);
-    let elapsed = now.saturating_duration_since(notice.since);
+    let elapsed = now.saturating_duration_since(faded_in_at);
     if reduced {
         (1.0, remaining)
     } else {
@@ -93,6 +96,9 @@ fn timing(notice: Shown, reduced: bool, now: Instant) -> (f32, Duration) {
 
 pub(crate) struct Painter {
     panel: Option<(Kind, PanelPosition)>,
+    /// Desde cuándo está visible el panel sin interrupción. El cambio A→B es
+    /// instantáneo (no reinicia el fundido); volver tras ocultarse sí funde.
+    visible_since: Option<Instant>,
     opacity: Live<f32>,
 }
 
@@ -100,6 +106,7 @@ impl Default for Painter {
     fn default() -> Self {
         Self {
             panel: None,
+            visible_since: None,
             opacity: Live::new(0.0),
         }
     }
@@ -116,15 +123,22 @@ impl Painter {
         let (panel, opacity, wake) = if let Some(notice) = notice.filter(|n| now < n.until)
             && let Some(at) = place()
         {
-            let (opacity, wake) = timing(notice, reduced, now);
+            let faded_in_at = *self.visible_since.get_or_insert(now);
+            let (opacity, wake) = timing(notice, reduced, now, faded_in_at);
             (Some((notice.kind, at)), opacity, Some(wake))
         } else {
+            self.visible_since = None;
             (None, 0.0, None)
         };
         let build = self.panel != panel;
         self.panel = panel;
         let pixels = self.opacity.set(opacity);
         (Update { build, pixels }, wake)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn opacity(&self) -> f32 {
+        self.opacity.get()
     }
 
     pub fn view(&self) -> Option<El> {
@@ -259,6 +273,72 @@ mod tests {
                 assert_eq!(next, None);
             }
         }
+    }
+
+    #[test]
+    fn replacing_one_notice_by_another_keeps_full_opacity() {
+        let start = Instant::now();
+        let ms = Duration::from_millis;
+        let a = Shown {
+            kind: Kind::Degraded,
+            since: start,
+            until: start + ms(6_000),
+        };
+        let b = Shown {
+            kind: Kind::Stopped,
+            since: start + ms(2_000),
+            until: start + ms(12_000),
+        };
+        let mut painter = Painter::default();
+        painter.update(Some(a), false, start + ms(150), || at(0.0, 0.0));
+        painter.update(Some(a), false, start + ms(2_000), || at(0.0, 0.0));
+        assert_eq!(painter.opacity.get(), 1.0);
+        let (update, _) = painter.update(Some(b), false, start + ms(2_000), || at(0.0, 0.0));
+        assert!(update.build);
+        assert_eq!(painter.opacity.get(), 1.0);
+        assert_eq!(painter.panel.map(|(kind, _)| kind), Some(Kind::Stopped));
+    }
+
+    #[test]
+    fn notice_reappearing_after_a_gap_fades_in_again() {
+        let start = Instant::now();
+        let ms = Duration::from_millis;
+        let notice = Shown {
+            kind: Kind::Stopped,
+            since: start,
+            until: start + ms(10_000),
+        };
+        let mut painter = Painter::default();
+        painter.update(Some(notice), false, start, || at(0.0, 0.0));
+        painter.update(Some(notice), false, start + ms(500), || at(0.0, 0.0));
+        assert_eq!(painter.opacity.get(), 1.0);
+        // Repetición: el aviso no se ve, pero sigue vivo.
+        painter.update(None, false, start + ms(1_000), || at(0.0, 0.0));
+        assert_eq!(painter.opacity.get(), 0.0);
+        painter.update(Some(notice), false, start + ms(3_000), || at(0.0, 0.0));
+        assert_eq!(painter.opacity.get(), 0.0);
+        painter.update(Some(notice), false, start + ms(3_075), || at(0.0, 0.0));
+        assert_eq!(painter.opacity.get(), 0.5);
+        painter.update(Some(notice), false, start + ms(3_150), || at(0.0, 0.0));
+        assert_eq!(painter.opacity.get(), 1.0);
+    }
+
+    #[test]
+    fn horizontal_edge_lands_on_a_whole_pixel_with_odd_width_or_small_scale() {
+        let viewport = |width, height| Viewport {
+            origin: (0.0, 0.0),
+            size: Size { width, height },
+        };
+        for (width, height) in [(1921.0, 1080.0), (321.0, 240.0), (801.0, 60.0)] {
+            let at = position(viewport(width, height), [].into_iter()).unwrap();
+            assert_eq!(at.x, at.x.round(), "{width}x{height}: x = {}", at.x);
+        }
+        assert_eq!(
+            position(viewport(1921.0, 1080.0), [].into_iter())
+                .unwrap()
+                .x,
+            741.0
+        );
     }
 
     #[test]

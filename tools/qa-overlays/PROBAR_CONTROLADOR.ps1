@@ -31,12 +31,12 @@ function Invoke-Retry([scriptblock]$Block,[int]$Seconds=30){
 function Read-CompleteJson([string]$Path){Read-CompleteFile $Path {param($t) if($t.Trim()){$t|ConvertFrom-Json -AsHashtable -NoEnumerate}else{$null}}}
 # Senal del controlador: ciclos.txt sube una vez por vuelta completa del bucle. Lo que se ponga en evidence ANTES de leer el
 # contador ya ha sido examinado por una vuelta entera cuando el contador sube dos (sin dormir a ciegas).
-function Get-ControllerCycles($Fixture){$f=Join-Path $Fixture.out 'ciclos.txt';if(Test-Path -LiteralPath $f){Read-CompletePid $f}else{0}}
+function Get-ControllerCycles($Fixture){$f=Join-Path $Fixture.session 'privado\ciclos.txt';if(Test-Path -LiteralPath $f){Read-CompletePid $f}else{0}}
 function Wait-ControllerExamined($Fixture,[string]$What){
  $before=Get-ControllerCycles $Fixture
  Wait-Until {(Get-ControllerCycles $Fixture) -ge ($before+2)} 30 "El controlador no completó dos vueltas del bucle ($What)"
 }
-function Get-ControllerLog($Fixture){$f=Join-Path $Fixture.out 'controlador.log';if(Test-Path -LiteralPath $f){Read-CompleteFile $f {param($t) $t}}else{''}}
+function Get-ControllerLog($Fixture){$f=Join-Path $Fixture.session 'privado\controlador.log';if(Test-Path -LiteralPath $f){Read-CompleteFile $f {param($t) $t}}else{''}}
 function Read-CompletePid([string]$Path){Read-CompleteFile $Path {param($t) if($t.Trim() -cmatch '\A[0-9]+\z'){[int]$t.Trim()}else{$null}}}
 $worker='S-1-5-21-1111111111-2222222222-3333333333-1001'
 $work=Join-Path ([IO.Path]::GetTempPath()) ('vantare-controlador-'+[guid]::NewGuid().ToString('N'))
@@ -214,6 +214,32 @@ try{
 $deadlineRead=[DateTime]::UtcNow.AddSeconds(10);$state=0;$text=$null
 while($state -ne 1 -and [DateTime]::UtcNow -lt $deadlineRead){$text=[TandaIo]::ReadSmall($work,[string[]]@(),'con-oplock.json',256,500,[ref]$state)}
 Require ($state -eq 1 -and $text -ceq '{"id":"x"}') 'Al soltar el oplock la lectura no se completó'
+# El hash de los ficheros de una ronda tiene PLAZO: un oplock del trabajador sobre un CSV no deja el bucle esperando para siempre.
+$hashFile=Join-Path $work 'ronda-hash.csv';[IO.File]::WriteAllText($hashFile,'a,b')
+$state=0
+Require (([TandaIo]::HashFile($hashFile,2000,[ref]$state)) -ceq (Get-FileHash -LiteralPath $hashFile -Algorithm SHA256).Hash.ToLowerInvariant() -and $state -eq 1) 'HashFile no calcula el SHA-256 de un fichero libre'
+$handle=[OplockHolder]::Hold($hashFile)
+try{
+ $clock=[Diagnostics.Stopwatch]::StartNew()
+ $text=[TandaIo]::HashFile($hashFile,800,[ref]$state)
+ Require ($state -eq 0 -and $null -eq $text -and $clock.ElapsedMilliseconds -lt 4000) "El hash con oplock no venció a tiempo (estado $state, $($clock.ElapsedMilliseconds) ms)"
+}finally{$null=[OplockHolder]::CloseHandle($handle)}
+$state=0;$until=[DateTime]::UtcNow.AddSeconds(10)
+while($state -ne 1 -and [DateTime]::UtcNow -lt $until){$text=[TandaIo]::HashFile($hashFile,500,[ref]$state)}
+Require ($state -eq 1) 'Al soltar el oplock el hash no se completó'
+# <tanda>\privado: protegida y con SOLO SYSTEM y Administradores (el controlador no arranca si alguien mas puede leerla o bloquearla).
+$privateFn=[Management.Automation.Language.Parser]::ParseFile("$PSScriptRoot/SAMPLER_CONTROL.ps1",[ref]$null,[ref]$null).Find({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq 'Assert-TandaPrivateDirectory'},$true)
+Require ($null -ne $privateFn) 'SAMPLER_CONTROL.ps1 no define Assert-TandaPrivateDirectory'
+Invoke-Expression $privateFn.Extent.Text
+$adminOnly='O:BAG:SYD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)'
+$okDir=Join-Path $work 'privado-ok';New-TandaSecureDirectory $okDir $adminOnly
+Assert-TandaPrivateDirectory $okDir
+$readableDir=Join-Path $work 'privado-lectura';New-TandaSecureDirectory $readableDir 'O:BAG:SYD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;S-1-5-21-1111111111-2222222222-3333333333-1001)'
+Require (Test-Throws {Assert-TandaPrivateDirectory $readableDir} '*') 'Una carpeta privada legible por el trabajador se acepto'
+$everyoneDir=Join-Path $work 'privado-todos';New-TandaSecureDirectory $everyoneDir 'O:BAG:SYD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;WD)'
+Require (Test-Throws {Assert-TandaPrivateDirectory $everyoneDir} '*') 'Una carpeta privada legible por todos se acepto'
+$inheritDir=Join-Path $work 'privado-hereda';$null=New-Item -ItemType Directory $inheritDir
+Require (Test-Throws {Assert-TandaPrivateDirectory $inheritDir} '*') 'Una carpeta privada que hereda permisos se acepto'
  # La guarda de higiene aborta con CUALQUIER tarea Vantare* elevada (Highest) y no borra nada.
  foreach($case in @(@{tasks=@(@{n='Otra';l='Highest'},@{n='VantareX';l='Limited'},@{n='Vantare1793-a';l='Limited'},@{n='Vantare LMU Calendar Discord Reader';l='Limited'},@{n='Vantare Supabase Production Backup';l='Limited'},@{n='Vantare-PullServerBackups';l='Limited'});ok=$true},@{tasks=@(@{n='Vantare-tanda-20261130T150500Z-sampler-r1';l='Highest'});ok=$false},@{tasks=@(@{n='Vantare1793-a';l='Highest'});ok=$false})){
   $stub='function Get-ScheduledTask{@('+(($case.tasks|ForEach-Object {"[pscustomobject]@{TaskName='$($_.n)';TaskPath='\';Principal=[pscustomobject]@{RunLevel='$($_.l)'}}"}) -join ',')+')}'+"`nfunction Unregister-ScheduledTask{throw 'no se borra nada'}`n"+(New-TandaTaskGuardCode)
@@ -330,7 +356,7 @@ Require ($state -eq 1 -and $text -ceq '{"id":"x"}') 'Al soltar el oplock la lect
  $stop=Stop-TestController $controller
  Require ($stop.code -eq 0 -and $stop.out -match 'CONTROLADOR_FIN eof' -and $stop.out -match 'RONDA_FIN round-1 0' -and $stop.out -match 'RONDA_FIN round-2 0') "Salida del controlador: $($stop.code) / $($stop.out)"
  Require (-not (Test-Path -LiteralPath $arbol) -and -not (Test-Path -LiteralPath (Join-Path $fixture.out 'temp'))) 'El árbol elevado o su TEMP siguen tras EOF'
- Require ((Test-Path -LiteralPath (Join-Path $roundOut 'hashes.json')) -and (Test-Path -LiteralPath (Join-Path $fixture.out 'controlador.log'))) 'El cierre borró resultados'
+ Require ((Test-Path -LiteralPath (Join-Path $roundOut 'hashes.json')) -and (Test-Path -LiteralPath (Join-Path $fixture.session 'privado\controlador.log'))) 'El cierre borró resultados'
  $end=Invoke-Expression ((New-TandaControllerEndCheckCode $remote).Replace('C:/VantareQA',$fixture.qa.Replace('\','/')))
  Require ($end -ceq 'ok') 'La comprobación de fin falló'
  Wait-Until {$n=@(Get-EtwSessions);($n -contains $foreign) -and ($n -notcontains $stale)} 20 'ETW al terminar: solo la sesión ajena de este ensayo sigue'

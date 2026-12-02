@@ -66,6 +66,12 @@ foreach($name in $shells.Keys){
   # measurement-qa es SOLO de administradores (el servidor escribe y borra ahí; isaac solo lee): si fuera del usuario podría
   # cambiarla por un mount point tras la comprobación y hacer que lo elevado escribiera o borrara en otro árbol.
   Assert-TandaProtectedLayout (Join-Path $layout.session 'measurement-qa') $adminSddl
+  # privado: SOLO SYSTEM y Administradores, SIN lectura para el trabajador (registro y senales del controlador, copia del archivo de
+  # evidencia): nada del trabajador puede leerla ni bloquearla.
+  $privateSddl='O:BAG:SYD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)'
+  Assert-TandaProtectedLayout (Join-Path $layout.session 'privado') $privateSddl
+  $privateAcl=Get-Acl -LiteralPath (Join-Path $layout.session 'privado')
+  Require (@($privateAcl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])|Where-Object {$_.IdentityReference.Value -notin 'S-1-5-18','S-1-5-32-544'}).Count -eq 0) 'privado tiene acceso para alguien que no es SYSTEM ni Administradores'
   Assert-TandaWorkspace $kit (Join-Path $layout.session 'evidence') $worker
   # Un fichero que crea la sesión administradora dentro del kit (como el scp) hereda solo lo permitido; su propietario
   # por defecto es la cuenta (no Administradores), así que el sellado es obligatorio.

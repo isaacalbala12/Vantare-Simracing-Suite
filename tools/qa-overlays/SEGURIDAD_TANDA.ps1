@@ -134,10 +134,12 @@ function Assert-TandaControllerAlive([string]$Session){
  if(-not (Test-Path -LiteralPath $file -PathType Leaf) -or ([IO.File]::GetAttributes($file) -band [IO.FileAttributes]::ReparsePoint)){throw 'QA_CONTROLADOR: el controlador del sampler no está listo (sin controlador.json)'}
  $info=Read-TandaJson $file
  if($info['elevated'] -isnot [bool] -or -not $info['elevated'] -or $info['ps_major'] -ne 5){throw 'QA_CONTROLADOR: el controlador no es elevado con Windows PowerShell 5.1'}
- $process=Get-Process -Id ([int]$info['pid']) -ErrorAction SilentlyContinue
+ # CIM, no Get-Process: abrir el proceso elevado de OTRA cuenta daría «acceso denegado» al trabajador Limited. Esta lectura
+ # se prueba de verdad en el PC en el paquete 6 (primer acceso, solo lectura).
+ $process=Get-CimInstance Win32_Process -Filter ('ProcessId='+[int]$info['pid']) -Property ProcessId,CreationDate -ErrorAction SilentlyContinue
  $declared=$info['started_utc']
  $declared=if($declared -is [DateTime]){$declared.ToUniversalTime()}else{[DateTime]::Parse([string]$declared,[Globalization.CultureInfo]::InvariantCulture,[Globalization.DateTimeStyles]::AdjustToUniversal)}
- if(-not $process -or [Math]::Abs(($process.StartTime.ToUniversalTime()-$declared).TotalSeconds) -gt 2){throw 'QA_CONTROLADOR: el controlador del sampler ya no está en ejecución'}
+ if(-not $process -or -not $process.CreationDate -or [Math]::Abs(($process.CreationDate.ToUniversalTime()-$declared).TotalSeconds) -gt 2){throw 'QA_CONTROLADOR: el controlador del sampler ya no está en ejecución'}
  @{pid=[int]$info['pid'];started_utc=$declared.ToString('o')}
 }
 # Pide la ronda: un fichero de <256 B con solo el id, escrito atómicamente en la carpeta de la ronda (evidence/perf/<id>).
@@ -176,18 +178,24 @@ function Close-TandaSampler($Handle){
 function Copy-TandaSamplerOutput($Handle){
  if(-not $Handle -or -not $Handle.out -or -not (Test-Path -LiteralPath $Handle.out)){return}
  foreach($item in Get-ChildItem -LiteralPath $Handle.out -Force){
-  if($item.Name -ceq 'root-info.json'){continue}
-  Copy-Item -LiteralPath $item.FullName -Destination (Join-Path $Handle.round $item.Name) -Recurse -Force
+  # La identidad validada por el controlador llega APARTE (root-info-controlador.json): la del trabajador (root-info.json,
+  # identidad.json) la escribe él y el servidor las coteja contra esta.
+  $name=if($item.Name -ceq 'root-info.json'){'root-info-controlador.json'}else{$item.Name}
+  Copy-Item -LiteralPath $item.FullName -Destination (Join-Path $Handle.round $name) -Recurse -Force
  }
 }
 # El archivo de la evidencia lo hace el TRABAJADOR (Limited): lo elevado nunca recorre un árbol que escribe el usuario (un
 # junction ahí haría que tar elevado leyera lo que no debe). Queda en diagnostico/ (fuera de evidence) con un marcador que
 # solo avisa de que está listo; el servidor calcula su propio hash y lo verifica tras la copia.
+$script:TandaMaxEvidenceBytes=[long]2GB
 function New-TandaEvidenceArchive([string]$Output){
  $output=[IO.Path]::GetFullPath($Output)
  $diagnostico=Join-Path (Split-Path $output -Parent) 'diagnostico'
  if(-not (Test-Path -LiteralPath $diagnostico -PathType Container)){return $null}
  if(@(Get-ChildItem -LiteralPath $output -Recurse -Force -Attributes ReparsePoint -ErrorAction SilentlyContinue).Count){throw 'QA_EVIDENCIA: enlace en la evidencia; no se archiva'}
+ # Tope de tamaño: el archivo se copia al disco D: del servidor. Antes de archivar se suma lo que hay.
+ $bytes=[long]0;foreach($file in Get-ChildItem -LiteralPath $output -Recurse -Force -File){$bytes+=$file.Length}
+ if($bytes -gt $script:TandaMaxEvidenceBytes){throw "QA_EVIDENCIA: la evidencia ocupa $bytes bytes y excede el tope de $script:TandaMaxEvidenceBytes"}
  $archive=Join-Path $diagnostico 'evidence.tar'
  $marker=Join-Path $diagnostico 'evidence-tar.json'
  if((Test-Path -LiteralPath $archive) -or (Test-Path -LiteralPath $marker)){throw 'QA_EVIDENCIA: el archivo de la evidencia ya existe'}

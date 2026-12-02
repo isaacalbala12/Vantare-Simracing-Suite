@@ -49,7 +49,7 @@ function New-TandaSshPayload([string]$Code){
  $prologue=(Get-Content -LiteralPath (Join-Path $PSScriptRoot 'ENTORNO_ELEVADO.ps1') -Raw).Replace("`r`n","`n").TrimEnd("`n")
  $body=$Code.Replace("`r`n","`n").Trim("`n")
  if(@($body -split "`n"|Where-Object {$_.Trim() -ceq '#FIN-CARGA'}).Count){throw 'QA_SSH: el codigo remoto contiene la marca de fin de carga'}
- $payload=$prologue+"`nAssert-ElevatedEnvironment`n"+$body+"`n#FIN-CARGA`n"
+ $payload=$prologue+"`nAssert-ElevatedEnvironment`nInitialize-ElevatedTemp`n"+$body+"`n#FIN-CARGA`n"
  if($payload -match '[^\x00-\x7F]'){throw 'QA_SSH: el codigo remoto no es ASCII (viaja por stdin verificado)'}
  $payload
 }
@@ -63,8 +63,10 @@ function Get-TandaPayloadSha256([string]$Payload){
 # por stderr (con -EncodedCommand, 5.1 los emitiría como CLIXML).
 function New-TandaElevatedCommand([string]$PayloadSha256){
  if($PayloadSha256 -cnotmatch '\A[0-9a-f]{64}\z'){throw 'QA_CONTROLADOR: hash de carga inválido'}
- $boot='$b=New-Object Text.StringBuilder;while(($l=[Console]::In.ReadLine()) -ne $null){[void]$b.Append($l).Append([char]10);if($l -ceq ''#FIN-CARGA''){break}};$s=$b.ToString();'+
-  '$h=-join([Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::ASCII.GetBytes($s))|ForEach-Object {$_.ToString(''x2'')});'+
+ # El arranque NO usa cmdlets ni New-Object: el descubrimiento de comandos puede autocargar un módulo de PSModulePath (5.1 añade
+ # Documents del usuario al arrancar) ANTES de verificar el hash. Solo tipos de .NET y operadores.
+ $boot='$b=[Text.StringBuilder]::new();while(($l=[Console]::In.ReadLine()) -ne $null){[void]$b.Append($l).Append([char]10);if($l -ceq ''#FIN-CARGA''){break}};$s=$b.ToString();'+
+  '$h=[BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::ASCII.GetBytes($s))).Replace(''-'','''').ToLowerInvariant();'+
   'if($h -cne '''+$PayloadSha256+'''){[Console]::Out.WriteLine(''CONTROLADOR_ERROR carga alterada o truncada'');exit 97};try{& ([scriptblock]::Create($s))}catch{[Console]::Error.WriteLine($_.Exception.Message);exit 1}'
  $bootstrap=[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($boot))
  $clear=($script:TandaClearedVariables|ForEach-Object {'set "'+$_+'="'}) -join '& '
@@ -176,7 +178,7 @@ foreach(`$directory in Get-ChildItem -LiteralPath '$Remote/salida-elevada' -Dire
 }
 # Compara, ronda a ronda, cada fichero que el controlador hasheó con el que llegó en la evidencia. Falla si falta una
 # ronda, si un fichero distinto/ausente, si hay ficheros de muestreo que el controlador no produjo o si faltan los
-# imprescindibles. root-info.json queda fuera: lo escribe el trabajador y el controlador solo guarda una copia validada.
+# imprescindibles. root-info.json del controlador (copia validada) se coteja como root-info-controlador.json.
 function Assert-TandaElevatedHashes([string]$Destination,$Info,[string[]]$Ids){
  $rounds=@{}
  foreach($round in @($Info['rounds'])){$rounds[[string]$round['id']]=$round}
@@ -191,12 +193,12 @@ function Assert-TandaElevatedHashes([string]$Destination,$Info,[string[]]$Ids){
    if($path -cnotmatch '\A[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*\z' -or $path.Split('/') -contains '..' -or $expected -cnotmatch '\A[0-9a-f]{64}\z'){throw "QA_INTEGRIDAD: fila de hashes inválida en $id"}
    if($listed.ContainsKey($path)){throw "QA_INTEGRIDAD: fila duplicada en $id"}
    $listed[$path]=$expected
-   if($path -ceq 'root-info.json'){continue}
-   $local=Resolve-TandaPath $perf $path
+   # La identidad del controlador llega como root-info-controlador.json (root-info.json es la que escribe el trabajador).
+   $local=Resolve-TandaPath $perf $(if($path -ceq 'root-info.json'){'root-info-controlador.json'}else{$path})
    if(-not (Test-Path -LiteralPath $local -PathType Leaf)){throw "QA_INTEGRIDAD: falta $id/$path, producido por el sampler elevado"}
    if((Get-FileHash -LiteralPath $local -Algorithm SHA256).Hash -ine $expected){throw "QA_INTEGRIDAD: $id/$path es distinto de lo que produjo el sampler elevado"}
   }
-  foreach($required in 'sampler-result.json','muestreo/completo.json'){if(-not $listed.ContainsKey($required)){throw "QA_INTEGRIDAD: $id no tiene $required del sampler elevado"}}
+  foreach($required in 'sampler-result.json','muestreo/completo.json','root-info.json'){if(-not $listed.ContainsKey($required)){throw "QA_INTEGRIDAD: $id no tiene $required del sampler elevado"}}
   $own=Join-Path $perf 'muestreo'
   if(Test-Path -LiteralPath $own){
    foreach($file in Get-ChildItem -LiteralPath $own -File -Recurse -Force){
@@ -206,5 +208,50 @@ function Assert-TandaElevatedHashes([string]$Destination,$Info,[string[]]$Ids){
   }
   $hashesFile=Join-Path $perf 'hashes.json'
   if(-not (Test-Path -LiteralPath $hashesFile) -or (Get-FileHash -LiteralPath $hashesFile -Algorithm SHA256).Hash -ine [string]$round['hashes_sha256']){throw "QA_INTEGRIDAD: $id/hashes.json no coincide con el del sampler elevado"}
+ }
+}
+
+# El servidor NO se fía del resultado.json del trabajador: lo recalcula con medidas.py sobre los CSV YA verificados contra el
+# hashes.json elevado, usando la identidad del CONTROLADOR (root-info-controlador.json) y no la que escribe el trabajador, y lo
+# compara. Cotejos: identidad del trabajador = identidad del controlador; ancla de QPC del replay plausible respecto de
+# CAPTURA-LISTA (el trabajador la deriva de la traza de su núcleo: no hay otra fuente, pero no puede salirse de la ventana).
+# ConvertFrom-Json (pwsh 7) convierte las fechas en DateTime con formato local: el texto original se lee en crudo.
+function Get-TandaJsonText([string]$Path,[string]$Key){
+ $m=[regex]::Match((Get-Content -LiteralPath $Path -Raw),'"'+[regex]::Escape($Key)+'"\s*:\s*"([^"]*)"')
+ if(-not $m.Success){throw "QA_INTEGRIDAD: falta $Key en $([IO.Path]::GetFileName($Path))"}
+ $m.Groups[1].Value
+}
+function Assert-TandaServerAnalysis([string]$Destination,$Cases,[string]$Python,[string]$Script){
+ $fields='start_qpc','end_qpc','seconds','cpu_ms_s','cpu_one_core_percent','private_median_mib','private_max_mib','working_set_median_mib','working_set_max_mib','presents','presents_s'
+ foreach($case in @($Cases)){
+  $id=[string]$case['id']
+  if($id -cnotmatch '\A[a-z0-9][a-z0-9-]+\z'){throw "QA_INTEGRIDAD: id de ronda inválido: $id"}
+  $perf=Join-Path $Destination "perf/$id"
+  foreach($required in 'root-info-controlador.json','identidad.json','resultado.json'){if(-not (Test-Path -LiteralPath (Join-Path $perf $required) -PathType Leaf)){throw "QA_INTEGRIDAD: $id no tiene $required"}}
+  $controller=Read-TandaJson (Join-Path $perf 'root-info-controlador.json')
+  $worker=Read-TandaJson (Join-Path $perf 'identidad.json')
+  $createdController=[DateTimeOffset]::Parse((Get-TandaJsonText (Join-Path $perf 'root-info-controlador.json') 'created_utc'),[Globalization.CultureInfo]::InvariantCulture,[Globalization.DateTimeStyles]::AssumeUniversal)
+  $createdWorker=[DateTimeOffset]::Parse((Get-TandaJsonText (Join-Path $perf 'identidad.json') 'created_utc'),[Globalization.CultureInfo]::InvariantCulture,[Globalization.DateTimeStyles]::AssumeUniversal)
+  if([int]$controller['process_id'] -ne [int]$worker['process_id'] -or [Math]::Abs(($createdController-$createdWorker).TotalMilliseconds) -gt 1){
+   throw "QA_INTEGRIDAD: $id midió un proceso distinto del que validó el controlador (PID/fecha de identidad.json)"
+  }
+  $anchor=[long]0
+  if([string]$case['state'] -ceq 'replay'){
+   $ready=Read-TandaJson (Join-Path $perf 'muestreo/CAPTURA-LISTA.json')
+   $origin=Read-TandaJson (Join-Path $perf 'origen.json')
+   $anchor=[long]$origin['first_core_observe_qpc']
+   $delta=$anchor-[long]$ready['qpc']
+   if($delta -lt 0 -or $delta -gt 60*[long]$ready['frequency']){throw "QA_INTEGRIDAD: $id tiene un ancla de QPC fuera de la ventana del sampler"}
+  }
+  $identity=Join-Path $perf 'identidad-servidor.json'
+  Write-TandaJson ([ordered]@{process_id=[int]$controller['process_id'];created_utc=(Get-TandaJsonText (Join-Path $perf 'root-info-controlador.json') 'created_utc');image_name=[string]$controller['image_name'];image_sha256=[string]$controller['image_sha256']}) $identity
+  $mine=Join-Path $perf 'resultado-servidor.json'
+  $run=Invoke-TandaProcess $Python @('-I','-B',$Script,(Join-Path $perf 'muestreo'),$identity,$mine,[string]$anchor) (Join-Path $perf 'recalculo') 120
+  if($run.code){throw "QA_INTEGRIDAD: el servidor no pudo recalcular $id desde los CSV verificados: $((Protect-TandaDiagnosticText (@($run.stderr -split "`r?`n"|Where-Object {$_})[-1])))"}
+  $theirs=Read-TandaJson (Join-Path $perf 'resultado.json')
+  $recomputed=Read-TandaJson $mine
+  foreach($field in $fields){
+   if(-not $theirs.ContainsKey($field) -or [double]$theirs[$field] -ne [double]$recomputed[$field]){throw "QA_INTEGRIDAD: el resultado.json del trabajador en $id no coincide con el recalculado ($field)"}
+  }
  }
 }

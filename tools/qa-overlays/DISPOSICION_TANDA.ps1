@@ -51,14 +51,16 @@ function Assert-TandaUserWritable([string]$Path,[string]$UserSid=[Security.Princ
  })
  if(-not $granted.Count){throw "QA_WORKSPACE: '$Path' no es escribible por el trabajador"}
 }
-# Lo que comprueba el trabajador al arrancar: base, tanda, kit y salida-elevada solo de administradores (y el kit entero
-# sin enlaces ni propietarios ajenos); evidencia, qa-core, measurement-qa y diagnostico escribibles por él.
+# Lo que comprueba el trabajador al arrancar: base, tanda, kit, salida-elevada y measurement-qa solo de administradores (el
+# kit y measurement-qa enteros, sin enlaces ni propietarios ajenos: el servidor escribe y borra ahí); evidencia, qa-core y
+# diagnostico escribibles por él.
 function Assert-TandaWorkspace([string]$Root,[string]$Output,[string]$UserSid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value){
  $kit=[IO.Path]::GetFullPath($Root)
  $session=[IO.Path]::GetDirectoryName($kit)
  foreach($dir in @([IO.Path]::GetDirectoryName($session),$session,(Join-Path $session 'salida-elevada'))){Assert-TandaAdminOnlyItem $dir}
  Assert-TandaAdminOnlyTree $kit
- foreach($dir in @($Output,(Join-Path $session 'qa-core'),(Join-Path $session 'measurement-qa'),(Join-Path $session 'diagnostico'))){Assert-TandaUserWritable $dir $UserSid}
+ Assert-TandaAdminOnlyTree (Join-Path $session 'measurement-qa')
+ foreach($dir in @($Output,(Join-Path $session 'qa-core'),(Join-Path $session 'diagnostico'))){Assert-TandaUserWritable $dir $UserSid}
 }
 # Propietario Administradores, DACL protegida y exactamente las ACE del SDDL pedido (nada heredado, nada extra).
 function Assert-TandaProtectedLayout {
@@ -87,18 +89,18 @@ function New-TandaSecureDirectory {
  if($PSVersionTable.PSVersion.Major -ge 6){[IO.FileSystemAclExtensions]::Create($info,$security)}else{$info.Create($security)}
  Assert-TandaProtectedLayout $Path $Sddl
 }
-# La raíz común (C:/VantareQA) la comparten todas las tandas: si no existe nace atómica; si ya existe (de tandas
-# anteriores, con permisos amplios) se le reasigna propietario y DACL y se comprueba. Nunca si es un enlace.
+# La raíz común (C:/VantareQA) la comparten todas las tandas: si no existe nace atómica; si ya existe SOLO se acepta si ya
+# cumple la disposición (propietario Administradores, DACL protegida exacta). NUNCA se arregla con Set-Acl: si la creó el
+# usuario, un proceso medio podría cambiarla por un junction entre la comprobación y el cambio y redirigir el cambio de dueño
+# o de ACL a cualquier árbol. Si no cumple, se aborta y la raíz se recrea a mano UNA vez (borrar y dejar que TANDA la cree).
 function Set-TandaSecureRoot {
  param([string]$Path,[string]$Sddl)
  $ErrorActionPreference='Stop'
  if(-not (Test-Path -LiteralPath $Path)){New-TandaSecureDirectory $Path $Sddl;return}
  $item=Get-Item -LiteralPath $Path -Force
  if(-not $item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw "QA_LAYOUT: '$Path' no es una carpeta ordinaria"}
- $acl=Get-Acl -LiteralPath $Path
- $acl.SetSecurityDescriptorSddlForm($Sddl)
- Set-Acl -LiteralPath $Path -AclObject $acl
- Assert-TandaProtectedLayout $Path $Sddl
+ try{Assert-TandaProtectedLayout $Path $Sddl}
+ catch{throw "QA_LAYOUT: la raiz '$Path' ya existe y no cumple la disposicion ($($_.Exception.Message)); no se corrige: recrear a mano una sola vez (borrarla y dejar que TANDA la cree)"}
 }
 function Get-TandaLayoutSddl([string]$UserSid,[ValidateSet('admin','user')][string]$Kind){
  if($UserSid -cnotmatch $script:TandaWorkerSidPattern){throw 'QA_LAYOUT: SID del trabajador inválido'}
@@ -122,13 +124,13 @@ $($functions -join "`n")
 if(-not (New-Object Security.Principal.WindowsPrincipal `$identity).IsInRole([Security.Principal.SecurityIdentifier]'S-1-5-32-544')){throw 'QA_LAYOUT: la sesion SSH no tiene el token de Administradores'}
 Set-TandaSecureRoot 'C:/VantareQA' '$admin'
 New-TandaSecureDirectory '$Remote' '$admin'
-foreach(`$name in 'kit','salida-elevada'){New-TandaSecureDirectory ('$Remote/'+`$name) '$admin'}
-foreach(`$name in 'evidence','qa-core','measurement-qa','diagnostico'){New-TandaSecureDirectory ('$Remote/'+`$name) '$user'}
+foreach(`$name in 'kit','salida-elevada','measurement-qa'){New-TandaSecureDirectory ('$Remote/'+`$name) '$admin'}
+foreach(`$name in 'evidence','qa-core','diagnostico'){New-TandaSecureDirectory ('$Remote/'+`$name) '$user'}
 "@
 }
 # Tras copiar el kit (dentro de la carpeta ya asegurada): propietario Administradores en todo el árbol y comprobación
 # de que nada es modificable por un no administrador ni es un enlace. Rutas literales: sin PATH.
-function New-TandaSealKitCode([string]$Remote){
+function New-TandaSealKitCode([string]$Remote,[ValidateSet('kit','measurement-qa')][string]$Carpeta='kit'){
  if($Remote -cnotmatch '\AC:/VantareQA/tanda-\d{8}T\d{6}Z\z'){throw 'QA_LAYOUT: ruta de tanda no autorizada'}
  $functions=foreach($name in 'Assert-TandaAdminOnlyItem','Assert-TandaAdminOnlyTree'){
   "function $name {$((Get-Command $name -CommandType Function).ScriptBlock.ToString())}"
@@ -136,7 +138,7 @@ function New-TandaSealKitCode([string]$Remote){
  @"
 `$ErrorActionPreference='Stop'
 $($functions -join "`n")
-`$kit='$($Remote.Replace('/','\'))\kit'
+`$kit='$($Remote.Replace('/','\'))\$Carpeta'
 `$null=& 'C:\Windows\System32\icacls.exe' `$kit /setowner '*S-1-5-32-544' /T /C /Q
 if(`$LASTEXITCODE){throw 'QA_LAYOUT: no se pudo asignar el kit a Administradores'}
 Assert-TandaAdminOnlyTree `$kit
@@ -152,8 +154,48 @@ $p=@(Get-CimInstance Win32_Process -Filter "Name='explorer.exe'")
 $s=@($p|ForEach-Object {$_.SessionId}|Sort-Object -Unique)
 $o=@($p|ForEach-Object {[string](Invoke-CimMethod -InputObject $_ -MethodName GetOwnerSid).Sid}|Sort-Object -Unique)
 $n=@($o|ForEach-Object {try{(New-Object Security.Principal.SecurityIdentifier $_).Translate([Security.Principal.NTAccount]).Value}catch{''}})
-@{user=$u;sessions=$s;sids=$o;accounts=$n}|ConvertTo-Json -Compress
+# Perfil del usuario de la sesion (ProfileList, por SID, nunca por nombre) y si existe su alias de pwsh (reparse point de la
+# Store: 0 bytes, por usuario). vantare-qa NO ve pwsh (su PATH no lo tiene y el paquete de la Store no se lanza como otra
+# cuenta); el trabajador es Limited y es isaac quien lo lanza, asi que el alias de SU perfil es aceptable aqui.
+$f=@($o|ForEach-Object {try{[string](Get-ItemProperty -LiteralPath ('HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\'+$_) -ErrorAction Stop).ProfileImagePath}catch{''}})
+$a=@($f|ForEach-Object {if($_){[IO.File]::Exists((Join-Path $_ 'AppData\Local\Microsoft\WindowsApps\pwsh.exe'))}else{$false}})
+@{user=$u;sessions=$s;sids=$o;accounts=$n;profiles=$f;pwsh_alias=$a}|ConvertTo-Json -Compress
 '@
+}
+# Ruta ABSOLUTA del pwsh con el que se registra la tarea del trabajador (Limited, de isaac): el alias del PERFIL de isaac,
+# obtenido por el SID del propietario de explorer.exe. Nunca Get-Command (vantare-qa no ve pwsh y la carga entra con PATH
+# saneado) ni la ruta del paquete (no se puede lanzar como otra cuenta: acceso denegado). Lo elevado sigue siendo solo
+# powershell.exe 5.1 por ruta literal.
+function Get-TandaWorkerPwsh($Info,[string]$Sid){
+ $sids=@($Info.sids);$profiles=@($Info.profiles);$alias=@($Info.pwsh_alias)
+ $index=[Array]::IndexOf($sids,$Sid)
+ if($index -lt 0 -or $profiles.Count -ne $sids.Count -or $alias.Count -ne $sids.Count){throw 'QA_PWSH: el preflight no devolvió el perfil del usuario de la sesión'}
+ $profile=[string]$profiles[$index]
+ if($profile -cnotmatch '\AC:\\Users\\[A-Za-z0-9._-]+\z'){throw 'QA_PWSH: perfil del usuario fuera de C:\Users'}
+ if($alias[$index] -isnot [bool] -or -not $alias[$index]){throw 'QA_PWSH: no existe el alias de pwsh del perfil del usuario de la sesión; instalar PowerShell 7 para ese usuario'}
+ $profile+'\AppData\Local\Microsoft\WindowsApps\pwsh.exe'
+}
+# Código remoto que registra e inicia la tarea del trabajador (Limited, Interactive) con la ruta ABSOLUTA de pwsh.
+function Assert-TandaPwshPath([string]$Pwsh){
+ if($Pwsh -cnotmatch '\AC:\\Users\\[A-Za-z0-9._-]+\\AppData\\Local\\Microsoft\\WindowsApps\\pwsh\.exe\z'){throw 'QA_PWSH: ruta de pwsh del trabajador no autorizada'}
+}
+function New-TandaWorkerTaskCode([string]$Task,[string]$Action,[string]$Usuario,[string]$Pwsh){
+ Assert-TandaPwshPath $Pwsh
+ if($Task -cnotmatch '\AVantare-tanda-\d{8}T\d{6}Z\z' -or $Usuario -cnotmatch '\A[A-Za-z0-9._-]+\z' -or $Action.Contains("'")){throw 'QA_PWSH: tarea del trabajador fuera de contrato'}
+@"
+`$ErrorActionPreference='Stop'
+`$a=New-ScheduledTaskAction -Execute '$Pwsh' -Argument '$Action'
+`$p=New-ScheduledTaskPrincipal -UserId '$Usuario' -LogonType Interactive -RunLevel Limited
+Register-ScheduledTask -TaskName '$Task' -Action `$a -Principal `$p|Out-Null;Start-ScheduledTask -TaskName '$Task'
+"@
+}
+function New-TandaWorkerFinishCode([string]$Task,[string]$Action,[string]$Pwsh){
+ Assert-TandaPwshPath $Pwsh
+ if($Task -cnotmatch '\AVantare-tanda-\d{8}T\d{6}Z\z' -or $Action.Contains("'")){throw 'QA_PWSH: tarea del trabajador fuera de contrato'}
+@"
+`$a=New-ScheduledTaskAction -Execute '$Pwsh' -Argument '$Action'
+Set-ScheduledTask -TaskName '$Task' -Action `$a|Out-Null;Start-ScheduledTask -TaskName '$Task'
+"@
 }
 function Assert-TandaConsoleSession($Info,[string]$ExpectedUser){
  if(-not $Info.user -or ($Info.user -split '\\')[-1] -ine $ExpectedUser -or @($Info.sessions).Count -ne 1){throw 'Sin sesión única legítima: abortar sin copiar/lanzar/apagar'}

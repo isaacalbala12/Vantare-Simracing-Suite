@@ -19,6 +19,7 @@ if((Get-Content -LiteralPath "$PSScriptRoot/LANZAR-CITA.ps1" -Raw).Contains('Med
 $scratch=Join-Path ([IO.Path]::GetTempPath()) ('vantare-autorizacion-'+[guid]::NewGuid().ToString('N'))
 $null=New-Item -ItemType Directory $scratch
 $script:trace=[Collections.Generic.List[string]]::new()
+function Test-Left([string]$Path){(Test-Path -LiteralPath $Path) -and @(Get-ChildItem -LiteralPath $Path -Force).Count -gt 0}
 $script:sshTargets=[Collections.Generic.List[string]]::new()
 $script:remoteCodes=[Collections.Generic.List[string]]::new()
 $script:scpTargets=[Collections.Generic.List[string]]::new()
@@ -46,6 +47,7 @@ function Invoke-TandaSsh {param($Target,$Code)
   return 'a'*64
  }
  if($Code -match 'registry\.txt'){$script:trace.Add('registro');return ''}
+ if($Code -like '*QA_LAYOUT*'){$null=[scriptblock]::Create($Code);return ''}
  throw 'Transporte inesperado'
 }
 function New-TandaSignedCredential {param($Image,$Fingerprint,$ApprovedKeyId,$CliSha256)
@@ -102,6 +104,7 @@ function Assert-TandaInputs {param($Root) $manifest}
 function Assert-TandaPython {param($Path,[switch]$SyntaxOnly)}
 function Assert-TandaWindow {param($From,$Until)}
 # Controlador elevado: lo lanza el servidor por SSH (sin tarea Highest); el ensayo anota su arranque y su cierre.
+function Assert-TandaServerAnalysis {param($Destination,$Cases,$Python,$Script) $script:trace.Add('analisis');if($script:behavior -eq 'analisis-falla'){throw 'QA_INTEGRIDAD: el resultado.json del trabajador no coincide con el recalculado (simulado)'}}
 function Assert-TandaElevatedHashes {param($Destination,$Info,$Ids) $script:trace.Add('integridad');if($script:behavior -eq 'integridad-falla'){throw 'QA_INTEGRIDAD: CSV distinto del producido por el sampler elevado (simulado)'}}
 function Start-TandaServerController {param($Root,$Manifest,$Stamp) $script:trace.Add('controlador');@{process=[pscustomobject]@{HasExited=$false}}}
 function Stop-TandaServerController {param($Handle,$Remote,$Destination) $script:trace.Add('controlador-fin')}
@@ -120,7 +123,7 @@ function Invoke-TandaSsh {param($Target,$Code)
  if(($script:SinApagado -or $script:SoloCadena) -and $Code -match 'copia-servidor|apagado\.json|Set-ScheduledTask|Modo Apagar|shutdown'){
   $script:trace.Add('APAGADO-PROHIBIDO');throw 'SIN_APAGADO_VIOLADO'
  }
- if($Code -like '*Win32_ComputerSystem*'){return (@{user=$script:consoleUser;sessions=@(1);sids=@('S-1-5-21-1111111111-2222222222-3333333333-1001');accounts=@($script:consoleUser)}|ConvertTo-Json -Compress)}
+ if($Code -like '*Win32_ComputerSystem*'){return (@{user=$script:consoleUser;sessions=@(1);sids=@('S-1-5-21-1111111111-2222222222-3333333333-1001');accounts=@($script:consoleUser);profiles=@('C:\Users\isaac');pwsh_alias=@($true)}|ConvertTo-Json -Compress)}
  if($Code -like '*trabajador-error.json*'){
   $null=[scriptblock]::Create($Code)
   return '{"task_info_error":"sin tarea en D:\\VantareServer\\custodia\\qa-license-cred\\a.json","worker":{"utc":"2026-11-29T22:30:00Z","error":"MOTIVO_DEL_TRABAJADOR","stack":"at C:/VantareQA/t/measurement-qa/credential.json y D:/VantareServer/custodia/qa-license/qa-d0143296/qa-license.key"},"remote_entries":["kit"]}'
@@ -144,7 +147,7 @@ function Invoke-TandaSsh {param($Target,$Code)
   $script:trace.Add('limpiar');return ''
  }
  if($Code -like '*registry.txt*'){
-  $null=New-Item -ItemType Directory $script:pcSimulado
+  $null=New-Item -ItemType Directory $script:pcSimulado -Force
   [IO.File]::WriteAllText((Join-Path $script:pcSimulado 'registry.txt'),$context.registry)
   $script:trace.Add('registro');return ''
  }
@@ -163,9 +166,11 @@ function Invoke-TandaSsh {param($Target,$Code)
   $profile=Join-Path $scratch 'qa-core/round-test'
   $null=New-Item -ItemType Directory -Path $profile -Force
   Set-Content -LiteralPath (Join-Path $profile 'binding.dpapi') 'perfil QA simulado'
+  # El trabajador (no el servidor elevado) limpia su perfil QA al terminar.
+  Clear-TandaWorkerProfiles $scratch
   $script:remoteEvidence=Join-Path $scratch ([guid]::NewGuid().ToString('N'))
   $null=New-Item -ItemType Directory $remoteEvidence
-  $complete=$script:behavior -in @('valid','bad-copy','active-worker','worker-finishing','cleanup-down','cadena-incompleta','limpieza-cadena-falla','integridad-falla')
+  $complete=$script:behavior -in @('valid','bad-copy','active-worker','worker-finishing','cleanup-down','cadena-incompleta','limpieza-cadena-falla','integridad-falla','analisis-falla')
   if($script:SoloCadena -ne ($Code -like '*-SoloCadena*')){throw 'El modo cadena no llegó igual al trabajador'}
   $state=@{scope=if($script:SoloCadena){'measurement-qa-cadena'}else{'measurement-qa'};source_sha=$manifest.source_sha;completed_without_error=$complete;
    status=if($complete){'complete'}else{'aborted'};captures=@();measurements=if($complete -and -not $script:SoloCadena){@($manifest.measurements|ForEach-Object {@{id=$_.id;status='complete'}})}else{@()}}
@@ -214,7 +219,7 @@ function Assert-AbortoRegistrado([string]$Destino,$Failure,[string]$Case){
 $script:SoloCadena=$false
 foreach($sinApagado in $false,$true){
 $script:SinApagado=$sinApagado
-foreach($case in 'valid','bad-fingerprint','bad-sign','bad-install','missing-binding','changed-profile','bad-copy','active-worker','worker-finishing','cleanup-down','integridad-falla'){
+foreach($case in 'valid','bad-fingerprint','bad-sign','bad-install','missing-binding','changed-profile','bad-copy','active-worker','worker-finishing','cleanup-down','integridad-falla','analisis-falla'){
  $script:behavior=$case;$script:trace.Clear()
  $script:DestinoServidor=Join-Path $scratch "$case-$sinApagado"
  $null=New-Item -ItemType Directory $DestinoServidor
@@ -229,8 +234,8 @@ foreach($case in 'valid','bad-fingerprint','bad-sign','bad-install','missing-bin
   }
   Clear-TandaMeasurementFiles $scratch
  }elseif($case -in @('valid','worker-finishing')){
-  $expected=if($sinApagado){'kit,huella,firma,registro,credencial,corpus,controlador,trabajador,evidencia,integridad,controlador-fin,limpiar,retirar'}
-   else{'kit,huella,firma,registro,credencial,corpus,controlador,trabajador,evidencia,integridad,controlador-fin,limpiar,ack,apagar,retirar'}
+  $expected=if($sinApagado){'kit,huella,firma,registro,credencial,corpus,controlador,trabajador,evidencia,integridad,analisis,controlador-fin,limpiar,retirar'}
+   else{'kit,huella,firma,registro,credencial,corpus,controlador,trabajador,evidencia,integridad,analisis,controlador-fin,limpiar,ack,apagar,retirar'}
   if($case -eq 'worker-finishing'){$expected=$expected.Replace('controlador-fin,limpiar','controlador-fin,limpieza-aplazada,limpiar')}
   if($failure -or ($script:trace -join ',') -cne $expected){throw "Coordinación incompleta: $($script:trace -join ',') / $failure"}
   if($sinApagado -and $outcome -cne 'COMPLETADO_SIN_APAGADO'){throw "La medición sin apagado no devolvió COMPLETADO_SIN_APAGADO: $outcome"}
@@ -247,7 +252,7 @@ foreach($case in 'valid','bad-fingerprint','bad-sign','bad-install','missing-bin
  }elseif(-not $failure -or -not $script:trace.Contains('limpiar') -or $script:trace.Contains('ack') -or $script:trace.Contains('apagar')){
   throw "Aborto sin limpieza o con apagado para $case : $($script:trace -join ',') / $failure"
  }
- if((Test-Path -LiteralPath $script:pcSimulado) -or (Test-Path -LiteralPath $script:signed) -or (Test-Path -LiteralPath (Join-Path $scratch 'qa-core'))){throw 'Quedó material de sesión tras terminar'}
+ if((Test-Left $script:pcSimulado) -or (Test-Path -LiteralPath $script:signed) -or (Test-Left (Join-Path $scratch 'qa-core'))){throw 'Quedó material de sesión tras terminar'}
  if($case -in @('bad-copy','active-worker') -and (-not(Test-Path -LiteralPath (Join-Path $script:remoteEvidence 'estado.json')) -or -not(Test-Path -LiteralPath $script:fakeTar))){
   throw 'Se perdió evidencia del PC tras abortar'
  }
@@ -268,7 +273,7 @@ $badScp=@($script:scpTargets|Where-Object {-not $_.StartsWith($expectedPc+':',[S
 if($script:scpTargets.Count -lt 20 -or $badScp.Count){throw "scp fuera de la cuenta dedicada ($($script:scpTargets.Count) llamadas): $($badScp -join ',')"}
 if($script:workerCodes.Count -lt 10){throw 'No se registró la tarea del trabajador'}
 foreach($code in $script:workerCodes){
- if($code -notlike "*-UserId 'isaac' -LogonType Interactive -RunLevel Limited*" -or $code -notlike '*-Usuario isaac *' -or $code -like '*vantare-qa*'){
+ if($code -notlike "*-Execute 'C:\Users\isaac\AppData\Local\Microsoft\WindowsApps\pwsh.exe'*" -or $code -like '*Get-Command*' -or $code -notlike "*-UserId 'isaac' -LogonType Interactive -RunLevel Limited*" -or $code -notlike '*-Usuario isaac *' -or $code -like '*vantare-qa*'){
   throw 'La tarea del trabajador no es Limited/Interactive de isaac con -Usuario isaac'
  }
 }
@@ -285,21 +290,24 @@ foreach($bad in 'isaac@100.83.142.118','vantare-qa@100.83.142.119','root@100.83.
  $rejected=$null;try{$null=Invoke-TandaServer $scratch $context}catch{$rejected=$_.Exception.Message}
  if($rejected -cne 'Destino/usuario fuera de autorización' -or $script:sshTargets.Count){throw "Destino SSH no autorizado aceptado: $bad / $rejected"}
 }
-# Respaldo explícito: -UsuarioSsh isaac mantiene el destino isaac@ y solo ese.
+# Con isaac por SSH volverían el AutoRun de cmd de su HKCU (sshd usa cmd /c sin /d), COMPlus_* y los módulos de Documents:
+# -UsuarioSsh isaac queda PROHIBIDO para todo lo que ejecuta el servidor (preflight, disposición, controlador, medición).
+# El parámetro real ya no admite isaac (ValidateSet): se retira su atributo para probar también la guarda interna.
+Remove-Variable -Name UsuarioSsh -Scope Script -Force
 $script:UsuarioSsh='isaac';$script:Pc='isaac@100.83.142.118';$script:sshTargets.Clear()
 $script:DestinoServidor=Join-Path $scratch 'respaldo';$null=New-Item -ItemType Directory $DestinoServidor
 $script:behavior='valid';$script:trace.Clear()
-$null=Invoke-TandaServer $scratch $context
-if(-not $script:sshTargets.Count -or @($script:sshTargets|Where-Object {$_ -cne 'isaac@100.83.142.118'}).Count){throw 'El respaldo -UsuarioSsh isaac no usó isaac@'}
+$rejected=$null;try{$null=Invoke-TandaServer $scratch $context}catch{$rejected=$_.Exception.Message}
+if($rejected -cne 'Destino/usuario fuera de autorización' -or $script:sshTargets.Count -or $script:trace.Count){throw "-UsuarioSsh isaac se aceptó para la medición: $rejected"}
 $script:UsuarioSsh='vantare-qa';$script:Pc=$expectedPc
-# Parámetros reales: defecto vantare-qa; el usuario SSH no cambia -Usuario ni admite otras cuentas.
+# Parámetros reales: defecto vantare-qa; la lista cerrada solo admite vantare-qa y no cambia -Usuario.
 $pwshExe=Join-Path $PSHOME 'pwsh.exe'
 $defaults=@(& $pwshExe -NoProfile -NonInteractive -Command ". '$PSScriptRoot/TANDA.ps1' -SoloFunciones; `$Pc; `$UsuarioSsh; `$Usuario")
 if(($defaults -join '|') -cne 'vantare-qa@100.83.142.118|vantare-qa|isaac'){throw "Parámetros por defecto incorrectos: $($defaults -join '|')"}
-$backup=@(& $pwshExe -NoProfile -NonInteractive -Command ". '$PSScriptRoot/TANDA.ps1' -SoloFunciones -UsuarioSsh isaac; `$Pc; `$UsuarioSsh; `$Usuario")
-if(($backup -join '|') -cne 'isaac@100.83.142.118|isaac|isaac'){throw "El respaldo -UsuarioSsh isaac no fija Pc: $($backup -join '|')"}
-$null=& $pwshExe -NoProfile -NonInteractive -Command ". '$PSScriptRoot/TANDA.ps1' -SoloFunciones -UsuarioSsh otro" 2>&1
-if($LASTEXITCODE -eq 0){throw '-UsuarioSsh acepta cuentas fuera de la lista cerrada'}
+foreach($other in 'isaac','otro'){
+ $null=& $pwshExe -NoProfile -NonInteractive -Command ". '$PSScriptRoot/TANDA.ps1' -SoloFunciones -UsuarioSsh $other" 2>&1
+ if($LASTEXITCODE -eq 0){throw "-UsuarioSsh $other aceptado: solo vantare-qa"}
+}
 # Trabajador vacío: toda la cadena hasta antes de medir, cero rondas, nunca ACK ni apagado.
 $script:SoloCadena=$true
 foreach($case in 'valid','bad-install','cadena-incompleta','bad-copy','limpieza-cadena-falla'){
@@ -328,7 +336,7 @@ foreach($case in 'valid','bad-install','cadena-incompleta','bad-copy','limpieza-
   throw "La cadena aceptó un paso fallido o no limpió ($case): $($script:trace -join ',') / $failure"
  }
  if($case -eq 'cadena-incompleta' -and $failure -cnotlike 'Cadena QA incompleta*'){throw "Paso fallido de la cadena no detectado: $failure"}
- if((Test-Path -LiteralPath $script:pcSimulado) -or (Test-Path -LiteralPath $script:signed) -or (Test-Path -LiteralPath (Join-Path $scratch 'qa-core'))){throw 'La cadena dejó material de sesión'}
+ if((Test-Left $script:pcSimulado) -or (Test-Path -LiteralPath $script:signed) -or (Test-Left (Join-Path $scratch 'qa-core'))){throw 'La cadena dejó material de sesión'}
 }
 $script:SoloCadena=$false
 # Todo el código remoto que generó el servidor (incluido el inline) se analiza con Windows PowerShell 5.1 real: sin sintaxis de 7.
@@ -369,7 +377,9 @@ foreach($case in 'worker-ok','worker-abort','license-fail'){
  try{Invoke-TandaMeasurementWorker (Join-Path $session 'kit') $evidence $session}catch{$failure=$_.Exception.Message}
  $expected=@{'worker-ok'=$null;'worker-abort'='Fin de ventana del trabajador';'license-fail'='QA_KEY_NOT_APPROVED: registro simulado distinto'}[$case]
  if($failure -cne $expected){throw "El trabajador ocultó la causa en $case : $failure"}
- if((Test-Path -LiteralPath (Join-Path $session 'measurement-qa')) -or (Test-Path -LiteralPath (Join-Path $session 'qa-core'))){throw "El trabajador dejó material de sesión en $case"}
+ # El trabajador limpia SU perfil (qa-core) y NO toca measurement-qa (solo de administradores: la limpia el servidor).
+ if(Test-Left (Join-Path $session 'qa-core')){throw "El trabajador dejó su perfil QA en $case"}
+ if(@(Get-ChildItem -LiteralPath (Join-Path $session 'measurement-qa') -Force).Count -ne 3){throw "El trabajador borró material de measurement-qa en $case"}
  if(-not (Test-Path -LiteralPath $evidence)){throw "El trabajador borró la evidencia en $case"}
 }
 # Trabajador en modo cadena con el Invoke-TandaWorker real: ninguna ronda, sampler, host ni apagado.

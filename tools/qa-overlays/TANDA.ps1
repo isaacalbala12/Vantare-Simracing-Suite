@@ -258,7 +258,7 @@ function Assert-TandaInputs([string]$Root,[switch]$DryValidation){
 function Get-TandaTestTimeout([int]$Nominal){
  4*$Nominal
 }
-function Invoke-TandaProcess([string]$Image,[string[]]$Arguments,[string]$Log,[int]$Timeout=120,[switch]$WatchSession,[hashtable]$Environment=@{},[string]$InputText=$null,[switch]$NoLog){
+function Invoke-TandaProcess([string]$Image,[string[]]$Arguments,[string]$Log,[int]$Timeout=120,[switch]$WatchSession,[hashtable]$Environment=@{},[string]$InputText=$null,[switch]$NoLog,[int]$InputGraceMs=0){
  # ArgumentList conserva rutas con espacios sin construir código de shell.
  $info=[Diagnostics.ProcessStartInfo]::new($Image)
  $info.UseShellExecute=$false;$info.CreateNoWindow=$true
@@ -272,7 +272,12 @@ function Invoke-TandaProcess([string]$Image,[string[]]$Arguments,[string]$Log,[i
   if($WatchSession){Assert-TandaUnattended}
   if(-not $p.Start()){throw 'No arrancó el proceso'}
   $started=$true
-  if($null -ne $InputText){$p.StandardInput.Write($InputText);$p.StandardInput.Close()}
+  if($null -ne $InputText){
+   $p.StandardInput.Write($InputText);$p.StandardInput.Flush()
+   # Gracia opcional antes de cerrar stdin (el cargador remoto no necesita el EOF: lee hasta la marca): si el proceso termina antes, no se espera.
+   if($InputGraceMs -gt 0){$null=$p.WaitForExit($InputGraceMs)}
+   $p.StandardInput.Close()
+  }
   $stderr=$p.StandardError.ReadToEndAsync();$stdout=$p.StandardOutput.ReadToEndAsync()
   $deadline=[DateTime]::UtcNow.AddSeconds($Timeout)
   while(-not $p.WaitForExit(250)){
@@ -295,6 +300,8 @@ $script:TandaScpExe=$null
 # consola del servidor (TANDA-CADENA.log) y en <destino>.pasos.log; aborto.json recoge el ultimo paso y la lista. El nombre lo fija este script
 # (letras minusculas, digitos y guion bajo): nunca se interpola un dato del trabajador.
 $script:TandaPasoLog=$null
+$script:TandaActual=$null   # «tanda-<stamp>» de la tanda en curso: los procesos remotos que lanza se registran con ella
+$script:TandaHuerfanos=[Collections.Generic.List[object]]::new()
 $script:TandaPasos=[Collections.Generic.List[string]]::new()
 $script:TandaUltimoPaso=$null
 function Write-TandaPasoLine([string]$Line){
@@ -318,6 +325,18 @@ function Complete-TandaPaso([string]$Estado){
  Write-TandaPasoLine "PASO_FIN $($paso.nombre) $($paso.fin_utc) $($paso.ms) $Estado"
 }
 # Resumen serializable del ultimo paso (sin el cronometro): «en_curso» si no llego a terminar.
+# Anota lo que encontro el barrido de huerfanos (JSON de New-TandaOrphanSweepCode): una linea HUERFANO por registro y la lista para aborto.json.
+function Add-TandaOrphans([string]$Json,[string]$Momento){
+ $rows=@()
+ try{$rows=@($Json|ConvertFrom-Json -AsHashtable)}catch{Write-Warning "Barrido de huerfanos: respuesta ilegible"}
+ foreach($row in $rows){
+  if($row -isnot [Collections.IDictionary] -or -not $row.Contains('accion')){continue}
+  $line="HUERFANO momento=$Momento tanda=$($row['tanda']) pid=$($row['pid']) tipo=$($row['kind']) accion=$($row['accion'])"
+  Write-TandaPasoLine ($line -replace '[^\x20-\x7E]','?')
+  $row['momento']=$Momento
+  $script:TandaHuerfanos.Add($row)
+ }
+}
 function Get-TandaPasoResumen {
  $paso=$script:TandaUltimoPaso
  if($null -eq $paso){return $null}
@@ -485,6 +504,9 @@ function Invoke-TandaDryRun([string]$Root,[string]$Output){
  # Las rutas que solo corren en la cita (scp, SSH, limpieza, aborto, sampler) bajo StrictMode y con scp/ssh falsos.
  $strictTests=Invoke-TandaProcess (Get-Process -Id $PID).Path @('-NoProfile','-File',(Join-Path $Root 'tools/qa-overlays/PROBAR_ESTRICTO.ps1')) (Join-Path $Output 'estricto-falso') (Get-TandaTestTimeout 90)
  if($strictTests.code -ne 0){throw 'Regresiones de las rutas de la cita bajo StrictMode fallaron'}
+ # Cargador remoto con plazo propio y barrido de huerfanos (solo lo registrado, mismo PID + hora de creacion + SID).
+ $orphanTests=Invoke-TandaProcess (Get-Process -Id $PID).Path @('-NoProfile','-File',(Join-Path $Root 'tools/qa-overlays/PROBAR_HUERFANOS.ps1')) (Join-Path $Output 'huerfanos-falso') (Get-TandaTestTimeout 120)
+ if($orphanTests.code -ne 0){throw 'Regresiones del cargador remoto y del barrido de huerfanos fallaron'}
  # Pasos remotos con rastro y plazos por paso: un ssh falso colgado en un paso concreto aborta nombrandolo.
  $stepTests=Invoke-TandaProcess (Get-Process -Id $PID).Path @('-NoProfile','-File',(Join-Path $Root 'tools/qa-overlays/PROBAR_PASOS.ps1')) (Join-Path $Output 'pasos-falso') (Get-TandaTestTimeout 90)
  if($stepTests.code -ne 0){throw 'Regresiones de los pasos remotos con rastro fallaron'}
@@ -951,14 +973,14 @@ function Invoke-TandaWorker([string]$Root,[string]$Output,[hashtable]$License){
 # pwsh de PATH. stderr aparte, en texto, y su comienzo (el motivo) entra saneado en el error.
 $script:TandaSshExe=$null
 $script:TandaSshPrefix=@()
-function Invoke-TandaSsh([string]$Target,[string]$Code,[int]$Seconds=300,[string]$Paso='ssh'){
+function Invoke-TandaSsh([string]$Target,[string]$Code,[int]$Seconds=300,[string]$Paso='ssh',[int]$CargaSegundos=60){
  if(-not $script:TandaSshExe){$script:TandaSshExe=(Get-Command ssh -CommandType Application|Select-Object -First 1).Source}
  Start-TandaPaso $Paso
  try{
   $payload=New-TandaSshPayload $Code
-  $command=New-TandaElevatedCommand (Get-TandaPayloadSha256 $payload)
+  $command=New-TandaElevatedCommand (Get-TandaPayloadSha256 $payload) $CargaSegundos
   $arguments=@($script:TandaSshPrefix)+@(Get-TandaControllerSshArguments $Target $command)
-  try{$result=Invoke-TandaProcess $script:TandaSshExe $arguments '' $Seconds -InputText $payload -NoLog}
+  try{$result=Invoke-TandaProcess $script:TandaSshExe $arguments '' $Seconds -InputText $payload -InputGraceMs 1500 -NoLog}
   catch{if($_.Exception.Message -like 'Timeout:*'){Complete-TandaPaso 'timeout';throw "SSH falló; nunca apagar sin evidencia verificada: el paso '$Paso' no respondió en $Seconds s: tiempo agotado"};throw}
  }catch{Complete-TandaPaso 'error';throw}
  if($result.code){
@@ -1128,6 +1150,12 @@ function Write-TandaServerAbort($ErrorRecord,[string]$Destination,[string]$Remot
   $remoteInfo=(Invoke-TandaSsh $Pc $probe 60 'aborto_sonda')|ConvertFrom-Json -AsHashtable
   foreach($key in 'task_info','task_info_error','worker','worker_error','remote_entries','kit_items','remote_entries_error'){if($remoteInfo.Contains($key)){$record[$key]=$remoteInfo[$key]}}
  }catch{$record.task_info_error=$_.Exception.Message}
+ # Barrido de huerfanos tambien al abortar (solo tandas ANTERIORES a esta): lo que encuentre y termine queda en aborto.json.
+ $currentTanda=[IO.Path]::GetFileName($Remote)
+ if($currentTanda -cmatch '\Atanda-\d{8}T\d{6}Z\z'){
+  try{Add-TandaOrphans (Invoke-TandaSsh $Pc (New-TandaOrphanSweepCode $currentTanda) 60 'barrido_aborto') 'aborto'}catch{$record.barrido_error=$_.Exception.Message}
+ }
+ $record.huerfanos=@($script:TandaHuerfanos)
  foreach($key in 'task_info_error','worker_error','remote_entries_error'){if($record.Contains($key)){$record[$key]=Protect-TandaDiagnosticText ([string]$record[$key])}}
  if($record.Contains('worker') -and $record.worker -is [Collections.IDictionary]){
   foreach($key in @($record.worker.Keys)){$record.worker[$key]=Protect-TandaDiagnosticText ([string]$record.worker[$key])}
@@ -1147,8 +1175,12 @@ function Start-TandaServerController([string]$Root,$Manifest,[string]$Stamp){
 }
 # Cierra el controlador (EOF en su stdin), comprueba que no deja árbol elevado ni sesiones ETW y guarda su registro de SSH.
 function Stop-TandaServerController($Handle,[string]$Remote,[string]$Destination){
- Close-TandaOwned $Handle
- $null=Invoke-TandaSsh $Pc (New-TandaControllerEndCheckCode $Remote) 120 'cierre_controlador'
+ # 1) Parada por fichero (no depende de que sshd propague el EOF); si falla, el EOF de stdin sigue siendo el camino.
+ try{$null=Invoke-TandaSsh $Pc (New-TandaControllerStopCode $Remote) 60 'parada_controlador'}
+ catch{Write-Warning "No se pudo dejar la parada por fichero (se cierra por EOF): $($_.Exception.Message)"}
+ # 2) EOF y espera a que termine (hasta 60 s) antes de matar ssh; 3) comprobacion de fin con el motivo de lo que quede.
+ Close-TandaController $Handle 60
+ $null=Invoke-TandaSsh $Pc (New-TandaControllerEndCheckCode $Remote 90) 150 'cierre_controlador'
  if(Test-Path -LiteralPath $Destination -PathType Container){
   foreach($stream in 'stdout','stderr'){
    $file=$Handle.log+'.'+$stream+'.txt'
@@ -1178,6 +1210,10 @@ function Invoke-TandaServer([string]$Root,[hashtable]$Measurement){
  $script:TandaPasoLog=$destination+'.pasos.log';$script:TandaPasos.Clear();$script:TandaUltimoPaso=$null
  # Higiene: ninguna tarea Vantare* elevada (Highest) ajena; el sampler ya no usa tareas.
  $null=Invoke-TandaSsh $Pc (New-TandaTaskGuardCode) 120 'higiene_tareas'
+ # Barrido de huerfanos de tandas ANTERIORES (procesos registrados por nosotros que siguen vivos); lo no registrado no se toca.
+ $script:TandaHuerfanos.Clear()
+ Add-TandaOrphans (Invoke-TandaSsh $Pc (New-TandaOrphanSweepCode "tanda-$stamp") 90 'barrido_huerfanos') 'inicio'
+ $script:TandaActual="tanda-$stamp"
  # Disposición por SID creada ATÓMICA y asegurada ANTES de copiar nada (el kit llega a una carpeta ya solo-administradores).
  $null=Invoke-TandaSsh $Pc (New-TandaRemoteLayoutCode $remote $workerSid) 300 'disposicion'
  $task="Vantare-tanda-$stamp"

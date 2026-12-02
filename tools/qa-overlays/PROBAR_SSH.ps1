@@ -52,7 +52,7 @@ try{
  Require (-not (Get-Content -LiteralPath $env:FAKE_SSH_LOG -Raw).Contains($secret) -and -not $bootstrap.Contains($secret)) 'El código remoto viaja en la línea de comandos, no por stdin'
  # El arranque (antes de verificar el hash) no usa cmdlets ni New-Object: el descubrimiento de comandos podría autocargar un
  # módulo de PSModulePath (5.1 añade Documents del usuario) con código ajeno ANTES de la verificación.
- Require ($bootstrap -notmatch '(?i)\b(New-Object|ForEach-Object|Where-Object|Select-Object|Sort-Object|Get-[A-Za-z]+|Set-[A-Za-z]+|Out-[A-Za-z]+|Write-[A-Za-z]+|Join-Path)\b' -and $bootstrap.Contains('[Text.StringBuilder]::new()')) 'El arranque usa cmdlets antes de verificar el hash'
+ Require ($bootstrap -notmatch '(?i)\b(New-Object|ForEach-Object|Where-Object|Select-Object|Sort-Object|Get-[A-Za-z]+|Set-[A-Za-z]+|Out-[A-Za-z]+|Write-[A-Za-z]+|Join-Path)\b' -and $bootstrap.Contains('ReadAsync') -and $bootstrap.Contains('carga no recibida a tiempo')) 'El arranque usa cmdlets antes de verificar el hash'
  # Entorno: las variables hostiles solo las ve el cmd.exe del «sshd» de ensayo (en el proceso de ensayo romperían al propio pwsh).
  $env:FAKE_SSH_ENV=(@{COR_ENABLE_PROFILING='1';COR_PROFILER='{00000000-0000-0000-0000-000000000000}';CORECLR_PROFILER_PATH='C:\x.dll';COMPLUS_Version='v1.0';
   APPDOMAIN_MANAGER_ASM='x';APPDOMAIN_MANAGER_TYPE='x';DOTNET_STARTUP_HOOKS='C:\x.dll';PSModulePath='C:\hostil';PATHEXT='.CPL;.EXE'}|ConvertTo-Json -Compress)

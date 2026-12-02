@@ -436,6 +436,56 @@ credenciales, huellas ni variables. Los fallos anteriores (sesión,
 ventana o destino ya existente) solo aparecen en la salida del
 coordinador.
 
+#### Procesos remotos huerfanos: cargador con plazo propio y barrido (ISA-2365)
+Evidencia real del PC sobre el cierre (#3002): `privado\controlador.log` de la tanda `20261202T154424Z` solo tiene `controlador listo` (15:44:59Z) y `fin plazo`
+(16:44:09Z): **el controlador no vio nunca el EOF** de stdin (sshd no lo propaga al proceso hijo) y siguio vivo y elevado una hora hasta su plazo; la parada
+por fichero `privado\parar` es lo que lo cierra. Ademas, un `powershell.exe` de `vantare-qa` de la tanda anterior (el cargador por stdin) llevaba 2,5 h bloqueado en
+`ReadLine` esperando la carga: el servidor mato ssh a los 300 s y el proceso remoto siguio vivo.
+- **Por que la carga no llego entera: no determinable.** Descartado con medidas: tamano (el sellado es 5,6 KB, el payload mas grande 25 KB; la linea mas larga 197
+  caracteres; la linea de comandos 2,6 KB, muy por debajo de cualquier limite) y el EOF (si sshd no propaga el EOF, el cargador nunca dependio de el: leia hasta la marca).
+  El mismo mecanismo funciono en las ~28 llamadas del run de las 15:44Z (todas ok): fallo puntual de la transmision. Como mitigacion barata, `Invoke-TandaProcess` espera hasta 1,5 s a que
+  el proceso termine antes de cerrar stdin (`-InputGraceMs`); la garantia real es el plazo propio.
+- **Cargador con plazo propio** (`New-TandaElevatedCommand $hash [LoadSeconds=60]`, 5..600 s, `-CargaSegundos` en `Invoke-TandaSsh`): lee el flujo crudo de stdin con
+  lectura asincrona y reloj (solo tipos de .NET, sin cmdlets antes del hash). Sin la marca `#FIN-CARGA` a tiempo sale con **98** y escribe `CONTROLADOR_ERROR carga no recibida
+  a tiempo (N s)`; EOF antes de la marca = **97** (carga truncada); con la carga entera ejecuta sin necesitar el EOF.
+- **Registro** (`Write-ElevatedProcessRegistration`/`Register-ElevatedProcess` en `ENTORNO_ELEVADO.ps1`): cada llamada SSH de una tanda ya creada y el controlador escriben
+  `C:\VantareQA\<tanda>\privado\procesos\<pid>.json` con PID, **hora de creacion del proceso**, SID de la cuenta, tanda y tipo (solo SYSTEM y administradores escriben
+  en `privado`). El controlador retira su registro al salir.
+- **Barrido** (`New-TandaOrphanSweepCode`, pasos `barrido_huerfanos` al arrancar la tanda y `barrido_aborto` al abortar, 90 y 60 s): recorre los registros de tandas ANTERIORES y
+  termina un proceso solo si sigue siendo el mismo: mismo PID, misma hora de creacion (±2 s: un PID reutilizado NO), mismo SID de propietario que la sesion que barre
+  (`vantare-qa`) y no es el propio. Nunca por nombre ni por linea de comandos; un proceso sin registro NO se toca. Registros sin proceso, de otro proceso o
+  fuera de contrato se anotan y se retiran. Lo que encuentra va a la consola (`HUERFANO momento=... tanda=... pid=... accion=...`) y a `aborto.json` (`huerfanos`).
+  Es la unica funcion de `CONTROLADOR_TANDA.ps1` que termina un proceso: se anade a la lista de `.github/scripts/test_native_gate_scope.py` (guarda de terminaciones).
+- **Limite conocido:** una llamada SSH que se cuelga DESPUES de cargar (fase de ejecucion) no tiene reloj propio en el PC; se barre en la tanda siguiente si estaba
+  registrada. El plazo del paso en el servidor dice cual era. Sin registro (llamadas anteriores a crear la carpeta de la tanda: preflight, higiene, barrido, disposicion)
+  no hay barrido, pero todas pasan por el cargador con plazo.
+- `PROBAR_HUERFANOS.ps1` (en el ensayo): cargador sin marca con stdin abierto (98 por su plazo), carga entera a trozos con stdin abierto (ejecuta), EOF antes de la marca
+  (97); barrido en Windows PowerShell 5.1 real con procesos de prueba: el registrado se termina; sin registro, PID reutilizado, otro SID y tanda actual NO; registro fuera
+  de contrato rechazado; y el registro lleva la hora de creacion real.
+
+#### Cierre del controlador: el arbol elevado y TEMP no pueden quedarse en el PC (ISA-2365)
+El `-SoloCadena` real del 2-dic (kit `1b6eb91f5`) llego hasta `cierre_controlador` y fallo dos veces (31 s y 30,6 s) con «el arbol elevado sigue en el PC tras
+cerrar el controlador»: no quedaba ningun proceso, pero SI `salida-elevada\arbol` entero y `salida-elevada\temp` (vacia). Con la evidencia (`TANDA-CADENA.log`,
+`aborto.json`, sin tocar el PC):
+- **El cierre mataba la sesion a los 5 s.** `cierre_controlador` empieza a las 15:45:34,3Z, 5,25 s despues de terminar `retirada_copia_temporal` (15:45:29,1Z): ese es el
+  `Close-TandaOwned` generico (cierra stdin, espera 5 s y mata ssh). Y `controlador-ssh.stdout.txt` esta vacio: despues del «listo» el controlador NO escribio nada
+  (ni `CONTROLADOR_FIN eof` ni un error), es decir, ni termino su limpieza ni llego a decir que fallaba. Matar ssh corta la sesion del PC y se lleva al controlador a medias.
+- **Que el controlador tarde mas de 5 s en terminar es plausible**: en su `finally`, antes de borrar nada, `Stop-OwnedEtw` consulta ETW con `logman` (hasta 4 intentos de
+  20 s cada uno) y solo despues borraba arbol y TEMP. En el servidor el cierre sin rondas tarda 160-560 ms; en el PC no hay datos (falta `privado\controlador.log` de la tanda
+  `20261202T154424Z`: si acaba en `fin eof`, el controlador si vio el EOF y fallo el borrado; si no tiene `fin`, lo mataron antes).
+- **Reproducido en local** (controlador de produccion, sin rondas, EOF de stdin): 1 de 3 cierres dejo `temp` en el disco con el controlador saliendo con codigo 0 y diciendo
+  `CONTROLADOR_FIN eof`: `Remove-Item` fallo con «El proceso no tiene acceso al archivo ... porque esta siendo utilizado por otro proceso» (un fichero temporal del compilador
+  o un antivirus lo tenia abierto un instante) y el error solo quedaba en `controlador.log`. Ademas la comprobacion de «arbol sin borrar» ignoraba `temp`, y un `Remove-Item` sin
+  reintento se rendia al primer error (dejando el resto del arbol «entero»).
+- **Arreglo** (sin relajar el control de que nada elevado quede en el PC): (1) el controlador borra arbol y TEMP ANTES de consultar ETW, con `Remove-ControllerTree`
+  (8 intentos, ~7 s, quita ReadOnly/Hidden/System sin tocar enlaces y verifica); si no puede, sale con 1 y escribe `CONTROLADOR_ERROR arbol elevado sin borrar: <carpeta>: <ruta>: <error>
+  (quedan: <rutas>)` en la salida y en `controlador.log`; la comprobacion final incluye `temp`. (2) El servidor deja primero `privado\parar` por SSH (`parada_controlador`, 60 s;
+  solo administradores y SYSTEM pueden crearlo): el controlador lo mira en cada vuelta y sale con motivo `parada` sin depender de que sshd propague el EOF; si esa llamada falla,
+  el EOF sigue siendo el camino. (3) `Close-TandaController`: cierra stdin y ESPERA hasta 60 s a que el controlador termine antes de matar ssh. (4) La comprobacion de fin espera 90 s
+  (antes 30) y, si algo queda, dice QUE queda y las ultimas lineas de `controlador.log`. `PROBAR_CONTROLADOR.ps1` lo prueba (cierre sin rondas, parada por fichero, atributos,
+  fichero abierto un instante y fichero que no se suelta con su mensaje). **Valorado y no hecho:** mover `arbol`/`temp` a `privado` (el aviso P3 de Opus: cuelgan de
+  `salida-elevada`, legible por el trabajador) no simplifica la limpieza y cambia rutas del modelo de seguridad, los tests y la copia de evidencia: queda como issue aparte.
+
 #### Pasos remotos con rastro y plazos por paso (ISA-2365)
 El `-SoloCadena` real del 2-dic (kit `977e2652c`) abortó con «SSH falló; nunca apagar sin evidencia verificada: tiempo agotado» tras 300 s sin
 decir qué llamada remota era. Reconstrucción con la evidencia (`aborto.json` y `TANDA-CADENA.log`), sin tocar el PC: inicio 14:15:24Z; el
@@ -457,7 +507,7 @@ ambos abortos no había llegado a registrarse) y `$i.LastRunTime.ToUniversalTime
 - **Plazos por paso** (s; antes todos 300): `preflight` 120, `higiene_tareas` 120, `disposicion` 300, `copia_kit` 1800, `sellado_kit` 900,
   `huella_cli` 120, `sesion_qa_vacia` 120, `copia_credencial` 120, `copia_corpus` 900, `sellado_medicion` 600, `arranque_controlador` 90
   (`ReadySeconds`), `tarea_trabajador` 120, `sondeo_evidencia` 60, `estado_tarea` 60, `copia_archivo_evidencia` 1800, `descarga_evidencia` 1800,
-  `retirada_copia_temporal` 60, `hashes_elevados` 120, `cierre_controlador` 120, `limpieza_medicion` 180, `apagado_tarea` 120, `ack_apagado` 15,
+  `retirada_copia_temporal` 60, `hashes_elevados` 120, `barrido_huerfanos` 90, `barrido_aborto` 60, `parada_controlador` 60, `cierre_controlador` 150, `limpieza_medicion` 180, `apagado_tarea` 120, `ack_apagado` 15,
   `retirada_tarea` 60 y `aborto_sonda` 60. El mensaje del plazo vencido nombra el paso («el paso 'sellado_kit' no respondió en 900 s»). Solo
   cambian los plazos: ningún control de seguridad.
 - `PROBAR_PASOS.ps1` (en el ensayo): con `scp`/`ssh` falsos que se cuelgan en la llamada N y bajo StrictMode comprueba que el aborto nombra el paso, el

@@ -49,7 +49,9 @@ function New-TandaSshPayload([string]$Code){
  $prologue=(Get-Content -LiteralPath (Join-Path $PSScriptRoot 'ENTORNO_ELEVADO.ps1') -Raw).Replace("`r`n","`n").TrimEnd("`n")
  $body=$Code.Replace("`r`n","`n").Trim("`n")
  if(@($body -split "`n"|Where-Object {$_.Trim() -ceq '#FIN-CARGA'}).Count){throw 'QA_SSH: el codigo remoto contiene la marca de fin de carga'}
- $payload=$prologue+"`nAssert-ElevatedEnvironment`nInitialize-ElevatedTemp`n"+$body+"`n#FIN-CARGA`n"
+ # Registro del proceso (tanda actual, si ya hay): el barrido de huerfanos de una tanda posterior solo termina lo registrado.
+ $register=if($script:TandaActual -and $script:TandaActual -cmatch '\Atanda-\d{8}T\d{6}Z\z'){"`nRegister-ElevatedProcess '$($script:TandaActual)' 'ssh'"}else{''}
+ $payload=$prologue+"`nAssert-ElevatedEnvironment`nInitialize-ElevatedTemp$register`n"+$body+"`n#FIN-CARGA`n"
  if($payload -match '[^\x00-\x7F]'){throw 'QA_SSH: el codigo remoto no es ASCII (viaja por stdin verificado)'}
  $payload
 }
@@ -61,11 +63,16 @@ function Get-TandaPayloadSha256([string]$Payload){
 # #FIN-CARGA, verifica el SHA-256 fijado por el servidor y solo entonces ejecuta; el resto de stdin queda para el
 # controlador (EOF = salir). Truncada o alterada: sale con 97 sin ejecutar nada. Un error del código sale con 1 y su mensaje en TEXTO
 # por stderr (con -EncodedCommand, 5.1 los emitiría como CLIXML).
-function New-TandaElevatedCommand([string]$PayloadSha256){
+function New-TandaElevatedCommand([string]$PayloadSha256,[int]$LoadSeconds=60){
  if($PayloadSha256 -cnotmatch '\A[0-9a-f]{64}\z'){throw 'QA_CONTROLADOR: hash de carga inválido'}
+ if($LoadSeconds -lt 5 -or $LoadSeconds -gt 600){throw 'QA_CONTROLADOR: plazo de carga fuera de contrato'}
  # El arranque NO usa cmdlets ni New-Object: el descubrimiento de comandos puede autocargar un módulo de PSModulePath (5.1 añade
  # Documents del usuario al arrancar) ANTES de verificar el hash. Solo tipos de .NET y operadores.
- $boot='$b=[Text.StringBuilder]::new();while(($l=[Console]::In.ReadLine()) -ne $null){[void]$b.Append($l).Append([char]10);if($l -ceq ''#FIN-CARGA''){break}};$s=$b.ToString();'+
+ # El cargador lee stdin HASTA la marca con PLAZO PROPIO (LoadSeconds): ReadLine bloqueante dejo un powershell.exe huerfano 2,5 h esperando una carga que no llegaba entera
+ # (2-dic). Lectura asincrona del flujo crudo (solo tipos): si no llega la marca a tiempo sale con 98 y lo dice; EOF antes de la marca = carga truncada (97).
+ $boot='$i=[Console]::OpenStandardInput();$u=[byte[]]::new(8192);$m=[IO.MemoryStream]::new();$w=[Diagnostics.Stopwatch]::StartNew();$k=[string][char]10+''#FIN-CARGA''+[char]10;$s=$null;'+
+  'while($null -eq $s){$r=$i.ReadAsync($u,0,$u.Length);$t='+($LoadSeconds*1000)+'-$w.ElapsedMilliseconds;if($t -lt 1 -or -not $r.Wait([int]$t)){[Console]::Out.WriteLine(''CONTROLADOR_ERROR carga no recibida a tiempo (''+'+$LoadSeconds+'+'' s)'');[Environment]::Exit(98)};$n=$r.Result;if($n -le 0){break};$m.Write($u,0,$n);$a=[Text.Encoding]::ASCII.GetString($m.ToArray());$x=$a.IndexOf($k,[StringComparison]::Ordinal);if($x -ge 0){$s=$a.Substring(0,$x+$k.Length)}};'+
+  'if($null -eq $s){$s=[Text.Encoding]::ASCII.GetString($m.ToArray())};'+
   '$h=[BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::ASCII.GetBytes($s))).Replace(''-'','''').ToLowerInvariant();'+
   'if($h -cne '''+$PayloadSha256+'''){[Console]::Out.WriteLine(''CONTROLADOR_ERROR carga alterada o truncada'');exit 97};try{& ([scriptblock]::Create($s))}catch{[Console]::Error.WriteLine($_.Exception.Message);exit 1}'
  $bootstrap=[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($boot))
@@ -142,14 +149,96 @@ if($foreign.Count){throw ('QA_TASK_FOREIGN: tareas Vantare elevadas (Highest) aj
 '@
 }
 # Tras cerrar el controlador: el árbol elevado y su TEMP ya no existen y no queda ninguna sesión ETW propia.
-function New-TandaControllerEndCheckCode([string]$Remote){
+# Barrido de huerfanos (ISA-2365): termina los procesos REGISTRADOS por tandas ANTERIORES (ver Write-ElevatedProcessRegistration), solo si siguen siendo EL MISMO
+# proceso: mismo PID, misma hora de creacion (+-2 s), mismo SID de propietario que la sesion que barre (vantare-qa) y no es el propio. Nunca por nombre ni por
+# linea de comandos; un proceso sin registro NO se toca. Devuelve un JSON con lo que encontro y la accion tomada. Unica funcion de este fichero autorizada a terminar
+# un proceso (test_native_gate_scope.py). Todas las lineas del codigo remoto van con sangria: la guarda delimita las funciones por su llave de cierre en columna 0.
+function New-TandaOrphanSweepCode([string]$Current){
+ if($Current -cnotmatch '\Atanda-\d{8}T\d{6}Z\z'){throw 'QA_BARRIDO: tanda actual no autorizada'}
+@'
+ $ErrorActionPreference='Stop'
+ $current='__ACTUAL__'
+ $mySid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+ $myPid=[Diagnostics.Process]::GetCurrentProcess().Id
+ $result=@()
+ $root='C:\VantareQA'
+ if([IO.Directory]::Exists($root)){
+  foreach($dir in [IO.Directory]::GetDirectories($root,'tanda-*')){
+   $name=[IO.Path]::GetFileName($dir)
+   if($name -cnotmatch '\Atanda-\d{8}T\d{6}Z\z' -or $name -ceq $current){continue}
+   $folder=Join-Path $dir 'privado\procesos'
+   if(-not [IO.Directory]::Exists($folder)){continue}
+   foreach($file in [IO.Directory]::GetFiles($folder,'*.json')){
+    $row=[ordered]@{tanda=$name;archivo=[IO.Path]::GetFileName($file);accion='ignorado'}
+    try{
+     if((New-Object IO.FileInfo $file).Length -gt 4096){throw 'registro demasiado grande'}
+     $e=[IO.File]::ReadAllText($file)|ConvertFrom-Json
+     $entryPid=[int]$e.pid
+     $started=[DateTime]::Parse([string]$e.started_utc,[Globalization.CultureInfo]::InvariantCulture,[Globalization.DateTimeStyles]::RoundtripKind).ToUniversalTime()
+     if($entryPid -le 0 -or [string]$e.tanda -cne $name -or [string]$e.sid -cnotmatch '\AS-1-5-[0-9-]+\z' -or [IO.Path]::GetFileName($file) -cne ([string]$entryPid+'.json')){throw 'registro fuera de contrato'}
+     $row.pid=$entryPid;$row.kind=[string]$e.kind;$row.started_utc=$started.ToString('o')
+     if($entryPid -eq $myPid){$row.accion='propio';$result+=,$row;continue}
+     if([string]$e.sid -cne $mySid){$row.accion='sid-distinto';$result+=,$row;continue}
+     $p=$null
+     try{$p=[Diagnostics.Process]::GetProcessById($entryPid)}catch{}
+     if($null -eq $p){$row.accion='sin-proceso';[IO.File]::Delete($file);$result+=,$row;continue}
+     $created=$p.StartTime.ToUniversalTime()
+     if([Math]::Abs(($created-$started).TotalSeconds) -gt 2){$row.accion='otro-proceso';[IO.File]::Delete($file);$result+=,$row;continue}
+     $cim=Get-CimInstance Win32_Process -Filter ('ProcessId='+$entryPid)
+     $owner=$null
+     if($cim){$owner=[string](Invoke-CimMethod -InputObject $cim -MethodName GetOwnerSid).Sid}
+     if($owner -cne $mySid){$row.accion='propietario-distinto';$result+=,$row;continue}
+     if([Math]::Abs(($p.StartTime.ToUniversalTime()-$started).TotalSeconds) -gt 2){throw 'el PID cambio de proceso'}
+     $p.Kill()
+     $null=$p.WaitForExit(10000)
+     $row.accion=$(if($p.HasExited){'terminado'}else{'no-termino'})
+     if($p.HasExited){[IO.File]::Delete($file)}
+    }catch{$row.accion='error';$row.motivo=$_.Exception.Message}
+    $result+=,$row
+   }
+  }
+ }
+ ConvertTo-Json -Compress -InputObject @($result)
+'@.Replace('__ACTUAL__',$Current)
+}
+# Parada del controlador POR FICHERO (ademas del EOF de stdin, que depende de que sshd lo propague): <tanda>\privado\parar. Solo administradores y SYSTEM
+# pueden crearlo (privado es suya); el controlador lo mira en cada vuelta y sale con motivo «parada», borrando su arbol y TEMP.
+function New-TandaControllerStopCode([string]$Remote){
  if($Remote -cnotmatch '\AC:/VantareQA/tanda-\d{8}T\d{6}Z\z'){throw 'QA_CONTROLADOR: ruta de tanda no autorizada'}
 @"
 `$ErrorActionPreference='Stop'
-`$arbol='$Remote/salida-elevada/arbol';`$temp='$Remote/salida-elevada/temp'
-`$deadline=[DateTime]::UtcNow.AddSeconds(30)
+`$file='$($Remote.Replace('/','\'))\privado\parar'
+`$stream=[IO.File]::Open(`$file,[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::Write,[IO.FileShare]::ReadWrite)
+try{`$bytes=[Text.Encoding]::ASCII.GetBytes('1');`$stream.Write(`$bytes,0,`$bytes.Length)}finally{`$stream.Dispose()}
+'ok'
+"@
+}
+# Cierra el controlador: EOF en su stdin y ESPERA a que termine (hasta $Seconds) antes de matar ssh. Matarlo a los 5 s (Close-TandaOwned) cortaba la
+# sesion del PC con el controlador a medias y dejaba su arbol elevado sin borrar.
+function Close-TandaController($Handle,[int]$Seconds=60){
+ if(-not $Handle){return}
+ $p=$Handle.process
+ try{if(-not $p.HasExited){$p.StandardInput.Close()}}catch{}
+ $null=$p.WaitForExit($Seconds*1000)
+ # Close-TandaOwned libera el proceso: el codigo de salida se guarda antes en el handle.
+ $Handle.exit_code=$(if($p.HasExited){$p.ExitCode}else{$null})
+ Close-TandaOwned $Handle
+}
+# Comprobacion de fin (en el PC, por SSH): ni el arbol elevado ni TEMP, ni sesiones ETW propias. Si algo queda, el mensaje dice QUE queda y las ultimas
+# lineas de controlador.log (privado, solo administradores) para saber por que.
+function New-TandaControllerEndCheckCode([string]$Remote,[int]$Seconds=90){
+ if($Remote -cnotmatch '\AC:/VantareQA/tanda-\d{8}T\d{6}Z\z'){throw 'QA_CONTROLADOR: ruta de tanda no autorizada'}
+ if($Seconds -lt 5 -or $Seconds -gt 600){throw 'QA_CONTROLADOR: plazo de la comprobacion fuera de contrato'}
+@"
+`$ErrorActionPreference='Stop'
+`$arbol='$Remote/salida-elevada/arbol';`$temp='$Remote/salida-elevada/temp';`$log='$Remote/privado/controlador.log'
+`$deadline=[DateTime]::UtcNow.AddSeconds($Seconds)
 while((Test-Path -LiteralPath `$arbol) -or (Test-Path -LiteralPath `$temp)){
- if([DateTime]::UtcNow -ge `$deadline){throw 'QA_CONTROLADOR: el arbol elevado sigue en el PC tras cerrar el controlador'}
+ if([DateTime]::UtcNow -ge `$deadline){
+  `$left=@(`$arbol,`$temp|Where-Object {Test-Path -LiteralPath `$_}|ForEach-Object {Split-Path `$_ -Leaf})
+  `$tail=if(Test-Path -LiteralPath `$log){@(Get-Content -LiteralPath `$log -Tail 4|ForEach-Object {`$_.Substring(0,[Math]::Min(220,`$_.Length))}) -join ' | '}else{'sin controlador.log'}
+  throw ('QA_CONTROLADOR: sigue en el PC tras cerrar el controlador: '+(`$left -join ', ')+' (esperado '+$Seconds+' s); controlador.log: '+`$tail)
+ }
  Start-Sleep -Milliseconds 250
 }
 `$sessions=@(& 'C:\Windows\System32\logman.exe' query -ets|Where-Object {(`$_.Trim() -split '\s+')[0] -match '^(vantare141|vantare-sonda)-[0-9a-f]{32}`$'})

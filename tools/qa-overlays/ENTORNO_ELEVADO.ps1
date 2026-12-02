@@ -22,6 +22,23 @@ function Assert-ElevatedEnvironment {
 # TEMP/TMP en una carpeta SOLO de administradores (C:\Windows\Temp lo puede escribir cualquier usuario: csc.exe, Add-Type o un
 # comando nativo escribirian ahi). Nace atomica con su descriptor; si ya existe y no cumple (la creo un usuario), se aborta y un
 # administrador la borra a mano. Se aplica DESPUES de verificar el hash (aqui ya se puede usar New-Object).
+# Registro de procesos elevados propios (ISA-2365): <tanda>\privado\procesos\<pid>.json con el PID, la HORA DE CREACION del proceso (no basta el PID: se
+# reutiliza), el SID de la cuenta y la tanda. Solo administradores y SYSTEM pueden escribir ahi (privado es suya). Lo lee el barrido de huerfanos de una tanda
+# posterior: solo termina procesos que estan aqui, con el mismo PID Y la misma hora de creacion Y el mismo propietario. Nunca por nombre.
+function Write-ElevatedProcessRegistration([string]$PrivateDirectory,[string]$Tanda,[string]$Kind){
+ if($Tanda -cnotmatch '\Atanda-\d{8}T\d{6}Z\z' -or $Kind -cnotmatch '\A[a-z]{2,16}\z'){return}
+ if(-not [IO.Directory]::Exists($PrivateDirectory)){return}
+ $folder=Join-Path $PrivateDirectory 'procesos'
+ $null=[IO.Directory]::CreateDirectory($folder)
+ $me=[Diagnostics.Process]::GetCurrentProcess()
+ $entry=[ordered]@{pid=$me.Id;started_utc=$me.StartTime.ToUniversalTime().ToString('o');sid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value;tanda=$Tanda;kind=$Kind}
+ [IO.File]::WriteAllText((Join-Path $folder ([string]$me.Id+'.json')),(ConvertTo-Json -Compress -InputObject $entry))
+}
+# Mejor esfuerzo: que no se pueda registrar nunca impide la llamada (solo deja el proceso fuera del barrido).
+function Register-ElevatedProcess([string]$Tanda,[string]$Kind,[string]$Base='C:\VantareQA'){
+ if($Tanda -cnotmatch '\Atanda-\d{8}T\d{6}Z\z'){return}
+ try{Write-ElevatedProcessRegistration (Join-Path (Join-Path $Base $Tanda) 'privado') $Tanda $Kind}catch{}
+}
 function Initialize-ElevatedTemp {
  $path='C:\WINDOWS\Temp\vantare-qa-ssh'
  $sddl='O:BAG:SYD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)'

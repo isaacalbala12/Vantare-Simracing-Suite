@@ -6882,6 +6882,54 @@ fn an_uninstall_after_a_cut_one_and_a_feed_update_never_leaves_stale_retained_da
     assert_eq!(saved["version"], "1.0.1");
 }
 
+/// #3007: no poder leer la nota (un antivirus la tiene abierta) no es lo mismo
+/// que una nota ilegible: se aborta sin retirar nada y repetir lo arregla.
+#[test]
+fn uninstall_stops_before_retiring_anything_when_retained_data_cannot_be_read() {
+    let fixture = Fixture::new();
+    fixture
+        .install(&fixture.package("1.0.0"), Mode::Auto, false, false)
+        .expect("A");
+    fixture.write_data();
+    record(&recordings(&fixture.active()), &[(IN_A, &duck(1, 0xA1))]);
+    uninstall_cut_before_retiring(&fixture);
+    fixture.feed(&fixture.package("1.0.1")).expect("B by feed");
+    fixture.confirm();
+    let b = fixture.active();
+    let marker = fixture.root.join("retained-data.json");
+    let marker_before = fs::read(&marker).expect("stale marker");
+    let state = fs::read(fixture.root.join("state.json")).expect("state");
+    let installed = index(&b);
+    let cancel = AtomicBool::new(false);
+    let mut control = Control {
+        cancel: &cancel,
+        progress: &mut |_| {},
+        checkpoint: &mut |_| Ok(()),
+        warning: &mut |_| {},
+    };
+
+    let held = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(&marker)
+        .expect("deny read");
+    let refused = operations::uninstall(&fixture.root, "beta", &mut control, |_| Ok(()));
+    drop(held);
+    assert!(refused.is_err(), "uninstalled without reading the marker");
+    assert_eq!(
+        fs::read(fixture.root.join("state.json")).expect("state"),
+        state
+    );
+    assert_eq!(fs::read(&marker).expect("marker"), marker_before);
+    assert_eq!(index(&b), installed);
+
+    operations::uninstall(&fixture.root, "beta", &mut control, |_| Ok(())).expect("retry");
+    assert_eq!(
+        disk::read_json(&marker, None).expect("retained marker")["generation"],
+        &*b.file_name().unwrap().to_string_lossy()
+    );
+}
+
 /// Ilegible o de otro canal: no es este caso (#2891) y se conserva tal cual.
 #[test]
 fn uninstall_keeps_a_retained_data_it_cannot_prove_stale() {

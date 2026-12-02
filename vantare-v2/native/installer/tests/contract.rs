@@ -93,6 +93,17 @@ fn invalid_versions_and_typed_errors_are_not_confused() {
 }
 
 #[test]
+fn code_three_says_how_to_get_out() {
+    assert_eq!(
+        error_text(3),
+        (
+            "Necesitas un Setup más reciente",
+            "Ya tienes una versión más reciente de Vantare o de tus datos. No se ha borrado nada. Usa el Setup más reciente o instala en otra carpeta.",
+        )
+    );
+}
+
+#[test]
 fn nsis_terminal_directory_accepts_unquoted_spaces_and_unicode() {
     let args = parse(
         &["/S", "/D=C:\\QA", "instalación", "con", "espacios"],

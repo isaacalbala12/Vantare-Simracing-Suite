@@ -8,6 +8,7 @@ Las incidencias se consultan en las notas de la release concreta y su tarea de s
 - OBS local requiere el mismo PC; el servidor no admite bind LAN.
 - Un harness o una captura de interfaz no validan LMU, Wails, audio ni permisos reales.
 - Terminar una PR no implica que esté integrada en el canal instalado.
+- Actualizar desde la propia app (el feed) no renueva el desinstalador. Para recibir sus arreglos hay que ejecutar un Setup (instalador) nuevo.
 
 Antes de reportar, anotar versión/canal, pantalla, pasos y resultado. [Proceso de feedback](tester-feedback-process.md).
 

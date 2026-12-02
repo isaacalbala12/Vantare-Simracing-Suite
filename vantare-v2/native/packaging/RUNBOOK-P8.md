@@ -14,6 +14,17 @@ copia y se lee; Setup, Vantare y las capturas se lanzan **siempre** con la tarea
 | Nightly (se prueba) | `%LOCALAPPDATA%\Programs\Vantare Nightly` | `VantareNativeNightly` | `native-nightly` |
 | Beta personal (**no se toca**) | la de `InstallLocation` (normalmente `Programs\Vantare`) | `VantareNativeBeta` | `native-beta` |
 
+**Candado de sesión (#2920).** `beta-session.lock` se llama igual en todos los canales y es por raíz de
+instalación; encontrarlo en la raíz nightly es normal. El archivo queda al soltar el candado, así que verlo no
+significa que haya una sesión abierta. Matiz conocido, ajeno a este archivo: sin `--instancia`, el mutex del
+lanzador cae a `Global\vantare-launcher-<usuario>`, sin canal (lo usan `--parar` sin instancia y un arranque
+directo del exe, no los accesos).
+
+**El desinstalador no se renueva por el feed.** `Uninstall.exe` solo lo copia el Setup; una actualización por el
+feed cambia la versión pero deja el desinstalador que había. Quien solo actualice por el feed no recibe los
+arreglos del desinstalador hasta ejecutar un Setup nuevo. Afecta a beta; nightly no tiene feed y se actualiza con
+su Setup.
+
 ## 1. Qué NO hacer
 
 - Matar procesos por nombre (`taskkill /IM`, `Stop-Process -Name`, comodines). Solo por PID propio verificado.
@@ -382,6 +393,10 @@ solo se acredita en Electron real en Windows. Quien guía anota cada casilla y h
 - [ ] Barra lateral abierta (Ctrl B) a 1280: aparece «⋯» y «Cuenta» está en su menú si no se ve en la barra.
 - [ ] Tras usar «⋯» y su menú, arrastrar desde el hueco libre de la barra sigue moviendo la ventana.
 
+## Texto del código 3 en el Setup (#2902)
+
+- [ ] Ver el texto del código 3 en el Setup real: ocupa 3 de 3 líneas y la segunda va justa. Si se corta, se acorta allí mismo.
+
 ## 8. Resultado
 
 Estados: `PASS`, `FAIL`, `NO OBSERVADO`, `NO EJECUTADO`; solo `PASS` acredita. Anotar fecha, hora real, SHA, versiones.
@@ -408,3 +423,4 @@ Estados: `PASS`, `FAIL`, `NO OBSERVADO`, `NO EJECUTADO`; solo `PASS` acredita. A
 | 18 | Cuenta de tester (§7) | NO EJECUTADO | pendiente de cuentas QA |
 | 19 | Barra de título del Hub, casillas de #2854 (4) | | |
 | 20 | Pestañas de Ajustes, casillas de #2896 (4) | | |
+| 21 | Texto del código 3 en el Setup real, #2902 (4) | | |

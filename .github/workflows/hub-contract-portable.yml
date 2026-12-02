@@ -2,7 +2,7 @@ name: Hub contract portable
 on:
   pull_request:
     branches: [nightly]
-    paths: ['vantare-v2/native/hub-host/**', 'vantare-v2/native/launcher/**', 'vantare-v2/native/domain/**', 'vantare-v2/native/ipc/**', 'vantare-v2/native/services/**', '.github/workflows/hub-contract-portable.yml']
+    paths: ['vantare-v2/native/hub-host/**', 'vantare-v2/native/launcher/**', 'vantare-v2/native/domain/**', 'vantare-v2/native/ipc/**', 'vantare-v2/native/services/**', 'vantare-v2/native/runtime/**', '.github/workflows/hub-contract-portable.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -30,6 +30,9 @@ jobs:
         run: cargo test --locked -p vantare-hub-host --lib dispatch_contract_tests
       - name: Check parser rejection cases and rustfmt of owned sources
         run: cargo test --locked -p vantare-hub-host --lib wire_source_tests
+      # #2965: no other Linux job compiles the Core, so its Unix-only loop would never be checked.
+      - name: Check the Core binaries compile on Linux
+        run: cargo check --locked -p vantare-runtime --bins
 
   host-writer-bytes:
     name: host-writer-bytes (${{ matrix.order }})

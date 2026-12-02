@@ -237,8 +237,9 @@ fn contiguous_payload(index: u64) -> Value {
     value[1] = index.into();
     value[3] = (index - 1).into();
     value[4][7][0][0] = index.into();
-    value[4][7][0][1][1] = ((index - 1) as f64).into();
-    value[4][7][0][2][1] = ((index - 1) as f64).into();
+    let elapsed = f64::from(u32::try_from(index - 1).unwrap());
+    value[4][7][0][1][1] = elapsed.into();
+    value[4][7][0][2][1] = elapsed.into();
     value
 }
 

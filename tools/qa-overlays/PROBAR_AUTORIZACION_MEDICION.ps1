@@ -37,7 +37,7 @@ $cliHash=(Get-FileHash -LiteralPath $cli).Hash.ToLowerInvariant()
 $script:signed=Join-Path $scratch 'credential-signed.json'
 $context=@{registry=('qa-d0143296:'+('A'*43));license=@{key_id='qa-d0143296';cli_sha256=$cliHash}
  authorization=@{valid_to_utc='vigente';checked_utc='comprobado';key_id='qa-d0143296';zip_sha256='c'*64}}
-function Invoke-TandaSsh {param($Target,$Code)
+function Invoke-TandaSsh {param($Target,$Code,$Seconds,$Paso)
  $script:sshTargets.Add([string]$Target)
  # Todo lo que el servidor manda al PC viaja por el arranque verificado: ASCII, sin la marca de fin y analizable por Windows PowerShell 5.1.
  $null=New-TandaSshPayload $Code;$script:remoteCodes.Add($Code)
@@ -59,7 +59,7 @@ function New-TandaSignedCredential {param($Image,$Fingerprint,$ApprovedKeyId,$Cl
  Set-Content -LiteralPath $script:signed '{"key_id":"qa-d0143296"}'
  $script:signed
 }
-function Invoke-TandaScp {param([string[]]$Arguments,[int]$Seconds=600)
+function Invoke-TandaScp {param([string[]]$Arguments,[int]$Seconds=600,[string]$Paso="")
  $args=$Arguments
  if($Seconds -lt 1 -or $Seconds -gt 3600){throw 'scp sin plazo acotado'}
  $script:scpTargets.Add([string]($args|Where-Object {$_ -match '^[^@\s]+@[^:\s]+:'}|Select-Object -First 1))
@@ -118,7 +118,7 @@ $script:MedicionAutorizadaHasta=$now.AddHours(1).ToString($format)
 $script:NoAntesUtc=$now.AddMinutes(-10).ToString($format)
 $script:LimiteUtc=$now.AddMinutes(45).ToString($format)
 $script:fakeTar=Join-Path $scratch 'result.tar'
-function Invoke-TandaSsh {param($Target,$Code)
+function Invoke-TandaSsh {param($Target,$Code,$Seconds,$Paso)
  $script:sshTargets.Add([string]$Target)
  # Todo lo que el servidor manda al PC viaja por el arranque verificado: ASCII, sin la marca de fin y analizable por Windows PowerShell 5.1.
  $null=New-TandaSshPayload $Code;$script:remoteCodes.Add($Code)

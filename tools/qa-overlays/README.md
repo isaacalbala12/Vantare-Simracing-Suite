@@ -436,6 +436,33 @@ credenciales, huellas ni variables. Los fallos anteriores (sesión,
 ventana o destino ya existente) solo aparecen en la salida del
 coordinador.
 
+#### Pasos remotos con rastro y plazos por paso (ISA-2365)
+El `-SoloCadena` real del 2-dic (kit `977e2652c`) abortó con «SSH falló; nunca apagar sin evidencia verificada: tiempo agotado» tras 300 s sin
+decir qué llamada remota era. Reconstrucción con la evidencia (`aborto.json` y `TANDA-CADENA.log`), sin tocar el PC: inicio 14:15:24Z; el
+aborto anterior de las 12:37Z (mismo flujo hasta la copia del kit) tardó 6,9 s en llegar a ella, así que preflight, higiene y disposición
+son ≈7 s; la copia del kit (1051 ficheros, 90 MB) ≈16 s por diferencia (23 s − 7 s); la llamada que venció empezó a las 14:15:47Z (aborto − 300 s), es decir, **justo después
+de la copia del kit: la primera llamada fue el sellado del kit (`New-TandaSealKitCode`: `icacls /setowner /T` y comprobación ACL de cada
+elemento), que no se había ejecutado nunca en el PC**; la segunda candidata es la huella del CLI de licencia (`huella_cli`). **No es
+determinable con certeza**: faltaba el rastro por paso (ahora existe). En el servidor el mismo código de sellado sobre una copia del kit
+tarda ≈15 s (2,2 ms por elemento en la comprobación ACL) y no se cuelga, así que 300 s exigirían un PC ≥20× más lento (Defender sobre
+cada fichero, icacls bloqueado) o una llamada que no termina; el siguiente aborto lo dirá. `task_info_error` («No se puede llamar a un método en una
+expresión con valor NULL») no era el aborto en sí: en el PC `Get-ScheduledTask` devuelve `$null` sin error cuando la tarea no existe (en
+ambos abortos no había llegado a registrarse) y `$i.LastRunTime.ToUniversalTime()` fallaba; la sonda ahora dice `task_info.existe=false`.
+
+- **Rastro:** cada llamada remota escribe `PASO <nombre> <utc>` antes de lanzarse y `PASO_FIN <nombre> <utc> <ms> <ok|error|timeout>` al
+  terminar, en la consola (`TANDA-CADENA.log`) y en `<destino>.pasos.log` junto a la carpeta de evidencia. Los nombres los fija el script
+  (`[a-z][a-z0-9_]`, nunca datos del trabajador). `aborto.json` lleva `ultimo_paso` (nombre, inicio, fin, ms, estado), `pasos` (la lista),
+  `task_info` (`existe`, `state`, `last_result`, `last_run_utc`), `remote_entries` (solo nombres, ya no ~2,7 MB de propiedades de PowerShell) y
+  `kit_items` (cuántos elementos hay en el kit del PC: sirve para ver si el sellado/copia avanzó).
+- **Plazos por paso** (s; antes todos 300): `preflight` 120, `higiene_tareas` 120, `disposicion` 300, `copia_kit` 1800, `sellado_kit` 900,
+  `huella_cli` 120, `sesion_qa_vacia` 120, `copia_credencial` 120, `copia_corpus` 900, `sellado_medicion` 600, `arranque_controlador` 90
+  (`ReadySeconds`), `tarea_trabajador` 120, `sondeo_evidencia` 60, `estado_tarea` 60, `copia_archivo_evidencia` 1800, `descarga_evidencia` 1800,
+  `retirada_copia_temporal` 60, `hashes_elevados` 120, `cierre_controlador` 120, `limpieza_medicion` 180, `apagado_tarea` 120, `ack_apagado` 15,
+  `retirada_tarea` 60 y `aborto_sonda` 60. El mensaje del plazo vencido nombra el paso («el paso 'sellado_kit' no respondió en 900 s»). Solo
+  cambian los plazos: ningún control de seguridad.
+- `PROBAR_PASOS.ps1` (en el ensayo): con `scp`/`ssh` falsos que se cuelgan en la llamada N y bajo StrictMode comprueba que el aborto nombra el paso, el
+  log y `aborto.json`; ejecuta la sonda en Windows PowerShell 5.1 real; y exige por AST que ninguna llamada remota de `TANDA.ps1` vaya sin paso y plazo.
+
 #### Qué queda en el PC tras un aborto y cómo limpiarlo (ISA-2365)
 - **La carpeta de la tanda abortada NO la limpia el siguiente arranque.** Cada tanda crea `C:\VantareQA\tanda-<UTC>` (nombre con la hora de
   inicio, nunca repetido), así que una carpeta vieja no estorba a la nueva. Al abortar, el `finally` del coordinador solo retira lo sensible

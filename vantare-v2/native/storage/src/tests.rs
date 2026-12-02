@@ -3,6 +3,7 @@
 use super::*;
 
 mod loss_cause;
+mod resume_scan;
 
 #[test]
 fn actual_metadata_faults_expose_current_open_error_codes_without_matching_text() {

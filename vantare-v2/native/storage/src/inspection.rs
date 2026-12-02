@@ -4,7 +4,7 @@ use vantare_runtime::flows::{ANALYSIS_VERSION, LapSummary, SignalSummary};
 
 #[cfg(test)]
 use super::MAX_PAGE_CHUNKS;
-use super::{Result, SeriesAnalysis, SeriesChunk, Store, scan_windows};
+use super::{Result, SeriesAnalysis, SeriesChunk, Store, lap_cache, scan_windows};
 
 pub(super) fn open_error(error: &(dyn std::error::Error + Send + Sync + 'static)) -> Value {
     // DuckDB no expone un código específico de lock; conserva su diagnóstico.
@@ -35,7 +35,7 @@ fn signal(summary: SignalSummary) -> Value {
         "mean": summary.mean, "min": summary.min, "max": summary.max})
 }
 
-fn lap(summary: &LapSummary) -> Value {
+pub(super) fn lap(summary: &LapSummary) -> Value {
     json!({"epoch": summary.id.epoch, "session": summary.id.session.0,
         "car": summary.id.car.0, "lap": summary.id.lap,
         "first_chunk": summary.first_chunk, "sealed": summary.sealed_at.is_some(),
@@ -48,6 +48,18 @@ fn lap(summary: &LapSummary) -> Value {
 }
 
 pub(super) fn summaries(store: &Store) -> Result<Value> {
+    match lap_cache::summaries(store) {
+        Ok(Some(summary)) => return Ok(summary),
+        Ok(None) => {}
+        Err(error) => {
+            use std::io::Write;
+            let _written = writeln!(std::io::stderr(), "releer resumen de vueltas: {error}");
+        }
+    }
+    summaries_by_windows(store)
+}
+
+pub(super) fn summaries_by_windows(store: &Store) -> Result<Value> {
     let mut summary = Summary::new()?;
     scan_windows(&store.connection, store.watermark, |chunks| {
         summary.consume(chunks)
@@ -69,24 +81,30 @@ pub(super) fn summaries_by_pages(store: &Store) -> Result<Value> {
     }
 }
 
+pub(super) const CLOSED_LAPS: usize = 255;
+
 struct Summary {
     analysis: SeriesAnalysis,
     total: u64,
     lost: u64,
+    previous: u64,
 }
 
 impl Summary {
     fn new() -> Result<Self> {
         Ok(Self {
             // Una activa + 255 recientes.
-            analysis: SeriesAnalysis::new(255)?,
+            analysis: SeriesAnalysis::new(CLOSED_LAPS)?,
             total: 0,
             lost: 0,
+            previous: 0,
         })
     }
 
     fn consume(&mut self, chunks: &[SeriesChunk]) -> Result<()> {
         for chunk in chunks {
+            lap_cache::check_loss(self.previous, chunk)?;
+            self.previous = chunk.index;
             // La cola final descartada se calcula fuera de aquí: attempted − watermark.
             self.lost = self.lost.saturating_add(chunk.lost_before);
             self.analysis.consume(chunk)?;
@@ -108,23 +126,23 @@ impl Summary {
             analysis,
             total,
             lost,
+            ..
         } = self;
         let mut laps: Vec<_> = analysis.recent().iter().collect();
         laps.extend(analysis.active());
         laps.sort_by_key(|summary| summary.first_chunk);
-        let values: Vec<_> = laps
-            .iter()
-            .enumerate()
-            .map(|(index, summary)| {
-                let mut value = lap(summary);
-                value["next_chunk"] = json!(laps.get(index + 1).map(|next| next.first_chunk));
-                value
-            })
-            .collect();
-        // #2916: el motivo anotado, o null si no hay (nada perdido o base anterior).
-        let cause = store.cause.map(vantare_runtime::flows::LossCause::name);
-        json!(["summaries", ANALYSIS_VERSION, total, values, lost, cause])
+        summary_frame(store, total, lost, laps.into_iter().map(lap).collect())
     }
+}
+
+pub(super) fn summary_frame(store: &Store, total: u64, lost: u64, mut laps: Vec<Value>) -> Value {
+    for index in 0..laps.len() {
+        let next = laps.get(index + 1).map(|next| next["first_chunk"].clone());
+        laps[index]["next_chunk"] = json!(next);
+    }
+    // #2916: el motivo anotado, o null si no hay (nada perdido o base anterior).
+    let cause = store.cause.map(vantare_runtime::flows::LossCause::name);
+    json!(["summaries", ANALYSIS_VERSION, total, laps, lost, cause])
 }
 
 pub(super) fn page(store: &Store, after: u64, limit: usize) -> Result<Value> {
@@ -142,6 +160,17 @@ pub(super) fn page(store: &Store, after: u64, limit: usize) -> Result<Value> {
             "brake": reliable(sample.brake)})
     }
     let chunks = store.page(after, limit)?;
+    if !chunks.is_empty() {
+        let mut previous: u64 = store.connection.query_row(
+            "SELECT coalesce(max(idx), 0)::UBIGINT FROM series_chunks WHERE idx <= ?",
+            [after],
+            |row| row.get(0),
+        )?;
+        for chunk in &chunks {
+            lap_cache::check_loss(previous, chunk)?;
+            previous = chunk.index;
+        }
+    }
     let values: Vec<_> = chunks
         .iter()
         .map(|chunk| {

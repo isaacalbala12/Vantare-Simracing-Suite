@@ -45,7 +45,8 @@ fn empty_single_and_exact_window_boundaries() {
 #[test]
 fn sessions_laps_holes_and_loss_cause() {
     let mut chunks = with_holes(2049, 17, 3);
-    chunks.push(block(2049, 9_000_000_000, 8_000_000_000));
+    let last = chunks.last().unwrap().index;
+    chunks.push(block(2049, 9_000_000_000, 9_000_000_000 - last - 1));
     let db = with(&chunks);
     Connection::open(&db.0)
         .unwrap()

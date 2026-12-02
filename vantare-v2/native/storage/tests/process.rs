@@ -295,8 +295,28 @@ fn read_only_after_kill_with_pending_wal_preserves_the_original_files() {
             serde_json::to_vec(&payload()).unwrap()
         );
     }
+    let summaries = || {
+        let mut reader = Process::start_mode(&db.0, Some("--read-only"));
+        assert_eq!(reader.response(), json!(["ready", 1, false, 0]));
+        reader.send(&json!(["summaries"]));
+        let mut frame = Vec::new();
+        reader.output.read_until(b'\n', &mut frame).unwrap();
+        assert_eq!(serde_json::from_slice::<Value>(&frame).unwrap()[2], 1);
+        reader.send(&json!(["stop"]));
+        assert!(reader.child.wait().unwrap().success());
+        frame
+    };
+    let durable_summary = summaries();
     assert_eq!(std::fs::read(&db.0).unwrap(), original);
     assert_eq!(std::fs::read(wal).unwrap(), pending);
+
+    // Abrir después del kill debe observar el estado y los bloques del mismo
+    // COMMIT. Anular solo lo derivado fuerza el cálculo completo en la misma DB.
+    duckdb::Connection::open(&db.0)
+        .unwrap()
+        .execute("UPDATE series_meta SET lap_state = NULL", [])
+        .unwrap();
+    assert_eq!(summaries(), durable_summary);
 }
 
 fn photo(index: u32, lap_samples: u32) -> Observation {

@@ -7,6 +7,7 @@ use duckdb::{Config, Connection, params};
 use serde_json::{Value, json};
 use vantare_runtime::flows::{LossCause, MAX_CHUNK_BYTES, SeriesAnalysis, SeriesChunk};
 mod inspection;
+mod lap_cache;
 mod metadata;
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
@@ -140,6 +141,7 @@ struct Store {
     cause: Option<LossCause>,
     /// Suma de `lost_before` de lo guardado. Solo se cuenta al escribir.
     lost: u64,
+    lap_state: Option<lap_cache::Saved>,
 }
 
 impl Store {
@@ -154,10 +156,16 @@ impl Store {
             store.cause = store.recorded_cause()?;
             return Ok(store);
         }
-        store.scan_by_windows()?;
-        // La columna es aditiva y anulable, y se añade tras validar la base
-        // entera; un binario anterior la ignora porque lee y actualiza
-        // `series_meta` por nombre de columna.
+        store.lap_state = match lap_cache::restore(&mut store) {
+            Ok(Some(state)) => Some(state),
+            Ok(None) => lap_cache::rebuild(&mut store)?,
+            Err(error) => {
+                let _written = writeln!(io::stderr(), "reconstruir resumen de vueltas: {error}");
+                lap_cache::rebuild(&mut store)?
+            }
+        };
+        // Un binario anterior ignora las columnas aditivas porque lee y
+        // actualiza `series_meta` por nombre de columna.
         if store.records_cause() {
             store.connection.execute_batch(
                 "ALTER TABLE series_meta ADD COLUMN IF NOT EXISTS loss_cause VARCHAR",
@@ -219,7 +227,7 @@ impl Store {
         if maximum != watermark || (finished && attempted < watermark) {
             return Err("watermark inconsistente; preservar DB para diagnóstico".into());
         }
-        let analysis = SeriesAnalysis::new(1)?;
+        let analysis = SeriesAnalysis::new(2)?;
         Ok(Self {
             connection,
             read_only,
@@ -235,9 +243,11 @@ impl Store {
             failed: false,
             cause: None,
             lost: 0,
+            lap_state: None,
         })
     }
 
+    #[cfg(test)]
     fn scan_by_windows(&mut self) -> Result<()> {
         scan_windows(&self.connection, self.watermark, |batch| {
             absorb(&mut self.analysis, &mut self.lost, batch)
@@ -346,6 +356,7 @@ impl Store {
             return Err("grabación ya finalizada; usar una DB nueva".into());
         }
         let cause = self.cause_after(chunk.lost_before > 0, sent);
+        let previously_active = lap_cache::active_first(&self.analysis);
         self.analysis.consume(chunk)?;
         // Si SQL/COMMIT falla, el estado en memoria ya no describe la DB.
         // Fallar cerrado: solo reabrir recupera el último prefijo confirmado.
@@ -353,10 +364,24 @@ impl Store {
         let tx = self.connection.transaction()?;
         // Mismas dos sentencias por chunk; reutilizar el plan del binding,
         // sin volver a preparar SQL en cada entrega (fuera de adquisición).
-        tx.prepare_cached("INSERT INTO series_chunks VALUES (?, ?)")?
-            .execute(params![chunk.index, payload])?;
-        tx.prepare_cached("UPDATE series_meta SET watermark = ? WHERE singleton")?
-            .execute([chunk.index])?;
+        let mut saved = self
+            .lap_state
+            .filter(|_| lap_cache::valid_loss(self.watermark, chunk));
+        if let Some(state) = saved.as_mut() {
+            let hash: u64 = tx
+                .prepare_cached(
+                    "INSERT INTO series_chunks VALUES (?, ?) RETURNING hash(idx, payload)",
+                )?
+                .query_row(params![chunk.index, payload], |row| row.get(0))?;
+            state.fingerprint ^= hash;
+            state.advance(&self.analysis, chunk);
+            lap_cache::save_laps(&tx, &self.analysis, previously_active, chunk.index, true)?;
+        } else {
+            tx.prepare_cached("INSERT INTO series_chunks VALUES (?, ?)")?
+                .execute(params![chunk.index, payload])?;
+        }
+        tx.prepare_cached("UPDATE series_meta SET watermark = ?, lap_state = ? WHERE singleton")?
+            .execute(params![chunk.index, saved.map(lap_cache::Saved::encode)])?;
         // En la misma transacción que declara la pérdida; solo si cambia.
         if cause != self.cause {
             record_cause(&tx, cause)?;
@@ -364,6 +389,7 @@ impl Store {
         tx.commit()?;
         // El cliente nunca recibe watermark adelantado a un COMMIT efectivo.
         self.watermark = chunk.index;
+        self.lap_state = saved;
         self.cause = cause;
         self.lost = self.lost.saturating_add(chunk.lost_before);
         self.failed = false;
@@ -411,11 +437,19 @@ impl Store {
 fn scan_windows(
     connection: &Connection,
     watermark: u64,
+    consume: impl FnMut(&[SeriesChunk]) -> Result<()>,
+) -> Result<()> {
+    scan_windows_from(connection, 0, watermark, consume)
+}
+
+fn scan_windows_from(
+    connection: &Connection,
+    mut after: u64,
+    watermark: u64,
     mut consume: impl FnMut(&[SeriesChunk]) -> Result<()>,
 ) -> Result<()> {
     let mut statement = connection.prepare("SELECT idx, CASE WHEN octet_length(payload) <= 32768 THEN payload ELSE NULL END FROM series_chunks WHERE idx > ? AND idx <= ? ORDER BY idx")?;
     let mut batch = Vec::with_capacity(MAX_PAGE_CHUNKS);
-    let mut after = 0_u64;
     while after < watermark {
         let until = after.saturating_add(RESUME_WINDOW);
         let mut found = false;
@@ -462,6 +496,7 @@ fn decode_chunk(index: u64, payload: &[u8]) -> Result<SeriesChunk> {
 }
 
 /// Analiza una tanda ya decodificada.
+#[cfg(test)]
 fn absorb(analysis: &mut SeriesAnalysis, lost: &mut u64, batch: &[SeriesChunk]) -> Result<()> {
     for chunk in batch {
         analysis.consume(chunk)?;

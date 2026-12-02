@@ -3,6 +3,7 @@
 //! oráculo (`Store::scan_by_pages`), sobre la misma base.
 
 mod inspection_scan;
+mod persisted;
 
 use super::*;
 use vantare_runtime::flows::{LossCause, MAX_ANALYZED_LAPS};
@@ -146,9 +147,8 @@ fn the_production_open_reads_like_the_window_scan() {
     let db = with(&chunks);
     let seen = both(&db);
     let store = Store::open(&db.0, false).unwrap();
-    // La apertura real retiene solo una vuelta cerrada: mismo análisis que
-    // consumir los mismos bloques en orden.
-    let mut direct = SeriesAnalysis::new(1).unwrap();
+    // La primera apertura reconstruye el estado desde el prefijo completo.
+    let mut direct = SeriesAnalysis::new(2).unwrap();
     for value in &chunks {
         direct.consume(value).unwrap();
     }

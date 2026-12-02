@@ -215,7 +215,7 @@ fn sql_failure_after_insert_rolls_back_both_chunk_and_watermark() {
         let mut store = Store::open(&db.0, false).unwrap();
         store.append(&chunk(1, 0), None).unwrap();
         // Error real del engine entre INSERT y COMMIT; no simula disco lleno.
-        store.connection.execute_batch("CREATE TABLE guarded_meta AS SELECT * FROM series_meta; DROP TABLE series_meta; CREATE TABLE series_meta (singleton BOOLEAN PRIMARY KEY, schema_version VARCHAR, watermark UBIGINT CHECK(watermark <= 1), finished BOOLEAN, attempted UBIGINT, loss_cause VARCHAR); INSERT INTO series_meta SELECT * FROM guarded_meta; DROP TABLE guarded_meta;").unwrap();
+        store.connection.execute_batch("CREATE TABLE guarded_meta AS SELECT * FROM series_meta; DROP TABLE series_meta; CREATE TABLE series_meta (singleton BOOLEAN PRIMARY KEY, schema_version VARCHAR, watermark UBIGINT CHECK(watermark <= 1), finished BOOLEAN, attempted UBIGINT, loss_cause VARCHAR, lap_state VARCHAR); INSERT INTO series_meta SELECT * FROM guarded_meta; DROP TABLE guarded_meta;").unwrap();
         assert!(store.append(&chunk(2, 1), None).is_err());
         assert!(store.failed);
         assert_eq!(store.watermark, 1);

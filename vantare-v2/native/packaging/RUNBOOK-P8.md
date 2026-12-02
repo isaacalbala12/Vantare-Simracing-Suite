@@ -393,6 +393,10 @@ solo se acredita en Electron real en Windows. Quien guía anota cada casilla y h
 - [ ] Barra lateral abierta (Ctrl B) a 1280: aparece «⋯» y «Cuenta» está en su menú si no se ve en la barra.
 - [ ] Tras usar «⋯» y su menú, arrastrar desde el hueco libre de la barra sigue moviendo la ventana.
 
+## Texto del código 3 en el Setup (#2902)
+
+- [ ] Ver el texto del código 3 en el Setup real: ocupa 3 de 3 líneas y la segunda va justa. Si se corta, se acorta allí mismo.
+
 ## 8. Resultado
 
 Estados: `PASS`, `FAIL`, `NO OBSERVADO`, `NO EJECUTADO`; solo `PASS` acredita. Anotar fecha, hora real, SHA, versiones.
@@ -419,3 +423,4 @@ Estados: `PASS`, `FAIL`, `NO OBSERVADO`, `NO EJECUTADO`; solo `PASS` acredita. A
 | 18 | Cuenta de tester (§7) | NO EJECUTADO | pendiente de cuentas QA |
 | 19 | Barra de título del Hub, casillas de #2854 (4) | | |
 | 20 | Pestañas de Ajustes, casillas de #2896 (4) | | |
+| 21 | Texto del código 3 en el Setup real, #2902 (4) | | |

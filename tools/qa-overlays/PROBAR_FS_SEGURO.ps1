@@ -125,7 +125,7 @@ try{
  # --- LockFile: hash desde el handle bloqueado, y mientras dura nadie puede escribir, renombrar ni borrar; con un exe en ejecucion ---
  $exeDir=Join-Path $work 'bin';$null=New-Item -ItemType Directory $exeDir
  $exe=Join-Path $exeDir 'medido.exe';Copy-Item -LiteralPath (Join-Path $env:SystemRoot 'System32\PING.EXE') -Destination $exe
- $child=Start-Process -FilePath $exe -ArgumentList '-n','40','127.0.0.1' -PassThru -WindowStyle Hidden
+ $child=Start-Process -FilePath $exe -ArgumentList '-n','8','127.0.0.1' -PassThru -WindowStyle Hidden
  $exeHash=(Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()
  $lock=[TandaFs]::LockFile($exe)
  try{
@@ -151,7 +151,7 @@ try{
  }finally{Remove-Item -LiteralPath $shortDir -Recurse -Force -ErrorAction SilentlyContinue}
  "PASS: [$($PSVersionTable.PSVersion)] TandaFs: rutas UNC/objeto rechazadas, enlaces, junctions, enlaces duros y directorios rechazados sin seguirlos, CreateNew, copia+hash de un handle con tope, directorio fijado no renombrable, carrera sin lecturas del destino y exe bloqueado"
 }finally{
- if($child){try{if(-not $child.HasExited){$child.Kill()}}catch{}}
+ if($child){$null=$child.WaitForExit(30000)}   # el ping de prueba termina solo (8 intentos)
  foreach($path in Get-ChildItem -LiteralPath $work -Recurse -Force -Attributes ReparsePoint -ErrorAction SilentlyContinue){try{$path.Delete()}catch{}}
  Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
 }

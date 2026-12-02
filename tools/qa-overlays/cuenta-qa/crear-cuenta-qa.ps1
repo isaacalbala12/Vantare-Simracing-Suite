@@ -27,6 +27,12 @@ $keys='C:\ProgramData\ssh\administrators_authorized_keys'
 $config='C:\ProgramData\ssh\sshd_config'
 $stateDir='C:\ProgramData\VantareQA-cuenta'
 function Say([string]$Text){'CUENTA-QA: '+$Text}
+function Add-ServerKeyLine([string]$Path,[string]$Line){
+ # Si el fichero no acaba en salto de linea, Add-Content pegaria la clave nueva a la ultima linea (la de isaac).
+ $raw=if(Test-Path -LiteralPath $Path){[IO.File]::ReadAllText($Path)}else{''}
+ $lead=if($raw.Length -and -not $raw.EndsWith("`n")){"`r`n"}else{''}
+ [IO.File]::AppendAllText($Path,$lead+$Line+"`r`n",[Text.Encoding]::ASCII)
+}
 function New-AdminOnlyDirectory([string]$Path){
  $ds=New-Object Security.AccessControl.DirectorySecurity
  $ds.SetSecurityDescriptorSddlForm('O:BAG:SYD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)')
@@ -44,7 +50,7 @@ if($DesdeIp -and $DesdeIp -notmatch '^100\.\d{1,3}\.\d{1,3}\.\d{1,3}$'){throw 'D
 $blob=($ClavePublica -split ' ')[1]
 $existing=if(Test-Path -LiteralPath $keys){@(Get-Content -LiteralPath $keys)}else{@()}
 $present=@($existing|Where-Object {$_ -match [regex]::Escape($blob)}).Count -gt 0
-Say ('clave_del_servidor_ya_presente='+$present+' (si ya esta, la usan TODAS las cuentas administradoras, tambien isaac)')
+Say ('clave_del_servidor_ya_presente='+$present+' (si ya esta, la usan TODAS las cuentas administradoras, tambien isaac, y NO se le aplica from="IP")')
 if($Seco){Say 'modo seco: no se cambia nada';Say 'plan: cuenta, Administradores por SID, denegar consola/RDP, oculta en inicio, clave y ACL, estado';exit 0}
 # 2) cuenta con contrasena aleatoria inutilizable (no se guarda)
 $random=New-Object byte[] 64;(New-Object Security.Cryptography.RNGCryptoServiceProvider).GetBytes($random)
@@ -54,7 +60,9 @@ $user=New-LocalUser -Name $name -Password $secret -PasswordNeverExpires -UserMay
 $secret.Dispose()
 $sid=$user.SID.Value
 New-AdminOnlyDirectory $stateDir
-$state=@{sid=$sid;creada=[DateTime]::UtcNow.ToString('o');clave_anadida=$false;huella_clave=$blob.Substring(0,16)}
+$prefix=if($DesdeIp){'from="'+$DesdeIp+'" '}else{''}
+$keyLine=$prefix+(($ClavePublica -split ' ')[0..1] -join ' ')+' vantare-qa-servidor'
+$state=@{sid=$sid;creada=[DateTime]::UtcNow.ToString('o');clave_anadida=$false;huella_clave=$blob.Substring(0,16);linea_clave=$keyLine}
 $state|ConvertTo-Json|Set-Content -LiteralPath (Join-Path $stateDir 'estado.json') -Encoding ASCII
 Say 'cuenta=creada (contrasena aleatoria descartada)'
 # 3) Administradores por SID
@@ -85,8 +93,7 @@ $null=New-ItemProperty -LiteralPath $list -Name $name -Value 0 -PropertyType DWo
 Say 'oculta_en_inicio=OK'
 # 6) clave del servidor y ACL del fichero por SID
 if(-not $present){
- $prefix=if($DesdeIp){'from="'+$DesdeIp+'" '}else{''}
- Add-Content -LiteralPath $keys -Value ($prefix+(($ClavePublica -split ' ')[0..1] -join ' ')+' vantare-qa-servidor') -Encoding ASCII
+ Add-ServerKeyLine $keys $keyLine
  $state.clave_anadida=$true;$state|ConvertTo-Json|Set-Content -LiteralPath (Join-Path $stateDir 'estado.json') -Encoding ASCII
 }
 & "$env:SystemRoot\System32\icacls.exe" $keys /inheritance:r /grant '*S-1-5-18:F' '*S-1-5-32-544:F' /Q|Out-Null;if($LASTEXITCODE){throw 'icacls claves'}

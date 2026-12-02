@@ -1,11 +1,16 @@
 # Plan: cuenta administradora dedicada `vantare-qa` (solo SSH)
 
-**Estado (2 de diciembre de 2026):** la cuenta `vantare-qa` **ya existe** en el PC de Isaac; la creó la raíz con la versión actual de `crear-cuenta-qa.ps1` y la verificó. Este directorio guarda los scripts y este plan **en el repositorio** para poder revisarlos, pero **nada de esto lo ejecuta ni lo prueba ningún agente en el PC** (ver «Qué se ha comprobado y cómo»). `quitar-cuenta-qa.ps1` sigue sin ejecutarse.
+**Estado (2 de diciembre de 2026):** la cuenta `vantare-qa` **ya existe** en el PC de Isaac; la creó la raíz con la versión `d3fdc315…` de `crear-cuenta-qa.ps1` (ver la tabla) y la verificó. Este directorio guarda los scripts y este plan **en el repositorio** para poder revisarlos, pero **nada de esto lo ejecuta ni lo prueba ningún agente en el PC** (ver «Qué se ha comprobado y cómo»). `quitar-cuenta-qa.ps1` sigue sin ejecutarse.
 
 | Script | SHA-256 |
 |---|---|
-| `crear-cuenta-qa.ps1` | `d3fdc315833ad99c39323126157d16be3a5bb440ecbf814f311f5aeac727aedb` |
-| `quitar-cuenta-qa.ps1` | `278a7dc515dbbe1dea1d3b6119ecdc4cdb7d98891951949a8e83c77cefc5d0e8` |
+| `crear-cuenta-qa.ps1` | `e318e07ed8513564b1e12b5c73bbd961c3143f731c4cc0d88e15b9e452454ec4` |
+| `crear-cuenta-qa.ps1` (**versión ejecutada** en el PC por la raíz; ya no está en el repositorio) | `d3fdc315833ad99c39323126157d16be3a5bb440ecbf814f311f5aeac727aedb` |
+| `quitar-cuenta-qa.ps1` | `c4c2947c0bbe0dacb390b8688c1ea788bd011fe8d0c32e8efdee7ad787bd0914` |
+
+La cuenta se creó con la versión `d3fdc315…`; la versión del repositorio añade la corrección de abajo («Revisión Opus del delta») y **no se ha ejecutado**. Las dos solo se diferencian en cómo añaden la clave y en el estado que guardan.
+
+Notas de las filas: la primera de `crear` es la del repositorio; la «versión ejecutada» es `d3fdc315…`. La primera versión de `quitar` (`278a7dc5…`) se descartó por el fallo de abajo.
 
 `PROBAR_CUENTA_QA.ps1` comprueba que estos hashes coinciden con los ficheros: si se cambia un script hay que cambiar aquí el hash y volver a validarlo en el PC.
 
@@ -25,9 +30,17 @@ Dos fallos de la primera versión, ya corregidos en la versión de arriba:
 - **Sonda 2** (solo lectura, ya ejecutada por la raíz como `vantare-qa` por SSH): validó el diseño del controlador elevado de `DISENO.md`.
 - **Pendiente de verificar en el PC (paquete 6):** que el planificador de tareas pueda lanzar el trabajador Limited de `isaac` con la ruta absoluta del alias `pwsh.exe` del perfil de `isaac` (el `pwsh` de la tienda no se puede lanzar desde `vantare-qa`), el token elevado completo y la vigilancia del controlador desde la tarea Limited.
 
-## Limitación conocida de `quitar-cuenta-qa.ps1` (sin ejecutar; corregir antes de usarlo)
+## Revisión Opus del delta (2-dic-2026): lo corregido en `crear` y `quitar`
 
-Para quitar los derechos, `quitar-cuenta-qa.ps1` filtra solo `*<SID>`. Mientras la cuenta exista, `secedit /export` escribe su **nombre**, así que ese filtro no la quitaría de la línea y la comprobación final tampoco la vería. Hay que hacer que acepte nombre y SID, igual que `crear`, y actualizar su hash aquí y en la prueba. No se ha tocado en este cambio para no alterar el hash ya revisado.
+1. **`quitar` no quitaba los derechos.** Mientras la cuenta existe, `secedit /export` escribe su **nombre** (`vantare-qa`), no `*S-…`. El filtro por `*SID` no la quitaba, la comprobación buscaba otra vez `*SID` y daba «derechos=quitados» en falso, y `Remove-LocalUser` dejaba el SID huérfano en las dos denegaciones. Ahora cada valor se compara por **SID** (el nombre de la cuenta o `NTAccount.Translate`), la comprobación acepta nombre o SID, se mira el `$LASTEXITCODE` del export final y los derechos se vuelven a quitar y comprobar **después** de borrar la cuenta (donde `secedit` exporta el SID huérfano).
+2. **Salto de línea en `administrators_authorized_keys`.** `crear` usaba `Add-Content`, que no añade salto delante: si el fichero no acababa en salto, la clave nueva se pegaba a la de `isaac`, y el filtro por sufijo de `quitar` habría borrado esa línea entera dejando a `isaac` sin clave SSH. Ahora `crear` añade el salto si falta y guarda la **línea exacta** en `estado.json` (`linea_clave`); `quitar` borra **solo** esa línea (o, si el estado es el de la versión ejecutada, que no la guardaba, una única línea con la forma exacta `[from="IP" ]tipo clave vantare-qa-servidor`). Si hay una línea con la marca que no es exactamente esa (pegada a otra clave), aborta sin tocar nada.
+3. **Caso observado en el PC real** (lectura de la raíz): `administrators_authorized_keys` tenía 97 bytes, una línea, acaba en salto, sin BOM, y `clave_anadida=false` en el estado. El script es robusto igualmente.
+
+`PROBAR_CUENTA_QA.ps1` y `ESCENARIOS_CUENTA_QA.ps1` lo prueban en Windows PowerShell 5.1 con ficheros de prueba y un `secedit` de prueba (nada toca el sistema), con mutaciones que deben fallar: sin salto previo, borrado por sufijo, solo por SID y sin mirar el código de salida del export.
+
+## Riesgo residual: la clave del servidor compartida con `isaac`
+
+Si la clave del servidor ya estaba en `administrators_authorized_keys` (`present`), `crear` no añade línea y por tanto **no se le aplica `from="IP"`**: esa clave sirve para **todas** las cuentas administradoras, incluida `isaac`. Que `isaac` no se use como usuario SSH es una **regla de la herramienta** (`TANDA.ps1` solo admite `vantare-qa`), **no una regla del sistema**. Las barreras del sistema son opcionales y decide Isaac: `AllowUsers vantare-qa …` o `DenyUsers isaac` en `sshd_config`, o quitar la clave de `isaac`.
 
 ## Por qué
 

@@ -113,13 +113,46 @@ if ($failed.Count) { 'FALLAN: ' + ($failed -join ' | '); exit 1 }
     Require ($unanchored -cne $create) 'La mutación sin ancla final no se aplicó'
     Require (-not (Test-RightsPattern $unanchored).Ok) 'Una verificación sin ancla final aceptó un nombre o SID parecido'
 
+    # --- 2b) comportamiento: clave en administrators_authorized_keys y derechos por nombre o SID ---------------------------
+    function Invoke-Scenarios([string]$Crear, [string]$Quitar) {
+        $dir = Join-Path $work ('esc-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+        $null = New-Item -ItemType Directory -Path $dir
+        $out = & $ps51 -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $here 'ESCENARIOS_CUENTA_QA.ps1') -Crear $Crear -Quitar $Quitar -Trabajo $dir 2>&1
+        [pscustomobject]@{ Ok = ($LASTEXITCODE -eq 0 -and ($out -join '') -ceq 'OK'); Output = ($out -join '; ') }
+    }
+    $quitarPath = Join-Path $here 'quitar-cuenta-qa.ps1'
+    $crearPath = Join-Path $here 'crear-cuenta-qa.ps1'
+    $res = Invoke-Scenarios $crearPath $quitarPath
+    Require $res.Ok "Los escenarios de comportamiento de crear/quitar fallan: $($res.Output)"
+    $quitar = [IO.File]::ReadAllText($quitarPath)
+    $mutants = @(
+        @{ n = 'crear sin salto de linea previo'; file = 'crear'; from = '$lead+$Line'; to = '$Line' },
+        @{ n = 'quitar sin proteger la linea pegada y borrando por sufijo'; file = 'quitar'; from = "if(`$marked.Count -ne `$exact.Count){throw"; to = 'if($false){throw'; also = @(@("`$kept=@(`$lines|Where-Object {`$_ -cne `$exact[0]})", "`$kept=@(`$lines|Where-Object {`$_ -notmatch ' vantare-qa-servidor`$'})"), @('if($exact.Count -eq 0){return $false}', '')) },
+        @{ n = 'quitar solo por SID'; file = 'quitar'; from = ' -or [string]::Equals($v,$Name,[StringComparison]::OrdinalIgnoreCase)'; to = '' },
+        @{ n = 'quitar ignora el codigo de salida del export final'; file = 'quitar'; from = ";if(`$LASTEXITCODE){throw 'secedit export final'}"; to = '' }
+    )
+    foreach ($m in $mutants) {
+        $source = if ($m.file -ceq 'crear') { [IO.File]::ReadAllText($crearPath) } else { $quitar }
+        $mutated = $source.Replace($m.from, $m.to)
+        foreach ($pair in @($m.also)) { if ($pair) { $mutated = $mutated.Replace($pair[0], $pair[1]) } }
+        Require ($mutated -cne $source) "La mutación no se aplicó: $($m.n)"
+        $copy = Join-Path $work ('mut-' + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.ps1')
+        [IO.File]::WriteAllText($copy, $mutated, [Text.Encoding]::ASCII)
+        $r = if ($m.file -ceq 'crear') { Invoke-Scenarios $copy $quitarPath } else { Invoke-Scenarios $crearPath $copy }
+        Require (-not $r.Ok) "Los escenarios aceptaron la mutación: $($m.n)"
+    }
+
     # --- 3) hashes del PLAN ---------------------------------------------------------------------------------------------
     $plan = [IO.File]::ReadAllText((Join-Path $here 'PLAN-CUENTA-VANTARE-QA.md'))
     foreach ($name in 'crear-cuenta-qa.ps1', 'quitar-cuenta-qa.ps1') {
         $hash = (Get-FileHash -LiteralPath (Join-Path $here $name) -Algorithm SHA256).Hash.ToLowerInvariant()
         Require ($plan -match [regex]::Escape("``$name`` | ``$hash``")) "El PLAN no documenta el SHA-256 actual de $name ($hash)"
     }
+    # La versión de crear que la raíz ejecutó en el PC es la anterior: su hash y que fue la ejecutada deben constar.
+    Require ($plan -match [regex]::Escape('d3fdc315833ad99c39323126157d16be3a5bb440ecbf814f311f5aeac727aedb') -and $plan -match 'versi.n ejecutada') 'El PLAN no documenta el hash de la versión de crear ejecutada en el PC (d3fdc315…)'
     Require ($plan -match 'descripci.n de m.s de 48 caracteres' -and $plan -match 'nombre o por SID') 'El PLAN no documenta los dos fallos al crear la cuenta'
+    Require ($plan -match 'riesgo residual' -and $plan -match 'regla de la herramienta') 'El PLAN no documenta el riesgo residual de la clave compartida con isaac'
+    Require ($plan -match '97 bytes') 'El PLAN no documenta el caso observado de administrators_authorized_keys'
     'PASS: crear/quitar-cuenta-qa.ps1 analizan sin errores en Windows PowerShell 5.1, son ASCII, la descripción cabe en 48 caracteres, la verificación de derechos acepta nombre y SID (y rechaza parecidos), las mutaciones fallan y el PLAN lleva los hashes; nada se ejecutó en el PC'
 }
 finally {

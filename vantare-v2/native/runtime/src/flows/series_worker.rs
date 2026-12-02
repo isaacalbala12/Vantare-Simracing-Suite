@@ -1328,6 +1328,17 @@ mod relaunch_mode_tests {
         // Un consumidor que no pidió crear sigue como antes.
         assert_eq!(relaunch_mode(false, 0, &absent), "--resume");
     }
+
+    /// #3021: no poder consultar el nombre no demuestra que esté libre.
+    #[test]
+    fn a_name_that_cannot_be_queried_is_resumed() {
+        // Un byte nulo falla sin depender de permisos. Un archivo usado como
+        // carpeta no sirve: Windows lo da como «no encontrado».
+        let unreadable = Path::new("grabacion .duckdb");
+        let error = std::fs::symlink_metadata(unreadable).expect_err("ruta imposible");
+        assert_ne!(error.kind(), std::io::ErrorKind::NotFound);
+        assert_eq!(relaunch_mode(true, 0, unreadable), "--resume");
+    }
 }
 
 #[cfg(all(test, windows))]

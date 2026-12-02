@@ -299,6 +299,8 @@ struct Script {
     before_ready: Option<BeforeReady>,
     health: Arc<StorageHealth>,
     previous: Vec<String>,
+    /// El último bloque confirmado que el pump da a cada relanzamiento.
+    confirmed: Vec<u64>,
     waits: Vec<Duration>,
     finish: Option<mpsc::Sender<Option<u64>>>,
     finish_on_replace: bool,
@@ -321,7 +323,8 @@ enum WaitAction {
 }
 
 impl PumpStorage<Input, FakeOutput> for Script {
-    fn replace(&mut self, pipe: &mut FakePipe, _confirmed: u64) -> io::Result<()> {
+    fn replace(&mut self, pipe: &mut FakePipe, confirmed: u64) -> io::Result<()> {
+        self.confirmed.push(confirmed);
         let process = Mutex::new(());
         let _guard = lock_for_relaunch(&process, &self.cancelled)?;
         let next = self
@@ -543,6 +546,8 @@ fn a_committed_append_without_ack_is_replayed_once_with_no_paging() {
         false,
     );
     assert!(run.result.unwrap().finished);
+    // #3021: con un ACK recibido, el relanzamiento sabe que hay un bloque.
+    assert_eq!(run.script.confirmed, [1]);
     assert_eq!(run.watermark, 2);
     assert_eq!(run.gap, Some(false));
     let replay: Vec<_> = run.commands[1].lines().collect();
@@ -567,6 +572,7 @@ fn there_are_three_attempts_and_only_sixty_seconds_of_good_writes_resets_them() 
     );
     assert_eq!(run.result.unwrap_err().kind(), io::ErrorKind::BrokenPipe);
     assert_eq!(run.commands.len(), 4);
+    assert_eq!(run.script.confirmed, [0; 3]);
     let delays = [250, 500, 1000].map(Duration::from_millis);
     assert_eq!(run.script.waits, delays);
     let start = Instant::now();

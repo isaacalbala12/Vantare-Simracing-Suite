@@ -221,7 +221,30 @@ function Get-TandaJsonText([string]$Path,[string]$Key){
  if(-not $m.Success){throw "QA_INTEGRIDAD: falta $Key en $([IO.Path]::GetFileName($Path))"}
  $m.Groups[1].Value
 }
-function Assert-TandaServerAnalysis([string]$Destination,$Cases,[string]$Python,[string]$Script){
+# Exes de overlay del KIT por motor, con el SHA-256 que el MANIFIESTO del kit declara (el servidor lo verifico al cargar el kit): contra
+# esto se coteja la imagen que el trabajador declaro haber medido; el trabajador no decide cual es la imagen buena.
+$script:TandaMotorImages=[ordered]@{gpui='vantare-overlays.exe';rune='vantare-overlays-rune.exe'}
+function Get-TandaExpectedImages($Manifest){
+ $images=@{}
+ foreach($motor in $script:TandaMotorImages.Keys){
+  $name=$script:TandaMotorImages[$motor]
+  $entry=@(@($Manifest['files'])|Where-Object {$_ -and [string]$_['path'] -ceq "bin/$name"})
+  if($entry.Count -eq 1 -and [string]$entry[0]['sha256'] -cmatch '\A[A-Fa-f0-9]{64}\z'){$images[$motor]=@{name=$name;sha256=([string]$entry[0]['sha256']).ToLowerInvariant()}}
+ }
+ $images
+}
+# La imagen medida (identidad validada por el controlador) tiene que SER el exe del motor de la ronda en el kit: nombre y SHA-256.
+# Ausente, distinta o de otro motor => la ronda es INVALIDA (QA_IMAGEN, fallo cerrado).
+function Assert-TandaMeasuredImage([string]$Id,$Case,$Identity,$ExpectedImages){
+ $motor=[string]$Case['motor']
+ if(-not $ExpectedImages -or -not $ExpectedImages.ContainsKey($motor)){throw "QA_IMAGEN: ${Id}: el manifiesto del kit no declara el exe del motor '$motor'"}
+ $expected=$ExpectedImages[$motor]
+ $declared=[string]$Identity['image_sha256']
+ if($declared -cnotmatch '\A[A-Fa-f0-9]{64}\z'){throw "QA_IMAGEN: ${Id}: la identidad medida no declara un image_sha256 válido"}
+ if([string]$Identity['image_name'] -cne $expected.name){throw "QA_IMAGEN: ${Id}: la imagen medida ($([string]$Identity['image_name'])) no es la del motor '$motor' ($($expected.name))"}
+ if($declared.ToLowerInvariant() -cne $expected.sha256){throw "QA_IMAGEN: ${Id}: la imagen medida no tiene el SHA-256 del exe del kit (motor '$motor')"}
+}
+function Assert-TandaServerAnalysis([string]$Destination,$Cases,[string]$Python,[string]$Script,$ExpectedImages){
  $fields='start_qpc','end_qpc','seconds','cpu_ms_s','cpu_one_core_percent','private_median_mib','private_max_mib','working_set_median_mib','working_set_max_mib','presents','presents_s'
  foreach($case in @($Cases)){
   $id=[string]$case['id']
@@ -235,6 +258,7 @@ function Assert-TandaServerAnalysis([string]$Destination,$Cases,[string]$Python,
   if([int]$controller['process_id'] -ne [int]$worker['process_id'] -or [Math]::Abs(($createdController-$createdWorker).TotalMilliseconds) -gt 1){
    throw "QA_INTEGRIDAD: $id midió un proceso distinto del que validó el controlador (PID/fecha de identidad.json)"
   }
+  Assert-TandaMeasuredImage $id $case $controller $ExpectedImages
   $anchor=[long]0
   if([string]$case['state'] -ceq 'replay'){
    $ready=Read-TandaJson (Join-Path $perf 'muestreo/CAPTURA-LISTA.json')

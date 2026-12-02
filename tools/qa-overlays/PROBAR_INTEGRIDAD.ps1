@@ -142,11 +142,13 @@ with (m / "procesos.csv").open("w", newline="", encoding="utf-8") as f:
   & $python -I -B $gen $perf $anchor;Require ($LASTEXITCODE -eq 0) 'No se generó el caso sintético'
   $identity=Join-Path $perf 'identidad.json'
   & $python -I -B "$PSScriptRoot/medidas.py" (Join-Path $perf 'muestreo') $identity (Join-Path $perf 'resultado.json') ([string]$anchor);Require ($LASTEXITCODE -eq 0) 'medidas.py falló en el caso sintético'
-  @{destination=$destination;perf=$perf;cases=@(@{id='ronda-a';state=$State})}
+  @{destination=$destination;perf=$perf;cases=@(@{id='ronda-a';state=$State;motor='gpui'})}
  }
+ # Exes del KIT por motor (lo que declara el manifiesto): la imagen medida del caso sintetico es la del motor gpui.
+ $images=@{gpui=@{name='vantare-overlays.exe';sha256=('a'*64)};rune=@{name='vantare-overlays-rune.exe';sha256=('b'*64)}}
  foreach($state in 'replay','waiting'){
   $f=New-AnalysisFixture "analisis-$state" $state
-  Assert-TandaServerAnalysis $f.destination $f.cases $python "$PSScriptRoot/medidas.py"
+  Assert-TandaServerAnalysis $f.destination $f.cases $python "$PSScriptRoot/medidas.py" $images
   Require (Test-Path -LiteralPath (Join-Path $f.perf 'resultado-servidor.json')) 'El servidor no dejó su recálculo'
  }
  $mutations=@(
@@ -162,9 +164,43 @@ with (m / "procesos.csv").open("w", newline="", encoding="utf-8") as f:
  foreach($case in $mutations){
   $f=New-AnalysisFixture ('analisis-m-'+[guid]::NewGuid().ToString('N').Substring(0,6)) 'replay'
   & $case.apply $f.perf
-  $caught='';try{Assert-TandaServerAnalysis $f.destination $f.cases $python "$PSScriptRoot/medidas.py"}catch{$caught=$_.Exception.Message}
+  $caught='';try{Assert-TandaServerAnalysis $f.destination $f.cases $python "$PSScriptRoot/medidas.py" $images}catch{$caught=$_.Exception.Message}
   Require ($caught -like "QA_INTEGRIDAD:*$($case.expect.TrimStart([char]42))") "El recálculo no rechazó como se esperaba ($($case.n)): [$caught]"
  }
+ # ===== La imagen medida es el exe del KIT (QA_IMAGEN): el trabajador no decide cual es la imagen buena =====
+ function Set-ControllerImage($Perf,[scriptblock]$Change){
+  $file=Join-Path $Perf 'root-info-controlador.json'
+  $data=Get-Content -LiteralPath $file -Raw|ConvertFrom-Json -AsHashtable
+  & $Change $data
+  [IO.File]::WriteAllText($file,(ConvertTo-Json -InputObject $data -Compress),(New-Object Text.UTF8Encoding $false))
+ }
+ $imageCases=@(
+  @{n='el hash coincide en mayusculas';change={param($d) $d.image_sha256=('A'*64)};images=$images;motor='gpui';ok=$true},
+  @{n='el hash coincide en minusculas';change={param($d)};images=$images;motor='gpui';ok=$true},
+  @{n='hash distinto';change={param($d) $d.image_sha256=('c'*64)};images=$images;motor='gpui';ok=$false},
+  @{n='hash ausente';change={param($d) $d.Remove('image_sha256')};images=$images;motor='gpui';ok=$false},
+  @{n='hash vacio';change={param($d) $d.image_sha256=''};images=$images;motor='gpui';ok=$false},
+  @{n='hash mal formado';change={param($d) $d.image_sha256='no-es-un-hash'};images=$images;motor='gpui';ok=$false},
+  @{n='motor equivocado: la ronda es rune y se midio el exe gpui';change={param($d)};images=$images;motor='rune';ok=$false},
+  @{n='nombre de imagen de otro motor con el hash del kit';change={param($d) $d.image_name='vantare-overlays-rune.exe'};images=$images;motor='gpui';ok=$false},
+  @{n='el manifiesto no declara el exe del motor';change={param($d)};images=@{rune=$images.rune};motor='gpui';ok=$false},
+  @{n='sin exes del manifiesto';change={param($d)};images=$null;motor='gpui';ok=$false},
+  @{n='el manifiesto declara un hash mal formado';change={param($d)};images=@{gpui=@{name='vantare-overlays.exe';sha256='zz'}};motor='gpui';ok=$false}
+ )
+ foreach($case in $imageCases){
+  $f=New-AnalysisFixture ('imagen-'+[guid]::NewGuid().ToString('N').Substring(0,6)) 'replay'
+  Set-ControllerImage $f.perf $case.change
+  $cases=@(@{id='ronda-a';state='replay';motor=$case.motor})
+  $caught='';try{Assert-TandaServerAnalysis $f.destination $cases $python "$PSScriptRoot/medidas.py" $case.images}catch{$caught=$_.Exception.Message}
+  if($case.ok){Require ($caught -eq '') "Se rechazo una imagen valida ($($case.n)): [$caught]"}
+  else{Require ($caught -like 'QA_IMAGEN:*') "No se rechazo con QA_IMAGEN ($($case.n)): [$caught]"}
+ }
+ # El manifiesto real del kit (files[] con bin/<exe>) da los hashes por motor; sin ellos no hay forma de validar.
+ $fakeManifest=@{files=@(@{path='bin/vantare-overlays.exe';sha256=('A'*64)},@{path='bin/vantare-overlays-rune.exe';sha256=('B'*64)},@{path='bin/otro.exe';sha256=('C'*64)})}
+ $expectedImages=Get-TandaExpectedImages $fakeManifest
+ Require ($expectedImages.gpui.sha256 -ceq ('a'*64) -and $expectedImages.rune.sha256 -ceq ('b'*64) -and $expectedImages.gpui.name -ceq 'vantare-overlays.exe') 'Get-TandaExpectedImages no lee los exes del manifiesto'
+ Require ((Get-TandaExpectedImages @{files=@(@{path='bin/vantare-overlays.exe';sha256='mal'})}).Count -eq 0) 'Un hash mal formado del manifiesto se acepto'
+ Require ((Get-TandaExpectedImages @{}).Count -eq 0) 'Un manifiesto sin ficheros dio imagenes esperadas'
  # Tope de tamaño del archivo de la evidencia (disco D: del servidor).
  $capSession=Join-Path $work 'tope';$null=New-Item -ItemType Directory -Path (Join-Path $capSession 'evidence'),(Join-Path $capSession 'diagnostico') -Force
  [IO.File]::WriteAllBytes((Join-Path $capSession 'evidence\grande.bin'),[byte[]]::new(4096))

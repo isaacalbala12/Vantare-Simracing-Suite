@@ -107,7 +107,7 @@ function Assert-TandaToolsSource {param($ToolsSha)}
 function Assert-TandaPython {param($Path,[switch]$SyntaxOnly)}
 function Assert-TandaWindow {param($From,$Until)}
 # Controlador elevado: lo lanza el servidor por SSH (sin tarea Highest); el ensayo anota su arranque y su cierre.
-function Assert-TandaServerAnalysis {param($Destination,$Cases,$Python,$Script) $script:trace.Add('analisis');if($script:behavior -eq 'analisis-falla'){throw 'QA_INTEGRIDAD: el resultado.json del trabajador no coincide con el recalculado (simulado)'}}
+function Assert-TandaServerAnalysis {param($Destination,$Cases,$Python,$Script,$ExpectedImages) $script:trace.Add('analisis');if($script:behavior -eq 'analisis-falla'){throw 'QA_INTEGRIDAD: el resultado.json del trabajador no coincide con el recalculado (simulado)'}}
 function Assert-TandaElevatedHashes {param($Destination,$Info,$Ids) $script:trace.Add('integridad');if($script:behavior -eq 'integridad-falla'){throw 'QA_INTEGRIDAD: CSV distinto del producido por el sampler elevado (simulado)'}}
 function Start-TandaServerController {param($Root,$Manifest,$Stamp) $script:trace.Add('controlador');@{process=[pscustomobject]@{HasExited=$false}}}
 function Stop-TandaServerController {param($Handle,$Remote,$Destination) $script:trace.Add('controlador-fin')}

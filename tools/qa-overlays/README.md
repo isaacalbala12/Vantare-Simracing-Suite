@@ -619,7 +619,7 @@ Reglas: (A) **lo elevado nunca crea, escribe ni borra nada bajo carpetas del tra
 `salida-elevada`. El ACK `copia-servidor.json` ya no existe: la huella de la copia verificada viaja como argumento
 `-CopiaVerificada` de la tarea de apagado que registra el servidor, y el trabajador la compara con su `evidence-hashes.json`.
 (B) Todo acceso elevado a esas carpetas pasa por `TandaFs.cs` (misma fuente en TANDA por SSH y en el controlador del sampler;
-MUESTREAR la usará en un PR aparte, hoy NO la usa; `PROBAR_CONTROLADOR.ps1` exige que la copia embebida sea idéntica): se abre UNA raíz
+MUESTREAR también, para bloquear la imagen del proceso medido con `Lock-RootImage`; `PROBAR_CONTROLADOR.ps1` exige que la copia embebida sea idéntica y `test_compilar_tipos.ps1`, en `pruebas-rune`, que lo sea la del muestreador): se abre UNA raíz
 de confianza (solo administradores) y cada componente se abre con `NtCreateFile` **relativa al handle anterior**, con `OBJ_DONT_REPARSE`
 + `FILE_OPEN_REPARSE_POINT` y sin `FILE_SHARE_DELETE`; no se vuelve a abrir nada por ruta absoluta. Un reparse point (también el de la
 carpeta ya fijada, convertida en sitio) hace fallar la apertura CERRADA; si el sistema no admite `OBJ_DONT_REPARSE` falla cerrado, sin
@@ -648,6 +648,15 @@ ilegible, sin `code`/`ready`, con un `code` que no es un entero o con un `ready`
 (el código remoto real en 5.1 contra un trabajador hostil, la limpieza completa con la ruta `C:/` real y sin `qa-core`, y que nada
 elevado cambie nada bajo `evidence/`) y `PROBAR_ENLACE_PEDIDO.ps1` (la carrera con el código real del controlador) lo prueban; fallan
 sobre el código anterior.
+
+Imagen medida (ISA-2365). La identidad que el controlador valida (`root-info-controlador.json`) incluye el `image_name` y el
+`image_sha256` que declara el trabajador; el servidor ya NO los acepta tal cual: `Assert-TandaMeasuredImage` (en
+`Assert-TandaServerAnalysis`) los coteja con el exe del motor de la ronda en el MANIFIESTO del kit (`bin/vantare-overlays.exe` para
+`gpui`, `bin/vantare-overlays-rune.exe` para `rune`, con el SHA-256 que el servidor verificó al cargar el kit). Un hash ausente, mal
+formado o distinto, el nombre de otro motor, o un manifiesto que no declara ese exe invalidan la ronda con `QA_IMAGEN` (fallo cerrado;
+mayúsculas y minúsculas del hash se tratan igual). El host se lanza con la ruta `Get-TandaHostImagePath` (separadores `\`, solo los dos
+exes del contrato), y `PROBAR_RUTA_HOST.ps1` lo comprueba con un proceso real. Esto cubre el cotejo con el manifiesto; que la imagen
+medida sea el fichero que el controlador bloqueó ANTES de que el trabajador lance nada es el rediseño pendiente (issue #2992).
 
 Riesgos residuales conocidos de la publicación (issues abiertos, ISA-2365):
 (a) `arbol` y `temp` (el árbol elevado verificado y su `TEMP`) cuelgan de `salida-elevada`, que el trabajador puede leer (no escribir);

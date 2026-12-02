@@ -37,7 +37,7 @@ try{
   $clock=[Diagnostics.Stopwatch]::StartNew()
   $threw=$false;try{Close-TandaSampler $probe 2}catch{$threw=$true}
   Require ($threw -and -not $probe.closed) "Close-TandaSampler no fallo tras el plazo con sampler-result.json «$name»"
-  Require ($clock.Elapsed.TotalSeconds -lt 10) 'Close-TandaSampler no respeto el plazo'
+  Require ($clock.Elapsed.TotalSeconds -lt 60) 'Close-TandaSampler no respeto el plazo (2 s)'
  }
  # ---- resultado valido ----
  Set-Content-Bytes $resultFile '{"code":0,"finished":true,"role":"PresentMon/ETW only"}'

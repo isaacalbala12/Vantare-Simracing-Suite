@@ -253,6 +253,11 @@ function Assert-TandaInputs([string]$Root,[switch]$DryValidation){
  }
  $manifest
 }
+# Plazo de las pruebas LOCALES del ensayo (sus propios scripts de regresion): el nominal vale en un servidor libre; el tope real es x4 para que una
+# carga ajena (otra compilacion, varias pasadas) no haga fallar el ensayo. Un cuelgue real sigue venciendo. No se usa en lo que corre en la cita.
+function Get-TandaTestTimeout([int]$Nominal){
+ 4*$Nominal
+}
 function Invoke-TandaProcess([string]$Image,[string[]]$Arguments,[string]$Log,[int]$Timeout=120,[switch]$WatchSession,[hashtable]$Environment=@{},[string]$InputText=$null,[switch]$NoLog){
  # ArgumentList conserva rutas con espacios sin construir código de shell.
  $info=[Diagnostics.ProcessStartInfo]::new($Image)
@@ -397,7 +402,7 @@ function Invoke-TandaGpuiDryRun([string]$Root,[string]$Output,[hashtable]$Manife
   $environment[$name]=Join-Path ([IO.Path]::GetFullPath($Output)) "gpui-data/$name"
   $null=New-Item -ItemType Directory -Path $environment[$name] -Force
  }
- $result=Invoke-TandaProcess $image.FullName @('--capture-batch',$batch) (Join-Path $Output 'guard-gpui') 30 -Environment $environment
+ $result=Invoke-TandaProcess $image.FullName @('--capture-batch',$batch) (Join-Path $Output 'guard-gpui') (Get-TandaTestTimeout 30) -Environment $environment
  if($result.code -ne 1 -or $result.stderr.Trim() -cne 'captura: GRAPHICS_DISABLED' -or
     (Test-Path -LiteralPath $png) -or (Test-Path -LiteralPath ([IO.Path]::ChangeExtension($png,'png.capture.json')))){
   throw 'GPUI_GUARD_FAILED: el lote debe devolver 1 / GRAPHICS_DISABLED antes de pintar; consultar guard-gpui.stderr.txt'
@@ -413,41 +418,41 @@ function Invoke-TandaDryRun([string]$Root,[string]$Output){
  if(Test-Path -LiteralPath $Output){throw 'La salida del ensayo debe ser nueva'}
  $null=New-Item -ItemType Directory -Path $Output
  $env:VANTARE_SIN_GRAFICOS='1'
- $guard=Invoke-TandaProcess (Join-Path $Root 'bin/vantare-overlays-rune.exe') @('--capture-scene') (Join-Path $Output 'guard') 20
+ $guard=Invoke-TandaProcess (Join-Path $Root 'bin/vantare-overlays-rune.exe') @('--capture-scene') (Join-Path $Output 'guard') (Get-TandaTestTimeout 20)
  if($guard.code -ne 6 -or $guard.stderr -notmatch '^GRAPHICS_DISABLED\b'){throw 'El binario no cumple el guard gráfico'}
  $gpuiGuard=Invoke-TandaGpuiDryRun $Root $Output $manifest
- $gpuiTest=Invoke-TandaProcess (Get-Process -Id $PID).Path @('-NoProfile','-File',(Join-Path $Root 'tools/qa-overlays/PROBAR_CAPTURA_GPUI.ps1')) (Join-Path $Output 'gpui-falso') 30
+ $gpuiTest=Invoke-TandaProcess (Get-Process -Id $PID).Path @('-NoProfile','-File',(Join-Path $Root 'tools/qa-overlays/PROBAR_CAPTURA_GPUI.ps1')) (Join-Path $Output 'gpui-falso') (Get-TandaTestTimeout 30)
  if($gpuiTest.code -ne 0){throw 'Las regresiones del ensayo GPUI fallaron'}
  if(-not $SoloVisual -and -not $qaKit){
-  $list=Invoke-TandaProcess (Join-Path $Root 'bin/lifecycle-rune-tests.exe') @('--list','--ignored') (Join-Path $Output 'lifecycle-list') 20
+  $list=Invoke-TandaProcess (Join-Path $Root 'bin/lifecycle-rune-tests.exe') @('--list','--ignored') (Join-Path $Output 'lifecycle-list') (Get-TandaTestTimeout 20)
   if($list.code -ne 0 -or @($list.stdout -split "`n"|Where-Object {$_ -match '^rune_[a-z_]+: test\s*$'}).Count -ne 4){throw 'No se enumeraron exactamente cuatro tests lifecycle, sin ejecutarlos'}
  }else{
-  $import=Invoke-TandaProcess (Get-Process -Id $PID).Path @('-NoProfile','-File',(Join-Path $Root 'tools/qa-overlays/PROBAR_IMPORTAR_TANDA.ps1')) (Join-Path $Output 'importacion-falsa') 60
+  $import=Invoke-TandaProcess (Get-Process -Id $PID).Path @('-NoProfile','-File',(Join-Path $Root 'tools/qa-overlays/PROBAR_IMPORTAR_TANDA.ps1')) (Join-Path $Output 'importacion-falsa') (Get-TandaTestTimeout 60)
   if($import.code -ne 0){throw 'Las regresiones del importador de CI fallaron'}
  }
- $fake=Invoke-TandaProcess (Get-Process -Id $PID).Path @('-NoProfile','-File',(Join-Path $Root 'tools/qa-overlays/PROBAR_TANDA.ps1')) (Join-Path $Output 'controlador-falso') 90
+ $fake=Invoke-TandaProcess (Get-Process -Id $PID).Path @('-NoProfile','-File',(Join-Path $Root 'tools/qa-overlays/PROBAR_TANDA.ps1')) (Join-Path $Output 'controlador-falso') (Get-TandaTestTimeout 90)
  if($fake.code -ne 0){throw 'El ensayo del controlador falso falló'}
- $round=Invoke-TandaProcess (Get-Process -Id $PID).Path @('-NoProfile','-File',(Join-Path $Root 'tools/qa-overlays/PROBAR_RONDA.ps1')) (Join-Path $Output 'ronda-falsa') 30
+ $round=Invoke-TandaProcess (Get-Process -Id $PID).Path @('-NoProfile','-File',(Join-Path $Root 'tools/qa-overlays/PROBAR_RONDA.ps1')) (Join-Path $Output 'ronda-falsa') (Get-TandaTestTimeout 30)
  if($round.code -ne 0){throw 'El ensayo de la ronda real con procesos falsos falló'}
  if($qaKit -and $manifest['measurement_preset'] -ceq 'cita-48'){
   $transportTests=Join-Path $Root 'tools/qa-overlays/PROBAR_AUTORIZACION_MEDICION.ps1'
-  $transport=Invoke-TandaProcess (Get-Process -Id $PID).Path @('-NoProfile','-NonInteractive','-File',$transportTests) (Join-Path $Output 'pc-medicion-simulado') 120
+  $transport=Invoke-TandaProcess (Get-Process -Id $PID).Path @('-NoProfile','-NonInteractive','-File',$transportTests) (Join-Path $Output 'pc-medicion-simulado') (Get-TandaTestTimeout 120)
   if($transport.code -ne 0){throw 'El ensayo de la coordinación de medición con PC simulado falló'}
  }
- $security=Invoke-TandaProcess (Get-Process -Id $PID).Path @('-NoProfile','-File',(Join-Path $Root 'tools/qa-overlays/PROBAR_SEGURIDAD.ps1')) (Join-Path $Output 'seguridad-falsa') 60
+ $security=Invoke-TandaProcess (Get-Process -Id $PID).Path @('-NoProfile','-File',(Join-Path $Root 'tools/qa-overlays/PROBAR_SEGURIDAD.ps1')) (Join-Path $Output 'seguridad-falsa') (Get-TandaTestTimeout 60)
  if($security.code -ne 0){throw 'Regresiones de seguridad fallaron'}
- $integrityTests=Invoke-TandaProcess (Get-Process -Id $PID).Path @('-NoProfile','-File',(Join-Path $Root 'tools/qa-overlays/PROBAR_INTEGRIDAD.ps1')) (Join-Path $Output 'integridad-falsa') 240
+ $integrityTests=Invoke-TandaProcess (Get-Process -Id $PID).Path @('-NoProfile','-File',(Join-Path $Root 'tools/qa-overlays/PROBAR_INTEGRIDAD.ps1')) (Join-Path $Output 'integridad-falsa') (Get-TandaTestTimeout 240)
  if($integrityTests.code -ne 0){throw 'Regresiones de la integridad de resultados fallaron'}
- $sshTests=Invoke-TandaProcess (Get-Process -Id $PID).Path @('-NoProfile','-File',(Join-Path $Root 'tools/qa-overlays/PROBAR_SSH.ps1')) (Join-Path $Output 'ssh-falso') 180
+ $sshTests=Invoke-TandaProcess (Get-Process -Id $PID).Path @('-NoProfile','-File',(Join-Path $Root 'tools/qa-overlays/PROBAR_SSH.ps1')) (Join-Path $Output 'ssh-falso') (Get-TandaTestTimeout 180)
  if($sshTests.code -ne 0){throw 'Regresiones del arranque verificado de SSH fallaron'}
- $controllerTests=Invoke-TandaProcess (Get-Process -Id $PID).Path @('-NoProfile','-File',(Join-Path $Root 'tools/qa-overlays/PROBAR_CONTROLADOR.ps1')) (Join-Path $Output 'controlador-falso') 420
+ $controllerTests=Invoke-TandaProcess (Get-Process -Id $PID).Path @('-NoProfile','-File',(Join-Path $Root 'tools/qa-overlays/PROBAR_CONTROLADOR.ps1')) (Join-Path $Output 'controlador-falso') (Get-TandaTestTimeout 420)
  if($controllerTests.code -ne 0){throw 'Regresiones del controlador elevado del sampler fallaron'}
- $layoutTests=Invoke-TandaProcess (Get-Process -Id $PID).Path @('-NoProfile','-File',(Join-Path $Root 'tools/qa-overlays/PROBAR_DISPOSICION.ps1')) (Join-Path $Output 'disposicion-falsa') 240
+ $layoutTests=Invoke-TandaProcess (Get-Process -Id $PID).Path @('-NoProfile','-File',(Join-Path $Root 'tools/qa-overlays/PROBAR_DISPOSICION.ps1')) (Join-Path $Output 'disposicion-falsa') (Get-TandaTestTimeout 240)
  if($layoutTests.code -ne 0){throw 'Regresiones de la disposición por SID fallaron'}
  $credentialTests=Join-Path $Root 'tools/qa-overlays/PROBAR_CREDENCIAL_TANDA.ps1'
- $credential=Invoke-TandaProcess (Get-Process -Id $PID).Path @('-NoProfile','-File',$credentialTests) (Join-Path $Output 'credencial-falsa') 60
+ $credential=Invoke-TandaProcess (Get-Process -Id $PID).Path @('-NoProfile','-File',$credentialTests) (Join-Path $Output 'credencial-falsa') (Get-TandaTestTimeout 60)
  if($credential.code -ne 0){throw 'Ensayo de credencial QA falló'}
- $csv=Invoke-TandaPython @('-m','unittest','discover','-s',(Join-Path $Root 'tools/qa-overlays'),'-p','test_*.py') (Join-Path $Output 'csv-falsos') 180
+ $csv=Invoke-TandaPython @('-m','unittest','discover','-s',(Join-Path $Root 'tools/qa-overlays'),'-p','test_*.py') (Join-Path $Output 'csv-falsos') (Get-TandaTestTimeout 180)
  if($csv.code -ne 0){throw 'Las regresiones de CSV falsos fallaron'}
  $result=@{source_sha=$manifest.source_sha;production_rights_configured=$manifest.production_rights_configured;guard_code=6;guard_token='GRAPHICS_DISABLED';input_hashes='PASS';captures=$manifest.captures.Count;measurements=$manifest.measurements.Count;gpu_executed=$false;shutdown_executed=$false;utc=[DateTime]::UtcNow.ToString('o')}
  $result.gpui_guard_code=$gpuiGuard.code

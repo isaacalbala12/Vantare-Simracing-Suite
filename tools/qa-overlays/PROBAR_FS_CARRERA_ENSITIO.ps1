@@ -1,7 +1,9 @@
 # Carrera EN SITIO (ISA-2365, revision Opus): el trabajador convierte la carpeta YA FIJADA (vacia) en junction, sin renombrarla ni
 # borrarla, hacia otra con un fichero del mismo nombre. Solo usa OpenDirectory/ReadText/Exists/CountEntries (existen en cualquier
 # version de TandaFs.cs), de modo que sobre un TandaFs anterior (que reabre por nombre) FALLA POR LA FUGA y no por la API.
-param([string]$Source="$PSScriptRoot/TandaFs.cs",[int]$RaceSeconds=6)
+# La carrera dura al menos $RaceSeconds s y hasta lograr un minimo de vueltas y de conversiones a junction, con un tope generoso ($MaxSeconds s):
+# no depende de lo ocupado que este el servidor. Solo si agota el tope sin llegar al minimo, el ensayo es INSUFICIENTE.
+param([string]$Source="$PSScriptRoot/TandaFs.cs",[int]$RaceSeconds=6,[int]$MaxSeconds=300)
 $ErrorActionPreference='Stop'
 function Require([bool]$Condition,[string]$Message){if(-not $Condition){throw "FALLO: $Message"}}
 Add-Type -TypeDefinition ([IO.File]::ReadAllText($Source))
@@ -63,9 +65,9 @@ try{
    [Threading.Thread]::SpinWait(4000)
   }}).AddArgument($inplace).AddArgument($victim).AddArgument($stop2)
  $handle2=$flip2.BeginInvoke()
- $reads=0;$blocked=0;$leaks=0;$unexpected=0;$until=[DateTime]::UtcNow.AddSeconds($RaceSeconds)
+ $reads=0;$blocked=0;$leaks=0;$unexpected=0;$clock=[Diagnostics.Stopwatch]::StartNew()
  try{
-  while([DateTime]::UtcNow -lt $until){
+  while($clock.Elapsed.TotalSeconds -lt $MaxSeconds -and ($clock.Elapsed.TotalSeconds -lt $RaceSeconds -or ($reads+$blocked) -le 50 -or $stop2.Set -le 20)){
    try{
     $text=[TandaFs]::ReadText($pinInplace,'a.json',100)
     if($null -ne $text){$leaks++}
@@ -79,12 +81,13 @@ try{
    }
   }
  }finally{$stop2.Stop=$true;$null=$flip2.EndInvoke($handle2);$pinInplace.Dispose()}
- Require ($stop2.Set -gt 20) "La prueba no logro convertir la carpeta en junction ($($stop2.Set) veces): no prueba nada"
  Require ($leaks -eq 0) "Tras fijar la carpeta, una apertura siguio el junction puesto en sitio ($leaks veces)"
- Require (($reads+$blocked) -gt 50 -and $unexpected -eq 0) "Lecturas en la carrera 2: $reads, cerradas por reparse: $blocked, errores inesperados: $unexpected"
+ Require ($unexpected -eq 0) "Lecturas en la carrera 2: $reads, cerradas por reparse: $blocked, errores inesperados: $unexpected"
+ Require ($stop2.Set -gt 20) "ENSAYO_INSUFICIENTE: la prueba no logro convertir la carpeta en junction ($($stop2.Set) veces en $([math]::Round($clock.Elapsed.TotalSeconds,1)) s): no prueba nada"
+ Require (($reads+$blocked) -gt 50) "ENSAYO_INSUFICIENTE: lecturas en la carrera 2: $reads, cerradas por reparse: $blocked en $([math]::Round($clock.Elapsed.TotalSeconds,1)) s"
  Require (@(Get-ChildItem -LiteralPath $victim -Force).Count -eq 1) 'Aparecio algo en el destino del junction'
 
- "PASS: [$($PSVersionTable.PSVersion)] carpeta fijada convertida EN SITIO en junction: 0 fugas ($reads lecturas, $blocked cerradas por reparse)"
+ "PASS: [$($PSVersionTable.PSVersion)] carpeta fijada convertida EN SITIO en junction: 0 fugas ($reads lecturas, $blocked cerradas por reparse, $($stop2.Set) conversiones en $([math]::Round($clock.Elapsed.TotalSeconds,1)) s)"
 }finally{
  foreach($path in Get-ChildItem -LiteralPath $work -Recurse -Force -Attributes ReparsePoint -ErrorAction SilentlyContinue){try{$path.Delete()}catch{}}
  Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue

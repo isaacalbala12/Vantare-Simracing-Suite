@@ -378,9 +378,9 @@ impl Store {
         if self.finished {
             return Err("grabación ya finalizada; usar una DB nueva".into());
         }
-        // Antes de tocar nada: confirmar el salto dejaría un hueco silencioso
-        // y la grabación podría salir completa.
-        if chunk.index - self.watermark > 1 && !lap_cache::valid_loss(self.watermark, chunk) {
+        // Antes de tocar nada: confirmar una pérdida mal declarada dejaría un
+        // hueco silencioso (#2949) o una grabación que Análisis no lee (#3010).
+        if !lap_cache::valid_loss(self.watermark, chunk) {
             return Err(IncoherentGap {
                 watermark: self.watermark,
                 index: chunk.index,
@@ -397,10 +397,7 @@ impl Store {
         let tx = self.connection.transaction()?;
         // Mismas dos sentencias por chunk; reutilizar el plan del binding,
         // sin volver a preparar SQL en cada entrega (fuera de adquisición).
-        let mut saved = self
-            .lap_state
-            .clone()
-            .filter(|_| lap_cache::valid_loss(self.watermark, chunk));
+        let mut saved = self.lap_state.clone();
         if let Some(state) = saved.as_mut() {
             let hash: u64 = tx
                 .prepare_cached(

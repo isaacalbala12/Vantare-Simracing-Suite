@@ -57,8 +57,8 @@ pub fn offer_repair() -> io::Result<()> {
     Ok(())
 }
 
-/// #2873: la instancia anterior no terminó de cerrarse a tiempo. COPY NUEVO,
-/// pendiente de aprobación de la raíz.
+/// #2873: la instancia anterior no terminó de cerrarse a tiempo. Texto
+/// aprobado por la raíz.
 pub fn previous_still_closing() -> io::Result<()> {
     let title = wide("Vantare");
     let message = wide(

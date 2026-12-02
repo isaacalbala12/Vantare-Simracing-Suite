@@ -1,5 +1,5 @@
-//! #2949 · Un salto de índice solo se confirma si `lost_before` declara
-//! exactamente los bloques que faltan: nunca queda un hueco silencioso.
+//! #2949, #3010 · Un bloque nuevo solo se confirma si `lost_before` declara
+//! exactamente los bloques que faltan (ninguno si es consecutivo).
 
 use super::*;
 
@@ -68,4 +68,14 @@ fn declared_jumps_and_identical_retries_survive_a_resume() {
     rejected(&mut store, &declaring(8, 0));
     assert_eq!(store.append(&declaring(7, 0), None).unwrap(), 7);
     assert_eq!(stored(&store), [3, 6, 7]);
+}
+
+#[test]
+fn a_consecutive_block_that_declares_a_loss_is_never_stored() {
+    let db = Database::new();
+    let mut store = Store::open(&db.0, false).unwrap();
+    assert_eq!(store.append(&declaring(1, 0), None).unwrap(), 1);
+    rejected(&mut store, &declaring(2, 1));
+    assert_eq!(stored(&store), [1]);
+    assert_eq!(store.append(&declaring(2, 0), None).unwrap(), 2);
 }

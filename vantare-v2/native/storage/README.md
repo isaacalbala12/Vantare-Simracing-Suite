@@ -63,9 +63,9 @@ Protocolo local UTF-8, array JSON por línea, entrada acotada a 32 KiB+128:
 
 - Arranque devuelve `["ready", watermark, finished, attempted]`.
 - `["append", SeriesChunk-v1]` o `["append", SeriesChunk-v1, motivo]` devuelve
-  `["ack", watermark]` tras COMMIT. Un índice mayor que `watermark + 1` solo
-  entra si `lost_before` declara exactamente los bloques saltados; si no, el
-  proceso termina sin ACK y lo confirmado queda como estaba (#2949).
+  `["ack", watermark]` tras COMMIT. Un bloque nuevo solo entra si `lost_before`
+  declara exactamente los bloques saltados (0 si es consecutivo); si no, el
+  proceso termina sin ACK y lo confirmado queda como estaba (#2949, #3010).
 - `["status"]` devuelve `["status", watermark, finished, attempted]`.
 - `["page", after_index, limit]` devuelve `["page", [SeriesChunk-v1...]]`.
   `limit` entre 1 y 16; cursor por índice, orden creciente. Sin filtros SQL

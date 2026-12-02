@@ -238,47 +238,10 @@ impl Store {
         })
     }
 
-    /// Relee y valida toda la serie guardada. Una consulta de rango por
-    /// ventana de `RESUME_WINDOW` índices sobre la clave primaria: sin
-    /// `ORDER BY ... LIMIT` por cada 16 bloques, que dominaba el tiempo (#2948).
-    /// Cada bloque se decodifica, se comprueba contra su `idx` y se analiza en
-    /// el mismo orden y en las mismas tandas de 16 que la lectura por páginas.
     fn scan_by_windows(&mut self) -> Result<()> {
-        let mut statement = self.connection.prepare("SELECT idx, CASE WHEN octet_length(payload) <= 32768 THEN payload ELSE NULL END FROM series_chunks WHERE idx > ? AND idx <= ? ORDER BY idx")?;
-        let mut batch = Vec::with_capacity(MAX_PAGE_CHUNKS);
-        let mut after = 0_u64;
-        while after < self.watermark {
-            let until = after.saturating_add(RESUME_WINDOW);
-            let mut found = false;
-            let rows = statement.query_map(params![after, until], |row| {
-                Ok((row.get::<_, u64>(0)?, row.get::<_, Vec<u8>>(1)?))
-            })?;
-            for row in rows {
-                let (index, payload) = row?;
-                let chunk = SeriesChunk::from_bytes(&payload)?;
-                if chunk.index != index {
-                    return Err("índice/payload inconsistente".into());
-                }
-                found = true;
-                batch.push(chunk);
-                if batch.len() == MAX_PAGE_CHUNKS {
-                    absorb(&mut self.analysis, &mut self.lost, &mut batch)?;
-                }
-            }
-            after = if found {
-                until
-            } else {
-                // Hueco largo de índices: saltar al siguiente bloque guardado
-                // en vez de recorrer ventanas vacías.
-                let next: Option<u64> = self.connection.query_row(
-                    "SELECT min(idx) FROM series_chunks WHERE idx > ?",
-                    [until],
-                    |row| row.get(0),
-                )?;
-                next.map_or(self.watermark, |index| index - 1)
-            };
-        }
-        absorb(&mut self.analysis, &mut self.lost, &mut batch)
+        scan_windows(&self.connection, self.watermark, |batch| {
+            absorb(&mut self.analysis, &mut self.lost, batch)
+        })
     }
 
     /// Lectura por páginas de 16 anterior a #2948, conservada como oráculo
@@ -354,10 +317,7 @@ impl Store {
         let mut chunks = Vec::with_capacity(limit);
         for row in rows {
             let (index, payload) = row?;
-            let chunk = SeriesChunk::from_bytes(&payload)?;
-            if chunk.index != index {
-                return Err("índice/payload inconsistente".into());
-            }
+            let chunk = decode_chunk(index, &payload)?;
             chunks.push(chunk);
         }
         Ok(chunks)
@@ -446,14 +406,65 @@ impl Store {
     }
 }
 
-/// Analiza una tanda ya decodificada y la vacía.
-fn absorb(
-    analysis: &mut SeriesAnalysis,
-    lost: &mut u64,
-    batch: &mut Vec<SeriesChunk>,
+/// Lee rangos sobre la clave primaria y entrega las mismas tandas decodificadas
+/// que la lectura por páginas de 16. Los rangos pueden atravesar huecos.
+fn scan_windows(
+    connection: &Connection,
+    watermark: u64,
+    mut consume: impl FnMut(&[SeriesChunk]) -> Result<()>,
 ) -> Result<()> {
-    for chunk in batch.drain(..) {
-        analysis.consume(&chunk)?;
+    let mut statement = connection.prepare("SELECT idx, CASE WHEN octet_length(payload) <= 32768 THEN payload ELSE NULL END FROM series_chunks WHERE idx > ? AND idx <= ? ORDER BY idx")?;
+    let mut batch = Vec::with_capacity(MAX_PAGE_CHUNKS);
+    let mut after = 0_u64;
+    while after < watermark {
+        let until = after.saturating_add(RESUME_WINDOW);
+        let mut found = false;
+        let rows = statement.query_map(params![after, until], |row| {
+            Ok((row.get::<_, u64>(0)?, row.get::<_, Vec<u8>>(1)?))
+        })?;
+        for row in rows {
+            let (index, payload) = row?;
+            let chunk = decode_chunk(index, &payload)?;
+            found = true;
+            batch.push(chunk);
+            if batch.len() == MAX_PAGE_CHUNKS {
+                consume(&batch)?;
+                batch.clear();
+            }
+        }
+        after = if found {
+            until
+        } else {
+            // Hueco largo de índices: saltar al siguiente bloque guardado
+            // en vez de recorrer ventanas vacías.
+            let next: Option<u64> = connection.query_row(
+                "SELECT min(idx) FROM series_chunks WHERE idx > ?",
+                [until],
+                |row| row.get(0),
+            )?;
+            next.map_or(watermark, |index| index - 1)
+        };
+    }
+    if !batch.is_empty() {
+        consume(&batch)?;
+    }
+    Ok(())
+}
+
+fn decode_chunk(index: u64, payload: &[u8]) -> Result<SeriesChunk> {
+    #[cfg(test)]
+    tests::decoding(index);
+    let chunk = SeriesChunk::from_bytes(payload)?;
+    if chunk.index != index {
+        return Err("índice/payload inconsistente".into());
+    }
+    Ok(chunk)
+}
+
+/// Analiza una tanda ya decodificada.
+fn absorb(analysis: &mut SeriesAnalysis, lost: &mut u64, batch: &[SeriesChunk]) -> Result<()> {
+    for chunk in batch {
+        analysis.consume(chunk)?;
         #[cfg(test)]
         tests::consumed(chunk.index);
         *lost = lost.saturating_add(chunk.lost_before);

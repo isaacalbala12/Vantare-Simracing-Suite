@@ -2,7 +2,9 @@
 use serde_json::{Value, json};
 use vantare_runtime::flows::{ANALYSIS_VERSION, LapSummary, SignalSummary};
 
-use super::{MAX_PAGE_CHUNKS, Result, SeriesAnalysis, Store};
+#[cfg(test)]
+use super::MAX_PAGE_CHUNKS;
+use super::{Result, SeriesAnalysis, SeriesChunk, Store, scan_windows};
 
 pub(super) fn open_error(error: &(dyn std::error::Error + Send + Sync + 'static)) -> Value {
     // DuckDB no expone un código específico de lock; conserva su diagnóstico.
@@ -46,52 +48,83 @@ fn lap(summary: &LapSummary) -> Value {
 }
 
 pub(super) fn summaries(store: &Store) -> Result<Value> {
-    // Una activa + 255 recientes; truncamiento visible, no catálogo inventado.
-    let mut analysis = SeriesAnalysis::new(255)?;
+    let mut summary = Summary::new()?;
+    scan_windows(&store.connection, store.watermark, |chunks| {
+        summary.consume(chunks)
+    })?;
+    Ok(summary.finish(store))
+}
+
+#[cfg(test)]
+pub(super) fn summaries_by_pages(store: &Store) -> Result<Value> {
+    let mut summary = Summary::new()?;
     let mut after = 0;
-    let mut total = 0_u64;
-    // #2883: bloques que el Core descartó (cola llena) antes de uno guardado.
-    // La cola final descartada no está aquí: es `attempted − watermark`.
-    let mut lost = 0_u64;
     loop {
         let chunks = store.page(after, MAX_PAGE_CHUNKS)?;
-        if chunks.is_empty() {
-            break;
-        }
+        let Some(last) = chunks.last() else {
+            return Ok(summary.finish(store));
+        };
+        summary.consume(&chunks)?;
+        after = last.index;
+    }
+}
+
+struct Summary {
+    analysis: SeriesAnalysis,
+    total: u64,
+    lost: u64,
+}
+
+impl Summary {
+    fn new() -> Result<Self> {
+        Ok(Self {
+            // Una activa + 255 recientes.
+            analysis: SeriesAnalysis::new(255)?,
+            total: 0,
+            lost: 0,
+        })
+    }
+
+    fn consume(&mut self, chunks: &[SeriesChunk]) -> Result<()> {
         for chunk in chunks {
-            lost = lost.saturating_add(chunk.lost_before);
-            analysis.consume(&chunk)?;
-            if analysis
+            // La cola final descartada se calcula fuera de aquí: attempted − watermark.
+            self.lost = self.lost.saturating_add(chunk.lost_before);
+            self.analysis.consume(chunk)?;
+            #[cfg(test)]
+            super::tests::consumed(chunk.index);
+            if self
+                .analysis
                 .find_lap((&chunk.block).into())
                 .is_some_and(|summary| summary.first_chunk == chunk.index)
             {
-                total += 1;
+                self.total += 1;
             }
-            after = chunk.index;
         }
+        Ok(())
     }
-    let mut laps: Vec<_> = analysis.recent().iter().collect();
-    laps.extend(analysis.active());
-    laps.sort_by_key(|summary| summary.first_chunk);
-    let values: Vec<_> = laps
-        .iter()
-        .enumerate()
-        .map(|(index, summary)| {
-            let mut value = lap(summary);
-            value["next_chunk"] = json!(laps.get(index + 1).map(|next| next.first_chunk));
-            value
-        })
-        .collect();
-    // #2916: el motivo anotado, o null si no hay (nada perdido o base anterior).
-    let cause = store.cause.map(vantare_runtime::flows::LossCause::name);
-    Ok(json!([
-        "summaries",
-        ANALYSIS_VERSION,
-        total,
-        values,
-        lost,
-        cause
-    ]))
+
+    fn finish(self, store: &Store) -> Value {
+        let Self {
+            analysis,
+            total,
+            lost,
+        } = self;
+        let mut laps: Vec<_> = analysis.recent().iter().collect();
+        laps.extend(analysis.active());
+        laps.sort_by_key(|summary| summary.first_chunk);
+        let values: Vec<_> = laps
+            .iter()
+            .enumerate()
+            .map(|(index, summary)| {
+                let mut value = lap(summary);
+                value["next_chunk"] = json!(laps.get(index + 1).map(|next| next.first_chunk));
+                value
+            })
+            .collect();
+        // #2916: el motivo anotado, o null si no hay (nada perdido o base anterior).
+        let cause = store.cause.map(vantare_runtime::flows::LossCause::name);
+        json!(["summaries", ANALYSIS_VERSION, total, values, lost, cause])
+    }
 }
 
 pub(super) fn page(store: &Store, after: u64, limit: usize) -> Result<Value> {

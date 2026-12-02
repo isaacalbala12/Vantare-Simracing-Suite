@@ -437,6 +437,35 @@ credenciales, huellas ni variables. Los fallos anteriores (sesión,
 ventana o destino ya existente) solo aparecen en la salida del
 coordinador.
 
+Dos usuarios distintos (ISA-2365). `-UsuarioSsh` (solo `vantare-qa`) es la
+cuenta administradora local, solo SSH, con la que el servidor entra en el PC:
+SSH, scp y el preflight usan `vantare-qa@100.83.142.118`. `-Usuario` (defecto
+`isaac`) sigue siendo el usuario de la sesión interactiva, el que comprueba el
+preflight (consola y `explorer.exe`, sesión única) y el principal de la tarea
+Limited del trabajador. Cualquier otro destino se rechaza antes del primer SSH.
+**`-UsuarioSsh isaac` está prohibido** para todo lo que ejecuta el servidor
+(preflight, disposición, controlador y medición): con `isaac` por SSH volverían
+el AutoRun de `cmd` de su HKCU (sshd usa `cmd /c` sin `/d`), las variables
+`COMPlus_*` y los módulos de `Documents`. `isaac@` queda solo como acceso manual
+de respaldo de la raíz. La cuenta la crea la raíz en el PC (administradora
+local, sin inicio de sesión interactivo, solo la clave del servidor); sin ella,
+el kit no puede lanzarse.
+
+Qué defiende y qué no (leer antes de fiarse). `isaac` es administrador con UAC
+en el nivel por defecto: **no es una frontera de seguridad**. Un proceso de
+integridad media de `isaac` puede elevarse (auto-elevación de ciertos binarios
+de Windows, o aceptando un aviso) y entonces escribir donde escribe un
+administrador, incluida la clave de `vantare-qa` si la ve. Todo lo de esta
+herramienta (carpetas solo de administradores, hashes, cuenta separada,
+controlador verificado) es **defensa en profundidad frente a un proceso medio
+de `isaac` o frente a un error**, no frente a un atacante que ya controle la
+sesión de `isaac` con elevación. Riesgos que asume la cuenta dedicada: una
+cuenta administradora persistente mientras exista (se acota con denegación de
+inicio de sesión interactivo y remoto, contraseña inutilizable, clave solo del
+servidor con `from=`, oculta y script de retirada) y que la clave del servidor
+sea la misma que ya entra como `isaac` (con `AllowUsers`/`DenyUsers` o quitando
+la clave de `isaac` en `administrators_authorized_keys`, decisión de Isaac).
+
 Para una cita limitada a paridad visual y ciclo de vida, usar el workflow
 `QA kit artifacts` de nightly. La rama `qa-kit/<sha8>` debe apuntar al SHA ya
 integrado. Con el ID del run push exitoso, importar con `COMPILAR_TANDA.ps1
@@ -564,7 +593,7 @@ canal seguro (nunca en el repositorio) y acceso SSH real al PC con su
 huella ya verificada. La comprobación es de solo lectura.
 
 1. Preparar un script temporal que ejecute una única consulta inocua
-   `ssh.exe -o BatchMode=yes -o ConnectTimeout=15 -o StrictHostKeyChecking=yes isaac@100.83.142.118 "exit 0"`.
+   `ssh.exe -o BatchMode=yes -o ConnectTimeout=15 -o StrictHostKeyChecking=yes vantare-qa@100.83.142.118 "exit 0"`.
    Fijar la ruta absoluta local de ssh.exe. Guardar stderr y el código local
    en un log, devolver ese código y usar el known_hosts del mismo usuario.
    La consulta es de solo lectura y no abre ventanas en el PC. Declarar

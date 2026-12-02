@@ -6,7 +6,8 @@ param(
  [string]$Kit=$PSScriptRoot,
  [string]$PythonExe='',
  [string]$SamplerTaskPrefix='',
- [string]$Pc='isaac@100.83.142.118',
+ [string]$Pc='',
+ [ValidateSet('vantare-qa')][string]$UsuarioSsh='vantare-qa',
  [string]$Usuario='isaac',
  [int]$Sesion=-1,
  [string]$NoAntesUtc='',
@@ -38,6 +39,10 @@ Set-StrictMode -Version Latest
 # Errores en texto plano, sin ANSI ni CLIXML, aunque el padre redirija stderr (aborto del 29-nov sin motivo legible).
 $ErrorView='NormalView'
 if($PSStyle){$PSStyle.OutputRendering='PlainText'}
+# SSH/scp entran con la cuenta administradora dedicada (-UsuarioSsh, solo SSH). isaac NO es destino SSH de TANDA: su HKCU/perfil lo escribe un proceso medio. -Usuario es OTRA
+# cosa: el usuario de la sesión interactiva del PC y el principal Limited del trabajador.
+$script:TandaPcHost='100.83.142.118'
+if(-not $Pc){$Pc="$UsuarioSsh@$script:TandaPcHost"}
 . (Join-Path $PSScriptRoot 'SEGURIDAD_TANDA.ps1')
 . (Join-Path $PSScriptRoot 'LICENCIA_TANDA.ps1')
 
@@ -999,7 +1004,7 @@ function Invoke-TandaServer([string]$Root,[hashtable]$Measurement){
  if(-not $SoloVisual -and -not $Measurement){Assert-TandaMachineRegistry}
  Assert-TandaPython $PythonExe -SyntaxOnly
  $manifest=Assert-TandaInputs $Root
- if($Pc -notmatch '^isaac@100\.83\.142\.118$' -or $Usuario -ne 'isaac'){throw 'Destino/usuario fuera de autorización'}
+ if($UsuarioSsh -cne 'vantare-qa' -or $Pc -cne "vantare-qa@$script:TandaPcHost" -or $Usuario -cne 'isaac'){throw 'Destino/usuario fuera de autorización'}
  $sessionInfo=Invoke-TandaSsh $Pc '$ErrorActionPreference="Stop";$u=(Get-CimInstance Win32_ComputerSystem).UserName;$e=@(Get-Process explorer -ErrorAction SilentlyContinue|Select-Object -ExpandProperty SessionId -Unique);@{user=$u;sessions=$e}|ConvertTo-Json -Compress'|ConvertFrom-Json -AsHashtable
  if(-not $sessionInfo.user -or ($sessionInfo.user -split '\\')[-1] -ine $Usuario -or $sessionInfo.sessions.Count -ne 1){throw 'Sin sesión única legítima: abortar sin copiar/lanzar/apagar'}
  $script:Sesion=[int]$sessionInfo.sessions[0]
@@ -1010,7 +1015,7 @@ function Invoke-TandaServer([string]$Root,[hashtable]$Measurement){
  $null=Invoke-TandaSsh $Pc "`$ErrorActionPreference='Stop';`$qa=Get-Item -LiteralPath 'C:/VantareQA' -Force;if(-not `$qa.PSIsContainer -or (`$qa.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Raíz QA no verificable'};if(Test-Path -LiteralPath '$remote'){throw 'Ruta ya existe'};New-Item -ItemType Directory '$remote'|Out-Null"
  $task="Vantare-tanda-$stamp"
  $start=$NoAntesUtc;$end=$LimiteUtc
- $action="-NoProfile -WindowStyle Hidden -File $remote/kit/TANDA.ps1 -Modo Trabajador -Kit $remote/kit -Salida $remote/evidence -Sesion $Sesion -Usuario isaac -NoAntesUtc $start -LimiteUtc $end -SamplerTaskPrefix $task -PythonExe `"$PythonExe`""
+ $action="-NoProfile -WindowStyle Hidden -File $remote/kit/TANDA.ps1 -Modo Trabajador -Kit $remote/kit -Salida $remote/evidence -Sesion $Sesion -Usuario $Usuario -NoAntesUtc $start -LimiteUtc $end -SamplerTaskPrefix $task -PythonExe `"$PythonExe`""
  if($SoloVisual){$action+=' -SoloVisual'}
  $registered=@()
  $licenseCleaned=$false
@@ -1039,7 +1044,7 @@ function Invoke-TandaServer([string]$Root,[hashtable]$Measurement){
    $registered+= $definition.name
   }
   Assert-TandaCitaContinues
-  $null=Invoke-TandaSsh $Pc "`$ErrorActionPreference='Stop';`$a=New-ScheduledTaskAction -Execute (Get-Command pwsh).Source -Argument '$action';`$p=New-ScheduledTaskPrincipal -UserId 'isaac' -LogonType Interactive -RunLevel Limited;Register-ScheduledTask -TaskName '$task' -Action `$a -Principal `$p|Out-Null;Start-ScheduledTask -TaskName '$task'"
+  $null=Invoke-TandaSsh $Pc "`$ErrorActionPreference='Stop';`$a=New-ScheduledTaskAction -Execute (Get-Command pwsh).Source -Argument '$action';`$p=New-ScheduledTaskPrincipal -UserId '$Usuario' -LogonType Interactive -RunLevel Limited;Register-ScheduledTask -TaskName '$task' -Action `$a -Principal `$p|Out-Null;Start-ScheduledTask -TaskName '$task'"
   $registered+=$task
   $serverSteps.tarea_trabajador='ok'
   do {

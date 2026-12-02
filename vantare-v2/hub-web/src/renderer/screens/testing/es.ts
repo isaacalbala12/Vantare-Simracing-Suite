@@ -82,6 +82,11 @@ export const testingText = {
   goodReport: "Un buen informe",
   goodReportHelp:
     "Cuenta qué hiciste, qué esperabas y qué ocurrió. Añade una captura si ayuda y revisa los datos personales.",
+  goodReportLocalHelp:
+    "Anota qué hiciste, qué esperabas y qué ocurrió. Si quieres compartir datos técnicos, exporta el «Diagnóstico local» y adjunta el archivo a mano.",
+  sendingUnavailable: "El envío de informes todavía no está disponible",
+  sendingUnavailableHelp:
+    "El servicio que los recibe aún no está activo. Puedes exportar un archivo en «Diagnóstico local» o copiar un informe en Ajustes → Diagnóstico.",
   states: {
     received: "Recibido",
     reviewing: "En revisión",

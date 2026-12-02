@@ -18,6 +18,7 @@ import { testingText as text } from "./es";
 import { LocalDiagnostic } from "./LocalDiagnostic";
 import { ReportComposer } from "./ReportComposer";
 import { useReports } from "./ReportsState";
+import { reportSendingAvailable } from "./report-sending";
 import { TriageEditor } from "./TriageEditor";
 
 export type ReportsView = "local" | "compose" | "list" | "diagnostic";
@@ -170,22 +171,30 @@ export function Reports({
                 }
               />
             </TestingNotes>
-            <ActionGroup>
-              <Button
-                variant="primary"
-                disabled={blocked || !state.consent || state.access.tester}
-                onClick={() => run(state.contribute)}
-              >
-                {text.send}
-              </Button>
-            </ActionGroup>
-            <Checkbox
-              label={text.localConsent}
-              checked={state.consent}
-              onCheckedChange={state.setConsent}
-              disabled={state.busy}
-            />
-            <TestingFinePrint>{text.localHelp}</TestingFinePrint>
+            {reportSendingAvailable ? (
+              <>
+                <ActionGroup>
+                  <Button
+                    variant="primary"
+                    disabled={blocked || !state.consent || state.access.tester}
+                    onClick={() => run(state.contribute)}
+                  >
+                    {text.send}
+                  </Button>
+                </ActionGroup>
+                <Checkbox
+                  label={text.localConsent}
+                  checked={state.consent}
+                  onCheckedChange={state.setConsent}
+                  disabled={state.busy}
+                />
+                <TestingFinePrint>{text.localHelp}</TestingFinePrint>
+              </>
+            ) : (
+              <Callout title={text.sendingUnavailable}>
+                {text.sendingUnavailableHelp}
+              </Callout>
+            )}
           </TestingCard>
         </>
       ) : (

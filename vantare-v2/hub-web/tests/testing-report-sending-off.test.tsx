@@ -1,0 +1,131 @@
+// @vitest-environment jsdom
+
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { AccountProvider } from "../src/renderer/app/AccountState";
+import { HostProvider } from "../src/renderer/app/Host";
+import { Client } from "../src/renderer/bridge/client";
+import { reportText } from "../src/renderer/i18n/testing-report";
+import { testingTriageText as triage } from "../src/renderer/i18n/testing-triage";
+import { testingText as text } from "../src/renderer/screens/testing/es";
+import {
+  ReportsProvider,
+  useReports,
+} from "../src/renderer/screens/testing/ReportsState";
+import { reportSendingAvailable } from "../src/renderer/screens/testing/report-sending";
+import {
+  Reports,
+  type ReportsView,
+} from "../src/renderer/screens/testing/Testing";
+import { TestingRail } from "../src/renderer/screens/testing/TestingRail";
+import { ToastProvider } from "../src/renderer/ui/Layers";
+
+let cache: QueryClient;
+function Ready() {
+  const state = useReports();
+  return (
+    <output data-testid="ready">
+      {String(state.available && state.loaded)}
+    </output>
+  );
+}
+beforeEach(async () => {
+  await import("../src/mock/host");
+  vi.stubGlobal("matchMedia", () => ({
+    matches: false,
+    addEventListener() {},
+    removeEventListener() {},
+  }));
+  cache = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+});
+afterEach(() => {
+  cleanup();
+  cache.clear();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  window.history.replaceState(null, "", "/");
+});
+async function mount(scene: string, view: ReportsView) {
+  window.history.replaceState(null, "", `/?escena=${scene}`);
+  render(
+    <QueryClientProvider client={cache}>
+      <HostProvider>
+        <ToastProvider>
+          <AccountProvider>
+            <ReportsProvider>
+              <Ready />
+              <Reports view={view} />
+              <TestingRail />
+            </ReportsProvider>
+          </AccountProvider>
+        </ToastProvider>
+      </HostProvider>
+    </QueryClientProvider>,
+  );
+  await waitFor(() =>
+    expect(screen.getByTestId("ready").textContent).toBe("true"),
+  );
+}
+function expectNoSending() {
+  expect(screen.getByText(text.sendingUnavailable)).toBeTruthy();
+  expect(screen.getByText(text.sendingUnavailableHelp)).toBeTruthy();
+  for (const name of [
+    text.send,
+    triage.send,
+    triage.prepare,
+    reportText.prepare,
+    reportText.pending,
+  ])
+    expect(screen.queryByRole("button", { name })).toBeNull();
+  for (const name of [text.localConsent, text.consent, triage.consent])
+    expect(screen.queryByRole("checkbox", { name })).toBeNull();
+  expect(screen.getByRole("button", { name: text.diagnostic })).toBeTruthy();
+  expect(screen.getByText(text.goodReportLocalHelp)).toBeTruthy();
+  expect(screen.queryByText(text.goodReportHelp)).toBeNull();
+}
+
+it("ships with report sending switched off", () => {
+  expect(reportSendingAvailable).toBe(false);
+});
+it("offers no sending in the simple report and keeps the local notes", async () => {
+  await mount("testing-reports", "local");
+  expectNoSending();
+  expect(screen.getByRole("textbox", { name: text.localBody })).toBeTruthy();
+  expect(screen.queryByText(text.localHelp)).toBeNull();
+});
+it("offers no sending in the tester review", async () => {
+  await mount("testing-tester-reports", "local");
+  expectNoSending();
+  expect(screen.getByRole("textbox", { name: triage.localBody })).toBeTruthy();
+  expect(screen.queryByText(triage.help)).toBeNull();
+});
+it("keeps the local draft in the composer without preview or send requests", async () => {
+  await mount("testing-tester-reports", "compose");
+  const calls = vi.spyOn(Client.prototype, "request");
+  expectNoSending();
+  expect(screen.getByText(reportText.notesLocal)).toBeTruthy();
+  fireEvent.change(screen.getByRole("textbox", { name: reportText.action }), {
+    target: { value: "Abrir Testing Center" },
+  });
+  const save = screen.getByRole("button", { name: reportText.save });
+  await waitFor(() => expect(save.hasAttribute("disabled")).toBe(false));
+  fireEvent.click(save);
+  await waitFor(() =>
+    expect(screen.queryByRole("button", { name: reportText.save })).toBeNull(),
+  );
+  expectNoSending();
+  expect(
+    calls.mock.calls.filter(([request]) =>
+      /^(report\.(prepare|retryPrepare|send)|triage\.|testing\.contribute)/.test(
+        request.method,
+      ),
+    ),
+  ).toEqual([]);
+});

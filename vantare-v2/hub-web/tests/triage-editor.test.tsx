@@ -22,6 +22,11 @@ import {
 import { TriageEditor } from "../src/renderer/screens/testing/TriageEditor";
 import { ToastProvider } from "../src/renderer/ui/Layers";
 
+// El envío está apagado (#3024); aquí se prueba la pantalla con él encendido.
+vi.mock("../src/renderer/screens/testing/report-sending", () => ({
+  reportSendingAvailable: true,
+}));
+
 let cache: QueryClient;
 beforeEach(() => {
   vi.stubGlobal("matchMedia", () => ({

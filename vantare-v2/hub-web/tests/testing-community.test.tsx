@@ -30,6 +30,11 @@ import {
 import { ToastProvider } from "../src/renderer/ui/Layers";
 import { TestingCommunityView } from "../src/renderer/ui/TestingCommunityView";
 
+// El envío está apagado (#3024); aquí se prueba la pantalla con él encendido.
+vi.mock("../src/renderer/screens/testing/report-sending", () => ({
+  reportSendingAvailable: true,
+}));
+
 let cache: QueryClient;
 beforeEach(() => {
   vi.stubGlobal("matchMedia", () => ({

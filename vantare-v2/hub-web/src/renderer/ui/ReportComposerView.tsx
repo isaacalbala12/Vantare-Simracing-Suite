@@ -11,6 +11,7 @@ import {
 } from "../../contract/generated/testing";
 import { reportText as text } from "../i18n/testing-report";
 import { Button } from "./Button";
+import { Callout } from "./Data";
 import { Checkbox, Input, Select, Textarea } from "./Forms";
 import {
   TestingComposeCard,
@@ -20,6 +21,7 @@ import {
 import "./testing-report.css";
 
 interface Props {
+  sendingAvailable: boolean;
   fields: ReportFields;
   errors: Partial<Record<keyof ReportFields, string>>;
   screenshots: ReportScreenshot[];
@@ -84,9 +86,11 @@ export function ReportComposerView(p: Props) {
         >
           {text.loadDraft}
         </Button>
-        <Button disabled={p.requestBlocked} onClick={p.onRetry}>
-          {text.pending}
-        </Button>
+        {p.sendingAvailable && (
+          <Button disabled={p.requestBlocked} onClick={p.onRetry}>
+            {text.pending}
+          </Button>
+        )}
       </div>
       {p.dirty && (
         <p className="v-testing-fine-print" id={loadHelp}>
@@ -94,6 +98,11 @@ export function ReportComposerView(p: Props) {
         </p>
       )}
       <TestingComposeCard title={text.compose}>
+        {!p.sendingAvailable && (
+          <Callout title={text.sendingUnavailable}>
+            {text.sendingUnavailableHelp}
+          </Callout>
+        )}
         <div className="v-testing-report-module">
           <Select
             label={text.module}
@@ -146,7 +155,9 @@ export function ReportComposerView(p: Props) {
           disabled={p.editBlocked}
           onChange={(e) => p.onEdit({ observedText: e.currentTarget.value })}
         />
-        <TestingFinePrint>{text.notes}</TestingFinePrint>
+        <TestingFinePrint>
+          {p.sendingAvailable ? text.notes : text.notesLocal}
+        </TestingFinePrint>
         <TestingFieldPair>
           <Textarea
             error={p.errors.expectedText}
@@ -169,7 +180,7 @@ export function ReportComposerView(p: Props) {
               {text.save}
             </Button>
           </div>
-        ) : p.fields.actionText.trim() && !p.preview ? (
+        ) : p.sendingAvailable && p.fields.actionText.trim() && !p.preview ? (
           <div className="v-testing-report-inline-action">
             <Button disabled={p.prepareBlocked} onClick={p.onPrepare}>
               {text.prepare}
@@ -198,20 +209,26 @@ export function ReportComposerView(p: Props) {
             </div>
           )}
           {!reportScreenshotsAvailable && (
-            <TestingFinePrint>{text.screenshotsUnavailable}</TestingFinePrint>
+            <TestingFinePrint>
+              {p.sendingAvailable
+                ? text.screenshotsUnavailable
+                : text.screenshotsPending}
+            </TestingFinePrint>
           )}
         </div>
         <div className="v-testing-report-metadata">
-          <TestingFinePrint>
-            {p.preview
-              ? `${p.preview.appVersion} · ${p.preview.osVersion} · ${text.metadata}`
-              : text.metadataPending}
-          </TestingFinePrint>
+          {p.sendingAvailable && (
+            <TestingFinePrint>
+              {p.preview
+                ? `${p.preview.appVersion} · ${p.preview.osVersion} · ${text.metadata}`
+                : text.metadataPending}
+            </TestingFinePrint>
+          )}
           <Button disabled title={text.logsHelp}>
             {text.logs}
           </Button>
         </div>
-        {p.preview && (
+        {p.sendingAvailable && p.preview && (
           <section
             className="v-testing-report-preview"
             aria-label={text.preview}
@@ -244,14 +261,16 @@ export function ReportComposerView(p: Props) {
           >
             {text.discard}
           </Button>
-          <Button
-            className="v-testing-report-send"
-            variant="primary"
-            disabled={p.requestBlocked || !p.preview || !p.consent || p.dirty}
-            onClick={p.onSend}
-          >
-            {text.send}
-          </Button>
+          {p.sendingAvailable && (
+            <Button
+              className="v-testing-report-send"
+              variant="primary"
+              disabled={p.requestBlocked || !p.preview || !p.consent || p.dirty}
+              onClick={p.onSend}
+            >
+              {text.send}
+            </Button>
+          )}
         </div>
       </TestingComposeCard>
     </div>

@@ -12,6 +12,18 @@ function Wait-Until([scriptblock]$Condition,[int]$Seconds,[string]$What){
  $until=[DateTime]::UtcNow.AddSeconds($Seconds)
  while(-not (& $Condition)){if([DateTime]::UtcNow -ge $until){throw "Tiempo agotado esperando: $What"};Start-Sleep -Milliseconds 100}
 }
+# El falso escribe fake.json y nieto.pid DESPUES de crear el fichero: existir no es estar completo. Se reintenta (acotado)
+# hasta poder abrirlo y leerlo entero; no se relaja ninguna comprobacion sobre su contenido.
+function Read-CompleteFile([string]$Path,[scriptblock]$Parse,[int]$Seconds=30){
+ $until=[DateTime]::UtcNow.AddSeconds($Seconds);$last=$null
+ while($true){
+  try{$text=[IO.File]::ReadAllText($Path);$value=& $Parse $text;if($null -ne $value){return $value}}catch{$last=$_.Exception.Message}
+  if([DateTime]::UtcNow -ge $until){throw "Tiempo agotado leyendo el fichero completo $Path ($last)"}
+  Start-Sleep -Milliseconds 100
+ }
+}
+function Read-CompleteJson([string]$Path){Read-CompleteFile $Path {param($t) if($t.Trim()){$t|ConvertFrom-Json -AsHashtable -NoEnumerate}else{$null}}}
+function Read-CompletePid([string]$Path){Read-CompleteFile $Path {param($t) if($t.Trim() -cmatch '\A[0-9]+\z'){[int]$t.Trim()}else{$null}}}
 $worker='S-1-5-21-1111111111-2222222222-3333333333-1001'
 $work=Join-Path ([IO.Path]::GetTempPath()) ('vantare-controlador-'+[guid]::NewGuid().ToString('N'))
 $null=New-Item -ItemType Directory -Path $work
@@ -196,7 +208,7 @@ Require ($state -eq 1 -and $text -ceq '{"id":"x"}') 'Al soltar el oplock la lect
  $hostile=@{COR_ENABLE_PROFILING='1';COR_PROFILER='{00000000-0000-0000-0000-000000000000}';DOTNET_STARTUP_HOOKS='C:\x.dll';TESTVAR_HOSTIL='1';VANTARE_LICENSE_PUBLIC_KEYS='x'}
  $controller=Start-TestController $fixture $payload $hostile
  Require ($controller.ready.elevated -and $controller.ready.ps_major -eq 5 -and $controller.ready.job -and $controller.ready.tree_files -eq 6) 'El «listo» del controlador no describe su estado'
- $info=Read-TandaJson (Join-Path $fixture.out 'controlador.json')
+ $info=Read-CompleteJson (Join-Path $fixture.out 'controlador.json')
  Require ($info.pid -eq $controller.ready.pid -and $info.elevated -and $info.ps_major -eq 5) 'controlador.json no coincide con el «listo»'
  $alive=Assert-TandaControllerAlive $fixture.session
  Require ($alive.pid -eq $controller.ready.pid) 'El trabajador no ve al controlador vivo'
@@ -245,27 +257,27 @@ Require ($state -eq 1 -and $text -ceq '{"id":"x"}') 'Al soltar el oplock la lect
  $identity='{"process_id":4321,"created_utc":"2026-12-01T12:00:00.5Z","image_name":"vantare-overlays-rune.exe","image_sha256":"'+('A'*64)+'","start_qpc":123456789,"extra":"no pasa","command_line":"secreto"}'
  [IO.File]::WriteAllText((Join-Path $perf1 'root-info.json'),$identity)
  Wait-Until {Test-Path -LiteralPath (Join-Path $roundOut 'sampler-result.json')} 40 'sampler-result de round-1'
- $copied=Read-TandaJson (Join-Path $roundOut 'root-info.json')
+ $copied=Read-CompleteJson (Join-Path $roundOut 'root-info.json')
  Require (($copied.Keys|Sort-Object) -join ',' -ceq 'created_utc,image_name,image_sha256,process_id,start_qpc' -and $copied.process_id -eq 4321 -and $copied.image_sha256 -ceq ('a'*64)) "La identidad copiada no está acotada: $($copied.Keys -join ',')"
- Require ((Read-TandaJson (Join-Path $roundOut 'muestreo\identidad-vista.json')).process_id -eq 4321) 'MUESTREAR no leyó la copia validada'
- $result=Read-TandaJson (Join-Path $roundOut 'sampler-result.json')
+ Require ((Read-CompleteJson (Join-Path $roundOut 'muestreo\identidad-vista.json')).process_id -eq 4321) 'MUESTREAR no leyó la copia validada'
+ $result=Read-CompleteJson (Join-Path $roundOut 'sampler-result.json')
  Require ($result.code -eq 0 -and $result.finished) 'La ronda no terminó con código 0'
- $fake=Read-TandaJson (Join-Path $roundOut 'muestreo\fake.json')
+ $fake=Read-CompleteJson (Join-Path $roundOut 'muestreo\fake.json')
  Require ($fake.seconds -eq 3 -and $fake.process_only -and $fake.presentmon -ceq 'PresentMon-2.6.0-x64.exe' -and $fake.ps -eq 5 -and $fake.script -like "$($fixture.out)\arbol\*") 'MUESTREAR no se lanzó desde la copia del árbol con las opciones del manifiesto'
  foreach($variable in 'TESTVAR_HOSTIL','COR_ENABLE_PROFILING','COR_PROFILER','DOTNET_STARTUP_HOOKS','VANTARE_LICENSE_PUBLIC_KEYS'){
   Require ($fake.env -notcontains $variable) "El hijo heredó $variable"
  }
  Require ($fake.temp -like "$($fixture.out)\temp") 'El hijo no usa el TEMP solo-administradores'
- $hashes=Read-TandaJson (Join-Path $roundOut 'hashes.json')
+ $hashes=Read-CompleteJson (Join-Path $roundOut 'hashes.json')
  $listed=@($hashes|ForEach-Object {$_.path})
  $actual=@(Get-ChildItem -LiteralPath $roundOut -File -Recurse|Where-Object {$_.Name -cne 'hashes.json'}|ForEach-Object {$_.FullName.Substring($roundOut.Length+1).Replace('\','/')})
  Require (($listed|Sort-Object) -join '|' -ceq (($actual|Sort-Object) -join '|') -and $listed -contains 'muestreo/presentmon.csv' -and $listed -contains 'sampler-result.json') 'hashes.json no lista todos los ficheros'
  foreach($row in $hashes){Require ((Get-FileHash -LiteralPath (Join-Path $roundOut $row.path.Replace('/','\')) -Algorithm SHA256).Hash -ieq $row.sha256) "hashes.json: hash incorrecto en $($row.path)"}
  # Un segundo pedido de la misma ronda no repite nada; la siguiente (round-2) sí.
- $runBefore=(Read-TandaJson (Join-Path $roundOut 'muestreo\fake.json')).pid
+ $runBefore=(Read-CompleteJson (Join-Path $roundOut 'muestreo\fake.json')).pid
  Request-Round $fixture 'round-1'
  Start-Sleep -Milliseconds 1200
- Require ((Read-TandaJson (Join-Path $roundOut 'muestreo\fake.json')).pid -eq $runBefore -and @(Get-ChildItem -LiteralPath $fixture.out -Directory|Where-Object Name -like 'round-*').Count -eq 1) 'Se repitió la ronda con un segundo pedido'
+ Require ((Read-CompleteJson (Join-Path $roundOut 'muestreo\fake.json')).pid -eq $runBefore -and @(Get-ChildItem -LiteralPath $fixture.out -Directory|Where-Object Name -like 'round-*').Count -eq 1) 'Se repitió la ronda con un segundo pedido'
  # La ronda 2 la pide el código REAL del trabajador (Start-TandaSampler), que además comprueba que el controlador sigue vivo.
  $perf2=Join-Path $fixture.evidence 'perf\round-2'
  $round2=Join-Path $fixture.out 'round-2'
@@ -288,7 +300,7 @@ Require ($state -eq 1 -and $text -ceq '{"id":"x"}') 'Al soltar el oplock la lect
  Require ($unexpected.Count -eq 0) "El controlador tocó la evidencia: $($unexpected -join ';')"
  Close-TandaSampler $worker2
  Copy-TandaSamplerOutput $worker2
- Require ((Test-Path -LiteralPath (Join-Path $perf2 'muestreo\presentmon.csv')) -and (Test-Path -LiteralPath (Join-Path $perf2 'hashes.json')) -and (Read-TandaJson (Join-Path $perf2 'root-info.json')).process_id -eq 8765) 'La copia a la evidencia perdió ficheros o pisó la identidad original'
+ Require ((Test-Path -LiteralPath (Join-Path $perf2 'muestreo\presentmon.csv')) -and (Test-Path -LiteralPath (Join-Path $perf2 'hashes.json')) -and (Read-CompleteJson (Join-Path $perf2 'root-info.json')).process_id -eq 8765) 'La copia a la evidencia perdió ficheros o pisó la identidad original'
  $stop=Stop-TestController $controller
  Require ($stop.code -eq 0 -and $stop.out -match 'CONTROLADOR_FIN eof' -and $stop.out -match 'RONDA_FIN round-1 0' -and $stop.out -match 'RONDA_FIN round-2 0') "Salida del controlador: $($stop.code) / $($stop.out)"
  Require (-not (Test-Path -LiteralPath $arbol) -and -not (Test-Path -LiteralPath (Join-Path $fixture.out 'temp'))) 'El árbol elevado o su TEMP siguen tras EOF'
@@ -315,9 +327,9 @@ Require ($state -eq 1 -and $text -ceq '{"id":"x"}') 'Al soltar el oplock la lect
  [IO.File]::WriteAllText((Join-Path $fixture.evidence 'perf\round-1\fake-modo.txt'),'cuelga')
  [IO.File]::WriteAllText((Join-Path $fixture.evidence 'perf\round-1\root-info.json'),$identity)
  Wait-Until {Test-Path -LiteralPath (Join-Path $fixture.out 'round-1\muestreo\fake.json')} 30 'MUESTREAR colgada'
- $hung=(Read-TandaJson (Join-Path $fixture.out 'round-1\muestreo\fake.json')).pid
+ $hung=(Read-CompleteJson (Join-Path $fixture.out 'round-1\muestreo\fake.json')).pid
  Wait-Until {Test-Path -LiteralPath (Join-Path $fixture.out 'round-1\muestreo\nieto.pid')} 20 'nieto de MUESTREAR'
- $grandchild=[int](Get-Content -LiteralPath (Join-Path $fixture.out 'round-1\muestreo\nieto.pid'))
+ $grandchild=Read-CompletePid (Join-Path $fixture.out 'round-1\muestreo\nieto.pid')
  Require (($null -ne (Get-Process -Id $hung -ErrorAction SilentlyContinue)) -and ($null -ne (Get-Process -Id $grandchild -ErrorAction SilentlyContinue))) 'La MUESTREAR de prueba o su nieto no están vivos'
  $stop=Stop-TestController $controller
  Wait-Until {$null -eq (Get-Process -Id $hung -ErrorAction SilentlyContinue)} 15 'cierre de MUESTREAR por el Job'
@@ -330,9 +342,9 @@ Require ($state -eq 1 -and $text -ceq '{"id":"x"}') 'Al soltar el oplock la lect
  [IO.File]::WriteAllText((Join-Path $fixture.evidence 'perf\round-1\fake-modo.txt'),'cuelga')
  [IO.File]::WriteAllText((Join-Path $fixture.evidence 'perf\round-1\root-info.json'),$identity)
  Wait-Until {Test-Path -LiteralPath (Join-Path $fixture.out 'round-1\muestreo\fake.json')} 30 'MUESTREAR colgada (plazo)'
- $hung=(Read-TandaJson (Join-Path $fixture.out 'round-1\muestreo\fake.json')).pid
+ $hung=(Read-CompleteJson (Join-Path $fixture.out 'round-1\muestreo\fake.json')).pid
  Wait-Until {Test-Path -LiteralPath (Join-Path $fixture.out 'round-1\muestreo\nieto.pid')} 20 'nieto de MUESTREAR (plazo)'
- $grandchild=[int](Get-Content -LiteralPath (Join-Path $fixture.out 'round-1\muestreo\nieto.pid'))
+ $grandchild=Read-CompletePid (Join-Path $fixture.out 'round-1\muestreo\nieto.pid')
  Wait-Until {$controller.process.HasExited} 40 'salida por plazo'
  Wait-Until {$null -eq (Get-Process -Id $hung -ErrorAction SilentlyContinue)} 15 'cierre de MUESTREAR por el plazo'
  Wait-Until {$null -eq (Get-Process -Id $grandchild -ErrorAction SilentlyContinue)} 15 'cierre del nieto por el plazo'
@@ -347,7 +359,7 @@ Require ($state -eq 1 -and $text -ceq '{"id":"x"}') 'Al soltar el oplock la lect
  [IO.File]::WriteAllText((Join-Path $fixture.evidence 'perf\round-1\root-info.json'),$identity)
  Wait-Until {$controller.process.HasExited} 40 'salida por ronda excedida'
  $code=$controller.process.ExitCode;Close-TandaOwned $controller
- $result=Read-TandaJson (Join-Path $fixture.out 'round-1\sampler-result.json')
+ $result=Read-CompleteJson (Join-Path $fixture.out 'round-1\sampler-result.json')
  Require ($code -eq 1 -and $result.code -eq 124 -and (Test-Path -LiteralPath (Join-Path $fixture.out 'round-1\hashes.json'))) 'La ronda excedida no dejó resultado de fallo'
  # ===== MUESTREAR que falla: su código llega a sampler-result.json =====
  $fixture=New-Fixture 'falla'
@@ -355,7 +367,7 @@ Require ($state -eq 1 -and $text -ceq '{"id":"x"}') 'Al soltar el oplock la lect
  Request-Round $fixture 'round-1'
  [IO.File]::WriteAllText((Join-Path $fixture.evidence 'perf\round-1\fake-modo.txt'),'falla')
  Wait-Until {Test-Path -LiteralPath (Join-Path $fixture.out 'round-1\hashes.json')} 30 'fin de la ronda fallida'
- Require ((Read-TandaJson (Join-Path $fixture.out 'round-1\sampler-result.json')).code -eq 3) 'El código de MUESTREAR no llegó a sampler-result.json'
+ Require ((Read-CompleteJson (Join-Path $fixture.out 'round-1\sampler-result.json')).code -eq 3) 'El código de MUESTREAR no llegó a sampler-result.json'
  $null=Stop-TestController $controller
  # ===== Carga alterada o truncada: no se ejecuta nada =====
  $fixture=New-Fixture 'alterada'
@@ -381,7 +393,7 @@ Require ($state -eq 1 -and $text -ceq '{"id":"x"}') 'Al soltar el oplock la lect
  Request-Round $fixture 'round-1'
  Wait-Until {$controller.process.HasExited} 30 'salida por árbol alterado'
  $code=$controller.process.ExitCode;Close-TandaOwned $controller
- Require ($code -eq 1 -and -not (Test-Path -LiteralPath (Join-Path $fixture.out 'round-1\muestreo')) -and (Read-TandaJson (Join-Path $fixture.out 'round-1\sampler-result.json')).code -eq 126) 'El árbol alterado no abortó la ronda con resultado de fallo'
+ Require ($code -eq 1 -and -not (Test-Path -LiteralPath (Join-Path $fixture.out 'round-1\muestreo')) -and (Read-CompleteJson (Join-Path $fixture.out 'round-1\sampler-result.json')).code -eq 126) 'El árbol alterado no abortó la ronda con resultado de fallo'
  # ===== Fichero sobrante en el árbol =====
  $fixture=New-Fixture 'arbol-sobrante'
  $controller=Start-TestController $fixture (New-TestPayload $fixture -Seconds 1)

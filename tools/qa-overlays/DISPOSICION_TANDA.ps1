@@ -154,8 +154,48 @@ $p=@(Get-CimInstance Win32_Process -Filter "Name='explorer.exe'")
 $s=@($p|ForEach-Object {$_.SessionId}|Sort-Object -Unique)
 $o=@($p|ForEach-Object {[string](Invoke-CimMethod -InputObject $_ -MethodName GetOwnerSid).Sid}|Sort-Object -Unique)
 $n=@($o|ForEach-Object {try{(New-Object Security.Principal.SecurityIdentifier $_).Translate([Security.Principal.NTAccount]).Value}catch{''}})
-@{user=$u;sessions=$s;sids=$o;accounts=$n}|ConvertTo-Json -Compress
+# Perfil del usuario de la sesion (ProfileList, por SID, nunca por nombre) y si existe su alias de pwsh (reparse point de la
+# Store: 0 bytes, por usuario). vantare-qa NO ve pwsh (su PATH no lo tiene y el paquete de la Store no se lanza como otra
+# cuenta); el trabajador es Limited y es isaac quien lo lanza, asi que el alias de SU perfil es aceptable aqui.
+$f=@($o|ForEach-Object {try{[string](Get-ItemProperty -LiteralPath ('HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\'+$_) -ErrorAction Stop).ProfileImagePath}catch{''}})
+$a=@($f|ForEach-Object {if($_){[IO.File]::Exists((Join-Path $_ 'AppData\Local\Microsoft\WindowsApps\pwsh.exe'))}else{$false}})
+@{user=$u;sessions=$s;sids=$o;accounts=$n;profiles=$f;pwsh_alias=$a}|ConvertTo-Json -Compress
 '@
+}
+# Ruta ABSOLUTA del pwsh con el que se registra la tarea del trabajador (Limited, de isaac): el alias del PERFIL de isaac,
+# obtenido por el SID del propietario de explorer.exe. Nunca Get-Command (vantare-qa no ve pwsh y la carga entra con PATH
+# saneado) ni la ruta del paquete (no se puede lanzar como otra cuenta: acceso denegado). Lo elevado sigue siendo solo
+# powershell.exe 5.1 por ruta literal.
+function Get-TandaWorkerPwsh($Info,[string]$Sid){
+ $sids=@($Info.sids);$profiles=@($Info.profiles);$alias=@($Info.pwsh_alias)
+ $index=[Array]::IndexOf($sids,$Sid)
+ if($index -lt 0 -or $profiles.Count -ne $sids.Count -or $alias.Count -ne $sids.Count){throw 'QA_PWSH: el preflight no devolvió el perfil del usuario de la sesión'}
+ $profile=[string]$profiles[$index]
+ if($profile -cnotmatch '\AC:\\Users\\[A-Za-z0-9._-]+\z'){throw 'QA_PWSH: perfil del usuario fuera de C:\Users'}
+ if($alias[$index] -isnot [bool] -or -not $alias[$index]){throw 'QA_PWSH: no existe el alias de pwsh del perfil del usuario de la sesión; instalar PowerShell 7 para ese usuario'}
+ $profile+'\AppData\Local\Microsoft\WindowsApps\pwsh.exe'
+}
+# Código remoto que registra e inicia la tarea del trabajador (Limited, Interactive) con la ruta ABSOLUTA de pwsh.
+function Assert-TandaPwshPath([string]$Pwsh){
+ if($Pwsh -cnotmatch '\AC:\\Users\\[A-Za-z0-9._-]+\\AppData\\Local\\Microsoft\\WindowsApps\\pwsh\.exe\z'){throw 'QA_PWSH: ruta de pwsh del trabajador no autorizada'}
+}
+function New-TandaWorkerTaskCode([string]$Task,[string]$Action,[string]$Usuario,[string]$Pwsh){
+ Assert-TandaPwshPath $Pwsh
+ if($Task -cnotmatch '\AVantare-tanda-\d{8}T\d{6}Z\z' -or $Usuario -cnotmatch '\A[A-Za-z0-9._-]+\z' -or $Action.Contains("'")){throw 'QA_PWSH: tarea del trabajador fuera de contrato'}
+@"
+`$ErrorActionPreference='Stop'
+`$a=New-ScheduledTaskAction -Execute '$Pwsh' -Argument '$Action'
+`$p=New-ScheduledTaskPrincipal -UserId '$Usuario' -LogonType Interactive -RunLevel Limited
+Register-ScheduledTask -TaskName '$Task' -Action `$a -Principal `$p|Out-Null;Start-ScheduledTask -TaskName '$Task'
+"@
+}
+function New-TandaWorkerFinishCode([string]$Task,[string]$Action,[string]$Pwsh){
+ Assert-TandaPwshPath $Pwsh
+ if($Task -cnotmatch '\AVantare-tanda-\d{8}T\d{6}Z\z' -or $Action.Contains("'")){throw 'QA_PWSH: tarea del trabajador fuera de contrato'}
+@"
+`$a=New-ScheduledTaskAction -Execute '$Pwsh' -Argument '$Action'
+Set-ScheduledTask -TaskName '$Task' -Action `$a|Out-Null;Start-ScheduledTask -TaskName '$Task'
+"@
 }
 function Assert-TandaConsoleSession($Info,[string]$ExpectedUser){
  if(-not $Info.user -or ($Info.user -split '\\')[-1] -ine $ExpectedUser -or @($Info.sessions).Count -ne 1){throw 'Sin sesión única legítima: abortar sin copiar/lanzar/apagar'}

@@ -121,7 +121,7 @@ function Invoke-TandaSsh {param($Target,$Code)
  if(($script:SinApagado -or $script:SoloCadena) -and $Code -match 'copia-servidor|apagado\.json|Set-ScheduledTask|Modo Apagar|shutdown'){
   $script:trace.Add('APAGADO-PROHIBIDO');throw 'SIN_APAGADO_VIOLADO'
  }
- if($Code -like '*Win32_ComputerSystem*'){return (@{user=$script:consoleUser;sessions=@(1);sids=@('S-1-5-21-1111111111-2222222222-3333333333-1001');accounts=@($script:consoleUser)}|ConvertTo-Json -Compress)}
+ if($Code -like '*Win32_ComputerSystem*'){return (@{user=$script:consoleUser;sessions=@(1);sids=@('S-1-5-21-1111111111-2222222222-3333333333-1001');accounts=@($script:consoleUser);profiles=@('C:\Users\isaac');pwsh_alias=@($true)}|ConvertTo-Json -Compress)}
  if($Code -like '*trabajador-error.json*'){
   $null=[scriptblock]::Create($Code)
   return '{"task_info_error":"sin tarea en D:\\VantareServer\\custodia\\qa-license-cred\\a.json","worker":{"utc":"2026-11-29T22:30:00Z","error":"MOTIVO_DEL_TRABAJADOR","stack":"at C:/VantareQA/t/measurement-qa/credential.json y D:/VantareServer/custodia/qa-license/qa-d0143296/qa-license.key"},"remote_entries":["kit"]}'
@@ -270,7 +270,7 @@ $badScp=@($script:scpTargets|Where-Object {-not $_.StartsWith($expectedPc+':',[S
 if($script:scpTargets.Count -lt 20 -or $badScp.Count){throw "scp fuera de la cuenta dedicada ($($script:scpTargets.Count) llamadas): $($badScp -join ',')"}
 if($script:workerCodes.Count -lt 10){throw 'No se registró la tarea del trabajador'}
 foreach($code in $script:workerCodes){
- if($code -notlike "*-UserId 'isaac' -LogonType Interactive -RunLevel Limited*" -or $code -notlike '*-Usuario isaac *' -or $code -like '*vantare-qa*'){
+ if($code -notlike "*-Execute 'C:\Users\isaac\AppData\Local\Microsoft\WindowsApps\pwsh.exe'*" -or $code -like '*Get-Command*' -or $code -notlike "*-UserId 'isaac' -LogonType Interactive -RunLevel Limited*" -or $code -notlike '*-Usuario isaac *' -or $code -like '*vantare-qa*'){
   throw 'La tarea del trabajador no es Limited/Interactive de isaac con -Usuario isaac'
  }
 }

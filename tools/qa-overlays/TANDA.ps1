@@ -1064,6 +1064,8 @@ function Invoke-TandaServer([string]$Root,[hashtable]$Measurement){
  $sessionInfo=Invoke-TandaSsh $Pc (New-TandaPreflightCode)|ConvertFrom-Json -AsHashtable
  # El SID del trabajador es el del propietario de explorer.exe de la sesión interactiva, nunca el de la cuenta SSH.
  $workerSid=Assert-TandaConsoleSession $sessionInfo $Usuario
+ # pwsh del trabajador: ruta absoluta del alias del perfil de isaac (vantare-qa no ve pwsh), validada por el preflight.
+ $workerPwsh=Get-TandaWorkerPwsh $sessionInfo $workerSid
  $script:Sesion=[int]$sessionInfo.sessions[0]
  $stamp=[DateTime]::UtcNow.ToString('yyyyMMddTHHmmssZ')
  $remote="C:/VantareQA/tanda-$stamp"
@@ -1105,7 +1107,7 @@ function Invoke-TandaServer([string]$Root,[hashtable]$Measurement){
    $serverSteps.controlador_listo='ok'
   }
   Assert-TandaCitaContinues
-  $null=Invoke-TandaSsh $Pc "`$ErrorActionPreference='Stop';`$a=New-ScheduledTaskAction -Execute (Get-Command pwsh).Source -Argument '$action';`$p=New-ScheduledTaskPrincipal -UserId '$Usuario' -LogonType Interactive -RunLevel Limited;Register-ScheduledTask -TaskName '$task' -Action `$a -Principal `$p|Out-Null;Start-ScheduledTask -TaskName '$task'"
+  $null=Invoke-TandaSsh $Pc (New-TandaWorkerTaskCode $task $action $Usuario $workerPwsh)
   $registered+=$task
   $serverSteps.tarea_trabajador='ok'
   do {
@@ -1175,7 +1177,7 @@ function Invoke-TandaServer([string]$Root,[hashtable]$Measurement){
   $null=Invoke-TandaSsh $Pc "if(Test-Path '$remote/evidence/copia-servidor.json'){throw 'ACK ya existe'};@{verified=`$true;hash_manifest='$hash';destination='$destination'}|ConvertTo-Json|Set-Content '$remote/evidence/copia-servidor.json' -Encoding utf8"
   $finish=$action.Replace('-Modo Trabajador','-Modo Apagar')
   Assert-TandaCitaContinues
-  $null=Invoke-TandaSsh $Pc "`$a=New-ScheduledTaskAction -Execute (Get-Command pwsh).Source -Argument '$finish';Set-ScheduledTask -TaskName '$task' -Action `$a|Out-Null;Start-ScheduledTask -TaskName '$task'"
+  $null=Invoke-TandaSsh $Pc (New-TandaWorkerFinishCode $task $finish $workerPwsh)
   $until=[DateTime]::UtcNow.AddSeconds(75)
   do {
    Start-Sleep -Seconds 1

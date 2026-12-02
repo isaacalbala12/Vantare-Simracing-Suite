@@ -595,6 +595,18 @@ La carga es ASCII (si no, se rechaza antes de lanzar ssh), sin la marca
 `tar` y `icacls` se llaman por ruta literal. `PROBAR_SSH.ps1` prueba el
 `Invoke-TandaSsh` real con un «ssh» de ensayo.
 
+`pwsh` del trabajador. `vantare-qa` no ve `pwsh` (su PATH no lo tiene y el paquete de la
+Store no se puede lanzar como otra cuenta), así que la tarea del trabajador (Limited,
+Interactive, de `isaac`) se registra con la RUTA ABSOLUTA del alias de pwsh del PERFIL de
+`isaac` (`<perfil>\AppData\Local\Microsoft\WindowsApps\pwsh.exe`), con el perfil leído por
+el SID del propietario de `explorer.exe` (ProfileList), validado por el preflight (existe) y
+por patrón de ruta. El alias es aceptable porque el trabajador NO es elevado; todo lo
+elevado sigue siendo `powershell.exe` 5.1 por ruta literal. `TEMP`/`TMP` de las cargas SSH
+son `C:\Windows\Tempantare-qa-ssh`, creada atómica solo de administradores: si ya
+existe y no cumple, se aborta y un administrador la borra a mano. El arranque que verifica
+el hash no usa cmdlets (solo tipos de .NET), para que nada se autocargue antes de la
+verificación. Que el Programador lance el trabajador así se verifica en el PC (paquete 6).
+
 `PROBAR_CONTROLADOR.ps1` ejecuta el controlador REAL (5.1, el mismo arranque por
 hash, aquí con `cmd.exe` haciendo de `sshd`) con una MUESTREAR simulada y una
 disposición real por SID: pedidos fuera de orden, grandes, con campos de más o

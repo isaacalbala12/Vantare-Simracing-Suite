@@ -32,21 +32,16 @@ if ((Get-VolumeFormat $env:RUNNER_TEMP).Format -ceq 'NTFS') {
     return
 }
 $run = if ($env:GITHUB_RUN_ID) { "$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT" } else { [string]$PID }
-# Prefer a subfolder of the user's NTFS temp: same ACLs, owner and AV exclusions the tests had
-# before. Otherwise another known NTFS fixed volume with room.
-if ($env:TEMP -and (Get-VolumeFormat $env:TEMP).Format -ceq 'NTFS') {
-    $volume = (Get-VolumeFormat $env:TEMP).Root
-    $folder = Join-Path $env:TEMP "vantare-ci\$run-$Label"
-} else {
-    $candidates = @([IO.DriveInfo]::GetDrives() | Where-Object {
-        $_.DriveType -eq 'Fixed' -and $_.IsReady -and $_.DriveFormat -ceq 'NTFS' -and $_.AvailableFreeSpace -ge 5GB
-    } | Sort-Object { $_.Name -ne 'C:\' })
-    if (-not $candidates) {
-        throw "El ejecutor no ofrece NTFS: RUNNER_TEMP está en $((Get-VolumeFormat $env:RUNNER_TEMP).Format), TEMP en $((Get-VolumeFormat $env:TEMP).Format) y no hay otro volumen fijo NTFS con 5 GB libres. El producto exige NTFS; no se omite el test."
-    }
-    $volume = $candidates[0].Name
-    $folder = Join-Path $volume "vantare-ci-tmp\$run-$Label"
+# Not under the user profile: the product's QA guard (installer context.rs) rejects any QA root
+# inside or above the real user folders (LocalAppData, Temp...), so use a known NTFS volume root.
+$candidates = @([IO.DriveInfo]::GetDrives() | Where-Object {
+    $_.DriveType -eq 'Fixed' -and $_.IsReady -and $_.DriveFormat -ceq 'NTFS' -and $_.AvailableFreeSpace -ge 5GB
+} | Sort-Object { $_.Name -ne 'C:\' })
+if (-not $candidates) {
+    throw "El ejecutor no ofrece NTFS: RUNNER_TEMP está en $((Get-VolumeFormat $env:RUNNER_TEMP).Format) y no hay otro volumen fijo NTFS con 5 GB libres. El producto exige NTFS; no se omite el test."
 }
+$volume = $candidates[0].Name
+$folder = Join-Path $volume "vantare-ci-tmp\$run-$Label"
 [IO.Directory]::CreateDirectory($folder) | Out-Null
 # installation_write.rs expects the NTFS behaviour of the volumes it was written against:
 # no 8.3 aliases (a file literally named SERIES~1.DUC must be its own directory entry, not an

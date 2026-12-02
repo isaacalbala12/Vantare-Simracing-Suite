@@ -172,19 +172,35 @@ class InputsTests(unittest.TestCase):
             packaging.assert_clean_checkout(source, "other.py")
 
     def test_the_kit_requires_the_sampler_with_the_5_1_isolation_fixes(self):
+        marker = "function Import-Vantare141Source {}\nImport-Vantare141Source 'Captura.cs' 'Captura'\n"
+        system = "$scheme=(& (Join-Path ([Environment]::SystemDirectory) 'powercfg.exe') /getactivescheme | Out-String)\n"
         with tempfile.TemporaryDirectory() as temporary:
             sampler = Path(temporary)
 
             def write(text):
                 (sampler / "MUESTREAR.ps1").write_text(text, encoding="utf-8")
 
-            write("function Import-Vantare141Source {}\n$scheme=(& $env:SystemRoot\\System32\\powercfg.exe /getactivescheme)\n")
+            write(marker + system)
             packaging.assert_sampler_has_isolation_fixes(sampler)
-            for text in ("$scheme=(& powercfg /getactivescheme | Out-String)\n",
-                         "function Import-Vantare141Source {}\n$scheme=(& powercfg /getactivescheme)\n",
-                         "$scheme=(& $env:SystemRoot\\System32\\powercfg.exe /getactivescheme)\n"):
+            write(marker + system + "# antes: & powercfg /getactivescheme\n<# & powercfg\n#>\n")
+            packaging.assert_sampler_has_isolation_fixes(sampler)
+            rejected = {
+                "powercfg por PATH": marker + "$scheme=(& powercfg /getactivescheme | Out-String)\n",
+                "powercfg entre comillas simples": marker + "$scheme=(& 'powercfg' /getactivescheme)\n",
+                "powercfg entre comillas dobles": marker + '$scheme=(& "powercfg" /getactivescheme)\n',
+                "powercfg.exe sin ruta": marker + "$scheme=(& powercfg.exe /getactivescheme)\n",
+                "Start-Process": marker + "Start-Process powercfg -ArgumentList '/getactivescheme'\n",
+                "cmd /c": marker + "cmd /c powercfg /getactivescheme\n",
+                "la ruta del sistema y ademas otra por PATH": marker + system + "& powercfg /list\n",
+                "ruta del sistema con variable de entorno": marker + "$scheme=(& (Join-Path $env:SystemRoot 'powercfg.exe') /x)\n",
+                "sin el marcador de #2976": system,
+                "marcador solo definido, nunca usado": "function Import-Vantare141Source {}\n" + system,
+                "marcador solo en un comentario": "# Import-Vantare141Source\n" + system,
+                "sin powercfg por la carpeta del sistema": marker,
+            }
+            for name, text in rejected.items():
                 write(text)
-                with self.assertRaisesRegex(ValueError, "#2976"):
+                with self.subTest(name), self.assertRaisesRegex(ValueError, "#2976"):
                     packaging.assert_sampler_has_isolation_fixes(sampler)
 
     def test_visual_package_only_needs_binaries_from_the_frozen_source(self):

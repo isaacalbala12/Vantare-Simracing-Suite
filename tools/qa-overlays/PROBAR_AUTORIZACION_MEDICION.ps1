@@ -101,6 +101,7 @@ $manifest=@{source_sha='a'*40;measurements=@(1..48|ForEach-Object {@{id="round-$
  external_corpus=@{sha256=(Get-FileHash -LiteralPath $CorpusQA).Hash.ToLowerInvariant()}}
 $context.license.registry_sha256=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::ASCII.GetBytes($context.registry))).ToLowerInvariant()
 function Assert-TandaInputs {param($Root) $manifest}
+function Assert-TandaToolsSource {param($ToolsSha)}
 function Assert-TandaPython {param($Path,[switch]$SyntaxOnly)}
 function Assert-TandaWindow {param($From,$Until)}
 # Controlador elevado: lo lanza el servidor por SSH (sin tarea Highest); el ensayo anota su arranque y su cierre.
@@ -396,6 +397,7 @@ $script:fakeProfile=Join-Path $scratch 'perfil-personal'
 $null=New-Item -ItemType Directory $fakeProfile
 Set-Content -LiteralPath (Join-Path $fakeProfile 'ajustes.json') 'perfil real'
 function Assert-TandaInputs {param($Root) $chainManifest}
+function Assert-TandaToolsSource {param($ToolsSha)}
 function Assert-TandaPython {param($Path,[switch]$SyntaxOnly)}
 function Assert-TandaWindow {param($From,$Until)}
 function Assert-TandaSession {param($Expected,$User) $script:events.Add('sesion')}

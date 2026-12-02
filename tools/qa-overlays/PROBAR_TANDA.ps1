@@ -236,6 +236,8 @@ function scp {
 function Assert-TandaElevatedHashes {param($Destination,$Info,$Ids) $script:transfer.Add('integridad')}  # sin medición autorizada no hay rondas: no debe llamarse
 function Start-TandaServerController {param($Root,$Manifest,$Stamp) $script:transfer.Add('controller');@{process=[pscustomobject]@{HasExited=$false}}}
 function Stop-TandaServerController {param($Handle,$Remote,$Destination) $script:transfer.Add('controller-stop')}
+# El origen de las herramientas se prueba aparte (PROBAR_FUENTE_HERRAMIENTAS.ps1); aquí no hay repositorio.
+function Assert-TandaToolsSource {param($ToolsSha)}
 function Invoke-TandaSsh {param($Target,$Code)
  $script:sshTargets.Add([string]$Target)
  if($Code -like '*Win32_ComputerSystem*') {return (@{user=$script:fakeUser;sessions=@(1);sids=@('S-1-5-21-1111111111-2222222222-3333333333-1001');accounts=@($script:fakeUser);profiles=@('C:\Users\isaac');pwsh_alias=@($true)}|ConvertTo-Json -Compress)}

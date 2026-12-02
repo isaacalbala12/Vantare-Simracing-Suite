@@ -350,6 +350,13 @@ function Assert-TandaGpuiGuardSource([string]$SourceSha){
  & git -C $RepoEnsayo merge-base --is-ancestor $SourceSha origin/nightly 2>$null
  if($LASTEXITCODE){throw 'GPUI_GUARD_UNVERIFIED: el SHA no pertenece a nightly'}
 }
+function Assert-TandaToolsSource($ToolsSha){
+ # Las herramientas del kit (TANDA, controlador, sampler) corren elevadas en el PC: su commit debe estar ya en nightly,
+ # no solo el de los binarios. Un kit provisional (herramientas de una rama sin fusionar) no se lanza.
+ if([string]$ToolsSha -cnotmatch '\A[0-9a-f]{40}\z'){throw 'TOOLS_UNVERIFIED: el manifiesto no declara un tools_sha válido'}
+ & git -C $RepoEnsayo merge-base --is-ancestor $ToolsSha origin/nightly 2>$null
+ if($LASTEXITCODE){throw 'TOOLS_UNVERIFIED: las herramientas del kit (tools_sha) no pertenecen a nightly: fusionar sus PR y volver a sellar el kit'}
+}
 function Invoke-TandaGpuiDryRun([string]$Root,[string]$Output,[hashtable]$Manifest){
  if($env:VANTARE_SIN_GRAFICOS -cne '1'){throw 'GPUI_GUARD_UNVERIFIED: falta VANTARE_SIN_GRAFICOS=1'}
  if(-not $Manifest.ContainsKey('ci_artifact') -or -not $Manifest.ContainsKey('gpui_probe')){
@@ -1064,6 +1071,7 @@ function Invoke-TandaServer([string]$Root,[hashtable]$Measurement){
  if(-not $SoloVisual -and -not $Measurement){Assert-TandaMachineRegistry}
  Assert-TandaPython $PythonExe -SyntaxOnly
  $manifest=Assert-TandaInputs $Root
+ Assert-TandaToolsSource $manifest['tools_sha']
  if($UsuarioSsh -cne 'vantare-qa' -or $Pc -cne "vantare-qa@$script:TandaPcHost" -or $Usuario -cne 'isaac'){throw 'Destino/usuario fuera de autorización'}
  $sessionInfo=Invoke-TandaSsh $Pc (New-TandaPreflightCode)|ConvertFrom-Json -AsHashtable
  # El SID del trabajador es el del propietario de explorer.exe de la sesión interactiva, nunca el de la cuenta SSH.

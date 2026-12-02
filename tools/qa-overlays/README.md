@@ -595,6 +595,21 @@ La carga es ASCII (si no, se rechaza antes de lanzar ssh), sin la marca
 `tar` y `icacls` se llaman por ruta literal. `PROBAR_SSH.ps1` prueba el
 `Invoke-TandaSsh` real con un «ssh» de ensayo.
 
+Origen de las herramientas (ISA-2365). `TANDA.ps1 -Modo Servidor` exige, antes
+del primer SSH, que el `tools_sha` del manifiesto sea ancestro de `origin/nightly`
+del repositorio de ensayo (`TOOLS_UNVERIFIED` si no): las herramientas elevadas del
+kit no pueden venir de una rama sin fusionar, igual que ya se exigía al `source_sha`
+de los binarios. El Ensayo no lo exige. `preparar_tanda.py` aborta si el checkout de
+herramientas tiene ficheros versionados modificados o borrados y si el muestreador no
+trae las correcciones de #2976: toda mención de `powercfg` en su código (sin
+comentarios) debe ser `(Join-Path ([Environment]::SystemDirectory) 'powercfg.exe')`,
+así que `& powercfg`, `& 'powercfg'`, `powercfg.exe`, `Start-Process` o `cmd /c` se
+rechazan. `PROBAR_FUENTE_HERRAMIENTAS.ps1` prueba lo primero con un repositorio de
+prueba. Los kits sellados antes de fusionar (por ejemplo los provisionales de
+`vantare-qa-20261202-dd9a91d16`) no se pueden lanzar hasta resellarlos con `TOOLS`
+explícito apuntando a un nightly limpio: `RESELLAR.sh` usa por defecto un worktree
+concreto, así que hay que pasarlo siempre.
+
 Integridad de resultados (ISA-2365). La evidencia pasa por manos del usuario
 (`evidence` es escribible por él), así que no es la referencia de lo que midió
 el sampler elevado. El servidor lee por SSH el `hashes.json` de cada ronda en

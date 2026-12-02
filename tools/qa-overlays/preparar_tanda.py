@@ -163,10 +163,24 @@ def assert_clean_checkout(source, *paths):
         raise ValueError(f"La copia de trabajo de las herramientas tiene cambios sin confirmar ({names}); el kit declararía un tools_sha que no los contiene")
 
 
+SYSTEM_POWERCFG = re.compile(r"""\(\s*Join-Path\s+\(\s*\[Environment\]::SystemDirectory\s*\)\s+(['"])powercfg\.exe\1\s*\)""", re.IGNORECASE)
+
+
+def sampler_code(text):
+    """Texto del script sin comentarios (de bloque y de línea): el nombre de un programa en un comentario no lo invoca."""
+    text = re.sub(r"<#.*?#>", "", text, flags=re.DOTALL)
+    return "\n".join(re.sub(r"(^|\s)#.*$", "", line) for line in text.splitlines())
+
+
 def assert_sampler_has_isolation_fixes(sampler):
-    """El controlador elevado exige un muestreador de Windows PowerShell 5.1: DLL con hash y powercfg por ruta de sistema (#2976)."""
-    text = (Path(sampler) / "MUESTREAR.ps1").read_text(encoding="utf-8-sig")
-    if "Import-Vantare141Source" not in text or re.search(r"&\s*powercfg", text):
+    """El controlador elevado exige un muestreador de Windows PowerShell 5.1: DLL con hash y powercfg por la carpeta del sistema
+    (#2976). Toda mención de powercfg en el código debe ser esa ruta; cualquier otra forma (& powercfg, & 'powercfg', powercfg.exe,
+    Start-Process, cmd /c) se resuelve por PATH."""
+    code = sampler_code((Path(sampler) / "MUESTREAR.ps1").read_text(encoding="utf-8-sig"))
+    defined = re.search(r"(?im)^\s*function\s+Import-Vantare141Source\b", code)
+    used = len(re.findall(r"Import-Vantare141Source\b", code)) > 1
+    anywhere = SYSTEM_POWERCFG.sub("", code)
+    if not defined or not used or not SYSTEM_POWERCFG.search(code) or re.search(r"powercfg", anywhere, re.IGNORECASE):
         raise ValueError("El muestreador no incluye las correcciones de aislamiento (#2976): fusionarlas antes de preparar el kit")
 
 

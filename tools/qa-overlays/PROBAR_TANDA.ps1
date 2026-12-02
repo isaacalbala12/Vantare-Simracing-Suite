@@ -234,10 +234,11 @@ function scp {
 }
 function Invoke-TandaSsh {param($Target,$Code)
  $script:sshTargets.Add([string]$Target)
- if($Code -like '*Win32_ComputerSystem*') {return (@{user=$script:fakeUser;sessions=@(1)}|ConvertTo-Json -Compress)}
+ if($Code -like '*Win32_ComputerSystem*') {return (@{user=$script:fakeUser;sessions=@(1);sids=@('S-1-5-21-1111111111-2222222222-3333333333-1001');accounts=@($script:fakeUser)}|ConvertTo-Json -Compress)}
  if($Code -like '*evidence-hashes.json*' -and $Code.StartsWith('Test-Path')){return 'True'}
  if($Code -like '*tar -cf*'){return $script:fakeHash}
  if($Code -like '*Set-Content*copia-servidor.json*'){$script:transfer.Add('verified-ack');return ''}
+ if($Code -like '*QA_LAYOUT*'){$null=[scriptblock]::Create($Code);return ''}
  if($Code -like '*Set-ScheduledTask*'){
   if(-not $script:transfer.Contains('verified-ack')){throw 'Apagar antes de ACK'}
   $script:transfer.Add('interactive-finish');return ''

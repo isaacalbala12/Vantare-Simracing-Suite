@@ -135,29 +135,11 @@ function Assert-TandaNoReparseChain {
   if([IO.File]::GetAttributes($entry) -band [IO.FileAttributes]::ReparsePoint){throw 'QA_SAMPLER_EXE: enlace, alias o reparse point en la ruta del ejecutable'}
  }
 }
-# El ejecutable, su carpeta y la superior solo pueden ser modificables por SYSTEM, Administradores o TrustedInstaller,
-# que también deben ser sus propietarios. Fuera de lectura/ejecución, cualquier derecho (también GENERIC_WRITE o
-# GENERIC_ALL, que Get-Acl muestra como números) exige un SID de confianza. Si no se puede leer la ACL, se rechaza.
+# El ejecutable, su carpeta y la superior: solo administradores (Assert-TandaAdminOnlyItem, en DISPOSICION_TANDA.ps1).
 function Assert-TandaAdminOnlyWritable {
  param([string]$Path)
- $ErrorActionPreference='Stop'
- $trusted='S-1-5-18','S-1-5-32-544','S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464'
- # ReadAndExecute+Synchronize (0x1200A9), GENERIC_READ (0x80000000) y GENERIC_EXECUTE (0x20000000).
- $readOnly=0x1200A9L -bor 0x80000000L -bor 0x20000000L
  $parent=[IO.Path]::GetDirectoryName($Path)
- foreach($item in @($Path,$parent,[IO.Path]::GetDirectoryName($parent))){
-  $acl=Get-Acl -LiteralPath $item -ErrorAction Stop
-  if(-not $acl){throw "QA_SAMPLER_EXE: no se pudo leer la ACL de '$item'"}
-  $owner=$acl.GetOwner([Security.Principal.SecurityIdentifier]).Value
-  if($owner -notin $trusted){throw "QA_SAMPLER_EXE: '$item' tiene un propietario no confiable ($owner)"}
-  foreach($rule in $acl.Access){
-   if($rule.AccessControlType -ne 'Allow' -or ($rule.PropagationFlags -band [Security.AccessControl.PropagationFlags]::InheritOnly)){continue}
-   $rights=[long][int]$rule.FileSystemRights -band 0xFFFFFFFFL
-   if(-not ($rights -band (-bnot $readOnly) -band 0xFFFFFFFFL)){continue}
-   $sid=try{$rule.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value}catch{[string]$rule.IdentityReference}
-   if($sid -notin $trusted){throw "QA_SAMPLER_EXE: '$item' es modificable por $($rule.IdentityReference)"}
-  }
- }
+ foreach($item in @($Path,$parent,[IO.Path]::GetDirectoryName($parent))){Assert-TandaAdminOnlyItem $item}
 }
 function Get-TandaElevatedShell {
  $exe=$script:TandaElevatedShell
@@ -170,10 +152,12 @@ function New-TandaElevatedTaskCode($Definition){
  if($Definition.run_level -cne 'Highest' -or $Definition.name -notmatch '^Vantare-tanda-\d{8}T\d{6}Z-sampler-[a-z0-9-]+$' -or $Definition.arguments -match "'" -or
     -not $Definition.arguments.StartsWith($script:TandaElevatedPrefix+' ',[StringComparison]::Ordinal)){throw 'Tarea elevada fuera del contrato'}
  $chain=(Get-Command Assert-TandaNoReparseChain -CommandType Function).ScriptBlock.ToString()
+ $item=(Get-Command Assert-TandaAdminOnlyItem -CommandType Function).ScriptBlock.ToString()
  $acl=(Get-Command Assert-TandaAdminOnlyWritable -CommandType Function).ScriptBlock.ToString()
  @"
 `$ErrorActionPreference='Stop'
 function Assert-TandaNoReparseChain {$chain}
+function Assert-TandaAdminOnlyItem {$item}
 function Assert-TandaAdminOnlyWritable {$acl}
 `$exe='$script:TandaElevatedShell'
 Assert-TandaNoReparseChain `$exe

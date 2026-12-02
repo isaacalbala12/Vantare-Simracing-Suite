@@ -164,7 +164,7 @@ state: "degraded" | "stopped" | "notStarted" }`, en la envoltura y fuera de
 ha parado; `notStarted` (#2953), una que se pidió, ha fallado del todo y no ha
 guardado ni un bloque. Es un estado propio porque cambia lo que se le puede decir
 al piloto: un lector anterior lo descarta en vez de afirmar que lo guardado se
-conserva. Los overlays Rune ya lo pintan; el Core todavía no lo emite.
+conserva. Los overlays Rune ya lo pintan y el Core lo emite (#2953).
 
 Canal (#2932): `Publisher::set_recording_event` fija el aviso vigente, que viaja
 con cada foto publicada desde entonces; el consumidor lo recibe en

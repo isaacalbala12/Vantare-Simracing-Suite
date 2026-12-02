@@ -40,8 +40,10 @@ pub struct SeriesRecording {
     pending_status: Option<PendingStatus>,
     /// `Some` desde que se publica la primera pérdida hasta el cierre.
     before_loss: Option<BeforeLoss>,
-    /// Época de la grabación que llegó a arrancar; un arranque fallido no la tiene.
-    started: Option<u64>,
+    /// Época de la grabación pedida (hay carpeta), llegue o no a arrancar.
+    requested: Option<u64>,
+    /// Storage ha confirmado al menos un bloque (#2953).
+    stored: bool,
     /// Se fija cuando la suscripción de esta grabación registra un descarte.
     has_losses: bool,
 }
@@ -61,10 +63,12 @@ impl SeriesRecording {
             status: None,
             pending_status: None,
             before_loss: None,
-            started: None,
+            requested: None,
+            stored: false,
             has_losses: false,
         };
         if let Some(directory) = directory {
+            recording.requested = Some(epoch);
             // ADR 0111 T2b: el supervisor reinicia el núcleo con los mismos
             // argumentos, así que el propio núcleo nunca usa una carpeta que sea
             // un enlace, una unión o un archivo: ni escribe, ni poda, ni lee.
@@ -128,7 +132,6 @@ impl SeriesRecording {
                 Ok((worker, writer)) => {
                     recording.worker = Some(worker);
                     recording.pending_status = Some(writer);
-                    recording.started = Some(epoch);
                 }
                 Err(error) => {
                     eprintln!("grabación de series desactivada: {error}");
@@ -167,6 +170,8 @@ impl SeriesRecording {
             return;
         };
         let failed = worker.failed() || publication.is_some_and(|status| status.disconnected);
+        // Se lee después del fallo: si el worker ya ha fallado, el número es definitivo.
+        self.stored |= worker.watermark() > 0;
         if !failed && (!self.has_losses || self.before_loss.is_some()) {
             return;
         }
@@ -200,22 +205,9 @@ impl SeriesRecording {
         }
     }
 
-    /// Aviso para los overlays (#2932): `degraded` desde la primera pérdida
-    /// registrada y `stopped` al agotar los intentos. Solo empeora mientras
-    /// dure esta grabación. Si no llegó a arrancar, no hay aviso.
+    /// Aviso para los overlays (#2932, #2953) que viaja con cada foto.
     pub fn recording_event(&self) -> Option<RecordingEvent> {
-        let started_at_ms = self.started?;
-        let state = if self.failed {
-            RecordingEventState::Stopped
-        } else if self.has_losses {
-            RecordingEventState::Degraded
-        } else {
-            return None;
-        };
-        Some(RecordingEvent {
-            started_at_ms,
-            state,
-        })
+        recording_notice(self.requested, self.failed, self.stored, self.has_losses)
     }
 
     fn finish(self, core: &mut Core) {
@@ -285,6 +277,29 @@ impl SeriesRecording {
             status.write_with_gate(gate.as_deref());
         }
     }
+}
+
+/// `requested` es la época de la grabación pedida; sin ella nunca hay aviso.
+/// `degraded` desde la primera pérdida registrada. Un fallo definitivo es
+/// `stopped` si hay algo guardado y `notStarted` si no (#2953). Cuota y poda no
+/// son fallos: se graba. Solo empeora mientras dure la grabación.
+fn recording_notice(
+    requested: Option<u64>,
+    failed: bool,
+    stored: bool,
+    lost: bool,
+) -> Option<RecordingEvent> {
+    let started_at_ms = requested?;
+    let state = match (failed, stored) {
+        (true, false) => RecordingEventState::NotStarted,
+        (true, true) => RecordingEventState::Stopped,
+        (false, _) if lost => RecordingEventState::Degraded,
+        (false, _) => return None,
+    };
+    Some(RecordingEvent {
+        started_at_ms,
+        state,
+    })
 }
 
 /// Cierra con `close`, que llama a lo que recibe en cuanto `finished` está en
@@ -408,13 +423,14 @@ mod tests {
                 std::fs::write(&recordings, b"not a folder").unwrap();
             }
             let mut core = Core::new(1);
-            let recording = SeriesRecording::start(&mut core, Some(&recordings), 1, || {
+            let recording = SeriesRecording::start(&mut core, Some(&recordings), 7, || {
                 panic!("{kind}: nothing is recorded there, so no helper")
             });
             assert!(
                 recording.worker.is_none() && recording.status.is_none(),
                 "{kind}"
             );
+            assert_eq!(recording.recording_event(), Some(not_started(7)), "{kind}");
             recording.finish(&mut core);
             if kind == "link" {
                 std::fs::remove_dir(&recordings).unwrap();
@@ -428,6 +444,54 @@ mod tests {
         assert_eq!(names, ["notas.txt"]);
         assert_eq!(std::fs::read(&recordings).unwrap(), b"not a folder");
         std::fs::remove_dir_all(base).unwrap();
+    }
+
+    fn not_started(started_at_ms: u64) -> RecordingEvent {
+        RecordingEvent {
+            started_at_ms,
+            state: RecordingEventState::NotStarted,
+        }
+    }
+
+    #[test]
+    fn the_recording_notice_depends_on_request_failure_stored_blocks_and_losses() {
+        use RecordingEventState::{Degraded, NotStarted, Stopped};
+        for (failed, stored, lost, state) in [
+            (false, false, false, None),
+            (false, false, true, Some(Degraded)),
+            (false, true, false, None),
+            (false, true, true, Some(Degraded)),
+            (true, false, false, Some(NotStarted)),
+            (true, false, true, Some(NotStarted)),
+            (true, true, false, Some(Stopped)),
+            (true, true, true, Some(Stopped)),
+        ] {
+            let case = format!("fallo {failed}, guardado {stored}, pérdidas {lost}");
+            assert_eq!(recording_notice(None, failed, stored, lost), None, "{case}");
+            assert_eq!(
+                recording_notice(Some(9), failed, stored, lost),
+                state.map(|state| RecordingEvent {
+                    started_at_ms: 9,
+                    state,
+                }),
+                "{case}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_recordings_folder_that_cannot_be_created_says_nothing_is_recorded() {
+        let blocker = std::env::temp_dir().join(format!("series-blocked-{}", std::process::id()));
+        std::fs::write(&blocker, b"not a folder").unwrap();
+        let mut core = Core::new(1);
+        let folder = blocker.join("recordings");
+        let recording = SeriesRecording::start(&mut core, Some(&folder), 8, || {
+            panic!("sin carpeta no se busca el helper")
+        });
+        assert!(recording.worker.is_none());
+        assert_eq!(recording.recording_event(), Some(not_started(8)));
+        recording.finish(&mut core);
+        std::fs::remove_file(blocker).unwrap();
     }
 
     fn closed_status() -> Status {
@@ -648,7 +712,7 @@ mod tests {
             status.write();
             recording.status = Some(status);
             recording.pending_status = Some(writer);
-            recording.started = Some(1);
+            recording.requested = Some(1);
             recording
         }
 
@@ -824,6 +888,8 @@ mod tests {
         let mut published = Published::new("notice");
         let file = published.directory.join("series-1.duckdb");
         let mut recording = published.recording(PendingStatus::spawn().unwrap());
+        // Con bloques ya guardados, agotar los intentos es una parada.
+        recording.stored = true;
         let notice = |state| {
             Some(RecordingEvent {
                 started_at_ms: 1,
@@ -865,7 +931,7 @@ mod tests {
     fn backpressure_without_a_storage_outage_sets_the_recording_notice() {
         let mut core = Core::new(1);
         let mut recording = SeriesRecording::start(&mut core, None, 1, || unreachable!());
-        recording.started = Some(1);
+        recording.requested = Some(1);
         assert_eq!(recording.recording_event(), None);
         let _receiver = crate::flows::overfill_while_writing(&mut core);
         recording.check_storage(&core);
@@ -900,15 +966,17 @@ mod tests {
     fn closing_while_storage_is_down_keeps_the_cause_it_had_before() {
         let mut published = Published::new("close-down");
         let file = published.directory.join("series-1.duckdb");
-        let mut recording = published.recording(PendingStatus::spawn().unwrap());
-        let status = recording.status.as_mut().unwrap();
-        (status.state, status.cause) = ("degraded", Some("poda incompleta"));
-        // #2932: arrancar «degradada» por poda o cuota no es una caída de storage;
-        // avisar en pista diría «con pérdidas» en cada grabación.
-        assert_eq!(recording.recording_event(), None);
-        recording.update_storage_status(false, true, &file);
-        recording.finish(&mut published.core);
-        assert_eq!(published.state(), said("stopped", Some("poda incompleta")));
+        for cause in ["poda incompleta", "cuota no alcanzada"] {
+            let mut recording = published.recording(PendingStatus::spawn().unwrap());
+            let status = recording.status.as_mut().unwrap();
+            (status.state, status.cause) = ("degraded", Some(cause));
+            // #2932: arrancar «degradada» por poda o cuota no es una caída de
+            // storage; avisar en pista mentiría en cada grabación.
+            assert_eq!(recording.recording_event(), None, "{cause}");
+            recording.update_storage_status(false, true, &file);
+            recording.finish(&mut published.core);
+            assert_eq!(published.state(), said("stopped", Some(cause)));
+        }
         std::fs::remove_dir_all(published.directory).unwrap();
     }
 
@@ -943,6 +1011,8 @@ mod tests {
         });
         assert!(recording.worker.is_none());
         assert!(!recording.failed);
+        // Grabación apagada o repetición del Core: nunca avisa (#2953).
+        assert_eq!(recording.recording_event(), None);
         assert!(recording.status.is_none());
         assert!(recording.pending_status.is_none());
         assert!(core.series().publication_status().is_none());
@@ -961,8 +1031,8 @@ mod tests {
         });
         assert!(recording.worker.is_none());
         assert!(recording.failed);
-        // #2932: un fallo de arranque no es una parada a mitad; sin aviso en pista.
-        assert_eq!(recording.recording_event(), None);
+        // #2953: pedida y sin arrancar; el aviso no es el de una parada a mitad.
+        assert_eq!(recording.recording_event(), Some(not_started(1)));
         let status: serde_json::Value = serde_json::from_slice(
             &std::fs::read(directory.join("recording-status.json")).unwrap(),
         )

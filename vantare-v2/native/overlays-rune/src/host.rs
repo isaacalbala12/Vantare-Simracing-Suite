@@ -291,6 +291,8 @@ pub struct State {
     deliveries: Vec<u64>,
     painters: crate::renderer::Painters,
     recording_notice: recording_notice_painter::Painter,
+    /// Reloj del aviso de grabación; los tests lo sustituyen por tiempo inyectado.
+    now: fn() -> Instant,
     recording_wake: Option<f64>,
     pub meter: crate::stats::Meter,
     pub access: Access,
@@ -321,6 +323,7 @@ impl State {
             next_shortcut_poll: None,
             painters: crate::renderer::Painters::default(),
             recording_notice: recording_notice_painter::Painter::default(),
+            now: Instant::now,
             recording_wake: None,
             shared,
             seen: 0,
@@ -575,7 +578,7 @@ fn poll_with_keys(
         build |= state.poll_shortcuts(clock, tx, read);
     }
     build |= state.painters.animate(clock, tx, &state.meter);
-    build |= state.update_recording_notice(Instant::now(), clock, tx);
+    build |= state.update_recording_notice((state.now)(), clock, tx);
     build
 }
 fn visibility(state: &mut State, visible: bool, _: &mut Tx) {
@@ -812,6 +815,64 @@ mod tests {
         rt.frame(0.0);
         assert!(rt.find("recording-notice").is_some());
         submit(true, DrivingSituation::Replay);
+        rt.frame(0.0);
+        assert!(rt.find("recording-notice").is_none());
+    }
+
+    thread_local! {
+        static NOW: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
+    }
+
+    #[test]
+    fn recording_notice_fades_through_the_host_with_injected_time() {
+        use crate::recording_notice::event_of;
+        use vantare_domain::{DrivingSituation, motion_policy::MotionPolicy};
+        use vantare_ipc::{Photo, RecordingEvent, RecordingEventState, layout::Layout};
+
+        let start = Instant::now();
+        NOW.with(|now| now.set(Some(start)));
+        let layout = Layout::from_json(br#"{"version":2,"instances":[]}"#).unwrap();
+        let mut scene =
+            crate::scene::Scene::new(layout, Access::LocalPreview, false, MotionPolicy(false));
+        let bus = Shared::new(true);
+        let mut rt = live_runtime(bus.clone());
+        rt.state.now = || NOW.with(|now| now.get().unwrap());
+        rt.set_viewport((1920.0, 1080.0), 1.0);
+        rt.state.viewport.size = vantare_domain::geometry::Size {
+            width: 1920.0,
+            height: 1080.0,
+        };
+        rt.state.monitor = Some(Display {
+            id: None,
+            name: None,
+            position: (0, 0),
+            size: (1920, 1080),
+            scale: 1.0,
+            primary: true,
+        });
+        let event = Some(RecordingEvent {
+            started_at_ms: 1,
+            state: RecordingEventState::Stopped,
+        });
+        let mut snapshot = crate::testdata::snapshot();
+        snapshot.state.driving_situation = DrivingSituation::OnTrack;
+        scene.set_shown(true, start);
+        let mut photo = Photo::full(Arc::new(snapshot));
+        photo.recording = event;
+        scene.observe_recording(event_of(&photo), &photo.snapshot, start);
+        scene.ingest(photo, start);
+        bus.publish_frames(Arc::new(scene.frames.clone()));
+
+        for (ms, expected) in [(0, 0.0), (75, 0.5), (150, 1.0), (5_000, 1.0), (9_925, 0.5)] {
+            NOW.with(|now| now.set(Some(start + Duration::from_millis(ms))));
+            rt.frame(0.0);
+            assert_eq!(
+                rt.state.recording_notice.opacity(),
+                expected,
+                "a los {ms} ms"
+            );
+        }
+        NOW.with(|now| now.set(Some(start + Duration::from_millis(10_000))));
         rt.frame(0.0);
         assert!(rt.find("recording-notice").is_none());
     }

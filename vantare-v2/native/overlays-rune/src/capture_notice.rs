@@ -3,7 +3,7 @@ use crate::{
     capture::{self, Failure},
     recording_notice::{Notices, event_of},
     recording_notice_painter::{Painter, position},
-    scene::Viewport,
+    scene::{Placement, Viewport},
 };
 use rune::{Env, Runtime, el};
 use std::{
@@ -45,7 +45,7 @@ fn execute(args: &[OsString]) -> Result<(), Failure> {
     };
     let pixels = capture::dimensions(size, 1.0)?;
     let output = PathBuf::from(output);
-    if output.extension().is_none_or(|value| value != "png") {
+    if !is_png(&output) {
         return Err(Failure::input("salida .png requerida"));
     }
     capture::check_output(&output)?;
@@ -54,16 +54,32 @@ fn execute(args: &[OsString]) -> Result<(), Failure> {
     capture::publish_png(&output, pixels, &image)
 }
 
+/// La extensión no distingue mayúsculas: `.PNG` y `.Png` valen.
+fn is_png(path: &std::path::Path) -> bool {
+    path.extension()
+        .is_some_and(|value| value.eq_ignore_ascii_case("png"))
+}
+
 fn prepare(
     state: RecordingEventState,
     size: Size,
     start: Instant,
 ) -> Result<Runtime<Painter>, Failure> {
+    prepare_with(state, size, start, &[])
+}
+
+/// `obstacles`: widgets (Banderas, Avisos de sesión) que empujan el aviso.
+fn prepare_with(
+    state: RecordingEventState,
+    size: Size,
+    start: Instant,
+    obstacles: &[Placement],
+) -> Result<Runtime<Painter>, Failure> {
     let viewport = Viewport {
         origin: (0.0, 0.0),
         size,
     };
-    let at = position(viewport, std::iter::empty())
+    let at = position(viewport, obstacles.iter().copied())
         .ok_or_else(|| Failure::input("el aviso no cabe en el lienzo"))?;
     let mut snapshot = vantare_ipc::source::fixed();
     snapshot.state.driving_situation = DrivingSituation::OnTrack;
@@ -76,6 +92,8 @@ fn prepare(
     notices.observe(event_of(&photo), &photo.snapshot, start);
     let now = start + Duration::from_millis(150);
     let mut painter = Painter::default();
+    // El fundido de entrada cuenta desde la primera pintura: se empieza en `start`.
+    painter.update(notices.visible(start), false, start, || Some(at));
     painter.update(notices.visible(now), false, now, || Some(at));
     let fonts = rune::text::TextSystem::new(crate::vantare::FONTS, ("Inter", "Inter"));
     let _families = rune::text::with_families("Inter", "Inter");
@@ -163,6 +181,52 @@ mod tests {
     }
 
     #[test]
+    fn cpu_capture_with_small_scale_moves_below_stacked_obstacles() {
+        let size = Size {
+            width: 320.0,
+            height: 240.0,
+        };
+        let scale = 320.0 / 440.0;
+        let obstacle = |y, height| Placement {
+            x: 0.0,
+            y,
+            size: Size {
+                width: 320.0,
+                height,
+            },
+            opacity: 1.0,
+        };
+        let obstacles = [obstacle(0.0, 100.0), obstacle(108.0, 40.0)];
+        let runtime = prepare_with(
+            RecordingEventState::Stopped,
+            size,
+            Instant::now(),
+            &obstacles,
+        )
+        .unwrap();
+        let ([x, y, width, height], _) = runtime.presented("recording-notice").unwrap();
+        let close = |got: f32, expected: f32| {
+            assert!((got - expected).abs() < 0.01, "{got} en vez de {expected}");
+        };
+        close(width, 440.0 * scale);
+        close(height, 76.0 * scale);
+        close(x, 0.0);
+        // Debajo de la última pila de obstáculos más el hueco de 8 px.
+        close(y, 148.0 + 8.0);
+        assert!(y + height <= size.height);
+    }
+
+    #[test]
+    fn output_extension_png_ignores_case_and_rejects_others() {
+        for ok in ["a.png", "a.PNG", "a.Png"] {
+            assert!(is_png(std::path::Path::new(ok)), "{ok}");
+        }
+        for bad in ["a.jpg", "a.png.txt", "a", "a.pn", ".png"] {
+            assert!(!is_png(std::path::Path::new(bad)), "{bad}");
+        }
+    }
+
+    #[test]
     fn cpu_capture_scales_panel_and_text_to_fit_narrow_or_short_monitors() {
         for (size, scale) in [
             (
@@ -187,7 +251,9 @@ mod tests {
             };
             close(width, 440.0 * scale);
             close(height, 76.0 * scale);
-            close(x + width * 0.5, size.width * 0.5);
+            // x se redondea a píxel entero: el centro cae a medio píxel como mucho.
+            assert!((x + width * 0.5 - size.width * 0.5).abs() <= 0.5);
+            assert_eq!(x, x.round());
             close(y, (size.height * 0.13).round().min(size.height - height));
             let elements = runtime.elements();
             for part in ["label", "title", "detail"] {

@@ -309,6 +309,24 @@ pub struct Installation {
     pub(super) original_state: Option<Value>,
     pub(super) retained: Option<Retained>,
 }
+/// El `retained-data.json` de la raíz, si lo hay; uno que no vale es un error.
+pub(super) fn read_retained(root: &Path) -> Result<Option<Retained>, ReadError> {
+    let path = root.join("retained-data.json");
+    if !path.try_exists()? {
+        return Ok(None);
+    }
+    let mut saved: Retained = serde_json::from_slice(utf8(&bytes(&path)?))
+        .map_err(|_| ReadError::Invalid(RETAINED_UNREADABLE))?;
+    saved.version_parts =
+        version(&saved.version).map_err(|_| ReadError::Invalid(RETAINED_UNREADABLE))?;
+    require(
+        saved.schema == 1
+            && hex(&saved.generation, 32)
+            && saved.channel.as_deref().is_none_or(channel),
+        RETAINED_UNREADABLE,
+    )?;
+    Ok(Some(saved))
+}
 pub(super) struct StateDocument {
     pub(super) state: State,
     original: Value,
@@ -450,18 +468,7 @@ impl Installation {
             ..Self::default()
         };
         let Some(document) = read_state(root)? else {
-            let path = root.join("retained-data.json");
-            if path.try_exists()? {
-                let mut saved: Retained = serde_json::from_slice(utf8(&bytes(&path)?))
-                    .map_err(|_| ReadError::Invalid(RETAINED_UNREADABLE))?;
-                saved.version_parts =
-                    version(&saved.version).map_err(|_| ReadError::Invalid(RETAINED_UNREADABLE))?;
-                require(
-                    saved.schema == 1
-                        && hex(&saved.generation, 32)
-                        && saved.channel.as_deref().is_none_or(channel),
-                    RETAINED_UNREADABLE,
-                )?;
+            if let Some(saved) = read_retained(root)? {
                 view.data_path = root
                     .join("generations")
                     .join(&saved.generation)

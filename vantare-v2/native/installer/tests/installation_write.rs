@@ -6845,7 +6845,10 @@ fn an_uninstall_after_a_cut_one_and_a_feed_update_never_leaves_stale_retained_da
             .expect("generation")
             .to_owned()
     };
-    assert_eq!(generation(&marker), a.file_name().unwrap().to_string_lossy());
+    assert_eq!(
+        generation(&marker),
+        a.file_name().unwrap().to_string_lossy()
+    );
 
     fixture.feed(&fixture.package("1.0.1")).expect("B by feed");
     fixture.confirm();
@@ -6862,8 +6865,6 @@ fn an_uninstall_after_a_cut_one_and_a_feed_update_never_leaves_stale_retained_da
     };
     operations::uninstall(&fixture.root, "beta", &mut control, |_| Ok(())).expect("uninstall B");
     let saved = disk::read_json(&marker, None).expect("retained marker");
-    assert_eq!(saved["generation"], &*b.file_name().unwrap().to_string_lossy());
-    assert_eq!(saved["version"], "1.0.1");
     assert_eq!(without_recordings(index(&a.join("data"))), before_a);
     assert_eq!(without_recordings(index(&b.join("data"))), before_b);
 
@@ -6874,6 +6875,11 @@ fn an_uninstall_after_a_cut_one_and_a_feed_update_never_leaves_stale_retained_da
         fs::read(fixture.data().join("solo en B.bin")).expect("newer data adopted"),
         b"newer"
     );
+    assert_eq!(
+        saved["generation"],
+        &*b.file_name().unwrap().to_string_lossy()
+    );
+    assert_eq!(saved["version"], "1.0.1");
 }
 
 /// Ilegible o de otro canal: no es este caso (#2891) y se conserva tal cual.

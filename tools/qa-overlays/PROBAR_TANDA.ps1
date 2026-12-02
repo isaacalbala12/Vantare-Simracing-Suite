@@ -241,10 +241,10 @@ function Assert-TandaToolsSource {param($ToolsSha)}
 function Invoke-TandaSsh {param($Target,$Code)
  $script:sshTargets.Add([string]$Target)
  if($Code -like '*Win32_ComputerSystem*') {return (@{user=$script:fakeUser;sessions=@(1);sids=@('S-1-5-21-1111111111-2222222222-3333333333-1001');accounts=@($script:fakeUser);profiles=@('C:\Users\isaac');pwsh_alias=@($true)}|ConvertTo-Json -Compress)}
- if($Code -like '*evidence-tar.json*' -and $Code.StartsWith('Test-Path')){return 'True'}
- if($Code -like '*Get-FileHash*evidence.tar*'){return $script:fakeHash}
+ if($Code -like '*[[]TandaFs[]]::Exists*evidence-tar.json*'){return 'True'}
+ if($Code -like '*CopyWithHash*evidence.tar*'){return $script:fakeHash.ToLowerInvariant()}
  if($Code -like '*salida-elevada*hashes.json*'){return '{"rounds":[]}'}
- if($Code -like '*Set-Content*copia-servidor.json*'){$script:transfer.Add('verified-ack');return ''}
+ if($Code -like '*CreateText*copia-servidor.json*'){$script:transfer.Add('verified-ack');return ''}
  if($Code -like '*QA_LAYOUT*'){$null=[scriptblock]::Create($Code);return ''}
  if($Code -like '*Set-ScheduledTask*'){
   if(-not $script:transfer.Contains('verified-ack')){throw 'Apagar antes de ACK'}

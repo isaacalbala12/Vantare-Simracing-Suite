@@ -232,3 +232,46 @@ function Expand-TandaEvidence([string]$Archive,[string]$Destination){
   }
  } finally {$reader.Dispose();$stream.Dispose()}
 }
+
+# --- Lectura/escritura de ficheros del TRABAJADOR desde sesiones elevadas por SSH (TandaFs.cs) ---
+# Test-Path, Get-Content, Get-Item, Get-FileHash, Set-Content y scp siguen enlaces simbolicos y junctions (y a traves de ellos rutas
+# UNC: trafico SMB con la credencial elevada) y cada uno vuelve a resolver la ruta: el trabajador, dueno de evidence/ y
+# diagnostico/, puede cambiarla entre una llamada y la siguiente. Aqui se fija la cadena desde la raiz de la sesion (solo
+# administradores), sin seguir enlaces, y cada fichero se abre UNA vez.
+function Get-TandaFsSource {
+ foreach($candidate in @((Join-Path $PSScriptRoot 'TandaFs.cs'),(Join-Path $PSScriptRoot 'tools/qa-overlays/TandaFs.cs'))){
+  if(Test-Path -LiteralPath $candidate -PathType Leaf){return ((Get-Content -LiteralPath $candidate -Raw) -replace "`r`n","`n")}
+ }
+ throw 'Falta TandaFs.cs'
+}
+function ConvertTo-TandaRemoteRoot([string]$Remote){
+ if($Remote -cnotmatch '\AC:/VantareQA/tanda-\d{8}T\d{6}Z\z'){throw 'QA_RUTA: sesión remota no autorizada'}
+ $Remote.Replace('/','\')
+}
+function New-TandaFsPrelude {
+ $source=Get-TandaFsSource
+ if($source -cmatch '[^\x00-\x7F]' -or $source -match "(?m)^'@"){throw 'TandaFs.cs debe ser ASCII y no contener el cierre de here-string'}
+ "Add-Type -TypeDefinition @'`n$source`n'@`n"
+}
+function New-TandaFsRemoteCode([string]$Body){"`$ErrorActionPreference='Stop'`n"+(New-TandaFsPrelude)+$Body}
+function Format-TandaRemoteLiteral([string]$Text){"'"+$Text.Replace("'","''")+"'"}
+# Existe el marcador del archivo de evidencia del trabajador (diagnostico/evidence-tar.json): imprime True/False.
+function New-TandaMarkerCode([string]$Root){
+ New-TandaFsRemoteCode ("`$pin=[TandaFs]::OpenDirectory($(Format-TandaRemoteLiteral $Root),'diagnostico')`ntry{[TandaFs]::Exists(`$pin,'evidence-tar.json')}finally{`$pin.Dispose()}")
+}
+# Copia diagnostico/evidence.tar a salida-elevada/ (solo administradores) desde UN handle: tamano, hash y copia del mismo
+# fichero, con el tope aplicado antes y durante la copia. Imprime el SHA-256 en hex minuscula; el scp sale de la copia.
+function New-TandaArchiveCopyCode([string]$Root,[long]$Cap){
+ New-TandaFsRemoteCode ("`$pin=[TandaFs]::OpenDirectory($(Format-TandaRemoteLiteral $Root),'diagnostico')`ntry{[TandaFs]::CopyWithHash(`$pin,'evidence.tar',$(Format-TandaRemoteLiteral ($Root+'\salida-elevada\evidence.tar')),$Cap)}finally{`$pin.Dispose()}")
+}
+# ACK de la copia verificada en evidence/ (el trabajador lo lee): fichero NUEVO, nunca sobre un enlace.
+function New-TandaAckCode([string]$Root,[string]$Hash,[string]$Destination){
+ if($Hash -cnotmatch '\A[A-Fa-f0-9]{64}\z'){throw 'ACK: hash inválido'}
+ $json="@{verified=`$true;hash_manifest=$(Format-TandaRemoteLiteral $Hash);destination=$(Format-TandaRemoteLiteral $Destination)}|ConvertTo-Json"
+ New-TandaFsRemoteCode ("`$pin=[TandaFs]::OpenDirectory($(Format-TandaRemoteLiteral $Root),'evidence')`ntry{if([TandaFs]::Exists(`$pin,'copia-servidor.json')){throw 'ACK ya existe'};[TandaFs]::CreateText(`$pin,'copia-servidor.json',($json))}finally{`$pin.Dispose()}")
+}
+# Lee un fichero pequeno que escribio el trabajador (imprime su texto; nada si no existe).
+function New-TandaWorkerFileReadCode([string]$Root,[string]$Folder,[string]$Name,[int]$Max){
+ if($Folder -cnotin 'evidence','diagnostico'){throw 'QA_RUTA: carpeta del trabajador no autorizada'}
+ New-TandaFsRemoteCode ("`$pin=[TandaFs]::OpenDirectory($(Format-TandaRemoteLiteral $Root),$(Format-TandaRemoteLiteral $Folder))`ntry{`$t=[TandaFs]::ReadText(`$pin,$(Format-TandaRemoteLiteral $Name),$Max);if(`$null -ne `$t){`$t}}finally{`$pin.Dispose()}")
+}

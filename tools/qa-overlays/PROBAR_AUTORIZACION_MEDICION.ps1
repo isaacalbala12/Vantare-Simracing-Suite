@@ -136,7 +136,9 @@ function Invoke-TandaSsh {param($Target,$Code)
  }
  if($Code -like '*QA_PROFILE_CLEANUP*'){
   $null=[scriptblock]::Create($Code)
-  if($Code -match 'evidence'){throw 'El descarte intenta borrar la evidencia original'}
+  # El ayudante TandaFs (antepuesto) nombra evidence/ en sus comentarios; lo que se comprueba es el resto del código.
+  $cleanupBody=$Code.Substring($Code.LastIndexOf("`n'@`n")+4)
+  if($cleanupBody -match 'evidence'){throw 'El descarte intenta borrar la evidencia original'}
   if($script:behavior -eq 'cleanup-down'){$script:trace.Add('limpieza-fallida');throw 'SSH falló; nunca apagar sin evidencia verificada'}
   if($script:behavior -eq 'limpieza-cadena-falla'){$script:trace.Add('limpieza-fallida');throw 'QA_PROFILE_CLEANUP: limpieza simulada fallida'}
   if($script:behavior -in @('active-worker','worker-finishing') -and -not $script:trace.Contains('limpieza-aplazada')){
@@ -184,13 +186,14 @@ function Invoke-TandaSsh {param($Target,$Code)
   if($LASTEXITCODE){throw 'Falló el tar del PC simulado'}
   return ''
  }
- if($Code -like 'Test-Path*evidence-tar.json*'){
+ if($Code -like '*[[]TandaFs[]]::Exists*evidence-tar.json*'){
   if($script:behavior -in @('active-worker','cleanup-down')){throw 'Fin de ventana simulado'}
   return 'True'
  }
- if($Code -like '*Get-FileHash*evidence.tar*'){return (Get-FileHash -LiteralPath $script:fakeTar).Hash}
+ if($Code -like '*CopyWithHash*evidence.tar*'){return (Get-FileHash -LiteralPath $script:fakeTar).Hash.ToLowerInvariant()}
+ if($Code -like '*Remove-Item*salida-elevada*evidence.tar*'){return ''}
  if($Code -like '*salida-elevada*hashes.json*'){return '{"rounds":[]}'}
- if($Code -like '*Set-Content*copia-servidor.json*'){
+ if($Code -like '*CreateText*copia-servidor.json*'){
   if(-not $script:trace.Contains('limpiar')){throw 'ACK antes de retirar la credencial'}
   $script:trace.Add('ack');return ''
  }

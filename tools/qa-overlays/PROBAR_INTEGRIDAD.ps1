@@ -110,8 +110,12 @@ try{
  (Get-Item -LiteralPath (Join-Path $evidence 'enlace') -Force).Delete()
  Require ($null -eq (New-TandaEvidenceArchive (Join-Path $work 'ensayo-sin-disposicion\evidence'))) 'Sin carpeta diagnostico (ensayos) debe omitirse'
  # El servidor ya no lanza tar elevado sobre la evidencia: solo hashea el archivo del trabajador.
- $server=Get-Content -LiteralPath "$PSScriptRoot/TANDA.ps1" -Raw
- Require (-not $server.Contains('tar.exe') -and $server.Contains('diagnostico/evidence-tar.json') -and $server.Contains('Assert-TandaElevatedHashes')) 'El servidor sigue archivando la evidencia con tar elevado o no compara los hashes'
+ $remoteRoot='C:\VantareQA\tanda-20261202T000000Z'
+ $archiveCode=New-TandaArchiveCopyCode $remoteRoot $script:TandaMaxEvidenceBytes
+ $markerCode=New-TandaMarkerCode $remoteRoot
+ # Comportamiento: el código que el servidor manda al PC no ejecuta tar (el archivo lo hace el trabajador), abre el marcador y el archivo
+ # por el ayudante sin seguir enlaces, y la comparación de hashes del sampler elevado existe. El comportamiento real, en PROBAR_LECTURAS_ELEVADAS.ps1.
+ Require ($archiveCode -cnotmatch 'tar\.exe|Start-Process|Invoke-Expression' -and $archiveCode -cmatch 'TandaFs\]::CopyWithHash' -and $markerCode -cmatch 'evidence-tar\.json' -and $markerCode -cmatch 'TandaFs\]::Exists' -and [bool](Get-Command Assert-TandaElevatedHashes -CommandType Function -ErrorAction SilentlyContinue)) 'El servidor archiva la evidencia con tar elevado, no la abre sin seguir enlaces o no compara los hashes'
  # ===== Recálculo en el servidor (H3): resultado.json y la identidad del trabajador no se aceptan sin más =====
  $python='C:/Program Files/Python313/python.exe'
  $gen=Join-Path $work 'gen.py'
@@ -172,7 +176,7 @@ with (m / "procesos.csv").open("w", newline="", encoding="utf-8") as f:
   $script:TandaMaxEvidenceBytes=1MB
   Require ($null -ne (New-TandaEvidenceArchive (Join-Path $capSession 'evidence'))) 'Una evidencia bajo el tope no se archivó'
  }finally{$script:TandaMaxEvidenceBytes=$savedCap}
- Require ($server.Contains('excede el tope') -and $server.Contains('Assert-TandaServerAnalysis')) 'El servidor no aplica el tope ni recalcula'
+ Require ($archiveCode.Contains([string]$script:TandaMaxEvidenceBytes) -and [bool](Get-Command Assert-TandaServerAnalysis -CommandType Function -ErrorAction SilentlyContinue)) 'El servidor no aplica el tope en la copia ni recalcula'
 }finally{
  foreach($path in Get-ChildItem -LiteralPath $work -Recurse -Force -Attributes ReparsePoint -ErrorAction SilentlyContinue){try{$path.Delete()}catch{}}
  Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue

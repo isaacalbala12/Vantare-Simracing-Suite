@@ -101,80 +101,272 @@ public static class TandaJob {
  }
 }
 '@
-# Lectura de ficheros de EVIDENCIA con tiempo limite. Un proceso del usuario puede poner un oplock (bloqueo oportunista) sobre
-# sampler-pedido.json o root-info.json: abrirlo para leer queda bloqueado hasta que el dueno lo libere y, si el bucle principal
-# esperase ahi, dejaria de vigilar el plazo y el EOF de stdin. La lectura va en una tarea aparte: si no termina en timeoutMs el
-# bucle sigue (una sola tarea pendiente por ruta, sin acumular hilos) y la reutiliza cuando acaba.
-$ioSource=@'
+# Lectura de ficheros de EVIDENCIA (del TRABAJADOR) con tiempo limite y SIN seguir enlaces. TandaFs.cs (misma fuente que usan el
+# servidor por SSH y MUESTREAR; una prueba exige que sea identica) fija la cadena <sesion>\evidence\perf\<id> abriendo cada
+# componente sin seguir reparse points: un enlace simbolico o junction (incluso a una ruta de red) se rechaza sin tocar su destino.
+# Un proceso del usuario puede ademas poner un oplock sobre sampler-pedido.json o root-info.json: abrirlo para leer queda
+# bloqueado hasta que el dueno lo libere y, si el bucle principal esperase ahi, dejaria de vigilar el plazo y el EOF de stdin. La
+# lectura va en una tarea aparte: si no termina en timeoutMs el bucle sigue (una sola tarea pendiente por ruta, sin acumular
+# hilos) y la reutiliza cuando acaba.
+$fsSource=@'
 using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading.Tasks;
 using Microsoft.Win32.SafeHandles;
-public sealed class TandaLinkException : IOException { public TandaLinkException(string message) : base(message) {} }
+
+// Acceso a ficheros del TRABAJADOR (usuario normal, dueno de evidence/, diagnostico/, qa-core/) desde procesos ELEVADOS.
+// Regla: ninguna ruta del trabajador se resuelve con las API normales (Test-Path, Get-Content, Get-FileHash, scp...), que siguen
+// enlaces simbolicos, junctions y, a traves de ellos, rutas UNC (trafico SMB con la credencial elevada) o el espacio de objetos.
+// Aqui se parte de una raiz de CONFIANZA (solo administradores) y se abre cada componente SIN seguir reparse points y SIN
+// FILE_SHARE_DELETE: mientras el handle esta abierto el directorio no se puede renombrar ni borrar, asi que la ruta ya no se
+// puede cambiar por debajo. Ficheros: un solo enlace duro, de disco, sin reparse point y con la ruta final esperada.
+public sealed class TandaFsException : IOException { public TandaFsException(string message) : base(message) {} }
+
+public sealed class TandaDir : IDisposable {
+    readonly List<SafeFileHandle> handles = new List<SafeFileHandle>();
+    public string Path;
+    internal void Add(SafeFileHandle handle) { handles.Add(handle); }
+    public void Dispose() { foreach (SafeFileHandle handle in handles) handle.Dispose(); handles.Clear(); }
+}
+
+public sealed class TandaLocked : IDisposable {
+    readonly TandaDir directory;
+    readonly FileStream stream;
+    public long Length;
+    internal TandaLocked(TandaDir directory, FileStream stream) { this.directory = directory; this.stream = stream; Length = stream.Length; }
+    // SHA-256 del contenido leido DEL HANDLE bloqueado (no de la ruta): se puede pedir al final de la ronda sin haber leido antes
+    // un exe grande durante el arranque que se mide, y no cambia porque nadie puede escribirlo ni renombrarlo mientras dura el bloqueo.
+    public string ComputeSha256() {
+        stream.Position = 0;
+        using (SHA256 sha = SHA256.Create()) { return BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "").ToLowerInvariant(); }
+    }
+    public void Dispose() { stream.Dispose(); directory.Dispose(); }
+}
+
+public static class TandaFs {
+    [StructLayout(LayoutKind.Sequential)]
+    struct ByHandleInfo { public uint Attributes; public uint CreatedLow, CreatedHigh, AccessedLow, AccessedHigh, WrittenLow, WrittenHigh; public uint Volume, SizeHigh, SizeLow, Links, IndexHigh, IndexLow; }
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern SafeFileHandle CreateFileW(string name, uint access, uint share, IntPtr security, uint disposition, uint flags, IntPtr template);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern uint GetFinalPathNameByHandleW(SafeFileHandle handle, StringBuilder buffer, uint length, uint flags);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool GetFileInformationByHandle(SafeFileHandle handle, out ByHandleInfo info);
+    [DllImport("kernel32.dll")]
+    static extern uint GetFileType(SafeFileHandle handle);
+
+    const uint GenericRead = 0x80000000u, GenericWrite = 0x40000000u;
+    const uint CreateNew = 1, OpenExisting = 3;
+    // SQOS_PRESENT | IDENTIFICATION: nunca suplantar al abrir. OPEN_REPARSE_POINT: abrir el propio enlace, no su destino.
+    const uint Common = 0x00100000u | 0x00010000u | 0x00200000u;
+    const uint BackupSemantics = 0x02000000u, Normal = 0x00000080u;
+    const uint AttributeDirectory = 0x10u, AttributeReparse = 0x400u;
+    public const uint ShareReadWrite = 3, ShareRead = 1;
+
+    static string Error(string what, int code) { return what + " (" + code + ")"; }
+
+    // Solo rutas de unidad (X:\...): nunca UNC (\\servidor\...), ni \\?\ ni \??\ (espacio de objetos), ni dispositivos.
+    public static void CheckAbsolute(string path) {
+        if (path == null || path.Length < 3 || !((path[0] >= 'A' && path[0] <= 'Z') || (path[0] >= 'a' && path[0] <= 'z')) || path[1] != ':' || path[2] != '\\')
+            throw new TandaFsException("ruta no admitida (solo X:\\...)");
+        if (path.IndexOfAny(new char[] { '?', '*', '"', '<', '>', '|', '\0' }) >= 0 || path.IndexOf(':', 2) >= 0 || path.Contains("\\\\"))
+            throw new TandaFsException("ruta con caracteres no admitidos");
+    }
+
+    static void CheckName(string name) {
+        if (string.IsNullOrEmpty(name) || name.Length > 200 || name == "." || name == ".." || name.EndsWith(" ") || name.EndsWith(".")
+            || name.IndexOfAny(new char[] { '\\', '/', ':', '?', '*', '"', '<', '>', '|', '\0' }) >= 0)
+            throw new TandaFsException("nombre no admitido: " + name);
+    }
+
+    static string FinalPath(SafeFileHandle handle) {
+        StringBuilder buffer = new StringBuilder(2048);
+        uint length = GetFinalPathNameByHandleW(handle, buffer, (uint)buffer.Capacity, 0);
+        if (length == 0 || length >= buffer.Capacity) throw new TandaFsException("ruta final no disponible");
+        string text = buffer.ToString();
+        if (text.StartsWith(@"\\?\UNC\", StringComparison.Ordinal)) throw new TandaFsException("ruta de red");
+        if (text.StartsWith(@"\\?\", StringComparison.Ordinal)) return text.Substring(4);
+        return text;
+    }
+
+    static SafeFileHandle Open(string path, uint access, uint share, uint disposition, uint flags) {
+        SafeFileHandle handle = CreateFileW(path, access, share, IntPtr.Zero, disposition, flags | Common, IntPtr.Zero);
+        if (handle.IsInvalid) { int code = Marshal.GetLastWin32Error(); handle.Dispose(); if (code == 2 || code == 3) return null; throw new IOException(Error("apertura fallida", code)); }
+        return handle;
+    }
+
+    static ByHandleInfo Info(SafeFileHandle handle) {
+        ByHandleInfo info;
+        if (!GetFileInformationByHandle(handle, out info)) throw new IOException(Error("sin informacion del fichero", Marshal.GetLastWin32Error()));
+        return info;
+    }
+
+    // Fija la cadena raiz\componentes. La raiz es de confianza (solo administradores); cada componente se abre sin seguir enlaces.
+    public static TandaDir OpenDirectory(string trustedRoot, params string[] components) {
+        CheckAbsolute(trustedRoot);
+        TandaDir pin = new TandaDir();
+        try {
+            string current = trustedRoot.TrimEnd('\\');
+            if (current.Length == 2) current += "\\";
+            SafeFileHandle handle = Open(current, GenericRead, ShareReadWrite, OpenExisting, BackupSemantics);
+            if (handle == null) throw new TandaFsException("la raiz de confianza no existe");
+            pin.Add(handle);
+            ByHandleInfo info = Info(handle);
+            if ((info.Attributes & AttributeReparse) != 0 || (info.Attributes & AttributeDirectory) == 0) throw new TandaFsException("la raiz de confianza es un enlace o no es un directorio");
+            current = FinalPath(handle).TrimEnd('\\');
+            foreach (string component in components) {
+                CheckName(component);
+                string next = current + "\\" + component;
+                handle = Open(next, GenericRead, ShareReadWrite, OpenExisting, BackupSemantics);
+                if (handle == null) throw new TandaFsException("no existe " + component);
+                pin.Add(handle);
+                info = Info(handle);
+                if ((info.Attributes & AttributeReparse) != 0) throw new TandaFsException("enlace en la ruta: " + component);
+                if ((info.Attributes & AttributeDirectory) == 0) throw new TandaFsException("no es un directorio: " + component);
+                string final = FinalPath(handle);
+                // Un nombre corto 8.3 (ADMINI~1) es otro nombre del MISMO directorio: se acepta si cuelga del mismo padre fijado.
+                // Cualquier otra ruta final (un enlace seguido) se rechaza.
+                if (!string.Equals(final, next, StringComparison.OrdinalIgnoreCase)
+                    && !string.Equals(Path.GetDirectoryName(final), Path.GetDirectoryName(next), StringComparison.OrdinalIgnoreCase))
+                    throw new TandaFsException("la ruta abierta no es la esperada: " + component);
+                current = final;
+            }
+            pin.Path = current;
+            return pin;
+        } catch { pin.Dispose(); throw; }
+    }
+
+    // Abre un fichero del directorio fijado. null si no existe. Un enlace, un directorio, un fichero con otro enlace duro o que
+    // no es de disco se rechaza.
+    static SafeFileHandle OpenFile(TandaDir directory, string name, uint access, uint share, uint disposition) {
+        CheckName(name);
+        string path = directory.Path + "\\" + name;
+        SafeFileHandle handle = Open(path, access, share, disposition, Normal);
+        if (handle == null) return null;
+        try {
+            if (GetFileType(handle) != 1) throw new TandaFsException("no es un fichero de disco: " + name);
+            ByHandleInfo info = Info(handle);
+            if ((info.Attributes & (AttributeReparse | AttributeDirectory)) != 0) throw new TandaFsException("enlace o directorio: " + name);
+            if (info.Links != 1) throw new TandaFsException("fichero con enlaces duros: " + name);
+            if (!string.Equals(FinalPath(handle), path, StringComparison.OrdinalIgnoreCase)) throw new TandaFsException("la ruta abierta no es la esperada: " + name);
+            return handle;
+        } catch { handle.Dispose(); throw; }
+    }
+
+    public static bool Exists(TandaDir directory, string name) {
+        using (SafeFileHandle handle = OpenFile(directory, name, GenericRead, ShareReadWrite, OpenExisting)) { return handle != null; }
+    }
+
+    // Texto UTF-8 de un fichero pequeno (null si no existe; error si pasa de max).
+    public static string ReadText(TandaDir directory, string name, int max) {
+        using (SafeFileHandle handle = OpenFile(directory, name, GenericRead, ShareReadWrite, OpenExisting)) {
+            if (handle == null) return null;
+            using (FileStream stream = new FileStream(handle, FileAccess.Read)) {
+                if (stream.Length > max) throw new TandaFsException("fichero mayor que " + max + " bytes: " + name);
+                byte[] buffer = new byte[(int)stream.Length]; int count = 0;
+                while (count < buffer.Length) { int read = stream.Read(buffer, count, buffer.Length - count); if (read <= 0) break; count += read; }
+                return new UTF8Encoding(false).GetString(buffer, 0, count).TrimStart((char)0xFEFF);
+            }
+        }
+    }
+
+    // Crea un fichero NUEVO (falla si existe, aunque sea un enlace). No sigue nada.
+    public static void CreateText(TandaDir directory, string name, string text) {
+        using (SafeFileHandle handle = OpenFile(directory, name, GenericWrite, 0, CreateNew)) {
+            if (handle == null) throw new TandaFsException("no se pudo crear " + name);
+            using (FileStream stream = new FileStream(handle, FileAccess.Write)) {
+                byte[] bytes = new UTF8Encoding(false).GetBytes(text);
+                stream.Write(bytes, 0, bytes.Length);
+            }
+        }
+    }
+
+    // Tamano, hash y copia del MISMO handle (sin dejar escribir al trabajador mientras se lee). La copia va a una ruta nueva
+    // (carpeta solo-administradores). El tope se aplica antes y DURANTE la copia. Devuelve el SHA-256 en hex minuscula.
+    public static string CopyWithHash(TandaDir directory, string name, string destination, long cap) {
+        CheckAbsolute(destination);
+        using (SafeFileHandle handle = OpenFile(directory, name, GenericRead, ShareRead, OpenExisting)) {
+            if (handle == null) throw new TandaFsException("no existe " + name);
+            using (FileStream source = new FileStream(handle, FileAccess.Read)) {
+                if (source.Length > cap) throw new TandaFsException("el archivo excede el tope");
+                bool complete = false, created = false;
+                try {
+                    string hash;
+                    using (FileStream target = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                    using (SHA256 sha = SHA256.Create()) {
+                        created = true;
+                        byte[] buffer = new byte[1 << 16]; long total = 0; int read;
+                        while ((read = source.Read(buffer, 0, buffer.Length)) > 0) {
+                            total += read;
+                            if (total > cap) throw new TandaFsException("el archivo excede el tope");
+                            sha.TransformBlock(buffer, 0, read, null, 0);
+                            target.Write(buffer, 0, read);
+                        }
+                        sha.TransformFinalBlock(new byte[0], 0, 0);
+                        hash = BitConverter.ToString(sha.Hash).Replace("-", "").ToLowerInvariant();
+                    }
+                    complete = true;
+                    return hash;
+                } finally {
+                    if (created && !complete) { try { File.Delete(destination); } catch { } }
+                }
+            }
+        }
+    }
+
+    // Numero de entradas de un directorio fijado (sin recursion).
+    public static int CountEntries(TandaDir directory) {
+        return Directory.GetFileSystemEntries(directory.Path).Length;
+    }
+
+    // Fichero cualquiera por ruta completa (p. ej. el exe medido): cada componente sin seguir enlaces; el handle queda abierto SIN
+    // compartir escritura ni borrado mientras dure el objeto (no se puede cambiar ni renombrar). No lee nada al bloquear.
+    public static TandaLocked LockFile(string fullPath) {
+        CheckAbsolute(fullPath);
+        string[] parts = fullPath.Substring(3).Split('\\');
+        string[] folders = new string[parts.Length - 1];
+        Array.Copy(parts, folders, folders.Length);
+        TandaDir directory = OpenDirectory(fullPath.Substring(0, 3), folders);
+        try {
+            SafeFileHandle handle = OpenFile(directory, parts[parts.Length - 1], GenericRead, ShareRead, OpenExisting);
+            if (handle == null) throw new TandaFsException("no existe " + parts[parts.Length - 1]);
+            FileStream stream = new FileStream(handle, FileAccess.Read);
+            try { return new TandaLocked(directory, stream); } catch { stream.Dispose(); throw; }
+        } catch { directory.Dispose(); throw; }
+    }
+}
+'@
+$ioSource=$fsSource+@'
 public static class TandaIo {
- [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
- static extern uint GetFinalPathNameByHandleW(SafeFileHandle handle, StringBuilder buffer, uint length, uint flags);
- [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
- static extern SafeFileHandle CreateFileW(string name, uint access, uint share, IntPtr security, uint disposition, uint flags, IntPtr template);
- [StructLayout(LayoutKind.Sequential)]
- struct ByHandleInfo { public uint Attributes; public uint CreatedLow, CreatedHigh, AccessedLow, AccessedHigh, WrittenLow, WrittenHigh; public uint Volume, SizeHigh, SizeLow, Links, IndexHigh, IndexLow; }
- [DllImport("kernel32.dll", SetLastError = true)]
- static extern bool GetFileInformationByHandle(SafeFileHandle handle, out ByHandleInfo info);
- [DllImport("kernel32.dll")]
- static extern uint GetFileType(SafeFileHandle handle);
- static string FinalPath(SafeFileHandle handle) {
-  StringBuilder buffer = new StringBuilder(2048);
-  uint length = GetFinalPathNameByHandleW(handle, buffer, (uint)buffer.Capacity, 0);
-  if (length == 0 || length >= buffer.Capacity) throw new IOException("ruta final no disponible");
-  string text = buffer.ToString();
-  if (text.StartsWith(@"\\?\UNC\", StringComparison.Ordinal)) return @"\\" + text.Substring(8);
-  if (text.StartsWith(@"\\?\", StringComparison.Ordinal)) return text.Substring(4);
-  return text;
- }
- // Ruta canonica (sin enlaces ni nombres cortos) de un directorio de confianza: base para calcular la ruta esperada de un fichero.
- public static string FinalDirectory(string directory) {
-  using (SafeFileHandle handle = CreateFileW(directory, 0, 7, IntPtr.Zero, 3, 0x02000000, IntPtr.Zero)) {
-   if (handle.IsInvalid) throw new IOException("directorio no abrible");
-   return FinalPath(handle);
-  }
- }
  static readonly Dictionary<string, Task<string>> Pending = new Dictionary<string, Task<string>>(StringComparer.OrdinalIgnoreCase);
- static string Read(string path, int max, string expected) {
-  // Apertura propia (nivel de suplantacion solo de identificacion). Se abre PRIMERO y se comprueba DESPUES sobre el handle: un
-  // enlace o junction cambiado entre una comprobacion previa y la apertura (el trabajador escribe en evidence) deja otra ruta
-  // final; un fichero con mas de un enlace duro o que no es de disco tampoco es el que se esperaba.
-  using (SafeFileHandle handle = CreateFileW(path, 0x80000000u, 7, IntPtr.Zero, 3, 0x00000080u | 0x00100000u | 0x00010000u, IntPtr.Zero)) {
-   if (handle.IsInvalid) throw new IOException("apertura fallida (" + Marshal.GetLastWin32Error() + ")");
-   if (GetFileType(handle) != 1) throw new TandaLinkException("no es un fichero de disco");
-   ByHandleInfo info;
-   if (!GetFileInformationByHandle(handle, out info)) throw new IOException("sin informacion del fichero");
-   if (info.Links != 1 || (info.Attributes & 0x10u) != 0) throw new TandaLinkException("fichero con enlaces duros o directorio");
-   if (expected != null && !string.Equals(FinalPath(handle), expected, StringComparison.OrdinalIgnoreCase)) throw new TandaLinkException("la ruta abierta no es la esperada");
-   using (FileStream stream = new FileStream(handle, FileAccess.Read)) {
-   if (stream.Length > max) return null;
-   byte[] buffer = new byte[(int)stream.Length]; int count = 0;
-   while (count < buffer.Length) { int read = stream.Read(buffer, count, buffer.Length - count); if (read <= 0) break; count += read; }
-   return new UTF8Encoding(false).GetString(buffer, 0, count).TrimStart((char)0xFEFF);
-   }
+ static string Read(string root, string[] components, string name, int max) {
+  using (TandaDir pin = TandaFs.OpenDirectory(root, components)) {
+   string text = TandaFs.ReadText(pin, name, max);
+   if (text == null) throw new TandaFsException("no existe " + name);
+   return text;
   }
  }
- // state: 0 = sigue pendiente (oplock), 1 = leido, 2 = mayor que max, 3 = error, 4 = la ruta abierta no es la esperada (enlace).
- public static string ReadSmall(string path, int max, int timeoutMs, out int state) { return ReadSmall(path, max, timeoutMs, null, out state); }
- public static string ReadSmall(string path, int max, int timeoutMs, string expected, out int state) {
+ // state: 0 = sigue pendiente (oplock), 1 = leido, 2 = mayor que max, 3 = error, 4 = enlace o ruta no admitida, 5 = no existe.
+ public static string ReadSmall(string root, string[] components, string name, int max, int timeoutMs, out int state) {
+  string key = root + "|" + string.Join("\\", components) + "|" + name;
   Task<string> task;
-  lock (Pending) { if (!Pending.TryGetValue(path, out task)) { task = Task.Run(() => Read(path, max, expected)); Pending[path] = task; } }
+  lock (Pending) { if (!Pending.TryGetValue(key, out task)) { task = Task.Run(() => Read(root, components, name, max)); Pending[key] = task; } }
   bool done;
   try { done = task.Wait(timeoutMs); } catch (AggregateException) { done = true; }
   if (!done) { state = 0; return null; }
-  lock (Pending) { Pending.Remove(path); }
-  if (task.IsFaulted && task.Exception != null && task.Exception.InnerException is TandaLinkException) { state = 4; return null; }
-  if (task.IsFaulted || task.IsCanceled) { state = 3; return null; }
-  string text = task.Result;
-  if (text == null) { state = 2; return null; }
-  state = 1; return text;
+  lock (Pending) { Pending.Remove(key); }
+  if (task.IsFaulted) {
+   TandaFsException fs = task.Exception == null ? null : task.Exception.InnerException as TandaFsException;
+   if (fs == null) { state = 3; return null; }
+   state = fs.Message.StartsWith("no existe") ? 5 : fs.Message.IndexOf("mayor que") >= 0 ? 2 : 4;
+   return null;
+  }
+  if (task.IsCanceled) { state = 3; return null; }
+  state = 1; return task.Result;
  }
 }
 '@
@@ -239,37 +431,20 @@ function Assert-Arbol {
  if($seen -ne @($P.files).Count){throw 'ARBOL: faltan ficheros'}
 }
 # --- 4) pedido y root-info, siempre de solo lectura sobre evidence ---
-function Test-ReparseChain([string]$Path,[string]$Stop){
- for($entry=$Path;$entry -and $entry.Length -ge $Stop.Length;$entry=[IO.Path]::GetDirectoryName($entry)){
-  if([IO.File]::Exists($entry) -or [IO.Directory]::Exists($entry)){
-   if([IO.File]::GetAttributes($entry) -band [IO.FileAttributes]::ReparsePoint){return $true}
-  }
- }
- $false
-}
 $script:ReadState=3
 $script:Cycles=0
-$script:SessionFinal=$null
-function Read-SmallFile([string]$Path,[int]$Max){
- # Ruta final esperada = ruta canonica del directorio de sesion (solo administradores) + el resto: se comprueba sobre el
- # handle ya abierto, no antes (un enlace cambiado entre comprobar y abrir no se sigue).
- if(-not $script:SessionFinal){$script:SessionFinal=[TandaIo]::FinalDirectory($script:Session)}
- if(-not $Path.StartsWith($script:Session+'\',[StringComparison]::OrdinalIgnoreCase)){throw 'fichero fuera de la sesion'}
- $expected=$script:SessionFinal+$Path.Substring($script:Session.Length)
+function Read-SmallFile([string]$Id,[string]$Name,[int]$Max){
  $state=0
- $text=[TandaIo]::ReadSmall($Path,$Max,1000,$expected,[ref]$state)
+ $text=[TandaIo]::ReadSmall($script:Session,[string[]]@('evidence','perf',$Id),$Name,$Max,1000,[ref]$state)
  $script:ReadState=$state
- if($state -eq 0){Add-LogOnce ('o'+$Path) ('lectura de evidencia sin completar (oplock?): '+[IO.Path]::GetFileName($Path))}
+ if($state -eq 0){Add-LogOnce ('o'+$Id+$Name) ('lectura de evidencia sin completar (oplock?): '+$Name)}
  $text
 }
 function Test-RoundRequest([string]$Id){
- $path=Join-Path $script:Evidence ('perf\'+$Id+'\sampler-pedido.json')
  try{
-  if(-not [IO.File]::Exists($path)){return $false}
-  if(Test-ReparseChain $path $script:Session){Add-LogOnce ('p'+$Id+'enlace') "pedido rechazado (enlace) $Id";return $false}
-  $text=Read-SmallFile $path 256
+  $text=Read-SmallFile $Id 'sampler-pedido.json' 256
+  if($script:ReadState -eq 4){Add-LogOnce ('p'+$Id+'enlace') "pedido rechazado (enlace) $Id";return $false}
   if($script:ReadState -eq 2){Add-LogOnce ('p'+$Id+'grande') "pedido rechazado (>256 B) $Id";return $false}
-  if($script:ReadState -eq 4){Add-LogOnce ('p'+$Id+'ruta') "pedido rechazado (la ruta abierta no es la esperada) $Id";return $false}
   if($script:ReadState -ne 1){return $false}
   if($text -cmatch ('\A\s*\{\s*"id"\s*:\s*"'+[regex]::Escape($Id)+'"\s*\}\s*\z')){return $true}
   Add-LogOnce ('p'+$Id+'contenido') "pedido rechazado (contenido) $Id"
@@ -278,10 +453,9 @@ function Test-RoundRequest([string]$Id){
 }
 # Identidad del host medido: solo estos campos y con este formato; la copia validada es la que lee MUESTREAR.
 function Get-RootIdentity([string]$Id){
- $path=Join-Path $script:Evidence ('perf\'+$Id+'\root-info.json')
  try{
-  if(-not [IO.File]::Exists($path) -or (Test-ReparseChain $path $script:Session)){return $null}
-  $text=Read-SmallFile $path 4096
+  $text=Read-SmallFile $Id 'root-info.json' 4096
+  if($script:ReadState -eq 4){Add-LogOnce ('r'+$Id+'enlace') "root-info rechazado (enlace) $Id";return $null}
   if($script:ReadState -ne 1){return $null}
   $data=$text|ConvertFrom-Json
   if($data.process_id -isnot [int] -or $data.process_id -le 0 -or [string]$data.created_utc -cnotmatch '\A[0-9TZ:.+\-]{10,40}\z' -or

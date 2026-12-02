@@ -976,8 +976,11 @@ function Clear-TandaMeasurementFiles {
   if(Test-Path -LiteralPath $file -PathType Leaf){Remove-Item -LiteralPath $file -Force}
  }
  if((Test-Path -LiteralPath $session -PathType Container) -and @(Get-ChildItem -LiteralPath $session -Force).Count){throw 'QA_PROFILE_CLEANUP: quedo material en measurement-qa'}
- $profiles=Join-Path $root 'qa-core'
- if((Test-Path -LiteralPath $profiles -PathType Container) -and @(Get-ChildItem -LiteralPath $profiles -Force).Count){throw 'QA_PROFILE_CLEANUP: qa-core sigue con el perfil del trabajador; lo limpia el propio trabajador'}
+ # qa-core es del trabajador: se fija la cadena sin seguir enlaces (un junction puesto tras la comprobacion de arriba no se sigue).
+ if(-not ('TandaFs' -as [type])){Add-Type -TypeDefinition (Get-TandaFsSource)}
+ $pin=$null
+ try{$pin=[TandaFs]::OpenDirectory($root,'qa-core')}catch{if($_.Exception.Message -notlike '*no existe*'){throw ('QA_PROFILE_CLEANUP: '+$_.Exception.Message)}}
+ if($pin){try{if([TandaFs]::CountEntries($pin)){throw 'QA_PROFILE_CLEANUP: qa-core sigue con el perfil del trabajador; lo limpia el propio trabajador'}}finally{$pin.Dispose()}}
 }
 # Limpieza del TRABAJADOR (Limited, isaac): sus perfiles QA, en una carpeta suya. Rechaza enlaces y no sigue ninguno.
 function Clear-TandaWorkerProfiles {
@@ -1009,7 +1012,7 @@ function Invoke-TandaMeasurementWorker([string]$Root,[string]$Output,[string]$Se
 function Remove-TandaRemoteMeasurement([string]$Remote,[string]$Task){
  if($Remote -cnotmatch '\AC:/VantareQA/tanda-\d{8}T\d{6}Z\z' -or $Task -cne ('Vantare-'+[IO.Path]::GetFileName($Remote))){throw 'QA_PROFILE_CLEANUP: sesión o tarea no autorizada'}
  $cleanup=(Get-Command Clear-TandaMeasurementFiles -CommandType Function).ScriptBlock.ToString()
- $null=Invoke-TandaSsh $Pc (@'
+ $null=Invoke-TandaSsh $Pc ((New-TandaFsPrelude)+@'
 $ErrorActionPreference='Stop'
 $deadline=[DateTime]::UtcNow.AddSeconds(25)
 while((Get-ScheduledTask -TaskName '{0}' -ErrorAction SilentlyContinue).State -eq 'Running'){{
@@ -1017,7 +1020,8 @@ while((Get-ScheduledTask -TaskName '{0}' -ErrorAction SilentlyContinue).State -e
  Start-Sleep -Milliseconds 200
 }}
 & {{ {1} }} '{2}'
-if(@(Get-ChildItem -LiteralPath '{2}/measurement-qa' -Force).Count -or @(Get-ChildItem -LiteralPath '{2}/qa-core' -Force).Count){{throw 'QA_PROFILE_CLEANUP: quedo material QA tras limpiar'}}
+if(@(Get-ChildItem -LiteralPath '{2}/measurement-qa' -Force).Count){{throw 'QA_PROFILE_CLEANUP: quedo material QA tras limpiar'}}
+$pin=[TandaFs]::OpenDirectory('{2}','qa-core');try{{if([TandaFs]::CountEntries($pin)){{throw 'QA_PROFILE_CLEANUP: quedo material QA tras limpiar'}}}}finally{{$pin.Dispose()}}
 '@ -f $Task,$cleanup,$Remote)
 }
 # El servidor guarda siempre el motivo del aborto en D:, aunque el trabajador no haya creado evidencia.
@@ -1029,10 +1033,11 @@ function Write-TandaServerAbort($ErrorRecord,[string]$Destination,[string]$Remot
  $probe=@'
 $ErrorActionPreference='Stop';$r=[ordered]@{{}}
 try{{$t=Get-ScheduledTask -TaskName '{0}';$i=Get-ScheduledTaskInfo -TaskName '{0}';$r.task_info=@{{state=[string]$t.State;last_result=$i.LastTaskResult;last_run_utc=$i.LastRunTime.ToUniversalTime().ToString('o')}}}}catch{{$r.task_info_error=$_.Exception.Message}}
-try{{$f='{1}/diagnostico/trabajador-error.json';if(Test-Path -LiteralPath $f){{$r.worker=Get-Content -LiteralPath $f -Raw|ConvertFrom-Json}}}}catch{{$r.worker_error=$_.Exception.Message}}
+try{{$pin=[TandaFs]::OpenDirectory('{2}','diagnostico');try{{$t=[TandaFs]::ReadText($pin,'trabajador-error.json',65536);if($null -ne $t){{$r.worker=$t|ConvertFrom-Json}}}}finally{{$pin.Dispose()}}}}catch{{$r.worker_error=$_.Exception.Message}}
 try{{if(Test-Path -LiteralPath '{1}'){{$r.remote_entries=@(Get-ChildItem -LiteralPath '{1}' -Name)}}}}catch{{$r.remote_entries_error=$_.Exception.Message}}
 $r|ConvertTo-Json -Depth 5 -Compress
-'@ -f $Task,$Remote
+'@ -f $Task,$Remote,(ConvertTo-TandaRemoteRoot $Remote)
+ $probe=(New-TandaFsPrelude)+$probe
  try{
   $remoteInfo=(Invoke-TandaSsh $Pc $probe)|ConvertFrom-Json -AsHashtable
   foreach($key in 'task_info','task_info_error','worker','worker_error','remote_entries','remote_entries_error'){if($remoteInfo.Contains($key)){$record[$key]=$remoteInfo[$key]}}
@@ -1081,6 +1086,7 @@ function Invoke-TandaServer([string]$Root,[hashtable]$Measurement){
  $script:Sesion=[int]$sessionInfo.sessions[0]
  $stamp=[DateTime]::UtcNow.ToString('yyyyMMddTHHmmssZ')
  $remote="C:/VantareQA/tanda-$stamp"
+ $remoteRoot=ConvertTo-TandaRemoteRoot $remote
  $destination=Join-Path $DestinoServidor "tanda-pc-$stamp-$($manifest.source_sha.Substring(0,9))"
  if(Test-Path -LiteralPath $destination){throw 'Destino de evidencia ya existe'}
  # Higiene: ninguna tarea Vantare* elevada (Highest) ajena; el sampler ya no usa tareas.
@@ -1127,20 +1133,23 @@ function Invoke-TandaServer([string]$Root,[hashtable]$Measurement){
    Start-Sleep -Seconds 10
    if($controller -and $controller.process.HasExited){throw 'El controlador elevado del sampler terminó antes de tiempo; no apagar'}
    # El trabajador deja el archivo de la evidencia (y su marcador) en diagnostico/ cuando termina, también si abortó.
-   $ready=Invoke-TandaSsh $Pc "Test-Path '$remote/diagnostico/evidence-tar.json'"
+   $ready=Invoke-TandaSsh $Pc (New-TandaMarkerCode $remoteRoot)
    if($ready.Trim() -ne 'True'){
     $taskState=Invoke-TandaSsh $Pc "`$t=Get-ScheduledTask -TaskName '$task';`$i=Get-ScheduledTaskInfo -TaskName '$task';@{state=[string]`$t.State;code=`$i.LastTaskResult}|ConvertTo-Json -Compress"|ConvertFrom-Json -AsHashtable
     if($taskState.state -ne 'Running' -and $taskState.code -ne 267009){throw "Trabajador no produjo evidencia: código $($taskState.code); no apagar"}
    }
   } until($ready.Trim() -eq 'True')
-  $archive="$remote/diagnostico/evidence.tar"
-  # El archivo lo hizo el trabajador; aqui solo se calcula SU hash (leer un fichero no ejecuta ni recorre nada del usuario).
-  # Tope de tamaño antes de hashear/copiar: el archivo va al disco D: del servidor.
-  $expected=Invoke-TandaSsh $Pc "`$f=Get-Item -LiteralPath '$archive';if(`$f.Length -gt $($script:TandaMaxEvidenceBytes)){throw 'QA_EVIDENCIA: el archivo excede el tope'};(Get-FileHash -LiteralPath '$archive' -Algorithm SHA256).Hash"
+  # El archivo lo hizo el trabajador (diagnostico/ es suyo): el servidor lo abre UNA vez sin seguir enlaces y de ese mismo handle
+  # saca el tamano (tope), el hash y una copia en salida-elevada/ (solo administradores); el scp sale de esa copia.
+  $archive="$remote/salida-elevada/evidence.tar"
+  $expected=Invoke-TandaSsh $Pc (New-TandaArchiveCopyCode $remoteRoot $script:TandaMaxEvidenceBytes)
+  if($expected.Trim() -cnotmatch '\A[0-9a-f]{64}\z'){throw 'Copia de evidencia no verificada: hash remoto inesperado; no apagar'}
   $temp=Join-Path $DestinoServidor ('.tanda-'+$stamp+'.tar')
   if(Test-Path -LiteralPath $temp){throw 'Descarga temporal ya existe'}
   & scp -q -o BatchMode=yes -o ConnectTimeout=15 -o StrictHostKeyChecking=yes "${Pc}:$archive" $temp
-  if($LASTEXITCODE -or (Get-FileHash -LiteralPath $temp -Algorithm SHA256).Hash -ine $expected.Trim()){throw 'Copia de evidencia no verificada: no apagar'}
+  $copyFailed=[bool]$LASTEXITCODE
+  try{$null=Invoke-TandaSsh $Pc "Remove-Item -LiteralPath '$remoteRoot\salida-elevada\evidence.tar' -Force"}catch{Write-Warning "No se pudo retirar la copia temporal del archivo: $($_.Exception.Message)"}
+  if($copyFailed -or (Get-Item -LiteralPath $temp).Length -gt $script:TandaMaxEvidenceBytes -or (Get-FileHash -LiteralPath $temp -Algorithm SHA256).Hash -ine $expected.Trim()){throw 'Copia de evidencia no verificada: no apagar'}
   Expand-TandaEvidence $temp $destination
   foreach($file in (Read-TandaJson (Join-Path $destination 'evidence-hashes.json'))){
    $path=Resolve-TandaPath $destination $file.path
@@ -1199,14 +1208,14 @@ function Invoke-TandaServer([string]$Root,[hashtable]$Measurement){
   if($SinApagado){return 'COMPLETADO_SIN_APAGADO'}
   # ACK solo tras verificar archivo y hashes de CADA fichero en servidor.
   $hash=(Get-FileHash -LiteralPath (Join-Path $destination 'evidence-hashes.json') -Algorithm SHA256).Hash
-  $null=Invoke-TandaSsh $Pc "if(Test-Path '$remote/evidence/copia-servidor.json'){throw 'ACK ya existe'};@{verified=`$true;hash_manifest='$hash';destination='$destination'}|ConvertTo-Json|Set-Content '$remote/evidence/copia-servidor.json' -Encoding utf8"
+  $null=Invoke-TandaSsh $Pc (New-TandaAckCode $remoteRoot $hash $destination)
   $finish=$action.Replace('-Modo Trabajador','-Modo Apagar')
   Assert-TandaCitaContinues
   $null=Invoke-TandaSsh $Pc (New-TandaWorkerFinishCode $task $finish $workerPwsh)
   $until=[DateTime]::UtcNow.AddSeconds(75)
   do {
    Start-Sleep -Seconds 1
-   $ack=Invoke-TandaSsh $Pc "if(Test-Path '$remote/evidence/apagado.json'){Get-Content '$remote/evidence/apagado.json' -Raw}"
+   $ack=Invoke-TandaSsh $Pc (New-TandaWorkerFileReadCode $remoteRoot 'evidence' 'apagado.json' 4096)
   } until($ack -or [DateTime]::UtcNow -ge $until)
   if(-not $ack){throw 'No hay confirmación interactiva de apagado; evidencia preservada'}
   $ack|Set-Content -LiteralPath (Join-Path $destination 'apagado.json') -Encoding utf8

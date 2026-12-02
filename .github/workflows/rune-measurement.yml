@@ -79,6 +79,7 @@ jobs:
           & "$bench/kit/VALIDAR_GUIONES.ps1" -Roots @($bench) -ExcludeGenerated
           & "$bench/muestreador/test_termica.ps1"
           & "$bench/muestreador/test_termica_sostenida.ps1"
+          & "$bench/muestreador/test_compilar_tipos.ps1"
           & "$bench/kit/test_resolucion.ps1"
           & "$bench/kit/test_ruido.ps1" "$bench/muestreador/TERMICA.ps1"
       - name: Test shared Overlays Rune license policy

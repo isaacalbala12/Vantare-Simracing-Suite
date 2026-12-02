@@ -119,6 +119,12 @@ public static class TandaIo {
  static extern uint GetFinalPathNameByHandleW(SafeFileHandle handle, StringBuilder buffer, uint length, uint flags);
  [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
  static extern SafeFileHandle CreateFileW(string name, uint access, uint share, IntPtr security, uint disposition, uint flags, IntPtr template);
+ [StructLayout(LayoutKind.Sequential)]
+ struct ByHandleInfo { public uint Attributes; public uint CreatedLow, CreatedHigh, AccessedLow, AccessedHigh, WrittenLow, WrittenHigh; public uint Volume, SizeHigh, SizeLow, Links, IndexHigh, IndexLow; }
+ [DllImport("kernel32.dll", SetLastError = true)]
+ static extern bool GetFileInformationByHandle(SafeFileHandle handle, out ByHandleInfo info);
+ [DllImport("kernel32.dll")]
+ static extern uint GetFileType(SafeFileHandle handle);
  static string FinalPath(SafeFileHandle handle) {
   StringBuilder buffer = new StringBuilder(2048);
   uint length = GetFinalPathNameByHandleW(handle, buffer, (uint)buffer.Capacity, 0);
@@ -137,14 +143,22 @@ public static class TandaIo {
  }
  static readonly Dictionary<string, Task<string>> Pending = new Dictionary<string, Task<string>>(StringComparer.OrdinalIgnoreCase);
  static string Read(string path, int max, string expected) {
-  using (FileStream stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) {
-   // Se abre PRIMERO y se comprueba DESPUES sobre el handle abierto: un enlace o junction cambiado entre una comprobacion
-   // previa y la apertura (el trabajador escribe en evidence) deja otra ruta final y se rechaza.
-   if (expected != null && !string.Equals(FinalPath(stream.SafeFileHandle), expected, StringComparison.OrdinalIgnoreCase)) throw new TandaLinkException("la ruta abierta no es la esperada");
+  // Apertura propia (nivel de suplantacion solo de identificacion). Se abre PRIMERO y se comprueba DESPUES sobre el handle: un
+  // enlace o junction cambiado entre una comprobacion previa y la apertura (el trabajador escribe en evidence) deja otra ruta
+  // final; un fichero con mas de un enlace duro o que no es de disco tampoco es el que se esperaba.
+  using (SafeFileHandle handle = CreateFileW(path, 0x80000000u, 7, IntPtr.Zero, 3, 0x00000080u | 0x00100000u | 0x00010000u, IntPtr.Zero)) {
+   if (handle.IsInvalid) throw new IOException("apertura fallida (" + Marshal.GetLastWin32Error() + ")");
+   if (GetFileType(handle) != 1) throw new TandaLinkException("no es un fichero de disco");
+   ByHandleInfo info;
+   if (!GetFileInformationByHandle(handle, out info)) throw new IOException("sin informacion del fichero");
+   if (info.Links != 1 || (info.Attributes & 0x10u) != 0) throw new TandaLinkException("fichero con enlaces duros o directorio");
+   if (expected != null && !string.Equals(FinalPath(handle), expected, StringComparison.OrdinalIgnoreCase)) throw new TandaLinkException("la ruta abierta no es la esperada");
+   using (FileStream stream = new FileStream(handle, FileAccess.Read)) {
    if (stream.Length > max) return null;
    byte[] buffer = new byte[(int)stream.Length]; int count = 0;
    while (count < buffer.Length) { int read = stream.Read(buffer, count, buffer.Length - count); if (read <= 0) break; count += read; }
    return new UTF8Encoding(false).GetString(buffer, 0, count).TrimStart((char)0xFEFF);
+   }
   }
  }
  // state: 0 = sigue pendiente (oplock), 1 = leido, 2 = mayor que max, 3 = error, 4 = la ruta abierta no es la esperada (enlace).
@@ -406,10 +420,12 @@ try{
     $pending=$null
    }
   }
-  # Senal para las pruebas (no decide nada): vueltas completas del bucle. Lo que se ponga en evidence antes de leer el contador
+  # Senal SOLO del modo prueba (en produccion el trabajador la leeria y se escribiria 20 veces por segundo): vueltas completas del bucle. Lo que se ponga en evidence antes de leer el contador
   # ha sido examinado por una vuelta entera cuando el contador sube dos.
-  $script:Cycles++
-  try{[IO.File]::WriteAllText((Join-Path $script:Out 'ciclos.txt'),[string]$script:Cycles)}catch{}
+  if($P.modo -ceq 'prueba'){
+   $script:Cycles++
+   try{[IO.File]::WriteAllText((Join-Path $script:Out 'ciclos.txt'),[string]$script:Cycles)}catch{}
+  }
   Start-Sleep -Milliseconds 50
  }
  $script:Code=$(if($script:Reason -ceq 'ronda-excedida'){1}else{0})

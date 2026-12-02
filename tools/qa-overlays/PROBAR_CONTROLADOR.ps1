@@ -204,8 +204,11 @@ $text=[TandaIo]::ReadSmall($linkFile,256,2000,[ref]$state)
 Require ($text -ceq '{"id":"round-1"}' -and $state -eq 1) 'La firma sin ruta esperada debería seguir el enlace (control de la prueba)'
 (Get-Item -LiteralPath $linkFile -Force).Delete();(Get-Item -LiteralPath $junction -Force).Delete()
 # Carrera real entre comprobar y abrir (fichero normal alternado con un enlace a un pedido válido): ninguna lectura se acepta.
-$raceOut=& (Join-Path $PSHOME 'pwsh.exe') -NoProfile -NonInteractive -File (Join-Path $PSScriptRoot 'PROBAR_ENLACE_PEDIDO.ps1') 2>&1
-Require ($LASTEXITCODE -eq 0 -and ($raceOut|Select-Object -Last 1) -like 'PASS*') "El controlador aceptó un pedido cambiado a enlace entre comprobar y abrir: $($raceOut -join ' ')"
+# El controlador corre en Windows PowerShell 5.1: el estado 4 y la carrera se ejercitan con el CLR de 5.1 y con el de pwsh 7.
+foreach($runtime in @((Join-Path $PSHOME 'pwsh.exe'),(Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'))){
+ $raceOut=& $runtime -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'PROBAR_ENLACE_PEDIDO.ps1') 2>&1
+ Require ($LASTEXITCODE -eq 0 -and ($raceOut|Select-Object -Last 1) -like 'PASS*') "El controlador aceptó un pedido cambiado a enlace entre comprobar y abrir ($(Split-Path $runtime -Leaf)): $($raceOut -join ' ')"
+}
 $oplockFile=Join-Path $work 'con-oplock.json';[IO.File]::WriteAllText($oplockFile,'{"id":"x"}')
 $state=0
 Require (([TandaIo]::ReadSmall($oplockFile,256,1000,[ref]$state)) -ceq '{"id":"x"}' -and $state -eq 1) 'ReadSmall no lee un fichero libre'

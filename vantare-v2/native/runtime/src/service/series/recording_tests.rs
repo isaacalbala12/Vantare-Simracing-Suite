@@ -653,6 +653,43 @@ fn a_lasting_failure_to_create_exhausts_the_same_attempts_and_says_nothing_is_re
     assert_eq!(dir.state()["cause"], "writer caído");
 }
 
+/// #3021: la app se cierra con un bloque en cola y la base aún sin crear. El
+/// relanzamiento del cierre la crea y la deja terminada, sin aviso.
+#[test]
+fn closing_before_the_database_exists_creates_and_finishes_it() {
+    let dir = Directory::new();
+    // El primer lanzamiento sigue vivo unos 2 s (`ping`): el cierre se pide
+    // antes de que falle, así que lo atiende el relanzamiento del cierre.
+    let helper = FlakyHelper::new(&dir.0, 1, "ping -n 3 127.0.0.1 >nul");
+    let mut core = Core::new(58);
+    let mut photos = 0;
+    let mut recording =
+        SeriesRecording::start(&mut core, Some(&dir.0), 58, || Ok(helper.0.clone()));
+    let path = dir.0.join(dir.state()["file"].as_str().expect("archivo"));
+    acquire(&mut core, &mut photos, 1);
+    recording.check_storage(&core);
+    assert_eq!(recording.recording_event(), None);
+    recording.finish_with(&mut core, |worker, attempted, publish| {
+        assert!(!path.exists(), "la base no debe existir todavía");
+        assert_eq!((worker.relaunches(), worker.down()), (0, false));
+        // El reloj inyectado comprueba aparte los límites de producto.
+        worker.close(
+            attempted,
+            CloseLimits::fixed(Duration::from_secs(60)),
+            publish,
+        )
+    });
+    assert_eq!(helper.modes(), ["--create"; 2]);
+    // El cierre publica además el resto de la vuelta abierta.
+    let blocks = acquire(&mut core, &mut photos, 0);
+    let state = dir.state();
+    assert_eq!(state["state"], "stopped");
+    assert!(state["cause"].is_null(), "{state}");
+    assert_eq!(state["attempted"], blocks.to_string());
+    assert_eq!(state["durableWatermark"], blocks.to_string());
+    assert_complete(&path, blocks, photos);
+}
+
 #[test]
 fn orphan_wal_prevents_reusing_the_base_database_name() {
     let dir = Directory::new();

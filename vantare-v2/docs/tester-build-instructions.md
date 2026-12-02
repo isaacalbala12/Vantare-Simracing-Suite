@@ -1,18 +1,37 @@
-# Instalar y probar una build de Vantare
+# Instalar y probar una versión de Vantare
 
-Vantare se desarrolla para Windows 10/11 con WebView2. Las builds de desarrollo y las del canal público tienen alcances distintos. Esta guía no anuncia que la beta pública reiniciada esté disponible.
+Vantare es una aplicación para Windows: el Hub (la ventana desde la que lo configuras) y los overlays (los paneles que se ven sobre el juego). El simulador validado es Le Mans Ultimate; otros pueden funcionar, pero no están probados. El funcionamiento en Windows 10 está pendiente de prueba manual.
 
-1. Usar la release y el canal indicados para tu prueba. Comprobar versión y notas de esa entrega antes de descargar el instalador o paquete Windows.
-2. Conservar una copia de los perfiles que necesites antes de sustituir la instalación. Seguir las instrucciones del artefacto elegido; no reutilizar un archivo de otra versión.
-3. Abrir la app y comprobar el número de versión. Si Windows o el instalador muestran un aviso, verificar procedencia y notas del artefacto; no asumir que todos están firmados o sin firmar.
-4. Acceder a la cuenta según el flujo que muestre esa build. Los accesos Nightly/Testers dependen de los permisos de la cuenta.
-5. Crear un perfil de prueba en Studio. Sin simulador, la fuente puede aparecer desconectada; para validar live, iniciar Le Mans Ultimate y entrar en sesión.
-6. Probar el cambio solicitado y anotar resultado esperado, resultado observado y pasos para repetirlo.
+## Antes de empezar
 
-[OBS en el mismo PC](obs-local-setup.md) · [Verificación manual](manual-verification.md) · [Incidencias por versión](tester-known-issues.md) · [Reportar feedback](tester-feedback-process.md).
+- Hay dos instalaciones separadas, **Beta** y **Nightly**, cada una con su carpeta y sus accesos. Nightly recibe cambios en pruebas y puede romperse.
+- Instala solo con el Setup (instalador) que te enviemos. La actualización desde la app llegará más adelante; para pasar a otra versión, ejecuta el Setup nuevo.
+- El instalador puede no llevar firma de Windows (Authenticode) y Windows puede avisar de «editor desconocido». Antes de continuar, comprueba que lo has descargado del sitio indicado para tu prueba.
+- Necesitas una cuenta de Vantare: puedes iniciar sesión con Google, Discord o tu correo.
 
-## Para quien prepara las builds
+## Instalar
 
-La [receta oficial de artefactos](release-artifacts.md) y los [canales](branch-channels.md) gobiernan preparación, acceso y publicación. No construir releases siguiendo comandos de desarrollo ni anuncios históricos.
+1. Si ya tienes Vantare abierto, sal del todo (menú del icono junto al reloj → «Salir de Vantare»).
+2. Ejecuta el Setup que te hayamos enviado y sigue sus pantallas.
+3. Abre Vantare desde su acceso directo: «Vantare Simracing Suite» en Beta, «Vantare Nightly» en Nightly.
+4. Inicia sesión.
+5. En **Ajustes → Actualizaciones**, comprueba la versión y el canal instalados.
 
-[Versión anterior y evidencia fechada](https://github.com/isaacalbala12/Vantare-Simracing-Suite/blob/60b47b7c7e7550faf0c532fdf3dbc6f32cfd516c/vantare-v2/docs/tester-build-instructions.md).
+Si el Setup, «Reparar» o el desinstalador se detienen, comprueba que Vantare está cerrado y repite. Al actualizar o desinstalar, tus datos se conservan salvo que elijas expresamente borrarlos.
+
+## Probar
+
+1. En **Studio**, usa «Añadir widget» para elegir los overlays.
+2. Pulsa «Mostrar en pista» para verlos sobre el juego.
+3. Para probar con datos en directo, abre Le Mans Ultimate y entra en una sesión. Sin datos recientes, los overlays pueden mostrar guiones.
+4. Haz la prueba que te hayamos pedido y anota qué esperabas, qué ha pasado y cómo repetirlo.
+
+Ver un ejemplo o una demostración no demuestra que funcione en directo con el juego.
+
+## Más información
+
+[OBS](obs-local-setup.md) · [Incidencias y límites](tester-known-issues.md) · [Avisar de un problema](tester-feedback-process.md).
+
+## Para quien prepara las versiones
+
+Esta parte no es para testers. Consulta el [empaquetado](../native/packaging/README.md), el [instalador](../native/installer/README.md) y los [canales](branch-channels.md).

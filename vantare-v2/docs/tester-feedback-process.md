@@ -1,24 +1,40 @@
-# Reportar un problema o una sugerencia
+# Avisar de un problema o una sugerencia
 
-Usa el canal de feedback indicado en las notas de la build que estás probando, o el formulario de reporte disponible en esa build. No asumir nombres de canales o sincronización automática a partir de un documento antiguo.
+## Dónde avisar
+
+> **A DEFINIR POR LA RAÍZ:** canal oficial para testers (dónde se envía el aviso, quién lo recibe y cómo se responde).
+
+Hasta que se indique, sigue las instrucciones que acompañen a la versión que te enviemos.
+
+La aplicación tiene una pantalla de informes («Informes», o «Testing Center» con acceso de tester).
+
+> **A DEFINIR POR LA RAÍZ:** si los testers deben usar esa pantalla como canal.
+
+Si te pedimos usarla, ten en cuenta que **no todos sus formularios envían lo que escribes**: lee el texto que aparece junto al botón de enviar. En particular, el «Título local» y las «Notas locales» no se envían. Las capturas y los registros todavía no se pueden adjuntar.
 
 ## Qué incluir
 
-- Versión de la app y canal; versión de Windows.
-- Pantalla, perfil de prueba y simulador utilizado.
-- Estado de la fuente: live, desconectada o fixture explícito de un entorno de prueba.
-- Pasos para repetirlo, resultado esperado y resultado observado.
-- Si ocurre siempre y si cambia al reiniciar o volver a abrir el perfil.
-- Captura o diagnóstico revisado por ti cuando ayude a entender el fallo.
+- Versión de Vantare y canal (Beta o Nightly): míralos en **Ajustes → Actualizaciones**.
+- Versión de Windows.
+- Simulador y si estabas en una sesión.
+- Pantalla de Vantare u overlay afectado.
+- Pasos para repetirlo.
+- Qué esperabas y qué ocurrió.
+- Si ocurre siempre y si cambia al reiniciar Vantare.
+- Una captura de pantalla, si ayuda.
 
-No adjuntar credenciales ni paquetes indiscriminados de perfiles/logs. La exportación diagnóstica debe mostrar el contenido permitido antes de enviarlo; ver [contrato](telemetry-core/inspector-privacy-diagnostic-export-isa-104.md).
+Para una sugerencia, explica qué intentabas hacer y qué te lo impide.
 
-## Qué reportar
+## Diagnóstico
 
-Cierres inesperados, cambios que no persisten tras confirmar autoguardado, errores de datos, diferencias entre Studio/Desktop/OBS y fallos de cuenta, audio o actualizador. La disponibilidad esperada depende de las notas y del alcance de la build. No descartar un problema de Engineer, Pedals o un widget porque figurase como futuro en junio.
+En **Ajustes → Diagnóstico** puedes pulsar «Preparar informe» y después «Copiar informe» para pegarlo junto a tu aviso. Preparar o copiar el informe no lo envía. Revísalo antes de compartirlo.
 
-Las sugerencias deben explicar qué intentabas hacer y qué te impide hacerlo. [Incidencias por versión](tester-known-issues.md).
+## Cuida tus datos
 
-## Seguimiento interno
+No envíes contraseñas, códigos de acceso ni carpetas completas de datos. Revisa las capturas para que no muestren información personal tuya o de otras personas.
 
-El equipo registra el problema en Notion y enlaza la referencia GitHub necesaria para código y CI. Un reporte recibido no significa reproducido, corregido, integrado ni publicado. No se promete sincronización automática entre Discord, archivos Markdown y Notion.
+## Después de avisar
+
+Que hayamos recibido un aviso no significa que ya esté reproducido, arreglado o incluido en tu versión.
+
+[Instalar y probar](tester-build-instructions.md) · [OBS](obs-local-setup.md) · [Incidencias y límites](tester-known-issues.md).

@@ -1,24 +1,17 @@
-# OBS en el mismo ordenador
+# Vantare en OBS
 
-Vantare sirve el overlay en loopback; OBS y Vantare deben ejecutarse en el mismo PC. El servidor rechaza `0.0.0.0` y direcciones LAN mediante `ValidateAddr` en [server.go](https://github.com/isaacalbala12/Vantare-Simracing-Suite/blob/5e1da3f68f9735d60057b61798d55849bbca0677/vantare-v2/internal/server/server.go). El [plan de doble PC](obs-lan-double-pc-plan.md) es una propuesta, no una receta disponible.
+Todavía no hay una dirección (URL) para añadir los overlays de Vantare a OBS. En Studio, «Publicar en OBS» aparece como «Próximamente».
 
-## Configuración
+## Alternativa: «Captura de ventana»
 
-1. Abrir Vantare y el perfil deseado en Overlay Studio.
-2. Copiar la URL de OBS que proporciona Studio. Usar esa URL para conservar el perfil y el puerto reales.
-3. En OBS, añadir una fuente **Navegador**, pegar la URL y ajustar ancho/alto a la composición.
-4. Esperar el guardado del perfil en Studio y comprobar el resultado en OBS.
+Mientras tanto, la propia aplicación sugiere usar **Captura de ventana** en OBS Studio. Es una alternativa **sin probar formalmente**: no garantizamos que se vea bien en todos los equipos, ni con fondo transparente.
 
-La forma de la URL es `http://127.0.0.1:39261/overlay?profile=<archivo-del-perfil>`. El puerto predeterminado puede cambiar con `-http`; no inventar un ID ni abrir un puerto de red para resolver un perfil ausente.
+1. Abre Vantare y, en Studio, pulsa «Mostrar en pista».
+2. En OBS Studio, añade una fuente **Captura de ventana** y busca la ventana de Vantare con los overlays. Todavía no hemos comprobado con qué nombre aparece en la lista ni si se puede capturar.
+3. Comprueba la imagen en la vista previa de OBS antes de grabar o emitir.
 
-## Diagnóstico
+Si la pruebas, funcione o no, [cuéntanoslo](tester-feedback-process.md): indica tu versión de Vantare, la de Windows y la de OBS, qué ventana elegiste y qué viste.
 
-- **No conecta:** comprobar que Vantare está abierto y consultar `/health` en la misma dirección local. Salud HTTP no prueba que haya datos LMU.
-- **Perfil no encontrado:** volver a copiar la URL desde Studio con el perfil abierto.
-- **Overlay vacío:** comprobar widgets habilitados, perfil, tamaño de fuente y estado de telemetría. Un overlay transparente puede estar conectado y no tener contenido disponible.
-- **No refleja una edición:** revisar confirmación/error de autoguardado y que ambas superficies usen el mismo perfil; refrescar la fuente de navegador si procede.
-- **Audio Engineer:** consultar [configuración específica](engineer-obs-setup.md); la fuente gráfica no implica captura de audio del sistema.
+No uses direcciones `http://127.0.0.1…` de guías anteriores: no sirven para la aplicación actual.
 
-## Referencia técnica
-
-Overlay usa `/telemetry/overlay-v2/projection`; Engineer conserva `/engineer/stream`. Las antiguas rutas Overlay V1 y `/telemetry/stream` no son el contrato productivo actual. Ver [transporte](telemetry-core/projection-transport.md).
+[Instalar y probar](tester-build-instructions.md) · [Incidencias y límites](tester-known-issues.md).

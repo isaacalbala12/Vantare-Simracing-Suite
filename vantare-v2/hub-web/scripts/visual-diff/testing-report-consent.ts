@@ -3,7 +3,7 @@ import type { Page } from "playwright-core";
 import { PNG } from "pngjs";
 
 const consentLabel =
-  "He revisado y acepto enviar este contenido al equipo de Vantare";
+  "He revisado y acepto enviar los datos de esta vista previa";
 function luminance(rgb: number[]) {
   const channels = rgb.map((value) => {
     const s = value / 255;

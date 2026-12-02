@@ -216,7 +216,7 @@ async function prepareReportPreview(page: Page, accepted: boolean) {
     );
   const unchecked = await assertReportConsent(page, false);
   const checkbox = page.getByRole("checkbox", {
-    name: "He revisado y acepto enviar este contenido al equipo de Vantare",
+    name: "He revisado y acepto enviar los datos de esta vista previa",
     exact: true,
   });
   await checkbox.check();

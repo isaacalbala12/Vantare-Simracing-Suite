@@ -760,9 +760,17 @@ carpeta; no se ha cambiado nada».
 registro se siguen comprobando por propiedad de la raíz. Los datos viven en la
 generación de cada raíz. Los candados (`beta-session.lock`, `.operation.lock`)
 conservan su nombre porque son de cada raíz y los usan versiones publicadas.
+
 Con instancias separadas, un arranque nightly fallido ya no puede mandar la
 parada al Vantare beta abierto. Si se abren los dos a la vez, cada uno lleva su
 núcleo y sus overlays.
+
+> **Nota (#2920).** `beta-session.lock` se llama igual en todos los canales y es
+> por raíz de instalación; encontrarlo en la raíz nightly es normal. El archivo
+> no se borra al soltar el candado: verlo no significa que haya una sesión
+> abierta. Matiz conocido, ajeno a este archivo: sin `--instancia`, el mutex del
+> lanzador cae a `Global\vantare-launcher-<usuario>`, sin canal. Lo usan
+> `--parar` sin instancia y un arranque directo del ejecutable, no los accesos.
 
 Sin cambios: `state.json` v1, manifiesto, generaciones, `installer-ui.json`,
 catálogo de miembros retirados, códigos 0–5, protocolo y licencias (nightly

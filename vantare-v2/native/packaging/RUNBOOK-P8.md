@@ -14,6 +14,12 @@ copia y se lee; Setup, Vantare y las capturas se lanzan **siempre** con la tarea
 | Nightly (se prueba) | `%LOCALAPPDATA%\Programs\Vantare Nightly` | `VantareNativeNightly` | `native-nightly` |
 | Beta personal (**no se toca**) | la de `InstallLocation` (normalmente `Programs\Vantare`) | `VantareNativeBeta` | `native-beta` |
 
+**Candado de sesión (#2920).** `beta-session.lock` se llama igual en todos los canales y es por raíz de
+instalación; encontrarlo en la raíz nightly es normal. El archivo queda al soltar el candado, así que verlo no
+significa que haya una sesión abierta. Matiz conocido, ajeno a este archivo: sin `--instancia`, el mutex del
+lanzador cae a `Global\vantare-launcher-<usuario>`, sin canal (lo usan `--parar` sin instancia y un arranque
+directo del exe, no los accesos).
+
 ## 1. Qué NO hacer
 
 - Matar procesos por nombre (`taskkill /IM`, `Stop-Process -Name`, comodines). Solo por PID propio verificado.

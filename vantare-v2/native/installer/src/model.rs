@@ -85,7 +85,7 @@ pub fn error_text(code: u8) -> (&'static str, &'static str) {
         ),
         3 => (
             "Necesitas un Setup más reciente",
-            "Ya tienes una versión más reciente de Vantare o de tus datos. Descarga el instalador adecuado. Tus datos se conservan.",
+            "Ya tienes una versión más reciente de Vantare o de tus datos. No se ha borrado nada. Usa el Setup más reciente o instala en otra carpeta.",
         ),
         4 => (
             "Comprueba el arranque anterior",

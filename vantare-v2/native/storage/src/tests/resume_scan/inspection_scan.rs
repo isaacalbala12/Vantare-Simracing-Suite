@@ -87,3 +87,33 @@ fn middle_corruption_fails_at_the_same_index_and_preserves_the_prefix() {
     assert_eq!(result.decoded.last(), Some(&index));
     assert_eq!(result.consumed, (1..=1040).collect::<Vec<_>>());
 }
+
+#[test]
+fn corruption_after_a_window_with_holes_preserves_the_partial_batch() {
+    let chunks = with_holes(1100, 17, 3);
+    let db = with(&chunks);
+    // La primera ventana termina con siete filas pendientes de la última tanda.
+    // La vuelta se sella en la primera fila de la segunda ventana.
+    assert_eq!(chunks[870].index, 1024);
+    assert_eq!(chunks[871].index, 1025);
+    assert!(chunks[871].block.sealed_at.is_some());
+    let index = chunks[872].index;
+    Connection::open(&db.0)
+        .unwrap()
+        .execute(
+            "UPDATE series_chunks SET payload = '[]'::BLOB WHERE idx = ?",
+            [index],
+        )
+        .unwrap();
+
+    let result = equivalent(&db);
+    assert!(result.summary.is_err());
+    assert_eq!(result.decoded.last(), Some(&index));
+    assert_eq!(
+        result.consumed,
+        chunks[..864]
+            .iter()
+            .map(|chunk| chunk.index)
+            .collect::<Vec<_>>()
+    );
+}

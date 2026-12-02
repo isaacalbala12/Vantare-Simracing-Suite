@@ -156,7 +156,7 @@ pub(super) fn read(store: &Store) -> Result<Option<Saved>> {
 }
 
 /// También detecta cambios en el payload que conservan idx y watermark.
-/// DuckDB lee el `BLOB` de forma vectorizada, sin parsear cada bloque como JSON.
+/// `DuckDB` lee el `BLOB` de forma vectorizada, sin parsear cada bloque como JSON.
 fn fingerprint(connection: &Connection) -> duckdb::Result<u64> {
     connection.query_row(
         "SELECT coalesce(bit_xor(hash(idx, payload)), 0)::UBIGINT FROM series_chunks WHERE idx > 0",

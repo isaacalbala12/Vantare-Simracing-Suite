@@ -123,8 +123,63 @@ try{
   Require (Test-Throws {$null=Assert-TandaControllerReady $validReady.Replace($mutation[0],$mutation[1])} 'QA_CONTROLADOR:*') "Respuesta de arranque aceptada con $($mutation[1])"
  }
  Require (Test-Throws {$null=Assert-TandaControllerReady 'CONTROLADOR_LISTO no-json'} '*') 'Respuesta de arranque rota aceptada'
+ # El trabajador (Limited) no puede abrir el proceso elevado de OTRA cuenta (Get-Process/StartTime darían «acceso denegado»):
+# la vida del controlador se comprueba por CIM (Win32_Process.CreationDate), que lee cualquier usuario. Con un proceso vivo
+# cuya hora de inicio coincide pasa; con otro PID, otra hora o sin proceso, no.
+$aliveSession=Join-Path $work 'vida\tanda-20261201T120000Z'
+$null=New-Item -ItemType Directory -Path (Join-Path $aliveSession 'salida-elevada') -Force
+$me=[Diagnostics.Process]::GetCurrentProcess()
+function Write-Alive($ProcessId,[DateTime]$Started){
+ [IO.File]::WriteAllText((Join-Path $aliveSession 'salida-elevada\controlador.json'),(ConvertTo-Json -Compress -InputObject @{pid=$ProcessId;started_utc=$Started.ToUniversalTime().ToString('o');elevated=$true;ps_major=5}))
+}
+function Get-Process {throw 'Assert-TandaControllerAlive no debe usar Get-Process (acceso denegado a procesos elevados de otra cuenta)'}
+Write-Alive $me.Id $me.StartTime
+Require ((Assert-TandaControllerAlive $aliveSession).pid -eq $me.Id) 'El controlador vivo no se reconoció por CIM'
+Write-Alive $me.Id $me.StartTime.AddMinutes(-5)
+Require (Test-Throws {$null=Assert-TandaControllerAlive $aliveSession} '*ya no está en ejecución*') 'Una hora de inicio distinta pasó (PID reutilizado)'
+Write-Alive 2999999 $me.StartTime
+Require (Test-Throws {$null=Assert-TandaControllerAlive $aliveSession} '*ya no está en ejecución*') 'Un PID inexistente pasó'
+Remove-Item Function:Get-Process
+ # --- Oplock: un proceso del usuario bloquea un fichero de la evidencia con un oplock batch. La lectura del controlador debe
+# vencer (no bloquear el bucle) y la salida por EOF/plazo seguir funcionando. ---
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class OplockHolder {
+ [DllImport("kernel32.dll", SetLastError=true, CharSet=CharSet.Unicode)] static extern IntPtr CreateFileW(string file, uint access, uint share, IntPtr security, uint disposition, uint flags, IntPtr template);
+ [DllImport("kernel32.dll", SetLastError=true)] static extern bool DeviceIoControl(IntPtr handle, uint code, IntPtr inBuffer, uint inSize, IntPtr outBuffer, uint outSize, out uint returned, IntPtr overlapped);
+ [DllImport("kernel32.dll", SetLastError=true)] public static extern bool CloseHandle(IntPtr handle);
+ public static IntPtr Hold(string path) {
+  IntPtr h = CreateFileW(path, 0x80000000, 7, IntPtr.Zero, 3, 0x40000000, IntPtr.Zero);
+  if (h == new IntPtr(-1)) throw new Exception("CreateFile " + Marshal.GetLastWin32Error());
+  IntPtr overlapped = Marshal.AllocHGlobal(32); for (int i = 0; i < 32; i++) Marshal.WriteByte(overlapped, i, 0);
+  uint returned; bool ok = DeviceIoControl(h, 0x00090008, IntPtr.Zero, 0, IntPtr.Zero, 0, out returned, overlapped);
+  int error = Marshal.GetLastWin32Error();
+  if (ok || error != 997) { CloseHandle(h); throw new Exception("oplock no concedido: " + error); }
+  return h;
+ }
+}
+'@
+$ioText=[regex]::Match((Get-Content -LiteralPath "$PSScriptRoot/SAMPLER_CONTROL.ps1" -Raw),"(?s)\`$ioSource=@'\r?\n(.*?)\r?\n'@").Groups[1].Value
+Require ($ioText.Contains('class TandaIo')) 'No se encontró TandaIo en SAMPLER_CONTROL.ps1'
+Add-Type -TypeDefinition $ioText
+$oplockFile=Join-Path $work 'con-oplock.json';[IO.File]::WriteAllText($oplockFile,'{"id":"x"}')
+$state=0
+Require (([TandaIo]::ReadSmall($oplockFile,256,1000,[ref]$state)) -ceq '{"id":"x"}' -and $state -eq 1) 'ReadSmall no lee un fichero libre'
+$handle=[OplockHolder]::Hold($oplockFile)
+try{
+ $clock=[Diagnostics.Stopwatch]::StartNew()
+ $text=[TandaIo]::ReadSmall($oplockFile,256,800,[ref]$state)
+ Require ($state -eq 0 -and $null -eq $text -and $clock.ElapsedMilliseconds -lt 4000) "La lectura con oplock no venció a tiempo (estado $state, $($clock.ElapsedMilliseconds) ms)"
+ $clock.Restart()
+ $null=[TandaIo]::ReadSmall($oplockFile,256,800,[ref]$state)
+ Require ($state -eq 0 -and $clock.ElapsedMilliseconds -lt 4000) 'Una segunda lectura pendiente no reutilizó la primera'
+}finally{$null=[OplockHolder]::CloseHandle($handle)}
+$deadlineRead=[DateTime]::UtcNow.AddSeconds(10);$state=0;$text=$null
+while($state -ne 1 -and [DateTime]::UtcNow -lt $deadlineRead){$text=[TandaIo]::ReadSmall($oplockFile,256,500,[ref]$state)}
+Require ($state -eq 1 -and $text -ceq '{"id":"x"}') 'Al soltar el oplock la lectura no se completó'
  # La guarda de higiene aborta con CUALQUIER tarea Vantare* elevada (Highest) y no borra nada.
- foreach($case in @(@{tasks=@(@{n='Otra';l='Highest'},@{n='VantareX';l='Limited'});ok=$true},@{tasks=@(@{n='Vantare-tanda-20261130T150500Z-sampler-r1';l='Highest'});ok=$false},@{tasks=@(@{n='Vantare1793-a';l='Highest'});ok=$false})){
+ foreach($case in @(@{tasks=@(@{n='Otra';l='Highest'},@{n='VantareX';l='Limited'},@{n='Vantare1793-a';l='Limited'},@{n='Vantare LMU Calendar Discord Reader';l='Limited'},@{n='Vantare Supabase Production Backup';l='Limited'},@{n='Vantare-PullServerBackups';l='Limited'});ok=$true},@{tasks=@(@{n='Vantare-tanda-20261130T150500Z-sampler-r1';l='Highest'});ok=$false},@{tasks=@(@{n='Vantare1793-a';l='Highest'});ok=$false})){
   $stub='function Get-ScheduledTask{@('+(($case.tasks|ForEach-Object {"[pscustomobject]@{TaskName='$($_.n)';TaskPath='\';Principal=[pscustomobject]@{RunLevel='$($_.l)'}}"}) -join ',')+')}'+"`nfunction Unregister-ScheduledTask{throw 'no se borra nada'}`n"+(New-TandaTaskGuardCode)
   $guardOut=& (Join-Path $PSHOME 'pwsh.exe') -NoProfile -NonInteractive -EncodedCommand ([Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($stub))) 2>&1
   if($case.ok){Require ($LASTEXITCODE -eq 0 -and ($guardOut -join '') -ceq 'ok') "La guarda rechazó tareas normales: $guardOut"}
@@ -241,6 +296,18 @@ try{
  $end=Invoke-Expression ((New-TandaControllerEndCheckCode $remote).Replace('C:/VantareQA',$fixture.qa.Replace('\','/')))
  Require ($end -ceq 'ok') 'La comprobación de fin falló'
  Wait-Until {$n=@(Get-EtwSessions);($n -contains $foreign) -and ($n -notcontains $stale)} 20 'ETW al terminar: solo la sesión ajena de este ensayo sigue'
+ # ===== Oplock sobre el pedido: el controlador sigue vigilando EOF =====
+ $fixture=New-Fixture 'oplock'
+ $controller=Start-TestController $fixture (New-TestPayload $fixture -Seconds 3)
+ Request-Round $fixture 'round-1'
+ $handle=[OplockHolder]::Hold((Join-Path $fixture.evidence 'perf\round-1\sampler-pedido.json'))
+ try{
+  Start-Sleep -Seconds 3
+  Require (-not $controller.process.HasExited) 'El controlador terminó con el pedido bloqueado'
+  $clock=[Diagnostics.Stopwatch]::StartNew()
+  $stop=Stop-TestController $controller 15
+  Require ($stop.code -eq 0 -and $stop.out -match 'CONTROLADOR_FIN eof' -and $clock.Elapsed.TotalSeconds -lt 15) "Con un oplock sobre el pedido el controlador no salió por EOF a tiempo: $($stop.out)"
+ }finally{$null=[OplockHolder]::CloseHandle($handle)}
  # ===== EOF en mitad de una ronda: el Job se lleva a MUESTREAR =====
  $fixture=New-Fixture 'eof-ronda'
  $controller=Start-TestController $fixture (New-TestPayload $fixture -Seconds 3)

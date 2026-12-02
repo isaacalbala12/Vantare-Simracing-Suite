@@ -49,7 +49,7 @@ function New-TandaSshPayload([string]$Code){
  $prologue=(Get-Content -LiteralPath (Join-Path $PSScriptRoot 'ENTORNO_ELEVADO.ps1') -Raw).Replace("`r`n","`n").TrimEnd("`n")
  $body=$Code.Replace("`r`n","`n").Trim("`n")
  if(@($body -split "`n"|Where-Object {$_.Trim() -ceq '#FIN-CARGA'}).Count){throw 'QA_SSH: el codigo remoto contiene la marca de fin de carga'}
- $payload=$prologue+"`nAssert-ElevatedEnvironment`n"+$body+"`n#FIN-CARGA`n"
+ $payload=$prologue+"`nAssert-ElevatedEnvironment`nInitialize-ElevatedTemp`n"+$body+"`n#FIN-CARGA`n"
  if($payload -match '[^\x00-\x7F]'){throw 'QA_SSH: el codigo remoto no es ASCII (viaja por stdin verificado)'}
  $payload
 }
@@ -63,8 +63,10 @@ function Get-TandaPayloadSha256([string]$Payload){
 # por stderr (con -EncodedCommand, 5.1 los emitiría como CLIXML).
 function New-TandaElevatedCommand([string]$PayloadSha256){
  if($PayloadSha256 -cnotmatch '\A[0-9a-f]{64}\z'){throw 'QA_CONTROLADOR: hash de carga inválido'}
- $boot='$b=New-Object Text.StringBuilder;while(($l=[Console]::In.ReadLine()) -ne $null){[void]$b.Append($l).Append([char]10);if($l -ceq ''#FIN-CARGA''){break}};$s=$b.ToString();'+
-  '$h=-join([Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::ASCII.GetBytes($s))|ForEach-Object {$_.ToString(''x2'')});'+
+ # El arranque NO usa cmdlets ni New-Object: el descubrimiento de comandos puede autocargar un módulo de PSModulePath (5.1 añade
+ # Documents del usuario al arrancar) ANTES de verificar el hash. Solo tipos de .NET y operadores.
+ $boot='$b=[Text.StringBuilder]::new();while(($l=[Console]::In.ReadLine()) -ne $null){[void]$b.Append($l).Append([char]10);if($l -ceq ''#FIN-CARGA''){break}};$s=$b.ToString();'+
+  '$h=[BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::ASCII.GetBytes($s))).Replace(''-'','''').ToLowerInvariant();'+
   'if($h -cne '''+$PayloadSha256+'''){[Console]::Out.WriteLine(''CONTROLADOR_ERROR carga alterada o truncada'');exit 97};try{& ([scriptblock]::Create($s))}catch{[Console]::Error.WriteLine($_.Exception.Message);exit 1}'
  $bootstrap=[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($boot))
  $clear=($script:TandaClearedVariables|ForEach-Object {'set "'+$_+'="'}) -join '& '

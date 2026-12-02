@@ -23,6 +23,14 @@ function Read-CompleteFile([string]$Path,[scriptblock]$Parse,[int]$Seconds=30){
  }
 }
 function Read-CompleteJson([string]$Path){Read-CompleteFile $Path {param($t) if($t.Trim()){$t|ConvertFrom-Json -AsHashtable -NoEnumerate}else{$null}}}
+# Senal del controlador: ciclos.txt sube una vez por vuelta completa del bucle. Lo que se ponga en evidence ANTES de leer el
+# contador ya ha sido examinado por una vuelta entera cuando el contador sube dos (sin dormir a ciegas).
+function Get-ControllerCycles($Fixture){$f=Join-Path $Fixture.out 'ciclos.txt';if(Test-Path -LiteralPath $f){Read-CompletePid $f}else{0}}
+function Wait-ControllerExamined($Fixture,[string]$What){
+ $before=Get-ControllerCycles $Fixture
+ Wait-Until {(Get-ControllerCycles $Fixture) -ge ($before+2)} 30 "El controlador no completó dos vueltas del bucle ($What)"
+}
+function Get-ControllerLog($Fixture){$f=Join-Path $Fixture.out 'controlador.log';if(Test-Path -LiteralPath $f){Read-CompleteFile $f {param($t) $t}}else{''}}
 function Read-CompletePid([string]$Path){Read-CompleteFile $Path {param($t) if($t.Trim() -cmatch '\A[0-9]+\z'){[int]$t.Trim()}else{$null}}}
 $worker='S-1-5-21-1111111111-2222222222-3333333333-1001'
 $work=Join-Path ([IO.Path]::GetTempPath()) ('vantare-controlador-'+[guid]::NewGuid().ToString('N'))
@@ -108,6 +116,7 @@ function Get-EvidenceSnapshot($Fixture){
  @(Get-ChildItem -LiteralPath $Fixture.evidence -Recurse -Force|ForEach-Object {$_.FullName.Substring($Fixture.evidence.Length)+'|'+$_.Attributes+'|'+$(if(-not $_.PSIsContainer){(Get-FileHash -LiteralPath $_.FullName).Hash}else{''})}|Sort-Object)
 }
 function Get-EtwSessions{@(& logman.exe query -ets|ForEach-Object {($_.Trim() -split '\s+')[0]}|Where-Object {$_ -match '^(vantare141|vantare-sonda|otra-sesion-qa)'})}
+$stale=$null;$foreign=$null   # el finally limpia aunque la prueba falle antes de crearlas (si no, su error tapa el real)
 try{
  # ===== Unidad: carga útil, línea de comandos y respuesta de arranque =====
  $fixture=New-Fixture 'unidad'
@@ -175,6 +184,28 @@ public static class OplockHolder {
 $ioText=[regex]::Match((Get-Content -LiteralPath "$PSScriptRoot/SAMPLER_CONTROL.ps1" -Raw),"(?s)\`$ioSource=@'\r?\n(.*?)\r?\n'@").Groups[1].Value
 Require ($ioText.Contains('class TandaIo')) 'No se encontró TandaIo en SAMPLER_CONTROL.ps1'
 Add-Type -TypeDefinition $ioText
+# Ruta esperada: se abre PRIMERO y se comprueba la ruta FINAL del handle, de modo que un enlace o junction que aparezca entre una
+# comprobacion previa y la apertura no se sigue.
+$ioDir=Join-Path $work 'ruta-final';$null=New-Item -ItemType Directory -Path (Join-Path $ioDir 'real') -Force
+$ioFinal=[TandaIo]::FinalDirectory($ioDir)
+Require ($ioFinal -like '?:\*' -and $ioFinal -notmatch '~\d') "FinalDirectory no devolvió la ruta canónica: $ioFinal"
+$realFile=Join-Path $ioDir 'real\pedido.json';[IO.File]::WriteAllText($realFile,'{"id":"round-1"}')
+$state=0
+# $work cuelga de TEMP (nombre corto 8.3 en este equipo): la ruta esperada sale del handle, no de comparar texto.
+Require (([TandaIo]::ReadSmall($realFile,256,2000,($ioFinal+'\real\pedido.json'),[ref]$state)) -ceq '{"id":"round-1"}' -and $state -eq 1) 'Un fichero normal en su ruta esperada no se leyó'
+$linkFile=Join-Path $ioDir 'enlace.json';$null=New-Item -ItemType SymbolicLink -Path $linkFile -Target $realFile
+$text=[TandaIo]::ReadSmall($linkFile,256,2000,($ioFinal+'\enlace.json'),[ref]$state)
+Require ($null -eq $text -and $state -eq 4) "Se leyó a través de un enlace simbólico (estado $state)"
+$junction=Join-Path $ioDir 'union';$null=New-Item -ItemType Junction -Path $junction -Target (Join-Path $ioDir 'real')
+$text=[TandaIo]::ReadSmall((Join-Path $junction 'pedido.json'),256,2000,($ioFinal+'\union\pedido.json'),[ref]$state)
+Require ($null -eq $text -and $state -eq 4) "Se leyó a través de un junction (estado $state)"
+# Control de la prueba: sin ruta esperada (firma antigua) el enlace SÍ se sigue; lo que lo impide es la comprobación.
+$text=[TandaIo]::ReadSmall($linkFile,256,2000,[ref]$state)
+Require ($text -ceq '{"id":"round-1"}' -and $state -eq 1) 'La firma sin ruta esperada debería seguir el enlace (control de la prueba)'
+(Get-Item -LiteralPath $linkFile -Force).Delete();(Get-Item -LiteralPath $junction -Force).Delete()
+# Carrera real entre comprobar y abrir (fichero normal alternado con un enlace a un pedido válido): ninguna lectura se acepta.
+$raceOut=& (Join-Path $PSHOME 'pwsh.exe') -NoProfile -NonInteractive -File (Join-Path $PSScriptRoot 'PROBAR_ENLACE_PEDIDO.ps1') 2>&1
+Require ($LASTEXITCODE -eq 0 -and ($raceOut|Select-Object -Last 1) -like 'PASS*') "El controlador aceptó un pedido cambiado a enlace entre comprobar y abrir: $($raceOut -join ' ')"
 $oplockFile=Join-Path $work 'con-oplock.json';[IO.File]::WriteAllText($oplockFile,'{"id":"x"}')
 $state=0
 Require (([TandaIo]::ReadSmall($oplockFile,256,1000,[ref]$state)) -ceq '{"id":"x"}' -and $state -eq 1) 'ReadSmall no lee un fichero libre'
@@ -220,27 +251,29 @@ Require ($state -eq 1 -and $text -ceq '{"id":"x"}') 'Al soltar el oplock la lect
  Assert-TandaProtectedLayout $arbol 'O:BAG:SYD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)'
  # Pedidos que NO se aceptan: fuera de orden, >256 B, campos de más, otro id, enlaces.
  Request-Round $fixture 'round-2'
- Start-Sleep -Milliseconds 1500
+ Wait-ControllerExamined $fixture 'pedido fuera de orden'
  Require (-not (Test-Path -LiteralPath (Join-Path $fixture.out 'round-2')) -and -not (Test-Path -LiteralPath (Join-Path $fixture.out 'round-1'))) 'Se aceptó un pedido fuera de orden'
  Remove-Item -LiteralPath (Join-Path $fixture.evidence 'perf\round-2') -Recurse -Force
  $bad=@{grande=('{"id":"round-1","x":"'+('a'*300)+'"}');campos='{"id":"round-1","segundos":1}';otroid='{"id":"round-2"}';rotura='{"id":"round-1"';programa='{"id":"round-1"} ; calc'}
  foreach($key in $bad.Keys){
   Request-Round $fixture 'round-1' $bad[$key]
-  Start-Sleep -Milliseconds 700
+  Wait-ControllerExamined $fixture "pedido inválido $key"
   Require (-not (Test-Path -LiteralPath (Join-Path $fixture.out 'round-1'))) "Se aceptó el pedido inválido: $key"
   Remove-Item -LiteralPath (Join-Path $fixture.evidence 'perf\round-1\sampler-pedido.json')
  }
  $elsewhere=Join-Path $work 'pedido-valido.json';[IO.File]::WriteAllText($elsewhere,'{"id":"round-1"}')
  $link=Join-Path $fixture.evidence 'perf\round-1\sampler-pedido.json'
  $null=New-Item -ItemType SymbolicLink -Path $link -Target $elsewhere
- Start-Sleep -Milliseconds 700
+ Wait-ControllerExamined $fixture 'pedido enlace simbólico'
  Require (-not (Test-Path -LiteralPath (Join-Path $fixture.out 'round-1'))) 'Se aceptó un pedido que es un enlace simbólico'
+ $log=Get-ControllerLog $fixture
+ Require ($log -match 'pedido rechazado \(>256 B\) round-1' -and $log -match 'pedido rechazado \(contenido\) round-1' -and $log -match 'pedido rechazado \((enlace|la ruta abierta no es la esperada)\) round-1') 'El controlador no anotó el rechazo de los pedidos inválidos y del enlace'
  (Get-Item -LiteralPath $link -Force).Delete()
  Remove-Item -LiteralPath (Join-Path $fixture.evidence 'perf\round-1') -Recurse -Force
  $null=New-Item -ItemType Directory -Path (Join-Path $work 'destino-junction')
  $null=New-Item -ItemType Junction -Path (Join-Path $fixture.evidence 'perf\round-1') -Target (Join-Path $work 'destino-junction')
  [IO.File]::WriteAllText((Join-Path $work 'destino-junction\sampler-pedido.json'),'{"id":"round-1"}')
- Start-Sleep -Milliseconds 700
+ Wait-ControllerExamined $fixture 'pedido tras un junction'
  Require (-not (Test-Path -LiteralPath (Join-Path $fixture.out 'round-1'))) 'Se aceptó un pedido tras un junction'
  (Get-Item -LiteralPath (Join-Path $fixture.evidence 'perf\round-1') -Force).Delete()
  # El pedido válido de la ronda siguiente se atiende; la identidad dudosa se ignora y la válida se copia limpia.
@@ -251,7 +284,7 @@ Require ($state -eq 1 -and $text -ceq '{"id":"x"}') 'Al soltar el oplock la lect
  foreach($junk in @('x',('{"process_id":1,"padding":"'+('a'*5000)+'"}'),'{"process_id":-3,"created_utc":"2026-12-01T12:00:00Z","image_name":"a.exe","image_sha256":"zz","start_qpc":1}',
   '{"process_id":12,"created_utc":"2026-12-01T12:00:00Z","image_name":"..\\a.exe","image_sha256":"'+('a'*64)+'","start_qpc":1}')){
   [IO.File]::WriteAllText((Join-Path $perf1 'root-info.json'),$junk)
-  Start-Sleep -Milliseconds 400
+  Wait-ControllerExamined $fixture 'identidad dudosa'
   Require (-not (Test-Path -LiteralPath (Join-Path $roundOut 'root-info.json'))) 'Se copió una identidad inválida'
  }
  $identity='{"process_id":4321,"created_utc":"2026-12-01T12:00:00.5Z","image_name":"vantare-overlays-rune.exe","image_sha256":"'+('A'*64)+'","start_qpc":123456789,"extra":"no pasa","command_line":"secreto"}'
@@ -276,7 +309,7 @@ Require ($state -eq 1 -and $text -ceq '{"id":"x"}') 'Al soltar el oplock la lect
  # Un segundo pedido de la misma ronda no repite nada; la siguiente (round-2) sí.
  $runBefore=(Read-CompleteJson (Join-Path $roundOut 'muestreo\fake.json')).pid
  Request-Round $fixture 'round-1'
- Start-Sleep -Milliseconds 1200
+ Wait-ControllerExamined $fixture 'segundo pedido de la misma ronda'
  Require ((Read-CompleteJson (Join-Path $roundOut 'muestreo\fake.json')).pid -eq $runBefore -and @(Get-ChildItem -LiteralPath $fixture.out -Directory|Where-Object Name -like 'round-*').Count -eq 1) 'Se repitió la ronda con un segundo pedido'
  # La ronda 2 la pide el código REAL del trabajador (Start-TandaSampler), que además comprueba que el controlador sigue vivo.
  $perf2=Join-Path $fixture.evidence 'perf\round-2'

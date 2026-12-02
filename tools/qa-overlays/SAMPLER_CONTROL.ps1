@@ -109,26 +109,54 @@ $ioSource=@'
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading.Tasks;
+using Microsoft.Win32.SafeHandles;
+public sealed class TandaLinkException : IOException { public TandaLinkException(string message) : base(message) {} }
 public static class TandaIo {
+ [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+ static extern uint GetFinalPathNameByHandleW(SafeFileHandle handle, StringBuilder buffer, uint length, uint flags);
+ [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+ static extern SafeFileHandle CreateFileW(string name, uint access, uint share, IntPtr security, uint disposition, uint flags, IntPtr template);
+ static string FinalPath(SafeFileHandle handle) {
+  StringBuilder buffer = new StringBuilder(2048);
+  uint length = GetFinalPathNameByHandleW(handle, buffer, (uint)buffer.Capacity, 0);
+  if (length == 0 || length >= buffer.Capacity) throw new IOException("ruta final no disponible");
+  string text = buffer.ToString();
+  if (text.StartsWith(@"\\?\UNC\", StringComparison.Ordinal)) return @"\\" + text.Substring(8);
+  if (text.StartsWith(@"\\?\", StringComparison.Ordinal)) return text.Substring(4);
+  return text;
+ }
+ // Ruta canonica (sin enlaces ni nombres cortos) de un directorio de confianza: base para calcular la ruta esperada de un fichero.
+ public static string FinalDirectory(string directory) {
+  using (SafeFileHandle handle = CreateFileW(directory, 0, 7, IntPtr.Zero, 3, 0x02000000, IntPtr.Zero)) {
+   if (handle.IsInvalid) throw new IOException("directorio no abrible");
+   return FinalPath(handle);
+  }
+ }
  static readonly Dictionary<string, Task<string>> Pending = new Dictionary<string, Task<string>>(StringComparer.OrdinalIgnoreCase);
- static string Read(string path, int max) {
+ static string Read(string path, int max, string expected) {
   using (FileStream stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) {
+   // Se abre PRIMERO y se comprueba DESPUES sobre el handle abierto: un enlace o junction cambiado entre una comprobacion
+   // previa y la apertura (el trabajador escribe en evidence) deja otra ruta final y se rechaza.
+   if (expected != null && !string.Equals(FinalPath(stream.SafeFileHandle), expected, StringComparison.OrdinalIgnoreCase)) throw new TandaLinkException("la ruta abierta no es la esperada");
    if (stream.Length > max) return null;
    byte[] buffer = new byte[(int)stream.Length]; int count = 0;
    while (count < buffer.Length) { int read = stream.Read(buffer, count, buffer.Length - count); if (read <= 0) break; count += read; }
    return new UTF8Encoding(false).GetString(buffer, 0, count).TrimStart((char)0xFEFF);
   }
  }
- // state: 0 = sigue pendiente (oplock), 1 = leido, 2 = mayor que max, 3 = error.
- public static string ReadSmall(string path, int max, int timeoutMs, out int state) {
+ // state: 0 = sigue pendiente (oplock), 1 = leido, 2 = mayor que max, 3 = error, 4 = la ruta abierta no es la esperada (enlace).
+ public static string ReadSmall(string path, int max, int timeoutMs, out int state) { return ReadSmall(path, max, timeoutMs, null, out state); }
+ public static string ReadSmall(string path, int max, int timeoutMs, string expected, out int state) {
   Task<string> task;
-  lock (Pending) { if (!Pending.TryGetValue(path, out task)) { task = Task.Run(() => Read(path, max)); Pending[path] = task; } }
+  lock (Pending) { if (!Pending.TryGetValue(path, out task)) { task = Task.Run(() => Read(path, max, expected)); Pending[path] = task; } }
   bool done;
   try { done = task.Wait(timeoutMs); } catch (AggregateException) { done = true; }
   if (!done) { state = 0; return null; }
   lock (Pending) { Pending.Remove(path); }
+  if (task.IsFaulted && task.Exception != null && task.Exception.InnerException is TandaLinkException) { state = 4; return null; }
   if (task.IsFaulted || task.IsCanceled) { state = 3; return null; }
   string text = task.Result;
   if (text == null) { state = 2; return null; }
@@ -206,9 +234,16 @@ function Test-ReparseChain([string]$Path,[string]$Stop){
  $false
 }
 $script:ReadState=3
+$script:Cycles=0
+$script:SessionFinal=$null
 function Read-SmallFile([string]$Path,[int]$Max){
+ # Ruta final esperada = ruta canonica del directorio de sesion (solo administradores) + el resto: se comprueba sobre el
+ # handle ya abierto, no antes (un enlace cambiado entre comprobar y abrir no se sigue).
+ if(-not $script:SessionFinal){$script:SessionFinal=[TandaIo]::FinalDirectory($script:Session)}
+ if(-not $Path.StartsWith($script:Session+'\',[StringComparison]::OrdinalIgnoreCase)){throw 'fichero fuera de la sesion'}
+ $expected=$script:SessionFinal+$Path.Substring($script:Session.Length)
  $state=0
- $text=[TandaIo]::ReadSmall($Path,$Max,1000,[ref]$state)
+ $text=[TandaIo]::ReadSmall($Path,$Max,1000,$expected,[ref]$state)
  $script:ReadState=$state
  if($state -eq 0){Add-LogOnce ('o'+$Path) ('lectura de evidencia sin completar (oplock?): '+[IO.Path]::GetFileName($Path))}
  $text
@@ -220,6 +255,7 @@ function Test-RoundRequest([string]$Id){
   if(Test-ReparseChain $path $script:Session){Add-LogOnce ('p'+$Id+'enlace') "pedido rechazado (enlace) $Id";return $false}
   $text=Read-SmallFile $path 256
   if($script:ReadState -eq 2){Add-LogOnce ('p'+$Id+'grande') "pedido rechazado (>256 B) $Id";return $false}
+  if($script:ReadState -eq 4){Add-LogOnce ('p'+$Id+'ruta') "pedido rechazado (la ruta abierta no es la esperada) $Id";return $false}
   if($script:ReadState -ne 1){return $false}
   if($text -cmatch ('\A\s*\{\s*"id"\s*:\s*"'+[regex]::Escape($Id)+'"\s*\}\s*\z')){return $true}
   Add-LogOnce ('p'+$Id+'contenido') "pedido rechazado (contenido) $Id"
@@ -370,6 +406,10 @@ try{
     $pending=$null
    }
   }
+  # Senal para las pruebas (no decide nada): vueltas completas del bucle. Lo que se ponga en evidence antes de leer el contador
+  # ha sido examinado por una vuelta entera cuando el contador sube dos.
+  $script:Cycles++
+  try{[IO.File]::WriteAllText((Join-Path $script:Out 'ciclos.txt'),[string]$script:Cycles)}catch{}
   Start-Sleep -Milliseconds 50
  }
  $script:Code=$(if($script:Reason -ceq 'ronda-excedida'){1}else{0})

@@ -39,6 +39,9 @@ impl Heard {
             self.activity = activity;
             self.silence = Duration::ZERO;
         } else if since_last_look < UNWATCHED {
+            // Known limit (#2946): if the core's reader thread stalls for 5 s while
+            // the rest of the Hub keeps asking, this counts as a lost source until
+            // a new photo arrives; it is nearly impossible, so it gets no more code.
             self.silence = self.silence.saturating_add(since_last_look);
             if self.silence >= IO_TIMEOUT {
                 self.connected = false;

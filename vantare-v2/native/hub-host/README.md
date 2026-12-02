@@ -88,8 +88,11 @@ aparte de la que Inicio enciende y apaga: pide solo `SessionInfo` a 1 Hz (un
 cambio de estado llega al momento), ocupa una de las 8 plazas del núcleo y se
 cancela al salir. Un pipe callado durante su plazo de E/S (5 s) cuenta como
 fuente perdida **hasta la siguiente foto**: un latido no basta, porque puede
-venir de un núcleo reiniciado sin juego, que no publica ninguna (#2940). Un
-núcleo con datos publica una foto cuando el anfitrión reconecta. El silencio se
+venir de un núcleo reiniciado sin juego, que no publica ninguna (#2940). Si el
+pipe calla su plazo, el lector se reconecta solo; tras reconectar, un núcleo con
+datos le manda una foto y vuelve a «conectada»; uno reiniciado sin juego no manda
+ninguna. Si lo que se para es el hilo lector del anfitrión (N3, #2946), el pipe no
+calla, no hay reconexión y sigue «perdida» hasta la siguiente foto. El silencio se
 mide con el reloj de la sesión y solo mientras el anfitrión mira: un salto de 2 s
 o más entre dos consultas (un PC suspendido) no cuenta.
 
@@ -824,9 +827,14 @@ publicar): una apertura del Hub se lo impediría aunque nadie la retenga ahora.
 `status::core_alive` lee el PID y la época del nombre
 `series-<época>-<pid>.duckdb`. Cuenta como muerto si el PID no existe, si ese
 proceso ya terminó (aunque otro conserve su acceso) o si nació más de 60 s
-después de la época (PID reutilizado). Cualquier duda cuenta como vivo: nombre
-sin época o PID, proceso que no se deja consultar u otro sistema que no sea
-Windows. `analysis.status` aplica la misma regla y, sin Core, dice `stopped` sin
+después de la época (PID reutilizado), o si el programa de ese PID no se llama
+`vantare-core.exe` (solo el nombre de archivo, sin distinguir mayúsculas: otro
+programa que heredó el PID en el primer minuto). Cualquier duda cuenta como
+vivo: nombre sin época o PID, proceso que no se deja consultar (acceso denegado:
+lado seguro, no se abre una grabación que quizá siga escribiendo, y la fila queda
+bloqueada hasta que ese proceso acabe) u otro sistema que no sea Windows. El
+código de salida 259 de un proceso es ambiguo (`STILL_ACTIVE`); el Core no sale
+con él, así que no se trata aparte. `analysis.status` aplica la misma regla y, sin Core, dice `stopped` sin
 causa en la siguiente consulta. Un archivo de estado ilegible o un `file` que no
 corresponde a la fila no la marcan.
 

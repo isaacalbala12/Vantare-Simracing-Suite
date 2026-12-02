@@ -46,12 +46,19 @@ if (-not (Test-Path -LiteralPath $shared)) { throw 'No se encuentra tools/qa-ove
 if ((Get-Content -LiteralPath (Join-Path $PSScriptRoot 'TandaFs.cs') -Raw).Replace("`r`n","`n") -cne (Get-Content -LiteralPath $shared -Raw).Replace("`r`n","`n")) { throw 'TandaFs.cs del muestreador distinto de tools/qa-overlays/TandaFs.cs' }
 # La imagen del proceso medido se BLOQUEA al recibir su identidad (sin leerla: leer 200 MB durante el arranque contaminaría la medición) y su
 # hash se calcula al final DESDE ESE HANDLE; nada de Get-FileHash sobre la ruta, que sigue enlaces y la vuelve a resolver tras la ronda.
-$calls=@($ast.FindAll({param($node) $node -is [Management.Automation.Language.InvokeMemberExpressionAst] -and $node.Expression.Extent.Text -in '[TandaFs]','$rootImageLock'},$true))
-$lock=@($calls|Where-Object {$_.Member.Value -ceq 'LockFile'});$hash=@($calls|Where-Object {$_.Member.Value -ceq 'ComputeSha256'});$dispose=@($calls|Where-Object {$_.Member.Value -ceq 'Dispose'})
+# Orden en MUESTREAR.ps1: Lock-RootImage (una vez) ANTES de muestrear, Assert-RootImageHash (una vez) DESPUES, Dispose al final.
+$named=@($ast.FindAll({param($node) $node -is [Management.Automation.Language.CommandAst]},$true))
+$lock=@($named|Where-Object {$_.GetCommandName() -ceq 'Lock-RootImage'});$verify=@($named|Where-Object {$_.GetCommandName() -ceq 'Assert-RootImageHash'})
+$dispose=@($ast.FindAll({param($node) $node -is [Management.Automation.Language.InvokeMemberExpressionAst] -and $node.Member.Value -ceq 'Dispose' -and $node.Expression.Extent.Text -ceq '$rootImageLock'},$true))
 $sampling=$ast.Find({param($node) $node -is [Management.Automation.Language.StringConstantExpressionAst] -and $node.Value -ceq 'sampler_cpu_time_100ns'},$true)
-if ($lock.Count -ne 1 -or $hash.Count -ne 1 -or $dispose.Count -ne 1 -or -not $sampling) { throw 'MUESTREAR.ps1 no bloquea la imagen medida con TandaFs.' }
-if (-not ($lock[0].Extent.StartOffset -lt $sampling.Extent.StartOffset -and $sampling.Extent.StartOffset -lt $hash[0].Extent.StartOffset)) { throw 'La imagen debe bloquearse antes de muestrear y comprobarse después.' }
-if (@($ast.FindAll({param($node) $node -is [Management.Automation.Language.CommandAst] -and $node.GetCommandName() -ceq 'Get-FileHash'},$true)|Where-Object {$_.Extent.Text -match 'rootImage'}).Count) { throw 'El hash de la imagen medida se calcula con Get-FileHash sobre la ruta.' }
+if ($lock.Count -ne 1 -or $verify.Count -ne 1 -or $dispose.Count -ne 1 -or -not $sampling) { throw 'MUESTREAR.ps1 no bloquea la imagen medida con Lock-RootImage/Assert-RootImageHash.' }
+if (-not ($lock[0].Extent.StartOffset -lt $sampling.Extent.StartOffset -and $sampling.Extent.StartOffset -lt $verify[0].Extent.StartOffset)) { throw 'La imagen debe bloquearse antes de muestrear y comprobarse después.' }
+if (@($named|Where-Object {$_.GetCommandName() -ceq 'Get-FileHash' -and $_.Extent.Text -match 'rootImage'}).Count) { throw 'El hash de la imagen medida se calcula con Get-FileHash sobre la ruta.' }
+# Comportamiento (funciones REALES de MUESTREAR.ps1): bloqueo sin seguir enlaces, el cambiazo del exe no es posible y el hash se comprueba desde el mismo handle.
+foreach ($runtime in @((Join-Path $PSHOME 'pwsh.exe'), $shell)) {
+    $imageOut = & $runtime -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'test_imagen_raiz.ps1') 2>&1
+    if ($LASTEXITCODE -ne 0 -or ($imageOut | Select-Object -Last 1) -notlike 'PASS*') { throw "test_imagen_raiz.ps1 falla con $(Split-Path $runtime -Leaf): $($imageOut -join ' ')" }
+}
 # Los hijos de las pruebas negativas terminan con codigo != 0 a proposito; no se lo dejamos a quien nos llama (el paso de CI usa $LASTEXITCODE).
 $global:LASTEXITCODE=0
-Write-Output 'PASS: 5.1 compila Contadores/Captura/Temperatura/TandaFs a DLL en TEMP con SHA-256 y carga los mismos bytes; powercfg por carpeta del sistema; la imagen medida se bloquea antes de muestrear y se comprueba después desde el mismo handle; TandaFs.cs idéntico al de tools/qa-overlays.'
+Write-Output 'PASS: 5.1 compila Contadores/Captura/Temperatura/TandaFs a DLL en TEMP con SHA-256 y carga los mismos bytes; powercfg por carpeta del sistema; la imagen medida se bloquea antes de muestrear y se comprueba después desde el mismo handle (comportamiento en 5.1 y 7); TandaFs.cs idéntico al de tools/qa-overlays.'

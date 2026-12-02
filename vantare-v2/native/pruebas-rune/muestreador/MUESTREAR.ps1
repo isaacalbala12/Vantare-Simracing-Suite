@@ -51,6 +51,15 @@ foreach ($file in @('Contadores','Captura','Temperatura','TandaFs')) {
         Import-Vantare141Source (Join-Path $PSScriptRoot ($file+'.cs')) $file
     }
 }
+# Imagen del proceso medido (la elige el TRABAJADOR). Se BLOQUEA al recibir su identidad: cada componente de la ruta se abre sin seguir
+# enlaces y el handle no comparte escritura ni borrado, de modo que durante la ronda el fichero no se puede renombrar, borrar ni
+# sobrescribir (ni cambiar por otro con el hash declarado). No se lee nada al bloquear: leer una imagen de ~200 MB durante el arranque
+# contaminaria la medicion. El SHA-256 se calcula AL FINAL desde ese MISMO handle y debe ser el declarado. Si el trabajador ya tenia la
+# imagen abierta con escritura, el bloqueo falla y la ronda es invalida (nunca se mide una imagen que puede cambiar).
+function Lock-RootImage([string]$Path) { [TandaFs]::LockFile($Path) }
+function Assert-RootImageHash($Lock, [string]$Expected) {
+    if ($Lock.ComputeSha256() -cne $Expected.ToLowerInvariant()) { throw 'Imagen raiz distinta al verificar despues de la muestra.' }
+}
 $environment = [ordered]@{
     schema='vantare141.environment.v2';presentmon_version='2.6.0';presentmon_sha256=$expected
     qpc_frequency=[Diagnostics.Stopwatch]::Frequency
@@ -127,7 +136,7 @@ try {
             # Se BLOQUEA ya la imagen (cada componente de la ruta sin seguir enlaces; handle sin compartir escritura ni borrado):
             # no se puede cambiar ni renombrar durante la ronda. No se lee nada ahora: leer una imagen de 200 MB durante el
             # arranque contaminaria la medicion. El hash se calcula al final DESDE ESE MISMO HANDLE.
-            $rootImageLock=[TandaFs]::LockFile($rootImagePath)
+            $rootImageLock=Lock-RootImage $rootImagePath
             $rootImageHash=[string]$rootInfo.image_sha256
             $environment.root_start_qpc=[long]$rootInfo.start_qpc
             $environment.capture_precedes_root=($captureQpc -le [long]$rootInfo.start_qpc)
@@ -205,7 +214,7 @@ try {
         [IO.File]::WriteAllText((Join-Path $out 'presentmon.stderr.txt'),$stderr.GetAwaiter().GetResult())
         if ($pm.ExitCode -ne 0 -or -not (Test-Path -LiteralPath (Join-Path $out 'presentmon.csv'))) { throw 'PresentMon fallo o no produjo CSV.' }
     }
-    if ($PSCmdlet.ParameterSetName -eq 'Deferred' -and $rootImageLock.ComputeSha256() -ne $rootImageHash.ToLowerInvariant()) { throw 'Imagen raiz distinta al verificar despues de la muestra.' }
+    if ($PSCmdlet.ParameterSetName -eq 'Deferred') { Assert-RootImageHash $rootImageLock $rootImageHash }
     if ($NoiseExclusionsFile) {
         $exclusions=@(Get-Content -LiteralPath $NoiseExclusionsFile -Raw | ConvertFrom-Json)
         if ($exclusions.Count -gt 16) { throw 'Demasiadas exclusiones de ruido.' }

@@ -142,14 +142,44 @@ if($foreign.Count){throw ('QA_TASK_FOREIGN: tareas Vantare elevadas (Highest) aj
 '@
 }
 # Tras cerrar el controlador: el árbol elevado y su TEMP ya no existen y no queda ninguna sesión ETW propia.
-function New-TandaControllerEndCheckCode([string]$Remote){
+# Parada del controlador POR FICHERO (ademas del EOF de stdin, que depende de que sshd lo propague): <tanda>\privado\parar. Solo administradores y SYSTEM
+# pueden crearlo (privado es suya); el controlador lo mira en cada vuelta y sale con motivo «parada», borrando su arbol y TEMP.
+function New-TandaControllerStopCode([string]$Remote){
  if($Remote -cnotmatch '\AC:/VantareQA/tanda-\d{8}T\d{6}Z\z'){throw 'QA_CONTROLADOR: ruta de tanda no autorizada'}
 @"
 `$ErrorActionPreference='Stop'
-`$arbol='$Remote/salida-elevada/arbol';`$temp='$Remote/salida-elevada/temp'
-`$deadline=[DateTime]::UtcNow.AddSeconds(30)
+`$file='$($Remote.Replace('/','\'))\privado\parar'
+`$stream=[IO.File]::Open(`$file,[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::Write,[IO.FileShare]::ReadWrite)
+try{`$bytes=[Text.Encoding]::ASCII.GetBytes('1');`$stream.Write(`$bytes,0,`$bytes.Length)}finally{`$stream.Dispose()}
+'ok'
+"@
+}
+# Cierra el controlador: EOF en su stdin y ESPERA a que termine (hasta $Seconds) antes de matar ssh. Matarlo a los 5 s (Close-TandaOwned) cortaba la
+# sesion del PC con el controlador a medias y dejaba su arbol elevado sin borrar.
+function Close-TandaController($Handle,[int]$Seconds=60){
+ if(-not $Handle){return}
+ $p=$Handle.process
+ try{if(-not $p.HasExited){$p.StandardInput.Close()}}catch{}
+ $null=$p.WaitForExit($Seconds*1000)
+ # Close-TandaOwned libera el proceso: el codigo de salida se guarda antes en el handle.
+ $Handle.exit_code=$(if($p.HasExited){$p.ExitCode}else{$null})
+ Close-TandaOwned $Handle
+}
+# Comprobacion de fin (en el PC, por SSH): ni el arbol elevado ni TEMP, ni sesiones ETW propias. Si algo queda, el mensaje dice QUE queda y las ultimas
+# lineas de controlador.log (privado, solo administradores) para saber por que.
+function New-TandaControllerEndCheckCode([string]$Remote,[int]$Seconds=90){
+ if($Remote -cnotmatch '\AC:/VantareQA/tanda-\d{8}T\d{6}Z\z'){throw 'QA_CONTROLADOR: ruta de tanda no autorizada'}
+ if($Seconds -lt 5 -or $Seconds -gt 600){throw 'QA_CONTROLADOR: plazo de la comprobacion fuera de contrato'}
+@"
+`$ErrorActionPreference='Stop'
+`$arbol='$Remote/salida-elevada/arbol';`$temp='$Remote/salida-elevada/temp';`$log='$Remote/privado/controlador.log'
+`$deadline=[DateTime]::UtcNow.AddSeconds($Seconds)
 while((Test-Path -LiteralPath `$arbol) -or (Test-Path -LiteralPath `$temp)){
- if([DateTime]::UtcNow -ge `$deadline){throw 'QA_CONTROLADOR: el arbol elevado sigue en el PC tras cerrar el controlador'}
+ if([DateTime]::UtcNow -ge `$deadline){
+  `$left=@(`$arbol,`$temp|Where-Object {Test-Path -LiteralPath `$_}|ForEach-Object {Split-Path `$_ -Leaf})
+  `$tail=if(Test-Path -LiteralPath `$log){@(Get-Content -LiteralPath `$log -Tail 4|ForEach-Object {`$_.Substring(0,[Math]::Min(220,`$_.Length))}) -join ' | '}else{'sin controlador.log'}
+  throw ('QA_CONTROLADOR: sigue en el PC tras cerrar el controlador: '+(`$left -join ', ')+' (esperado '+$Seconds+' s); controlador.log: '+`$tail)
+ }
  Start-Sleep -Milliseconds 250
 }
 `$sessions=@(& 'C:\Windows\System32\logman.exe' query -ets|Where-Object {(`$_.Trim() -split '\s+')[0] -match '^(vantare141|vantare-sonda)-[0-9a-f]{32}`$'})

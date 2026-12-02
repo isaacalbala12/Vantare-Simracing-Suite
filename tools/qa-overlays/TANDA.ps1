@@ -1147,8 +1147,12 @@ function Start-TandaServerController([string]$Root,$Manifest,[string]$Stamp){
 }
 # Cierra el controlador (EOF en su stdin), comprueba que no deja árbol elevado ni sesiones ETW y guarda su registro de SSH.
 function Stop-TandaServerController($Handle,[string]$Remote,[string]$Destination){
- Close-TandaOwned $Handle
- $null=Invoke-TandaSsh $Pc (New-TandaControllerEndCheckCode $Remote) 120 'cierre_controlador'
+ # 1) Parada por fichero (no depende de que sshd propague el EOF); si falla, el EOF de stdin sigue siendo el camino.
+ try{$null=Invoke-TandaSsh $Pc (New-TandaControllerStopCode $Remote) 60 'parada_controlador'}
+ catch{Write-Warning "No se pudo dejar la parada por fichero (se cierra por EOF): $($_.Exception.Message)"}
+ # 2) EOF y espera a que termine (hasta 60 s) antes de matar ssh; 3) comprobacion de fin con el motivo de lo que quede.
+ Close-TandaController $Handle 60
+ $null=Invoke-TandaSsh $Pc (New-TandaControllerEndCheckCode $Remote 90) 150 'cierre_controlador'
  if(Test-Path -LiteralPath $Destination -PathType Container){
   foreach($stream in 'stdout','stderr'){
    $file=$Handle.log+'.'+$stream+'.txt'

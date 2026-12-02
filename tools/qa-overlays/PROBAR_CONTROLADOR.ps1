@@ -510,6 +510,58 @@ Require (Test-Throws {Assert-TandaPrivateDirectory $inheritDir} '*') 'Una carpet
  Wait-Until {$controller.process.HasExited} 30 'salida por fichero sobrante'
  $code=$controller.process.ExitCode;Close-TandaOwned $controller
  Require ($code -eq 1 -and ([IO.File]::ReadAllText($controller.log+'.stdout.txt')) -match 'fichero sobrante') 'Un fichero sobrante en el árbol no abortó'
+ # ===== Cierre SIN rondas (-SoloCadena real): el controlador borra su arbol y TEMP (cierre del 2-dic: «el arbol elevado sigue en el PC») =====
+ # Con el cierre de PRODUCCION (Close-TandaController: EOF y espera) y la comprobacion de fin real del servidor.
+ function Test-TreeGone($Fixture){-not (Test-Path -LiteralPath (Join-Path $Fixture.out 'arbol')) -and -not (Test-Path -LiteralPath (Join-Path $Fixture.out 'temp'))}
+ function Get-LocalEndCheck($Fixture,[int]$Seconds){(New-TandaControllerEndCheckCode $remote $Seconds).Replace('C:/VantareQA',$Fixture.qa.Replace('\','/'))}
+ $fixture=New-Fixture 'sin-rondas'
+ $controller=Start-TestController $fixture (New-TestPayload $fixture -Seconds 3)
+ Require ((Test-Path -LiteralPath (Join-Path $fixture.out 'arbol')) -and (Test-Path -LiteralPath (Join-Path $fixture.out 'temp'))) 'Sin rondas: el arbol o TEMP no existen antes de cerrar'
+ $clock=[Diagnostics.Stopwatch]::StartNew()
+ Close-TandaController $controller 60
+ Require ($controller.exit_code -eq 0 -and ([IO.File]::ReadAllText($controller.log+'.stdout.txt')) -match 'CONTROLADOR_FIN eof' -and (Test-TreeGone $fixture)) 'Sin rondas: el controlador no borro su arbol y TEMP al cerrar'
+ Require ((Invoke-Expression (Get-LocalEndCheck $fixture 20)) -ceq 'ok') 'Sin rondas: la comprobacion de fin no dio ok'
+ # Parada POR FICHERO (privado\parar, la que deja el servidor por SSH): no depende de que sshd propague el EOF de stdin.
+ $fixture=New-Fixture 'parada-fichero'
+ $controller=Start-TestController $fixture (New-TestPayload $fixture -Seconds 3)
+ $stopCode=(New-TandaControllerStopCode $remote).Replace('C:\VantareQA',$fixture.qa)
+ Require ((Invoke-Expression $stopCode) -ceq 'ok' -and (Test-Path -LiteralPath (Join-Path $fixture.session 'privado\parar'))) 'La parada por fichero no se dejo'
+ Wait-Until {$controller.process.HasExited} 20 'salida por parada por fichero (con stdin abierto)'
+ $stoppedCode=$controller.process.ExitCode;Close-TandaOwned $controller
+ Require ($stoppedCode -eq 0 -and ([IO.File]::ReadAllText($controller.log+'.stdout.txt')) -match 'CONTROLADOR_FIN parada' -and (Test-TreeGone $fixture)) 'La parada por fichero no cerro y limpio el controlador'
+ Require (Test-Throws {$null=New-TandaControllerStopCode 'C:/VantareQA/otra'} 'QA_CONTROLADOR: ruta de tanda no autorizada') 'La parada acepto una ruta no autorizada'
+ # Atributos solo-lectura/oculto/sistema (lo que deja un sellado o un antivirus): se limpian antes de borrar.
+ $fixture=New-Fixture 'atributos'
+ $controller=Start-TestController $fixture (New-TestPayload $fixture -Seconds 3)
+ foreach($item in Get-ChildItem -LiteralPath (Join-Path $fixture.out 'arbol') -Recurse -File -Force){$item.Attributes=[IO.FileAttributes]'ReadOnly,Hidden,System'}
+ Close-TandaController $controller 60
+ Require ($controller.exit_code -eq 0 -and (Test-TreeGone $fixture)) 'Con atributos ReadOnly/Hidden/System el controlador no borro su arbol'
+ # Un fichero abierto un instante (antivirus, compilador): el reintento acotado lo borra.
+ $fixture=New-Fixture 'fichero-abierto'
+ $controller=Start-TestController $fixture (New-TestPayload $fixture -Seconds 3)
+ $locked=[IO.File]::Open((Join-Path $fixture.out 'temp\bloqueado.tmp'),[IO.FileMode]::Create,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
+ try{
+  $controller.process.StandardInput.Close()
+  Start-Sleep -Seconds 2
+ }finally{$locked.Dispose()}
+ Wait-Until {$controller.process.HasExited} 30 'salida con un fichero abierto un instante'
+ $retryCode=$controller.process.ExitCode;Close-TandaOwned $controller
+ $retryLog=Get-ControllerLog $fixture
+ Require ($retryCode -eq 0 -and (Test-TreeGone $fixture) -and $retryLog -match 'limpieza intento 1') "Un fichero abierto un instante no se reintento hasta borrarlo (codigo $retryCode)"
+ # Un fichero que NO se suelta: el controlador sale con 1 y dice QUE ruta y POR QUE (stdout, controlador.log y la comprobacion del servidor).
+ $fixture=New-Fixture 'fichero-bloqueado'
+ $controller=Start-TestController $fixture (New-TestPayload $fixture -Seconds 3)
+ $locked=[IO.File]::Open((Join-Path $fixture.out 'temp\bloqueado.tmp'),[IO.FileMode]::Create,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
+ try{
+  Close-TandaController $controller 60
+  $blockedOut=[IO.File]::ReadAllText($controller.log+'.stdout.txt')
+  $blockedLog=Get-ControllerLog $fixture
+  Require ($controller.exit_code -eq 1 -and $blockedOut -match 'CONTROLADOR_ERROR arbol elevado sin borrar: temp: .*\(quedan: \.\\temp\\bloqueado\.tmp' -and $blockedOut -match 'CONTROLADOR_FIN eof') "Un fichero bloqueado no se informo con ruta y motivo: [$blockedOut]"
+  Require ($blockedLog -match 'arbol/temp sin borrar: temp: .*\(quedan: \.\\temp\\bloqueado\.tmp' -and $blockedLog -match 'limpieza intento 8') 'controlador.log no recoge la ruta ni los 8 intentos'
+  $endMessage='';try{$null=Invoke-Expression (Get-LocalEndCheck $fixture 5)}catch{$endMessage=$_.Exception.Message}
+  Require ($endMessage -match 'QA_CONTROLADOR: sigue en el PC tras cerrar el controlador: temp' -and $endMessage -match 'controlador\.log: .*limpieza intento') "La comprobacion de fin no dijo que queda ni por que: [$endMessage]"
+ }finally{$locked.Dispose()}
+ Require (Test-Throws {$null=New-TandaControllerEndCheckCode $remote 1} 'QA_CONTROLADOR: plazo de la comprobacion fuera de contrato') 'La comprobacion de fin acepto un plazo fuera de contrato'
  # ===== Entorno con prefijo de riesgo fuera de la lista vaciada =====
  $fixture=New-Fixture 'entorno'
  Require (Test-Throws {$null=Start-TestController $fixture (New-TestPayload $fixture) @{COMPLUS_SONDA_PRUEBA='1'}} '*ENTORNO: quedan variables con prefijo de riesgo*') 'Una variable COMPLUS_* pasó la comprobación de entorno'

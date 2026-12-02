@@ -485,6 +485,33 @@ function Stop-OwnedEtw {
  }
  $stopped
 }
+# Borra un arbol propio con REINTENTO ACOTADO (8 intentos, ~7 s) y verificacion: quita los atributos solo-lectura/oculto/sistema antes (sin tocar enlaces) y
+# devuelve $null si ya no existe o "<carpeta>: <ruta relativa>: <error>" con el motivo concreto del ultimo intento. Un antivirus o el compilador pueden
+# tener un fichero abierto un instante: un solo Remove-Item sin reintento dejaba el arbol en el PC (cierre del -SoloCadena real del 2-dic).
+function Remove-ControllerTree([string]$Path){
+ $reason=$null
+ for($attempt=1;$attempt -le 8;$attempt++){
+  if(-not [IO.Directory]::Exists($Path)){return $null}
+  try{
+   foreach($item in @(Get-ChildItem -LiteralPath $Path -Recurse -Force -ErrorAction SilentlyContinue)){
+    if($item.Attributes -band [IO.FileAttributes]::ReparsePoint){continue}
+    if($item.Attributes -band 7){try{$item.Attributes=[IO.FileAttributes]::Normal}catch{}}
+   }
+   Remove-Item -LiteralPath $Path -Recurse -Force -ErrorAction Stop
+  }catch{
+   $target=if($_.TargetObject -is [string]){[string]$_.TargetObject}else{$Path}
+   if($script:Out){$target=$target.Replace($script:Out,'.')}
+   $message=$_.Exception.Message
+   # Remove-Item da como objetivo la carpeta: lo que SIGUE existiendo (hasta 3 rutas relativas) dice cual fichero no se solto.
+   $remaining=@(Get-ChildItem -LiteralPath $Path -Recurse -Force -ErrorAction SilentlyContinue|Select-Object -First 3|ForEach-Object {if($script:Out){$_.FullName.Replace($script:Out,'.')}else{$_.Name}})
+   $reason=(Split-Path $Path -Leaf)+': '+$target+': '+$message+$(if($remaining.Count){' (quedan: '+($remaining -join ', ')+')'}else{''})
+   Add-Log ('limpieza intento '+$attempt+': '+$reason)
+  }
+  if(-not [IO.Directory]::Exists($Path)){return $null}
+  Start-Sleep -Milliseconds (150*$attempt)
+ }
+ $reason
+}
 # --- 3) arbol elevado: copia verificada ---
 function Resolve-Relative([string]$Base,[string]$Relative){
  if($Relative -cnotmatch '\A[A-Za-z0-9_][A-Za-z0-9_./-]*\z' -or $Relative.Contains('..') -or $Relative.Contains('//')){throw "ARBOL: ruta no valida $Relative"}
@@ -708,8 +735,11 @@ try{
  # Gancho SOLO de modo prueba, activado DESPUES de publicar controlador.json: cada creacion posterior se queda esperando.
  if($P.modo -ceq 'prueba' -and $null -ne $P.PSObject.Properties['retraso_publicacion_ms']){[TandaIo]::TestStallMs=[int]$P.retraso_publicacion_ms}
  $index=0
+ $stopFile=Join-Path $script:Private 'parar'
  while($true){
   if([DateTime]::UtcNow -ge $deadline){$script:Reason='plazo';break}
+  # Parada por fichero: <tanda>\privado\parar (solo administradores y SYSTEM pueden crearlo). No depende de que sshd propague el EOF de stdin.
+  if([IO.File]::Exists($stopFile)){$script:Reason='parada';break}
   if($stdin.IsCompleted){
    $count=0;$eof=$false
    try{$count=$stdin.Result}catch{$eof=$true}
@@ -773,14 +803,19 @@ try{
  Write-Line ('CONTROLADOR_ERROR '+$message)
 }finally{
  if($script:Publish){try{Complete-Publish 3000}catch{}}
- try{$null=Stop-OwnedEtw}catch{Add-Log 'ETW final: no se pudo consultar'}
+ # Primero el arbol y TEMP (reintento acotado, verificado, con el motivo concreto): la consulta de ETW puede tardar (hasta 4 x 20 s) y el cierre del
+ # PC no espera tanto; si el borrado fuese detras, un cierre impaciente dejaria el arbol elevado en el PC.
+ $problems=@()
  foreach($path in @($script:Arbol,$(if($script:Out){Join-Path $script:Out 'temp'}))){
-  if($path -and [IO.Directory]::Exists($path)){
-   try{Remove-Item -LiteralPath $path -Recurse -Force}catch{Add-Log ('limpieza: '+$_.Exception.Message)}
-  }
+  if($path){$problem=Remove-ControllerTree $path;if($problem){$problems+=$problem}}
  }
- $leftover=@($script:Arbol|Where-Object {$_ -and [IO.Directory]::Exists($_)})
- if($leftover.Count){$script:Code=1;Write-Line 'CONTROLADOR_ERROR arbol elevado sin borrar'}
+ if($problems.Count){
+  $script:Code=1
+  Add-Log ('arbol/temp sin borrar: '+($problems -join ' ; '))
+  $text=(($problems -join ' ; ') -replace '[^\x20-\x7E]','?' -replace '[A-Za-z]:\\[^\s"]*','<ruta>')
+  Write-Line ('CONTROLADOR_ERROR arbol elevado sin borrar: '+$text)
+ }
+ try{$null=Stop-OwnedEtw}catch{Add-Log 'ETW final: no se pudo consultar'}
  Add-Log ('fin '+$script:Reason)
  Write-Line ('CONTROLADOR_FIN '+$script:Reason)
 }

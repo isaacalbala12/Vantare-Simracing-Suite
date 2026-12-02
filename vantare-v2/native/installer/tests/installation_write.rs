@@ -6897,7 +6897,7 @@ fn uninstall_stops_before_retiring_anything_when_retained_data_cannot_be_read() 
     fixture.confirm();
     let b = fixture.active();
     let marker = fixture.root.join("retained-data.json");
-    let stale = fs::read(&marker).expect("stale marker");
+    let marker_before = fs::read(&marker).expect("stale marker");
     let state = fs::read(fixture.root.join("state.json")).expect("state");
     let installed = index(&b);
     let cancel = AtomicBool::new(false);
@@ -6920,7 +6920,7 @@ fn uninstall_stops_before_retiring_anything_when_retained_data_cannot_be_read() 
         fs::read(fixture.root.join("state.json")).expect("state"),
         state
     );
-    assert_eq!(fs::read(&marker).expect("marker"), stale);
+    assert_eq!(fs::read(&marker).expect("marker"), marker_before);
     assert_eq!(index(&b), installed);
 
     operations::uninstall(&fixture.root, "beta", &mut control, |_| Ok(())).expect("retry");

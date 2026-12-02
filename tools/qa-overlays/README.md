@@ -436,6 +436,34 @@ credenciales, huellas ni variables. Los fallos anteriores (sesión,
 ventana o destino ya existente) solo aparecen en la salida del
 coordinador.
 
+#### Qué queda en el PC tras un aborto y cómo limpiarlo (ISA-2365)
+- **La carpeta de la tanda abortada NO la limpia el siguiente arranque.** Cada tanda crea `C:\VantareQA\tanda-<UTC>` (nombre con la hora de
+  inicio, nunca repetido), así que una carpeta vieja no estorba a la nueva. Al abortar, el `finally` del coordinador solo retira lo sensible
+  de ESA sesión (`Remove-TandaRemoteMeasurement`: credencial QA, perfiles y `measurement-qa`/`qa-core`, y comprueba que quedan vacíos) y las
+  tareas propias; el resto (`kit`, `privado`, `salida-elevada`, `evidence`, `diagnostico`, vacías o con el kit copiado) queda, es de
+  solo administradores y no contiene credenciales. La evidencia útil ya está en el servidor (`aborto.json`). Para recuperar el espacio, a
+  mano y desde una sesión administradora del PC: `Remove-Item -LiteralPath C:\VantareQA\tanda-<UTC> -Recurse -Force` (solo carpetas de
+  tandas ya abortadas o ya copiadas; nunca la de una tanda en curso).
+- **`C:\VantareQA` con permisos heredados (`QA_LAYOUT: la raiz ... no cumple la disposicion`) NO se recupera sola**, a propósito: corregirla
+  con `Set-Acl` desde una sesión elevada permitiría a un proceso medio cambiarla por un junction entre la comprobación y el cambio y
+  redirigir el cambio de dueño o de ACL a cualquier árbol. Hay que recrearla a mano UNA vez: comprobar que las evidencias de las tandas
+  anteriores ya están en `D:\VantareServer\evidence\overlays-rune\tanda-pc-*`, borrar `C:\VantareQA` con una sesión administradora y volver
+  a lanzar TANDA, que la crea de forma atómica con propietario Administradores y la DACL protegida de `Get-TandaLayoutSddl`.
+- **Bloqueos esperables antes de lanzar** (son del diseño, no fallos): `BLOCKED_MEASUREMENT_AUTHORIZATION` si `-MedicionAutorizadaHasta`
+  no es exactamente `yyyy-MM-ddTHH:mm:ssZ` (UTC), no es estrictamente futuro o pasa de **12 h** desde ahora (se comprueba al empezar, otra
+  vez antes de copiar el kit y la tanda debe caber dentro: una tanda larga lanzada con poco margen se bloquea a mitad); `CITA-CANCELAR`
+  activo en `D:\VantareServer\qa`; ventana `-NoAntesUtc`/`-LimiteUtc` fuera de hora; `BLOCKED_LICENSE_CONFIG` sin claves públicas en
+  Machine; `BLOCKED_PYTHON` sin Python/Pillow/numpy; `Destino de evidencia ya existe`; y `GRAPHICS_DISABLED` si se intenta el sampler real
+  en el servidor.
+
+Pruebas de las rutas solo-cita (ISA-2365). El aborto del 2-dic en la cita real («The variable '$script:TandaScpExe' cannot be retrieved
+because it has not been set», `Invoke-TandaScp` bajo `Set-StrictMode -Version Latest`) no lo veía ninguna prueba porque todas sustituían
+`Invoke-TandaScp`/`Invoke-TandaSsh` por mocks. `PROBAR_ESTRICTO.ps1` ejecuta de verdad, bajo StrictMode Latest y con `scp.cmd`/`ssh.cmd` falsos
+(códigos, salidas y esperas controlados), `Invoke-TandaScp` (0, código, plazo 124), `Invoke-TandaSsh` (salida, fallo, `CONTROLADOR_ERROR`,
+plazo), la limpieza remota, `aborto.json` (con y sin PC), `Start/Close-TandaSampler`, `Copy-TandaSamplerOutput`, el archivo de evidencia y
+su copia por scp, y además analiza el código de producción: ninguna `$script:X` puede leerse sin asignación a nivel de script (o
+`Set-Variable`). Falla sobre el código anterior y la ejecuta el ensayo. No cubre `Invoke-TandaServer` de extremo a extremo (necesita el PC).
+
 Dos usuarios distintos (ISA-2365). `-UsuarioSsh` (solo `vantare-qa`) es la
 cuenta administradora local, solo SSH, con la que el servidor entra en el PC:
 SSH, scp y el preflight usan `vantare-qa@100.83.142.118`. `-Usuario` (defecto
@@ -716,7 +744,7 @@ Interactive, de `isaac`) se registra con la RUTA ABSOLUTA del alias de pwsh del 
 el SID del propietario de `explorer.exe` (ProfileList), validado por el preflight (existe) y
 por patrón de ruta. El alias es aceptable porque el trabajador NO es elevado; todo lo
 elevado sigue siendo `powershell.exe` 5.1 por ruta literal. `TEMP`/`TMP` de las cargas SSH
-son `C:\Windows\Tempantare-qa-ssh`, creada atómica solo de administradores: si ya
+son `C:\Windows\Temp\Vantare-qa-ssh`, creada atómica solo de administradores: si ya
 existe y no cumple, se aborta y un administrador la borra a mano. El arranque que verifica
 el hash no usa cmdlets (solo tipos de .NET), para que nada se autocargue antes de la
 verificación. Que el Programador lance el trabajador así se verifica en el PC (paquete 6).

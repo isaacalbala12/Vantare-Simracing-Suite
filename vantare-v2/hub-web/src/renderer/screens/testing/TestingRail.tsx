@@ -1,6 +1,7 @@
 import { TestingRailLayout, TestingRailSection } from "../../ui/TestingLayout";
 import { testingText as text } from "./es";
 import { useReports } from "./ReportsState";
+import { reportSendingAvailable } from "./report-sending";
 
 export function TestingRail() {
   const { participation } = useReports();
@@ -20,7 +21,11 @@ export function TestingRail() {
         <p>{text.conversationHelp}</p>
       </TestingRailSection>
       <TestingRailSection title={text.goodReport}>
-        <p>{text.goodReportHelp}</p>
+        <p>
+          {reportSendingAvailable
+            ? text.goodReportHelp
+            : text.goodReportLocalHelp}
+        </p>
       </TestingRailSection>
     </TestingRailLayout>
   );

@@ -26,6 +26,11 @@ import {
 import { Reports } from "../src/renderer/screens/testing/Testing";
 import { ToastProvider } from "../src/renderer/ui/Layers";
 
+// El envío está apagado (#3024); aquí se prueba la pantalla con él encendido.
+vi.mock("../src/renderer/screens/testing/report-sending", () => ({
+  reportSendingAvailable: true,
+}));
+
 let cache: QueryClient;
 let reports: ReturnType<typeof useReports>;
 function DraftReady() {

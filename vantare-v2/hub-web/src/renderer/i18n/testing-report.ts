@@ -16,6 +16,8 @@ export const reportText = {
   notes:
     "Estas notas se guardan solo en este equipo y no se envían. El envío contiene los campos estructurados permitidos.",
   screenshots: "Capturas",
+  notesLocal: "Estas notas se guardan solo en este equipo y no se envían.",
+  screenshotsPending: "Las capturas no están disponibles todavía.",
   screenshotsUnavailable:
     "Las capturas no están disponibles todavía. Quita las capturas anteriores para enviar el informe sin imágenes.",
   removeScreenshot: "Quitar captura",

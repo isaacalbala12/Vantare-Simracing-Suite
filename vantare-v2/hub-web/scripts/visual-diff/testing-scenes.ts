@@ -228,6 +228,8 @@ async function prepareReportPreview(page: Page, accepted: boolean) {
   }
   await page.mouse.move(600, 890);
 }
+// These two scenes need reportSendingAvailable (screens/testing/report-sending)
+// switched on: with sending off there is no preview to capture.
 testingScenes["testing-center-informe-preview"] = {
   mock: "testing-tester-report-reference",
   prepare: (page) => prepareReportPreview(page, true),

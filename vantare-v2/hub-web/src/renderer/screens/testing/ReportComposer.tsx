@@ -2,6 +2,7 @@ import { isReportFields } from "../../../contract/testing-validation";
 import { ReportComposerView } from "../../ui/ReportComposerView";
 import { useReports } from "./ReportsState";
 import { reportErrors, reportSuggestion, withReportKind } from "./report-kind";
+import { reportSendingAvailable } from "./report-sending";
 
 export function ReportComposer({ onDiscard }: { onDiscard: () => void }) {
   const state = useReports();
@@ -21,6 +22,7 @@ export function ReportComposer({ onDiscard }: { onDiscard: () => void }) {
   ].every((value) => value.trim());
   return (
     <ReportComposerView
+      sendingAvailable={reportSendingAvailable}
       fields={state.fields}
       errors={errors}
       screenshots={state.screenshots}

@@ -1,10 +1,12 @@
 import { TriageEditorView } from "../../ui/TriageEditorView";
 import { useReports } from "./ReportsState";
+import { reportSendingAvailable } from "./report-sending";
 export function TriageEditor() {
   const state = useReports(),
     triage = state.triage;
   return (
     <TriageEditorView
+      sendingAvailable={reportSendingAvailable}
       title={triage.title}
       body={triage.body}
       items={triage.items}

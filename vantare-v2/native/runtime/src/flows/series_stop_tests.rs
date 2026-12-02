@@ -321,7 +321,7 @@ enum WaitAction {
 }
 
 impl PumpStorage<Input, FakeOutput> for Script {
-    fn replace(&mut self, pipe: &mut FakePipe) -> io::Result<()> {
+    fn replace(&mut self, pipe: &mut FakePipe, _confirmed: u64) -> io::Result<()> {
         let process = Mutex::new(());
         let _guard = lock_for_relaunch(&process, &self.cancelled)?;
         let next = self

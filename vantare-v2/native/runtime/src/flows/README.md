@@ -383,6 +383,14 @@ sustituirlo. Si la grabación inmediatamente anterior terminó con `stopped` y
 `writer caído`, todas las escrituras nuevas incluyen `previous` con su época
 y la causa `writerDown`.
 
+## Relanzar sin base todavía — #3004
+
+Si storage cae antes de crear la base (un bloqueo pasajero del antivirus), los
+mismos tres reintentos (250, 500 y 1000 ms) vuelven a usar `--create`. Solo si
+la grabación es nueva, no hay ningún bloque confirmado y el nombre final no
+existe. Storage publica la base completa o nada, y `--create` nunca reemplaza.
+Si el archivo existe, aunque esté sin bloques, o no se puede saber, `--resume`.
+
 ## Captura del resumen de sesión — D8a-2 / #1974
 
 Con `--series-dir`, `SeriesRecording::check` entrega cada foto al tracker puro

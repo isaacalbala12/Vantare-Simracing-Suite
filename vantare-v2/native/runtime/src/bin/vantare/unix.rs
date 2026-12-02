@@ -301,6 +301,8 @@ pub fn run(mut config: Config) -> io::Result<ExitCode> {
     config.core.args = super::recording::startup_args(
         config.core.args,
         vantare_ipc::paths::Root::from_env().map(|root| super::recording::hub_data(&root, false)),
+        // Unix has no installed session: recordings stay under the Hub data root.
+        None,
     );
     let photo = configured_pipe(&mut config)?;
     let rights = config

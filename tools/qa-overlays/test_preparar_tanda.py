@@ -209,8 +209,13 @@ class InputsTests(unittest.TestCase):
         # Se incrusta en código remoto (ASCII, here-string) y en SAMPLER_CONTROL.ps1: sin no-ASCII y sin línea «'@».
         self.assertTrue(all(byte < 128 for byte in raw))
         self.assertFalse(re.search(rb"(?m)^'@", raw))
-        tracked = subprocess.run(["git", "-C", str(source.parent), "ls-files", "--", "TandaFs.cs"], check=True, stdout=subprocess.PIPE).stdout
-        self.assertEqual(tracked.strip(), b"TandaFs.cs", "TandaFs.cs debe estar versionado para llegar al kit")
+        # Versionado: solo se puede comprobar dentro de un checkout. El ensayo del kit ejecuta estas pruebas sobre la copia del kit (sin .git),
+        # donde el fichero ya esta por haber llegado al kit; ahi no hay nada que comprobar y no es un fallo.
+        inside = subprocess.run(["git", "-C", str(source.parent), "rev-parse", "--is-inside-work-tree"],
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        if inside.returncode == 0:
+            tracked = subprocess.run(["git", "-C", str(source.parent), "ls-files", "--", "TandaFs.cs"], check=True, stdout=subprocess.PIPE).stdout
+            self.assertEqual(tracked.strip(), b"TandaFs.cs", "TandaFs.cs debe estar versionado para llegar al kit")
 
     def test_visual_package_only_needs_binaries_from_the_frozen_source(self):
         repo = Path(__file__).resolve().parents[2]

@@ -17,7 +17,7 @@ export const testingText = {
   triage: "Triage",
   title: "Informes",
   description:
-    "Cuéntanos qué falla o qué mejorarías. Cada informe llega al equipo de Vantare.",
+    "Anota qué falla o qué mejorarías. Lo que escribas se queda en este equipo y no se envía.",
   diagnostic: "Diagnóstico local",
   newReport: "Nuevo informe",
   myReports: "Ver mis informes",
@@ -49,8 +49,7 @@ export const testingText = {
   helpTitle: "Ayúdanos a mejorar Vantare",
   localTitle: "Título local · no se envía",
   localBody: "Notas locales · no se envían",
-  localConsent:
-    "Consiento enviar los campos estructurados al equipo de Vantare",
+  localConsent: "Consiento enviar los campos estructurados",
   localHelp:
     "El título y las notas son locales y no se envían. Se envían el canal, el identificador del informe y el consentimiento, ligados a tu cuenta por el servidor. Máximo 5 informes al día y 20 en 7 días. El crédito es opcional y se decide en Mis informes.",
   send: "Enviar informe",
@@ -63,7 +62,7 @@ export const testingText = {
   save: "Guardar borrador",
   prepare: "Previsualizar envío",
   preview: "Revisa el contenido antes de enviar",
-  consent: "He revisado y acepto enviar este contenido al equipo de Vantare",
+  consent: "He revisado y acepto enviar los datos de esta vista previa",
   retryPrepare: "Revisar el último intento",
   received: "Informe recibido",
   listHelp:

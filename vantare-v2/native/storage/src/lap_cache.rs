@@ -327,8 +327,9 @@ pub(super) fn rebuild(store: &mut Store) -> Result<Option<Saved>> {
     if let Some(lap) = store.analysis.active() {
         save_lap(&tx, lap)?;
     }
-    // El protocolo histórico de escritura admite estos bloques. No se
-    // presenta ese prefijo como validado en Análisis ni se cambia su ACK.
+    // Solo bases escritas antes de #2949/#3010 pueden guardar una pérdida mal
+    // declarada. Ese prefijo no se presenta como validado en Análisis; hoy
+    // `append` ya no admite bloques así.
     let lost = state.lost;
     let saved = if consistent {
         state.fingerprint = fingerprint(&tx)?;

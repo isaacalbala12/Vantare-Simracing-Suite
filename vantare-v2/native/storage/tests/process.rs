@@ -298,6 +298,36 @@ fn an_undeclared_index_jump_ends_the_writer_without_ack_and_resume_accepts_it_de
 }
 
 #[test]
+fn a_consecutive_block_declaring_a_loss_ends_the_writer_without_ack() {
+    // #3010: confirmarlo dejaría una grabación que Análisis no puede leer.
+    let db = Database::new();
+    let mut owner = Process::start_mode(&db.0, Some("--create"));
+    assert_eq!(owner.response(), json!(["ready", 0, false, 0]));
+    owner.send(&json!(["append", contiguous_payload(1)]));
+    assert_eq!(owner.response(), json!(["ack", 1]));
+    let mut incoherent = contiguous_payload(2);
+    incoherent[2] = 1.into();
+    owner.send(&json!(["append", incoherent]));
+    let mut answer = String::new();
+    assert_eq!(
+        owner.output.read_line(&mut answer).unwrap(),
+        0,
+        "sin ACK: {answer}"
+    );
+    assert!(!owner.child.wait().unwrap().success());
+
+    // Lo ya guardado sigue igual y la grabación continúa con el bloque correcto.
+    let mut resumed = Process::start_mode(&db.0, Some("--resume"));
+    assert_eq!(resumed.response(), json!(["ready", 1, false, 0]));
+    resumed.send(&json!(["page", 0, 16]));
+    assert_eq!(resumed.response(), json!(["page", [contiguous_payload(1)]]));
+    resumed.send(&json!(["append", contiguous_payload(2)]));
+    assert_eq!(resumed.response(), json!(["ack", 2]));
+    resumed.send(&json!(["stop"]));
+    assert!(resumed.child.wait().unwrap().success());
+}
+
+#[test]
 fn read_only_after_kill_with_pending_wal_preserves_the_original_files() {
     let db = Database::new();
     {

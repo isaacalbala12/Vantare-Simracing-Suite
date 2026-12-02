@@ -365,9 +365,11 @@ foto a `Publisher::set_recording_event` (canal en
 
 | Situación | Aviso |
 | --- | --- |
-| Sin pérdidas ni parada por fallo de guardado, sin grabación o con fallo al arrancar | Ninguno |
-| Al menos un bloque perdido registrado en esta grabación, por carga o por caída del guardado | `degraded` |
-| Intentos agotados | `stopped` |
+| Grabación no pedida (sin carpeta) | Ninguno |
+| Pedida, con fallo definitivo y ningún bloque confirmado por storage: no llegó a arrancar o agotó los intentos sin guardar nada (#2953) | `notStarted` |
+| Pedida, con fallo definitivo y algún bloque ya guardado | `stopped` |
+| Sin fallo definitivo y al menos un bloque perdido registrado en esta grabación, por carga o por caída del guardado | `degraded` |
+| Sin fallo definitivo ni pérdidas, también con la cuota sin cumplir o la poda incompleta: se graba | Ninguno |
 
 Solo empeora mientras viva el Core. Sin juego, la sonda de reposo detecta el
 incidente igualmente; el aviso viaja con la siguiente foto, porque sin foto

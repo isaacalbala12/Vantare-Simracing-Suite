@@ -472,48 +472,27 @@ fn an_idle_core_publishes_a_dead_writer_without_any_new_snapshot() {
     assert_eq!(dir.state()["cause"], "writer caído");
 }
 
-/// #2932: el aviso sale de la grabación real, con su época, y el bucle del Core
-/// lo entrega con cada foto.
-#[test]
-fn the_recording_notice_travels_with_every_photo_after_storage_incidents() {
+/// #2932/#2953: con los intentos agotados, el bucle del Core entrega el aviso
+/// de la grabación real, con su época, con cada foto.
+fn assert_notice_in_every_photo(
+    core: &mut Core,
+    mut recording: SeriesRecording,
+    expected: RecordingEvent,
+) {
     struct Photos;
     impl Adapter for Photos {
         fn poll(&mut self, _: Duration) -> Result<Option<Observation>, AdapterError> {
             Ok(Some(Observation::default()))
         }
     }
-    let dir = Directory::new();
-    let copy = DisposableHelper::new("notice");
-    let mut core = Core::new(52);
-    let mut recording = SeriesRecording::start(&mut core, Some(&dir.0), 52, || Ok(copy.0.clone()));
-    let notice = |state| {
-        Some(RecordingEvent {
-            started_at_ms: 52,
-            state,
-        })
-    };
-    wait_for(|| worker(&recording).responses() >= 1);
-    recording.check_storage(&core);
-    assert_eq!(recording.recording_event(), None);
-
-    worker(&recording).kill_for_test();
-    wait_for(|| worker(&recording).relaunches() == 1 && !worker(&recording).down());
-    // Se recuperó en reposo sin descartar ningún bloque.
-    recording.check_storage(&core);
-    assert_eq!(recording.recording_event(), None);
-
-    // Sin ejecutable no hay relanzamiento posible: se agotan los intentos.
-    fs::rename(&copy.0, copy.retired()).expect("retirar helper");
-    worker(&recording).kill_for_test();
     wait_for(|| worker(&recording).failed());
-    recording.check_storage(&core);
-    let stopped = notice(RecordingEventState::Stopped);
-    assert_eq!(recording.recording_event(), stopped);
+    recording.check_storage(core);
+    assert_eq!(recording.recording_event(), Some(expected));
 
     let stop = AtomicBool::new(false);
     let mut sent = Vec::new();
     drive_core_recorded(
-        &mut core,
+        core,
         &mut Photos,
         1.0,
         &stop,
@@ -528,7 +507,65 @@ fn the_recording_notice_travels_with_every_photo_after_storage_incidents() {
         },
     )
     .expect("bucle del núcleo");
-    assert_eq!(sent, [stopped; 3]);
+    assert_eq!(sent, [Some(expected); 3]);
+}
+
+/// Mata storage sin dejarle volver, con o sin un bloque ya guardado.
+fn storage_lost_for_good(tag: &str, epoch: u64, save_a_block: bool, state: RecordingEventState) {
+    let dir = Directory::new();
+    let copy = DisposableHelper::new(tag);
+    let mut core = Core::new(epoch);
+    let mut recording =
+        SeriesRecording::start(&mut core, Some(&dir.0), epoch, || Ok(copy.0.clone()));
+    wait_for(|| worker(&recording).responses() >= 1);
+    recording.check_storage(&core);
+    assert_eq!(recording.recording_event(), None);
+    if save_a_block {
+        let sent = acquire(&mut core, &mut 0, 1);
+        wait_for(|| worker(&recording).watermark() == sent);
+    }
+
+    worker(&recording).kill_for_test();
+    wait_for(|| worker(&recording).relaunches() == 1 && !worker(&recording).down());
+    // Se recuperó en reposo sin descartar ningún bloque.
+    recording.check_storage(&core);
+    assert_eq!(recording.recording_event(), None);
+
+    // Sin ejecutable no hay relanzamiento posible: se agotan los intentos.
+    fs::rename(&copy.0, copy.retired()).expect("retirar helper");
+    worker(&recording).kill_for_test();
+    let expected = RecordingEvent {
+        started_at_ms: epoch,
+        state,
+    };
+    assert_notice_in_every_photo(&mut core, recording, expected);
+}
+
+#[test]
+fn storage_lost_before_saving_anything_says_nothing_is_recorded_in_every_photo() {
+    storage_lost_for_good("notice-empty", 52, false, RecordingEventState::NotStarted);
+}
+
+#[test]
+fn storage_lost_after_saving_a_block_says_the_recording_stopped_in_every_photo() {
+    storage_lost_for_good("notice-saved", 53, true, RecordingEventState::Stopped);
+}
+
+/// #2953: storage se lanza y nunca llega a crear la base.
+#[test]
+fn storage_that_never_creates_the_database_says_nothing_is_recorded() {
+    let dir = Directory::new();
+    // Un programa del sistema que no entiende los argumentos y sale sin responder.
+    let silent = PathBuf::from(std::env::var_os("SystemRoot").expect("Windows"))
+        .join("System32")
+        .join("whoami.exe");
+    let mut core = Core::new(54);
+    let recording = SeriesRecording::start(&mut core, Some(&dir.0), 54, || Ok(silent));
+    let expected = RecordingEvent {
+        started_at_ms: 54,
+        state: RecordingEventState::NotStarted,
+    };
+    assert_notice_in_every_photo(&mut core, recording, expected);
 }
 
 #[test]

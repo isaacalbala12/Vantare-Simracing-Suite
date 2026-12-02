@@ -632,7 +632,21 @@ registro y su señal viven en `privado`, que el trabajador no puede abrir, y la 
 (`CreateNew`, nunca renombrar) desde una tarea con plazo: `CAPTURA-LISTA.json` en cuanto aparece y, al cerrar la ronda, el resto con
 `hashes.json` y, el último, `sampler-result.json`. Una creación que se quede esperando (un lease del trabajador sobre la carpeta
 pública) no congela el bucle, que sigue vigilando plazo y EOF (`PROBAR_CONTROLADOR.ps1`, con un gancho solo de modo prueba que simula
-la espera: en este Windows no se pudo conseguir un lease de directorio real); si la publicación no termina en 30 s la ronda falla. `evidence.tar` se lee de un solo handle (tamaño, hash y copia
+la espera: en este Windows no se pudo conseguir un lease de directorio real); si la publicación no termina en 30 s la ronda falla. Cada fichero se escribe ENTERO como `<nombre>.<guid>.tmp` y se mueve al nombre final
+SIN sobrescribir (`File.Move` falla si existe): el nombre final nunca existe vacío ni parcial para un lector concurrente
+(`PROBAR_PUBLICACION.ps1`, con 5.1 y 7; sobre la versión anterior, que creaba y luego copiaba, un lector veía ficheros incompletos). Además
+el trabajador lee lo publicado con UNA regla (`Read-TandaPublished` en `SEGURIDAD_TANDA.ps1`): un `sampler-result.json` o `CAPTURA-LISTA.json`
+que existe pero está vacío, parcial, ilegible, sin `code`/`ready` o con un `code` no numérico es «todavía no» y, pasado el plazo del que
+espera, un FALLO; ningún valor por defecto da éxito (`PROBAR_LECTORES_PUBLICADOS.ps1`). `evidence.tar`Riesgos residuales conocidos (issues abiertos, ISA-2365): (a) `arbol` y `temp` (el árbol elevado verificado y su `TEMP`) cuelgan de
+`salida-elevada`, que el trabajador puede leer (no escribir); moverlos a `privado` toca `CONTROLADOR_TANDA.ps1` y sus pruebas.
+(b) Un hilo del controlador atascado en una operación del sistema que no se puede cancelar (una creación bloqueada) no está probado más
+allá de que el bucle sigue y el proceso sale por EOF/plazo; el proceso muere con su Job. (c) Con rondas fallidas (124/125) el árbol del
+hijo se cierra con el Job del controlador, no antes de escribir `sampler-result.json`; matarlo antes exige tocar la guarda de procesos.
+(d) El presupuesto de publicación del controlador (30 s) frente al margen de espera del trabajador (100 s por ronda) y el de arranque
+(20 s para `CAPTURA-LISTA`): una creación lenta puede hacer que el trabajador agote antes su plazo; es un fallo seguro (aborta sin apagar).
+(e) No se ha podido reproducir un lease de directorio real en este Windows: la publicación bloqueada se prueba con un gancho solo de modo prueba.
+
+ se lee de un solo handle (tamaño, hash y copia
 a `privado`, con el tope también durante la copia) y el `scp` sale de esa copia. La limpieza elevada solo borra en `measurement-qa`
 (de administradores) y cuenta `qa-core` sobre el handle fijado; tolera que no exista y rechaza un enlace.
 `PROBAR_FS_SEGURO.ps1` (pwsh 7 y 5.1, incluida la carpeta convertida en junction EN SITIO tras fijarla), `PROBAR_LECTURAS_ELEVADAS.ps1`

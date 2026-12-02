@@ -36,6 +36,11 @@ function Wait-ControllerExamined($Fixture,[string]$What){
  $before=Get-ControllerCycles $Fixture
  Wait-Until {(Get-ControllerCycles $Fixture) -ge ($before+2)} 30 "El controlador no completó dos vueltas del bucle ($What)"
 }
+# La ronda existe si aparece en privado\<id> (se produce ahi desde que se acepta el pedido) O en salida-elevada\<id> (solo al publicar):
+# las pruebas negativas miran las DOS rutas; mirar solo salida-elevada no probaria nada, porque ahi no aparece hasta publicar CAPTURA-LISTA.
+function Test-RoundPresent($Fixture,[string]$Id){
+ (Test-Path -LiteralPath (Join-Path $Fixture.session ('privado\'+$Id))) -or (Test-Path -LiteralPath (Join-Path $Fixture.out $Id))
+}
 function Get-ControllerLog($Fixture){$f=Join-Path $Fixture.session 'privado\controlador.log';if(Test-Path -LiteralPath $f){Read-CompleteFile $f {param($t) $t}}else{''}}
 function Read-CompletePid([string]$Path){Read-CompleteFile $Path {param($t) if($t.Trim() -cmatch '\A[0-9]+\z'){[int]$t.Trim()}else{$null}}}
 $worker='S-1-5-21-1111111111-2222222222-3333333333-1001'
@@ -207,6 +212,11 @@ foreach($runtime in @((Join-Path $PSHOME 'pwsh.exe'),(Join-Path $env:SystemRoot 
  $raceOut=& $runtime -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'PROBAR_ENLACE_PEDIDO.ps1') 2>&1
  Require ($LASTEXITCODE -eq 0 -and ($raceOut|Select-Object -Last 1) -like 'PASS*') "El controlador aceptó un pedido cambiado a enlace entre comprobar y abrir ($(Split-Path $runtime -Leaf)): $($raceOut -join ' ')"
 }
+# El nombre final de lo que se publica solo aparece COMPLETO (CAPTURA-LISTA.json y sampler-result.json los lee el trabajador).
+foreach($runtime in @((Join-Path $PSHOME 'pwsh.exe'),(Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'))){
+ $publishOut=& $runtime -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'PROBAR_PUBLICACION.ps1') 2>&1
+ Require ($LASTEXITCODE -eq 0 -and ($publishOut|Select-Object -Last 1) -like 'PASS*') "La publicación dejó ver un fichero final incompleto ($(Split-Path $runtime -Leaf)): $($publishOut -join ' ')"
+}
 $oplockFile=Join-Path $work 'con-oplock.json';[IO.File]::WriteAllText($oplockFile,'{"id":"x"}')
 $state=0
 Require (([TandaIo]::ReadSmall($work,[string[]]@(),'con-oplock.json',256,1000,[ref]$state)) -ceq '{"id":"x"}' -and $state -eq 1) 'ReadSmall no lee un fichero libre'
@@ -279,20 +289,20 @@ Require (Test-Throws {Assert-TandaPrivateDirectory $inheritDir} '*') 'Una carpet
  # Pedidos que NO se aceptan: fuera de orden, >256 B, campos de más, otro id, enlaces.
  Request-Round $fixture 'round-2'
  Wait-ControllerExamined $fixture 'pedido fuera de orden'
- Require (-not (Test-Path -LiteralPath (Join-Path $fixture.out 'round-2')) -and -not (Test-Path -LiteralPath (Join-Path $fixture.out 'round-1'))) 'Se aceptó un pedido fuera de orden'
+ Require (-not (Test-RoundPresent $fixture 'round-2') -and -not (Test-RoundPresent $fixture 'round-1')) 'Se aceptó un pedido fuera de orden'
  Invoke-Retry {Remove-Item -LiteralPath (Join-Path $fixture.evidence 'perf\round-2') -Recurse -Force}
  $bad=@{grande=('{"id":"round-1","x":"'+('a'*300)+'"}');campos='{"id":"round-1","segundos":1}';otroid='{"id":"round-2"}';rotura='{"id":"round-1"';programa='{"id":"round-1"} ; calc'}
  foreach($key in $bad.Keys){
   Request-Round $fixture 'round-1' $bad[$key]
   Wait-ControllerExamined $fixture "pedido inválido $key"
-  Require (-not (Test-Path -LiteralPath (Join-Path $fixture.out 'round-1'))) "Se aceptó el pedido inválido: $key"
+  Require (-not (Test-RoundPresent $fixture 'round-1')) "Se aceptó el pedido inválido: $key"
   Remove-Item -LiteralPath (Join-Path $fixture.evidence 'perf\round-1\sampler-pedido.json')
  }
  $elsewhere=Join-Path $work 'pedido-valido.json';[IO.File]::WriteAllText($elsewhere,'{"id":"round-1"}')
  $link=Join-Path $fixture.evidence 'perf\round-1\sampler-pedido.json'
  $null=New-Item -ItemType SymbolicLink -Path $link -Target $elsewhere
  Wait-ControllerExamined $fixture 'pedido enlace simbólico'
- Require (-not (Test-Path -LiteralPath (Join-Path $fixture.out 'round-1'))) 'Se aceptó un pedido que es un enlace simbólico'
+ Require (-not (Test-RoundPresent $fixture 'round-1')) 'Se aceptó un pedido que es un enlace simbólico'
  $log=Get-ControllerLog $fixture
  Require ($log -match 'pedido rechazado \(>256 B\) round-1' -and $log -match 'pedido rechazado \(contenido\) round-1' -and $log -match 'pedido rechazado \((enlace|la ruta abierta no es la esperada)\) round-1') 'El controlador no anotó el rechazo de los pedidos inválidos y del enlace'
  (Get-Item -LiteralPath $link -Force).Delete()
@@ -301,7 +311,7 @@ Require (Test-Throws {Assert-TandaPrivateDirectory $inheritDir} '*') 'Una carpet
  $null=New-Item -ItemType Junction -Path (Join-Path $fixture.evidence 'perf\round-1') -Target (Join-Path $work 'destino-junction')
  [IO.File]::WriteAllText((Join-Path $work 'destino-junction\sampler-pedido.json'),'{"id":"round-1"}')
  Wait-ControllerExamined $fixture 'pedido tras un junction'
- Require (-not (Test-Path -LiteralPath (Join-Path $fixture.out 'round-1'))) 'Se aceptó un pedido tras un junction'
+ Require (-not (Test-RoundPresent $fixture 'round-1')) 'Se aceptó un pedido tras un junction'
  Invoke-Retry {(Get-Item -LiteralPath (Join-Path $fixture.evidence 'perf\round-1') -Force).Delete()}
  # El pedido válido de la ronda siguiente se atiende; la identidad dudosa se ignora y la válida se copia limpia.
  Request-Round $fixture 'round-1'

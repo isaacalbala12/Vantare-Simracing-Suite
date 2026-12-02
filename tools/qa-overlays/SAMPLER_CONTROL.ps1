@@ -429,15 +429,24 @@ public static class TandaIo {
  }
  // SOLO modo prueba: simula una creacion que se queda esperando (p. ej. un lease/oplock del trabajador sobre la carpeta publica).
  public static int TestStallMs;
- // Publica source en destination (fichero NUEVO: CreateNew, nunca renombrar; crea las carpetas que falten) con PLAZO. Crear en una
- // carpeta que el trabajador puede leer puede quedarse esperando a una ruptura de lease que el no reconozca: va en una tarea, nunca en
- // el hilo del bucle, y el bucle sigue vigilando el plazo y el EOF.
+ // Publica source en destination con PLAZO, de modo que el nombre final solo aparece COMPLETO: se escribe <destino>.<guid>.tmp entero y
+ // se mueve al nombre final SIN sobrescribir (File.Move falla si ya existe; nunca existe un fichero final vacio o parcial que el
+ // trabajador pueda leer). Crea las carpetas que falten. Crear en una carpeta que el trabajador puede leer puede quedarse esperando a
+ // una ruptura de lease que el no reconozca: va en una tarea, nunca en el hilo del bucle, y el bucle sigue vigilando plazo y EOF.
  public static string PublishFile(string source, string destination, int timeoutMs, out int state) {
   return Wait("P|" + destination, () => {
    if (TestStallMs > 0) System.Threading.Thread.Sleep(TestStallMs);
    Directory.CreateDirectory(Path.GetDirectoryName(destination));
-   using (FileStream input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
-   using (FileStream output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.Read)) { input.CopyTo(output); }
+   string temporary = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
+   bool moved = false;
+   try {
+    using (FileStream input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+    using (FileStream output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.Read)) { input.CopyTo(output); }
+    File.Move(temporary, destination);   // sin sobrescribir: lanza si destination ya existe
+    moved = true;
+   } finally {
+    if (!moved) { try { File.Delete(temporary); } catch { } }
+   }
    return "ok";
   }, timeoutMs, out state);
  }
@@ -572,7 +581,7 @@ function Start-Round($Round){
  Assert-Arbol
  Assert-TandaNoReparseChain 'C:\WINDOWS\System32\WindowsPowerShell\v1.0\powershell.exe'
  Assert-TandaAdminOnlyWritable 'C:\WINDOWS\System32\WindowsPowerShell\v1.0\powershell.exe'
- # TODO se produce en privado\<id> (el trabajador no lo lee ni lo bloquea) y se PUBLICA en salida-elevada\<id> con ficheros nuevos.
+ # Toda la salida se produce en privado\<id> (el trabajador no lo lee ni lo bloquea) y se PUBLICA en salida-elevada\<id> con ficheros nuevos.
  $roundOut=Join-Path $script:Private $Round.id
  $null=New-Item -ItemType Directory -Path $roundOut
  Set-AdminOwner $roundOut

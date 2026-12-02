@@ -161,15 +161,40 @@ function Start-TandaSampler([string]$Root,[string]$Round,$Case){
  [IO.File]::Move($temporary,$request)
  @{id=$Case.id;round=$Round;out=$out;closed=$false}
 }
+# Lo que PUBLICA lo elevado (CAPTURA-LISTA.json, sampler-result.json) se lee con una regla unica: «existe pero esta vacio, parcial, es
+# ilegible o le falta el campo» = «todavia no» ($null), NUNCA un valor por defecto: ni `[int]$null` (0 = exito) ni `$null.code`. Si tras
+# el plazo del que espera sigue igual, es un FALLO.
+function Read-TandaPublished([string]$Path,[string]$Field){
+ try{
+  if(-not (Test-Path -LiteralPath $Path -PathType Leaf)){return $null}
+  $text=[IO.File]::ReadAllText($Path)
+  if(-not $text.Trim()){return $null}
+  $value=$text|ConvertFrom-Json -AsHashtable -NoEnumerate
+  if($value -isnot [Collections.IDictionary] -or -not $value.Contains($Field)){return $null}
+  $value
+ }catch{$null}
+}
+function Get-TandaSamplerResult($Handle){
+ $result=Read-TandaPublished (Join-Path $Handle.out 'sampler-result.json') 'code'
+ if($null -eq $result){return $null}
+ if($result['code'] -isnot [int] -and $result['code'] -isnot [long]){return $null}
+ $result
+}
 function Test-TandaSamplerFinished($Handle){
- Test-Path -LiteralPath (Join-Path $Handle.out 'sampler-result.json')
+ $null -ne (Get-TandaSamplerResult $Handle)
 }
 function Get-TandaSamplerExitCode($Handle){
- [int](Read-TandaJson (Join-Path $Handle.out 'sampler-result.json')).code
+ $result=Get-TandaSamplerResult $Handle
+ if($null -eq $result){throw 'SAMPLER_FAILED: sampler-result.json ausente, vacio, parcial o sin codigo numerico; no apagar'}
+ [int]$result['code']
 }
-function Close-TandaSampler($Handle){
+# CAPTURA-LISTA.json: $null mientras no este completa y legible.
+function Read-TandaSamplerReady($Handle){
+ Read-TandaPublished (Join-Path $Handle.out 'muestreo/CAPTURA-LISTA.json') 'ready'
+}
+function Close-TandaSampler($Handle,[int]$Seconds=120){
  if(-not $Handle -or $Handle.closed){return}
- $deadline=[DateTime]::UtcNow.AddSeconds(120)
+ $deadline=[DateTime]::UtcNow.AddSeconds($Seconds)
  while(-not(Test-TandaSamplerFinished $Handle)){
   if([DateTime]::UtcNow -ge $deadline){throw 'SAMPLER_NOT_FINISHED: no afirmar cierre ni apagar'}
   Start-Sleep -Milliseconds 250

@@ -329,6 +329,7 @@ pub(super) fn rebuild(store: &mut Store) -> Result<Option<Saved>> {
     }
     // El protocolo histórico de escritura admite estos bloques. No se
     // presenta ese prefijo como validado en Análisis ni se cambia su ACK.
+    let lost = state.lost;
     let saved = if consistent {
         state.fingerprint = fingerprint(&tx)?;
         Some(state)
@@ -341,6 +342,6 @@ pub(super) fn rebuild(store: &mut Store) -> Result<Option<Saved>> {
         [saved.as_ref().map(Saved::encode)],
     )?;
     tx.commit()?;
-    store.lost = state.lost;
+    store.lost = lost;
     Ok(saved)
 }

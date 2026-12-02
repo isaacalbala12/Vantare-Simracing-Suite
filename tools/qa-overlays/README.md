@@ -655,7 +655,10 @@ mínimo de lecturas (y al menos unos segundos) o hasta un tope generoso (300 s);
 `ENSAYO_INSUFICIENTE`, que NO es una aceptación del controlador (las aserciones de seguridad, como `accepted = 0` o 0 fugas, no se relajan y
 se evalúan siempre). `PROBAR_CONTROLADOR.ps1` distingue en su mensaje «aceptó», «ENSAYO_INSUFICIENTE» y «falló sin explicación de seguridad»
 (`Assert-ChildPass`); sus esperas (`Wait-Until`) usan el plazo nominal ×4 (mínimo 60 s) y los topes «sale por EOF a tiempo» y de lectura con
-oplock son 60 s y 30 s: un cuelgue real sigue fallando, una carga ajena no. Las pruebas de `pruebas-rune/muestreador` solo usan
+oplock son 60 s y 30 s: un cuelgue real sigue fallando, una carga ajena no. El plazo ABSOLUTO que fija la prueba de plazo se dimensiona
+con el arranque más lento visto (`max(25, 3×arranque+20)` s, con la ronda colgada en el máximo del contrato: 120 s + 60 s de margen; nunca
+valores fuera de contrato). Los plazos de los scripts de regresión locales del ensayo (`TANDA.ps1`, `Get-TandaTestTimeout`) son el nominal ×4,
+y `test_preparar_tanda` no exige git dentro de la copia del kit. Las pruebas de `pruebas-rune/muestreador` solo usan
 `WaitForExit(30000)` (esperas de cierre) y no se tocaron en este PR.
 
 Imagen medida (ISA-2365). La identidad que el controlador valida (`root-info-controlador.json`) incluye el `image_name` y el

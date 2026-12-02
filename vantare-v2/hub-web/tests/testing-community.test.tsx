@@ -74,7 +74,7 @@ async function mount(scene: string) {
   await waitFor(() => expect(hook.result.current.access.verified).toBe(true));
   return hook;
 }
-it("keeps loaded contributions visible when the QA service disconnects and prevents another request", async () => {
+it("keeps loaded reports visible when the QA service disconnects and prevents another request", async () => {
   const hook = await mount("testing-tester-community-reference");
   await screen.findByText(text.empty);
   fireEvent.click(screen.getByRole("button", { name: testingText.reload }));
@@ -115,7 +115,7 @@ it("updates the community list after a local mock Triage send without retaining 
   ).toBe(true);
   fireEvent.click(screen.getByRole("checkbox", { name: triageText.consent }));
   fireEvent.click(screen.getByRole("button", { name: triageText.send }));
-  await screen.findByText("[contenido retirado por privacidad] · Recibida");
+  await screen.findByText("[contenido retirado por privacidad] · Recibido");
   await waitFor(() =>
     expect(hook.result.current.participationLoaded).toBe(true),
   );
@@ -123,16 +123,14 @@ it("updates the community list after a local mock Triage send without retaining 
     /PRIVATE COMMUNITY/,
   );
 });
-it("never renders the tester editor or contribution list for a verified non-tester", async () => {
+it("never renders the tester editor or report list for a verified non-tester", async () => {
   const hook = await mount("testing-reports");
   expect(hook.result.current.access.tester).toBe(false);
   expect(screen.queryByRole("heading", { name: triageText.title })).toBeNull();
-  expect(
-    screen.queryByRole("heading", { name: text.contributions }),
-  ).toBeNull();
+  expect(screen.queryByRole("heading", { name: text.reports })).toBeNull();
   expect(screen.queryByRole("button", { name: testingText.reload })).toBeNull();
 });
-it("uses the GPUI feminine contribution states without exposing receipt identifiers", () => {
+it("uses the report states without exposing receipt identifiers", () => {
   render(
     <TestingCommunityView
       header={null}

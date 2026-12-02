@@ -54,7 +54,7 @@ export function TestingSummaryRail({
       <TestingRailLayout>
         <TestingRailSection title={text.participation} icon="pulse">
           <div className="v-testing-summary-counts">
-            <p>{`${count} ${text.contributions}`}</p>
+            <p>{`${count} ${text.reports}`}</p>
             <p>{`${receipts} ${text.receipts}`}</p>
           </div>
         </TestingRailSection>

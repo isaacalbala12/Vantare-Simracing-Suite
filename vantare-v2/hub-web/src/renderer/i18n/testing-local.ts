@@ -1,6 +1,6 @@
 export const localDiagnosticText = {
   privacy:
-    "El informe de diagnóstico no incluye el texto privado y no se adjunta automáticamente al envío.",
+    "El informe de diagnóstico no incluye el texto privado y no se envía automáticamente.",
   prepare: "Preparar diagnóstico",
   preparing: "Preparando…",
   export: "Exportar JSON local",

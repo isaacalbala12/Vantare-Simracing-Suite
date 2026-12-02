@@ -22,7 +22,7 @@ export function TestingCommunityView({
       <TestingCard>
         <h2>
           <Icon name="pulse" />
-          <TrackedCaps>{text.contributions}</TrackedCaps>
+          <TrackedCaps>{text.reports}</TrackedCaps>
         </h2>
         {reports.length ? (
           reports.map((report) => (

@@ -1,3 +1,4 @@
+import { testingSummaryText as summaryText } from "../../i18n/testing-summary";
 import { Button } from "../../ui/Button";
 import { TestingLayout } from "../../ui/TestingLayout";
 import { TestingSummaryView } from "../../ui/TestingSummaryView";
@@ -15,7 +16,7 @@ export function TestingSummary({
   return (
     <TestingLayout
       title={text.sectionTitle}
-      description={text.description}
+      description={summaryText.description}
       tools={<Button onClick={onDiagnostic}>{text.diagnostic}</Button>}
     >
       <TestingSummaryView

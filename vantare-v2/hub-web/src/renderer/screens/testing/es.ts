@@ -45,7 +45,7 @@ export const testingText = {
   reviewAgain: "Revisa de nuevo la operación antes de continuar.",
   discard: "Descartar borrador",
   reload: "Recargar",
-  reloadHelp: "Recarga para consultar cuestionarios y contribuciones",
+  reloadHelp: "Recarga para consultar cuestionarios e informes",
   helpTitle: "Ayúdanos a mejorar Vantare",
   localTitle: "Título local · no se envía",
   localBody: "Notas locales · no se envían",

@@ -1,4 +1,6 @@
 export const testingQuestionnairesText = {
+  description:
+    "Tus respuestas se envían al guardarlas, ligadas a tu cuenta. Si no las guardas, no se envían.",
   title: "Cuestionarios por versión",
   empty:
     "No hay cuestionarios cargados. Recarga para consultar las versiones disponibles.",

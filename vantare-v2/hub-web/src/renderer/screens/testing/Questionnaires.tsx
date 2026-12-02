@@ -19,7 +19,7 @@ export function TestingQuestionnaires({
   return (
     <TestingLayout
       title={text.sectionTitle}
-      description={text.description}
+      description={questionnaireText.description}
       tools={<Button onClick={onDiagnostic}>{text.diagnostic}</Button>}
     >
       {diagnosticOpen ? (

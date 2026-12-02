@@ -490,6 +490,20 @@ fn missing_open_has_a_typed_code_and_unknown_diagnostic_stays_unreadable() {
     assert_eq!(inspection::open_error(&unknown)[1], "unreadable");
 }
 
+thread_local! {
+    static CONSUMED: std::cell::RefCell<Vec<u64>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Anota el índice de cada bloque que una lectura de la serie analiza (#2948).
+pub(super) fn consumed(index: u64) {
+    CONSUMED.with(|list| list.borrow_mut().push(index));
+}
+
+/// Los índices analizados desde la última vez, en orden.
+fn take_consumed() -> Vec<u64> {
+    CONSUMED.with(|list| std::mem::take(&mut *list.borrow_mut()))
+}
+
 // Estas barreras solo existen en el ejecutable de tests, nunca en el helper.
 pub(super) fn creation_step(stage: &str) {
     if std::env::var("VANTARE_STORAGE_TEST_CUT").as_deref() == Ok(stage) {

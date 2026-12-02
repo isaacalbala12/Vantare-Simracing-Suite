@@ -293,6 +293,7 @@ impl Store {
             }
             for chunk in page {
                 self.analysis.consume(&chunk)?;
+                tests::consumed(chunk.index);
                 self.lost = self.lost.saturating_add(chunk.lost_before);
                 after = chunk.index;
             }
@@ -453,6 +454,8 @@ fn absorb(
 ) -> Result<()> {
     for chunk in batch.drain(..) {
         analysis.consume(&chunk)?;
+        #[cfg(test)]
+        tests::consumed(chunk.index);
         *lost = lost.saturating_add(chunk.lost_before);
     }
     Ok(())

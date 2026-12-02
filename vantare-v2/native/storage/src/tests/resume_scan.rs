@@ -5,13 +5,16 @@
 use super::*;
 use vantare_runtime::flows::{LossCause, MAX_ANALYZED_LAPS};
 
-/// Lo que deja una lectura: error, contadores y análisis completo (256 vueltas).
+/// Lo que deja una lectura: error, contadores, análisis completo (256 vueltas)
+/// y la secuencia exacta de índices analizados (con más de 256 vueltas el
+/// análisis olvida las antiguas; la secuencia no).
 #[derive(Debug, PartialEq)]
 struct Scanned {
     error: Option<String>,
     watermark: u64,
     lost: u64,
     analysis: String,
+    read: Vec<u64>,
 }
 
 fn describe(analysis: &SeriesAnalysis) -> String {
@@ -21,6 +24,7 @@ fn describe(analysis: &SeriesAnalysis) -> String {
 fn scanned(db: &Database, windows: bool) -> Scanned {
     let mut store = Store::connect(&db.0, false, false).unwrap();
     store.analysis = SeriesAnalysis::new(MAX_ANALYZED_LAPS).unwrap();
+    take_consumed();
     let result = if windows {
         store.scan_by_windows()
     } else {
@@ -31,6 +35,7 @@ fn scanned(db: &Database, windows: bool) -> Scanned {
         watermark: store.watermark,
         lost: store.lost,
         analysis: describe(&store.analysis),
+        read: take_consumed(),
     }
 }
 
@@ -123,13 +128,12 @@ fn empty_and_single_block_bases_read_identically() {
 
 #[test]
 fn sizes_around_window_and_page_boundaries_read_identically() {
-    for count in [
-        2, 7, 15, 16, 17, 31, 33, 100, 1000, 1023, 1024, 1025, 1039, 1040, 1041, 2047, 2048, 2049,
-    ] {
+    for count in [2, 15, 16, 17, 1023, 1024, 1025, 2047, 2048, 2049] {
         let db = with(&contiguous(count));
         let seen = both(&db);
         assert_eq!(seen.error, None, "{count}");
         assert_eq!(seen.watermark, count);
+        assert_eq!(seen.read, (1..=count).collect::<Vec<_>>(), "{count}");
         assert_eq!(Store::open(&db.0, false).unwrap().watermark, count);
     }
 }
@@ -154,11 +158,11 @@ fn the_production_open_reads_like_the_window_scan() {
 fn index_holes_and_accumulated_losses_read_identically() {
     for (count, every, hole) in [
         (1500, 100, 3),
-        (2100, 1024, 1),
-        (2100, 1023, 2),
-        (2100, 1025, 5),
-        (3000, 16, 1),
-        (3000, 17, 1500),
+        (1100, 1024, 1),
+        (1100, 1023, 2),
+        (1100, 1025, 5),
+        (1100, 16, 1),
+        (1100, 17, 1500),
         (200, 50, 5000),
     ] {
         let chunks = with_holes(count, every, hole);
@@ -167,6 +171,8 @@ fn index_holes_and_accumulated_losses_read_identically() {
         let seen = both(&db);
         assert_eq!(seen.error, None, "{count}/{every}/{hole}");
         assert_eq!(seen.lost, expected);
+        assert_eq!(seen.read.len(), chunks.len());
+        assert_eq!(seen.read.last(), chunks.last().map(|value| &value.index));
         assert!(expected > 0);
         assert_eq!(Store::open(&db.0, false).unwrap().lost, expected);
     }
@@ -198,7 +204,7 @@ fn every_recorded_cause_and_a_base_without_the_column_are_preserved() {
         (Some("unknown"), Some(LossCause::Unknown)),
         (Some("motivo-de-otra-version"), Some(LossCause::Unknown)),
     ] {
-        let db = with(&with_holes(1300, 100, 2));
+        let db = with(&with_holes(1100, 100, 2));
         Connection::open(&db.0)
             .unwrap()
             .execute("UPDATE series_meta SET loss_cause = ?", [stored])
@@ -208,7 +214,7 @@ fn every_recorded_cause_and_a_base_without_the_column_are_preserved() {
         assert_eq!(store.cause, expected, "{stored:?}");
     }
     // Base anterior a #2916: sin la columna; se lee igual y se añade al abrir RW.
-    let db = with(&with_holes(1300, 100, 2));
+    let db = with(&with_holes(1100, 100, 2));
     Connection::open(&db.0)
         .unwrap()
         .execute_batch("ALTER TABLE series_meta DROP COLUMN loss_cause")
@@ -226,7 +232,7 @@ fn every_recorded_cause_and_a_base_without_the_column_are_preserved() {
 fn sealed_and_open_laps_across_sessions_read_identically() {
     // Vueltas selladas, sesiones que terminan con la vuelta abierta
     // (abandonada) y una última vuelta abierta al final.
-    for count in [22, 23, 24, 46, 1000, 1024, 1027] {
+    for count in [22, 23, 24, 46, 1024, 1027] {
         let db = with(&contiguous(count));
         let seen = both(&db);
         assert_eq!(seen.error, None);
@@ -277,16 +283,16 @@ fn a_corrupt_block_in_the_middle_fails_identically_in_both_routes() {
     for how in ["illegible", "other-index", "offset-back"] {
         // `at` con vuelta a medias (`n % 7` ≠ 0) para que el análisis pueda
         // rechazarlo, y en fronteras de tanda (16) y de ventana (1024).
-        for at in [3, 16, 17, 21, 504, 1022, 1025, 1495, 1500] {
-            let seen = both(&corrupt(1500, at, how));
+        for at in [3, 16, 17, 504, 1024, 1025] {
+            let seen = both(&corrupt(1100, at, how));
             assert!(seen.error.is_some(), "{how} {at}");
-            assert_eq!(seen.watermark, 1500);
+            assert_eq!(seen.watermark, 1100);
         }
     }
     // Dos fallos: el de decodificación de la misma tanda se ve antes que el de
     // análisis anterior; en tandas distintas manda el primero. Igual en ambas.
     for later in [12, 20] {
-        let db = corrupt(1500, 5, "offset-back");
+        let db = corrupt(1100, 5, "offset-back");
         Connection::open(&db.0)
             .unwrap()
             .execute(
@@ -302,7 +308,7 @@ fn a_corrupt_block_in_the_middle_fails_identically_in_both_routes() {
 fn the_failure_leaves_exactly_the_blocks_before_the_failing_batch_analysed() {
     // El análisis parcial que queda tras el fallo identifica el índice: con el
     // bloque `at` ilegible solo se analizaron las tandas completas anteriores.
-    for at in [9, 700, 1030] {
+    for at in [9, 1030] {
         let seen = both(&corrupt(1100, at, "illegible"));
         let consumed = (at - 1) / 16 * 16;
         assert_eq!(

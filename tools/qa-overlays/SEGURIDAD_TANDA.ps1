@@ -93,11 +93,14 @@ function Invoke-TandaShutdownCountdown([scriptblock]$Request,[scriptblock]$Cance
  }
  $state
 }
-function Assert-TandaShutdownEvidence([string]$Output){
- $ack=Read-TandaJson (Join-Path $Output 'copia-servidor.json')
+# La huella de la copia verificada llega como ARGUMENTO de la tarea de apagado que registra el servidor (canal explicito y minimo:
+# el trabajador no puede cambiar los argumentos de una tarea de administradores). Antes era un fichero escrito por lo elevado dentro
+# de evidence/, que es del trabajador: lo elevado no escribe ahi.
+function Assert-TandaShutdownEvidence([string]$Output,[string]$Verified){
+ if($Verified -cnotmatch '\A[A-Fa-f0-9]{64}\z'){throw 'Falta la huella de la copia verificada; no apagar'}
  $state=Read-TandaJson (Join-Path $Output 'estado.json')
  $hash=(Get-FileHash -LiteralPath (Join-Path $Output 'evidence-hashes.json') -Algorithm SHA256).Hash
- if(-not $ack.verified -or $ack.hash_manifest -ine $hash -or $state.status -ne 'complete' -or -not $state.completed_without_error){throw 'Falta copia verificada/fin correcto; no apagar'}
+ if($hash -ine $Verified -or $state.status -ne 'complete' -or -not $state.completed_without_error){throw 'Falta copia verificada/fin correcto; no apagar'}
 }
 function New-TandaQaEnvironment([string]$Directory){
  $environment=@{}
@@ -259,16 +262,10 @@ function Format-TandaRemoteLiteral([string]$Text){"'"+$Text.Replace("'","''")+"'
 function New-TandaMarkerCode([string]$Root){
  New-TandaFsRemoteCode ("`$pin=[TandaFs]::OpenDirectory($(Format-TandaRemoteLiteral $Root),'diagnostico')`ntry{[TandaFs]::Exists(`$pin,'evidence-tar.json')}finally{`$pin.Dispose()}")
 }
-# Copia diagnostico/evidence.tar a salida-elevada/ (solo administradores) desde UN handle: tamano, hash y copia del mismo
-# fichero, con el tope aplicado antes y durante la copia. Imprime el SHA-256 en hex minuscula; el scp sale de la copia.
+# Copia diagnostico/evidence.tar a privado\ (solo administradores, sin acceso para usuarios) desde UN handle: tamano, hash y copia
+# del mismo fichero, con el tope aplicado antes y durante la copia. Imprime el SHA-256 en hex minuscula; el scp sale de la copia.
 function New-TandaArchiveCopyCode([string]$Root,[long]$Cap){
- New-TandaFsRemoteCode ("`$pin=[TandaFs]::OpenDirectory($(Format-TandaRemoteLiteral $Root),'diagnostico')`ntry{[TandaFs]::CopyWithHash(`$pin,'evidence.tar',$(Format-TandaRemoteLiteral ($Root+'\salida-elevada\evidence.tar')),$Cap)}finally{`$pin.Dispose()}")
-}
-# ACK de la copia verificada en evidence/ (el trabajador lo lee): fichero NUEVO, nunca sobre un enlace.
-function New-TandaAckCode([string]$Root,[string]$Hash,[string]$Destination){
- if($Hash -cnotmatch '\A[A-Fa-f0-9]{64}\z'){throw 'ACK: hash inválido'}
- $json="@{verified=`$true;hash_manifest=$(Format-TandaRemoteLiteral $Hash);destination=$(Format-TandaRemoteLiteral $Destination)}|ConvertTo-Json"
- New-TandaFsRemoteCode ("`$pin=[TandaFs]::OpenDirectory($(Format-TandaRemoteLiteral $Root),'evidence')`ntry{if([TandaFs]::Exists(`$pin,'copia-servidor.json')){throw 'ACK ya existe'};[TandaFs]::CreateText(`$pin,'copia-servidor.json',($json))}finally{`$pin.Dispose()}")
+ New-TandaFsRemoteCode ("`$src=[TandaFs]::OpenDirectory($(Format-TandaRemoteLiteral $Root),'diagnostico')`n`$dst=[TandaFs]::OpenAdminDirectory($(Format-TandaRemoteLiteral $Root),'privado')`ntry{[TandaFs]::CopyWithHash(`$src,'evidence.tar',`$dst,'evidence.tar',$Cap)}finally{`$src.Dispose();`$dst.Dispose()}")
 }
 # Lee un fichero pequeno que escribio el trabajador (imprime su texto; nada si no existe).
 function New-TandaWorkerFileReadCode([string]$Root,[string]$Folder,[string]$Name,[int]$Max){

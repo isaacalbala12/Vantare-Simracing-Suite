@@ -59,7 +59,9 @@ function New-TandaSignedCredential {param($Image,$Fingerprint,$ApprovedKeyId,$Cl
  Set-Content -LiteralPath $script:signed '{"key_id":"qa-d0143296"}'
  $script:signed
 }
-function scp {
+function Invoke-TandaScp {param([string[]]$Arguments,[int]$Seconds=600)
+ $args=$Arguments
+ if($Seconds -lt 1 -or $Seconds -gt 3600){throw 'scp sin plazo acotado'}
  $script:scpTargets.Add([string]($args|Where-Object {$_ -match '^[^@\s]+@[^:\s]+:'}|Select-Object -First 1))
  if($args -contains '-r'){
   # El kit va DENTRO de la carpeta ya asegurada (destino con barra final, hijos del kit, no la raíz) y tras crear la disposición.
@@ -77,11 +79,11 @@ function scp {
  }
  elseif($args[-2] -like '*evidence.tar'){
   $script:trace.Add('evidencia')
-  if($script:behavior -eq 'bad-copy'){$global:LASTEXITCODE=1;return}
+  if($script:behavior -eq 'bad-copy'){return 1}
   Copy-Item -LiteralPath $script:fakeTar -Destination $args[-1]
  }
  else{throw 'Se intentó transferir un fichero fuera del contrato de medición'}
- $global:LASTEXITCODE=0
+ return 0
 }
 $remote='C:/VantareQA/tanda-20261127T014500Z'
 foreach($case in 'bad-fingerprint','bad-sign','valid'){
@@ -191,13 +193,14 @@ function Invoke-TandaSsh {param($Target,$Code)
   return 'True'
  }
  if($Code -like '*CopyWithHash*evidence.tar*'){return (Get-FileHash -LiteralPath $script:fakeTar).Hash.ToLowerInvariant()}
- if($Code -like '*Remove-Item*salida-elevada*evidence.tar*'){return ''}
+ if($Code -like '*Remove-Item*privado*evidence.tar*'){return ''}
  if($Code -like '*salida-elevada*hashes.json*'){return '{"rounds":[]}'}
- if($Code -like '*CreateText*copia-servidor.json*'){
+ if($Code -like '*Set-ScheduledTask*'){
+  # Nada se escribe bajo evidence/: la huella de la copia verificada va como argumento de la tarea de apagado.
+  if($Code -cnotmatch '-Modo Apagar [^\r\n]*-CopiaVerificada [A-Fa-f0-9]{64}\b'){throw 'Apagar sin la huella de la copia verificada'}
   if(-not $script:trace.Contains('limpiar')){throw 'ACK antes de retirar la credencial'}
-  $script:trace.Add('ack');return ''
+  $script:trace.Add('ack');$script:trace.Add('apagar');return ''
  }
- if($Code -like '*Set-ScheduledTask*'){$script:trace.Add('apagar');return ''}
  if($Code -like '*apagado.json*'){return '{"accepted":true}'}
  if($Code -like '*QA_LAYOUT*'){
   $null=[scriptblock]::Create($Code)

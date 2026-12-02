@@ -618,14 +618,14 @@ function Invoke-TandaMeasurement([string]$Root,[string]$Output,$Case,[hashtable]
   $rootInfo=Join-Path $round 'root-info.json'
   if($Case.state -eq 'replay'){
    $sampler=Start-TandaSampler $Root $round $Case
-   $ready=Join-Path $sampler.out 'muestreo/CAPTURA-LISTA.json'
    $deadline=[DateTime]::UtcNow.AddSeconds(20)
-   while(-not(Test-Path -LiteralPath $ready)){
+   # «Existe pero vacio/parcial/ilegible» = «todavia no»: se sigue esperando hasta el plazo (entonces es un fallo).
+   while($null -eq ($readyData=Read-TandaSamplerReady $sampler)){
     Assert-TandaUnattended
     if((Test-TandaSamplerFinished $sampler) -or [DateTime]::UtcNow -ge $deadline){throw 'Sampler/ETW no está listo; no arrancar replay ni host'}
     Start-Sleep -Milliseconds 50
    }
-   if(-not (Read-TandaJson $ready).ready){throw 'Sampler no confirmó ETW listo'}
+   if($readyData['ready'] -isnot [bool] -or -not $readyData['ready']){throw 'Sampler no confirmó ETW listo'}
   }
   $argsCore=if($Case.state -eq 'replay'){
    $replay=Join-Path $Root 'inputs/lmu47-high-rate-60s.tar.gz'
@@ -653,13 +653,13 @@ function Invoke-TandaMeasurement([string]$Root,[string]$Output,$Case,[hashtable]
   Write-TandaJson $identity (Join-Path $round 'identidad.json')
   if($Case.state -eq 'waiting'){
    $sampler=Start-TandaSampler $Root $round $Case
-   $ready=Join-Path $sampler.out 'muestreo/CAPTURA-LISTA.json'
    $deadline=[DateTime]::UtcNow.AddSeconds(20)
-   while(-not(Test-Path -LiteralPath $ready)){
+   while($null -eq ($waitingReady=Read-TandaSamplerReady $sampler)){
     Assert-TandaUnattended
     if((Test-TandaSamplerFinished $sampler) -or [DateTime]::UtcNow -ge $deadline){throw 'Sampler Waiting no está listo'}
     Start-Sleep -Milliseconds 50
    }
+   if($waitingReady['ready'] -isnot [bool] -or -not $waitingReady['ready']){throw 'Sampler Waiting no confirmó ETW listo'}
   }
   $rootData=@{};foreach($key in $identity.Keys){$rootData[$key]=$identity[$key]};$rootData.start_qpc=$hostStartQpc
   Write-TandaJson $rootData ($rootInfo+'.tmp')

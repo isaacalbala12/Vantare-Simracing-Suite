@@ -6,13 +6,14 @@
 //! la ausencia no afirma nada (contrato v74 / IPC v11). `degraded` solo llega
 //! cuando ya se perdió al menos un bloque de esa grabación. Por eso:
 //! - la clave `(startedAtMs, estado)` deduplica: repetirla no alarga el aviso;
-//! - «parada» (B) sustituye a «con pérdidas» (A) y un A posterior de la misma
-//!   grabación se ignora;
-//! - B se recuerda al empezar cada sesión nueva del juego, mientras siga llegando;
-//!   si B ya está en pantalla, cambiar de sesión no reinicia sus 10 s (un id de
-//!   sesión provisional que pasa al real no alarga el aviso);
+//! - «parada» (B) y «no se está grabando» (C, #2953) son terminales: sustituyen a
+//!   «con pérdidas» (A) y un A posterior de la misma grabación se ignora. El Core
+//!   nunca alterna B y C en una grabación, así que comparten memoria;
+//! - B y C se recuerdan al empezar cada sesión nueva del juego, mientras sigan
+//!   llegando; si ya están en pantalla, cambiar de sesión no reinicia sus 10 s (un
+//!   id de sesión provisional que pasa al real no alarga el aviso);
 //! - con los overlays ocultos o en repetición el aviso espera sin marcarse visto;
-//! - si empieza una repetición con A o B ya en pantalla, ese aviso queda visto y
+//! - si empieza una repetición con un aviso ya en pantalla, ese aviso queda visto y
 //!   caduca sin pintarse (`active` sigue corriendo): lo ya visto no vuelve;
 //! - el aviso siempre caduca: nunca queda fijo.
 use std::time::{Duration, Instant};
@@ -28,6 +29,8 @@ pub enum Kind {
     Degraded,
     /// B: la grabación se ha parado.
     Stopped,
+    /// C: la grabación se pidió y no ha llegado a guardar nada.
+    NotStarted,
 }
 
 /// Aviso leído de una foto. `started_at_ms` identifica la grabación.
@@ -57,22 +60,32 @@ pub const STOPPED_TEXT: Text = Text {
     title: "La\u{a0}grabación\u{a0}se\u{a0}ha\u{a0}parado",
     detail: "Lo guardado hasta ahora se conserva",
 };
+pub const NOT_STARTED_TEXT: Text = Text {
+    label: "Grabación",
+    title: "No\u{a0}se\u{a0}está\u{a0}grabando",
+    detail: "Las grabaciones anteriores se conservan",
+};
 
 const DEGRADED_FOR: Duration = Duration::from_secs(6);
-const STOPPED_FOR: Duration = Duration::from_secs(10);
+const ENDED_FOR: Duration = Duration::from_secs(10);
 
 impl Kind {
     pub const fn text(self) -> &'static Text {
         match self {
             Self::Degraded => &DEGRADED_TEXT,
             Self::Stopped => &STOPPED_TEXT,
+            Self::NotStarted => &NOT_STARTED_TEXT,
         }
     }
     pub const fn duration(self) -> Duration {
         match self {
             Self::Degraded => DEGRADED_FOR,
-            Self::Stopped => STOPPED_FOR,
+            Self::Stopped | Self::NotStarted => ENDED_FOR,
         }
+    }
+    /// B y C: no se está grabando y ya no se va a grabar.
+    pub const fn ended(self) -> bool {
+        matches!(self, Self::Stopped | Self::NotStarted)
     }
 }
 
@@ -84,6 +97,7 @@ pub fn event_of(photo: &Photo) -> Option<Event> {
         kind: match event.state {
             RecordingEventState::Degraded => Kind::Degraded,
             RecordingEventState::Stopped => Kind::Stopped,
+            RecordingEventState::NotStarted => Kind::NotStarted,
         },
     })
 }
@@ -117,8 +131,8 @@ pub struct Notices {
     active: Option<Shown>,
     /// Grabación cuyo aviso A ya se vio.
     degraded_seen: Option<u64>,
-    /// Grabación y sesión en las que B se vio por última vez.
-    stopped_seen: Option<(u64, Session)>,
+    /// Grabación y sesión en las que B o C se vieron por última vez.
+    ended_seen: Option<(u64, Session)>,
     shown: bool,
     replay: bool,
 }
@@ -128,7 +142,7 @@ impl Notices {
         Self {
             active: None,
             degraded_seen: None,
-            stopped_seen: None,
+            ended_seen: None,
             shown,
             replay: false,
         }
@@ -149,22 +163,22 @@ impl Notices {
         let due = match event.kind {
             Kind::Degraded => {
                 self.degraded_seen != Some(recording)
-                    && self.stopped_seen.is_none_or(|(seen, _)| seen != recording)
-                    && !self.running(now).is_some_and(|a| a.kind == Kind::Stopped)
+                    && self.ended_seen.is_none_or(|(seen, _)| seen != recording)
+                    && !self.running(now).is_some_and(|a| a.kind.ended())
             }
-            Kind::Stopped => self.stopped_seen != Some((recording, session)),
+            Kind::Stopped | Kind::NotStarted => self.ended_seen != Some((recording, session)),
         };
         if !due {
             return;
         }
         match event.kind {
             Kind::Degraded => self.degraded_seen = Some(recording),
-            Kind::Stopped => {
-                let same_recording = self.stopped_seen.is_some_and(|(seen, _)| seen == recording);
-                self.stopped_seen = Some((recording, session));
-                // B de esta grabación ya en pantalla: la sesión nueva cuenta como
-                // vista y el temporizador sigue; nunca se alarga por un cambio de id.
-                if same_recording && self.running(now).is_some_and(|a| a.kind == Kind::Stopped) {
+            Kind::Stopped | Kind::NotStarted => {
+                let same_recording = self.ended_seen.is_some_and(|(seen, _)| seen == recording);
+                self.ended_seen = Some((recording, session));
+                // Aviso final de esta grabación ya en pantalla: la sesión nueva cuenta
+                // como vista y el temporizador sigue; nunca se alarga por un cambio de id.
+                if same_recording && self.running(now).is_some_and(|a| a.kind.ended()) {
                     return;
                 }
             }
@@ -294,6 +308,7 @@ mod tests {
         for (state, kind) in [
             (RecordingEventState::Degraded, Kind::Degraded),
             (RecordingEventState::Stopped, Kind::Stopped),
+            (RecordingEventState::NotStarted, Kind::NotStarted),
         ] {
             photo.recording = Some(vantare_ipc::RecordingEvent {
                 started_at_ms: 1_700_000_000_000,
@@ -301,6 +316,56 @@ mod tests {
             });
             assert_eq!(event_of(&photo), event(1_700_000_000_000, kind));
         }
+    }
+
+    #[test]
+    fn c_shows_ten_seconds_once_per_game_session_and_a_never_covers_it() {
+        let start = Instant::now();
+        let mut notices = Notices::new(true);
+        notices.observe(event(5, Kind::Degraded), &on_track(0), start);
+        // C sustituye a A y, repetido 1000 veces, ni se alarga ni se reinicia,
+        // tampoco cuando el id de sesión provisional pasa al real.
+        for step in 0..1000 {
+            let photo = on_track(u64::from(step >= 100));
+            notices.observe(
+                event(5, Kind::NotStarted),
+                &photo,
+                ms(start, 1000 + step * 10),
+            );
+        }
+        let shown = notices.visible(ms(start, 10_999)).expect("C visible");
+        assert_eq!(shown.kind, Kind::NotStarted);
+        assert_eq!(
+            (shown.since, shown.until),
+            (ms(start, 1000), ms(start, 11_000))
+        );
+        notices.observe(event(5, Kind::Degraded), &on_track(1), ms(start, 20_000));
+        assert_eq!(notices.visible(ms(start, 20_000)), None, "A posterior");
+        notices.observe(event(5, Kind::NotStarted), &on_track(1), ms(start, 21_000));
+        assert_eq!(notices.visible(ms(start, 21_000)), None, "ya visto");
+        // Sesión nueva: recordatorio, que un A de otra grabación no interrumpe.
+        notices.observe(event(5, Kind::NotStarted), &on_track(2), ms(start, 30_000));
+        notices.observe(event(9, Kind::Degraded), &on_track(2), ms(start, 31_000));
+        let reminder = notices.visible(ms(start, 31_000)).expect("recordatorio");
+        assert_eq!(reminder.kind, Kind::NotStarted);
+        assert_eq!(reminder.until, ms(start, 40_000));
+        // Una grabación nueva vuelve a avisar en la misma sesión.
+        notices.observe(event(12, Kind::NotStarted), &on_track(2), ms(start, 50_000));
+        assert!(notices.visible(ms(start, 50_000)).is_some());
+    }
+
+    #[test]
+    fn c_waits_while_hidden_or_in_replay_without_being_marked_seen() {
+        let start = Instant::now();
+        let mut notices = Notices::new(false);
+        notices.observe(event(5, Kind::NotStarted), &on_track(1), start);
+        notices.set_shown(true);
+        let replay = snapshot(1, DrivingSituation::Replay);
+        notices.observe(event(5, Kind::NotStarted), &replay, ms(start, 1000));
+        assert_eq!(notices.visible(ms(start, 1000)), None);
+        notices.observe(event(5, Kind::NotStarted), &on_track(1), ms(start, 20_000));
+        let shown = notices.visible(ms(start, 20_000)).expect("C");
+        assert_eq!(shown.since, ms(start, 20_000));
     }
 
     #[test]
@@ -408,7 +473,7 @@ mod tests {
 
     #[test]
     fn approved_texts_never_claim_recording_is_fine_and_titles_never_break() {
-        for kind in [Kind::Degraded, Kind::Stopped] {
+        for kind in [Kind::Degraded, Kind::Stopped, Kind::NotStarted] {
             let text = kind.text();
             assert_eq!(text.label, "Grabación");
             assert!(
@@ -421,7 +486,16 @@ mod tests {
                 // Se compara el texto normalizado: el NBSP no debe esconder nada.
                 let plain = line.replace('\u{a0}', " ");
                 assert_ne!(plain.trim(), "Grabando");
-                for banned in ["Completa", "OK", "Sin grabar", "Puede faltar"] {
+                for banned in [
+                    "Completa",
+                    "OK",
+                    "Sin grabar",
+                    "Puede faltar",
+                    "storage",
+                    "writer",
+                    "cuota",
+                    "poda",
+                ] {
                     assert!(!plain.contains(banned), "{kind:?}: «{banned}»");
                 }
                 assert!(!plain.chars().any(|c| c.is_ascii_digit()));
@@ -439,6 +513,14 @@ mod tests {
         assert_eq!(
             Kind::Stopped.text().detail,
             "Lo guardado hasta ahora se conserva"
+        );
+        assert_eq!(
+            Kind::NotStarted.text().title.replace('\u{a0}', " "),
+            "No se está grabando"
+        );
+        assert_eq!(
+            Kind::NotStarted.text().detail,
+            "Las grabaciones anteriores se conservan"
         );
     }
 

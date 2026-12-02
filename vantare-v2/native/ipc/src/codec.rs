@@ -60,6 +60,10 @@ pub enum RecordingEventState {
     Degraded,
     /// La grabación se ha parado.
     Stopped,
+    /// La grabación se pidió, ha fallado del todo y no se ha guardado nada
+    /// (#2953). Es un estado propio y no `stopped` con un campo más: un lector
+    /// anterior diría que lo guardado se conserva.
+    NotStarted,
 }
 
 /// El canal sigue en v11 porque cada lector tolera lo que no conoce, así que un
@@ -816,7 +820,11 @@ pub(crate) mod tests {
         ));
         assert_eq!(frame(&decoded), frozen_bytes);
 
-        for state in [RecordingEventState::Degraded, RecordingEventState::Stopped] {
+        for (state, wire) in [
+            (RecordingEventState::Degraded, "degraded"),
+            (RecordingEventState::Stopped, "stopped"),
+            (RecordingEventState::NotStarted, "notStarted"),
+        ] {
             let event = RecordingEvent {
                 started_at_ms: 1_700_000_000_000,
                 state,
@@ -852,14 +860,7 @@ pub(crate) mod tests {
                 inner["recordingEvent"]["startedAtMs"],
                 1_700_000_000_000_u64
             );
-            assert_eq!(
-                inner["recordingEvent"]["state"],
-                if matches!(state, RecordingEventState::Degraded) {
-                    "degraded"
-                } else {
-                    "stopped"
-                }
-            );
+            assert_eq!(inner["recordingEvent"]["state"], wire);
             assert!(matches!(
                 read_message(&mut Cursor::new(&encoded)).unwrap(),
                 Message::DemandSnapshot { recording_event: Some(RecordingEvent { state: actual, .. }), .. }
@@ -935,6 +936,21 @@ pub(crate) mod tests {
         ] {
             assert_eq!(read(unreadable), None, "{unreadable}");
         }
+    }
+
+    /// Un lector anterior a #2953 no conoce `notStarted`: descarta el aviso por
+    /// el camino tolerante (el del estado `recovered` de arriba) y no lo toma
+    /// por ninguno de los que sí conoce.
+    #[test]
+    fn a_reader_without_not_started_cannot_read_it_as_another_state() {
+        #[derive(Debug, Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        enum OldState {
+            Degraded,
+            Stopped,
+        }
+        let wire = serde_json::to_value(RecordingEventState::NotStarted).unwrap();
+        assert!(serde_json::from_value::<OldState>(wire).is_err());
     }
 
     /// Los cuatro marcos raros de #2952: el lector los rechaza enteros (la foto

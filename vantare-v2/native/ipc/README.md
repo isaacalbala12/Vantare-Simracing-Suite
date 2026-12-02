@@ -157,17 +157,23 @@ Contrato, relojes, límites y conexión con #1653:
 ## #2933 · Aviso de grabación en la foto con demanda
 
 `Message::DemandSnapshot` admite `recordingEvent?: { startedAtMs: number,
-state: "degraded" | "stopped" }`, en la envoltura y fuera de `SnapshotDto`.
-El cable sigue en v11 y, sin aviso, los bytes son los de antes.
+state: "degraded" | "stopped" | "notStarted" }`, en la envoltura y fuera de
+`SnapshotDto`. El cable sigue en v11 y, sin aviso, los bytes son los de antes.
+
+`degraded` es una grabación que sigue con tramos perdidos; `stopped`, una que se
+ha parado; `notStarted` (#2953), una que se pidió, ha fallado del todo y no ha
+guardado ni un bloque. Es un estado propio porque cambia lo que se le puede decir
+al piloto: un lector anterior lo descarta en vez de afirmar que lo guardado se
+conserva. Los overlays Rune ya lo pintan; el Core todavía no lo emite.
 
 Canal (#2932): `Publisher::set_recording_event` fija el aviso vigente, que viaja
 con cada foto publicada desde entonces; el consumidor lo recibe en
 `Photo::recording`, foto a foto. `Photo::full`, la foto sin demanda y las copias
 locales de silencio o incompatibilidad llevan `None`. El emisor es el Core
-([grabación](../runtime/src/flows/README.md)); el consumidor de overlays todavía
-no está. `startedAtMs` es la época de la grabación, que no siempre coincide con
-la hora del nombre del archivo: no sirve para emparejar el aviso con las filas
-del catálogo.
+([grabación](../runtime/src/flows/README.md)); el consumidor son los overlays
+Rune (los GPUI no lo pintan). `startedAtMs` es la época de la grabación, que no
+siempre coincide con la hora del nombre del archivo: no sirve para emparejar el
+aviso con las filas del catálogo.
 
 La lectura es tolerante, porque no subir la versión solo funciona si cada lector
 acepta lo que no conoce:

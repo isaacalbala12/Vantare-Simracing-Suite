@@ -19,6 +19,7 @@ import { LocalDiagnostic } from "./LocalDiagnostic";
 import { ReportComposer } from "./ReportComposer";
 import { useReports } from "./ReportsState";
 import { reportSendingAvailable } from "./report-sending";
+import { SendingUnavailable } from "./SendingUnavailable";
 import { TriageEditor } from "./TriageEditor";
 
 export type ReportsView = "local" | "compose" | "list" | "diagnostic";
@@ -73,7 +74,13 @@ export function Reports({
           <TestingToolbar title={text.title}>
             <Button
               onClick={() => {
-                choose(view === "list" ? "local" : "list");
+                choose(
+                  view !== "list"
+                    ? "list"
+                    : reportSendingAvailable
+                      ? "local"
+                      : "compose",
+                );
                 if (view !== "list") run(state.refresh);
               }}
             >
@@ -139,7 +146,7 @@ export function Reports({
       ) : view === "list" ? (
         <ReportsPanel />
       ) : view === "local" && state.access.tester ? (
-        <TriageEditor />
+        <TriageEditor onCompose={() => choose("compose")} />
       ) : view === "local" ? (
         <>
           <TestingCard title={text.helpTitle}>
@@ -152,50 +159,46 @@ export function Reports({
               {text.reload}
             </Button>
           </TestingCard>
-          <TestingCard>
-            <TestingNotes>
-              <Input
-                label={text.localTitle}
-                value={state.localNotes.title}
-                disabled={state.busy}
-                onChange={(event) =>
-                  state.editLocal({ title: event.currentTarget.value })
-                }
-              />
-              <Textarea
-                label={text.localBody}
-                value={state.localNotes.body}
-                disabled={state.busy}
-                onChange={(event) =>
-                  state.editLocal({ body: event.currentTarget.value })
-                }
-              />
-            </TestingNotes>
-            {reportSendingAvailable ? (
-              <>
-                <ActionGroup>
-                  <Button
-                    variant="primary"
-                    disabled={blocked || !state.consent || state.access.tester}
-                    onClick={() => run(state.contribute)}
-                  >
-                    {text.send}
-                  </Button>
-                </ActionGroup>
-                <Checkbox
-                  label={text.localConsent}
-                  checked={state.consent}
-                  onCheckedChange={state.setConsent}
+          {reportSendingAvailable ? (
+            <TestingCard>
+              <TestingNotes>
+                <Input
+                  label={text.localTitle}
+                  value={state.localNotes.title}
                   disabled={state.busy}
+                  onChange={(event) =>
+                    state.editLocal({ title: event.currentTarget.value })
+                  }
                 />
-                <TestingFinePrint>{text.localHelp}</TestingFinePrint>
-              </>
-            ) : (
-              <Callout title={text.sendingUnavailable}>
-                {text.sendingUnavailableHelp}
-              </Callout>
-            )}
-          </TestingCard>
+                <Textarea
+                  label={text.localBody}
+                  value={state.localNotes.body}
+                  disabled={state.busy}
+                  onChange={(event) =>
+                    state.editLocal({ body: event.currentTarget.value })
+                  }
+                />
+              </TestingNotes>
+              <ActionGroup>
+                <Button
+                  variant="primary"
+                  disabled={blocked || !state.consent || state.access.tester}
+                  onClick={() => run(state.contribute)}
+                >
+                  {text.send}
+                </Button>
+              </ActionGroup>
+              <Checkbox
+                label={text.localConsent}
+                checked={state.consent}
+                onCheckedChange={state.setConsent}
+                disabled={state.busy}
+              />
+              <TestingFinePrint>{text.localHelp}</TestingFinePrint>
+            </TestingCard>
+          ) : (
+            <SendingUnavailable onCompose={() => choose("compose")} />
+          )}
         </>
       ) : (
         <ReportComposer onDiscard={() => setDiscardOpen(true)} />

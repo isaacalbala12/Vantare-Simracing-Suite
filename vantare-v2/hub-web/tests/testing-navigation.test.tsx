@@ -125,6 +125,10 @@ it("preserves the reports subview across tabs and diagnostics, while New report 
     screen.getByRole("tab", { name: "Informes" }).getAttribute("aria-selected"),
   ).toBe("true");
   expect(screen.queryByRole("heading", { name: "Mis informes" })).toBeNull();
+  // With sending off, the composer is the only place whose text is kept.
+  expect(
+    screen.getByRole("textbox", { name: "Título · qué hiciste" }),
+  ).toBeTruthy();
 });
 
 it("acknowledges a successful refresh even when there are no reports", async () => {

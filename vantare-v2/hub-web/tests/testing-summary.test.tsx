@@ -19,7 +19,7 @@ it("opens the new report action and displays real account/session counts without
   const open = vi.fn();
   render(
     <>
-      <TestingSummaryView onNewReport={open}>
+      <TestingSummaryView sendingAvailable onNewReport={open}>
         <div />
       </TestingSummaryView>
       <TestingSummaryRail count={3} receipts={2} />
@@ -30,6 +30,22 @@ it("opens the new report action and displays real account/session counts without
   expect(screen.getByText(`3 ${text.contributions}`)).toBeTruthy();
   expect(screen.getByText(`2 ${text.receipts}`)).toBeTruthy();
   expect(screen.getByText(text.weekHelp)).toBeTruthy();
+});
+it("only invites to share a contribution while reports can be sent", () => {
+  const view = (sendingAvailable: boolean) => (
+    <TestingSummaryView
+      sendingAvailable={sendingAvailable}
+      onNewReport={() => {}}
+    >
+      <div />
+    </TestingSummaryView>
+  );
+  const { rerender } = render(view(false));
+  expect(screen.getByText(text.helpLocal)).toBeTruthy();
+  expect(screen.queryByText(text.help)).toBeNull();
+  rerender(view(true));
+  expect(screen.getByText(text.help)).toBeTruthy();
+  expect(screen.queryByText(text.helpLocal)).toBeNull();
 });
 it("expands the receipt locally without claiming current server status or enabling unavailable support", () => {
   const refresh = vi.fn();

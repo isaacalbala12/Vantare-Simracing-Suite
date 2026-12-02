@@ -9,9 +9,11 @@ import {
 import "./testing-summary.css";
 
 export function TestingSummaryView({
+  sendingAvailable,
   onNewReport,
   children,
 }: {
+  sendingAvailable: boolean;
   onNewReport: () => void;
   children: ReactNode;
 }) {
@@ -20,7 +22,9 @@ export function TestingSummaryView({
       <section className="v-testing-summary-hero">
         <p className="v-testing-summary-eyebrow">{text.eyebrow}</p>
         <h2>{text.title}</h2>
-        <p className="v-testing-summary-help">{text.help}</p>
+        <p className="v-testing-summary-help">
+          {sendingAvailable ? text.help : text.helpLocal}
+        </p>
         <Button variant="primary" onClick={onNewReport}>
           {text.newReport}
         </Button>

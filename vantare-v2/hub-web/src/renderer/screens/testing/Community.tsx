@@ -9,8 +9,10 @@ import { TriageEditor } from "./TriageEditor";
 
 export function TestingCommunity({
   onDiagnostic,
+  onCompose,
 }: {
   onDiagnostic: () => void;
+  onCompose: () => void;
 }) {
   const state = useReports();
   if (!state.access.verified || state.access.blocked || !state.access.tester)
@@ -51,7 +53,7 @@ export function TestingCommunity({
             </Button>
           </TestingCard>
         }
-        editor={<TriageEditor />}
+        editor={<TriageEditor onCompose={onCompose} />}
       />
     </TestingLayout>
   );

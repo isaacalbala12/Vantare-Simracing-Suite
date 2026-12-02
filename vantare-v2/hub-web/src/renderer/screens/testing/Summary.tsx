@@ -2,6 +2,7 @@ import { Button } from "../../ui/Button";
 import { TestingLayout } from "../../ui/TestingLayout";
 import { TestingSummaryView } from "../../ui/TestingSummaryView";
 import { testingText as text } from "./es";
+import { reportSendingAvailable } from "./report-sending";
 import { ReportsPanel } from "./Testing";
 
 export function TestingSummary({
@@ -17,7 +18,10 @@ export function TestingSummary({
       description={text.description}
       tools={<Button onClick={onDiagnostic}>{text.diagnostic}</Button>}
     >
-      <TestingSummaryView onNewReport={onNewReport}>
+      <TestingSummaryView
+        sendingAvailable={reportSendingAvailable}
+        onNewReport={onNewReport}
+      >
         <ReportsPanel />
       </TestingSummaryView>
     </TestingLayout>

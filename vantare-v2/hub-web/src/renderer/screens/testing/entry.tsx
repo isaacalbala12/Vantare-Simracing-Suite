@@ -8,6 +8,7 @@ import { TestingCommunity } from "./Community";
 import { testingText as text } from "./es";
 import { TestingQuestionnaires } from "./Questionnaires";
 import { useReports } from "./ReportsState";
+import { reportSendingAvailable } from "./report-sending";
 import { TestingSummary } from "./Summary";
 import { Reports, type ReportsView } from "./Testing";
 import { TestingRail } from "./TestingRail";
@@ -85,13 +86,18 @@ export default function TestingEntry() {
           />
         ) : active === "summary" ? (
           <TestingSummary
-            onNewReport={() => showReports("local")}
+            onNewReport={() =>
+              showReports(reportSendingAvailable ? "local" : "compose")
+            }
             onDiagnostic={() => setDiagnosticOpen(true)}
           />
         ) : active === "questionnaires" ? (
           <TestingQuestionnaires onDiagnostic={() => setDiagnosticOpen(true)} />
         ) : active === "community" ? (
-          <TestingCommunity onDiagnostic={() => setDiagnosticOpen(true)} />
+          <TestingCommunity
+            onDiagnostic={() => setDiagnosticOpen(true)}
+            onCompose={() => showReports("compose")}
+          />
         ) : null}
       </SectionPanel>
     </>

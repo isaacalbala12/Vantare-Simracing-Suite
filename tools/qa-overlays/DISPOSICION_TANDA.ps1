@@ -75,7 +75,7 @@ function Assert-TandaProtectedLayout {
  $want.SetSecurityDescriptorSddlForm($Sddl)
  $shape={param($Security) @($Security.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])|ForEach-Object {
   '{0}|{1}|{2}|{3}|{4}|{5}' -f $_.IdentityReference.Value,[int]$_.FileSystemRights,$_.AccessControlType,[int]$_.InheritanceFlags,[int]$_.PropagationFlags,$_.IsInherited}|Sort-Object)}
- if(((& $shape $acl) -join ';') -cne ((& $shape $want) -join ';')){throw "QA_LAYOUT: la ACL de '$Path' no es la de la disposición"}
+ if(((& $shape $acl) -join ';') -cne ((& $shape $want) -join ';')){throw "QA_LAYOUT: la ACL de '$Path' no es la de la disposicion"}
 }
 # Creación ATÓMICA: el directorio nace con su descriptor (propietario BA, DACL protegida). Si existe, se falla: nunca se
 # reaprovecha una carpeta que otro pudo preparar.

@@ -152,7 +152,7 @@ $null=& icacls.exe $extra.session /inheritance:e /Q
 Require (Test-Throws {Assert-TandaProtectedLayout $extra.session $adminSddl} '*hereda permisos*') 'Una DACL no protegida pasó'
 $null=& icacls.exe $extra.session /inheritance:r /Q
 Grant $extra.session 'S-1-1-0' 'RX'
-Require (Test-Throws {Assert-TandaProtectedLayout $extra.session $adminSddl} '*no es la de la disposición*') 'Una ACE de más pasó'
+Require (Test-Throws {Assert-TandaProtectedLayout $extra.session $adminSddl} '*no es la de la disposicion*') 'Una ACE de más pasó'
 # La disposición es por SID: la ACL que deja el código remoto es exactamente la de los SID pedidos (no hay nombres que
 # traducir en un Windows en español), comprobado arriba con Assert-TandaProtectedLayout en 5.1 y 7.
 Require (Test-Throws {$null=New-TandaRemoteLayoutCode 'C:/Users/isaac/tanda' $worker} 'QA_LAYOUT: ruta de tanda no autorizada') 'Ruta de tanda libre aceptada'

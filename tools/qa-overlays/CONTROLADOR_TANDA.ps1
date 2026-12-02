@@ -1,0 +1,146 @@
+# Lado servidor del controlador elevado del sampler (ISA-2365). Sin tarea Highest: el servidor lanza por SSH, con la
+# cuenta administradora dedicada (vantare-qa), UN controlador por tanda (SAMPLER_CONTROL.ps1) cuyo código viaja por STDIN
+# y se verifica por su SHA-256 antes de ejecutarse. Vive lo que dura esa sesión SSH: si el servidor cierra stdin, cae SSH
+# o llega el plazo, el controlador sale y su Job cierra todo lo que lanzó.
+$script:TandaElevatedPowerShell='C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'
+# Lo único que ejecuta el controlador elevado, copiado del kit sellado y con el hash que fija el manifiesto.
+$script:TandaElevatedFiles='vantare-v2/native/pruebas-rune/muestreador/MUESTREAR.ps1','vantare-v2/native/pruebas-rune/muestreador/FAMILIA.ps1',
+ 'vantare-v2/native/pruebas-rune/muestreador/Captura.cs','vantare-v2/native/pruebas-rune/muestreador/Contadores.cs',
+ 'vantare-v2/native/pruebas-rune/muestreador/Temperatura.cs','bin/PresentMon-2.6.0-x64.exe'
+# Variables del CLR que cargarían código antes de la primera línea: se vacían una a una, sin `for /f` (que lanza otro cmd
+# y reabriría AutoRun). El controlador comprueba además que no quede ninguna con prefijo de riesgo.
+$script:TandaClearedVariables='COR_ENABLE_PROFILING','COR_PROFILER','COR_PROFILER_PATH','COR_PROFILER_PATH_32','COR_PROFILER_PATH_64',
+ 'CORECLR_ENABLE_PROFILING','CORECLR_PROFILER','CORECLR_PROFILER_PATH','CORECLR_PROFILER_PATH_32','CORECLR_PROFILER_PATH_64',
+ 'COMPLUS_ENABLE_PROFILING','COMPLUS_PROFAPI_PROFILERCOMPATIBILITYSETTING','COMPLUS_ETWENABLED','COMPLUS_VERSION','COMPLUS_INSTALLROOT',
+ 'APPDOMAIN_MANAGER_ASM','APPDOMAIN_MANAGER_TYPE','DOTNET_STARTUP_HOOKS','DOTNET_ADDITIONAL_DEPS','DOTNET_SHARED_STORE'
+function Get-TandaControllerRounds($Manifest){
+ # Segundos del manifiesto, nunca del pedido: 65 en replay (incluye la espera de Live) y 60 en Waiting.
+ foreach($case in @($Manifest.measurements)){@{id=[string]$case.id;seconds=$(if($case.state -ceq 'replay'){65}else{60})}}
+}
+# Carga útil completa (ASCII, LF, termina en #FIN-CARGA): parámetros + funciones de comprobación + controlador.
+function New-TandaControllerPayload {
+ param([Parameter(Mandatory)][string]$Root,[Parameter(Mandatory)]$Manifest,[Parameter(Mandatory)][string]$Tanda,
+  [Parameter(Mandatory)][string]$LimiteUtc,[ValidateSet('real','prueba')][string]$Modo='real',[string]$Base='C:/VantareQA',[int]$GraceSeconds=40,[int[]]$RoundSeconds=@())
+ if($Tanda -cnotmatch '\Atanda-\d{8}T\d{6}Z\z'){throw 'QA_CONTROLADOR: tanda no autorizada'}
+ $rows=@{};foreach($row in @($Manifest.files)){$rows[[string]$row.path]=[string]$row.sha256}
+ $files=foreach($relative in $script:TandaElevatedFiles){
+  if(-not $rows.ContainsKey($relative) -or $rows[$relative] -cnotmatch '\A[0-9a-fA-F]{64}\z'){throw "QA_CONTROLADOR: $relative no está en el manifiesto"}
+  if((Get-FileHash -LiteralPath (Resolve-TandaPath $Root $relative) -Algorithm SHA256).Hash -ine $rows[$relative]){throw "QA_CONTROLADOR: hash distinto en $relative"}
+  @{path=$relative;sha256=$rows[$relative].ToLowerInvariant()}
+ }
+ $rounds=@(Get-TandaControllerRounds $Manifest)
+ # Solo la prueba del propio controlador acorta las rondas y el margen; el servidor real usa los del manifiesto (60/65 y 40 s).
+ if($Modo -ceq 'prueba' -and $RoundSeconds.Count){for($i=0;$i -lt $rounds.Count;$i++){$rounds[$i].seconds=$RoundSeconds[[Math]::Min($i,$RoundSeconds.Count-1)]}}
+ $parameters=@{modo=$Modo;base=$Base;tanda=$Tanda;limite_epoch=[DateTimeOffset]::Parse($LimiteUtc).ToUnixTimeSeconds();grace_seconds=$GraceSeconds;rounds=$rounds;files=@($files)}
+ $functions=foreach($name in 'Assert-TandaAdminOnlyItem','Assert-TandaProtectedLayout','New-TandaSecureDirectory','Assert-TandaNoReparseChain','Assert-TandaAdminOnlyWritable'){
+  "function $name {$((Get-Command $name -CommandType Function).ScriptBlock.ToString())}"
+ }
+ $body=Get-Content -LiteralPath (Join-Path $PSScriptRoot 'SAMPLER_CONTROL.ps1') -Raw
+ $json=ConvertTo-Json -InputObject $parameters -Compress -Depth 6
+ if($json.Contains("'")){throw 'QA_CONTROLADOR: comilla en los parámetros de la carga'}
+ $payload="`$P=ConvertFrom-Json @'`n$json`n'@`n$($functions -join "`n")`n$body"
+ $payload=$payload.Replace("`r`n","`n").TrimEnd("`n")+"`n#FIN-CARGA`n"
+ if($payload -match '[^\x00-\x7F]'){throw 'QA_CONTROLADOR: la carga útil no es ASCII'}
+ $payload
+}
+function Get-TandaPayloadSha256([string]$Payload){
+ [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::ASCII.GetBytes($Payload))).ToLowerInvariant()
+}
+# Línea de comandos SSH: entra por cmd.exe (nativo, sin CLR), fija LITERALES y vacía la lista cerrada de variables del CLR
+# antes de arrancar Windows PowerShell 5.1 por ruta literal. El arranque -EncodedCommand lee stdin HASTA la marca
+# #FIN-CARGA, verifica el SHA-256 fijado por el servidor y solo entonces ejecuta; el resto de stdin queda para el
+# controlador (EOF = salir). Truncada o alterada: sale con 97 sin ejecutar nada.
+function New-TandaElevatedCommand([string]$PayloadSha256){
+ if($PayloadSha256 -cnotmatch '\A[0-9a-f]{64}\z'){throw 'QA_CONTROLADOR: hash de carga inválido'}
+ $boot='$b=New-Object Text.StringBuilder;while(($l=[Console]::In.ReadLine()) -ne $null){[void]$b.Append($l).Append([char]10);if($l -ceq ''#FIN-CARGA''){break}};$s=$b.ToString();'+
+  '$h=-join([Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::ASCII.GetBytes($s))|ForEach-Object {$_.ToString(''x2'')});'+
+  'if($h -cne '''+$PayloadSha256+'''){[Console]::Out.WriteLine(''CONTROLADOR_ERROR carga alterada o truncada'');exit 97};& ([scriptblock]::Create($s))'
+ $bootstrap=[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($boot))
+ $clear=($script:TandaClearedVariables|ForEach-Object {'set "'+$_+'="'}) -join '& '
+ $command='set "SystemRoot=C:\WINDOWS"& set "windir=C:\WINDOWS"& set "ComSpec=C:\WINDOWS\System32\cmd.exe"& '+
+  'set "PATH=C:\WINDOWS\System32;C:\WINDOWS;C:\WINDOWS\System32\WindowsPowerShell\v1.0"& set "PATHEXT=.COM;.EXE;.BAT;.CMD"& '+
+  'set "PSModulePath=C:\WINDOWS\System32\WindowsPowerShell\v1.0\Modules"& set "TEMP=C:\WINDOWS\Temp"& set "TMP=C:\WINDOWS\Temp"& '+
+  $clear+'& C:\WINDOWS\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand '+$bootstrap
+ if($command.Length -gt 8000){throw 'QA_CONTROLADOR: comando demasiado largo para cmd.exe'}
+ $command
+}
+function Assert-TandaControllerReady([string]$Line){
+ if($Line -cnotlike 'CONTROLADOR_LISTO {*'){throw 'QA_CONTROLADOR: respuesta de arranque inesperada'}
+ $ready=$Line.Substring('CONTROLADOR_LISTO '.Length)|ConvertFrom-Json -AsHashtable
+ $processId=$ready['pid']
+ if(-not ($processId -is [int] -or $processId -is [long]) -or $processId -le 0 -or $ready['elevated'] -isnot [bool] -or -not $ready['elevated'] -or
+    $ready['ps_major'] -ne 5 -or [string]$ready['exe'] -ine $script:TandaElevatedPowerShell -or $ready['job'] -isnot [bool] -or -not $ready['job']){
+  throw 'QA_CONTROLADOR: el controlador no corre elevado con Windows PowerShell 5.1 del sistema y su Job'
+ }
+ $ready
+}
+# Lanza el controlador y espera su «listo» (copia verificada del árbol, ETW limpio, Job). Devuelve un asa compatible con Close-TandaOwned.
+function Start-TandaController {
+ param([Parameter(Mandatory)][string]$Payload,[Parameter(Mandatory)][string]$Log,[int]$ReadySeconds=90,[string]$Ssh='ssh',[string[]]$SshArguments=@(),[string]$RawArguments='',[hashtable]$Environment=@{})
+ $info=[Diagnostics.ProcessStartInfo]::new($Ssh)
+ $info.UseShellExecute=$false;$info.CreateNoWindow=$true
+ $info.RedirectStandardInput=$true;$info.RedirectStandardOutput=$true;$info.RedirectStandardError=$true
+ $info.StandardInputEncoding=[Text.UTF8Encoding]::new($false)
+ # RawArguments solo lo usa el ensayo del controlador (cmd.exe hace de sshd); ssh entra siempre por ArgumentList.
+ if($RawArguments){$info.Arguments=$RawArguments}else{foreach($argument in $SshArguments){$info.ArgumentList.Add($argument)}}
+ foreach($key in $Environment.Keys){$info.Environment[$key]=[string]$Environment[$key]}
+ $process=[Diagnostics.Process]::new();$process.StartInfo=$info
+ if(-not $process.Start()){throw 'QA_CONTROLADOR: no arrancó SSH'}
+ $handle=@{process=$process;log=$Log;stdout=$null;stderr=$process.StandardError.ReadToEndAsync();prefix='';ready=$null}
+ $lines=''
+ try{
+  $process.StandardInput.Write($Payload);$process.StandardInput.Flush()
+  $deadline=[DateTime]::UtcNow.AddSeconds($ReadySeconds)
+  $read=$process.StandardOutput.ReadLineAsync()
+  while($true){
+   if($read.IsCompleted){
+    $line=$read.GetAwaiter().GetResult()
+    if($null -eq $line){throw 'QA_CONTROLADOR: SSH cerró antes de que el controlador estuviera listo'}
+    $lines+=$line+"`n"
+    if($line -clike 'CONTROLADOR_ERROR*'){throw ('QA_CONTROLADOR: '+(Protect-TandaDiagnosticText $line))}
+    if($line -clike 'CONTROLADOR_LISTO *'){$handle.ready=Assert-TandaControllerReady $line;break}
+    $read=$process.StandardOutput.ReadLineAsync()
+    continue
+   }
+   if([DateTime]::UtcNow -ge $deadline){throw 'QA_CONTROLADOR: el controlador no estuvo listo a tiempo'}
+   Start-Sleep -Milliseconds 20
+  }
+  $handle.prefix=$lines;$handle.stdout=$process.StandardOutput.ReadToEndAsync()
+  $handle
+ }catch{
+  # El error original se conserva; el cierre usa la misma función propia que cualquier proceso lanzado por TANDA.
+  $handle.prefix=$lines
+  if(-not $handle.stdout){$handle.stdout=[Threading.Tasks.Task]::FromResult('')}
+  try{Close-TandaOwned $handle}catch{}
+  throw
+ }
+}
+# Argumentos de ssh para el controlador: sin tty, mismas opciones que Invoke-TandaSsh.
+function Get-TandaControllerSshArguments([string]$Target,[string]$Command){
+ @('-T','-o','BatchMode=yes','-o','ConnectTimeout=15','-o','ServerAliveInterval=10','-o','ServerAliveCountMax=2','-o','StrictHostKeyChecking=yes',$Target,$Command)
+}
+# Higiene previa: ninguna tarea Vantare* con RunLevel Highest (de tandas antiguas o ajenas). No se borra nada: se aborta.
+function New-TandaTaskGuardCode {
+@'
+$ErrorActionPreference='Stop'
+$foreign=@(Get-ScheduledTask|Where-Object {$_.TaskName -like 'Vantare*' -and [string]$_.Principal.RunLevel -eq 'Highest'})
+if($foreign.Count){throw ('QA_TASK_FOREIGN: tareas Vantare elevadas (Highest) ajenas a la tanda: '+(($foreign|ForEach-Object {$_.TaskPath+$_.TaskName}) -join ', '))}
+'ok'
+'@
+}
+# Tras cerrar el controlador: el árbol elevado y su TEMP ya no existen y no queda ninguna sesión ETW propia.
+function New-TandaControllerEndCheckCode([string]$Remote){
+ if($Remote -cnotmatch '\AC:/VantareQA/tanda-\d{8}T\d{6}Z\z'){throw 'QA_CONTROLADOR: ruta de tanda no autorizada'}
+@"
+`$ErrorActionPreference='Stop'
+`$arbol='$Remote/salida-elevada/arbol';`$temp='$Remote/salida-elevada/temp'
+`$deadline=[DateTime]::UtcNow.AddSeconds(30)
+while((Test-Path -LiteralPath `$arbol) -or (Test-Path -LiteralPath `$temp)){
+ if([DateTime]::UtcNow -ge `$deadline){throw 'QA_CONTROLADOR: el arbol elevado sigue en el PC tras cerrar el controlador'}
+ Start-Sleep -Milliseconds 250
+}
+`$sessions=@(& 'C:\Windows\System32\logman.exe' query -ets|Where-Object {(`$_.Trim() -split '\s+')[0] -match '^(vantare141|vantare-sonda)-[0-9a-f]{32}`$'})
+if(`$sessions.Count){throw 'QA_CONTROLADOR: quedan sesiones ETW propias tras cerrar el controlador'}
+'ok'
+"@
+}

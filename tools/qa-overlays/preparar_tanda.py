@@ -153,8 +153,26 @@ def prefixes(count):
     return sorted({value for value in (1, 3, 10, 121, 197, count) if value <= count})
 
 
+def assert_clean_checkout(source, *paths):
+    """El kit lleva herramientas del commit (tools_sha): un fichero versionado modificado o borrado en la copia de trabajo
+    se copiaría con contenido distinto del que el SHA declara."""
+    changes = subprocess.run(["git", "-C", str(source), "status", "--porcelain", "-z", "--untracked-files=no", "--", *(paths or (".",))],
+                             check=True, stdout=subprocess.PIPE).stdout
+    if changes.strip(b"\0"):
+        names = ", ".join(os.fsdecode(entry[3:]) for entry in changes.split(b"\0") if entry)
+        raise ValueError(f"La copia de trabajo de las herramientas tiene cambios sin confirmar ({names}); el kit declararía un tools_sha que no los contiene")
+
+
+def assert_sampler_has_isolation_fixes(sampler):
+    """El controlador elevado exige un muestreador de Windows PowerShell 5.1: DLL con hash y powercfg por ruta de sistema (#2976)."""
+    text = (Path(sampler) / "MUESTREAR.ps1").read_text(encoding="utf-8-sig")
+    if "Import-Vantare141Source" not in text or re.search(r"&\s*powercfg", text):
+        raise ValueError("El muestreador no incluye las correcciones de aislamiento (#2976): fusionarlas antes de preparar el kit")
+
+
 def copy_tracked_tree(source, output):
     source, output = Path(source), Path(output)
+    assert_clean_checkout(source)
     entries = subprocess.run(["git", "-C", str(source), "ls-files", "-z", "--", "."],
                              check=True, stdout=subprocess.PIPE).stdout
     output.mkdir(parents=True, exist_ok=False)
@@ -429,7 +447,9 @@ def prepare(repo, output, binary_directory, presentmon=None, corpus=None, invent
     # SHA fuente de los binarios. Si no, un kit con binarios de un commit anterior llevaría un MUESTREAR sin las correcciones
     # que exige el controlador (Windows PowerShell 5.1, powercfg por API, DLL con hash).
     sampler = Path("vantare-v2/native/pruebas-rune/muestreador")
+    assert_sampler_has_isolation_fixes(scripts.parents[1] / sampler)
     copy_tracked_tree(scripts.parents[1] / sampler, output / sampler)
+    assert_clean_checkout(scripts, *ROOT_SCRIPTS)
     for name in ROOT_SCRIPTS:
         shutil.copyfile(scripts / name, output / name)
     shutil.copyfile(repo / "vantare-v2/native/ui/diff.py", output / "diff.py")

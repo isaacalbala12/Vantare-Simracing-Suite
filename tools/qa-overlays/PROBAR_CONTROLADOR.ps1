@@ -16,6 +16,7 @@ function Assert-ChildPass($Output,[int]$Code,[string]$Runtime,[string]$Name,[str
  throw "$why ($Runtime): $text"
 }
 function Test-Throws([scriptblock]$Block,[string]$Pattern){try{& $Block;return $false}catch{return $_.Exception.Message -like $Pattern}}
+$script:SlowestStart=0   # arranque mas lento del controlador visto en esta ejecucion (s): dimensiona los plazos absolutos de las cargas
 # El plazo que se pasa es el NOMINAL en un servidor libre; el tope real es generoso (x4, minimo 60 s) para no fallar por una carga ajena.
 function Wait-Until([scriptblock]$Condition,[int]$Seconds,[string]$What){
  $until=[DateTime]::UtcNow.AddSeconds([Math]::Max(4*$Seconds,60))
@@ -109,13 +110,17 @@ function New-Fixture([string]$Name,$Rounds=@(@{id='round-1';state='replay'},@{id
    manifest=@{files=$files;measurements=@($Rounds)}}
 }
 function New-TestPayload($Fixture,[int]$Seconds=3,[int]$Window=120,[int]$Grace=40,[string]$Mode='prueba'){
+ if(-not $PSBoundParameters.ContainsKey('Window')){$Window=[Math]::Max(120,[int][Math]::Ceiling(3*$script:SlowestStart)+60)}   # plazo absoluto: holgado frente al arranque mas lento visto
  $limit=[DateTimeOffset]::UtcNow.AddSeconds($Window).ToString("yyyy-MM-ddTHH:mm:ss'Z'")
  New-TandaControllerPayload -Root $Fixture.kit -Manifest $Fixture.manifest -Tanda "tanda-$stamp" -LimiteUtc $limit -Modo $Mode -Base ($Fixture.qa.Replace('\','/')) -GraceSeconds $Grace -RoundSeconds @($Seconds)
 }
 function Start-TestController($Fixture,[string]$Payload,[hashtable]$Environment=@{},[string]$Hash,[int]$Ready=90){
  if(-not $Hash){$Hash=Get-TandaPayloadSha256 $Payload}
  $command=New-TandaElevatedCommand $Hash
+ $clock=[Diagnostics.Stopwatch]::StartNew()
  $h=Start-TandaController -Payload $Payload -Log (Join-Path $work ('log-'+[guid]::NewGuid().ToString('N'))) -ReadySeconds $Ready -Ssh $cmd -RawArguments ('/d /c '+$command) -Environment $Environment
+ # Lo que tarda el arranque depende de la carga del servidor: se anota el peor visto para dimensionar el plazo de la prueba de plazo.
+ $script:SlowestStart=[Math]::Max([double]$script:SlowestStart,$clock.Elapsed.TotalSeconds)
  $script:handles.Add($h);$h
 }
 function Stop-TestController($Handle,[int]$Seconds=60){
@@ -435,7 +440,10 @@ Require (Test-Throws {Assert-TandaPrivateDirectory $inheritDir} '*') 'Una carpet
  Require ($stop.code -eq 0 -and $stop.out -match 'CONTROLADOR_FIN eof' -and -not (Test-Path -LiteralPath (Join-Path $fixture.out 'arbol'))) 'EOF en ronda: salida o árbol'
  # ===== Plazo: el controlador sale solo y lo cierra todo =====
  $fixture=New-Fixture 'plazo'
- $controller=Start-TestController $fixture (New-TestPayload $fixture -Seconds 3 -Window 25)
+ # El plazo del controlador es ABSOLUTO (se fija al crear la carga): con el servidor ocupado el arranque puede tardar mas que 25 s y el controlador
+ # saldria por plazo antes de lanzar la ronda. Se dimensiona con el arranque mas lento visto (minimo 25 s: servidor libre).
+ $plazoWindow=[Math]::Max(25,[int][Math]::Ceiling(3*$script:SlowestStart)+20)
+ $controller=Start-TestController $fixture (New-TestPayload $fixture -Seconds 3 -Window $plazoWindow)
  Request-Round $fixture 'round-1'
  [IO.File]::WriteAllText((Join-Path $fixture.evidence 'perf\round-1\fake-modo.txt'),'cuelga')
  [IO.File]::WriteAllText((Join-Path $fixture.evidence 'perf\round-1\root-info.json'),$identity)

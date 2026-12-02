@@ -23,6 +23,8 @@ Crate y proceso bajo demanda:
   fichero cerrado: no abrir el temporal ni usarlo como otra grabación.
 - `--resume`: exige un fichero existente y el prefijo válido del formato
   propio. No sustituye ni inicializa archivos ausentes/ajenos/incompletos.
+  Al relanzar, el Core solo vuelve a `--create` si su base nueva no llegó a
+  existir y no hay nada confirmado (#3004, `runtime::flows`).
 - Sin modo se conserva el comportamiento histórico crear/reabrir; el Hub
   GPUI congelado y `--read-only` mantienen CLI y protocolo sin cambios.
 

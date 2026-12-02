@@ -568,6 +568,91 @@ fn storage_that_never_creates_the_database_says_nothing_is_recorded() {
     assert_notice_in_every_photo(&mut core, recording, expected);
 }
 
+/// Envoltorio del helper real: anota el modo de cada lanzamiento y ejecuta
+/// `failure` en los `failures` primeros, como un bloqueo pasajero al arrancar.
+struct FlakyHelper(PathBuf);
+impl FlakyHelper {
+    fn new(directory: &Path, failures: u32, failure: &str) -> Self {
+        let script = directory.join("storage.cmd");
+        let real = format!("\"{}\"", helper().display());
+        let failure = failure.replace("{storage}", &real);
+        let mut lines = vec!["@echo off".into(), ">>\"%~dp0modes.log\" echo %~2".into()];
+        for n in 1..=failures {
+            lines.push(format!("if not exist \"%~dp0failed{n}\" goto fail{n}"));
+        }
+        lines.push(format!("{real} %*"));
+        lines.push("exit /b %errorlevel%".into());
+        for n in 1..=failures {
+            lines.push(format!(":fail{n}"));
+            lines.push(format!("type nul >\"%~dp0failed{n}\""));
+            lines.push(failure.clone());
+            lines.push("exit /b 1".into());
+        }
+        fs::write(&script, lines.join("\r\n") + "\r\n").expect("envoltorio del helper");
+        Self(script)
+    }
+    fn modes(&self) -> Vec<String> {
+        fs::read_to_string(self.0.with_file_name("modes.log"))
+            .expect("modos anotados")
+            .lines()
+            .map(|line| line.trim().to_owned())
+            .collect()
+    }
+}
+
+/// Arranca con `helper`, graba un bloque, cierra y comprueba que no hubo aviso.
+fn records_despite_a_flaky_start(dir: &Directory, helper: &FlakyHelper, epoch: u64) {
+    let mut core = Core::new(epoch);
+    let mut recording =
+        SeriesRecording::start(&mut core, Some(&dir.0), epoch, || Ok(helper.0.clone()));
+    wait_for(|| worker(&recording).relaunches() == 1 || worker(&recording).failed());
+    assert!(!worker(&recording).failed(), "{:?}", helper.modes());
+    let sent = acquire(&mut core, &mut 0, 1);
+    wait_for(|| worker(&recording).watermark() == sent);
+    recording.check_storage(&core);
+    assert_eq!(recording.recording_event(), None);
+    recording.finish(&mut core);
+    let state = dir.state();
+    assert_eq!(state["state"], "stopped");
+    assert!(state["cause"].is_null(), "{state}");
+    assert_eq!(state["durableWatermark"], sent.to_string());
+    ready(&dir.0.join(state["file"].as_str().expect("archivo")));
+}
+
+/// #3004: la creación falla dos veces antes de existir la base.
+#[test]
+fn a_transient_failure_to_create_the_database_is_retried_by_creating_it() {
+    let dir = Directory::new();
+    let helper = FlakyHelper::new(&dir.0, 2, "rem sin crear nada");
+    records_despite_a_flaky_start(&dir, &helper, 55);
+    assert_eq!(helper.modes(), ["--create"; 3]);
+}
+
+/// #3004: la base quedó publicada y storage murió antes de decir `ready`.
+#[test]
+fn a_database_published_before_the_failure_is_resumed_and_never_created_again() {
+    let dir = Directory::new();
+    let helper = FlakyHelper::new(&dir.0, 1, "{storage} \"%~1\" --create <nul >nul");
+    records_despite_a_flaky_start(&dir, &helper, 56);
+    assert_eq!(helper.modes(), ["--create", "--resume"]);
+}
+
+/// #3004: mismos tres reintentos y mismo aviso cuando el bloqueo no se va.
+#[test]
+fn a_lasting_failure_to_create_exhausts_the_same_attempts_and_says_nothing_is_recorded() {
+    let dir = Directory::new();
+    let helper = FlakyHelper::new(&dir.0, 4, "rem sin crear nada");
+    let mut core = Core::new(57);
+    let recording = SeriesRecording::start(&mut core, Some(&dir.0), 57, || Ok(helper.0.clone()));
+    let expected = RecordingEvent {
+        started_at_ms: 57,
+        state: RecordingEventState::NotStarted,
+    };
+    assert_notice_in_every_photo(&mut core, recording, expected);
+    assert_eq!(helper.modes(), ["--create"; 4]);
+    assert_eq!(dir.state()["cause"], "writer caído");
+}
+
 #[test]
 fn orphan_wal_prevents_reusing_the_base_database_name() {
     let dir = Directory::new();

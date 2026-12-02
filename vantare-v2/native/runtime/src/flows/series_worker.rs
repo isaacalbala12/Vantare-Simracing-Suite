@@ -488,6 +488,7 @@ impl SeriesWorker {
                         process: &child,
                         executable: &executable,
                         database: &path,
+                        new_database: create,
                         cancelled: &cancellation,
                     };
                     let mut now = Instant::now;
@@ -752,7 +753,8 @@ impl StorageHealth {
 }
 
 trait PumpStorage<W, R> {
-    fn replace(&mut self, pipe: &mut Pipe<W, R>) -> io::Result<()>;
+    /// `confirmed` es el último bloque confirmado por storage.
+    fn replace(&mut self, pipe: &mut Pipe<W, R>, confirmed: u64) -> io::Result<()>;
     fn probe(&mut self) -> io::Result<()>;
 
     fn receive(
@@ -775,15 +777,35 @@ struct LiveStorage<'a> {
     process: &'a Mutex<Process>,
     executable: &'a Path,
     database: &'a Path,
+    /// La base la crea esta grabación: puede no haber llegado a existir.
+    new_database: bool,
     cancelled: &'a AtomicBool,
 }
 
+/// Modo del relanzamiento (#3004). Solo se vuelve a crear una base nueva de la
+/// que no hay nada confirmado y cuyo nombre sigue libre; `--create` publica la
+/// base completa sin reemplazar nunca nada. En la duda se reanuda, que tampoco
+/// inicializa: con algo guardado, una base ausente sigue siendo un fallo.
+fn relaunch_mode(new_database: bool, confirmed: u64, database: &Path) -> &'static str {
+    let absent = || {
+        std::fs::symlink_metadata(database)
+            .is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
+    };
+    if new_database && confirmed == 0 && absent() {
+        "--create"
+    } else {
+        "--resume"
+    }
+}
+
 impl PumpStorage<ChildStdin, BufReader<ChildStdout>> for LiveStorage<'_> {
-    fn replace(&mut self, pipe: &mut Pipe) -> io::Result<()> {
+    fn replace(&mut self, pipe: &mut Pipe, confirmed: u64) -> io::Result<()> {
         let mut process = lock_for_relaunch(self.process, self.cancelled)?;
         // El hijo anterior aún podría tener la base abierta tras romper un pipe.
         process.abort()?;
-        let mut replacement = Process::spawn(self.executable, self.database, Some("--resume"))?;
+        // El nombre se mira con el hijo anterior ya parado.
+        let mode = relaunch_mode(self.new_database, confirmed, self.database);
+        let mut replacement = Process::spawn(self.executable, self.database, Some(mode))?;
         let mut next = replacement
             .pipe
             .take()
@@ -961,7 +983,7 @@ impl<'a> Pump<'a> {
                 }
                 self.close_relaunched = true;
             }
-            match storage.replace(pipe).and_then(|()| {
+            match storage.replace(pipe, self.watermark).and_then(|()| {
                 // El reemplazo ya arrancó. Su primera respuesta solo llega tras
                 // reabrir la base. El tope absoluto del cierre sigue corriendo.
                 health.replacement_starts.fetch_add(1, Ordering::Release);
@@ -1285,6 +1307,26 @@ mod poison_tests {
                 .expect("estado del hijo")
                 .is_some()
         );
+    }
+}
+
+#[cfg(test)]
+mod relaunch_mode_tests {
+    use super::relaunch_mode;
+    use std::path::Path;
+
+    #[test]
+    fn only_a_new_database_with_nothing_confirmed_and_a_free_name_is_created_again() {
+        let existing = Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
+        let absent = existing.with_file_name("no-existe.duckdb");
+        assert_eq!(relaunch_mode(true, 0, &absent), "--create");
+        // Publicada sin bloques, o cualquier cosa con ese nombre: no se toca.
+        assert_eq!(relaunch_mode(true, 0, &existing), "--resume");
+        // Con algo confirmado, aunque el archivo falte, nunca una base vacía.
+        assert_eq!(relaunch_mode(true, 1, &absent), "--resume");
+        assert_eq!(relaunch_mode(true, 1, &existing), "--resume");
+        // Un consumidor que no pidió crear sigue como antes.
+        assert_eq!(relaunch_mode(false, 0, &absent), "--resume");
     }
 }
 

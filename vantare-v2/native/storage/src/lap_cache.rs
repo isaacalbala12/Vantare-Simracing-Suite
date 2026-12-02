@@ -1,27 +1,30 @@
 //! Resúmenes derivados. El prefijo confirmado sigue en `series_chunks`.
 use duckdb::{Connection, params};
 use serde_json::{Value, json};
-use vantare_runtime::flows::{ANALYSIS_VERSION, LapSummary, MAX_ANALYZED_LAPS};
+use vantare_runtime::flows::{ANALYSIS_VERSION, LapSummary};
 
 use super::{Result, SeriesAnalysis, SeriesChunk, Store, inspection, scan_windows_from};
 
+const LAP_SHAPE: u32 = 1;
 const TABLE: &str = "
 CREATE TABLE IF NOT EXISTS lap_summary (
     first_idx UBIGINT PRIMARY KEY,
-    body VARCHAR NOT NULL
+    body VARCHAR NOT NULL,
+    shape UINTEGER NOT NULL
 )";
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Default)]
 pub(super) struct Saved {
     pub(super) through: u64,
     pub(super) total: u64,
     pub(super) lost: u64,
     active: Option<u64>,
     pub(super) fingerprint: u64,
+    duckdb_version: String,
 }
 
 impl Saved {
-    pub(super) fn encode(self) -> String {
+    pub(super) fn encode(&self) -> String {
         json!([
             ANALYSIS_VERSION,
             self.through,
@@ -29,13 +32,22 @@ impl Saved {
             self.lost,
             self.active,
             self.fingerprint,
+            self.duckdb_version,
         ])
         .to_string()
     }
 
     fn decode(text: &str) -> Option<Self> {
         let value: Value = serde_json::from_str(text).ok()?;
-        let [version, through, total, lost, active, fingerprint] = value.as_array()?.as_slice()
+        let [
+            version,
+            through,
+            total,
+            lost,
+            active,
+            fingerprint,
+            duckdb_version,
+        ] = value.as_array()?.as_slice()
         else {
             return None;
         };
@@ -52,6 +64,7 @@ impl Saved {
                 Some(active.as_u64()?)
             },
             fingerprint: fingerprint.as_u64()?,
+            duckdb_version: duckdb_version.as_str()?.to_owned(),
         })
     }
 
@@ -98,15 +111,18 @@ pub(super) fn read(store: &Store) -> Result<Option<Saved>> {
     if !present {
         return Ok(None);
     }
-    let text: Option<String> = store.connection.query_row(
-        "SELECT lap_state FROM series_meta WHERE singleton",
+    let (text, duckdb_version): (Option<String>, String) = store.connection.query_row(
+        "SELECT lap_state, version() FROM series_meta WHERE singleton",
         [],
-        |row| row.get(0),
+        |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
     let Some(text) = text else {
         return Ok(None);
     };
     let state = Saved::decode(&text).ok_or("estado de vueltas ilegible o incompatible")?;
+    if state.duckdb_version != duckdb_version {
+        return Err("versión de la huella incompatible con DuckDB".into());
+    }
     if state.through != store.watermark
         || state.lost > state.through
         || state.total > state.through - state.lost
@@ -114,12 +130,13 @@ pub(super) fn read(store: &Store) -> Result<Option<Saved>> {
     {
         return Err("estado de vueltas incompatible con watermark".into());
     }
-    let (count, last): (u64, u64) = store.connection.query_row(
-        "SELECT count(*)::UBIGINT, coalesce(max(first_idx), 0)::UBIGINT FROM lap_summary",
-        [],
-        |row| Ok((row.get(0)?, row.get(1)?)),
+    let (count, compatible, last): (u64, u64, u64) = store.connection.query_row(
+        "SELECT count(*)::UBIGINT, count(*) FILTER (WHERE shape = ?)::UBIGINT, coalesce(max(first_idx), 0)::UBIGINT FROM lap_summary",
+        [LAP_SHAPE],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
     )?;
     if count != state.total
+        || compatible != count
         || last > state.through
         || state
             .active
@@ -158,7 +175,8 @@ pub(super) fn summaries(store: &Store) -> Result<Option<Value>> {
     let mut statement = store
         .connection
         .prepare("SELECT first_idx, body FROM lap_summary ORDER BY first_idx DESC LIMIT ?")?;
-    let rows = statement.query_map([MAX_ANALYZED_LAPS as u64], |row| {
+    let limit = inspection::CLOSED_LAPS + usize::from(state.active.is_some());
+    let rows = statement.query_map([u64::try_from(limit)?], |row| {
         Ok((row.get::<_, u64>(0)?, row.get::<_, String>(1)?))
     })?;
     let mut laps = Vec::new();
@@ -238,8 +256,14 @@ pub(super) fn restore(store: &mut Store) -> Result<Option<Saved>> {
 
 fn save_lap(connection: &Connection, lap: &LapSummary) -> Result<()> {
     connection
-        .prepare_cached("INSERT OR REPLACE INTO lap_summary (first_idx, body) VALUES (?, ?)")?
-        .execute(params![lap.first_chunk, inspection::lap(lap).to_string()])?;
+        .prepare_cached(
+            "INSERT OR REPLACE INTO lap_summary (first_idx, body, shape) VALUES (?, ?, ?)",
+        )?
+        .execute(params![
+            lap.first_chunk,
+            inspection::lap(lap).to_string(),
+            LAP_SHAPE
+        ])?;
     Ok(())
 }
 
@@ -261,12 +285,32 @@ pub(super) fn save_laps(
     Ok(())
 }
 
+fn version(connection: &Connection) -> duckdb::Result<String> {
+    connection.query_row("SELECT version()", [], |row| row.get(0))
+}
+
+pub(super) fn initialize(connection: &Connection) -> Result<()> {
+    connection.execute_batch(TABLE)?;
+    let state = Saved {
+        duckdb_version: version(connection)?,
+        ..Saved::default()
+    };
+    connection.execute(
+        "UPDATE series_meta SET lap_state = ? WHERE singleton",
+        [state.encode()],
+    )?;
+    Ok(())
+}
+
 pub(super) fn rebuild(store: &mut Store) -> Result<Option<Saved>> {
-    let mut state = Saved::default();
+    let mut state = Saved {
+        duckdb_version: version(&store.connection)?,
+        ..Saved::default()
+    };
     let mut consistent = true;
     let tx = store.connection.transaction()?;
-    tx.execute_batch("ALTER TABLE series_meta ADD COLUMN IF NOT EXISTS lap_state VARCHAR")?;
     tx.execute_batch(TABLE)?;
+    tx.execute_batch("ALTER TABLE lap_summary ADD COLUMN IF NOT EXISTS shape UINTEGER DEFAULT 0")?;
     tx.execute("DELETE FROM lap_summary", [])?;
     scan_windows_from(&tx, 0, store.watermark, |batch| {
         for chunk in batch {
@@ -294,7 +338,7 @@ pub(super) fn rebuild(store: &mut Store) -> Result<Option<Saved>> {
     };
     tx.execute(
         "UPDATE series_meta SET lap_state = ? WHERE singleton",
-        [saved.map(Saved::encode)],
+        [saved.as_ref().map(Saved::encode)],
     )?;
     tx.commit()?;
     store.lost = state.lost;

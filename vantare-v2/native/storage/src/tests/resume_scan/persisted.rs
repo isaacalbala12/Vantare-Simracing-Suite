@@ -14,20 +14,14 @@ fn cached(db: &Database) -> Vec<u8> {
 }
 
 #[test]
-fn old_recordings_migrate_once_and_serialize_the_same_laps_at_window_boundaries() {
+fn rebuild_once_and_serialize_the_same_laps_at_window_boundaries() {
     for count in [0, 1, 1023, 1024, 1025, 2047, 2048] {
         let chunks = with_holes(count, 307, 2);
         let db = with(&chunks);
-        Connection::open(&db.0)
-            .unwrap()
-            .execute_batch("ALTER TABLE series_meta DROP COLUMN lap_state; DROP TABLE lap_summary")
-            .unwrap();
-        let original = std::fs::read(&db.0).unwrap();
         let read = Store::open(&db.0, true).unwrap();
-        let expected = serde_json::to_vec(&inspection::summaries(&read).unwrap()).unwrap();
-        assert!(lap_cache::read(&read).unwrap().is_none());
+        let expected =
+            serde_json::to_vec(&inspection::summaries_by_windows(&read).unwrap()).unwrap();
         drop(read);
-        assert_eq!(std::fs::read(&db.0).unwrap(), original);
         take_consumed();
         drop(Store::open(&db.0, false).unwrap());
         assert_eq!(take_consumed().len(), usize::try_from(count).unwrap());
@@ -190,26 +184,29 @@ fn corrupt_prefix_with_the_same_watermark_is_rejected_by_analysis() {
 }
 
 #[test]
-fn failed_migration_leaves_the_old_schema_and_can_retry() {
+fn failed_rebuild_rolls_back_the_shape_migration_and_can_retry() {
     let db = with(&contiguous(9));
     {
-        let old = Connection::open(&db.0).unwrap();
-        old.execute_batch("ALTER TABLE series_meta DROP COLUMN lap_state; DROP TABLE lap_summary; UPDATE series_chunks SET payload = '[]'::BLOB WHERE idx = 9").unwrap();
+        let connection = Connection::open(&db.0).unwrap();
+        connection.execute_batch(
+            "ALTER TABLE lap_summary DROP COLUMN shape; UPDATE series_chunks SET payload = '[]'::BLOB WHERE idx = 9",
+        ).unwrap();
     }
     assert!(Store::open(&db.0, false).is_err());
-    let old = Connection::open(&db.0).unwrap();
-    let additions: u64 = old.query_row(
-        "SELECT ((SELECT count(*) FROM duckdb_columns() WHERE table_name = 'series_meta' AND column_name = 'lap_state') + (SELECT count(*) FROM duckdb_tables() WHERE table_name = 'lap_summary'))::UBIGINT",
+    let connection = Connection::open(&db.0).unwrap();
+    let additions: u64 = connection.query_row(
+        "SELECT count(*)::UBIGINT FROM duckdb_columns() WHERE table_name = 'lap_summary' AND column_name = 'shape'",
         [],
         |row| row.get(0),
     ).unwrap();
     assert_eq!(additions, 0);
-    old.execute(
-        "UPDATE series_chunks SET payload = ? WHERE idx = 9",
-        [block(8, 9, 0).to_bytes().unwrap()],
-    )
-    .unwrap();
-    drop(old);
+    connection
+        .execute(
+            "UPDATE series_chunks SET payload = ? WHERE idx = 9",
+            [block(8, 9, 0).to_bytes().unwrap()],
+        )
+        .unwrap();
+    drop(connection);
     drop(Store::open(&db.0, false).unwrap());
     cached(&db);
 }
@@ -221,7 +218,7 @@ fn failing_to_update_the_lap_rolls_back_the_block_and_state() {
     store.append(&block(0, 1, 0), None).unwrap();
     store.connection.execute_batch(
         "ALTER TABLE lap_summary RENAME TO original_laps;
-         CREATE TABLE lap_summary(first_idx UBIGINT PRIMARY KEY, body VARCHAR CHECK(body = 'rechazar la escritura'))",
+         CREATE TABLE lap_summary(first_idx UBIGINT PRIMARY KEY, shape UINTEGER, body VARCHAR CHECK(body = 'rechazar la escritura'))",
     ).unwrap();
     assert!(store.append(&block(1, 2, 0), None).is_err());
     store
@@ -265,4 +262,146 @@ fn failing_to_update_the_saved_state_rolls_back_the_block_and_lap() {
         .unwrap();
     assert!(store.append(&block(1, 2, 0), None).is_err());
     assert_eq!(snapshot(&store), confirmed);
+}
+
+#[test]
+fn old_recordings_keep_the_original_schema_even_when_resumed() {
+    let db = with(&contiguous(9));
+    Connection::open(&db.0)
+        .unwrap()
+        .execute_batch("ALTER TABLE series_meta DROP COLUMN lap_state; DROP TABLE lap_summary")
+        .unwrap();
+    let original = std::fs::read(&db.0).unwrap();
+    let read = Store::open(&db.0, true).unwrap();
+    assert!(lap_cache::read(&read).unwrap().is_none());
+    assert_eq!(
+        inspection::summaries(&read).unwrap(),
+        inspection::summaries_by_windows(&read).unwrap()
+    );
+    drop(read);
+    assert_eq!(std::fs::read(&db.0).unwrap(), original);
+    let mut store = Store::open(&db.0, false).unwrap();
+    assert!(store.lap_state.is_none());
+    store.append(&block(9, 10, 0), None).unwrap();
+    store.finish(10, None).unwrap();
+    let additions: u64 = store.connection.query_row(
+        "SELECT ((SELECT count(*) FROM duckdb_columns() WHERE table_name = 'series_meta' AND column_name = 'lap_state') + (SELECT count(*) FROM duckdb_tables() WHERE table_name = 'lap_summary'))::UBIGINT",
+        [],
+        |row| row.get(0),
+    ).unwrap();
+    assert_eq!(additions, 0);
+}
+
+#[test]
+fn cached_retention_preserves_exactly_the_latest_closed_laps_and_any_active_lap() {
+    for completed in [254, 255, 256, 257] {
+        for active in [false, true] {
+            let count = completed + u64::from(active);
+            let chunks: Vec<_> = (1..=count)
+                .map(|index| {
+                    let mut chunk = block(0, index, 0);
+                    chunk.block.lap = u32::try_from(index).unwrap();
+                    chunk.block.sealed_at = (index <= completed).then_some(index + 1);
+                    chunk
+                })
+                .collect();
+            let db = with(&chunks);
+            drop(Store::open(&db.0, false).unwrap());
+            let frame: Value = serde_json::from_slice(&cached(&db)).unwrap();
+            assert_eq!(frame[2], count);
+            assert_eq!(
+                frame[3].as_array().unwrap().len(),
+                usize::try_from(completed.min(255)).unwrap() + usize::from(active)
+            );
+        }
+    }
+    let db = with(&contiguous(1493));
+    drop(Store::open(&db.0, false).unwrap());
+    cached(&db);
+}
+
+#[test]
+fn one_append_persists_both_the_abandoned_lap_and_the_new_sealed_lap() {
+    let db = Database::new();
+    let mut store = Store::open(&db.0, false).unwrap();
+    store.append(&block(0, 1, 0), None).unwrap();
+    assert!(!store.analysis.active().unwrap().gap);
+    let mut next = block(7, 2, 0);
+    next.block.sealed_at = Some(3);
+    store.append(&next, None).unwrap();
+    drop(store);
+    let frame: Value = serde_json::from_slice(&cached(&db)).unwrap();
+    assert_eq!(frame[3][0]["gap"], true);
+    assert_eq!(frame[3][1]["sealed"], true);
+}
+
+#[test]
+fn a_different_active_lap_body_rebuilds_the_full_prefix() {
+    let db = with(&contiguous(59));
+    drop(Store::open(&db.0, false).unwrap());
+    Connection::open(&db.0).unwrap().execute(
+        "UPDATE lap_summary SET body = '{}' WHERE first_idx = (SELECT max(first_idx) FROM lap_summary)",
+        [],
+    ).unwrap();
+    take_consumed();
+    drop(Store::open(&db.0, false).unwrap());
+    assert!(take_consumed().ends_with(&(1..=59).collect::<Vec<_>>()));
+    cached(&db);
+}
+
+#[test]
+fn a_different_duckdb_version_reads_the_full_prefix_and_refreshes_once_on_resume() {
+    let db = with(&contiguous(60));
+    drop(Store::open(&db.0, false).unwrap());
+    let connection = Connection::open(&db.0).unwrap();
+    let text: String = connection
+        .query_row("SELECT lap_state FROM series_meta", [], |row| row.get(0))
+        .unwrap();
+    let mut state: Value = serde_json::from_str(&text).unwrap();
+    state[5] = json!(0);
+    state[6] = json!("versión anterior");
+    connection
+        .execute("UPDATE series_meta SET lap_state = ?", [state.to_string()])
+        .unwrap();
+    drop(connection);
+    let original = std::fs::read(&db.0).unwrap();
+    let read = Store::open(&db.0, true).unwrap();
+    assert!(lap_cache::summaries(&read).is_err());
+    assert_eq!(
+        inspection::summaries(&read).unwrap(),
+        inspection::summaries_by_windows(&read).unwrap()
+    );
+    drop(read);
+    assert_eq!(std::fs::read(&db.0).unwrap(), original);
+    take_consumed();
+    drop(Store::open(&db.0, false).unwrap());
+    assert_eq!(take_consumed(), (1..=60).collect::<Vec<_>>());
+    take_consumed();
+    let mut store = Store::open(&db.0, false).unwrap();
+    assert!(take_consumed().len() <= 8);
+    store.append(&block(60, 61, 0), None).unwrap();
+    drop(store);
+    cached(&db);
+}
+
+#[test]
+fn a_different_lap_shape_uses_the_canonical_summary() {
+    let db = with(&contiguous(60));
+    drop(Store::open(&db.0, false).unwrap());
+    Connection::open(&db.0)
+        .unwrap()
+        .execute(
+            "UPDATE lap_summary SET shape = 0, body = '{}' WHERE first_idx = 1",
+            [],
+        )
+        .unwrap();
+    let read = Store::open(&db.0, true).unwrap();
+    assert!(lap_cache::summaries(&read).is_err());
+    assert_eq!(
+        inspection::summaries(&read).unwrap(),
+        inspection::summaries_by_windows(&read).unwrap()
+    );
+    drop(read);
+    drop(Store::open(&db.0, false).unwrap());
+    cached(&db);
 }

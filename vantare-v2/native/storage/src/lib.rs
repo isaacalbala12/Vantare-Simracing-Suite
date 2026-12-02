@@ -158,7 +158,10 @@ impl Store {
         }
         store.lap_state = match lap_cache::restore(&mut store) {
             Ok(Some(state)) => Some(state),
-            Ok(None) => lap_cache::rebuild(&mut store)?,
+            Ok(None) => {
+                store.scan_by_windows()?;
+                None
+            }
             Err(error) => {
                 let _written = writeln!(io::stderr(), "reconstruir resumen de vueltas: {error}");
                 lap_cache::rebuild(&mut store)?
@@ -200,12 +203,13 @@ impl Store {
             #[cfg(test)]
             tests::creation_step("before-meta");
             let tx = connection.transaction()?;
-            tx.execute_batch("CREATE TABLE series_meta (singleton BOOLEAN PRIMARY KEY CHECK(singleton), schema_version VARCHAR NOT NULL, watermark UBIGINT NOT NULL, finished BOOLEAN NOT NULL, attempted UBIGINT NOT NULL, loss_cause VARCHAR); CREATE TABLE series_chunks (idx UBIGINT PRIMARY KEY, payload BLOB NOT NULL CHECK(octet_length(payload) <= 32768));")?;
+            tx.execute_batch("CREATE TABLE series_meta (singleton BOOLEAN PRIMARY KEY CHECK(singleton), schema_version VARCHAR NOT NULL, watermark UBIGINT NOT NULL, finished BOOLEAN NOT NULL, attempted UBIGINT NOT NULL, loss_cause VARCHAR, lap_state VARCHAR); CREATE TABLE series_chunks (idx UBIGINT PRIMARY KEY, payload BLOB NOT NULL CHECK(octet_length(payload) <= 32768));")?;
             tx.execute_batch(metadata::TABLES)?;
             tx.execute(
-                "INSERT INTO series_meta VALUES (true, ?, 0, false, 0, NULL)",
+                "INSERT INTO series_meta VALUES (true, ?, 0, false, 0, NULL, NULL)",
                 [SCHEMA],
             )?;
+            lap_cache::initialize(&tx)?;
             tx.commit()?;
             #[cfg(test)]
             tests::creation_step("after-meta");
@@ -247,7 +251,6 @@ impl Store {
         })
     }
 
-    #[cfg(test)]
     fn scan_by_windows(&mut self) -> Result<()> {
         scan_windows(&self.connection, self.watermark, |batch| {
             absorb(&mut self.analysis, &mut self.lost, batch)
@@ -366,6 +369,7 @@ impl Store {
         // sin volver a preparar SQL en cada entrega (fuera de adquisición).
         let mut saved = self
             .lap_state
+            .clone()
             .filter(|_| lap_cache::valid_loss(self.watermark, chunk));
         if let Some(state) = saved.as_mut() {
             let hash: u64 = tx
@@ -380,8 +384,18 @@ impl Store {
             tx.prepare_cached("INSERT INTO series_chunks VALUES (?, ?)")?
                 .execute(params![chunk.index, payload])?;
         }
-        tx.prepare_cached("UPDATE series_meta SET watermark = ?, lap_state = ? WHERE singleton")?
-            .execute(params![chunk.index, saved.map(lap_cache::Saved::encode)])?;
+        if self.lap_state.is_some() {
+            tx.prepare_cached(
+                "UPDATE series_meta SET watermark = ?, lap_state = ? WHERE singleton",
+            )?
+            .execute(params![
+                chunk.index,
+                saved.as_ref().map(lap_cache::Saved::encode)
+            ])?;
+        } else {
+            tx.prepare_cached("UPDATE series_meta SET watermark = ? WHERE singleton")?
+                .execute([chunk.index])?;
+        }
         // En la misma transacción que declara la pérdida; solo si cambia.
         if cause != self.cause {
             record_cause(&tx, cause)?;
@@ -496,7 +510,6 @@ fn decode_chunk(index: u64, payload: &[u8]) -> Result<SeriesChunk> {
 }
 
 /// Analiza una tanda ya decodificada.
-#[cfg(test)]
 fn absorb(analysis: &mut SeriesAnalysis, lost: &mut u64, batch: &[SeriesChunk]) -> Result<()> {
     for chunk in batch {
         analysis.consume(chunk)?;

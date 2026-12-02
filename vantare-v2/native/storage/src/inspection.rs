@@ -81,6 +81,8 @@ pub(super) fn summaries_by_pages(store: &Store) -> Result<Value> {
     }
 }
 
+pub(super) const CLOSED_LAPS: usize = 255;
+
 struct Summary {
     analysis: SeriesAnalysis,
     total: u64,
@@ -92,7 +94,7 @@ impl Summary {
     fn new() -> Result<Self> {
         Ok(Self {
             // Una activa + 255 recientes.
-            analysis: SeriesAnalysis::new(255)?,
+            analysis: SeriesAnalysis::new(CLOSED_LAPS)?,
             total: 0,
             lost: 0,
             previous: 0,

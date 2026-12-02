@@ -1,4 +1,4 @@
-//! Resúmenes derivados. El prefijo confirmado sigue en series_chunks.
+//! Resúmenes derivados. El prefijo confirmado sigue en `series_chunks`.
 use duckdb::{Connection, params};
 use serde_json::{Value, json};
 use vantare_runtime::flows::{ANALYSIS_VERSION, LapSummary, MAX_ANALYZED_LAPS};
@@ -139,7 +139,7 @@ pub(super) fn read(store: &Store) -> Result<Option<Saved>> {
 }
 
 /// También detecta cambios en el payload que conservan idx y watermark.
-/// DuckDB lee el BLOB de forma vectorizada, sin parsear cada bloque como JSON.
+/// DuckDB lee el `BLOB` de forma vectorizada, sin parsear cada bloque como JSON.
 fn fingerprint(connection: &Connection) -> duckdb::Result<u64> {
     connection.query_row(
         "SELECT coalesce(bit_xor(hash(idx, payload)), 0)::UBIGINT FROM series_chunks WHERE idx > 0",
@@ -226,7 +226,7 @@ pub(super) fn restore(store: &mut Store) -> Result<Option<Saved>> {
                 [lap.first_chunk],
                 |row| row.get(0),
             )?;
-            if body != inspection::lap(lap).to_string() {
+            if serde_json::from_str::<Value>(&body)? != inspection::lap(lap) {
                 return Err("vuelta activa incompatible con su resumen".into());
             }
         }

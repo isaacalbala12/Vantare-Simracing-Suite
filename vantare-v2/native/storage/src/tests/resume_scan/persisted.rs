@@ -51,7 +51,7 @@ fn old_recordings_migrate_once_and_serialize_the_same_laps_at_window_boundaries(
             }));
             assert!(tail.len() <= 8);
         } else {
-            assert!(tail.is_empty());
+            assert_eq!(tail, [] as [u64; 0]);
         }
         let next = block(count, store.watermark + 1, 0);
         assert_eq!(store.append(&next, None).unwrap(), next.index);
@@ -231,7 +231,7 @@ fn failing_to_update_the_lap_rolls_back_the_block_and_state() {
     drop(store);
     let reopened = Store::open(&db.0, false).unwrap();
     assert_eq!(reopened.watermark, 1);
-    assert!(reopened.page(1, 1).unwrap().is_empty());
+    assert_eq!(reopened.page(1, 1).unwrap(), [] as [SeriesChunk; 0]);
     assert_eq!(lap_cache::read(&reopened).unwrap().unwrap().through, 1);
     drop(reopened);
     cached(&db);

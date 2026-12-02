@@ -289,6 +289,12 @@ function Invoke-TandaScp([string[]]$Arguments,[int]$Seconds=600){
  catch{if($_.Exception.Message -like 'Timeout:*'){return 124};throw}
  [int]$result.code
 }
+# Ruta del exe del overlay con SEPARADORES \ (nunca «bin/x.exe» mezclado): la comprueba despues MUESTREAR/TandaFs, que rechaza «/» en un
+# componente, asi que no se depende de que Windows normalice la ruta al lanzar el proceso.
+function Get-TandaHostImagePath([string]$Root,[string]$Image){
+ if($Image -cnotin 'vantare-overlays.exe','vantare-overlays-rune.exe'){throw 'HOST: imagen fuera de contrato'}
+ [IO.Path]::GetFullPath([IO.Path]::Combine($Root,'bin',$Image))
+}
 function Read-TandaPngSize([string]$Path){
  $stream=[IO.File]::OpenRead($Path)
  try {$bytes=Read-TandaExact $stream 24} finally {$stream.Dispose()}
@@ -647,7 +653,7 @@ function Invoke-TandaMeasurement([string]$Root,[string]$Output,$Case,[hashtable]
   Assert-TandaUnattended
   $image=if($Case.motor -eq 'rune'){'vantare-overlays-rune.exe'}else{'vantare-overlays.exe'}
   $hostStartQpc=[Diagnostics.Stopwatch]::GetTimestamp()
-  $hostRun=Start-TandaOwned (Join-Path $Root ('bin/'+$image)) @('--layout',$layout,'--fuente',('pipe:'+$pipe),'--control-stdin') (Join-Path $round 'overlay') $hostEnvironment
+  $hostRun=Start-TandaOwned (Get-TandaHostImagePath $Root $image) @('--layout',$layout,'--fuente',('pipe:'+$pipe),'--control-stdin') (Join-Path $round 'overlay') $hostEnvironment
   $hostRun.stderr=$hostRun.process.StandardError.ReadToEndAsync()
   $identity=Get-VantareObservedIdentity $hostRun.process.Id
   Write-TandaJson $identity (Join-Path $round 'identidad.json')
@@ -1183,7 +1189,7 @@ function Invoke-TandaServer([string]$Root,[hashtable]$Measurement){
    # resultado.json: el servidor lo recalcula desde los CSV verificados y la identidad del controlador, y lo compara.
    $serverPython=if($PythonServidorQA){$PythonServidorQA}else{'C:/Program Files/Python313/python.exe'}
    Assert-TandaPython $serverPython
-   Assert-TandaServerAnalysis $destination @($manifest.measurements) $serverPython (Join-Path $Root 'tools/qa-overlays/medidas.py')
+   Assert-TandaServerAnalysis $destination @($manifest.measurements) $serverPython (Join-Path $Root 'tools/qa-overlays/medidas.py') (Get-TandaExpectedImages $manifest)
   }
   # Evidencia verificada: se cierra el controlador (EOF) y se comprueba que su árbol elevado y su TEMP ya no están en el PC.
   if($controller){Stop-TandaServerController $controller $remote $destination;$controller=$null}

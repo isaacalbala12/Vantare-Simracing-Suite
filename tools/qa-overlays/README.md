@@ -649,6 +649,15 @@ ilegible, sin `code`/`ready`, con un `code` que no es un entero o con un `ready`
 elevado cambie nada bajo `evidence/`) y `PROBAR_ENLACE_PEDIDO.ps1` (la carrera con el código real del controlador) lo prueban; fallan
 sobre el código anterior.
 
+Imagen medida (ISA-2365). La identidad que el controlador valida (`root-info-controlador.json`) incluye el `image_name` y el
+`image_sha256` que declara el trabajador; el servidor ya NO los acepta tal cual: `Assert-TandaMeasuredImage` (en
+`Assert-TandaServerAnalysis`) los coteja con el exe del motor de la ronda en el MANIFIESTO del kit (`bin/vantare-overlays.exe` para
+`gpui`, `bin/vantare-overlays-rune.exe` para `rune`, con el SHA-256 que el servidor verificó al cargar el kit). Un hash ausente, mal
+formado o distinto, el nombre de otro motor, o un manifiesto que no declara ese exe invalidan la ronda con `QA_IMAGEN` (fallo cerrado;
+mayúsculas y minúsculas del hash se tratan igual). El host se lanza con la ruta `Get-TandaHostImagePath` (separadores `\`, solo los dos
+exes del contrato), y `PROBAR_RUTA_HOST.ps1` lo comprueba con un proceso real. Esto cubre el cotejo con el manifiesto; que la imagen
+medida sea el fichero que el controlador bloqueó ANTES de que el trabajador lance nada es el rediseño pendiente (issue #2992).
+
 Riesgos residuales conocidos de la publicación (issues abiertos, ISA-2365):
 (a) `arbol` y `temp` (el árbol elevado verificado y su `TEMP`) cuelgan de `salida-elevada`, que el trabajador puede leer (no escribir);
 moverlos a `privado` toca `CONTROLADOR_TANDA.ps1` y sus pruebas.

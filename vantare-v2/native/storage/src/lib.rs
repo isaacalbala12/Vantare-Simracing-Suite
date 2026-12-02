@@ -11,6 +11,26 @@ mod lap_cache;
 mod metadata;
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
+
+/// Bloque que salta índices sin declarar exactamente los que faltan (#2949).
+#[derive(Debug, PartialEq, Eq)]
+struct IncoherentGap {
+    watermark: u64,
+    index: u64,
+    lost_before: u64,
+}
+
+impl std::fmt::Display for IncoherentGap {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            formatter,
+            "bloque {} tras {} declara lost_before {}",
+            self.index, self.watermark, self.lost_before
+        )
+    }
+}
+
+impl std::error::Error for IncoherentGap {}
 const SCHEMA_V1: &str = "vantare.series-db.v1";
 const SCHEMA: &str = "vantare.series-db.v2";
 const MAX_REQUEST_BYTES: usize = MAX_CHUNK_BYTES + 128;
@@ -357,6 +377,16 @@ impl Store {
         }
         if self.finished {
             return Err("grabación ya finalizada; usar una DB nueva".into());
+        }
+        // Antes de tocar nada: confirmar el salto dejaría un hueco silencioso
+        // y la grabación podría salir completa.
+        if chunk.index - self.watermark > 1 && !lap_cache::valid_loss(self.watermark, chunk) {
+            return Err(IncoherentGap {
+                watermark: self.watermark,
+                index: chunk.index,
+                lost_before: chunk.lost_before,
+            }
+            .into());
         }
         let cause = self.cause_after(chunk.lost_before > 0, sent);
         let previously_active = lap_cache::active_first(&self.analysis);

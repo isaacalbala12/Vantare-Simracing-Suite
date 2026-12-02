@@ -12,6 +12,8 @@
 //!   si B ya está en pantalla, cambiar de sesión no reinicia sus 10 s (un id de
 //!   sesión provisional que pasa al real no alarga el aviso);
 //! - con los overlays ocultos o en repetición el aviso espera sin marcarse visto;
+//! - si empieza una repetición con A o B ya en pantalla, ese aviso queda visto y
+//!   caduca sin pintarse (`active` sigue corriendo): lo ya visto no vuelve;
 //! - el aviso siempre caduca: nunca queda fijo.
 use std::time::{Duration, Instant};
 use vantare_domain::{DrivingSituation, Snapshot};
@@ -93,6 +95,8 @@ pub fn event_of(photo: &Photo) -> Option<Event> {
 pub fn minimum_demand(shown: bool) -> Demand {
     let mut demand = Demand::default();
     if shown {
+        // 1000 ms es la demanda mínima (coste): el aviso puede tardar hasta ~1 s
+        // en salir tras producirse; no se baja para cumplir los 250 ms antiguos.
         demand.request(Signal::SessionInfo, 1000);
     }
     demand

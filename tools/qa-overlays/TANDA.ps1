@@ -288,6 +288,8 @@ function Invoke-TandaProcess([string]$Image,[string[]]$Arguments,[string]$Log,[i
  } finally {if($started -and -not $p.HasExited){$p.Kill($true);$p.WaitForExit()};$p.Dispose()}
 }
 # scp con PLAZO total (un PC o un fichero colgado no deja la tanda esperando para siempre). Devuelve el codigo de salida (124 = plazo).
+# Bajo StrictMode una variable de script nunca asignada FALLA al leerla (el aborto del 2-dic en la cita): se inicializa aqui y se resuelve en el primer uso.
+$script:TandaScpExe=$null
 function Invoke-TandaScp([string[]]$Arguments,[int]$Seconds=600){
  if(-not $script:TandaScpExe){$script:TandaScpExe=(Get-Command scp -CommandType Application|Select-Object -First 1).Source}
  try{$result=Invoke-TandaProcess $script:TandaScpExe (@('-q','-o','BatchMode=yes','-o','ConnectTimeout=15','-o','StrictHostKeyChecking=yes')+$Arguments) '' $Seconds -NoLog}
@@ -445,6 +447,9 @@ function Invoke-TandaDryRun([string]$Root,[string]$Output){
  if($integrityTests.code -ne 0){throw 'Regresiones de la integridad de resultados fallaron'}
  $sshTests=Invoke-TandaProcess (Get-Process -Id $PID).Path @('-NoProfile','-File',(Join-Path $Root 'tools/qa-overlays/PROBAR_SSH.ps1')) (Join-Path $Output 'ssh-falso') (Get-TandaTestTimeout 180)
  if($sshTests.code -ne 0){throw 'Regresiones del arranque verificado de SSH fallaron'}
+ # Las rutas que solo corren en la cita (scp, SSH, limpieza, aborto, sampler) bajo StrictMode y con scp/ssh falsos.
+ $strictTests=Invoke-TandaProcess (Get-Process -Id $PID).Path @('-NoProfile','-File',(Join-Path $Root 'tools/qa-overlays/PROBAR_ESTRICTO.ps1')) (Join-Path $Output 'estricto-falso') (Get-TandaTestTimeout 90)
+ if($strictTests.code -ne 0){throw 'Regresiones de las rutas de la cita bajo StrictMode fallaron'}
  $controllerTests=Invoke-TandaProcess (Get-Process -Id $PID).Path @('-NoProfile','-File',(Join-Path $Root 'tools/qa-overlays/PROBAR_CONTROLADOR.ps1')) (Join-Path $Output 'controlador-falso') (Get-TandaTestTimeout 420)
  if($controllerTests.code -ne 0){throw 'Regresiones del controlador elevado del sampler fallaron'}
  $layoutTests=Invoke-TandaProcess (Get-Process -Id $PID).Path @('-NoProfile','-File',(Join-Path $Root 'tools/qa-overlays/PROBAR_DISPOSICION.ps1')) (Join-Path $Output 'disposicion-falsa') (Get-TandaTestTimeout 240)

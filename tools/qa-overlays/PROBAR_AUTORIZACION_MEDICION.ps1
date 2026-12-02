@@ -104,6 +104,7 @@ function Assert-TandaInputs {param($Root) $manifest}
 function Assert-TandaPython {param($Path,[switch]$SyntaxOnly)}
 function Assert-TandaWindow {param($From,$Until)}
 # Controlador elevado: lo lanza el servidor por SSH (sin tarea Highest); el ensayo anota su arranque y su cierre.
+function Assert-TandaServerAnalysis {param($Destination,$Cases,$Python,$Script) $script:trace.Add('analisis');if($script:behavior -eq 'analisis-falla'){throw 'QA_INTEGRIDAD: el resultado.json del trabajador no coincide con el recalculado (simulado)'}}
 function Assert-TandaElevatedHashes {param($Destination,$Info,$Ids) $script:trace.Add('integridad');if($script:behavior -eq 'integridad-falla'){throw 'QA_INTEGRIDAD: CSV distinto del producido por el sampler elevado (simulado)'}}
 function Start-TandaServerController {param($Root,$Manifest,$Stamp) $script:trace.Add('controlador');@{process=[pscustomobject]@{HasExited=$false}}}
 function Stop-TandaServerController {param($Handle,$Remote,$Destination) $script:trace.Add('controlador-fin')}
@@ -169,7 +170,7 @@ function Invoke-TandaSsh {param($Target,$Code)
   Clear-TandaWorkerProfiles $scratch
   $script:remoteEvidence=Join-Path $scratch ([guid]::NewGuid().ToString('N'))
   $null=New-Item -ItemType Directory $remoteEvidence
-  $complete=$script:behavior -in @('valid','bad-copy','active-worker','worker-finishing','cleanup-down','cadena-incompleta','limpieza-cadena-falla','integridad-falla')
+  $complete=$script:behavior -in @('valid','bad-copy','active-worker','worker-finishing','cleanup-down','cadena-incompleta','limpieza-cadena-falla','integridad-falla','analisis-falla')
   if($script:SoloCadena -ne ($Code -like '*-SoloCadena*')){throw 'El modo cadena no llegó igual al trabajador'}
   $state=@{scope=if($script:SoloCadena){'measurement-qa-cadena'}else{'measurement-qa'};source_sha=$manifest.source_sha;completed_without_error=$complete;
    status=if($complete){'complete'}else{'aborted'};captures=@();measurements=if($complete -and -not $script:SoloCadena){@($manifest.measurements|ForEach-Object {@{id=$_.id;status='complete'}})}else{@()}}
@@ -218,7 +219,7 @@ function Assert-AbortoRegistrado([string]$Destino,$Failure,[string]$Case){
 $script:SoloCadena=$false
 foreach($sinApagado in $false,$true){
 $script:SinApagado=$sinApagado
-foreach($case in 'valid','bad-fingerprint','bad-sign','bad-install','missing-binding','changed-profile','bad-copy','active-worker','worker-finishing','cleanup-down','integridad-falla'){
+foreach($case in 'valid','bad-fingerprint','bad-sign','bad-install','missing-binding','changed-profile','bad-copy','active-worker','worker-finishing','cleanup-down','integridad-falla','analisis-falla'){
  $script:behavior=$case;$script:trace.Clear()
  $script:DestinoServidor=Join-Path $scratch "$case-$sinApagado"
  $null=New-Item -ItemType Directory $DestinoServidor
@@ -233,8 +234,8 @@ foreach($case in 'valid','bad-fingerprint','bad-sign','bad-install','missing-bin
   }
   Clear-TandaMeasurementFiles $scratch
  }elseif($case -in @('valid','worker-finishing')){
-  $expected=if($sinApagado){'kit,huella,firma,registro,credencial,corpus,controlador,trabajador,evidencia,integridad,controlador-fin,limpiar,retirar'}
-   else{'kit,huella,firma,registro,credencial,corpus,controlador,trabajador,evidencia,integridad,controlador-fin,limpiar,ack,apagar,retirar'}
+  $expected=if($sinApagado){'kit,huella,firma,registro,credencial,corpus,controlador,trabajador,evidencia,integridad,analisis,controlador-fin,limpiar,retirar'}
+   else{'kit,huella,firma,registro,credencial,corpus,controlador,trabajador,evidencia,integridad,analisis,controlador-fin,limpiar,ack,apagar,retirar'}
   if($case -eq 'worker-finishing'){$expected=$expected.Replace('controlador-fin,limpiar','controlador-fin,limpieza-aplazada,limpiar')}
   if($failure -or ($script:trace -join ',') -cne $expected){throw "Coordinación incompleta: $($script:trace -join ',') / $failure"}
   if($sinApagado -and $outcome -cne 'COMPLETADO_SIN_APAGADO'){throw "La medición sin apagado no devolvió COMPLETADO_SIN_APAGADO: $outcome"}

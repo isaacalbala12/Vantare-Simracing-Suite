@@ -1127,7 +1127,8 @@ function Invoke-TandaServer([string]$Root,[hashtable]$Measurement){
   } until($ready.Trim() -eq 'True')
   $archive="$remote/diagnostico/evidence.tar"
   # El archivo lo hizo el trabajador; aqui solo se calcula SU hash (leer un fichero no ejecuta ni recorre nada del usuario).
-  $expected=Invoke-TandaSsh $Pc "(Get-FileHash -LiteralPath '$archive' -Algorithm SHA256).Hash"
+  # Tope de tamaño antes de hashear/copiar: el archivo va al disco D: del servidor.
+  $expected=Invoke-TandaSsh $Pc "`$f=Get-Item -LiteralPath '$archive';if(`$f.Length -gt $($script:TandaMaxEvidenceBytes)){throw 'QA_EVIDENCIA: el archivo excede el tope'};(Get-FileHash -LiteralPath '$archive' -Algorithm SHA256).Hash"
   $temp=Join-Path $DestinoServidor ('.tanda-'+$stamp+'.tar')
   if(Test-Path -LiteralPath $temp){throw 'Descarga temporal ya existe'}
   & scp -q -o BatchMode=yes -o ConnectTimeout=15 -o StrictHostKeyChecking=yes "${Pc}:$archive" $temp
@@ -1149,6 +1150,10 @@ function Invoke-TandaServer([string]$Root,[hashtable]$Measurement){
   if($Measurement -and -not $SoloCadena -and -not $SoloVisual){
    $elevated=Invoke-TandaSsh $Pc (New-TandaElevatedHashesCode $remote)|ConvertFrom-Json -AsHashtable
    Assert-TandaElevatedHashes $destination $elevated @($manifest.measurements|ForEach-Object {[string]$_.id})
+   # resultado.json: el servidor lo recalcula desde los CSV verificados y la identidad del controlador, y lo compara.
+   $serverPython=if($PythonServidorQA){$PythonServidorQA}else{'C:/Program Files/Python313/python.exe'}
+   Assert-TandaPython $serverPython
+   Assert-TandaServerAnalysis $destination @($manifest.measurements) $serverPython (Join-Path $Root 'tools/qa-overlays/medidas.py')
   }
   # Evidencia verificada: se cierra el controlador (EOF) y se comprueba que su árbol elevado y su TEMP ya no están en el PC.
   if($controller){Stop-TandaServerController $controller $remote $destination;$controller=$null}

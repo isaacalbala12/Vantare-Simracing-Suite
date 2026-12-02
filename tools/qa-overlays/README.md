@@ -603,13 +603,20 @@ cada fichero listado esté idéntico en `perf/<id>/` (SHA-256), que existan
 `sampler-result.json` y `muestreo/completo.json`, que no haya ficheros de
 `muestreo/` que el controlador no produjo y que el `hashes.json` copiado sea el
 mismo; una ronda ausente o un CSV alterado, borrado o inventado aborta sin ACK
-ni apagado (`QA_INTEGRIDAD`). `root-info.json` queda fuera (lo escribe el
-trabajador). El archivo `evidence.tar` ya no lo crea el servidor elevado: lo
+ni apagado (`QA_INTEGRIDAD`). `root-info.json` del
+trabajador queda fuera del hash, pero el controlador elevado guarda el suyo
+(`root-info-controlador.json`) y el servidor compara con él el PID y la fecha de
+creación que declara el trabajador. El archivo `evidence.tar` ya no lo crea el servidor elevado: lo
 hace el trabajador (Limited) en `diagnostico/` con un marcador `evidence-tar.json`
 y, si hay algún enlace en la evidencia, no se archiva; el servidor solo calcula
 su hash y lo verifica tras la copia. Lo que el trabajador deriva de los CSV
-(`resultado.json`) no está cubierto: hay que recalcularlo en el servidor desde
-los CSV verificados si se va a usar como veredicto. `PROBAR_INTEGRIDAD.ps1` lo
+(`resultado.json`) ya no se acepta sin más: tras verificar los hashes el
+servidor ejecuta `medidas.py` (`-I -B`, Python del servidor) sobre los CSV
+verificados con la identidad del controlador y comprueba que el ancla de QPC
+cae dentro de la ventana del sampler; las 11 cifras del `resultado.json` del
+trabajador deben coincidir con `resultado-servidor.json` (`QA_INTEGRIDAD` si no).
+El archivo de evidencia tiene un tope de 2 GB (`QA_EVIDENCIA`), comprobado antes
+de archivar y de nuevo en el servidor antes de copiarlo (disco D:). `PROBAR_INTEGRIDAD.ps1` lo
 prueba con el código remoto real en Windows PowerShell 5.1.
 
 `pwsh` del trabajador. `vantare-qa` no ve `pwsh` (su PATH no lo tiene y el paquete de la

@@ -1224,12 +1224,14 @@ pub fn uninstall(
     // anterior a las actualizaciones posteriores (#2893): ese se rehace. Uno
     // ilegible o de otro canal se conserva tal cual.
     let retained = root.join("retained-data.json");
-    let outdated = installation::read_retained(&root)
-        .ok()
-        .flatten()
-        .is_some_and(|saved| {
+    let outdated = match installation::read_retained(&root) {
+        Ok(saved) => saved.is_some_and(|saved| {
             saved.channel() == state.channel && saved.generation != state.active.generation
-        });
+        }),
+        // No se sabe si está atrasado y aún no se ha retirado nada (#3007).
+        Err(error @ super::ReadError::Io(_)) => return Err(error.into()),
+        Err(_) => false, // Ilegible: se conserva (#2891).
+    };
     if outdated || !retained.try_exists()? {
         let version = owned
             .iter()

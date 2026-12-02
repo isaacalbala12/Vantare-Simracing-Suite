@@ -20,6 +20,11 @@ significa que haya una sesión abierta. Matiz conocido, ajeno a este archivo: si
 lanzador cae a `Global\vantare-launcher-<usuario>`, sin canal (lo usan `--parar` sin instancia y un arranque
 directo del exe, no los accesos).
 
+**El desinstalador no se renueva por el feed.** `Uninstall.exe` solo lo copia el Setup; una actualización por el
+feed cambia la versión pero deja el desinstalador que había. Quien solo actualice por el feed no recibe los
+arreglos del desinstalador hasta ejecutar un Setup nuevo. Afecta a beta; nightly no tiene feed y se actualiza con
+su Setup.
+
 ## 1. Qué NO hacer
 
 - Matar procesos por nombre (`taskkill /IM`, `Stop-Process -Name`, comodines). Solo por PID propio verificado.

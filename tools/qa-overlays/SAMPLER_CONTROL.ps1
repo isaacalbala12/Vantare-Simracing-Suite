@@ -695,6 +695,8 @@ try{
  $privatePath=Join-Path $script:Session 'privado'
  Assert-TandaPrivateDirectory $privatePath
  $script:Private=$privatePath   # el registro y la senal solo se activan DESPUES de validar la carpeta
+ # Registro del proceso (PID + hora de creacion + SID): si la sesion SSH muere sin cerrarlo, el barrido de huerfanos de la tanda siguiente lo encuentra.
+ try{Write-ElevatedProcessRegistration $script:Private ([string]$P.tanda) 'controlador'}catch{Add-Log 'registro del proceso: no se pudo escribir'}
  $rounds=@($P.rounds)
  # Segundos: 60/65 en real (los que fija el manifiesto); en las pruebas del propio controlador, rondas cortas.
  foreach($round in $rounds){
@@ -805,6 +807,8 @@ try{
  if($script:Publish){try{Complete-Publish 3000}catch{}}
  # Primero el arbol y TEMP (reintento acotado, verificado, con el motivo concreto): la consulta de ETW puede tardar (hasta 4 x 20 s) y el cierre del
  # PC no espera tanto; si el borrado fuese detras, un cierre impaciente dejaria el arbol elevado en el PC.
+ # Retira su propio registro (si no lo hace, el barrido lo borra por 'sin proceso').
+ if($script:Private){try{[IO.File]::Delete((Join-Path $script:Private ('procesos\'+[string][Diagnostics.Process]::GetCurrentProcess().Id+'.json')))}catch{}}
  $problems=@()
  foreach($path in @($script:Arbol,$(if($script:Out){Join-Path $script:Out 'temp'}))){
   if($path){$problem=Remove-ControllerTree $path;if($problem){$problems+=$problem}}

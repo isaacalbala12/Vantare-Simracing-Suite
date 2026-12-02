@@ -22,6 +22,8 @@ from native_gate_scope import classify_paths  # noqa: E402
 QA_OWNED_FUNCTIONS = {
     'TANDA.ps1': {'invoke-tandaprocess', 'close-tandaowned', 'get-tandaliveclock', 'read-tandapolicy'},
     'LICENCIA_TANDA.ps1': {'invoke-tandalicensecli'},
+    # Barrido de huerfanos (ISA-2365): solo procesos REGISTRADOS por la propia tanda, mismo PID + hora de creacion + SID; nunca por nombre.
+    'CONTROLADOR_TANDA.ps1': {'new-tandaorphansweepcode'},
 }
 QA_KILL_COMMAND = re.compile(
     r'(?<![\w.-])(?:taskkill|stop-process|pkill|killall|kill|spps|terminateprocess)(?![\w-])',

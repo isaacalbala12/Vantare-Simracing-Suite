@@ -47,6 +47,7 @@ function Invoke-TandaSsh {param($Target,$Code,$Seconds,$Paso)
   return 'a'*64
  }
  if($Code -match 'registry\.txt'){$script:trace.Add('registro');return ''}
+ if($Code -like '*privado\procesos*'){$null=[scriptblock]::Create($Code);return '[]'}   # barrido de huerfanos (sin registros)
  if($Code -like '*QA_LAYOUT*'){$null=[scriptblock]::Create($Code);return ''}
  throw 'Transporte inesperado'
 }
@@ -127,6 +128,7 @@ function Invoke-TandaSsh {param($Target,$Code,$Seconds,$Paso)
   $script:trace.Add('APAGADO-PROHIBIDO');throw 'SIN_APAGADO_VIOLADO'
  }
  if($Code -like '*Win32_ComputerSystem*'){return (@{user=$script:consoleUser;sessions=@(1);sids=@('S-1-5-21-1111111111-2222222222-3333333333-1001');accounts=@($script:consoleUser);profiles=@('C:\Users\isaac');pwsh_alias=@($true)}|ConvertTo-Json -Compress)}
+ if($Code -like '*privado\procesos*'){$null=[scriptblock]::Create($Code);return '[]'}   # barrido de huerfanos (sin registros)
  if($Code -like '*trabajador-error.json*'){
   $null=[scriptblock]::Create($Code)
   return '{"task_info_error":"sin tarea en D:\\VantareServer\\custodia\\qa-license-cred\\a.json","worker":{"utc":"2026-11-29T22:30:00Z","error":"MOTIVO_DEL_TRABAJADOR","stack":"at C:/VantareQA/t/measurement-qa/credential.json y D:/VantareServer/custodia/qa-license/qa-d0143296/qa-license.key"},"remote_entries":["kit"]}'

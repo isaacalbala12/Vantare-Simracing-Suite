@@ -517,8 +517,14 @@ Require (Test-Throws {Assert-TandaPrivateDirectory $inheritDir} '*') 'Una carpet
  $fixture=New-Fixture 'sin-rondas'
  $controller=Start-TestController $fixture (New-TestPayload $fixture -Seconds 3)
  Require ((Test-Path -LiteralPath (Join-Path $fixture.out 'arbol')) -and (Test-Path -LiteralPath (Join-Path $fixture.out 'temp'))) 'Sin rondas: el arbol o TEMP no existen antes de cerrar'
+ # El controlador se registra (PID + hora de creacion + SID + tanda) para el barrido de huerfanos, y retira su registro al salir.
+ $registration=Join-Path $fixture.session ('privado\procesos\'+$controller.ready.pid+'.json')
+ Require (Test-Path -LiteralPath $registration) 'El controlador no se registro para el barrido de huerfanos'
+ $entry=Get-Content -LiteralPath $registration -Raw|ConvertFrom-Json -AsHashtable
+ Require ($entry.pid -eq $controller.ready.pid -and $entry.kind -ceq 'controlador' -and $entry.tanda -ceq "tanda-$stamp" -and $entry.sid -match '^S-1-5-' -and ([DateTime]::Parse($entry.started_utc).ToUniversalTime()-[DateTime]::Parse($controller.ready.started_utc).ToUniversalTime()).TotalSeconds -lt 2) "El registro del controlador no es el esperado: $($entry|ConvertTo-Json -Compress)"
  $clock=[Diagnostics.Stopwatch]::StartNew()
  Close-TandaController $controller 60
+ Require (-not (Test-Path -LiteralPath $registration)) 'El controlador no retiro su registro al salir'
  Require ($controller.exit_code -eq 0 -and ([IO.File]::ReadAllText($controller.log+'.stdout.txt')) -match 'CONTROLADOR_FIN eof' -and (Test-TreeGone $fixture)) 'Sin rondas: el controlador no borro su arbol y TEMP al cerrar'
  Require ((Invoke-Expression (Get-LocalEndCheck $fixture 20)) -ceq 'ok') 'Sin rondas: la comprobacion de fin no dio ok'
  # Parada POR FICHERO (privado\parar, la que deja el servidor por SSH): no depende de que sshd propague el EOF de stdin.

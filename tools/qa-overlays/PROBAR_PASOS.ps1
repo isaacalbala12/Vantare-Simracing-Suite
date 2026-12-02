@@ -72,7 +72,8 @@ exit /b %FAKE_EXIT%
  Require ($abort.kit_items -eq 1051 -and $abort.task_info.existe -eq $false) 'aborto.json no recogio la sonda'
  $fileLines=@(Get-Content -LiteralPath $script:TandaPasoLog)
  Require ($fileLines.Count -ge 8 -and ($fileLines -match '^PASO_FIN sellado_kit ')) "El log de pasos del servidor no tiene los pasos ($($fileLines.Count) lineas)"
- Require ($fileLines[-2] -match '^PASO aborto_sonda ' -and $fileLines[-1] -match '^PASO_FIN aborto_sonda ') 'La sonda no quedo anotada en el log como su propio paso'
+ Require (($fileLines -join "`n") -match '(?m)^PASO aborto_sonda .*\n^PASO_FIN aborto_sonda .*\n^PASO barrido_aborto .*\n^PASO_FIN barrido_aborto ') 'La sonda y el barrido del aborto no quedaron anotados en el log como sus propios pasos'
+ Require ($abort.ContainsKey('huerfanos')) 'aborto.json no lleva la lista de huerfanos'
 
  # ===== 4. Nombres de paso: solo los que fija el script =====
  foreach($bad in @('Mal Nombre','a;b','','x','../x','paso-con-guion','AAAAA',('a'*60))){

@@ -443,7 +443,8 @@ Require (Test-Throws {Assert-TandaPrivateDirectory $inheritDir} '*') 'Una carpet
  # El plazo del controlador es ABSOLUTO (se fija al crear la carga): con el servidor ocupado el arranque puede tardar mas que 25 s y el controlador
  # saldria por plazo antes de lanzar la ronda. Se dimensiona con el arranque mas lento visto (minimo 25 s: servidor libre).
  $plazoWindow=[Math]::Max(25,[int][Math]::Ceiling(3*$script:SlowestStart)+20)
- $controller=Start-TestController $fixture (New-TestPayload $fixture -Seconds 3 -Window $plazoWindow)
+ # La holgura de la ronda (Grace) tiene que superar el plazo: si no, con un plazo largo saldria antes por «ronda excedida» (codigo 124) y no por plazo.
+ $controller=Start-TestController $fixture (New-TestPayload $fixture -Seconds 3 -Window $plazoWindow -Grace ($plazoWindow+60))
  Request-Round $fixture 'round-1'
  [IO.File]::WriteAllText((Join-Path $fixture.evidence 'perf\round-1\fake-modo.txt'),'cuelga')
  [IO.File]::WriteAllText((Join-Path $fixture.evidence 'perf\round-1\root-info.json'),$identity)

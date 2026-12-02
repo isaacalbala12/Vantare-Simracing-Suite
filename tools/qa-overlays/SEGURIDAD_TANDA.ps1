@@ -93,11 +93,15 @@ function Invoke-TandaShutdownCountdown([scriptblock]$Request,[scriptblock]$Cance
  }
  $state
 }
-function Assert-TandaShutdownEvidence([string]$Output){
- $ack=Read-TandaJson (Join-Path $Output 'copia-servidor.json')
+# La huella de la copia verificada llega como ARGUMENTO de la tarea de apagado que registra el servidor (canal explicito y minimo:
+# el trabajador no puede cambiar los argumentos de una tarea de administradores). Antes era un fichero escrito por lo elevado dentro
+# de evidence/, que es del trabajador: lo elevado no escribe ahi. NO es una barrera contra un trabajador hostil (puede apagar el PC el
+# mismo): solo evita apagar POR ERROR si la copia no se verifico o no es la de esta evidencia.
+function Assert-TandaShutdownEvidence([string]$Output,[string]$Verified){
+ if($Verified -cnotmatch '\A[A-Fa-f0-9]{64}\z'){throw 'Falta la huella de la copia verificada; no apagar'}
  $state=Read-TandaJson (Join-Path $Output 'estado.json')
  $hash=(Get-FileHash -LiteralPath (Join-Path $Output 'evidence-hashes.json') -Algorithm SHA256).Hash
- if(-not $ack.verified -or $ack.hash_manifest -ine $hash -or $state.status -ne 'complete' -or -not $state.completed_without_error){throw 'Falta copia verificada/fin correcto; no apagar'}
+ if($hash -ine $Verified -or $state.status -ne 'complete' -or -not $state.completed_without_error){throw 'Falta copia verificada/fin correcto; no apagar'}
 }
 function New-TandaQaEnvironment([string]$Directory){
  $environment=@{}
@@ -157,15 +161,48 @@ function Start-TandaSampler([string]$Root,[string]$Round,$Case){
  [IO.File]::Move($temporary,$request)
  @{id=$Case.id;round=$Round;out=$out;closed=$false}
 }
+# Lo que PUBLICA lo elevado (CAPTURA-LISTA.json, sampler-result.json) se lee con una regla unica: «existe pero esta vacio, parcial, es
+# ilegible o le falta el campo» = «todavia no» ($null), NUNCA un valor por defecto: ni `[int]$null` (0 = exito) ni `$null.code`. Si tras
+# el plazo del que espera sigue igual, es un FALLO.
+function Read-TandaPublished([string]$Path,[string]$Field){
+ try{
+  if(-not (Test-Path -LiteralPath $Path -PathType Leaf)){return $null}
+  $text=[IO.File]::ReadAllText($Path)
+  if(-not $text.Trim()){return $null}
+  # Clave repetida: ambigua (segun el analizador gana la primera o la ultima) -> nunca se acepta.
+  if(([regex]::Matches($text,'"'+[regex]::Escape($Field)+'"\s*:')).Count -gt 1){return $null}
+  $value=$text|ConvertFrom-Json -AsHashtable -NoEnumerate
+  if($value -isnot [Collections.IDictionary] -or -not $value.Contains($Field)){return $null}
+  $value
+ }catch{$null}
+}
+function Get-TandaSamplerResult($Handle){
+ $result=Read-TandaPublished (Join-Path $Handle.out 'sampler-result.json') 'code'
+ if($null -eq $result){return $null}
+ $code=$result['code']
+ if($code -isnot [int] -and $code -isnot [long]){return $null}
+ if($code -lt [int]::MinValue -or $code -gt [int]::MaxValue){return $null}   # fuera de rango: nunca se trunca ni se desborda
+ $result
+}
 function Test-TandaSamplerFinished($Handle){
- Test-Path -LiteralPath (Join-Path $Handle.out 'sampler-result.json')
+ $null -ne (Get-TandaSamplerResult $Handle)
 }
 function Get-TandaSamplerExitCode($Handle){
- [int](Read-TandaJson (Join-Path $Handle.out 'sampler-result.json')).code
+ $result=Get-TandaSamplerResult $Handle
+ if($null -eq $result){throw 'SAMPLER_FAILED: sampler-result.json ausente, vacio, parcial o sin codigo numerico; no apagar'}
+ [int]$result['code']
 }
-function Close-TandaSampler($Handle){
+# CAPTURA-LISTA.json: $null mientras no este completa y legible.
+function Read-TandaSamplerReady($Handle){
+ $result=Read-TandaPublished (Join-Path $Handle.out 'muestreo/CAPTURA-LISTA.json') 'ready'
+ if($null -eq $result){return $null}
+ # `ready` ha de ser el booleano true/false: «true», 1, null o una lista no son una respuesta (todavia no); el que llama exige true.
+ if($result['ready'] -isnot [bool]){return $null}
+ $result
+}
+function Close-TandaSampler($Handle,[int]$Seconds=120){
  if(-not $Handle -or $Handle.closed){return}
- $deadline=[DateTime]::UtcNow.AddSeconds(120)
+ $deadline=[DateTime]::UtcNow.AddSeconds($Seconds)
  while(-not(Test-TandaSamplerFinished $Handle)){
   if([DateTime]::UtcNow -ge $deadline){throw 'SAMPLER_NOT_FINISHED: no afirmar cierre ni apagar'}
   Start-Sleep -Milliseconds 250
@@ -231,4 +268,41 @@ function Expand-TandaEvidence([string]$Archive,[string]$Destination){
    try {if($entry.DataStream){$entry.DataStream.CopyTo($file)}} finally {$file.Dispose()}
   }
  } finally {$reader.Dispose();$stream.Dispose()}
+}
+
+# --- Lectura/escritura de ficheros del TRABAJADOR desde sesiones elevadas por SSH (TandaFs.cs) ---
+# Test-Path, Get-Content, Get-Item, Get-FileHash, Set-Content y scp siguen enlaces simbolicos y junctions (y a traves de ellos rutas
+# UNC: trafico SMB con la credencial elevada) y cada uno vuelve a resolver la ruta: el trabajador, dueno de evidence/ y
+# diagnostico/, puede cambiarla entre una llamada y la siguiente. Aqui se fija la cadena desde la raiz de la sesion (solo
+# administradores), sin seguir enlaces, y cada fichero se abre UNA vez.
+function Get-TandaFsSource {
+ foreach($candidate in @((Join-Path $PSScriptRoot 'TandaFs.cs'),(Join-Path $PSScriptRoot 'tools/qa-overlays/TandaFs.cs'))){
+  if(Test-Path -LiteralPath $candidate -PathType Leaf){return ((Get-Content -LiteralPath $candidate -Raw) -replace "`r`n","`n")}
+ }
+ throw 'Falta TandaFs.cs'
+}
+function ConvertTo-TandaRemoteRoot([string]$Remote){
+ if($Remote -cnotmatch '\AC:/VantareQA/tanda-\d{8}T\d{6}Z\z'){throw 'QA_RUTA: sesión remota no autorizada'}
+ $Remote.Replace('/','\')
+}
+function New-TandaFsPrelude {
+ $source=Get-TandaFsSource
+ if($source -cmatch '[^\x00-\x7F]' -or $source -match "(?m)^'@"){throw 'TandaFs.cs debe ser ASCII y no contener el cierre de here-string'}
+ "Add-Type -TypeDefinition @'`n$source`n'@`n"
+}
+function New-TandaFsRemoteCode([string]$Body){"`$ErrorActionPreference='Stop'`n"+(New-TandaFsPrelude)+$Body}
+function Format-TandaRemoteLiteral([string]$Text){"'"+$Text.Replace("'","''")+"'"}
+# Existe el marcador del archivo de evidencia del trabajador (diagnostico/evidence-tar.json): imprime True/False.
+function New-TandaMarkerCode([string]$Root){
+ New-TandaFsRemoteCode ("`$pin=[TandaFs]::OpenDirectory($(Format-TandaRemoteLiteral $Root),'diagnostico')`ntry{[TandaFs]::Exists(`$pin,'evidence-tar.json')}finally{`$pin.Dispose()}")
+}
+# Copia diagnostico/evidence.tar a privado\ (solo administradores, sin acceso para usuarios) desde UN handle: tamano, hash y copia
+# del mismo fichero, con el tope aplicado antes y durante la copia. Imprime el SHA-256 en hex minuscula; el scp sale de la copia.
+function New-TandaArchiveCopyCode([string]$Root,[long]$Cap){
+ New-TandaFsRemoteCode ("`$src=[TandaFs]::OpenDirectory($(Format-TandaRemoteLiteral $Root),'diagnostico')`n`$dst=[TandaFs]::OpenAdminDirectory($(Format-TandaRemoteLiteral $Root),'privado')`ntry{[TandaFs]::CopyWithHash(`$src,'evidence.tar',`$dst,'evidence.tar',$Cap)}finally{`$src.Dispose();`$dst.Dispose()}")
+}
+# Lee un fichero pequeno que escribio el trabajador (imprime su texto; nada si no existe).
+function New-TandaWorkerFileReadCode([string]$Root,[string]$Folder,[string]$Name,[int]$Max){
+ if($Folder -cnotin 'evidence','diagnostico'){throw 'QA_RUTA: carpeta del trabajador no autorizada'}
+ New-TandaFsRemoteCode ("`$pin=[TandaFs]::OpenDirectory($(Format-TandaRemoteLiteral $Root),$(Format-TandaRemoteLiteral $Folder))`ntry{`$t=[TandaFs]::ReadText(`$pin,$(Format-TandaRemoteLiteral $Name),$Max);if(`$null -ne `$t){`$t}}finally{`$pin.Dispose()}")
 }

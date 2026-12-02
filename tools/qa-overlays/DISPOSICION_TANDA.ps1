@@ -109,7 +109,7 @@ function Get-TandaLayoutSddl([string]$UserSid,[ValidateSet('admin','user')][stri
  else{"O:BAG:SYD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1301bf;;;$UserSid)"}
 }
 # Código remoto (lo ejecuta la sesión SSH ya elevada de vantare-qa): raíz, tanda, kit VACÍO y ya asegurado (el scp copia
-# dentro de él, sin ventana entre copiar y sellar), salida-elevada y las cuatro carpetas del trabajador.
+# dentro de él, sin ventana entre copiar y sellar), salida-elevada, privado y las tres carpetas del trabajador.
 function New-TandaRemoteLayoutCode([string]$Remote,[string]$UserSid){
  if($Remote -cnotmatch '\AC:/VantareQA/tanda-\d{8}T\d{6}Z\z'){throw 'QA_LAYOUT: ruta de tanda no autorizada'}
  $admin=Get-TandaLayoutSddl $UserSid admin
@@ -125,6 +125,8 @@ if(-not (New-Object Security.Principal.WindowsPrincipal `$identity).IsInRole([Se
 Set-TandaSecureRoot 'C:/VantareQA' '$admin'
 New-TandaSecureDirectory '$Remote' '$admin'
 foreach(`$name in 'kit','salida-elevada','measurement-qa'){New-TandaSecureDirectory ('$Remote/'+`$name) '$admin'}
+# privado: SOLO SYSTEM y Administradores (sin lectura para el trabajador): registro y senales del controlador y la copia del archivo de evidencia.
+New-TandaSecureDirectory ('$Remote/privado') 'O:BAG:SYD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)'
 foreach(`$name in 'evidence','qa-core','diagnostico'){New-TandaSecureDirectory ('$Remote/'+`$name) '$user'}
 "@
 }

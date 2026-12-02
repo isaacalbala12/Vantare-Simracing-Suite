@@ -203,6 +203,15 @@ class InputsTests(unittest.TestCase):
                 with self.subTest(name), self.assertRaisesRegex(ValueError, "#2976"):
                     packaging.assert_sampler_has_isolation_fixes(sampler)
 
+    def test_tandafs_source_is_tracked_ascii_and_safe_to_embed(self):
+        source = Path(packaging.__file__).resolve().parent / "TandaFs.cs"
+        raw = source.read_bytes()
+        # Se incrusta en código remoto (ASCII, here-string) y en SAMPLER_CONTROL.ps1: sin no-ASCII y sin línea «'@».
+        self.assertTrue(all(byte < 128 for byte in raw))
+        self.assertFalse(re.search(rb"(?m)^'@", raw))
+        tracked = subprocess.run(["git", "-C", str(source.parent), "ls-files", "--", "TandaFs.cs"], check=True, stdout=subprocess.PIPE).stdout
+        self.assertEqual(tracked.strip(), b"TandaFs.cs", "TandaFs.cs debe estar versionado para llegar al kit")
+
     def test_visual_package_only_needs_binaries_from_the_frozen_source(self):
         repo = Path(__file__).resolve().parents[2]
         with tempfile.TemporaryDirectory() as temporary:

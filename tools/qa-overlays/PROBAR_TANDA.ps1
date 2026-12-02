@@ -202,11 +202,20 @@ $state=Read-TandaJson (Join-Path $outputNoGpu 'estado.json')
 if($state.status -ne 'aborted' -or $state.captures.Count -ne 1 -or $state.measurements.Count -ne 0){throw 'GPU ausente no abortó'}
 # ACK validation remains real; no shutdown command is reachable on the server.
 $rejected=$false
-try {Assert-TandaShutdownEvidence $output} catch {$rejected=$true}
-if(-not $rejected){throw 'ACK ausente aceptado'}
+try {Assert-TandaShutdownEvidence $output ''} catch {$rejected=$true}
+if(-not $rejected){throw 'Huella ausente aceptada'}
 $hash=(Get-FileHash (Join-Path $output 'evidence-hashes.json')).Hash
+# Un fichero escrito por el trabajador en evidence/ no sustituye a la huella que registra el servidor en la tarea.
 Write-TandaJson @{verified=$true;hash_manifest=$hash;destination='fake-server'} (Join-Path $output 'copia-servidor.json')
-Assert-TandaShutdownEvidence $output
+$rejected=$false
+try {Assert-TandaShutdownEvidence $output ''} catch {$rejected=$true}
+if(-not $rejected){throw 'Un copia-servidor.json del trabajador se acepto como copia verificada'}
+foreach($wrong in ('0'*64),'no-es-hex',($hash+'0')){
+ $rejected=$false
+ try {Assert-TandaShutdownEvidence $output $wrong} catch {$rejected=$true}
+ if(-not $rejected){throw "Una huella distinta se acepto: $wrong"}
+}
+Assert-TandaShutdownEvidence $output $hash
 # Input/countdown and the unconditional server guard are tested in PROBAR_SEGURIDAD.
 # Simulación completa del lado servidor: solo tar/copia LOCALES, nunca SSH real.
 function Assert-TandaSession {param($Expected,$ExpectedUser)}
@@ -222,7 +231,10 @@ $script:fakeUser='PC\isaac';$script:tamper=$false
 function Assert-TandaMachineRegistry {}
 function Start-Sleep {param($Seconds,$Milliseconds)}
 $script:sshTargets=[Collections.Generic.List[string]]::new()
-function scp {
+# scp con plazo total: Invoke-TandaScp devuelve el codigo de salida (0 = bien).
+function Invoke-TandaScp {param([string[]]$Arguments,[int]$Seconds=600)
+ $args=$Arguments
+ if($Seconds -lt 1 -or $Seconds -gt 3600){throw 'scp sin plazo acotado'}
  $script:sshTargets.Add([string]($args|Where-Object {$_ -match '^[^@\s]+@[^:\s]+:'}|Select-Object -First 1))
  if($args -contains '-r'){$script:transfer.Add('upload')}
  else {
@@ -230,7 +242,7 @@ function scp {
   Copy-Item -LiteralPath $script:fakeArchive -Destination $args[-1]
   if($script:tamper){Add-Content -LiteralPath $args[-1] 'invalid'}
  }
- $global:LASTEXITCODE=0
+ return 0
 }
 # Controlador elevado: solo la medición lo lanza (nunca la tanda visual) y se cierra con la evidencia ya verificada.
 function Assert-TandaElevatedHashes {param($Destination,$Info,$Ids) $script:transfer.Add('integridad')}  # sin medición autorizada no hay rondas: no debe llamarse
@@ -241,14 +253,14 @@ function Assert-TandaToolsSource {param($ToolsSha)}
 function Invoke-TandaSsh {param($Target,$Code)
  $script:sshTargets.Add([string]$Target)
  if($Code -like '*Win32_ComputerSystem*') {return (@{user=$script:fakeUser;sessions=@(1);sids=@('S-1-5-21-1111111111-2222222222-3333333333-1001');accounts=@($script:fakeUser);profiles=@('C:\Users\isaac');pwsh_alias=@($true)}|ConvertTo-Json -Compress)}
- if($Code -like '*evidence-tar.json*' -and $Code.StartsWith('Test-Path')){return 'True'}
- if($Code -like '*Get-FileHash*evidence.tar*'){return $script:fakeHash}
+ if($Code -like '*[[]TandaFs[]]::Exists*evidence-tar.json*'){return 'True'}
+ if($Code -like '*CopyWithHash*evidence.tar*'){return $script:fakeHash.ToLowerInvariant()}
  if($Code -like '*salida-elevada*hashes.json*'){return '{"rounds":[]}'}
- if($Code -like '*Set-Content*copia-servidor.json*'){$script:transfer.Add('verified-ack');return ''}
- if($Code -like '*QA_LAYOUT*'){$null=[scriptblock]::Create($Code);return ''}
+  if($Code -like '*QA_LAYOUT*'){$null=[scriptblock]::Create($Code);return ''}
  if($Code -like '*Set-ScheduledTask*'){
-  if(-not $script:transfer.Contains('verified-ack')){throw 'Apagar antes de ACK'}
-  $script:transfer.Add('interactive-finish');return ''
+  # La huella de la copia verificada viaja como ARGUMENTO de la tarea de apagado (nada se escribe bajo evidence/).
+  if($Code -cnotmatch '-Modo Apagar [^\r\n]*-CopiaVerificada [A-Fa-f0-9]{64}\b'){throw 'Apagar sin la huella de la copia verificada'}
+  $script:transfer.Add('verified-ack');$script:transfer.Add('interactive-finish');return ''
  }
  if($Code -like '*apagado.json*'){return '{"accepted":true}'}
  if($Code -like '*Unregister-ScheduledTask*'){$script:transfer.Add('unregister');return ''}

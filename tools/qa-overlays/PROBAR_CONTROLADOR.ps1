@@ -22,15 +22,26 @@ function Read-CompleteFile([string]$Path,[scriptblock]$Parse,[int]$Seconds=30){
   Start-Sleep -Milliseconds 100
  }
 }
+# El controlador fija (sin FILE_SHARE_DELETE) perf\<id> mientras lee el pedido: borrar o renombrar esas carpetas justo entonces falla
+# un instante. Es el efecto buscado frente a un trabajador hostil; la prueba lo reintenta (acotado).
+function Invoke-Retry([scriptblock]$Block,[int]$Seconds=30){
+ $until=[DateTime]::UtcNow.AddSeconds($Seconds)
+ while($true){try{& $Block;return}catch{if([DateTime]::UtcNow -ge $until){throw}};Start-Sleep -Milliseconds 50}
+}
 function Read-CompleteJson([string]$Path){Read-CompleteFile $Path {param($t) if($t.Trim()){$t|ConvertFrom-Json -AsHashtable -NoEnumerate}else{$null}}}
 # Senal del controlador: ciclos.txt sube una vez por vuelta completa del bucle. Lo que se ponga en evidence ANTES de leer el
 # contador ya ha sido examinado por una vuelta entera cuando el contador sube dos (sin dormir a ciegas).
-function Get-ControllerCycles($Fixture){$f=Join-Path $Fixture.out 'ciclos.txt';if(Test-Path -LiteralPath $f){Read-CompletePid $f}else{0}}
+function Get-ControllerCycles($Fixture){$f=Join-Path $Fixture.session 'privado\ciclos.txt';if(Test-Path -LiteralPath $f){Read-CompletePid $f}else{0}}
 function Wait-ControllerExamined($Fixture,[string]$What){
  $before=Get-ControllerCycles $Fixture
  Wait-Until {(Get-ControllerCycles $Fixture) -ge ($before+2)} 30 "El controlador no completó dos vueltas del bucle ($What)"
 }
-function Get-ControllerLog($Fixture){$f=Join-Path $Fixture.out 'controlador.log';if(Test-Path -LiteralPath $f){Read-CompleteFile $f {param($t) $t}}else{''}}
+# La ronda existe si aparece en privado\<id> (se produce ahi desde que se acepta el pedido) O en salida-elevada\<id> (solo al publicar):
+# las pruebas negativas miran las DOS rutas; mirar solo salida-elevada no probaria nada, porque ahi no aparece hasta publicar CAPTURA-LISTA.
+function Test-RoundPresent($Fixture,[string]$Id){
+ (Test-Path -LiteralPath (Join-Path $Fixture.session ('privado\'+$Id))) -or (Test-Path -LiteralPath (Join-Path $Fixture.out $Id))
+}
+function Get-ControllerLog($Fixture){$f=Join-Path $Fixture.session 'privado\controlador.log';if(Test-Path -LiteralPath $f){Read-CompleteFile $f {param($t) $t}}else{''}}
 function Read-CompletePid([string]$Path){Read-CompleteFile $Path {param($t) if($t.Trim() -cmatch '\A[0-9]+\z'){[int]$t.Trim()}else{$null}}}
 $worker='S-1-5-21-1111111111-2222222222-3333333333-1001'
 $work=Join-Path ([IO.Path]::GetTempPath()) ('vantare-controlador-'+[guid]::NewGuid().ToString('N'))
@@ -104,6 +115,14 @@ function Stop-TestController($Handle,[int]$Seconds=20){
  $code=$Handle.process.ExitCode
  Close-TandaOwned $Handle
  @{code=$code;out=[IO.File]::ReadAllText($Handle.log+'.stdout.txt')}
+}
+# Payload con el gancho SOLO de modo prueba que hace que cada creacion publicada en salida-elevada se quede esperando (simula un lease/oplock del
+# trabajador sobre la carpeta publica, que en este Windows no se ha podido reproducir de verdad).
+function New-StalledPayload($Fixture,[int]$StallMs){
+ $payload=New-TestPayload $Fixture -Seconds 3
+ $patched=[regex]::Replace($payload,'("modo"\s*:\s*"prueba")',('$1,"retraso_publicacion_ms":'+$StallMs),1)
+ Require ($patched -cne $payload) 'No se pudo añadir el retraso de publicación al payload'
+ $patched
 }
 function Request-Round($Fixture,[string]$Id,[string]$Content='',[switch]$Mode){
  $round=Join-Path $Fixture.evidence "perf\$Id"
@@ -181,49 +200,68 @@ public static class OplockHolder {
  }
 }
 '@
-$ioText=[regex]::Match((Get-Content -LiteralPath "$PSScriptRoot/SAMPLER_CONTROL.ps1" -Raw),"(?s)\`$ioSource=@'\r?\n(.*?)\r?\n'@").Groups[1].Value
-Require ($ioText.Contains('class TandaIo')) 'No se encontró TandaIo en SAMPLER_CONTROL.ps1'
-Add-Type -TypeDefinition $ioText
-# Ruta esperada: se abre PRIMERO y se comprueba la ruta FINAL del handle, de modo que un enlace o junction que aparezca entre una
-# comprobacion previa y la apertura no se sigue.
-$ioDir=Join-Path $work 'ruta-final';$null=New-Item -ItemType Directory -Path (Join-Path $ioDir 'real') -Force
-$ioFinal=[TandaIo]::FinalDirectory($ioDir)
-Require ($ioFinal -like '?:\*' -and $ioFinal -notmatch '~\d') "FinalDirectory no devolvió la ruta canónica: $ioFinal"
-$realFile=Join-Path $ioDir 'real\pedido.json';[IO.File]::WriteAllText($realFile,'{"id":"round-1"}')
-$state=0
-# $work cuelga de TEMP (nombre corto 8.3 en este equipo): la ruta esperada sale del handle, no de comparar texto.
-Require (([TandaIo]::ReadSmall($realFile,256,2000,($ioFinal+'\real\pedido.json'),[ref]$state)) -ceq '{"id":"round-1"}' -and $state -eq 1) 'Un fichero normal en su ruta esperada no se leyó'
-$linkFile=Join-Path $ioDir 'enlace.json';$null=New-Item -ItemType SymbolicLink -Path $linkFile -Target $realFile
-$text=[TandaIo]::ReadSmall($linkFile,256,2000,($ioFinal+'\enlace.json'),[ref]$state)
-Require ($null -eq $text -and $state -eq 4) "Se leyó a través de un enlace simbólico (estado $state)"
-$junction=Join-Path $ioDir 'union';$null=New-Item -ItemType Junction -Path $junction -Target (Join-Path $ioDir 'real')
-$text=[TandaIo]::ReadSmall((Join-Path $junction 'pedido.json'),256,2000,($ioFinal+'\union\pedido.json'),[ref]$state)
-Require ($null -eq $text -and $state -eq 4) "Se leyó a través de un junction (estado $state)"
-# Control de la prueba: sin ruta esperada (firma antigua) el enlace SÍ se sigue; lo que lo impide es la comprobación.
-$text=[TandaIo]::ReadSmall($linkFile,256,2000,[ref]$state)
-Require ($text -ceq '{"id":"round-1"}' -and $state -eq 1) 'La firma sin ruta esperada debería seguir el enlace (control de la prueba)'
-(Get-Item -LiteralPath $linkFile -Force).Delete();(Get-Item -LiteralPath $junction -Force).Delete()
-# Carrera real entre comprobar y abrir (fichero normal alternado con un enlace a un pedido válido): ninguna lectura se acepta.
-# El controlador corre en Windows PowerShell 5.1: el estado 4 y la carrera se ejercitan con el CLR de 5.1 y con el de pwsh 7.
+$fsText=[regex]::Match((Get-Content -LiteralPath "$PSScriptRoot/SAMPLER_CONTROL.ps1" -Raw),"(?s)\`$fsSource=@'\r?\n(.*?)\r?\n'@").Groups[1].Value
+$ioPart=[regex]::Match((Get-Content -LiteralPath "$PSScriptRoot/SAMPLER_CONTROL.ps1" -Raw),"(?s)\`$ioSource=\`$fsSource\+@'\r?\n(.*?)\r?\n'@").Groups[1].Value
+Require ($ioPart.Contains('class TandaIo') -and $fsText.Contains('class TandaFs')) 'No se encontró TandaFs/TandaIo en SAMPLER_CONTROL.ps1'
+# La copia embebida en el controlador es idéntica a TandaFs.cs (la usan también el servidor por SSH y MUESTREAR).
+Require (($fsText.Replace("`r`n","`n").TrimEnd()) -ceq ((Get-Content -LiteralPath "$PSScriptRoot/TandaFs.cs" -Raw).Replace("`r`n","`n").TrimEnd())) 'El TandaFs embebido en SAMPLER_CONTROL.ps1 no es idéntico a TandaFs.cs'
+Add-Type -TypeDefinition ($fsText+"`n"+$ioPart)
+# El controlador corre en Windows PowerShell 5.1: la lectura sin seguir enlaces (estado 4: enlace simbólico, junction, ruta de red,
+# enlace duro) y la carrera entre comprobar y abrir se ejercitan con el CLR de 5.1 y con el de pwsh 7.
 foreach($runtime in @((Join-Path $PSHOME 'pwsh.exe'),(Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'))){
  $raceOut=& $runtime -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'PROBAR_ENLACE_PEDIDO.ps1') 2>&1
  Require ($LASTEXITCODE -eq 0 -and ($raceOut|Select-Object -Last 1) -like 'PASS*') "El controlador aceptó un pedido cambiado a enlace entre comprobar y abrir ($(Split-Path $runtime -Leaf)): $($raceOut -join ' ')"
 }
+# El nombre final de lo que se publica solo aparece COMPLETO (CAPTURA-LISTA.json y sampler-result.json los lee el trabajador).
+foreach($runtime in @((Join-Path $PSHOME 'pwsh.exe'),(Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'))){
+ $publishOut=& $runtime -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'PROBAR_PUBLICACION.ps1') 2>&1
+ Require ($LASTEXITCODE -eq 0 -and ($publishOut|Select-Object -Last 1) -like 'PASS*') "La publicación dejó ver un fichero final incompleto ($(Split-Path $runtime -Leaf)): $($publishOut -join ' ')"
+}
+# Lo que el trabajador lee de lo publicado (sampler-result.json, CAPTURA-LISTA.json): vacío, parcial, ilegible, sin campo, code/ready de otro tipo o
+# claves repetidas es «todavía no» y, pasado el plazo, FALLO; nunca éxito por defecto.
+$readersOut=& (Join-Path $PSHOME 'pwsh.exe') -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'PROBAR_LECTORES_PUBLICADOS.ps1') 2>&1
+Require ($LASTEXITCODE -eq 0 -and ($readersOut|Select-Object -Last 1) -like 'PASS*') "Los lectores del trabajador aceptaron un fichero publicado vacío, parcial o malformado: $($readersOut -join ' ')"
 $oplockFile=Join-Path $work 'con-oplock.json';[IO.File]::WriteAllText($oplockFile,'{"id":"x"}')
 $state=0
-Require (([TandaIo]::ReadSmall($oplockFile,256,1000,[ref]$state)) -ceq '{"id":"x"}' -and $state -eq 1) 'ReadSmall no lee un fichero libre'
+Require (([TandaIo]::ReadSmall($work,[string[]]@(),'con-oplock.json',256,1000,[ref]$state)) -ceq '{"id":"x"}' -and $state -eq 1) 'ReadSmall no lee un fichero libre'
 $handle=[OplockHolder]::Hold($oplockFile)
 try{
  $clock=[Diagnostics.Stopwatch]::StartNew()
- $text=[TandaIo]::ReadSmall($oplockFile,256,800,[ref]$state)
+ $text=[TandaIo]::ReadSmall($work,[string[]]@(),'con-oplock.json',256,800,[ref]$state)
  Require ($state -eq 0 -and $null -eq $text -and $clock.ElapsedMilliseconds -lt 4000) "La lectura con oplock no venció a tiempo (estado $state, $($clock.ElapsedMilliseconds) ms)"
  $clock.Restart()
- $null=[TandaIo]::ReadSmall($oplockFile,256,800,[ref]$state)
+ $null=[TandaIo]::ReadSmall($work,[string[]]@(),'con-oplock.json',256,800,[ref]$state)
  Require ($state -eq 0 -and $clock.ElapsedMilliseconds -lt 4000) 'Una segunda lectura pendiente no reutilizó la primera'
 }finally{$null=[OplockHolder]::CloseHandle($handle)}
 $deadlineRead=[DateTime]::UtcNow.AddSeconds(10);$state=0;$text=$null
-while($state -ne 1 -and [DateTime]::UtcNow -lt $deadlineRead){$text=[TandaIo]::ReadSmall($oplockFile,256,500,[ref]$state)}
+while($state -ne 1 -and [DateTime]::UtcNow -lt $deadlineRead){$text=[TandaIo]::ReadSmall($work,[string[]]@(),'con-oplock.json',256,500,[ref]$state)}
 Require ($state -eq 1 -and $text -ceq '{"id":"x"}') 'Al soltar el oplock la lectura no se completó'
+# El hash de los ficheros de una ronda tiene PLAZO: un oplock del trabajador sobre un CSV no deja el bucle esperando para siempre.
+$hashFile=Join-Path $work 'ronda-hash.csv';[IO.File]::WriteAllText($hashFile,'a,b')
+$state=0
+Require (([TandaIo]::HashFile($hashFile,2000,[ref]$state)) -ceq (Get-FileHash -LiteralPath $hashFile -Algorithm SHA256).Hash.ToLowerInvariant() -and $state -eq 1) 'HashFile no calcula el SHA-256 de un fichero libre'
+$handle=[OplockHolder]::Hold($hashFile)
+try{
+ $clock=[Diagnostics.Stopwatch]::StartNew()
+ $text=[TandaIo]::HashFile($hashFile,800,[ref]$state)
+ Require ($state -eq 0 -and $null -eq $text -and $clock.ElapsedMilliseconds -lt 4000) "El hash con oplock no venció a tiempo (estado $state, $($clock.ElapsedMilliseconds) ms)"
+}finally{$null=[OplockHolder]::CloseHandle($handle)}
+$state=0;$until=[DateTime]::UtcNow.AddSeconds(10)
+while($state -ne 1 -and [DateTime]::UtcNow -lt $until){$text=[TandaIo]::HashFile($hashFile,500,[ref]$state)}
+Require ($state -eq 1) 'Al soltar el oplock el hash no se completó'
+# <tanda>\privado: protegida y con SOLO SYSTEM y Administradores (el controlador no arranca si alguien mas puede leerla o bloquearla).
+$privateFn=[Management.Automation.Language.Parser]::ParseFile("$PSScriptRoot/SAMPLER_CONTROL.ps1",[ref]$null,[ref]$null).Find({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq 'Assert-TandaPrivateDirectory'},$true)
+Require ($null -ne $privateFn) 'SAMPLER_CONTROL.ps1 no define Assert-TandaPrivateDirectory'
+Invoke-Expression $privateFn.Extent.Text
+$adminOnly='O:BAG:SYD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)'
+$okDir=Join-Path $work 'privado-ok';New-TandaSecureDirectory $okDir $adminOnly
+Assert-TandaPrivateDirectory $okDir
+$readableDir=Join-Path $work 'privado-lectura';New-TandaSecureDirectory $readableDir 'O:BAG:SYD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;S-1-5-21-1111111111-2222222222-3333333333-1001)'
+Require (Test-Throws {Assert-TandaPrivateDirectory $readableDir} '*') 'Una carpeta privada legible por el trabajador se acepto'
+$everyoneDir=Join-Path $work 'privado-todos';New-TandaSecureDirectory $everyoneDir 'O:BAG:SYD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;WD)'
+Require (Test-Throws {Assert-TandaPrivateDirectory $everyoneDir} '*') 'Una carpeta privada legible por todos se acepto'
+$inheritDir=Join-Path $work 'privado-hereda';$null=New-Item -ItemType Directory $inheritDir
+Require (Test-Throws {Assert-TandaPrivateDirectory $inheritDir} '*') 'Una carpeta privada que hereda permisos se acepto'
  # La guarda de higiene aborta con CUALQUIER tarea Vantare* elevada (Highest) y no borra nada.
  foreach($case in @(@{tasks=@(@{n='Otra';l='Highest'},@{n='VantareX';l='Limited'},@{n='Vantare1793-a';l='Limited'},@{n='Vantare LMU Calendar Discord Reader';l='Limited'},@{n='Vantare Supabase Production Backup';l='Limited'},@{n='Vantare-PullServerBackups';l='Limited'});ok=$true},@{tasks=@(@{n='Vantare-tanda-20261130T150500Z-sampler-r1';l='Highest'});ok=$false},@{tasks=@(@{n='Vantare1793-a';l='Highest'});ok=$false})){
   $stub='function Get-ScheduledTask{@('+(($case.tasks|ForEach-Object {"[pscustomobject]@{TaskName='$($_.n)';TaskPath='\';Principal=[pscustomobject]@{RunLevel='$($_.l)'}}"}) -join ',')+')}'+"`nfunction Unregister-ScheduledTask{throw 'no se borra nada'}`n"+(New-TandaTaskGuardCode)
@@ -255,30 +293,30 @@ Require ($state -eq 1 -and $text -ceq '{"id":"x"}') 'Al soltar el oplock la lect
  # Pedidos que NO se aceptan: fuera de orden, >256 B, campos de más, otro id, enlaces.
  Request-Round $fixture 'round-2'
  Wait-ControllerExamined $fixture 'pedido fuera de orden'
- Require (-not (Test-Path -LiteralPath (Join-Path $fixture.out 'round-2')) -and -not (Test-Path -LiteralPath (Join-Path $fixture.out 'round-1'))) 'Se aceptó un pedido fuera de orden'
- Remove-Item -LiteralPath (Join-Path $fixture.evidence 'perf\round-2') -Recurse -Force
+ Require (-not (Test-RoundPresent $fixture 'round-2') -and -not (Test-RoundPresent $fixture 'round-1')) 'Se aceptó un pedido fuera de orden'
+ Invoke-Retry {Remove-Item -LiteralPath (Join-Path $fixture.evidence 'perf\round-2') -Recurse -Force}
  $bad=@{grande=('{"id":"round-1","x":"'+('a'*300)+'"}');campos='{"id":"round-1","segundos":1}';otroid='{"id":"round-2"}';rotura='{"id":"round-1"';programa='{"id":"round-1"} ; calc'}
  foreach($key in $bad.Keys){
   Request-Round $fixture 'round-1' $bad[$key]
   Wait-ControllerExamined $fixture "pedido inválido $key"
-  Require (-not (Test-Path -LiteralPath (Join-Path $fixture.out 'round-1'))) "Se aceptó el pedido inválido: $key"
+  Require (-not (Test-RoundPresent $fixture 'round-1')) "Se aceptó el pedido inválido: $key"
   Remove-Item -LiteralPath (Join-Path $fixture.evidence 'perf\round-1\sampler-pedido.json')
  }
  $elsewhere=Join-Path $work 'pedido-valido.json';[IO.File]::WriteAllText($elsewhere,'{"id":"round-1"}')
  $link=Join-Path $fixture.evidence 'perf\round-1\sampler-pedido.json'
  $null=New-Item -ItemType SymbolicLink -Path $link -Target $elsewhere
  Wait-ControllerExamined $fixture 'pedido enlace simbólico'
- Require (-not (Test-Path -LiteralPath (Join-Path $fixture.out 'round-1'))) 'Se aceptó un pedido que es un enlace simbólico'
+ Require (-not (Test-RoundPresent $fixture 'round-1')) 'Se aceptó un pedido que es un enlace simbólico'
  $log=Get-ControllerLog $fixture
  Require ($log -match 'pedido rechazado \(>256 B\) round-1' -and $log -match 'pedido rechazado \(contenido\) round-1' -and $log -match 'pedido rechazado \((enlace|la ruta abierta no es la esperada)\) round-1') 'El controlador no anotó el rechazo de los pedidos inválidos y del enlace'
  (Get-Item -LiteralPath $link -Force).Delete()
- Remove-Item -LiteralPath (Join-Path $fixture.evidence 'perf\round-1') -Recurse -Force
+ Invoke-Retry {Remove-Item -LiteralPath (Join-Path $fixture.evidence 'perf\round-1') -Recurse -Force}
  $null=New-Item -ItemType Directory -Path (Join-Path $work 'destino-junction')
  $null=New-Item -ItemType Junction -Path (Join-Path $fixture.evidence 'perf\round-1') -Target (Join-Path $work 'destino-junction')
  [IO.File]::WriteAllText((Join-Path $work 'destino-junction\sampler-pedido.json'),'{"id":"round-1"}')
  Wait-ControllerExamined $fixture 'pedido tras un junction'
- Require (-not (Test-Path -LiteralPath (Join-Path $fixture.out 'round-1'))) 'Se aceptó un pedido tras un junction'
- (Get-Item -LiteralPath (Join-Path $fixture.evidence 'perf\round-1') -Force).Delete()
+ Require (-not (Test-RoundPresent $fixture 'round-1')) 'Se aceptó un pedido tras un junction'
+ Invoke-Retry {(Get-Item -LiteralPath (Join-Path $fixture.evidence 'perf\round-1') -Force).Delete()}
  # El pedido válido de la ronda siguiente se atiende; la identidad dudosa se ignora y la válida se copia limpia.
  Request-Round $fixture 'round-1'
  $roundOut=Join-Path $fixture.out 'round-1'
@@ -340,7 +378,7 @@ Require ($state -eq 1 -and $text -ceq '{"id":"x"}') 'Al soltar el oplock la lect
  $stop=Stop-TestController $controller
  Require ($stop.code -eq 0 -and $stop.out -match 'CONTROLADOR_FIN eof' -and $stop.out -match 'RONDA_FIN round-1 0' -and $stop.out -match 'RONDA_FIN round-2 0') "Salida del controlador: $($stop.code) / $($stop.out)"
  Require (-not (Test-Path -LiteralPath $arbol) -and -not (Test-Path -LiteralPath (Join-Path $fixture.out 'temp'))) 'El árbol elevado o su TEMP siguen tras EOF'
- Require ((Test-Path -LiteralPath (Join-Path $roundOut 'hashes.json')) -and (Test-Path -LiteralPath (Join-Path $fixture.out 'controlador.log'))) 'El cierre borró resultados'
+ Require ((Test-Path -LiteralPath (Join-Path $roundOut 'hashes.json')) -and (Test-Path -LiteralPath (Join-Path $fixture.session 'privado\controlador.log'))) 'El cierre borró resultados'
  $end=Invoke-Expression ((New-TandaControllerEndCheckCode $remote).Replace('C:/VantareQA',$fixture.qa.Replace('\','/')))
  Require ($end -ceq 'ok') 'La comprobación de fin falló'
  Wait-Until {$n=@(Get-EtwSessions);($n -contains $foreign) -and ($n -notcontains $stale)} 20 'ETW al terminar: solo la sesión ajena de este ensayo sigue'
@@ -356,16 +394,31 @@ Require ($state -eq 1 -and $text -ceq '{"id":"x"}') 'Al soltar el oplock la lect
   $stop=Stop-TestController $controller 15
   Require ($stop.code -eq 0 -and $stop.out -match 'CONTROLADOR_FIN eof' -and $clock.Elapsed.TotalSeconds -lt 15) "Con un oplock sobre el pedido el controlador no salió por EOF a tiempo: $($stop.out)"
  }finally{$null=[OplockHolder]::CloseHandle($handle)}
+ # ===== Una creacion que se queda esperando al publicar NO congela el bucle: sigue vigilando plazo y EOF =====
+ # La ronda se produce en privado\<id> y se publica con ficheros NUEVOS desde una tarea con plazo (nunca en el hilo del bucle).
+ $fixture=New-Fixture 'publicacion-bloqueada'
+ $controller=Start-TestController $fixture (New-StalledPayload $fixture 600000)
+ Request-Round $fixture 'round-1'
+ [IO.File]::WriteAllText((Join-Path $fixture.evidence 'perf\round-1\root-info.json'),$identity)
+ Wait-Until {Test-Path -LiteralPath (Join-Path $fixture.session 'privado\round-1\sampler-result.json')} 60 'resultado de la ronda en privado'
+ $before=Get-ControllerCycles $fixture
+ Wait-Until {(Get-ControllerCycles $fixture) -ge ($before+20)} 20 'el bucle sigue dando vueltas con la publicacion bloqueada'
+ Require (-not (Test-Path -LiteralPath (Join-Path $fixture.out 'round-1\sampler-result.json'))) 'Se publico la salida a pesar de la creacion bloqueada'
+ Require (-not $controller.process.HasExited) 'El controlador salio con la publicacion bloqueada'
+ $clock=[Diagnostics.Stopwatch]::StartNew()
+ $stop=Stop-TestController $controller 20
+ Require ($stop.code -eq 0 -and $stop.out -match 'CONTROLADOR_FIN eof' -and $clock.Elapsed.TotalSeconds -lt 20) "Con la publicacion bloqueada el controlador no salio por EOF a tiempo: $($stop.out)"
+ Require (-not (Test-Path -LiteralPath (Join-Path $fixture.out 'arbol'))) 'El arbol elevado sigue tras EOF con la publicacion bloqueada'
  # ===== EOF en mitad de una ronda: el Job se lleva a MUESTREAR =====
  $fixture=New-Fixture 'eof-ronda'
  $controller=Start-TestController $fixture (New-TestPayload $fixture -Seconds 3)
  Request-Round $fixture 'round-1'
  [IO.File]::WriteAllText((Join-Path $fixture.evidence 'perf\round-1\fake-modo.txt'),'cuelga')
  [IO.File]::WriteAllText((Join-Path $fixture.evidence 'perf\round-1\root-info.json'),$identity)
- Wait-Until {Test-Path -LiteralPath (Join-Path $fixture.out 'round-1\muestreo\fake.json')} 30 'MUESTREAR colgada'
- $hung=(Read-CompleteJson (Join-Path $fixture.out 'round-1\muestreo\fake.json')).pid
- Wait-Until {Test-Path -LiteralPath (Join-Path $fixture.out 'round-1\muestreo\nieto.pid')} 20 'nieto de MUESTREAR'
- $grandchild=Read-CompletePid (Join-Path $fixture.out 'round-1\muestreo\nieto.pid')
+ Wait-Until {Test-Path -LiteralPath (Join-Path $fixture.session 'privado\round-1\muestreo\fake.json')} 30 'MUESTREAR colgada'
+ $hung=(Read-CompleteJson (Join-Path $fixture.session 'privado\round-1\muestreo\fake.json')).pid
+ Wait-Until {Test-Path -LiteralPath (Join-Path $fixture.session 'privado\round-1\muestreo\nieto.pid')} 20 'nieto de MUESTREAR'
+ $grandchild=Read-CompletePid (Join-Path $fixture.session 'privado\round-1\muestreo\nieto.pid')
  Require (($null -ne (Get-Process -Id $hung -ErrorAction SilentlyContinue)) -and ($null -ne (Get-Process -Id $grandchild -ErrorAction SilentlyContinue))) 'La MUESTREAR de prueba o su nieto no están vivos'
  $stop=Stop-TestController $controller
  Wait-Until {$null -eq (Get-Process -Id $hung -ErrorAction SilentlyContinue)} 15 'cierre de MUESTREAR por el Job'
@@ -377,10 +430,10 @@ Require ($state -eq 1 -and $text -ceq '{"id":"x"}') 'Al soltar el oplock la lect
  Request-Round $fixture 'round-1'
  [IO.File]::WriteAllText((Join-Path $fixture.evidence 'perf\round-1\fake-modo.txt'),'cuelga')
  [IO.File]::WriteAllText((Join-Path $fixture.evidence 'perf\round-1\root-info.json'),$identity)
- Wait-Until {Test-Path -LiteralPath (Join-Path $fixture.out 'round-1\muestreo\fake.json')} 30 'MUESTREAR colgada (plazo)'
- $hung=(Read-CompleteJson (Join-Path $fixture.out 'round-1\muestreo\fake.json')).pid
- Wait-Until {Test-Path -LiteralPath (Join-Path $fixture.out 'round-1\muestreo\nieto.pid')} 20 'nieto de MUESTREAR (plazo)'
- $grandchild=Read-CompletePid (Join-Path $fixture.out 'round-1\muestreo\nieto.pid')
+ Wait-Until {Test-Path -LiteralPath (Join-Path $fixture.session 'privado\round-1\muestreo\fake.json')} 30 'MUESTREAR colgada (plazo)'
+ $hung=(Read-CompleteJson (Join-Path $fixture.session 'privado\round-1\muestreo\fake.json')).pid
+ Wait-Until {Test-Path -LiteralPath (Join-Path $fixture.session 'privado\round-1\muestreo\nieto.pid')} 20 'nieto de MUESTREAR (plazo)'
+ $grandchild=Read-CompletePid (Join-Path $fixture.session 'privado\round-1\muestreo\nieto.pid')
  Wait-Until {$controller.process.HasExited} 40 'salida por plazo'
  Wait-Until {$null -eq (Get-Process -Id $hung -ErrorAction SilentlyContinue)} 15 'cierre de MUESTREAR por el plazo'
  Wait-Until {$null -eq (Get-Process -Id $grandchild -ErrorAction SilentlyContinue)} 15 'cierre del nieto por el plazo'

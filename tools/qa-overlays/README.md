@@ -580,6 +580,72 @@ Controlador elevado del sampler (ISA-2365). El servidor lanza por SSH, con
 - Antes de crear nada, el servidor aborta si existe cualquier tarea `Vantare*`
   con RunLevel Highest (no borra ninguna).
 
+Saneado de TODO lo elevado por SSH (ISA-2365, defensa en profundidad). Aunque
+`vantare-qa` solo tenga HKCU propio, cada comando que el servidor manda al PC
+entra por el mismo arranque verificado que el controlador (`Invoke-TandaSsh`):
+`cmd.exe` con literales y la lista cerrada de variables del CLR vaciada,
+`powershell.exe` 5.1 por ruta literal (nunca `pwsh` de PATH) y el código por
+stdin con su SHA-256 fijado por el servidor (alterado o truncado: sale con 97
+sin ejecutar nada). El preámbulo `ENTORNO_ELEVADO.ps1` vuelve a fijar
+`PSModulePath` y `PATHEXT` (5.1 los cambia al arrancar), exige los literales,
+rechaza cualquier variable con prefijo `COR_`/`CORECLR_`/`COMPLUS_`/
+`APPDOMAIN_MANAGER_` (y `DOTNET_STARTUP_HOOKS`) y el token de Administradores.
+La carga es ASCII (si no, se rechaza antes de lanzar ssh), sin la marca
+`#FIN-CARGA` dentro, con tiempo límite (300 s) y el error llega en texto, saneado.
+`tar` y `icacls` se llaman por ruta literal. `PROBAR_SSH.ps1` prueba el
+`Invoke-TandaSsh` real con un «ssh» de ensayo.
+
+Origen de las herramientas (ISA-2365). `TANDA.ps1 -Modo Servidor` exige, antes
+del primer SSH, que el `tools_sha` del manifiesto sea ancestro de `origin/nightly`
+del repositorio de ensayo (`TOOLS_UNVERIFIED` si no): las herramientas elevadas del
+kit no pueden venir de una rama sin fusionar, igual que ya se exigía al `source_sha`
+de los binarios. El Ensayo no lo exige. `preparar_tanda.py` aborta si el checkout de
+herramientas tiene ficheros versionados modificados o borrados y si el muestreador no
+trae las correcciones de #2976: toda mención de `powercfg` en su código (sin
+comentarios) debe ser `(Join-Path ([Environment]::SystemDirectory) 'powercfg.exe')`,
+así que `& powercfg`, `& 'powercfg'`, `powercfg.exe`, `Start-Process` o `cmd /c` se
+rechazan. `PROBAR_FUENTE_HERRAMIENTAS.ps1` prueba lo primero con un repositorio de
+prueba. Los kits sellados antes de fusionar (por ejemplo los provisionales de
+`vantare-qa-20261202-dd9a91d16`) no se pueden lanzar hasta resellarlos con `TOOLS`
+explícito apuntando a un nightly limpio: `RESELLAR.sh` usa por defecto un worktree
+concreto, así que hay que pasarlo siempre.
+
+Integridad de resultados (ISA-2365). La evidencia pasa por manos del usuario
+(`evidence` es escribible por él), así que no es la referencia de lo que midió
+el sampler elevado. El servidor lee por SSH el `hashes.json` de cada ronda en
+`salida-elevada` (solo administradores) y, tras copiar la evidencia, exige que
+cada fichero listado esté idéntico en `perf/<id>/` (SHA-256), que existan
+`sampler-result.json` y `muestreo/completo.json`, que no haya ficheros de
+`muestreo/` que el controlador no produjo y que el `hashes.json` copiado sea el
+mismo; una ronda ausente o un CSV alterado, borrado o inventado aborta sin ACK
+ni apagado (`QA_INTEGRIDAD`). `root-info.json` del
+trabajador queda fuera del hash, pero el controlador elevado guarda el suyo
+(`root-info-controlador.json`) y el servidor compara con él el PID y la fecha de
+creación que declara el trabajador. El archivo `evidence.tar` ya no lo crea el servidor elevado: lo
+hace el trabajador (Limited) en `diagnostico/` con un marcador `evidence-tar.json`
+y, si hay algún enlace en la evidencia, no se archiva; el servidor solo calcula
+su hash y lo verifica tras la copia. Lo que el trabajador deriva de los CSV
+(`resultado.json`) ya no se acepta sin más: tras verificar los hashes el
+servidor ejecuta `medidas.py` (`-I -B`, Python del servidor) sobre los CSV
+verificados con la identidad del controlador y comprueba que el ancla de QPC
+cae dentro de la ventana del sampler; las 11 cifras del `resultado.json` del
+trabajador deben coincidir con `resultado-servidor.json` (`QA_INTEGRIDAD` si no).
+El archivo de evidencia tiene un tope de 2 GB (`QA_EVIDENCIA`), comprobado antes
+de archivar y de nuevo en el servidor antes de copiarlo (disco D:). `PROBAR_INTEGRIDAD.ps1` lo
+prueba con el código remoto real en Windows PowerShell 5.1.
+
+`pwsh` del trabajador. `vantare-qa` no ve `pwsh` (su PATH no lo tiene y el paquete de la
+Store no se puede lanzar como otra cuenta), así que la tarea del trabajador (Limited,
+Interactive, de `isaac`) se registra con la RUTA ABSOLUTA del alias de pwsh del PERFIL de
+`isaac` (`<perfil>\AppData\Local\Microsoft\WindowsApps\pwsh.exe`), con el perfil leído por
+el SID del propietario de `explorer.exe` (ProfileList), validado por el preflight (existe) y
+por patrón de ruta. El alias es aceptable porque el trabajador NO es elevado; todo lo
+elevado sigue siendo `powershell.exe` 5.1 por ruta literal. `TEMP`/`TMP` de las cargas SSH
+son `C:\Windows\Tempantare-qa-ssh`, creada atómica solo de administradores: si ya
+existe y no cumple, se aborta y un administrador la borra a mano. El arranque que verifica
+el hash no usa cmdlets (solo tipos de .NET), para que nada se autocargue antes de la
+verificación. Que el Programador lance el trabajador así se verifica en el PC (paquete 6).
+
 `PROBAR_CONTROLADOR.ps1` ejecuta el controlador REAL (5.1, el mismo arranque por
 hash, aquí con `cmd.exe` haciendo de `sshd`) con una MUESTREAR simulada y una
 disposición real por SID: pedidos fuera de orden, grandes, con campos de más o

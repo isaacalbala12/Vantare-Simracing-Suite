@@ -110,7 +110,7 @@ try{
  Require (Test-Throws {$null=New-TandaControllerPayload -Root $fixture.kit -Manifest $badManifest -Tanda "tanda-$stamp" -LimiteUtc '2026-12-01T12:00:00Z'} '*no está en el manifiesto*') 'Fichero elevado fuera del manifiesto aceptado'
  $command=New-TandaElevatedCommand (Get-TandaPayloadSha256 $payload)
  Require ($command.StartsWith('set "SystemRoot=C:\WINDOWS"&') -and $command -notmatch '(?i)for\s+/f' -and $command -notmatch '(?i)\bpwsh\b' -and $command.Length -lt 8000 -and
-  $command -match [regex]::Escape('C:\WINDOWS\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand')) 'La línea de comandos no entra por cmd con rutas literales'
+  $command -match [regex]::Escape('C:\WINDOWS\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -OutputFormat Text -EncodedCommand')) 'La línea de comandos no entra por cmd con rutas literales'
  foreach($name in $script:TandaClearedVariables){Require ($command.Contains('set "'+$name+'="')) "No se vacía $name"}
  foreach($name in 'COR_ENABLE_PROFILING','COR_PROFILER','CORECLR_ENABLE_PROFILING','COMPLUS_VERSION','APPDOMAIN_MANAGER_ASM','APPDOMAIN_MANAGER_TYPE','DOTNET_STARTUP_HOOKS'){
   Require ($script:TandaClearedVariables -contains $name) "La lista cerrada no incluye $name"
@@ -179,7 +179,7 @@ $deadlineRead=[DateTime]::UtcNow.AddSeconds(10);$state=0;$text=$null
 while($state -ne 1 -and [DateTime]::UtcNow -lt $deadlineRead){$text=[TandaIo]::ReadSmall($oplockFile,256,500,[ref]$state)}
 Require ($state -eq 1 -and $text -ceq '{"id":"x"}') 'Al soltar el oplock la lectura no se completó'
  # La guarda de higiene aborta con CUALQUIER tarea Vantare* elevada (Highest) y no borra nada.
- foreach($case in @(@{tasks=@(@{n='Otra';l='Highest'},@{n='VantareX';l='Limited'});ok=$true},@{tasks=@(@{n='Vantare-tanda-20261130T150500Z-sampler-r1';l='Highest'});ok=$false},@{tasks=@(@{n='Vantare1793-a';l='Highest'});ok=$false})){
+ foreach($case in @(@{tasks=@(@{n='Otra';l='Highest'},@{n='VantareX';l='Limited'},@{n='Vantare1793-a';l='Limited'},@{n='Vantare LMU Calendar Discord Reader';l='Limited'},@{n='Vantare Supabase Production Backup';l='Limited'},@{n='Vantare-PullServerBackups';l='Limited'});ok=$true},@{tasks=@(@{n='Vantare-tanda-20261130T150500Z-sampler-r1';l='Highest'});ok=$false},@{tasks=@(@{n='Vantare1793-a';l='Highest'});ok=$false})){
   $stub='function Get-ScheduledTask{@('+(($case.tasks|ForEach-Object {"[pscustomobject]@{TaskName='$($_.n)';TaskPath='\';Principal=[pscustomobject]@{RunLevel='$($_.l)'}}"}) -join ',')+')}'+"`nfunction Unregister-ScheduledTask{throw 'no se borra nada'}`n"+(New-TandaTaskGuardCode)
   $guardOut=& (Join-Path $PSHOME 'pwsh.exe') -NoProfile -NonInteractive -EncodedCommand ([Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($stub))) 2>&1
   if($case.ok){Require ($LASTEXITCODE -eq 0 -and ($guardOut -join '') -ceq 'ok') "La guarda rechazó tareas normales: $guardOut"}

@@ -2,6 +2,8 @@
 //! idéntico al de la lectura por páginas de 16 anterior, que se conserva como
 //! oráculo (`Store::scan_by_pages`), sobre la misma base.
 
+mod inspection_scan;
+
 use super::*;
 use vantare_runtime::flows::{LossCause, MAX_ANALYZED_LAPS};
 

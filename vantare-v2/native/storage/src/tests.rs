@@ -1025,3 +1025,15 @@ fn lap_page_limits_and_cursor_shape_are_closed_and_bounded() {
         );
     }
 }
+
+thread_local! {
+    static DECODING: std::cell::RefCell<Option<Vec<u64>>> = const { std::cell::RefCell::new(None) };
+}
+
+pub(super) fn decoding(index: u64) {
+    DECODING.with_borrow_mut(|seen| {
+        if let Some(seen) = seen {
+            seen.push(index);
+        }
+    });
+}

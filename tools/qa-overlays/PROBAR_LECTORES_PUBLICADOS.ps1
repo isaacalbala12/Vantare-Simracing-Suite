@@ -20,7 +20,9 @@ try{
  $invalid=[ordered]@{
   'vacio'='';'solo espacios'="  `r`n ";'llave abierta'='{';'JSON parcial'='{"code":';'sin code'='{}';'code nulo'='{"code":null}';
   'code texto'='{"code":"0"}';'code no numerico'='{"code":"abc"}';'code booleano'='{"code":false}';'code decimal'='{"code":0.5}';
-  'es una lista'='[0]';'es un numero'='0';'solo finished'='{"finished":true}'
+  'es una lista'='[0]';'es un numero'='0';'solo finished'='{"finished":true}';
+  'code enorme'='{"code":99999999999999999999}';'code long fuera de int'='{"code":4294967296}';'code negativo fuera de int'='{"code":-4294967296}';
+  'clave repetida 0 y 3'='{"code":0,"code":3}';'clave repetida 3 y 0'='{"code":3,"code":0}'
  }
  foreach($name in $invalid.Keys){
   Set-Content-Bytes $resultFile $invalid[$name]
@@ -46,6 +48,11 @@ try{
  Require ((Get-TandaSamplerExitCode $handle) -eq 3) 'El codigo 3 no se leyo'
  $bad=@{out=$work;closed=$false};$threw=$false;try{Close-TandaSampler $bad 2}catch{$threw=$true}
  Require $threw 'Un codigo distinto de 0 no fallo'
+ # Un code NEGATIVO dentro de rango es un entero valido y distinto de 0: terminado, pero FALLO (nunca exito).
+ Set-Content-Bytes $resultFile '{"code":-1,"finished":true}'
+ Require ((Test-TandaSamplerFinished $handle) -and (Get-TandaSamplerExitCode $handle) -eq -1) 'Un code negativo no se leyo como tal'
+ $negative=@{out=$work;closed=$false};$threw=$false;try{Close-TandaSampler $negative 2}catch{$threw=$true}
+ Require $threw 'Un code negativo no fallo'
  # Un fichero que se completa DESPUES (parcial -> valido) cuenta como «todavia no» y luego como terminado.
  Set-Content-Bytes $resultFile '{"co'
  Require (-not (Test-TandaSamplerFinished $handle)) 'El fichero parcial se dio por terminado'
@@ -56,6 +63,11 @@ try{
  foreach($name in 'vacio','llave abierta','sin code'){
   Set-Content-Bytes $readyFile $(if($name -ceq 'sin code'){'{}'}else{$invalid[$name]})
   Require ($null -eq (Read-TandaSamplerReady $handle)) "CAPTURA-LISTA.json «$name» se dio por lista"
+ }
+ # `ready` ha de ser el booleano: «true», 1, null, una lista, un objeto o una clave repetida no son una respuesta (todavia no).
+ foreach($text in '{"ready":"true"}','{"ready":1}','{"ready":"yes"}','{"ready":null}','{"ready":[true]}','{"ready":{"a":true}}','{"ready":true,"ready":false}','{"ready":false,"ready":true}','{"ready":"True"}','{"ready":2}'){
+  Set-Content-Bytes $readyFile $text
+  Require ($null -eq (Read-TandaSamplerReady $handle)) "CAPTURA-LISTA.json $text se dio por una respuesta valida"
  }
  Set-Content-Bytes $readyFile '{"ready":false}'
  $r=Read-TandaSamplerReady $handle;Require ($null -ne $r -and $r['ready'] -ne $true) 'ready:false debe leerse como no listo (y no como «todavia no»)'

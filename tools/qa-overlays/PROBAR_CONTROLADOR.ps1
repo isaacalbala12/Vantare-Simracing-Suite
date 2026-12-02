@@ -217,6 +217,10 @@ foreach($runtime in @((Join-Path $PSHOME 'pwsh.exe'),(Join-Path $env:SystemRoot 
  $publishOut=& $runtime -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'PROBAR_PUBLICACION.ps1') 2>&1
  Require ($LASTEXITCODE -eq 0 -and ($publishOut|Select-Object -Last 1) -like 'PASS*') "La publicación dejó ver un fichero final incompleto ($(Split-Path $runtime -Leaf)): $($publishOut -join ' ')"
 }
+# Lo que el trabajador lee de lo publicado (sampler-result.json, CAPTURA-LISTA.json): vacío, parcial, ilegible, sin campo, code/ready de otro tipo o
+# claves repetidas es «todavía no» y, pasado el plazo, FALLO; nunca éxito por defecto.
+$readersOut=& (Join-Path $PSHOME 'pwsh.exe') -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'PROBAR_LECTORES_PUBLICADOS.ps1') 2>&1
+Require ($LASTEXITCODE -eq 0 -and ($readersOut|Select-Object -Last 1) -like 'PASS*') "Los lectores del trabajador aceptaron un fichero publicado vacío, parcial o malformado: $($readersOut -join ' ')"
 $oplockFile=Join-Path $work 'con-oplock.json';[IO.File]::WriteAllText($oplockFile,'{"id":"x"}')
 $state=0
 Require (([TandaIo]::ReadSmall($work,[string[]]@(),'con-oplock.json',256,1000,[ref]$state)) -ceq '{"id":"x"}' -and $state -eq 1) 'ReadSmall no lee un fichero libre'

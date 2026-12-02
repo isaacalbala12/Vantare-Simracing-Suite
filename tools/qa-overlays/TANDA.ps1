@@ -625,7 +625,7 @@ function Invoke-TandaMeasurement([string]$Root,[string]$Output,$Case,[hashtable]
     if((Test-TandaSamplerFinished $sampler) -or [DateTime]::UtcNow -ge $deadline){throw 'Sampler/ETW no está listo; no arrancar replay ni host'}
     Start-Sleep -Milliseconds 50
    }
-   if($readyData['ready'] -ne $true){throw 'Sampler no confirmó ETW listo'}
+   if($readyData['ready'] -isnot [bool] -or -not $readyData['ready']){throw 'Sampler no confirmó ETW listo'}
   }
   $argsCore=if($Case.state -eq 'replay'){
    $replay=Join-Path $Root 'inputs/lmu47-high-rate-60s.tar.gz'
@@ -654,11 +654,12 @@ function Invoke-TandaMeasurement([string]$Root,[string]$Output,$Case,[hashtable]
   if($Case.state -eq 'waiting'){
    $sampler=Start-TandaSampler $Root $round $Case
    $deadline=[DateTime]::UtcNow.AddSeconds(20)
-   while($null -eq (Read-TandaSamplerReady $sampler)){
+   while($null -eq ($waitingReady=Read-TandaSamplerReady $sampler)){
     Assert-TandaUnattended
     if((Test-TandaSamplerFinished $sampler) -or [DateTime]::UtcNow -ge $deadline){throw 'Sampler Waiting no está listo'}
     Start-Sleep -Milliseconds 50
    }
+   if($waitingReady['ready'] -isnot [bool] -or -not $waitingReady['ready']){throw 'Sampler Waiting no confirmó ETW listo'}
   }
   $rootData=@{};foreach($key in $identity.Keys){$rootData[$key]=$identity[$key]};$rootData.start_qpc=$hostStartQpc
   Write-TandaJson $rootData ($rootInfo+'.tmp')

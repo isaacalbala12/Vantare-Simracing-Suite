@@ -169,6 +169,8 @@ function Read-TandaPublished([string]$Path,[string]$Field){
   if(-not (Test-Path -LiteralPath $Path -PathType Leaf)){return $null}
   $text=[IO.File]::ReadAllText($Path)
   if(-not $text.Trim()){return $null}
+  # Clave repetida: ambigua (segun el analizador gana la primera o la ultima) -> nunca se acepta.
+  if(([regex]::Matches($text,'"'+[regex]::Escape($Field)+'"\s*:')).Count -gt 1){return $null}
   $value=$text|ConvertFrom-Json -AsHashtable -NoEnumerate
   if($value -isnot [Collections.IDictionary] -or -not $value.Contains($Field)){return $null}
   $value
@@ -177,7 +179,9 @@ function Read-TandaPublished([string]$Path,[string]$Field){
 function Get-TandaSamplerResult($Handle){
  $result=Read-TandaPublished (Join-Path $Handle.out 'sampler-result.json') 'code'
  if($null -eq $result){return $null}
- if($result['code'] -isnot [int] -and $result['code'] -isnot [long]){return $null}
+ $code=$result['code']
+ if($code -isnot [int] -and $code -isnot [long]){return $null}
+ if($code -lt [int]::MinValue -or $code -gt [int]::MaxValue){return $null}   # fuera de rango: nunca se trunca ni se desborda
  $result
 }
 function Test-TandaSamplerFinished($Handle){
@@ -190,7 +194,11 @@ function Get-TandaSamplerExitCode($Handle){
 }
 # CAPTURA-LISTA.json: $null mientras no este completa y legible.
 function Read-TandaSamplerReady($Handle){
- Read-TandaPublished (Join-Path $Handle.out 'muestreo/CAPTURA-LISTA.json') 'ready'
+ $result=Read-TandaPublished (Join-Path $Handle.out 'muestreo/CAPTURA-LISTA.json') 'ready'
+ if($null -eq $result){return $null}
+ # `ready` ha de ser el booleano true/false: «true», 1, null o una lista no son una respuesta (todavia no); el que llama exige true.
+ if($result['ready'] -isnot [bool]){return $null}
+ $result
 }
 function Close-TandaSampler($Handle,[int]$Seconds=120){
  if(-not $Handle -or $Handle.closed){return}

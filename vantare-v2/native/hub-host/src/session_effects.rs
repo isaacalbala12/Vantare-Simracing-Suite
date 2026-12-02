@@ -71,8 +71,15 @@ pub(super) fn close_code(reason: CloseReason, source_connected: bool) -> u8 {
 }
 /// A close that only drops the Hub keeps that result even if the UI or its pipe
 /// fail meanwhile: a failure would make the supervisor reopen the Hub (#2934).
-pub(super) fn conclude(exit_code: u8, ended: io::Result<()>) -> io::Result<u8> {
-    if exit_code == DETACH {
+/// A plain exit stays a plain exit when the supervisor already let go of the
+/// control stdin (the session is stopping) and Electron broke the pipe meanwhile:
+/// the error would only leave a line in the log (#2946).
+pub(super) fn conclude(
+    exit_code: u8,
+    ended: io::Result<()>,
+    owner_released: bool,
+) -> io::Result<u8> {
+    if exit_code == DETACH || (exit_code == 0 && owner_released) {
         return Ok(exit_code);
     }
     ended.map(|()| exit_code)

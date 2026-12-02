@@ -56,7 +56,7 @@ pub struct Core {
 }
 impl Core {
     pub fn start(photo: &str, directory: &Path) -> io::Result<Self> {
-        let core_image = directory.join("vantare-core.exe");
+        let core_image = directory.join(crate::analysis::status::CORE_IMAGE);
         let image = core_image.clone();
         let photos = Subscriber::connect_requested(photo, Demand::default(), move |peer| {
             peer.is_image(&image)

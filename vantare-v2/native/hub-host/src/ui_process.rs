@@ -463,7 +463,8 @@ fn serve_ui(
         }
         Ok(())
     });
-    session_effects::conclude(exit_code, ended)
+    let owner_released = args.controlled && control_closed();
+    session_effects::conclude(exit_code, ended, owner_released)
 }
 #[cfg(test)]
 mod tests {

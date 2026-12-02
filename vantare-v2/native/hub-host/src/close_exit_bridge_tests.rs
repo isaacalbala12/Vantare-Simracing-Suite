@@ -320,6 +320,30 @@ fn a_ui_gone_before_its_answer_is_read_still_gets_the_code_of_the_close() {
     }
 }
 
+/// A UI that crashes while the supervisor is stopping the session leaves no error
+/// in the log: the loop exits with a plain 0. Without the supervisor letting go of
+/// the control stdin (or without being controlled) the failure stays (#2946).
+#[test]
+fn a_crashed_ui_is_a_plain_exit_only_when_the_supervisor_has_let_go() {
+    for (controlled, released, expected) in [
+        (true, true, Some(0)),
+        (true, false, None),
+        (false, true, None),
+    ] {
+        let mut ui = Ui::admitted("close-crash");
+        ui.args.controlled = controlled;
+        ui.close(CloseReason::Window, Instant::now())
+            .expect("close request");
+        assert!(!ui.left());
+        let case = format!("{controlled} {released}");
+        match (ui.serve_with(|| released), expected) {
+            (Ok(code), Some(expected)) => assert_eq!(code, expected, "{case}"),
+            (Err(error), None) => assert_eq!(error.kind(), io::ErrorKind::BrokenPipe, "{case}"),
+            (result, _) => panic!("{case}: {result:?}"),
+        }
+    }
+}
+
 /// The loop itself sees the race start and cannot tell the UI: it still detaches.
 #[test]
 fn a_race_that_starts_with_the_pipe_already_broken_still_exits_eleven() {

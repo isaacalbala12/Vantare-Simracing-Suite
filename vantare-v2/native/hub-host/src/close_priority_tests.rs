@@ -127,11 +127,23 @@ fn only_a_detach_is_dropped_for_an_owner_that_let_go() {
 #[test]
 fn only_a_detaching_close_outlives_a_failed_ending() {
     let failed = || Err(io::Error::from(io::ErrorKind::BrokenPipe));
-    assert_eq!(session_effects::conclude(11, failed()).unwrap(), 11);
+    assert_eq!(session_effects::conclude(11, failed(), false).unwrap(), 11);
     for code in [0, 10] {
-        assert!(session_effects::conclude(code, failed()).is_err());
-        assert_eq!(session_effects::conclude(code, Ok(())).unwrap(), code);
+        assert!(session_effects::conclude(code, failed(), false).is_err());
+        assert_eq!(
+            session_effects::conclude(code, Ok(()), false).unwrap(),
+            code
+        );
     }
+}
+
+#[test]
+fn a_broken_pipe_while_the_supervisor_is_stopping_the_session_still_exits_with_zero() {
+    let failed = || Err(io::Error::from(io::ErrorKind::BrokenPipe));
+    // Stdin released: the session is stopping, so a plain exit stays plain.
+    assert_eq!(session_effects::conclude(0, failed(), true).unwrap(), 0);
+    // Any other code keeps its failure even then: only a plain exit is excused.
+    assert!(session_effects::conclude(10, failed(), true).is_err());
 }
 
 #[test]

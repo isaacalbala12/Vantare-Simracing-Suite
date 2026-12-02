@@ -3,7 +3,7 @@ use crate::{
     capture::{self, Failure},
     recording_notice::{Notices, event_of},
     recording_notice_painter::{Painter, position},
-    scene::Viewport,
+    scene::{Placement, Viewport},
 };
 use rune::{Env, Runtime, el};
 use std::{
@@ -45,7 +45,7 @@ fn execute(args: &[OsString]) -> Result<(), Failure> {
     };
     let pixels = capture::dimensions(size, 1.0)?;
     let output = PathBuf::from(output);
-    if output.extension().is_none_or(|value| value != "png") {
+    if !is_png(&output) {
         return Err(Failure::input("salida .png requerida"));
     }
     capture::check_output(&output)?;
@@ -54,16 +54,32 @@ fn execute(args: &[OsString]) -> Result<(), Failure> {
     capture::publish_png(&output, pixels, &image)
 }
 
+/// La extensión no distingue mayúsculas: `.PNG` y `.Png` valen.
+fn is_png(path: &std::path::Path) -> bool {
+    path.extension()
+        .is_some_and(|value| value.eq_ignore_ascii_case("png"))
+}
+
 fn prepare(
     state: RecordingEventState,
     size: Size,
     start: Instant,
 ) -> Result<Runtime<Painter>, Failure> {
+    prepare_with(state, size, start, &[])
+}
+
+/// `obstacles`: widgets (Banderas, Avisos de sesión) que empujan el aviso.
+fn prepare_with(
+    state: RecordingEventState,
+    size: Size,
+    start: Instant,
+    obstacles: &[Placement],
+) -> Result<Runtime<Painter>, Failure> {
     let viewport = Viewport {
         origin: (0.0, 0.0),
         size,
     };
-    let at = position(viewport, std::iter::empty())
+    let at = position(viewport, obstacles.iter().copied())
         .ok_or_else(|| Failure::input("el aviso no cabe en el lienzo"))?;
     let mut snapshot = vantare_ipc::source::fixed();
     snapshot.state.driving_situation = DrivingSituation::OnTrack;
@@ -76,6 +92,8 @@ fn prepare(
     notices.observe(event_of(&photo), &photo.snapshot, start);
     let now = start + Duration::from_millis(150);
     let mut painter = Painter::default();
+    // El fundido de entrada cuenta desde la primera pintura: se empieza en `start`.
+    painter.update(notices.visible(start), false, start, || Some(at));
     painter.update(notices.visible(now), false, now, || Some(at));
     let fonts = rune::text::TextSystem::new(crate::vantare::FONTS, ("Inter", "Inter"));
     let _families = rune::text::with_families("Inter", "Inter");
@@ -163,6 +181,52 @@ mod tests {
     }
 
     #[test]
+    fn cpu_capture_with_small_scale_moves_below_stacked_obstacles() {
+        let size = Size {
+            width: 320.0,
+            height: 240.0,
+        };
+        let scale = 320.0 / 440.0;
+        let obstacle = |y, height| Placement {
+            x: 0.0,
+            y,
+            size: Size {
+                width: 320.0,
+                height,
+            },
+            opacity: 1.0,
+        };
+        let obstacles = [obstacle(0.0, 100.0), obstacle(108.0, 40.0)];
+        let runtime = prepare_with(
+            RecordingEventState::Stopped,
+            size,
+            Instant::now(),
+            &obstacles,
+        )
+        .unwrap();
+        let ([x, y, width, height], _) = runtime.presented("recording-notice").unwrap();
+        let close = |got: f32, expected: f32| {
+            assert!((got - expected).abs() < 0.01, "{got} en vez de {expected}");
+        };
+        close(width, 440.0 * scale);
+        close(height, 76.0 * scale);
+        close(x, 0.0);
+        // Debajo de la última pila de obstáculos más el hueco de 8 px.
+        close(y, 148.0 + 8.0);
+        assert!(y + height <= size.height);
+    }
+
+    #[test]
+    fn output_extension_png_ignores_case_and_rejects_others() {
+        for ok in ["a.png", "a.PNG", "a.Png"] {
+            assert!(is_png(std::path::Path::new(ok)), "{ok}");
+        }
+        for bad in ["a.jpg", "a.png.txt", "a", "a.pn", ".png"] {
+            assert!(!is_png(std::path::Path::new(bad)), "{bad}");
+        }
+    }
+
+    #[test]
     fn cpu_capture_scales_panel_and_text_to_fit_narrow_or_short_monitors() {
         for (size, scale) in [
             (
@@ -187,7 +251,9 @@ mod tests {
             };
             close(width, 440.0 * scale);
             close(height, 76.0 * scale);
-            close(x + width * 0.5, size.width * 0.5);
+            // x se redondea a píxel entero: el centro cae a medio píxel como mucho.
+            assert!((x + width * 0.5 - size.width * 0.5).abs() <= 0.5);
+            assert_eq!(x, x.round());
             close(y, (size.height * 0.13).round().min(size.height - height));
             let elements = runtime.elements();
             for part in ["label", "title", "detail"] {
@@ -199,6 +265,170 @@ mod tests {
                 close(text.scale, scale);
                 assert!(text.rect[0] + text.rect[2] <= size.width);
             }
+        }
+    }
+
+    /// Volcado de PNG con el render CPU (sin ventana ni GPU) para comparar
+    /// antes/después a mano. Uso: VANTARE_DUMP_DIR=<carpeta> cargo test --lib
+    /// dump_notice_pngs -- --ignored
+    #[test]
+    #[ignore = "genera PNG a mano; necesita VANTARE_DUMP_DIR"]
+    #[allow(clippy::type_complexity)]
+    fn dump_notice_pngs() {
+        use RecordingEventState::{Degraded, Stopped};
+        let Some(dir) = std::env::var_os("VANTARE_DUMP_DIR") else {
+            return;
+        };
+        let dir = PathBuf::from(dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let obstacle = |y, height| Placement {
+            x: 0.0,
+            y,
+            size: Size {
+                width: 320.0,
+                height,
+            },
+            opacity: 1.0,
+        };
+        let stacked = vec![obstacle(0.0, 100.0), obstacle(108.0, 40.0)];
+        // (nombre, ancho, alto, obstáculos, pasos (ms, aviso que llega), foto en ms)
+        type Step = (u64, Option<RecordingEventState>);
+        let cases: Vec<(&str, f32, f32, Vec<Placement>, Vec<Step>, u64)> = vec![
+            (
+                "a-1920x1080-t75",
+                1920.0,
+                1080.0,
+                vec![],
+                vec![(0, Some(Degraded)), (75, None)],
+                75,
+            ),
+            (
+                "a-1920x1080-t150",
+                1920.0,
+                1080.0,
+                vec![],
+                vec![(0, Some(Degraded)), (150, None)],
+                150,
+            ),
+            (
+                "b-1920x1080-t150",
+                1920.0,
+                1080.0,
+                vec![],
+                vec![(0, Some(Stopped)), (150, None)],
+                150,
+            ),
+            (
+                "b-320x240-obstaculos-t150",
+                320.0,
+                240.0,
+                stacked.clone(),
+                vec![(0, Some(Stopped)), (150, None)],
+                150,
+            ),
+            (
+                "a-320x240-obstaculos-t150",
+                320.0,
+                240.0,
+                stacked,
+                vec![(0, Some(Degraded)), (150, None)],
+                150,
+            ),
+            (
+                "b-1921x1080-t150",
+                1921.0,
+                1080.0,
+                vec![],
+                vec![(0, Some(Stopped)), (150, None)],
+                150,
+            ),
+            (
+                "b-801x60-t150",
+                801.0,
+                60.0,
+                vec![],
+                vec![(0, Some(Stopped)), (150, None)],
+                150,
+            ),
+            (
+                "ab-1920x1080-t2075",
+                1920.0,
+                1080.0,
+                vec![],
+                vec![
+                    (0, Some(Degraded)),
+                    (150, None),
+                    (2000, Some(Stopped)),
+                    (2075, None),
+                ],
+                2075,
+            ),
+        ];
+        let mut cpu = CpuPainter::new(1);
+        for (name, w, h, obstacles, steps, _shot) in cases {
+            let size = Size {
+                width: w,
+                height: h,
+            };
+            let (width, height) = (w as u32, h as u32);
+            let viewport = Viewport {
+                origin: (0.0, 0.0),
+                size,
+            };
+            let start = Instant::now();
+            let mut notices = Notices::new(true);
+            let mut painter = Painter::default();
+            let recording = 1;
+            for (ms, arrives) in steps {
+                let now = start + Duration::from_millis(ms);
+                if let Some(state) = arrives {
+                    let mut snapshot = vantare_ipc::source::fixed();
+                    snapshot.state.driving_situation = DrivingSituation::OnTrack;
+                    let mut photo = Photo::full(Arc::new(snapshot));
+                    photo.recording = Some(RecordingEvent {
+                        state,
+                        started_at_ms: recording,
+                    });
+                    notices.observe(event_of(&photo), &photo.snapshot, now);
+                }
+                painter.update(notices.visible(now), false, now, || {
+                    position(viewport, obstacles.iter().copied())
+                });
+            }
+            let fonts = rune::text::TextSystem::new(crate::vantare::FONTS, ("Inter", "Inter"));
+            let _families = rune::text::with_families("Inter", "Inter");
+            let mut runtime = Runtime::with_text(
+                painter,
+                |painter, _| {
+                    el().w_full()
+                        .h_full()
+                        .child(painter.view().expect("aviso visible"))
+                },
+                (w, h),
+                Env::new(true, 1.0),
+                fonts,
+            );
+            runtime.transparent = true;
+            runtime.set_srgb_blend(true);
+            runtime.settle_all();
+            runtime.frame(0.0);
+            cpu.fill_masks(&mut runtime.text.atlas);
+            let scene = Scene::new(
+                &runtime.instances,
+                &runtime.text.atlas,
+                &runtime.images,
+                (width, height),
+                runtime.clear_color(),
+            )
+            .srgb_blend(runtime.srgb_blend());
+            let mut pixels = vec![0; (width * height * 4) as usize];
+            cpu.paint(&scene, &mut Target::new(&mut pixels, width, height))
+                .unwrap();
+            for px in pixels.as_chunks_mut::<4>().0 {
+                px.swap(0, 2);
+            }
+            rune::render::write_png(&dir.join(format!("{name}.png")), width, height, &pixels)
+                .unwrap();
         }
     }
 }

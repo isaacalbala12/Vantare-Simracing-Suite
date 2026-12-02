@@ -53,7 +53,7 @@ async function mount() {
             <AccountProvider>
               <ReportsProvider>
                 {children}
-                <TriageEditor />
+                <TriageEditor onCompose={() => {}} />
               </ReportsProvider>
             </AccountProvider>
           </ToastProvider>

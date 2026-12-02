@@ -52,7 +52,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   window.history.replaceState(null, "", "/");
 });
-async function mount(scene: string, view: ReportsView) {
+async function mount(scene: string, view?: ReportsView) {
   window.history.replaceState(null, "", `/?escena=${scene}`);
   render(
     <QueryClientProvider client={cache}>
@@ -94,17 +94,29 @@ function expectNoSending() {
 it("ships with report sending switched off", () => {
   expect(reportSendingAvailable).toBe(false);
 });
-it("offers no sending in the simple report and keeps the local notes", async () => {
-  await mount("testing-reports", "local");
-  expectNoSending();
-  expect(screen.getByRole("textbox", { name: text.localBody })).toBeTruthy();
-  expect(screen.queryByText(text.localHelp)).toBeNull();
-});
-it("offers no sending in the tester review", async () => {
-  await mount("testing-tester-reports", "local");
-  expectNoSending();
-  expect(screen.getByRole("textbox", { name: triage.localBody })).toBeTruthy();
-  expect(screen.queryByText(triage.help)).toBeNull();
+it.each([
+  ["simple report", "testing-reports"],
+  ["tester review", "testing-tester-reports"],
+])(
+  "replaces the unsaved notes of the %s with the draft that is kept",
+  async (_name, scene) => {
+    await mount(scene);
+    expectNoSending();
+    expect(screen.queryAllByRole("textbox")).toEqual([]);
+    expect(screen.queryByText(text.localHelp)).toBeNull();
+    expect(screen.queryByText(triage.help)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: text.writeDraft }));
+    expect(
+      screen.getByRole("textbox", { name: reportText.action }),
+    ).toBeTruthy();
+    expect(screen.getByText(reportText.notesLocal)).toBeTruthy();
+  },
+);
+it("goes from my reports to the saved draft", async () => {
+  await mount("testing-reports");
+  fireEvent.click(screen.getByRole("button", { name: text.myReports }));
+  fireEvent.click(screen.getByRole("button", { name: text.newReport }));
+  expect(screen.getByRole("textbox", { name: reportText.action })).toBeTruthy();
 });
 it("keeps the local draft in the composer without preview or send requests", async () => {
   await mount("testing-tester-reports", "compose");

@@ -60,7 +60,10 @@ async function mount(scene: string) {
             <AccountProvider>
               <ReportsProvider>
                 {children}
-                <TestingCommunity onDiagnostic={() => {}} />
+                <TestingCommunity
+                  onDiagnostic={() => {}}
+                  onCompose={() => {}}
+                />
               </ReportsProvider>
             </AccountProvider>
           </ToastProvider>

@@ -1,12 +1,15 @@
 import { TriageEditorView } from "../../ui/TriageEditorView";
 import { useReports } from "./ReportsState";
 import { reportSendingAvailable } from "./report-sending";
-export function TriageEditor() {
+import { SendingUnavailable } from "./SendingUnavailable";
+
+export function TriageEditor({ onCompose }: { onCompose: () => void }) {
   const state = useReports(),
     triage = state.triage;
+  if (!reportSendingAvailable)
+    return <SendingUnavailable onCompose={onCompose} />;
   return (
     <TriageEditorView
-      sendingAvailable={reportSendingAvailable}
       title={triage.title}
       body={triage.body}
       items={triage.items}

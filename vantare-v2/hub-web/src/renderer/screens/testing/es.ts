@@ -87,6 +87,7 @@ export const testingText = {
   sendingUnavailable: "El envío de informes todavía no está disponible",
   sendingUnavailableHelp:
     "El servicio que los recibe aún no está activo. Puedes exportar un archivo en «Diagnóstico local» o copiar un informe en Ajustes → Diagnóstico.",
+  writeDraft: "Escribir un borrador",
   states: {
     received: "Recibido",
     reviewing: "En revisión",

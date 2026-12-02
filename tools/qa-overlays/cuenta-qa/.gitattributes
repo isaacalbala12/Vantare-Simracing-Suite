@@ -1,3 +1,5 @@
-# Los scripts se firman por SHA-256: nunca convertir finales de linea al extraer.
-*.ps1 text eol=lf
+# Los dos scripts se identifican por SHA-256: git no debe tocar sus finales de linea (crear usa CRLF, quitar LF).
+crear-cuenta-qa.ps1 -text
+quitar-cuenta-qa.ps1 -text
 *.md text eol=lf
+PROBAR_CUENTA_QA.ps1 text eol=lf

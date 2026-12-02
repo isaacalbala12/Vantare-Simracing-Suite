@@ -1224,13 +1224,13 @@ pub fn uninstall(
     // anterior a las actualizaciones posteriores (#2893): ese se rehace. Uno
     // ilegible o de otro canal se conserva tal cual.
     let retained = root.join("retained-data.json");
-    let stale = installation::read_retained(&root)
+    let outdated = installation::read_retained(&root)
         .ok()
         .flatten()
         .is_some_and(|saved| {
             saved.channel() == state.channel && saved.generation != state.active.generation
         });
-    if stale || !retained.try_exists()? {
+    if outdated || !retained.try_exists()? {
         let version = owned
             .iter()
             .find(|(id, _, _)| id == &state.active.generation)

@@ -103,9 +103,10 @@ pub(super) fn read(store: &Store) -> Result<Option<Saved>> {
         [],
         |row| row.get(0),
     )?;
-    let Some(state) = text.as_deref().and_then(Saved::decode) else {
+    let Some(text) = text else {
         return Ok(None);
     };
+    let state = Saved::decode(&text).ok_or("estado de vueltas ilegible o incompatible")?;
     if state.through != store.watermark
         || state.lost > state.through
         || state.total > state.through - state.lost

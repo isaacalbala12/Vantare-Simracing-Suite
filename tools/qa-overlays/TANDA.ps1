@@ -290,10 +290,45 @@ function Invoke-TandaProcess([string]$Image,[string[]]$Arguments,[string]$Log,[i
 # scp con PLAZO total (un PC o un fichero colgado no deja la tanda esperando para siempre). Devuelve el codigo de salida (124 = plazo).
 # Bajo StrictMode una variable de script nunca asignada FALLA al leerla (el aborto del 2-dic en la cita): se inicializa aqui y se resuelve en el primer uso.
 $script:TandaScpExe=$null
-function Invoke-TandaScp([string[]]$Arguments,[int]$Seconds=600){
+# ===== Pasos remotos con rastro (ISA-2365) =====
+# Cada llamada remota (SSH/scp) escribe ANTES de lanzarse «PASO <nombre> <utc>» y al terminar «PASO_FIN <nombre> <utc> <ms> <ok|error|timeout>» en la
+# consola del servidor (TANDA-CADENA.log) y en <destino>.pasos.log; aborto.json recoge el ultimo paso y la lista. El nombre lo fija este script
+# (letras minusculas, digitos y guion bajo): nunca se interpola un dato del trabajador.
+$script:TandaPasoLog=$null
+$script:TandaPasos=[Collections.Generic.List[string]]::new()
+$script:TandaUltimoPaso=$null
+function Write-TandaPasoLine([string]$Line){
+ $script:TandaPasos.Add($Line)
+ if($script:TandaPasos.Count -gt 400){$script:TandaPasos.RemoveAt(0)}
+ Write-Host $Line
+ if($script:TandaPasoLog){try{[IO.File]::AppendAllText($script:TandaPasoLog,$Line+"`n")}catch{}}
+}
+function Start-TandaPaso([string]$Nombre){
+ if($Nombre -cnotmatch '\A[a-z][a-z0-9_]{1,40}\z'){throw 'PASO: nombre fuera de contrato'}
+ $now=[DateTime]::UtcNow
+ $script:TandaUltimoPaso=@{nombre=$Nombre;inicio_utc=$now.ToString('yyyy-MM-ddTHH:mm:ss.fffZ');fin_utc=$null;ms=$null;estado='en_curso';reloj=[Diagnostics.Stopwatch]::StartNew()}
+ Write-TandaPasoLine "PASO $Nombre $($script:TandaUltimoPaso.inicio_utc)"
+}
+function Complete-TandaPaso([string]$Estado){
+ $paso=$script:TandaUltimoPaso
+ if($null -eq $paso -or $paso.estado -cne 'en_curso'){return}
+ $paso.ms=[long]$paso.reloj.ElapsedMilliseconds
+ $paso.fin_utc=[DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ss.fffZ')
+ $paso.estado=$Estado
+ Write-TandaPasoLine "PASO_FIN $($paso.nombre) $($paso.fin_utc) $($paso.ms) $Estado"
+}
+# Resumen serializable del ultimo paso (sin el cronometro): «en_curso» si no llego a terminar.
+function Get-TandaPasoResumen {
+ $paso=$script:TandaUltimoPaso
+ if($null -eq $paso){return $null}
+ [ordered]@{nombre=$paso.nombre;inicio_utc=$paso.inicio_utc;fin_utc=$paso.fin_utc;ms=$paso.ms;estado=$paso.estado}
+}
+function Invoke-TandaScp([string[]]$Arguments,[int]$Seconds=600,[string]$Paso='scp'){
  if(-not $script:TandaScpExe){$script:TandaScpExe=(Get-Command scp -CommandType Application|Select-Object -First 1).Source}
+ Start-TandaPaso $Paso
  try{$result=Invoke-TandaProcess $script:TandaScpExe (@('-q','-o','BatchMode=yes','-o','ConnectTimeout=15','-o','StrictHostKeyChecking=yes')+$Arguments) '' $Seconds -NoLog}
- catch{if($_.Exception.Message -like 'Timeout:*'){return 124};throw}
+ catch{if($_.Exception.Message -like 'Timeout:*'){Complete-TandaPaso 'timeout';return 124};Complete-TandaPaso 'error';throw}
+ Complete-TandaPaso $(if($result.code){'error'}else{'ok'})
  [int]$result.code
 }
 # Ruta del exe del overlay con SEPARADORES \ (nunca «bin/x.exe» mezclado): la comprueba despues MUESTREAR/TandaFs, que rechaza «/» en un
@@ -450,6 +485,9 @@ function Invoke-TandaDryRun([string]$Root,[string]$Output){
  # Las rutas que solo corren en la cita (scp, SSH, limpieza, aborto, sampler) bajo StrictMode y con scp/ssh falsos.
  $strictTests=Invoke-TandaProcess (Get-Process -Id $PID).Path @('-NoProfile','-File',(Join-Path $Root 'tools/qa-overlays/PROBAR_ESTRICTO.ps1')) (Join-Path $Output 'estricto-falso') (Get-TandaTestTimeout 90)
  if($strictTests.code -ne 0){throw 'Regresiones de las rutas de la cita bajo StrictMode fallaron'}
+ # Pasos remotos con rastro y plazos por paso: un ssh falso colgado en un paso concreto aborta nombrandolo.
+ $stepTests=Invoke-TandaProcess (Get-Process -Id $PID).Path @('-NoProfile','-File',(Join-Path $Root 'tools/qa-overlays/PROBAR_PASOS.ps1')) (Join-Path $Output 'pasos-falso') (Get-TandaTestTimeout 90)
+ if($stepTests.code -ne 0){throw 'Regresiones de los pasos remotos con rastro fallaron'}
  $controllerTests=Invoke-TandaProcess (Get-Process -Id $PID).Path @('-NoProfile','-File',(Join-Path $Root 'tools/qa-overlays/PROBAR_CONTROLADOR.ps1')) (Join-Path $Output 'controlador-falso') (Get-TandaTestTimeout 420)
  if($controllerTests.code -ne 0){throw 'Regresiones del controlador elevado del sampler fallaron'}
  $layoutTests=Invoke-TandaProcess (Get-Process -Id $PID).Path @('-NoProfile','-File',(Join-Path $Root 'tools/qa-overlays/PROBAR_DISPOSICION.ps1')) (Join-Path $Output 'disposicion-falsa') (Get-TandaTestTimeout 240)
@@ -913,36 +951,41 @@ function Invoke-TandaWorker([string]$Root,[string]$Output,[hashtable]$License){
 # pwsh de PATH. stderr aparte, en texto, y su comienzo (el motivo) entra saneado en el error.
 $script:TandaSshExe=$null
 $script:TandaSshPrefix=@()
-function Invoke-TandaSsh([string]$Target,[string]$Code,[int]$Seconds=300){
+function Invoke-TandaSsh([string]$Target,[string]$Code,[int]$Seconds=300,[string]$Paso='ssh'){
  if(-not $script:TandaSshExe){$script:TandaSshExe=(Get-Command ssh -CommandType Application|Select-Object -First 1).Source}
- $payload=New-TandaSshPayload $Code
- $command=New-TandaElevatedCommand (Get-TandaPayloadSha256 $payload)
- $arguments=@($script:TandaSshPrefix)+@(Get-TandaControllerSshArguments $Target $command)
- try{$result=Invoke-TandaProcess $script:TandaSshExe $arguments '' $Seconds -InputText $payload -NoLog}
- catch{if($_.Exception.Message -like 'Timeout:*'){throw 'SSH falló; nunca apagar sin evidencia verificada: tiempo agotado'};throw}
+ Start-TandaPaso $Paso
+ try{
+  $payload=New-TandaSshPayload $Code
+  $command=New-TandaElevatedCommand (Get-TandaPayloadSha256 $payload)
+  $arguments=@($script:TandaSshPrefix)+@(Get-TandaControllerSshArguments $Target $command)
+  try{$result=Invoke-TandaProcess $script:TandaSshExe $arguments '' $Seconds -InputText $payload -NoLog}
+  catch{if($_.Exception.Message -like 'Timeout:*'){Complete-TandaPaso 'timeout';throw "SSH falló; nunca apagar sin evidencia verificada: el paso '$Paso' no respondió en $Seconds s: tiempo agotado"};throw}
+ }catch{Complete-TandaPaso 'error';throw}
  if($result.code){
+  Complete-TandaPaso 'error'
   $detail=@($result.stderr -split "`r?`n"|Where-Object {$_ -and $_ -notmatch 'post-quantum|store now, decrypt later|openssh\.com/pq'}) -join ' '
   if($result.stdout -match 'CONTROLADOR_ERROR'){$detail=(@($result.stdout -split "`r?`n"|Where-Object {$_ -match 'CONTROLADOR_ERROR'}) -join ' ')+' '+$detail}
   if($detail.Length -gt 800){$detail=$detail.Substring(0,800)}
   $suffix=if($detail){': '+(Protect-TandaDiagnosticText $detail)}else{''}
   throw ('SSH falló; nunca apagar sin evidencia verificada'+$suffix)
  }
+ Complete-TandaPaso 'ok'
  $result.stdout.TrimEnd("`r","`n").Replace("`r`n","`n")
 }
 function New-TandaRemoteMeasurement([string]$Root,[string]$Remote,$Measurement){
  $cli="$Remote/kit/bin/vantare-qa-license.exe"
  $qa=$Measurement.license
- $fingerprint=(Invoke-TandaSsh $Pc ('$ErrorActionPreference="Stop";if((Get-FileHash -LiteralPath "{0}" -Algorithm SHA256).Hash -ine "{1}"){{throw "QA_SIGN_CLI_UNVERIFIED"}}; & "{0}" fingerprint; if($LASTEXITCODE){{exit $LASTEXITCODE}}' -f $cli,$qa.cli_sha256)).Trim()
+ $fingerprint=(Invoke-TandaSsh $Pc ('$ErrorActionPreference="Stop";if((Get-FileHash -LiteralPath "{0}" -Algorithm SHA256).Hash -ine "{1}"){{throw "QA_SIGN_CLI_UNVERIFIED"}}; & "{0}" fingerprint; if($LASTEXITCODE){{exit $LASTEXITCODE}}' -f $cli,$qa.cli_sha256) 120 'huella_cli').Trim()
  if($fingerprint -cnotmatch '\A[0-9a-f]{64}\z'){throw 'QA_FINGERPRINT_INVALID'}
  $session="$Remote/measurement-qa"
  Assert-TandaApprovedRegistry $Measurement.registry $qa.key_id
  $credential=New-TandaSignedCredential (Join-Path $Root 'bin/vantare-qa-license.exe') $fingerprint $qa.key_id $qa.cli_sha256
  try{
-  $null=Invoke-TandaSsh $Pc ('$ErrorActionPreference="Stop"; if(@(Get-ChildItem -LiteralPath "{0}" -Force).Count){{throw "QA_SESSION: measurement-qa no esta vacia"}}; [IO.File]::WriteAllText("{0}/registry.txt","{1}")' -f $session,$Measurement.registry)
-  if(Invoke-TandaScp @($credential,"$($Pc):$session/credential.json") 120){throw 'QA_TRANSFER_FAILED: copia de credencial'}
-  if(Invoke-TandaScp @($CorpusQA,"$($Pc):$session/corpus.tar.gz") 900){throw 'QA_TRANSFER_FAILED: copia de corpus'}
+  $null=Invoke-TandaSsh $Pc ('$ErrorActionPreference="Stop"; if(@(Get-ChildItem -LiteralPath "{0}" -Force).Count){{throw "QA_SESSION: measurement-qa no esta vacia"}}; [IO.File]::WriteAllText("{0}/registry.txt","{1}")' -f $session,$Measurement.registry) 120 'sesion_qa_vacia'
+  if(Invoke-TandaScp @($credential,"$($Pc):$session/credential.json") 120 'copia_credencial'){throw 'QA_TRANSFER_FAILED: copia de credencial'}
+  if(Invoke-TandaScp @($CorpusQA,"$($Pc):$session/corpus.tar.gz") 900 'copia_corpus'){throw 'QA_TRANSFER_FAILED: copia de corpus'}
   # measurement-qa es solo de administradores: lo copiado queda a nombre de Administradores y el trabajador solo lo lee.
-  $null=Invoke-TandaSsh $Pc (New-TandaSealKitCode $Remote 'measurement-qa')
+  $null=Invoke-TandaSsh $Pc (New-TandaSealKitCode $Remote 'measurement-qa') 600 'sellado_medicion'
  }finally{Remove-Item -LiteralPath $credential -ErrorAction Stop}
  $session
 }
@@ -1052,25 +1095,38 @@ if(@(Get-ChildItem -LiteralPath '{3}\measurement-qa' -Force).Count){{throw 'QA_P
 $pin=$null
 try{{$pin=[TandaFs]::OpenDirectory('{3}','qa-core')}}catch{{$e=$_.Exception;$kind=0;while($e){{if($e.GetType().Name -ceq 'TandaFsException'){{$kind=[int]$e.Kind;break}};$e=$e.InnerException}};if($kind -ne 1){{throw}}}}
 if($pin){{try{{if([TandaFs]::CountEntries($pin)){{throw 'QA_PROFILE_CLEANUP: quedo material QA tras limpiar'}}}}finally{{$pin.Dispose()}}}}
-'@ -f $Task,$cleanup,$Remote,(ConvertTo-TandaRemoteRoot $Remote))
+'@ -f $Task,$cleanup,$Remote,(ConvertTo-TandaRemoteRoot $Remote)) 180 'limpieza_medicion'
+}
+# Sonda del aborto (se ejecuta en el PC por SSH): estado de la tarea (sin fallar si no existe: en este PC Get-ScheduledTask devuelve $null sin error y
+# `$i.LastRunTime.ToUniversalTime()` daba «No se puede llamar a un método en una expresión con valor NULL»), el error del trabajador y el contenido de la tanda.
+function New-TandaAbortProbeCode([string]$Task,[string]$Remote){
+ $probe=@'
+$ErrorActionPreference='Stop';$r=[ordered]@{{}}
+try{{$t=@(Get-ScheduledTask -TaskName '{0}' -ErrorAction SilentlyContinue)|Select-Object -First 1
+if(-not $t){{$r.task_info=@{{existe=$false;motivo='la tarea no existe: no llego a registrarse o ya se retiro'}}}}
+else{{$i=Get-ScheduledTaskInfo -TaskName '{0}' -ErrorAction SilentlyContinue;$last=$null
+if($i -and $i.LastRunTime -is [datetime] -and $i.LastRunTime.Year -gt 2000){{$last=$i.LastRunTime.ToUniversalTime().ToString('o')}}
+$r.task_info=@{{existe=$true;state=[string]$t.State;last_result=$(if($i){{$i.LastTaskResult}}else{{$null}});last_run_utc=$last}}}}}}catch{{$r.task_info_error=$_.Exception.Message}}
+try{{$pin=[TandaFs]::OpenDirectory('{2}','diagnostico');try{{$t=[TandaFs]::ReadText($pin,'trabajador-error.json',65536);if($null -ne $t){{$r.worker=$t|ConvertFrom-Json}}}}finally{{$pin.Dispose()}}}}catch{{$r.worker_error=$_.Exception.Message}}
+try{{if(Test-Path -LiteralPath '{1}'){{$r.remote_entries=@(Get-ChildItem -LiteralPath '{1}' -Force|ForEach-Object {{[IO.Path]::GetFileName($_.FullName)}})
+$kit=Join-Path '{1}' 'kit';if(Test-Path -LiteralPath $kit){{$r.kit_items=@(Get-ChildItem -LiteralPath $kit -Recurse -Force -ErrorAction SilentlyContinue).Count}}}}}}catch{{$r.remote_entries_error=$_.Exception.Message}}
+$r|ConvertTo-Json -Depth 5 -Compress
+'@ -f $Task,$Remote,(ConvertTo-TandaRemoteRoot $Remote)
+ (New-TandaFsPrelude)+$probe
 }
 # El servidor guarda siempre el motivo del aborto en D:, aunque el trabajador no haya creado evidencia.
 # Solo mensajes propios, estado de la tarea y el error del trabajador: nunca credenciales ni rutas de custodia.
 function Write-TandaServerAbort($ErrorRecord,[string]$Destination,[string]$Remote,[string]$Task){
  $exit=Get-Variable -Name LASTEXITCODE -Scope Global -ValueOnly -ErrorAction Ignore
  $record=[ordered]@{utc=[DateTime]::UtcNow.ToString('o');error=(Protect-TandaDiagnosticText $ErrorRecord.Exception.Message);last_exit_code=$exit;remote=$Remote;task=$Task;solo_cadena=[bool]$SoloCadena}
+ # Donde se paro: el ultimo paso remoto (antes de la sonda, que es otro paso) y la lista de pasos.
+ $record.ultimo_paso=Get-TandaPasoResumen
+ $record.pasos=@($script:TandaPasos)
  # Una sola conexión (ConnectTimeout/ServerAlive acotados) para no retrasar la limpieza con el PC caído.
- $probe=@'
-$ErrorActionPreference='Stop';$r=[ordered]@{{}}
-try{{$t=Get-ScheduledTask -TaskName '{0}';$i=Get-ScheduledTaskInfo -TaskName '{0}';$r.task_info=@{{state=[string]$t.State;last_result=$i.LastTaskResult;last_run_utc=$i.LastRunTime.ToUniversalTime().ToString('o')}}}}catch{{$r.task_info_error=$_.Exception.Message}}
-try{{$pin=[TandaFs]::OpenDirectory('{2}','diagnostico');try{{$t=[TandaFs]::ReadText($pin,'trabajador-error.json',65536);if($null -ne $t){{$r.worker=$t|ConvertFrom-Json}}}}finally{{$pin.Dispose()}}}}catch{{$r.worker_error=$_.Exception.Message}}
-try{{if(Test-Path -LiteralPath '{1}'){{$r.remote_entries=@(Get-ChildItem -LiteralPath '{1}' -Name)}}}}catch{{$r.remote_entries_error=$_.Exception.Message}}
-$r|ConvertTo-Json -Depth 5 -Compress
-'@ -f $Task,$Remote,(ConvertTo-TandaRemoteRoot $Remote)
- $probe=(New-TandaFsPrelude)+$probe
+ $probe=New-TandaAbortProbeCode $Task $Remote
  try{
-  $remoteInfo=(Invoke-TandaSsh $Pc $probe)|ConvertFrom-Json -AsHashtable
-  foreach($key in 'task_info','task_info_error','worker','worker_error','remote_entries','remote_entries_error'){if($remoteInfo.Contains($key)){$record[$key]=$remoteInfo[$key]}}
+  $remoteInfo=(Invoke-TandaSsh $Pc $probe 60 'aborto_sonda')|ConvertFrom-Json -AsHashtable
+  foreach($key in 'task_info','task_info_error','worker','worker_error','remote_entries','kit_items','remote_entries_error'){if($remoteInfo.Contains($key)){$record[$key]=$remoteInfo[$key]}}
  }catch{$record.task_info_error=$_.Exception.Message}
  foreach($key in 'task_info_error','worker_error','remote_entries_error'){if($record.Contains($key)){$record[$key]=Protect-TandaDiagnosticText ([string]$record[$key])}}
  if($record.Contains('worker') -and $record.worker -is [Collections.IDictionary]){
@@ -1092,7 +1148,7 @@ function Start-TandaServerController([string]$Root,$Manifest,[string]$Stamp){
 # Cierra el controlador (EOF en su stdin), comprueba que no deja árbol elevado ni sesiones ETW y guarda su registro de SSH.
 function Stop-TandaServerController($Handle,[string]$Remote,[string]$Destination){
  Close-TandaOwned $Handle
- $null=Invoke-TandaSsh $Pc (New-TandaControllerEndCheckCode $Remote)
+ $null=Invoke-TandaSsh $Pc (New-TandaControllerEndCheckCode $Remote) 120 'cierre_controlador'
  if(Test-Path -LiteralPath $Destination -PathType Container){
   foreach($stream in 'stdout','stderr'){
    $file=$Handle.log+'.'+$stream+'.txt'
@@ -1108,7 +1164,7 @@ function Invoke-TandaServer([string]$Root,[hashtable]$Measurement){
  $manifest=Assert-TandaInputs $Root
  Assert-TandaToolsSource $manifest['tools_sha']
  if($UsuarioSsh -cne 'vantare-qa' -or $Pc -cne "vantare-qa@$script:TandaPcHost" -or $Usuario -cne 'isaac'){throw 'Destino/usuario fuera de autorización'}
- $sessionInfo=Invoke-TandaSsh $Pc (New-TandaPreflightCode)|ConvertFrom-Json -AsHashtable
+ $sessionInfo=Invoke-TandaSsh $Pc (New-TandaPreflightCode) 120 'preflight'|ConvertFrom-Json -AsHashtable
  # El SID del trabajador es el del propietario de explorer.exe de la sesión interactiva, nunca el de la cuenta SSH.
  $workerSid=Assert-TandaConsoleSession $sessionInfo $Usuario
  # pwsh del trabajador: ruta absoluta del alias del perfil de isaac (vantare-qa no ve pwsh), validada por el preflight.
@@ -1119,10 +1175,11 @@ function Invoke-TandaServer([string]$Root,[hashtable]$Measurement){
  $remoteRoot=ConvertTo-TandaRemoteRoot $remote
  $destination=Join-Path $DestinoServidor "tanda-pc-$stamp-$($manifest.source_sha.Substring(0,9))"
  if(Test-Path -LiteralPath $destination){throw 'Destino de evidencia ya existe'}
+ $script:TandaPasoLog=$destination+'.pasos.log';$script:TandaPasos.Clear();$script:TandaUltimoPaso=$null
  # Higiene: ninguna tarea Vantare* elevada (Highest) ajena; el sampler ya no usa tareas.
- $null=Invoke-TandaSsh $Pc (New-TandaTaskGuardCode)
+ $null=Invoke-TandaSsh $Pc (New-TandaTaskGuardCode) 120 'higiene_tareas'
  # Disposición por SID creada ATÓMICA y asegurada ANTES de copiar nada (el kit llega a una carpeta ya solo-administradores).
- $null=Invoke-TandaSsh $Pc (New-TandaRemoteLayoutCode $remote $workerSid)
+ $null=Invoke-TandaSsh $Pc (New-TandaRemoteLayoutCode $remote $workerSid) 300 'disposicion'
  $task="Vantare-tanda-$stamp"
  $start=$NoAntesUtc;$end=$LimiteUtc
  $action="-NoProfile -WindowStyle Hidden -File $remote/kit/TANDA.ps1 -Modo Trabajador -Kit $remote/kit -Salida $remote/evidence -Sesion $Sesion -Usuario $Usuario -NoAntesUtc $start -LimiteUtc $end -PythonExe `"$PythonExe`""
@@ -1137,8 +1194,8 @@ function Invoke-TandaServer([string]$Root,[hashtable]$Measurement){
   Assert-TandaCitaContinues
   # El kit se copia DENTRO de la carpeta ya asegurada: los hijos del kit, no el kit mismo.
   $kitEntries=@(Get-ChildItem -LiteralPath $Root -Force|ForEach-Object {$_.FullName})
-  if(Invoke-TandaScp (@('-r')+$kitEntries+@("${Pc}:$remote/kit/")) 1800){throw 'Copia del kit falló o excedió el plazo; no apagar'}
-  $null=Invoke-TandaSsh $Pc (New-TandaSealKitCode $remote)
+  if(Invoke-TandaScp (@('-r')+$kitEntries+@("${Pc}:$remote/kit/")) 1800 'copia_kit'){throw 'Copia del kit falló o excedió el plazo; no apagar'}
+  $null=Invoke-TandaSsh $Pc (New-TandaSealKitCode $remote) 900 'sellado_kit'
   $serverSteps.kit_copiado='ok'
   if($Measurement){
    $null=Assert-TandaMeasurementDeadline $MedicionAutorizadaHasta ([DateTimeOffset]::UtcNow)
@@ -1150,11 +1207,13 @@ function Invoke-TandaServer([string]$Root,[hashtable]$Measurement){
   # Controlador elevado del sampler (medición y cadena): lanzado por SSH, con su árbol copiado y verificado en el PC.
   if(-not $SoloVisual){
    Assert-TandaCitaContinues
-   $controller=Start-TandaServerController $Root $manifest $stamp
+   Start-TandaPaso 'arranque_controlador'
+   try{$controller=Start-TandaServerController $Root $manifest $stamp}catch{Complete-TandaPaso 'error';throw}
+   Complete-TandaPaso 'ok'
    $serverSteps.controlador_listo='ok'
   }
   Assert-TandaCitaContinues
-  $null=Invoke-TandaSsh $Pc (New-TandaWorkerTaskCode $task $action $Usuario $workerPwsh)
+  $null=Invoke-TandaSsh $Pc (New-TandaWorkerTaskCode $task $action $Usuario $workerPwsh) 120 'tarea_trabajador'
   $registered+=$task
   $serverSteps.tarea_trabajador='ok'
   do {
@@ -1162,9 +1221,9 @@ function Invoke-TandaServer([string]$Root,[hashtable]$Measurement){
    Start-Sleep -Seconds 10
    if($controller -and $controller.process.HasExited){throw 'El controlador elevado del sampler terminó antes de tiempo; no apagar'}
    # El trabajador deja el archivo de la evidencia (y su marcador) en diagnostico/ cuando termina, también si abortó.
-   $ready=Invoke-TandaSsh $Pc (New-TandaMarkerCode $remoteRoot)
+   $ready=Invoke-TandaSsh $Pc (New-TandaMarkerCode $remoteRoot) 60 'sondeo_evidencia'
    if($ready.Trim() -ne 'True'){
-    $taskState=Invoke-TandaSsh $Pc "`$t=Get-ScheduledTask -TaskName '$task';`$i=Get-ScheduledTaskInfo -TaskName '$task';@{state=[string]`$t.State;code=`$i.LastTaskResult}|ConvertTo-Json -Compress"|ConvertFrom-Json -AsHashtable
+    $taskState=Invoke-TandaSsh $Pc "`$t=Get-ScheduledTask -TaskName '$task';`$i=Get-ScheduledTaskInfo -TaskName '$task';@{state=[string]`$t.State;code=`$i.LastTaskResult}|ConvertTo-Json -Compress" 60 'estado_tarea'|ConvertFrom-Json -AsHashtable
     if($taskState.state -ne 'Running' -and $taskState.code -ne 267009){throw "Trabajador no produjo evidencia: código $($taskState.code); no apagar"}
    }
   } until($ready.Trim() -eq 'True')
@@ -1172,12 +1231,12 @@ function Invoke-TandaServer([string]$Root,[hashtable]$Measurement){
   # saca el tamano (tope), el hash y una copia en privado/ (solo administradores, sin acceso para usuarios); el scp sale de esa copia.
   $archive="$remote/privado/evidence.tar"
   # Plazo explicito: copiar y hashear hasta 2 GB (el tope) puede tardar; 1800 s como maximo.
-  $expected=Invoke-TandaSsh $Pc (New-TandaArchiveCopyCode $remoteRoot $script:TandaMaxEvidenceBytes) 1800
+  $expected=Invoke-TandaSsh $Pc (New-TandaArchiveCopyCode $remoteRoot $script:TandaMaxEvidenceBytes) 1800 'copia_archivo_evidencia'
   if($expected.Trim() -cnotmatch '\A[0-9a-f]{64}\z'){throw 'Copia de evidencia no verificada: hash remoto inesperado; no apagar'}
   $temp=Join-Path $DestinoServidor ('.tanda-'+$stamp+'.tar')
   if(Test-Path -LiteralPath $temp){throw 'Descarga temporal ya existe'}
-  $copyFailed=[bool](Invoke-TandaScp @("${Pc}:$archive",$temp) 1800)
-  try{$null=Invoke-TandaSsh $Pc "Remove-Item -LiteralPath '$remoteRoot\privado\evidence.tar' -Force"}catch{Write-Warning "No se pudo retirar la copia temporal del archivo: $($_.Exception.Message)"}
+  $copyFailed=[bool](Invoke-TandaScp @("${Pc}:$archive",$temp) 1800 'descarga_evidencia')
+  try{$null=Invoke-TandaSsh $Pc "Remove-Item -LiteralPath '$remoteRoot\privado\evidence.tar' -Force" 60 'retirada_copia_temporal'}catch{Write-Warning "No se pudo retirar la copia temporal del archivo: $($_.Exception.Message)"}
   if($copyFailed -or (Get-Item -LiteralPath $temp).Length -gt $script:TandaMaxEvidenceBytes -or (Get-FileHash -LiteralPath $temp -Algorithm SHA256).Hash -ine $expected.Trim()){throw 'Copia de evidencia no verificada: no apagar'}
   Expand-TandaEvidence $temp $destination
   foreach($file in (Read-TandaJson (Join-Path $destination 'evidence-hashes.json'))){
@@ -1194,7 +1253,7 @@ function Invoke-TandaServer([string]$Root,[hashtable]$Measurement){
   # Integridad de resultados: cada fichero que produjo el sampler elevado (hashes.json, solo administradores) debe llegar
   # idéntico en la evidencia; el usuario no puede haber cambiado un CSV entre medias. Cadena y visual no miden rondas.
   if($Measurement -and -not $SoloCadena -and -not $SoloVisual){
-   $elevated=Invoke-TandaSsh $Pc (New-TandaElevatedHashesCode $remote)|ConvertFrom-Json -AsHashtable
+   $elevated=Invoke-TandaSsh $Pc (New-TandaElevatedHashesCode $remote) 120 'hashes_elevados'|ConvertFrom-Json -AsHashtable
    Assert-TandaElevatedHashes $destination $elevated @($manifest.measurements|ForEach-Object {[string]$_.id})
    # resultado.json: el servidor lo recalcula desde los CSV verificados y la identidad del controlador, y lo compara.
    $serverPython=if($PythonServidorQA){$PythonServidorQA}else{'C:/Program Files/Python313/python.exe'}
@@ -1241,11 +1300,11 @@ function Invoke-TandaServer([string]$Root,[hashtable]$Measurement){
   if($hash -cnotmatch '\A[A-Fa-f0-9]{64}\z'){throw 'Huella de la copia inválida; no apagar'}
   $finish=$action.Replace('-Modo Trabajador','-Modo Apagar')+" -CopiaVerificada $hash"
   Assert-TandaCitaContinues
-  $null=Invoke-TandaSsh $Pc (New-TandaWorkerFinishCode $task $finish $workerPwsh)
+  $null=Invoke-TandaSsh $Pc (New-TandaWorkerFinishCode $task $finish $workerPwsh) 120 'apagado_tarea'
   $until=[DateTime]::UtcNow.AddSeconds(75)
   do {
    Start-Sleep -Seconds 1
-   $ack=Invoke-TandaSsh $Pc (New-TandaWorkerFileReadCode $remoteRoot 'evidence' 'apagado.json' 4096) 15   # cada sondeo con su plazo: los 75 s del bucle se cumplen
+   $ack=Invoke-TandaSsh $Pc (New-TandaWorkerFileReadCode $remoteRoot 'evidence' 'apagado.json' 4096) 15 'ack_apagado'   # cada sondeo con su plazo: los 75 s del bucle se cumplen
   } until($ack -or [DateTime]::UtcNow -ge $until)
   if(-not $ack){throw 'No hay confirmación interactiva de apagado; evidencia preservada'}
   $ack|Set-Content -LiteralPath (Join-Path $destination 'apagado.json') -Encoding utf8
@@ -1265,7 +1324,7 @@ function Invoke-TandaServer([string]$Root,[hashtable]$Measurement){
    catch{Write-Warning "Limpieza de medición aplazada: $($_.Exception.Message)"}
   }
   foreach($name in $registered){
-   try{$null=Invoke-TandaSsh $Pc "Unregister-ScheduledTask -TaskName '$name' -Confirm:`$false -ErrorAction SilentlyContinue"}
+   try{$null=Invoke-TandaSsh $Pc "Unregister-ScheduledTask -TaskName '$name' -Confirm:`$false -ErrorAction SilentlyContinue" 60 'retirada_tarea'}
    catch{if(-not $failed){throw};Write-Warning "No se pudo retirar la tarea propia: $($_.Exception.Message)"}
   }
   if($Measurement -and -not $licenseCleaned){

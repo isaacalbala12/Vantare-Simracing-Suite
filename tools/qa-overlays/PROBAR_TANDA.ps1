@@ -232,7 +232,7 @@ function Assert-TandaMachineRegistry {}
 function Start-Sleep {param($Seconds,$Milliseconds)}
 $script:sshTargets=[Collections.Generic.List[string]]::new()
 # scp con plazo total: Invoke-TandaScp devuelve el codigo de salida (0 = bien).
-function Invoke-TandaScp {param([string[]]$Arguments,[int]$Seconds=600)
+function Invoke-TandaScp {param([string[]]$Arguments,[int]$Seconds=600,[string]$Paso="")
  $args=$Arguments
  if($Seconds -lt 1 -or $Seconds -gt 3600){throw 'scp sin plazo acotado'}
  $script:sshTargets.Add([string]($args|Where-Object {$_ -match '^[^@\s]+@[^:\s]+:'}|Select-Object -First 1))
@@ -250,7 +250,7 @@ function Start-TandaServerController {param($Root,$Manifest,$Stamp) $script:tran
 function Stop-TandaServerController {param($Handle,$Remote,$Destination) $script:transfer.Add('controller-stop')}
 # El origen de las herramientas se prueba aparte (PROBAR_FUENTE_HERRAMIENTAS.ps1); aquí no hay repositorio.
 function Assert-TandaToolsSource {param($ToolsSha)}
-function Invoke-TandaSsh {param($Target,$Code)
+function Invoke-TandaSsh {param($Target,$Code,$Seconds,$Paso)
  $script:sshTargets.Add([string]$Target)
  if($Code -like '*Win32_ComputerSystem*') {return (@{user=$script:fakeUser;sessions=@(1);sids=@('S-1-5-21-1111111111-2222222222-3333333333-1001');accounts=@($script:fakeUser);profiles=@('C:\Users\isaac');pwsh_alias=@($true)}|ConvertTo-Json -Compress)}
  if($Code -like '*[[]TandaFs[]]::Exists*evidence-tar.json*'){return 'True'}

@@ -126,7 +126,7 @@ try{
  # ================= limpieza remota COMPLETA (Remove-TandaRemoteMeasurement) con la ruta C:/ real =================
  # Se captura el codigo que enviaria, se apunta C:\VantareQA a una carpeta temporal y se ejecuta con 5.1 (Get-ScheduledTask sin tareas).
  $script:captured=$null
- function Invoke-TandaSsh {param($Target,$Code,$Seconds) $script:captured=$Code;''}
+ function Invoke-TandaSsh {param($Target,$Code,$Seconds,$Paso) $script:captured=$Code;''}
  $stamp='20261202T000000Z';$remoteSlash="C:/VantareQA/tanda-$stamp"
  Remove-TandaRemoteMeasurement $remoteSlash "Vantare-tanda-$stamp"
  Require ($script:captured -and $script:captured.Contains("C:\VantareQA\tanda-$stamp")) 'La limpieza no usa la ruta con barras invertidas'

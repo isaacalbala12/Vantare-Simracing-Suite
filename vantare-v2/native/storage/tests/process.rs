@@ -231,6 +231,43 @@ fn killed_after_ack_recovers_the_wal_and_retry_never_duplicates_samples() {
     assert!(replay.recent().is_empty());
 }
 
+/// Bloque `index` de la misma vuelta: un bloque por muestra, sin sellar.
+fn contiguous_payload(index: u64) -> Value {
+    let mut value = payload();
+    value[1] = index.into();
+    value[3] = (index - 1).into();
+    value[4][7][0][0] = index.into();
+    let elapsed = f64::from(u32::try_from(index - 1).unwrap());
+    value[4][7][0][1][1] = elapsed.into();
+    value[4][7][0][2][1] = elapsed.into();
+    value
+}
+
+#[test]
+fn killed_with_more_than_a_window_of_blocks_resumes_every_one_and_continues() {
+    // #2948: reabrir lee por ventanas de 1024 bloques; con WAL pendiente tras
+    // la caída debe reanudar los 2050 confirmados y seguir en el siguiente.
+    let db = Database::new();
+    {
+        let mut owner = Process::start(&db.0);
+        assert_eq!(owner.response(), json!(["ready", 0, false, 0]));
+        for index in 1..=2050_u64 {
+            owner.send(&json!(["append", contiguous_payload(index)]));
+            assert_eq!(owner.response(), json!(["ack", index]));
+        }
+        assert!(db.0.with_extension("duckdb.wal").exists());
+        owner.child.kill().unwrap();
+        owner.child.wait().unwrap();
+    }
+    let mut resumed = Process::start(&db.0);
+    assert_eq!(resumed.response(), json!(["ready", 2050, false, 0]));
+    // Un bloque ya confirmado es un reintento idéntico; el siguiente se anota.
+    resumed.send(&json!(["append", contiguous_payload(2049)]));
+    assert_eq!(resumed.response(), json!(["ack", 2050]));
+    resumed.send(&json!(["append", contiguous_payload(2051)]));
+    assert_eq!(resumed.response(), json!(["ack", 2051]));
+}
+
 #[test]
 fn read_only_after_kill_with_pending_wal_preserves_the_original_files() {
     let db = Database::new();

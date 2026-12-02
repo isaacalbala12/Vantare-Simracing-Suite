@@ -3,6 +3,7 @@
 use super::*;
 
 mod loss_cause;
+mod resume_scan;
 
 #[test]
 fn actual_metadata_faults_expose_current_open_error_codes_without_matching_text() {
@@ -487,6 +488,20 @@ fn missing_open_has_a_typed_code_and_unknown_diagnostic_stays_unreadable() {
     assert!(!db.0.exists());
     let unknown = io::Error::other("unknown disk failure");
     assert_eq!(inspection::open_error(&unknown)[1], "unreadable");
+}
+
+thread_local! {
+    static CONSUMED: std::cell::RefCell<Vec<u64>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Anota el índice de cada bloque que una lectura de la serie analiza (#2948).
+pub(super) fn consumed(index: u64) {
+    CONSUMED.with(|list| list.borrow_mut().push(index));
+}
+
+/// Los índices analizados desde la última vez, en orden.
+fn take_consumed() -> Vec<u64> {
+    CONSUMED.with(|list| std::mem::take(&mut *list.borrow_mut()))
 }
 
 // Estas barreras solo existen en el ejecutable de tests, nunca en el helper.

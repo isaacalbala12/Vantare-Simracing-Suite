@@ -14,6 +14,9 @@ const SCHEMA_V1: &str = "vantare.series-db.v1";
 const SCHEMA: &str = "vantare.series-db.v2";
 const MAX_REQUEST_BYTES: usize = MAX_CHUNK_BYTES + 128;
 use vantare_runtime::flows::MAX_STORAGE_PAGE_CHUNKS as MAX_PAGE_CHUNKS;
+/// Bloques por consulta de rango al reanudar (#2948). Solo acota la consulta:
+/// la decodificación y el análisis siguen en tandas de `MAX_PAGE_CHUNKS`.
+const RESUME_WINDOW: u64 = 1024;
 
 /// El modo histórico se conserva para los consumidores de la misma generación.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -145,6 +148,27 @@ impl Store {
     }
 
     fn open_with_creation(path: &Path, read_only: bool, create_if_missing: bool) -> Result<Self> {
+        let mut store = Self::connect(path, read_only, create_if_missing)?;
+        // Consultas históricas no recorren toda la sesión al abrir.
+        if read_only {
+            store.cause = store.recorded_cause()?;
+            return Ok(store);
+        }
+        store.scan_by_windows()?;
+        // La columna es aditiva y anulable, y se añade tras validar la base
+        // entera; un binario anterior la ignora porque lee y actualiza
+        // `series_meta` por nombre de columna.
+        if store.records_cause() {
+            store.connection.execute_batch(
+                "ALTER TABLE series_meta ADD COLUMN IF NOT EXISTS loss_cause VARCHAR",
+            )?;
+        }
+        store.cause = store.recorded_cause()?;
+        Ok(store)
+    }
+
+    /// Abre y valida los metadatos y el watermark, sin recorrer la serie.
+    fn connect(path: &Path, read_only: bool, create_if_missing: bool) -> Result<Self> {
         let exists = path.exists();
         if !exists && (read_only || !create_if_missing) {
             return Err(io::Error::new(io::ErrorKind::NotFound, "DB histórica inexistente").into());
@@ -196,7 +220,7 @@ impl Store {
             return Err("watermark inconsistente; preservar DB para diagnóstico".into());
         }
         let analysis = SeriesAnalysis::new(1)?;
-        let mut store = Self {
+        Ok(Self {
             connection,
             read_only,
             format: if schema == SCHEMA {
@@ -211,34 +235,70 @@ impl Store {
             failed: false,
             cause: None,
             lost: 0,
-        };
-        // Consultas históricas no recorren toda la sesión al abrir.
-        if read_only {
-            store.cause = store.recorded_cause()?;
-            return Ok(store);
+        })
+    }
+
+    /// Relee y valida toda la serie guardada. Una consulta de rango por
+    /// ventana de `RESUME_WINDOW` índices sobre la clave primaria: sin
+    /// `ORDER BY ... LIMIT` por cada 16 bloques, que dominaba el tiempo (#2948).
+    /// Cada bloque se decodifica, se comprueba contra su `idx` y se analiza en
+    /// el mismo orden y en las mismas tandas de 16 que la lectura por páginas.
+    fn scan_by_windows(&mut self) -> Result<()> {
+        let mut statement = self.connection.prepare("SELECT idx, CASE WHEN octet_length(payload) <= 32768 THEN payload ELSE NULL END FROM series_chunks WHERE idx > ? AND idx <= ? ORDER BY idx")?;
+        let mut batch = Vec::with_capacity(MAX_PAGE_CHUNKS);
+        let mut after = 0_u64;
+        while after < self.watermark {
+            let until = after.saturating_add(RESUME_WINDOW);
+            let mut found = false;
+            let rows = statement.query_map(params![after, until], |row| {
+                Ok((row.get::<_, u64>(0)?, row.get::<_, Vec<u8>>(1)?))
+            })?;
+            for row in rows {
+                let (index, payload) = row?;
+                let chunk = SeriesChunk::from_bytes(&payload)?;
+                if chunk.index != index {
+                    return Err("índice/payload inconsistente".into());
+                }
+                found = true;
+                batch.push(chunk);
+                if batch.len() == MAX_PAGE_CHUNKS {
+                    absorb(&mut self.analysis, &mut self.lost, &mut batch)?;
+                }
+            }
+            after = if found {
+                until
+            } else {
+                // Hueco largo de índices: saltar al siguiente bloque guardado
+                // en vez de recorrer ventanas vacías.
+                let next: Option<u64> = self.connection.query_row(
+                    "SELECT min(idx) FROM series_chunks WHERE idx > ?",
+                    [until],
+                    |row| row.get(0),
+                )?;
+                next.map_or(self.watermark, |index| index - 1)
+            };
         }
+        absorb(&mut self.analysis, &mut self.lost, &mut batch)
+    }
+
+    /// Lectura por páginas de 16 anterior a #2948, conservada como oráculo
+    /// para comprobar que la lectura por ventanas es idéntica.
+    #[cfg(test)]
+    fn scan_by_pages(&mut self) -> Result<()> {
         let mut after = 0;
         loop {
-            let page = store.page(after, MAX_PAGE_CHUNKS)?;
+            let page = self.page(after, MAX_PAGE_CHUNKS)?;
             if page.is_empty() {
                 break;
             }
             for chunk in page {
-                store.analysis.consume(&chunk)?;
-                store.lost = store.lost.saturating_add(chunk.lost_before);
+                self.analysis.consume(&chunk)?;
+                tests::consumed(chunk.index);
+                self.lost = self.lost.saturating_add(chunk.lost_before);
                 after = chunk.index;
             }
         }
-        // La columna es aditiva y anulable, y se añade tras validar la base
-        // entera; un binario anterior la ignora porque lee y actualiza
-        // `series_meta` por nombre de columna.
-        if store.records_cause() {
-            store.connection.execute_batch(
-                "ALTER TABLE series_meta ADD COLUMN IF NOT EXISTS loss_cause VARCHAR",
-            )?;
-        }
-        store.cause = store.recorded_cause()?;
-        Ok(store)
+        Ok(())
     }
 
     /// Solo se anota al escribir una v2: v1 se sigue abriendo sin migrarla.
@@ -384,6 +444,21 @@ impl Store {
     fn state(&self, kind: &str) -> Value {
         json!([kind, self.watermark, self.finished, self.attempted])
     }
+}
+
+/// Analiza una tanda ya decodificada y la vacía.
+fn absorb(
+    analysis: &mut SeriesAnalysis,
+    lost: &mut u64,
+    batch: &mut Vec<SeriesChunk>,
+) -> Result<()> {
+    for chunk in batch.drain(..) {
+        analysis.consume(&chunk)?;
+        #[cfg(test)]
+        tests::consumed(chunk.index);
+        *lost = lost.saturating_add(chunk.lost_before);
+    }
+    Ok(())
 }
 
 fn record_cause(connection: &Connection, cause: Option<LossCause>) -> duckdb::Result<()> {

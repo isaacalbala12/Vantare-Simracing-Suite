@@ -44,7 +44,7 @@ try{
   Require (Throws {Assert-RootImageHash $lock ('0'*64)}) 'Se acepto un hash inventado'
  }finally{$lock.Dispose()}
 
- # --- control: SIN bloqueo el trabajador SI puede hacerlo, y la comprobacion antigua (Get-FileHash por ruta al final) lo daba por bueno ---
+ # --- control: SIN bloqueo el trabajador SI puede hacer el cambiazo, y la comprobacion antigua (Get-FileHash por ruta al final) lo daba por bueno ---
  $swap=Join-Path $work 'control';$null=New-Item -ItemType Directory $swap
  $evil=Join-Path $swap 'overlay.exe';Copy-Item -LiteralPath $ping -Destination $evil
  $evilRun=Start-Process -FilePath $evil -ArgumentList '-n','5','127.0.0.1' -PassThru -WindowStyle Hidden   # lo que se mide: este exe
@@ -53,7 +53,7 @@ try{
  $oldCheck=(Get-FileHash -LiteralPath $evil -Algorithm SHA256).Hash.ToLowerInvariant() -ceq $goodHash
  Require $oldCheck 'Control de la prueba: la comprobacion antigua (hash por ruta al final) deberia aceptar el cambiazo'
  $null=$evilRun.WaitForExit(30000)
- # Con el bloqueo, el cambiazo no es posible: la imagen declarada ES la medida.
+ # Con el bloqueo, el cambiazo hecho DESPUES de bloquear falla (el hecho ANTES del bloqueo queda fuera de alcance: ver el comentario de Lock-RootImage).
  $locked=Join-Path $swap 'bloqueado.exe';Copy-Item -LiteralPath $ping -Destination $locked
  $lockedRun=Start-Process -FilePath $locked -ArgumentList '-n','5','127.0.0.1' -PassThru -WindowStyle Hidden
  $guard=Lock-RootImage $locked
@@ -82,7 +82,7 @@ try{
  $other=Lock-RootImage $open;$other.Dispose()
  # una imagen inexistente tambien falla
  Require (Throws {Lock-RootImage (Join-Path $bin 'no-existe.exe')}) 'Se bloqueo una imagen inexistente'
- "PASS: [$($PSVersionTable.PSVersion)] la imagen medida se bloquea sin seguir enlaces (no se puede renombrar, borrar ni sobrescribir durante la ronda), el hash se comprueba desde el mismo handle, y el cambiazo que aceptaba el hash por ruta al final ya no es posible"
+ "PASS: [$($PSVersionTable.PSVersion)] la imagen medida se bloquea sin seguir enlaces (no se puede renombrar, borrar ni sobrescribir durante la ronda), el hash se comprueba desde el mismo handle, y el cambiazo hecho despues de bloquear (el que aceptaba el hash por ruta al final) falla"
 }finally{
  if($child){$null=$child.WaitForExit(30000)}
  foreach($path in Get-ChildItem -LiteralPath $work -Recurse -Force -Attributes ReparsePoint -ErrorAction SilentlyContinue){try{$path.Delete()}catch{}}

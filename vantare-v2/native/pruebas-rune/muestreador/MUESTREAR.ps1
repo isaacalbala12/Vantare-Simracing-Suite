@@ -51,11 +51,15 @@ foreach ($file in @('Contadores','Captura','Temperatura','TandaFs')) {
         Import-Vantare141Source (Join-Path $PSScriptRoot ($file+'.cs')) $file
     }
 }
-# Imagen del proceso medido (la elige el TRABAJADOR). Se BLOQUEA al recibir su identidad: cada componente de la ruta se abre sin seguir
-# enlaces y el handle no comparte escritura ni borrado, de modo que durante la ronda el fichero no se puede renombrar, borrar ni
-# sobrescribir (ni cambiar por otro con el hash declarado). No se lee nada al bloquear: leer una imagen de ~200 MB durante el arranque
-# contaminaria la medicion. El SHA-256 se calcula AL FINAL desde ese MISMO handle y debe ser el declarado. Si el trabajador ya tenia la
-# imagen abierta con escritura, el bloqueo falla y la ronda es invalida (nunca se mide una imagen que puede cambiar).
+# Imagen del proceso medido: ENDURECIMIENTO PARCIAL, no una garantia completa. Al recibir su identidad se BLOQUEA el fichero abierto: cada
+# componente de la ruta se abre sin seguir enlaces y el handle no comparte escritura ni borrado, de modo que desde ese momento y hasta
+# el final de la ronda ese fichero no se puede renombrar, borrar ni sobrescribir. No se lee nada al bloquear (leer ~200 MB durante el
+# arranque contaminaria la medicion); el SHA-256 se calcula AL FINAL desde ese MISMO handle y debe coincidir con el declarado. Si el
+# trabajador ya tenia la imagen abierta con escritura, el bloqueo falla y la ronda es invalida.
+# LO QUE NO CUBRE (fuera de alcance hasta el rediseno, issue «MUESTREAR: ligar el proceso medido al fichero de imagen del kit»): quien
+# actua en la sesion del trabajador puede cambiar el exe ANTES de que se bloquee (la ruta se obtiene de MainModule.FileName, que el
+# trabajador puede reescribir, y es el trabajador quien decide cuando llega root-info.json) y el hash esperado lo declara el propio
+# trabajador: nadie lo coteja aqui con el manifiesto del kit. Esa union la hace el servidor (CONTROLADOR_TANDA.ps1) con el manifiesto.
 function Lock-RootImage([string]$Path) { [TandaFs]::LockFile($Path) }
 function Assert-RootImageHash($Lock, [string]$Expected) {
     if ($Lock.ComputeSha256() -cne $Expected.ToLowerInvariant()) { throw 'Imagen raiz distinta al verificar despues de la muestra.' }
@@ -133,9 +137,10 @@ try {
             if ([math]::Abs(($root.StartTime.ToUniversalTime()-[DateTime]::Parse($rootInfo.created_utc).ToUniversalTime()).TotalMilliseconds) -gt 1) { throw 'PID raiz cambiado antes de muestrear.' }
             $rootImagePath=$root.MainModule.FileName
             if ([IO.Path]::GetFileName($rootImagePath) -ine $rootInfo.image_name) { throw 'Nombre de imagen raiz distinto del declarado.' }
-            # Se BLOQUEA ya la imagen (cada componente de la ruta sin seguir enlaces; handle sin compartir escritura ni borrado):
-            # no se puede cambiar ni renombrar durante la ronda. No se lee nada ahora: leer una imagen de 200 MB durante el
-            # arranque contaminaria la medicion. El hash se calcula al final DESDE ESE MISMO HANDLE.
+            # Se BLOQUEA ya el fichero abierto (cada componente de la ruta sin seguir enlaces; handle sin compartir escritura ni borrado):
+            # desde aqui no se puede renombrar, borrar ni sobrescribir durante la ronda. No cubre un cambio hecho ANTES de este punto ni
+            # una ruta reescrita en MainModule.FileName (ver el comentario de Lock-RootImage). No se lee nada ahora: leer una imagen de
+            # 200 MB durante el arranque contaminaria la medicion; el hash se calcula al final DESDE ESE MISMO HANDLE.
             $rootImageLock=Lock-RootImage $rootImagePath
             $rootImageHash=[string]$rootInfo.image_sha256
             $environment.root_start_qpc=[long]$rootInfo.start_qpc

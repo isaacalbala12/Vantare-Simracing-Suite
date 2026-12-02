@@ -1,7 +1,9 @@
 # Pruebas de comportamiento de TandaFs.cs (lectura de ficheros del TRABAJADOR desde procesos elevados) con el CLR de pwsh 7 y con el de
 # Windows PowerShell 5.1 (el de los procesos elevados). Solo carpetas temporales: ningun PC remoto. Las comprobaciones son por el TIPO
 # de error (TandaFsException.Kind) y por efectos, no por el texto de los mensajes.
-param([string]$Source="$PSScriptRoot/TandaFs.cs",[int]$RaceSeconds=6)
+# Las carreras duran al menos $RaceSeconds s y hasta un minimo de lecturas, con un tope generoso ($MaxSeconds s): no dependen de lo
+# ocupado que este el servidor. Solo si agotan el tope sin llegar al minimo, el ensayo es INSUFICIENTE (ENSAYO_INSUFICIENTE).
+param([string]$Source="$PSScriptRoot/TandaFs.cs",[int]$RaceSeconds=6,[int]$MaxSeconds=300)
 $ErrorActionPreference='Stop'
 function Require([bool]$Condition,[string]$Message){if(-not $Condition){throw "FALLO: $Message"}}
 # New-Item valida el destino (sondea la red con un UNC): los enlaces a rutas de red se crean con mklink, que no toca el destino.
@@ -113,18 +115,18 @@ try{
    [Threading.Thread]::SpinWait(3000)
   }}).AddArgument($raceFile).AddArgument($secret).AddArgument($stop)
  $handle=$flip.BeginInvoke()
- $served=0;$secretSeen=0;$until=[DateTime]::UtcNow.AddSeconds($RaceSeconds)
+ $served=0;$secretSeen=0;$clock=[Diagnostics.Stopwatch]::StartNew()
  $pin=[TandaFs]::OpenDirectory($trusted,'evidence')
  try{
-  while([DateTime]::UtcNow -lt $until){
+  while($clock.Elapsed.TotalSeconds -lt $MaxSeconds -and ($clock.Elapsed.TotalSeconds -lt $RaceSeconds -or $served -le 50)){
    try{$text=[TandaFs]::ReadText($pin,'carrera.json',100);if($text -ceq 'REAL-DEL-TRABAJADOR'){$served++}elseif($text -ceq 'SECRETO-ADMIN'){$secretSeen++}}catch{}
   }
  }finally{$stop.Stop=$true;$null=$flip.EndInvoke($handle);$pin.Dispose()}
  Require ($secretSeen -eq 0) "Se leyo el contenido del destino de un enlace $secretSeen veces en la carrera"
- Require ($served -gt 50) "La carrera apenas leyo ficheros ($served)"
+ Require ($served -gt 50) "ENSAYO_INSUFICIENTE: la carrera apenas leyo ficheros ($served en $([math]::Round($clock.Elapsed.TotalSeconds,1)) s)"
 
  # --- CARRERA 2 (carpeta fijada convertida EN SITIO en junction): prueba separada, con el mismo CLR que esta ---
- $inPlace=& (Get-Process -Id $PID).Path -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'PROBAR_FS_CARRERA_ENSITIO.ps1') -Source $Source -RaceSeconds $RaceSeconds 2>&1
+ $inPlace=& (Get-Process -Id $PID).Path -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'PROBAR_FS_CARRERA_ENSITIO.ps1') -Source $Source -RaceSeconds $RaceSeconds -MaxSeconds $MaxSeconds 2>&1
  Require ($LASTEXITCODE -eq 0 -and ($inPlace|Select-Object -Last 1) -like 'PASS*') "La carrera en sitio fallo: $($inPlace -join ' ')"
 
  # --- LockFile: mientras dura nadie puede escribir, renombrar ni borrar; con un exe en ejecucion; ruta 8.3 ---

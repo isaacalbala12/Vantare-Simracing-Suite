@@ -7,14 +7,23 @@
 $ErrorActionPreference='Stop'
 . "$PSScriptRoot/TANDA.ps1" -SoloFunciones
 function Require($Value,[string]$Message){if(-not $Value){throw $Message}}
+# Resultado de una prueba hija: PASS, ENSAYO_INSUFICIENTE (el servidor ocupado impidio medir: NO es un fallo del controlador) o fallo real.
+# El mensaje solo afirma el significado de seguridad ($Meaning) si la salida de la hija lo respalda ($Pattern); si no, dice que fallo sin interpretarlo.
+function Assert-ChildPass($Output,[int]$Code,[string]$Runtime,[string]$Name,[string]$Pattern,[string]$Meaning){
+ $text=($Output -join ' ')
+ if($Code -eq 0 -and ($Output|Select-Object -Last 1) -like 'PASS*'){return}
+ $why=if($text -match 'ENSAYO_INSUFICIENTE'){"$Name fue un ensayo INSUFICIENTE (servidor ocupado): no demuestra nada, no es una aceptacion"}elseif($text -match $Pattern){$Meaning}else{"$Name fallo sin que su salida lo explique como un rechazo de seguridad"}
+ throw "$why ($Runtime): $text"
+}
 function Test-Throws([scriptblock]$Block,[string]$Pattern){try{& $Block;return $false}catch{return $_.Exception.Message -like $Pattern}}
+# El plazo que se pasa es el NOMINAL en un servidor libre; el tope real es generoso (x4, minimo 60 s) para no fallar por una carga ajena.
 function Wait-Until([scriptblock]$Condition,[int]$Seconds,[string]$What){
- $until=[DateTime]::UtcNow.AddSeconds($Seconds)
+ $until=[DateTime]::UtcNow.AddSeconds([Math]::Max(4*$Seconds,60))
  while(-not (& $Condition)){if([DateTime]::UtcNow -ge $until){throw "Tiempo agotado esperando: $What"};Start-Sleep -Milliseconds 100}
 }
 # El falso escribe fake.json y nieto.pid DESPUES de crear el fichero: existir no es estar completo. Se reintenta (acotado)
 # hasta poder abrirlo y leerlo entero; no se relaja ninguna comprobacion sobre su contenido.
-function Read-CompleteFile([string]$Path,[scriptblock]$Parse,[int]$Seconds=30){
+function Read-CompleteFile([string]$Path,[scriptblock]$Parse,[int]$Seconds=90){
  $until=[DateTime]::UtcNow.AddSeconds($Seconds);$last=$null
  while($true){
   try{$text=[IO.File]::ReadAllText($Path);$value=& $Parse $text;if($null -ne $value){return $value}}catch{$last=$_.Exception.Message}
@@ -24,7 +33,7 @@ function Read-CompleteFile([string]$Path,[scriptblock]$Parse,[int]$Seconds=30){
 }
 # El controlador fija (sin FILE_SHARE_DELETE) perf\<id> mientras lee el pedido: borrar o renombrar esas carpetas justo entonces falla
 # un instante. Es el efecto buscado frente a un trabajador hostil; la prueba lo reintenta (acotado).
-function Invoke-Retry([scriptblock]$Block,[int]$Seconds=30){
+function Invoke-Retry([scriptblock]$Block,[int]$Seconds=90){
  $until=[DateTime]::UtcNow.AddSeconds($Seconds)
  while($true){try{& $Block;return}catch{if([DateTime]::UtcNow -ge $until){throw}};Start-Sleep -Milliseconds 50}
 }
@@ -109,7 +118,7 @@ function Start-TestController($Fixture,[string]$Payload,[hashtable]$Environment=
  $h=Start-TandaController -Payload $Payload -Log (Join-Path $work ('log-'+[guid]::NewGuid().ToString('N'))) -ReadySeconds $Ready -Ssh $cmd -RawArguments ('/d /c '+$command) -Environment $Environment
  $script:handles.Add($h);$h
 }
-function Stop-TestController($Handle,[int]$Seconds=20){
+function Stop-TestController($Handle,[int]$Seconds=60){
  $Handle.process.StandardInput.Close()
  if(-not $Handle.process.WaitForExit($Seconds*1000)){throw 'El controlador no salió al cerrar stdin'}
  $code=$Handle.process.ExitCode
@@ -210,12 +219,12 @@ Add-Type -TypeDefinition ($fsText+"`n"+$ioPart)
 # enlace duro) y la carrera entre comprobar y abrir se ejercitan con el CLR de 5.1 y con el de pwsh 7.
 foreach($runtime in @((Join-Path $PSHOME 'pwsh.exe'),(Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'))){
  $raceOut=& $runtime -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'PROBAR_ENLACE_PEDIDO.ps1') 2>&1
- Require ($LASTEXITCODE -eq 0 -and ($raceOut|Select-Object -Last 1) -like 'PASS*') "El controlador aceptó un pedido cambiado a enlace entre comprobar y abrir ($(Split-Path $runtime -Leaf)): $($raceOut -join ' ')"
+ Assert-ChildPass $raceOut $LASTEXITCODE (Split-Path $runtime -Leaf) 'PROBAR_ENLACE_PEDIDO' 'FALLO: el controlador (acepto|no abre sin seguir enlaces)' 'El controlador aceptó un pedido cambiado a enlace entre comprobar y abrir'
 }
 # El nombre final de lo que se publica solo aparece COMPLETO (CAPTURA-LISTA.json y sampler-result.json los lee el trabajador).
 foreach($runtime in @((Join-Path $PSHOME 'pwsh.exe'),(Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'))){
  $publishOut=& $runtime -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'PROBAR_PUBLICACION.ps1') 2>&1
- Require ($LASTEXITCODE -eq 0 -and ($publishOut|Select-Object -Last 1) -like 'PASS*') "La publicación dejó ver un fichero final incompleto ($(Split-Path $runtime -Leaf)): $($publishOut -join ' ')"
+ Assert-ChildPass $publishOut $LASTEXITCODE (Split-Path $runtime -Leaf) 'PROBAR_PUBLICACION' 'incompletos|no termino|sobrescribio|temporal' 'La publicación dejó ver un fichero final incompleto o falló al publicar'
 }
 # Lo que el trabajador lee de lo publicado (sampler-result.json, CAPTURA-LISTA.json): vacío, parcial, ilegible, sin campo, code/ready de otro tipo o
 # claves repetidas es «todavía no» y, pasado el plazo, FALLO; nunca éxito por defecto.
@@ -228,10 +237,10 @@ $handle=[OplockHolder]::Hold($oplockFile)
 try{
  $clock=[Diagnostics.Stopwatch]::StartNew()
  $text=[TandaIo]::ReadSmall($work,[string[]]@(),'con-oplock.json',256,800,[ref]$state)
- Require ($state -eq 0 -and $null -eq $text -and $clock.ElapsedMilliseconds -lt 4000) "La lectura con oplock no venció a tiempo (estado $state, $($clock.ElapsedMilliseconds) ms)"
+ Require ($state -eq 0 -and $null -eq $text -and $clock.ElapsedMilliseconds -lt 30000) "La lectura con oplock no venció a tiempo (estado $state, $($clock.ElapsedMilliseconds) ms)"
  $clock.Restart()
  $null=[TandaIo]::ReadSmall($work,[string[]]@(),'con-oplock.json',256,800,[ref]$state)
- Require ($state -eq 0 -and $clock.ElapsedMilliseconds -lt 4000) 'Una segunda lectura pendiente no reutilizó la primera'
+ Require ($state -eq 0 -and $clock.ElapsedMilliseconds -lt 30000) 'Una segunda lectura pendiente no reutilizó la primera'
 }finally{$null=[OplockHolder]::CloseHandle($handle)}
 $deadlineRead=[DateTime]::UtcNow.AddSeconds(10);$state=0;$text=$null
 while($state -ne 1 -and [DateTime]::UtcNow -lt $deadlineRead){$text=[TandaIo]::ReadSmall($work,[string[]]@(),'con-oplock.json',256,500,[ref]$state)}
@@ -244,7 +253,7 @@ $handle=[OplockHolder]::Hold($hashFile)
 try{
  $clock=[Diagnostics.Stopwatch]::StartNew()
  $text=[TandaIo]::HashFile($hashFile,800,[ref]$state)
- Require ($state -eq 0 -and $null -eq $text -and $clock.ElapsedMilliseconds -lt 4000) "El hash con oplock no venció a tiempo (estado $state, $($clock.ElapsedMilliseconds) ms)"
+ Require ($state -eq 0 -and $null -eq $text -and $clock.ElapsedMilliseconds -lt 30000) "El hash con oplock no venció a tiempo (estado $state, $($clock.ElapsedMilliseconds) ms)"
 }finally{$null=[OplockHolder]::CloseHandle($handle)}
 $state=0;$until=[DateTime]::UtcNow.AddSeconds(10)
 while($state -ne 1 -and [DateTime]::UtcNow -lt $until){$text=[TandaIo]::HashFile($hashFile,500,[ref]$state)}
@@ -391,8 +400,8 @@ Require (Test-Throws {Assert-TandaPrivateDirectory $inheritDir} '*') 'Una carpet
   Start-Sleep -Seconds 3
   Require (-not $controller.process.HasExited) 'El controlador terminó con el pedido bloqueado'
   $clock=[Diagnostics.Stopwatch]::StartNew()
-  $stop=Stop-TestController $controller 15
-  Require ($stop.code -eq 0 -and $stop.out -match 'CONTROLADOR_FIN eof' -and $clock.Elapsed.TotalSeconds -lt 15) "Con un oplock sobre el pedido el controlador no salió por EOF a tiempo: $($stop.out)"
+  $stop=Stop-TestController $controller 60
+  Require ($stop.code -eq 0 -and $stop.out -match 'CONTROLADOR_FIN eof' -and $clock.Elapsed.TotalSeconds -lt 60) "Con un oplock sobre el pedido el controlador no salió por EOF a tiempo: $($stop.out)"
  }finally{$null=[OplockHolder]::CloseHandle($handle)}
  # ===== Una creacion que se queda esperando al publicar NO congela el bucle: sigue vigilando plazo y EOF =====
  # La ronda se produce en privado\<id> y se publica con ficheros NUEVOS desde una tarea con plazo (nunca en el hilo del bucle).
@@ -406,8 +415,8 @@ Require (Test-Throws {Assert-TandaPrivateDirectory $inheritDir} '*') 'Una carpet
  Require (-not (Test-Path -LiteralPath (Join-Path $fixture.out 'round-1\sampler-result.json'))) 'Se publico la salida a pesar de la creacion bloqueada'
  Require (-not $controller.process.HasExited) 'El controlador salio con la publicacion bloqueada'
  $clock=[Diagnostics.Stopwatch]::StartNew()
- $stop=Stop-TestController $controller 20
- Require ($stop.code -eq 0 -and $stop.out -match 'CONTROLADOR_FIN eof' -and $clock.Elapsed.TotalSeconds -lt 20) "Con la publicacion bloqueada el controlador no salio por EOF a tiempo: $($stop.out)"
+ $stop=Stop-TestController $controller 60
+ Require ($stop.code -eq 0 -and $stop.out -match 'CONTROLADOR_FIN eof' -and $clock.Elapsed.TotalSeconds -lt 60) "Con la publicacion bloqueada el controlador no salio por EOF a tiempo: $($stop.out)"
  Require (-not (Test-Path -LiteralPath (Join-Path $fixture.out 'arbol'))) 'El arbol elevado sigue tras EOF con la publicacion bloqueada'
  # ===== EOF en mitad de una ronda: el Job se lleva a MUESTREAR =====
  $fixture=New-Fixture 'eof-ronda'

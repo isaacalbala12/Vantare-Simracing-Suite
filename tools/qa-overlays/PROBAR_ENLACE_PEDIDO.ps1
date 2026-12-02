@@ -1,4 +1,7 @@
-param([string]$Controller="$PSScriptRoot/SAMPLER_CONTROL.ps1",[int]$Seconds=6,[int]$Load=4)
+# La carrera dura HASTA examinar un minimo de pedidos (y al menos $Seconds s) o hasta un tope generoso ($MaxSeconds s): no depende de lo
+# ocupado que este el servidor. Solo si agota el tope sin llegar al minimo el ensayo es INSUFICIENTE (ENSAYO_INSUFICIENTE, que no es una
+# aceptacion del controlador); `accepted` sigue exigiendose 0 sin relajar.
+param([string]$Controller="$PSScriptRoot/SAMPLER_CONTROL.ps1",[int]$Seconds=6,[int]$Load=4,[int]$MinReads=300,[int]$MaxSeconds=300)
 # Pedido de ronda y root-info: el controlador elevado NO debe seguir enlaces que el trabajador (dueno de evidence) cambie entre una
 # comprobacion y la apertura. Se prueba con el codigo REAL del controlador (extraido por AST/regex) con el CLR de pwsh 7 y con el de
 # Windows PowerShell 5.1. Sobre un controlador anterior (sin TandaFs) mide la carrera y FALLA.
@@ -65,17 +68,18 @@ try{
  $handle=$flip.BeginInvoke()
  $loads=@();for($i=0;$i -lt $Load;$i++){$p=[powershell]::Create();$null=$p.AddScript({$x=0;while(-not $args[0].Stop){$x++}}).AddArgument($stopFlag);$loads+=@{p=$p;h=$p.BeginInvoke()}}
  $accepted=0;$calls=0
- $until=[DateTime]::UtcNow.AddSeconds($Seconds)
- while([DateTime]::UtcNow -lt $until){
+ $clock=[Diagnostics.Stopwatch]::StartNew()
+ while($clock.Elapsed.TotalSeconds -lt $MaxSeconds -and ($clock.Elapsed.TotalSeconds -lt $Seconds -or $calls -lt $MinReads)){
   $script:Noted=@{}
   if(Test-RoundRequest 'round-1'){$accepted++}
   $calls++
  }
+ $elapsed=[math]::Round($clock.Elapsed.TotalSeconds,1)
  $stopFlag.Stop=$true;$null=$flip.EndInvoke($handle);foreach($l in $loads){$null=$l.p.EndInvoke($l.h)}
  if(-not $hasFs){throw "FALLO: el controlador no abre sin seguir enlaces ($accepted de $calls pedidos de enlace aceptados en la carrera)"}
- if($calls -lt 200){throw "FALLO: el ensayo apenas examino pedidos ($calls)"}
  if($accepted){throw "FALLO: el controlador acepto $accepted de $calls pedidos que eran un enlace simbolico cambiado entre comprobar y abrir"}
- "PASS: [$($PSVersionTable.PSVersion)] enlaces simbolicos, junctions, rutas de red y enlaces duros rechazados; ningun pedido de enlace alternado con un fichero normal fue aceptado ($calls lecturas en $Seconds s con $Load hilos de carga)"
+ if($calls -lt $MinReads){throw "ENSAYO_INSUFICIENTE: el ensayo apenas examino pedidos ($calls de al menos $MinReads en $elapsed s con $Load hilos de carga): el servidor esta demasiado ocupado; no es una aceptacion del controlador"}
+ "PASS: [$($PSVersionTable.PSVersion)] enlaces simbolicos, junctions, rutas de red y enlaces duros rechazados; ningun pedido de enlace alternado con un fichero normal fue aceptado ($calls lecturas en $elapsed s con $Load hilos de carga)"
 }finally{
  foreach($path in Get-ChildItem -LiteralPath $work -Recurse -Force -Attributes ReparsePoint -ErrorAction SilentlyContinue){try{$path.Delete()}catch{}}
  Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue

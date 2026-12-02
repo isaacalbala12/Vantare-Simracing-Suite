@@ -430,7 +430,7 @@ mod tests {
                 recording.worker.is_none() && recording.status.is_none(),
                 "{kind}"
             );
-            assert_eq!(recording.recording_event(), not_started(7), "{kind}");
+            assert_eq!(recording.recording_event(), Some(not_started(7)), "{kind}");
             recording.finish(&mut core);
             if kind == "link" {
                 std::fs::remove_dir(&recordings).unwrap();
@@ -446,11 +446,11 @@ mod tests {
         std::fs::remove_dir_all(base).unwrap();
     }
 
-    fn not_started(started_at_ms: u64) -> Option<RecordingEvent> {
-        Some(RecordingEvent {
+    fn not_started(started_at_ms: u64) -> RecordingEvent {
+        RecordingEvent {
             started_at_ms,
             state: RecordingEventState::NotStarted,
-        })
+        }
     }
 
     #[test]
@@ -489,7 +489,7 @@ mod tests {
             panic!("sin carpeta no se busca el helper")
         });
         assert!(recording.worker.is_none());
-        assert_eq!(recording.recording_event(), not_started(8));
+        assert_eq!(recording.recording_event(), Some(not_started(8)));
         recording.finish(&mut core);
         std::fs::remove_file(blocker).unwrap();
     }
@@ -1032,7 +1032,7 @@ mod tests {
         assert!(recording.worker.is_none());
         assert!(recording.failed);
         // #2953: pedida y sin arrancar; el aviso no es el de una parada a mitad.
-        assert_eq!(recording.recording_event(), not_started(1));
+        assert_eq!(recording.recording_event(), Some(not_started(1)));
         let status: serde_json::Value = serde_json::from_slice(
             &std::fs::read(directory.join("recording-status.json")).unwrap(),
         )

@@ -221,7 +221,9 @@ $script:transfer=[Collections.Generic.List[string]]::new()
 $script:fakeUser='PC\isaac';$script:tamper=$false
 function Assert-TandaMachineRegistry {}
 function Start-Sleep {param($Seconds,$Milliseconds)}
+$script:sshTargets=[Collections.Generic.List[string]]::new()
 function scp {
+ $script:sshTargets.Add([string]($args|Where-Object {$_ -match '^[^@\s]+@[^:\s]+:'}|Select-Object -First 1))
  if($args -contains '-r'){$script:transfer.Add('upload')}
  else {
   $script:transfer.Add('download')
@@ -230,11 +232,20 @@ function scp {
  }
  $global:LASTEXITCODE=0
 }
+# Controlador elevado: solo la medición lo lanza (nunca la tanda visual) y se cierra con la evidencia ya verificada.
+function Assert-TandaElevatedHashes {param($Destination,$Info,$Ids) $script:transfer.Add('integridad')}  # sin medición autorizada no hay rondas: no debe llamarse
+function Start-TandaServerController {param($Root,$Manifest,$Stamp) $script:transfer.Add('controller');@{process=[pscustomobject]@{HasExited=$false}}}
+function Stop-TandaServerController {param($Handle,$Remote,$Destination) $script:transfer.Add('controller-stop')}
+# El origen de las herramientas se prueba aparte (PROBAR_FUENTE_HERRAMIENTAS.ps1); aquí no hay repositorio.
+function Assert-TandaToolsSource {param($ToolsSha)}
 function Invoke-TandaSsh {param($Target,$Code)
- if($Code -like '*Win32_ComputerSystem*') {return (@{user=$script:fakeUser;sessions=@(1)}|ConvertTo-Json -Compress)}
- if($Code -like '*evidence-hashes.json*' -and $Code.StartsWith('Test-Path')){return 'True'}
- if($Code -like '*tar -cf*'){return $script:fakeHash}
+ $script:sshTargets.Add([string]$Target)
+ if($Code -like '*Win32_ComputerSystem*') {return (@{user=$script:fakeUser;sessions=@(1);sids=@('S-1-5-21-1111111111-2222222222-3333333333-1001');accounts=@($script:fakeUser);profiles=@('C:\Users\isaac');pwsh_alias=@($true)}|ConvertTo-Json -Compress)}
+ if($Code -like '*evidence-tar.json*' -and $Code.StartsWith('Test-Path')){return 'True'}
+ if($Code -like '*Get-FileHash*evidence.tar*'){return $script:fakeHash}
+ if($Code -like '*salida-elevada*hashes.json*'){return '{"rounds":[]}'}
  if($Code -like '*Set-Content*copia-servidor.json*'){$script:transfer.Add('verified-ack');return ''}
+ if($Code -like '*QA_LAYOUT*'){$null=[scriptblock]::Create($Code);return ''}
  if($Code -like '*Set-ScheduledTask*'){
   if(-not $script:transfer.Contains('verified-ack')){throw 'Apagar antes de ACK'}
   $script:transfer.Add('interactive-finish');return ''
@@ -242,8 +253,9 @@ function Invoke-TandaSsh {param($Target,$Code)
  if($Code -like '*apagado.json*'){return '{"accepted":true}'}
  if($Code -like '*Unregister-ScheduledTask*'){$script:transfer.Add('unregister');return ''}
  if($Code -like '*Register-ScheduledTask*'){
-  if($Code -like '*SAMPLER_TANDA.ps1*'){if($Code -notlike '*RunLevel Highest*' -or $Code -notlike "*`$exe='C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'*" -or $Code -like '*Get-Command pwsh*'){throw 'Sampler no elevado o sin ruta canónica'};$script:transfer.Add('register-sampler')}
-  else {if($Code -notlike '*RunLevel Limited*'){throw 'Capturas/lifecycle elevados'};$script:transfer.Add('register-worker')}
+  # Sin tarea elevada: el sampler lo lanza el controlador por SSH; solo se registra el trabajador Limited.
+  if($Code -like '*RunLevel Highest*' -or $Code -like '*-sampler-*'){throw 'Se registró una tarea elevada del sampler'}
+  if($Code -notlike '*RunLevel Limited*'){throw 'Capturas/lifecycle elevados'};$script:transfer.Add('register-worker')
   return ''
  }
  return ''
@@ -251,7 +263,11 @@ function Invoke-TandaSsh {param($Target,$Code)
 $script:DestinoServidor=Join-Path $sandbox 'server-copy'
 $null=New-Item -ItemType Directory -Path $script:DestinoServidor
 Invoke-TandaServer $root
-if(($script:transfer -join ',') -ne 'upload,register-sampler,register-worker,download,verified-ack,interactive-finish,unregister,unregister'){throw ('Orden de transferencia/apagado incorrecto: '+($script:transfer -join ','))}
+if(($script:transfer -join ',') -ne 'upload,controller,register-worker,download,controller-stop,verified-ack,interactive-finish,unregister'){throw ('Orden de transferencia/apagado incorrecto: '+($script:transfer -join ','))}
+# Cuenta SSH dedicada: todo SSH/scp de la tanda visual va a vantare-qa@, nunca a isaac@ (la sesión es de isaac).
+if($script:sshTargets.Count -lt 8 -or @($script:sshTargets|Where-Object {$_ -cne 'vantare-qa@100.83.142.118' -and -not $_.StartsWith('vantare-qa@100.83.142.118:',[StringComparison]::Ordinal)}).Count){
+ throw ('SSH/scp de la tanda visual fuera de vantare-qa@: '+(($script:sshTargets|Select-Object -Unique) -join ','))
+}
 # Sesión ausente: nada de copiar, registrar tareas o apagar.
 $script:transfer.Clear();$script:fakeUser=$null
 $rejected=$false

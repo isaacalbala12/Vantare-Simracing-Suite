@@ -16,6 +16,11 @@ PRESENTMON_SHA = "b2a706bc6ad475749e3b7e3409263aa1e6906d45bdcf993f6dbc0f660188f1
 CORPUS_SHA = "c5b827ce1cfa558e732da934f11eb0f83f5dfb9e8a3c793f4d3f65ef8ca2a01c"
 # Tamaños son orientativos del plan; se exige igualdad del tamaño real de ambos PNG.
 # No se redimensiona la salida para superar el diff.
+# TANDA.ps1 se ejecuta desde la raíz del kit y carga estos scripts de su misma carpeta ($PSScriptRoot): sin ellos el
+# coordinador no arranca en el kit aunque las pruebas pasen desde tools/qa-overlays.
+ROOT_SCRIPTS = ("TANDA.ps1", "SEGURIDAD_TANDA.ps1", "LICENCIA_TANDA.ps1", "DISPOSICION_TANDA.ps1",
+                "CONTROLADOR_TANDA.ps1", "SAMPLER_CONTROL.ps1", "ENTORNO_ELEVADO.ps1")
+
 SCENES = {
     "delta-trace": ("delta-trace-design-system.sequence.json", (760, 192)),
     "car-damage-visual": ("car-damage-visual-design-system.sequence.json", (200, 272)),
@@ -148,8 +153,40 @@ def prefixes(count):
     return sorted({value for value in (1, 3, 10, 121, 197, count) if value <= count})
 
 
+def assert_clean_checkout(source, *paths):
+    """El kit lleva herramientas del commit (tools_sha): un fichero versionado modificado o borrado en la copia de trabajo
+    se copiaría con contenido distinto del que el SHA declara."""
+    changes = subprocess.run(["git", "-C", str(source), "status", "--porcelain", "-z", "--untracked-files=no", "--", *(paths or (".",))],
+                             check=True, stdout=subprocess.PIPE).stdout
+    if changes.strip(b"\0"):
+        names = ", ".join(os.fsdecode(entry[3:]) for entry in changes.split(b"\0") if entry)
+        raise ValueError(f"La copia de trabajo de las herramientas tiene cambios sin confirmar ({names}); el kit declararía un tools_sha que no los contiene")
+
+
+SYSTEM_POWERCFG = re.compile(r"""\(\s*Join-Path\s+\(\s*\[Environment\]::SystemDirectory\s*\)\s+(['"])powercfg\.exe\1\s*\)""", re.IGNORECASE)
+
+
+def sampler_code(text):
+    """Texto del script sin comentarios (de bloque y de línea): el nombre de un programa en un comentario no lo invoca."""
+    text = re.sub(r"<#.*?#>", "", text, flags=re.DOTALL)
+    return "\n".join(re.sub(r"(^|\s)#.*$", "", line) for line in text.splitlines())
+
+
+def assert_sampler_has_isolation_fixes(sampler):
+    """El controlador elevado exige un muestreador de Windows PowerShell 5.1: DLL con hash y powercfg por la carpeta del sistema
+    (#2976). Toda mención de powercfg en el código debe ser esa ruta; cualquier otra forma (& powercfg, & 'powercfg', powercfg.exe,
+    Start-Process, cmd /c) se resuelve por PATH."""
+    code = sampler_code((Path(sampler) / "MUESTREAR.ps1").read_text(encoding="utf-8-sig"))
+    defined = re.search(r"(?im)^\s*function\s+Import-Vantare141Source\b", code)
+    used = len(re.findall(r"Import-Vantare141Source\b", code)) > 1
+    anywhere = SYSTEM_POWERCFG.sub("", code)
+    if not defined or not used or not SYSTEM_POWERCFG.search(code) or re.search(r"powercfg", anywhere, re.IGNORECASE):
+        raise ValueError("El muestreador no incluye las correcciones de aislamiento (#2976): fusionarlas antes de preparar el kit")
+
+
 def copy_tracked_tree(source, output):
     source, output = Path(source), Path(output)
+    assert_clean_checkout(source)
     entries = subprocess.run(["git", "-C", str(source), "ls-files", "-z", "--", "."],
                              check=True, stdout=subprocess.PIPE).stdout
     output.mkdir(parents=True, exist_ok=False)
@@ -420,11 +457,15 @@ def prepare(repo, output, binary_directory, presentmon=None, corpus=None, invent
     scripts = Path(__file__).resolve().parent
     manifest["tools_sha"] = subprocess.check_output(["git", "-C", str(scripts), "rev-parse", "HEAD"], text=True).strip()
     copy_tracked_tree(scripts, output / "tools/qa-overlays")
+    # El muestreador es HERRAMIENTA de la tanda, no producto: sale del mismo commit que las herramientas (tools_sha), no del
+    # SHA fuente de los binarios. Si no, un kit con binarios de un commit anterior llevaría un MUESTREAR sin las correcciones
+    # que exige el controlador (Windows PowerShell 5.1, powercfg por API, DLL con hash).
     sampler = Path("vantare-v2/native/pruebas-rune/muestreador")
-    copy_tracked_tree(repo / sampler, output / sampler)
-    shutil.copyfile(scripts / "TANDA.ps1", output / "TANDA.ps1")
-    shutil.copyfile(scripts / "SEGURIDAD_TANDA.ps1", output / "SEGURIDAD_TANDA.ps1")
-    shutil.copyfile(scripts / "LICENCIA_TANDA.ps1", output / "LICENCIA_TANDA.ps1")
+    assert_sampler_has_isolation_fixes(scripts.parents[1] / sampler)
+    copy_tracked_tree(scripts.parents[1] / sampler, output / sampler)
+    assert_clean_checkout(scripts, *ROOT_SCRIPTS)
+    for name in ROOT_SCRIPTS:
+        shutil.copyfile(scripts / name, output / name)
     shutil.copyfile(repo / "vantare-v2/native/ui/diff.py", output / "diff.py")
     (output / "vantare-v2/native/ui").mkdir(parents=True, exist_ok=True)
     shutil.copyfile(repo / "vantare-v2/native/ui/diff.py", output / "vantare-v2/native/ui/diff.py")

@@ -1,5 +1,6 @@
 """Valida selección y orden de fixtures existentes, sin ejecutables ni GPU."""
 import json
+import re
 import shutil
 import unittest
 import tempfile
@@ -9,6 +10,12 @@ from pathlib import Path
 from unittest.mock import patch
 import preparar_tanda as packaging
 from preparar_tanda import SCENES, photos, prefixes, looks, specifications
+
+
+def commit_all(root):
+    subprocess.run(["git", "-C", str(root), "add", "-A"], check=True)
+    subprocess.run(["git", "-C", str(root), "-c", "user.name=prueba", "-c", "user.email=prueba@example.invalid",
+                    "commit", "-q", "-m", "fixture"], check=True)
 
 
 class InputsTests(unittest.TestCase):
@@ -72,6 +79,8 @@ class InputsTests(unittest.TestCase):
             fixture = next(packaging.specifications(repo))
             with patch.object(packaging.subprocess, "check_output", return_value=sha + "\n"), \
                  patch.object(packaging, "copy_tracked_tree", side_effect=shutil.copytree), \
+                 patch.object(packaging, "assert_clean_checkout"), \
+                 patch.object(packaging, "assert_sampler_has_isolation_fixes"), \
                  patch.object(packaging, "specifications", return_value=[fixture]), \
                  patch.object(packaging, "PRESENTMON_SHA", packaging.digest(pm)), \
                  patch.object(packaging, "CORPUS_SHA", packaging.digest(corpus)):
@@ -102,6 +111,29 @@ class InputsTests(unittest.TestCase):
             with self.assertRaises(FileExistsError):
                 packaging.seal_measurement(output, archive)
 
+    def test_root_scripts_cover_every_script_tanda_loads_from_its_own_folder(self):
+        scripts = Path(packaging.__file__).resolve().parent
+        reachable, pending = set(), ["TANDA.ps1"]
+        while pending:
+            name = pending.pop()
+            if name in reachable:
+                continue
+            reachable.add(name)
+            text = (scripts / name).read_text(encoding="utf-8-sig")
+            pending += re.findall(r"\$PSScriptRoot\s+'([A-Za-z_]+\.ps1)'", text)
+        self.assertGreater(len(reachable), 1)
+        self.assertEqual(sorted(reachable - set(packaging.ROOT_SCRIPTS)), [], "el kit no copia a su raíz un script que TANDA.ps1 carga")
+        for name in packaging.ROOT_SCRIPTS:
+            self.assertTrue((scripts / name).is_file(), name)
+
+    def test_sampler_comes_from_the_tools_commit_not_from_the_source_repo(self):
+        source = Path(packaging.prepare.__code__.co_filename).read_text(encoding="utf-8")
+        self.assertIn('copy_tracked_tree(scripts.parents[1] / sampler, output / sampler)', source)
+        self.assertNotIn('copy_tracked_tree(repo / sampler, output / sampler)', source)
+        # La disposición supuesta existe: tools/qa-overlays está dos niveles bajo la raíz que contiene el muestreador.
+        scripts = Path(packaging.__file__).resolve().parent
+        self.assertTrue((scripts.parents[1] / "vantare-v2/native/pruebas-rune/muestreador/MUESTREAR.ps1").is_file())
+
     def test_copy_tools_excludes_untracked_files(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -109,10 +141,67 @@ class InputsTests(unittest.TestCase):
             source.mkdir()
             subprocess.run(["git", "init", "-q", str(root)], check=True)
             (source / "published.py").write_text("fixture", encoding="utf-8")
-            subprocess.run(["git", "-C", str(root), "add", "tools/published.py"], check=True)
+            commit_all(root)
             (source / "qa-license.key").write_text("FAKE UNTRACKED PRIVATE MATERIAL", encoding="utf-8")
             packaging.copy_tracked_tree(source, target)
             self.assertEqual(sorted(path.name for path in target.iterdir()), ["published.py"])
+
+    def test_a_modified_or_deleted_tracked_tool_aborts_the_kit_instead_of_copying_other_content(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "tools"
+            source.mkdir()
+            subprocess.run(["git", "init", "-q", str(root)], check=True)
+            (source / "published.py").write_text("committed", encoding="utf-8")
+            (source / "other.py").write_text("committed", encoding="utf-8")
+            commit_all(root)
+            packaging.copy_tracked_tree(source, root / "clean")
+            (source / "published.py").write_text("edited after the commit", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "cambios sin confirmar.*published.py"):
+                packaging.copy_tracked_tree(source, root / "dirty")
+            self.assertFalse((root / "dirty").exists())
+            subprocess.run(["git", "-C", str(root), "checkout", "-q", "--", "."], check=True)
+            (source / "other.py").unlink()
+            with self.assertRaisesRegex(ValueError, "cambios sin confirmar.*other.py"):
+                packaging.copy_tracked_tree(source, root / "deleted")
+            subprocess.run(["git", "-C", str(root), "checkout", "-q", "--", "."], check=True)
+            (source / "published.py").write_text("staged only", encoding="utf-8")
+            subprocess.run(["git", "-C", str(root), "add", "tools/published.py"], check=True)
+            with self.assertRaisesRegex(ValueError, "cambios sin confirmar.*published.py"):
+                packaging.assert_clean_checkout(source, "published.py")
+            packaging.assert_clean_checkout(source, "other.py")
+
+    def test_the_kit_requires_the_sampler_with_the_5_1_isolation_fixes(self):
+        marker = "function Import-Vantare141Source {}\nImport-Vantare141Source 'Captura.cs' 'Captura'\n"
+        system = "$scheme=(& (Join-Path ([Environment]::SystemDirectory) 'powercfg.exe') /getactivescheme | Out-String)\n"
+        with tempfile.TemporaryDirectory() as temporary:
+            sampler = Path(temporary)
+
+            def write(text):
+                (sampler / "MUESTREAR.ps1").write_text(text, encoding="utf-8")
+
+            write(marker + system)
+            packaging.assert_sampler_has_isolation_fixes(sampler)
+            write(marker + system + "# antes: & powercfg /getactivescheme\n<# & powercfg\n#>\n")
+            packaging.assert_sampler_has_isolation_fixes(sampler)
+            rejected = {
+                "powercfg por PATH": marker + "$scheme=(& powercfg /getactivescheme | Out-String)\n",
+                "powercfg entre comillas simples": marker + "$scheme=(& 'powercfg' /getactivescheme)\n",
+                "powercfg entre comillas dobles": marker + '$scheme=(& "powercfg" /getactivescheme)\n',
+                "powercfg.exe sin ruta": marker + "$scheme=(& powercfg.exe /getactivescheme)\n",
+                "Start-Process": marker + "Start-Process powercfg -ArgumentList '/getactivescheme'\n",
+                "cmd /c": marker + "cmd /c powercfg /getactivescheme\n",
+                "la ruta del sistema y ademas otra por PATH": marker + system + "& powercfg /list\n",
+                "ruta del sistema con variable de entorno": marker + "$scheme=(& (Join-Path $env:SystemRoot 'powercfg.exe') /x)\n",
+                "sin el marcador de #2976": system,
+                "marcador solo definido, nunca usado": "function Import-Vantare141Source {}\n" + system,
+                "marcador solo en un comentario": "# Import-Vantare141Source\n" + system,
+                "sin powercfg por la carpeta del sistema": marker,
+            }
+            for name, text in rejected.items():
+                write(text)
+                with self.subTest(name), self.assertRaisesRegex(ValueError, "#2976"):
+                    packaging.assert_sampler_has_isolation_fixes(sampler)
 
     def test_visual_package_only_needs_binaries_from_the_frozen_source(self):
         repo = Path(__file__).resolve().parents[2]
@@ -134,6 +223,8 @@ class InputsTests(unittest.TestCase):
             fixture = next(packaging.specifications(repo))
             with patch.object(packaging.subprocess, "check_output", return_value=sha + "\n"), \
                  patch.object(packaging, "copy_tracked_tree", side_effect=shutil.copytree), \
+                 patch.object(packaging, "assert_clean_checkout"), \
+                 patch.object(packaging, "assert_sampler_has_isolation_fixes"), \
                  patch.object(packaging, "specifications", return_value=[fixture]):
                 manifest = packaging.prepare(repo, root / "output", binaries, visual_sha=sha)
             self.assertEqual(manifest["scope"], "visual-lifecycle")
@@ -234,6 +325,8 @@ class InputsTests(unittest.TestCase):
                 return "c5b827ce1cfa558e732da934f11eb0f83f5dfb9e8a3c793f4d3f65ef8ca2a01c" if Path(path) == corpus else actual_digest(path)
             with patch.object(packaging.subprocess, "check_output", return_value=packaging.SOURCE_SHA + "\n"), \
                  patch.object(packaging, "copy_tracked_tree", side_effect=shutil.copytree), \
+                 patch.object(packaging, "assert_clean_checkout"), \
+                 patch.object(packaging, "assert_sampler_has_isolation_fixes"), \
                  patch.object(packaging, "PRESENTMON_SHA", actual_digest(pm)), \
                  patch.object(packaging, "digest", side_effect=fake_corpus_digest):
                 manifest = packaging.prepare(repo, root / "output", binaries, pm, corpus, inventory)

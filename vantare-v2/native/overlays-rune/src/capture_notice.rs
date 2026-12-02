@@ -24,14 +24,13 @@ pub fn run(args: &[OsString]) -> Result<(), Failure> {
 fn execute(args: &[OsString]) -> Result<(), Failure> {
     let [state, width, height, output] = args else {
         return Err(Failure::input(
-            "--capture-notice degraded|stopped ancho alto salida.png",
+            "--capture-notice degraded|stopped|not-started ancho alto salida.png",
         ));
     };
-    let state = match state.to_str() {
-        Some("degraded") => RecordingEventState::Degraded,
-        Some("stopped") => RecordingEventState::Stopped,
-        _ => return Err(Failure::input("estado: degraded/stopped")),
-    };
+    let state = state
+        .to_str()
+        .and_then(state_of)
+        .ok_or_else(|| Failure::input("estado: degraded/stopped/not-started"))?;
     let side = |value: &OsString| {
         value
             .to_str()
@@ -66,6 +65,15 @@ fn prepare(
     start: Instant,
 ) -> Result<Runtime<Painter>, Failure> {
     prepare_with(state, size, start, &[])
+}
+
+fn state_of(name: &str) -> Option<RecordingEventState> {
+    match name {
+        "degraded" => Some(RecordingEventState::Degraded),
+        "stopped" => Some(RecordingEventState::Stopped),
+        "not-started" => Some(RecordingEventState::NotStarted),
+        _ => None,
+    }
 }
 
 /// `obstacles`: widgets (Banderas, Avisos de sesión) que empujan el aviso.
@@ -136,6 +144,12 @@ mod tests {
                 (1060, 187),
                 [0xe1, 0x4a, 0x54, 0xff],
             ),
+            (
+                RecordingEventState::NotStarted,
+                (1280, 720),
+                (420, 94),
+                [0xe1, 0x4a, 0x54, 0xff],
+            ),
         ] {
             let size = Size {
                 width: width as f32,
@@ -146,8 +160,14 @@ mod tests {
                 runtime.find("recording-notice"),
                 Some(((left + 220) as f32, (top + 38) as f32))
             );
+            // Cada texto existe y cabe en una línea dentro del panel.
             for part in ["label", "title", "detail"] {
-                assert!(runtime.find(&format!("recording-notice-{part}")).is_some());
+                let key = format!("recording-notice-{part}");
+                let ([x, _, text_width, text_height], _) = runtime.presented(&key).unwrap();
+                assert!(
+                    x + text_width <= (left + 440 - 16) as f32 && text_height < 32.0,
+                    "{state:?} {part}: {x}+{text_width}x{text_height}"
+                );
             }
 
             // Rune consume las mismas instancias que Offscreen y escribe BGRA premultiplicado.
@@ -181,6 +201,44 @@ mod tests {
     }
 
     #[test]
+    fn not_started_is_accepted_by_name_and_paints_the_same_accent_and_icon_as_stopped() {
+        assert_eq!(
+            state_of("not-started"),
+            Some(RecordingEventState::NotStarted)
+        );
+        assert_eq!(state_of("notStarted"), None);
+        let accent_and_icon = |state| {
+            // Un pintor por imagen: reutilizado, solo repinta lo que cambia.
+            let mut cpu = CpuPainter::new(1);
+            let size = Size {
+                width: 1920.0,
+                height: 1080.0,
+            };
+            let mut runtime = prepare(state, size, Instant::now()).unwrap();
+            cpu.fill_masks(&mut runtime.text.atlas);
+            let scene = Scene::new(
+                &runtime.instances,
+                &runtime.text.atlas,
+                &runtime.images,
+                (1920, 1080),
+                runtime.clear_color(),
+            )
+            .srgb_blend(runtime.srgb_blend());
+            let mut pixels = vec![0; 1920 * 1080 * 4];
+            cpu.paint(&scene, &mut Target::new(&mut pixels, 1920, 1080))
+                .expect("pintura CPU del aviso");
+            // Franja izquierda del panel (740, 140): borde de color e icono.
+            (140..216)
+                .flat_map(|y| pixels[(y * 1920 + 740) * 4..(y * 1920 + 806) * 4].to_vec())
+                .collect::<Vec<u8>>()
+        };
+        assert_eq!(
+            accent_and_icon(RecordingEventState::NotStarted),
+            accent_and_icon(RecordingEventState::Stopped)
+        );
+    }
+
+    #[test]
     fn cpu_capture_with_small_scale_moves_below_stacked_obstacles() {
         let size = Size {
             width: 320.0,
@@ -197,23 +255,22 @@ mod tests {
             opacity: 1.0,
         };
         let obstacles = [obstacle(0.0, 100.0), obstacle(108.0, 40.0)];
-        let runtime = prepare_with(
+        for state in [
             RecordingEventState::Stopped,
-            size,
-            Instant::now(),
-            &obstacles,
-        )
-        .unwrap();
-        let ([x, y, width, height], _) = runtime.presented("recording-notice").unwrap();
-        let close = |got: f32, expected: f32| {
-            assert!((got - expected).abs() < 0.01, "{got} en vez de {expected}");
-        };
-        close(width, 440.0 * scale);
-        close(height, 76.0 * scale);
-        close(x, 0.0);
-        // Debajo de la última pila de obstáculos más el hueco de 8 px.
-        close(y, 148.0 + 8.0);
-        assert!(y + height <= size.height);
+            RecordingEventState::NotStarted,
+        ] {
+            let runtime = prepare_with(state, size, Instant::now(), &obstacles).unwrap();
+            let ([x, y, width, height], _) = runtime.presented("recording-notice").unwrap();
+            let close = |got: f32, expected: f32| {
+                assert!((got - expected).abs() < 0.01, "{got} en vez de {expected}");
+            };
+            close(width, 440.0 * scale);
+            close(height, 76.0 * scale);
+            close(x, 0.0);
+            // Debajo de la última pila de obstáculos más el hueco de 8 px.
+            close(y, 148.0 + 8.0);
+            assert!(y + height <= size.height);
+        }
     }
 
     #[test]
@@ -275,7 +332,7 @@ mod tests {
     #[ignore = "genera PNG a mano; necesita VANTARE_DUMP_DIR"]
     #[allow(clippy::type_complexity)]
     fn dump_notice_pngs() {
-        use RecordingEventState::{Degraded, Stopped};
+        use RecordingEventState::{Degraded, NotStarted, Stopped};
         let Some(dir) = std::env::var_os("VANTARE_DUMP_DIR") else {
             return;
         };
@@ -293,7 +350,27 @@ mod tests {
         let stacked = vec![obstacle(0.0, 100.0), obstacle(108.0, 40.0)];
         // (nombre, ancho, alto, obstáculos, pasos (ms, aviso que llega), foto en ms)
         type Step = (u64, Option<RecordingEventState>);
+        let still = |name, w, h, obstacles, state| {
+            (
+                name,
+                w,
+                h,
+                obstacles,
+                vec![(0, Some(state)), (150, None)],
+                150,
+            )
+        };
         let cases: Vec<(&str, f32, f32, Vec<Placement>, Vec<Step>, u64)> = vec![
+            still("c-1920x1080-t150", 1920.0, 1080.0, vec![], NotStarted),
+            still("c-1280x720-t150", 1280.0, 720.0, vec![], NotStarted),
+            still("b-1280x720-t150", 1280.0, 720.0, vec![], Stopped),
+            still(
+                "c-320x240-obstaculos-t150",
+                320.0,
+                240.0,
+                stacked.clone(),
+                NotStarted,
+            ),
             (
                 "a-1920x1080-t75",
                 1920.0,
@@ -364,8 +441,9 @@ mod tests {
                 2075,
             ),
         ];
-        let mut cpu = CpuPainter::new(1);
         for (name, w, h, obstacles, steps, _shot) in cases {
+            // Un pintor por imagen: reutilizado, solo repinta lo que cambia.
+            let mut cpu = CpuPainter::new(1);
             let size = Size {
                 width: w,
                 height: h,

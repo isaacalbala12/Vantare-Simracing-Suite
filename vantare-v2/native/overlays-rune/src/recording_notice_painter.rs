@@ -147,7 +147,7 @@ impl Painter {
         let neo = &style.styles.neo;
         let (accent, ink) = match kind {
             Kind::Degraded => (style.accents.amber, style.colors.yellow_text),
-            Kind::Stopped => (style.accents.red, style.colors.loss),
+            Kind::Stopped | Kind::NotStarted => (style.accents.red, style.colors.loss),
         };
         let copy = kind.text();
         let label = text(copy.label.to_uppercase())
@@ -210,7 +210,7 @@ impl Painter {
 }
 
 fn icon(kind: Kind, accent: Color) -> El {
-    let stopped = kind == Kind::Stopped;
+    let stopped = kind.ended();
     let end = if stopped { 360.0_f32 } else { 300.0_f32 };
     let points: Vec<_> = (0..=32)
         .map(|i| {
@@ -244,7 +244,11 @@ mod tests {
     fn fade_takes_150_ms_on_each_side_of_either_notice_and_then_stops() {
         let start = Instant::now();
         let ms = Duration::from_millis;
-        for (kind, ends_at) in [(Kind::Degraded, 6_000), (Kind::Stopped, 10_000)] {
+        for (kind, ends_at) in [
+            (Kind::Degraded, 6_000),
+            (Kind::Stopped, 10_000),
+            (Kind::NotStarted, 10_000),
+        ] {
             let notice = Shown {
                 kind,
                 since: start,

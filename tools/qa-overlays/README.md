@@ -619,7 +619,7 @@ Reglas: (A) **lo elevado nunca crea, escribe ni borra nada bajo carpetas del tra
 `salida-elevada`. El ACK `copia-servidor.json` ya no existe: la huella de la copia verificada viaja como argumento
 `-CopiaVerificada` de la tarea de apagado que registra el servidor, y el trabajador la compara con su `evidence-hashes.json`.
 (B) Todo acceso elevado a esas carpetas pasa por `TandaFs.cs` (misma fuente en TANDA por SSH y en el controlador del sampler;
-MUESTREAR la usará en un PR aparte, hoy NO la usa; `PROBAR_CONTROLADOR.ps1` exige que la copia embebida sea idéntica): se abre UNA raíz
+MUESTREAR también, para bloquear la imagen del proceso medido con `Lock-RootImage`; `PROBAR_CONTROLADOR.ps1` exige que la copia embebida sea idéntica y `test_compilar_tipos.ps1`, en `pruebas-rune`, que lo sea la del muestreador): se abre UNA raíz
 de confianza (solo administradores) y cada componente se abre con `NtCreateFile` **relativa al handle anterior**, con `OBJ_DONT_REPARSE`
 + `FILE_OPEN_REPARSE_POINT` y sin `FILE_SHARE_DELETE`; no se vuelve a abrir nada por ruta absoluta. Un reparse point (también el de la
 carpeta ya fijada, convertida en sitio) hace fallar la apertura CERRADA; si el sistema no admite `OBJ_DONT_REPARSE` falla cerrado, sin

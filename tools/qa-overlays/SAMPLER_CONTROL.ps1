@@ -114,7 +114,7 @@ public static class TandaJob {
 }
 '@
 # Lectura de ficheros de EVIDENCIA (del TRABAJADOR) con tiempo limite y SIN seguir enlaces. TandaFs.cs (misma fuente que usan el
-# servidor por SSH; MUESTREAR la usara en un PR aparte, hoy NO la usa; una prueba exige que sea identica) fija la cadena <sesion>\evidence\perf\<id> abriendo cada
+# servidor por SSH y MUESTREAR, que la usa para bloquear la imagen medida; una prueba exige que sea identica) fija la cadena <sesion>\evidence\perf\<id> abriendo cada
 # componente sin seguir reparse points: un enlace simbolico o junction (incluso a una ruta de red) se rechaza sin tocar su destino.
 # Un proceso del usuario puede ademas poner un oplock sobre sampler-pedido.json o root-info.json: abrirlo para leer queda
 # bloqueado hasta que el dueno lo libere y, si el bucle principal esperase ahi, dejaria de vigilar el plazo y el EOF de stdin. La

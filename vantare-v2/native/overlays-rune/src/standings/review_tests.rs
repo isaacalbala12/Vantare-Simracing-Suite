@@ -183,7 +183,18 @@ fn gpui_class_leader_gained_loss_even_and_player_best_inks() {
 }
 #[test]
 fn gpui_fit_uses_real_text_tolerance_and_tabular_kerning_features() {
+    // Las fuentes de medida son globales al proceso: otro test que cree su
+    // `TextSystem` (p. ej. Eficiencia, con «Inter W400») las cambia a la vez y
+    // `fit` mide con otra tipografía («AB…» en vez de «ABC…», #2988). El guardián,
+    // creado antes, deja esa elección solo en este hilo.
+    let _families = rune::text::with_families("Inter", "Inter");
     let _fonts = TextSystem::new(crate::vantare::FONTS, ("Inter", "Inter"));
+    // Fuerza la carrera: otro hilo cambia las fuentes globales antes de medir.
+    std::thread::spawn(|| {
+        let _ = TextSystem::new(crate::eficiencia::FONTS, ("Inter W400", "Inter W400"));
+    })
+    .join()
+    .unwrap();
     let style = Style::compiled();
     let o = Options::from_settings(&config("standard"));
     let plan = super::super::layout::plan(None, &o, &style);

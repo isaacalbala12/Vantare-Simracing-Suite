@@ -45,10 +45,24 @@ function Import-Vantare141Source {
         $null=[Reflection.Assembly]::Load($bytes)
     } finally { Remove-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue }
 }
-foreach ($file in @('Contadores','Captura','Temperatura')) {
-    if (-not (('Vantare141.' + @{Contadores='Counters';Captura='CaptureSession';Temperatura='GpuThermals'}[$file]) -as [type])) {
+# TandaFs.cs: lectura sin seguir enlaces y bloqueo del exe medido (misma fuente que usan el servidor por SSH y el controlador).
+foreach ($file in @('Contadores','Captura','Temperatura','TandaFs')) {
+    if (-not (@{Contadores='Vantare141.Counters';Captura='Vantare141.CaptureSession';Temperatura='Vantare141.GpuThermals';TandaFs='TandaFs'}[$file] -as [type])) {
         Import-Vantare141Source (Join-Path $PSScriptRoot ($file+'.cs')) $file
     }
+}
+# Imagen del proceso medido: ENDURECIMIENTO PARCIAL, no una garantia completa. Al recibir su identidad se BLOQUEA el fichero abierto: cada
+# componente de la ruta se abre sin seguir enlaces y el handle no comparte escritura ni borrado, de modo que desde ese momento y hasta
+# el final de la ronda ese fichero no se puede renombrar, borrar ni sobrescribir. No se lee nada al bloquear (leer ~200 MB durante el
+# arranque contaminaria la medicion); el SHA-256 se calcula AL FINAL desde ese MISMO handle y debe coincidir con el declarado. Si el
+# trabajador ya tenia la imagen abierta con escritura, el bloqueo falla y la ronda es invalida.
+# LO QUE NO CUBRE (fuera de alcance hasta el rediseno, issue «MUESTREAR: ligar el proceso medido al fichero de imagen del kit»): quien
+# actua en la sesion del trabajador puede cambiar el exe ANTES de que se bloquee (la ruta se obtiene de MainModule.FileName, que el
+# trabajador puede reescribir, y es el trabajador quien decide cuando llega root-info.json) y el hash esperado lo declara el propio
+# trabajador: nadie lo coteja aqui con el manifiesto del kit. Esa union la hace el servidor (CONTROLADOR_TANDA.ps1) con el manifiesto.
+function Lock-RootImage([string]$Path) { [TandaFs]::LockFile($Path) }
+function Assert-RootImageHash($Lock, [string]$Expected) {
+    if ($Lock.ComputeSha256() -cne $Expected.ToLowerInvariant()) { throw 'Imagen raiz distinta al verificar despues de la muestra.' }
 }
 $environment = [ordered]@{
     schema='vantare141.environment.v2';presentmon_version='2.6.0';presentmon_sha256=$expected
@@ -81,6 +95,7 @@ $rows=[Collections.Generic.List[object]]::new(); $rawCounters=[Collections.Gener
 $thermalRows=[Collections.Generic.List[object]]::new(); $processStarts=[Collections.Generic.List[object]]::new()
 $family=@{}; $approximateFamily=@{}; $seenStarts=@{}; $sampler=[Diagnostics.Process]::GetCurrentProcess()
 $sourceId='vantare141-start-'+[Guid]::NewGuid().ToString('N')
+$rootImageLock=$null
 try {
     # Subscribe before the UI exists; short-lived Electron children still belong to
     # the family used to identify its first Present. Never record command lines.
@@ -122,8 +137,11 @@ try {
             if ([math]::Abs(($root.StartTime.ToUniversalTime()-[DateTime]::Parse($rootInfo.created_utc).ToUniversalTime()).TotalMilliseconds) -gt 1) { throw 'PID raiz cambiado antes de muestrear.' }
             $rootImagePath=$root.MainModule.FileName
             if ([IO.Path]::GetFileName($rootImagePath) -ine $rootInfo.image_name) { throw 'Nombre de imagen raiz distinto del declarado.' }
-            # Hash after sampling: reading a 200 MB Electron image during its
-            # startup would contaminate the cold-start measurement and caches.
+            # Se BLOQUEA ya el fichero abierto (cada componente de la ruta sin seguir enlaces; handle sin compartir escritura ni borrado):
+            # desde aqui no se puede renombrar, borrar ni sobrescribir durante la ronda. No cubre un cambio hecho ANTES de este punto ni
+            # una ruta reescrita en MainModule.FileName (ver el comentario de Lock-RootImage). No se lee nada ahora: leer una imagen de
+            # 200 MB durante el arranque contaminaria la medicion; el hash se calcula al final DESDE ESE MISMO HANDLE.
+            $rootImageLock=Lock-RootImage $rootImagePath
             $rootImageHash=[string]$rootInfo.image_sha256
             $environment.root_start_qpc=[long]$rootInfo.start_qpc
             $environment.capture_precedes_root=($captureQpc -le [long]$rootInfo.start_qpc)
@@ -201,7 +219,7 @@ try {
         [IO.File]::WriteAllText((Join-Path $out 'presentmon.stderr.txt'),$stderr.GetAwaiter().GetResult())
         if ($pm.ExitCode -ne 0 -or -not (Test-Path -LiteralPath (Join-Path $out 'presentmon.csv'))) { throw 'PresentMon fallo o no produjo CSV.' }
     }
-    if ($PSCmdlet.ParameterSetName -eq 'Deferred' -and (Get-FileHash -LiteralPath $rootImagePath -Algorithm SHA256).Hash.ToLowerInvariant() -ne $rootImageHash) { throw 'Imagen raiz distinta al verificar despues de la muestra.' }
+    if ($PSCmdlet.ParameterSetName -eq 'Deferred') { Assert-RootImageHash $rootImageLock $rootImageHash }
     if ($NoiseExclusionsFile) {
         $exclusions=@(Get-Content -LiteralPath $NoiseExclusionsFile -Raw | ConvertFrom-Json)
         if ($exclusions.Count -gt 16) { throw 'Demasiadas exclusiones de ruido.' }
@@ -226,6 +244,7 @@ try {
     $processStarts | Export-Csv -LiteralPath (Join-Path $out 'procesos-iniciados-incompletos.csv') -NoTypeInformation -Encoding utf8
     throw
 } finally {
+    if ($rootImageLock) { $rootImageLock.Dispose() }
     if ($subscription) { Unregister-Event -SourceIdentifier $sourceId }
     foreach ($processEvent in @(Get-Event -SourceIdentifier $sourceId -ErrorAction SilentlyContinue)) { Remove-Event -EventIdentifier $processEvent.EventIdentifier }
     if ($thermals) { $thermals.Dispose() }

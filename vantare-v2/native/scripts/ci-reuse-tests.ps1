@@ -88,6 +88,15 @@ try {
             & rustup run 1.99.1 cargo tree --offline --locked --workspace --depth 0 --prefix none
             if ($LASTEXITCODE) { throw 'El workspace no se puede resolver sin red tras preparar las fuentes.' }
         }
+        # Tests build their QA roots from RUNNER_TEMP (not TEMP/TMP): only this process sees the
+        # NTFS folder published by ci-ntfs-temp.ps1 when the real RUNNER_TEMP is not NTFS (#2977).
+        if ($env:VANTARE_CI_NTFS_TEMP) {
+            # Some tests (runtime prune_tests) create their directories with std::env::temp_dir().
+            $env:RUNNER_TEMP = $env:VANTARE_CI_NTFS_TEMP
+            $env:TMP = Join-Path $env:VANTARE_CI_NTFS_TEMP 'tmp'
+            $env:TEMP = $env:TMP
+            [IO.Directory]::CreateDirectory($env:TMP) | Out-Null
+        }
         $env:CARGO_TARGET_DIR = $target
         $profile = if ($Suite -eq 'telemetria') { 'telemetria' } else { 'default' }
         $partitionArgs = if ($Partition) { @('--partition', $Partition) } else { @() }

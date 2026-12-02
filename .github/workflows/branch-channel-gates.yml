@@ -460,6 +460,9 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
           ref: ${{ github.sha }}
+      # #2977: log the runner filesystems; move only the tests' temp/data off a non-NTFS RUNNER_TEMP.
+      - name: Diagnose runner filesystem and require NTFS for test temp
+        run: pwsh -NoProfile -File native/scripts/ci-ntfs-temp.ps1 -Label '${{ matrix.suite }}'
       # Architecture tests call cargo tree --offline: reuse sources, never targets.
       - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
         if: matrix.suite == 'test'
@@ -649,6 +652,9 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
           ref: ${{ github.sha }}
+      # #2977: log the runner filesystems; move only the matrix data roots off a non-NTFS RUNNER_TEMP.
+      - name: Diagnose runner filesystem and require NTFS for installation roots
+        run: pwsh -NoProfile -File native/scripts/ci-ntfs-temp.ps1 -Label installation
       - uses: ./.github/actions/native-build-setup
       - name: Characterize Windows installation operations
         if: needs.policy.outputs.native != 'false'
@@ -660,7 +666,7 @@ jobs:
           if ($LASTEXITCODE) { throw 'Installation characterization failed' }
 
       - name: Preserve installation matrix snapshots
-        if: always() && needs.policy.outputs.native != 'false'
+        if: always() && needs.policy.outputs.native != 'false' && env.VANTARE_CI_NTFS_TEMP == ''
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: installation-matrix-windows
@@ -670,6 +676,19 @@ jobs:
             ${{ runner.temp }}/installation-matrix/**/stdout.log
             ${{ runner.temp }}/installation-matrix/**/stderr.log
             ${{ runner.temp }}/installation-matrix/results.json
+          if-no-files-found: ignore
+      # upload-artifact needs one common root: the NTFS folder (#2977) is a separate step.
+      - name: Preserve installation matrix snapshots from the NTFS folder
+        if: always() && needs.policy.outputs.native != 'false' && env.VANTARE_CI_NTFS_TEMP != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: installation-matrix-windows
+          overwrite: true
+          path: |
+            ${{ env.VANTARE_CI_NTFS_TEMP }}/installation-matrix/**/snapshot.json
+            ${{ env.VANTARE_CI_NTFS_TEMP }}/installation-matrix/**/stdout.log
+            ${{ env.VANTARE_CI_NTFS_TEMP }}/installation-matrix/**/stderr.log
+            ${{ env.VANTARE_CI_NTFS_TEMP }}/installation-matrix/results.json
           if-no-files-found: ignore
 
 

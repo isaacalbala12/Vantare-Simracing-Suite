@@ -236,3 +236,33 @@ fn failing_to_update_the_lap_rolls_back_the_block_and_state() {
     drop(reopened);
     cached(&db);
 }
+
+#[test]
+fn failing_to_update_the_saved_state_rolls_back_the_block_and_lap() {
+    let db = Database::new();
+    let mut store = Store::open(&db.0, false).unwrap();
+    store.append(&block(0, 1, 0), None).unwrap();
+    let snapshot = |store: &Store| -> (u64, String, String, u64) {
+        store.connection.query_row(
+            "SELECT watermark, lap_state, (SELECT body FROM lap_summary WHERE first_idx = 1), (SELECT count(*)::UBIGINT FROM series_chunks) FROM series_meta",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        ).unwrap()
+    };
+    let confirmed = snapshot(&store);
+    store
+        .connection
+        .execute_batch(
+            r#"CREATE TABLE snapshot_meta AS SELECT * FROM series_meta;
+           DROP TABLE series_meta;
+           CREATE TABLE series_meta (
+               singleton BOOLEAN PRIMARY KEY, schema_version VARCHAR, watermark UBIGINT,
+               finished BOOLEAN, attempted UBIGINT, loss_cause VARCHAR,
+               lap_state VARCHAR CHECK(lap_state NOT LIKE '["series-summary.v1",2,%'));
+           INSERT INTO series_meta SELECT * FROM snapshot_meta;
+           DROP TABLE snapshot_meta;"#,
+        )
+        .unwrap();
+    assert!(store.append(&block(1, 2, 0), None).is_err());
+    assert_eq!(snapshot(&store), confirmed);
+}

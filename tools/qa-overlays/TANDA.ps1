@@ -973,7 +973,8 @@ function Read-TandaMeasurementFiles([string]$Root,[string]$Session,$Manifest){
 function Clear-TandaMeasurementFiles {
  param([string]$SessionRoot)
  $root=[IO.Path]::GetFullPath($SessionRoot)
- foreach($dir in @([IO.Path]::GetDirectoryName($root),$root,(Join-Path $root 'measurement-qa'),(Join-Path $root 'qa-core'))){
+ # qa-core NO se toca aqui (es del trabajador): mas abajo se fija y se cuenta sobre el handle, sin Test-Path ni Get-Item.
+ foreach($dir in @([IO.Path]::GetDirectoryName($root),$root,(Join-Path $root 'measurement-qa'))){
   if((Test-Path -LiteralPath $dir) -and ((Get-Item -LiteralPath $dir -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'QA_PROFILE_CLEANUP: enlace en sesion QA'}
  }
  $session=Join-Path $root 'measurement-qa'
@@ -1154,7 +1155,8 @@ function Invoke-TandaServer([string]$Root,[hashtable]$Measurement){
   # El archivo lo hizo el trabajador (diagnostico/ es suyo): el servidor lo abre UNA vez sin seguir enlaces y de ese mismo handle
   # saca el tamano (tope), el hash y una copia en privado/ (solo administradores, sin acceso para usuarios); el scp sale de esa copia.
   $archive="$remote/privado/evidence.tar"
-  $expected=Invoke-TandaSsh $Pc (New-TandaArchiveCopyCode $remoteRoot $script:TandaMaxEvidenceBytes)
+  # Plazo explicito: copiar y hashear hasta 2 GB (el tope) puede tardar; 1800 s como maximo.
+  $expected=Invoke-TandaSsh $Pc (New-TandaArchiveCopyCode $remoteRoot $script:TandaMaxEvidenceBytes) 1800
   if($expected.Trim() -cnotmatch '\A[0-9a-f]{64}\z'){throw 'Copia de evidencia no verificada: hash remoto inesperado; no apagar'}
   $temp=Join-Path $DestinoServidor ('.tanda-'+$stamp+'.tar')
   if(Test-Path -LiteralPath $temp){throw 'Descarga temporal ya existe'}
@@ -1227,7 +1229,7 @@ function Invoke-TandaServer([string]$Root,[hashtable]$Measurement){
   $until=[DateTime]::UtcNow.AddSeconds(75)
   do {
    Start-Sleep -Seconds 1
-   $ack=Invoke-TandaSsh $Pc (New-TandaWorkerFileReadCode $remoteRoot 'evidence' 'apagado.json' 4096)
+   $ack=Invoke-TandaSsh $Pc (New-TandaWorkerFileReadCode $remoteRoot 'evidence' 'apagado.json' 4096) 15   # cada sondeo con su plazo: los 75 s del bucle se cumplen
   } until($ack -or [DateTime]::UtcNow -ge $until)
   if(-not $ack){throw 'No hay confirmación interactiva de apagado; evidencia preservada'}
   $ack|Set-Content -LiteralPath (Join-Path $destination 'apagado.json') -Encoding utf8

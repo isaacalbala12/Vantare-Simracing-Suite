@@ -91,12 +91,19 @@ public static class TandaFs {
             throw new TandaFsException("ruta no admitida (solo X:\\...)", TandaFsException.Link);
         if (path.IndexOfAny(new char[] { '?', '*', '"', '<', '>', '|', '\0' }) >= 0 || path.IndexOf(':', 2) >= 0 || path.Contains("\\\\"))
             throw new TandaFsException("ruta con caracteres no admitidos", TandaFsException.Link);
+        foreach (string segment in path.Substring(3).Split('\\'))
+            if (segment == "." || segment == "..") throw new TandaFsException("ruta con segmentos . o ..", TandaFsException.Link);
     }
 
     static void CheckName(string name) {
         if (string.IsNullOrEmpty(name) || name.Length > 200 || name == "." || name == ".." || name.EndsWith(" ") || name.EndsWith(".")
             || name.IndexOfAny(new char[] { '\\', '/', ':', '?', '*', '"', '<', '>', '|', '\0' }) >= 0)
             throw new TandaFsException("nombre no admitido: " + name, TandaFsException.Link);
+    }
+
+    // new FileStream(handle) toma el handle solo si no lanza: si lanza, se cierra aqui (no se fuga).
+    static FileStream Stream(SafeFileHandle handle, FileAccess access) {
+        try { return new FileStream(handle, access); } catch { handle.Dispose(); throw; }
     }
 
     static ByHandleInfo Info(SafeFileHandle handle) {
@@ -182,7 +189,7 @@ public static class TandaFs {
     public static string ReadText(TandaDir directory, string name, int max) {
         using (SafeFileHandle handle = OpenFile(directory, name, FileReadAccess, ShareReadWrite, DispositionOpen)) {
             if (handle == null) return null;
-            using (FileStream stream = new FileStream(handle, FileAccess.Read)) {
+            using (FileStream stream = Stream(handle, FileAccess.Read)) {
                 if (stream.Length > max) throw new TandaFsException("fichero mayor que " + max + " bytes: " + name, TandaFsException.TooLarge);
                 byte[] buffer = new byte[(int)stream.Length]; int count = 0;
                 while (count < buffer.Length) { int read = stream.Read(buffer, count, buffer.Length - count); if (read <= 0) break; count += read; }
@@ -198,14 +205,14 @@ public static class TandaFs {
         if (!adminTarget.Admin) throw new TandaFsException("la copia solo puede crearse en una carpeta de administradores", TandaFsException.Link);
         using (SafeFileHandle input = OpenFile(source, sourceName, FileReadAccess, ShareRead, DispositionOpen)) {
             if (input == null) throw new TandaFsException("no existe " + sourceName, TandaFsException.NotFound);
-            using (FileStream reader = new FileStream(input, FileAccess.Read)) {
+            using (FileStream reader = Stream(input, FileAccess.Read)) {
                 if (reader.Length > cap) throw new TandaFsException("el archivo excede el tope", TandaFsException.TooLarge);
                 SafeFileHandle output = OpenRelative(adminTarget.Last, targetName, FileWriteAccess, 0, DispositionCreate, OptNonDirectory);
                 if (output == null) throw new TandaFsException("no se pudo crear " + targetName, TandaFsException.Other);
                 bool complete = false;
                 try {
                     string hash;
-                    using (FileStream writer = new FileStream(output, FileAccess.Write))
+                    using (FileStream writer = Stream(output, FileAccess.Write))
                     using (SHA256 sha = SHA256.Create()) {
                         byte[] buffer = new byte[1 << 16]; long total = 0; int read;
                         while ((read = reader.Read(buffer, 0, buffer.Length)) > 0) {
@@ -252,7 +259,8 @@ public static class TandaFs {
         } finally { Marshal.FreeHGlobal(buffer); }
     }
 
-    // Fichero cualquiera por ruta completa (p. ej. el exe medido): cada componente sin seguir enlaces; el handle queda abierto SIN
+    // Fichero cualquiera por ruta completa (p. ej. el exe medido; lo usara MUESTREAR en un PR aparte, hoy nada de produccion lo llama):
+    // cada componente sin seguir enlaces; el handle queda abierto SIN
     // compartir escritura ni borrado mientras dure el objeto (no se puede cambiar ni renombrar). No lee nada al bloquear.
     public static TandaLocked LockFile(string fullPath) {
         CheckAbsolute(fullPath);
@@ -263,7 +271,7 @@ public static class TandaFs {
         try {
             SafeFileHandle handle = OpenFile(directory, parts[parts.Length - 1], FileReadAccess, ShareRead, DispositionOpen);
             if (handle == null) throw new TandaFsException("no existe " + parts[parts.Length - 1], TandaFsException.NotFound);
-            FileStream stream = new FileStream(handle, FileAccess.Read);
+            FileStream stream = Stream(handle, FileAccess.Read);
             try { return new TandaLocked(directory, stream); } catch { stream.Dispose(); throw; }
         } catch { directory.Dispose(); throw; }
     }

@@ -12,7 +12,7 @@
 #  4. Atiende el pedido de cada ronda: evidence\perf\<id>\sampler-pedido.json (<= 256 B, solo {"id":"<id>"}), solo el id
 #     SIGUIENTE del manifiesto y una sola vez. Segundos y opciones salen de $P, nunca del pedido. No escribe, borra ni renombra
 #     nada en evidence (junctions) y rechaza reparse points.
-#  5. Lanza MUESTREAR.ps1 de la copia con entorno de lista blanca, copia a salida-elevada\<id> una identidad validada de
+#  5. Lanza MUESTREAR.ps1 de la copia con entorno de lista blanca, produce en privado\<id> (y publica en salida-elevada\<id>) una identidad validada de
 #     root-info.json, y deja resultados, sampler-result.json y hashes.json en salida-elevada\<id>.
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
@@ -24,21 +24,15 @@ $script:Arbol=$null
 $script:Job=[IntPtr]::Zero
 $script:CompiledAssemblies=@{}
 $script:Utf8=New-Object Text.UTF8Encoding $false
-# <tanda>\privado: protegida (sin herencia) y con SOLO SYSTEM y Administradores: nadie mas la lee ni la bloquea.
+# <tanda>\privado: propietario Administradores, DACL protegida y EXACTAMENTE SYSTEM + Administradores (nadie mas la lee ni la bloquea).
 function Assert-TandaPrivateDirectory([string]$Path){
- $item=Get-Item -LiteralPath $Path -Force
- if(-not $item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'PRIVADO: no es una carpeta ordinaria'}
- $acl=Get-Acl -LiteralPath $Path
- if(-not $acl.AreAccessRulesProtected){throw 'PRIVADO: hereda permisos'}
- foreach($rule in $acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])){
-  if($rule.AccessControlType -eq 'Allow' -and $rule.IdentityReference.Value -notin 'S-1-5-18','S-1-5-32-544'){throw 'PRIVADO: alguien mas tiene acceso'}
- }
+ Assert-TandaProtectedLayout $Path 'O:BAG:SYD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)'
 }
 function Write-Line([string]$Text){[Console]::Out.WriteLine($Text);[Console]::Out.Flush()}
 function Add-Log([string]$Text){
  # <tanda>\privado: solo administradores y SYSTEM, sin lectura para usuarios: el trabajador no puede silenciarlo (bloqueandolo) ni
  # dejar la espera del bucle a merced de un oplock suyo.
- if(-not $script:Private){return}
+ if(-not $script:Private){return}   # solo tras validar privado (propietario, DACL exacta, sin herencia)
  try{[IO.File]::AppendAllText((Join-Path $script:Private 'controlador.log'),([DateTime]::UtcNow.ToString('o')+' '+$Text+"`r`n"))}catch{}
 }
 # Un rechazo repetido (el fichero sigue igual) se anota una sola vez.
@@ -120,7 +114,7 @@ public static class TandaJob {
 }
 '@
 # Lectura de ficheros de EVIDENCIA (del TRABAJADOR) con tiempo limite y SIN seguir enlaces. TandaFs.cs (misma fuente que usan el
-# servidor por SSH y MUESTREAR; una prueba exige que sea identica) fija la cadena <sesion>\evidence\perf\<id> abriendo cada
+# servidor por SSH; MUESTREAR la usara en un PR aparte, hoy NO la usa; una prueba exige que sea identica) fija la cadena <sesion>\evidence\perf\<id> abriendo cada
 # componente sin seguir reparse points: un enlace simbolico o junction (incluso a una ruta de red) se rechaza sin tocar su destino.
 # Un proceso del usuario puede ademas poner un oplock sobre sampler-pedido.json o root-info.json: abrirlo para leer queda
 # bloqueado hasta que el dueno lo libere y, si el bucle principal esperase ahi, dejaria de vigilar el plazo y el EOF de stdin. La
@@ -220,12 +214,19 @@ public static class TandaFs {
             throw new TandaFsException("ruta no admitida (solo X:\\...)", TandaFsException.Link);
         if (path.IndexOfAny(new char[] { '?', '*', '"', '<', '>', '|', '\0' }) >= 0 || path.IndexOf(':', 2) >= 0 || path.Contains("\\\\"))
             throw new TandaFsException("ruta con caracteres no admitidos", TandaFsException.Link);
+        foreach (string segment in path.Substring(3).Split('\\'))
+            if (segment == "." || segment == "..") throw new TandaFsException("ruta con segmentos . o ..", TandaFsException.Link);
     }
 
     static void CheckName(string name) {
         if (string.IsNullOrEmpty(name) || name.Length > 200 || name == "." || name == ".." || name.EndsWith(" ") || name.EndsWith(".")
             || name.IndexOfAny(new char[] { '\\', '/', ':', '?', '*', '"', '<', '>', '|', '\0' }) >= 0)
             throw new TandaFsException("nombre no admitido: " + name, TandaFsException.Link);
+    }
+
+    // new FileStream(handle) toma el handle solo si no lanza: si lanza, se cierra aqui (no se fuga).
+    static FileStream Stream(SafeFileHandle handle, FileAccess access) {
+        try { return new FileStream(handle, access); } catch { handle.Dispose(); throw; }
     }
 
     static ByHandleInfo Info(SafeFileHandle handle) {
@@ -311,7 +312,7 @@ public static class TandaFs {
     public static string ReadText(TandaDir directory, string name, int max) {
         using (SafeFileHandle handle = OpenFile(directory, name, FileReadAccess, ShareReadWrite, DispositionOpen)) {
             if (handle == null) return null;
-            using (FileStream stream = new FileStream(handle, FileAccess.Read)) {
+            using (FileStream stream = Stream(handle, FileAccess.Read)) {
                 if (stream.Length > max) throw new TandaFsException("fichero mayor que " + max + " bytes: " + name, TandaFsException.TooLarge);
                 byte[] buffer = new byte[(int)stream.Length]; int count = 0;
                 while (count < buffer.Length) { int read = stream.Read(buffer, count, buffer.Length - count); if (read <= 0) break; count += read; }
@@ -327,14 +328,14 @@ public static class TandaFs {
         if (!adminTarget.Admin) throw new TandaFsException("la copia solo puede crearse en una carpeta de administradores", TandaFsException.Link);
         using (SafeFileHandle input = OpenFile(source, sourceName, FileReadAccess, ShareRead, DispositionOpen)) {
             if (input == null) throw new TandaFsException("no existe " + sourceName, TandaFsException.NotFound);
-            using (FileStream reader = new FileStream(input, FileAccess.Read)) {
+            using (FileStream reader = Stream(input, FileAccess.Read)) {
                 if (reader.Length > cap) throw new TandaFsException("el archivo excede el tope", TandaFsException.TooLarge);
                 SafeFileHandle output = OpenRelative(adminTarget.Last, targetName, FileWriteAccess, 0, DispositionCreate, OptNonDirectory);
                 if (output == null) throw new TandaFsException("no se pudo crear " + targetName, TandaFsException.Other);
                 bool complete = false;
                 try {
                     string hash;
-                    using (FileStream writer = new FileStream(output, FileAccess.Write))
+                    using (FileStream writer = Stream(output, FileAccess.Write))
                     using (SHA256 sha = SHA256.Create()) {
                         byte[] buffer = new byte[1 << 16]; long total = 0; int read;
                         while ((read = reader.Read(buffer, 0, buffer.Length)) > 0) {
@@ -381,7 +382,8 @@ public static class TandaFs {
         } finally { Marshal.FreeHGlobal(buffer); }
     }
 
-    // Fichero cualquiera por ruta completa (p. ej. el exe medido): cada componente sin seguir enlaces; el handle queda abierto SIN
+    // Fichero cualquiera por ruta completa (p. ej. el exe medido; lo usara MUESTREAR en un PR aparte, hoy nada de produccion lo llama):
+    // cada componente sin seguir enlaces; el handle queda abierto SIN
     // compartir escritura ni borrado mientras dure el objeto (no se puede cambiar ni renombrar). No lee nada al bloquear.
     public static TandaLocked LockFile(string fullPath) {
         CheckAbsolute(fullPath);
@@ -392,7 +394,7 @@ public static class TandaFs {
         try {
             SafeFileHandle handle = OpenFile(directory, parts[parts.Length - 1], FileReadAccess, ShareRead, DispositionOpen);
             if (handle == null) throw new TandaFsException("no existe " + parts[parts.Length - 1], TandaFsException.NotFound);
-            FileStream stream = new FileStream(handle, FileAccess.Read);
+            FileStream stream = Stream(handle, FileAccess.Read);
             try { return new TandaLocked(directory, stream); } catch { stream.Dispose(); throw; }
         } catch { directory.Dispose(); throw; }
     }
@@ -424,6 +426,20 @@ public static class TandaIo {
   }
   if (task.IsCanceled) { state = 3; return null; }
   state = 1; return task.Result;
+ }
+ // SOLO modo prueba: simula una creacion que se queda esperando (p. ej. un lease/oplock del trabajador sobre la carpeta publica).
+ public static int TestStallMs;
+ // Publica source en destination (fichero NUEVO: CreateNew, nunca renombrar; crea las carpetas que falten) con PLAZO. Crear en una
+ // carpeta que el trabajador puede leer puede quedarse esperando a una ruptura de lease que el no reconozca: va en una tarea, nunca en
+ // el hilo del bucle, y el bucle sigue vigilando el plazo y el EOF.
+ public static string PublishFile(string source, string destination, int timeoutMs, out int state) {
+  return Wait("P|" + destination, () => {
+   if (TestStallMs > 0) System.Threading.Thread.Sleep(TestStallMs);
+   Directory.CreateDirectory(Path.GetDirectoryName(destination));
+   using (FileStream input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+   using (FileStream output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.Read)) { input.CopyTo(output); }
+   return "ok";
+  }, timeoutMs, out state);
  }
  public static string ReadSmall(string root, string[] components, string name, int max, int timeoutMs, out int state) {
   string key = "R|" + root + "|" + string.Join("\\", components) + "|" + name;
@@ -556,7 +572,8 @@ function Start-Round($Round){
  Assert-Arbol
  Assert-TandaNoReparseChain 'C:\WINDOWS\System32\WindowsPowerShell\v1.0\powershell.exe'
  Assert-TandaAdminOnlyWritable 'C:\WINDOWS\System32\WindowsPowerShell\v1.0\powershell.exe'
- $roundOut=Join-Path $script:Out $Round.id
+ # TODO se produce en privado\<id> (el trabajador no lo lee ni lo bloquea) y se PUBLICA en salida-elevada\<id> con ficheros nuevos.
+ $roundOut=Join-Path $script:Private $Round.id
  $null=New-Item -ItemType Directory -Path $roundOut
  Set-AdminOwner $roundOut
  Assert-TandaAdminOnlyItem $roundOut
@@ -567,7 +584,54 @@ function Start-Round($Round){
  if($arguments.Contains("'")){throw 'RONDA: ruta con comilla'}
  $process=Start-Child 'C:\WINDOWS\System32\WindowsPowerShell\v1.0\powershell.exe' $arguments
  @{id=$Round.id;dir=$roundOut;process=$process;stdout=$process.StandardOutput.ReadToEndAsync();stderr=$process.StandardError.ReadToEndAsync()
-   started=[DateTime]::UtcNow;seconds=[int]$Round.seconds;identity=$false}
+   started=[DateTime]::UtcNow;seconds=[int]$Round.seconds;identity=$false;ready=$false;published=@{}}
+}
+# Publicacion: privado\<id> -> salida-elevada\<id>, ficheros NUEVOS (CreateNew), CAPTURA-LISTA al ver que existe, y al cerrar la ronda el
+# resto con hashes.json y, el ULTIMO, sampler-result.json. Cada creacion va en una tarea con plazo (TandaIo.PublishFile): el bucle sigue
+# vigilando plazo y EOF aunque una creacion se quede esperando; si no termina en $script:PublishBudgetSeconds la ronda se da por fallida.
+$script:Publish=$null
+$script:PublishBudgetSeconds=30
+function Publish-One($Active,[string]$Relative,[int]$WaitMs){
+ $state=0
+ $null=[TandaIo]::PublishFile((Join-Path $Active.dir $Relative.Replace('/','\')),(Join-Path (Join-Path $script:Out $Active.id) $Relative.Replace('/','\')),$WaitMs,[ref]$state)
+ if($state -eq 0){return $false}
+ if($state -ne 1){throw ('PUBLICACION: no se pudo crear '+$Relative+' (estado '+$state+')')}
+ $Active.published[$Relative]=$true
+ $true
+}
+function Publish-Ready($Active){
+ if($Active.ready){return}
+ $relative='muestreo/CAPTURA-LISTA.json'
+ if(-not [IO.File]::Exists((Join-Path $Active.dir 'muestreo\CAPTURA-LISTA.json'))){return}
+ if(Publish-One $Active $relative 50){$Active.ready=$true}
+}
+function Start-Publish($Active,[int]$Code){
+ $root=[IO.Path]::GetFullPath($Active.dir)
+ $all=@(Get-ChildItem -LiteralPath $root -File -Recurse -Force|ForEach-Object {$_.FullName.Substring($root.Length+1).Replace('\','/')})
+ $last=@('hashes.json','sampler-result.json')
+ $queue=New-Object 'System.Collections.Generic.Queue[string]'
+ foreach($relative in ($all|Where-Object {$_ -cnotin $last -and -not $Active.published.ContainsKey($_)}|Sort-Object)){$queue.Enqueue($relative)}
+ foreach($relative in $last){if($all -ccontains $relative){$queue.Enqueue($relative)}}
+ $script:Publish=@{active=$Active;queue=$queue;code=$Code;started=[DateTime]::UtcNow}
+}
+# Avanza la publicacion sin bloquear mas de $WaitMs. true = terminada.
+function Step-Publish([int]$WaitMs){
+ $job=$script:Publish
+ if(-not $job){return $true}
+ while($job.queue.Count){
+  if(([DateTime]::UtcNow-$job.started).TotalSeconds -gt $script:PublishBudgetSeconds){throw 'PUBLICACION: la salida de la ronda no se pudo crear a tiempo'}
+  if(-not (Publish-One $job.active $job.queue.Peek() $WaitMs)){return $false}
+  $null=$job.queue.Dequeue()
+ }
+ Write-Line ('RONDA_FIN '+$job.active.id+' '+$job.code)
+ Add-Log ('ronda fin '+$job.active.id+' codigo '+$job.code)
+ $script:Publish=$null
+ $true
+}
+# Cierre (plazo/EOF/error): intenta terminar la publicacion en un tiempo acotado y sigue.
+function Complete-Publish([int]$Milliseconds){
+ $until=[DateTime]::UtcNow.AddMilliseconds($Milliseconds)
+ while($script:Publish -and [DateTime]::UtcNow -lt $until){if(Step-Publish 200){break}}
 }
 function Complete-Round($Active,[int]$Code){
  try{
@@ -578,8 +642,7 @@ function Complete-Round($Active,[int]$Code){
  }catch{Add-Log ('sampler.log: '+$_.Exception.Message)}
  $null=Stop-OwnedEtw
  Write-RoundResult $Active.dir $Code
- Write-Line ('RONDA_FIN '+$Active.id+' '+$Code)
- Add-Log ('ronda fin '+$Active.id+' codigo '+$Code)
+ Start-Publish $Active $Code
 }
 # --- ejecucion ---
 $active=$null;$pending=$null
@@ -592,9 +655,10 @@ try{
  $kit=Join-Path $script:Session 'kit'
  $script:Evidence=Join-Path $script:Session 'evidence'
  $script:Out=Join-Path $script:Session 'salida-elevada'
- $script:Private=Join-Path $script:Session 'privado'
  foreach($directory in @([IO.Path]::GetDirectoryName($script:Session),$script:Session,$kit,$script:Out)){Assert-TandaAdminOnlyItem $directory}
- Assert-TandaPrivateDirectory $script:Private
+ $privatePath=Join-Path $script:Session 'privado'
+ Assert-TandaPrivateDirectory $privatePath
+ $script:Private=$privatePath   # el registro y la senal solo se activan DESPUES de validar la carpeta
  $rounds=@($P.rounds)
  # Segundos: 60/65 en real (los que fija el manifiesto); en las pruebas del propio controlador, rondas cortas.
  foreach($round in $rounds){
@@ -622,13 +686,18 @@ try{
  $ready=[ordered]@{pid=$PID;started_utc=$me.StartTime.ToUniversalTime().ToString('o');elevated=$true;ps_major=$PSVersionTable.PSVersion.Major
   exe=$me.MainModule.FileName;session_id=$me.SessionId;deadline_utc=$deadline.ToString('o');rounds=$rounds.Count;job=$true;tree_files=@($P.files).Count
   assemblies=$script:CompiledAssemblies}
- Write-Atomic (Join-Path $script:Out 'controlador.json') (ConvertTo-Json -Compress -Depth 4 -InputObject $ready)
+ [IO.File]::WriteAllText((Join-Path $script:Private 'controlador.json'),(ConvertTo-Json -Compress -Depth 4 -InputObject $ready),$script:Utf8)
+ $state=0
+ $null=[TandaIo]::PublishFile((Join-Path $script:Private 'controlador.json'),(Join-Path $script:Out 'controlador.json'),15000,[ref]$state)
+ if($state -ne 1){throw 'PUBLICACION: no se pudo publicar controlador.json'}
  Add-Log 'controlador listo'
  Write-Line ('CONTROLADOR_LISTO '+(ConvertTo-Json -Compress -Depth 4 -InputObject $ready))
  # EOF de stdin = salir. Console.In.ReadLineAsync bloquea (lectura sincrona): se lee el flujo crudo con ReadAsync.
  $stdinStream=[Console]::OpenStandardInput()
  $stdinBuffer=New-Object byte[] 256
  $stdin=$stdinStream.ReadAsync($stdinBuffer,0,$stdinBuffer.Length)
+ # Gancho SOLO de modo prueba, activado DESPUES de publicar controlador.json: cada creacion posterior se queda esperando.
+ if($P.modo -ceq 'prueba' -and $null -ne $P.PSObject.Properties['retraso_publicacion_ms']){[TandaIo]::TestStallMs=[int]$P.retraso_publicacion_ms}
  $index=0
  while($true){
   if([DateTime]::UtcNow -ge $deadline){$script:Reason='plazo';break}
@@ -638,7 +707,10 @@ try{
    if($eof -or $count -le 0){$script:Reason='eof';break}
    $stdin=$stdinStream.ReadAsync($stdinBuffer,0,$stdinBuffer.Length)   # nada que leer por aqui: se ignora cualquier dato
   }
-  if($active){
+  if($script:Publish){
+   # La ronda ya termino: se publica su salida sin bloquear el bucle (plazo y EOF se siguen vigilando).
+   if(Step-Publish 50){$active=$null;$index++}
+  }elseif($active){
    if(-not $active.identity){
     $identity=Get-RootIdentity $active.id
     if($identity){
@@ -647,13 +719,13 @@ try{
      Add-Log ('identidad copiada '+$active.id)
     }
    }
+   Publish-Ready $active
    if($active.process.HasExited){
     Complete-Round $active $active.process.ExitCode
-    $active=$null;$index++
    }elseif(([DateTime]::UtcNow-$active.started).TotalSeconds -gt ($active.seconds+$grace)){
     # Ronda excedida: se cierra TODO (el Job se lleva al hijo) en lugar de dejar una medicion colgada.
     Complete-Round $active 124
-    $script:Reason='ronda-excedida';break
+    $script:Reason='ronda-excedida';Complete-Publish 8000;break
    }
   }elseif($index -lt $rounds.Count){
    if(Test-RoundRequest ([string]$rounds[$index].id)){
@@ -675,19 +747,23 @@ try{
  $script:Code=$(if($script:Reason -ceq 'ronda-excedida'){1}else{0})
 }catch{
  $script:Reason='error'
- if($active){try{Complete-Round $active 125}catch{}}
+ if($script:Publish){try{Complete-Publish 5000}catch{}}
+ elseif($active){try{Complete-Round $active 125;Complete-Publish 8000}catch{}}
  elseif($pending){
   # La ronda se acepto pero no llego a arrancar (arbol alterado, carpeta ocupada...): resultado de fallo para que el trabajador no espere.
   try{
-   $failedDir=Join-Path $script:Out $pending.id
+   $failedDir=Join-Path $script:Private $pending.id
    if(-not [IO.Directory]::Exists($failedDir)){$null=New-Item -ItemType Directory -Path $failedDir}
    Write-RoundResult $failedDir 126
+   Start-Publish @{id=$pending.id;dir=$failedDir;published=@{}} 126
+   Complete-Publish 8000
   }catch{}
  }
  $message=($_.Exception.Message -replace '[^\x20-\x7E]','?' -replace '[A-Za-z]:\\[^\s"]*','<ruta>')
  Add-Log ('ERROR '+$message)
  Write-Line ('CONTROLADOR_ERROR '+$message)
 }finally{
+ if($script:Publish){try{Complete-Publish 3000}catch{}}
  try{$null=Stop-OwnedEtw}catch{Add-Log 'ETW final: no se pudo consultar'}
  foreach($path in @($script:Arbol,$(if($script:Out){Join-Path $script:Out 'temp'}))){
   if($path -and [IO.Directory]::Exists($path)){

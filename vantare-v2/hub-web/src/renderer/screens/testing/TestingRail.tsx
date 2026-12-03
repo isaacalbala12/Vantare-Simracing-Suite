@@ -15,7 +15,7 @@ export function TestingRail() {
   return (
     <TestingRailLayout>
       <TestingRailSection title={text.yourReports}>
-        <p>{`${count} ${text.loadedReports} · ${accepted} ${text.acceptedReports} · ${fixed} ${text.fixedReports} · ${text.channelUnavailable}`}</p>
+        <p>{`${text.loadedReports(count)} · ${text.acceptedReports(accepted)} · ${text.fixedReports(fixed)} · ${text.channelUnavailable}`}</p>
       </TestingRailSection>
       <TestingRailSection title={text.conversation} icon="v-chat">
         <p>{text.conversationHelp}</p>

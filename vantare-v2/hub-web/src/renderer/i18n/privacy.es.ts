@@ -15,8 +15,8 @@ export const privacyText = {
   refresh: "Consultar permiso de correos",
   what: "Qué sale de tu equipo",
   whatHelp: reportSendingAvailable
-    ? "El envío de fallos y uso anónimo depende de tu consentimiento. Los informes de Testing Center solo se envían al confirmarlos. Las respuestas a sus cuestionarios se envían al guardarlas, ligadas a tu cuenta."
-    : "El envío de fallos y uso anónimo depende de tu consentimiento. Los informes de Testing Center todavía no se pueden enviar. Las respuestas a sus cuestionarios se envían al guardarlas, ligadas a tu cuenta.",
+    ? "El envío de fallos y uso anónimo depende de tu consentimiento. Los informes de Testing Center solo se envían al confirmarlos. Las respuestas a los cuestionarios se envían al guardarlas, ligadas a tu cuenta."
+    : "El envío de fallos y uso anónimo depende de tu consentimiento. Los informes de Testing Center todavía no se pueden enviar. Las respuestas a los cuestionarios sí se envían al guardarlas, ligadas a tu cuenta.",
   never: "Lo que nunca sale",
   neverHelp:
     "Tus contraseñas y claves de acceso no se incluyen en los informes de diagnóstico.",

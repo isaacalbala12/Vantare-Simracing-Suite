@@ -36,12 +36,11 @@ export const accountText = {
   contribution: "Informes",
   contributionTester: "Informes y cuestionarios",
   contributionHelp: reportSendingAvailable
-    ? "Con el acceso verificado, tus informes están en la sección Informes."
-    : "El envío de informes todavía no está disponible. Con el acceso verificado, puedes escribir un borrador en la sección Informes.",
+    ? "Con el acceso verificado, puedes escribir y enviar informes en la sección Informes."
+    : "Con el acceso verificado, puedes escribir un borrador en la sección Informes. El envío de informes todavía no está disponible.",
   contributionHelpTester: reportSendingAvailable
-    ? "Tus informes y cuestionarios están en Testing Center."
-    : "El envío de informes todavía no está disponible. En Testing Center puedes escribir un borrador y responder cuestionarios.",
-  contributionTotals: "Aquí todavía no se muestran totales de tu cuenta.",
+    ? "En Testing Center puedes responder cuestionarios y enviar informes."
+    : "En Testing Center puedes responder cuestionarios y escribir un borrador de informe. El envío de informes todavía no está disponible.",
   modules: "Módulos",
   modulesHelp:
     "Acceso gratuito durante la beta. Estrategia e Ingeniero estarán disponibles próximamente.",

@@ -273,7 +273,6 @@ export function AccountPanel({
           <p>
             {testerAccess ? text.contributionHelpTester : text.contributionHelp}
           </p>
-          <p>{text.contributionTotals}</p>
         </section>
       </div>
       <section className="v-account-card v-account-modules">

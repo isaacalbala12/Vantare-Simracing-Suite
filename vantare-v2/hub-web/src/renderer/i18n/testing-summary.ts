@@ -14,8 +14,10 @@ export const testingSummaryText = {
   thanks: "Gracias a los probadores",
   thanksHelp: "Los agradecimientos estarán disponibles próximamente.",
   participation: "Tu participación",
-  reports: "informes cargados (últimos 20)",
-  receipts: "recibos de informes en esta sesión",
+  reports: (n: number) =>
+    `${n} ${n === 1 ? "informe cargado" : "informes cargados"} (últimos 20)`,
+  receipts: (n: number) =>
+    `${n} ${n === 1 ? "recibo de informe" : "recibos de informes"} en esta sesión`,
   badges: "Insignias",
   badgesHelp: "La primera versión no asigna insignias ni niveles.",
   week: "Esta semana",

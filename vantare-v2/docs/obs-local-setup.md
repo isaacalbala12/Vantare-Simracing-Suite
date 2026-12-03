@@ -10,7 +10,7 @@ Mientras tanto, la propia aplicación sugiere usar **Captura de ventana** en OBS
 2. En OBS Studio, añade una fuente **Captura de ventana** y busca la ventana de Vantare con los overlays. Todavía no hemos comprobado con qué nombre aparece en la lista ni si se puede capturar.
 3. Comprueba la imagen en la vista previa de OBS antes de grabar o emitir.
 
-Si la pruebas, funcione o no, [cuéntanoslo](tester-feedback-process.md): indica tu versión de Vantare, la de Windows y la de OBS, qué ventana elegiste y qué viste.
+Si la pruebas, funcione o no, cuéntanoslo en el servidor de Discord de Vantare: https://discord.gg/wWjD7CPe74 ([cómo avisar](tester-feedback-process.md)). Indica tu versión de Vantare, la de Windows y la de OBS, qué ventana elegiste y qué viste.
 
 No uses direcciones `http://127.0.0.1…` de guías anteriores: no sirven para la aplicación actual.
 

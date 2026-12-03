@@ -22,4 +22,6 @@ Las incidencias se consultan en las notas de la versión concreta que estás pro
 
 ## Antes de reportar
 
+Avísanos en el servidor de Discord de Vantare: https://discord.gg/wWjD7CPe74
+
 Anota versión y canal (Beta o Nightly), versión de Windows, pantalla, pasos y resultado. Sigue el [proceso de feedback](tester-feedback-process.md).

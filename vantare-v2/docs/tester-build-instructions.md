@@ -24,7 +24,7 @@ Si el Setup, «Reparar» o el desinstalador se detienen, comprueba que Vantare e
 1. En **Studio**, usa «Añadir widget» para elegir los overlays.
 2. Pulsa «Mostrar en pista» para verlos sobre el juego.
 3. Para probar con datos en directo, abre Le Mans Ultimate y entra en una sesión. Sin datos recientes, los overlays pueden mostrar guiones.
-4. Haz la prueba que te hayamos pedido y anota qué esperabas, qué ha pasado y cómo repetirlo.
+4. Haz la prueba que te hayamos pedido y anota qué esperabas, qué ha pasado y cómo repetirlo. Avísanos en el servidor de Discord de Vantare: https://discord.gg/wWjD7CPe74.
 
 Ver un ejemplo o una demostración no demuestra que funcione en directo con el juego.
 

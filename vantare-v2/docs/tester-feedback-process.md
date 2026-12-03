@@ -2,7 +2,7 @@
 
 ## Dónde avisar
 
-Avisa por el canal que te indiquemos en la invitación. Si te lo pedimos, adjunta el [informe de diagnóstico](#diagnóstico) copiado.
+Avisa en el servidor de Discord de Vantare: https://discord.gg/wWjD7CPe74. Si te lo pedimos, adjunta el [informe de diagnóstico](#diagnóstico) copiado o exportado.
 
 ## Qué incluir
 
@@ -19,7 +19,9 @@ Para una sugerencia, explica qué intentabas hacer y qué te lo impide.
 
 ## Diagnóstico
 
-En **Ajustes → Diagnóstico** puedes pulsar «Preparar informe» y después «Copiar informe» para pegarlo junto a tu aviso. Preparar o copiar el informe no lo envía. Revísalo antes de compartirlo.
+En **Ajustes → Diagnóstico** puedes pulsar «Preparar informe» y después «Copiar informe» para pegarlo junto a tu aviso. También puedes exportarlo como archivo: en la sección «Informes» («Testing Center» con acceso de tester), pulsa «Diagnóstico local», «Preparar diagnóstico» y «Exportar JSON local».
+
+Preparar, copiar o exportar el informe no lo envía. Revísalo antes de compartirlo.
 
 ## Cuida tus datos
 

@@ -40,6 +40,7 @@ import { Client, HostFailure } from "../src/renderer/bridge/client";
 import { appearanceText } from "../src/renderer/i18n/appearance.es";
 import { t } from "../src/renderer/i18n/es";
 import { privacyText } from "../src/renderer/i18n/privacy.es";
+import { supportText } from "../src/renderer/i18n/support";
 import { Account } from "../src/renderer/screens/settings/Account";
 import { Appearance } from "../src/renderer/screens/settings/Appearance";
 import { AppearanceRail } from "../src/renderer/screens/settings/AppearanceRail";
@@ -1378,6 +1379,10 @@ describe("General context rail", () => {
       <GeneralRail onUpdates={onUpdates} />,
     );
     await loaded(hook);
+    // Issue 3036: el soporte está a mano junto al informe que se pega allí.
+    expect(
+      screen.getByRole("link", { name: supportText.discord }),
+    ).toBeTruthy();
     const copy = await screen.findByRole("button", {
       name: t("diagnostics.copy"),
     });

@@ -33,7 +33,7 @@ import { paintWindow, resolveTheme, zoomWindow } from "./appearance";
 import { calendarExportSession } from "./calendar-export";
 import { calendarExportQa } from "./calendar-export-qa";
 import { copyLimiter } from "./copy-limit";
-import { externalPages } from "./external-pages";
+import { externalPages, windowOpenGate } from "./external-pages";
 import { createHost } from "./host";
 import { executablePicker, internalIds } from "./launcher-picker";
 import { launcherReview } from "./launcher-review";
@@ -179,7 +179,7 @@ async function start() {
     console.error("Hub document failed:", code, description);
     app.exit(1);
   });
-  contents.setWindowOpenHandler(() => ({ action: "deny" }));
+  contents.setWindowOpenHandler(windowOpenGate(openPublicPage));
   let disconnect: (() => void) | undefined;
   // `ready` lets the launcher confirm an updated generation and retire the
   // previous one (#2785). A first paint, or providers connected to the host,

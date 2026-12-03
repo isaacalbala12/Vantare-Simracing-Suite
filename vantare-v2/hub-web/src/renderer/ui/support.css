@@ -1,0 +1,5 @@
+/* An anchor drawn as a button: only what links add by default is undone. */
+.v-support-link {
+  align-self: flex-start;
+  text-decoration: none;
+}

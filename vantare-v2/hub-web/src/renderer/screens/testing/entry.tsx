@@ -39,8 +39,8 @@ export default function TestingEntry() {
     setReportView("list");
     change("reports");
     consume();
-    if (available && !busy) void refresh();
-  }, [requested, change, consume, available, busy, refresh]);
+    if (access.tester && available && !busy) void refresh();
+  }, [requested, change, consume, access.tester, available, busy, refresh]);
   function showReports(view: Exclude<ReportsView, "diagnostic">) {
     setDiagnosticOpen(false);
     setReportView(view);

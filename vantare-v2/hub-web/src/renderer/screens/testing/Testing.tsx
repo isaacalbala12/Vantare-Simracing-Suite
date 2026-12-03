@@ -34,7 +34,14 @@ export function Reports({
   const state = useReports();
   const [discardOpen, setDiscardOpen] = useState(false);
   const [internalView, setInternalView] = useState<ReportsView>("local");
-  const view = selectedView ?? internalView;
+  // El anfitrión solo deja consultar informes a testers: sin ese acceso, la lista
+  // se ofrece únicamente si esta sesión ya tiene algo que enseñar.
+  const canList =
+    state.access.tester ||
+    state.participation.reports.length > 0 ||
+    state.sessionReceipts.length > 0;
+  const chosen = selectedView ?? internalView;
+  const view = chosen === "list" && !canList ? "local" : chosen;
   const { available, loaded, load, sessionGeneration } = state;
   const loadCurrent = useRef({ load, generation: sessionGeneration });
   loadCurrent.current = { load, generation: sessionGeneration };
@@ -72,20 +79,23 @@ export function Reports({
       toolbar={
         view !== "diagnostic" && (
           <TestingToolbar title={text.title}>
-            <Button
-              onClick={() => {
-                choose(
-                  view !== "list"
-                    ? "list"
-                    : reportSendingAvailable
-                      ? "local"
-                      : "compose",
-                );
-                if (view !== "list") run(state.refresh);
-              }}
-            >
-              {view === "list" ? text.newReport : text.myReports}
-            </Button>
+            {canList && (
+              <Button
+                onClick={() => {
+                  choose(
+                    view !== "list"
+                      ? "list"
+                      : reportSendingAvailable
+                        ? "local"
+                        : "compose",
+                  );
+                  if (view !== "list" && state.access.tester)
+                    run(state.refresh);
+                }}
+              >
+                {view === "list" ? text.newReport : text.myReports}
+              </Button>
+            )}
             <Button size="sm" onClick={() => choose("compose")}>
               {text.withScreenshots}
             </Button>
@@ -148,58 +158,46 @@ export function Reports({
       ) : view === "local" && state.access.tester ? (
         <TriageEditor onCompose={() => choose("compose")} />
       ) : view === "local" ? (
-        <>
-          <TestingCard title={text.helpTitle}>
-            <p>
-              {state.participationLoaded
-                ? testingSummaryText.loaded
-                : text.reloadHelp}
-            </p>
-            <Button disabled={blocked} onClick={() => run(state.refresh)}>
-              {text.reload}
-            </Button>
-          </TestingCard>
-          {reportSendingAvailable ? (
-            <TestingCard>
-              <TestingNotes>
-                <Input
-                  label={text.localTitle}
-                  value={state.localNotes.title}
-                  disabled={state.busy}
-                  onChange={(event) =>
-                    state.editLocal({ title: event.currentTarget.value })
-                  }
-                />
-                <Textarea
-                  label={text.localBody}
-                  value={state.localNotes.body}
-                  disabled={state.busy}
-                  onChange={(event) =>
-                    state.editLocal({ body: event.currentTarget.value })
-                  }
-                />
-              </TestingNotes>
-              <ActionGroup>
-                <Button
-                  variant="primary"
-                  disabled={blocked || !state.consent || state.access.tester}
-                  onClick={() => run(state.contribute)}
-                >
-                  {text.send}
-                </Button>
-              </ActionGroup>
-              <Checkbox
-                label={text.localConsent}
-                checked={state.consent}
-                onCheckedChange={state.setConsent}
+        reportSendingAvailable ? (
+          <TestingCard>
+            <TestingNotes>
+              <Input
+                label={text.localTitle}
+                value={state.localNotes.title}
                 disabled={state.busy}
+                onChange={(event) =>
+                  state.editLocal({ title: event.currentTarget.value })
+                }
               />
-              <TestingFinePrint>{text.localHelp}</TestingFinePrint>
-            </TestingCard>
-          ) : (
-            <SendingUnavailable onCompose={() => choose("compose")} />
-          )}
-        </>
+              <Textarea
+                label={text.localBody}
+                value={state.localNotes.body}
+                disabled={state.busy}
+                onChange={(event) =>
+                  state.editLocal({ body: event.currentTarget.value })
+                }
+              />
+            </TestingNotes>
+            <ActionGroup>
+              <Button
+                variant="primary"
+                disabled={blocked || !state.consent || state.access.tester}
+                onClick={() => run(state.contribute)}
+              >
+                {text.send}
+              </Button>
+            </ActionGroup>
+            <Checkbox
+              label={text.localConsent}
+              checked={state.consent}
+              onCheckedChange={state.setConsent}
+              disabled={state.busy}
+            />
+            <TestingFinePrint>{text.localHelp}</TestingFinePrint>
+          </TestingCard>
+        ) : (
+          <SendingUnavailable onCompose={() => choose("compose")} />
+        )
       ) : (
         <ReportComposer onDiscard={() => setDiscardOpen(true)} />
       )}
@@ -226,11 +224,13 @@ export function ReportsPanel() {
   return (
     <TestingCard title={text.listTitle}>
       <TestingFinePrint>{text.listHelp}</TestingFinePrint>
-      <p>
-        {state.participationLoaded
-          ? testingSummaryText.loaded
-          : text.reloadHelp}
-      </p>
+      {state.access.tester && (
+        <p>
+          {state.participationLoaded
+            ? testingSummaryText.loaded
+            : text.reloadHelp}
+        </p>
+      )}
       {state.error && (
         <Callout
           tone="err"
@@ -245,9 +245,11 @@ export function ReportsPanel() {
           }
         />
       )}
-      <Button disabled={blocked} onClick={() => run(state.refresh)}>
-        {text.reload}
-      </Button>
+      {state.access.tester && (
+        <Button disabled={blocked} onClick={() => run(state.refresh)}>
+          {text.reload}
+        </Button>
+      )}
       {state.participation.reports.length ? (
         state.participation.reports.map((report) => (
           <TestingCard key={report.id} title={report.title}>
@@ -309,7 +311,7 @@ export function ReportsPanel() {
           receipts={state.sessionReceipts}
           reports={state.participation.reports}
           blocked={blocked}
-          onRefresh={() => run(state.refresh)}
+          onRefresh={state.access.tester ? () => run(state.refresh) : undefined}
         />
       )}
     </TestingCard>

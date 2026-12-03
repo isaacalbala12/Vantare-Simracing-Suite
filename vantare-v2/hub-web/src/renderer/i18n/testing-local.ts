@@ -8,7 +8,7 @@ export const localDiagnosticText = {
   empty:
     "Prepara el diagnóstico para ver la lista blanca de datos exportables.",
   initialStatus:
-    "Diagnóstico local; el borrador se guarda protegido en Services.",
+    "Diagnóstico sin preparar. El borrador se guarda protegido en este equipo.",
   prepared: "Diagnóstico preparado en memoria. Revisa antes de exportar.",
   prepareFirst: "Prepara y revisa el diagnóstico antes de exportar",
   saved:

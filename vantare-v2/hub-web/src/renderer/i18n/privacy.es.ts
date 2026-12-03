@@ -1,3 +1,5 @@
+import { reportSendingAvailable } from "../screens/testing/report-sending";
+
 export const privacyText = {
   shared: "Lo que compartes",
   note: "Estos datos no se vinculan a tu cuenta y se procesan en la Unión Europea. Puedes cambiar estas opciones cuando quieras.",
@@ -12,8 +14,9 @@ export const privacyText = {
   retry: "Reintentar guardar el permiso de correos",
   refresh: "Consultar permiso de correos",
   what: "Qué sale de tu equipo",
-  whatHelp:
-    "El envío de fallos y uso anónimo depende de tu consentimiento. Los informes de Testing Center solo se envían al confirmarlos.",
+  whatHelp: reportSendingAvailable
+    ? "El envío de fallos y uso anónimo depende de tu consentimiento. Los informes de Testing Center solo se envían al confirmarlos. Las respuestas a los cuestionarios se envían al guardarlas, ligadas a tu cuenta."
+    : "El envío de fallos y uso anónimo depende de tu consentimiento. Los informes de Testing Center todavía no se pueden enviar. Las respuestas a los cuestionarios sí se envían al guardarlas, ligadas a tu cuenta.",
   never: "Lo que nunca sale",
   neverHelp:
     "Tus contraseñas y claves de acceso no se incluyen en los informes de diagnóstico.",

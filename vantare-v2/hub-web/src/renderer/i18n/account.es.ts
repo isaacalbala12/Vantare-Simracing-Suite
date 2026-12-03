@@ -1,3 +1,4 @@
+import { reportSendingAvailable } from "../screens/testing/report-sending";
 import { perMonth, perYear } from "./plan-price";
 
 export const accountText = {
@@ -32,9 +33,14 @@ export const accountText = {
   betaHelp: "La sesión valida tu acceso; no muestra ni copia claves privadas.",
   betaHelpTester:
     "Como tester, usas Vantare gratis durante la beta. No tienes que comprar nada.",
-  contribution: "Tu aporte a la beta",
-  contributionHelp: "Los informes y cuestionarios viven en Testing Center.",
-  contributionSoon: "Totales de tu cuenta · Próximamente",
+  contribution: "Informes",
+  contributionTester: "Informes y cuestionarios",
+  contributionHelp: reportSendingAvailable
+    ? "Con el acceso verificado, puedes escribir y enviar informes en la sección Informes."
+    : "Con el acceso verificado, puedes escribir un borrador en la sección Informes. El envío de informes todavía no está disponible.",
+  contributionHelpTester: reportSendingAvailable
+    ? "En Testing Center puedes responder cuestionarios y enviar informes."
+    : "En Testing Center puedes responder cuestionarios y escribir un borrador de informe. El envío de informes todavía no está disponible.",
   modules: "Módulos",
   modulesHelp:
     "Acceso gratuito durante la beta. Estrategia e Ingeniero estarán disponibles próximamente.",

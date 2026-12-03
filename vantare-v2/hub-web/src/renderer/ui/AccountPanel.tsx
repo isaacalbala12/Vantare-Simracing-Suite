@@ -269,9 +269,10 @@ export function AccountPanel({
           )}
         </section>
         <section className="v-account-card v-account-contribution">
-          <h2>{text.contribution}</h2>
-          <p>{text.contributionHelp}</p>
-          <p>{text.contributionSoon}</p>
+          <h2>{testerAccess ? text.contributionTester : text.contribution}</h2>
+          <p>
+            {testerAccess ? text.contributionHelpTester : text.contributionHelp}
+          </p>
         </section>
       </div>
       <section className="v-account-card v-account-modules">

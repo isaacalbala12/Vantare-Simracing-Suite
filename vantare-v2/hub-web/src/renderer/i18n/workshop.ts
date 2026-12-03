@@ -1,3 +1,10 @@
+import { reportSendingAvailable } from "../screens/testing/report-sending";
+
+// Sin envío de informes, desde Testing Center no se puede avisar (issue 3033).
+const reportFrom = reportSendingAvailable
+  ? "desde Testing Center."
+  : "por el canal que te indiquemos en la invitación. En Testing Center puedes exportar el «Diagnóstico local» para adjuntarlo.";
+
 export const workshopText = {
   title: "Taller",
   rail: "Fotograma y escena",
@@ -46,8 +53,7 @@ export const workshopText = {
     "El pintor tardó más de 15 segundos y se ha cancelado. No se vuelve a intentar sola.",
   failedDetails: "No se vuelve a intentar sola.",
   noDemo: "Esta escena no tiene ejemplo real",
-  noDemoDetails:
-    "El pintor no encuentra los datos de ejemplo para dibujarla. No es un fallo tuyo y volver a intentarlo daría lo mismo. Si te pasa en todas las escenas, avísanos desde Testing Center.",
+  noDemoDetails: `El pintor no encuentra los datos de ejemplo para dibujarla. No es un fallo tuyo y volver a intentarlo daría lo mismo. Si te pasa en todas las escenas, avísanos ${reportFrom}`,
   noScenes: (name: string) => `${name} no tiene escenas de ejemplo`,
   noScenesDetails:
     "El Taller solo enseña las escenas que vienen con Vantare. Hoy todos los widgets traen al menos dos; si ves esto en todos, faltan los archivos de escenas de la instalación.",
@@ -71,8 +77,7 @@ export const workshopText = {
   deniedFrames:
     "Sin acceso a la foto de este widget no se puede cambiar de fotograma.",
   tooLarge: "Esta foto es demasiado grande para el Taller",
-  tooLargeDetails:
-    "Pasa del límite de 512 KB o de 4.096 píxeles por lado, así que no se puede enseñar. Volver a intentarlo daría lo mismo. Avísanos desde Testing Center con el identificador de la escena.",
+  tooLargeDetails: `Pasa del límite de 512 KB o de 4.096 píxeles por lado, así que no se puede enseñar. Volver a intentarlo daría lo mismo. Avísanos con el identificador de la escena ${reportFrom}`,
   live: "Live está en marcha",
   liveDetails:
     "Mientras Live esté activo, el pintor no hace fotos. Puedes elegir widget y escena; cuando pares Live, pulsa «Hacer la foto».",

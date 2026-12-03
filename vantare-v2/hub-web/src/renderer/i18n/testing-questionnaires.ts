@@ -22,7 +22,8 @@ export const testingQuestionnairesText = {
   keepEditing: "Seguir editando",
   loaded: "Datos confirmados por el servicio",
   openClosed: "Abiertos y cerrados",
-  count: "cuestionarios cargados (últimos 10)",
+  count: (n: number) =>
+    `${n} ${n === 1 ? "cuestionario cargado" : "cuestionarios cargados"} (últimos 10)`,
   results: "Resultados",
   resultsHelp:
     "Tus respuestas son privadas; el equipo revisa el feedback de cada versión.",

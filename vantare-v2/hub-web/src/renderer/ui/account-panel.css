@@ -128,11 +128,6 @@
   flex: 1;
   padding: 16px;
 }
-.v-account-contribution > p:last-child {
-  font-size: 12px;
-  color: var(--text-3);
-  line-height: round(nearest, calc(1em * 1.618034), 1px);
-}
 .v-account-founders {
   display: flex;
   flex-direction: column;

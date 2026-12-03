@@ -27,8 +27,8 @@ it("opens the new report action and displays real account/session counts without
   );
   fireEvent.click(screen.getByRole("button", { name: text.newReport }));
   expect(open).toHaveBeenCalledOnce();
-  expect(screen.getByText(`3 ${text.reports}`)).toBeTruthy();
-  expect(screen.getByText(`2 ${text.receipts}`)).toBeTruthy();
+  expect(screen.getByText(text.reports(3))).toBeTruthy();
+  expect(screen.getByText(text.receipts(2))).toBeTruthy();
   expect(screen.getByText(text.weekHelp)).toBeTruthy();
 });
 it("only invites to share a contribution while reports can be sent", () => {

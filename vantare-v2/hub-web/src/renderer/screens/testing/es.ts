@@ -72,9 +72,10 @@ export const testingText = {
   unknownState: "Estado no disponible",
   fixedIn: "Arreglado en",
   yourReports: "Tus informes",
-  loadedReports: "informes cargados",
-  acceptedReports: "aceptados",
-  fixedReports: "arreglados",
+  loadedReports: (n: number) =>
+    `${n} ${n === 1 ? "informe cargado" : "informes cargados"}`,
+  acceptedReports: (n: number) => `${n} ${n === 1 ? "aceptado" : "aceptados"}`,
+  fixedReports: (n: number) => `${n} ${n === 1 ? "arreglado" : "arreglados"}`,
   channelUnavailable: "Canal no disponible",
   conversation: "Conversación",
   conversationHelp:

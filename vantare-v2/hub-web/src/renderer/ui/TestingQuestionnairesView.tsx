@@ -104,7 +104,7 @@ export function TestingQuestionnairesRail({ count }: { count: number }) {
   return (
     <TestingRailLayout>
       <TestingRailSection title={text.openClosed}>
-        <p>{`${count} ${text.count}`}</p>
+        <p>{text.count(count)}</p>
       </TestingRailSection>
       <TestingRailSection title={text.results} icon="pulse">
         <p>{text.resultsHelp}</p>

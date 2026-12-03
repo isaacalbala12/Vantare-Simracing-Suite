@@ -1,14 +1,14 @@
 export const testingCommunityText = {
   title: "Ayúdanos a mejorar Vantare",
   loaded: "Datos confirmados por el servicio",
-  contributions: "Mis contribuciones",
-  empty: "Sin contribuciones cargadas",
+  reports: "Mis informes",
+  empty: "Sin informes cargados",
   states: {
-    received: "Recibida",
+    received: "Recibido",
     reviewing: "En revisión",
-    accepted: "Aceptada",
-    spam: "Marcada como spam",
-    fixed: "Arreglada",
-    declined: "No aceptada",
+    accepted: "Aceptado",
+    spam: "Marcado como spam",
+    fixed: "Arreglado",
+    declined: "No aceptado",
   },
 } as const;

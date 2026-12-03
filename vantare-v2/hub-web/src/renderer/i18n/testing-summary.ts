@@ -1,4 +1,6 @@
 export const testingSummaryText = {
+  description:
+    "Tus cuestionarios y tus informes. Las respuestas a los cuestionarios se envían al guardarlas.",
   eyebrow: "CUESTIONARIOS POR VERSIÓN",
   title: "Tu experiencia cuenta",
   help: "Consulta los cuestionarios publicados y comparte una contribución. Tus respuestas son privadas.",
@@ -10,10 +12,9 @@ export const testingSummaryText = {
   pendingHelp:
     "Las solicitudes de respuesta y validación estarán disponibles próximamente.",
   thanks: "Gracias a los probadores",
-  thanksHelp:
-    "El reconocimiento de contribuciones estará disponible próximamente.",
+  thanksHelp: "Los agradecimientos estarán disponibles próximamente.",
   participation: "Tu participación",
-  contributions: "contribuciones cargadas (últimas 20)",
+  reports: "informes cargados (últimos 20)",
   receipts: "recibos de informes en esta sesión",
   badges: "Insignias",
   badgesHelp: "La primera versión no asigna insignias ni niveles.",

@@ -18,6 +18,7 @@ export default function TestingEntry() {
   const {
     access,
     participation,
+    sessionReceipts,
     refresh,
     available,
     busy,
@@ -27,8 +28,6 @@ export default function TestingEntry() {
   useEffect(() => () => dismissSessionDiscarded(), [dismissSessionDiscarded]);
   const requested = useUi((state) => state.testingReportsRequested);
   const consume = useUi((state) => state.consumeTestingReports);
-  // GPUI's rail uses its loaded-contribution count for both captions.
-  const railCount = participation.reports.length;
   const { tabs, active: selected, change } = useTestingTabs(access);
   const active = requested ? "reports" : selected;
   const [reportView, setReportView] =
@@ -61,7 +60,10 @@ export default function TestingEntry() {
         onTabChange={change}
         rail={
           active === "summary" || active === "community" ? (
-            <TestingSummaryRail count={railCount} receipts={railCount} />
+            <TestingSummaryRail
+              count={participation.reports.length}
+              receipts={sessionReceipts.length}
+            />
           ) : active === "questionnaires" ? (
             <TestingQuestionnairesRail
               count={participation.questionnaires.length}

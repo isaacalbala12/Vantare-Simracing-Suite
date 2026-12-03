@@ -16,12 +16,16 @@ import { AccountProvider } from "../src/renderer/app/AccountState";
 import { HostProvider } from "../src/renderer/app/Host";
 import {
   SectionChromeProvider,
+  SectionRailSlot,
   SectionTabsSlot,
 } from "../src/renderer/app/SectionChrome";
 import { UiProvider, useUi } from "../src/renderer/app/UiState";
 import { Client } from "../src/renderer/bridge/client";
+import { testingCommunityText } from "../src/renderer/i18n/testing-community";
 import { testingQuestionnairesText } from "../src/renderer/i18n/testing-questionnaires";
+import { testingSummaryText } from "../src/renderer/i18n/testing-summary";
 import TestingEntry from "../src/renderer/screens/testing/entry";
+import { testingText } from "../src/renderer/screens/testing/es";
 import {
   ReportsProvider,
   useReports,
@@ -72,6 +76,7 @@ async function mount() {
                 <SectionChromeProvider>
                   <SectionTabsSlot />
                   <TestingEntry />
+                  <SectionRailSlot fallback={null} />
                   <OpenReports />
                 </SectionChromeProvider>
               </UiProvider>
@@ -131,6 +136,37 @@ it("preserves the reports subview across tabs and diagnostics, while New report 
   ).toBeTruthy();
 });
 
+it("tells on each tab what is really sent and never mentions contributions while reports cannot be sent", async () => {
+  window.history.replaceState(
+    null,
+    "",
+    "/?escena=testing-tester-community-reference",
+  );
+  await mount();
+  const tab = (name: string) => {
+    fireEvent.click(screen.getByRole("tab", { name }));
+    expect(document.body.textContent).not.toMatch(/contribuci/i);
+  };
+  for (const [name, description] of [
+    ["Resumen", testingSummaryText.description],
+    ["Cuestionarios", testingQuestionnairesText.description],
+    ["Informes", testingText.description],
+    ["Comunidad", testingText.description],
+  ]) {
+    tab(name);
+    expect(screen.getByText(description)).toBeTruthy();
+    // Questionnaire answers do leave this computer, so the notes' promise is false there.
+    if (description !== testingText.description)
+      expect(screen.queryByText(testingText.description)).toBeNull();
+  }
+  expect(screen.getByText(testingCommunityText.empty)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: /^Recargar$/ }));
+  await screen.findByText("QA · documentación de una prueba · En revisión");
+  tab("Resumen");
+  // A loaded report is not a receipt: nothing was sent in this session.
+  expect(screen.getByText(`1 ${testingSummaryText.reports}`)).toBeTruthy();
+  expect(screen.getByText(`0 ${testingSummaryText.receipts}`)).toBeTruthy();
+});
 it("acknowledges a successful refresh even when there are no reports", async () => {
   window.history.replaceState(null, "", "/?escena=testing-tester-reports");
   await mount();

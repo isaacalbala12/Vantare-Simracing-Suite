@@ -8,6 +8,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { AccountProvider } from "../src/renderer/app/AccountState";
 import { HostProvider } from "../src/renderer/app/Host";
@@ -52,7 +53,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   window.history.replaceState(null, "", "/");
 });
-async function mount(scene: string, view?: ReportsView) {
+async function mount(scene: string, view?: ReportsView, extra?: ReactNode) {
   window.history.replaceState(null, "", `/?escena=${scene}`);
   render(
     <QueryClientProvider client={cache}>
@@ -62,6 +63,7 @@ async function mount(scene: string, view?: ReportsView) {
             <ReportsProvider>
               <Ready />
               <Reports view={view} />
+              {extra}
               <TestingRail />
             </ReportsProvider>
           </AccountProvider>
@@ -113,7 +115,7 @@ it.each([
   },
 );
 it("goes from my reports to the saved draft", async () => {
-  await mount("testing-reports");
+  await mount("testing-tester-reports");
   fireEvent.click(screen.getByRole("button", { name: text.myReports }));
   fireEvent.click(screen.getByRole("button", { name: text.newReport }));
   expect(screen.getByRole("textbox", { name: reportText.action })).toBeTruthy();
@@ -138,6 +140,64 @@ it("keeps the local draft in the composer without preview or send requests", asy
       /^(report\.(prepare|retryPrepare|send)|triage\.|testing\.contribute)/.test(
         request.method,
       ),
+    ),
+  ).toEqual([]);
+});
+
+// El anfitrión niega testing.refresh sin acceso de tester (issue 3034).
+it.each([undefined, "list"] as const)(
+  "offers no report lookup to a verified account without tester access (view %s)",
+  async (view) => {
+    const calls = vi.spyOn(Client.prototype, "request");
+    await mount("testing-reports", view);
+    for (const name of [text.myReports, text.reload])
+      expect(screen.queryByRole("button", { name })).toBeNull();
+    expect(screen.queryByText(text.emptyHelp)).toBeNull();
+    expectNoSending();
+    expect(screen.getByRole("button", { name: text.writeDraft })).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: text.withScreenshots }),
+    ).toBeTruthy();
+    expect(
+      calls.mock.calls.filter(
+        ([request]) => request.method === "testing.refresh",
+      ),
+    ).toEqual([]);
+  },
+);
+it("keeps the report lookup for a tester", async () => {
+  await mount("testing-tester-reports");
+  const calls = vi.spyOn(Client.prototype, "request");
+  fireEvent.click(screen.getByRole("button", { name: text.myReports }));
+  expect(screen.getByRole("button", { name: text.reload })).toBeTruthy();
+  await waitFor(() =>
+    expect(calls).toHaveBeenCalledWith({ method: "testing.refresh" }),
+  );
+});
+function Contribute() {
+  const state = useReports();
+  return (
+    <>
+      <button type="button" onClick={() => state.setConsent(true)}>
+        consent
+      </button>
+      <button type="button" onClick={() => void state.contribute()}>
+        contribute
+      </button>
+    </>
+  );
+}
+it("shows what a non-tester already sent, still without a lookup", async () => {
+  await mount("testing-reports", undefined, <Contribute />);
+  const calls = vi.spyOn(Client.prototype, "request");
+  fireEvent.click(screen.getByRole("button", { name: "consent" }));
+  fireEvent.click(screen.getByRole("button", { name: "contribute" }));
+  fireEvent.click(await screen.findByRole("button", { name: text.myReports }));
+  expect(screen.getByText(text.listTitle)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: text.reload })).toBeNull();
+  expect(
+    calls.mock.calls.filter(
+      ([request]) => request.method === "testing.refresh",
     ),
   ).toEqual([]);
 });

@@ -65,7 +65,7 @@ function OpenReports() {
     </button>
   );
 }
-async function mount() {
+async function mount(tab = "Resumen") {
   render(
     <QueryClientProvider client={cache}>
       <HostProvider>
@@ -88,9 +88,7 @@ async function mount() {
   );
   await waitFor(() =>
     expect(
-      screen
-        .getByRole("tab", { name: "Resumen" })
-        .getAttribute("aria-selected"),
+      screen.getByRole("tab", { name: tab }).getAttribute("aria-selected"),
     ).toBe("true"),
   );
 }
@@ -341,3 +339,21 @@ it.each(["edit", "local", "discard", "close"] as const)(
     expect(screen.queryByText(warning)).toBeNull();
   },
 );
+it("opens a report notice without a lookup the host would deny to a non-tester", async () => {
+  window.history.replaceState(null, "", "/?escena=testing-reports");
+  const calls = vi.spyOn(Client.prototype, "request");
+  await mount("Informes");
+  await waitFor(() =>
+    expect(calls).toHaveBeenCalledWith({ method: "draft.load" }),
+  );
+  fireEvent.click(
+    screen.getByRole("button", { name: "Abrir aviso de informe" }),
+  );
+  expect(screen.queryByRole("heading", { name: "Mis informes" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Recargar" })).toBeNull();
+  expect(
+    calls.mock.calls.filter(
+      ([request]) => request.method === "testing.refresh",
+    ),
+  ).toEqual([]);
+});

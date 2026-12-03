@@ -53,7 +53,7 @@ export function SessionReportReceipts({
   receipts: { value: ReportReceiptView; title: string; module: string }[];
   reports: { id: string; title: string; state: string }[];
   blocked: boolean;
-  onRefresh: () => void;
+  onRefresh?: () => void;
   now?: Date;
 }) {
   const [expanded, setExpanded] = useState<string>();
@@ -99,9 +99,11 @@ export function SessionReportReceipts({
             text.unknownState}
         </p>
       ))}
-      <Button disabled={blocked} onClick={onRefresh}>
-        {text.refreshReports}
-      </Button>
+      {onRefresh && (
+        <Button disabled={blocked} onClick={onRefresh}>
+          {text.refreshReports}
+        </Button>
+      )}
       <TestingFinePrint>{text.receiptHelp}</TestingFinePrint>
     </TestingCard>
   );

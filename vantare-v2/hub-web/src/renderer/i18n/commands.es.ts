@@ -44,7 +44,7 @@ export const commandsText = {
     strategy: "Planificador",
     engineer: "Radio",
     roadmap: "Producto",
-    testing: "Envía informes",
+    testing: "Informes y diagnóstico",
     settings: "Preferencias locales",
   },
   shortcut: {

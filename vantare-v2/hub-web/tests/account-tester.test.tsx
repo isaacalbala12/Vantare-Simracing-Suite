@@ -205,3 +205,14 @@ it.each([
     expect(screen.queryByText(text.testerAccess)).toBeNull();
   },
 );
+it("only offers questionnaires on the account card to a tester", () => {
+  show(account("cuenta-base"));
+  expect(screen.getByText(text.contributionHelp)).toBeTruthy();
+  expect(screen.queryByText(text.contributionHelpTester)).toBeNull();
+  cleanup();
+  const base = account("cuenta-base");
+  if (!base.license) throw new Error("cuenta-base without license");
+  show({ ...base, license: { ...base.license, tester: true } });
+  expect(screen.getByText(text.contributionHelpTester)).toBeTruthy();
+  expect(screen.getByText(text.contributionTester)).toBeTruthy();
+});

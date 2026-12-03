@@ -12,6 +12,7 @@ import {
   licenseDate,
   accountText as text,
 } from "../src/renderer/i18n/account.es";
+import { supportText } from "../src/renderer/i18n/support";
 import { AccountPanel } from "../src/renderer/ui/AccountPanel";
 import { AccountRail } from "../src/renderer/ui/AccountRail";
 import { ToastProvider, TooltipProvider } from "../src/renderer/ui/Layers";
@@ -216,3 +217,14 @@ it("only offers questionnaires on the account card to a tester", () => {
   expect(screen.getByText(text.contributionHelpTester)).toBeTruthy();
   expect(screen.getByText(text.contributionTester)).toBeTruthy();
 });
+
+// Issue 3036: Pro anuncia «Soporte en Discord»; se ve con y sin acceso de tester.
+it.each(["default", "cuenta-tester"])(
+  "la ficha de Cuenta ofrece el soporte en Discord (%s)",
+  (scene) => {
+    show(account(scene));
+    expect(
+      screen.getByRole("link", { name: supportText.discord }),
+    ).toBeTruthy();
+  },
+);

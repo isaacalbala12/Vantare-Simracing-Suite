@@ -30,7 +30,7 @@ it("con el envío apagado lo dice y no manda avisar desde Testing Center", async
     expect(text).toContain(`${testingText.sendingUnavailable}.`);
   expect(privacy).toContain("todavía no se pueden enviar");
   for (const text of workshop) {
-    expect(text).toContain("por el canal que te indiquemos en la invitación.");
+    expect(text).toContain("en el servidor de Discord de Vantare.");
     expect(text).not.toContain("desde Testing Center");
   }
 });

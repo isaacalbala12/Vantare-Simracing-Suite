@@ -3,7 +3,7 @@ import { reportSendingAvailable } from "../screens/testing/report-sending";
 // Sin envío de informes, desde Testing Center no se puede avisar (issue 3033).
 const reportFrom = reportSendingAvailable
   ? "desde Testing Center."
-  : "por el canal que te indiquemos en la invitación. En Testing Center puedes exportar el «Diagnóstico local» para adjuntarlo.";
+  : "en el servidor de Discord de Vantare. En Testing Center puedes exportar el «Diagnóstico local» para adjuntarlo.";
 
 export const workshopText = {
   title: "Taller",

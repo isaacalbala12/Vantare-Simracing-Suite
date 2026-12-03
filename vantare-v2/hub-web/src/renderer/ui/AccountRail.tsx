@@ -4,6 +4,7 @@ import { AccountNotice, type AccountPanelProps } from "./AccountPanel";
 import { Button } from "./Button";
 import { DeviceResetDialog } from "./DeviceResetDialog";
 import { RailBlock } from "./Frame";
+import { SupportBlock } from "./SupportBlock";
 export function AccountRail({ value, pending, demo, act }: AccountPanelProps) {
   const verified = value.verified && !value.blocked;
   const signedIn = value.session === "signedIn";
@@ -98,6 +99,7 @@ export function AccountRail({ value, pending, demo, act }: AccountPanelProps) {
       <RailBlock title={text.data} icon="v-shield">
         <p>{text.dataSoon}</p>
       </RailBlock>
+      <SupportBlock />
     </div>
   );
 }

@@ -11,6 +11,7 @@ import {
 } from "../../ui/Frame";
 import { GeneralRailGroups } from "../../ui/GeneralGroups";
 import { ActionGroup } from "../../ui/ShellLayout";
+import { SupportBlock } from "../../ui/SupportBlock";
 export function GeneralRail({ onUpdates }: { onUpdates: () => void }) {
   const { query, prepare, copy } = useDiagnostics({ notifyCopied: false });
   return (
@@ -44,6 +45,7 @@ export function GeneralRail({ onUpdates }: { onUpdates: () => void }) {
           </Button>
         </ActionGroup>
       </RailBlock>
+      <SupportBlock />
       <RailBlock title={text.shortcuts} icon="v-keys">
         <RailShortcut label={text.launch}>
           <Keycap>{text.launchKey}</Keycap>

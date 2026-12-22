@@ -79,6 +79,15 @@ func exclusive(path string) (func() error, error) {
 	return func() error { return windows.CloseHandle(handle) }, nil
 }
 
+// removeFile never removes a directory, unlike os.Remove.
+func removeFile(path string) error {
+	name, err := privateName(path)
+	if err != nil {
+		return err
+	}
+	return windows.DeleteFile(name)
+}
+
 func move(from, to string, flags uint32) error {
 	source, e1 := privateName(from)
 	target, e2 := privateName(to)

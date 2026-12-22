@@ -8,7 +8,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -91,9 +90,6 @@ type Store struct {
 var _ services.Store = (*Store)(nil)
 
 func OpenStore(root, context string) (*Store, error) {
-	if runtime.GOOS != "windows" {
-		return nil, services.ErrUnsupported
-	}
 	if len(context) == 0 || len(context) > 2048 {
 		return nil, services.ErrStorage
 	}
@@ -265,12 +261,12 @@ func (s *Store) Save(name string, value any) error {
 		err = file.Sync()
 	}
 	if file.Close() != nil || err != nil {
-		_ = os.Remove(temp)
+		_ = removeFile(temp)
 		return services.ErrStorage
 	}
 	const replaceExisting, writeThrough = 1, 8
 	if err := move(temp, path, replaceExisting|writeThrough); err != nil {
-		_ = os.Remove(temp)
+		_ = removeFile(temp)
 		return services.ErrStorage
 	}
 	return nil
@@ -281,7 +277,7 @@ func (s *Store) Remove(name string) error {
 	if err != nil {
 		return err
 	}
-	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := removeFile(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return services.ErrStorage
 	}
 	return nil
@@ -366,7 +362,7 @@ func (s *Store) trimQuarantines(name, newest string) error {
 		}
 		kept = slices.Insert(kept, index, archive{file, at})
 		if len(kept) > 3 {
-			if os.Remove(filepath.Join(s.root, kept[3].name)) != nil {
+			if removeFile(filepath.Join(s.root, kept[3].name)) != nil {
 				result = services.ErrStorage
 			}
 			kept = kept[:3]
@@ -428,7 +424,7 @@ func (s *Store) retire(name string, revoke func([]byte) error) error {
 				return err
 			}
 		}
-		if os.Remove(path) != nil {
+		if removeFile(path) != nil {
 			return services.ErrStorage
 		}
 	}

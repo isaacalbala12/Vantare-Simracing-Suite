@@ -175,6 +175,7 @@ func (a *Authority) RecoveryState(wall time.Time) (ipc.AccessState, bool) {
 }
 
 func (a *Authority) observe(wall time.Time, tick time.Duration) (time.Time, error) {
+	wall = wall.Round(0)
 	if a.wallRolledBack(wall) || tick < 0 || a.anchored && tick < a.anchorTick {
 		return time.Time{}, services.ErrClock
 	}
@@ -240,6 +241,7 @@ func (a *Authority) Install(v *Verified, wall time.Time, tick time.Duration) err
 
 // InstallOnline only accepts a freshly completed authenticated renewal.
 func (a *Authority) InstallOnline(v *Verified, wall time.Time, tick time.Duration) error {
+	wall = wall.Round(0)
 	skew := v.issuedAt.Sub(wall)
 	if skew < -clockSkew || skew > clockSkew || a.older(v) || tick < 0 {
 		return services.ErrClock
@@ -375,12 +377,13 @@ func (a *Authority) InGrace(rights []string) bool {
 }
 
 func (a *Authority) Invalidate(wall time.Time, tick time.Duration) {
+	wall = wall.Round(0)
 	a.invalidated, a.verified = true, nil
 	a.LeaveGame()
 	_, _ = a.observe(wall, tick)
-	for _, time := range []*time.Time{a.clock.LastSeen, a.clock.LastWall, a.clock.InvalidatedAfter} {
-		if time != nil {
-			wall = later(wall, *time)
+	for _, mark := range []*time.Time{a.clock.LastSeen, a.clock.LastWall, a.clock.InvalidatedAfter} {
+		if mark != nil {
+			wall = later(wall, *mark)
 		}
 	}
 	a.clock.InvalidatedAfter = &wall

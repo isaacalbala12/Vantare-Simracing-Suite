@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/sys/windows"
 	"vantare/core/internal/domain"
 	"vantare/core/internal/ipc"
 	"vantare/core/internal/ipc/pipe"
@@ -371,6 +372,12 @@ func failureCode(err error) string {
 		return services.CoreProtocol.Diagnostic()
 	case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
 		return services.CoreEOF.Diagnostic()
+	case errors.Is(err, windows.ERROR_BROKEN_PIPE), errors.Is(err, windows.ERROR_NO_DATA):
+		return services.CorePeerGone.Diagnostic()
+	case errors.Is(err, windows.ERROR_CONNECTION_ABORTED), errors.Is(err, windows.ERROR_PIPE_NOT_CONNECTED):
+		return services.CoreDisconnected.Diagnostic()
+	case errors.Is(err, os.ErrPermission):
+		return services.CoreIdentity.Diagnostic()
 	case errors.As(err, &timeout) && timeout.Timeout():
 		return services.CoreTimeout.Diagnostic()
 	default:

@@ -44,7 +44,9 @@ type Owner struct {
 	denial            string
 }
 
-func WallNow() time.Time { return time.Now().UTC() }
+// WallNow drops the monotonic reading: rollback detection must compare the
+// wall clock, which Go would otherwise ignore between two readings.
+func WallNow() time.Time { return time.Now().Round(0).UTC() }
 
 func OpenOwner(root, keys string, devices Devices, epoch uint64, now time.Time) (*Owner, error) {
 	return openWithGeneration(root, keys, devices, epoch, now, newAccountGeneration)

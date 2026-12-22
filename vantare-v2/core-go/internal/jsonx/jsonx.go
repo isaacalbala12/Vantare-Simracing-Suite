@@ -18,7 +18,29 @@ func Marshal(v any) ([]byte, error) {
 	if err := e.Encode(v); err != nil {
 		return nil, err
 	}
-	return bytes.TrimSuffix(b.Bytes(), []byte("\n")), nil
+	return rawSeparators(bytes.TrimSuffix(b.Bytes(), []byte("\n"))), nil
+}
+
+// rawSeparators deshace el escape de U+2028 y U+2029, que serde_json no hace.
+func rawSeparators(b []byte) []byte {
+	if !bytes.Contains(b, []byte(`\u202`)) {
+		return b
+	}
+	out := b[:0]
+	for i := 0; i < len(b); i++ {
+		if b[i] != '\\' {
+			out = append(out, b[i])
+			continue
+		}
+		if i+6 <= len(b) && (string(b[i:i+6]) == `\u2028` || string(b[i:i+6]) == `\u2029`) {
+			out = append(out, 0xE2, 0x80, 0xA8+b[i+5]-'8')
+			i += 5
+			continue
+		}
+		out = append(out, b[i], b[i+1])
+		i++
+	}
+	return out
 }
 
 // F64 es un f64 de Rust: 1 se escribe 1.0 y NaN o infinito, null.

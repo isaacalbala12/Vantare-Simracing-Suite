@@ -29,3 +29,11 @@ func TestFloatFormat(t *testing.T) {
 		t.Fatalf("%s %v", b, err)
 	}
 }
+
+func TestLineSeparatorsStayRaw(t *testing.T) {
+	in := "a\u2028b\u2029c\\u2028\\\u2028"
+	b, err := Marshal(in)
+	if want := "\"a\u2028b\u2029c\\\\u2028\\\\\u2028\""; err != nil || string(b) != want {
+		t.Fatalf("%q, se esperaba %q (%v)", b, want, err)
+	}
+}

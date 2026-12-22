@@ -241,8 +241,7 @@ func (dto *SnapshotDTO) Snapshot() (domain.Snapshot, error) {
 }
 
 func SnapshotToJSON(s *domain.Snapshot) ([]byte, error) {
-	dto := SnapshotToDTO(s, All())
-	return appendSnapshot(nil, &dto), nil
+	return AppendSnapshot(nil, s, All()), nil
 }
 func SnapshotFromJSON(data []byte) (domain.Snapshot, error)      { return decodeSnapshot(data, false) }
 func SnapshotFromSavedJSON(data []byte) (domain.Snapshot, error) { return decodeSnapshot(data, true) }

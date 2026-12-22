@@ -179,23 +179,23 @@ func WriteBuffered(w io.Writer, message Message, scratch *[]byte) error {
 		frame = m.Requested.appendJSON(frame)
 		frame = append(frame, ",\"delivered\":"...)
 		frame = m.Delivered.appendJSON(frame)
-		if e := m.RecordingEvent; e != nil {
-			frame = append(frame, ",\"recordingEvent\":{\"startedAtMs\":"...)
-			frame = strconv.AppendUint(frame, e.StartedAtMs, 10)
-			frame = append(frame, ",\"state\":"...)
-			frame = appendJSONString(frame, string(e.State))
-			frame = append(frame, '}')
-		}
+		frame = appendRecordingEvent(frame, m.RecordingEvent)
 		frame = append(frame, '}', '}')
 	default:
 		body, marshalErr := jsonx.Marshal(message)
 		err = marshalErr
 		frame = append(frame, body...)
 	}
-	*scratch = frame
 	if err != nil {
+		*scratch = frame
 		return err
 	}
+	return sendFrame(w, frame, scratch)
+}
+
+// sendFrame pone la longitud delante y escribe la trama de una vez.
+func sendFrame(w io.Writer, frame []byte, scratch *[]byte) error {
+	*scratch = frame
 	length := len(frame) - 4
 	if length > MaxMessage {
 		return TooLargeError{length}

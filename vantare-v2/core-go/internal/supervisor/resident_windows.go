@@ -17,99 +17,170 @@ import (
 	"vantare/core/internal/ipc/files"
 	"vantare/core/internal/jsonx"
 	"vantare/core/internal/launcher"
+	"vantare/core/internal/services"
 )
 
-const residentVersion = 2
-const requestLimit = 4096
-const residentEvents = 32
+const (
+	residentVersion  = 2
+	requestLimit     = 4096
+	residentTick     = 50 * time.Millisecond
+	authorityTimeout = 750 * time.Millisecond
+)
 
+// residentWorker is the handle the session keeps: the resident itself lives on
+// its own goroutine and only shares the process registry and the close policy.
 type residentWorker struct {
-	feedWorker
-	processes     launcher.Processes
+	cancel    context.CancelFunc
+	done      chan struct{}
+	panicked  error // valid after done
+	processes launcher.Processes
+
 	policy        sync.Mutex
 	closeProfiles []string
 }
 
-func (r *residentWorker) ForceOnExit() {
-	r.cancel()
-	if !r.policy.TryLock() {
+func (w *residentWorker) RequestShutdown() { w.cancel() }
+
+func (w *residentWorker) PollShutdown() (bool, error) {
+	w.cancel()
+	select {
+	case <-w.done:
+		return true, w.panicked
+	default:
+		return false, nil
+	}
+}
+
+// ForceOnExit only asks the apps of close-on-exit profiles to terminate; it
+// never waits more than 60 ms for a busy lock, even if the worker is stuck.
+func (w *residentWorker) ForceOnExit() {
+	w.cancel()
+	if !w.policy.TryLock() {
 		logf("cierre forzado de apps del Launcher: políticas Launcher ocupadas al cerrar")
 		return
 	}
-	profiles := slices.Clone(r.closeProfiles)
-	r.policy.Unlock()
-	for n := 0; n < 4; n++ {
-		if err := r.processes.Available(); err == nil {
-			for _, profile := range profiles {
-				if err := r.processes.RequestCloseProfile(profile); err != nil {
-					logf("cierre forzado de apps del Launcher: %v", err)
-				}
-			}
-			return
+	profiles := slices.Clone(w.closeProfiles)
+	w.policy.Unlock()
+	result := make(chan error, 1)
+	// Left behind only if the registry stays busy, and the process exits next.
+	go func() {
+		var failures []error
+		for _, profile := range profiles {
+			failures = append(failures, w.processes.RequestCloseProfile(profile))
 		}
-		if n < 3 {
-			time.Sleep(20 * time.Millisecond)
+		result <- errors.Join(failures...)
+	}()
+	select {
+	case err := <-result:
+		if err != nil {
+			logf("cierre forzado de apps del Launcher: %v", err)
 		}
+	case <-time.After(60 * time.Millisecond):
+		logf("cierre forzado de apps del Launcher: procesos Launcher ocupados al cerrar")
 	}
-	logf("cierre forzado de apps del Launcher: procesos Launcher ocupados al cerrar")
+}
+
+// ReviewPages builds the pages a user reviews before trusting an imported
+// profile. It belongs to the ipc package, shared with the Hub host; while it is
+// not wired a reviewed trust is rejected as unavailable.
+var ReviewPages func(message string) ([]string, error)
+
+type activeScope struct {
+	revision string
+	account  ipc.AccountGeneration
 }
 
 type resident struct {
-	worker        *residentWorker
-	path          string
-	startup       bool
-	registered    []int
-	data          []byte
-	document      launcher.Document
-	status        ipc.LauncherStatus
-	serial        uint64
-	localDecision uint64
-	active        ipc.RunID
-	chain         *launcher.Chain
+	worker     *residentWorker
+	path       string
+	startup    bool
+	registered []int
+	data       []byte // nil until the first successful load
+	document   launcher.Document
+	status     ipc.LauncherStatus
+	serial     uint64
+	question   uint64 // decision id inside the running chain
+	active     ipc.RunID
+	scope      *activeScope
+	record     *runRecord
+	chain      *launcher.Chain
+
+	observe func() (*ipc.AccountObservation, error)
+	start   func(launcher.Document, launcher.Profile, []int) (*launcher.Chain, error)
+	persist func(path string, next, observed []byte) error
+	now     func() (uint64, error)
+	pages   func(string) ([]string, error)
 }
 
-func StartResident(path string, profile *string, startup bool, pipe, image string) (Worker, error) {
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	worker := &residentWorker{feedWorker: feedWorker{cancel, done}}
-	r := resident{worker: worker, path: path, startup: startup, document: launcher.DefaultDocument(), serial: uint64(time.Now().UnixMilli())}
+func newResident(path string, startup bool, worker *residentWorker) *resident {
+	r := &resident{worker: worker, path: path, startup: startup, document: launcher.DefaultDocument(),
+		serial: uint64(time.Now().UnixMilli()), now: ipc.WallMS, pages: ReviewPages}
 	r.status.Profiles = []ipc.Registration{}
-	if id, err := randomID(); err == nil {
-		r.status.Extension = &ipc.ExecutionStatus{Instance: ipc.ResidentInstance(id), Capabilities: []ipc.Capability{}, FirstRetainedSeq: 1, Events: []ipc.ExecutionEvent{}}
+	if id, err := services.RandomID(); err == nil {
+		r.status.Extension = newExecutionStatus(ipc.ResidentInstance(id))
+	}
+	r.observe = func() (*ipc.AccountObservation, error) { return nil, errors.New("sin autoridad de cuenta") }
+	r.start = func(document launcher.Document, profile launcher.Profile, selected []int) (*launcher.Chain, error) {
+		scan := func(apps []launcher.App) launcher.Discovery { return launcher.Scan(apps, launcher.SystemSources()) }
+		return launcher.Start(document, profile, scan, &r.worker.processes, selected, r.path)
+	}
+	r.persist = func(path string, next, observed []byte) error {
+		return files.Save(path, next, files.Observed(observed), files.DefaultOptions())
+	}
+	return r
+}
+
+// StartResident runs the Launcher resident: hotkeys, mailbox and chains survive
+// the Hub closing its window.
+func StartResident(path string, profile *string, startup bool, pipeName, image string) (Worker, error) {
+	ctx, cancel := context.WithCancel(context.Background())
+	worker := &residentWorker{cancel: cancel, done: make(chan struct{})}
+	r := newResident(path, startup, worker)
+	r.observe = func() (*ipc.AccountObservation, error) {
+		return readAccountSession(pipeName, image, authorityTimeout)
 	}
 	go func() {
-		defer close(done)
+		defer close(worker.done)
+		defer func() {
+			if value := recover(); value != nil {
+				worker.panicked = fmt.Errorf("Launcher residente terminó con panic: %v", value)
+				logf("%v", worker.panicked)
+			}
+		}()
+		// Hotkeys belong to the thread that registered them; it dies with us.
 		runtime.LockOSThread()
-		defer runtime.UnlockOSThread()
-		r.reload()
-		if profile != nil && ctx.Err() == nil {
-			r.launch(*profile)
-		}
-		ticker := time.NewTicker(50 * time.Millisecond)
-		defer ticker.Stop()
-		for ticks := 0; ; ticks = (ticks + 1) % 10 {
-			if ticks == 0 {
-				r.reload()
-			}
-			pendingShortcuts(func(id int) {
-				if slices.Contains(r.registered, id) && id > 0 && id <= len(r.document.Profiles) {
-					r.launch(r.document.Profiles[id-1].ID)
-				}
-			})
-			r.request()
-			r.progress()
-			if ticks == 0 {
-				r.publish()
-			}
-			select {
-			case <-ctx.Done():
-				r.shutdown()
-				return
-			case <-ticker.C:
-			}
-		}
+		r.run(ctx, profile)
 	}()
 	return worker, nil
+}
+
+func (r *resident) run(ctx context.Context, profile *string) {
+	r.reload()
+	if profile != nil && ctx.Err() == nil {
+		r.launch(*profile)
+	}
+	ticker := time.NewTicker(residentTick)
+	defer ticker.Stop()
+	for ticks := 0; ctx.Err() == nil; ticks = (ticks + 1) % 10 {
+		if ticks == 0 {
+			r.reload()
+		}
+		pendingShortcuts(func(id int) {
+			if slices.Contains(r.registered, id) && id > 0 && id <= len(r.document.Profiles) {
+				r.launch(r.document.Profiles[id-1].ID)
+			}
+		})
+		r.request()
+		r.progress()
+		if ticks == 0 {
+			r.publish()
+		}
+		select {
+		case <-ctx.Done():
+		case <-ticker.C:
+		}
+	}
+	r.shutdown()
 }
 
 func (r *resident) clearShortcuts() {
@@ -117,49 +188,55 @@ func (r *resident) clearShortcuts() {
 		unregisterShortcut(id)
 	}
 	r.registered = r.registered[:0]
+	// A message already queued with an old id must not launch the new profile.
 	pendingShortcuts(nil)
 }
 
 func (r *resident) reload() {
-	data, err := files.ReadOptional(r.path, files.MaxDocument)
-	if err != nil {
+	data, err := files.Read(r.path, files.MaxDocument)
+	missing := errors.Is(err, os.ErrNotExist)
+	if err != nil && !missing {
 		r.setError(err.Error())
 		return
 	}
-	if r.data != nil && bytes.Equal(r.data, data) && r.status.Error == nil && !slices.ContainsFunc(r.status.Profiles, func(p ipc.Registration) bool { return p.Error != nil }) {
+	if missing || data == nil {
+		data = []byte{}
+	}
+	if r.data != nil && bytes.Equal(r.data, data) && r.status.Error == nil &&
+		!slices.ContainsFunc(r.status.Profiles, func(p ipc.Registration) bool { return p.Error != nil }) {
 		return
 	}
 	document := launcher.DefaultDocument()
-	if data != nil {
-		document, err = launcher.DocumentFromBytes(data)
-		if err != nil {
+	if !missing {
+		if document, err = launcher.DocumentFromBytes(data); err != nil {
 			r.setError(err.Error())
 			return
 		}
 	}
-	r.data = append([]byte{}, data...)
-	r.document = document
+	r.data, r.document = data, document
+	r.reconcile()
+	r.publish()
+}
+
+func (r *resident) reconcile() {
 	r.clearShortcuts()
 	r.status.Error = nil
-	r.status.Profiles = r.status.Profiles[:0]
-	used := make(map[launcher.Hotkey]bool)
+	r.status.Profiles = []ipc.Registration{}
+	used := map[launcher.Hotkey]bool{}
 	var startupProfile *string
-	var closeProfiles []string
-	for i, profile := range document.Profiles {
+	closeProfiles := []string{}
+	for i, profile := range r.document.Profiles {
 		registration := ipc.Registration{Profile: profile.ID, Hotkey: profile.Hotkey}
-		hotkey, err := launcher.ParseHotkey(profile.Hotkey)
-		switch {
+		fail := func(message string) { registration.Error = &message }
+		switch hotkey, err := launcher.ParseHotkey(profile.Hotkey); {
 		case err != nil:
-			message := err.Error()
-			registration.Error = &message
+			fail(err.Error())
 		case hotkey == nil:
 		case used[*hotkey]:
-			message := "atajo asignado a otro perfil"
-			registration.Error = &message
+			fail("atajo asignado a otro perfil")
 		default:
 			if err := registerShortcut(i+1, *hotkey); err != nil {
-				message := fmt.Sprintf("atajo %s en conflicto o no disponible: %v", profile.Hotkey, err)
-				registration.Error = &message
+				fail(fmt.Sprintf("atajo %s en conflicto o no disponible: %v", profile.Hotkey, err))
 			} else {
 				registration.Registered = true
 				used[*hotkey] = true
@@ -184,7 +261,6 @@ func (r *resident) reload() {
 	r.worker.policy.Lock()
 	r.worker.closeProfiles = closeProfiles
 	r.worker.policy.Unlock()
-	r.publish()
 }
 
 func registerStartup(path string, profile *string) error {
@@ -204,58 +280,62 @@ func registerStartup(path string, profile *string) error {
 
 func (r *resident) setError(message string) { r.status.Error = &message }
 
-func (r *resident) launch(profile string) {
-	switch {
-	case r.chain != nil:
+// currentScope is what a run is tied to; nil without a loaded document or account.
+func (r *resident) currentScope() *activeScope {
+	if r.data == nil {
+		return nil
+	}
+	observation, err := r.observe()
+	if err != nil || observation == nil {
+		return nil
+	}
+	return &activeScope{services.ContentHash(r.data), observation.Generation}
+}
+
+// launch is the unchecked order: hotkeys, Windows startup and the old mailbox.
+func (r *resident) launch(id string) {
+	if r.chain != nil {
 		r.setError("ya hay una cadena residente activa")
-	default:
-		index := slices.IndexFunc(r.document.Profiles, func(p launcher.Profile) bool { return p.ID == profile })
-		if index < 0 {
-			r.setError("perfil inexistente")
-			break
+		return
+	}
+	index := slices.IndexFunc(r.document.Profiles, func(p launcher.Profile) bool { return p.ID == id })
+	if index < 0 {
+		r.setError("perfil inexistente")
+		return
+	}
+	scope := r.currentScope()
+	chain, err := r.start(r.document, r.document.Profiles[index], nil)
+	if err != nil {
+		r.setError(err.Error())
+	} else {
+		var run ipc.RunID
+		if extension := r.status.Extension; extension != nil {
+			run = beginRun(extension)
 		}
-		chain, err := launcher.Start(r.document, r.document.Profiles[index], func(apps []launcher.App) launcher.Discovery { return launcher.Scan(apps, launcher.SystemSources()) }, &r.worker.processes, nil, r.path)
-		if err != nil {
-			r.setError(err.Error())
-			break
-		}
-		r.status.Error = nil
-		r.chain = chain
-		r.active = r.appendEvent(ipc.EventKind{Kind: ipc.EventKindStarted})
+		r.adopt(chain, run, scope, id, ipc.RunModeProfile, nil)
 	}
 	r.publish()
 }
 
-func (r *resident) appendEvent(event ipc.EventKind) ipc.RunID {
-	extension := r.status.Extension
-	if extension == nil {
-		return 0
-	}
-	seq := extension.FirstRetainedSeq + ipc.RunID(len(extension.Events))
-	if seq == 0 || seq == math.MaxUint64 {
+// adopt takes ownership of a started chain. A zero run means the execution ring
+// is exhausted or absent: the chain still runs, without observation.
+func (r *resident) adopt(chain *launcher.Chain, run ipc.RunID, scope *activeScope, profile string, mode ipc.RunMode, original []int) {
+	r.status.Error = nil
+	if run == 0 {
 		r.status.Extension = nil
-		return 0
 	}
-	if event.Kind == ipc.EventKindStarted {
-		event.Run = seq
-	}
-	if len(extension.Events) == residentEvents {
-		copy(extension.Events, extension.Events[1:])
-		extension.Events = extension.Events[:residentEvents-1]
-		extension.FirstRetainedSeq++
-	}
-	extension.Events = append(extension.Events, ipc.ExecutionEvent{Seq: seq, Kind: event})
-	return seq
+	r.active, r.scope, r.chain = run, scope, chain
+	r.beginResults(profile, mode, original)
 }
 
 func (r *resident) request() {
-	path := documentPath(r.path, "resident-request.json")
+	path := ipc.LauncherRequestPath(r.path)
 	raw, err := files.Read(path, requestLimit)
 	if errors.Is(err, os.ErrNotExist) {
 		return
 	}
-	if _, err := removeOptional(path); err != nil {
-		r.setError("consumir petición: " + err.Error())
+	if _, removeErr := removeOptional(path); removeErr != nil {
+		r.setError("consumir petición: " + removeErr.Error())
 		r.publish()
 		return
 	}
@@ -268,7 +348,18 @@ func (r *resident) request() {
 		r.setError("petición Launcher: " + err.Error())
 	case req.Launch != nil:
 		r.launch(req.Launch.Profile)
-		return
+	case req.LaunchChecked != nil:
+		r.launchChecked(*req.LaunchChecked)
+	case req.AnswerChecked != nil:
+		r.answerChecked(*req.AnswerChecked)
+	case req.CancelChecked != nil:
+		r.cancelChecked(*req.CancelChecked)
+	case req.RehearseChecked != nil:
+		r.rehearseChecked(*req.RehearseChecked)
+	case req.RetryChecked != nil:
+		r.retryChecked(*req.RetryChecked)
+	case req.RemoveProfileChecked != nil:
+		r.removeProfile(*req.RemoveProfileChecked)
 	case req.Answer != nil:
 		r.answer(*req.Answer)
 	default:
@@ -287,16 +378,26 @@ func (r *resident) answer(answer ipc.LauncherRequestAnswer) {
 		r.setError("decisión residente caducada o inválida")
 		return
 	}
-	if slices.Contains(current.Actions, answer.Action) {
-		r.chain.Answer(r.localDecision, answer.Action)
-	} else if answer.Action == ipc.LauncherActionCancel && !slices.Contains(current.Actions, ipc.LauncherActionLeave) {
+	switch {
+	case slices.Contains(current.Actions, answer.Action):
+		r.chain.Answer(r.question, answer.Action)
+	// Dismissing a Stop/Continue question cancels, although it has no Cancel
+	// button; a closing question keeps its options.
+	case answer.Action == ipc.LauncherActionCancel && !slices.Contains(current.Actions, ipc.LauncherActionLeave):
 		r.chain.Cancel()
-	} else {
+	default:
 		r.setError("decisión residente caducada o inválida")
 		return
 	}
+	r.clearQuestion()
+}
+
+func (r *resident) clearQuestion() {
 	r.status.Decision = nil
-	r.localDecision = 0
+	r.question = 0
+	if r.status.Extension != nil {
+		r.status.Extension.Question = nil
+	}
 }
 
 func (r *resident) progress() {
@@ -304,29 +405,36 @@ func (r *resident) progress() {
 		return
 	}
 	changed := false
-	for draining := true; draining; {
+drain:
+	for {
 		select {
 		case p, ok := <-r.chain.Progress:
 			if !ok {
-				draining = false
-				continue
+				break drain
 			}
 			changed = true
 			r.status.Progress = p.Message
-			if p.Decision != nil {
-				if r.serial == math.MaxUint64 {
-					r.status.Decision = nil
-					r.status.Extension = nil
-					continue
+			if p.Decision == nil {
+				continue
+			}
+			if r.serial == math.MaxUint64 {
+				r.status.Extension = nil
+				r.clearQuestion()
+				continue
+			}
+			r.serial++
+			r.question = p.Decision.ID
+			decision := *p.Decision
+			decision.ID = r.serial
+			r.status.Decision = &decision
+			if extension := r.status.Extension; extension != nil {
+				extension.Question = nil
+				if r.scope != nil && r.active != 0 {
+					extension.Question = &ipc.QuestionScope{Decision: fmt.Sprint(r.serial), Run: r.active, Revision: r.scope.revision, Account: r.scope.account}
 				}
-				r.serial++
-				r.localDecision = p.Decision.ID
-				copy := *p.Decision
-				copy.ID = r.serial
-				r.status.Decision = &copy
 			}
 		default:
-			draining = false
+			break drain
 		}
 	}
 	if r.chain.Finished() {
@@ -338,35 +446,56 @@ func (r *resident) progress() {
 	}
 }
 
+// finish collects the chain, waiting for its worker.
 func (r *resident) finish() {
-	if err := r.chain.Shutdown(); err != nil {
+	chain := r.chain
+	if err := chain.Shutdown(); err != nil {
 		r.setError(err.Error())
 	}
-	if outcome, ok := r.chain.Outcome(); r.active != 0 && ok {
-		r.appendEvent(ipc.EventKind{Kind: ipc.EventKindFinished, Run: r.active, FinishedOutcome: outcome})
+	run := r.active
+	r.scope, r.active = nil, 0
+	r.clearQuestion()
+	if run != 0 {
+		outcome, ok := chain.Outcome()
+		if !ok {
+			outcome = ipc.ChainOutcome{Kind: ipc.ChainOutcomeFailed, Reason: ipc.ChainFailureInternal}
+		}
+		r.finishResults(run, outcome, chain)
+		if extension := r.status.Extension; extension != nil &&
+			recordEvent(extension, ipc.EventKind{Kind: ipc.EventKindFinished, Run: run, FinishedOutcome: outcome}) == 0 {
+			r.status.Extension = nil
+		}
 	}
 	r.chain = nil
-	r.active = 0
-	r.status.Decision = nil
-	r.localDecision = 0
 }
 
 func (r *resident) publish() {
-	r.status.UpdatedMs = uint64(time.Now().UnixMilli())
+	r.refreshResults()
+	if extension := r.status.Extension; extension != nil {
+		extension.Ownership = r.ownership()
+		extension.Results = nil
+		if r.record != nil {
+			summary := r.record.summary
+			extension.Results = &summary
+		}
+		extension.Active = nil
+		if r.chain != nil && r.scope != nil && r.active != 0 {
+			extension.Active = &ipc.RunScope{Run: r.active, Revision: r.scope.revision, Account: r.scope.account}
+		}
+	}
 	r.status.Running = r.chain != nil
+	r.status.UpdatedMs = uint64(time.Now().UnixMilli())
 	r.writeStatus()
 }
 
 func (r *resident) writeStatus() {
 	r.status.Version = residentVersion
-	raw, err := jsonx.Marshal(r.status)
+	raw, err := statusBytes(r.status)
 	if err == nil {
-		path := documentPath(r.path, "resident-status.json")
-		current, errRead := files.ReadOptional(path, files.MaxDocument)
-		if errRead == nil {
+		path := ipc.LauncherStatusPath(r.path)
+		var current []byte
+		if current, err = files.ReadOptional(path, files.MaxDocument); err == nil {
 			err = files.Save(path, raw, files.Observed(current), files.DefaultOptions())
-		} else {
-			err = errRead
 		}
 	}
 	if err != nil {
@@ -374,6 +503,17 @@ func (r *resident) writeStatus() {
 	}
 }
 
+// statusBytes drops the optional extension rather than exceed the reader limit.
+func statusBytes(status ipc.LauncherStatus) ([]byte, error) {
+	raw, err := jsonx.Marshal(status)
+	if err == nil && len(raw) > statusLimit && status.Extension != nil {
+		status.Extension = nil
+		return jsonx.Marshal(status)
+	}
+	return raw, err
+}
+
+// The Run entry is not revoked on shutdown: it must survive until next logon.
 func (r *resident) shutdown() {
 	r.clearShortcuts()
 	if r.chain != nil {
@@ -386,7 +526,6 @@ func (r *resident) shutdown() {
 			}
 		}
 	}
-	r.status.Running = false
 	r.status.UpdatedMs = 0
 	r.writeStatus()
 }

@@ -73,19 +73,9 @@ func openSource() (*runningSource, error) {
 	if err = s.alive(); err != nil {
 		return nil, err
 	}
-	name := [...]uint16{'L', 'M', 'U', '_', 'D', 'a', 't', 'a', 0}
-	mapping, _, err := openFileMapping.Call(windows.FILE_MAP_READ, 0, uintptr(unsafe.Pointer(&name[0])))
-	if mapping == 0 {
+	if err = s.mapReadOnly("LMU_Data"); err != nil {
 		return nil, err
 	}
-	s.mapping = windows.Handle(mapping)
-	s.address, err = windows.MapViewOfFile(s.mapping, windows.FILE_MAP_READ, 0, 0, objectOutSize)
-	if err != nil {
-		return nil, err
-	}
-	// The Win32 mapping owns this address and guarantees exactly the requested
-	// readable extent until Close unmaps it. GC does not own the mapped bytes.
-	s.view = unsafe.Slice(*(**byte)(unsafe.Pointer(&s.address)), objectOutSize)
 	if err = s.alive(); err != nil {
 		return nil, err
 	}
@@ -96,6 +86,26 @@ func openSource() (*runningSource, error) {
 		return nil, adapter.RejectedError(fmt.Sprintf("build de LMU %s sin layout verificado", file))
 	}
 	return s, nil
+}
+
+func (s *runningSource) mapReadOnly(name string) error {
+	wide, err := windows.UTF16PtrFromString(name)
+	if err != nil {
+		return err
+	}
+	mapping, _, err := openFileMapping.Call(windows.FILE_MAP_READ, 0, uintptr(unsafe.Pointer(wide)))
+	if mapping == 0 {
+		return err
+	}
+	s.mapping = windows.Handle(mapping)
+	s.address, err = windows.MapViewOfFile(s.mapping, windows.FILE_MAP_READ, 0, 0, objectOutSize)
+	if err != nil {
+		return err
+	}
+	// The Win32 mapping owns this address and guarantees the requested extent
+	// until Close unmaps it. GC does not own the mapped bytes.
+	s.view = unsafe.Slice(*(**byte)(unsafe.Pointer(&s.address)), objectOutSize)
+	return nil
 }
 
 func (s *runningSource) alive() error {

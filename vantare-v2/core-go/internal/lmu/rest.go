@@ -121,10 +121,7 @@ func decodeStandings(body []byte) (map[int32]carNumber, error) {
 	}
 	// Use RawMessage on the second pass to preserve JSON integer semantics for
 	// slotID and pitstops, including the distinction between 1 and 1.0.
-	var integers []struct {
-		Slot  json.RawMessage `json:"slotID"`
-		Stops json.RawMessage `json:"pitstops"`
-	}
+	var integers []map[string]json.RawMessage
 	if err := json.Unmarshal(body, &integers); err != nil {
 		return nil, errMalformed
 	}
@@ -142,8 +139,9 @@ func decodeStandings(body []byte) (map[int32]carNumber, error) {
 		if row["slotID"] == nil {
 			continue
 		}
-		slot, err := strconv.ParseInt(string(integers[i].Slot), 10, 32)
-		if err != nil || integers[i].Slot[0] == '-' && slot == 0 {
+		slotBytes := integers[i]["slotID"]
+		slot, err := strconv.ParseInt(string(slotBytes), 10, 32)
+		if err != nil || slotBytes[0] == '-' && slot == 0 {
 			return nil, errMalformed
 		}
 		if slot < 0 {
@@ -159,7 +157,7 @@ func decodeStandings(body []byte) (map[int32]carNumber, error) {
 		if len(n) > 4 || strings.IndexFunc(n, func(r rune) bool { return r < '0' || r > '9' }) >= 0 {
 			n = ""
 		}
-		stops, stopErr := strconv.ParseUint(string(integers[i].Stops), 10, 32)
+		stops, stopErr := strconv.ParseUint(string(integers[i]["pitstops"]), 10, 32)
 		energy, energyOK := row["veFraction"].(float64)
 		details := carNumber{number: n, vehicle: vehicle.value, pitStops: when(uint32(stops), stopErr == nil && stops <= 10000), energy: when(energy, energyOK && energy >= 0 && energy <= 1), flag: restFlag(row["flag"])}
 		if n != "" || details.pitStops.ok || details.energy.ok || details.flag.ok {

@@ -149,8 +149,31 @@ func compareState(l, r *state) int {
 		}
 		return 1
 	}
+	// Las paradas se comparan sobre la historia compartida; solo si también
+	// empatan hace falta escribir las dos decisiones.
+	if l.pending == r.pending {
+		if c := chainPitCmp(l.chain, r.chain); c != 0 {
+			return c
+		}
+		if l.pending {
+			if c := pitCmp(&l.pit, &r.pit); c != 0 {
+				return c
+			}
+		}
+	}
 	a, b := l.decision(), r.decision()
 	return decisionCmp(&a, &b)
+}
+
+// chainPitCmp compara parada a parada dos historias con las mismas paradas.
+func chainPitCmp(a, b *link) int {
+	if a == b || a == nil || b == nil || a.prev == nil || b.prev == nil {
+		return 0
+	}
+	if c := chainPitCmp(a.prev, b.prev); c != 0 {
+		return c
+	}
+	return pitCmp(&a.pit, &b.pit)
 }
 
 // dominates. fixedStops: paradas que hacen falta para respetar lo fijado.

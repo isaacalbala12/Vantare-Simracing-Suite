@@ -113,13 +113,14 @@ type scalarStep struct {
 	changeTyres bool
 }
 
+// scalarNode guarda solo los sumandos que la escalar mueve: pesa poco.
 type scalarNode struct {
-	path     *scalarStep
-	eval     Evaluation
-	fuel, ve int64
-	stops    int
-	age      uint32
-	windows  uint16
+	path                           *scalarStep
+	green, degradation, pit, total F64
+	fuel, ve                       int64
+	stops                          int
+	age                            uint32
+	windows                        uint16
 }
 
 // La clave lleva todo lo que decide el futuro de un plan, también la edad de
@@ -129,6 +130,16 @@ type scalarKey struct {
 	stops    int
 	windows  uint16
 	age      uint32
+}
+
+func (n *scalarNode) key() scalarKey {
+	return scalarKey{n.fuel, n.ve, n.stops, n.windows, n.age}
+}
+
+// lapNodes son los planes que llegan a una vuelta. Se reciclan al pasarla.
+type lapNodes struct {
+	index map[scalarKey]int
+	nodes []scalarNode
 }
 
 func compareKeys(a, b scalarKey) int {
@@ -146,7 +157,7 @@ func comparePaths(a, b *scalarStep) int {
 
 // compareScalar: tiempo con tolerancia, menos paradas y paradas más tempranas.
 func compareScalar(l, r *scalarNode) int {
-	a, b := float64(l.eval.TotalSeconds), float64(r.eval.TotalSeconds)
+	a, b := float64(l.total), float64(r.total)
 	tolerance := float64(max(math.Abs(a), math.Abs(b), 1) * 1e-12)
 	if delta := a - b; math.Abs(delta) > tolerance {
 		return totalCmp(delta, 0)
@@ -227,8 +238,9 @@ func solveScalar(done <-chan struct{}, input *Input, fixedList []FixedStop, part
 	}
 	deadline := limit{time.Now(), deadlineMillis}
 	work, iterations := 0, 0
-	frontier := make([]map[scalarKey]*scalarNode, input.RaceLaps+1)
-	frontier[0] = map[scalarKey]*scalarNode{{fuel: fuel.capacity, ve: ve.capacity}: {fuel: fuel.capacity, ve: ve.capacity}}
+	frontier := make([]*lapNodes, input.RaceLaps+1)
+	frontier[0] = &lapNodes{nodes: []scalarNode{{fuel: fuel.capacity, ve: ve.capacity}}}
+	var spare []*lapNodes
 	var best *scalarNode
 	var bestLast uint32
 	reason := ""
@@ -247,15 +259,15 @@ func solveScalar(done <-chan struct{}, input *Input, fixedList []FixedStop, part
 	}
 search:
 	for lap := uint32(0); lap < input.RaceLaps; lap++ {
-		nodes := frontier[lap]
-		frontier[lap] = nil
-		keys := make([]scalarKey, 0, len(nodes))
-		for k := range nodes {
-			keys = append(keys, k)
+		current := frontier[lap]
+		if current == nil {
+			continue
 		}
-		slices.SortFunc(keys, compareKeys)
-		for _, key := range keys {
-			node := nodes[key]
+		frontier[lap] = nil
+		// Ya no llega nadie a esta vuelta: se recorre en el orden de la clave.
+		slices.SortFunc(current.nodes, func(a, b scalarNode) int { return compareKeys(a.key(), b.key()) })
+		for i := range current.nodes {
+			node := &current.nodes[i]
 			remaining := input.RaceLaps - lap
 			most := min(fuel.maxLaps(node.fuel, remaining), ve.maxLaps(node.ve, remaining))
 			if input.TyreLifeLaps.Value > 0 {
@@ -287,17 +299,15 @@ search:
 				after := *node
 				after.fuel -= int64(count) * fuel.perLap
 				after.ve -= int64(count) * ve.perLap
-				e := &after.eval
 				laps := float64(count)
-				e.GreenSeconds += F64(laps * base)
-				e.DegradationSeconds += F64(float64(degradation*laps) * float64(count-1) / 2)
+				after.green += F64(laps * base)
+				after.degradation += F64(float64(degradation*laps) * float64(count-1) / 2)
 				if node.age > 0 {
 					// Ruedas sin cambiar: cada vuelta pierde además por su edad.
-					e.DegradationSeconds += F64(float64(degradation*laps) * float64(node.age))
+					after.degradation += F64(float64(degradation*laps) * float64(node.age))
 				}
-				e.FormationSeconds = input.Formation.Seconds.Value
-				e.TotalSeconds = e.GreenSeconds + e.DegradationSeconds + e.PitSeconds + e.FormationSeconds
-				if !finite(float64(e.TotalSeconds)) {
+				after.total = after.green + after.degradation + after.pit + input.Formation.Seconds.Value
+				if !finite(float64(after.total)) {
 					return none, errors.New("overflow: tiempo total")
 				}
 				if end == input.RaceLaps {
@@ -363,30 +373,42 @@ search:
 						}
 						next.stops++
 						seconds := F64(pitSeconds(input, f, v, change))
-						next.eval.PitSeconds += seconds
-						next.eval.TotalSeconds += seconds
+						next.pit += seconds
+						next.total += seconds
 						*probe = scalarStep{node.path, f, v, count, end, change}
 						next.path = probe
-						k := scalarKey{next.fuel, next.ve, next.stops, next.windows, next.age}
-						if frontier[end] == nil {
-							frontier[end] = map[scalarKey]*scalarNode{}
+						target := frontier[end]
+						if target == nil {
+							if n := len(spare); n > 0 {
+								target, spare = spare[n-1], spare[:n-1]
+							} else {
+								target = &lapNodes{index: map[scalarKey]int{}}
+							}
+							frontier[end] = target
 						}
 						iterations++
-						existing, ok := frontier[end][k]
-						if ok && compareScalar(&next, existing) >= 0 {
+						k := next.key()
+						at, ok := target.index[k]
+						if ok && compareScalar(&next, &target.nodes[at]) >= 0 {
 							continue
 						}
 						step := *probe
 						next.path = &step
 						if ok {
-							*existing = next
+							target.nodes[at] = next
 						} else {
-							kept := next
-							frontier[end][k] = &kept
+							target.index[k] = len(target.nodes)
+							target.nodes = append(target.nodes, next)
 						}
 					}
 				}
 			}
+		}
+		if current.index != nil {
+			clear(current.index)
+			clear(current.nodes)
+			current.nodes = current.nodes[:0]
+			spare = append(spare, current)
 		}
 	}
 	var result ResultV2
@@ -409,7 +431,9 @@ search:
 }
 
 func (n *scalarNode) result(input *Input, last uint32) ResultV2 {
-	out := ResultV2{Feasible: true, Expected: n.eval,
+	expected := Evaluation{TotalSeconds: n.total, GreenSeconds: n.green, DegradationSeconds: n.degradation,
+		PitSeconds: n.pit, FormationSeconds: input.Formation.Seconds.Value}
+	out := ResultV2{Feasible: true, Expected: expected,
 		Stints: make([]uint32, n.stops+1), PitStops: make([]PitStop, n.stops)}
 	out.Stints[n.stops] = last
 	for i, s := n.stops-1, n.path; s != nil; i, s = i-1, s.prev {

@@ -7,157 +7,170 @@ const OPACIDAD_TOLERANCIA: f32 = 0.01;
 
 impl Plataforma {
     pub(super) fn validar_lote(&self, lote: &Lote) -> Resultado<()> {
-        let mut capas: BTreeMap<_, _> = self
+        let capas = self
             .capas
             .iter()
             .map(|(id, c)| (*id, (c.padre, c.rect)))
             .collect();
-        for op in &lote.operaciones {
-            match op {
-                Operacion::Crear { id, padre, .. } => {
-                    if capas.contains_key(id) {
-                        return Err(Error::CapaDuplicada(*id));
-                    }
-                    if let Some(padre) = padre {
-                        existe(&capas, *padre)?;
-                    }
-                    capas.insert(
-                        *id,
-                        (
-                            *padre,
-                            Rect {
-                                x: 0.0,
-                                y: 0.0,
-                                ancho: 1.0,
-                                alto: 1.0,
-                            },
-                        ),
-                    );
+        self::lote(&self.texto, capas, lote)
+    }
+}
+
+pub(super) fn lote(
+    texto: &super::Texto,
+    mut capas: BTreeMap<CapaId, (Option<CapaId>, Rect)>,
+    lote: &Lote,
+) -> Resultado<()> {
+    for op in &lote.operaciones {
+        match op {
+            Operacion::Crear { id, padre, .. } => {
+                if capas.contains_key(id) {
+                    return Err(Error::CapaDuplicada(*id));
                 }
-                Operacion::Quitar { id } => {
-                    existe(&capas, *id)?;
-                    let mut quitar = BTreeSet::from([*id]);
-                    loop {
-                        let antes = quitar.len();
-                        for (id, (padre, _)) in &capas {
-                            if padre.is_some_and(|p| quitar.contains(&p)) {
-                                quitar.insert(*id);
-                            }
+                if let Some(padre) = padre {
+                    existe(&capas, *padre)?;
+                }
+                capas.insert(
+                    *id,
+                    (
+                        *padre,
+                        Rect {
+                            x: 0.0,
+                            y: 0.0,
+                            ancho: 1.0,
+                            alto: 1.0,
+                        },
+                    ),
+                );
+            }
+            Operacion::Quitar { id } => {
+                existe(&capas, *id)?;
+                let mut quitar = BTreeSet::from([*id]);
+                loop {
+                    let antes = quitar.len();
+                    for (id, (padre, _)) in &capas {
+                        if padre.is_some_and(|p| quitar.contains(&p)) {
+                            quitar.insert(*id);
                         }
-                        if quitar.len() == antes {
-                            break;
-                        }
                     }
-                    capas.retain(|id, _| !quitar.contains(id));
-                }
-                Operacion::Colocar { id, rect: r } => {
-                    existe(&capas, *id)?;
-                    rect_capa(*r)?;
-                    capas.get_mut(id).ok_or(Error::Capa(*id))?.1 = *r;
-                }
-                Operacion::Pintar { id, dibujos } => {
-                    let (_, r) = existe(&capas, *id)?;
-                    limites::tinta(*r, dibujos)?;
-                    self.validar_dibujos(dibujos)?;
-                }
-                Operacion::Fijar {
-                    id,
-                    propiedad,
-                    valor,
-                } => {
-                    existe(&capas, *id)?;
-                    if !valor.is_finite()
-                        || valor.abs() > 1_000_000.0
-                        || (*propiedad == crate::escena::capas::Propiedad::Opacidad
-                            && !(0.0..=1.0).contains(valor))
-                    {
-                        return Err(Error::PropiedadInvalida);
+                    if quitar.len() == antes {
+                        break;
                     }
                 }
-                Operacion::Animar {
-                    id,
-                    propiedad,
-                    curva,
-                } => {
-                    existe(&capas, *id)?;
-                    tiempo::programar(curva, 10_000_000)?;
-                    let (min, max) = tiempo::rango(curva)?;
-                    if min.abs() > 1_000_000.0
+                capas.retain(|id, _| !quitar.contains(id));
+            }
+            Operacion::Colocar { id, rect: r } => {
+                existe(&capas, *id)?;
+                rect_capa(*r)?;
+                capas.get_mut(id).ok_or(Error::Capa(*id))?.1 = *r;
+            }
+            Operacion::Pintar { id, dibujos } => {
+                let (_, r) = existe(&capas, *id)?;
+                limites::tinta(*r, dibujos)?;
+                validar_dibujos(texto, dibujos)?;
+            }
+            Operacion::Fijar {
+                id,
+                propiedad,
+                valor,
+            } => {
+                existe(&capas, *id)?;
+                if !valor.is_finite()
+                    || valor.abs() > 1_000_000.0
+                    || (*propiedad == crate::escena::capas::Propiedad::Opacidad
+                        && !(0.0..=1.0).contains(valor))
+                {
+                    return Err(Error::PropiedadInvalida);
+                }
+            }
+            Operacion::Animar {
+                id,
+                propiedad,
+                curva,
+            } => {
+                existe(&capas, *id)?;
+                tiempo::programar(curva, 10_000_000)?;
+                let (min, max) = tiempo::rango(curva)?;
+                if min.abs() > 1_000_000.0
                         || max.abs() > 1_000_000.0
                         // Las aproximaciones cúbicas de una curva 0..1 rozan los extremos
                         // por milésimas; DirectComposition satura la opacidad a 0..1.
                         || (*propiedad == crate::escena::capas::Propiedad::Opacidad
                             && (min < -OPACIDAD_TOLERANCIA || max > 1.0 + OPACIDAD_TOLERANCIA))
-                    {
-                        return Err(Error::CurvaInvalida);
-                    }
+                {
+                    return Err(Error::CurvaInvalida);
                 }
-                Operacion::Ordenar { padre, hijos } => validar_orden(&capas, *padre, hijos)?,
             }
+            Operacion::Ordenar { padre, hijos } => validar_orden(&capas, *padre, hijos)?,
         }
-        Ok(())
     }
-    fn validar_dibujos(&self, dibujos: &[Dibujo]) -> Resultado<()> {
-        for dibujo in dibujos {
-            match dibujo {
-                Dibujo::Texto {
-                    caja,
-                    texto,
-                    fuente,
-                    alineacion,
-                    color: c,
-                } => {
-                    rect(*caja)?;
-                    color(*c)?;
-                    self.texto
-                        .layout(texto, fuente, caja.ancho, caja.alto, *alineacion)?;
+    Ok(())
+}
+
+fn validar_dibujos(medidor: &super::Texto, dibujos: &[Dibujo]) -> Resultado<()> {
+    for dibujo in dibujos {
+        match dibujo {
+            Dibujo::CapaD3d11 { rect: r, efecto } => {
+                rect(*r)?;
+                super::efecto::validar(efecto)?;
+            }
+
+            Dibujo::Texto {
+                caja,
+                texto,
+                fuente,
+                alineacion,
+                color: c,
+            } => {
+                rect(*caja)?;
+                color(*c)?;
+                medidor.layout(texto, fuente, caja.ancho, caja.alto, *alineacion)?;
+            }
+            Dibujo::Rect {
+                rect: r,
+                radios,
+                relleno,
+                borde,
+            } => {
+                rect(*r)?;
+                esquinas(*radios)?;
+                if let Some(p) = relleno {
+                    pintura(p)?;
                 }
-                Dibujo::Rect {
-                    rect: r,
-                    radios,
-                    relleno,
-                    borde,
-                } => {
-                    rect(*r)?;
-                    esquinas(*radios)?;
-                    if let Some(p) = relleno {
-                        pintura(p)?;
-                    }
-                    if let Some((ancho, p)) = borde {
-                        if !ancho.is_finite() || *ancho < 0.0 {
-                            return Err(Error::RectInvalido);
-                        }
-                        pintura(p)?;
-                    }
-                }
-                Dibujo::Sombra {
-                    rect: r,
-                    radios,
-                    color: c,
-                    desenfoque,
-                    desplazamiento,
-                } => {
-                    rect(*r)?;
-                    esquinas(*radios)?;
-                    color(*c)?;
-                    if !desenfoque.is_finite()
-                        || !(0.0..=250.0).contains(desenfoque)
-                        || ![desplazamiento.0, desplazamiento.1]
-                            .iter()
-                            .all(|v| v.is_finite())
-                    {
+                if let Some((ancho, p)) = borde {
+                    if !ancho.is_finite() || *ancho < 0.0 {
                         return Err(Error::RectInvalido);
                     }
+                    pintura(p)?;
                 }
-                Dibujo::Recorte { rect: r, radios } => {
-                    rect(*r)?;
-                    esquinas(*radios)?;
-                }
-                Dibujo::FinRecorte => {}
             }
+            Dibujo::Sombra {
+                rect: r,
+                radios,
+                color: c,
+                desenfoque,
+                desplazamiento,
+            } => {
+                rect(*r)?;
+                esquinas(*radios)?;
+                color(*c)?;
+                if !desenfoque.is_finite()
+                    || !(0.0..=250.0).contains(desenfoque)
+                    || ![desplazamiento.0, desplazamiento.1]
+                        .iter()
+                        .all(|v| v.is_finite())
+                {
+                    return Err(Error::RectInvalido);
+                }
+            }
+            Dibujo::Recorte { rect: r, radios } => {
+                rect(*r)?;
+                esquinas(*radios)?;
+            }
+            Dibujo::FinRecorte => {}
         }
-        Ok(())
     }
+    Ok(())
 }
 fn existe(
     capas: &BTreeMap<CapaId, (Option<CapaId>, Rect)>,

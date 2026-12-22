@@ -82,6 +82,12 @@ pub struct Fuente {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Dibujo {
+    /// Contenido de una capa D3D11 en coordenadas locales.
+    /// Una capa pintada solo con este dibujo puede generarse entera en D3D11.
+    CapaD3d11 {
+        rect: Rect,
+        efecto: Efecto,
+    },
     Rect {
         rect: Rect,
         /// Radios de esquina: arriba-izq, arriba-der, abajo-der, abajo-izq.
@@ -111,6 +117,31 @@ pub enum Dibujo {
         radios: [f32; 4],
     },
     FinRecorte,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Shader {
+    BrilloFila,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum Parametro {
+    Fijo(f32),
+    Animado(Curva),
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ParametrosBrillo {
+    pub intensidad: Parametro,
+    pub centro: Parametro,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Efecto {
+    pub shader: Shader,
+    pub parametros: ParametrosBrillo,
+    /// Capas que proveen entradas de imagen al shader, en orden de enlace.
+    pub entradas: Vec<CapaId>,
 }
 
 /// Propiedades que compone `DirectComposition` sin repintar el contenido.

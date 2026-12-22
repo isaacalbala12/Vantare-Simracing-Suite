@@ -40,7 +40,7 @@ mod ventana {
     use std::time::{Duration, SystemTime};
     use vantare_compositor::escena::Escena;
     use vantare_compositor::escena::capas::Instante;
-    use vantare_compositor::plataforma::{Bucle, Modo, Plataforma, Suceso};
+    use vantare_compositor::plataforma::{Bucle, CapturaSoftware, Modo, Plataforma, Suceso};
     use vantare_compositor::receta::{self, Carga};
     use vantare_domain::Snapshot;
     use windows::Win32::Foundation::RECT;
@@ -182,16 +182,17 @@ mod ventana {
             bottom: ALTO,
         };
         let fuentes = Path::new(BASE).join("../ui/assets/fonts");
-        let modo = o.modo.unwrap_or(if o.captura.is_some() || o.guion_capturas.is_some() {
+        let mut escena = Escena::nueva(carga.receta);
+        if let Some(png) = &o.captura {
+            let captura = CapturaSoftware::nueva(&fuentes).map_err(|e| e.to_string())?;
+            return capturar(&o, &fotos, &captura, &mut escena, png);
+        }
+        let modo = o.modo.unwrap_or(if o.guion_capturas.is_some() {
             Modo::Monitor
         } else {
             Modo::PorOverlay
         });
         let mut p = Plataforma::nueva(modo, region, &fuentes).map_err(|e| e.to_string())?;
-        let mut escena = Escena::nueva(carga.receta);
-        if let Some(png) = &o.captura {
-            return capturar(&o, &fotos, &mut p, &mut escena, png);
-        }
         if let Some(carpeta) = &o.guion_capturas {
             return guion_capturas(&fotos, &mut p, &mut escena, carpeta);
         }
@@ -201,12 +202,12 @@ mod ventana {
     fn capturar(
         o: &Opciones,
         fotos: &[Snapshot],
-        p: &mut Plataforma,
+        p: &CapturaSoftware,
         escena: &mut Escena,
         png: &Path,
     ) -> Result<(), String> {
         let foto = fotos.get(o.foto).ok_or("la escena no tiene esa foto")?;
-        let t0 = p.ahora().map_err(|e| e.to_string())?;
+        let t0 = Instante(0.0);
         let lote = escena
             .actualizar(&modelo_de(foto, None), t0, &p.texto)
             .map_err(|e| e.to_string())?;
@@ -214,10 +215,8 @@ mod ventana {
         let volcado = png.with_extension("lote.json");
         let texto = serde_json::to_string_pretty(&lote).map_err(|e| e.to_string())?;
         std::fs::write(&volcado, texto).map_err(|e| e.to_string())?;
-        p.aplicar(&lote)
+        p.capturar(&lote, Instante(o.en), (ANCHO as u32, ALTO as u32), png)
             .map_err(|e| format!("{e} (lote en {})", volcado.display()))?;
-        p.capturar(None, Instante(t0.0 + o.en), png)
-            .map_err(|e| e.to_string())?;
         println!("captura {}", png.display());
         Ok(())
     }
@@ -370,11 +369,12 @@ mod ventana {
                 indice += 1;
                 proxima = Some(Instante(ahora.0 + paso));
             }
-            let limite = [proxima, fin, escena.proximo_fotograma()]
+            let efecto = p.proximo_efecto();
+            let limite = [proxima, fin, escena.proximo_fotograma(), efecto]
                 .into_iter()
                 .flatten()
                 .min_by(|a, b| a.0.total_cmp(&b.0));
-            let pintadas = escena.requiere_refresco();
+            let pintadas = escena.requiere_refresco() || efecto.is_some_and(|t| t.0 <= ahora.0);
             match bucle
                 .esperar_hasta(p, pintadas, limite)
                 .map_err(|e| e.to_string())?
@@ -393,6 +393,7 @@ mod ventana {
                     recargar(o, &dir, p, escena, ultimo_modelo.as_ref())?;
                 }
                 Suceso::Fotograma(t) => {
+                    p.avanzar_efectos(t).map_err(|e| e.to_string())?;
                     let lote = escena.avanzar(t).map_err(|e| e.to_string())?;
                     if !lote.operaciones.is_empty() {
                         p.aplicar(&lote).map_err(|e| e.to_string())?;

@@ -166,6 +166,7 @@ pub(super) fn dibujar(
     ctx: &ID2D1DeviceContext,
     texto: &Texto,
     dibujos: &[Dibujo],
+    instante: crate::escena::capas::Instante,
 ) -> Resultado<()> {
     let mut recortes = 0_u32;
     let resultado = (|| {
@@ -174,6 +175,10 @@ pub(super) fn dibujar(
             ctx.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
             for dibujo in dibujos {
                 match dibujo {
+                    Dibujo::CapaD3d11 { rect, efecto } => {
+                        super::efecto::dibujar(ctx, *rect, efecto, instante)?;
+                    }
+
                     Dibujo::Rect {
                         rect: r,
                         radios,

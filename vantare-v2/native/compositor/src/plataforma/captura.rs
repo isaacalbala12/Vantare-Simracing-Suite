@@ -1,5 +1,6 @@
-use super::{Error, Plataforma, Resultado, pintar, tiempo, ventana::ancho};
-use crate::escena::capas::{CapaId, Instante, Propiedad};
+use super::{Com, Error, Plataforma, Resultado, Texto, crear_dxgi, pintar, tiempo, ventana::ancho};
+use crate::escena::capas::{CapaId, Curva, Dibujo, Instante, Lote, Operacion, Propiedad, Rect};
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use windows::Win32::{
     Foundation::GENERIC_WRITE,
@@ -11,7 +12,8 @@ use windows::Win32::{
             },
             D2D1_BITMAP_OPTIONS_CANNOT_DRAW, D2D1_BITMAP_OPTIONS_CPU_READ,
             D2D1_BITMAP_OPTIONS_TARGET, D2D1_BITMAP_PROPERTIES1, D2D1_DEVICE_CONTEXT_OPTIONS_NONE,
-            D2D1_LAYER_PARAMETERS1, D2D1_MAP_OPTIONS_READ, ID2D1DeviceContext,
+            D2D1_LAYER_PARAMETERS1, D2D1_MAP_OPTIONS_READ, D2D1CreateDevice, ID2D1Device,
+            ID2D1DeviceContext,
         },
         Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM,
         Imaging::{
@@ -19,7 +21,9 @@ use windows::Win32::{
             IWICImagingFactory, WICBitmapEncoderNoCache,
         },
     },
-    System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance},
+    System::Com::{
+        CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
+    },
 };
 use windows::core::PCWSTR;
 
@@ -35,16 +39,7 @@ impl Plataforma {
     /// `raiz=None` captura Monitor; una raíz captura `PorOverlay`, incluido su margen.
     pub fn capturar(&self, raiz: Option<CapaId>, instante: Instante, ruta: &Path) -> Resultado<()> {
         let imagen = self.capturar_bitmap(raiz, instante)?;
-        unsafe {
-            guardar_png(
-                ruta,
-                imagen.ancho,
-                imagen.alto,
-                imagen.stride,
-                &imagen.bytes,
-            )?;
-        }
-        Ok(())
+        imagen.guardar(ruta)
     }
 
     fn capturar_bitmap(&self, raiz: Option<CapaId>, instante: Instante) -> Resultado<CapturaBgra> {
@@ -63,6 +58,68 @@ impl Plataforma {
             u32::try_from(cliente.right).map_err(|_| Error::Entrada("Ancho de captura"))?;
         let alto_px =
             u32::try_from(cliente.bottom).map_err(|_| Error::Entrada("Alto de captura"))?;
+        let capas = self
+            .capas
+            .iter()
+            .map(|(id, c)| {
+                (
+                    *id,
+                    VistaCapa {
+                        padre: c.padre,
+                        orden: c.orden,
+                        rect: c.rect,
+                        dibujos: &c.dibujos,
+                        valores: &c.valores,
+                        curvas: &c.curvas,
+                    },
+                )
+            })
+            .collect();
+        Lienzo {
+            d2d: &self.d2d,
+            texto: &self.texto,
+            capas,
+        }
+        .capturar(
+            raiz,
+            instante,
+            (ancho_px, alto_px),
+            salida.ventana.dpi,
+            salida.origen,
+        )
+    }
+}
+
+impl CapturaBgra {
+    fn guardar(&self, ruta: &Path) -> Resultado<()> {
+        unsafe { guardar_png(ruta, self.ancho, self.alto, self.stride, &self.bytes) }
+    }
+}
+
+struct VistaCapa<'a> {
+    padre: Option<CapaId>,
+    orden: u32,
+    rect: Rect,
+    dibujos: &'a [Dibujo],
+    valores: &'a HashMap<Propiedad, f32>,
+    curvas: &'a HashMap<Propiedad, Curva>,
+}
+
+struct Lienzo<'a> {
+    d2d: &'a ID2D1Device,
+    texto: &'a Texto,
+    capas: BTreeMap<CapaId, VistaCapa<'a>>,
+}
+
+impl Lienzo<'_> {
+    fn capturar(
+        &self,
+        raiz: Option<CapaId>,
+        instante: Instante,
+        (ancho_px, alto_px): (u32, u32),
+        dpi: f32,
+        (origen_x, origen_y): (f32, f32),
+    ) -> Resultado<CapturaBgra> {
         unsafe {
             let ctx = self
                 .d2d
@@ -72,8 +129,8 @@ impl Plataforma {
                     format: DXGI_FORMAT_B8G8R8A8_UNORM,
                     alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
                 },
-                dpiX: salida.ventana.dpi,
-                dpiY: salida.ventana.dpi,
+                dpiX: dpi,
+                dpiY: dpi,
                 bitmapOptions: D2D1_BITMAP_OPTIONS_TARGET,
                 ..Default::default()
             };
@@ -87,14 +144,14 @@ impl Plataforma {
                 &raw const props,
             )?;
             ctx.SetTarget(&bitmap);
-            ctx.SetDpi(salida.ventana.dpi, salida.ventana.dpi);
+            ctx.SetDpi(dpi, dpi);
             ctx.BeginDraw();
             ctx.Clear(Some(&D2D1_COLOR_F::default()));
             let mut origen = D2D1_LAYER_PARAMETERS1::default().maskTransform;
             origen.M11 = 1.0;
             origen.M22 = 1.0;
-            origen.M31 = salida.origen.0;
-            origen.M32 = salida.origen.1;
+            origen.M31 = origen_x;
+            origen.M32 = origen_y;
             let dibujo = self.dibujar_arbol(
                 &ctx,
                 None,
@@ -205,13 +262,147 @@ impl Plataforma {
                 layer.maskTransform.M11 = 1.0;
                 layer.maskTransform.M22 = 1.0;
                 ctx.PushLayer(&raw const layer, None);
-                let resultado = pintar::dibujar(ctx, &self.texto, &c.dibujos)
+                let resultado = pintar::dibujar(ctx, self.texto, c.dibujos, instante)
                     .and_then(|()| self.dibujar_arbol(ctx, Some(*id), None, instante, local));
                 ctx.PopLayer();
                 resultado?;
             }
         }
         Ok(())
+    }
+}
+
+/// Capturas con Direct2D sobre D3D11 WARP. No crea DComp, HWND ni DXGI swapchains.
+pub struct CapturaSoftware {
+    d2d: ID2D1Device,
+    pub texto: Texto,
+    _com: Com,
+}
+
+struct CapaSoftware {
+    padre: Option<CapaId>,
+    orden: u32,
+    rect: Rect,
+    dibujos: Vec<Dibujo>,
+    valores: HashMap<Propiedad, f32>,
+    curvas: HashMap<Propiedad, Curva>,
+}
+
+impl CapturaSoftware {
+    pub fn nueva(fuentes: &Path) -> Resultado<Self> {
+        // SAFETY: COM STA equilibrado en el hilo que posee los objetos.
+        unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()? };
+        let com = Com;
+        let dxgi = crear_dxgi(true)?;
+        Ok(Self {
+            d2d: unsafe { D2D1CreateDevice(&dxgi, None)? },
+            texto: Texto::nuevo(fuentes)?,
+            _com: com,
+        })
+    }
+
+    /// Compone un lote inicial sobre un lienzo a 96 DPI.
+    pub fn capturar(
+        &self,
+        lote: &Lote,
+        instante: Instante,
+        tamano: (u32, u32),
+        ruta: &Path,
+    ) -> Resultado<()> {
+        super::validar::lote(&self.texto, BTreeMap::new(), lote)?;
+        let mut capas = BTreeMap::<CapaId, CapaSoftware>::new();
+        for op in &lote.operaciones {
+            match op {
+                Operacion::Crear { id, padre, orden } => {
+                    let orden =
+                        (*orden).min(capas.values().filter(|c| c.padre == *padre).count() as u32);
+                    for c in capas
+                        .values_mut()
+                        .filter(|c| c.padre == *padre && c.orden >= orden)
+                    {
+                        c.orden += 1;
+                    }
+                    capas.insert(
+                        *id,
+                        CapaSoftware {
+                            padre: *padre,
+                            orden,
+                            rect: Rect {
+                                x: 0.0,
+                                y: 0.0,
+                                ancho: 1.0,
+                                alto: 1.0,
+                            },
+                            dibujos: Vec::new(),
+                            valores: HashMap::new(),
+                            curvas: HashMap::new(),
+                        },
+                    );
+                }
+                Operacion::Colocar { id, rect } => {
+                    capas.get_mut(id).ok_or(Error::Capa(*id))?.rect = *rect
+                }
+                Operacion::Pintar { id, dibujos } => {
+                    capas
+                        .get_mut(id)
+                        .ok_or(Error::Capa(*id))?
+                        .dibujos
+                        .clone_from(dibujos);
+                }
+                Operacion::Fijar {
+                    id,
+                    propiedad,
+                    valor,
+                } => {
+                    let capa = capas.get_mut(id).ok_or(Error::Capa(*id))?;
+                    capa.curvas.remove(propiedad);
+                    capa.valores.insert(*propiedad, *valor);
+                }
+                Operacion::Animar {
+                    id,
+                    propiedad,
+                    curva,
+                } => {
+                    capas.get_mut(id).ok_or(Error::Capa(*id))?.curvas.insert(
+                        *propiedad,
+                        super::Opciones::default()
+                            .curva_finita(curva, 10_000_000)?
+                            .1,
+                    );
+                }
+                Operacion::Ordenar { hijos, .. } => {
+                    for (orden, id) in hijos.iter().enumerate() {
+                        capas.get_mut(id).ok_or(Error::Capa(*id))?.orden = orden as u32;
+                    }
+                }
+                Operacion::Quitar { .. } => {
+                    return Err(Error::Entrada("La captura requiere un lote inicial"));
+                }
+            }
+        }
+        let capas = capas
+            .iter()
+            .map(|(id, c)| {
+                (
+                    *id,
+                    VistaCapa {
+                        padre: c.padre,
+                        orden: c.orden,
+                        rect: c.rect,
+                        dibujos: &c.dibujos,
+                        valores: &c.valores,
+                        curvas: &c.curvas,
+                    },
+                )
+            })
+            .collect();
+        Lienzo {
+            d2d: &self.d2d,
+            texto: &self.texto,
+            capas,
+        }
+        .capturar(None, instante, tamano, 96.0, (0.0, 0.0))?
+        .guardar(ruta)
     }
 }
 

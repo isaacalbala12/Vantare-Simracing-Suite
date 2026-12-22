@@ -338,6 +338,7 @@ impl Expansion<'_> {
                     Dibujo::Sombra { .. } => 2,
                     Dibujo::Recorte { .. } => 3,
                     Dibujo::FinRecorte => 4,
+                    Dibujo::CapaD3d11 { .. } => 5,
                 },
             )
         }));

@@ -83,6 +83,7 @@ pub(super) fn tinta(rect: Rect, dibujos: &[Dibujo]) -> Resultado<Limites> {
     let mut clips: Vec<Option<Limites>> = Vec::new();
     for dibujo in dibujos {
         let candidato = match dibujo {
+            Dibujo::CapaD3d11 { rect, .. } => Limites::rect(*rect)?,
             Dibujo::Rect { rect, borde, .. } => {
                 let ancho = borde.as_ref().map_or(0.0, |(ancho, _)| *ancho);
                 if !ancho.is_finite() || ancho < 0.0 {
@@ -201,16 +202,24 @@ pub(super) struct VistaSalida {
 
 impl VistaSalida {
     fn nueva(
-        id: CapaId, limites: Limites, margen: f32, escala: f32, region: windows::Win32::Foundation::RECT,
+        id: CapaId,
+        limites: Limites,
+        margen: f32,
+        escala: f32,
+        region: windows::Win32::Foundation::RECT,
     ) -> Resultado<Self> {
         use windows::Win32::Foundation::RECT;
         let izquierda = ((limites.izquierda - margen) * escala).floor();
         let arriba = ((limites.arriba - margen) * escala).floor();
         let derecha = ((limites.derecha + margen) * escala).ceil();
         let abajo = ((limites.abajo + margen) * escala).ceil();
-        let x = region.left.checked_add(super::entero(izquierda)?)
+        let x = region
+            .left
+            .checked_add(super::entero(izquierda)?)
             .ok_or(Error::Entrada("Posición X de salida fuera de rango"))?;
-        let y = region.top.checked_add(super::entero(arriba)?)
+        let y = region
+            .top
+            .checked_add(super::entero(arriba)?)
             .ok_or(Error::Entrada("Posición Y de salida fuera de rango"))?;
         let ancho = super::entero((derecha - izquierda).max(1.0))?;
         let alto = super::entero((abajo - arriba).max(1.0))?;
@@ -219,8 +228,12 @@ impl VistaSalida {
             region: RECT {
                 left: x,
                 top: y,
-                right: x.checked_add(ancho).ok_or(Error::Entrada("Ancho de salida fuera de rango"))?,
-                bottom: y.checked_add(alto).ok_or(Error::Entrada("Alto de salida fuera de rango"))?,
+                right: x
+                    .checked_add(ancho)
+                    .ok_or(Error::Entrada("Ancho de salida fuera de rango"))?,
+                bottom: y
+                    .checked_add(alto)
+                    .ok_or(Error::Entrada("Alto de salida fuera de rango"))?,
             },
             origen: (-izquierda / escala, -arriba / escala),
             offset_px: (-izquierda, -arriba),
@@ -269,7 +282,13 @@ impl Plataforma {
                 .get(&Some(*id))
                 .ok_or(Error::Entrada("Sin salida de la raíz"))?;
             let escala = salida.ventana.dpi / 96.0;
-            vistas.push(VistaSalida::nueva(*id, limites, self.margen, escala, self.region)?);
+            vistas.push(VistaSalida::nueva(
+                *id,
+                limites,
+                self.margen,
+                escala,
+                self.region,
+            )?);
         }
         Ok(vistas)
     }
@@ -314,13 +333,24 @@ mod tests {
     #[test]
     fn ventana_sigue_a_los_limites_del_overlay() -> Resultado<()> {
         let pantalla = windows::Win32::Foundation::RECT {
-            left: -1920, top: 0, right: 0, bottom: 1080,
+            left: -1920,
+            top: 0,
+            right: 0,
+            bottom: 1080,
         };
         let medidas = |alto| -> Resultado<_> {
-            let rect = Rect { x: 8.0, y: 10.0, ancho: 420.0, alto };
+            let rect = Rect {
+                x: 8.0,
+                y: 10.0,
+                ancho: 420.0,
+                alto,
+            };
             let vista = VistaSalida::nueva(
-                CapaId(1), Limites::rect(rect)?, super::super::MARGEN_PREDETERMINADO,
-                1.25, pantalla,
+                CapaId(1),
+                Limites::rect(rect)?,
+                super::super::MARGEN_PREDETERMINADO,
+                1.25,
+                pantalla,
             )?;
             let r = vista.region;
             Ok((r.left, r.top, r.right - r.left, r.bottom - r.top))

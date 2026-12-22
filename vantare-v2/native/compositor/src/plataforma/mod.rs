@@ -1,7 +1,9 @@
 //! Plataforma Windows: `DirectComposition` y Direct2D/DirectWrite sobre lotes de capas.
 mod bucle;
 mod captura;
+pub use captura::CapturaSoftware;
 mod dpi;
+mod efecto;
 mod glifos;
 mod limites;
 mod medicion;
@@ -156,8 +158,26 @@ impl Opciones {
         tiempo::desenrollar(
             programa,
             curva,
-            self.repeticion_finita.unwrap_or(crate::escena::capas::REPETICION_ADICIONAL),
+            self.repeticion_finita
+                .unwrap_or(crate::escena::capas::REPETICION_ADICIONAL),
         )
+    }
+
+    fn curva_finita(self, curva: &Curva, frecuencia: i64) -> Resultado<(tiempo::Programa, Curva)> {
+        let programa = self.programar(curva, frecuencia)?;
+        let (fin, final_) = programa.fin.ok_or(Error::CurvaInvalida)?;
+        let efectiva = Curva {
+            inicio: curva.inicio,
+            tramos: programa
+                .cubicos
+                .iter()
+                .map(|&(desde, [a, b, c, d])| crate::escena::capas::Tramo { desde, a, b, c, d })
+                .collect(),
+            fin,
+            final_,
+            repetir: None,
+        };
+        Ok((programa, efectiva))
     }
 }
 
@@ -167,7 +187,13 @@ fn nunca_programa_una_repeticion_infinita() {
     use crate::escena::capas::Tramo;
     let curva = Curva {
         inicio: Instante(0.0),
-        tramos: vec![Tramo { desde: 0.0, a: 0.2, b: 0.0, c: 0.0, d: 0.0 }],
+        tramos: vec![Tramo {
+            desde: 0.0,
+            a: 0.2,
+            b: 0.0,
+            c: 0.0,
+            d: 0.0,
+        }],
         repetir: Some((0.0, 0.5)),
         fin: 0.5,
         final_: 0.0,
@@ -190,6 +216,7 @@ struct Capa {
     orden: u32,
     rect: Rect,
     dibujos: Vec<Dibujo>,
+    efecto_en: Option<Instante>,
     posicion: IDCompositionVisual2,
     visual: IDCompositionVisual3,
     contenido: IDCompositionVisual2,
@@ -259,7 +286,9 @@ fn reposo_no_envia_ningun_commit() -> Resultado<()> {
     }
     assert_eq!(commits, 0);
     aplicar_si_hay_trabajo(
-        &Lote { operaciones: vec![Operacion::Quitar { id: CapaId(1) }] },
+        &Lote {
+            operaciones: vec![Operacion::Quitar { id: CapaId(1) }],
+        },
         || {
             commits += 1;
             Ok(())
@@ -295,27 +324,9 @@ impl Plataforma {
             CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
         }
         let com = Com;
-        // SAFETY: creación de dispositivos COM/D3D, punteros de salida locales válidos.
+        let dxgi = crear_dxgi(opciones.warp)?;
+        // SAFETY: dispositivo DXGI vivo en el mismo hilo COM.
         let (d2d, dispositivo) = unsafe {
-            let mut d3d = None;
-            D3D11CreateDevice(
-                None,
-                if opciones.warp {
-                    D3D_DRIVER_TYPE_WARP
-                } else {
-                    D3D_DRIVER_TYPE_HARDWARE
-                },
-                HMODULE::default(),
-                D3D11_CREATE_DEVICE_BGRA_SUPPORT,
-                None,
-                D3D11_SDK_VERSION,
-                Some(&raw mut d3d),
-                None,
-                None,
-            )?;
-            let dxgi: IDXGIDevice = d3d
-                .ok_or(Error::Entrada("D3D11 no devolvió dispositivo"))?
-                .cast()?;
             let d2d = D2D1CreateDevice(&dxgi, None)?;
             let dispositivo = DCompositionCreateDevice3(&d2d)?;
             (d2d, dispositivo)
@@ -645,6 +656,7 @@ impl Plataforma {
                     alto: 1.0,
                 },
                 dibujos: Vec::new(),
+                efecto_en: None,
                 posicion,
                 visual,
                 contenido,
@@ -715,6 +727,10 @@ impl Plataforma {
     }
 
     fn repintar(&mut self, id: CapaId) -> Resultado<()> {
+        self.repintar_en(id, self.ahora()?)
+    }
+
+    fn repintar_en(&mut self, id: CapaId, instante: Instante) -> Resultado<()> {
         let dpi = self.dpi_capa(id)?;
         let c = self.capa(id)?;
         if c.dibujos.is_empty() || c.rect.ancho <= 0.0 || c.rect.alto <= 0.0 {
@@ -752,24 +768,26 @@ impl Plataforma {
         let mut offset = POINT::default();
         // SAFETY: superficie viva, parámetro offset válido; EndDraw se ejecuta debajo.
         let ctx: ID2D1DeviceContext = unsafe { superficie.BeginDraw(None, &raw mut offset)? };
-        let mut transform = D2D1_LAYER_PARAMETERS1::default().maskTransform;
-        transform.M11 = 1.0;
-        transform.M22 = 1.0;
-        transform.M31 = -tinta.izquierda
-            + f32::from(u16::try_from(offset.x).map_err(|_| Error::Entrada("Offset D2D X"))?)
-                * 96.0
-                / dpi;
-        transform.M32 = -tinta.arriba
-            + f32::from(u16::try_from(offset.y).map_err(|_| Error::Entrada("Offset D2D Y"))?)
-                * 96.0
-                / dpi;
-        // SAFETY: contexto en BeginDraw; matriz y color válidos durante las llamadas.
-        unsafe {
-            ctx.SetDpi(dpi, dpi);
-            ctx.SetTransform(&raw const transform);
-            ctx.Clear(Some(&D2D1_COLOR_F::default()));
-        }
-        let dibujo = pintar::dibujar(&ctx, &self.texto, &c.dibujos);
+        let dibujo = (|| {
+            let mut transform = D2D1_LAYER_PARAMETERS1::default().maskTransform;
+            transform.M11 = 1.0;
+            transform.M22 = 1.0;
+            transform.M31 = -tinta.izquierda
+                + f32::from(u16::try_from(offset.x).map_err(|_| Error::Entrada("Offset D2D X"))?)
+                    * 96.0
+                    / dpi;
+            transform.M32 = -tinta.arriba
+                + f32::from(u16::try_from(offset.y).map_err(|_| Error::Entrada("Offset D2D Y"))?)
+                    * 96.0
+                    / dpi;
+            // SAFETY: contexto en BeginDraw y parámetros locales vivos.
+            unsafe {
+                ctx.SetDpi(dpi, dpi);
+                ctx.SetTransform(&raw const transform);
+                ctx.Clear(Some(&D2D1_COLOR_F::default()));
+            }
+            pintar::dibujar(&ctx, &self.texto, &c.dibujos, instante)
+        })();
         // SAFETY: cierra el BeginDraw anterior aun si dibujar devolvió error.
         let fin = unsafe { superficie.EndDraw() };
         dibujo?;
@@ -786,7 +804,13 @@ impl Plataforma {
             c.contenido.SetOffsetY2(tinta.arriba)?;
             c.contenido.SetContent(&superficie)?;
         }
-        self.capas.get_mut(&id).ok_or(Error::Capa(id))?.superficie = Some((superficie, tamano));
+        let capa = self.capas.get_mut(&id).ok_or(Error::Capa(id))?;
+        capa.superficie = Some((superficie, tamano));
+        capa.efecto_en = capa
+            .dibujos
+            .iter()
+            .any(|d| matches!(d, Dibujo::CapaD3d11 { .. }))
+            .then_some(instante);
         self.pintados += 1;
         self.superficies_creadas += u64::from(nueva);
         #[cfg(test)]
@@ -820,19 +844,8 @@ impl Plataforma {
     fn animar(&mut self, id: CapaId, p: Propiedad, curva: &Curva) -> Resultado<()> {
         // SAFETY: estadísticas del dispositivo vivo, frecuencia QPC del mismo reloj.
         let frecuencia = unsafe { self.dispositivo.GetFrameStatistics()? }.timeFrequency;
-        let programa = self.opciones.programar(curva, frecuencia)?;
+        let (programa, efectiva) = self.opciones.curva_finita(curva, frecuencia)?;
         let (fin, final_) = programa.fin.ok_or(Error::CurvaInvalida)?;
-        let efectiva = Curva {
-            inicio: curva.inicio,
-            tramos: programa
-                .cubicos
-                .iter()
-                .map(|&(desde, [a, b, c, d])| crate::escena::capas::Tramo { desde, a, b, c, d })
-                .collect(),
-            fin,
-            final_,
-            repetir: None,
-        };
         // SAFETY: las interfaces son del mismo dispositivo; el programa ya está validado.
         unsafe {
             let animacion = self.dispositivo.CreateAnimation()?;
@@ -897,6 +910,31 @@ impl Plataforma {
 }
 
 // Conversión explícita de coordenadas después de comprobar el rango de ventanas Win32.
+fn crear_dxgi(warp: bool) -> Resultado<IDXGIDevice> {
+    let mut d3d = None;
+    // SAFETY: el puntero de salida vive durante D3D11CreateDevice.
+    unsafe {
+        D3D11CreateDevice(
+            None,
+            if warp {
+                D3D_DRIVER_TYPE_WARP
+            } else {
+                D3D_DRIVER_TYPE_HARDWARE
+            },
+            HMODULE::default(),
+            D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+            None,
+            D3D11_SDK_VERSION,
+            Some(&raw mut d3d),
+            None,
+            None,
+        )?;
+    }
+    Ok(d3d
+        .ok_or(Error::Entrada("D3D11 no devolvió dispositivo"))?
+        .cast()?)
+}
+
 fn entero(valor: f32) -> Resultado<i32> {
     if !valor.is_finite() || !(-1_000_000.0..=1_000_000.0).contains(&valor) {
         return Err(Error::Entrada("Coordenada fuera de rango Win32"));

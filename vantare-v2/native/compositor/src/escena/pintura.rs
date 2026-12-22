@@ -159,7 +159,7 @@ fn visitar(
             }
             Dibujo::Texto { color, .. } => f(origen, Rol::Color, 0, indice, color)?,
             Dibujo::Sombra { color, .. } => f(origen, Rol::Sombra, 0, indice, color)?,
-            Dibujo::Recorte { .. } | Dibujo::FinRecorte => {}
+            Dibujo::Recorte { .. } | Dibujo::FinRecorte | Dibujo::CapaD3d11 { .. } => {}
         }
     }
     Ok(())

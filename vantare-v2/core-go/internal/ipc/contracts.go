@@ -13,9 +13,6 @@ const (
 	ControlVersion     = 7
 	ServicesVersion    = 21
 	LauncherVersion    = 2
-	LayoutVersion      = 1
-	LayoutReadVersion  = 2
-	LayoutMaxBytes     = 1 << 20
 	EngineerMaxBytes   = 64 << 10
 	MaxStatusBytes     = 128 << 10
 	MaxFrame           = 128 << 10

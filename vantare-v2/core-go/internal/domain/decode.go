@@ -15,6 +15,7 @@ import (
 
 type defaulted interface{ setDefaults() }
 type denyUnknown interface{ denyUnknownFields() }
+type required interface{ requiredFields() []string }
 
 var errNull = errors.New("null en un campo obligatorio")
 
@@ -38,6 +39,21 @@ func strictValue(data []byte, v reflect.Value) error {
 	switch v.Kind() {
 	case reflect.Struct:
 		return strictStruct(data, v)
+	case reflect.Map:
+		var items map[string]json.RawMessage
+		if err := json.Unmarshal(data, &items); err != nil {
+			return err
+		}
+		out := reflect.MakeMapWithSize(v.Type(), len(items))
+		for key, item := range items {
+			value := reflect.New(v.Type().Elem()).Elem()
+			if err := strictValue(item, value); err != nil {
+				return fmt.Errorf("%s: %w", key, err)
+			}
+			out.SetMapIndex(reflect.ValueOf(key).Convert(v.Type().Key()), value)
+		}
+		v.Set(out)
+		return nil
 	case reflect.Slice:
 		var items []json.RawMessage
 		if err := json.Unmarshal(data, &items); err != nil {
@@ -63,6 +79,13 @@ func strictStruct(data []byte, v reflect.Value) error {
 	ptr := v.Addr().Interface()
 	if d, ok := ptr.(defaulted); ok {
 		d.setDefaults()
+	}
+	if r, ok := ptr.(required); ok {
+		for _, name := range r.requiredFields() {
+			if fields[name] == nil {
+				return fmt.Errorf("falta el campo %s", name)
+			}
+		}
 	}
 	t := v.Type()
 	for i := range t.NumField() {

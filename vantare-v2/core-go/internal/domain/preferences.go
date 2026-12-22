@@ -137,17 +137,8 @@ type Size struct {
 
 func (s *Size) denyUnknownFields() {}
 
-// Ambos campos son obligatorios.
-func (s *Size) UnmarshalJSON(data []byte) error {
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(data, &fields); err != nil {
-		return err
-	}
-	if fields["width"] == nil || fields["height"] == nil {
-		return fmt.Errorf("tamaño incompleto")
-	}
-	return strictUnmarshal(data, s)
-}
+func (s *Size) requiredFields() []string        { return []string{"width", "height"} }
+func (s *Size) UnmarshalJSON(data []byte) error { return strictUnmarshal(data, s) }
 
 func (s Size) Valid() bool {
 	finitePositive := func(v jsonx.F32) bool { return v > 0 && v-v == 0 }

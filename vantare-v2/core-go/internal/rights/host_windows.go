@@ -1,7 +1,6 @@
 package rights
 
 import (
-	"context"
 	"crypto/subtle"
 	"errors"
 	"fmt"
@@ -14,27 +13,10 @@ import (
 
 	"vantare/core/internal/domain"
 	"vantare/core/internal/ipc"
+	"vantare/core/internal/ipc/pipe"
 	"vantare/core/internal/license"
 	"vantare/core/internal/services"
 )
-
-type Peer interface {
-	IsImage(string) bool
-}
-
-type Connection interface {
-	io.ReadWriteCloser
-	ClientPeer() (Peer, error)
-}
-
-// Listener's Close interrupts pending accepts. Its connections use the IPC
-// transport's bounded I/O and are interrupted when the listening context ends.
-type Listener interface {
-	Accept() (Connection, error)
-	Close() error
-}
-
-type ListenFunc func(ctx context.Context, name string) (Listener, error)
 
 type Options struct {
 	Root        string
@@ -42,7 +24,6 @@ type Options struct {
 	Devices     Devices
 	Epoch       uint64
 	Nonce       string
-	Listen      ListenFunc
 	RecordUsage func(simulator string)
 }
 
@@ -61,8 +42,7 @@ type Host struct {
 	latestMu  sync.RWMutex
 	nonce     []byte
 	start     time.Time
-	listener  Listener
-	cancel    context.CancelFunc
+	stop      *pipe.Event
 	done      sync.WaitGroup
 	closeOnce sync.Once
 	closeErr  error
@@ -73,7 +53,7 @@ var (
 	buildPublicKeys string
 )
 
-func Production(photo string, epoch uint64, nonce, engineer string, listen ListenFunc, recordUsage func(string)) (*Host, error) {
+func Production(photo string, epoch uint64, nonce, engineer string, recordUsage func(string)) (*Host, error) {
 	root, err := ipc.RootFromEnv()
 	if err != nil {
 		return nil, err
@@ -100,8 +80,8 @@ func Production(photo string, epoch uint64, nonce, engineer string, listen Liste
 	readers := [5]string{filepath.Join(dir, "vantare-overlays.exe"), filepath.Join(dir, "vantare-overlays-rune.exe"),
 		filepath.Join(dir, "vantare-hub.exe"), filepath.Join(dir, "vantare.exe"), engineer}
 	return Start(photo, Options{
-		Root: filepath.Join(root.Rights(), channel), Keys: buildPublicKeys, Devices: devices, Epoch: epoch, Nonce: nonce, Listen: listen, RecordUsage: recordUsage,
-	}, func(peer Peer, mutate bool) bool {
+		Root: filepath.Join(root.Rights(), channel), Keys: buildPublicKeys, Devices: devices, Epoch: epoch, Nonce: nonce, RecordUsage: recordUsage,
+	}, func(peer pipe.Peer, mutate bool) bool {
 		if peer.IsImage(helper) {
 			return true
 		}
@@ -116,8 +96,8 @@ func Production(photo string, epoch uint64, nonce, engineer string, listen Liste
 	})
 }
 
-func Start(photo string, options Options, accept func(Peer, bool) bool) (*Host, error) {
-	if options.Listen == nil || accept == nil {
+func Start(photo string, options Options, accept func(pipe.Peer, bool) bool) (*Host, error) {
+	if accept == nil {
 		return nil, services.ErrUnconfigured
 	}
 	err := error(services.ErrUnconfigured)
@@ -135,20 +115,35 @@ func Start(photo string, options Options, accept func(Peer, bool) bool) (*Host, 
 		message := err.Error()
 		policy.Error = &message
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	listener, err := options.Listen(ctx, ipc.PipeName(photo))
-	if err != nil {
-		cancel()
-		if owner != nil {
+	started := false
+	defer func() {
+		if !started && owner != nil {
 			_ = owner.Close()
 		}
+	}()
+	stop, err := pipe.NewEvent()
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if !started {
+			_ = stop.Close()
+		}
+	}()
+	listener, err := pipe.NewListener(ipc.PipeName(photo), stop, pipe.IOTimeout)
+	if err != nil {
+		return nil, err
+	}
+	first, err := listener.Instance()
+	if err != nil {
 		return nil, err
 	}
 	initial := domain.DefaultSnapshot()
 	h := &Host{owner: owner, policy: policy, latest: observed{snapshot: &initial}, nonce: []byte(options.Nonce),
-		start: time.Now(), listener: listener, cancel: cancel}
-	h.done.Go(func() { h.runTimer(ctx, options.RecordUsage) })
-	h.done.Go(func() { h.runServer(ctx, accept) })
+		start: time.Now(), stop: stop}
+	h.done.Go(func() { h.runTimer(options.RecordUsage) })
+	h.done.Go(func() { h.runServer(listener, first, accept) })
+	started = true
 	return h, nil
 }
 
@@ -218,14 +213,29 @@ func (h *Host) advance(tick time.Duration, force bool) error {
 	return err
 }
 
-func (h *Host) runServer(ctx context.Context, accept func(Peer, bool) bool) {
+func (h *Host) runServer(listener *pipe.Listener, first *pipe.Pipe, accept func(pipe.Peer, bool) bool) {
 	var workers sync.WaitGroup
 	defer workers.Wait()
 	slots := make(chan struct{}, 8)
-	for ctx.Err() == nil {
-		conn, err := h.listener.Accept()
+	initial := first
+	defer func() {
+		if initial != nil {
+			_ = initial.Close()
+		}
+	}()
+	for !h.stop.IsSet() {
+		conn := initial
+		initial = nil
+		var err error
+		if conn == nil {
+			conn, err = listener.Instance()
+		}
 		if err != nil {
 			return
+		}
+		if conn.Accept() != nil {
+			_ = conn.Close()
+			continue
 		}
 		select {
 		case slots <- struct{}{}:
@@ -368,21 +378,17 @@ func failureCode(err error) string {
 	}
 }
 
-func (h *Host) runTimer(ctx context.Context, record func(string)) {
-	ticker := time.NewTicker(250 * time.Millisecond)
-	defer ticker.Stop()
+func (h *Host) runTimer(record func(string)) {
 	var usage usageSession
-	for {
+	for !h.stop.IsSet() {
 		if simulator := usage.observe(h.observation().snapshot); simulator != "" && record != nil {
 			record(simulator)
 		}
 		h.stateMu.Lock()
 		_ = h.advance(time.Since(h.start), false)
 		h.stateMu.Unlock()
-		select {
-		case <-ctx.Done():
+		if h.stop.Wait(250 * time.Millisecond) {
 			return
-		case <-ticker.C:
 		}
 	}
 }
@@ -409,9 +415,9 @@ func (u *usageSession) observe(snapshot *domain.Snapshot) string {
 
 func (h *Host) Close() error {
 	h.closeOnce.Do(func() {
-		h.cancel()
-		h.closeErr = h.listener.Close()
+		h.stop.Set()
 		h.done.Wait()
+		h.closeErr = h.stop.Close()
 		clear(h.nonce)
 		if h.owner != nil {
 			h.closeErr = errors.Join(h.closeErr, h.owner.Close())

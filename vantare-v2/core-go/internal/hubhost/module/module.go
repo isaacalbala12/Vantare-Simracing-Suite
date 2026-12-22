@@ -9,7 +9,7 @@
 //  3. Una prueba con corpustest.Messages(t, "<m>") y corpustest.Roundtrip: cada mensaje de
 //     hub-web/src/contract/generated/corpus debe leerse y escribirse igual.
 //     Name es el método, el tema o el kind; un nombre sin tipo es un fallo.
-//  4. Una línea en internal/hubhost/modules.go.
+//  4. Una línea en cmd/vantare-hub-host/modules.go.
 //
 // Todas las llamadas llegan en la goroutine de la sesión, una detrás de otra:
 // el módulo no necesita cerrojos. El trabajo lento va en una goroutine propia

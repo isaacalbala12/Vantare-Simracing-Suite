@@ -1,0 +1,267 @@
+package engineer
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"vantare/core/internal/ipc"
+	"vantare/core/internal/jsonx"
+)
+
+// ControlFiles es la E/S de los dos documentos locales que comparten Hub y
+// Engineer (ipc): 64 KiB como mucho, con bloqueo y reemplazo atómico.
+type ControlFiles interface {
+	// Read devuelve nil sin error si no existe.
+	Read(path string) ([]byte, error)
+	// Save escribe solo si el archivo contiene expected; nil exige que no exista.
+	Save(path string, expected, data []byte) error
+}
+
+const statusVersion = 2
+
+// settingsDocument sondea engineer.json: un JSON roto o un archivo retirado
+// conserva lo último válido y se reintenta.
+type settingsDocument struct {
+	files    ControlFiles
+	path     string
+	data     []byte
+	stamp    time.Time
+	loaded   bool
+	checked  time.Time
+	err      error
+	settings ipc.EngineerSettings
+}
+
+func modified(path string) time.Time {
+	info, err := os.Stat(path)
+	if err != nil {
+		return time.Time{}
+	}
+	return info.ModTime()
+}
+
+// poll relee al cambiar el mtime y, sin cambio, comprueba los bytes cada segundo.
+func (d *settingsDocument) poll(now time.Time) error {
+	stamp := modified(d.path)
+	if d.loaded && stamp.Equal(d.stamp) && !d.checked.IsZero() && now.Sub(d.checked) < time.Second {
+		return d.err
+	}
+	d.checked, d.stamp = now, stamp
+	d.err = d.read()
+	return d.err
+}
+
+func (d *settingsDocument) read() error {
+	data, err := d.files.Read(d.path)
+	if err != nil {
+		return err
+	}
+	if d.loaded && (data == nil) == (d.data == nil) && bytes.Equal(data, d.data) {
+		return nil
+	}
+	settings := d.settings
+	switch {
+	case data != nil:
+		if err := json.Unmarshal(data, &settings); err != nil {
+			return err
+		}
+		if err := validateSettings(settings); err != nil {
+			return err
+		}
+	case d.data != nil:
+		return errors.New("engineer.json desaparecido")
+	}
+	d.settings, d.data, d.loaded = settings, data, true
+	return nil
+}
+
+type stamp struct {
+	modified time.Time
+	size     int64
+	ok       bool
+}
+
+// Local aplica los ajustes y publica engineer-status.json; un fallo local no
+// detiene al consumidor.
+type Local struct {
+	document      settingsDocument
+	files         ControlFiles
+	path          string
+	published     []byte
+	clips         string
+	scanAt        time.Time
+	stamps        []stamp
+	status        ipc.EngineerStatus
+	settingsError string
+	publishError  string
+	heartbeatAt   time.Time
+	heartbeatMs   uint64
+}
+
+// NewLocal usa settings mientras no exista el documento.
+func NewLocal(files ControlFiles, path string, settings ipc.EngineerSettings, clips string) *Local {
+	assets := map[string]bool{}
+	for _, code := range localeCodes {
+		assets[code] = false
+	}
+	return &Local{
+		document: settingsDocument{files: files, path: path, settings: settings},
+		files:    files,
+		path:     filepath.Join(filepath.Dir(path), "engineer-status.json"),
+		clips:    clips,
+		status:   ipc.EngineerStatus{Version: 1, Active: true, PID: uint32(os.Getpid()), Settings: settings, Assets: assets},
+	}
+}
+
+// Poll aplica y confirma ajustes en el mismo hilo que selecciona la radio.
+func (l *Local) Poll(radio *Radio, output io.Writer) error {
+	now := time.Now()
+	err := l.document.poll(now)
+	changed := false
+	if err == nil {
+		changed, err = radio.Configure(l.document.settings)
+	}
+	l.settingsError = ""
+	if err != nil {
+		l.settingsError = fmt.Sprintf("ajustes: %v", err)
+	} else {
+		l.status.Settings = l.document.settings
+		if changed {
+			if err := clearOutput(output); err != nil {
+				return err
+			}
+		}
+	}
+	if l.scanAt.IsZero() || now.Sub(l.scanAt) >= time.Second {
+		l.scan()
+		l.scanAt = now
+	}
+	return nil
+}
+
+// scan valida los packs solo cuando cambian sus archivos, no cada segundo en pista.
+func (l *Local) scan() {
+	var stamps []stamp
+	if l.clips != "" {
+		for locale := range localeCodes {
+			for _, intent := range Intents {
+				for _, name := range clipNames(Locale(locale), intent) {
+					var s stamp
+					if info, err := os.Stat(filepath.Join(l.clips, name)); err == nil {
+						s = stamp{info.ModTime(), info.Size(), true}
+					}
+					stamps = append(stamps, s)
+				}
+			}
+		}
+	}
+	if slices.Equal(l.stamps, stamps) {
+		return
+	}
+	l.stamps = stamps
+	for locale, code := range localeCodes {
+		l.status.Assets[code] = l.clips != "" && !slices.ContainsFunc(Intents, func(intent Intent) bool {
+			_, _, err := resolveClip(l.clips, Locale(locale), intent, mp3Duration)
+			return err != nil
+		})
+	}
+}
+
+// Publish escribe el estado v2 solo si cambió; el heartbeat avanza cada segundo.
+func (l *Local) Publish(radio *Radio, active bool, runtimeError string) {
+	l.publishAt(radio, active, runtimeError, time.Now(), nowMs())
+}
+
+func (l *Local) publishAt(radio *Radio, active bool, runtimeError string, now time.Time, wallMs uint64) {
+	l.status.Active = active
+	l.status.LastMessage = radio.LastMessage()
+	var failures []string
+	for _, failure := range []string{l.settingsError, runtimeError, radio.VoiceError()} {
+		if failure != "" {
+			failures = append(failures, failure)
+		}
+	}
+	l.status.Error = nil
+	if len(failures) > 0 {
+		joined := strings.Join(failures, " · ")
+		l.status.Error = &joined
+	}
+	message := ""
+	if err := l.write(radio, active, now, wallMs); err != nil {
+		message = err.Error()
+	}
+	if message != l.publishError {
+		if message != "" {
+			fmt.Fprintf(os.Stderr, "estado local Engineer: %s\n", message)
+		}
+		l.publishError = message
+	}
+}
+
+func (l *Local) write(radio *Radio, active bool, now time.Time, wallMs uint64) error {
+	if l.heartbeatAt.IsZero() || now.Sub(l.heartbeatAt) >= time.Second {
+		l.heartbeatMs, l.heartbeatAt = wallMs, now
+	}
+	runtime := radio.Status(l.heartbeatMs, l.status.Assets)
+	if !active {
+		runtime.Connection, runtime.TelemetryPlayerAvailable = ipc.EngineerConnectionDisconnected, false
+	}
+	data, err := reportBytes(l.status, runtime)
+	if err != nil || bytes.Equal(data, l.published) {
+		return err
+	}
+	previous, err := l.files.Read(l.path)
+	if err != nil {
+		return err
+	}
+	if err := l.files.Save(l.path, previous, data); err != nil {
+		return err
+	}
+	l.published = data
+	return nil
+}
+
+func object(v any) (map[string]any, error) {
+	data, err := jsonx.Marshal(v)
+	if err != nil {
+		return nil, err
+	}
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.UseNumber()
+	var result map[string]any
+	return result, decoder.Decode(&result)
+}
+
+// reportBytes es el informe v2: el estado v1 ampliado con `runtime`, con las
+// claves ordenadas como el Value de serde_json.
+func reportBytes(status ipc.EngineerStatus, runtime ipc.EngineerRuntimeStatus) ([]byte, error) {
+	report, err := object(status)
+	if err != nil {
+		return nil, err
+	}
+	extension, err := object(runtime)
+	if err != nil {
+		return nil, err
+	}
+	voice, ok := extension["voice"].(map[string]any)
+	if !ok {
+		return nil, errors.New("estado de voz ausente")
+	}
+	voice["synthesis"], voice["voice_input"] = "unavailable", "unavailable"
+	report["version"], report["runtime"] = statusVersion, extension
+	compact, err := jsonx.Marshal(report)
+	if err != nil {
+		return nil, err
+	}
+	var out bytes.Buffer
+	err = json.Indent(&out, compact, "", "  ")
+	return out.Bytes(), err
+}

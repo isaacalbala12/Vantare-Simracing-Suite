@@ -60,12 +60,13 @@ type Remote struct {
 	// Kind identifica la operación: mientras hay una en curso, otra del mismo
 	// Kind se responde "busy". Vacío = el método.
 	Kind string
-	// Command es el comando de services_protocol.
+	// Command es un ipc.ServicesCommand.
 	Command any
 	// Deferred caduca a los 45 s o si se pierden los servicios (solo Testing).
 	Deferred bool
 	// Done traduce la respuesta del servicio. err es un *Error. Devuelve lo
-	// mismo que Request; para encadenar, otro *Remote con el mismo id.
+	// mismo que Request; para encadenar (Testing), otro *Remote: hereda id y
+	// plazo. reply es un ipc.ServicesReply.
 	Done func(h Host, reply any, err error) (any, error)
 }
 
@@ -82,6 +83,12 @@ type Host interface {
 	Emit(topic string, payload any) error
 	// Send manda otro mensaje al Hub ("reviewContent", "reviewFailure"…).
 	Send(kind string, payload any) error
+	// Ask encola r ya, para saber si se acepta (un *Error si no). Quien lo use
+	// devuelve ErrLater: la respuesta la da r.Done.
+	Ask(id uint32, method string, r *Remote) error
+	// Core es el enlace con el núcleo, para lo que solo usa un módulo (Inicio,
+	// catálogo del Taller…): aserción a una interfaz propia del módulo.
+	Core() any
 	// Reply contesta una petición que devolvió ErrLater.
 	Reply(id uint32, method string, payload any, err error) error
 	// Background es una petición de sondeo propia, sin respuesta al Hub.

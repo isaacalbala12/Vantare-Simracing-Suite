@@ -20,9 +20,9 @@ type AccessView struct {
 	Analysis bool `json:"analysis"`
 }
 
-// CoreStatus es comparable: AccountGeneration vacía es null.
+// CoreStatus es la observación del núcleo. Compárese con Equal.
 type CoreStatus struct {
-	AccountGeneration Generation `json:"accountGeneration"`
+	AccountGeneration *string    `json:"accountGeneration" strict:"required"`
 	Photos            LinkState  `json:"photos"`
 	Rights            LinkState  `json:"rights"`
 	Services          LinkState  `json:"services"`
@@ -30,26 +30,21 @@ type CoreStatus struct {
 	Live              bool       `json:"live"`
 }
 
-// Generation es un Option<String>: "" se escribe null.
-type Generation string
-
-func (g Generation) MarshalJSON() ([]byte, error) {
-	if g == "" {
-		return []byte("null"), nil
+// Account es la generación de la cuenta, "" sin ella.
+func (s CoreStatus) Account() string {
+	if s.AccountGeneration == nil {
+		return ""
 	}
-	return []byte(`"` + string(g) + `"`), nil // hexadecimal: nada que escapar
+	return *s.AccountGeneration
 }
 
-func (g *Generation) UnmarshalJSON(data []byte) error {
-	if string(data) == "null" {
-		*g = ""
-		return nil
+// Equal compara por valor.
+func (s CoreStatus) Equal(o CoreStatus) bool {
+	if (s.AccountGeneration == nil) != (o.AccountGeneration == nil) || s.Account() != o.Account() {
+		return false
 	}
-	if len(data) < 2 || data[0] != '"' {
-		return &Error{Kind: "rejected"}
-	}
-	*g = Generation(data[1 : len(data)-1])
-	return nil
+	s.AccountGeneration, o.AccountGeneration = nil, nil
+	return s == o
 }
 
 // CloseReason dice por qué se cierra el Hub.

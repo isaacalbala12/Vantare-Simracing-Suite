@@ -12,7 +12,8 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
-	"unicode/utf8"
+
+	"vantare/core/internal/jsonx"
 )
 
 // Importación de solo lectura del último borrador heredado. Nunca reescribe.
@@ -76,17 +77,14 @@ func readRepository(r io.Reader) ([]byte, error) {
 // compactRepository reescribe el JSON como lo firmó Go: sin espacios, cadenas
 // con su escape de HTML y números tal cual. Rechaza claves repetidas.
 func compactRepository(data []byte) ([]byte, error) {
-	if !utf8.Valid(data) || !json.Valid(data) {
-		return nil, errors.New("invalid_repository_json")
+	if err := jsonx.Validate(data); err != nil {
+		return nil, fmt.Errorf("invalid_repository_json: %w", err)
 	}
 	d := json.NewDecoder(bytes.NewReader(data))
 	d.UseNumber()
 	out := make([]byte, 0, len(data))
-	var value func(depth int) error
-	value = func(depth int) error {
-		if depth > 127 {
-			return errors.New("recursion limit exceeded")
-		}
+	var value func() error
+	value = func() error {
 		token, err := d.Token()
 		if err != nil {
 			return err
@@ -111,7 +109,7 @@ func compactRepository(data []byte) ([]byte, error) {
 					keys[name] = true
 					out = append(appendGoString(out, name), ':')
 				}
-				if err := value(depth + 1); err != nil {
+				if err := value(); err != nil {
 					return err
 				}
 			}
@@ -132,7 +130,7 @@ func compactRepository(data []byte) ([]byte, error) {
 		}
 		return nil
 	}
-	if err := value(0); err != nil {
+	if err := value(); err != nil {
 		return nil, err
 	}
 	return out, nil

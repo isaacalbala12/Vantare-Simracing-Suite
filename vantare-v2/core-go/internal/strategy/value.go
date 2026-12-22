@@ -12,7 +12,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"vantare/core/internal/jsonx"
 )
@@ -37,8 +36,8 @@ func (l List[T]) MarshalJSON() ([]byte, error) {
 func ParseValue(data []byte) (any, error) { return parseValue(data, true) }
 
 func parseValue(data []byte, serde bool) (any, error) {
-	if !utf8.Valid(data) {
-		return nil, errors.New("invalid utf-8")
+	if err := jsonx.Validate(data); err != nil {
+		return nil, err
 	}
 	d := json.NewDecoder(bytes.NewReader(data))
 	d.UseNumber()
@@ -46,27 +45,21 @@ func parseValue(data []byte, serde bool) (any, error) {
 	if err := d.Decode(&v); err != nil {
 		return nil, err
 	}
-	if len(bytes.TrimLeft(data[d.InputOffset():], " \t\r\n")) != 0 {
-		return nil, errors.New("trailing characters")
-	}
-	return convert(v, serde, 0)
+	return convert(v, serde)
 }
 
-func convert(v any, serde bool, depth int) (any, error) {
-	if depth > 127 {
-		return nil, errors.New("recursion limit exceeded")
-	}
+func convert(v any, serde bool) (any, error) {
 	var err error
 	switch t := v.(type) {
 	case map[string]any:
 		for k, inner := range t {
-			if t[k], err = convert(inner, serde, depth+1); err != nil {
+			if t[k], err = convert(inner, serde); err != nil {
 				return nil, err
 			}
 		}
 	case []any:
 		for i, inner := range t {
-			if t[i], err = convert(inner, serde, depth+1); err != nil {
+			if t[i], err = convert(inner, serde); err != nil {
 				return nil, err
 			}
 		}

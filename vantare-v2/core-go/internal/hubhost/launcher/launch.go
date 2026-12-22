@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"slices"
 	"strings"
-	"time"
 
 	"vantare/core/internal/hubhost/module"
 	"vantare/core/internal/hubhost/shortcuts"
@@ -134,6 +133,3 @@ func (m *Module) LaunchForInstance(observation *ipc.AccountObservation, armed ip
 
 // View es la vista actual, con discovery.
 func (m *Module) View() View { return m.reader.view() }
-
-// Now deja fijar el reloj de la sesión a quien monte el módulo.
-func (m *Module) Now(now func() time.Time) { m.reader.now = now }

@@ -8,7 +8,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"math"
-	"path/filepath"
 	"time"
 
 	"vantare/core/internal/hubhost"
@@ -98,7 +97,7 @@ func Conflict(current View) *module.Error {
 
 // Open lee y valida el documento; data nil si no existe. Nunca repara.
 func Open(path string) ([]byte, engine.Document, error) {
-	if filepath.IsAbs(path) && !engine.IsLocalPath(path) {
+	if !localOrRelative(path) {
 		return nil, engine.Document{}, module.ErrDenied
 	}
 	data, err := files.ReadOptional(path, files.MaxDocument)

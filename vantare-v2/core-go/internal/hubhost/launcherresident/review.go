@@ -134,7 +134,7 @@ type checkedReview struct {
 	pages []string
 }
 
-func digest(pages []string) string { return revisionOf(ipc.FramePages(pages)) }
+func digest(pages []string) string { return launcher.Revision(ipc.FramePages(pages)) }
 
 // checkedReview comprueba la pregunta y que su contenido admite confianza.
 func (s *state) checkedReview(observation *ipc.AccountObservation, target ReviewTarget) (checkedReview, error) {

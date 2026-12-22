@@ -81,7 +81,7 @@ func (f *fixture) ext() *ipc.ExecutionStatus { return f.status.Extension }
 func (f *fixture) revision() string {
 	data, err := os.ReadFile(f.path())
 	must(f.t, err)
-	return revisionOf(data)
+	return launcher.Revision(data)
 }
 
 func (f *fixture) writeDocument() {

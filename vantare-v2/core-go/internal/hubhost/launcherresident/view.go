@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"vantare/core/internal/hubhost"
+	"vantare/core/internal/hubhost/launcher"
 	"vantare/core/internal/hubhost/module"
 	"vantare/core/internal/hubhost/shortcuts"
 	"vantare/core/internal/ipc"
@@ -250,7 +251,7 @@ func (c *cache) load(path string) {
 		c.protected = true
 		return
 	}
-	c.revision = revisionOf(data)
+	c.revision = launcher.Revision(data)
 	c.profiles = shortcuts.Project(document, nil).Profiles
 	if !fitsFrame(c.profiles) {
 		c.protected, c.profiles = true, []shortcuts.Profile{}

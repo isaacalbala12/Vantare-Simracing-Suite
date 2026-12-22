@@ -48,7 +48,7 @@ func scanned(t *testing.T, path string) (*Module, *host) {
 	m := New(path, nil)
 	m.reader.discover = available
 	h := &host{now: time.Now()}
-	m.Now(func() time.Time { return h.now })
+	m.reader.now = func() time.Time { return h.now }
 	t.Cleanup(func() { _ = m.Close() })
 	m.reader.view()
 	for deadline := time.Now().Add(5 * time.Second); m.reader.view().Scanning; time.Sleep(time.Millisecond) {
@@ -301,7 +301,7 @@ func TestSubscriptionWatchesAndReportsNewScanData(t *testing.T) {
 	write(t, path, []byte("{"))
 	m := New(path, nil)
 	h := &host{now: time.Now()}
-	m.Now(func() time.Time { return h.now })
+	m.reader.now = func() time.Time { return h.now }
 	must(t, m.Tick(h))
 	if m.reader.opened || m.reader.scan != nil || len(h.events) != 0 {
 		t.Error("sin suscripción no se mira nada")

@@ -1,8 +1,6 @@
 package launcherresident
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"path/filepath"
 	"slices"
@@ -71,11 +69,6 @@ type RetryTarget struct {
 
 func localOrRelative(path string) bool {
 	return !filepath.IsAbs(path) || engine.IsLocalPath(path)
-}
-
-func revisionOf(data []byte) string {
-	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:])
 }
 
 func hex64(text string) bool { return len(text) == 64 && strings.Trim(text, "0123456789abcdef") == "" }
@@ -287,7 +280,7 @@ func (s *state) profileAt(id, revision string) (*engine.Profile, error) {
 		return nil, err
 	case data == nil:
 		return nil, module.ErrProtected
-	case revisionOf(data) != revision:
+	case launcher.Revision(data) != revision:
 		return nil, launcher.Conflict(launcher.Read(s.path, time.UnixMilli(int64(s.wall()))))
 	}
 	for i := range document.Profiles {

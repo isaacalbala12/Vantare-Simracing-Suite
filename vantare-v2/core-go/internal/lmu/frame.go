@@ -1,0 +1,384 @@
+package lmu
+
+import (
+	"bytes"
+	"encoding/binary"
+	"errors"
+	"math"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"vantare/core/internal/domain"
+)
+
+const (
+	maxVehicles     = 104
+	scoringBase     = 2192
+	scoringStride   = 584
+	telemetryBase   = 128468
+	telemetryStride = 1888
+)
+
+type kind uint8
+
+const (
+	unknown kind = iota
+	practice
+	qualifying
+	race
+	warmup
+)
+
+var (
+	errShortFrame   = errors.New("buffer LMU más corto que el layout")
+	errBuild        = errors.New("build de LMU sin layout verificado")
+	errVehicleCount = errors.New("número de coches fuera de rango")
+	errTrack        = errors.New("nombre de circuito inválido")
+	errGrid         = errors.New("parrilla inconsistente")
+)
+
+func supportsBuild(build string) bool {
+	switch build {
+	case "1.3.0.0", "1.4.0.0", "1.4.1.3", "1.4.2.0":
+		return true
+	}
+	return false
+}
+
+type frame struct {
+	track                string
+	kind                 kind
+	number               int32
+	clock                optional[time.Duration]
+	end, length, toStart optional[float64]
+	maxLaps              optional[uint32]
+	weather              domain.Weather
+	vehicles             [maxVehicles]vehicle
+	count, player        int
+	inputs               inputs
+}
+
+type vehicle struct {
+	slot                                                           int32
+	driver, name, class                                            string
+	position, laps, lapsNext, lapsLeader, penalties                uint32
+	inPit                                                          bool
+	distance, progress, best, last, estimate, timeNext, timeLeader optional[float64]
+	sector                                                         uint8
+	lastSectors, bestSectors                                       [3]optional[float64]
+	currentSectors                                                 [2]optional[float64]
+	lapCounts, pitStopped, garage                                  optional[bool]
+	pose                                                           optional[domain.Pose]
+	velocity                                                       optional[[2]float64]
+}
+
+type inputs struct {
+	clock                                                                optional[time.Duration]
+	tyres                                                                [4]optional[float64]
+	gear                                                                 optional[int8]
+	rpm, speed, throttle, brake, clutch, steering, fuel, capacity, delta optional[float64]
+	limiter                                                              optional[bool]
+}
+
+func (f *frame) admit(b []byte, build string) error {
+	if len(b) < objectOutSize {
+		return errShortFrame
+	}
+	if !supportsBuild(build) {
+		return errBuild
+	}
+	count := int(i32(b, 1736))
+	if count < 0 || count > maxVehicles {
+		return errVehicleCount
+	}
+	track, ok := readText(b[1632:1696], f.track, false)
+	if !ok {
+		return errTrack
+	}
+	f.count, f.player, f.track, f.inputs = count, -1, track, inputs{}
+	f.number, f.kind = i32(b, 1696), unknown
+	switch n := f.number; {
+	case n >= 1 && n <= 4:
+		f.kind = practice
+	case n >= 5 && n <= 8:
+		f.kind = qualifying
+	case n == 9:
+		f.kind = warmup
+	case n >= 10 && n <= 13:
+		f.kind = race
+	}
+	source, end, length := f64(b, 1700), f64(b, 1708), f64(b, 1720)
+	laps := i32(b, 1716)
+	f.clock = duration(source)
+	f.end = when(end, finite(end) && (!finite(source) || end >= source))
+	f.length = positive(length)
+	f.maxLaps = when(uint32(laps), laps > 0 && laps <= 10000)
+	f.toStart, f.weather = optional[float64]{}, domain.Weather{}
+	if count == 0 {
+		return nil
+	}
+	f.weather = readWeather(b)
+
+	var slots [maxVehicles]int32
+	var positions [maxVehicles + 1]bool
+	for i := range slots[:count] {
+		id := i32(b, telemetryBase+i*telemetryStride)
+		if id < 0 || slotIndex(slots[:i], id) >= 0 {
+			return errGrid
+		}
+		slots[i] = id
+	}
+	var lag float64
+	var used [maxVehicles]bool
+	allZero, differingDistances := count > 1, false
+	var firstDistance optional[float64]
+	for i := range f.vehicles[:count] {
+		row := b[scoringBase+i*scoringStride:]
+		v := &f.vehicles[i]
+		ti := slotIndex(slots[:count], i32(row, 0))
+		position := row[199]
+		if ti < 0 || used[ti] || position == 0 || position > maxVehicles || positions[position] || row[196] > 1 || row[198] > 1 || row[102] > 2 {
+			return errGrid
+		}
+		used[ti], positions[position] = true, true
+		if !v.read(row) {
+			return errGrid
+		}
+		if row[196] == 1 {
+			if f.player >= 0 {
+				return errGrid
+			}
+			f.player = i
+			tele := b[telemetryBase+ti*telemetryStride:]
+			f.inputs = readInputs(tele)
+			p := readPose(tele, 160, 232)
+			if p.ok {
+				velocity := worldVelocity(tele, 184, 232)
+				if v.pose.ok && velocity.ok {
+					x, y := velocity.value[0], velocity.value[1]
+					squared := x*x + y*y
+					if squared >= 1 {
+						candidate := ((p.value.XM-v.pose.value.XM)*x + (p.value.YM-v.pose.value.YM)*y) / squared
+						if math.Abs(candidate) <= stallLimit.Seconds() {
+							lag = candidate
+						}
+					}
+				}
+				v.pose = p
+			}
+			if f.inputs.clock.ok {
+				v.lapCounts = when(row[506] == 2, row[506] <= 2)
+				v.pitStopped = when(row[457] == 3, row[457] <= 4)
+				v.garage = when(row[507] == 1, row[507] <= 1)
+			}
+			distance := f64(row, 104)
+			if f.length.ok && math.Abs(distance) <= length && !v.inPit {
+				toStart := -distance
+				if distance > 0 {
+					toStart = length - distance
+				}
+				f.toStart = when(toStart, true)
+			}
+		}
+		allZero = allZero && v.progress == when(0.0, true)
+		if v.distance.ok {
+			differingDistances = differingDistances || (firstDistance.ok && firstDistance != v.distance)
+			firstDistance = v.distance
+		}
+	}
+	for i := range f.vehicles[:count] {
+		v := &f.vehicles[i]
+		if allZero && differingDistances {
+			v.progress = optional[float64]{}
+		}
+		if lag != 0 && i != f.player && v.pose.ok && v.velocity.ok {
+			v.pose.value.XM += v.velocity.value[0] * lag
+			v.pose.value.YM += v.velocity.value[1] * lag
+		}
+	}
+	return nil
+}
+
+func slotIndex(slots []int32, id int32) int {
+	for i, slot := range slots {
+		if slot == id {
+			return i
+		}
+	}
+	return -1
+}
+
+func (v *vehicle) read(b []byte) bool {
+	driver, driverOK := readText(b[4:36], v.driver, true)
+	name, nameOK := readText(b[36:100], v.name, false)
+	class, classOK := readText(b[200:232], v.class, false)
+	laps, stops, penalties := i16(b, 100), i16(b, 192), i16(b, 194)
+	next, leader := i32(b, 240), i32(b, 252)
+	distance, timeNext, timeLeader, best, last, estimate := f64(b, 104), f64(b, 232), f64(b, 244), f64(b, 144), f64(b, 168), f64(b, 472)
+	if !driverOK || !nameOK || !classOK || laps < 0 || stops < 0 || penalties < 0 || next < 0 || leader < 0 ||
+		!finite(distance) || !finite(timeNext) || !finite(timeLeader) || !finite(best) || !finite(last) || !finite(estimate) {
+		return false
+	}
+	progress := f64(b, 464)
+	*v = vehicle{
+		slot: i32(b, 0), driver: driver, name: name, class: class,
+		position: uint32(b[199]), laps: uint32(laps), penalties: uint32(penalties),
+		lapsNext: uint32(next), lapsLeader: uint32(leader), inPit: b[198] == 1,
+		distance: when(distance, distance >= 0), progress: when(progress, finite(progress)), sector: (b[102] + 2) % 3,
+		best: positive(best), last: positive(last), estimate: positive(estimate),
+		timeNext: when(timeNext, timeNext >= 0), timeLeader: when(timeLeader, timeLeader >= 0),
+		pose: readPose(b, 264, 336), velocity: worldVelocity(b, 288, 336),
+		pitStopped: when(b[457] == 3, b[457] >= 1 && b[457] <= 4),
+		garage:     when(true, b[507] == 1),
+	}
+	s1, s12 := f64(b, 152), f64(b, 160)
+	if finite(s1) && finite(s12) && s1 > 0 && s12 > s1 && last > s12 {
+		v.lastSectors = [3]optional[float64]{when(s1, true), when(s12-s1, true), when(last-s12, true)}
+	}
+	s1, s12 = f64(b, 128), f64(b, 136)
+	bestLapS12 := float64(math.Float32frombits(binary.LittleEndian.Uint32(b[532:])))
+	v.bestSectors = [3]optional[float64]{positive(s1), when(s12-s1, positive(s1).ok && finite(s12) && s12 > s1), when(best-bestLapS12, positive(bestLapS12).ok && best > bestLapS12)}
+	s1, s12 = f64(b, 176), f64(b, 184)
+	v.currentSectors = [2]optional[float64]{positive(s1), when(s12-s1, positive(s1).ok && finite(s12) && s12 > s1)}
+	return true
+}
+
+func readInputs(b []byte) inputs {
+	clock := duration(f64(b, 12))
+	clock.ok = clock.ok && clock.value != 0
+	gear, rpm := i32(b, 352), f64(b, 356)
+	level, capacity, delta := f64(b, 524), f64(b, 608), f64(b, 696)
+	fuelOK := finite(level) && finite(capacity) && capacity > 0 && level >= 0 && level <= capacity
+	velocity := readVector(b, 184)
+	x, y, z := velocity.value[0], velocity.value[1], velocity.value[2]
+	speed := math.Sqrt(x*x + y*y + z*z)
+	steering := f64(b, 404)
+	in := inputs{
+		clock: clock, gear: when(int8(gear), gear >= -1 && gear <= 15), rpm: when(rpm, finite(rpm) && rpm >= 0),
+		speed: when(speed, velocity.ok && finite(speed)), throttle: ratio(f64(b, 420)), brake: ratio(f64(b, 428)),
+		clutch: ratio(f64(b, 444)), steering: when(steering, steering >= -1 && steering <= 1),
+		fuel: when(level, fuelOK), capacity: when(capacity, fuelOK), delta: when(delta, math.Abs(delta) < 10000),
+		limiter: when(b[604] == 1, clock.ok && b[656] == 1 && b[604] <= 1),
+	}
+	for i := range in.tyres {
+		value := ratio(f64(b, 1000+i*260))
+		in.tyres[i] = when(value.value, value.ok && (value.value > 0 || clock.ok))
+	}
+	return in
+}
+
+func readWeather(b []byte) domain.Weather {
+	air, track := f64(b, 1860), f64(b, 1868)
+	airOK, trackOK := air >= -30 && air <= 60, track >= -20 && track <= 80
+	present := airOK && air != 0 || trackOK && track != 0
+	wind := readVector(b, 1876)
+	x, y, z := wind.value[0], wind.value[1], wind.value[2]
+	speed := math.Hypot(math.Hypot(x, y), z)
+	wet := ratio(f64(b, 1964))
+	return domain.Weather{
+		AirTemperatureK:   domain.FromSource(air+273.15, present && airOK, false),
+		TrackTemperatureK: domain.FromSource(track+273.15, present && trackOK, false),
+		WindSpeedMps:      domain.FromSource(speed, wind.ok && finite(speed) && speed > 0, false),
+		Rain:              quality(ratio(f64(b, 1852)), false),
+		TrackWetness:      domain.FromSource(wet.value, wet.ok && wet.value > 0, false),
+	}
+}
+
+func readVector(b []byte, at int) optional[[3]float64] {
+	x, y, z := f64(b, at), f64(b, at+8), f64(b, at+16)
+	return when([3]float64{x, y, z}, finite(x) && finite(y) && finite(z))
+}
+
+func dot(a, b [3]float64) float64 { return a[0]*b[0] + a[1]*b[1] + a[2]*b[2] }
+
+func orientation(b []byte, at int) optional[[3][3]float64] {
+	const tolerance = 1e-3
+	var rows [3][3]float64
+	for i := range rows {
+		row := readVector(b, at+i*24)
+		if !row.ok || !(math.Abs(dot(row.value, row.value)-1) <= tolerance) {
+			return optional[[3][3]float64]{}
+		}
+		for _, other := range rows[:i] {
+			if !(math.Abs(dot(other, row.value)) <= tolerance) {
+				return optional[[3][3]float64]{}
+			}
+		}
+		rows[i] = row.value
+	}
+	a, c, d := rows[0], rows[1], rows[2]
+	det := a[0]*(c[1]*d[2]-c[2]*d[1]) - a[1]*(c[0]*d[2]-c[2]*d[0]) + a[2]*(c[0]*d[1]-c[1]*d[0])
+	return when(rows, math.Abs(det-1) <= tolerance)
+}
+
+func readPose(b []byte, at, orient int) optional[domain.Pose] {
+	v, o := readVector(b, at), orientation(b, orient)
+	return when(domain.Pose{XM: v.value[0], YM: v.value[2], YawRad: math.Atan2(-o.value[2][2], -o.value[0][2])}, v.ok && o.ok)
+}
+
+func worldVelocity(b []byte, at, orient int) optional[[2]float64] {
+	v, o := readVector(b, at), orientation(b, orient)
+	return when([2]float64{dot(o.value[0], v.value), dot(o.value[2], v.value)}, v.ok && o.ok)
+}
+
+func readText(raw []byte, previous string, lossy bool) (string, bool) {
+	end := bytes.IndexByte(raw, 0)
+	if end < 0 {
+		return "", false
+	}
+	raw = raw[:end]
+	if string(raw) == previous {
+		return previous, true
+	}
+	if !lossy && !utf8.Valid(raw) {
+		return "", false
+	}
+	var cleaned strings.Builder
+	for len(raw) > 0 {
+		r, n := utf8.DecodeRune(raw)
+		if !lossy && r < 32 {
+			return "", false
+		}
+		// Rust groups an invalid sequence's valid prefix into one replacement.
+		if r == utf8.RuneError && n == 1 && raw[0] >= 0xc2 && raw[0] <= 0xf4 {
+			width := 2
+			if raw[0] >= 0xf0 {
+				width = 4
+			} else if raw[0] >= 0xe0 {
+				width = 3
+			}
+			for n < min(width, len(raw)) && raw[n] >= 0x80 && raw[n] <= 0xbf {
+				if n == 1 && (raw[0] == 0xe0 && raw[n] < 0xa0 || raw[0] == 0xed && raw[n] >= 0xa0 || raw[0] == 0xf0 && raw[n] < 0x90 || raw[0] == 0xf4 && raw[n] >= 0x90) {
+					break
+				}
+				n++
+			}
+		}
+		raw = raw[n:]
+		switch {
+		case r < 32 || r >= 0x7f && r <= 0x9f || r == 0x2028 || r == 0x2029:
+			cleaned.WriteByte(' ')
+		case r == 0x061c || r == 0xfeff || r >= 0x202a && r <= 0x202e || r >= 0x200b && r <= 0x200f || r >= 0x2060 && r <= 0x2064 || r >= 0x2066 && r <= 0x2069:
+		default:
+			cleaned.WriteRune(r)
+		}
+	}
+	return strings.TrimSpace(cleaned.String()), true
+}
+
+func duration(seconds float64) optional[time.Duration] {
+	integral, fraction := math.Modf(seconds)
+	ns := integral*1e9 + math.RoundToEven(fraction*1e9)
+	return when(time.Duration(ns), seconds >= 0 && ns < 1<<63)
+}
+
+func finite(v float64) bool                { return !math.IsNaN(v) && !math.IsInf(v, 0) }
+func positive(v float64) optional[float64] { return when(v, finite(v) && v > 0) }
+func ratio(v float64) optional[float64]    { return when(v, v >= 0 && v <= 1) }
+func i16(b []byte, at int) int16           { return int16(binary.LittleEndian.Uint16(b[at:])) }
+func i32(b []byte, at int) int32           { return int32(binary.LittleEndian.Uint32(b[at:])) }
+func f64(b []byte, at int) float64         { return math.Float64frombits(binary.LittleEndian.Uint64(b[at:])) }
+func quality[T comparable](v optional[T], stale bool) domain.Quality[T] {
+	return domain.FromSource(v.value, v.ok, stale)
+}

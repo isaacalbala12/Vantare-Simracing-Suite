@@ -1,0 +1,437 @@
+package lmu
+
+import (
+	"math"
+	"strings"
+	"time"
+
+	"vantare/core/internal/domain"
+)
+
+const identityBudget = 512
+
+type signature struct {
+	track  string
+	kind   kind
+	number int32
+}
+
+type slot struct {
+	car           domain.CarID
+	driver, class string
+	seen          uint64
+}
+
+type translator struct {
+	kind                                domain.SourceKind
+	frame                               frame
+	gate, telemetryGate                 gate
+	lastInput                           inputs
+	hadInput, inputStale, stale, paused bool
+	rest                                cache
+	session                             domain.SessionID
+	signature                           signature
+	lastClock                           optional[time.Duration]
+	floor                               time.Duration
+	frames                              uint64
+	slots                               map[int32]slot
+	drivers                             map[string]domain.DriverID
+	classes                             map[string]*domain.Class
+	nextCar, nextDriver, nextClass      uint32
+}
+
+func (t *translator) needsRefresh(now time.Duration) bool {
+	return t.gate.staleAt(now) != t.stale || t.paused && t.rest.sessionAlive(now, t.floor) == nil ||
+		t.hadInput && t.telemetryGate.staleAt(now) != t.inputStale
+}
+
+func (t *translator) observe(buffer []byte, build string, now time.Duration) (domain.Observation, error) {
+	f := &t.frame
+	if err := f.admit(buffer, build); err != nil {
+		return domain.Observation{}, err
+	}
+	if t.paused && f.clock.ok && f.clock != t.lastClock {
+		t.gate = gate{}
+		if f.player >= 0 && (!f.inputs.clock.ok || !t.hadInput || f.inputs.clock != t.lastInput.clock) {
+			t.telemetryGate = gate{}
+		}
+	}
+	t.stale = t.gate.observe(now, f.clock)
+	t.trackSession(now)
+	t.trackInputs(now)
+	alive := t.rest.sessionAlive(now, t.floor)
+	t.paused = t.kind == domain.SourceKindLive && f.count > 0 && f.clock.ok && t.gate.stalled(now) && t.sessionMatches() &&
+		alive != nil && alive.kind == f.kind && (!alive.track.ok || alive.track.value == f.track)
+	stale, inputStale := t.stale && !t.paused, t.inputStale && !t.paused
+	if err := t.prepareIdentities(); err != nil {
+		return domain.Observation{}, err
+	}
+	t.frames++
+	restSession, restFresh := t.rest.sessionFor(now, t.floor)
+	state := domain.State{Session: t.observedSession(restSession, restFresh, stale), Cars: make([]domain.Car, f.count)}
+	switch {
+	case f.count == 0:
+		state.SourceState = domain.SourceStateWaiting
+	case t.paused:
+		state.SourceState = domain.SourceStatePaused
+	case stale:
+		state.SourceState = domain.SourceStateStale
+	default:
+		state.SourceState = domain.SourceStateLive
+	}
+	var sectors []domain.Quality[float64]
+	if f.count > 0 {
+		sectors = make([]domain.Quality[float64], 0, f.count*8)
+	}
+	isRace := has(state.Session.Kind) && state.Session.Kind.Value.Tag == domain.SessionKindRace
+	for i := range state.Cars {
+		v := &f.vehicles[i]
+		details, restFresh := t.carDetails(v, now)
+		state.Cars[i] = t.observedCar(v, details, restFresh, stale, isRace, &sectors)
+	}
+	var playerFlag optional[domain.FlagKindTag]
+	var playerFresh bool
+	if f.player >= 0 {
+		v := &f.vehicles[f.player]
+		details, fresh := t.carDetails(v, now)
+		state.Player = observedPlayer(v, &f.inputs, state.Cars[f.player].ID, stale, inputStale)
+		if isHypercar(v.class) {
+			state.Player.Fuel.Energy = quality(details.energy, stale || !fresh)
+		}
+		playerFlag, playerFresh = details.flag, fresh
+		if !stale && v.garage.ok {
+			state.DrivingSituation = domain.DrivingSituationOnTrack
+			if v.garage.value {
+				state.DrivingSituation = domain.DrivingSituationGarage
+			}
+		}
+	}
+	state.Flags = observedFlags(restSession, restFresh, state.Player, playerFlag, playerFresh, stale)
+	state.Capabilities = capabilities(&state, stale, inputStale)
+	return domain.Observation{Origin: domain.Origin{
+		Source: domain.Source{Simulator: "lmu", Kind: t.kind}, SourceTime: f.clock.value, HasSourceTime: f.clock.ok, ReceivedAt: now,
+	}, State: state}, nil
+}
+
+func (t *translator) trackInputs(now time.Duration) {
+	if t.frame.player < 0 {
+		t.lastInput, t.telemetryGate, t.hadInput, t.inputStale = inputs{}, gate{}, false, false
+		return
+	}
+	in := t.frame.inputs
+	if in.clock.ok {
+		t.inputStale = t.telemetryGate.observe(now, in.clock)
+	} else {
+		t.inputStale = t.telemetryGate.observeChange(now, !t.hadInput || t.lastInput != in)
+	}
+	t.lastInput, t.hadInput = in, true
+}
+
+func (t *translator) sessionMatches() bool {
+	s, f := t.signature, &t.frame
+	return s.kind == unknown || (f.track == "" || f.track == s.track) &&
+		(f.kind == unknown || f.kind == s.kind && f.number == s.number)
+}
+
+func (t *translator) trackSession(now time.Duration) {
+	f := &t.frame
+	reset := t.lastClock.ok && f.clock.ok && f.clock.value < t.lastClock.value &&
+		!(t.lastClock.value >= 24*time.Hour && f.clock.value < time.Minute)
+	if f.clock.ok {
+		t.lastClock = f.clock
+	}
+	changed := false
+	if !t.stale && f.kind != unknown && f.track != "" {
+		changed = !t.sessionMatches()
+		t.signature = signature{f.track, f.kind, f.number}
+	}
+	if t.session == 0 || reset || changed {
+		if t.session > 0 {
+			t.floor = now
+		}
+		t.session++
+		t.frames = 0
+		clear(t.slots)
+		clear(t.drivers)
+		clear(t.classes)
+		t.nextDriver, t.nextClass = 0, 0
+	}
+}
+
+func (t *translator) prepareIdentities() error {
+	count := t.frame.count
+	remaining := math.MaxUint32 - uint32(count)
+	if t.nextCar > remaining || t.nextDriver > remaining || t.nextClass > remaining {
+		return errGrid
+	}
+	if t.slots == nil {
+		t.slots = make(map[int32]slot)
+		t.drivers = make(map[string]domain.DriverID)
+		t.classes = make(map[string]*domain.Class)
+	}
+	incoming := t.frame.vehicles[:count]
+	prune(t.slots, incoming, func(v vehicle) int32 { return v.slot })
+	prune(t.drivers, incoming, func(v vehicle) string { return v.driver })
+	prune(t.classes, incoming, func(v vehicle) string { return v.class })
+	return nil
+}
+
+func prune[K comparable, V any](ids map[K]V, incoming []vehicle, key func(vehicle) K) {
+	if len(ids)+len(incoming) <= identityBudget {
+		return
+	}
+	for id := range ids {
+		keep := false
+		for _, v := range incoming {
+			if key(v) == id {
+				keep = true
+				break
+			}
+		}
+		if !keep {
+			delete(ids, id)
+		}
+	}
+}
+
+func (t *translator) carID(v *vehicle) domain.CarID {
+	s, ok := t.slots[v.slot]
+	gap := t.frames - s.seen
+	if !ok || gap > 1 && !(gap <= 31 && s.driver == v.driver && s.class == v.class) {
+		t.nextCar++
+		s.car = domain.CarID(t.nextCar)
+	}
+	t.slots[v.slot] = slot{s.car, v.driver, v.class, t.frames}
+	return s.car
+}
+
+func (t *translator) carDetails(v *vehicle, now time.Duration) (carNumber, bool) {
+	if t.rest.standingsAt < t.floor {
+		return carNumber{}, false
+	}
+	details := t.rest.standings[v.slot]
+	if details.vehicle == "" || details.vehicle != v.name {
+		return carNumber{}, false
+	}
+	return details, current(t.rest.standingsAt, now)
+}
+
+func (t *translator) observedCar(v *vehicle, details carNumber, fresh, stale, isRace bool, sectors *[]domain.Quality[float64]) domain.Car {
+	driver, ok := t.drivers[v.driver]
+	if !ok {
+		driver = domain.DriverID(t.nextDriver)
+		t.drivers[v.driver] = driver
+		t.nextDriver++
+	}
+	class := t.classes[v.class]
+	if class == nil && v.class != "" {
+		class = &domain.Class{ID: domain.ClassID(t.nextClass), Name: v.class}
+		t.classes[v.class] = class
+		t.nextClass++
+	}
+	number := ""
+	if fresh {
+		number = details.number
+	}
+	last := appendSectors(sectors, v.lastSectors[:], stale)
+	current := v.currentSectors[:0]
+	for _, sector := range v.currentSectors {
+		if sector.ok {
+			current = v.currentSectors[:len(current)+1]
+		}
+	}
+	best := v.bestSectors[:0]
+	for _, sector := range v.bestSectors {
+		if sector.ok {
+			best = v.bestSectors[:]
+			break
+		}
+	}
+	return domain.Car{
+		ID: t.carID(v), Number: number, Vehicle: v.name, Driver: domain.Driver{ID: driver, Name: v.driver}, Class: class,
+		Position: domain.FromSource(v.position, true, stale), Laps: domain.FromSource(v.laps, true, stale),
+		LastLapS: quality(v.last, stale), BestLapS: quality(v.best, stale),
+		LastSectorsS: last, BestSectorsS: appendSectors(sectors, best, stale), CurrentSectorsS: appendSectors(sectors, current, stale),
+		EstimatedLapS: domain.FromEstimate(v.estimate.value, v.estimate.ok, stale),
+		LapDistanceM:  quality(v.distance, stale), LapElapsedS: quality(v.progress, stale), CurrentSector: domain.FromSource(v.sector, true, stale),
+		GapLeader: gap(v.timeLeader, v.lapsLeader, isRace, stale), GapAhead: gap(v.timeNext, v.lapsNext, isRace, stale),
+		InPits: domain.FromSource(v.inPit, true, stale), Pose: quality(v.pose, stale), VelocityMps: quality(v.velocity, stale),
+		PendingPenalties: domain.FromSource(v.penalties, true, stale), PitStops: quality(details.pitStops, stale || !fresh),
+	}
+}
+
+func appendSectors(all *[]domain.Quality[float64], values []optional[float64], stale bool) []domain.Quality[float64] {
+	start := len(*all)
+	for _, value := range values {
+		*all = append(*all, quality(value, stale))
+	}
+	return (*all)[start:len(*all):len(*all)]
+}
+
+func gap(seconds optional[float64], laps uint32, race, stale bool) domain.Quality[domain.Gap] {
+	if laps > 0 {
+		return domain.FromSource(domain.GapLaps(laps), race, stale)
+	}
+	return domain.FromSource(domain.GapTime(seconds.value), race && seconds.ok, stale)
+}
+
+func (t *translator) observedSession(rest *sessionInfo, fresh, stale bool) domain.Session {
+	f := &t.frame
+	k, kindStale := f.kind, stale
+	track, trackStale := f.track, stale
+	if !fresh {
+		rest = nil
+	}
+	if rest != nil {
+		if k == unknown {
+			k, kindStale = rest.kind, false
+		}
+		if track == "" {
+			track, trackStale = rest.track.value, false
+		}
+	}
+	var sessionKind domain.SessionKind
+	switch k {
+	case practice:
+		sessionKind.Tag = domain.SessionKindPractice
+	case qualifying:
+		sessionKind.Tag = domain.SessionKindQualifying
+	case race:
+		sessionKind.Tag = domain.SessionKindRace
+	case warmup:
+		sessionKind = domain.SessionKind{Tag: domain.SessionKindOther, Other: "warmup"}
+	}
+	elapsed := f.clock.value.Seconds()
+	remaining := f.end.value - elapsed
+	return domain.Session{
+		ID: t.session, Kind: domain.FromSource(sessionKind, k != unknown, kindStale), TrackName: domain.FromSource(track, track != "", trackStale),
+		ElapsedS: domain.FromSource(elapsed, f.clock.ok, stale), RemainingS: domain.FromSource(remaining, f.clock.ok && f.end.ok && remaining >= 0, stale),
+		LapsTotal: quality(f.maxLaps, stale), TrackLengthM: quality(f.length, stale),
+		Timing: domain.SessionTiming{
+			ScheduledEndS:        domain.FromSource(f.end.value, f.end.ok && f.end.value > 0, stale),
+			DistanceToStartLineM: domain.FromEstimate(f.toStart.value, f.toStart.ok, stale),
+		}, Weather: observedWeather(f, rest, stale),
+	}
+}
+
+func observedPlayer(v *vehicle, in *inputs, id domain.CarID, stale, inputStale bool) *domain.Player {
+	p := &domain.Player{
+		Car: id, Telemetry: domain.Telemetry{
+			Throttle: quality(in.throttle, inputStale), Brake: quality(in.brake, inputStale), Clutch: quality(in.clutch, inputStale),
+			Steering: quality(in.steering, inputStale), Gear: quality(in.gear, inputStale), SpeedMps: quality(in.speed, inputStale),
+			EngineSpeedRadS: domain.FromSource(in.rpm.value*(2*math.Pi)/60, in.rpm.ok, inputStale),
+		},
+		Fuel:             domain.Fuel{LevelL: quality(in.fuel, inputStale), CapacityL: quality(in.capacity, inputStale)},
+		PitLimiterActive: quality(in.limiter, inputStale), PitStopStopped: quality(v.pitStopped, stale),
+		DeltaBestS: domain.FromSource(in.delta.value, in.delta.ok && (in.delta.value != 0 || v.best.ok), inputStale),
+		LapInvalid: domain.FromSource(!v.lapCounts.value, v.lapCounts.ok, inputStale),
+	}
+	for i, tyre := range in.tyres {
+		p.Damage.TyreWear[i] = quality(tyre, inputStale)
+	}
+	return p
+}
+
+func isHypercar(class string) bool {
+	for token := range strings.FieldsFuncSeq(class, func(r rune) bool { return !(r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z') }) {
+		for _, alias := range [...]string{"Hyper", "Hypercar", "LMH", "LMDh"} {
+			if strings.EqualFold(token, alias) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func observedWeather(f *frame, rest *sessionInfo, stale bool) domain.Weather {
+	w := f.weather
+	if rest != nil && f.count > 0 && rest.kind != unknown && rest.kind == f.kind && rest.track == when(f.track, true) {
+		if !has(w.WindSpeedMps) && rest.calmWind {
+			w.WindSpeedMps = domain.Reliable(0.0)
+		}
+		if !has(w.TrackWetness) && rest.dryTrack {
+			w.TrackWetness = domain.Reliable(0.0)
+		}
+	}
+	w.AirTemperatureK = w.AirTemperatureK.StaleIf(stale)
+	w.TrackTemperatureK = w.TrackTemperatureK.StaleIf(stale)
+	w.WindSpeedMps = w.WindSpeedMps.StaleIf(stale)
+	w.Rain = w.Rain.StaleIf(stale)
+	w.TrackWetness = w.TrackWetness.StaleIf(stale)
+	return w
+}
+
+func observedFlags(rest *sessionInfo, fresh bool, player *domain.Player, flag optional[domain.FlagKindTag], playerFresh, stale bool) domain.Quality[[]domain.Flag] {
+	var flags []domain.Flag
+	if rest != nil {
+		if rest.globalYellow {
+			flags = append(flags, domain.Flag{Kind: domain.FlagKind{Tag: domain.FlagKindYellow}})
+		}
+		flags = append(flags, rest.flags...)
+		stale = stale || len(flags) > 0 && !fresh
+	}
+	if flag.ok {
+		flags = append(flags, domain.Flag{Kind: domain.FlagKind{Tag: flag.value}, Scope: domain.FlagScope{Tag: domain.FlagScopeCar, Car: player.Car}})
+		stale = stale || !playerFresh
+	}
+	return domain.FromSource(flags, len(flags) > 0, stale)
+}
+
+func capabilities(s *domain.State, stale, inputStale bool) domain.Capabilities {
+	var gaps, spatial, sectors, progress bool
+	for _, c := range s.Cars {
+		gaps = gaps || has(c.GapLeader) || has(c.GapAhead)
+		spatial = spatial || has(c.Pose)
+		sectors = sectors || has(c.CurrentSector)
+		progress = progress || has(c.LapDistanceM) || has(c.LapElapsedS)
+	}
+	cars := capability(len(s.Cars) > 0, stale)
+	w := s.Session.Weather
+	c := domain.Capabilities{
+		SessionClock: capability(has(s.Session.ElapsedS), stale), Positions: cars, LapTimes: cars, PitStatus: cars,
+		Gaps: capability(gaps, stale), Spatial: capability(spatial, stale), Sectors: capability(sectors, stale), LapProgress: capability(progress, stale),
+		Flags:        capability(has(s.Flags), s.Flags.Level == domain.QualityStale),
+		Weather:      capability(has(w.AirTemperatureK) || has(w.TrackTemperatureK) || has(w.WindSpeedMps) || has(w.Rain) || has(w.TrackWetness), stale),
+		DriverInputs: domain.CapabilitySupported, Powertrain: domain.CapabilitySupported, Fuel: domain.CapabilitySupported,
+		Delta: domain.CapabilitySupported, Damage: domain.CapabilitySupported,
+	}
+	if p := s.Player; p != nil {
+		t := p.Telemetry
+		c.DriverInputs = capability(has(t.Throttle) || has(t.Brake) || has(t.Clutch) || has(t.Steering), inputStale)
+		c.Powertrain = capability(has(t.Gear) || has(t.SpeedMps) || has(t.EngineSpeedRadS), inputStale)
+		c.Fuel = capability(has(p.Fuel.LevelL) || has(p.Fuel.CapacityL), inputStale)
+		c.Delta = capability(has(p.DeltaBestS), inputStale)
+		damage := false
+		for _, tyre := range p.Damage.TyreWear {
+			damage = damage || has(tyre)
+		}
+		c.Damage = capability(damage, inputStale)
+	}
+	return c
+}
+
+func has[T any](q domain.Quality[T]) bool { return q.Level != domain.QualityUnavailable }
+
+func capability(data, stale bool) domain.Capability {
+	if !data {
+		return domain.CapabilitySupported
+	}
+	if stale {
+		return domain.CapabilityWithData
+	}
+	return domain.CapabilityFresh
+}
+
+func freshnessDetail(s *domain.Snapshot) string {
+	switch s.State.SourceState {
+	case domain.SourceStatePaused:
+		return "LMU: SHM mCurrentET sin avance; proceso vivo y REST de sesión vigente"
+	case domain.SourceStateStale:
+		return "LMU: frescura por bloque SHM y confirmación REST"
+	case domain.SourceStateLive:
+		if domain.PlayerClockFrozen(s) {
+			return "LMU: reloj del jugador o contenido del bloque sin avance"
+		}
+	}
+	return ""
+}

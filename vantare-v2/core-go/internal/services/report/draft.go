@@ -204,3 +204,8 @@ func RemoveImage(store services.Store, id string) (ipc.ReportDraft, error) {
 	}
 	return *draft, store.Save("report-images", images)
 }
+
+// DraftRevision es la huella pública del borrador, para el control entre Hubs.
+func DraftRevision(draft ipc.ReportDraft) string {
+	return services.ContentHash([]byte(draft.IdempotencyKey))[:32]
+}

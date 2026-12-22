@@ -237,10 +237,42 @@ func writeAll(w io.Writer, data []byte) error {
 	return nil
 }
 func unmarshalWire(data []byte, dst any) error {
-	if !utf8.Valid(data) {
+	if !utf8.Valid(data) || loneSurrogate(data) {
 		return ErrInvalidData
 	}
 	return json.Unmarshal(data, dst)
+}
+
+// loneSurrogate: serde rechaza un \uD800 sin pareja; encoding/json lo cambia
+// por U+FFFD y aceptaría otro texto.
+func loneSurrogate(data []byte) bool {
+	unit := func(i int) int64 {
+		if i+6 > len(data) || data[i] != '\\' || data[i+1] != 'u' {
+			return -1
+		}
+		v, err := strconv.ParseInt(string(data[i+2:i+6]), 16, 32)
+		if err != nil {
+			return -1
+		}
+		return v
+	}
+	for i := 0; i < len(data); i++ {
+		if data[i] != '\\' {
+			continue
+		}
+		switch u := unit(i); {
+		case u >= 0xD800 && u < 0xDC00:
+			if low := unit(i + 6); low < 0xDC00 || low > 0xDFFF {
+				return true
+			}
+			i += 11
+		case u >= 0xDC00 && u <= 0xDFFF:
+			return true
+		default:
+			i++
+		}
+	}
+	return false
 }
 func readControlFrame(r io.Reader) ([]byte, error) {
 	var body []byte

@@ -254,12 +254,16 @@ func decodeWireValue(raw []byte, dst any) error {
 			return protocol("valor nulo")
 		}
 	}
-	if value.Kind() == reflect.Array {
+	// Elemento a elemento: encoding/json dejaría un null como valor cero.
+	list := value.Kind() == reflect.Slice && value.Type().Elem().Kind() != reflect.Uint8 && value.Type() != reflect.TypeFor[json.RawMessage]()
+	if value.Kind() == reflect.Array || list {
 		var parts []json.RawMessage
 		if err := json.Unmarshal(raw, &parts); err != nil {
 			return err
 		}
-		if len(parts) != value.Len() {
+		if list {
+			value.Set(reflect.MakeSlice(value.Type(), len(parts), len(parts)))
+		} else if len(parts) != value.Len() {
 			return protocol("longitud de lista inválida")
 		}
 		for i, part := range parts {

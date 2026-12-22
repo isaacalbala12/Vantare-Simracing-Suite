@@ -196,3 +196,28 @@ func TestLauncherStatusBytes(t *testing.T) {
 		t.Fatalf("recorte: %v", err)
 	}
 }
+
+// serde rechaza lo que encoding/json deja pasar sin decir nada.
+func TestSerdeStrictness(t *testing.T) {
+	var reject RejectMessage
+	for name, data := range map[string]string{"alto suelto": `{"reason":"\ud800"}`, "bajo suelto": `{"reason":"\udc00"}`, "par roto": `{"reason":"\ud800\u0041"}`} {
+		if unmarshalWire([]byte(data), &reject) == nil {
+			t.Errorf("%s: aceptado", name)
+		}
+	}
+	for _, data := range []string{`{"reason":"\ud83d\ude00"}`, `{"reason":"\\ud800"}`} {
+		if err := unmarshalWire([]byte(data), &reject); err != nil {
+			t.Errorf("%s: %v", data, err)
+		}
+	}
+	var feed SessionAlertsFeed
+	if unmarshalWire([]byte(`{"version":1,"updatedAtMs":1,"events":[null]}`), &feed) == nil {
+		t.Error("elemento nulo de una lista: aceptado")
+	}
+	var list struct {
+		Names []string `json:"names"`
+	}
+	if decodeObject([]byte(`{"names":["a",null]}`), &list, true) == nil {
+		t.Error("texto nulo en una lista: aceptado")
+	}
+}

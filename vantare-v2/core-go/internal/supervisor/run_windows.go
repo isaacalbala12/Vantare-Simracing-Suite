@@ -92,12 +92,15 @@ func (w Wiring) Run(config Config) (int, error) {
 	if err != nil {
 		return 1, err
 	}
-	if instance == 0 && previous {
-		instance, err = acquireInstance(name, PreviousWait)
+	if instance == 0 {
+		var tooSlow bool
+		instance, tooSlow, err = awaitPrevious(previous, func(limit time.Duration) (windows.Handle, error) {
+			return acquireInstance(name, limit)
+		})
 		if err != nil {
 			return 1, err
 		}
-		if instance == 0 {
+		if tooSlow {
 			logf("la instancia anterior no terminó de cerrarse a tiempo")
 			return 1, previousStillClosing()
 		}

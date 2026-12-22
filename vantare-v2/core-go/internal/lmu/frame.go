@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"vantare/core/internal/crt"
 	"vantare/core/internal/domain"
 )
 
@@ -274,7 +275,7 @@ func readWeather(b []byte) domain.Weather {
 	present := airOK && air != 0 || trackOK && track != 0
 	wind := readVector(b, 1876)
 	x, y, z := wind.value[0], wind.value[1], wind.value[2]
-	speed := math.Hypot(math.Hypot(x, y), z)
+	speed := crt.Hypot(crt.Hypot(x, y), z)
 	wet := ratio(f64(b, 1964))
 	return domain.Weather{
 		AirTemperatureK:   domain.FromSource(air+273.15, present && airOK, false),
@@ -314,7 +315,7 @@ func orientation(b []byte, at int) optional[[3][3]float64] {
 
 func readPose(b []byte, at, orient int) optional[domain.Pose] {
 	v, o := readVector(b, at), orientation(b, orient)
-	return when(domain.Pose{XM: v.value[0], YM: v.value[2], YawRad: math.Atan2(-o.value[2][2], -o.value[0][2])}, v.ok && o.ok)
+	return when(domain.Pose{XM: v.value[0], YM: v.value[2], YawRad: crt.Atan2(-o.value[2][2], -o.value[0][2])}, v.ok && o.ok)
 }
 
 func worldVelocity(b []byte, at, orient int) optional[[2]float64] {

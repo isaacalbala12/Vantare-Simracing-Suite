@@ -9,6 +9,7 @@
 //!
 //! El overlay no tiene lógica: el núcleo entrega un modelo ya calculado.
 
+pub mod datos;
 pub mod escena;
 pub mod receta;
 

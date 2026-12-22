@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -120,5 +122,121 @@ func TestSilentAcceptStops(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("Accept quedó bloqueado")
+	}
+}
+
+// connected es un servidor conectado con su cliente.
+func connected(t *testing.T) (server, client *Pipe) {
+	t.Helper()
+	name, stop, _, server := testListener(t, 150*time.Millisecond)
+	client, err := Connect(name, stop, 150*time.Millisecond)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { client.Close() })
+	if err := server.Accept(); err != nil {
+		t.Fatal(err)
+	}
+	return server, client
+}
+
+func TestCloseIsEndOfStream(t *testing.T) {
+	server, client := connected(t)
+	if _, err := server.Write([]byte("hola")); err != nil {
+		t.Fatal(err)
+	}
+	var data [4]byte
+	if _, err := io.ReadFull(client, data[:]); err != nil || string(data[:]) != "hola" {
+		t.Fatal(string(data[:]), err)
+	}
+	server.Close()
+	if _, err := client.Read(data[:]); err != io.EOF {
+		t.Fatal(err)
+	}
+	if _, err := server.Read(data[:]); !errors.Is(err, os.ErrClosed) {
+		t.Fatal(err)
+	}
+}
+
+func TestWriteToAPeerThatNeverReadsTimesOut(t *testing.T) {
+	server, _ := connected(t)
+	chunk := make([]byte, buffer)
+	for range 100 {
+		if _, err := server.Write(chunk); err != nil {
+			if !errors.Is(err, os.ErrDeadlineExceeded) {
+				t.Fatal(err)
+			}
+			return
+		}
+	}
+	t.Fatal("el búfer de la tubería no se llenó")
+}
+
+// Por SMB local una tubería es un cliente remoto: la nuestra lo rechaza. La de
+// control, sin PIPE_REJECT_REMOTE_CLIENTS, demuestra que el camino existe.
+func TestRemoteClientsAreRejected(t *testing.T) {
+	host, err := os.Hostname()
+	if err != nil {
+		t.Fatal(err)
+	}
+	open := func(name string) error {
+		path, err := windows.UTF16PtrFromString(`\\` + host + `\pipe\` + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		h, err := windows.CreateFile(path, windows.GENERIC_READ|windows.GENERIC_WRITE, 0, nil, windows.OPEN_EXISTING, 0, 0)
+		if err == nil {
+			windows.CloseHandle(h)
+		}
+		return err
+	}
+	control := fmt.Sprintf("vantare-test-go-remote-%d", os.Getpid())
+	path, err := windows.UTF16PtrFromString(`\\.\pipe\` + control)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := windows.CreateNamedPipe(path, windows.PIPE_ACCESS_DUPLEX, 0, 1, 512, 512, 0, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer windows.CloseHandle(h)
+	if err := open(control); err != nil {
+		t.Skip("sin SMB local no hay cliente remoto que probar:", err)
+	}
+	name, _, _, _ := testListener(t, IOTimeout)
+	if err := open(name); !errors.Is(err, windows.ERROR_ACCESS_DENIED) {
+		t.Fatalf("un cliente remoto entró o falló por otra causa: %v", err)
+	}
+}
+
+func TestImageIsComparedByItsRealPath(t *testing.T) {
+	dir := t.TempDir()
+	real := filepath.Join(dir, "destino", "Programa.exe")
+	if err := os.MkdirAll(filepath.Dir(real), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{real, filepath.Join(dir, "destino", "Otro.exe")} {
+		if err := os.WriteFile(path, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link := filepath.Join(dir, "union")
+	if out, err := exec.Command("cmd", "/c", "mklink", "/J", link, filepath.Dir(real)).CombinedOutput(); err != nil {
+		t.Fatal(string(out), err)
+	}
+	t.Cleanup(func() { os.Remove(link) })
+	p := Peer{PID: 1, Image: real}
+	for _, expected := range []string{real, strings.ToUpper(real), filepath.Join(link, "programa.exe")} {
+		if !p.IsImage(expected) {
+			t.Error("no reconoce", expected)
+		}
+	}
+	for _, expected := range []string{"", filepath.Join(dir, "destino", "Otro.exe"), filepath.Join(dir, "no-existe.exe")} {
+		if p.IsImage(expected) {
+			t.Error("acepta", expected)
+		}
+	}
+	if (Peer{}).IsImage("") {
+		t.Error("un par sin imagen no es de fiar")
 	}
 }

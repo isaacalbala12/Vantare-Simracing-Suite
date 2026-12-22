@@ -1,0 +1,208 @@
+package strategy
+
+import (
+	"encoding/json"
+
+	"vantare/core/internal/hubhost/module"
+)
+
+const pickedKind = "pickedStrategyFile"
+
+// Module atiende strategy.*.
+type Module struct{ state *state }
+
+// New crea el módulo sobre la carpeta de datos del Hub.
+func New(files module.Files, dataDir string) *Module {
+	return &Module{newState(files, dataDir)}
+}
+
+// Methods implementa [module.Module].
+func (*Module) Methods() []string {
+	return []string{"strategy.open", "strategy.view", "strategy.select", "strategy.create", "strategy.confirm",
+		"strategy.save", "strategy.discard", "strategy.compute", "strategy.cancel", "strategy.moveBoundary",
+		"strategy.moveStop", "strategy.setStopService", "strategy.clearStopServices", "strategy.recalculate",
+		"strategy.resetEdit", "strategy.pickFile", "strategy.accept", "strategy.unaccept", "strategy.showAccepted",
+		"strategy.export", "strategy.exportFile"}
+}
+
+// Topics implementa [module.Module].
+func (*Module) Topics() []string { return nil }
+
+// Kinds implementa [module.Messenger].
+func (*Module) Kinds() []string { return []string{pickedKind} }
+
+// closing pregunta al anfitrión si hay un cierre pendiente; el usuario puede
+// cancelarlo, así que no se recuerda.
+func closing(h module.Host) bool {
+	c, ok := h.(interface{ Closing() bool })
+	return ok && c.Closing()
+}
+
+// serve sigue la cuenta y recoge el cálculo terminado; dice si se puede servir.
+// Exige el derecho firmado access.strategy: la pantalla solo decide qué enseña.
+func (m *Module) serve(h module.Host) bool {
+	status := h.Status()
+	a := status.Access
+	ok := m.state.observe(status.AccountGeneration, a.Verified && !a.Blocked && a.Strategy && !closing(h))
+	m.state.poll()
+	return ok
+}
+
+// call es una petición ya leída.
+type call func(s *state) (any, error)
+
+func answer(value view, err error) (any, error) {
+	if err != nil {
+		return nil, err
+	}
+	return viewReply{value}, nil
+}
+
+// read lee los parámetros antes de mirar nada: una petición mal formada cierra
+// la sesión.
+func read[P any](params json.RawMessage, run func(*state, *P) (any, error)) (call, error) {
+	p := new(P)
+	if err := module.Decode(params, p, "method"); err != nil {
+		return nil, err
+	}
+	return func(s *state) (any, error) { return run(s, p) }, nil
+}
+
+func parse(h module.Host, id uint32, method string, params json.RawMessage) (call, error) {
+	type none = struct{}
+	switch method {
+	case "strategy.open":
+		return read(params, func(s *state, _ *none) (any, error) { return answer(s.open()) })
+	case "strategy.view":
+		return read(params, func(s *state, _ *none) (any, error) { return answer(s.viewOpened()) })
+	case "strategy.select":
+		return read(params, func(s *state, p *selectParams) (any, error) {
+			return answer(s.selectStrategy(p.EventID, p.StrategyID, p.Revision))
+		})
+	case "strategy.create":
+		return read(params, func(s *state, p *createParams) (any, error) { return answer(s.create(p, h.Now())) })
+	case "strategy.confirm":
+		return read(params, func(s *state, p *confirmParams) (any, error) { return answer(s.confirm(p)) })
+	case "strategy.save":
+		return read(params, func(s *state, p *revisionParams) (any, error) { return answer(s.save(p.Revision)) })
+	case "strategy.discard":
+		return read(params, func(s *state, p *revisionParams) (any, error) { return answer(s.discard(p.Revision)) })
+	case "strategy.compute":
+		return read(params, func(s *state, p *computeParams) (any, error) { return answer(s.compute(p)) })
+	case "strategy.cancel":
+		return read(params, func(s *state, p *cancelParams) (any, error) { return answer(s.cancelCalculation(p.ComputeID)) })
+	case "strategy.moveBoundary":
+		return read(params, func(s *state, p *boundaryParams) (any, error) {
+			return answer(s.edit(p.Revision, p.ComputeID, func(e *editing) error { return e.moveBoundary(p.Index, p.Lap) }))
+		})
+	case "strategy.moveStop":
+		return read(params, func(s *state, p *moveParams) (any, error) {
+			return answer(s.edit(p.Revision, p.ComputeID, func(e *editing) error { return e.moveStop(p.Index, p.Delta) }))
+		})
+	case "strategy.setStopService":
+		return read(params, func(s *state, p *stopParams) (any, error) {
+			return answer(s.edit(p.Revision, p.ComputeID, func(e *editing) error {
+				return e.setStopService(p.Index, p.FuelLiters, p.VEPercent, p.ChangeTyres)
+			}))
+		})
+	case "strategy.clearStopServices":
+		return read(params, func(s *state, p *planParams) (any, error) {
+			return answer(s.edit(p.Revision, p.ComputeID, func(e *editing) error { e.clearStopServices(); return nil }))
+		})
+	case "strategy.recalculate":
+		return read(params, func(s *state, p *planParams) (any, error) { return answer(s.recalculate(p.Revision, p.ComputeID)) })
+	case "strategy.resetEdit":
+		return read(params, func(s *state, p *planParams) (any, error) { return answer(s.resetEdit(p.Revision, p.ComputeID)) })
+	case "strategy.pickFile":
+		return read(params, func(s *state, p *pickParams) (any, error) {
+			return answer(s.pickFile(id, p.Mode, p.Revision, h.Now()))
+		})
+	case "strategy.accept":
+		return read(params, func(s *state, p *planParams) (any, error) {
+			return answer(s.accept(p.Revision, p.ComputeID, h.Now()))
+		})
+	case "strategy.unaccept":
+		return read(params, func(s *state, p *revisionParams) (any, error) { return answer(s.unaccept(p.Revision)) })
+	case "strategy.showAccepted":
+		return read(params, func(s *state, p *revisionParams) (any, error) { return answer(s.showAccepted(p.Revision)) })
+	case "strategy.export":
+		return read(params, func(s *state, p *exportParams) (any, error) {
+			text, err := s.exportAsText(p.Revision, &p.Target)
+			if err != nil {
+				return nil, err
+			}
+			return textReply{text}, nil
+		})
+	case "strategy.exportFile":
+		return read(params, func(s *state, p *exportParams) (any, error) {
+			value, err := s.exportToFile(id, p.Revision, p.Target, h.Now())
+			if err != nil {
+				return nil, err
+			}
+			return fileReply{value}, nil
+		})
+	}
+	return nil, module.ErrRejected
+}
+
+// Request implementa [module.Module].
+func (m *Module) Request(h module.Host, id uint32, method string, params json.RawMessage) (any, error) {
+	run, err := parse(h, id, method, params)
+	if err != nil {
+		return nil, err
+	}
+	if !m.serve(h) {
+		return nil, module.ErrDenied
+	}
+	return run(m.state)
+}
+
+// Message atiende la respuesta del proceso principal a un diálogo.
+func (m *Module) Message(h module.Host, _ string, message json.RawMessage) error {
+	var selection pickedFile
+	if err := module.Decode(message, &selection, "kind"); err != nil {
+		return err
+	}
+	method := "strategy.pickFile"
+	var payload any
+	var err error
+	switch s := m.state; {
+	case !m.serve(h):
+		// Quien no se puede servir tampoco puede tener un ticket.
+		s.ticket, err = nil, module.ErrDenied
+	case s.ticket != nil && s.ticket.id == selection.ID && s.ticket.export != nil:
+		method = "strategy.exportFile"
+		var value exportFile
+		if value, err = s.pickedExport(&selection, h.Now()); err == nil {
+			payload = fileReply{value}
+		}
+	default:
+		payload, err = answer(s.pickedFile(&selection, h.Now()))
+	}
+	return h.Reply(selection.ID, method, payload, err)
+}
+
+// Tick implementa [module.Ticker].
+func (m *Module) Tick(h module.Host) error {
+	m.serve(h)
+	return nil
+}
+
+// Closing suelta el borrador y cancela el cálculo.
+func (m *Module) Closing(module.Host) error {
+	m.state.retire()
+	return nil
+}
+
+// Close espera a que acabe el cálculo cancelado.
+func (m *Module) Close() error {
+	m.state.calc.close()
+	return nil
+}
+
+var (
+	_ module.Module    = (*Module)(nil)
+	_ module.Messenger = (*Module)(nil)
+	_ module.Ticker    = (*Module)(nil)
+	_ module.Closer    = (*Module)(nil)
+)

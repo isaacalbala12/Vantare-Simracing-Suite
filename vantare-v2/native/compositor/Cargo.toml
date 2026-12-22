@@ -14,6 +14,10 @@ description = "Prueba #2022: compositor propio de overlays (DirectComposition + 
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.151"
 taffy = { version = "0.15.1", default-features = false, features = ["std", "flexbox", "taffy_tree"] }
+# Programa `vantare-relativo` y `datos` (#3048).
+flate2 = "1"
+vantare-domain = { path = "../domain" }
+vantare-ipc = { path = "../ipc" }
 
 [target.'cfg(windows)'.dependencies]
 # Macro #[implement] para IDWriteTextRenderer.
@@ -41,11 +45,6 @@ windows = { version = "0.62.2", features = [
     "Win32_UI_HiDpi",
     "Win32_UI_WindowsAndMessaging",
 ] }
-
-# Solo el ejemplo (el «doble del núcleo») lee fotos reales; el motor no conoce el dominio.
-[dev-dependencies]
-vantare-domain = { path = "../domain" }
-vantare-ipc = { path = "../ipc" }
 
 [[example]]
 name = "relativo"

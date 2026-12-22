@@ -370,7 +370,8 @@ func failed(reason ipc.ChainFailure) ipc.ChainOutcome {
 	return ipc.ChainOutcome{Kind: ipc.ChainOutcomeFailed, Reason: reason}
 }
 
-const createFlags = windows.CREATE_NO_WINDOW | windows.CREATE_BREAKAWAY_FROM_JOB
+// Variable solo para las pruebas bajo un Job que prohíbe salirse.
+var createFlags uint32 = windows.CREATE_NO_WINDOW | windows.CREATE_BREAKAWAY_FROM_JOB
 
 // command arranca la app fuera del Job, para que sobreviva al Hub o al supervisor.
 func command(executable string, args []string) (*exec.Cmd, error) {

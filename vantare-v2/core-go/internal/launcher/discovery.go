@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"vantare/core/internal/ipc/files"
 )
 
 // Availability separa encontrada, instalada y lanzable.
@@ -228,7 +230,7 @@ func readVDF(path string, warnings *[]string) (string, bool) {
 		}
 		return "", false
 	}
-	data, err := readLimited(path, 1024*1024)
+	data, err := files.Read(path, 1024*1024)
 	if err == nil && !utf8.Valid(data) {
 		err = fmt.Errorf("VDF %s: no es UTF-8", path)
 	}

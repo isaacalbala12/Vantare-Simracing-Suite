@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 
 	"vantare/core/internal/ipc"
+	"vantare/core/internal/ipc/files"
 	"vantare/core/internal/jsonx"
 )
 
@@ -73,7 +74,7 @@ func (r *run) reviewAt(document *Document, profile *Profile, discovery *Discover
 		return err
 	}
 	path := filepath.Join(root, contentHash([]byte(profile.ID))+".json")
-	saved, err := readLimited(path, 64)
+	saved, err := files.Read(path, 64)
 	if errors.Is(err, fs.ErrNotExist) {
 		saved = nil
 	} else if err != nil {
@@ -95,5 +96,5 @@ func (r *run) reviewAt(document *Document, profile *Profile, discovery *Discover
 	if err := os.MkdirAll(root, 0o755); err != nil {
 		return fmt.Errorf("Guardar confianza: %w", err)
 	}
-	return saveFile(path, []byte(hash), saved, maxDocument)
+	return files.Save(path, []byte(hash), files.Observed(saved), files.DefaultOptions())
 }

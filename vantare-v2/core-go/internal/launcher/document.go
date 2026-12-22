@@ -9,12 +9,13 @@ import (
 	"strings"
 
 	"vantare/core/internal/hubhost/strict"
+	"vantare/core/internal/ipc/files"
 	"vantare/core/internal/jsonx"
 )
 
 const (
 	documentVersion = 1
-	maxDocument     = 5 * 1024 * 1024
+	maxDocument     = files.MaxDocument
 )
 
 // List se escribe [] aunque sea nil, como un Vec de Rust.
@@ -313,25 +314,13 @@ func (d *Document) RemoveApp(id string) error {
 	return nil
 }
 
-// ErrFutureVersion protege un documento de una versión posterior.
-type ErrFutureVersion struct{ Version uint64 }
-
-func (e ErrFutureVersion) Error() string {
-	return fmt.Sprintf("version %d no compatible (actual %d); original protegido", e.Version, documentVersion)
-}
-
-// DocumentFromBytes lee el documento con las reglas estrictas de serde.
+// DocumentFromBytes lee el documento con las reglas estrictas de serde. Una
+// versión posterior se protege; el resto de fallos son documento dañado.
 func DocumentFromBytes(data []byte) (Document, error) {
 	var probe map[string]json.RawMessage
 	if json.Unmarshal(data, &probe) == nil {
-		if raw, ok := probe["version"]; ok {
-			var version uint64
-			if json.Unmarshal(raw, &version) != nil || string(bytes.TrimSpace(raw)) == "null" {
-				return Document{}, errors.New("version debe ser una versión entera")
-			}
-			if version != documentVersion {
-				return Document{}, ErrFutureVersion{version}
-			}
+		if err := files.FutureVersion(probe, "version", documentVersion); err != nil {
+			return Document{}, err
 		}
 	}
 	var document Document

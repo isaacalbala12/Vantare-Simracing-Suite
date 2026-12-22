@@ -1,5 +1,8 @@
-// El dueño único de E/S del canal de eventos. Adquisición solo le deja un corte
-// inmutable acotado.
+// El dueño único de E/S del canal de eventos. Adquisición solo le deja una copia
+// acotada del último corte.
+//
+// El núcleo reutiliza la memoria de sus fotos en cada publicación, así que aquí
+// nunca se retiene su puntero: cada goroutine lee solo de su propia core.Photo.
 
 package flows
 
@@ -10,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"vantare/core/internal/core"
 	"vantare/core/internal/domain"
 	"vantare/core/internal/ipc/pipe"
 )
@@ -32,9 +36,11 @@ type frameReply struct {
 	err   error
 }
 
-// ownerRequest pide un frame (frame != nil) o cambia la grabación.
+// ownerRequest pide un frame (frame != nil) o cambia la grabación. El dueño
+// copia la foto del frame en photo, que es del que pide.
 type ownerRequest struct {
 	cursor    *Cursor
+	photo     *core.Photo
 	frame     chan frameReply
 	recording string
 	done      chan error
@@ -42,9 +48,9 @@ type ownerRequest struct {
 
 type eventCut struct {
 	mu    sync.Mutex
-	photo *domain.Snapshot
+	photo core.Photo
 	tail  Cursor
-	ring  []Event
+	ring  []Event // nunca se modifica, solo se sustituye
 }
 
 // EventHost sirve el journal a los consumidores (Engineer).
@@ -81,8 +87,6 @@ func StartEventHost(name string, epoch uint64, recording string, accept func(pip
 		journal.Close()
 		return nil, err
 	}
-	photo := domain.DefaultSnapshot()
-	photo.Epoch = epoch
 	h := &EventHost{
 		base:     journal.Tail(),
 		requests: make(chan ownerRequest, maxEventClients),
@@ -90,9 +94,14 @@ func StartEventHost(name string, epoch uint64, recording string, accept func(pip
 		stop:     stop,
 		stopped:  make(chan struct{}),
 	}
-	h.cut.photo, h.cut.tail = &photo, journal.Tail()
+	owner := &eventOwner{host: h, journal: journal}
+	for _, photo := range []*core.Photo{&h.cut.photo, &owner.photo} {
+		photo.Snapshot = domain.DefaultSnapshot()
+		photo.Epoch = epoch
+	}
+	h.cut.tail = journal.Tail()
 	h.workers.Add(2)
-	go h.own(eventOwner{host: h, journal: journal, photo: &photo})
+	go h.own(owner)
 	go h.accept(listener, first, accept)
 	return h, nil
 }
@@ -100,11 +109,12 @@ func StartEventHost(name string, epoch uint64, recording string, accept func(pip
 // Base es el cursor desde el que el núcleo numera sus eventos.
 func (h *EventHost) Base() Cursor { return h.base }
 
-// Publish no toca disco ni espera a nadie. photo no puede modificarse después.
+// Publish copia la foto antes de volver: el llamador puede reutilizarla. No toca
+// disco ni espera a la E/S.
 func (h *EventHost) Publish(photo *domain.Snapshot, journal *Journal) {
 	tail := journal.Tail()
 	h.cut.mu.Lock()
-	h.cut.photo = photo
+	h.cut.photo.CopyFrom(photo)
 	if h.cut.tail != tail {
 		h.cut.tail, h.cut.ring = tail, journal.Retained()
 	}
@@ -141,7 +151,7 @@ func (h *EventHost) Close() {
 	})
 }
 
-func (h *EventHost) own(owner eventOwner) {
+func (h *EventHost) own(owner *eventOwner) {
 	defer h.workers.Done()
 	defer owner.journal.Close()
 	for {
@@ -167,7 +177,7 @@ func (h *EventHost) own(owner eventOwner) {
 type eventOwner struct {
 	host     *EventHost
 	journal  *Journal
-	photo    *domain.Snapshot
+	photo    core.Photo
 	reported RecordingCause
 }
 
@@ -175,16 +185,19 @@ type eventOwner struct {
 func (o *eventOwner) absorb() bool {
 	cut := &o.host.cut
 	cut.mu.Lock()
-	photo, tail, ring := cut.photo, cut.tail, cut.ring
+	tail, ring := cut.tail, cut.ring
+	changed := cut.photo.Sequence != o.photo.Sequence || tail != o.journal.Tail()
+	if changed {
+		o.photo.CopyFrom(&cut.photo.Snapshot)
+	}
 	cut.mu.Unlock()
-	if photo.Sequence == o.photo.Sequence && tail == o.journal.Tail() {
+	if !changed {
 		return true
 	}
 	if err := o.journal.replicate(tail, ring); err != nil {
 		log.Printf("events: corte rechazado: %v", err)
 		return false
 	}
-	o.photo = photo
 	if err := o.journal.Persist(); err != nil {
 		if cause := o.journal.RecordingStatus().Cause; cause != o.reported {
 			log.Printf("events: recording degradado: %v", err)
@@ -206,7 +219,8 @@ func (o *eventOwner) answer(r *ownerRequest) {
 	if r.cursor != nil {
 		consumer = NewConsumer(*r.cursor)
 	}
-	frame, err := captureFrame(o.photo, o.journal, consumer)
+	r.photo.CopyFrom(&o.photo.Snapshot)
+	frame, err := captureFrame(&r.photo.Snapshot, o.journal, consumer)
 	r.frame <- frameReply{frame, err}
 }
 
@@ -254,11 +268,13 @@ func (h *EventHost) serve(client *pipe.Pipe) error {
 		return err
 	}
 	reply := make(chan frameReply, 1)
+	// Tras un plazo agotado no se reutiliza: se vuelve sin tocarla.
+	photo := &core.Photo{}
 	timeout := time.NewTimer(pipe.IOTimeout)
 	defer timeout.Stop()
 	for !h.stop.IsSet() {
 		select {
-		case h.requests <- ownerRequest{cursor: cursor, frame: reply}:
+		case h.requests <- ownerRequest{cursor: cursor, photo: photo, frame: reply}:
 		default:
 			return errBusy
 		}

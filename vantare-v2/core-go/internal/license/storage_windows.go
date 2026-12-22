@@ -2,6 +2,7 @@ package license
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -79,6 +80,22 @@ func exclusive(path string) (func() error, error) {
 	return func() error { return windows.CloseHandle(handle) }, nil
 }
 
+// openShared opens for reading like Rust's File::open. os.Open asks for backup
+// semantics, which lets a privileged process read past another owner's share
+// mode and would turn an I/O failure into readable data.
+func openShared(path string) (*os.File, error) {
+	name, err := privateName(path)
+	if err != nil {
+		return nil, err
+	}
+	const share = windows.FILE_SHARE_READ | windows.FILE_SHARE_WRITE | windows.FILE_SHARE_DELETE
+	handle, err := windows.CreateFile(name, windows.GENERIC_READ, share, nil, windows.OPEN_EXISTING, windows.FILE_ATTRIBUTE_NORMAL, 0)
+	if err != nil {
+		return nil, err
+	}
+	return os.NewFile(uintptr(handle), path), nil
+}
+
 // removeFile never removes a directory, unlike os.Remove.
 func removeFile(path string) error {
 	name, err := privateName(path)
@@ -97,11 +114,11 @@ func move(from, to string, flags uint32) error {
 	return nil
 }
 
-func Protect(bytes []byte, context string) ([]byte, error) {
+func protect(bytes []byte, context string) ([]byte, error) {
 	return crypt(bytes, context, false)
 }
 
-func Unprotect(bytes []byte, context string) ([]byte, error) {
+func unprotect(bytes []byte, context string) ([]byte, error) {
 	return crypt(bytes, context, true)
 }
 

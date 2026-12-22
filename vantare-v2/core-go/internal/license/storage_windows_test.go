@@ -58,7 +58,7 @@ func TestStoreRustDPAPIContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	var read bool
-	if state, err := store.Read("authority-recovery", &read); state != Value || err != nil || !read {
+	if state, err := readJSON(store, "authority-recovery", &read); state != Value || err != nil || !read {
 		t.Fatalf("reading Rust DPAPI layout: %v %v %v", state, err, read)
 	}
 	if err := store.Save("authority-recovery", false); err != nil {
@@ -81,7 +81,7 @@ func TestStoreRustDPAPIContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer reopened.Close()
-	if state, err := reopened.Read("authority-recovery", &read); state != Value || err != nil || read {
+	if state, err := readJSON(reopened, "authority-recovery", &read); state != Value || err != nil || read {
 		t.Fatalf("reopened authority: %v %v %v", state, err, read)
 	}
 }
@@ -101,7 +101,7 @@ func TestStoreDamageAndIOAreDistinct(t *testing.T) {
 		t.Fatal(err)
 	}
 	var raw json.RawMessage
-	if state, err := store.Read("binding", &raw); state != Damaged || err != nil {
+	if state, err := readJSON(store, "binding", &raw); state != Damaged || err != nil {
 		t.Fatalf("damaged DPAPI: %v %v", state, err)
 	}
 	if err := store.QuarantineDated("binding", 1700000000123); err != nil {
@@ -117,7 +117,7 @@ func TestStoreDamageAndIOAreDistinct(t *testing.T) {
 	if err := os.Mkdir(path, 0700); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.Read("binding", &raw); err != services.ErrStorage {
+	if _, err := readJSON(store, "binding", &raw); err != services.ErrStorage {
 		t.Fatalf("directory must be an I/O failure: %v", err)
 	}
 }

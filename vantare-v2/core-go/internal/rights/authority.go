@@ -85,7 +85,8 @@ type Authority struct {
 }
 
 func Restore(store *license.Store, atMillis int64) (*Authority, error) {
-	marker, err := store.Read("authority-recovery", new(bool))
+	// Any content, readable or not, keeps the recovery guard.
+	marker, err := store.ReadWith("authority-recovery", func([]byte) error { return nil })
 	if err != nil {
 		return nil, err
 	}

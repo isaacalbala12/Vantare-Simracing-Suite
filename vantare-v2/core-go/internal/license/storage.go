@@ -22,28 +22,13 @@ import (
 
 const maxBlob = 2 * 1024 * 1024
 
-type Class uint8
-
-const (
-	Durable Class = iota
-	Cache
-	SessionSecret
-)
-
-func DocumentClass(name string) (Class, error) {
+// isCache reports the documents that may be purged with their quarantines.
+func isCache(name string) bool {
 	switch name {
-	case "account":
-		return SessionSecret, nil
 	case "oauth-metadata", "account-profile", "roadmap", "report-attempt":
-		return Cache, nil
-	case "binding", "authority", "authority-recovery", "report-draft", "report-images",
-		"pilot-profile", "license-candidate", "license-transfer-pending":
-		return Durable, nil
+		return true
 	}
-	if strings.HasPrefix(name, "buy-") && len(name) == 36 {
-		return Durable, nil
-	}
-	return Durable, services.ErrStorage
+	return false
 }
 
 type Read uint8
@@ -53,31 +38,6 @@ const (
 	Missing
 	Damaged
 )
-
-func (r Read) Required() error {
-	switch r {
-	case Value:
-		return nil
-	case Missing:
-		return services.ErrNotFound
-	default:
-		return services.ErrStorage
-	}
-}
-
-func (r Read) Recover(store *Store, name string, at uint64, valid func() bool) (bool, error) {
-	class, err := DocumentClass(name)
-	if err != nil || class == Durable {
-		return false, services.ErrStorage
-	}
-	if r == Value && valid() {
-		return true, nil
-	}
-	if r == Missing {
-		return false, nil
-	}
-	return false, store.QuarantineDated(name, at)
-}
 
 // Store owns the current user's exclusive DPAPI namespace until Close.
 type Store struct {
@@ -142,7 +102,7 @@ func (s *Store) loadPath(path string) ([]byte, error) {
 	case info.Size() > maxBlob:
 		return nil, services.ErrTooLarge
 	}
-	file, err := os.Open(path)
+	file, err := openShared(path)
 	if err != nil {
 		return nil, services.ErrStorage
 	}
@@ -155,16 +115,7 @@ func (s *Store) loadPath(path string) ([]byte, error) {
 	if len(encrypted) > maxBlob {
 		return nil, services.ErrTooLarge
 	}
-	return Unprotect(encrypted, s.context)
-}
-
-func (s *Store) Read(name string, dst any) (Read, error) {
-	return s.ReadWith(name, func(data []byte) error {
-		if !utf8.Valid(data) {
-			return services.ErrCorrupt
-		}
-		return json.Unmarshal(data, dst)
-	})
+	return unprotect(encrypted, s.context)
 }
 
 // Load returns owned plaintext. The caller must clear it when finished.
@@ -238,7 +189,7 @@ func (s *Store) Save(name string, value any) error {
 	if len(data) > limit {
 		return services.ErrTooLarge
 	}
-	encrypted, err := Protect(data, s.context)
+	encrypted, err := protect(data, s.context)
 	clear(data)
 	if err != nil {
 		return err
@@ -371,22 +322,7 @@ func (s *Store) trimQuarantines(name, newest string) error {
 	return result
 }
 
-func (s *Store) QuarantineIfPresent(name string, at uint64) (bool, error) {
-	path, err := s.path(name)
-	if err != nil {
-		return false, err
-	}
-	info, err := os.Lstat(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return false, nil
-	}
-	if err != nil || !info.Mode().IsRegular() {
-		return false, services.ErrStorage
-	}
-	_, err = s.moveToQuarantine(name, at)
-	return err == nil, err
-}
-
+// retire deletes the active and quarantined copies, after revoke accepts each one.
 func (s *Store) retire(name string, revoke func([]byte) error) error {
 	current, err := s.path(name)
 	if err != nil {
@@ -438,13 +374,8 @@ func (s *Store) RetireSession(revoke func([]byte) error) error {
 	return s.retire("account", revoke)
 }
 
-func (s *Store) DiscardRetiredSession() error {
-	return s.retire("account", nil)
-}
-
 func (s *Store) RetireCache(name string) error {
-	class, err := DocumentClass(name)
-	if err != nil || class != Cache {
+	if !isCache(name) {
 		return services.ErrStorage
 	}
 	return s.retire(name, nil)

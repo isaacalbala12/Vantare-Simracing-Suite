@@ -223,7 +223,7 @@ func TestRollbackAndDamagedAuthorityRequireOnlineRecovery(t *testing.T) {
 				t.Fatalf("authenticated fresh grant cannot recover: %v", err)
 			}
 			var b binding
-			if read, err := o.store.Read("binding", &b); read != license.Value || err != nil {
+			if read, err := o.store.ReadWith("binding", func(data []byte) error { return json.Unmarshal(data, &b) }); read != license.Value || err != nil {
 				t.Fatalf("recovered protected binding: %v %v", read, err)
 			}
 			var serialized license.CredentialV1

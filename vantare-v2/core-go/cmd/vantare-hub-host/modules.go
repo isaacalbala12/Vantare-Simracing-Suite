@@ -7,8 +7,6 @@ import (
 	"os"
 	"path/filepath"
 
-	"golang.org/x/sys/windows"
-
 	"vantare/core/internal/hubhost"
 	"vantare/core/internal/hubhost/account"
 	"vantare/core/internal/hubhost/analysis"
@@ -39,19 +37,8 @@ import (
 	"vantare/core/internal/ipc"
 	"vantare/core/internal/license"
 	"vantare/core/internal/services"
+	"vantare/core/internal/services/browser"
 )
-
-func openBrowser(url string) error {
-	verb, err := windows.UTF16PtrFromString("open")
-	if err != nil {
-		return err
-	}
-	target, err := windows.UTF16PtrFromString(url)
-	if err != nil {
-		return err
-	}
-	return windows.ShellExecute(0, verb, target, nil, nil, windows.SW_SHOWNORMAL)
-}
 
 // assemble monta el enlace con el núcleo y los módulos, en orden alfabético.
 // Para añadir un módulo: una línea en la lista.
@@ -80,7 +67,7 @@ func assemble(args hubhost.Args, directory, channel string, confirm hubhost.Conf
 	}
 	editor := studio.New(files, env.Layout)
 	modules := []module.Module{
-		account.New(account.Options{Browser: openBrowser, IdentityChanging: profile.Forget}),
+		account.New(account.Options{Browser: browser.Open, IdentityChanging: profile.Forget}),
 		analysis.New(env.Recordings),
 		// Sin lanzador residente comprobado no se pueden armar lanzamientos.
 		calendar.New(calendar.Options{Base: env.DataDir, Layout: env.Layout, NotificationsEnabled: config.NotificationsEnabled}),

@@ -135,8 +135,12 @@ pub(super) fn desenrollar(programa: Programa, curva: &Curva, segundos: f64) -> R
     let entrada = desplazar(primero, inicio_repeticion - primero.desde)?;
     let mut cubicos = programa.cubicos;
     let mut desplazamiento = fin_repeticion;
-    // Tope de tramos: nunca más de 4096 segmentos por animación.
-    while desplazamiento < fin_repeticion + segundos && cubicos.len() < 4096 {
+    let tramos_ciclo = 1 + ciclo.iter().filter(|(d, _)| *d > inicio_repeticion).count();
+    // Tope de tramos: no empezar un ciclo si no cabe completo.
+    while desplazamiento < fin_repeticion + segundos
+        && cubicos.len() + tramos_ciclo <= 4096
+        && desplazamiento + duracion > desplazamiento
+    {
         cubicos.push((desplazamiento, entrada));
         for (desde, coef) in ciclo.iter().filter(|(d, _)| *d > inicio_repeticion) {
             cubicos.push((desplazamiento + desde - inicio_repeticion, *coef));

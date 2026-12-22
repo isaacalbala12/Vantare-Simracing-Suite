@@ -138,6 +138,9 @@ pub struct Tramo {
     pub d: f32,
 }
 
+/// Tiempo pedido para repetir un ciclo después de su primera ejecución.
+pub(crate) const REPETICION_ADICIONAL: f64 = 1.0;
+
 /// Curva completa: tramos ordenados (el primero con `desde == 0`), valor final
 /// y repetición opcional.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -145,16 +148,14 @@ pub struct Curva {
     pub inicio: Instante,
     pub tramos: Vec<Tramo>,
     /// Instante relativo (segundos) en que termina y se queda en `final_`.
-    /// Sin repetición es el final de la animación. Con repetición debe ser
-    /// `>= desde + duracion` y no se alcanza nunca.
+    /// Con repetición, debe ser `>= desde + duracion`. La plataforma usa
+    /// el final del último ciclo completo como fin efectivo.
     pub fin: f64,
     pub final_: f32,
     /// `Some((desde, duracion))`: a partir del instante relativo `desde`, el
-    /// tramo de tiempo `[desde, desde + duracion)` se repite para siempre:
-    /// `t' = desde + (t - desde) mod duracion` para todo `t >= desde`.
-    /// Lo anterior a `desde` (p. ej. una entrada suave al bucle) se recorre una vez.
-    /// En `DirectComposition` equivale a `AddRepeat(desde + duracion, duracion)`
-    /// (repite el intervalo que precede a `beginOffset`).
+    /// tramo de tiempo `[desde, desde + duracion)` describe un ciclo.
+    /// Lo anterior a `desde` se recorre una vez. Se ejecuta un número
+    /// finito de ciclos y se vuelve al valor del comienzo del ciclo.
     pub repetir: Option<(f64, f64)>,
 }
 

@@ -6,7 +6,7 @@
 //! ```text
 //! estres --caso a|b|c|d [--warp] [--sin-infinitas <s>] [--durante <s>] [--salida <dir>]
 //! ```
-//! - A: un pulso infinito (`AddRepeat` + `SetAbsoluteBeginTime`) durante `--durante`.
+//! - A: un pulso finito con inicio absoluto durante `--durante`.
 //! - B: ráfaga de 500 lotes con 20 animaciones nuevas cada uno, cada uno con su Commit.
 //! - C: 300 capturas D2D → WIC a `--salida`.
 //! - D: el relativo real con 50 recargas del sistema de diseño (fundido entre árboles).

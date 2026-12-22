@@ -145,9 +145,36 @@ pub struct TrabajoLote {
 pub struct Opciones {
     /// Dispositivo D3D11 por software (WARP) en lugar de la GPU.
     pub warp: bool,
-    /// Sin animaciones infinitas: cada repetición se desenrolla durante estos
-    /// segundos y la animación termina en su valor de reposo.
+    /// Segundos adicionales de repetición. Por defecto, un segundo.
+    /// Todas las animaciones terminan en su valor de reposo.
     pub repeticion_finita: Option<f64>,
+}
+
+impl Opciones {
+    fn programar(self, curva: &Curva, frecuencia: i64) -> Resultado<tiempo::Programa> {
+        let programa = tiempo::programar(curva, frecuencia)?;
+        tiempo::desenrollar(
+            programa,
+            curva,
+            self.repeticion_finita.unwrap_or(crate::escena::capas::REPETICION_ADICIONAL),
+        )
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn nunca_programa_una_repeticion_infinita() {
+    use crate::escena::capas::Tramo;
+    let curva = Curva {
+        inicio: Instante(0.0),
+        tramos: vec![Tramo { desde: 0.0, a: 0.2, b: 0.0, c: 0.0, d: 0.0 }],
+        repetir: Some((0.0, 0.5)),
+        fin: 0.5,
+        final_: 0.0,
+    };
+    let programa = Opciones::default().programar(&curva, 10_000_000).unwrap();
+    assert!(programa.repetir.is_none());
+    assert_eq!(programa.fin, Some((1.5, 0.2)));
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -404,7 +431,7 @@ impl Plataforma {
         let ahora = self.ahora()?;
         for c in self.capas.values_mut() {
             c.curvas.retain(|p, curva| {
-                let viva = curva.repetir.is_some() || ahora.0 < curva.inicio.0 + curva.fin;
+                let viva = ahora.0 < curva.inicio.0 + curva.fin;
                 if !viva {
                     c.valores.insert(*p, curva.final_);
                 }
@@ -759,10 +786,19 @@ impl Plataforma {
     fn animar(&mut self, id: CapaId, p: Propiedad, curva: &Curva) -> Resultado<()> {
         // SAFETY: estadísticas del dispositivo vivo, frecuencia QPC del mismo reloj.
         let frecuencia = unsafe { self.dispositivo.GetFrameStatistics()? }.timeFrequency;
-        let mut programa = tiempo::programar(curva, frecuencia)?;
-        if let Some(segundos) = self.opciones.repeticion_finita {
-            programa = tiempo::desenrollar(programa, curva, segundos)?;
-        }
+        let programa = self.opciones.programar(curva, frecuencia)?;
+        let (fin, final_) = programa.fin.ok_or(Error::CurvaInvalida)?;
+        let efectiva = Curva {
+            inicio: curva.inicio,
+            tramos: programa
+                .cubicos
+                .iter()
+                .map(|&(desde, [a, b, c, d])| crate::escena::capas::Tramo { desde, a, b, c, d })
+                .collect(),
+            fin,
+            final_,
+            repetir: None,
+        };
         // SAFETY: las interfaces son del mismo dispositivo; el programa ya está validado.
         unsafe {
             let animacion = self.dispositivo.CreateAnimation()?;
@@ -770,15 +806,10 @@ impl Plataforma {
             for (offset, [a, b, c, d]) in programa.cubicos {
                 animacion.AddCubic(offset, a, b, c, d)?;
             }
-            if let Some((desde, duracion)) = programa.repetir {
-                animacion.AddRepeat(desde, duracion)?;
-            }
-            if let Some((fin, valor)) = programa.fin {
-                animacion.End(fin, valor)?;
-            }
+            animacion.End(fin, final_)?;
             self.animaciones_programadas += 1;
             let c = self.capas.get_mut(&id).ok_or(Error::Capa(id))?;
-            c.curvas.insert(p, curva.clone());
+            c.curvas.insert(p, efectiva);
             match p {
                 Propiedad::X => c.visual.SetOffsetX(&animacion)?,
                 Propiedad::Y => c.visual.SetOffsetY(&animacion)?,

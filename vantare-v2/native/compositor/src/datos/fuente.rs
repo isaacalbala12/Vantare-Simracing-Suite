@@ -79,6 +79,11 @@ impl Canal {
         Ok(Self { suscriptor })
     }
 
+    /// Cambia lo que se pide al núcleo (las señales de la disposición).
+    pub fn pedir(&mut self, demanda: Demand) -> Result<(), String> {
+        self.suscriptor.set_demand(demanda).map_err(|e| e.to_string())
+    }
+
     /// Espera hasta `espera` la siguiente foto; `None` si no llega ninguna.
     pub fn siguiente(&mut self, espera: Duration) -> Option<Arc<Snapshot>> {
         self.suscriptor.next(espera)

@@ -160,3 +160,39 @@ fn argumentos_del_supervisor() {
         assert!(leer(malo).is_err(), "{malo:?}");
     }
 }
+
+/// La receta incluida valida, y la escena la maqueta con `DirectWrite` (sin
+/// dispositivo gráfico ni ventana) en todos los estados.
+#[cfg(windows)]
+#[test]
+fn la_receta_incluida_maqueta_todos_los_estados() {
+    use crate::escena::Escena;
+    use crate::escena::capas::{Dibujo, Instante, Operacion};
+
+    let carpeta = std::env::temp_dir().join("vantare-relativo-prueba-fuentes");
+    super::recursos::volcar_fuentes(&carpeta).expect("fuentes");
+    let texto = crate::plataforma::Texto::nuevo(&carpeta).expect("DirectWrite");
+    let mut escena = Escena::nueva(super::recursos::receta().expect("receta").receta);
+    let ajustes = disposicion::ajustes(&Layout::default());
+    let mut modelos: Vec<Value> = demo().iter().map(|f| modelo(f, &ajustes)).collect();
+    modelos.push(super::modelo::modelo_de_texto("Sin acceso", &ajustes));
+    let mut pintado = String::new();
+    for (i, m) in modelos.iter().enumerate() {
+        let lote = escena
+            .actualizar(m, Instante(i as f64), &texto)
+            .expect("maquetación");
+        for operacion in &lote.operaciones {
+            if let Operacion::Pintar { dibujos, .. } = operacion {
+                for d in dibujos {
+                    if let Dibujo::Texto { .. } = d {
+                        pintado += &format!("{d:?}");
+                    }
+                }
+            }
+        }
+    }
+    for esperado in ["Lotterer", "EN BOXES", "Esperando al simulador", "Sin acceso"] {
+        assert!(pintado.contains(esperado), "falta {esperado}");
+    }
+    assert!(texto.tomar_error_medicion().is_none());
+}

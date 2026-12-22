@@ -4,5 +4,6 @@ pub mod disposicion;
 pub mod fuente;
 pub mod modelo;
 pub mod opciones;
+pub mod recursos;
 #[cfg(test)]
 mod pruebas;

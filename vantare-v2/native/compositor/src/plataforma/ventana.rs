@@ -12,7 +12,7 @@ use windows::{
             WindowsAndMessaging::{
                 CreateWindowExW, DefWindowProcW, DestroyWindow, HWND_TOPMOST, LWA_ALPHA,
                 PostQuitMessage, RegisterClassW, SWP_NOACTIVATE, SWP_SHOWWINDOW,
-                SetLayeredWindowAttributes, SetWindowPos, WM_CLOSE, WM_DPICHANGED,
+                SetLayeredWindowAttributes, SetWindowPos, WM_CLOSE, WM_DISPLAYCHANGE, WM_DPICHANGED,
                 WM_MOUSEACTIVATE, WM_NCHITTEST, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
                 WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
                 WS_POPUP,
@@ -21,6 +21,14 @@ use windows::{
     },
     core::w,
 };
+
+thread_local! {
+    static PANTALLAS_CAMBIADAS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+pub(super) fn tomar_cambio_pantallas() -> bool {
+    PANTALLAS_CAMBIADAS.with(|cambio| cambio.replace(false))
+}
 
 pub(super) fn ancho(texto: &OsStr) -> Vec<u16> {
     texto.encode_wide().chain(Some(0)).collect()
@@ -137,7 +145,12 @@ unsafe extern "system" fn procedimiento(
     match mensaje {
         WM_NCHITTEST => LRESULT(-1), // HTTRANSPARENT; layered + transparent cruza también procesos.
         WM_MOUSEACTIVATE => LRESULT(3), // MA_NOACTIVATE.
+        WM_DISPLAYCHANGE => {
+            PANTALLAS_CAMBIADAS.with(|cambio| cambio.set(true));
+            LRESULT(0)
+        }
         WM_DPICHANGED => {
+            PANTALLAS_CAMBIADAS.with(|cambio| cambio.set(true));
             // SAFETY: Win32 garantiza un RECT válido durante WM_DPICHANGED.
             let rect = unsafe { *(lparam.0 as *const windows::Win32::Foundation::RECT) };
             // SAFETY: HWND receptor y rect sugerido válidos durante el mensaje.
@@ -164,4 +177,14 @@ unsafe extern "system" fn procedimiento(
         }
         _ => unsafe { DefWindowProcW(hwnd, mensaje, wparam, lparam) },
     }
+}
+
+#[cfg(test)]
+#[test]
+fn un_cambio_de_pantallas_enviado_a_la_ventana_queda_anotado_una_vez() {
+    // Llamada directa al procedimiento: no crea ninguna ventana.
+    // SAFETY: WM_DISPLAYCHANGE no usa el HWND ni los parámetros.
+    unsafe { procedimiento(HWND::default(), WM_DISPLAYCHANGE, WPARAM(0), LPARAM(0)) };
+    assert!(tomar_cambio_pantallas());
+    assert!(!tomar_cambio_pantallas());
 }

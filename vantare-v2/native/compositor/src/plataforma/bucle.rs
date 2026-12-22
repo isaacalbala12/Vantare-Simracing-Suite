@@ -17,7 +17,7 @@ use windows::{
         },
         UI::WindowsAndMessaging::{
             DispatchMessageW, MSG, MWMO_INPUTAVAILABLE, MsgWaitForMultipleObjectsEx, PM_REMOVE,
-            PeekMessageW, QS_ALLINPUT, TranslateMessage, WM_DPICHANGED, WM_QUIT,
+            PeekMessageW, QS_ALLINPUT, TranslateMessage, WM_QUIT,
         },
     },
     core::{PCWSTR, s},
@@ -191,6 +191,9 @@ impl Bucle {
         transiciones_pintadas: bool,
         limite: Option<Instante>,
     ) -> Resultado<Suceso> {
+        if super::ventana::tomar_cambio_pantallas() {
+            return Ok(Suceso::PantallasCambiadas);
+        }
         let handles: Vec<_> = std::iter::once(self.evento.0.0)
             .chain(self.vigilancias.iter().map(|v| v.handle))
             .collect();
@@ -227,17 +230,15 @@ impl Bucle {
                     return Ok(suceso);
                 }
                 let mut mensaje = MSG::default();
-                let mut cambio_dpi = false;
                 while PeekMessageW(&raw mut mensaje, None, 0, 0, PM_REMOVE).as_bool() {
                     if mensaje.message == WM_QUIT {
                         return Ok(Suceso::Cerrar);
                     }
                     // FALSE significa que el mensaje no generó WM_CHAR; no es un error.
                     let _traducido = TranslateMessage(&raw const mensaje);
-                    cambio_dpi |= mensaje.message == WM_DPICHANGED;
                     DispatchMessageW(&raw const mensaje);
                 }
-                if cambio_dpi {
+                if super::ventana::tomar_cambio_pantallas() {
                     return Ok(Suceso::PantallasCambiadas);
                 }
                 // Un despertar de mensajes puede adelantarse a un handle señalado.

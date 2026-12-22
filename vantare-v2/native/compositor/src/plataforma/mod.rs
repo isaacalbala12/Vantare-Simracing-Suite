@@ -10,6 +10,7 @@ mod medicion;
 mod ordenar;
 pub use ordenar::MotivoOrden;
 mod pintar;
+mod recuperar;
 pub use bucle::{Avisador, Bucle, Suceso};
 pub use medicion::{Distribucion, Medicion};
 mod texto;
@@ -47,7 +48,7 @@ use windows::{
         },
         System::{
             Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize},
-            Performance::QueryPerformanceCounter,
+            Performance::{QueryPerformanceCounter, QueryPerformanceFrequency},
         },
     },
     core::Interface,
@@ -324,13 +325,10 @@ impl Plataforma {
             CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
         }
         let com = Com;
-        let dxgi = crear_dxgi(opciones.warp)?;
-        // SAFETY: dispositivo DXGI vivo en el mismo hilo COM.
-        let (d2d, dispositivo) = unsafe {
-            let d2d = D2D1CreateDevice(&dxgi, None)?;
-            let dispositivo = DCompositionCreateDevice3(&d2d)?;
-            (d2d, dispositivo)
-        };
+        let (d2d, dispositivo) = crear_dispositivos(opciones.warp).map_err(|e| {
+            eprintln!("No se pudo iniciar la gráfica (Direct3D 11 / DirectComposition)");
+            e
+        })?;
         let mut plataforma = Self {
             capas: BTreeMap::new(),
             salidas: BTreeMap::new(),
@@ -400,14 +398,14 @@ impl Plataforma {
         Ok(())
     }
     pub fn ahora(&self) -> Resultado<Instante> {
-        // SAFETY: dispositivo COM vivo en este mismo hilo.
-        let estadisticas = unsafe { self.dispositivo.GetFrameStatistics()? };
         let mut contador = 0;
-        // SAFETY: contador es una variable de salida local válida.
+        let mut frecuencia = 0;
+        // SAFETY: QPC es independiente del estado del dispositivo.
         unsafe {
             QueryPerformanceCounter(&raw mut contador)?;
+            QueryPerformanceFrequency(&raw mut frecuencia)?;
         }
-        Ok(Instante(tiempo_qpc(contador, estadisticas.timeFrequency)?))
+        Ok(Instante(tiempo_qpc(contador, frecuencia)?))
     }
     pub fn proximo_fotograma(&self) -> Resultado<Instante> {
         // SAFETY: dispositivo COM vivo en este mismo hilo.
@@ -440,7 +438,9 @@ impl Plataforma {
         self.validar_lote(lote)?;
         let comienzo = Instant::now();
         let antes = self.diagnostico();
-        let resultado = aplicar_si_hay_trabajo(lote, || self.aplicar_preparado(lote));
+        let resultado = aplicar_si_hay_trabajo(lote, || {
+            self.ejecutar_recuperable(|p| p.aplicar_preparado(lote))
+        });
         if self.midiendo {
             let duracion_ms = comienzo.elapsed().as_secs_f64() * 1000.0;
             self.trabajos_ms.push(duracion_ms);
@@ -473,6 +473,7 @@ impl Plataforma {
         resultado
     }
     fn aplicar_preparado(&mut self, lote: &Lote) -> Resultado<()> {
+        self.comprobar_dispositivo()?;
         let ahora = self.ahora()?;
         for c in self.capas.values_mut() {
             c.curvas.retain(|p, curva| {
@@ -483,7 +484,7 @@ impl Plataforma {
                 viva
             });
         }
-        self.actualizar_dpi()?;
+        self.sincronizar_dpi()?;
         for op in &lote.operaciones {
             self.operacion(op)?;
         }
@@ -909,7 +910,16 @@ impl Plataforma {
     }
 }
 
-// Conversión explícita de coordenadas después de comprobar el rango de ventanas Win32.
+fn crear_dispositivos(warp: bool) -> Resultado<(ID2D1Device, IDCompositionDesktopDevice)> {
+    let dxgi = crear_dxgi(warp)?;
+    // SAFETY: dispositivos vivos en el mismo hilo COM.
+    unsafe {
+        let d2d = D2D1CreateDevice(&dxgi, None)?;
+        let dispositivo = DCompositionCreateDevice3(&d2d)?;
+        Ok((d2d, dispositivo))
+    }
+}
+
 fn crear_dxgi(warp: bool) -> Resultado<IDXGIDevice> {
     let mut d3d = None;
     // SAFETY: el puntero de salida vive durante D3D11CreateDevice.
@@ -935,6 +945,7 @@ fn crear_dxgi(warp: bool) -> Resultado<IDXGIDevice> {
         .cast()?)
 }
 
+// Conversión explícita de coordenadas después de comprobar el rango de ventanas Win32.
 fn entero(valor: f32) -> Resultado<i32> {
     if !valor.is_finite() || !(-1_000_000.0..=1_000_000.0).contains(&valor) {
         return Err(Error::Entrada("Coordenada fuera de rango Win32"));

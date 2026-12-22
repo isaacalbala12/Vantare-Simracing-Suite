@@ -125,10 +125,10 @@ func TestFrozenOracleAndCompleteCorpus(t *testing.T) {
 		if err := c.Step(replay, 0); err != nil {
 			t.Fatal(err)
 		}
-		if c.Snapshot().Sequence != 1 {
+		if latestPhoto(c).Sequence != 1 {
 			t.Fatalf("fixture %s sin observación", entry.File)
 		}
-		compare(entry, c.Snapshot())
+		compare(entry, latestPhoto(c))
 		c.Close()
 		replay.Close()
 	}
@@ -184,7 +184,7 @@ func TestFrozenOracleAndCompleteCorpus(t *testing.T) {
 		if err := c.Observe(&o); err != nil {
 			t.Fatal(err)
 		}
-		snapshot := c.Snapshot()
+		snapshot := latestPhoto(c)
 		if snapshot.Sequence != uint64(index+1) {
 			t.Fatalf("evento %d: secuencia %d", index, snapshot.Sequence)
 		}
@@ -303,4 +303,11 @@ func compareValue(t *testing.T, path string, want, got any, allowed map[string]d
 		return
 	}
 	t.Errorf("%s: %v, esperado %v", path, got, want)
+}
+
+// latest es la copia propia de la última foto publicada.
+func latestPhoto(c *core.Core) *domain.Snapshot {
+	photo := &core.Photo{}
+	c.Latest(photo)
+	return &photo.Snapshot
 }

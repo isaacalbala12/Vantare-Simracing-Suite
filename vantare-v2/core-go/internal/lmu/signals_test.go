@@ -132,7 +132,7 @@ func TestGarageIsExplicitNotPitState(t *testing.T) {
 			if err := c.Observe(&second); err != nil {
 				t.Fatal(err)
 			}
-			situation := c.Snapshot().State.DrivingSituation
+			situation := latestPhoto(c).State.DrivingSituation
 			if garage != 2 {
 				same(t, "núcleo", situation, want)
 			}
@@ -314,7 +314,7 @@ func TestTelemetrySignalsFollowTheirClockAndRecover(t *testing.T) {
 			if err := published.Observe(&o); err != nil {
 				t.Fatal(err)
 			}
-			snapshot := published.Snapshot()
+			snapshot := latestPhoto(published)
 			same(t, "núcleo acelerador", snapshot.State.Player.Telemetry.Throttle, expect(was.Throttle))
 			same(t, "núcleo litros", snapshot.State.Player.Fuel.LevelL, expect(initial.Fuel.LevelL))
 			same(t, "núcleo motor", snapshot.State.Capabilities.Powertrain, capability)
@@ -492,4 +492,10 @@ func TestNativeEstimateAndCumulativeSectorTwo(t *testing.T) {
 		put64(b, scoringBase+472, estimate)
 		unavailable(t, "estimación", once(t, b).Cars[0].EstimatedLapS)
 	}
+}
+
+func latest(c *core.Core) *domain.Snapshot {
+	var photo core.Photo
+	c.Latest(&photo)
+	return &photo.Snapshot
 }

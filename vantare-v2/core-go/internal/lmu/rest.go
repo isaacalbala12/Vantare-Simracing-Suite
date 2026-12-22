@@ -7,9 +7,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"vantare/core/internal/domain"
+	"vantare/core/internal/jsonx"
 )
 
 const (
@@ -89,10 +89,11 @@ func decodeDocument(body []byte, out any) error {
 		return errTooLarge
 	case !hasBody(body):
 		return errEmpty
-	case !utf8.Valid(body):
+	}
+	// El documento entero, también lo que se ignora, con las reglas de serde_json.
+	if jsonx.Validate(body) != nil {
 		return errMalformed
 	}
-	// Validate the full document, including the numeric range of ignored fields.
 	if err := json.Unmarshal(body, out); err != nil {
 		return errMalformed
 	}

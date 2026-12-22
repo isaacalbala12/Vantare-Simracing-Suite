@@ -52,6 +52,19 @@ type F32 float32
 func (f F64) MarshalJSON() ([]byte, error) { return AppendFloat(nil, float64(f), 64), nil }
 func (f F32) MarshalJSON() ([]byte, error) { return AppendFloat(nil, float64(f), 32), nil }
 
+// UnmarshalJSON lee como f32 de serde: lo que no cabe es infinito, no un error.
+func (f *F32) UnmarshalJSON(data []byte) error {
+	if string(data) == "null" {
+		return nil
+	}
+	var v float64
+	err := json.Unmarshal(data, &v)
+	if err == nil {
+		*f = F32(v)
+	}
+	return err
+}
+
 // AppendFloat añade f como lo escribe serde_json.
 func AppendFloat(dst []byte, f float64, bits int) []byte {
 	if math.IsNaN(f) || math.IsInf(f, 0) {

@@ -8,32 +8,41 @@ import (
 	"vantare/core/internal/jsonx"
 )
 
-// fill pone cada Quality en Reliable y cada Capability en Fresh, con una
+// fill deja cada Quality en Reliable y cada Capability en Fresh, con una
 // entrada en cada lista y puntero.
-func fill(v reflect.Value) {
+func fill(v reflect.Value) { walk(v, QualityReliable, CapabilityFresh) }
+
+// walk pone ese nivel en todo el estado, creando lo que falte.
+func walk(v reflect.Value, level QualityLevel, capability Capability) {
 	if v.Type() == reflect.TypeFor[Capability]() {
-		v.Set(reflect.ValueOf(CapabilityFresh))
+		v.Set(reflect.ValueOf(capability))
 		return
 	}
 	switch v.Kind() {
 	case reflect.Struct:
 		if l := v.FieldByName("Level"); l.IsValid() {
-			l.Set(reflect.ValueOf(QualityReliable))
+			l.Set(reflect.ValueOf(level))
 			return
 		}
 		for i := range v.NumField() {
-			fill(v.Field(i))
+			walk(v.Field(i), level, capability)
 		}
 	case reflect.Slice:
-		v.Set(reflect.MakeSlice(v.Type(), 1, 1))
-		fill(v.Index(0))
+		if v.Len() == 0 {
+			v.Set(reflect.MakeSlice(v.Type(), 1, 1))
+		}
+		for i := range v.Len() {
+			walk(v.Index(i), level, capability)
+		}
 	case reflect.Array:
 		for i := range v.Len() {
-			fill(v.Index(i))
+			walk(v.Index(i), level, capability)
 		}
 	case reflect.Pointer:
-		v.Set(reflect.New(v.Type().Elem()))
-		fill(v.Elem())
+		if v.IsNil() {
+			v.Set(reflect.New(v.Type().Elem()))
+		}
+		walk(v.Elem(), level, capability)
 	}
 }
 

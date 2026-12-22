@@ -113,9 +113,15 @@ func (w WidgetSettings) MarshalJSON() ([]byte, error) {
 }
 
 func (w *WidgetSettings) UnmarshalJSON(data []byte) error {
-	var tag map[string]json.RawMessage
-	if err := json.Unmarshal(data, &tag); err != nil {
+	if err := jsonx.Validate(data); err != nil {
 		return err
+	}
+	tag, repeated, err := objectFields(data)
+	if err != nil {
+		return err
+	}
+	if repeated["kind"] {
+		return errors.New("campo repetido: kind")
 	}
 	var name string
 	if err := json.Unmarshal(tag["kind"], &name); err != nil {

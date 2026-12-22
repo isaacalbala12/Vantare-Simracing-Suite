@@ -59,6 +59,7 @@ func (DeltaSettings) Kind() WidgetKind                   { return WidgetKindDelt
 func (s DeltaSettings) normalized() SettingsValue        { return s.Normalized() }
 
 func (s DeltaSettings) Normalized() DeltaSettings {
+	s = deepCopy(s)
 	if s.ContentVersion == 0 && s.DesignSystem == LookEficiencia {
 		s.Reference = DeltaReferenceBest
 	}
@@ -136,6 +137,7 @@ func (FuelStrategySettings) Kind() WidgetKind                   { return WidgetK
 func (s FuelStrategySettings) normalized() SettingsValue        { return s.Normalized() }
 
 func (s FuelStrategySettings) Normalized() FuelStrategySettings {
+	s = deepCopy(s)
 	if s.ContentVersion == 0 && s.DesignSystem == LookVantare {
 		s.HistoryRows, s.ShowProjection, s.Source = 4, true, "fuel"
 	} else {
@@ -177,10 +179,16 @@ func (PedalsSettings) Kind() WidgetKind                   { return WidgetKindPed
 func (s PedalsSettings) normalized() SettingsValue        { return s.Normalized() }
 
 func (s PedalsSettings) Normalized() PedalsSettings {
+	s = deepCopy(s)
 	if g := float64(s.Gap); math.IsNaN(g) || math.IsInf(g, 0) {
 		s.Gap = jsonx.F32(PedalsDefaultGap)
 	} else {
-		s.Gap = min(max(s.Gap, jsonx.F32(PedalsGapMin)), jsonx.F32(PedalsGapMax))
+		// Como f32::clamp: -0.0 no es menor que 0 y se conserva.
+		if s.Gap < jsonx.F32(PedalsGapMin) {
+			s.Gap = jsonx.F32(PedalsGapMin)
+		} else if s.Gap > jsonx.F32(PedalsGapMax) {
+			s.Gap = jsonx.F32(PedalsGapMax)
+		}
 	}
 	return s
 }
@@ -192,6 +200,9 @@ var PedalsWheels = []string{
 	"glickenhaus-scg007", "isotta-fraschini-tipo6", "lamborghini-sc63", "peugeot-9x8",
 	"peugeot-9x8-2024", "porsche-963", "toyota-gr010", "toyota-tr010", "vanwall-vandervell-680",
 	"aston-martin-vantage-gt3", "bmw-m4-gt3", "corvette-z06-gt3", "ferrari-296-gt3",
+	"ford-mustang-gt3", "lamborghini-huracan-gt3", "lexus-rc-f-gt3", "mclaren-720s-gt3",
+	"mercedes-amg-gt3", "porsche-911-gt3-r", "oreca-07", "adess-ad25", "duqueine-d09",
+	"ginetta-g61-lt-p3-evo", "ligier-js-p325",
 }
 
 type PedalsTelemetrySettings struct {
@@ -261,6 +272,7 @@ func (SessionAlertsSettings) Kind() WidgetKind                   { return Widget
 func (s SessionAlertsSettings) normalized() SettingsValue        { return s.Normalized() }
 
 func (s SessionAlertsSettings) Normalized() SessionAlertsSettings {
+	s = deepCopy(s)
 	t := Uint8List{}
 	for _, n := range s.Thresholds {
 		if n >= 1 && n <= 60 {
@@ -269,7 +281,8 @@ func (s SessionAlertsSettings) Normalized() SessionAlertsSettings {
 	}
 	slices.SortFunc(t, func(a, b uint8) int { return cmp.Compare(b, a) })
 	t = slices.Compact(t)
-	s.Thresholds = t[:min(len(t), 5)]
+	n := min(len(t), 5)
+	s.Thresholds = t[:n:n]
 	s.DurationSeconds = min(max(s.DurationSeconds, 4), 15)
 	s.Volume = min(s.Volume, 100)
 	s.MiniLimit = min(max(s.MiniLimit, 1), 3)

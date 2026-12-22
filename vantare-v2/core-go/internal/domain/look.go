@@ -1,6 +1,10 @@
 package domain
 
-import "encoding/json"
+import (
+	"encoding/json"
+
+	"vantare/core/internal/jsonx"
+)
 
 // Look, Tone y Accent son identificadores de diseño. Un nombre desconocido se
 // lee como el valor principal.
@@ -40,6 +44,9 @@ func oneOf[T ~string](data []byte, dst *T, fallback T, others ...T) error {
 	var s string
 	if string(data) == "null" {
 		return errNull
+	}
+	if err := jsonx.Validate(data); err != nil {
+		return err
 	}
 	if err := json.Unmarshal(data, &s); err != nil {
 		return err

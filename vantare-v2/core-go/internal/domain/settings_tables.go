@@ -118,6 +118,7 @@ func (StandingsSettings) Kind() WidgetKind                   { return WidgetKind
 func (s StandingsSettings) normalized() SettingsValue        { return s.Normalized() }
 
 func (s StandingsSettings) Normalized() StandingsSettings {
+	s = deepCopy(s)
 	s.RowCount = min(max(s.RowCount, StandingsRowsMin), StandingsRowsMax)
 	if s.ClassScope != StandingsScopeAllClasses {
 		s.ClassScope = StandingsScopePlayerClass
@@ -217,6 +218,7 @@ func (RelativeSettings) Kind() WidgetKind                   { return WidgetKindR
 func (s RelativeSettings) normalized() SettingsValue        { return s.Normalized() }
 
 func (s RelativeSettings) Normalized() RelativeSettings {
+	s = deepCopy(s)
 	s.RangeAhead = min(s.RangeAhead, RelativeRangeMax)
 	s.RangeBehind = min(s.RangeBehind, RelativeRangeMax)
 	s.IncludePlayer = true
@@ -228,7 +230,8 @@ func (s RelativeSettings) Normalized() RelativeSettings {
 	if s.RowHeightMode != "fill" {
 		s.RowHeightMode = "compact"
 	}
-	s.FooterSlots = s.FooterSlots[:min(len(s.FooterSlots), FooterItemsMax)]
+	n := min(len(s.FooterSlots), FooterItemsMax)
+	s.FooterSlots = s.FooterSlots[:n:n]
 	if s.FooterSlots == nil {
 		s.FooterSlots = []string{}
 	}

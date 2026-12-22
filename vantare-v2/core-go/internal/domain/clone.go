@@ -1,6 +1,9 @@
 package domain
 
-import "slices"
+import (
+	"reflect"
+	"slices"
+)
 
 // Clone copia en profundidad: la copia se puede modificar sin tocar el original
 // (equivale a State::clone de Rust).
@@ -29,4 +32,37 @@ func (s *Snapshot) Clone() Snapshot {
 	out := *s
 	out.State = s.State.Clone()
 	return out
+}
+
+// deepCopy es el Clone de Rust para los ajustes: ni punteros ni listas
+// compartidos con el original.
+func deepCopy[T any](v T) T {
+	out := v
+	unshare(reflect.ValueOf(&out).Elem())
+	return out
+}
+
+func unshare(v reflect.Value) {
+	switch v.Kind() {
+	case reflect.Pointer:
+		if !v.IsNil() {
+			p := reflect.New(v.Type().Elem())
+			p.Elem().Set(v.Elem())
+			v.Set(p)
+			unshare(p.Elem())
+		}
+	case reflect.Slice:
+		if !v.IsNil() {
+			s := reflect.MakeSlice(v.Type(), v.Len(), v.Len())
+			reflect.Copy(s, v)
+			v.Set(s)
+			for i := range s.Len() {
+				unshare(s.Index(i))
+			}
+		}
+	case reflect.Struct:
+		for i := range v.NumField() {
+			unshare(v.Field(i))
+		}
+	}
 }

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -66,7 +67,11 @@ func openSource() (*runningSource, error) {
 	if err = windows.QueryFullProcessImageName(handle, 0, &executable[0], &size); err != nil {
 		return nil, err
 	}
-	file, product, err := readVersion(windows.UTF16ToString(executable[:size]))
+	path := windows.UTF16ToString(executable[:size])
+	if !utf8.ValidString(path) {
+		return nil, errors.New("ruta del proceso de LMU inválida")
+	}
+	file, product, err := readVersion(path)
 	if err != nil {
 		return nil, err
 	}
@@ -158,8 +163,10 @@ func findLMU() (uint32, error) {
 	defer windows.CloseHandle(snapshot)
 	entry := windows.ProcessEntry32{Size: uint32(unsafe.Sizeof(windows.ProcessEntry32{}))}
 	var pid uint32
+	const executable = "Le Mans Ultimate.exe"
 	for err = windows.Process32First(snapshot, &entry); err == nil; err = windows.Process32Next(snapshot, &entry) {
-		if strings.EqualFold(windows.UTF16ToString(entry.ExeFile[:]), "Le Mans Ultimate.exe") {
+		name := windows.UTF16ToString(entry.ExeFile[:])
+		if len(name) == len(executable) && strings.EqualFold(name, executable) {
 			if pid != 0 {
 				return 0, errSeveralProcesses
 			}
@@ -181,7 +188,7 @@ func readVersion(executable string) (string, string, error) {
 	if err != nil {
 		return "", "", err
 	}
-	if size == 0 || size > 16<<20 {
+	if size == 0 {
 		return "", "", errors.New("tamaño de versión inválido")
 	}
 	data := make([]byte, size)

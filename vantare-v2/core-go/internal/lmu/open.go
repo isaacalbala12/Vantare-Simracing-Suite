@@ -75,6 +75,12 @@ func openFull(file *os.File, build *string) (*Replay, error) {
 	if err != nil {
 		return nil, err
 	}
+	opened := false
+	defer func() {
+		if !opened {
+			_ = reader.Close()
+		}
+	}()
 	header, err := reader.Next()
 	if err != nil {
 		return nil, err
@@ -92,6 +98,7 @@ func openFull(file *os.File, build *string) (*Replay, error) {
 	if build == nil {
 		return nil, invalid("sin build")
 	}
+	opened = true
 	return newReplay(*build, func() (ReplayEvent, error) {
 		record, err := reader.Next()
 		if err != nil {
@@ -156,6 +163,12 @@ func openCorpus(file *os.File, build *string) (*Replay, error) {
 	if err != nil {
 		return nil, err
 	}
+	opened := false
+	defer func() {
+		if !opened {
+			_ = gz.Close()
+		}
+	}()
 	reader := tar.NewReader(gz)
 	var m manifest
 	var rests []restBodies
@@ -224,6 +237,7 @@ func openCorpus(file *os.File, build *string) (*Replay, error) {
 		}
 		return delta, nil
 	}
+	opened = true
 	return newReplay(*build, func() (ReplayEvent, error) {
 		if len(m.Events) == 0 {
 			return ReplayEvent{}, io.EOF

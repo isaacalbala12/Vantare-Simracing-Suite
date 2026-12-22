@@ -64,18 +64,24 @@ func (r *Replay) peek() {
 		r.pending, r.pendingErr = r.next()
 		r.peeked = true
 		if r.pendingErr != nil {
-			_ = r.Close()
+			_ = r.closeSource()
 		}
 	}
 }
 
 func (r *Replay) Close() error {
+	r.pending, r.pendingErr, r.peeked = ReplayEvent{}, io.EOF, true
+	r.latest = nil
+	return r.closeSource()
+}
+
+func (r *Replay) closeSource() error {
+	r.next = nil
 	if r.closer == nil {
 		return nil
 	}
 	c := r.closer
 	r.closer = nil
-	r.next = func() (ReplayEvent, error) { return ReplayEvent{}, io.EOF }
 	return c.Close()
 }
 

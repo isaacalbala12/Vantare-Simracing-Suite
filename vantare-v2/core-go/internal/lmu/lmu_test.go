@@ -359,6 +359,40 @@ func TestLoopbackREST(t *testing.T) {
 	}
 }
 
+func TestRESTCacheJoinsOnlyValidCurrentEvidence(t *testing.T) {
+	var c cache
+	body := []byte(`[{"slotID":1,"carNumber":"007","vehicleName":" Car "},
+		{"slotID":2,"carNumber":"X","vehicleName":"Hyper","pitstops":2,"veFraction":0.5,"flag":"BLACK"},
+		{"slotID":3,"carNumber":"3"},{"slotID":3,"carNumber":"4"}]`)
+	if err := c.acceptStandings(body, time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.acceptStandings([]byte(`[{"slotID":1.0}]`), 2*time.Second); err != errMalformed {
+		t.Fatalf("slot fraccionario: %v", err)
+	}
+	tr := translator{rest: c}
+	if len(c.standings) != 2 || c.standings[1].number != "007" || c.standings[1].vehicle != "Car" {
+		t.Fatalf("coches: %+v", c.standings)
+	}
+	v := vehicle{slot: 2, name: "Hyper"}
+	row, fresh := tr.carDetails(&v, 3*time.Second)
+	if !fresh || row.number != "" || row.pitStops != when(uint32(2), true) ||
+		row.energy != when(0.5, true) || row.flag != when(domain.FlagKindBlack, true) {
+		t.Fatalf("señales REST: %+v", row)
+	}
+	if _, fresh := tr.carDetails(&v, 3*time.Second+1); fresh {
+		t.Fatal("caché fuera de TTL")
+	}
+	v.name = "Distinto"
+	if row, _ := tr.carDetails(&v, time.Second); row != (carNumber{}) {
+		t.Fatal("señales de otro coche")
+	}
+	v.name, tr.floor = "Hyper", time.Second+1
+	if row, _ := tr.carDetails(&v, 2*time.Second); row != (carNumber{}) {
+		t.Fatal("señales de otra sesión")
+	}
+}
+
 func frame47(t testing.TB) ([]byte, string) {
 	t.Helper()
 	replay, err := OpenReplay(corpusPath)

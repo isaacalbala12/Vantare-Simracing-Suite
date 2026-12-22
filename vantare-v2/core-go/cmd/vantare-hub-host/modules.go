@@ -11,11 +11,11 @@ import (
 	"vantare/core/internal/hubhost/account"
 	"vantare/core/internal/hubhost/analysis"
 	"vantare/core/internal/hubhost/calendar"
-	"vantare/core/internal/hubhost/corelink"
 	"vantare/core/internal/hubhost/diagnostics"
 	"vantare/core/internal/hubhost/diskfiles"
 	"vantare/core/internal/hubhost/home"
 	"vantare/core/internal/hubhost/launcher"
+	"vantare/core/internal/hubhost/launcherresident"
 	"vantare/core/internal/hubhost/module"
 	"vantare/core/internal/hubhost/notifications"
 	"vantare/core/internal/hubhost/onboarding"
@@ -47,8 +47,7 @@ func assemble(args hubhost.Args, directory, channel string, confirm hubhost.Conf
 	if err := os.MkdirAll(env.DataDir, 0o755); err != nil {
 		return hubhost.Assembly{}, err
 	}
-	photos, source, homePhotos, rights := coreFeeds(args.Pipe, directory)
-	link, err := corelink.Start(args.Pipe, directory, photos, source, rights)
+	link, photos, err := openLink(args.Pipe, directory)
 	if err != nil {
 		return hubhost.Assembly{}, err
 	}
@@ -72,8 +71,9 @@ func assemble(args hubhost.Args, directory, channel string, confirm hubhost.Conf
 		// Sin lanzador residente comprobado no se pueden armar lanzamientos.
 		calendar.New(calendar.Options{Base: env.DataDir, Layout: env.Layout, NotificationsEnabled: config.NotificationsEnabled}),
 		&diagnostics.Module{Protected: func() bool { return config.View().Protected }},
-		&home.Module{Reader: home.Reader{Launcher: env.Launcher, Layout: env.Layout, Version: services.Version, Document: layout}, Photos: homePhotos},
+		&home.Module{Reader: home.Reader{Launcher: env.Launcher, Layout: env.Layout, Version: services.Version, Document: layout}, Photos: photos},
 		apps,
+		launcherresident.New(env.Launcher),
 		notifications.Module{},
 		first,
 		profile,

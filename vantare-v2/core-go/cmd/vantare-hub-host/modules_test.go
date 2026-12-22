@@ -14,7 +14,7 @@ import (
 )
 
 // Módulos que aún no se registran; la prueba falla en cuanto sobren de aquí.
-var pending = map[string]bool{"launcher_resident": true}
+var pending = map[string]bool{}
 
 // Cada método y tema del corpus tiene exactamente un módulo registrado.
 func TestEveryCorpusRequestHasOneModule(t *testing.T) {

@@ -9,10 +9,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math/big"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"vantare/core/internal/domain"
@@ -102,12 +102,9 @@ func diffJSON(path string, a, b any) string {
 	}
 	switch x := a.(type) {
 	case json.Number:
-		if y, ok := b.(json.Number); ok {
-			value, okA := new(big.Rat).SetString(string(x))
-			other, okB := new(big.Rat).SetString(string(y))
-			if okA && okB && value.Cmp(other) == 0 {
-				return ""
-			}
+		// serde escribe 7198.0 en un campo f64 aunque la escena antigua diga 7198.
+		if y, ok := b.(json.Number); ok && !strings.ContainsAny(string(x), ".eE") && string(y) == string(x)+".0" {
+			return ""
 		}
 	case map[string]any:
 		if y, ok := b.(map[string]any); ok {

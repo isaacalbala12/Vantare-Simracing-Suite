@@ -203,7 +203,7 @@ func (dto *SnapshotDTO) Snapshot() (domain.Snapshot, error) {
 		return domain.Snapshot{}, VersionError{dto.Version}
 	}
 	if dto.State.Player != nil && len(dto.State.Player.FuelHistory) > 10 {
-		return domain.Snapshot{}, protocol("mÃ¡s de diez vueltas de combustible")
+		return domain.Snapshot{}, protocol("más de diez vueltas de combustible")
 	}
 	received, err := dto.Origin.ReceivedAt.duration()
 	if err != nil {
@@ -322,12 +322,12 @@ func restoreFields(target, previous any, requested, delivered Demand, fields []d
 			if spec.Tag.Get("absent") == "true" {
 				continue
 			}
-			return protocol("seÃ±al entregada marcada como no pedida")
+			return protocol("señal entregada marcada como no pedida")
 		}
 		if field.Kind() == reflect.Array {
 			for i := range field.Len() {
 				if q, ok := field.Index(i).Interface().(interface{ IsZero() bool }); ok && q.IsZero() {
-					return protocol("seÃ±al entregada marcada como no pedida")
+					return protocol("señal entregada marcada como no pedida")
 				}
 			}
 		}

@@ -13,24 +13,25 @@ import (
 	"time"
 
 	"vantare/core/internal/ipc"
+	"vantare/core/internal/ipc/files"
 	"vantare/core/internal/jsonx"
 )
 
-// ControlFiles es la E/S de los dos documentos locales que comparten Hub y
-// Engineer (ipc): 64 KiB como mucho, con bloqueo y reemplazo atómico.
-type ControlFiles interface {
-	// Read devuelve nil sin error si no existe.
-	Read(path string) ([]byte, error)
-	// Save escribe solo si el archivo contiene expected; nil exige que no exista.
-	Save(path string, expected, data []byte) error
-}
+const (
+	statusVersion = 2
+	controlLimit  = 64 * 1024
+)
 
-const statusVersion = 2
+// saveControl escribe solo si el archivo sigue como se leyó (nil: no existe).
+func saveControl(path string, expected, data []byte) error {
+	return files.Save(path, data, files.Observed(expected), files.Options{
+		Limit: controlLimit, SiblingBase: strings.TrimSuffix(path, filepath.Ext(path)) + ".json",
+	})
+}
 
 // settingsDocument sondea engineer.json: un JSON roto o un archivo retirado
 // conserva lo último válido y se reintenta.
 type settingsDocument struct {
-	files    ControlFiles
 	path     string
 	data     []byte
 	stamp    time.Time
@@ -60,7 +61,7 @@ func (d *settingsDocument) poll(now time.Time) error {
 }
 
 func (d *settingsDocument) read() error {
-	data, err := d.files.Read(d.path)
+	data, err := files.ReadOptional(d.path, controlLimit)
 	if err != nil {
 		return err
 	}
@@ -93,7 +94,6 @@ type stamp struct {
 // detiene al consumidor.
 type Local struct {
 	document      settingsDocument
-	files         ControlFiles
 	path          string
 	published     []byte
 	clips         string
@@ -107,14 +107,13 @@ type Local struct {
 }
 
 // NewLocal usa settings mientras no exista el documento.
-func NewLocal(files ControlFiles, path string, settings ipc.EngineerSettings, clips string) *Local {
+func NewLocal(path string, settings ipc.EngineerSettings, clips string) *Local {
 	assets := map[string]bool{}
 	for _, code := range localeCodes {
 		assets[code] = false
 	}
 	return &Local{
-		document: settingsDocument{files: files, path: path, settings: settings},
-		files:    files,
+		document: settingsDocument{path: path, settings: settings},
 		path:     filepath.Join(filepath.Dir(path), "engineer-status.json"),
 		clips:    clips,
 		status:   ipc.EngineerStatus{Version: 1, Active: true, PID: uint32(os.Getpid()), Settings: settings, Assets: assets},
@@ -218,11 +217,11 @@ func (l *Local) write(radio *Radio, active bool, now time.Time, wallMs uint64) e
 	if err != nil || bytes.Equal(data, l.published) {
 		return err
 	}
-	previous, err := l.files.Read(l.path)
+	previous, err := files.ReadOptional(l.path, controlLimit)
 	if err != nil {
 		return err
 	}
-	if err := l.files.Save(l.path, previous, data); err != nil {
+	if err := saveControl(l.path, previous, data); err != nil {
 		return err
 	}
 	l.published = data

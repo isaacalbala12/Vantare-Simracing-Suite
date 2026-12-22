@@ -1,0 +1,46 @@
+// Comando vantare-core: el núcleo sin UI (vantare-core.rs). Lee un simulador o
+// reproduce una captura y sirve la foto por una tubería con nombre.
+package main
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"os"
+
+	"vantare/core/internal/app"
+)
+
+var (
+	version = "0.0.0"
+	channel = "development"
+)
+
+func main() { os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr)) }
+
+func run(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	if len(argv) > 0 && argv[0] == "--version" {
+		fmt.Fprintf(stdout, "Vantare Native %s (%s)\n", version, channel)
+		return 0
+	}
+	args, err := app.ParseArgs(argv)
+	if err != nil {
+		fmt.Fprintf(stderr, "%v\n%s\n", err, app.Usage)
+		return 2
+	}
+	ctx, stop := app.SignalContext(context.Background())
+	defer stop()
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	// El lanzador pide el cierre cerrando stdin. La goroutine muere con el
+	// proceso: una lectura de consola no se puede interrumpir.
+	go func() {
+		_, _ = io.Copy(io.Discard, stdin)
+		cancel()
+	}()
+	if err := app.Serve(ctx, args); err != nil {
+		fmt.Fprintln(stderr, "vantare-core:", err)
+		return 1
+	}
+	return 0
+}

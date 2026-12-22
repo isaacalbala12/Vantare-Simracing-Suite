@@ -6,12 +6,18 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
+	"strings"
 	"time"
 
 	"vantare/core/internal/core"
 	"vantare/core/internal/domain"
+	"vantare/core/internal/flows"
 	"vantare/core/internal/ipc"
 	"vantare/core/internal/lmu"
+	"vantare/core/internal/rights"
+	"vantare/core/internal/runtimeservice"
+	"vantare/core/internal/services/diagnostics"
 )
 
 type source interface {
@@ -37,9 +43,29 @@ func open(ctx context.Context, args Args) (source, float64, error) {
 	return replay, args.Speed, nil
 }
 
+// Product son las piezas del núcleo instalado; sin ellas (desarrollo) solo se
+// publican las fotos.
+type Product struct {
+	// Nonce es el secreto del lanzador para mandar en los derechos; vacío sin
+	// --managed-rights.
+	Nonce string
+}
+
+// ReadNonce lee de stdin el arranque de --managed-rights.
+func ReadNonce(stdin io.Reader) (string, error) {
+	bootstrap, err := ipc.ControlRead[ipc.Bootstrap](stdin)
+	if err != nil {
+		return "", err
+	}
+	if len(bootstrap.Nonce) != 64 || strings.Trim(bootstrap.Nonce, "0123456789abcdef") != "" {
+		return "", errors.New("bootstrap de derechos inválido")
+	}
+	return bootstrap.Nonce, nil
+}
+
 // Serve lee el simulador de args, calcula y publica las fotos por la tubería
-// hasta que ctx se cancele.
-func Serve(ctx context.Context, args Args) (err error) {
+// hasta que ctx se cancele. product puede ser nil.
+func Serve(ctx context.Context, args Args, product *Product) (err error) {
 	pipe := args.Pipe
 	if pipe == "" {
 		if pipe, err = ipc.DefaultPipeName(); err != nil {
@@ -53,8 +79,35 @@ func Serve(ctx context.Context, args Args) (err error) {
 	defer func() { err = errors.Join(err, adapter.Close()) }()
 	// Época nueva en cada arranque: los overlays reconstruyen su estado al verla
 	// cambiar.
-	c := core.New(uint64(time.Now().UnixMilli()))
+	epoch := uint64(time.Now().UnixMilli())
+	c := core.New(epoch)
 	defer c.Close()
+
+	var host *rights.Host
+	var events *flows.EventHost
+	var journal *flows.Journal
+	if product != nil {
+		engineer := args.EngineerImage
+		if engineer == "" {
+			image, err := os.Executable()
+			if err != nil {
+				return err
+			}
+			engineer = filepath.Join(filepath.Dir(image), "vantare-engineer.exe")
+		}
+		if host, err = rights.Production(pipe, epoch, product.Nonce, engineer, recordSession); err != nil {
+			return err
+		}
+		defer func() { err = errors.Join(err, host.Close()) }()
+		events, err = flows.StartEventHost(flows.EventPipeName(pipe), epoch, args.Recording,
+			func(peer ipc.Peer) bool { return peer.IsImage(engineer) })
+		if err != nil {
+			return err
+		}
+		defer events.Close()
+		journal = flows.NewJournal(events.Base())
+		c.Events = journal
+	}
 	// La tubería solo es del usuario actual (ACL), así que se atiende a
 	// cualquier suscriptor de fotos.
 	publisher, err := ipc.NewPublisher(pipe, func(*ipc.Peer) bool { return true })
@@ -62,15 +115,36 @@ func Serve(ctx context.Context, args Args) (err error) {
 		return err
 	}
 	defer func() { err = errors.Join(err, publisher.Close()) }()
+	// Sin --series-dir no graba y todo lo demás no hace nada.
+	directory := args.SeriesDir
+	if product == nil {
+		directory = ""
+	}
+	series := runtimeservice.StartSeriesRecording(directory, epoch, runtimeservice.StorageHelperPath)
+	c.Series = &series.Series
+	defer series.Finish()
+
 	return Drive(ctx, c, adapter, speed, publisher.DemandSource(),
 		func(failure error) { fmt.Fprintln(os.Stderr, "núcleo:", failure) },
 		func(c *core.Core, fresh bool) error {
+			// Sin juego no hay fotos nuevas y la caída de storage se publica igual.
 			if !fresh {
+				series.CheckStorage()
 				return nil
 			}
-			// El núcleo reutiliza sus fotos y los clientes leen la publicada
+			series.Check(c.Snapshot())
+			// El núcleo reutiliza sus fotos y los consumidores leen la publicada
 			// cuando pueden: se entrega una copia propia.
 			snapshot := c.Snapshot().Clone()
+			if product != nil {
+				host.Publish(&snapshot)
+				events.Publish(&snapshot, journal)
+				publisher.SetRecordingEvent(series.RecordingEvent())
+			}
 			return publisher.Publish(&snapshot)
 		})
+}
+
+func recordSession(simulator string) {
+	diagnostics.Record(diagnostics.Usage{Event: diagnostics.LiveSessionStarted, Simulator: simulator})
 }

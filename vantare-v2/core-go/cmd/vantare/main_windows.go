@@ -28,7 +28,7 @@ func run(argv []string) int {
 		}
 		ctx, stop := app.SignalContext(context.Background())
 		defer stop()
-		if err := app.Serve(ctx, args); err != nil {
+		if err := app.Serve(ctx, args, nil); err != nil {
 			fmt.Fprintln(os.Stderr, "vantare:", err)
 			return 1
 		}

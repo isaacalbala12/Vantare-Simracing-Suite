@@ -22,8 +22,8 @@ import (
 // pruebas la escriban corta sin que vet exija nombres de campo.
 type Reply [2]any
 
-// Request es lo que llegó.
-type Request struct {
+// Received es lo que llegó.
+type Received struct {
 	Method, URI, Body string
 	Header            http.Header
 }
@@ -38,7 +38,7 @@ type Server struct {
 
 	mu       sync.Mutex
 	replies  []Reply
-	requests []Request
+	requests []Received
 	rotation int
 }
 
@@ -67,7 +67,7 @@ func (s *Server) Script(replies ...Reply) {
 func (s *Server) URL(path string) string { return s.Base.String() + path }
 
 // Requests son las peticiones recibidas hasta ahora.
-func (s *Server) Requests() []Request {
+func (s *Server) Requests() []Received {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return slices.Clone(s.requests)
@@ -77,7 +77,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.requests = append(s.requests, Request{r.Method, r.RequestURI, string(body), r.Header.Clone()})
+	s.requests = append(s.requests, Received{r.Method, r.RequestURI, string(body), r.Header.Clone()})
 	reply := Reply{500, "{}"}
 	if len(s.replies) > 0 {
 		reply, s.replies = s.replies[0], s.replies[1:]
@@ -88,6 +88,8 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Set("Authorization", fmt.Sprintf("%s-%d", s.Client, s.rotation))
 	}
+	// Sin Date salvo que la prueba la fije: net/http la pondría sola.
+	w.Header()["Date"] = nil
 	if s.Date != "" {
 		w.Header().Set("Date", s.Date)
 	}

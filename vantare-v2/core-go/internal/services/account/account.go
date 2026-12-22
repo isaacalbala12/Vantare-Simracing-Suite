@@ -759,3 +759,15 @@ func ClearSaved(store services.Store) error {
 	}
 	return nil
 }
+
+// Generation cambia con cada sesión nueva, logout o intento.
+func (a *Account) Generation() uint64 { return a.generation }
+
+// Authorized ejecuta una operación con el access token vigente.
+func (a *Account) Authorized(now uint64, operation func(bearer string) error) error {
+	bearer, err := a.Bearer(now)
+	if err != nil {
+		return err
+	}
+	return operation(bearer)
+}

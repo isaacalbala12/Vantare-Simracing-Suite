@@ -97,7 +97,7 @@ func tokens(access, refresh string) Reply {
 
 var user = Reply{200, `{"sub":"user_fixture"}`}
 
-func form(t *testing.T, r Request) url.Values {
+func form(t *testing.T, r Received) url.Values {
 	t.Helper()
 	values, err := url.ParseQuery(r.Body)
 	if err != nil {

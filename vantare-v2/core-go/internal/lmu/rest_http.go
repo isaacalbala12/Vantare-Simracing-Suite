@@ -92,8 +92,11 @@ func startPoller(ctx context.Context, client *restClient, interval time.Duration
 func (p *poller) take(now time.Duration, c *cache) bool {
 	select {
 	case r := <-p.latest:
-		standings := r.standings != nil && c.acceptStandings(r.standings, max(0, now-time.Since(r.standingsStarted))) == nil
-		session := r.session != nil && c.acceptSession(r.session, max(0, now-time.Since(r.sessionStarted))) == nil
+		// Las dos marcas pasan al reloj del núcleo desde el mismo instante.
+		received := time.Now()
+		started := func(at time.Time) time.Duration { return max(0, now-received.Sub(at)) }
+		standings := r.standings != nil && c.acceptStandings(r.standings, started(r.standingsStarted)) == nil
+		session := r.session != nil && c.acceptSession(r.session, started(r.sessionStarted)) == nil
 		return standings || session
 	default:
 		return false

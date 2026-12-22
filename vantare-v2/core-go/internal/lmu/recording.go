@@ -115,7 +115,7 @@ func (r *Reader) readRecord() (Record, error) {
 	case r.ended:
 		return Record{}, errors.New("datos después del footer")
 	}
-	if _, err := io.ReadFull(r.gzip, lengths[1:]); err != nil {
+	if err := r.fill(lengths[1:]); err != nil {
 		return Record{}, err
 	}
 	metaLen, bodyLen := binary.LittleEndian.Uint32(lengths[:4]), binary.LittleEndian.Uint32(lengths[4:])
@@ -123,7 +123,7 @@ func (r *Reader) readRecord() (Record, error) {
 		return Record{}, errors.New("registro supera límites")
 	}
 	meta := make([]byte, metaLen)
-	if _, err := io.ReadFull(r.gzip, meta); err != nil {
+	if err := r.fill(meta); err != nil {
 		return Record{}, err
 	}
 	var record Record
@@ -151,7 +151,7 @@ func (r *Reader) readRecord() (Record, error) {
 		return Record{}, errors.New("historial XOR supera el límite agregado de memoria")
 	}
 	record.Body = make([]byte, bodyLen)
-	if _, err := io.ReadFull(r.gzip, record.Body); err != nil {
+	if err := r.fill(record.Body); err != nil {
 		return Record{}, err
 	}
 	xorBody(record.Body, old)
@@ -165,6 +165,16 @@ func (r *Reader) readRecord() (Record, error) {
 	r.previous[record.Key] = old
 	r.previousBytes, r.ended = total, record.Kind == "footer"
 	return record, nil
+}
+
+// fill lee dentro de un registro ya empezado: quedarse sin datos ahí nunca es
+// el final limpio del archivo.
+func (r *Reader) fill(dst []byte) error {
+	_, err := io.ReadFull(r.gzip, dst)
+	if err == io.EOF {
+		return io.ErrUnexpectedEOF
+	}
+	return err
 }
 
 func xorBody(body, old []byte) {

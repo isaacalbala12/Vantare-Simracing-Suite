@@ -102,7 +102,7 @@ func Read(path string, limit uint64) ([]byte, error) {
 	if err := checkPath(path); err != nil {
 		return nil, err
 	}
-	f, err := os.Open(path)
+	f, err := open(path)
 	if err != nil {
 		return nil, fmt.Errorf("leer %s: %w", path, err)
 	}
@@ -248,7 +248,7 @@ func writeExclusive(path string, data []byte) error {
 	return err
 }
 func backup(path, bak string) error {
-	input, err := os.Open(path)
+	input, err := open(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}

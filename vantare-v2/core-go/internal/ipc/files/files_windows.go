@@ -1,16 +1,33 @@
 package files
 
 import (
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"os"
-	"syscall"
 	"unsafe"
+
+	"golang.org/x/sys/windows"
 )
 
-var kernel32 = syscall.NewLazyDLL("kernel32.dll")
-var lockFileEx = kernel32.NewProc("LockFileEx")
-var moveFileEx = kernel32.NewProc("MoveFileExW")
+// open comparte también el borrado, como std de Rust: os.Open no lo hace y
+// mientras un lector tiene el documento abierto nadie puede reemplazarlo.
+func open(path string) (*os.File, error) {
+	handle, err := createFile(path, windows.GENERIC_READ)
+	if err != nil {
+		return nil, &os.PathError{Op: "open", Path: path, Err: err}
+	}
+	return os.NewFile(uintptr(handle), path), nil
+}
+
+func createFile(path string, access uint32) (windows.Handle, error) {
+	name, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return 0, err
+	}
+	const share = windows.FILE_SHARE_READ | windows.FILE_SHARE_WRITE | windows.FILE_SHARE_DELETE
+	return windows.CreateFile(name, access, share, nil, windows.OPEN_EXISTING, windows.FILE_ATTRIBUTE_NORMAL, 0)
+}
 
 func openLock(path, base string, nonBlocking bool) (*os.File, error) {
 	if err := checkPath(base); err != nil {
@@ -20,36 +37,65 @@ func openLock(path, base string, nonBlocking bool) (*os.File, error) {
 	if err != nil {
 		return nil, fmt.Errorf("crear bloqueo para %s: %w", path, err)
 	}
-	const exclusive = 2
-	const failImmediately = 1
-	flags := uintptr(exclusive)
+	flags := uint32(windows.LOCKFILE_EXCLUSIVE_LOCK)
 	if nonBlocking {
-		flags |= failImmediately
+		flags |= windows.LOCKFILE_FAIL_IMMEDIATELY
 	}
-	var overlapped syscall.Overlapped
-	result, _, errno := lockFileEx.Call(lock.Fd(), flags, 0, 0xffffffff, 0xffffffff, uintptr(unsafe.Pointer(&overlapped)))
-	if result != 0 {
+	err = windows.LockFileEx(windows.Handle(lock.Fd()), flags, 0, ^uint32(0), ^uint32(0), new(windows.Overlapped))
+	if err == nil {
 		return lock, nil
 	}
-	lock.Close()
-	if nonBlocking && errors.Is(errno, syscall.Errno(33)) {
+	closeErr := lock.Close()
+	if nonBlocking && errors.Is(err, windows.ERROR_LOCK_VIOLATION) {
 		return nil, ErrBusy
 	}
-	return nil, fmt.Errorf("bloquear %s: %w", path, errno)
+	return nil, fmt.Errorf("bloquear %s: %w", path, errors.Join(err, closeErr))
 }
+
+// replaceFile es el rename de std: MoveFileEx y, si el destino está abierto,
+// renombrado con semántica POSIX.
 func replaceFile(from, to string) error {
-	a, err := syscall.UTF16PtrFromString(from)
+	a, err := windows.UTF16PtrFromString(from)
 	if err != nil {
 		return err
 	}
-	b, err := syscall.UTF16PtrFromString(to)
+	b, err := windows.UTF16PtrFromString(to)
 	if err != nil {
 		return err
 	}
-	const replaceExisting = 1
-	result, _, errno := moveFileEx.Call(uintptr(unsafe.Pointer(a)), uintptr(unsafe.Pointer(b)), replaceExisting)
-	if result == 0 {
-		return errno
+	err = windows.MoveFileEx(a, b, windows.MOVEFILE_REPLACE_EXISTING)
+	if !errors.Is(err, windows.ERROR_ACCESS_DENIED) {
+		return err
+	}
+	if posix := renamePOSIX(from, to); posix != nil {
+		return errors.Join(err, posix)
 	}
 	return nil
+}
+
+func renamePOSIX(from, to string) error {
+	full, err := windows.FullPath(to)
+	if err != nil {
+		return err
+	}
+	name, err := windows.UTF16FromString(full)
+	if err != nil {
+		return err
+	}
+	handle, err := createFile(from, windows.DELETE|windows.SYNCHRONIZE)
+	if err != nil {
+		return err
+	}
+	// FILE_RENAME_INFO: Flags, RootDirectory (alineado), FileNameLength en
+	// bytes sin el cero final y el nombre.
+	const header = 20
+	info := make([]byte, header+2*len(name))
+	const replaceIfExists, posixSemantics = 1, 2
+	binary.LittleEndian.PutUint32(info, replaceIfExists|posixSemantics)
+	binary.LittleEndian.PutUint32(info[16:], uint32(2*(len(name)-1)))
+	for i, unit := range name {
+		binary.LittleEndian.PutUint16(info[header+2*i:], unit)
+	}
+	err = windows.SetFileInformationByHandle(handle, windows.FileRenameInfoEx, unsafe.SliceData(info), uint32(len(info)))
+	return errors.Join(err, windows.CloseHandle(handle))
 }

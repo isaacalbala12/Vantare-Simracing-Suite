@@ -97,6 +97,9 @@ type Host interface {
 	// llamar desde otra goroutine; tras cerrar la sesión no hace nada.
 	Post(f func(h Host) error)
 	RequestClose(reason CloseReason) error
+	// Closing: hay un cierre pendiente de respuesta. No se empieza nada nuevo;
+	// la interfaz aún puede rechazarlo.
+	Closing() bool
 	// Observed es el registro de fallos que enseña Diagnóstico.
 	Observed() *Observed
 	Now() time.Time

@@ -269,8 +269,7 @@ func (m *Module) Request(h module.Host, _ uint32, method string, params json.Raw
 	}
 	// Se vuelve a comprobar la generación activa y lo preparado justo antes.
 	// El anfitrión dice si ya hay un cierre pendiente (puede cancelarse).
-	c, pending := h.(interface{ Closing() bool })
-	ok := !(pending && c.Closing()) && !h.Status().Live && m.Open().View().RestartAvailable
+	ok := !h.Closing() && !h.Status().Live && m.Open().View().RestartAvailable
 	if ok {
 		h.Post(func(h module.Host) error { return h.RequestClose(module.CloseRestart) })
 	} else {

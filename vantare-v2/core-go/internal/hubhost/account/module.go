@@ -284,7 +284,7 @@ func (m *Module) Tick(h module.Host) error {
 		}
 	}
 	// En pista no se sondea.
-	if status := h.Status(); !status.Live && status.Services == module.Connected {
+	if status := h.Status(); !status.Live && !h.Closing() && status.Services == module.Connected {
 		if op := m.state.nextBackground(now); op != 0 {
 			err := h.Background(ipc.ServicesCommand{Command: opCommands[op]},
 				func(h module.Host, value any, err error) error {

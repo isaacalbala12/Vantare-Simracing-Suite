@@ -102,7 +102,7 @@ func (*Module) Topics() []string { return nil }
 
 func allowed(h module.Host) bool {
 	s := h.Status()
-	return s.Access.Verified && !s.Access.Blocked && s.Access.Analysis && s.Rights == module.Connected
+	return s.Access.Verified && !s.Access.Blocked && s.Access.Analysis && s.Rights == module.Connected && !h.Closing()
 }
 
 func token(v string) bool { return len(v) == 64 && strings.Trim(v, "0123456789abcdef") == "" }
@@ -210,7 +210,7 @@ func (m *Module) Request(h module.Host, id uint32, method string, params json.Ra
 
 // Tick entrega la respuesta del trabajo en curso.
 func (m *Module) Tick(h module.Host) error {
-	return publish(h, m.poll(h.Now(), allowed(h), false))
+	return publish(h, m.poll(h.Now(), allowed(h), h.Closing()))
 }
 
 // Closing contesta lo pendiente antes de cerrar.

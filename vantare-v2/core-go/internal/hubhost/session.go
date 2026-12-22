@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"strings"
 	"time"
 
 	"vantare/core/internal/hubhost/module"
@@ -343,14 +344,32 @@ func (s *Session) answer(id uint32, method string, payload any, err error) error
 	case errors.Is(err, module.ErrLater):
 		return nil
 	case errors.As(err, &failure):
-		if failure.Section != "" {
-			s.observed.Note(failure.Section, failure)
+		section := failure.Section
+		if section == "" {
+			section = sectionOf(method)
+		}
+		if section != "" {
+			s.observed.Note(section, failure)
 		}
 		return s.write(module.Failure(id, failure))
 	case err != nil:
 		return err
 	}
 	return s.write(module.Response(id, method, payload))
+}
+
+// sectionOf es la sección de Diagnóstico de los fallos de un método cuyo módulo
+// no la dice: las pantallas que en Rust responden con respond(). Las demás no
+// dejan rastro.
+func sectionOf(method string) string {
+	screen, _, _ := strings.Cut(method, ".")
+	switch screen {
+	case "account", "analysis", "draft", "mail", "pilot", "report", "testing", "triage":
+		return "services"
+	case "diagnostics":
+		return "privacy"
+	}
+	return ""
 }
 
 // Ask implementa [module.Host].
@@ -510,6 +529,10 @@ func (s *Session) Reply(id uint32, method string, payload any, err error) error 
 func (s *Session) RequestClose(reason module.CloseReason) error {
 	return s.requestClose(reason, s.now())
 }
+
+// Closing implementa [module.Host].
+func (s *Session) Closing() bool { return s.closing != "" }
+
 func (s *Session) Background(command any, done func(module.Host, any, error) error) error {
 	if _, busy := s.remotes[backgroundID]; busy {
 		return module.ErrBusy

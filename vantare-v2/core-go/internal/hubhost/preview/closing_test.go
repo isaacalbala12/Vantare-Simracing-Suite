@@ -30,6 +30,7 @@ func (*host) Status() module.CoreStatus {
 }
 func (*host) Policy() any    { return nil }
 func (*host) Now() time.Time { return time.Time{} }
+func (*host) Closing() bool  { return false }
 
 // Un cierre que se cancela no deja la vista previa denegada para siempre.
 func TestClosingCancelsTheCaptureOnly(t *testing.T) {
@@ -37,9 +38,6 @@ func TestClosingCancelsTheCaptureOnly(t *testing.T) {
 	m := &Module{Capturer: c}
 	if err := m.Closing(h); err != nil || !c.cancelled || len(h.replies) != 1 || h.replies[0] != module.ErrDenied {
 		t.Fatal(err, h.replies)
-	}
-	if closing(h) {
-		t.Fatal("el cierre quedó recordado")
 	}
 	if err := m.Closing(h); err != nil || len(h.replies) != 1 {
 		t.Fatal("sin captura no se contesta")

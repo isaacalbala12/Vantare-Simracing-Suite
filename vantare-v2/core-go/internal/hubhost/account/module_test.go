@@ -29,6 +29,7 @@ type host struct {
 }
 
 func (h *host) Status() module.CoreStatus { return h.status }
+func (h *host) Closing() bool             { return false }
 func (h *host) Now() time.Time            { return time.Now() }
 func (h *host) Subscribed(string) bool    { return h.subscribed }
 func (h *host) Policy() any               { return nil }

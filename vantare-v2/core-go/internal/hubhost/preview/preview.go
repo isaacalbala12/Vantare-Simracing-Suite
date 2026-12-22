@@ -165,7 +165,7 @@ func (m *Module) Request(h module.Host, id uint32, _ string, params json.RawMess
 		return nil, module.ErrRejected
 	}
 	access := studio.Access(h)
-	if h.Status().Live || access == nil || closing(h) {
+	if h.Status().Live || access == nil || h.Closing() {
 		return nil, module.ErrDenied
 	}
 	if !r.Target.valid() {
@@ -222,7 +222,7 @@ func (m *Module) Tick(h module.Host) error {
 		return nil
 	}
 	s := h.Status()
-	allowed := !closing(h) && !s.Live && s.Access.Verified && !s.Access.Blocked &&
+	allowed := !h.Closing() && !s.Live && s.Access.Verified && !s.Access.Blocked &&
 		s.Account() == m.account && m.kind.Info(studio.Access(h)).Allowed
 	var (
 		img  Image
@@ -241,13 +241,6 @@ func (m *Module) Tick(h module.Host) error {
 		return h.Reply(m.id, "preview.render", nil, fail)
 	}
 	return h.Reply(m.id, "preview.render", imageReply{img}, nil)
-}
-
-// closing pregunta al anfitrión si hay un cierre pendiente; el usuario puede
-// cancelarlo, así que no se recuerda.
-func closing(h module.Host) bool {
-	c, ok := h.(interface{ Closing() bool })
-	return ok && c.Closing()
 }
 
 // Closing cancela la captura en curso y la contesta.

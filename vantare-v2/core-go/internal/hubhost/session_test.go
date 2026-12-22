@@ -281,3 +281,39 @@ func TestTheSessionRefusesWhatItDoesNotKnow(t *testing.T) {
 		t.Error("version", out.String())
 	}
 }
+
+func TestClosingIsPendingUntilTheUIAnswers(t *testing.T) {
+	r := newRig(t, false)
+	r.tick()
+	if r.s.Closing() {
+		t.Fatal("nothing pending")
+	}
+	r.request("1", "window.close")
+	if !r.s.Closing() {
+		t.Fatal("pending")
+	}
+	r.send(`{"kind":"closeAnswer","allow":false}`)
+	if r.s.Closing() {
+		t.Fatal("refused")
+	}
+}
+
+func TestEachScreenNotesItsFailuresInItsSection(t *testing.T) {
+	for method, section := range map[string]string{
+		"account.get": "services", "report.send": "services", "draft.load": "services", "mail.get": "services",
+		"diagnostics.copy": "privacy", "window.minimize": "", "studio.get": "",
+	} {
+		var out bytes.Buffer
+		s, err := NewSession(Options{Core: &fakeCore{}, Out: &out})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Reply(1, method, nil, module.ErrUnsupported); err != nil {
+			t.Fatal(err)
+		}
+		events := s.Observed().Events
+		if (section == "") != (len(events) == 0) || section != "" && events[0].Section != section {
+			t.Error(method, events)
+		}
+	}
+}

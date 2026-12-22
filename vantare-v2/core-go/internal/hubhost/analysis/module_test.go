@@ -123,6 +123,7 @@ type host struct {
 }
 
 func (h *host) Status() module.CoreStatus { return h.status }
+func (h *host) Closing() bool             { return false }
 func (h *host) Now() time.Time            { return time.Now() }
 func (h *host) Reply(id uint32, _ string, payload any, err error) error {
 	h.replies = append(h.replies, reply{id, payload, err})

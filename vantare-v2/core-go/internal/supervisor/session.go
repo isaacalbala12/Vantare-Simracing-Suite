@@ -1,0 +1,301 @@
+package supervisor
+
+import (
+	"math"
+	"slices"
+	"time"
+)
+
+const ProducerClose = 16 * time.Second
+const PreviousWait = 2*time.Second + ProducerClose
+
+type Restart uint8
+
+const (
+	Always Restart = iota
+	WhilePermitted
+	Never
+)
+
+type Policy struct {
+	Restart                 Restart
+	StopOnSuccess, Producer bool
+	CloseOrder              uint8
+	Budget                  uint32
+	CloseWindow             time.Duration
+}
+
+func CorePolicy(budget uint32) Policy {
+	policy := ConsumerPolicy(budget)
+	policy.Producer, policy.CloseWindow = true, ProducerClose
+	return policy
+}
+func ConsumerPolicy(budget uint32) Policy {
+	return Policy{StopOnSuccess: true, CloseOrder: 1, Budget: budget}
+}
+func PermittedPolicy(budget uint32) Policy {
+	return Policy{Restart: WhilePermitted, StopOnSuccess: true, Budget: budget}
+}
+func ObserverPolicy() Policy { return Policy{Restart: Never, CloseOrder: 2} }
+
+type Reason uint8
+
+const (
+	Stopped Reason = iota
+	Finished
+	Exhausted
+	Failed
+)
+
+type childState uint8
+
+const (
+	waiting childState = iota
+	spawning
+	alive
+	closing
+	killing
+	reaped
+)
+
+type child struct {
+	policy   Policy
+	state    childState
+	at       time.Time
+	attempts uint32
+	revoked  bool
+}
+
+func (c child) enabled(permitted bool) bool { return c.policy.Restart != WhilePermitted || permitted }
+
+type eventKind uint8
+
+const (
+	tick eventKind = iota
+	started
+	spawnFailed
+	exited
+	detached
+	openHub
+	killed
+	stop
+)
+
+type event struct {
+	kind                            eventKind
+	index                           int
+	success, permitted, workersDone bool
+	reason                          Reason
+}
+
+type actionKind uint8
+
+const (
+	spawn actionKind = iota
+	closeChild
+	kill
+	backoff
+	stopWorkers
+	forceWorkers
+)
+
+type action struct {
+	kind  actionKind
+	index int
+	delay time.Duration
+}
+
+type Session struct {
+	children                                                  []child
+	order                                                     []int
+	grace                                                     time.Duration
+	deadline, coreAt                                          time.Time
+	permitted, workersDone, workersForced, stopping, finished bool
+	reason                                                    Reason
+	reasonIndex                                               int
+}
+
+func NewSession(policies []Policy, grace time.Duration, now time.Time) *Session {
+	s := &Session{grace: grace, children: make([]child, len(policies)), order: make([]int, len(policies))}
+	for i, p := range policies {
+		s.children[i] = child{policy: p, at: now}
+		s.order[i] = i
+	}
+	slices.SortStableFunc(s.order, func(a, b int) int { return int(policies[a].CloseOrder) - int(policies[b].CloseOrder) })
+	return s
+}
+
+func (s *Session) step(e event, now time.Time) (actions []action) {
+	switch e.kind {
+	case tick:
+		s.permitted, s.workersDone = e.permitted, e.workersDone
+	case stop:
+		actions = s.stop(e.reason, e.index, now, actions)
+	default:
+		c := &s.children[e.index]
+		switch e.kind {
+		case started:
+			c.state, c.at = alive, now
+		case spawnFailed:
+			actions = s.failed(e.index, 0, now, actions)
+		case detached:
+			if !s.stopping {
+				c.state = reaped
+			}
+		case openHub:
+			if !s.stopping && c.state == reaped {
+				c.reset(now)
+			}
+		case exited:
+			previous := c.state
+			if previous != alive && previous != closing && previous != killing {
+				return nil
+			}
+			c.state = reaped
+			if !s.stopping {
+				switch {
+				case c.revoked && (previous == closing || previous == killing):
+					c.reset(now)
+				case e.success && c.policy.StopOnSuccess:
+					actions = s.stop(Finished, e.index, now, actions)
+				case !e.success:
+					var ran time.Duration
+					if previous == alive {
+						ran = now.Sub(c.at)
+					}
+					actions = s.failed(e.index, ran, now, actions)
+				}
+			}
+		case killed:
+			if c.state != killing {
+				return nil
+			}
+			c.state = reaped
+			if c.revoked && !s.stopping {
+				if e.success {
+					c.reset(now)
+				} else {
+					c.state, c.at = closing, now.Add(s.grace)
+				}
+			}
+		}
+	}
+	return s.advance(now, actions)
+}
+
+func (c *child) reset(now time.Time) { c.state, c.at, c.attempts, c.revoked = waiting, now, 0, false }
+
+func (s *Session) failed(i int, ran time.Duration, now time.Time, actions []action) []action {
+	c := &s.children[i]
+	c.state = reaped
+	if c.policy.Restart == Never {
+		return actions
+	}
+	if ran >= 30*time.Second {
+		c.attempts = 0
+	}
+	if c.attempts < math.MaxUint32 {
+		c.attempts++
+	}
+	if c.attempts > c.policy.Budget {
+		return s.stop(Exhausted, i, now, actions)
+	}
+	delay := 250 * time.Millisecond << min(c.attempts-1, 5)
+	c.state, c.at = waiting, now.Add(delay)
+	return append(actions, action{backoff, i, delay})
+}
+
+func (s *Session) stop(reason Reason, index int, now time.Time, actions []action) []action {
+	if s.stopping {
+		return actions
+	}
+	s.stopping, s.reason, s.reasonIndex = true, reason, index
+	s.deadline = now.Add(s.grace)
+	s.coreAt = s.deadline.Add(-min(time.Second, s.grace/2))
+	actions = append(actions, action{kind: stopWorkers})
+	for _, i := range s.order {
+		c := &s.children[i]
+		switch c.state {
+		case waiting, spawning:
+			c.state = reaped
+		case alive:
+			if !c.policy.Producer {
+				c.state, c.at, c.revoked = closing, s.deadline, false
+				actions = append(actions, action{kind: closeChild, index: i})
+			}
+		case closing:
+			c.at, c.revoked = s.deadline, false
+		}
+	}
+	return actions
+}
+
+func (s *Session) advance(now time.Time, actions []action) []action {
+	if s.stopping {
+		consumersDone, allDone := s.workersDone, true
+		for _, c := range s.children {
+			consumersDone = consumersDone && (c.policy.Producer || c.state == reaped)
+			allDone = allDone && c.state == reaped
+		}
+		for i := range s.children {
+			c := &s.children[i]
+			if c.policy.Producer && c.state == alive && (consumersDone || !now.Before(s.coreAt)) {
+				c.state, c.at, c.revoked = closing, s.deadline, false
+				if c.policy.CloseWindow != 0 {
+					c.at = now.Add(c.policy.CloseWindow)
+				}
+				actions = append(actions, action{kind: closeChild, index: i})
+			}
+		}
+		if !now.Before(s.deadline) && !s.workersDone && !s.workersForced {
+			s.workersForced = true
+			actions = append(actions, action{kind: forceWorkers})
+		}
+		s.finished = allDone && (s.workersDone || s.workersForced)
+	} else {
+		for i := range s.children {
+			c := &s.children[i]
+			enabled := c.enabled(s.permitted)
+			switch {
+			case c.state == waiting && enabled && !now.Before(c.at):
+				c.state = spawning
+				actions = append(actions, action{kind: spawn, index: i})
+			case c.state == alive && !enabled:
+				c.state, c.at, c.revoked = closing, now.Add(s.grace), true
+				actions = append(actions, action{kind: closeChild, index: i})
+			}
+		}
+	}
+	for i := range s.children {
+		c := &s.children[i]
+		if c.state == closing && !now.Before(c.at) {
+			c.state = killing
+			actions = append(actions, action{kind: kill, index: i})
+		}
+	}
+	return actions
+}
+
+func (s *Session) waitFor(now time.Time) time.Duration {
+	next := now.Add(250 * time.Millisecond)
+	consider := func(at time.Time) {
+		if at.Before(next) {
+			next = at
+		}
+	}
+	if s.stopping {
+		next = now.Add(25 * time.Millisecond)
+		if !s.workersDone && !s.workersForced {
+			consider(s.deadline)
+		}
+	}
+	for _, c := range s.children {
+		switch {
+		case c.state == alive && c.policy.Producer && s.stopping:
+			consider(s.coreAt)
+		case c.state == closing || c.state == waiting && !s.stopping && c.enabled(s.permitted):
+			consider(c.at)
+		}
+	}
+	return max(0, next.Sub(now))
+}

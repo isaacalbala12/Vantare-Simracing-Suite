@@ -87,14 +87,6 @@ func (d *Demand) Request(signal Signal, intervalMS uint16) {
 	d.intervals[signal] = min(intervalMS, 5000)
 }
 
-func (d *Demand) Union(other Demand) {
-	for s := range signalCount {
-		if other.Contains(s) {
-			d.Request(s, other.intervals[s])
-		}
-	}
-}
-
 func (d Demand) Validate() error {
 	if d.carData() && !d.Contains(Cars) {
 		return protocol("señales por coche sin identidad")

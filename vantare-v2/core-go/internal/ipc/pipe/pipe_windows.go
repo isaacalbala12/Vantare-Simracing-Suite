@@ -1,4 +1,6 @@
-// Package pipe implements the Windows local IPC transport.
+// Package pipe es el transporte local de Windows (ipc/src/pipe.rs): E/S
+// solapada con plazo y cancelación, acceso solo del usuario actual, rechazo de
+// clientes remotos e identificación del otro extremo.
 package pipe
 
 import (
@@ -7,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"sync"
 	"time"
 	"unsafe"
@@ -15,6 +16,8 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+// IOTimeout es el plazo por operación; rige también el saludo y el silencio del
+// productor.
 const IOTimeout = 5 * time.Second
 const buffer = 64 << 10
 
@@ -23,28 +26,67 @@ type Peer struct {
 	Image string
 }
 
+// IsImage compara las rutas reales (alias, nombres cortos, uniones y enlaces
+// resueltos). Si alguna no se puede resolver, no hay confianza.
 func (p Peer) IsImage(expected string) bool {
-	if p.Image == "" || expected == "" {
-		return false
-	}
-	a, err := canonical(p.Image)
+	image, err := finalPath(p.Image)
 	if err != nil {
 		return false
 	}
-	b, err := canonical(expected)
-	return err == nil && strings.EqualFold(a, b)
+	want, err := finalPath(expected)
+	return err == nil && equalFoldASCII(image, want)
 }
-func canonical(path string) (string, error) {
+
+// finalPath es Path::canonicalize de Rust: la ruta que Windows da del fichero
+// abierto.
+func finalPath(path string) (string, error) {
+	if path == "" {
+		return "", os.ErrNotExist
+	}
 	path, err := filepath.Abs(path)
 	if err != nil {
 		return "", err
 	}
-	return filepath.EvalSymlinks(path)
-}
-func peer(pid uint32) (Peer, error) {
-	if pid == 0 {
-		return Peer{}, os.ErrPermission
+	name, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return "", err
 	}
+	h, err := windows.CreateFile(name, 0, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE,
+		nil, windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS, 0)
+	if err != nil {
+		return "", err
+	}
+	defer windows.CloseHandle(h)
+	buf := make([]uint16, 32*1024)
+	n, err := windows.GetFinalPathNameByHandle(h, &buf[0], uint32(len(buf)), 0)
+	if err != nil {
+		return "", err
+	}
+	if n >= uint32(len(buf)) {
+		return "", os.ErrInvalid
+	}
+	return windows.UTF16ToString(buf[:n]), nil
+}
+
+func equalFoldASCII(a, b string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	lower := func(c byte) byte {
+		if 'A' <= c && c <= 'Z' {
+			return c + 'a' - 'A'
+		}
+		return c
+	}
+	for i := range len(a) {
+		if lower(a[i]) != lower(b[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func peer(pid uint32) (Peer, error) {
 	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
 	if err != nil {
 		return Peer{}, err
@@ -58,7 +100,8 @@ func peer(pid uint32) (Peer, error) {
 	return Peer{pid, windows.UTF16ToString(buf[:size])}, nil
 }
 
-// Event is a manual-reset stop signal. Close it after its waiters have returned.
+// Event es una señal de parada de reinicio manual. Se cierra cuando ya no queda
+// nadie esperándola.
 type Event struct {
 	handle windows.Handle
 	once   sync.Once
@@ -86,13 +129,22 @@ func millis(d time.Duration) uint32 {
 	return uint32(min(max(d.Milliseconds(), 0), int64(windows.INFINITE-1)))
 }
 
+// Pipe es un extremo con E/S solapada: cada operación espera como mucho el plazo
+// y termina antes si se activa la señal de parada.
 type Pipe struct {
-	mu       sync.Mutex
+	mu       sync.Mutex // una operación a la vez
 	handle   windows.Handle
 	done     windows.Handle
 	stop     *Event
 	timeout  time.Duration
 	deadline time.Time
+
+	// Lo que el kernel usa durante una operación vive aquí, para no reservar
+	// memoria en cada una.
+	ov          windows.Overlapped
+	pin         runtime.Pinner
+	waits       [2]windows.Handle
+	transferred uint32
 }
 
 func newPipe(h windows.Handle, stop *Event, timeout time.Duration) (*Pipe, error) {
@@ -116,7 +168,9 @@ func (p *Pipe) Close() error {
 	return err
 }
 
-// Windows owns the buffer and OVERLAPPED until completion, including cancellation.
+// overlapped lanza una operación y espera su final, el plazo o la parada. Nunca
+// vuelve con la operación en vuelo: el kernel usa el OVERLAPPED y el búfer hasta
+// que termina o se cancela.
 func (p *Pipe) overlapped(wait uint32, data []byte, start func(*windows.Overlapped) error) (int, error) {
 	if p.handle == 0 {
 		return 0, os.ErrClosed
@@ -127,30 +181,29 @@ func (p *Pipe) overlapped(wait uint32, data []byte, start func(*windows.Overlapp
 	if err := windows.ResetEvent(p.done); err != nil {
 		return 0, err
 	}
-	ov := windows.Overlapped{HEvent: p.done}
-	var pin runtime.Pinner
-	pin.Pin(&ov)
+	p.ov = windows.Overlapped{HEvent: p.done}
+	p.pin.Pin(&p.ov)
 	if len(data) != 0 {
-		pin.Pin(&data[0])
+		p.pin.Pin(&data[0])
 	}
-	defer pin.Unpin()
-	if err := start(&ov); err != nil {
+	defer p.pin.Unpin()
+	if err := start(&p.ov); err != nil {
 		if errors.Is(err, windows.ERROR_PIPE_CONNECTED) {
-			return 0, nil
+			return 0, nil // el cliente llegó antes que ConnectNamedPipe
 		}
 		if !errors.Is(err, windows.ERROR_IO_PENDING) {
 			return 0, err
 		}
 	}
-	rc, waitErr := windows.WaitForMultipleObjects([]windows.Handle{p.done, p.stop.handle}, false, wait)
+	p.waits = [2]windows.Handle{p.done, p.stop.handle}
+	rc, waitErr := windows.WaitForMultipleObjects(p.waits[:], false, wait)
 	finished := waitErr == nil && rc == windows.WAIT_OBJECT_0
 	if !finished {
-		_ = windows.CancelIoEx(p.handle, &ov)
+		_ = windows.CancelIoEx(p.handle, &p.ov) // falla si ya había terminado
 	}
-	var transferred uint32
-	err := windows.GetOverlappedResult(p.handle, &ov, &transferred, true)
+	err := windows.GetOverlappedResult(p.handle, &p.ov, &p.transferred, true)
 	if err == nil {
-		return int(transferred), nil
+		return int(p.transferred), nil // también si terminó justo al cancelar
 	}
 	if !finished && errors.Is(err, windows.ERROR_OPERATION_ABORTED) {
 		if waitErr != nil {
@@ -206,8 +259,7 @@ func (p *Pipe) Read(data []byte) (int, error) {
 	}
 	data = data[:min(len(data), int(^uint32(0)))]
 	n, err := p.overlapped(wait, data, func(ov *windows.Overlapped) error {
-		var immediate uint32
-		return windows.ReadFile(p.handle, data, &immediate, ov)
+		return windows.ReadFile(p.handle, data, nil, ov)
 	})
 	if errors.Is(err, windows.ERROR_BROKEN_PIPE) {
 		return 0, io.EOF
@@ -229,8 +281,7 @@ func (p *Pipe) Write(data []byte) (int, error) {
 	}
 	data = data[:min(len(data), int(^uint32(0)))]
 	return p.overlapped(wait, data, func(ov *windows.Overlapped) error {
-		var immediate uint32
-		return windows.WriteFile(p.handle, data, &immediate, ov)
+		return windows.WriteFile(p.handle, data, nil, ov)
 	})
 }
 
@@ -253,9 +304,6 @@ func DefaultPipeName() (string, error) {
 	return "vantare-core-" + sid, nil
 }
 func pipePath(name string) (*uint16, error) {
-	if name == "" || strings.ContainsAny(name, "\\/") {
-		return nil, os.ErrInvalid
-	}
 	return windows.UTF16PtrFromString("\\\\.\\pipe\\" + name)
 }
 
@@ -305,9 +353,6 @@ func Connect(name string, stop *Event, timeout time.Duration) (*Pipe, error) {
 	}
 	if stop == nil {
 		return nil, os.ErrInvalid
-	}
-	if stop.IsSet() {
-		return nil, windows.ERROR_CONNECTION_ABORTED
 	}
 	h, err := windows.CreateFile(path, windows.GENERIC_READ|windows.GENERIC_WRITE, 0, nil, windows.OPEN_EXISTING,
 		windows.FILE_FLAG_OVERLAPPED|windows.SECURITY_SQOS_PRESENT|windows.SECURITY_ANONYMOUS, 0)

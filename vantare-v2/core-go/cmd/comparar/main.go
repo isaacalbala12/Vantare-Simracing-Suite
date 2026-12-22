@@ -213,6 +213,8 @@ func run(argv []string, out, stderr io.Writer) int {
 	rustProgram := flags.String("rust-programa", "", "ejecutable Rust")
 	goProgram := flags.String("go-programa", "", "ejecutable Go")
 	recording := flags.String("grabacion", "", "archivo que reciben por stdin los ejecutables")
+	name := flags.String("corpus", "", "golden LMU cuya salida Go se calcula aquí: lmu o lmu47")
+	testdata := flags.String("testdata", "testdata", "carpeta vantare-v2/testdata, con -corpus")
 	var rustArgs, goArgs args
 	flags.Var(&rustArgs, "rust-arg", "argumento Rust, repetible")
 	flags.Var(&goArgs, "go-arg", "argumento Go, repetible")
@@ -222,9 +224,11 @@ func run(argv []string, out, stderr io.Writer) int {
 		}
 		return 2
 	}
-	files := *rust != "" && *goFile != "" && *rustProgram == "" && *goProgram == "" && *recording == "" && len(rustArgs)+len(goArgs) == 0
-	live := (*rust != "") != (*rustProgram != "") && *goProgram != "" && *recording != "" && *goFile == "" && (*rustProgram != "" || len(rustArgs) == 0)
-	if flags.NArg() != 0 || (!files && !live) {
+	alone := *goFile == "" && *rustProgram == "" && *goProgram == "" && *recording == "" && len(rustArgs)+len(goArgs) == 0
+	computed := *name != "" && *rust != "" && alone
+	files := *name == "" && *rust != "" && *goFile != "" && *rustProgram == "" && *goProgram == "" && *recording == "" && len(rustArgs)+len(goArgs) == 0
+	live := *name == "" && (*rust != "") != (*rustProgram != "") && *goProgram != "" && *recording != "" && *goFile == "" && (*rustProgram != "" || len(rustArgs) == 0)
+	if flags.NArg() != 0 || (!files && !live && !computed) {
 		flags.Usage()
 		return 2
 	}
@@ -239,7 +243,13 @@ func run(argv []string, out, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "Rust: %v\n", err)
 		return 2
 	}
-	right, err := get(*goFile, *goProgram, goArgs)
+	var right source
+	if computed {
+		right.close = func() error { return nil }
+		right.reader, err = corpus(*name, *testdata)
+	} else {
+		right, err = get(*goFile, *goProgram, goArgs)
+	}
 	if err != nil {
 		if left.abort != nil {
 			left.abort()

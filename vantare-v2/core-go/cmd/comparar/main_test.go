@@ -57,6 +57,18 @@ func TestRecordingHelper(t *testing.T) {
 	os.Exit(0)
 }
 
+func TestCorpusMatchesGolden(t *testing.T) {
+	root := filepath.Join("..", "..", "..")
+	for name, photos := range map[string]string{"lmu": "10", "lmu47": "3839"} {
+		var out, stderr bytes.Buffer
+		golden := filepath.Join(root, "native", "runtime", "tests", "golden", name+".jsonl.gz")
+		code := run([]string{"-rust", golden, "-corpus", name, "-testdata", filepath.Join(root, "testdata")}, &out, &stderr)
+		if code != 0 || out.String() != "0 diferencias en "+photos+" fotos\n" {
+			t.Fatalf("%s: code=%d stdout=%q stderr=%q", name, code, &out, &stderr)
+		}
+	}
+}
+
 func TestDifferences(t *testing.T) {
 	cases := []struct {
 		name, left, right string

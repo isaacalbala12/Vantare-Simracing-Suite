@@ -234,10 +234,9 @@ type event struct {
 type Module struct {
 	// Open crea el lector; se llama la primera vez que hace falta y otra vez
 	// justo antes de pedir el reinicio.
-	Open    func() *Reader
-	reader  *Reader
-	last    time.Time
-	closing bool
+	Open   func() *Reader
+	reader *Reader
+	last   time.Time
 }
 
 // New usa el ejecutable en curso y VANTARE_BETA_ROOT.
@@ -269,19 +268,15 @@ func (m *Module) Request(h module.Host, _ uint32, method string, params json.Raw
 		return viewReply{m.view()}, nil
 	}
 	// Se vuelve a comprobar la generación activa y lo preparado justo antes.
-	ok := !m.closing && !h.Status().Live && m.Open().View().RestartAvailable
+	// El anfitrión dice si ya hay un cierre pendiente (puede cancelarse).
+	c, pending := h.(interface{ Closing() bool })
+	ok := !(pending && c.Closing()) && !h.Status().Live && m.Open().View().RestartAvailable
 	if ok {
 		h.Post(func(h module.Host) error { return h.RequestClose(module.CloseRestart) })
 	} else {
 		h.Observed().Note("updates", module.ErrDenied)
 	}
 	return accepted{ok}, nil
-}
-
-// Closing impide pedir otro reinicio mientras se cierra.
-func (m *Module) Closing(module.Host) error {
-	m.closing = true
-	return nil
 }
 
 func (m *Module) Subscribe(module.Host, string) error {

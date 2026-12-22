@@ -151,7 +151,6 @@ type Module struct {
 	id       uint32
 	kind     studio.WidgetKind
 	account  string
-	closing  bool
 }
 
 func (*Module) Methods() []string { return []string{"preview.render"} }
@@ -166,7 +165,7 @@ func (m *Module) Request(h module.Host, id uint32, _ string, params json.RawMess
 		return nil, module.ErrRejected
 	}
 	access := studio.Access(h)
-	if h.Status().Live || access == nil || m.closing {
+	if h.Status().Live || access == nil || closing(h) {
 		return nil, module.ErrDenied
 	}
 	if !r.Target.valid() {
@@ -223,7 +222,7 @@ func (m *Module) Tick(h module.Host) error {
 		return nil
 	}
 	s := h.Status()
-	allowed := !m.closing && !s.Live && s.Access.Verified && !s.Access.Blocked &&
+	allowed := !closing(h) && !s.Live && s.Access.Verified && !s.Access.Blocked &&
 		s.Account() == m.account && m.kind.Info(studio.Access(h)).Allowed
 	var (
 		img  Image
@@ -244,10 +243,20 @@ func (m *Module) Tick(h module.Host) error {
 	return h.Reply(m.id, "preview.render", imageReply{img}, nil)
 }
 
-// Closing cancela la captura en curso.
+// closing pregunta al anfitrión si hay un cierre pendiente; el usuario puede
+// cancelarlo, así que no se recuerda.
+func closing(h module.Host) bool {
+	c, ok := h.(interface{ Closing() bool })
+	return ok && c.Closing()
+}
+
+// Closing cancela la captura en curso y la contesta.
 func (m *Module) Closing(h module.Host) error {
-	m.closing = true
-	return m.Tick(h)
+	if !m.Capturer.Busy() {
+		return nil
+	}
+	m.Capturer.Cancel()
+	return h.Reply(m.id, "preview.render", nil, module.ErrDenied)
 }
 
 // Close mata el proceso hijo y borra sus archivos.

@@ -11,6 +11,7 @@ var (
 	ClerkIssuer        = ""
 	ClerkClientID      = ""
 	ClerkRedirect      = ""
+	AccountPortalURL   = "" // portal de cuenta de producción
 	AccountBridgeURL   = ""
 	BillingEnvironment = ""
 	PostHogKey         = ""

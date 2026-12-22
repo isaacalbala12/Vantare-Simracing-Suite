@@ -342,6 +342,8 @@ func photoOptF(dst []byte, key string, q domain.Quality[float64]) []byte {
 }
 
 // photoFloat es jsonx.AppendFloat con un solo formateo en el rango habitual.
+// strconv copia los dígitos de golpe en formato 'e' y uno a uno en 'f': se pide
+// el primero y se mueve la coma aquí.
 func photoFloat(dst []byte, f float64) []byte {
 	abs := math.Abs(f)
 	if !(abs >= 1e-5 && abs < 1e16) {
@@ -350,14 +352,42 @@ func photoFloat(dst []byte, f float64) []byte {
 	if abs < 1<<53 && f == math.Trunc(f) {
 		return append(strconv.AppendInt(dst, int64(f), 10), '.', '0')
 	}
-	start := len(dst)
-	dst = strconv.AppendFloat(dst, f, 'f', -1, 64)
-	for _, b := range dst[start:] {
-		if b == '.' {
-			return dst
-		}
+	if f < 0 {
+		dst, f = append(dst, '-'), abs
 	}
-	return append(dst, '.', '0')
+	start := len(dst)
+	dst = strconv.AppendFloat(dst, f, 'e', -1, 64) // d[.ddd]e±XX
+	e := len(dst) - 4
+	exp := int(dst[e+2]-'0')*10 + int(dst[e+3]-'0')
+	negative := dst[e+1] == '-'
+	digits := e - start - 1 // sin el punto
+	if digits == 0 {
+		digits = 1
+	}
+	dst = dst[:e]
+	switch {
+	case negative: // 0.000ddd
+		var buf [24]byte
+		n := copy(buf[:], dst[start:start+1])
+		if digits > 1 {
+			n += copy(buf[n:], dst[start+2:])
+		}
+		dst = append(dst[:start], "0.00000"[:exp+1]...)
+		return append(dst, buf[:n]...)
+	case exp+1 < digits: // la coma se desplaza a la derecha
+		copy(dst[start+1:], dst[start+2:start+2+exp])
+		dst[start+1+exp] = '.'
+		return dst
+	default: // entero mayor que 2^53
+		if digits > 1 {
+			copy(dst[start+1:], dst[start+2:])
+			dst = dst[:len(dst)-1]
+		}
+		for ; digits <= exp; digits++ {
+			dst = append(dst, '0')
+		}
+		return append(dst, '.', '0')
+	}
 }
 
 func photoSectors(dst []byte, open string, sectors []domain.Quality[float64]) []byte {

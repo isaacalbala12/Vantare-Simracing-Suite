@@ -5,37 +5,8 @@ package engineer
 import (
 	"errors"
 
-	"vantare/core/internal/domain"
 	"vantare/core/internal/flows"
 )
-
-// Frame es un corte del núcleo: foto, cola del journal y, si la hay, una entrega.
-type Frame struct {
-	Snapshot domain.Snapshot
-	Tail     flows.Cursor
-	Delivery flows.Delivery // Tag DeliveryNone: sin entrega
-}
-
-func (f *Frame) validate() error {
-	if f.Tail.Epoch != f.Snapshot.Epoch || f.Tail.Index == ^uint64(0) {
-		return errors.New("foto y cola no comparten época")
-	}
-	if f.Delivery.Tag == flows.DeliveryNone {
-		return nil
-	}
-	cursor := f.Delivery.Cursor()
-	if cursor.Epoch > f.Tail.Epoch || cursor.Index > f.Tail.Index {
-		return errors.New("entrega supera la cola")
-	}
-	if f.Delivery.Tag == flows.DeliveryEvent {
-		event := f.Delivery.Event
-		if cursor.Index == 0 || event.Sequence() == 0 || !event.IsFact && event.Pit.WasInPits == event.Pit.InPits ||
-			cursor.Epoch == f.Snapshot.Epoch && event.Sequence() > f.Snapshot.Sequence {
-			return errors.New("evento fuera del corte")
-		}
-	}
-	return nil
-}
 
 // Applied es lo nuevo de un Frame.
 type Applied struct {
@@ -69,14 +40,12 @@ func (e *Engineer) Cursor() *flows.Cursor {
 	return &c
 }
 
-// Apply guarda el punto de control antes de confirmar: un fallo no adelanta ni
+// Apply recibe un frame ya validado por el códec de flows. Guarda el punto de
+// control antes de confirmar: un fallo no adelanta ni
 // la memoria ni el cursor. El cursor garantiza no repetir el hecho, no que el
 // audio suene exactamente una vez si el proceso muere entre guardar y sonar.
-func (e *Engineer) Apply(frame *Frame, checkpoint string) (Applied, error) {
+func (e *Engineer) Apply(frame *flows.Frame, checkpoint string) (Applied, error) {
 	var result Applied
-	if err := frame.validate(); err != nil {
-		return result, err
-	}
 	revision := [2]uint64{frame.Snapshot.Epoch, frame.Snapshot.Sequence}
 	if p := e.revision; p != nil && (p[0] > revision[0] || p[0] == revision[0] && p[1] > revision[1]) {
 		return result, errors.New("foto retrocede")

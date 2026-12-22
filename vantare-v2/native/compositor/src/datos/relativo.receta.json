@@ -56,7 +56,6 @@
       {
         "tipo": "caja",
         "id": "franja",
-        "visible": "aviso_visible",
         "estilo": {
           "direccion": "fila",
           "justificar": "entre",
@@ -70,7 +69,8 @@
             "estilo": { "tipo": "$tipo.cabecera", "color": "$color.aviso.amarilla_texto" } },
           { "tipo": "texto", "id": "franja_derecha", "texto": "{aviso_derecha}",
             "estilo": { "tipo": "$tipo.cabecera", "color": "$color.aviso.amarilla_texto" } }
-        ]
+        ],
+        "estados": [{ "cuando": "!aviso_visible", "estilo": { "alto": 0, "opacidad": 0 } }]
       },
       {
         "tipo": "caja",

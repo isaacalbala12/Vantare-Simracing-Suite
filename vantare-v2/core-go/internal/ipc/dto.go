@@ -81,7 +81,7 @@ type StateDTO struct {
 	Capabilities     CapabilitiesDTO        `json:"capabilities" required:"true"`
 	Session          SessionDTO             `json:"session" required:"true"`
 	Flags            WireQuality[[]FlagDTO] `json:"flags,omitzero"`
-	Cars             []CarDTO               `json:"cars,omitzero"`
+	Cars             []CarDTO               `json:"cars,omitempty"`
 	Player           *PlayerDTO             `json:"player,omitzero"`
 }
 
@@ -189,7 +189,7 @@ type CarDTO struct {
 	LastLapS             WireQuality[jsonx.F64]       `json:"last_lap_s,omitzero"`
 	BestLapS             WireQuality[jsonx.F64]       `json:"best_lap_s,omitzero"`
 	EstimatedLapS        WireQuality[jsonx.F64]       `json:"estimated_lap_s,omitzero"`
-	LastSectorsS         []WireQuality[jsonx.F64]     `json:"last_sectors_s,omitzero"`
+	LastSectorsS         []WireQuality[jsonx.F64]     `json:"last_sectors_s,omitempty"`
 	GapLeader            WireQuality[GapDTO]          `json:"gap_leader,omitzero"`
 	GapAhead             WireQuality[GapDTO]          `json:"gap_ahead,omitzero"`
 	GapClassLeader       WireQuality[GapDTO]          `json:"gap_class_leader,omitzero"`
@@ -206,8 +206,8 @@ type CarDTO struct {
 	GridPosition         WireQuality[uint32]          `json:"grid_position,omitzero" absent:"true"`
 	PitStops             WireQuality[uint32]          `json:"pit_stops,omitzero" absent:"true"`
 	TyreCompound         WireQuality[TyreCompoundDTO] `json:"tyre_compound,omitzero" absent:"true"`
-	BestSectorsS         []WireQuality[jsonx.F64]     `json:"best_sectors_s,omitzero"`
-	CurrentSectorsS      []WireQuality[jsonx.F64]     `json:"current_sectors_s,omitzero"`
+	BestSectorsS         []WireQuality[jsonx.F64]     `json:"best_sectors_s,omitempty"`
+	CurrentSectorsS      []WireQuality[jsonx.F64]     `json:"current_sectors_s,omitempty"`
 	DriverRating         WireQuality[DriverRatingDTO] `json:"driver_rating,omitzero" absent:"true"`
 	SafetyRating         WireQuality[jsonx.F64]       `json:"safety_rating,omitzero" absent:"true"`
 	RelativeTrendSPerLap WireQuality[jsonx.F64]       `json:"relative_trend_s_per_lap,omitzero" absent:"true"`
@@ -274,7 +274,7 @@ type PlayerDTO struct {
 	FuelCapacityL        WireQuality[jsonx.F64]    `json:"fuel_capacity_l,omitzero"`
 	FuelPerLapL          WireQuality[jsonx.F64]    `json:"fuel_per_lap_l,omitzero"`
 	FuelLapsLeft         WireQuality[jsonx.F64]    `json:"fuel_laps_left,omitzero"`
-	FuelHistory          []FuelLapDTO              `json:"fuel_history,omitzero"`
+	FuelHistory          []FuelLapDTO              `json:"fuel_history,omitempty"`
 	DeltaBestS           WireQuality[jsonx.F64]    `json:"delta_best_s,omitzero"`
 	PitLimiterActive     WireQuality[bool]         `json:"pit_limiter_active,omitzero"`
 	PitStopStopped       WireQuality[bool]         `json:"pit_stop_stopped,omitzero"`
@@ -308,4 +308,49 @@ const (
 
 func (v *StartPhaseDTO) UnmarshalJSON(data []byte) error {
 	return decodeEnum(data, v, "", StartPhaseDTOGrid, StartPhaseDTOFormation, StartPhaseDTOCountdown, StartPhaseDTORacing)
+}
+
+func (v *SnapshotDTO) UnmarshalJSON(data []byte) error {
+	type wire SnapshotDTO
+	return decodeObject(data, (*wire)(v), false)
+}
+
+func (v *OriginDTO) UnmarshalJSON(data []byte) error {
+	type wire OriginDTO
+	return decodeObject(data, (*wire)(v), false)
+}
+
+func (v *CapabilitiesDTO) UnmarshalJSON(data []byte) error {
+	type wire CapabilitiesDTO
+	return decodeObject(data, (*wire)(v), false)
+}
+
+func (v *StateDTO) UnmarshalJSON(data []byte) error {
+	type wire StateDTO
+	return decodeObject(data, (*wire)(v), false)
+}
+
+func (v *SessionDTO) UnmarshalJSON(data []byte) error {
+	type wire SessionDTO
+	return decodeObject(data, (*wire)(v), false)
+}
+
+func (v *FlagDTO) UnmarshalJSON(data []byte) error {
+	type wire FlagDTO
+	return decodeObject(data, (*wire)(v), false)
+}
+
+func (v *CarDTO) UnmarshalJSON(data []byte) error {
+	type wire CarDTO
+	return decodeObject(data, (*wire)(v), false)
+}
+
+func (v *PoseDTO) UnmarshalJSON(data []byte) error {
+	type wire PoseDTO
+	return decodeObject(data, (*wire)(v), false)
+}
+
+func (v *PlayerDTO) UnmarshalJSON(data []byte) error {
+	type wire PlayerDTO
+	return decodeObject(data, (*wire)(v), false)
 }

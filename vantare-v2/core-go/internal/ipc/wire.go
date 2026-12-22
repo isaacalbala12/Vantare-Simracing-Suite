@@ -142,10 +142,11 @@ func readTuple(data []byte, values ...any) error {
 }
 
 func decodeEnum[T ~string](data []byte, dst *T, fallback T, allowed ...T) error {
-	var value T
-	if err := json.Unmarshal(data, &value); err != nil {
+	var decoded string
+	if err := json.Unmarshal(data, &decoded); err != nil {
 		return err
 	}
+	value := T(decoded)
 	if slices.Contains(allowed, value) {
 		*dst = value
 		return nil

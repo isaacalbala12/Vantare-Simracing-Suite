@@ -108,19 +108,23 @@ func (d Demand) Validate() error {
 }
 
 func (d Demand) MarshalJSON() ([]byte, error) {
-	body := []byte{'{'}
-	for s := range signalCount {
-		if !d.Contains(s) {
+	return d.appendJSON(nil), nil
+}
+func (d Demand) appendJSON(body []byte) []byte {
+	start := len(body)
+	body = append(body, '{')
+	for signal := range signalCount {
+		if !d.Contains(signal) {
 			continue
 		}
-		if len(body) > 1 {
+		if len(body) > start+1 {
 			body = append(body, ',')
 		}
-		body = strconv.AppendQuote(body, s.String())
+		body = appendJSONString(body, signal.String())
 		body = append(body, ':')
-		body = strconv.AppendUint(body, uint64(d.intervals[s]), 10)
+		body = strconv.AppendUint(body, uint64(d.intervals[signal]), 10)
 	}
-	return append(body, '}'), nil
+	return append(body, '}')
 }
 
 func (d *Demand) UnmarshalJSON(data []byte) error {

@@ -67,7 +67,7 @@ Config y trazas: `benchmarks/arrastre-y-resize.benchmark.json`, `benchmarks/trac
 
 - ADR rebuild: `docs/adr/0003-overlay-studio-v3-rebuild.md`
 - Plan maestro: `docs/superpowers/plans/2026-07-10-overlay-studio-rebuild-master.md`
-- Editor único y separación interna entre canvas, inspector y renderizadores: [AGENTS](../../AGENTS.md).
+- Editor único y separación interna entre canvas, inspector y renderizadores.
 
 ## #1562 · Ocultar fuera de pista
 

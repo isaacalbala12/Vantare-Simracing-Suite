@@ -49,7 +49,7 @@ partir de estos contadores: publicar fases y límites explícitos.
 
 Desde `native/`, construir un único Release con símbolos para todos los brazos.
 El comando Cargo del ejemplo es el interior; ejecutarlo por compilar.ps1
-en el worktree propio, con la cola y el límite de jobs de AGENTS.md:
+en el worktree propio, con la cola y el límite de jobs de `native/README.md`:
 
 ```powershell
 $env:RUSTC_WRAPPER = (Get-Command sccache).Source

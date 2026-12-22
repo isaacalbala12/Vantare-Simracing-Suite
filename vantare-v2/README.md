@@ -6,7 +6,7 @@ Windows 10/11 y Le Mans Ultimate siguen siendo el objetivo principal de desarrol
 
 ## Desarrollo
 
-Lee [native/README.md](native/README.md), los README de sus crates y [AGENTS.md](AGENTS.md).
+Lee [native/README.md](native/README.md) y los README de sus crates.
 Los gates de la aplicación son formato, check, Clippy, Nextest, lifecycle y telemetría;
 Go y pnpm no forman parte de ellos. Respetar la cola de compilación del worktree.
 El [empaquetado nativo](native/packaging/README.md) tiene su propio contrato y

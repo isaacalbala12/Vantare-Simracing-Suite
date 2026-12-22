@@ -7,7 +7,6 @@
 
 - Stack y optimizaciones: [`V2-STACK-AND-PERFORMANCE.md`](./V2-STACK-AND-PERFORMANCE.md)
 - **Documentación proyecto (visión, estado, workflow):** [`proyecto/README.md`](./proyecto/README.md)
-- **Prompt continuar orquestador:** [`proyecto/PROMPT-ORQUESTADOR.md`](./proyecto/PROMPT-ORQUESTADOR.md)
 - **Dirección visual (Hub v5):** [`V2-DESIGN-REFERENCE.md`](./V2-DESIGN-REFERENCE.md) · [`hub_main_v5.html`](../hub_main_v5.html)
 - Código scaffold: [`../vantare-v2/`](../vantare-v2/)
 

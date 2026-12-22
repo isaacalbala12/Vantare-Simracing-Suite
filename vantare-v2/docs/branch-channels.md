@@ -1,14 +1,5 @@
 # Canales de ramas y promociones
 
-> **Seguimiento vigente (#1503): GitHub Issues de este repositorio y GitHub
-> Project Vantare.** Leer la issue y actualizarla tras cada cambio material; el
-> worker escribe su entrada del handoff en el cuerpo del PR y el orquestador la
-> traslada al fusionar, en un PR de docs propio que agrupe varias fusiones.
-> Handoff e issue reflejan el mismo estado; registrar PR, checks, SHA y canal
-> real. Los enlaces y estados de trackers anteriores son evidencia histórica, no
-> instrucciones.
-
-
 ## Contrato canónico
 
 ### Gate de publicación del motor 2 (#1840)
@@ -68,7 +59,7 @@ Credenciales, despliegue, timer y primera escritura requieren autorización sepa
 Las ramas de código siguen las validaciones de canal descritas aquí.
 
 La proteccion efectiva requiere que el check `Validate promotion path` siga
-siendo obligatorio y que los cambios en `.github/`, `AGENTS.md` y
+siendo obligatorio y que los cambios en `.github/` y
 `docs/roadmap/` requieran Code Owner review. La existencia de `CODEOWNERS` no
 demuestra por si sola que la configuracion remota ya lo exija.
 

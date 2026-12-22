@@ -173,6 +173,10 @@ func TestListLimits(t *testing.T) {
 	if len(*s.Columns) != 12 || len(*s.PracticeColumns) != 12 || len(*s.QualifyingColumns) != 12 || len(*s.FooterSlots) != 9 {
 		t.Error("Standings", len(*s.Columns), len(*s.PracticeColumns), len(*s.QualifyingColumns), len(*s.FooterSlots))
 	}
+	// Recortada del todo: un append no escribe sobre lo descartado.
+	if cap(*s.Columns) != 12 || cap(*s.FooterSlots) != 9 {
+		t.Error("capacidad", cap(*s.Columns), cap(*s.FooterSlots))
+	}
 	r := decode(t, `{"kind":"relative","designSystem":"eficiencia","columns":`+list(8, gap)+
 		`,"footerSlots":`+list(10, `"a"`)+`}`).Normalized().Value.(RelativeSettings)
 	if len(*r.Columns) != 7 || len(r.FooterSlots) != 9 {

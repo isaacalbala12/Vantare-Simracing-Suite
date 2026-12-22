@@ -113,9 +113,7 @@ func (w WidgetSettings) MarshalJSON() ([]byte, error) {
 }
 
 func (w *WidgetSettings) UnmarshalJSON(data []byte) error {
-	if err := jsonx.Validate(data); err != nil {
-		return err
-	}
+	// El documento entero lo valida DecodeSettings.
 	tag, repeated, err := objectFields(data)
 	if err != nil {
 		return err

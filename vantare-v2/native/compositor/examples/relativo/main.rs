@@ -344,7 +344,7 @@ mod ventana {
         let fin = o.salir_tras.map(|s| Instante(inicio.0 + s));
         let paso = o.cada.as_secs_f64();
         let mut indice = 0_usize;
-        let mut proxima = Some(inicio);
+        let mut proxima = (!o.pipe && !fotos.is_empty()).then_some(inicio);
         let mut ultimo_modelo: Option<Value> = None;
         loop {
             let ahora = p.ahora().map_err(|e| e.to_string())?;
@@ -369,9 +369,7 @@ mod ventana {
                 .into_iter()
                 .flatten()
                 .min_by(|a, b| a.0.total_cmp(&b.0));
-            let pintadas = escena
-                .proximo_fotograma()
-                .is_some_and(|t| t.0 <= ahora.0 + 0.001);
+            let pintadas = escena.requiere_refresco();
             match bucle
                 .esperar_hasta(p, pintadas, limite)
                 .map_err(|e| e.to_string())?

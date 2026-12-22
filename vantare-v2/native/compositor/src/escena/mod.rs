@@ -593,9 +593,13 @@ impl Escena {
         *self = siguiente;
         Ok(lote)
     }
+    /// Solo las transiciones pintadas requieren un reloj de refresco.
+    pub fn requiere_refresco(&self) -> bool {
+        self.vivas.values().any(|v| v.pintada.is_some())
+    }
     /// El anfitrión sincroniza este trabajo con SU siguiente fotograma; no hay frecuencia fija.
     pub fn proximo_fotograma(&self) -> Option<Instante> {
-        if self.vivas.values().any(|v| v.pintada.is_some()) {
+        if self.requiere_refresco() {
             Some(self.ultimo)
         } else {
             self.fantasmas

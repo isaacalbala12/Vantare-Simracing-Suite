@@ -65,6 +65,30 @@ pub enum Suceso {
     PantallasCambiadas,
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Espera {
+    Eventos,
+    Plazo(Instante),
+    Refresco,
+}
+
+fn tipo_espera(transiciones_pintadas: bool, limite: Option<Instante>) -> Espera {
+    if transiciones_pintadas {
+        Espera::Refresco
+    } else {
+        limite.map_or(Espera::Eventos, Espera::Plazo)
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn reposo_no_solicita_refrescos() {
+    let refrescos = (0..120).filter(|_| tipo_espera(false, None) == Espera::Refresco).count();
+    assert_eq!(refrescos, 0);
+    assert!(matches!(tipo_espera(false, Some(Instante(1.0))), Espera::Plazo(_)));
+    assert!(tipo_espera(true, None) == Espera::Refresco);
+}
+
 /// Espera sin crear hilos. El lector conserva un Avisador y debe cerrarse antes del bucle.
 pub struct Bucle {
     evento: Avisador,
@@ -170,35 +194,33 @@ impl Bucle {
         let handles: Vec<_> = std::iter::once(self.evento.0.0)
             .chain(self.vigilancias.iter().map(|v| v.handle))
             .collect();
+        let tipo = tipo_espera(transiciones_pintadas, limite);
         loop {
-            let espera = if let Some(limite) = limite {
-                let restante = (limite.0 - plataforma.ahora()?.0).max(0.0);
-                u32::try_from(
-                    std::time::Duration::try_from_secs_f64(restante)
+            let espera = match tipo {
+                Espera::Eventos => INFINITE,
+                Espera::Plazo(limite) => {
+                    let restante = (limite.0 - plataforma.ahora()?.0).max(0.0);
+                    let nanos = std::time::Duration::try_from_secs_f64(restante)
                         .map_err(|_| super::Error::Entrada("Plazo inválido"))?
-                        .as_millis(),
-                )
-                .unwrap_or(INFINITE - 1)
-            } else {
-                INFINITE
+                        .as_nanos();
+                    u32::try_from(nanos.div_ceil(1_000_000)).unwrap_or(INFINITE - 1)
+                }
+                Espera::Refresco => {
+                    if self.estado_reloj.get() == Some(0xc01e_0006) || self.reloj_fallido.get() {
+                        16
+                    } else {
+                        0
+                    }
+                }
             };
             unsafe {
                 let resultado = MsgWaitForMultipleObjectsEx(
                     Some(&handles),
-                    if transiciones_pintadas {
-                        if self.estado_reloj.get() == Some(0xc01e_0006) || self.reloj_fallido.get()
-                        {
-                            16
-                        } else {
-                            0
-                        }
-                    } else {
-                        espera
-                    },
+                    espera,
                     QS_ALLINPUT,
                     MWMO_INPUTAVAILABLE,
                 );
-                if resultado == WAIT_TIMEOUT && !transiciones_pintadas {
+                if resultado == WAIT_TIMEOUT && matches!(tipo, Espera::Plazo(_)) {
                     return Ok(Suceso::Fotograma(plataforma.ahora()?));
                 }
                 if let Some(suceso) = self.suceso_handle(resultado)? {
@@ -223,7 +245,7 @@ impl Bucle {
                 if let Some(suceso) = self.pendiente(&handles)? {
                     return Ok(suceso);
                 }
-                if transiciones_pintadas {
+                if tipo == Espera::Refresco {
                     if let Some(reloj) = self.reloj.filter(|_| !self.reloj_fallido.get()) {
                         // SAFETY: handles vivos, el modelo es manual-reset para que el
                         // reloj no consuma un aviso antes de identificarlo en pendiente.

@@ -238,6 +238,35 @@ pub struct Plataforma {
     _dpi: ventana::ContextoDpi,
 }
 
+fn aplicar_si_hay_trabajo(lote: &Lote, aplicar: impl FnOnce() -> Resultado<()>) -> Resultado<()> {
+    if lote.operaciones.is_empty() {
+        return Ok(());
+    }
+    aplicar()
+}
+
+#[cfg(test)]
+#[test]
+fn reposo_no_envia_ningun_commit() -> Resultado<()> {
+    let mut commits = 0;
+    for _ in 0..120 {
+        aplicar_si_hay_trabajo(&Lote::default(), || {
+            commits += 1;
+            Ok(())
+        })?;
+    }
+    assert_eq!(commits, 0);
+    aplicar_si_hay_trabajo(
+        &Lote { operaciones: vec![Operacion::Quitar { id: CapaId(1) }] },
+        || {
+            commits += 1;
+            Ok(())
+        },
+    )?;
+    assert_eq!(commits, 1);
+    Ok(())
+}
+
 impl Plataforma {
     pub fn nueva(modo: Modo, region: RECT, fuentes: &Path) -> Resultado<Self> {
         Self::nueva_con(modo, region, fuentes, Opciones::default())
@@ -249,6 +278,9 @@ impl Plataforma {
         fuentes: &Path,
         opciones: Opciones,
     ) -> Resultado<Self> {
+        if std::env::var_os("VANTARE_SIN_GRAFICOS").is_some() {
+            return Err(Error::Entrada("Presentación gráfica desactivada"));
+        }
         if opciones
             .repeticion_finita
             .is_some_and(|s| !s.is_finite() || !(0.0..=3600.0).contains(&s))
@@ -395,7 +427,7 @@ impl Plataforma {
         self.validar_lote(lote)?;
         let comienzo = Instant::now();
         let antes = self.diagnostico();
-        let resultado = self.aplicar_preparado(lote);
+        let resultado = aplicar_si_hay_trabajo(lote, || self.aplicar_preparado(lote));
         if self.midiendo {
             let duracion_ms = comienzo.elapsed().as_secs_f64() * 1000.0;
             self.trabajos_ms.push(duracion_ms);

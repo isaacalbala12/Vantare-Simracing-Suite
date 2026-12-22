@@ -578,7 +578,7 @@ func suggestedName(race, strategyName string) string {
 	if deviceName(stem) {
 		stem = "Plan " + stem
 	}
-	if name := stem + ".csv"; fileOf(name) != nil {
+	if name := stem + ".csv"; validName(name) {
 		return name
 	}
 	return fallbackName

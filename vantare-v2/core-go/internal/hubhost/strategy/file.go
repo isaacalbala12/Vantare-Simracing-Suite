@@ -41,14 +41,18 @@ type ticket struct {
 	expires  time.Time
 }
 
+// validName es la misma regla que `fileName` del contrato web.
+func validName(name string) bool {
+	return name != "" && len(name) <= nameLimit && name != "." && name != ".." && !strings.ContainsAny(name, `/\:`) &&
+		strings.IndexFunc(name, func(c rune) bool { return unicode.IsControl(c) || invisible(c) }) < 0
+}
+
 // fileOf es el nombre que puede viajar al Hub, o nil.
 func fileOf(path string) *fileName {
-	name := filepath.Base(path)
-	if name == "" || len(name) > nameLimit || name == "." || name == ".." || strings.ContainsAny(name, `/\:`) ||
-		strings.IndexFunc(name, func(c rune) bool { return unicode.IsControl(c) || invisible(c) }) >= 0 {
-		return nil
+	if name := filepath.Base(path); validName(name) {
+		return &fileName{name}
 	}
-	return &fileName{name}
+	return nil
 }
 
 // deviceName: Windows convierte estos nombres en dispositivos, con o sin

@@ -3,6 +3,7 @@ package engineer
 import (
 	"math"
 
+	"vantare/core/internal/crt"
 	"vantare/core/internal/domain"
 	"vantare/core/internal/ipc"
 )
@@ -35,7 +36,7 @@ func spotterAvailability(snapshot *domain.Snapshot) ipc.Spotter {
 	if !ok || !known || !finite(speed) {
 		return ipc.SpotterUnavailableSpatial
 	}
-	if speed < 10 || math.Hypot(vx, vy) < 10 {
+	if speed < 10 || crt.Hypot(vx, vy) < 10 {
 		return ipc.SpotterWaitingLowSpeed
 	}
 	return ipc.SpotterReady
@@ -49,7 +50,7 @@ func evaluateSpotter(snapshot *domain.Snapshot, existing Intent) Intent {
 	}
 	car := snapshot.State.PlayerCar()
 	pose, vx, vy, _ := motion(car)
-	sin, cos := math.Sincos(pose.YawRad)
+	sin, cos := crt.Sin(pose.YawRad), crt.Cos(pose.YawRad)
 	var left, right bool
 	for i := range snapshot.State.Cars {
 		rival := &snapshot.State.Cars[i]

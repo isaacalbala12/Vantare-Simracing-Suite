@@ -13,7 +13,6 @@ sigue vigente y conserva evidencia técnica. El estado operativo vive en GitHub 
 - `product-contract.md`: alcance, experiencia, licencias, privacidad e idiomas.
 - `project-map.md`: módulos, fronteras y caminos de datos; el estado operativo vive en GitHub Issues.
 - `../roadmap-maintenance.md`: actualización por Codex y publicación del roadmap gráfico.
-- `research-policy.md`: investigación de productos, repositorios y apps.
 - `handoffs/telemetry-core.md`: núcleo live y continuidad del programa de retirada V1, auditoría integral V2 y optimización medida.
 - `../superpowers/specs/2026-09-03-telemetria-v2-plan-maestro.md`: único maestro operativo de ese programa; sustituye la secuencia Huella mínima A–J.
 - `handoffs/telemetry-analysis.md`: análisis post-sesión.

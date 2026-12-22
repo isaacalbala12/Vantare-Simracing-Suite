@@ -12,6 +12,7 @@ import (
 
 	"vantare/core/internal/ipc"
 	"vantare/core/internal/ipc/pipe"
+	"vantare/core/internal/services/process"
 )
 
 // fakeHelper hace de vantare-services.
@@ -431,5 +432,17 @@ func TestRealHubPipeSequenceAndShutdownWithARequestInFlight(t *testing.T) {
 	}
 	if helper.closed == 0 {
 		t.Fatal("auxiliar sin recoger")
+	}
+}
+
+func TestOnlyATransportFailureOfTheRealClientAllowsAReplacement(t *testing.T) {
+	for _, c := range []struct {
+		err       process.ConnectionError
+		reconnect bool
+	}{{process.ConnectionError{}, true}, {process.ErrProtocol, false}, {process.ErrVersion, false}, {process.ErrSequence, false}} {
+		var got *HelperError
+		if !errors.As(helperError(c.err), &got) || got.Reconnect != c.reconnect || got.Message != c.err.Error() {
+			t.Error(c.err, got)
+		}
 	}
 }

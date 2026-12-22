@@ -53,6 +53,7 @@ type ServicesOptions struct {
 	Binary, Hub, Root string
 	Core              ipc.CoreLink
 	// StartHelper arranca el auxiliar gestionado; su error se enseña al usuario.
+	// nil = el proceso Binary de verdad.
 	StartHelper func(binary, root string, core ipc.CoreLink) (Helper, error)
 	// ReadPolicy pide al núcleo la política vigente.
 	ReadPolicy func(core ipc.CoreLink, stop *pipe.Event) (ipc.Policy, error)
@@ -100,6 +101,9 @@ type ServicesHost struct {
 }
 
 func newServicesHost(options ServicesOptions) *ServicesHost {
+	if options.StartHelper == nil {
+		options.StartHelper = startProcessHelper
+	}
 	if options.now == nil {
 		options.now = time.Now
 	}

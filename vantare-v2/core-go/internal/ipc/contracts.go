@@ -188,7 +188,7 @@ func (r *ResidentInstance) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &value); err != nil {
 		return err
 	}
-	if !lowerHex(value, 32) {
+	if !lowerHex(value, 64) {
 		return errors.New("invalid resident instance")
 	}
 	*r = ResidentInstance(value)
@@ -203,7 +203,7 @@ func (r *RunID) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	id, err := strconv.ParseUint(value, 10, 64)
-	if err != nil || strconv.FormatUint(id, 10) != value {
+	if err != nil || id == 0 || strconv.FormatUint(id, 10) != value {
 		return protocol("invalid run id")
 	}
 	*r = RunID(id)

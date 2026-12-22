@@ -1,5 +1,13 @@
 package ipc
 
+import (
+	"bytes"
+	"encoding/json"
+	"slices"
+
+	"vantare/core/internal/jsonx"
+)
+
 type LauncherAction string
 
 const (
@@ -57,6 +65,106 @@ type LauncherStatus struct {
 	Running        bool             `json:"running" required:"true"`
 	Decision       *Decision        `json:"decision"`
 	Extension      *ExecutionStatus `json:"extension,omitzero"`
+}
+
+func (v *LauncherStatus) UnmarshalJSON(data []byte) error {
+	type wire LauncherStatus
+	members, err := objectMembers(data)
+	if err != nil {
+		return err
+	}
+	// La extensión se lee aparte: la suya es la única que puede fallar sola.
+	raw := members["extension"]
+	delete(members, "extension")
+	rest, err := jsonx.Marshal(members)
+	if err != nil {
+		return err
+	}
+	var decoded wire
+	if err := decodeObject(rest, &decoded, false); err != nil {
+		return err
+	}
+	if len(raw) > 0 {
+		if decoded.Extension, err = decodeExtension(raw); err != nil {
+			return err
+		}
+	}
+	*v = LauncherStatus(decoded)
+	return nil
+}
+
+// decodeExtension descarta una extensión mala o futura sin perder el estado.
+// Solo falla lo que tampoco es JSON para serde. Las claves repetidas valen:
+// Rust la lee primero como Value y se queda con la última.
+func decodeExtension(raw []byte) (*ExecutionStatus, error) {
+	if err := validateEventJSON(raw); err != nil {
+		return nil, err
+	}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+	var tree any
+	if err := decoder.Decode(&tree); err != nil {
+		return nil, err
+	}
+	normal, err := jsonx.Marshal(tree)
+	if err != nil {
+		return nil, err
+	}
+	var status ExecutionStatus
+	if string(normal) == "null" || json.Unmarshal(normal, &status) != nil || !status.valid() {
+		return nil, nil
+	}
+	return &status, nil
+}
+
+// LauncherStatusBytes escribe el estado; si la extensión no cabe, lo manda sin
+// ella para que siga siendo legible.
+func LauncherStatusBytes(status *LauncherStatus) ([]byte, error) {
+	data, err := jsonx.Marshal(status)
+	if err != nil || len(data) <= MaxStatusBytes || status.Extension == nil {
+		return data, err
+	}
+	legacy := *status
+	legacy.Extension = nil
+	return jsonx.Marshal(legacy)
+}
+
+// Las listas vacías se escriben [] como un Vec, nunca null.
+func (v LauncherStatus) MarshalJSON() ([]byte, error) {
+	type wire LauncherStatus
+	v.Profiles = orEmpty(v.Profiles)
+	return jsonx.Marshal(wire(v))
+}
+func (v Decision) MarshalJSON() ([]byte, error) {
+	type wire Decision
+	v.Actions = orEmpty(v.Actions)
+	return jsonx.Marshal(wire(v))
+}
+func (v ExecutionStatus) MarshalJSON() ([]byte, error) {
+	type wire ExecutionStatus
+	v.Capabilities, v.Events = orEmpty(v.Capabilities), orEmpty(v.Events)
+	return jsonx.Marshal(wire(v))
+}
+func (v RunResults) MarshalJSON() ([]byte, error) {
+	type wire RunResults
+	v.Steps = orEmpty(v.Steps)
+	return jsonx.Marshal(wire(v))
+}
+func orEmpty[T any](s []T) []T {
+	if s == nil {
+		return []T{}
+	}
+	return s
+}
+
+func (v *Registration) UnmarshalJSON(data []byte) error {
+	type wire Registration
+	return decodeObject(data, (*wire)(v), false)
+}
+
+func (v *Decision) UnmarshalJSON(data []byte) error {
+	type wire Decision
+	return decodeObject(data, (*wire)(v), false)
 }
 
 type Decision struct {
@@ -179,7 +287,7 @@ const (
 )
 
 var chainOutcomeFields = map[string][]string{
-	ChainOutcomeCompleted: {},
+	ChainOutcomeCompleted: nil,
 	ChainOutcomeFailed:    {"Reason"},
 	ChainOutcomeCancelled: {"CancelledReason"},
 }
@@ -417,7 +525,7 @@ const (
 )
 
 var ownershipFields = map[string][]string{
-	OwnershipUnknown: {},
+	OwnershipUnknown: nil,
 	OwnershipKnown:   {"Revision", "Profiles"},
 }
 
@@ -470,7 +578,7 @@ const (
 )
 
 var removalReceiptFields = map[string][]string{
-	RemovalReceiptAccepted: {},
+	RemovalReceiptAccepted: nil,
 	RemovalReceiptRejected: {"Reason"},
 }
 
@@ -582,4 +690,98 @@ type RetryChecked struct {
 func (v *RetryChecked) UnmarshalJSON(data []byte) error {
 	type wire RetryChecked
 	return decodeObject(data, (*wire)(v), true)
+}
+
+// valid son las reglas de ExecutionStatus::valid; lo que no las cumple no se
+// conserva.
+func (s *ExecutionStatus) valid() bool {
+	has := func(c Capability) bool { return slices.Contains(s.Capabilities, c) }
+	// reached dice si la ejecución ya está anunciada por el último evento.
+	reached := func(run RunID) bool {
+		return len(s.Events) > 0 && run <= s.Events[len(s.Events)-1].Seq
+	}
+	if len(s.Events) > EventLimit || len(s.Capabilities) > EventLimit {
+		return false
+	}
+	if o := s.Ownership; o != nil {
+		if !has(CapabilityLiveProfileOwnership) || len(o.Profiles) > ProfileLimit {
+			return false
+		}
+		for i, p := range o.Profiles {
+			if slices.ContainsFunc(o.Profiles[:i], func(q ProfileOwnership) bool { return q.Profile == p.Profile }) {
+				return false
+			}
+		}
+	}
+	active, question := s.Active, s.Question
+	if r := s.Results; r != nil {
+		if !has(CapabilityStepResultsRetry) || !r.valid() || !reached(r.Run) {
+			return false
+		}
+		if active != nil && (r.Outcome != nil || active.Run != r.Run || active.Revision != r.Revision || active.Account != r.Account) {
+			return false
+		}
+	}
+	if active != nil && question != nil &&
+		(active.Run != question.Run || active.Revision != question.Revision || active.Account != question.Account) {
+		return false
+	}
+	if active != nil && (!has(CapabilityCheckedControl) || !reached(active.Run)) {
+		return false
+	}
+	if question != nil && (!has(CapabilityCheckedAnswer) || !reached(question.Run)) {
+		return false
+	}
+	if len(s.Events) == 0 {
+		return s.FirstRetainedSeq == 1
+	}
+	if s.FirstRetainedSeq != s.Events[0].Seq {
+		return false
+	}
+	for i, e := range s.Events {
+		if i > 0 && (e.Seq == 0 || s.Events[i-1].Seq != e.Seq-1) {
+			return false
+		}
+		k := e.Kind
+		switch k.Kind {
+		case EventKindRemovalReceived, EventKindRemovalFinished:
+			if !has(CapabilityLiveProfileOwnership) {
+				return false
+			}
+		case EventKindStarted, EventKindFinished:
+			if k.Run > e.Seq {
+				return false
+			}
+		case EventKindOrderReceived:
+			if k.OrderReceivedReceipt.Run > e.Seq {
+				return false
+			}
+		case EventKindReceived:
+			if k.ReceivedReceipt.Run > e.Seq {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func (r *RunResults) valid() bool {
+	if len(r.Steps) == 0 || len(r.Steps) > StepLimit {
+		return false
+	}
+	for i, step := range r.Steps {
+		if int(step.Index) != i {
+			return false
+		}
+		if r.Outcome == nil {
+			continue
+		}
+		if step.State == StepStatePending || step.State == StepStateWaiting || step.State == StepStateLaunching {
+			return false
+		}
+		if r.Outcome.Kind == ChainOutcomeCompleted && step.State != StepStateReady && step.State != StepStateNotSelected {
+			return false
+		}
+	}
+	return true
 }

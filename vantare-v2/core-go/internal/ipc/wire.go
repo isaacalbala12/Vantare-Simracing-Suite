@@ -151,7 +151,7 @@ func decodeEnum[T ~string](data []byte, dst *T, fallback T, allowed ...T) error 
 		*dst = value
 		return nil
 	}
-	if fallback != "" && value != "" {
+	if fallback != "" {
 		*dst = fallback
 		return nil
 	}
@@ -332,7 +332,9 @@ func unmarshalTagged(data []byte, dst any, variants map[string][]string) error {
 			return err
 		}
 	}
-	if len(members) > 0 {
+	// serde ignora lo que sobre en una variante sin datos (lista nil), aunque
+	// el tipo prohíba campos desconocidos; una estructura vacía sí los rechaza.
+	if len(members) > 0 && keys != nil {
 		for k := range members {
 			return fmt.Errorf("campo desconocido %q", k)
 		}

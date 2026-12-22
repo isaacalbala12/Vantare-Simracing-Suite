@@ -44,16 +44,16 @@ const (
 )
 
 var accessStateFields = map[string][]string{
-	AccessStateNoCredential:     {},
-	AccessStateUnconfigured:     {},
-	AccessStateActive:           {},
-	AccessStateGrace:            {},
-	AccessStateExpired:          {},
-	AccessStateRecoveryRequired: {},
+	AccessStateNoCredential:     nil,
+	AccessStateUnconfigured:     nil,
+	AccessStateActive:           nil,
+	AccessStateGrace:            nil,
+	AccessStateExpired:          nil,
+	AccessStateRecoveryRequired: nil,
 	AccessStateClockBehind:      {"UntilMs"},
-	AccessStateRevoked:          {},
-	AccessStateUnavailable:      {},
-	AccessStateUpdateRequired:   {},
+	AccessStateRevoked:          nil,
+	AccessStateUnavailable:      nil,
+	AccessStateUpdateRequired:   nil,
 }
 
 func (v AccessState) MarshalJSON() ([]byte, error) {
@@ -120,11 +120,11 @@ const (
 )
 
 var controlCommandFields = map[string][]string{
-	ControlCommandRead:               {},
+	ControlCommandRead:               nil,
 	ControlCommandReadAccountSession: {},
 	ControlCommandInstall:            {"Credential"},
 	ControlCommandInstallOnline:      {"Credential"},
-	ControlCommandInvalidate:         {},
+	ControlCommandInvalidate:         nil,
 }
 
 func (v ControlCommand) MarshalJSON() ([]byte, error) {

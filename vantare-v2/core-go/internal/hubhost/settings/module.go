@@ -28,14 +28,19 @@ type Settings struct {
 	layout    layout
 	preexists bool
 	startup   Startup
+	widgets   Widgets
 }
 
+// Widgets da los ajustes de fábrica de un widget (studio.Defaults); false si no
+// existe. Se inyecta: studio usa este paquete.
+type Widgets func(kind string) (json.RawMessage, bool)
+
 // Load abre los ajustes de env. startup puede ser nil.
-func Load(files module.Files, env module.Env, version string, startup Startup) *Settings {
+func Load(files module.Files, env module.Env, version string, startup Startup, widgets Widgets) *Settings {
 	_, err := os.Lstat(env.Layout)
 	preexists := !errors.Is(err, os.ErrNotExist)
 	return &Settings{
-		files: files, root: env.DataDir, version: version, preexists: preexists, startup: startup,
+		files: files, root: env.DataDir, version: version, preexists: preexists, startup: startup, widgets: widgets,
 		store:  loadStore(files, env.DataDir, preexists),
 		layout: openLayout(files, env.Layout),
 	}

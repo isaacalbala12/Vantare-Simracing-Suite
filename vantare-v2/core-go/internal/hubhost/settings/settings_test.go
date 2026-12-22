@@ -58,7 +58,11 @@ func (r *rig) read(name string) string {
 	return string(data)
 }
 
-func (r *rig) load() *Settings { return Load(r.files, r.env, "1.0.0", nil) }
+func (r *rig) load() *Settings {
+	return Load(r.files, r.env, "1.0.0", nil, func(kind string) (json.RawMessage, bool) {
+		return json.RawMessage(`{"kind":"` + kind + `"}`), kind == "delta"
+	})
+}
 
 func patch(t *testing.T, field, value string) Patch {
 	t.Helper()

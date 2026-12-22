@@ -19,6 +19,16 @@ const (
 type Error struct {
 	Kind string
 	Data any
+	// Section, si no va vacía, anota el fallo en Diagnóstico (lo que en Rust
+	// pasa por respond/settings_response). No se envía.
+	Section string
+}
+
+// In devuelve el mismo fallo, anotado en section.
+func (e *Error) In(section string) *Error {
+	out := *e
+	out.Section = section
+	return &out
 }
 
 func (e *Error) Error() string                { return "hub: " + e.Kind }

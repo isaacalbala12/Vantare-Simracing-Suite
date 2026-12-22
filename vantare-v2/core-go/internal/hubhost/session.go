@@ -328,11 +328,11 @@ func (s *Session) request(message []byte) error {
 		return fmt.Errorf("hub: unknown method %q", head.Method)
 	}
 	payload, err := m.Request(s, request.ID, head.Method, request.Request)
-	return s.answer(request.ID, head.Method, payload, err, "services")
+	return s.answer(request.ID, head.Method, payload, err)
 }
 
 // answer traduce lo que devuelve un módulo (Request o Done).
-func (s *Session) answer(id uint32, method string, payload any, err error, section string) error {
+func (s *Session) answer(id uint32, method string, payload any, err error) error {
 	if remote, ok := payload.(*module.Remote); ok && err == nil {
 		if err = s.Ask(id, method, remote); err == nil {
 			return nil
@@ -343,7 +343,9 @@ func (s *Session) answer(id uint32, method string, payload any, err error, secti
 	case errors.Is(err, module.ErrLater):
 		return nil
 	case errors.As(err, &failure):
-		s.observed.Note(section, failure)
+		if failure.Section != "" {
+			s.observed.Note(failure.Section, failure)
+		}
 		return s.write(module.Failure(id, failure))
 	case err != nil:
 		return err
@@ -417,7 +419,12 @@ func (s *Session) serviceReply(id uint32, reply any, failed error) error {
 		s.deferring = false
 	}
 	delete(s.accepted, id)
-	return s.answer(id, remote.method, payload, err, "services")
+	// Los fallos de una respuesta de servicios se anotan como tales.
+	var failure *module.Error
+	if errors.As(err, &failure) && failure.Section == "" {
+		err = failure.In("services")
+	}
+	return s.answer(id, remote.method, payload, err)
 }
 
 func (s *Session) cancelDeferred() error {
@@ -498,7 +505,7 @@ func (s *Session) Send(kind string, payload any) error {
 	return s.write(module.Tagged("kind", kind, payload))
 }
 func (s *Session) Reply(id uint32, method string, payload any, err error) error {
-	return s.answer(id, method, payload, err, "services")
+	return s.answer(id, method, payload, err)
 }
 func (s *Session) RequestClose(reason module.CloseReason) error {
 	return s.requestClose(reason, s.now())

@@ -117,9 +117,9 @@ func (c *Cancellation) wait(delay time.Duration) bool {
 // ErrFinished rechaza cancelar una cadena cuyo final ya está decidido.
 var ErrFinished = errors.New("la cadena ya terminó")
 
-// events es holgado: ni el peor reintento de 128 pasos llega a la mitad. Si se
-// llena es que nadie lo lee y la cadena termina como fallo interno.
-const events = 4096
+// eventsPerStep es holgado: el peor reintento emite unos 20 avisos por paso. Si
+// el canal se llena es que nadie lo lee y la cadena termina como fallo interno.
+const eventsPerStep = 32
 
 type run struct {
 	resultsMu sync.Mutex
@@ -136,7 +136,7 @@ type run struct {
 }
 
 func newRun(results *StepSnapshot, processes *Processes, selected []int) *run {
-	return &run{results: results, cancel: newCancellation(), progress: make(chan Progress, events),
+	return &run{results: results, cancel: newCancellation(), progress: make(chan Progress, eventsPerStep*(len(selected)+1)),
 		pending: newPending(), processes: processes, selected: selected, nextDecision: 1}
 }
 

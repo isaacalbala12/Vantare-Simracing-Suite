@@ -183,6 +183,8 @@ pub enum Modo {
     PorOverlay,
 }
 
+const MARGEN_PREDETERMINADO: f32 = 0.0;
+
 struct Capa {
     padre: Option<CapaId>,
     orden: u32,
@@ -326,7 +328,7 @@ impl Plataforma {
             texto: Texto::nuevo(fuentes)?,
             modo,
             region,
-            margen: 64.0,
+            margen: MARGEN_PREDETERMINADO,
             trabajos_ms: Vec::new(),
             trabajos_detalle: Vec::new(),
             midiendo: false,

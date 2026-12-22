@@ -343,6 +343,7 @@ mod tests {
             propiedad: Propiedad::Opacidad,
             valor: 0.0,
         });
+        p.margen_animacion(64)?;
         p.aplicar(&Lote { operaciones: ops })?;
         Ok(p)
     }

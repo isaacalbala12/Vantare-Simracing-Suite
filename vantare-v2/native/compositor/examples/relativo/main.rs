@@ -65,7 +65,7 @@ mod ventana {
         cada: Duration,
         guion: bool,
         salir_tras: Option<f64>,
-        modo: Modo,
+        modo: Option<Modo>,
     }
 
     fn opciones() -> Result<Opciones, String> {
@@ -83,7 +83,7 @@ mod ventana {
             cada: Duration::from_millis(900),
             guion: false,
             salir_tras: None,
-            modo: Modo::Monitor,
+            modo: None,
         };
         let mut args = std::env::args().skip(1);
         while let Some(a) = args.next() {
@@ -106,11 +106,11 @@ mod ventana {
                         Some(valor()?.parse().map_err(|e| format!("--salir-tras: {e}"))?);
                 }
                 "--modo" => {
-                    o.modo = match valor()?.as_str() {
+                    o.modo = Some(match valor()?.as_str() {
                         "monitor" => Modo::Monitor,
                         "por-overlay" => Modo::PorOverlay,
                         otro => return Err(format!("modo desconocido: {otro}")),
-                    };
+                    });
                 }
                 "--imprimir" => o.imprimir = true,
                 "--pipe" => o.pipe = true,
@@ -182,7 +182,12 @@ mod ventana {
             bottom: ALTO,
         };
         let fuentes = Path::new(BASE).join("../ui/assets/fonts");
-        let mut p = Plataforma::nueva(o.modo, region, &fuentes).map_err(|e| e.to_string())?;
+        let modo = o.modo.unwrap_or(if o.captura.is_some() || o.guion_capturas.is_some() {
+            Modo::Monitor
+        } else {
+            Modo::PorOverlay
+        });
+        let mut p = Plataforma::nueva(modo, region, &fuentes).map_err(|e| e.to_string())?;
         let mut escena = Escena::nueva(carga.receta);
         if let Some(png) = &o.captura {
             return capturar(&o, &fotos, &mut p, &mut escena, png);

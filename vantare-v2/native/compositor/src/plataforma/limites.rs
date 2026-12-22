@@ -199,6 +199,35 @@ pub(super) struct VistaSalida {
     offset_px: (f32, f32),
 }
 
+impl VistaSalida {
+    fn nueva(
+        id: CapaId, limites: Limites, margen: f32, escala: f32, region: windows::Win32::Foundation::RECT,
+    ) -> Resultado<Self> {
+        use windows::Win32::Foundation::RECT;
+        let izquierda = ((limites.izquierda - margen) * escala).floor();
+        let arriba = ((limites.arriba - margen) * escala).floor();
+        let derecha = ((limites.derecha + margen) * escala).ceil();
+        let abajo = ((limites.abajo + margen) * escala).ceil();
+        let x = region.left.checked_add(super::entero(izquierda)?)
+            .ok_or(Error::Entrada("Posición X de salida fuera de rango"))?;
+        let y = region.top.checked_add(super::entero(arriba)?)
+            .ok_or(Error::Entrada("Posición Y de salida fuera de rango"))?;
+        let ancho = super::entero((derecha - izquierda).max(1.0))?;
+        let alto = super::entero((abajo - arriba).max(1.0))?;
+        Ok(Self {
+            id,
+            region: RECT {
+                left: x,
+                top: y,
+                right: x.checked_add(ancho).ok_or(Error::Entrada("Ancho de salida fuera de rango"))?,
+                bottom: y.checked_add(alto).ok_or(Error::Entrada("Alto de salida fuera de rango"))?,
+            },
+            origen: (-izquierda / escala, -arriba / escala),
+            offset_px: (-izquierda, -arriba),
+        })
+    }
+}
+
 impl Plataforma {
     pub(super) fn limites_capa(&self, id: CapaId) -> Resultado<Limites> {
         let capa = self.capa(id)?;
@@ -229,7 +258,6 @@ impl Plataforma {
         compuesto.validar()
     }
     pub(super) fn preparar_salidas(&self) -> Resultado<Vec<VistaSalida>> {
-        use windows::Win32::Foundation::RECT;
         if self.modo != super::Modo::PorOverlay {
             return Ok(Vec::new());
         }
@@ -241,38 +269,7 @@ impl Plataforma {
                 .get(&Some(*id))
                 .ok_or(Error::Entrada("Sin salida de la raíz"))?;
             let escala = salida.ventana.dpi / 96.0;
-            let izquierda = ((limites.izquierda - self.margen) * escala).floor();
-            let arriba = ((limites.arriba - self.margen) * escala).floor();
-            let derecha = ((limites.derecha + self.margen) * escala).ceil();
-            let abajo = ((limites.abajo + self.margen) * escala).ceil();
-            let x = self
-                .region
-                .left
-                .checked_add(super::entero(izquierda)?)
-                .ok_or(Error::Entrada("Posición X de salida fuera de rango"))?;
-            let y = self
-                .region
-                .top
-                .checked_add(super::entero(arriba)?)
-                .ok_or(Error::Entrada("Posición Y de salida fuera de rango"))?;
-            let ancho = super::entero((derecha - izquierda).max(1.0))?;
-            let alto = super::entero((abajo - arriba).max(1.0))?;
-            let region = RECT {
-                left: x,
-                top: y,
-                right: x
-                    .checked_add(ancho)
-                    .ok_or(Error::Entrada("Ancho de salida fuera de rango"))?,
-                bottom: y
-                    .checked_add(alto)
-                    .ok_or(Error::Entrada("Alto de salida fuera de rango"))?,
-            };
-            vistas.push(VistaSalida {
-                id: *id,
-                region,
-                origen: (-izquierda / escala, -arriba / escala),
-                offset_px: (-izquierda, -arriba),
-            });
+            vistas.push(VistaSalida::nueva(*id, limites, self.margen, escala, self.region)?);
         }
         Ok(vistas)
     }
@@ -314,6 +311,24 @@ impl Plataforma {
 mod tests {
     use super::*;
     use crate::escena::capas::Color;
+    #[test]
+    fn ventana_sigue_a_los_limites_del_overlay() -> Resultado<()> {
+        let pantalla = windows::Win32::Foundation::RECT {
+            left: -1920, top: 0, right: 0, bottom: 1080,
+        };
+        let medidas = |alto| -> Resultado<_> {
+            let rect = Rect { x: 8.0, y: 10.0, ancho: 420.0, alto };
+            let vista = VistaSalida::nueva(
+                CapaId(1), Limites::rect(rect)?, super::super::MARGEN_PREDETERMINADO,
+                1.25, pantalla,
+            )?;
+            let r = vista.region;
+            Ok((r.left, r.top, r.right - r.left, r.bottom - r.top))
+        };
+        assert_eq!(medidas(200.0)?, (-1910, 12, 525, 251));
+        assert_eq!(medidas(160.0)?, (-1910, 12, 525, 201));
+        Ok(())
+    }
     #[test]
     fn sombra_y_borde_fuera_de_la_maquetacion_amplian_la_tinta() -> Resultado<()> {
         let rect = Rect {

@@ -18,7 +18,6 @@
 - **Orquestador (Cursor / agente principal)** — planifica fases, revisa código, delega al ejecutor externo.
 - **Agente ejecutor** — implementa miniplanes concretos siguiendo referencias de diseño y tests.
 
-Si abres una sesión nueva, empieza por **[PROMPT-ORQUESTADOR.md](./PROMPT-ORQUESTADOR.md)** (copiar/pegar al chat).
 
 ---
 
@@ -35,10 +34,8 @@ Si abres una sesión nueva, empieza por **[PROMPT-ORQUESTADOR.md](./PROMPT-ORQUE
 | 07 | [Telemetría LMU](./07-TELEMETRIA-LMU.md) | mmap, parser, pipeline, frecuencias |
 | 08 | [Perfiles y layout](./08-PERFILES-Y-LAYOUT.md) | JSON, modos racing/edit, CRUD hub |
 | 09 | [Eventos e IPC](./09-EVENTOS-IPC.md) | hub:*, profile:loaded, telemetría |
-| 10 | [Workflow de desarrollo](./10-WORKFLOW-DESARROLLO.md) | Orquestador + ejecutor, miniplanes, evidencia |
 | 11 | [Comandos y verificación](./11-COMANDOS-Y-VERIFICACION.md) | Tests, build, flags CLI |
 | 12 | [Fuentes de telemetría LMU](./12-FUENTES-TELEMETRIA-LMU.md) | Shared memory, REST local, SSE/Wails, matriz por overlay |
-| — | **[Prompt orquestador](./PROMPT-ORQUESTADOR.md)** | **Pegar en nueva sesión de Cursor** |
 
 ---
 

@@ -37,10 +37,7 @@ configuración propietaria. Assets y sound packs se licencian por separado.
 - especificación, arquitectura y ADR;
 - HTML interactivo;
 - plan por microcortes;
-- handoff vivo;
-- backlog en GitHub Issues según [execution-policy.md](execution-policy.md);
-  capturar hallazgos fuera de alcance como pendientes sin implementarlos
-  silenciosamente. Actualizar y releer la tarea y el proyecto al entregar.
+- lista de pendientes, con los hallazgos fuera de alcance aparte.
 
 Conclusiones funcionales similares son legítimas cuando el problema y las
 matemáticas coinciden. Código, contratos, UI, textos, audio y assets son propios.

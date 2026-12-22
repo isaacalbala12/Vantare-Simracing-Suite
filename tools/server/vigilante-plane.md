@@ -181,7 +181,7 @@ que no existían. No contiene secretos. El backup histórico 1647 sigue intacto.
 Prueba real autorizada, **una sola ejecución**, desde el worktree:
 
 ```powershell
-python tools/plane/plane-estado.py VANTA-73 "Por testear" --comentario "Prueba de avisos: campana de Plane y ntfy"
+# (el script plane-estado.py se retiró del repositorio)
 ```
 
 La prueba creó un comentario (no se repitió), y ntfy devolvió HTTP 200.

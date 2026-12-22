@@ -6,7 +6,7 @@ Suite de escritorio para simracing, con desarrollo principal en Windows y Le Man
 
 - **Usar una build:** [guía de testers](vantare-v2/docs/tester-build-instructions.md), [OBS local](vantare-v2/docs/obs-local-setup.md) e [incidencias por versión](vantare-v2/docs/tester-known-issues.md).
 - **Desarrollar:** [preparación, arquitectura y gates nativos](vantare-v2/native/README.md).
-- **Trabajar con agentes:** [AGENTS.md](AGENTS.md), issue en [GitHub](https://github.com/isaacalbala12/Vantare-Simracing-Suite/issues) y [expediente técnico](vantare-v2/docs/vantare-program/README.md).
+- **Contexto técnico:** [expediente](vantare-v2/docs/vantare-program/README.md).
 - **Consultar documentación:** [índice vigente](vantare-v2/docs/README.md) e [inventario e histórico](vantare-v2/docs/documentation-inventory.md).
 
 ## Estado y código

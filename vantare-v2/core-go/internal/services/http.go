@@ -192,7 +192,7 @@ func (h *Http) PostJSON(u *url.URL, value any, token, anon string) (*Response, e
 		"Content-Type", "application/json", "Authorization", bearer(token), "apikey", anon)
 }
 
-func form(fields [][2]string) []byte {
+func form(fields []Pair) []byte {
 	out := []byte{}
 	for i, f := range fields {
 		if i > 0 {
@@ -204,14 +204,14 @@ func form(fields [][2]string) []byte {
 }
 
 // PostForm envía un formulario.
-func (h *Http) PostForm(u *url.URL, fields [][2]string) (*Response, error) {
+func (h *Http) PostForm(u *url.URL, fields []Pair) (*Response, error) {
 	return h.do("POST", u, form(fields), ResponseLimit, httpTimeout,
 		"Content-Type", "application/x-www-form-urlencoded")
 }
 
 // NativeForm es la FAPI nativa: sin cookies ni Origin y el token de cliente en
 // Authorization.
-func (h *Http) NativeForm(u *url.URL, fields [][2]string, client string) (*Response, error) {
+func (h *Http) NativeForm(u *url.URL, fields []Pair, client string) (*Response, error) {
 	native := *u
 	if native.RawQuery != "" {
 		native.RawQuery += "&"

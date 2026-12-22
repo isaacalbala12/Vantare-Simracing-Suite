@@ -1,0 +1,438 @@
+package rights
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"math"
+	"os"
+	"slices"
+	"strings"
+	"time"
+
+	"vantare/core/internal/domain"
+	"vantare/core/internal/ipc"
+	"vantare/core/internal/license"
+	"vantare/core/internal/services"
+)
+
+type Devices struct {
+	Legacy string
+}
+
+type binding struct {
+	Version    uint8  `json:"version"`
+	Credential string `json:"credential"`
+	Subject    string `json:"subject"`
+	Device     string `json:"device"`
+}
+
+// Owner is serialized by the host. A durable install need only retain the
+// subject and the verified grants, so the signed document can be discarded.
+type Owner struct {
+	store             *license.Store
+	verifier          *Verifier
+	authority         *Authority
+	devices           Devices
+	boundSubject      string
+	accountGeneration ipc.AccountGeneration
+	game              uint64
+	hasGame           bool
+	policy            ipc.Policy
+	denial            string
+}
+
+func WallNow() time.Time { return time.Now().UTC() }
+
+func OpenOwner(root, keys string, devices Devices, epoch uint64, now time.Time) (*Owner, error) {
+	return openWithGeneration(root, keys, devices, epoch, now, newAccountGeneration)
+}
+
+func openWithGeneration(root, keys string, devices Devices, epoch uint64, now time.Time, generate func() (ipc.AccountGeneration, error)) (*Owner, error) {
+	store, err := license.OpenStore(root, "core-rights-v1")
+	if err != nil {
+		return nil, err
+	}
+	o, err := restoreOwner(store, keys, devices, epoch, now, generate)
+	if err != nil {
+		_ = store.Close()
+		return nil, err
+	}
+	return o, nil
+}
+
+func restoreOwner(store *license.Store, keys string, devices Devices, epoch uint64, now time.Time, generate func() (ipc.AccountGeneration, error)) (*Owner, error) {
+	authority, err := Restore(store, now.UnixMilli())
+	if err != nil {
+		return nil, err
+	}
+	var verifier *Verifier
+	if keys != "" {
+		verifier, err = PublicKeys(keys)
+		if err != nil {
+			return nil, err
+		}
+	}
+	state, recovering := authority.RecoveryState(now)
+	if !recovering {
+		state = ipc.AccessState{Kind: ipc.AccessStateNoCredential}
+	}
+	policy := ipc.Denied(state)
+	policy.Epoch = epoch
+	generation, _ := generate()
+	o := &Owner{store: store, verifier: verifier, authority: authority, devices: devices, accountGeneration: generation, policy: policy}
+
+	var b binding
+	var formatErr error
+	read, err := store.ReadWith("binding", func(data []byte) error {
+		if err := checkJSON(data); err != nil {
+			return err
+		}
+		formatErr = license.DecodeStrict(data, &b)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case read == license.Missing:
+		o.authority.LeaveGame()
+		return o, nil
+	case read == license.Damaged:
+		return o, o.quarantineBinding(Unreadable, now)
+	case formatErr != nil || b.Version != 1:
+		return o, o.quarantineBinding(UnsupportedFormat, now)
+	case verifier == nil:
+		return nil, services.ErrUnconfigured
+	}
+	credential, err := verifier.DecodeCached(b.Credential)
+	if err != nil {
+		return o, o.quarantineBinding(cacheIssue(err), now)
+	}
+	proof, err := o.verify(b.Credential, &credential)
+	switch {
+	case err == services.ErrInvalidCredential, err == services.ErrTooLarge,
+		err == nil && (proof.subject != b.Subject || proof.device != b.Device):
+		return o, o.quarantineBinding(InvalidSignature, now)
+	case err != nil:
+		return nil, err
+	}
+	if err := authority.Install(proof, now, 0); err != nil {
+		if err == services.ErrDenied || err == services.ErrClock {
+			return o, o.quarantineBinding(AuthorityRejected, now)
+		}
+		return nil, err
+	}
+	if authority.Persist(store) != nil {
+		o.denial = ipc.AccessStateUnavailable
+		authority.LeaveGame()
+		fmt.Fprintln(os.Stderr, "license-cache-authority-persist-failed")
+	} else {
+		o.boundSubject = b.Subject
+	}
+	return o, nil
+}
+
+func (o *Owner) Close() error {
+	o.boundSubject, o.accountGeneration = "", ""
+	return o.store.Close()
+}
+
+func (o *Owner) AccountGeneration() (ipc.AccountGeneration, bool) {
+	if o.boundSubject == "" || o.denial != "" || o.accountGeneration == "" {
+		return "", false
+	}
+	return o.accountGeneration, true
+}
+
+func (o *Owner) quarantineBinding(issue CacheIssue, now time.Time) error {
+	if o.verifier == nil {
+		return services.ErrUnconfigured
+	}
+	if now.UnixMilli() < 0 {
+		return services.ErrClock
+	}
+	if err := o.store.QuarantineDated("binding", uint64(now.UnixMilli())); err != nil {
+		return err
+	}
+	o.authority.LeaveGame()
+	fmt.Fprintln(os.Stderr, issue.Diagnostic())
+	return nil
+}
+
+func (o *Owner) verify(text string, decoded *license.CredentialV1) (*Verified, error) {
+	text = credentialText(text)
+	if o.verifier == nil {
+		return nil, services.ErrUnconfigured
+	}
+	if len(text) > maxCredential {
+		return nil, services.ErrTooLarge
+	}
+	if o.devices.Legacy == "" {
+		return nil, services.ErrUnconfigured
+	}
+	if decoded == nil {
+		buffer := []byte(text)
+		defer clear(buffer)
+		decoded = new(license.CredentialV1)
+		if json.Unmarshal(buffer, decoded) != nil {
+			return nil, services.ErrInvalidCredential
+		}
+	}
+	return o.verifier.V1(decoded, decoded.Claims.Subject, o.devices.Legacy)
+}
+
+func (o *Owner) Install(text string, now time.Time, tick time.Duration) error {
+	return o.installFrom(text, now, tick, false)
+}
+
+func (o *Owner) InstallOnline(text string, now time.Time, tick time.Duration) error {
+	return o.installFrom(text, now, tick, true)
+}
+
+func (o *Owner) installFrom(text string, now time.Time, tick time.Duration, online bool) error {
+	err := o.install(text, now, tick, online)
+	switch err {
+	case nil:
+		o.denial = ""
+	case services.ErrInvalidCredential, services.ErrTooLarge, services.ErrDenied, services.ErrClock, services.ErrExpired:
+		// A rejected credential cannot revoke an already verified binding.
+	default:
+		o.denial = ipc.AccessStateUnavailable
+	}
+	if o.denial != "" {
+		o.deny(o.denial)
+	}
+	return err
+}
+
+func (o *Owner) install(text string, now time.Time, tick time.Duration, online bool) error {
+	proof, err := o.verify(text, nil)
+	if err != nil {
+		return err
+	}
+	if o.boundSubject != "" && o.boundSubject != proof.subject {
+		return services.ErrDenied
+	}
+	generation := o.accountGeneration
+	if o.boundSubject == "" || generation == "" {
+		generation, err = newAccountGeneration()
+		if err != nil {
+			return err
+		}
+	}
+	if online {
+		err = o.authority.InstallOnline(proof, now, tick)
+	} else {
+		err = o.authority.Install(proof, now, tick)
+	}
+	if err != nil {
+		return err
+	}
+	if err := o.store.Save("binding", binding{1, text, proof.subject, proof.device}); err != nil {
+		return err
+	}
+	if err := o.authority.Persist(o.store); err != nil {
+		return err
+	}
+	o.boundSubject, o.accountGeneration = proof.subject, generation
+	return nil
+}
+
+func (o *Owner) Invalidate(now time.Time, tick time.Duration) error {
+	o.accountGeneration, o.denial = "", ipc.AccessStateRevoked
+	o.deny(o.denial)
+	o.authority.Invalidate(now, tick)
+	if err := o.authority.Persist(o.store); err != nil {
+		return err
+	}
+	o.boundSubject = ""
+	return o.store.Remove("binding")
+}
+
+func (o *Owner) AdvanceObservedSession(snapshot *domain.Snapshot, started string, enteredAt, now time.Time, tick time.Duration) (ipc.Policy, error) {
+	live := domain.IsLive(snapshot)
+	source := snapshot.Origin.Source.Kind
+	state := snapshot.State.SourceState
+	session := uint64(snapshot.State.Session.ID)
+	pausedSame := source == domain.SourceKindLive && state == domain.SourceStatePaused && o.hasGame && o.game == session
+	if live {
+		if o.hasGame && o.game != session {
+			o.authority.LeaveGame()
+		}
+		if o.boundSubject != "" && o.denial == "" {
+			id := sessionIdentity(snapshot, started)
+			if err := o.authority.EnterGameIdentified(session, id, enteredAt, now, tick); err != nil {
+				o.denial = ipc.AccessStateUnavailable
+				if recovery, ok := o.authority.RecoveryState(now); ok {
+					o.denial = recovery.Kind
+				}
+				o.deny(o.denial)
+				text := err.Error()
+				o.policy.Error = &text
+				return ipc.Policy{}, err
+			}
+		}
+		o.game, o.hasGame = session, true
+	} else if source == domain.SourceKindReplay || state != domain.SourceStateStale && !pausedSame {
+		if o.hasGame || source == domain.SourceKindReplay {
+			o.authority.LeaveGame()
+		}
+		o.hasGame = false
+	}
+	return o.publishPolicy(live, now, tick)
+}
+
+func (o *Owner) publishPolicy(live bool, now time.Time, tick time.Duration) (ipc.Policy, error) {
+	var rights []string
+	var rightsErr error
+	if o.boundSubject != "" && o.denial == "" {
+		rights, rightsErr = o.authority.RightsAndPersist(now, tick, o.store)
+	}
+	valid := rightsErr == nil && o.denial == "" && o.authority.CredentialCurrent()
+	catalog := Access(rights)
+	operational := slices.ContainsFunc(rights, func(key string) bool { return strings.HasPrefix(key, "vantare.operational.") })
+	module := func(key string) bool {
+		return valid && catalog.AllowsModule(key) &&
+			(operational || catalog == ipc.CatalogAccessFounders || slices.Contains(rights, key))
+	}
+	decision := make([]string, 0, len(rights))
+	for _, key := range rights {
+		if affectsPolicy(key) {
+			decision = append(decision, key)
+		}
+	}
+	if o.policy.Revision == math.MaxUint64 {
+		return ipc.Policy{}, services.ErrProtocol
+	}
+	o.policy.Revision++
+	if now.UnixMilli() < 0 {
+		return ipc.Policy{}, services.ErrClock
+	}
+	o.policy.CheckedAtMs = uint64(now.UnixMilli())
+	state, recovering := o.authority.RecoveryState(now)
+	switch {
+	case recovering:
+	case o.verifier == nil:
+		state.Kind = ipc.AccessStateUnconfigured
+	case rightsErr != nil:
+		state.Kind = ipc.AccessStateUnavailable
+	case o.denial != "":
+		state.Kind = o.denial
+	case o.boundSubject == "":
+		state.Kind = ipc.AccessStateNoCredential
+	case !valid:
+		state.Kind = ipc.AccessStateExpired
+	case o.authority.InGrace(decision):
+		state.Kind = ipc.AccessStateGrace
+	default:
+		state.Kind = ipc.AccessStateActive
+	}
+	p := &o.policy
+	p.State, p.Catalog, p.Live = state, catalog, live
+	p.Engineer = module("vantare.module.engineer")
+	p.Strategy = module("vantare.module.strategy")
+	p.Analysis = module("vantare.module.analysis")
+	p.Calendar = module("vantare.module.calendar")
+	p.Tester = valid && operational
+	p.Error = nil
+	cause := rightsErr
+	if cause == nil {
+		if o.verifier == nil {
+			cause = services.ErrUnconfigured
+		} else if o.denial != "" {
+			cause = services.ErrDenied
+		}
+	}
+	if cause != nil {
+		text := cause.Error()
+		p.Error = &text
+	}
+	signed, err := deadlineMillis(o.authority.SignedDeadline(decision))
+	if err != nil {
+		return ipc.Policy{}, err
+	}
+	effective, err := deadlineMillis(o.authority.NextDeadline(decision))
+	if err != nil {
+		return ipc.Policy{}, err
+	}
+	p.SignedUntilMs, p.GraceUntilMs = signed, nil
+	if effective != nil && (signed == nil || *effective != *signed) {
+		p.GraceUntilMs = effective
+	}
+	if rightsErr != nil {
+		return ipc.Policy{}, rightsErr
+	}
+	return o.Policy(), nil
+}
+
+func deadlineMillis(end *time.Time) (*uint64, error) {
+	if end == nil {
+		return nil, nil
+	}
+	if end.UnixMilli() < 0 {
+		return nil, services.ErrClock
+	}
+	value := uint64(end.UnixMilli())
+	return &value, nil
+}
+
+func (o *Owner) deny(kind string) {
+	denied := ipc.Denied(ipc.AccessState{Kind: kind})
+	denied.Epoch, denied.Revision = o.policy.Epoch, o.policy.Revision
+	denied.CheckedAtMs, denied.Live = o.policy.CheckedAtMs, o.policy.Live
+	o.policy = denied
+}
+
+func (o *Owner) Policy() ipc.Policy {
+	p := o.policy
+	p.SignedUntilMs = copyValue(p.SignedUntilMs)
+	p.GraceUntilMs = copyValue(p.GraceUntilMs)
+	p.Error = copyValue(p.Error)
+	return p
+}
+
+func copyValue[T any](p *T) *T {
+	if p == nil {
+		return nil
+	}
+	copy := *p
+	return &copy
+}
+
+func affectsPolicy(key string) bool {
+	return strings.HasPrefix(key, "vantare.module.") || strings.HasPrefix(key, "vantare.operational.") ||
+		key == "vantare.plan.pro" || key == "vantare.plan.founders" || key == "vantare.edition.launch_v1"
+}
+
+func sessionIdentity(snapshot *domain.Snapshot, started string) *SessionIdentity {
+	simulator := snapshot.Origin.Source.Simulator
+	track, trackOK := snapshot.State.Session.TrackName.Current()
+	kind, kindOK := snapshot.State.Session.Kind.Current()
+	if started == "" || simulator == domain.UnknownSimulator || !trackOK || !kindOK {
+		return nil
+	}
+	var name string
+	switch kind.Tag {
+	case domain.SessionKindPractice:
+		name = "practice"
+	case domain.SessionKindQualifying:
+		name = "qualifying"
+	case domain.SessionKindRace:
+		name = "race"
+	case domain.SessionKindOther:
+		name = "other:" + kind.Other
+	}
+	return &SessionIdentity{simulator, track, name, started}
+}
+
+func newAccountGeneration() (ipc.AccountGeneration, error) {
+	var entropy [32]byte
+	defer clear(entropy[:])
+	if _, err := io.ReadFull(rand.Reader, entropy[:]); err != nil {
+		return "", services.ErrStorage
+	}
+	return ipc.AccountGeneration(hex.EncodeToString(entropy[:])), nil
+}

@@ -112,3 +112,49 @@ func TestBoundsPartialFramesVersionsAndInvalidCutsAreRejected(t *testing.T) {
 		t.Fatal("cola agotada")
 	}
 }
+
+// Forma literal de journal.rs, event.rs y wire.rs.
+func TestJournalFileAndFrameDeliveryBytesAreExact(t *testing.T) {
+	path := tempFile(t)
+	core := newCore(t, 3, 256, "")
+	if err := core.journal.SetRecording(path); err != nil {
+		t.Fatal(err)
+	}
+	core.pits(false)
+	core.pits(true)
+	lap := pitState(true)
+	lap.Flags = domain.Reliable([]domain.Flag{})
+	core.observe(lap)
+	flag := lap
+	flag.Flags = domain.Reliable([]domain.Flag{{Kind: domain.FlagKind{Tag: domain.FlagKindYellow},
+		Scope: domain.FlagScope{Tag: domain.FlagScopeCar, Car: 7}}})
+	core.observe(flag)
+	paused := flag
+	paused.SourceState = domain.SourceStatePaused
+	core.observe(paused)
+	core.persist()
+	want := "[2,0,3]\n[1,1,3,2,0,7,false,true]\n[3,2,3,4,0,[1,1,[2,7],true]]\n[3,3,3,5,0,[4,1,4]]\n"
+	if got := string(read(t, path)); got != want {
+		t.Fatalf("%q", got)
+	}
+	snapshot := core.last
+	snapshot.Origin = domain.DefaultOrigin()
+	consumer := NewConsumer(Cursor{Epoch: 3})
+	for _, delivery := range []string{
+		`[0,[3,1],2,0,7,false,true]`, `[2,[3,2,3,4,0,[1,1,[2,7],true]]]`,
+	} {
+		frame, err := captureFrame(&snapshot, core.journal, consumer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		consumer.Ack()
+		var b bytes.Buffer
+		if err := WriteFrame(&b, &frame); err != nil {
+			t.Fatal(err)
+		}
+		if tail := `",[3,3],[3,3],[1],` + delivery + `]`; !bytes.HasSuffix(b.Bytes(), []byte(tail)) ||
+			!bytes.HasPrefix(b.Bytes()[4:], []byte(`["vantare.events.v1","`)) {
+			t.Fatalf("%s", b.Bytes())
+		}
+	}
+}

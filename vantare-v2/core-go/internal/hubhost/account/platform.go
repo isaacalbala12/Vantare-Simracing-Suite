@@ -11,14 +11,10 @@ import (
 	"vantare/core/internal/services/config"
 )
 
-// PortalURL es el portal de cuenta de producción; se fija al compilar con
-// -ldflags "-X vantare/core/internal/hubhost/account.PortalURL=…".
-var PortalURL = ""
-
 var checkoutHosts = []string{"polar.sh", "sandbox.polar.sh"}
 
 func portal() string {
-	u := config.AccountPortalOrigin(services.ClerkIssuer, PortalURL)
+	u := config.AccountPortalOrigin(services.ClerkIssuer, services.AccountPortalURL)
 	if u == nil {
 		return ""
 	}
@@ -61,7 +57,7 @@ func checkoutURL(raw string) (string, bool) {
 }
 
 func portalHosts() []string {
-	u := config.AccountPortalOrigin(services.ClerkIssuer, PortalURL)
+	u := config.AccountPortalOrigin(services.ClerkIssuer, services.AccountPortalURL)
 	if u == nil {
 		return nil
 	}

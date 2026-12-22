@@ -711,12 +711,12 @@ func TestLoginLinkOnlyForTheBuildIssuer(t *testing.T) {
 }
 
 func TestPortalComesFromTheBuild(t *testing.T) {
-	defer func(issuer, url string) { services.ClerkIssuer, PortalURL = issuer, url }(services.ClerkIssuer, PortalURL)
-	services.ClerkIssuer, PortalURL = "https://clerk.vantare.app", "https://accounts.vantare.app"
+	defer func(issuer, url string) { services.ClerkIssuer, services.AccountPortalURL = issuer, url }(services.ClerkIssuer, services.AccountPortalURL)
+	services.ClerkIssuer, services.AccountPortalURL = "https://clerk.vantare.app", "https://accounts.vantare.app"
 	if portal() != "https://accounts.vantare.app/user" || !clipboardConfigured() {
 		t.Fatal(portal())
 	}
-	PortalURL = "file:///portal"
+	services.AccountPortalURL = "file:///portal"
 	if portal() != "" {
 		t.Fatal("una configuración inválida no cae a otra instancia")
 	}

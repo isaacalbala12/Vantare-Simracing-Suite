@@ -1,7 +1,14 @@
 package ipc
 
 import (
+	"bytes"
 	"encoding/json"
+	"maps"
+	"slices"
+	"strconv"
+	"strings"
+
+	"vantare/core/internal/jsonx"
 )
 
 type PilotProfile struct {
@@ -13,6 +20,105 @@ type PilotProfile struct {
 	FavoriteTeam string                     `json:"favorite_team"`
 	Photo        *PilotPhoto                `json:"photo"`
 	Extensions   map[string]json.RawMessage `json:"-"`
+}
+
+// Los campos ausentes quedan vacíos y los que no se conocen se conservan en
+// Extensions (serde: default y flatten).
+func (v *PilotProfile) UnmarshalJSON(data []byte) error {
+	type wire PilotProfile
+	members, err := objectMembers(data)
+	if err != nil {
+		return err
+	}
+	var profile wire
+	if err := decodeObject(data, &profile, false); err != nil {
+		return err
+	}
+	for key, raw := range members {
+		if slices.Contains(pilotFields, key) {
+			continue
+		}
+		if profile.Extensions == nil {
+			profile.Extensions = map[string]json.RawMessage{}
+		}
+		profile.Extensions[key] = raw
+	}
+	*v = PilotProfile(profile)
+	return nil
+}
+
+var pilotFields = []string{"public_name", "description", "country", "simulators", "favorite_car", "favorite_team", "photo"}
+
+// MarshalJSON escribe los campos conocidos y después los conservados, por
+// orden de clave y normalizados como un Value de serde.
+func (v PilotProfile) MarshalJSON() ([]byte, error) {
+	type wire PilotProfile
+	v.Simulators = orEmpty(v.Simulators)
+	out, err := jsonx.Marshal(wire(v))
+	if err != nil {
+		return nil, err
+	}
+	out = out[:len(out)-1]
+	for _, key := range slices.Sorted(maps.Keys(v.Extensions)) {
+		if slices.Contains(pilotFields, key) {
+			return nil, protocol("campo del perfil repetido en Extensions")
+		}
+		value, err := normalizeValue(v.Extensions[key])
+		if err != nil {
+			return nil, err
+		}
+		name, err := jsonx.Marshal(key)
+		if err != nil {
+			return nil, err
+		}
+		out = append(append(append(append(out, ','), name...), ':'), value...)
+	}
+	return append(out, '}'), nil
+}
+
+// normalizeValue reescribe un JSON cualquiera como lo haría serde_json::Value:
+// claves ordenadas, enteros tal cual y decimales en su formato.
+func normalizeValue(raw []byte) ([]byte, error) {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+	var tree any
+	if err := decoder.Decode(&tree); err != nil {
+		return nil, err
+	}
+	var walk func(any) (any, error)
+	walk = func(node any) (any, error) {
+		var err error
+		switch x := node.(type) {
+		case map[string]any:
+			for key := range x {
+				if x[key], err = walk(x[key]); err != nil {
+					return nil, err
+				}
+			}
+		case []any:
+			for i := range x {
+				if x[i], err = walk(x[i]); err != nil {
+					return nil, err
+				}
+			}
+		case json.Number:
+			integer := !strings.ContainsAny(string(x), ".eE")
+			if _, e := strconv.ParseUint(string(x), 10, 64); integer && e == nil {
+				return x, nil
+			}
+			if _, e := strconv.ParseInt(string(x), 10, 64); integer && e == nil && x != "-0" {
+				return x, nil
+			}
+			f, err := strconv.ParseFloat(string(x), 64)
+			return jsonx.F64(f), err
+		}
+		return node, nil
+	}
+	tree, err := walk(tree)
+	if err != nil {
+		return nil, err
+	}
+	return jsonx.Marshal(tree)
 }
 
 type PilotPhoto struct {

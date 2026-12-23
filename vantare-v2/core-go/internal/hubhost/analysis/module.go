@@ -19,9 +19,12 @@ import (
 )
 
 const (
-	catalogMax    = 256
-	frameLimit    = 1 << 20 // hubhost.Limit
-	jobTimeout    = 40 * time.Second
+	catalogMax = 256
+	frameLimit = 1 << 20 // hubhost.Limit
+	jobTimeout = 40 * time.Second
+	// Abrir una carrera de 24 h lee decenas de miles de bloques. Cada petición
+	// al ayudante conserva su plazo y analysis.cancel corta.
+	longTimeout   = 5 * time.Minute
 	storageHelper = "vantare-storage.exe"
 )
 
@@ -361,9 +364,12 @@ func (m *Module) poll(h module.Host, now time.Time, allowed, closing bool) error
 		failed = module.ErrDenied
 	case closing:
 		failed = failure(Cancelled)
-	case m.pending != nil && !now.Before(m.pending.deadline):
+	case m.pending != nil && !now.Before(m.pending.until()):
 		failed = failure(Deadline)
 	case m.cancelled:
+		failed = failure(Cancelled)
+	// Una apertura de minutos no corre a la vez que el piloto.
+	case m.pending != nil && m.pending.long.Load() && h.Status().Live:
 		failed = failure(Cancelled)
 	}
 	if failed != nil {

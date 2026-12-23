@@ -196,8 +196,8 @@ func TestNewTrackOrClockResetStartsASessionButTheDayWrapDoesNot(t *testing.T) {
 	same(t, "reloj atrás", see(t, &tr, withTime(t, 50), build13, ms(80)).State.Session.ID, 4)
 
 	tr = translator{}
-	see(t, &tr, withTime(t, 86400.5), build13, 0)
-	same(t, "giro de 24 h", see(t, &tr, withTime(t, 10), build13, ms(20)).State.Session.ID, 1)
+	see(t, &tr, lapped(withTime(t, 86400.5)), build13, 0)
+	same(t, "giro de 24 h", see(t, &tr, lapped(withTime(t, 10)), build13, ms(20)).State.Session.ID, 1)
 }
 
 func TestSlotKeepsItsCarThroughBlinksAndSwapsButNotLongAbsences(t *testing.T) {

@@ -53,6 +53,7 @@ type trackers struct {
 	delta    deltaTracker
 	stint    stintTracker
 	trend    trendTracker
+	laps     lapClock
 }
 
 func (t *trackers) invalidate() {
@@ -62,6 +63,8 @@ func (t *trackers) invalidate() {
 }
 
 func (t *trackers) derive(source domain.Source, state *domain.State) {
+	// Antes que nadie, y también sin jugador: de él depende el delta.
+	t.laps.derive(source, state)
 	player := state.Player
 	if player == nil {
 		t.invalidate()
@@ -82,8 +85,9 @@ func (t *trackers) derive(source domain.Source, state *domain.State) {
 		t.invalidate()
 		return
 	}
-	t.fuel.derive(player, car)
-	t.energy.deriveEnergy(player, car)
+	neutral := neutralized(state)
+	t.fuel.derive(player, car, neutral)
+	t.energy.deriveEnergy(player, car, neutral)
 	t.delta.derive(player, car, state.Session.TrackLengthM)
 	deltaReferences(player, car, state.Cars)
 	t.stint.derive(player, car, &state.Session)
@@ -130,6 +134,7 @@ func sanitize(state *domain.State) {
 		finite(&car.RelativeS)
 		nonNegative(&car.LapDistanceM)
 		nonNegative(&car.LapElapsedS)
+		finite(&car.TrackTimeS)
 		keepIf(&car.Pose, func(p domain.Pose) bool { return isFinite(p.XM) && isFinite(p.YM) && isFinite(p.YawRad) })
 		keepIf(&car.VelocityMps, func(v [2]float64) bool { return isFinite(v[0]) && isFinite(v[1]) })
 	}

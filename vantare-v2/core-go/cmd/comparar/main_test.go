@@ -63,7 +63,8 @@ func TestCorpusMatchesGolden(t *testing.T) {
 		var out, stderr bytes.Buffer
 		golden := filepath.Join(root, "native", "runtime", "tests", "golden", name+".jsonl.gz")
 		code := run([]string{"-rust", golden, "-corpus", name, "-testdata", filepath.Join(root, "testdata")}, &out, &stderr)
-		if code != 0 || out.String() != "0 diferencias en "+photos+" fotos\n" {
+		t.Log(out.String())
+		if code != 0 || !strings.HasSuffix(out.String(), "0 diferencias en "+photos+" fotos\n") {
 			t.Fatalf("%s: code=%d stdout=%q stderr=%q", name, code, &out, &stderr)
 		}
 	}
@@ -81,14 +82,14 @@ func TestDifferences(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := compare(strings.NewReader(tc.left), strings.NewReader(tc.right))
+			got, err := compare(strings.NewReader(tc.left), strings.NewReader(tc.right), nil)
 			if err != nil || got.differences != tc.count || got.first != tc.first {
 				t.Fatalf("%+v %v", got, err)
 			}
 		})
 	}
 	for _, bad := range []string{"", "no JSON\n"} {
-		if _, err := compare(strings.NewReader(bad), strings.NewReader(bad)); err == nil {
+		if _, err := compare(strings.NewReader(bad), strings.NewReader(bad), nil); err == nil {
 			t.Errorf("aceptó %q", bad)
 		}
 	}

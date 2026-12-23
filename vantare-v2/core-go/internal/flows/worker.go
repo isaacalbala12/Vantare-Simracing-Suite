@@ -253,6 +253,7 @@ func (w *SeriesWorker) deliver(pipe storagePipe, queue *ChunkQueue, losses *Seri
 	p := &pump{
 		chunks: queue.C, finish: w.finish, cancel: w.cancel, watermark: &w.watermark,
 		sessions: sessions, health: &w.health, losses: losses, now: time.Now,
+		firstData: func() { noteData(w.Database()) },
 	}
 	storage := &liveStorage{w: w}
 	defer func() {
@@ -263,6 +264,7 @@ func (w *SeriesWorker) deliver(pipe storagePipe, queue *ChunkQueue, losses *Seri
 	ready, err := pipe.state("ready")
 	ready, err = w.retryCreation(&pipe, ready, err)
 	if err = p.initialize(&pipe, storage, ready, err); err == nil {
+		NoteNewRecording(w.Database())
 		w.result, err = p.run(&pipe, storage, log.Writer())
 	}
 	w.resultErr = err

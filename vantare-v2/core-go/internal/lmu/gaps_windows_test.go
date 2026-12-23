@@ -179,15 +179,16 @@ func TestScoringLagLimits(t *testing.T) {
 	}
 }
 
-// El reloj del día da la vuelta sin abrir sesión; cualquier otro retroceso sí.
+// En carrera, el reloj del día da la vuelta sin abrir sesión; cualquier otro
+// retroceso sí.
 func TestOnlyTheDayWrapKeepsTheSession(t *testing.T) {
 	for _, c := range []struct {
 		before, after float64
 		session       domain.SessionID
 	}{{86400, 59, 1}, {86399, 10, 2}, {90000, 60, 2}, {90000, 59.9, 1}} {
 		var tr translator
-		see(t, &tr, withTime(t, c.before), build13, 0)
-		got := see(t, &tr, withTime(t, c.after), build13, ms(20)).State.Session.ID
+		see(t, &tr, lapped(withTime(t, c.before)), build13, 0)
+		got := see(t, &tr, lapped(withTime(t, c.after)), build13, ms(20)).State.Session.ID
 		if got != c.session {
 			t.Errorf("de %v a %v: sesión %d", c.before, c.after, got)
 		}

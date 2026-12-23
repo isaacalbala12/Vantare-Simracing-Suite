@@ -261,6 +261,10 @@ func (l *launches) unknown(reason string) {
 
 // step revalida lo armado y devuelve lo que toca lanzar ahora.
 func (l *launches) step(in inputs, now clock) *firing {
+	// Con un cierre pendiente no se lanza ni se desarma: puede cancelarse.
+	if in.closing {
+		return nil
+	}
 	stop := func(slot **binding) {
 		b := *slot
 		if b == nil {

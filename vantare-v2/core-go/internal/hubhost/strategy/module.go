@@ -43,9 +43,10 @@ func closing(h module.Host) bool {
 func (m *Module) serve(h module.Host) bool {
 	status := h.Status()
 	a := status.Access
-	ok := m.state.observe(status.AccountGeneration, a.Verified && !a.Blocked && a.Strategy && !closing(h))
+	ok := m.state.observe(status.AccountGeneration, a.Verified && !a.Blocked && a.Strategy)
 	m.state.poll()
-	return ok
+	// Con un cierre pendiente no se atiende, pero tampoco se suelta nada.
+	return ok && !closing(h)
 }
 
 // call es una petición ya leída.
@@ -188,14 +189,9 @@ func (m *Module) Tick(h module.Host) error {
 	return nil
 }
 
-// Closing suelta el borrador y cancela el cálculo.
-func (m *Module) Closing(module.Host) error {
-	m.state.retire()
-	return nil
-}
-
-// Close espera a que acabe el cálculo cancelado.
+// Close suelta el borrador y espera a que acabe el cálculo cancelado.
 func (m *Module) Close() error {
+	m.state.retire()
 	m.state.calc.close()
 	return nil
 }
@@ -204,5 +200,4 @@ var (
 	_ module.Module    = (*Module)(nil)
 	_ module.Messenger = (*Module)(nil)
 	_ module.Ticker    = (*Module)(nil)
-	_ module.Closer    = (*Module)(nil)
 )

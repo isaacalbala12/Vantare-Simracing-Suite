@@ -221,7 +221,6 @@ func TestLaunchStopsAndUnknowns(t *testing.T) {
 	}
 	auto := binding{plan: Plan{ArmID: "a", Mode: LaunchMode{Kind: "alerts"}}, generation: "g", instance: "r", since: monday}
 	for reason, change := range map[string]func(*inputs){
-		"hubClosed":           func(i *inputs) { i.closing = true },
 		"coreDisconnected":    func(i *inputs) { i.status.Rights = module.Incompatible },
 		"accountChanged":      func(i *inputs) { i.status.AccountGeneration = nil },
 		"live":                func(i *inputs) { i.status.Live = true },
@@ -237,6 +236,14 @@ func TestLaunchStopsAndUnknowns(t *testing.T) {
 		if l.step(in, clockOf(now.Add(time.Second))) != nil || l.automatic != nil || l.change == nil || l.change.Reason != reason {
 			t.Error(reason, l.change)
 		}
+	}
+	// Un cierre pendiente, que puede cancelarse, ni desarma ni lanza.
+	var held launches
+	held.install(auto, clockOf(now))
+	closing := base()
+	closing.closing = true
+	if held.step(closing, clockOf(now.Add(time.Second))) != nil || held.automatic == nil || held.change != nil {
+		t.Error("el cierre pendiente desarmó", held.change)
 	}
 	// Un salto del reloj de pared desarma.
 	var l launches

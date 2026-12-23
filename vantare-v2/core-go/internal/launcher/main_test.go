@@ -34,6 +34,15 @@ func TestMain(m *testing.M) {
 				os.Exit(1)
 			}
 			os.Exit(0)
+		case "helper-cwd":
+			dir, _ := os.Getwd()
+			if os.WriteFile(os.Getenv("VANTARE_ARGV_OUT"), []byte(dir), 0o600) != nil {
+				os.Exit(1)
+			}
+			os.Exit(0)
+		case "-applaunch": // hace de Steam
+			time.Sleep(200 * time.Millisecond)
+			os.Exit(0)
 		case "helper-wait":
 			time.Sleep(60 * time.Second)
 			os.Exit(0)
@@ -43,6 +52,7 @@ func TestMain(m *testing.M) {
 		lockHelper(root)
 		os.Exit(0)
 	}
+	productFlags = createFlags
 	allowTestHostJob()
 	os.Exit(m.Run())
 }
@@ -61,6 +71,8 @@ func crtArgs() []string {
 	}
 	return args
 }
+
+var productFlags uint32
 
 // El Job de un agente o de CI puede prohibir el breakaway: CreateProcess
 // devuelve entonces acceso denegado. El producto lo pide siempre.

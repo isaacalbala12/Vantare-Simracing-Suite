@@ -6,6 +6,11 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
+
+	"vantare/core/internal/ipc"
+
+	"golang.org/x/sys/windows"
 )
 
 // launch arranca, espera y devuelve los argumentos que recibió el ayudante.
@@ -104,5 +109,96 @@ func TestLaunchesExactlyTheReviewedFile(t *testing.T) {
 		if _, err := os.Stat(marker); err == nil {
 			t.Error(neighbour, "arrancó el vecino")
 		}
+	}
+}
+
+// La app arranca en su carpeta, sin consola y fuera del Job.
+func TestLaunchEnvironment(t *testing.T) {
+	root := t.TempDir()
+	app := helperCopy(t, root)
+	out := filepath.Join(t.TempDir(), "cwd")
+	t.Setenv("VANTARE_ARGV_OUT", out)
+	process, err := command(app, []string{"helper-cwd"})
+	check(t, err)
+	_, err = process.Wait()
+	check(t, err)
+	dir, err := os.ReadFile(out)
+	check(t, err)
+	if !equalASCII(string(dir), filepath.Clean(root)) {
+		t.Error("carpeta de trabajo", string(dir), root)
+	}
+	if productFlags != windows.CREATE_NO_WINDOW|windows.CREATE_BREAKAWAY_FROM_JOB {
+		t.Errorf("banderas %#x", productFlags)
+	}
+	// Y son las que se usan: una combinación imposible no arranca nada.
+	previous := createFlags
+	t.Cleanup(func() { createFlags = previous })
+	createFlags = windows.CREATE_NEW_CONSOLE | windows.DETACHED_PROCESS
+	if _, err := command(app, []string{"helper-exit", "0"}); err == nil {
+		t.Error("ignora las banderas")
+	}
+}
+
+// Lo que se revisa y se ejecuta para cada app.
+func TestEffectiveCommand(t *testing.T) {
+	found := &Discovery{SteamExecutable: `C:\s\steam.exe`, Apps: []Detected{
+		{ID: "lmu", Executable: `C:\g\LMU.exe`}, {ID: "discord", Executable: `C:\d\update.EXE`}, {ID: "obs", Executable: `C:\o\obs64.exe`}}}
+	for name, c := range map[string]struct {
+		app, program string
+		args         []string
+		override     *List[string]
+		want         []string
+		steam        bool
+	}{
+		"steam":                  {app: "lmu", program: `C:\s\steam.exe`, args: []string{"-a"}, want: []string{"-applaunch", "2399420", "-a"}, steam: true},
+		"discord sin argumentos": {app: "discord", program: `C:\d\update.EXE`, want: []string{"--processStart", "Discord.exe"}},
+		"discord con ellos":      {app: "discord", program: `C:\d\update.EXE`, args: []string{"-x"}, want: []string{"-x"}},
+		"el paso manda":          {app: "obs", program: `C:\o\obs64.exe`, args: []string{"-a"}, override: &List[string]{"-b"}, want: []string{"-b"}},
+		"sin argumentos":         {app: "obs", program: `C:\o\obs64.exe`, want: []string{}},
+	} {
+		program, args, steam, err := effectiveCommand(&App{ID: c.app, Args: c.args}, &Step{ArgsOverride: c.override}, found)
+		if err != nil || program != c.program || !slices.Equal(args, c.want) || steam != c.steam {
+			t.Error(name, program, args, steam, err)
+		}
+	}
+	if _, _, _, err := effectiveCommand(&App{ID: "lmu"}, &Step{}, &Discovery{Apps: found.Apps}); err == nil {
+		t.Error("juego sin Steam")
+	}
+}
+
+// Ni Steam ni el juego que abre son nuestros.
+func TestSteamAndItsGameAreNeverOwned(t *testing.T) {
+	root := t.TempDir()
+	steam := helperCopy(t, t.TempDir())
+	game := filepath.Join(root, "LMU.exe")
+	content, err := os.ReadFile(steam)
+	check(t, err)
+	check(t, os.WriteFile(game, content, 0o755))
+	r, document, profile := fixture(false)
+	found := &Discovery{SteamExecutable: steam, Apps: []Detected{{ID: "lmu", Executable: game}}}
+	// El juego aparece cuando Steam ya se ha lanzado y ha salido con 0.
+	running := make(chan uint32, 1)
+	go func() {
+		time.Sleep(time.Second)
+		running <- uint32(external(t, game).Process.Pid)
+	}()
+	pid, err := r.launch(document.app("lmu"), &Step{AppID: "lmu"}, &profile, found, 0)
+	check(t, err)
+	if want := <-running; pid != want || alive(t, r.processes, profile.ID) {
+		t.Fatal("Steam o el juego constan como propios", pid, want)
+	}
+}
+
+// Confiar solo desde el editor y nunca mientras se cancela.
+func TestTrustNeedsTheEditorAndALiveChain(t *testing.T) {
+	r, _, _ := fixture(true)
+	chain := &Chain{run: r}
+	r.pending.open(&question{id: 1, actions: []ipc.LauncherAction{ipc.LauncherActionTrust, ipc.LauncherActionCancel}, clock: func() time.Duration { return 0 }})
+	if err := chain.AnswerChecked(1, ipc.LauncherActionTrust); err != ErrTrustRequiresEditor {
+		t.Fatal(err)
+	}
+	r.cancel.Cancel()
+	if err := chain.AnswerReviewed(1); err != ErrStaleQuestion {
+		t.Fatal("confió mientras se cancelaba", err)
 	}
 }

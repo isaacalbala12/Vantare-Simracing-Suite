@@ -37,7 +37,12 @@ type message struct {
 }
 
 func registerShortcut(id int, shortcut launcher.Hotkey) error {
-	ok, _, err := registerHotKey.Call(0, uintptr(id), uintptr(shortcut.Modifiers|modNoRepeat), uintptr(shortcut.VirtualKey))
+	// Sin repetición: una tecla mantenida lanza una sola vez.
+	return registerKey(id, shortcut.Modifiers|modNoRepeat, shortcut.VirtualKey)
+}
+
+var registerKey = func(id int, modifiers, key uint32) error {
+	ok, _, err := registerHotKey.Call(0, uintptr(id), uintptr(modifiers), uintptr(key))
 	if ok == 0 {
 		return err
 	}

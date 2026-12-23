@@ -2,11 +2,13 @@ package supervisor
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -15,6 +17,8 @@ import (
 	"vantare/core/internal/launcher"
 	"vantare/core/internal/services"
 	"vantare/core/internal/services/diagnostics"
+
+	"golang.org/x/sys/windows"
 )
 
 func TestFutureDocumentIsRejectedWithoutRewritingIt(t *testing.T) {
@@ -333,4 +337,82 @@ func TestAStuckDiskDoesNotHoldTheShutdown(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("el cierre espera al disco")
 	}
+}
+
+// Al apagar, normal o forzado, se cierran sin preguntar solo las apps de los
+// perfiles que lo piden.
+func TestShutdownClosesOnlyWhatAsksForIt(t *testing.T) {
+	policies := map[string]launcher.Close{"leave": launcher.CloseLeave, "ask": launcher.CloseAsk, "close": launcher.CloseStarted}
+	for name, shut := range map[string]func(*resident){
+		"normal":  (*resident).shutdown,
+		"forzado": func(r *resident) { r.worker.ForceOnExit() },
+	} {
+		document := testDocument(launcher.FailureContinue, "obs")
+		base := document.Profiles[0]
+		document.Profiles = nil
+		for _, id := range []string{"leave", "ask", "close"} {
+			profile := base
+			policy := profile.EffectivePolicy()
+			policy.Exit = policies[id]
+			profile.ID, profile.Name = id, id
+			profile.SetPolicy(policy)
+			document.Profiles = append(document.Profiles, profile)
+		}
+		r := newFixture(t, document).r
+		apps := map[string]observed{}
+		for id := range policies {
+			program := self("sleep")
+			cmd := exec.Command(program.Path, program.Args...)
+			cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: noWindow}
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = cmd.Process.Kill() })
+			apps[id] = observe(t, uint32(cmd.Process.Pid))
+			r.worker.processes.Record(id, "fixture", program.Path, cmd.Process)
+		}
+		shut(r)
+		for id, app := range apps {
+			wait := time.Duration(0)
+			if policies[id] == launcher.CloseStarted {
+				wait = 10 * time.Second
+			}
+			if app.dead(wait) != (policies[id] == launcher.CloseStarted) {
+				t.Error(name, id)
+			}
+		}
+		if r.status.Decision != nil {
+			t.Error(name, "preguntó al apagar")
+		}
+	}
+}
+
+// Una tecla mantenida no repite y el aviso que quedó en cola con un atajo
+// antiguo no lanza el perfil nuevo.
+func TestShortcutsNeverRepeatNorSurviveAReload(t *testing.T) {
+	var modifiers, key uint32
+	previous := registerKey
+	registerKey = func(_ int, m, k uint32) error { modifiers, key = m, k; return nil }
+	t.Cleanup(func() { registerKey = previous })
+	if err := registerShortcut(1, launcher.Hotkey{Modifiers: 2, VirtualKey: 'L'}); err != nil || modifiers != 2|0x4000 || key != 'L' {
+		t.Fatal(err, modifiers, key)
+	}
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	pendingShortcuts(nil) // crea la cola de mensajes del hilo
+	post := windows.NewLazySystemDLL("user32.dll").NewProc("PostThreadMessageW")
+	queue := func() {
+		if ok, _, err := post.Call(uintptr(windows.GetCurrentThreadId()), wmHotkey, 1, 0); ok == 0 {
+			t.Fatal(err)
+		}
+	}
+	queue()
+	seen := 0
+	pendingShortcuts(func(int) { seen++ })
+	if seen != 1 {
+		t.Fatal("aviso en cola", seen)
+	}
+	queue()
+	(&resident{}).clearShortcuts()
+	pendingShortcuts(func(int) { t.Fatal("aviso viejo") })
 }

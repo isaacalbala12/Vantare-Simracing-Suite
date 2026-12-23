@@ -2,9 +2,7 @@ package supervisor
 
 import (
 	"bytes"
-	"crypto/rand"
 	"encoding/binary"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,6 +16,7 @@ import (
 	"vantare/core/internal/ipc"
 	"vantare/core/internal/ipc/files"
 	"vantare/core/internal/jsonx"
+	shared "vantare/core/internal/services"
 )
 
 type HostOptions struct {
@@ -218,14 +217,6 @@ func dataRoot() (string, error) {
 	return path, nil
 }
 
-func randomID() (string, error) {
-	var raw [16]byte
-	if _, err := rand.Read(raw[:]); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(raw[:]), nil
-}
-
 func (w Wiring) setup(config Config) (services []Service, workers []Worker, allowed func() bool, err error) {
 	photo, found := argValue(config.Core.Args, "--pipe")
 	if !found {
@@ -271,7 +262,8 @@ func (w Wiring) setup(config Config) (services []Service, workers []Worker, allo
 	if !slices.Contains(config.Overlays.Args, "--control-stdin") {
 		config.Overlays.Args = append(config.Overlays.Args, "--control-stdin")
 	}
-	nonce, err := randomID()
+	// El núcleo exige los 32 bytes en hexadecimal (random_id de Rust).
+	nonce, err := shared.RandomID()
 	if err != nil {
 		return nil, workers, nil, errors.New("bootstrap no disponible")
 	}

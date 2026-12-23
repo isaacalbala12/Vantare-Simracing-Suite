@@ -50,7 +50,7 @@ func TestSetupSharesOnePipeAndManagesRights(t *testing.T) {
 			t.Fatal(core, overlays, engineer)
 		}
 		boot := services[0].Bootstrap
-		if len(boot) != 4+len(`{"nonce":""}`)+32 || int(boot[0]) != len(boot)-4 || len(services[1].Bootstrap) != 0 {
+		if len(boot) != 4+len(`{"nonce":""}`)+64 || int(boot[0]) != len(boot)-4 || len(services[1].Bootstrap) != 0 {
 			t.Fatalf("bootstrap %q", boot)
 		}
 	}

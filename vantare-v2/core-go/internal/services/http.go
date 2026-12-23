@@ -39,6 +39,9 @@ func NewHTTP() *Http {
 	t.DisableCompression = true
 	t.MaxResponseHeaderBytes = 64 * 1024
 	t.MaxIdleConnsPerHost = 1
+	// HTTP/1.1, como ureq en Rust.
+	t.Protocols = new(http.Protocols)
+	t.Protocols.SetHTTP1(true)
 	return &Http{client: http.Client{
 		Transport:     t,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
@@ -131,6 +134,8 @@ func (h *Http) do(method string, u *url.URL, body []byte, limit int64, timeout t
 			request.Header.Set(headers[i], headers[i+1])
 		}
 	}
+	// Nombre propio y neutro: ni sistema ni equipo.
+	request.Header.Set("User-Agent", "Vantare/"+Version)
 	response, err := h.client.Do(request)
 	if err != nil {
 		return nil, ErrOffline

@@ -91,6 +91,7 @@ func TestEngineerSettingsAreReadAsSerdeValue(t *testing.T) {
 		`{"version":1,"enabled":true,"locale":"es","voice":false,"volume":1,` + families + `}`,
 		`{"version":1,"enabled":null,"locale":"es","voice":false,` + families + `}`,
 		`{"version":1,"enabled":true,"locale":"es","voice":false,"families":{"fuel":true,"flags":true,"pitstops":true}}`,
+		`{"version":1,"enabled":true,"locale":"es","voice":false,"families":{"fuel":true,"flags":true,"pitstops":true,"laps":true,"tyres":true}}`,
 	} {
 		if json.Unmarshal([]byte(bad), &settings) == nil {
 			t.Errorf("aceptado %s", bad)

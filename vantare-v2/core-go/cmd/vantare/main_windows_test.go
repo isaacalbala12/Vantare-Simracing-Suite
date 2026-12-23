@@ -57,7 +57,7 @@ func TestWiringStartsAndClosesTheServicesHost(t *testing.T) {
 	if w.StartHost == nil || w.StartResident == nil || w.EngineerAllowed == nil || w.DiagnosticsConfigured == nil || w.AppStarted == nil {
 		t.Fatal("conexión sin asignar")
 	}
-	photo := fmt.Sprintf("vantare-launcher-test-%d", os.Getpid())
+	photo := fmt.Sprintf("vantare-launcher-test-%d-%d", os.Getpid(), ipc.NowMS())
 	options := supervisor.HostOptions{Photo: photo, Binary: "services.exe", Hub: "hub.exe", Core: "core.exe",
 		RightsPipe: photo + "-rights", Nonce: strings.Repeat("0a", 32)}
 	built := hostOptions(options)

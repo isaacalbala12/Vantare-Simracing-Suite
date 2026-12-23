@@ -284,6 +284,7 @@ func (p *pump) recover(pipe *storagePipe, storage pumpStorage, cause error) (rea
 			p.losses.resumed()
 			p.health.relaunches.Add(1)
 			p.health.down.Store(false)
+			log.Printf("grabación: storage relanzado; bloques perdidos hasta ahora: %d", p.losses.count())
 			return ready, nil
 		case !errors.Is(err, ErrBrokenPipe):
 			return ready, err

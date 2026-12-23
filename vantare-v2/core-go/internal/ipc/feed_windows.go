@@ -10,6 +10,7 @@ import (
 	"io"
 	"math"
 	"os"
+	"slices"
 	"sync"
 	"time"
 
@@ -168,7 +169,32 @@ func transient(err error) bool {
 	return false
 }
 
-type cursorRights struct{ epoch, revision uint64 }
+// cursorRights es el núcleo que se sigue y los que ya se dejaron atrás. La época
+// es la hora de arranque: identifica la instancia, pero no se ordena, porque el
+// reloj puede haber retrocedido entre dos arranques.
+type cursorRights struct {
+	epoch, revision uint64
+	retired         [8]uint64
+	next            int
+}
+
+// advance admite la siguiente revisión de este núcleo o un núcleo nuevo, nunca
+// uno ya relevado.
+func (c *cursorRights) advance(epoch, revision uint64) bool {
+	switch {
+	case epoch == c.epoch:
+		if revision < c.revision {
+			return false
+		}
+	case slices.Contains(c.retired[:], epoch):
+		return false
+	default:
+		c.retired[c.next], c.next = c.epoch, (c.next+1)%len(c.retired)
+		c.epoch = epoch
+	}
+	c.revision = revision
+	return true
+}
 
 // observeFeed decide qué política queda tras una lectura. Un fallo de transporte
 // conserva la anterior solo durante su vigencia original; una respuesta
@@ -177,9 +203,7 @@ func observeFeed(policy Policy, err error, previous *Policy, cursor *cursorRight
 	var version VersionMismatch
 	switch {
 	case err == nil:
-		if policy.ObservableAt(now) && (policy.Epoch > cursor.epoch ||
-			policy.Epoch == cursor.epoch && policy.Revision >= cursor.revision) {
-			*cursor = cursorRights{policy.Epoch, policy.Revision}
+		if policy.ObservableAt(now) && cursor.advance(policy.Epoch, policy.Revision) {
 			return &policy
 		}
 	case errors.As(err, &version):

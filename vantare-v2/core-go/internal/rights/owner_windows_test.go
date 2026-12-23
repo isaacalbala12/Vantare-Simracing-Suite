@@ -174,7 +174,7 @@ func TestRenewalRejectionPreservesTheVerifiedBinding(t *testing.T) {
 func TestRollbackAndDamagedAuthorityRequireOnlineRecovery(t *testing.T) {
 	f, c, keys := loadFixture(t)
 	issued, _ := date(c.Claims.IssuedAt)
-	later := issued.Add(time.Minute)
+	later := issued.Add(10 * time.Minute)
 	for _, failure := range []string{"rollback", "damaged authority", "missing authority", "damaged marker", "wrong cached binding"} {
 		t.Run(failure, func(t *testing.T) {
 			root := t.TempDir()
@@ -182,11 +182,11 @@ func TestRollbackAndDamagedAuthorityRequireOnlineRecovery(t *testing.T) {
 			if err := o.Install(string(f.Initial), issued, 0); err != nil {
 				t.Fatal(err)
 			}
-			fixturePolicy(t, o, false, "", later, later, time.Minute)
+			fixturePolicy(t, o, false, "", later, later, 10*time.Minute)
 			if failure == "rollback" {
-				p := fixturePhoto(false)
-				if _, err := o.AdvanceObservedSession(p, "", issued, issued, time.Minute); err != services.ErrClock {
-					t.Fatalf("clock rollback was not rejected: %v", err)
+				// Con el tiempo anclado no deniega; lo detecta el siguiente arranque.
+				if p := fixturePolicy(t, o, false, "", issued, issued, 10*time.Minute); !p.State.PermitsAccess() {
+					t.Fatalf("clock rollback ended access while running: %+v", p)
 				}
 			}
 			if failure == "wrong cached binding" {

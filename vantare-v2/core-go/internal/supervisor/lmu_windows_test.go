@@ -260,3 +260,45 @@ func TestResidentLoopWatchesLMUUntilItCloses(t *testing.T) {
 		t.Fatal("nada mientras se cierra")
 	}
 }
+
+// La apertura se atiende en cuanto la cuenta contesta, una sola vez.
+func TestLMUTriggerRetriesUntilTheAccountAnswers(t *testing.T) {
+	f, open := lmuFixture(t)
+	good := f.r.observe
+	f.r.observe = timedOut
+	f.see(open, false)
+	f.see(open, true)
+	f.see(open, true)
+	f.r.observe = good
+	f.see(open, true)
+	f.wantStarts(1)
+	f.end()
+	f.see(open, true)
+	f.wantStarts(1)
+}
+
+func TestLMUTriggerStopsRetrying(t *testing.T) {
+	live := observation(func(o *ipc.AccountObservation) { o.Policy.Live = true })
+	for name, give := range map[string]func(*residentFixture, *bool){
+		"pasado el minuto": func(f *residentFixture, open *bool) { f.r.lmuUntil = time.Now() },
+		"LMU cerrado":      func(f *residentFixture, open *bool) { f.see(open, false); f.r.lmuUntil = time.Time{} },
+		"ya en pista": func(f *residentFixture, open *bool) {
+			f.r.observe = live
+			f.see(open, true)
+		},
+	} {
+		f, open := lmuFixture(t)
+		good := f.r.observe
+		f.r.observe = timedOut
+		f.see(open, false)
+		f.see(open, true)
+		give(f, open)
+		f.r.observe = good
+		if name != "LMU cerrado" {
+			f.see(open, true)
+		}
+		if len(f.starts) != 0 {
+			t.Error(name, "arrancó", len(f.starts))
+		}
+	}
+}

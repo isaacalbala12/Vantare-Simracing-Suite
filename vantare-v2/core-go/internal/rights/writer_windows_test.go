@@ -82,12 +82,17 @@ func TestPublishingDoesNotWaitForTheDisk(t *testing.T) {
 			t.Fatal(after, kind)
 		}
 	}
-	// Pasado el tope sin que la marca llegue a disco, se deniega.
-	if kind := step(start + persistLag + time.Second); kind != ipc.AccessStateUnavailable {
+	// Fuera de pista, el margen; pasado, se deniega.
+	for _, after := range []time.Duration{persistLag + time.Second, storeMargin} {
+		if kind := step(start + after); kind != ipc.AccessStateActive {
+			t.Fatal(after, kind)
+		}
+	}
+	if kind := step(start + storeMargin + time.Second); kind != ipc.AccessStateUnavailable {
 		t.Fatal(kind)
 	}
 	release()
-	for end := time.Now().Add(5 * time.Second); step(start+persistLag+2*time.Second) != ipc.AccessStateActive; {
+	for end := time.Now().Add(5 * time.Second); step(start+storeMargin+2*time.Second) != ipc.AccessStateActive; {
 		if time.Now().After(end) {
 			t.Fatal("no se recupera", h.policy.State)
 		}

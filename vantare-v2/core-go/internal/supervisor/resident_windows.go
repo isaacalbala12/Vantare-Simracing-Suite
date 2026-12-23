@@ -113,6 +113,9 @@ type resident struct {
 	lmu          launcher.LmuTrigger
 	lmuOpen      func(launcher.Document) (bool, error)
 	lmuEvery     time.Duration
+	// lmuPending es el perfil de una apertura aún sin atender, hasta lmuUntil.
+	lmuPending string
+	lmuUntil   time.Time
 
 	// notice is the last failed trigger. status.Error belongs to the document and
 	// the orders, and every reload clears it.

@@ -19,6 +19,12 @@ import (
 const (
 	gameGrace = time.Hour
 	clockSkew = license.ClockSkewSeconds * time.Second
+	// reanchorAfter es el adelanto de la hora de Windows sobre el reloj monótono
+	// que ya no es ruido entre los dos relojes: el ancla salta con ella.
+	reanchorAfter = time.Second
+	// onlineStep es el desfase a partir del cual una renovación en línea, que trae
+	// la hora del servidor, sustituye a la hora guardada.
+	onlineStep = time.Minute
 )
 
 var lastInstant = time.Date(9999, time.December, 31, 23, 59, 59, 999_999_999, time.UTC)
@@ -180,12 +186,18 @@ func checkJSON(data []byte) error {
 	return nil
 }
 
-func (a *Authority) wallRolledBack(wall time.Time) bool {
-	last := a.clock.LastWall
-	if last == nil {
-		last = a.clock.LastSeen
+func (a *Authority) savedWall() *time.Time {
+	if a.clock.LastWall != nil {
+		return a.clock.LastWall
 	}
-	return last != nil && wall.Before(*last)
+	return a.clock.LastSeen
+}
+
+// wallRolledBack solo juzga el arranque: con el tiempo ya anclado manda el reloj
+// monótono y la hora de Windows no puede quitar ni dar un segundo.
+func (a *Authority) wallRolledBack(wall time.Time) bool {
+	last := a.savedWall()
+	return !a.anchored && last != nil && wall.Before(last.Add(-clockSkew))
 }
 
 func (a *Authority) NeedsOnlineRecovery(wall time.Time) bool {
@@ -215,15 +227,22 @@ func (a *Authority) observe(wall time.Time, tick time.Duration) (time.Time, erro
 		return time.Time{}, services.ErrClock
 	}
 	now := wall.Add(time.Duration(a.clock.ForwardMillis) * time.Millisecond)
-	if a.anchored {
-		now = later(now, a.anchor.Add(tick-a.anchorTick))
-	} else {
-		a.anchor, a.anchorTick, a.anchored = now, tick, true
-	}
 	if a.clock.LastSeen != nil {
 		now = later(now, *a.clock.LastSeen)
 	}
-	a.clock.LastWall, a.clock.LastSeen = &wall, &now
+	elapsed := a.anchor.Add(tick - a.anchorTick)
+	if a.anchored {
+		now = later(now, elapsed)
+	}
+	if !a.anchored || now.Sub(elapsed) > reanchorAfter {
+		a.anchor, a.anchorTick, a.anchored = now, tick, true
+	}
+	// La marca de Windows nunca baja: tolerar un retroceso no permite encadenarlos.
+	mark := wall
+	if a.clock.LastWall != nil {
+		mark = later(mark, *a.clock.LastWall)
+	}
+	a.clock.LastWall, a.clock.LastSeen = &mark, &now
 	return now, nil
 }
 
@@ -284,7 +303,14 @@ func (a *Authority) InstallOnline(v *Verified, wall time.Time, tick time.Duratio
 	if a.blocked(v) {
 		return services.ErrDenied
 	}
-	if !a.NeedsOnlineRecovery(wall) {
+	ahead := false
+	if last := a.savedWall(); last != nil {
+		ahead = last.Sub(wall) > onlineStep
+	}
+	if seen := a.clock.LastSeen; seen != nil {
+		ahead = ahead || a.localDeadline(*seen).Sub(wall) > onlineStep
+	}
+	if !a.recoveryRequired && !ahead {
 		return a.Install(v, wall, tick)
 	}
 	effective := later(wall, v.issuedAt)
@@ -301,7 +327,9 @@ func (a *Authority) EnterGameIdentified(session uint64, identity *SessionIdentit
 	if err != nil {
 		return err
 	}
-	enteredAt = enteredAt.Add(time.Duration(a.clock.ForwardMillis) * time.Millisecond)
+	// La entrada llega en hora de Windows: se pasa al tiempo efectivo por su
+	// antigüedad, para que atrasar el reloj no la coloque antes de una caducidad.
+	enteredAt = now.Add(enteredAt.Sub(wall.Round(0)))
 	if enteredAt.After(now) {
 		return services.ErrClock
 	}
@@ -420,8 +448,12 @@ func (a *Authority) Invalidate(wall time.Time, tick time.Duration) {
 	wall = wall.Round(0)
 	a.invalidated, a.verified = true, nil
 	a.LeaveGame()
+	// La frontera sale de lo visto antes de esta orden, no de lo que avance ella.
+	seen := a.clock.LastSeen
 	_, _ = a.observe(wall, tick)
-	for _, mark := range []*time.Time{a.clock.LastSeen, a.clock.LastWall, a.clock.InvalidatedAfter} {
+	local := wall.Add(time.Duration(a.clock.ForwardMillis) * time.Millisecond)
+	wall = later(wall, local)
+	for _, mark := range []*time.Time{seen, a.clock.LastWall, a.clock.InvalidatedAfter} {
 		if mark != nil {
 			wall = later(wall, *mark)
 		}

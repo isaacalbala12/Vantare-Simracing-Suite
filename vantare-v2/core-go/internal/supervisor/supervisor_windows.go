@@ -58,11 +58,30 @@ func (s *Service) spawn() error {
 	if err != nil {
 		cmd.Process.Kill()
 		cmd.Wait()
+		if heldExit(cmd.ProcessState.ExitCode()) {
+			err = errors.Join(err, windows.ERROR_SHARING_VIOLATION)
+		}
 		return err
 	}
 	s.cmd, s.input, s.handle = cmd, input, handle
 	logf("%s en marcha (pid %d)", s.Name, cmd.Process.Pid)
 	return nil
+}
+
+// heldError: el ejecutable no se pudo abrir porque otro lo tiene cogido.
+func heldError(err error) bool {
+	return errors.Is(err, windows.ERROR_ACCESS_DENIED) || errors.Is(err, windows.ERROR_SHARING_VIOLATION) ||
+		errors.Is(err, windows.ERROR_LOCK_VIOLATION)
+}
+
+// heldExit: lo mismo visto por el cargador de Windows, que mata al hijo al no
+// poder abrir un archivo suyo (acceso denegado, uso compartido o bloqueo).
+func heldExit(code int) bool {
+	switch windows.NTStatus(uint32(code)) {
+	case windows.STATUS_ACCESS_DENIED, windows.STATUS_SHARING_VIOLATION, windows.STATUS_FILE_LOCK_CONFLICT:
+		return true
+	}
+	return false
 }
 
 func (s *Service) eof() {
@@ -256,7 +275,7 @@ func (d *driver) step(e event) {
 				outcome := event{kind: started, index: a.index}
 				if err := s.spawn(); err != nil {
 					logf("%s: no arranca: %v", s.Name, err)
-					outcome.kind = spawnFailed
+					outcome.kind, outcome.held = spawnFailed, heldError(err)
 				}
 				pending = append(pending, d.machine.step(outcome, time.Now())...)
 			case closeChild:
@@ -269,13 +288,18 @@ func (d *driver) step(e event) {
 				done, err := s.force(d.machine.grace)
 				if err != nil {
 					logf("%s no se pudo cerrar: %v", s.Name, err)
-					if d.machine.stopping {
-						d.closeError(err)
-					} else {
+					switch {
+					case !d.machine.stopping:
 						logf("%s revocado: cierre fallido: %v", s.Name, err)
+					case !s.Policy.Optional:
+						d.closeError(err)
 					}
 				}
 				pending = append(pending, d.machine.step(event{kind: killed, index: a.index, success: done}, time.Now())...)
+			case giveUp:
+				logf("%s: reinicios agotados, se queda parado", s.Name)
+			case hold:
+				logf("%s: archivo retenido (¿antivirus?); no cuenta como reinicio, otro intento en %s", s.Name, a.delay)
 			case backoff:
 				logf("%s: reinicio en %s", s.Name, a.delay)
 			}
@@ -324,8 +348,12 @@ func (d *driver) observe() {
 		s := &d.services[i]
 		done, code, err := s.poll()
 		if err != nil {
-			d.fail(err)
-			continue
+			if s.Policy.Optional || s.Policy.Persistent {
+				logf("%s: %v", s.Name, err)
+			} else {
+				d.fail(err)
+				continue
+			}
 		}
 		if !done {
 			continue
@@ -335,8 +363,10 @@ func (d *driver) observe() {
 			reportClose(s.Name, code)
 		} else if code != 0 {
 			logf("%s cayó: exit code: %d", s.Name, code)
+		} else if !s.Policy.StopOnSuccess {
+			logf("%s salió: no se reinicia", s.Name)
 		}
-		e := event{kind: exited, index: i, success: code == 0}
+		e := event{kind: exited, index: i, success: code == 0, held: heldExit(code)}
 		if s.Name == "Hub" {
 			switch code {
 			case 10:

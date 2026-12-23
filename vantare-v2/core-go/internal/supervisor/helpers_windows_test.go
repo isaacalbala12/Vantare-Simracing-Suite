@@ -20,11 +20,23 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-const accessEnv = "VANTARE_TEST_ACCESS"
+const (
+	accessEnv      = "VANTARE_TEST_ACCESS"
+	diagnosticsEnv = "VANTARE_TEST_DIAGNOSTICS"
+	servicesExe    = "vantare-services.exe"
+)
 
 func TestMain(m *testing.M) {
 	if filepath.Base(os.Args[0]) == "vantare-hub.exe" {
 		hubHelper()
+	}
+	if filepath.Base(os.Args[0]) == servicesExe {
+		// Un envío a medias: el EOF del cierre no lo interrumpe.
+		note(os.Getenv("VANTARE_TEST_STATUS"), "envío a medias")
+		hang()
+	}
+	if filepath.Base(os.Args[0]) == relativeExe {
+		relativeHelper()
 	}
 	for i, arg := range os.Args {
 		if role, ok := strings.CutPrefix(arg, "helper:"); ok {
@@ -120,9 +132,10 @@ func runHelper(role string, args, all []string) {
 		wiring := Wiring{Version: "0.0.0", Channel: "test", Apply: func(string) (int, error) {
 			note(args[3], "applied")
 			return 0, nil
-		}}
-		config, err := parse([]string{"--core-bin", args[2], "--overlays-bin", args[2], "--instancia", args[1],
-			"--", "helper:child", args[3], "core", "--", "helper:child", args[3], "overlays"}, "", "", false)
+		}, DiagnosticsConfigured: func() bool { return os.Getenv(diagnosticsEnv) != "" }}
+		// Parse, como el producto: así llega VANTARE_RELATIVE_ENGINE.
+		config, err := Parse([]string{"--core-bin", args[2], "--overlays-bin", args[2], "--instancia", args[1],
+			"--", "helper:child", args[3], "core", "--", "helper:child", args[3], "overlays"}, "")
 		if err != nil {
 			os.Exit(127)
 		}

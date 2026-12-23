@@ -9,6 +9,13 @@ import (
 const ProducerClose = 16 * time.Second
 const PreviousWait = 2*time.Second + ProducerClose
 
+// Un ejecutable que otro retiene (antivirus, copia) no gasta reinicios: se
+// reintenta cada heldRetry hasta heldWait, y solo después cuenta como un fallo.
+const (
+	heldWait  = 2 * time.Minute
+	heldRetry = 2 * time.Second
+)
+
 type Restart uint8
 
 const (
@@ -20,23 +27,72 @@ const (
 type Policy struct {
 	Restart                 Restart
 	StopOnSuccess, Producer bool
-	CloseOrder              uint8
-	Budget                  uint32
-	CloseWindow             time.Duration
+	// Optional: nada de lo que le pase para la sesión ni cambia su resultado.
+	// Persistent: tampoco la para, y además nunca se deja de intentar.
+	Optional, Persistent bool
+	// SessionBudget: los reinicios son para toda la sesión, sin ponerse a cero.
+	SessionBudget bool
+	CloseOrder    uint8
+	Budget        uint32
+	CloseWindow   time.Duration
 }
 
+// Qué procesos son imprescindibles. Uno secundario que falla no se lleva por
+// delante la grabación ni los overlays.
+//
+//	proceso      | clase          | al agotar sus reinicios
+//	-------------+----------------+-------------------------------------------------
+//	núcleo       | imprescindible | se cierra todo, código 1: sin él no hay nada
+//	overlays     | se insiste     | se sigue, con espera creciente hasta 30 s
+//	Hub          | prescindible   | parado; volver a abrir Vantare lo reintenta
+//	Engineer     | prescindible   | parado hasta volver a abrir Vantare
+//	Relative     | prescindible   | parado hasta volver a abrir Vantare
+//	diagnóstico  | prescindible   | nunca se reinicia
+//
+// Con una versión recién instalada y sin confirmar, overlays y Hub son
+// imprescindibles (Essential): el instalador solo la rechaza si la sesión se
+// cierra.
+//
+// Un núcleo colgado sin morir NO se detecta: aquí solo cuentan las salidas de
+// los procesos. El latido que ya existe en la tubería de fotos no sirve, porque
+// lo manda quien publica aunque el bucle de adquisición esté parado; y el
+// silencio total no distingue un cuelgue de un PC suspendido o un depurador.
+// Propuesta: que el latido lleve una cuenta de vueltas del bucle de adquisición
+// y relevar al núcleo solo si siguen llegando latidos (está vivo y planificado)
+// con la cuenta quieta 60 s. Pide cambiar el protocolo en ipc y el núcleo.
+const persistentDelay = 30 * time.Second
+
 func CorePolicy(budget uint32) Policy {
-	policy := ConsumerPolicy(budget)
-	policy.Producer, policy.CloseWindow = true, ProducerClose
-	return policy
+	return Policy{StopOnSuccess: true, Producer: true, CloseOrder: 1, Budget: budget, CloseWindow: ProducerClose}
 }
+
+// ConsumerPolicy: los overlays.
 func ConsumerPolicy(budget uint32) Policy {
-	return Policy{StopOnSuccess: true, CloseOrder: 1, Budget: budget}
+	return Policy{Persistent: true, StopOnSuccess: true, CloseOrder: 1, Budget: budget}
 }
+func HubPolicy(budget uint32) Policy {
+	return Policy{Optional: true, StopOnSuccess: true, CloseOrder: 1, Budget: budget}
+}
+
+// PermittedPolicy: el Engineer, que además solo corre con derecho.
 func PermittedPolicy(budget uint32) Policy {
-	return Policy{Restart: WhilePermitted, StopOnSuccess: true, Budget: budget}
+	return Policy{Optional: true, Restart: WhilePermitted, StopOnSuccess: true, Budget: budget}
 }
-func ObserverPolicy() Policy { return Policy{Restart: Never, CloseOrder: 2} }
+
+// ObserverPolicy: el envío de diagnóstico. Cortarlo a medias al cerrar no es un
+// fallo: si contara, se perdería el «reiniciar para actualizar».
+func ObserverPolicy() Policy { return Policy{Optional: true, Restart: Never, CloseOrder: 2} }
+
+// OptionalPolicy: el presupuesto es para toda la sesión, sin ponerse a cero.
+func OptionalPolicy(budget uint32) Policy {
+	return Policy{Optional: true, SessionBudget: true, CloseOrder: 1, Budget: budget}
+}
+
+// Essential es p sin ninguna indulgencia: agotar sus reinicios cierra la sesión.
+func Essential(p Policy) Policy {
+	p.Optional, p.Persistent = false, false
+	return p
+}
 
 type Reason uint8
 
@@ -64,6 +120,8 @@ type child struct {
 	at       time.Time
 	attempts uint32
 	revoked  bool
+	// Desde cuándo está retenido el ejecutable y cuándo se vio por última vez.
+	heldSince, heldAt time.Time
 }
 
 func (c child) enabled(permitted bool) bool { return c.policy.Restart != WhilePermitted || permitted }
@@ -85,7 +143,9 @@ type event struct {
 	kind                            eventKind
 	index                           int
 	success, permitted, workersDone bool
-	reason                          Reason
+	// held: no arrancó, o murió al arrancar, por un archivo retenido.
+	held   bool
+	reason Reason
 }
 
 type actionKind uint8
@@ -97,6 +157,8 @@ const (
 	backoff
 	stopWorkers
 	forceWorkers
+	giveUp
+	hold
 )
 
 type action struct {
@@ -137,7 +199,7 @@ func (s *Session) step(e event, now time.Time) (actions []action) {
 		case started:
 			c.state, c.at = alive, now
 		case spawnFailed:
-			actions = s.failed(e.index, 0, now, actions)
+			actions = s.failed(e.index, 0, e.held, now, actions)
 		case detached:
 			if !s.stopping {
 				c.state = reaped
@@ -163,7 +225,7 @@ func (s *Session) step(e event, now time.Time) (actions []action) {
 					if previous == alive {
 						ran = now.Sub(c.at)
 					}
-					actions = s.failed(e.index, ran, now, actions)
+					actions = s.failed(e.index, ran, e.held, now, actions)
 				}
 			}
 		case killed:
@@ -185,22 +247,38 @@ func (s *Session) step(e event, now time.Time) (actions []action) {
 
 func (c *child) reset(now time.Time) { c.state, c.at, c.attempts, c.revoked = waiting, now, 0, false }
 
-func (s *Session) failed(i int, ran time.Duration, now time.Time, actions []action) []action {
+func (s *Session) failed(i int, ran time.Duration, held bool, now time.Time, actions []action) []action {
 	c := &s.children[i]
 	c.state = reaped
 	if c.policy.Restart == Never {
 		return actions
 	}
-	if ran >= 30*time.Second {
+	if held && ran < 30*time.Second {
+		if now.Sub(c.heldAt) > 30*time.Second {
+			c.heldSince = now
+		}
+		c.heldAt = now
+		if now.Sub(c.heldSince) < heldWait {
+			c.state, c.at = waiting, now.Add(heldRetry)
+			return append(actions, action{hold, i, heldRetry})
+		}
+	}
+	if ran >= 30*time.Second && !c.policy.SessionBudget {
 		c.attempts = 0
 	}
 	if c.attempts < math.MaxUint32 {
 		c.attempts++
 	}
-	if c.attempts > c.policy.Budget {
-		return s.stop(Exhausted, i, now, actions)
-	}
 	delay := 250 * time.Millisecond << min(c.attempts-1, 5)
+	if c.attempts > c.policy.Budget {
+		switch {
+		case c.policy.Optional:
+			return append(actions, action{kind: giveUp, index: i})
+		case !c.policy.Persistent:
+			return s.stop(Exhausted, i, now, actions)
+		}
+		delay = min(250*time.Millisecond<<min(c.attempts-1, 7), persistentDelay)
+	}
 	c.state, c.at = waiting, now.Add(delay)
 	return append(actions, action{backoff, i, delay})
 }

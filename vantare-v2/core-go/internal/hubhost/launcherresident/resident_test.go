@@ -611,6 +611,17 @@ func TestOwnershipIsScopedByFreshAuthority(t *testing.T) {
 	}
 	// El anfitrión lo rebaja si el documento ya no es el que el residente vio.
 	view := func() View { return f.s.view(observation(), time.Now()) }
+	// Un lanzamiento fallido se avisa sin bloquear los perfiles; un error de estado, sí.
+	message := "inicio con LMU: denied"
+	for notice, want := range map[bool]string{true: "known", false: "unknown"} {
+		f.status.Error, f.status.Notice = &message, notice
+		f.publish()
+		if got := view(); !got.Error || got.Ownership.Kind != want {
+			t.Fatal(notice, got.Error, got.Ownership.Kind)
+		}
+	}
+	f.status.Error, f.status.Notice = nil, false
+	f.publish()
 	if view().Ownership.Kind != "known" {
 		t.Fatal("conocida")
 	}

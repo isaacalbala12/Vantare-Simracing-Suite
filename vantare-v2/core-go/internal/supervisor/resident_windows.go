@@ -539,7 +539,7 @@ func (r *resident) writeStatus() {
 	r.status.Version = residentVersion
 	status := r.status
 	if status.Error == nil && r.notice != "" && time.Now().Before(r.noticeUntil) {
-		status.Error = &r.notice
+		status.Error, status.Notice = &r.notice, true
 	}
 	raw, err := ipc.LauncherStatusBytes(&status)
 	if err != nil {

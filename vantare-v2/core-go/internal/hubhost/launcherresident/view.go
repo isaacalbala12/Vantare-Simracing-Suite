@@ -308,7 +308,7 @@ func (s *state) view(account *ipc.AccountObservation, now time.Time) View {
 	}
 	view.ReviewOutcome = s.review.current(status, account, now)
 	view.Ownership = projectOwnership(extension, account, wall)
-	if protected || view.Error || view.Ownership.Kind == "known" && view.Ownership.Revision != s.document.revision {
+	if protected || view.Error && !status.Notice || view.Ownership.Kind == "known" && view.Ownership.Revision != s.document.revision {
 		view.Ownership = unknownOwnership
 	}
 	return view

@@ -14,7 +14,7 @@ type Installed struct {
 
 // InstallEngine es la frontera con el instalador en Rust (native/installer), que
 // conserva la validación, el inventario, la vuelta atrás y el registro de Windows.
-// Ninguna operación la implementa todavía: el instalador no las expone como órdenes.
+// La implementa Motor.
 type InstallEngine interface {
 	// OpenRoot: engine::write_fs::open_root(root, false).
 	OpenRoot(root string) (string, error)
@@ -38,7 +38,7 @@ type InstallEngine interface {
 	LogOnce(root, note string)
 	// Expand: package::expand; verifica la huella del ZIP y el inventario y
 	// devuelve el manifiesto y el tamaño de cada archivo.
-	Expand(archive, sha256, destination, channel string) (Installed, []uint64, error)
+	Expand(root, archive, sha256, destination, channel string) (Installed, []uint64, error)
 	// RemoveOwnedTree: write_fs::remove_owned_tree.
 	RemoveOwnedTree(root, path string) error
 	// Update: operations::update sin reparar; verifica de nuevo el paquete y

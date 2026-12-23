@@ -88,7 +88,7 @@ func (i *Installer) Stage(ctx context.Context, root string) error {
 // inventario contra la oferta firmada.
 func (i *Installer) validatePackage(root, staging string, offer Offer) error {
 	check := filepath.Join(staging, "check-"+randomID())
-	manifest, files, err := i.Engine.Expand(filepath.Join(staging, offer.SHA256+".zip"), offer.SHA256, check, "beta")
+	manifest, files, err := i.Engine.Expand(root, filepath.Join(staging, offer.SHA256+".zip"), offer.SHA256, check, "beta")
 	if err == nil {
 		err = offer.verifyExpanded(check, files)
 	}

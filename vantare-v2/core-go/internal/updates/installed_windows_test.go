@@ -87,7 +87,7 @@ func (e *engine) LogOnce(_, note string) {
 		e.notes = append(e.notes, note)
 	}
 }
-func (e *engine) Expand(_, _, destination, channel string) (Installed, []uint64, error) {
+func (e *engine) Expand(_, _, _, destination, channel string) (Installed, []uint64, error) {
 	e.call("expand")
 	if err := os.MkdirAll(destination, 0o700); err != nil {
 		return Installed{}, nil, err

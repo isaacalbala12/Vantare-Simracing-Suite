@@ -2,8 +2,10 @@ package supervisor
 
 import "vantare/core/internal/updates"
 
-// UseInstaller conecta el producto instalado con la supervisión.
-func (w *Wiring) UseInstaller(engine updates.InstallEngine) {
+// UseInstaller conecta el producto instalado con la supervisión; el motor de
+// instalación es el vantare-motor.exe de cada raíz.
+func (w *Wiring) UseInstaller() {
+	engine := updates.Motor{}
 	installer := &updates.Installer{
 		Engine: engine, Feed: updates.NewFeed(), Channel: w.Channel,
 		Signal: Signal, OfferRepair: offerRepair,

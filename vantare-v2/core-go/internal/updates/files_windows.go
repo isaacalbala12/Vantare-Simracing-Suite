@@ -1,6 +1,6 @@
 // Package updates es el lado de la sesión instalada (#3049): feed firmado del Hub,
 // preparación y aplicación de actualizaciones, lanzador raíz y adopción de
-// grabaciones. El motor de instalación sigue en Rust detrás de InstallEngine.
+// grabaciones. El motor de instalación sigue en Rust detrás de InstallEngine: vantare-motor.exe.
 package updates
 
 import (

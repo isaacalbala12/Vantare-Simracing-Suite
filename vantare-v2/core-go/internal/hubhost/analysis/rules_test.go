@@ -2,10 +2,12 @@ package analysis
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -216,10 +218,20 @@ func TestReplacedRecording(t *testing.T) {
 	if _, err := call(t, m, h, 1, "analysis.open", `,"id":"`+id+`"`); kind(err) != "analysisChanged" {
 		t.Fatal(err)
 	}
-	// Otra fecha de creación: Windows la conserva si se recrea enseguida.
-	time.Sleep(20 * time.Millisecond)
-	os.WriteFile(filepath.Join(root, "otra.duckdb"), data, 0o600)
-	os.Rename(filepath.Join(root, "otra.duckdb"), path)
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Windows puede conservar la fecha de creación si el archivo se recrea
+	// enseguida: se pone otra a propósito.
+	file, err := os.OpenFile(path, os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	created := syscall.NsecToFiletime(time.Now().Add(time.Hour).UnixNano())
+	err = syscall.SetFileTime(syscall.Handle(file.Fd()), &created, nil, nil)
+	if err := errors.Join(err, file.Close()); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := call(t, m, h, 1, "analysis.inspect", `,"id":"`+id+`"`); kind(err) != "analysisChanged" {
 		t.Fatal(err)
 	}

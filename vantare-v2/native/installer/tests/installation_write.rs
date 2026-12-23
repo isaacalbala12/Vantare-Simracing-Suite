@@ -896,7 +896,7 @@ fn retirement_uses_the_shared_reader_and_rejects_invalid_references_before_delet
 }
 
 #[test]
-fn downgrade_and_pending_boot_rejections_leave_current_state_and_data_intact() {
+fn a_downgrade_leaves_the_current_state_and_data_intact() {
     let fixture = Fixture::new();
     fixture
         .install(&fixture.package("1.0.1"), Mode::Auto, false, false)
@@ -909,14 +909,6 @@ fn downgrade_and_pending_boot_rejections_leave_current_state_and_data_intact() {
             .expect_err("downgrade")
             .code,
         3
-    );
-    fs::write(fixture.root.join("boot-pending.json"), b"{}").expect("pending fixture");
-    assert_eq!(
-        fixture
-            .install(&fixture.package("1.0.2"), Mode::Auto, false, false)
-            .expect_err("pending boot")
-            .code,
-        4
     );
     assert_eq!(
         fs::read(fixture.root.join("state.json")).expect("state unchanged"),
@@ -1443,10 +1435,13 @@ fn a_real_deflate_bomb_is_bounded_whether_its_size_is_signed_or_forged() {
 /// The feed update of `package` in an owned child that exits abruptly at
 /// `point`, as a power cut or a killed session would leave it.
 fn cut_update_at(fixture: &Fixture, package: &Package, point: &str) {
+    cut_at(fixture, package, point, false);
+}
+fn cut_at(fixture: &Fixture, package: &Package, point: &str, setup: bool) {
     let temp = fixture.path.join(format!("temp-{point}"));
     fs::create_dir(&temp).expect("isolated temp");
     let input = fixture.path.join(format!("request-{point}.json"));
-    fs::write(&input,serde_json::to_vec(&json!({"root":fixture.root,"archive":package.path,"sha256":package.sha,"version":package.version,"stopAt":point})).expect("guarded request")).expect("request file");
+    fs::write(&input,serde_json::to_vec(&json!({"root":fixture.root,"archive":package.path,"sha256":package.sha,"version":package.version,"stopAt":point,"setup":setup})).expect("guarded request")).expect("request file");
     let output = Command::new(std::env::current_exe().expect("owned libtest child"))
         .args([
             "--exact",
@@ -1579,7 +1574,20 @@ fn checkpoint_process_worker() {
         version: value["version"].as_str().expect("version"),
         channel: "beta",
     };
-    operations::update(&root, &package, false, &mut control).expect("update reaches checkpoint");
+    if value["setup"] == true {
+        operations::install(
+            &root,
+            &package,
+            Mode::Auto,
+            &mut control,
+            |_, _, _| Ok(()),
+            || Ok(()),
+        )
+        .expect("setup reaches checkpoint");
+    } else {
+        operations::update(&root, &package, false, &mut control)
+            .expect("update reaches checkpoint");
+    }
     panic!("requested checkpoint was not reached");
 }
 
@@ -7281,26 +7289,6 @@ fn a_damaged_installation_still_refuses_an_older_setup() {
 }
 
 #[test]
-fn setup_never_repairs_over_a_pending_boot_that_can_still_roll_back_or_is_busy() {
-    for case in ["solo la nueva dañada", "anterior ocupada"] {
-        let fixture = Fixture::new();
-        let (old, new) = pending_pair(&fixture);
-        damage(&new, "manifest ausente");
-        let held = (case == "anterior ocupada").then(|| busy(&old.join("bin/vantare.exe")));
-        let before = documents(&fixture.root);
-        let refused = fixture
-            .install(&fixture.package("1.0.1"), Mode::Repair, false, false)
-            .expect_err(case);
-        assert_eq!(
-            refused.code,
-            if held.is_some() { 1 } else { 4 },
-            "{refused}"
-        );
-        assert_eq!(documents(&fixture.root), before, "{case}");
-    }
-}
-
-#[test]
 fn setup_probes_an_installation_whose_active_manifest_is_damaged() {
     let fixture = Fixture::new();
     let (_, new) = pending_pair(&fixture);
@@ -7324,4 +7312,182 @@ fn setup_probes_an_installation_whose_active_manifest_is_damaged() {
     );
     let info = context.probe(&request).expect("probe");
     assert_eq!(info.installed_version.as_deref(), Some("1.0.1"));
+}
+
+// Un Setup igual o más nuevo siempre saca del atasco.
+
+fn generation_name(path: &Path) -> String {
+    path.file_name().unwrap().to_string_lossy().into_owned()
+}
+fn previous_of(root: &Path) -> Option<String> {
+    let state = disk::read_json(&root.join("state.json"), None).unwrap();
+    state["previous"]["generation"].as_str().map(str::to_owned)
+}
+fn roll_back_to(fixture: &Fixture, generation: &Path) {
+    assert_eq!(
+        operations::rollback(&fixture.root).expect("way back"),
+        operations::BootRecovery::Restored
+    );
+    assert_eq!(fixture.active(), generation);
+}
+
+#[test]
+fn setup_installs_over_a_pending_boot_and_keeps_the_confirmed_version_behind() {
+    for setup in ["1.0.1", "1.0.2"] {
+        let fixture = Fixture::new();
+        let (old, pending) = pending_pair(&fixture);
+        let data = disk::data_index(&pending.join("data")).unwrap();
+        fixture
+            .install(&fixture.package(setup), Mode::Auto, false, false)
+            .expect(setup);
+        let new = fixture.active();
+        assert_ne!(new, pending, "{setup}");
+        assert_eq!(previous_of(&fixture.root), Some(generation_name(&old)));
+        assert_eq!(disk::data_index(&new.join("data")).unwrap(), data);
+        // Si tampoco arranca, se vuelve a la confirmada.
+        roll_back_to(&fixture, &old);
+        fixture
+            .install(&fixture.package("1.0.3"), Mode::Auto, false, false)
+            .expect(setup);
+        operations::confirm(&fixture.root).expect(setup);
+        assert_eq!(disk::data_index(&pending.join("data")).unwrap(), data);
+    }
+}
+
+#[test]
+fn setup_waits_for_vantare_to_close_and_refuses_an_older_package() {
+    let fixture = Fixture::new();
+    pending_pair(&fixture);
+    let before = documents(&fixture.root);
+    for lock in [".bootstrap.lock", "beta-session.lock"] {
+        let held = disk::lock(&fixture.root, lock).expect("a running Vantare");
+        let refused = fixture
+            .install(&fixture.package("1.0.2"), Mode::Auto, false, false)
+            .expect_err(lock);
+        assert_eq!(refused.code, 2, "{lock}: {refused}");
+        drop(held);
+    }
+    let refused = fixture
+        .install(&fixture.package("1.0.0"), Mode::Auto, false, false)
+        .expect_err("older than the pending one");
+    assert_eq!(refused.code, 3, "{refused}");
+    assert_eq!(documents(&fixture.root), before);
+}
+
+#[test]
+fn setup_never_brings_the_rejected_version_back_as_the_way_back() {
+    for published in [true, false] {
+        let fixture = Fixture::new();
+        let (old, rejected) = pending_pair(&fixture);
+        let status = fixture.root.join("update-status.json");
+        if published {
+            roll_back_to(&fixture, &old);
+        } else {
+            // Cortada tras el commit: queda el marcador y no el rechazo.
+            fs::remove_file(&status).unwrap();
+            fs::create_dir(&status).unwrap();
+            operations::rollback(&fixture.root).expect_err("cut");
+            fs::remove_dir(&status).unwrap();
+        }
+        damage(&old, "manifest alterado");
+        fixture
+            .install(&fixture.package("1.0.2"), Mode::Auto, false, false)
+            .expect("setup");
+        assert_ne!(
+            previous_of(&fixture.root),
+            Some(generation_name(&rejected)),
+            "{published}"
+        );
+    }
+}
+
+#[test]
+fn a_cut_setup_over_a_pending_boot_leaves_it_as_it_was() {
+    for point in ["staged", "before-commit", "after-commit"] {
+        let fixture = Fixture::new();
+        let (old, pending) = pending_pair(&fixture);
+        let marker = disk::read_json(&fixture.root.join("boot-pending.json"), None).unwrap();
+        let package = fixture.package("1.0.2");
+        cut_at(&fixture, &package, point, true);
+        operations::discard_stale_boot_marker(&fixture.root).expect(point);
+        if point != "after-commit" {
+            assert_eq!(fixture.active(), pending, "{point}");
+            assert_eq!(
+                disk::read_json(&fixture.root.join("boot-pending.json"), None).unwrap(),
+                marker,
+                "{point}"
+            );
+        }
+        // Tras cada corte hay vuelta a la confirmada, y el Setup sigue entrando.
+        roll_back_to(&fixture, &old);
+        fixture
+            .install(&package, Mode::Auto, false, false)
+            .expect(point);
+        assert_eq!(previous_of(&fixture.root), Some(generation_name(&old)));
+    }
+}
+
+const BROKEN_MARKERS: [&str; 4] = ["", "{", "{\"schema\":2,\"trial\":true}", "[]"];
+
+fn break_marker(root: &Path, content: &str) -> PathBuf {
+    fs::write(root.join("boot-pending.json"), content).expect("broken marker");
+    root.join("boot-pending.invalid.json")
+}
+
+#[test]
+fn a_broken_marker_is_set_aside_and_the_update_is_still_on_trial() {
+    for content in BROKEN_MARKERS {
+        for damaged in [false, true] {
+            let fixture = Fixture::new();
+            let (old, new) = pending_pair(&fixture);
+            if damaged {
+                damage(&new, "manifest alterado");
+            }
+            let aside = break_marker(&fixture.root, content);
+            assert!(!operations::discard_stale_boot_marker(&fixture.root).expect(content));
+            assert_eq!(fs::read_to_string(&aside).expect("kept"), content);
+            let log = fs::read_to_string(fixture.root.join("installer-log.txt")).expect("log");
+            assert!(log.contains("boot-pending.json"), "{log}");
+            if !damaged {
+                operations::confirm(&fixture.root).expect("trial confirmed");
+                continue;
+            }
+            roll_back_to(&fixture, &old);
+        }
+    }
+}
+
+#[test]
+fn a_broken_marker_with_nothing_to_go_back_to_is_only_set_aside() {
+    // Primera instalación, y vuelta atrás ya hecha: en ambas la activa es la buena.
+    for rolled_back in [false, true] {
+        let fixture = Fixture::new();
+        if rolled_back {
+            let (old, _) = pending_pair(&fixture);
+            roll_back_to(&fixture, &old);
+        } else {
+            fixture
+                .install(&fixture.package("1.0.0"), Mode::Auto, false, false)
+                .expect("install");
+        }
+        let aside = break_marker(&fixture.root, "{");
+        assert!(operations::discard_stale_boot_marker(&fixture.root).expect("discard"));
+        assert!(!fixture.root.join("boot-pending.json").exists());
+        assert_eq!(fs::read_to_string(&aside).expect("kept"), "{");
+    }
+}
+
+#[test]
+fn setup_is_not_blocked_by_a_broken_marker_nor_a_broken_status() {
+    for content in BROKEN_MARKERS {
+        let fixture = Fixture::new();
+        let (old, _) = pending_pair(&fixture);
+        let aside = break_marker(&fixture.root, content);
+        fs::write(fixture.root.join("update-status.json"), content).unwrap();
+        fixture
+            .install(&fixture.package("1.0.2"), Mode::Auto, false, false)
+            .expect(content);
+        assert_eq!(previous_of(&fixture.root), Some(generation_name(&old)));
+        assert_eq!(fs::read_to_string(&aside).expect("kept"), content);
+    }
 }

@@ -242,8 +242,12 @@ pub fn replace_temporary(source: &Path, target: &Path) -> Result<()> {
     result
 }
 pub fn publish_json(target: &Path, value: &impl Serialize) -> Result<()> {
+    publish(target, &serde_json::to_vec_pretty(value)?)
+}
+/// Sustituye `target` de una vez: entero el anterior o entero el nuevo.
+pub fn publish(target: &Path, bytes: &[u8]) -> Result<()> {
     let temporary = target.with_extension(format!("{}.tmp", id()?));
-    let result = write_json(&temporary, value).and_then(|()| replace_temporary(&temporary, target));
+    let result = write_new(&temporary, bytes).and_then(|()| replace_temporary(&temporary, target));
     if result.is_err() {
         let _ = remove_file(&temporary);
     }

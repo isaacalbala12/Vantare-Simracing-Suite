@@ -186,6 +186,7 @@ func (i *Installer) boot(requested string, background bool) (int, error) {
 		}
 		discarded, err := i.Engine.DiscardStaleBootMarker(root)
 		if err != nil {
+			i.repair()
 			return 1, err
 		}
 		if discarded {

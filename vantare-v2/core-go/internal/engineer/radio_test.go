@@ -565,6 +565,9 @@ func TestLimiter(t *testing.T) {
 	if got := say(&f, s, 2*time.Second); len(got) != 0 {
 		t.Fatal("cadencia de 30 s", got)
 	}
+	if got := say(&f, s, 30*time.Second-time.Nanosecond); len(got) != 0 {
+		t.Fatal("cadencia de 30 s", got)
+	}
 	if got := say(&f, s, 30*time.Second); !slices.Equal(got, []Intent{DisengageLimiter}) {
 		t.Fatal(got)
 	}

@@ -6,6 +6,8 @@ import (
 	"io"
 	"net/http"
 	"time"
+
+	"vantare/core/internal/guard"
 )
 
 type restClient struct {
@@ -57,7 +59,8 @@ type poller struct {
 func startPoller(ctx context.Context, client *restClient, interval time.Duration) *poller {
 	ctx, stop := context.WithCancel(ctx)
 	p := &poller{latest: make(chan report, 1), stop: stop, done: make(chan struct{})}
-	go func() {
+	// Si cae, el REST caduca por edad y la SHM sigue dando fotos.
+	guard.Go("REST de LMU", func() {
 		defer close(p.done)
 		defer client.client.CloseIdleConnections()
 		backoff := interval
@@ -94,7 +97,7 @@ func startPoller(ctx context.Context, client *restClient, interval time.Duration
 				return
 			}
 		}
-	}()
+	})
 	return p
 }
 

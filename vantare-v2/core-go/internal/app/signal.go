@@ -6,6 +6,8 @@ import (
 	"os/signal"
 	"syscall"
 	"time"
+
+	"vantare/core/internal/guard"
 )
 
 // shutdownDeadline: si el cierre ordenado tras una señal no termina, el proceso
@@ -20,7 +22,7 @@ func SignalContext(parent context.Context) (context.Context, context.CancelFunc)
 	finished := make(chan struct{})
 	signaled := make(chan os.Signal, 1)
 	signal.Notify(signaled, os.Interrupt, syscall.SIGTERM)
-	go func() {
+	guard.Go("señales", func() {
 		select {
 		case <-finished:
 		case <-signaled:
@@ -30,7 +32,7 @@ func SignalContext(parent context.Context) (context.Context, context.CancelFunc)
 				os.Exit(1)
 			}
 		}
-	}()
+	})
 	return ctx, func() {
 		signal.Stop(signaled)
 		close(finished)

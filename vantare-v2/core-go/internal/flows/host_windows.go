@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"vantare/core/internal/domain"
+	"vantare/core/internal/guard"
 	"vantare/core/internal/ipc/pipe"
 )
 
@@ -100,8 +101,8 @@ func StartEventHost(name string, epoch uint64, recording string, accept func(pip
 	}
 	h.cut.tail = journal.Tail()
 	h.workers.Add(2)
-	go h.own(owner)
-	go h.accept(listener, first, accept)
+	guard.Go("dueño de eventos", func() { h.own(owner) })
+	guard.Go("tubería de eventos", func() { h.accept(listener, first, accept) })
 	return h, nil
 }
 
@@ -185,17 +186,7 @@ type eventOwner struct {
 // absorb copia el último corte al journal del dueño y lo persiste.
 func (o *eventOwner) absorb() bool {
 	cut := &o.host.cut
-	cut.mu.Lock()
-	tail := cut.tail
-	eventsChanged := tail != o.journal.Tail()
-	changed := cut.photo.Sequence != o.photo.Sequence || eventsChanged
-	if changed {
-		o.photo.CopyFrom(&cut.photo.Snapshot)
-	}
-	if eventsChanged {
-		o.ring = append(o.ring[:0], cut.ring...)
-	}
-	cut.mu.Unlock()
+	tail, changed := o.take(cut)
 	if !changed {
 		return true
 	}
@@ -213,6 +204,22 @@ func (o *eventOwner) absorb() bool {
 		o.reported = ""
 	}
 	return true
+}
+
+// take copia el corte bajo su cerrojo, que Publish espera: se suelta siempre.
+func (o *eventOwner) take(cut *eventCut) (tail Cursor, changed bool) {
+	cut.mu.Lock()
+	defer cut.mu.Unlock()
+	tail = cut.tail
+	eventsChanged := tail != o.journal.Tail()
+	changed = cut.photo.Sequence != o.photo.Sequence || eventsChanged
+	if changed {
+		o.photo.CopyFrom(&cut.photo.Snapshot)
+	}
+	if eventsChanged {
+		o.ring = append(o.ring[:0], cut.ring...)
+	}
+	return tail, changed
 }
 
 func (o *eventOwner) answer(r *ownerRequest) {
@@ -256,14 +263,14 @@ func (h *EventHost) accept(listener *pipe.Listener, next *pipe.Pipe, accept func
 		}
 		live.Add(1)
 		clients.Add(1)
-		go func() {
+		guard.Go("consumidor de eventos", func() {
 			defer clients.Done()
 			defer live.Add(-1)
 			defer client.Close()
 			if err := h.serve(client); err != nil && !h.stop.IsSet() {
 				log.Printf("events: consumidor cerrado: %v", err)
 			}
-		}()
+		})
 	}
 }
 

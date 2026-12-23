@@ -11,6 +11,7 @@ import (
 
 	"golang.org/x/sys/windows"
 
+	"vantare/core/internal/guard"
 	"vantare/core/internal/ipc"
 	"vantare/core/internal/ipc/pipe"
 	"vantare/core/internal/services"
@@ -134,12 +135,12 @@ func StartServicesHost(photo string, options ServicesOptions) (*ServicesHost, er
 	}
 	h.stop = stop
 	h.workers.Add(2)
-	go h.watchGame()
-	go h.listen(listener, first)
-	go func() {
+	guard.Go("vigilante del juego", h.watchGame)
+	guard.Go("tubería de servicios", func() { h.listen(listener, first) })
+	guard.Go("cierre de servicios", func() {
 		h.workers.Wait()
 		close(h.done)
-	}()
+	})
 	return h, nil
 }
 
@@ -262,10 +263,7 @@ func (h *ServicesHost) listen(listener *pipe.Listener, first *pipe.Pipe) {
 		}
 		client.Close()
 		h.setSigningIn(false)
-		h.mu.Lock()
-		h.state.connected = false
-		h.finish()
-		h.mu.Unlock()
+		h.disconnect()
 	}
 }
 
@@ -331,9 +329,7 @@ func (h *ServicesHost) serve(client io.ReadWriter) error {
 		if accessCommand(request.Command) && request.Command.Command != ipc.ServicesCommandLicenseRenewAutomatic {
 			h.setSigningIn(true)
 		}
-		h.mu.Lock()
-		reply := h.handle(request.Command)
-		h.mu.Unlock()
+		reply := h.request(request.Command)
 		if err := ipc.ServicesWrite(client, ipc.ServicesResponse{Version: ipc.ServicesVersion, Sequence: sequence, Reply: reply}); err != nil {
 			return err
 		}
@@ -342,6 +338,21 @@ func (h *ServicesHost) serve(client io.ReadWriter) error {
 		}
 	}
 	return nil
+}
+
+// disconnect cierra el auxiliar al irse el Hub.
+func (h *ServicesHost) disconnect() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.state.connected = false
+	h.finish()
+}
+
+// request atiende una orden; un pánico no deja h.mu tomado.
+func (h *ServicesHost) request(cmd ipc.ServicesCommand) ipc.ServicesReply {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.handle(cmd)
 }
 
 // handle atiende una orden del Hub con h.mu tomado.

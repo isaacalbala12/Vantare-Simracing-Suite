@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"vantare/core/internal/domain"
+	"vantare/core/internal/guard"
 	"vantare/core/internal/ipc"
 )
 
@@ -54,12 +55,12 @@ var writeTransition = func(line string) {
 func startTransitionLog() *transitionLog {
 	l := &transitionLog{make(chan string, pendingTransitions), make(chan struct{})}
 	write := writeTransition
-	go func() {
+	guard.Go("registro de frescura", func() {
 		defer close(l.done)
 		for line := range l.lines {
 			write(line)
 		}
-	}()
+	})
 	return l
 }
 

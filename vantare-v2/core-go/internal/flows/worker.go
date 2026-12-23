@@ -15,6 +15,8 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+
+	"vantare/core/internal/guard"
 )
 
 const (
@@ -57,10 +59,10 @@ func spawnStorage(executable, database, mode string) (*storageProcess, error) {
 		return nil, err
 	}
 	p := &storageProcess{cmd: cmd, input: inputWrite, output: outputRead, exited: make(chan struct{})}
-	go func() {
+	guard.Go("espera de storage", func() {
+		defer close(p.exited)
 		p.exitErr = cmd.Wait()
-		close(p.exited)
-	}()
+	})
 	return p, nil
 }
 
@@ -230,7 +232,7 @@ func StartSeriesWorker(executable, database string, queue *ChunkQueue, losses *S
 	}
 	w.database.Store(&database)
 	pipe := process.pipe(&w.progress)
-	go w.deliver(pipe, queue, losses)
+	guard.Go("grabación", func() { w.deliver(pipe, queue, losses) })
 	return w, nil
 }
 
@@ -238,6 +240,8 @@ func (w *SeriesWorker) deliver(pipe storagePipe, queue *ChunkQueue, losses *Seri
 	defer close(w.done)
 	// Sin goroutine, el productor tiene que ver el receptor desconectado.
 	defer queue.Close()
+	// Antes de cerrar done: Failed tiene que ver la entrega caída.
+	defer guard.Catch("grabación", func() { w.resultErr = errors.New("storage: la entrega terminó con pánico") })
 	sessions := &sessionPump{events: w.sessions, delivery: &w.delivery}
 	p := &pump{
 		chunks: queue.C, finish: w.finish, cancel: w.cancel, watermark: &w.watermark,
@@ -266,27 +270,34 @@ func (w *SeriesWorker) retryCreation(pipe *storagePipe, ready SeriesStorageState
 		if !errors.Is(err, ErrBrokenPipe) {
 			break
 		}
-		w.mu.Lock()
-		if w.cancelled() {
-			w.mu.Unlock()
-			return ready, ErrInterrupted
-		}
-		old := w.process
-		waitDone(old.exited, exitStatusTimeout)
-		if old.running() || old.cmd.ProcessState.ExitCode() != 3 {
-			w.mu.Unlock()
-			break
-		}
-		path := filepath.Join(filepath.Dir(database),
-			fmt.Sprintf("series-%d-%d.duckdb", time.Now().UnixNano()+int64(attempt)+1, os.Getpid()))
-		spawnErr := w.startReplacement(pipe, path, "--create")
-		w.mu.Unlock()
+		retried, spawnErr := w.recreate(pipe, database, attempt)
 		if spawnErr != nil {
 			return ready, spawnErr
+		}
+		if !retried {
+			break
 		}
 		ready, err = pipe.state("ready")
 	}
 	return ready, err
+}
+
+// recreate relanza con un nombre nuevo si storage dijo que el suyo existía.
+func (w *SeriesWorker) recreate(pipe *storagePipe, database string, attempt int) (bool, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.cancelled() {
+		return false, ErrInterrupted
+	}
+	old := w.process
+	waitDone(old.exited, exitStatusTimeout)
+	if old.running() || old.cmd.ProcessState.ExitCode() != 3 {
+		return false, nil
+	}
+	path := filepath.Join(filepath.Dir(database),
+		fmt.Sprintf("series-%d-%d.duckdb", time.Now().UnixNano()+int64(attempt)+1, os.Getpid()))
+	err := w.startReplacement(pipe, path, "--create")
+	return err == nil, err
 }
 
 func (w *SeriesWorker) current() *storageProcess {

@@ -20,6 +20,7 @@ import (
 
 	"golang.org/x/sys/windows"
 
+	"vantare/core/internal/guard"
 	shared "vantare/core/internal/ipc/files"
 	"vantare/core/internal/jsonx"
 )
@@ -318,7 +319,7 @@ func spawnStatus() *pendingStatus { return spawnStatusWith((*status).persist) }
 
 func spawnStatusWith(write func(*status, *gate) error) *pendingStatus {
 	p := &pendingStatus{wake: make(chan struct{}, 1), done: make(chan struct{})}
-	go func() {
+	guard.Go("estado de grabación", func() {
 		defer close(p.done)
 		publishLatest(&p.latest, &p.phase,
 			func(s *status) error { return write(s, &p.gate) },
@@ -332,7 +333,7 @@ func spawnStatusWith(write func(*status, *gate) error) *pendingStatus {
 				case <-time.After(statusRetry):
 				}
 			})
-	}()
+	})
 	return p
 }
 

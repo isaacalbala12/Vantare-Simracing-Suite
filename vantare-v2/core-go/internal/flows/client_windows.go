@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"vantare/core/internal/guard"
 	"vantare/core/internal/ipc/pipe"
 )
 
@@ -40,7 +41,7 @@ func ConnectEvents(name string, cursor *Cursor, accept func(pipe.Peer) bool) (*E
 		saved := *cursor
 		cursor = &saved
 	}
-	go c.run(name, cursor, accept)
+	guard.Go("lector de eventos", func() { c.run(name, cursor, accept) })
 	return c, nil
 }
 

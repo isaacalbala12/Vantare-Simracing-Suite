@@ -9,6 +9,7 @@ import (
 	"os"
 
 	"vantare/core/internal/app"
+	"vantare/core/internal/guard"
 	"vantare/core/internal/services"
 	"vantare/core/internal/services/diagnostics"
 )
@@ -45,10 +46,10 @@ func run(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	// El lanzador pide el cierre cerrando stdin. La goroutine muere con el
 	// proceso: una lectura de consola no se puede interrumpir.
-	go func() {
+	guard.Go("lector de stdin", func() {
 		_, _ = io.Copy(io.Discard, stdin)
 		cancel()
-	}()
+	})
 	if err := app.Serve(ctx, args, product); err != nil {
 		return fail(err)
 	}

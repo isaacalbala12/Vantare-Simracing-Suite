@@ -38,3 +38,18 @@ func TestStalledFreshnessLogDoesNotStopAcquisition(t *testing.T) {
 		t.Fatalf("%d fotos, %v", photos, err)
 	}
 }
+
+// El registro de frescura cae sin tirar el núcleo.
+func TestAPanicInTheFreshnessWriterDoesNotTakeTheProcessDown(t *testing.T) {
+	previous := writeTransition
+	defer func() { writeTransition = previous }()
+	writeTransition = func(string) { panic("disco") }
+	l := startTransitionLog()
+	l.lines <- "x"
+	select {
+	case <-l.done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("no terminó")
+	}
+	l.close()
+}

@@ -761,9 +761,13 @@ impl Plataforma {
             u32::try_from(entero((tinta.alto() * dpi / 96.0).ceil())?)
                 .map_err(|_| Error::RectInvalido)?,
         );
-        let nueva = c.superficie.as_ref().is_none_or(|(_, t)| *t != tamano);
+        // Una superficie que ya alcanza se reutiliza (lo que sobra queda
+        // transparente) y si no, crece: cambiar de tamaño fuga en DirectComposition.
+        let actual = c.superficie.as_ref().map(|(_, t)| *t);
+        let nueva = actual.is_none_or(|t| t.0 < tamano.0 || t.1 < tamano.1);
+        let tamano = actual.map_or(tamano, |t| (tamano.0.max(t.0), tamano.1.max(t.1)));
         let superficie =
-            if let Some((superficie, _)) = c.superficie.as_ref().filter(|(_, t)| *t == tamano) {
+            if let Some((superficie, _)) = c.superficie.as_ref().filter(|_| !nueva) {
                 superficie.clone()
             } else {
                 // SAFETY: dimensiones validadas y dispositivo COM vivo.

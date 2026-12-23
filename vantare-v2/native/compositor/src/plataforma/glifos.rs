@@ -1,5 +1,5 @@
 //! Cobertura y perfil gris de `gpui_windows/direct_write.rs` y shaders.hlsl.
-use super::{Error, Resultado, texto::Texto};
+use super::{Error, Resultado, texto::{Cache, Texto}};
 use crate::escena::capas::{Alineacion, Color, Fuente, Rect};
 use std::{cell::RefCell, ffi::c_void, mem::ManuallyDrop};
 use windows::{
@@ -31,7 +31,7 @@ use windows::{
 };
 
 /// Cara, cuerpo, glifo, escala, fase de cuarto de píxel y color (en bits).
-type ClaveGlifo = (usize, u32, u16, u32, u32, [u32; 4]);
+pub(super) type ClaveGlifo = (usize, u32, u16, u32, u32, [u32; 4]);
 
 /// Cobertura ya corregida de un glifo; vacía si no pinta nada.
 pub(super) struct Cobertura {
@@ -42,8 +42,7 @@ pub(super) struct Cobertura {
 }
 
 /// Rasterizar un glifo cuesta mucho más que copiarlo, y el overlay repite pocos.
-#[derive(Default)]
-pub(super) struct CacheGlifos(std::collections::HashMap<ClaveGlifo, std::rc::Rc<Cobertura>>);
+pub(super) type CacheGlifos = Cache<ClaveGlifo, std::rc::Rc<Cobertura>>;
 
 struct Run {
     cara: IDWriteFontFace,
@@ -304,8 +303,8 @@ impl Texto {
             fase.to_bits(),
             [color.r, color.g, color.b, color.a].map(f32::to_bits),
         );
-        if let Some(glifo) = self.glifos.borrow().0.get(&clave) {
-            return Ok(glifo.clone());
+        if let Some(glifo) = self.glifos.borrow_mut().buscar(&clave) {
+            return Ok(glifo);
         }
         let analysis = self.analizar_glifo(cara, tamano, id, escala, fase)?;
         // SAFETY: análisis vivo, textura ClearType de 3 bytes por píxel.
@@ -342,11 +341,7 @@ impl Texto {
             limites: [limites.left, limites.top, limites.right, limites.bottom],
             bytes,
         });
-        let mut cache = self.glifos.borrow_mut();
-        if cache.0.len() >= super::texto::TOPE_CACHE {
-            cache.0.clear();
-        }
-        cache.0.insert(clave, glifo.clone());
+        self.glifos.borrow_mut().guardar(clave, glifo.clone());
         Ok(glifo)
     }
     fn analizar_glifo(

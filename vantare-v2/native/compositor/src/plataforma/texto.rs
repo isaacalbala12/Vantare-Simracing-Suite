@@ -17,8 +17,42 @@ use windows::{
     core::{Interface, PCWSTR, w},
 };
 
-/// Entradas máximas de cada caché de texto; al llegar se vacía entera.
-pub(super) const TOPE_CACHE: usize = 4096;
+/// Una maqueta ocupa unos 13 KB (512 ≈ 7 MB); en pantalla hay un centenar.
+const TOPE_MAQUETAS: usize = 512;
+
+/// Caché con tope: al llenarse expulsa la cuarta parte que hace más que no se usa.
+pub(super) struct Cache<K, V> {
+    mapa: std::collections::HashMap<K, (V, u64)>,
+    reloj: u64,
+    tope: usize,
+}
+
+impl<K: std::hash::Hash + Eq, V: Clone> Cache<K, V> {
+    pub(super) fn nueva(tope: usize) -> Self {
+        Self {
+            mapa: std::collections::HashMap::new(),
+            reloj: 0,
+            tope,
+        }
+    }
+
+    pub(super) fn buscar(&mut self, clave: &K) -> Option<V> {
+        self.reloj += 1;
+        let (valor, uso) = self.mapa.get_mut(clave)?;
+        *uso = self.reloj;
+        Some(valor.clone())
+    }
+
+    pub(super) fn guardar(&mut self, clave: K, valor: V) {
+        if self.mapa.len() >= self.tope {
+            let mut usos: Vec<u64> = self.mapa.values().map(|(_, uso)| *uso).collect();
+            let corte = *usos.select_nth_unstable(self.tope / 4).1;
+            self.mapa.retain(|_, (_, uso)| *uso > corte);
+        }
+        self.reloj += 1;
+        self.mapa.insert(clave, (valor, self.reloj));
+    }
+}
 
 /// Texto, fuente (con sus medidas en bits), caja y alineación.
 type ClaveMaqueta = (String, String, u16, [u32; 5], [bool; 2], u8);
@@ -31,7 +65,7 @@ pub struct Texto {
     pub(super) parametros: IDWriteRenderingParams,
     /// La escena mide todos los textos en cada foto: sin esto, `DirectWrite`
     /// recorre la familia y crea formato y maqueta cada vez.
-    maquetas: std::cell::RefCell<std::collections::HashMap<ClaveMaqueta, IDWriteTextLayout1>>,
+    maquetas: std::cell::RefCell<Cache<ClaveMaqueta, IDWriteTextLayout1>>,
     pub(super) glifos: std::cell::RefCell<super::glifos::CacheGlifos>,
     #[cfg(test)]
     pub(super) creadas: std::cell::Cell<usize>,
@@ -92,8 +126,8 @@ impl Texto {
                 error_medicion: std::cell::RefCell::new(None),
                 fuentes,
                 parametros: factory.CreateRenderingParams()?,
-                maquetas: Default::default(),
-                glifos: Default::default(),
+                maquetas: Cache::nueva(TOPE_MAQUETAS).into(),
+                glifos: Cache::nueva(4096).into(),
                 #[cfg(test)]
                 creadas: Default::default(),
             })
@@ -226,17 +260,13 @@ impl Texto {
             [fuente.tabulares, fuente.mayusculas],
             alineacion as u8,
         );
-        if let Some(layout) = self.maquetas.borrow().get(&clave) {
-            return Ok(layout.clone());
+        if let Some(layout) = self.maquetas.borrow_mut().buscar(&clave) {
+            return Ok(layout);
         }
         let layout = self.maquetar(contenido, fuente, ancho, alto, alineacion)?;
         #[cfg(test)]
         self.creadas.set(self.creadas.get() + 1);
-        let mut maquetas = self.maquetas.borrow_mut();
-        if maquetas.len() >= TOPE_CACHE {
-            maquetas.clear();
-        }
-        maquetas.insert(clave, layout.clone());
+        self.maquetas.borrow_mut().guardar(clave, layout.clone());
         Ok(layout)
     }
 
@@ -334,10 +364,13 @@ mod tests {
             assert_eq!(texto.medir_resultado("+1,3", &fuente)?, primera);
         }
         assert_eq!(texto.creadas.get(), 1);
-        for n in 0..TOPE_CACHE + 10 {
+        // Lo que se sigue usando no se expulsa aunque pasen miles de textos.
+        for n in 0..TOPE_MAQUETAS * 3 {
             texto.medir_resultado(&n.to_string(), &fuente)?;
+            texto.medir_resultado("+1,3", &fuente)?;
         }
-        assert!(texto.maquetas.borrow().len() <= TOPE_CACHE);
+        assert!(texto.maquetas.borrow().mapa.len() <= TOPE_MAQUETAS);
+        assert_eq!(texto.creadas.get(), 1 + TOPE_MAQUETAS * 3);
         Ok(())
     }
     #[test]

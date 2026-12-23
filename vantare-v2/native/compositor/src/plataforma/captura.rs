@@ -776,7 +776,8 @@ mod tests {
         let superficie = p.capa(CapaId(2))?.superficie.as_ref().unwrap().0.as_raw();
         let dibujos = p.capa(CapaId(2))?.dibujos.clone();
         let antes = p.diagnostico();
-        let inicio = Instante(p.ahora()?.0 - 100.0);
+        // Dentro de su repetición finita: acabado, el siguiente lote lo retiraría.
+        let inicio = Instante(p.ahora()?.0 - 1.0);
         p.aplicar(&Lote {
             operaciones: vec![Operacion::Animar {
                 id: CapaId(2),

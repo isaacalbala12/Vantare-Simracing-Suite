@@ -128,7 +128,7 @@ fn miles_de_cambios_no_acumulan_capas_handles_ni_memoria() -> Resultado<()> {
     let (primera, ultima) = (muestras[0], muestras[muestras.len() - 1]);
     assert_eq!(ultima.0, primera.0, "capas vivas");
     // Los hilos de WARP suben unos pocos al principio; uno por cambio serían miles.
-    assert!(ultima.1 <= primera.1 + 32, "handles {} -> {}", primera.1, ultima.1);
+    assert!(ultima.1 <= primera.1 + 8, "handles {} -> {}", primera.1, ultima.1);
     assert!(ultima.2 <= primera.2 + 4 * 1_048_576, "memoria privada");
     Ok(())
 }

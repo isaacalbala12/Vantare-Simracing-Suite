@@ -34,14 +34,13 @@ type engine struct {
 	extra           uint64
 	errUpdate       error
 	errConfirm      error
-	errRecover      error
-	errRollback     error
+	errBoot         error
+	attempts        int
 	errRegistration error
 	errAdopt        func() error
 	restored        bool
 	rejected        []bool
 	notes           []string
-	afterRollback   func()
 }
 
 const packageManifest = `{"files":[{"size":5}]}`
@@ -49,10 +48,33 @@ const packageManifest = `{"files":[{"size":5}]}`
 func (e *engine) call(name string)                     { e.calls = append(e.calls, name) }
 func (e *engine) OpenRoot(root string) (string, error) { return root, nil }
 func (e *engine) Active(string) (Installed, error)     { return e.view, nil }
-func (e *engine) RecoverLauncher(string) error         { e.call("recover"); return e.errRecover }
-func (e *engine) DiscardStaleBootMarker(string) (bool, error) {
-	return false, nil
+
+// Boot reproduce la tabla del instalador: a los tres arranques sin abrir, la
+// anterior; sin ella, reparar.
+func (e *engine) Boot(root string) (Start, error) {
+	e.call("boot")
+	if e.errBoot != nil {
+		return Start{}, e.errBoot
+	}
+	trial, err := pathExists(filepath.Join(root, "boot-pending.json"))
+	if err != nil {
+		return Start{}, err
+	}
+	if trial && e.attempts >= 3 {
+		restored, err := e.Rollback(root, true)
+		if err != nil {
+			return Start{}, err
+		}
+		if !restored {
+			return Start{Action: "repair", Reason: "Falló el arranque; ejecuta Reparar"}, nil
+		}
+		trial = false
+	}
+	return Start{Action: "start", Generation: e.view.Generation, Trial: trial}, nil
 }
+func (e *engine) Started(string, string) error { e.attempts++; return nil }
+func (e *engine) Closed(string, string) error  { e.call("closed"); e.attempts--; return nil }
+func (e *engine) Opened(root, _ string) error  { return e.Confirm(root) }
 func (e *engine) Confirm(root string) error {
 	e.call("confirm")
 	if e.errConfirm != nil {
@@ -63,9 +85,6 @@ func (e *engine) Confirm(root string) error {
 func (e *engine) Rollback(root string, reject bool) (bool, error) {
 	e.call("rollback")
 	e.rejected = append(e.rejected, reject)
-	if e.errRollback != nil {
-		return false, e.errRollback
-	}
 	if !e.restored {
 		return false, nil
 	}
@@ -76,9 +95,6 @@ func (e *engine) Rollback(root string, reject bool) (bool, error) {
 		}
 	}
 	e.view = e.previous
-	if e.afterRollback != nil {
-		e.afterRollback()
-	}
 	return true, os.Remove(filepath.Join(root, "boot-pending.json"))
 }
 func (e *engine) SyncRegistration(string) error { e.call("register"); return e.errRegistration }
@@ -132,6 +148,7 @@ func install(t *testing.T) installation {
 	root := t.TempDir()
 	data := filepath.Join(root, "generations", firstGeneration, "data")
 	write(t, filepath.Join(data, "opaque.bin"), opaque)
+	write(t, filepath.Join(root, ".vantare-native"), []byte("offline-candidate-v1"))
 	write(t, filepath.Join(root, "state.json"), []byte("state"))
 	e := &engine{
 		view:            Installed{Generation: firstGeneration, Data: data, Version: installedVersion, Channel: "beta", Engine: 2},

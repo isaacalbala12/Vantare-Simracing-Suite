@@ -97,6 +97,18 @@ func fakeSession(root string) int {
 		}
 	}
 	switch step {
+	case "slow":
+		// Tarda más que el minuto que antes daba el lanzador.
+		time.Sleep(65 * time.Second)
+		step = "open"
+	case "hubok":
+		// El Hub contestó y el usuario cerró antes de dar la sesión por abierta.
+		if err := os.WriteFile(filepath.Join(root, "hub-ready"), []byte(token), 0o600); err != nil {
+			return 95
+		}
+		return 0
+	}
+	switch step {
 	case "open", "open10":
 		publish(token)
 		// Sigue viva hasta que la raíz la haya confirmado, como una sesión real.
@@ -117,12 +129,9 @@ func fakeSession(root string) int {
 	case "die":
 		publish("otro arranque")
 		return 1
-	case "hang", "wrong-token":
-		if step == "wrong-token" {
-			publish(strings.Repeat("0", len(token)))
-		}
-		time.Sleep(time.Minute)
-		return 94
+	case "wrong-token":
+		publish(strings.Repeat("0", len(token)))
+		return 1
 	}
 	return 1
 }
@@ -167,7 +176,6 @@ func bootable(t *testing.T, script string) installation {
 	i := install(t)
 	i.executable(t, firstGeneration)
 	write(t, i.path("script"), []byte(script))
-	i.confirmWait, i.stopWait = 20*time.Second, 100*time.Millisecond
 	return i
 }
 
@@ -205,8 +213,12 @@ func TestLauncherStartsTheActiveSession(t *testing.T) {
 		if code, err := i.launch(tc.background...); code != 0 || err != nil {
 			t.Fatal(code, err)
 		}
-		requireAbsent(t, i.path("hub-ready"))
-		requireAbsent(t, i.path("session-ready"))
+		// El lanzador ya no borra testigos: uno viejo no coincide.
+		for _, signal := range []string{"hub-ready", "session-ready"} {
+			if raw, err := os.ReadFile(i.path(signal)); err != nil || string(raw) != "viejo" {
+				t.Fatalf("%s: %q %v", signal, raw, err)
+			}
+		}
 		seen, err := os.ReadFile(i.path("seen"))
 		if err != nil {
 			t.Fatal(err)
@@ -217,7 +229,7 @@ func TestLauncherStartsTheActiveSession(t *testing.T) {
 		if string(seen) != want {
 			t.Fatalf("%q\n%q", seen, want)
 		}
-		if !slices.Equal(i.engine.calls, []string{"recover", "register"}) {
+		if !slices.Equal(i.engine.calls, []string{"boot", "register"}) {
 			t.Fatal(i.engine.calls)
 		}
 	}
@@ -233,7 +245,7 @@ func TestLauncherExitCodes(t *testing.T) {
 		{"ok resto", 0, false, "resto"},
 		{"die resto", 1, false, "resto"},
 		{"restart ok resto", 0, false, "resto"},
-		{"restart restart restart resto", 1, true, "resto"},
+		{strings.Repeat("restart ", launches) + "resto", 1, true, "resto"},
 	} {
 		i := bootable(t, tc.script)
 		code, err := i.launch()
@@ -243,90 +255,95 @@ func TestLauncherExitCodes(t *testing.T) {
 	}
 }
 
-func TestLauncherConfirmsOrRollsBack(t *testing.T) {
+func TestLauncherTellsTheEngineWhatHappened(t *testing.T) {
 	for _, tc := range []struct {
-		name, script string
-		confirm      error
-		rejected     []bool
-		version      string
-		code         int
+		name, script, left string
+		confirm            error
+		attempts, code     int
+		rejected           []bool
+		version            string
+		confirmed          bool
 	}{
-		{name: "abre", script: "open", version: nextVersion},
-		{name: "abre y reinicia", script: "open10 ok", version: nextVersion},
-		{name: "sale sin abrir", script: "die ok", rejected: []bool{true}, version: installedVersion},
-		{name: "no abre a tiempo", script: "hang ok", rejected: []bool{false}, version: installedVersion},
-		{name: "publica otro token", script: "wrong-token ok", rejected: []bool{false}, version: installedVersion},
-		{name: "no se puede confirmar", script: "open ok", confirm: errors.New("cerrojo"), rejected: []bool{false}, version: installedVersion},
+		{name: "abre", script: "open", attempts: 1, version: nextVersion, confirmed: true},
+		{name: "abre y reinicia", script: "open10 ok", attempts: 1, version: nextVersion, confirmed: true},
+		{name: "sale sin abrir", script: "ok resto", left: "resto", attempts: 1, version: nextVersion},
+		{name: "la cierra el usuario con el Hub abierto", script: "hubok resto", left: "resto", version: nextVersion},
+		{name: "falla tres veces", script: "die die die ok", attempts: 3, rejected: []bool{true}, version: installedVersion, confirmed: true},
+		{name: "publica otro testigo", script: "wrong-token die die ok", attempts: 3, rejected: []bool{true}, version: installedVersion, confirmed: true},
+		{name: "no se puede anotar que abrió", script: "open resto", left: "resto", confirm: errors.New("cerrojo"), attempts: 1, version: nextVersion},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			i := bootable(t, tc.script)
 			i.trial(t)
 			i.engine.errConfirm = tc.confirm
-			if strings.HasPrefix(tc.script, "hang") || strings.HasPrefix(tc.script, "wrong") {
-				i.confirmWait = 300 * time.Millisecond
-			}
 			var signals []string
 			i.Signal = func(kind, instance string) error {
 				signals = append(signals, kind+" "+instance)
 				return nil
 			}
-			start := time.Now()
 			code, err := i.launch()
-			if code != tc.code || err != nil {
-				t.Fatal(code, err)
+			if code != tc.code || err != nil || i.left(t) != tc.left {
+				t.Fatal(code, err, i.left(t))
 			}
-			if time.Since(start) > 30*time.Second {
-				t.Fatal("esperó a una sesión colgada")
+			if !slices.Equal(i.engine.rejected, tc.rejected) || i.engine.view.Version != tc.version || i.engine.attempts != tc.attempts {
+				t.Fatal(i.engine.rejected, i.engine.view.Version, i.engine.attempts)
 			}
-			if !slices.Equal(i.engine.rejected, tc.rejected) || i.engine.view.Version != tc.version {
-				t.Fatal(i.engine.rejected, i.engine.view.Version)
+			if pending, err := pathExists(i.path("boot-pending.json")); err != nil || pending == tc.confirmed {
+				t.Fatal(pending, err)
 			}
-			if tc.rejected != nil && !slices.Equal(signals, []string{"launcher-stop native-beta"}) {
+			// Ya no hay plazo ni se para ninguna sesión.
+			if len(signals) != 0 {
 				t.Fatal(signals)
 			}
-			requireAbsent(t, i.path("boot-pending.json"))
 		})
 	}
 }
 
-// Con la anterior ocupada el motor no toca nada: ese arranque termina sin
-// reintentar en bucle y el siguiente llega a la versión anterior.
-func TestLauncherRollsBackAtTheNextStartAfterAFailedRollback(t *testing.T) {
-	i := bootable(t, "die die ok resto")
+// Sin plazo de confirmación: una sesión que tarda más de un minuto en abrir (el
+// Hub cerrado por entrar en pista) ni se para ni vuelve atrás.
+func TestLauncherWaitsForAsLongAsTheSessionLives(t *testing.T) {
+	if testing.Short() {
+		t.Skip("tarda más de un minuto")
+	}
+	i := bootable(t, "slow resto")
 	i.trial(t)
-	i.engine.restored, i.engine.errRollback = true, errors.New("ocupada")
-	if code, err := i.launch(); code != 1 || err == nil || !slices.Contains(i.engine.calls, "repair") {
-		t.Fatal(code, err, i.engine.calls)
-	}
-	if i.left(t) != "die ok resto" || i.engine.view.Version != nextVersion {
-		t.Fatal(i.left(t), i.engine.view.Version)
-	}
-	i.engine.errRollback = nil
+	i.Signal = func(kind, _ string) error { t.Error("señal", kind); return nil }
 	if code, err := i.launch(); code != 0 || err != nil {
 		t.Fatal(code, err)
 	}
-	if i.left(t) != "resto" || i.engine.view.Version != installedVersion {
-		t.Fatal(i.left(t), i.engine.view.Version)
+	if i.engine.view.Version != nextVersion || len(i.engine.rejected) != 0 || !slices.Contains(i.engine.calls, "confirm") {
+		t.Fatal(i.engine.view.Version, i.engine.rejected, i.engine.calls)
 	}
-	requireAbsent(t, i.path("boot-pending.json"))
+}
+
+// Un error, un corte o un plazo de la pregunta no cambia nada.
+func TestLauncherChangesNothingWhenTheEngineFails(t *testing.T) {
+	i := bootable(t, "open resto")
+	i.trial(t)
+	i.engine.errBoot = errors.New("cortado por plazo")
+	if code, err := i.launch(); code != 1 || err == nil {
+		t.Fatal(code, err)
+	}
+	if !slices.Equal(i.engine.calls, []string{"boot", "repair"}) || i.left(t) != "open resto" || i.engine.attempts != 0 {
+		t.Fatal(i.engine.calls, i.left(t), i.engine.attempts)
+	}
+	i.engine.errBoot = nil
+	if code, err := i.launch(); code != 0 || err != nil || i.left(t) != "resto" {
+		t.Fatal(code, err, i.left(t))
+	}
 }
 
 func TestLauncherAsksForRepair(t *testing.T) {
 	// Sin versión a la que volver.
-	i := bootable(t, "die")
+	i := bootable(t, "die die die resto")
 	i.trial(t)
 	i.engine.restored = false
-	if code, err := i.launch(); code != 1 || err == nil || !slices.Contains(i.engine.calls, "repair") {
-		t.Fatal(code, err, i.engine.calls)
-	}
-	// El lanzador raíz no se puede recuperar.
-	i = bootable(t, "ok")
-	i.engine.errRecover = errors.New("lanzador")
-	if code, err := i.launch(); code != 1 || err == nil || !slices.Contains(i.engine.calls, "repair") || i.left(t) != "ok" {
-		t.Fatal(code, err, i.engine.calls)
+	if code, err := i.launch(); code != 1 || err == nil || !slices.Contains(i.engine.calls, "repair") || i.left(t) != "resto" {
+		t.Fatal(code, err, i.engine.calls, i.left(t))
 	}
 }
 
+// No llegar a arrancar también gasta los intentos.
 func TestLauncherRollsBackASessionThatCannotStart(t *testing.T) {
 	i := bootable(t, "ok")
 	i.trial(t)
@@ -404,21 +421,21 @@ func TestRegistrationWarningIsPublishedAndCleared(t *testing.T) {
 // failed_ready_child_is_reaped_before_rollback
 func TestReadyNeedsThisTokenAndALiveChild(t *testing.T) {
 	root := t.TempDir()
-	alive := &child{done: make(chan struct{})}
+	gone := &child{done: make(chan struct{})}
+	close(gone.done)
 	for marker, want := range map[string]bool{"aabb": true, "aabbcc": false, "aa": false, "": false, "\xff": false, "ccdd": false} {
 		write(t, filepath.Join(root, "session-ready"), []byte(marker))
-		start := time.Now()
-		if got := ready(root, alive, "aabb", 100*time.Millisecond); got != want {
+		// Ya salida, manda lo que dejó publicado.
+		if got := ready(root, gone, "aabb"); got != want {
 			t.Errorf("%q: %t", marker, got)
 		}
-		if !want && time.Since(start) < 100*time.Millisecond {
-			t.Errorf("%q: no esperó", marker)
-		}
 	}
-	write(t, filepath.Join(root, "session-ready"), []byte("aabb"))
-	close(alive.done)
-	if ready(root, alive, "aabb", time.Second) {
-		t.Fatal("aceptó una sesión ya salida")
+	write(t, filepath.Join(root, "session-ready"), []byte("ccdd"))
+	alive := &child{done: make(chan struct{})}
+	time.AfterFunc(200*time.Millisecond, func() { close(alive.done) })
+	start := time.Now()
+	if ready(root, alive, "aabb") || time.Since(start) < 200*time.Millisecond {
+		t.Fatal("no esperó a la sesión viva")
 	}
 }
 
@@ -426,7 +443,7 @@ func TestReadyNeedsThisTokenAndALiveChild(t *testing.T) {
 func TestCleanupLaunchers(t *testing.T) {
 	root := t.TempDir()
 	id := strings.Repeat("A", 32)
-	gone := []string{"Vantare.exe.old", "Vantare-" + id + ".old", "launcher-" + strings.Repeat("a", 32) + ".tmp"}
+	gone := []string{"Vantare.exe.old", "Vantare.old.exe", "Vantare-" + id + ".old", "launcher-" + strings.Repeat("a", 32) + ".tmp"}
 	kept := []string{"Vantare.exe", "Vantare-x.old", "launcher-ab.tmp", "otro.old"}
 	for _, name := range append(slices.Clone(gone), kept...) {
 		write(t, filepath.Join(root, name), nil)
@@ -508,7 +525,7 @@ func TestSessionChecksItsGenerationAndData(t *testing.T) {
 func TestLauncherOnlyWarnsWhenSomethingIsBusy(t *testing.T) {
 	i := bootable(t, "open resto")
 	i.trial(t)
-	i.engine.errRecover = ErrBusy
+	i.engine.errBoot = ErrBusy
 	warned := 0
 	i.NotifyBusy = func() error { warned++; return nil }
 	code, err := i.launch()

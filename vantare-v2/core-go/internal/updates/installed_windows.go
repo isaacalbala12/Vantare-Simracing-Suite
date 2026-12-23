@@ -28,9 +28,6 @@ type Installer struct {
 	// NotifyBusy avisa de que otro programa tiene archivos cogidos; sin él solo
 	// se anota.
 	NotifyBusy func() error
-
-	// Plazos del arranque por confirmar; cero usa los del producto.
-	confirmWait, stopWait time.Duration
 }
 
 func (i *Installer) instance() string { return "native-" + i.Channel }
@@ -174,25 +171,32 @@ func (c *child) exited() bool {
 	}
 }
 
-// ready espera a que la sesión publique el token de este arranque.
-func ready(root string, c *child, token string, limit time.Duration) bool {
-	deadline := time.Now().Add(limit)
+// published: el archivo de señal tiene el testigo de este arranque.
+func published(root, name, token string) bool {
+	raw, err := ReadLimited(filepath.Join(root, name), int64(len(token)))
+	return err == nil && string(raw) == token
+}
+
+// ready espera, mientras la sesión viva, a que publique que está abierta.
+func ready(root string, c *child, token string) bool {
 	for !c.exited() {
-		raw, err := ReadLimited(filepath.Join(root, "session-ready"), int64(len(token)))
-		if err == nil && string(raw) == token {
+		if published(root, "session-ready", token) {
 			return true
-		}
-		if !time.Now().Before(deadline) {
-			break
 		}
 		select {
 		case <-c.done:
 		case <-time.After(50 * time.Millisecond):
 		}
 	}
-	return false
+	return published(root, "session-ready", token)
 }
 
+// Arranques seguidos como mucho: los de una prueba, su vuelta atrás y los
+// reinicios que pida la sesión.
+const launches = 8
+
+// boot pregunta al instalador qué arrancar y le cuenta lo que pasa. No decide
+// ni escribe estado: un error, un corte o un plazo agotado no cambian nada.
 func (i *Installer) boot(requested string, background bool) (int, error) {
 	// Antes de necesitar el motor: un Setup en marcha tiene los ejecutables
 	// cogidos y este cerrojo.
@@ -208,22 +212,8 @@ func (i *Installer) boot(requested string, background bool) (int, error) {
 			lock.Close()
 		}
 	}()
-	var root string
-	err := patiently(func() (err error) {
-		root, err = i.Engine.OpenRoot(requested)
-		return err
-	})
-	if err != nil {
-		// Sin motor o sin instalación reconocible no hay nada más que hacer.
-		return i.fail(err)
-	}
-	if lock == nil {
-		lock, err = ExclusiveFile(filepath.Join(root, ".bootstrap.lock"))
-		if err != nil {
-			return i.alreadyRunning()
-		}
-	}
-	for range 3 {
+	root := requested
+	for range launches {
 		pending := filepath.Join(root, "staging", "pending.json")
 		exists, err := pathExists(pending)
 		if err != nil {
@@ -240,91 +230,99 @@ func (i *Installer) boot(requested string, background bool) (int, error) {
 				}
 			}
 		}
-		var discarded bool
+		var next Start
 		err = patiently(func() (err error) {
-			discarded, err = i.Engine.DiscardStaleBootMarker(root)
+			next, err = i.Engine.Boot(root)
 			return err
 		})
 		if err != nil {
 			return i.fail(err)
 		}
-		if discarded {
-			logf("se retiró un arranque pendiente de una generación ya revertida")
+		if lock == nil {
+			lock, err = ExclusiveFile(filepath.Join(root, ".bootstrap.lock"))
+			if err != nil {
+				return i.alreadyRunning()
+			}
 		}
-		var generation string
-		err = patiently(func() (err error) {
-			if _, generation, err = i.active(root); err != nil {
-				return err
-			}
-			return i.Engine.RecoverLauncher(root)
-		})
-		if err != nil {
-			// Una versión por confirmar que ni se puede leer no llegará a
-			// arrancar: se vuelve atrás sin rechazarla, el daño es del disco.
-			pending, markerErr := pathExists(filepath.Join(root, "boot-pending.json"))
-			if busy(err) || markerErr != nil || !pending {
-				return i.fail(errors.Join(err, markerErr))
-			}
-			logf("versión por confirmar no utilizable: %v", err)
-			if err := i.recover(root, false); err != nil {
-				return 1, err
-			}
-			continue
+		switch {
+		case next.Action == "open":
+			return i.alreadyRunning()
+		case next.Action == "repair":
+			i.repair()
+			return 1, errors.New(next.Reason)
+		case next.Action != "start" || !LowerHex(next.Generation, 32):
+			return 1, errors.New("Respuesta del motor desconocida")
 		}
 		if err := cleanupLaunchers(root); err != nil {
 			return 1, err
 		}
-		for _, signal := range []string{"hub-ready", "session-ready"} {
-			if _, err := RemoveOptional(filepath.Join(root, signal)); err != nil {
-				return 1, err
-			}
-		}
-		unconfirmed, err := pathExists(filepath.Join(root, "boot-pending.json"))
-		if err != nil {
-			return 1, err
-		}
-		token := randomID()
-		var session *child
-		err = patiently(func() (err error) {
-			session, err = start(sessionCommand(root, generation, token, background))
-			return err
-		})
-		if err != nil {
-			if busy(err) {
-				return i.fail(err)
-			}
-			if !unconfirmed {
-				return 1, err
-			}
-			logf("sesión nueva: %v", err)
-			if err := i.recover(root, true); err != nil {
-				return 1, err
-			}
-			continue
-		}
-		if unconfirmed {
-			retry, err := i.confirm(root, session, token)
-			if err != nil {
-				return 1, err
-			}
-			if retry {
-				continue
-			}
-		}
-		i.registration(root)
-		<-session.done
-		if session.err == nil {
-			return 0, nil
-		}
-		var exit *exec.ExitError
-		if !errors.As(session.err, &exit) {
-			return 1, session.err
-		}
-		if exit.ExitCode() != 10 {
-			return 1, nil
+		code, again, err := i.launch(root, next, background)
+		if !again {
+			return code, err
 		}
 	}
 	return 1, errors.New("Demasiados reinicios consecutivos; ejecuta Reparar")
+}
+
+// note anota en el instalador lo que ha pasado con una prueba. Si falla, no ha
+// cambiado nada: el testigo sigue ahí para el próximo arranque.
+func (i *Installer) note(what, root, generation string, op func(string, string) error) {
+	err := patiently(func() error { return op(root, generation) })
+	if err != nil {
+		logf("anotar que la versión %s: %v", what, err)
+	}
+}
+
+// launch arranca la sesión de next y la espera. again pide volver a preguntar.
+func (i *Installer) launch(root string, next Start, background bool) (code int, again bool, err error) {
+	// La primera mitad dice de qué generación es; la otra, de qué arranque.
+	token := next.Generation[:16] + randomID()[:16]
+	generation := filepath.Join(root, "generations", next.Generation)
+	var session *child
+	err = patiently(func() (err error) {
+		session, err = start(sessionCommand(root, generation, token, background))
+		return err
+	})
+	if err != nil {
+		if busy(err) {
+			code, err = i.fail(err)
+			return code, false, err
+		}
+		if !next.Trial {
+			return 1, false, err
+		}
+		// No llegar a arrancar es un intento sin abrir.
+		logf("sesión nueva: %v", err)
+		i.note("no arrancó", root, next.Generation, i.Engine.Started)
+		return 0, true, nil
+	}
+	opened := !next.Trial
+	if next.Trial {
+		i.note("se ha lanzado", root, next.Generation, i.Engine.Started)
+		if opened = ready(root, session, token); opened {
+			i.note("abrió", root, next.Generation, i.Engine.Opened)
+		}
+	}
+	if opened {
+		i.registration(root)
+	}
+	<-session.done
+	var exit *exec.ExitError
+	switch {
+	case session.err == nil:
+		// Cerrada por el usuario con el Hub ya abierto no es un intento fallido.
+		if !opened && published(root, "hub-ready", token) {
+			i.note("la cerró el usuario", root, next.Generation, i.Engine.Closed)
+		}
+		return 0, false, nil
+	case !opened:
+		return 0, true, nil
+	case !errors.As(session.err, &exit):
+		return 1, false, session.err
+	case exit.ExitCode() != 10:
+		return 1, false, nil
+	}
+	return 0, true, nil
 }
 
 func sessionCommand(root, generation, token string, background bool) *exec.Cmd {
@@ -342,62 +340,6 @@ func sessionCommand(root, generation, token string, background bool) *exec.Cmd {
 		"VANTARE_NATIVE_DATA_ROOT="+data,
 		"VANTARE_APPEARANCE_FILE="+filepath.Join(data, "hub", "appearance.json"), startup)
 	return cmd
-}
-
-// confirm confirma la generación nueva cuando su sesión publica que está
-// abierta (ventana contestando y overlays asentados). Si no, para la
-// sesión y vuelve a la anterior; retry pide arrancar otra vez.
-func (i *Installer) confirm(root string, session *child, token string) (retry bool, err error) {
-	wait, stop := i.confirmWait, i.stopWait
-	if wait == 0 {
-		wait, stop = time.Minute, 15*time.Second
-	}
-	opened := ready(root, session, token, wait)
-	if opened {
-		err := patiently(func() error { return i.Engine.Confirm(root) })
-		if err == nil {
-			return false, nil
-		}
-		logf("confirmar generación: %v", err)
-		// La respuesta se puede perder con el marcador ya retirado: manda el
-		// disco. Y ocupado no dice nada de una versión que ya está abierta.
-		pending, markerErr := pathExists(filepath.Join(root, "boot-pending.json"))
-		if busy(err) || markerErr == nil && !pending {
-			return false, nil
-		}
-	}
-	// Una versión que salió sola sin abrir queda rechazada; lo demás se reintenta.
-	rejected := !opened && session.exited()
-	if err := i.Signal("launcher-stop", i.instance()); err != nil && !rejected {
-		logf("parar la sesión sin confirmar: %v", err)
-	}
-	select {
-	case <-session.done:
-	case <-time.After(stop):
-		if err := session.cmd.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
-			logf("forzar la salida de la sesión sin confirmar: %v", err)
-		}
-		<-session.done
-	}
-	return true, i.recover(root, rejected)
-}
-
-func (i *Installer) recover(root string, reject bool) error {
-	var restored bool
-	err := patiently(func() (err error) {
-		restored, err = i.Engine.Rollback(root, reject)
-		return err
-	})
-	if err != nil {
-		_, err = i.fail(err)
-		return err
-	}
-	if !restored {
-		i.repair()
-		return errors.New("Falló el arranque; ejecuta Reparar")
-	}
-	i.registration(root)
-	return nil
 }
 
 func (i *Installer) registration(root string) {
@@ -426,7 +368,7 @@ func cleanupLaunchers(root string) error {
 		old, oldSuffix := strings.CutSuffix(old, ".old")
 		temporary, isTemporary := strings.CutPrefix(name, "launcher-")
 		temporary, temporarySuffix := strings.CutSuffix(temporary, ".tmp")
-		if name == "Vantare.exe.old" ||
+		if name == "Vantare.exe.old" || name == "Vantare.old.exe" ||
 			isOld && oldSuffix && LowerHex(strings.ToLower(old), 32) ||
 			isTemporary && temporarySuffix && LowerHex(strings.ToLower(temporary), 32) {
 			if _, err := RemoveOptional(filepath.Join(root, name)); err != nil {

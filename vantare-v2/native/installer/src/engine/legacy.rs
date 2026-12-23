@@ -42,8 +42,6 @@ pub struct View {
     pub rolled_back: Option<Version>,
     /// La versión de `update-status.json`.
     pub noted: Option<Version>,
-    /// La que el motor apuntó como fallida (`generation-record.json`).
-    pub failed: Option<Id>,
     pub retained: Option<(Id, Version)>,
     /// Sin estado ni datos conservados: las copias de datos con manifiesto.
     pub copies: Vec<Found>,
@@ -99,14 +97,13 @@ fn installed(doc: &mut Doc, view: &View, active: &Found, previous: Option<&Found
 /// La anterior de `state.json`: reserva si verifica y no es la que falló.
 fn reserve(doc: &mut Doc, view: &View, active: &Found, previous: &Found) -> Option<Id> {
     let newer = active.version.is_some() && previous.version > active.version;
+    // La que estaba a prueba como activa y ahora es la anterior: se deshizo.
+    let undone = doc.active.as_ref() == Some(&previous.id) && previous.id != active.id;
     let failed = match doc.status(&previous.id) {
         Some(Status::Failed) => true,
         Some(Status::Confirmed) => false,
-        _ => {
-            view.failed.as_ref() == Some(&previous.id)
-                || newer
-                || (view.rolled_back.is_some() && view.rolled_back == previous.version)
-        }
+        Some(Status::Trial) if undone => true,
+        _ => newer || (view.rolled_back.is_some() && view.rolled_back == previous.version),
     };
     if failed {
         note(doc, previous, Status::Failed);
@@ -121,8 +118,11 @@ fn reserve(doc: &mut Doc, view: &View, active: &Found, previous: &Found) -> Opti
 
 fn on_trial(view: &View, active: &Found, previous: Option<&Found>, known: Option<Status>) -> bool {
     match &view.marker {
+        // Confirmar es quitarlo.
         Marker::None => false,
         Marker::Broken => known == Some(Status::Trial) || previous.is_some(),
+        // Un marcador que habla de otra no confirma a la que estaba a prueba.
+        Marker::Read { .. } if known == Some(Status::Trial) => true,
         Marker::Read {
             version,
             previous: before,

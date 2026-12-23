@@ -60,12 +60,22 @@ impl Entry {
     }
 }
 
-/// Huella del `state.json` que el motor dejó la última vez y de la anterior.
+/// Huellas de las tres copias; `None`: el archivo no está.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct Copies {
+pub struct Files {
     pub state_sha256: Option<String>,
-    pub state_before: Option<String>,
+    pub marker_sha256: Option<String>,
+    pub retained_sha256: Option<String>,
+}
+
+/// Las copias que el motor dejó o está dejando. `before` solo existe mientras
+/// se escriben: un archivo que no es ninguna de las dos lo escribió otro.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Copies {
+    #[serde(flatten)]
+    pub now: Files,
+    pub before: Option<Files>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -212,6 +222,10 @@ pub enum Event {
     Opened {
         id: Id,
     },
+    /// El usuario cerró la prueba con el Hub ya abierto: ese arranque no cuenta.
+    Closed {
+        id: Id,
+    },
     Prepare {
         id: Id,
         version: Version,
@@ -268,6 +282,13 @@ pub fn step(doc: Option<&Doc>, event: &Event) -> Result<Doc, Refusal> {
             }
         }
         Event::Opened { id } => confirm(&mut next, id),
+        Event::Closed { id } => {
+            if next.trial() == Some(id)
+                && let Some(entry) = next.generations.get_mut(id)
+            {
+                entry.attempts = entry.attempts.saturating_sub(1);
+            }
+        }
         Event::Activate { id, active_usable } => activate(&mut next, id, *active_usable)?,
         Event::Uninstall => uninstall(&mut next),
         Event::Prepare { .. } => unreachable!("handled above"),

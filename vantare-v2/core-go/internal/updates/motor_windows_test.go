@@ -84,10 +84,15 @@ func TestMotorPrefersTheProvenGenerationAndFallsBack(t *testing.T) {
 	if got := order(); got != "ab" {
 		t.Fatal(got)
 	}
-	write(t, filepath.Join(root, "boot-pending.json"), []byte("{}"))
+	// La del lanzador, ya confirmada, según el documento.
+	write(t, filepath.Join(root, "install.json"), encode(t, map[string]any{
+		"launcher": second, "active": first, "fallback": second,
+		"generations": map[string]any{first: map[string]any{}, second: map[string]any{}},
+	}))
 	if got := order(); got != "ba" {
 		t.Fatal(got)
 	}
+	remove(t, filepath.Join(root, "install.json"))
 	write(t, filepath.Join(root, "state.json"), encode(t, map[string]any{"active": active, "previous": 7}))
 	if got := order(); got != "a" {
 		t.Fatal(got)

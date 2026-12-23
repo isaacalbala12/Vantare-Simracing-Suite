@@ -1,17 +1,23 @@
-//! `install.json` en disco (#3049): leerlo, absorber lo que hayan escrito otros
-//! programas, escribirlo y asentar el disco como dice.
+//! `install.json` en disco (#3049): leerlo, incorporar lo que hayan escrito
+//! otros programas, escribirlo y asentar el disco como dice.
 use super::{
     Generation, Manifest, ReadError,
     installation::{self, patient},
-    ledger::{Doc, Status, Version},
+    ledger::{Copies, Doc, Files, Status, Version},
     legacy::{self, Found, Marker, View},
     operations,
     write_fs::{self as disk, Result, WriteError},
 };
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 use std::{fs, io, path::Path};
 
 pub const FILE: &str = "install.json";
+/// El estado, el marcador y los datos conservados, en el orden de `Files`.
+const COPIES: [&str; 3] = ["state.json", "boot-pending.json", "retained-data.json"];
+
+/// Asentar avisa tras cada escritura; las pruebas cortan ahí.
+pub type Checkpoint<'a> = &'a mut dyn FnMut(&str) -> Result<()>;
 
 #[derive(Debug)]
 pub enum Stored {
@@ -32,6 +38,9 @@ fn optional(path: &Path) -> io::Result<Option<Vec<u8>>> {
 }
 fn json(raw: &[u8]) -> Option<Value> {
     serde_json::from_slice(raw.strip_prefix(b"\xef\xbb\xbf").unwrap_or(raw)).ok()
+}
+fn digest(raw: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(raw))
 }
 
 pub fn read(root: &Path) -> Result<Stored> {
@@ -60,9 +69,48 @@ pub fn write(root: &Path, doc: &Doc) -> Result<()> {
     disk::publish_json(&root.join(FILE), doc)
 }
 
-/// Pone el documento al día con lo que hay en disco. Uno ajeno no se toca.
-/// Quien llama tiene `.operation.lock`.
-pub fn sync(root: &Path) -> Result<Option<Doc>> {
+fn files(root: &Path) -> Result<Files> {
+    let hash = |name| -> Result<Option<String>> {
+        Ok(optional(&root.join(name))?.map(|raw| digest(&raw)))
+    };
+    let [state, marker, retained] = COPIES;
+    Ok(Files {
+        state_sha256: hash(state)?,
+        marker_sha256: hash(marker)?,
+        retained_sha256: hash(retained)?,
+    })
+}
+fn each(files: &Files) -> [&Option<String>; 3] {
+    [
+        &files.state_sha256,
+        &files.marker_sha256,
+        &files.retained_sha256,
+    ]
+}
+/// Las copias en disco son las que dejó (o estaba dejando) el motor.
+fn ours(root: &Path, doc: &Doc, disk: &Files) -> bool {
+    let before = doc.copies.before.as_ref().map(each);
+    let known = each(disk)
+        .into_iter()
+        .zip(each(&doc.copies.now))
+        .enumerate()
+        .all(|(index, (found, now))| {
+            found == now || before.is_some_and(|before| before[index] == found)
+        });
+    // A medias, un lanzador publicado puede haber retirado la generación que
+    // aún no nombraba `state.json`: entonces manda el disco.
+    let lost = before.is_some()
+        && doc
+            .active
+            .as_ref()
+            .is_some_and(|id| !root.join("generations").join(id).is_dir());
+    known && !lost
+}
+
+/// El documento que vale: el guardado si las copias son las suyas; si no, con
+/// lo que haya escrito otro programa. `None`: nada instalado, o un documento
+/// de un programa más nuevo. Quien llama tiene `.operation.lock`.
+pub fn current(root: &Path) -> Result<Option<Doc>> {
     let old = match read(root)? {
         Stored::Foreign => return Ok(None),
         Stored::Broken(raw) => {
@@ -76,14 +124,28 @@ pub fn sync(root: &Path) -> Result<Option<Doc>> {
         Stored::Missing => None,
         Stored::Ours(doc) => Some(*doc),
     };
-    let Some(mut next) = legacy::absorb(old.as_ref(), &view(root)?) else {
+    let found = files(root)?;
+    if let Some(doc) = old.as_ref().filter(|doc| ours(root, doc, &found)) {
+        return Ok(Some(doc.clone()));
+    }
+    let view = view(root)?;
+    // Un marcador que no se entiende se vuelve a escribir: queda su copia.
+    if matches!(view.marker, Marker::Broken)
+        && let Some(raw) = optional(&root.join("boot-pending.json"))?
+    {
+        disk::publish(&root.join("boot-pending.invalid.json"), &raw)?;
+        disk::log(
+            root,
+            "boot-pending.json no se entiende; copia en boot-pending.invalid.json",
+        );
+    }
+    let Some(mut next) = legacy::absorb(old.as_ref(), &view) else {
         return Ok(old);
     };
-    let state = optional(&root.join("state.json"))?.map(|raw| digest(&raw));
-    if next.copies.state_sha256 != state {
-        next.copies.state_before = next.copies.state_sha256.take();
-        next.copies.state_sha256 = state;
-    }
+    next.copies = Copies {
+        now: found,
+        before: None,
+    };
     if old.as_ref() != Some(&next) {
         if let Some(old) = old.as_ref().filter(|old| old.channel == next.channel) {
             old.check_change(&next)
@@ -93,9 +155,111 @@ pub fn sync(root: &Path) -> Result<Option<Doc>> {
     }
     Ok(Some(next))
 }
-fn digest(raw: &[u8]) -> String {
-    use sha2::{Digest, Sha256};
-    format!("{:x}", Sha256::digest(raw))
+
+/// Lo que cada copia tiene que ser: `None`, se deja como está; `Some(None)`,
+/// no está.
+type Rendered = [Option<Option<Vec<u8>>>; 3];
+fn render(root: &Path, doc: &Doc) -> Result<Rendered> {
+    let pretty = |value: &Value| serde_json::to_vec_pretty(value);
+    let state = match legacy::state_copy(doc) {
+        Some(state) => Some(Some(serde_json::to_vec_pretty(&state)?)),
+        // Un `state.json` que no se entiende se deja donde está.
+        None => readable(installation::read_state(root))?.map(|_| None),
+    };
+    let marker = legacy::marker_copy(doc)
+        .map(|marker| pretty(&marker))
+        .transpose()?;
+    let retained = match legacy::retained_copy(doc) {
+        Some(saved) => Some(Some(pretty(&saved)?)),
+        None => doc.active.is_some().then_some(None),
+    };
+    Ok([state, Some(marker), retained])
+}
+
+/// Escribe la decisión: el punto en el que ha pasado todo. Las copias y el
+/// lanzador los pone `settle`.
+pub fn commit(root: &Path, mut next: Doc) -> Result<Doc> {
+    let found = files(root)?;
+    let rendered = render(root, &next)?;
+    let mut wanted = found.clone();
+    for (slot, content) in [
+        &mut wanted.state_sha256,
+        &mut wanted.marker_sha256,
+        &mut wanted.retained_sha256,
+    ]
+    .into_iter()
+    .zip(&rendered)
+    {
+        if let Some(content) = content {
+            *slot = content.as_deref().map(digest);
+        }
+    }
+    next.copies = Copies {
+        before: (wanted != found).then_some(found),
+        now: wanted,
+    };
+    write(root, &next)?;
+    Ok(next)
+}
+
+/// Deja el disco como dice el documento: retira lo preparado que quedó de un
+/// corte, escribe las copias y pone el lanzador. Repetible.
+pub fn settle(root: &Path, doc: &Doc, checkpoint: Checkpoint<'_>) -> Result<Doc> {
+    let mut next = doc.clone();
+    for (id, entry) in &doc.generations {
+        if entry.status == Status::Prepared {
+            disk::remove_owned_tree(root, &disk::generation(root, id)?)?;
+            next.generations.remove(id);
+        }
+    }
+    let rendered = render(root, &next)?;
+    // El marcador que aparece va antes que el estado, y el que desaparece
+    // después: un lanzador publicado no ve nunca la nueva sin él.
+    let order = if next.trial().is_some() {
+        [1, 0, 2]
+    } else {
+        [0, 1, 2]
+    };
+    for index in order {
+        let path = root.join(COPIES[index]);
+        match &rendered[index] {
+            Some(Some(content)) if optional(&path)?.as_ref() != Some(content) => {
+                disk::publish(&path, content)?;
+            }
+            Some(None) => disk::remove_file(&path)?,
+            _ => continue,
+        }
+        checkpoint(COPIES[index])?;
+    }
+    operations::place_launcher(root, &next)?;
+    checkpoint("launcher")?;
+    next.copies.before = None;
+    if next != *doc {
+        write(root, &next)?;
+    }
+    Ok(next)
+}
+
+/// Para las órdenes que aún deciden por las copias: incorpora lo que hayan
+/// escrito y termina un Asentar a medias. Un fallo aquí no las detiene.
+pub(super) fn follow(root: &Path) {
+    let followed = current(root).and_then(|doc| {
+        doc.filter(|doc| doc.copies.before.is_some())
+            .map(|doc| settle(root, &doc, &mut |_| Ok(())))
+            .transpose()
+    });
+    if let Err(error) = followed {
+        disk::log(
+            root,
+            &format!("No se pudo actualizar install.json: {error}"),
+        );
+    }
+}
+/// `follow` antes de una orden: sin documento no hay historia que guardar.
+pub(super) fn follow_known(root: &Path) {
+    if root.join(FILE).is_file() {
+        follow(root);
+    }
 }
 
 /// Ocupado o sin permiso no dice nada: es un error, no una ausencia.
@@ -125,7 +289,6 @@ pub fn view(root: &Path) -> Result<View> {
                 .map(|status| &status["rejectedVersion"]),
         ),
         noted: version(status.as_ref().map(|status| &status["version"])),
-        failed: installation::record(root).failed,
         retained: retained
             .as_ref()
             .map(|saved| (saved.generation.clone(), Version(saved.version_parts))),
@@ -206,48 +369,4 @@ fn copies(root: &Path, view: &mut View) -> Result<()> {
         });
     }
     Ok(())
-}
-
-/// Deja el disco como dice el documento: retira lo preparado que quedó de un
-/// corte, escribe las copias y pone el lanzador. Repetible. Todavía no lo llama
-/// ninguna orden: hasta que el documento decida, mandan las copias.
-pub fn settle(root: &Path, doc: &Doc) -> Result<Doc> {
-    let mut next = doc.clone();
-    for (id, entry) in &doc.generations {
-        if entry.status == Status::Prepared {
-            disk::remove_owned_tree(root, &disk::generation(root, id)?)?;
-            next.generations.remove(id);
-        }
-    }
-    if next != *doc {
-        write(root, &next)?;
-    }
-    // El marcador antes que el estado: un Rust publicado no ve nunca la nueva
-    // sin él.
-    match legacy::marker_copy(&next) {
-        Some(marker) => disk::publish_json(&root.join("boot-pending.json"), &marker)?,
-        None => disk::remove_file(&root.join("boot-pending.json"))?,
-    }
-    match legacy::state_copy(&next) {
-        Some(state) => {
-            disk::publish_json(&root.join("state.json"), &state)?;
-            disk::remove_file(&root.join("retained-data.json"))?;
-        }
-        None => {
-            if let Some(saved) = legacy::retained_copy(&next) {
-                disk::publish_json(&root.join("retained-data.json"), &saved)?;
-                // Un `state.json` que no se entiende se deja donde está.
-                if readable(installation::read_state(root))?.is_some() {
-                    disk::remove_file(&root.join("state.json"))?;
-                }
-            }
-        }
-    }
-    if let Some(id) = &next.launcher {
-        let source = disk::generation(root, id)?.join("bin/vantare.exe");
-        if source.is_file() {
-            operations::renew_launcher_from(root, &source)?;
-        }
-    }
-    Ok(next)
 }

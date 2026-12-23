@@ -36,6 +36,9 @@ fn started(number: u64) -> Event {
 fn opened(number: u64) -> Event {
     Event::Opened { id: id(number) }
 }
+fn closed(number: u64) -> Event {
+    Event::Closed { id: id(number) }
+}
 fn boot(session_alive: bool, ready: bool, reserve_usable: bool) -> Event {
     Event::Boot {
         session_alive,
@@ -101,7 +104,12 @@ fn events() -> Vec<Event> {
         events.push(boot(flags & 1 != 0, flags & 2 != 0, flags & 4 != 0));
     }
     for number in [1, 2, 9, 50] {
-        events.extend([started(number), opened(number), activate(number)]);
+        events.extend([
+            started(number),
+            opened(number),
+            closed(number),
+            activate(number),
+        ]);
     }
     for (patch, from) in [0, 1, 2, 3]
         .into_iter()
@@ -173,6 +181,23 @@ fn only_a_start_of_the_active_trial_counts() {
     assert_eq!(confirmed.fallback, Some(id(1)));
     assert_eq!(confirmed.generations[&id(2)].attempts, 0);
     assert_eq!(run(Some(confirmed.clone()), &[started(2)]), confirmed);
+}
+
+#[test]
+fn a_trial_closed_by_the_user_does_not_count() {
+    let mut doc = trial();
+    // Cerrar mil veces no la acerca a fallida.
+    for _ in 0..5 {
+        doc = run(Some(doc), &[started(2), closed(2)]);
+    }
+    assert_eq!(doc.generations[&id(2)].attempts, 0);
+    // Nunca baja de cero, y repetirlo tras un corte no hace daño.
+    assert_eq!(run(Some(doc.clone()), &[closed(2), closed(2)]), doc);
+    for number in [1, 50] {
+        assert_eq!(run(Some(doc.clone()), &[closed(number)]), doc);
+    }
+    let confirmed = run(Some(doc), &[opened(2)]);
+    assert_eq!(run(Some(confirmed.clone()), &[closed(2)]), confirmed);
 }
 
 #[test]
@@ -320,7 +345,7 @@ fn random_sequences_never_break_the_invariants() {
                     .map(|(id, _)| id.clone())
             });
             // Más arranques que instalaciones: si no, casi nunca se gastan tres.
-            let event = match random.below(48) {
+            let event = match random.below(50) {
                 0..=2 => {
                     next_id += 1;
                     prepare(next_id, patch, from)
@@ -332,6 +357,7 @@ fn random_sequences_never_break_the_invariants() {
                 },
                 11..=29 => Event::Started { id: target },
                 30..=31 => Event::Opened { id: target },
+                47 | 48 => Event::Closed { id: target },
                 32..=46 => boot(
                     random.below(4) == 0,
                     random.below(8) == 0,
@@ -347,6 +373,9 @@ fn random_sequences_never_break_the_invariants() {
                 for (id, entry) in &before.generations {
                     if entry.status == Status::Failed {
                         assert_eq!(after.status(id), Some(Status::Failed), "failed is forever");
+                    }
+                    if matches!(event, Event::Closed { .. }) && entry.status == Status::Confirmed {
+                        assert_eq!(after.generations.get(id), Some(entry), "closed");
                     }
                 }
                 assert!(after.floor >= before.floor, "the floor never drops");

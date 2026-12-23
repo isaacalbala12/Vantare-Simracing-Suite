@@ -84,9 +84,13 @@ fn a_newer_or_rejected_previous_failed_and_is_never_reserve() {
     let mut same = view(found(1, 1), Some(found(2, 1)), Marker::None);
     same.rolled_back = Some(version(1));
     assert_eq!(read(None, &same).status(&id(2)), Some(Status::Failed));
+    // Sin ningún aviso, la que estaba a prueba y ahora es la anterior.
+    let trial = read(None, &view(found(2, 1), Some(found(1, 1)), marker(2, 1, 1)));
     same.rolled_back = None;
-    same.failed = Some(id(2));
-    assert_eq!(read(None, &same).status(&id(2)), Some(Status::Failed));
+    assert_eq!(
+        read(Some(&trial), &same).status(&id(2)),
+        Some(Status::Failed)
+    );
 }
 
 #[test]

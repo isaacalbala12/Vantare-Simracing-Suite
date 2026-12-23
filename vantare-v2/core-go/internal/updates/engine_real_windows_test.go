@@ -47,6 +47,43 @@ func realMotor(t *testing.T) []byte {
 	return raw
 }
 
+// Las pruebas dicen lo que pasa con una versión a prueba con las órdenes del
+// lanzador: confirmar es `opened` y volver atrás, tres `started` sin abrir.
+func (m Motor) Confirm(root string) error {
+	view, err := m.Active(root)
+	if err != nil {
+		return err
+	}
+	return m.Opened(root, view.Generation)
+}
+
+// Antes de preguntar al lanzador no había nada que descartar aparte.
+func (m Motor) DiscardStaleBootMarker(root string) (bool, error) {
+	_, err := m.Boot(root)
+	return false, err
+}
+
+// Preguntar qué arrancar asienta también el lanzador de la raíz.
+func (m Motor) RecoverLauncher(root string) error {
+	_, err := m.Boot(root)
+	return err
+}
+
+// Toda versión fallida queda rechazada: ya no hay reintento sin rechazo.
+func (m Motor) Rollback(root string, _ bool) (restored bool, err error) {
+	view, err := m.Active(root)
+	if err != nil {
+		return false, err
+	}
+	for range 3 {
+		if err := m.Started(root, view.Generation); err != nil {
+			return false, err
+		}
+	}
+	next, err := m.Boot(root)
+	return err == nil && next.Action == "start" && next.Generation != view.Generation, err
+}
+
 // applySession es la sesión instalada pidiendo aplicar: esta prueba puesta de
 // generations/<id>/bin/vantare.exe.
 func applySession(root, archive, sha, version string) int {
@@ -299,7 +336,7 @@ func TestEngineStagesAppliesAndConfirms(t *testing.T) {
 }
 
 func TestEngineRollsBackAndNeverOffersTheRejectedAgain(t *testing.T) {
-	for _, reject := range []bool{true, false} {
+	for _, reject := range []bool{true} {
 		p := newProduct(t, goBuild)
 		first := newBuild(t, installedVersion, goBuild, nil)
 		next := newBuild(t, nextVersion, goBuild, nil)
@@ -398,8 +435,10 @@ func TestEngineCutAtEachBoundaryOfAnUpdate(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			// Al preguntar qué arrancar vuelve el lanzador de la confirmada.
+			p.recover(Motor{})
 			p.active(nextVersion)
-			p.launcherIs(next)
+			p.launcherIs(newBuild(t, installedVersion, goBuild, nil))
 			if err := (Motor{}).Confirm(p.root); err != nil {
 				t.Fatal(err)
 			}
@@ -497,7 +536,7 @@ func TestEngineKilledMidwayThroughEachStep(t *testing.T) {
 			t.Fatal(version)
 		}
 	})
-	p.launcherIs(next)
+	p.launcherIs(newBuild(t, installedVersion, goBuild, nil))
 
 	// Confirmar: o sigue por confirmar o ya está confirmada.
 	sweep(t, "confirmar", func(m Motor) error {
@@ -614,15 +653,11 @@ func TestEngineTwoAtOnce(t *testing.T) {
 	for name, err := range map[string]error{
 		"update": motor.Update(p.root, archive, offer), "confirm": motor.Confirm(p.root),
 		"sync": motor.SyncRegistration(p.root), "autostart": motor.SetAutostart(p.root, true),
-		"adopt": motor.AdoptRecordings(p.root, p.first),
+		"adopt": motor.AdoptRecordings(p.root, p.first), "boot": discardErr,
 	} {
 		if !errors.Is(err, ErrBusy) {
 			t.Error(name, err)
 		}
-	}
-	// Sin marcador no hay nada que descartar ni cerrojo que pedir.
-	if discardErr != nil {
-		t.Error(discardErr)
 	}
 	if err := held.Close(); err != nil {
 		t.Fatal(err)
@@ -757,12 +792,11 @@ func TestEngineBootsThroughTheRootLauncher(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for script, want := range map[string]string{"open": nextVersion, "die ok": installedVersion} {
+	for script, want := range map[string]string{"open": nextVersion, "die die die ok": installedVersion} {
 		t.Run(script, func(t *testing.T) {
 			p := installBuild(t, filepath.Join(t.TempDir(), "root"), newBuild(t, installedVersion, goBuild, image), 0)
 			write(t, p.path("script"), []byte(script))
 			installer, _ := stagePublished(t, p.root, newBuild(t, nextVersion, goBuild, image))
-			installer.confirmWait, installer.stopWait = 20*time.Second, 100*time.Millisecond
 			if code, err := installer.Run([]string{"--root", "-Root", p.root}); code != 0 || err != nil {
 				t.Fatal(code, err)
 			}
@@ -884,6 +918,20 @@ func pendingPair(t *testing.T) (p product, previous, pending string) {
 	return p, p.path("generations", p.first), p.path("generations", view.Generation)
 }
 
+// untilSettled abre Vantare hasta que la prueba acaba. La sesión de estas
+// pruebas (cmd.exe) sale con 0 sin abrir: cada apertura gasta un intento.
+func untilSettled(t *testing.T, p product, offered *int) (code int, err error) {
+	t.Helper()
+	// Tres aperturas gastan los intentos; la cuarta vuelve atrás.
+	for range 4 {
+		code, err = launcher(offered).Run([]string{"--root", "-Root", p.root})
+		if code != 0 || err != nil || !p.exists("boot-pending.json") {
+			break
+		}
+	}
+	return code, err
+}
+
 // launcher es el lanzador de verdad sobre el motor de verdad.
 func launcher(offered *int) *Installer {
 	return &Installer{
@@ -899,7 +947,7 @@ func TestEngineLauncherRecoversFromADamagedNewVersion(t *testing.T) {
 			p, _, pending := pendingPair(t)
 			damage(t, pending)
 			offered := 0
-			code, err := launcher(&offered).Run([]string{"--root", "-Root", p.root})
+			code, err := untilSettled(t, p, &offered)
 			if code != 0 || err != nil || offered != 0 {
 				t.Fatal(code, err, offered)
 			}
@@ -931,7 +979,19 @@ func TestEngineUsesTheSoundMotorWhenThePreviousIsDamaged(t *testing.T) {
 			if restored || err != nil || p.exists("boot-pending.json") {
 				t.Fatal(restored, err)
 			}
-			p.active(nextVersion)
+			// Sin a qué volver no queda activa: los datos, donde estaban, y el
+			// Setup como salida.
+			if next, err := (Motor{}).Boot(p.root); err != nil || next.Action != "repair" {
+				t.Fatal(next, err)
+			}
+			if !p.exists("retained-data.json") || p.exists("state.json") {
+				t.Fatal("la instalación no quedó sin activa")
+			}
+			for _, generation := range p.generations() {
+				if generation != p.first && !p.exists("generations", generation, "data", "opaque.bin") {
+					t.Fatal("faltan los datos de la que no arrancó")
+				}
+			}
 		})
 	}
 }
@@ -970,7 +1030,7 @@ func TestEngineABrokenMarkerNeverBlocksTheStart(t *testing.T) {
 				}
 				write(t, p.path("boot-pending.json"), []byte(content))
 				offered := 0
-				code, err := launcher(&offered).Run([]string{"--root", "-Root", p.root})
+				code, err := untilSettled(t, p, &offered)
 				if code != 0 || err != nil || offered != 0 {
 					t.Fatal(code, err, offered)
 				}

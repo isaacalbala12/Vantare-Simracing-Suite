@@ -24,23 +24,31 @@ type Installed struct {
 	Engine                             uint32
 }
 
+// Start es lo que el instalador dice que se arranque.
+type Start struct {
+	// Action: "start" (la sesión de Generation), "open" (ya hay una: pedirle el
+	// Hub) o "repair".
+	Action, Generation, Reason string
+	// Trial: la versión aún no ha abierto nunca.
+	Trial bool
+}
+
 // InstallEngine es la frontera con el instalador en Rust (native/installer), que
-// conserva la validación, el inventario, la vuelta atrás y el registro de Windows.
-// La implementa Motor.
+// conserva la validación, el inventario, qué versión arranca y el registro de
+// Windows. La implementa Motor.
 type InstallEngine interface {
 	// OpenRoot: engine::write_fs::open_root(root, false).
 	OpenRoot(root string) (string, error)
 	// Active: engine::Installation::read.
 	Active(root string) (Installed, error)
-	// RecoverLauncher: operations::recover_launcher.
-	RecoverLauncher(root string) error
-	// DiscardStaleBootMarker: operations::discard_stale_boot_marker.
-	DiscardStaleBootMarker(root string) (bool, error)
-	// Confirm: operations::confirm.
-	Confirm(root string) error
-	// Rollback: operations::rollback (rejectVersion) o rollback_retryable;
-	// restored es falso cuando hay que reparar.
-	Rollback(root string, rejectVersion bool) (restored bool, err error)
+	// Boot: boot::boot. Si falla, no ha cambiado nada.
+	Boot(root string) (Start, error)
+	// Started: boot::started, se ha lanzado la sesión de generation.
+	Started(root, generation string) error
+	// Opened: boot::opened, esa sesión ha publicado su testigo.
+	Opened(root, generation string) error
+	// Closed: boot::closed, el usuario la cerró con el Hub ya abierto.
+	Closed(root, generation string) error
 	// SyncRegistration: shell::sync_running_with_context.
 	SyncRegistration(root string) error
 	// AdoptRecordings: operations::adopt_recordings(Duplicates::Keep); devuelve

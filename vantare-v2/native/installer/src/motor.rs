@@ -5,7 +5,9 @@
 //! Exit code 0: the JSON result is on stdout. 2: another operation holds the
 //! installation. 1: any other failure; the last line of stderr says which.
 use crate::engine::{
-    self, Installation, operations, package, shell, validation,
+    self, Installation,
+    boot::{self, Boot},
+    operations, package, shell, validation,
     write_fs::{self as disk, Result, WriteError, ensure},
 };
 use serde_json::{Value, json};
@@ -79,16 +81,9 @@ impl Arguments {
 
 fn names(order: &str) -> Option<&'static [&'static str]> {
     Some(match order {
-        "open-root"
-        | "active"
-        | "recover-launcher"
-        | "discard-stale-boot-marker"
-        | "confirm"
-        | "sync-registration"
-        | "autostart" => &["-Root"],
-        "rollback" => &["-Root", "-Reject"],
+        "open-root" | "active" | "boot" | "sync-registration" | "autostart" => &["-Root"],
         "set-autostart" => &["-Root", "-Enabled"],
-        "adopt-recordings" => &["-Root", "-Generation"],
+        "started" | "opened" | "closed" | "adopt-recordings" => &["-Root", "-Generation"],
         "log-once" => &["-Root", "-Note"],
         "expand" => &["-Root", "-Archive", "-Sha256", "-Destination", "-Channel"],
         "remove-owned-tree" => &["-Root", "-Path"],
@@ -109,40 +104,15 @@ fn run(mut values: impl Iterator<Item = OsString>) -> Result<Value> {
     match order.as_str() {
         "open-root" => Ok(json!({"root": open(&requested)?})),
         "active" => active(&open(&requested)?),
-        "recover-launcher" => {
-            let root = open(&requested)?;
-            let view = Installation::read(&root)?;
-            let state = view
-                .state
-                .as_ref()
-                .ok_or_else(|| WriteError::new(1, "Falta instalación activa"))?;
-            operations::recover_launcher(&root, state)?;
-            Ok(json!({}))
-        }
-        "discard-stale-boot-marker" => {
-            let root = open(&requested)?;
-            if root.join("boot-pending.json").try_exists()? {
-                free(&root, ".operation.lock")?;
+        "boot" => Ok(answer(boot::boot(&requested)?)),
+        "started" | "opened" | "closed" => {
+            let generation = args.matching("-Generation", |value| validation::hex(value, 32))?;
+            match order.as_str() {
+                "started" => boot::started(&requested, generation)?,
+                "closed" => boot::closed(&requested, generation)?,
+                _ => boot::opened(&requested, generation)?,
             }
-            Ok(json!({"discarded": operations::discard_stale_boot_marker(&root)?}))
-        }
-        "confirm" => {
-            let root = open(&requested)?;
-            free(&root, ".operation.lock")?;
-            operations::confirm(&root)?;
             Ok(json!({}))
-        }
-        "rollback" => {
-            let reject = args.flag("-Reject")?;
-            let root = open(&requested)?;
-            free(&root, "beta-session.lock")?;
-            free(&root, ".operation.lock")?;
-            let recovery = if reject {
-                operations::rollback(&root)?
-            } else {
-                operations::rollback_retryable(&root)?
-            };
-            Ok(json!({"restored": recovery == operations::BootRecovery::Restored}))
         }
         "sync-registration" => {
             let root = open(&requested)?;
@@ -184,6 +154,16 @@ fn run(mut values: impl Iterator<Item = OsString>) -> Result<Value> {
         }
         "update" => update(&args, &requested),
         _ => Err(WriteError::new(1, "Orden desconocida")),
+    }
+}
+
+fn answer(boot: Boot) -> Value {
+    match boot {
+        Boot::Start { generation, trial } => {
+            json!({"action":"start","generation":generation,"trial":trial})
+        }
+        Boot::Open => json!({"action":"open"}),
+        Boot::Repair(reason) => json!({"action":"repair","reason":reason}),
     }
 }
 

@@ -5,6 +5,8 @@
 //! Uninstall-Beta retire as their consumers migrate in steps 4–6, with product
 //! PowerShell removed in step 7. No global five-to-one claim before that cut.
 #[cfg(all(windows, feature = "write-engine"))]
+pub mod boot;
+#[cfg(all(windows, feature = "write-engine"))]
 pub mod context;
 #[cfg(all(windows, feature = "write-engine"))]
 mod host;
@@ -16,8 +18,6 @@ pub mod operations;
 #[cfg(all(windows, feature = "write-engine"))]
 pub mod package;
 pub mod product;
-#[cfg(all(windows, feature = "write-engine"))]
-mod shadow;
 #[cfg(all(windows, feature = "write-engine"))]
 pub mod shell;
 #[cfg(all(windows, feature = "write-engine"))]

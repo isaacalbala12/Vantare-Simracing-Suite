@@ -7955,7 +7955,7 @@ fn assert_copies_identical(root: &Path, names: &[&str]) {
             .collect::<Vec<_>>(),
         names
     );
-    engine::store::settle(root, &ledger(root)).expect("settle");
+    engine::store::settle(root, &ledger(root), &mut |_| Ok(())).expect("settle");
     assert_eq!(read(), before, "same bytes as today");
 }
 
@@ -7997,7 +7997,12 @@ fn install_json_follows_the_orders_and_writes_the_same_copies() {
     assert_eq!(confirmed.floor, Some(engine::ledger::Version([1, 0, 2])));
     assert_eq!(confirmed.status(&failed), Some(Status::Failed));
     assert_copies_identical(&fixture.root, &["state.json"]);
+    let signals = ["hub-ready", "session-ready"].map(|name| fixture.root.join(name));
+    for signal in &signals {
+        fs::write(signal, "token").expect("signal");
+    }
     operations::uninstall(&fixture.root, "beta", &mut control, |_| Ok(())).expect("uninstall");
+    assert!(signals.iter().all(|signal| !signal.exists()));
     let gone = ledger(&fixture.root);
     assert_eq!(gone.active, None);
     assert_eq!(gone.floor, confirmed.floor);
@@ -8034,4 +8039,310 @@ fn an_install_json_of_a_newer_program_is_never_overwritten() {
         fs::read(fixture.root.join("install.invalid.json")).expect("copy"),
         b"{\"schema\":1,"
     );
+}
+
+use engine::boot::{self, Boot};
+use engine::ledger::{ATTEMPTS, Doc, Event, Status, step};
+
+/// 1.0.0 confirmada y la 1.0.1 a prueba, como la deja el feed. Los ids.
+fn on_trial(fixture: &Fixture) -> (String, String) {
+    fixture
+        .install(&fixture.package("1.0.0"), Mode::Auto, false, false)
+        .expect("install");
+    let first = state_active(&fixture.root);
+    fixture.feed(&fixture.package("1.0.1")).expect("update");
+    (first, state_active(&fixture.root))
+}
+fn spend_attempts(root: &Path, id: &str) {
+    for _ in 0..ATTEMPTS {
+        boot::started(root, id).expect("started");
+    }
+}
+fn launcher_of(root: &Path, id: &str) -> bool {
+    let own = root.join("generations").join(id).join("bin/vantare.exe");
+    fs::read(root.join("Vantare.exe")).expect("root") == fs::read(own).expect("own")
+}
+
+#[test]
+fn boot_starts_counts_and_confirms_with_the_token_of_that_generation() {
+    let fixture = Fixture::new();
+    let (first, next) = on_trial(&fixture);
+    let start = boot::boot(&fixture.root).expect("boot");
+    assert_eq!(
+        start,
+        Boot::Start {
+            generation: next.clone(),
+            trial: true
+        }
+    );
+    // El testigo: media generación y media del arranque, 32 cifras.
+    let token = |id: &str| format!("{}0000000000000000", &id[..16]);
+    assert!(
+        launcher_of(&fixture.root, &first),
+        "the confirmed launcher supervises"
+    );
+    boot::started(&fixture.root, &next).expect("started");
+    assert_eq!(ledger(&fixture.root).generations[&next].attempts, 1);
+    // Con la sesión viva se pide el Hub y no cambia nada.
+    let session = busy(&fixture.root.join("beta-session.lock"));
+    let before = ledger(&fixture.root);
+    assert_eq!(boot::boot(&fixture.root).expect("alive"), Boot::Open);
+    assert_eq!(ledger(&fixture.root), before);
+    // Un testigo de otra generación no confirma; el suyo sí.
+    fs::write(fixture.root.join("session-ready"), token(&first)).unwrap();
+    assert_eq!(boot::boot(&fixture.root).expect("old token"), Boot::Open);
+    assert_eq!(ledger(&fixture.root), before);
+    fs::write(fixture.root.join("session-ready"), token(&next)).unwrap();
+    assert_eq!(boot::boot(&fixture.root).expect("its token"), Boot::Open);
+    drop(session);
+    let confirmed = ledger(&fixture.root);
+    assert_eq!(confirmed.status(&next), Some(Status::Confirmed));
+    assert!(launcher_of(&fixture.root, &next));
+    assert!(!fixture.root.join("boot-pending.json").exists());
+    assert_eq!(confirmed.copies.before, None);
+}
+
+#[test]
+fn three_starts_without_opening_go_back_and_a_busy_reserve_decides_nothing() {
+    let fixture = Fixture::new();
+    let (first, next) = on_trial(&fixture);
+    spend_attempts(&fixture.root, &next);
+    let manifest = fixture
+        .root
+        .join("generations")
+        .join(&first)
+        .join("manifest.json");
+    let before = ledger(&fixture.root);
+    let held = busy(&manifest);
+    let error = boot::boot(&fixture.root).expect_err("busy reserve");
+    drop(held);
+    assert_eq!(error.code, 2, "{error}");
+    assert_eq!(ledger(&fixture.root), before);
+    let start = boot::boot(&fixture.root).expect("rollback");
+    assert!(matches!(start, Boot::Start { generation, trial: false, .. } if generation == first));
+    assert_eq!(state_active(&fixture.root), first);
+    assert_eq!(ledger(&fixture.root).status(&next), Some(Status::Failed));
+    let status = disk::read_json(&fixture.root.join("update-status.json"), None).unwrap();
+    assert_eq!(status["state"], "rollback");
+    assert_eq!(status["rejectedVersion"], "1.0.1");
+}
+
+/// El documento sin lo que solo dice si Asentar terminó.
+fn decided(mut doc: Doc) -> Doc {
+    doc.copies.before = None;
+    doc
+}
+fn copies_of(root: &Path) -> Vec<Option<Vec<u8>>> {
+    ["state.json", "boot-pending.json", "retained-data.json"]
+        .iter()
+        .map(|name| fs::read(root.join(name)).ok())
+        .collect()
+}
+/// Un corte tras cada escritura de Asentar, en cada suceso: la orden siguiente
+/// no toma nuestra copia anterior por la de otro y termina el trabajo.
+#[test]
+fn a_cut_between_any_two_writes_keeps_the_decision_and_settle_finishes_it() {
+    let points = [
+        "",
+        "state.json",
+        "boot-pending.json",
+        "retained-data.json",
+        "launcher",
+    ];
+    let mut cuts = 0;
+    for event in ["activate", "opened", "failed", "uninstall"] {
+        for point in points {
+            let fixture = Fixture::new();
+            let root = fixture.root.clone();
+            let (_, next) = on_trial(&fixture);
+            let trial = ledger(&root);
+            let wanted = match event {
+                // Desde la confirmada hasta la prueba.
+                "activate" => {
+                    let back = step(
+                        Some(&{
+                            let mut spent = trial.clone();
+                            spent.generations.get_mut(&next).unwrap().attempts = ATTEMPTS;
+                            spent
+                        }),
+                        &Event::Boot {
+                            session_alive: false,
+                            ready: false,
+                            reserve_usable: true,
+                        },
+                    )
+                    .unwrap();
+                    let confirmed = engine::store::commit(&root, back).expect("base");
+                    engine::store::settle(&root, &confirmed, &mut |_| Ok(())).expect("base");
+                    let mut again = trial.clone();
+                    let entry = again.generations.remove(&next).unwrap();
+                    again.generations = ledger(&root).generations;
+                    again.generations.remove(&next);
+                    again.generations.insert("e".repeat(32), entry);
+                    copy_tree(
+                        &root.join("generations").join(&next),
+                        &root.join("generations").join("e".repeat(32)),
+                    );
+                    again.active = Some("e".repeat(32));
+                    again.data = Some(engine::ledger::data_of(&"e".repeat(32)));
+                    again
+                }
+                "opened" => step(Some(&trial), &Event::Opened { id: next.clone() }).unwrap(),
+                "failed" => {
+                    let mut spent = trial.clone();
+                    spent.generations.get_mut(&next).unwrap().attempts = ATTEMPTS;
+                    step(
+                        Some(&spent),
+                        &Event::Boot {
+                            session_alive: false,
+                            ready: false,
+                            reserve_usable: true,
+                        },
+                    )
+                    .unwrap()
+                }
+                _ => step(Some(&trial), &Event::Uninstall).unwrap(),
+            };
+            let committed = engine::store::commit(&root, wanted).expect(event);
+            let mut reached = point.is_empty();
+            let cut = engine::store::settle(&root, &committed, &mut |at| {
+                if at == point {
+                    reached = true;
+                    return Err(engine::WriteError::new(1, "cut"));
+                }
+                Ok(())
+            });
+            if point.is_empty() {
+                // Cortado antes de la primera escritura: solo está el documento.
+                fs::write(
+                    root.join("install.json"),
+                    serde_json::to_vec(&committed).unwrap(),
+                )
+                .unwrap();
+            } else if !reached {
+                cut.expect("this event does not write that file");
+                continue;
+            }
+            cuts += 1;
+            let read = engine::store::current(&root).expect(event).expect(event);
+            assert_eq!(
+                decided(read.clone()),
+                decided(committed.clone()),
+                "{event} {point}"
+            );
+            let done = engine::store::settle(&root, &read, &mut |_| Ok(())).expect(event);
+            assert_eq!(done.copies.before, None);
+            let finished = copies_of(&root);
+            assert_eq!(
+                engine::store::current(&root).unwrap().unwrap(),
+                done,
+                "{event} {point}"
+            );
+            engine::store::settle(&root, &done, &mut |_| Ok(())).expect("repeatable");
+            assert_eq!(copies_of(&root), finished, "{event} {point}");
+        }
+    }
+    assert!(cuts >= 12, "{cuts}");
+}
+
+/// El lanzador Rust publicado, en medio: `VANTARE_PUBLISHED_ENGINE` es un
+/// binario compilado del motor de `origin/nightly` (orden y raíz). Sin él, la
+/// prueba no comprueba nada y lo dice.
+#[test]
+fn the_document_follows_a_published_launcher() {
+    let Some(published) = std::env::var_os("VANTARE_PUBLISHED_ENGINE") else {
+        eprintln!("omitido: falta VANTARE_PUBLISHED_ENGINE");
+        return;
+    };
+    let run = |order: &str, root: &Path| {
+        let status = Command::new(&published)
+            .arg(order)
+            .arg(root)
+            .creation_flags(0x0800_0000)
+            .status()
+            .expect("published engine");
+        assert!(status.success(), "{order}");
+    };
+    let follow = |root: &Path| {
+        engine::store::current(root)
+            .expect("absorb")
+            .expect("installed")
+    };
+
+    // Confirma la que puso a prueba el motor nuevo.
+    let fixture = Fixture::new();
+    let (first, next) = on_trial(&fixture);
+    run("confirm", &fixture.root);
+    let doc = follow(&fixture.root);
+    assert_eq!(doc.status(&next), Some(Status::Confirmed));
+    assert_eq!(doc.fallback.as_ref(), Some(&first));
+    assert_eq!(doc.floor, Some(engine::ledger::Version([1, 0, 1])));
+    assert!(matches!(
+        boot::boot(&fixture.root).expect("boot"),
+        Boot::Start { trial: false, .. }
+    ));
+    // Y desinstala.
+    run("uninstall", &fixture.root);
+    let doc = follow(&fixture.root);
+    assert_eq!(doc.active, None);
+    assert_eq!(doc.data, Some(engine::ledger::data_of(&next)));
+
+    // Vuelve atrás: la que falló no revive.
+    let fixture = Fixture::new();
+    let (first, next) = on_trial(&fixture);
+    run("rollback", &fixture.root);
+    let doc = follow(&fixture.root);
+    assert_eq!(doc.active.as_ref(), Some(&first));
+    assert_eq!(doc.status(&next), Some(Status::Failed));
+    assert_eq!(doc.fallback, None);
+    let start = boot::boot(&fixture.root).expect("boot");
+    assert!(matches!(start, Boot::Start { generation, trial: false } if generation == first));
+    assert_eq!(follow(&fixture.root).status(&next), Some(Status::Failed));
+
+    // Entre el documento y sus copias: un corte, y el publicado actúa.
+    let fixture = Fixture::new();
+    let (_, next) = on_trial(&fixture);
+    let trial = ledger(&fixture.root);
+    let opened = step(Some(&trial), &Event::Opened { id: next.clone() }).expect("opened");
+    engine::store::commit(&fixture.root, opened).expect("cut before the copies");
+    run("confirm", &fixture.root);
+    assert_eq!(follow(&fixture.root).status(&next), Some(Status::Confirmed));
+}
+
+// Segunda revisión independiente (#3049).
+
+/// Otro programa lee el archivo compartiendo solo la lectura (un antivirus, una
+/// copia de seguridad).
+fn being_read(path: &Path, share: u32) -> fs::File {
+    fs::OpenOptions::new()
+        .read(true)
+        .share_mode(share)
+        .open(path)
+        .expect("reader")
+}
+#[test]
+fn revision4_un_documento_que_otro_lee_es_ocupado_y_no_un_fallo() {
+    // 1: comparte lectura. 7: comparte todo, como leen Go y el Hub.
+    let mut wrong = Vec::new();
+    for share in [1, 7] {
+        let fixture = Fixture::new();
+        pending_pair(&fixture);
+        let held = being_read(&fixture.root.join("update-status.json"), share);
+        if let Err(error) = operations::confirm(&fixture.root)
+            && error.code != 2
+        {
+            wrong.push(format!("confirmar, share {share}: {} {error}", error.code));
+        }
+        drop(held);
+        let fixture = Fixture::new();
+        pending_pair(&fixture);
+        let held = being_read(&fixture.root.join("state.json"), share);
+        if let Err(error) = operations::rollback(&fixture.root)
+            && error.code != 2
+        {
+            wrong.push(format!("volver, share {share}: {} {error}", error.code));
+        }
+        drop(held);
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }

@@ -9,9 +9,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -69,11 +71,42 @@ type generationRef struct {
 }
 
 // candidates son las generaciones cuyo motor se puede usar, la preferida
-// primero: con un arranque por confirmar la anterior, ya probada; si no, la
-// activa. La otra queda de reserva (una versión Rust no trae motor).
+// primero: la del lanzador según install.json, que ya está confirmada, y las de
+// state.json. Una versión Rust no trae motor.
 func candidates(root string) ([]generationRef, error) {
+	var refs []generationRef
+	add := func(ref generationRef) {
+		if !slices.Contains(refs, ref) {
+			refs = append(refs, ref)
+		}
+	}
+	var document struct {
+		Launcher, Active, Fallback string
+		Generations                map[string]struct {
+			ManifestSHA256 string `json:"manifestSha256"`
+		}
+	}
+	// Sin documento, o si no se entiende, quedan las de state.json.
+	if raw, err := ReadLimited(filepath.Join(root, "install.json"), documentLimit); err == nil && json.Unmarshal(raw, &document) == nil {
+		for _, id := range []string{document.Launcher, document.Active, document.Fallback} {
+			if entry, known := document.Generations[id]; known {
+				add(generationRef{id, entry.ManifestSHA256})
+			}
+		}
+	}
+	// Las demás, al final: tras volver a una versión sin motor, el de la que
+	// falló sigue sirviendo.
+	others := func() []generationRef {
+		for _, id := range slices.Sorted(maps.Keys(document.Generations)) {
+			add(generationRef{id, document.Generations[id].ManifestSHA256})
+		}
+		return refs
+	}
 	raw, err := ReadLimited(filepath.Join(root, "state.json"), documentLimit)
 	if err != nil {
+		if others(); len(refs) > 0 {
+			return refs, nil
+		}
 		return nil, err
 	}
 	var state struct {
@@ -83,20 +116,13 @@ func candidates(root string) ([]generationRef, error) {
 	if err := json.Unmarshal(bytes.TrimPrefix(raw, []byte("\xEF\xBB\xBF")), &state); err != nil {
 		return nil, err
 	}
-	refs := []generationRef{state.Active}
+	add(state.Active)
 	// Una referencia anterior ilegible no impide usar la activa (igual que Rust).
 	var previous *generationRef
 	if json.Unmarshal(state.Previous, &previous) == nil && previous != nil {
-		refs = append(refs, *previous)
+		add(*previous)
 	}
-	booting, err := pathExists(filepath.Join(root, "boot-pending.json"))
-	if err != nil {
-		return nil, err
-	}
-	if booting && len(refs) == 2 {
-		refs[0], refs[1] = refs[1], refs[0]
-	}
-	return refs, nil
+	return others(), nil
 }
 
 // checkedMotor abre el motor de una generación y comprueba que es el que declara
@@ -268,22 +294,22 @@ func (m Motor) Active(root string) (Installed, error) {
 	return answer, err
 }
 
-func (m Motor) RecoverLauncher(root string) error {
-	return m.call(root, shortLimit, nil, "recover-launcher")
+func (m Motor) Boot(root string) (Start, error) {
+	var answer Start
+	err := m.call(root, bootLimit, &answer, "boot")
+	return answer, err
 }
 
-func (m Motor) DiscardStaleBootMarker(root string) (bool, error) {
-	var answer struct{ Discarded bool }
-	err := m.call(root, bootLimit, &answer, "discard-stale-boot-marker")
-	return answer.Discarded, err
+func (m Motor) Started(root, generation string) error {
+	return m.call(root, shortLimit, nil, "started", "-Generation", generation)
 }
 
-func (m Motor) Confirm(root string) error { return m.call(root, bootLimit, nil, "confirm") }
+func (m Motor) Opened(root, generation string) error {
+	return m.call(root, bootLimit, nil, "opened", "-Generation", generation)
+}
 
-func (m Motor) Rollback(root string, rejectVersion bool) (bool, error) {
-	var answer struct{ Restored bool }
-	err := m.call(root, bootLimit, &answer, "rollback", "-Reject", strconv.FormatBool(rejectVersion))
-	return answer.Restored, err
+func (m Motor) Closed(root, generation string) error {
+	return m.call(root, shortLimit, nil, "closed", "-Generation", generation)
 }
 
 func (m Motor) SyncRegistration(root string) error {

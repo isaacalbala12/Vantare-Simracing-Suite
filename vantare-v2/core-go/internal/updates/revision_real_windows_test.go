@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 )
 
 // Revisión independiente (#3049): cada prueba dice lo que debería pasar y falla
@@ -90,7 +89,6 @@ func TestRevisionACutSetupDoesNotKillTheWorkingVersion(t *testing.T) {
 	}))
 	offered := 0
 	installer := launcher(&offered)
-	installer.confirmWait, installer.stopWait = 20*time.Second, 100*time.Millisecond
 	code, err := installer.Run([]string{"--root", "-Root", p.root})
 	if offered != 0 || code != 0 {
 		t.Fatalf("la versión que abría ya no se queda abierta: código %d, reparar=%d, %v", code, offered, err)
@@ -101,8 +99,8 @@ func TestRevisionACutSetupDoesNotKillTheWorkingVersion(t *testing.T) {
 // plazo mientras recoge grabaciones, con el marcador ya retirado.
 type lateConfirm struct{ Motor }
 
-func (l lateConfirm) Confirm(root string) error {
-	if err := l.Motor.Confirm(root); err != nil {
+func (l lateConfirm) Opened(root, generation string) error {
+	if err := l.Motor.Opened(root, generation); err != nil {
 		return err
 	}
 	return errors.New("El motor no terminó confirm en 5m0s y se ha cortado")
@@ -118,7 +116,6 @@ func TestRevisionAConfirmedVersionIsNotKilledWhenTheAnswerIsLost(t *testing.T) {
 	offered := 0
 	installer := launcher(&offered)
 	installer.Engine = lateConfirm{}
-	installer.confirmWait, installer.stopWait = 20*time.Second, 100*time.Millisecond
 	code, err := installer.Run([]string{"--root", "-Root", p.root})
 	if offered != 0 || code != 0 {
 		t.Fatalf("mata una versión ya confirmada: código %d, reparar=%d, %v", code, offered, err)

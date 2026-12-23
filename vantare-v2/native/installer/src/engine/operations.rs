@@ -625,15 +625,14 @@ pub fn install(
                 .and_then(|version| validation::version(version).ok());
             // Sin saber la instalada, la anterior solo es un mínimo si no es
             // la que falló: aquella era más nueva.
-            let floor = match installed {
-                Some(installed) => Some(installed),
-                None => {
-                    (control.warning)("No se sabe qué versión está instalada");
-                    view.previous_manifest
-                        .as_ref()
-                        .map(|previous| previous.version_parts)
-                        .filter(|_| !previous_failed(&root, &view).unwrap_or(true))
-                }
+            let floor = if let Some(installed) = installed {
+                Some(installed)
+            } else {
+                (control.warning)("No se sabe qué versión está instalada");
+                view.previous_manifest
+                    .as_ref()
+                    .map(|previous| previous.version_parts)
+                    .filter(|_| !previous_failed(&root, &view).unwrap_or(true))
             };
             if (mode == Mode::Repair
                 && installed.is_some_and(|installed| incoming.version_parts != installed))

@@ -159,6 +159,14 @@ impl Bucle {
             })
         }
     }
+    /// Reloj de prueba.
+    #[cfg(test)]
+    pub(super) fn poner_reloj(
+        &mut self,
+        reloj: unsafe extern "system" fn(u32, *const HANDLE, u32) -> u32,
+    ) {
+        self.reloj = Some(reloj);
+    }
     /// Estado nativo observado; None indica que se usa la alternativa DWM.
     pub fn estado_reloj(&self) -> Option<u32> {
         self.estado_reloj.get()

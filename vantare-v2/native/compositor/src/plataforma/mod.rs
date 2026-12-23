@@ -13,6 +13,8 @@ mod ordenar;
 pub use ordenar::MotivoOrden;
 mod pintar;
 mod recuperar;
+#[cfg(test)]
+mod revision;
 pub use bucle::{Avisador, Bucle, Suceso};
 pub use medicion::{Distribucion, Medicion};
 mod texto;

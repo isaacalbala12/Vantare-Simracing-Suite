@@ -315,6 +315,8 @@ struct Before {
 }
 impl Before {
     fn capture(root: &Path, view: &Installation) -> Result<Self> {
+        // Instalar borra `retained-data.json`: uno que no se entiende se queda.
+        disk::read_optional(&root.join("retained-data.json"), None)?;
         let mut files = BTreeMap::new();
         for &name in METADATA {
             let path = root.join(name);
@@ -540,7 +542,12 @@ pub fn install(
     // El lanzador tiene el primero mientras vive y la sesión el segundo: entre
     // aplicar y arrancar solo el primero dice que Vantare está en marcha.
     let running = |_| WriteError::new(2, "Cierra Vantare para continuar");
-    let _launcher = disk::lock(&root, ".bootstrap.lock").map_err(running)?;
+    // Sin instalación no hay lanzador, y un Setup rechazado no deja nada nuevo.
+    let _launcher = if root.join("state.json").try_exists()? {
+        Some(disk::lock(&root, ".bootstrap.lock").map_err(running)?)
+    } else {
+        None
+    };
     let _session = disk::lock(&root, "beta-session.lock").map_err(running)?;
     let _operation = disk::lock(&root, ".operation.lock")?;
     // Una versión activa dañada es justo lo que el Setup viene a arreglar.
@@ -823,6 +830,7 @@ pub fn status(root: &Path, state: &str, message: &str, version: &str) -> Result<
     let rejected = if matches!(state, "rollback" | "repair") {
         Some(version.to_owned())
     } else {
+        set_broken_status_aside(root)?;
         rejected_version(root)?
     };
     publish_status(root, state, message, version, rejected.as_deref())
@@ -831,6 +839,21 @@ fn rejected_version(root: &Path) -> Result<Option<String>> {
     Ok(read_bytes(&root.join("update-status.json"))?
         .and_then(|raw| serde_json::from_slice::<serde_json::Value>(&raw).ok())
         .and_then(|old| old["rejectedVersion"].as_str().map(str::to_owned)))
+}
+/// Un `update-status.json` que no se entiende no bloquea nada: antes de
+/// publicar encima queda su copia y el motivo.
+fn set_broken_status_aside(root: &Path) -> Result<()> {
+    let Some(raw) = read_bytes(&root.join("update-status.json"))? else {
+        return Ok(());
+    };
+    if serde_json::from_slice::<serde_json::Value>(&raw).is_err() {
+        disk::publish(&root.join("update-status.invalid.json"), &raw)?;
+        disk::log(
+            root,
+            "update-status.json no se entiende; copia en update-status.invalid.json",
+        );
+    }
+    Ok(())
 }
 fn publish_status(
     root: &Path,

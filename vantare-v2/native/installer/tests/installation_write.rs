@@ -494,7 +494,7 @@ fn failed_shell_finalization_restores_the_logical_state_and_data() {
 }
 
 #[test]
-fn rejected_pending_upgrade_preserves_the_previous_reference() {
+fn setup_over_a_pending_upgrade_preserves_the_previous_reference() {
     let fixture = Fixture::new();
     fixture
         .install(&fixture.package("1.0.0"), Mode::Auto, false, false)
@@ -506,44 +506,57 @@ fn rejected_pending_upgrade_preserves_the_previous_reference() {
     let before: serde_json::Value =
         serde_json::from_slice(&fs::read(&path).expect("state")).expect("JSON");
     assert!(before["previous"].is_object());
-    assert!(
-        fixture
-            .install(&fixture.package("1.0.2"), Mode::Auto, false, false)
-            .is_err()
-    );
+    fixture
+        .install(&fixture.package("1.0.2"), Mode::Auto, false, false)
+        .expect("setup over the pending one");
     let after: serde_json::Value =
         serde_json::from_slice(&fs::read(path).expect("state")).expect("JSON");
-    assert_eq!(after, before);
+    assert_eq!(after["previous"], before["previous"]);
 }
 
 #[test]
-fn corrupt_auxiliary_metadata_is_rejected_without_erasing_it() {
-    for name in [
-        "boot-pending.json",
-        "update-status.json",
-        "retained-data.json",
+fn corrupt_update_metadata_is_set_aside_and_setup_still_installs() {
+    for (name, kept) in [
+        ("boot-pending.json", "boot-pending.invalid.json"),
+        ("update-status.json", "update-status.invalid.json"),
     ] {
         let fixture = Fixture::new();
         fixture
             .install(&fixture.package("1.0.0"), Mode::Auto, false, false)
             .expect("install");
-        let state = fs::read(fixture.root.join("state.json")).expect("state");
-        let path = fixture.root.join(name);
-        fs::write(&path, b"{ corrupt metadata").expect("corrupt fixture");
-        assert!(
-            fixture
-                .install(&fixture.package("1.0.1"), Mode::Auto, false, false)
-                .is_err()
-        );
+        fs::write(fixture.root.join(name), b"{ corrupt metadata").expect("corrupt fixture");
+        fixture
+            .install(&fixture.package("1.0.1"), Mode::Auto, false, false)
+            .expect(name);
         assert_eq!(
-            fs::read(&path).expect("preserved metadata"),
+            fs::read(fixture.root.join(kept)).expect("preserved metadata"),
             b"{ corrupt metadata"
         );
-        assert_eq!(
-            fs::read(fixture.root.join("state.json")).expect("preserved state"),
-            state
-        );
     }
+}
+
+#[test]
+fn corrupt_retained_data_is_rejected_without_erasing_it() {
+    let fixture = Fixture::new();
+    fixture
+        .install(&fixture.package("1.0.0"), Mode::Auto, false, false)
+        .expect("install");
+    let state = fs::read(fixture.root.join("state.json")).expect("state");
+    let path = fixture.root.join("retained-data.json");
+    fs::write(&path, b"{ corrupt metadata").expect("corrupt fixture");
+    assert!(
+        fixture
+            .install(&fixture.package("1.0.1"), Mode::Auto, false, false)
+            .is_err()
+    );
+    assert_eq!(
+        fs::read(&path).expect("preserved metadata"),
+        b"{ corrupt metadata"
+    );
+    assert_eq!(
+        fs::read(fixture.root.join("state.json")).expect("preserved state"),
+        state
+    );
 }
 
 #[test]

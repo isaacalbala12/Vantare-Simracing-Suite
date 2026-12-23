@@ -126,7 +126,10 @@ try {
             $old=$expected.PSObject.Properties[$name]
             if($null -eq $old){throw "MATRIX_OUTCOME_CHANGED $name (logs: $caseRoot)"}
             # Rust refuses rollback without boot-pending; the retired script returned success as a no-op.
-            $expectedExit=if($operation -ceq 'Rollback' -and $case -in @('rc-options','pending')){1}else{$old.Value.exit}
+            # #3049: an equal or newer Setup always gets in over a pending boot (it was exit 4).
+            $expectedExit=if($operation -ceq 'Rollback' -and $case -in @('rc-options','pending')){1}
+                elseif($operation -in @('Install','Repair') -and $case -ceq 'boot'){0}
+                else{$old.Value.exit}
             if ($expectedExit -ne $row.exit -or $old.Value.existing_data_files -ne $row.existing_data_files) { throw "MATRIX_OUTCOME_CHANGED $name (logs: $caseRoot)" }
             if($operation -ceq 'Rollback' -and $case -in @('rc-options','pending')){
                 $beforeState=(Get-Content -LiteralPath (Join-Path $caseRoot 'before-state.json') -Raw|ConvertFrom-Json).sha256

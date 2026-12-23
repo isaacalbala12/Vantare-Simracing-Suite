@@ -71,3 +71,7 @@ required-features = ["write-engine"]
 [[test]]
 name = "installation_write"
 required-features = ["write-engine"]
+
+[[test]]
+name = "documents"
+required-features = ["write-engine"]

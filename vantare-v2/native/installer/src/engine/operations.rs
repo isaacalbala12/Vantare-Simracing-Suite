@@ -127,18 +127,19 @@ fn renew_launcher_from(root: &Path, source: &Path) -> Result<bool> {
         .write(true)
         .open(&temporary)?
         .sync_all()?;
-    let old = if root.join("Vantare.exe.old").try_exists()? {
-        root.join(format!("Vantare-{}.old", disk::id()?))
-    } else {
-        root.join("Vantare.exe.old")
-    };
-    if existed && windows::replace_backed_up(&temporary, &target, &old).is_ok() {
+    // Sin el lanzador en marcha basta un renombrado y el nombre nunca falta.
+    if existed && disk::replace(&temporary, &target).is_ok() {
         ensure(
             installation::hash_file(&target)? == expected,
             "Lanzador renovado alterado",
         )?;
         return Ok(false);
     }
+    let old = if root.join("Vantare.exe.old").try_exists()? {
+        root.join(format!("Vantare-{}.old", disk::id()?))
+    } else {
+        root.join("Vantare.exe.old")
+    };
     if existed {
         fs::rename(&target, &old)?;
     }

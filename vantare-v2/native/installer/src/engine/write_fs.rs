@@ -116,6 +116,7 @@ pub fn open_root(root: &Path, initialize: bool) -> Result<PathBuf> {
     Ok(root)
 }
 
+const DELETE: u32 = 0x0001_0000;
 fn exclusive(options: &mut fs::OpenOptions) {
     use std::os::windows::fs::OpenOptionsExt;
     options.share_mode(0);
@@ -175,7 +176,6 @@ pub fn open_exclusive(path: &Path) -> io::Result<fs::File> {
 pub fn open_recording(path: &Path, owned: bool) -> io::Result<fs::File> {
     use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
     const GENERIC_READ: u32 = 0x8000_0000;
-    const DELETE: u32 = 0x0001_0000;
     const OPEN_REPARSE_POINT: u32 = 0x0020_0000;
     let file = fs::OpenOptions::new()
         .read(true)
@@ -234,12 +234,37 @@ fn binary_guard_except(root: &Path, running: &[&Path]) -> Result<Vec<fs::File>> 
 pub fn id() -> Result<String> {
     super::windows::new_id()
 }
-pub fn replace(source: &Path, target: &Path) -> Result<()> {
-    super::windows::replace(source, target)
+/// El temporal de un documento: nadie más puede abrirlo hasta que se renombra
+/// sobre su destino con este mismo handle.
+pub(super) fn create_staged(path: &Path, bytes: &[u8]) -> io::Result<fs::File> {
+    use std::os::windows::fs::OpenOptionsExt;
+    const GENERIC_WRITE: u32 = 0x4000_0000;
+    let mut options = fs::OpenOptions::new();
+    options
+        .write(true)
+        .create_new(true)
+        .access_mode(GENERIC_WRITE | DELETE);
+    exclusive(&mut options);
+    let mut file = options.open(path)?;
+    file.write_all(bytes)?;
+    file.sync_all()?;
+    Ok(file)
 }
+/// Un archivo ya escrito, abierto para renombrarlo.
+fn open_to_move(path: &Path) -> io::Result<fs::File> {
+    use std::os::windows::fs::OpenOptionsExt;
+    fs::OpenOptions::new().access_mode(DELETE).open(path)
+}
+/// Un solo intento de sustituir `target`: en él queda el anterior o `source`.
+pub fn replace(source: &Path, target: &Path) -> Result<()> {
+    super::windows::swap(open_to_move(source)?, source, target, false)
+}
+/// Quien tenga abierto el destino un momento no hace fallar la operación; si no
+/// lo suelta, el temporal se retira.
 pub fn replace_temporary(source: &Path, target: &Path) -> Result<()> {
-    // Quien tenga abierto el destino un momento no hace fallar la operación.
-    let result = installation::insist(|_| true, || replace(source, target));
+    let result = installation::insist(|_| true, || open_to_move(source))
+        .map_err(WriteError::from)
+        .and_then(|file| super::windows::swap(file, source, target, true));
     if result.is_err() {
         let _ = remove_file(source);
     }
@@ -251,7 +276,9 @@ pub fn publish_json(target: &Path, value: &impl Serialize) -> Result<()> {
 /// Sustituye `target` de una vez: entero el anterior o entero el nuevo.
 pub fn publish(target: &Path, bytes: &[u8]) -> Result<()> {
     let temporary = target.with_extension(format!("{}.tmp", id()?));
-    let result = write_new(&temporary, bytes).and_then(|()| replace_temporary(&temporary, target));
+    let result = create_staged(&temporary, bytes)
+        .map_err(WriteError::from)
+        .and_then(|file| super::windows::swap(file, &temporary, target, true));
     if result.is_err() {
         let _ = remove_file(&temporary);
     }
@@ -263,9 +290,13 @@ pub fn commit_raw(
     checkpoint: &mut dyn FnMut(&str) -> Result<()>,
 ) -> Result<()> {
     let temporary = root.join(format!(".state-{}.tmp", id()?));
-    write_new(&temporary, bytes)?;
+    let file = create_staged(&temporary, bytes)?;
     checkpoint("before-commit")?;
-    replace_temporary(&temporary, &root.join("state.json"))?;
+    let target = root.join("state.json");
+    if let Err(error) = super::windows::swap(file, &temporary, &target, true) {
+        let _ = remove_file(&temporary);
+        return Err(error);
+    }
     checkpoint("after-commit")
 }
 pub fn remove_file(path: &Path) -> Result<()> {

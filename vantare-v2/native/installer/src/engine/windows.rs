@@ -8,10 +8,11 @@ use std::{
 };
 use windows::Win32::{
     Storage::FileSystem::{
-        CopyFileW, FILE_DISPOSITION_INFO, FILE_RENAME_INFO, FileDispositionInfo, FileRenameInfo,
-        GetDriveTypeW, GetFileVersionInfoSizeW, GetFileVersionInfoW, GetVolumeInformationW,
-        MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH, MoveFileExW, REPLACE_FILE_FLAGS,
-        ReplaceFileW, SetFileInformationByHandle, VS_FIXEDFILEINFO, VerQueryValueW,
+        CopyFileW, FILE_DISPOSITION_INFO, FILE_INFO_BY_HANDLE_CLASS, FILE_RENAME_INFO,
+        FileDispositionInfo, FileRenameInfo, FileRenameInfoEx, GetDriveTypeW,
+        GetFileVersionInfoSizeW, GetFileVersionInfoW, GetVolumeInformationW,
+        MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH, MoveFileExW, SetFileInformationByHandle,
+        VS_FIXEDFILEINFO, VerQueryValueW,
     },
     System::Com::CoCreateGuid,
 };
@@ -422,11 +423,78 @@ pub fn local_volume(drive: u8, require_ntfs: bool) -> Result<()> {
     }
     Ok(())
 }
-/// Un solo renombrado: en `target` está el archivo anterior o el nuevo, también
-/// si el proceso muere. `ReplaceFileW` lo hace en pasos y puede dejarlo sin nada.
-pub fn replace(source: &Path, target: &Path) -> Result<()> {
-    let source = wide(source.as_os_str())?;
-    let target = wide(target.as_os_str())?;
+/// `REPLACE_IF_EXISTS`, `POSIX_SEMANTICS` e `IGNORE_READONLY_ATTRIBUTE`.
+const OVER: u32 = 0x1 | 0x2 | 0x40;
+fn win32(error: &windows::core::Error, codes: &[u32]) -> bool {
+    codes
+        .iter()
+        .any(|code| error.code() == windows::core::HRESULT::from_win32(*code))
+}
+fn failed(code: u32) -> windows::core::Error {
+    windows::core::Error::from_hresult(windows::core::HRESULT::from_win32(code))
+}
+/// Lo que responde un Windows o un filtro que no tiene la semántica POSIX.
+fn unsupported(error: &windows::core::Error) -> bool {
+    win32(error, &[1, 50, 87])
+}
+/// Sustituye `target` por el archivo de `file`, abierto en `source` con
+/// `DELETE`, en un solo renombrado: en `target` está el anterior o el nuevo,
+/// también si el proceso muere, y con lectores que comparten el borrado.
+/// Con `patient`, un fallo se repite un momento.
+pub fn swap(file: std::fs::File, source: &Path, target: &Path, patient: bool) -> Result<()> {
+    swap_with(file, source, target, patient, |file, target| {
+        rename(file, target, FileRenameInfoEx, OVER)
+    })
+}
+fn swap_with(
+    file: std::fs::File,
+    source: &Path,
+    target: &Path,
+    patient: bool,
+    posix: impl Fn(&std::fs::File, &Path) -> windows::core::Result<()>,
+) -> Result<()> {
+    let renamed = super::installation::insist(
+        |cause: &windows::core::Error| patient && !unsupported(cause),
+        || {
+            posix(&file, target).or_else(|cause| {
+                // Sin la marca que ignora el solo lectura, se quita a mano.
+                if win32(&cause, &[87]) && clear_read_only(target) {
+                    posix(&file, target)
+                } else {
+                    Err(cause)
+                }
+            })
+        },
+    );
+    let renamed = match renamed {
+        Err(cause) if unsupported(&cause) => {
+            drop(file);
+            super::installation::insist(|_| patient, || move_over(source, target))
+        }
+        other => other,
+    };
+    // El temporal ya se creó en esa carpeta: hay permiso. Un 5, 32 o 33 aquí es
+    // que otro tiene el destino.
+    renamed.map_err(|cause| {
+        let code = if win32(&cause, &[5, 32, 33]) { 2 } else { 1 };
+        WriteError::new(code, cause.to_string())
+    })
+}
+#[allow(clippy::permissions_set_readonly_false)] // Solo Windows: es el atributo.
+fn clear_read_only(path: &Path) -> bool {
+    let Ok(metadata) = std::fs::metadata(path) else {
+        return false;
+    };
+    let mut permissions = metadata.permissions();
+    if !permissions.readonly() {
+        return false;
+    }
+    permissions.set_readonly(false);
+    std::fs::set_permissions(path, permissions).is_ok()
+}
+fn move_over(source: &Path, target: &Path) -> windows::core::Result<()> {
+    let source = wide(source.as_os_str()).map_err(|_| failed(123))?;
+    let target = wide(target.as_os_str()).map_err(|_| failed(123))?;
     unsafe {
         MoveFileExW(
             PCWSTR(source.as_ptr()),
@@ -434,37 +502,24 @@ pub fn replace(source: &Path, target: &Path) -> Result<()> {
             MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
         )
     }
-    .map_err(|cause| error(&cause))
 }
-pub fn replace_backed_up(source: &Path, target: &Path, backup: &Path) -> Result<()> {
-    let source = wide(source.as_os_str())?;
-    let target = wide(target.as_os_str())?;
-    let backup = wide(backup.as_os_str())?;
-    unsafe {
-        ReplaceFileW(
-            PCWSTR(target.as_ptr()),
-            PCWSTR(source.as_ptr()),
-            PCWSTR(backup.as_ptr()),
-            REPLACE_FILE_FLAGS(0),
-            None,
-            None,
-        )
-    }
-    .map_err(|cause| error(&cause))
-}
-/// Renames the file behind this handle inside its volume, whatever its path
-/// holds by then. It never replaces a file and never becomes a copy: across
-/// volumes it fails. The handle must have been opened with `DELETE` access.
-pub fn rename_open(file: &std::fs::File, target: &Path) -> std::io::Result<()> {
+/// `SetFileInformationByHandle` con un `FILE_RENAME_INFO`: la clase decide si
+/// `flags` son marcas o el booleano de sustituir.
+fn rename(
+    file: &std::fs::File,
+    target: &Path,
+    class: FILE_INFO_BY_HANDLE_CLASS,
+    flags: u32,
+) -> windows::core::Result<()> {
     use std::os::windows::io::AsRawHandle;
-    let name = wide(target.as_os_str()).map_err(std::io::Error::other)?;
+    let name = wide(target.as_os_str()).map_err(|_| failed(123))?;
     // The structure ends in its name: one zeroed buffer, aligned for the header.
     let size = std::mem::offset_of!(FILE_RENAME_INFO, FileName) + size_of_val(name.as_slice());
     let mut buffer = vec![0_u64; size.div_ceil(size_of::<u64>())];
     let info = buffer.as_mut_ptr().cast::<FILE_RENAME_INFO>();
-    let length = |bytes: usize| u32::try_from(bytes).map_err(std::io::Error::other);
+    let length = |bytes: usize| u32::try_from(bytes).map_err(|_| failed(123));
     unsafe {
-        (*info).Anonymous.ReplaceIfExists = false;
+        (*info).Anonymous.Flags = flags;
         (*info).FileNameLength = length(size_of_val(name.as_slice()) - size_of::<u16>())?;
         std::ptr::copy_nonoverlapping(
             name.as_ptr(),
@@ -473,12 +528,17 @@ pub fn rename_open(file: &std::fs::File, target: &Path) -> std::io::Result<()> {
         );
         SetFileInformationByHandle(
             HANDLE(file.as_raw_handle()),
-            FileRenameInfo,
+            class,
             info.cast(),
             length(size)?,
         )
     }
-    .map_err(Into::into)
+}
+/// Renames the file behind this handle inside its volume, whatever its path
+/// holds by then. It never replaces a file and never becomes a copy: across
+/// volumes it fails. The handle must have been opened with `DELETE` access.
+pub fn rename_open(file: &std::fs::File, target: &Path) -> std::io::Result<()> {
+    rename(file, target, FileRenameInfo, 0).map_err(Into::into)
 }
 /// Removes the file behind this handle, whatever its path holds by then. The
 /// handle must have been opened with `DELETE` access.
@@ -658,6 +718,29 @@ mod tests {
         assert!(!from.exists());
         assert_eq!(std::fs::read(&fresh).expect("renamed"), b"moved");
         assert_eq!(std::fs::read(&taken).expect("untouched"), b"kept");
+    }
+    #[test]
+    fn without_posix_semantics_the_replacement_falls_back_to_one_move() {
+        let parent = if std::env::var("CI").as_deref() == Ok("true") {
+            PathBuf::from(std::env::var_os("RUNNER_TEMP").expect("CI root"))
+        } else {
+            PathBuf::from("D:/VantareServer/qa/isa-1840")
+        };
+        let root = parent.join(format!(
+            "swap-{}",
+            super::super::write_fs::id().expect("ID")
+        ));
+        super::super::context::qa_path(&root).expect("QA guard");
+        let _cleanup = Cleanup(root.clone());
+        std::fs::create_dir_all(&root).expect("owned root");
+        let [source, target] = ["new.tmp", "document.json"].map(|name| root.join(name));
+        for code in [1, 50, 87] {
+            std::fs::write(&target, b"old").expect("target");
+            let file = super::super::write_fs::create_staged(&source, b"new").expect("temporary");
+            swap_with(file, &source, &target, true, |_, _| Err(failed(code))).expect("fallback");
+            assert_eq!(std::fs::read(&target).expect("replaced"), b"new", "{code}");
+            assert!(!source.exists(), "{code}");
+        }
     }
     #[test]
     fn existing_mta_remains_initialized_after_shell_apartment_is_dropped() {

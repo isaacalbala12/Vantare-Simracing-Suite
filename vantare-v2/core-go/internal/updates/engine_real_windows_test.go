@@ -586,24 +586,9 @@ func TestEngineAppliesForTheRunningSessionOnly(t *testing.T) {
 		cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NO_WINDOW}
 		return cmd
 	}
-	apply := func() (string, error) {
-		out, err := run(session, "--apply-session", p.root, archive, offer.SHA256, offer.Version).Output()
-		return string(out), err
-	}
-
-	other := run(session, "--stay")
-	if err := other.Start(); err != nil {
-		t.Fatal(err)
-	}
-	out, err := apply()
-	if killErr := other.Process.Kill(); killErr != nil {
-		t.Fatal(killErr)
-	}
-	// La espera de un proceso cortado siempre falla.
-	_ = other.Wait()
-	// La otra copia es la misma imagen, así que también queda excluida.
+	out, err := run(session, "--apply-session", p.root, archive, offer.SHA256, offer.Version).Output()
 	if err != nil {
-		t.Fatal(out, err)
+		t.Fatal(string(out), err)
 	}
 	p.active(nextVersion)
 

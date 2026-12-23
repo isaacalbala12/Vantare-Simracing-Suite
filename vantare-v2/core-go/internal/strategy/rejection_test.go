@@ -400,3 +400,14 @@ func TestTimestampsAcceptedLikeChrono(t *testing.T) {
 		}
 	}
 }
+
+// Rust usa floor: un límite enorme de vida de rueda no puede volverse negativo.
+func TestAdverseTyreLifeRoundsDown(t *testing.T) {
+	for lower, want := range map[float64]float64{12.9: 12, 1e19: 1e19} {
+		input := Input{Extra: map[string]any{"projection": map[string]any{"tyreDegradation": map[string]any{"presence": "valid", "lifeLapsRangeLower": F64(lower)}}}}
+		changed := envelope(&input, true)
+		if got := f64Or(get(changed.Extra, "projection", "tyreDegradation", "lifeLapsEstimate")); got != want {
+			t.Error(lower, got)
+		}
+	}
+}

@@ -167,6 +167,8 @@ func solveWithFallback(ctx context.Context, input *Input, fixed []FixedStop, hoo
 	if hook.after != nil {
 		hook.after()
 	}
+	// Distinto de Rust en Calculate: si además el respaldo se niega, allí sale el
+	// resultado sin plan; aquí se cancela igual que en el recálculo.
 	if cancelled(ctx.Done()) {
 		return SolverOutcome{}, notApplicable, errCancelled
 	}

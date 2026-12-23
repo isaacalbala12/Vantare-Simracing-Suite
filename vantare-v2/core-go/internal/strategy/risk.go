@@ -1,6 +1,9 @@
 package strategy
 
-import "strings"
+import (
+	"math"
+	"strings"
+)
 
 // Un único escenario adverso y coherente, con las mismas autoridades.
 
@@ -63,7 +66,7 @@ func envelope(input *Input, resources bool) Input {
 			tyre := p["tyreDegradation"]
 			if str(get(tyre, "presence")) == "valid" {
 				if lower, ok := asF64(get(tyre, "lifeLapsRangeLower")); ok && lower > 0 {
-					object(tyre)["lifeLapsEstimate"] = F64(float64(int64(lower)))
+					object(tyre)["lifeLapsEstimate"] = F64(math.Floor(lower))
 				}
 			}
 		}

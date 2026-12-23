@@ -319,6 +319,11 @@ func (v view) live() bool {
 func (o *Owner) advance(seen view, identity *SessionIdentity, enteredAt, now time.Time, tick time.Duration) (ipc.Policy, error) {
 	live, source, state, session := seen.live(), seen.source, seen.state, uint64(seen.session)
 	pausedSame := source == domain.SourceKindLive && state == domain.SourceStatePaused && o.hasGame && o.game == session
+	// Una entrada sellada antes de que la hora de Windows retrocediera cuenta
+	// como de ahora: no concede nada de más ni deja la carrera denegada.
+	if enteredAt.After(now) {
+		enteredAt = now
+	}
 	if live {
 		if o.hasGame && o.game != session {
 			o.authority.LeaveGame()

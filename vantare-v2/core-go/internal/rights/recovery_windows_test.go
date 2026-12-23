@@ -250,7 +250,7 @@ func TestBlockedAuthorityKeepsItsBytesAndInvalidSchemaIsQuarantinedAfterUnlock(t
 }
 
 func TestOnlineRecoveryReanchorsButDiskReplayAndExpiryStayDenied(t *testing.T) {
-	for _, drift := range []int64{1, 86_400} {
+	for _, drift := range []int64{301, 86_400} {
 		s := newSigner(t, "test")
 		old := s.credential(t, 100, nil)
 		fresh := s.credential(t, 120, []license.Capability{paid("vantare.plan.pro", 130)})
@@ -273,7 +273,11 @@ func TestOnlineRecoveryReanchorsButDiskReplayAndExpiryStayDenied(t *testing.T) {
 		if advance(t, o, photo(false), 130, 0).Catalog != ipc.CatalogAccessFree {
 			t.Fatal("expiry")
 		}
-		rejected(t, o.Install(fresh, wall(120), 0), services.ErrClock)
+		// Atrasar el reloj con el tiempo ya anclado no devuelve lo caducado.
+		must(t, o.Install(fresh, wall(120), 0))
+		if advance(t, o, photo(false), 120, 0).Catalog != ipc.CatalogAccessFree {
+			t.Fatal("expiry undone")
+		}
 	}
 }
 

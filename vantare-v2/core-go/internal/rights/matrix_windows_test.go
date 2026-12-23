@@ -269,9 +269,10 @@ func TestStateEventPolicyMatrix(t *testing.T) {
 						snapshot.State.SourceState = domain.SourceStateStale
 					}
 				case "rollback":
-					advance(t, o, snapshot, start+10, 10)
-					tick = 11
-					_, err = o.AdvanceObservedSession(snapshot, "", wall(start), wall(start), ticks(tick))
+					// Más que clockSkew frente a lo guardado, al arrancar.
+					advance(t, o, snapshot, start+1000, 1)
+					restart(start)
+					err = o.Install(initial, wall(start), 0)
 				case "online reanchor":
 					advance(t, o, snapshot, start+1000, 1)
 					at, tick = start+1, 2
@@ -334,7 +335,7 @@ func TestStateEventPolicyMatrix(t *testing.T) {
 			case "future tombstone", "future tombstone online":
 				state = ipc.AccessState{Kind: ipc.AccessStateClockBehind, UntilMs: millisAt(start + 1000)}
 			}
-			hasError := test.name == "rollback" || test.name == "invalidate" ||
+			hasError := test.name == "invalidate" ||
 				test.name == "tombstone equal" || test.name == "tombstone older"
 			if p.State != state || p.State.PermitsAccess() != test.overlays || p.Catalog != test.catalog ||
 				p.State.NeedsRecovery() != test.recovery || (p.Error != nil) != hasError {

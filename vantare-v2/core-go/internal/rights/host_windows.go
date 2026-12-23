@@ -228,9 +228,7 @@ func (h *Host) advance(tick time.Duration, force bool) error {
 		return nil
 	}
 	entered := seen.entry
-	// An entry ahead of the clock (the wall stepped back since the publication)
-	// counts as now: it grants nothing extra and leaves no denial behind.
-	if !inSession || entered.After(now) {
+	if !inSession {
 		entered = now
 	}
 	// The core has no simulator start mark, so it never confirms a saved grace.

@@ -90,6 +90,7 @@ func rSanitize(s *domain.State) {
 		rKeep(&c.GapClassLeader, gap)
 		rKeep(&c.GapClassAhead, gap)
 		nonneg(&c.LapDistanceM, &c.LapElapsedS)
+		finite(&c.TrackTimeS)
 		rKeep(&c.Pose, func(p domain.Pose) bool { return fin(p.XM) && fin(p.YM) && fin(p.YawRad) })
 		rKeep(&c.VelocityMps, func(v [2]float64) bool { return fin(v[0]) && fin(v[1]) })
 	}
@@ -151,7 +152,7 @@ func rRelative(s *domain.State) {
 		return
 	}
 	p := s.Cars[pi]
-	laps, dist, el := cur(p.Laps), cur(p.LapDistanceM), cur(p.LapElapsedS)
+	laps, dist, el := cur(p.Laps), cur(p.LapDistanceM), cur(p.TrackTimeS)
 	var period oF
 	for _, q := range []domain.Quality[float64]{p.BestLapS, p.LastLapS, p.EstimatedLapS} {
 		if period = filt(cur(q), func(v float64) bool { return fin(v) && v > 0 }); period != nil {
@@ -174,7 +175,7 @@ func rRelative(s *domain.State) {
 		}
 		if cur(c.RelativeS) == nil {
 			c.RelativeS = domain.Quality[float64]{}
-			r := cur(c.LapElapsedS)
+			r := cur(c.TrackTimeS)
 			if c.InPits != rel(true) && period != nil && r != nil && el != nil {
 				diff := *r - *el
 				if x := diff - float64(math.Round(diff/(*period))*(*period)); fin(x) {
@@ -1103,7 +1104,7 @@ func one(t *testing.T, seed int64, h *[9]int) {
 			if chance(noise / 3) {
 				continue
 			}
-			c := domain.Car{ID: domain.CarID(i + 1), Laps: rel(cs[i].lap), LapDistanceM: rel(cs[i].d), LapElapsedS: rel(cs[i].e), InPits: rel(cs[i].pit), Position: rel(uint32(i + 1))}
+			c := domain.Car{ID: domain.CarID(i + 1), Laps: rel(cs[i].lap), LapDistanceM: rel(cs[i].d), LapElapsedS: rel(cs[i].e), TrackTimeS: rel(cs[i].e), InPits: rel(cs[i].pit), Position: rel(uint32(i + 1))}
 			if i%3 != 2 || chance(0.5) {
 				c.Class = &domain.Class{ID: domain.ClassID(i % 2), Name: "x"}
 			}
@@ -1131,7 +1132,7 @@ func one(t *testing.T, seed int64, h *[9]int) {
 			gap(&c.GapAhead, r.Float64()*3)
 			gap(&c.GapClassLeader, float64(i)*1.1)
 			gap(&c.GapClassAhead, r.Float64())
-			for _, q := range []*domain.Quality[float64]{&c.LapDistanceM, &c.LapElapsedS, &c.BestLapS, &c.RelativeS, &c.EstimatedLapS, &c.LastLapS, &c.RelativeTrendSPerLap} {
+			for _, q := range []*domain.Quality[float64]{&c.LapDistanceM, &c.LapElapsedS, &c.TrackTimeS, &c.BestLapS, &c.RelativeS, &c.EstimatedLapS, &c.LastLapS, &c.RelativeTrendSPerLap} {
 				mess(q)
 			}
 			if chance(noise) {

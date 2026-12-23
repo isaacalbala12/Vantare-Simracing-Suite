@@ -66,12 +66,14 @@ type vehicle struct {
 	position, laps, lapsNext, lapsLeader, penalties                uint32
 	inPit                                                          bool
 	distance, progress, best, last, estimate, timeNext, timeLeader optional[float64]
-	sector                                                         uint8
-	lastSectors, bestSectors                                       [3]optional[float64]
-	currentSectors                                                 [2]optional[float64]
-	lapCounts, pitStopped, garage                                  optional[bool]
-	pose                                                           optional[domain.Pose]
-	velocity                                                       optional[[2]float64]
+	// progress es mTimeIntoLap (posición); lapStart, mLapStartET (reloj).
+	lapStart                      optional[float64]
+	sector                        uint8
+	lastSectors, bestSectors      [3]optional[float64]
+	currentSectors                [2]optional[float64]
+	lapCounts, pitStopped, garage optional[bool]
+	pose                          optional[domain.Pose]
+	velocity                      optional[[2]float64]
 }
 
 type inputs struct {
@@ -227,7 +229,7 @@ func (v *vehicle) read(b []byte) bool {
 		position: uint32(b[199]), laps: uint32(laps), penalties: uint32(penalties),
 		lapsNext: uint32(next), lapsLeader: uint32(leader), inPit: b[198] == 1,
 		distance: when(distance, distance >= 0), progress: when(progress, finite(progress)), sector: (b[102] + 2) % 3,
-		best: positive(best), last: positive(last), estimate: positive(estimate),
+		best: positive(best), last: positive(last), estimate: positive(estimate), lapStart: positive(f64(b, 256)),
 		timeNext: when(timeNext, timeNext >= 0), timeLeader: when(timeLeader, timeLeader >= 0),
 		pose: readPose(b, 264, 336), velocity: worldVelocity(b, 288, 336),
 		pitStopped: when(b[457] == 3, b[457] >= 1 && b[457] <= 4),

@@ -15,6 +15,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"vantare/core/internal/core/frenterust"
 )
 
 type args []string
@@ -152,7 +154,9 @@ func decode(line []byte) (any, error) {
 	return v, err
 }
 
-func compare(rust, goOutput io.Reader) (comparison, error) {
+// compare compara línea a línea. Con rules, comprueba antes los cambios
+// declarados frente a Rust y los deshace.
+func compare(rust, goOutput io.Reader, rules *frenterust.Summary) (comparison, error) {
 	r, g := bufio.NewReader(rust), bufio.NewReader(goOutput)
 	var result comparison
 	for {
@@ -168,6 +172,16 @@ func compare(rust, goOutput io.Reader) (comparison, error) {
 			break
 		}
 		result.photos++
+		if rules != nil && len(a) > 0 && len(b) > 0 {
+			ruled, err := rules.Check(a, bytes.TrimSuffix(b, []byte("\n")))
+			if err != nil {
+				return result, fmt.Errorf("foto %d: %w", result.photos, err)
+			}
+			if bytes.HasSuffix(b, []byte("\n")) {
+				ruled = append(slices.Clip(ruled), '\n')
+			}
+			b = ruled
+		}
 		if bytes.Equal(a, b) && json.Valid(a) {
 			continue
 		}
@@ -258,7 +272,11 @@ func run(argv []string, out, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "Go: %v\n", err)
 		return 2
 	}
-	result, err := compare(left.reader, right.reader)
+	var rules *frenterust.Summary
+	if computed {
+		rules = &frenterust.Summary{}
+	}
+	result, err := compare(left.reader, right.reader, rules)
 	if err != nil {
 		if left.abort != nil {
 			left.abort()
@@ -282,6 +300,9 @@ func run(argv []string, out, stderr io.Writer) int {
 	if result.differences != 0 {
 		first := result.first
 		fmt.Fprintf(out, "Foto %d, campo %s\nRust: %s\nGo: %s\n", first.photo, first.field, first.rust, first.goValue)
+	}
+	if rules != nil && rules.Photos != 0 {
+		fmt.Fprint(out, rules)
 	}
 	fmt.Fprintf(out, "%d diferencias en %d fotos\n", result.differences, result.photos)
 	if result.differences != 0 {

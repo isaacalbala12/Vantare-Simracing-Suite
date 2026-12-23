@@ -185,8 +185,8 @@ func TestDeltaReferencesUseOwnClassAndNativeValuesWin(t *testing.T) {
 
 func TestDeriveBoundaries(t *testing.T) {
 	s := domain.State{Player: &domain.Player{Car: 1}, Cars: []domain.Car{
-		{ID: 1, Laps: rel(uint32(1)), LapDistanceM: rel(10.0), LapElapsedS: rel(5.0), BestLapS: rel(100.0), LastLapS: rel(30.0)},
-		{ID: 2, Laps: rel(uint32(1)), LapDistanceM: rel(1000.0), LapElapsedS: rel(65.0)},
+		{ID: 1, Laps: rel(uint32(1)), LapDistanceM: rel(10.0), TrackTimeS: rel(5.0), BestLapS: rel(100.0), LastLapS: rel(30.0)},
+		{ID: 2, Laps: rel(uint32(1)), LapDistanceM: rel(1000.0), TrackTimeS: rel(65.0)},
 	}}
 	s.Session.TrackLengthM = rel(1000.0)
 	derive(&s)

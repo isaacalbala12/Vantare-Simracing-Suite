@@ -108,6 +108,7 @@ func (t *translator) observe(buffer []byte, build string, now time.Duration) (do
 		v := &f.vehicles[i]
 		details, restFresh := t.carDetails(v, now)
 		state.Cars[i] = t.observedCar(v, details, restFresh, stale, isRace, &sectors)
+		state.Cars[i].LapElapsedS = lapElapsed(f.clock, v.lapStart, stale)
 	}
 	var playerFlag optional[domain.FlagKindTag]
 	var playerFresh bool
@@ -273,11 +274,18 @@ func (t *translator) observedCar(v *vehicle, details carNumber, fresh, stale, is
 		LastLapS: quality(v.last, stale), BestLapS: quality(v.best, stale),
 		LastSectorsS: last, BestSectorsS: appendSectors(sectors, best, stale), CurrentSectorsS: appendSectors(sectors, current, stale),
 		EstimatedLapS: domain.FromEstimate(v.estimate.value, v.estimate.ok, stale),
-		LapDistanceM:  quality(v.distance, stale), LapElapsedS: quality(v.progress, stale), CurrentSector: domain.FromSource(v.sector, true, stale),
+		LapDistanceM:  quality(v.distance, stale), TrackTimeS: quality(v.progress, stale), CurrentSector: domain.FromSource(v.sector, true, stale),
 		GapLeader: gap(v.timeLeader, v.lapsLeader, isRace, stale), GapAhead: gap(v.timeNext, v.lapsNext, isRace, stale),
 		InPits: domain.FromSource(v.inPit, true, stale), Pose: quality(v.pose, stale), VelocityMps: quality(v.velocity, stale),
 		PendingPenalties: domain.FromSource(v.penalties, true, stale), PitStops: quality(details.pitStops, stale || !fresh),
 	}
+}
+
+// lapElapsed es el cronómetro de la vuelta en curso. Sin inicio de vuelta
+// (LMU deja 0) o con un inicio posterior al reloj, hueco.
+func lapElapsed(clock optional[time.Duration], start optional[float64], stale bool) domain.Quality[float64] {
+	elapsed := clock.value.Seconds() - start.value
+	return domain.FromSource(elapsed, clock.ok && start.ok && elapsed >= 0, stale)
 }
 
 func appendSectors(all *[]domain.Quality[float64], values []optional[float64], stale bool) []domain.Quality[float64] {

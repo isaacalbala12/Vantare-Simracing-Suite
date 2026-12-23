@@ -130,6 +130,7 @@ func sanitize(state *domain.State) {
 		finite(&car.RelativeS)
 		nonNegative(&car.LapDistanceM)
 		nonNegative(&car.LapElapsedS)
+		finite(&car.TrackTimeS)
 		keepIf(&car.Pose, func(p domain.Pose) bool { return isFinite(p.XM) && isFinite(p.YM) && isFinite(p.YawRad) })
 		keepIf(&car.VelocityMps, func(v [2]float64) bool { return isFinite(v[0]) && isFinite(v[1]) })
 	}

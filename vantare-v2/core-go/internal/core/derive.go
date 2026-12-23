@@ -49,7 +49,7 @@ func relative(state *domain.State) {
 		return
 	}
 	// Copias: el jugador es uno de los coches que se escriben abajo.
-	laps, distance, elapsed := player.Laps, player.LapDistanceM, player.LapElapsedS
+	laps, distance, elapsed := player.Laps, player.LapDistanceM, player.TrackTimeS
 	period, hasPeriod := 0.0, false
 	for _, q := range [...]domain.Quality[float64]{player.BestLapS, player.LastLapS, player.EstimatedLapS} {
 		if v, ok := q.Current(); ok && isFinite(v) && v > 0 {
@@ -71,7 +71,7 @@ func relative(state *domain.State) {
 			continue
 		}
 		mine, ok1 := elapsed.Current()
-		rival, ok2 := car.LapElapsedS.Current()
+		rival, ok2 := car.TrackTimeS.Current()
 		if !ok1 || !ok2 {
 			continue
 		}

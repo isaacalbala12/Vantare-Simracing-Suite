@@ -36,8 +36,8 @@ func TestRelativeWrapsAtTheLine(t *testing.T) {
 		s := domain.State{
 			Player: &domain.Player{Car: 1},
 			Cars: []domain.Car{
-				{ID: 1, Laps: rel(tc.pl), LapDistanceM: rel(tc.pd), LapElapsedS: rel(tc.pt), BestLapS: rel(100.0)},
-				{ID: 2, Laps: rel(tc.rl), LapDistanceM: rel(tc.rd), LapElapsedS: rel(tc.rt)},
+				{ID: 1, Laps: rel(tc.pl), LapDistanceM: rel(tc.pd), TrackTimeS: rel(tc.pt), BestLapS: rel(100.0)},
+				{ID: 2, Laps: rel(tc.rl), LapDistanceM: rel(tc.rd), TrackTimeS: rel(tc.rt)},
 			},
 		}
 		s.Session.TrackLengthM = rel(1000.0)
@@ -68,8 +68,8 @@ func TestRelativeWrapsAtTheLine(t *testing.T) {
 func TestRelativePrefersTheAdapterAndACurrentPeriod(t *testing.T) {
 	for _, native := range []f64{rel(2.5), est(-3.0)} {
 		s := domain.State{Player: &domain.Player{Car: 1}, Cars: []domain.Car{
-			{ID: 1, BestLapS: rel(100.0), LapElapsedS: rel(90.0)},
-			{ID: 2, RelativeS: native, InPits: rel(true), LapElapsedS: rel(10.0)},
+			{ID: 1, BestLapS: rel(100.0), TrackTimeS: rel(90.0)},
+			{ID: 2, RelativeS: native, InPits: rel(true), TrackTimeS: rel(10.0)},
 		}}
 		derive(&s)
 		eq(t, s.Cars[1].RelativeS, native, "nativo en boxes")
@@ -85,12 +85,12 @@ func TestRelativePrefersTheAdapterAndACurrentPeriod(t *testing.T) {
 		{est(0.0), f64{}}, {est(-1.0), f64{}}, {est(nan), f64{}}, {est(inf), f64{}},
 	} {
 		s := domain.State{Player: &domain.Player{Car: 1}, Cars: []domain.Car{
-			{ID: 1, EstimatedLapS: tc.period, LapElapsedS: rel(90.0)},
-			{ID: 2, LapElapsedS: rel(10.0)},
+			{ID: 1, EstimatedLapS: tc.period, TrackTimeS: rel(90.0)},
+			{ID: 2, TrackTimeS: rel(10.0)},
 		}}
 		derive(&s)
 		eq(t, s.Cars[1].RelativeS, tc.want, "periodo estimado")
-		s.Cars[1].RelativeS, s.Cars[1].LapElapsedS = f64{}, old(10.0)
+		s.Cars[1].RelativeS, s.Cars[1].TrackTimeS = f64{}, old(10.0)
 		derive(&s)
 		eq(t, s.Cars[1].RelativeS, f64{}, "rival caducado")
 	}

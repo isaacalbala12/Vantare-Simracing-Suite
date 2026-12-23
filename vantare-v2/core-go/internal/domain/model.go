@@ -148,16 +148,20 @@ type Car struct {
 	GapLeader     Quality[Gap]       `json:"gap_leader" signal:"gaps"`
 	GapAhead      Quality[Gap]       `json:"gap_ahead" signal:"gaps"`
 	// Gaps dentro de la clase.
-	GapClassLeader Quality[Gap]        `json:"gap_class_leader" signal:"class_gaps"`
-	GapClassAhead  Quality[Gap]        `json:"gap_class_ahead" signal:"class_gaps"`
-	RelativeS      Quality[float64]    `json:"relative_s" signal:"relative"` // positivo = rival delante en pista
-	RelativeLaps   Quality[int32]      `json:"relative_laps" signal:"relative"`
-	LapDistanceM   Quality[float64]    `json:"lap_distance_m" signal:"lap_progress"`
-	LapElapsedS    Quality[float64]    `json:"lap_elapsed_s" signal:"lap_progress"`
-	CurrentSector  Quality[uint8]      `json:"current_sector" signal:"sectors"` // desde 0
-	InPits         Quality[bool]       `json:"in_pits" signal:"pit_status"`
-	Pose           Quality[Pose]       `json:"pose" signal:"spatial"`
-	VelocityMps    Quality[[2]float64] `json:"velocity_mps" signal:"velocity"` // nativa, plano del mundo
+	GapClassLeader Quality[Gap]     `json:"gap_class_leader" signal:"class_gaps"`
+	GapClassAhead  Quality[Gap]     `json:"gap_class_ahead" signal:"class_gaps"`
+	RelativeS      Quality[float64] `json:"relative_s" signal:"relative"` // positivo = rival delante en pista
+	RelativeLaps   Quality[int32]   `json:"relative_laps" signal:"relative"`
+	LapDistanceM   Quality[float64] `json:"lap_distance_m" signal:"lap_progress"`
+	LapElapsedS    Quality[float64] `json:"lap_elapsed_s" signal:"lap_progress"` // cronómetro: reloj de sesión − inicio de la vuelta
+	// TrackTimeS es la estimación de la fuente del tiempo de vuelta que
+	// corresponde a la posición, en la escala de EstimatedLapS de este coche.
+	// No es un cronómetro (un coche parado no la mueve) y no viaja por IPC.
+	TrackTimeS    Quality[float64]    `json:"-"`
+	CurrentSector Quality[uint8]      `json:"current_sector" signal:"sectors"` // desde 0
+	InPits        Quality[bool]       `json:"in_pits" signal:"pit_status"`
+	Pose          Quality[Pose]       `json:"pose" signal:"spatial"`
+	VelocityMps   Quality[[2]float64] `json:"velocity_mps" signal:"velocity"` // nativa, plano del mundo
 	// PendingPenalties: Reliable es el contador nativo; Estimated, un mínimo.
 	PendingPenalties     Quality[uint32]       `json:"pending_penalties" signal:"penalties"`
 	GridPosition         Quality[uint32]       `json:"grid_position" absent:"true" signal:"positions"`

@@ -65,6 +65,7 @@ func degradeCar(c *Car) {
 	stale(&c.RelativeLaps)
 	stale(&c.LapDistanceM)
 	stale(&c.LapElapsedS)
+	stale(&c.TrackTimeS)
 	stale(&c.CurrentSector)
 	stale(&c.InPits)
 	stale(&c.Pose)

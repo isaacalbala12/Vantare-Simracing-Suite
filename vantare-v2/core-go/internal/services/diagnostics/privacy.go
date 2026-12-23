@@ -17,6 +17,7 @@ import (
 
 	"vantare/core/internal/hubhost/strict"
 	"vantare/core/internal/ipc"
+	shared "vantare/core/internal/ipc/files"
 	"vantare/core/internal/services"
 )
 
@@ -165,7 +166,7 @@ func DataRoot() (string, error) {
 }
 
 func readBounded(path string, limit int64) ([]byte, error) {
-	file, err := os.Open(path)
+	file, err := shared.OpenShared(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, services.ErrNotFound
 	}

@@ -338,6 +338,22 @@ func (s *state) keepCopy(data []byte, limit int64) (string, bool) {
 	return archive, s.files.Save(archive, data, nil, module.SaveOptions{Limit: limit}) == nil
 }
 
+// saveFile es el único guardado del documento. El escritor deja `<destino>.lock`;
+// en una carpeta del usuario solo se quita si lo creó esta escritura.
+func (s *state) saveFile(path string, data, expected []byte) error {
+	if sameFile(path, s.primary()) {
+		return s.files.Save(path, data, expected, saveOptions)
+	}
+	lock := path + ".lock"
+	_, statErr := os.Stat(lock)
+	err := s.files.Save(path, data, expected, saveOptions)
+	if errors.Is(statErr, fs.ErrNotExist) {
+		// Si no se puede quitar, queda un cerrojo vacío: no cambia el resultado.
+		_ = os.Remove(lock)
+	}
+	return err
+}
+
 func (s *state) saveAs(path string) (view, error) {
 	if sameFile(path, s.path) {
 		// Un «Guardar» de verdad: también un documento limpio se compara con lo
@@ -368,15 +384,7 @@ func (s *state) saveAs(path string) (view, error) {
 		return view{}, module.ErrRejected
 	}
 	data := s.doc.Bytes()
-	// El escritor deja `<destino>.lock`; en una carpeta del usuario solo se quita
-	// si lo creó esta escritura.
-	lock := path + ".lock"
-	_, statErr := os.Stat(lock)
-	err := s.files.Save(path, data, nil, saveOptions)
-	if statErr != nil {
-		// Si no se puede quitar, queda un cerrojo vacío: no cambia el resultado.
-		_ = os.Remove(lock)
-	}
+	err := s.saveFile(path, data, nil)
 	switch {
 	case err == nil:
 	case errors.Is(err, module.ErrFileConflict):

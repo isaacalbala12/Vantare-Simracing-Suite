@@ -514,7 +514,7 @@ func (s *state) conflict() error {
 }
 
 func (s *state) write(doc *core.Document) error {
-	return s.files.Save(s.path, doc.Bytes(), s.observed, saveOptions)
+	return s.saveFile(s.path, doc.Bytes(), s.observed)
 }
 
 func (s *state) setDraft(doc *core.Document) (view, error) {

@@ -4,6 +4,8 @@ mod captura;
 pub use captura::CapturaSoftware;
 mod dpi;
 mod efecto;
+#[cfg(test)]
+mod fugas;
 mod glifos;
 mod limites;
 mod medicion;
@@ -34,7 +36,11 @@ use windows::{
                 ID2D1DeviceContext,
             },
             Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP},
-            Direct3D11::{D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_SDK_VERSION, D3D11CreateDevice},
+            Direct3D11::{
+                D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+                D3D11_CREATE_DEVICE_PREVENT_INTERNAL_THREADING_OPTIMIZATIONS, D3D11_SDK_VERSION,
+                D3D11CreateDevice,
+            },
             DirectComposition::{
                 DCOMPOSITION_OPACITY_MODE_LAYER, DCompositionCreateDevice3,
                 IDCompositionDesktopDevice, IDCompositionRotateTransform,
@@ -932,7 +938,9 @@ fn crear_dxgi(warp: bool) -> Resultado<IDXGIDevice> {
                 D3D_DRIVER_TYPE_HARDWARE
             },
             HMODULE::default(),
-            D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+            // Un overlay pinta poco: sin hilos internos del controlador.
+            D3D11_CREATE_DEVICE_BGRA_SUPPORT
+                | D3D11_CREATE_DEVICE_PREVENT_INTERNAL_THREADING_OPTIMIZATIONS,
             None,
             D3D11_SDK_VERSION,
             Some(&raw mut d3d),

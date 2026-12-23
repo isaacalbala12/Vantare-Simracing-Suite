@@ -1,0 +1,131 @@
+//! Miles de cambios de la demostración: capas vivas, handles y memoria privada.
+//! Todo por software (WARP): sin ventana, sin `DComp` y sin GPU.
+use super::{Resultado, Texto, crear_dxgi, pintar};
+use crate::datos::{disposicion, fuente, modelo::Memoria, recursos};
+use crate::escena::{
+    Escena,
+    capas::{CapaId, Instante, Operacion},
+};
+use std::{collections::BTreeMap, path::Path};
+use windows::Win32::{
+    Graphics::{
+        Direct2D::{
+            Common::{D2D_SIZE_U, D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_PIXEL_FORMAT},
+            D2D1_BITMAP_OPTIONS_TARGET, D2D1_BITMAP_PROPERTIES1,
+            D2D1_DEVICE_CONTEXT_OPTIONS_NONE, D2D1CreateDevice,
+        },
+        Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM,
+    },
+    System::{
+        Com::{COINIT_APARTMENTTHREADED, CoInitializeEx},
+        ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS_EX},
+        Threading::{GetCurrentProcess, GetProcessHandleCount},
+    },
+};
+
+fn proceso() -> Resultado<(u32, usize)> {
+    let mut handles = 0;
+    let mut memoria = PROCESS_MEMORY_COUNTERS_EX::default();
+    let tamano = std::mem::size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32;
+    // SAFETY: pseudo-handle del proceso propio y salidas locales del tamaño declarado.
+    unsafe {
+        GetProcessHandleCount(GetCurrentProcess(), &raw mut handles)?;
+        K32GetProcessMemoryInfo(GetCurrentProcess(), (&raw mut memoria).cast(), tamano).ok()?;
+    }
+    Ok((handles, memoria.PrivateUsage))
+}
+
+#[test]
+#[ignore = "lenta: cargo test --release --lib fugas -- --ignored --nocapture"]
+fn miles_de_cambios_no_acumulan_capas_handles_ni_memoria() -> Resultado<()> {
+    // SAFETY: COM STA del hilo de la prueba.
+    unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()? };
+    let dxgi = crear_dxgi(true)?;
+    let texto = Texto::nuevo(Path::new(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../ui/assets/fonts"
+    )))?;
+    // SAFETY: dispositivo, contexto y lienzo WARP del mismo hilo.
+    let ctx = unsafe {
+        let ctx = D2D1CreateDevice(&dxgi, None)?
+            .CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE)?;
+        let lienzo = ctx.CreateBitmap(
+            D2D_SIZE_U {
+                width: 512,
+                height: 384,
+            },
+            None,
+            0,
+            &D2D1_BITMAP_PROPERTIES1 {
+                pixelFormat: D2D1_PIXEL_FORMAT {
+                    format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                    alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
+                },
+                bitmapOptions: D2D1_BITMAP_OPTIONS_TARGET,
+                ..Default::default()
+            },
+        )?;
+        ctx.SetTarget(&lienzo);
+        ctx
+    };
+    let fotos = fuente::fotos_de_escena(fuente::DEMO).expect("demo");
+    let ajustes = disposicion::ajustes(&Default::default());
+    let mut escena = Escena::nueva(recursos::receta().expect("receta").receta);
+    let mut memoria = Memoria::default();
+    let mut vivas = BTreeMap::<CapaId, Option<CapaId>>::new();
+    let mut muestras = Vec::new();
+    for cambio in 0..3000_u32 {
+        let t = 100.0 + f64::from(cambio) * 2.0;
+        let modelo = memoria.pintar(&fotos[cambio as usize % fotos.len()], &ajustes, t);
+        // El cambio, un fotograma intermedio y el reposo, como el bucle real.
+        for paso in [0.0, 0.1, 1.5] {
+            let ahora = Instante(t + paso);
+            let lote = if paso == 0.0 {
+                escena.actualizar(&modelo, ahora, &texto)
+            } else {
+                escena.avanzar(ahora)
+            }
+            .expect("escena");
+            for op in &lote.operaciones {
+                match op {
+                    Operacion::Crear { id, padre, .. } => {
+                        vivas.insert(*id, *padre);
+                    }
+                    Operacion::Quitar { id } => {
+                        let mut fuera = vec![*id];
+                        while let Some(id) = fuera.pop() {
+                            vivas.remove(&id);
+                            fuera.extend(
+                                vivas.iter().filter(|(_, p)| **p == Some(id)).map(|(h, _)| *h),
+                            );
+                        }
+                    }
+                    Operacion::Pintar { dibujos, .. } => {
+                        // SAFETY: par BeginDraw/EndDraw sobre el lienzo propio.
+                        unsafe { ctx.BeginDraw() };
+                        let dibujo = pintar::dibujar(&ctx, &texto, dibujos, ahora);
+                        unsafe { ctx.EndDraw(None, None)? };
+                        dibujo?;
+                    }
+                    _ => {}
+                }
+            }
+        }
+        // Siempre en la misma escena de la demo, para comparar capas iguales.
+        if cambio >= 499 && (cambio + 1) % 500 == 0 {
+            let (handles, privada) = proceso()?;
+            println!(
+                "cambio {}: capas {} handles {handles} privada {:.1} MB",
+                cambio + 1,
+                vivas.len(),
+                privada as f64 / 1_048_576.0
+            );
+            muestras.push((vivas.len(), handles, privada));
+        }
+    }
+    let (primera, ultima) = (muestras[0], muestras[muestras.len() - 1]);
+    assert_eq!(ultima.0, primera.0, "capas vivas");
+    assert!(ultima.1 <= primera.1 + 8, "handles {} -> {}", primera.1, ultima.1);
+    assert!(ultima.2 <= primera.2 + 4 * 1_048_576, "memoria privada");
+    Ok(())
+}

@@ -10,6 +10,13 @@ description = "Prueba #2022: compositor propio de overlays (DirectComposition + 
 # native, no entra en default-members, en la CI ni en el instalador.
 [workspace]
 
+[features]
+default = []
+# Solo para probar contra el núcleo en desarrollo, que no sirve derechos.
+desarrollo-sin-derechos = []
+# La activa `empaquetar.sh`; con ella no compila la anterior.
+paquete = []
+
 [dependencies]
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.151"
@@ -43,6 +50,7 @@ windows = { version = "0.62.2", features = [
     "Win32_Storage_FileSystem",
     "Win32_System_LibraryLoader",
     "Win32_System_Performance",
+    "Win32_System_ProcessStatus",
     "Win32_UI_HiDpi",
     "Win32_UI_WindowsAndMessaging",
 ] }

@@ -4,15 +4,18 @@ package supervisor
 // these tests, including a whole launcher. No product binary is ever started.
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -20,6 +23,9 @@ import (
 const accessEnv = "VANTARE_TEST_ACCESS"
 
 func TestMain(m *testing.M) {
+	if filepath.Base(os.Args[0]) == "vantare-hub.exe" {
+		hubHelper()
+	}
 	for i, arg := range os.Args {
 		if role, ok := strings.CutPrefix(arg, "helper:"); ok {
 			runHelper(role, os.Args[i+1:], os.Args[1:])
@@ -42,7 +48,7 @@ func note(path, line string) {
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err == nil {
 		_, err = file.WriteString(line + "\n")
-		err = errorsJoin(err, file.Close())
+		err = errors.Join(err, file.Close())
 	}
 	if err != nil {
 		os.Exit(120)
@@ -93,6 +99,14 @@ func runHelper(role string, args, all []string) {
 		if err := adoptSelfInJob(); err != nil {
 			os.Exit(101)
 		}
+		var limits windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+		if err := windows.QueryInformationJobObject(0, windows.JobObjectExtendedLimitInformation, uintptr(unsafe.Pointer(&limits)), uint32(unsafe.Sizeof(limits)), nil); err != nil {
+			os.Exit(106)
+		}
+		// Launcher apps leave the job on purpose; everything else dies with it.
+		if limits.BasicLimitInformation.LimitFlags != windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE|windows.JOB_OBJECT_LIMIT_BREAKAWAY_OK {
+			os.Exit(107)
+		}
 		startOwn("descendant", args[0])
 		hang()
 	case "descendant":
@@ -101,6 +115,19 @@ func runHelper(role string, args, all []string) {
 			os.Exit(104)
 		}
 		hang()
+	case "installed":
+		// installed <root> <instance> <core image> <status>
+		wiring := Wiring{Version: "0.0.0", Channel: "test", Apply: func(string) (int, error) {
+			note(args[3], "applied")
+			return 0, nil
+		}}
+		config, err := parse([]string{"--core-bin", args[2], "--overlays-bin", args[2], "--instancia", args[1], "--plazo", "10000",
+			"--", "helper:child", args[3], "core", "--", "helper:child", args[3], "overlays"}, "", "", false)
+		if err != nil {
+			os.Exit(127)
+		}
+		config.Installation = args[0]
+		os.Exit(result(wiring.Run(config)))
 	case "launcher":
 		wiring := Wiring{Version: "0.0.0", Channel: "test", StartResident: StartResident}
 		if access := os.Getenv(accessEnv); access != "" {
@@ -126,13 +153,6 @@ func runHelper(role string, args, all []string) {
 		os.Exit(0)
 	}
 	os.Exit(105)
-}
-
-func errorsJoin(first, second error) error {
-	if first != nil {
-		return first
-	}
-	return second
 }
 
 func startOwn(role string, args ...string) int {
@@ -193,4 +213,22 @@ func waitFor(t *testing.T, what string, probe func() bool) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
+}
+
+// hubHelper is this binary copied as vantare-hub.exe: it plays the Hub with the
+// arguments the launcher gives it, and leaves with the code the test writes.
+func hubHelper() {
+	status := os.Getenv("VANTARE_TEST_STATUS")
+	note(status, fmt.Sprintf("hub pid=%d token=%s args=%s", os.Getpid(), os.Getenv("VANTARE_BOOT_TOKEN"), strings.Join(os.Args[1:], "|")))
+	exit := os.Getenv("VANTARE_TEST_HUB_EXIT")
+	seen := func() bool { _, err := os.Stat(exit); return err == nil }
+	for !seen() {
+		time.Sleep(20 * time.Millisecond)
+	}
+	raw, err := os.ReadFile(exit)
+	if err != nil || os.Remove(exit) != nil {
+		os.Exit(126)
+	}
+	code, _ := strconv.Atoi(string(raw))
+	os.Exit(code)
 }

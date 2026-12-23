@@ -12,10 +12,11 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
-	"strings"
 	"time"
 
 	"golang.org/x/sys/windows"
+	"vantare/core/internal/ipc"
+	"vantare/core/internal/ipc/files"
 	"vantare/core/internal/jsonx"
 )
 
@@ -33,7 +34,6 @@ type Wiring struct {
 	Apply                 func(root string) (int, error)
 	AdoptRecordings       func(root string)
 	RecordNote            func(root, note string)
-	SaveRequest           func(path string, data []byte) error
 	DiagnosticsConfigured func() bool
 	AppStarted            func(version, channel string)
 }
@@ -172,51 +172,17 @@ func (w Wiring) notifyExisting(config Config) (int, error) {
 		if err != nil {
 			return 1, err
 		}
-		request := map[string]any{"launch-v1": map[string]string{"profile": config.Launch}}
-		raw, err := jsonx.Marshal(request)
+		raw, err := jsonx.Marshal(ipc.LauncherRequest{Launch: &ipc.LauncherRequestLaunch{Profile: config.Launch}})
 		if err != nil {
 			return 1, err
 		}
-		path = documentPath(path, "resident-request.json")
-		if w.SaveRequest != nil {
-			err = w.SaveRequest(path, raw)
-		} else {
-			err = saveNewRequest(path, raw)
-		}
-		if err != nil {
+		// Observed(nil): a request already waiting is never overwritten.
+		if err := files.Save(ipc.LauncherRequestPath(path), raw, files.Observed(nil), files.DefaultOptions()); err != nil {
 			return 1, err
 		}
 	}
 	logf("ya hay una instancia en marcha")
 	return 0, nil
-}
-
-func saveNewRequest(path string, data []byte) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".resident-request-*.tmp")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	_, writeErr := tmp.Write(data)
-	if err := errors.Join(writeErr, tmp.Sync(), tmp.Close()); err != nil {
-		return err
-	}
-	from, err := windows.UTF16PtrFromString(tmp.Name())
-	if err != nil {
-		return err
-	}
-	to, err := windows.UTF16PtrFromString(path)
-	if err != nil {
-		return err
-	}
-	return windows.MoveFileEx(from, to, windows.MOVEFILE_WRITE_THROUGH)
-}
-
-func documentPath(path, extension string) string {
-	return strings.TrimSuffix(path, filepath.Ext(path)) + "." + extension
 }
 
 func launcherPath(config Config) (string, error) {

@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // put escribe (o borra, con del) el valor de una ruta `a/0/b`.
@@ -345,5 +346,26 @@ func TestDocumentRejections(t *testing.T) {
 		if err := ValidateDocument(v); err == nil || !strings.HasPrefix(err.Error(), c.want) {
 			t.Errorf("%s: %v, se esperaba %s", c.path, err, c.want)
 		}
+	}
+}
+
+// Como en Rust, el primer rechazo corta el recorrido: las ventanas vacías no se
+// solapan, así que seguir comparándolas cuesta el cuadrado.
+func TestDocumentStopsAtTheFirstRejection(t *testing.T) {
+	event := NewEvent("e", "Carrera", 60, 90, 30)
+	windows := make([]any, 100_000)
+	for i := range windows {
+		windows[i] = map[string]any{"state": "ok", "from": int64(0), "to": int64(0)}
+	}
+	event["availability"] = map[string]any{"driver-1": windows}
+	doc := map[string]any{"contractVersion": "strategy.v2", "schemaVersion": "2.1.0", "generatedAt": "2026-01-01T00:00:00Z", "events": []any{event}}
+	base := tree(doc)
+	start := time.Now()
+	err := ValidateDocument(base)
+	if err == nil || err.Error() != "campo inválido: availability.range" {
+		t.Fatal(err)
+	}
+	if spent := time.Since(start); spent > 2*time.Second {
+		t.Fatal("siguió recorriendo tras el rechazo:", spent)
 	}
 }

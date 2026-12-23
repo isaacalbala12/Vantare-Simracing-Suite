@@ -10,38 +10,49 @@ import (
 )
 
 // validator guarda el primer rechazo. Las comprobaciones se escriben seguidas,
-// en el orden de Rust: después de fallar, las siguientes no cambian nada. Leer
-// valores ausentes o de otro tipo nunca falla.
+// en el orden de Rust. Leer valores ausentes o de otro tipo nunca falla.
 type validator struct {
 	prefix string
 	err    error
+	// stop corta el recorrido en el primer rechazo, como `?` en Rust: seguir por
+	// una lista enorme ya rechazada cuesta segundos.
+	stop bool
 }
 
 // check rechaza el campo si ok es falso.
 func (c *validator) check(ok bool, field string) {
 	if c.err == nil && !ok {
-		c.err = errors.New(c.prefix + field)
+		c.do(errors.New(c.prefix + field))
 	}
 }
 
 // need es check con el mensaje entero.
 func (c *validator) need(ok bool, message string) {
 	if c.err == nil && !ok {
-		c.err = errors.New(message)
+		c.do(errors.New(message))
 	}
 }
 
 func (c *validator) do(err error) {
-	if c.err == nil {
+	if c.err == nil && err != nil {
 		c.err = err
+		if c.stop {
+			panic(c)
+		}
 	}
 }
 
 // fields valida un documento: sus rechazos empiezan por «campo inválido: ».
-func fields(run func(*validator)) error {
-	c := &validator{prefix: "campo inválido: "}
+func fields(run func(*validator)) (err error) {
+	c := &validator{prefix: "campo inválido: ", stop: true}
+	defer func() {
+		if r := recover(); r != nil && r != any(c) {
+			panic(r)
+		}
+		err = c.err
+	}()
 	run(c)
-	return c.err
+	return nil
 }
 
 func nonempty(v any) bool { return strings.TrimSpace(str(v)) != "" }

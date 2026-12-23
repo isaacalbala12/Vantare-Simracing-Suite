@@ -245,7 +245,10 @@ func newDecoder(t reflect.Type) decoder {
 			if err := r.open('['); err != nil {
 				return err
 			}
-			v.Set(reflect.MakeSlice(t, 0, 0))
+			// En un documento, [] es una lista vacía; en una foto, nil y sin reservar.
+			if r.strict {
+				v.Set(reflect.MakeSlice(t, 0, 0))
+			}
 			decode := decoderOf(elem)
 			for n := 0; r.next(']'); n++ {
 				v.Grow(1)

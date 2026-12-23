@@ -7,6 +7,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"vantare/core/internal/guard"
 
 	"vantare/core/internal/domain"
 	"vantare/core/internal/hubhost/module"
@@ -58,6 +59,7 @@ type Link struct {
 	replies   chan response
 	queue     queue
 	serviceOK atomic.Bool
+	dead      atomic.Bool // la goroutine de servicios ya no contestará
 	stop      *pipe.Event
 	worker    sync.WaitGroup
 
@@ -78,7 +80,10 @@ func Start(photo, directory string, photos, source Photos, rights Rights) (*Link
 	l := &Link{photos: photos, source: source, rights: rights, stop: stop,
 		requests: make(chan request, 1), replies: make(chan response, 4)}
 	l.worker.Add(1)
-	go l.serve(filepath.Join(directory, "vantare.exe"), photo)
+	guard.Go("enlace con servicios", func() {
+		defer l.dead.Store(true)
+		l.serve(filepath.Join(directory, "vantare.exe"), photo)
+	})
 	return l, nil
 }
 
@@ -195,6 +200,9 @@ func (l *Link) dispatch(now time.Time) {
 
 // Reply implementa hubhost.Core.
 func (l *Link) Reply(now time.Time) (uint32, any, error, bool) {
+	if l.dead.Load() {
+		l.queue.failAll()
+	}
 	l.dispatch(now)
 	if f, ok := l.queue.failure(); ok {
 		return f.id, nil, f.err, true

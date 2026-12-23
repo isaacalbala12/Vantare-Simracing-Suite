@@ -4,6 +4,7 @@ import (
 	"context"
 	"reflect"
 	"time"
+	"vantare/core/internal/guard"
 
 	"vantare/core/internal/hubhost/module"
 	"vantare/core/internal/hubhost/shortcuts"
@@ -100,7 +101,7 @@ func (r *reader) start(revision string, apps []engine.App) {
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &scan{cancel: cancel, result: make(chan scanResult, 1)}
 	discover, now := r.discover, r.now
-	go func() {
+	guard.Go("discovery del Launcher", func() {
 		defer close(s.result)
 		if ctx.Err() != nil {
 			return
@@ -109,7 +110,7 @@ func (r *reader) start(revision string, apps []engine.App) {
 		if ctx.Err() == nil {
 			s.result <- scanResult{revision, found, summarize(&found, now())}
 		}
-	}()
+	})
 	r.scan = s
 }
 

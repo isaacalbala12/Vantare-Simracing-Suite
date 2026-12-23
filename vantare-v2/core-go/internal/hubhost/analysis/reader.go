@@ -15,6 +15,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"vantare/core/internal/guard"
 	"vantare/core/internal/jsonx"
 
 	"vantare/core/internal/hubhost/module"
@@ -264,7 +265,7 @@ func Open(cancel context.Context, exe, path string, deadline time.Time) (*Reader
 		return nil, fail(IO, err.Error())
 	}
 	r := &Reader{cmd: cmd, input: input, output: make(chan frame, 1), cancel: cancel, path: path, stamp: original}
-	go pump(output, r.output)
+	guard.Go("lector de análisis", func() { pump(output, r.output) })
 	ready, err := r.receive(deadline)
 	if err == nil {
 		r.summary.Watermark, r.summary.Finished, r.summary.Attempted, err = state(ready, "ready")

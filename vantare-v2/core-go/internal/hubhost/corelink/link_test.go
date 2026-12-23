@@ -287,3 +287,19 @@ func TestAnAccountOrRightsChangeDropsWaitingOrders(t *testing.T) {
 		}
 	}
 }
+
+// Si la goroutine de servicios cae, lo que estaba en vuelo se contesta.
+func TestADeadServiceLoopAnswersWhatWaits(t *testing.T) {
+	l := &Link{replies: make(chan response)}
+	now := time.Now()
+	if err := l.queue.submit(1, pilot, fromUser, now); err != nil || l.queue.next(now) == nil {
+		t.Fatal(err)
+	}
+	if _, _, _, ok := l.Reply(now); ok {
+		t.Fatal("aún está en vuelo")
+	}
+	l.dead.Store(true)
+	if id, _, err, ok := l.Reply(now); !ok || id != 1 || err != module.ErrCoreUnavailable {
+		t.Fatal(id, err, ok)
+	}
+}

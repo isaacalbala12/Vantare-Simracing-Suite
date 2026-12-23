@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"sync/atomic"
 	"time"
+	"vantare/core/internal/guard"
 
 	"vantare/core/internal/hubhost/module"
 )
@@ -217,7 +218,7 @@ type worker struct {
 func startWorker(helper string) *worker {
 	w := &worker{helper: helper, jobs: make(chan *job, 1), results: make(chan result, 1), wake: make(chan struct{}, 1),
 		quit: make(chan struct{}), finished: make(chan struct{}), cache: map[string]cached{}}
-	go w.run()
+	guard.Go("análisis", w.run)
 	return w
 }
 

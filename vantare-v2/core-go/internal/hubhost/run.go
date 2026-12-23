@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"vantare/core/internal/guard"
 
 	"vantare/core/internal/hubhost/module"
 	"vantare/core/internal/hubhost/process"
@@ -152,7 +153,12 @@ func exited(child *process.Child) bool {
 func (l Launch) admit(child *process.Child, conn *pipe.Pipe, reader *Reader, stop *pipe.Event, token string) (bool, error) {
 	deadline := time.Now().Add(admissionTimeout)
 	accepted := make(chan error, 1)
-	go func() { accepted <- conn.Accept() }()
+	guard.Go("admisión de la interfaz", func() {
+		// Sin respuesta, quien espera no volvería: un pánico la da denegada.
+		err := errDenied
+		defer func() { accepted <- err }()
+		err = conn.Accept()
+	})
 	var cancelled error
 	released := false
 	var acceptError error

@@ -4,9 +4,9 @@ package strategy
 
 import (
 	"context"
-	"log"
 	"strconv"
 	"strings"
+	"vantare/core/internal/guard"
 
 	"vantare/core/internal/hubhost/module"
 	core "vantare/core/internal/strategy"
@@ -403,20 +403,12 @@ func (c *calculation) spawn(run job) (uint32, error) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	w := &worker{id: c.nextID, generation: c.generation, cancel: cancel, done: make(chan outcome, 1)}
-	go func() {
-		ok := false
-		defer func() {
-			// Un pánico del cálculo es un fallo del cálculo, no del Hub.
-			if !ok {
-				log.Printf("strategy: pánico en el cálculo: %v", recover())
-				close(w.done)
-			}
-		}()
-		out := run(ctx)
-		ok = true
-		w.done <- out
-		close(w.done)
-	}()
+	// Un pánico del cálculo es un fallo del cálculo, no del Hub: done se cierra
+	// sin resultado.
+	guard.Go("cálculo de estrategia", func() {
+		defer close(w.done)
+		w.done <- run(ctx)
+	})
 	c.worker = w
 	return w.id, nil
 }

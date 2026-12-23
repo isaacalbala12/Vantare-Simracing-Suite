@@ -6,11 +6,15 @@ import (
 
 	"vantare/core/internal/hubhost/module"
 	"vantare/core/internal/ipc"
+	"vantare/core/internal/services"
 )
 
 // Si el acceso termina antes de que llegue el enlace, no se copia (start hace
 // fallar la prueba si se toca el portapapeles).
 func TestALinkThatIsNoLongerOfferedIsNotCopied(t *testing.T) {
+	// El enlace es válido: lo único que lo rechaza es que ya no se ofrece.
+	defer func(issuer string) { services.ClerkIssuer = issuer }(services.ClerkIssuer)
+	services.ClerkIssuer = "https://issuer.invalid"
 	m, h := start(t)
 	must(t, m.state.complete(opPoll, accountReply(waiting), true, time.Now()))
 	_, err := ask(m, h, 1, "account.copyLink", "")

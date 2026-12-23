@@ -1,5 +1,7 @@
 package domain
 
+import "vantare/core/internal/jsonx"
+
 import "slices"
 
 const (
@@ -109,11 +111,11 @@ func DefaultStandingsSettings() StandingsSettings {
 	}
 }
 
-func (s *StandingsSettings) setDefaults() {
+func (s *StandingsSettings) SetDefaults() {
 	*s = DefaultStandingsSettings()
 	s.ContentVersion = 0
 }
-func (s *StandingsSettings) UnmarshalJSON(data []byte) error { return strictUnmarshal(data, s) }
+func (s *StandingsSettings) UnmarshalJSON(data []byte) error { return jsonx.Unmarshal(data, s) }
 func (StandingsSettings) Kind() WidgetKind                   { return WidgetKindStandings }
 func (s StandingsSettings) normalized() SettingsValue        { return s.Normalized() }
 
@@ -209,11 +211,11 @@ func DefaultRelativeSettings() RelativeSettings {
 	}
 }
 
-func (s *RelativeSettings) setDefaults() {
+func (s *RelativeSettings) SetDefaults() {
 	*s = DefaultRelativeSettings()
 	s.ContentVersion = 0
 }
-func (s *RelativeSettings) UnmarshalJSON(data []byte) error { return strictUnmarshal(data, s) }
+func (s *RelativeSettings) UnmarshalJSON(data []byte) error { return jsonx.Unmarshal(data, s) }
 func (RelativeSettings) Kind() WidgetKind                   { return WidgetKindRelative }
 func (s RelativeSettings) normalized() SettingsValue        { return s.Normalized() }
 

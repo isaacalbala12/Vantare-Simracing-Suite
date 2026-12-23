@@ -2,7 +2,6 @@ package domain
 
 import (
 	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -113,18 +112,13 @@ func (w WidgetSettings) MarshalJSON() ([]byte, error) {
 }
 
 func (w *WidgetSettings) UnmarshalJSON(data []byte) error {
-	// El documento entero lo valida DecodeSettings.
-	tag, repeated, err := objectFields(data)
-	if err != nil {
+	var head struct {
+		Kind string `json:"kind" required:"true"`
+	}
+	if err := jsonx.Unmarshal(data, &head); err != nil {
 		return err
 	}
-	if repeated["kind"] {
-		return errors.New("campo repetido: kind")
-	}
-	var name string
-	if err := json.Unmarshal(tag["kind"], &name); err != nil {
-		return fmt.Errorf("kind: %w", err)
-	}
+	name := head.Kind
 	kind, ok := ParseWidgetKind(name)
 	if !ok {
 		return fmt.Errorf("widget desconocido: %q", name)
@@ -184,7 +178,7 @@ func DecodeSettings(kind WidgetKind, data []byte) (SettingsValue, error) {
 
 func decodeAs[T SettingsValue](data []byte) (SettingsValue, error) {
 	var v T
-	err := strictUnmarshal(data, &v)
+	err := jsonx.Unmarshal(data, &v)
 	return v, err
 }
 

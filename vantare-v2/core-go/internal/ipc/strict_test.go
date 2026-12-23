@@ -199,7 +199,7 @@ func TestEveryStrictStructIsMarked(t *testing.T) {
 					return false
 				}
 				switch n.Name.Name {
-				case "denyUnknown":
+				case "DenyUnknown":
 					marked[ident.Name] = true
 				case "UnmarshalJSON":
 					ast.Inspect(n.Body, func(inner ast.Node) bool {
@@ -218,7 +218,7 @@ func TestEveryStrictStructIsMarked(t *testing.T) {
 	}
 	for _, name := range strict {
 		if structs[name] && !marked[name] {
-			t.Error(name, "usa strictJSON y no lleva denyUnknown")
+			t.Error(name, "usa strictJSON y no lleva DenyUnknown")
 		}
 	}
 }

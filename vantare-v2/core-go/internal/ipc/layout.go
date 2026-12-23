@@ -88,7 +88,7 @@ type Instance struct {
 	OffTrack OffTrack              `json:"offTrack"`
 }
 
-func (i *Instance) setDefaults() {
+func (i *Instance) SetDefaults() {
 	*i = Instance{Visible: true, ShowIn: domain.DefaultShowIn(), Opacity: 1, Geometry: domain.DefaultGeometry(), OffTrack: OffTrackInherit}
 }
 func (i *Instance) UnmarshalJSON(data []byte) error { return strictJSON(data, i) }
@@ -133,7 +133,7 @@ func DefaultLayout() Layout {
 	return Layout{Version: LayoutVersion, Performance: domain.DefaultPerformancePreferences()}
 }
 
-func (l *Layout) setDefaults()                    { *l = DefaultLayout() }
+func (l *Layout) SetDefaults()                    { *l = DefaultLayout() }
 func (l *Layout) UnmarshalJSON(data []byte) error { return strictJSON(data, l) }
 
 func (l Layout) MarshalJSON() ([]byte, error) {

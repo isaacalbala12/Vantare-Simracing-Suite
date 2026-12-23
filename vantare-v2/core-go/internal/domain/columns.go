@@ -1,5 +1,7 @@
 package domain
 
+import "vantare/core/internal/jsonx"
+
 // Opciones de columnas de los widgets de tabla.
 const (
 	ColumnNameFull     = "full"
@@ -78,6 +80,6 @@ func DefaultColumnSetting() ColumnSetting {
 	return ColumnSetting{Enabled: true, WidthPreset: ColumnWidthAuto}
 }
 
-func (c *ColumnSetting) setDefaults() { *c = DefaultColumnSetting() }
+func (c *ColumnSetting) SetDefaults() { *c = DefaultColumnSetting() }
 
-func (c *ColumnSetting) UnmarshalJSON(data []byte) error { return strictUnmarshal(data, c) }
+func (c *ColumnSetting) UnmarshalJSON(data []byte) error { return jsonx.Unmarshal(data, c) }

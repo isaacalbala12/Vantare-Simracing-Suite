@@ -50,11 +50,11 @@ func DefaultDeltaSettings() DeltaSettings {
 	}
 }
 
-func (s *DeltaSettings) setDefaults() {
+func (s *DeltaSettings) SetDefaults() {
 	*s = DefaultDeltaSettings()
 	s.ContentVersion = 0
 }
-func (s *DeltaSettings) UnmarshalJSON(data []byte) error { return strictUnmarshal(data, s) }
+func (s *DeltaSettings) UnmarshalJSON(data []byte) error { return jsonx.Unmarshal(data, s) }
 func (DeltaSettings) Kind() WidgetKind                   { return WidgetKindDelta }
 func (s DeltaSettings) normalized() SettingsValue        { return s.Normalized() }
 
@@ -85,10 +85,10 @@ type DeltaTraceSettings struct {
 	ShowTrackMap  bool      `json:"showTrackMap"`
 }
 
-func (s *DeltaTraceSettings) setDefaults() {
+func (s *DeltaTraceSettings) SetDefaults() {
 	*s = DeltaTraceSettings{"best", 4, true, true}
 }
-func (s *DeltaTraceSettings) UnmarshalJSON(data []byte) error { return strictUnmarshal(data, s) }
+func (s *DeltaTraceSettings) UnmarshalJSON(data []byte) error { return jsonx.Unmarshal(data, s) }
 func (DeltaTraceSettings) Kind() WidgetKind                   { return WidgetKindDeltaTrace }
 func (s DeltaTraceSettings) normalized() SettingsValue        { return s.Normalized() }
 
@@ -128,11 +128,11 @@ func DefaultFuelStrategySettings() FuelStrategySettings {
 	}
 }
 
-func (s *FuelStrategySettings) setDefaults() {
+func (s *FuelStrategySettings) SetDefaults() {
 	*s = DefaultFuelStrategySettings()
 	s.ContentVersion = 0
 }
-func (s *FuelStrategySettings) UnmarshalJSON(data []byte) error { return strictUnmarshal(data, s) }
+func (s *FuelStrategySettings) UnmarshalJSON(data []byte) error { return jsonx.Unmarshal(data, s) }
 func (FuelStrategySettings) Kind() WidgetKind                   { return WidgetKindFuelStrategy }
 func (s FuelStrategySettings) normalized() SettingsValue        { return s.Normalized() }
 
@@ -168,13 +168,13 @@ type PedalsSettings struct {
 	Gap                   jsonx.F32 `json:"gap"`
 }
 
-func (s *PedalsSettings) setDefaults() {
+func (s *PedalsSettings) SetDefaults() {
 	*s = PedalsSettings{
 		DesignSystem: LookEficiencia, Style: ToneNeo, Accent: AccentRed,
 		ShowBrakePeak: true, Gap: jsonx.F32(PedalsDefaultGap),
 	}
 }
-func (s *PedalsSettings) UnmarshalJSON(data []byte) error { return strictUnmarshal(data, s) }
+func (s *PedalsSettings) UnmarshalJSON(data []byte) error { return jsonx.Unmarshal(data, s) }
 func (PedalsSettings) Kind() WidgetKind                   { return WidgetKindPedals }
 func (s PedalsSettings) normalized() SettingsValue        { return s.Normalized() }
 
@@ -211,10 +211,10 @@ type PedalsTelemetrySettings struct {
 	ShowPosition  bool   `json:"showPosition"`
 }
 
-func (s *PedalsTelemetrySettings) setDefaults() {
+func (s *PedalsTelemetrySettings) SetDefaults() {
 	*s = PedalsTelemetrySettings{"generic", true, true}
 }
-func (s *PedalsTelemetrySettings) UnmarshalJSON(data []byte) error { return strictUnmarshal(data, s) }
+func (s *PedalsTelemetrySettings) UnmarshalJSON(data []byte) error { return jsonx.Unmarshal(data, s) }
 func (PedalsTelemetrySettings) Kind() WidgetKind                   { return WidgetKindPedalsTelemetry }
 func (s PedalsTelemetrySettings) normalized() SettingsValue        { return s.Normalized() }
 
@@ -259,7 +259,7 @@ func (l Uint8List) MarshalJSON() ([]byte, error) {
 	return append(out, ']'), nil
 }
 
-func (s *SessionAlertsSettings) setDefaults() {
+func (s *SessionAlertsSettings) SetDefaults() {
 	*s = SessionAlertsSettings{
 		Thresholds: Uint8List{5, 1}, Session: true, Calendar: true, Finished: true, Starts: true,
 		DurationSeconds: 8, Sound: true, Volume: 70, Mini: true, MiniSession: true,
@@ -267,7 +267,7 @@ func (s *SessionAlertsSettings) setDefaults() {
 		Style: "neo",
 	}
 }
-func (s *SessionAlertsSettings) UnmarshalJSON(data []byte) error { return strictUnmarshal(data, s) }
+func (s *SessionAlertsSettings) UnmarshalJSON(data []byte) error { return jsonx.Unmarshal(data, s) }
 func (SessionAlertsSettings) Kind() WidgetKind                   { return WidgetKindSessionAlerts }
 func (s SessionAlertsSettings) normalized() SettingsValue        { return s.Normalized() }
 
@@ -311,11 +311,11 @@ func DefaultRacingFlagsSettings() RacingFlagsSettings {
 	return RacingFlagsSettings{ContentVersion: 1, TextColor: "#ece6e7", ShowSectorFlags: true}
 }
 
-func (s *RacingFlagsSettings) setDefaults() {
+func (s *RacingFlagsSettings) SetDefaults() {
 	*s = DefaultRacingFlagsSettings()
 	s.ContentVersion = 0
 }
-func (s *RacingFlagsSettings) UnmarshalJSON(data []byte) error { return strictUnmarshal(data, s) }
+func (s *RacingFlagsSettings) UnmarshalJSON(data []byte) error { return jsonx.Unmarshal(data, s) }
 func (RacingFlagsSettings) Kind() WidgetKind                   { return WidgetKindRacingFlags }
 func (s RacingFlagsSettings) normalized() SettingsValue        { return s.Normalized() }
 
@@ -339,8 +339,8 @@ type BroadcastTowerSettings struct {
 	ShowSof        bool `json:"showSof"` // desactivado en el contrato productivo
 }
 
-func (s *BroadcastTowerSettings) setDefaults()                    { *s = BroadcastTowerSettings{RowCount: 11} }
-func (s *BroadcastTowerSettings) UnmarshalJSON(data []byte) error { return strictUnmarshal(data, s) }
+func (s *BroadcastTowerSettings) SetDefaults()                    { *s = BroadcastTowerSettings{RowCount: 11} }
+func (s *BroadcastTowerSettings) UnmarshalJSON(data []byte) error { return jsonx.Unmarshal(data, s) }
 func (BroadcastTowerSettings) Kind() WidgetKind                   { return WidgetKindBroadcastTower }
 func (s BroadcastTowerSettings) normalized() SettingsValue        { return s.Normalized() }
 
@@ -355,10 +355,10 @@ type CarDamageNumbersSettings struct {
 	Format    string `json:"format"`
 }
 
-func (s *CarDamageNumbersSettings) setDefaults() {
+func (s *CarDamageNumbersSettings) SetDefaults() {
 	*s = CarDamageNumbersSettings{true, "percent"}
 }
-func (s *CarDamageNumbersSettings) UnmarshalJSON(data []byte) error { return strictUnmarshal(data, s) }
+func (s *CarDamageNumbersSettings) UnmarshalJSON(data []byte) error { return jsonx.Unmarshal(data, s) }
 func (CarDamageNumbersSettings) Kind() WidgetKind                   { return WidgetKindCarDamageNumbers }
 func (s CarDamageNumbersSettings) normalized() SettingsValue        { return s.Normalized() }
 
@@ -374,10 +374,10 @@ type CarDamageVisualSettings struct {
 	ShowPercent bool   `json:"showPercent"`
 }
 
-func (s *CarDamageVisualSettings) setDefaults() {
+func (s *CarDamageVisualSettings) SetDefaults() {
 	*s = CarDamageVisualSettings{ShowAero: true, View: "car", ShowPercent: true}
 }
-func (s *CarDamageVisualSettings) UnmarshalJSON(data []byte) error { return strictUnmarshal(data, s) }
+func (s *CarDamageVisualSettings) UnmarshalJSON(data []byte) error { return jsonx.Unmarshal(data, s) }
 func (CarDamageVisualSettings) Kind() WidgetKind                   { return WidgetKindCarDamageVisual }
 func (s CarDamageVisualSettings) normalized() SettingsValue        { return s.Normalized() }
 
@@ -399,8 +399,8 @@ type FastestLapSettings struct {
 	ShowDriver      bool  `json:"showDriver"`
 }
 
-func (s *FastestLapSettings) setDefaults()                    { *s = FastestLapSettings{true, true, 6, true} }
-func (s *FastestLapSettings) UnmarshalJSON(data []byte) error { return strictUnmarshal(data, s) }
+func (s *FastestLapSettings) SetDefaults()                    { *s = FastestLapSettings{true, true, 6, true} }
+func (s *FastestLapSettings) UnmarshalJSON(data []byte) error { return jsonx.Unmarshal(data, s) }
 func (FastestLapSettings) Kind() WidgetKind                   { return WidgetKindFastestLap }
 func (s FastestLapSettings) normalized() SettingsValue        { return s.Normalized() }
 
@@ -414,8 +414,8 @@ type HeadToHeadSettings struct {
 	ShowSectors bool   `json:"showSectors"`
 }
 
-func (s *HeadToHeadSettings) setDefaults()                    { *s = HeadToHeadSettings{"ahead", true} }
-func (s *HeadToHeadSettings) UnmarshalJSON(data []byte) error { return strictUnmarshal(data, s) }
+func (s *HeadToHeadSettings) SetDefaults()                    { *s = HeadToHeadSettings{"ahead", true} }
+func (s *HeadToHeadSettings) UnmarshalJSON(data []byte) error { return jsonx.Unmarshal(data, s) }
 func (HeadToHeadSettings) Kind() WidgetKind                   { return WidgetKindHeadToHead }
 func (s HeadToHeadSettings) normalized() SettingsValue        { return s.Normalized() }
 
@@ -429,8 +429,8 @@ type InputTelemetrySettings struct {
 	ShowClutch     bool  `json:"showClutch"`
 }
 
-func (s *InputTelemetrySettings) setDefaults()                    { *s = InputTelemetrySettings{HistorySeconds: 6} }
-func (s *InputTelemetrySettings) UnmarshalJSON(data []byte) error { return strictUnmarshal(data, s) }
+func (s *InputTelemetrySettings) SetDefaults()                    { *s = InputTelemetrySettings{HistorySeconds: 6} }
+func (s *InputTelemetrySettings) UnmarshalJSON(data []byte) error { return jsonx.Unmarshal(data, s) }
 func (InputTelemetrySettings) Kind() WidgetKind                   { return WidgetKindInputTelemetry }
 func (s InputTelemetrySettings) normalized() SettingsValue        { return s.Normalized() }
 
@@ -445,11 +445,11 @@ type MulticlassRelativeSettings struct {
 	ShowClassDivider bool   `json:"showClassDivider"`
 }
 
-func (s *MulticlassRelativeSettings) setDefaults() {
+func (s *MulticlassRelativeSettings) SetDefaults() {
 	*s = MulticlassRelativeSettings{RowCount: 7, ClassMode: "all"}
 }
 func (s *MulticlassRelativeSettings) UnmarshalJSON(data []byte) error {
-	return strictUnmarshal(data, s)
+	return jsonx.Unmarshal(data, s)
 }
 func (MulticlassRelativeSettings) Kind() WidgetKind            { return WidgetKindMulticlassRelative }
 func (s MulticlassRelativeSettings) normalized() SettingsValue { return s.Normalized() }
@@ -468,8 +468,8 @@ type RadarSettings struct {
 	ShowPhrases bool `json:"showPhrases"`
 }
 
-func (s *RadarSettings) setDefaults()                    { *s = RadarSettings{true} }
-func (s *RadarSettings) UnmarshalJSON(data []byte) error { return strictUnmarshal(data, s) }
+func (s *RadarSettings) SetDefaults()                    { *s = RadarSettings{true} }
+func (s *RadarSettings) UnmarshalJSON(data []byte) error { return jsonx.Unmarshal(data, s) }
 func (RadarSettings) Kind() WidgetKind                   { return WidgetKindRadar }
 func (s RadarSettings) normalized() SettingsValue        { return s }
 func (s RadarSettings) Normalized() RadarSettings        { return s }
@@ -479,8 +479,8 @@ type TrackMapSettings struct {
 	Transparent    bool `json:"transparent"`
 }
 
-func (s *TrackMapSettings) setDefaults()                    { *s = TrackMapSettings{ShowTrackLabel: true} }
-func (s *TrackMapSettings) UnmarshalJSON(data []byte) error { return strictUnmarshal(data, s) }
+func (s *TrackMapSettings) SetDefaults()                    { *s = TrackMapSettings{ShowTrackLabel: true} }
+func (s *TrackMapSettings) UnmarshalJSON(data []byte) error { return jsonx.Unmarshal(data, s) }
 func (TrackMapSettings) Kind() WidgetKind                   { return WidgetKindTrackMap }
 func (s TrackMapSettings) normalized() SettingsValue        { return s }
 func (s TrackMapSettings) Normalized() TrackMapSettings     { return s }
@@ -493,10 +493,10 @@ type TrackWeatherSettings struct {
 	ShowWind    bool `json:"showWind"`
 }
 
-func (s *TrackWeatherSettings) setDefaults() {
+func (s *TrackWeatherSettings) SetDefaults() {
 	*s = TrackWeatherSettings{ShowAmbient: true, ShowTrack: true, ShowRain: true, ShowWind: true}
 }
-func (s *TrackWeatherSettings) UnmarshalJSON(data []byte) error { return strictUnmarshal(data, s) }
+func (s *TrackWeatherSettings) UnmarshalJSON(data []byte) error { return jsonx.Unmarshal(data, s) }
 func (TrackWeatherSettings) Kind() WidgetKind                   { return WidgetKindTrackWeather }
 func (s TrackWeatherSettings) normalized() SettingsValue        { return s }
 func (s TrackWeatherSettings) Normalized() TrackWeatherSettings { return s }

@@ -7,7 +7,6 @@ import (
 	"io"
 	"reflect"
 	"strconv"
-	"strings"
 	"time"
 
 	"vantare/core/internal/jsonx"
@@ -78,14 +77,6 @@ func objectMembers(data []byte) (map[string]json.RawMessage, error) {
 	return out, nil
 }
 
-func wireName(field reflect.StructField) string {
-	if name := field.Tag.Get("wire"); name != "" {
-		return name
-	}
-	name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
-	return name
-}
-
 func marshalTagged(v tagged) ([]byte, error) {
 	value := reflect.ValueOf(v)
 	tag := value.Field(0).String()
@@ -96,7 +87,7 @@ func marshalTagged(v tagged) ([]byte, error) {
 	if !ok {
 		return nil, protocol("variante desconocida")
 	}
-	tagName := wireName(value.Type().Field(0))
+	tagName := jsonx.Name(value.Type().Field(0))
 	body := strconv.AppendQuote([]byte{'{'}, tagName)
 	body = append(body, ':')
 	body = strconv.AppendQuote(body, tag)
@@ -107,7 +98,7 @@ func marshalTagged(v tagged) ([]byte, error) {
 			return nil, err
 		}
 		body = append(body, ',')
-		body = strconv.AppendQuote(body, wireName(field))
+		body = strconv.AppendQuote(body, jsonx.Name(field))
 		body = append(body, ':')
 		body = append(body, data...)
 	}
@@ -130,7 +121,7 @@ func marshalExternal(v any) ([]byte, error) {
 		return nil, protocol("falta la variante")
 	}
 	payload := value.Field(index).Elem()
-	tag := wireName(value.Type().Field(index))
+	tag := jsonx.Name(value.Type().Field(index))
 	if payload.Type() == reflect.TypeFor[struct{}]() {
 		return strconv.AppendQuote(nil, tag), nil
 	}

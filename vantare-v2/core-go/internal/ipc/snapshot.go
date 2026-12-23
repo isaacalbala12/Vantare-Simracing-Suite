@@ -7,9 +7,11 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"sync"
 	"time"
 
 	"vantare/core/internal/domain"
+	"vantare/core/internal/jsonx"
 )
 
 // WireSnapshot es una foto con la versión de contrato con la que llegó.
@@ -50,9 +52,9 @@ func enumName[T ~uint8](names []string, v T) string {
 	return names[v]
 }
 
-func enumDecoder(names []string) decoder {
-	return func(r *reader, v reflect.Value) error {
-		text, err := r.text()
+func enumDecoder(names []string) jsonx.Decoder {
+	return func(r *jsonx.Reader, v reflect.Value) error {
+		text, err := r.Text()
 		if err != nil {
 			return err
 		}
@@ -65,16 +67,12 @@ func enumDecoder(names []string) decoder {
 	}
 }
 
-// read lee el valor siguiente en dst, que es un puntero.
-func (r *reader) read(dst any) error {
-	v := reflect.ValueOf(dst).Elem()
-	return decoderOf(v.Type())(r, v)
-}
-
 // domainDecoder es el lector de los tipos del dominio con forma propia en el
 // cable, o nil.
-func domainDecoder(t reflect.Type) decoder {
+func domainDecoder(t reflect.Type) jsonx.Decoder {
 	switch t {
+	case reflect.TypeFor[domain.State](), reflect.TypeFor[domain.Session](), reflect.TypeFor[domain.Car](), reflect.TypeFor[domain.Player]():
+		return marking(t)
 	case reflect.TypeFor[domain.Capability]():
 		return enumDecoder(capabilityNames)
 	case reflect.TypeFor[domain.DrivingSituation]():
@@ -113,9 +111,9 @@ func domainDecoder(t reflect.Type) decoder {
 	return nil
 }
 
-func decodeDuration(r *reader, v reflect.Value) error {
+func decodeDuration(r *jsonx.Reader, v reflect.Value) error {
 	var d WireDuration
-	if err := r.read(&d); err != nil {
+	if err := r.Read(&d); err != nil {
 		return err
 	}
 	duration, err := d.duration()
@@ -123,14 +121,14 @@ func decodeDuration(r *reader, v reflect.Value) error {
 	return err
 }
 
-func decodeOrigin(r *reader, v reflect.Value) error {
+func decodeOrigin(r *jsonx.Reader, v reflect.Value) error {
 	var o struct {
 		Simulator  string            `json:"simulator" required:"true"`
 		Kind       domain.SourceKind `json:"kind" required:"true"`
 		SourceTime *time.Duration    `json:"source_time"`
 		ReceivedAt time.Duration     `json:"received_at" required:"true"`
 	}
-	if err := r.read(&o); err != nil {
+	if err := r.Read(&o); err != nil {
 		return err
 	}
 	origin := domain.Origin{
@@ -144,52 +142,52 @@ func decodeOrigin(r *reader, v reflect.Value) error {
 	return nil
 }
 
-func decodeSessionKind(r *reader, v reflect.Value) error {
+func decodeSessionKind(r *jsonx.Reader, v reflect.Value) error {
 	k := v.Addr().Interface().(*domain.SessionKind)
 	other := int(domain.SessionKindOther)
-	i, err := r.variant(sessionKindNames, func(i int) bool { return i == other },
-		func(int) error { return r.read(&k.Other) })
+	i, err := variant(r, sessionKindNames, func(i int) bool { return i == other },
+		func(int) error { return r.Read(&k.Other) })
 	k.Tag = domain.SessionKindTag(i)
 	return err
 }
 
-func decodeFlagKind(r *reader, v reflect.Value) error {
+func decodeFlagKind(r *jsonx.Reader, v reflect.Value) error {
 	k := v.Addr().Interface().(*domain.FlagKind)
 	other := int(domain.FlagKindOther)
-	i, err := r.variant(flagKindNames, func(i int) bool { return i == other },
-		func(int) error { return r.read(&k.Other) })
+	i, err := variant(r, flagKindNames, func(i int) bool { return i == other },
+		func(int) error { return r.Read(&k.Other) })
 	k.Tag = domain.FlagKindTag(i)
 	return err
 }
 
-func decodeFlagScope(r *reader, v reflect.Value) error {
+func decodeFlagScope(r *jsonx.Reader, v reflect.Value) error {
 	s := v.Addr().Interface().(*domain.FlagScope)
-	i, err := r.variant(flagScopeNames, func(i int) bool { return i != int(domain.FlagScopeSession) },
+	i, err := variant(r, flagScopeNames, func(i int) bool { return i != int(domain.FlagScopeSession) },
 		func(i int) error {
 			if i == int(domain.FlagScopeSector) {
-				return r.read(&s.Sector)
+				return r.Read(&s.Sector)
 			}
-			return r.read(&s.Car)
+			return r.Read(&s.Car)
 		})
 	s.Tag = domain.FlagScopeTag(i)
 	return err
 }
 
-func decodeGap(r *reader, v reflect.Value) error {
+func decodeGap(r *jsonx.Reader, v reflect.Value) error {
 	g := v.Addr().Interface().(*domain.Gap)
-	i, err := r.variant(gapNames, func(int) bool { return true }, func(i int) error {
+	i, err := variant(r, gapNames, func(int) bool { return true }, func(i int) error {
 		if i == int(domain.GapKindLaps) {
 			var laps struct {
 				Count uint32 `json:"count" required:"true"`
 			}
-			err := r.read(&laps)
+			err := r.Read(&laps)
 			g.Count = laps.Count
 			return err
 		}
 		var lapTime struct {
 			Seconds float64 `json:"seconds" required:"true"`
 		}
-		err := r.read(&lapTime)
+		err := r.Read(&lapTime)
 		g.Seconds = lapTime.Seconds
 		return err
 	})
@@ -199,17 +197,17 @@ func decodeGap(r *reader, v reflect.Value) error {
 
 // decodeFlags lee una lista de banderas: vacía y conocida no es lo mismo que sin
 // dato, así que [] no queda en nil.
-func decodeFlags(r *reader, v reflect.Value) error {
-	if err := r.open('['); err != nil {
+func decodeFlags(r *jsonx.Reader, v reflect.Value) error {
+	if err := r.Open('['); err != nil {
 		return err
 	}
 	flags := []domain.Flag{}
-	for r.next(']') {
+	for r.Next(']') {
 		var flag struct {
 			Kind  domain.FlagKind  `json:"kind" required:"true"`
 			Scope domain.FlagScope `json:"scope" required:"true"`
 		}
-		if err := r.read(&flag); err != nil {
+		if err := r.Read(&flag); err != nil {
 			return err
 		}
 		flags = append(flags, domain.Flag{Kind: flag.Kind, Scope: flag.Scope})
@@ -219,12 +217,12 @@ func decodeFlags(r *reader, v reflect.Value) error {
 }
 
 // decodeFuelHistory lee la lista de [vuelta, litros], de diez como mucho.
-func decodeFuelHistory(r *reader, v reflect.Value) error {
-	if err := r.open('['); err != nil {
+func decodeFuelHistory(r *jsonx.Reader, v reflect.Value) error {
+	if err := r.Open('['); err != nil {
 		return err
 	}
 	history := v.Addr().Interface().(*[10]domain.FuelLap)
-	for n := 0; r.next(']'); n++ {
+	for n := 0; r.Next(']'); n++ {
 		if n == len(history) {
 			return protocol("más de diez vueltas de combustible")
 		}
@@ -251,11 +249,11 @@ func isQuality(t reflect.Type) bool {
 	return t.Kind() == reflect.Struct && t.NumField() == 2 && t.Field(0).Type == reflect.TypeFor[domain.QualityLevel]()
 }
 
-func qualityDecoder(t reflect.Type) decoder {
+func qualityDecoder(t reflect.Type) jsonx.Decoder {
 	value := t.Field(1).Type
-	return func(r *reader, v reflect.Value) error {
-		if r.peek() != '{' {
-			text, err := r.text()
+	return func(r *jsonx.Reader, v reflect.Value) error {
+		if r.Peek() != '{' {
+			text, err := r.Text()
 			switch {
 			case err != nil:
 				return err
@@ -268,11 +266,13 @@ func qualityDecoder(t reflect.Type) decoder {
 			}
 			return nil
 		}
-		r.pos++
-		if !r.next('}') {
+		if err := r.Open('{'); err != nil {
+			return err
+		}
+		if !r.Next('}') {
 			return protocol("calidad inválida")
 		}
-		key, err := r.key()
+		key, err := r.Key()
 		if err != nil {
 			return err
 		}
@@ -281,13 +281,63 @@ func qualityDecoder(t reflect.Type) decoder {
 			return protocol("calidad desconocida")
 		}
 		v.Field(0).SetUint(uint64(level))
-		if err := decoderOf(value)(r, v.Field(1)); err != nil {
+		if err := wire.Of(value)(r, v.Field(1)); err != nil {
 			return err
 		}
-		if r.next('}') {
+		if r.Next('}') {
 			return protocol("calidad inválida")
 		}
 		return nil
+	}
+}
+
+// signalled es un campo de la foto que entrega una señal; absent, si puede
+// llegar sin pedirla.
+type signalled struct {
+	index  []int
+	signal Signal
+	absent bool
+}
+
+var signalCache sync.Map // reflect.Type -> []signalled
+
+func signalsOf(t reflect.Type) []signalled {
+	if s, ok := signalCache.Load(t); ok {
+		return s.([]signalled)
+	}
+	var list []signalled
+	for _, m := range jsonx.Members(t) {
+		if name, ok := m.Field.Tag.Lookup("signal"); ok {
+			signal := Signal(slices.Index(signalNames[:], name))
+			list = append(list, signalled{m.Index, signal, m.Field.Tag.Get("absent") == "true"})
+		}
+	}
+	s, _ := signalCache.LoadOrStore(t, list)
+	return s.([]signalled)
+}
+
+// markNotRequested prepara una calidad, o una lista fija, antes de leerla.
+func markNotRequested(v reflect.Value) {
+	switch {
+	case isQuality(v.Type()):
+		v.Field(0).SetUint(uint64(notRequested))
+	case v.Kind() == reflect.Array:
+		for i := range v.Len() {
+			markNotRequested(v.Index(i))
+		}
+	}
+}
+
+// marking lee la estructura marcando antes las señales que no pueden faltar.
+func marking(t reflect.Type) jsonx.Decoder {
+	object := wire.Object(t)
+	return func(r *jsonx.Reader, v reflect.Value) error {
+		for _, s := range signalsOf(t) {
+			if !s.absent {
+				markNotRequested(v.FieldByIndex(s.index))
+			}
+		}
+		return object(r, v)
 	}
 }
 
@@ -315,18 +365,15 @@ func settle(v reflect.Value) bool {
 // ser nil.
 func restoreFields[T any](target, previous *T, requested, delivered Demand) error {
 	current := reflect.ValueOf(target).Elem()
-	for _, m := range membersOf(current.Type()) {
-		if !m.signalled {
-			continue
-		}
-		field := current.FieldByIndex(m.path)
+	for _, m := range signalsOf(current.Type()) {
+		field := current.FieldByIndex(m.index)
 		switch {
 		case delivered.Contains(m.signal):
 			if settle(field) && !m.absent {
 				return protocol("señal entregada marcada como no pedida")
 			}
 		case requested.Contains(m.signal) && previous != nil:
-			field.Set(reflect.ValueOf(previous).Elem().FieldByIndex(m.path))
+			field.Set(reflect.ValueOf(previous).Elem().FieldByIndex(m.index))
 		default:
 			field.SetZero()
 		}

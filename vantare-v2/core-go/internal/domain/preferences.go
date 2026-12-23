@@ -75,10 +75,10 @@ func DefaultPerformancePreferences() PerformancePreferences {
 	return PerformancePreferences{Level: PerformanceLevelBalanced, Widgets: map[string]uint16{}}
 }
 
-func (p *PerformancePreferences) setDefaults()       { *p = DefaultPerformancePreferences() }
-func (p *PerformancePreferences) denyUnknownFields() {}
+func (p *PerformancePreferences) SetDefaults() { *p = DefaultPerformancePreferences() }
+func (p *PerformancePreferences) DenyUnknown() {}
 func (p *PerformancePreferences) UnmarshalJSON(data []byte) error {
-	return strictUnmarshal(data, p)
+	return jsonx.Unmarshal(data, p)
 }
 
 // MarshalJSON trata el valor cero como el valor por defecto.
@@ -118,9 +118,9 @@ type ShowIn struct {
 
 func DefaultShowIn() ShowIn                       { return ShowIn{true, true, true} }
 func (s ShowIn) IsAll() bool                      { return s == DefaultShowIn() }
-func (s *ShowIn) setDefaults()                    { *s = DefaultShowIn() }
-func (s *ShowIn) denyUnknownFields()              {}
-func (s *ShowIn) UnmarshalJSON(data []byte) error { return strictUnmarshal(data, s) }
+func (s *ShowIn) SetDefaults()                    { *s = DefaultShowIn() }
+func (s *ShowIn) DenyUnknown()                    {}
+func (s *ShowIn) UnmarshalJSON(data []byte) error { return jsonx.Unmarshal(data, s) }
 
 // Límites del frame de un widget.
 const (
@@ -131,14 +131,13 @@ const (
 )
 
 type Size struct {
-	Width  jsonx.F32 `json:"width"`
-	Height jsonx.F32 `json:"height"`
+	Width  jsonx.F32 `json:"width" required:"true"`
+	Height jsonx.F32 `json:"height" required:"true"`
 }
 
-func (s *Size) denyUnknownFields() {}
+func (s *Size) DenyUnknown() {}
 
-func (s *Size) requiredFields() []string        { return []string{"width", "height"} }
-func (s *Size) UnmarshalJSON(data []byte) error { return strictUnmarshal(data, s) }
+func (s *Size) UnmarshalJSON(data []byte) error { return jsonx.Unmarshal(data, s) }
 
 func (s Size) Valid() bool {
 	finitePositive := func(v jsonx.F32) bool { return v > 0 && v-v == 0 }
@@ -160,9 +159,9 @@ type Geometry struct {
 
 func DefaultGeometry() Geometry                     { return Geometry{AspectLocked: true} }
 func (g Geometry) IsDefault() bool                  { return g.Size == nil && g.AspectLocked }
-func (g *Geometry) setDefaults()                    { *g = DefaultGeometry() }
-func (g *Geometry) denyUnknownFields()              {}
-func (g *Geometry) UnmarshalJSON(data []byte) error { return strictUnmarshal(data, g) }
+func (g *Geometry) SetDefaults()                    { *g = DefaultGeometry() }
+func (g *Geometry) DenyUnknown()                    {}
+func (g *Geometry) UnmarshalJSON(data []byte) error { return jsonx.Unmarshal(data, g) }
 
 // MotionPolicy: true reduce el movimiento.
 type MotionPolicy bool

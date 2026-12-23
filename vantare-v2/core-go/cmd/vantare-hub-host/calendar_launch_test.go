@@ -57,16 +57,22 @@ func TestTheCalendarArmsThroughTheRealLauncher(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	resident, err := json.Marshal(ipc.LauncherStatus{Version: ipc.LauncherVersion, UpdatedMs: ipc.NowMS(), Profiles: []ipc.Registration{},
-		Extension: &ipc.ExecutionStatus{Instance: ipc.ResidentInstance(strings.Repeat("1", 64)),
-			Capabilities: []ipc.Capability{ipc.CapabilityRevisionCheckedLaunch}, FirstRetainedSeq: 1, Events: []ipc.ExecutionEvent{}}})
-	if err != nil {
-		t.Fatal(err)
+	// El latido del residente caduca a los 3 s: se renueva antes de cada orden, como
+	// hace el residente de verdad, para que un equipo cargado no lo dé por ido.
+	beat := func() {
+		t.Helper()
+		status, err := json.Marshal(ipc.LauncherStatus{Version: ipc.LauncherVersion, UpdatedMs: ipc.NowMS(), Profiles: []ipc.Registration{},
+			Extension: &ipc.ExecutionStatus{Instance: ipc.ResidentInstance(strings.Repeat("1", 64)),
+				Capabilities: []ipc.Capability{ipc.CapabilityRevisionCheckedLaunch}, FirstRetainedSeq: 1, Events: []ipc.ExecutionEvent{}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(ipc.LauncherStatusPath(env.Launcher), status, 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
+	beat()
 	if err := os.WriteFile(env.Launcher, data, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(ipc.LauncherStatusPath(env.Launcher), resident, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	// Una serie horaria desde hoy a las 00:00 UTC; se arma la de dentro de una hora o más.
@@ -129,6 +135,7 @@ func TestTheCalendarArmsThroughTheRealLauncher(t *testing.T) {
 		return got
 	}
 	arm := func(generation, revision string) answer {
+		beat()
 		return ask("calendar.launchArm", map[string]any{"profile": "qa", "baseRevision": revision, "armedGeneration": generation,
 			"mode": map[string]any{"kind": "once", "seriesId": "daily", "startAt": start}})
 	}

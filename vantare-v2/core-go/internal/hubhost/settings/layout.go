@@ -142,7 +142,7 @@ func (d Document) Performance() (Fields, error) {
 	if err != nil {
 		return nil, err
 	}
-	for key, value := range fields {
+	for key := range fields {
 		var level PerformanceLevel
 		var widgets map[string]*uint16
 		switch key {

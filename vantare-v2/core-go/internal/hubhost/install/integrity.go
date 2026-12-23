@@ -5,6 +5,7 @@ package install
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
@@ -18,6 +19,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"syscall"
 
 	"vantare/core/internal/hubhost/strict"
@@ -210,36 +213,84 @@ func (m *Manifest) listed(directory string) error {
 	return err
 }
 
-// verify comprueba además el contenido de cada archivo.
-func (m *Manifest) verify(directory string) error {
+// verifyWorkers acota los archivos que se comprueban a la vez: puede haber un
+// juego en marcha.
+const verifyWorkers = 4
+
+// verify comprueba además el contenido de cada archivo. El error es siempre el
+// del primer archivo malo según el manifiesto, acabe cuando acabe.
+func (m *Manifest) verify(ctx context.Context, directory string) error {
 	if err := m.listed(directory); err != nil {
 		return err
 	}
-	for _, file := range m.Files {
-		target := filepath.Join(directory, filepath.FromSlash(file.Path))
-		info, err := os.Stat(target)
+	// Los índices se reparten en orden y todo el repartido se termina: tras un
+	// fallo no se empieza otro, y los anteriores a él ya tienen dueño.
+	failures := make([]error, len(m.Files))
+	var next atomic.Int64
+	var failed atomic.Bool
+	var workers sync.WaitGroup
+	for range verifyWorkers {
+		workers.Go(func() {
+			for !failed.Load() && ctx.Err() == nil {
+				i := int(next.Add(1)) - 1
+				if i >= len(m.Files) {
+					return
+				}
+				if failures[i] = m.Files[i].verify(ctx, directory); failures[i] != nil {
+					failed.Store(true)
+				}
+			}
+		})
+	}
+	workers.Wait()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	for _, err := range failures {
 		if err != nil {
 			return err
-		}
-		sum, err := hashFile(target)
-		if err != nil || uint64(info.Size()) != file.Size || sum != file.Sha256 {
-			return denied("integrity")
-		}
-		if !strings.EqualFold(filepath.Ext(file.Path), ".exe") {
-			continue
-		}
-		if err := verifyPE(target); err != nil {
-			return err
-		}
-		sidecar, err := files.Read(target+".sha256", 4096)
-		if err != nil || string(sidecar) != file.Sha256+"  "+filepath.Base(target)+"\n" {
-			return denied("sidecar")
 		}
 	}
 	return nil
 }
 
-func hashFile(path string) (string, error) {
+func (f member) verify(ctx context.Context, directory string) error {
+	target := filepath.Join(directory, filepath.FromSlash(f.Path))
+	info, err := os.Stat(target)
+	if err != nil {
+		return err
+	}
+	sum, err := hashFile(ctx, target)
+	if err != nil || uint64(info.Size()) != f.Size || sum != f.Sha256 {
+		return denied("integrity")
+	}
+	if !strings.EqualFold(filepath.Ext(f.Path), ".exe") {
+		return nil
+	}
+	if err := verifyPE(target); err != nil {
+		return err
+	}
+	sidecar, err := files.Read(target+".sha256", 4096)
+	if err != nil || string(sidecar) != f.Sha256+"  "+filepath.Base(target)+"\n" {
+		return denied("sidecar")
+	}
+	return nil
+}
+
+// interruptible corta la lectura de un archivo grande al cancelar.
+type interruptible struct {
+	ctx  context.Context
+	from io.Reader
+}
+
+func (r interruptible) Read(buffer []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return r.from.Read(buffer)
+}
+
+func hashFile(ctx context.Context, path string) (string, error) {
 	if err := rejectLinks(path); err != nil {
 		return "", err
 	}
@@ -249,7 +300,7 @@ func hashFile(path string) (string, error) {
 	}
 	defer file.Close()
 	hash := sha256.New()
-	if _, err := io.Copy(hash, file); err != nil {
+	if _, err := io.Copy(hash, interruptible{ctx, file}); err != nil {
 		return "", err
 	}
 	return hex.EncodeToString(hash.Sum(nil)), nil
@@ -349,7 +400,7 @@ func UI(generation string) (string, error) {
 			return "", denied(required)
 		}
 	}
-	if err := m.verify(generation); err != nil {
+	if err := m.verify(context.Background(), generation); err != nil {
 		return "", err
 	}
 	return Canonical(filepath.Join(generation, "hub-ui", "vantare-hub-ui.exe"))

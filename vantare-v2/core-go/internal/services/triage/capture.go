@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	_ "embed"
+	"encoding/json"
 	"io"
 	"os"
 	"os/exec"
@@ -80,6 +81,17 @@ func capture(system bool) (observed, error) {
 	if strict.Unmarshal(data, &result) != nil {
 		return observed{}, services.ErrProtocol
 	}
+	// Como serde, un entero sigue siendo entero: en float64 no se distinguiría y
+	// la lista blanca lo descartaría.
+	var exact struct {
+		System any `json:"system"`
+	}
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.UseNumber()
+	if decoder.Decode(&exact) != nil {
+		return observed{}, services.ErrProtocol
+	}
+	result.System = exact.System
 	return result, result.valid()
 }
 

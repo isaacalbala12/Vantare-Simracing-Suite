@@ -376,6 +376,7 @@ func (m *Module) arm(h module.Host, p params, now time.Time) (LaunchView, *Confi
 	if err != nil {
 		return none, nil, err
 	}
+	b.person = h.Status().Person
 	saved, err := m.prepareLaunch(&p.Mode, now.UnixMilli())
 	if err != nil {
 		return none, nil, err
@@ -404,12 +405,6 @@ func (m *Module) publish(h module.Host, force bool) error {
 
 // Subscribe implementa [module.Subscriber].
 func (m *Module) Subscribe(h module.Host, _ string) error { return m.publish(h, true) }
-
-// Closing desarma antes de cerrar.
-func (m *Module) Closing(h module.Host) error {
-	m.launch.stopAll("hubClosed")
-	return m.publish(h, false)
-}
 
 func (m *Module) tickLaunch(h module.Host, now time.Time) error {
 	if !m.launch.active() || m.options.Launcher == nil {
@@ -487,6 +482,10 @@ func (m *Module) Tick(h module.Host) error {
 				return err
 			}
 		}
+	}
+	// Con un cierre pendiente los avisos esperan: si se cancela, salen.
+	if h.Closing() {
+		return nil
 	}
 	windows := m.notifications()
 	m.notices.observeWindows(wall, windows)

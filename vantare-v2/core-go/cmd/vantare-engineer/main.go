@@ -131,6 +131,7 @@ type consumer struct {
 	radio   *engineer.Radio
 	local   *engineer.Local
 	start   time.Time
+	warning string // cursor sin guardar
 }
 
 func execute(args []string, stdin io.Reader, stdout, stderr io.Writer, stop chan struct{}, interrupt <-chan os.Signal) error {
@@ -138,6 +139,7 @@ func execute(args []string, stdin io.Reader, stdout, stderr io.Writer, stop chan
 	if err != nil {
 		return err
 	}
+	stderr = sink{stderr}
 	clips := o.clips
 	if clips == "" {
 		clips = engineer.DefaultCacheRoot()
@@ -192,7 +194,8 @@ func execute(args []string, stdin io.Reader, stdout, stderr io.Writer, stop chan
 			case <-interrupt:
 			}
 		})
-		err = c.pipe(stdout, stop)
+		// En --pipe stdout solo es el parte; en --stream es el protocolo.
+		err = c.pipe(sink{stdout}, stop)
 	}
 	stopped := radio.Clear()
 	err = errors.Join(err, stopped)
@@ -219,6 +222,15 @@ func (c *consumer) publish(runtimeError string) {
 	if c.local != nil {
 		c.local.Publish(c.radio, true, runtimeError)
 	}
+}
+
+// sink: abierto sin consola, la salida es un identificador nulo y escribir
+// falla. Lo que no se puede escribir se pierde, como en Rust.
+type sink struct{ to io.Writer }
+
+func (s sink) Write(p []byte) (int, error) {
+	_, _ = s.to.Write(p)
+	return len(p), nil
 }
 
 var errDenied = errors.New("la radio requiere una licencia válida de Engineer")
@@ -349,6 +361,16 @@ func (c *consumer) pipe(stdout io.Writer, stop <-chan struct{}) (err error) {
 	if err != nil {
 		return err
 	}
+	// El estado publicado lleva un texto fijo: el error cambia en cada intento y
+	// lo reescribiría cada segundo. El detalle va al parte.
+	consumerState.Unsaved = func(failure error) {
+		c.warning = ""
+		detail := ""
+		if failure != nil {
+			c.warning, detail = "cursor sin guardar; se reintenta", failure.Error()
+		}
+		fmt.Fprintf(stdout, `{"version":"vantare.radio.status.v1","warning":%q,"detail":%q}`+"\n", c.warning, detail)
+	}
 	client, err := connectEvents(c.options.pipe, c.options.coreImage, consumerState.Cursor())
 	if err != nil {
 		return err
@@ -417,7 +439,7 @@ func (c *consumer) pipe(stdout io.Writer, stop <-chan struct{}) (err error) {
 		if sourceLost {
 			c.publish("fuente ausente/obsoleta; esperando fotos y eventos")
 		} else {
-			c.publish("")
+			c.publish(c.warning)
 		}
 	}
 	return nil

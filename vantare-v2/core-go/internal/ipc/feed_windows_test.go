@@ -23,7 +23,7 @@ func active(epoch, revision, checked uint64) Policy {
 func stateOf(kind string) AccessState { return AccessState{Kind: kind} }
 
 func TestFeedPublishesFreshDenialsAndRetainsThemOnlyForTheirTTL(t *testing.T) {
-	cursor := cursorRights{1, 1}
+	cursor := cursorRights{epoch: 1, revision: 1}
 	until := uint64(999)
 	for _, state := range []AccessState{stateOf(AccessStateRevoked), stateOf(AccessStateExpired),
 		stateOf(AccessStateUnavailable), stateOf(AccessStateUnconfigured), stateOf(AccessStateRecoveryRequired),

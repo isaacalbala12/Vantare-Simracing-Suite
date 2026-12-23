@@ -1,6 +1,7 @@
 package supervisor
 
 import (
+	"errors"
 	"io"
 	"os"
 	"os/exec"
@@ -28,32 +29,36 @@ func newInstalled(t *testing.T) *installed {
 	}
 	// The launcher takes the Hub from the folder of the core.
 	for _, name := range []string{"vantare-core.exe", "vantare-hub.exe"} {
-		source, err := os.Open(self("").Path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		target, err := os.OpenFile(filepath.Join(filepath.Dir(i.image), name), os.O_CREATE|os.O_WRONLY, 0o700)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := io.Copy(target, source); err != nil {
-			t.Fatal(err)
-		}
-		source.Close()
-		if err := target.Close(); err != nil {
-			t.Fatal(err)
-		}
+		copySelf(t, filepath.Join(filepath.Dir(i.image), name))
 	}
 	return i
 }
 
-func (i *installed) start(token string) *launcherProcess {
+func copySelf(t *testing.T, path string) {
+	t.Helper()
+	source, err := os.Open(self("").Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer source.Close()
+	target, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY, 0o700)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = io.Copy(target, source)
+	if err := errors.Join(err, target.Close()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (i *installed) start(token string, env ...string) *launcherProcess {
 	i.t.Helper()
 	program := self("installed", i.root, i.instance, i.image, i.status)
 	cmd := exec.Command(program.Path, program.Args...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: noWindow}
 	cmd.Env = append(os.Environ(), "VANTARE_NATIVE_DATA_ROOT="+i.dir, "LOCALAPPDATA="+i.dir,
 		"VANTARE_BOOT_TOKEN="+token, "VANTARE_TEST_STATUS="+i.status, "VANTARE_TEST_HUB_EXIT="+i.exit)
+	cmd.Env = append(cmd.Env, env...)
 	log, err := os.OpenFile(i.log, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
 		i.t.Fatal(err)
@@ -166,6 +171,22 @@ func TestInstalledSessionWithTheHub(t *testing.T) {
 			}
 		})
 	}
+	// La que dejó un cierre forzado no relanza en el siguiente cierre normal.
+	t.Run("petición de reinicio de otra sesión", func(t *testing.T) {
+		i := newInstalled(t)
+		request := filepath.Join(i.root, "restart-request")
+		if err := os.WriteFile(request, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		p := i.start(bootToken)
+		i.hub(1)
+		i.nth("core", 1)
+		i.nth("overlays", 1)
+		i.hubExits("10")
+		if code := i.exitCode(p); code != 0 {
+			t.Fatal(code, i.lines(i.log))
+		}
+	})
 	for _, token := range []string{"", "0123456789ABCDEF0123456789ABCDEF"} {
 		t.Run("token inválido "+token, func(t *testing.T) {
 			i := newInstalled(t)
@@ -173,5 +194,31 @@ func TestInstalledSessionWithTheHub(t *testing.T) {
 				t.Fatal(code, i.lines(i.log))
 			}
 		})
+	}
+}
+
+// El envío de diagnóstico que no acaba a tiempo se corta sin perder la
+// actualización que se pidió aplicar al reiniciar.
+func TestAHalfSentDiagnosticDoesNotLoseTheUpdate(t *testing.T) {
+	// El lanzador busca los servicios junto a su propio ejecutable.
+	services := filepath.Join(filepath.Dir(self("").Path), servicesExe)
+	copySelf(t, services)
+	t.Cleanup(func() {
+		if err := os.Remove(services); err != nil {
+			t.Log(err)
+		}
+	})
+	i := newInstalled(t)
+	p := i.start(bootToken, diagnosticsEnv+"=1")
+	i.hub(1)
+	i.nth("core", 1)
+	i.nth("overlays", 1)
+	waitFor(t, "diagnóstico", func() bool { return i.said(i.status, "envío a medias") })
+	if err := os.WriteFile(filepath.Join(i.root, "staging", "pending.json"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	i.hubExits("10")
+	if code := i.exitCode(p); code != 0 || !i.said(i.status, "applied") {
+		t.Fatal(code, i.lines(i.log))
 	}
 }

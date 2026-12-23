@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -48,6 +49,19 @@ type Owner struct {
 	policy            ipc.Policy
 	denial            string
 	denied            bool // hay una denegación que aún no ha pasado por publishPolicy
+	// admitted: esta sesión de pista ya tenía acceso; un almacén que falla no se
+	// lo quita hasta que salga.
+	admitted bool
+	// unconfirmed: al abrir no se pudo escribir; no hay acceso hasta que una
+	// marca llegue a disco.
+	unconfirmed bool
+	failing     *time.Duration // sin disk: tick del primer fallo seguido
+	complained  bool
+	// revoking: hay una revocación que aún no está en disco; se reintenta hasta
+	// que quede, y revocation es el intento en vuelo.
+	revoking    bool
+	revocation  <-chan error
+	revocations uint64
 }
 
 // WallNow drops the monotonic reading: rollback detection must compare the
@@ -59,11 +73,17 @@ func OpenOwner(root, keys string, devices Devices, epoch uint64, now time.Time) 
 }
 
 func openWithGeneration(root, keys string, devices Devices, epoch uint64, now time.Time, generate func() (ipc.AccountGeneration, error)) (*Owner, error) {
+	return openAt(root, keys, devices, epoch, now, 0, generate)
+}
+
+// openAt fecha la apertura con el mismo reloj monótono que las publicaciones:
+// reabrir tarde no puede adelantar el tiempo efectivo.
+func openAt(root, keys string, devices Devices, epoch uint64, now time.Time, tick time.Duration, generate func() (ipc.AccountGeneration, error)) (*Owner, error) {
 	store, err := license.OpenStore(root, "core-rights-v1")
 	if err != nil {
 		return nil, err
 	}
-	o, err := restoreOwner(store, keys, devices, epoch, now, generate)
+	o, err := restoreOwner(store, keys, devices, epoch, now, tick, generate)
 	if err != nil {
 		_ = store.Close()
 		return nil, err
@@ -71,7 +91,7 @@ func openWithGeneration(root, keys string, devices Devices, epoch uint64, now ti
 	return o, nil
 }
 
-func restoreOwner(store *license.Store, keys string, devices Devices, epoch uint64, now time.Time, generate func() (ipc.AccountGeneration, error)) (*Owner, error) {
+func restoreOwner(store *license.Store, keys string, devices Devices, epoch uint64, now time.Time, tick time.Duration, generate func() (ipc.AccountGeneration, error)) (*Owner, error) {
 	authority, err := Restore(store, now.UnixMilli())
 	if err != nil {
 		return nil, err
@@ -127,18 +147,17 @@ func restoreOwner(store *license.Store, keys string, devices Devices, epoch uint
 	case err != nil:
 		return nil, err
 	}
-	if err := authority.Install(proof, now, 0); err != nil {
+	if err := authority.Install(proof, now, tick); err != nil {
 		if err == services.ErrDenied || err == services.ErrClock {
 			return o, o.quarantineBinding(AuthorityRejected, now)
 		}
 		return nil, err
 	}
+	o.boundSubject = b.Subject
 	if authority.Persist(store) != nil {
-		o.denial = ipc.AccessStateUnavailable
+		o.unconfirmed = true
 		authority.LeaveGame()
 		fmt.Fprintln(os.Stderr, "license-cache-authority-persist-failed")
-	} else {
-		o.boundSubject = b.Subject
 	}
 	return o, nil
 }
@@ -155,28 +174,58 @@ func (o *Owner) commit(write func() error) error {
 	return <-done
 }
 
-// persist guarda la marca de reloj de cada publicación.
-func (o *Owner) persist(tick time.Duration) error {
+// persist guarda la marca de reloj de cada publicación y, si el almacén falla,
+// dice desde cuándo.
+func (o *Owner) persist(tick time.Duration) (behind time.Duration, err error) {
 	if o.disk == nil {
-		return o.authority.Persist(o.store)
+		if err = o.authority.Persist(o.store); err == nil {
+			o.failing = nil
+		} else {
+			if o.failing == nil {
+				o.failing = &tick
+			}
+			behind = tick - *o.failing
+		}
+	} else {
+		write := o.authority.snapshot()
+		err = o.disk.mark(tick, func() error { return write(o.store) })
+		behind, _ = o.disk.status(tick)
 	}
-	write := o.authority.snapshot()
-	return o.disk.mark(tick, func() error { return write(o.store) })
+	// Se anota una vez por avería.
+	if err != nil && !o.complained {
+		fmt.Fprintln(os.Stderr, "license-authority-persist-failed")
+	}
+	o.complained = err != nil
+	return behind, err
 }
 
 func (o *Owner) Close() error {
 	if o.disk != nil {
 		o.disk.close()
+		o.disk = nil
+	}
+	// Última oportunidad para lo revocado.
+	if o.revoking && o.authority != nil && o.store != nil {
+		_ = o.revocationWrite()()
 	}
 	o.boundSubject, o.accountGeneration = "", ""
 	return o.store.Close()
 }
 
 func (o *Owner) AccountGeneration() (ipc.AccountGeneration, bool) {
-	if o.boundSubject == "" || o.denial != "" || o.accountGeneration == "" {
+	if o.boundSubject == "" || o.denial != "" || o.unconfirmed || o.accountGeneration == "" {
 		return "", false
 	}
 	return o.accountGeneration, true
+}
+
+// AccountPerson es la huella estable de la cuenta vinculada, "" sin ella. A
+// diferencia de la generación sobrevive a un reinicio; no vale para autorizar.
+func (o *Owner) AccountPerson() string {
+	if _, ok := o.AccountGeneration(); !ok {
+		return ""
+	}
+	return services.ContentHash([]byte("vantare.account-person.v1\x00" + o.boundSubject))
 }
 
 func (o *Owner) quarantineBinding(issue CacheIssue, now time.Time) error {
@@ -232,7 +281,10 @@ func (o *Owner) installFrom(text string, now time.Time, tick time.Duration, onli
 	case services.ErrInvalidCredential, services.ErrTooLarge, services.ErrDenied, services.ErrClock, services.ErrExpired:
 		// A rejected credential cannot revoke an already verified binding.
 	default:
-		o.denial = ipc.AccessStateUnavailable
+		// Renovar sin poder guardar no quita lo que ya había: manda el almacén.
+		if o.boundSubject == "" || !errors.Is(err, services.ErrStorage) && !errors.Is(err, services.ErrTooLarge) {
+			o.denial = ipc.AccessStateUnavailable
+		}
 	}
 	if o.denial != "" {
 		o.deny(o.denial)
@@ -248,6 +300,7 @@ func (o *Owner) install(text string, now time.Time, tick time.Duration, online b
 	if o.boundSubject != "" && o.boundSubject != proof.subject {
 		return services.ErrDenied
 	}
+	issued := o.authority.clock.LatestIssued
 	generation := o.accountGeneration
 	if o.boundSubject == "" || generation == "" {
 		generation, err = newAccountGeneration()
@@ -264,34 +317,84 @@ func (o *Owner) install(text string, now time.Time, tick time.Duration, online b
 		return err
 	}
 	saved, write := binding{1, text, proof.subject, proof.device}, o.authority.snapshot()
-	if err := o.commit(func() error {
+	// Lo firmado después sustituye a una revocación pendiente, y una revocación
+	// que llegue mientras se escribe anula esta instalación.
+	pending, revocations := o.revoking, o.revocations
+	o.revoking, o.revocation = false, nil
+	err = o.commit(func() error {
 		if err := o.store.Save("binding", saved); err != nil {
 			return err
 		}
 		return write(o.store)
-	}); err != nil {
+	})
+	if o.revocations != revocations {
+		return services.ErrDenied
+	}
+	if err != nil {
+		o.revoking = pending
+		// En disco sigue la credencial anterior: las marcas no pueden dejarla
+		// atrás o el siguiente arranque la apartaría.
+		if o.boundSubject != "" && issued != nil {
+			o.authority.clock.LatestIssued = issued
+		}
 		return err
 	}
-	o.boundSubject, o.accountGeneration = proof.subject, generation
+	o.boundSubject, o.accountGeneration, o.unconfirmed = proof.subject, generation, false
 	return nil
 }
 
+// Invalidate quita el acceso en memoria antes de tocar el disco. Si no se puede
+// escribir, queda pendiente y se reintenta en cada publicación.
 func (o *Owner) Invalidate(now time.Time, tick time.Duration) error {
-	o.accountGeneration, o.denial = "", ipc.AccessStateRevoked
+	return o.invalidate(now, tick, func() {})
+}
+
+// invalidate llama a publish con el acceso ya quitado, antes de esperar al disco.
+func (o *Owner) invalidate(now time.Time, tick time.Duration, publish func()) error {
+	o.accountGeneration, o.boundSubject, o.denial = "", "", ipc.AccessStateRevoked
+	o.admitted, o.unconfirmed = false, false
 	o.deny(o.denial)
+	o.policy.Revision++
+	o.policy.CheckedAtMs = uint64(max(0, now.UnixMilli()))
+	publish()
 	o.authority.Invalidate(now, tick)
-	write, marked := o.authority.snapshot(), false
-	err := o.commit(func() error {
-		if err := write(o.store); err != nil {
-			return err
-		}
-		marked = true
-		return o.store.Remove("binding")
-	})
-	if marked {
-		o.boundSubject = ""
+	o.revocations++
+	revocations := o.revocations
+	o.revoking, o.revocation = true, nil
+	err := o.commit(o.revocationWrite())
+	if err == nil && o.revocations == revocations {
+		o.revoking = false
 	}
 	return err
+}
+
+// revocationWrite borra la credencial aunque la marca no se pueda escribir.
+func (o *Owner) revocationWrite() func() error {
+	mark, store := o.authority.snapshot(), o.store
+	return func() error {
+		marked := mark(store)
+		if err := store.Remove("binding"); err != nil {
+			return err
+		}
+		return marked
+	}
+}
+
+// retryRevocation va por delante de las marcas de reloj y no espera al disco.
+func (o *Owner) retryRevocation() {
+	switch {
+	case !o.revoking:
+	case o.disk == nil:
+		o.revoking = o.revocationWrite()() != nil
+	case o.revocation == nil:
+		o.revocation = o.disk.do(o.revocationWrite())
+	default:
+		select {
+		case err := <-o.revocation:
+			o.revocation, o.revoking = nil, err != nil
+		default:
+		}
+	}
 }
 
 func (o *Owner) AdvanceObservedSession(snapshot *domain.Snapshot, started string, enteredAt, now time.Time, tick time.Duration) (ipc.Policy, error) {
@@ -319,17 +422,28 @@ func (v view) live() bool {
 func (o *Owner) advance(seen view, identity *SessionIdentity, enteredAt, now time.Time, tick time.Duration) (ipc.Policy, error) {
 	live, source, state, session := seen.live(), seen.source, seen.state, uint64(seen.session)
 	pausedSame := source == domain.SourceKindLive && state == domain.SourceStatePaused && o.hasGame && o.game == session
+	// Una entrada sellada antes de que la hora de Windows retrocediera cuenta
+	// como de ahora: no concede nada de más ni deja la carrera denegada.
+	if enteredAt.After(now) {
+		enteredAt = now
+	}
 	if live {
 		if o.hasGame && o.game != session {
 			o.authority.LeaveGame()
+			o.admitted = false
 		}
 		if o.boundSubject != "" && o.denial == "" {
 			if err := o.authority.EnterGameIdentified(session, identity, enteredAt, now, tick); err != nil {
-				o.denial = ipc.AccessStateUnavailable
-				if recovery, ok := o.authority.RecoveryState(now); ok {
-					o.denial = recovery.Kind
+				// La causa puede ser pasajera: se deniega esta publicación y la
+				// siguiente lo vuelve a evaluar.
+				if err == services.ErrConflict {
+					o.authority.LeaveGame()
 				}
-				o.deny(o.denial)
+				kind := ipc.AccessStateUnavailable
+				if recovery, ok := o.authority.RecoveryState(now); ok {
+					kind = recovery.Kind
+				}
+				o.deny(kind)
 				text := err.Error()
 				o.policy.Error = &text
 				return ipc.Policy{}, err
@@ -340,7 +454,7 @@ func (o *Owner) advance(seen view, identity *SessionIdentity, enteredAt, now tim
 		if o.hasGame || source == domain.SourceKindReplay {
 			o.authority.LeaveGame()
 		}
-		o.hasGame = false
+		o.hasGame, o.admitted = false, false
 	}
 	return o.publishPolicy(live, now, tick)
 }
@@ -348,14 +462,28 @@ func (o *Owner) advance(seen view, identity *SessionIdentity, enteredAt, now tim
 func (o *Owner) publishPolicy(live bool, now time.Time, tick time.Duration) (ipc.Policy, error) {
 	var rights []string
 	var rightsErr error
+	o.retryRevocation()
 	if o.boundSubject != "" && o.denial == "" {
 		if rights, rightsErr = o.authority.Rights(now, tick); rightsErr == nil {
-			if rightsErr = o.persist(tick); rightsErr != nil {
+			// Empezar exige haber podido escribir (al abrir o al instalar); un
+			// fallo posterior no corta la sesión de pista y fuera da un margen.
+			behind, err := o.persist(tick)
+			if o.unconfirmed {
+				written := err == nil
+				if o.disk != nil {
+					_, written = o.disk.status(tick)
+				}
+				o.unconfirmed = !written
+			}
+			if o.unconfirmed {
 				rights = nil
+			} else if err == errWriterPanicked || err != nil && !o.admitted && behind > storeMargin {
+				rights, rightsErr = nil, err
 			}
 		}
 	}
-	valid := rightsErr == nil && o.denial == "" && o.authority.CredentialCurrent()
+	valid := rightsErr == nil && o.denial == "" && !o.unconfirmed && o.authority.CredentialCurrent()
+	o.admitted = o.admitted || o.hasGame && valid
 	catalog := Access(rights)
 	operational := slices.ContainsFunc(rights, func(key string) bool { return strings.HasPrefix(key, "vantare.operational.") })
 	module := func(key string) bool {
@@ -384,6 +512,8 @@ func (o *Owner) publishPolicy(live bool, now time.Time, tick time.Duration) (ipc
 		state.Kind = ipc.AccessStateUnconfigured
 	case rightsErr != nil:
 		state.Kind = ipc.AccessStateUnavailable
+	case o.unconfirmed:
+		state.Kind = ipc.AccessStateUnavailable
 	case o.denial != "":
 		state.Kind = o.denial
 	case o.boundSubject == "":
@@ -407,7 +537,7 @@ func (o *Owner) publishPolicy(live bool, now time.Time, tick time.Duration) (ipc
 	if cause == nil {
 		if o.verifier == nil {
 			cause = services.ErrUnconfigured
-		} else if o.denial != "" {
+		} else if o.denial != "" || o.unconfirmed {
 			cause = services.ErrDenied
 		}
 	}

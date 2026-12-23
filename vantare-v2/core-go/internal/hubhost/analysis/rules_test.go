@@ -283,8 +283,9 @@ func TestPendingAndSession(t *testing.T) {
 		t.Fatal("quedó la sesión anterior", r.err)
 	}
 	second = run(t, m, h, "analysis.open", `,"id":"`+ids(t, m, h)[1]+`"`).payload.(openReply).Session
-	if err := m.Closing(h); err != nil || compare(second) != "analysisNotFound" {
-		t.Fatal("el cierre no suelta la sesión", err)
+	// El cierre puede cancelarse: la sesión abierta sigue ahí.
+	if err := m.Closing(h); err != nil || m.session != second {
+		t.Fatal("el cierre pendiente soltó la sesión", err)
 	}
 	for _, bad := range []struct{ method, fields string }{
 		{"analysis.status", `,"id":"x"`}, {"analysis.open", ``}, {"analysis.compare", `,"session":"x","a":1`},

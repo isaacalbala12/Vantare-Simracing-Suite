@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,6 +14,7 @@ import (
 
 	"vantare/core/internal/hubhost/module"
 	"vantare/core/internal/hubhost/studio"
+	"vantare/core/internal/ipc/files"
 )
 
 const (
@@ -118,11 +118,9 @@ func snapshotWidget(id string) studio.WidgetKind {
 	return best
 }
 
-func link(info fs.FileInfo) bool { return info.Mode()&(fs.ModeSymlink|fs.ModeIrregular) != 0 }
-
 func regularDir(path string) bool {
 	info, err := os.Lstat(path)
-	return err == nil && info.IsDir() && !link(info)
+	return err == nil && info.IsDir()
 }
 
 // openFixture es variable para probar un cambio justo al abrir.
@@ -135,7 +133,7 @@ func readFixture(root, name string) ([]byte, bool) {
 	}
 	path := filepath.Join(root, name)
 	before, err := os.Lstat(path)
-	if err != nil || !before.Mode().IsRegular() || before.Size() > byteLimit {
+	if err != nil || !files.Ordinary(path, before) || before.Size() > byteLimit {
 		return nil, false
 	}
 	file, err := openFixture(path)

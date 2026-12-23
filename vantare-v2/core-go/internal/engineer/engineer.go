@@ -4,6 +4,7 @@ package engineer
 
 import (
 	"errors"
+	"time"
 
 	"vantare/core/internal/flows"
 )
@@ -20,6 +21,13 @@ type Applied struct {
 type Engineer struct {
 	cursor   *flows.Cursor
 	revision *[2]uint64 // época y secuencia de la última foto
+
+	// Unsaved, si está, hace que un punto de control que no se puede guardar no
+	// detenga el consumo: se avanza en memoria y se reintenta. Recibe el primer
+	// fallo y, al recuperarse, nil.
+	Unsaved func(error)
+	pending bool // el disco va por detrás de la memoria
+	retryAt time.Time
 }
 
 // Resume parte del punto de control guardado.
@@ -41,8 +49,8 @@ func (e *Engineer) Cursor() *flows.Cursor {
 }
 
 // Apply recibe un frame ya validado por el códec de flows. Guarda el punto de
-// control antes de confirmar: un fallo no adelanta ni
-// la memoria ni el cursor. El cursor garantiza no repetir el hecho, no que el
+// control antes de confirmar: sin Unsaved, un fallo no adelanta ni la memoria
+// ni el cursor. El cursor garantiza no repetir el hecho, no que el
 // audio suene exactamente una vez si el proceso muere entre guardar y sonar.
 func (e *Engineer) Apply(frame *flows.Frame, checkpoint string) (Applied, error) {
 	var result Applied
@@ -81,11 +89,23 @@ func (e *Engineer) Apply(frame *flows.Frame, checkpoint string) (Applied, error)
 		}
 		result.Baseline, next = e.revision == nil, frame.Tail
 	}
-	if e.cursor == nil || *e.cursor != next {
-		if err := saveCursor(checkpoint, next); err != nil {
+	if e.cursor == nil || *e.cursor != next || e.pending && !time.Now().Before(e.retryAt) {
+		if err := e.save(checkpoint, next); err != nil {
 			return Applied{}, err
 		}
 	}
 	e.cursor, e.revision = &next, &revision
 	return result, nil
+}
+
+func (e *Engineer) save(checkpoint string, cursor flows.Cursor) error {
+	err := saveCursor(checkpoint, cursor)
+	if e.Unsaved == nil {
+		return err
+	}
+	if (err != nil) != e.pending {
+		e.Unsaved(err)
+	}
+	e.pending, e.retryAt = err != nil, time.Now().Add(time.Second)
+	return nil
 }

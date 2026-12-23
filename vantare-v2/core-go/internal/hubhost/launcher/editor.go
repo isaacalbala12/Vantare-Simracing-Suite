@@ -350,6 +350,7 @@ func save(path string, draft *Draft, revision string, found *engine.Discovery, r
 	if err != nil {
 		return err
 	}
+	before := weigh(&s.Document)
 	document := s.Document
 	if err := apply(&document, draft, found, reserved, keys); err != nil {
 		return err
@@ -358,5 +359,5 @@ func save(path string, draft *Draft, revision string, found *engine.Discovery, r
 	if duplicating {
 		conflict = module.ErrRejected
 	}
-	return replace(s, document, conflict)
+	return replace(s, document, before, conflict)
 }

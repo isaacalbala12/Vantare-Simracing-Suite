@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"golang.org/x/sys/windows"
+	"vantare/core/internal/ipc/files"
 )
 
 // Canonicalize equivale a std::fs::canonicalize: ruta real `\\?\…` tras
@@ -54,7 +55,7 @@ func IsExecutable(path string) bool {
 		return false
 	}
 	info, err := os.Stat(path)
-	return err == nil && info.Mode().IsRegular()
+	return err == nil && files.Ordinary(path, info)
 }
 
 // underASCII es un prefijo por componentes: `…\Bob` no contiene a `…\Bobby`.

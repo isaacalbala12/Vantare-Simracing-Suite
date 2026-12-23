@@ -34,8 +34,14 @@ func TestClosingHubStartsNothing(t *testing.T) {
 	h.closing = true
 	h.now = time.UnixMilli(noon - leadMs)
 	m.launch.seen = nil
-	if err := m.Tick(h); err != nil || len(f.sent) != 0 || m.launch.change == nil || m.launch.change.Reason != "hubClosed" {
-		t.Error("lanzó con el cierre pedido", err, f.sent, m.launch.change)
+	if err := m.Tick(h); err != nil || len(f.sent) != 0 || m.launch.armed == nil || m.launch.change != nil {
+		t.Error("con el cierre pedido ni se lanza ni se desarma", err, f.sent, m.launch.change)
+	}
+	// El cierre se cancela: lo armado sigue y sale a su hora.
+	h.closing = false
+	m.launch.residentAt = time.Time{}
+	if err := m.Tick(h); err != nil || len(f.sent) != 1 {
+		t.Error("tras cancelar el cierre no lanzó", err, f.sent, m.launch.change)
 	}
 }
 

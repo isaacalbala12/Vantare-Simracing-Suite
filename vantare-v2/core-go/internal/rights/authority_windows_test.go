@@ -96,8 +96,9 @@ func TestExactHourOnlyForAnExistingGameAcrossRestartAndLogout(t *testing.T) {
 	if count(t, a, last, 0) != 1 || count(t, a, last.Add(time.Second), ticks(1)) != 0 {
 		t.Fatal("exact end")
 	}
-	_, err := a.Rights(last, ticks(2))
-	rejected(t, err, services.ErrClock)
+	if count(t, a, last, ticks(2)) != 0 {
+		t.Fatal("a clock step back revived the grace")
+	}
 	a.Invalidate(last.Add(time.Second), ticks(1))
 	must(t, a.Persist(store))
 	a = restored(t, store)
@@ -198,11 +199,12 @@ func TestForwardDriftIsAcceptedAndRollbackIsNot(t *testing.T) {
 	if count(t, a, wall, ticks(1)) != 1 || count(t, a, wall.Add(time.Microsecond), ticks(1)+time.Microsecond) != 1 {
 		t.Fatal("same or later observation")
 	}
-	_, err := a.Rights(wall.Add(-time.Microsecond), ticks(1)+2*time.Microsecond)
-	rejected(t, err, services.ErrClock)
+	if count(t, a, wall.Add(-time.Microsecond), ticks(1)+2*time.Microsecond) != 1 {
+		t.Fatal("a clock step back ended access")
+	}
 	anchored := restored(t, newStore(t))
 	must(t, anchored.Install(p.pro(t, at(t, "2026-09-30T10:00:00Z"), expiry), begin, ticks(5)))
-	_, err = anchored.Rights(wall, ticks(4))
+	_, err := anchored.Rights(wall, ticks(4))
 	rejected(t, err, services.ErrClock) // the monotonic tick cannot go back either
 	a.LeaveGame()
 	if count(t, a, begin.Add(ticks(1799)), 30*time.Minute) != 0 {
@@ -251,8 +253,9 @@ func TestSignedFutureIssuanceIsBoundedAndNeverExtendsThePaidDeadline(t *testing.
 		if count(t, a, wall.Add(ticks(59)), ticks(58)) != 1 || count(t, a, wall.Add(ticks(60)), ticks(59)) != 0 {
 			t.Fatal("real expiry", skew)
 		}
-		_, err = a.Rights(wall.Add(ticks(59)), time.Minute)
-		rejected(t, err, services.ErrClock)
+		if count(t, a, wall.Add(ticks(59)), time.Minute) != 0 {
+			t.Fatal("a clock step back revived the right", skew)
+		}
 	}
 }
 

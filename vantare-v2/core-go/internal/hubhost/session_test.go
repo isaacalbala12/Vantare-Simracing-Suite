@@ -323,21 +323,36 @@ func TestEachScreenNotesItsFailuresInItsSection(t *testing.T) {
 	}
 }
 
-// Rust no admite el mensaje y cierra la sesión (frame.rs): nada se cambia por «�».
-func TestBrokenTextEndsTheSession(t *testing.T) {
+// Rust cierra la sesión (frame.rs); aquí se rechaza esa petición y la sesión
+// sigue. Nada se cambia por «�» ni llega al núcleo.
+func TestBrokenTextRejectsOnlyThatRequest(t *testing.T) {
 	deep := func(n int) string { return strings.Repeat("[", n) + strings.Repeat("]", n) }
 	for name, message := range map[string]string{
-		"media pareja": `{"kind":"request","id":1,"request":{"method":"fast","x":"\ud83c"}}`,
-		"en una clave": `{"kind":"request","id":1,"request":{"method":"fast","\udf00":1}}`,
-		"utf-8 roto":   "{\"kind\":\"request\",\"id\":1,\"request\":{\"method\":\"fast\",\"x\":\"\xff\"}}",
-		"128 anidados": `{"kind":"request","id":1,"request":{"method":"fast","x":` + deep(126) + `}}`,
+		"media pareja": `{"kind":"request","id":7,"request":{"method":"fast","x":"\ud83c"}}`,
+		"en una clave": `{"kind":"request","id":7,"request":{"method":"fast","\udf00":1}}`,
+		"utf-8 roto":   "{\"kind\":\"request\",\"id\":7,\"request\":{\"method\":\"fast\",\"x\":\"\xff\"}}",
 	} {
 		r := newRig(t, false)
-		if _, err := r.s.Receive([]byte(message)); err == nil {
-			t.Error(name, "accepted")
+		if more, err := r.s.Receive([]byte(message)); err != nil || !more {
+			t.Fatal(name, "cierra la sesión", err)
+		}
+		if got := r.take(); len(got) != 1 || !strings.Contains(got[0], `"kind":"failure","id":7`) ||
+			!strings.Contains(got[0], "rejected") {
+			t.Error(name, got)
 		}
 		if len(r.core.sent) != 0 {
 			t.Error(name, "reached the core")
+		}
+	}
+	// Sin id no hay a quién contestar, y el exceso de anidamiento no lo escribe
+	// ninguna pantalla: se cierra como siempre.
+	for name, message := range map[string]string{
+		"sin id":       `{"kind":"subscribe","topic":"\ud83c"}`,
+		"128 anidados": `{"kind":"request","id":1,"request":{"method":"fast","x":` + deep(126) + `}}`,
+	} {
+		r := newRig(t, false)
+		if _, err := r.s.Receive([]byte(message)); err == nil || len(r.core.sent) != 0 {
+			t.Error(name, "accepted")
 		}
 	}
 	r := newRig(t, false)

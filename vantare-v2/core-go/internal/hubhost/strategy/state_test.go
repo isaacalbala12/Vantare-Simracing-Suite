@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -161,28 +162,35 @@ func TestImportsOnlyTheLastLegacyDraft(t *testing.T) {
 	}
 }
 
-func TestRejectsBrokenLegacyWithoutWriting(t *testing.T) {
+// Un repositorio antiguo que no sirve se aparta con su motivo: Estrategia abre
+// vacía, avisando, sin crear el primario y sin tocar el original.
+func TestSetsABrokenLegacyAside(t *testing.T) {
 	valid := legacy("strategy.repository.v2", emptyDraft)
 	at := strings.LastIndex(valid, `"contentHash":"`)
 	for _, source := range []string{
 		valid[:at] + `"contentHash":"` + strings.Repeat("0", 64) + `"}`,
 		strings.Replace(valid, `"generation":7`, `"generation":7,"generation":7`, 1),
 		legacy("strategy.repository.v3", emptyDraft),
+		legacy("strategy.repository.v2", `{"contractVersion":"strategy.v2"}`),
 	} {
 		r := newRoot(t)
 		r.write(legacyRepository, []byte(source))
 		s := r.state()
-		_, err := s.open()
-		wantError(t, err, errImportFailed)
-		_, err = s.viewOpened()
-		wantError(t, err, module.ErrDenied)
-		if got := r.listing(); len(got) != 1 || got[legacyRepository] != source {
+		if v := must[view](t)(s.open()); v.State != stateRecovered || len(v.Events) != 0 {
+			t.Fatal(v.State)
+		}
+		copy := "strategy-invalid-" + hash([]byte(source))[:16] + ".json.invalid"
+		got := r.listing()
+		if got[legacyRepository] != source || got[copy] != source || got[copy+".motivo.txt"] == "" || got[primaryName] != "" {
 			t.Fatal(keys(got))
+		}
+		if v := must[view](t)(r.state().open()); v.State != stateRecovered {
+			t.Fatal("la segunda apertura", v.State)
 		}
 	}
 }
 
-func TestImportBusyAndFailedImportKeepsTheOpenDocument(t *testing.T) {
+func TestImportBusyAndUnreadableImportKeepTheOpenDocument(t *testing.T) {
 	r := newRoot(t)
 	source := legacy("strategy.repository.v2", emptyDraft)
 	r.write(legacyRepository, []byte(source))
@@ -202,7 +210,10 @@ func TestImportBusyAndFailedImportKeepsTheOpenDocument(t *testing.T) {
 	if err := os.Remove(r.primary()); err != nil {
 		t.Fatal(err)
 	}
-	r.write(legacyRepository, []byte("{broken"))
+	// Una carpeta con ese nombre no se puede leer: no es un documento dañado.
+	if err := os.Mkdir(r.file(legacyRepository), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	_, err = s.open()
 	wantError(t, err, errImportFailed)
 	if !sameJSON(t, must[view](t)(s.viewOpened()), before) {
@@ -470,7 +481,8 @@ func TestCollectionLimits(t *testing.T) {
 	if !sameJSON(t, s.view(), before) {
 		t.Fatal("cambió")
 	}
-	// Un borrador antiguo por encima del límite no crea el primario.
+	// Un borrador antiguo por encima del límite se aparta con su motivo: no crea
+	// el primario y Estrategia abre.
 	r = newRoot(t)
 	var compact bytes.Buffer
 	if err := json.Compact(&compact, over.Bytes()); err != nil {
@@ -478,12 +490,15 @@ func TestCollectionLimits(t *testing.T) {
 	}
 	r.write(legacyRepository, []byte(legacy("strategy.repository.v2", compact.String())))
 	s = r.state()
-	_, err = s.open()
-	wantError(t, err, errInvalidText)
-	_, err = s.viewOpened()
-	wantError(t, err, module.ErrDenied)
-	if len(r.listing()) != 1 {
-		t.Fatal(keys(r.listing()))
+	if v = must[view](t)(s.open()); v.State != stateRecovered || len(v.Events) != 0 {
+		t.Fatal(v.State)
+	}
+	if got := r.listing(); len(got) < 3 || got[primaryName] != "" {
+		t.Fatal(keys(got))
+	}
+	reasons, err := filepath.Glob(r.file("strategy-invalid-*.motivo.txt"))
+	if err != nil || len(reasons) != 1 {
+		t.Fatal("sin motivo", err)
 	}
 }
 
@@ -495,7 +510,7 @@ func TestAccountChangesAndRunningCalculation(t *testing.T) {
 		r.write(primaryName, document(t, "2.1.0", "event-1"))
 		s := r.state()
 		a, b := "account-a", "account-b"
-		s.observe(&a, true)
+		s.observe(&a, "", true)
 		saved := must[view](t)(s.open())
 		draft := saved
 		if !switches {
@@ -515,12 +530,12 @@ func TestAccountChangesAndRunningCalculation(t *testing.T) {
 		}
 		running := s.view()
 		if switches {
-			s.observe(&b, true)
+			s.observe(&b, "", true)
 			_, err := s.viewOpened()
 			wantError(t, err, module.ErrDenied)
 		} else {
 			// La identidad y el acceso se releen en una renovación.
-			if s.observe(&a, false) || s.observe(nil, true) || s.observe(nil, false) || !s.observe(&a, true) {
+			if s.observe(&a, "", false) || s.observe(nil, "", true) || s.observe(nil, "", false) || !s.observe(&a, "", true) {
 				t.Fatal("observe")
 			}
 			if !sameJSON(t, must[view](t)(s.viewOpened()), running) || running.Revision != draft.Revision || !running.Dirty {

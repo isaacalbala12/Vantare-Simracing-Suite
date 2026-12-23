@@ -227,7 +227,7 @@ func TestConsoleEventStopsInOrder(t *testing.T) {
 	s.closedBefore("overlays", "core")
 }
 
-func TestAHungChildIsKilledAtTheDeadlineAndItIsAFailure(t *testing.T) {
+func TestAHungChildIsKilledAtTheDeadlineAndOnlyTheCoreIsAFailure(t *testing.T) {
 	for _, who := range []string{"overlays", "engineer", "core"} {
 		t.Run(who, func(t *testing.T) {
 			s := newScenario(t)
@@ -251,7 +251,12 @@ func TestAHungChildIsKilledAtTheDeadlineAndItIsAFailure(t *testing.T) {
 			s.nth("engineer", 1)
 			start := time.Now()
 			s.stop()
-			if code := s.exitCode(p); code != 1 {
+			// Solo matar al núcleo es un fallo.
+			want := 0
+			if who == "core" {
+				want = 1
+			}
+			if code := s.exitCode(p); code != want {
 				t.Fatal(code)
 			}
 			if who == "core" && time.Since(start) < ProducerClose {
@@ -265,28 +270,32 @@ func TestAHungChildIsKilledAtTheDeadlineAndItIsAFailure(t *testing.T) {
 }
 
 func TestTheRestartBudgetRunsOutAndEverythingStops(t *testing.T) {
-	for _, who := range []string{"core", "engineer"} {
-		t.Run(who, func(t *testing.T) {
-			s := newScenario(t)
-			s.allow("allow")
-			sp := spec{launcher: []string{"--reinicios", "2"}, engineer: []string{}}
-			if who == "core" {
-				sp.core = []string{"--crash"}
-			} else {
-				sp.engineer = []string{"--crash"}
-			}
-			p := s.launch(sp)
-			if code := s.exitCode(p); code != 1 {
-				t.Fatal(code)
-			}
-			if got := len(s.starts(who)); got != 3 {
-				t.Fatalf("arranques = %d: inicial y dos reinicios", got)
-			}
-			if !s.said(s.log, "presupuesto de reinicios agotado") || !s.said(s.status, "closed overlays") {
-				t.Fatal(s.lines(s.log), s.lines(s.status))
-			}
-		})
+	s := newScenario(t)
+	p := s.launch(spec{launcher: []string{"--reinicios", "2"}, core: []string{"--crash"}, engineer: []string{}})
+	if code := s.exitCode(p); code != 1 {
+		t.Fatal(code)
 	}
+	if got := len(s.starts("core")); got != 3 {
+		t.Fatalf("arranques = %d: inicial y dos reinicios", got)
+	}
+	if !s.said(s.log, "presupuesto de reinicios agotado") || !s.said(s.status, "closed overlays") {
+		t.Fatal(s.lines(s.log), s.lines(s.status))
+	}
+}
+
+func TestAnEngineerThatKeepsCrashingIsLeftStopped(t *testing.T) {
+	s := newScenario(t)
+	s.allow("allow")
+	p := s.launch(spec{launcher: []string{"--reinicios", "2"}, engineer: []string{"--crash"}})
+	waitFor(t, "Engineer abandonado", func() bool { return s.said(s.log, "Engineer: reinicios agotados") })
+	s.stop()
+	if code := s.exitCode(p); code != 0 {
+		t.Fatal(code, s.lines(s.log))
+	}
+	if got := len(s.starts("engineer")); got != 3 {
+		t.Fatalf("arranques = %d: inicial y dos reinicios", got)
+	}
+	s.closedBefore("overlays", "core")
 }
 
 func TestAChildThatCannotStartExhaustsTheBudget(t *testing.T) {
@@ -370,7 +379,8 @@ func TestANewInstanceWaitsForTheClosingOne(t *testing.T) {
 	if !old.dead(0) {
 		t.Fatal("la nueva instancia arrancó con la anterior viva")
 	}
-	if code := s.exitCode(first); code != 1 {
+	// Matar unos overlays colgados no es un fallo de la sesión.
+	if code := s.exitCode(first); code != 0 {
 		t.Fatal(code)
 	}
 	s.stop()

@@ -14,6 +14,7 @@ import (
 	"unicode"
 
 	"vantare/core/internal/hubhost/module"
+	"vantare/core/internal/ipc/files"
 	engine "vantare/core/internal/launcher"
 	core "vantare/core/internal/strategy"
 )
@@ -170,7 +171,7 @@ func (s *state) readRegular(path string) chosen {
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return chosen{}
-	case err != nil || !info.Mode().IsRegular() || !direct(path):
+	case err != nil || !files.Ordinary(path, info) || !direct(path):
 		return chosen{err: errFileUnavailable}
 	case info.Size() > core.MaxBytes:
 		return chosen{err: errFileTooLarge}
@@ -312,8 +313,10 @@ func (s *state) applyRead(read chosen) error {
 			if rejected = validateProjection(&parsed, module.ErrProtected); rejected == nil {
 				doc, observed, status = &parsed, read.data, documentState(&parsed)
 			}
-		case errors.Is(err, module.ErrFileInvalid) && s.keepCopy(read.data):
-			observed, status = read.data, stateRecovered
+		case errors.Is(err, module.ErrFileInvalid):
+			if _, kept := s.keepCopy(read.data, core.MaxBytes); kept {
+				observed, status = read.data, stateRecovered
+			}
 		}
 	}
 	s.revision, s.status = revision, status
@@ -322,16 +325,33 @@ func (s *state) applyRead(read chosen) error {
 	return rejected
 }
 
-func (s *state) keepCopy(data []byte) bool {
+// keepCopy guarda en la carpeta de datos una copia de algo que no sirve.
+func (s *state) keepCopy(data []byte, limit int64) (string, bool) {
 	archive := filepath.Join(s.root, "strategy-invalid-"+hash(data)[:16]+".json.invalid")
-	existing, err := s.files.ReadOptional(archive, core.MaxBytes)
+	existing, err := s.files.ReadOptional(archive, limit)
 	switch {
 	case err != nil:
-		return false
+		return archive, false
 	case existing != nil:
-		return bytes.Equal(existing, data)
+		return archive, bytes.Equal(existing, data)
 	}
-	return s.files.Save(archive, data, nil, saveOptions) == nil
+	return archive, s.files.Save(archive, data, nil, module.SaveOptions{Limit: limit}) == nil
+}
+
+// saveFile es el único guardado del documento. El escritor deja `<destino>.lock`;
+// en una carpeta del usuario solo se quita si lo creó esta escritura.
+func (s *state) saveFile(path string, data, expected []byte) error {
+	if sameFile(path, s.primary()) {
+		return s.files.Save(path, data, expected, saveOptions)
+	}
+	lock := path + ".lock"
+	_, statErr := os.Stat(lock)
+	err := s.files.Save(path, data, expected, saveOptions)
+	if errors.Is(statErr, fs.ErrNotExist) {
+		// Si no se puede quitar, queda un cerrojo vacío: no cambia el resultado.
+		_ = os.Remove(lock)
+	}
+	return err
 }
 
 func (s *state) saveAs(path string) (view, error) {
@@ -364,15 +384,7 @@ func (s *state) saveAs(path string) (view, error) {
 		return view{}, module.ErrRejected
 	}
 	data := s.doc.Bytes()
-	// El escritor deja `<destino>.lock`; en una carpeta del usuario solo se quita
-	// si lo creó esta escritura.
-	lock := path + ".lock"
-	_, statErr := os.Stat(lock)
-	err := s.files.Save(path, data, nil, saveOptions)
-	if statErr != nil {
-		// Si no se puede quitar, queda un cerrojo vacío: no cambia el resultado.
-		_ = os.Remove(lock)
-	}
+	err := s.saveFile(path, data, nil)
 	switch {
 	case err == nil:
 	case errors.Is(err, module.ErrFileConflict):

@@ -92,7 +92,7 @@ func fakeSession(root string) int {
 	}
 	token := os.Getenv("VANTARE_BOOT_TOKEN")
 	publish := func(value string) {
-		if err := os.WriteFile(filepath.Join(root, "hub-ready"), []byte(value), 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(root, "session-ready"), []byte(value), 0o600); err != nil {
 			os.Exit(93)
 		}
 	}
@@ -201,10 +201,12 @@ func TestLauncherStartsTheActiveSession(t *testing.T) {
 	}{{nil, "1\n"}, {[]string{"--background"}, "\n1"}} {
 		i := bootable(t, "ok")
 		write(t, i.path("hub-ready"), []byte("viejo"))
+		write(t, i.path("session-ready"), []byte("viejo"))
 		if code, err := i.launch(tc.background...); code != 0 || err != nil {
 			t.Fatal(code, err)
 		}
 		requireAbsent(t, i.path("hub-ready"))
+		requireAbsent(t, i.path("session-ready"))
 		seen, err := os.ReadFile(i.path("seen"))
 		if err != nil {
 			t.Fatal(err)
@@ -404,7 +406,7 @@ func TestReadyNeedsThisTokenAndALiveChild(t *testing.T) {
 	root := t.TempDir()
 	alive := &child{done: make(chan struct{})}
 	for marker, want := range map[string]bool{"aabb": true, "aabbcc": false, "aa": false, "": false, "\xff": false, "ccdd": false} {
-		write(t, filepath.Join(root, "hub-ready"), []byte(marker))
+		write(t, filepath.Join(root, "session-ready"), []byte(marker))
 		start := time.Now()
 		if got := ready(root, alive, "aabb", 100*time.Millisecond); got != want {
 			t.Errorf("%q: %t", marker, got)
@@ -413,7 +415,7 @@ func TestReadyNeedsThisTokenAndALiveChild(t *testing.T) {
 			t.Errorf("%q: no esperó", marker)
 		}
 	}
-	write(t, filepath.Join(root, "hub-ready"), []byte("aabb"))
+	write(t, filepath.Join(root, "session-ready"), []byte("aabb"))
 	close(alive.done)
 	if ready(root, alive, "aabb", time.Second) {
 		t.Fatal("aceptó una sesión ya salida")

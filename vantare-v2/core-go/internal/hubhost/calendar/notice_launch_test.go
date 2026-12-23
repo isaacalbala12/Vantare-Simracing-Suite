@@ -70,12 +70,14 @@ type fakeLauncher struct {
 	profile  LaunchProfile
 	sent     []string
 	err      error
+	// generations es con qué generación se pidió cada lanzamiento.
+	generations []string
 }
 
 func (f *fakeLauncher) Resident() Resident                            { return f.resident }
 func (f *fakeLauncher) Profile(string, string) (LaunchProfile, error) { return f.profile, nil }
-func (f *fakeLauncher) Launch(_, profile, _, _ string) (string, error) {
-	f.sent = append(f.sent, profile)
+func (f *fakeLauncher) Launch(generation, profile, _, _ string) (string, error) {
+	f.sent, f.generations = append(f.sent, profile), append(f.generations, generation)
 	return "request-1", f.err
 }
 
@@ -89,6 +91,7 @@ type host struct {
 	asked        []*module.Remote
 	closing      bool
 	unhandshaken bool
+	account      string // generación observada tras relanzar; "" es la de siempre
 }
 
 func (h *host) Closing() bool    { return h.closing }
@@ -100,7 +103,11 @@ func (h *host) Subscribed(string) bool    { return true }
 func (h *host) AccountObservation() any {
 	p := h.policy
 	p.CheckedAtMs = uint64(h.now.UnixMilli())
-	return ipc.AccountObservation{Generation: generation, Policy: p}
+	observed := ipc.AccountObservation{Generation: generation, Policy: p}
+	if h.account != "" {
+		observed.Generation = ipc.AccountGeneration(h.account)
+	}
+	return observed
 }
 func (h *host) Emit(topic string, _ any) error { h.events = append(h.events, topic); return nil }
 func (h *host) Ask(_ uint32, _ string, r *module.Remote) error {
@@ -221,7 +228,6 @@ func TestLaunchStopsAndUnknowns(t *testing.T) {
 	}
 	auto := binding{plan: Plan{ArmID: "a", Mode: LaunchMode{Kind: "alerts"}}, generation: "g", instance: "r", since: monday}
 	for reason, change := range map[string]func(*inputs){
-		"hubClosed":           func(i *inputs) { i.closing = true },
 		"coreDisconnected":    func(i *inputs) { i.status.Rights = module.Incompatible },
 		"accountChanged":      func(i *inputs) { i.status.AccountGeneration = nil },
 		"live":                func(i *inputs) { i.status.Live = true },
@@ -237,6 +243,14 @@ func TestLaunchStopsAndUnknowns(t *testing.T) {
 		if l.step(in, clockOf(now.Add(time.Second))) != nil || l.automatic != nil || l.change == nil || l.change.Reason != reason {
 			t.Error(reason, l.change)
 		}
+	}
+	// Un cierre pendiente, que puede cancelarse, ni desarma ni lanza.
+	var held launches
+	held.install(auto, clockOf(now))
+	closing := base()
+	closing.closing = true
+	if held.step(closing, clockOf(now.Add(time.Second))) != nil || held.automatic == nil || held.change != nil {
+		t.Error("el cierre pendiente desarmó", held.change)
 	}
 	// Un salto del reloj de pared desarma.
 	var l launches

@@ -82,16 +82,16 @@ func TestFirstLiveMismatchDiscardsSavedGracePermanently(t *testing.T) {
 }
 
 func TestRestartAfterDeadlineOrClockRollbackCannotRestoreGrace(t *testing.T) {
-	for _, elapsed := range []int64{24, 3620} {
+	for _, elapsed := range []int64{-300, 3620} {
 		root := t.TempDir()
 		keys := savedGrace(t, root)
 		now := start + elapsed
 		o := open(t, root, keys, wall(now))
-		if quarantined := o.boundSubject == ""; quarantined != (elapsed == 24) {
+		if quarantined := o.boundSubject == ""; quarantined != (elapsed < 0) {
 			t.Fatalf("elapsed %d: binding quarantined %v", elapsed, quarantined)
 		}
 		p := see(t, o, identified(), marker, now, now, 0)
-		if p.Engineer || elapsed == 24 && p.State.PermitsAccess() {
+		if p.Engineer || elapsed < 0 && p.State.PermitsAccess() {
 			t.Fatalf("elapsed %d restored grace: %+v", elapsed, p)
 		}
 	}
@@ -193,8 +193,8 @@ func TestNoGraceForExpiredEntryCorruptInputRollbackOrAnotherDevice(t *testing.T)
 	if advance(t, o, photo(false), start+20, 20).Engineer || advance(t, o, photo(true), start+21, 21).Engineer {
 		t.Fatal("expired entry granted")
 	}
-	if _, err := o.AdvanceObservedSession(photo(true), "", wall(start+19), wall(start+19), ticks(22)); err == nil {
-		t.Fatal("clock rollback accepted")
+	if see(t, o, photo(true), "", start+19, start+19, 22).Engineer {
+		t.Fatal("clock rollback revived the right")
 	}
 	if o.Install(credential+"corrupt", wall(start+22), ticks(22)) == nil || o.Policy().Engineer {
 		t.Fatal("corrupt credential accepted")

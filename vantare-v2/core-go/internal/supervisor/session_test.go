@@ -153,7 +153,7 @@ func TestDeniedChildrenAndObservers(t *testing.T) {
 }
 
 func TestSuccessfulExitOfARequiredChildStopsTheSession(t *testing.T) {
-	for _, i := range []int{0, 1, 2} {
+	for _, i := range []int{0, 1} {
 		s := running(t, 3*time.Second)
 		if actions := exit(s, i, true, epoch); !slices.Contains(actions, stopW) {
 			t.Fatal(actions)
@@ -297,5 +297,137 @@ func TestHubCloseKeepsTheSessionAndOpenHubRestartsOnlyTheHub(t *testing.T) {
 	checkActions(t, s.step(event{kind: openHub, index: 1}, epoch), spawnOf(1))
 	if s.children[0].state != alive {
 		t.Fatal("abrir el Hub tocó el núcleo")
+	}
+}
+
+// El presupuesto de un opcional no vuelve a cero a los 30 s y, agotado, no
+// para nada; tampoco lo hace salir bien.
+func TestAnOptionalChildNeverStopsTheSession(t *testing.T) {
+	s := NewSession([]Policy{CorePolicy(0), OptionalPolicy(2)}, 3*time.Second, epoch)
+	pulse(s, epoch, false, false)
+	start(s, 0, epoch)
+	now := epoch
+	for attempt := range 2 {
+		start(s, 1, now)
+		now = now.Add(time.Minute)
+		delay := 250 * time.Millisecond << attempt
+		checkActions(t, exit(s, 1, false, now), action{backoff, 1, delay})
+		now = now.Add(delay)
+		checkActions(t, pulse(s, now, false, false), spawnOf(1))
+	}
+	start(s, 1, now)
+	checkActions(t, exit(s, 1, false, now.Add(time.Minute)), action{kind: giveUp, index: 1})
+	checkActions(t, pulse(s, now.Add(time.Hour), false, false))
+	if s.stopping {
+		t.Fatal("el opcional paró la sesión")
+	}
+	s = NewSession([]Policy{OptionalPolicy(2)}, time.Second, epoch)
+	pulse(s, epoch, false, false)
+	start(s, 0, epoch)
+	checkActions(t, exit(s, 0, true, epoch))
+	checkActions(t, pulse(s, epoch.Add(time.Hour), false, false))
+	if s.stopping {
+		t.Fatal("salir bien paró la sesión")
+	}
+}
+
+// Ni el arranque fallido ni la muerte al arrancar por un archivo retenido gastan
+// reinicios, durante dos minutos; después cuentan como cualquier fallo.
+func TestAHeldFileIsAwaitedForTwoMinutes(t *testing.T) {
+	for _, kind := range []eventKind{spawnFailed, exited} {
+		s := NewSession([]Policy{CorePolicy(2)}, time.Second, epoch)
+		now := epoch
+		for !s.stopping && now.Sub(epoch) < 5*time.Minute {
+			for _, a := range pulse(s, now, false, false) {
+				if a.kind != spawn {
+					continue
+				}
+				if kind == exited {
+					start(s, 0, now)
+				}
+				s.step(event{kind: kind, index: 0, held: true}, now)
+			}
+			now = now.Add(50 * time.Millisecond)
+		}
+		if waited := now.Sub(epoch); waited < heldWait || waited > heldWait+10*time.Second {
+			t.Fatalf("tipo %d: se rindió a los %v", kind, waited)
+		}
+	}
+}
+
+// Otra retención tras una ejecución estable tiene sus dos minutos enteros.
+func TestALaterHoldGetsItsOwnWait(t *testing.T) {
+	s := NewSession([]Policy{CorePolicy(1)}, time.Second, epoch)
+	later := epoch.Add(time.Hour)
+	pulse(s, epoch, false, false)
+	start(s, 0, epoch)
+	s.step(event{kind: exited, index: 0, held: true}, epoch)
+	pulse(s, epoch.Add(heldRetry), false, false)
+	start(s, 0, epoch.Add(heldRetry))
+	exit(s, 0, false, later)
+	pulse(s, later.Add(time.Second), false, false)
+	start(s, 0, later.Add(time.Second))
+	s.step(event{kind: exited, index: 0, held: true}, later.Add(time.Second))
+	if s.stopping {
+		t.Fatal("la segunda retención no tuvo su espera")
+	}
+}
+
+// El Engineer que termina solo no se lleva la grabación por delante.
+func TestAnEngineerThatEndsByItselfDoesNotStopTheSession(t *testing.T) {
+	s := running(t, 3*time.Second)
+	exit(s, 2, true, epoch)
+	if s.stopping || s.children[2].state != reaped {
+		t.Fatal(s.stopping, s.children[2].state)
+	}
+}
+
+// crashLoop deja que el hijo i caiga nada más arrancar durante d y devuelve sus
+// esperas.
+func crashLoop(s *Session, i int, d time.Duration) (delays []time.Duration) {
+	for now := epoch; now.Sub(epoch) < d && !s.stopping; now = now.Add(50 * time.Millisecond) {
+		for _, a := range pulse(s, now, true, false) {
+			if a.kind != spawn {
+				continue
+			}
+			start(s, a.index, now)
+			if a.index == i {
+				for _, b := range exit(s, i, false, now) {
+					if b.kind == backoff {
+						delays = append(delays, b.delay)
+					}
+				}
+			}
+		}
+	}
+	return delays
+}
+
+func TestOverlaysThatKeepCrashingAreRetriedEveryThirtySeconds(t *testing.T) {
+	s := NewSession([]Policy{CorePolicy(5), ConsumerPolicy(5)}, time.Second, epoch)
+	delays := crashLoop(s, 1, 10*time.Minute)
+	if s.stopping || len(delays) < 20 || delays[len(delays)-1] != persistentDelay {
+		t.Fatal(s.stopping, delays)
+	}
+	if !slices.IsSorted(delays) {
+		t.Fatal("la espera no crece", delays)
+	}
+}
+
+func TestAHubThatKeepsCrashingIsLeftUntilTheUserReopens(t *testing.T) {
+	s := NewSession([]Policy{CorePolicy(5), HubPolicy(2)}, time.Second, epoch)
+	if delays := crashLoop(s, 1, time.Minute); s.stopping || len(delays) != 2 || s.children[1].state != reaped {
+		t.Fatal(s.stopping, delays, s.children[1].state)
+	}
+	checkActions(t, s.step(event{kind: openHub, index: 1}, epoch.Add(time.Hour)), spawnOf(1))
+}
+
+func TestAnUnconfirmedVersionClosesWhenItsHubOrOverlaysKeepCrashing(t *testing.T) {
+	for _, policy := range []Policy{ConsumerPolicy(2), HubPolicy(2)} {
+		s := NewSession([]Policy{CorePolicy(2), Essential(policy)}, time.Second, epoch)
+		crashLoop(s, 1, time.Minute)
+		if !s.stopping || s.reason != Exhausted {
+			t.Fatal("el instalador no llegaría a rechazar la versión")
+		}
 	}
 }

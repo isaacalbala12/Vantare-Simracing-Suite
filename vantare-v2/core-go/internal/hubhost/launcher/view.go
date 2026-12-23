@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"math"
 	"time"
+	"unicode/utf8"
 	"vantare/core/internal/services"
 
 	"vantare/core/internal/hubhost"
@@ -125,7 +126,56 @@ func Read(path string, now time.Time) View {
 	return project(data, &document, &engine.Discovery{}, shortcuts.ReadStatus(path, now), false)
 }
 
+// descriptionShown es lo que queda de cada descripción cuando el documento ya no
+// cabe entero en un mensaje; el editor la sigue leyendo completa.
+const descriptionShown = 256
+
+func viewTooLarge(view View) bool {
+	data, err := jsonx.Marshal(view)
+	return err != nil || len(data) > hubhost.Limit-viewOverhead
+}
+
+// weigh es cota superior de lo que ocupará la vista de document, esté como esté
+// el equipo. No cambia al marcar favoritos ni al tocar ajustes rápidos.
+func weigh(document *engine.Document) int {
+	view := full(nil, document, &engine.Discovery{}, nil, false)
+	const longest = "xxxxxxxxxxxxxxxx"
+	for i := range view.Profiles {
+		view.Profiles[i].Favorite, view.Profiles[i].Imported = false, false
+		view.Profiles[i].Options = Options{AlreadyRunning: longest, FirstStepDelay: math.MaxUint32, Retries: retriesMax, Failure: longest}
+	}
+	data, err := jsonx.Marshal(view)
+	if err != nil {
+		return math.MaxInt
+	}
+	return len(data)
+}
+
+// project es la vista que cabe en un mensaje. Si las descripciones que se
+// dejaron guardar suman demasiado, se enseñan recortadas; una que el editor no
+// admite, o lo que ni así quepa, protege la vista.
 func project(data []byte, document *engine.Document, found *engine.Discovery, status *ipc.LauncherStatus, scanning bool) View {
+	view := full(data, document, found, status, scanning)
+	if !viewTooLarge(view) {
+		return view
+	}
+	for i := range view.Profiles {
+		if text := view.Profiles[i].Description; len(text) > descriptionShown && len(text) <= descriptionMax {
+			end := descriptionShown
+			for !utf8.RuneStart(text[end]) {
+				end--
+			}
+			view.Profiles[i].Description = text[:end] + "…"
+		}
+	}
+	// Antes de quitar perfiles en silencio, se protege la vista entera.
+	if viewTooLarge(view) {
+		view.Protected, view.Profiles, view.Apps = true, []Profile{}, []App{}
+	}
+	return view
+}
+
+func full(data []byte, document *engine.Document, found *engine.Discovery, status *ipc.LauncherStatus, scanning bool) View {
 	running := status != nil && status.Running
 	view := View{
 		Exists: true, Revision: Revision(data), Resident: status != nil, Running: running, Scanning: scanning,
@@ -151,10 +201,6 @@ func project(data []byte, document *engine.Document, found *engine.Discovery, st
 				Failure: policy.Failure, Startup: p.LaunchOnWindowsStartup, CloseOnExit: policy.Exit == engine.CloseStarted,
 			},
 		})
-	}
-	// Antes de recortar nada en silencio, se protege la vista entera.
-	if data, err := jsonx.Marshal(view); err != nil || len(data) > hubhost.Limit-viewOverhead {
-		view.Protected, view.Profiles, view.Apps = true, []Profile{}, []App{}
 	}
 	return view
 }

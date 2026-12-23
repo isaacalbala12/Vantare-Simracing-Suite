@@ -206,7 +206,7 @@ func TestStateEventPolicyMatrix(t *testing.T) {
 		{"tombstone older", services.ErrDenied, false, false, free, false, 0},
 		{"tombstone newer", nil, true, true, pro, false, 20},
 		{"future tombstone", nil, false, false, free, true, 0},
-		{"future tombstone online", services.ErrDenied, false, false, free, true, 0},
+		{"future tombstone online", nil, true, true, pro, false, 20},
 		{"damaged authority", services.ErrDenied, false, false, free, true, 0},
 		{"damaged marker", services.ErrDenied, false, false, free, true, 0},
 		{"damaged online", nil, true, true, pro, false, 20},
@@ -269,9 +269,10 @@ func TestStateEventPolicyMatrix(t *testing.T) {
 						snapshot.State.SourceState = domain.SourceStateStale
 					}
 				case "rollback":
-					advance(t, o, snapshot, start+10, 10)
-					tick = 11
-					_, err = o.AdvanceObservedSession(snapshot, "", wall(start), wall(start), ticks(tick))
+					// Más que clockSkew frente a lo guardado, al arrancar.
+					advance(t, o, snapshot, start+1000, 1000)
+					restart(start)
+					err = o.Install(initial, wall(start), 0)
 				case "online reanchor":
 					advance(t, o, snapshot, start+1000, 1)
 					at, tick = start+1, 2
@@ -283,8 +284,8 @@ func TestStateEventPolicyMatrix(t *testing.T) {
 						err = o.InstallOnline(sign(fresh), wall(at), ticks(tick))
 					}
 				case "future tombstone", "future tombstone online":
-					advance(t, o, snapshot, start+1000, 1)
-					must(t, o.Invalidate(wall(start+1), ticks(2)))
+					advance(t, o, snapshot, start+1000, 1000)
+					must(t, o.Invalidate(wall(start+1), ticks(1000)))
 					at = start + 1
 					restart(at)
 					if test.name == "future tombstone online" {
@@ -331,10 +332,10 @@ func TestStateEventPolicyMatrix(t *testing.T) {
 				state.Kind = ipc.AccessStateRecoveryRequired
 			case "invalidate", "tombstone equal", "tombstone older":
 				state.Kind = ipc.AccessStateRevoked
-			case "future tombstone", "future tombstone online":
+			case "future tombstone":
 				state = ipc.AccessState{Kind: ipc.AccessStateClockBehind, UntilMs: millisAt(start + 1000)}
 			}
-			hasError := test.name == "rollback" || test.name == "invalidate" ||
+			hasError := test.name == "invalidate" ||
 				test.name == "tombstone equal" || test.name == "tombstone older"
 			if p.State != state || p.State.PermitsAccess() != test.overlays || p.Catalog != test.catalog ||
 				p.State.NeedsRecovery() != test.recovery || (p.Error != nil) != hasError {

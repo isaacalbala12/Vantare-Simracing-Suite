@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-const Usage = "uso: vantare [--core-bin R] [--overlays-bin R] [--overlays-engine gpui|rune] [--plazo MS] [--reinicios N] [--instancia S] [--launcher-file R] [--launch PERFIL] [--engineer CURSOR] [--engineer-bin R] [-- ARGS-DEL-NÚCLEO [-- ARGS-DE-OVERLAYS [-- ARGS-DE-ENGINEER]]]\n     vantare --parar [--instancia S]"
+const Usage = "uso: vantare [--core-bin R] [--overlays-bin R] [--overlays-engine gpui|rune] [--relative actual|nuevo] [--plazo MS] [--reinicios N] [--instancia S] [--launcher-file R] [--launch PERFIL] [--engineer CURSOR] [--engineer-bin R] [-- ARGS-DEL-NÚCLEO [-- ARGS-DE-OVERLAYS [-- ARGS-DE-ENGINEER]]]\n     vantare --parar [--instancia S]"
 
 type Program struct {
 	Path string
@@ -25,12 +25,21 @@ type Config struct {
 	Grace                                        time.Duration
 	Restarts                                     uint32
 	Instance, LauncherFile, Launch, Installation string
-	HasLauncherFile, HasLaunch, StopOnly         bool
+	// Relative: "nuevo" añade su proceso; "actual" o vacío, lo de siempre.
+	Relative                             string
+	HasLauncherFile, HasLaunch, StopOnly bool
 }
 
 func Parse(args []string, binDir string) (Config, error) {
 	engine, hasEngine := os.LookupEnv("VANTARE_OVERLAYS_ENGINE")
-	return parse(args, binDir, engine, hasEngine)
+	config, err := parse(args, binDir, engine, hasEngine)
+	if value, ok := os.LookupEnv("VANTARE_RELATIVE_ENGINE"); ok && err == nil && config.Relative == "" {
+		if err := validateRelative(value); err != nil {
+			return Config{}, fmt.Errorf("VANTARE_RELATIVE_ENGINE: %w", err)
+		}
+		config.Relative = value
+	}
+	return config, err
 }
 
 func parse(args []string, binDir, engineEnv string, hasEngineEnv bool) (Config, error) {
@@ -59,7 +68,7 @@ func parse(args []string, binDir, engineEnv string, hasEngineEnv bool) (Config, 
 			continue
 		}
 		switch flag {
-		case "--core-bin", "--overlays-bin", "--overlays-engine", "--engineer-bin", "--engineer", "--plazo", "--reinicios", "--instancia", "--launcher-file", "--launch":
+		case "--core-bin", "--overlays-bin", "--overlays-engine", "--relative", "--engineer-bin", "--engineer", "--plazo", "--reinicios", "--instancia", "--launcher-file", "--launch":
 		default:
 			return Config{}, fmt.Errorf("argumento desconocido: %s", flag)
 		}
@@ -78,6 +87,11 @@ func parse(args []string, binDir, engineEnv string, hasEngineEnv bool) (Config, 
 				return Config{}, fmt.Errorf("%s: %w", flag, err)
 			}
 			engine = v
+		case "--relative":
+			if err := validateRelative(v); err != nil {
+				return Config{}, fmt.Errorf("%s: %w", flag, err)
+			}
+			config.Relative = v
 		case "--engineer-bin":
 			engineerBin = v
 		case "--engineer":
@@ -173,6 +187,13 @@ func argValue(args []string, name string) (string, bool) {
 func validateEngine(engine string) error {
 	if engine != "gpui" && engine != "rune" {
 		return fmt.Errorf("valor inválido %q; se espera gpui|rune", engine)
+	}
+	return nil
+}
+
+func validateRelative(value string) error {
+	if value != "actual" && value != "nuevo" {
+		return fmt.Errorf("valor inválido %q; se espera actual|nuevo", value)
 	}
 	return nil
 }

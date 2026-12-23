@@ -225,8 +225,8 @@ func TestExportRepliesWithItsOwnMethod(t *testing.T) {
 	}
 }
 
-// El cálculo se recoge en la vuelta de la sesión; cerrar suelta el borrador y
-// Close no deja trabajo vivo.
+// El cálculo se recoge en la vuelta de la sesión; un cierre pendiente no suelta
+// nada y Close suelta el borrador sin dejar trabajo vivo.
 func TestTickClosingAndClose(t *testing.T) {
 	r := newRoot(t)
 	m := New(diskFiles{}, r.dir)
@@ -244,10 +244,11 @@ func TestTickClosingAndClose(t *testing.T) {
 		t.Fatal(m.state.view().Plan.State)
 	}
 	must[view](t)(m.state.compute(&computeParams{event, variantID, m.state.revision, eventForm()}))
-	if err := m.Closing(h); err != nil || m.state.opened || m.state.doc != nil {
-		t.Fatal("el cierre no soltó el borrador")
+	h.closing = true
+	if err := m.Tick(h); err != nil || !m.state.opened || m.state.doc == nil {
+		t.Fatal("un cierre pendiente soltó el borrador")
 	}
-	if err := m.Close(); err != nil || m.state.calc.running() {
+	if err := m.Close(); err != nil || m.state.calc.running() || m.state.doc != nil {
 		t.Fatal("quedó trabajo vivo")
 	}
 }

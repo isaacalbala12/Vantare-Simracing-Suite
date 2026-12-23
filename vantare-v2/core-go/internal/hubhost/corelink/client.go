@@ -10,8 +10,6 @@ import (
 	"syscall"
 	"time"
 
-	"golang.org/x/sys/windows"
-
 	"vantare/core/internal/hubhost/module"
 	"vantare/core/internal/ipc"
 	"vantare/core/internal/ipc/pipe"
@@ -30,22 +28,6 @@ var (
 	errSequence  = errors.New("hub: response out of sequence")
 	errTransport = errors.New("hub: services transport")
 )
-
-// connectReady espera acotado solo al abrir un pipe ocupado o arrancando; no
-// reenvía ninguna petición.
-func connectReady(name string, stop *pipe.Event, timeout time.Duration) (*pipe.Pipe, error) {
-	for started := time.Now(); ; {
-		if stop.IsSet() {
-			return nil, windows.ERROR_OPERATION_ABORTED
-		}
-		p, err := pipe.Connect(name, stop, timeout)
-		retry := errors.Is(err, windows.ERROR_FILE_NOT_FOUND) || errors.Is(err, windows.ERROR_PIPE_BUSY)
-		if err == nil || !retry || time.Since(started) >= timeout {
-			return p, err
-		}
-		stop.Wait(10 * time.Millisecond)
-	}
-}
 
 func transportError(err error) *module.Error {
 	if errors.Is(err, ipc.ErrInvalidData) || errors.Is(err, errSequence) || errors.Is(err, syscall.EINVAL) {
@@ -67,7 +49,7 @@ func incompatible(expected, found uint32) *module.Error {
 }
 
 func dialServices(binary, photo string, stop *pipe.Event) (*client, error) {
-	p, err := connectReady(photo+"-hub-services", stop, responseTimeout)
+	p, err := ipc.ConnectReady(photo+"-hub-services", stop, responseTimeout)
 	if err != nil {
 		return nil, module.ErrCoreUnavailable
 	}

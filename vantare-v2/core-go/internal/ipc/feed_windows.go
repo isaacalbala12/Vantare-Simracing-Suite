@@ -38,16 +38,16 @@ func (e RemoteError) Error() string {
 	return e.Code
 }
 
-// connectReady espera acotado solo al abrir una tubería ocupada o arrancando;
+// ConnectReady espera acotado solo al abrir una tubería ocupada o arrancando;
 // nunca reenvía una orden.
-func connectReady(name string, stop *pipe.Event) (*pipe.Pipe, error) {
+func ConnectReady(name string, stop *pipe.Event, timeout time.Duration) (*pipe.Pipe, error) {
 	for started := time.Now(); ; {
 		if stop.IsSet() {
 			return nil, windows.ERROR_CONNECTION_ABORTED
 		}
-		client, err := pipe.Connect(name, stop, IOTimeout)
+		client, err := pipe.Connect(name, stop, timeout)
 		retry := errors.Is(err, windows.ERROR_FILE_NOT_FOUND) || errors.Is(err, windows.ERROR_PIPE_BUSY)
-		if err == nil || !retry || time.Since(started) >= IOTimeout {
+		if err == nil || !retry || time.Since(started) >= timeout {
 			return client, err
 		}
 		stop.Wait(10 * time.Millisecond)
@@ -69,7 +69,7 @@ func authenticate(client *pipe.Pipe, image string) error {
 // RequestCore hace una sola RPC contra el núcleo de link. stop la cancela.
 func RequestCore(link CoreLink, command ControlCommand, stop *pipe.Event) (Policy, error) {
 	var none Policy
-	client, err := connectReady(link.Pipe, stop)
+	client, err := ConnectReady(link.Pipe, stop, IOTimeout)
 	if err != nil {
 		return none, err
 	}

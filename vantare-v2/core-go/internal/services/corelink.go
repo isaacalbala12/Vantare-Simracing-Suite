@@ -15,9 +15,20 @@ import (
 func ClassifyCore(err error) CoreFailure {
 	var core CoreError
 	var version ipc.VersionMismatch
+	var remote ipc.RemoteError
 	switch {
 	case errors.As(err, &core):
 		return core.Failure
+	case errors.As(err, &remote):
+		switch remote.Code {
+		case ipc.Rejected:
+			return CoreRejected
+		case ipc.InvalidCredential:
+			return CoreInvalidCredential
+		case ipc.Unavailable:
+			return CoreUnavailable
+		}
+		return CoreUnknownLegacy
 	case errors.As(err, &version):
 		return CoreVersion
 	case errors.Is(err, os.ErrDeadlineExceeded):

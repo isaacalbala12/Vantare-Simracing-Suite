@@ -17,6 +17,7 @@ import (
 	"vantare/core/internal/guard"
 	"vantare/core/internal/ipc"
 	"vantare/core/internal/ipc/files"
+	"vantare/core/internal/ipc/pipe"
 	"vantare/core/internal/launcher"
 	"vantare/core/internal/services"
 	"vantare/core/internal/services/diagnostics"
@@ -130,6 +131,16 @@ func newResident(path string, startup bool, worker *residentWorker) *resident {
 		return files.Save(path, next, files.Observed(observed), files.DefaultOptions())
 	}
 	return r
+}
+
+// readAccountSession asks the authority served by image for the account scope.
+func readAccountSession(name, image string, timeout time.Duration) (*ipc.AccountObservation, error) {
+	stop, err := pipe.NewEvent()
+	if err != nil {
+		return nil, err
+	}
+	defer stop.Close()
+	return ipc.ReadAccountSession(ipc.AuthorityLink{Pipe: name, Image: image}, stop, timeout)
 }
 
 // StartResident runs the Launcher resident: hotkeys, mailbox and chains survive

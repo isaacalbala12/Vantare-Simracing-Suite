@@ -1,6 +1,4 @@
 //! La receta validada y las fuentes, dentro del ejecutable.
-use std::path::Path;
-
 use super::diseno::diseno;
 use super::modelo::Ajustes;
 use crate::receta::{self, Carga};
@@ -68,16 +66,4 @@ pub fn receta_de(ajustes: &Ajustes, zoom: f32) -> Result<Carga, String> {
             .collect::<Vec<_>>()
             .join("\n")
     })
-}
-
-/// `DirectWrite` del motor carga las fuentes de una carpeta: se vuelcan allí.
-pub fn volcar_fuentes(carpeta: &Path) -> std::io::Result<()> {
-    std::fs::create_dir_all(carpeta)?;
-    for (nombre, bytes) in FUENTES {
-        let destino = carpeta.join(nombre);
-        if std::fs::metadata(&destino).map(|m| m.len()).ok() != Some(bytes.len() as u64) {
-            std::fs::write(destino, bytes)?;
-        }
-    }
-    Ok(())
 }

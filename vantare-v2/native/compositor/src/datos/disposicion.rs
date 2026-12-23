@@ -1,9 +1,10 @@
 //! La instancia de Relative de la disposición guardada: ajustes, sitio, tamaño
 //! y cuándo se oculta. Mismas reglas que `native/ui/src/app.rs`.
 use vantare_domain::Snapshot;
-use vantare_domain::widget_session::Session;
+use vantare_domain::geometry::Geometry;
+use vantare_domain::widget_session::{Session, ShowIn};
 use vantare_domain::widget_settings::Settings;
-use vantare_ipc::layout::{Instance, Layout};
+use vantare_ipc::layout::{Instance, Layout, OffTrack};
 
 use super::diseno;
 use super::modelo::Ajustes;
@@ -41,6 +42,32 @@ pub fn relative(
     })
 }
 
+/// El Relative arriba a la derecha del primer monitor (no se escribe nada).
+pub fn de_partida(monitores: &[Monitor]) -> Layout {
+    let ancho = diseno::ancho(&ajustes(&Layout::default()));
+    let (x, y) = monitores.first().map_or((0.0, 0.0), |m| {
+        (
+            (m.x + m.ancho) as f32 / m.escala - ancho - 24.0,
+            m.y as f32 / m.escala + 24.0,
+        )
+    });
+    let mut layout = Layout::default();
+    layout.instances.push(Instance {
+        id: "relative".into(),
+        x,
+        y,
+        visible: true,
+        show_in: ShowIn::default(),
+        opacity: 1.0,
+        geometry: Geometry::default(),
+        settings: Settings::Relative(
+            vantare_domain::widget_settings::relative::Settings::default(),
+        ),
+        off_track: OffTrack::default(),
+    });
+    layout
+}
+
 /// Ajustes del usuario; sin instancia, los de fábrica.
 pub fn ajustes(layout: &Layout) -> Ajustes {
     match relative(layout) {
@@ -66,7 +93,8 @@ pub fn visible(layout: &Layout, foto: Option<&Snapshot>) -> bool {
 
 /// Sitio de la ventana. `x`/`y` de la disposición son puntos lógicos de cada
 /// monitor; fuera de todos no se muestra. El tamaño guardado fija el zoom por
-/// el ancho, como `Overlay::painted_size`.
+/// el ancho y recorta por el alto (`Overlay::painted_size`); como la ventana
+/// del widget actual es de su monitor, nada sale de él.
 pub fn sitio(instancia: &Instance, ajustes: &Ajustes, monitores: &[Monitor]) -> Option<Sitio> {
     let monitor = monitores.iter().find(|m| {
         let (x, y) = (instancia.x * m.escala, instancia.y * m.escala);
@@ -78,11 +106,17 @@ pub fn sitio(instancia: &Instance, ajustes: &Ajustes, monitores: &[Monitor]) -> 
     let ancho = diseno::ancho(ajustes);
     let zoom = instancia.geometry.size.map_or(1.0, |s| s.width / ancho);
     let px = |v: f32| (v * monitor.escala).round() as i32;
+    let natural = diseno::alto(ajustes) * zoom;
+    let alto = instancia
+        .geometry
+        .size
+        .map_or(natural, |s| natural.min(s.height));
+    let (x, y) = (px(instancia.x), px(instancia.y));
     Some(Sitio {
-        x: px(instancia.x),
-        y: px(instancia.y),
-        ancho: px(ancho * zoom),
-        alto: px(diseno::alto(ajustes) * zoom),
+        x,
+        y,
+        ancho: px(ancho * zoom).min(monitor.x + monitor.ancho - x).max(1),
+        alto: px(alto).min(monitor.y + monitor.alto - y).max(1),
         zoom,
     })
 }

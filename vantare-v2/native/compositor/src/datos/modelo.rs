@@ -297,6 +297,8 @@ pub struct Memoria {
     antes: HashMap<String, (String, bool)>,
     destellos: HashMap<String, (&'static str, f64)>,
     pulsando: bool,
+    /// Movimiento reducido: sin destellos.
+    pub reducida: bool,
 }
 
 impl Memoria {
@@ -316,7 +318,8 @@ impl Memoria {
         }
         let mut m = modelo(foto, ajustes);
         self.ultimo = Some(m.clone());
-        self.destellos.retain(|_, (_, fin)| t < *fin);
+        let reducida = self.reducida;
+        self.destellos.retain(|_, (_, fin)| !reducida && t < *fin);
         self.pulsando = false;
         let fcy = m["fcy"] == true;
         let mut ahora = HashMap::new();
@@ -337,7 +340,7 @@ impl Memoria {
                 } else {
                     None
                 };
-                if let Some(d) = destello {
+                if let Some(d) = destello.filter(|_| !reducida) {
                     self.destellos.insert(id.clone(), (d, t + DESTELLO_S));
                 }
             }

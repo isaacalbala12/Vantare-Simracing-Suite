@@ -8,6 +8,7 @@
     // Un diseño declarativo se lee mejor entero que troceado.
     clippy::too_many_lines
 )]
+pub mod conducta;
 pub mod demo;
 pub mod diseno;
 pub mod disposicion;

@@ -464,6 +464,7 @@ func (w *worker) open(j *job) (any, *module.Error) {
 		}
 		if t, ok := official[lapKey{lap.Epoch, lap.Session, lap.Car, lap.Lap}]; ok {
 			view.LapTimeMs, view.SectorsMs = t.OfficialMs, validSectors(t.OfficialMs, t.SectorMs)
+			lap.OfficialMs = t.OfficialMs
 		}
 		laps[i] = view
 	}
@@ -475,6 +476,7 @@ func (w *worker) open(j *job) (any, *module.Error) {
 		return nil, err
 	}
 	keep = true
+	reader.summary.Laps = summary.Laps
 	w.reader = reader
 	return reply, nil
 }
@@ -501,6 +503,11 @@ func (w *worker) compare(j *job) (any, *module.Error) {
 	}
 	var out *Compare
 	if failed == nil {
+		length := max(farthest(sa), farthest(sb))
+		official(&a, sa, length)
+		if j.a != j.b {
+			official(&b, sb, length)
+		}
 		out, failed = project(&a, &b, sa, sb)
 	}
 	if failed == nil {

@@ -35,12 +35,12 @@ type LauncherRequestAnswer struct {
 
 type LauncherRequest struct {
 	Launch               *LauncherRequestLaunch `json:"launch-v1"`
-	LaunchChecked        *LaunchChecked         `json:"launch-v2" strict:"true"`
-	CancelChecked        *CancelChecked         `json:"cancel-v1" strict:"true"`
-	RehearseChecked      *RehearseChecked       `json:"rehearse-v1" strict:"true"`
-	RemoveProfileChecked *RemoveProfileChecked  `json:"remove-profile-v1" strict:"true"`
-	RetryChecked         *RetryChecked          `json:"retry-v1" strict:"true"`
-	AnswerChecked        *AnswerChecked         `json:"answer-v3" strict:"true"`
+	LaunchChecked        *LaunchChecked         `json:"launch-v2"`
+	CancelChecked        *CancelChecked         `json:"cancel-v1"`
+	RehearseChecked      *RehearseChecked       `json:"rehearse-v1"`
+	RemoveProfileChecked *RemoveProfileChecked  `json:"remove-profile-v1"`
+	RetryChecked         *RetryChecked          `json:"retry-v1"`
+	AnswerChecked        *AnswerChecked         `json:"answer-v3"`
 	Answer               *LauncherRequestAnswer `json:"answer-v2"`
 }
 

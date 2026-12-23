@@ -2,7 +2,7 @@ package ipc
 
 // Lectura estricta única, de una sola pasada, con las reglas de serde:
 // obligatorios, ninguno conocido repetido, null solo en opcionales y variantes
-// cerradas. Las etiquetas mandan: required, checked, tolerant y strict.
+// cerradas. Mandan las etiquetas required, checked y tolerant, y la marca denyUnknown.
 
 import (
 	"bytes"
@@ -164,8 +164,21 @@ func decoderOf(t reflect.Type) decoder {
 	if d, ok := decoders.Load(t); ok {
 		return d.(decoder)
 	}
-	d, _ := decoders.LoadOrStore(t, newDecoder(t))
+	read := newDecoder(t)
+	if _, ok := reflect.New(t).Interface().(denyUnknown); ok {
+		read = strictly(read)
+	}
+	d, _ := decoders.LoadOrStore(t, read)
 	return d.(decoder)
+}
+
+func strictly(read decoder) decoder {
+	return func(r *reader, v reflect.Value) error {
+		outer := r.strict
+		r.strict = true
+		defer func() { r.strict = outer }()
+		return read(r, v)
+	}
 }
 
 func notNull(r *reader) error {
@@ -345,22 +358,19 @@ func newDecoder(t reflect.Type) decoder {
 
 type member struct {
 	index             int
-	required, strict  bool
+	required          bool
 	tolerant, checked string
 }
 
 func memberOf(field reflect.StructField, index int) member {
 	tag := field.Tag.Get
-	return member{index, tag("required") == "true", tag("strict") == "true", tag("tolerant"), tag("checked")}
+	return member{index, tag("required") == "true", tag("tolerant"), tag("checked")}
 }
 
 func (m member) decode(r *reader, field reflect.Value) error {
 	if m.tolerant != "" {
 		return decodeTolerant(r.tokenAfterSpace(), field, m.tolerant == "strict")
 	}
-	outer := r.strict
-	r.strict = outer || m.strict
-	defer func() { r.strict = outer }()
 	if err := decoderOf(field.Type())(r, field); err != nil {
 		return err
 	}

@@ -18,7 +18,7 @@ type PilotProfile struct {
 	Simulators   []string                   `json:"simulators"`
 	FavoriteCar  string                     `json:"favorite_car"`
 	FavoriteTeam string                     `json:"favorite_team"`
-	Photo        *PilotPhoto                `json:"photo" strict:"true"`
+	Photo        *PilotPhoto                `json:"photo"`
 	Extensions   map[string]json.RawMessage `json:"-"`
 }
 

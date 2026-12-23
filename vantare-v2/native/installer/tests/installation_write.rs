@@ -7507,3 +7507,119 @@ fn setup_is_not_blocked_by_a_broken_marker_nor_a_broken_status() {
         assert_eq!(fs::read_to_string(&aside).expect("kept"), content);
     }
 }
+
+// Revisión independiente (#3049): cada prueba dice lo que debería pasar y falla
+// mientras el fallo exista.
+
+/// 1.0.0 → 1.0.1 confirmada y usada: lo hecho después solo está en la 1.0.1.
+fn used_for_weeks(fixture: &Fixture) -> (PathBuf, PathBuf) {
+    let old = pending_update(fixture);
+    operations::confirm(&fixture.root).expect("confirm");
+    let active = fixture.active();
+    fs::write(active.join("data/semanas.bin"), b"trabajo de semanas").expect("user data");
+    (old, active)
+}
+
+#[test]
+fn revision_un_setup_cortado_no_convierte_la_version_confirmada_en_una_a_prueba() {
+    let fixture = Fixture::new();
+    let (old, active) = used_for_weeks(&fixture);
+    fs::write(active.join("bin/vantare.exe"), b"damaged").expect("damage");
+    // Se repara con el Setup de la misma versión y se va la luz copiando.
+    cut_at(&fixture, &fixture.package("1.0.1"), "staged", true);
+    operations::discard_stale_boot_marker(&fixture.root).expect("next start");
+    // Lo que hace el lanzador con marcador y una activa que no arranca.
+    let recovery = operations::rollback(&fixture.root);
+    let reverted = fixture.active() == old;
+    let rejected = disk::read_json(&fixture.root.join("update-status.json"), None).unwrap()
+        ["rejectedVersion"]
+        .clone();
+    // Y el Setup siguiente parte ya de los datos viejos.
+    fixture
+        .install(&fixture.package("1.0.2"), Mode::Auto, false, false)
+        .expect("setup");
+    operations::confirm(&fixture.root).expect("confirm");
+    let followed = fixture.data().join("semanas.bin").exists();
+    let on_disk = active.join("data/semanas.bin").exists();
+    assert!(
+        !reverted && followed,
+        "revertida={reverted} ({recovery:?}), rechazada={rejected}, la 1.0.2 tiene los datos={followed}, siguen en la carpeta antigua={on_disk}"
+    );
+}
+
+#[test]
+fn revision_un_setup_mas_nuevo_cortado_no_impide_abrir_la_que_funcionaba() {
+    let fixture = Fixture::new();
+    used_for_weeks(&fixture);
+    let manifest: serde_json::Value =
+        serde_json::from_slice(&fs::read(fixture.active().join("manifest.json")).unwrap()).unwrap();
+    // Un archivo cualquiera, no ejecutable ni sidecar: la versión sigue abriendo.
+    let member = manifest["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|file| file["path"].as_str())
+        .find(|path| !Path::new(path).extension().is_some_and(|e| e == "exe" || e == "sha256"))
+        .expect("asset")
+        .to_owned();
+    fs::write(fixture.active().join(&member), b"otro contenido").unwrap();
+    Installation::read(&fixture.root).expect("abre antes del Setup");
+    cut_at(&fixture, &fixture.package("1.0.2"), "staged", true);
+    operations::discard_stale_boot_marker(&fixture.root).expect("next start");
+    if fixture.root.join("boot-pending.json").exists() {
+        let confirmed = operations::confirm(&fixture.root).map_err(|error| error.message);
+        let back = operations::rollback_retryable(&fixture.root).map_err(|error| error.message);
+        panic!("{member}: el lanzador la abre, no la confirma ({confirmed:?}) y la mata ({back:?})");
+    }
+}
+
+#[test]
+fn revision_un_setup_mas_antiguo_no_entra_sobre_una_activa_sin_manifiesto() {
+    let mut entered = Vec::new();
+    for status in [None, Some("ready")] {
+        let fixture = Fixture::new();
+        fixture
+            .install(&fixture.package("1.0.1"), Mode::Auto, false, false)
+            .expect("first install");
+        if let Some(state) = status {
+            // Lo que deja el feed con una actualización descargada.
+            operations::status(&fixture.root, state, "Actualización lista", "1.0.2").unwrap();
+        }
+        damage(&fixture.active(), "manifest ausente");
+        let result = fixture.install(&fixture.package("1.0.0"), Mode::Auto, false, false);
+        if result.is_ok() {
+            entered.push(status);
+        }
+    }
+    assert!(entered.is_empty(), "la 1.0.0 entra sobre la 1.0.1 con status {entered:?}");
+}
+
+#[test]
+fn revision_un_setup_igual_repara_la_version_restaurada() {
+    let fixture = Fixture::new();
+    let (old, _) = pending_pair(&fixture);
+    roll_back_to(&fixture, &old);
+    damage(&old, "manifest ausente");
+    fixture
+        .install(&fixture.package("1.0.0"), Mode::Auto, false, false)
+        .expect("la activa es la 1.0.0 y el Setup es el de la 1.0.0");
+}
+
+#[test]
+fn revision_una_reparacion_que_fallo_no_vuelve_como_anterior() {
+    let fixture = Fixture::new();
+    fixture
+        .install(&fixture.package("1.0.0"), Mode::Auto, false, false)
+        .expect("install");
+    let good = fixture.active();
+    fixture
+        .install(&fixture.package("1.0.0"), Mode::Repair, false, false)
+        .expect("repair");
+    let failed = fixture.active();
+    roll_back_to(&fixture, &good);
+    fs::write(good.join("bin/vantare.exe"), b"damaged").unwrap();
+    fixture
+        .install(&fixture.package("1.0.1"), Mode::Auto, false, false)
+        .expect("setup");
+    assert_ne!(previous_of(&fixture.root), Some(generation_name(&failed)));
+}

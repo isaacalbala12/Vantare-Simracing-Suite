@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"vantare/core/internal/hubhost/module"
+	"vantare/core/internal/hubhost/strict"
 	"vantare/core/internal/services"
 )
 
@@ -22,29 +23,6 @@ const (
 	jobTimeout    = 40 * time.Second
 	storageHelper = "vantare-storage.exe"
 )
-
-// SignalView es un canal de una vuelta, como lo ve la interfaz.
-type SignalView struct {
-	Reliable    uint32       `json:"reliable"`
-	Estimated   uint32       `json:"estimated"`
-	Stale       uint32       `json:"stale"`
-	Unavailable uint32       `json:"unavailable"`
-	Min         *json.Number `json:"min" strict:"required"`
-	Mean        *json.Number `json:"mean" strict:"required"`
-	Max         *json.Number `json:"max" strict:"required"`
-}
-
-func signalView(s Signal) SignalView {
-	optional := func(v *float64) *json.Number {
-		if v == nil {
-			return nil
-		}
-		n := number(*v)
-		return &n
-	}
-	return SignalView{s.Reliable, s.Estimated, s.Stale, s.Unavailable,
-		optional(s.Min), optional(s.Mean), optional(s.Max)}
-}
 
 // Row es una grabación del catálogo. Las rutas no cruzan el puente.
 type Row struct {
@@ -67,31 +45,24 @@ type cancelReply struct {
 	Cancelled bool `json:"cancelled"`
 }
 
-type pending struct {
-	id       uint32
-	method   string
-	answered bool
-	opening  bool
-	started  time.Time
-	stop     context.CancelFunc
-}
-
 // Module atiende analysis.*.
 type Module struct {
 	root, helper string
-	paths        map[string]string
-	stamps       map[string]fileStamp
-	worker       *worker
-	pending      *pending
-	session      string
-	sessionStop  context.CancelFunc
-	cancelled    bool
-	alive        func(string) bool
+	// paths y created son del último catálogo, por token.
+	paths   map[string]string
+	created map[string]int64
+	worker  *worker
+	pending *job
+	// session es el token abierto y sessionStop corta su lector.
+	session     string
+	sessionStop context.CancelFunc
+	cancelled   bool
+	alive       func(string) bool
 }
 
 // New crea el módulo sobre la carpeta de grabaciones.
 func New(recordings string) *Module {
-	return &Module{root: recordings, paths: map[string]string{}, stamps: map[string]fileStamp{}, alive: coreAlive}
+	return &Module{root: recordings, paths: map[string]string{}, created: map[string]int64{}, alive: coreAlive}
 }
 
 func (*Module) Methods() []string {
@@ -105,8 +76,6 @@ func allowed(h module.Host) bool {
 	return s.Access.Verified && !s.Access.Blocked && s.Access.Analysis && s.Rights == module.Connected && !h.Closing()
 }
 
-func token(v string) bool { return len(v) == 64 && strings.Trim(v, "0123456789abcdef") == "" }
-
 // bounded cambia por un error lo que no cabe en un mensaje; nunca se recorta.
 func bounded(id uint32, method string, payload any) (any, error) {
 	message, err := module.Response(id, method, payload)
@@ -117,23 +86,6 @@ func bounded(id uint32, method string, payload any) (any, error) {
 		return nil, errTooLarge
 	}
 	return payload, nil
-}
-
-func publish(h module.Host, p *pendingReply) error {
-	if p == nil {
-		return nil
-	}
-	var payload any
-	var err error
-	if p.err != nil {
-		err = p.err
-	} else if payload, err = bounded(p.id, p.method, p.payload); err != nil {
-		var failure *module.Error
-		if !errors.As(err, &failure) {
-			return err
-		}
-	}
-	return h.Reply(p.id, p.method, payload, err)
 }
 
 // Request implementa [module.Module].
@@ -163,11 +115,12 @@ func (m *Module) Request(h module.Host, id uint32, method string, params json.Ra
 	}
 	now := h.Now()
 	if !allowed(h) {
-		if err := publish(h, m.poll(now, false, false)); err != nil {
+		if err := m.poll(h, now, false, false); err != nil {
 			return nil, err
 		}
 		return nil, module.ErrDenied
 	}
+	next := &job{id: id, method: method, kind: strings.TrimPrefix(method, "analysis."), token: compare.Session, a: compare.A, b: compare.B}
 	switch method {
 	case "analysis.status":
 		return bounded(id, method, statusReply{readStatus(m.root, m.paths, m.alive)})
@@ -179,44 +132,29 @@ func (m *Module) Request(h module.Host, id uint32, method string, params json.Ra
 		return bounded(id, method, catalogReply{rows, catalogMax})
 	case "analysis.cancel":
 		cancelled := m.cancel()
-		if err := publish(h, m.poll(now, true, false)); err != nil {
+		if err := m.poll(h, now, true, false); err != nil {
 			return nil, err
 		}
 		return cancelReply{cancelled}, nil
-	}
-	var op operation
-	switch method {
 	case "analysis.inspect", "analysis.open":
-		if !token(byID.ID) {
-			return nil, errNotFound
-		}
-		op = operation{kind: strings.TrimPrefix(method, "analysis."), id: byID.ID}
+		next.token = byID.ID
 	case "analysis.close":
-		if !token(bySession.Session) {
-			return nil, errNotFound
-		}
-		op = operation{kind: "close", id: bySession.Session}
-	default:
-		if !token(compare.Session) {
-			return nil, errNotFound
-		}
-		op = operation{kind: "compare", id: compare.Session, a: compare.A, b: compare.B}
+		next.token = bySession.Session
 	}
-	if err := m.start(id, method, op, now); err != nil {
+	if !strict.LowerHex(next.token, 64) {
+		return nil, failure(Missing)
+	}
+	if err := m.start(next, now); err != nil {
 		return nil, err
 	}
 	return nil, module.ErrLater
 }
 
 // Tick entrega la respuesta del trabajo en curso.
-func (m *Module) Tick(h module.Host) error {
-	return publish(h, m.poll(h.Now(), allowed(h), h.Closing()))
-}
+func (m *Module) Tick(h module.Host) error { return m.poll(h, h.Now(), allowed(h), h.Closing()) }
 
 // Closing contesta lo pendiente antes de cerrar.
-func (m *Module) Closing(h module.Host) error {
-	return publish(h, m.poll(h.Now(), true, true))
-}
+func (m *Module) Closing(h module.Host) error { return m.poll(h, h.Now(), true, true) }
 
 // Close cancela y suelta el trabajador.
 func (m *Module) Close() error {
@@ -230,7 +168,7 @@ func (m *Module) Close() error {
 
 func (m *Module) clear() {
 	clear(m.paths)
-	clear(m.stamps)
+	clear(m.created)
 	m.cancel()
 	m.endSession()
 	if m.worker != nil {
@@ -246,11 +184,12 @@ func (m *Module) endSession() {
 	m.session = ""
 }
 
-func parent(path string) string { return filepath.Dir(path) }
-
 // recordingFile es la grabación en curso: no se abre ni se inspecciona.
 func (m *Module) recordingFile() string {
-	v := object(statusFile(m.root, 16*1024))
+	var v map[string]any
+	if json.Unmarshal(statusFile(m.root, 16*1024), &v) != nil {
+		return ""
+	}
 	state, _ := v["state"].(string)
 	file, _ := v["file"].(string)
 	cause, _ := v["cause"].(string)
@@ -265,172 +204,172 @@ func (m *Module) catalog() ([]Row, error) {
 		return nil, module.ErrBusy
 	}
 	clear(m.paths)
-	clear(m.stamps)
+	clear(m.created)
 	paths, err := Recordings(m.root)
 	if err != nil {
 		return nil, catalogError(err)
 	}
-	type entry struct {
-		ms, size uint64
-		path     string
-	}
 	now := uint64(time.Now().UnixMilli())
-	entries := make([]entry, 0, len(paths))
+	recording := m.recordingFile()
+	rows := make([]Row, 0, len(paths))
 	for _, path := range paths {
 		info, err := os.Lstat(path)
 		if err != nil {
-			return nil, errUnread
+			return nil, failure(Unreadable)
 		}
 		if !info.Mode().IsRegular() || reparse(info) {
-			return nil, errChanged
+			return nil, failure(Changed)
 		}
 		// La época del nombre sobrevive a las copias de cada actualización.
 		ms, ok := recordingEpochMs(path, now)
 		if !ok {
 			created := createdNs(info) / 1_000_000
 			if created < 0 {
-				return nil, errUnread
+				return nil, failure(Unreadable)
 			}
 			ms = uint64(created)
 		}
 		if ms >= 1<<53 || info.Size() >= 1<<53 {
 			return nil, errTooLarge
 		}
-		entries = append(entries, entry{ms, uint64(info.Size()), path})
-	}
-	slices.SortFunc(entries, func(a, b entry) int { return cmp.Or(cmp.Compare(b.ms, a.ms), cmp.Compare(a.path, b.path)) })
-	recording := m.recordingFile()
-	rows := make([]Row, 0, len(entries))
-	for _, e := range entries {
 		id, err := services.RandomID()
 		if err != nil {
-			return nil, errUnread
+			return nil, failure(Unreadable)
 		}
-		stamp, err := stampOf(e.path)
+		stamp, err := stampOf(path)
 		if err != nil {
 			return nil, hostError(err)
 		}
-		m.stamps[id], m.paths[id] = stamp, e.path
-		rows = append(rows, Row{id, e.ms, e.size, filepath.Base(e.path) == recording})
+		m.created[id], m.paths[id] = stamp.created, path
+		rows = append(rows, Row{id, ms, uint64(info.Size()), filepath.Base(path) == recording})
 	}
+	// Las rutas llegan ordenadas: a igual fecha, gana el nombre.
+	slices.SortStableFunc(rows, func(a, b Row) int { return cmp.Compare(b.StartedAtMs, a.StartedAtMs) })
 	return rows, nil
 }
 
-func (m *Module) start(id uint32, method string, op operation, now time.Time) error {
+// start valida la orden contra el estado y la entrega al trabajador.
+func (m *Module) start(j *job, now time.Time) error {
 	if m.pending != nil {
 		return module.ErrBusy
 	}
-	switch op.kind {
+	switch j.kind {
 	case "inspect", "open":
-		path, ok := m.paths[op.id]
+		path, ok := m.paths[j.token]
 		if !ok {
-			return errNotFound
+			return failure(Missing)
 		}
 		paths, err := Recordings(m.root)
 		if err != nil {
 			return catalogError(err)
 		}
 		if !slices.Contains(paths, path) {
-			return errChanged
+			return failure(Changed)
 		}
 		stamp, err := stampOf(path)
 		if err != nil {
 			return hostError(err)
 		}
-		if stamp.created != m.stamps[op.id].created {
-			return errChanged
+		if stamp.created != m.created[j.token] {
+			return failure(Changed)
 		}
 		if filepath.Base(path) == m.recordingFile() {
-			return errLocked
+			return failure(Locked)
 		}
-		op.path, op.created = path, stamp.created
-		if op.kind == "open" {
+		j.path, j.created = path, stamp.created
+		if j.kind == "open" {
 			m.endSession()
-			if op.id, err = services.RandomID(); err != nil {
-				return errUnread
+			if j.token, err = services.RandomID(); err != nil {
+				return failure(Unreadable)
 			}
 		}
-	case "compare", "close":
-		if m.session != op.id || m.session == "" {
-			return errNotFound
+	default:
+		if m.session != j.token {
+			return failure(Missing)
 		}
-		if op.kind == "close" {
+		if j.kind == "close" {
 			m.session = ""
 		}
 	}
-	return m.submit(id, method, op, now)
-}
-
-func (m *Module) submit(id uint32, method string, op operation, now time.Time) error {
 	if m.worker == nil {
 		helper := m.helper
 		if helper == "" {
 			exe, err := os.Executable()
 			if err != nil {
-				return errUnread
+				return failure(Unreadable)
 			}
 			helper = filepath.Join(filepath.Dir(exe), storageHelper)
 			if info, err := os.Stat(helper); err != nil || info.IsDir() {
 				log.Print("host-analysis: storage helper missing beside host")
-				return errUnread
+				return failure(Unreadable)
 			}
 		}
 		m.worker = startWorker(helper)
 	}
-	ctx, stop := context.WithCancel(context.Background())
+	j.cancel, j.stop = context.WithCancel(context.Background())
+	j.deadline = now.Add(jobTimeout)
 	select {
-	case m.worker.jobs <- job{id: id, op: op, cancel: ctx, stop: stop, deadline: now.Add(jobTimeout)}:
-		m.pending = &pending{id: id, method: method, opening: op.kind == "open" || op.kind == "compare", started: now, stop: stop}
+	case m.worker.jobs <- j:
+		m.pending = j
 		return nil
 	default:
-		stop()
+		j.stop()
 		return module.ErrBusy
 	}
 }
 
 func (m *Module) cancel() bool {
-	p := m.pending
-	if p == nil || p.answered {
+	j := m.pending
+	if j == nil || j.answered {
 		return false
 	}
-	p.stop()
-	if p.opening {
+	j.stop()
+	if j.opening() {
 		m.endSession()
 	}
 	m.cancelled = true
 	return true
 }
 
-type pendingReply struct {
-	id      uint32
-	method  string
-	payload any
-	err     *module.Error
+// answer contesta una orden una sola vez.
+func answer(h module.Host, j *job, payload any, failed *module.Error) error {
+	if j == nil || j.answered {
+		return nil
+	}
+	j.answered = true
+	if failed != nil {
+		return h.Reply(j.id, j.method, nil, failed)
+	}
+	payload, err := bounded(j.id, j.method, payload)
+	var tooLarge *module.Error
+	if err != nil && !errors.As(err, &tooLarge) {
+		return err
+	}
+	return h.Reply(j.id, j.method, payload, err)
 }
 
-// poll decide qué contestar del trabajo en curso.
-func (m *Module) poll(now time.Time, allowed, closing bool) *pendingReply {
-	var failure *module.Error
+// poll contesta el trabajo en curso si ya toca.
+func (m *Module) poll(h module.Host, now time.Time, allowed, closing bool) error {
+	var failed *module.Error
 	switch {
 	case !allowed:
-		failure = module.ErrDenied
+		failed = module.ErrDenied
 	case closing:
-		failure = errCancelled
-	case m.pending != nil && now.Sub(m.pending.started) >= jobTimeout:
-		failure = errTimeout
+		failed = failure(Cancelled)
+	case m.pending != nil && !now.Before(m.pending.deadline):
+		failed = failure(Deadline)
 	case m.cancelled:
-		failure = errCancelled
+		failed = failure(Cancelled)
 	}
-	if failure != nil {
+	if failed != nil {
 		if !allowed || closing {
 			m.clear()
 		} else {
 			m.cancel()
 		}
-		m.cancelled = false
 		if p := m.pending; p != nil && !p.answered {
-			p.answered = true
-			return &pendingReply{id: p.id, method: p.method, err: failure}
+			m.cancelled = false
+			return answer(h, p, nil, failed)
 		}
 	}
 	m.cancelled = false
@@ -447,10 +386,7 @@ func (m *Module) poll(now time.Time, allowed, closing bool) *pendingReply {
 			if !ok {
 				m.worker = nil
 			}
-			if p == nil || p.answered {
-				return nil
-			}
-			return &pendingReply{id: p.id, method: p.method, err: errUnread}
+			return answer(h, p, nil, failure(Unreadable))
 		}
 		if p == nil || p.answered {
 			return nil
@@ -458,10 +394,10 @@ func (m *Module) poll(now time.Time, allowed, closing bool) *pendingReply {
 		if reply, opened := out.payload.(openReply); opened && out.err == nil {
 			m.session, m.sessionStop = reply.Session, p.stop
 		}
-		if p.opening && (out.err == errChanged || out.err == errCancelled || out.err == errTimeout || out.err == errUnread) {
+		if p.opening() && out.err != nil && slices.Contains([]ErrorCode{Changed, Cancelled, Deadline, Unreadable}, ErrorCode(out.err.Kind)) {
 			m.session, m.sessionStop = "", nil
 		}
-		return &pendingReply{p.id, p.method, out.payload, out.err}
+		return answer(h, p, out.payload, out.err)
 	default:
 		return nil
 	}

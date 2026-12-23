@@ -11,10 +11,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"syscall"
 	"time"
+
+	"vantare/core/internal/hubhost/strict"
 )
 
 const (
@@ -23,22 +26,25 @@ const (
 	helperTimeout   = 30 * time.Second
 	analysisVersion = "series-summary.v1" // ipc::series::ANALYSIS_VERSION
 	maxChunkSamples = 64                  // ipc::series::MAX_CHUNK_SAMPLES
+	pageSize        = 256
+	maxLaps         = 4096
 )
 
-// ErrorCode clasifica un fallo de lectura.
-type ErrorCode int
+// ErrorCode clasifica un fallo de lectura; salvo IO, es la etiqueta que ve la
+// interfaz.
+type ErrorCode string
 
 // Códigos de [Error].
 const (
-	Locked ErrorCode = iota + 1
-	Incompatible
-	Unreadable
-	Missing
-	IO
-	Cancelled
-	Deadline
-	Changed
-	Limit
+	Locked       ErrorCode = "analysisLocked"
+	Incompatible ErrorCode = "analysisIncompatible"
+	Unreadable   ErrorCode = "analysisUnreadable"
+	Missing      ErrorCode = "analysisNotFound"
+	IO           ErrorCode = "io"
+	Cancelled    ErrorCode = "analysisCancelled"
+	Deadline     ErrorCode = "analysisTimeout"
+	Changed      ErrorCode = "analysisChanged"
+	Limit        ErrorCode = "analysisTooLarge"
 )
 
 // Error es un fallo de lectura; Diagnostic no sale hacia la interfaz.
@@ -85,11 +91,10 @@ func createdNs(info fs.FileInfo) int64 {
 	return 0
 }
 
-// regularDirectory comprueba la raíz de grabaciones y sus padres solo hasta la
-// carpeta de datos: el usuario puede mover su perfil con una unión por encima.
+// regularDirectory comprueba la raíz de grabaciones y su padre, la carpeta de
+// datos: el usuario puede mover su perfil con una unión por encima.
 func regularDirectory(root string) error {
-	data := filepath.Dir(root)
-	for path := root; ; path = filepath.Dir(path) {
+	for _, path := range []string{root, filepath.Dir(root)} {
 		info, err := os.Lstat(path)
 		if err != nil {
 			return ioError(err)
@@ -97,10 +102,8 @@ func regularDirectory(root string) error {
 		if !info.IsDir() || reparse(info) {
 			return invalid("Directorio no regular")
 		}
-		if path == data || filepath.Dir(path) == path {
-			return nil
-		}
 	}
+	return nil
 }
 
 func stampOf(path string) (fileStamp, error) {
@@ -135,8 +138,9 @@ func Recordings(root string) ([]string, error) {
 		if err != nil {
 			return nil, fail(IO, err.Error())
 		}
-		if info.Mode().IsRegular() && !reparse(info) && strings.EqualFold(filepath.Ext(entry.Name()), ".duckdb") && len(entry.Name()) > len(".duckdb") {
-			paths = append(paths, filepath.Join(root, entry.Name()))
+		name := entry.Name()
+		if info.Mode().IsRegular() && !reparse(info) && len(name) > len(".duckdb") && strings.EqualFold(filepath.Ext(name), ".duckdb") {
+			paths = append(paths, filepath.Join(root, name))
 			if len(paths) > maxRecordings {
 				return nil, fail(Limit, "Más de 256 grabaciones")
 			}
@@ -158,7 +162,7 @@ const (
 )
 
 func (c *LossCause) UnmarshalJSON(data []byte) error {
-	return enum(data, c, CaptureBackpressure, WriterDown, Mixed, UnknownCause)
+	return strict.Enum(c, data, CaptureBackpressure, WriterDown, Mixed, UnknownCause)
 }
 
 // Summary está ligado a una apertura: no acepta resúmenes de otro archivo.
@@ -195,19 +199,37 @@ func (s *Summary) LossCause() *LossCause {
 	return &cause
 }
 
+// frame es una respuesta: los elementos de su lista.
 type frame struct {
 	fields []json.RawMessage
 	err    error
 }
 
-// Reader es un ayudante abierto sobre una grabación. No es concurrente.
+// text devuelve la cadena en i, o "".
+func text(fields []json.RawMessage, i int) (s string) {
+	if i < len(fields) && json.Unmarshal(fields[i], &s) == nil {
+		return s
+	}
+	return ""
+}
+
+// scan lee los elementos desde from con su tipo exacto: null y ausente no valen.
+func scan(fields []json.RawMessage, from int, dst ...any) bool {
+	for i, d := range dst {
+		if from+i >= len(fields) || decode(fields[from+i], d) != nil {
+			return false
+		}
+	}
+	return true
+}
+
+// Reader es un ayudante abierto sobre una grabación. No es concurrente. Cada
+// lectura tiene su plazo y, si falla, recoge el proceso.
 type Reader struct {
 	cmd     *exec.Cmd
 	input   io.WriteCloser
 	output  chan frame
 	cancel  context.Context
-	timeout time.Duration
-	opening *byte
 	path    string
 	stamp   fileStamp
 	summary Summary
@@ -215,11 +237,7 @@ type Reader struct {
 }
 
 // Open arranca el ayudante. path debe venir de [Recordings].
-func Open(cancel context.Context, exe, path string) (*Reader, error) {
-	return openUntil(cancel, exe, path, time.Now().Add(helperTimeout), helperTimeout)
-}
-
-func openUntil(cancel context.Context, exe, path string, deadline time.Time, timeout time.Duration) (*Reader, error) {
+func Open(cancel context.Context, exe, path string, deadline time.Time) (*Reader, error) {
 	if !time.Now().Before(deadline) {
 		return nil, fail(Deadline, "Plazo de storage agotado")
 	}
@@ -243,8 +261,7 @@ func openUntil(cancel context.Context, exe, path string, deadline time.Time, tim
 	if err := cmd.Start(); err != nil {
 		return nil, fail(IO, err.Error())
 	}
-	r := &Reader{cmd: cmd, input: input, output: make(chan frame, 1), cancel: cancel,
-		timeout: timeout, opening: new(byte), path: path, stamp: original}
+	r := &Reader{cmd: cmd, input: input, output: make(chan frame, 1), cancel: cancel, path: path, stamp: original}
 	go pump(output, r.output)
 	ready, err := r.receive(deadline)
 	if err == nil {
@@ -294,40 +311,11 @@ func readResponse(r *bufio.Reader) frame {
 	return frame{fields: fields}
 }
 
-// field devuelve el elemento i o null.
-func field(fields []json.RawMessage, i int) json.RawMessage {
-	if i < len(fields) {
-		return fields[i]
-	}
-	return json.RawMessage("null")
-}
-
-func text(raw json.RawMessage) (s string) {
-	if json.Unmarshal(raw, &s) != nil {
-		return ""
-	}
-	return s
-}
-
-// value exige el tipo exacto: null no vale.
-func value[T any](raw json.RawMessage) (T, bool) {
-	var v *T
-	if json.Unmarshal(raw, &v) != nil || v == nil {
-		var zero T
-		return zero, false
-	}
-	return *v, true
-}
-
 func (r *Reader) receive(deadline time.Time) ([]json.RawMessage, error) {
 	if r.cancel.Err() != nil {
 		return nil, fail(Cancelled, "Lectura cancelada")
 	}
-	left := time.Until(deadline)
-	if left <= 0 {
-		return nil, fail(Deadline, "Plazo de storage agotado")
-	}
-	timer := time.NewTimer(left)
+	timer := time.NewTimer(time.Until(deadline))
 	defer timer.Stop()
 	select {
 	case <-r.cancel.Done():
@@ -338,22 +326,14 @@ func (r *Reader) receive(deadline time.Time) ([]json.RawMessage, error) {
 		if !ok {
 			return nil, invalid("Storage desconectado")
 		}
-		if next.err != nil {
-			return nil, next.err
-		}
-		if text(field(next.fields, 0)) == "error" {
-			kind := Unreadable
-			switch text(field(next.fields, 1)) {
-			case "locked":
-				kind = Locked
-			case "incompatible":
-				kind = Incompatible
-			case "missing":
-				kind = Missing
+		if next.err == nil && text(next.fields, 0) == "error" {
+			kind := map[string]ErrorCode{"locked": Locked, "incompatible": Incompatible, "missing": Missing}[text(next.fields, 1)]
+			if kind == "" {
+				kind = Unreadable
 			}
-			return nil, fail(kind, text(field(next.fields, 2)))
+			return nil, fail(kind, text(next.fields, 2))
 		}
-		return next.fields, nil
+		return next.fields, next.err
 	}
 }
 
@@ -375,16 +355,12 @@ func (r *Reader) request(deadline time.Time, command ...any) ([]json.RawMessage,
 }
 
 func state(fields []json.RawMessage, tag string) (watermark uint64, finished bool, attempted uint64, err error) {
-	if text(field(fields, 0)) != tag {
-		return 0, false, 0, fail(Incompatible, "Estado incompatible")
+	if text(fields, 0) != tag {
+		err = fail(Incompatible, "Estado incompatible")
+	} else if !scan(fields, 1, &watermark, &finished, &attempted) {
+		err = invalid("Estado inválido")
 	}
-	watermark, ok1 := value[uint64](field(fields, 1))
-	finished, ok2 := value[bool](field(fields, 2))
-	attempted, ok3 := value[uint64](field(fields, 3))
-	if !ok1 || !ok2 || !ok3 {
-		return 0, false, 0, invalid("Estado inválido")
-	}
-	return watermark, finished, attempted, nil
+	return
 }
 
 // unchanged comprueba que ni el archivo ni el watermark han cambiado.
@@ -401,17 +377,21 @@ func (r *Reader) unchanged(deadline time.Time) error {
 		return err
 	}
 	watermark, finished, attempted, err := state(fields, "status")
-	if err != nil {
-		return err
+	if err == nil && (watermark != r.summary.Watermark || finished != r.summary.Finished || attempted != r.summary.Attempted) {
+		err = fail(Changed, "Watermark cambiado")
 	}
-	if watermark != r.summary.Watermark || finished != r.summary.Finished || attempted != r.summary.Attempted {
-		return fail(Changed, "Watermark cambiado")
-	}
-	return nil
+	return err
 }
 
-// finish cierra el lector ante cualquier fallo.
-func (r *Reader) finish(err error) error {
+// stable lee entre dos comprobaciones de que nada cambió y cierra si algo falla.
+func (r *Reader) stable(deadline time.Time, read func() error) error {
+	err := r.unchanged(deadline)
+	if err == nil {
+		err = read()
+	}
+	if err == nil {
+		err = r.unchanged(deadline)
+	}
 	if err != nil {
 		r.Close()
 	}
@@ -419,60 +399,122 @@ func (r *Reader) finish(err error) error {
 }
 
 // Summaries lee las vueltas de la grabación.
-func (r *Reader) Summaries() (Summary, error) {
-	return r.summariesUntil(time.Now().Add(r.timeout))
+func (r *Reader) Summaries(deadline time.Time) (Summary, error) {
+	next := r.summary
+	err := r.stable(deadline, func() error {
+		fields, err := r.request(deadline, "summaries")
+		if err != nil {
+			return err
+		}
+		if text(fields, 0) != "summaries" || text(fields, 1) != analysisVersion {
+			return fail(Incompatible, "Versión de resúmenes")
+		}
+		if !scan(fields, 2, &next.Total, &next.Laps) {
+			return invalid("Resúmenes inválidos")
+		}
+		if len(next.Laps) > maxRecordings {
+			return fail(Limit, "Más de 256 resúmenes")
+		}
+		if !scan(fields, 4, &next.Lost) {
+			return invalid("Bloques perdidos inválidos")
+		}
+		// Null, ausente (ayudante anterior) o un texto desconocido: ninguno.
+		if !scan(fields, 5, &next.RecordedCause) {
+			next.RecordedCause = ""
+		}
+		return nil
+	})
+	if err != nil {
+		return Summary{}, err
+	}
+	r.summary = next
+	return next, nil
 }
 
-func (r *Reader) summariesUntil(deadline time.Time) (Summary, error) {
-	err := r.readSummaries(deadline)
-	if err != nil {
-		return Summary{}, r.finish(err)
+// metadata lee ["tag", "versión", total, filas]; ok es false si la base no tiene
+// metadatos.
+func metadata[T any](fields []json.RawMessage, tag, version string) (total uint64, rows []T, ok bool, err error) {
+	if len(fields) == 2 && text(fields, 0) == "unsupported" && text(fields, 1) == "meta" {
+		return 0, nil, false, nil
 	}
-	return r.summary, nil
+	if len(fields) != 4 || text(fields, 0) != tag || text(fields, 1) != version || !scan(fields, 2, &total) ||
+		json.Unmarshal(fields[3], &rows) != nil || rows == nil || len(rows) > pageSize || uint64(len(rows)) > total {
+		return 0, nil, false, invalid("Metadatos inválidos")
+	}
+	return total, rows, true, nil
 }
 
-func (r *Reader) readSummaries(deadline time.Time) error {
-	if err := r.unchanged(deadline); err != nil {
-		return err
-	}
-	fields, err := r.request(deadline, "summaries")
-	if err != nil {
-		return err
-	}
-	if text(field(fields, 0)) != "summaries" || text(field(fields, 1)) != analysisVersion {
-		return fail(Incompatible, "Versión de resúmenes")
-	}
-	total, ok := value[uint64](field(fields, 2))
-	if !ok {
-		return invalid("Total inválido")
-	}
-	var laps []Lap
-	if decodeSeriesRows(field(fields, 3), &laps) != nil {
-		return invalid("Resúmenes inválidos")
-	}
-	if len(laps) > maxRecordings {
-		return fail(Limit, "Más de 256 resúmenes")
-	}
-	lost, ok := value[uint64](field(fields, 4))
-	if !ok {
-		return invalid("Bloques perdidos inválidos")
-	}
-	// Null, ausente (ayudante anterior) o un texto desconocido: ninguno.
-	cause, _ := value[LossCause](field(fields, 5))
-	if err := r.unchanged(deadline); err != nil {
-		return err
-	}
-	r.summary.Total, r.summary.Laps, r.summary.Lost, r.summary.RecordedCause = total, laps, lost, cause
-	return nil
+// Sessions son las sesiones de la grabación, la más reciente primero.
+func (r *Reader) Sessions(deadline time.Time) (rows []SessionSummary, err error) {
+	err = r.stable(deadline, func() error {
+		fields, err := r.request(deadline, "session-summaries")
+		if err != nil {
+			return err
+		}
+		// El total cuenta filas antiguas que pueden quedar fuera de la ventana.
+		if _, rows, _, err = metadata[SessionSummary](fields, "session-summaries", "series-session.v1"); err != nil {
+			return err
+		}
+		for i := 1; i < len(rows); i++ {
+			a, b := &rows[i-1], &rows[i]
+			if a.Epoch < b.Epoch || a.Epoch == b.Epoch && a.Session <= b.Session {
+				return invalid("Orden o identidad de sesiones inválidos")
+			}
+		}
+		return nil
+	})
+	return rows, err
+}
+
+// LapTimes son los tiempos oficiales de una sesión.
+func (r *Reader) LapTimes(epoch, session uint64, deadline time.Time) (laps []LapTime, err error) {
+	err = r.stable(deadline, func() error {
+		var after *[2]uint32
+		var expected uint64
+		for first := true; ; first = false {
+			fields, err := r.request(deadline, "lap-times", epoch, session, after, pageSize)
+			if err != nil {
+				return err
+			}
+			total, rows, ok, err := metadata[LapTime](fields, "lap-times", "series-laps.v1")
+			switch {
+			case err != nil:
+				return err
+			case !ok && first:
+				return nil
+			case !ok:
+				return invalid("Metadatos desaparecidos entre páginas")
+			case total > maxLaps:
+				return fail(Limit, "Más de 4096 vueltas por sesión")
+			case !first && expected != total:
+				return invalid("Total de vueltas cambiado")
+			case len(rows) != int(min(total-uint64(len(laps)), pageSize)):
+				return invalid("Página de vueltas incompleta")
+			}
+			expected = total
+			for _, row := range rows {
+				key := [2]uint32{row.Car, row.Lap}
+				if row.Epoch != epoch || row.Session != session || after != nil && slices.Compare(key[:], after[:]) <= 0 {
+					return invalid("Identidad u orden de vueltas inválidos")
+				}
+				after = &key
+				laps = append(laps, row)
+			}
+			if uint64(len(laps)) == total {
+				return nil
+			}
+		}
+	})
+	return laps, err
 }
 
 // Cursor lo guarda el anfitrión; nunca se reconstruye desde la interfaz.
 type Cursor struct {
-	opening *byte
-	lap     Lap
-	after   uint64
-	offset  uint64
-	Done    bool
+	reader *Reader
+	lap    Lap
+	after  uint64
+	offset uint64
+	Done   bool
 }
 
 // Page son las fotos de unos bloques; nil rompe la continuidad.
@@ -481,14 +523,8 @@ type Page struct {
 	Samples []*Sample
 }
 
-func sameLap(a, b *Lap) bool {
-	x, _ := json.Marshal(a)
-	y, _ := json.Marshal(b)
-	return string(x) == string(y)
-}
-
-func (r *Reader) knows(lap *Lap) bool {
-	return slices.ContainsFunc(r.summary.Laps, func(other Lap) bool { return sameLap(&other, lap) })
+func (r *Reader) knows(lap Lap) bool {
+	return slices.ContainsFunc(r.summary.Laps, func(other Lap) bool { return reflect.DeepEqual(other, lap) })
 }
 
 // Cursor empieza a leer una vuelta de esta apertura.
@@ -496,66 +532,65 @@ func (r *Reader) Cursor(lap Lap) (*Cursor, error) {
 	if lap.FirstChunk == 0 {
 		return nil, invalid("Primer chunk inválido: índice cero")
 	}
-	if !r.knows(&lap) {
+	if !r.knows(lap) {
 		return nil, fail(Changed, "Resumen de otra apertura")
 	}
-	return &Cursor{opening: r.opening, lap: lap, after: lap.FirstChunk - 1}, nil
+	return &Cursor{reader: r, lap: lap, after: lap.FirstChunk - 1}, nil
 }
 
 // Page lee hasta limit bloques.
-func (r *Reader) Page(cursor *Cursor, limit int) (Page, error) {
-	page, err := r.readPage(cursor, limit, time.Now().Add(r.timeout))
-	return page, r.finish(err)
+func (r *Reader) Page(cursor *Cursor, limit int, deadline time.Time) (page Page, err error) {
+	switch {
+	case limit < 1 || limit > 16:
+		err = fail(Limit, "Página: 1..16 chunks")
+	case cursor.reader != r || !r.knows(cursor.lap):
+		err = fail(Changed, "Identidad cambiada")
+	}
+	if err != nil {
+		r.Close()
+		return page, err
+	}
+	err = r.stable(deadline, func() error {
+		if cursor.Done {
+			return nil
+		}
+		return r.readPage(cursor, limit, deadline, &page)
+	})
+	return page, err
 }
 
-func (r *Reader) readPage(cursor *Cursor, limit int, deadline time.Time) (Page, error) {
-	var page Page
-	if limit < 1 || limit > 16 {
-		return page, fail(Limit, "Página: 1..16 chunks")
-	}
-	if r.opening != cursor.opening || !r.knows(&cursor.lap) {
-		return page, fail(Changed, "Identidad cambiada")
-	}
-	if err := r.unchanged(deadline); err != nil {
-		return page, err
-	}
-	if cursor.Done {
-		return page, nil
-	}
+func (r *Reader) readPage(cursor *Cursor, limit int, deadline time.Time, page *Page) error {
 	fields, err := r.request(deadline, "plot-page", cursor.after, limit)
 	if err != nil {
-		return page, err
+		return err
 	}
-	if text(field(fields, 0)) != "plot-page" || text(field(fields, 1)) != "series-plot.v1" {
-		return page, fail(Incompatible, "Versión de muestras")
+	if text(fields, 0) != "plot-page" || text(fields, 1) != "series-plot.v1" {
+		return fail(Incompatible, "Versión de muestras")
 	}
 	var chunks []chunk
-	if decodeSeriesRows(field(fields, 2), &chunks) != nil {
-		return page, invalid("Página inválida")
+	if !scan(fields, 2, &chunks) || len(chunks) > limit || len(chunks) == 0 && cursor.after < r.summary.Watermark {
+		return invalid("Página inválida, truncada o fuera de límites")
 	}
-	if len(chunks) > limit || len(chunks) == 0 && cursor.after < r.summary.Watermark {
-		return page, invalid("Página truncada/fuera de límites")
-	}
+	lap := &cursor.lap
 	for i := range chunks {
 		c := &chunks[i]
 		if c.Index <= cursor.after || c.Index > r.summary.Watermark || len(c.Samples) > maxChunkSamples {
-			return page, invalid("Orden/límite de chunks")
+			return invalid("Orden/límite de chunks")
 		}
-		if cursor.lap.NextChunk != nil && c.Index >= *cursor.lap.NextChunk {
+		if lap.NextChunk != nil && c.Index >= *lap.NextChunk {
 			cursor.Done = true
 			break
 		}
-		if c.Epoch != cursor.lap.Epoch || c.Session != cursor.lap.Session || c.Car != cursor.lap.Car || c.Lap != cursor.lap.Lap {
-			return page, fail(Changed, "Identidad cambiada")
+		if c.Epoch != lap.Epoch || c.Session != lap.Session || c.Car != lap.Car || c.Lap != lap.Lap {
+			return fail(Changed, "Identidad cambiada")
 		}
 		if c.Gap || c.Index != cursor.after+1 || c.Offset != cursor.offset {
 			page.Samples = append(page.Samples, nil)
 		}
-		cursor.after = c.Index
 		if c.Offset > math.MaxUint64-uint64(len(c.Samples)) {
-			return page, invalid("Offset inválido")
+			return invalid("Offset inválido")
 		}
-		cursor.offset = c.Offset + uint64(len(c.Samples))
+		cursor.after, cursor.offset = c.Index, c.Offset+uint64(len(c.Samples))
 		page.Chunks++
 		for j := range c.Samples {
 			page.Samples = append(page.Samples, &c.Samples[j])
@@ -565,7 +600,7 @@ func (r *Reader) readPage(cursor *Cursor, limit int, deadline time.Time) (Page, 
 		}
 	}
 	cursor.Done = cursor.Done || cursor.after >= r.summary.Watermark
-	return page, r.unchanged(deadline)
+	return nil
 }
 
 // Close mata y recoge el proceso.

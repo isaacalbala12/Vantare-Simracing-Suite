@@ -1,8 +1,10 @@
 package analysis
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -17,9 +19,15 @@ func TestProjectStatus(t *testing.T) {
 	paths := map[string]string{"row": filepath.Join(root, "series-1700000000000-42.duckdb")}
 	alive := func(string) bool { return true }
 	run := func(change func(map[string]any), alive func(string) bool) *RecordingStatus {
-		v := object([]byte(coreStatusJSON))
+		var v map[string]any
+		d := json.NewDecoder(strings.NewReader(coreStatusJSON))
+		d.UseNumber()
+		if err := d.Decode(&v); err != nil {
+			t.Fatal(err)
+		}
 		change(v)
-		return projectStatus(v, root, paths, alive)
+		data, _ := json.Marshal(v)
+		return projectStatus(data, root, paths, alive)
 	}
 	s := run(func(map[string]any) {}, alive)
 	if s == nil || s.State != "recording" || s.Cause != nil || *s.RowID != "row" || *s.DurableWatermark != "18446744073709551615" ||

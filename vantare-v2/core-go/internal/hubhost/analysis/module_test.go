@@ -287,12 +287,12 @@ func TestPages(t *testing.T) {
 	exe, _ := os.Executable()
 	open := func(change map[string]string) (*Reader, *Cursor) {
 		path := recording(t, root, "series-1700000000000-1.duckdb", change)
-		r, err := Open(t.Context(), exe, path)
+		r, err := Open(t.Context(), exe, path, time.Now().Add(helperTimeout))
 		if err != nil {
 			t.Fatal(err)
 		}
 		t.Cleanup(r.Close)
-		s, err := r.Summaries()
+		s, err := r.Summaries(time.Now().Add(helperTimeout))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -304,18 +304,18 @@ func TestPages(t *testing.T) {
 	}
 	jump := strings.Replace(chunkJSON(2, 1), `"offset":0`, `"offset":4`, 1)
 	r, c := open(map[string]string{"plot-page": `["plot-page","series-plot.v1",[` + jump + `]]`})
-	page, err := r.Page(c, 16)
+	page, err := r.Page(c, 16, time.Now().Add(helperTimeout))
 	if err != nil || len(page.Samples) != 3 || page.Samples[0] != nil || !c.Done {
 		t.Fatal(page, err)
 	}
-	if _, err := r.Page(c, 17); code(err) != Limit || !r.closed {
+	if _, err := r.Page(c, 17, time.Now().Add(helperTimeout)); code(err) != Limit || !r.closed {
 		t.Fatal(err)
 	}
 	for name, chunks := range map[string]string{
 		"repetido": chunkJSON(1, 1), "fuera del watermark": chunkJSON(3, 1), "otra vuelta": chunkJSON(2, 0), "vacía": "",
 	} {
 		r, c := open(map[string]string{"plot-page": `["plot-page","series-plot.v1",[` + chunks + `]]`})
-		if _, err := r.Page(c, 16); err == nil || !r.closed {
+		if _, err := r.Page(c, 16, time.Now().Add(helperTimeout)); err == nil || !r.closed {
 			t.Error(name)
 		}
 	}
@@ -370,7 +370,7 @@ func TestRightsCancelAndBusy(t *testing.T) {
 	}
 	// Plazo absoluto, pérdida del derecho y cierre contestan una sola vez.
 	open()
-	m.pending.started = time.Now().Add(-jobTimeout)
+	m.pending.deadline = time.Now()
 	if r := wait(t, m, h); kind(r.err) != "analysisTimeout" {
 		t.Fatal(r.err)
 	}
@@ -420,22 +420,5 @@ func TestRecordingInProgress(t *testing.T) {
 		if _, err := call(t, m, h, 3, "analysis.open", `,"id":"`+bad+`"`); kind(err) != "analysisNotFound" {
 			t.Error(bad, err)
 		}
-	}
-}
-
-func TestSessionIndex(t *testing.T) {
-	_, _, root := setup(t)
-	exe, _ := os.Executable()
-	recording(t, root, "series-1700000000000-1.duckdb", nil)
-	recording(t, root, "series-1700000000001-1.duckdb", map[string]string{"ready": `["error","locked","x"]`})
-	var index SessionIndex
-	for range 2 {
-		rows, err := index.Refresh(t.Context(), exe, root)
-		if err != nil || len(rows) != 2 || !rows[0].Readable || len(rows[0].Sessions) != 1 || rows[1].Readable || !rows[1].Locked {
-			t.Fatalf("%+v %v", rows, err)
-		}
-	}
-	if len(index.cache) != 1 {
-		t.Fatal("solo se guarda lo terminado", index.cache)
 	}
 }

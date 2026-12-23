@@ -220,7 +220,7 @@ func gaps(samples []*Sample) []Range {
 	return out
 }
 
-func project(a, b *Lap, sa, sb []*Sample) (*Compare, error) {
+func project(a, b *Lap, sa, sb []*Sample) (*Compare, *module.Error) {
 	if len(sa) > MaxSamples || len(sb) > MaxSamples {
 		return nil, errTooLarge
 	}
@@ -251,7 +251,7 @@ func project(a, b *Lap, sa, sb []*Sample) (*Compare, error) {
 	if reason == "" {
 		points, err := thin(delta(sa, sb))
 		if err != nil {
-			return nil, err
+			return nil, errIncomparable
 		}
 		if len(points) == 0 {
 			reason = NoCommonRange
@@ -281,10 +281,10 @@ func project(a, b *Lap, sa, sb []*Sample) (*Compare, error) {
 	} {
 		var err error
 		if series.out.A, err = thin(channel(sa, series.value)); err != nil {
-			return nil, err
+			return nil, errIncomparable
 		}
 		if series.out.B, err = thin(channel(sb, series.value)); err != nil {
-			return nil, err
+			return nil, errIncomparable
 		}
 	}
 	return out, nil

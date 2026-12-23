@@ -132,7 +132,7 @@ func TestProject(t *testing.T) {
 	} {
 		other := lap()
 		change(&other)
-		if _, err := project(&l, &other, a, a); err != error(errIncomparable) {
+		if _, err := project(&l, &other, a, a); err != errIncomparable {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
@@ -157,7 +157,7 @@ func TestProject(t *testing.T) {
 			t.Errorf("%s: %v %+v", name, err, out)
 		}
 	}
-	if _, err := project(&l, &l, nil, a); err != error(errIncomparable) {
+	if _, err := project(&l, &l, nil, a); err != errIncomparable {
 		t.Errorf("vacía: %v", err)
 	}
 }
@@ -211,7 +211,7 @@ func TestThinAndLimits(t *testing.T) {
 		t.Fatal(err)
 	}
 	full = append(full, nil)
-	if _, err := project(&l, &l, full, full); err != error(errTooLarge) {
+	if _, err := project(&l, &l, full, full); err != errTooLarge {
 		t.Fatal(err)
 	}
 }

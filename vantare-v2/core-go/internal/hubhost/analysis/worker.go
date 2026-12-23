@@ -2,8 +2,10 @@ package analysis
 
 import (
 	"context"
+	"encoding/json"
 	"log"
 	"math"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"sync/atomic"
@@ -14,34 +16,13 @@ import (
 
 const maxOfficialLaps = 8192
 
-var (
-	errNotFound  = &module.Error{Kind: "analysisNotFound"}
-	errChanged   = &module.Error{Kind: "analysisChanged"}
-	errCancelled = &module.Error{Kind: "analysisCancelled"}
-	errTimeout   = &module.Error{Kind: "analysisTimeout"}
-	errUnread    = &module.Error{Kind: "analysisUnreadable"}
-	errLocked    = &module.Error{Kind: "analysisLocked"}
-)
-
-// hostError traduce un código de lectura; IO y entrada mala son lo mismo.
+// hostError traduce un fallo de lectura a lo que ve la interfaz.
 func hostError(err error) *module.Error {
-	switch code(err) {
-	case Missing:
-		return errNotFound
-	case Locked:
-		return errLocked
-	case Incompatible:
-		return &module.Error{Kind: "analysisIncompatible"}
-	case Changed:
-		return errChanged
-	case Limit:
-		return errTooLarge
-	case Cancelled:
-		return errCancelled
-	case Deadline:
-		return errTimeout
+	kind := code(err)
+	if kind == IO {
+		kind = Unreadable
 	}
-	return errUnread
+	return &module.Error{Kind: string(kind)}
 }
 
 func catalogError(err error) *module.Error {
@@ -49,6 +30,31 @@ func catalogError(err error) *module.Error {
 		return &module.Error{Kind: "analysisTooMany"}
 	}
 	return hostError(err)
+}
+
+func failure(kind ErrorCode) *module.Error { return &module.Error{Kind: string(kind)} }
+
+// SignalView es un canal de una vuelta, como lo ve la interfaz: los números
+// salen como los escribe serde.
+type SignalView struct {
+	Reliable    uint32       `json:"reliable"`
+	Estimated   uint32       `json:"estimated"`
+	Stale       uint32       `json:"stale"`
+	Unavailable uint32       `json:"unavailable"`
+	Min         *json.Number `json:"min" strict:"required"`
+	Mean        *json.Number `json:"mean" strict:"required"`
+	Max         *json.Number `json:"max" strict:"required"`
+}
+
+func signalView(s Signal) SignalView {
+	optional := func(v *float64) *json.Number {
+		if v == nil {
+			return nil
+		}
+		n := number(*v)
+		return &n
+	}
+	return SignalView{s.Reliable, s.Estimated, s.Stale, s.Unavailable, optional(s.Min), optional(s.Mean), optional(s.Max)}
 }
 
 // LapView es una vuelta abierta, como la ve la interfaz.
@@ -111,21 +117,15 @@ type closeReply struct{}
 // validSectors: exactamente tres sectores mayores que cero que sumen el tiempo
 // oficial con 2 ms de margen de redondeo.
 func validSectors(lapMs *uint32, sectors *[]uint32) *[]uint32 {
-	if lapMs == nil || sectors == nil || len(*sectors) != 3 {
+	if lapMs == nil || sectors == nil || len(*sectors) != 3 || slices.Contains(*sectors, 0) {
 		return nil
 	}
-	var sum uint64
-	for _, s := range *sectors {
-		if s == 0 {
-			return nil
-		}
-		sum += uint64(s)
-	}
+	s := *sectors
+	sum := uint64(s[0]) + uint64(s[1]) + uint64(s[2])
 	if max(sum, uint64(*lapMs))-min(sum, uint64(*lapMs)) > 2 {
 		return nil
 	}
-	out := slices.Clone(*sectors)
-	return &out
+	return sectors
 }
 
 func projectSessions(rows []SessionSummary) ([]SessionView, *module.Error) {
@@ -134,13 +134,12 @@ func projectSessions(rows []SessionSummary) ([]SessionView, *module.Error) {
 		if s == "" {
 			return nil
 		}
-		v := string(s)
-		return &v
+		return (*string)(&s)
 	}
 	out := make([]SessionView, len(rows))
 	for i, r := range rows {
 		if r.StartedAtMs > maxSafe || r.EndedAtMs != nil && *r.EndedAtMs > maxSafe {
-			return nil, errUnread
+			return nil, failure(Unreadable)
 		}
 		out[i] = SessionView{uint32(i), r.Kind, nonEmpty(r.KindText), nonEmpty(r.TrackName), nonEmpty(r.Vehicle),
 			nonEmpty(r.ClassName), r.StartedAtMs, r.EndedAtMs, r.Sealed, r.EndReason, r.FinalPosition,
@@ -162,20 +161,32 @@ func approxMs(lap *Lap) *uint32 {
 	return &v
 }
 
-type operation struct {
-	kind    string // inspect, open, compare, close
-	id      string // inspect: token de la fila; open: token de la sesión nueva
-	path    string
-	created int64
-	a, b    uint32
-}
-
+// job es una orden para el trabajador. answered y method son solo del módulo.
 type job struct {
 	id       uint32
-	op       operation
+	method   string
+	kind     string // inspect, open, compare, close
+	token    string // inspect: la fila; open: la sesión nueva
+	path     string
+	created  int64
+	a, b     uint32
 	cancel   context.Context
 	stop     context.CancelFunc
 	deadline time.Time
+	answered bool
+}
+
+// opening: cancelar o fallar invalida la sesión abierta.
+func (j *job) opening() bool { return j.kind == "open" || j.kind == "compare" }
+
+func (j *job) check() *module.Error {
+	if j.cancel.Err() != nil {
+		return failure(Cancelled)
+	}
+	if !time.Now().Before(j.deadline) {
+		return failure(Deadline)
+	}
+	return nil
 }
 
 type result struct {
@@ -184,23 +195,33 @@ type result struct {
 	err     *module.Error
 }
 
+type cached struct {
+	stamp fileStamp
+	reply inspectReply
+}
+
 // worker es la única goroutine que toca un Reader.
 type worker struct {
-	jobs     chan job
+	helper   string
+	jobs     chan *job
 	results  chan result
 	reset    atomic.Bool
 	wake     chan struct{}
 	quit     chan struct{}
 	finished chan struct{}
+	// Solo de la goroutine.
+	reader *Reader
+	cache  map[string]cached
 }
 
 func startWorker(helper string) *worker {
-	w := &worker{jobs: make(chan job, 1), results: make(chan result, 1), wake: make(chan struct{}, 1),
-		quit: make(chan struct{}), finished: make(chan struct{})}
-	go w.run(helper)
+	w := &worker{helper: helper, jobs: make(chan *job, 1), results: make(chan result, 1), wake: make(chan struct{}, 1),
+		quit: make(chan struct{}), finished: make(chan struct{}), cache: map[string]cached{}}
+	go w.run()
 	return w
 }
 
+// forget suelta el lector y la caché.
 func (w *worker) forget() {
 	w.reset.Store(true)
 	select {
@@ -218,59 +239,46 @@ func (w *worker) close() {
 	}
 }
 
-type cached struct {
-	stamp fileStamp
-	reply inspectReply
-}
-
-type jobs struct {
-	helper string
-	reader *Reader
-	cache  map[string]cached
-}
-
-func (j *jobs) drop() {
-	if j.reader != nil {
-		j.reader.Close()
-		j.reader = nil
+func (w *worker) drop() {
+	if w.reader != nil {
+		w.reader.Close()
+		w.reader = nil
 	}
 }
 
-func (w *worker) run(helper string) {
-	j := &jobs{helper: helper, cache: map[string]cached{}}
+func (w *worker) run() {
 	defer close(w.finished)
 	defer close(w.results)
-	defer j.drop()
+	defer w.drop()
 	for {
 		var cancelled <-chan struct{}
-		if j.reader != nil {
-			cancelled = j.reader.cancel.Done()
+		if w.reader != nil {
+			cancelled = w.reader.cancel.Done()
 		}
 		var next *job
 		select {
 		case <-w.quit:
 			return
 		case <-cancelled:
-			j.drop()
+			w.drop()
 		case <-w.wake:
-		case n := <-w.jobs:
-			next = &n
+		case next = <-w.jobs:
 		}
 		if w.reset.Swap(false) {
-			j.drop()
-			clear(j.cache)
+			w.drop()
+			clear(w.cache)
 		}
 		if next == nil {
 			continue
 		}
-		out := result{id: next.id, err: errCancelled}
+		out := result{id: next.id, err: failure(Cancelled)}
 		if next.cancel.Err() == nil {
-			out.payload, out.err = j.execute(next)
+			out.payload, out.err = w.execute(next)
 			if next.cancel.Err() != nil {
-				if next.op.kind == "open" || next.op.kind == "compare" {
-					j.drop()
+				if next.opening() {
+					w.drop()
 				}
-				out.payload, out.err = nil, errCancelled
+				out.payload, out.err = nil, failure(Cancelled)
 			}
 		}
 		select {
@@ -281,18 +289,8 @@ func (w *worker) run(helper string) {
 	}
 }
 
-func check(j *job) *module.Error {
-	if j.cancel.Err() != nil {
-		return errCancelled
-	}
-	if !time.Now().Before(j.deadline) {
-		return errTimeout
-	}
-	return nil
-}
-
-func (w *jobs) execute(j *job) (any, *module.Error) {
-	switch j.op.kind {
+func (w *worker) execute(j *job) (any, *module.Error) {
+	switch j.kind {
 	case "compare":
 		return w.compare(j)
 	case "close":
@@ -304,54 +302,54 @@ func (w *jobs) execute(j *job) (any, *module.Error) {
 	return w.open(j)
 }
 
-func (w *jobs) read(j *job) (*Reader, Summary, []SessionSummary, *module.Error) {
-	paths, err := Recordings(parent(j.op.path))
+// read abre la grabación y lee vueltas y sesiones; el Reader queda del llamante.
+func (w *worker) read(j *job) (*Reader, Summary, []SessionSummary, *module.Error) {
+	paths, err := Recordings(filepath.Dir(j.path))
 	if err != nil {
 		return nil, Summary{}, nil, catalogError(err)
 	}
-	if !slices.Contains(paths, j.op.path) {
-		return nil, Summary{}, nil, errChanged
+	if !slices.Contains(paths, j.path) {
+		return nil, Summary{}, nil, failure(Changed)
 	}
-	reader, err := openUntil(j.cancel, w.helper, j.op.path, j.deadline, helperTimeout)
 	var summary Summary
 	var sessions []SessionSummary
+	reader, err := Open(j.cancel, w.helper, j.path, j.deadline)
 	if err == nil {
-		if reader.stamp.created != j.op.created {
+		if reader.stamp.created != j.created {
 			err = fail(Changed, "Recording replaced before opening")
 		}
 		if err == nil {
-			summary, err = reader.summariesUntil(j.deadline)
+			summary, err = reader.Summaries(j.deadline)
 		}
 		if err == nil {
-			sessions, err = reader.sessionsUntil(j.deadline)
+			sessions, err = reader.Sessions(j.deadline)
 		}
 		if err != nil {
 			reader.Close()
 		}
 	}
 	if err != nil {
-		log.Printf("host-analysis: %d: %v", code(err), err)
+		log.Printf("host-analysis: %s: %v", code(err), err)
 		return nil, Summary{}, nil, hostError(err)
 	}
 	return reader, summary, sessions, nil
 }
 
-func (w *jobs) inspect(j *job) (any, *module.Error) {
-	before, err := stampOf(j.op.path)
+func (w *worker) inspect(j *job) (any, *module.Error) {
+	before, err := stampOf(j.path)
 	if err != nil {
 		return nil, hostError(err)
 	}
-	if before.created != j.op.created {
-		return nil, errChanged
+	if before.created != j.created {
+		return nil, failure(Changed)
 	}
-	if c, ok := w.cache[j.op.id]; ok && c.stamp == before {
+	if c, ok := w.cache[j.token]; ok && c.stamp == before {
 		return c.reply, nil
 	}
 	// Un lector temporal usa la cancelación de esta orden, nunca la de la sesión.
 	reader, summary, sessions, failed := w.read(j)
 	reply := inspectReply{Sessions: []SessionView{}}
-	switch {
-	case failed == nil:
+	if failed == nil {
 		reader.Close()
 		reply.State = "unconfirmed"
 		if summary.Complete() {
@@ -369,24 +367,21 @@ func (w *jobs) inspect(j *job) (any, *module.Error) {
 		if reply.Sessions, failed = projectSessions(sessions); failed != nil {
 			return nil, failed
 		}
-	case failed == errLocked:
-		reply.State = "locked"
-	case failed.Kind == "analysisIncompatible":
-		reply.State = "incompatible"
-	case failed == errUnread:
-		reply.State = "unreadable"
-	default:
-		return nil, failed
+	} else {
+		reply.State = map[ErrorCode]string{Locked: "locked", Incompatible: "incompatible", Unreadable: "unreadable"}[ErrorCode(failed.Kind)]
+		if reply.State == "" {
+			return nil, failed
+		}
 	}
-	if err := check(j); err != nil {
+	if err := j.check(); err != nil {
 		return nil, err
 	}
 	// Un bloqueo es pasajero aunque el sello no cambie.
-	if after, err := stampOf(j.op.path); reply.State != "locked" && err == nil && after == before {
+	if after, err := stampOf(j.path); reply.State != "locked" && err == nil && after == before {
 		if len(w.cache) >= maxRecordings {
 			clear(w.cache)
 		}
-		w.cache[j.op.id] = cached{before, reply}
+		w.cache[j.token] = cached{before, reply}
 	}
 	return reply, nil
 }
@@ -396,17 +391,18 @@ type lapKey struct {
 	car, lap       uint32
 }
 
-func (w *jobs) officialTimes(j *job, reader **Reader, laps []Lap, sessions []SessionSummary) (map[lapKey]LapTime, *module.Error) {
+// officialTimes puede cambiar *reader por otro sobre la misma base.
+func (w *worker) officialTimes(j *job, reader **Reader, laps []Lap, sessions []SessionSummary) (map[lapKey]LapTime, *module.Error) {
 	official := map[lapKey]LapTime{}
 	// El orden de sesiones del ayudante hace determinista el reparto del tope.
 	for _, s := range sessions {
 		if !slices.ContainsFunc(laps, func(l Lap) bool { return l.Epoch == s.Epoch && l.Session == s.Session }) {
 			continue
 		}
-		if err := check(j); err != nil {
+		if err := j.check(); err != nil {
 			return nil, err
 		}
-		times, err := (*reader).lapTimesUntil(s.Epoch, s.Session, j.deadline)
+		times, err := (*reader).LapTimes(s.Epoch, s.Session, j.deadline)
 		switch {
 		case err == nil && len(official)+len(times) <= maxOfficialLaps:
 			for _, t := range times {
@@ -415,17 +411,17 @@ func (w *jobs) officialTimes(j *job, reader **Reader, laps []Lap, sessions []Ses
 		case err == nil:
 			log.Printf("host-analysis: official lap budget exceeded for %d/%d", s.Epoch, s.Session)
 		case code(err) == Unreadable || code(err) == Limit:
-			log.Printf("host-analysis: official laps unavailable for %d/%d: %d", s.Epoch, s.Session, code(err))
+			log.Printf("host-analysis: official laps unavailable for %d/%d: %v", s.Epoch, s.Session, err)
 			// El fallo recogió el ayudante: reabrir y comprobar que es la misma base.
 			old := *reader
-			reopened, err := openUntil(j.cancel, w.helper, old.path, j.deadline, old.timeout)
+			reopened, err := Open(j.cancel, w.helper, old.path, j.deadline)
 			if err != nil {
 				return nil, hostError(err)
 			}
 			if old.stamp != reopened.stamp || old.summary.Watermark != reopened.summary.Watermark ||
 				old.summary.Finished != reopened.summary.Finished || old.summary.Attempted != reopened.summary.Attempted {
 				reopened.Close()
-				return nil, errChanged
+				return nil, failure(Changed)
 			}
 			reopened.summary = old.summary
 			*reader = reopened
@@ -436,7 +432,7 @@ func (w *jobs) officialTimes(j *job, reader **Reader, laps []Lap, sessions []Ses
 	return official, nil
 }
 
-func (w *jobs) open(j *job) (any, *module.Error) {
+func (w *worker) open(j *job) (any, *module.Error) {
 	w.drop()
 	reader, summary, sessions, failed := w.read(j)
 	if failed != nil {
@@ -462,23 +458,19 @@ func (w *jobs) open(j *job) (any, *module.Error) {
 		view := LapView{Index: uint32(i), Lap: lap.Lap, Car: lap.Car, Sealed: lap.Sealed, Gap: lap.Gap,
 			Samples: lap.Samples, LapTimeApproxMs: approxMs(lap),
 			Speed: signalView(lap.Speed), Throttle: signalView(lap.Throttle), Brake: signalView(lap.Brake)}
-		for at, s := range sessions {
-			if s.Epoch == lap.Epoch && s.Session == lap.Session {
-				index := uint32(at)
-				view.Session = &index
-			}
+		if at := slices.IndexFunc(sessions, func(s SessionSummary) bool { return s.Epoch == lap.Epoch && s.Session == lap.Session }); at >= 0 {
+			view.Session = &views[at].Index
 		}
 		if t, ok := official[lapKey{lap.Epoch, lap.Session, lap.Car, lap.Lap}]; ok {
-			view.LapTimeMs = t.OfficialMs
-			view.SectorsMs = validSectors(t.OfficialMs, t.SectorMs)
+			view.LapTimeMs, view.SectorsMs = t.OfficialMs, validSectors(t.OfficialMs, t.SectorMs)
 		}
 		laps[i] = view
 	}
-	decimalOf := func(n uint64) string { return strconv.FormatUint(n, 10) }
-	reply := openReply{Session: j.op.id, Watermark: decimalOf(summary.Watermark), Finished: summary.Finished,
-		Attempted: decimalOf(summary.Attempted), Total: decimalOf(summary.Total), LostBlocks: decimalOf(summary.Lost),
-		LostTailBlocks: decimalOf(summary.LostTail()), LossCause: summary.LossCause(), Laps: laps, Sessions: views}
-	if err := check(j); err != nil {
+	decimal := func(n uint64) string { return strconv.FormatUint(n, 10) }
+	reply := openReply{Session: j.token, Watermark: decimal(summary.Watermark), Finished: summary.Finished,
+		Attempted: decimal(summary.Attempted), Total: decimal(summary.Total), LostBlocks: decimal(summary.Lost),
+		LostTailBlocks: decimal(summary.LostTail()), LossCause: summary.LossCause(), Laps: laps, Sessions: views}
+	if err := j.check(); err != nil {
 		return nil, err
 	}
 	keep = true
@@ -493,15 +485,15 @@ func samplesOf(reader *Reader, lap Lap, j *job) ([]*Sample, *module.Error) {
 	}
 	var out []*Sample
 	for !cursor.Done {
-		if err := check(j); err != nil {
+		if err := j.check(); err != nil {
 			return nil, err
 		}
 		deadline := time.Now().Add(helperTimeout)
 		if j.deadline.Before(deadline) {
 			deadline = j.deadline
 		}
-		page, err := reader.readPage(cursor, 16, deadline)
-		if err = reader.finish(err); err != nil {
+		page, err := reader.Page(cursor, 16, deadline)
+		if err != nil {
 			return nil, hostError(err)
 		}
 		if len(out)+len(page.Samples) > MaxSamples {
@@ -509,43 +501,38 @@ func samplesOf(reader *Reader, lap Lap, j *job) ([]*Sample, *module.Error) {
 		}
 		out = append(out, page.Samples...)
 	}
-	return out, check(j)
+	return out, j.check()
 }
 
-func (w *jobs) compare(j *job) (any, *module.Error) {
+func (w *worker) compare(j *job) (any, *module.Error) {
 	reader := w.reader
 	if reader == nil {
-		return nil, errNotFound
+		return nil, failure(Missing)
 	}
 	laps := reader.summary.Laps
-	if int64(j.op.a) >= int64(len(laps)) || int64(j.op.b) >= int64(len(laps)) {
-		return nil, errNotFound
+	if int64(j.a) >= int64(len(laps)) || int64(j.b) >= int64(len(laps)) {
+		return nil, failure(Missing)
 	}
-	a, b := laps[j.op.a], laps[j.op.b]
+	a, b := laps[j.a], laps[j.b]
 	if a.Epoch != b.Epoch || a.Session != b.Session || a.Car != b.Car {
 		return nil, errIncomparable
 	}
 	session := reader.cancel
 	reader.cancel = j.cancel
-	out, failed := func() (*Compare, *module.Error) {
-		sa, err := samplesOf(reader, a, j)
-		if err != nil {
-			return nil, err
-		}
-		sb := sa
-		if j.op.a != j.op.b {
-			if sb, err = samplesOf(reader, b, j); err != nil {
-				return nil, err
-			}
-		}
-		out, projected := project(&a, &b, sa, sb)
-		if projected != nil {
-			return nil, projected.(*module.Error)
-		}
-		return out, check(j)
-	}()
+	sa, failed := samplesOf(reader, a, j)
+	sb := sa
+	if failed == nil && j.a != j.b {
+		sb, failed = samplesOf(reader, b, j)
+	}
+	var out *Compare
+	if failed == nil {
+		out, failed = project(&a, &b, sa, sb)
+	}
+	if failed == nil {
+		failed = j.check()
+	}
 	reader.cancel = session
-	if reader.closed || failed == errCancelled || failed == errTimeout {
+	if reader.closed || failed != nil && (failed.Kind == string(Cancelled) || failed.Kind == string(Deadline)) {
 		w.drop()
 	}
 	if failed != nil {

@@ -24,7 +24,7 @@ func TestRequiredSeriesFields(t *testing.T) {
 					t.Fatal(err)
 				}
 				var laps []Lap
-				if decodeSeriesRows([]byte("["+string(raw)+"]"), &laps) == nil {
+				if decode([]byte("["+string(raw)+"]"), &laps) == nil {
 					t.Fatalf("%s se aceptó con %s", key, wrong)
 				}
 			}
@@ -34,14 +34,14 @@ func TestRequiredSeriesFields(t *testing.T) {
 		t.Run(counter, func(t *testing.T) {
 			raw := "[" + strings.ReplaceAll(lapJSON(0, 1, "null"), `"`+counter+`":`, `"`+strings.ToUpper(counter)+`":`) + "]"
 			var laps []Lap
-			if decodeSeriesRows([]byte(raw), &laps) == nil {
+			if decode([]byte(raw), &laps) == nil {
 				t.Fatal("contador ausente aceptado")
 			}
 		})
 	}
 	var laps []Lap
 	raw := `[{"future":1,` + strings.Replace(lapJSON(0, 1, "null")[1:], `"first_elapsed_s":0,`, "", 1) + "]"
-	if err := decodeSeriesRows([]byte(raw), &laps); err != nil || len(laps) != 1 || laps[0].FirstElapsedS != nil {
+	if err := decode([]byte(raw), &laps); err != nil || len(laps) != 1 || laps[0].FirstElapsedS != nil {
 		t.Fatalf("campo opcional ausente o desconocido rechazado: %v", err)
 	}
 }

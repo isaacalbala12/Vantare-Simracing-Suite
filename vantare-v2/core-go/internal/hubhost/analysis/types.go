@@ -5,6 +5,8 @@ package analysis
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
+	"reflect"
 	"strings"
 	"unicode"
 
@@ -12,6 +14,54 @@ import (
 )
 
 const lapStartMaxElapsedS = 0.25
+
+// decode lee como un derive de serde sin deny_unknown_fields: ignora claves de
+// más, las compara con mayúsculas y exige todo lo que no sea un puntero (o lleve
+// `series:"required"`). Es la regla del ayudante y del estado del núcleo.
+func decode(data json.RawMessage, dst any) error {
+	return decodeValue(data, reflect.ValueOf(dst).Elem())
+}
+
+func decodeValue(data json.RawMessage, dst reflect.Value) error {
+	if string(data) == "null" && dst.Kind() != reflect.Pointer {
+		return errors.New("analysis: null no admitido")
+	}
+	switch dst.Kind() {
+	case reflect.Struct:
+		var object map[string]json.RawMessage
+		if err := json.Unmarshal(data, &object); err != nil {
+			return err
+		}
+		for i := range dst.NumField() {
+			tag := dst.Type().Field(i).Tag
+			key, _, _ := strings.Cut(tag.Get("json"), ",")
+			raw, ok := object[key]
+			if !ok && dst.Field(i).Kind() == reflect.Pointer && tag.Get("series") != "required" {
+				continue
+			}
+			if !ok {
+				return fmt.Errorf("analysis: falta %q", key)
+			}
+			if err := decodeValue(raw, dst.Field(i)); err != nil {
+				return err
+			}
+		}
+	case reflect.Slice:
+		var rows []json.RawMessage
+		if err := json.Unmarshal(data, &rows); err != nil {
+			return err
+		}
+		dst.Set(reflect.MakeSlice(dst.Type(), len(rows), len(rows)))
+		for i, raw := range rows {
+			if err := decodeValue(raw, dst.Index(i)); err != nil {
+				return err
+			}
+		}
+	default:
+		return json.Unmarshal(data, dst.Addr().Interface())
+	}
+	return nil
+}
 
 // Signal es el resumen de un canal en una vuelta.
 type Signal struct {
@@ -71,35 +121,21 @@ type chunk struct {
 	Samples []Sample `json:"samples"`
 }
 
-// SessionKind es el tipo de sesión, interno del ayudante.
+// SessionKind es el tipo de sesión.
 type SessionKind string
 
 // SessionEndReason dice por qué se cerró una sesión.
 type SessionEndReason string
 
 func (k *SessionKind) UnmarshalJSON(data []byte) error {
-	return enum(data, k, "practice", "qualifying", "race", "other", "unknown")
+	return strict.Enum(k, data, "practice", "qualifying", "race", "other", "unknown")
 }
 
 func (r *SessionEndReason) UnmarshalJSON(data []byte) error {
-	return enum(data, r, "sessionChanged", "coreStopped")
+	return strict.Enum(r, data, "sessionChanged", "coreStopped")
 }
 
-func enum[T ~string](data []byte, v *T, allowed ...T) error {
-	var s string
-	if err := json.Unmarshal(data, &s); err != nil {
-		return err
-	}
-	for _, a := range allowed {
-		if T(s) == a {
-			*v = a
-			return nil
-		}
-	}
-	return errors.New("analysis: valor desconocido")
-}
-
-// boundedText corta en 256 bytes y neutraliza controles, que crecerían al
+// boundedText admite 256 bytes y neutraliza controles, que crecerían al
 // escaparse en la tubería.
 type boundedText string
 
@@ -152,22 +188,18 @@ type LapTime struct {
 
 func (s *SessionSummary) UnmarshalJSON(data []byte) error {
 	type wire SessionSummary
-	if err := strict.Unmarshal(data, (*wire)(s)); err != nil {
-		return err
+	err := strict.Unmarshal(data, (*wire)(s))
+	if err == nil && s.SimElapsedS != nil && *s.SimElapsedS < 0 {
+		err = errors.New("analysis: tiempo de sesión inválido")
 	}
-	if s.SimElapsedS != nil && *s.SimElapsedS < 0 {
-		return errors.New("analysis: tiempo de sesión inválido")
-	}
-	return nil
+	return err
 }
 
 func (l *LapTime) UnmarshalJSON(data []byte) error {
 	type wire LapTime
-	if err := strict.Unmarshal(data, (*wire)(l)); err != nil {
-		return err
+	err := strict.Unmarshal(data, (*wire)(l))
+	if err == nil && l.SectorMs != nil && len(*l.SectorMs) > 16 {
+		err = errors.New("analysis: sectores fuera de límites")
 	}
-	if l.SectorMs != nil && len(*l.SectorMs) > 16 {
-		return errors.New("analysis: sectores fuera de límites")
-	}
-	return nil
+	return err
 }

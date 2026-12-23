@@ -1,17 +1,17 @@
 package analysis
 
 import (
-	"bytes"
 	"encoding/json"
 	"io"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
-	"unsafe"
 
+	"golang.org/x/sys/windows"
+
+	"vantare/core/internal/hubhost/strict"
 	"vantare/core/internal/ipc/files"
 )
 
@@ -124,14 +124,10 @@ func expectsWriter(state, cause string) bool {
 // duda cuenta como vivo.
 func coreAlive(file string) bool {
 	epoch, ok := recordingEpochMs(file, uint64(time.Now().UnixMilli()))
-	rest, ok1 := strings.CutPrefix(file, "series-")
-	rest, ok2 := strings.CutSuffix(rest, ".duckdb")
-	_, pid, ok3 := strings.Cut(rest, "-")
+	name, _ := strings.CutSuffix(file, ".duckdb")
+	_, pid, _ := strings.Cut(strings.TrimPrefix(name, "series-"), "-")
 	id, err := strconv.ParseUint(pid, 10, 32)
-	if !ok || !ok1 || !ok2 || !ok3 || err != nil {
-		return true
-	}
-	return processOwns(uint32(id), epoch, coreImage)
+	return !ok || err != nil || processOwns(uint32(id), epoch, coreImage)
 }
 
 // bornInTime: el núcleo toma la época al arrancar; quien reutiliza su PID nace
@@ -139,187 +135,117 @@ func coreAlive(file string) bool {
 func bornInTime(created, epochMs uint64) bool {
 	const unixEpochSince1601Ms, margin = 11_644_473_600_000, 60_000
 	born := created / 10_000
-	if born < unixEpochSince1601Ms {
-		return true
-	}
-	return born-unixEpochSince1601Ms <= epochMs+margin
+	return born < unixEpochSince1601Ms || born-unixEpochSince1601Ms <= epochMs+margin
 }
 
-var queryImage = syscall.NewLazyDLL("kernel32.dll").NewProc("QueryFullProcessImageNameW")
-
 func processOwns(pid uint32, epochMs uint64, image string) bool {
-	const queryLimited, invalidParameter, stillActive = 0x1000, 87, 259
-	process, err := syscall.OpenProcess(queryLimited, false, pid)
+	const stillActive = 259
+	process, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
 	if err != nil {
 		// «Parámetro no válido» es que ese PID no existe.
-		return err != syscall.Errno(invalidParameter)
+		return err != windows.ERROR_INVALID_PARAMETER
 	}
-	defer syscall.CloseHandle(process)
+	defer windows.CloseHandle(process)
 	var exit uint32
-	if syscall.GetExitCodeProcess(process, &exit) == nil && exit != stillActive {
+	if windows.GetExitCodeProcess(process, &exit) == nil && exit != stillActive {
 		return false
 	}
 	buffer := make([]uint16, 1024)
 	length := uint32(len(buffer))
-	named, _, _ := queryImage.Call(uintptr(process), 0, uintptr(unsafe.Pointer(&buffer[0])), uintptr(unsafe.Pointer(&length)))
-	if named != 0 {
-		path := syscall.UTF16ToString(buffer[:length])
+	if windows.QueryFullProcessImageName(process, 0, &buffer[0], &length) == nil {
+		path := windows.UTF16ToString(buffer[:length])
 		if !strings.EqualFold(path[strings.LastIndexAny(path, `\/`)+1:], image) {
 			return false
 		}
 	}
-	var created, exited, kernel, user syscall.Filetime
-	if syscall.GetProcessTimes(process, &created, &exited, &kernel, &user) != nil {
+	var created, exited, kernel, user windows.Filetime
+	if windows.GetProcessTimes(process, &created, &exited, &kernel, &user) != nil {
 		return true
 	}
 	return bornInTime(uint64(created.HighDateTime)<<32|uint64(created.LowDateTime), epochMs)
 }
 
-// Lectores tolerantes del JSON del núcleo: false rechaza el estado entero.
-
-func safe(v any) (uint64, bool) {
-	number, ok := v.(json.Number)
-	if !ok {
-		return 0, false
-	}
-	n, err := strconv.ParseUint(string(number), 10, 64)
-	return n, err == nil && n < 1<<53
+// coreStatus es recording-status.json tal como lo escribe el núcleo.
+type coreStatus struct {
+	Schema           string           `json:"schema"`
+	State            string           `json:"state"`
+	File             *string          `json:"file" series:"required"`
+	Cause            *string          `json:"cause" series:"required"`
+	StartedAtMs      uint64           `json:"startedAtMs"`
+	DurableWatermark *string          `json:"durableWatermark" series:"required"`
+	Attempted        *string          `json:"attempted" series:"required"`
+	Limits           RecordingLimits  `json:"limits"`
+	LastPrune        LastPrune        `json:"lastPrune"`
+	Previous         *json.RawMessage `json:"previous"`
 }
 
-// optional exige que la clave esté; null vale.
-func optional(m map[string]any, key string) (*string, bool) {
-	v, present := m[key]
-	if !present {
-		return nil, false
-	}
-	if v == nil {
-		return nil, true
-	}
-	s, ok := v.(string)
-	return &s, ok
-}
+var (
+	pruneReasons = map[string]string{"cuota de nº": "count", "cuota de bytes": "bytes", "huérfano": "orphan"}
+	pruneResults = map[string]string{"borrada": "deleted", "omitida en uso": "skippedInUse", "error": "error"}
+)
 
-func decimal(m map[string]any, key string) (*string, bool) {
-	s, ok := optional(m, key)
-	if !ok || s == nil {
-		return s, ok
+// canonical: nil o un u64 escrito como lo escribiría Rust.
+func canonical(s *string) bool {
+	if s == nil {
+		return true
 	}
 	n, err := strconv.ParseUint(*s, 10, 64)
-	return s, err == nil && strconv.FormatUint(n, 10) == *s
+	return err == nil && strconv.FormatUint(n, 10) == *s
 }
 
-func previousOf(v any) *Previous {
-	m, ok := v.(map[string]any)
-	if !ok || len(m) != 2 || m["cause"] != "writerDown" {
+// projectStatus convierte lo del núcleo en lo que se enseña; cualquier forma
+// inesperada descarta el estado entero, salvo en previous.
+func projectStatus(data []byte, root string, paths map[string]string, alive func(string) bool) *RecordingStatus {
+	var v coreStatus
+	if decode(data, &v) != nil || v.Schema != "vantare.recording-status.v1" ||
+		v.State != "recording" && v.State != "degraded" && v.State != "stopped" ||
+		v.File != nil && !recordingName(*v.File) || !canonical(v.DurableWatermark) || !canonical(v.Attempted) ||
+		len(v.LastPrune.Items) > pruneMax {
 		return nil
 	}
-	started, ok := safe(m["startedAtMs"])
-	if !ok {
+	safe := max(v.StartedAtMs, v.Limits.MaxRecordings, v.Limits.MaxBytes, v.LastPrune.AtMs)
+	for i := range v.LastPrune.Items {
+		item := &v.LastPrune.Items[i]
+		safe = max(safe, item.SizeBytes, item.ModifiedAtMs)
+		item.Reason, item.Result = pruneReasons[item.Reason], pruneResults[item.Result]
+		if !recordingName(item.Name) || item.Reason == "" || item.Result == "" {
+			return nil
+		}
+	}
+	if safe >= 1<<53 {
 		return nil
 	}
-	return &Previous{started, "writerDown"}
-}
-
-func object(data []byte) map[string]any {
-	d := json.NewDecoder(bytes.NewReader(data))
-	d.UseNumber()
-	var v map[string]any
-	if d.Decode(&v) != nil {
-		return nil
-	}
-	if _, err := d.Token(); err != io.EOF {
-		return nil
-	}
-	return v
-}
-
-func projectStatus(v map[string]any, root string, paths map[string]string, alive func(string) bool) *RecordingStatus {
-	if v["schema"] != "vantare.recording-status.v1" {
-		return nil
-	}
-	state, _ := v["state"].(string)
-	if state != "recording" && state != "degraded" && state != "stopped" {
-		return nil
-	}
-	file, ok := optional(v, "file")
-	if !ok || file != nil && !recordingName(*file) {
-		return nil
-	}
-	reported, ok := optional(v, "cause")
-	if !ok {
-		return nil
-	}
+	out := &RecordingStatus{State: v.State, StartedAtMs: v.StartedAtMs, DurableWatermark: v.DurableWatermark,
+		Attempted: v.Attempted, Limits: v.Limits, LastPrune: v.LastPrune}
 	said := ""
-	if reported != nil {
-		said = *reported
+	if v.Cause != nil {
+		said = *v.Cause
 	}
 	// Un corte del núcleo deja su JSON como estaba: si nadie va a escribir, es
 	// una parada, sin causa inventada.
-	dead := expectsWriter(state, said) && file != nil && !alive(*file)
-	out := &RecordingStatus{}
-	if dead {
-		state = "stopped"
-	} else if reported != nil {
+	if expectsWriter(v.State, said) && v.File != nil && !alive(*v.File) {
+		out.State = "stopped"
+	} else if v.Cause != nil {
 		cause := causes[said]
-		if cause == "" {
-			cause = "unknown"
-		}
 		// stopped + invalidDirectory solo lo dice el anfitrión (una carpeta que
 		// no es normal); del núcleo es un fallo pasajero.
-		if state == "stopped" && cause == "invalidDirectory" {
+		if cause == "" || v.State == "stopped" && cause == "invalidDirectory" {
 			cause = "unknown"
 		}
 		out.Cause = &cause
 	}
-	out.State = state
-	if file != nil {
+	if v.File != nil {
 		for id, path := range paths {
-			if path == filepath.Join(root, *file) {
+			if path == filepath.Join(root, *v.File) {
 				out.RowID = &id
 				break
 			}
 		}
 	}
-	limits, ok1 := v["limits"].(map[string]any)
-	prune, ok2 := v["lastPrune"].(map[string]any)
-	if !ok1 || !ok2 {
-		return nil
-	}
-	raw, ok := prune["items"].([]any)
-	if !ok || len(raw) > pruneMax {
-		return nil
-	}
-	out.LastPrune.Items = make([]PruneItem, 0, len(raw))
-	for _, entry := range raw {
-		item, ok := entry.(map[string]any)
-		if !ok {
-			return nil
-		}
-		name, ok := item["name"].(string)
-		if !ok || !recordingName(name) {
-			return nil
-		}
-		reason := map[any]string{"cuota de nº": "count", "cuota de bytes": "bytes", "huérfano": "orphan"}
-		result := map[any]string{"borrada": "deleted", "omitida en uso": "skippedInUse", "error": "error"}
-		why, _ := item["reason"].(string)
-		what, _ := item["result"].(string)
-		size, ok1 := safe(item["sizeBytes"])
-		modified, ok2 := safe(item["modifiedAtMs"])
-		if reason[why] == "" || result[what] == "" || !ok1 || !ok2 {
-			return nil
-		}
-		out.LastPrune.Items = append(out.LastPrune.Items, PruneItem{name, size, modified, reason[why], result[what]})
-	}
-	out.Previous = previousOf(v["previous"])
-	var ok3, ok4, ok5, ok6, ok7, ok8 bool
-	out.StartedAtMs, ok3 = safe(v["startedAtMs"])
-	out.DurableWatermark, ok4 = decimal(v, "durableWatermark")
-	out.Attempted, ok5 = decimal(v, "attempted")
-	out.Limits.MaxRecordings, ok6 = safe(limits["maxRecordings"])
-	out.Limits.MaxBytes, ok7 = safe(limits["maxBytes"])
-	out.LastPrune.AtMs, ok8 = safe(prune["atMs"])
-	if !ok3 || !ok4 || !ok5 || !ok6 || !ok7 || !ok8 {
-		return nil
+	var previous Previous
+	if v.Previous != nil && strict.Unmarshal(*v.Previous, &previous) == nil &&
+		previous.Cause == "writerDown" && previous.StartedAtMs < 1<<53 {
+		out.Previous = &previous
 	}
 	return out
 }
@@ -357,9 +283,5 @@ func readStatus(root string, paths map[string]string, alive func(string) bool) *
 		cause := "invalidDirectory"
 		return &RecordingStatus{State: "stopped", Cause: &cause, LastPrune: LastPrune{Items: []PruneItem{}}}
 	}
-	v := object(statusFile(root, statusLimit))
-	if v == nil {
-		return nil
-	}
-	return projectStatus(v, root, paths, alive)
+	return projectStatus(statusFile(root, statusLimit), root, paths, alive)
 }

@@ -8,9 +8,9 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// canonicalize equivale a std::fs::canonicalize: ruta real `\\?\…` tras
+// Canonicalize equivale a std::fs::canonicalize: ruta real `\\?\…` tras
 // resolver enlaces, uniones, nombres cortos y mayúsculas.
-func canonicalize(path string) (string, error) {
+func Canonicalize(path string) (string, error) {
 	name, err := windows.UTF16PtrFromString(path)
 	if err != nil {
 		return "", err
@@ -81,13 +81,13 @@ func IsTrustedInstallPath(path string) bool {
 	if !IsLocalPath(path) {
 		return false
 	}
-	target, err := canonicalize(path)
+	target, err := Canonicalize(path)
 	if err != nil {
 		return false
 	}
 	for _, name := range []string{"ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "LOCALAPPDATA", "APPDATA", "USERPROFILE"} {
 		if value := os.Getenv(name); value != "" {
-			if root, err := canonicalize(filepath.FromSlash(value)); err == nil && underASCII(target, root) {
+			if root, err := Canonicalize(filepath.FromSlash(value)); err == nil && underASCII(target, root) {
 				return true
 			}
 		}

@@ -193,7 +193,7 @@ func TestActualShortcutIsReadWithoutRunning(t *testing.T) {
 	original := must2(os.ReadFile(link))
 	targets, err := resolveShortcuts([]string{link})
 	check(t, err)
-	if len(targets) != 1 || must2(canonicalize(targets[0])) != must2(canonicalize(obs)) {
+	if len(targets) != 1 || must2(Canonicalize(targets[0])) != must2(Canonicalize(obs)) {
 		t.Fatal(targets)
 	}
 	running, err := RunningAll(obs)

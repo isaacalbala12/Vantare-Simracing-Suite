@@ -19,7 +19,7 @@ const stillActive = 259
 // RunningAll devuelve los PID vivos cuya imagen es exactamente ese ejecutable.
 // Un proceso inaccesible se omite sin adquirir autoridad sobre él.
 func RunningAll(path string) ([]uint32, error) {
-	expected, err := canonicalize(path)
+	expected, err := Canonicalize(path)
 	if err != nil {
 		return nil, fmt.Errorf("identidad del ejecutable: %w", err)
 	}
@@ -45,7 +45,7 @@ func RunningAll(path string) ([]uint32, error) {
 			raw := windows.UTF16ToString(buffer[:length])
 			// Un nombre corto 8.3 lleva `~`: ahí hay que resolver para comparar.
 			if strings.EqualFold(filepath.Base(raw), name) || strings.Contains(filepath.Base(raw), "~") {
-				if image, imageErr := canonicalize(raw); imageErr == nil && equalASCII(image, expected) {
+				if image, imageErr := Canonicalize(raw); imageErr == nil && equalASCII(image, expected) {
 					if exitErr := windows.GetExitCodeProcess(process, &code); exitErr != nil {
 						windows.CloseHandle(process)
 						return nil, fmt.Errorf("estado del proceso: %w", exitErr)

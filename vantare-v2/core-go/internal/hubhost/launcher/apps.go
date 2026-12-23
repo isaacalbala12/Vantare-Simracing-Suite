@@ -7,8 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"golang.org/x/sys/windows"
-
 	"vantare/core/internal/hubhost/module"
 	engine "vantare/core/internal/launcher"
 )
@@ -97,34 +95,11 @@ func isExe(path string) bool {
 	return len(name) > 4 && strings.EqualFold(name[len(name)-4:], ".exe")
 }
 
-// finalPath resuelve enlaces, uniones y nombres cortos.
-func finalPath(path string) (string, error) {
-	name, err := windows.UTF16PtrFromString(path)
-	if err != nil {
-		return "", err
-	}
-	handle, err := windows.CreateFile(name, 0, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE,
-		nil, windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS, 0)
-	if err != nil {
-		return "", err
-	}
-	defer windows.CloseHandle(handle)
-	buffer := make([]uint16, pickPathMax)
-	n, err := windows.GetFinalPathNameByHandle(handle, &buffer[0], uint32(len(buffer)), 0)
-	if err != nil {
-		return "", err
-	}
-	if int(n) > len(buffer) {
-		return "", windows.ERROR_FILENAME_EXCED_RANGE
-	}
-	return windows.UTF16ToString(buffer[:n]), nil
-}
-
 func canonicalExecutable(path string) (string, error) {
 	if !unambiguous(path) || !engine.IsLocalPath(path) || !isExe(path) {
 		return "", module.ErrDenied
 	}
-	canonical, err := finalPath(path)
+	canonical, err := engine.Canonicalize(path)
 	if err != nil {
 		return "", module.ErrDenied
 	}

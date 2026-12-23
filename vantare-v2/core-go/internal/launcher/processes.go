@@ -127,7 +127,7 @@ func (p *Processes) owns(path string, pids []uint32) (bool, error) {
 	if err := p.reap(); err != nil {
 		return false, err
 	}
-	expected, err := canonicalize(path)
+	expected, err := Canonicalize(path)
 	if err != nil {
 		return false, fmt.Errorf("identidad de app: %w", err)
 	}

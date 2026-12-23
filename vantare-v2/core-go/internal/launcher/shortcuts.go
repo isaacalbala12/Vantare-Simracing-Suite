@@ -110,7 +110,7 @@ func systemShortcuts(warnings *[]string) []string {
 
 // acceptsTarget exige destino de confianza a los enlaces que cualquiera puede plantar.
 func acceptsTarget(link, target string, sharedRoots []string) bool {
-	real, err := canonicalize(link)
+	real, err := Canonicalize(link)
 	if err != nil {
 		return false
 	}
@@ -118,7 +118,7 @@ func acceptsTarget(link, target string, sharedRoots []string) bool {
 		if underASCII(link, root) {
 			return true
 		}
-		realRoot, err := canonicalize(root)
+		realRoot, err := Canonicalize(root)
 		return err == nil && underASCII(real, realRoot)
 	})
 	return !shared || IsTrustedInstallPath(target)

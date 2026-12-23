@@ -442,7 +442,7 @@ func (r *run) launch(app *App, step *Step, profile *Profile, discovery *Discover
 	if err := r.processes.Available(); err != nil {
 		return 0, err
 	}
-	identity, err := canonicalize(executable)
+	identity, err := Canonicalize(executable)
 	if err != nil {
 		return 0, fmt.Errorf("identidad del ejecutable: %w", err)
 	}

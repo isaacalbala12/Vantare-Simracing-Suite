@@ -17,7 +17,7 @@ import (
 // tempDir es una carpeta temporal con su ruta real, sin nombres cortos.
 func tempDir(t *testing.T) string {
 	t.Helper()
-	dir, err := finalPath(t.TempDir())
+	dir, err := engine.Canonicalize(t.TempDir())
 	must(t, err)
 	return strings.TrimPrefix(dir, `\\?\`)
 }

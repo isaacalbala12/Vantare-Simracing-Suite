@@ -11,9 +11,9 @@
 // comparación sigue siendo estricta): combustible y energía por vuelta y vueltas
 // que quedan (solo vueltas representativas; un ritmo nuevo entra a la cuarta
 // vuelta seguida), consumo previsto (desde donde se mide, nunca en boxes), flags,
-// id de sesión, parrilla con una fila descartada, los delta óptimo, con el líder
+// id de sesión, stint, parrilla con una fila descartada, los delta óptimo, con el líder
 // y de respaldo y, de la revisión 9, diferencias de clase en carrera por el paso
-// de cada coche, tendencia desde un paso por meta visto, mejor S2 hecho de
+// de cada coche, tendencia desde un paso por meta visto, mejores S2 y S3 hechos de
 // verdad y 0 s al agotarse el tiempo. Casi todas dependen de fotos anteriores:
 // no hay foto suelta de la que recalcularlas.
 package frenterust

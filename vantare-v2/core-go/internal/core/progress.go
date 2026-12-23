@@ -8,7 +8,7 @@ import (
 
 // Un solo seguimiento por coche, del que salen el cronómetro de vuelta, las
 // vueltas de diferencia, las diferencias de clase, la tendencia, el consumo
-// previsto y el mejor S2.
+// previsto y los mejores S2 y S3.
 //
 // El avance es continuo, en vueltas: contador + distancia/longitud. La
 // distancia manda al cruzar meta: quien aún no ha cruzado la salida va en -0,…
@@ -53,12 +53,13 @@ type track struct {
 	// es el final de la primera vuelta.
 	line float64
 	gone bool
-	// Tendencia contra el jugador y mejor S2 visto (0 = ninguno).
-	reference, trend, s2 float64
-	hasRef, hasTrend     bool
+	// Tendencia contra el jugador y mejores S2 y S3 vistos (0 = ninguno).
+	reference, trend float64
+	seenSectors      [2]float64 // S2 y S3
+	hasRef, hasTrend bool
 }
 
-// update toma una foto. Sin reloj o longitud no hay avance, pero el S2 sí.
+// update toma una foto. Sin reloj o longitud no hay avance, pero los sectores sí.
 func (g *progress) update(source domain.Source, state *domain.State) {
 	if g.session != state.Session.ID || g.source != source {
 		clear(g.cars)
@@ -79,7 +80,7 @@ func (g *progress) update(source domain.Source, state *domain.State) {
 			g.cars[car.ID] = t
 		}
 		t.seen, t.crossed = false, false
-		t.bestSecondSector(car)
+		t.bestSectors(car)
 		lap, ok3 := car.Laps.Current()
 		distance, ok4 := currentFinite(car.LapDistanceM)
 		if !ok1 || !ok2 || !ok3 || !ok4 || distance < 0 || distance > length {
@@ -226,19 +227,22 @@ func (t *track) reconcile(official domain.Quality[float64]) {
 	}
 }
 
-// bestSecondSector deja en BestSectorsS el menor S2 que alguien ha hecho: el de
-// su mejor vuelta, si la fuente lo da, o uno visto.
-func (t *track) bestSecondSector(car *domain.Car) {
-	if len(car.LastSectorsS) > 1 {
-		if v, ok := positive(car.LastSectorsS[1]); ok && (t.s2 == 0 || v < t.s2) {
-			t.s2 = v
+// bestSectors deja en BestSectorsS el menor S2 y S3 que alguien ha hecho: el de
+// su mejor vuelta, si la fuente lo da, o uno visto. El S1 de la fuente ya lo es.
+func (t *track) bestSectors(car *domain.Car) {
+	for n := range t.seenSectors {
+		i, seen := n+1, &t.seenSectors[n]
+		if i < len(car.LastSectorsS) {
+			if v, ok := positive(car.LastSectorsS[i]); ok && (*seen == 0 || v < *seen) {
+				*seen = v
+			}
 		}
-	}
-	if t.s2 == 0 || len(car.BestSectorsS) < 2 {
-		return
-	}
-	if v, ok := positive(car.BestSectorsS[1]); !ok || t.s2 < v {
-		car.BestSectorsS[1] = domain.Reliable(t.s2)
+		if *seen == 0 || i >= len(car.BestSectorsS) {
+			continue
+		}
+		if v, ok := positive(car.BestSectorsS[i]); !ok || *seen < v {
+			car.BestSectorsS[i] = domain.Reliable(*seen)
+		}
 	}
 }
 

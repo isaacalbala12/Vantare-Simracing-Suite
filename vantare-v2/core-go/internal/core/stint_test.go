@@ -197,3 +197,32 @@ func TestLateCounterAtTheEndOfTheFirstLap(t *testing.T) {
 		}
 	}
 }
+
+// El mejor S2 y S3 son el menor que alguien ha hecho: el de su mejor vuelta, si
+// la fuente lo da, o uno visto.
+func TestBestSectorsAreDrivenOnes(t *testing.T) {
+	c := core.New(1)
+	see := func(last, best [3]float64) []domain.Quality[float64] {
+		t.Helper()
+		car := domain.Car{ID: 1}
+		for i := range last {
+			car.LastSectorsS = append(car.LastSectorsS, domain.Reliable(last[i]))
+			q := domain.Quality[float64]{}
+			if best[i] > 0 {
+				q = domain.Reliable(best[i])
+			}
+			car.BestSectorsS = append(car.BestSectorsS, q)
+		}
+		if err := c.Observe(&domain.Observation{State: domain.State{SourceState: domain.SourceStateLive, Cars: []domain.Car{car}}}); err != nil {
+			t.Fatal(err)
+		}
+		return latest(c).State.Cars[0].BestSectorsS
+	}
+	see([3]float64{60, 72, 79}, [3]float64{60, 0, 0})
+	got := see([3]float64{61, 70.5, 81}, [3]float64{60, 72, 81})
+	for i, want := range map[int]float64{1: 70.5, 2: 79} {
+		if got[i] != domain.Reliable(want) {
+			t.Errorf("mejor S%d: %+v, se esperaba %v", i+1, got[i], want)
+		}
+	}
+}

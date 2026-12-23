@@ -891,14 +891,14 @@ func (c *rCore) deadline() (time.Duration, bool) {
 // equalPhotos compara campo a campo; nil y lista vacía son lo mismo salvo en
 // la parrilla.
 // changed borra lo que Go calcula distinto de Rust a propósito (seguimiento de
-// avance, consumo previsto, stint y mejor S2): tiene sus propias pruebas.
+// avance, consumo previsto, stint y mejores sectores): tiene sus propias pruebas.
 func changed(s domain.Snapshot) *domain.Snapshot {
 	s.State = s.State.Clone()
 	for i := range s.State.Cars {
 		c := &s.State.Cars[i]
 		c.RelativeLaps, c.GapClassLeader, c.GapClassAhead, c.RelativeTrendSPerLap = domain.Quality[int32]{}, domain.Quality[domain.Gap]{}, domain.Quality[domain.Gap]{}, f64Zero
-		if len(c.BestSectorsS) > 1 {
-			c.BestSectorsS[1] = f64Zero
+		for n := 1; n < len(c.BestSectorsS); n++ {
+			c.BestSectorsS[n] = f64Zero
 		}
 	}
 	if p := s.State.Player; p != nil {

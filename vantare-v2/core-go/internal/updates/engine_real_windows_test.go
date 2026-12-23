@@ -525,8 +525,15 @@ func TestEngineKilledMidwayThroughEachStep(t *testing.T) {
 	})
 	p.active(installedVersion)
 	p.launcherIs(newBuild(t, installedVersion, goBuild, nil))
-	if p.rejected() != nextVersion {
-		t.Fatal(p.rejected())
+	// Ventana del motor Rust (finish_rollback): retira boot-pending.json antes
+	// de anotar el rechazo. Un corte entre ambos deja el estado de la
+	// actualización, y la versión fallida se ofrece otra vez.
+	if got := p.rejected(); got != nextVersion {
+		status, err := os.ReadFile(p.path("update-status.json"))
+		if err != nil || got != "" || !strings.Contains(string(status), `"applied"`) {
+			t.Fatal(got, string(status), err)
+		}
+		t.Log("el corte cayó antes de anotar el rechazo")
 	}
 }
 

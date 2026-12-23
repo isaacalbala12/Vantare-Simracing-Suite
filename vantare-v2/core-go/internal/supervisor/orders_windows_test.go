@@ -964,7 +964,7 @@ func TestRemovalRespectsOnlyOwnedProcesses(t *testing.T) {
 	if liveness() {
 		t.Fatal("se atribuyó un proceso ajeno")
 	}
-	f.r.worker.processes.Record("qa", "fixture", outside.Path, owned)
+	f.r.worker.processes.Record("qa", "fixture", outside.Path, owned.Process)
 	if !liveness() {
 		t.Fatal("no ve el propio")
 	}
@@ -998,7 +998,7 @@ func TestAnUnknownProfileInTheRegistryMeansUnknownOwnership(t *testing.T) {
 	if err := owned.Start(); err != nil {
 		t.Fatal(err)
 	}
-	f.r.worker.processes.Record("removed-by-someone", "fixture", program.Path, owned)
+	f.r.worker.processes.Record("removed-by-someone", "fixture", program.Path, owned.Process)
 	t.Cleanup(func() { _ = f.r.worker.processes.CloseProfile("removed-by-someone") })
 	f.r.publish()
 	if ownership := f.published().Extension.Ownership; ownership.Kind != ipc.OwnershipUnknown {

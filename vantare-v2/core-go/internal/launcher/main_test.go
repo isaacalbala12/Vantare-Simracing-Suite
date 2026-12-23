@@ -1,6 +1,7 @@
 package launcher
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -11,6 +12,7 @@ import (
 	"syscall"
 	"testing"
 	"time"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -23,6 +25,12 @@ func TestMain(m *testing.M) {
 		case "helper-exit":
 			code, _ := strconv.Atoi(os.Args[2])
 			os.Exit(code)
+		case "helper-argv":
+			data, _ := json.Marshal(crtArgs()[2:])
+			if os.WriteFile(os.Getenv("VANTARE_ARGV_OUT"), data, 0o600) != nil {
+				os.Exit(1)
+			}
+			os.Exit(0)
 		case "helper-wait":
 			time.Sleep(60 * time.Second)
 			os.Exit(0)
@@ -34,6 +42,21 @@ func TestMain(m *testing.M) {
 	}
 	allowTestHostJob()
 	os.Exit(m.Run())
+}
+
+// crtArgs lee la línea de órdenes como el runtime de C de Windows, para el que
+// escapa Rust: dentro de comillas, `""` es una comilla y no las cierra (Go sí).
+func crtArgs() []string {
+	ucrt := windows.NewLazySystemDLL("ucrtbase.dll")
+	ucrt.NewProc("_configure_wide_argv").Call(1)
+	count, _, _ := ucrt.NewProc("__p___argc").Call()
+	list, _, _ := ucrt.NewProc("__p___wargv").Call()
+	n := **(**int32)(unsafe.Pointer(&count))
+	var args []string
+	for _, arg := range unsafe.Slice(**(***(*uint16))(unsafe.Pointer(&list)), n) {
+		args = append(args, windows.UTF16PtrToString(arg))
+	}
+	return args
 }
 
 // El Job de un agente o de CI puede prohibir el breakaway: CreateProcess
@@ -50,7 +73,7 @@ func allowTestHostJob() {
 		return
 	}
 	if err == nil {
-		_ = cmd.Wait()
+		_, _ = cmd.Wait()
 	}
 }
 

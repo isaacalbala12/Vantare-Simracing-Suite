@@ -3,7 +3,7 @@ package launcher
 import (
 	"errors"
 	"fmt"
-	"os/exec"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -13,48 +13,44 @@ import (
 
 // child es un proceso creado por nosotros. Guarda el handle original de
 // CreateProcess: nunca se reabre ni se cierra nada a partir de un PID.
-type child struct{ cmd *exec.Cmd }
-
-func (c child) pid() uint32 { return uint32(c.cmd.Process.Pid) }
-
-// poll devuelve nil mientras siga vivo; al terminar lo recoge sin bloquear.
-func (c child) poll() (*uint32, error) {
-	if state := c.cmd.ProcessState; state != nil {
-		code := uint32(state.ExitCode())
-		return &code, nil
-	}
-	var event uint32
-	var waitErr error
-	if err := c.cmd.Process.WithHandle(func(handle uintptr) {
-		event, waitErr = windows.WaitForSingleObject(windows.Handle(handle), 0)
-	}); err != nil {
-		return nil, err
-	}
-	if waitErr != nil {
-		return nil, waitErr
-	}
-	if event != windows.WAIT_OBJECT_0 {
-		return nil, nil
-	}
-	if err := c.wait(); err != nil {
-		return nil, err
-	}
-	return c.poll()
+type child struct {
+	process *os.Process
+	state   *os.ProcessState // con el proceso ya recogido
 }
 
-func (c child) wait() error {
-	err := c.cmd.Wait()
-	var exit *exec.ExitError
-	if errors.As(err, &exit) {
-		return nil
+func (c *child) pid() uint32 { return uint32(c.process.Pid) }
+
+// poll devuelve nil mientras siga vivo; al terminar lo recoge sin bloquear.
+func (c *child) poll() (*uint32, error) {
+	if c.state == nil {
+		var event uint32
+		var waitErr error
+		if err := c.process.WithHandle(func(handle uintptr) {
+			event, waitErr = windows.WaitForSingleObject(windows.Handle(handle), 0)
+		}); err != nil {
+			return nil, err
+		}
+		if waitErr != nil || event != windows.WAIT_OBJECT_0 {
+			return nil, waitErr
+		}
+		if err := c.wait(); err != nil {
+			return nil, err
+		}
 	}
+	code := uint32(c.state.ExitCode())
+	return &code, nil
+}
+
+func (c *child) wait() error {
+	state, err := c.process.Wait()
+	c.state = state
 	return err
 }
 
 // release suelta el handle sin cerrar el proceso.
-func (c child) release() {
-	if c.cmd.ProcessState == nil {
-		_ = c.cmd.Process.Release()
+func (c *child) release() {
+	if c.state == nil {
+		_ = c.process.Release()
 	}
 }
 
@@ -68,7 +64,7 @@ func exitText(code uint32) string {
 
 type started struct {
 	profile, app, path string
-	child              child
+	child              *child
 }
 
 const startedLimit = 256
@@ -94,10 +90,10 @@ func (p *Processes) Available() error {
 }
 
 // Record toma la propiedad de un proceso ya arrancado; path es su identidad canónica.
-func (p *Processes) Record(profile, app, path string, cmd *exec.Cmd) {
+func (p *Processes) Record(profile, app, path string, process *os.Process) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.started = append(p.started, started{profile, app, path, child{cmd}})
+	p.started = append(p.started, started{profile, app, path, &child{process: process}})
 }
 
 // Status devuelve el código de salida, o nil si sigue vivo.
@@ -210,13 +206,13 @@ func (p *Processes) close(matches func(started) bool, wait bool) error {
 			if err != nil || code != nil {
 				return err
 			}
-			if err := s.child.cmd.Process.Kill(); err != nil {
+			if err := s.child.process.Kill(); err != nil {
 				// Pudo terminar solo entre la observación y la orden.
 				if code, pollErr := s.child.poll(); pollErr != nil || code == nil {
 					return err
 				}
 			}
-			if wait && s.child.cmd.ProcessState == nil {
+			if wait && s.child.state == nil {
 				return s.child.wait()
 			}
 			return nil

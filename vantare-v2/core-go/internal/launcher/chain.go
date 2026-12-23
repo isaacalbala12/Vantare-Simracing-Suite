@@ -4,17 +4,12 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"os/exec"
 	"path/filepath"
 	"slices"
-	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"vantare/core/internal/ipc"
-
-	"golang.org/x/sys/windows"
 )
 
 // Status es el estado de un aviso de progreso.
@@ -370,27 +365,6 @@ func failed(reason ipc.ChainFailure) ipc.ChainOutcome {
 	return ipc.ChainOutcome{Kind: ipc.ChainOutcomeFailed, Reason: reason}
 }
 
-// Variable solo para las pruebas bajo un Job que prohíbe salirse.
-var createFlags uint32 = windows.CREATE_NO_WINDOW | windows.CREATE_BREAKAWAY_FROM_JOB
-
-// command arranca la app fuera del Job, para que sobreviva al Hub o al supervisor.
-func command(executable string, args []string) (*exec.Cmd, error) {
-	if !IsExecutable(executable) {
-		return nil, fmt.Errorf("ejecutable ausente: %s", executable)
-	}
-	// Windows entrega .bat y .cmd a cmd.exe, que reinterpretaría estos signos.
-	if ext := lowerASCII(filepath.Ext(executable)); (ext == ".bat" || ext == ".cmd") &&
-		slices.ContainsFunc(args, func(a string) bool { return strings.ContainsAny(a, "&|<>^%!\"()\r\n") }) {
-		return nil, fmt.Errorf("arrancar %s: argumentos no admitidos para un script", executable)
-	}
-	cmd := &exec.Cmd{Path: executable, Args: append([]string{executable}, args...), Dir: filepath.Dir(executable),
-		SysProcAttr: &syscall.SysProcAttr{CreationFlags: createFlags}}
-	if err := cmd.Start(); err != nil {
-		return nil, fmt.Errorf("arrancar %s: %w", executable, err)
-	}
-	return cmd, nil
-}
-
 func (r *run) resolveOpen(executable string, app *App, profile *Profile, index int) (uint32, error) {
 	running, err := RunningAll(executable)
 	if err != nil || len(running) == 0 {
@@ -450,18 +424,18 @@ func (r *run) launch(app *App, step *Step, profile *Profile, discovery *Discover
 	if err != nil {
 		return 0, err
 	}
-	cmd, err := command(program, args)
+	process, err := command(program, args)
 	if err != nil {
 		return 0, err
 	}
-	pid := uint32(cmd.Process.Pid)
+	pid := uint32(process.Pid)
 	var dispatcher *child
 	if steam {
 		// Steam no es nuestro: se observa y se suelta, nunca se cierra.
-		dispatcher = &child{cmd}
+		dispatcher = &child{process: process}
 		defer dispatcher.release()
 	} else {
-		r.processes.Record(profile.ID, app.ID, identity, cmd)
+		r.processes.Record(profile.ID, app.ID, identity, process)
 	}
 	if !r.emit(index, StatusLaunching, pid, app.Name, false) {
 		return 0, errors.New("vista Launcher cerrada")

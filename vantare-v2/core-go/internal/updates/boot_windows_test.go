@@ -16,6 +16,16 @@ import (
 // Las sesiones de mentira son copias de este mismo ejecutable de prueba en
 // generations/<id>/bin/vantare.exe: sin ventanas ni producto.
 func TestMain(m *testing.M) {
+	if mode := os.Getenv("VANTARE_FAKE_MOTOR"); mode != "" {
+		os.Exit(fakeMotor(mode))
+	}
+	if len(os.Args) > 5 && os.Args[1] == "--apply-session" {
+		os.Exit(applySession(os.Args[2], os.Args[3], os.Args[4], os.Args[5]))
+	}
+	if len(os.Args) > 1 && os.Args[1] == "--stay" {
+		time.Sleep(time.Minute)
+		os.Exit(0)
+	}
 	if len(os.Args) > 3 && os.Args[1] == "--session" {
 		os.Exit(fakeSession(os.Args[3]))
 	}

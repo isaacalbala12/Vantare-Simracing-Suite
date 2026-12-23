@@ -212,7 +212,7 @@ func runMotor(path string, limit time.Duration, result any, args []string) (star
 	}
 	err = cmd.Wait()
 	notes := strings.TrimSpace(strings.ToValidUTF8(string(stderr.data), "?"))
-	if ctx.Err() != nil {
+	if err != nil && ctx.Err() != nil {
 		return true, fmt.Errorf("El motor no terminó %s en %s y se ha cortado", args[0], limit)
 	}
 	var exit *exec.ExitError
@@ -227,7 +227,7 @@ func runMotor(path string, limit time.Duration, result any, args []string) (star
 		case 2:
 			return true, fmt.Errorf("%w: %s", ErrBusy, message)
 		}
-		return true, fmt.Errorf("%w: salió con código %s en %s: %s", ErrNoMotor, strconv.FormatUint(uint64(uint32(exit.ExitCode())), 10), args[0], message)
+		return true, fmt.Errorf("El motor salió con código %s en %s: %s", strconv.FormatUint(uint64(uint32(exit.ExitCode())), 10), args[0], message)
 	}
 	if err != nil {
 		return true, err

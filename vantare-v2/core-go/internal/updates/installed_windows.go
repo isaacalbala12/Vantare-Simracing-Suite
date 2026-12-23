@@ -155,9 +155,8 @@ func ready(root string, c *child, token string, limit time.Duration) bool {
 func (i *Installer) boot(requested string, background bool) (int, error) {
 	root, err := i.Engine.OpenRoot(requested)
 	if err != nil {
-		if errors.Is(err, ErrNoMotor) {
-			i.repair()
-		}
+		// Sin motor o sin instalación reconocible no hay nada más que hacer.
+		i.repair()
 		return 1, err
 	}
 	guard, err := ExclusiveFile(filepath.Join(root, ".bootstrap.lock"))

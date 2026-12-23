@@ -1,0 +1,802 @@
+package updates
+
+// Pruebas contra el vantare-motor.exe de verdad, compilado como build TEST:
+//
+//	cargo build -p vantare-installer --no-default-features \
+//	  --features write-engine,test-installer --bin vantare-motor
+//
+// y VANTARE_MOTOR_TEST=<ruta del exe>. Sin él se omiten. La build TEST no toca
+// HKCU ni las carpetas de Windows sin un contexto aislado explícito.
+
+import (
+	"archive/zip"
+	"bytes"
+	"errors"
+	"fmt"
+	"io/fs"
+	"maps"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"golang.org/x/sys/windows"
+)
+
+const (
+	goBuild   = true
+	rustBuild = false
+)
+
+func realMotor(t *testing.T) []byte {
+	t.Helper()
+	path := os.Getenv("VANTARE_MOTOR_TEST")
+	if path == "" {
+		t.Skip("sin VANTARE_MOTOR_TEST: no se prueba el motor real")
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}
+
+// applySession es la sesión instalada pidiendo aplicar: esta prueba puesta de
+// generations/<id>/bin/vantare.exe.
+func applySession(root, archive, sha, version string) int {
+	if err := (Motor{}).Update(root, archive, Offer{SHA256: sha, Version: version, Channel: "beta"}); err != nil {
+		fmt.Print(err)
+		if errors.Is(err, ErrBusy) {
+			return 2
+		}
+		return 1
+	}
+	return 0
+}
+
+type build struct {
+	version  string
+	manifest []byte
+	files    map[string][]byte
+}
+
+// newBuild es un paquete beta: el lanzador y, si es de Go, el motor. session es
+// el ejecutable que hace de vantare.exe; sin él, un PE inerte del sistema.
+func newBuild(t *testing.T, version string, isGo bool, session []byte) build {
+	t.Helper()
+	if session == nil {
+		var err error
+		session, err = os.ReadFile(filepath.Join(os.Getenv("WINDIR"), "System32", "cmd.exe"))
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	files := map[string][]byte{"assets/notes.txt": []byte("notas " + version)}
+	add := func(path string, raw []byte) {
+		files[path] = raw
+		files[path+".sha256"] = []byte(digest(raw) + "  " + filepath.Base(path) + "\n")
+	}
+	add("bin/vantare.exe", slices.Concat(session, []byte("vantare "+version)))
+	if isGo {
+		add(motorMember, realMotor(t))
+	}
+	members := []map[string]any{}
+	for _, path := range slices.Sorted(maps.Keys(files)) {
+		members = append(members, map[string]any{"path": path, "size": len(files[path]), "sha256": digest(files[path])})
+	}
+	return build{version, encode(t, map[string]any{
+		"schema": 1, "product": "vantare-native", "candidate": true, "architecture": "windows-x64",
+		"version": version, "channel": "beta", "data_schema": "opaque-v1", "source_sha": strings.Repeat("0", 40),
+		"source_dirty": false, "build_profile": "Debug", "engine": 2, "files": members,
+	}), files}
+}
+
+func (b build) archive(t *testing.T) []byte {
+	t.Helper()
+	var buffer bytes.Buffer
+	writer := zip.NewWriter(&buffer)
+	add := func(name string, raw []byte) {
+		member, err := writer.Create(name)
+		if err == nil {
+			_, err = member.Write(raw)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	add("manifest.json", b.manifest)
+	for _, path := range slices.Sorted(maps.Keys(b.files)) {
+		add(path, b.files[path])
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buffer.Bytes()
+}
+
+func (b build) expanded() uint64 {
+	total := uint64(len(b.manifest))
+	for _, raw := range b.files {
+		total += uint64(len(raw))
+	}
+	return total
+}
+
+// product es una instalación de verdad en una carpeta temporal.
+type product struct {
+	t     *testing.T
+	root  string
+	first string
+	data  map[string][]byte
+}
+
+// installBuild deja la raíz como la deja el Setup, sin registro ni accesos.
+func installBuild(t *testing.T, root string, b build, extra int) product {
+	t.Helper()
+	p := product{t: t, root: root, first: firstGeneration, data: map[string][]byte{
+		"opaque.bin": opaque, "hub/appearance.json": []byte(`{"theme":"José"}`),
+	}}
+	if extra > 0 {
+		p.data["large.bin"] = bytes.Repeat([]byte("vantare "), extra/8)
+	}
+	generation := p.path("generations", p.first)
+	for path, raw := range b.files {
+		write(t, filepath.Join(generation, filepath.FromSlash(path)), raw)
+	}
+	write(t, filepath.Join(generation, "manifest.json"), b.manifest)
+	for path, raw := range p.data {
+		write(t, filepath.Join(generation, "data", filepath.FromSlash(path)), raw)
+	}
+	write(t, p.path("state.json"), encode(t, map[string]any{
+		"schema": 1, "product": "vantare-native", "channel": "beta",
+		"active":   generationRef{p.first, digest(b.manifest)},
+		"previous": nil,
+	}))
+	write(t, p.path(".vantare-native"), []byte("offline-candidate-v1"))
+	write(t, p.path("Vantare.exe"), b.files["bin/vantare.exe"])
+	return p
+}
+
+func newProduct(t *testing.T, isGo bool) product {
+	t.Helper()
+	return installBuild(t, filepath.Join(t.TempDir(), "José instalación"), newBuild(t, installedVersion, isGo, nil), 0)
+}
+
+func (p product) path(parts ...string) string {
+	return filepath.Join(append([]string{p.root}, parts...)...)
+}
+
+// download deja el ZIP donde lo deja el feed.
+func (p product) download(b build) (string, Offer) {
+	p.t.Helper()
+	archive := b.archive(p.t)
+	offer := hubOffer(b.version, archive)
+	offer.ExpandedBytes = b.expanded()
+	path := p.path("staging", offer.SHA256+".zip")
+	write(p.t, path, archive)
+	return path, offer
+}
+
+func (p product) update(motor Motor, b build) error {
+	p.t.Helper()
+	archive, offer := p.download(b)
+	return motor.Update(p.root, archive, offer)
+}
+
+// active comprueba que la instalación es válida para el motor, que la activa
+// tiene la versión esperada y que sus datos están intactos.
+func (p product) active(version string) Installed {
+	p.t.Helper()
+	view, err := (Motor{}).Active(p.root)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	if view.Version != version || view.Channel != "beta" || view.Engine != 2 {
+		p.t.Fatalf("activa %+v, se esperaba %s", view, version)
+	}
+	for path, want := range p.data {
+		got, err := os.ReadFile(filepath.Join(view.Data, filepath.FromSlash(path)))
+		if err != nil || !bytes.Equal(got, want) {
+			p.t.Fatalf("datos %s: %v", path, err)
+		}
+	}
+	return view
+}
+
+func (p product) generations() []string {
+	p.t.Helper()
+	entries, err := os.ReadDir(p.path("generations"))
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	var names []string
+	for _, entry := range entries {
+		names = append(names, entry.Name())
+	}
+	return names
+}
+
+func (p product) launcherIs(b build) {
+	p.t.Helper()
+	got, err := os.ReadFile(p.path("Vantare.exe"))
+	if err != nil || !bytes.Equal(got, b.files["bin/vantare.exe"]) {
+		p.t.Fatalf("Vantare.exe no es el de %s: %v", b.version, err)
+	}
+}
+
+func (p product) exists(path ...string) bool {
+	p.t.Helper()
+	found, err := pathExists(p.path(path...))
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	return found
+}
+
+func (p product) rejected() string {
+	p.t.Helper()
+	version, err := rejectedVersion(p.path("update-status.json"))
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	if version == nil {
+		return ""
+	}
+	return *version
+}
+
+// stagePublished prepara version desde un GitHub de mentira.
+func stagePublished(t *testing.T, root string, b build) (*Installer, *server) {
+	t.Helper()
+	verify, key := authority(t)
+	archive := b.archive(t)
+	offer := hubOffer(b.version, archive)
+	offer.ExpandedBytes = b.expanded()
+	s := newServer(t)
+	s.publish(t, key, offer, archive, b.version)
+	installer := &Installer{
+		Engine: Motor{}, Channel: "beta", Feed: s.feed(verify),
+		Signal:      func(string, string) error { return nil },
+		OfferRepair: func() error { t.Error("se ofreció reparar"); return nil },
+	}
+	if err := installer.Stage(t.Context(), root); err != nil {
+		t.Fatal(err)
+	}
+	return installer, s
+}
+
+func TestEngineStagesAppliesAndConfirms(t *testing.T) {
+	p := newProduct(t, goBuild)
+	next := newBuild(t, nextVersion, goBuild, nil)
+	installer, _ := stagePublished(t, p.root, next)
+	if !p.exists("staging", "pending.json") {
+		t.Fatal("sin oferta pendiente")
+	}
+	p.active(installedVersion)
+	if code, err := installer.Apply(p.root); code != 10 || err != nil {
+		t.Fatal(code, err)
+	}
+	view := p.active(nextVersion)
+	p.launcherIs(next)
+	if !p.exists("boot-pending.json") || p.exists("staging", "pending.json") {
+		t.Fatal("el arranque no quedó por confirmar")
+	}
+	if err := (Motor{}).Confirm(p.root); err != nil {
+		t.Fatal(err)
+	}
+	if p.exists("boot-pending.json") || p.rejected() != "" {
+		t.Fatal("no quedó confirmada")
+	}
+	if got := p.generations(); len(got) != 2 || !slices.Contains(got, view.Generation) {
+		t.Fatal(got)
+	}
+}
+
+func TestEngineRollsBackAndNeverOffersTheRejectedAgain(t *testing.T) {
+	for _, reject := range []bool{true, false} {
+		p := newProduct(t, goBuild)
+		first := newBuild(t, installedVersion, goBuild, nil)
+		next := newBuild(t, nextVersion, goBuild, nil)
+		if err := p.update(Motor{}, next); err != nil {
+			t.Fatal(err)
+		}
+		restored, err := (Motor{}).Rollback(p.root, reject)
+		if !restored || err != nil {
+			t.Fatal(restored, err)
+		}
+		p.active(installedVersion)
+		p.launcherIs(first)
+		if p.exists("boot-pending.json") || (p.rejected() == nextVersion) != reject {
+			t.Fatal(reject, p.rejected())
+		}
+		stagePublished(t, p.root, next)
+		if p.exists("staging", "pending.json") == reject {
+			t.Fatal("versión rechazada:", reject)
+		}
+	}
+}
+
+func TestEngineRefusesAnAlteredPackage(t *testing.T) {
+	p := newProduct(t, goBuild)
+	next := newBuild(t, nextVersion, goBuild, nil)
+	archive, offer := p.download(next)
+
+	flipped := next.archive(t)
+	flipped[len(flipped)/2] ^= 1
+	write(t, archive, flipped)
+	if err := (Motor{}).Update(p.root, archive, offer); err == nil || !strings.Contains(err.Error(), "SHA-256") {
+		t.Fatal(err)
+	}
+
+	// Un ZIP con la huella correcta pero un archivo distinto del manifiesto.
+	tampered := build{next.version, next.manifest, maps.Clone(next.files)}
+	tampered.files["assets/notes.txt"] = []byte("NOTAS " + nextVersion)
+	if err := p.update(Motor{}, tampered); err == nil || !strings.Contains(err.Error(), "Integridad") {
+		t.Fatal(err)
+	}
+
+	lower := newBuild(t, "0.0.1", goBuild, nil)
+	if err := p.update(Motor{}, lower); err == nil {
+		t.Fatal("se instaló una versión menor")
+	}
+	p.active(installedVersion)
+	if got := p.generations(); len(got) != 1 || p.exists("boot-pending.json") {
+		t.Fatal(got)
+	}
+	entries, err := os.ReadDir(p.path("staging"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		if entry.IsDir() {
+			t.Fatal("quedó la extracción:", entry.Name())
+		}
+	}
+}
+
+// recover hace lo que hace el lanzador raíz tras un corte y deja la instalación
+// en una de sus dos versiones.
+func (p product) recover(motor Motor) string {
+	p.t.Helper()
+	if _, err := motor.DiscardStaleBootMarker(p.root); err != nil {
+		p.t.Fatal(err)
+	}
+	view, err := motor.Active(p.root)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	if err := motor.RecoverLauncher(p.root); err != nil {
+		p.t.Fatal(err)
+	}
+	return view.Version
+}
+
+func TestEngineCutAtEachBoundaryOfAnUpdate(t *testing.T) {
+	for point, want := range map[string]string{
+		"staged": installedVersion, "before-commit": installedVersion, "after-commit": nextVersion,
+	} {
+		t.Run(point, func(t *testing.T) {
+			p := newProduct(t, goBuild)
+			next := newBuild(t, nextVersion, goBuild, nil)
+			t.Setenv("VANTARE_MOTOR_QA_CUT", point)
+			if err := p.update(Motor{}, next); err == nil || !strings.Contains(err.Error(), "código 99") {
+				t.Fatal(err)
+			}
+			t.Setenv("VANTARE_MOTOR_QA_CUT", "")
+			if got := p.recover(Motor{}); got != want {
+				t.Fatal(got)
+			}
+			p.active(want)
+			if want == installedVersion {
+				if err := p.update(Motor{}, next); err != nil {
+					t.Fatal(err)
+				}
+			}
+			p.active(nextVersion)
+			p.launcherIs(next)
+			if err := (Motor{}).Confirm(p.root); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestEngineWithAFullDiskKeepsTheInstalledVersion(t *testing.T) {
+	for _, point := range []string{"staged", "before-commit", "after-commit"} {
+		t.Run(point, func(t *testing.T) {
+			p := newProduct(t, goBuild)
+			next := newBuild(t, nextVersion, goBuild, nil)
+			t.Setenv("VANTARE_MOTOR_QA_FAIL", point)
+			if err := p.update(Motor{}, next); err == nil || !strings.Contains(err.Error(), "os error 112") {
+				t.Fatal(err)
+			}
+			t.Setenv("VANTARE_MOTOR_QA_FAIL", "")
+			p.active(installedVersion)
+			p.launcherIs(newBuild(t, installedVersion, goBuild, nil))
+			if got := p.generations(); len(got) != 1 || p.exists("boot-pending.json") {
+				t.Fatal(got)
+			}
+			if err := p.update(Motor{}, next); err != nil {
+				t.Fatal(err)
+			}
+			p.active(nextVersion)
+		})
+	}
+}
+
+// sweep mata el motor a distintas alturas de una orden hasta que llega a
+// terminar; verify recibe cada estado cortado y el final.
+func sweep(t *testing.T, name string, attempt func(Motor) error, verify func(cut bool)) {
+	t.Helper()
+	cuts := 0
+	for limit := time.Millisecond; limit < time.Minute; limit += max(2*time.Millisecond, limit/5) {
+		err := attempt(Motor{limit: limit})
+		cut := err != nil && strings.Contains(err.Error(), "se ha cortado")
+		if err != nil && !cut {
+			t.Fatal(name, limit, err)
+		}
+		verify(cut)
+		if !cut {
+			t.Logf("%s: %d cortes antes de terminar en %s", name, cuts, limit)
+			if cuts == 0 {
+				t.Fatal(name, "no se cortó ninguna vez")
+			}
+			return
+		}
+		cuts++
+	}
+	t.Fatal(name, "no terminó")
+}
+
+func TestEngineKilledMidwayThroughEachStep(t *testing.T) {
+	realMotor(t)
+	next := newBuild(t, nextVersion, goBuild, nil)
+	const large = 24 << 20
+	fresh := func() product {
+		return installBuild(t, filepath.Join(t.TempDir(), "root"), newBuild(t, installedVersion, goBuild, nil), large)
+	}
+
+	// Preparar: la extracción a medias se retira y la activa no se toca.
+	p := fresh()
+	archive, offer := p.download(next)
+	check := p.path("staging", "check-"+strings.Repeat("c", 32))
+	sweep(t, "preparar", func(m Motor) error {
+		_, _, err := m.Expand(p.root, archive, offer.SHA256, check, "beta")
+		return err
+	}, func(bool) {
+		if err := (Motor{}).RemoveOwnedTree(p.root, check); err != nil {
+			t.Fatal(err)
+		}
+		requireAbsent(t, check)
+		p.active(installedVersion)
+	})
+
+	// Aplicar: tras cada corte queda una de las dos versiones, entera.
+	p = fresh()
+	applied := false
+	sweep(t, "aplicar", func(m Motor) error {
+		if applied {
+			return nil
+		}
+		return m.Update(p.root, p.path("staging", offer.SHA256+".zip"), offer)
+	}, func(bool) {
+		p.download(next)
+		switch version := p.recover(Motor{}); version {
+		case installedVersion:
+			p.active(installedVersion)
+		case nextVersion:
+			applied = true
+			p.active(nextVersion)
+		default:
+			t.Fatal(version)
+		}
+	})
+	p.launcherIs(next)
+
+	// Confirmar: o sigue por confirmar o ya está confirmada.
+	sweep(t, "confirmar", func(m Motor) error {
+		if !p.exists("boot-pending.json") {
+			return nil
+		}
+		return m.Confirm(p.root)
+	}, func(bool) { p.active(nextVersion) })
+	if p.exists("boot-pending.json") {
+		t.Fatal("sin confirmar")
+	}
+
+	// Volver atrás, con la secuencia del lanzador entre corte y corte.
+	p = fresh()
+	if err := p.update(Motor{}, next); err != nil {
+		t.Fatal(err)
+	}
+	sweep(t, "volver atrás", func(m Motor) error {
+		if !p.exists("boot-pending.json") {
+			return nil
+		}
+		_, err := m.Rollback(p.root, true)
+		return err
+	}, func(bool) {
+		version := p.recover(Motor{})
+		p.active(version)
+	})
+	p.active(installedVersion)
+	p.launcherIs(newBuild(t, installedVersion, goBuild, nil))
+	if p.rejected() != nextVersion {
+		t.Fatal(p.rejected())
+	}
+}
+
+func TestEngineTwoAtOnce(t *testing.T) {
+	p := newProduct(t, goBuild)
+	next := newBuild(t, nextVersion, goBuild, nil)
+	archive, offer := p.download(next)
+	held, err := ExclusiveFile(p.path(".operation.lock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	motor := Motor{}
+	_, discardErr := motor.DiscardStaleBootMarker(p.root)
+	for name, err := range map[string]error{
+		"update": motor.Update(p.root, archive, offer), "confirm": motor.Confirm(p.root),
+		"sync": motor.SyncRegistration(p.root), "autostart": motor.SetAutostart(p.root, true),
+		"adopt": motor.AdoptRecordings(p.root, p.first),
+	} {
+		if !errors.Is(err, ErrBusy) {
+			t.Error(name, err)
+		}
+	}
+	// Sin marcador no hay nada que descartar ni cerrojo que pedir.
+	if discardErr != nil {
+		t.Error(discardErr)
+	}
+	if err := held.Close(); err != nil {
+		t.Fatal(err)
+	}
+	results := make(chan error, 2)
+	for range 2 {
+		go func() { results <- motor.Update(p.root, archive, offer) }()
+	}
+	first, second := <-results, <-results
+	if (first == nil) == (second == nil) {
+		t.Fatal(first, second)
+	}
+	p.active(nextVersion)
+	if got := p.generations(); len(got) != 2 {
+		t.Fatal(got)
+	}
+}
+
+// El instalador exige que ningún .exe instalado esté abierto, salvo el propio y
+// la sesión que le pide aplicar.
+func TestEngineAppliesForTheRunningSessionOnly(t *testing.T) {
+	image, err := os.ReadFile(sessionImage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := installBuild(t, filepath.Join(t.TempDir(), "root"), newBuild(t, installedVersion, goBuild, image), 0)
+	next := newBuild(t, nextVersion, goBuild, nil)
+	archive, offer := p.download(next)
+	session := p.path("generations", p.first, "bin", "vantare.exe")
+	run := func(exe string, args ...string) *exec.Cmd {
+		cmd := exec.Command(exe, args...)
+		cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NO_WINDOW}
+		return cmd
+	}
+	apply := func() (string, error) {
+		out, err := run(session, "--apply-session", p.root, archive, offer.SHA256, offer.Version).Output()
+		return string(out), err
+	}
+
+	other := run(session, "--stay")
+	if err := other.Start(); err != nil {
+		t.Fatal(err)
+	}
+	out, err := apply()
+	if killErr := other.Process.Kill(); killErr != nil {
+		t.Fatal(killErr)
+	}
+	// La espera de un proceso cortado siempre falla.
+	_ = other.Wait()
+	// La otra copia es la misma imagen, así que también queda excluida.
+	if err != nil {
+		t.Fatal(out, err)
+	}
+	p.active(nextVersion)
+
+	// Con la anterior aún en marcha, no se aplica.
+	if err := (Motor{}).Confirm(p.root); err != nil {
+		t.Fatal(err)
+	}
+	old := run(session, "--stay")
+	if err := old.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := old.Process.Kill(); err != nil {
+			t.Error(err)
+		}
+		_ = old.Wait()
+	}()
+	third := newBuild(t, "0.0.991", goBuild, nil)
+	if err := p.update(Motor{}, third); !errors.Is(err, ErrBusy) || !strings.Contains(err.Error(), "Cierra los procesos") {
+		t.Fatal(err)
+	}
+	p.active(nextVersion)
+}
+
+// El salto de una instalación Rust (sin motor) a una Go y la vuelta.
+func TestEngineFromRustToGoAndBack(t *testing.T) {
+	rust := newBuild(t, installedVersion, rustBuild, nil)
+	golang := newBuild(t, nextVersion, goBuild, nil)
+	later := newBuild(t, "0.0.991", rustBuild, nil)
+
+	// La sesión Rust aplica con el mismo motor dentro de su proceso: aquí, el
+	// exe lanzado desde fuera de la instalación.
+	oldEngine := func(p product) {
+		archive, offer := p.download(golang)
+		cmd := exec.Command(os.Getenv("VANTARE_MOTOR_TEST"), "update", "-Root", p.root,
+			"-Archive", archive, "-Sha256", offer.SHA256, "-Version", offer.Version, "-Channel", "beta")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatal(string(out), err)
+		}
+	}
+
+	t.Run("vuelta atrás del primer salto", func(t *testing.T) {
+		p := installBuild(t, filepath.Join(t.TempDir(), "root"), rust, 0)
+		if _, err := (Motor{}).Active(p.root); !errors.Is(err, ErrNoMotor) {
+			t.Fatal(err)
+		}
+		oldEngine(p)
+		p.launcherIs(golang)
+		if restored, err := (Motor{}).Rollback(p.root, true); !restored || err != nil {
+			t.Fatal(restored, err)
+		}
+		// La activa vuelve a ser Rust: el lanzador Go usa el motor de la otra.
+		p.active(installedVersion)
+		p.launcherIs(rust)
+		if err := (Motor{}).RecoverLauncher(p.root); err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	t.Run("confirmar y volver a Rust", func(t *testing.T) {
+		p := installBuild(t, filepath.Join(t.TempDir(), "root"), rust, 0)
+		oldEngine(p)
+		if err := (Motor{}).Confirm(p.root); err != nil {
+			t.Fatal(err)
+		}
+		p.active(nextVersion)
+		if err := p.update(Motor{}, later); err != nil {
+			t.Fatal(err)
+		}
+		p.launcherIs(later)
+		p.active(later.version)
+		if err := (Motor{}).Confirm(p.root); err != nil {
+			t.Fatal(err)
+		}
+		p.active(later.version)
+	})
+
+	t.Run("vuelta atrás a Go", func(t *testing.T) {
+		p := installBuild(t, filepath.Join(t.TempDir(), "root"), golang, 0)
+		if err := p.update(Motor{}, later); err != nil {
+			t.Fatal(err)
+		}
+		if restored, err := (Motor{}).Rollback(p.root, true); !restored || err != nil {
+			t.Fatal(restored, err)
+		}
+		p.active(nextVersion)
+		p.launcherIs(golang)
+	})
+}
+
+// El lanzador raíz de Go entero: aplica la oferta pendiente, arranca la sesión
+// nueva, la confirma y vuelve atrás de la que no abre.
+func TestEngineBootsThroughTheRootLauncher(t *testing.T) {
+	image, err := os.ReadFile(sessionImage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for script, want := range map[string]string{"open": nextVersion, "die ok": installedVersion} {
+		t.Run(script, func(t *testing.T) {
+			p := installBuild(t, filepath.Join(t.TempDir(), "root"), newBuild(t, installedVersion, goBuild, image), 0)
+			write(t, p.path("script"), []byte(script))
+			installer, _ := stagePublished(t, p.root, newBuild(t, nextVersion, goBuild, image))
+			installer.confirmWait, installer.stopWait = 20*time.Second, 100*time.Millisecond
+			if code, err := installer.Run([]string{"--root", "-Root", p.root}); code != 0 || err != nil {
+				t.Fatal(code, err)
+			}
+			p.active(want)
+			if p.exists("boot-pending.json") {
+				t.Fatal("arranque sin cerrar")
+			}
+			// La build TEST sin contexto aislado no toca Windows y lo avisa.
+			status, err := os.ReadFile(p.path("registration-status.json"))
+			if err != nil || !strings.Contains(string(status), "aislado") {
+				t.Fatal(string(status), err)
+			}
+		})
+	}
+}
+
+// Ninguna orden sale de la raíz reconocida ni toca los datos.
+func TestEngineRejectsWhatIsNotItsOwn(t *testing.T) {
+	p := newProduct(t, goBuild)
+	motor := os.Getenv("VANTARE_MOTOR_TEST")
+	outside := t.TempDir()
+	write(t, filepath.Join(outside, "ajeno.txt"), []byte("ajeno"))
+	junction := filepath.Join(t.TempDir(), "enlace")
+	makeJunction(t, junction, p.root)
+	defer func() {
+		if err := os.Remove(junction); err != nil {
+			t.Error(err)
+		}
+	}()
+	data := p.path("generations", p.first, "data")
+	sha := strings.Repeat("0", 64)
+	check := p.path("staging", "check-"+strings.Repeat("c", 32))
+	before := snapshot(t, p.root)
+	for name, args := range map[string][]string{
+		"sin orden":         {},
+		"desconocida":       {"uninstall", "-Root", p.root},
+		"sin raíz":          {"confirm"},
+		"raíz relativa":     {"active", "-Root", "."},
+		"raíz sin marcador": {"active", "-Root", outside},
+		"raíz por enlace":   {"active", "-Root", junction},
+		"raíz de unidad":    {"active", "-Root", `C:\`},
+		"raíz de red":       {"active", "-Root", `\\localhost\c$\x`},
+		"sobra":             {"confirm", "-Root", p.root, "-Force", "true"},
+		"repetido":          {"confirm", "-Root", p.root, "-Root", p.root},
+		"falta valor":       {"rollback", "-Root", p.root, "-Reject"},
+		"no booleano":       {"rollback", "-Root", p.root, "-Reject", "sí"},
+		"generación":        {"adopt-recordings", "-Root", p.root, "-Generation", `..\..\x`},
+		"borrar datos":      {"remove-owned-tree", "-Root", p.root, "-Path", data},
+		"borrar fuera":      {"remove-owned-tree", "-Root", p.root, "-Path", outside},
+		"borrar raíz":       {"remove-owned-tree", "-Root", p.root, "-Path", p.root},
+		"borrar subiendo":   {"remove-owned-tree", "-Root", p.root, "-Path", check + `\..\..`},
+		"extraer fuera": {"expand", "-Root", p.root, "-Archive", p.path("staging", sha+".zip"), "-Sha256", sha,
+			"-Destination", filepath.Join(outside, "check-"+strings.Repeat("c", 32)), "-Channel", "beta"},
+		"ZIP de fuera": {"update", "-Root", p.root, "-Archive", filepath.Join(outside, sha+".zip"), "-Sha256", sha,
+			"-Version", nextVersion, "-Channel", "beta"},
+	} {
+		out, err := exec.Command(motor, args...).Output()
+		var exit *exec.ExitError
+		if !errors.As(err, &exit) || exit.ExitCode() != 1 || len(out) != 0 || len(exit.Stderr) == 0 {
+			t.Errorf("%s: %q %v", name, out, err)
+		}
+	}
+	if after := snapshot(t, p.root); !maps.Equal(before, after) {
+		t.Fatal("cambió la instalación", before, after)
+	}
+	if got := snapshot(t, outside); len(got) != 1 {
+		t.Fatal(got)
+	}
+	// La nota se anota una vez y sin saltos de línea.
+	(Motor{}).LogOnce(p.root, "una\nnota")
+	(Motor{}).LogOnce(p.root, "una\nnota")
+	log, err := os.ReadFile(p.path("installer-log.txt"))
+	if err != nil || strings.Count(string(log), "una nota") != 1 {
+		t.Fatal(string(log), err)
+	}
+}
+
+func snapshot(t *testing.T, root string) map[string]string {
+	t.Helper()
+	found := map[string]string{}
+	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		raw, err := os.ReadFile(path)
+		found[path] = digest(raw)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return found
+}

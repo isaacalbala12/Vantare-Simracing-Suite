@@ -19,13 +19,6 @@ import (
 	"vantare/core/internal/hubhost/onboarding"
 )
 
-// Dónde coloca el primer arranque cada widget.
-var kitPositions = map[onboarding.WidgetKind][2]int{
-	"standings": {60, 70}, "relative": {690, 770}, "delta": {730, 70}, "pedals": {1580, 760}, "racing-flags": {580, 70},
-	"head-to-head": {730, 480}, "fuel-strategy": {60, 550}, "track-weather": {60, 850}, "broadcast-tower": {1500, 70},
-	"track-map": {1350, 550},
-}
-
 // Onboarding implementa onboarding.Settings.
 func (s *Settings) Onboarding() (bool, string) {
 	view := s.Refresh()
@@ -133,11 +126,12 @@ func (s *Settings) applyKit(kit []onboarding.WidgetKind, level onboarding.Perfor
 			}
 		}
 		defaults, known := s.widgets(string(kind))
-		position, placed := kitPositions[kind]
-		if id == "" || !known || !placed {
+		at := slices.IndexFunc(onboarding.Widgets[:], func(w onboarding.KitWidget) bool { return w.Kind == kind })
+		if id == "" || !known || at < 0 {
 			return false, module.ErrProtected
 		}
 		ids[id] = true
+		position := onboarding.Widgets[at].Position
 		var factory any
 		if err := json.Unmarshal(defaults, &factory); err != nil {
 			return false, module.ErrProtected
@@ -147,8 +141,8 @@ func (s *Settings) applyKit(kit []onboarding.WidgetKind, level onboarding.Perfor
 			return false, module.ErrProtected
 		}
 		items = append(items, Fields{
-			"id": json.RawMessage(strconv.Quote(id)), "x": json.RawMessage(strconv.Itoa(position[0])),
-			"y": json.RawMessage(strconv.Itoa(position[1])), "visible": json.RawMessage("true"),
+			"id": json.RawMessage(strconv.Quote(id)), "x": json.RawMessage(strconv.Itoa(int(position[0]))),
+			"y": json.RawMessage(strconv.Itoa(int(position[1]))), "visible": json.RawMessage("true"),
 			"opacity": json.RawMessage("1.0"), "settings": settings,
 		})
 	}

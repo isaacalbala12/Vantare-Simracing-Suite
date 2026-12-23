@@ -46,12 +46,16 @@ func (l *PerformanceLevel) UnmarshalJSON(data []byte) error {
 type WidgetKind string
 
 // Widgets en el orden del catálogo, con la posición inicial de cada uno.
-var Widgets = [KitLimit]struct {
+// KitWidget es un widget del kit y dónde lo coloca el primer arranque.
+type KitWidget struct {
 	Kind     WidgetKind `json:"kind"`
 	Label    string     `json:"label"`
 	Free     bool       `json:"free"`
 	Position [2]uint16  `json:"position"`
-}{
+}
+
+// Widgets es la tabla del kit.
+var Widgets = [KitLimit]KitWidget{
 	{"standings", "Standings", true, [2]uint16{60, 70}},
 	{"relative", "Relative", true, [2]uint16{690, 770}},
 	{"delta", "Delta", true, [2]uint16{730, 70}},

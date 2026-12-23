@@ -1,4 +1,4 @@
-﻿# Inert files only: never launches Electron, a host or a renderer.
+# Inert files only: never launches Electron, a host or a renderer.
 #requires -Version 5.1
 param([Parameter(Mandatory)][string]$QaRoot)
 $ErrorActionPreference='Stop'
@@ -111,6 +111,25 @@ Assert-NativeDistributionTree (Join-Path $root 'qa')
 $cleanArchive=Join-Path $root 'qa-asar-clean.zip'
 New-BuildZip (Join-Path $root 'qa') $cleanArchive
 Assert-NativeDistributionArchive $cleanArchive
+$goInventory=Get-Content (Join-Path $PSScriptRoot 'public-inventory.json') -Raw|ConvertFrom-Json
+$goInventory.executables+=@('vantare-motor.exe')
+$motor=Join-Path $payload 'bin/vantare-motor.exe'
+Reject {Assert-PublicInventory $payload $goInventory $files}
+Put $motor 'fixture del motor'
+$motorHash="$(Get-NativeHash $motor)  vantare-motor.exe`n"
+Put "$motor.sha256" $motorHash
+Reject {Assert-PublicInventory $payload $inventory $files}
+Assert-PublicInventory $payload $goInventory $files
+Put $motor 'motor manipulado'
+Reject {Assert-PublicInventory $payload $goInventory $files}
+Put $motor 'fixture del motor'
+$goArchive=Join-Path $root 'go-inventory.zip'
+New-BuildZip $payload $goArchive
+$goExtracted=Join-Path $root 'go-extracted'
+[IO.Compression.ZipFile]::ExtractToDirectory($goArchive,$goExtracted)
+Assert-PublicInventory $goExtracted $goInventory $files
+'PASS Go: extra motor and sidecar, payload membership and hashes after ZIP extraction'
+
 'PASS public inventory: declared extra EXE/sidecar, sealed UI, tampering, QA ASAR and Hub update TEST authority'
 
 $project=Join-Path $root 'notices'

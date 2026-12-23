@@ -115,11 +115,17 @@ func (h *EventHost) Publish(photo *domain.Snapshot, journal *Journal) {
 	tail := journal.Tail()
 	h.cut.mu.Lock()
 	h.cut.photo.CopyFrom(photo)
-	if h.cut.tail != tail {
+	events := h.cut.tail != tail
+	if events {
 		h.cut.tail = tail
 		h.cut.ring = append(h.cut.ring[:0], journal.events...)
 	}
 	h.cut.mu.Unlock()
+	// Sin eventos nuevos no hay nada que persistir: la foto se copia cuando un
+	// consumidor la pide, sin despertar al dueño a 60 Hz.
+	if !events {
+		return
+	}
 	select {
 	case h.wake <- struct{}{}:
 	default:

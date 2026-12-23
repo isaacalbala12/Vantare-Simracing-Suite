@@ -1,6 +1,7 @@
 package lmu
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"strings"
@@ -123,11 +124,16 @@ func (s *runningSource) read(destination, scratch []byte) error {
 	if err := s.alive(); err != nil {
 		return err
 	}
-	if err := readStable(destination, scratch, func(target []byte) error {
-		copy(target, s.view)
-		return nil
-	}); err != nil {
-		return err
+	// Casi siempre basta una copia igual a la vista: se ahorra copiar 324 KB por
+	// segunda vez en cada foto. Si el juego escribía, se reintenta como siempre.
+	copy(destination, s.view)
+	if !bytes.Equal(destination, s.view) {
+		if err := readStable(destination, scratch, func(target []byte) error {
+			copy(target, s.view)
+			return nil
+		}); err != nil {
+			return err
+		}
 	}
 	return s.alive()
 }

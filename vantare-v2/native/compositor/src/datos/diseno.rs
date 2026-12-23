@@ -744,6 +744,14 @@ fn filas(o: &Obra<'_>, colocadas: &[(Columna, f32, f32)], ancho: f32) -> Value {
     let cuadrado = o.t.v(&format!("{}.square_dots", variante(o.a))) == &Value::Bool(true);
     let pastilla = o.g("pill_height");
     let y_pastilla = (alto - pastilla) / 2.0;
+    let padding = o.g("pill_padding");
+    let estilo_pildora = |x, w| {
+        json!({
+            "posicion": "absoluta", "izquierda": o.px(x), "arriba": o.px(y_pastilla),
+            "max_ancho": o.px(w), "alto": o.px(pastilla), "relleno": [0, o.px(padding)],
+            "tipo": o.pildora(), "radio": o.px(o.g("chip_radius")), "alinear_texto": "centro",
+        })
+    };
     let radio_chip = o.px(o.g("chip_radius"));
     let muted = o.c("muted");
 
@@ -840,7 +848,7 @@ fn filas(o: &Obra<'_>, colocadas: &[(Columna, f32, f32)], ancho: f32) -> Value {
                 "vueltas",
                 "{fila.vueltas}",
                 con(
-                    o.en(x, y_pastilla, w.min(34.0), pastilla),
+                    estilo_pildora(x, w),
                     json!({
                         "tipo": o.pildora(),
                         "color": "$color.vueltas_texto.{fila.vueltas_tipo}",
@@ -854,7 +862,7 @@ fn filas(o: &Obra<'_>, colocadas: &[(Columna, f32, f32)], ancho: f32) -> Value {
                 "rating",
                 "{fila.rating_texto}",
                 con(
-                    o.en(x, y_pastilla, w, pastilla),
+                    estilo_pildora(x, w),
                     json!({
                         "tipo": o.pildora(),
                         "color": "$color.rating_texto.{fila.rating}",
@@ -865,37 +873,37 @@ fn filas(o: &Obra<'_>, colocadas: &[(Columna, f32, f32)], ancho: f32) -> Value {
                 ),
             )),
             Columna::Piloto => {
-                let caja_box = 31.0;
-                let libre = w - caja_box - o.g("cell_gap");
                 let nombre = json!({
                     "tipo": "caja",
                     "id": "nombre",
-                    "estilo": con(o.en(x, 0.0, w, alto), json!({ "direccion": "fila", "alinear": "centro" })),
-                    "estados": [{ "cuando": "fila.boxes", "estilo": { "ancho": o.px(libre) } }],
+                    "estilo": json!({ "direccion": "fila", "alinear": "centro", "crecer": 1, "min_ancho": 0 }),
+                    "estados": [{ "cuando": "fila.boxes", "estilo": { "relleno": [0, o.px(o.g("cell_gap")), 0, 0] } }],
                     "hijos": [
                         texto("piloto", "{fila.piloto}", json!({
-                            "tipo": o.cuerpo(o.n("fonts.body"), alto), "color": o.c("text"), "encoger": 0,
+                            "tipo": o.cuerpo(o.n("fonts.body"), alto), "color": o.c("text"),
                         })),
                         texto("detalle", "{fila.detalle}", json!({
                             "tipo": o.cuerpo(o.n("fonts.small"), alto), "color": muted, "encoger": 1,
                         })),
                     ],
                 });
-                celdas.push(nombre);
                 let mut box_ = texto(
                     "box",
                     "{fila.box}",
-                    con(
-                        o.en(x + w - caja_box, y_pastilla, caja_box, pastilla),
-                        json!({
-                            "tipo": o.pildora(), "color": o.c("box_text"),
-                            "radio": radio_chip, "alinear_texto": "centro",
-                        }),
-                    ),
+                    json!({
+                        "alto": o.px(pastilla), "encoger": 0,
+                        "tipo": o.pildora(), "color": o.c("box_text"),
+                        "radio": radio_chip, "alinear_texto": "centro",
+                    }),
                 );
-                box_["estados"] =
-                    json!([{ "cuando": "fila.boxes", "estilo": { "fondo": o.c("box_fill") } }]);
-                celdas.push(box_);
+                box_["estados"] = json!([{ "cuando": "fila.boxes", "estilo": {
+                    "fondo": o.c("box_fill"), "relleno": [0, o.px(padding)],
+                }}]);
+                celdas.push(json!({
+                    "tipo": "caja", "id": "columna_piloto",
+                    "estilo": con(o.en(x, 0.0, w, alto), json!({ "direccion": "fila", "alinear": "centro" })),
+                    "hijos": [nombre, box_],
+                }));
             }
         }
     }
@@ -1040,7 +1048,7 @@ fn pie(o: &Obra<'_>, ancho: f32) -> Value {
             id,
             contenido,
             json!({
-                "ancho": o.px(24.0), "alto": o.px(pastilla), "encoger": 0,
+                "relleno": [0, o.px(o.g("pill_padding"))], "alto": o.px(pastilla), "encoger": 0,
                 "tipo": o.pildora(), "radio": o.px(o.g("chip_radius")), "alinear_texto": "centro",
                 "fondo": o.t.c(&format!("relative.laps_{cual}_fill")),
                 "color": o.t.c(&format!("relative.laps_{cual}_text")),

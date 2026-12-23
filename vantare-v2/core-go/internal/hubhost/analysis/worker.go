@@ -350,6 +350,20 @@ func (w *worker) inspect(j *job) (any, *module.Error) {
 	// Un lector temporal usa la cancelación de esta orden, nunca la de la sesión.
 	reader, summary, sessions, failed := w.read(j)
 	reply := inspectReply{Sessions: []SessionView{}}
+	if failed == nil && !reader.timed {
+		var official map[lapKey]LapTime
+		if official, failed = w.officialTimes(j, &reader, summary.Laps, sessions); failed == nil {
+			for i := range summary.Laps {
+				lap := &summary.Laps[i]
+				lap.OfficialMs = official[lapKey{lap.Epoch, lap.Session, lap.Car, lap.Lap}].OfficialMs
+			}
+			reader.summary = summary
+			failed = reader.retime(summary.Laps, j.deadline, j.check)
+		}
+		if failed != nil {
+			reader.Close()
+		}
+	}
 	if failed == nil {
 		reader.Close()
 		reply.State = "unconfirmed"
@@ -456,6 +470,13 @@ func (w *worker) open(j *job) (any, *module.Error) {
 	if failed != nil {
 		return nil, failed
 	}
+	for i := range summary.Laps {
+		lap := &summary.Laps[i]
+		lap.OfficialMs = official[lapKey{lap.Epoch, lap.Session, lap.Car, lap.Lap}].OfficialMs
+	}
+	if failed := reader.retime(summary.Laps, j.deadline, j.check); failed != nil {
+		return nil, failed
+	}
 	laps := make([]LapView, len(summary.Laps))
 	for i := range summary.Laps {
 		lap := &summary.Laps[i]
@@ -467,7 +488,6 @@ func (w *worker) open(j *job) (any, *module.Error) {
 		}
 		if t, ok := official[lapKey{lap.Epoch, lap.Session, lap.Car, lap.Lap}]; ok {
 			view.LapTimeMs, view.SectorsMs = t.OfficialMs, validSectors(t.OfficialMs, t.SectorMs)
-			lap.OfficialMs = t.OfficialMs
 		}
 		laps[i] = view
 	}
@@ -504,6 +524,12 @@ func (w *worker) compare(j *job) (any, *module.Error) {
 	if failed == nil && j.a != j.b {
 		sb, failed = reader.samples(b, j.deadline, j.check)
 	}
+	if failed == nil && !reader.timed {
+		failed = reader.rebuildLap(a, sa, j)
+		if failed == nil && j.a != j.b {
+			failed = reader.rebuildLap(b, sb, j)
+		}
+	}
 	var out *Compare
 	if failed == nil {
 		length := max(farthest(sa), farthest(sb))
@@ -524,4 +550,12 @@ func (w *worker) compare(j *job) (any, *module.Error) {
 		return nil, failed
 	}
 	return out, nil
+}
+
+func (r *Reader) rebuildLap(lap Lap, samples []*Sample, j *job) *module.Error {
+	ticks, failed := r.ticks(lap, samples, j.deadline, j.check)
+	if failed == nil && len(ticks) > 0 {
+		rebuild(ticks)
+	}
+	return failed
 }

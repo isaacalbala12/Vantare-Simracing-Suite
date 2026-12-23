@@ -24,7 +24,8 @@ type rawSample struct {
 type rawChunk struct {
 	index, lostBefore, offset, epoch, session uint64
 	car, lap                                  uint32
-	sealed, gap                               bool
+	sealedAt                                  uint64 // 0 = abierta
+	gap                                       bool
 	samples                                   []rawSample
 }
 
@@ -40,7 +41,9 @@ func (c *rawChunk) UnmarshalJSON(data []byte) error {
 		!scan(block, 6, &c.gap, &rows) || len(rows) > maxChunkSamples {
 		return invalid("Bloque inválido")
 	}
-	c.sealed = sealed != nil
+	if sealed != nil {
+		c.sealedAt = *sealed
+	}
 	c.samples = make([]rawSample, len(rows))
 	for i, row := range rows {
 		s := &c.samples[i]
@@ -64,7 +67,7 @@ func (c *rawChunk) UnmarshalJSON(data []byte) error {
 // chunks da hasta limit bloques en bruto a partir de after.
 func (r *Reader) chunks(after uint64, limit int, deadline time.Time) ([]rawChunk, error) {
 	fields, err := r.request(deadline, "page", after, limit)
-	if err != nil {
+	if err != nil || text(fields, 0) == "unsupported" {
 		return nil, err
 	}
 	var out []rawChunk
@@ -143,7 +146,7 @@ func (z *summarizer) consume(c *rawChunk) {
 		lap.Throttle.add(s.throttle)
 		lap.Brake.add(s.brake)
 	}
-	if c.sealed {
+	if c.sealedAt != 0 {
 		lap.Sealed, z.open = true, false
 	}
 }

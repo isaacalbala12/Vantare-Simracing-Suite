@@ -15,6 +15,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"vantare/core/internal/flows"
 	"vantare/core/internal/guard"
 	"vantare/core/internal/jsonx"
 
@@ -233,6 +234,8 @@ type Reader struct {
 	stamp   fileStamp
 	summary Summary
 	closed  bool
+	// timed: la grabación lleva nota, sus tiempos son de cronómetro.
+	timed bool
 }
 
 // Open arranca el ayudante. path debe venir de [Recordings].
@@ -261,6 +264,8 @@ func Open(cancel context.Context, exe, path string, deadline time.Time) (*Reader
 		return nil, fail(IO, err.Error())
 	}
 	r := &Reader{cmd: cmd, input: input, output: make(chan frame, 1), cancel: cancel, path: path, stamp: original}
+	_, noInfo := os.Lstat(path + flows.RecordingInfoSuffix)
+	r.timed = noInfo == nil
 	guard.Go("lector de análisis", func() { pump(output, r.output) })
 	ready, err := r.receive(deadline)
 	if err == nil {

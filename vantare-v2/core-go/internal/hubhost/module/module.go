@@ -52,7 +52,9 @@ type Messenger interface {
 	Message(h Host, kind string, message json.RawMessage) error
 }
 
-// Closer se entera de que se va a cerrar el Hub, antes de avisar a la interfaz.
+// Closer se entera de que se va a cerrar el Hub, antes de avisar a la interfaz:
+// contesta lo pendiente. El cierre puede cancelarse, así que no suelta nada de
+// lo que la persona tenga; soltar es cosa de io.Closer.
 type Closer interface{ Closing(h Host) error }
 
 // Remote es una petición a los servicios del núcleo.

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"io/fs"
+	"log"
 	"os"
 	"path/filepath"
 	"slices"
@@ -23,6 +24,7 @@ const (
 	textLimit    = 512
 	eventLimit   = 32
 	variantLimit = 16
+	legacyLimit  = 64 << 20 // el del repositorio antiguo
 )
 
 var saveOptions = module.SaveOptions{Limit: core.MaxBytes}
@@ -36,6 +38,7 @@ type state struct {
 	path       string
 	ticket     *ticket
 	generation *string
+	person     string
 	opened     bool
 	doc        *core.Document
 	// hasInputs y accepted se calculan una vez por documento, en setDoc.
@@ -45,6 +48,7 @@ type state struct {
 	status    docState
 	revision  string
 	calc      calculation
+	draft     draftTrack
 }
 
 func newState(files module.Files, root string) *state {
@@ -57,21 +61,25 @@ func newState(files module.Files, root string) *state {
 func (s *state) primary() string { return filepath.Join(s.root, primaryName) }
 
 // observe sigue la cuenta y el acceso; dice si se puede servir. Perder el acceso
-// solo suspende: solo otra cuenta descarta el borrador y el cálculo.
-func (s *state) observe(generation *string, allowed bool) bool {
+// o no saber quién es solo suspende: solo otra persona descarta el borrador y el
+// cálculo. La generación cambia en cada arranque del núcleo; person, no.
+func (s *state) observe(generation *string, person string, allowed bool) bool {
 	if !allowed || generation == nil && s.generation != nil {
 		s.ticket = nil
 		return false
 	}
 	if !sameText(s.generation, generation) {
-		s.retire()
+		if person == "" || person != s.person {
+			s.retire()
+		}
+		s.ticket = nil
+		s.generation = nil
 		if generation != nil {
 			copied := *generation
 			s.generation = &copied
-		} else {
-			s.generation = nil
 		}
 	}
+	s.person = person
 	return true
 }
 
@@ -92,12 +100,17 @@ func (s *state) retire() {
 	s.opened = false
 	s.status = stateEmpty
 	s.revision = hash(nil)
+	// Soltar no es descartar: el borrador aparte se queda.
+	s.draft = draftTrack{writer: s.draft.writer}
 }
 
 func (s *state) open() (view, error) {
 	path := s.path
 	if err := s.requireClean(); err != nil {
 		return view{}, err
+	}
+	if s.restore() {
+		return s.view(), nil
 	}
 	if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) && sameFile(path, s.primary()) {
 		current := newState(s.files, s.root)
@@ -116,21 +129,28 @@ func (s *state) open() (view, error) {
 }
 
 // importLegacy crea el primario con el último borrador del repositorio antiguo,
-// que solo se lee.
+// que solo se lee. Uno dañado o fuera de límites no deja Estrategia sin abrir: se aparta una copia;
+// uno que no se puede leer ahora sí falla, para volver a intentarlo.
 func (s *state) importLegacy() error {
 	data, err := core.ImportLastDraft(s.root)
-	if err != nil {
+	var unreadable *fs.PathError
+	switch {
+	case errors.As(err, &unreadable):
 		return errImportFailed
-	}
-	if data == nil {
+	case err != nil:
+		s.setAside(err)
+		return nil
+	case data == nil:
 		return nil
 	}
 	doc, err := core.ParseDocument(data)
 	if err != nil {
-		return errImportFailed
+		s.setAside(err)
+		return nil
 	}
 	if err := validateProjection(&doc, errInvalidText); err != nil {
-		return err
+		s.setAside(err)
+		return nil
 	}
 	switch err := s.files.Save(s.primary(), data, nil, saveOptions); {
 	case err == nil:
@@ -144,6 +164,27 @@ func (s *state) importLegacy() error {
 	default:
 		return writeError(err)
 	}
+}
+
+// setAside copia el repositorio antiguo que no sirve, con su motivo, y deja
+// Estrategia vacía y avisando. El original no se toca. Sin copia no hay aviso,
+// porque el aviso dice que la hay.
+func (s *state) setAside(cause error) {
+	log.Printf("vantare: repositorio antiguo de estrategia apartado: %v", cause)
+	data, err := s.files.ReadOptional(filepath.Join(s.root, "strategy-repository.json"), legacyLimit)
+	if err != nil || data == nil {
+		return
+	}
+	archive, kept := s.keepCopy(data, legacyLimit)
+	if !kept {
+		return
+	}
+	reason := archive + ".motivo.txt"
+	if err := s.files.Save(reason, []byte(cause.Error()+"\n"), nil, saveOptions); err != nil &&
+		!errors.Is(err, module.ErrFileConflict) {
+		log.Printf("vantare: no se pudo anotar el motivo: %v", err)
+	}
+	s.status = stateRecovered
 }
 
 func (s *state) readCurrent() error {
@@ -430,9 +471,9 @@ func (s *state) discard(revision string) (view, error) {
 // replaceDocument adopta otro documento conservando la sesión.
 func (s *state) replaceDocument(current *state) {
 	s.calc.invalidate(false)
-	current.calc, current.ticket = s.calc, s.ticket
+	current.calc, current.ticket, current.draft = s.calc, s.ticket, s.draft
 	current.opened = true
-	current.generation = s.generation
+	current.generation, current.person = s.generation, s.person
 	*s = *current
 }
 
@@ -479,7 +520,7 @@ func (s *state) conflict() error {
 }
 
 func (s *state) write(doc *core.Document) error {
-	return s.files.Save(s.path, doc.Bytes(), s.observed, saveOptions)
+	return s.saveFile(s.path, doc.Bytes(), s.observed)
 }
 
 func (s *state) setDraft(doc *core.Document) (view, error) {

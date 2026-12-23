@@ -1,6 +1,7 @@
 package supervisor
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -204,5 +205,19 @@ func makeJunction(t *testing.T, link, target string) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: noWindow}
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("mklink: %v %s", err, out)
+	}
+}
+
+// Ni los servicios ni el derecho del Engineer que no arrancan dejan sin núcleo.
+func TestSetupGoesOnWithoutItsSecondaryParts(t *testing.T) {
+	t.Setenv("VANTARE_NATIVE_DATA_ROOT", t.TempDir())
+	broken := errors.New("no disponible")
+	wiring := Wiring{
+		StartHost:       func(HostOptions) (Worker, error) { return nil, broken },
+		EngineerAllowed: func(string, string) (func() bool, error) { return nil, broken },
+	}
+	services, workers, allowed, err := wiring.setup(setupConfig(t, "--instancia", "qa", "--engineer", "c.json"))
+	if err != nil || len(services) != 3 || len(workers) != 0 || allowed != nil {
+		t.Fatal(services, workers, err)
 	}
 }

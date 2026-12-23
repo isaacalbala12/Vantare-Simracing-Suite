@@ -362,13 +362,13 @@ func TestNothingSurvivesASession(t *testing.T) {
 		services := []Service{
 			service("núcleo", "eof", CorePolicy(0), "0"),
 			service("overlays", "exit", ConsumerPolicy(0), "0"),
-			service("muerto", "sleep", ObserverPolicy()),
+			service("muerto", "sleep", Policy{Producer: true, CloseOrder: 1}),
 		}
 		resident, err := StartResident(settings, nil, false, "vantare-test-unused", settings)
 		if err != nil {
 			t.Fatal(err)
 		}
-		// The sleeping observer is killed at the deadline: that is a failure.
+		// The sleeping producer is killed at the deadline: that is a failure.
 		if code, err := supervise(services, []Worker{resident}, 0, 0, 0, 200*time.Millisecond, nil, nil); code != 1 || err == nil {
 			t.Fatal(code, err)
 		}

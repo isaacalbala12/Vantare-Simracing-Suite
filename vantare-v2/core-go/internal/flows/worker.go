@@ -67,7 +67,13 @@ func spawnStorage(executable, database, mode string) (*storageProcess, error) {
 }
 
 func (p *storageProcess) pipe(progress *atomic.Uint64) storagePipe {
-	return storagePipe{input: p.input, output: bufio.NewReader(p.output), progress: progress}
+	kill := func() {
+		log.Print("grabación: storage no contesta; se le releva")
+		if err := p.cmd.Process.Kill(); err != nil && p.running() {
+			log.Printf("cerrar storage: %v", err)
+		}
+	}
+	return storagePipe{input: p.input, output: bufio.NewReader(p.output), progress: progress, kill: kill}
 }
 
 func (p *storageProcess) running() bool {
@@ -154,6 +160,7 @@ func (w *SeriesWorker) startReplacement(pipe *storagePipe, database, mode string
 		w.database.Store(&database)
 	}
 	*pipe = next.pipe(pipe.progress)
+	pipe.readyLimit = resumeSilence
 	return nil
 }
 
@@ -260,6 +267,9 @@ func (w *SeriesWorker) deliver(pipe storagePipe, queue *ChunkQueue, losses *Seri
 	}
 	w.resultErr = err
 	sessions.warnLoss()
+	if lost := losses.count(); lost > 0 {
+		log.Printf("grabación: %d bloques perdidos", lost)
+	}
 }
 
 // retryCreation: el nombre elegido ya existía (salida 3). Solo antes del primer

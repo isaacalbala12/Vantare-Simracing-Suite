@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"vantare/core/internal/hubhost/module"
+	"vantare/core/internal/ipc/files"
 	engine "vantare/core/internal/launcher"
 )
 
@@ -104,7 +105,7 @@ func canonicalExecutable(path string) (string, error) {
 		return "", module.ErrDenied
 	}
 	canonical = strings.TrimPrefix(canonical, `\\?\`)
-	if info, err := os.Stat(canonical); err != nil || !info.Mode().IsRegular() ||
+	if info, err := os.Stat(canonical); err != nil || !files.Ordinary(canonical, info) ||
 		!unambiguous(canonical) || !engine.IsLocalPath(canonical) || !isExe(canonical) {
 		return "", module.ErrDenied
 	}

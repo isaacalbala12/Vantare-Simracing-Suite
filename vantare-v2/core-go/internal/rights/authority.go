@@ -19,6 +19,9 @@ import (
 const (
 	gameGrace = time.Hour
 	clockSkew = license.ClockSkewSeconds * time.Second
+	// wallNoise es el desfase entre la hora de Windows y la efectiva que aún es
+	// ruido entre relojes y no se refleja en las fechas publicadas.
+	wallNoise = time.Second
 )
 
 var lastInstant = time.Date(9999, time.December, 31, 23, 59, 59, 999_999_999, time.UTC)
@@ -113,9 +116,12 @@ type Authority struct {
 	confirmedGame    bool
 	invalidated      bool
 	recoveryRequired bool
-	anchor           time.Time
-	anchorTick       time.Duration
-	anchored         bool
+	// El tiempo efectivo es anchor más el reloj monótono. La hora de Windows solo
+	// pone el ancla al arrancar y la del servidor, al renovar en línea.
+	anchor     time.Time
+	anchorTick time.Duration
+	anchored   bool
+	wall       time.Time // la última hora de Windows vista, para publicar fechas
 }
 
 func Restore(store *license.Store, atMillis int64) (*Authority, error) {
@@ -180,12 +186,18 @@ func checkJSON(data []byte) error {
 	return nil
 }
 
-func (a *Authority) wallRolledBack(wall time.Time) bool {
-	last := a.clock.LastWall
-	if last == nil {
-		last = a.clock.LastSeen
+func (a *Authority) savedWall() *time.Time {
+	if a.clock.LastWall != nil {
+		return a.clock.LastWall
 	}
-	return last != nil && wall.Before(*last)
+	return a.clock.LastSeen
+}
+
+// wallRolledBack solo juzga el arranque: con el tiempo ya anclado manda el reloj
+// monótono y la hora de Windows no puede quitar ni dar un segundo.
+func (a *Authority) wallRolledBack(wall time.Time) bool {
+	last := a.savedWall()
+	return !a.anchored && last != nil && wall.Before(last.Add(-clockSkew))
 }
 
 func (a *Authority) NeedsOnlineRecovery(wall time.Time) bool {
@@ -194,7 +206,8 @@ func (a *Authority) NeedsOnlineRecovery(wall time.Time) bool {
 
 func (a *Authority) RecoveryState(wall time.Time) (ipc.AccessState, bool) {
 	if mark := a.clock.InvalidatedAfter; mark != nil && !a.CredentialCurrent() {
-		boundary := a.localDeadline(*mark)
+		// La frontera es contra la hora de Windows, no contra lo que ya ha corrido.
+		boundary := mark.Add(-time.Duration(a.clock.ForwardMillis) * time.Millisecond)
 		if wall.Before(boundary) {
 			until := uint64(math.MaxUint64)
 			if boundary.UnixMilli() >= 0 {
@@ -214,16 +227,26 @@ func (a *Authority) observe(wall time.Time, tick time.Duration) (time.Time, erro
 	if a.wallRolledBack(wall) || tick < 0 || a.anchored && tick < a.anchorTick {
 		return time.Time{}, services.ErrClock
 	}
-	now := wall.Add(time.Duration(a.clock.ForwardMillis) * time.Millisecond)
+	forward := time.Duration(a.clock.ForwardMillis) * time.Millisecond
+	var now time.Time
 	if a.anchored {
-		now = later(now, a.anchor.Add(tick-a.anchorTick))
+		now = a.anchor.Add(tick - a.anchorTick)
 	} else {
-		a.anchor, a.anchorTick, a.anchored = now, tick, true
+		now = wall.Add(forward)
 	}
 	if a.clock.LastSeen != nil {
 		now = later(now, *a.clock.LastSeen)
 	}
-	a.clock.LastWall, a.clock.LastSeen = &wall, &now
+	if !a.anchored {
+		a.anchor, a.anchorTick, a.anchored = now, tick, true
+	}
+	// Lo guardado avanza con el tiempo efectivo, no con los saltos de Windows, y
+	// nunca baja: tolerar un retroceso no permite encadenarlos.
+	mark := now.Add(-forward)
+	if a.clock.LastWall != nil {
+		mark = later(mark, *a.clock.LastWall)
+	}
+	a.clock.LastWall, a.clock.LastSeen, a.wall = &mark, &now, wall
 	return now, nil
 }
 
@@ -274,24 +297,33 @@ func (a *Authority) Install(v *Verified, wall time.Time, tick time.Duration) err
 	return nil
 }
 
-// InstallOnline only accepts a freshly completed authenticated renewal.
+// InstallOnline only accepts a freshly completed authenticated renewal. Una
+// credencial firmada después de la última pone el reloj en la hora del servidor,
+// esté lo guardado donde esté; la sesión de pista y su gracia no se tocan.
 func (a *Authority) InstallOnline(v *Verified, wall time.Time, tick time.Duration) error {
 	wall = wall.Round(0)
 	skew := v.issuedAt.Sub(wall)
 	if skew < -clockSkew || skew > clockSkew || a.older(v) || tick < 0 {
 		return services.ErrClock
 	}
-	if a.blocked(v) {
+	newer := a.clock.LatestIssued == nil || v.issuedAt.After(*a.clock.LatestIssued)
+	// Una frontera de cierre de sesión más allá de la hora del servidor se puso
+	// con un reloj adelantado: vuelve a la última credencial que se revocó.
+	bogus := newer && a.clock.InvalidatedAfter != nil && a.clock.InvalidatedAfter.After(v.issuedAt.Add(clockSkew))
+	if a.blocked(v) && !bogus {
 		return services.ErrDenied
 	}
-	if !a.NeedsOnlineRecovery(wall) {
+	if !newer && !a.NeedsOnlineRecovery(wall) {
 		return a.Install(v, wall, tick)
 	}
-	effective := later(wall, v.issuedAt)
-	a.clock.LastSeen, a.clock.LastWall = &effective, &wall
-	a.clock.ForwardMillis = effective.Sub(wall).Milliseconds()
-	a.anchor, a.anchorTick, a.anchored = effective, tick, true
-	a.LeaveGame()
+	if bogus {
+		a.clock.InvalidatedAfter = a.clock.LatestIssued
+	}
+	issued := v.issuedAt
+	mark := wall
+	a.clock.LastSeen, a.clock.LastWall = &issued, &mark
+	a.clock.ForwardMillis = max(0, issued.Sub(wall)).Milliseconds()
+	a.anchor, a.anchorTick, a.anchored, a.wall = issued, tick, true, wall
 	a.recoveryRequired = false
 	return a.Install(v, wall, tick)
 }
@@ -301,7 +333,9 @@ func (a *Authority) EnterGameIdentified(session uint64, identity *SessionIdentit
 	if err != nil {
 		return err
 	}
-	enteredAt = enteredAt.Add(time.Duration(a.clock.ForwardMillis) * time.Millisecond)
+	// La entrada llega en hora de Windows: se pasa al tiempo efectivo por su
+	// antigüedad, para que atrasar el reloj no la coloque antes de una caducidad.
+	enteredAt = now.Add(enteredAt.Sub(wall.Round(0)))
 	if enteredAt.After(now) {
 		return services.ErrClock
 	}
@@ -360,8 +394,16 @@ func (a *Authority) LeaveGame() {
 
 func (a *Authority) CredentialCurrent() bool { return !a.invalidated && a.verified != nil }
 
+// localDeadline pasa una fecha a la hora que marca Windows ahora: quien la lee
+// la compara con su reloj, y un salto no puede hacerle cortar antes.
 func (a *Authority) localDeadline(deadline time.Time) time.Time {
-	return deadline.Add(-time.Duration(a.clock.ForwardMillis) * time.Millisecond)
+	offset := time.Duration(a.clock.ForwardMillis) * time.Millisecond
+	if a.anchored && a.clock.LastSeen != nil {
+		if now := a.clock.LastSeen.Sub(a.wall); (now - offset).Abs() > wallNoise {
+			offset = now
+		}
+	}
+	return later(deadline.Add(-offset), time.Unix(0, 0))
 }
 
 func (a *Authority) graceDeadline(grant Grant) (time.Time, bool) {
@@ -420,8 +462,12 @@ func (a *Authority) Invalidate(wall time.Time, tick time.Duration) {
 	wall = wall.Round(0)
 	a.invalidated, a.verified = true, nil
 	a.LeaveGame()
-	_, _ = a.observe(wall, tick)
-	for _, mark := range []*time.Time{a.clock.LastSeen, a.clock.LastWall, a.clock.InvalidatedAfter} {
+	// La frontera sale de lo visto antes de esta orden, no de lo que avance ella.
+	seen := a.clock.LastSeen
+	if now, err := a.observe(wall, tick); err == nil {
+		wall = now // la hora efectiva, no la que diga Windows en este momento
+	}
+	for _, mark := range []*time.Time{seen, a.clock.LastWall, a.clock.InvalidatedAfter} {
 		if mark != nil {
 			wall = later(wall, *mark)
 		}

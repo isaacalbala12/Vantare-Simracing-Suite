@@ -2,6 +2,9 @@ package strategy
 
 import (
 	"encoding/json"
+	"errors"
+	"sync/atomic"
+	"time"
 
 	"vantare/core/internal/hubhost/module"
 )
@@ -9,11 +12,22 @@ import (
 const pickedKind = "pickedStrategyFile"
 
 // Module atiende strategy.*.
-type Module struct{ state *state }
+type Module struct {
+	state  *state
+	drafts *drafts
+	// job es la operación sobre un archivo elegido que se está esperando.
+	job      *fileJob
+	running  atomic.Int32
+	deadline time.Duration
+	grace    time.Duration
+}
 
 // New crea el módulo sobre la carpeta de datos del Hub.
 func New(files module.Files, dataDir string) *Module {
-	return &Module{newState(files, dataDir)}
+	s := newState(files, dataDir)
+	writer := &drafts{root: dataDir}
+	s.draft.writer = writer
+	return &Module{state: s, drafts: writer, deadline: fileDeadline, grace: fileGrace}
 }
 
 // Methods implementa [module.Module].
@@ -43,9 +57,14 @@ func closing(h module.Host) bool {
 func (m *Module) serve(h module.Host) bool {
 	status := h.Status()
 	a := status.Access
-	ok := m.state.observe(status.AccountGeneration, a.Verified && !a.Blocked && a.Strategy && !closing(h))
-	m.state.poll()
-	return ok
+	ok := m.state.observe(status.AccountGeneration, status.Person, a.Verified && !a.Blocked && a.Strategy)
+	// Con una operación aparte, el cálculo espera: su documento se perdería al
+	// adoptar la copia.
+	if m.job == nil {
+		m.state.poll()
+	}
+	// Con un cierre pendiente no se atiende, pero tampoco se suelta nada.
+	return ok && !closing(h)
 }
 
 // call es una petición ya leída.
@@ -154,7 +173,8 @@ func (m *Module) Request(h module.Host, id uint32, method string, params json.Ra
 	if !m.serve(h) {
 		return nil, module.ErrDenied
 	}
-	return run(m.state)
+	defer m.state.keep()
+	return m.dispatch(id, method, run)
 }
 
 // Message atiende la respuesta del proceso principal a un diálogo.
@@ -163,6 +183,7 @@ func (m *Module) Message(h module.Host, _ string, message json.RawMessage) error
 	if err := module.Decode(message, &selection, "kind"); err != nil {
 		return err
 	}
+	defer m.state.keep()
 	method := "strategy.pickFile"
 	var payload any
 	var err error
@@ -170,14 +191,42 @@ func (m *Module) Message(h module.Host, _ string, message json.RawMessage) error
 	case !m.serve(h):
 		// Quien no se puede servir tampoco puede tener un ticket.
 		s.ticket, err = nil, module.ErrDenied
-	case s.ticket != nil && s.ticket.id == selection.ID && s.ticket.export != nil:
-		method = "strategy.exportFile"
-		var value exportFile
-		if value, err = s.pickedExport(&selection, h.Now()); err == nil {
-			payload = fileReply{value}
-		}
-	default:
+	case s.ticket == nil || s.ticket.id != selection.ID:
 		payload, err = answer(s.pickedFile(&selection, h.Now()))
+	case m.job != nil:
+		if s.ticket.export != nil {
+			method = "strategy.exportFile"
+		}
+		s.ticket, err = nil, module.ErrBusy
+	default:
+		now := h.Now()
+		work := func(s *state) (any, error) { return answer(s.pickedFile(&selection, now)) }
+		if s.ticket.export != nil {
+			method = "strategy.exportFile"
+			work = func(s *state) (any, error) {
+				value, err := s.pickedExport(&selection, now)
+				if err != nil {
+					return nil, err
+				}
+				return fileReply{value}, nil
+			}
+		}
+		if selection.Path == nil {
+			payload, err = work(s)
+		} else {
+			// El ticket se gasta aquí: llegue o no la copia, no vale dos veces.
+			started := func(held *ticket) func(*state) (any, error) {
+				return func(s *state) (any, error) {
+					s.ticket = held
+					return work(s)
+				}
+			}(s.ticket)
+			s.ticket = nil
+			payload, err = m.aside(selection.ID, method, started, nil)
+		}
+		if errors.Is(err, module.ErrLater) {
+			return nil
+		}
 	}
 	return h.Reply(selection.ID, method, payload, err)
 }
@@ -185,18 +234,19 @@ func (m *Module) Message(h module.Host, _ string, message json.RawMessage) error
 // Tick implementa [module.Ticker].
 func (m *Module) Tick(h module.Host) error {
 	m.serve(h)
-	return nil
+	err := m.settle(h)
+	m.recover(h.Now())
+	m.state.keep()
+	return err
 }
 
-// Closing suelta el borrador y cancela el cálculo.
-func (m *Module) Closing(module.Host) error {
-	m.state.retire()
-	return nil
-}
-
-// Close espera a que acabe el cálculo cancelado.
+// Close deja el borrador en disco, lo suelta y espera a que acabe el cálculo
+// cancelado.
 func (m *Module) Close() error {
+	m.state.keep()
+	m.state.retire()
 	m.state.calc.close()
+	m.drafts.close()
 	return nil
 }
 
@@ -204,5 +254,4 @@ var (
 	_ module.Module    = (*Module)(nil)
 	_ module.Messenger = (*Module)(nil)
 	_ module.Ticker    = (*Module)(nil)
-	_ module.Closer    = (*Module)(nil)
 )

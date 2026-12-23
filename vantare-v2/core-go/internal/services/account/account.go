@@ -174,6 +174,8 @@ type Account struct {
 	email       *login
 	// El límite local de intentos sobrevive a «Volver» mientras viva el proceso.
 	emailBlock uint64
+	// store es donde se guarda un token rotado en cuanto llega.
+	store services.Store
 }
 
 // Format impide que un volcado accidental enseñe campos privados con secretos.
@@ -190,6 +192,8 @@ type Exchange struct {
 	generation uint64
 	grant      grant
 	previous   *Identity
+	// rotated guarda el refresh nuevo antes de que nada más pueda fallar.
+	rotated func(services.Secret)
 }
 
 func (Exchange) Format(f fmt.State, _ rune) { io.WriteString(f, "Exchange([redacted])") }
@@ -273,6 +277,18 @@ func (e *Exchange) Run(h *services.Http, now uint64) (*Completion, error) {
 		tokens.Access == "" || len(tokens.Access) > tokenLimit {
 		return nil, services.ErrProtocol
 	}
+	refresh := g.refresh
+	switch {
+	case tokens.Refresh != nil && *tokens.Refresh != "" && len(*tokens.Refresh) <= tokenLimit:
+		refresh = *tokens.Refresh
+	case tokens.Refresh != nil || !refreshing:
+		return nil, services.ErrProtocol
+	}
+	// El servidor ya no admite el anterior: el nuevo se guarda antes de pedir
+	// el perfil. Solo él; el access se adopta con la identidad comprobada.
+	if e.rotated != nil && refresh != g.refresh {
+		e.rotated(refresh)
+	}
 	// En un refresh, un rechazo del perfil no invalida la sesión.
 	profileFailure := func(err error) error {
 		if refreshing && (errors.Is(err, services.ErrAuthentication) || errors.Is(err, services.ErrDenied)) {
@@ -290,13 +306,6 @@ func (e *Exchange) Run(h *services.Http, now uint64) (*Completion, error) {
 	identity := Identity{e.oauth.Issuer, *info.Sub}
 	if e.previous != nil && *e.previous != identity {
 		return nil, profileFailure(services.ErrAuthentication)
-	}
-	refresh := g.refresh
-	switch {
-	case tokens.Refresh != nil && *tokens.Refresh != "" && len(*tokens.Refresh) <= tokenLimit:
-		refresh = *tokens.Refresh
-	case tokens.Refresh != nil || !refreshing:
-		return nil, services.ErrProtocol
 	}
 	profile := info.profile(h)
 	expires := now + tokens.ExpiresIn
@@ -347,7 +356,7 @@ func RestoreAt(oauth OAuth, store services.Store, atMillis uint64) (*Account, er
 	if err != nil {
 		return nil, err
 	}
-	a := &Account{oauth: oauth, generation: generation}
+	a := &Account{oauth: oauth, generation: generation, store: store}
 	if found && doc.State != savedSignedOut {
 		if *doc.Version == 1 && doc.Session.Identity.Issuer == oauth.Issuer && doc.Session.ClientID == oauth.ClientID {
 			a.session = doc.Session
@@ -624,11 +633,25 @@ func (a *Account) Refresh() (*Exchange, error) {
 	if a.needsSignIn || a.session == nil {
 		return nil, services.ErrAuthentication
 	}
-	previous := a.session.Identity
+	previous, generation := a.session.Identity, a.generation
 	return &Exchange{
-		oauth: a.oauth, generation: a.generation,
+		oauth: a.oauth, generation: generation,
 		grant: grant{refresh: a.session.Refresh}, previous: &previous,
+		rotated: func(refresh services.Secret) { a.keep(generation, refresh) },
 	}, nil
+}
+
+// keep guarda el refresh rotado. Un canje anterior a un logout o a otro intento
+// no toca nada; si no se puede escribir, queda en memoria y lo reintenta el
+// siguiente canje.
+func (a *Account) keep(generation uint64, refresh services.Secret) {
+	if generation != a.generation || a.session == nil {
+		return
+	}
+	a.session.Refresh = refresh
+	if a.store.Save("account", document(savedSignedIn, *a.session)) != nil {
+		fmt.Fprintln(os.Stderr, "account-refresh: rotated-token-not-saved")
+	}
 }
 
 // Complete guarda el canje; uno anterior a un logout o a otro intento se rechaza.

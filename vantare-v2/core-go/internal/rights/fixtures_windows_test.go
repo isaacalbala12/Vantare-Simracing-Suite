@@ -207,7 +207,14 @@ func hold(t *testing.T, path string, share uint32) func() {
 	t.Helper()
 	name, err := windows.UTF16PtrFromString(path)
 	must(t, err)
-	handle, err := windows.CreateFile(name, windows.GENERIC_READ, share, nil, windows.OPEN_EXISTING, windows.FILE_ATTRIBUTE_NORMAL, 0)
+	// El núcleo (o el antivirus) puede tenerlo abierto un instante: se espera.
+	var handle windows.Handle
+	for end := time.Now().Add(2 * time.Second); ; time.Sleep(time.Millisecond) {
+		handle, err = windows.CreateFile(name, windows.GENERIC_READ, share, nil, windows.OPEN_EXISTING, windows.FILE_ATTRIBUTE_NORMAL, 0)
+		if err == nil || time.Now().After(end) {
+			break
+		}
+	}
 	must(t, err)
 	return func() { must(t, windows.CloseHandle(handle)) }
 }

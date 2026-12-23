@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -80,6 +81,20 @@ func exclusive(path string) (func() error, error) {
 	return func() error { return windows.CloseHandle(handle) }, nil
 }
 
+// busyRetry repite con espera corta (unos 130 ms en total) lo que otro programa
+// impide un momento: un antivirus o una copia con el archivo abierto.
+func busyRetry(op func() error) error {
+	for wait := time.Millisecond; ; wait *= 2 {
+		err := op()
+		busy := errors.Is(err, windows.ERROR_ACCESS_DENIED) || errors.Is(err, windows.ERROR_SHARING_VIOLATION) ||
+			errors.Is(err, windows.ERROR_LOCK_VIOLATION)
+		if !busy || wait > 64*time.Millisecond {
+			return err
+		}
+		time.Sleep(wait)
+	}
+}
+
 // openShared opens for reading like Rust's File::open. os.Open asks for backup
 // semantics, which lets a privileged process read past another owner's share
 // mode and would turn an I/O failure into readable data.
@@ -89,7 +104,11 @@ func openShared(path string) (*os.File, error) {
 		return nil, err
 	}
 	const share = windows.FILE_SHARE_READ | windows.FILE_SHARE_WRITE | windows.FILE_SHARE_DELETE
-	handle, err := windows.CreateFile(name, windows.GENERIC_READ, share, nil, windows.OPEN_EXISTING, windows.FILE_ATTRIBUTE_NORMAL, 0)
+	var handle windows.Handle
+	err = busyRetry(func() (err error) {
+		handle, err = windows.CreateFile(name, windows.GENERIC_READ, share, nil, windows.OPEN_EXISTING, windows.FILE_ATTRIBUTE_NORMAL, 0)
+		return err
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -102,13 +121,13 @@ func removeFile(path string) error {
 	if err != nil {
 		return err
 	}
-	return windows.DeleteFile(name)
+	return busyRetry(func() error { return windows.DeleteFile(name) })
 }
 
 func move(from, to string, flags uint32) error {
 	source, e1 := privateName(from)
 	target, e2 := privateName(to)
-	if e1 != nil || e2 != nil || windows.MoveFileEx(source, target, flags) != nil {
+	if e1 != nil || e2 != nil || busyRetry(func() error { return windows.MoveFileEx(source, target, flags) }) != nil {
 		return services.ErrStorage
 	}
 	return nil

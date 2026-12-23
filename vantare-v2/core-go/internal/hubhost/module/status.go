@@ -28,6 +28,9 @@ type CoreStatus struct {
 	Services          LinkState  `json:"services"`
 	Access            AccessView `json:"access"`
 	Live              bool       `json:"live"`
+	// Person es la huella estable de la cuenta (ipc.AccountObservation.Person).
+	// No sale hacia la interfaz.
+	Person string `json:"-"`
 }
 
 // Account es la generación de la cuenta, "" sin ella.

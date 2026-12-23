@@ -14,6 +14,7 @@ import (
 
 	"vantare/core/internal/hubhost/module"
 	"vantare/core/internal/hubhost/strict"
+	"vantare/core/internal/ipc/files"
 	"vantare/core/internal/services"
 )
 
@@ -73,7 +74,7 @@ func (*Module) Topics() []string { return nil }
 
 func allowed(h module.Host) bool {
 	s := h.Status()
-	return s.Access.Verified && !s.Access.Blocked && s.Access.Analysis && s.Rights == module.Connected && !h.Closing()
+	return s.Access.Verified && !s.Access.Blocked && s.Access.Analysis && s.Rights == module.Connected
 }
 
 // bounded cambia por un error lo que no cabe en un mensaje; nunca se recorta.
@@ -118,6 +119,10 @@ func (m *Module) Request(h module.Host, id uint32, method string, params json.Ra
 		if err := m.poll(h, now, false, false); err != nil {
 			return nil, err
 		}
+		return nil, module.ErrDenied
+	}
+	// Con un cierre pendiente no se empieza nada; lo abierto sigue ahí.
+	if h.Closing() {
 		return nil, module.ErrDenied
 	}
 	next := &job{id: id, method: method, kind: strings.TrimPrefix(method, "analysis."), token: compare.Session, a: compare.A, b: compare.B}
@@ -217,7 +222,7 @@ func (m *Module) catalog() ([]Row, error) {
 		if err != nil {
 			return nil, failure(Unreadable)
 		}
-		if !info.Mode().IsRegular() || reparse(info) {
+		if !files.Ordinary(path, info) {
 			return nil, failure(Changed)
 		}
 		// La época del nombre sobrevive a las copias de cada actualización.
@@ -362,7 +367,7 @@ func (m *Module) poll(h module.Host, now time.Time, allowed, closing bool) error
 		failed = failure(Cancelled)
 	}
 	if failed != nil {
-		if !allowed || closing {
+		if !allowed {
 			m.clear()
 		} else {
 			m.cancel()

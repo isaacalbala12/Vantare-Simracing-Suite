@@ -66,13 +66,6 @@ func armedForNoon(t *testing.T) (*Module, *host, *fakeLauncher) {
 	return m, h, f
 }
 
-func TestClosingDisarms(t *testing.T) {
-	m, h, _ := armedForNoon(t)
-	if err := m.Closing(h); err != nil || m.launch.active() || m.launch.change.Reason != "hubClosed" {
-		t.Fatal(err, m.launch.change)
-	}
-}
-
 // El permiso se vuelve a mirar al lanzar, no solo al armar.
 func TestThePolicyIsCheckedAgainWhenFiring(t *testing.T) {
 	m, h, f := armedForNoon(t)

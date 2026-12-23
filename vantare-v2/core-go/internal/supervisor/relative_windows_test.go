@@ -52,7 +52,8 @@ func TestNothingTheRelativeDoesReachesTheSession(t *testing.T) {
 	for _, m := range modes {
 		for _, ending := range []string{"normal", "núcleo caído", "actualización"} {
 			t.Run(m.mode+"/"+ending, func(t *testing.T) {
-				i := newInstalled(t)
+				i := newInstalled(t) // antes de Parallel: numera los escenarios
+				t.Parallel()
 				if m.mode != "missing" {
 					copySelf(t, filepath.Join(filepath.Dir(i.image), relativeExe))
 				}
@@ -77,7 +78,7 @@ func TestNothingTheRelativeDoesReachesTheSession(t *testing.T) {
 				}
 				i.hubExits("10")
 				if code := i.exitCode(p); code != 0 {
-					t.Fatal("código", code, i.lines(i.log), i.lines(i.status))
+					t.Fatal("código", code, i.lines(i.log))
 				}
 				if i.said(i.status, "applied") != (ending == "actualización") {
 					t.Fatal("actualización", i.lines(i.log))
@@ -185,7 +186,7 @@ func TestTheRelativeOptionOnlyAddsItsProcess(t *testing.T) {
 			names = append(names, "Hub")
 		}
 		for i, s := range today {
-			if len(today) != len(names) || s.Name != names[i] || s.Policy.Optional {
+			if len(today) != len(names) || s.Name != names[i] || s.Policy.SessionBudget {
 				t.Fatal(text(today))
 			}
 		}

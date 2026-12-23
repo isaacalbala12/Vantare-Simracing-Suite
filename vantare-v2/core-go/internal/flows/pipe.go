@@ -7,12 +7,23 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"sync"
 	"sync/atomic"
+	"time"
 
 	"vantare/core/internal/jsonx"
 )
 
 const maxResponseBytes = MaxChunkBytes*16 + 128
+
+// Lo que storage puede callar antes de darlo por colgado y relevarlo. Cubre de
+// sobra un COMMIT en disco ocupado y cabe en lo que aguanta la cola de bloques,
+// así que un cuelgue suelto no pierde nada. Un reemplazo tiene más al arrancar:
+// antes de «ready» reabre la base que dejó el anterior.
+var (
+	storageSilence = 15 * time.Second
+	resumeSilence  = 30 * time.Second
+)
 
 var (
 	// ErrBrokenPipe: la tubería con storage se rompió o se cerró. Solo esto
@@ -40,12 +51,64 @@ type storagePipe struct {
 	output   *bufio.Reader
 	progress *atomic.Uint64
 	command  []byte
+	// kill mata a storage: es lo único que suelta una lectura o escritura
+	// colgada en una tubería anónima. Nil: sin plazo.
+	kill       func()
+	readyLimit time.Duration
+}
+
+// silenceSlice es el tramo con el que se cuenta el silencio.
+const silenceSlice = time.Second
+
+// silence cuenta el silencio de storage a tramos: un salto del reloj (PC
+// suspendido o parado) vale por un solo tramo y no vence el plazo de golpe.
+type silence struct {
+	limit, waited time.Duration
+	last          time.Time
+}
+
+// advance devuelve lo que falta hasta el siguiente vistazo; cero si venció.
+func (s *silence) advance(now time.Time) time.Duration {
+	s.waited += min(now.Sub(s.last), silenceSlice)
+	s.last = now
+	return max(0, min(silenceSlice, s.limit-s.waited))
+}
+
+// await pone plazo a una operación; se llama a lo devuelto al terminarla.
+func (p *storagePipe) await(limit time.Duration) (done func()) {
+	if p.kill == nil {
+		return func() {}
+	}
+	var mu sync.Mutex
+	var timer *time.Timer
+	quiet, kill, over := silence{limit: limit, last: time.Now()}, p.kill, false
+	mu.Lock()
+	defer mu.Unlock()
+	timer = time.AfterFunc(min(silenceSlice, limit), func() {
+		mu.Lock()
+		defer mu.Unlock()
+		if over {
+			return
+		}
+		if next := quiet.advance(time.Now()); next > 0 {
+			timer.Reset(next)
+		} else {
+			kill()
+		}
+	})
+	return func() {
+		mu.Lock()
+		defer mu.Unlock()
+		over = true
+		timer.Stop()
+	}
 }
 
 func (p *storagePipe) write(command []byte) error {
 	if len(command) > MaxChunkBytes+127 {
 		return invalidData("petición fuera de límites")
 	}
+	defer p.await(storageSilence)()
 	if _, err := p.input.Write(append(command, '\n')); err != nil {
 		return broken("storage no admite órdenes: "+err.Error(), err)
 	}
@@ -67,7 +130,10 @@ func (p *storagePipe) exchange(command []any) (any, error) {
 	return p.response()
 }
 
-func (p *storagePipe) response() (any, error) {
+func (p *storagePipe) response() (any, error) { return p.read(storageSilence) }
+
+func (p *storagePipe) read(limit time.Duration) (any, error) {
+	defer p.await(limit)()
 	line, err := p.output.ReadSlice('\n')
 	if errors.Is(err, bufio.ErrBufferFull) {
 		line = bytes.Clone(line)
@@ -99,7 +165,11 @@ func (p *storagePipe) response() (any, error) {
 
 // state lee ["<kind>",watermark,finished,attempted].
 func (p *storagePipe) state(kind string) (SeriesStorageState, error) {
-	v, err := p.response()
+	limit := storageSilence
+	if kind == "ready" && p.readyLimit != 0 {
+		limit = p.readyLimit
+	}
+	v, err := p.read(limit)
 	if err != nil {
 		return SeriesStorageState{}, err
 	}

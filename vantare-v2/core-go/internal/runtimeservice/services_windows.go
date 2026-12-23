@@ -23,6 +23,9 @@ const (
 	signInWindow   = 10 * time.Minute
 	purchaseWindow = 10 * time.Minute
 	hubTimeout     = 5 * time.Minute
+	// Lo que entrar en pista espera a una renovación en vuelo: el servidor puede
+	// haber rotado ya el token y cortarla lo perdería.
+	renewalGrace = 30 * time.Second
 )
 
 // ServicesPipeName es la tubería del Hub para la de fotos.
@@ -94,8 +97,9 @@ type ServicesHost struct {
 	admission   sync.Mutex // protege signingUntil
 	signedUntil time.Time
 
-	cancelMu sync.Mutex // protege inflight
-	inflight Helper
+	cancelMu      sync.Mutex // protege inflight y renewingSince
+	inflight      Helper
+	renewingSince time.Time
 
 	workers sync.WaitGroup
 	done    chan struct{}
@@ -521,6 +525,10 @@ func (h *ServicesHost) serveCommand(cmd ipc.ServicesCommand) ipc.ServicesReply {
 
 func (h *ServicesHost) dispatch(cmd ipc.ServicesCommand) ipc.ServicesReply {
 	if client := h.state.client; client != nil {
+		if renews(cmd) {
+			h.setRenewing(h.options.now())
+			defer h.setRenewing(time.Time{})
+		}
 		reply, err := client.Request(cmd)
 		if err == nil {
 			return reply
@@ -532,6 +540,22 @@ func (h *ServicesHost) dispatch(cmd ipc.ServicesCommand) ipc.ServicesReply {
 	}
 	h.drop()
 	return failure("servicios desconectados; operación sin reintento automático")
+}
+
+// renews: órdenes que pueden rotar el token o emitir la credencial.
+func renews(cmd ipc.ServicesCommand) bool {
+	switch cmd.Command {
+	case ipc.ServicesCommandAccountEmail, ipc.ServicesCommandAccountPoll, ipc.ServicesCommandAccountRenew,
+		ipc.ServicesCommandLicenseRenew, ipc.ServicesCommandLicenseRenewAutomatic, ipc.ServicesCommandDeviceReset:
+		return true
+	}
+	return false
+}
+
+func (h *ServicesHost) setRenewing(since time.Time) {
+	h.cancelMu.Lock()
+	defer h.cancelMu.Unlock()
+	h.renewingSince = since
 }
 
 func background(helper Helper, live bool) {
@@ -601,6 +625,11 @@ func (h *ServicesHost) finishForGame() bool {
 		// Una admisión de acceso no puede correr contra esta cancelación; las
 		// demás operaciones remotas paran al entrar en juego.
 		h.cancelMu.Lock()
+		if !h.renewingSince.IsZero() && h.options.now().Sub(h.renewingSince) < renewalGrace {
+			h.cancelMu.Unlock()
+			h.admission.Unlock()
+			return false // el siguiente tic lo vuelve a intentar
+		}
 		if h.inflight != nil {
 			h.inflight.Cancel()
 		}

@@ -22,6 +22,7 @@ import (
 
 	"vantare/core/internal/hubhost/localtime"
 	"vantare/core/internal/hubhost/module"
+	"vantare/core/internal/ipc/files"
 	"vantare/core/internal/jsonx"
 	core "vantare/core/internal/strategy"
 )
@@ -632,7 +633,7 @@ func writeAtomic(path string, data []byte) error {
 
 // publishFile vuelve a mirar el destino justo antes de renombrar.
 func publishFile(temporary, target string) error {
-	if info, err := os.Lstat(target); !direct(target) || err == nil && !info.Mode().IsRegular() {
+	if info, err := os.Lstat(target); !direct(target) || err == nil && !files.Ordinary(target, info) {
 		return errNotPlainFile
 	}
 	return os.Rename(temporary, target)
@@ -647,7 +648,7 @@ func writeThrough(path string, data []byte, put func(*os.File, []byte) error, pu
 	replacing := ""
 	switch info, err := os.Lstat(path); {
 	case errors.Is(err, fs.ErrNotExist):
-	case err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o200 == 0:
+	case err != nil || !files.Ordinary(path, info) || info.Mode().Perm()&0o200 == 0:
 		return errFileUnavailable
 	default:
 		replacing = path

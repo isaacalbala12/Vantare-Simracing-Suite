@@ -61,6 +61,7 @@ type SeriesLosses struct {
 	changes uint64
 
 	capture, writerGone, unknown uint64
+	lost                         uint64 // bloques descartados
 	// Cola llena con storage escribiendo, todavía sin una respuesta posterior
 	// que pruebe que seguía vivo (podía estar colgado y a punto de caer).
 	unanswered uint64
@@ -91,6 +92,7 @@ func (l *SeriesLosses) seen() uint64 {
 func (l *SeriesLosses) dropped(index, seen uint64, disconnected bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	l.lost++
 	first := &l.writerGone
 	switch {
 	case disconnected:
@@ -102,6 +104,12 @@ func (l *SeriesLosses) dropped(index, seen uint64, disconnected bool) {
 		first = &l.unanswered
 	}
 	earliest(first, index)
+}
+
+func (l *SeriesLosses) count() uint64 {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.lost
 }
 
 // down: el pump ha visto caer a storage. Lo descartado sin respuesta posterior

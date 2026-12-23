@@ -20,6 +20,7 @@ import (
 
 	"vantare/core/internal/hubhost/module"
 	"vantare/core/internal/hubhost/strict"
+	"vantare/core/internal/ipc/files"
 )
 
 const (
@@ -82,11 +83,6 @@ type fileStamp struct {
 	created, modified int64
 }
 
-func reparse(info fs.FileInfo) bool {
-	data, ok := info.Sys().(*syscall.Win32FileAttributeData)
-	return ok && data.FileAttributes&syscall.FILE_ATTRIBUTE_REPARSE_POINT != 0
-}
-
 func createdNs(info fs.FileInfo) int64 {
 	if data, ok := info.Sys().(*syscall.Win32FileAttributeData); ok {
 		return data.CreationTime.Nanoseconds()
@@ -102,7 +98,7 @@ func regularDirectory(root string) error {
 		if err != nil {
 			return ioError(err)
 		}
-		if !info.IsDir() || reparse(info) {
+		if !info.IsDir() {
 			return invalid("Directorio no regular")
 		}
 	}
@@ -117,7 +113,7 @@ func stampOf(path string) (fileStamp, error) {
 	if err != nil {
 		return fileStamp{}, ioError(err)
 	}
-	if !info.Mode().IsRegular() || reparse(info) {
+	if !files.Ordinary(path, info) {
 		return fileStamp{}, invalid("Archivo no regular")
 	}
 	return fileStamp{info.Size(), createdNs(info), info.ModTime().UnixNano()}, nil
@@ -142,7 +138,7 @@ func Recordings(root string) ([]string, error) {
 			return nil, fail(IO, err.Error())
 		}
 		name := entry.Name()
-		if info.Mode().IsRegular() && !reparse(info) && len(name) > len(".duckdb") && strings.EqualFold(filepath.Ext(name), ".duckdb") {
+		if files.Ordinary(filepath.Join(root, name), info) && len(name) > len(".duckdb") && strings.EqualFold(filepath.Ext(name), ".duckdb") {
 			paths = append(paths, filepath.Join(root, name))
 			if len(paths) > maxRecordings {
 				return nil, fail(Limit, "Más de 256 grabaciones")

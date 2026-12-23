@@ -293,7 +293,9 @@ func authority(t testing.TB, photo string, answer func(ControlRequest) string) {
 	go func() {
 		defer close(done)
 		for {
-			if err := server.Accept(); err != nil || stop.IsSet() {
+			// Falla si el cliente se fue antes de aceptarlo: se sigue sirviendo.
+			accepted := server.Accept()
+			if stop.IsSet() {
 				server.Close()
 				return
 			}
@@ -303,7 +305,7 @@ func authority(t testing.TB, photo string, answer func(ControlRequest) string) {
 				server.Close()
 				return
 			}
-			if request, err := ReadRequest(server); err == nil {
+			if request, err := ReadRequest(server); accepted == nil && err == nil {
 				if body := answer(request); body != "" {
 					if writeFramed(server, []byte(body)) == nil {
 						_, _ = io.Copy(io.Discard, server) // el cliente cierra primero
@@ -409,8 +411,13 @@ func TestAccountReadHasATotalDeadlineAndChecksThePeer(t *testing.T) {
 		t.Fatal(err)
 	}
 	link.Image = ownImage(t)
-	began := time.Now()
-	_, err = ReadAccountSession(link, stop, 200*time.Millisecond)
+	// Una sola lectura no reintenta: se espera a que el host abra otra instancia.
+	var began time.Time
+	eventually(t, "la tubería siguió ocupada", func() bool {
+		began = time.Now()
+		_, err = ReadAccountSession(link, stop, 200*time.Millisecond)
+		return !errors.Is(err, windows.ERROR_PIPE_BUSY)
+	})
 	if !errors.Is(err, os.ErrDeadlineExceeded) || time.Since(began) > time.Second {
 		t.Fatal(err, time.Since(began))
 	}

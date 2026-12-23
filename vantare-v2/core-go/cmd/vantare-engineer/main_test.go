@@ -92,7 +92,9 @@ func rightsHost(t *testing.T, photo string, engineerGrant *atomic.Bool) {
 	go func() {
 		defer close(done)
 		for revision := uint64(1); ; revision++ {
-			if err := server.Accept(); err != nil {
+			// Falla si el cliente se fue antes de aceptarlo: se sigue sirviendo.
+			accepted := server.Accept()
+			if stop.IsSet() {
 				server.Close()
 				return
 			}
@@ -102,7 +104,7 @@ func rightsHost(t *testing.T, photo string, engineerGrant *atomic.Bool) {
 				server.Close()
 				return
 			}
-			if _, err := ipc.ReadRequest(server); err == nil {
+			if _, err := ipc.ReadRequest(server); accepted == nil && err == nil {
 				policy := ipc.Policy{Version: ipc.ControlVersion, Epoch: 1, Revision: revision, CheckedAtMs: ipc.NowMS(),
 					State: ipc.AccessState{Kind: ipc.AccessStateActive}, Catalog: ipc.CatalogAccessPro,
 					Engineer: engineerGrant.Load()}

@@ -313,6 +313,19 @@ fn capturas() {
             }
         }
     }
+    let eficiencia = Ajustes::de(&Settings::eficiencia(), Preferences::default());
+    let configurada = Ajustes::de(
+        &Settings {
+            columns: Some(vantare_template("expanded")),
+            footer_slots: vec!["position".into(), "lastLap".into()],
+            ..Settings::eficiencia()
+        },
+        Preferences::default(),
+    );
+    casos.push(("eficiencia", &eficiencia, 1.0, modelo(&fotos[0], &eficiencia)));
+    casos.push(("eficiencia-boxes", &eficiencia, 1.0, modelo(&fotos[2], &eficiencia)));
+    casos.push(("eficiencia-espera", &eficiencia, 1.0, modelo(&fotos[4], &eficiencia)));
+    casos.push(("eficiencia-columnas", &configurada, 1.3, modelo(&fotos[0], &configurada)));
     for (nombre, ajustes, zoom, m) in casos {
         let mut ajustes = ajustes.clone();
         ajustes.zoom = zoom;
@@ -395,5 +408,46 @@ fn demo_de_carrera_coherente() {
     }
     for esperado in ["gana", "pierde", "boxes", "amarilla", "doblado"] {
         assert!(vistos.contains(esperado), "falta {esperado}: {vistos:?}");
+    }
+}
+
+/// Eficiencia: filas del `Board` (nombre en mayúsculas, gap, mejor vuelta),
+/// receta válida y sus textos, con columnas fijas y configuradas.
+#[cfg(windows)]
+#[test]
+fn eficiencia_maqueta_el_mismo_tablero() {
+    let fija = Ajustes::de(&Settings::eficiencia(), Preferences::default());
+    let configurada = Ajustes::de(
+        &Settings {
+            columns: Some(vantare_domain::widget_settings::relative::vantare_template(
+                "expanded",
+            )),
+            footer_slots: vec!["position".into()],
+            ..Settings::eficiencia()
+        },
+        Preferences::default(),
+    );
+    for ajustes in [fija, configurada] {
+        let foto = &demo()[0];
+        let board = tablero(foto, &ajustes);
+        let m = modelo(foto, &ajustes);
+        let filas = m["filas"].as_array().expect("filas");
+        assert_eq!(filas.len(), board.slots.len());
+        for (fila, hueco) in filas.iter().zip(&board.slots) {
+            if let Some(row) = hueco {
+                assert_eq!(fila["id"], row.id.0.to_string());
+                assert_eq!(fila["gap"], row.gap.as_ref());
+                assert_eq!(fila["mejor"], row.best_lap.as_ref());
+            }
+        }
+        let modelos: Vec<Value> = demo()
+            .iter()
+            .map(|f| modelo(f, &ajustes))
+            .chain([super::modelo::modelo_de_texto("Sin acceso", &ajustes)])
+            .collect();
+        let textos = pintado(&ajustes, 1.0, &modelos);
+        for esperado in ["LOTTERER", "Sin acceso"] {
+            assert!(dice(&textos, esperado), "falta {esperado}");
+        }
     }
 }

@@ -3,6 +3,7 @@
 pub mod demo;
 pub mod diseno;
 pub mod disposicion;
+pub mod eficiencia;
 pub mod fuente;
 pub mod modelo;
 pub mod opciones;

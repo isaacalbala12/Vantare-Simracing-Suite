@@ -4,8 +4,9 @@
 //! se multiplican por el zoom: otro tamaño se vuelve a pintar, no se estira.
 
 use serde_json::{Map, Value, json};
-use vantare_domain::widget_settings::look::{Accent, Tone};
+use vantare_domain::widget_settings::look::{Accent, Look, Tone};
 
+use super::eficiencia;
 use super::modelo::{Ajustes, Columna};
 
 const ESTILOS: &str = include_str!("../../../ui/styles/vantare.json");
@@ -102,11 +103,17 @@ fn columnas(t: &Tokens, a: &Ajustes) -> (Vec<(Columna, f32, f32)>, f32) {
 
 /// Ancho natural del panel en puntos.
 pub fn ancho(a: &Ajustes) -> f32 {
+    if a.aspecto == Look::Eficiencia {
+        return eficiencia::ANCHO;
+    }
     columnas(&Tokens(estilos()), a).1
 }
 
 /// Alto máximo (con franja y pie), como `Plan::height`.
 pub fn alto(a: &Ajustes) -> f32 {
+    if a.aspecto == Look::Eficiencia {
+        return eficiencia::alto(a);
+    }
     let t = Tokens(estilos());
     let v = variante(a);
     let g = |n: &str| t.n(&format!("geometry.{n}"));
@@ -230,32 +237,32 @@ impl Obra<'_> {
     }
 }
 
-fn caja(id: &str, estilo: Value) -> Value {
+pub(super) fn caja(id: &str, estilo: Value) -> Value {
     json!({ "tipo": "caja", "id": id, "estilo": estilo })
 }
 
-fn texto(id: &str, contenido: &str, estilo: Value) -> Value {
+pub(super) fn texto(id: &str, contenido: &str, estilo: Value) -> Value {
     json!({ "tipo": "texto", "id": id, "texto": contenido, "estilo": estilo })
 }
 
-fn con(mut base: Value, mas: Value) -> Value {
+pub(super) fn con(mut base: Value, mas: Value) -> Value {
     if let (Some(base), Value::Object(mas)) = (base.as_object_mut(), mas) {
         base.extend(mas);
     }
     base
 }
 
-fn visible(mut nodo: Value, cuando: &str) -> Value {
+pub(super) fn visible(mut nodo: Value, cuando: &str) -> Value {
     nodo["visible"] = json!(cuando);
     nodo
 }
 
-fn lineal(angulo: f32, desde: &str, hasta: &str) -> Value {
+pub(super) fn lineal(angulo: f32, desde: &str, hasta: &str) -> Value {
     json!({ "lineal": { "angulo": angulo, "paradas": [[desde, 0], [hasta, 1]] } })
 }
 
 /// Mapa `nombre → valor` para un enlace `$color.x.{campo}`.
-fn mapa(pares: &[(&str, String)]) -> Value {
+pub(super) fn mapa(pares: &[(&str, String)]) -> Value {
     Value::Object(
         pares
             .iter()
@@ -266,6 +273,9 @@ fn mapa(pares: &[(&str, String)]) -> Value {
 
 /// Diseño del Relative para estos ajustes a `zoom` veces su tamaño natural.
 pub fn diseno(a: &Ajustes, zoom: f32) -> Diseno {
+    if a.aspecto == Look::Eficiencia {
+        return eficiencia::diseno(a, zoom);
+    }
     let o = Obra {
         t: Tokens(estilos()),
         a,
@@ -346,7 +356,7 @@ pub fn diseno(a: &Ajustes, zoom: f32) -> Diseno {
 /// El motor solo admite tokens en la receta: cada medida, color, tipografía y
 /// sombra literal pasa al sistema con un nombre y se sustituye por él.
 #[derive(Default)]
-struct Tokenizador {
+pub(super) struct Tokenizador {
     nombres: std::collections::HashMap<(&'static str, String), String>,
 }
 
@@ -413,7 +423,7 @@ impl Tokenizador {
         }
     }
 
-    fn recorrer(&mut self, v: &mut Value, sistema: &mut Value) {
+    pub(super) fn recorrer(&mut self, v: &mut Value, sistema: &mut Value) {
         match v {
             Value::Object(o) => {
                 for (clave, hijo) in o {

@@ -45,7 +45,7 @@ mod programa {
     use vantare_compositor::datos::demo::{self, Demo};
     use vantare_compositor::datos::diseno;
     use vantare_compositor::datos::disposicion::{self, Monitor, Sitio};
-    use vantare_compositor::datos::fuente::{self, Canal};
+    use vantare_compositor::datos::fuente::Canal;
     use vantare_compositor::datos::modelo::{Ajustes, Memoria, modelo_de_texto};
     use vantare_compositor::datos::opciones::Opciones;
     use vantare_compositor::datos::recursos;

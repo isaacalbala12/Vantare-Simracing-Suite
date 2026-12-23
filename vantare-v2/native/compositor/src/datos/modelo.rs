@@ -15,7 +15,7 @@ use vantare_domain::widget_settings::columns::MAX_CHARS_LIMIT;
 use vantare_domain::widget_settings::relative::{Settings, vantare_template};
 use vantare_domain::{CarId, Snapshot, SourceState};
 
-use super::diseno;
+use super::{diseno, eficiencia};
 
 /// Umbral de `cerca`: menos de un segundo del jugador en valor absoluto.
 const CERCA_S: f64 = 1.0;
@@ -70,6 +70,10 @@ pub struct Ajustes {
     pub ancho_piloto: String,
     /// Tamaño elegido respecto al natural; lo fija quien coloca la ventana.
     pub zoom: f32,
+    /// Columnas de Eficiencia: (métrica, ancho, alineación); `None`, las fijas.
+    pub columnas_eficiencia: Option<Vec<(String, String, Option<String>)>>,
+    /// Celdas de pie elegidas (solo Eficiencia).
+    pub pie: Vec<String>,
     nombre_modo: String,
     nombre_max: usize,
 }
@@ -115,6 +119,22 @@ impl Ajustes {
             coche: activa("vehicle"),
             tira: activa("trackStrip"),
             zoom: 1.0,
+            columnas_eficiencia: ajustes.columns.as_ref().map(|columnas| {
+                columnas
+                    .iter()
+                    .filter(|c| {
+                        c.enabled
+                            && [
+                                "position", "class", "carNumber", "driverName", "gap", "bestLap",
+                                "lastLap",
+                            ]
+                            .contains(&c.metric_id.as_str())
+                    })
+                    .take(7)
+                    .map(|c| (c.metric_id.clone(), c.width_preset.clone(), c.style.align.clone()))
+                    .collect()
+            }),
+            pie: ajustes.footer_slots.clone(),
             ancho_piloto: piloto.map_or_else(String::new, |c| c.width_preset.clone()),
             nombre_modo: piloto.map_or_else(String::new, |c| c.format.mode.clone()),
             nombre_max: piloto
@@ -132,6 +152,16 @@ impl Ajustes {
         self.columnas.contains(&columna)
     }
 
+    /// El piloto en mayúsculas; con columnas propias, en el formato elegido.
+    pub(super) fn nombre_eficiencia(&self, nombre: &str) -> String {
+        if self.columnas_eficiencia.is_some() {
+            vantare_domain::standings::driver_name(nombre, &self.nombre_modo, self.nombre_max)
+                .to_uppercase()
+        } else {
+            nombre.to_uppercase()
+        }
+    }
+
     fn es(&self) -> bool {
         self.prefs.language == Language::Es
     }
@@ -139,12 +169,15 @@ impl Ajustes {
 
 /// La tabla común; la misma llamada que hace el widget actual.
 pub fn tablero(foto: &Snapshot, ajustes: &Ajustes) -> Board {
-    relative::project_configured(foto, ajustes.prefs, ajustes.contenido, &[])
+    relative::project_configured(foto, ajustes.prefs, ajustes.contenido, &ajustes.pie)
 }
 
 /// Modelo para una foto. `filas` lleva un elemento por hueco (también vacíos);
 /// sin jugador o sin fuente no hay filas y el pie dice que se espera.
 pub fn modelo(foto: &Snapshot, ajustes: &Ajustes) -> Value {
+    if ajustes.aspecto == Look::Eficiencia {
+        return eficiencia::modelo(foto, ajustes);
+    }
     let board = tablero(foto, ajustes);
     let es = ajustes.es();
     let esperando = !board.player_present
@@ -228,6 +261,9 @@ pub fn modelo(foto: &Snapshot, ajustes: &Ajustes) -> Value {
 
 /// Modelo sin tabla con un texto en el pie (aviso de acceso, sin datos aún).
 pub fn modelo_de_texto(texto: &str, ajustes: &Ajustes) -> Value {
+    if ajustes.aspecto == Look::Eficiencia {
+        return eficiencia::modelo_de_texto(texto, ajustes);
+    }
     let mut m = modelo(&Snapshot::default(), ajustes);
     m["pie_sesion"] = Value::String(texto.to_owned());
     m

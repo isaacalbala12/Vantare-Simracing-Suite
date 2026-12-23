@@ -110,6 +110,10 @@ func (s *Service) force(grace time.Duration) (bool, error) {
 		return done, err
 	}
 	if err := s.cmd.Process.Kill(); err != nil {
+		// Windows lo niega si el proceso ya está terminando: falta poco para que salga.
+		if errors.Is(err, windows.ERROR_ACCESS_DENIED) {
+			_, _ = windows.WaitForSingleObject(s.handle, 2_000)
+		}
 		if done, code, waitErr := s.poll(); done && waitErr == nil {
 			reportClose(s.Name, code)
 			return true, nil

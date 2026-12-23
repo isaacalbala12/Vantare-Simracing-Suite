@@ -298,6 +298,22 @@ func TestForceTellsAnExitFromAKill(t *testing.T) {
 	}
 }
 
+// Windows niega matar a un proceso que ya está terminando: es un cierre, no un fallo.
+func TestForceWaitsForAChildAlreadyDying(t *testing.T) {
+	for i := range 20 {
+		s := service("fixture", "sleep", ConsumerPolicy(0))
+		if err := s.spawn(); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.cmd.Process.Kill(); err != nil {
+			t.Fatal(err)
+		}
+		if done, err := s.force(time.Second); !done || err != nil || s.cmd != nil {
+			t.Fatal(i, done, err)
+		}
+	}
+}
+
 func TestOnlyTheHubInheritsTheBootToken(t *testing.T) {
 	const token = "0123456789abcdef0123456789abcdef"
 	t.Setenv("VANTARE_BOOT_TOKEN", token)

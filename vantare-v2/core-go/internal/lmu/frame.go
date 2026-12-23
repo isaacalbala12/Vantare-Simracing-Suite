@@ -19,6 +19,9 @@ const (
 	scoringStride   = 584
 	telemetryBase   = 128468
 	telemetryStride = 1888
+	// mGamePhase de la clasificación; 6 es amarilla general o coche de seguridad.
+	gamePhaseOffset  = 1740
+	fullCourseYellow = 6
 )
 
 type kind uint8

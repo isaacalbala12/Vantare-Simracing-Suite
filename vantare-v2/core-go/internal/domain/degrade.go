@@ -16,6 +16,7 @@ func Degrade(s *State) {
 		}
 	}
 	se := &s.Session
+	se.FullCourseYellow = false
 	stale(&se.Kind)
 	stale(&se.State)
 	stale(&se.ElapsedS)

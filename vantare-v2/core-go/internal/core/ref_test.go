@@ -356,7 +356,7 @@ type rFuel struct {
 }
 
 func (f *rFuel) inval() { f.open, f.last = nil, nil }
-func (f *rFuel) observe(c *domain.Car, lq, cq domain.Quality[float64], eps float64) {
+func (f *rFuel) observe(c *domain.Car, lq, cq domain.Quality[float64], eps float64, neutral bool) {
 	lap, lv, pit := cur(c.Laps), cur(lq), cur(c.InPits)
 	if lap == nil || lv == nil || pit == nil {
 		f.inval()
@@ -369,14 +369,14 @@ func (f *rFuel) observe(c *domain.Car, lq, cq domain.Quality[float64], eps float
 	}
 	if f.open == nil {
 		if n, ok := next1(f.last); ok && n == *lap {
-			f.open = &rOpen{*lap, *lv, *lv, *pit}
+			f.open = &rOpen{*lap, *lv, *lv, *pit || neutral}
 		}
 		f.last = lap
 		return
 	}
 	f.last = lap
 	o := *f.open
-	if *lv > o.last+eps || *pit {
+	if *lv > o.last+eps || *pit || neutral {
 		o.invalid = true
 	}
 	switch int64(*lap) - int64(o.lap) {
@@ -384,13 +384,13 @@ func (f *rFuel) observe(c *domain.Car, lq, cq domain.Quality[float64], eps float
 		o.last = *lv
 		f.open = &o
 	case 1:
-		if used := o.open - *lv; !o.invalid && fin(used) && used > 0 {
+		if used := o.open - *lv; !o.invalid && fin(used) && used > 0 && (f.per() == nil || used >= float64(0.7**f.per())) {
 			if len(f.samples) == 10 {
 				f.samples = slices.Clone(f.samples[1:])
 			}
 			f.samples = append(f.samples, domain.FuelLap{Lap: o.lap, Liters: used, Ok: true})
 		}
-		f.open = &rOpen{*lap, *lv, *lv, *pit}
+		f.open = &rOpen{*lap, *lv, *lv, *pit || neutral}
 	default:
 		f.open = nil
 	}
@@ -406,8 +406,8 @@ func (f *rFuel) per() oF {
 	}
 	return filt(sm(sum/float64(n)), fin)
 }
-func (f *rFuel) derive(p *domain.Player, c *domain.Car) {
-	f.observe(c, p.Fuel.LevelL, p.Fuel.CapacityL, 0.05)
+func (f *rFuel) derive(p *domain.Player, c *domain.Car, neutral bool) {
+	f.observe(c, p.Fuel.LevelL, p.Fuel.CapacityL, 0.05, neutral)
 	p.Fuel.History = [10]domain.FuelLap{}
 	copy(p.Fuel.History[:], f.samples)
 	if a := f.per(); cur(p.Fuel.PerLapL) == nil && a != nil {
@@ -423,8 +423,8 @@ func (f *rFuel) derive(p *domain.Player, c *domain.Car) {
 		}
 	}
 }
-func (f *rFuel) energy(p *domain.Player, c *domain.Car) {
-	f.observe(c, p.Fuel.Energy, rel(1.0), 0.000001)
+func (f *rFuel) energy(p *domain.Player, c *domain.Car, neutral bool) {
+	f.observe(c, p.Fuel.Energy, rel(1.0), 0.000001, neutral)
 	if a := f.per(); cur(p.Fuel.Energy) != nil && cur(p.Fuel.EnergyPerLap) == nil && a != nil {
 		p.Fuel.EnergyPerLap = est(*a)
 	}
@@ -600,8 +600,8 @@ type rStint struct {
 	}
 	pits *bool
 	lap  *struct {
-		l uint32
-		v float64
+		l    uint32
+		v, m float64
 	}
 	last, stop oF
 }
@@ -627,25 +627,26 @@ func (t *rStint) derive(p *domain.Player, c *domain.Car, s *domain.Session) {
 		}
 	}
 	func() {
-		if laps == nil || lv == nil {
+		d := f(c.LapDistanceM)
+		if laps == nil || lv == nil || d == nil || L == nil || !(*L > 0) {
 			t.lap = nil
 			return
 		}
 		re := t.last != nil && *lv > *t.last+0.05
 		if !(t.lap != nil && t.lap.l == *laps && !re) {
+			from := *d
+			if from > float64(0.98**L) {
+				from -= *L
+			}
 			t.lap = &struct {
-				l uint32
-				v float64
-			}{*laps, *lv}
+				l    uint32
+				v, m float64
+			}{*laps, *lv, from}
 		}
 		if cur(p.Fuel.LapProjectionL) != nil {
 			return
 		}
-		d := f(c.LapDistanceM)
-		if d == nil || L == nil || !(*L > 0) {
-			return
-		}
-		fr, used := *d / *L, t.lap.v-*lv
+		fr, used := (*d-t.lap.m) / *L, t.lap.v-*lv
 		if fr >= 0.1 && fr <= 1 && used > 0 {
 			p.Fuel.LapProjectionL = est(used / fr)
 		}
@@ -769,8 +770,12 @@ func (c *rCore) trackers(src domain.Source, s *domain.State) {
 		return
 	}
 	car := &s.Cars[i]
-	c.fuel.derive(s.Player, car)
-	c.en.energy(s.Player, car)
+	neutral := s.Session.FullCourseYellow || slices.ContainsFunc(s.Flags.Value, func(x domain.Flag) bool {
+		return s.Flags.Level != domain.QualityUnavailable && s.Flags.Level != domain.QualityStale &&
+			x.Kind.Tag == domain.FlagKindYellow && x.Scope.Tag == domain.FlagScopeSession
+	})
+	c.fuel.derive(s.Player, car, neutral)
+	c.en.energy(s.Player, car, neutral)
 	c.delta.derive(s.Player, car, s.Session.TrackLengthM)
 	rRefs(s.Player, car, s.Cars)
 	c.stint.derive(s.Player, car, &s.Session)
@@ -1116,6 +1121,10 @@ func one(t *testing.T, seed int64, h *[9]int) {
 		if chance(0.3) {
 			s.Flags = rel(make([]domain.Flag, r.Intn(3)))
 		}
+		if chance(0.01) {
+			s.Flags = rel([]domain.Flag{{Kind: domain.FlagKind{Tag: domain.FlagKindYellow}}})
+		}
+		s.Session.FullCourseYellow = chance(0.01)
 		perm := r.Perm(n)
 		for _, i := range perm {
 			if chance(noise / 3) {

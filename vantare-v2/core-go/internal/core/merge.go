@@ -82,8 +82,9 @@ func (t *trackers) derive(source domain.Source, state *domain.State) {
 		t.invalidate()
 		return
 	}
-	t.fuel.derive(player, car)
-	t.energy.deriveEnergy(player, car)
+	neutral := neutralized(state)
+	t.fuel.derive(player, car, neutral)
+	t.energy.deriveEnergy(player, car, neutral)
 	t.delta.derive(player, car, state.Session.TrackLengthM)
 	deltaReferences(player, car, state.Cars)
 	t.stint.derive(player, car, &state.Session)

@@ -78,6 +78,9 @@ type Session struct {
 	TrackLengthM  Quality[float64]      `json:"track_length_m" signal:"track_length"`
 	Timing        SessionTiming         `flat:"true"`
 	Weather       Weather               `flat:"true"`
+	// FullCourseYellow es la neutralización que declara la fuente (amarilla
+	// general o coche de seguridad). No viaja por IPC: la usan los consumos.
+	FullCourseYellow bool `json:"-"`
 }
 
 type Weather struct {

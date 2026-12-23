@@ -491,3 +491,22 @@ func TestAPanickingSubscriberOnlyLosesItself(t *testing.T) {
 	dto := SnapshotToDTO(s, All())
 	expectBody(t, greet(t, name, nil), Message{Snapshot: &dto})
 }
+
+// El que publica recupera la foto al volver Publish y la reutiliza: lo que
+// llega es lo que había al publicar.
+func TestPublishCopiesThePhoto(t *testing.T) {
+	name := pipeName("copy")
+	publisher := newPublisher(t, name, anyPeer)
+	s := photo(1, 1)
+	dto := SnapshotToDTO(s, All())
+	want := Message{Snapshot: &dto}
+	body := wireBody(t, want)
+	publish(t, publisher, s)
+	s.Sequence, s.State.Session.ID, s.State.Session.TrackName.Value = 9, 9, "otra"
+	for i := range s.State.Cars {
+		s.State.Cars[i].ID += 100
+	}
+	if got := nextBody(t, greet(t, name, nil)); !bytes.Equal(got, body) {
+		t.Fatalf("cambió con la foto del que publica: %.200s", got)
+	}
+}

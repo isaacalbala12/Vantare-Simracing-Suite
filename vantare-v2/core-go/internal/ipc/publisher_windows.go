@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"vantare/core/internal/core"
 	"vantare/core/internal/domain"
 	"vantare/core/internal/ipc/pipe"
 )
@@ -28,10 +29,11 @@ const heartbeat = time.Second
 // DefaultPipeName es la tubería de fotos del núcleo de este usuario.
 func DefaultPipeName() (string, error) { return pipe.DefaultPipeName() }
 
-// published: una foto y el aviso de grabación vigente al publicarla viajan
-// juntos, así ningún suscriptor mezcla el aviso de una foto con otra.
+// published: la revisión de la foto y el aviso de grabación vigente al
+// publicarla viajan juntos, así ningún suscriptor mezcla el aviso de una foto
+// con otra.
 type published struct {
-	snapshot  *domain.Snapshot
+	revision  Revision
 	recording *RecordingEvent
 }
 
@@ -41,6 +43,10 @@ type Publisher struct {
 	finished  chan struct{}
 	closeOnce sync.Once
 	mu        sync.Mutex // protege closed, last y recording
+	// photo es la copia propia de la última foto: se escribe en Publish y cada
+	// suscriptor la codifica con el cerrojo de lectura, nunca mientras envía.
+	photoMu   sync.RWMutex
+	photo     core.Photo
 	closed    bool
 	last      *Revision
 	recording *RecordingEvent
@@ -108,8 +114,9 @@ func (p *Publisher) SetRecordingEvent(event *RecordingEvent) {
 	}
 }
 
-// Publish deja la foto más reciente, que desde aquí no se modifica. No espera a
-// nadie: los suscriptores lentos se saltan las intermedias. ErrNotNewer si
+// Publish copia la foto: al volver, snapshot es otra vez de quien llama. No
+// espera a ninguna E/S (como mucho a una codificación en curso): los
+// suscriptores lentos se saltan las intermedias. ErrNotNewer si
 // (epoch, sequence) no supera a la última publicada.
 func (p *Publisher) Publish(snapshot *domain.Snapshot) error {
 	if snapshot == nil {
@@ -127,7 +134,10 @@ func (p *Publisher) Publish(snapshot *domain.Snapshot) error {
 		return ErrNotNewer
 	}
 	*p.last = revision
-	p.latest.put(published{snapshot, p.recording})
+	p.photoMu.Lock()
+	defer p.photoMu.Unlock()
+	p.photo.CopyFrom(snapshot)
+	p.latest.put(published{revision, p.recording})
 	return nil
 }
 
@@ -225,8 +235,8 @@ func (p *Publisher) serve(client *pipe.Pipe, idx int) error {
 		}
 		previous, generation, _ := p.latest.get()
 		seen = generation
-		if previous.snapshot != nil {
-			sent = pointer(RevisionOf(previous.snapshot))
+		if generation > 0 {
+			sent = &previous.revision
 		}
 	}
 	// Registrar antes de responder.
@@ -256,10 +266,11 @@ func (p *Publisher) serve(client *pipe.Pipe, idx int) error {
 	timer := time.NewTimer(heartbeat)
 	defer timer.Stop()
 	for {
-		latest, generation, closed := p.latest.wait(seen, ready, heartbeat, timer)
+		_, generation, closed := p.latest.wait(seen, ready, heartbeat, timer)
 		if closed {
 			return nil
 		}
+		out := 0 // bytes de frame por enviar
 		if generation == seen {
 			if err = WriteBuffered(client, ping, &frame); err != nil {
 				return err
@@ -267,29 +278,38 @@ func (p *Publisher) serve(client *pipe.Pipe, idx int) error {
 			lastMessage = time.Now()
 			continue
 		}
+		p.photoMu.RLock()
+		latest, generation, _ := p.latest.get()
 		seen = generation
-		revision := RevisionOf(latest.snapshot)
-		if known && !revision.IsNewer(&cursor) {
-			continue
-		}
-		cursor, known = revision, true
-		if hello.Demand == nil {
-			err = WriteSnapshot(client, latest.snapshot, &frame)
-		} else {
-			current.of(latest.snapshot)
+		snapshot := &p.photo.Snapshot
+		switch {
+		case known && !latest.revision.IsNewer(&cursor):
+		case hello.Demand == nil:
+			cursor, known = latest.revision, true
+			frame = snapshotFrame(frame[:0], snapshot)
+			out = len(frame)
+		default:
+			cursor, known = latest.revision, true
+			current.of(snapshot)
 			reset := !current.equal(&previous)
 			previous, current = current, previous
-			delivered := cadence.due(requested, time.Since(start), reset)
-			switch {
-			case !delivered.IsEmpty():
-				err = WriteDemandSnapshot(client, latest.snapshot, requested, delivered, latest.recording, &frame)
-			case time.Since(lastMessage) >= heartbeat:
-				err = WriteBuffered(client, ping, &frame)
-			default:
+			if delivered := cadence.due(requested, time.Since(start), reset); !delivered.IsEmpty() {
+				frame = demandFrame(frame[:0], snapshot, requested, delivered, latest.recording)
+				out = len(frame)
+			} else if time.Since(lastMessage) >= heartbeat {
+				p.photoMu.RUnlock()
+				if err = WriteBuffered(client, ping, &frame); err != nil {
+					return err
+				}
+				lastMessage = time.Now()
 				continue
 			}
 		}
-		if err != nil {
+		p.photoMu.RUnlock()
+		if out == 0 {
+			continue
+		}
+		if err = sendFrame(client, frame, &frame); err != nil {
 			return err
 		}
 		lastMessage = time.Now()

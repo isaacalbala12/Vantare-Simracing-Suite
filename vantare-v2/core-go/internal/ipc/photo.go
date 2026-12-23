@@ -16,21 +16,27 @@ import (
 
 // WriteSnapshot envía el mensaje «snapshot» con la foto completa.
 func WriteSnapshot(w io.Writer, s *domain.Snapshot, scratch *[]byte) error {
-	frame := append((*scratch)[:0], 0, 0, 0, 0)
-	frame = append(frame, `{"snapshot":`...)
-	frame = AppendSnapshot(frame, s, All())
-	return sendFrame(w, append(frame, '}'), scratch)
+	return sendFrame(w, snapshotFrame((*scratch)[:0], s), scratch)
+}
+
+// snapshotFrame codifica sobre dst, con el hueco de la longitud delante.
+func snapshotFrame(dst []byte, s *domain.Snapshot) []byte {
+	dst = AppendSnapshot(append(append(dst, 0, 0, 0, 0), `{"snapshot":`...), s, All())
+	return append(dst, '}')
 }
 
 // WriteDemandSnapshot envía «demand_snapshot» con solo lo entregado.
 func WriteDemandSnapshot(w io.Writer, s *domain.Snapshot, requested, delivered Demand, event *RecordingEvent, scratch *[]byte) error {
-	frame := append((*scratch)[:0], 0, 0, 0, 0)
-	frame = append(frame, `{"demand_snapshot":{"snapshot":`...)
+	return sendFrame(w, demandFrame((*scratch)[:0], s, requested, delivered, event), scratch)
+}
+
+func demandFrame(dst []byte, s *domain.Snapshot, requested, delivered Demand, event *RecordingEvent) []byte {
+	frame := append(append(dst, 0, 0, 0, 0), `{"demand_snapshot":{"snapshot":`...)
 	frame = AppendSnapshot(frame, s, delivered)
 	frame = requested.appendJSON(append(frame, `,"requested":`...))
 	frame = delivered.appendJSON(append(frame, `,"delivered":`...))
 	frame = appendRecordingEvent(frame, event)
-	return sendFrame(w, append(frame, '}', '}'), scratch)
+	return append(frame, '}', '}')
 }
 
 func appendRecordingEvent(dst []byte, e *RecordingEvent) []byte {

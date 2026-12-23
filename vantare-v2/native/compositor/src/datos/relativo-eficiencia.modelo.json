@@ -7,7 +7,7 @@
     "hay_estado": "bool", "estado": "texto", "mensaje": "texto",
     "filas": { "lista": {
       "id": "texto", "raya": "bool", "posicion": "texto", "dorsal": "texto", "piloto": "texto",
-      "con_vueltas": "bool", "vueltas": "texto", "gap": "texto", "mejor": "texto", "ultima": "texto",
+      "posicion_larga": "bool", "con_vueltas": "bool", "vueltas": "texto", "gap": "texto", "mejor": "texto", "ultima": "texto",
       "clase": { "enum": ["hyper", "lmp2", "lmp3", "gt3", "otra", "ninguna"] },
       "resalte": { "enum": ["ninguno", "jugador", "gana", "pierde"] },
       "jugador": "bool", "posicion_viejo": "bool", "gap_viejo": "bool", "mejor_viejo": "bool", "ultima_viejo": "bool"

@@ -97,7 +97,7 @@ fn fila_de(fila: Option<&Row>, indice: usize, raya: bool, a: &Ajustes) -> Value 
     let Some(fila) = fila else {
         return json!({
             "id": format!("hueco-{indice}"), "vacio": true, "raya": false,
-            "posicion": "", "dorsal": "", "piloto": "", "vueltas": "", "gap": "",
+            "posicion": "", "posicion_larga": false, "dorsal": "", "piloto": "", "vueltas": "", "gap": "",
             "mejor": "", "ultima": "", "clase": "ninguna", "resalte": "ninguno",
             "jugador": false, "con_vueltas": false, "lado": "", "boxes": false, "trafico": false,
             "posicion_viejo": false, "gap_viejo": false, "mejor_viejo": false, "ultima_viejo": false,
@@ -122,6 +122,7 @@ fn fila_de(fila: Option<&Row>, indice: usize, raya: bool, a: &Ajustes) -> Value 
         "vacio": false,
         "raya": raya,
         "posicion": fila.position.as_ref(),
+        "posicion_larga": fila.position.chars().count() > 2,
         "dorsal": fila.number,
         "piloto": a.nombre_eficiencia(&fila.driver),
         "con_vueltas": delta.is_some(),
@@ -401,6 +402,15 @@ pub fn diseno(a: &Ajustes, z: f32) -> Diseno {
         }
         if campo == "posicion" && fija {
             estados.push(json!({ "cuando": "fila.jugador", "estilo": { "color": "#ffffff" } }));
+        }
+        if campo == "posicion" {
+            // Tres cifras: más pequeña y, en el hueco fijo, hasta la marca.
+            let mut larga = json!({ "tipo": fuente(peso, 10.0, -0.02, filas_alto) });
+            if fija {
+                larga["izquierda"] = json!(px(x));
+                larga["ancho"] = json!(px(ancho / 2.0 + 9.0));
+            }
+            estados.push(json!({ "cuando": "fila.posicion_larga", "estilo": larga }));
         }
         celda["estados"] = json!(estados);
         celdas.push(celda);

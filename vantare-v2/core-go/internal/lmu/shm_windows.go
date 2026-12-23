@@ -21,29 +21,28 @@ type runningSource struct {
 	process, mapping windows.Handle
 	address          uintptr
 	view             []byte
-	build            string
+	build, product   string
 }
 
 func openRunning() (*runningSource, error) {
 	source, err := openSource()
-	switch {
-	case errors.Is(err, errSeveralProcesses):
-		return nil, adapter.RejectedError(err.Error())
-	case isRejected(err):
-		return nil, err
-	case err != nil:
-		return nil, adapter.ErrDisconnected
+	if err != nil {
+		return nil, openError(err)
 	}
-	if !supportsBuild(source.build) {
+	if !verifiedBuild(source.build, source.product) {
 		_ = source.Close()
 		return nil, adapter.RejectedError(fmt.Sprintf("build de LMU %s sin layout verificado", source.build))
 	}
 	return source, nil
 }
 
-func isRejected(err error) bool {
-	var rejection adapter.RejectedError
-	return errors.As(err, &rejection)
+// openError: varios LMU es un rechazo con diagnóstico; todo lo demás, que no
+// hay juego al que leer.
+func openError(err error) error {
+	if errors.Is(err, errSeveralProcesses) {
+		return adapter.RejectedError(err.Error())
+	}
+	return adapter.ErrDisconnected
 }
 
 func openSource() (*runningSource, error) {
@@ -84,12 +83,8 @@ func openSource() (*runningSource, error) {
 	if err = s.alive(); err != nil {
 		return nil, err
 	}
-	s.build = file
+	s.build, s.product = file, product
 	opened = true
-	if file != product {
-		_ = s.Close()
-		return nil, adapter.RejectedError(fmt.Sprintf("build de LMU %s sin layout verificado", file))
-	}
 	return s, nil
 }
 
@@ -155,6 +150,20 @@ func (s *runningSource) Close() error {
 	return firstError(view, mapping, process)
 }
 
+// isLMU compara solo letras ASCII: EqualFold plegaría además otras runas, y
+// una de esas no mide lo mismo.
+func isLMU(name string) bool {
+	const executable = "Le Mans Ultimate.exe"
+	return len(name) == len(executable) && strings.EqualFold(name, executable)
+}
+
+// verifiedBuild: build fijada, con versión de archivo y de producto idénticas.
+func verifiedBuild(file, product string) bool { return file == product && supportsBuild(file) }
+
+func formatVersion(ms, ls uint32) string {
+	return fmt.Sprintf("%d.%d.%d.%d", ms>>16, ms&65535, ls>>16, ls&65535)
+}
+
 func findLMU() (uint32, error) {
 	snapshot, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
 	if err != nil {
@@ -163,10 +172,9 @@ func findLMU() (uint32, error) {
 	defer windows.CloseHandle(snapshot)
 	entry := windows.ProcessEntry32{Size: uint32(unsafe.Sizeof(windows.ProcessEntry32{}))}
 	var pid uint32
-	const executable = "Le Mans Ultimate.exe"
 	for err = windows.Process32First(snapshot, &entry); err == nil; err = windows.Process32Next(snapshot, &entry) {
 		name := windows.UTF16ToString(entry.ExeFile[:])
-		if len(name) == len(executable) && strings.EqualFold(name, executable) {
+		if isLMU(name) {
 			if pid != 0 {
 				return 0, errSeveralProcesses
 			}
@@ -202,6 +210,5 @@ func readVersion(executable string) (string, string, error) {
 	if fixed == nil || uintptr(size) < unsafe.Sizeof(*fixed) || fixed.Signature != 0xfeef04bd {
 		return "", "", errors.New("firma de versión fija inválida")
 	}
-	format := func(ms, ls uint32) string { return fmt.Sprintf("%d.%d.%d.%d", ms>>16, ms&65535, ls>>16, ls&65535) }
-	return format(fixed.FileVersionMS, fixed.FileVersionLS), format(fixed.ProductVersionMS, fixed.ProductVersionLS), nil
+	return formatVersion(fixed.FileVersionMS, fixed.FileVersionLS), formatVersion(fixed.ProductVersionMS, fixed.ProductVersionLS), nil
 }

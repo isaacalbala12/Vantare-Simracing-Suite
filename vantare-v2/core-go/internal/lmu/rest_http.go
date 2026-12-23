@@ -15,7 +15,7 @@ type restClient struct {
 
 func newRESTClient(port uint16) *restClient {
 	return &restClient{base: fmt.Sprintf("http://127.0.0.1:%d", port), client: http.Client{
-		Transport:     &http.Transport{},
+		Transport:     &http.Transport{MaxResponseHeaderBytes: 64 << 10},
 		Timeout:       750 * time.Millisecond,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}}

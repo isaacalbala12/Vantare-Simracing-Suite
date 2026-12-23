@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
+	"syscall"
 	"testing"
 	"time"
 	"unsafe"
@@ -138,5 +140,100 @@ func TestLiveCadenceAndReconnect(t *testing.T) {
 	}
 	if o, ok, err := l.Poll(retry); !ok || err != nil || o.State.SourceState != domain.SourceStateStale || opens != 3 {
 		t.Fatalf("reconexión: %v, estado %v", err, o.State.SourceState)
+	}
+}
+
+func TestProcessNameAndVersionArePinnedExactly(t *testing.T) {
+	for name, want := range map[string]bool{
+		"Le Mans Ultimate.exe": true, "LE MANS ULTIMATE.EXE": true, "Xe Mans Ultimate.exe": false,
+		"Le Mans Ultimate.exe.bak": false, "Le Manſ Ultimate.exe": false,
+	} {
+		same(t, name, isLMU(name), want)
+	}
+	same(t, "formato", formatVersion(1<<16|4, 1<<16|3), "1.4.1.3")
+	for _, version := range []string{"1.3.0.0", "1.4.0.0", "1.4.1.3", "1.4.2.0"} {
+		same(t, version, verifiedBuild(version, version), true)
+	}
+	for _, pair := range [][2]string{{"1.4.2.1", "1.4.2.1"}, {"1.4.1.3", "1.4.0.0"}, {"1.4.1.2", "1.4.1.2"}} {
+		same(t, pair[0]+"/"+pair[1], verifiedBuild(pair[0], pair[1]), false)
+	}
+}
+
+// El handle retenido ve morir al proceso aunque su PID se reutilice, y la
+// lectura deja de devolver la memoria que quedó mapeada.
+func TestRetainedHandleDetectsProcessExit(t *testing.T) {
+	child := exec.Command("cmd", "/C", "more")
+	child.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
+	input, err := child.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := child.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_ = input.Close()
+		_ = child.Wait()
+	}()
+	handle, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION|windows.SYNCHRONIZE, false, uint32(child.Process.Pid))
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := &runningSource{process: handle, view: make([]byte, objectOutSize)}
+	defer source.Close()
+	destination, scratch := make([]byte, objectOutSize), make([]byte, objectOutSize)
+	if err := source.read(destination, scratch); err != nil {
+		t.Fatalf("proceso vivo: %v", err)
+	}
+	if err := input.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := child.Wait(); err != nil {
+		t.Fatal(err)
+	}
+	if err := source.read(destination, scratch); !errors.Is(err, adapter.ErrDisconnected) {
+		t.Errorf("proceso muerto: %v", err)
+	}
+}
+
+func TestSharedMemoryPathDoesNotAllocate(t *testing.T) {
+	raw, build := frame47(t)
+	source := &scriptedSource{frame: raw}
+	l := newLive(func() (frameSource, string, error) { return source, build, nil })
+	defer l.Close()
+	if _, ok, err := l.Poll(0); !ok || err != nil {
+		t.Fatal(err)
+	}
+	dst, scratch := make([]byte, objectOutSize), make([]byte, objectOutSize)
+	copyFrame := func(target []byte) error { copy(target, raw); return nil }
+	var f frame
+	if err := f.admit(raw, build); err != nil || f.count != 47 {
+		t.Fatalf("%d coches, %v", f.count, err)
+	}
+	now := time.Duration(0)
+	if allocations := testing.AllocsPerRun(20, func() {
+		if err := readStable(dst, scratch, copyFrame); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.admit(dst, build); err != nil {
+			t.Fatal(err)
+		}
+		// Una lectura repetida, sin nada que publicar.
+		now += readInterval
+		if _, ok, err := l.Poll(now); ok || err != nil {
+			t.Fatal(ok, err)
+		}
+	}); allocations != 0 {
+		t.Errorf("reservas por foto: %v", allocations)
+	}
+}
+
+func TestOpenErrorsTellSeveralGamesFromNone(t *testing.T) {
+	var rejected adapter.RejectedError
+	if err := openError(errSeveralProcesses); !errors.As(err, &rejected) {
+		t.Errorf("varios: %v", err)
+	}
+	for _, cause := range []error{adapter.ErrDisconnected, windows.ERROR_FILE_NOT_FOUND, windows.ERROR_ACCESS_DENIED} {
+		same(t, cause.Error(), openError(cause), error(adapter.ErrDisconnected))
 	}
 }

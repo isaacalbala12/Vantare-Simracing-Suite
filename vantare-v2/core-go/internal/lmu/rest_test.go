@@ -300,3 +300,20 @@ func waitFor(t testing.TB, done func() bool) {
 		time.Sleep(time.Millisecond)
 	}
 }
+
+// Sin respuesta útil la espera se dobla hasta el tope: no se martillea al juego.
+func TestPollerBacksOffWhileTheGameDoesNotAnswer(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer server.Close()
+	p := startPoller(t.Context(), testClient(server), time.Millisecond)
+	time.Sleep(300 * time.Millisecond)
+	p.close()
+	// Esperas de 2, 4, 8… ms: nueve rondas caben en 300 ms; sin doblar, cientos.
+	if n := requests.Load(); n < 4 || n > 20 {
+		t.Errorf("peticiones: %d", n)
+	}
+}

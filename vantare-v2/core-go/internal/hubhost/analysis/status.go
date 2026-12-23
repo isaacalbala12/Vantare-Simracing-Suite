@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"vantare/core/internal/jsonx"
 
 	"golang.org/x/sys/windows"
 
@@ -32,23 +33,23 @@ type Previous struct {
 
 // RecordingLimits son las cuotas de grabación.
 type RecordingLimits struct {
-	MaxRecordings uint64 `json:"maxRecordings"`
-	MaxBytes      uint64 `json:"maxBytes"`
+	MaxRecordings uint64 `json:"maxRecordings" required:"true"`
+	MaxBytes      uint64 `json:"maxBytes" required:"true"`
 }
 
 // PruneItem es un archivo que la poda tocó.
 type PruneItem struct {
-	Name         string `json:"name"`
-	SizeBytes    uint64 `json:"sizeBytes"`
-	ModifiedAtMs uint64 `json:"modifiedAtMs"`
-	Reason       string `json:"reason"` // count, bytes, orphan
-	Result       string `json:"result"` // deleted, skippedInUse, error
+	Name         string `json:"name" required:"true"`
+	SizeBytes    uint64 `json:"sizeBytes" required:"true"`
+	ModifiedAtMs uint64 `json:"modifiedAtMs" required:"true"`
+	Reason       string `json:"reason" required:"true"` // count, bytes, orphan
+	Result       string `json:"result" required:"true"` // deleted, skippedInUse, error
 }
 
 // LastPrune es la última poda.
 type LastPrune struct {
-	AtMs  uint64      `json:"atMs"`
-	Items []PruneItem `json:"items"`
+	AtMs  uint64      `json:"atMs" required:"true"`
+	Items []PruneItem `json:"items" required:"true"`
 }
 
 // RecordingStatus es lo que se enseña del estado de grabación del núcleo.
@@ -167,15 +168,15 @@ func processOwns(pid uint32, epochMs uint64, image string) bool {
 
 // coreStatus es recording-status.json tal como lo escribe el núcleo.
 type coreStatus struct {
-	Schema           string           `json:"schema"`
-	State            string           `json:"state"`
-	File             *string          `json:"file" series:"required"`
-	Cause            *string          `json:"cause" series:"required"`
-	StartedAtMs      uint64           `json:"startedAtMs"`
-	DurableWatermark *string          `json:"durableWatermark" series:"required"`
-	Attempted        *string          `json:"attempted" series:"required"`
-	Limits           RecordingLimits  `json:"limits"`
-	LastPrune        LastPrune        `json:"lastPrune"`
+	Schema           string           `json:"schema" required:"true"`
+	State            string           `json:"state" required:"true"`
+	File             *string          `json:"file" required:"true"`
+	Cause            *string          `json:"cause" required:"true"`
+	StartedAtMs      uint64           `json:"startedAtMs" required:"true"`
+	DurableWatermark *string          `json:"durableWatermark" required:"true"`
+	Attempted        *string          `json:"attempted" required:"true"`
+	Limits           RecordingLimits  `json:"limits" required:"true"`
+	LastPrune        LastPrune        `json:"lastPrune" required:"true"`
 	Previous         *json.RawMessage `json:"previous"`
 }
 
@@ -197,7 +198,7 @@ func canonical(s *string) bool {
 // inesperada descarta el estado entero, salvo en previous.
 func projectStatus(data []byte, root string, paths map[string]string, alive func(string) bool) *RecordingStatus {
 	var v coreStatus
-	if decode(data, &v) != nil || v.Schema != "vantare.recording-status.v1" ||
+	if jsonx.Unmarshal(data, &v) != nil || v.Schema != "vantare.recording-status.v1" ||
 		v.State != "recording" && v.State != "degraded" && v.State != "stopped" ||
 		v.File != nil && !recordingName(*v.File) || !canonical(v.DurableWatermark) || !canonical(v.Attempted) ||
 		len(v.LastPrune.Items) > pruneMax {

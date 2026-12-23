@@ -5,8 +5,6 @@ package analysis
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
-	"reflect"
 	"strings"
 	"unicode"
 
@@ -15,60 +13,12 @@ import (
 
 const lapStartMaxElapsedS = 0.25
 
-// decode lee como un derive de serde sin deny_unknown_fields: ignora claves de
-// más, las compara con mayúsculas y exige todo lo que no sea un puntero (o lleve
-// `series:"required"`). Es la regla del ayudante y del estado del núcleo.
-func decode(data json.RawMessage, dst any) error {
-	return decodeValue(data, reflect.ValueOf(dst).Elem())
-}
-
-func decodeValue(data json.RawMessage, dst reflect.Value) error {
-	if string(data) == "null" && dst.Kind() != reflect.Pointer {
-		return errors.New("analysis: null no admitido")
-	}
-	switch dst.Kind() {
-	case reflect.Struct:
-		var object map[string]json.RawMessage
-		if err := json.Unmarshal(data, &object); err != nil {
-			return err
-		}
-		for i := range dst.NumField() {
-			tag := dst.Type().Field(i).Tag
-			key, _, _ := strings.Cut(tag.Get("json"), ",")
-			raw, ok := object[key]
-			if !ok && dst.Field(i).Kind() == reflect.Pointer && tag.Get("series") != "required" {
-				continue
-			}
-			if !ok {
-				return fmt.Errorf("analysis: falta %q", key)
-			}
-			if err := decodeValue(raw, dst.Field(i)); err != nil {
-				return err
-			}
-		}
-	case reflect.Slice:
-		var rows []json.RawMessage
-		if err := json.Unmarshal(data, &rows); err != nil {
-			return err
-		}
-		dst.Set(reflect.MakeSlice(dst.Type(), len(rows), len(rows)))
-		for i, raw := range rows {
-			if err := decodeValue(raw, dst.Index(i)); err != nil {
-				return err
-			}
-		}
-	default:
-		return json.Unmarshal(data, dst.Addr().Interface())
-	}
-	return nil
-}
-
 // Signal es el resumen de un canal en una vuelta.
 type Signal struct {
-	Reliable    uint32   `json:"reliable"`
-	Estimated   uint32   `json:"estimated"`
-	Stale       uint32   `json:"stale"`
-	Unavailable uint32   `json:"unavailable"`
+	Reliable    uint32   `json:"reliable" required:"true"`
+	Estimated   uint32   `json:"estimated" required:"true"`
+	Stale       uint32   `json:"stale" required:"true"`
+	Unavailable uint32   `json:"unavailable" required:"true"`
 	Mean        *float64 `json:"mean"`
 	Min         *float64 `json:"min"`
 	Max         *float64 `json:"max"`
@@ -76,21 +26,21 @@ type Signal struct {
 
 // Lap es el resumen de una vuelta que da el ayudante.
 type Lap struct {
-	Epoch         uint64   `json:"epoch"`
-	Session       uint64   `json:"session"`
-	Car           uint32   `json:"car"`
-	Lap           uint32   `json:"lap"`
-	FirstChunk    uint64   `json:"first_chunk"`
+	Epoch         uint64   `json:"epoch" required:"true"`
+	Session       uint64   `json:"session" required:"true"`
+	Car           uint32   `json:"car" required:"true"`
+	Lap           uint32   `json:"lap" required:"true"`
+	FirstChunk    uint64   `json:"first_chunk" required:"true"`
 	NextChunk     *uint64  `json:"next_chunk"`
-	Sealed        bool     `json:"sealed"`
-	Gap           bool     `json:"gap"`
-	Samples       uint32   `json:"samples"`
+	Sealed        bool     `json:"sealed" required:"true"`
+	Gap           bool     `json:"gap" required:"true"`
+	Samples       uint32   `json:"samples" required:"true"`
 	ObservedSpanS *float64 `json:"observed_span_s"`
 	FirstElapsedS *float64 `json:"first_elapsed_s"`
 	LastElapsedS  *float64 `json:"last_elapsed_s"`
-	Speed         Signal   `json:"speed"`
-	Throttle      Signal   `json:"throttle"`
-	Brake         Signal   `json:"brake"`
+	Speed         Signal   `json:"speed" required:"true"`
+	Throttle      Signal   `json:"throttle" required:"true"`
+	Brake         Signal   `json:"brake" required:"true"`
 }
 
 // LapTimeApproxS es el tiempo de la última foto antes de meta, no el oficial.
@@ -111,14 +61,14 @@ type Sample struct {
 }
 
 type chunk struct {
-	Index   uint64   `json:"index"`
-	Epoch   uint64   `json:"epoch"`
-	Session uint64   `json:"session"`
-	Car     uint32   `json:"car"`
-	Lap     uint32   `json:"lap"`
-	Offset  uint64   `json:"offset"`
-	Gap     bool     `json:"gap"`
-	Samples []Sample `json:"samples"`
+	Index   uint64   `json:"index" required:"true"`
+	Epoch   uint64   `json:"epoch" required:"true"`
+	Session uint64   `json:"session" required:"true"`
+	Car     uint32   `json:"car" required:"true"`
+	Lap     uint32   `json:"lap" required:"true"`
+	Offset  uint64   `json:"offset" required:"true"`
+	Gap     bool     `json:"gap" required:"true"`
+	Samples []Sample `json:"samples" required:"true"`
 }
 
 // SessionKind es el tipo de sesión.

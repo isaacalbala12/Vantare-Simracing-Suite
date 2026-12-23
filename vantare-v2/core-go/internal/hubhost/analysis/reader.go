@@ -15,6 +15,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"vantare/core/internal/jsonx"
 
 	"vantare/core/internal/hubhost/module"
 	"vantare/core/internal/hubhost/strict"
@@ -217,7 +218,7 @@ func text(fields []json.RawMessage, i int) (s string) {
 // scan lee los elementos desde from con su tipo exacto: null y ausente no valen.
 func scan(fields []json.RawMessage, from int, dst ...any) bool {
 	for i, d := range dst {
-		if from+i >= len(fields) || decode(fields[from+i], d) != nil {
+		if from+i >= len(fields) || jsonx.Unmarshal(fields[from+i], d) != nil {
 			return false
 		}
 	}

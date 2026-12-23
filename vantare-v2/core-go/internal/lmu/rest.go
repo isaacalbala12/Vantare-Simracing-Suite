@@ -2,7 +2,6 @@ package lmu
 
 import (
 	"bytes"
-	"encoding/json"
 	"errors"
 	"strconv"
 	"strings"
@@ -83,101 +82,164 @@ func hasBody(body []byte) bool {
 	return len(bytes.Trim(body, " \t\r\n\v\f")) != 0
 }
 
-func decodeDocument(body []byte, out any) error {
+// document comprueba el cuerpo entero, también lo que se va a ignorar.
+func document(body []byte) (cursor, error) {
 	switch {
 	case len(body) > maxResponseBytes:
-		return errTooLarge
+		return cursor{}, errTooLarge
 	case !hasBody(body):
-		return errEmpty
+		return cursor{}, errEmpty
+	case !jsonx.Syntax(body):
+		return cursor{}, errMalformed
 	}
-	// El documento entero, también lo que se ignora, con las reglas de serde_json.
-	if jsonx.Validate(body) != nil {
-		return errMalformed
-	}
-	if err := json.Unmarshal(body, out); err != nil {
-		return errMalformed
-	}
-	return nil
+	return cursor{data: body}, nil
 }
 
-func restText(row map[string]any, key string) (optional[string], error) {
-	v := row[key]
-	if v == nil {
+// restText: ausente y null son lo mismo; cualquier otra cosa es una cadena.
+func restText(raw []byte) (optional[string], error) {
+	if len(raw) == 0 || string(raw) == "null" {
 		return optional[string]{}, nil
 	}
-	s, ok := v.(string)
+	s, ok := jsonString(raw)
 	if !ok {
 		return optional[string]{}, errMalformed
 	}
 	return when(strings.TrimSpace(s), true), nil
 }
 
+// standingsRow son los campos que se consumen; repetido gana el último.
+type standingsRow struct {
+	slot, number, vehicle, pitStops, energy, flag []byte
+}
+
 func decodeStandings(body []byte) (map[int32]carNumber, error) {
-	var raw []map[string]any
-	if err := decodeDocument(body, &raw); err != nil {
+	c, err := document(body)
+	if err != nil {
 		return nil, err
 	}
-	if raw == nil {
+	switch c.peek() {
+	case 'n':
 		return nil, errEmpty
-	}
-	// Use RawMessage on the second pass to preserve JSON integer semantics for
-	// slotID and pitstops, including the distinction between 1 and 1.0.
-	var integers []map[string]json.RawMessage
-	if err := json.Unmarshal(body, &integers); err != nil {
+	case '[':
+	default:
 		return nil, errMalformed
 	}
-	rows := make(map[int32]carNumber)
-	seen := make(map[int32]bool)
-	for i, row := range raw {
-		number, err := restText(row, "carNumber")
-		if err != nil {
-			return nil, err
+	rows := make(map[int32]carNumber, 64)
+	seen := make(map[int32]bool, 64)
+	var row standingsRow
+	member := func(key []byte) {
+		value := c.value()
+		switch string(key) {
+		case "slotID":
+			row.slot = value
+		case "carNumber":
+			row.number = value
+		case "vehicleName":
+			row.vehicle = value
+		case "pitstops":
+			row.pitStops = value
+		case "veFraction":
+			row.energy = value
+		case "flag":
+			row.flag = value
 		}
-		vehicle, err := restText(row, "vehicleName")
-		if err != nil {
-			return nil, err
+	}
+	c.array(func() {
+		row = standingsRow{}
+		switch c.peek() {
+		case '{':
+			c.object(member)
+		case 'n':
+			c.value()
+		default:
+			c.value()
+			c.bad = true
 		}
-		if row["slotID"] == nil {
-			continue
-		}
-		slotBytes := integers[i]["slotID"]
-		slot, err := strconv.ParseInt(string(slotBytes), 10, 32)
-		if err != nil || slotBytes[0] == '-' && slot == 0 {
-			return nil, errMalformed
-		}
-		if slot < 0 {
-			continue
-		}
-		id := int32(slot)
-		if seen[id] {
-			delete(rows, id)
-			continue
-		}
-		seen[id] = true
-		n := number.value
-		if len(n) > 4 || strings.IndexFunc(n, func(r rune) bool { return r < '0' || r > '9' }) >= 0 {
-			n = ""
-		}
-		stops, stopErr := strconv.ParseUint(string(integers[i]["pitstops"]), 10, 32)
-		energy, energyOK := row["veFraction"].(float64)
-		details := carNumber{number: n, vehicle: vehicle.value, pitStops: when(uint32(stops), stopErr == nil && stops <= 10000), energy: when(energy, energyOK && energy >= 0 && energy <= 1), flag: restFlag(row["flag"])}
-		if n != "" || details.pitStops.ok || details.energy.ok || details.flag.ok {
-			rows[id] = details
-		}
+		c.bad = c.bad || !addRow(rows, seen, row)
+	})
+	if c.bad {
+		return nil, errMalformed
 	}
 	return rows, nil
 }
 
-func decodeSession(body []byte) (sessionInfo, error) {
-	var row map[string]any
-	if err := decodeDocument(body, &row); err != nil {
-		return sessionInfo{}, err
+// addRow: false si la fila invalida el cuerpo.
+func addRow(rows map[int32]carNumber, seen map[int32]bool, row standingsRow) bool {
+	number, err := restText(row.number)
+	if err != nil {
+		return false
 	}
-	session, err := restText(row, "session")
+	vehicle, err := restText(row.vehicle)
+	if err != nil {
+		return false
+	}
+	if len(row.slot) == 0 || string(row.slot) == "null" {
+		return true
+	}
+	slot, err := strconv.ParseInt(string(row.slot), 10, 32)
+	if err != nil || row.slot[0] == '-' && slot == 0 {
+		return false
+	}
+	if slot < 0 {
+		return true
+	}
+	// Un hueco repetido es ambiguo: ninguno de sus coches recibe nada.
+	id := int32(slot)
+	if seen[id] {
+		delete(rows, id)
+		return true
+	}
+	seen[id] = true
+	n := number.value
+	if len(n) > 4 || strings.IndexFunc(n, func(r rune) bool { return r < '0' || r > '9' }) >= 0 {
+		n = ""
+	}
+	stops, stopErr := strconv.ParseUint(string(row.pitStops), 10, 32)
+	energy, energyOK := jsonNumber(row.energy)
+	details := carNumber{number: n, vehicle: vehicle.value, pitStops: when(uint32(stops), stopErr == nil && stops <= 10000), energy: when(energy, energyOK && energy >= 0 && energy <= 1), flag: restFlag(row.flag)}
+	if n != "" || details.pitStops.ok || details.energy.ok || details.flag.ok {
+		rows[id] = details
+	}
+	return true
+}
+
+func decodeSession(body []byte) (sessionInfo, error) {
+	c, err := document(body)
 	if err != nil {
 		return sessionInfo{}, err
 	}
-	track, err := restText(row, "trackName")
+	var rawSession, rawTrack, yellow, wind, wetness, sectors []byte
+	switch c.peek() {
+	case 'n':
+	case '{':
+		c.object(func(key []byte) {
+			value := c.value()
+			switch string(key) {
+			case "session":
+				rawSession = value
+			case "trackName":
+				rawTrack = value
+			case "yellowFlagState":
+				yellow = value
+			case "windSpeed":
+				wind = value
+			case "averagePathWetness":
+				wetness = value
+			case "sectorFlag":
+				sectors = value
+			}
+		})
+	default:
+		return sessionInfo{}, errMalformed
+	}
+	if c.bad {
+		return sessionInfo{}, errMalformed
+	}
+	session, err := restText(rawSession)
+	if err != nil {
+		return sessionInfo{}, err
+	}
+	track, err := restText(rawTrack)
 	if err != nil {
 		return sessionInfo{}, err
 	}
@@ -193,27 +255,55 @@ func decodeSession(body []byte) (sessionInfo, error) {
 	case strings.HasPrefix(name, "WARMUP"):
 		info.kind = warmup
 	}
-	code, _ := row["yellowFlagState"].(float64)
+	code, _ := jsonNumber(yellow)
 	info.globalYellow = code == 2 || code == 3 || code == 4 || code == 5
-	if wind, ok := row["windSpeed"].(map[string]any); ok {
-		info.calmWind = true
-		for _, key := range [...]string{"velocity", "x", "y", "z"} {
-			info.calmWind = info.calmWind && wind[key] == float64(0)
-		}
-	}
-	info.dryTrack = row["averagePathWetness"] == float64(0)
-	if sectors, ok := row["sectorFlag"].([]any); ok && len(sectors) == 3 {
-		for i, value := range sectors {
-			if flag := restFlag(value); flag.ok {
-				info.flags = append(info.flags, domain.Flag{Kind: domain.FlagKind{Tag: flag.value}, Scope: domain.FlagScope{Tag: domain.FlagScopeSector, Sector: uint8(i)}})
-			}
-		}
-	}
+	info.calmWind = calm(wind)
+	wet, isNumber := jsonNumber(wetness)
+	info.dryTrack = isNumber && wet == 0
+	info.flags = sectorFlags(sectors)
 	return info, nil
 }
 
-func restFlag(value any) optional[domain.FlagKindTag] {
-	s, _ := value.(string)
+// calm: los cuatro componentes del viento, presentes y a cero.
+func calm(raw []byte) bool {
+	if len(raw) == 0 || raw[0] != '{' {
+		return false
+	}
+	var zero [4]bool
+	c := cursor{data: raw}
+	c.object(func(key []byte) {
+		value, ok := jsonNumber(c.value())
+		for i, name := range [...]string{"velocity", "x", "y", "z"} {
+			if string(key) == name {
+				zero[i] = ok && value == 0
+			}
+		}
+	})
+	return zero == [4]bool{true, true, true, true}
+}
+
+// sectorFlags lee una lista de exactamente tres sectores.
+func sectorFlags(raw []byte) []domain.Flag {
+	if len(raw) == 0 || raw[0] != '[' {
+		return nil
+	}
+	var flags []domain.Flag
+	sector := 0
+	c := cursor{data: raw}
+	c.array(func() {
+		if flag := restFlag(c.value()); flag.ok && sector < 3 {
+			flags = append(flags, domain.Flag{Kind: domain.FlagKind{Tag: flag.value}, Scope: domain.FlagScope{Tag: domain.FlagScopeSector, Sector: uint8(sector)}})
+		}
+		sector++
+	})
+	if sector != 3 {
+		return nil
+	}
+	return flags
+}
+
+func restFlag(raw []byte) optional[domain.FlagKindTag] {
+	s, _ := jsonString(raw)
 	switch s {
 	case "GREEN":
 		return when(domain.FlagKindGreen, true)

@@ -41,8 +41,10 @@ func (c *restClient) fetch(ctx context.Context, path string) []byte {
 	return body
 }
 
+// report es una ronda ya decodificada: nil es un endpoint sin dato utilizable.
 type report struct {
-	standings, session               []byte
+	standings                        map[int32]carNumber
+	session                          *sessionInfo
 	standingsStarted, sessionStarted time.Time
 }
 
@@ -61,18 +63,25 @@ func startPoller(ctx context.Context, client *restClient, interval time.Duration
 		backoff := interval
 		for ctx.Err() == nil {
 			r := report{standingsStarted: time.Now()}
-			r.standings = client.fetch(ctx, standingsPath)
+			standings := client.fetch(ctx, standingsPath)
 			if ctx.Err() != nil {
 				return
 			}
 			r.sessionStarted = time.Now()
-			r.session = client.fetch(ctx, sessionPath)
+			session := client.fetch(ctx, sessionPath)
+			// Decodificar aquí y no en el bucle: 47 coches no esperan a la foto.
+			if rows, err := decodeStandings(standings); err == nil {
+				r.standings = rows
+			}
+			if info, err := decodeSession(session); err == nil {
+				r.session = &info
+			}
 			select {
 			case <-p.latest:
 			default:
 			}
 			p.latest <- r
-			if r.standings != nil && r.session != nil {
+			if standings != nil && session != nil {
 				backoff = interval
 			} else {
 				backoff = min(backoff*2, 2*time.Second)
@@ -95,9 +104,13 @@ func (p *poller) take(now time.Duration, c *cache) bool {
 		// Las dos marcas pasan al reloj del núcleo desde el mismo instante.
 		received := time.Now()
 		started := func(at time.Time) time.Duration { return max(0, now-received.Sub(at)) }
-		standings := r.standings != nil && c.acceptStandings(r.standings, started(r.standingsStarted)) == nil
-		session := r.session != nil && c.acceptSession(r.session, started(r.sessionStarted)) == nil
-		return standings || session
+		if r.standings != nil {
+			c.standings, c.standingsAt = r.standings, started(r.standingsStarted)
+		}
+		if r.session != nil {
+			c.session, c.sessionAt = r.session, started(r.sessionStarted)
+		}
+		return r.standings != nil || r.session != nil
 	default:
 		return false
 	}

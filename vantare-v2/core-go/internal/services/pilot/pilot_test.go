@@ -108,3 +108,18 @@ func TestPhotoIsSquareAndBounded(t *testing.T) {
 		}
 	}
 }
+
+type damagedStore struct {
+	*Store
+	fault error
+}
+
+func (s damagedStore) Load(string) ([]byte, error) { return nil, s.fault }
+
+// Un documento dañado en disco da el mismo texto que Rust (required → Storage).
+func TestDamagedProfileReadsAsStorage(t *testing.T) {
+	for _, fault := range []error{services.ErrCorrupt, services.ErrTooLarge} {
+		_, err := Open(damagedStore{NewStore(), fault})
+		IsErr(t, err, services.ErrStorage)
+	}
+}

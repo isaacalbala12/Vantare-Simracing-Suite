@@ -164,6 +164,9 @@ func (l *Local) load() (upgrade bool, err error) {
 		l.state.Profile = normalize(l.state.Profile)
 		return false, nil
 	}
+	if errors.Is(err, services.ErrCorrupt) || errors.Is(err, services.ErrTooLarge) {
+		return false, services.ErrStorage
+	}
 	if err != nil {
 		return false, err
 	}

@@ -109,7 +109,9 @@ func (t *translator) observe(buffer []byte, build string, now time.Duration) (do
 	default:
 		state.SourceState = domain.SourceStateLive
 	}
-	state.Session.FullCourseYellow = f.count > 0 && !stale && buffer[gamePhaseOffset] == fullCourseYellow
+	if f.count > 0 && !stale {
+		state.Session.GamePhase = buffer[gamePhaseOffset]
+	}
 	isRace := has(state.Session.Kind) && state.Session.Kind.Value.Tag == domain.SessionKindRace
 	for i := range state.Cars {
 		v := &f.vehicles[i]

@@ -1,6 +1,10 @@
 package core
 
-import "vantare/core/internal/domain"
+import (
+	"math"
+
+	"vantare/core/internal/domain"
+)
 
 // minLapFraction es la parte de vuelta desde la que el consumo previsto es
 // estable.
@@ -13,7 +17,9 @@ type stintTracker struct {
 		laps    uint32
 		elapsed option
 		ok      bool
+		line    float64 // paso por la salida desde el que cuenta
 	}
+	visit     pitVisit
 	inPits    bool
 	hasInPits bool
 	// Medida del consumo previsto: nivel y avance donde empezó, y el mínimo
@@ -41,12 +47,12 @@ func finiteOption(q domain.Quality[float64]) option {
 
 func (t *stintTracker) reset() { *t = stintTracker{} }
 
-func (t *stintTracker) derive(player *domain.Player, car *domain.Car, session *domain.Session, done option) {
+func (t *stintTracker) derive(player *domain.Player, car *domain.Car, session *domain.Session, done option, line float64) {
 	laps, hasLaps := car.Laps.Current()
 	inPits, hasInPits := car.InPits.Current()
 	level := finiteOption(player.Fuel.LevelL)
 	if hasLaps {
-		t.stint(player, laps, hasInPits && !inPits, finiteOption(session.ElapsedS))
+		t.stint(player, session, laps, inPits, hasInPits, line)
 	}
 	if !hasLaps || !level.ok || !done.ok || inPits {
 		t.lap.ok = false // en boxes o garaje no se mide
@@ -59,10 +65,73 @@ func (t *stintTracker) derive(player *domain.Player, car *domain.Car, session *d
 	}
 }
 
-// stint empieza al salir de boxes (o con la sesión, en la vuelta 0).
-func (t *stintTracker) stint(player *domain.Player, laps uint32, onTrack bool, elapsed option) {
-	leftPits := t.hasInPits && t.inPits && onTrack
-	if leftPits || (!t.start.ok && laps == 0) {
+// pitVisit es lo visto desde que el coche entró a boxes.
+type pitVisit struct {
+	on, entered, watched, stopped, changed bool
+	fuel, energy                           option // los mínimos
+	tyres                                  [4]option
+}
+
+const (
+	stoppedMps  = 0.5
+	newTyreStep = 0.02 // una calle de boxes no gasta tanto
+)
+
+func (v *pitVisit) observe(player *domain.Player) {
+	if speed, ok := player.Telemetry.SpeedMps.Current(); ok {
+		v.watched, v.stopped = true, v.stopped || speed < stoppedMps
+	}
+	if player.PitStopStopped == domain.Reliable(true) {
+		v.watched, v.stopped = true, true
+	}
+	rose := func(low *option, q domain.Quality[float64], by float64) {
+		if now := finiteOption(q); now.ok {
+			v.changed = v.changed || low.ok && now.v > low.v+by
+			if !low.ok || now.v < low.v {
+				*low = now
+			}
+		}
+	}
+	rose(&v.fuel, player.Fuel.LevelL, refuelEpsilon)
+	rose(&v.energy, player.Fuel.Energy, energyEpsilon)
+	for i := range v.tyres {
+		if now := finiteOption(player.Damage.TyreWear[i]); now.ok {
+			if !v.tyres[i].ok {
+				v.tyres[i] = now
+			}
+			v.changed = v.changed || math.Abs(now.v-v.tyres[i].v) > newTyreStep
+		}
+	}
+}
+
+// restarts dice si la visita abre stint: hubo parada o cambió algo. Sin haberlo
+// visto entrar o sin saber si paró, sí, como siempre.
+func (v *pitVisit) restarts() bool { return !v.entered || !v.watched || v.stopped || v.changed }
+
+// stint empieza al salir de una parada en boxes o con la sesión, en la vuelta 0.
+// En carrera, en verde; sin fase, al cruzar la salida.
+func (t *stintTracker) stint(player *domain.Player, session *domain.Session, laps uint32, inPits, hasInPits bool, line float64) {
+	elapsed := finiteOption(session.ElapsedS)
+	left := false
+	switch {
+	case hasInPits && inPits:
+		if !t.visit.on {
+			t.visit = pitVisit{on: true, entered: t.hasInPits && !t.inPits}
+		}
+		t.visit.observe(player)
+	case hasInPits && t.visit.on:
+		t.visit.observe(player)
+		left, t.visit.on = t.visit.restarts() || !t.start.ok, false
+	}
+	kind, ok := session.Kind.Current()
+	race := ok && kind.Tag == domain.SessionKindRace
+	switch {
+	case race && session.GamePhase != 0 && session.GamePhase < domain.PhaseGreen:
+		t.start.ok = false // parrilla y formación no son stint
+		return
+	case race && session.GamePhase == 0 && line != t.start.line:
+		t.start.laps, t.start.elapsed, t.start.ok, t.start.line = laps, option{line, true}, true, line
+	case left || !t.start.ok && laps == 0:
 		t.start.laps, t.start.elapsed, t.start.ok = laps, elapsed, true
 	}
 	if !t.start.ok {

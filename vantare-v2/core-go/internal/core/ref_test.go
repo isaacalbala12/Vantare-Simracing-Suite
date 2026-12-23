@@ -728,7 +728,7 @@ func (c *rCore) trackers(src domain.Source, s *domain.State) {
 		return
 	}
 	car := &s.Cars[i]
-	neutral := s.Session.FullCourseYellow || slices.ContainsFunc(s.Flags.Value, func(x domain.Flag) bool {
+	neutral := s.Session.GamePhase == domain.PhaseFullCourseYellow || slices.ContainsFunc(s.Flags.Value, func(x domain.Flag) bool {
 		return s.Flags.Level != domain.QualityUnavailable && s.Flags.Level != domain.QualityStale &&
 			x.Kind.Tag == domain.FlagKindYellow && x.Scope.Tag == domain.FlagScopeSession
 	})
@@ -891,7 +891,7 @@ func (c *rCore) deadline() (time.Duration, bool) {
 // equalPhotos compara campo a campo; nil y lista vacía son lo mismo salvo en
 // la parrilla.
 // changed borra lo que Go calcula distinto de Rust a propósito (seguimiento de
-// avance, consumo previsto y mejor S2): tiene sus propias pruebas.
+// avance, consumo previsto, stint y mejor S2): tiene sus propias pruebas.
 func changed(s domain.Snapshot) *domain.Snapshot {
 	s.State = s.State.Clone()
 	for i := range s.State.Cars {
@@ -903,6 +903,7 @@ func changed(s domain.Snapshot) *domain.Snapshot {
 	}
 	if p := s.State.Player; p != nil {
 		p.Fuel.LapProjectionL, p.DeltaOptimalS = f64Zero, f64Zero
+		p.Stint = domain.Stint{}
 	}
 	return &s
 }
@@ -1104,7 +1105,9 @@ func one(t *testing.T, seed int64, h *[9]int) {
 		if chance(0.01) {
 			s.Flags = rel([]domain.Flag{{Kind: domain.FlagKind{Tag: domain.FlagKindYellow}}})
 		}
-		s.Session.FullCourseYellow = chance(0.01)
+		if chance(0.01) {
+			s.Session.GamePhase = domain.PhaseFullCourseYellow
+		}
 		perm := r.Perm(n)
 		for _, i := range perm {
 			if chance(noise / 3) {

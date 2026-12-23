@@ -90,7 +90,7 @@ func (t *trackers) derive(source domain.Source, state *domain.State, track *prog
 	t.delta.derive(player, car, state.Session.TrackLengthM)
 	deltaReferences(player, car, state.Cars)
 	done, ok := track.of(car, state.Session.TrackLengthM)
-	t.stint.derive(player, car, &state.Session, option{done, ok})
+	t.stint.derive(player, car, &state.Session, option{done, ok}, track.startLine(car.ID))
 }
 
 // sanitize es la frontera de confianza: un NaN, un infinito o un valor

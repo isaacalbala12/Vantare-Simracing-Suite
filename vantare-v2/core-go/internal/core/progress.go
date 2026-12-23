@@ -48,6 +48,11 @@ type track struct {
 	// el tiempo oficial de la anterior. El cruce está en (from, to].
 	start, from, to, previousStart, official float64
 	started, pending, crossed                bool
+	// line es el reloj al cruzar la salida sin que suba el contador (0 = no
+	// visto); gone, que ya la cruzó en verde y con el contador a 0 lo siguiente
+	// es el final de la primera vuelta.
+	line float64
+	gone bool
 	// Tendencia contra el jugador y mejor S2 visto (0 = ninguno).
 	reference, trend, s2 float64
 	hasRef, hasTrend     bool
@@ -80,7 +85,7 @@ func (g *progress) update(source domain.Source, state *domain.State) {
 		if !ok1 || !ok2 || !ok3 || !ok4 || distance < 0 || distance > length {
 			continue // sin muestra: la siguiente decide por la separación
 		}
-		timed := t.sample(now, distance, length, lap, car.LastLapS)
+		timed := t.sample(now, distance, length, lap, car.LastLapS, state.Session.GamePhase)
 		if timed && t.started && car.LapElapsedS.Level == domain.QualityUnavailable {
 			car.LapElapsedS = domain.Estimated(max(now-t.start, 0))
 		}
@@ -102,7 +107,7 @@ func (g *progress) update(source domain.Source, state *domain.State) {
 
 // sample avanza el coche. Es false mientras contador y distancia no cuentan la
 // misma vuelta y no se puede publicar un tiempo de vuelta.
-func (t *track) sample(now, distance, length float64, lap uint32, official domain.Quality[float64]) bool {
+func (t *track) sample(now, distance, length float64, lap uint32, official domain.Quality[float64], phase uint8) bool {
 	expected := float64(lap) + distance/length
 	if !t.known || now < t.at { // coche nuevo o reloj hacia atrás
 		t.restart(now, distance, lap, expected)
@@ -123,7 +128,7 @@ func (t *track) sample(now, distance, length float64, lap uint32, official domai
 	case math.Abs(p-expected) < startHalfLap:
 		p, t.synced = expected, now
 	case lap == 0 && expected > p:
-	case lap > 0 && now-t.synced <= maxCrossingS:
+	case (lap > 0 || t.gone) && now-t.synced <= maxCrossingS:
 	default:
 		p, t.synced = expected, now
 	}
@@ -152,6 +157,9 @@ func (t *track) sample(now, distance, length float64, lap uint32, official domai
 		}
 	case moved < -length/2: // el contador no la siguió
 		t.started, t.pending = false, false
+		if lap == 0 {
+			t.line, t.gone = t.at, t.gone || phase >= domain.PhaseGreen
+		}
 	}
 	t.at, t.distance, t.done, t.lap = now, distance, p, lap
 	t.reconcile(official)
@@ -232,6 +240,14 @@ func (t *track) bestSecondSector(car *domain.Car) {
 	if v, ok := positive(car.BestSectorsS[1]); !ok || t.s2 < v {
 		car.BestSectorsS[1] = domain.Reliable(t.s2)
 	}
+}
+
+// startLine es cuándo cruzó la salida sin sumar vuelta; 0 si no se vio.
+func (g *progress) startLine(car domain.CarID) float64 {
+	if t := g.cars[car]; t != nil {
+		return t.line
+	}
+	return 0
 }
 
 // of es el avance de un coche en esta foto.

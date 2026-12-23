@@ -28,7 +28,7 @@ func (s *stintSim) drive(from, to, perLap float64) domain.Player {
 		s.fuel -= perLap * 0.02
 		o := &domain.Observation{State: domain.State{
 			SourceState: domain.SourceStateLive,
-			Session:     domain.Session{TrackLengthM: domain.Reliable(fuelTrack), FullCourseYellow: s.fcy},
+			Session:     domain.Session{TrackLengthM: domain.Reliable(fuelTrack), GamePhase: phaseOf(s.fcy)},
 			Player:      &domain.Player{Car: 1, Fuel: domain.Fuel{LevelL: domain.Reliable(s.fuel), Energy: domain.Reliable(s.fuel / 100)}},
 			Cars: []domain.Car{{ID: 1, Laps: domain.Reliable(s.lap), LapDistanceM: domain.Reliable(f * fuelTrack),
 				InPits: domain.Reliable(s.pits)}},
@@ -138,4 +138,11 @@ func TestFuelAverageAcceptsASteadyNewPace(t *testing.T) {
 	if n := p.Fuel.EnergyPerLap; n.Level != domain.QualityEstimated || math.Abs(n.Value-0.027) > 0.002 {
 		t.Fatalf("energía con un baile de veFraction: %+v", n)
 	}
+}
+
+func phaseOf(fcy bool) uint8 {
+	if fcy {
+		return domain.PhaseFullCourseYellow
+	}
+	return domain.PhaseGreen
 }

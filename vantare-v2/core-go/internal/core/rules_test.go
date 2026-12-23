@@ -238,7 +238,7 @@ func TestStintBoundaries(t *testing.T) {
 	feed := func(laps uint32, pits domain.Quality[bool], level, distance, elapsed float64) domain.Player {
 		p := domain.Player{Fuel: domain.Fuel{LevelL: rel(level)}}
 		session := domain.Session{ElapsedS: rel(elapsed), TrackLengthM: rel(1000.0)}
-		s.derive(&p, &domain.Car{Laps: rel(laps), InPits: pits, LapDistanceM: rel(distance)}, &session, option{float64(laps) + distance/1000, true})
+		s.derive(&p, &domain.Car{Laps: rel(laps), InPits: pits, LapDistanceM: rel(distance)}, &session, option{float64(laps) + distance/1000, true}, 0)
 		return p
 	}
 	in, out := rel(true), rel(false)

@@ -142,7 +142,7 @@ func (t *fuelTracker) perLap() (float64, bool) {
 
 // neutralized dice si hay amarilla general o coche de seguridad.
 func neutralized(state *domain.State) bool {
-	if state.Session.FullCourseYellow {
+	if state.Session.GamePhase == domain.PhaseFullCourseYellow {
 		return true
 	}
 	flags, _ := state.Flags.Current()

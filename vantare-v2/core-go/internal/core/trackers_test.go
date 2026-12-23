@@ -243,7 +243,7 @@ func TestStint(t *testing.T) {
 	s := &stintTracker{}
 	feed := func(p domain.Player, laps uint32, pits bool, distance, elapsed float64) domain.Player {
 		session := domain.Session{ElapsedS: rel(elapsed), TrackLengthM: rel(10000.0)}
-		s.derive(&p, &domain.Car{Laps: rel(laps), InPits: rel(pits), LapDistanceM: rel(distance)}, &session, option{float64(laps) + distance/10000, true})
+		s.derive(&p, &domain.Car{Laps: rel(laps), InPits: rel(pits), LapDistanceM: rel(distance)}, &session, option{float64(laps) + distance/10000, true}, 0)
 		return p
 	}
 	level := func(l float64) domain.Player { return domain.Player{Fuel: domain.Fuel{LevelL: rel(l)}} }

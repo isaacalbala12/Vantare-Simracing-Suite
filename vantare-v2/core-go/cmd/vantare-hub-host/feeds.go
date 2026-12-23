@@ -29,7 +29,7 @@ func openLink(photo, directory string) (*corelink.Link, *ipc.Subscriber, error) 
 		photos.Close()
 		return nil, nil, err
 	}
-	rights, err := corelink.ConnectFeed(photo, image)
+	rights, err := ipc.ConnectAccountFeed(photo, image)
 	if err != nil {
 		photos.Close()
 		source.Close()

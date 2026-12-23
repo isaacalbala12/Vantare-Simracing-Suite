@@ -27,6 +27,8 @@ pub use host::{Operation, Request, Session, headless, log_path, prepare_orphan};
 pub use installation::hash_file;
 pub use installation::{Generation, Installation, Manifest, ReadError, Rejection, State};
 #[cfg(all(windows, feature = "write-engine"))]
+pub use windows::parent_image;
+#[cfg(all(windows, feature = "write-engine"))]
 pub use write_fs::WriteError;
 
 pub fn reject_links(path: &std::path::Path) -> Result<(), String> {

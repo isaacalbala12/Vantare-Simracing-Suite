@@ -190,15 +190,17 @@ pub fn open_recording(path: &Path, owned: bool) -> io::Result<fs::File> {
     Ok(file)
 }
 pub fn binary_guard(root: &Path) -> Result<Vec<fs::File>> {
-    binary_guard_except(root, None)
+    binary_guard_except(root, &[])
 }
-/// The applying session cannot exclusively open its own executable image.
-/// Only that exact OS-reported image is omitted; every other installed EXE
-/// retains the exclusive guard.
-pub fn binary_guard_running(root: &Path) -> Result<Vec<fs::File>> {
-    binary_guard_except(root, Some(&std::env::current_exe()?))
+/// The applying process cannot exclusively open its own executable image, nor
+/// the one of the session that asked it to apply. Only those exact OS-reported
+/// images are omitted; every other installed EXE retains the exclusive guard.
+pub fn binary_guard_running(root: &Path, session: Option<&Path>) -> Result<Vec<fs::File>> {
+    let own = std::env::current_exe()?;
+    let running: Vec<&Path> = std::iter::once(own.as_path()).chain(session).collect();
+    binary_guard_except(root, &running)
 }
-fn binary_guard_except(root: &Path, running: Option<&PathBuf>) -> Result<Vec<fs::File>> {
+fn binary_guard_except(root: &Path, running: &[&Path]) -> Result<Vec<fs::File>> {
     let generations = root.join("generations");
     if !generations.try_exists()? {
         return Ok(Vec::new());
@@ -212,8 +214,8 @@ fn binary_guard_except(root: &Path, running: Option<&PathBuf>) -> Result<Vec<fs:
             .extension()
             .is_some_and(|extension| extension.eq_ignore_ascii_case("exe"))
             && !running
-                .as_ref()
-                .is_some_and(|image| super::context::same_path(image, &file).unwrap_or(false))
+                .iter()
+                .any(|image| super::context::same_path(image, &file).unwrap_or(false))
         {
             handles.push(open_exclusive(&file).map_err(|_| {
                 WriteError::new(

@@ -682,6 +682,17 @@ pub fn update(
     repair: bool,
     control: &mut Control<'_>,
 ) -> Result<()> {
+    update_from(root, package, repair, control, None)
+}
+/// `update` asked for by another process: `parent` stays running while it
+/// applies when it is the launcher image of the active generation.
+pub fn update_from(
+    root: &Path,
+    package: &Package<'_>,
+    repair: bool,
+    control: &mut Control<'_>,
+    parent: Option<&Path>,
+) -> Result<()> {
     let root = disk::open_root(root, false)?;
     let _lock = disk::lock(&root, ".operation.lock")?;
     let mut view = Installation::read(&root)?;
@@ -699,7 +710,11 @@ pub fn update(
     )?;
     let before = Before::capture(&root, &view)?;
     let previous = previous_generation(&mut view, &root, repair)?;
-    let _handles = disk::binary_guard_running(&root)?;
+    let session = view.state.as_ref().and_then(|state| {
+        let launcher = launcher_source(&root, state);
+        parent.filter(|image| super::context::same_path(image, &launcher).unwrap_or(false))
+    });
+    let _handles = disk::binary_guard_running(&root, session)?;
     let stage = root.join("staging").join(format!("update-{}", disk::id()?));
     let result = (|| {
         let incoming = package.expand(&stage)?;

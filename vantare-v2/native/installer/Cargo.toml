@@ -51,6 +51,11 @@ name = "vantare-uninstall"
 path = "src/bin/vantare-uninstall.rs"
 required-features = ["write-engine"]
 
+[[bin]]
+name = "vantare-motor"
+path = "src/bin/vantare-motor.rs"
+required-features = ["write-engine"]
+
 [[test]]
 name = "contract"
 required-features = ["write-engine"]

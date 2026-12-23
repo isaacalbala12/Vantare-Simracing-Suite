@@ -296,6 +296,33 @@ pub fn running_image(image: &Path) -> Result<Option<u32>> {
         next = unsafe { Process32NextW(snapshot, &raw mut entry) };
     }
 }
+/// Image of the process that started this one, as Windows reports it.
+pub fn parent_image() -> Option<PathBuf> {
+    use windows::Win32::{
+        Foundation::CloseHandle,
+        System::Diagnostics::ToolHelp::{
+            CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
+            TH32CS_SNAPPROCESS,
+        },
+    };
+    let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) }.ok()?;
+    let mut entry = PROCESSENTRY32W {
+        dwSize: u32::try_from(std::mem::size_of::<PROCESSENTRY32W>()).ok()?,
+        ..Default::default()
+    };
+    let mut parent = None;
+    let mut next = unsafe { Process32FirstW(snapshot, &raw mut entry) };
+    while next.is_ok() {
+        if entry.th32ProcessID == std::process::id() {
+            parent = Some(entry.th32ParentProcessID);
+            break;
+        }
+        next = unsafe { Process32NextW(snapshot, &raw mut entry) };
+    }
+    let _ = unsafe { CloseHandle(snapshot) };
+    process_image(parent?)
+}
+
 fn process_image(pid: u32) -> Option<PathBuf> {
     use std::os::windows::{
         ffi::OsStringExt,

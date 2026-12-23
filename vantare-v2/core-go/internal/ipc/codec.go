@@ -69,31 +69,7 @@ type DemandSnapshotMessage struct {
 	Snapshot       SnapshotDTO     `json:"snapshot" required:"true"`
 	Requested      Demand          `json:"requested" required:"true"`
 	Delivered      Demand          `json:"delivered" required:"true"`
-	RecordingEvent *RecordingEvent `json:"recordingEvent,omitempty"`
-}
-
-func (m *DemandSnapshotMessage) UnmarshalJSON(data []byte) error {
-	type wire struct {
-		Snapshot       SnapshotDTO     `json:"snapshot" required:"true"`
-		Requested      Demand          `json:"requested" required:"true"`
-		Delivered      Demand          `json:"delivered" required:"true"`
-		RecordingEvent json.RawMessage `json:"recordingEvent"`
-	}
-	var decoded wire
-	if err := decodeObject(data, &decoded, false); err != nil {
-		return err
-	}
-	var event RecordingEvent
-	if len(decoded.RecordingEvent) > 0 {
-		if err := validateEventJSON(decoded.RecordingEvent); err != nil {
-			return err
-		}
-	}
-	*m = DemandSnapshotMessage{Snapshot: decoded.Snapshot, Requested: decoded.Requested, Delivered: decoded.Delivered}
-	if decodeObject(decoded.RecordingEvent, &event, false) == nil {
-		m.RecordingEvent = &event
-	}
-	return nil
+	RecordingEvent *RecordingEvent `json:"recordingEvent,omitempty" tolerant:"true"`
 }
 
 // Serde's Value reader rejects numbers outside f64 and excess nesting, even
@@ -139,7 +115,8 @@ type Message struct {
 }
 
 func (m Message) MarshalJSON() ([]byte, error)     { return marshalExternal(m) }
-func (m *Message) UnmarshalJSON(data []byte) error { return unmarshalExternal(data, m) }
+func (m *Message) UnmarshalJSON(data []byte) error { return decodeValid(data, m) }
+func (Message) externalEnum()                      {}
 func Negotiate(minimum, maximum uint32) (uint32, bool) {
 	return DTOVersion, minimum <= DTOVersion && maximum >= DTOVersion
 }
@@ -154,7 +131,7 @@ func ReadBuffered(r io.Reader, scratch *[]byte) (Message, error) {
 	if err := readFrame(r, scratch, MaxMessage, true); err != nil {
 		return message, err
 	}
-	if err := unmarshalWire(*scratch, &message); err != nil {
+	if err := decodeWire(*scratch, &message); err != nil {
 		return Message{}, fmt.Errorf("JSON: %w", err)
 	}
 	return message, nil

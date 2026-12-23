@@ -205,3 +205,24 @@ func BenchmarkPhoto47(b *testing.B) {
 		b.SetBytes(int64(len(scratch)))
 	})
 }
+
+func BenchmarkRead47(b *testing.B) {
+	photo := goldenPhotos(b, "lmu47", 5000)[0]
+	var frame []byte
+	var message bytes.Buffer
+	if err := WriteSnapshot(&message, &photo, &frame); err != nil {
+		b.Fatal(err)
+	}
+	var scratch []byte
+	b.ReportAllocs()
+	b.SetBytes(int64(message.Len()))
+	for b.Loop() {
+		m, err := ReadBuffered(bytes.NewReader(message.Bytes()), &scratch)
+		if err != nil {
+			b.Fatal(err)
+		}
+		if _, err := m.Snapshot.Snapshot(); err != nil {
+			b.Fatal(err)
+		}
+	}
+}

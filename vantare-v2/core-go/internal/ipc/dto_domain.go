@@ -247,7 +247,7 @@ func SnapshotFromJSON(data []byte) (domain.Snapshot, error)      { return decode
 func SnapshotFromSavedJSON(data []byte) (domain.Snapshot, error) { return decodeSnapshot(data, true) }
 func decodeSnapshot(data []byte, saved bool) (domain.Snapshot, error) {
 	var dto SnapshotDTO
-	if err := json.Unmarshal(data, &dto); err != nil {
+	if err := decodeWire(data, &dto); err != nil {
 		return domain.Snapshot{}, fmt.Errorf("JSON: %w", err)
 	}
 	if saved && dto.Version >= 7 && dto.Version <= 10 {

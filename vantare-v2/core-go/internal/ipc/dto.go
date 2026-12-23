@@ -26,8 +26,8 @@ const (
 	SourceKindDTOReplay SourceKindDTO = "replay"
 )
 
-func (v *SourceKindDTO) UnmarshalJSON(data []byte) error {
-	return decodeEnum(data, v, "", SourceKindDTOLive, SourceKindDTOReplay)
+func (SourceKindDTO) variants() []string {
+	return []string{string(SourceKindDTOLive), string(SourceKindDTOReplay)}
 }
 
 type CapabilityDTO string
@@ -39,8 +39,8 @@ const (
 	CapabilityDTOFresh       CapabilityDTO = "fresh"
 )
 
-func (v *CapabilityDTO) UnmarshalJSON(data []byte) error {
-	return decodeEnum(data, v, "", CapabilityDTOUnsupported, CapabilityDTOSupported, CapabilityDTOWithData, CapabilityDTOFresh)
+func (CapabilityDTO) variants() []string {
+	return []string{string(CapabilityDTOUnsupported), string(CapabilityDTOSupported), string(CapabilityDTOWithData), string(CapabilityDTOFresh)}
 }
 
 type CapabilitiesDTO struct {
@@ -71,8 +71,8 @@ const (
 	SourceStateDTOLost    SourceStateDTO = "lost"
 )
 
-func (v *SourceStateDTO) UnmarshalJSON(data []byte) error {
-	return decodeEnum(data, v, "", SourceStateDTOWaiting, SourceStateDTOLive, SourceStateDTOPaused, SourceStateDTOStale, SourceStateDTOLost)
+func (SourceStateDTO) variants() []string {
+	return []string{string(SourceStateDTOWaiting), string(SourceStateDTOLive), string(SourceStateDTOPaused), string(SourceStateDTOStale), string(SourceStateDTOLost)}
 }
 
 type StateDTO struct {
@@ -95,8 +95,8 @@ const (
 	DrivingSituationDTOReplay  DrivingSituationDTO = "replay"
 )
 
-func (v *DrivingSituationDTO) UnmarshalJSON(data []byte) error {
-	return decodeEnum(data, v, "", DrivingSituationDTOUnknown, DrivingSituationDTOOnTrack, DrivingSituationDTOGarage, DrivingSituationDTOPaused, DrivingSituationDTOReplay)
+func (DrivingSituationDTO) variants() []string {
+	return []string{string(DrivingSituationDTOUnknown), string(DrivingSituationDTOOnTrack), string(DrivingSituationDTOGarage), string(DrivingSituationDTOPaused), string(DrivingSituationDTOReplay)}
 }
 
 type SessionDTO struct {
@@ -132,8 +132,8 @@ type SessionKindDTO struct {
 	Other      *string   `json:"other"`
 }
 
-func (v SessionKindDTO) MarshalJSON() ([]byte, error)     { return marshalExternal(v) }
-func (v *SessionKindDTO) UnmarshalJSON(data []byte) error { return unmarshalExternal(data, v) }
+func (v SessionKindDTO) MarshalJSON() ([]byte, error) { return marshalExternal(v) }
+func (SessionKindDTO) externalEnum()                  {}
 
 type SessionStateDTO string
 
@@ -144,8 +144,8 @@ const (
 	SessionStateDTOFinished    SessionStateDTO = "finished"
 )
 
-func (v *SessionStateDTO) UnmarshalJSON(data []byte) error {
-	return decodeEnum(data, v, "", SessionStateDTOPreparing, SessionStateDTORunning, SessionStateDTOInterrupted, SessionStateDTOFinished)
+func (SessionStateDTO) variants() []string {
+	return []string{string(SessionStateDTOPreparing), string(SessionStateDTORunning), string(SessionStateDTOInterrupted), string(SessionStateDTOFinished)}
 }
 
 type FlagDTO struct {
@@ -164,8 +164,8 @@ type FlagKindDTO struct {
 	Other     *string   `json:"other"`
 }
 
-func (v FlagKindDTO) MarshalJSON() ([]byte, error)     { return marshalExternal(v) }
-func (v *FlagKindDTO) UnmarshalJSON(data []byte) error { return unmarshalExternal(data, v) }
+func (v FlagKindDTO) MarshalJSON() ([]byte, error) { return marshalExternal(v) }
+func (FlagKindDTO) externalEnum()                  {}
 
 type FlagScopeDTO struct {
 	Session *struct{} `json:"session"`
@@ -173,8 +173,8 @@ type FlagScopeDTO struct {
 	Car     *uint32   `json:"car"`
 }
 
-func (v FlagScopeDTO) MarshalJSON() ([]byte, error)     { return marshalExternal(v) }
-func (v *FlagScopeDTO) UnmarshalJSON(data []byte) error { return unmarshalExternal(data, v) }
+func (v FlagScopeDTO) MarshalJSON() ([]byte, error) { return marshalExternal(v) }
+func (FlagScopeDTO) externalEnum()                  {}
 
 type CarDTO struct {
 	ID                   uint32                       `json:"id" required:"true"`
@@ -222,8 +222,8 @@ const (
 	DriverRatingDTOPlatinum DriverRatingDTO = "platinum"
 )
 
-func (v *DriverRatingDTO) UnmarshalJSON(data []byte) error {
-	return decodeEnum(data, v, "", DriverRatingDTOBronze, DriverRatingDTOSilver, DriverRatingDTOGold, DriverRatingDTOPlatinum)
+func (DriverRatingDTO) variants() []string {
+	return []string{string(DriverRatingDTOBronze), string(DriverRatingDTOSilver), string(DriverRatingDTOGold), string(DriverRatingDTOPlatinum)}
 }
 
 type TyreCompoundDTO string
@@ -235,8 +235,8 @@ const (
 	TyreCompoundDTOWet    TyreCompoundDTO = "wet"
 )
 
-func (v *TyreCompoundDTO) UnmarshalJSON(data []byte) error {
-	return decodeEnum(data, v, "", TyreCompoundDTOSoft, TyreCompoundDTOMedium, TyreCompoundDTOHard, TyreCompoundDTOWet)
+func (TyreCompoundDTO) variants() []string {
+	return []string{string(TyreCompoundDTOSoft), string(TyreCompoundDTOMedium), string(TyreCompoundDTOHard), string(TyreCompoundDTOWet)}
 }
 
 type GapDTOTime struct {
@@ -252,8 +252,8 @@ type GapDTO struct {
 	Laps *GapDTOLaps `json:"laps"`
 }
 
-func (v GapDTO) MarshalJSON() ([]byte, error)     { return marshalExternal(v) }
-func (v *GapDTO) UnmarshalJSON(data []byte) error { return unmarshalExternal(data, v) }
+func (v GapDTO) MarshalJSON() ([]byte, error) { return marshalExternal(v) }
+func (GapDTO) externalEnum()                  {}
 
 type PoseDTO struct {
 	XM     jsonx.F64 `json:"x_m" required:"true"`
@@ -306,51 +306,8 @@ const (
 	StartPhaseDTORacing    StartPhaseDTO = "racing"
 )
 
-func (v *StartPhaseDTO) UnmarshalJSON(data []byte) error {
-	return decodeEnum(data, v, "", StartPhaseDTOGrid, StartPhaseDTOFormation, StartPhaseDTOCountdown, StartPhaseDTORacing)
+func (StartPhaseDTO) variants() []string {
+	return []string{string(StartPhaseDTOGrid), string(StartPhaseDTOFormation), string(StartPhaseDTOCountdown), string(StartPhaseDTORacing)}
 }
 
-func (v *SnapshotDTO) UnmarshalJSON(data []byte) error {
-	type wire SnapshotDTO
-	return decodeObject(data, (*wire)(v), false)
-}
-
-func (v *OriginDTO) UnmarshalJSON(data []byte) error {
-	type wire OriginDTO
-	return decodeObject(data, (*wire)(v), false)
-}
-
-func (v *CapabilitiesDTO) UnmarshalJSON(data []byte) error {
-	type wire CapabilitiesDTO
-	return decodeObject(data, (*wire)(v), false)
-}
-
-func (v *StateDTO) UnmarshalJSON(data []byte) error {
-	type wire StateDTO
-	return decodeObject(data, (*wire)(v), false)
-}
-
-func (v *SessionDTO) UnmarshalJSON(data []byte) error {
-	type wire SessionDTO
-	return decodeObject(data, (*wire)(v), false)
-}
-
-func (v *FlagDTO) UnmarshalJSON(data []byte) error {
-	type wire FlagDTO
-	return decodeObject(data, (*wire)(v), false)
-}
-
-func (v *CarDTO) UnmarshalJSON(data []byte) error {
-	type wire CarDTO
-	return decodeObject(data, (*wire)(v), false)
-}
-
-func (v *PoseDTO) UnmarshalJSON(data []byte) error {
-	type wire PoseDTO
-	return decodeObject(data, (*wire)(v), false)
-}
-
-func (v *PlayerDTO) UnmarshalJSON(data []byte) error {
-	type wire PlayerDTO
-	return decodeObject(data, (*wire)(v), false)
-}
+func (v *SnapshotDTO) UnmarshalJSON(data []byte) error { return decodeValid(data, v) }

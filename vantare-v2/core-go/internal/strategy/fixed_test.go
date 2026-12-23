@@ -580,6 +580,8 @@ func decisionWithStops(stints []uint32, stops [][3]float64) DecisionVector {
 func TestReplaySaysWhereItRunsOut(t *testing.T) {
 	energy := twelveLaps(t)
 	energy.VECapacityPercent, energy.VEPerLapPercent = ManualScalar(100), ManualScalar(15)
+	tied := twelveLaps(t)
+	tied.VECapacityPercent, tied.VEPerLapPercent = ManualScalar(100), ManualScalar(10)
 	worn := twelveLaps(t)
 	worn.TyreLifeLaps = ManualScalar(5)
 	short := twelveLaps(t)
@@ -592,6 +594,7 @@ func TestReplaySaysWhereItRunsOut(t *testing.T) {
 		failure  *ReplayFailure
 	}{
 		{"combustible", twelveLaps(t), decisionWithStops([]uint32{3, 9}, [][3]float64{{0, 0, 1}}), "resource_exhausted", &ReplayFailure{1, 11, ExhaustedFuel}},
+		{"combustible antes que energía", tied, decisionWithStops([]uint32{11, 1}, [][3]float64{{0, 0, 1}}), "resource_exhausted", &ReplayFailure{0, 11, ExhaustedFuel}},
 		{"llega", twelveLaps(t), decisionWithStops([]uint32{3, 9}, [][3]float64{{4, 0, 1}}), "", nil},
 		{"primer tramo", twelveLaps(t), decisionWithStops([]uint32{11, 1}, [][3]float64{{0, 0, 1}}), "resource_exhausted", &ReplayFailure{0, 11, ExhaustedFuel}},
 		{"energía", energy, decisionWithStops([]uint32{8, 4}, [][3]float64{{4, 60, 1}}), "resource_exhausted", &ReplayFailure{0, 7, ExhaustedVirtualEnergy}},

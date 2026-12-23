@@ -4,6 +4,7 @@ package strategy
 // caso válido de los oráculos y se estropea un solo dato.
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -120,6 +121,11 @@ func TestModelRejectsTyres(t *testing.T) {
 		no("raceDurationSeconds", "raceDurationSeconds", 0.0),
 		no("baseLapClimateBucket", "baseLapClimateBucket", "snow"),
 		no("fuelWeight.presence", "fuelWeight", map[string]any{"presence": "missing", "secondsPerLiter": 1, "provenance": map[string]any{}, "confidence": map[string]any{}}),
+		no("compound curve >256", "compoundPace/0/degradationPerLapSeconds", 0, "compoundPace/0/curve", make257()),
+		no("compound produces nonpositive lap time", "compoundPace/0/degradationPerLapSeconds", 0, "compoundPace/0/curve", []any{},
+			"compoundPace/0/paceDeltaSeconds", -f64Or(get(base, "baseLapSeconds", "value"))),
+		no("tyre state/corner history", tyre+"state", "mounted", tyre+"stints", 1, tyre+"mountedCorner", "front_left", tyre+"lockedCorner", "front_right"),
+		no("raceDurationSeconds", "formation/seconds/value", 10, "raceDurationSeconds", 10),
 		{"unsupported_native_dimension: unknown field", []any{"telemetry", 1}},
 	})
 }
@@ -144,6 +150,9 @@ func TestModelRejectsSaving(t *testing.T) {
 		no("declared saving identifier", "savingCost", saving("fallback", "manual", level("none", 0.1))),
 		no("declared saving identifier", "savingCost", saving("fallback", "manual", level("a", 0.1), level("a", 0.1))),
 		no("declared saving fuel", "savingCost", saving("fallback", "manual", level("a", -0.1))),
+		no("savingCost.levels", "savingCost", saving("fallback", "manual", levels17()...)),
+		no("reserve.kind", "fuelReserve", map[string]any{"kind": "x", "selection": map[string]any{"provenance": source("manual"),
+			"confidence": map[string]any{"level": "low", "basis": "b"}}}),
 		no("saving exceeds consumption", "savingCost", saving("fallback", "manual", level("a", 1000))),
 	})
 }
@@ -245,6 +254,12 @@ func TestModelRejectsProjection(t *testing.T) {
 		no("combined curve point", curve+"points/0/sampleSize", 0),
 		no("curve point range", curve+"points/0/rangeLower", 2, curve+"points/0/rangeUpper", 1),
 		no("curve incomplete point range", curve+"points/0/rangeLower", 2, curve+"points/0/rangeUpper", del{}),
+		{"campo inválido: projection pit VE rise", []any{"projection/pit/presence", "valid", "projection/pit/observedIntervals",
+			[]any{map[string]any{"durationSeconds": 1, "hasFuelRise": true, "veRatePPerS": 1}}}},
+		{"campo inválido: projection class pace reference", []any{"projection/classPace", map[string]any{"presence": "missing",
+			"provenance": map[string]any{"kind": "manual", "sourceId": "s"}, "confidence": map[string]any{"computationVersion": "v"}}}},
+		no("derived saving levels", "projection/savingCost", map[string]any{"presence": "valid", "levels": levels17(),
+			"provenance": map[string]any{"kind": "manual", "sourceId": "s"}, "confidence": map[string]any{"computationVersion": "v"}}),
 		no("sourceRevisions must cover sessions", "projection/sourceRevisions", []any{}),
 		no("sourceRevision digest", "projection/sourceRevisions", []any{ref}),
 		{"campo inválido: projection pit duration", []any{"projection/pit/presence", "valid", "projection/pit/observedIntervals", []any{map[string]any{"durationSeconds": 0}}}},
@@ -266,10 +281,15 @@ func TestDocumentRejections(t *testing.T) {
 	event["availability"] = map[string]any{"driver-1": []any{map[string]any{"state": "ok", "from": 0, "to": 10}}}
 	event["tyreInventory"] = map[string]any{"sets": []any{map[string]any{"compound": "soft", "count": 1, "presence": "valid", "provenance": source}}}
 	doc := map[string]any{"contractVersion": "strategy.v2", "schemaVersion": "2.1.0", "generatedAt": "2026-01-01T00:00:00Z", "events": []any{event}}
+	event["combination"] = map[string]any{"combinationId": "c", "sessions": []any{
+		map[string]any{"sessionId": "a", "included": true}, map[string]any{"sessionId": "b", "included": false}}}
 	base := tree(doc)
 	if err := ValidateDocument(base); err != nil {
 		t.Fatal(err)
 	}
+	manual := map[string]any{"kind": "manual", "sourceId": "test"}
+	weighted := func(id, at string) any { return map[string]any{"weight": 1, "scenario": weatherScenario(id, at)} }
+	const utc = "2026-01-01T00:00:00Z"
 	e, limit := "events/0/", "events/0/rules/value/driverLimits/driver-1/"
 	set := e + "tyreInventory/sets/0/"
 	window := func(from, to int) any { return map[string]any{"state": "ok", "from": from, "to": to} }
@@ -340,6 +360,18 @@ func TestDocumentRejections(t *testing.T) {
 		{"campo inválido: padding base64", e + "rawLegacy", "A==="},
 		{"campo inválido: backup byte array", e + "rawLegacy", []any{256}},
 		{"campo inválido: archive.journalId", "migrationArchives", []any{map[string]any{}}},
+		{"campo inválido: event.rules requires", "migrationArchives", []any{map[string]any{"journalId": "j", "archivedAt": utc, "generatedAt": utc, "events": []any{event}}}},
+		{"campo inválido: driver.order", e + "drivers", []any{map[string]any{"id": "driver-1", "order": 0}, map[string]any{"id": "otro", "order": 0}}},
+		{"campo inválido: event.rules.requiredWindows", e + "rules/value/requiredWindows", slices.Repeat([]any{map[string]any{"fromLap": 1, "toLap": 2}}, 17)},
+		{"campo inválido: event.rules.requiredWindows", e + "rules/value/requiredWindows", []any{map[string]any{"fromLap": 1, "toLap": 100_000}}},
+		{"campo inválido: event.rules.driverLimits.unavailableTime", limit + "unavailableTime", []any{map[string]any{"fromSeconds": 5, "toSeconds": 5}}},
+		{"campo inválido: scenarioId", e + "weatherScenarios", []any{weighted(strings.Repeat("x", 129), utc)}},
+		{"campo inválido: weather UTC", e + "weatherScenarios", []any{weighted("w", "2026-01-01T00:00:00+00:00")}},
+		{"campo inválido: scenario duplicate", e + "weatherScenarios", []any{weighted("w", utc), weighted("w", utc)}},
+		{"campo inválido: projection.selection", e + "planningInputs/projection", map[string]any{"contractVersion": "strategyinputprojection.v2",
+			"generatedAt": utc, "computationVersion": "v", "combinationId": "c", "sourceSessions": []any{"b"}}},
+		{"campo inválido: confidence.range", e + "planningInputs/overrides/reserve_laps", map[string]any{"value": 0, "presence": "valid",
+			"provenance": manual, "confidence": map[string]any{"computationVersion": "v", "rangeLower": 2, "rangeUpper": 1}}},
 	} {
 		v := deepCopy(base)
 		put(t, v, c.path, c.value)
@@ -410,4 +442,20 @@ func TestAdverseTyreLifeRoundsDown(t *testing.T) {
 			t.Error(lower, got)
 		}
 	}
+}
+
+func make257() []any {
+	out := make([]any, 257)
+	for i := range out {
+		out[i] = map[string]any{"lapInStint": i + 1, "deltaSeconds": 0.0}
+	}
+	return out
+}
+
+func levels17() []any {
+	out := make([]any, 17)
+	for i := range out {
+		out[i] = map[string]any{"level": strconv.Itoa(i), "fuelSavedPerLap": 0.0, "veSavedPerLap": 0.0, "timeCostPerLap": 0.1}
+	}
+	return out
 }

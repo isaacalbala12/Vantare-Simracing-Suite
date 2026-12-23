@@ -447,6 +447,7 @@ func TestAnalysisRevisions(t *testing.T) {
 		{nil, []AnalysisRevisionRef{ref}}, {sessions, nil}, {[]string{"session-1", "session-2"}, []AnalysisRevisionRef{ref}},
 		{[]string{"session-1", "session-1"}, []AnalysisRevisionRef{ref, ref}}, {[]string{"session-2"}, []AnalysisRevisionRef{ref}},
 		{sessions, []AnalysisRevisionRef{upper}},
+		{[]string{strings.Repeat("s", 257)}, []AnalysisRevisionRef{{strings.Repeat("s", 257), digest, digest, digest}}},
 	} {
 		if err := ValidateAnalysisRevisions(c.sessions, c.refs); err == nil || err.Error() != "invalid_source_revisions" {
 			t.Error(c, err)
@@ -509,6 +510,16 @@ func TestRepositoryImport(t *testing.T) {
 		if draft, err := load(data); err == nil || draft != nil {
 			t.Error(name, err)
 		}
+	}
+	// La v1 no llevaba documento.
+	signed := `{"repositoryVersion":"` + repositoryV1 + `","hashAlgorithm":"` + repositoryHash + `","generation":1,"drafts":[{}],"revisions":[],"strategyDocument":{}}`
+	compact, err := compactRepository([]byte(signed))
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := sha256.Sum256(compact)
+	if draft, err := load([]byte(strings.TrimSuffix(signed, "}") + `,"contentHash":"` + hex.EncodeToString(digest[:]) + `"}`)); err == nil || draft != nil {
+		t.Error("v1 con documento", err)
 	}
 	// Por encima de 64 MiB se rechaza sin leerlo.
 	if err := os.Truncate(path, maxRepositoryBytes+1); err != nil {

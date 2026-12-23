@@ -111,3 +111,13 @@ func (d *Document) SaveProfile(profile Profile) error {
 	*d = candidate
 	return nil
 }
+
+// LmuTrigger dispara al pasar LMU de cerrado a abierto.
+type LmuTrigger struct{ seen, open bool }
+
+func (t *LmuTrigger) Observe(enabled, open bool) bool {
+	current := enabled && open
+	fire := current && t.seen && !t.open
+	t.seen, t.open = true, current
+	return fire
+}

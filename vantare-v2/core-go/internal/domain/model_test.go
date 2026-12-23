@@ -151,8 +151,27 @@ func TestScopeIsSourceSessionAndPlayer(t *testing.T) {
 }
 
 func TestSmallRules(t *testing.T) {
+	for _, kind := range []SourceKind{SourceKindLive, SourceKindReplay} {
+		for state := SourceStateWaiting; state <= SourceStateLost; state++ {
+			s := DefaultSnapshot()
+			s.Origin.Source.Kind, s.State.SourceState = kind, state
+			if IsLive(&s) != (kind == SourceKindLive && state == SourceStateLive) {
+				t.Fatal(kind, state)
+			}
+		}
+	}
 	if KnownSimulator("lmu") != "lmu" || KnownSimulator("ac") != "unknown" || KnownSimulator("") != "unknown" {
 		t.Fatal("simulador")
+	}
+	for in, want := range map[string]string{
+		"José María López": "José María López", "a\u202ebc": "abc", "a\u2066b\u2069c": "abc",
+		"\ufeffNombre": "Nombre", "No\u200bmbre": "Nombre", "Juan\tPerez": "Juan Perez",
+		"Linea\u007fUno": "Linea Uno", "\x00Nombre\x1f": "Nombre", "a\u2028b": "a b",
+		"   ": "", "\u202e": "", "a\u061cbc": "abc", "a\u2062b\u2063c": "abc",
+	} {
+		if got := SanitizeDisplay(in); got != want {
+			t.Errorf("%q → %q", in, got)
+		}
 	}
 	if (WidgetKindPedals.Name() != "pedals") || ReasonOfSource(SourceStateLost).Text() != "pipe sin actividad >=5000ms" {
 		t.Fatal("textos")

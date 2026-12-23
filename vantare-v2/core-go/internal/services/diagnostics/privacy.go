@@ -243,6 +243,24 @@ func AnonymousID(root string) (string, error) {
 	return string(data), nil
 }
 
+// ConsentedUsageID no crea identificador sin consentimiento de uso vigente.
+func ConsentedUsageID(root string) (*string, error) {
+	unlock, err := consentLock(root)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	p, err := Load(root)
+	if err != nil || !p.Usage {
+		return nil, err
+	}
+	id, err := AnonymousID(root)
+	if err != nil {
+		return nil, err
+	}
+	return &id, nil
+}
+
 // writeNew crea el archivo y lo deja en disco.
 func writeNew(path string, data []byte) error {
 	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)

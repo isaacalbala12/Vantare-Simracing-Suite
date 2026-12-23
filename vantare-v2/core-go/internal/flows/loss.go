@@ -17,6 +17,15 @@ const (
 	LossUnknown LossCause = "unknown"
 )
 
+// LossCauseFromName devuelve "" si el nombre no es de una causa.
+func LossCauseFromName(name string) LossCause {
+	switch c := LossCause(name); c {
+	case LossCaptureBackpressure, LossWriterDown, LossMixed, LossUnknown:
+		return c
+	}
+	return ""
+}
+
 // Merge junta dos grupos de pérdidas: una duda lo deja todo en duda y dos
 // causas confirmadas distintas son Mixed.
 func (c LossCause) Merge(other LossCause) LossCause {

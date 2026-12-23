@@ -29,6 +29,14 @@ func TestMergingCausesNeverInventsOne(t *testing.T) {
 			t.Errorf("merge %v", v)
 		}
 	}
+	for _, name := range []string{"captureBackpressure", "writerDown", "mixed", "unknown"} {
+		if string(LossCauseFromName(name)) != name {
+			t.Errorf("nombre %q", name)
+		}
+	}
+	if LossCauseFromName("pcBusy") != "" {
+		t.Error("nombre ajeno aceptado")
+	}
 }
 
 func TestAFullQueueIsLoadOnlyWhileNothingSaysStorageWasFailing(t *testing.T) {

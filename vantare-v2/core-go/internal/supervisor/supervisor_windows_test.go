@@ -362,23 +362,21 @@ func TestNothingSurvivesASession(t *testing.T) {
 	}
 	runtime.GC()
 	goroutines := runtime.NumGoroutine()
-	// The Go runtime creates threads, and their handles, on demand under load:
-	// that stops, while a leak adds at least one handle per cycle in every batch.
-	for batch := 0; ; batch++ {
-		handles := handleCount(t)
-		for range 10 {
-			cycle()
-		}
+	// Every cycle is measured. The Go runtime creates threads, and their
+	// handles, on demand, in a few cycles; a leak grows in all of them.
+	const cycles = 15
+	grown := make([]int, cycles)
+	handles := int(handleCount(t))
+	for i := range grown {
+		cycle()
+		waitFor(t, "goroutines", func() bool { return runtime.NumGoroutine() <= goroutines })
 		runtime.GC()
-		got := handleCount(t)
-		if got < handles+10 {
-			break
-		}
-		if batch == 3 {
-			t.Fatalf("handles %d -> %d", handles, got)
-		}
+		now := int(handleCount(t))
+		grown[i], handles = now-handles, now
 	}
-	waitFor(t, "goroutines", func() bool { return runtime.NumGoroutine() <= goroutines })
+	if sorted := slices.Sorted(slices.Values(grown)); sorted[cycles/2] >= 1 {
+		t.Fatalf("handles por ciclo: %v", grown)
+	}
 }
 
 func TestEngineAndChildArguments(t *testing.T) {

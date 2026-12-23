@@ -7118,7 +7118,8 @@ fn pending_pair(fixture: &Fixture) -> (PathBuf, PathBuf) {
 }
 fn recover(fixture: &Fixture) {
     let view = Installation::read(&fixture.root).expect("readable installation");
-    operations::recover_launcher(&fixture.root, view.state.as_ref().unwrap()).expect("launcher");
+    operations::recover_launcher(&fixture.root, view.state.as_ref().expect("state"))
+        .expect("launcher");
     assert!(!operations::discard_stale_boot_marker(&fixture.root).expect("marker"));
 }
 
@@ -7204,7 +7205,7 @@ fn a_damaged_launcher_of_the_active_version_never_replaces_the_root_one() {
     let sound = fs::read(&launcher).unwrap();
     fs::write(fixture.active().join("bin/vantare.exe"), b"damaged").unwrap();
     let view = Installation::read(&fixture.root).unwrap();
-    operations::recover_launcher(&fixture.root, view.state.as_ref().unwrap())
+    operations::recover_launcher(&fixture.root, view.state.as_ref().expect("state"))
         .expect_err("damaged source");
     assert_eq!(fs::read(&launcher).unwrap(), sound);
 }

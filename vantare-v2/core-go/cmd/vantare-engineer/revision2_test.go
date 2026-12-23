@@ -7,8 +7,11 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
+
+	"vantare/core/internal/ipc/pipe"
 )
 
 // Abierto desde el Explorador no hay consola: los ejecutables publicados son
@@ -30,4 +33,31 @@ func TestRevision2TheEngineerRunsWithoutAConsole(t *testing.T) {
 		stdin.Close()
 		<-done
 	}
+}
+
+// Un disco que no deja guardar el cursor no calla la radio: avisa, reintenta y
+// lo guarda cuando vuelve.
+func TestAnUnsavableCursorDoesNotStopTheEngineer(t *testing.T) {
+	f := &fakeRights{answered: true}
+	f.granted.Store(true)
+	grant(t, f)
+	image := self(t)
+	w := startWorker(t, image, func(pipe.Peer) bool { return true })
+	w.confirmed()
+	// Una carpeta en su sitio: renombrar encima falla.
+	if err := os.Remove(w.cursor); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(w.cursor, "ocupado"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for laps := uint32(1); laps <= 2; laps++ {
+		w.publish(laps)
+		eventually(t, "la radio calló", func() bool { return strings.Count(w.out.String(), spoken) >= int(laps) })
+	}
+	eventually(t, "sin aviso", func() bool { return strings.Contains(w.out.String(), "cursor sin guardar") })
+	if err := os.RemoveAll(w.cursor); err != nil {
+		t.Fatal(err)
+	}
+	w.confirmed()
 }

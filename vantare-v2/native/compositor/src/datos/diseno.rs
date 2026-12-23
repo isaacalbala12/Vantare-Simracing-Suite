@@ -776,7 +776,8 @@ fn filas(o: &Obra<'_>, colocadas: &[(Columna, f32, f32)], ancho: f32) -> Value {
         caja(
             "clase",
             con(
-                o.en(margen, (alto - punto) / 2.0, punto, punto),
+                // Como el pintor actual, el punto cae en píxel entero.
+                o.en(margen, (o.px((alto - punto) / 2.0)).round() / o.z, punto, punto),
                 json!({
                     "radio": o.px(if cuadrado { 1.0 } else { punto / 2.0 }),
                     "fondo": "$color.clase.{fila.clase}",
@@ -1094,15 +1095,15 @@ fn pie(o: &Obra<'_>, ancho: f32) -> Value {
         variante_pie(
             "trafico",
             vec![
-                texto(
-                    "flecha",
-                    "▲",
-                    con(
-                        o.en(margen, y, 14.0, h),
-                        json!({ "tipo": letra, "color": o.c("loss") }),
-                    ),
-                ),
-                izquierda("trafico_texto", "{pie_trafico}", margen + 14.0),
+                json!({
+                    "tipo": "caja", "id": "trafico_linea",
+                    "estilo": con(o.en(margen, y, interior, h), json!({ "direccion": "fila" })),
+                    "hijos": [
+                        // La flecha ocupa su propio ancho, como el «▲ » actual.
+                        texto("flecha", "▲ ", json!({ "tipo": letra, "color": o.c("loss"), "encoger": 0 })),
+                        texto("trafico_texto", "{pie_trafico}", json!({ "tipo": letra, "color": muted })),
+                    ],
+                }),
                 derecha(
                     "trafico_consejo",
                     if es {

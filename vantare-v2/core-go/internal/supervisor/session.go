@@ -52,6 +52,14 @@ type Policy struct {
 // Con una versión recién instalada y sin confirmar, overlays y Hub son
 // imprescindibles (Essential): el instalador solo la rechaza si la sesión se
 // cierra.
+//
+// Un núcleo colgado sin morir NO se detecta: aquí solo cuentan las salidas de
+// los procesos. El latido que ya existe en la tubería de fotos no sirve, porque
+// lo manda quien publica aunque el bucle de adquisición esté parado; y el
+// silencio total no distingue un cuelgue de un PC suspendido o un depurador.
+// Propuesta: que el latido lleve una cuenta de vueltas del bucle de adquisición
+// y relevar al núcleo solo si siguen llegando latidos (está vivo y planificado)
+// con la cuenta quieta 60 s. Pide cambiar el protocolo en ipc y el núcleo.
 const persistentDelay = 30 * time.Second
 
 func CorePolicy(budget uint32) Policy {

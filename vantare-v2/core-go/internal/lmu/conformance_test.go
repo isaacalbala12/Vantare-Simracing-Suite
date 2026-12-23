@@ -85,7 +85,7 @@ func TestPracticeFixtureObservation(t *testing.T) {
 	car := state.PlayerCar()
 	same(t, "sector", car.CurrentSector, domain.Reliable(uint8(0)))
 	about(t, "distancia", car.LapDistanceM, 1068.2296142578125)
-	unavailable(t, "cronómetro", car.LapElapsedS)
+	unavailable(t, "tiempo por posición", car.TrackTimeS)
 	c := state.Capabilities
 	for _, got := range []domain.Capability{c.SessionClock, c.Positions, c.LapTimes, c.PitStatus, c.Spatial,
 		c.DriverInputs, c.Powertrain, c.Fuel, c.Sectors, c.LapProgress} {
@@ -125,7 +125,8 @@ func TestTrackFixturesOfEveryBuild(t *testing.T) {
 	car := newest.PlayerCar()
 	same(t, "sector", car.CurrentSector, domain.Reliable(uint8(0)))
 	about(t, "distancia", car.LapDistanceM, 104.05534362792969)
-	about(t, "cronómetro", car.LapElapsedS, 1.7213701009750366)
+	about(t, "tiempo por posición", car.TrackTimeS, 1.7213701009750366)
+	unavailable(t, "sin inicio de vuelta no hay cronómetro", car.LapElapsedS)
 	c = newest.Capabilities
 	same(t, "capacidades", [4]domain.Capability{c.Fuel, c.Delta, c.Sectors, c.LapProgress},
 		[4]domain.Capability{domain.CapabilityFresh, domain.CapabilitySupported, domain.CapabilityFresh, domain.CapabilityFresh})
@@ -136,7 +137,7 @@ func TestTrackFixturesOfEveryBuild(t *testing.T) {
 	car = older.PlayerCar()
 	same(t, "sector", car.CurrentSector, domain.Reliable(uint8(0)))
 	unavailable(t, "distancia negativa", car.LapDistanceM)
-	unavailable(t, "sin cronómetro", car.LapElapsedS)
+	unavailable(t, "sin tiempo por posición", car.TrackTimeS)
 	unavailable(t, "longitud cero", older.Session.TrackLengthM)
 	same(t, "la parrilla declara sectores", older.Capabilities.Sectors, domain.CapabilityFresh)
 	same(t, "la parrilla declara progreso", older.Capabilities.LapProgress, domain.CapabilityFresh)
@@ -265,5 +266,5 @@ func TestCorpusNumbersFollowTheLatestRestRound(t *testing.T) {
 	about(t, "nivel", player.Fuel.LevelL, 50)
 	about(t, "capacidad", player.Fuel.CapacityL, 75)
 	about(t, "distancia", state.PlayerCar().LapDistanceM, 269.0178527832031)
-	about(t, "cronómetro", state.PlayerCar().LapElapsedS, 4.235666275024414)
+	about(t, "tiempo por posición", state.PlayerCar().TrackTimeS, 4.235666275024414)
 }

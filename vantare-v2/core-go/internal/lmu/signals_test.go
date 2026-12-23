@@ -187,8 +187,8 @@ func TestVelocityRotatesIntoPoseAxesAndPenaltiesArePending(t *testing.T) {
 	put64(b, scoringBase+336, 2) // matriz no ortonormal
 	unavailable(t, "matriz rota", once(t, b).Cars[0].VelocityMps)
 	binary.LittleEndian.PutUint16(b[scoringBase+194:], math.MaxUint16)
-	if _, err := (&translator{}).observe(b, "1.3.0.0", 0); err != errGrid {
-		t.Errorf("sanciones negativas: %v", err)
+	if o := once(t, b); len(o.Cars) != 43 || o.Session.MissingPosition == 0 {
+		t.Errorf("sanciones negativas: %d coches", len(o.Cars))
 	}
 }
 

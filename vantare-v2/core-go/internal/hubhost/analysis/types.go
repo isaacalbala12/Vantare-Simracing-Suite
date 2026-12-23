@@ -41,6 +41,8 @@ type Lap struct {
 	Speed         Signal   `json:"speed" required:"true"`
 	Throttle      Signal   `json:"throttle" required:"true"`
 	Brake         Signal   `json:"brake" required:"true"`
+	// OfficialMs es el tiempo oficial del simulador, si lo dejó escrito.
+	OfficialMs *uint32 `json:"-"`
 }
 
 // LapTimeApproxS es el tiempo de la última foto antes de meta, no el oficial.

@@ -67,6 +67,7 @@ func (d *driving) next() *domain.Observation {
 		car.Laps = domain.Reliable(lap)
 		car.LapDistanceM = domain.Reliable(part * 5000)
 		car.LapElapsedS = domain.Reliable(part * 16)
+		car.TrackTimeS = car.LapElapsedS
 		car.RelativeS = domain.Reliable(float64(i-20) + part)
 	}
 	o.State.Session.TrackLengthM = domain.Reliable(5000.0)

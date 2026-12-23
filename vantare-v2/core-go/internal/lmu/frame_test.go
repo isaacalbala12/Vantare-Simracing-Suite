@@ -190,13 +190,13 @@ func TestBrokenTelemetryPoseFallsBackToScoring(t *testing.T) {
 	same(t, "rotación rota", admitted(t, b, "1.3.0.0").vehicles[5].pose, optional[domain.Pose]{})
 }
 
-func TestNonUTF8DriverIsKeptButCarNameRejects(t *testing.T) {
+func TestNonUTF8DriverIsKeptButCarNameDropsTheRow(t *testing.T) {
 	b := real44(t)
 	copy(b[scoringBase+4:], []byte{'J', 0xe9, 'a', 0})
 	same(t, "piloto", admitted(t, b, "1.3.0.0").vehicles[0].driver, "J\ufffda")
 	b[scoringBase+36] = 0xe9
-	if err := new(frame).admit(b, "1.3.0.0"); err != errGrid {
-		t.Errorf("coche: %v", err)
+	if f := admitted(t, b, "1.3.0.0"); f.count != 43 || f.discarded != 1 {
+		t.Errorf("coche: %d coches, %d descartados", f.count, f.discarded)
 	}
 }
 
@@ -222,23 +222,26 @@ func TestInconsistentGridsAreRejected(t *testing.T) {
 	}{
 		{"105 coches", func(b []byte) { put32(b, 1736, 105) }, errVehicleCount},
 		{"negativos", func(b []byte) { put32(b, 1736, -1) }, errVehicleCount},
-		{"telemetría repetida", func(b []byte) { copy(b[telemetryBase+telemetryStride:], b[telemetryBase:telemetryBase+4]) }, errGrid},
+		{"telemetría repetida", func(b []byte) { copy(b[telemetryBase+telemetryStride:], b[telemetryBase:telemetryBase+4]) }, nil},
 		{"circuito sin fin", func(b []byte) { copy(b[1632:1696], slices.Repeat([]byte{'A'}, 64)) }, errTrack},
 		{"dos jugadores", func(b []byte) { b[scoringBase+196] = 1 }, errGrid},
-		{"dos líderes", func(b []byte) { b[scoringBase+scoringStride+199] = b[scoringBase+199] }, errGrid},
-		{"mejor NaN", func(b []byte) { put64(b, scoringBase+144, math.NaN()) }, errGrid},
-		{"posición 0", func(b []byte) { b[scoringBase+199] = 0 }, errGrid},
-		{"posición 105", func(b []byte) { b[scoringBase+199] = 105 }, errGrid},
-		{"sector 3", func(b []byte) { b[scoringBase+102] = 3 }, errGrid},
-		{"vueltas negativas", func(b []byte) { copy(b[scoringBase+100:], []byte{0xff, 0xff}) }, errGrid},
-		{"paradas negativas", func(b []byte) { copy(b[scoringBase+192:], []byte{0xff, 0xff}) }, errGrid},
-		{"vueltas al delante negativas", func(b []byte) { put32(b, scoringBase+240, -1) }, errGrid},
-		{"boxes 2", func(b []byte) { b[scoringBase+198] = 2 }, errGrid},
+		{"dos líderes", func(b []byte) { b[scoringBase+scoringStride+199] = b[scoringBase+199] }, nil},
+		{"mejor NaN", func(b []byte) { put64(b, scoringBase+144, math.NaN()) }, nil},
+		{"posición 0", func(b []byte) { b[scoringBase+199] = 0 }, nil},
+		{"posición 105", func(b []byte) { b[scoringBase+199] = 105 }, nil},
+		{"sector 3", func(b []byte) { b[scoringBase+102] = 3 }, nil},
+		{"vueltas negativas", func(b []byte) { copy(b[scoringBase+100:], []byte{0xff, 0xff}) }, nil},
+		{"paradas negativas", func(b []byte) { copy(b[scoringBase+192:], []byte{0xff, 0xff}) }, nil},
+		{"vueltas al delante negativas", func(b []byte) { put32(b, scoringBase+240, -1) }, nil},
+		{"boxes 2", func(b []byte) { b[scoringBase+198] = 2 }, nil},
 	} {
 		b := real44(t)
 		test.edit(b)
-		if err := new(frame).admit(b, "1.3.0.0"); err != test.want {
+		f := new(frame)
+		if err := f.admit(b, "1.3.0.0"); err != test.want {
 			t.Errorf("%s: %v", test.name, err)
+		} else if err == nil && (f.count != 43 || f.discarded != 1 || f.player != 42) {
+			t.Errorf("%s: %d coches, %d descartados, jugador %d", test.name, f.count, f.discarded, f.player)
 		}
 	}
 }

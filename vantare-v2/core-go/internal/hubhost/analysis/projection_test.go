@@ -57,7 +57,7 @@ func TestDeltaVectors(t *testing.T) {
 
 // naive es el oráculo O(n·m) de la semántica documentada.
 func naive(a, b []*Sample) (out [][2]float64) {
-	ref := channel(b, elapsedOf)
+	ref := track(b, elapsedOf)
 	var runs [][2]int
 	for i, p := range ref {
 		if n := len(runs); n > 0 && p.distance >= ref[runs[n-1][1]].distance {
@@ -67,7 +67,7 @@ func naive(a, b []*Sample) (out [][2]float64) {
 		}
 	}
 	slices.SortStableFunc(runs, func(x, y [2]int) int { return cmp.Compare(ref[x[0]].distance, ref[y[0]].distance) })
-	for _, p := range channel(a, elapsedOf) {
+	for _, p := range track(a, elapsedOf) {
 		for _, run := range runs {
 			if ref[run[0]].distance > p.distance || p.distance > ref[run[1]].distance {
 				continue

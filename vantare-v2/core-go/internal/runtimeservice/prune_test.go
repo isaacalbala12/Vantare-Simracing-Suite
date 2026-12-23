@@ -152,9 +152,14 @@ func TestFilesInUseAndDeleteErrorsDoNotAbortPruning(t *testing.T) {
 	os.Chmod(readonly, 0o444)
 	defer os.Chmod(readonly, 0o666)
 	s.file("series-3-1.duckdb", 10, 3)
+	// Con las dos que no se dejan, caben 2 y la nueva: con menos no se toca nada.
 	r := pruned(t, s.dir, time.Now(), 2, maxBytes)
+	if len(r.Items) != 2 || !r.quotaUnmet || !exists(s.path("series-3-1.duckdb")) {
+		t.Fatalf("cuota imposible: %+v", r)
+	}
+	r = pruned(t, s.dir, time.Now(), 3, maxBytes)
 	if len(r.Items) != 3 || r.Items[0].Result != "omitida en uso" || r.Items[1].Result != "error" ||
-		r.Items[2].Result != "borrada" || !r.quotaUnmet {
+		r.Items[2].Result != "borrada" || r.quotaUnmet {
 		t.Fatalf("%+v", r)
 	}
 }
@@ -166,6 +171,20 @@ func TestALockedWalKeepsDatabaseAndWal(t *testing.T) {
 	defer hold(t, w, 0)()
 	r := pruned(t, s.dir, time.Now(), 1, maxBytes)
 	if !exists(db) || !exists(w) || r.counts.Bytes != 11 || r.Items[0].Result != "omitida en uso" {
+		t.Fatalf("%+v", r)
+	}
+}
+
+// La cuota de bytes no se alcanza y la de número sí: solo cae lo que la cumple.
+func TestAnUnreachableByteQuotaStillKeepsTheCount(t *testing.T) {
+	s := newScratch(t)
+	held := s.file("series-1-1.duckdb", 60, 1)
+	defer hold(t, held, 1)()
+	for i := range 3 {
+		s.file(fmt.Sprintf("series-%d-1.duckdb", i+2), 1, i+2)
+	}
+	r := pruned(t, s.dir, time.Now(), 4, 50)
+	if exists(s.path("series-2-1.duckdb")) || !exists(s.path("series-3-1.duckdb")) || !exists(s.path("series-4-1.duckdb")) || !r.quotaUnmet {
 		t.Fatalf("%+v", r)
 	}
 }

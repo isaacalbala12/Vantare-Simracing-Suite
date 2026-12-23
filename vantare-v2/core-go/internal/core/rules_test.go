@@ -185,13 +185,13 @@ func TestDeltaReferencesUseOwnClassAndNativeValuesWin(t *testing.T) {
 
 func TestDeriveBoundaries(t *testing.T) {
 	s := domain.State{Player: &domain.Player{Car: 1}, Cars: []domain.Car{
-		{ID: 1, Laps: rel(uint32(1)), LapDistanceM: rel(10.0), LapElapsedS: rel(5.0), BestLapS: rel(100.0), LastLapS: rel(30.0)},
-		{ID: 2, Laps: rel(uint32(1)), LapDistanceM: rel(1000.0), LapElapsedS: rel(65.0)},
+		{ID: 1, Laps: rel(uint32(1)), LapDistanceM: rel(10.0), TrackTimeS: rel(5.0), BestLapS: rel(100.0), LastLapS: rel(30.0)},
+		{ID: 2, Laps: rel(uint32(1)), LapDistanceM: rel(1000.0), TrackTimeS: rel(65.0)},
 	}}
 	s.Session.TrackLengthM = rel(1000.0)
 	derive(&s)
 	eq(t, s.Cars[1].RelativeLaps, domain.Quality[int32]{}, "distancia igual a la longitud")
-	eq(t, s.Cars[1].RelativeS, est(-40.0), "la mejor vuelta manda sobre la última")
+	eq(t, s.Cars[1].RelativeS, est(-1.0), "sin estimada, fracción de vuelta por la mejor, no por la última")
 }
 
 func TestFuelBoundaries(t *testing.T) {
@@ -206,7 +206,7 @@ func TestFuelBoundaries(t *testing.T) {
 	f = &fuelTracker{}
 	over := func(level float64, lap uint32) f64 {
 		p := domain.Player{Fuel: domain.Fuel{LevelL: rel(level), CapacityL: rel(90.0)}}
-		f.derive(&p, &domain.Car{Laps: rel(lap), InPits: rel(false)})
+		f.derive(&p, &domain.Car{Laps: rel(lap), InPits: rel(false)}, false)
 		return p.Fuel.PerLapL
 	}
 	over(80, 0)
@@ -224,7 +224,7 @@ func TestFuelBoundaries(t *testing.T) {
 	f = &fuelTracker{}
 	energy := func(e float64, lap uint32, native f64) f64 {
 		p := domain.Player{Fuel: domain.Fuel{Energy: rel(e), EnergyPerLap: native}}
-		f.deriveEnergy(&p, &domain.Car{Laps: rel(lap), InPits: rel(false)})
+		f.deriveEnergy(&p, &domain.Car{Laps: rel(lap), InPits: rel(false)}, false)
 		return p.Fuel.EnergyPerLap
 	}
 	energy(1, 0, f64{})
@@ -247,7 +247,7 @@ func TestStintBoundaries(t *testing.T) {
 	eq(t, feed(3, out, 49, 50, 90).Stint.ElapsedS, est(0.0), "nunca negativo")
 	eq(t, current(feed(3, out, 48.9, 50, 130).Fuel.LapProjectionL), false, "menos del 10 % de vuelta")
 	feed(3, out, 60, 200, 140) // repostaje: la vuelta se reabre
-	near(t, feed(3, out, 59, 500, 150).Fuel.LapProjectionL, 2, "desde el repostaje")
+	near(t, feed(3, out, 59, 500, 150).Fuel.LapProjectionL, 1/0.3, "desde el repostaje: 1 L en los 300 m medidos")
 	feed(3, in, 59, 0, 160)
 	eq(t, feed(3, in, 59, 0, 170).PitService.RefuelAddedL, f64{}, "parado no es repostar")
 }

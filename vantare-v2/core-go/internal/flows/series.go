@@ -17,6 +17,8 @@ const (
 	// maxLapSamples es la ventana tras la que se sella el chunk en curso y la
 	// comprobación de monotonía vuelve a empezar; no limita el feed.
 	maxLapSamples = 18_000
+	// maxClockCorrectionS es lo más que el núcleo mueve un inicio ya publicado.
+	maxClockCorrectionS = 1.0
 )
 
 // ChunkQueue es el extremo del receptor. Close lo marca desconectado.
@@ -51,6 +53,11 @@ type Series struct {
 	last       LapSample
 	lastGap    bool
 	lostBefore uint64
+	// La vuelta anterior se cerró: el cronómetro fechará este paso por meta.
+	crossed bool
+	// Vuelta de entrada sin cronómetro: se cuenta desde su primera muestra.
+	own   bool
+	since float64
 	// Distancia o tiempo ya se reiniciaron pero el contador aún no avanzó.
 	waitingForLap bool
 	// Pruebas: detiene una vez a la adquisición entre enviar y anotar.
@@ -104,6 +111,7 @@ func (s *Series) Observe(snapshot *domain.Snapshot) {
 		s.markGap()
 		s.Flush()
 		s.active, s.waitingForLap = false, false
+		s.crossed = false
 	}
 	if car.Laps.Level != domain.QualityReliable {
 		s.markGap()
@@ -115,8 +123,10 @@ func (s *Series) Observe(snapshot *domain.Snapshot) {
 		if closed {
 			s.block.SealedAt = snapshot.Sequence
 		}
-		s.block.Gap = s.block.Gap || !closed
+		// Sin una sola muestra, la vuelta cerrada tampoco está entera.
+		s.block.Gap = s.block.Gap || !closed || s.windowBase+uint64(s.window) == 0
 		s.publish()
+		s.crossed = closed
 		// Un salto o retroceso descarta la vuelta abierta, no inventa cierres.
 		s.active, s.waitingForLap = false, false
 	}
@@ -126,14 +136,24 @@ func (s *Series) Observe(snapshot *domain.Snapshot) {
 			Samples: s.block.Samples[:0],
 		}
 		s.active, s.windowBase, s.window, s.lastGap = true, 0, 0, false
+		s.own = false
 	}
-	distance, elapsed := car.LapDistanceM, car.LapElapsedS
-	if distance.Level != domain.QualityReliable || elapsed.Level != domain.QualityReliable {
+	distance := car.LapDistanceM
+	if distance.Level != domain.QualityReliable {
 		s.block.Gap = true
+		return
+	}
+	elapsed, ok := s.elapsed(car.LapElapsedS, snapshot.State.Session.ElapsedS)
+	if !ok {
 		return
 	}
 	if s.window > 0 {
 		if v, ok := s.last.ElapsedS.Current(); ok && elapsed.Value < v {
+			// El núcleo cuadra con el tiempo oficial un inicio que fechó él: unas
+			// décimas atrás. La vuelta sigue; se omite hasta volver a avanzar.
+			if car.LapElapsedS.Level == domain.QualityEstimated && v-elapsed.Value <= maxClockCorrectionS {
+				return
+			}
 			s.block.Gap = true
 			s.waitingForLap = true
 		}
@@ -161,6 +181,30 @@ func (s *Series) Observe(snapshot *domain.Snapshot) {
 	if len(s.block.Samples) >= MaxChunkSamples {
 		s.publish()
 	}
+}
+
+// elapsed es el tiempo de vuelta de la muestra. Una vuelta usa un solo
+// cronómetro. El del coche se publica como fiable, también el que el núcleo
+// fecha al ver el paso por meta: Análisis trata lo demás como hueco. Solo la
+// vuelta de entrada, sin paso visto, se cuenta aquí y va como estimada.
+func (s *Series) elapsed(car, clock domain.Quality[float64]) (domain.Quality[float64], bool) {
+	first := s.windowBase+uint64(s.window) == 0
+	if !s.own {
+		if v, ok := car.Current(); ok {
+			return domain.Reliable(v), true
+		}
+		if first && s.crossed {
+			return car, false // el paso por meta aún no está fechado
+		}
+		if first && clock.Level == domain.QualityReliable {
+			s.own, s.since = true, clock.Value
+		}
+	}
+	if !s.own || clock.Level != domain.QualityReliable {
+		s.block.Gap = true
+		return car, false
+	}
+	return domain.Estimated(max(clock.Value-s.since, 0)), true
 }
 
 func (s *Series) markGap() {

@@ -2,6 +2,7 @@ package supervisor
 
 import (
 	"os"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strconv"
@@ -13,6 +14,7 @@ import (
 	"vantare/core/internal/ipc/pipe"
 	"vantare/core/internal/launcher"
 	"vantare/core/internal/services"
+	"vantare/core/internal/services/diagnostics"
 )
 
 func TestFutureDocumentIsRejectedWithoutRewritingIt(t *testing.T) {
@@ -281,5 +283,31 @@ func TestAccountSessionCall(t *testing.T) {
 	}
 	if _, err := readAccountSession("vantare-test-account-absent", exe, 100*time.Millisecond); err == nil {
 		t.Fatal("sin servidor")
+	}
+}
+
+// Un pánico del residente queda anotado y se informa al cerrar la sesión.
+func TestResidentPanicIsReported(t *testing.T) {
+	t.Setenv("VANTARE_NATIVE_DATA_ROOT", t.TempDir())
+	previous := services.PostHogKey
+	services.PostHogKey = "test"
+	t.Cleanup(func() { services.PostHogKey = previous })
+	root, err := diagnostics.DataRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	consent := []byte(`{"crashes":true,"usage":false,"crashes_decided":true}`)
+	if err := os.WriteFile(filepath.Join(root, diagnostics.PrivacyFile), consent, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	worker := &residentWorker{cancel: func() {}, done: make(chan struct{})}
+	worker.serve(func() { panic("residente") })
+	done, err := worker.PollShutdown()
+	reports, _ := os.ReadDir(filepath.Join(root, "crashes"))
+	if !done || err == nil || len(reports) != 1 {
+		t.Fatal(done, err, len(reports))
 	}
 }

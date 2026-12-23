@@ -17,6 +17,7 @@ import (
 	"vantare/core/internal/engineer"
 	"vantare/core/internal/flows"
 	"vantare/core/internal/ipc"
+	"vantare/core/internal/services/diagnostics"
 )
 
 // Las fija el enlazador en los paquetes publicados.
@@ -108,6 +109,7 @@ var connectEvents = func(pipeName, coreImage string, cursor *flows.Cursor) (even
 }
 
 func main() {
+	defer diagnostics.CapturePanic()
 	if len(os.Args) > 1 && os.Args[1] == "--version" {
 		fmt.Printf("Vantare Native %s (%s)\n", version, channel)
 		return
@@ -176,9 +178,11 @@ func execute(args []string, stdin io.Reader, stdout, stderr io.Writer, stop chan
 		err = c.stream(stdin, stdout, stderr)
 	} else {
 		go func() {
+			defer diagnostics.CapturePanic()
 			// EOF en stdin o Ctrl+C terminan el consumidor.
 			eof := make(chan struct{})
 			go func() {
+				defer diagnostics.CapturePanic()
 				_, _ = io.Copy(io.Discard, stdin)
 				close(eof)
 			}()
@@ -254,6 +258,7 @@ func (c *consumer) stream(stdin io.Reader, stdout, stderr io.Writer) (err error)
 	done := make(chan struct{})
 	defer close(done)
 	go func() {
+		defer diagnostics.CapturePanic()
 		for {
 			frame, err := flows.ReadFrame(stdin)
 			select {

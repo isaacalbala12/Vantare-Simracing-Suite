@@ -14,6 +14,9 @@ import (
 	"time"
 	"unsafe"
 
+	"vantare/core/internal/services"
+	"vantare/core/internal/services/diagnostics"
+
 	"golang.org/x/sys/windows"
 )
 
@@ -124,4 +127,28 @@ func external(t *testing.T, executable string) *exec.Cmd {
 		_ = cmd.Wait()
 	})
 	return cmd
+}
+
+// crashReports consiente los informes de fallo y cuenta los guardados.
+func crashReports(t *testing.T) func() int {
+	t.Helper()
+	t.Setenv("VANTARE_NATIVE_DATA_ROOT", t.TempDir())
+	previous := services.PostHogKey
+	services.PostHogKey = "test"
+	t.Cleanup(func() { services.PostHogKey = previous })
+	root, err := diagnostics.DataRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	data := []byte(`{"crashes":true,"usage":false,"crashes_decided":true}`)
+	if err := os.WriteFile(filepath.Join(root, diagnostics.PrivacyFile), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return func() int {
+		reports, _ := os.ReadDir(filepath.Join(root, "crashes"))
+		return len(reports)
+	}
 }

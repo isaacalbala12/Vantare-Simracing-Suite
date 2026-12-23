@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"vantare/core/internal/ipc"
+	"vantare/core/internal/services/diagnostics"
 )
 
 // Status es el estado de un aviso de progreso.
@@ -283,6 +284,7 @@ func spawn(r *run, lease *Lease, work func() ipc.ChainOutcome) *Chain {
 				lease.Close()
 			}
 		}()
+		defer diagnostics.CapturePanic() // anota y deja que el recover de arriba informe
 		c.result = work()
 	}()
 	return c

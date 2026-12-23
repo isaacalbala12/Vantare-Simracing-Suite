@@ -17,6 +17,7 @@ import (
 	"vantare/core/internal/ipc/files"
 	"vantare/core/internal/launcher"
 	"vantare/core/internal/services"
+	"vantare/core/internal/services/diagnostics"
 )
 
 const (
@@ -36,6 +37,20 @@ type residentWorker struct {
 
 	policy        sync.Mutex
 	closeProfiles []string
+}
+
+// serve is the life of the resident goroutine: a panic is reported, never fatal
+// to the supervisor.
+func (w *residentWorker) serve(run func()) {
+	defer close(w.done)
+	defer func() {
+		if value := recover(); value != nil {
+			w.panicked = fmt.Errorf("Launcher residente terminó con panic: %v", value)
+			logf("%v", w.panicked)
+		}
+	}()
+	defer diagnostics.CapturePanic() // records, then the recover above reports
+	run()
 }
 
 func (w *residentWorker) RequestShutdown() { w.cancel() }
@@ -118,18 +133,11 @@ func StartResident(path string, profile *string, startup bool, pipeName, image s
 	r.observe = func() (*ipc.AccountObservation, error) {
 		return readAccountSession(pipeName, image, authorityTimeout)
 	}
-	go func() {
-		defer close(worker.done)
-		defer func() {
-			if value := recover(); value != nil {
-				worker.panicked = fmt.Errorf("Launcher residente terminó con panic: %v", value)
-				logf("%v", worker.panicked)
-			}
-		}()
+	go worker.serve(func() {
 		// Hotkeys belong to the thread that registered them; it dies with us.
 		runtime.LockOSThread()
 		r.run(ctx, profile)
-	}()
+	})
 	return worker, nil
 }
 

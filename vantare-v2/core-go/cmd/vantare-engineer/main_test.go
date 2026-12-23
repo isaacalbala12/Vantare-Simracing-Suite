@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -37,11 +38,26 @@ func TestOptions(t *testing.T) {
 type fakeRights struct {
 	answered bool
 	granted  atomic.Bool
+	queries  atomic.Int32
+	mu       sync.Mutex
+	waited   []time.Duration
 }
 
-func (f *fakeRights) Engineer() bool                 { return f.granted.Load() }
-func (f *fakeRights) WaitInitial(time.Duration) bool { return f.answered }
-func (f *fakeRights) Close() error                   { return nil }
+func (f *fakeRights) Engineer() bool { f.queries.Add(1); return f.granted.Load() }
+func (f *fakeRights) Close() error   { return nil }
+
+func (f *fakeRights) WaitInitial(timeout time.Duration) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.waited = append(f.waited, timeout)
+	return f.answered
+}
+
+func (f *fakeRights) waits() []time.Duration {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.waited
+}
 
 func grant(t *testing.T, f *fakeRights) {
 	previous := connectRights

@@ -396,14 +396,15 @@ func TestStartClassifiesAndLeaseExcludes(t *testing.T) {
 }
 
 func TestWorkerPanic(t *testing.T) {
+	reports := crashReports(t)
 	r := newRig(t, "0")
 	chain, err := Start(r.document, r.profile, func([]App) Discovery { panic("scanner") }, r.processes, nil, r.settings())
 	check(t, err)
 	if chain.Shutdown() == nil || chain.Shutdown() != nil {
 		t.Fatal("el panic se informa una vez")
 	}
-	if o, _ := chain.Outcome(); o != failed(ipc.ChainFailureWorkerPanicked) {
-		t.Fatal(o)
+	if o, _ := chain.Outcome(); o != failed(ipc.ChainFailureWorkerPanicked) || reports() != 1 {
+		t.Fatal(o, reports())
 	}
 	lease, err := AcquireLease(r.settings())
 	check(t, err)

@@ -97,7 +97,13 @@ func (s *Store) loadPath(path string) ([]byte, error) {
 		return nil, services.ErrStorage
 	}
 	defer file.Close()
-	encrypted, err := io.ReadAll(io.LimitReader(file, maxBlob+1))
+	var encrypted []byte
+	err = busyRetry(func() (err error) {
+		if _, err = file.Seek(0, io.SeekStart); err == nil {
+			encrypted, err = io.ReadAll(io.LimitReader(file, maxBlob+1))
+		}
+		return err
+	})
 	if err != nil {
 		return nil, services.ErrStorage
 	}

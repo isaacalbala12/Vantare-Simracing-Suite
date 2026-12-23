@@ -65,11 +65,17 @@ func OpenOwner(root, keys string, devices Devices, epoch uint64, now time.Time) 
 }
 
 func openWithGeneration(root, keys string, devices Devices, epoch uint64, now time.Time, generate func() (ipc.AccountGeneration, error)) (*Owner, error) {
+	return openAt(root, keys, devices, epoch, now, 0, generate)
+}
+
+// openAt fecha la apertura con el mismo reloj monótono que las publicaciones:
+// reabrir tarde no puede adelantar el tiempo efectivo.
+func openAt(root, keys string, devices Devices, epoch uint64, now time.Time, tick time.Duration, generate func() (ipc.AccountGeneration, error)) (*Owner, error) {
 	store, err := license.OpenStore(root, "core-rights-v1")
 	if err != nil {
 		return nil, err
 	}
-	o, err := restoreOwner(store, keys, devices, epoch, now, generate)
+	o, err := restoreOwner(store, keys, devices, epoch, now, tick, generate)
 	if err != nil {
 		_ = store.Close()
 		return nil, err
@@ -77,7 +83,7 @@ func openWithGeneration(root, keys string, devices Devices, epoch uint64, now ti
 	return o, nil
 }
 
-func restoreOwner(store *license.Store, keys string, devices Devices, epoch uint64, now time.Time, generate func() (ipc.AccountGeneration, error)) (*Owner, error) {
+func restoreOwner(store *license.Store, keys string, devices Devices, epoch uint64, now time.Time, tick time.Duration, generate func() (ipc.AccountGeneration, error)) (*Owner, error) {
 	authority, err := Restore(store, now.UnixMilli())
 	if err != nil {
 		return nil, err
@@ -133,7 +139,7 @@ func restoreOwner(store *license.Store, keys string, devices Devices, epoch uint
 	case err != nil:
 		return nil, err
 	}
-	if err := authority.Install(proof, now, 0); err != nil {
+	if err := authority.Install(proof, now, tick); err != nil {
 		if err == services.ErrDenied || err == services.ErrClock {
 			return o, o.quarantineBinding(AuthorityRejected, now)
 		}
@@ -389,7 +395,8 @@ func (o *Owner) publishPolicy(live bool, now time.Time, tick time.Duration) (ipc
 		if rights, rightsErr = o.authority.Rights(now, tick); rightsErr == nil {
 			// Empezar exige haber podido escribir (al abrir o al instalar); un
 			// fallo posterior no corta la sesión de pista y fuera da un margen.
-			if behind, err := o.persist(tick); err != nil && !o.admitted && behind > storeMargin {
+			behind, err := o.persist(tick)
+			if err == errWriterPanicked || err != nil && !o.admitted && behind > storeMargin {
 				rights, rightsErr = nil, err
 			}
 		}

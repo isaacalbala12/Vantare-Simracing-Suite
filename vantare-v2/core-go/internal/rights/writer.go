@@ -1,6 +1,7 @@
 package rights
 
 import (
+	"fmt"
 	"slices"
 	"sync"
 	"time"
@@ -25,10 +26,14 @@ type writeJob struct {
 	done  chan error
 }
 
+// errWriterPanicked: un pánico al escribir es un fallo del programa, no del
+// disco; no admite margen ni sesión de pista.
+var errWriterPanicked = fmt.Errorf("%w: el escritor entró en pánico", services.ErrStorage)
+
 // attempt es run con el pánico convertido en fallo de almacén: la orden que
 // espera se entera y la marca deniega.
 func (j *writeJob) attempt() (err error) {
-	err = services.ErrStorage
+	err = errWriterPanicked
 	defer guard.Catch("escritor de derechos", nil)
 	return j.run()
 }
@@ -43,6 +48,7 @@ type writer struct {
 	failed   error
 	lost     *time.Duration // tick de la primera marca perdida desde la última escrita
 	landed   bool           // alguna marca ha llegado a disco
+	panicked bool
 	closed   bool
 	wake     chan struct{}
 	finished chan struct{}
@@ -74,6 +80,9 @@ func (w *writer) mark(tick time.Duration, run func() error) error {
 		w.queue = append(w.queue, &writeJob{run: run, mark: true, since: tick})
 	}
 	w.signal()
+	if w.panicked {
+		return errWriterPanicked
+	}
 	if w.failed == nil && w.behind(tick) > persistLag {
 		return services.ErrStorage
 	}
@@ -126,6 +135,9 @@ func (w *writer) loop() {
 		err := job.attempt()
 		w.mu.Lock()
 		w.running = nil
+		if err == errWriterPanicked {
+			w.panicked, err = w.panicked || job.mark, services.ErrStorage
+		}
 		// El fallo de una orden lo recibe la orden; lo que se arrastra es el de la marca.
 		switch {
 		case err == nil:

@@ -45,6 +45,8 @@ type Host struct {
 	stateMu   sync.Mutex
 	commandMu sync.Mutex // una orden que escribe cada vez
 	broken    *Owner     // el dueño retirado tras un pánico; solo falta cerrarlo
+	opening   bool       // el almacén no se pudo abrir y se sigue intentando
+	revoked   bool       // tras un pánico no se vuelve a abrir
 	latest    observed
 	latestMu  sync.RWMutex
 	nonce     []byte
@@ -110,6 +112,8 @@ func Start(photo string, options Options, accept func(pipe.Peer, bool) bool) (*H
 	if options.Keys != "" {
 		owner, err = OpenOwner(options.Root, options.Keys, options.Devices, options.Epoch, WallNow())
 	}
+	// Sin claves no hay nada que reintentar; lo demás puede ser pasajero.
+	retry := err != nil && err != services.ErrUnconfigured
 	kind := ipc.AccessStateUnavailable
 	if err == services.ErrUnconfigured {
 		kind = ipc.AccessStateUnconfigured
@@ -148,6 +152,12 @@ func Start(photo string, options Options, accept func(pipe.Peer, bool) bool) (*H
 		start: time.Now(), stop: stop}
 	if owner != nil {
 		owner.disk, owner.state = newWriter(), &h.stateMu
+	} else if retry {
+		h.opening = true
+		h.done.Go(func() {
+			defer guard.Catch("apertura de derechos", nil)
+			h.reopen(options)
+		})
 	}
 	// El registro de uso escribe en disco: fuera del reloj de la política.
 	uses := make(chan string, 4)
@@ -175,6 +185,34 @@ func Start(photo string, options Options, accept func(pipe.Peer, bool) bool) (*H
 	})
 	started = true
 	return h, nil
+}
+
+// reopen reintenta abrir un almacén ocupado hasta conseguirlo, sin reiniciar el
+// proceso, esperando cada vez más (hasta 2 s).
+func (h *Host) reopen(options Options) {
+	for wait := 250 * time.Millisecond; !h.stop.Wait(wait); wait = min(2*wait, 2*time.Second) {
+		owner, err := openAt(options.Root, options.Keys, options.Devices, options.Epoch, WallNow(), time.Since(h.start), newAccountGeneration)
+		if err != nil {
+			continue
+		}
+		h.adopt(owner)
+		return
+	}
+}
+
+func (h *Host) adopt(owner *Owner) {
+	h.stateMu.Lock()
+	defer h.stateMu.Unlock()
+	h.opening = false
+	if h.revoked {
+		_ = owner.Close()
+		return
+	}
+	owner.disk, owner.state = newWriter(), &h.stateMu
+	// La revisión sigue la publicada: los lectores no aceptan que retroceda.
+	owner.policy.Revision = h.policy.Revision
+	h.owner = owner
+	_ = h.advance(time.Since(h.start), true)
 }
 
 // Publish copies what it needs before returning; the caller keeps its buffer.
@@ -392,6 +430,7 @@ func (h *Host) revokeUnless(done *bool) {
 func (h *Host) revoke() {
 	h.stateMu.Lock()
 	defer h.stateMu.Unlock()
+	h.revoked = true
 	if h.owner != nil {
 		h.broken, h.owner = h.owner, nil
 	}
@@ -411,6 +450,9 @@ func (h *Host) apply(command ipc.ControlCommand, tick time.Duration) error {
 		return nil
 	}
 	if h.owner == nil {
+		if h.opening {
+			return services.ErrStorage // pasajero: que se reintente
+		}
 		return services.ErrUnconfigured
 	}
 	now := WallNow()

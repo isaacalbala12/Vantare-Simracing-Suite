@@ -38,6 +38,29 @@ type translator struct {
 	drivers                             map[string]domain.DriverID
 	classes                             map[string]*domain.Class
 	nextCar, nextDriver, nextClass      uint32
+	// En vivo (reuse) las listas de coches y sectores se reutilizan: valen
+	// hasta la siguiente observación, y el núcleo las copia al fundirlas.
+	reuse   bool
+	cars    []domain.Car
+	sectors []domain.Quality[float64]
+}
+
+// lists da las listas de la observación: n coches y sitio para sus sectores.
+func (t *translator) lists(n int) ([]domain.Car, []domain.Quality[float64]) {
+	cars, sectors := t.cars, t.sectors
+	if cars == nil || cap(cars) < n {
+		cars = make([]domain.Car, n)
+	}
+	if cap(sectors) < n*8 {
+		sectors = make([]domain.Quality[float64], 0, n*8)
+	}
+	if t.reuse {
+		t.cars, t.sectors = cars, sectors
+	}
+	if n == 0 {
+		return cars[:0], nil
+	}
+	return cars[:n], sectors[:0]
 }
 
 func (t *translator) needsRefresh(now time.Duration) bool {
@@ -68,7 +91,8 @@ func (t *translator) observe(buffer []byte, build string, now time.Duration) (do
 	}
 	t.frames++
 	restSession, restFresh := t.rest.sessionFor(now, t.floor)
-	state := domain.State{Session: t.observedSession(restSession, restFresh, stale), Cars: make([]domain.Car, f.count)}
+	cars, sectors := t.lists(f.count)
+	state := domain.State{Session: t.observedSession(restSession, restFresh, stale), Cars: cars}
 	switch {
 	case f.count == 0:
 		state.SourceState = domain.SourceStateWaiting
@@ -78,10 +102,6 @@ func (t *translator) observe(buffer []byte, build string, now time.Duration) (do
 		state.SourceState = domain.SourceStateStale
 	default:
 		state.SourceState = domain.SourceStateLive
-	}
-	var sectors []domain.Quality[float64]
-	if f.count > 0 {
-		sectors = make([]domain.Quality[float64], 0, f.count*8)
 	}
 	isRace := has(state.Session.Kind) && state.Session.Kind.Value.Tag == domain.SessionKindRace
 	for i := range state.Cars {

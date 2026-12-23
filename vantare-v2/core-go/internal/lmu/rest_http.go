@@ -1,6 +1,7 @@
 package lmu
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -13,6 +14,7 @@ import (
 type restClient struct {
 	client http.Client
 	base   string
+	body   bytes.Buffer // se reutiliza: cada cuerpo vale hasta la siguiente petición
 }
 
 func newRESTClient(port uint16) *restClient {
@@ -36,7 +38,9 @@ func (c *restClient) fetch(ctx context.Context, path string) []byte {
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		return nil
 	}
-	body, err := io.ReadAll(io.LimitReader(response.Body, maxResponseBytes+1))
+	c.body.Reset()
+	_, err = c.body.ReadFrom(io.LimitReader(response.Body, maxResponseBytes+1))
+	body := c.body.Bytes()
 	if err != nil || len(body) > maxResponseBytes || !hasBody(body) {
 		return nil
 	}
@@ -65,26 +69,28 @@ func startPoller(ctx context.Context, client *restClient, interval time.Duration
 		defer client.client.CloseIdleConnections()
 		backoff := interval
 		for ctx.Err() == nil {
+			// Decodificar aquí y no en el bucle: 47 coches no esperan a la foto.
 			r := report{standingsStarted: time.Now()}
 			standings := client.fetch(ctx, standingsPath)
+			if rows, err := decodeStandings(standings); err == nil {
+				r.standings = rows
+			}
+			complete := standings != nil
 			if ctx.Err() != nil {
 				return
 			}
 			r.sessionStarted = time.Now()
 			session := client.fetch(ctx, sessionPath)
-			// Decodificar aquí y no en el bucle: 47 coches no esperan a la foto.
-			if rows, err := decodeStandings(standings); err == nil {
-				r.standings = rows
-			}
 			if info, err := decodeSession(session); err == nil {
 				r.session = &info
 			}
+			complete = complete && session != nil
 			select {
 			case <-p.latest:
 			default:
 			}
 			p.latest <- r
-			if standings != nil && session != nil {
+			if complete {
 				backoff = interval
 			} else {
 				backoff = min(backoff*2, 2*time.Second)

@@ -50,7 +50,7 @@ func NewLmu(ctx context.Context) *Lmu {
 }
 
 func newLive(open func() (frameSource, string, error)) *Lmu {
-	return &Lmu{open: open, frame: make([]byte, objectOutSize), previous: make([]byte, objectOutSize),
+	return &Lmu{t: translator{reuse: true}, open: open, frame: make([]byte, objectOutSize), previous: make([]byte, objectOutSize),
 		scratch: make([]byte, objectOutSize), failure: adapter.ErrDisconnected}
 }
 

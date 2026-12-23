@@ -22,8 +22,11 @@ mod windows;
 #[cfg(windows)]
 pub use self::windows::{EnlacePrincipal, EnlaceSuplente};
 
-/// Sin que avance el latido tanto tiempo, el suplente está colgado.
-pub const LATIDO_PERDIDO: u64 = 2000;
+/// Sin que avance el latido tanto tiempo, el suplente está colgado. Cubre un
+/// cuelgue de gráfica que Windows resuelve solo (`TdrDelay`, 2 s, más el
+/// reinicio): mientras dura, el suplente está dentro de una llamada y no puede
+/// ni soltar. A cambio, uno colgado de verdad se queda hasta 4 s en pantalla.
+pub const LATIDO_PERDIDO: u64 = 4000;
 /// Un principal que ha estado parado más que esto no cuenta ese rato contra el
 /// suplente: tampoco lo estaba mirando.
 const PARON: u64 = 1500;

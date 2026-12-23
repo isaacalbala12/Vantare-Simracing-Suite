@@ -58,7 +58,7 @@ mod programa {
 
     use serde_json::{Value, json};
     use vantare_compositor::datos::conducta::{
-        self, Cambio, Contenido, Ritmo, demanda as demanda_de, sin_movimiento,
+        self, Cambio, Contenido, Ritmo, Salud, demanda as demanda_de, sin_movimiento,
     };
     use vantare_compositor::datos::demo::{self, Demo};
     use vantare_compositor::datos::disposicion::{self, Monitor, Sitio};
@@ -68,7 +68,9 @@ mod programa {
     use vantare_compositor::datos::recursos;
     use vantare_compositor::escena::Escena;
     use vantare_compositor::escena::capas::{Instante, Lote};
-    use vantare_compositor::plataforma::{Bucle, Fuentes, Modo, Plataforma, Suceso};
+    use vantare_compositor::plataforma::{
+        Bucle, Fuentes, Modo, Opciones as OpcionesGrafica, Plataforma, Suceso, reloj,
+    };
     use vantare_domain::Snapshot;
     use vantare_domain::format::{Language, waiting_text};
     use vantare_domain::motion_policy::MotionPolicy;
@@ -83,16 +85,15 @@ mod programa {
         DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForMonitor, MDT_EFFECTIVE_DPI,
         SetProcessDpiAwarenessContext,
     };
-    use windows::Win32::UI::WindowsAndMessaging::{
-        HWND_TOPMOST, IsWindowVisible, LWA_ALPHA, SW_HIDE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-        SWP_SHOWWINDOW, SetLayeredWindowAttributes, SetWindowPos, ShowWindow,
-    };
+    use windows::Win32::UI::WindowsAndMessaging::{LWA_ALPHA, SetLayeredWindowAttributes};
     use windows::core::BOOL;
 
     /// Cada cuánto se miran disposición, mostrar/ocultar y derechos.
     const REVISION: f64 = 0.25;
     /// Cada cuánto se mira si el programa actual ya ha soltado el Relative.
     const ESPERA_ACUSE: f64 = 0.05;
+    /// Cada cuánto se repinta lo mismo para que la plataforma mire la gráfica.
+    const VIGILANCIA: f64 = 0.5;
 
     type Buzon = Arc<Mutex<Option<Arc<Snapshot>>>>;
 
@@ -205,10 +206,14 @@ mod programa {
         let mut ajustes = disposicion::ajustes(&layout);
         let (mut sitio, mut instancia_visible) = colocar(&layout, &ajustes, &monitores);
         ajustes.zoom = sitio.zoom;
-        let mut lienzo = Lienzo::nuevo(sitio, &ajustes)?;
-        lienzo.opacidad(&layout)?;
-        // Hasta que el programa actual lo suelte, la ventana no se enseña.
-        lienzo.ensenar(enlace.is_none());
+        // La ventana se crea dentro del bucle y, si la gráfica se pierde, se
+        // vuelve a crear allí sin salir del proceso.
+        let mut lienzo: Option<Lienzo> = None;
+        let mut salud = Salud::default();
+        salud.perdida(reloj().map_err(|e| e.to_string())?.0);
+        let mut reducido_actual = false;
+        let mut fallo: Option<Fallo> = None;
+        let mut siguiente_vigilancia = 0.0;
         let apariencia = std::env::var_os("VANTARE_APPEARANCE_FILE").map(PathBuf::from);
         let mut aviso_apariencia = String::new();
         let mut oculto = o.start_hidden;
@@ -230,7 +235,7 @@ mod programa {
         let mut oculto_actual: Option<bool> = None;
 
         while !cerrar.load(Ordering::Relaxed) {
-            let ahora = lienzo.ahora()?;
+            let ahora = reloj().map_err(|e| e.to_string())?.0;
             let mut llegada: Option<Arc<Snapshot>> = None;
             if let Some(demo) = demo.as_ref().filter(|_| ahora >= siguiente_demo) {
                 let t = f64::from(indice) * demo::PASO_S;
@@ -238,7 +243,7 @@ mod programa {
                 if t >= demo::DURACION_S {
                     indice = 0;
                     memoria = Memoria::default();
-                    memoria.reducida = lienzo.reducido;
+                    memoria.reducida = reducido_actual;
                 }
                 llegada = Some(Arc::new(demo.foto(f64::from(indice) * demo::PASO_S)));
                 indice += 1;
@@ -276,23 +281,35 @@ mod programa {
                     let mut nuevos = disposicion::ajustes(&layout);
                     let (nuevo, visible) = colocar(&layout, &nuevos, &monitores);
                     nuevos.zoom = nuevo.zoom;
-                    match conducta::cambio((sitio, &ajustes), (nuevo, &nuevos)) {
-                        Cambio::Nada => {}
-                        Cambio::Mover => lienzo.mover(nuevo)?,
-                        Cambio::Rehacer => rehacer = true,
-                    }
-                    if pantallas {
-                        lienzo.pantallas()?;
+                    // Con otra disposición, lo rechazado merece otro intento.
+                    salud.olvidar_rechazo();
+                    let cambio = conducta::cambio((sitio, &ajustes), (nuevo, &nuevos));
+                    rehacer |= cambio == Cambio::Rehacer;
+                    if let Some(l) = &mut lienzo {
+                        let movido = match cambio {
+                            Cambio::Mover => l.mover(nuevo),
+                            Cambio::Nada | Cambio::Rehacer => Ok(()),
+                        };
+                        let movido =
+                            movido.and_then(|()| if pantallas { l.pantallas() } else { Ok(()) });
+                        if let Err(e) = movido {
+                            fallo = Some(e);
+                        }
                     }
                     (sitio, ajustes, instancia_visible) = (nuevo, nuevos, visible);
                     foto.clone_from(&ultima);
                     tabla = foto.as_deref().map(|f| memoria.pintar(f, &ajustes, ahora));
-                    lienzo.opacidad(&layout)?;
+                    if let Some(l) = &lienzo {
+                        l.opacidad(&layout);
+                    }
                     pendiente = true;
                 }
                 let reducido = reducido(&layout, apariencia.as_deref(), &mut aviso_apariencia);
-                if reducido != lienzo.reducido {
-                    lienzo.reducido = reducido;
+                if reducido != reducido_actual {
+                    reducido_actual = reducido;
+                    if let Some(l) = &mut lienzo {
+                        l.reducido = reducido;
+                    }
                     memoria.reducida = reducido;
                     tabla = foto.as_deref().map(|f| memoria.pintar(f, &ajustes, ahora));
                     pendiente = true;
@@ -316,17 +333,46 @@ mod programa {
                     pendiente = true;
                 }
             }
+            // Una gráfica perdida, venga de donde venga: se suelta el Relative,
+            // se tira la ventana y se reintenta sin salir del proceso.
+            if let Some(Fallo::Grafica(e) | Fallo::Modelo(e)) = fallo.take() {
+                eprintln!("gráfica perdida; se suelta el Relative: {e}");
+                soltar(&mut enlace, &mut lienzo);
+                lienzo = None;
+                salud.perdida(ahora);
+            }
+            if lienzo.is_none() && salud.toca_reintentar(ahora) {
+                // Nace escondida si la enseña el acuse del programa actual.
+                match Lienzo::nuevo(sitio, &ajustes, enlace.is_none()) {
+                    Ok((mut nuevo, propia)) => {
+                        nuevo.reducido = reducido_actual;
+                        nuevo.opacidad(&layout);
+                        lienzo = Some(nuevo);
+                        (pendiente, rehacer) = (true, !propia);
+                    }
+                    Err(Fallo::Grafica(e) | Fallo::Modelo(e)) => eprintln!("sin ventana: {e}"),
+                }
+            }
+            if salud.rendirse(ahora) {
+                soltar(&mut enlace, &mut lienzo);
+                return Err("la gráfica no vuelve".into());
+            }
+            if ahora >= siguiente_vigilancia {
+                siguiente_vigilancia = ahora + VIGILANCIA;
+                pendiente = true;
+            }
             // Cada vuelta del bucle que pinta es un latido; si el pintado se
             // cuelga, deja de latir.
             let mut esperando = false;
-            let relevo = enlace.as_mut().map(|enlace| {
+            let mut relevo = enlace.as_mut().map(|enlace| {
                 let puede = derechos.as_ref().is_none_or(|d| d.permitido)
                     && foto.is_some()
                     && !incompatible.load(Ordering::Relaxed)
                     && lector.as_ref().is_some_and(|hilo| !hilo.is_finished())
                     && instancia_visible
+                    && salud.puede_reclamar()
                     && conducta::relevable(&layout);
-                enlace.paso(puede, || lienzo.ensenar(false))
+                enlace.paso(puede, || ensenar(&mut lienzo, false))
             });
             if let Some(orden) = relevo {
                 if orden.oculto != oculto_actual {
@@ -335,7 +381,7 @@ mod programa {
                 }
                 esperando = orden.reclamar && !orden.mostrar && orden.oculto.is_some();
             }
-            if pendiente {
+            if pendiente && let Some(l) = &mut lienzo {
                 pendiente = false;
                 let idioma = layout.preferences.language;
                 let permitido = derechos.as_ref().is_none_or(|d| d.permitido);
@@ -362,50 +408,80 @@ mod programa {
                     println!("{estado}");
                     estado.clone_into(&mut ultimo_estado);
                 }
-                let hecho = if std::mem::take(&mut rehacer) {
-                    lienzo.rehacer(sitio, &ajustes, &m)
-                } else {
-                    lienzo.pintar(&m)
-                };
-                if let Err(e) = hecho {
-                    eprintln!("{e}; se reconstruye la ventana");
-                    // No puede pintar: lo suelta mientras se rehace.
-                    if let Some(enlace) = &mut enlace {
-                        enlace.paso(false, || lienzo.ensenar(false));
+                if !salud.repetido(&m) {
+                    let hecho = if rehacer {
+                        l.rehacer(sitio, &ajustes, &m)
+                    } else {
+                        l.pintar(&m)
+                    };
+                    match hecho {
+                        Ok(()) => {
+                            rehacer = false;
+                            salud.pintado();
+                        }
+                        // Se conserva lo último bueno, que ya no está al día.
+                        Err(Fallo::Modelo(e)) => {
+                            if salud.rechazado(&m) {
+                                eprintln!("modelo rechazado; se conserva lo anterior: {e}");
+                            }
+                            soltar(&mut enlace, &mut lienzo);
+                            relevo = None;
+                        }
+                        Err(e) => {
+                            fallo = Some(e);
+                            relevo = None;
+                        }
                     }
-                    let (reducido, a_la_vista) = (lienzo.reducido, enlace.is_none());
-                    lienzo = Lienzo::nuevo(sitio, &ajustes)?;
-                    lienzo.ensenar(a_la_vista);
-                    lienzo.reducido = reducido;
-                    lienzo.opacidad(&layout)?;
-                    lienzo.pintar(&m)?;
                 }
+            }
+            if fallo.is_some() {
+                continue;
             }
             // Enseñar, después de pintar: nunca sale contenido viejo.
             if relevo.is_some_and(|orden| orden.mostrar) {
-                lienzo.ensenar(true);
+                ensenar(&mut lienzo, true);
             }
-            let mut limite = siguiente_revision;
+            let mut limite = siguiente_revision.min(siguiente_vigilancia);
             if esperando {
                 limite = limite.min(ahora + ESPERA_ACUSE);
             }
             if demo.is_some() {
                 limite = limite.min(siguiente_demo);
             }
-            match lienzo.esperar(&bucle, limite)? {
-                Suceso::Cerrar => break,
-                Suceso::Fotograma(t) => lienzo.avanzar(t)?,
-                Suceso::PantallasCambiadas => {
+            let suceso = match &lienzo {
+                Some(l) => l.esperar(&bucle, limite),
+                None => bucle
+                    .dormir((limite - ahora).max(0.01))
+                    .map_err(|e| Fallo::Grafica(e.to_string())),
+            };
+            match suceso {
+                Ok(Suceso::Cerrar) => break,
+                Ok(Suceso::Fotograma(t)) => {
+                    if let Some(l) = &mut lienzo {
+                        match l.avanzar(t) {
+                            Ok(()) => {}
+                            Err(Fallo::Modelo(e)) => {
+                                if salud.rechazado(&Value::Null) {
+                                    eprintln!("fotograma rechazado; se conserva lo anterior: {e}");
+                                }
+                                soltar(&mut enlace, &mut lienzo);
+                            }
+                            Err(e) => fallo = Some(e),
+                        }
+                    }
+                }
+                Ok(Suceso::PantallasCambiadas) => {
                     pantallas_cambiadas = true;
                     siguiente_revision = 0.0;
                 }
                 // La foto nueva se recoge al empezar la vuelta.
-                Suceso::ModeloNuevo | Suceso::FicheroCambiado(_) => {}
+                Ok(Suceso::ModeloNuevo | Suceso::FicheroCambiado(_)) => {}
+                Err(e) => fallo = Some(e),
             }
         }
         cerrar.store(true, Ordering::Relaxed);
         // Fuera de pantalla antes de que `enlace` suelte el Relative.
-        lienzo.ensenar(false);
+        ensenar(&mut lienzo, false);
         if let Some(hilo) = lector
             && hilo.join().is_err()
         {
@@ -507,14 +583,42 @@ mod programa {
         lista.into_iter().map(|(_, m)| m).collect()
     }
 
+    /// El modelo no se puede pintar (se conserva lo anterior) o la gráfica se
+    /// ha perdido (se crea otra ventana).
+    enum Fallo {
+        Modelo(String),
+        Grafica(String),
+    }
+
+    fn grafica(e: impl std::fmt::Display) -> Fallo {
+        Fallo::Grafica(e.to_string())
+    }
+
+    fn modelo_malo(e: impl std::fmt::Display) -> Fallo {
+        Fallo::Modelo(e.to_string())
+    }
+
+    fn ensenar(lienzo: &mut Option<Lienzo>, a_la_vista: bool) {
+        if let Some(l) = lienzo
+            && let Err(e) = l.plataforma.ensenar(a_la_vista)
+        {
+            eprintln!("enseñar la ventana: {e}");
+        }
+    }
+
+    /// Esconde y deja el Relative al programa actual, en ese orden.
+    fn soltar(enlace: &mut Option<EnlaceSuplente>, lienzo: &mut Option<Lienzo>) {
+        if let Some(enlace) = enlace {
+            enlace.paso(false, || ensenar(lienzo, false));
+        }
+    }
+
     /// Ventana y escena con la receta de los ajustes, ya a su tamaño.
     struct Lienzo {
         plataforma: Plataforma,
         escena: Escena,
         /// Movimiento reducido.
         reducido: bool,
-        /// La ventana se enseña; sin ello, pinta escondida.
-        a_la_vista: bool,
     }
 
     fn region(sitio: Sitio) -> RECT {
@@ -526,140 +630,136 @@ mod programa {
         }
     }
 
-    fn escena(sitio: Sitio, ajustes: &Ajustes) -> Result<Escena, String> {
+    fn escena(sitio: Sitio, ajustes: &Ajustes) -> Result<Escena, Fallo> {
         Ok(Escena::nueva(
-            recursos::receta_de(ajustes, sitio.zoom)?.receta,
+            recursos::receta_de(ajustes, sitio.zoom)
+                .map_err(Fallo::Modelo)?
+                .receta,
         ))
     }
 
     impl Lienzo {
-        fn nuevo(sitio: Sitio, ajustes: &Ajustes) -> Result<Self, String> {
-            Ok(Self {
-                plataforma: Plataforma::nueva(Modo::Monitor, region(sitio), Fuentes::Paquete)
-                    .map_err(|e| e.to_string())?,
-                escena: escena(sitio, ajustes)?,
+        /// Con una receta que no vale nace con la de fábrica y avisa (`false`),
+        /// para que se intente rehacer: una receta nunca deja sin ventana.
+        fn nuevo(sitio: Sitio, ajustes: &Ajustes, a_la_vista: bool) -> Result<(Self, bool), Fallo> {
+            let pedida = escena(sitio, ajustes);
+            let propia = pedida.is_ok();
+            let inicial = if let Ok(pedida) = pedida {
+                pedida
+            } else {
+                let fabrica = disposicion::ajustes(&Layout::default());
+                escena(Sitio { zoom: 1.0, ..sitio }, &fabrica)?
+            };
+            let opciones = OpcionesGrafica {
+                oculta: !a_la_vista,
+                ..OpcionesGrafica::default()
+            };
+            let lienzo = Self {
+                plataforma: Plataforma::nueva_con(
+                    Modo::Monitor,
+                    region(sitio),
+                    Fuentes::Paquete,
+                    opciones,
+                )
+                .map_err(grafica)?,
+                escena: inicial,
                 reducido: false,
-                a_la_vista: true,
-            })
-        }
-
-        fn ensenar(&mut self, a_la_vista: bool) {
-            self.a_la_vista = a_la_vista;
-            self.ajustar_vista();
-        }
-
-        /// También tras pintar: si la plataforma rehace sus ventanas, nacen a
-        /// la vista.
-        fn ajustar_vista(&self) {
-            for hwnd in self.plataforma.ventanas() {
-                // SAFETY: ventanas vivas de este hilo; ni se mueven ni se activan.
-                unsafe {
-                    if IsWindowVisible(hwnd).as_bool() == self.a_la_vista {
-                        continue;
-                    }
-                    if !self.a_la_vista {
-                        let _estaba = ShowWindow(hwnd, SW_HIDE);
-                    } else if let Err(e) = SetWindowPos(
-                        hwnd,
-                        Some(HWND_TOPMOST),
-                        0,
-                        0,
-                        0,
-                        0,
-                        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
-                    ) {
-                        eprintln!("enseñar la ventana: {e}");
-                    }
-                }
-            }
+            };
+            Ok((lienzo, propia))
         }
 
         /// Solo cambia la ventana: nada se reconstruye.
-        fn mover(&mut self, sitio: Sitio) -> Result<(), String> {
-            self.plataforma
-                .recolocar(region(sitio))
-                .map_err(|e| e.to_string())
+        fn mover(&mut self, sitio: Sitio) -> Result<(), Fallo> {
+            self.plataforma.recolocar(region(sitio)).map_err(grafica)
         }
 
-        fn pantallas(&mut self) -> Result<(), String> {
-            self.plataforma.actualizar_dpi().map_err(|e| e.to_string())
+        fn pantallas(&mut self) -> Result<(), Fallo> {
+            self.plataforma.actualizar_dpi().map_err(grafica)
         }
 
         /// Otros ajustes o tamaño: la escena nueva sustituye a la vieja en un
-        /// solo lote, sobre la misma ventana.
+        /// solo lote, sobre la misma ventana. Si no se puede, sigue la vieja.
         fn rehacer(
             &mut self,
             sitio: Sitio,
             ajustes: &Ajustes,
             modelo: &Value,
-        ) -> Result<(), String> {
-            self.mover(sitio)?;
+        ) -> Result<(), Fallo> {
             let mut lote = self.escena.quitar_todo();
-            self.escena = escena(sitio, ajustes)?;
+            let mut nueva = escena(sitio, ajustes)?;
             // Como si llevara un rato en pantalla: nada vuelve a «entrar».
-            let antes = Instante(self.ahora()? - 60.0);
-            let nuevo = self
-                .escena
+            let antes = Instante(reloj().map_err(grafica)?.0 - 60.0);
+            let entrante = nueva
                 .actualizar(modelo, antes, &self.plataforma.texto)
-                .map_err(|e| e.to_string())?;
-            lote.operaciones.extend(sin_movimiento(nuevo).operaciones);
-            self.aplicar(lote)
+                .map_err(modelo_malo)?;
+            lote.operaciones
+                .extend(sin_movimiento(entrante).operaciones);
+            self.mover(sitio)?;
+            self.aplicar(lote)?;
+            self.escena = nueva;
+            Ok(())
         }
 
-        fn ahora(&self) -> Result<f64, String> {
-            Ok(self.plataforma.ahora().map_err(|e| e.to_string())?.0)
-        }
-
-        fn opacidad(&self, layout: &Layout) -> Result<(), String> {
+        fn opacidad(&self, layout: &Layout) {
             let opacidad = disposicion::relative(layout).map_or(1.0, |(i, _)| i.opacity);
             for hwnd in self.plataforma.ventanas() {
                 // SAFETY: ventanas vivas de este hilo, ya creadas como `WS_EX_LAYERED`.
-                unsafe {
+                let puesta = unsafe {
                     SetLayeredWindowAttributes(
                         hwnd,
                         COLORREF(0),
                         (opacidad.clamp(0.0, 1.0) * 255.0) as u8,
                         LWA_ALPHA,
                     )
+                };
+                if let Err(e) = puesta {
+                    eprintln!("opacidad: {e}");
                 }
-                .map_err(|e| e.to_string())?;
             }
-            Ok(())
         }
 
-        fn pintar(&mut self, modelo: &Value) -> Result<(), String> {
-            let ahora = self.plataforma.ahora().map_err(|e| e.to_string())?;
+        fn pintar(&mut self, modelo: &Value) -> Result<(), Fallo> {
+            let ahora = reloj().map_err(grafica)?;
+            let antes = self.escena.clone();
             let lote = self
                 .escena
                 .actualizar(modelo, ahora, &self.plataforma.texto)
-                .map_err(|e| e.to_string())?;
-            self.aplicar(lote)
+                .map_err(modelo_malo)?;
+            self.aplicar(lote).inspect_err(|_| self.escena = antes)
         }
 
-        fn avanzar(&mut self, t: Instante) -> Result<(), String> {
-            let lote = self.escena.avanzar(t).map_err(|e| e.to_string())?;
-            self.aplicar(lote)
+        fn avanzar(&mut self, t: Instante) -> Result<(), Fallo> {
+            let antes = self.escena.clone();
+            let lote = self.escena.avanzar(t).map_err(modelo_malo)?;
+            self.aplicar(lote).inspect_err(|_| self.escena = antes)
         }
 
-        fn aplicar(&mut self, mut lote: Lote) -> Result<(), String> {
+        /// Un lote que la plataforma rechaza sin tocar nada es un modelo malo;
+        /// si la deja inservible, es la gráfica.
+        fn aplicar(&mut self, mut lote: Lote) -> Result<(), Fallo> {
             if self.reducido {
                 lote = sin_movimiento(lote);
             }
-            if !lote.operaciones.is_empty() {
-                self.plataforma.aplicar(&lote).map_err(|e| e.to_string())?;
-                self.ajustar_vista();
+            if lote.operaciones.is_empty() {
+                return Ok(());
             }
-            Ok(())
+            self.plataforma.aplicar(&lote).map_err(|e| {
+                if self.plataforma.invalida() {
+                    grafica(e)
+                } else {
+                    modelo_malo(e)
+                }
+            })
         }
 
-        fn esperar(&self, bucle: &Bucle, limite: f64) -> Result<Suceso, String> {
+        fn esperar(&self, bucle: &Bucle, limite: f64) -> Result<Suceso, Fallo> {
             bucle
                 .esperar_hasta(
                     &self.plataforma,
                     self.escena.requiere_refresco(),
                     Some(Instante(limite)),
                 )
-                .map_err(|e| e.to_string())
+                .map_err(grafica)
         }
     }
 

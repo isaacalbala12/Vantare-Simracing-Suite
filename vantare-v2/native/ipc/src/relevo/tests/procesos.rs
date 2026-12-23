@@ -211,8 +211,8 @@ fn relevo_entre_dos_procesos_de_verdad() {
         assert!(colgado.elapsed() < Duration::from_secs(8), "no se recupera");
     }
     println!("colgado: {} ms", colgado.elapsed().as_millis());
-    assert!(colgado.elapsed() >= Duration::from_millis(1500));
-    assert!(colgado.elapsed() < Duration::from_millis(3200));
+    assert!(colgado.elapsed() >= Duration::from_millis(3500));
+    assert!(colgado.elapsed() < Duration::from_millis(5200));
     assert!(
         hijo.proceso.try_wait().expect("estado").is_some(),
         "el colgado sigue vivo"

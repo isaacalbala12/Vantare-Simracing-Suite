@@ -34,17 +34,17 @@ fn recupera_al_soltar_al_colgarse_y_con_otra_reclamacion() {
     assert_eq!(p.paso(500, None), PINTA);
 
     let (mut p, _) = Principal::arrancar(0, Some(r(7, 1)));
-    for t in [500, 1000, 1500] {
+    for t in [500, 1000, 1500, 2000, 2500, 3000, 3500] {
         assert!(!p.paso(t, Some(r(7, 1))).pintar, "{t}");
     }
-    let colgado = p.paso(2000, Some(r(7, 1)));
+    let colgado = p.paso(4000, Some(r(7, 1)));
     assert!(colgado.pintar && colgado.matar && colgado.acuse == 0);
     assert_eq!(
-        p.paso(2500, Some(r(7, 1))),
+        p.paso(4500, Some(r(7, 1))),
         PINTA,
         "sin latir no se vuelve a ceder"
     );
-    assert!(!p.paso(3000, Some(r(7, 2))).pintar, "si revive, otra vez");
+    assert!(!p.paso(5000, Some(r(7, 2))).pintar, "si revive, otra vez");
 
     let (mut p, _) = Principal::arrancar(0, Some(r(7, 1)));
     assert_eq!(
@@ -222,7 +222,7 @@ impl Mundo {
             1 if azar.una_de(3) => self.gpui = None,
             2 => {
                 if let Some(g) = &mut self.gpui {
-                    g.colgado_hasta = t + 100 + azar.hasta(6000);
+                    g.colgado_hasta = t + 100 + azar.hasta(12000);
                 }
             }
             3 | 4 if self.nuevo.is_none() => {
@@ -234,7 +234,7 @@ impl Mundo {
             5 => self.nuevo = None,
             6 => {
                 if let Some(n) = &mut self.nuevo {
-                    n.colgado_hasta = t + 100 + azar.hasta(6000);
+                    n.colgado_hasta = t + 100 + azar.hasta(12000);
                 }
             }
             7 => {
@@ -296,7 +296,7 @@ impl Mundo {
 #[test]
 fn en_miles_de_historias_nunca_los_dos_ni_ninguno() {
     let (mut cesiones, mut matados) = (0, 0);
-    for historia in 1..=4000_u64 {
+    for historia in 1..=5000_u64 {
         let mut azar = Azar(historia.wrapping_mul(0x9E37_79B9_7F4A_7C15));
         let mut mundo = Mundo {
             derechos: true,

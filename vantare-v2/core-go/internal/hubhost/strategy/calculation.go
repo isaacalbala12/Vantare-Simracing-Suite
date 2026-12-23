@@ -4,6 +4,7 @@ package strategy
 
 import (
 	"context"
+	"log"
 	"strconv"
 	"strings"
 
@@ -407,7 +408,7 @@ func (c *calculation) spawn(run job) (uint32, error) {
 		defer func() {
 			// Un pánico del cálculo es un fallo del cálculo, no del Hub.
 			if !ok {
-				_ = recover()
+				log.Printf("strategy: pánico en el cálculo: %v", recover())
 				close(w.done)
 			}
 		}()

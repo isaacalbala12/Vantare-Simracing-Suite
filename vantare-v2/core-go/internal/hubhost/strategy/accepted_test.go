@@ -103,6 +103,16 @@ func TestAcceptingKeepsThePlanInTheDraft(t *testing.T) {
 		read.Entries.Fields.DriverName != "Pilot" || len(timeline.Stints) != len(timeline.Pits)+1 || len(timeline.Pits) < 2 {
 		t.Fatalf("%+v", read)
 	}
+	// En el archivo, como lo escribe Rust: claves ordenadas, decimales con su
+	// «.0» y los null presentes.
+	member := string(planMember(t, s.doc.Bytes()))
+	for _, want := range []string{`"acceptedPlan":{"acceptedAt":"2026-11-19T18:42:00Z","entries":{"fields":{"class":"GT3",`,
+		`"reason":null,`, `"vePercent":null}`, `"fuelStartLiters":11.96,`, `"totalSeconds":2337.0`, `"veStartPercent":0.0`,
+		`"fuelReserveRequiredLaps":0.0,`, `"basePaceSeconds":90.5,`, `"pinned":{"changeTyres":false,"fuelLiters":false,`} {
+		if !strings.Contains(member, want) {
+			t.Errorf("falta %s en %s", want, member)
+		}
+	}
 	// Tránsito de 25 s más lo más largo entre 30 s de ruedas y el repostaje a 4 L/s.
 	p := timeline.Pits[0]
 	if want := 25 + math.Max(p.FuelLiters.float()/4, 30); math.Abs(p.PitSeconds.float()-want) > 1e-6 || p.Pinned != (pinned{}) {

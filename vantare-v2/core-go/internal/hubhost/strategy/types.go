@@ -16,7 +16,7 @@ import (
 	core "vantare/core/internal/strategy"
 )
 
-// List es un Vec de Rust: vacío se escribe [].
+// list es un Vec de Rust: vacío se escribe [].
 type list[T any] = core.List[T]
 
 // Number es un serde_json::Number: se conserva tal como está escrito.

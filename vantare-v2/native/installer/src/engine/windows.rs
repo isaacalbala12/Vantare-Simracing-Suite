@@ -10,8 +10,8 @@ use windows::Win32::{
     Storage::FileSystem::{
         CopyFileW, FILE_DISPOSITION_INFO, FILE_RENAME_INFO, FileDispositionInfo, FileRenameInfo,
         GetDriveTypeW, GetFileVersionInfoSizeW, GetFileVersionInfoW, GetVolumeInformationW,
-        MOVEFILE_WRITE_THROUGH, MoveFileExW, REPLACE_FILE_FLAGS, ReplaceFileW,
-        SetFileInformationByHandle, VS_FIXEDFILEINFO, VerQueryValueW,
+        MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH, MoveFileExW, REPLACE_FILE_FLAGS,
+        ReplaceFileW, SetFileInformationByHandle, VS_FIXEDFILEINFO, VerQueryValueW,
     },
     System::Com::CoCreateGuid,
 };
@@ -422,26 +422,17 @@ pub fn local_volume(drive: u8, require_ntfs: bool) -> Result<()> {
     }
     Ok(())
 }
+/// Un solo renombrado: en `target` está el archivo anterior o el nuevo, también
+/// si el proceso muere. `ReplaceFileW` lo hace en pasos y puede dejarlo sin nada.
 pub fn replace(source: &Path, target: &Path) -> Result<()> {
     let source = wide(source.as_os_str())?;
-    let target_wide = wide(target.as_os_str())?;
+    let target = wide(target.as_os_str())?;
     unsafe {
-        if target.try_exists()? {
-            ReplaceFileW(
-                PCWSTR(target_wide.as_ptr()),
-                PCWSTR(source.as_ptr()),
-                PCWSTR::null(),
-                REPLACE_FILE_FLAGS(0),
-                None,
-                None,
-            )
-        } else {
-            MoveFileExW(
-                PCWSTR(source.as_ptr()),
-                PCWSTR(target_wide.as_ptr()),
-                MOVEFILE_WRITE_THROUGH,
-            )
-        }
+        MoveFileExW(
+            PCWSTR(source.as_ptr()),
+            PCWSTR(target.as_ptr()),
+            MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
+        )
     }
     .map_err(|cause| error(&cause))
 }

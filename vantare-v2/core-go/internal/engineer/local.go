@@ -15,6 +15,7 @@ import (
 	"vantare/core/internal/ipc"
 	"vantare/core/internal/ipc/files"
 	"vantare/core/internal/jsonx"
+	"vantare/core/internal/launcher"
 )
 
 const (
@@ -95,6 +96,7 @@ type stamp struct {
 type Local struct {
 	document      settingsDocument
 	path          string
+	save          func(data []byte) error
 	published     []byte
 	clips         string
 	scanAt        time.Time
@@ -112,12 +114,33 @@ func NewLocal(path string, settings ipc.EngineerSettings, clips string) *Local {
 	for _, code := range localeCodes {
 		assets[code] = false
 	}
-	return &Local{
+	l := &Local{
 		document: settingsDocument{path: path, settings: settings},
 		path:     filepath.Join(filepath.Dir(path), "engineer-status.json"),
 		clips:    clips,
 		status:   ipc.EngineerStatus{Version: 1, Active: true, PID: uint32(os.Getpid()), Settings: settings, Assets: assets},
 	}
+	l.save = func(data []byte) error {
+		previous, err := files.ReadOptional(l.path, controlLimit)
+		if err != nil {
+			return err
+		}
+		return saveControl(l.path, previous, data)
+	}
+	return l
+}
+
+// Background escribe el estado aparte: un disco lento no frena la radio ni se
+// come el plazo de cierre. stop espera, con tope, a que salga lo último.
+func (l *Local) Background() (stop func()) {
+	write := l.save
+	writer := launcher.NewWriter(func(data []byte) {
+		if err := write(data); err != nil {
+			fmt.Fprintf(os.Stderr, "estado local Engineer: %v\n", err)
+		}
+	})
+	l.save = func(data []byte) error { writer.Put(data); return nil }
+	return writer.Close
 }
 
 // Poll aplica y confirma ajustes en el mismo hilo que selecciona la radio.
@@ -217,11 +240,7 @@ func (l *Local) write(radio *Radio, active bool, now time.Time, wallMs uint64) e
 	if err != nil || bytes.Equal(data, l.published) {
 		return err
 	}
-	previous, err := files.ReadOptional(l.path, controlLimit)
-	if err != nil {
-		return err
-	}
-	if err := saveControl(l.path, previous, data); err != nil {
+	if err := l.save(data); err != nil {
 		return err
 	}
 	l.published = data

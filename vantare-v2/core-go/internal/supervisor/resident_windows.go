@@ -104,6 +104,7 @@ type resident struct {
 	start   func(launcher.Document, launcher.Profile, []int) (*launcher.Chain, error)
 	persist func(path string, next, observed []byte) error
 	now     func() (uint64, error)
+	save    func(raw []byte) // the status file
 }
 
 func newResident(path string, startup bool, worker *residentWorker) *resident {
@@ -113,6 +114,7 @@ func newResident(path string, startup bool, worker *residentWorker) *resident {
 	if id, err := services.RandomID(); err == nil {
 		r.status.Extension = newExecutionStatus(ipc.ResidentInstance(id))
 	}
+	r.save = func(raw []byte) { writeStatusFile(ipc.LauncherStatusPath(r.path), raw) }
 	r.observe = func() (*ipc.AccountObservation, error) { return nil, errors.New("sin autoridad de cuenta") }
 	r.start = func(document launcher.Document, profile launcher.Profile, selected []int) (*launcher.Chain, error) {
 		scan := func(apps []launcher.App) launcher.Discovery { return launcher.Scan(apps, launcher.SystemSources()) }
@@ -134,6 +136,7 @@ func StartResident(path string, profile *string, startup bool, pipeName, image s
 		return readAccountSession(pipeName, image, authorityTimeout)
 	}
 	go worker.serve(func() {
+		defer r.background(r.save)()
 		// Hotkeys belong to the thread that registered them; it dies with us.
 		runtime.LockOSThread()
 		r.run(ctx, profile)
@@ -478,16 +481,29 @@ func (r *resident) publish() {
 func (r *resident) writeStatus() {
 	r.status.Version = residentVersion
 	raw, err := ipc.LauncherStatusBytes(&r.status)
+	if err != nil {
+		logf("estado Launcher residente: %v", err)
+		return
+	}
+	r.save(raw)
+}
+
+func writeStatusFile(path string, raw []byte) {
+	current, err := files.ReadOptional(path, files.MaxDocument)
 	if err == nil {
-		path := ipc.LauncherStatusPath(r.path)
-		var current []byte
-		if current, err = files.ReadOptional(path, files.MaxDocument); err == nil {
-			err = files.Save(path, raw, files.Observed(current), files.DefaultOptions())
-		}
+		err = files.Save(path, raw, files.Observed(current), files.DefaultOptions())
 	}
 	if err != nil {
 		logf("estado Launcher residente: %v", err)
 	}
+}
+
+// background hands the status file to a writer, so that a slow disk neither
+// stalls the loop nor eats the shutdown budget.
+func (r *resident) background(write func([]byte)) (stop func()) {
+	writer := launcher.NewWriter(write)
+	r.save = writer.Put
+	return writer.Close
 }
 
 // The Run entry is not revoked on shutdown: it must survive until next logon.

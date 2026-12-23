@@ -387,3 +387,28 @@ func TestGapsAndFailedCheckpoint(t *testing.T) {
 		}
 	}
 }
+
+// Un disco parado no retiene a quien publica ni el cierre.
+func TestAStuckDiskDoesNotHoldTheEngineer(t *testing.T) {
+	radio, err := NewRadio(LocaleEs, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := NewLocal(filepath.Join(t.TempDir(), "engineer.json"), DefaultSettings(), "")
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	l.save = func([]byte) error { <-release; return nil }
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		stop := l.Background()
+		l.Publish(radio, true, "")
+		l.Publish(radio, false, "")
+		stop()
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("el cierre espera al disco")
+	}
+}

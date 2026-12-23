@@ -311,3 +311,24 @@ func TestResidentPanicIsReported(t *testing.T) {
 		t.Fatal(done, err, len(reports))
 	}
 }
+
+// Un disco parado no retiene el cierre del residente.
+func TestAStuckDiskDoesNotHoldTheShutdown(t *testing.T) {
+	r := newFixture(t, testDocument(launcher.FailureContinue, "obs")).r
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		stop := r.background(func([]byte) { <-release })
+		r.publish()
+		r.publish()
+		r.shutdown()
+		stop()
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("el cierre espera al disco")
+	}
+}

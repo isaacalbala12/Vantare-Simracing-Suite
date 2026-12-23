@@ -161,6 +161,7 @@ func execute(args []string, stdin io.Reader, stdout, stderr io.Writer, stop chan
 	c := &consumer{options: o, radio: radio, start: time.Now()}
 	if o.settings != "" {
 		c.local = engineer.NewLocal(o.settings, seed, clips)
+		defer c.local.Background()()
 	}
 	if o.pipe == "" {
 		if c.options.pipe, err = ipc.DefaultPipeName(); err != nil {

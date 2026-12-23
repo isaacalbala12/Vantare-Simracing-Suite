@@ -121,7 +121,7 @@ func runHelper(role string, args, all []string) {
 			note(args[3], "applied")
 			return 0, nil
 		}}
-		config, err := parse([]string{"--core-bin", args[2], "--overlays-bin", args[2], "--instancia", args[1], "--plazo", "10000",
+		config, err := parse([]string{"--core-bin", args[2], "--overlays-bin", args[2], "--instancia", args[1],
 			"--", "helper:child", args[3], "core", "--", "helper:child", args[3], "overlays"}, "", "", false)
 		if err != nil {
 			os.Exit(127)

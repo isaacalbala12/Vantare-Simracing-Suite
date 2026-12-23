@@ -20,6 +20,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -558,6 +559,44 @@ func TestEngineRecoversRollbackWhenRejectionCannotBePublished(t *testing.T) {
 	}
 	if rollbackErr == nil {
 		t.Fatal("el motor ocultó el fallo al publicar el rechazo")
+	}
+}
+
+// Un archivo de la versión anterior ocupado un instante (un antivirus) no la
+// convierte en dañada: se restaura, o queda todo como estaba para reintentarlo.
+func TestEngineRollbackSurvivesABusyPreviousFile(t *testing.T) {
+	for name, held := range map[string]time.Duration{"un instante": 300 * time.Millisecond, "todo el rato": time.Hour} {
+		t.Run(name, func(t *testing.T) {
+			p := newProduct(t, goBuild)
+			next := newBuild(t, nextVersion, goBuild, nil)
+			if err := p.update(Motor{}, next); err != nil {
+				t.Fatal(err)
+			}
+			busy, err := ExclusiveFile(p.path("generations", p.first, "assets", "notes.txt"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			release := sync.OnceFunc(func() { _ = busy.Close() })
+			defer release()
+			if held < time.Minute {
+				time.AfterFunc(held, release)
+			}
+			restored, err := (Motor{}).Rollback(p.root, true)
+			if held < time.Minute {
+				if !restored || err != nil {
+					t.Fatal(restored, err)
+				}
+			} else {
+				if restored || err == nil || !p.exists("boot-pending.json") || p.rejected() != "" {
+					t.Fatal("perdió la vuelta atrás:", restored, err, p.rejected())
+				}
+				release()
+				if restored, err := (Motor{}).Rollback(p.root, true); !restored || err != nil {
+					t.Fatal(restored, err)
+				}
+			}
+			p.active(installedVersion)
+		})
 	}
 }
 

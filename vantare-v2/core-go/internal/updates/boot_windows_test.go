@@ -287,6 +287,28 @@ func TestLauncherConfirmsOrRollsBack(t *testing.T) {
 	}
 }
 
+// Con la anterior ocupada el motor no toca nada: ese arranque termina sin
+// reintentar en bucle y el siguiente llega a la versión anterior.
+func TestLauncherRollsBackAtTheNextStartAfterAFailedRollback(t *testing.T) {
+	i := bootable(t, "die die ok resto")
+	i.trial(t)
+	i.engine.restored, i.engine.errRollback = true, errors.New("ocupada")
+	if code, err := i.launch(); code != 1 || err == nil || !slices.Contains(i.engine.calls, "repair") {
+		t.Fatal(code, err, i.engine.calls)
+	}
+	if i.left(t) != "die ok resto" || i.engine.view.Version != nextVersion {
+		t.Fatal(i.left(t), i.engine.view.Version)
+	}
+	i.engine.errRollback = nil
+	if code, err := i.launch(); code != 0 || err != nil {
+		t.Fatal(code, err)
+	}
+	if i.left(t) != "resto" || i.engine.view.Version != installedVersion {
+		t.Fatal(i.left(t), i.engine.view.Version)
+	}
+	requireAbsent(t, i.path("boot-pending.json"))
+}
+
 func TestLauncherAsksForRepair(t *testing.T) {
 	// Sin versión a la que volver.
 	i := bootable(t, "die")

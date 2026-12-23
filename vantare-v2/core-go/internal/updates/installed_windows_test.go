@@ -35,6 +35,7 @@ type engine struct {
 	errUpdate       error
 	errConfirm      error
 	errRecover      error
+	errRollback     error
 	errRegistration error
 	errAdopt        func() error
 	restored        bool
@@ -62,6 +63,9 @@ func (e *engine) Confirm(root string) error {
 func (e *engine) Rollback(root string, reject bool) (bool, error) {
 	e.call("rollback")
 	e.rejected = append(e.rejected, reject)
+	if e.errRollback != nil {
+		return false, e.errRollback
+	}
 	if !e.restored {
 		return false, nil
 	}

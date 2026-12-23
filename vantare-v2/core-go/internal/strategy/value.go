@@ -32,10 +32,10 @@ func (l List[T]) MarshalJSON() ([]byte, error) {
 // Los valores JSON libres (serde_json::Value) son map[string]any, []any,
 // string, bool, nil, int64, uint64 y F64.
 
-// ParseValue lee un valor JSON con los mismos tipos y redondeos que serde_json.
-func ParseValue(data []byte) (any, error) { return parseValue(data, true) }
-
-func parseValue(data []byte, serde bool) (any, error) {
+// ParseValue lee un valor JSON con los mismos tipos que serde_json. El programa
+// Rust se compila con `float_roundtrip` (lo activa vantare-ipc): los decimales
+// se redondean bien.
+func ParseValue(data []byte) (any, error) {
 	if err := jsonx.Validate(data); err != nil {
 		return nil, err
 	}
@@ -45,31 +45,31 @@ func parseValue(data []byte, serde bool) (any, error) {
 	if err := d.Decode(&v); err != nil {
 		return nil, err
 	}
-	return convert(v, serde)
+	return convert(v)
 }
 
-func convert(v any, serde bool) (any, error) {
+func convert(v any) (any, error) {
 	var err error
 	switch t := v.(type) {
 	case map[string]any:
 		for k, inner := range t {
-			if t[k], err = convert(inner, serde); err != nil {
+			if t[k], err = convert(inner); err != nil {
 				return nil, err
 			}
 		}
 	case []any:
 		for i, inner := range t {
-			if t[i], err = convert(inner, serde); err != nil {
+			if t[i], err = convert(inner); err != nil {
 				return nil, err
 			}
 		}
 	case json.Number:
-		return number(string(t), serde)
+		return number(string(t))
 	}
 	return v, nil
 }
 
-func number(s string, serde bool) (any, error) {
+func number(s string) (any, error) {
 	if !strings.ContainsAny(s, ".eE") && s != "-0" {
 		if i, err := strconv.ParseInt(s, 10, 64); err == nil {
 			return i, nil
@@ -82,59 +82,7 @@ func number(s string, serde bool) (any, error) {
 	if err != nil {
 		return nil, errors.New("number out of range")
 	}
-	if serde {
-		f = serdeFloat(s, f)
-	}
 	return F64(f), nil
-}
-
-// serdeFloat repite el redondeo de serde_json sin `float_roundtrip`: cifras en
-// un u64, a f64, y una sola multiplicación o división por la potencia de diez.
-// Difiere del redondeo correcto solo en literales de más de 15 cifras.
-func serdeFloat(s string, correct float64) float64 {
-	neg := strings.HasPrefix(s, "-")
-	s = strings.TrimPrefix(s, "-")
-	exp := 0
-	if i := strings.IndexAny(s, "eE"); i >= 0 {
-		e, err := strconv.Atoi(s[i+1:])
-		if err != nil {
-			return correct
-		}
-		exp, s = e, s[:i]
-	}
-	var sig uint64
-	fraction, full := false, false
-	for _, c := range []byte(s) {
-		if c == '.' {
-			fraction = true
-			continue
-		}
-		digit := uint64(c - '0')
-		if full || sig > (math.MaxUint64-digit)/10 {
-			full = true
-			if !fraction {
-				exp++
-			}
-			continue
-		}
-		sig = sig*10 + digit
-		if fraction {
-			exp--
-		}
-	}
-	if exp < -308 || exp > 308 {
-		return correct
-	}
-	f := float64(sig)
-	if exp < 0 {
-		f /= math.Pow10(-exp)
-	} else {
-		f *= math.Pow10(exp)
-	}
-	if neg {
-		f = -f
-	}
-	return f
 }
 
 // tree convierte un valor de Go en su forma JSON libre (json!(x) de Rust).
@@ -143,7 +91,7 @@ func tree(v any) any {
 	if err != nil {
 		return nil
 	}
-	out, err := parseValue(data, false)
+	out, err := ParseValue(data)
 	if err != nil {
 		return nil
 	}

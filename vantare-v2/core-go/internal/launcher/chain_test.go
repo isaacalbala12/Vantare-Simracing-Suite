@@ -162,8 +162,8 @@ func TestContinueStopAndSelectedRetry(t *testing.T) {
 	if count(events, 0, StatusLaunching) != 3 || count(events, 1, StatusReady) != 1 || end(events).Success {
 		t.Fatal(events)
 	}
-	if !slices.Equal(RetrySteps(r.profile, events, ipc.RetryScopeFailed), []int{0}) || !slices.Equal(RetrySteps(r.profile, events, ipc.RetryScopeAll), []int{0, 1}) {
-		t.Fatal("selección de reintento")
+	if results := chain.StepResults(); !slices.Equal(results.FailedIndices(), []int{0}) {
+		t.Fatal("selección de reintento", results)
 	}
 	check(t, chain.Shutdown())
 	events = collect(t, r.start(t, []int{1}))
@@ -499,7 +499,7 @@ func TestOutcomeComesFromStepPipeline(t *testing.T) {
 			want = failed(ipc.ChainFailureStepFailed)
 		}
 		events := drain(r)
-		if calls != 2 || outcome != want || !r.results.Complete || !slices.Equal(r.results.FailedIndices(), RetrySteps(profile, events, ipc.RetryScopeFailed)) {
+		if calls != 2 || outcome != want || !r.results.Complete || !slices.Equal(r.results.FailedIndices(), map[bool][]int{false: {0, 1}}[succeed]) {
 			t.Fatal(calls, outcome, events)
 		}
 	}

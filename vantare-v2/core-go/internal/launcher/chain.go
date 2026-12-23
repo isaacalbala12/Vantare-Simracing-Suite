@@ -203,23 +203,6 @@ func (r *run) askWith(step int, message string, closing bool, elapsed clock, act
 	return action, err
 }
 
-// RetrySteps son los índices que repetir a partir del progreso observado.
-func RetrySteps(profile Profile, progress []Progress, scope ipc.RetryScope) []int {
-	var steps []int
-	for index := range profile.Steps {
-		last := StatusPending
-		for _, p := range progress {
-			if p.Step == index && (p.Status == StatusReady || p.Status == StatusFailed || p.Status == StatusCancelled) {
-				last = p.Status
-			}
-		}
-		if scope == ipc.RetryScopeAll || last == StatusFailed {
-			steps = append(steps, index)
-		}
-	}
-	return steps
-}
-
 // Chain es una cadena en marcha. Hay que cerrarla con Shutdown.
 type Chain struct {
 	// Progress nunca bloquea al worker.

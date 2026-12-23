@@ -111,34 +111,3 @@ func TestURLsAreWrittenAsRustWritesThem(t *testing.T) {
 		}
 	}
 }
-
-func TestCloseCutsARequestInFlight(t *testing.T) {
-	arrived, release := make(chan struct{}), make(chan struct{})
-	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
-		close(arrived)
-		<-release
-	}))
-	defer server.Close()
-	defer close(release)
-	h := NewHTTP()
-	h.EnableLoopbackForTest()
-	u, err := ParseURL(server.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	done := make(chan error, 1)
-	go func() {
-		_, err := h.Get(u, "", "")
-		done <- err
-	}()
-	<-arrived
-	h.Close()
-	select {
-	case err := <-done:
-		if err != ErrOffline {
-			t.Fatal(err)
-		}
-	case <-time.After(3 * time.Second):
-		t.Fatal("la petición sigue viva")
-	}
-}

@@ -26,7 +26,7 @@ const (
 
 type waiting struct {
 	id       uint32
-	command  any // ipc.ServicesCommand o Local
+	command  ipc.ServicesCommand
 	accepted time.Time
 }
 
@@ -45,13 +45,8 @@ type queue struct {
 
 func canStart(accepted, now time.Time) bool { return now.Sub(accepted) < waitBudget }
 
-func name(command any) string {
-	c, _ := command.(ipc.ServicesCommand)
-	return c.Command
-}
-
-func isBarrier(command any) bool {
-	return name(command) == ipc.ServicesCommandLogout || name(command) == ipc.ServicesCommandAccountCancel
+func isBarrier(c ipc.ServicesCommand) bool {
+	return c.Command == ipc.ServicesCommandLogout || c.Command == ipc.ServicesCommandAccountCancel
 }
 
 func (q *queue) len() int {
@@ -75,9 +70,9 @@ func (q *queue) contains(id uint32) bool {
 
 // submit reserva el hueco de su prioridad: Logout, AccountCancel, encadenado,
 // manual y sondeo.
-func (q *queue) submit(id uint32, command any, from origin, accepted time.Time) error {
+func (q *queue) submit(id uint32, command ipc.ServicesCommand, from origin, accepted time.Time) error {
 	slot := int(from)
-	switch name(command) {
+	switch command.Command {
 	case ipc.ServicesCommandLogout:
 		slot = 0
 	case ipc.ServicesCommandAccountCancel:

@@ -21,6 +21,7 @@ import (
 var rules = []rule{
 	{"lap_elapsed_s", "regla 3: el cronómetro es reloj − inicio de vuelta; sin inicio, hueco", lapElapsed},
 	{"relative_s", "regla 1: camino corto en la escala del jugador", relative},
+	{"relative_laps", "regla 2: vueltas de diferencia al más cercano, sin truncar", relativeLaps},
 }
 
 type rule struct {
@@ -69,6 +70,24 @@ func relative(p *photo, i int) (any, error) {
 	return p.estimated(float64(d / length * period)), nil
 }
 
+func relativeLaps(p *photo, i int) (any, error) {
+	player := p.player()
+	session, _ := p.state["session"].(map[string]any)
+	length, ok := p.positive(session["track_length_m"])
+	if player < 0 || !ok {
+		return "unavailable", nil
+	}
+	me, other := p.cars[player].fields, p.cars[i].fields
+	from, ok1 := p.value(me["lap_distance_m"])
+	to, ok2 := p.value(other["lap_distance_m"])
+	mine, ok3 := p.value(me["laps"])
+	theirs, ok4 := p.value(other["laps"])
+	if !ok1 || !ok2 || !ok3 || !ok4 || from < 0 || from >= length || to < 0 || to >= length {
+		return "unavailable", nil
+	}
+	return p.estimated(math.Round(theirs - mine + (to-from)/length)), nil
+}
+
 func (p *photo) player() int {
 	player, _ := p.state["player"].(map[string]any)
 	for i, c := range p.cars {
@@ -99,7 +118,7 @@ func (p *photo) estimated(v float64) any {
 	if p.degraded() {
 		name = "stale"
 	}
-	return map[string]any{name: json.Number(strconv.FormatFloat(v, 'g', -1, 64))}
+	return map[string]any{name: json.Number(strconv.FormatFloat(v+0, 'g', -1, 64))}
 }
 
 func (p *photo) is(i int, field, name string, value any) bool {

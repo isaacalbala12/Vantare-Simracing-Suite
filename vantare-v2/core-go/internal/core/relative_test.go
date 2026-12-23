@@ -118,3 +118,30 @@ func TestRelativeStandingPitsAndGaps(t *testing.T) {
 		t.Errorf("sin referencia: %+v", got)
 	}
 }
+
+// Carrera metro a metro entre dos coches con hasta dos vueltas de diferencia:
+// las vueltas son las enteras que separan la carrera de lo que dice el
+// relativo, y cambian de signo al intercambiar los papeles.
+func TestRelativeLapsWholeRace(t *testing.T) {
+	c := core.New(1)
+	const mine = 10
+	for _, lead := range []float64{-2, -1, 0, 1, 2} {
+		for m := 0.0; m < lapM; m += 1 {
+			for _, gap := range []float64{-600, -5, 5, 600} {
+				progress := func(metres float64) domain.Car {
+					car := lapCar(2, 210, math.Mod(metres, lapM))
+					car.Laps = domain.Reliable(uint32(math.Floor(metres / lapM)))
+					return car
+				}
+				at := mine*lapM + m
+				a, b := progress(at), progress(at+lead*lapM+gap)
+				a.ID = 1
+				got := relativePhoto(t, c, 1, a, b)[1].RelativeLaps
+				back := relativePhoto(t, c, 2, a, b)[0].RelativeLaps
+				if want := int32(lead); got != domain.Estimated(want) || back != domain.Estimated(-want) {
+					t.Fatalf("vuelta %+.0f, %+.0f m, a %.0f de meta: %+v y al revés %+v", lead, gap, m, got, back)
+				}
+			}
+		}
+	}
+}

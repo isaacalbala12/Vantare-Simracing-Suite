@@ -172,8 +172,8 @@ func rRelative(s *domain.State) {
 			pd, d, cl := filt(dist, in), filt(cur(c.LapDistanceM), in), cur(c.Laps)
 			if pd != nil && d != nil && cl != nil && laps != nil {
 				pr := (float64(*cl) - float64(*laps)) + (*d-*pd)/(*length)
-				if pr >= math.MinInt32 && pr <= math.MaxInt32 {
-					c.RelativeLaps = est(int32(math.Trunc(pr)))
+				if math.Round(pr) >= math.MinInt32 && math.Round(pr) <= math.MaxInt32 {
+					c.RelativeLaps = est(int32(math.Round(pr)))
 				}
 			}
 		}

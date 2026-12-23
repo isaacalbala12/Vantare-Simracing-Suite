@@ -124,7 +124,9 @@ func relativeLaps(playerLaps domain.Quality[uint32], playerDistance domain.Quali
 	if !ok1 || !ok2 {
 		return none
 	}
-	progress := float64(theirLaps) - float64(myLaps) + (theirs-mine)/length
+	// Al más cercano, no truncado: el coche con una vuelta menos que va justo
+	// delante está a -0,99 vueltas y es -1.
+	progress := math.Round(float64(theirLaps) - float64(myLaps) + (theirs-mine)/length)
 	if !(progress >= math.MinInt32 && progress <= math.MaxInt32) {
 		return none
 	}

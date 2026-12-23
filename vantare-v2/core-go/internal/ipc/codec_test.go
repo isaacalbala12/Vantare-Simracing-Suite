@@ -233,7 +233,7 @@ func TestRecordingEventTolerance(t *testing.T) {
 	dto := SnapshotToDTO(&base, All())
 	var frame []byte
 	var out bytes.Buffer
-	if err := WriteBuffered(&out, Message{DemandSnapshot: &DemandSnapshotMessage{Snapshot: dto, Requested: All(), Delivered: All()}}, &frame); err != nil {
+	if err := WriteBuffered(&out, sentMessage{DemandSnapshot: &sentDemand{Snapshot: dto, Requested: All(), Delivered: All()}}, &frame); err != nil {
 		t.Fatal(err)
 	}
 	body := frame[4 : len(frame)-2]

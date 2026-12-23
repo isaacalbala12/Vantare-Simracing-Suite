@@ -158,7 +158,7 @@ func TestPhotoMessages(t *testing.T) {
 	if err := WriteSnapshot(&got, &photo, &scratch); err != nil {
 		t.Fatal(err)
 	}
-	if err := WriteMessage(&want, Message{Snapshot: &dto}); err != nil {
+	if err := WriteMessage(&want, sentMessage{Snapshot: &dto}); err != nil {
 		t.Fatal(err)
 	}
 	if !bytes.Equal(got.Bytes(), want.Bytes()) {
@@ -170,7 +170,7 @@ func TestPhotoMessages(t *testing.T) {
 	if err := WriteDemandSnapshot(&got, &photo, requested, requested, event, &scratch); err != nil {
 		t.Fatal(err)
 	}
-	if err := WriteMessage(&want, Message{DemandSnapshot: &DemandSnapshotMessage{dto, requested, requested, event}}); err != nil {
+	if err := WriteMessage(&want, sentMessage{DemandSnapshot: &sentDemand{dto, requested, requested, event}}); err != nil {
 		t.Fatal(err)
 	}
 	if !bytes.Equal(got.Bytes(), want.Bytes()) {
@@ -224,7 +224,7 @@ func BenchmarkRead47(b *testing.B) {
 		if err != nil {
 			b.Fatal(err)
 		}
-		if _, err := m.Snapshot.Snapshot(); err != nil {
+		if err := restore(&m.Snapshot.Snapshot, nil, All(), All()); err != nil {
 			b.Fatal(err)
 		}
 	}

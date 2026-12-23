@@ -93,7 +93,7 @@ func greet(t testing.TB, name string, demand *Demand) *pipe.Pipe {
 	t.Helper()
 	client := rawClient(t, name)
 	hello := &HelloMessage{MinVersion: DTOVersion, MaxVersion: DTOVersion, Demand: demand}
-	if err := WriteMessage(client, Message{Hello: hello}); err != nil {
+	if err := WriteMessage(client, sentMessage{Hello: hello}); err != nil {
 		t.Fatal(err)
 	}
 	if answer, err := ReadMessage(client); err != nil || answer.Welcome == nil {
@@ -122,7 +122,7 @@ func nextBody(t testing.TB, client *pipe.Pipe) []byte {
 
 // wireBody codifica el mensaje con el codificador de DTO, oráculo independiente
 // del camino directo del publicador.
-func wireBody(t testing.TB, m Message) []byte {
+func wireBody(t testing.TB, m sentMessage) []byte {
 	t.Helper()
 	var out bytes.Buffer
 	if err := WriteMessage(&out, m); err != nil {
@@ -131,7 +131,7 @@ func wireBody(t testing.TB, m Message) []byte {
 	return out.Bytes()[4:]
 }
 
-func expectBody(t testing.TB, client *pipe.Pipe, want Message) {
+func expectBody(t testing.TB, client *pipe.Pipe, want sentMessage) {
 	t.Helper()
 	got, expected := nextBody(t, client), wireBody(t, want)
 	if !bytes.Equal(got, expected) {
@@ -140,8 +140,8 @@ func expectBody(t testing.TB, client *pipe.Pipe, want Message) {
 	}
 }
 
-func demandMessage(s *domain.Snapshot, requested, delivered Demand, event *RecordingEvent) Message {
-	return Message{DemandSnapshot: &DemandSnapshotMessage{SnapshotToDTO(s, delivered), requested, delivered, event}}
+func demandMessage(s *domain.Snapshot, requested, delivered Demand, event *RecordingEvent) sentMessage {
+	return sentMessage{DemandSnapshot: &sentDemand{SnapshotToDTO(s, delivered), requested, delivered, event}}
 }
 
 func TestRecordingNoticeTravelsOnlyWithDemandedPhotos(t *testing.T) {
@@ -155,7 +155,7 @@ func TestRecordingNoticeTravelsOnlyWithDemandedPhotos(t *testing.T) {
 		publisher.SetRecordingEvent(notice)
 		publish(t, publisher, s)
 		dto := SnapshotToDTO(s, all)
-		expectBody(t, full, Message{Snapshot: &dto})
+		expectBody(t, full, sentMessage{Snapshot: &dto})
 		expectBody(t, demanded, demandMessage(s, all, all, notice))
 	}
 }
@@ -195,7 +195,7 @@ func TestIncompatibleVersionIsRejectedInTheHandshake(t *testing.T) {
 	name := pipeName("version")
 	newPublisher(t, name, anyPeer)
 	client := rawClient(t, name)
-	if err := WriteMessage(client, Message{Hello: &HelloMessage{MinVersion: 99, MaxVersion: 100}}); err != nil {
+	if err := WriteMessage(client, sentMessage{Hello: &HelloMessage{MinVersion: 99, MaxVersion: 100}}); err != nil {
 		t.Fatal(err)
 	}
 	want := `{"reject":{"reason":"versiones 99..=100 no soportadas"}}`
@@ -306,7 +306,7 @@ func TestEightClientsAtMost(t *testing.T) {
 	publish(t, publisher, s)
 	dto := SnapshotToDTO(s, All())
 	for _, client := range clients {
-		expectBody(t, client, Message{Snapshot: &dto})
+		expectBody(t, client, sentMessage{Snapshot: &dto})
 	}
 	// Una plaza libre vuelve a admitir.
 	clients[0].Close()
@@ -489,7 +489,7 @@ func TestAPanickingSubscriberOnlyLosesItself(t *testing.T) {
 	s := photo(1, 1)
 	publish(t, publisher, s)
 	dto := SnapshotToDTO(s, All())
-	expectBody(t, greet(t, name, nil), Message{Snapshot: &dto})
+	expectBody(t, greet(t, name, nil), sentMessage{Snapshot: &dto})
 }
 
 // Un pánico a mitad de codificar no deja el cerrojo de la foto tomado: cae ese
@@ -521,7 +521,7 @@ func TestAPanicWhileEncodingReleasesThePhoto(t *testing.T) {
 		t.Fatal("Publish sigue bloqueado")
 	}
 	dto := SnapshotToDTO(s, All())
-	expectBody(t, greet(t, name, nil), Message{Snapshot: &dto})
+	expectBody(t, greet(t, name, nil), sentMessage{Snapshot: &dto})
 }
 
 // El que publica recupera la foto al volver Publish y la reutiliza: lo que
@@ -531,7 +531,7 @@ func TestPublishCopiesThePhoto(t *testing.T) {
 	publisher := newPublisher(t, name, anyPeer)
 	s := photo(1, 1)
 	dto := SnapshotToDTO(s, All())
-	want := Message{Snapshot: &dto}
+	want := sentMessage{Snapshot: &dto}
 	body := wireBody(t, want)
 	publish(t, publisher, s)
 	s.Sequence, s.State.Session.ID, s.State.Session.TrackName.Value = 9, 9, "otra"

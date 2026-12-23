@@ -119,7 +119,7 @@ func photos(t *testing.T, name string, n int, served <-chan error) {
 			t.Fatal(err)
 		}
 		if s := message.Snapshot; s != nil {
-			if s.Sequence <= last || s.Origin.Simulator != "lmu" || len(s.State.Cars) != 47 {
+			if s.Sequence <= last || s.Origin.Source.Simulator != "lmu" || len(s.State.Cars) != 47 {
 				t.Fatalf("foto %d tras %d, %d coches", s.Sequence, last, len(s.State.Cars))
 			}
 			last = s.Sequence

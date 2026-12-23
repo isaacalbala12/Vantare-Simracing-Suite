@@ -4,7 +4,7 @@
 // M metros, Mps m/s, Rad radianes, RadS rad/s, K kelvin, Pa pascales. Sin
 // sufijo, una fracción 0–1.
 //
-// Estos tipos no son el formato del cable (eso es el DTO de ipc).
+// Las etiquetas son las del cable de ipc (required, signal, absent, flat).
 package domain
 
 // QualityLevel es la calidad de un valor.

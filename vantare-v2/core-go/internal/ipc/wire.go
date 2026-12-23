@@ -13,6 +13,9 @@ import (
 	"vantare/core/internal/jsonx"
 )
 
+// unitVariant marca la variante elegida de un enum sin datos.
+var unitVariant = &struct{}{}
+
 func protocol(reason string) error { return fmt.Errorf("protocolo: %s", reason) }
 
 type VersionError struct{ Got uint32 }
@@ -36,43 +39,11 @@ func (d WireDuration) duration() (time.Duration, error) {
 	return time.Duration(d.Secs*uint64(time.Second) + n), nil
 }
 
-type QualityTag uint8
-
-const (
-	QualityNotRequested QualityTag = iota
-	QualityUnavailable
-	QualityReliable
-	QualityEstimated
-	QualityStale
-)
-
-var qualityNames = [...]string{"not_requested", "unavailable", "reliable", "estimated", "stale"}
-
-type WireQuality[T any] struct {
-	Tag   QualityTag
-	Value T
-}
-
-func (q WireQuality[T]) IsZero() bool { return q.Tag == QualityNotRequested }
-
 // Vec es un Vec de Rust: vacío se escribe [], nunca null.
 type Vec[T any] []T
 
 func (v Vec[T]) MarshalJSON() ([]byte, error) { return jsonx.Marshal(orEmpty([]T(v))) }
 
-type CarClassDTO struct {
-	ID   uint32
-	Name string
-}
-
-func (CarClassDTO) tupleStruct() {}
-
-type FuelLapDTO struct {
-	Lap    uint32
-	Liters jsonx.F64
-}
-
-func (FuelLapDTO) tupleStruct() {}
 func objectMembers(data []byte) (map[string]json.RawMessage, error) {
 	d := json.NewDecoder(bytes.NewReader(data))
 	token, err := d.Token()
@@ -170,3 +141,5 @@ func marshalExternal(v any) ([]byte, error) {
 	head := strconv.AppendQuote([]byte{'{'}, tag)
 	return append(append(append(head, ':'), data...), '}'), nil
 }
+
+func pointer[T any](v T) *T { return &v }

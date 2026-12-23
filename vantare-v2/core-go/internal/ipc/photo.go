@@ -1,8 +1,7 @@
 package ipc
 
-// El camino de cada foto: del dominio a los bytes del cable, sin DTO intermedio
-// ni reservas cuando el búfer ya tiene sitio. Escribe lo mismo que
-// SnapshotToDTO seguido del codificador del DTO.
+// El camino de cada foto: del dominio a los bytes del cable, sin reservas cuando
+// el búfer ya tiene sitio.
 
 import (
 	"io"
@@ -59,7 +58,7 @@ func AppendSnapshot(dst []byte, s *domain.Snapshot, delivered Demand) []byte {
 		simulator = domain.UnknownSimulator
 	}
 	dst = appendJSONString(append(dst, `,"origin":{"simulator":`...), simulator)
-	dst = appendEnum(append(dst, `,"kind":`...), wireEnum(s.Origin.Source.Kind, sourceKinds))
+	dst = appendJSONString(append(dst, `,"kind":`...), enumName(sourceKindNames, s.Origin.Source.Kind))
 	if s.Origin.HasSourceTime {
 		dst = appendDuration(append(dst, `,"source_time":`...), durationToWire(s.Origin.SourceTime))
 	} else {
@@ -68,9 +67,9 @@ func AppendSnapshot(dst []byte, s *domain.Snapshot, delivered Demand) []byte {
 	dst = appendDuration(append(dst, `,"received_at":`...), durationToWire(s.Origin.ReceivedAt))
 
 	state := &s.State
-	dst = appendEnum(append(dst, `},"state":{"source_state":`...), wireEnum(state.SourceState, sourceStates))
-	dst = appendEnum(append(dst, `,"driving_situation":`...), wireEnum(state.DrivingSituation, situations))
-	dst = appendCapabilities(append(dst, `,"capabilities":`...), capabilitiesToWire(state.Capabilities))
+	dst = appendJSONString(append(dst, `},"state":{"source_state":`...), enumName(sourceStateNames, state.SourceState))
+	dst = appendJSONString(append(dst, `,"driving_situation":`...), enumName(situationNames, state.DrivingSituation))
+	dst = appendCapabilities(append(dst, `,"capabilities":`...), state.Capabilities)
 	dst = photoSession(append(dst, `,"session":`...), &state.Session, delivered)
 	if delivered.Contains(Flags) {
 		dst = photoQ(dst, `,"flags":`, state.Flags, photoFlags)
@@ -154,7 +153,7 @@ func photoCar(dst []byte, c *domain.Car, d Demand) []byte {
 			dst = appendJSONString(append(dst, `,"driver_name":`...), c.Driver.Name)
 		}
 		if c.Class != nil {
-			dst = appendClass(append(dst, `,"class":`...), CarClassDTO{uint32(c.Class.ID), c.Class.Name})
+			dst = appendClass(append(dst, `,"class":`...), c.Class)
 		}
 	}
 	positions := d.Contains(Positions)
@@ -430,16 +429,10 @@ func photoVelocity(dst []byte, v [2]float64) []byte {
 }
 
 func photoSessionKind(dst []byte, k domain.SessionKind) []byte {
-	switch k.Tag {
-	case domain.SessionKindQualifying:
-		return append(dst, `"qualifying"`...)
-	case domain.SessionKindRace:
-		return append(dst, `"race"`...)
-	case domain.SessionKindOther:
+	if k.Tag == domain.SessionKindOther {
 		return append(appendJSONString(append(dst, `{"other":`...), k.Other), '}')
-	default:
-		return append(dst, `"practice"`...)
 	}
+	return appendJSONString(dst, enumName(sessionKindNames, k.Tag))
 }
 
 func photoFlags(dst []byte, flags []domain.Flag) []byte {
@@ -449,8 +442,8 @@ func photoFlags(dst []byte, flags []domain.Flag) []byte {
 			dst = append(dst, ',')
 		}
 		dst = append(dst, `{"kind":`...)
-		if int(f.Kind.Tag) < len(flagKinds) {
-			dst = appendFlagKind(dst, flagKinds[f.Kind.Tag])
+		if f.Kind.Tag < domain.FlagKindOther {
+			dst = appendJSONString(dst, flagKindNames[f.Kind.Tag])
 		} else {
 			dst = append(appendJSONString(append(dst, `{"other":`...), f.Kind.Other), '}')
 		}
@@ -469,34 +462,28 @@ func photoFlags(dst []byte, flags []domain.Flag) []byte {
 }
 
 func photoSessionState(dst []byte, v domain.SessionState) []byte {
-	return appendEnum(dst, wireEnum(v, sessionStates))
+	return appendJSONString(dst, enumName(sessionStateNames, v))
 }
 func photoStartPhase(dst []byte, v domain.StartPhase) []byte {
-	return appendEnum(dst, wireEnum(v, startPhases))
+	return appendJSONString(dst, enumName(startPhaseNames, v))
 }
 func photoRating(dst []byte, v domain.DriverRating) []byte {
-	return appendEnum(dst, wireEnum(v, ratings))
+	return appendJSONString(dst, enumName(ratingNames, v))
 }
 func photoCompound(dst []byte, v domain.TyreCompound) []byte {
-	return appendEnum(dst, wireEnum(v, compounds))
+	return appendJSONString(dst, enumName(compoundNames, v))
 }
 
-func appendCapabilities(dst []byte, v CapabilitiesDTO) []byte {
-	dst = appendEnum[CapabilityDTO](append(dst, "{\"session_clock\":"...), v.SessionClock)
-	dst = appendEnum[CapabilityDTO](append(dst, ",\"positions\":"...), v.Positions)
-	dst = appendEnum[CapabilityDTO](append(dst, ",\"lap_times\":"...), v.LapTimes)
-	dst = appendEnum[CapabilityDTO](append(dst, ",\"gaps\":"...), v.Gaps)
-	dst = appendEnum[CapabilityDTO](append(dst, ",\"pit_status\":"...), v.PitStatus)
-	dst = appendEnum[CapabilityDTO](append(dst, ",\"flags\":"...), v.Flags)
-	dst = appendEnum[CapabilityDTO](append(dst, ",\"spatial\":"...), v.Spatial)
-	dst = appendEnum[CapabilityDTO](append(dst, ",\"driver_inputs\":"...), v.DriverInputs)
-	dst = appendEnum[CapabilityDTO](append(dst, ",\"powertrain\":"...), v.Powertrain)
-	dst = appendEnum[CapabilityDTO](append(dst, ",\"fuel\":"...), v.Fuel)
-	dst = appendEnum[CapabilityDTO](append(dst, ",\"delta\":"...), v.Delta)
-	dst = appendEnum[CapabilityDTO](append(dst, ",\"sectors\":"...), v.Sectors)
-	dst = appendEnum[CapabilityDTO](append(dst, ",\"lap_progress\":"...), v.LapProgress)
-	dst = appendEnum[CapabilityDTO](append(dst, ",\"weather\":"...), v.Weather)
-	dst = appendEnum[CapabilityDTO](append(dst, ",\"damage\":"...), v.Damage)
+var capabilityKeys = [...]string{`{"session_clock":`, `,"positions":`, `,"lap_times":`, `,"gaps":`, `,"pit_status":`,
+	`,"flags":`, `,"spatial":`, `,"driver_inputs":`, `,"powertrain":`, `,"fuel":`, `,"delta":`, `,"sectors":`,
+	`,"lap_progress":`, `,"weather":`, `,"damage":`}
+
+func appendCapabilities(dst []byte, c domain.Capabilities) []byte {
+	for i, v := range [...]domain.Capability{c.SessionClock, c.Positions, c.LapTimes, c.Gaps, c.PitStatus,
+		c.Flags, c.Spatial, c.DriverInputs, c.Powertrain, c.Fuel, c.Delta, c.Sectors,
+		c.LapProgress, c.Weather, c.Damage} {
+		dst = appendJSONString(append(dst, capabilityKeys[i]...), enumName(capabilityNames, v))
+	}
 	return append(dst, '}')
 }
 
@@ -512,32 +499,9 @@ func appendUint[T ~uint8 | ~uint32 | ~uint64](dst []byte, v T) []byte {
 
 func appendInt[T ~int8 | ~int32](dst []byte, v T) []byte { return strconv.AppendInt(dst, int64(v), 10) }
 
-func appendEnum[T ~string](dst []byte, v T) []byte { return appendJSONString(dst, string(v)) }
-
-func appendClass(dst []byte, v CarClassDTO) []byte {
-	dst = appendUint(append(dst, '['), v.ID)
+func appendClass(dst []byte, v *domain.Class) []byte {
+	dst = appendUint(append(dst, '['), uint32(v.ID))
 	return append(appendJSONString(append(dst, ','), v.Name), ']')
-}
-
-func appendFlagKind(dst []byte, v FlagKindDTO) []byte {
-	switch {
-	case v.Yellow != nil:
-		return append(dst, "\"yellow\""...)
-	case v.Blue != nil:
-		return append(dst, "\"blue\""...)
-	case v.Red != nil:
-		return append(dst, "\"red\""...)
-	case v.White != nil:
-		return append(dst, "\"white\""...)
-	case v.Black != nil:
-		return append(dst, "\"black\""...)
-	case v.Checkered != nil:
-		return append(dst, "\"checkered\""...)
-	case v.Other != nil:
-		return append(appendJSONString(append(dst, "{\"other\":"...), *v.Other), '}')
-	default:
-		return append(dst, "\"green\""...)
-	}
 }
 
 func appendJSONString(dst []byte, s string) []byte {

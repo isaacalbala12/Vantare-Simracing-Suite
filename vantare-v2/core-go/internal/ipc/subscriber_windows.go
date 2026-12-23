@@ -7,7 +7,6 @@ import (
 	"errors"
 	"log"
 	"os"
-	"slices"
 	"sync/atomic"
 	"time"
 
@@ -239,7 +238,7 @@ func (s *Subscriber) session(f *feed, demand *Demand, cursor **Revision) error {
 		return protocol("se esperaba Welcome")
 	}
 	f.activity.Add(1)
-	var previous *SnapshotDTO
+	var previous *domain.Snapshot
 	var body []byte
 	for {
 		message, err := ReadBuffered(client, &body)
@@ -252,18 +251,16 @@ func (s *Subscriber) session(f *feed, demand *Demand, cursor **Revision) error {
 			if demand != nil {
 				return protocol("se esperaba foto con demanda")
 			}
-			dto := message.Snapshot
-			all := All()
-			if err = dto.restore(nil, all, all); err != nil {
+			w, all := message.Snapshot, All()
+			if err = restore(&w.Snapshot, nil, all, all); err != nil {
 				return err
 			}
-			if revision := (Revision{dto.Epoch, dto.Sequence}); revision.IsNewer(*cursor) {
-				snapshot, err := dto.Snapshot()
-				if err != nil {
+			if revision := RevisionOf(&w.Snapshot); revision.IsNewer(*cursor) {
+				if err = w.checkVersion(); err != nil {
 					return err
 				}
 				s.connection.incompatible.Store(false)
-				f.put(pointer(Full(&snapshot)))
+				f.put(pointer(Full(&w.Snapshot)))
 				*cursor = &revision
 			}
 		case message.DemandSnapshot != nil:
@@ -278,27 +275,27 @@ func (s *Subscriber) session(f *feed, demand *Demand, cursor **Revision) error {
 			if demand == nil || *demand != m.Requested || !m.Requested.Covers(m.Delivered) {
 				return protocol("entrega fuera de la demanda")
 			}
-			dto := &m.Snapshot
-			revision := Revision{dto.Epoch, dto.Sequence}
+			snapshot := &m.Snapshot.Snapshot
+			revision := RevisionOf(snapshot)
 			if !revision.IsNewer(*cursor) {
 				break
 			}
-			if previous != nil && !sameScope(dto, previous, m.Delivered) {
+			if previous != nil && !sameScope(snapshot, previous, m.Delivered) {
 				previous = nil
 			}
 			if previous == nil && !m.Delivered.Covers(m.Requested) {
 				return protocol("primera entrega sin hidratación completa")
 			}
-			if err = dto.restore(previous, m.Requested, m.Delivered); err != nil {
+			if err = restore(snapshot, previous, m.Requested, m.Delivered); err != nil {
 				return err
 			}
-			snapshot, err := dto.Snapshot()
-			if err != nil {
+			if err = m.Snapshot.checkVersion(); err != nil {
 				return err
 			}
 			s.connection.incompatible.Store(false)
-			previous = dto
-			f.put(&Photo{Snapshot: &snapshot, Demand: m.Requested, Recording: m.RecordingEvent})
+			// La retenida es otra copia: la entregada ya es de quien la recibe.
+			previous = pointer(snapshot.Clone())
+			f.put(&Photo{Snapshot: snapshot, Demand: m.Requested, Recording: m.RecordingEvent})
 			*cursor = &revision
 		default:
 			return protocol("mensaje inesperado")
@@ -308,7 +305,7 @@ func (s *Subscriber) session(f *feed, demand *Demand, cursor **Revision) error {
 }
 
 // sameScope dice si los valores retenidos de old siguen valiendo para next.
-func sameScope(next, old *SnapshotDTO, delivered Demand) bool {
+func sameScope(next, old *domain.Snapshot, delivered Demand) bool {
 	var a, b boundary
 	a.received(next, delivered)
 	b.received(old, delivered)
@@ -316,20 +313,12 @@ func sameScope(next, old *SnapshotDTO, delivered Demand) bool {
 }
 
 // received es of visto desde el cable: solo cuenta lo entregado.
-func (b *boundary) received(dto *SnapshotDTO, delivered Demand) {
-	s := &dto.State
-	b.epoch, b.session = dto.Epoch, s.Session.ID
-	b.source = domainEnum[domain.SourceState](s.SourceState, sourceStates)
-	b.situation = domainEnum[domain.DrivingSituation](s.DrivingSituation, situations)
-	b.player, b.hasPlayer = 0, delivered.playerData() && s.Player != nil
-	if b.hasPlayer {
-		b.player = s.Player.Car
+func (b *boundary) received(snapshot *domain.Snapshot, delivered Demand) {
+	b.of(snapshot)
+	if !delivered.playerData() {
+		b.player, b.hasPlayer = 0, false
 	}
-	b.cars = b.cars[:0]
-	if delivered.carData() {
-		for i := range s.Cars {
-			b.cars = append(b.cars, s.Cars[i].ID)
-		}
-		slices.Sort(b.cars)
+	if !delivered.carData() {
+		b.cars = b.cars[:0]
 	}
 }

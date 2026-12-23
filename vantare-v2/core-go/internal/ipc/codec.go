@@ -54,7 +54,7 @@ type RejectMessage struct {
 }
 
 type DemandSnapshotMessage struct {
-	Snapshot       SnapshotDTO     `json:"snapshot" required:"true"`
+	Snapshot       WireSnapshot    `json:"snapshot" required:"true"`
 	Requested      Demand          `json:"requested" required:"true"`
 	Delivered      Demand          `json:"delivered" required:"true"`
 	RecordingEvent *RecordingEvent `json:"recordingEvent,omitempty" tolerant:"lenient"`
@@ -65,7 +65,7 @@ type Message struct {
 	Welcome        *WelcomeMessage        `wire:"welcome"`
 	Reject         *RejectMessage         `wire:"reject"`
 	Ping           *struct{}              `wire:"ping"`
-	Snapshot       *SnapshotDTO           `wire:"snapshot"`
+	Snapshot       *WireSnapshot          `wire:"snapshot"`
 	DemandSnapshot *DemandSnapshotMessage `wire:"demand_snapshot"`
 }
 
@@ -91,14 +91,16 @@ func ReadBuffered(r io.Reader, scratch *[]byte) (Message, error) {
 	}
 	return message, nil
 }
-func WriteMessage(w io.Writer, message Message) error {
+
+// WriteMessage codifica message como JSON y lo envía en un marco.
+func WriteMessage(w io.Writer, message any) error {
 	var scratch []byte
 	return WriteBuffered(w, message, &scratch)
 }
 
 // WriteBuffered codifica message reutilizando scratch. Las fotos del camino
-// caliente van por WriteSnapshot y WriteDemandSnapshot, sin DTO.
-func WriteBuffered(w io.Writer, message Message, scratch *[]byte) error {
+// caliente van por WriteSnapshot y WriteDemandSnapshot.
+func WriteBuffered(w io.Writer, message any, scratch *[]byte) error {
 	body, err := jsonx.Marshal(message)
 	if err != nil {
 		return err

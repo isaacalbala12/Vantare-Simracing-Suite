@@ -1,7 +1,7 @@
 package ipc
 
-// El codificador del DTO es el oráculo de las pruebas: el producto escribe la
-// foto directamente desde el dominio (photo.go).
+// El DTO y su codificador son el oráculo de las pruebas, independiente del
+// producto: este lee y escribe la foto directamente del dominio.
 
 import (
 	"strconv"
@@ -9,6 +9,354 @@ import (
 	"vantare/core/internal/domain"
 	"vantare/core/internal/jsonx"
 )
+
+type SnapshotDTO struct {
+	Version  uint32    `json:"version"`
+	Epoch    uint64    `json:"epoch"`
+	Sequence uint64    `json:"sequence"`
+	Origin   OriginDTO `json:"origin"`
+	State    StateDTO  `json:"state"`
+}
+
+type OriginDTO struct {
+	Simulator  string        `json:"simulator"`
+	Kind       SourceKindDTO `json:"kind"`
+	SourceTime *WireDuration `json:"source_time"`
+	ReceivedAt WireDuration  `json:"received_at"`
+}
+
+type SourceKindDTO string
+
+const (
+	SourceKindDTOLive   SourceKindDTO = "live"
+	SourceKindDTOReplay SourceKindDTO = "replay"
+)
+
+type CapabilityDTO string
+
+const (
+	CapabilityDTOUnsupported CapabilityDTO = "unsupported"
+	CapabilityDTOSupported   CapabilityDTO = "supported"
+	CapabilityDTOWithData    CapabilityDTO = "with_data"
+	CapabilityDTOFresh       CapabilityDTO = "fresh"
+)
+
+type CapabilitiesDTO struct {
+	SessionClock CapabilityDTO `json:"session_clock"`
+	Positions    CapabilityDTO `json:"positions"`
+	LapTimes     CapabilityDTO `json:"lap_times"`
+	Gaps         CapabilityDTO `json:"gaps"`
+	PitStatus    CapabilityDTO `json:"pit_status"`
+	Flags        CapabilityDTO `json:"flags"`
+	Spatial      CapabilityDTO `json:"spatial"`
+	DriverInputs CapabilityDTO `json:"driver_inputs"`
+	Powertrain   CapabilityDTO `json:"powertrain"`
+	Fuel         CapabilityDTO `json:"fuel"`
+	Delta        CapabilityDTO `json:"delta"`
+	Sectors      CapabilityDTO `json:"sectors"`
+	LapProgress  CapabilityDTO `json:"lap_progress"`
+	Weather      CapabilityDTO `json:"weather"`
+	Damage       CapabilityDTO `json:"damage"`
+}
+
+type SourceStateDTO string
+
+const (
+	SourceStateDTOWaiting SourceStateDTO = "waiting"
+	SourceStateDTOLive    SourceStateDTO = "live"
+	SourceStateDTOPaused  SourceStateDTO = "paused"
+	SourceStateDTOStale   SourceStateDTO = "stale"
+	SourceStateDTOLost    SourceStateDTO = "lost"
+)
+
+type StateDTO struct {
+	SourceState      SourceStateDTO         `json:"source_state"`
+	DrivingSituation DrivingSituationDTO    `json:"driving_situation"`
+	Capabilities     CapabilitiesDTO        `json:"capabilities"`
+	Session          SessionDTO             `json:"session"`
+	Flags            WireQuality[[]FlagDTO] `json:"flags,omitzero"`
+	Cars             []CarDTO               `json:"cars,omitempty"`
+	Player           *PlayerDTO             `json:"player,omitzero"`
+}
+
+type DrivingSituationDTO string
+
+const (
+	DrivingSituationDTOUnknown DrivingSituationDTO = "unknown"
+	DrivingSituationDTOOnTrack DrivingSituationDTO = "on_track"
+	DrivingSituationDTOGarage  DrivingSituationDTO = "garage"
+	DrivingSituationDTOPaused  DrivingSituationDTO = "paused"
+	DrivingSituationDTOReplay  DrivingSituationDTO = "replay"
+)
+
+type SessionDTO struct {
+	ID                       uint64                       `json:"id"`
+	Kind                     WireQuality[SessionKindDTO]  `json:"kind,omitzero"`
+	State                    WireQuality[SessionStateDTO] `json:"state,omitzero"`
+	ElapsedS                 WireQuality[jsonx.F64]       `json:"elapsed_s,omitzero"`
+	RemainingS               WireQuality[jsonx.F64]       `json:"remaining_s,omitzero"`
+	TrackName                WireQuality[string]          `json:"track_name,omitzero"`
+	LapsRemaining            WireQuality[uint32]          `json:"laps_remaining,omitzero"`
+	LapsTotal                WireQuality[uint32]          `json:"laps_total,omitzero"`
+	TrackLengthM             WireQuality[jsonx.F64]       `json:"track_length_m,omitzero"`
+	StartedAtS               WireQuality[jsonx.F64]       `json:"started_at_s,omitzero"`
+	FinishedAtS              WireQuality[jsonx.F64]       `json:"finished_at_s,omitzero"`
+	ScheduledEndS            WireQuality[jsonx.F64]       `json:"scheduled_end_s,omitzero"`
+	StartPhase               WireQuality[StartPhaseDTO]   `json:"start_phase,omitzero"`
+	DistanceToStartLineM     WireQuality[jsonx.F64]       `json:"distance_to_start_line_m,omitzero"`
+	NextKind                 WireQuality[SessionKindDTO]  `json:"next_kind,omitzero"`
+	NextStartsAtS            WireQuality[jsonx.F64]       `json:"next_starts_at_s,omitzero"`
+	WeatherAirTemperatureK   WireQuality[jsonx.F64]       `json:"weather_air_temperature_k,omitzero"`
+	WeatherTrackTemperatureK WireQuality[jsonx.F64]       `json:"weather_track_temperature_k,omitzero"`
+	WeatherWindSpeedMps      WireQuality[jsonx.F64]       `json:"weather_wind_speed_mps,omitzero"`
+	WeatherWindDirectionRad  WireQuality[jsonx.F64]       `json:"weather_wind_direction_rad,omitzero"`
+	WeatherRain              WireQuality[jsonx.F64]       `json:"weather_rain,omitzero"`
+	WeatherTrackWetness      WireQuality[jsonx.F64]       `json:"weather_track_wetness,omitzero"`
+	WeatherPressurePa        WireQuality[jsonx.F64]       `json:"weather_pressure_pa,omitzero"`
+}
+
+type SessionKindDTO struct {
+	Practice   *struct{} `json:"practice"`
+	Qualifying *struct{} `json:"qualifying"`
+	Race       *struct{} `json:"race"`
+	Other      *string   `json:"other"`
+}
+
+type SessionStateDTO string
+
+const (
+	SessionStateDTOPreparing   SessionStateDTO = "preparing"
+	SessionStateDTORunning     SessionStateDTO = "running"
+	SessionStateDTOInterrupted SessionStateDTO = "interrupted"
+	SessionStateDTOFinished    SessionStateDTO = "finished"
+)
+
+type FlagDTO struct {
+	Kind  FlagKindDTO  `json:"kind"`
+	Scope FlagScopeDTO `json:"scope"`
+}
+
+type FlagKindDTO struct {
+	Green     *struct{} `json:"green"`
+	Yellow    *struct{} `json:"yellow"`
+	Blue      *struct{} `json:"blue"`
+	Red       *struct{} `json:"red"`
+	White     *struct{} `json:"white"`
+	Black     *struct{} `json:"black"`
+	Checkered *struct{} `json:"checkered"`
+	Other     *string   `json:"other"`
+}
+
+type FlagScopeDTO struct {
+	Session *struct{} `json:"session"`
+	Sector  *uint8    `json:"sector"`
+	Car     *uint32   `json:"car"`
+}
+
+type CarDTO struct {
+	ID                   uint32                       `json:"id"`
+	Number               string                       `json:"number,omitempty"`
+	Vehicle              string                       `json:"vehicle,omitempty"`
+	DriverID             uint32                       `json:"driver_id,omitempty"`
+	DriverName           string                       `json:"driver_name,omitempty"`
+	Class                *CarClassDTO                 `json:"class,omitzero"`
+	Position             WireQuality[uint32]          `json:"position,omitzero"`
+	ClassPosition        WireQuality[uint32]          `json:"class_position,omitzero"`
+	Laps                 WireQuality[uint32]          `json:"laps,omitzero"`
+	LastLapS             WireQuality[jsonx.F64]       `json:"last_lap_s,omitzero"`
+	BestLapS             WireQuality[jsonx.F64]       `json:"best_lap_s,omitzero"`
+	EstimatedLapS        WireQuality[jsonx.F64]       `json:"estimated_lap_s,omitzero"`
+	LastSectorsS         []WireQuality[jsonx.F64]     `json:"last_sectors_s,omitempty"`
+	GapLeader            WireQuality[GapDTO]          `json:"gap_leader,omitzero"`
+	GapAhead             WireQuality[GapDTO]          `json:"gap_ahead,omitzero"`
+	GapClassLeader       WireQuality[GapDTO]          `json:"gap_class_leader,omitzero"`
+	GapClassAhead        WireQuality[GapDTO]          `json:"gap_class_ahead,omitzero"`
+	RelativeS            WireQuality[jsonx.F64]       `json:"relative_s,omitzero"`
+	RelativeLaps         WireQuality[int32]           `json:"relative_laps,omitzero"`
+	LapDistanceM         WireQuality[jsonx.F64]       `json:"lap_distance_m,omitzero"`
+	LapElapsedS          WireQuality[jsonx.F64]       `json:"lap_elapsed_s,omitzero"`
+	CurrentSector        WireQuality[uint8]           `json:"current_sector,omitzero"`
+	InPits               WireQuality[bool]            `json:"in_pits,omitzero"`
+	Pose                 WireQuality[PoseDTO]         `json:"pose,omitzero"`
+	VelocityMps          WireQuality[[2]jsonx.F64]    `json:"velocity_mps,omitzero"`
+	PendingPenalties     WireQuality[uint32]          `json:"pending_penalties,omitzero"`
+	GridPosition         WireQuality[uint32]          `json:"grid_position,omitzero"`
+	PitStops             WireQuality[uint32]          `json:"pit_stops,omitzero"`
+	TyreCompound         WireQuality[TyreCompoundDTO] `json:"tyre_compound,omitzero"`
+	BestSectorsS         []WireQuality[jsonx.F64]     `json:"best_sectors_s,omitempty"`
+	CurrentSectorsS      []WireQuality[jsonx.F64]     `json:"current_sectors_s,omitempty"`
+	DriverRating         WireQuality[DriverRatingDTO] `json:"driver_rating,omitzero"`
+	SafetyRating         WireQuality[jsonx.F64]       `json:"safety_rating,omitzero"`
+	RelativeTrendSPerLap WireQuality[jsonx.F64]       `json:"relative_trend_s_per_lap,omitzero"`
+}
+
+type DriverRatingDTO string
+
+const (
+	DriverRatingDTOBronze   DriverRatingDTO = "bronze"
+	DriverRatingDTOSilver   DriverRatingDTO = "silver"
+	DriverRatingDTOGold     DriverRatingDTO = "gold"
+	DriverRatingDTOPlatinum DriverRatingDTO = "platinum"
+)
+
+type TyreCompoundDTO string
+
+const (
+	TyreCompoundDTOSoft   TyreCompoundDTO = "soft"
+	TyreCompoundDTOMedium TyreCompoundDTO = "medium"
+	TyreCompoundDTOHard   TyreCompoundDTO = "hard"
+	TyreCompoundDTOWet    TyreCompoundDTO = "wet"
+)
+
+type GapDTOTime struct {
+	Seconds jsonx.F64 `json:"seconds"`
+}
+
+type GapDTOLaps struct {
+	Count uint32 `json:"count"`
+}
+
+type GapDTO struct {
+	Time *GapDTOTime `json:"time"`
+	Laps *GapDTOLaps `json:"laps"`
+}
+
+type PoseDTO struct {
+	XM     jsonx.F64 `json:"x_m"`
+	YM     jsonx.F64 `json:"y_m"`
+	YawRad jsonx.F64 `json:"yaw_rad"`
+}
+
+type PlayerDTO struct {
+	Car                  uint32                    `json:"car"`
+	Throttle             WireQuality[jsonx.F64]    `json:"throttle,omitzero"`
+	Brake                WireQuality[jsonx.F64]    `json:"brake,omitzero"`
+	Clutch               WireQuality[jsonx.F64]    `json:"clutch,omitzero"`
+	Steering             WireQuality[jsonx.F64]    `json:"steering,omitzero"`
+	Gear                 WireQuality[int8]         `json:"gear,omitzero"`
+	SpeedMps             WireQuality[jsonx.F64]    `json:"speed_mps,omitzero"`
+	EngineSpeedRadS      WireQuality[jsonx.F64]    `json:"engine_speed_rad_s,omitzero"`
+	FuelLevelL           WireQuality[jsonx.F64]    `json:"fuel_level_l,omitzero"`
+	FuelCapacityL        WireQuality[jsonx.F64]    `json:"fuel_capacity_l,omitzero"`
+	FuelPerLapL          WireQuality[jsonx.F64]    `json:"fuel_per_lap_l,omitzero"`
+	FuelLapsLeft         WireQuality[jsonx.F64]    `json:"fuel_laps_left,omitzero"`
+	FuelHistory          []FuelLapDTO              `json:"fuel_history,omitempty"`
+	DeltaBestS           WireQuality[jsonx.F64]    `json:"delta_best_s,omitzero"`
+	PitLimiterActive     WireQuality[bool]         `json:"pit_limiter_active,omitzero"`
+	PitStopStopped       WireQuality[bool]         `json:"pit_stop_stopped,omitzero"`
+	PitLossS             WireQuality[jsonx.F64]    `json:"pit_loss_s,omitzero"`
+	FuelEnergy           WireQuality[jsonx.F64]    `json:"fuel_energy,omitzero"`
+	FuelEnergyPerLap     WireQuality[jsonx.F64]    `json:"fuel_energy_per_lap,omitzero"`
+	FuelLapProjectionL   WireQuality[jsonx.F64]    `json:"fuel_lap_projection_l,omitzero"`
+	PitRefuelTargetL     WireQuality[jsonx.F64]    `json:"pit_refuel_target_l,omitzero"`
+	PitRefuelAddedL      WireQuality[jsonx.F64]    `json:"pit_refuel_added_l,omitzero"`
+	PitServiceRemainingS WireQuality[jsonx.F64]    `json:"pit_service_remaining_s,omitzero"`
+	PitTyres             WireQuality[uint8]        `json:"pit_tyres,omitzero"`
+	StintLaps            WireQuality[uint32]       `json:"stint_laps,omitzero"`
+	StintElapsedS        WireQuality[jsonx.F64]    `json:"stint_elapsed_s,omitzero"`
+	DeltaOptimalS        WireQuality[jsonx.F64]    `json:"delta_optimal_s,omitzero"`
+	DeltaLeaderS         WireQuality[jsonx.F64]    `json:"delta_leader_s,omitzero"`
+	LapInvalid           WireQuality[bool]         `json:"lap_invalid,omitzero"`
+	DamageAero           WireQuality[jsonx.F64]    `json:"damage_aero,omitzero"`
+	DamageBody           WireQuality[jsonx.F64]    `json:"damage_body,omitzero"`
+	DamageSuspension     WireQuality[jsonx.F64]    `json:"damage_suspension,omitzero"`
+	DamageTyreWear       [4]WireQuality[jsonx.F64] `json:"damage_tyre_wear,omitzero"`
+}
+
+type StartPhaseDTO string
+
+const (
+	StartPhaseDTOGrid      StartPhaseDTO = "grid"
+	StartPhaseDTOFormation StartPhaseDTO = "formation"
+	StartPhaseDTOCountdown StartPhaseDTO = "countdown"
+	StartPhaseDTORacing    StartPhaseDTO = "racing"
+)
+
+// sentMessage es Message con la foto escrita por el oráculo.
+type sentMessage struct {
+	Hello          *HelloMessage   `wire:"hello"`
+	Welcome        *WelcomeMessage `wire:"welcome"`
+	Reject         *RejectMessage  `wire:"reject"`
+	Ping           *struct{}       `wire:"ping"`
+	Snapshot       *SnapshotDTO    `wire:"snapshot"`
+	DemandSnapshot *sentDemand     `wire:"demand_snapshot"`
+}
+
+func (m sentMessage) MarshalJSON() ([]byte, error) { return marshalExternal(m) }
+
+type sentDemand struct {
+	Snapshot       SnapshotDTO     `json:"snapshot"`
+	Requested      Demand          `json:"requested"`
+	Delivered      Demand          `json:"delivered"`
+	RecordingEvent *RecordingEvent `json:"recordingEvent,omitempty"`
+}
+
+type CarClassDTO struct {
+	ID   uint32
+	Name string
+}
+
+type FuelLapDTO struct {
+	Lap    uint32
+	Liters jsonx.F64
+}
+
+type QualityTag uint8
+
+const (
+	QualityNotRequested QualityTag = iota
+	QualityUnavailable
+	QualityReliable
+	QualityEstimated
+	QualityStale
+)
+
+type WireQuality[T any] struct {
+	Tag   QualityTag
+	Value T
+}
+
+func (q WireQuality[T]) IsZero() bool { return q.Tag == QualityNotRequested }
+
+func wireEnum[T ~uint8, U ~string](v T, values []U) U {
+	if int(v) >= len(values) {
+		return values[0]
+	}
+	return values[v]
+}
+
+var capabilities = []CapabilityDTO{CapabilityDTOUnsupported, CapabilityDTOSupported, CapabilityDTOWithData, CapabilityDTOFresh}
+var situations = []DrivingSituationDTO{DrivingSituationDTOUnknown, DrivingSituationDTOOnTrack, DrivingSituationDTOGarage, DrivingSituationDTOPaused, DrivingSituationDTOReplay}
+var sourceStates = []SourceStateDTO{SourceStateDTOWaiting, SourceStateDTOLive, SourceStateDTOPaused, SourceStateDTOStale, SourceStateDTOLost}
+var sourceKinds = []SourceKindDTO{SourceKindDTOLive, SourceKindDTOReplay}
+var sessionStates = []SessionStateDTO{SessionStateDTOPreparing, SessionStateDTORunning, SessionStateDTOInterrupted, SessionStateDTOFinished}
+var startPhases = []StartPhaseDTO{StartPhaseDTOGrid, StartPhaseDTOFormation, StartPhaseDTOCountdown, StartPhaseDTORacing}
+var ratings = []DriverRatingDTO{DriverRatingDTOBronze, DriverRatingDTOSilver, DriverRatingDTOGold, DriverRatingDTOPlatinum}
+var compounds = []TyreCompoundDTO{TyreCompoundDTOSoft, TyreCompoundDTOMedium, TyreCompoundDTOHard, TyreCompoundDTOWet}
+var flagKinds = [...]FlagKindDTO{
+	{Green: unitVariant}, {Yellow: unitVariant}, {Blue: unitVariant}, {Red: unitVariant},
+	{White: unitVariant}, {Black: unitVariant}, {Checkered: unitVariant},
+}
+
+func capabilitiesToWire(c domain.Capabilities) CapabilitiesDTO {
+	return CapabilitiesDTO{
+		SessionClock: wireEnum(c.SessionClock, capabilities),
+		Positions:    wireEnum(c.Positions, capabilities),
+		LapTimes:     wireEnum(c.LapTimes, capabilities),
+		Gaps:         wireEnum(c.Gaps, capabilities),
+		PitStatus:    wireEnum(c.PitStatus, capabilities),
+		Flags:        wireEnum(c.Flags, capabilities),
+		Spatial:      wireEnum(c.Spatial, capabilities),
+		DriverInputs: wireEnum(c.DriverInputs, capabilities),
+		Powertrain:   wireEnum(c.Powertrain, capabilities),
+		Fuel:         wireEnum(c.Fuel, capabilities),
+		Delta:        wireEnum(c.Delta, capabilities),
+		Sectors:      wireEnum(c.Sectors, capabilities),
+		LapProgress:  wireEnum(c.LapProgress, capabilities),
+		Weather:      wireEnum(c.Weather, capabilities),
+		Damage:       wireEnum(c.Damage, capabilities),
+	}
+}
 
 func (v SessionKindDTO) MarshalJSON() ([]byte, error) { return marshalExternal(v) }
 func (v FlagKindDTO) MarshalJSON() ([]byte, error)    { return marshalExternal(v) }
@@ -328,3 +676,5 @@ func playerToWire(src *domain.Player, delivered Demand) PlayerDTO {
 	return dst
 }
 func toWireFloat(v float64) jsonx.F64 { return jsonx.F64(v) }
+
+func unchanged[T any](v T) T { return v }

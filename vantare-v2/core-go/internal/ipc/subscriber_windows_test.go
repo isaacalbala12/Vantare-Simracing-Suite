@@ -424,7 +424,7 @@ func scripted(t *testing.T, name string, scripts ...func(*pipe.Pipe, HelloMessag
 	return done
 }
 
-func send(t *testing.T, server *pipe.Pipe, messages ...Message) {
+func send(t *testing.T, server *pipe.Pipe, messages ...sentMessage) {
 	for _, m := range messages {
 		if err := WriteMessage(server, m); err != nil {
 			t.Error(err)
@@ -432,15 +432,15 @@ func send(t *testing.T, server *pipe.Pipe, messages ...Message) {
 	}
 }
 
-func welcome() Message { return Message{Welcome: &WelcomeMessage{DTOVersion}} }
+func welcome() sentMessage { return sentMessage{Welcome: &WelcomeMessage{DTOVersion}} }
 
 func TestIncompatibleServerReconnectsWithoutPublishing(t *testing.T) {
 	name := pipeName("old-server")
 	old := func(server *pipe.Pipe, _ HelloMessage) {
-		send(t, server, Message{Welcome: &WelcomeMessage{8}})
+		send(t, server, sentMessage{Welcome: &WelcomeMessage{8}})
 	}
 	rejected := func(server *pipe.Pipe, _ HelloMessage) {
-		send(t, server, Message{Reject: &RejectMessage{"no"}})
+		send(t, server, sentMessage{Reject: &RejectMessage{"no"}})
 	}
 	done := scripted(t, name, old, rejected, old)
 	s := connect(t, name, nil, anyPeer)
@@ -466,20 +466,20 @@ func TestSubscriberCutsOnProtocolViolations(t *testing.T) {
 	only := demandOf(t, 0, SessionInfo)
 	other := demandOf(t, 0, Weather)
 	s := photo(1, 1)
-	full := func() Message { return demandMessage(s, demand, demand, nil) }
+	full := func() sentMessage { return demandMessage(s, demand, demand, nil) }
 	dto := SnapshotToDTO(s, All())
 	cases := []struct {
 		name     string
 		demand   *Demand
-		messages []Message
+		messages []sentMessage
 	}{
-		{"saludo sin Welcome", nil, []Message{{Ping: unitVariant}}},
-		{"foto completa con demanda", &demand, []Message{welcome(), {Snapshot: &dto}}},
-		{"foto con demanda sin pedirla", nil, []Message{welcome(), full()}},
-		{"demanda distinta", &only, []Message{welcome(), full()}},
-		{"señal no solicitada", &demand, []Message{welcome(), demandMessage(s, demand, other, nil)}},
-		{"primera entrega parcial", &demand, []Message{welcome(), demandMessage(s, demand, only, nil)}},
-		{"mensaje inesperado", nil, []Message{welcome(), welcome()}},
+		{"saludo sin Welcome", nil, []sentMessage{{Ping: unitVariant}}},
+		{"foto completa con demanda", &demand, []sentMessage{welcome(), {Snapshot: &dto}}},
+		{"foto con demanda sin pedirla", nil, []sentMessage{welcome(), full()}},
+		{"demanda distinta", &only, []sentMessage{welcome(), full()}},
+		{"señal no solicitada", &demand, []sentMessage{welcome(), demandMessage(s, demand, other, nil)}},
+		{"primera entrega parcial", &demand, []sentMessage{welcome(), demandMessage(s, demand, only, nil)}},
+		{"mensaje inesperado", nil, []sentMessage{welcome(), welcome()}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

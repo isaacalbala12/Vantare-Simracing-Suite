@@ -152,7 +152,6 @@ type decoder func(*reader, reflect.Value) error
 type externalEnum interface{ externalEnum() }
 type tupleStruct interface{ tupleStruct() }
 type stringEnum interface{ variants() []string }
-type qualityValue interface{ decodeQuality(*reader) error }
 type tagged interface{ variantFields() map[string][]string }
 type customJSON interface{ customJSON() }
 type defaulted interface{ setDefaults() }
@@ -195,9 +194,13 @@ func newDecoder(t reflect.Type) decoder {
 			return nil
 		}
 	}
+	if d := domainDecoder(t); d != nil {
+		return d
+	}
+	if isQuality(t) {
+		return qualityDecoder(t)
+	}
 	switch z := reflect.New(t).Interface().(type) {
-	case qualityValue:
-		return func(r *reader, v reflect.Value) error { return v.Addr().Interface().(qualityValue).decodeQuality(r) }
 	case externalEnum:
 		return externalDecoder(t)
 	case tupleStruct:
@@ -357,14 +360,48 @@ func newDecoder(t reflect.Type) decoder {
 }
 
 type member struct {
-	index             int
+	name              string
+	path              []int
 	required          bool
 	tolerant, checked string
+	// Solo en la foto: la señal que lo entrega y si puede no venir pedida.
+	signalled, absent bool
+	signal            Signal
 }
 
-func memberOf(field reflect.StructField, index int) member {
+func memberOf(field reflect.StructField) member {
 	tag := field.Tag.Get
-	return member{index, tag("required") == "true", tag("tolerant"), tag("checked")}
+	m := member{name: wireName(field), path: field.Index, required: tag("required") == "true",
+		tolerant: tag("tolerant"), checked: tag("checked"), absent: tag("absent") == "true"}
+	if name, ok := field.Tag.Lookup("signal"); ok {
+		m.signalled, m.signal = true, Signal(slices.Index(signalNames[:], name))
+	}
+	return m
+}
+
+var members sync.Map // reflect.Type -> []member
+
+// membersOf son los miembros de t en el cable; los de un campo flat:"true" van
+// en el mismo objeto.
+func membersOf(t reflect.Type) []member {
+	if m, ok := members.Load(t); ok {
+		return m.([]member)
+	}
+	var list []member
+	for i := range t.NumField() {
+		field := t.Field(i)
+		switch {
+		case field.Tag.Get("flat") == "true":
+			for _, m := range membersOf(field.Type) {
+				m.path = append([]int{i}, m.path...)
+				list = append(list, m)
+			}
+		case wireName(field) != "-":
+			list = append(list, memberOf(field))
+		}
+	}
+	m, _ := members.LoadOrStore(t, list)
+	return m.([]member)
 }
 
 func (m member) decode(r *reader, field reflect.Value) error {
@@ -380,16 +417,30 @@ func (m member) decode(r *reader, field reflect.Value) error {
 	return nil
 }
 
+// markNotRequested prepara una calidad, o una lista fija, antes de leerla.
+func markNotRequested(v reflect.Value) {
+	switch {
+	case isQuality(v.Type()):
+		v.Field(0).SetUint(uint64(notRequested))
+	case v.Kind() == reflect.Array:
+		for i := range v.Len() {
+			markNotRequested(v.Index(i))
+		}
+	}
+}
+
 func objectDecoder(t reflect.Type) decoder {
-	members := map[string]member{}
+	list := membersOf(t)
+	byName := make(map[string]int, len(list))
 	var required uint64
-	for i := range t.NumField() {
-		m := memberOf(t.Field(i), i)
-		if name := wireName(t.Field(i)); name != "-" {
-			members[name] = m
-			if m.required {
-				required |= 1 << i
-			}
+	var marked []int // señales que no pueden faltar
+	for i, m := range list {
+		byName[m.name] = i
+		if m.required {
+			required |= 1 << i
+		}
+		if m.signalled && !m.absent {
+			marked = append(marked, i)
 		}
 	}
 	return func(r *reader, v reflect.Value) error {
@@ -399,13 +450,16 @@ func objectDecoder(t reflect.Type) decoder {
 		if d, ok := v.Addr().Interface().(defaulted); ok {
 			d.setDefaults()
 		}
+		for _, i := range marked {
+			markNotRequested(v.FieldByIndex(list[i].path))
+		}
 		var seen uint64
 		for r.next('}') {
 			key, err := r.key()
 			if err != nil {
 				return err
 			}
-			m, ok := members[string(key)]
+			i, ok := byName[string(key)]
 			if !ok {
 				if r.strict {
 					return fmt.Errorf("campo desconocido %q", key)
@@ -413,16 +467,16 @@ func objectDecoder(t reflect.Type) decoder {
 				r.token()
 				continue
 			}
-			if seen&(1<<m.index) != 0 {
+			if seen&(1<<i) != 0 {
 				return fmt.Errorf("campo repetido %q", key)
 			}
-			seen |= 1 << m.index
-			if err := m.decode(r, v.Field(m.index)); err != nil {
+			seen |= 1 << i
+			if err := list[i].decode(r, v.FieldByIndex(list[i].path)); err != nil {
 				return fmt.Errorf("%s: %w", key, err)
 			}
 		}
 		if missing := required &^ seen; missing != 0 {
-			return fmt.Errorf("falta el campo %q", wireName(t.Field(bits.TrailingZeros64(missing))))
+			return fmt.Errorf("falta el campo %q", list[bits.TrailingZeros64(missing)].name)
 		}
 		return nil
 	}
@@ -451,7 +505,7 @@ func taggedDecoder(t reflect.Type, fields map[string][]string) decoder {
 			field, _ := t.FieldByName(name)
 			key := wireName(field)
 			raw, ok := members[key]
-			m := memberOf(field, 0)
+			m := memberOf(field)
 			if !ok {
 				if m.required {
 					return fmt.Errorf("falta el campo %q", key)
@@ -499,52 +553,60 @@ func decodeTolerant(raw []byte, field reflect.Value, strict bool) error {
 	return nil
 }
 
+// variant lee un enum etiquetado por fuera y devuelve su índice en names: "x" (o
+// {"x":null}) en las variantes sin datos y {"x":…} en las que payload lee.
+func (r *reader) variant(names []string, hasData func(int) bool, payload func(int) error) (int, error) {
+	object := r.peek() == '{'
+	var tag []byte
+	var err error
+	if object {
+		r.pos++
+		if !r.next('}') {
+			return 0, protocol("falta la variante")
+		}
+		tag, err = r.key()
+	} else {
+		tag, err = r.text()
+	}
+	if err != nil {
+		return 0, err
+	}
+	i := slices.IndexFunc(names, func(name string) bool { return name == string(tag) })
+	switch {
+	case i < 0:
+		return 0, protocol("variante desconocida")
+	case !hasData(i):
+		if object && string(r.tokenAfterSpace()) != "null" {
+			err = protocol("variante sin datos")
+		}
+	case !object:
+		err = protocol("faltan datos de la variante")
+	default:
+		err = payload(i)
+	}
+	if err == nil && object && r.next('}') {
+		err = protocol("más de una variante")
+	}
+	return i, err
+}
+
 func externalDecoder(t reflect.Type) decoder {
-	variants := map[string]int{}
-	for i := range t.NumField() {
-		variants[wireName(t.Field(i))] = i
+	names := make([]string, t.NumField())
+	for i := range names {
+		names[i] = wireName(t.Field(i))
 	}
 	unit := reflect.TypeFor[*struct{}]()
+	hasData := func(i int) bool { return t.Field(i).Type != unit }
 	return func(r *reader, v reflect.Value) error {
-		object := r.peek() == '{'
-		var tag []byte
-		var err error
-		if object {
-			r.pos++
-			if !r.next('}') {
-				return protocol("falta la variante")
-			}
-			tag, err = r.key()
-		} else {
-			tag, err = r.text()
-		}
-		if err != nil {
-			return err
-		}
-		i, ok := variants[string(tag)]
-		if !ok {
-			return protocol("variante desconocida")
-		}
-		field := v.Field(i)
-		switch {
-		case field.Type() == unit:
-			// serde admite también {"variante":null}.
-			if object && string(r.tokenAfterSpace()) != "null" {
-				return protocol("variante sin datos")
-			}
-			field.Set(reflect.ValueOf(unitVariant))
-		case !object:
-			return protocol("faltan datos de la variante")
-		default:
+		i, err := r.variant(names, hasData, func(i int) error {
+			field := v.Field(i)
 			field.Set(reflect.New(field.Type().Elem()))
-			if err := decoderOf(field.Type().Elem())(r, field.Elem()); err != nil {
-				return err
-			}
+			return decoderOf(field.Type().Elem())(r, field.Elem())
+		})
+		if err == nil && !hasData(i) {
+			v.Field(i).Set(reflect.ValueOf(unitVariant))
 		}
-		if object && r.next('}') {
-			return protocol("más de una variante")
-		}
-		return nil
+		return err
 	}
 }
 
@@ -563,44 +625,6 @@ func tupleDecoder(r *reader, v reflect.Value) error {
 	}
 	if n != v.NumField() {
 		return protocol("longitud de tupla inválida")
-	}
-	return nil
-}
-
-func (q *WireQuality[T]) decodeQuality(r *reader) error {
-	if r.peek() != '{' {
-		text, err := r.text()
-		switch {
-		case err != nil:
-			return err
-		case string(text) == "not_requested":
-			q.Tag = QualityNotRequested
-		case string(text) == "unavailable":
-			q.Tag = QualityUnavailable
-		default:
-			return protocol("calidad desconocida")
-		}
-		return nil
-	}
-	r.pos++
-	if !r.next('}') {
-		return protocol("calidad inválida")
-	}
-	key, err := r.key()
-	if err != nil {
-		return err
-	}
-	tag := slices.IndexFunc(qualityNames[:], func(name string) bool { return name == string(key) })
-	if tag < int(QualityReliable) {
-		return protocol("calidad desconocida")
-	}
-	q.Tag = QualityTag(tag)
-	value := reflect.ValueOf(&q.Value).Elem()
-	if err := decoderOf(value.Type())(r, value); err != nil {
-		return err
-	}
-	if r.next('}') {
-		return protocol("calidad inválida")
 	}
 	return nil
 }

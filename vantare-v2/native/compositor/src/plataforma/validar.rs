@@ -23,6 +23,7 @@ pub(super) fn lote(
 ) -> Resultado<()> {
     for op in &lote.operaciones {
         match op {
+            Operacion::Comprobar => {}
             Operacion::Crear { id, padre, .. } => {
                 if capas.contains_key(id) {
                     return Err(Error::CapaDuplicada(*id));

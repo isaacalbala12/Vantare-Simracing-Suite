@@ -327,6 +327,7 @@ impl CapturaSoftware {
         let mut capas = BTreeMap::<CapaId, CapaSoftware>::new();
         for op in &lote.operaciones {
             match op {
+                Operacion::Comprobar => {}
                 Operacion::Crear { id, padre, orden } => {
                     let orden =
                         (*orden).min(capas.values().filter(|c| c.padre == *padre).count() as u32);

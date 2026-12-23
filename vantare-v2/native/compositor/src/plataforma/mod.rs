@@ -122,12 +122,23 @@ impl std::fmt::Display for Error {
 impl std::error::Error for Error {}
 impl From<windows::core::Error> for Error {
     fn from(e: windows::core::Error) -> Self {
-        if matches!(
-            e.code(),
-            windows::Win32::Foundation::D2DERR_RECREATE_TARGET
-                | windows::Win32::Graphics::Dxgi::DXGI_ERROR_DEVICE_REMOVED
-                | windows::Win32::Graphics::Dxgi::DXGI_ERROR_DEVICE_RESET
-        ) {
+        use windows::Win32::Foundation::D2DERR_RECREATE_TARGET;
+        use windows::Win32::Graphics::Dxgi::{
+            DXGI_ERROR_DEVICE_HUNG, DXGI_ERROR_DEVICE_REMOVED, DXGI_ERROR_DEVICE_RESET,
+            DXGI_ERROR_DRIVER_INTERNAL_ERROR,
+        };
+        // `D3DDDIERR_DEVICEREMOVED` no está en el enlace de `windows`.
+        let ddi = windows::core::HRESULT(0x8876_0870_u32.cast_signed());
+        if [
+            D2DERR_RECREATE_TARGET,
+            DXGI_ERROR_DEVICE_REMOVED,
+            DXGI_ERROR_DEVICE_RESET,
+            DXGI_ERROR_DEVICE_HUNG,
+            DXGI_ERROR_DRIVER_INTERNAL_ERROR,
+            ddi,
+        ]
+        .contains(&e.code())
+        {
             Self::DispositivoPerdido
         } else {
             Self::Windows(e)
@@ -164,6 +175,8 @@ pub struct Opciones {
     /// Segundos adicionales de repetición. Por defecto, un segundo.
     /// Todas las animaciones terminan en su valor de reposo.
     pub repeticion_finita: Option<f64>,
+    /// Las ventanas nacen escondidas; ver [`Plataforma::ensenar`].
+    pub oculta: bool,
 }
 
 impl Opciones {
@@ -281,6 +294,18 @@ pub struct Plataforma {
     _dpi: ventana::ContextoDpi,
 }
 
+/// El reloj del compositor (QPC): no depende de la gráfica.
+pub fn reloj() -> Resultado<Instante> {
+    let mut contador = 0;
+    let mut frecuencia = 0;
+    // SAFETY: QPC es independiente del estado del dispositivo.
+    unsafe {
+        QueryPerformanceCounter(&raw mut contador)?;
+        QueryPerformanceFrequency(&raw mut frecuencia)?;
+    }
+    Ok(Instante(tiempo_qpc(contador, frecuencia)?))
+}
+
 fn aplicar_si_hay_trabajo(lote: &Lote, aplicar: impl FnOnce() -> Resultado<()>) -> Resultado<()> {
     if lote.operaciones.is_empty() {
         return Ok(());
@@ -376,6 +401,7 @@ impl Plataforma {
             region.top,
             region.right - region.left,
             region.bottom - region.top,
+            !self.opciones.oculta,
         )?;
         // SAFETY: HWND vivo, visuales y dispositivo pertenecen al hilo creador.
         let (target, raiz) = unsafe {
@@ -410,14 +436,20 @@ impl Plataforma {
         Ok(())
     }
     pub fn ahora(&self) -> Resultado<Instante> {
-        let mut contador = 0;
-        let mut frecuencia = 0;
-        // SAFETY: QPC es independiente del estado del dispositivo.
-        unsafe {
-            QueryPerformanceCounter(&raw mut contador)?;
-            QueryPerformanceFrequency(&raw mut frecuencia)?;
+        reloj()
+    }
+    /// Si las ventanas se ven. Se recuerda: las que se rehacen tras perder la
+    /// gráfica nacen igual que estaban.
+    pub fn ensenar(&mut self, a_la_vista: bool) -> Resultado<()> {
+        self.opciones.oculta = !a_la_vista;
+        for salida in self.salidas.values() {
+            salida.ventana.ensenar(a_la_vista)?;
         }
-        Ok(Instante(tiempo_qpc(contador, frecuencia)?))
+        Ok(())
+    }
+    /// Un fallo nativo dejó la plataforma inservible: hay que crear otra.
+    pub fn invalida(&self) -> bool {
+        self.invalida
     }
     pub fn proximo_fotograma(&self) -> Resultado<Instante> {
         // SAFETY: dispositivo COM vivo en este mismo hilo.
@@ -451,7 +483,14 @@ impl Plataforma {
         let comienzo = Instant::now();
         let antes = self.diagnostico();
         let resultado = aplicar_si_hay_trabajo(lote, || {
-            self.ejecutar_recuperable(|p| p.aplicar_preparado(lote))
+            self.ejecutar_recuperable(|p| {
+                // Solo mirar: una consulta, sin `Commit`.
+                if lote.operaciones.iter().all(|o| *o == Operacion::Comprobar) {
+                    p.comprobar_dispositivo()
+                } else {
+                    p.aplicar_preparado(lote)
+                }
+            })
         });
         if self.midiendo {
             let duracion_ms = comienzo.elapsed().as_secs_f64() * 1000.0;
@@ -462,6 +501,7 @@ impl Plataforma {
                     .operaciones
                     .iter()
                     .map(|op| match op {
+                        Operacion::Comprobar => "Comprobar".into(),
                         Operacion::Crear { id, .. } => format!("Crear {}", id.0),
                         Operacion::Colocar { id, .. } => format!("Colocar {}", id.0),
                         Operacion::Pintar { id, .. } => format!("Pintar {}", id.0),
@@ -688,6 +728,7 @@ impl Plataforma {
     }
     fn operacion(&mut self, op: &Operacion) -> Resultado<()> {
         match op {
+            Operacion::Comprobar => {}
             Operacion::Ordenar { padre, hijos } => self.ordenar(*padre, hijos)?,
             Operacion::Crear { id, padre, orden } => self.crear(*id, *padre, *orden)?,
             Operacion::Colocar { id, rect } => {

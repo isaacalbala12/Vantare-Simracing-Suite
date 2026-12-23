@@ -385,7 +385,7 @@ fn limites_sin_panico_y_error_atomico() {
     let mut m = datos();
     e.actualizar(&m, Instante(0.0), &Fijo).unwrap();
     m["filas"] = Value::Array(
-        (0..65)
+        (0..129)
             .map(|i| json!({"id":i.to_string(),"texto":"x","clase":"a"}))
             .collect(),
     );

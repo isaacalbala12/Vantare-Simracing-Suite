@@ -106,7 +106,9 @@ pub fn sitio(instancia: &Instance, ajustes: &Ajustes, monitores: &[Monitor]) -> 
     let ancho = diseno::ancho(ajustes);
     let zoom = instancia.geometry.size.map_or(1.0, |s| s.width / ancho);
     let px = |v: f32| (v * monitor.escala).round() as i32;
-    let natural = diseno::alto(ajustes) * zoom;
+    // Como el actual, el alto natural suma el aviso de pausa; en marcha ese
+    // hueco queda transparente.
+    let natural = (diseno::alto(ajustes) + diseno::PAUSA) * zoom;
     let alto = instancia
         .geometry
         .size

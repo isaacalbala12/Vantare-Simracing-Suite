@@ -610,3 +610,42 @@ fn producto_exige_el_nucleo_y_no_admite_demostracion() {
     assert!(leer(&["--producto"]).is_err());
     assert!(leer(&["--producto", "--nucleo", "x", "--demo"]).is_err());
 }
+
+/// Por encima de 128 coches, la tira se queda con los más cercanos.
+#[test]
+fn la_tira_se_queda_con_los_128_mas_cercanos() {
+    let ajustes = Ajustes::de(
+        &Settings {
+            columns: Some(vantare_domain::widget_settings::relative::vantare_template(
+                "expanded",
+            )),
+            ..Settings::default()
+        },
+        Preferences::default(),
+    );
+    let mut foto = demo()[0].clone();
+    let yo = foto.state.player_car().expect("jugador").clone();
+    let mio = yo.relative_s.last_known().copied().unwrap_or(0.0);
+    foto.state.cars = (0..200_u32)
+        .map(|i| {
+            let mut coche = yo.clone();
+            if i > 0 {
+                coche.id = vantare_domain::CarId(20_000 + i);
+                // Cada vez más lejos, alternando delante y detrás.
+                let lejos = f64::from(i) * 0.04;
+                coche.relative_s = Quality::Reliable(mio + if i % 2 == 0 { lejos } else { -lejos });
+            }
+            coche
+        })
+        .collect();
+    let m = modelo(&foto, &ajustes);
+    let puntos = m["puntos"].as_array().expect("puntos");
+    assert_eq!(puntos.len(), 128);
+    let esta = |i: u32| {
+        puntos
+            .iter()
+            .any(|p| p["id"].as_str() == Some(&(20_000 + i).to_string()))
+    };
+    assert!(esta(1) && esta(100) && !esta(150), "los cercanos");
+    assert!(puntos.iter().any(|p| p["jugador"] == true));
+}

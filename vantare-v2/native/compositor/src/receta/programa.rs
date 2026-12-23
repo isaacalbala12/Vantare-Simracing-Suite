@@ -430,7 +430,7 @@ fn validar_campos(m: &Value, campos: &[(String, TipoModelo)], p: &str) -> Result
             TipoModelo::Enum(e) => dato.as_str().is_some_and(|s| e.iter().any(|x| x == s)),
             TipoModelo::Lista(c) => {
                 let a = dato.as_array().ok_or_else(|| ErrorModelo::enlace(&p))?;
-                if a.len() > 64 {
+                if a.len() > 128 {
                     return Err(ErrorModelo::limite(&p));
                 }
                 for (i, f) in a.iter().enumerate() {

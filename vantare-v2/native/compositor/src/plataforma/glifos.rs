@@ -206,21 +206,28 @@ impl Texto {
         }
         for run in extractor.get().runs.borrow().iter() {
             let mut x = run.base.0;
-            let direccion = if run.rtl { -1.0 } else { 1.0 };
+            // De derecha a izquierda la pluma retrocede antes de cada glifo, que
+            // se pinta desde su izquierda.
             for (indice, id) in run.ids.iter().enumerate() {
                 let offset = run.offsets[indice];
+                let avance = run.avances[indice];
+                let origen = if run.rtl {
+                    x -= avance;
+                    x - offset.advanceOffset
+                } else {
+                    x + offset.advanceOffset
+                };
                 self.dibujar_glifo(
                     ctx,
                     &run.cara,
                     run.tamano,
                     *id,
-                    (
-                        x + direccion * offset.advanceOffset,
-                        run.base.1 - offset.ascenderOffset,
-                    ),
+                    (origen, run.base.1 - offset.ascenderOffset),
                     color,
                 )?;
-                x += direccion * run.avances[indice];
+                if !run.rtl {
+                    x += avance;
+                }
             }
         }
         Ok(())

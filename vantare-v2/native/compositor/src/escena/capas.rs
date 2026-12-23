@@ -204,6 +204,8 @@ pub struct Curva {
 /// la plataforma hace un único `Commit` (atómico para todos los overlays).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Operacion {
+    /// No cambia nada: solo mira que la gráfica siga viva.
+    Comprobar,
     /// Crea una capa vacía como hija de `padre` (None = raíz de la salida),
     /// en la posición `orden` entre sus hermanas (0 = la de más abajo).
     Crear {

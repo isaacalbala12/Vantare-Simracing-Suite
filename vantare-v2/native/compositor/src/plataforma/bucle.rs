@@ -304,12 +304,27 @@ impl Bucle {
                         // reloj no consuma un aviso antes de identificarlo en pendiente.
                         let cantidad = u32::try_from(handles.len())
                             .map_err(|_| super::Error::Entrada("Demasiados handles"))?;
-                        let estado = reloj(cantidad, handles.as_ptr(), 16);
+                        // Nunca más allá del plazo, dé tics el reloj o no.
+                        let vencido = || -> Resultado<bool> {
+                            Ok(match limite {
+                                Some(l) => plataforma.ahora()?.0 >= l.0,
+                                None => false,
+                            })
+                        };
+                        let plazo = match limite {
+                            Some(l) => std::time::Duration::try_from_secs_f64(
+                                (l.0 - plataforma.ahora()?.0).clamp(0.0, 0.016),
+                            )
+                            .map_or(16, |d| u32::try_from(d.as_millis()).unwrap_or(16).max(1)),
+                            None => 16,
+                        };
+                        let estado = reloj(cantidad, handles.as_ptr(), plazo);
                         self.estado_reloj.set(Some(estado));
                         if let Some(suceso) = self.pendiente(&handles)? {
                             return Ok(suceso);
                         }
                         match estado {
+                            258 if vencido()? => return self.fotograma(plataforma),
                             258 => continue,
                             0xc01e_0006 => DwmFlush()?,
                             otro if otro <= cantidad => {}
@@ -329,6 +344,40 @@ impl Bucle {
                 }
             }
         }
+    }
+    /// Espera sin gráfica, mientras se recupera: atiende avisos y mensajes.
+    pub fn dormir(&self, segundos: f64) -> Resultado<Suceso> {
+        let handles: Vec<_> = std::iter::once(self.evento.0.0)
+            .chain(self.vigilancias.iter().map(|v| v.handle))
+            .collect();
+        let plazo = std::time::Duration::try_from_secs_f64(segundos.max(0.0))
+            .map_or(0, |d| u32::try_from(d.as_millis()).unwrap_or(INFINITE - 1));
+        // SAFETY: handles vivos; mensajes de este hilo.
+        unsafe {
+            let resultado = MsgWaitForMultipleObjectsEx(
+                Some(&handles),
+                plazo,
+                QS_ALLINPUT,
+                MWMO_INPUTAVAILABLE,
+            );
+            if resultado != WAIT_TIMEOUT
+                && let Some(suceso) = self.suceso_handle(resultado)?
+            {
+                return Ok(suceso);
+            }
+            let mut mensaje = MSG::default();
+            while PeekMessageW(&raw mut mensaje, None, 0, 0, PM_REMOVE).as_bool() {
+                if mensaje.message == WM_QUIT {
+                    return Ok(Suceso::Cerrar);
+                }
+                let _traducido = TranslateMessage(&raw const mensaje);
+                DispatchMessageW(&raw const mensaje);
+            }
+        }
+        if super::ventana::tomar_cambio_pantallas() {
+            return Ok(Suceso::PantallasCambiadas);
+        }
+        Ok(Suceso::Fotograma(super::reloj()?))
     }
     fn fotograma(&self, plataforma: &Plataforma) -> Resultado<Suceso> {
         let ahora = plataforma.ahora()?;

@@ -10,12 +10,12 @@ use windows::{
                 SetThreadDpiAwarenessContext,
             },
             WindowsAndMessaging::{
-                CreateWindowExW, DefWindowProcW, DestroyWindow, HWND_TOPMOST, LWA_ALPHA,
-                PostQuitMessage, RegisterClassW, SWP_NOACTIVATE, SWP_SHOWWINDOW,
-                SetLayeredWindowAttributes, SetWindowPos, WM_CLOSE, WM_DISPLAYCHANGE,
-                WM_DPICHANGED, WM_MOUSEACTIVATE, WM_NCHITTEST, WNDCLASSW, WS_EX_LAYERED,
-                WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
-                WS_EX_TRANSPARENT, WS_POPUP,
+                CreateWindowExW, DefWindowProcW, DestroyWindow, HWND_TOPMOST, IsWindowVisible,
+                LWA_ALPHA, PostQuitMessage, RegisterClassW, SW_HIDE, SWP_NOACTIVATE, SWP_NOMOVE,
+                SWP_NOSIZE, SWP_SHOWWINDOW, SetLayeredWindowAttributes, SetWindowPos, ShowWindow,
+                WM_CLOSE, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_MOUSEACTIVATE, WM_NCHITTEST,
+                WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP,
+                WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
             },
         },
     },
@@ -65,10 +65,36 @@ pub(super) struct Ventana {
 }
 
 impl Ventana {
-    pub fn nueva(x: i32, y: i32, ancho: i32, alto: i32) -> Resultado<Self> {
+    pub fn nueva(x: i32, y: i32, ancho: i32, alto: i32, a_la_vista: bool) -> Resultado<Self> {
         let _dpi = ContextoDpi::nuevo()?;
         // SAFETY: clase sin estado compartido, HWND usado exclusivamente en este hilo.
-        unsafe { Self::crear(x, y, ancho, alto) }
+        let ventana = unsafe { Self::crear(x, y, ancho, alto) }?;
+        ventana.ensenar(a_la_vista)?;
+        Ok(ventana)
+    }
+
+    /// Enseña o esconde; ni la mueve ni la activa.
+    pub fn ensenar(&self, a_la_vista: bool) -> Resultado<()> {
+        // SAFETY: ventana viva de este hilo.
+        unsafe {
+            if IsWindowVisible(self.hwnd).as_bool() == a_la_vista {
+                return Ok(());
+            }
+            if a_la_vista {
+                SetWindowPos(
+                    self.hwnd,
+                    Some(HWND_TOPMOST),
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+                )?;
+            } else {
+                let _estaba = ShowWindow(self.hwnd, SW_HIDE);
+            }
+        }
+        Ok(())
     }
 
     unsafe fn crear(x: i32, y: i32, ancho: i32, alto: i32) -> Resultado<Self> {
@@ -113,15 +139,7 @@ impl Ventana {
                 ),
             };
             SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA)?;
-            SetWindowPos(
-                hwnd,
-                Some(HWND_TOPMOST),
-                x,
-                y,
-                ancho,
-                alto,
-                SWP_NOACTIVATE | SWP_SHOWWINDOW,
-            )?;
+            SetWindowPos(hwnd, Some(HWND_TOPMOST), x, y, ancho, alto, SWP_NOACTIVATE)?;
             Ok(ventana)
         }
     }

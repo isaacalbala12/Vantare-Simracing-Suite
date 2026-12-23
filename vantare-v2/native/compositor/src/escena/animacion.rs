@@ -253,6 +253,33 @@ pub fn transicion(
         } => transicion_bezier((duracion, retardo, puntos), inicio, desde, hasta, velocidad),
     }
 }
+/// Si la curva se queda en 0..1 (con la holgura que admite la plataforma).
+pub(crate) fn es_opacidad(curva: &Curva) -> bool {
+    let dentro = |v: f32| (-0.01..=1.01).contains(&v);
+    let fin_bucle = curva
+        .repetir
+        .map_or(curva.fin, |(desde, periodo)| desde + periodo);
+    curva.tramos.iter().enumerate().all(|(i, t)| {
+        let largo = curva.tramos.get(i + 1).map_or(fin_bucle, |s| s.desde) - t.desde;
+        #[allow(clippy::cast_possible_truncation)] // segundos de una animación
+        let largo = largo.max(0.0) as f32;
+        let valor = |x: f32| t.a + x * (t.b + x * (t.c + x * t.d));
+        // Extremos del tramo y raíces de su derivada dentro de él.
+        let (a, b, c) = (3.0 * t.d, 2.0 * t.c, t.b);
+        let mut puntos = [0.0, largo, 0.0, 0.0];
+        if a.abs() > f32::EPSILON {
+            let disc = b * b - 4.0 * a * c;
+            if disc >= 0.0 {
+                puntos[2] = (-b + disc.sqrt()) / (2.0 * a);
+                puntos[3] = (-b - disc.sqrt()) / (2.0 * a);
+            }
+        } else if b.abs() > f32::EPSILON {
+            puntos[2] = -c / b;
+        }
+        puntos.iter().all(|&x| dentro(valor(x.clamp(0.0, largo))))
+    }) && dentro(curva.final_)
+}
+
 pub(crate) fn constante(inicio: Instante, valor: f32, fin: f64) -> Curva {
     Curva {
         inicio,

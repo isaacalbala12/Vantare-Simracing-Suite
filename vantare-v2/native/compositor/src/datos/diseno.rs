@@ -11,7 +11,7 @@ use super::modelo::{Ajustes, Columna};
 
 const ESTILOS: &str = include_str!("../../../ui/styles/vantare.json");
 /// `PAUSE_BANNER_HEIGHT` de `ui/src/app.rs`.
-const PAUSA: f32 = 22.0;
+pub const PAUSA: f32 = 22.0;
 /// Medio rango de la tira (`relative::STRIP_S`).
 const TIRA_S: f64 = 10.0;
 

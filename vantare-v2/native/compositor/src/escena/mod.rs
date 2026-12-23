@@ -62,7 +62,7 @@ impl ErrorModelo {
         Self::nueva(
             p,
             CausaModelo::Limite,
-            "Reduce el modelo: 64 elementos por lista, 256 capas y 4096 nodos expandidos.",
+            "Reduce el modelo: 128 elementos por lista, 512 capas y 4096 nodos expandidos.",
         )
     }
     pub(crate) fn layout(p: &str) -> Self {
@@ -105,6 +105,9 @@ fn instante(ahora: Instante) -> Result<(), ErrorModelo> {
         ))
     }
 }
+/// Capas vivas, con las que se están yendo.
+const MAX_CAPAS: usize = 512;
+const COMPROBAR_S: f64 = 2.0;
 #[derive(Clone)]
 struct Viva {
     id: CapaId,
@@ -129,9 +132,38 @@ impl Viva {
         velocidad: Option<f32>,
         lote: &mut Lote,
     ) -> Result<(), ErrorModelo> {
-        let (desde, hasta) = extremos;
-        let curva = animacion::transicion(config, ahora, desde, hasta, velocidad)
+        let (mut desde, mut hasta) = extremos;
+        let opacidad = PROPIEDADES[i] == Propiedad::Opacidad;
+        if opacidad {
+            (desde, hasta) = (desde.clamp(0.0, 1.0), hasta.clamp(0.0, 1.0));
+        }
+        let mut curva = animacion::transicion(config, ahora, desde, hasta, velocidad)
             .map_err(|e| ErrorModelo::animacion(&self.plano.puntero, e))?;
+        // Empalmar la velocidad puede sacar una opacidad de 0..1: sin ella.
+        if opacidad && !animacion::es_opacidad(&curva) {
+            curva = animacion::transicion(config, ahora, desde, hasta, None)
+                .map_err(|e| ErrorModelo::animacion(&self.plano.puntero, e))?;
+        }
+        self.curva(i, curva, lote);
+        Ok(())
+    }
+    /// Un bucle que arranca desde donde está la capa.
+    fn repetir(
+        &mut self,
+        i: usize,
+        valores: &[f32],
+        duracion: f64,
+        ahora: Instante,
+        lote: &mut Lote,
+    ) -> Result<(), ErrorModelo> {
+        let (actual, velocidad) = self.muestra(i, ahora);
+        let error = |p: &str, e| ErrorModelo::animacion(p, e);
+        let mut curva = animacion::bucle_desde(valores, duracion, ahora, actual, velocidad)
+            .map_err(|e| error(&self.plano.puntero, e))?;
+        if PROPIEDADES[i] == Propiedad::Opacidad && !animacion::es_opacidad(&curva) {
+            curva = animacion::bucle_desde(valores, duracion, ahora, actual.clamp(0.0, 1.0), 0.0)
+                .map_err(|e| error(&self.plano.puntero, e))?;
+        }
         self.curva(i, curva, lote);
         Ok(())
     }
@@ -164,6 +196,8 @@ pub struct Escena {
     fantasmas: Vec<Fantasma>,
     siguiente: u32,
     ultimo: Instante,
+    /// Última vez que un lote llegó a la gráfica.
+    comprobada: f64,
     ordenes: BTreeMap<Option<CapaId>, Vec<CapaId>>,
 }
 impl Escena {
@@ -176,6 +210,7 @@ impl Escena {
             fantasmas: Vec::new(),
             siguiente: 1,
             ultimo: Instante(0.0),
+            comprobada: 0.0,
             ordenes: BTreeMap::new(),
         }
     }
@@ -200,7 +235,9 @@ impl Escena {
     ) -> Result<Lote, ErrorModelo> {
         instante(ahora)?;
         if self.modelo.as_deref() == Some(modelo) {
-            return self.avanzar(ahora);
+            let mut lote = self.avanzar(ahora)?;
+            self.vigilar(ahora, &mut lote);
+            return Ok(lote);
         }
         let planos = maquetacion::maquetar(&self.programa, modelo, medidor)?;
         // La copia transaccional comparte programa, modelo y dibujos mediante referencias contadas.
@@ -217,9 +254,23 @@ impl Escena {
                         .any(|f| f.recuperable && f.vivas.iter().any(|v| v.plano.clave == p.clave))
             })
             .count();
-        siguiente.limite(nuevas)?;
+        // En el tope, lo que se está yendo se va ya.
+        if siguiente.limite(nuevas).is_err() {
+            for grupo in std::mem::take(&mut siguiente.fantasmas) {
+                siguiente.destruir(&grupo, &mut lote);
+            }
+        }
+        siguiente.limite(
+            planos
+                .iter()
+                .filter(|p| !siguiente.vivas.contains_key(&p.clave))
+                .count(),
+        )?;
         siguiente.aplicar(planos, ahora, &mut lote)?;
         siguiente.pintar(ahora, &mut lote)?;
+        if !lote.operaciones.is_empty() {
+            siguiente.comprobada = ahora.0;
+        }
         siguiente.ultimo = ahora;
         siguiente.modelo = Some(Arc::new(modelo.clone()));
         *self = siguiente;
@@ -228,7 +279,7 @@ impl Escena {
     fn limite(&self, nuevas: usize) -> Result<(), ErrorModelo> {
         let existentes =
             self.vivas.len() + self.fantasmas.iter().map(|f| f.vivas.len()).sum::<usize>();
-        if existentes + nuevas > 256
+        if existentes + nuevas > MAX_CAPAS
             || u32::try_from(nuevas)
                 .ok()
                 .and_then(|n| self.siguiente.checked_add(n))
@@ -330,10 +381,7 @@ impl Escena {
             }
         }
         if let Some(b) = viva.plano.bucle.clone() {
-            let (actual, velocidad) = viva.muestra(b.propiedad, ahora);
-            let curva = animacion::bucle_desde(&b.valores, b.duracion, ahora, actual, velocidad)
-                .map_err(|e| ErrorModelo::animacion(&viva.plano.puntero, e))?;
-            viva.curva(b.propiedad, curva, lote);
+            viva.repetir(b.propiedad, &b.valores, b.duracion, ahora, lote)?;
         }
         Ok(viva)
     }
@@ -425,15 +473,16 @@ impl Escena {
             if plano.visible
                 && let Some(b) = plano.bucle.as_ref().filter(|b| b.propiedad == i)
             {
-                let curva = animacion::bucle_con_entrada(
-                    &config,
-                    &b.valores,
-                    b.duracion,
-                    ahora,
-                    desde,
-                    velocidad.unwrap_or(0.0),
-                )
-                .map_err(|e| ErrorModelo::animacion(&plano.puntero, e))?;
+                let con = |desde, velocidad| {
+                    animacion::bucle_con_entrada(
+                        &config, &b.valores, b.duracion, ahora, desde, velocidad,
+                    )
+                    .map_err(|e| ErrorModelo::animacion(&plano.puntero, e))
+                };
+                let mut curva = con(desde, velocidad.unwrap_or(0.0))?;
+                if PROPIEDADES[i] == Propiedad::Opacidad && !animacion::es_opacidad(&curva) {
+                    curva = con(desde.clamp(0.0, 1.0), 0.0)?;
+                }
                 viva.curva(i, curva, lote);
             } else {
                 viva.animar(i, &config, ahora, (desde, destino), velocidad, lote)?;
@@ -465,10 +514,7 @@ impl Escena {
             }
             let (actual, velocidad) = viva.muestra(i, ahora);
             if let Some(b) = despues {
-                let curva =
-                    animacion::bucle_desde(&b.valores, b.duracion, ahora, actual, velocidad)
-                        .map_err(|e| ErrorModelo::animacion(&plano.puntero, e))?;
-                viva.curva(i, curva, lote);
+                viva.repetir(i, &b.valores, b.duracion, ahora, lote)?;
             } else if let Some(t) =
                 plano.transiciones.compuestas[i].or(if cambio || viva.activa(i, ahora) {
                     Some(Transicion::PREDETERMINADA)
@@ -602,9 +648,22 @@ impl Escena {
         let mut lote = Lote::default();
         siguiente.purgar(ahora, &mut lote);
         siguiente.pintar(ahora, &mut lote)?;
+        if !lote.operaciones.is_empty() {
+            siguiente.comprobada = ahora.0;
+        }
         siguiente.ultimo = ahora;
         *self = siguiente;
         Ok(lote)
+    }
+    /// Con la tabla quieta nadie toca la gráfica: si hace tiempo del último
+    /// lote, el mismo modelo pide mirarla.
+    fn vigilar(&mut self, ahora: Instante, lote: &mut Lote) {
+        if lote.operaciones.is_empty() && ahora.0 - self.comprobada > COMPROBAR_S {
+            lote.operaciones.push(Operacion::Comprobar);
+        }
+        if !lote.operaciones.is_empty() {
+            self.comprobada = ahora.0;
+        }
     }
     /// Solo las transiciones pintadas requieren un reloj de refresco.
     pub fn requiere_refresco(&self) -> bool {
@@ -666,6 +725,9 @@ impl Escena {
         siguiente.programa = programa;
         siguiente.fundir(planos, ahora, &mut lote)?;
         siguiente.pintar(ahora, &mut lote)?;
+        if !lote.operaciones.is_empty() {
+            siguiente.comprobada = ahora.0;
+        }
         siguiente.ultimo = ahora;
         *self = siguiente;
         Ok(lote)

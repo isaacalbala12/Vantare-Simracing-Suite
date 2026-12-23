@@ -235,7 +235,7 @@ impl Expansion<'_> {
                 .leer(c, &format!("{}/de", n.puntero))?
                 .as_array()
                 .ok_or_else(|| ErrorModelo::enlace(&format!("{}/de", n.puntero)))?;
-            if lista.len() > 64 {
+            if lista.len() > 128 {
                 return Err(ErrorModelo::limite(&format!("{}/de", n.puntero)));
             }
             let mut claves = BTreeSet::new();
@@ -296,7 +296,7 @@ impl Expansion<'_> {
         }
         let propia = n.programa.capa;
         let indice = if propia {
-            if salida.len() >= 256 {
+            if salida.len() >= super::MAX_CAPAS {
                 return Err(ErrorModelo::limite(&n.programa.puntero));
             }
             salida.push(Plano {

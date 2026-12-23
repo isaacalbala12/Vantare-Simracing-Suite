@@ -19,6 +19,8 @@ use super::{diseno, eficiencia};
 
 /// Umbral de `cerca`: menos de un segundo del jugador en valor absoluto.
 const CERCA_S: f64 = 1.0;
+/// Puntos que admite la tira: el tope de una lista del motor.
+const PUNTOS: usize = 128;
 /// Cuánto se mantiene un destello; la transición de color sube y baja en otro tanto.
 const DESTELLO_S: f64 = 0.7;
 /// Medio periodo del pulso de tráfico (`relative.pulse_ms` / 2).
@@ -233,10 +235,23 @@ pub fn modelo(foto: &Snapshot, ajustes: &Ajustes) -> Value {
         Vec::new()
     } else {
         let ancho = diseno::ancho(ajustes);
-        board
-            .strip
-            .iter()
-            .map(|p| {
+        // Por encima del tope, los más cercanos, sin cambiar su orden.
+        let lejania = |s: f64| (s.abs(), s);
+        let mut cercanos: Vec<_> = board.strip.iter().enumerate().collect();
+        if cercanos.len() > PUNTOS {
+            cercanos.sort_by(|(_, a), (_, b)| {
+                b.is_player.cmp(&a.is_player).then(
+                    lejania(a.offset_s)
+                        .partial_cmp(&lejania(b.offset_s))
+                        .unwrap_or(std::cmp::Ordering::Equal),
+                )
+            });
+            cercanos.truncate(PUNTOS);
+            cercanos.sort_by_key(|(i, _)| *i);
+        }
+        cercanos
+            .into_iter()
+            .map(|(_, p)| {
                 json!({
                     "id": p.id.0.to_string(),
                     "x": diseno::x_de_punto(ajustes, ancho, p.offset_s) * ajustes.zoom,
@@ -292,7 +307,10 @@ pub fn modelo_de_texto(texto: &str, ajustes: &Ajustes) -> Value {
 /// en boxes; `relative/motion.rs`) y el pulso de tráfico.
 #[derive(Default)]
 pub struct Memoria {
-    ultimo: Option<Value>,
+    /// La última tabla y los ajustes con los que se hizo.
+    ultimo: Option<(Ajustes, Value)>,
+    /// La última foto en marcha: en pausa la proyección no trae filas.
+    en_marcha: Option<Snapshot>,
     /// Lado y boxes anteriores por coche.
     antes: HashMap<String, (String, bool)>,
     destellos: HashMap<String, (&'static str, f64)>,
@@ -311,13 +329,24 @@ impl Memoria {
         if foto.state.source_state == SourceState::Paused {
             self.destellos.clear();
             self.pulsando = false;
-            let mut m = self.ultimo.clone().unwrap_or_else(|| modelo(foto, ajustes));
+            // La tabla guardada solo vale para sus ajustes: con otros se rehace
+            // con la última foto en marcha.
+            let mut m = self
+                .ultimo
+                .as_ref()
+                .filter(|(hecha, _)| hecha == ajustes)
+                .map_or_else(
+                    || modelo(self.en_marcha.as_ref().unwrap_or(foto), ajustes),
+                    |(_, tabla)| tabla.clone(),
+                );
+            self.ultimo = Some((ajustes.clone(), m.clone()));
             m["pausa"] = json!(true);
             m["pausa_texto"] = json!(if ajustes.es() { "EN PAUSA" } else { "PAUSED" });
             return m;
         }
         let mut m = modelo(foto, ajustes);
-        self.ultimo = Some(m.clone());
+        self.ultimo = Some((ajustes.clone(), m.clone()));
+        self.en_marcha = Some(foto.clone());
         let reducida = self.reducida;
         self.destellos.retain(|_, (_, fin)| !reducida && t < *fin);
         self.pulsando = false;

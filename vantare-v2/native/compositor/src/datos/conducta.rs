@@ -150,6 +150,75 @@ pub fn contenido(producto: bool, permitido: bool) -> Contenido {
     }
 }
 
+/// Sin gráfica tanto tiempo, se sale y que decida el lanzador.
+pub const RENDIRSE_S: f64 = 120.0;
+/// Entre intentos de recuperar la gráfica.
+pub const REINTENTO_S: f64 = 1.0;
+
+/// Si lo que se ve está al día, y qué hacer cuando no: un modelo rechazado o
+/// la gráfica perdida. Sin estar al día no se reclama el Relative.
+#[derive(Default)]
+pub struct Salud {
+    al_dia: bool,
+    rechazado: Option<serde_json::Value>,
+    /// Desde cuándo no se pinta y cuándo toca volver a intentarlo.
+    caida: Option<(f64, f64)>,
+}
+
+impl Salud {
+    pub fn pintado(&mut self) {
+        self.al_dia = true;
+        self.rechazado = None;
+        self.caida = None;
+    }
+
+    /// Anota el rechazo; dice si es la primera vez con este modelo. La gráfica
+    /// responde: deja de contar para rendirse.
+    pub fn rechazado(&mut self, modelo: &serde_json::Value) -> bool {
+        self.al_dia = false;
+        self.caida = None;
+        let nuevo = !self.repetido(modelo);
+        self.rechazado = Some(modelo.clone());
+        nuevo
+    }
+
+    /// Ya se rechazó tal cual: no se reintenta.
+    pub fn repetido(&self, modelo: &serde_json::Value) -> bool {
+        self.rechazado.as_ref() == Some(modelo)
+    }
+
+    /// Con otra receta, el mismo modelo merece otro intento.
+    pub fn olvidar_rechazo(&mut self) {
+        self.rechazado = None;
+    }
+
+    pub fn perdida(&mut self, ahora: f64) {
+        self.al_dia = false;
+        self.rechazado = None;
+        self.caida.get_or_insert((ahora, ahora));
+    }
+
+    /// Si toca intentar recuperar la gráfica ahora.
+    pub fn toca_reintentar(&mut self, ahora: f64) -> bool {
+        match &mut self.caida {
+            Some((_, proximo)) if ahora >= *proximo => {
+                *proximo = ahora + REINTENTO_S;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    pub fn rendirse(&self, ahora: f64) -> bool {
+        self.caida
+            .is_some_and(|(desde, _)| ahora - desde >= RENDIRSE_S)
+    }
+
+    pub fn puede_reclamar(&self) -> bool {
+        self.al_dia
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
@@ -422,5 +491,42 @@ mod tests {
         assert_eq!(contenido(true, false), Contenido::Nada);
         assert_eq!(contenido(true, true), Contenido::Tabla);
         assert_eq!(contenido(false, false), Contenido::AvisoSinAcceso);
+    }
+    #[test]
+    fn un_modelo_rechazado_suelta_y_no_se_reintenta_igual() {
+        let (uno, otro) = (serde_json::json!(1), serde_json::json!(2));
+        let mut salud = Salud::default();
+        assert!(!salud.puede_reclamar(), "sin haber pintado nada");
+        salud.pintado();
+        assert!(salud.puede_reclamar());
+        assert!(salud.rechazado(&uno), "se anota");
+        assert!(!salud.rechazado(&uno), "una sola vez");
+        assert!(salud.repetido(&uno) && !salud.repetido(&otro));
+        assert!(!salud.puede_reclamar(), "lo que se ve no está al día");
+        salud.olvidar_rechazo();
+        assert!(!salud.repetido(&uno) && !salud.puede_reclamar());
+        salud.pintado();
+        assert!(salud.puede_reclamar() && !salud.repetido(&uno));
+    }
+
+    #[test]
+    fn sin_grafica_se_reintenta_dentro_del_proceso_antes_de_rendirse() {
+        let mut salud = Salud::default();
+        salud.pintado();
+        salud.perdida(10.0);
+        assert!(!salud.puede_reclamar(), "se suelta el relevo");
+        assert!(salud.toca_reintentar(10.0));
+        assert!(!salud.toca_reintentar(10.5), "sin ansia");
+        assert!(salud.toca_reintentar(11.0));
+        // Crear la ventana no basta: el plazo cuenta hasta volver a pintar.
+        salud.perdida(60.0);
+        assert!(!salud.rendirse(10.0 + RENDIRSE_S - 1.0));
+        assert!(salud.rendirse(10.0 + RENDIRSE_S));
+        salud.pintado();
+        assert!(!salud.rendirse(1000.0) && !salud.toca_reintentar(1000.0));
+        // Un modelo rechazado no es una gráfica perdida: nunca cierra.
+        salud.perdida(2000.0);
+        salud.rechazado(&serde_json::json!(1));
+        assert!(!salud.rendirse(2000.0 + 10.0 * RENDIRSE_S));
     }
 }

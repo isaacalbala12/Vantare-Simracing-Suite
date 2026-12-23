@@ -72,7 +72,7 @@ func readSource(path string, editor bool) (*source, string) {
 	if os.IsNotExist(err) {
 		return nil, ""
 	}
-	if err != nil || !info.Mode().IsRegular() {
+	if err != nil || !files.Ordinary(path, info) {
 		return nil, warnInvalid
 	}
 	limit := uint64(localLimit)
@@ -113,7 +113,7 @@ func readSource(path string, editor bool) (*source, string) {
 		return nil, warnInvalid
 	}
 	after, err := os.Lstat(path)
-	if err != nil || !after.Mode().IsRegular() || !after.ModTime().Equal(info.ModTime()) || after.Size() != int64(len(data)) {
+	if err != nil || !files.Ordinary(path, after) || !after.ModTime().Equal(info.ModTime()) || after.Size() != int64(len(data)) {
 		return nil, warnChanged
 	}
 	return &source{path, data, info.ModTime(), fields, fields != original}, ""
@@ -130,12 +130,12 @@ func sameBytes(path string, want []byte) bool {
 
 func (s *source) unchanged() bool {
 	info, err := os.Lstat(s.path)
-	return err == nil && info.Mode().IsRegular() && info.ModTime().Equal(s.modified) && sameBytes(s.path, s.data)
+	return err == nil && files.Ordinary(s.path, info) && info.ModTime().Equal(s.modified) && sameBytes(s.path, s.data)
 }
 
 func (s *source) archived() bool {
 	info, err := os.Lstat(s.archivePath())
-	return err == nil && info.Mode().IsRegular() && sameBytes(s.archivePath(), s.data)
+	return err == nil && files.Ordinary(s.archivePath(), info) && sameBytes(s.archivePath(), s.data)
 }
 
 type legacy struct {

@@ -99,7 +99,8 @@ func singleFolder(value, installation string) bool {
 	}
 	for at := filepath.Clean(parent); ; at = filepath.Dir(at) {
 		info, err := os.Lstat(at)
-		if err != nil || info.Mode()&(os.ModeSymlink|os.ModeIrregular) != 0 {
+		// Una unión o un enlace no es carpeta para Lstat; la nube sí.
+		if err != nil || !info.IsDir() {
 			return false
 		}
 		if filepath.Dir(at) == at {

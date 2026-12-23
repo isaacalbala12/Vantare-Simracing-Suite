@@ -9,6 +9,7 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+	"vantare/core/internal/ipc/files"
 )
 
 // cloudTag marca path como lo hace OneDrive con todo archivo sincronizado, esté
@@ -46,8 +47,8 @@ func TestRevision3ExportReplacesASyncedCSV(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !info.Mode().IsRegular() {
-		t.Errorf("Go no lo ve como archivo corriente: %v", info.Mode())
+	if !files.Ordinary(path, info) {
+		t.Errorf("no se ve como archivo corriente: %v", info.Mode())
 	}
 	if err := writeAtomic(path, []byte("nuevo")); err != nil {
 		t.Errorf("no se puede reemplazar el CSV sincronizado: %v", err)
@@ -68,8 +69,8 @@ func TestRevision3SyncedStrategyIsAnOrdinaryFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !info.Mode().IsRegular() {
-		t.Errorf("readRegular lo rechaza sin intentar leerlo: %v", info.Mode())
+	if !files.Ordinary(r.file("equipo.json"), info) {
+		t.Errorf("no se ve como archivo corriente: %v", info.Mode())
 	}
 }
 

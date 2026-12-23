@@ -255,7 +255,7 @@ func projectStatus(data []byte, root string, paths map[string]string, alive func
 func statusFile(root string, limit int64) []byte {
 	path := filepath.Join(root, "recording-status.json")
 	info, err := os.Lstat(path)
-	if err != nil || !info.Mode().IsRegular() || reparse(info) || info.Size() > limit {
+	if err != nil || !files.Ordinary(path, info) || info.Size() > limit {
 		return nil
 	}
 	// El núcleo reemplaza el archivo de forma atómica mientras se lee.
@@ -265,7 +265,7 @@ func statusFile(root string, limit int64) []byte {
 	}
 	defer file.Close()
 	opened, err := file.Stat()
-	if err != nil || !opened.Mode().IsRegular() {
+	if err != nil || !files.Ordinary(path, opened) {
 		return nil
 	}
 	data, err := io.ReadAll(io.LimitReader(file, limit+1))

@@ -14,6 +14,7 @@ import (
 
 	"vantare/core/internal/hubhost/module"
 	"vantare/core/internal/hubhost/strict"
+	"vantare/core/internal/ipc/files"
 	"vantare/core/internal/services"
 )
 
@@ -221,7 +222,7 @@ func (m *Module) catalog() ([]Row, error) {
 		if err != nil {
 			return nil, failure(Unreadable)
 		}
-		if !info.Mode().IsRegular() || reparse(info) {
+		if !files.Ordinary(path, info) {
 			return nil, failure(Changed)
 		}
 		// La época del nombre sobrevive a las copias de cada actualización.

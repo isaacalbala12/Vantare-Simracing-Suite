@@ -14,6 +14,7 @@ import (
 	"unicode"
 
 	"vantare/core/internal/hubhost/module"
+	"vantare/core/internal/ipc/files"
 	engine "vantare/core/internal/launcher"
 	core "vantare/core/internal/strategy"
 )
@@ -170,7 +171,7 @@ func (s *state) readRegular(path string) chosen {
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return chosen{}
-	case err != nil || !info.Mode().IsRegular() || !direct(path):
+	case err != nil || !files.Ordinary(path, info) || !direct(path):
 		return chosen{err: errFileUnavailable}
 	case info.Size() > core.MaxBytes:
 		return chosen{err: errFileTooLarge}

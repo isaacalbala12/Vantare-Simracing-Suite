@@ -281,7 +281,11 @@ func TestStateEventPolicyMatrix(t *testing.T) {
 					must(t, o.Invalidate(wall(start), 0))
 					if test.name != "invalidate" {
 						at, tick = start+1, 1
-						err = o.InstallOnline(sign(fresh), wall(at), ticks(tick))
+						if test.name == "tombstone newer" {
+							err = o.InstallOnline(sign(fresh), wall(at), ticks(tick))
+						} else { // pedida sin saber si fue antes de cerrar sesión
+							err = o.installUnordered(sign(fresh), wall(at), ticks(tick))
+						}
 					}
 				case "future tombstone", "future tombstone online":
 					advance(t, o, snapshot, start+1000, 1000)

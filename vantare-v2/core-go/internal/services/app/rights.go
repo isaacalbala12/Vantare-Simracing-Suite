@@ -76,6 +76,12 @@ func (a *App) renew(automatic bool) (ipc.ServicesReply, error) {
 	if err := a.ensureOAuth(now, automatic); err != nil {
 		return none, err
 	}
+	// La marca se toma antes de pedir: el núcleo sabrá si la renovación empezó
+	// después de la última revocación.
+	before, err := a.coreCommand(ipc.ControlCommandRead, "")
+	if err != nil {
+		return none, err
+	}
 	credential, err := license.Renew(a.http, license.RemoteConfig{
 		Supabase: a.config.Supabase, AnonKey: a.config.AnonKey, LicenseKeys: a.config.LicenseKeys,
 	}, a.account, now, device)
@@ -93,7 +99,8 @@ func (a *App) renew(automatic bool) (ipc.ServicesReply, error) {
 	if err != nil {
 		return none, services.ErrInvalidCredential
 	}
-	policy, err := a.coreCommand(ipc.ControlCommandInstallOnline, string(text))
+	policy, err := a.coreSend(ipc.ControlCommand{Command: ipc.ControlCommandInstallOnline,
+		Credential: string(text), Epoch: before.Epoch, Since: before.Revision})
 	if err != nil {
 		var core services.CoreError
 		if errors.As(err, &core) && core.Failure == services.CoreRejected {

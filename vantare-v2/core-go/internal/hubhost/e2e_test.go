@@ -36,9 +36,9 @@ func TestTheHostServesARealChildOverARealPipe(t *testing.T) {
 		"ventana":           {behaviour: "close", code: 0},
 		"ventana con juego": {behaviour: "close", source: true, code: 11},
 		// El supervisor suelta el Hub mientras Electron termina de irse (#2940).
-		"suelta al irse":    {behaviour: "linger", source: true, code: 0},
-		"credencial falsa":  {behaviour: "intruder", failed: true},
-		"interfaz que cae":  {behaviour: "crash", failed: true},
+		"suelta al irse":   {behaviour: "linger", source: true, code: 0},
+		"credencial falsa": {behaviour: "intruder", failed: true},
+		"interfaz que cae": {behaviour: "crash", failed: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			// La lista cerrada del entorno no deja pasar la orden: va como argumento.

@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"vantare/core/internal/hubhost/module"
+	"vantare/core/internal/hubhost/testing"
 	"vantare/core/internal/ipc"
 	"vantare/core/internal/services"
 )
@@ -79,104 +80,60 @@ func (m *Module) notifications() bool {
 }
 
 type params struct {
-	Profile, BaseRevision, ArmedGeneration, ArmID                   string
-	Mode                                                            LaunchMode
-	Alerts                                                          Alerts
-	ExpectedRevision, Scope, PreparedHash, SeriesID, ConfirmationID string
-	Alarm, Utc, Enabled, Followed                                   bool
+	Profile          string          `json:"profile" strict:"default"`
+	BaseRevision     string          `json:"baseRevision" strict:"default"`
+	ArmedGeneration  string          `json:"armedGeneration" strict:"default"`
+	Mode             LaunchMode      `json:"mode" strict:"default"`
+	ArmID            string          `json:"armId" strict:"default"`
+	Alerts           json.RawMessage `json:"alerts" strict:"default"`
+	ExpectedRevision string          `json:"expectedRevision" strict:"default"`
+	Scope            string          `json:"scope" strict:"default"`
+	PreparedHash     string          `json:"preparedHash" strict:"default"`
+	SeriesID         string          `json:"seriesId" strict:"default"`
+	ConfirmationID   string          `json:"confirmationId" strict:"default"`
+	Alarm            bool            `json:"alarm" strict:"default"`
+	Utc              bool            `json:"utc" strict:"default"`
+	Enabled          bool            `json:"enabled" strict:"default"`
+	Followed         bool            `json:"followed" strict:"default"`
+	Replace          bool            `json:"replace" strict:"default"`
+	alerts           Alerts
 }
 
 var errParams = errors.New("calendar: petición inválida")
 
-// decode lee la petición con los campos exactos de su método.
+// shapes son los campos de cada método.
+var shapes = map[string]string{
+	"calendar.launchArm": "profile baseRevision armedGeneration mode", "calendar.launchCancel": "armId",
+	"calendar.alertsSave": "alerts expectedRevision", "calendar.icsPrepare": "scope alarm",
+	"calendar.icsExport": "preparedHash", "calendar.icsReplace": "confirmationId replace",
+	"calendar.utcSet": "utc expectedRevision", "calendar.notifyWeekSet": "enabled expectedRevision",
+	"calendar.followSet": "seriesId followed expectedRevision",
+}
+
 func decode(method string, data []byte) (p params, err error) {
+	if err = testing.Exact(data, &p, shapes[method]); err != nil {
+		return p, err
+	}
+	ok := utf8.Valid(data)
 	switch method {
 	case "calendar.launchArm":
-		var v struct {
-			Profile         string     `json:"profile"`
-			BaseRevision    string     `json:"baseRevision"`
-			ArmedGeneration string     `json:"armedGeneration"`
-			Mode            LaunchMode `json:"mode"`
-		}
-		err = module.Decode(data, &v, "method")
-		p.Profile, p.BaseRevision, p.ArmedGeneration, p.Mode = v.Profile, v.BaseRevision, v.ArmedGeneration, v.Mode
-		if err == nil && (v.Profile == "" || len(v.Profile) > profileMax || strings.ContainsRune(v.Profile, 0) ||
-			!validRevision(v.BaseRevision) || !validRevision(v.ArmedGeneration) || !v.Mode.valid()) {
-			err = errParams
-		}
+		ok = ok && p.Profile != "" && len(p.Profile) <= profileMax && !strings.ContainsRune(p.Profile, 0) &&
+			validRevision(p.BaseRevision) && validRevision(p.ArmedGeneration) && p.Mode.valid()
 	case "calendar.launchCancel":
-		var v struct {
-			ArmID string `json:"armId"`
-		}
-		err = module.Decode(data, &v, "method")
-		p.ArmID = v.ArmID
-		if err == nil && !validRevision(v.ArmID) {
-			err = errParams
-		}
+		ok = ok && validRevision(p.ArmID)
 	case "calendar.alertsSave":
-		var v struct {
-			Alerts           json.RawMessage `json:"alerts"`
-			ExpectedRevision string          `json:"expectedRevision"`
-		}
-		if err = module.Decode(data, &v, "method"); err == nil {
-			p.ExpectedRevision = v.ExpectedRevision
-			p.Alerts, err = completeAlerts(v.Alerts)
+		if p.alerts, err = completeAlerts(p.Alerts); err != nil {
+			return p, err
 		}
 	case "calendar.icsPrepare":
-		var v struct {
-			Scope string `json:"scope"`
-			Alarm bool   `json:"alarm"`
-		}
-		err = module.Decode(data, &v, "method")
-		p.Scope, p.Alarm = v.Scope, v.Alarm
-		if err == nil && !slices.Contains([]string{"favs", "events", "all"}, v.Scope) {
-			err = errParams
-		}
-	case "calendar.icsExport":
-		var v struct {
-			PreparedHash string `json:"preparedHash"`
-		}
-		err = module.Decode(data, &v, "method")
-		p.PreparedHash = v.PreparedHash
+		ok = ok && slices.Contains([]string{"favs", "events", "all"}, p.Scope)
 	case "calendar.icsReplace":
-		var v struct {
-			ConfirmationID string `json:"confirmationId"`
-			Replace        bool   `json:"replace"`
-		}
-		err = module.Decode(data, &v, "method")
-		p.ConfirmationID = v.ConfirmationID
-		if err == nil && !validRevision(v.ConfirmationID) {
-			err = errParams
-		}
-	case "calendar.utcSet":
-		var v struct {
-			Utc              bool   `json:"utc"`
-			ExpectedRevision string `json:"expectedRevision"`
-		}
-		err = module.Decode(data, &v, "method")
-		p.Utc, p.ExpectedRevision = v.Utc, v.ExpectedRevision
-	case "calendar.notifyWeekSet":
-		var v struct {
-			Enabled          bool   `json:"enabled"`
-			ExpectedRevision string `json:"expectedRevision"`
-		}
-		err = module.Decode(data, &v, "method")
-		p.Enabled, p.ExpectedRevision = v.Enabled, v.ExpectedRevision
-	case "calendar.followSet":
-		var v struct {
-			SeriesID         string `json:"seriesId"`
-			Followed         bool   `json:"followed"`
-			ExpectedRevision string `json:"expectedRevision"`
-		}
-		err = module.Decode(data, &v, "method")
-		p.SeriesID, p.Followed, p.ExpectedRevision = v.SeriesID, v.Followed, v.ExpectedRevision
-	default:
-		err = module.Decode(data, &struct{}{}, "method")
+		ok = ok && validRevision(p.ConfirmationID)
 	}
-	if err == nil && !utf8.Valid(data) {
-		err = errParams
+	if !ok {
+		return p, errParams
 	}
-	return p, err
+	return p, nil
 }
 
 func config(view ConfigView, err error) (any, error) {
@@ -211,7 +168,7 @@ func (m *Module) Request(h module.Host, id uint32, method string, data json.RawM
 	case "calendar.noticeTest":
 		return m.testNotice(h, id, status, now)
 	case "calendar.alertsSave":
-		return config(m.saveAlerts(p.Alerts, p.ExpectedRevision, wall))
+		return config(m.saveAlerts(p.alerts, p.ExpectedRevision, wall))
 	case "calendar.icsPrepare":
 		view, err := m.prepareICS(p.Scope, p.Alarm, wall)
 		if err != nil {

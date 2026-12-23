@@ -4,12 +4,14 @@ package testing
 
 import (
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 
 	"vantare/core/internal/hubhost/module"
+	"vantare/core/internal/hubhost/strict"
 	"vantare/core/internal/ipc"
 	"vantare/core/internal/services"
 )
@@ -37,6 +39,7 @@ var reportStates = []string{"received", "reviewing", "accepted", "declined", "sp
 
 var (
 	errEvidence = &module.Error{Kind: "evidencePending"}
+	errShape    = errors.New("testing: petición inválida")
 )
 
 func lowerHex(v string, length int) bool {
@@ -241,84 +244,52 @@ var draftStates = map[ipc.DraftState]string{
 func Allowed(access module.AccessView) bool { return access.Verified && !access.Blocked }
 
 type params struct {
-	ID               string           `json:"id"`
-	Score            uint8            `json:"score"`
-	Note             json.RawMessage  `json:"note"`
-	Consent          bool             `json:"consent"`
-	UpdatedAt        string           `json:"updatedAt"`
-	Fields           ipc.ReportFields `json:"fields"`
-	PreviewID        string           `json:"previewId"`
+	ID               string           `json:"id" strict:"default"`
+	Score            uint8            `json:"score" strict:"default"`
+	Note             json.RawMessage  `json:"note" strict:"default"`
+	Consent          bool             `json:"consent" strict:"default"`
+	UpdatedAt        string           `json:"updatedAt" strict:"default"`
+	Fields           ipc.ReportFields `json:"fields" strict:"default"`
+	PreviewID        string           `json:"previewId" strict:"default"`
 	ExpectedRevision *string          `json:"expectedRevision"`
 }
 
-// decode lee la petición con los campos exactos de su método.
+// shapes son los campos de cada método; con ? el que puede faltar.
+var shapes = map[string]string{
+	"testing.answer": "id score note?", "testing.contribute": "id consent", "testing.credit": "id consent",
+	"testing.noticeRead": "id updatedAt", "report.capture": "fields", "report.removeScreenshot": "id fields",
+	"report.send": "previewId consent", "draft.save": "fields expectedRevision?", "draft.discard": "expectedRevision?",
+}
+
+// Exact lee en v, cuyos campos admiten faltar, una petición que trae
+// exactamente los de shape.
+func Exact(data []byte, v any, shape string) error {
+	if err := module.Decode(data, v, "method"); err != nil {
+		return err
+	}
+	present := map[string]bool{}
+	if err := strict.Members(data, func(key string, _ json.RawMessage) error {
+		present[key] = key != "method"
+		return nil
+	}); err != nil {
+		return err
+	}
+	delete(present, "method")
+	for _, name := range strings.Fields(shape) {
+		name, optional := strings.CutSuffix(name, "?")
+		if !present[name] && !optional {
+			return errShape
+		}
+		delete(present, name)
+	}
+	if len(present) > 0 {
+		return errShape
+	}
+	return nil
+}
+
 func decode(method string, data []byte) (p params, err error) {
-	var target any
-	var empty struct{}
-	var byConsent struct {
-		ID      string `json:"id"`
-		Consent bool   `json:"consent"`
-	}
-	var noticed struct {
-		ID        string `json:"id"`
-		UpdatedAt string `json:"updatedAt"`
-	}
-	var fields struct {
-		Fields ipc.ReportFields `json:"fields"`
-	}
-	var removal struct {
-		ID     string           `json:"id"`
-		Fields ipc.ReportFields `json:"fields"`
-	}
-	var send struct {
-		PreviewID string `json:"previewId"`
-		Consent   bool   `json:"consent"`
-	}
-	var answer struct {
-		ID    string          `json:"id"`
-		Score uint8           `json:"score"`
-		Note  json.RawMessage `json:"note" strict:"default"`
-	}
-	var save struct {
-		Fields           ipc.ReportFields `json:"fields"`
-		ExpectedRevision *string          `json:"expectedRevision"`
-	}
-	var discard struct {
-		ExpectedRevision *string `json:"expectedRevision"`
-	}
-	switch method {
-	case "testing.answer":
-		target = &answer
-	case "testing.contribute", "testing.credit":
-		target = &byConsent
-	case "testing.noticeRead":
-		target = &noticed
-	case "report.capture":
-		target = &fields
-	case "report.removeScreenshot":
-		target = &removal
-	case "report.send":
-		target = &send
-	case "draft.save":
-		target = &save
-	case "draft.discard":
-		target = &discard
-	default:
-		target = &empty
-	}
-	if err = module.Decode(data, target, "method"); err != nil {
-		return p, err
-	}
-	raw, err := json.Marshal(target)
-	if err != nil {
-		return p, err
-	}
-	err = json.Unmarshal(raw, &p)
-	// Sin comentario se omite el campo; null no vale.
-	if method == "testing.answer" {
-		p.Note = answer.Note
-	}
-	return p, err
+	return p, Exact(data, &p, shapes[method])
 }
 
 func answerNote(raw json.RawMessage, previous *string) (string, error) {

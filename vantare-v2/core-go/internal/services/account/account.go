@@ -336,11 +336,6 @@ func newGeneration() (uint64, error) {
 	return binary.LittleEndian.Uint64(b[:]), nil
 }
 
-// Restore recupera la sesión protegida del mismo issuer y cliente.
-func Restore(oauth OAuth, store services.Store) (*Account, error) {
-	return RestoreAt(oauth, store, uint64(max(time.Now().UnixMilli(), 0)))
-}
-
 // RestoreAt es Restore con el reloj que fecha las copias apartadas.
 func RestoreAt(oauth OAuth, store services.Store, atMillis uint64) (*Account, error) {
 	var doc saved

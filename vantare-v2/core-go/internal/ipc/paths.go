@@ -24,7 +24,6 @@ func RootFromEnv() (Root, error) {
 	return Root{base}, nil
 }
 
-func (r Root) Base() string     { return r.base }
 func (r Root) Native() string   { return filepath.Join(r.base, "Vantare", "native") }
 func (r Root) Hub() string      { return filepath.Join(r.base, "VantareNative", "hub") }
 func (r Root) Layout() string   { return filepath.Join(r.Native(), "layout.json") }

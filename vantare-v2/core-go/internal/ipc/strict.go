@@ -37,10 +37,6 @@ func (RunResults) DenyUnknown()             {}
 func (RetryChecked) DenyUnknown()           {}
 func (reviewProfile) DenyUnknown()          {}
 func (reviewStep) DenyUnknown()             {}
-func (CanvasResolution) DenyUnknown()       {}
-func (Layout) DenyUnknown()                 {}
-func (LayoutPreferences) DenyUnknown()      {}
-func (Instance) DenyUnknown()               {}
 func (PilotPhoto) DenyUnknown()             {}
 func (PilotState) DenyUnknown()             {}
 func (ReportV2) DenyUnknown()               {}

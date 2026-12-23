@@ -4,6 +4,7 @@ package fixture
 import (
 	"fmt"
 	"testing"
+	"time"
 
 	"vantare/core/internal/services/account"
 	"vantare/core/internal/services/servicestest"
@@ -22,7 +23,7 @@ func Account(t *testing.T, s *servicestest.Server) *account.Account {
 	t.Helper()
 	store := servicestest.NewStore()
 	store.Docs["account"] = fmt.Appendf(nil, `{"state":"SignedIn","version":1,"session":{"identity":{"issuer":%q,"subject":"user_fixture"},"client_id":"public-fixture","access":"fixture-access","refresh":"fixture-refresh","expires_at":1000}}`, s.Base.String())
-	a, err := account.Restore(OAuth(s), store)
+	a, err := account.RestoreAt(OAuth(s), store, uint64(time.Now().UnixMilli()))
 	if err != nil || a.Identity() == nil {
 		t.Fatal("sesión sintética", err)
 	}

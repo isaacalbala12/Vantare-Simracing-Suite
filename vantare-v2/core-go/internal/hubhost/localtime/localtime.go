@@ -13,14 +13,6 @@ import (
 // Zone es el desfase (ms) de la hora local en un instante.
 type Zone func(ms int64) int64
 
-// Of es la Zone de un time.Location fijo.
-func Of(location *time.Location) Zone {
-	return func(ms int64) int64 {
-		_, offset := time.UnixMilli(ms).In(location).Zone()
-		return int64(offset) * 1000
-	}
-}
-
 // Wall es la hora de pared de un instante, escrita como si fuera UTC.
 func (z Zone) Wall(ms int64) time.Time { return time.UnixMilli(ms + z(ms)).UTC() }
 

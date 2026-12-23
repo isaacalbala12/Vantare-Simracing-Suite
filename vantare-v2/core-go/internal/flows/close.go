@@ -23,11 +23,6 @@ type CloseLimits struct{ Stall, Cap time.Duration }
 // ProductCloseLimits: 10 s sin avanzar o 15 s en total.
 var ProductCloseLimits = CloseLimits{Stall: 10 * time.Second, Cap: 15 * time.Second}
 
-// FixedCloseLimits es el mismo margen para todo el cierre, avance o no.
-func FixedCloseLimits(timeout time.Duration) CloseLimits {
-	return CloseLimits{Stall: timeout, Cap: timeout}
-}
-
 // CloseKind dice cómo terminó el cierre.
 type CloseKind uint8
 

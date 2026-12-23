@@ -4,8 +4,6 @@ import (
 	"testing"
 	"time"
 	_ "time/tzdata"
-
-	"vantare/core/internal/hubhost/localtime"
 )
 
 // Donde el cambio de hora cae en medianoche, «primera» cuenta como Rust: la
@@ -31,7 +29,7 @@ func TestFirstModeAroundAMidnightClockChange(t *testing.T) {
 		}
 		at, _ := time.Parse(time.RFC3339, c.at)
 		alerts := &Alerts{Bands: []Band{{"daily", c.from, 1440, "all", "first"}}}
-		if got := causeOf(p, hourly, at.UnixMilli(), alerts, localtime.Of(location)); got != c.want {
+		if got := causeOf(p, hourly, at.UnixMilli(), alerts, zoneOf(location)); got != c.want {
 			t.Error(c.name, got)
 		}
 	}

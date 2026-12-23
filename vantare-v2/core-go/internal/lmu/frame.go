@@ -360,7 +360,7 @@ func readText(raw []byte, previous string, lossy bool) (string, bool) {
 		switch {
 		case r < 32 || r >= 0x7f && r <= 0x9f || r == 0x2028 || r == 0x2029:
 			cleaned.WriteByte(' ')
-		case r == 0x061c || r == 0xfeff || r >= 0x202a && r <= 0x202e || r >= 0x200b && r <= 0x200f || r >= 0x2060 && r <= 0x2064 || r >= 0x2066 && r <= 0x2069:
+		case domain.IsInvisible(r):
 		default:
 			cleaned.WriteRune(r)
 		}

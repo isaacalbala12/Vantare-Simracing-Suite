@@ -52,9 +52,6 @@ type Process struct {
 	active  *running
 }
 
-// Sibling es el programa de overlays junto a host.
-func Sibling(host string) string { return filepath.Join(filepath.Dir(host), Executable) }
-
 func (p *Process) Busy() bool { return p.active != nil }
 
 // Arguments son los de la orden de captura.

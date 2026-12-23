@@ -20,6 +20,7 @@ import (
 	"vantare/core/internal/ipc/pipe"
 	"vantare/core/internal/license"
 	"vantare/core/internal/services"
+	"vantare/core/internal/services/outcome"
 )
 
 type Options struct {
@@ -428,15 +429,11 @@ func (h *Host) apply(command ipc.ControlCommand, tick time.Duration) error {
 }
 
 func responseError(err error, cachedClock bool) string {
-	switch err {
-	case services.ErrInvalidCredential:
+	switch {
+	case err == services.ErrInvalidCredential:
 		return ipc.InvalidCredential
-	case services.ErrDenied, services.ErrDeviceLimit, services.ErrExpired, services.ErrConflict:
+	case outcome.Failure(err, outcome.Core(cachedClock)).Renewal == ipc.RenewalOutcomeDefinitive:
 		return ipc.Rejected
-	case services.ErrClock:
-		if cachedClock {
-			return ipc.Rejected
-		}
 	}
 	return ipc.Unavailable
 }

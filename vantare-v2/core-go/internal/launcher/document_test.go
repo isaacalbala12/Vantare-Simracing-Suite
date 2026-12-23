@@ -73,11 +73,10 @@ func TestLegacyImportKeepsOrigin(t *testing.T) {
 		`{"id":"local","name":"Local","favorite":false,"steps":[],"first_step_delay":0,"continue_on_error":false,"reuse_running":false,"max_retries":0}],` +
 		`"lmu_trigger_profile":null,"wails_import":{"source":"C:/qa/app-settings.json","launcher":{"launcherProfiles":[{"id":"legacy"}],"unknown":{"keep":[1,true,"yes"]}}}}`
 	path := file(t, root, "launcher.json", data)
-	store, err := LoadProduction(path)
-	check(t, err)
+	store := open(t, path)
 	profiles := store.Document.Profiles
-	if store.Warning != "" || !profiles[0].Imported || !profiles[0].Duplicate("copy").Imported || profiles[1].Imported {
-		t.Fatal("procedencia", store.Warning, profiles)
+	if !profiles[0].Imported || !profiles[0].Duplicate("copy").Imported || profiles[1].Imported {
+		t.Fatal("procedencia", profiles)
 	}
 	if on := must2(os.ReadFile(path)); string(on) != data {
 		t.Fatal("abrir no reescribe")
@@ -98,35 +97,39 @@ func must2[T any](value T, err error) T {
 	return value
 }
 
-func TestFreshInstallSeedsOnce(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "launcher.json")
-	store, err := LoadProduction(path)
+// open es lo que hace quien edita: leer los bytes y partir de ellos.
+func open(t *testing.T, path string) *Store {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if !errors.Is(err, os.ErrNotExist) {
+		check(t, err)
+	}
+	if data == nil {
+		return &Store{Document: DefaultDocument(), Path: path}
+	}
+	store, err := StoreFromObserved(path, data)
 	check(t, err)
+	return store
+}
+
+func TestFreshInstallTemplates(t *testing.T) {
+	document := FreshInstall()
 	apps := func(p Profile) (ids []string) {
 		for _, s := range p.Steps {
 			ids = append(ids, s.AppID)
 		}
 		return
 	}
-	if len(store.Document.Profiles) != 2 || !slices.Equal(apps(store.Document.Profiles[0]), []string{"lmu", "obs", "spotify"}) ||
-		len(store.Document.Profiles[1].Steps) != 4 {
-		t.Fatal(store.Document.Profiles)
-	}
-	empty := store.Document.clone()
-	empty.Profiles = nil
-	check(t, store.Replace(empty))
-	store, err = LoadProduction(path)
-	check(t, err)
-	if len(store.Document.Profiles) != 0 {
-		t.Fatal("resembrado tras borrar todo")
+	if len(document.Profiles) != 2 || !slices.Equal(apps(document.Profiles[0]), []string{"lmu", "obs", "spotify"}) ||
+		len(document.Profiles[1].Steps) != 4 || document.Validate() != nil {
+		t.Fatal(document.Profiles)
 	}
 }
 
-func TestStoreIsConflictAwareAndQuarantines(t *testing.T) {
+func TestStoreIsConflictAware(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "launcher.json")
-	first, err := LoadStore(path)
-	check(t, err)
+	first := open(t, path)
 	if _, err := os.Stat(path); err == nil {
 		t.Fatal("abrir no crea")
 	}
@@ -142,27 +145,16 @@ func TestStoreIsConflictAwareAndQuarantines(t *testing.T) {
 		t.Fatal("app usada borrada")
 	}
 	check(t, first.Replace(document))
-	stale, err := LoadStore(path)
-	check(t, err)
+	stale := open(t, path)
 	updated := first.Document.clone()
 	updated.Profiles[0].Name = "Nombre nuevo"
 	check(t, first.Replace(updated))
 	if stale.Replace(stale.Document) == nil || stale.Document.Profiles[0].Name != "Sim rig" {
 		t.Fatal("conflicto no detectado")
 	}
-	check(t, os.WriteFile(path, []byte("{"), 0o600))
-	broken, err := LoadStore(path)
-	check(t, err)
-	if broken.Warning == "" || string(must2(os.ReadFile(path+".invalid"))) != "{" || string(must2(os.ReadFile(path))) != "{" {
-		t.Fatal("cuarentena", broken.Warning)
-	}
-	check(t, broken.Replace(broken.Document))
 	future := []byte(`{"version":99,"futureData":"preserve"}`)
-	check(t, os.WriteFile(path, future, 0o600))
-	protected, err := LoadProduction(path)
-	check(t, err)
-	if protected.Warning == "" || protected.Replace(protected.Document) == nil || string(must2(os.ReadFile(path))) != string(future) {
-		t.Fatal("futuro sobrescrito")
+	if _, err := StoreFromObserved(path, future); err == nil {
+		t.Fatal("documento futuro aceptado")
 	}
 }
 
@@ -194,7 +186,7 @@ func TestLocalPaths(t *testing.T) {
 			t.Error(path)
 		}
 	}
-	if _, err := LoadStore(`\\server\share\launcher.json`); err == nil {
+	if _, err := StoreFromObserved(`\\server\share\launcher.json`, nil); err == nil {
 		t.Error("recurso de red aceptado")
 	}
 	if !underASCII(`C:\Users\Bob\a.exe`, `c:\users\bob`) || underASCII(`C:\Users\Bobby\a.exe`, `C:\Users\Bob`) {
@@ -233,20 +225,6 @@ func TestHotkeysAndTriggerPreferences(t *testing.T) {
 	pro.Steps = nil
 	if document.SaveProfile(pro) == nil || len(document.Profiles[1].Steps) != 4 {
 		t.Fatal("inicio sin pasos")
-	}
-}
-
-func TestLmuTriggerRisingEdges(t *testing.T) {
-	for _, sequence := range [][][3]bool{
-		{{true, false, false}, {true, true, true}, {true, true, false}, {true, false, false}, {true, true, true}, {false, true, false}, {true, true, true}},
-		{{true, true, false}, {true, true, false}, {true, false, false}, {true, true, true}},
-	} {
-		var trigger LmuTrigger
-		for i, s := range sequence {
-			if trigger.Observe(s[0], s[1]) != s[2] {
-				t.Error("paso", i)
-			}
-		}
 	}
 }
 

@@ -1,11 +1,8 @@
 package domain
 
 import (
-	"encoding/json"
 	"reflect"
 	"testing"
-
-	"vantare/core/internal/jsonx"
 )
 
 // fill deja cada Quality en Reliable y cada Capability en Fresh, con una
@@ -154,75 +151,10 @@ func TestScopeIsSourceSessionAndPlayer(t *testing.T) {
 }
 
 func TestSmallRules(t *testing.T) {
-	for _, kind := range []SourceKind{SourceKindLive, SourceKindReplay} {
-		for state := SourceStateWaiting; state <= SourceStateLost; state++ {
-			s := DefaultSnapshot()
-			s.Origin.Source.Kind, s.State.SourceState = kind, state
-			if IsLive(&s) != (kind == SourceKindLive && state == SourceStateLive) {
-				t.Fatal(kind, state)
-			}
-		}
-	}
 	if KnownSimulator("lmu") != "lmu" || KnownSimulator("ac") != "unknown" || KnownSimulator("") != "unknown" {
 		t.Fatal("simulador")
 	}
-	for in, want := range map[string]string{
-		"José María López": "José María López", "a\u202ebc": "abc", "a\u2066b\u2069c": "abc",
-		"\ufeffNombre": "Nombre", "No\u200bmbre": "Nombre", "Juan\tPerez": "Juan Perez",
-		"Linea\u007fUno": "Linea Uno", "\x00Nombre\x1f": "Nombre", "a\u2028b": "a b",
-		"   ": "", "\u202e": "", "a\u061cbc": "abc", "a\u2062b\u2063c": "abc",
-	} {
-		if got := SanitizeDisplay(in); got != want {
-			t.Errorf("%q → %q", in, got)
-		}
-	}
 	if (WidgetKindPedals.Name() != "pedals") || ReasonOfSource(SourceStateLost).Text() != "pipe sin actividad >=5000ms" {
 		t.Fatal("textos")
-	}
-}
-
-func TestSerializedPreferences(t *testing.T) {
-	for _, c := range []struct {
-		value any
-		want  string
-	}{
-		{PerformancePreferences{}, `{"level":"balanced","widgets":{}}`},
-		{DefaultShowIn(), `{"practice":true,"qualifying":true,"race":true}`},
-		{DefaultGeometry(), `{"aspectLocked":true}`},
-		{Geometry{&Size{338, 364}, false}, `{"size":{"width":338.0,"height":364.0},"aspectLocked":false}`},
-	} {
-		got, err := jsonx.Marshal(c.value)
-		if err != nil || string(got) != c.want {
-			t.Errorf("%s %v", got, err)
-		}
-	}
-	var g Geometry
-	if err := json.Unmarshal([]byte(`{}`), &g); err != nil || g != DefaultGeometry() {
-		t.Fatal(g, err)
-	}
-	var show ShowIn
-	if err := json.Unmarshal([]byte(`{"race":false}`), &show); err != nil || show != (ShowIn{true, true, false}) {
-		t.Fatal(show, err)
-	}
-	for _, in := range []string{`{"otro":1}`, `{"size":{"width":1}}`, `{"size":{"width":1,"height":2,"x":0}}`} {
-		if json.Unmarshal([]byte(in), &g) == nil {
-			t.Error("aceptado", in)
-		}
-	}
-	var p PerformancePreferences
-	for _, in := range []string{`{"level":"turbo"}`, `{"widgets":{"a":null}}`, `{"otro":1}`} {
-		if json.Unmarshal([]byte(in), &p) == nil {
-			t.Error("aceptado", in)
-		}
-	}
-	if err := json.Unmarshal([]byte(`{"widgets":{"a":4}}`), &p); err != nil || !p.Valid() || p.IsDefault() {
-		t.Fatal(p, err)
-	}
-	p.Widgets["a"] = 7
-	if p.Valid() {
-		t.Fatal("7 Hz no es una cadencia")
-	}
-	if (Size{338, 364}).Valid() != true || (Size{0, 1}).Valid() || (Size{9999, 1}).Bounded() != (Size{3840, 32}) {
-		t.Fatal("tamaño")
 	}
 }

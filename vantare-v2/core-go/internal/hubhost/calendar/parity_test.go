@@ -7,8 +7,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"vantare/core/internal/hubhost/localtime"
 )
 
 const root = "../../../../"
@@ -150,7 +148,7 @@ func TestAgendaMatchesFrozenOracle(t *testing.T) {
 		zone := time.FixedZone("", c.OffsetSeconds)
 		causes := []string{}
 		for _, at := range got {
-			causes = append(causes, []string{"none", "band", "slot"}[causeOf(p, x, at, &c.Alerts, localtime.Of(zone))])
+			causes = append(causes, []string{"none", "band", "slot"}[causeOf(p, x, at, &c.Alerts, zoneOf(zone))])
 		}
 		if !reflect.DeepEqual(causes, list(c.Causes)) {
 			t.Fatal(i, c.Case, causes, c.Causes)

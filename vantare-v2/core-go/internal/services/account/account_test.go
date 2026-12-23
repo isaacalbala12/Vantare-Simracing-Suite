@@ -40,7 +40,7 @@ func fixture(t *testing.T, s *Server, store *Store) *Account {
 
 func restore(t *testing.T, oauth OAuth, store *Store) *Account {
 	t.Helper()
-	a, err := Restore(oauth, store)
+	a, err := RestoreAt(oauth, store, uint64(time.Now().UnixMilli()))
 	if err != nil {
 		t.Fatal(err)
 	}

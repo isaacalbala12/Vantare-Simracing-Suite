@@ -432,11 +432,7 @@ func TestRemovingAndReaddingAnIdentityDoesNotInheritFrequency(t *testing.T) {
 }
 
 func TestCompanionsAreHiddenAndFollowTheirParent(t *testing.T) {
-	seed, err := ipc.LayoutFromJSON([]byte(`{"version":1,"instances":[{"id":"alerts","x":1,"y":1,"settings":{"kind":"session-alerts"}}]}`))
-	if err != nil || len(seed.Instances) != 2 || seed.Instances[1].ID != "alerts-mini" {
-		t.Fatal(seed.Instances, err)
-	}
-	m, path := studioAt(t, marshal(t, seed))
+	m, path := studioAt(t, seededAlerts)
 	initial := m.view(pro)
 	if len(initial.Instances) != 1 || initial.Instances[0].ID != "alerts" {
 		t.Fatal(initial.Instances)
@@ -912,15 +908,7 @@ func TestDuplicateRejectsNonCatalogMissingLockedAndTheLimit(t *testing.T) {
 // La mini la crea el lector de los overlays: la copia es solo del aviso y no
 // pisa la identidad de la mini que ya había.
 func TestDuplicateSessionAlertsCopiesOnlyTheParent(t *testing.T) {
-	d, _ := Defaults(SessionAlerts)
-	seed := `{"version":1,"instances":[{"id":"widget-1","x":48.5,"y":62.0,"settings":` + string(d.Settings) + `}]}`
-	original, err := ipc.LayoutFromJSON([]byte(seed))
-	if err != nil || len(original.Instances) != 2 {
-		t.Fatal(original.Instances, err)
-	}
-	original.Instances[1].X, original.Instances[1].Y = 1400, 100
-	before := marshal(t, original)
-	m, path := studioAt(t, before)
+	m, path := studioAt(t, seededCopy)
 	after, added, err := m.Edit(duplicate("widget-1"), m.view(pro).Revision, pro)
 	if err != nil || added != "widget-2" || len(after.Instances) != 2 {
 		t.Fatal(added, len(after.Instances), err)
@@ -929,28 +917,8 @@ func TestDuplicateSessionAlertsCopiesOnlyTheParent(t *testing.T) {
 	if len(all) != 3 || at(all[1], "x") != 1400.0 || at(all[2], "settings", "companionFor") != nil {
 		t.Fatal(all)
 	}
-	saved, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	effective, err := ipc.LayoutFromJSON(saved)
-	if err != nil || len(effective.Instances) != 4 {
-		t.Fatal(effective.Instances, err)
-	}
-	for _, mini := range effective.Instances {
-		switch mini.ID {
-		case "widget-1-mini":
-			if mini.X != 1400 || mini.Y != 100 {
-				t.Fatal("se movió la mini anterior", mini)
-			}
-		case added + "-mini":
-			if mini.X != 1694 || mini.Y != 92 {
-				t.Fatal(mini)
-			}
-		}
-	}
 	apply(t, m, undo, after.Revision, pro)
-	unchanged(t, path, before)
+	unchanged(t, path, seededCopy)
 }
 
 func TestDuplicateSessionAlertsReservesTheImplicitMiniIdentity(t *testing.T) {

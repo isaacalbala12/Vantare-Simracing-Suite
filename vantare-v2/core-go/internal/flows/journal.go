@@ -104,8 +104,6 @@ type Consumer struct {
 
 func NewConsumer(cursor Cursor) *Consumer { return &Consumer{cursor: cursor} }
 
-func (c *Consumer) Cursor() Cursor { return c.cursor }
-
 // Poll puede leer disco con la grabación activa; ejecutar fuera de adquisición.
 func (c *Consumer) Poll(j *Journal) (Delivery, error) {
 	if c.pending.Tag == DeliveryNone {
@@ -116,13 +114,6 @@ func (c *Consumer) Poll(j *Journal) (Delivery, error) {
 		c.pending = d
 	}
 	return c.pending, nil
-}
-
-// Ack reconoce solo la entrega pendiente; sin entrega no avanza.
-func (c *Consumer) Ack() {
-	if c.pending.Tag != DeliveryNone {
-		c.cursor, c.pending = c.pending.Cursor(), Delivery{}
-	}
 }
 
 // Journal: un escritor y memoria acotada. Observe solo encola; Persist se llama

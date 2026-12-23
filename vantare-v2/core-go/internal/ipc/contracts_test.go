@@ -18,7 +18,7 @@ func TestEmptyListsAreNeverNull(t *testing.T) {
 	for _, value := range []any{
 		ReportDraft{}, ReportPreview{}, RoadmapDocument{}, Participation{}, TriageSelection{},
 		TriagePacket{Context: json.RawMessage("null")}, DeliveryStatus{}, VoiceStatus{}, SessionAlertsFeed{},
-		LauncherStatus{}, Decision{}, ExecutionStatus{}, RunResults{}, Layout{},
+		LauncherStatus{}, Decision{}, ExecutionStatus{}, RunResults{},
 		ServicesReply{Result: ServicesReplyDraft, Draft: &ReportDraft{}},
 	} {
 		data, err := jsonx.Marshal(value)

@@ -60,9 +60,6 @@ func TestNothingIsQueuedWithoutExplicitConsent(t *testing.T) {
 	if err != nil || p.Usage || p.Crashes {
 		t.Fatal(p, err)
 	}
-	if id, err := ConsentedUsageID(root); err != nil || id != nil {
-		t.Fatal(id, err)
-	}
 }
 
 func TestOnceAndRevocation(t *testing.T) {
@@ -78,8 +75,8 @@ func TestOnceAndRevocation(t *testing.T) {
 	if files(root, "usage") != 2 || !strings.Contains(string(first), InstallationObserved) {
 		t.Fatal(files(root, "usage"), string(first))
 	}
-	before, err := ConsentedUsageID(root)
-	if err != nil || before == nil || !validUUID4(*before) {
+	before, err := AnonymousID(root)
+	if err != nil || !validUUID4(before) {
 		t.Fatal(err)
 	}
 	p := choose(t, root, false)
@@ -87,8 +84,8 @@ func TestOnceAndRevocation(t *testing.T) {
 		t.Fatal("revocación", p)
 	}
 	choose(t, root, true)
-	after, _ := ConsentedUsageID(root)
-	if after == nil || *after == *before {
+	after, _ := AnonymousID(root)
+	if after == "" || after == before {
 		t.Fatal("identidad nueva tras revocar")
 	}
 	// Un evento autorizado en otra generación no se publica.

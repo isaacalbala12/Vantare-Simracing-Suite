@@ -81,11 +81,6 @@ var rustPairs = map[string]reflect.Type{
 	"launcher/results.rs:RetryChecked":                       of[RetryChecked](),
 	"launcher/review.rs:Profile":                             of[reviewProfile](),
 	"launcher/review.rs:Step":                                of[reviewStep](),
-	"layout.rs:CanvasResolution":                             of[CanvasResolution](),
-	"layout.rs:Layout":                                       of[Layout](),
-	"layout.rs:Stored":                                       of[LayoutPreferences](),
-	"layout.rs:Instance":                                     of[Instance](),
-	"layout.rs:StrictLayout":                                 of[Layout](),
 	"services_protocol/pilot_document.rs:PilotPhoto":         of[PilotPhoto](),
 	"services_protocol/pilot_document.rs:PilotState":         of[PilotState](),
 	"services_protocol/report_document.rs:ReportV2":          of[ReportV2](),
@@ -119,27 +114,27 @@ var rustPairs = map[string]reflect.Type{
 
 // Las formas que no son un objeto corriente necesitan un ejemplo válido.
 var strictSamples = map[reflect.Type]string{
-	of[AccessState]():       `{"kind":"clock_behind","until_ms":1}`,
-	of[ControlCommand]():    `{"command":"Install","credential":"c"}`,
-	of[OrderReceipt]():      `{"kind":"accepted","run":"1"}`,
-	of[LaunchReceipt]():     `{"kind":"accepted","run":"1"}`,
-	of[ChainOutcome]():      `{"kind":"failed","reason":"internal"}`,
-	of[EventKind]():         `{"kind":"started","run":"1"}`,
-	of[Ownership]():         `{"kind":"known","revision":"` + strings.Repeat("a", 64) + `","profiles":[]}`,
-	of[RemovalReceipt]():    `{"kind":"rejected","reason":"busy"}`,
-	of[RemovalOutcome]():    `{"kind":"failed","reason":"busy"}`,
-	of[LayoutPreferences](): `{"units":"metric","language":"es"}`,
-	of[EmailAction]():       `{"action":"Verify","code":"1"}`,
-	of[ServicesCommand]():   `{"command":"TriageSend","preview_id":"p"}`,
-	of[LicenseNotice]():     `{"kind":"DeviceLimit","message":"m"}`,
-	of[ServicesReply]():     `{"result":"Error","message":"m"}`,
+	of[AccessState]():     `{"kind":"clock_behind","until_ms":1}`,
+	of[ControlCommand]():  `{"command":"Install","credential":"c"}`,
+	of[OrderReceipt]():    `{"kind":"accepted","run":"1"}`,
+	of[LaunchReceipt]():   `{"kind":"accepted","run":"1"}`,
+	of[ChainOutcome]():    `{"kind":"failed","reason":"internal"}`,
+	of[EventKind]():       `{"kind":"started","run":"1"}`,
+	of[Ownership]():       `{"kind":"known","revision":"` + strings.Repeat("a", 64) + `","profiles":[]}`,
+	of[RemovalReceipt]():  `{"kind":"rejected","reason":"busy"}`,
+	of[RemovalOutcome]():  `{"kind":"failed","reason":"busy"}`,
+	of[EmailAction]():     `{"action":"Verify","code":"1"}`,
+	of[ServicesCommand](): `{"command":"TriageSend","preview_id":"p"}`,
+	of[LicenseNotice]():   `{"kind":"DeviceLimit","message":"m"}`,
+	of[ServicesReply]():   `{"result":"Error","message":"m"}`,
 }
 
 // Se lee dentro de un contenedor tolerante: la severidad es del tipo, como en
 // serde, y no de quien lo contiene.
 func TestEveryRustStrictTypeRejectsUnknownFields(t *testing.T) {
 	for _, name := range rustStrictTypes(t) {
-		if name == "qa.rs:Tick" { // código solo de QA, sin versión Go
+		// qa.rs es solo de QA; layout.json lo lee el Taller con su propio lector.
+		if name == "qa.rs:Tick" || strings.HasPrefix(name, "layout.rs:") {
 			continue
 		}
 		target, ok := rustPairs[name]

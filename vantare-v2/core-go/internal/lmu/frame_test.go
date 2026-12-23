@@ -201,9 +201,11 @@ func TestNonUTF8DriverIsKeptButCarNameRejects(t *testing.T) {
 }
 
 func TestDisplayTextIsSanitized(t *testing.T) {
-	for _, raw := range []string{"  a\tb  ", "a\u202ebc", "No\u200bmbre", "\ufeffNombre", "x\u0085y\u2028z", "a\u061cb\u2066c\u2064"} {
-		got, ok := readText(append([]byte(raw), 0), "", true)
-		if !ok || got != domain.SanitizeDisplay(raw) {
+	for raw, want := range map[string]string{
+		"  a\tb  ": "a b", "a\u202ebc": "abc", "No\u200bmbre": "Nombre", "\ufeffNombre": "Nombre",
+		"x\u0085y\u2028z": "x y z", "a\u061cb\u2066c\u2064": "abc",
+	} {
+		if got, ok := readText(append([]byte(raw), 0), "", true); !ok || got != want {
 			t.Errorf("%q: %q", raw, got)
 		}
 	}

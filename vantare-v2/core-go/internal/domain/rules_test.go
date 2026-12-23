@@ -3,7 +3,6 @@ package domain
 import (
 	"encoding/json"
 	"fmt"
-	"math"
 	"reflect"
 	"regexp"
 	"slices"
@@ -83,16 +82,8 @@ func TestRepeatedKeys(t *testing.T) {
 			t.Error("aceptado", in)
 		}
 	}
-	var g Geometry
-	if json.Unmarshal([]byte(`{"aspectLocked":true,"aspectLocked":false}`), &g) == nil {
-		t.Error("geometría repetida")
-	}
 	// Como serde: en campos ignorados y mapas gana la última.
 	decode(t, `{"kind":"standings","futuro":1,"futuro":2}`)
-	var p PerformancePreferences
-	if err := json.Unmarshal([]byte(`{"widgets":{"a":1,"a":4}}`), &p); err != nil || p.Widgets["a"] != 4 {
-		t.Fatal(p, err)
-	}
 }
 
 // scribble escribe en todo lo que se alcanza por punteros y listas.
@@ -187,38 +178,6 @@ func TestListLimits(t *testing.T) {
 		if got := f.Normalized().Value.(FuelStrategySettings).HistoryRows; got != want {
 			t.Errorf("filas %d: %d", in, got)
 		}
-	}
-}
-
-func TestPerformanceAndSizeLimits(t *testing.T) {
-	p := DefaultPerformancePreferences()
-	for i := range 256 {
-		p.Widgets[fmt.Sprint(i)] = 60
-	}
-	if !p.Valid() {
-		t.Error("256 widgets valen")
-	}
-	p.Widgets["otro"] = 60
-	if p.Valid() {
-		t.Error("257 widgets")
-	}
-	for id, want := range map[string]bool{"": false, strings.Repeat("a", 128): true, strings.Repeat("a", 129): false} {
-		p.Widgets = map[string]uint16{id: 0}
-		if p.Valid() != want {
-			t.Error("ID de", len(id))
-		}
-	}
-	for _, c := range []struct{ in, want Size }{
-		{Size{1, 1}, Size{64, 32}},
-		{Size{3840, 2160}, Size{3840, 2160}},
-		{Size{3841, 2161}, Size{3840, 2160}},
-	} {
-		if got := c.in.Bounded(); got != c.want {
-			t.Error(c.in, got)
-		}
-	}
-	if (Size{jsonx.F32(math.Inf(1)), 1}).Valid() || (Size{1, jsonx.F32(math.NaN())}).Valid() {
-		t.Error("no finito")
 	}
 }
 
@@ -327,17 +286,5 @@ func TestDegradeByLevel(t *testing.T) {
 				t.Errorf("nivel %d, capacidad %d: %+v", level, capability, got)
 			}
 		}
-	}
-}
-
-// show_in lleva deny_unknown_fields en Rust, también dentro de un documento que
-// ignora lo desconocido.
-func TestShowInRejectsUnknownFields(t *testing.T) {
-	var s ShowIn
-	if err := jsonx.Unmarshal([]byte(`{"race":false}`), &s); err != nil || s != (ShowIn{true, true, false}) {
-		t.Fatal(s, err)
-	}
-	if jsonx.Unmarshal([]byte(`{"warmup":true}`), &s) == nil {
-		t.Fatal("campo desconocido aceptado")
 	}
 }

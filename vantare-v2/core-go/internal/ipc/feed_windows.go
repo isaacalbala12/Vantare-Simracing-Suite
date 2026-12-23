@@ -119,10 +119,13 @@ func readResponse(r io.Reader) (Policy, error) {
 }
 
 // ReadAccountSession es una sola lectura autenticada del ámbito de cuenta, con
-// plazo total y sin reintentos.
+// plazo total. Solo espera a que se libere la tubería: la orden no se repite.
 func ReadAccountSession(link AuthorityLink, stop *pipe.Event, timeout time.Duration) (*AccountObservation, error) {
 	deadline := time.Now().Add(timeout)
 	client, err := pipe.Connect(link.Pipe, stop, timeout)
+	for errors.Is(err, windows.ERROR_PIPE_BUSY) && time.Now().Before(deadline) && !stop.Wait(10*time.Millisecond) {
+		client, err = pipe.Connect(link.Pipe, stop, timeout)
+	}
 	if err != nil {
 		return nil, err
 	}

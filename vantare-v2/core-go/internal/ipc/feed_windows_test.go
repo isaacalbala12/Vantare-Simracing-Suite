@@ -451,6 +451,51 @@ func TestAccountReadHasATotalDeadlineAndChecksThePeer(t *testing.T) {
 	}
 }
 
+// Que otro lector ocupe la tubería un instante no puede hacer olvidar la cuenta.
+func TestAccountReadWaitsWhileThePipeIsBusy(t *testing.T) {
+	name := pipeName("account-busy")
+	stop, err := pipe.NewEvent()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stop.Close()
+	listener, err := pipe.NewListener(PipeName(name), stop, testWait)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server, err := listener.Instance()
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := pipe.Connect(PipeName(name), stop, testWait)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	defer server.Close()
+	served := make(chan struct{})
+	defer func() { <-served }()
+	time.AfterFunc(150*time.Millisecond, func() {
+		defer close(served)
+		next, err := listener.Instance()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer next.Close()
+		_ = next.Accept() // el cliente puede haber entrado ya
+		if _, err := ReadRequest(next); err != nil {
+			t.Error(err)
+		} else if err := writeFramed(next, []byte("{}")); err == nil {
+			_, _ = io.Copy(io.Discard, next)
+		}
+	})
+	_, err = ReadAccountSession(AuthorityLink{Pipe: PipeName(name), Image: ownImage(t)}, stop, 5*time.Second)
+	if !errors.Is(err, ErrInvalidData) {
+		t.Fatal("no llegó a la autoridad:", err)
+	}
+}
+
 func TestFeedLeavesNothingBehind(t *testing.T) {
 	name := pipeName("feed-leak")
 	authority(t, name, func(ControlRequest) string { return responseBody(t, active(1, 1, wallOrNever()), nil) })

@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -56,12 +57,51 @@ type storagePipe struct {
 	readyLimit time.Duration
 }
 
+// silenceSlice es el tramo con el que se cuenta el silencio.
+const silenceSlice = time.Second
+
+// silence cuenta el silencio de storage a tramos: un salto del reloj (PC
+// suspendido o parado) vale por un solo tramo y no vence el plazo de golpe.
+type silence struct {
+	limit, waited time.Duration
+	last          time.Time
+}
+
+// advance devuelve lo que falta hasta el siguiente vistazo; cero si venció.
+func (s *silence) advance(now time.Time) time.Duration {
+	s.waited += min(now.Sub(s.last), silenceSlice)
+	s.last = now
+	return max(0, min(silenceSlice, s.limit-s.waited))
+}
+
 // await pone plazo a una operación; se llama a lo devuelto al terminarla.
-func (p *storagePipe) await(limit time.Duration) (done func() bool) {
+func (p *storagePipe) await(limit time.Duration) (done func()) {
 	if p.kill == nil {
-		return func() bool { return false }
+		return func() {}
 	}
-	return time.AfterFunc(limit, p.kill).Stop
+	var mu sync.Mutex
+	var timer *time.Timer
+	quiet, kill, over := silence{limit: limit, last: time.Now()}, p.kill, false
+	mu.Lock()
+	defer mu.Unlock()
+	timer = time.AfterFunc(min(silenceSlice, limit), func() {
+		mu.Lock()
+		defer mu.Unlock()
+		if over {
+			return
+		}
+		if next := quiet.advance(time.Now()); next > 0 {
+			timer.Reset(next)
+		} else {
+			kill()
+		}
+	})
+	return func() {
+		mu.Lock()
+		defer mu.Unlock()
+		over = true
+		timer.Stop()
+	}
 }
 
 func (p *storagePipe) write(command []byte) error {

@@ -278,3 +278,20 @@ func TestLossesDuringAHangAreCounted(t *testing.T) {
 		t.Fatal(status)
 	}
 }
+
+// Volver de suspensión no vence el plazo de golpe: el salto cuenta como un tramo.
+func TestAClockJumpCountsAsOneSliceOfSilence(t *testing.T) {
+	start := time.Unix(1_000, 0)
+	quiet := silence{limit: 15 * time.Second, last: start}
+	now := start.Add(time.Hour)
+	if quiet.advance(now) == 0 || quiet.waited != silenceSlice {
+		t.Fatal(quiet.waited)
+	}
+	ticks := 1
+	for ; quiet.advance(now.Add(silenceSlice)) != 0; ticks++ {
+		now = now.Add(silenceSlice)
+	}
+	if ticks != 14 {
+		t.Fatal(ticks)
+	}
+}

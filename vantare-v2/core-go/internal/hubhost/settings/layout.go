@@ -12,7 +12,6 @@ import (
 	"os"
 	"slices"
 	"strconv"
-	"strings"
 	"unicode/utf8"
 	"vantare/core/internal/hubhost/strict"
 
@@ -145,14 +144,14 @@ func (d Document) Performance() (Fields, error) {
 	}
 	for key, value := range fields {
 		var level PerformanceLevel
-		var widgets map[string]uint16
+		var widgets map[string]*uint16
 		switch key {
 		case "level":
 			if !fields.value(key, &level) || !slices.Contains(levels, level) {
 				return nil, errLayout
 			}
 		case "widgets":
-			if !fields.value(key, &widgets) || !validOverrides(widgets) || strings.Contains(string(value), ":null") {
+			if !fields.value(key, &widgets) || !validOverrides(widgets) {
 				return nil, errLayout
 			}
 		default:
@@ -162,12 +161,13 @@ func (d Document) Performance() (Fields, error) {
 	return fields, nil
 }
 
-func validOverrides(widgets map[string]uint16) bool {
+// validOverrides: un puntero nil es un null, que no es una frecuencia.
+func validOverrides(widgets map[string]*uint16) bool {
 	if len(widgets) > maxWidgetOverrides {
 		return false
 	}
 	for id, hz := range widgets {
-		if id == "" || len(id) > 128 || !slices.Contains(overrideHz, hz) {
+		if id == "" || len(id) > 128 || hz == nil || !slices.Contains(overrideHz, *hz) {
 			return false
 		}
 	}

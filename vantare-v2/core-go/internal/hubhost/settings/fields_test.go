@@ -25,3 +25,16 @@ func TestParseFieldsLimits(t *testing.T) {
 		}
 	}
 }
+
+// Se mira la estructura, no el texto: un null con espacios no es una frecuencia y
+// un identificador puede contener ":null".
+func TestWidgetOverridesAreReadAsAStructure(t *testing.T) {
+	for widgets, ok := range map[string]bool{
+		`{"a":null}`: false, `{"a": null}`: false, `{"a":30}`: true, `{"a:null":30}`: true, `{":null":0}`: true,
+	} {
+		_, err := ParseDocument([]byte(`{"version":2,"instances":[],"performance":{"widgets":` + widgets + `}}`))
+		if (err == nil) != ok {
+			t.Error(widgets, err)
+		}
+	}
+}

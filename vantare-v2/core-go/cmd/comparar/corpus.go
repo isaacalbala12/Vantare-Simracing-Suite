@@ -32,6 +32,7 @@ func replayPhotos(path string, build []string, now time.Duration, c *core.Core, 
 		return err
 	}
 	defer replay.Close()
+	var latest core.Photo
 	for {
 		observation, ok, err := replay.Poll(now)
 		if err != nil || !ok {
@@ -40,7 +41,8 @@ func replayPhotos(path string, build []string, now time.Duration, c *core.Core, 
 		if err := c.Step(once{&observation}, observation.Origin.ReceivedAt); err != nil {
 			return err
 		}
-		if err := photo(c.Snapshot()); err != nil {
+		c.Latest(&latest)
+		if err := photo(&latest.Snapshot); err != nil {
 			return err
 		}
 	}
@@ -69,7 +71,9 @@ func corpus(name, testdata string) (io.Reader, error) {
 				return nil, err
 			}
 			c.Tick(500 * time.Millisecond)
-			if err := emit(c.Snapshot()); err != nil {
+			var stale core.Photo
+			c.Latest(&stale)
+			if err := emit(&stale.Snapshot); err != nil {
 				return nil, err
 			}
 		}

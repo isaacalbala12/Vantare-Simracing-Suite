@@ -102,7 +102,7 @@ func lap(c *Core, t *testing.T, o *domain.Observation, n uint32, level float64) 
 	t.Helper()
 	o.State.Cars[1].Laps, o.State.Player.Fuel.LevelL = rel(n), rel(level)
 	observe(t, c, o)
-	return c.Snapshot().State.Player.Fuel.PerLapL
+	return c.snapshot().State.Player.Fuel.PerLapL
 }
 
 func TestTrackersResetOnScopeChangeOnly(t *testing.T) {
@@ -141,18 +141,18 @@ func TestRevisionIsOneCounterAndSessionCarriesNothing(t *testing.T) {
 	o.State.Session.ID = 1
 	o.State.Cars[0].LastLapS = rel(90.0)
 	observe(t, c, o)
-	eq(t, [2]uint64{c.Snapshot().Epoch, c.Snapshot().Sequence}, [2]uint64{7, 1}, "primera")
-	eq(t, c.Snapshot().Origin, o.Origin, "origen")
+	eq(t, [2]uint64{c.snapshot().Epoch, c.snapshot().Sequence}, [2]uint64{7, 1}, "primera")
+	eq(t, c.snapshot().Origin, o.Origin, "origen")
 	c.Tick(ms(500))
-	eq(t, c.Snapshot().Sequence, 2, "la bajada comparte contador")
+	eq(t, c.snapshot().Sequence, 2, "la bajada comparte contador")
 	o = observation(ms(600), ms(600), 0.5)
 	o.State.Session.ID = 2
 	observe(t, c, o)
-	eq(t, c.Snapshot().Sequence, 3, "misma época")
-	eq(t, c.Snapshot().State.Cars[0].LastLapS, f64{}, "nada heredado")
+	eq(t, c.snapshot().Sequence, 3, "misma época")
+	eq(t, c.snapshot().State.Cars[0].LastLapS, f64{}, "nada heredado")
 	for _, declared := range []domain.SourceState{domain.SourceStateWaiting, domain.SourceStateStale, domain.SourceStateLive} {
 		o.State.SourceState = declared
 		observe(t, c, o)
-		eq(t, c.Snapshot().State.SourceState, declared, "estado declarado")
+		eq(t, c.snapshot().State.SourceState, declared, "estado declarado")
 	}
 }

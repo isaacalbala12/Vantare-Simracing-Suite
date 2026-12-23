@@ -38,7 +38,7 @@ func see(t *testing.T, c *core.Core, o domain.Observation, at time.Duration) {
 
 func situationIs(t *testing.T, c *core.Core, want domain.DrivingSituation, label string) {
 	t.Helper()
-	if got := c.Snapshot().State.DrivingSituation; got != want {
+	if got := latest(c).State.DrivingSituation; got != want {
 		t.Fatalf("%s: situación %d, se esperaba %d", label, got, want)
 	}
 }
@@ -93,13 +93,13 @@ func TestPauseRetainsValuesAndRestoresOnResume(t *testing.T) {
 	c := core.New(1562)
 	live := capture(t, "lmu-1.4-outlap-fixture.bin")
 	see(t, c, live, live.Origin.ReceivedAt)
-	retained := *c.Snapshot().State.Player
+	retained := *latest(c).State.Player
 	pause := live
 	pause.State.SourceState = domain.SourceStatePaused
 	see(t, c, pause, tick)
 	see(t, c, pause, 251*tick)
 	situationIs(t, c, paused, "pausa")
-	if !reflect.DeepEqual(*c.Snapshot().State.Player, retained) {
+	if !reflect.DeepEqual(*latest(c).State.Player, retained) {
 		t.Fatal("la pausa cambia al jugador")
 	}
 	live.Origin.SourceTime, live.Origin.HasSourceTime = 10*time.Second, true
@@ -112,15 +112,15 @@ func TestAFrozenPauseSettlesOnTheCoreClock(t *testing.T) {
 	o := capture(t, "lmu-1.4-outlap-fixture.bin")
 	o.State.SourceState = domain.SourceStatePaused
 	see(t, c, o, 0)
-	sequence, origin := c.Snapshot().Sequence, c.Snapshot().Origin
+	sequence, origin := latest(c).Sequence, latest(c).Origin
 	c.Tick(249 * tick)
-	if c.Snapshot().Sequence != sequence {
+	if latest(c).Sequence != sequence {
 		t.Fatal("publica antes de tiempo")
 	}
 	c.Tick(250 * tick)
 	situationIs(t, c, paused, "asentada")
 	c.Tick(499 * tick)
-	if c.Snapshot().Sequence != sequence+1 || c.Snapshot().Origin != origin {
+	if latest(c).Sequence != sequence+1 || latest(c).Origin != origin {
 		t.Fatal("asentar no es otra adquisición")
 	}
 	c.Tick(500 * tick)

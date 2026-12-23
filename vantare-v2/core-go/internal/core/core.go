@@ -71,9 +71,10 @@ func New(epoch uint64) *Core {
 	return c
 }
 
-// Snapshot es la última foto publicada, para el propio escritor: no se
-// modifica y solo vale hasta la siguiente llamada que publique.
-func (c *Core) Snapshot() *domain.Snapshot { return &c.current.Snapshot }
+// Latest copia en dst la última foto publicada, para el propio escritor. No se
+// entrega un puntero a la del núcleo porque la reutiliza: quien lo guardaba lo
+// leía mientras se escribía otra foto encima.
+func (c *Core) Latest(dst *Photo) { dst.CopyFrom(&c.current.Snapshot) }
 
 // FreshnessReason explica el estado de frescura vigente.
 func (c *Core) FreshnessReason() string { return c.reason.Text() }
@@ -293,14 +294,19 @@ func (r *Reader) Latest(dst *Photo) {
 }
 
 // Wake avisa de que hay algo publicado desde la última recepción: varias
-// publicaciones seguidas valen un aviso. Se cierra cuando el núcleo se cierra.
+// publicaciones seguidas valen un aviso. Se cierra al cerrar el lector o el
+// núcleo.
 func (r *Reader) Wake() <-chan struct{} { return r.wake }
 
-// Close da de baja el lector.
+// Close da de baja el lector y cierra Wake para soltar a quien espere. Se puede
+// repetir, también después de cerrar el núcleo.
 func (r *Reader) Close() {
 	r.core.mu.Lock()
 	defer r.core.mu.Unlock()
-	r.core.readers = slices.DeleteFunc(r.core.readers, func(other *Reader) bool { return other == r })
+	if i := slices.Index(r.core.readers, r); i >= 0 {
+		r.core.readers = slices.Delete(r.core.readers, i, i+1)
+		close(r.wake)
+	}
 }
 
 // Close avisa a los lectores de que no habrá más fotos.

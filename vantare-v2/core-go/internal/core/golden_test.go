@@ -228,7 +228,7 @@ func each(t testing.TB, c *core.Core, source domain.Adapter, now time.Duration, 
 			t.Fatal(err)
 		}
 		count++
-		photo(&observation, c.Snapshot())
+		photo(&observation, latest(c))
 	}
 }
 
@@ -266,7 +266,7 @@ func TestLMUFixturesMatchFrozenDTOs(t *testing.T) {
 			equal(t, got[len(got)-1], fixture(t, "lmu-menu.snapshot.json"), "escena de menú")
 		}
 		c.Tick(500 * time.Millisecond)
-		got = append(got, oracle(t, c.Snapshot()))
+		got = append(got, oracle(t, latest(c)))
 		if f[0] == "lmu-fixture.bin" {
 			equal(t, got[len(got)-1], fixture(t, "lmu-stale.snapshot.json"), "escena stale")
 		}
@@ -346,7 +346,7 @@ func TestInputSequenceMatchesLMU47WithObservedClock(t *testing.T) {
 			if err := c.Step(&once{&observation}, now); err != nil {
 				t.Fatal(err)
 			}
-			rows = append(rows, oracle(t, c.Snapshot()))
+			rows = append(rows, oracle(t, latest(c)))
 		}
 	}
 	got := "[\n" + string(bytes.Join(rows, []byte(",\n"))) + "\n]\n"
@@ -406,4 +406,11 @@ func (v *invariants) photo(t testing.TB, s *domain.Snapshot) {
 		}
 		classes[c.Class.ID] = position
 	}
+}
+
+// latest es la copia propia de la última foto publicada.
+func latest(c *core.Core) *domain.Snapshot {
+	photo := &core.Photo{}
+	c.Latest(photo)
+	return &photo.Snapshot
 }

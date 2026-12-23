@@ -182,7 +182,7 @@ func BenchmarkPhoto47(b *testing.B) {
 	b.Run("codificacion", func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
-			if _, err := ipc.SnapshotToJSON(c.Snapshot()); err != nil {
+			if _, err := ipc.SnapshotToJSON(latest(c)); err != nil {
 				b.Fatal(err)
 			}
 		}

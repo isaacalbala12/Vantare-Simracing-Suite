@@ -93,6 +93,9 @@ func lapPhoto(at time.Duration, lap uint32, level, distance, elapsed float64) *d
 	return o
 }
 
+// snapshot es la publicada sin copiar, solo para las pruebas internas.
+func (c *Core) snapshot() *domain.Snapshot { return &c.current.Snapshot }
+
 func observe(t *testing.T, c *Core, o *domain.Observation) {
 	t.Helper()
 	if err := c.Observe(o); err != nil {

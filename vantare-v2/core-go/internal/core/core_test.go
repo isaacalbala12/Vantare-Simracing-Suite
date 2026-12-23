@@ -13,7 +13,7 @@ func TestFuelAndDeltaAreBuiltAcrossPhotos(t *testing.T) {
 	observe(t, c, lapPhoto(0, 0, 100, 50, 0.25))
 	observe(t, c, lapPhoto(0, 1, 100, 0, 0))
 	observe(t, c, lapPhoto(ms(100), 2, 96, 10, 0.1))
-	fuel := c.Snapshot().State.Player.Fuel
+	fuel := c.snapshot().State.Player.Fuel
 	eq(t, fuel.PerLapL, est(4.0), "consumo")
 	eq(t, fuel.LapsLeft, est(24.0), "vueltas")
 
@@ -26,21 +26,21 @@ func TestFuelAndDeltaAreBuiltAcrossPhotos(t *testing.T) {
 	}{{0, 1, 0, 0}, {100, 1, 100, 0.5}, {200, 2, 0, 0}, {300, 2, 50, 0.15}} {
 		observe(t, c, lapPhoto(ms(p.at), p.lap, 100, p.distance, p.elapsed))
 	}
-	near(t, c.Snapshot().State.Player.DeltaBestS, -0.1, "delta")
+	near(t, c.snapshot().State.Player.DeltaBestS, -0.1, "delta")
 }
 
 func TestPauseRestoresTheLastLivePhotoButNotAnotherSession(t *testing.T) {
 	c := New(1)
 	observe(t, c, observation(0, 0, 0.5))
 	var live Photo
-	live.CopyFrom(c.Snapshot())
+	live.CopyFrom(c.snapshot())
 	c.Tick(ms(500))
-	eq(t, c.Snapshot().State.SourceState, domain.SourceStateStale, "silencio")
+	eq(t, c.snapshot().State.SourceState, domain.SourceStateStale, "silencio")
 	paused := observation(ms(600), 0, 0.9)
 	paused.State.SourceState = domain.SourceStatePaused
 	observe(t, c, paused)
 	var retained Photo
-	retained.CopyFrom(c.Snapshot())
+	retained.CopyFrom(c.snapshot())
 	eq(t, retained.State.DrivingSituation, domain.DrivingSituationUnknown, "pausa en confirmación")
 	retained.State.SourceState = domain.SourceStateLive
 	retained.State.DrivingSituation = live.State.DrivingSituation
@@ -49,10 +49,10 @@ func TestPauseRestoresTheLastLivePhotoButNotAnotherSession(t *testing.T) {
 	}
 	paused.Origin.ReceivedAt, paused.State.Session.ID = ms(700), 2
 	observe(t, c, paused)
-	eq(t, c.Snapshot().State.Session.ID, 2, "sesión")
-	eq(t, c.Snapshot().State.Player.Telemetry.Throttle, rel(0.9), "no hereda")
+	eq(t, c.snapshot().State.Session.ID, 2, "sesión")
+	eq(t, c.snapshot().State.Player.Telemetry.Throttle, rel(0.9), "no hereda")
 	c.Tick(ms(1200))
-	eq(t, c.Snapshot().State.SourceState, domain.SourceStateStale, "silencio en pausa")
+	eq(t, c.snapshot().State.SourceState, domain.SourceStateStale, "silencio en pausa")
 }
 
 func TestPauseRetentionScope(t *testing.T) {
@@ -82,7 +82,7 @@ func TestPauseRetentionScope(t *testing.T) {
 		if tc.retained {
 			want = 0.5
 		}
-		eq(t, c.Snapshot().State.Player.Telemetry.Throttle, rel(want), tc.name)
+		eq(t, c.snapshot().State.Player.Telemetry.Throttle, rel(want), tc.name)
 
 		// La confirmación de situación usa el mismo ámbito.
 		c = New(1)
@@ -98,7 +98,7 @@ func TestPauseRetentionScope(t *testing.T) {
 		if tc.retained {
 			situation = domain.DrivingSituationGarage
 		}
-		eq(t, c.Snapshot().State.DrivingSituation, situation, tc.name+" situación")
+		eq(t, c.snapshot().State.DrivingSituation, situation, tc.name+" situación")
 	}
 }
 
@@ -113,21 +113,21 @@ func TestFrozenPlayerClockKeepsTheLastValidPlayerUntilPauseSilence(t *testing.T)
 		frozen.State.Capabilities.DriverInputs = domain.CapabilityWithData
 		frozen.State.Player.Telemetry.Throttle = old(0.9)
 		observe(t, c, frozen)
-		eq(t, c.Snapshot().State.Player.Telemetry.Throttle, old(0.9), "scoring vivo")
+		eq(t, c.snapshot().State.Player.Telemetry.Throttle, old(0.9), "scoring vivo")
 		pause := observation(ms(200), 0, 0.5)
 		pause.Origin.Source.Simulator = simulator
 		pause.State.SourceState = domain.SourceStatePaused
 		observe(t, c, pause)
-		eq(t, c.Snapshot().State.Player.Telemetry.Throttle, rel(0.5), "jugador retenido")
+		eq(t, c.snapshot().State.Player.Telemetry.Throttle, rel(0.5), "jugador retenido")
 		c.Tick(ms(449))
-		eq(t, c.Snapshot().State.DrivingSituation == domain.DrivingSituationPaused, false, "449")
+		eq(t, c.snapshot().State.DrivingSituation == domain.DrivingSituationPaused, false, "449")
 		c.Tick(ms(450))
-		eq(t, c.Snapshot().State.DrivingSituation, domain.DrivingSituationPaused, "450")
+		eq(t, c.snapshot().State.DrivingSituation, domain.DrivingSituationPaused, "450")
 		c.Tick(ms(699))
-		eq(t, c.Snapshot().State.SourceState, domain.SourceStatePaused, "699")
+		eq(t, c.snapshot().State.SourceState, domain.SourceStatePaused, "699")
 		c.Tick(ms(700))
-		eq(t, c.Snapshot().State.SourceState, domain.SourceStateStale, "700")
-		eq(t, c.Snapshot().State.Player.Telemetry.Throttle, old(0.5), "700")
+		eq(t, c.snapshot().State.SourceState, domain.SourceStateStale, "700")
+		eq(t, c.snapshot().State.Player.Telemetry.Throttle, old(0.5), "700")
 	}
 }
 
@@ -144,16 +144,16 @@ func TestSilenceAndFrozenClockGoStaleAndRecover(t *testing.T) {
 	}
 	adapter.push(*observation(0, 0, 0.5))
 	step(0)
-	eq(t, c.Snapshot().Sequence, 1, "primera")
+	eq(t, c.snapshot().Sequence, 1, "primera")
 	step(499)
 	deadline, _ := c.FreshnessDeadline()
 	eq(t, deadline, ms(500), "plazo")
-	eq(t, c.Snapshot().Sequence, 1, "fresco")
+	eq(t, c.snapshot().Sequence, 1, "fresco")
 	step(500)
 	_, ok = c.FreshnessDeadline()
 	eq(t, ok, false, "ya obsoleto")
 	step(900)
-	stale := c.Snapshot()
+	stale := c.snapshot()
 	eq(t, stale.Sequence, 2, "una sola vez")
 	eq(t, stale.State.Cars[0].Position, old(uint32(1)), "obsoleto")
 	eq(t, stale.State.Capabilities.Gaps, domain.CapabilityWithData, "capacidad")
@@ -161,11 +161,11 @@ func TestSilenceAndFrozenClockGoStaleAndRecover(t *testing.T) {
 
 	adapter.push(*observation(ms(1000), 0, 0.5)) // el reloj de la fuente no avanza
 	step(1000)
-	eq(t, c.Snapshot().Sequence, 3, "congelada")
-	eq(t, c.Snapshot().State.Cars[0].Position, old(uint32(1)), "congelada")
+	eq(t, c.snapshot().Sequence, 3, "congelada")
+	eq(t, c.snapshot().State.Cars[0].Position, old(uint32(1)), "congelada")
 	adapter.push(*observation(ms(1100), ms(100), 0.5))
 	step(1100)
-	back := c.Snapshot()
+	back := c.snapshot()
 	eq(t, [2]uint64{back.Epoch, back.Sequence}, [2]uint64{1, 4}, "vuelve")
 	eq(t, back.State.Cars[0].Position, rel(uint32(1)), "vuelve")
 }
@@ -180,7 +180,7 @@ func TestDisconnectDegradesAtOnceAndRejectionsPublishNothing(t *testing.T) {
 	if err := c.Step(adapter, ms(10)); !errors.Is(err, domain.ErrDisconnected) {
 		t.Fatal(err)
 	}
-	eq(t, c.Snapshot().Sequence, 0, "sin datos no hay nada que degradar")
+	eq(t, c.snapshot().Sequence, 0, "sin datos no hay nada que degradar")
 	adapter.push(*observation(ms(20), ms(20), 0.5))
 	if err := c.Step(adapter, ms(20)); err != nil {
 		t.Fatal(err)
@@ -190,20 +190,20 @@ func TestDisconnectDegradesAtOnceAndRejectionsPublishNothing(t *testing.T) {
 	if err := c.Step(adapter, ms(30)); !errors.As(err, &rejected) {
 		t.Fatal(err)
 	}
-	eq(t, c.Snapshot().Sequence, 1, "rechazo del adaptador")
+	eq(t, c.snapshot().Sequence, 1, "rechazo del adaptador")
 	duplicated := observation(ms(40), ms(40), 0.5)
 	duplicated.State.Cars = append(duplicated.State.Cars, car(1, 4))
 	adapter.push(*duplicated)
 	err := c.Step(adapter, ms(40))
 	eq(t, err, error(Reject{DuplicateCar: 1}), "rechazo del núcleo")
 	eq(t, err.Error(), "coche duplicado: 1", "texto")
-	eq(t, c.Snapshot().Sequence, 1, "sin cambios")
+	eq(t, c.snapshot().Sequence, 1, "sin cambios")
 	adapter.fail(domain.ErrDisconnected)
 	if c.Step(adapter, ms(50)) == nil {
 		t.Fatal("se esperaba error")
 	}
-	eq(t, c.Snapshot().Sequence, 2, "degrada al instante")
-	eq(t, c.Snapshot().State.Cars[0].Position, old(uint32(1)), "degrada")
+	eq(t, c.snapshot().Sequence, 2, "degrada al instante")
+	eq(t, c.snapshot().State.Cars[0].Position, old(uint32(1)), "degrada")
 }
 
 // flows registra lo que el núcleo entrega a journal y series.
@@ -228,21 +228,21 @@ func TestDemandAndVisibilityRevisionsFeedNoFlows(t *testing.T) {
 	if err := c.Step(&script{}, 0); err != nil {
 		t.Fatal(err)
 	}
-	eq(t, c.Snapshot().Sequence, 0, "sin adquisición no hay nada que refrescar")
+	eq(t, c.snapshot().Sequence, 0, "sin adquisición no hay nada que refrescar")
 	observe(t, c, lapPhoto(0, 1, 100, 0, 0))
 	c.SetDemandMask(^uint64(0))
 	if err := c.Step(&script{}, ms(10)); err != nil {
 		t.Fatal(err)
 	}
-	eq(t, c.Snapshot().Sequence, 2, "reconexión")
+	eq(t, c.snapshot().Sequence, 2, "reconexión")
 	paused := lapPhoto(ms(100), 1, 100, 0, 0)
 	paused.State.SourceState = domain.SourceStatePaused
 	observe(t, c, paused)
 	deadline, _ := c.FreshnessDeadline()
 	eq(t, deadline, ms(350), "plazo de situación")
 	c.Tick(ms(350))
-	eq(t, c.Snapshot().State.DrivingSituation, domain.DrivingSituationPaused, "asentada")
-	eq(t, c.Snapshot().Origin.ReceivedAt, ms(100), "sin adquisición nueva")
+	eq(t, c.snapshot().State.DrivingSituation, domain.DrivingSituationPaused, "asentada")
+	eq(t, c.snapshot().Origin.ReceivedAt, ms(100), "sin adquisición nueva")
 	deadline, _ = c.FreshnessDeadline()
 	eq(t, deadline, ms(600), "plazo de silencio")
 	if !reflect.DeepEqual(f.events, [][2]uint64{{0, 1}, {2, 3}}) || !reflect.DeepEqual(f.series, []uint64{1}) {

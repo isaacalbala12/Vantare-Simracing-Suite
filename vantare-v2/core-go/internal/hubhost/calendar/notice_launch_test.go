@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"vantare/core/internal/hubhost/localtime"
 	"vantare/core/internal/hubhost/module"
 	"vantare/core/internal/ipc"
 )
@@ -17,7 +18,7 @@ func TestNotices(t *testing.T) {
 	var n scheduler
 	clock := time.Now()
 	tick := func(wall int64, after time.Duration, enabled, track bool) []Notice {
-		return n.tick(s.cached, &s.config.Alerts, wall, clock.Add(after), enabled, track, zoneOf(time.UTC))
+		return n.tick(s.cached, &s.config.Alerts, wall, clock.Add(after), enabled, track, localtime.Of(time.UTC))
 	}
 	before := monday + 49*minute // el aviso de la 01:00 toca a las 00:50
 	if got := tick(before, 0, true, false); len(got) != 0 {

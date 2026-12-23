@@ -17,6 +17,7 @@ import (
 
 	"golang.org/x/sys/windows"
 
+	"vantare/core/internal/hubhost/localtime"
 	"vantare/core/internal/hubhost/module"
 )
 
@@ -58,7 +59,7 @@ func fujiResult() calculationView {
 	}
 }
 
-var zone = time.FixedZone("", 3600)
+var zone = localtime.Of(time.FixedZone("", 3600))
 
 func written(t testing.TB, entries ComputeForm, result calculationView, accepted *origin) (string, string) {
 	t.Helper()
@@ -180,7 +181,7 @@ func TestAcceptedAndStaleReport(t *testing.T) {
 	}
 	// Una zona que cruza la medianoche mueve también el día.
 	entries, result := fujiEntries(), fujiResult()
-	r, _ := reportOf(&source{at(acceptedFresh, nil), "a", "b", &entries, &result}, time.FixedZone("", 6*3600))
+	r, _ := reportOf(&source{at(acceptedFresh, nil), "a", "b", &entries, &result}, localtime.Of(time.FixedZone("", 6*3600)))
 	if r.status != "PLAN ACEPTADO · 20/11/2026 00:42" {
 		t.Error(r.status)
 	}

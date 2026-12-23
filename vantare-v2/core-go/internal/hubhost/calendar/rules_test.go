@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"vantare/core/internal/hubhost/localtime"
 	"vantare/core/internal/ipc"
 )
 
@@ -93,16 +94,16 @@ func TestNoNoticeBeforeItsTimeNorAfterTheClockGoesBack(t *testing.T) {
 	s.cacheCurrent(monday)
 	// El aviso de la 01:00 toca a las 00:50: a las 00:49:30 aún no.
 	early := monday + 49*minute + 30_000
-	if got := due(s.cached, &s.config.Alerts, early, early-1000, false, zoneOf(time.UTC)); len(got) != 0 {
+	if got := due(s.cached, &s.config.Alerts, early, early-1000, false, localtime.Of(time.UTC)); len(got) != 0 {
 		t.Error("antes de hora", got[0].at)
 	}
 	var n scheduler
 	clock := time.Now()
 	from, _ := dateMillis(s.cached.ValidFrom)
 	week := monday + 3600_000
-	n.tick(s.cached, &s.config.Alerts, week, clock, true, false, zoneOf(time.UTC))
+	n.tick(s.cached, &s.config.Alerts, week, clock, true, false, localtime.Of(time.UTC))
 	n.pendingWeek = &Notice{Kind: "week", From: &from, ExpiresAt: week + noticeTTL}
-	if got := n.tick(s.cached, &s.config.Alerts, week-60_000, clock.Add(2*time.Second), true, false, zoneOf(time.UTC)); len(got) != 0 {
+	if got := n.tick(s.cached, &s.config.Alerts, week-60_000, clock.Add(2*time.Second), true, false, localtime.Of(time.UTC)); len(got) != 0 {
 		t.Error("reloj atrasado", got)
 	}
 }
@@ -114,7 +115,7 @@ func TestWeekdayBandsSkipTheWeekend(t *testing.T) {
 	// El 9 de octubre de 2026 es viernes; el 10, sábado.
 	for day, want := range map[int]int{9: bandCause, 10: noCause} {
 		at := time.Date(2026, 10, day, 12, 0, 0, 0, time.UTC).UnixMilli()
-		if got := causeOf(p, hourly, at, alerts, zoneOf(time.UTC)); got != want {
+		if got := causeOf(p, hourly, at, alerts, localtime.Of(time.UTC)); got != want {
 			t.Error(day, got)
 		}
 	}

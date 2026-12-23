@@ -111,7 +111,7 @@ func causeOf(s *Schedule, x *Series, at int64, alerts *Alerts, zone zone) int {
 		return noCause
 	}
 	band := &alerts.Bands[i]
-	local := zone.wall(at)
+	local := zone.Wall(at)
 	mins := local.Hour()*60 + local.Minute()
 	weekend := weekday(local) >= 5
 	if mins < int(band.From) || mins >= int(band.To) || band.Days == "weekdays" && weekend || band.Days == "weekend" && !weekend {

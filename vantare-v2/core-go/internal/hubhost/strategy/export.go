@@ -20,6 +20,7 @@ import (
 
 	"golang.org/x/sys/windows"
 
+	"vantare/core/internal/hubhost/localtime"
 	"vantare/core/internal/hubhost/module"
 	core "vantare/core/internal/strategy"
 )
@@ -131,7 +132,7 @@ func lapTime(seconds float64) string {
 }
 
 // date escribe la fecha de aceptación en la zona de la persona.
-func date(at string, zone *time.Location) (string, bool) {
+func date(at string, zone localtime.Zone) (string, bool) {
 	if len(at) > 19 && at[17:19] == "60" { // segundo intercalar: mismo minuto
 		at = at[:17] + "59" + at[19:]
 	}
@@ -139,7 +140,7 @@ func date(at string, zone *time.Location) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	return moment.In(zone).Format("02/01/2006 15:04"), true
+	return zone.Wall(moment.UnixMilli()).Format("02/01/2006 15:04"), true
 }
 
 func stepWords(steps *serviceSteps) string {
@@ -208,7 +209,7 @@ func unreachableSentence(u *unreachable) string {
 const staleNotice = "AVISO: los datos de la carrera han cambiado desde que se aceptó este plan"
 
 // reportOf es el informe de un plan; false si no hay nada que escribir.
-func reportOf(src *source, zone *time.Location) (*report, bool) {
+func reportOf(src *source, zone localtime.Zone) (*report, bool) {
 	m, t := src.result.Metrics, src.result.Timeline
 	guarantee := guaranteeLines(src.result)
 	if m == nil || t == nil || guarantee == nil {
@@ -720,7 +721,7 @@ func (s *state) report(target *exportTarget) (*report, error) {
 	if src.result == nil || src.entries == nil {
 		return nil, errNothingToExport
 	}
-	out, ok := reportOf(&src, time.Local)
+	out, ok := reportOf(&src, localtime.System)
 	if !ok {
 		return nil, errNothingToExport
 	}

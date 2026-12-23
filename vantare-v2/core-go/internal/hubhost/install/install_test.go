@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -151,5 +152,108 @@ func TestReadyIsPublishedOnceAndMustBeAccepted(t *testing.T) {
 	_ = os.Remove(filepath.Join(root, "boot-pending.json"))
 	if ready.Check(time.Now().Add(2*time.Minute)) != nil {
 		t.Fatal("accepted")
+	}
+}
+
+// Cada regla del manifiesto y del estado, con la huella recalculada para que
+// solo falle la que se toca.
+func TestManifestAndStateRules(t *testing.T) {
+	type object = map[string]any
+	rewrite := func(g string, manifest, state func(object)) {
+		read := func(path string) object {
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var o object
+			if err := json.Unmarshal(raw, &o); err != nil {
+				t.Fatal(err)
+			}
+			return o
+		}
+		m, s := read(filepath.Join(g, "manifest.json")), read(filepath.Join(Root(g), "state.json"))
+		if manifest != nil {
+			manifest(m)
+		}
+		raw, _ := json.Marshal(m)
+		write(t, filepath.Join(g, "manifest.json"), raw)
+		s["active"].(object)["manifest_sha256"] = fmt.Sprintf("%x", sha256.Sum256(raw))
+		if state != nil {
+			state(s)
+		}
+		raw, _ = json.Marshal(s)
+		write(t, filepath.Join(Root(g), "state.json"), raw)
+	}
+	set := func(key string, value any) func(object) { return func(o object) { o[key] = value } }
+	first := func(m object) object { return m["files"].([]any)[0].(object) }
+	g := fixture(t)
+	rewrite(g, nil, nil)
+	if _, err := UI(g); err != nil {
+		t.Fatal("rewritten", err)
+	}
+	for name, c := range map[string]struct{ manifest, state func(object) }{
+		"schema": {manifest: set("schema", 2)}, "product": {manifest: set("product", "x")},
+		"candidate": {manifest: set("candidate", false)}, "architecture": {manifest: set("architecture", "x")},
+		"channel": {manifest: set("channel", "nightly")}, "data schema": {manifest: set("data_schema", "x")},
+		"source": {manifest: set("source_sha", "a")}, "profile": {manifest: set("build_profile", "Fast")},
+		"engine": {manifest: set("engine", 3)}, "version": {manifest: set("version", "1.02.3")},
+		"size": {manifest: func(m object) { first(m)["size"] = 1 }}, "repeated": {manifest: func(m object) { m["files"] = append(m["files"].([]any), m["files"].([]any)[0]) }},
+		"state schema":    {state: set("schema", 2)},
+		"state product":   {state: set("product", "x")},
+		"state channel":   {state: set("channel", "x")},
+		"no previous key": {state: func(s object) { delete(s, "previous") }},
+		"hash":            {state: func(s object) { s["active"].(object)["manifest_sha256"] = strings.Repeat("0", 64) }},
+		"another":         {state: func(s object) { s["active"].(object)["generation"] = strings.Repeat("f", 32) }},
+	} {
+		g := fixture(t)
+		rewrite(g, c.manifest, c.state)
+		if _, err := UI(g); err == nil {
+			t.Error(name, "accepted")
+		}
+	}
+	// Falta un programa obligatorio, sin dejar nada sin declarar.
+	g = fixture(t)
+	if err := os.Remove(filepath.Join(g, "hub-ui/resources/app.asar")); err != nil {
+		t.Fatal(err)
+	}
+	rewrite(g, func(m object) {
+		m["files"] = slices.DeleteFunc(m["files"].([]any), func(f any) bool {
+			return f.(object)["path"] == "hub-ui/resources/app.asar"
+		})
+	}, nil)
+	if _, err := UI(g); err == nil {
+		t.Error("required: accepted")
+	}
+	// Una carpeta .env vacía tampoco se admite.
+	g = fixture(t)
+	if err := os.Mkdir(filepath.Join(g, "hub-ui", ".env.d"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := UI(g); err == nil {
+		t.Error(".env folder: accepted")
+	}
+	// Un PE de 32 bits, con su huella y su acompañante al día.
+	g = fixture(t)
+	content, err := os.ReadFile(filepath.Join(g, "bin/vantare-hub.exe"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	copy(content[68:], "\x4c\x01")
+	sum := fmt.Sprintf("%x", sha256.Sum256(content))
+	companion := fmt.Appendf(nil, "%s  vantare-hub.exe\n", sum)
+	write(t, filepath.Join(g, "bin/vantare-hub.exe"), content)
+	write(t, filepath.Join(g, "bin/vantare-hub.exe.sha256"), companion)
+	rewrite(g, func(m object) {
+		for _, f := range m["files"].([]any) {
+			switch f := f.(object); f["path"] {
+			case "bin/vantare-hub.exe":
+				f["sha256"] = sum
+			case "bin/vantare-hub.exe.sha256":
+				f["sha256"] = fmt.Sprintf("%x", sha256.Sum256(companion))
+			}
+		}
+	}, nil)
+	if _, err := UI(g); err == nil {
+		t.Error("not an x64 executable: accepted")
 	}
 }

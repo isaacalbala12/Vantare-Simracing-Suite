@@ -1,6 +1,7 @@
 package lmu
 
 import (
+	"log"
 	"math"
 	"strings"
 	"time"
@@ -43,6 +44,9 @@ type translator struct {
 	reuse   bool
 	cars    []domain.Car
 	sectors []domain.Quality[float64]
+	// Último aviso de filas descartadas.
+	loggedRows int
+	loggedAt   time.Duration
 }
 
 // lists da las listas de la observación: n coches y sitio para sus sectores.
@@ -93,6 +97,8 @@ func (t *translator) observe(buffer []byte, build string, now time.Duration) (do
 	restSession, restFresh := t.rest.sessionFor(now, t.floor)
 	cars, sectors := t.lists(f.count)
 	state := domain.State{Session: t.observedSession(restSession, restFresh, stale), Cars: cars}
+	state.Session.MissingPosition = f.missing
+	t.reportDiscarded(now)
 	switch {
 	case f.count == 0:
 		state.SourceState = domain.SourceStateWaiting
@@ -110,6 +116,10 @@ func (t *translator) observe(buffer []byte, build string, now time.Duration) (do
 		details, restFresh := t.carDetails(v, now)
 		state.Cars[i] = t.observedCar(v, details, restFresh, stale, isRace, &sectors)
 		state.Cars[i].LapElapsedS = lapElapsed(f.clock, v.lapStart, stale)
+		if f.missing != 0 && v.position == f.missing+1 {
+			// Su intervalo es con el coche descartado, no con el que se ve delante.
+			state.Cars[i].GapAhead = domain.Quality[domain.Gap]{}
+		}
 	}
 	var playerFlag optional[domain.FlagKindTag]
 	var playerFresh bool
@@ -282,6 +292,19 @@ func (t *translator) observedCar(v *vehicle, details carNumber, fresh, stale, is
 		InPits: domain.FromSource(v.inPit, true, stale), Pose: quality(v.pose, stale), VelocityMps: quality(v.velocity, stale),
 		PendingPenalties: domain.FromSource(v.penalties, true, stale), PitStops: quality(details.pitStops, stale || !fresh),
 	}
+}
+
+// discardedLogEvery evita que una fila que va y viene llene el registro.
+const discardedLogEvery = 10 * time.Second
+
+// reportDiscarded dice que hay filas que no se publican.
+func (t *translator) reportDiscarded(now time.Duration) {
+	n := t.frame.discarded
+	if n == 0 || t.loggedRows != 0 && now-t.loggedAt < discardedLogEvery {
+		return
+	}
+	t.loggedRows, t.loggedAt = n, now
+	log.Printf("LMU: %d fila(s) imposible(s) de rivales descartada(s); se publican %d coches", n, t.frame.count)
 }
 
 // lapElapsed es el cronómetro de la vuelta en curso. Sin inicio de vuelta
@@ -461,6 +484,9 @@ func capability(data, stale bool) domain.Capability {
 }
 
 func freshnessDetail(s *domain.Snapshot) string {
+	if s.State.Session.MissingPosition != 0 {
+		return "LMU: fila imposible de un rival descartada"
+	}
 	switch s.State.SourceState {
 	case domain.SourceStatePaused:
 		return "LMU: SHM mCurrentET sin avance; proceso vivo y REST de sesión vigente"

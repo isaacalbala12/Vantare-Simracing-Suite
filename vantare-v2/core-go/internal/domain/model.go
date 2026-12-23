@@ -81,6 +81,9 @@ type Session struct {
 	// FullCourseYellow es la neutralización que declara la fuente (amarilla
 	// general o coche de seguridad). No viaja por IPC: la usan los consumos.
 	FullCourseYellow bool `json:"-"`
+	// MissingPosition es la primera posición de la general que falta porque el
+	// adaptador descartó una fila; 0 = parrilla completa. Tampoco viaja.
+	MissingPosition uint32 `json:"-"`
 }
 
 type Weather struct {

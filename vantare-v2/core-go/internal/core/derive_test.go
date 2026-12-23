@@ -104,13 +104,13 @@ func TestClassPositions(t *testing.T) {
 	cars := []domain.Car{classed(1, 1, 10), classed(2, 2, 20), classed(3, 3, 10), classed(4, 4, 20), classed(5, 5, 10)}
 	cars[2].ClassPosition = rel(uint32(9))
 	cars[4].ClassPosition = old(uint32(1))
-	(&deriver{}).classPositions(cars)
+	(&deriver{}).classPositions(cars, 0)
 	for i, want := range []domain.Quality[uint32]{est(uint32(1)), est(uint32(1)), rel(uint32(9)), est(uint32(2)), est(uint32(3))} {
 		eq(t, cars[i].ClassPosition, want, "rango")
 	}
 	cars = []domain.Car{classed(1, 1, 10), classed(2, 2, 10), classed(3, 3, 20)}
 	cars[1].Position = domain.Quality[uint32]{}
-	(&deriver{}).classPositions(cars)
+	(&deriver{}).classPositions(cars, 0)
 	eq(t, cars[0].ClassPosition, domain.Quality[uint32]{}, "clase incompleta")
 	eq(t, cars[2].ClassPosition, est(uint32(1)), "otra clase")
 }
@@ -174,7 +174,7 @@ func TestGaps(t *testing.T) {
 func TestClassGaps(t *testing.T) {
 	d := &deriver{}
 	cars := []domain.Car{classed(1, 1, 10), classed(2, 3, 10), classed(3, 5, 10)}
-	d.classPositions(cars)
+	d.classPositions(cars, 0)
 	cars[0].GapLeader, cars[1].GapLeader, cars[2].GapLeader = timeGap(0), timeGap(2), timeGap(3.5)
 	d.classGaps(cars)
 	eq(t, cars[0].GapClassLeader, estGap(0), "líder")
@@ -184,7 +184,7 @@ func TestClassGaps(t *testing.T) {
 	eq(t, cars[2].GapClassAhead, estGap(1.5), "3º")
 
 	cars = []domain.Car{classed(1, 1, 10), classed(2, 2, 20), classed(3, 3, 10), classed(4, 4, 20)}
-	d.classPositions(cars)
+	d.classPositions(cars, 0)
 	cars[2].GapClassAhead, cars[3].GapClassLeader = timeGap(1.5), timeGap(6)
 	d.classGaps(cars)
 	eq(t, cars[0].GapClassLeader, estGap(0), "líder")
@@ -195,14 +195,14 @@ func TestClassGaps(t *testing.T) {
 	eq(t, cars[1].GapClassAhead, gapQ{}, "líder de clase")
 
 	cars = []domain.Car{classed(1, 1, 10), classed(2, 2, 10), classed(3, 3, 10)}
-	d.classPositions(cars)
+	d.classPositions(cars, 0)
 	cars[1].ClassPosition = domain.Quality[uint32]{}
 	cars[0].GapLeader, cars[2].GapLeader = timeGap(0), timeGap(4)
 	d.classGaps(cars)
 	eq(t, cars[2].GapClassLeader, gapQ{}, "hueco de rango")
 
 	cars = []domain.Car{classed(1, 1, 10), classed(2, 2, 10)}
-	d.classPositions(cars)
+	d.classPositions(cars, 0)
 	cars[0].GapLeader, cars[1].GapLeader = timeGap(30), rel(domain.GapLaps(1))
 	d.classGaps(cars)
 	eq(t, cars[1].GapClassLeader, gapQ{}, "vuelta de por medio")
@@ -231,4 +231,13 @@ func TestLapsRemaining(t *testing.T) {
 	s.Session.LapsRemaining, s.Cars[0].Laps = q{}, rel(uint32(60))
 	derive(&s)
 	eq(t, s.Session.LapsRemaining, est(uint32(0)), "acotado a cero")
+}
+
+// Tras un hueco en la general no se sabe a qué clase pertenece el que falta.
+func TestClassPositionsStopAtADiscardedRow(t *testing.T) {
+	cars := []domain.Car{classed(1, 1, 10), classed(2, 3, 10), classed(3, 4, 20)}
+	(&deriver{}).classPositions(cars, 2)
+	eq(t, cars[0].ClassPosition, est(uint32(1)), "delante del hueco")
+	eq(t, cars[1].ClassPosition, domain.Quality[uint32]{}, "detrás del hueco")
+	eq(t, cars[2].ClassPosition, domain.Quality[uint32]{}, "otra clase detrás del hueco")
 }

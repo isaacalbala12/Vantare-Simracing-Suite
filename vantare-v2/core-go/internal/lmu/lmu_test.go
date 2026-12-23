@@ -96,11 +96,7 @@ func TestFixtureAdmission(t *testing.T) {
 	}
 	for _, edit := range []func([]byte){
 		func(b []byte) { binary.LittleEndian.PutUint32(b[1736:], 105) },
-		func(b []byte) { copy(b[telemetryBase+telemetryStride:], b[telemetryBase:telemetryBase+4]) },
-		func(b []byte) { b[scoringBase+199] = 0 },
 		func(b []byte) { b[scoringBase+196] = 1 },
-		func(b []byte) { b[scoringBase+scoringStride+199] = b[scoringBase+199] },
-		func(b []byte) { binary.LittleEndian.PutUint64(b[scoringBase+144:], math.Float64bits(math.NaN())) },
 	} {
 		b := bytes.Clone(raw)
 		edit(b)

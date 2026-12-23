@@ -24,7 +24,7 @@ type ranked struct {
 
 func (d *deriver) run(state *domain.State) {
 	relative(state)
-	d.classPositions(state.Cars)
+	d.classPositions(state.Cars, state.Session.MissingPosition)
 	d.gaps(state.Cars)
 	d.classGaps(state.Cars)
 	lapsRemaining(&state.Session, state.Cars)
@@ -134,8 +134,9 @@ func relativeLaps(playerLaps domain.Quality[uint32], playerDistance domain.Quali
 }
 
 // classPositions: orden por posición global entre los coches de la clase. Si a
-// alguno le falta la posición, esa clase no se deriva.
-func (d *deriver) classPositions(cars []domain.Car) {
+// alguno le falta la posición, esa clase no se deriva. Si el adaptador descartó
+// una fila, detrás de su hueco no se sabe la clase: hueco.
+func (d *deriver) classPositions(cars []domain.Car, missing uint32) {
 	d.incomplete, d.order = d.incomplete[:0], d.order[:0]
 	for i := range cars {
 		car := &cars[i]
@@ -155,7 +156,7 @@ func (d *deriver) classPositions(cars []domain.Car) {
 		}
 		rank++
 		car := &cars[entry.index]
-		if _, ok := car.ClassPosition.Current(); !ok && !slices.Contains(d.incomplete, class) {
+		if _, ok := car.ClassPosition.Current(); !ok && !slices.Contains(d.incomplete, class) && (missing == 0 || entry.rank < missing) {
 			car.ClassPosition = domain.Estimated(rank)
 		}
 	}

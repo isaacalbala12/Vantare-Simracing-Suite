@@ -15,6 +15,11 @@ import (
 // que ve el piloto se compara con la verdad del simulador a cada paso de la
 // clasificación.
 func TestLoQueVeElPilotoEnCarrera(t *testing.T) {
+	t.Run("con inicio de vuelta", func(t *testing.T) { carreraVista(t, true) })
+	t.Run("sin mLapStartET", func(t *testing.T) { carreraVista(t, false) })
+}
+
+func carreraVista(t *testing.T, conInicio bool) {
 	p, err := cargarPlantilla("../../../testdata/rust-port/lmu47-high-rate-60s.tar.gz")
 	if err != nil {
 		t.Fatal(err)
@@ -29,7 +34,8 @@ func TestLoQueVeElPilotoEnCarrera(t *testing.T) {
 	defer c.Close()
 	eventos := make([]lmu.ReplayEvent, 0, 2)
 	var foto domain.Photo
-	var medidas, doblados, conCoche int
+	var medidas, doblados, conCoche, cronometradas int
+	primera := uint32(math.Floor(r.coches[r.jugador].s / largo))
 	previo := map[domain.CarID]float64{}
 	// El jugador sale con gasolina para seis vueltas: tiene que parar.
 	r.coches[r.jugador].combustible = nominal[r.jugador] * largo * 6
@@ -47,6 +53,11 @@ func TestLoQueVeElPilotoEnCarrera(t *testing.T) {
 			continue
 		}
 		imagen := bytes.Clone(r.imagen)
+		if !conInicio {
+			for i := range r.coches {
+				escribirF64(imagen, scoringBase+i*scoringStride+256, 0)
+			}
+		}
 		if seguridad {
 			imagen[1740] = 6
 			conCoche++
@@ -68,8 +79,20 @@ func TestLoQueVeElPilotoEnCarrera(t *testing.T) {
 		}
 		yo := &r.coches[r.jugador]
 		propio := s.PlayerCar()
-		if v, ok := propio.LapElapsedS.Current(); !ok || math.Abs(v-(r.reloj-yo.inicioVuelta)) > 1e-6 {
-			t.Fatalf("paso %d: cronómetro %v ok=%v, verdad %v", paso, v, ok, r.reloj-yo.inicioVuelta)
+		v, ok := propio.LapElapsedS.Current()
+		margen := 1e-6
+		if !conInicio {
+			margen = 0.2
+			// Hasta el primer cruce visto hay hueco.
+			if uint32(math.Floor(yo.s/largo)) != primera {
+				cronometradas++
+			} else if ok {
+				t.Fatalf("paso %d: cronómetro %v sin haber visto el cruce", paso, v)
+			}
+		}
+		if verdad := r.reloj - yo.inicioVuelta; ok && math.Abs(v-verdad) > margen ||
+			!ok && (conInicio || uint32(math.Floor(yo.s/largo)) != primera) {
+			t.Fatalf("paso %d: cronómetro %v ok=%v, verdad %v", paso, v, ok, verdad)
 		}
 		// El consumo que se enseña es el de las vueltas en verde.
 		verde := nominal[r.jugador] * largo
@@ -110,7 +133,7 @@ func TestLoQueVeElPilotoEnCarrera(t *testing.T) {
 			previo[coche.ID] = segundos
 		}
 	}
-	if medidas == 0 || doblados == 0 || conCoche == 0 || yoParadas(r) == 0 {
+	if !conInicio && cronometradas == 0 || medidas == 0 || doblados == 0 || conCoche == 0 || yoParadas(r) == 0 {
 		t.Fatalf("medidas %d, doblados %d, coche de seguridad %d, paradas %d", medidas, doblados, conCoche, yoParadas(r))
 	}
 	t.Logf("%d fotos con consumo, %d con doblados, %d con coche de seguridad, %d paradas", medidas, doblados, conCoche, yoParadas(r))

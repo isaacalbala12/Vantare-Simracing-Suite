@@ -746,11 +746,13 @@ type rCore struct {
 	stint          rStint
 	trend          rTrend
 	sit            rSit
+	laps           lapClock // sin equivalente en Rust: se prueba aparte
 	demand         bool
 	events, series int
 }
 
 func (c *rCore) trackers(src domain.Source, s *domain.State) {
+	c.laps.derive(src, s)
 	if s.Player != nil {
 		sc := domain.ScopeOf(src, s)
 		if c.scope == nil || *c.scope != sc {

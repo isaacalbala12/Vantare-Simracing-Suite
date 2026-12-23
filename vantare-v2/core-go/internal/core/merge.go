@@ -53,6 +53,7 @@ type trackers struct {
 	delta    deltaTracker
 	stint    stintTracker
 	trend    trendTracker
+	laps     lapClock
 }
 
 func (t *trackers) invalidate() {
@@ -62,6 +63,8 @@ func (t *trackers) invalidate() {
 }
 
 func (t *trackers) derive(source domain.Source, state *domain.State) {
+	// Antes que nadie, y también sin jugador: de él depende el delta.
+	t.laps.derive(source, state)
 	player := state.Player
 	if player == nil {
 		t.invalidate()

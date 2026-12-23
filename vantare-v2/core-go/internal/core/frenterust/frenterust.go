@@ -27,7 +27,7 @@ import (
 // Las grabaciones congeladas no traen mLapStartET (el capturador lo dejó a 0),
 // así que la regla del cronómetro da siempre hueco.
 var rules = []rule{
-	{"lap_elapsed_s", "regla 3: el cronómetro es reloj − inicio de vuelta; sin inicio, hueco", lapElapsed},
+	{"lap_elapsed_s", "regla 3: el cronómetro es reloj − inicio de vuelta; sin inicio ni paso por meta visto, hueco", lapElapsed},
 	{"relative_s", "regla 1: camino corto en la escala del jugador", relative},
 	{"relative_laps", "regla 2: vueltas de diferencia al más cercano, sin truncar", relativeLaps},
 }

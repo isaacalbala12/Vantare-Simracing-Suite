@@ -96,6 +96,7 @@ func (m *Module) land(j *fileJob, r fileDone) (any, error) {
 	next.generation, next.person, next.ticket = s.generation, s.person, s.ticket
 	next.draft.last = draftKey{}
 	*s = next
+	s.sent.seen(s.path, s.observed)
 	return r.payload, r.err
 }
 

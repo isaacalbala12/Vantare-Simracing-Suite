@@ -54,19 +54,6 @@ type candidate struct {
 
 func info(database string) string { return database + flows.RecordingInfoSuffix }
 
-// mark anota junto a la base si ya tiene muestras.
-func mark(database, content string) {
-	if err := os.WriteFile(info(database), []byte(content), 0o666); err != nil {
-		log.Printf("anotar grabación: %v", err)
-	}
-}
-
-// neverSampled: solo la nota propia lo dice; sin ella no se presume nada.
-func neverSampled(database string) bool {
-	b, err := os.ReadFile(info(database))
-	return err == nil && string(b) == flows.RecordingEmpty
-}
-
 // dropStrayInfo quita las notas viejas cuya base ya no está.
 func dropStrayInfo(directory string, now time.Time) {
 	entries, err := os.ReadDir(directory)
@@ -217,7 +204,7 @@ func scan(directory string) (found []candidate, total counts, err error) {
 			return nil, total, err
 		}
 		found = append(found, candidate{path: path, name: name, modified: stat.ModTime(), bytes: bytes,
-			orphan: orphan, empty: db && neverSampled(path)})
+			orphan: orphan, empty: db && flows.NeverSampled(path)})
 	}
 	slices.SortFunc(found, func(a, b candidate) int {
 		if c := a.modified.Compare(b.modified); c != 0 {
@@ -403,8 +390,12 @@ func prune(directory string, now time.Time, maxRecordings, maxBytes uint64) (pru
 			continue
 		}
 		if guard, _, err := claim(c.path); err == nil {
+			// Con la base retenida: que nadie haya escrito desde el recuento.
+			empty := flows.NeverSampled(c.path)
 			guard.Close()
-			report.record(c, "huérfano", nil)
+			if empty {
+				report.record(c, "huérfano", nil)
+			}
 		}
 	}
 	dropStrayInfo(directory, now)

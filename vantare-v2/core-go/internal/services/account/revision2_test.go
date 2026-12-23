@@ -11,7 +11,7 @@ import (
 // Internet se cae entre la rotación del token y el perfil: el servidor ya no
 // admite el anterior y el nuevo se ha tirado.
 func TestRevision2ALostConnectionAfterRotationKeepsTheSession(t *testing.T) {
-	s, store := Start(t, tokens("access-new", "refresh-new"), Reply{503, "{}"}, Reply{400, `{"error":"invalid_grant"}`}), NewStore()
+	s, store := Start(t, tokens("access-new", "refresh-new"), Reply{503, "{}"}, tokens("access-2", "refresh-2"), user), NewStore()
 	a := fixture(t, s, store)
 	h := HTTP(t)
 	first, err := a.Refresh()

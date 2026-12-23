@@ -11,7 +11,6 @@ import (
 	"vantare/core/internal/services/participation"
 	"vantare/core/internal/services/pilot"
 	"vantare/core/internal/services/report"
-	"vantare/core/internal/services/roadmap"
 	"vantare/core/internal/services/triage"
 )
 
@@ -48,53 +47,6 @@ func (a *App) purchaseReply(product ipc.BillingProduct) (ipc.ServicesReply, erro
 		return none, err
 	}
 	return ipc.ServicesReply{Result: ipc.ServicesReplyCheckout, URL: url}, nil
-}
-
-func (a *App) roadmapReply(refresh bool) (ipc.ServicesReply, error) {
-	var none ipc.ServicesReply
-	base := a.config.Supabase
-	if base == nil {
-		return none, services.ErrUnconfigured
-	}
-	if a.roadmap == nil {
-		store, err := a.open("roadmap-v1|" + base.String() + "|" + a.channel())
-		if err != nil {
-			return none, err
-		}
-		now, err := a.clock()
-		var restored *roadmap.Roadmap
-		if err == nil {
-			restored, err = roadmap.Restore(store, now*1000)
-		}
-		if err != nil {
-			store.Close()
-			return none, err
-		}
-		a.roadmap, a.roadmapStore = restored, store
-	}
-	outcome := error(services.ErrOffline)
-	if refresh {
-		if a.config.AnonKey == "" {
-			outcome = services.ErrUnconfigured
-		} else {
-			now, err := a.clock()
-			if err != nil {
-				return none, err
-			}
-			outcome = a.roadmap.Refresh(a.http, base, a.config.AnonKey, now, a.roadmapStore)
-		}
-	}
-	reply := ipc.ServicesReply{
-		Result: ipc.ServicesReplyRoadmap, Publication: a.roadmap.Publication(), FetchedAt: a.roadmap.FetchedAt(),
-		Stale: outcome != nil, Message: "Publicación actualizada",
-	}
-	switch {
-	case errors.Is(outcome, services.ErrOffline) && !refresh:
-		reply.Message = "Última publicación guardada; puede actualizarla manualmente"
-	case outcome != nil:
-		reply.Message = outcome.Error()
-	}
-	return reply, nil
 }
 
 func (a *App) testingReply(command ipc.ServicesCommand) (ipc.ServicesReply, error) {

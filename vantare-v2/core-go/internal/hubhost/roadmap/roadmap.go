@@ -4,11 +4,16 @@ package roadmap
 import (
 	"encoding/json"
 	"slices"
+	"sync"
 	"time"
 
+	"vantare/core/internal/hubhost/corelink"
 	"vantare/core/internal/hubhost/module"
 	"vantare/core/internal/ipc"
 	"vantare/core/internal/jsonx"
+	"vantare/core/internal/services"
+	"vantare/core/internal/services/config"
+	official "vantare/core/internal/services/roadmap"
 )
 
 const (
@@ -81,25 +86,82 @@ type reply struct {
 type Module struct {
 	view   View
 	budget Budget
+	build  config.BuildConfig
+	http   *services.Http
+
+	mu    sync.Mutex // store y cache: los usa el efecto local y los suelta Close
+	store services.Store
+	cache *official.Roadmap
+}
+
+// published es lo que hay tras leer la caché o refrescarla; nil es que no se pudo.
+type published struct {
+	publication *ipc.RoadmapPublication
+	stale       bool
 }
 
 func (*Module) Methods() []string { return []string{"roadmap.cached", "roadmap.refresh"} }
 func (*Module) Topics() []string  { return nil }
+
+// Close corta un refresco en curso y suelta el almacén.
+func (m *Module) Close() error {
+	if m.http != nil {
+		m.http.Close()
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.store == nil {
+		return nil
+	}
+	err := m.store.Close()
+	m.store, m.cache = nil, nil
+	return err
+}
+
+func (m *Module) fetch(refresh bool) corelink.Local {
+	if m.http == nil {
+		m.build, m.http = config.Load(), services.NewHTTP()
+	}
+	build, http := m.build, m.http
+	return func() (any, error) {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		base, now := build.Supabase, uint64(max(time.Now().Unix(), 0))
+		if base == nil {
+			return nil, nil
+		}
+		if m.cache == nil {
+			channel := build.Channel
+			if channel == "" {
+				channel = "unknown"
+			}
+			store, err := corelink.OpenStore("roadmap-v1|" + base.String() + "|" + channel)
+			if err != nil {
+				return nil, nil
+			}
+			cache, err := official.Restore(store, now*1000)
+			if err != nil {
+				store.Close()
+				return nil, nil
+			}
+			m.store, m.cache = store, cache
+		}
+		// Sin refrescar, lo guardado se enseña como atrasado.
+		stale := !refresh || m.cache.Refresh(http, base, build.AnonKey, now, m.store) != nil
+		return published{m.cache.Publication(), stale}, nil
+	}
+}
 
 func (m *Module) Request(h module.Host, _ uint32, method string, params json.RawMessage) (any, error) {
 	if err := module.Decode(params, &struct{}{}, "method"); err != nil {
 		return nil, err
 	}
 	refresh := method == "roadmap.refresh"
-	command := ipc.ServicesCommandRoadmapCached
-	if refresh {
-		if !m.budget.Reserve(h.Now()) {
-			return reply{m.view}, nil
-		}
-		command = ipc.ServicesCommandRoadmapRefresh
+	if refresh && !m.budget.Reserve(h.Now()) {
+		return reply{m.view}, nil
 	}
 	return &module.Remote{
-		Command: ipc.ServicesCommand{Command: command},
+		Command: m.fetch(refresh),
 		Done: func(_ module.Host, value any, err error) (any, error) {
 			if err != nil {
 				if refresh {
@@ -107,11 +169,11 @@ func (m *Module) Request(h module.Host, _ uint32, method string, params json.Raw
 				}
 				return nil, err
 			}
-			r, ok := value.(ipc.ServicesReply)
-			if !ok || r.Result != ipc.ServicesReplyRoadmap {
+			got, ok := value.(published)
+			if !ok {
 				return nil, module.ErrDenied
 			}
-			view, ok := Project(r.Publication, r.Stale)
+			view, ok := Project(got.publication, got.stale)
 			if !ok {
 				return nil, module.ErrDenied
 			}

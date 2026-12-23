@@ -20,7 +20,6 @@ import (
 	"vantare/core/internal/services/outcome"
 	"vantare/core/internal/services/pilot"
 	"vantare/core/internal/services/report"
-	"vantare/core/internal/services/roadmap"
 	"vantare/core/internal/services/triage"
 )
 
@@ -53,8 +52,6 @@ type App struct {
 	http          *services.Http
 	store         services.Store
 	account       *account.Account
-	roadmapStore  services.Store
-	roadmap       *roadmap.Roadmap
 	bridge        *bridge.Config
 	dataSession   *bridge.Session
 	reportStore   services.Store
@@ -81,7 +78,7 @@ func (a *App) Close() {
 	if a.account != nil {
 		a.account.CancelLogin()
 	}
-	for _, store := range []services.Store{a.store, a.roadmapStore, a.reportStore} {
+	for _, store := range []services.Store{a.store, a.reportStore} {
 		if store != nil {
 			store.Close()
 		}
@@ -289,8 +286,6 @@ func (a *App) execute(command ipc.ServicesCommand) (ipc.ServicesReply, error) {
 	case ipc.ServicesCommandDraftLoad, ipc.ServicesCommandDraftSave, ipc.ServicesCommandDraftDiscard,
 		ipc.ServicesCommandReportCapture, ipc.ServicesCommandReportRemoveScreenshot, ipc.ServicesCommandReportRetryPrepare:
 		return a.reportReply(command)
-	case ipc.ServicesCommandRoadmapCached, ipc.ServicesCommandRoadmapRefresh:
-		return a.roadmapReply(command.Command == ipc.ServicesCommandRoadmapRefresh)
 	case ipc.ServicesCommandTestingRefresh, ipc.ServicesCommandTestingAnswer, ipc.ServicesCommandTestingCredit,
 		ipc.ServicesCommandTestingNoticeRead, ipc.ServicesCommandTestingContribute:
 		return a.testingReply(command)

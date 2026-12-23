@@ -1,15 +1,20 @@
 package roadmap
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
 	"time"
 
+	"vantare/core/internal/hubhost/corelink"
 	"vantare/core/internal/hubhost/corpustest"
 	"vantare/core/internal/hubhost/module"
 	"vantare/core/internal/ipc"
 	"vantare/core/internal/jsonx"
+	"vantare/core/internal/services"
+	"vantare/core/internal/services/config"
 )
 
 func sample(t *testing.T) ipc.RoadmapPublication {
@@ -81,5 +86,66 @@ func TestBudget(t *testing.T) {
 		if b.Reserve(now.Add(c.at)) != c.ok {
 			t.Errorf("caso %d", i)
 		}
+	}
+}
+
+// La caché es la que dejaba el servicio: mismo contexto, carpeta y formato.
+func TestTheCacheStaysWhereTheServiceLeftIt(t *testing.T) {
+	t.Setenv("VANTARE_NATIVE_DATA_ROOT", t.TempDir())
+	p := sample(t)
+	body, err := jsonx.Marshal([]ipc.RoadmapPublication{p})
+	if err != nil {
+		t.Fatal(err)
+	}
+	online := true
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if !online {
+			w.WriteHeader(503)
+			return
+		}
+		w.Write(body)
+	}))
+	defer server.Close()
+	base, err := services.ParseURL(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	module := func() *Module {
+		h := services.NewHTTP()
+		h.EnableLoopbackForTest()
+		return &Module{build: config.BuildConfig{Supabase: base, AnonKey: "anon", Channel: "nightly"}, http: h}
+	}
+	read := func(m *Module, refresh bool) published {
+		t.Helper()
+		value, err := m.fetch(refresh)()
+		got, ok := value.(published)
+		if err != nil || !ok {
+			t.Fatal(value, err)
+		}
+		return got
+	}
+	first := module()
+	if got := read(first, false); got.publication != nil || !got.stale {
+		t.Fatal("sin caché", got)
+	}
+	if got := read(first, true); got.publication == nil || got.publication.ID != p.ID || got.stale {
+		t.Fatal("refresco", got)
+	}
+	if err := first.Close(); err != nil {
+		t.Fatal(err)
+	}
+	// Otro Hub la recupera y un fallo de red la conserva.
+	online = false
+	second := module()
+	defer second.Close()
+	for _, refresh := range []bool{false, true} {
+		if got := read(second, refresh); got.publication == nil || got.publication.ID != p.ID || !got.stale {
+			t.Fatal("caché", refresh, got)
+		}
+	}
+	store, err := corelink.OpenStore("roadmap-v1|" + base.String() + "|nightly")
+	if err == nil {
+		store.Close()
+		t.Fatal("dos escritores a la vez")
 	}
 }

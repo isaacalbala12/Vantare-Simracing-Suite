@@ -27,7 +27,7 @@ type signedIn struct{}
 func (signedIn) Status(time.Time) module.CoreStatus {
 	generation := qaAccount
 	return module.CoreStatus{AccountGeneration: &generation, Rights: module.Connected, Services: module.Connected,
-		Access: module.AccessView{Verified: true, Calendar: true}}
+		Access: module.AccessView{Verified: true, Calendar: true, Strategy: true}}
 }
 func (signedIn) SourceConnected(time.Time) bool { return false }
 func (signedIn) Policy() any                    { return nil }

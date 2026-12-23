@@ -311,10 +311,12 @@ func ServicesRead[T any](r io.Reader) (T, error) {
 		}
 		return out, err
 	}
-	if len(data) > servicesLimit(data) {
+	// Rust la lee primero como Value: claves repetidas, profundidad y rango.
+	if len(data) > servicesLimit(data) || jsonx.Validate(data) != nil {
 		return out, ErrInvalidData
 	}
-	if unmarshalWire(data, &out) != nil {
+	data, err := normalizeValue(data)
+	if err != nil || json.Unmarshal(data, &out) != nil {
 		return out, ErrInvalidData
 	}
 	return out, nil

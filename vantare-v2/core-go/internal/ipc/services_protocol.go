@@ -1,5 +1,7 @@
 package ipc
 
+import "slices"
+
 type ServicesCommand struct {
 	Command                      string          `wire:"command"`
 	Consent                      bool            `wire:"consent" required:"true"`
@@ -109,7 +111,14 @@ func (v ServicesCommand) MarshalJSON() ([]byte, error) {
 	return marshalTagged(v, v.Command, servicesCommandFields)
 }
 func (v *ServicesCommand) UnmarshalJSON(data []byte) error {
-	return unmarshalTagged(data, v, servicesCommandFields)
+	if err := unmarshalTagged(data, v, servicesCommandFields); err != nil {
+		return err
+	}
+	// Selection es un BTreeSet: sin repetidos y en el orden de sus variantes.
+	items := v.Selection.Items
+	slices.SortFunc(items, func(a, b TriageItem) int { return slices.Index(triageItems, a) - slices.Index(triageItems, b) })
+	v.Selection.Items = slices.Compact(items)
+	return nil
 }
 
 type MailSource string

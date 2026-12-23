@@ -26,22 +26,37 @@ type PilotProfile struct {
 // Extensions (serde: default y flatten).
 func (v *PilotProfile) UnmarshalJSON(data []byte) error {
 	type wire PilotProfile
-	members, err := objectMembers(data)
-	if err != nil {
-		return err
-	}
 	var profile wire
-	if err := decodeObject(data, &profile, false); err != nil {
-		return err
+	d := json.NewDecoder(bytes.NewReader(data))
+	if open, err := d.Token(); err != nil || open != json.Delim('{') {
+		return protocol("se esperaba un objeto")
 	}
-	for key, raw := range members {
-		if slices.Contains(pilotFields, key) {
+	known := []byte{'{'}
+	for d.More() {
+		token, err := d.Token()
+		if err != nil {
+			return err
+		}
+		key := token.(string)
+		var raw json.RawMessage
+		if err := d.Decode(&raw); err != nil {
+			return err
+		}
+		// En el mapa aplanado gana la última copia; en lo conocido, repetir es error.
+		if !slices.Contains(pilotFields, key) {
+			if profile.Extensions == nil {
+				profile.Extensions = map[string]json.RawMessage{}
+			}
+			profile.Extensions[key] = raw
 			continue
 		}
-		if profile.Extensions == nil {
-			profile.Extensions = map[string]json.RawMessage{}
+		if len(known) > 1 {
+			known = append(known, ',')
 		}
-		profile.Extensions[key] = raw
+		known = append(append(strconv.AppendQuote(known, key), ':'), raw...)
+	}
+	if err := decodeOver(append(known, '}'), &profile, false); err != nil {
+		return err
 	}
 	*v = PilotProfile(profile)
 	return nil
@@ -174,10 +189,10 @@ func (v *ReportFields) UnmarshalJSON(data []byte) error {
 }
 
 type ReportDraft struct {
-	SchemaVersion  uint8               `json:"schemaVersion" required:"true"`
-	IdempotencyKey string              `json:"idempotencyKey" required:"true"`
-	Fields         ReportFields        `json:"fields" required:"true"`
-	Screenshots    []ScreenshotPreview `json:"screenshots"`
+	SchemaVersion  uint8                  `json:"schemaVersion" required:"true"`
+	IdempotencyKey string                 `json:"idempotencyKey" required:"true"`
+	Fields         ReportFields           `json:"fields" required:"true"`
+	Screenshots    Vec[ScreenshotPreview] `json:"screenshots"`
 }
 
 func (v *ReportDraft) UnmarshalJSON(data []byte) error {
@@ -199,13 +214,13 @@ func (v *ScreenshotPreview) UnmarshalJSON(data []byte) error {
 }
 
 type ReportPreview struct {
-	ID          string              `json:"id" required:"true"`
-	Digest      string              `json:"digest" required:"true"`
-	Payload     string              `json:"payload" required:"true"`
-	AccountID   string              `json:"account_id" required:"true"`
-	Channel     string              `json:"channel" required:"true"`
-	Retry       bool                `json:"retry" required:"true"`
-	Screenshots []ScreenshotPreview `json:"screenshots"`
+	ID          string                 `json:"id" required:"true"`
+	Digest      string                 `json:"digest" required:"true"`
+	Payload     string                 `json:"payload" required:"true"`
+	AccountID   string                 `json:"account_id" required:"true"`
+	Channel     string                 `json:"channel" required:"true"`
+	Retry       bool                   `json:"retry" required:"true"`
+	Screenshots Vec[ScreenshotPreview] `json:"screenshots"`
 }
 
 func (v *ReportPreview) UnmarshalJSON(data []byte) error {
@@ -253,8 +268,8 @@ func (v *RoadmapItem) UnmarshalJSON(data []byte) error {
 }
 
 type RoadmapDocument struct {
-	SchemaVersion uint32        `json:"schemaVersion" required:"true"`
-	Items         []RoadmapItem `json:"items" required:"true"`
+	SchemaVersion uint32           `json:"schemaVersion" required:"true"`
+	Items         Vec[RoadmapItem] `json:"items" required:"true"`
 }
 
 func (v *RoadmapDocument) UnmarshalJSON(data []byte) error {
@@ -274,8 +289,8 @@ func (v *RoadmapPublication) UnmarshalJSON(data []byte) error {
 }
 
 type Participation struct {
-	Questionnaires []Questionnaire `json:"questionnaires" required:"true"`
-	Contributions  []Contribution  `json:"contributions" required:"true"`
+	Questionnaires Vec[Questionnaire] `json:"questionnaires" required:"true"`
+	Contributions  Vec[Contribution]  `json:"contributions" required:"true"`
 }
 
 func (v *Participation) UnmarshalJSON(data []byte) error {
@@ -323,12 +338,14 @@ const (
 	TriageItemPosthogSession    TriageItem = "posthog_session"
 )
 
+var triageItems = []TriageItem{TriageItemSystem, TriageItemSession, TriageItemAppLog, TriageItemTelemetryFragment, TriageItemPosthogSession}
+
 func (v *TriageItem) UnmarshalJSON(data []byte) error {
-	return decodeEnum(data, v, "", TriageItemSystem, TriageItemSession, TriageItemAppLog, TriageItemTelemetryFragment, TriageItemPosthogSession)
+	return decodeEnum(data, v, "", triageItems...)
 }
 
 type TriageSelection struct {
-	Items []TriageItem `json:"items" required:"true"`
+	Items Vec[TriageItem] `json:"items" required:"true"`
 }
 
 func (v *TriageSelection) UnmarshalJSON(data []byte) error {
@@ -348,11 +365,11 @@ func (v *TriageAttachment) UnmarshalJSON(data []byte) error {
 }
 
 type TriagePacket struct {
-	ID          string             `json:"id" required:"true"`
-	Title       string             `json:"title" required:"true"`
-	Body        string             `json:"body" required:"true"`
-	Context     json.RawMessage    `json:"context" required:"true"`
-	Attachments []TriageAttachment `json:"attachments" required:"true"`
+	ID          string                `json:"id" required:"true"`
+	Title       string                `json:"title" required:"true"`
+	Body        string                `json:"body" required:"true"`
+	Context     json.RawMessage       `json:"context" required:"true"`
+	Attachments Vec[TriageAttachment] `json:"attachments" required:"true"`
 }
 
 func (v *TriagePacket) UnmarshalJSON(data []byte) error {

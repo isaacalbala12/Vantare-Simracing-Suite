@@ -22,6 +22,11 @@ type EngineerSettings struct {
 
 func (v *EngineerSettings) UnmarshalJSON(data []byte) error {
 	type wire EngineerSettings
+	// Rust lo lee como Value: en una clave repetida gana la última.
+	data, err := normalizeValue(data)
+	if err != nil {
+		return err
+	}
 	return decodeObject(data, (*wire)(v), true)
 }
 
@@ -46,11 +51,6 @@ type EngineerStatus struct {
 	Assets      map[string]bool  `json:"assets" required:"true"`
 	LastMessage *EngineerMessage `json:"last_message"`
 	Error       *string          `json:"error"`
-}
-
-func (v *EngineerStatus) UnmarshalJSON(data []byte) error {
-	type wire EngineerStatus
-	return decodeObject(data, (*wire)(v), true)
 }
 
 type EngineerConnection string
@@ -105,11 +105,11 @@ func (v *CachedVoice) UnmarshalJSON(data []byte) error {
 }
 
 type VoiceStatus struct {
-	Engine          VoiceEngine   `json:"engine" required:"true"`
-	ClipsConfigured bool          `json:"clips_configured" required:"true"`
-	SelectedVoice   string        `json:"selected_voice" required:"true"`
-	CachedVoices    []CachedVoice `json:"cached_voices" required:"true"`
-	Error           *string       `json:"error"`
+	Engine          VoiceEngine      `json:"engine" required:"true"`
+	ClipsConfigured bool             `json:"clips_configured" required:"true"`
+	SelectedVoice   string           `json:"selected_voice" required:"true"`
+	CachedVoices    Vec[CachedVoice] `json:"cached_voices" required:"true"`
+	Error           *string          `json:"error"`
 }
 
 func (v *VoiceStatus) UnmarshalJSON(data []byte) error {
@@ -147,12 +147,12 @@ func (v *Delivery) UnmarshalJSON(data []byte) error {
 }
 
 type DeliveryStatus struct {
-	Pending        uint       `json:"pending" required:"true"`
-	Speaking       bool       `json:"speaking" required:"true"`
-	TextEnabled    bool       `json:"text_enabled" required:"true"`
-	VoiceRequested bool       `json:"voice_requested" required:"true"`
-	History        []Delivery `json:"history" required:"true"`
-	Evicted        uint64     `json:"evicted" required:"true"`
+	Pending        uint          `json:"pending" required:"true"`
+	Speaking       bool          `json:"speaking" required:"true"`
+	TextEnabled    bool          `json:"text_enabled" required:"true"`
+	VoiceRequested bool          `json:"voice_requested" required:"true"`
+	History        Vec[Delivery] `json:"history" required:"true"`
+	Evicted        uint64        `json:"evicted" required:"true"`
 }
 
 func (v *DeliveryStatus) UnmarshalJSON(data []byte) error {
@@ -173,15 +173,5 @@ type EngineerRuntimeStatus struct {
 
 func (v *EngineerRuntimeStatus) UnmarshalJSON(data []byte) error {
 	type wire EngineerRuntimeStatus
-	return decodeObject(data, (*wire)(v), true)
-}
-
-type EngineerReport struct {
-	Status  EngineerStatus         `json:"status" required:"true"`
-	Runtime *EngineerRuntimeStatus `json:"runtime"`
-}
-
-func (v *EngineerReport) UnmarshalJSON(data []byte) error {
-	type wire EngineerReport
 	return decodeObject(data, (*wire)(v), true)
 }

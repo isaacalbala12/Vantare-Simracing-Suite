@@ -56,15 +56,15 @@ type Registration struct {
 }
 
 type LauncherStatus struct {
-	Version        uint32           `json:"version" required:"true"`
-	UpdatedMs      uint64           `json:"updated_ms" required:"true"`
-	Profiles       []Registration   `json:"profiles" required:"true"`
-	StartupProfile *string          `json:"startup_profile"`
-	Error          *string          `json:"error"`
-	Progress       string           `json:"progress" required:"true"`
-	Running        bool             `json:"running" required:"true"`
-	Decision       *Decision        `json:"decision"`
-	Extension      *ExecutionStatus `json:"extension,omitzero"`
+	Version        uint32            `json:"version" required:"true"`
+	UpdatedMs      uint64            `json:"updated_ms" required:"true"`
+	Profiles       Vec[Registration] `json:"profiles" required:"true"`
+	StartupProfile *string           `json:"startup_profile"`
+	Error          *string           `json:"error"`
+	Progress       string            `json:"progress" required:"true"`
+	Running        bool              `json:"running" required:"true"`
+	Decision       *Decision         `json:"decision"`
+	Extension      *ExecutionStatus  `json:"extension,omitzero"`
 }
 
 func (v *LauncherStatus) UnmarshalJSON(data []byte) error {
@@ -129,27 +129,6 @@ func LauncherStatusBytes(status *LauncherStatus) ([]byte, error) {
 	return jsonx.Marshal(legacy)
 }
 
-// Las listas vacías se escriben [] como un Vec, nunca null.
-func (v LauncherStatus) MarshalJSON() ([]byte, error) {
-	type wire LauncherStatus
-	v.Profiles = orEmpty(v.Profiles)
-	return jsonx.Marshal(wire(v))
-}
-func (v Decision) MarshalJSON() ([]byte, error) {
-	type wire Decision
-	v.Actions = orEmpty(v.Actions)
-	return jsonx.Marshal(wire(v))
-}
-func (v ExecutionStatus) MarshalJSON() ([]byte, error) {
-	type wire ExecutionStatus
-	v.Capabilities, v.Events = orEmpty(v.Capabilities), orEmpty(v.Events)
-	return jsonx.Marshal(wire(v))
-}
-func (v RunResults) MarshalJSON() ([]byte, error) {
-	type wire RunResults
-	v.Steps = orEmpty(v.Steps)
-	return jsonx.Marshal(wire(v))
-}
 func orEmpty[T any](s []T) []T {
 	if s == nil {
 		return []T{}
@@ -168,9 +147,9 @@ func (v *Decision) UnmarshalJSON(data []byte) error {
 }
 
 type Decision struct {
-	ID      uint64           `json:"id" required:"true"`
-	Message string           `json:"message" required:"true"`
-	Actions []LauncherAction `json:"actions" required:"true"`
+	ID      uint64              `json:"id" required:"true"`
+	Message string              `json:"message" required:"true"`
+	Actions Vec[LauncherAction] `json:"actions" required:"true"`
 }
 
 type RequestID string
@@ -344,14 +323,14 @@ func (v *ExecutionEvent) UnmarshalJSON(data []byte) error {
 }
 
 type ExecutionStatus struct {
-	Instance         ResidentInstance `json:"instance" required:"true"`
-	Capabilities     []Capability     `json:"capabilities" required:"true"`
-	FirstRetainedSeq RunID            `json:"first_retained_seq" required:"true"`
-	Events           []ExecutionEvent `json:"events" required:"true"`
-	Question         *QuestionScope   `json:"question,omitzero"`
-	Active           *RunScope        `json:"active,omitzero"`
-	Results          *RunResults      `json:"results,omitzero"`
-	Ownership        *Ownership       `json:"ownership,omitzero"`
+	Instance         ResidentInstance    `json:"instance" required:"true"`
+	Capabilities     Vec[Capability]     `json:"capabilities" required:"true"`
+	FirstRetainedSeq RunID               `json:"first_retained_seq" required:"true"`
+	Events           Vec[ExecutionEvent] `json:"events" required:"true"`
+	Question         *QuestionScope      `json:"question,omitzero"`
+	Active           *RunScope           `json:"active,omitzero"`
+	Results          *RunResults         `json:"results,omitzero"`
+	Ownership        *Ownership          `json:"ownership,omitzero"`
 }
 
 func (v *ExecutionStatus) UnmarshalJSON(data []byte) error {
@@ -514,9 +493,9 @@ func (v *ProfileOwnership) UnmarshalJSON(data []byte) error {
 }
 
 type Ownership struct {
-	Kind     string             `wire:"kind"`
-	Revision string             `wire:"revision" required:"true" checked:"revision"`
-	Profiles []ProfileOwnership `wire:"profiles" required:"true"`
+	Kind     string                `wire:"kind"`
+	Revision string                `wire:"revision" required:"true" checked:"revision"`
+	Profiles Vec[ProfileOwnership] `wire:"profiles" required:"true"`
 }
 
 const (
@@ -669,7 +648,7 @@ type RunResults struct {
 	Mode        RunMode           `json:"mode" required:"true"`
 	Outcome     *ChainOutcome     `json:"outcome"`
 	RetryFailed bool              `json:"retry_failed" required:"true"`
-	Steps       []StepResult      `json:"steps" required:"true"`
+	Steps       Vec[StepResult]   `json:"steps" required:"true"`
 }
 
 func (v *RunResults) UnmarshalJSON(data []byte) error {

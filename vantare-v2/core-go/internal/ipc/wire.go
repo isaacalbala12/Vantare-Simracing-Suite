@@ -74,6 +74,11 @@ func (q WireQuality[T]) MarshalJSON() ([]byte, error) {
 	}
 }
 
+// Vec es un Vec de Rust: vacío se escribe [], nunca null.
+type Vec[T any] []T
+
+func (v Vec[T]) MarshalJSON() ([]byte, error) { return jsonx.Marshal(orEmpty([]T(v))) }
+
 type CarClassDTO struct {
 	ID   uint32
 	Name string
@@ -247,7 +252,7 @@ func marshalTagged(v any, tag string, variants map[string][]string) ([]byte, err
 	body = strconv.AppendQuote(body, tag)
 	for _, name := range fields {
 		field, _ := value.Type().FieldByName(name)
-		data, err := marshalWireValue(value.FieldByIndex(field.Index))
+		data, err := jsonx.Marshal(value.FieldByIndex(field.Index).Interface())
 		if err != nil {
 			return nil, err
 		}
@@ -326,7 +331,7 @@ func marshalExternal(v any) ([]byte, error) {
 	if payload.Type() == reflect.TypeFor[struct{}]() {
 		return strconv.AppendQuote(nil, tag), nil
 	}
-	data, err := marshalWireValue(payload)
+	data, err := jsonx.Marshal(payload.Interface())
 	if err != nil {
 		return nil, err
 	}
@@ -383,11 +388,4 @@ func unmarshalExternal(data []byte, dst any) error {
 		return nil
 	}
 	return protocol("variante desconocida")
-}
-
-func marshalWireValue(v reflect.Value) ([]byte, error) {
-	if v.Kind() == reflect.Slice && v.IsNil() && v.Type() != reflect.TypeFor[json.RawMessage]() {
-		return []byte("[]"), nil
-	}
-	return jsonx.Marshal(v.Interface())
 }

@@ -1,9 +1,9 @@
 package ipc
 
 type SessionAlertsFeed struct {
-	Version     uint8                `json:"version" required:"true"`
-	UpdatedAtMs uint64               `json:"updatedAtMs" required:"true"`
-	Events      []SessionAlertsEvent `json:"events" required:"true"`
+	Version     uint8                   `json:"version" required:"true"`
+	UpdatedAtMs uint64                  `json:"updatedAtMs" required:"true"`
+	Events      Vec[SessionAlertsEvent] `json:"events" required:"true"`
 }
 
 func (v *SessionAlertsFeed) UnmarshalJSON(data []byte) error {

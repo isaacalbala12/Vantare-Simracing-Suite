@@ -141,7 +141,7 @@ mod programa {
         let demanda = Arc::new(Mutex::new(None));
         let buzon: Buzon = Arc::default();
         let demo = o.demo.then(Demo::nueva).transpose()?;
-        let mut derechos = None;
+        let mut derechos: Option<Derechos> = None;
         // Solo en producto convive con el programa actual (#3048).
         let mut enlace = None;
         let incompatible = Arc::new(AtomicBool::new(false));

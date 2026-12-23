@@ -850,11 +850,8 @@ fn filas(o: &Obra<'_>, colocadas: &[(Columna, f32, f32)], ancho: f32) -> Value {
                 con(
                     estilo_pildora(x, w),
                     json!({
-                        "tipo": o.pildora(),
                         "color": "$color.vueltas_texto.{fila.vueltas_tipo}",
                         "fondo": "$color.vueltas_fondo.{fila.vueltas_tipo}",
-                        "radio": radio_chip,
-                        "alinear_texto": "centro",
                     }),
                 ),
             )),
@@ -862,13 +859,10 @@ fn filas(o: &Obra<'_>, colocadas: &[(Columna, f32, f32)], ancho: f32) -> Value {
                 "rating",
                 "{fila.rating_texto}",
                 con(
-                    estilo_pildora(x, w),
+                    estilo_pildora(x, w + o.g("cell_gap")),
                     json!({
-                        "tipo": o.pildora(),
                         "color": "$color.rating_texto.{fila.rating}",
                         "fondo": "$color.rating_fondo.{fila.rating}",
-                        "radio": radio_chip,
-                        "alinear_texto": "centro",
                     }),
                 ),
             )),

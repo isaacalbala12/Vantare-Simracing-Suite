@@ -15,16 +15,19 @@ pub const PAUSA: f32 = 22.0;
 /// Medio rango de la tira (`relative::STRIP_S`).
 const TIRA_S: f64 = 10.0;
 
-fn estilos() -> Value {
-    serde_json::from_str(ESTILOS).unwrap_or(Value::Null)
+/// El estilo es fijo: se lee una vez (se consulta varias veces por foto y una
+/// por punto de la tira).
+fn estilos() -> &'static Value {
+    static LEIDO: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
+    LEIDO.get_or_init(|| serde_json::from_str(ESTILOS).unwrap_or(Value::Null))
 }
 
 /// Lectura de tokens: `n("geometry.row_height")`.
-struct Tokens(Value);
+struct Tokens(&'static Value);
 
 impl Tokens {
     fn v(&self, ruta: &str) -> &Value {
-        ruta.split('.').fold(&self.0, |v, p| &v[p])
+        ruta.split('.').fold(self.0, |v, p| &v[p])
     }
     fn n(&self, ruta: &str) -> f32 {
         self.v(ruta).as_f64().unwrap_or(0.0) as f32

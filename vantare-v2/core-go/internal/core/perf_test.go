@@ -1,6 +1,7 @@
 package core_test
 
 import (
+	"math"
 	"runtime"
 	"testing"
 	"time"
@@ -61,8 +62,14 @@ func (d *driving) next() *domain.Observation {
 	o.Origin.ReceivedAt, o.Origin.SourceTime, o.Origin.HasSourceTime = at, at, true
 	const photosPerLap = 1000
 	lap, part := uint32(d.n/photosPerLap), float64(d.n%photosPerLap)/photosPerLap
+	// En carrera y con el reloj andando, para que el avance, las horas de paso y
+	// las diferencias de clase trabajen.
+	o.State.Session.ElapsedS = domain.Reliable(at.Seconds())
+	o.State.Session.Kind = domain.Reliable(domain.SessionKind{Tag: domain.SessionKindRace})
 	for i := range o.State.Cars {
 		car := &o.State.Cars[i]
+		done := float64(d.n)/photosPerLap + float64(len(o.State.Cars)-i)*0.008
+		lap, part := uint32(done), done-math.Floor(done)
 		car.InPits = domain.Reliable(false)
 		car.Laps = domain.Reliable(lap)
 		car.LapDistanceM = domain.Reliable(part * 5000)
@@ -83,7 +90,7 @@ type sink struct{ sequence uint64 }
 func (s *sink) Observe(_, next *domain.Snapshot) { s.sequence = next.Sequence }
 
 func TestSteadyStateDoesNotAllocate(t *testing.T) {
-	source := &driving{rows: recording(t)}
+	source := &driving{rows: grid(recording(t), 100)}
 	c := core.New(1)
 	c.Events = &sink{}
 	reader := c.Subscribe()
@@ -155,8 +162,26 @@ func TestMemoryDoesNotGrow(t *testing.T) {
 	runtime.KeepAlive(c)
 }
 
-func BenchmarkPhoto47(b *testing.B) {
-	source := &driving{rows: recording(b)}
+func BenchmarkPhoto47(b *testing.B) { benchmarkPhoto(b, 47) }
+
+func BenchmarkPhoto100(b *testing.B) { benchmarkPhoto(b, 100) }
+
+// grid completa la parrilla grabada hasta n coches.
+func grid(rows []domain.Observation, n int) []domain.Observation {
+	for r := range rows {
+		cars := rows[r].State.Cars
+		for i := len(cars); i < n; i++ {
+			car := cars[i%47]
+			car.ID, car.Position = domain.CarID(1000+i), domain.Reliable(uint32(i+1))
+			cars = append(cars[:i:i], car)
+		}
+		rows[r].State.Cars = cars
+	}
+	return rows
+}
+
+func benchmarkPhoto(b *testing.B, cars int) {
+	source := &driving{rows: grid(recording(b), cars)}
 	c := core.New(1)
 	reader := c.Subscribe()
 	var photo domain.Photo

@@ -33,9 +33,13 @@ func (c *Core) merge(next *domain.Photo, observation *domain.Observation) error 
 	next.Origin = observation.Origin
 	state := &next.State
 	sanitize(state)
-	c.derive.run(state)
-	if state.SourceState != domain.SourceStatePaused {
-		c.trackers.derive(observation.Origin.Source, state)
+	paused := state.SourceState == domain.SourceStatePaused
+	if !paused {
+		c.progress.update(observation.Origin.Source, state)
+	}
+	c.derive.run(state, &c.progress)
+	if !paused {
+		c.trackers.derive(observation.Origin.Source, state, &c.progress)
 	}
 	next.Epoch, next.Sequence = c.epoch, 1
 	if c.current.Epoch == c.epoch {
@@ -52,8 +56,6 @@ type trackers struct {
 	energy   fuelTracker
 	delta    deltaTracker
 	stint    stintTracker
-	trend    trendTracker
-	laps     lapClock
 }
 
 func (t *trackers) invalidate() {
@@ -62,9 +64,7 @@ func (t *trackers) invalidate() {
 	t.delta.invalidate()
 }
 
-func (t *trackers) derive(source domain.Source, state *domain.State) {
-	// Antes que nadie, y también sin jugador: de él depende el delta.
-	t.laps.derive(source, state)
+func (t *trackers) derive(source domain.Source, state *domain.State, track *progress) {
 	player := state.Player
 	if player == nil {
 		t.invalidate()
@@ -76,10 +76,9 @@ func (t *trackers) derive(source domain.Source, state *domain.State) {
 		t.energy.reset()
 		t.delta.reset()
 		t.stint.reset()
-		t.trend.reset()
 		t.scope, t.hasScope = scope, true
 	}
-	t.trend.derive(state.Cars, player.Car)
+	track.trends(state.Cars, player.Car)
 	car := state.PlayerCar()
 	if car == nil {
 		t.invalidate()
@@ -90,7 +89,8 @@ func (t *trackers) derive(source domain.Source, state *domain.State) {
 	t.energy.deriveEnergy(player, car, neutral)
 	t.delta.derive(player, car, state.Session.TrackLengthM)
 	deltaReferences(player, car, state.Cars)
-	t.stint.derive(player, car, &state.Session)
+	done, ok := track.of(car, state.Session.TrackLengthM)
+	t.stint.derive(player, car, &state.Session, option{done, ok})
 }
 
 // sanitize es la frontera de confianza: un NaN, un infinito o un valor

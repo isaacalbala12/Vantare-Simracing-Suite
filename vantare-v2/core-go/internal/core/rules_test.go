@@ -25,6 +25,7 @@ func warm(t *testing.T) (*Core, *domain.Observation) {
 		o = lapPhoto(ms(100*i), p.lap, p.level, p.distance, p.elapsed)
 		o.State.Player.Fuel.Energy = rel(p.energy)
 		o.State.Cars[0].RelativeS = rel(5 - float64(p.lap))
+		o.State.Session.ElapsedS = rel(0.1 * float64(i))
 		observe(t, c, o)
 	}
 	return c, o
@@ -237,7 +238,7 @@ func TestStintBoundaries(t *testing.T) {
 	feed := func(laps uint32, pits domain.Quality[bool], level, distance, elapsed float64) domain.Player {
 		p := domain.Player{Fuel: domain.Fuel{LevelL: rel(level)}}
 		session := domain.Session{ElapsedS: rel(elapsed), TrackLengthM: rel(1000.0)}
-		s.derive(&p, &domain.Car{Laps: rel(laps), InPits: pits, LapDistanceM: rel(distance)}, &session)
+		s.derive(&p, &domain.Car{Laps: rel(laps), InPits: pits, LapDistanceM: rel(distance)}, &session, option{float64(laps) + distance/1000, true})
 		return p
 	}
 	in, out := rel(true), rel(false)
@@ -252,12 +253,26 @@ func TestStintBoundaries(t *testing.T) {
 	eq(t, feed(3, in, 59, 0, 170).PitService.RefuelAddedL, f64{}, "parado no es repostar")
 }
 
+// trendFeed pasa relativos con el jugador (coche 1) cruzando meta cada vez que
+// cambia de vuelta.
+func trendFeed() func(lap uint32, cars ...domain.Car) []domain.Car {
+	g := &progress{player: 1, cars: map[domain.CarID]*track{}}
+	for id := range domain.CarID(8) {
+		g.cars[id+1] = &track{}
+	}
+	return func(lap uint32, cars ...domain.Car) []domain.Car {
+		me := g.cars[1]
+		me.crossed, me.lap = lap != me.lap, lap
+		all := append([]domain.Car{{ID: 1}}, cars...)
+		g.trends(all, 1)
+		return all
+	}
+}
+
 func TestTrendNativeWinsAndAMissingRivalIsForgotten(t *testing.T) {
-	tr := &trendTracker{}
+	photo := trendFeed()
 	feed := func(lap uint32, gap f64, native f64) domain.Car {
-		cars := []domain.Car{{ID: 1, Laps: rel(lap)}, {ID: 2, RelativeS: gap, RelativeTrendSPerLap: native}}
-		tr.derive(cars, 1)
-		return cars[1]
+		return photo(lap, domain.Car{ID: 2, RelativeS: gap, RelativeTrendSPerLap: native})[1]
 	}
 	feed(1, rel(5.0), f64{})
 	eq(t, feed(2, rel(4.0), rel(9.0)).RelativeTrendSPerLap, rel(9.0), "nativa")

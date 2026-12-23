@@ -22,11 +22,11 @@ type ranked struct {
 	index       int
 }
 
-func (d *deriver) run(state *domain.State) {
-	relative(state)
+func (d *deriver) run(state *domain.State, track *progress) {
+	relative(state, track)
 	d.classPositions(state.Cars, state.Session.MissingPosition)
 	d.gaps(state.Cars)
-	d.classGaps(state.Cars)
+	d.classGaps(state, track)
 	lapsRemaining(&state.Session, state.Cars)
 }
 
@@ -37,9 +37,9 @@ func (d *deriver) sort() []ranked {
 	return d.order
 }
 
-// relative es el respaldo del tráfico respecto al jugador, sin memoria: el
+// relative es el respaldo del tráfico respecto al jugador: el
 // camino corto con signo entre dos posiciones de la vuelta, en una sola escala.
-func relative(state *domain.State) {
+func relative(state *domain.State, track *progress) {
 	player := state.PlayerCar()
 	if player == nil {
 		for i := range state.Cars {
@@ -49,7 +49,8 @@ func relative(state *domain.State) {
 		return
 	}
 	// Copias: el jugador es uno de los coches que se escriben abajo.
-	laps, distance := player.Laps, player.LapDistanceM
+	distance := player.LapDistanceM
+	me, hasMe := track.of(player, state.Session.TrackLengthM)
 	mine := lapPlace{}
 	mine.time, mine.hasTime = currentFinite(player.TrackTimeS)
 	mine.estimate, mine.hasEstimate = positive(player.EstimatedLapS)
@@ -65,36 +66,53 @@ func relative(state *domain.State) {
 	hasFrom = hasFrom && hasLength && from >= 0 && from <= length
 	for i := range state.Cars {
 		car := &state.Cars[i]
-		car.RelativeLaps = relativeLaps(laps, distance, car, state.Session.TrackLengthM)
+		// Las vueltas salen del mismo reparto que los segundos.
+		car.RelativeLaps = domain.Quality[int32]{}
 		// Se conserva la señal actual del adaptador con su calidad; la
 		// aproximación solo respalda su ausencia.
-		if _, ok := car.RelativeS.Current(); ok {
-			continue
+		if _, ok := car.RelativeS.Current(); !ok {
+			car.RelativeS = relativeSeconds(car, mine, from, hasFrom, period, hasPeriod, length)
 		}
-		car.RelativeS = domain.Quality[float64]{}
-		if car.InPits == domain.Reliable(true) {
-			continue
-		}
-		theirs, ok1 := currentFinite(car.TrackTimeS)
-		estimate, ok2 := positive(car.EstimatedLapS)
-		var seconds float64
-		if mine.hasTime && mine.hasEstimate && ok1 && ok2 {
-			// El tiempo del rival pasa a la escala del jugador antes de restar.
-			difference := float64(theirs*(mine.estimate/estimate)) - mine.time
-			seconds = difference - float64(math.Round(difference/mine.estimate)*mine.estimate)
-		} else {
-			to, ok := currentFinite(car.LapDistanceM)
-			if !ok || !hasFrom || !hasPeriod || to < 0 || to > length {
-				continue
+		if them, ok := track.of(car, state.Session.TrackLengthM); ok && hasMe {
+			laps := them - me
+			if seconds, ok := car.RelativeS.Current(); ok && mine.hasEstimate {
+				laps -= seconds / mine.estimate
 			}
-			metres := to - from
-			metres -= float64(math.Round(metres/length) * length)
-			seconds = float64(metres / length * period)
-		}
-		if isFinite(seconds) {
-			car.RelativeS = domain.Estimated(seconds)
+			// Al más cercano: el coche con una vuelta menos que va justo delante
+			// está a -0,99 vueltas y es -1.
+			if laps = math.Round(laps); laps >= math.MinInt32 && laps <= math.MaxInt32 {
+				car.RelativeLaps = domain.Estimated(int32(laps))
+			}
 		}
 	}
+}
+
+// relativeSeconds es el camino corto hasta el rival; hueco si está en boxes.
+func relativeSeconds(car *domain.Car, mine lapPlace, from float64, hasFrom bool, period float64, hasPeriod bool, length float64) domain.Quality[float64] {
+	var none domain.Quality[float64]
+	if car.InPits == domain.Reliable(true) {
+		return none
+	}
+	theirs, ok1 := currentFinite(car.TrackTimeS)
+	estimate, ok2 := positive(car.EstimatedLapS)
+	var seconds float64
+	if mine.hasTime && mine.hasEstimate && ok1 && ok2 {
+		// El tiempo del rival pasa a la escala del jugador antes de restar.
+		difference := float64(theirs*(mine.estimate/estimate)) - mine.time
+		seconds = difference - float64(math.Round(difference/mine.estimate)*mine.estimate)
+	} else {
+		to, ok := currentFinite(car.LapDistanceM)
+		if !ok || !hasFrom || !hasPeriod || to < 0 || to > length {
+			return none
+		}
+		metres := to - from
+		metres -= float64(math.Round(metres/length) * length)
+		seconds = float64(metres / length * period)
+	}
+	if !isFinite(seconds) {
+		return none
+	}
+	return domain.Estimated(seconds)
 }
 
 // lapPlace es dónde está el jugador en la vuelta, en su propia escala.
@@ -106,31 +124,6 @@ type lapPlace struct {
 func currentFinite(q domain.Quality[float64]) (float64, bool) {
 	v, ok := q.Current()
 	return v, ok && isFinite(v)
-}
-
-func relativeLaps(playerLaps domain.Quality[uint32], playerDistance domain.Quality[float64], car *domain.Car, trackLength domain.Quality[float64]) domain.Quality[int32] {
-	var none domain.Quality[int32]
-	length, ok := trackLength.Current()
-	if !ok || !isFinite(length) || length <= 0 {
-		return none
-	}
-	mine, ok1 := playerDistance.Current()
-	theirs, ok2 := car.LapDistanceM.Current()
-	if !ok1 || !ok2 || !(mine >= 0 && mine < length) || !(theirs >= 0 && theirs < length) {
-		return none
-	}
-	theirLaps, ok1 := car.Laps.Current()
-	myLaps, ok2 := playerLaps.Current()
-	if !ok1 || !ok2 {
-		return none
-	}
-	// Al más cercano, no truncado: el coche con una vuelta menos que va justo
-	// delante está a -0,99 vueltas y es -1.
-	progress := math.Round(float64(theirLaps) - float64(myLaps) + (theirs-mine)/length)
-	if !(progress >= math.MinInt32 && progress <= math.MaxInt32) {
-		return none
-	}
-	return domain.Estimated(int32(progress))
 }
 
 // classPositions: orden por posición global entre los coches de la clase. Si a
@@ -220,9 +213,11 @@ func (d *deriver) gaps(cars []domain.Car) {
 	}
 }
 
-// classGaps es la misma resta con la clase como vecindad, sobre los gaps
-// generales. El líder de la clase queda a 0 s.
-func (d *deriver) classGaps(cars []domain.Car) {
+// classGaps es, fuera de carrera, la misma resta de los gaps generales con la
+// clase como vecindad; el líder de la clase queda a 0 s. En carrera es el tiempo
+// desde que ese coche pasó por donde va cada uno (raceGap).
+func (d *deriver) classGaps(state *domain.State, track *progress) {
+	cars := state.Cars
 	d.order = d.order[:0]
 	for i := range cars {
 		if cars[i].Class == nil {
@@ -232,6 +227,9 @@ func (d *deriver) classGaps(cars []domain.Car) {
 			d.order = append(d.order, ranked{uint32(cars[i].Class.ID), rank, i})
 		}
 	}
+	kind, ok := state.Session.Kind.Current()
+	race := ok && kind.Tag == domain.SessionKindRace
+	var leader, ahead *domain.Car // en carrera
 	var previous struct {
 		class, rank     uint32
 		overall, leader seconds
@@ -243,12 +241,24 @@ func (d *deriver) classGaps(cars []domain.Car) {
 		car := &cars[entry.index]
 		overall := secondsOf(car.GapLeader)
 		if entry.rank == 1 {
+			leader, ahead = car, car
 			if !current(car.GapClassLeader) {
 				car.GapClassLeader = estimatedGap(0)
 			}
 			baselineClass, baseline = entry.class, overall
 			previous.class, previous.rank = entry.class, entry.rank
 			previous.overall, previous.leader, previous.ok = overall, seconds{0, true}, true
+			continue
+		}
+		if race {
+			switch {
+			case leader == nil || previous.class != entry.class || previous.rank+1 != entry.rank:
+				leader, ahead = nil, nil // falta un coche de la clase
+			default:
+				raceGap(state, track, car, leader, ahead)
+				ahead = car
+			}
+			previous.class, previous.rank = entry.class, entry.rank
 			continue
 		}
 		leader := secondsOf(car.GapClassLeader)
@@ -282,6 +292,106 @@ func (d *deriver) classGaps(cars []domain.Car) {
 		previous.class, previous.rank = entry.class, entry.rank
 		previous.overall, previous.leader, previous.ok = overall, leader, true
 	}
+}
+
+// raceGaps es, en carrera, el tiempo desde que el líder de la clase, y el de
+// delante, pasaron por donde va cada coche; con una vuelta o más, vueltas. Manda
+// lo que dé LMU. Sin historia de ese paso: la resta de siempre si el líder de la
+// clase es el general y, si no, la diferencia de posición como estimada. Deja a
+// classGaps solo el cero del líder de clase.
+func (d *deriver) raceGaps(state *domain.State, track *progress) {
+	var leader, ahead *domain.Car
+	var previous ranked
+	for _, entry := range d.sort() {
+		car := &state.Cars[entry.index]
+		switch {
+		case entry.rank == 1:
+			leader, ahead = car, car
+		case leader == nil || previous.class != entry.class || previous.rank+1 != entry.rank:
+			leader, ahead = nil, nil // falta un coche de la clase
+		default:
+			overall := leader.Position == domain.Reliable(uint32(1))
+			classGap(&car.GapClassLeader, state, track, car, leader, leader, car.GapLeader, overall)
+			native := domain.Quality[domain.Gap]{}
+			if a, ok := car.Position.Current(); ok {
+				if b, ok := ahead.Position.Current(); ok && b+1 == a {
+					native = car.GapAhead
+				}
+			}
+			classGap(&car.GapClassAhead, state, track, car, ahead, leader, native, overall)
+			ahead = car
+		}
+		previous = entry
+	}
+}
+
+// raceGap rellena las diferencias de car con el líder de su clase y con el de
+// delante. Manda lo que dé LMU: el gap al líder si es el general y el intervalo
+// si el de delante en la clase lo es también en la general.
+func raceGap(state *domain.State, track *progress, car, leader, ahead *domain.Car) {
+	overall := leader.Position == domain.Reliable(uint32(1))
+	var toLeader, toAhead domain.Quality[domain.Gap]
+	if overall {
+		toLeader = car.GapLeader
+	}
+	a, ok1 := car.Position.Current()
+	if b, ok2 := ahead.Position.Current(); ok1 && ok2 && b+1 == a {
+		toAhead = car.GapAhead
+	}
+	classGap(&car.GapClassLeader, state, track, car, leader, leader, toLeader, overall)
+	classGap(&car.GapClassAhead, state, track, car, ahead, leader, toAhead, overall)
+}
+
+// classGap rellena la diferencia de car con other: la de LMU, el tiempo desde
+// que other pasó por aquí y, sin esa historia, la resta de siempre si el líder
+// de la clase es el general y la posición si no.
+func classGap(dst *domain.Quality[domain.Gap], state *domain.State, track *progress,
+	car, other, leader *domain.Car, native domain.Quality[domain.Gap], overall bool) {
+	switch gap, ok := track.since(other.ID, car.ID); {
+	case current(*dst):
+	case current(native):
+		*dst = native
+	case ok:
+		*dst = domain.Estimated(gap)
+	default:
+		mine, theirs := secondsOf(car.GapLeader), secondsOf(other.GapLeader)
+		if other == leader {
+			theirs = seconds{0, true}
+		}
+		if overall && mine.ok && theirs.ok && mine.s >= theirs.s {
+			*dst = estimatedGap(mine.s - theirs.s)
+			return
+		}
+		*dst = byPosition(state.Session.TrackLengthM, track, car, other)
+	}
+}
+
+// byPosition es la diferencia sin historia: el tiempo que separa las dos
+// posiciones al ritmo de quien va delante (mTimeIntoLap) y, sin él, la
+// diferencia de avance por la vuelta estimada de quien persigue.
+func byPosition(length domain.Quality[float64], track *progress, car, other *domain.Car) domain.Quality[domain.Gap] {
+	mine, ok1 := track.of(car, length)
+	theirs, ok2 := track.of(other, length)
+	ahead := theirs - mine
+	if !ok1 || !ok2 || ahead < 0 {
+		return domain.Quality[domain.Gap]{}
+	}
+	if ahead >= 1 {
+		return domain.Estimated(domain.GapLaps(uint32(ahead)))
+	}
+	own, hasOwn := positive(car.EstimatedLapS)
+	their, hasTheir := positive(other.EstimatedLapS)
+	a, hasA := currentFinite(car.TrackTimeS)
+	b, hasB := currentFinite(other.TrackTimeS)
+	if hasOwn && hasTheir && hasA && hasB {
+		s := b - float64(a*(their/own))
+		s += float64(math.Round(ahead-s/their) * their)
+		return estimatedGap(max(s, 0))
+	}
+	if hasOwn {
+		return estimatedGap(float64(ahead * own))
+	}
+	return domain.Quality[domain.Gap]{}
 }
 
 // lapsRemaining = vueltas totales − completadas por el líder.

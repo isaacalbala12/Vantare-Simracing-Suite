@@ -8,7 +8,7 @@ import (
 
 type gapQ = domain.Quality[domain.Gap]
 
-func derive(state *domain.State) { (&deriver{}).run(state) }
+func derive(state *domain.State) { (&deriver{}).run(state, &progress{}) }
 
 func classed(id, position uint32, class domain.ClassID) domain.Car {
 	return domain.Car{ID: domain.CarID(id), Position: rel(position), Class: &domain.Class{ID: class}}
@@ -176,7 +176,7 @@ func TestClassGaps(t *testing.T) {
 	cars := []domain.Car{classed(1, 1, 10), classed(2, 3, 10), classed(3, 5, 10)}
 	d.classPositions(cars, 0)
 	cars[0].GapLeader, cars[1].GapLeader, cars[2].GapLeader = timeGap(0), timeGap(2), timeGap(3.5)
-	d.classGaps(cars)
+	d.classGaps(&domain.State{Cars: cars}, &progress{})
 	eq(t, cars[0].GapClassLeader, estGap(0), "líder")
 	eq(t, cars[1].GapClassLeader, estGap(2), "2º")
 	eq(t, cars[1].GapClassAhead, estGap(2), "2º")
@@ -186,7 +186,7 @@ func TestClassGaps(t *testing.T) {
 	cars = []domain.Car{classed(1, 1, 10), classed(2, 2, 20), classed(3, 3, 10), classed(4, 4, 20)}
 	d.classPositions(cars, 0)
 	cars[2].GapClassAhead, cars[3].GapClassLeader = timeGap(1.5), timeGap(6)
-	d.classGaps(cars)
+	d.classGaps(&domain.State{Cars: cars}, &progress{})
 	eq(t, cars[0].GapClassLeader, estGap(0), "líder")
 	eq(t, cars[2].GapClassLeader, estGap(1.5), "encadenado")
 	eq(t, cars[2].GapClassAhead, timeGap(1.5), "nativo")
@@ -198,13 +198,13 @@ func TestClassGaps(t *testing.T) {
 	d.classPositions(cars, 0)
 	cars[1].ClassPosition = domain.Quality[uint32]{}
 	cars[0].GapLeader, cars[2].GapLeader = timeGap(0), timeGap(4)
-	d.classGaps(cars)
+	d.classGaps(&domain.State{Cars: cars}, &progress{})
 	eq(t, cars[2].GapClassLeader, gapQ{}, "hueco de rango")
 
 	cars = []domain.Car{classed(1, 1, 10), classed(2, 2, 10)}
 	d.classPositions(cars, 0)
 	cars[0].GapLeader, cars[1].GapLeader = timeGap(30), rel(domain.GapLaps(1))
-	d.classGaps(cars)
+	d.classGaps(&domain.State{Cars: cars}, &progress{})
 	eq(t, cars[1].GapClassLeader, gapQ{}, "vuelta de por medio")
 	eq(t, cars[1].GapClassAhead, gapQ{}, "vuelta de por medio")
 }

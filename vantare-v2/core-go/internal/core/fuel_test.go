@@ -115,3 +115,27 @@ func TestLapProjectionFromWhereItStartsMeasuring(t *testing.T) {
 		}
 	}
 }
+
+// Un ritmo nuevo y estable entra a la cuarta vuelta seguida; veFraction puede
+// bailar un poco al alza sin tirar la vuelta.
+func TestFuelAverageAcceptsASteadyNewPace(t *testing.T) {
+	s := &stintSim{t: t, c: core.New(1), fuel: 90}
+	want := func(p domain.Player, litres float64, what string) {
+		t.Helper()
+		if got, ok := p.Fuel.PerLapL.Current(); !ok || math.Abs(got-litres) > 0.1 {
+			t.Fatalf("%s: %+v, se esperaba %v", what, p.Fuel.PerLapL, litres)
+		}
+	}
+	want(s.laps(5, 3), 3, "en verde")
+	want(s.laps(4, 1.8), 3, "tres vueltas bajas aún no bastan")
+	want(s.laps(3, 1.8), 1.8, "ritmo nuevo")
+	s = &stintSim{t: t, c: core.New(1), fuel: 90}
+	s.laps(2, 3)
+	s.drive(0, 0.5, 3)
+	s.fuel += 0.3 // 0,003 de veFraction
+	p := s.drive(0.5, 1, 3)
+	p = s.drive(0, 0.1, 3)
+	if n := p.Fuel.EnergyPerLap; n.Level != domain.QualityEstimated || math.Abs(n.Value-0.027) > 0.002 {
+		t.Fatalf("energía con un baile de veFraction: %+v", n)
+	}
+}

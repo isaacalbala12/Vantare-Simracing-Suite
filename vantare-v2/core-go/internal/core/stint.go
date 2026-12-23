@@ -16,12 +16,13 @@ type stintTracker struct {
 	}
 	inPits    bool
 	hasInPits bool
-	lap       struct { // vuelta en curso: nivel y metro donde se empezó a medir
-		lap         uint32
-		level, from float64
-		ok          bool
+	// Medida del consumo previsto: nivel y avance donde empezó, y el mínimo
+	// visto desde entonces, contra el que se delata un repostaje lento.
+	lap struct {
+		lap                    uint32
+		level, low, from, last float64
+		ok                     bool
 	}
-	lastLevel option
 	stopLevel option // nivel al detenerse en la parada
 }
 
@@ -40,20 +41,21 @@ func finiteOption(q domain.Quality[float64]) option {
 
 func (t *stintTracker) reset() { *t = stintTracker{} }
 
-func (t *stintTracker) derive(player *domain.Player, car *domain.Car, session *domain.Session) {
+func (t *stintTracker) derive(player *domain.Player, car *domain.Car, session *domain.Session, done option) {
 	laps, hasLaps := car.Laps.Current()
 	inPits, hasInPits := car.InPits.Current()
 	level := finiteOption(player.Fuel.LevelL)
 	if hasLaps {
 		t.stint(player, laps, hasInPits && !inPits, finiteOption(session.ElapsedS))
 	}
-	t.projection(player, car, laps, hasLaps, level, finiteOption(session.TrackLengthM))
+	if !hasLaps || !level.ok || !done.ok || inPits {
+		t.lap.ok = false // en boxes o garaje no se mide
+	} else {
+		t.projection(player, laps, level.v, done.v)
+	}
 	t.refuel(player, hasInPits && inPits, level)
 	if hasInPits {
 		t.inPits, t.hasInPits = inPits, true
-	}
-	if level.ok {
-		t.lastLevel = level
 	}
 }
 
@@ -75,30 +77,17 @@ func (t *stintTracker) stint(player *domain.Player, laps uint32, onTrack bool, e
 }
 
 // projection lleva los litros gastados en lo que va de vuelta a la vuelta
-// entera. En FCY cae y deja ver el ahorro.
-func (t *stintTracker) projection(player *domain.Player, car *domain.Car, laps uint32, hasLaps bool, level, length option) {
-	distance := finiteOption(car.LapDistanceM)
-	if !hasLaps || !level.ok || !distance.ok || !length.ok || length.v <= 0 {
-		t.lap.ok = false
-		return
+// entera. En FCY cae y deja ver el ahorro. La medida empieza de nuevo con la
+// vuelta, al repostar y si el avance retrocede (vuelta de formación).
+func (t *stintTracker) projection(player *domain.Player, laps uint32, level, done float64) {
+	m := &t.lap
+	if !m.ok || m.lap != laps || level > m.low+refuelEpsilon || done < m.last-startHalfLap {
+		m.lap, m.level, m.low, m.from, m.ok = laps, level, level, done, true
 	}
-	refuelled := t.lastLevel.ok && level.v > t.lastLevel.v+refuelEpsilon
-	if !t.lap.ok || t.lap.lap != laps || refuelled {
-		t.lap.lap, t.lap.level, t.lap.from, t.lap.ok = laps, level.v, distance.v, true
-		// El contador de vueltas puede llegar antes de que la distancia vuelva a 0.
-		if distance.v > float64(0.98*length.v) {
-			t.lap.from -= length.v
-		}
-	}
-	if current(player.Fuel.LapProjectionL) {
-		return
-	}
-	used := t.lap.level - level.v
-	if !(used > 0) {
-		return
-	}
+	m.low, m.last = min(m.low, level), done
+	used := m.level - level
 	// El gasto se divide entre lo recorrido desde que se mide, no desde meta.
-	if fraction := (distance.v - t.lap.from) / length.v; fraction >= minLapFraction && fraction <= 1 {
+	if fraction := done - m.from; !current(player.Fuel.LapProjectionL) && used > 0 && fraction >= minLapFraction && fraction <= 1 {
 		player.Fuel.LapProjectionL = domain.Estimated(used / fraction)
 	}
 }

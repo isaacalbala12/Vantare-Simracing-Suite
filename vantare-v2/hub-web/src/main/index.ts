@@ -17,7 +17,7 @@ import {
   shell,
 } from "electron";
 import { calendarIcsName } from "../contract/generated/calendar";
-import type { SettingsView } from "../contract/generated/contract";
+import type { HostToUi, SettingsView } from "../contract/generated/contract";
 import {
   HOST_PROTOCOL_VERSION,
   reportExportName,
@@ -198,6 +198,12 @@ async function start() {
     host.send({ kind: "ready" });
   };
   const removeReview = host.listen(review.receive);
+  // Un cierre pedido (Alt+F4) antes de que la interfaz conecte se guarda para
+  // ella: el host solo lo pide una vez.
+  let missedClose: HostToUi | undefined;
+  const removeMissedClose = host.listen((message) => {
+    if (message.kind === "closeRequested" && !disconnect) missedClose = message;
+  });
   // The same closed QA bootstrap as createHost; captures never emit OS notices.
   const notices = notificationDelivery({
     mockRequested: process.env.VANTARE_HUB_HOST === "mock",
@@ -243,6 +249,7 @@ async function start() {
     ipcMain.removeListener("vantare:mounted", contentMounted);
     ipcMain.removeHandler(launcherReviewChannel);
     removeReview();
+    removeMissedClose();
     removeHostFailure();
     calendarNotices.close();
     notices.operations.close();
@@ -614,6 +621,8 @@ async function start() {
     try {
       frame.postMessage("vantare:port", null, [port2]);
       port1.postMessage(hello);
+      if (missedClose) port1.postMessage(missedClose);
+      missedClose = undefined;
       connected = true;
       acknowledge();
     } catch {

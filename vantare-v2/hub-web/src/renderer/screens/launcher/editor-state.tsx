@@ -1,4 +1,3 @@
-import { useQueryClient } from "@tanstack/react-query";
 import {
   createContext,
   type Dispatch,
@@ -10,10 +9,13 @@ import {
   useRef,
   useState,
 } from "react";
-import type {
-  ProfileDraft,
-  ProfileEditorView,
+import {
+  type ProfileDraft,
+  type ProfileEditorView,
+  profileLimits,
 } from "../../../contract/generated/contract";
+import { isProfileDraft } from "../../../contract/profile-validation";
+import { useDraft, useDrafts } from "../../app/drafts";
 import { useHost } from "../../app/Host";
 import type { Client } from "../../bridge/client";
 import { profileText as text } from "../../i18n/profile-editor";
@@ -26,6 +28,8 @@ export interface EditorSnapshot extends ProfileEditorView {
   isNew: boolean;
   stepKeys: string[];
   restored?: boolean;
+  /** Ya salió un guardado: al volver hay que releer antes de repetirlo. */
+  sent?: boolean;
   preparedDuplicate?: boolean;
   argumentLossFromRevision?: boolean;
 }
@@ -52,21 +56,57 @@ const EditorContext = createContext<{
   update: (patch: Partial<ProfileDraft>) => void;
   close: () => void;
 } | null>(null);
-const draftKey = ["launcher", "profileDraft"] as const;
-const guardKey = ["launcher", "profileDraftGuard"] as const;
+const draftKey = "launcher.profile";
+// Una guarda por cliente, viva también mientras se mira otra sección.
+const guarded = new WeakSet<Client>();
 export function isDirty(value: EditorSnapshot | null | undefined): boolean {
   return (
     !!value && JSON.stringify(value.draft) !== JSON.stringify(value.original)
   );
 }
+export function argumentLoss(value: EditorSnapshot): number {
+  return value.original.steps.filter(
+    (step) =>
+      step.hasCustomArguments &&
+      !value.draft.steps.some(
+        (current) =>
+          current.key !== null &&
+          current.key === step.key &&
+          current.appId === step.appId,
+      ),
+  ).length;
+}
+// Al salir a pista el Hub se cierra sin preguntar: se guarda lo que ya se podría
+// guardar sin confirmar nada.
+function liveSave(value: EditorSnapshot | undefined) {
+  if (!value || value.pending || !isDirty(value)) return;
+  const { draft } = value;
+  if (
+    value.preparedDuplicate && value.sent
+      ? true
+      : !draft.name.trim() ||
+        new TextEncoder().encode(draft.name).length > profileLimits.name ||
+        !draft.steps.length ||
+        !isProfileDraft(draft) ||
+        argumentLoss(value) > 0
+  )
+    return;
+  return {
+    method: "launcher.profile.save" as const,
+    draft,
+    baseRevision: value.revision,
+  };
+}
 export function ProfileEditorProvider({ children }: { children: ReactNode }) {
-  const query = useQueryClient();
+  const drafts = useDrafts();
   const { client } = useHost();
   const toast = useToastManager();
-  const [value, set] = useState<EditorSnapshot | null>(() => {
-    const saved = query.getQueryData<EditorSnapshot | null>(draftKey);
-    return saved ? { ...saved, pending: false, restored: true } : null;
+  useState(() => {
+    const saved = drafts.get<EditorSnapshot>(draftKey);
+    if (saved)
+      drafts.set(draftKey, { ...saved, pending: false, restored: true });
   });
+  const [value, set] = useDraft<EditorSnapshot | null>(draftKey, null);
   const [confirmClose, setConfirmClose] = useState(false);
   const [tab, setTab] = useState<"profiles" | "applications">("profiles");
   const [createApplication, setCreateApplication] = useState(false);
@@ -86,28 +126,17 @@ export function ProfileEditorProvider({ children }: { children: ReactNode }) {
     wasEditing.current = value !== null;
   }, [value]);
   useEffect(() => {
-    query.setQueryDefaults(draftKey, { gcTime: Infinity });
-    query.setQueryData(draftKey, value);
-  }, [query, value]);
-  useEffect(() => {
-    if (!client) return;
-    const prior = query.getQueryData<{ client: Client; dispose: () => void }>(
-      guardKey,
-    );
-    if (prior?.client === client) return;
-    prior?.dispose();
-    // Owned by this Client's lifetime, including while another section is visible.
-    // Client.close clears guards; the cache retains at most one binding per session.
-    const dispose = client.addCloseGuard((reason) => {
+    if (!client || guarded.has(client)) return;
+    guarded.add(client);
+    client.addCloseGuard((reason) => {
       if (reason === "live") return true;
-      const saved = query.getQueryData<EditorSnapshot | null>(draftKey);
+      const saved = drafts.get<EditorSnapshot>(draftKey);
       if (!saved?.pending && !isDirty(saved)) return true;
       toast.add({ title: text.unsaved, type: "warn" });
       return false;
     });
-    query.setQueryDefaults(guardKey, { gcTime: Infinity });
-    query.setQueryData(guardKey, { client, dispose });
-  }, [client, query, toast]);
+    client.addLiveSave?.(() => liveSave(drafts.get<EditorSnapshot>(draftKey)));
+  }, [client, drafts, toast]);
   const close = () => {
     if (value?.pending) return;
     if (isDirty(value)) setConfirmClose(true);

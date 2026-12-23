@@ -7,6 +7,9 @@ const timeText = {
   stints: (n: number) => `${n} ${n === 1 ? "stint" : "stints"}`,
 };
 
+export const strategyCloseUnsaved =
+  "Tienes una estrategia a medio escribir. Vuelve a cerrar para salir sin guardarla.";
+
 export const strategy = {
   symbols: { more: "⋯", add: "+", flag: "⚑", next: "›" },
   returnToCollection: "← Tus estrategias",

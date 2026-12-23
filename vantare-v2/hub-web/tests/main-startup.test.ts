@@ -6,7 +6,9 @@ import fixture from "../fixtures/ajustes-base.json";
 import { HOST_PROTOCOL_VERSION } from "../src/contract/generated/contract";
 import { launcherReviewChannel } from "../src/contract/launcher-review-bridge";
 
+const posted: unknown[] = [];
 afterEach(() => {
+  posted.length = 0;
   vi.resetModules();
   vi.unstubAllEnvs();
   vi.doUnmock("electron");
@@ -145,7 +147,9 @@ async function prepare(
       port1 = Object.assign(new EventEmitter(), {
         start: vi.fn(),
         close: vi.fn(),
-        postMessage: vi.fn(),
+        postMessage: vi.fn((message: unknown) => {
+          posted.push(message);
+        }),
       });
       port2 = {};
     },
@@ -170,6 +174,10 @@ async function prepare(
     Notification: {},
   }));
   const hosts = vi.fn();
+  const listeners = new Set<(message: unknown) => void>();
+  const emit = (message: unknown) => {
+    for (const receive of listeners) receive(message);
+  };
   vi.doMock("../src/main/host", () => ({
     createHost: () => {
       hosts();
@@ -182,13 +190,27 @@ async function prepare(
               window: { ...fixture.window, minimized },
             }),
         send,
-        listen: () => () => {},
+        listen: (receive: (message: unknown) => void) => {
+          listeners.add(receive);
+          return () => listeners.delete(receive);
+        },
         close: vi.fn(),
       };
     },
   }));
   await import("../src/main/index");
-  return { windows, calls, send, app, ipc, openReview, hosts, exit, failure };
+  return {
+    windows,
+    calls,
+    send,
+    app,
+    ipc,
+    openReview,
+    hosts,
+    exit,
+    failure,
+    emit,
+  };
 }
 async function boot(
   minimized: boolean,
@@ -363,6 +385,20 @@ it("only opens the native review for the connected main frame and one ticket", a
   } finally {
     sender.emit("destroyed");
   }
+}, 15000);
+
+// Alt+F4 antes de que la interfaz conecte: la petición de cierre le espera (#3049).
+it("hands a close requested before the renderer connected to it", async () => {
+  const { window, connect, emit } = await boot(false);
+  const close = { kind: "closeRequested", reason: "window" };
+  emit(close);
+  connect();
+  const [channel, , ports] = window.webContents.mainFrame.postMessage.mock
+    .calls[0] as unknown as [string, null, unknown[]];
+  expect(channel).toBe("vantare:port");
+  expect(ports).toHaveLength(1);
+  expect(posted).toContainEqual(close);
+  window.webContents.emit("destroyed");
 }, 15000);
 
 // VANTA-138 P6 (#2785): `ready` lets the launcher confirm an updated generation

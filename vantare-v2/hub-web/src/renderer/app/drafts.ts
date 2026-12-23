@@ -30,6 +30,7 @@ function createDrafts() {
     },
     get: <T>(key: string) => values.get(key) as T | undefined,
     set(key: string, value: unknown) {
+      if (Object.is(values.get(key), value)) return;
       if (value === undefined) values.delete(key);
       else values.set(key, value);
       publish();
@@ -37,9 +38,10 @@ function createDrafts() {
     some: (prefix: string) =>
       [...values.keys()].some((key) => key.startsWith(prefix)),
     remove(prefix: string) {
+      let removed = false;
       for (const key of [...values.keys()])
-        if (key.startsWith(prefix)) values.delete(key);
-      publish();
+        if (key.startsWith(prefix)) removed = values.delete(key);
+      if (removed) publish();
     },
     clear() {
       // Lo que quede a medias de la persona anterior ya no puede escribir.
@@ -77,12 +79,13 @@ export function useDraft<T>(
   const set = useCallback(
     (next: SetStateAction<T>) => {
       if (epoch !== drafts.epoch()) return;
-      drafts.set(
-        key,
+      const current = drafts.get<T>(key) ?? initial;
+      const value =
         typeof next === "function"
-          ? (next as (current: T) => T)(drafts.get<T>(key) ?? initial)
-          : next,
-      );
+          ? (next as (current: T) => T)(current)
+          : next;
+      // Sin cambios no se avisa: un aviso repinta en el acto, fuera del lote de React.
+      if (!Object.is(value, current)) drafts.set(key, value);
     },
     [drafts, key, epoch, initial],
   );

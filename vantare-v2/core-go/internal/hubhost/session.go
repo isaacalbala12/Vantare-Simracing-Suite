@@ -533,6 +533,9 @@ func (s *Session) RequestClose(reason module.CloseReason) error {
 // Closing implementa [module.Host].
 func (s *Session) Closing() bool { return s.closing != "" }
 
+// Handshaken dice si la interfaz ya ha saludado; el Calendario lo espera.
+func (s *Session) Handshaken() bool { return s.handshaken }
+
 func (s *Session) Background(command any, done func(module.Host, any, error) error) error {
 	if _, busy := s.remotes[backgroundID]; busy {
 		return module.ErrBusy

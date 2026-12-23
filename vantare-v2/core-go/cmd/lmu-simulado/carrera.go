@@ -51,6 +51,7 @@ type circuito struct {
 	nombre     string
 	largo      float64
 	x, z, y, v []float64 // un punto por cajón de 10 m; v es la velocidad de referencia
+	t          []float64 // segundos de la vuelta de referencia al llegar a cada cajón
 }
 
 type plantilla struct {
@@ -160,8 +161,10 @@ func trazar(nombre string, largo float64) (circuito, error) {
 	for _, v := range p.v {
 		vuelta += cajon / v
 	}
+	p.t = make([]float64, n+1)
 	for c := range p.v {
 		p.v[c] *= vuelta / 225
+		p.t[c+1] = p.t[c] + cajon/p.v[c]
 	}
 	return p, nil
 }
@@ -203,7 +206,8 @@ type carrera struct {
 	imagen     []byte
 	parrilla   []byte // documento REST standings
 	sesionREST []byte
-	cambioED   bool // la clasificación se reescribió en este paso
+	verdad     []byte // quién rodea al jugador en pista, para comprobar lo que pinta un overlay
+	cambioED   bool   // la clasificación se reescribió en este paso
 }
 
 func nuevaCarrera(p *plantilla, semilla uint64, numero int32) *carrera {
@@ -266,6 +270,14 @@ func mod(a, n int) int { return ((a % n) + n) % n }
 func (r *carrera) referencia(s float64) float64 {
 	v := r.p.pista.v
 	return v[mod(int(math.Floor(s/cajon)), len(v))]
+}
+
+// tiempoEn es el mTimeIntoLap de LMU: sale de la posición en pista, no del
+// cronómetro, y de su diferencia salen los segundos entre dos coches cercanos.
+func (r *carrera) tiempoEn(en float64) float64 {
+	t := r.p.pista.t
+	i := min(int(en/cajon), len(t)-2)
+	return t[i] + (t[i+1]-t[i])*min(1, en/cajon-float64(i))
 }
 
 func (r *carrera) sector(en float64) int {
@@ -552,7 +564,7 @@ func (r *carrera) filaScoring(f []byte, i int) {
 	escribirF64(f, 304, -c.v)
 	orientacion(f, 336, p.rumbo)
 	f[457] = byte([...]int{0, 1, 2, 3, 4}[c.estado])
-	escribirF64(f, 464, r.reloj-c.inicioVuelta)
+	escribirF64(f, 464, r.tiempoEn(en)/c.ritmo)
 	escribirF64(f, 472, 225/c.ritmo)
 	f[506] = 1
 	if c.vueltaLimpia {
@@ -618,10 +630,36 @@ func (r *carrera) filaTelemetria(f []byte, i int) {
 // menu deja la imagen como el menú principal: sin sesión ni coches.
 func (r *carrera) menu() {
 	clear(r.imagen[cabecera:])
-	r.parrilla, r.sesionREST, r.cambioED = []byte("[]"), []byte("{}"), true
+	r.parrilla, r.sesionREST, r.verdad, r.cambioED = []byte("[]"), []byte("{}"), []byte("menu\n"), true
+}
+
+// vecinos lista los coches más próximos al jugador en pista, de delante a detrás.
+func (r *carrera) vecinos() []byte {
+	largo := r.p.pista.largo
+	yo := &r.coches[r.jugador]
+	type vecino struct {
+		metros float64
+		coche  *coche
+	}
+	var todos []vecino
+	for i := range r.coches {
+		c := &r.coches[i]
+		todos = append(todos, vecino{math.Remainder(c.s-yo.s, largo), c})
+	}
+	slices.SortFunc(todos, func(a, b vecino) int { return compara(b.metros, a.metros) })
+	yoEn := slices.IndexFunc(todos, func(v vecino) bool { return v.coche == yo })
+	t := fmt.Appendf(nil, "t=%.1f amarilla=%d\n", r.reloj, r.amarilla)
+	for _, v := range todos[max(0, yoEn-6):min(len(todos), yoEn+7)] {
+		c := v.coche
+		seg := math.Remainder(r.tiempoEn(math.Mod(c.s, largo))-r.tiempoEn(math.Mod(yo.s, largo)), 225) / yo.ritmo
+		t = fmt.Appendf(t, "P%-2d #%-4s %-10s %-5s %+7.0f m %+6.1f s  vueltas %+d  boxes=%v azul=%v última %.3f mejor %.3f\n", c.posicion, c.numero, c.conductor, c.clase,
+			v.metros, seg, int((c.s-yo.s-v.metros)/largo+math.Copysign(0.5, c.s-yo.s-v.metros)), c.estado >= entrando, c.azul, c.ultima, c.mejor)
+	}
+	return t
 }
 
 func (r *carrera) documentos() {
+	r.verdad = r.vecinos()
 	type fila struct {
 		CarNumber     string  `json:"carNumber"`
 		Flag          string  `json:"flag"`

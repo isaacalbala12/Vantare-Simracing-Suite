@@ -231,7 +231,7 @@ func crearMemoria() ([]byte, func(), error) {
 	}, nil
 }
 
-type documentos struct{ parrilla, sesion []byte }
+type documentos struct{ parrilla, sesion, verdad []byte }
 
 // servir publica el REST en el puerto de LMU; devuelve error si está ocupado.
 func servir(actual *atomic.Pointer[documentos]) (*http.Server, error) {
@@ -252,6 +252,7 @@ func servir(actual *atomic.Pointer[documentos]) (*http.Server, error) {
 	}
 	responder("/rest/watch/standings", func(d *documentos) []byte { return d.parrilla })
 	responder("/rest/watch/sessionInfo", func(d *documentos) []byte { return d.sesion })
+	responder("/simulado/vecinos", func(d *documentos) []byte { return d.verdad }) // no existe en LMU
 	servidor := &http.Server{Handler: rutas, ReadHeaderTimeout: time.Second}
 	go func() { _ = servidor.Serve(oyente) }()
 	return servidor, nil
@@ -282,7 +283,7 @@ func jugar(o opciones) error {
 	publicar := func() {
 		copy(vista, r.imagen)
 		if r.cambioED {
-			actual.Store(&documentos{r.parrilla, r.sesionREST})
+			actual.Store(&documentos{r.parrilla, r.sesionREST, r.verdad})
 		}
 	}
 	publicar()
@@ -327,7 +328,7 @@ func jugar(o opciones) error {
 			switch que {
 			case "sesion":
 				sesion++
-				r = nuevaCarrera(p, o.semilla+uint64(cambio), [...]int32{enCarrera, 5, 1}[sesion%3])
+				r = nuevaCarrera(p, o.semilla+uint64(cambio)+1, [...]int32{enCarrera, 5, 1}[sesion%3])
 				publicar()
 			case "pausa":
 				estado, finEstado = que, time.After(duraEstado)
@@ -341,7 +342,7 @@ func jugar(o opciones) error {
 			cambio++
 		case <-finEstado:
 			if estado == "menu" {
-				r = nuevaCarrera(p, o.semilla+uint64(cambio), r.numero)
+				r = nuevaCarrera(p, o.semilla+uint64(cambio)+1, r.numero)
 				publicar()
 			}
 			fmt.Println(time.Now().Format("15:04:05"), "fin de", estado)

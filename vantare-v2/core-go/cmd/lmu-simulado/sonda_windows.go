@@ -72,6 +72,7 @@ func sonda(argv []string) error {
 			estados[r.foto.State.SourceState]++
 		}
 		fmt.Printf("%s: %d fotos, por estado (0 espera,1 vivo,2 pausa,3 caducado,4 perdido) %v\n", nombre, len(fotos[i]), estados)
+		transiciones(fotos[i], fotos[0])
 	}
 	if *archivoMarcas != "" {
 		marcas, err := leerMarcas(*archivoMarcas)
@@ -86,6 +87,21 @@ func sonda(argv []string) error {
 		return comparar(fotos[0], fotos[1])
 	}
 	return nil
+}
+
+// transiciones lista cada cambio de estado, clase de sesión o parrilla, con los
+// segundos desde la primera foto del primer núcleo.
+func transiciones(fotos, origen []recibida) {
+	antes := ""
+	for _, r := range fotos {
+		s := r.foto.State
+		ahora := fmt.Sprintf("estado %d, sesión %d, %d coches, jugador %v, con dorsales %v", s.SourceState, s.Session.Kind.Value.Tag, len(s.Cars), s.Player != nil,
+			len(s.Cars) > 0 && s.Cars[0].Number != "")
+		if ahora != antes {
+			antes = ahora
+			fmt.Printf("  +%.2f s: %s\n", (r.en - origen[0].en).Seconds(), ahora)
+		}
+	}
 }
 
 func instante(s float64) int64 { return int64(math.Round(s * 1e6)) }
@@ -143,7 +159,7 @@ func retrasos(nombre string, fotos []recibida, marcas map[int64][]time.Duration)
 // (5 Hz) y los mandos del jugador (cambian en cada escritura).
 func clave(s *domain.Snapshot) string {
 	p := s.State.Player
-	k := fmt.Sprintf("%d %.9f %d", s.State.SourceState, s.State.Session.ElapsedS.Value, len(s.State.Cars))
+	k := fmt.Sprintf("%d %d %.9f %d", s.State.SourceState, s.State.Session.Kind.Value.Tag, s.State.Session.ElapsedS.Value, len(s.State.Cars))
 	if p != nil {
 		k += fmt.Sprintf(" %v %v %v %v", p.Telemetry.SpeedMps.Value, p.Telemetry.Steering.Value, p.Telemetry.EngineSpeedRadS.Value, p.Fuel.LevelL.Value)
 	}

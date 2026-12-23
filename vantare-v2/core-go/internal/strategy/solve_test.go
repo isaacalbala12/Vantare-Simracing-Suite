@@ -243,7 +243,7 @@ func TestServiceGridFollowsBudget(t *testing.T) {
 		}
 		changed, _ := effectiveInput(&input)
 		m, err := newModel(&changed)
-		if err != nil || float64(grid.FuelLiters) != amount(m.fuel.step) || float64(grid.VEPercent) != amount(m.ve.step) {
+		if err != nil || float64(grid.FuelLiters) != amount(m.res[0].step) || float64(grid.VEPercent) != amount(m.res[1].step) {
 			t.Fatal(grid, err)
 		}
 		if coarse && (grid.FuelLiters < 8.2 || grid.VEPercent < 10) {

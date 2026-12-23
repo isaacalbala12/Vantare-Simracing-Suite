@@ -61,7 +61,7 @@ type mounted struct {
 type model struct {
 	input      Input
 	dims       dimensions
-	fuel, ve   resource
+	res        [2]resource // combustible y energía
 	levels     []savingLevel
 	fuelWeight float64
 	tyres      tyreModel
@@ -126,10 +126,10 @@ func newModel(input *Input) (*model, error) {
 		c.do(err)
 		return r
 	}
-	m.fuel = grid(scalar.FuelCapacityLiters.Value, scalar.FuelPerLapLiters.Value, scalar.Discretization.FuelLiters)
-	m.ve = grid(scalar.VECapacityPercent.Value, scalar.VEPerLapPercent.Value, scalar.Discretization.VEPercent)
-	m.fuel.perLap = c.units(float64(scalar.FuelPerLapLiters.Value))
-	m.ve.perLap = c.units(float64(scalar.VEPerLapPercent.Value))
+	m.res[0] = grid(scalar.FuelCapacityLiters.Value, scalar.FuelPerLapLiters.Value, scalar.Discretization.FuelLiters)
+	m.res[1] = grid(scalar.VECapacityPercent.Value, scalar.VEPerLapPercent.Value, scalar.Discretization.VEPercent)
+	m.res[0].perLap = c.units(float64(scalar.FuelPerLapLiters.Value))
+	m.res[1].perLap = c.units(float64(scalar.VEPerLapPercent.Value))
 	// Las reservas se validan aunque no haya ningún candidato completo.
 	_, err = reserveAmount(input.FuelReserve, float64(scalar.FuelPerLapLiters.Value), scalar.RaceLaps)
 	c.do(err)
@@ -232,8 +232,8 @@ func (m *model) buildLevels() error {
 		seen[level.Level] = true
 		costs(level, "saving")
 		if len(m.dims.DriverProfiles) == 0 {
-			within := c.units(float64(level.FuelSavedPerLap)) <= m.fuel.perLap
-			within = within && c.units(float64(level.VESavedPerLap)) <= m.ve.perLap
+			within := c.units(float64(level.FuelSavedPerLap)) <= m.res[0].perLap
+			within = within && c.units(float64(level.VESavedPerLap)) <= m.res[1].perLap
 			c.check(within, "saving exceeds consumption")
 		}
 		if used(level) {
@@ -255,53 +255,42 @@ func (m *model) level(id string) (*savingLevel, error) {
 }
 
 // usage es el consumo de `laps` vueltas desde `start`.
-func (m *model) usage(start, laps uint32, driverID string, level *savingLevel) (fuel, ve int64, err error) {
+func (m *model) usage(start, laps uint32, driverID string, level *savingLevel) (pair, error) {
+	var total pair
 	d, err := m.driver(driverID)
 	if err != nil {
-		return 0, 0, err
+		return total, err
 	}
-	savedFuel, err := units(float64(level.FuelSavedPerLap))
+	saved, err := unitsOf(level.FuelSavedPerLap, level.VESavedPerLap)
 	if err != nil {
-		return 0, 0, err
+		return total, err
 	}
-	savedVE, err := units(float64(level.VESavedPerLap))
-	if err != nil {
-		return 0, 0, err
-	}
-	const exceeds = "saving exceeds weather consumption"
+	// Sin clima todas las vueltas consumen igual.
+	times, end := int64(1), start+laps
 	if len(m.weather.timeline) == 0 {
-		// Sin clima todas las vueltas consumen igual.
-		f, v := d.fuel-savedFuel, d.ve-savedVE
-		if laps > 0 {
-			if err := require(f >= 0 && v >= 0, exceeds); err != nil {
-				return 0, 0, err
+		times, end = int64(laps), min(start+1, end)
+	}
+	for lap := start; lap < end; lap++ {
+		var one pair
+		for i, base := range d.use {
+			if one[i], err = m.weather.consumption(i == 0, lap, d.id, base); err != nil {
+				return total, err
 			}
 		}
-		return f * int64(laps), v * int64(laps), nil
+		one = one.minus(saved)
+		if err := require(one[0] >= 0 && one[1] >= 0, "saving exceeds weather consumption"); err != nil {
+			return total, err
+		}
+		total = total.plus(pair{one[0] * times, one[1] * times})
 	}
-	for lap := start; lap < start+laps; lap++ {
-		f, err := m.weather.consumption(true, lap, d.id, d.fuel)
-		if err != nil {
-			return 0, 0, err
-		}
-		v, err := m.weather.consumption(false, lap, d.id, d.ve)
-		if err != nil {
-			return 0, 0, err
-		}
-		f, v = f-savedFuel, v-savedVE
-		if err := require(f >= 0 && v >= 0, exceeds); err != nil {
-			return 0, 0, err
-		}
-		fuel, ve = fuel+f, ve+v
-	}
-	return fuel, ve, nil
+	return total, nil
 }
 
 // stint evalúa un tramo. El desgaste de cada vuelta depende de la edad de las
 // ruedas en ella (#2691): la vuelta k del tramo cuenta con edad tyres.age + k.
 func (m *model) stint(start, laps uint32, fuel int64, driverID string, level *savingLevel, tyres mounted) (Evaluation, error) {
 	var e Evaluation
-	used, _, err := m.usage(start, 1, driverID, level)
+	used, err := m.usage(start, 1, driverID, level)
 	if err != nil {
 		return e, err
 	}
@@ -313,7 +302,7 @@ func (m *model) stint(start, laps uint32, fuel int64, driverID string, level *sa
 	degradation := float64(m.input.DegradationPerLapSeconds.Value)
 	e.GreenSeconds = F64(count * d.base)
 	e.DegradationSeconds = F64(count * (count - 1) / 2 * degradation)
-	e.FuelWeightSeconds = F64((float64(count*amount(fuel)) - float64(count*(count-1)/2*amount(used))) * m.fuelWeight)
+	e.FuelWeightSeconds = F64((float64(count*amount(fuel)) - float64(count*(count-1)/2*amount(used[0]))) * m.fuelWeight)
 	e.SavingSeconds = F64(count * float64(level.TimeCostPerLap))
 	if tyres.age > 0 {
 		e.DegradationSeconds += F64(float64(count*float64(tyres.age)) * degradation)
@@ -340,11 +329,11 @@ func (m *model) stint(start, laps uint32, fuel int64, driverID string, level *sa
 		sum, levelFuel := 0.0, fuel
 		for lap := start; lap < start+laps; lap++ {
 			sum += float64(amount(levelFuel) * m.fuelWeight)
-			used, _, err := m.usage(lap, 1, driverID, level)
+			used, err := m.usage(lap, 1, driverID, level)
 			if err != nil {
 				return e, err
 			}
-			levelFuel -= used
+			levelFuel -= used[0]
 		}
 		e.FuelWeightSeconds = F64(sum)
 	}
@@ -353,8 +342,7 @@ func (m *model) stint(start, laps uint32, fuel int64, driverID string, level *sa
 }
 
 // pitTimes son los segundos de repostar, energía, ruedas, servicio y total.
-func (m *model) pitTimes(fuelLiters, vePercent float64, changeTyres bool) (fuel, ve, tyre, service, total float64) {
-	p := &m.input.PitCost
+func (p *PitCost) times(fuelLiters, vePercent float64, changeTyres bool) (fuel, ve, tyre, service, total float64) {
 	fuel = fuelLiters / float64(p.RefuelRateLPerS.Value)
 	ve = vePercent / float64(p.VERatePPerS.Value)
 	if changeTyres {
@@ -371,7 +359,7 @@ func (m *model) pitTimes(fuelLiters, vePercent float64, changeTyres bool) (fuel,
 // pit completa una parada con su coste y su desglose.
 func (m *model) pit(requested PitDecision) (PitDecision, float64) {
 	p := &m.input.PitCost
-	fuel, ve, tyre, service, total := m.pitTimes(float64(requested.FuelLiters), float64(requested.VEPercent), requested.ChangeTyres)
+	fuel, ve, tyre, service, total := p.times(float64(requested.FuelLiters), float64(requested.VEPercent), requested.ChangeTyres)
 	provenance := map[string]any{"kind": "derived", "sourceId": "strategy.solver.v2"}
 	confidence := map[string]any{"level": "high", "basis": "deterministic candidate service cost"}
 	evidence := map[string]any{"provenance": provenance, "confidence": confidence}

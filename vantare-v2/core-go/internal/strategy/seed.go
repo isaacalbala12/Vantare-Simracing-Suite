@@ -18,26 +18,21 @@ func greedySeed(done <-chan struct{}, m *model, deadline limit) (*ReplayResult, 
 	}
 	duration := float64(*m.dims.RaceDurationSeconds)
 	overrun := func(seconds float64) bool { return timeCmp(seconds, duration) >= 0 }
-	var initial load
-	initial.fuel, initial.ve = m.initialLoad()
+	initial := m.initialLoad()
 	minimumStints := len(m.dims.DriverSequence)
 	stops := 0
 	if n := m.input.EventRules.MinPitStops; n != nil {
 		stops = min(*n, math.MaxInt32)
 	}
 	minimumStints = max(minimumStints, stops+1)
-	_, fullPitSeconds := m.pit(PitDecision{FuelLiters: F64(amount(m.fuel.capacity)), VEPercent: F64(amount(m.ve.capacity)), ChangeTyres: true})
+	_, fullPitSeconds := m.pit(PitDecision{FuelLiters: F64(amount(m.res[0].capacity)), VEPercent: F64(amount(m.res[1].capacity)), ChangeTyres: true})
 	fastest := m.fastestLap()
 	for _, initialTyre := range m.tyres.initial() {
 		for levelIndex := range m.levels {
 			level := &m.levels[levelIndex]
 			var decision DecisionVector
 			tyre := initialTyre
-			fuel, err := units(initial.fuel)
-			if err != nil {
-				return nil, err
-			}
-			ve, err := units(initial.ve)
+			tank, err := unitsOf(F64(initial[0]), F64(initial[1]))
 			if err != nil {
 				return nil, err
 			}
@@ -63,7 +58,7 @@ func greedySeed(done <-chan struct{}, m *model, deadline limit) (*ReplayResult, 
 						continue
 					}
 					// Vuelta a vuelta: pedir el horizonte entero sería cuadrático.
-					var usedF, usedV int64
+					var used pair
 					var upper uint32
 					for laps := uint32(1); laps <= m.input.RaceLaps-lap; laps++ {
 						if cancelled(done) {
@@ -72,14 +67,12 @@ func greedySeed(done <-chan struct{}, m *model, deadline limit) (*ReplayResult, 
 						if seed.exceeded() {
 							return nil, nil
 						}
-						f, v, err := m.usage(lap+laps, 1, driver.id, level)
+						one, err := m.usage(lap+laps, 1, driver.id, level)
 						if err != nil {
 							return nil, err
 						}
-						usedF += f
-						usedV += v
-						life := float64(m.input.TyreLifeLaps.Value)
-						if usedF > fuel || usedV > ve || (life > 0 && float64(laps) > life) {
+						used = used.plus(one)
+						if !used.fits(tank) || m.wornOut(laps) {
 							break
 						}
 						upper = laps
@@ -91,17 +84,17 @@ func greedySeed(done <-chan struct{}, m *model, deadline limit) (*ReplayResult, 
 						if seed.exceeded() {
 							return nil, nil
 						}
-						f, v, err := m.usage(lap+1, laps, driver.id, level)
+						used, err := m.usage(lap+1, laps, driver.id, level)
 						if err != nil {
 							return nil, err
 						}
-						if f > fuel || v > ve {
+						if !used.fits(tank) {
 							continue
 						}
 						// Con el reloj ya conocido, descarta tramos finales pasados
 						// antes de reproducir toda su historia.
 						if (m.fuelWeight == 0 || m.dims.InitialFuelLiters != nil) && laps > 1 {
-							e, err := m.stint(lap+1, laps-1, fuel, driver.id, level, set)
+							e, err := m.stint(lap+1, laps-1, tank[0], driver.id, level, set)
 							if err != nil {
 								return nil, err
 							}
@@ -184,10 +177,7 @@ func greedySeed(done <-chan struct{}, m *model, deadline limit) (*ReplayResult, 
 					decision, replayed, end = trial, r, lap-1
 				}
 				lap = end
-				if fuel, err = units(float64(replayed.Reserve.Fuel.RemainingAmount)); err != nil {
-					return nil, err
-				}
-				if ve, err = units(float64(replayed.Reserve.VirtualEnergy.RemainingAmount)); err != nil {
+				if tank, err = unitsOf(replayed.Reserve.Fuel.RemainingAmount, replayed.Reserve.VirtualEnergy.RemainingAmount); err != nil {
 					return nil, err
 				}
 				if n := m.input.EventRules.MaxPitStops; n != nil && len(decision.PitStops) >= *n {
@@ -199,16 +189,14 @@ func greedySeed(done <-chan struct{}, m *model, deadline limit) (*ReplayResult, 
 					break
 				}
 				next := options[i]
-				f := (m.fuel.capacity - fuel) / m.fuel.step * m.fuel.step
-				v := (m.ve.capacity - ve) / m.ve.step * m.ve.step
-				pit := PitDecision{Lap: lap, FuelLiters: F64(amount(f)), VEPercent: F64(amount(v)),
+				fill := pair{m.res[0].top(tank[0]), m.res[1].top(tank[1])}
+				load := fill.minus(tank)
+				pit := PitDecision{Lap: lap, FuelLiters: F64(amount(load[0])), VEPercent: F64(amount(load[1])),
 					Compound: next.choice.compound, TyreFitment: next.choice.fitment, ChangeTyres: true}
 				_, seconds := m.pit(pit)
 				elapsed = float64(replayed.Evaluation.TotalSeconds) + seconds
 				decision.PitStops = append(slices.Clip(decision.PitStops), pit)
-				fuel += f
-				ve += v
-				tyre = next.choice
+				tank, tyre = fill, next.choice
 			}
 		}
 	}
@@ -231,9 +219,9 @@ func trimLastPit(done <-chan struct{}, m *model, best ReplayResult, deadline lim
 				break
 			}
 			pit := &trial.PitStops[len(trial.PitStops)-1]
-			amountOf, step := &pit.VEPercent, m.ve.step
+			amountOf, step := &pit.VEPercent, m.res[1].step
 			if fuel {
-				amountOf, step = &pit.FuelLiters, m.fuel.step
+				amountOf, step = &pit.FuelLiters, m.res[0].step
 			}
 			current, err := units(float64(*amountOf))
 			if err != nil {

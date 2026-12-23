@@ -11,13 +11,13 @@ func onePit(done <-chan struct{}, m, worst, cost *model, risk bool, deadline lim
 	rules := &m.input.EventRules
 	if n < 2 || n > 64 || m.dims.RaceDurationSeconds != nil || m.dims.InitialFuelLiters != nil || m.dims.InitialVEPercent != nil ||
 		len(m.pacePoints) == 0 || m.tyres.enabled() || len(m.dims.CompoundPace) > 0 || m.fuelWeight != 0 || m.dims.Weather != nil ||
-		m.fuel.perLap <= 0 || m.ve.perLap <= 0 || len(m.drivers) != 1 || len(m.levels) != 1 || len(m.dims.DriverSequence) > 0 ||
+		m.res[0].perLap <= 0 || m.res[1].perLap <= 0 || len(m.drivers) != 1 || len(m.levels) != 1 || len(m.dims.DriverSequence) > 0 ||
 		rules.MinPitStops != nil || rules.MaxPitStops != nil || len(rules.RequiredWindows) > 0 || len(m.rules.MandatoryCompounds) > 0 ||
 		len(m.rules.DriverLimits) > 0 || len(m.rules.AllowedCompoundsByClimate) > 0 {
 		return nil, nil
 	}
 	d := &m.drivers[0]
-	if d.fuel != m.fuel.perLap || d.ve != m.ve.perLap {
+	if d.use != (pair{m.res[0].perLap, m.res[1].perLap}) {
 		return nil, nil
 	}
 	required := func(r resource, spec any) (int64, error) {
@@ -32,15 +32,15 @@ func onePit(done <-chan struct{}, m, worst, cost *model, risk bool, deadline lim
 	for i, c := range []struct {
 		r    resource
 		spec any
-	}{{m.fuel, m.input.FuelReserve}, {worst.fuel, worst.input.FuelReserve}, {m.ve, m.input.VirtualEnergyReserve}, {worst.ve, worst.input.VirtualEnergyReserve}} {
+	}{{m.res[0], m.input.FuelReserve}, {worst.res[0], worst.input.FuelReserve}, {m.res[1], m.input.VirtualEnergyReserve}, {worst.res[1], worst.input.VirtualEnergyReserve}} {
 		var err error
 		if needs[i], err = required(c.r, c.spec); err != nil {
 			return nil, err
 		}
 	}
-	f := (max(needs[0], needs[1]) + m.fuel.step - 1) / m.fuel.step * m.fuel.step
-	v := (max(needs[2], needs[3]) + m.ve.step - 1) / m.ve.step * m.ve.step
-	if f > min(m.fuel.capacity, worst.fuel.capacity) || v > min(m.ve.capacity, worst.ve.capacity) {
+	f := (max(needs[0], needs[1]) + m.res[0].step - 1) / m.res[0].step * m.res[0].step
+	v := (max(needs[2], needs[3]) + m.res[1].step - 1) / m.res[1].step * m.res[1].step
+	if f > min(m.res[0].capacity, worst.res[0].capacity) || v > min(m.res[1].capacity, worst.res[1].capacity) {
 		return nil, nil
 	}
 	stint := func(index int, laps uint32) StintDecision {
@@ -103,13 +103,13 @@ func multiPitBound(done <-chan struct{}, m *model, deadline limit) (float64, boo
 	d := &m.drivers[0]
 	costs := make([]float64, n+1)
 	for length := 1; length <= n; length++ {
-		e, err := m.stint(1, uint32(length), m.fuel.capacity, d.id, &m.levels[0], mounted{})
+		e, err := m.stint(1, uint32(length), m.res[0].capacity, d.id, &m.levels[0], mounted{})
 		if err != nil {
 			return 0, false, err
 		}
 		costs[length] = float64(e.DegradationSeconds)
 	}
-	_, _, _, _, fixed := m.pitTimes(0, 0, false)
+	_, _, _, _, fixed := m.input.PitCost.times(0, 0, false)
 	previous, next := make([]float64, n+1), make([]float64, n+1)
 	for i := range previous {
 		previous[i] = math.Inf(1)

@@ -300,7 +300,8 @@ func greedyPlan(input *Input, fuel, ve resource, ceiling uint32, fixed fixedPlan
 				age += stints[i-1]
 			}
 			result.PitStops = append(result.PitStops, PitStop{done, F64(amount(f)), F64(amount(v)), change, input.PitCost.ServiceMode})
-			serviceSeconds += pitSeconds(input, f, v, change)
+			_, _, _, _, seconds := input.PitCost.times(amount(f), amount(v), change)
+			serviceSeconds += seconds
 			fuelLevel += f
 			veLevel += v
 		}

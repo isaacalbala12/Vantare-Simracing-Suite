@@ -2,6 +2,7 @@ package strategy
 
 import (
 	"cmp"
+	"maps"
 	"slices"
 	"strings"
 )
@@ -323,11 +324,15 @@ func (c choice) mounted(usage map[string]uint32, scalarAge uint32) mounted {
 	return mounted{c.compound, c.age(usage, scalarAge)}
 }
 
-// use apunta las vueltas en el juego; usage no puede ser nil si hay inventario.
-func (c choice) use(usage map[string]uint32, laps uint32) {
-	if c.fitment != nil {
-		for _, id := range c.fitment.ids() {
-			usage[id] += laps
-		}
+// use devuelve las vueltas de cada juego con las de este tramo; no toca usage.
+func (c choice) use(usage map[string]uint32, laps uint32) map[string]uint32 {
+	if c.fitment == nil {
+		return usage
 	}
+	next := map[string]uint32{}
+	maps.Copy(next, usage)
+	for _, id := range c.fitment.ids() {
+		next[id] += laps
+	}
+	return next
 }

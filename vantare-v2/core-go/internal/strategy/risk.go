@@ -2,6 +2,7 @@ package strategy
 
 import (
 	"math"
+	"slices"
 	"strings"
 )
 
@@ -44,7 +45,7 @@ func raise(value any, key string, upper float64) {
 
 func envelope(input *Input, resources bool) Input {
 	changed := *input
-	changed.Extra = object(deepCopy(normalize(objectOrEmpty(input.Extra))))
+	changed.Extra = object(normalize(objectOrEmpty(input.Extra)))
 	if p := object(changed.Extra["projection"]); p != nil {
 		if resources {
 			for _, key := range []string{"fuelConsumption", "virtualEnergyConsumption"} {
@@ -101,7 +102,7 @@ func envelope(input *Input, resources bool) Input {
 }
 
 func riskActive(expected, worst *model) bool {
-	return expected.fuel.perLap != worst.fuel.perLap || expected.ve.perLap != worst.ve.perLap ||
+	return expected.res[0].perLap != worst.res[0].perLap || expected.res[1].perLap != worst.res[1].perLap ||
 		totalCmp(float64(expected.input.TyreLifeLaps.Value), float64(worst.input.TyreLifeLaps.Value)) != 0
 }
 
@@ -135,61 +136,36 @@ func candidateDetail(replayed *ReplayResult, cost, full *model) (CandidateDetail
 }
 
 func hardRisks(m *model, decision *DecisionVector) ([]SolverRisk, error) {
-	initialFuel, initialVE := m.initialLoad()
-	fuel, err := units(initialFuel)
+	load := m.initialLoad()
+	tank, err := unitsOf(F64(load[0]), F64(load[1]))
 	if err != nil {
 		return nil, err
 	}
-	ve, err := units(initialVE)
+	l, err := m.ledger(decision)
 	if err != nil {
 		return nil, err
 	}
-	var age, lap uint32
-	usage := map[string]uint32{}
 	var risks []SolverRisk
-	seen := map[string]bool{}
 	report := func(violated bool, code, message string) {
-		if violated && !seen[code] {
-			seen[code] = true
+		if violated && !slices.ContainsFunc(risks, func(r SolverRisk) bool { return r.Code == code }) {
 			risks = append(risks, SolverRisk{code, message})
 		}
 	}
+	var age uint32
+	var usage map[string]uint32
 	for i, s := range decision.Stints {
-		level, err := m.level(s.SavingLevel)
-		if err != nil {
-			return nil, err
-		}
-		f, v, err := m.usage(lap+1, s.Laps, s.Driver, level)
-		if err != nil {
-			return nil, err
-		}
-		report(f > fuel, "worst_case_fuel_shortfall", "el consumo del caso malo agota el Fuel antes de terminar un stint")
-		report(v > ve, "worst_case_virtual_energy_shortfall", "el consumo del caso malo agota la Virtual Energy antes de terminar un stint")
 		set := choice{fitment: s.TyreFitment}
-		tyreAge := set.age(usage, age)
-		life := float64(m.input.TyreLifeLaps.Value)
-		report(life > 0 && float64(tyreAge+s.Laps) > life, "worst_case_tyre_life_exceeded", "la vida de neumatico del caso malo no cubre un stint")
-		if s.TyreFitment != nil {
-			set.use(usage, s.Laps)
-		} else {
+		tank = tank.minus(l.used[i])
+		report(tank[0] < 0, "worst_case_fuel_shortfall", "el consumo del caso malo agota el Fuel antes de terminar un stint")
+		report(tank[1] < 0, "worst_case_virtual_energy_shortfall", "el consumo del caso malo agota la Virtual Energy antes de terminar un stint")
+		report(m.wornOut(set.age(usage, age)+s.Laps), "worst_case_tyre_life_exceeded", "la vida de neumatico del caso malo no cubre un stint")
+		usage = set.use(usage, s.Laps)
+		if s.TyreFitment == nil {
 			age += s.Laps
 		}
-		fuel -= f
-		ve -= v
-		lap += s.Laps
 		if i < len(decision.PitStops) {
-			pit := decision.PitStops[i]
-			pf, err := units(float64(pit.FuelLiters))
-			if err != nil {
-				return nil, err
-			}
-			pv, err := units(float64(pit.VEPercent))
-			if err != nil {
-				return nil, err
-			}
-			fuel += pf
-			ve += pv
-			if pit.ChangeTyres && pit.TyreFitment == nil {
+			tank = tank.plus(l.service[i])
+			if pit := &decision.PitStops[i]; pit.ChangeTyres && pit.TyreFitment == nil {
 				age = 0
 			}
 		}
@@ -197,16 +173,22 @@ func hardRisks(m *model, decision *DecisionVector) ([]SolverRisk, error) {
 	return risks, nil
 }
 
+func (m *model) initial() [2]*Scalar {
+	return [2]*Scalar{m.dims.InitialFuelLiters, m.dims.InitialVEPercent}
+}
+
+func (m *model) capacity() pair { return pair{m.res[0].capacity, m.res[1].capacity} }
+
 // initialLoad es la carga inicial configurada, o el depósito lleno.
-func (m *model) initialLoad() (fuel, ve float64) {
-	fuel, ve = amount(m.fuel.capacity), amount(m.ve.capacity)
-	if s := m.dims.InitialFuelLiters; s != nil {
-		fuel = float64(s.Value)
+func (m *model) initialLoad() load {
+	var out load
+	for i, s := range m.initial() {
+		out[i] = amount(m.res[i].capacity)
+		if s != nil {
+			out[i] = float64(s.Value)
+		}
 	}
-	if s := m.dims.InitialVEPercent; s != nil {
-		ve = float64(s.Value)
-	}
-	return fuel, ve
+	return out
 }
 
 func solverVariants(candidates []CandidateDetail) []SolverVariant {

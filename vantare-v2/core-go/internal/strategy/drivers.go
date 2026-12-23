@@ -35,9 +35,9 @@ type TimeWindow struct {
 }
 
 type driver struct {
-	id       string
-	base     float64
-	fuel, ve int64
+	id   string
+	base float64
+	use  pair
 }
 
 func (c *validator) driver(p *DriverProfile) driver {
@@ -69,7 +69,7 @@ func (c *validator) driver(p *DriverProfile) driver {
 		ve = number("ve", "meanPerLap", "driver VE")
 	}
 	c.check(finite(base) && base > 0, "driver pace")
-	return driver{id: p.DriverID, base: base, fuel: c.units(fuel), ve: c.units(ve)}
+	return driver{id: p.DriverID, base: base, use: pair{c.units(fuel), c.units(ve)}}
 }
 
 func buildDrivers(input *Input, profiles []DriverProfile, sequence []string, limits map[string]DriverLimit, levels []savingLevel) ([]driver, error) {
@@ -78,7 +78,7 @@ func buildDrivers(input *Input, profiles []DriverProfile, sequence []string, lim
 	if len(profiles) == 0 {
 		c.check(len(sequence) == 0 && len(limits) == 0, "driver rules require driverProfiles")
 		out = append(out, driver{base: float64(input.BaseLapSeconds.Value),
-			fuel: c.units(float64(input.FuelPerLapLiters.Value)), ve: c.units(float64(input.VEPerLapPercent.Value))})
+			use: pair{c.units(float64(input.FuelPerLapLiters.Value)), c.units(float64(input.VEPerLapPercent.Value))}})
 	}
 	seen := map[string]bool{}
 	for i := range profiles {
@@ -90,8 +90,8 @@ func buildDrivers(input *Input, profiles []DriverProfile, sequence []string, lim
 	for _, d := range out {
 		for _, level := range levels {
 			const exceeds = "saving exceeds driver consumption"
-			c.check(c.units(float64(level.FuelSavedPerLap)) <= d.fuel, exceeds)
-			c.check(c.units(float64(level.VESavedPerLap)) <= d.ve, exceeds)
+			c.check(c.units(float64(level.FuelSavedPerLap)) <= d.use[0], exceeds)
+			c.check(c.units(float64(level.VESavedPerLap)) <= d.use[1], exceeds)
 		}
 	}
 	for _, id := range sequence {

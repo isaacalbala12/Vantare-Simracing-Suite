@@ -3,6 +3,7 @@ package strategy
 import (
 	"context"
 	"errors"
+	"maps"
 	"math"
 	"slices"
 	"strings"
@@ -58,19 +59,15 @@ type link struct {
 }
 
 type state struct {
-	chain                                          *link
-	pit                                            PitDecision // parada pendiente de tramo
-	pending                                        bool
-	worstFeasible                                  bool
-	stints                                         int
-	laps, age                                      uint32
-	covered                                        uint64 // ventanas obligatorias cumplidas
-	used                                           uint8  // compuestos obligatorios montados
-	fuelUsed, veUsed, worstFuel, worstVE, fuel, ve int64
-	tyre                                           choice
-	drivers                                        driverState
-	tyreUsage                                      map[string]uint32
-	evaluation                                     Evaluation
+	run
+	chain         *link
+	pit           PitDecision // parada pendiente de tramo
+	pending       bool
+	worstFeasible bool
+	stints        int
+	covered       uint64 // ventanas obligatorias cumplidas
+	mounted       uint8  // compuestos obligatorios montados
+	worst         pair   // lo que queda en el caso adverso
 }
 
 func (s *state) pits() int {
@@ -181,14 +178,14 @@ func dominates(l, r *state, m *model, risk bool, fixedStops int) bool {
 	lp, rp := l.pits(), r.pits()
 	// Con algo fijado solo se comparan estados con las mismas paradas hechas y,
 	// mientras queden fijadas por delante, con los mismos niveles.
-	if fixedStops > 0 && (lp != rp || (lp < fixedStops && (l.fuel != r.fuel || l.ve != r.ve))) {
+	if fixedStops > 0 && (lp != rp || (lp < fixedStops && l.tank != r.tank)) {
 		return false
 	}
-	if risk && ((!l.worstFeasible && r.worstFeasible) || (l.worstFeasible && (l.worstFuel < r.worstFuel || l.worstVE < r.worstVE))) {
+	if risk && ((!l.worstFeasible && r.worstFeasible) || (l.worstFeasible && !r.worst.fits(l.worst))) {
 		return false
 	}
-	if (str(get(m.input.FuelReserve, "kind")) == "percent" && l.fuelUsed != r.fuelUsed) ||
-		(str(get(m.input.VirtualEnergyReserve, "kind")) == "percent" && l.veUsed != r.veUsed) {
+	if (str(get(m.input.FuelReserve, "kind")) == "percent" && l.used[0] != r.used[0]) ||
+		(str(get(m.input.VirtualEnergyReserve, "kind")) == "percent" && l.used[1] != r.used[1]) {
 		return false
 	}
 	rules := &m.input.EventRules
@@ -202,28 +199,16 @@ func dominates(l, r *state, m *model, risk bool, fixedStops int) bool {
 	if (rules.MinPitStops != nil || rules.MaxPitStops != nil || len(m.dims.DriverSequence) > 0) && lp != rp {
 		return false
 	}
-	if lp > rp || (m.fuelWeight > 0 && l.fuel != r.fuel) {
+	if lp > rp || (m.fuelWeight > 0 && l.tank[0] != r.tank[0]) {
 		return false
 	}
-	if !l.drivers.equal(&r.drivers) || !l.tyre.equal(r.tyre) || l.age != r.age || !sameUsage(l.tyreUsage, r.tyreUsage) {
+	if !l.drivers.equal(&r.drivers) || !l.tyre.equal(r.tyre) || l.age != r.age || !maps.Equal(l.tyreUsage, r.tyreUsage) {
 		return false
 	}
-	if l.covered != r.covered || l.used != r.used {
+	if l.covered != r.covered || l.mounted != r.mounted {
 		return false
 	}
-	return l.fuel >= r.fuel && l.ve >= r.ve && compareState(l, r) <= 0
-}
-
-func sameUsage(a, b map[string]uint32) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for k, v := range a {
-		if other, ok := b[k]; !ok || other != v {
-			return false
-		}
-	}
-	return true
+	return r.tank.fits(l.tank) && compareState(l, r) <= 0
 }
 
 // Historias retenidas como mucho: al llegar al tope el resultado es
@@ -272,7 +257,7 @@ func solveExtended(ctx context.Context, original *Input, fixedList []FixedStop, 
 	if err != nil {
 		return none, err
 	}
-	fixed, invalid := newFixedPlan(fixedList, m.fuel, m.ve)
+	fixed, invalid := newFixedPlan(fixedList, m.res[0], m.res[1])
 	if invalid != nil {
 		return none, invalid
 	}
@@ -326,16 +311,13 @@ func solveExtended(ctx context.Context, original *Input, fixedList []FixedStop, 
 		fastest := m.fastestLap()
 		minimumLap = &fastest
 	}
-	initialFuel, initialVE := m.initialLoad()
-	worstFuel, worstVE := worst.initialLoad()
 	var start state
-	for _, c := range []struct {
-		to    *int64
-		value float64
-	}{{&start.worstFuel, worstFuel}, {&start.worstVE, worstVE}, {&start.fuel, initialFuel}, {&start.ve, initialVE}} {
-		if *c.to, err = units(c.value); err != nil {
-			return none, err
-		}
+	full, worstFull := m.initialLoad(), worst.initialLoad()
+	if start.tank, err = unitsOf(F64(full[0]), F64(full[1])); err != nil {
+		return none, err
+	}
+	if start.worst, err = unitsOf(F64(worstFull[0]), F64(worstFull[1])); err != nil {
+		return none, err
 	}
 	start.worstFeasible = true
 	start.evaluation = Evaluation{FormationSeconds: input.Formation.Seconds.Value, TotalSeconds: input.Formation.Seconds.Value}
@@ -371,8 +353,6 @@ search:
 			node := &nodes[n]
 			retainedStates--
 			retainedItems -= node.items()
-			// Las ruedas y su edad son las mismas para todos los tramos desde aquí.
-			set := node.tyre.mounted(node.tyreUsage, node.age)
 			for driverIndex := range m.drivers {
 				driver := &m.drivers[driverIndex]
 				if !m.sequenceAllows(node.stints, driver.id) {
@@ -388,58 +368,30 @@ search:
 							reason = "deadline_exceeded"
 							break search
 						}
-						if !m.weather.allowed(node.tyre.compound, lap+1, laps) {
-							continue
-						}
-						f, v, err := m.usage(lap+1, laps, driver.id, level)
+						after := *node
+						_, code, err := m.drive(&after.run, laps, driverIndex, level)
 						if err != nil {
 							return none, err
 						}
-						life := float64(m.input.TyreLifeLaps.Value)
-						if f > node.fuel || v > node.ve || (life > 0 && float64(set.age+laps) > life) {
+						if code == resourceExhausted {
 							break
 						}
-						after := *node
-						eval, err := m.stint(lap+1, laps, node.fuel, driver.id, level, set)
-						if err != nil {
-							return none, err
-						}
-						after.evaluation.add(&eval)
-						if m.applyDriver(&after.drivers, driverIndex, lap+1, laps, &node.evaluation, &after.evaluation) != "" {
+						if code != "" {
 							continue
 						}
 						worstLevel, err := worst.level(level.Level)
 						if err != nil {
 							return none, err
 						}
-						wf, wv, err := worst.usage(lap+1, laps, driver.id, worstLevel)
+						spent, err := worst.usage(lap+1, laps, driver.id, worstLevel)
 						if err != nil {
 							return none, err
 						}
-						after.worstFuel -= wf
-						after.worstVE -= wv
-						worstLife := float64(worst.input.TyreLifeLaps.Value)
-						if after.worstFuel < 0 || after.worstVE < 0 || (worstLife > 0 && float64(set.age+laps) > worstLife) {
+						after.worst = after.worst.minus(spent)
+						if after.worst[0] < 0 || after.worst[1] < 0 || worst.wornOut(node.tyre.age(node.tyreUsage, node.age)+laps) {
 							after.worstFeasible = false
 						}
-						after.fuelUsed += f
-						after.veUsed += v
-						after.fuel -= f
-						after.ve -= v
-						after.age += laps
-						if node.tyre.fitment != nil {
-							after.tyreUsage = map[string]uint32{}
-							for id, used := range node.tyreUsage {
-								after.tyreUsage[id] = used
-							}
-							node.tyre.use(after.tyreUsage, laps)
-						}
-						l := &link{prev: node.chain, stint: StintDecision{
-							Driver: driver.id, Compound: node.tyre.compound, TyreFitment: node.tyre.fitment,
-							Index: node.stints, Laps: laps, SavingLevel: level.Level,
-							FuelSavedPerLap: level.FuelSavedPerLap, VESavedPerLap: level.VESavedPerLap,
-							TimeCostPerLap: level.TimeCostPerLap, SavingCostSeconds: level.TimeCostPerLap * F64(laps),
-						}}
+						l := &link{prev: node.chain, stint: m.stintDecision(node.stints, laps, driver.id, node.tyre, level)}
 						if node.pending {
 							l.pit = node.pit
 							l.pit.SavingLevel, l.pit.Driver = level.Level, driver.id
@@ -448,11 +400,10 @@ search:
 						after.stints++
 						for i, c := range m.rules.MandatoryCompounds {
 							if c == node.tyre.compound {
-								after.used |= 1 << i
+								after.mounted |= 1 << i
 							}
 						}
-						end := lap + laps
-						after.laps = end
+						end := after.laps
 						timedComplete := timedRace && timeCmp(float64(after.evaluation.TotalSeconds), float64(*m.dims.RaceDurationSeconds)) >= 0
 						if (!timedRace && end == input.RaceLaps) || timedComplete {
 							if after.pits() < fixedStops {
@@ -501,29 +452,21 @@ search:
 							}
 						}
 						for _, option := range options {
-							firstF, lastF := m.fuel.amounts(after.fuel, fixedFuel)
+							firstF, lastF := m.res[0].amounts(after.tank[0], fixedFuel)
 							for nf := firstF; nf <= lastF; nf++ {
-								f := nf * m.fuel.step
-								firstV, lastV := m.ve.amounts(after.ve, fixedVE)
+								f := nf * m.res[0].step
+								firstV, lastV := m.res[1].amounts(after.tank[1], fixedVE)
 								for nv := firstV; nv <= lastV; nv++ {
-									v := nv * m.ve.step
+									v := nv * m.res[1].step
 									work++
 									if work > maxWork {
 										reason = "candidate_budget_exhausted"
 										break search
 									}
 									next := after
-									_, _, _, _, seconds := m.pitTimes(amount(f), amount(v), option.change)
-									next.worstFuel += f
-									next.worstVE += v
-									next.fuel += f
-									next.ve += v
-									next.tyre = option.choice
-									if option.change {
-										next.age = 0
-									}
-									next.evaluation.PitSeconds += F64(seconds)
-									next.evaluation.total()
+									_, _, _, _, seconds := m.input.PitCost.times(amount(f), amount(v), option.change)
+									next.worst = next.worst.plus(pair{f, v})
+									next.service(pair{f, v}, option, seconds)
 									if cannotImprove(end, float64(next.evaluation.TotalSeconds), m, minimumLap, incumbent) {
 										pruned++
 										continue

@@ -91,67 +91,29 @@ func ResourceRequirementsV2(input *Input, decision *DecisionVector) (DecisionRes
 
 func requirements(m *model, decision *DecisionVector) (DecisionResourceRequirements, error) {
 	var out DecisionResourceRequirements
-	var usedF, usedV, serviceF, serviceV, minF, minV int64
-	var lap uint32
-	for i, stint := range decision.Stints {
-		level, err := m.level(stint.SavingLevel)
-		if err != nil {
-			return out, err
-		}
-		f, v, err := m.usage(lap+1, stint.Laps, stint.Driver, level)
-		if err != nil {
-			return out, err
-		}
-		out.Stints = append(out.Stints, ResourceRequirement{F64(amount(f)), F64(amount(v))})
-		usedF += f
-		usedV += v
-		minF = max(minF, usedF-serviceF)
-		minV = max(minV, usedV-serviceV)
-		lap += stint.Laps
-		if i < len(decision.PitStops) {
-			pf, err := units(float64(decision.PitStops[i].FuelLiters))
-			if err != nil {
-				return out, err
-			}
-			pv, err := units(float64(decision.PitStops[i].VEPercent))
-			if err != nil {
-				return out, err
-			}
-			serviceF += pf
-			serviceV += pv
-		}
-	}
-	if len(decision.Stints) == 0 {
-		return out, errors.New("invalid_input: missing stint")
-	}
-	last := decision.Stints[len(decision.Stints)-1]
-	level, err := m.level(last.SavingLevel)
+	l, err := m.ledger(decision)
 	if err != nil {
 		return out, err
 	}
-	terminalF, terminalV, err := m.usage(lap, 1, last.Driver, level)
-	if err != nil {
-		return out, err
+	for _, used := range l.used {
+		out.Stints = append(out.Stints, used.requirement())
 	}
-	f, err := requiredReserve(m.input.FuelReserve, terminalF, usedF, lap)
-	if err != nil {
-		return out, err
-	}
-	v, err := requiredReserve(m.input.VirtualEnergyReserve, terminalV, usedV, lap)
-	if err != nil {
-		return out, err
-	}
-	out.Finish = ResourceRequirement{F64(amount(f)), F64(amount(v))}
-	minF = min(max(minF, usedF+f-serviceF), m.fuel.capacity)
-	minV = min(max(minV, usedV+v-serviceV), m.ve.capacity)
-	out.Initial = ResourceRequirement{F64(amount(minF)), F64(amount(minV))}
-	if s := m.dims.InitialFuelLiters; s != nil {
-		out.Initial.FuelLiters = s.Value
-	}
-	if s := m.dims.InitialVEPercent; s != nil {
-		out.Initial.VEPercent = s.Value
-	}
+	start := m.start(&l)
+	out.Initial, out.Finish = ResourceRequirement{F64(start[0]), F64(start[1])}, l.reserve.requirement()
 	return out, nil
+}
+
+// start es la carga con la que sale un plan: la configurada o la mínima.
+func (m *model) start(l *ledger) load {
+	least, _ := minimumLoad(l.used, l.service, l.reserve)
+	var out load
+	for i, s := range m.initial() {
+		out[i] = amount(min(least[i], m.res[i].capacity))
+		if s != nil {
+			out[i] = float64(s.Value)
+		}
+	}
+	return out
 }
 
 func requiredReserve(v any, terminal, used int64, laps uint32) (int64, error) {
@@ -166,15 +128,11 @@ func requiredReserve(v any, terminal, used int64, laps uint32) (int64, error) {
 	return units(value)
 }
 
-func resourceStatus(v any, name string, capacity, remaining, terminal, used int64, laps uint32) (ResourceReserveStatus, error) {
+func resourceStatus(v any, name string, capacity, remaining, required, terminal int64) ResourceReserveStatus {
 	kind := str(get(v, "kind"))
 	active := capacity > 0 && kind != "" && kind != "none"
-	var required int64
-	if active {
-		var err error
-		if required, err = requiredReserve(v, terminal, used, laps); err != nil {
-			return ResourceReserveStatus{}, err
-		}
+	if !active {
+		required = 0
 	}
 	evidence := get(v, "selection")
 	var requested float64
@@ -193,50 +151,16 @@ func resourceStatus(v any, name string, capacity, remaining, terminal, used int6
 	if out.EffectiveLapsAvailable {
 		out.EffectiveLaps = F64(amount(remaining) / amount(terminal))
 	}
-	return out, nil
+	return out
 }
 
-func reserveStatus(m *model, d *DecisionVector, f, v int64) (ReserveStatus, error) {
+func (m *model) reserveStatus(l *ledger, left pair) (ReserveStatus, error) {
 	var out ReserveStatus
-	var laps uint32
-	for _, s := range d.Stints {
-		laps += s.Laps
-	}
-	if len(d.Stints) == 0 {
-		return out, errors.New("invalid_input: missing stint")
-	}
-	last := d.Stints[len(d.Stints)-1]
-	level, err := m.level(last.SavingLevel)
-	if err != nil {
+	if _, err := unitsOf(F64(amount(l.total[0])), F64(amount(l.total[1]))); err != nil {
 		return out, err
 	}
-	terminalF, terminalV, err := m.usage(laps, 1, last.Driver, level)
-	if err != nil {
-		return out, err
-	}
-	req, err := requirements(m, d)
-	if err != nil {
-		return out, err
-	}
-	var sumF, sumV float64
-	for _, s := range req.Stints {
-		sumF += float64(s.FuelLiters)
-		sumV += float64(s.VEPercent)
-	}
-	usedF, err := units(sumF)
-	if err != nil {
-		return out, err
-	}
-	usedV, err := units(sumV)
-	if err != nil {
-		return out, err
-	}
-	if out.Fuel, err = resourceStatus(m.input.FuelReserve, "fuel", m.fuel.capacity, f, terminalF, usedF, laps); err != nil {
-		return out, err
-	}
-	if out.VirtualEnergy, err = resourceStatus(m.input.VirtualEnergyReserve, "virtual_energy", m.ve.capacity, v, terminalV, usedV, laps); err != nil {
-		return out, err
-	}
+	out.Fuel = resourceStatus(m.input.FuelReserve, "fuel", m.res[0].capacity, left[0], l.reserve[0], l.terminal[0])
+	out.VirtualEnergy = resourceStatus(m.input.VirtualEnergyReserve, "virtual_energy", m.res[1].capacity, left[1], l.reserve[1], l.terminal[1])
 	out.Satisfied = out.Fuel.Satisfied && out.VirtualEnergy.Satisfied
 	for _, r := range []ResourceReserveStatus{out.Fuel, out.VirtualEnergy} {
 		if r.Active && r.EffectiveLapsAvailable && (out.LimitingResource == "" || r.EffectiveLaps < out.EffectiveLaps) {
@@ -246,7 +170,8 @@ func reserveStatus(m *model, d *DecisionVector, f, v int64) (ReserveStatus, erro
 	return out, nil
 }
 
-type load struct{ fuel, ve float64 }
+// load es una carga en litros y puntos.
+type load [2]float64
 
 // ReplayDecisionV2 reevalúa exactamente lo editado; nunca optimiza.
 func ReplayDecisionV2(input *Input, decision *DecisionVector) (ReplayResult, error) {
@@ -278,165 +203,116 @@ func failed(result ReplayResult, decision *DecisionVector, code string) (ReplayR
 
 func replayModel(m *model, decision *DecisionVector, initial *load, complete bool) (ReplayResult, error) {
 	var none ReplayResult
-	req, err := requirements(m, decision)
+	l, err := m.ledger(decision)
 	if err != nil {
 		return none, err
 	}
-	start := load{float64(req.Initial.FuelLiters), float64(req.Initial.VEPercent)}
+	start := m.start(&l)
 	if initial != nil {
 		start = *initial
 	}
-	if s := m.dims.InitialFuelLiters; s != nil {
-		if err := require(float64(s.Value) == start.fuel, "explicit fuel differs from configured load"); err != nil {
-			return none, err
+	for i, s := range m.initial() {
+		if s != nil && float64(s.Value) != start[i] {
+			return none, require(false, []string{"explicit fuel", "explicit VE"}[i]+" differs from configured load")
 		}
 	}
-	if s := m.dims.InitialVEPercent; s != nil {
-		if err := require(float64(s.Value) == start.ve, "explicit VE differs from configured load"); err != nil {
-			return none, err
-		}
-	}
-	f, err := units(start.fuel)
-	if err != nil {
+	formation := m.input.Formation.Seconds.Value
+	r := run{evaluation: Evaluation{FormationSeconds: formation}}
+	r.evaluation.total()
+	if r.tank, err = unitsOf(F64(start[0]), F64(start[1])); err != nil {
 		return none, err
 	}
-	v, err := units(start.ve)
-	if err != nil {
+	if err := require(r.tank.fits(m.capacity()), "initial load exceeds capacity"); err != nil {
 		return none, err
 	}
-	if err := require(f <= m.fuel.capacity && v <= m.ve.capacity, "initial load exceeds capacity"); err != nil {
-		return none, err
+	result := ReplayResult{ContractVersion: "strategy.solver.replay.v1", Evaluation: r.evaluation}
+	fail := func(code string) (ReplayResult, error) { return failed(result, decision, code) }
+	var ok bool
+	if r.tyre, ok = m.tyres.resolve(decision.Stints[0].Compound, decision.Stints[0].TyreFitment, nil, true); !ok {
+		return fail("tyre_inventory_insufficient")
 	}
-	result := ReplayResult{ContractVersion: "strategy.solver.replay.v1",
-		Evaluation: Evaluation{FormationSeconds: m.input.Formation.Seconds.Value}}
-	result.Evaluation.total()
-	var lap, tyreAge uint32
-	first := decision.Stints[0]
-	tyre, ok := m.tyres.resolve(first.Compound, first.TyreFitment, nil, true)
-	if !ok {
-		return failed(result, decision, "tyre_inventory_insufficient")
-	}
-	var drivers driverState
-	usage := map[string]uint32{}
 	result.Decision.Stints = make([]StintDecision, 0, len(decision.Stints))
 	result.Decision.PitStops = make([]PitDecision, 0, len(decision.PitStops))
 	result.Stints = make([]ReplayStint, 0, len(decision.Stints))
 	for index := range decision.Stints {
-		requested := &decision.Stints[index]
-		driverIndex, err := m.driverIndex(requested.Driver)
+		asked := &decision.Stints[index]
+		driver, err := m.driverIndex(asked.Driver)
 		if err != nil {
 			return none, err
 		}
-		id := m.drivers[driverIndex].id
+		id := m.drivers[driver].id
 		if !m.sequenceAllows(index, id) {
-			return failed(result, decision, "driver_sequence")
+			return fail("driver_sequence")
 		}
-		level, err := m.level(requested.SavingLevel)
+		level, err := m.level(asked.SavingLevel)
 		if err != nil {
 			return none, err
 		}
-		if !m.weather.allowed(tyre.compound, lap+1, requested.Laps) {
-			return failed(result, decision, "compound_not_allowed_for_climate")
+		before := r
+		leg, code, err := m.drive(&r, asked.Laps, driver, level)
+		if err == nil && code == resourceExhausted {
+			result.Failure, err = m.exhaustion(index, &before, asked.Laps, id, level)
 		}
-		usedF, usedV, err := m.usage(lap+1, requested.Laps, requested.Driver, level)
 		if err != nil {
 			return none, err
 		}
-		life := float64(m.input.TyreLifeLaps.Value)
-		if usedF > f || usedV > v || (life > 0 && float64(tyre.age(usage, tyreAge)+requested.Laps) > life) {
-			if result.Failure, err = exhaustion(m, index, lap, requested, level, f, v, tyre.age(usage, tyreAge)); err != nil {
-				return none, err
-			}
-			return failed(result, decision, "resource_exhausted")
-		}
-		// El desgaste sigue desde la misma edad que cuenta para la vida (#2691).
-		set := tyre.mounted(usage, tyreAge)
-		eval, err := m.stint(lap+1, requested.Laps, f, requested.Driver, level, set)
-		if err != nil {
-			return none, err
-		}
-		if index+1 == len(decision.Stints) {
-			result.FinalLapStartSeconds = result.Evaluation.TotalSeconds
-			if requested.Laps > 1 {
-				partial, err := m.stint(lap+1, requested.Laps-1, f, requested.Driver, level, set)
+		result.Evaluation = r.evaluation
+		if index+1 == len(decision.Stints) && r.laps > before.laps {
+			result.FinalLapStartSeconds = before.evaluation.TotalSeconds
+			if asked.Laps > 1 {
+				partial, err := m.stint(before.laps+1, asked.Laps-1, before.tank[0], id, level, before.tyre.mounted(before.tyreUsage, before.age))
 				if err != nil {
 					return none, err
 				}
 				result.FinalLapStartSeconds += partial.TotalSeconds
 			}
 		}
-		before := result.Evaluation
-		result.Evaluation.add(&eval)
-		if code := m.applyDriver(&drivers, driverIndex, lap+1, requested.Laps, &before, &result.Evaluation); code != "" {
-			return failed(result, decision, code)
+		if code != "" {
+			return fail(code)
 		}
 		if index == 0 {
-			eval.FormationSeconds = m.input.Formation.Seconds.Value
-			eval.total()
+			leg.FormationSeconds = formation
+			leg.total()
 		}
-		result.Stints = append(result.Stints, ReplayStint{index, requested.Laps, eval})
-		result.Decision.Stints = append(result.Decision.Stints, StintDecision{
-			Index: index, Laps: requested.Laps, Driver: id, Compound: tyre.compound, TyreFitment: tyre.fitment,
-			SavingLevel: level.Level, FuelSavedPerLap: level.FuelSavedPerLap, VESavedPerLap: level.VESavedPerLap,
-			TimeCostPerLap: level.TimeCostPerLap, SavingCostSeconds: level.TimeCostPerLap * F64(requested.Laps),
-		})
+		result.Stints = append(result.Stints, ReplayStint{index, asked.Laps, leg})
+		result.Decision.Stints = append(result.Decision.Stints, m.stintDecision(index, asked.Laps, id, r.tyre, level))
 		if n := len(result.Decision.PitStops); n > 0 {
-			result.Decision.PitStops[n-1].Driver = id
-			result.Decision.PitStops[n-1].SavingLevel = level.Level
+			last := &result.Decision.PitStops[n-1]
+			last.Driver, last.SavingLevel = id, level.Level
 		}
-		f -= usedF
-		v -= usedV
-		lap += requested.Laps
-		tyreAge += requested.Laps
-		tyre.use(usage, requested.Laps)
 		if index >= len(decision.PitStops) {
 			continue
 		}
 		pit := decision.PitStops[index]
-		pf, err := units(float64(pit.FuelLiters))
-		if err != nil {
-			return none, err
-		}
-		pv, err := units(float64(pit.VEPercent))
-		if err != nil {
-			return none, err
-		}
-		if err := require(pf <= m.fuel.capacity-f && pv <= m.ve.capacity-v, "pit service exceeds capacity"); err != nil {
+		if err := require(r.tank.plus(l.service[index]).fits(m.capacity()), "pit service exceeds capacity"); err != nil {
 			return none, err
 		}
 		following := &decision.Stints[index+1]
-		next, ok := m.tyres.resolve(following.Compound, following.TyreFitment, &tyre, pit.ChangeTyres)
+		next, ok := m.tyres.resolve(following.Compound, following.TyreFitment, &r.tyre, pit.ChangeTyres)
 		if !ok {
-			return failed(result, decision, "tyre_choice_invalid")
+			return fail("tyre_choice_invalid")
 		}
 		pit.Compound, pit.TyreFitment = next.compound, next.fitment
 		full, seconds := m.pit(pit)
-		tyre = next
-		result.Decision.PitStops = append(result.Decision.PitStops, full)
-		result.Evaluation.PitSeconds += F64(seconds)
-		result.Evaluation.total()
+		r.service(l.service[index], tyreOption{next, pit.ChangeTyres}, seconds)
+		result.Decision.PitStops, result.Evaluation = append(result.Decision.PitStops, full), r.evaluation
 		stint := &result.Stints[index].Evaluation
 		stint.PitSeconds += F64(seconds)
 		stint.total()
-		f += pf
-		v += pv
-		if pit.ChangeTyres {
-			tyreAge = 0
-		}
 	}
-	if result.Reserve, err = reserveStatus(m, &result.Decision, f, v); err != nil {
+	if result.Reserve, err = m.reserveStatus(&l, r.tank); err != nil {
 		return none, err
 	}
 	if complete {
 		if !result.Reserve.Satisfied {
-			return failed(result, decision, "reserve_not_met")
+			return fail("reserve_not_met")
 		}
 		if reason := completedReason(m, &result.Decision); reason != "" {
-			return failed(result, decision, reason)
+			return fail(reason)
 		}
 		if d := m.dims.RaceDurationSeconds; d != nil &&
 			(timeCmp(float64(result.FinalLapStartSeconds), float64(*d)) >= 0 || timeCmp(float64(result.Evaluation.TotalSeconds), float64(*d)) < 0) {
-			return failed(result, decision, "timed_horizon")
+			return fail("timed_horizon")
 		}
 	}
 	result.Feasible = true
@@ -445,28 +321,23 @@ func replayModel(m *model, decision *DecisionVector, initial *load, complete boo
 
 // exhaustion busca la primera vuelta que no se completa. Si coinciden varios
 // recursos: combustible, energía y ruedas, por ese orden.
-func exhaustion(m *model, stint int, done uint32, requested *StintDecision, level *savingLevel, availableF, availableV int64, tyreAge uint32) (*ReplayFailure, error) {
-	life := float64(m.input.TyreLifeLaps.Value)
-	var fuel, ve int64
-	for lap := done + 1; lap <= done+requested.Laps; lap++ {
-		f, v, err := m.usage(lap, 1, requested.Driver, level)
+func (m *model) exhaustion(stint int, r *run, laps uint32, driverID string, level *savingLevel) (*ReplayFailure, error) {
+	left := r.tank
+	age := r.tyre.age(r.tyreUsage, r.age)
+	for lap := uint32(1); lap <= laps; lap++ {
+		used, err := m.usage(r.laps+lap, 1, driverID, level)
 		if err != nil {
 			return nil, err
 		}
-		fuel += f
-		ve += v
-		var resource ExhaustedResource
-		switch {
-		case fuel > availableF:
-			resource = ExhaustedFuel
-		case ve > availableV:
-			resource = ExhaustedVirtualEnergy
-		case life > 0 && float64(tyreAge+lap-done) > life:
-			resource = ExhaustedTyres
-		default:
-			continue
+		left = left.minus(used)
+		for _, c := range []struct {
+			out      bool
+			resource ExhaustedResource
+		}{{left[0] < 0, ExhaustedFuel}, {left[1] < 0, ExhaustedVirtualEnergy}, {m.wornOut(age + lap), ExhaustedTyres}} {
+			if c.out {
+				return &ReplayFailure{stint, r.laps + lap, c.resource}, nil
+			}
 		}
-		return &ReplayFailure{stint, lap, resource}, nil
 	}
 	return nil, errors.New("invalid_input: resource_exhausted sin vuelta de fallo")
 }

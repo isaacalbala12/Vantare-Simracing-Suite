@@ -8,12 +8,12 @@ import (
 	"testing"
 )
 
-// Como en fixed_tyres.rs: la vida de las ruedas se reparte entre los tramos que
-// siguen sin cambiarlas; sin preverlo, el primero gastaría las ocho vueltas.
+// Como en fixed_tyres.rs, pero con depósito para diez vueltas para que manden las
+// ruedas: su vida se reparte con el tramo que sigue sin cambiarlas; sin
+// preverlo, el primero gastaría las ocho y no habría plan.
 func TestFallbackSharesTyreLifeAcrossKeptStops(t *testing.T) {
 	input := twelveLaps(t)
-	input.FuelCapacityLiters, input.TyreLifeLaps = ManualScalar(12), ManualScalar(8)
-	input.Discretization.FuelLiters = 2
+	input.TyreLifeLaps = ManualScalar(8)
 	out, refusal := SolveGreedyFallbackFixed(&input, []FixedStop{{ChangeTyres: boolp(false)}})
 	if refusal != nil {
 		t.Fatal(refusal)
@@ -27,11 +27,11 @@ func TestFallbackSharesTyreLifeAcrossKeptStops(t *testing.T) {
 // Cada dato que separa dos planes parciales impide que uno descarte al otro.
 func TestDominanceKeepsStatesThatCanStillDiffer(t *testing.T) {
 	percent := map[string]any{"kind": "percent"}
-	base := state{fuel: 10, ve: 10}
+	base := state{run: run{tank: pair{10, 10}}}
 	spent := base
-	spent.fuelUsed, spent.veUsed = 1, 1
+	spent.used = pair{1, 1}
 	heavier := base
-	heavier.fuel = 11
+	heavier.tank = pair{11, 10}
 	for name, c := range map[string]struct {
 		m    model
 		l, r state

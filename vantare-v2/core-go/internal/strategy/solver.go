@@ -165,21 +165,6 @@ func compareScalar(l, r *scalarNode) int {
 	return cmp.Or(cmp.Compare(l.stops, r.stops), comparePaths(l.path, r.path))
 }
 
-// pitSeconds: sin cambio de ruedas no se paga su servicio.
-func pitSeconds(input *Input, fuel, ve int64, changeTyres bool) float64 {
-	p := &input.PitCost
-	f := amount(fuel) / float64(p.RefuelRateLPerS.Value)
-	v := amount(ve) / float64(p.VERatePPerS.Value)
-	tyres := 0.0
-	if changeTyres {
-		tyres = float64(p.TyreSeconds.Value)
-	}
-	if p.ServiceMode == "parallel" {
-		return float64(p.TransitSeconds.Value) + max(f, v, tyres)
-	}
-	return float64(p.TransitSeconds.Value) + (f + v + tyres)
-}
-
 func scalarResources(input *Input) (fuel, ve resource, err error) {
 	fuel, err = newResource(float64(input.FuelCapacityLiters.Value), float64(input.FuelPerLapLiters.Value),
 		float64(input.Discretization.FuelLiters), input.FuelReserve, input.RaceLaps)
@@ -372,7 +357,8 @@ search:
 							next.age = node.age + count
 						}
 						next.stops++
-						seconds := F64(pitSeconds(input, f, v, change))
+						_, _, _, _, stopped := input.PitCost.times(amount(f), amount(v), change)
+						seconds := F64(stopped)
 						next.pit += seconds
 						next.total += seconds
 						*probe = scalarStep{node.path, f, v, count, end, change}
@@ -445,35 +431,19 @@ func (n *scalarNode) result(input *Input, last uint32) ResultV2 {
 
 // balance calcula la salida mínima y lo que queda al final.
 func (r *ResultV2) balance(fuel, ve resource) error {
-	for _, isFuel := range []bool{true, false} {
-		res := ve
-		if isFuel {
-			res = fuel
-		}
-		var used, serviced, start int64
-		for i, count := range r.Stints {
-			used += int64(count) * res.perLap
-			start = max(start, used-serviced)
-			if i < len(r.PitStops) {
-				value := r.PitStops[i].VEPercent
-				if isFuel {
-					value = r.PitStops[i].FuelLiters
-				}
-				n, err := units(float64(value))
-				if err != nil {
-					return err
-				}
-				serviced += n
-			}
-		}
-		start = max(start, used+res.reserve-serviced)
-		first, rest := F64(amount(start)), F64(amount(start+serviced-used))
-		if isFuel {
-			r.FuelStartLiters, r.FuelRemainingLiters = first, rest
-		} else {
-			r.VEStartPercent, r.VERemainingPercent = first, rest
+	used, service := make([]pair, len(r.Stints)), make([]pair, len(r.PitStops))
+	for i, laps := range r.Stints {
+		used[i] = pair{int64(laps) * fuel.perLap, int64(laps) * ve.perLap}
+	}
+	var err error
+	for i, p := range r.PitStops {
+		if service[i], err = unitsOf(p.FuelLiters, p.VEPercent); err != nil {
+			return err
 		}
 	}
+	start, left := minimumLoad(used, service, pair{fuel.reserve, ve.reserve})
+	r.FuelStartLiters, r.VEStartPercent = F64(amount(start[0])), F64(amount(start[1]))
+	r.FuelRemainingLiters, r.VERemainingPercent = F64(amount(left[0])), F64(amount(left[1]))
 	return nil
 }
 
@@ -554,7 +524,8 @@ func singleFuelDecision(done <-chan struct{}, input *Input, fuel, ve resource, d
 		}
 		level += quantity
 		result.PitStops = append(result.PitStops, PitStop{Lap: lap, FuelLiters: F64(amount(quantity)), ChangeTyres: true, ServiceMode: input.PitCost.ServiceMode})
-		result.Expected.PitSeconds += F64(pitSeconds(input, quantity, 0, true))
+		_, _, _, _, seconds := input.PitCost.times(amount(quantity), 0, true)
+		result.Expected.PitSeconds += F64(seconds)
 	}
 	e := &result.Expected
 	e.GreenSeconds = F64(float64(input.RaceLaps) * float64(input.BaseLapSeconds.Value))

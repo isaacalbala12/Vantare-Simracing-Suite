@@ -75,13 +75,8 @@ func drain(object map[string]json.RawMessage, known []string) map[string]json.Ra
 			continue
 		}
 		delete(object, key)
-		var tree any
-		d := json.NewDecoder(bytes.NewReader(value))
-		d.UseNumber()
-		if d.Decode(&tree) == nil {
-			if sorted, err := jsonx.Marshal(tree); err == nil {
-				value = sorted
-			}
+		if sorted, err := sortedKeys(value); err == nil {
+			value = sorted
 		}
 		out[key] = value
 	}

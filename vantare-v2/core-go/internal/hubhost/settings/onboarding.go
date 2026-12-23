@@ -4,6 +4,7 @@ package settings
 // presentación y, solo si todo va bien, la marca de completado.
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,6 +18,7 @@ import (
 
 	"vantare/core/internal/hubhost/module"
 	"vantare/core/internal/hubhost/onboarding"
+	"vantare/core/internal/jsonx"
 )
 
 // Onboarding implementa onboarding.Settings.
@@ -68,6 +70,18 @@ func (s *Settings) instances(d Document) ([]Fields, map[string]bool, error) {
 		items[i], ids[id] = item, true
 	}
 	return items, ids, nil
+}
+
+// sortedKeys escribe como serde_json: claves ordenadas y cada número como venía
+// (2.0 sigue siendo 2.0).
+func sortedKeys(data []byte) ([]byte, error) {
+	var tree any
+	d := json.NewDecoder(bytes.NewReader(data))
+	d.UseNumber()
+	if err := d.Decode(&tree); err != nil {
+		return nil, err
+	}
+	return jsonx.Marshal(tree)
 }
 
 var errMoved = errors.New("hub: the layout moved")
@@ -132,11 +146,7 @@ func (s *Settings) applyKit(kit []onboarding.WidgetKind, level onboarding.Perfor
 		}
 		ids[id] = true
 		position := onboarding.Widgets[at].Position
-		var factory any
-		if err := json.Unmarshal(defaults, &factory); err != nil {
-			return false, module.ErrProtected
-		}
-		settings, err := json.Marshal(factory)
+		settings, err := sortedKeys(defaults)
 		if err != nil {
 			return false, module.ErrProtected
 		}

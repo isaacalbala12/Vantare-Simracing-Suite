@@ -1,18 +1,20 @@
 # Instalador nativo y paquete beta
 
-El Setup y Uninstall de `native/installer` y el lanzador `Vantare.exe` son el único motor instalado. El paquete contiene binarios Rust de motor 2, Electron en `hub-ui/`, recursos y `manifest.json`; `candidate.ps1`, `beta.ps1` y NSIS ya no se distribuyen. `installer-cleanup.ps1` sigue siendo la excepción mínima y permanente para borrar el desinstalador después de que salga su proceso.
+El Setup y Uninstall de `native/installer` y el lanzador `Vantare.exe` son el único motor instalado. El paquete de motor 2 contiene los binarios, Electron en `hub-ui/`, recursos y `manifest.json`; `candidate.ps1`, `beta.ps1` y NSIS ya no se distribuyen. `installer-cleanup.ps1` sigue siendo la excepción mínima y permanente para borrar el desinstalador después de que salga su proceso.
 
 ## Contrato de instalación
 
 - `VantareSetup.exe` verifica el ZIP, el manifiesto y los hashes antes de escribir. Cada generación vive en `generations/<id>`; `state.json` liga activa y anterior a sus manifiestos por SHA-256. `data/` se conserva en actualización, rollback y desinstalación salvo elección expresa del usuario.
-- La raíz contiene `Vantare.exe`, que se renueva al instalar, reparar y actualizar si difiere de la generación activa. El lanzador crea una sesión Rust para la generación activa. El Hub confirma una actualización pendiente mediante un token aleatorio de ese arranque. Un fallo de arranque restaura la generación anterior de motor 2 y ofrece Reparar. No se vuelve automáticamente a motor 1.
-- Feed, Check, Apply, Confirm, rollback, Register y SetStartup son Rust. `shell::sync` proyecta registro y accesos de Windows; los valores o accesos ajenos se conservan. La preferencia de inicio de instalaciones anteriores se migra una vez.
+- La raíz contiene `Vantare.exe`, que se renueva al instalar, reparar y actualizar si difiere de la generación activa. El lanzador crea una sesión para la generación activa. El Hub confirma una actualización pendiente mediante un token aleatorio de ese arranque. Un fallo de arranque restaura la generación anterior de motor 2 y ofrece Reparar. No se vuelve automáticamente a motor 1.
+- El instalador Rust ejecuta las mutaciones de Apply, Confirm, rollback, Register y SetStartup. `shell::sync` proyecta registro y accesos de Windows; los valores o accesos ajenos se conservan. La preferencia de inicio de instalaciones anteriores se migra una vez.
 - Uninstall retira solo los miembros de manifiestos ligados por SHA. De una generación que `state.json` ya no nombra se retiran, al confirmar un arranque y al desinstalar, los archivos que coinciden con su propio manifiesto; su `data/` y lo que no coincide se conservan (#2740, detalle en `installer/README.md`).
 - El indicador de arranque se retiró tras medir cinco aperturas del Hub release bajo QA: mediana 343 ms desde proceso hasta ventana visible.
 
 ## Construir y publicar
 
 `build-candidate.ps1` es herramienta del repositorio, no parte de la instalación. Construye los binarios mediante `native/scripts/compilar.ps1` con CRT estático (Rune, con su `CARGO_HOME` privado, en la subcarpeta `rune/` del destino de compilación; ver `../README.md`), verifica sus versiones y dependencias, genera el manifiesto y los ZIP de paquete y portable. `build-installer.ps1` empaqueta Setup/Uninstall; `sign-beta-manifest.ps1` y `publish-beta.ps1` preparan el feed. Esas herramientas no publican una release por sí solas y exigen un checkout limpio salvo `-AllowDirty` explícito.
+
+Usa `-Runtime Go` en ambos guiones para empaquetar el lanzador, el núcleo, los servicios, el ingeniero y el anfitrión Electron compilados con `core-go/compilar.sh`. El anfitrión se publica como `bin/vantare-hub.exe`. Se añade `bin/vantare-motor.exe` para las operaciones de instalación. El Setup, el desinstalador, los overlays, el almacenamiento y las utilidades siguen en Rust. Ambos guiones usan `-Runtime Rust` por defecto. En modo Go, `-BuildProfile` selecciona el perfil de Cargo y `compilar.sh` aplica sus opciones de distribución.
 
 El inventario público cerrado está en `public-inventory.json`: una lista de EXE y los recursos aprobados, sin `ui/fixtures/layouts/` ni `telemetry-real/`. Cada artefacto publicable, incluido Setup, exige su `.sha256`. `build-tooling-tests.ps1 -QaRoot <raíz QA>` verifica la entrada UTF-8, el inventario, los sidecars y el manifiesto; con `-Verifier <matrix-verifier.exe>` comprueba además la firma de ida y vuelta con acentos. Tras una actualización confirmada no hay rollback manual: una versión nueva requiere otro paquete firmado.
 

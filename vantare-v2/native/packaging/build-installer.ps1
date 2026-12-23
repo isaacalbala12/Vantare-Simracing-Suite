@@ -1,9 +1,10 @@
-﻿#requires -Version 5.1
+#requires -Version 5.1
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$Version,
     [Parameter(Mandatory)][string]$OutputDirectory,
     [ValidateSet('Debug','Release')][string]$BuildProfile = 'Release',
+    [ValidateSet('Rust','Go')][string]$Runtime='Rust',
     [switch]$TestInstaller,
     [string]$ConfigFile,
     [Parameter(Mandatory)][ValidateSet('nightly','testers','master','beta',IgnoreCase=$false)][string]$Channel,
@@ -37,13 +38,13 @@ if($Channel -ieq 'beta'){Assert-NativeDistributionLicenseRegistry $env:VANTARE_L
 if($env:VANTARE_BUILD_CHANNEL -and $env:VANTARE_BUILD_CHANNEL -cne $Channel){throw 'El ConfigFile es de otro canal.'}
 
 if(-not $InBuildSlot){
-    $forward=@('-Version',$Version,'-OutputDirectory',$output,'-BuildProfile',$BuildProfile,'-Channel',$Channel)
+    $forward=@('-Version',$Version,'-OutputDirectory',$output,'-BuildProfile',$BuildProfile,'-Channel',$Channel,'-Runtime',$Runtime)
     if($ConfigFile){$forward+=@('-ConfigFile',([IO.Path]::GetFullPath($ConfigFile)))}
     if($TestInstaller){$forward+='-TestInstaller'}
     $priorStage=$env:VANTARE_INTERNAL_SETUP_STAGE
     try{
         $env:VANTARE_INTERNAL_SETUP_STAGE=$output
-        if($env:VANTARE_CARGO_QUEUE_OWNER){& $PSCommandPath -Version $Version -OutputDirectory $output -BuildProfile $BuildProfile -Channel $Channel -ConfigFile $ConfigFile -TestInstaller:$TestInstaller}
+        if($env:VANTARE_CARGO_QUEUE_OWNER){& $PSCommandPath -Version $Version -OutputDirectory $output -BuildProfile $BuildProfile -Channel $Channel -Runtime $Runtime -ConfigFile $ConfigFile -TestInstaller:$TestInstaller}
         else{
             & pwsh -NoProfile -File (Join-Path $PSScriptRoot '../scripts/compilar.ps1') pwsh -NoProfile -File $PSCommandPath @forward
             if($LASTEXITCODE){throw 'Falló Setup dentro del slot'}
@@ -54,6 +55,12 @@ if(-not $InBuildSlot){
 if(-not $env:VANTARE_CARGO_QUEUE_OWNER -or -not $env:CARGO_TARGET_DIR){throw 'Setup exige el slot de compilación'}
 $null=Test-BuildPackage $archive $Version $Channel
 Assert-NativeDistributionArchive $archive -Registry $env:VANTARE_LICENSE_PUBLIC_KEYS
+if($Runtime -eq 'Go'){
+    $zip=[IO.Compression.ZipFile]::OpenRead($archive)
+    try{
+        if($null -eq $zip.GetEntry('bin/vantare-motor.exe')){throw 'Falta vantare-motor.exe en el paquete Go.'}
+    }finally{$zip.Dispose()}
+}
 foreach($pair in @(@('VANTARE_NATIVE_DATA_ROOT','native'),@('LOCALAPPDATA','local'),@('APPDATA','roaming'))){
     $data=Join-Path $output ('.build-data/'+$pair[1])
     [IO.Directory]::CreateDirectory($data)|Out-Null

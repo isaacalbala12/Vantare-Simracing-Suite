@@ -90,11 +90,7 @@ func startPoller(ctx context.Context, client *restClient, interval time.Duration
 			default:
 			}
 			p.latest <- r
-			if complete {
-				backoff = interval
-			} else {
-				backoff = min(backoff*2, 2*time.Second)
-			}
+			backoff = nextWait(backoff, interval, complete)
 			timer := time.NewTimer(backoff)
 			select {
 			case <-timer.C:
@@ -105,6 +101,14 @@ func startPoller(ctx context.Context, client *restClient, interval time.Duration
 		}
 	})
 	return p
+}
+
+// nextWait dobla la espera, hasta 2 s, mientras falte algún endpoint.
+func nextWait(current, interval time.Duration, complete bool) time.Duration {
+	if complete {
+		return interval
+	}
+	return min(current*2, 2*time.Second)
 }
 
 func (p *poller) take(now time.Duration, c *cache) bool {

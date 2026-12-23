@@ -14,6 +14,7 @@ import (
 const (
 	readInterval  = time.Second / 60
 	retryInterval = time.Second
+	restInterval  = 250 * time.Millisecond
 )
 
 type frameSource interface {
@@ -45,7 +46,7 @@ func NewLmu(ctx context.Context) *Lmu {
 		}
 		return source, source.build, nil
 	})
-	l.poller = startPoller(ctx, newRESTClient(6397), 250*time.Millisecond)
+	l.poller = startPoller(ctx, newRESTClient(6397), restInterval)
 	return l
 }
 

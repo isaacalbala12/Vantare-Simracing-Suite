@@ -52,6 +52,7 @@ type Publisher struct {
 	recording *RecordingEvent
 	latest    latestSlot[published]
 	demands   demandRegistry
+	full      func([]byte, *domain.Snapshot) []byte // snapshotFrame; las pruebas lo rompen
 }
 
 type demandRegistry struct {
@@ -95,7 +96,7 @@ func NewPublisher(name string, acceptPeer func(*Peer) bool) (*Publisher, error) 
 	if err != nil {
 		return nil, errors.Join(err, stop.Close())
 	}
-	p := &Publisher{stop: stop, accept: acceptPeer, finished: make(chan struct{})}
+	p := &Publisher{stop: stop, accept: acceptPeer, finished: make(chan struct{}), full: snapshotFrame}
 	go p.run(listener, first)
 	return p, nil
 }
@@ -265,51 +266,50 @@ func (p *Publisher) serve(client *pipe.Pipe, idx int) error {
 	known := sent != nil
 	timer := time.NewTimer(heartbeat)
 	defer timer.Stop()
+	// encode deja en frame la próxima entrega de la última foto, con el cerrojo de
+	// lectura solo mientras codifica; se suelta aunque codificar entre en pánico.
+	// quiet: nada que entregar y toca un latido.
+	encode := func() (out, quiet bool) {
+		p.photoMu.RLock()
+		defer p.photoMu.RUnlock()
+		latest, generation, _ := p.latest.get()
+		seen = generation
+		if known && !latest.revision.IsNewer(&cursor) {
+			return false, false
+		}
+		cursor, known = latest.revision, true
+		snapshot := &p.photo.Snapshot
+		if hello.Demand == nil {
+			frame = p.full(frame[:0], snapshot)
+			return true, false
+		}
+		current.of(snapshot)
+		reset := !current.equal(&previous)
+		previous, current = current, previous
+		if delivered := cadence.due(requested, time.Since(start), reset); !delivered.IsEmpty() {
+			frame = demandFrame(frame[:0], snapshot, requested, delivered, latest.recording)
+			return true, false
+		}
+		return false, time.Since(lastMessage) >= heartbeat
+	}
 	for {
 		_, generation, closed := p.latest.wait(seen, ready, heartbeat, timer)
 		if closed {
 			return nil
 		}
-		out := 0 // bytes de frame por enviar
-		if generation == seen {
-			if err = WriteBuffered(client, ping, &frame); err != nil {
-				return err
-			}
-			lastMessage = time.Now()
-			continue
+		out, quiet := false, generation == seen
+		if !quiet {
+			out, quiet = encode()
 		}
-		p.photoMu.RLock()
-		latest, generation, _ := p.latest.get()
-		seen = generation
-		snapshot := &p.photo.Snapshot
 		switch {
-		case known && !latest.revision.IsNewer(&cursor):
-		case hello.Demand == nil:
-			cursor, known = latest.revision, true
-			frame = snapshotFrame(frame[:0], snapshot)
-			out = len(frame)
+		case quiet:
+			err = WriteBuffered(client, ping, &frame)
+		case out:
+			err = sendFrame(client, frame, &frame)
 		default:
-			cursor, known = latest.revision, true
-			current.of(snapshot)
-			reset := !current.equal(&previous)
-			previous, current = current, previous
-			if delivered := cadence.due(requested, time.Since(start), reset); !delivered.IsEmpty() {
-				frame = demandFrame(frame[:0], snapshot, requested, delivered, latest.recording)
-				out = len(frame)
-			} else if time.Since(lastMessage) >= heartbeat {
-				p.photoMu.RUnlock()
-				if err = WriteBuffered(client, ping, &frame); err != nil {
-					return err
-				}
-				lastMessage = time.Now()
-				continue
-			}
-		}
-		p.photoMu.RUnlock()
-		if out == 0 {
 			continue
 		}
-		if err = sendFrame(client, frame, &frame); err != nil {
+		if err != nil {
 			return err
 		}
 		lastMessage = time.Now()

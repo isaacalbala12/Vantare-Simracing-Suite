@@ -492,6 +492,38 @@ func TestAPanickingSubscriberOnlyLosesItself(t *testing.T) {
 	expectBody(t, greet(t, name, nil), Message{Snapshot: &dto})
 }
 
+// Un pánico a mitad de codificar no deja el cerrojo de la foto tomado: cae ese
+// suscriptor y el núcleo sigue publicando y cerrando.
+func TestAPanicWhileEncodingReleasesThePhoto(t *testing.T) {
+	name := pipeName("encode-panic")
+	publisher := newPublisher(t, name, anyPeer)
+	encode := publisher.full
+	var broken atomic.Bool
+	publisher.full = func(dst []byte, s *domain.Snapshot) []byte {
+		if broken.CompareAndSwap(false, true) {
+			panic("foto de prueba")
+		}
+		return encode(dst, s)
+	}
+	publish(t, publisher, photo(1, 1))
+	if _, err := ReadMessage(greet(t, name, nil)); !errors.Is(err, io.EOF) {
+		t.Fatal(err)
+	}
+	s := photo(1, 2)
+	done := make(chan error, 1)
+	go func() { done <- publisher.Publish(s) }()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Publish sigue bloqueado")
+	}
+	dto := SnapshotToDTO(s, All())
+	expectBody(t, greet(t, name, nil), Message{Snapshot: &dto})
+}
+
 // El que publica recupera la foto al volver Publish y la reutiliza: lo que
 // llega es lo que había al publicar.
 func TestPublishCopiesThePhoto(t *testing.T) {

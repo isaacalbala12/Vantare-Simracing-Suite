@@ -131,6 +131,7 @@ type consumer struct {
 	radio   *engineer.Radio
 	local   *engineer.Local
 	start   time.Time
+	warning string // cursor sin guardar
 }
 
 func execute(args []string, stdin io.Reader, stdout, stderr io.Writer, stop chan struct{}, interrupt <-chan os.Signal) error {
@@ -360,13 +361,15 @@ func (c *consumer) pipe(stdout io.Writer, stop <-chan struct{}) (err error) {
 	if err != nil {
 		return err
 	}
-	warning := ""
+	// El estado publicado lleva un texto fijo: el error cambia en cada intento y
+	// lo reescribiría cada segundo. El detalle va al parte.
 	consumerState.Unsaved = func(failure error) {
-		warning = ""
+		c.warning = ""
+		detail := ""
 		if failure != nil {
-			warning = "cursor sin guardar; se reintenta: " + failure.Error()
+			c.warning, detail = "cursor sin guardar; se reintenta", failure.Error()
 		}
-		fmt.Fprintf(stdout, `{"version":"vantare.radio.status.v1","warning":%q}`+"\n", warning)
+		fmt.Fprintf(stdout, `{"version":"vantare.radio.status.v1","warning":%q,"detail":%q}`+"\n", c.warning, detail)
 	}
 	client, err := connectEvents(c.options.pipe, c.options.coreImage, consumerState.Cursor())
 	if err != nil {
@@ -436,7 +439,7 @@ func (c *consumer) pipe(stdout io.Writer, stop <-chan struct{}) (err error) {
 		if sourceLost {
 			c.publish("fuente ausente/obsoleta; esperando fotos y eventos")
 		} else {
-			c.publish(warning)
+			c.publish(c.warning)
 		}
 	}
 	return nil

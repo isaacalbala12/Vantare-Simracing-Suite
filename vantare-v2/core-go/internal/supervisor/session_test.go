@@ -330,3 +330,40 @@ func TestAnOptionalChildNeverStopsTheSession(t *testing.T) {
 		t.Fatal("salir bien paró la sesión")
 	}
 }
+
+// Ni el arranque fallido ni la muerte al arrancar por un archivo retenido gastan
+// reinicios, durante dos minutos; después cuentan como cualquier fallo.
+func TestAHeldFileIsAwaitedForTwoMinutes(t *testing.T) {
+	for _, kind := range []eventKind{spawnFailed, exited} {
+		s := NewSession([]Policy{CorePolicy(2)}, time.Second, epoch)
+		now := epoch
+		for !s.stopping && now.Sub(epoch) < 5*time.Minute {
+			for _, a := range pulse(s, now, false, false) {
+				if a.kind != spawn {
+					continue
+				}
+				if kind == exited {
+					start(s, 0, now)
+				}
+				s.step(event{kind: kind, index: 0, held: true}, now)
+			}
+			now = now.Add(50 * time.Millisecond)
+		}
+		if waited := now.Sub(epoch); waited < heldWait || waited > heldWait+10*time.Second {
+			t.Fatalf("tipo %d: se rindió a los %v", kind, waited)
+		}
+	}
+}
+
+// Otra retención horas después tiene sus dos minutos enteros.
+func TestALaterHoldGetsItsOwnWait(t *testing.T) {
+	s := NewSession([]Policy{CorePolicy(0)}, time.Second, epoch)
+	for _, at := range []time.Time{epoch, epoch.Add(time.Hour)} {
+		pulse(s, at, false, false)
+		start(s, 0, at)
+		s.step(event{kind: exited, index: 0, held: true}, at)
+		if s.stopping {
+			t.Fatal("se rindió a la primera", at.Sub(epoch))
+		}
+	}
+}

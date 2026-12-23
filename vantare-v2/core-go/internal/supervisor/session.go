@@ -9,6 +9,13 @@ import (
 const ProducerClose = 16 * time.Second
 const PreviousWait = 2*time.Second + ProducerClose
 
+// Un ejecutable que otro retiene (antivirus, copia) no gasta reinicios: se
+// reintenta cada heldRetry hasta heldWait, y solo después cuenta como un fallo.
+const (
+	heldWait  = 2 * time.Minute
+	heldRetry = 2 * time.Second
+)
+
 type Restart uint8
 
 const (
@@ -71,6 +78,8 @@ type child struct {
 	at       time.Time
 	attempts uint32
 	revoked  bool
+	// Desde cuándo está retenido el ejecutable y cuándo se vio por última vez.
+	heldSince, heldAt time.Time
 }
 
 func (c child) enabled(permitted bool) bool { return c.policy.Restart != WhilePermitted || permitted }
@@ -92,7 +101,9 @@ type event struct {
 	kind                            eventKind
 	index                           int
 	success, permitted, workersDone bool
-	reason                          Reason
+	// held: no arrancó, o murió al arrancar, por un archivo retenido.
+	held   bool
+	reason Reason
 }
 
 type actionKind uint8
@@ -105,6 +116,7 @@ const (
 	stopWorkers
 	forceWorkers
 	giveUp
+	hold
 )
 
 type action struct {
@@ -145,7 +157,7 @@ func (s *Session) step(e event, now time.Time) (actions []action) {
 		case started:
 			c.state, c.at = alive, now
 		case spawnFailed:
-			actions = s.failed(e.index, 0, now, actions)
+			actions = s.failed(e.index, 0, e.held, now, actions)
 		case detached:
 			if !s.stopping {
 				c.state = reaped
@@ -171,7 +183,7 @@ func (s *Session) step(e event, now time.Time) (actions []action) {
 					if previous == alive {
 						ran = now.Sub(c.at)
 					}
-					actions = s.failed(e.index, ran, now, actions)
+					actions = s.failed(e.index, ran, e.held, now, actions)
 				}
 			}
 		case killed:
@@ -193,11 +205,21 @@ func (s *Session) step(e event, now time.Time) (actions []action) {
 
 func (c *child) reset(now time.Time) { c.state, c.at, c.attempts, c.revoked = waiting, now, 0, false }
 
-func (s *Session) failed(i int, ran time.Duration, now time.Time, actions []action) []action {
+func (s *Session) failed(i int, ran time.Duration, held bool, now time.Time, actions []action) []action {
 	c := &s.children[i]
 	c.state = reaped
 	if c.policy.Restart == Never {
 		return actions
+	}
+	if held && ran < 30*time.Second {
+		if now.Sub(c.heldAt) > 30*time.Second {
+			c.heldSince = now
+		}
+		c.heldAt = now
+		if now.Sub(c.heldSince) < heldWait {
+			c.state, c.at = waiting, now.Add(heldRetry)
+			return append(actions, action{hold, i, heldRetry})
+		}
 	}
 	if ran >= 30*time.Second && !c.policy.Optional {
 		c.attempts = 0

@@ -415,32 +415,43 @@ fn capturas_referencia() {
     std::fs::create_dir_all(&destino).expect("destino");
     let fuentes = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../ui/assets/fonts");
     let lienzo = CapturaSoftware::nueva(&fuentes).expect("WARP");
-    let ajustes = disposicion::ajustes(&Layout::default());
-    let receta = super::recursos::receta_de(&ajustes, 1.0)
-        .expect("receta")
-        .receta;
-    for fichero in std::fs::read_dir(referencia).expect("referencia") {
-        let ruta = fichero.expect("entrada de referencia").path();
-        let Some(nombre) = ruta
-            .file_name()
-            .and_then(|n| n.to_str())
-            .and_then(|n| n.strip_suffix(".snapshot.json"))
-        else {
-            continue;
-        };
-        let entrada = std::fs::read_to_string(&ruta).expect("foto de referencia");
-        let foto = vantare_ipc::snapshot_from_saved_json(&entrada).expect("foto de referencia");
-        let lote = Escena::nueva(receta.clone())
-            .actualizar(&modelo(&foto, &ajustes), Instante(0.0), &lienzo.texto)
-            .expect("maquetación");
-        lienzo
-            .capturar(
-                &lote,
-                Instante(30.0),
-                (420, 265),
-                &destino.join(format!("{nombre}.png")),
-            )
-            .expect("captura");
+    // Las mismas fotos en cada aspecto; Eficiencia va a `eficiencia/`.
+    for (ajustes, carpeta, tamano) in [
+        (disposicion::ajustes(&Layout::default()), "", (420, 265)),
+        (
+            Ajustes::de(&Settings::eficiencia(), Preferences::default()),
+            "eficiencia",
+            (470, 277),
+        ),
+    ] {
+        let destino = destino.join(carpeta);
+        std::fs::create_dir_all(&destino).expect("destino");
+        let receta = super::recursos::receta_de(&ajustes, 1.0)
+            .expect("receta")
+            .receta;
+        for fichero in std::fs::read_dir(&referencia).expect("referencia") {
+            let ruta = fichero.expect("entrada de referencia").path();
+            let Some(nombre) = ruta
+                .file_name()
+                .and_then(|n| n.to_str())
+                .and_then(|n| n.strip_suffix(".snapshot.json"))
+            else {
+                continue;
+            };
+            let entrada = std::fs::read_to_string(&ruta).expect("foto de referencia");
+            let foto = vantare_ipc::snapshot_from_saved_json(&entrada).expect("foto de referencia");
+            let lote = Escena::nueva(receta.clone())
+                .actualizar(&modelo(&foto, &ajustes), Instante(0.0), &lienzo.texto)
+                .expect("maquetación");
+            lienzo
+                .capturar(
+                    &lote,
+                    Instante(30.0),
+                    tamano,
+                    &destino.join(format!("{nombre}.png")),
+                )
+                .expect("captura");
+        }
     }
 }
 

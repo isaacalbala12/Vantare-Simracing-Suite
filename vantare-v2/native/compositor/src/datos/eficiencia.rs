@@ -6,7 +6,7 @@ use vantare_domain::format::{Language, waiting_text};
 use vantare_domain::relative::{Row, Side};
 use vantare_domain::{Snapshot, SourceState};
 
-use super::diseno::{Diseno, Tokenizador, caja, con, lineal, mapa, texto, visible};
+use super::diseno::{Diseno, Tokenizador, caja, con, mapa, texto, visible};
 use super::modelo::{Ajustes, tablero};
 
 pub const ANCHO: f32 = 470.0;
@@ -52,7 +52,7 @@ pub fn modelo(foto: &Snapshot, a: &Ajustes) -> Value {
         .map(|c| json!({ "id": c.id, "etiqueta": c.label, "valor": c.value }))
         .collect();
     let vacia = filas.is_empty() && estado.is_empty();
-    let pie = celdas.is_empty()
+    let pie = (celdas.is_empty() || !estado.is_empty())
         && [&sesion, &board.air, &board.track_temperature, &board.wind]
             .iter()
             .any(|v| !v.is_empty());
@@ -69,7 +69,7 @@ pub fn modelo(foto: &Snapshot, a: &Ajustes) -> Value {
         "estado": estado,
         "mensaje": if vacia { if es { "SIN DATOS" } else { "NO DATA" } } else { "" },
         "filas": filas,
-        "hay_pie": pie && estado.is_empty(),
+        "hay_pie": pie,
         "hay_celdas": !celdas.is_empty() && estado.is_empty(),
         "celdas": celdas,
         "hay_sesion": !sesion.is_empty(),
@@ -250,7 +250,7 @@ pub fn diseno(a: &Ajustes, z: f32) -> Diseno {
                     "tipo": "caja", "id": "pista",
                     "estilo": con(en(12.0, 0.0, 330.0, BANDA), json!({ "direccion": "fila", "alinear": "centro", "hueco": px(6.0) })),
                     "hijos": [
-                        texto("pista_etiqueta", if es { "PISTA" } else { "TRACK" }, json!({ "tipo": fuente(600, 11.0, 0.1, BANDA), "color": APAGADO, "encoger": 0 })),
+                        texto("pista_etiqueta", if es { "PISTA" } else { "TRACK" }, json!({ "tipo": fuente(600, 11.0, 0.1, BANDA), "color": APAGADO, "encoger": 0, "y": px(1.0) })),
                         {
                             "tipo": "texto", "id": "pista_nombre", "texto": "{pista}",
                             "estilo": { "tipo": fuente(650, 14.0, -0.01, BANDA), "color": TINTA, "encoger": 1 },
@@ -326,14 +326,14 @@ pub fn diseno(a: &Ajustes, z: f32) -> Diseno {
         } = columna;
         if marca {
             let x_marca = if a.columnas_eficiencia.is_none() {
-                x + ancho / 2.0 + 8.0
+                x + ancho / 2.0 + 9.0
             } else {
                 x + ancho - 4.0
             };
             celdas.push(caja(
                 &format!("marca_{metrica}"),
                 con(
-                    en(x_marca, (filas_alto - 14.0) / 2.0, 3.0, 14.0),
+                    en(x_marca, ((filas_alto - 14.0) / 2.0).round(), 3.0, 14.0),
                     json!({ "fondo": "$color.clase.{fila.clase}" }),
                 ),
             ));
@@ -374,7 +374,7 @@ pub fn diseno(a: &Ajustes, z: f32) -> Diseno {
         };
         // La posición por defecto va en su hueco de dos cifras, antes de la marca.
         let (cx, cw) = if fija && campo == "posicion" {
-            (x + (ancho - 24.0) / 2.0, 16.0)
+            (x + (ancho - 24.0) / 2.0, 17.0)
         } else {
             match alinear {
                 "inicio" => (x, ancho - 10.0),
@@ -387,7 +387,7 @@ pub fn diseno(a: &Ajustes, z: f32) -> Diseno {
             &format!("{{fila.{campo}}}"),
             con(
                 en(cx, 0.0, cw, filas_alto),
-                json!({ "tipo": fuente(peso, tamano, -0.02, filas_alto), "color": color, "alinear_texto": alinear }),
+                json!({ "tipo": fuente(peso, tamano, if campo == "piloto" { -0.025 } else { -0.02 }, filas_alto), "color": color, "alinear_texto": alinear }),
             ),
         );
         let mut estados = Vec::new();
@@ -405,13 +405,17 @@ pub fn diseno(a: &Ajustes, z: f32) -> Diseno {
         celda["estados"] = json!(estados);
         celdas.push(celda);
         if campo == "piloto" {
+            // Un solo nodo (la plantilla de fila tiene tope), anclado por la derecha.
             let mut distintivo = texto(
                 "vueltas",
                 "{fila.vueltas}",
-                con(
-                    en(x + ancho - 40.0, (filas_alto - 14.0) / 2.0, 30.0, 14.0),
-                    json!({ "tipo": fuente(650, 8.0, 0.01, 14.0), "color": "#c6c6cb", "radio": px(3.0), "alinear_texto": "centro" }),
-                ),
+                json!({
+                    "posicion": "absoluta", "derecha": px(ANCHO - (x + ancho - 10.0)),
+                    "arriba": px(((filas_alto - 14.0) / 2.0).round()), "alto": px(14.0),
+                    "relleno": [0, px(5.0)], "radio": px(3.0),
+                    // Línea de 12: deja la base a 17 del borde de la fila.
+                    "tipo": fuente(650, 8.0, 0.01, 12.0), "color": "#c6c6cb",
+                }),
             );
             distintivo["estados"] = json!([{ "cuando": "fila.con_vueltas", "estilo": { "borde": { "ancho": px(1.0), "color": "#f5f5f529" } } }]);
             celdas.push(distintivo);
@@ -428,31 +432,32 @@ pub fn diseno(a: &Ajustes, z: f32) -> Diseno {
             "hijos": celdas,
         },
     });
-    let mensaje = texto(
+    let mut mensaje = texto(
         "mensaje",
         "{mensaje}",
         con(
-            en(12.0, BANDA + 10.0, ANCHO - 24.0, 18.0),
+            en(12.0, BANDA + 9.0, ANCHO - 24.0, 18.0),
             json!({ "tipo": fuente(600, 12.0, 0.0, 18.0), "color": APAGADO }),
         ),
     );
+    mensaje["estados"] = json!([{ "cuando": "!hay_meta", "estilo": { "arriba": px(9.0) } }]);
     let par = |id: &str, etiqueta: &str, campo: &str, hay: &str| {
         let mut hijos = Vec::new();
         if !etiqueta.is_empty() {
             hijos.push(texto(
                 &format!("{id}_e"),
                 etiqueta,
-                json!({ "tipo": fuente(600, 11.0, 0.1, PIE), "color": APAGADO, "encoger": 0 }),
+                json!({ "tipo": fuente(600, 11.0, 0.1, BANDA), "color": APAGADO, "encoger": 0, "y": px(1.0) }),
             ));
         }
         hijos.push(texto(
             &format!("{id}_v"),
             &format!("{{{campo}}}"),
-            json!({ "tipo": fuente(650, 14.0, -0.01, PIE), "color": TINTA, "encoger": 0 }),
+            json!({ "tipo": fuente(650, 14.0, -0.01, BANDA), "color": TINTA, "encoger": 0 }),
         ));
         json!({
             "tipo": "caja", "id": id,
-            "estilo": { "direccion": "fila", "hueco": px(6.0), "alto": px(PIE), "encoger": 0 },
+            "estilo": { "direccion": "fila", "hueco": px(6.0), "alto": px(BANDA), "encoger": 0 },
             // Sin dato sale del flujo y no deja hueco.
             "estados": [{ "cuando": format!("!{hay}"), "estilo": { "posicion": "absoluta" } }],
             "hijos": hijos,
@@ -461,7 +466,7 @@ pub fn diseno(a: &Ajustes, z: f32) -> Diseno {
     let fila_pie = |id: &str, hueco: f32, hijos: Value| {
         json!({
             "tipo": "caja", "id": id,
-            "estilo": con(en(0.0, 0.0, ANCHO, PIE), json!({ "direccion": "fila", "justificar": "centro", "alinear": "centro", "hueco": px(hueco) })),
+            "estilo": con(en(0.0, 0.0, ANCHO, BANDA), json!({ "direccion": "fila", "justificar": "centro", "alinear": "centro", "hueco": px(hueco) })),
             "hijos": hijos,
         })
     };
@@ -528,7 +533,7 @@ pub fn diseno(a: &Ajustes, z: f32) -> Diseno {
             "radio": px(6.0),
         },
         "hijos": [
-            caja("brillo", con(en(0.0, 0.0, ANCHO, alto), json!({ "fondo": lineal(120.0, "#ffffff08", "#ffffff00"), "radio": px(6.0) }))),
+            caja("brillo", con(en(0.0, 0.0, ANCHO, alto), json!({ "fondo": { "lineal": { "angulo": 120, "paradas": [["#ffffff08", 0], ["#ffffff00", 0.38]] } }, "radio": px(6.0) }))),
             seccion("meta", BANDA, "!hay_meta", 0.0, Vec::new()),
             seccion("estado", 0.0, "hay_estado", ESTADO, vec![texto(
                 "estado_texto",
@@ -539,6 +544,8 @@ pub fn diseno(a: &Ajustes, z: f32) -> Diseno {
             cabecera,
             mensaje,
             pie,
+            // El segundo trazo del borde superior del pintor.
+            caja("borde_brillo", con(en(6.0, 0.0, ANCHO - 12.0, 1.0), json!({ "fondo": "#ffffff16" }))),
             {
                 "tipo": "caja", "id": "pausa", "visible": "pausa",
                 "estilo": en(0.0, alto, ANCHO, PAUSA),

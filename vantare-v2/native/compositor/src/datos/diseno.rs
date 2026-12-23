@@ -786,7 +786,12 @@ fn filas(o: &Obra<'_>, colocadas: &[(Columna, f32, f32)], ancho: f32) -> Value {
             "clase",
             con(
                 // Como el pintor actual, el punto cae en píxel entero.
-                o.en(margen, (o.px((alto - punto) / 2.0)).round() / o.z, punto, punto),
+                o.en(
+                    margen,
+                    (o.px((alto - punto) / 2.0)).round() / o.z,
+                    punto,
+                    punto,
+                ),
                 json!({
                     "radio": o.px(if cuadrado { 1.0 } else { punto / 2.0 }),
                     "fondo": "$color.clase.{fila.clase}",

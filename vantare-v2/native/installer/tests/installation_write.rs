@@ -7930,3 +7930,108 @@ fn every_state_with_an_active_version_without_manifest() {
 fn every_state_with_a_busy_active_version() {
     every_state("ocupada");
 }
+
+fn ledger(root: &Path) -> engine::ledger::Doc {
+    match engine::store::read(root).expect("install.json") {
+        engine::store::Stored::Ours(doc) => *doc,
+        other => panic!("install.json: {other:?}"),
+    }
+}
+/// Las copias que dejó el código de siempre, byte a byte, y las que escribe el
+/// documento al asentarse.
+fn assert_copies_identical(root: &Path, names: &[&str]) {
+    let read = || -> Vec<Option<Vec<u8>>> {
+        ["state.json", "boot-pending.json", "retained-data.json"]
+            .iter()
+            .map(|name| fs::read(root.join(name)).ok())
+            .collect()
+    };
+    let before = read();
+    assert_eq!(
+        ["state.json", "boot-pending.json", "retained-data.json"]
+            .iter()
+            .zip(&before)
+            .filter_map(|(name, bytes)| bytes.as_ref().map(|_| *name))
+            .collect::<Vec<_>>(),
+        names
+    );
+    engine::store::settle(root, &ledger(root)).expect("settle");
+    assert_eq!(read(), before, "same bytes as today");
+}
+
+#[test]
+fn install_json_follows_the_orders_and_writes_the_same_copies() {
+    use engine::ledger::Status;
+    let fixture = Fixture::new();
+    fixture
+        .install(&fixture.package("1.0.0"), Mode::Auto, false, false)
+        .expect("install");
+    fixture.write_data();
+    let first = ledger(&fixture.root);
+    let original = first.active.clone().expect("active");
+    assert_eq!(first.status(&original), Some(Status::Confirmed));
+    assert_copies_identical(&fixture.root, &["state.json"]);
+    let cancel = AtomicBool::new(false);
+    let mut control = Control {
+        cancel: &cancel,
+        progress: &mut |_| {},
+        checkpoint: &mut |_| Ok(()),
+        warning: &mut |_| {},
+    };
+    let update = fixture.package("1.0.1");
+    operations::update(&fixture.root, &update.borrowed(), false, &mut control).expect("update");
+    let trial = ledger(&fixture.root);
+    assert_eq!(trial.trial(), trial.active.as_ref());
+    assert_eq!(trial.fallback.as_ref(), Some(&original));
+    assert_copies_identical(&fixture.root, &["state.json", "boot-pending.json"]);
+    operations::rollback(&fixture.root).expect("rollback");
+    let back = ledger(&fixture.root);
+    assert_eq!(back.active.as_ref(), Some(&original));
+    let failed = trial.active.expect("trial");
+    assert_eq!(back.status(&failed), Some(Status::Failed));
+    assert_eq!(back.fallback, None, "the failed one is never a reserve");
+    let next = fixture.package("1.0.2");
+    operations::update(&fixture.root, &next.borrowed(), false, &mut control).expect("update");
+    operations::confirm(&fixture.root).expect("confirm");
+    let confirmed = ledger(&fixture.root);
+    assert_eq!(confirmed.floor, Some(engine::ledger::Version([1, 0, 2])));
+    assert_eq!(confirmed.status(&failed), Some(Status::Failed));
+    assert_copies_identical(&fixture.root, &["state.json"]);
+    operations::uninstall(&fixture.root, "beta", &mut control, |_| Ok(())).expect("uninstall");
+    let gone = ledger(&fixture.root);
+    assert_eq!(gone.active, None);
+    assert_eq!(gone.floor, confirmed.floor);
+    assert_copies_identical(&fixture.root, &["retained-data.json"]);
+}
+
+#[test]
+fn an_install_json_of_a_newer_program_is_never_overwritten() {
+    let fixture = Fixture::new();
+    fixture
+        .install(&fixture.package("1.0.0"), Mode::Auto, false, false)
+        .expect("install");
+    let document = fixture.root.join("install.json");
+    let id = "a".repeat(32);
+    let newer = [
+        json!({"schema":2,"anything":true}),
+        json!({"schema":1,"product":"vantare-native","channel":"beta","generations":{id:{"status":"archived"}}}),
+    ];
+    for (patch, foreign) in newer.iter().enumerate() {
+        let bytes = serde_json::to_vec(foreign).expect("JSON");
+        fs::write(&document, &bytes).expect("newer document");
+        let package = fixture.package(&format!("1.0.{}", patch + 1));
+        fixture
+            .install(&package, Mode::Auto, false, false)
+            .expect("setup still works");
+        assert_eq!(fs::read(&document).expect("kept"), bytes);
+    }
+    fs::write(&document, b"{\"schema\":1,").expect("torn document");
+    fixture
+        .install(&fixture.package("1.0.5"), Mode::Auto, false, false)
+        .expect("setup");
+    assert!(ledger(&fixture.root).active.is_some(), "rebuilt");
+    assert_eq!(
+        fs::read(fixture.root.join("install.invalid.json")).expect("copy"),
+        b"{\"schema\":1,"
+    );
+}

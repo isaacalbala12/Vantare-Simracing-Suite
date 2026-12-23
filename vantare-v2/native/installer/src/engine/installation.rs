@@ -657,7 +657,7 @@ pub(super) fn record(root: &Path) -> Record {
 }
 /// Sin manifiesto activo legible, solo vale lo que habla de ESA generación: el
 /// marcador que la nombra, el registro y el recurso de su propio `vantare.exe`.
-fn recorded_version(root: &Path, active: &Generation) -> Option<String> {
+pub(super) fn recorded_version(root: &Path, active: &Generation) -> Option<String> {
     let marker = bytes(&root.join("boot-pending.json"))
         .ok()
         .and_then(|raw| serde_json::from_slice::<Value>(utf8(&raw)).ok())

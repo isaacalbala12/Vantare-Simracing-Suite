@@ -1,7 +1,7 @@
 //! Generation mutations. One bound installation snapshot per operation.
 use super::{
-    Generation, Installation, State, WriteError, installation, package, product, validation,
-    windows,
+    Generation, Installation, State, WriteError, installation, package, product, shadow,
+    validation, windows,
     write_fs::{self as disk, Result, ensure},
 };
 use crate::model::{Mode, Progress};
@@ -81,7 +81,7 @@ const METADATA: &[&str] = &[
 ];
 /// El marcador de una instalación que no puede ocupar `boot-pending.json` antes
 /// de activarse sin estropear lo que un lector antiguo entiende de él.
-const NEXT_MARKER: &str = "boot-next.json";
+pub(super) const NEXT_MARKER: &str = "boot-next.json";
 /// Cómo queda el arranque de la generación que se activa.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Boot {
@@ -114,7 +114,7 @@ fn renew_launcher(root: &Path, state: &State) -> Result<bool> {
     launcher_hash(root, state)?;
     renew_launcher_from(root, &launcher_source(root, state))
 }
-fn renew_launcher_from(root: &Path, source: &Path) -> Result<bool> {
+pub(super) fn renew_launcher_from(root: &Path, source: &Path) -> Result<bool> {
     let target = root.join("Vantare.exe");
     let existed = target.try_exists()?;
     let expected = installation::hash_file(source)?;
@@ -413,7 +413,7 @@ fn read_bytes(path: &Path) -> Result<Option<Vec<u8>>> {
         Err(error) => Err(error.into()),
     }
 }
-fn generations(root: &Path) -> Result<Vec<(String, PathBuf)>> {
+pub(super) fn generations(root: &Path) -> Result<Vec<(String, PathBuf)>> {
     let path = root.join("generations");
     if !path.try_exists()? {
         return Ok(Vec::new());
@@ -727,6 +727,9 @@ pub fn install(
         }
         (control.warning)(&format!("No se pudo retirar el temporal: {cause}"));
     }
+    if result.is_ok() {
+        shadow::keep(&root);
+    }
     result
 }
 
@@ -873,7 +876,11 @@ pub fn update_from(
         before.restore(&root, control);
     }
     let cleanup = disk::remove_owned_tree(&root, &stage);
-    result.and(cleanup)
+    let result = result.and(cleanup);
+    if result.is_ok() {
+        shadow::keep(&root);
+    }
+    result
 }
 
 /// Caller holds .operation.lock when a concurrent session can be staging.
@@ -996,6 +1003,7 @@ pub fn confirm_within(root: &Path, budget: Duration, note: &mut dyn FnMut(&str))
             "las referencias de state.json no son fiables",
         )),
     }
+    shadow::keep(&root);
     Ok(())
 }
 
@@ -1186,11 +1194,11 @@ fn understood(marker: &serde_json::Value) -> bool {
                 && text("manifestSha256").is_some_and(|sha| validation::hex(sha, 64)))
 }
 /// Dice de qué generación habla.
-fn bound(marker: &serde_json::Value) -> bool {
+pub(super) fn bound(marker: &serde_json::Value) -> bool {
     !marker["stagedGeneration"].is_null() || !marker["manifestSha256"].is_null()
 }
 /// La activa es la que está por confirmar según este marcador.
-fn on_trial(marker: &serde_json::Value, state: &State, view: &Installation) -> bool {
+pub(super) fn on_trial(marker: &serde_json::Value, state: &State, view: &Installation) -> bool {
     let expected = state
         .previous
         .as_ref()
@@ -1206,7 +1214,7 @@ fn on_trial(marker: &serde_json::Value, state: &State, view: &Installation) -> b
 /// `state.previous` es la que no arrancó. Lo dice el registro del motor; tras
 /// una vuelta atrás de un Rust publicado, que no lo escribe, una anterior más
 /// nueva que la activa (ni Setup ni actualizador instalan una menor).
-fn previous_failed(root: &Path, view: &Installation) -> Result<bool> {
+pub(super) fn previous_failed(root: &Path, view: &Installation) -> Result<bool> {
     let failed = installation::record(root).failed;
     if view
         .state
@@ -1306,7 +1314,7 @@ fn remove_staged(root: &Path, view: &Installation, marker: &serde_json::Value) -
     Ok(())
 }
 /// El marcador que ha leído `raw`, si se entiende.
-fn parse_marker(raw: &[u8]) -> Option<serde_json::Value> {
+pub(super) fn parse_marker(raw: &[u8]) -> Option<serde_json::Value> {
     serde_json::from_slice::<serde_json::Value>(raw.strip_prefix(b"\xef\xbb\xbf").unwrap_or(raw))
         .ok()
         .filter(understood)
@@ -1415,6 +1423,7 @@ pub fn discard_stale_boot_marker(root: &Path) -> Result<bool> {
     }
     let existed = marker_path.try_exists()?;
     let Some(marker) = read_pending(&root, &view)? else {
+        shadow::keep(&root);
         return Ok(existed);
     };
     // `None`: la activa está dañada y no dice su versión.
@@ -1452,10 +1461,11 @@ pub fn discard_stale_boot_marker(root: &Path) -> Result<bool> {
         }
         disk::remove_file(&marker_path)?;
     }
+    shadow::keep(&root);
     Ok(stale)
 }
 /// El marcador nombra esa generación y su manifiesto.
-fn names(marker: &serde_json::Value, reference: &Generation) -> bool {
+pub(super) fn names(marker: &serde_json::Value, reference: &Generation) -> bool {
     marker["stagedGeneration"] == reference.generation.as_str()
         && reference
             .manifest_sha256
@@ -1567,6 +1577,7 @@ fn rollback_with_policy(root: &Path, reject_version: bool) -> Result<BootRecover
             reject_version.then_some(failed.as_str()),
         )?;
         disk::remove_file(&root.join("boot-pending.json"))?;
+        shadow::keep(&root);
         return Ok(BootRecovery::RepairRequired);
     }
     update_record(&root, |record| {
@@ -1580,6 +1591,7 @@ fn rollback_with_policy(root: &Path, reject_version: bool) -> Result<BootRecover
     finish_rollback(&root, &failed, reject_version, || {
         renew_launcher(&root, &state)
     })?;
+    shadow::keep(&root);
     Ok(BootRecovery::Restored)
 }
 fn finish_rollback(
@@ -1729,6 +1741,7 @@ pub fn uninstall(
     ] {
         disk::remove_file(&root.join(name))?;
     }
+    shadow::keep(&root);
     finalize(control)
 }
 

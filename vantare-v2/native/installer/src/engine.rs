@@ -10,13 +10,18 @@ pub mod context;
 mod host;
 mod installation;
 pub mod ledger;
+pub mod legacy;
 #[cfg(all(windows, feature = "write-engine"))]
 pub mod operations;
 #[cfg(all(windows, feature = "write-engine"))]
 pub mod package;
 pub mod product;
 #[cfg(all(windows, feature = "write-engine"))]
+mod shadow;
+#[cfg(all(windows, feature = "write-engine"))]
 pub mod shell;
+#[cfg(all(windows, feature = "write-engine"))]
+pub mod store;
 pub mod validation;
 #[cfg(all(windows, feature = "write-engine"))]
 mod windows;

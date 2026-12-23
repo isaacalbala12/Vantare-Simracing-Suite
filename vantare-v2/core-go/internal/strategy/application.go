@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 )
 
 // PreparedCalculation es una entrada manual ya validada.
@@ -17,6 +18,40 @@ const (
 	SourceOpen   SourceStatus = "Open"
 	SourceClosed SourceStatus = "Closed"
 )
+
+type AnalysisRevisionRef struct {
+	SessionID  string `json:"sessionId"`
+	BaseDigest string `json:"baseDigest"`
+	RevisionID string `json:"revisionId"`
+	SnapshotID string `json:"snapshotId"`
+}
+
+func (r *AnalysisRevisionRef) UnmarshalJSON(data []byte) error { return unmarshalStrict(data, r) }
+
+// ValidateAnalysisRevisions exige el conjunto exacto de instantáneas elegidas.
+func ValidateAnalysisRevisions(sessions []string, revisions []AnalysisRevisionRef) error {
+	invalid := errors.New("invalid_source_revisions")
+	if len(sessions) == 0 || len(revisions) != len(sessions) {
+		return invalid
+	}
+	remaining := map[string]bool{}
+	for _, s := range sessions {
+		if strings.TrimSpace(s) == "" || len(s) > 256 || remaining[s] {
+			return invalid
+		}
+		remaining[s] = true
+	}
+	for _, r := range revisions {
+		if !remaining[r.SessionID] || !isDigest(r.BaseDigest) || !isDigest(r.RevisionID) || !isDigest(r.SnapshotID) {
+			return invalid
+		}
+		delete(remaining, r.SessionID)
+	}
+	if len(remaining) > 0 {
+		return invalid
+	}
+	return nil
+}
 
 func PrepareManual(input Input) (PreparedCalculation, error) {
 	if err := input.Validate(); err != nil {

@@ -4,6 +4,7 @@ package strategy
 
 import (
 	"context"
+	"strings"
 	"testing"
 )
 
@@ -187,6 +188,24 @@ func TestCancelledSearchIsNotPublished(t *testing.T) {
 	ctx := &lateCancel{Context: context.Background()}
 	if _, err := SolveV2Cancellable(ctx, &input); err != errCancelled {
 		t.Fatal(err, ctx.asked)
+	}
+}
+
+func TestWeatherScenariosNeedProvenPlans(t *testing.T) {
+	c := cases(t, "solver-scenarios.json")[0]
+	var set WeatherScenarioSet
+	if err := decodeStrict(get(c, "set"), &set); err != nil {
+		t.Fatal(err)
+	}
+	input := inputOf(t, get(c, "input"))
+	input.Budget.MaxCandidates = 1
+	if _, err := SolveWeatherScenarios(&input, &set); err == nil || !strings.Contains(err.Error(), "weather scenario optimum not proven") {
+		t.Error(err)
+	}
+	// Un umbral de mojado que cae bajo el de húmedo no se prueba.
+	got, err := sensitivity(&input, &WeatherScenarioSet{}, RainThresholds{58, 60}, &DecisionVector{}, nil)
+	if err != nil || len(got) != 1 || got[0].DeltaPercentPoints != 5 {
+		t.Error(got, err)
 	}
 }
 

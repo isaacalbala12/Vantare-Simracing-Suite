@@ -285,6 +285,15 @@ func TestCancellationPublishesNothing(t *testing.T) {
 			t.Error(err)
 		}
 	}
+	set := WeatherScenarioSet{}
+	scenario := cases(t, "solver-scenarios.json")[0]
+	if err := decodeStrict(get(scenario, "set"), &set); err != nil {
+		t.Fatal(err)
+	}
+	input := inputOf(t, get(scenario, "input"))
+	if _, err := SolveWeatherScenariosCancellable(ctx, &input, &set); err != errCancelled {
+		t.Error(err)
+	}
 	// Antes y durante el respaldo.
 	exhaustedInput := manual(t, 236, true)
 	exhaustedInput.Budget.MaxCandidates = 1

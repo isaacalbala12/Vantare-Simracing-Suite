@@ -431,6 +431,30 @@ func TestInputRejections(t *testing.T) {
 	}
 }
 
+func TestAnalysisRevisions(t *testing.T) {
+	digest := strings.Repeat("a", 64)
+	ref := AnalysisRevisionRef{"session-1", digest, strings.Repeat("b", 64), strings.Repeat("c", 64)}
+	sessions := []string{"session-1"}
+	if err := ValidateAnalysisRevisions(sessions, []AnalysisRevisionRef{ref}); err != nil {
+		t.Error(err)
+	}
+	upper := ref
+	upper.SnapshotID = strings.ToUpper(digest)
+	for _, c := range []struct {
+		sessions []string
+		refs     []AnalysisRevisionRef
+	}{
+		{nil, []AnalysisRevisionRef{ref}}, {sessions, nil}, {[]string{"session-1", "session-2"}, []AnalysisRevisionRef{ref}},
+		{[]string{"session-1", "session-1"}, []AnalysisRevisionRef{ref, ref}}, {[]string{"session-2"}, []AnalysisRevisionRef{ref}},
+		{sessions, []AnalysisRevisionRef{upper}},
+		{[]string{strings.Repeat("s", 257)}, []AnalysisRevisionRef{{strings.Repeat("s", 257), digest, digest, digest}}},
+	} {
+		if err := ValidateAnalysisRevisions(c.sessions, c.refs); err == nil || err.Error() != "invalid_source_revisions" {
+			t.Error(c, err)
+		}
+	}
+}
+
 // Solo las pruebas escriben repositorios: el hash que calcula Go.
 func repository(t *testing.T, version string, generation uint64, drafts string) []byte {
 	signed := fmt.Sprintf(`{"repositoryVersion":%q,"hashAlgorithm":%q,"generation":%d,"drafts":[%s],"revisions":[]}`, version, repositoryHash, generation, drafts)

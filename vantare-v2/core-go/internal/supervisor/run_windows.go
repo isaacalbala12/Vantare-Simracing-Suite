@@ -139,7 +139,7 @@ func (w Wiring) Run(config Config) (int, error) {
 		// Una petición de reinicio que dejó una sesión anterior (cierre forzado,
 		// apagón) no vale para esta.
 		if _, err := removeOptional(filepath.Join(config.Installation, "restart-request")); err != nil {
-			return 1, err
+			logf("retirar una petición de reinicio anterior: %v", err)
 		}
 	}
 	if err := adoptSelfInJob(); err != nil {

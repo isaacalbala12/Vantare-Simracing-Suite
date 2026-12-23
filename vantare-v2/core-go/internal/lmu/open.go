@@ -9,6 +9,7 @@ import (
 	"math"
 	"os"
 	"path"
+	"slices"
 	"strings"
 	"time"
 )
@@ -238,6 +239,10 @@ func openCorpus(file *os.File, build *string) (*Replay, error) {
 		return delta, nil
 	}
 	opened = true
+	// Dos búferes alternos bastan: Replay guarda la última lectura (latest) y
+	// como mucho una adelantada. Uno nuevo por lectura daba 20 MB/s de basura.
+	var buffers [2][]byte
+	var reads int
 	return newReplay(*build, func() (ReplayEvent, error) {
 		if len(m.Events) == 0 {
 			return ReplayEvent{}, io.EOF
@@ -259,7 +264,10 @@ func openCorpus(file *os.File, build *string) (*Replay, error) {
 				first = nil
 				break
 			}
-			_, e.Frame, err = readMember(reader)
+			slot := &buffers[reads%2]
+			reads++
+			_, e.Frame, err = readMember(reader, *slot)
+			*slot = e.Frame
 			if err == io.EOF {
 				err = invalid("faltan lecturas SHM")
 			}
@@ -301,7 +309,8 @@ func parseUTC(value string) (time.Time, error) {
 	return time.Time{}, fmt.Errorf("instante UTC inválido: %s", value)
 }
 
-func readMember(reader *tar.Reader) (string, []byte, error) {
+// readMember lee la siguiente entrada, sobre reuse si se da y cabe.
+func readMember(reader *tar.Reader, reuse ...[]byte) (string, []byte, error) {
 	for {
 		h, err := reader.Next()
 		if err != nil {
@@ -326,7 +335,11 @@ func readMember(reader *tar.Reader) (string, []byte, error) {
 		if h.Size < 0 || h.Size > int64(limit) {
 			return "", nil, fmt.Errorf("miembro LMU demasiado grande: %s", h.Name)
 		}
-		body := make([]byte, h.Size)
+		var body []byte
+		if len(reuse) > 0 {
+			body = reuse[0][:0]
+		}
+		body = slices.Grow(body, int(h.Size))[:h.Size]
 		_, err = io.ReadFull(reader, body)
 		return name, body, err
 	}

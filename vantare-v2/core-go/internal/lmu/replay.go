@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"time"
 
 	"vantare/core/internal/adapter"
@@ -93,7 +94,15 @@ func (r *Replay) NextRecordedAt() (time.Duration, bool) {
 	return r.pending.At, r.pendingErr != io.EOF
 }
 
-func (r *Replay) NextPoll() (time.Duration, bool)           { return 0, false }
+// NextPoll evita girar cada 2 ms entre registros: nada cambia hasta el
+// siguiente, y agotada o rota la grabación ya no llega ninguno.
+func (r *Replay) NextPoll() (time.Duration, bool) {
+	if at, more := r.NextRecordedAt(); more && r.pendingErr == nil {
+		return at, true
+	}
+	return math.MaxInt64, true
+}
+
 func (r *Replay) FreshnessDetail(s *domain.Snapshot) string { return freshnessDetail(s) }
 
 func (r *Replay) Poll(now time.Duration) (domain.Observation, bool, error) {

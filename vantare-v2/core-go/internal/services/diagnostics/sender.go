@@ -151,6 +151,9 @@ func StartWorker() (*Worker, error) {
 	w := &Worker{cancel, make(chan struct{})}
 	go func() {
 		defer close(w.done)
+		// guard importa este paquete: aquí se anota igual y cae solo el emisor.
+		defer func() { _ = recover() }()
+		defer CapturePanic()
 		h := services.NewHTTP()
 		defer h.Close()
 		ticker := time.NewTicker(time.Minute)

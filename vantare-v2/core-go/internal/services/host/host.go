@@ -14,6 +14,7 @@ import (
 
 	"golang.org/x/sys/windows"
 
+	"vantare/core/internal/guard"
 	"vantare/core/internal/ipc"
 	"vantare/core/internal/ipc/pipe"
 	"vantare/core/internal/services"
@@ -70,11 +71,11 @@ func Serve(options Options, stdin io.Reader, stdout io.Writer, handle Handler) e
 	if f, ok := stdout.(interface{ Sync() error }); ok {
 		_ = f.Sync()
 	}
-	go func() {
+	guard.Go("vigilante de stdin", func() {
 		var one [1]byte
 		_, _ = stdin.Read(one[:])
 		stop.Set()
-	}()
+	})
 	if err := p.Accept(); err != nil {
 		if stop.IsSet() {
 			fmt.Fprintln(os.Stderr, "services-shutdown")

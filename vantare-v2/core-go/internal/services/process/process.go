@@ -16,6 +16,7 @@ import (
 
 	"golang.org/x/sys/windows"
 
+	"vantare/core/internal/guard"
 	"vantare/core/internal/ipc"
 	"vantare/core/internal/ipc/pipe"
 )
@@ -109,10 +110,10 @@ func Start(binary, root string, core *ipc.CoreLink) (*Client, error) {
 	}
 	c := &Client{command: command, stdin: stdin, exited: make(chan struct{})}
 	err = c.connect(binary, name, stdout, core)
-	go func() {
+	guard.Go("espera de servicios", func() {
 		_, _ = command.Process.Wait()
 		close(c.exited)
-	}()
+	})
 	if err != nil {
 		c.Close()
 		return nil, err
@@ -126,10 +127,10 @@ func (c *Client) connect(binary, name string, stdout io.Reader, core *ipc.CoreLi
 	}
 	line := make(chan string, 1)
 	// Termina cuando el hijo escribe su línea o cierra su salida (Close lo mata).
-	go func() {
+	guard.Go("saludo de servicios", func() {
 		text, _ := bufio.NewReader(io.LimitReader(stdout, 65)).ReadString('\n')
 		line <- text
-	}()
+	})
 	var nonce string
 	select {
 	case nonce = <-line:

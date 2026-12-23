@@ -10,6 +10,7 @@ import (
 	"math"
 	"os"
 
+	"vantare/core/internal/ipc/files"
 	"vantare/core/internal/jsonx"
 )
 
@@ -99,7 +100,7 @@ func openRecording(path string) (_ *recording, err error) {
 			file.Close()
 		}
 	}()
-	source, err := os.Open(path)
+	source, err := files.OpenShared(path)
 	if err != nil {
 		return nil, err
 	}
@@ -212,7 +213,7 @@ func (r *recording) persist(events []Event) error {
 // read busca lo que sigue a cursor. Delivery vacía: no hay más; valid dice si el
 // cursor pertenece a esta historia.
 func (r *recording) read(cursor, start Cursor) (Delivery, bool, error) {
-	source, err := os.Open(r.path)
+	source, err := files.OpenShared(r.path)
 	if err != nil {
 		return Delivery{}, false, err
 	}

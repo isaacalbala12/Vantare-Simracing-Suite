@@ -9,10 +9,10 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"strconv"
 
+	"vantare/core/internal/ipc/files"
 	"vantare/core/internal/jsonx"
 )
 
@@ -30,7 +30,7 @@ const (
 // ImportLastDraft devuelve los bytes del último borrador tras comprobar el hash
 // entero; nil sin error si no hay repositorio o no tiene borradores.
 func ImportLastDraft(root string) ([]byte, error) {
-	file, err := os.Open(filepath.Join(root, repositoryFile))
+	file, err := files.OpenShared(filepath.Join(root, repositoryFile))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}

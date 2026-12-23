@@ -20,6 +20,7 @@ import (
 
 	"golang.org/x/sys/windows"
 
+	shared "vantare/core/internal/ipc/files"
 	"vantare/core/internal/jsonx"
 )
 
@@ -190,7 +191,7 @@ func readPreviousStatus(directory string) *previousRecording {
 	if info, err := os.Lstat(path); err != nil || !info.Mode().IsRegular() {
 		return nil
 	}
-	f, err := os.Open(path)
+	f, err := shared.OpenShared(path)
 	if err != nil {
 		return nil
 	}

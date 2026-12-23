@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"vantare/core/internal/ipc/files"
 )
 
 // logLimit es el tamaño al que rota installer-log.txt.
@@ -22,7 +24,7 @@ func LogOnce(root, note string) {
 			return
 		}
 	}
-	held, _ := os.ReadFile(path)
+	held, _ := files.Read(path, 2*logLimit)
 	for _, line := range strings.Split(string(held), "\n") {
 		if len(line) > 21 && line[21:] == note {
 			return

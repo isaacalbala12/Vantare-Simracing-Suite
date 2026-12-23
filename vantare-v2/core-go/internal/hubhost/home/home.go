@@ -120,7 +120,7 @@ func profiles(path string, v *View) {
 // progress lee el estado del residente; con más de 3 s no cuenta.
 func progress(settings string, now time.Time) (Progress, string) {
 	idle := Progress{Kind: "idle"}
-	f, err := os.Open(ipc.LauncherStatusPath(settings))
+	f, err := files.OpenShared(ipc.LauncherStatusPath(settings))
 	if err != nil {
 		return idle, ""
 	}

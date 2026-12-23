@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 
 	"vantare/core/internal/flows"
+	"vantare/core/internal/ipc/files"
 )
 
 // El punto de control es `[época,índice]`, como en el cable.
@@ -18,7 +19,7 @@ const checkpointLimit = 128
 // LoadCursor devuelve nil si no hay punto de control. No hay respaldo ante
 // corrupción.
 func LoadCursor(path string) (*flows.Cursor, error) {
-	file, err := os.Open(path)
+	file, err := files.OpenShared(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}

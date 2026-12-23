@@ -11,6 +11,8 @@ import (
 	"syscall"
 	"time"
 	"unsafe"
+
+	"vantare/core/internal/ipc/files"
 )
 
 const (
@@ -329,8 +331,8 @@ func statusFile(root string, limit int64) []byte {
 	if err != nil || !info.Mode().IsRegular() || reparse(info) || info.Size() > limit {
 		return nil
 	}
-	// os.Open comparte el borrado: el núcleo reemplaza el archivo de forma atómica.
-	file, err := os.Open(path)
+	// El núcleo reemplaza el archivo de forma atómica mientras se lee.
+	file, err := files.OpenShared(path)
 	if err != nil {
 		return nil
 	}

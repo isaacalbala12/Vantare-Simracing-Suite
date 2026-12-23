@@ -21,6 +21,7 @@ import (
 	"syscall"
 
 	"vantare/core/internal/hubhost/strict"
+	"vantare/core/internal/ipc/files"
 )
 
 type generationRef struct {
@@ -73,7 +74,7 @@ func document(path string) ([]byte, error) {
 	if err := rejectLinks(path); err != nil {
 		return nil, err
 	}
-	file, err := os.Open(path)
+	file, err := files.OpenShared(path)
 	if err != nil {
 		return nil, err
 	}
@@ -204,7 +205,7 @@ func (m *manifest) installed(directory string) error {
 		if err := verifyPE(target); err != nil {
 			return err
 		}
-		sidecar, err := os.ReadFile(target + ".sha256")
+		sidecar, err := files.Read(target+".sha256", 4096)
 		if err != nil || string(sidecar) != file.Sha256+"  "+filepath.Base(target)+"\n" {
 			return denied("sidecar")
 		}
@@ -216,7 +217,7 @@ func hashFile(path string) (string, error) {
 	if err := rejectLinks(path); err != nil {
 		return "", err
 	}
-	file, err := os.Open(path)
+	file, err := files.OpenShared(path)
 	if err != nil {
 		return "", err
 	}
@@ -230,7 +231,7 @@ func hashFile(path string) (string, error) {
 
 // verifyPE exige un PE de Windows x64.
 func verifyPE(path string) error {
-	file, err := os.Open(path)
+	file, err := files.OpenShared(path)
 	if err != nil {
 		return err
 	}

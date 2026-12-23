@@ -6,7 +6,6 @@ import (
 	"cmp"
 	"encoding/json"
 	"io"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -14,6 +13,7 @@ import (
 
 	"vantare/core/internal/hubhost/module"
 	"vantare/core/internal/ipc"
+	"vantare/core/internal/ipc/files"
 	"vantare/core/internal/launcher"
 )
 
@@ -47,7 +47,7 @@ func Sibling(settings, extension string) string {
 
 // ReadStatus es el estado del residente, solo si es reciente.
 func ReadStatus(settings string, now time.Time) *ipc.LauncherStatus {
-	file, err := os.Open(Sibling(settings, "resident-status.json"))
+	file, err := files.OpenShared(Sibling(settings, "resident-status.json"))
 	if err != nil {
 		return nil
 	}

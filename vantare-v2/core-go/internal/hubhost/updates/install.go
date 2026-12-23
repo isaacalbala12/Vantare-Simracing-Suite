@@ -17,6 +17,7 @@ import (
 	"strings"
 
 	"vantare/core/internal/hubhost/strict"
+	"vantare/core/internal/ipc/files"
 )
 
 type generation struct {
@@ -88,7 +89,7 @@ func document(path string) ([]byte, error) {
 	if err := rejectLinks(path); err != nil {
 		return nil, err
 	}
-	f, err := os.Open(path)
+	f, err := files.OpenShared(path)
 	if err != nil {
 		return nil, err
 	}

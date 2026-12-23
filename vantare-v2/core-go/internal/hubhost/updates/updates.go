@@ -13,6 +13,7 @@ import (
 
 	"vantare/core/internal/hubhost/module"
 	"vantare/core/internal/hubhost/strict"
+	"vantare/core/internal/ipc/files"
 )
 
 const (
@@ -81,7 +82,7 @@ func readStatus(path string, limit int64, v any) bool {
 	if err != nil || !info.Mode().IsRegular() || info.Size() > limit {
 		return false
 	}
-	f, err := os.Open(path)
+	f, err := files.OpenShared(path)
 	if err != nil {
 		return false
 	}

@@ -52,8 +52,7 @@ func TestNothingTheRelativeDoesReachesTheSession(t *testing.T) {
 	for _, m := range modes {
 		for _, ending := range []string{"normal", "núcleo caído", "actualización"} {
 			t.Run(m.mode+"/"+ending, func(t *testing.T) {
-				i := newInstalled(t) // antes de Parallel: numera los escenarios
-				t.Parallel()
+				i := newInstalled(t)
 				if m.mode != "missing" {
 					copySelf(t, filepath.Join(filepath.Dir(i.image), relativeExe))
 				}
@@ -78,7 +77,7 @@ func TestNothingTheRelativeDoesReachesTheSession(t *testing.T) {
 				}
 				i.hubExits("10")
 				if code := i.exitCode(p); code != 0 {
-					t.Fatal("código", code, i.lines(i.log))
+					t.Fatal("código", code, i.lines(i.log), i.lines(i.status))
 				}
 				if i.said(i.status, "applied") != (ending == "actualización") {
 					t.Fatal("actualización", i.lines(i.log))

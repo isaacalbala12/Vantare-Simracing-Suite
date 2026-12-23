@@ -46,6 +46,17 @@ impl Ritmo {
     }
 }
 
+/// Se le puede quitar el Relative al programa actual (#3048): hay exactamente
+/// uno visible y es el que este pinta.
+pub fn relevable(layout: &Layout) -> bool {
+    let visibles = layout
+        .instances
+        .iter()
+        .filter(|i| i.visible && i.settings.kind() == Kind::Relative)
+        .count();
+    visibles == 1 && disposicion::relative(layout).is_some_and(|(i, _)| i.visible)
+}
+
 /// Lo que se pide al núcleo: solo lo del Relative que se ve.
 pub fn demanda(layout: &Layout) -> Demand {
     let mut demanda = Demand::default();
@@ -226,6 +237,27 @@ mod tests {
         layout.performance.widgets.insert("relative".into(), 1);
         assert!(ritmo.toca(&layout, &foto, false, despues));
         assert!(!ritmo.toca(&layout, &foto, false, despues + Duration::from_millis(500)));
+    }
+
+    #[test]
+    fn solo_releva_cuando_hay_un_relative_visible_y_es_el_suyo() {
+        let mut layout = solo_relative();
+        assert!(relevable(&layout));
+        layout.instances.push(instancia(
+            "pedales",
+            Settings::Pedals(pedals::Settings::default()),
+        ));
+        layout
+            .instances
+            .push(instancia("otro", Settings::Relative(Relative::default())));
+        assert!(!relevable(&layout), "dos visibles");
+        layout.instances[2].visible = false;
+        assert!(relevable(&layout));
+        // El único visible no es el primero, que es el que este pinta.
+        layout.instances[0].visible = false;
+        layout.instances[2].visible = true;
+        assert!(!relevable(&layout));
+        assert!(!relevable(&con(Vec::new())));
     }
 
     #[test]

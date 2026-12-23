@@ -293,9 +293,7 @@ impl EnlacePrincipal {
 
 fn reclamacion(nombre: &[u16], duenos: &mut Duenos) -> Option<Reclamacion> {
     match leer(nombre) {
-        Leido::Aviso([pid, id, latido]) if duenos.legitimo(pid) => {
-            Some(Reclamacion { id, latido })
-        }
+        Leido::Aviso([pid, id, latido]) if duenos.legitimo(pid) => Some(Reclamacion { id, latido }),
         _ => None,
     }
 }
@@ -442,9 +440,8 @@ mod tests {
         };
         assert_ne!(bien, 0);
         // SAFETY: `largo` unidades escritas por la llamada anterior.
-        let sddl = String::from_utf16_lossy(unsafe {
-            std::slice::from_raw_parts(texto, largo as usize)
-        });
+        let sddl =
+            String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(texto, largo as usize) });
         let sddl = sddl.trim_end_matches('\0');
         assert!(sddl.starts_with("D:P(A;;"), "{sddl}");
         assert_eq!(sddl.matches('(').count(), 1, "{sddl}");
@@ -452,7 +449,11 @@ mod tests {
         let (_, titular) = sddl.rsplit_once(";;;").expect("titular");
         let yo = crate::default_pipe_name().expect("sid");
         let yo = yo.trim_start_matches("vantare-core-");
-        assert_eq!(sid_completo(titular.trim_end_matches(')')), sid_completo(yo), "{sddl}");
+        assert_eq!(
+            sid_completo(titular.trim_end_matches(')')),
+            sid_completo(yo),
+            "{sddl}"
+        );
         // SAFETY: ambos reservados por el sistema con LocalAlloc.
         unsafe {
             windows_sys::Win32::Foundation::LocalFree(texto.cast());

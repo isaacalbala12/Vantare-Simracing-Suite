@@ -74,6 +74,7 @@ mod programa {
     use vantare_domain::motion_policy::MotionPolicy;
     use vantare_ipc::control::Feed;
     use vantare_ipc::layout::{Document, Layout, Presentation};
+    use vantare_ipc::relevo::EnlaceSuplente;
     use windows::Win32::Foundation::{COLORREF, LPARAM, RECT};
     use windows::Win32::Graphics::Gdi::{
         EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO,
@@ -82,11 +83,16 @@ mod programa {
         DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForMonitor, MDT_EFFECTIVE_DPI,
         SetProcessDpiAwarenessContext,
     };
-    use windows::Win32::UI::WindowsAndMessaging::{LWA_ALPHA, SetLayeredWindowAttributes};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        HWND_TOPMOST, IsWindowVisible, LWA_ALPHA, SW_HIDE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+        SWP_SHOWWINDOW, SetLayeredWindowAttributes, SetWindowPos, ShowWindow,
+    };
     use windows::core::BOOL;
 
     /// Cada cuánto se miran disposición, mostrar/ocultar y derechos.
     const REVISION: f64 = 0.25;
+    /// Cada cuánto se mira si el programa actual ya ha soltado el Relative.
+    const ESPERA_ACUSE: f64 = 0.05;
 
     type Buzon = Arc<Mutex<Option<Arc<Snapshot>>>>;
 
@@ -135,6 +141,9 @@ mod programa {
         let buzon: Buzon = Arc::default();
         let demo = o.demo.then(Demo::nueva).transpose()?;
         let mut derechos = None;
+        // Solo en producto convive con el programa actual (#3048).
+        let mut enlace = None;
+        let incompatible = Arc::new(AtomicBool::new(false));
         let lector = if o.demo {
             None
         } else {
@@ -147,18 +156,27 @@ mod programa {
             } else {
                 derechos = Some(Derechos::nuevos(&nombre, o.nucleo.clone()));
             }
+            if o.producto {
+                let actual = std::env::current_exe()
+                    .map_err(|e| e.to_string())?
+                    .with_file_name("vantare-overlays.exe");
+                enlace = Some(EnlaceSuplente::nuevo(&nombre, actual));
+            }
             let mut canal = Canal::abrir(Some(&nombre))?;
             canal.pedir(demanda_de(&layout))?;
-            let (buzon, cerrar, demanda, aviso) = (
+            let (buzon, cerrar, demanda, aviso, incompatible) = (
                 buzon.clone(),
                 cerrar.clone(),
                 demanda.clone(),
                 bucle.avisador(),
+                incompatible.clone(),
             );
             Some(std::thread::spawn(move || {
                 let mut avisado = false;
                 while !cerrar.load(Ordering::Relaxed) {
-                    if !avisado && canal.incompatible() {
+                    let distinta = canal.incompatible();
+                    incompatible.store(distinta, Ordering::Relaxed);
+                    if !avisado && distinta {
                         eprintln!(
                             "Componentes incompatibles. Reinstala la misma versión de Vantare"
                         );
@@ -187,6 +205,8 @@ mod programa {
         ajustes.zoom = sitio.zoom;
         let mut lienzo = Lienzo::nuevo(sitio, &ajustes)?;
         lienzo.opacidad(&layout)?;
+        // Hasta que el programa actual lo suelte, la ventana no se enseña.
+        lienzo.ensenar(enlace.is_none());
         let apariencia = std::env::var_os("VANTARE_APPEARANCE_FILE").map(PathBuf::from);
         let mut aviso_apariencia = String::new();
         let mut oculto = o.start_hidden;
@@ -204,6 +224,8 @@ mod programa {
         let mut rehacer = false;
         let mut pantallas_cambiadas = false;
         let mut ultimo_estado = String::new();
+        // Lo que dice la bandeja del programa actual; manda sobre `oculto`.
+        let mut oculto_actual: Option<bool> = None;
 
         while !cerrar.load(Ordering::Relaxed) {
             let ahora = lienzo.ahora()?;
@@ -292,6 +314,25 @@ mod programa {
                     pendiente = true;
                 }
             }
+            // Cada vuelta del bucle que pinta es un latido; si el pintado se
+            // cuelga, deja de latir.
+            let mut esperando = false;
+            let relevo = enlace.as_mut().map(|enlace| {
+                let puede = derechos.as_ref().is_none_or(|d| d.permitido)
+                    && foto.is_some()
+                    && !incompatible.load(Ordering::Relaxed)
+                    && lector.as_ref().is_some_and(|hilo| !hilo.is_finished())
+                    && instancia_visible
+                    && conducta::relevable(&layout);
+                enlace.paso(puede, || lienzo.ensenar(false))
+            });
+            if let Some(orden) = relevo {
+                if orden.oculto != oculto_actual {
+                    oculto_actual = orden.oculto;
+                    pendiente = true;
+                }
+                esperando = orden.reclamar && !orden.mostrar && orden.oculto.is_some();
+            }
             if pendiente {
                 pendiente = false;
                 let idioma = layout.preferences.language;
@@ -304,7 +345,7 @@ mod programa {
                         .clone()
                         .unwrap_or_else(|| modelo_de_texto(waiting_text(idioma, false), &ajustes))
                 };
-                let visible = !oculto
+                let visible = !oculto_actual.unwrap_or(oculto)
                     && instancia_visible
                     && contenido != Contenido::Nada
                     && disposicion::visible(&layout, ultima.as_deref());
@@ -326,14 +367,26 @@ mod programa {
                 };
                 if let Err(e) = hecho {
                     eprintln!("{e}; se reconstruye la ventana");
-                    let reducido = lienzo.reducido;
+                    // No puede pintar: lo suelta mientras se rehace.
+                    if let Some(enlace) = &mut enlace {
+                        enlace.paso(false, || lienzo.ensenar(false));
+                    }
+                    let (reducido, a_la_vista) = (lienzo.reducido, enlace.is_none());
                     lienzo = Lienzo::nuevo(sitio, &ajustes)?;
+                    lienzo.ensenar(a_la_vista);
                     lienzo.reducido = reducido;
                     lienzo.opacidad(&layout)?;
                     lienzo.pintar(&m)?;
                 }
             }
+            // Enseñar, después de pintar: nunca sale contenido viejo.
+            if relevo.is_some_and(|orden| orden.mostrar) {
+                lienzo.ensenar(true);
+            }
             let mut limite = siguiente_revision;
+            if esperando {
+                limite = limite.min(ahora + ESPERA_ACUSE);
+            }
             if demo.is_some() {
                 limite = limite.min(siguiente_demo);
             }
@@ -349,6 +402,8 @@ mod programa {
             }
         }
         cerrar.store(true, Ordering::Relaxed);
+        // Fuera de pantalla antes de que `enlace` suelte el Relative.
+        lienzo.ensenar(false);
         if let Some(hilo) = lector
             && hilo.join().is_err()
         {
@@ -456,6 +511,8 @@ mod programa {
         escena: Escena,
         /// Movimiento reducido.
         reducido: bool,
+        /// La ventana se enseña; sin ello, pinta escondida.
+        a_la_vista: bool,
     }
 
     fn region(sitio: Sitio) -> RECT {
@@ -480,7 +537,39 @@ mod programa {
                     .map_err(|e| e.to_string())?,
                 escena: escena(sitio, ajustes)?,
                 reducido: false,
+                a_la_vista: true,
             })
+        }
+
+        fn ensenar(&mut self, a_la_vista: bool) {
+            self.a_la_vista = a_la_vista;
+            self.ajustar_vista();
+        }
+
+        /// También tras pintar: si la plataforma rehace sus ventanas, nacen a
+        /// la vista.
+        fn ajustar_vista(&self) {
+            for hwnd in self.plataforma.ventanas() {
+                // SAFETY: ventanas vivas de este hilo; ni se mueven ni se activan.
+                unsafe {
+                    if IsWindowVisible(hwnd).as_bool() == self.a_la_vista {
+                        continue;
+                    }
+                    if !self.a_la_vista {
+                        let _estaba = ShowWindow(hwnd, SW_HIDE);
+                    } else if let Err(e) = SetWindowPos(
+                        hwnd,
+                        Some(HWND_TOPMOST),
+                        0,
+                        0,
+                        0,
+                        0,
+                        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+                    ) {
+                        eprintln!("enseñar la ventana: {e}");
+                    }
+                }
+            }
         }
 
         /// Solo cambia la ventana: nada se reconstruye.
@@ -556,6 +645,7 @@ mod programa {
             }
             if !lote.operaciones.is_empty() {
                 self.plataforma.aplicar(&lote).map_err(|e| e.to_string())?;
+                self.ajustar_vista();
             }
             Ok(())
         }

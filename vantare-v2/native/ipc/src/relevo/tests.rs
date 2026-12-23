@@ -35,7 +35,11 @@ fn recupera_al_soltar_al_colgarse_y_con_otra_reclamacion() {
     }
     let colgado = p.paso(2000, r(7, 1));
     assert!(colgado.pintar && colgado.matar && colgado.acuse == 0);
-    assert_eq!(p.paso(2500, r(7, 1)), PINTA, "sin latir no se vuelve a ceder");
+    assert_eq!(
+        p.paso(2500, r(7, 1)),
+        PINTA,
+        "sin latir no se vuelve a ceder"
+    );
     assert!(!p.paso(3000, r(7, 2)).pintar, "si revive, otra vez");
 
     let (mut p, _) = Principal::arrancar(0, r(7, 1));
@@ -173,12 +177,13 @@ impl Mundo {
     }
 
     fn paso_nuevo(&mut self, azar: &mut Azar) {
-        let principal = self.gpui.as_ref().map_or(VistoPrincipal::Ausente, |g| {
-            VistoPrincipal::Presente {
-                acuse: g.acuse,
-                oculto: g.oculto,
-            }
-        });
+        let principal =
+            self.gpui
+                .as_ref()
+                .map_or(VistoPrincipal::Ausente, |g| VistoPrincipal::Presente {
+                    acuse: g.acuse,
+                    oculto: g.oculto,
+                });
         let puede = self.derechos_nuevo && self.un_solo_relative;
         let Some(n) = &mut self.nuevo else { return };
         if self.t < n.colgado_hasta || self.t < n.siguiente {

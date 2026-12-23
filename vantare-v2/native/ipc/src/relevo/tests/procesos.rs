@@ -140,7 +140,10 @@ fn gpui_hasta(
         }
         if hasta(gpui.pinta(), estado) {
             let hueco = sin_nadie.map_or(0, |t| t.elapsed().as_millis());
-            println!("{que}: {} ms, {hueco} sin nadie", inicio.elapsed().as_millis());
+            println!(
+                "{que}: {} ms, {hueco} sin nadie",
+                inicio.elapsed().as_millis()
+            );
             assert!(hueco < 1000, "{que}: {hueco} ms sin Relative");
             return inicio.elapsed();
         }
@@ -157,9 +160,13 @@ fn relevo_entre_dos_procesos_de_verdad() {
     assert!(gpui.pinta());
     let mut hijo = Hijo::arrancar(&tuberia);
     let mut estado = "escondido".to_owned();
-    gpui_hasta(&mut gpui, &hijo, &mut estado, "arranque y cesión", |p, e| {
-        !p && e == "visible"
-    });
+    gpui_hasta(
+        &mut gpui,
+        &hijo,
+        &mut estado,
+        "arranque y cesión",
+        |p, e| !p && e == "visible",
+    );
 
     gpui.oculto(true);
     gpui_hasta(&mut gpui, &hijo, &mut estado, "bandeja oculta", |_, e| {
@@ -188,9 +195,13 @@ fn relevo_entre_dos_procesos_de_verdad() {
     assert!(muerte < Duration::from_secs(1), "{muerte:?}");
 
     let mut hijo = Hijo::arrancar(&tuberia);
-    gpui_hasta(&mut gpui, &hijo, &mut estado, "reinicio del nuevo", |p, e| {
-        !p && e == "visible"
-    });
+    gpui_hasta(
+        &mut gpui,
+        &hijo,
+        &mut estado,
+        "reinicio del nuevo",
+        |p, e| !p && e == "visible",
+    );
     hijo.decir("cuelga");
     let colgado = Instant::now();
     // Colgado, su ventana sigue en pantalla hasta que se le cierra.

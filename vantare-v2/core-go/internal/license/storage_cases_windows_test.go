@@ -218,48 +218,6 @@ func TestCleanupFailureDoesNotUndoTheMove(t *testing.T) {
 	}
 }
 
-func TestRetireCacheAndSessionOnlyAfterRevocation(t *testing.T) {
-	store := testStore(t)
-	for _, name := range []string{"account", "binding", "roadmap"} {
-		must(t, store.Save(name, "old-"+name))
-		must(t, store.QuarantineDated(name, 1))
-		must(t, store.Save(name, "new-"+name))
-	}
-	for _, name := range []string{"account", "binding", "authority", "report-draft", "unknown"} {
-		if err := store.RetireCache(name); err != services.ErrStorage {
-			t.Errorf("%s purged as cache: %v", name, err)
-		}
-	}
-	must(t, store.RetireCache("roadmap"))
-	if _, err := store.Load("roadmap"); err != services.ErrNotFound || len(archives(t, store, "roadmap")) != 0 {
-		t.Fatal("cache not purged", err)
-	}
-
-	denied := func([]byte) error { return services.ErrOffline }
-	if err := store.RetireSession(denied); err != services.ErrOffline || len(archives(t, store, "account")) != 1 {
-		t.Fatal("session deleted without ACK", err)
-	}
-	var seen []string
-	must(t, store.RetireSession(func(raw []byte) error {
-		seen = append(seen, string(raw))
-		return nil
-	}))
-	slices.Sort(seen)
-	if !slices.Equal(seen, []string{`"new-account"`, `"old-account"`}) || len(archives(t, store, "account")) != 0 {
-		t.Fatal("copies retired", seen)
-	}
-	must(t, os.WriteFile(docPath(t, store, "account"), []byte("damaged"), 0600))
-	if store.RetireSession(func([]byte) error { return nil }) == nil {
-		t.Fatal("damaged session retired without revocation")
-	}
-	if !bytes.Equal(fileBytes(t, docPath(t, store, "account")), []byte("damaged")) {
-		t.Fatal("damaged session lost")
-	}
-	if len(archives(t, store, "binding")) != 1 {
-		t.Fatal("durable copy touched")
-	}
-}
-
 // The installed beta keeps its data under paths longer than MAX_PATH.
 func TestStoreSupportsLongPaths(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "generations", strings.Repeat("g", 120), strings.Repeat("h", 120))

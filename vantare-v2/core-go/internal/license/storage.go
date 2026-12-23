@@ -2,7 +2,6 @@ package license
 
 import (
 	"crypto/sha256"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -21,15 +20,6 @@ import (
 )
 
 const maxBlob = 2 * 1024 * 1024
-
-// isCache reports the documents that may be purged with their quarantines.
-func isCache(name string) bool {
-	switch name {
-	case "oauth-metadata", "account-profile", "roadmap", "report-attempt":
-		return true
-	}
-	return false
-}
 
 type Read uint8
 
@@ -320,63 +310,4 @@ func (s *Store) trimQuarantines(name, newest string) error {
 		}
 	}
 	return result
-}
-
-// retire deletes the active and quarantined copies, after revoke accepts each one.
-func (s *Store) retire(name string, revoke func([]byte) error) error {
-	current, err := s.path(name)
-	if err != nil {
-		return err
-	}
-	entries, err := os.ReadDir(s.root)
-	if err != nil {
-		return services.ErrStorage
-	}
-	ownedPaths := make([]string, 0)
-	for _, entry := range entries {
-		path := filepath.Join(s.root, entry.Name())
-		_, owned := quarantineTime(name, entry.Name())
-		if owned || path == current {
-			if !entry.Type().IsRegular() {
-				return services.ErrStorage
-			}
-			ownedPaths = append(ownedPaths, path)
-		}
-	}
-	for _, path := range ownedPaths {
-		if revoke != nil {
-			data, err := s.loadPath(path)
-			if err != nil {
-				return err
-			}
-			err = func() error {
-				defer clear(data)
-				if !utf8.Valid(data) || !json.Valid(data) {
-					return services.ErrStorage
-				}
-				return revoke(data)
-			}()
-			if err != nil {
-				return err
-			}
-		}
-		if removeFile(path) != nil {
-			return services.ErrStorage
-		}
-	}
-	return nil
-}
-
-func (s *Store) RetireSession(revoke func([]byte) error) error {
-	if revoke == nil {
-		return services.ErrStorage
-	}
-	return s.retire("account", revoke)
-}
-
-func (s *Store) RetireCache(name string) error {
-	if !isCache(name) {
-		return services.ErrStorage
-	}
-	return s.retire(name, nil)
 }

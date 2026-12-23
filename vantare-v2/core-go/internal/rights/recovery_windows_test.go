@@ -257,7 +257,7 @@ func TestOnlineRecoveryReanchorsButDiskReplayAndExpiryStayDenied(t *testing.T) {
 		root := t.TempDir()
 		o := open(t, root, s.public, wall(100))
 		must(t, o.Install(old, wall(100), 0))
-		advance(t, o, photo(false), 120+drift, 1)
+		advance(t, o, photo(false), 120+drift, 20+drift)
 		must(t, o.Close())
 		o = open(t, root, s.public, wall(120))
 		if o.boundSubject != "" {
@@ -287,20 +287,20 @@ func TestNewSignatureBeyondAFutureTombstoneRecoversWithinSkew(t *testing.T) {
 	root := t.TempDir()
 	o := open(t, root, s.public, wall(100))
 	must(t, o.Install(old, wall(100), 0))
-	advance(t, o, photo(false), 200, 1)
-	must(t, o.Invalidate(wall(120), ticks(2)))
+	advance(t, o, photo(false), 200, 100)
+	must(t, o.Invalidate(wall(120), ticks(100)))
 	if state, ok := o.authority.RecoveryState(wall(120)); !ok || state.Kind != ipc.AccessStateClockBehind || state.UntilMs != 200_000 {
 		t.Fatal("boundary", state)
 	}
-	must(t, o.InstallOnline(next, wall(120), ticks(2)))
-	p := advance(t, o, photo(false), 120, 2)
+	must(t, o.InstallOnline(next, wall(120), ticks(100)))
+	p := advance(t, o, photo(false), 120, 102)
 	if p.State.Kind != ipc.AccessStateActive || !p.Engineer {
 		t.Fatalf("recovered: %+v", p)
 	}
 	if got := stored(t, o.store, "authority")["clock"].(map[string]any)["invalidated_after"]; got != rfc(200) {
 		t.Fatal("durable boundary", got)
 	}
-	rejected(t, o.InstallOnline(equal, wall(120), ticks(2)), services.ErrClock)
+	rejected(t, o.InstallOnline(equal, wall(120), ticks(100)), services.ErrClock)
 	if o.Policy().State.Kind != ipc.AccessStateActive {
 		t.Fatal("rejected candidate revoked")
 	}
@@ -341,8 +341,8 @@ func TestLogoutDuringCorrectionKeepsTheFutureTombstone(t *testing.T) {
 	root := t.TempDir()
 	o := open(t, root, s.public, wall(100))
 	must(t, o.Install(old, wall(100), 0))
-	advance(t, o, photo(false), 200, 1)
-	must(t, o.Invalidate(wall(120), ticks(2)))
+	advance(t, o, photo(false), 200, 100)
+	must(t, o.Invalidate(wall(120), ticks(100)))
 	must(t, o.Close())
 	o = open(t, root, s.public, wall(120))
 	rejected(t, o.InstallOnline(early, wall(120), 0), services.ErrDenied)
@@ -445,7 +445,7 @@ func TestOnlineSkewAlsoBoundsTheReanchorBranch(t *testing.T) {
 		root := t.TempDir()
 		o := open(t, root, s.public, wall(100))
 		must(t, o.Install(s.credential(t, 100, nil), wall(100), 0))
-		advance(t, o, photo(false), 2000, 1)
+		advance(t, o, photo(false), 2000, 1900)
 		must(t, o.Close())
 		o = open(t, root, s.public, wall(1000))
 		if !o.Policy().State.NeedsRecovery() || o.boundSubject != "" {
@@ -467,7 +467,7 @@ func TestOnlineSkewAlsoBoundsTheReanchorBranch(t *testing.T) {
 	}
 }
 
-func TestOnlineRenewalKeepsHealthyGameGraceButReanchorDiscardsIt(t *testing.T) {
+func TestOnlineRenewalKeepsTheGameGraceWithOrWithoutAClockCorrection(t *testing.T) {
 	for _, reanchor := range []bool{false, true} {
 		s := newSigner(t, "test")
 		old, next := s.credential(t, 100, ownerGrant(130)), s.credential(t, 120, ownerGrant(130))
@@ -477,13 +477,14 @@ func TestOnlineRenewalKeepsHealthyGameGraceButReanchorDiscardsIt(t *testing.T) {
 			t.Fatal("eligible game")
 		}
 		if reanchor {
-			see(t, o, photo(true), "", 110, 200, 11)
+			// Lo efectivo va 80 s por delante de la hora del servidor.
+			see(t, o, photo(true), "", 110, 110, 90)
 		}
-		must(t, o.InstallOnline(next, wall(120), ticks(20)))
-		if got := see(t, o, photo(true), "", 110, 131, 31).Engineer; got == reanchor {
-			t.Fatalf("reanchor %v: grace %v", reanchor, got)
+		must(t, o.InstallOnline(next, wall(120), ticks(100)))
+		if !see(t, o, photo(true), "", 110, 131, 111).Engineer {
+			t.Fatalf("reanchor %v: la renovación en carrera quitó la gracia", reanchor)
 		}
-		if see(t, o, photo(true), "", 110, 3730, 3630).Engineer {
+		if see(t, o, photo(true), "", 110, 3730, 3710).Engineer {
 			t.Fatal("renewal extended the race grace")
 		}
 	}
@@ -598,8 +599,8 @@ func TestFailedDurableLogoutRemovesTheScopeAndReinstallGetsANewOne(t *testing.T)
 	release := hold(t, document(root, "authority"), windows.FILE_SHARE_READ)
 	rejected(t, o.Invalidate(wall(111), ticks(1)), services.ErrStorage)
 	release()
-	if _, ok := o.AccountGeneration(); ok || o.boundSubject == "" || o.Policy().State.PermitsAccess() {
-		t.Fatal("failed ACK must deny, keep the binding and drop the scope")
+	if _, ok := o.AccountGeneration(); ok || o.boundSubject != "" || o.Policy().State.PermitsAccess() {
+		t.Fatal("failed ACK must deny and drop the account")
 	}
 	must(t, o.InstallOnline(s.credential(t, 112, nil), wall(113), ticks(3)))
 	if next, ok := o.AccountGeneration(); !ok || next == first {

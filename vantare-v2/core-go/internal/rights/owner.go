@@ -57,6 +57,11 @@ type Owner struct {
 	unconfirmed bool
 	failing     *time.Duration // sin disk: tick del primer fallo seguido
 	complained  bool
+	// revoking: hay una revocación que aún no está en disco; se reintenta hasta
+	// que quede, y revocation es el intento en vuelo.
+	revoking    bool
+	revocation  <-chan error
+	revocations uint64
 }
 
 // WallNow drops the monotonic reading: rollback detection must compare the
@@ -197,6 +202,11 @@ func (o *Owner) persist(tick time.Duration) (behind time.Duration, err error) {
 func (o *Owner) Close() error {
 	if o.disk != nil {
 		o.disk.close()
+		o.disk = nil
+	}
+	// Última oportunidad para lo revocado.
+	if o.revoking && o.authority != nil && o.store != nil {
+		_ = o.revocationWrite()()
 	}
 	o.boundSubject, o.accountGeneration = "", ""
 	return o.store.Close()
@@ -307,12 +317,21 @@ func (o *Owner) install(text string, now time.Time, tick time.Duration, online b
 		return err
 	}
 	saved, write := binding{1, text, proof.subject, proof.device}, o.authority.snapshot()
-	if err := o.commit(func() error {
+	// Lo firmado después sustituye a una revocación pendiente, y una revocación
+	// que llegue mientras se escribe anula esta instalación.
+	pending, revocations := o.revoking, o.revocations
+	o.revoking, o.revocation = false, nil
+	err = o.commit(func() error {
 		if err := o.store.Save("binding", saved); err != nil {
 			return err
 		}
 		return write(o.store)
-	}); err != nil {
+	})
+	if o.revocations != revocations {
+		return services.ErrDenied
+	}
+	if err != nil {
+		o.revoking = pending
 		// En disco sigue la credencial anterior: las marcas no pueden dejarla
 		// atrás o el siguiente arranque la apartaría.
 		if o.boundSubject != "" && issued != nil {
@@ -324,22 +343,58 @@ func (o *Owner) install(text string, now time.Time, tick time.Duration, online b
 	return nil
 }
 
+// Invalidate quita el acceso en memoria antes de tocar el disco. Si no se puede
+// escribir, queda pendiente y se reintenta en cada publicación.
 func (o *Owner) Invalidate(now time.Time, tick time.Duration) error {
-	o.accountGeneration, o.denial = "", ipc.AccessStateRevoked
+	return o.invalidate(now, tick, func() {})
+}
+
+// invalidate llama a publish con el acceso ya quitado, antes de esperar al disco.
+func (o *Owner) invalidate(now time.Time, tick time.Duration, publish func()) error {
+	o.accountGeneration, o.boundSubject, o.denial = "", "", ipc.AccessStateRevoked
+	o.admitted, o.unconfirmed = false, false
 	o.deny(o.denial)
+	o.policy.Revision++
+	o.policy.CheckedAtMs = uint64(max(0, now.UnixMilli()))
+	publish()
 	o.authority.Invalidate(now, tick)
-	write, marked := o.authority.snapshot(), false
-	err := o.commit(func() error {
-		if err := write(o.store); err != nil {
-			return err
-		}
-		marked = true
-		return o.store.Remove("binding")
-	})
-	if marked {
-		o.boundSubject = ""
+	o.revocations++
+	revocations := o.revocations
+	o.revoking, o.revocation = true, nil
+	err := o.commit(o.revocationWrite())
+	if err == nil && o.revocations == revocations {
+		o.revoking = false
 	}
 	return err
+}
+
+// revocationWrite borra la credencial aunque la marca no se pueda escribir.
+func (o *Owner) revocationWrite() func() error {
+	mark, store := o.authority.snapshot(), o.store
+	return func() error {
+		marked := mark(store)
+		if err := store.Remove("binding"); err != nil {
+			return err
+		}
+		return marked
+	}
+}
+
+// retryRevocation va por delante de las marcas de reloj y no espera al disco.
+func (o *Owner) retryRevocation() {
+	switch {
+	case !o.revoking:
+	case o.disk == nil:
+		o.revoking = o.revocationWrite()() != nil
+	case o.revocation == nil:
+		o.revocation = o.disk.do(o.revocationWrite())
+	default:
+		select {
+		case err := <-o.revocation:
+			o.revocation, o.revoking = nil, err != nil
+		default:
+		}
+	}
 }
 
 func (o *Owner) AdvanceObservedSession(snapshot *domain.Snapshot, started string, enteredAt, now time.Time, tick time.Duration) (ipc.Policy, error) {
@@ -407,6 +462,7 @@ func (o *Owner) advance(seen view, identity *SessionIdentity, enteredAt, now tim
 func (o *Owner) publishPolicy(live bool, now time.Time, tick time.Duration) (ipc.Policy, error) {
 	var rights []string
 	var rightsErr error
+	o.retryRevocation()
 	if o.boundSubject != "" && o.denial == "" {
 		if rights, rightsErr = o.authority.Rights(now, tick); rightsErr == nil {
 			// Empezar exige haber podido escribir (al abrir o al instalar); un

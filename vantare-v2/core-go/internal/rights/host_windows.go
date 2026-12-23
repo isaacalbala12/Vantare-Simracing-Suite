@@ -47,6 +47,7 @@ type Host struct {
 	broken    *Owner     // el dueño retirado tras un pánico; solo falta cerrarlo
 	opening   bool       // el almacén no se pudo abrir y se sigue intentando
 	revoked   bool       // tras un pánico no se vuelve a abrir
+	logout    bool       // revocación recibida con el almacén sin abrir
 	latest    observed
 	latestMu  sync.RWMutex
 	nonce     []byte
@@ -208,9 +209,14 @@ func (h *Host) adopt(owner *Owner) {
 		_ = owner.Close()
 		return
 	}
-	owner.disk, owner.state = newWriter(), &h.stateMu
 	// La revisión sigue la publicada: los lectores no aceptan que retroceda.
 	owner.policy.Revision = h.policy.Revision
+	// Lo revocado mientras no abría se aplica antes de conceder nada.
+	if h.logout {
+		h.logout = false
+		_ = owner.Invalidate(WallNow(), time.Since(h.start))
+	}
+	owner.disk, owner.state = newWriter(), &h.stateMu
 	h.owner = owner
 	_ = h.advance(time.Since(h.start), true)
 }
@@ -219,7 +225,7 @@ func (h *Host) adopt(owner *Owner) {
 func (h *Host) Publish(snapshot *domain.Snapshot) {
 	h.latestMu.Lock()
 	seen := viewOf(snapshot)
-	h.latest = observed{seen, sessionEntryTime(h.latest, seen, WallNow())}
+	h.latest = observed{seen, sessionEntryTime(h.latest, seen, time.Now())}
 	h.latestMu.Unlock()
 }
 
@@ -265,9 +271,10 @@ func (h *Host) advance(tick time.Duration, force bool) error {
 		h.policy.CheckedAtMs, h.policy.Live = nowMS, live
 		return nil
 	}
-	entered := seen.entry
-	if !inSession {
-		entered = now
+	// La antigüedad de la entrada se mide con el reloj monótono.
+	entered := now
+	if inSession {
+		entered = now.Add(-max(0, time.Since(seen.entry)))
 	}
 	// The core has no simulator start mark, so it never confirms a saved grace.
 	_, err := h.owner.advance(seen.view, nil, entered, now, tick)
@@ -374,7 +381,9 @@ func (h *Host) dispatch(conn io.ReadWriter, mutator bool) (string, error) {
 		(!mutator || len(h.nonce) == 0 || subtle.ConstantTimeCompare(h.nonce, []byte(request.Nonce)) != 1) {
 		return "read", commandNotAllowed
 	}
-	if command != ipc.ControlCommandRead && command != ipc.ControlCommandReadAccountSession {
+	// Revocar no espera a otra orden que esté escribiendo.
+	if command != ipc.ControlCommandRead && command != ipc.ControlCommandReadAccountSession &&
+		command != ipc.ControlCommandInvalidate {
 		h.commandMu.Lock()
 		defer h.commandMu.Unlock()
 	}
@@ -451,6 +460,13 @@ func (h *Host) apply(command ipc.ControlCommand, tick time.Duration) error {
 	}
 	if h.owner == nil {
 		if h.opening {
+			if command.Command == ipc.ControlCommandInvalidate {
+				h.logout = true
+				denied := ipc.Denied(ipc.AccessState{Kind: ipc.AccessStateRevoked})
+				denied.Epoch, denied.Revision = h.policy.Epoch, h.policy.Revision
+				denied.CheckedAtMs, denied.Live = h.policy.CheckedAtMs, h.policy.Live
+				h.policy = denied
+			}
 			return services.ErrStorage // pasajero: que se reintente
 		}
 		return services.ErrUnconfigured
@@ -462,7 +478,8 @@ func (h *Host) apply(command ipc.ControlCommand, tick time.Duration) error {
 	case ipc.ControlCommandInstallOnline:
 		return h.owner.InstallOnline(command.Credential, now, tick)
 	case ipc.ControlCommandInvalidate:
-		return h.owner.Invalidate(now, tick)
+		owner := h.owner
+		return owner.invalidate(now, tick, func() { h.policy = owner.Policy() })
 	default:
 		return services.ErrProtocol
 	}

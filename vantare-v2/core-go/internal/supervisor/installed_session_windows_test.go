@@ -1,6 +1,7 @@
 package supervisor
 
 import (
+	"errors"
 	"io"
 	"os"
 	"os/exec"
@@ -28,32 +29,36 @@ func newInstalled(t *testing.T) *installed {
 	}
 	// The launcher takes the Hub from the folder of the core.
 	for _, name := range []string{"vantare-core.exe", "vantare-hub.exe"} {
-		source, err := os.Open(self("").Path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		target, err := os.OpenFile(filepath.Join(filepath.Dir(i.image), name), os.O_CREATE|os.O_WRONLY, 0o700)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := io.Copy(target, source); err != nil {
-			t.Fatal(err)
-		}
-		source.Close()
-		if err := target.Close(); err != nil {
-			t.Fatal(err)
-		}
+		copySelf(t, filepath.Join(filepath.Dir(i.image), name))
 	}
 	return i
 }
 
-func (i *installed) start(token string) *launcherProcess {
+func copySelf(t *testing.T, path string) {
+	t.Helper()
+	source, err := os.Open(self("").Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer source.Close()
+	target, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY, 0o700)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = io.Copy(target, source)
+	if err := errors.Join(err, target.Close()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (i *installed) start(token string, env ...string) *launcherProcess {
 	i.t.Helper()
 	program := self("installed", i.root, i.instance, i.image, i.status)
 	cmd := exec.Command(program.Path, program.Args...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: noWindow}
 	cmd.Env = append(os.Environ(), "VANTARE_NATIVE_DATA_ROOT="+i.dir, "LOCALAPPDATA="+i.dir,
 		"VANTARE_BOOT_TOKEN="+token, "VANTARE_TEST_STATUS="+i.status, "VANTARE_TEST_HUB_EXIT="+i.exit)
+	cmd.Env = append(cmd.Env, env...)
 	log, err := os.OpenFile(i.log, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
 		i.t.Fatal(err)

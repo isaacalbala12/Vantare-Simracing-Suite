@@ -299,3 +299,34 @@ func TestHubCloseKeepsTheSessionAndOpenHubRestartsOnlyTheHub(t *testing.T) {
 		t.Fatal("abrir el Hub tocó el núcleo")
 	}
 }
+
+// El presupuesto de un opcional no vuelve a cero a los 30 s y, agotado, no
+// para nada; tampoco lo hace salir bien.
+func TestAnOptionalChildNeverStopsTheSession(t *testing.T) {
+	s := NewSession([]Policy{CorePolicy(0), OptionalPolicy(2)}, 3*time.Second, epoch)
+	pulse(s, epoch, false, false)
+	start(s, 0, epoch)
+	now := epoch
+	for attempt := range 2 {
+		start(s, 1, now)
+		now = now.Add(time.Minute)
+		delay := 250 * time.Millisecond << attempt
+		checkActions(t, exit(s, 1, false, now), action{backoff, 1, delay})
+		now = now.Add(delay)
+		checkActions(t, pulse(s, now, false, false), spawnOf(1))
+	}
+	start(s, 1, now)
+	checkActions(t, exit(s, 1, false, now.Add(time.Minute)), action{kind: giveUp, index: 1})
+	checkActions(t, pulse(s, now.Add(time.Hour), false, false))
+	if s.stopping {
+		t.Fatal("el opcional paró la sesión")
+	}
+	s = NewSession([]Policy{OptionalPolicy(2)}, time.Second, epoch)
+	pulse(s, epoch, false, false)
+	start(s, 0, epoch)
+	checkActions(t, exit(s, 0, true, epoch))
+	checkActions(t, pulse(s, epoch.Add(time.Hour), false, false))
+	if s.stopping {
+		t.Fatal("salir bien paró la sesión")
+	}
+}

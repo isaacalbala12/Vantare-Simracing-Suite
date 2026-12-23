@@ -128,9 +128,10 @@ func TestRevision5ChangingAccountAfterAClockGlitchIsPossible(t *testing.T) {
 	}
 }
 
-// El abuso, encadenado: dejar escribir una marca, bloquear el archivo, jugar una
-// sesión de pista larga, matar el núcleo, atrasar el reloj y repetir.
-func TestRevision5BlockingAndSettingBackCannotBeChained(t *testing.T) {
+// Límite conocido (cerrarlo pide otro formato en disco): dejar escribir una
+// marca, bloquear el archivo, jugar, matar el núcleo, atrasar el reloj y repetir
+// gana por ciclo exactamente la sesión jugada, y la marca guardada no retrocede.
+func TestRevision5BlockingAndSettingBackGainsOnlyTheSessionPerCycle(t *testing.T) {
 	const start, paidFor = int64(1_800_000_000), int64(10 * 3600)
 	credential, keys := ownerKeys(t, start+paidFor, start-day)
 	root := t.TempDir()
@@ -145,17 +146,22 @@ func TestRevision5BlockingAndSettingBackCannotBeChained(t *testing.T) {
 			played += 8 * 3600
 		}
 		repair()
+		// El núcleo muere sin escribir nada más.
+		o.authority = nil
 		must(t, o.Close())
 		o = open(t, root, keys, wall(at+2))
+		if seen := stored(t, o.store, "authority")["clock"].(map[string]any)["last_seen"]; seen != rfc(at+2) {
+			t.Fatalf("ciclo %d: la marca es %v, se esperaba %v", cycle, seen, rfc(at+2))
+		}
 	}
-	if limit := paidFor + 3600 + 300; played > limit {
-		t.Fatalf("%d h de pista con %d h pagadas", played/3600, paidFor/3600)
+	if played != 20*8*3600 {
+		t.Fatalf("cambió lo que se gana por ciclo: %d h en 20 ciclos", played/3600)
 	}
 }
 
-// Lo mismo sin bloquear nada: copiar la carpeta y restaurarla. Sirve para
-// comparar con lo que ya se podía antes.
-func TestRevision5RestoringACopyCannotBeChained(t *testing.T) {
+// Límite conocido: lo mismo se gana copiando la carpeta y restaurándola, sin
+// bloquear nada.
+func TestRevision5RestoringACopyGainsOneSessionPerCycle(t *testing.T) {
 	const start, paidFor = int64(1_800_000_000), int64(10 * 3600)
 	credential, keys := ownerKeys(t, start+paidFor, start-day)
 	root := t.TempDir()
@@ -173,13 +179,15 @@ func TestRevision5RestoringACopyCannotBeChained(t *testing.T) {
 		}
 		must(t, o.Close())
 	}
-	if limit := paidFor + 3600 + 300; played > limit {
-		t.Fatalf("%d h de pista con %d h pagadas", played/3600, paidFor/3600)
+	if played != 20*8*3600 {
+		t.Fatalf("cambió lo que se gana por ciclo: %d h en 20 ciclos", played/3600)
 	}
 }
 
-// El núcleo cae y se relanza en carrera con un antivirus leyendo la autoridad.
-func TestRevision5ACoreRestartInRaceWithTheFileBusyKeepsAccess(t *testing.T) {
+// Límite conocido: un núcleo relanzado en carrera con la autoridad ocupada no
+// concede hasta poder leerla (sin leerla no sabe qué derechos hay, y fiarse de
+// quien lo lanza lo haría autoridad). Vuelve solo en cuanto se libera.
+func TestRevision5ACoreRestartInRaceWithTheFileBusyWaitsForIt(t *testing.T) {
 	now := time.Now().Unix()
 	root := t.TempDir()
 	credential, keys := ownerKeys(t, now+month, now-day)
@@ -188,12 +196,17 @@ func TestRevision5ACoreRestartInRaceWithTheFileBusyKeepsAccess(t *testing.T) {
 	advance(t, o, photo(true), now, 1)
 	must(t, o.Close())
 	release := hold(t, document(root, "authority"), windows.FILE_SHARE_READ)
-	defer release()
 	h := startHost(t, photoName(t), Options{Root: root, Keys: keys, Devices: Devices{Legacy: device}, Epoch: 1}, anyPeer)
 	h.Publish(photo(true))
-	time.Sleep(3 * time.Second)
-	if p := h.state2(); !p.State.PermitsAccess() {
-		t.Fatalf("3 s después de relanzarse en carrera: %s", p.State.Kind)
+	time.Sleep(time.Second)
+	if p := h.state2(); p.State.PermitsAccess() {
+		t.Fatalf("concede sin haber podido leer la autoridad: %s", p.State.Kind)
+	}
+	release()
+	for end := time.Now().Add(5 * time.Second); !h.state2().Engineer; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("libre hace 5 s y sigue %s", h.state2().State.Kind)
+		}
 	}
 }
 

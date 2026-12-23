@@ -37,39 +37,39 @@ func (s *Settings) Layout() (bool, *string) {
 	if err != nil || document.Observed == nil {
 		return false, nil
 	}
-	if _, _, err := s.instances(document); err != nil {
+	if _, _, _, err := s.instances(document); err != nil {
 		return false, nil
 	}
 	revision := services.ContentHash(document.Observed)
 	return true, &revision
 }
 
-// instances valida los widgets colocados y devuelve sus ids.
-func (s *Settings) instances(d Document) ([]Fields, map[string]bool, error) {
+// instances valida los widgets colocados y devuelve sus ids y sus tipos.
+func (s *Settings) instances(d Document) ([]Fields, map[string]bool, []onboarding.WidgetKind, error) {
 	var raw []json.RawMessage
 	if !d.Fields.value("instances", &raw) || len(raw) > instanceLimit {
-		return nil, nil, module.ErrProtected
+		return nil, nil, nil, module.ErrProtected
 	}
 	items := make([]Fields, len(raw))
-	ids := map[string]bool{}
+	ids, kinds := map[string]bool{}, make([]onboarding.WidgetKind, len(raw))
 	for i, value := range raw {
 		item, err := ParseFields(value)
 		var id string
 		var x, y float64
 		var settings struct {
-			Kind *string `json:"kind"`
+			Kind string `json:"kind" required:"true"`
 		}
 		if err != nil || !item.value("id", &id) || strings.TrimSpace(id) == "" || len(id) > 128 || ids[id] ||
 			!item.value("x", &x) || !item.value("y", &y) || !finite(x) || !finite(y) ||
-			!item.value("settings", &settings) || settings.Kind == nil {
-			return nil, nil, module.ErrProtected
+			jsonx.Unmarshal(item["settings"], &settings) != nil {
+			return nil, nil, nil, module.ErrProtected
 		}
-		if _, known := s.widgets(*settings.Kind); !known {
-			return nil, nil, module.ErrProtected
+		if _, known := s.widgets(settings.Kind); !known {
+			return nil, nil, nil, module.ErrProtected
 		}
-		items[i], ids[id] = item, true
+		items[i], ids[id], kinds[i] = item, true, onboarding.WidgetKind(settings.Kind)
 	}
-	return items, ids, nil
+	return items, ids, kinds, nil
 }
 
 // sortedKeys escribe como serde_json: claves ordenadas y cada número como venía
@@ -108,23 +108,14 @@ func (s *Settings) applyKit(kit []onboarding.WidgetKind, level onboarding.Perfor
 	if document.Observed == nil {
 		return false, nil
 	}
-	items, ids, err := s.instances(document)
+	items, ids, kinds, err := s.instances(document)
 	if err != nil {
 		return false, err
 	}
 	present := map[onboarding.WidgetKind]bool{}
-	for _, item := range items {
-		var settings struct {
-			Kind onboarding.WidgetKind `json:"kind"`
-		}
-		var head map[string]any
-		if !item.value("settings", &head) {
-			return false, module.ErrProtected
-		}
-		name, _ := head["kind"].(string)
-		settings.Kind = onboarding.WidgetKind(name)
-		item["visible"] = json.RawMessage(strconv.FormatBool(slices.Contains(kit, settings.Kind)))
-		present[settings.Kind] = true
+	for i, item := range items {
+		item["visible"] = json.RawMessage(strconv.FormatBool(slices.Contains(kit, kinds[i])))
+		present[kinds[i]] = true
 	}
 	for _, kind := range kit {
 		if present[kind] {

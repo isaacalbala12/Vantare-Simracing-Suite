@@ -106,3 +106,14 @@ func TestTheLayoutIsBackedUpAndAMovedPresentationIsAConflict(t *testing.T) {
 		t.Fatal(done, r.read("layout.json.bak"))
 	}
 }
+
+// El tipo del widget se lee como en Rust: "KIND" no es "kind".
+func TestTheWidgetKindKeyIsExact(t *testing.T) {
+	for key, ready := range map[string]bool{"kind": true, "KIND": false} {
+		r := newRig(t)
+		r.write("layout.json", `{"version":1,"instances":[{"id":"a","x":1,"y":2,"settings":{"`+key+`":"delta"}}]}`)
+		if got, _ := r.load().Layout(); got != ready {
+			t.Error(key, got)
+		}
+	}
+}

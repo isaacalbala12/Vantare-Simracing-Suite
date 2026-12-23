@@ -26,7 +26,7 @@ const (
 
 // binaries son los nombres fijos del contrato.
 var binaries = []string{"vantare-hub.exe", "vantare.exe", "vantare-core.exe", "vantare-overlays.exe",
-	"vantare-overlays-rune.exe", "vantare-engineer.exe", "vantare-storage.exe", "vantare-workshop.exe",
+	"vantare-overlays-rune.exe", "vantare-relativo.exe", "vantare-engineer.exe", "vantare-storage.exe", "vantare-workshop.exe",
 	"vantare-grabar-lmu.exe", "vantare-grabar-acc.exe"}
 
 // Binary es el estado de un ejecutable instalado.
@@ -117,7 +117,7 @@ func hashFile(path string) (string, error) {
 	return hex.EncodeToString(sum.Sum(nil)), nil
 }
 
-// collect mira los diez nombres; la huella se guarda por tamaño y fecha.
+// collect mira los nombres fijos; la huella se guarda por tamaño y fecha.
 func (m *Module) collect(root string) []Binary {
 	if m.cache == nil {
 		m.cache = map[string]cached{}

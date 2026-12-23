@@ -60,7 +60,7 @@ func TestBinaries(t *testing.T) {
 	os.WriteFile(filepath.Join(root, "private.bin"), []byte("private QA fixture"), 0o600)
 	linked := os.Symlink(filepath.Join(root, "private.bin"), filepath.Join(root, binaries[2])) == nil
 	found := m.collect(root)
-	if len(found) != 10 || found[0].State != "unreadable" || found[1].State != "unreadable" || linked && found[2].State != "unreadable" {
+	if len(found) != len(binaries) || found[0].State != "unreadable" || found[1].State != "unreadable" || linked && found[2].State != "unreadable" {
 		t.Fatal(found[:3])
 	}
 	path := filepath.Join(root, binaries[3])

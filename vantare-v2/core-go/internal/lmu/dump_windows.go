@@ -2,9 +2,11 @@ package lmu
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -16,7 +18,7 @@ import (
 // abierto. No sale ningún texto del juego salvo la clase: ni pilotos, ni
 // equipos, ni coches.
 
-const dumpHeader = "clock,game_phase,yellow_state,telemetry_elapsed,index,player,laps,lap_distance,time_into_lap,estimated_lap,lap_start,last_lap,class,in_pits,control,telemetry_lap_start\n"
+const dumpHeader = "clock,game_phase,yellow_state,telemetry_elapsed,index,player,laps,lap_distance,time_into_lap,estimated_lap,lap_start,last_lap,class,in_pits,control,telemetry_lap_start,best_lap_s1,best_lap_s2\n"
 
 // Dump escribe en out una fila por coche cada vez que LMU refresca la
 // clasificación, hasta que ctx termine o el juego se cierre. Devuelve las
@@ -83,10 +85,13 @@ func (d *dumper) add(b []byte) error {
 				break
 			}
 		}
-		fmt.Fprintf(&rows, "%s,%d,%d,%s,%d,%d,%d,%s,%s,%s,%s,%s,%s,%d,%d,%s\n",
+		single := func(at int) string {
+			return number(float64(math.Float32frombits(binary.LittleEndian.Uint32(row[at:]))))
+		}
+		fmt.Fprintf(&rows, "%s,%d,%d,%s,%d,%d,%d,%s,%s,%s,%s,%s,%s,%d,%d,%s,%s,%s\n",
 			number(clock), phase, int8(b[1741]), elapsed, i, row[196], i16(row, 100), number(f64(row, 104)),
 			number(f64(row, 464)), number(f64(row, 472)), number(f64(row, 256)), number(f64(row, 168)),
-			dumpClass(row[200:232]), row[198], int8(row[197]), lapStart)
+			dumpClass(row[200:232]), row[198], int8(row[197]), lapStart, single(528), single(532))
 	}
 	_, err := io.WriteString(d.out, rows.String())
 	return err

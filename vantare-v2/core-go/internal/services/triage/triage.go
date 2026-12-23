@@ -180,18 +180,18 @@ func (t *Triage) Prepare(account, channel string, input Input, now uint64) (ipc.
 	}
 	sys := map[string]any{}
 	if selected(ipc.TriageItemSystem) {
-		sys = system(seen.System)
+		sys = System(seen.System)
 	}
 	var gameVersion any
 	if seen.GameVersion != nil {
-		gameVersion = version(*seen.GameVersion)
+		gameVersion = Version(*seen.GameVersion)
 	}
 	items := input.Selection.Items
 	if items == nil {
 		items = []ipc.TriageItem{}
 	}
 	context, err := jsonx.Marshal(map[string]any{
-		"app_version": version(services.Version), "app_channel": channel, "game": seen.Game, "game_version": gameVersion,
+		"app_version": Version(services.Version), "app_channel": channel, "game": seen.Game, "game_version": gameVersion,
 		"system": sys, "telemetry_summary": summary, "posthog_session_id": nil,
 		"consent": map[string]any{"version": "triage-v2", "items": items, "accepted_at": accepted},
 	})

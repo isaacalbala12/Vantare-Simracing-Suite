@@ -37,8 +37,8 @@ func all(parts []string, ok func(string) bool) bool {
 	return !slices.ContainsFunc(parts, func(p string) bool { return !ok(p) })
 }
 
-// version deja pasar solo versiones estructuradas con etiquetas conocidas.
-func version(value any) string {
+// Version deja pasar solo versiones estructuradas con etiquetas conocidas.
+func Version(value any) string {
 	text, ok := value.(string)
 	if !ok || len(text) > 64 {
 		return other
@@ -95,8 +95,9 @@ func items(value any, limit int) []any {
 	return list[:min(len(list), limit)]
 }
 
-// system es la lista blanca de lo observado en el PC.
-func system(value any) map[string]any {
+// System es la lista blanca de lo observado en el PC: recorta el paquete y el
+// puente rechaza lo que ella cambiaría.
+func System(value any) map[string]any {
 	out := map[string]any{}
 	root, _ := object(value)
 	if os, ok := object(root["os"]); ok {
@@ -108,7 +109,7 @@ func system(value any) map[string]any {
 			}
 		}
 		if v, ok := os["version"]; ok {
-			fields["version"] = version(v)
+			fields["version"] = Version(v)
 		}
 		if v, ok := os["build"]; ok {
 			fields["build"] = other
@@ -130,7 +131,7 @@ func system(value any) map[string]any {
 		for _, g := range items(root["gpu"], 8) {
 			if fields, ok := object(g); ok {
 				if v, ok := fields["driver_version"]; ok {
-					gpus = append(gpus, map[string]any{"driver_version": version(v)})
+					gpus = append(gpus, map[string]any{"driver_version": Version(v)})
 				}
 			}
 		}

@@ -50,11 +50,11 @@ func TestObservationIsAClosedSmallShape(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, v := range []string{"1.0.0-ada", "1.0.0+ada"} {
-		if version(v) != other {
+		if Version(v) != other {
 			t.Error(v)
 		}
 	}
-	clean := system(map[string]any{"os": map[string]any{"name": "Ada OS", "build": "ada-pc"}})["os"].(map[string]any)
+	clean := System(map[string]any{"os": map[string]any{"name": "Ada OS", "build": "ada-pc"}})["os"].(map[string]any)
 	if clean["name"] != other || clean["build"] != other {
 		t.Fatal(clean)
 	}

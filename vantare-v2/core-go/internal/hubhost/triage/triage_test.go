@@ -174,11 +174,20 @@ func TestExactPayload(t *testing.T) {
 func TestUnexpectedContentNeverReachesTheRenderer(t *testing.T) {
 	long := func(n int) string { return "[" + strings.Repeat(" ", n) + "]" }
 	for name, change := range map[string]func(*fixture){
-		"prosa":  func(f *fixture) { f.preview.Packet.Title = "private tester prose" },
-		"cuenta": func(f *fixture) { f.set("account", "private-account") },
-		"equipo": func(f *fixture) { f.set("system.os", map[string]any{"name": "private-computer"}) },
-		"ruta":   func(f *fixture) { f.set("system.path", "D:/private") },
-		"sesión": func(f *fixture) { f.set("posthog_session_id", "private-session") },
+		"prosa":        func(f *fixture) { f.preview.Packet.Title = "private tester prose" },
+		"cuenta":       func(f *fixture) { f.set("account", "private-account") },
+		"equipo":       func(f *fixture) { f.set("system.os", map[string]any{"name": "private-computer"}) },
+		"ruta":         func(f *fixture) { f.set("system.path", "D:/private") },
+		"sesión":       func(f *fixture) { f.set("posthog_session_id", "private-session") },
+		"sistema null": func(f *fixture) { f.set("system", nil) },
+		"disco":        func(f *fixture) { f.set("system.cpu", map[string]any{"cores": 8, "model": "x"}) },
+		"gpu extra":    func(f *fixture) { f.set("system.gpu", parse(`[{"driver_version":"1.2.3","model":"x"}]`)) },
+		"gpu vacía":    func(f *fixture) { f.set("system.gpu", parse(`[{}]`)) },
+		"seis apps":    func(f *fixture) { f.set("system.overlays_active", parse(`["OBS","OBS","OBS","OBS","OBS","OBS"]`)) },
+		"17 pantallas": func(f *fixture) { f.set("system.displays", parse("["+strings.Repeat("{},", 16)+"{}]")) },
+		"ram":          func(f *fixture) { f.set("system.ram_gb", -1) },
+		"núcleos":      func(f *fixture) { f.set("system.cpu", parse(`{"cores":1.5}`)) },
+		"versión":      func(f *fixture) { f.set("app_version", "1.0.0-ada") },
 		"mensaje": func(f *fixture) {
 			f.set("telemetry_summary", parse(`{"errors":[{"type":"ServicesCommandFailure","message":"private","fingerprint":"`+hex64+`"}],"events":[]}`))
 		},

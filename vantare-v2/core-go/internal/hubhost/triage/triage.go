@@ -6,7 +6,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
-	"math"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -16,6 +16,7 @@ import (
 	"vantare/core/internal/ipc"
 	"vantare/core/internal/jsonx"
 	"vantare/core/internal/services"
+	evidence "vantare/core/internal/services/triage"
 )
 
 const (
@@ -147,31 +148,9 @@ func array(v any, limit int, valid func(any) bool) bool {
 	return ok && len(a) <= limit && !slices.ContainsFunc(a, func(e any) bool { return !valid(e) })
 }
 
-func object(v any, valid func(string, any) bool) bool {
-	o, ok := v.(map[string]any)
-	if !ok {
-		return false
-	}
-	for k, e := range o {
-		if !valid(k, e) {
-			return false
-		}
-	}
-	return true
-}
-
 func oneOf(v any, options ...string) bool {
 	s, ok := v.(string)
 	return ok && slices.Contains(options, s)
-}
-
-func numeric(v any) bool {
-	n, ok := v.(json.Number)
-	if !ok {
-		return false
-	}
-	f, err := n.Float64()
-	return err == nil && !math.IsInf(f, 0) && f >= 0 && f <= 1e9
 }
 
 func bounded(v any) bool {
@@ -225,82 +204,6 @@ func timestamp(v any) bool {
 		digits(zone[1:3]) && digits(zone[4:]) && zone[1:3] <= "23" && zone[4:] <= "59"
 }
 
-func versionNumber(s string) bool {
-	return digits(s) && len(s) <= 6 && (len(s) == 1 || s[0] != '0')
-}
-
-func numbers(s string) bool {
-	return !slices.ContainsFunc(strings.Split(s, "."), func(p string) bool { return !versionNumber(p) })
-}
-
-func version(v any) bool {
-	s, ok := v.(string)
-	if !ok || len(s) > 64 {
-		return false
-	}
-	if s == "otro" {
-		return true
-	}
-	release, build, hasBuild := strings.Cut(s, "+")
-	core, pre, hasPre := strings.Cut(release, "-")
-	if len(strings.Split(core, ".")) != 3 || !numbers(core) || hasBuild && !numbers(build) {
-		return false
-	}
-	if !hasPre {
-		return true
-	}
-	channel, rest, more := strings.Cut(pre, ".")
-	return oneOf(channel, "nightly", "testers", "alpha", "beta", "rc") && (!more || numbers(rest))
-}
-
-func system(v any) bool {
-	return object(v, func(key string, v any) bool {
-		switch key {
-		case "os":
-			return object(v, func(key string, v any) bool {
-				switch key {
-				case "name":
-					return oneOf(v, "Windows", "Linux", "macOS", "otro")
-				case "version":
-					return version(v)
-				case "build":
-					s, ok := v.(string)
-					return ok && (s == "otro" || digits(s) && len(s) <= 6)
-				}
-				return false
-			})
-		case "cpu":
-			return object(v, func(key string, v any) bool { return key == "cores" && bounded(v) })
-		case "gpu":
-			return array(v, 8, func(v any) bool {
-				o, ok := exact(v, "driver_version")
-				return ok && version(o["driver_version"])
-			})
-		case "displays":
-			return array(v, 16, func(v any) bool {
-				return object(v, func(key string, v any) bool {
-					switch key {
-					case "width", "height", "hz", "dpi_scale":
-						return numeric(v)
-					case "primary":
-						_, ok := v.(bool)
-						return ok
-					}
-					return false
-				})
-			})
-		case "ram_gb":
-			return numeric(v)
-		case "obs_active":
-			_, ok := v.(bool)
-			return ok
-		case "overlays_active":
-			return array(v, 5, func(v any) bool { return oneOf(v, "OBS", "Streamlabs", "SimHub", "CrewChief", "Vantare") })
-		}
-		return false
-	})
-}
-
 func summary(v any) bool {
 	if v == nil {
 		return true
@@ -318,8 +221,11 @@ func summary(v any) bool {
 
 func contextOf(v any, channel string) bool {
 	o, ok := exact(v, "app_version", "app_channel", "game", "game_version", "system", "telemetry_summary", "posthog_session_id", "consent")
+	// Versiones y equipo valen solo si la lista blanca de servicios los deja igual.
+	version := func(v any) bool { return evidence.Version(v) == v }
 	if !ok || !version(o["app_version"]) || o["app_channel"] != channel || !oneOf(o["game"], "lmu", "acc", "none") ||
-		o["game_version"] != nil && !version(o["game_version"]) || !system(o["system"]) || !summary(o["telemetry_summary"]) ||
+		o["game_version"] != nil && !version(o["game_version"]) || !reflect.DeepEqual(evidence.System(o["system"]), o["system"]) ||
+		!summary(o["telemetry_summary"]) ||
 		o["posthog_session_id"] != nil {
 		return false
 	}

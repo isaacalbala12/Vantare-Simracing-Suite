@@ -15,7 +15,6 @@ import (
 
 	"vantare/core/internal/ipc"
 	"vantare/core/internal/ipc/files"
-	"vantare/core/internal/jsonx"
 	"vantare/core/internal/launcher"
 	"vantare/core/internal/services"
 )
@@ -80,11 +79,6 @@ func (w *residentWorker) ForceOnExit() {
 	}
 }
 
-// ReviewPages builds the pages a user reviews before trusting an imported
-// profile. It belongs to the ipc package, shared with the Hub host; while it is
-// not wired a reviewed trust is rejected as unavailable.
-var ReviewPages func(message string) ([]string, error)
-
 type activeScope struct {
 	revision string
 	account  ipc.AccountGeneration
@@ -109,12 +103,11 @@ type resident struct {
 	start   func(launcher.Document, launcher.Profile, []int) (*launcher.Chain, error)
 	persist func(path string, next, observed []byte) error
 	now     func() (uint64, error)
-	pages   func(string) ([]string, error)
 }
 
 func newResident(path string, startup bool, worker *residentWorker) *resident {
 	r := &resident{worker: worker, path: path, startup: startup, document: launcher.DefaultDocument(),
-		serial: uint64(time.Now().UnixMilli()), now: ipc.WallMS, pages: ReviewPages}
+		serial: uint64(time.Now().UnixMilli()), now: ipc.WallMS}
 	r.status.Profiles = []ipc.Registration{}
 	if id, err := services.RandomID(); err == nil {
 		r.status.Extension = newExecutionStatus(ipc.ResidentInstance(id))
@@ -490,7 +483,7 @@ func (r *resident) publish() {
 
 func (r *resident) writeStatus() {
 	r.status.Version = residentVersion
-	raw, err := statusBytes(r.status)
+	raw, err := ipc.LauncherStatusBytes(&r.status)
 	if err == nil {
 		path := ipc.LauncherStatusPath(r.path)
 		var current []byte
@@ -501,16 +494,6 @@ func (r *resident) writeStatus() {
 	if err != nil {
 		logf("estado Launcher residente: %v", err)
 	}
-}
-
-// statusBytes drops the optional extension rather than exceed the reader limit.
-func statusBytes(status ipc.LauncherStatus) ([]byte, error) {
-	raw, err := jsonx.Marshal(status)
-	if err == nil && len(raw) > statusLimit && status.Extension != nil {
-		status.Extension = nil
-		return jsonx.Marshal(status)
-	}
-	return raw, err
 }
 
 // The Run entry is not revoked on shutdown: it must survive until next logon.

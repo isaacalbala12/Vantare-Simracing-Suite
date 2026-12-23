@@ -9,10 +9,7 @@ import (
 
 // The execution ring of the resident status: bounded, never consumed by readers
 // and with sequences that are never reused.
-const (
-	eventLimit  = 32
-	statusLimit = 128 * 1024
-)
+const eventLimit = 32
 
 func newExecutionStatus(instance ipc.ResidentInstance) *ipc.ExecutionStatus {
 	return &ipc.ExecutionStatus{

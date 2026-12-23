@@ -1,72 +1,26 @@
 package supervisor
 
 import (
-	"fmt"
-	"io"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
+	"runtime"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
+	"unsafe"
+
+	"fmt"
 
 	"golang.org/x/sys/windows"
 )
 
-func helper(t *testing.T, name string, args ...string) Program {
-	t.Helper()
-	exe, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	return Program{exe, append([]string{"-test.run=^TestProcessHelper$", "--", name}, args...)}
-}
-
-func TestProcessHelper(t *testing.T) {
-	if len(os.Args) < 4 || os.Args[2] != "--" {
-		return
-	}
-	switch os.Args[3] {
-	case "eof":
-		if _, err := io.Copy(io.Discard, os.Stdin); err != nil {
-			os.Exit(100)
-		}
-		code, _ := strconv.Atoi(os.Args[4])
-		os.Exit(code)
-	case "sleep":
-		time.Sleep(30 * time.Second)
-	case "job":
-		if err := adoptSelfInJob(); err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(101)
-		}
-		child := helper(t, "descendant", os.Args[4])
-		cmd := exec.Command(child.Path, child.Args...)
-		cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: noWindow}
-		if err := cmd.Start(); err != nil {
-			os.Exit(102)
-		}
-		time.Sleep(30 * time.Second)
-	case "descendant":
-		child := helper(t, "sleep")
-		cmd := exec.Command(child.Path, child.Args...)
-		cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: noWindow}
-		if err := cmd.Start(); err != nil {
-			os.Exit(103)
-		}
-		if err := os.WriteFile(os.Args[4], fmt.Appendf(nil, "%d %d", os.Getpid(), cmd.Process.Pid), 0600); err != nil {
-			os.Exit(104)
-		}
-		time.Sleep(30 * time.Second)
-	}
-	os.Exit(105)
-}
-
 func TestJobKillsChildrenAndGrandchildrenWhenParentDies(t *testing.T) {
 	pidsFile := filepath.Join(t.TempDir(), "pids")
-	parent := helper(t, "job", pidsFile)
+	parent := self("job", pidsFile)
 	cmd := exec.Command(parent.Path, parent.Args...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: noWindow}
 	cmd.Stderr = os.Stderr
@@ -75,101 +29,349 @@ func TestJobKillsChildrenAndGrandchildrenWhenParentDies(t *testing.T) {
 	}
 	defer func() { cmd.Process.Kill(); cmd.Wait() }()
 	var child, grandchild uint32
-	deadline := time.Now().Add(10 * time.Second)
-	for time.Now().Before(deadline) {
+	waitFor(t, "nietos", func() bool {
 		raw, _ := os.ReadFile(pidsFile)
-		if count, _ := fmt.Sscan(string(raw), &child, &grandchild); count == 2 {
-			break
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	handles := make([]windows.Handle, 0, 2)
-	for _, pid := range []uint32{child, grandchild} {
-		h, err := windows.OpenProcess(windows.SYNCHRONIZE, false, pid)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer windows.CloseHandle(h)
-		handles = append(handles, h)
-		if err := waitStatus(h, 0, windows.WAIT_TIMEOUT); err != nil {
-			t.Fatal(err)
-		}
-	}
+		count, _ := fmt.Sscan(string(raw), &child, &grandchild)
+		return count == 2
+	})
+	descendants := []observed{observe(t, child), observe(t, grandchild)}
 	if err := cmd.Process.Kill(); err != nil {
 		t.Fatal(err)
 	}
-	_ = cmd.Wait()
-	for _, h := range handles {
-		if err := waitStatus(h, 4000, windows.WAIT_OBJECT_0); err != nil {
-			t.Fatal(err)
+	for _, d := range descendants {
+		if !d.dead(4 * time.Second) {
+			t.Fatal("sobrevive", d.pid)
 		}
 	}
 }
 
-func waitStatus(handle windows.Handle, ms uint32, want syscall.Errno) error {
-	status, err := windows.WaitForSingleObject(handle, ms)
-	if err != nil {
-		return err
-	}
-	if status != uint32(want) {
-		return fmt.Errorf("espera = %d, se esperaba %d", status, want)
-	}
-	return nil
+func service(name, role string, policy Policy, args ...string) Service {
+	return Service{Name: name, Program: self(role, args...), Policy: policy}
 }
 
-func TestSupervisorHubExitCodes(t *testing.T) {
-	for _, tc := range []struct {
-		exit  string
-		grace time.Duration
-	}{
-		{"0", 2 * time.Second}, {"10", 350 * time.Millisecond},
-	} {
-		t.Run(tc.exit, func(t *testing.T) {
-			services := []Service{
-				{Name: "núcleo", Program: helper(t, "eof", "0"), Policy: CorePolicy(0)},
-				{Name: "overlays", Program: helper(t, "eof", "0"), Policy: ConsumerPolicy(0)},
-				{Name: "Hub", Program: helper(t, "eof", tc.exit), Policy: ConsumerPolicy(0)},
+func newDriver(t *testing.T, grace time.Duration, services ...Service) *driver {
+	t.Helper()
+	policies := make([]Policy, len(services))
+	for i, s := range services {
+		policies[i] = s.Policy
+	}
+	d := &driver{machine: NewSession(policies, grace, time.Now()), services: services}
+	t.Cleanup(func() {
+		for i := range d.services {
+			if d.services[i].cmd != nil {
+				d.services[i].force(grace)
 			}
-			d := driver{machine: NewSession([]Policy{services[0].Policy, services[1].Policy, services[2].Policy}, tc.grace, time.Now()), services: services}
-			defer func() {
-				for i := range d.services {
-					if d.services[i].cmd != nil {
-						d.services[i].force(tc.grace)
-					}
-				}
-			}()
+		}
+	})
+	d.step(event{kind: tick})
+	return d
+}
+
+// exits closes and collects the given children before the driver looks once.
+func exits(t *testing.T, d *driver, indices ...int) {
+	t.Helper()
+	for _, i := range indices {
+		d.services[i].eof()
+		if status, err := windows.WaitForSingleObject(d.services[i].handle, 10_000); err != nil || status != windows.WAIT_OBJECT_0 {
+			t.Fatal(status, err)
+		}
+	}
+	d.observe()
+}
+
+// untouched: running and never asked to close.
+func untouched(t *testing.T, d *driver, i int) {
+	t.Helper()
+	s := &d.services[i]
+	if s.cmd == nil || s.input == nil {
+		t.Fatal(s.Name, "cerrado o pedido cerrar")
+	}
+	if done, err := signaled(s.handle); done || err != nil {
+		t.Fatal(s.Name, done, err)
+	}
+}
+
+const (
+	coreAt = iota
+	overlaysAt
+	hubAt
+)
+
+func hubSession(t *testing.T, code string) *driver {
+	return newDriver(t, 30*time.Second,
+		service("núcleo", "eof", CorePolicy(2), "0"),
+		service("overlays", "eof", ConsumerPolicy(2), "0"),
+		service("Hub", "eof", ConsumerPolicy(2), code))
+}
+
+// #2916: what the real session does with each exit code of the Hub.
+func TestHubExitCodes(t *testing.T) {
+	later := time.Now().Add(time.Hour)
+	t.Run("0 para la sesión", func(t *testing.T) {
+		d := hubSession(t, "0")
+		exits(t, d, hubAt)
+		if !d.machine.stopping || d.machine.reason != Finished || d.services[overlaysAt].input != nil || d.services[coreAt].input == nil {
+			t.Fatal("orden de cierre")
+		}
+		exits(t, d, overlaysAt)
+		d.step(event{kind: tick, workersDone: true})
+		if d.services[coreAt].input != nil {
+			t.Fatal("faltó el EOF del núcleo")
+		}
+		exits(t, d, coreAt)
+		if !d.machine.finished {
+			t.Fatal("no terminó")
+		}
+	})
+	t.Run("10 para y conserva la reserva del núcleo", func(t *testing.T) {
+		d := hubSession(t, "10")
+		exits(t, d, hubAt)
+		if !d.machine.stopping || d.machine.reason != Stopped {
+			t.Fatal(d.machine.reason)
+		}
+		exits(t, d, overlaysAt)
+		d.step(event{kind: tick, workersDone: true})
+		if d.services[coreAt].input == nil {
+			t.Fatal("el núcleo no esperó la reserva")
+		}
+	})
+	t.Run("11 deja la sesión y se puede reabrir", func(t *testing.T) {
+		d := hubSession(t, "11")
+		exits(t, d, hubAt)
+		d.machine.step(event{kind: tick}, later)
+		if d.machine.stopping || d.services[hubAt].cmd != nil {
+			t.Fatal("no debía parar ni relanzar solo")
+		}
+		untouched(t, d, coreAt)
+		untouched(t, d, overlaysAt)
+		d.step(event{kind: openHub, index: hubAt})
+		untouched(t, d, hubAt)
+	})
+	t.Run("1 relanza solo el Hub", func(t *testing.T) {
+		d := hubSession(t, "1")
+		exits(t, d, hubAt)
+		if d.machine.stopping || d.services[hubAt].cmd != nil {
+			t.Fatal("estado tras la caída")
+		}
+		waitFor(t, "relanzamiento", func() bool {
 			d.step(event{kind: tick})
-			hub := &d.services[2]
-			hub.eof()
-			if err := waitStatus(hub.handle, 5000, windows.WAIT_OBJECT_0); err != nil {
+			return d.services[hubAt].cmd != nil
+		})
+		untouched(t, d, coreAt)
+		untouched(t, d, overlaysAt)
+	})
+}
+
+// fakeWorker stands for the resident: it lives until the session asks it to end.
+type fakeWorker struct {
+	asked, forced chan struct{}
+	stuck         bool
+}
+
+func newWorker(stuck bool) *fakeWorker {
+	return &fakeWorker{make(chan struct{}, 8), make(chan struct{}, 8), stuck}
+}
+func (w *fakeWorker) RequestShutdown() { w.asked <- struct{}{} }
+func (w *fakeWorker) ForceOnExit()     { w.forced <- struct{}{} }
+func (w *fakeWorker) PollShutdown() (bool, error) {
+	return !w.stuck && len(w.asked) > 0, nil
+}
+
+func namedEvent(t *testing.T, kind string, manual bool) windows.Handle {
+	t.Helper()
+	handle, err := createEvent(fmt.Sprintf(`Local\vantare-test-%s-%d-%d`, kind, os.Getpid(), time.Now().UnixNano()), manual)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { windows.CloseHandle(handle) })
+	return handle
+}
+
+// Closing the Hub window keeps the resident and the rest; the open-Hub event
+// brings back only the Hub.
+func TestTheResidentOutlivesTheHubWindow(t *testing.T) {
+	dir := t.TempDir()
+	starts := filepath.Join(dir, "status")
+	hub := Service{Name: "Hub", Program: self("exit", "11"), Policy: ConsumerPolicy(0)}
+	services := []Service{service("núcleo", "child", CorePolicy(0), starts, "core"), hub}
+	stop, open, closing := namedEvent(t, "stop", true), namedEvent(t, "open", false), namedEvent(t, "closing", true)
+	worker := newWorker(false)
+	result := make(chan error, 1)
+	go func() {
+		runtime.LockOSThread()
+		code, err := supervise(services, []Worker{worker}, stop, closing, open, 5*time.Second, nil, nil)
+		if code != 0 && err == nil {
+			err = fmt.Errorf("código %d", code)
+		}
+		result <- err
+	}()
+	waitFor(t, "núcleo", func() bool { raw, _ := os.ReadFile(starts); return len(raw) > 0 })
+	time.Sleep(300 * time.Millisecond)
+	if len(worker.asked) != 0 {
+		t.Fatal("cerrar el Hub pidió cerrar el residente")
+	}
+	if err := windows.SetEvent(open); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(300 * time.Millisecond)
+	if err := windows.SetEvent(stop); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-result:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("no terminó")
+	}
+	if len(worker.asked) == 0 || len(worker.forced) != 0 {
+		t.Fatal("el residente no se cerró con orden")
+	}
+	if done, err := signaled(closing); !done || err != nil {
+		t.Fatal("no avisó del cierre", done, err)
+	}
+}
+
+// A stuck session worker is abandoned at the deadline, with every child
+// collected, and the session fails.
+func TestAStuckWorkerIsAbandonedAtTheDeadline(t *testing.T) {
+	for _, role := range []string{"eof", "sleep"} {
+		t.Run(role, func(t *testing.T) {
+			services := []Service{
+				service("núcleo", role, Policy{Producer: true, StopOnSuccess: true, CloseOrder: 1}, "0"),
+				service("overlays", role, ConsumerPolicy(0), "0"),
+				service("diagnóstico", role, ObserverPolicy(), "0"),
+			}
+			stop := namedEvent(t, "stop", true)
+			if err := windows.SetEvent(stop); err != nil {
 				t.Fatal(err)
 			}
-			d.observe()
-			if !d.machine.stopping || d.services[1].input != nil || d.services[0].input == nil {
-				t.Fatal("orden de cierre incorrecto")
+			// Spawn first, then let the loop see the stop.
+			worker := newWorker(true)
+			start := time.Now()
+			code, err := supervise(services, []Worker{worker}, stop, 0, 0, time.Second, nil, nil)
+			if code != 1 || err == nil || time.Since(start) < time.Second {
+				t.Fatal(code, err, time.Since(start))
 			}
-			if err := waitStatus(d.services[1].handle, 5000, windows.WAIT_OBJECT_0); err != nil {
-				t.Fatal(err)
+			if len(worker.forced) != 1 {
+				t.Fatal("no se forzó el worker")
 			}
-			d.observe()
-			d.step(event{kind: tick, workersDone: true})
-			if tc.exit == "0" && d.services[0].input != nil {
-				t.Fatal("faltó EOF del núcleo")
-			}
-			if tc.exit == "10" && time.Now().Before(d.machine.coreAt) && d.services[0].input == nil {
-				t.Fatal("el núcleo no esperó la reserva")
+			for _, s := range services {
+				if s.cmd != nil {
+					t.Fatal(s.Name, "sin recoger")
+				}
 			}
 		})
 	}
 }
 
-func TestSupervisorExhausted(t *testing.T) {
-	service := Service{Name: "overlays", Program: Program{Path: filepath.Join(t.TempDir(), "missing.exe")}, Policy: ConsumerPolicy(1)}
-	start := time.Now()
-	code, err := supervise([]Service{service}, nil, 0, 0, 0, time.Second, nil, nil)
-	if code != 1 || err != nil || time.Since(start) < 250*time.Millisecond {
-		t.Fatalf("code=%d error=%v demora=%v", code, err, time.Since(start))
+func TestSetupFailureWinsOverCloseErrors(t *testing.T) {
+	want := errors.New("montaje")
+	code, err := supervise(nil, []Worker{newWorker(true)}, 0, 0, 0, 10*time.Millisecond, nil, want)
+	if code != 1 || !errors.Is(err, want) {
+		t.Fatal(code, err)
 	}
+}
+
+// Collecting a child: a nonzero exit before the kill is not a kill.
+func TestForceTellsAnExitFromAKill(t *testing.T) {
+	for _, code := range []string{"0", "7"} {
+		s := service("fixture", "exit", ConsumerPolicy(0), code)
+		if err := s.spawn(); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := windows.WaitForSingleObject(s.handle, 10_000); err != nil {
+			t.Fatal(err)
+		}
+		if done, err := s.force(0); !done || err != nil {
+			t.Fatal(code, done, err)
+		}
+	}
+	s := service("fixture", "sleep", ConsumerPolicy(0))
+	if err := s.spawn(); err != nil {
+		t.Fatal(err)
+	}
+	done, err := s.force(time.Second)
+	if !done || err == nil || !strings.Contains(err.Error(), "cierre forzado de fixture") || s.cmd != nil {
+		t.Fatal(done, err)
+	}
+}
+
+func TestOnlyTheHubInheritsTheBootToken(t *testing.T) {
+	const token = "0123456789abcdef0123456789abcdef"
+	t.Setenv("VANTARE_BOOT_TOKEN", token)
+	for _, tc := range []struct{ token, want string }{{"", ""}, {token, token}} {
+		out := filepath.Join(t.TempDir(), "token")
+		s := Service{Name: "fixture", Program: self("token", out), Policy: ConsumerPolicy(0), BootToken: tc.token}
+		if err := s.spawn(); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.collect(); err != nil {
+			t.Fatal(err)
+		}
+		raw, err := os.ReadFile(out)
+		if err != nil || string(raw) != tc.want {
+			t.Fatal(string(raw), err)
+		}
+	}
+}
+
+func TestObjectNames(t *testing.T) {
+	t.Setenv("USERNAME", "ana")
+	for _, tc := range []struct{ kind, instance, want string }{
+		{"launcher", "", `Global\vantare-launcher-ana`},
+		{"launcher-stop", "t", `Global\vantare-launcher-stop-ana-t`},
+	} {
+		if got := ObjectName(tc.kind, tc.instance); got != tc.want {
+			t.Fatal(got)
+		}
+	}
+}
+
+func handleCount(t *testing.T) uint32 {
+	t.Helper()
+	var count uint32
+	ok, _, err := windows.NewLazySystemDLL("kernel32.dll").NewProc("GetProcessHandleCount").Call(uintptr(windows.CurrentProcess()), uintptr(unsafe.Pointer(&count)))
+	if ok == 0 {
+		t.Fatal(err)
+	}
+	return count
+}
+
+// Sessions and residents leave no goroutine or handle behind.
+func TestNothingSurvivesASession(t *testing.T) {
+	settings := filepath.Join(t.TempDir(), "launcher.json")
+	cycle := func() {
+		services := []Service{
+			service("núcleo", "eof", CorePolicy(0), "0"),
+			service("overlays", "exit", ConsumerPolicy(0), "0"),
+			service("muerto", "sleep", ObserverPolicy()),
+		}
+		resident, err := StartResident(settings, nil, false, "vantare-test-unused", settings)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The sleeping observer is killed at the deadline: that is a failure.
+		if code, err := supervise(services, []Worker{resident}, 0, 0, 0, 200*time.Millisecond, nil, nil); code != 1 || err == nil {
+			t.Fatal(code, err)
+		}
+	}
+	for range 3 {
+		cycle()
+	}
+	runtime.GC()
+	goroutines, handles := runtime.NumGoroutine(), handleCount(t)
+	for range 10 {
+		cycle()
+	}
+	runtime.GC()
+	waitFor(t, "goroutines", func() bool { return runtime.NumGoroutine() <= goroutines })
+	// A real leak would add at least one handle per cycle.
+	if got := handleCount(t); got >= handles+10 {
+		t.Fatalf("handles %d -> %d", handles, got)
+	}
+	t.Logf("handles %d -> %d, goroutines %d", handles, handleCount(t), runtime.NumGoroutine())
 }
 
 func TestEngineAndChildArguments(t *testing.T) {
@@ -183,7 +385,7 @@ func TestEngineAndChildArguments(t *testing.T) {
 		{config.Overlays.Args, []string{"--start-hidden"}},
 		{config.Engineer.Args, []string{"--pipe", "--cursor", "cursor", "--pipe-name", "foto", "--core-image", filepath.Join(dir, "vantare-core.exe"), "--flag", "--"}},
 	} {
-		if strings.Join(tc.got, "|") != strings.Join(tc.want, "|") {
+		if !slices.Equal(tc.got, tc.want) {
 			t.Fatalf("%q != %q", tc.got, tc.want)
 		}
 	}

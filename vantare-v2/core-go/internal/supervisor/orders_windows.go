@@ -4,18 +4,15 @@ package supervisor
 // only the resident applies effects. Each one leaves a receipt in the ring.
 
 import (
-	"encoding/binary"
 	"errors"
 	"slices"
-	"strings"
+	"strconv"
 
 	"vantare/core/internal/ipc"
 	"vantare/core/internal/ipc/files"
 	"vantare/core/internal/launcher"
 	"vantare/core/internal/services"
 )
-
-const authorizationMs = 10_000
 
 // account reads the authority once and requires the account of the request.
 func (r *resident) account(generation ipc.AccountGeneration) (*ipc.AccountObservation, ipc.OrderRejection) {
@@ -151,7 +148,7 @@ func (r *resident) answerTarget(req ipc.AnswerChecked) ipc.OrderRejection {
 		return ipc.OrderRejectionAccountChanged
 	case r.scope.revision != req.Revision:
 		return ipc.OrderRejectionRevisionMismatch
-	case question == nil || extension.Question == nil || extension.Question.Decision != req.Decision || r.question == 0:
+	case question == nil || strconv.FormatUint(question.ID, 10) != req.Decision || r.question == 0:
 		return ipc.OrderRejectionStaleQuestion
 	case !slices.Contains(question.Actions, req.Action):
 		return ipc.OrderRejectionInvalidAction
@@ -165,14 +162,11 @@ func (r *resident) answerTarget(req ipc.AnswerChecked) ipc.OrderRejection {
 	if req.Review == nil {
 		return ipc.OrderRejectionTrustRequiresEditor
 	}
-	if r.pages == nil {
-		return ipc.OrderRejectionUnavailable
-	}
-	pages, err := r.pages(question.Message)
+	pages, err := ipc.ReviewPages(question.Message)
 	if err != nil {
 		return ipc.OrderRejectionUnavailable
 	}
-	if !canTrust(pages) || services.ContentHash(framePages(pages)) != req.Review.PagesDigest {
+	if !ipc.CanTrust(pages) || services.ContentHash(ipc.FramePages(pages)) != req.Review.PagesDigest {
 		return ipc.OrderRejectionStaleQuestion
 	}
 	return ""
@@ -206,7 +200,7 @@ func (r *resident) applyAnswer(req ipc.AnswerChecked) ipc.OrderRejection {
 	if err != nil {
 		return ipc.OrderRejectionDenied
 	}
-	if proof := req.Review; proof != nil && (now < proof.IssuedMs || now-proof.IssuedMs > authorizationMs) {
+	if proof := req.Review; proof != nil && !ipc.AuthorizationCurrent(proof.IssuedMs, now) {
 		return ipc.OrderRejectionStaleQuestion
 	}
 	reviewed := req.Action == ipc.LauncherActionTrust
@@ -554,17 +548,4 @@ func (r *resident) finishResults(run ipc.RunID, outcome ipc.ChainOutcome, chain 
 	r.record.summary.Steps = snapshot.Steps
 	r.record.summary.Outcome = &outcome
 	r.record.summary.RetryFailed = len(r.record.failed) > 0
-}
-
-// canTrust: only pages that list programs offer trust.
-func canTrust(pages []string) bool { return len(pages) > 0 && strings.HasPrefix(pages[0], "Revisa ") }
-
-// framePages delimits the exact displayed strings before hashing them.
-func framePages(pages []string) []byte {
-	out := binary.BigEndian.AppendUint64(nil, uint64(len(pages)))
-	for _, page := range pages {
-		out = binary.BigEndian.AppendUint64(out, uint64(len(page)))
-		out = append(out, page...)
-	}
-	return out
 }

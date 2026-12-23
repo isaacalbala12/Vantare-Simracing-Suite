@@ -1,0 +1,285 @@
+package supervisor
+
+import (
+	"os"
+	"runtime"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"vantare/core/internal/ipc"
+	"vantare/core/internal/ipc/pipe"
+	"vantare/core/internal/launcher"
+	"vantare/core/internal/services"
+)
+
+func TestFutureDocumentIsRejectedWithoutRewritingIt(t *testing.T) {
+	f := newFixture(t, testDocument(launcher.FailureContinue, "obs"))
+	future := []byte(`{"version":2,"apps":[],"profiles":[],"lmu_trigger_profile":null}`)
+	f.write(future)
+	f.r.reload()
+	if f.r.status.Error == nil || len(f.r.document.Profiles) != 1 || string(f.document()) != string(future) {
+		t.Fatal("se conserva la última configuración válida y el archivo")
+	}
+}
+
+func TestImportedProvenanceIsRestoredWithoutRewriting(t *testing.T) {
+	doc := testDocument(launcher.FailureContinue)
+	doc.Profiles[0].ID = "legacy"
+	raw, err := doc.Bytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw = []byte(strings.TrimSuffix(string(raw), "\n}") + ",\n  \"wails_import\": {\"source\":\"D:/a.json\",\"launcher\":{\"launcherProfiles\":[{\"id\":\"legacy\"}]}}\n}")
+	f := newFixture(t, testDocument(launcher.FailureContinue))
+	f.write(raw)
+	f.r.reload()
+	if !f.r.document.Profiles[0].Imported || string(f.document()) != string(raw) {
+		t.Fatal(f.r.status.Error)
+	}
+}
+
+func TestAMissingFileIsTheDefaultAndAnEmptyOneIsAnError(t *testing.T) {
+	f := newFixture(t, testDocument(launcher.FailureContinue, "obs"))
+	if err := os.Remove(f.r.path); err != nil {
+		t.Fatal(err)
+	}
+	f.r.reload()
+	if f.r.status.Error != nil || len(f.r.status.Profiles) != 0 {
+		t.Fatal(f.r.status.Error)
+	}
+	f.save(testDocument(launcher.FailureContinue, "obs"))
+	f.r.reload()
+	f.write(nil)
+	f.r.reload()
+	if f.r.status.Error == nil {
+		t.Fatal("un archivo vacío está corrupto")
+	}
+}
+
+func TestStatusStopsRunningWhenTheChainEndsWithNothingPending(t *testing.T) {
+	f, _ := asking(t)
+	f.r.publish()
+	if !f.published().Running {
+		t.Fatal("en marcha")
+	}
+	chain := f.r.chain
+	chain.PrepareShutdown()
+	waitFor(t, "fin", chain.Finished)
+	for len(chain.Progress) > 0 {
+		<-chain.Progress
+	}
+	f.r.progress()
+	if f.r.chain != nil || f.published().Running {
+		t.Fatal("no se recogió")
+	}
+}
+
+func TestOnlyOneUncheckedChainAtATime(t *testing.T) {
+	f, _ := asking(t)
+	f.r.launch("qa")
+	if f.r.status.Error == nil || *f.r.status.Error != "ya hay una cadena residente activa" || len(f.events()) != 1 {
+		t.Fatal(f.r.status.Error)
+	}
+	f.r.chain.Cancel()
+	f.finishRun()
+	f.r.launch("no")
+	if *f.r.status.Error != "perfil inexistente" {
+		t.Fatal(*f.r.status.Error)
+	}
+}
+
+func TestShutdownCancelsTheChainAndPublishesTheFinalStatus(t *testing.T) {
+	f, _ := asking(t)
+	f.r.shutdown()
+	status := f.published()
+	want := ipc.ChainOutcome{Kind: ipc.ChainOutcomeCancelled, CancelledReason: ipc.CancelReasonShutdown}
+	events := status.Extension.Events
+	if status.UpdatedMs != 0 || events[len(events)-1].Kind.FinishedOutcome != want || f.r.chain != nil {
+		t.Fatalf("%+v", status)
+	}
+}
+
+func TestStartedResidentStopsAndLeavesItsFinalStatus(t *testing.T) {
+	f := newFixture(t, testDocument(launcher.FailureContinue, "obs"))
+	f.r.shutdown()
+	worker, err := StartResident(f.r.path, nil, false, "vantare-test-unused", f.r.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "estado", func() bool {
+		_, err := os.Stat(ipc.LauncherStatusPath(f.r.path))
+		return err == nil && f.published().UpdatedMs != 0
+	})
+	worker.RequestShutdown()
+	waitFor(t, "salida", func() bool {
+		done, err := worker.PollShutdown()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return done
+	})
+	if status := f.published(); status.UpdatedMs != 0 || status.Extension == nil || len(status.Extension.Instance) != 64 {
+		t.Fatalf("%+v", status)
+	}
+}
+
+// Hotkeys are registered on the thread of the test; a real conflict is reported
+// and recovered from.
+func TestReloadReportsHotkeyConflictsAndRecovers(t *testing.T) {
+	type reservation struct {
+		combo string
+		ok    bool
+	}
+	reserved, release, released := make(chan reservation), make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(released)
+		runtime.LockOSThread() // hotkeys are per thread; let it die with us
+		for key := '0'; key <= '9'; key++ {
+			raw := "ctrl+alt+shift+" + string(key)
+			hotkey, err := launcher.ParseHotkey(raw)
+			if err == nil && registerShortcut(700, *hotkey) == nil {
+				reserved <- reservation{raw, true}
+				<-release
+				unregisterShortcut(700)
+				return
+			}
+		}
+		reserved <- reservation{}
+	}()
+	held := <-reserved
+	if !held.ok {
+		t.Skip("ninguna combinación libre en este equipo")
+	}
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	doc := testDocument(launcher.FailureContinue, "obs")
+	doc.Profiles[0].Hotkey = held.combo
+	duplicate := doc.Profiles[0]
+	duplicate.ID = "dup"
+	f := newFixture(t, doc)
+	defer f.r.clearShortcuts()
+	if len(f.r.registered) != 0 || f.r.status.Profiles[0].Error == nil || f.r.status.Profiles[0].Registered {
+		t.Fatal("el conflicto no se informó", f.r.status.Profiles)
+	}
+	close(release)
+	<-released
+	waitFor(t, "registro", func() bool { f.r.reload(); return len(f.r.registered) == 1 })
+	if !f.r.status.Profiles[0].Registered {
+		t.Fatal(f.r.status.Profiles)
+	}
+	f.write([]byte("{"))
+	f.r.reload()
+	if len(f.r.registered) != 1 || f.r.status.Error == nil {
+		t.Fatal("conservar la última configuración válida")
+	}
+	doc.Profiles = append(doc.Profiles, duplicate)
+	f.save(doc)
+	f.r.reload()
+	if f.r.status.Error != nil || len(f.r.registered) != 1 || f.r.status.Profiles[1].Error == nil || *f.r.status.Profiles[1].Error != "atajo asignado a otro perfil" {
+		t.Fatal(f.r.status.Profiles)
+	}
+	doc.Profiles = doc.Profiles[:1]
+	doc.Profiles[0].Hotkey = ""
+	f.save(doc)
+	f.r.reload()
+	if len(f.r.registered) != 0 || f.r.status.Profiles[0].Registered {
+		t.Fatal("no se retiró")
+	}
+}
+
+func TestStartupCommandQuotesAndRefuses(t *testing.T) {
+	got, err := startupCommand(`C:\Program Files\Vantare\vantare.exe`, `C:\Local Data\launcher.json`, "rig-1")
+	want := `"C:\Program Files\Vantare\vantare.exe" --launcher-file "C:\Local Data\launcher.json" --launch rig-1 -- --live`
+	if err != nil || got != want {
+		t.Fatal(got, err)
+	}
+	for _, bad := range [][3]string{{`a"b`, "y", "p"}, {"x", `a"b`, "p"}, {"x", "y", "bad id"}, {"x", "y", ""}, {"x\x00", "y", "p"}} {
+		if _, err := startupCommand(bad[0], bad[1], bad[2]); err == nil {
+			t.Fatalf("aceptado %q", bad)
+		}
+	}
+}
+
+// The authority call is one read with no nonce, served by the expected image,
+// with a total deadline.
+func TestAccountSessionCall(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, image string
+		answer      func(*ipc.AccountControlResponse)
+		silent      bool
+		fail        bool
+	}{
+		{name: "válida"},
+		{name: "otra imagen", image: exe + ".other", fail: true},
+		{name: "otra versión", answer: func(r *ipc.AccountControlResponse) { r.Version++ }, fail: true},
+		{name: "otra secuencia", answer: func(r *ipc.AccountControlResponse) { r.Sequence = 2 }, fail: true},
+		{name: "política vieja", answer: func(r *ipc.AccountControlResponse) { r.Observation.Policy.CheckedAtMs = 1 }, fail: true},
+		{name: "sin respuesta", silent: true, fail: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			name := "vantare-test-account-" + strconv.Itoa(os.Getpid()) + "-" + services.ContentHash([]byte(tc.name))[:8]
+			stop, err := pipe.NewEvent()
+			if err != nil {
+				t.Fatal(err)
+			}
+			listener, err := pipe.NewListener(name, stop, 5*time.Second)
+			if err != nil {
+				t.Fatal(err)
+			}
+			server, err := listener.Instance()
+			if err != nil {
+				t.Fatal(err)
+			}
+			done := make(chan []string, 1)
+			go func() {
+				var seen []string
+				defer func() { done <- seen }()
+				if server.Accept() != nil {
+					return
+				}
+				request, err := ipc.ReadRequest(server)
+				if err != nil {
+					return
+				}
+				seen = []string{request.Command.Command, request.Nonce, strconv.FormatUint(request.Sequence, 10)}
+				if tc.silent {
+					stop.Wait(10 * time.Second)
+					return
+				}
+				current, _ := observation()()
+				response := ipc.AccountControlResponse{Version: ipc.ControlVersion, Sequence: request.Sequence, Observation: current}
+				if tc.answer != nil {
+					tc.answer(&response)
+				}
+				_ = ipc.ControlWrite(server, response)
+			}()
+			image := exe
+			if tc.image != "" {
+				image = tc.image
+			}
+			start := time.Now()
+			got, err := readAccountSession(name, image, 750*time.Millisecond)
+			elapsed := time.Since(start)
+			stop.Set()
+			seen := <-done
+			server.Close()
+			stop.Close()
+			if (err != nil) != tc.fail || elapsed > 2*time.Second {
+				t.Fatal(got, err, elapsed)
+			}
+			if !tc.fail && (got == nil || got.Generation != account || !slices.Equal(seen, []string{ipc.ControlCommandReadAccountSession, "", "1"})) {
+				t.Fatal(got, seen)
+			}
+		})
+	}
+	if _, err := readAccountSession("vantare-test-account-absent", exe, 100*time.Millisecond); err == nil {
+		t.Fatal("sin servidor")
+	}
+}

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"vantare/core/internal/hubhost/module"
 
 	"vantare/core/internal/hubhost/corpustest"
 )
@@ -128,5 +129,36 @@ func TestRestartNeedsActiveGenerationAndSameRoot(t *testing.T) {
 	saveState()
 	if NewReader(executable, root, "0.0.0", "development").View().RestartAvailable {
 		t.Fatal("generación cambiada")
+	}
+}
+
+type restartHost struct {
+	module.Host
+	live, closing bool
+	posted        int
+	observed      module.Observed
+}
+
+func (h *restartHost) Status() module.CoreStatus    { return module.CoreStatus{Live: h.live} }
+func (h *restartHost) Closing() bool                { return h.closing }
+func (h *restartHost) Post(func(module.Host) error) { h.posted++ }
+func (h *restartHost) Observed() *module.Observed   { return &h.observed }
+
+// Ni en pista ni con un cierre pendiente se pide el reinicio.
+func TestRestartIsRefusedOnTrackOrClosing(t *testing.T) {
+	m := &Module{Open: func() *Reader { return &Reader{view: View{RestartAvailable: true}} }}
+	for name, c := range map[string]struct {
+		host   restartHost
+		posted int
+	}{
+		"parado":   {posted: 1},
+		"en pista": {host: restartHost{live: true}},
+		"cerrando": {host: restartHost{closing: true}},
+	} {
+		h := c.host
+		reply, err := m.Request(&h, 1, "updates.restart", json.RawMessage(`{"method":"updates.restart"}`))
+		if err != nil || h.posted != c.posted || reply != (accepted{c.posted == 1}) {
+			t.Error(name, h.posted, reply, err)
+		}
 	}
 }

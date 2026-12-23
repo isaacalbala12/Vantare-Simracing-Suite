@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+	"vantare/core/internal/hubhost/module"
 
 	"vantare/core/internal/hubhost/corpustest"
 )
@@ -134,5 +135,22 @@ func TestArguments(t *testing.T) {
 		if got[i] != want[i] {
 			t.Fatal(got)
 		}
+	}
+}
+
+// Sin poder cerrar la carpeta al usuario no se escribe nada ni se arranca nada.
+func TestAFolderThatCannotBeMadePrivateStartsNothing(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &Process{Root: filepath.Join(t.TempDir(), "preview"), Executable: exe, extra: []string{"PREVIEW_CHILD=ok"},
+		Protect: func(string) error { return os.ErrPermission }}
+	defer p.Cancel()
+	if err := p.Start(Job{Settings: []byte("{}")}, time.Now()); err != module.ErrIO || p.Busy() {
+		t.Fatal(err)
+	}
+	if left, _ := os.ReadDir(p.Root); len(left) != 0 {
+		t.Fatal(left)
 	}
 }

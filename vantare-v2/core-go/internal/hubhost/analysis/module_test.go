@@ -2,6 +2,7 @@ package analysis
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -417,6 +418,33 @@ func TestRecordingInProgress(t *testing.T) {
 	for _, bad := range []string{"x", strings.Repeat("A", 64), strings.Repeat("a", 64)} {
 		if _, err := call(t, m, h, 3, "analysis.open", `,"id":"`+bad+`"`); kind(err) != "analysisNotFound" {
 			t.Error(bad, err)
+		}
+	}
+}
+
+// La grabación que se abre tiene que ser la que se listó.
+func TestARecordingReplacedBeforeOpeningIsRefused(t *testing.T) {
+	_, _, root := setup(t)
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := recording(t, root, "series-1700000000000-1.duckdb", nil)
+	stamp, err := stampOf(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := &worker{helper: exe}
+	for created, want := range map[int64]string{stamp.created: "", stamp.created + 1: "analysisChanged"} {
+		reader, _, _, failed := w.read(&job{path: path, created: created, cancel: context.Background(), deadline: time.Now().Add(10 * time.Second)})
+		got := ""
+		if failed != nil {
+			got = failed.Kind
+		} else {
+			reader.Close()
+		}
+		if got != want {
+			t.Error(created, got)
 		}
 	}
 }

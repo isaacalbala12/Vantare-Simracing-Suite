@@ -625,13 +625,15 @@ func writeAtomic(path string, data []byte) error {
 			}
 			return file.Sync()
 		},
-		func(temporary, target string) error {
-			// Se vuelve a mirar justo antes de renombrar.
-			if info, err := os.Lstat(target); !direct(target) || err == nil && !info.Mode().IsRegular() {
-				return errNotPlainFile
-			}
-			return os.Rename(temporary, target)
-		})
+		publishFile)
+}
+
+// publishFile vuelve a mirar el destino justo antes de renombrar.
+func publishFile(temporary, target string) error {
+	if info, err := os.Lstat(target); !direct(target) || err == nil && !info.Mode().IsRegular() {
+		return errNotPlainFile
+	}
+	return os.Rename(temporary, target)
 }
 
 // writeThrough es writeAtomic con los dos pasos que pueden fallar a medias como

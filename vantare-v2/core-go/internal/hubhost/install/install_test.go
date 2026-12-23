@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -223,6 +224,32 @@ func TestManifestAndStateRules(t *testing.T) {
 	}, nil)
 	if _, err := UI(g); err == nil {
 		t.Error("required: accepted")
+	}
+	// Un programa sin su .sha256, aunque el manifiesto tampoco lo nombre.
+	g = fixture(t)
+	if err := os.Remove(filepath.Join(g, "bin/vantare-hub.exe.sha256")); err != nil {
+		t.Fatal(err)
+	}
+	rewrite(g, func(m object) {
+		m["files"] = slices.DeleteFunc(m["files"].([]any), func(f any) bool {
+			return f.(object)["path"] == "bin/vantare-hub.exe.sha256"
+		})
+	}, nil)
+	if _, err := UI(g); err == nil {
+		t.Error("no sidecar: accepted")
+	}
+	// Un archivo declarado convertido en enlace: Inicio no lee contenidos, pero
+	// tampoco da la generación por buena.
+	g = fixture(t)
+	member := filepath.Join(g, "hub-ui", "locales", "es.pak")
+	if err := os.Remove(member); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command("cmd", "/c", "mklink", "/J", filepath.FromSlash(member), filepath.FromSlash(t.TempDir())).CombinedOutput(); err != nil {
+		t.Fatal(err, string(out))
+	}
+	if _, err := Inspect(Root(g)); err == nil {
+		t.Error("link inside the generation: accepted")
 	}
 	// Una carpeta .env vacía tampoco se admite.
 	g = fixture(t)

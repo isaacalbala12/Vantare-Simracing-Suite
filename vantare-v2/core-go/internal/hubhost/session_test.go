@@ -343,3 +343,27 @@ func TestBrokenTextEndsTheSession(t *testing.T) {
 	r := newRig(t, false)
 	r.send(`{"kind":"request","id":1,"request":{"method":"fast","x":` + deep(125) + `}}`)
 }
+
+// Al pedir el cierre se contesta lo que ya no llegará, antes de closeRequested; y
+// la X recalcula su código al resolverse: el juego puede haberse ido (#2935).
+func TestAClosingRequestAnswersWhatWaitsAndTheWindowIsSettledLater(t *testing.T) {
+	r := newRig(t, false)
+	r.core.source = true
+	r.send(`{"kind":"request","id":1,"request":{"method":"slow"}}`)
+	r.take()
+	if err := r.s.RequestClose(module.CloseWindow); err != nil {
+		t.Fatal(err)
+	}
+	got := r.take()
+	if len(got) != 2 || !strings.Contains(got[0], `"kind":"failure","id":1`) || !strings.Contains(got[1], "closeRequested") {
+		t.Fatal(got)
+	}
+	if r.s.ExitCode() != exitDetach {
+		t.Fatal(r.s.ExitCode())
+	}
+	r.core.source = false
+	r.s.SettleClose(r.now)
+	if r.s.ExitCode() != 0 {
+		t.Fatal(r.s.ExitCode())
+	}
+}

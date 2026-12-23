@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"vantare/core/internal/services"
 
 	"vantare/core/internal/domain"
 	"vantare/core/internal/ipc"
@@ -210,6 +211,27 @@ func TestAnExternalWriteInvalidatesHistory(t *testing.T) {
 		t.Fatal("historial")
 	}
 	unchanged(t, path, external)
+	// Tampoco revive si la siguiente orden ya trae la huella nueva.
+	saved = apply(t, m, visibility("widget-1", false), m.view(pro).Revision, pro)
+	external = contents(t, path) + " "
+	write(t, path, []byte(external))
+	saved = apply(t, m, visibility("widget-1", true), services.ContentHash([]byte(external)), pro)
+	if apply(t, m, undo, saved.Revision, pro).CanUndo {
+		t.Fatal("historial de antes de la escritura ajena")
+	}
+}
+
+// Un resultado que ya no cabe en el archivo protege la disposición.
+func TestAResultTooBigForTheFileIsProtected(t *testing.T) {
+	const head, tail = `{"version":2,"pad":"`, `","instances":[{"id":"widget-1","x":1.0,"y":2.0,"settings":{"kind":"delta"}}]}`
+	content := head + strings.Repeat("a", layoutLimit-len(head)-len(tail)) + tail
+	m, path := studioAt(t, content)
+	view := m.view(pro)
+	if view.State != Ready {
+		t.Fatal(view.State)
+	}
+	refused(t, m, visibility("widget-1", false), view.Revision, pro, "protected")
+	unchanged(t, path, content)
 }
 
 // racing escribe justo antes de guardar, entre la lectura y el reemplazo.

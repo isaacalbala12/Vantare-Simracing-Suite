@@ -22,7 +22,6 @@ const (
 	photoFresh    = 2 * time.Second
 	ProgressLimit = 120
 	DateLimit     = 64
-	profileLimit  = 128
 )
 
 type Profile struct {
@@ -101,7 +100,7 @@ func profiles(path string, v *View) {
 	}
 	v.Revision = services.ContentHash(data)
 	d, err := launcher.DocumentFromBytes(data)
-	if err != nil || len(d.Profiles) > profileLimit {
+	if err != nil {
 		v.Protected = true
 		return
 	}

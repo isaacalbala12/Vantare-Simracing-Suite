@@ -68,3 +68,21 @@ func TestOnlyValidFramesAreServed(t *testing.T) {
 		t.Fatal("foto no válida aceptada")
 	}
 }
+
+// Si al abrirlo ya es otro archivo que el comprobado, no se lee.
+func TestAFileSwappedWhileOpeningIsRefused(t *testing.T) {
+	root := t.TempDir()
+	for _, name := range []string{"a", "b"} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(name), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if data, ok := readFixture(root, "a"); !ok || string(data) != "a" {
+		t.Fatal(ok)
+	}
+	openFixture = func(string) (*os.File, error) { return os.Open(filepath.Join(root, "b")) }
+	defer func() { openFixture = os.Open }()
+	if data, ok := readFixture(root, "a"); ok {
+		t.Fatal(string(data))
+	}
+}

@@ -1,8 +1,10 @@
 package preview
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
+	"vantare/core/internal/ipc"
 
 	"vantare/core/internal/hubhost/module"
 )
@@ -41,5 +43,38 @@ func TestClosingCancelsTheCaptureOnly(t *testing.T) {
 	}
 	if err := m.Closing(h); err != nil || len(h.replies) != 1 {
 		t.Fatal("sin captura no se contesta")
+	}
+}
+
+type denying struct {
+	host
+	closing bool
+	account string
+}
+
+func (h *denying) Closing() bool { return h.closing }
+func (*denying) Policy() any     { return ipc.Policy{Catalog: ipc.CatalogAccessFree} }
+func (h *denying) Status() module.CoreStatus {
+	s := h.host.Status()
+	s.AccountGeneration = &h.account
+	return s
+}
+
+// Con un cierre pendiente no se empieza; y la imagen pedida por otra cuenta no se
+// entrega.
+func TestNoCaptureWhileClosingOrForAnotherAccount(t *testing.T) {
+	body := json.RawMessage(`{"method":"preview.render","target":{"kind":"catalog","widget":"delta"},"scene":"demo","scale":"1"}`)
+	c, h := &idle{}, &denying{closing: true, account: "a"}
+	m := &Module{Capturer: c}
+	if _, err := m.Request(h, 1, "preview.render", body); err != module.ErrDenied || c.busy {
+		t.Fatal(err)
+	}
+	h.closing = false
+	if _, err := m.Request(h, 1, "preview.render", body); err != module.ErrLater || !c.busy {
+		t.Fatal(err)
+	}
+	h.account = "b"
+	if err := m.Tick(h); err != nil || !c.cancelled || len(h.replies) != 1 || h.replies[0] != module.ErrDenied {
+		t.Fatal(err, h.replies)
 	}
 }

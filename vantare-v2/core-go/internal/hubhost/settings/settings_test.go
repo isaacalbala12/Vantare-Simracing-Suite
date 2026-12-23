@@ -309,3 +309,39 @@ func TestInstalledStartup(t *testing.T) {
 		t.Fatalf("el arranque modificó %s: %s", document, got)
 	}
 }
+
+// Un documento con la apariencia por migrar no se reescribe desde los ajustes.
+func TestAPendingSectionIsProtected(t *testing.T) {
+	r := newRig(t)
+	content := `{"version":3,"zoom":100,"general":{},"appearance":{},"migrationPending":["appearance"]}`
+	r.write("hub-settings.json", content)
+	s := r.load()
+	if _, err := s.Update(patch(t, "contrast", "110"), s.View().Revision); kind(err) != "protected" || r.read("hub-settings.json") != content {
+		t.Fatal(err)
+	}
+}
+
+// El espejo que se vio ilegible sigue sin tocarse tras un conflicto, y lo
+// pendiente sobrevive a una relectura.
+func TestAConflictKeepsTheProtectedMirrorAndThePendingEdit(t *testing.T) {
+	r := newRig(t)
+	r.load()
+	r.write("appearance.json", `{"paletteVersion":2}`)
+	s := r.load()
+	revision := s.View().Revision
+	const restored = `{"paletteVersion":1}`
+	r.write("appearance.json", restored)
+	other := r.load()
+	if _, err := other.Update(patch(t, "minimized", "true"), revision); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Update(patch(t, "contrast", "110"), revision); kind(err) != "conflict" {
+		t.Fatal(err)
+	}
+	if !s.Refresh().CanRetry {
+		t.Fatal("la relectura olvidó lo pendiente")
+	}
+	if view, err := s.Retry(); err != nil || view.Appearance.Contrast != 110 || r.read("appearance.json") != restored {
+		t.Fatal(err, r.read("appearance.json"))
+	}
+}

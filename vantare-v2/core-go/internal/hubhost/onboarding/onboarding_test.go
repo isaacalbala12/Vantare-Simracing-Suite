@@ -2,6 +2,7 @@ package onboarding
 
 import (
 	"encoding/binary"
+	"encoding/json"
 	"strings"
 	"testing"
 	"unicode/utf16"
@@ -135,5 +136,45 @@ func TestCoreRecords(t *testing.T) {
 	}
 	if countCores(b[:95]) != nil || countCores(make([]byte, 8)) != nil || countCores(nil) != nil {
 		t.Fatal("truncado")
+	}
+}
+
+type fakeSettings struct{ finished int }
+
+func (*fakeSettings) Onboarding() (bool, string)    { return false, "r" }
+func (*fakeSettings) Layout() (bool, *string)       { return false, nil }
+func (f *fakeSettings) Finish(Finish) (bool, error) { f.finished++; return false, nil }
+func (*fakeSettings) Simulators() ([2]bool, bool)   { return [2]bool{}, false }
+
+type fakePrivacy struct{ consent Consent }
+
+func (p fakePrivacy) Consent() Consent  { return p.consent }
+func (fakePrivacy) PrivateActive() bool { return false }
+func (fakePrivacy) EnterPrivate() error { return nil }
+
+type fakeHost struct {
+	module.Host
+	observed module.Observed
+}
+
+func (h *fakeHost) Observed() *module.Observed { return &h.observed }
+
+// Sin los dos consentimientos confirmados no se guarda nada.
+func TestFinishNeedsConfirmedConsents(t *testing.T) {
+	body := json.RawMessage(`{"method":"onboarding.finish","kit":["delta"],"level":"balanced","show":false,"baseRevision":"r","layoutRevision":null}`)
+	for name, c := range map[string]struct {
+		consent Consent
+		saved   int
+	}{
+		"ninguno":     {},
+		"solo uno":    {consent: Consent{CrashesDecided: true}},
+		"confirmados": {consent: Consent{CrashesDecided: true, UsageDecided: true}, saved: 1},
+	} {
+		s := &fakeSettings{}
+		m := &Module{Settings: s, Privacy: fakePrivacy{c.consent}, Launcher: s}
+		_, err := m.Request(&fakeHost{}, 1, "onboarding.finish", body)
+		if s.finished != c.saved || (err == nil) != (c.saved == 1) {
+			t.Error(name, s.finished, err)
+		}
 	}
 }

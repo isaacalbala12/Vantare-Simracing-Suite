@@ -125,6 +125,9 @@ func regularDir(path string) bool {
 	return err == nil && info.IsDir() && !link(info)
 }
 
+// openFixture es variable para probar un cambio justo al abrir.
+var openFixture = os.Open
+
 // readFixture no sigue enlaces ni sale de la raíz.
 func readFixture(root, name string) ([]byte, bool) {
 	if !regularDir(root) || filepath.Base(name) != name {
@@ -135,7 +138,7 @@ func readFixture(root, name string) ([]byte, bool) {
 	if err != nil || !before.Mode().IsRegular() || before.Size() > byteLimit {
 		return nil, false
 	}
-	file, err := os.Open(path)
+	file, err := openFixture(path)
 	if err != nil {
 		return nil, false
 	}

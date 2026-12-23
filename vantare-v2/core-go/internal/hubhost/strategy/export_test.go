@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -723,6 +725,13 @@ func TestExportNeverReplacesTheDocument(t *testing.T) {
 	if string(r.read("documento.csv")) != string(before) {
 		t.Fatal("documento cambiado")
 	}
+	// Un atajo .csv al primario es el primario.
+	if err := os.Symlink(r.primary(), r.file("atajo.csv")); err == nil {
+		_, err = choose(s, acceptedTarget, r.file("atajo.csv"))
+		wantError(t, err, errTargetExists)
+	} else {
+		t.Log("sin enlaces simbólicos:", err)
+	}
 	// Un enlace duro se reemplaza como nombre; el documento queda entero.
 	link := r.file("enlace.csv")
 	if err := os.Link(document, link); err != nil {
@@ -731,5 +740,25 @@ func TestExportNeverReplacesTheDocument(t *testing.T) {
 	must[exportFile](t)(choose(s, acceptedTarget, link))
 	if string(r.read("documento.csv")) != string(before) || string(r.read("enlace.csv")) == string(before) {
 		t.Fatal("el enlace duro tocó el documento")
+	}
+}
+
+// La carpeta elegida se vuelve una unión mientras se escribe: no se renombra a
+// través de ella.
+func TestTheTargetIsCheckedAgainBeforeRenaming(t *testing.T) {
+	r := newRoot(t)
+	real, link := r.file("real"), r.file("union")
+	if err := os.Mkdir(real, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command("cmd", "/c", "mklink", "/J", filepath.FromSlash(link), filepath.FromSlash(real)).CombinedOutput(); err != nil {
+		t.Fatal(err, string(out))
+	}
+	r.write("plan.tmp", []byte("x"))
+	if err := publishFile(r.file("plan.tmp"), filepath.Join(link, "plan.csv")); err != errNotPlainFile {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(real, "plan.csv")); err == nil {
+		t.Fatal("escrito a través de la unión")
 	}
 }

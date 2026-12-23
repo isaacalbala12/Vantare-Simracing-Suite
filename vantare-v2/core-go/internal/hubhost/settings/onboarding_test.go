@@ -2,7 +2,10 @@ package settings
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
+	"vantare/core/internal/hubhost/filestest"
+	"vantare/core/internal/hubhost/module"
 
 	"vantare/core/internal/hubhost/onboarding"
 )
@@ -76,5 +79,30 @@ func TestAMovedDesignIsAConflict(t *testing.T) {
 	r.write("layout.json", `{"version":2,"instances":[],"hideOffTrack":true}`)
 	if conflict, err := s.Finish(c); !conflict || err != nil {
 		t.Fatal(conflict, err)
+	}
+}
+
+type movedShow struct{ *filestest.Files }
+
+func (m movedShow) Save(path string, data, expected []byte, o module.SaveOptions) error {
+	if strings.HasSuffix(path, ".show.json") {
+		return module.ErrFileConflict
+	}
+	return m.Files.Save(path, data, expected, o)
+}
+
+// El diseño se guarda con copia; si el aviso a los overlays choca con otro, es un
+// conflicto y el primer arranque no queda hecho.
+func TestTheLayoutIsBackedUpAndAMovedPresentationIsAConflict(t *testing.T) {
+	r := newRig(t)
+	const before = `{"version":1,"instances":[]}`
+	r.write("layout.json", before)
+	r.write("hub-settings.json", `{"version":2,"general":{"onboarding_completed":false},"appearance":{}}`)
+	s := Load(movedShow{r.files}, r.env, "1.0.0", nil, r.load().widgets)
+	if conflict, err := s.Finish(choice(s, "delta")); !conflict || err != nil {
+		t.Fatal(conflict, err)
+	}
+	if done, _ := s.Onboarding(); done || r.read("layout.json.bak") != before {
+		t.Fatal(done, r.read("layout.json.bak"))
 	}
 }

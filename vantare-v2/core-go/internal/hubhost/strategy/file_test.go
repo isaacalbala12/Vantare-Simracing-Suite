@@ -418,8 +418,11 @@ func TestSaveAs(t *testing.T) {
 	_, err = chooseFile(s, modeSaveAs, r.file("theirs.json"))
 	wantError(t, err, errTargetExists)
 	if string(r.read("theirs.json")) != "someone else's bytes" || s.view().File.Name != "copy.json" ||
-		!s.view().Dirty || s.view().Revision != d.Revision || r.listing()["theirs.json.lock"] != "" {
+		!s.view().Dirty || s.view().Revision != d.Revision {
 		t.Fatal(s.view())
+	}
+	if _, err := os.Stat(r.file("theirs.json.lock")); err != nil {
+		t.Fatal("se quitó el cerrojo ajeno", err)
 	}
 	// Ni el primario desde otro documento, exista o no, escrito como sea.
 	for _, path := range []string{r.primary(), r.file(strings.ToUpper(primaryName)), strings.ReplaceAll(r.primary(), `\`, "/"),

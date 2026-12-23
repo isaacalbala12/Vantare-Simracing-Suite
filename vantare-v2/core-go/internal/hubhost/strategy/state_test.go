@@ -541,3 +541,18 @@ func TestAccountChangesAndRunningCalculation(t *testing.T) {
 		}
 	}
 }
+
+// Otro Hub crea el primario mientras se importa el borrador antiguo: vale el suyo.
+func TestALostImportRaceReadsTheWinner(t *testing.T) {
+	r := newRoot(t)
+	r.write(legacyRepository, []byte(legacy("strategy.repository.v2", emptyDraft)))
+	theirs := document(t, "2.1.0", "event-5")
+	r.write(primaryName, theirs)
+	s := r.state()
+	if err := s.importLegacy(); err != nil {
+		t.Fatal(err)
+	}
+	if s.status != stateReady || !bytes.Equal(s.observed, theirs) {
+		t.Fatal(s.status)
+	}
+}

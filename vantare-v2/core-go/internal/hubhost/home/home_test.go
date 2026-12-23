@@ -3,6 +3,7 @@ package home
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -99,5 +100,37 @@ func TestDemandRetriesAndLeaves(t *testing.T) {
 	w.status(p, true, true, now.Add(time.Second))
 	if len(p.demands) != 3 || p.demands[1].IsEmpty() || !p.demands[2].IsEmpty() {
 		t.Fatal(p.demands)
+	}
+}
+
+func TestAnOldPhotoSaysNothing(t *testing.T) {
+	now := time.Now()
+	w := watcher{demand: demand{active: true}, sim: Sim{Connected: true}, lastPhoto: now}
+	for age, connected := range map[time.Duration]bool{photoFresh - time.Millisecond: true, photoFresh: false} {
+		if got := w.status(&photos{}, true, false, now.Add(age)); got.Connected != connected {
+			t.Error(age, got)
+		}
+	}
+}
+
+func TestMoreProfilesThanTheLimitAreProtected(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "launcher.json")
+	for count, protected := range map[int]bool{128: false, 129: true} {
+		d := launcher.DefaultDocument()
+		d.Profiles = nil
+		for i := range count {
+			d.Profiles = append(d.Profiles, launcher.NewProfile(fmt.Sprintf("p%d", i), "P"))
+		}
+		data, err := json.Marshal(d)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		var v View
+		if profiles(path, &v); v.Protected != protected {
+			t.Error(count, v.Protected)
+		}
 	}
 }

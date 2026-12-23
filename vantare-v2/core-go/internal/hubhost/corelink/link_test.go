@@ -263,3 +263,27 @@ func TestOnlyACurrentPermittedPolicyExposesCapabilities(t *testing.T) {
 		t.Error("stale")
 	}
 }
+
+// Lo que esperaba era de la cuenta y los permisos de antes.
+func TestAnAccountOrRightsChangeDropsWaitingOrders(t *testing.T) {
+	for name, change := range map[string]func(*Link){
+		"cuenta":  func(l *Link) { l.observeAccount("b") },
+		"permiso": func(l *Link) { l.observeAuthority(module.AccessView{Blocked: true}) },
+	} {
+		l := &Link{}
+		l.observeAccount("a")
+		l.observeAuthority(module.AccessView{Verified: true})
+		if err := l.queue.submit(1, pilot, fromUser, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		l.observeAccount("a")
+		l.observeAuthority(module.AccessView{Verified: true})
+		if _, dropped := l.queue.failure(); dropped {
+			t.Fatal(name, "sin cambio")
+		}
+		change(l)
+		if f, ok := l.queue.failure(); !ok || f.id != 1 || f.err != module.ErrDenied {
+			t.Error(name, f, ok)
+		}
+	}
+}

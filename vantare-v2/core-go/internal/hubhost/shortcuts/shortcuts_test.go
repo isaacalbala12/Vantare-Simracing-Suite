@@ -67,3 +67,11 @@ func TestMissingMalformedAndOrderedDocumentsAreOnlyRead(t *testing.T) {
 		t.Fatalf("%+v", view)
 	}
 }
+
+func TestAFutureStatusIsNotFresh(t *testing.T) {
+	now := time.Now()
+	status := &ipc.LauncherStatus{Version: ipc.LauncherVersion, UpdatedMs: uint64(now.UnixMilli()) + 1000}
+	if Fresh(status, now) {
+		t.Fatal("una fecha futura se dio por reciente")
+	}
+}

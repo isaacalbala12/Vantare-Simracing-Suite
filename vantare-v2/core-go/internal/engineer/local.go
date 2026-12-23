@@ -140,7 +140,11 @@ func (l *Local) Background() (stop func()) {
 		}
 	})
 	l.save = func(data []byte) error { writer.Put(data); return nil }
-	return writer.Close
+	return func() {
+		if !writer.Close(time.Now().Add(launcher.WriterClose)) {
+			fmt.Fprintln(os.Stderr, "estado local Engineer: sin escribir al cerrar")
+		}
+	}
 }
 
 // Poll aplica y confirma ajustes en el mismo hilo que selecciona la radio.

@@ -287,6 +287,10 @@ func (d *driver) requestWorkers() {
 	}
 	for _, w := range d.workers {
 		if w != nil {
+			// Who takes the deadline gets it before the order to stop.
+			if bounded, ok := w.(interface{ closeBy(time.Time) }); ok {
+				bounded.closeBy(d.machine.deadline)
+			}
 			w.RequestShutdown()
 		}
 	}

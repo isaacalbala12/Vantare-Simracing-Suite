@@ -17,7 +17,9 @@ func TestWriterNeverBlocksAndKeepsTheLatest(t *testing.T) {
 		t.Fatal("publicar esperó al disco")
 	}
 	close(release)
-	w.Close()
+	if !w.Close(time.Now().Add(10 * time.Second)) {
+		t.Fatal("lo último salió a tiempo")
+	}
 	var got []byte
 	for len(written) > 0 {
 		got = append(got, <-written)
@@ -29,8 +31,10 @@ func TestWriterNeverBlocksAndKeepsTheLatest(t *testing.T) {
 	hung := NewWriter(func([]byte) { select {} })
 	hung.Put(nil)
 	start = time.Now()
-	hung.Close()
-	if since := time.Since(start); since < WriterClose || since > WriterClose+2*time.Second {
+	if hung.Close(start.Add(time.Second)) {
+		t.Fatal("un disco parado se dio por escrito")
+	}
+	if since := time.Since(start); since < time.Second || since > 3*time.Second {
 		t.Fatal("cierre", since)
 	}
 }

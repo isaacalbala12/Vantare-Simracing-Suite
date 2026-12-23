@@ -1,6 +1,8 @@
 package supervisor
 
 import (
+	"context"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -108,29 +110,89 @@ func TestShutdownCancelsTheChainAndPublishesTheFinalStatus(t *testing.T) {
 	}
 }
 
+// As in the product: the file is read once the process is gone.
 func TestStartedResidentStopsAndLeavesItsFinalStatus(t *testing.T) {
-	f := newFixture(t, testDocument(launcher.FailureContinue, "obs"))
-	f.r.shutdown()
-	worker, err := StartResident(f.r.path, nil, false, "vantare-test-unused", f.r.path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	waitFor(t, "estado", func() bool {
-		_, err := os.Stat(ipc.LauncherStatusPath(f.r.path))
-		return err == nil && f.published().UpdatedMs != 0
-	})
-	worker.RequestShutdown()
-	waitFor(t, "salida", func() bool {
-		done, err := worker.PollShutdown()
-		if err != nil {
-			t.Fatal(err)
+	s := newScenario(t)
+	settings := filepath.Join(s.dir, "launcher.json")
+	p := s.launch(spec{launcher: []string{"--launcher-file", settings}, grace: "10000"})
+	read := func() (status ipc.LauncherStatus) {
+		raw, err := os.ReadFile(ipc.LauncherStatusPath(settings))
+		if err != nil || json.Unmarshal(raw, &status) != nil {
+			return ipc.LauncherStatus{}
 		}
-		return done
-	})
-	// The final write is bounded at shutdown: on a loaded disk it lands later.
-	waitFor(t, "estado final", func() bool { return f.published().UpdatedMs == 0 })
-	if status := f.published(); status.Extension == nil || len(status.Extension.Instance) != 64 {
+		return status
+	}
+	waitFor(t, "estado", func() bool { return read().UpdatedMs != 0 })
+	s.stop()
+	if code := s.exitCode(p); code != 0 {
+		t.Fatal(code, s.lines(s.log))
+	}
+	if status := read(); status.UpdatedMs != 0 || status.Extension == nil || len(status.Extension.Instance) != 64 {
 		t.Fatalf("%+v", status)
+	}
+	if temps, err := filepath.Glob(filepath.Join(s.dir, "*.tmp")); err != nil || len(temps) != 0 {
+		t.Fatal(temps, err)
+	}
+}
+
+// A slow disk gets what is left of the total deadline, not a fixed wait, and the
+// final status goes right after the write under way. A status that cannot make
+// it is a failed close, never a silent one.
+func TestTheFinalStatusGetsTheRestOfTheDeadline(t *testing.T) {
+	slow := launcher.WriterClose + 200*time.Millisecond
+	for name, tc := range map[string]struct {
+		disk, grace time.Duration
+		code        int
+	}{"lento": {slow, 10 * time.Second, 0}, "no llega": {time.Minute, time.Second, 1}} {
+		t.Run(name, func(t *testing.T) {
+			r := newFixture(t, testDocument(launcher.FailureContinue, "obs")).r
+			ctx, cancel := context.WithCancel(context.Background())
+			worker := &residentWorker{cancel: cancel, done: make(chan struct{})}
+			r.worker = worker
+			release := make(chan struct{})
+			t.Cleanup(func() { close(release) })
+			written := make(chan []byte, 8)
+			go worker.serve(func() {
+				defer r.background(func(raw []byte) {
+					select {
+					case <-release:
+					case <-time.After(tc.disk):
+						written <- raw
+					}
+				})()
+				r.publish()
+				r.publish()
+				r.publish()
+				<-ctx.Done()
+				r.shutdown()
+			})
+			stop, err := createEvent("", true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer windows.CloseHandle(stop)
+			if err := windows.SetEvent(stop); err != nil {
+				t.Fatal(err)
+			}
+			start := time.Now()
+			code, err := supervise(nil, []Worker{worker}, stop, 0, 0, tc.grace, nil, nil)
+			if since := time.Since(start); code != tc.code || (err != nil) != (tc.code != 0) || since > tc.grace+2*time.Second {
+				t.Fatal(code, err, since)
+			}
+			if tc.code != 0 {
+				return
+			}
+			count := len(written)
+			var last ipc.LauncherStatus
+			for len(written) > 0 {
+				if err := json.Unmarshal(<-written, &last); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if count == 0 || count > 2 || last.UpdatedMs != 0 {
+				t.Fatal(count, last.UpdatedMs)
+			}
+		})
 	}
 }
 

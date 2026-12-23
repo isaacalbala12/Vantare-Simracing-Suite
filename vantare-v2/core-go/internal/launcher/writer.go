@@ -6,7 +6,7 @@ import (
 	"vantare/core/internal/services/diagnostics"
 )
 
-// WriterClose es lo más que un cierre espera al último archivo de estado.
+// WriterClose es lo que espera un cierre que no conoce su plazo total.
 const WriterClose = 500 * time.Millisecond
 
 // Writer escribe en su propia goroutine solo lo último pedido: un disco lento no
@@ -37,11 +37,14 @@ func (w *Writer) Put(data []byte) {
 	w.pending <- data
 }
 
-// Close espera como mucho WriterClose a que salga lo último.
-func (w *Writer) Close() {
+// Close espera hasta deadline a que salga lo último, que va justo detrás de lo
+// que ya se esté escribiendo; false si no salió a tiempo.
+func (w *Writer) Close(deadline time.Time) bool {
 	close(w.pending)
 	select {
 	case <-w.done:
-	case <-time.After(WriterClose):
+		return true
+	case <-time.After(time.Until(deadline)):
+		return false
 	}
 }

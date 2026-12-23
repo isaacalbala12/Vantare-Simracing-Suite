@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"vantare/core/internal/ipc"
@@ -30,9 +31,11 @@ const (
 // residentWorker is the handle the session keeps: the resident itself lives on
 // its own goroutine and only shares the process registry and the close policy.
 type residentWorker struct {
-	cancel    context.CancelFunc
-	done      chan struct{}
-	panicked  error // valid after done
+	cancel context.CancelFunc
+	done   chan struct{}
+	failed error // valid after done: a panic or a close that lost the status
+	// deadline is when the session gives up on the close; nil until it starts.
+	deadline  atomic.Pointer[time.Time]
 	processes launcher.Processes
 
 	policy        sync.Mutex
@@ -45,8 +48,8 @@ func (w *residentWorker) serve(run func()) {
 	defer close(w.done)
 	defer func() {
 		if value := recover(); value != nil {
-			w.panicked = fmt.Errorf("Launcher residente terminó con panic: %v", value)
-			logf("%v", w.panicked)
+			w.failed = fmt.Errorf("Launcher residente terminó con panic: %v", value)
+			logf("%v", w.failed)
 		}
 	}()
 	defer diagnostics.CapturePanic() // records, then the recover above reports
@@ -55,11 +58,13 @@ func (w *residentWorker) serve(run func()) {
 
 func (w *residentWorker) RequestShutdown() { w.cancel() }
 
+func (w *residentWorker) closeBy(deadline time.Time) { w.deadline.Store(&deadline) }
+
 func (w *residentWorker) PollShutdown() (bool, error) {
 	w.cancel()
 	select {
 	case <-w.done:
-		return true, w.panicked
+		return true, w.failed
 	default:
 		return false, nil
 	}
@@ -506,7 +511,16 @@ func writeStatusFile(path string, raw []byte) {
 func (r *resident) background(write func([]byte)) (stop func()) {
 	writer := launcher.NewWriter(write)
 	r.save = writer.Put
-	return writer.Close
+	return func() {
+		deadline := time.Now().Add(launcher.WriterClose)
+		if total := r.worker.deadline.Load(); total != nil {
+			deadline = *total
+		}
+		if !writer.Close(deadline) {
+			r.worker.failed = errors.New("estado final del Launcher sin escribir al agotarse el plazo")
+			logf("%v", r.worker.failed)
+		}
+	}
 }
 
 // The Run entry is not revoked on shutdown: it must survive until next logon.

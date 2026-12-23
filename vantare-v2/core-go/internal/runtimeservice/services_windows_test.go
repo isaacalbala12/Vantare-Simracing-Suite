@@ -467,3 +467,31 @@ func TestShutdownBeforeListenStillClosesThePipe(t *testing.T) {
 		t.Fatal("la tubería sigue abierta")
 	}
 }
+
+// Un auxiliar cerrado no vuelve a recibir Cancel, tampoco si el cierre llega
+// mientras arranca su sustituto.
+func TestShutdownNeverCancelsAClosedHelper(t *testing.T) {
+	cases := []struct {
+		name  string
+		spoil func(*fakeHelper)
+	}{
+		{"salió solo", func(f *fakeHelper) { f.dead = true }},
+		{"sondeo roto", func(f *fakeHelper) { f.probeErr = &HelperError{Reconnect: true, Message: "caído"} }},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t)
+			h.handle(command(ipc.ServicesCommandRoadmapRefresh))
+			old := h.helper
+			tc.spoil(old)
+			h.options.StartHelper = func(string, string, ipc.CoreLink) (Helper, error) {
+				h.RequestShutdown()
+				return &fakeHelper{}, nil
+			}
+			h.handle(command(ipc.ServicesCommandRoadmapRefresh))
+			if old.closed != 1 || old.cancelled != 0 {
+				t.Fatalf("closed=%d cancelled=%d", old.closed, old.cancelled)
+			}
+		})
+	}
+}

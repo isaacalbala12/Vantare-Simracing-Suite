@@ -266,7 +266,6 @@ func (h *ServicesHost) listen(listener *pipe.Listener, first *pipe.Pipe) {
 		h.state.connected = false
 		h.finish()
 		h.mu.Unlock()
-		h.setInflight(nil)
 	}
 }
 
@@ -368,7 +367,6 @@ func (h *ServicesHost) handle(cmd ipc.ServicesCommand) ipc.ServicesReply {
 	}
 	if policy.Live {
 		h.finish()
-		h.setInflight(nil)
 	}
 	return reply
 }
@@ -470,15 +468,13 @@ func (h *ServicesHost) serveCommand(cmd ipc.ServicesCommand) ipc.ServicesReply {
 		return failure("servicios cerrados durante el juego")
 	}
 	if s.client != nil && !s.client.Running() {
-		s.client.Close()
-		s.client = nil
+		h.drop()
 	}
 	if s.client != nil {
 		background(s.client, policy.Live)
 		// Sondeo local y sin efectos antes de una acción que puede mutar.
 		if _, err := s.client.Request(command(ipc.ServicesCommandStatus)); err != nil {
-			s.drop()
-			h.setInflight(nil)
+			h.drop()
 			var failed *HelperError
 			if !errors.As(err, &failed) {
 				return failure(err.Error())
@@ -520,8 +516,7 @@ func (h *ServicesHost) dispatch(cmd ipc.ServicesCommand) ipc.ServicesReply {
 			log.Print(failed.Diagnostic)
 		}
 	}
-	h.state.drop()
-	h.setInflight(nil)
+	h.drop()
 	return failure("servicios desconectados; operación sin reintento automático")
 }
 
@@ -561,10 +556,13 @@ func (s *supervisorState) rememberNotice(reply ipc.ServicesReply) {
 	}
 }
 
-func (s *supervisorState) drop() {
-	if s.client != nil {
-		s.client.Close()
-		s.client = nil
+// drop retira el auxiliar de inflight antes de cerrarlo: Cancel nunca alcanza a
+// uno cerrado. h.mu tomado.
+func (h *ServicesHost) drop() {
+	if h.state.client != nil {
+		h.setInflight(nil)
+		h.state.client.Close()
+		h.state.client = nil
 	}
 }
 
@@ -572,7 +570,7 @@ func (s *supervisorState) drop() {
 func (h *ServicesHost) finish() {
 	if h.state.client != nil {
 		_, _ = h.state.client.Request(command(ipc.ServicesCommandShutdown))
-		h.state.drop()
+		h.drop()
 	}
 }
 
@@ -601,7 +599,6 @@ func (h *ServicesHost) finishForGame() bool {
 		return false
 	}
 	h.finish()
-	h.setInflight(nil)
 	return true
 }
 
@@ -674,6 +671,5 @@ func (h *ServicesHost) tick() {
 	h.runRenewal(policy, wall, now, h.serveCommand)
 	if !s.connected || policy.Live {
 		h.finish()
-		h.setInflight(nil)
 	}
 }

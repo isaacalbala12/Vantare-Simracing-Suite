@@ -240,3 +240,63 @@ func TestImageIsComparedByItsRealPath(t *testing.T) {
 		t.Error("un par sin imagen no es de fiar")
 	}
 }
+
+// Windows reutiliza el valor de un handle cerrado en cuanto puede: ni Set ni
+// Close de la señal vieja pueden tocar la nueva.
+func TestClosedEventNeverTouchesAReusedHandle(t *testing.T) {
+	for range 200 {
+		old, err := NewEvent()
+		if err != nil {
+			t.Fatal(err)
+		}
+		value := old.handle
+		if err := old.Close(); err != nil {
+			t.Fatal(err)
+		}
+		fresh, err := NewEvent()
+		if err != nil {
+			t.Fatal(err)
+		}
+		reused := fresh.handle == value
+		old.Set()
+		signaled := fresh.IsSet()
+		if err := errors.Join(old.Close(), fresh.Close()); err != nil {
+			t.Fatal(err)
+		}
+		if signaled {
+			t.Fatal("una señal cerrada activó la nueva")
+		}
+		if reused {
+			return
+		}
+	}
+	t.Skip("Windows no reutilizó ningún handle")
+}
+
+func TestCloseWaitsForTheLastWaiterBeforeReleasingTheHandle(t *testing.T) {
+	stop, err := NewEvent()
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, ok := stop.use()
+	if !ok {
+		t.Fatal("señal nueva cerrada")
+	}
+	if err := stop.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if rc, err := windows.WaitForSingleObject(h, 0); err != nil || rc != uint32(windows.WAIT_TIMEOUT) {
+		t.Fatalf("el handle en uso se cerró: %v %v", rc, err)
+	}
+	stop.Set() // quien espera todavía puede despertar
+	if rc, _ := windows.WaitForSingleObject(h, 0); rc != windows.WAIT_OBJECT_0 {
+		t.Fatal("la señal no llegó al que esperaba")
+	}
+	stop.release()
+	if stop.handle != 0 {
+		t.Fatal("el handle no se cerró al soltarlo")
+	}
+	if _, ok := stop.use(); ok || !stop.IsSet() {
+		t.Fatal("una señal cerrada cuenta como parada")
+	}
+}

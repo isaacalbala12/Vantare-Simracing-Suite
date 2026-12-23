@@ -100,11 +100,14 @@ func peer(pid uint32) (Peer, error) {
 	return Peer{pid, windows.UTF16ToString(buf[:size])}, nil
 }
 
-// Event es una señal de parada de reinicio manual. Se cierra cuando ya no queda
-// nadie esperándola.
+// Event es una señal de parada de reinicio manual. El handle tiene un solo
+// dueño: Close lo cierra cuando lo suelta el último que esperaba, y desde
+// entonces nada vuelve a tocarlo (Windows reutiliza el valor enseguida).
 type Event struct {
+	mu     sync.Mutex // protege handle, users y closed
 	handle windows.Handle
-	once   sync.Once
+	users  int
+	closed bool
 }
 
 func NewEvent() (*Event, error) {
@@ -114,17 +117,65 @@ func NewEvent() (*Event, error) {
 	}
 	return &Event{handle: h}, nil
 }
-func (e *Event) Set()        { _ = windows.SetEvent(e.handle) }
-func (e *Event) IsSet() bool { return e.Wait(0) }
-func (e *Event) Wait(timeout time.Duration) bool {
-	rc, err := windows.WaitForSingleObject(e.handle, millis(timeout))
-	return err == nil && rc == windows.WAIT_OBJECT_0
+
+// use presta el handle para esperarlo; false si ya está cerrado.
+func (e *Event) use() (windows.Handle, bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.closed {
+		return 0, false
+	}
+	e.users++
+	return e.handle, true
 }
-func (e *Event) Close() error {
-	var err error
-	e.once.Do(func() { err = windows.CloseHandle(e.handle) })
+
+func (e *Event) release() {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.users--
+	_ = e.closeIdle()
+}
+
+// closeIdle requiere mu.
+func (e *Event) closeIdle() error {
+	if !e.closed || e.users > 0 || e.handle == 0 {
+		return nil
+	}
+	err := windows.CloseHandle(e.handle)
+	e.handle = 0
 	return err
 }
+
+// Set despierta a los que esperan; sin handle no hace nada.
+func (e *Event) Set() {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.handle != 0 {
+		_ = windows.SetEvent(e.handle)
+	}
+}
+
+func (e *Event) IsSet() bool { return e.Wait(0) }
+
+// Wait devuelve true si la parada está pedida; cerrada cuenta como pedida.
+func (e *Event) Wait(timeout time.Duration) bool {
+	h, ok := e.use()
+	if !ok {
+		return true
+	}
+	defer e.release()
+	rc, err := windows.WaitForSingleObject(h, millis(timeout))
+	return err == nil && rc == windows.WAIT_OBJECT_0
+}
+
+// Close se puede repetir. No espera a nadie.
+func (e *Event) Close() error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.closed = true
+	return e.closeIdle()
+}
+
 func millis(d time.Duration) uint32 {
 	return uint32(min(max(d.Milliseconds(), 0), int64(windows.INFINITE-1)))
 }
@@ -175,6 +226,11 @@ func (p *Pipe) overlapped(wait uint32, data []byte, start func(*windows.Overlapp
 	if p.handle == 0 {
 		return 0, os.ErrClosed
 	}
+	stop, open := p.stop.use()
+	if !open {
+		return 0, windows.ERROR_CONNECTION_ABORTED
+	}
+	defer p.stop.release()
 	if p.stop.IsSet() {
 		return 0, windows.ERROR_CONNECTION_ABORTED
 	}
@@ -195,7 +251,7 @@ func (p *Pipe) overlapped(wait uint32, data []byte, start func(*windows.Overlapp
 			return 0, err
 		}
 	}
-	p.waits = [2]windows.Handle{p.done, p.stop.handle}
+	p.waits = [2]windows.Handle{p.done, stop}
 	rc, waitErr := windows.WaitForMultipleObjects(p.waits[:], false, wait)
 	finished := waitErr == nil && rc == windows.WAIT_OBJECT_0
 	if !finished {

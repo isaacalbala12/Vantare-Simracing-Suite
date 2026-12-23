@@ -70,7 +70,10 @@ func HubPolicy(budget uint32) Policy {
 func PermittedPolicy(budget uint32) Policy {
 	return Policy{Optional: true, Restart: WhilePermitted, StopOnSuccess: true, Budget: budget}
 }
-func ObserverPolicy() Policy { return Policy{Restart: Never, CloseOrder: 2} }
+
+// ObserverPolicy: el envío de diagnóstico. Cortarlo a medias al cerrar no es un
+// fallo: si contara, se perdería el «reiniciar para actualizar».
+func ObserverPolicy() Policy { return Policy{Optional: true, Restart: Never, CloseOrder: 2} }
 
 // OptionalPolicy: el presupuesto es para toda la sesión, sin ponerse a cero.
 func OptionalPolicy(budget uint32) Policy {

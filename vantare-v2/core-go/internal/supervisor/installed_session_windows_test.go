@@ -180,3 +180,29 @@ func TestInstalledSessionWithTheHub(t *testing.T) {
 		})
 	}
 }
+
+// El envío de diagnóstico que no acaba a tiempo se corta sin perder la
+// actualización que se pidió aplicar al reiniciar.
+func TestAHalfSentDiagnosticDoesNotLoseTheUpdate(t *testing.T) {
+	// El lanzador busca los servicios junto a su propio ejecutable.
+	services := filepath.Join(filepath.Dir(self("").Path), servicesExe)
+	copySelf(t, services)
+	t.Cleanup(func() {
+		if err := os.Remove(services); err != nil {
+			t.Log(err)
+		}
+	})
+	i := newInstalled(t)
+	p := i.start(bootToken, diagnosticsEnv+"=1")
+	i.hub(1)
+	i.nth("core", 1)
+	i.nth("overlays", 1)
+	waitFor(t, "diagnóstico", func() bool { return i.said(i.status, "envío a medias") })
+	if err := os.WriteFile(filepath.Join(i.root, "staging", "pending.json"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	i.hubExits("10")
+	if code := i.exitCode(p); code != 0 || !i.said(i.status, "applied") {
+		t.Fatal(code, i.lines(i.log))
+	}
+}

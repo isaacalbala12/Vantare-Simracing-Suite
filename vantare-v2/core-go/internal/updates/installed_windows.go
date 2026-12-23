@@ -25,6 +25,9 @@ type Installer struct {
 	Signal func(kind, instance string) error
 	// OfferRepair pregunta al usuario si quiere reparar.
 	OfferRepair func() error
+	// NotifyBusy avisa de que otro programa tiene archivos cogidos; sin él solo
+	// se anota.
+	NotifyBusy func() error
 
 	// Plazos del arranque por confirmar; cero usa los del producto.
 	confirmWait, stopWait time.Duration
@@ -36,6 +39,41 @@ func (i *Installer) repair() {
 	if err := i.OfferRepair(); err != nil {
 		logf("no se pudo ofrecer la reparación: %v", err)
 	}
+}
+
+// Reintentos de algo ocupado, además de los del propio motor.
+const (
+	busyTries = 3
+	busyPause = 500 * time.Millisecond
+)
+
+func patiently(op func() error) error {
+	err := op()
+	for try := 0; try < busyTries && busy(err); try++ {
+		time.Sleep(busyPause)
+		err = op()
+	}
+	return err
+}
+
+// fail termina un arranque que no puede seguir. Si algo está ocupado avisa y no
+// toca nada; si no, ofrece reparar.
+func (i *Installer) fail(err error) (int, error) {
+	if !busy(err) {
+		i.repair()
+	} else if i.NotifyBusy != nil {
+		if notice := i.NotifyBusy(); notice != nil {
+			logf("no se pudo avisar de que la instalación está ocupada: %v", notice)
+		}
+	}
+	return 1, err
+}
+
+func (i *Installer) alreadyRunning() (int, error) {
+	if err := i.Signal("launcher-open-hub", i.instance()); err != nil {
+		logf("no se pudo pedir el Hub a la instancia en marcha: %v", err)
+	}
+	return 0, nil
 }
 
 // Run atiende los modos --root y --session.
@@ -156,20 +194,35 @@ func ready(root string, c *child, token string, limit time.Duration) bool {
 }
 
 func (i *Installer) boot(requested string, background bool) (int, error) {
-	root, err := i.Engine.OpenRoot(requested)
+	// Antes de necesitar el motor: un Setup en marcha tiene los ejecutables
+	// cogidos y este cerrojo.
+	var lock *os.File
+	if found, err := pathExists(filepath.Join(requested, ".vantare-native")); err == nil && found {
+		lock, err = ExclusiveFile(filepath.Join(requested, ".bootstrap.lock"))
+		if busy(err) {
+			return i.alreadyRunning()
+		}
+	}
+	defer func() {
+		if lock != nil {
+			lock.Close()
+		}
+	}()
+	var root string
+	err := patiently(func() (err error) {
+		root, err = i.Engine.OpenRoot(requested)
+		return err
+	})
 	if err != nil {
 		// Sin motor o sin instalación reconocible no hay nada más que hacer.
-		i.repair()
-		return 1, err
+		return i.fail(err)
 	}
-	guard, err := ExclusiveFile(filepath.Join(root, ".bootstrap.lock"))
-	if err != nil {
-		if err := i.Signal("launcher-open-hub", i.instance()); err != nil {
-			logf("no se pudo pedir el Hub a la instancia en marcha: %v", err)
+	if lock == nil {
+		lock, err = ExclusiveFile(filepath.Join(root, ".bootstrap.lock"))
+		if err != nil {
+			return i.alreadyRunning()
 		}
-		return 0, nil
 	}
-	defer guard.Close()
 	for range 3 {
 		pending := filepath.Join(root, "staging", "pending.json")
 		exists, err := pathExists(pending)
@@ -179,31 +232,38 @@ func (i *Installer) boot(requested string, background bool) (int, error) {
 		if exists {
 			if _, err := i.Apply(root); err != nil {
 				logf("actualización pendiente: %v", err)
-				if _, err := RemoveOptional(pending); err != nil {
-					logf("retirar la actualización pendiente: %v", err)
+				// Ocupada, se aplica en otro arranque.
+				if !busy(err) {
+					if _, err := RemoveOptional(pending); err != nil {
+						logf("retirar la actualización pendiente: %v", err)
+					}
 				}
 			}
 		}
-		discarded, err := i.Engine.DiscardStaleBootMarker(root)
+		var discarded bool
+		err = patiently(func() (err error) {
+			discarded, err = i.Engine.DiscardStaleBootMarker(root)
+			return err
+		})
 		if err != nil {
-			i.repair()
-			return 1, err
+			return i.fail(err)
 		}
 		if discarded {
 			logf("se retiró un arranque pendiente de una generación ya revertida")
 		}
-		_, generation, err := i.active(root)
-		if err == nil {
-			err = i.Engine.RecoverLauncher(root)
-		}
+		var generation string
+		err = patiently(func() (err error) {
+			if _, generation, err = i.active(root); err != nil {
+				return err
+			}
+			return i.Engine.RecoverLauncher(root)
+		})
 		if err != nil {
 			// Una versión por confirmar que ni se puede leer no llegará a
 			// arrancar: se vuelve atrás sin rechazarla, el daño es del disco.
-			// El motor decide: si solo está ocupada, no cambia nada.
 			pending, markerErr := pathExists(filepath.Join(root, "boot-pending.json"))
-			if markerErr != nil || !pending {
-				i.repair()
-				return 1, errors.Join(err, markerErr)
+			if busy(err) || markerErr != nil || !pending {
+				return i.fail(errors.Join(err, markerErr))
 			}
 			logf("versión por confirmar no utilizable: %v", err)
 			if err := i.recover(root, false); err != nil {
@@ -222,8 +282,15 @@ func (i *Installer) boot(requested string, background bool) (int, error) {
 			return 1, err
 		}
 		token := randomID()
-		session, err := start(sessionCommand(root, generation, token, background))
+		var session *child
+		err = patiently(func() (err error) {
+			session, err = start(sessionCommand(root, generation, token, background))
+			return err
+		})
 		if err != nil {
+			if busy(err) {
+				return i.fail(err)
+			}
 			if !unconfirmed {
 				return 1, err
 			}
@@ -284,11 +351,17 @@ func (i *Installer) confirm(root string, session *child, token string) (retry bo
 	}
 	opened := ready(root, session, token, wait)
 	if opened {
-		err := i.Engine.Confirm(root)
+		err := patiently(func() error { return i.Engine.Confirm(root) })
 		if err == nil {
 			return false, nil
 		}
 		logf("confirmar generación: %v", err)
+		// La respuesta se puede perder con el marcador ya retirado: manda el
+		// disco. Y ocupado no dice nada de una versión que ya está abierta.
+		pending, markerErr := pathExists(filepath.Join(root, "boot-pending.json"))
+		if busy(err) || markerErr == nil && !pending {
+			return false, nil
+		}
 	}
 	// Una versión que salió sola sin abrir queda rechazada; lo demás se reintenta.
 	rejected := !opened && session.exited()
@@ -307,9 +380,13 @@ func (i *Installer) confirm(root string, session *child, token string) (retry bo
 }
 
 func (i *Installer) recover(root string, reject bool) error {
-	restored, err := i.Engine.Rollback(root, reject)
+	var restored bool
+	err := patiently(func() (err error) {
+		restored, err = i.Engine.Rollback(root, reject)
+		return err
+	})
 	if err != nil {
-		i.repair()
+		_, err = i.fail(err)
 		return err
 	}
 	if !restored {

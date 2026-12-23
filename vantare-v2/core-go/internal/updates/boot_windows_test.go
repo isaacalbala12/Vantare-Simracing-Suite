@@ -501,3 +501,22 @@ func TestSessionChecksItsGenerationAndData(t *testing.T) {
 		}
 	}
 }
+
+// Ocupado avisa y sale: ni vuelta atrás ni oferta de reparar.
+func TestLauncherOnlyWarnsWhenSomethingIsBusy(t *testing.T) {
+	i := bootable(t, "open resto")
+	i.trial(t)
+	i.engine.errRecover = ErrBusy
+	warned := 0
+	i.NotifyBusy = func() error { warned++; return nil }
+	code, err := i.launch()
+	if code != 1 || !errors.Is(err, ErrBusy) || warned != 1 {
+		t.Fatal(code, err, warned)
+	}
+	if slices.Contains(i.engine.calls, "repair") || slices.Contains(i.engine.calls, "rollback") {
+		t.Fatal(i.engine.calls)
+	}
+	if i.left(t) != "open resto" {
+		t.Fatal("arrancó la sesión:", i.left(t))
+	}
+}

@@ -1,8 +1,20 @@
 package updates
 
-import "errors"
+import (
+	"errors"
 
-// ErrBusy: otra operación de la instalación tiene el cerrojo.
+	"golang.org/x/sys/windows"
+)
+
+// busy: otro tiene un archivo o el cerrojo. No dice nada de la instalación, así
+// que nadie vuelve atrás ni pide reparar por ello.
+func busy(err error) bool {
+	return errors.Is(err, ErrBusy) ||
+		errors.Is(err, windows.ERROR_SHARING_VIOLATION) ||
+		errors.Is(err, windows.ERROR_LOCK_VIOLATION)
+}
+
+// ErrBusy: otra operación de la instalación, o quien tiene abierto un archivo.
 var ErrBusy = errors.New("Hay otra operación de la instalación en curso")
 
 // Installed es la generación activa tal como la valida el instalador

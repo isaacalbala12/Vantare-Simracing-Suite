@@ -159,6 +159,11 @@ func previousStillClosing() error {
 	return err
 }
 
+func notifyBusy() error {
+	_, err := messageBox("Vantare", "Otro programa (un antivirus o el instalador) está usando archivos de Vantare. No se ha cambiado nada: vuelve a abrirlo en un momento.", windows.MB_ICONINFORMATION|windows.MB_OK)
+	return err
+}
+
 func offerRepair() error {
 	choice, err := messageBox("Vantare · Reparar", "Vantare no ha podido abrir esta versión. Tus datos anteriores siguen en disco. ¿Abrir la página de descargas para ejecutar Reparar con el Setup nuevo?", windows.MB_ICONERROR|windows.MB_YESNO)
 	if err != nil {

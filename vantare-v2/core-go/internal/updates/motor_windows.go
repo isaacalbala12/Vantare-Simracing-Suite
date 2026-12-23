@@ -172,7 +172,7 @@ func (m Motor) call(root string, limit time.Duration, result any, order string, 
 	}
 	refs, err := candidates(root)
 	if err != nil {
-		return fmt.Errorf("%w: %w", ErrNoMotor, err)
+		return noMotor(err)
 	}
 	if m.limit != 0 {
 		limit = m.limit
@@ -194,7 +194,16 @@ func (m Motor) call(root string, limit time.Duration, result any, order string, 
 		// No llegó a arrancar: no ha tocado nada y se prueba el otro.
 		failures = append(failures, err)
 	}
-	return fmt.Errorf("%w: %w", ErrNoMotor, errors.Join(failures...))
+	return noMotor(errors.Join(failures...))
+}
+
+// noMotor distingue el motor que falta o está alterado del que solo está
+// ocupado, como mientras un Setup copia.
+func noMotor(cause error) error {
+	if busy(cause) {
+		return fmt.Errorf("%w: %w", ErrBusy, cause)
+	}
+	return fmt.Errorf("%w: %w", ErrNoMotor, cause)
 }
 
 // runMotor ejecuta el motor; started dice si el proceso llegó a arrancar.

@@ -1044,3 +1044,82 @@ func TestEngineKilledWhileSettlingAMarker(t *testing.T) {
 		})
 	}
 }
+
+// Anterior Rust (sin motor) y el antivirus retira el de la nueva: no queda
+// quien vuelva atrás; se ofrece el Setup, que trae el suyo, y nada cambia.
+func TestEngineARustPreviousWithoutTheNewMotorStillHasAWayOut(t *testing.T) {
+	p := newProduct(t, rustBuild)
+	if err := os.Remove(p.path("generations", p.first, "bin", "vantare-motor.exe")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("la anterior Rust no trae motor:", err)
+	}
+	next := newBuild(t, nextVersion, goBuild, nil)
+	// El actualizador de la versión Rust es otro: aquí basta con su resultado.
+	p.pendingOver(next)
+	remove(t, p.path("generations", pendingGeneration, "bin", "vantare-motor.exe"))
+	before, err := os.ReadFile(p.path("state.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	offered := 0
+	code, err := launcher(&offered).Run([]string{"--root", "-Root", p.root})
+	if code != 1 || !errors.Is(err, ErrNoMotor) || offered != 1 {
+		t.Fatal(code, err, offered)
+	}
+	after, err := os.ReadFile(p.path("state.json"))
+	if err != nil || !bytes.Equal(after, before) || !p.exists("boot-pending.json") {
+		t.Fatal("cambió la instalación", err)
+	}
+}
+
+var pendingGeneration = strings.Repeat("b", 32)
+
+// pendingOver deja b por confirmar sobre la primera generación.
+func (p product) pendingOver(b build) {
+	p.t.Helper()
+	generation := p.path("generations", pendingGeneration)
+	for path, raw := range b.files {
+		write(p.t, filepath.Join(generation, filepath.FromSlash(path)), raw)
+	}
+	write(p.t, filepath.Join(generation, "manifest.json"), b.manifest)
+	write(p.t, filepath.Join(generation, "data", "opaque.bin"), opaque)
+	old, err := os.ReadFile(p.path("generations", p.first, "manifest.json"))
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	write(p.t, p.path("state.json"), encode(p.t, map[string]any{
+		"schema": 1, "product": "vantare-native", "channel": "beta",
+		"active":   generationRef{pendingGeneration, digest(b.manifest)},
+		"previous": generationRef{p.first, digest(old)},
+	}))
+	write(p.t, p.path("boot-pending.json"), encode(p.t, map[string]any{
+		"schema": 1, "previous": p.first, "version": b.version,
+		"stagedGeneration": pendingGeneration, "manifestSha256": digest(b.manifest),
+	}))
+}
+
+// Ocupado llega a Go como tal, venga del motor o de no poder arrancarlo.
+func TestEngineBusyIsItsOwnResult(t *testing.T) {
+	for name, tc := range map[string]struct {
+		file string
+		call func(root string) error
+	}{
+		"activa":             {"state.json", func(r string) error { _, err := Motor{}.Active(r); return err }},
+		"lanzador":           {"Vantare.exe", func(r string) error { return Motor{}.RecoverLauncher(r) }},
+		"confirmar":          {"boot-pending.json", func(r string) error { return Motor{}.Confirm(r) }},
+		"descartar marcador": {"boot-pending.json", func(r string) error { _, err := Motor{}.DiscardStaleBootMarker(r); return err }},
+		"volver atrás":       {"boot-pending.json", func(r string) error { _, err := Motor{}.Rollback(r, true); return err }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p, _, _ := pendingPair(t)
+			held := holdFile(t, p.path(tc.file))
+			err := tc.call(p.root)
+			if closeErr := held.Close(); closeErr != nil {
+				t.Fatal(closeErr)
+			}
+			if !busy(err) {
+				t.Fatal("no dice que está ocupado:", err)
+			}
+			p.active(nextVersion)
+		})
+	}
+}

@@ -22,7 +22,7 @@ try{
     }
     Put-Fixture (Join-Path $packaging 'public-inventory.json') '{"executables":["vantare.exe","vantare-overlays-rune.exe"],"external_bins":["vantare-overlays-rune.exe"],"resources":[]}'
     Put-Fixture (Join-Path $packaging 'README.md') 'fixture'
-    Put-Fixture (Join-Path $native 'ui/assets/fonts/OFL-Inter.txt') 'fixture'
+    foreach($license in @('OFL-Inter.txt','Rajdhani-OFL.txt','SpaceMono-OFL.txt')){Put-Fixture (Join-Path $native "ui/assets/fonts/$license") 'fixture'}
     Put-Fixture (Join-Path $root 'repo/hub-web/release/package/vantare-hub-ui-win32-x64/fixture.txt') 'fixture'
     Put-Fixture (Join-Path $packaging 'build-config.ps1') 'function Assert-NativeDistributionConfigFile {};function Import-NativeBuildConfig {};function Restore-NativeBuildConfig {}'
     Put-Fixture (Join-Path $packaging 'no-qa.ps1') 'function Assert-NativeDistributionFeatures {};function Assert-NativeDistributionBinary {}'

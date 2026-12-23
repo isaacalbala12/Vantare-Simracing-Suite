@@ -92,12 +92,12 @@ try{
             $goBins=@('vantare.exe','vantare-core.exe','vantare-services.exe','vantare-engineer.exe','vantare-hub-host.exe')
             $rustArgs=@('build','--target','x86_64-pc-windows-msvc','--locked','--offline')
             if($BuildProfile -ceq 'Release'){$rustArgs+='--release'}
-            & pwsh -NoProfile -File scripts/compilar.ps1 cargo @rustArgs -p vantare-ui -p vantare-storage -p vantare-runtime --bin vantare-overlays --bin vantare-import-profile --bin vantare-storage --bin vantare-grabar-lmu --bin vantare-grabar-acc
+            & pwsh -NoProfile -File scripts/compilar.ps1 cargo @rustArgs -p vantare-ui -p vantare-storage -p vantare-runtime -p vantare-compositor --features vantare-compositor/paquete --bin vantare-relativo --bin vantare-overlays --bin vantare-import-profile --bin vantare-storage --bin vantare-grabar-lmu --bin vantare-grabar-acc
             if($LASTEXITCODE){throw 'Falló la compilación de los auxiliares Rust'}
             & pwsh -NoProfile -File scripts/compilar.ps1 cargo @rustArgs -p vantare-installer --no-default-features --features write-engine --bin vantare-motor
             if($LASTEXITCODE){throw 'Falló la compilación de vantare-motor'}
         }else{
-            $args=@('build','--workspace','--exclude','vantare-admin','--exclude','vantare-installer','--exclude','vantare-hub','--exclude','vantare-hub-host','--bins','--target','x86_64-pc-windows-msvc','--locked','--offline','--timings')
+            $args=@('build','--workspace','--exclude','vantare-admin','--exclude','vantare-installer','--exclude','vantare-hub','--exclude','vantare-hub-host','--bins','--features','vantare-compositor/paquete','--target','x86_64-pc-windows-msvc','--locked','--offline','--timings')
             if($BuildProfile -ceq 'Release'){$args+='--release'}
             & pwsh -NoProfile -File scripts/compilar.ps1 cargo @args
             if($LASTEXITCODE){throw 'Falló la compilación offline'}
@@ -169,7 +169,10 @@ try{
         Copy-Item -LiteralPath $item.FullName -Destination $dest
     }
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'README.md') -Destination (Join-Path $payload 'README.md')
-    Copy-Item -LiteralPath (Join-Path $native 'ui/assets/fonts/OFL-Inter.txt') -Destination (Join-Path $payload 'licenses/OFL-Inter.txt')
+    # Inter va en Overlays y en el Relative nuevo; Rajdhani y Space Mono, en el Relative.
+    foreach($pair in @(@('OFL-Inter.txt','OFL-Inter.txt'),@('Rajdhani-OFL.txt','OFL-Rajdhani.txt'),@('SpaceMono-OFL.txt','OFL-SpaceMono.txt'))){
+        Copy-Item -LiteralPath (Join-Path $native ('ui/assets/fonts/'+$pair[0])) -Destination (Join-Path $payload ('licenses/'+$pair[1]))
+    }
     $dependencies=@(($metadata.packages+$runeMetadata.packages)|Sort-Object name,version,source -Unique|ForEach-Object {@{name=$_.name;version=$_.version;license=$_.license;source=$_.source}})
     Write-BuildJson (Join-Path $payload 'dependencies.json') $dependencies
     Copy-Item -LiteralPath $ui -Destination (Join-Path $payload 'hub-ui') -Recurse

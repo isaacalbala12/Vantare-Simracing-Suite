@@ -39,7 +39,7 @@ if(-not $rejected){throw 'El Hub GPUI sustituyó al anfitrión Electron'}
 $rejected=$false;try{Assert-PublicBins ($bins+@($qaProbe,'surprise')) $inventory}catch{$rejected=$true}
 if(-not $rejected){throw 'Binario desconocido aceptado'}
 $payload=Join-Path $root 'payload'
-foreach($name in @('README.md','licenses/OFL-Inter.txt','dependencies.json','licenses/hub-web-notices.txt')+@($inventory.executables|ForEach-Object {"bin/$_";"bin/$_.sha256"})+@($inventory.resources|ForEach-Object {"bin/fixtures/$_"})){
+foreach($name in @('README.md','licenses/OFL-Inter.txt','licenses/OFL-Rajdhani.txt','licenses/OFL-SpaceMono.txt','dependencies.json','licenses/hub-web-notices.txt')+@($inventory.executables|ForEach-Object {"bin/$_";"bin/$_.sha256"})+@($inventory.resources|ForEach-Object {"bin/fixtures/$_"})){
     $file=Join-Path $payload $name
     [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($file))|Out-Null
     [IO.File]::WriteAllText($file,'x')

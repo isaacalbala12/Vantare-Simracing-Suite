@@ -1,7 +1,6 @@
 package install
 
 import (
-	"context"
 	"crypto/sha256"
 	"errors"
 	"fmt"
@@ -9,8 +8,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
-	"sync/atomic"
 	"testing"
 )
 
@@ -81,7 +78,7 @@ func rejected(t *testing.T, err error, reason, path string) {
 
 func TestEveryRejectionInAnyPosition(t *testing.T) {
 	m, directory := inventory(t)
-	if err := m.verify(context.Background(), directory); err != nil {
+	if err := m.verify(directory); err != nil {
 		t.Fatal(err)
 	}
 	for name, damage := range damages {
@@ -90,7 +87,7 @@ func TestEveryRejectionInAnyPosition(t *testing.T) {
 				m, directory := inventory(t)
 				path := m.Files[i].Path
 				damage.apply(t, m, directory, i)
-				rejected(t, m.verify(context.Background(), directory), damage.reason, path)
+				rejected(t, m.verify(directory), damage.reason, path)
 			})
 		}
 	}
@@ -104,43 +101,27 @@ func TestTwoBadFilesAlwaysGiveTheFirstOnesError(t *testing.T) {
 			damages[pair[0]].apply(t, m, directory, at[0])
 			damages[pair[1]].apply(t, m, directory, at[1])
 			for range 20 {
-				rejected(t, m.verify(context.Background(), directory), damages[pair[0]].reason, first)
+				rejected(t, m.verify(directory), damages[pair[0]].reason, first)
 			}
 		}
 	}
 }
 
-// expiring se cancela tras un número dado de consultas, en mitad del trabajo.
-type expiring struct {
-	context.Context
-	left atomic.Int64
-}
-
-func (e *expiring) Err() error {
-	if e.left.Add(-1) < 0 {
-		return context.Canceled
-	}
-	return nil
-}
-
-func TestCancellationStopsAndLeavesNoGoroutine(t *testing.T) {
+// Un pánico comprobando un archivo es un rechazo: ni tira el Hub ni da la
+// generación por buena.
+func TestAPanicWhileVerifyingIsARejection(t *testing.T) {
 	m, directory := inventory(t)
-	before := runtime.NumGoroutine()
-	for _, checks := range []int64{0, 1, 10, 60, 120} {
-		ctx := &expiring{Context: context.Background()}
-		ctx.left.Store(checks)
-		if err := m.verify(ctx, directory); !errors.Is(err, context.Canceled) {
-			t.Fatal(checks, err)
-		}
-		// Quien termina aún puede estar saliendo tras avisar.
-		for range 1000 {
-			if runtime.NumGoroutine() <= before {
-				break
+	verify := verifyMember
+	t.Cleanup(func() { verifyMember = verify })
+	for _, at := range []int{0, 17, len(m.Files) - 1} {
+		verifyMember = func(f member, directory string) error {
+			if f.Path == m.Files[at].Path {
+				panic("disco")
 			}
-			runtime.Gosched()
+			return verify(f, directory)
 		}
-		if now := runtime.NumGoroutine(); now > before {
-			t.Fatal("goroutines", before, now)
+		if err := m.verify(directory); !errors.Is(err, errDenied) {
+			t.Fatal(at, err)
 		}
 	}
 }

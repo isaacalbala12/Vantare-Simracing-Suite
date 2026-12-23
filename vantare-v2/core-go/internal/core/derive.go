@@ -26,7 +26,11 @@ func (d *deriver) run(state *domain.State, track *progress) {
 	relative(state, track)
 	d.classPositions(state.Cars, state.Session.MissingPosition)
 	d.gaps(state.Cars)
-	d.classGaps(state, track)
+	if kind, ok := state.Session.Kind.Current(); ok && kind.Tag == domain.SessionKindRace {
+		d.raceGaps(state, track)
+	} else {
+		d.classGaps(state.Cars)
+	}
 	lapsRemaining(&state.Session, state.Cars)
 }
 
@@ -213,23 +217,10 @@ func (d *deriver) gaps(cars []domain.Car) {
 	}
 }
 
-// classGaps es, fuera de carrera, la misma resta de los gaps generales con la
-// clase como vecindad; el líder de la clase queda a 0 s. En carrera es el tiempo
-// desde que ese coche pasó por donde va cada uno (raceGap).
-func (d *deriver) classGaps(state *domain.State, track *progress) {
-	cars := state.Cars
-	d.order = d.order[:0]
-	for i := range cars {
-		if cars[i].Class == nil {
-			continue
-		}
-		if rank, ok := cars[i].ClassPosition.Current(); ok {
-			d.order = append(d.order, ranked{uint32(cars[i].Class.ID), rank, i})
-		}
-	}
-	kind, ok := state.Session.Kind.Current()
-	race := ok && kind.Tag == domain.SessionKindRace
-	var leader, ahead *domain.Car // en carrera
+// classGaps es la misma resta con la clase como vecindad, sobre los gaps
+// generales. El líder de la clase queda a 0 s.
+func (d *deriver) classGaps(cars []domain.Car) {
+	d.byClass(cars)
 	var previous struct {
 		class, rank     uint32
 		overall, leader seconds
@@ -237,28 +228,16 @@ func (d *deriver) classGaps(state *domain.State, track *progress) {
 	}
 	var baselineClass uint32
 	var baseline seconds // gap general del líder de la clase en curso
-	for _, entry := range d.sort() {
+	for _, entry := range d.order {
 		car := &cars[entry.index]
 		overall := secondsOf(car.GapLeader)
 		if entry.rank == 1 {
-			leader, ahead = car, car
 			if !current(car.GapClassLeader) {
 				car.GapClassLeader = estimatedGap(0)
 			}
 			baselineClass, baseline = entry.class, overall
 			previous.class, previous.rank = entry.class, entry.rank
 			previous.overall, previous.leader, previous.ok = overall, seconds{0, true}, true
-			continue
-		}
-		if race {
-			switch {
-			case leader == nil || previous.class != entry.class || previous.rank+1 != entry.rank:
-				leader, ahead = nil, nil // falta un coche de la clase
-			default:
-				raceGap(state, track, car, leader, ahead)
-				ahead = car
-			}
-			previous.class, previous.rank = entry.class, entry.rank
 			continue
 		}
 		leader := secondsOf(car.GapClassLeader)
@@ -294,52 +273,53 @@ func (d *deriver) classGaps(state *domain.State, track *progress) {
 	}
 }
 
+// byClass ordena los coches por clase y puesto en la clase.
+func (d *deriver) byClass(cars []domain.Car) {
+	d.order = d.order[:0]
+	for i := range cars {
+		if cars[i].Class == nil {
+			continue
+		}
+		if rank, ok := cars[i].ClassPosition.Current(); ok {
+			d.order = append(d.order, ranked{uint32(cars[i].Class.ID), rank, i})
+		}
+	}
+	d.sort()
+}
+
 // raceGaps es, en carrera, el tiempo desde que el líder de la clase, y el de
 // delante, pasaron por donde va cada coche; con una vuelta o más, vueltas. Manda
-// lo que dé LMU. Sin historia de ese paso: la resta de siempre si el líder de la
-// clase es el general y, si no, la diferencia de posición como estimada. Deja a
-// classGaps solo el cero del líder de clase.
+// lo que dé LMU: el gap al líder si es el general y el intervalo si el de delante
+// en la clase lo es también en la general.
 func (d *deriver) raceGaps(state *domain.State, track *progress) {
+	d.byClass(state.Cars)
 	var leader, ahead *domain.Car
-	var previous ranked
-	for _, entry := range d.sort() {
+	var last ranked
+	for _, entry := range d.order {
 		car := &state.Cars[entry.index]
 		switch {
 		case entry.rank == 1:
-			leader, ahead = car, car
-		case leader == nil || previous.class != entry.class || previous.rank+1 != entry.rank:
-			leader, ahead = nil, nil // falta un coche de la clase
+			if !current(car.GapClassLeader) {
+				car.GapClassLeader = estimatedGap(0)
+			}
+			leader = car
+		case leader == nil || last.class != entry.class || last.rank+1 != entry.rank:
+			leader = nil // falta un coche de la clase
 		default:
 			overall := leader.Position == domain.Reliable(uint32(1))
-			classGap(&car.GapClassLeader, state, track, car, leader, leader, car.GapLeader, overall)
-			native := domain.Quality[domain.Gap]{}
-			if a, ok := car.Position.Current(); ok {
-				if b, ok := ahead.Position.Current(); ok && b+1 == a {
-					native = car.GapAhead
-				}
+			var toLeader, toAhead domain.Quality[domain.Gap]
+			if overall {
+				toLeader = car.GapLeader
 			}
-			classGap(&car.GapClassAhead, state, track, car, ahead, leader, native, overall)
-			ahead = car
+			a, ok1 := car.Position.Current()
+			if b, ok2 := ahead.Position.Current(); ok1 && ok2 && b+1 == a {
+				toAhead = car.GapAhead
+			}
+			classGap(&car.GapClassLeader, state, track, car, leader, leader, toLeader, overall)
+			classGap(&car.GapClassAhead, state, track, car, ahead, leader, toAhead, overall)
 		}
-		previous = entry
+		ahead, last = car, entry
 	}
-}
-
-// raceGap rellena las diferencias de car con el líder de su clase y con el de
-// delante. Manda lo que dé LMU: el gap al líder si es el general y el intervalo
-// si el de delante en la clase lo es también en la general.
-func raceGap(state *domain.State, track *progress, car, leader, ahead *domain.Car) {
-	overall := leader.Position == domain.Reliable(uint32(1))
-	var toLeader, toAhead domain.Quality[domain.Gap]
-	if overall {
-		toLeader = car.GapLeader
-	}
-	a, ok1 := car.Position.Current()
-	if b, ok2 := ahead.Position.Current(); ok1 && ok2 && b+1 == a {
-		toAhead = car.GapAhead
-	}
-	classGap(&car.GapClassLeader, state, track, car, leader, leader, toLeader, overall)
-	classGap(&car.GapClassAhead, state, track, car, ahead, leader, toAhead, overall)
 }
 
 // classGap rellena la diferencia de car con other: la de LMU, el tiempo desde

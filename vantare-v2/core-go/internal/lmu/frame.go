@@ -303,7 +303,7 @@ func (v *vehicle) read(b []byte) bool {
 	if finite(s1) && finite(s12) && s1 > 0 && s12 > s1 && last > s12 {
 		v.lastSectors = [3]optional[float64]{when(s1, true), when(s12-s1, true), when(last-s12, true)}
 	}
-	s1, s12 = f64(b, 128), f64(b, 136)
+	s1 = f64(b, 128)
 	bestLapS12 := float64(math.Float32frombits(binary.LittleEndian.Uint32(b[532:])))
 	// El mejor S2 de la fuente es acumulado (S1+S2) y de otra vuelta que el
 	// mejor S1: la resta no la ha hecho nadie. El de su mejor vuelta, sí.

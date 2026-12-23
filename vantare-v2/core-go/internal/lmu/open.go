@@ -320,7 +320,7 @@ func readMember(reader *tar.Reader, reuse ...[]byte) (string, []byte, error) {
 			continue
 		}
 		name := path.Base(h.Name)
-		if h.Typeflag != tar.TypeReg && h.Typeflag != tar.TypeRegA {
+		if h.Typeflag != tar.TypeReg {
 			return "", nil, fmt.Errorf("entrada tar %#x inesperada en %s", h.Typeflag, h.Name)
 		}
 		limit := maxResponseBytes

@@ -181,69 +181,111 @@ func millis(d time.Duration) uint32 {
 }
 
 // Pipe es un extremo con E/S solapada: cada operación espera como mucho el plazo
-// y termina antes si se activa la señal de parada.
+// y termina antes si se activa la señal de parada. Se puede leer y escribir a la
+// vez; de cada sentido, una operación a la vez.
 type Pipe struct {
-	mu       sync.Mutex // una operación a la vez
-	handle   windows.Handle
-	done     windows.Handle
-	stop     *Event
-	timeout  time.Duration
-	deadline time.Time
+	handle windows.Handle // lo cambia Close con los dos sentidos tomados
+	stop   *Event
+	abort  *Event // corta las escrituras, para siempre
+	rd, wr half
 
-	// Lo que el kernel usa durante una operación vive aquí, para no reservar
-	// memoria en cada una.
+	mu           sync.Mutex // protege los plazos
+	timeout      time.Duration
+	writeTimeout time.Duration // cero: timeout
+	deadline     time.Time
+}
+
+// half es un sentido. Lo que el kernel usa durante una operación vive aquí, para
+// no reservar memoria en cada una.
+type half struct {
+	mu          sync.Mutex
+	done        windows.Handle
 	ov          windows.Overlapped
 	pin         runtime.Pinner
-	waits       [2]windows.Handle
+	waits       [3]windows.Handle
 	transferred uint32
 }
 
 func newPipe(h windows.Handle, stop *Event, timeout time.Duration) (*Pipe, error) {
-	done, err := windows.CreateEvent(nil, 1, 0, nil)
-	if err != nil {
-		_ = windows.CloseHandle(h)
+	p := &Pipe{handle: h, stop: stop, timeout: timeout}
+	var readErr, writeErr, abortErr error
+	p.rd.done, readErr = windows.CreateEvent(nil, 1, 0, nil)
+	p.wr.done, writeErr = windows.CreateEvent(nil, 1, 0, nil)
+	p.abort, abortErr = NewEvent()
+	if err := errors.Join(readErr, writeErr, abortErr); err != nil {
+		_ = p.Close()
 		return nil, err
 	}
-	return &Pipe{handle: h, done: done, stop: stop, timeout: timeout}, nil
+	return p, nil
 }
 func (p *Pipe) SetTimeout(timeout time.Duration) { p.mu.Lock(); p.timeout = timeout; p.mu.Unlock() }
 func (p *Pipe) SetDeadline(deadline time.Time)   { p.mu.Lock(); p.deadline = deadline; p.mu.Unlock() }
-func (p *Pipe) Close() error {
+
+// SetWriteTimeout da a las escrituras un plazo distinto del de las lecturas.
+func (p *Pipe) SetWriteTimeout(timeout time.Duration) {
 	p.mu.Lock()
-	defer p.mu.Unlock()
+	p.writeTimeout = timeout
+	p.mu.Unlock()
+}
+
+// AbortWrites corta la escritura en curso y las que vengan. No espera a nadie.
+func (p *Pipe) AbortWrites() { p.abort.Set() }
+
+// Close espera a las operaciones en curso.
+func (p *Pipe) Close() error {
+	p.rd.mu.Lock()
+	defer p.rd.mu.Unlock()
+	p.wr.mu.Lock()
+	defer p.wr.mu.Unlock()
 	if p.handle == 0 {
 		return nil
 	}
-	err := errors.Join(windows.CloseHandle(p.handle), windows.CloseHandle(p.done))
+	errs := []error{windows.CloseHandle(p.handle)}
+	for _, done := range []windows.Handle{p.rd.done, p.wr.done} {
+		if done != 0 {
+			errs = append(errs, windows.CloseHandle(done))
+		}
+	}
+	if p.abort != nil {
+		errs = append(errs, p.abort.Close())
+	}
 	p.handle = 0
-	return err
+	return errors.Join(errs...)
 }
 
-// overlapped lanza una operación y espera su final, el plazo o la parada. Nunca
-// vuelve con la operación en vuelo: el kernel usa el OVERLAPPED y el búfer hasta
-// que termina o se cancela.
-func (p *Pipe) overlapped(wait uint32, data []byte, start func(*windows.Overlapped) error) (int, error) {
+// overlapped lanza una operación y espera su final, el plazo, la parada o abort.
+// Nunca vuelve con la operación en vuelo: el kernel usa el OVERLAPPED y el búfer
+// hasta que termina o se cancela. o.mu está tomado.
+func (p *Pipe) overlapped(o *half, abort *Event, wait uint32, data []byte, start func(*windows.Overlapped) error) (int, error) {
 	if p.handle == 0 {
 		return 0, os.ErrClosed
 	}
-	stop, open := p.stop.use()
-	if !open {
-		return 0, windows.ERROR_CONNECTION_ABORTED
+	count := 1
+	for _, e := range []*Event{p.stop, abort} {
+		if e == nil {
+			continue
+		}
+		h, open := e.use()
+		if !open {
+			return 0, windows.ERROR_CONNECTION_ABORTED
+		}
+		defer e.release()
+		if e.IsSet() {
+			return 0, windows.ERROR_CONNECTION_ABORTED
+		}
+		o.waits[count] = h
+		count++
 	}
-	defer p.stop.release()
-	if p.stop.IsSet() {
-		return 0, windows.ERROR_CONNECTION_ABORTED
-	}
-	if err := windows.ResetEvent(p.done); err != nil {
+	if err := windows.ResetEvent(o.done); err != nil {
 		return 0, err
 	}
-	p.ov = windows.Overlapped{HEvent: p.done}
-	p.pin.Pin(&p.ov)
+	o.ov = windows.Overlapped{HEvent: o.done}
+	o.pin.Pin(&o.ov)
 	if len(data) != 0 {
-		p.pin.Pin(&data[0])
+		o.pin.Pin(&data[0])
 	}
-	defer p.pin.Unpin()
-	if err := start(&p.ov); err != nil {
+	defer o.pin.Unpin()
+	if err := start(&o.ov); err != nil {
 		if errors.Is(err, windows.ERROR_PIPE_CONNECTED) {
 			return 0, nil // el cliente llegó antes que ConnectNamedPipe
 		}
@@ -251,15 +293,15 @@ func (p *Pipe) overlapped(wait uint32, data []byte, start func(*windows.Overlapp
 			return 0, err
 		}
 	}
-	p.waits = [2]windows.Handle{p.done, stop}
-	rc, waitErr := windows.WaitForMultipleObjects(p.waits[:], false, wait)
+	o.waits[0] = o.done
+	rc, waitErr := windows.WaitForMultipleObjects(o.waits[:count], false, wait)
 	finished := waitErr == nil && rc == windows.WAIT_OBJECT_0
 	if !finished {
-		_ = windows.CancelIoEx(p.handle, &p.ov) // falla si ya había terminado
+		_ = windows.CancelIoEx(p.handle, &o.ov) // falla si ya había terminado
 	}
-	err := windows.GetOverlappedResult(p.handle, &p.ov, &p.transferred, true)
+	err := windows.GetOverlappedResult(p.handle, &o.ov, &o.transferred, true)
 	if err == nil {
-		return int(p.transferred), nil // también si terminó justo al cancelar
+		return int(o.transferred), nil // también si terminó justo al cancelar
 	}
 	if !finished && errors.Is(err, windows.ERROR_OPERATION_ABORTED) {
 		if waitErr != nil {
@@ -273,16 +315,16 @@ func (p *Pipe) overlapped(wait uint32, data []byte, start func(*windows.Overlapp
 	return 0, err
 }
 func (p *Pipe) Accept() error {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	_, err := p.overlapped(windows.INFINITE, nil, func(ov *windows.Overlapped) error { return windows.ConnectNamedPipe(p.handle, ov) })
+	p.rd.mu.Lock()
+	defer p.rd.mu.Unlock()
+	_, err := p.overlapped(&p.rd, nil, windows.INFINITE, nil, func(ov *windows.Overlapped) error { return windows.ConnectNamedPipe(p.handle, ov) })
 	return err
 }
 func (p *Pipe) ClientPeer() (Peer, error) { return p.otherPeer(windows.GetNamedPipeClientProcessId) }
 func (p *Pipe) ServerPeer() (Peer, error) { return p.otherPeer(windows.GetNamedPipeServerProcessId) }
 func (p *Pipe) otherPeer(find func(windows.Handle, *uint32) error) (Peer, error) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
+	p.rd.mu.Lock()
+	defer p.rd.mu.Unlock()
 	if p.handle == 0 {
 		return Peer{}, os.ErrClosed
 	}
@@ -292,8 +334,13 @@ func (p *Pipe) otherPeer(find func(windows.Handle, *uint32) error) (Peer, error)
 	}
 	return peer(pid)
 }
-func (p *Pipe) timeoutMS() (uint32, error) {
+func (p *Pipe) timeoutMS(write bool) (uint32, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	timeout := p.timeout
+	if write && p.writeTimeout != 0 {
+		timeout = p.writeTimeout
+	}
 	if !p.deadline.IsZero() {
 		left := time.Until(p.deadline)
 		if left <= 0 {
@@ -307,14 +354,14 @@ func (p *Pipe) Read(data []byte) (int, error) {
 	if len(data) == 0 {
 		return 0, nil
 	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	wait, err := p.timeoutMS()
+	p.rd.mu.Lock()
+	defer p.rd.mu.Unlock()
+	wait, err := p.timeoutMS(false)
 	if err != nil {
 		return 0, err
 	}
 	data = data[:min(len(data), int(^uint32(0)))]
-	n, err := p.overlapped(wait, data, func(ov *windows.Overlapped) error {
+	n, err := p.overlapped(&p.rd, nil, wait, data, func(ov *windows.Overlapped) error {
 		return windows.ReadFile(p.handle, data, nil, ov)
 	})
 	if errors.Is(err, windows.ERROR_BROKEN_PIPE) {
@@ -329,14 +376,14 @@ func (p *Pipe) Write(data []byte) (int, error) {
 	if len(data) == 0 {
 		return 0, nil
 	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	wait, err := p.timeoutMS()
+	p.wr.mu.Lock()
+	defer p.wr.mu.Unlock()
+	wait, err := p.timeoutMS(true)
 	if err != nil {
 		return 0, err
 	}
 	data = data[:min(len(data), int(^uint32(0)))]
-	return p.overlapped(wait, data, func(ov *windows.Overlapped) error {
+	return p.overlapped(&p.wr, p.abort, wait, data, func(ov *windows.Overlapped) error {
 		return windows.WriteFile(p.handle, data, nil, ov)
 	})
 }

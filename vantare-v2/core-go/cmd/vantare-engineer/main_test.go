@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -16,6 +17,8 @@ import (
 	"vantare/core/internal/domain"
 	"vantare/core/internal/engineer"
 	"vantare/core/internal/flows"
+	"vantare/core/internal/ipc"
+	"vantare/core/internal/ipc/pipe"
 )
 
 func TestOptions(t *testing.T) {
@@ -38,6 +41,7 @@ type fakeRights struct {
 
 func (f *fakeRights) Engineer() bool                 { return f.granted.Load() }
 func (f *fakeRights) WaitInitial(time.Duration) bool { return f.answered }
+func (f *fakeRights) Close() error                   { return nil }
 
 func grant(t *testing.T, f *fakeRights) {
 	previous := connectRights
@@ -69,12 +73,86 @@ func TestStreamWithoutRightsEmitsNothing(t *testing.T) {
 	}
 }
 
-// Sin cliente de derechos el binario no concede nada.
-func TestUnwiredRightsFailClosed(t *testing.T) {
-	a, _ := args(t)
-	var out bytes.Buffer
-	if err := run(a, strings.NewReader(""), &out, io.Discard); err == nil || out.Len() != 0 {
+// rightsHost es un núcleo de prueba: responde en la tubería de control de pipe.
+func rightsHost(t *testing.T, photo string, engineerGrant *atomic.Bool) {
+	t.Helper()
+	stop, err := pipe.NewEvent()
+	if err != nil {
 		t.Fatal(err)
+	}
+	listener, err := pipe.NewListener(ipc.PipeName(photo), stop, pipe.IOTimeout)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server, err := listener.Instance()
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for revision := uint64(1); ; revision++ {
+			if err := server.Accept(); err != nil {
+				server.Close()
+				return
+			}
+			next, err := listener.Instance()
+			if err != nil {
+				t.Error(err)
+				server.Close()
+				return
+			}
+			if _, err := ipc.ReadRequest(server); err == nil {
+				policy := ipc.Policy{Version: ipc.ControlVersion, Epoch: 1, Revision: revision, CheckedAtMs: ipc.NowMS(),
+					State: ipc.AccessState{Kind: ipc.AccessStateActive}, Catalog: ipc.CatalogAccessPro,
+					Engineer: engineerGrant.Load()}
+				if ipc.ControlWrite(server, ipc.ControlResponse{Version: ipc.ControlVersion, Sequence: 1, Policy: policy}) == nil {
+					_, _ = io.Copy(io.Discard, server) // el cliente cierra primero
+				}
+			}
+			server.Close()
+			server = next
+		}
+	}()
+	t.Cleanup(func() { stop.Set(); <-done; stop.Close() })
+}
+
+// El arranque real: cliente de derechos contra un núcleo de prueba autenticado
+// por su imagen.
+func TestStreamStartsOnlyWithTheExpectedCoreGrant(t *testing.T) {
+	image, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name, image string
+		grant, host bool
+		starts      bool
+	}{
+		{"concedido", image, true, true, true},
+		{"denegado", image, false, true, false},
+		{"otro ejecutable", image + ".otro", true, true, false},
+		{"sin núcleo", image, true, false, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			a, _ := args(t)
+			name := fmt.Sprintf("vantare-test-engineer-%d-%d", os.Getpid(), time.Now().UnixNano())
+			a = append(a[:len(a)-4], "--pipe-name", name, "--core-image", c.image)
+			var grant atomic.Bool
+			grant.Store(c.grant)
+			if c.host {
+				rightsHost(t, name, &grant)
+			}
+			var out bytes.Buffer
+			err := run(a, strings.NewReader(""), &out, io.Discard)
+			if c.starts {
+				if err != nil || out.Len() == 0 {
+					t.Fatal(err, out.Len())
+				}
+			} else if !errors.Is(err, errDenied) || out.Len() != 0 {
+				t.Fatal(err, out.Len())
+			}
+		})
 	}
 }
 

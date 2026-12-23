@@ -78,7 +78,13 @@ type rights interface {
 	// Engineer es false sin respuesta, caducada o denegada.
 	Engineer() bool
 	WaitInitial(time.Duration) bool
+	Close() error
 }
+
+// feed es el Feed de ipc visto como concesión de Engineer.
+type feed struct{ *ipc.Feed }
+
+func (f feed) Engineer() bool { return f.Policy().Engineer }
 
 type events interface {
 	Next(time.Duration) (flows.Frame, bool, error)
@@ -86,10 +92,14 @@ type events interface {
 	Close()
 }
 
-// connectRights espera al cliente de derechos de ipc (control::Feed de Rust).
-// Sin él no se concede nada y el consumidor no arranca.
+// connectRights sigue los derechos del núcleo autenticado; sin respuesta vigente
+// no se concede nada.
 var connectRights = func(pipeName, coreImage string) (rights, error) {
-	return nil, errors.New("cliente de derechos del núcleo no disponible en esta versión")
+	granted, err := ipc.ConnectFeed(pipeName, coreImage)
+	if err != nil {
+		return nil, err
+	}
+	return feed{granted}, nil
 }
 
 var connectEvents = func(pipeName, coreImage string, cursor *flows.Cursor) (events, error) {
@@ -210,11 +220,12 @@ func (c *consumer) publish(runtimeError string) {
 var errDenied = errors.New("la radio requiere una licencia válida de Engineer")
 
 // stream es el banco por stdin/stdout: exige la misma concesión que el modo pipe.
-func (c *consumer) stream(stdin io.Reader, stdout, stderr io.Writer) error {
+func (c *consumer) stream(stdin io.Reader, stdout, stderr io.Writer) (err error) {
 	granted, err := connectRights(c.options.pipe, c.options.coreImage)
 	if err != nil {
 		return err
 	}
+	defer func() { err = errors.Join(err, granted.Close()) }()
 	require := func() error {
 		if granted.Engineer() {
 			return nil
@@ -317,11 +328,12 @@ func statusLine(cursor flows.Cursor, applied engineer.Applied, recording flows.R
 		cursor.Epoch, cursor.Index, applied.Event != nil, fact, gap, state)
 }
 
-func (c *consumer) pipe(stdout io.Writer, stop <-chan struct{}) error {
+func (c *consumer) pipe(stdout io.Writer, stop <-chan struct{}) (err error) {
 	granted, err := connectRights(c.options.pipe, c.options.coreImage)
 	if err != nil {
 		return err
 	}
+	defer func() { err = errors.Join(err, granted.Close()) }()
 	consumerState, err := engineer.Resume(c.options.cursor)
 	if err != nil {
 		return err

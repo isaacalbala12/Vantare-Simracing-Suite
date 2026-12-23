@@ -445,8 +445,8 @@ func (r *Reader) readSummaries(deadline time.Time) error {
 	if !ok {
 		return invalid("Total inválido")
 	}
-	laps, ok := value[[]Lap](field(fields, 3))
-	if !ok {
+	var laps []Lap
+	if decodeSeriesRows(field(fields, 3), &laps) != nil {
 		return invalid("Resúmenes inválidos")
 	}
 	if len(laps) > maxRecordings {
@@ -528,8 +528,8 @@ func (r *Reader) readPage(cursor *Cursor, limit int, deadline time.Time) (Page, 
 	if text(field(fields, 0)) != "plot-page" || text(field(fields, 1)) != "series-plot.v1" {
 		return page, fail(Incompatible, "Versión de muestras")
 	}
-	chunks, ok := value[[]chunk](field(fields, 2))
-	if !ok {
+	var chunks []chunk
+	if decodeSeriesRows(field(fields, 2), &chunks) != nil {
 		return page, invalid("Página inválida")
 	}
 	if len(chunks) > limit || len(chunks) == 0 && cursor.after < r.summary.Watermark {

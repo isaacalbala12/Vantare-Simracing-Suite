@@ -356,10 +356,10 @@ func (t *translator) observedSession(rest *sessionInfo, fresh, stale bool) domai
 		sessionKind = domain.SessionKind{Tag: domain.SessionKindOther, Other: "warmup"}
 	}
 	elapsed := f.clock.value.Seconds()
-	remaining := f.end.value - elapsed
+	remaining := max(f.end.value-elapsed, 0) // agotado es 0, no un hueco
 	return domain.Session{
 		ID: t.session, Kind: domain.FromSource(sessionKind, k != unknown, kindStale), TrackName: domain.FromSource(track, track != "", trackStale),
-		ElapsedS: domain.FromSource(elapsed, f.clock.ok, stale), RemainingS: domain.FromSource(remaining, f.clock.ok && f.end.ok && remaining >= 0, stale),
+		ElapsedS: domain.FromSource(elapsed, f.clock.ok, stale), RemainingS: domain.FromSource(remaining, f.clock.ok && f.end.ok, stale),
 		LapsTotal: quality(f.maxLaps, stale), TrackLengthM: quality(f.length, stale),
 		Timing: domain.SessionTiming{
 			ScheduledEndS:        domain.FromSource(f.end.value, f.end.ok && f.end.value > 0, stale),

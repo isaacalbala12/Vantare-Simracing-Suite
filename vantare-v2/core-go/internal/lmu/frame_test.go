@@ -79,8 +79,10 @@ func TestAtypicalSessionScalarsDropOnlyTheField(t *testing.T) {
 	put64(b, 1708, math.NaN())
 	same(t, "fin NaN", admitted(t, b, "1.3.0.0").end.ok, false)
 	b = real44(t)
-	put64(b, 1708, 50) // fin anterior al reloj
-	same(t, "fin pasado", admitted(t, b, "1.3.0.0").end.ok, false)
+	put64(b, 1708, 50) // fin anterior al reloj: la vuelta que queda
+	same(t, "fin recién pasado", admitted(t, b, "1.3.0.0").end.ok, true)
+	put64(b, 1700, 50+maxOvertimeS+1)
+	same(t, "fin de hace demasiado", admitted(t, b, "1.3.0.0").end.ok, false)
 }
 
 func TestInvalidPlayerInputsDropOneByOne(t *testing.T) {
@@ -133,9 +135,10 @@ func TestBestAndCurrentSectorsAreCumulative(t *testing.T) {
 	for at, v := range map[int]float64{128: 69.1, 136: 141.7, 144: 207.9, 176: 68.98} {
 		put64(b, scoringBase+at, v)
 	}
+	binary.LittleEndian.PutUint32(b[scoringBase+528:], math.Float32bits(69))
 	binary.LittleEndian.PutUint32(b[scoringBase+532:], math.Float32bits(141.6))
 	v := admitted(t, b, "1.3.0.0").vehicles[0]
-	for i, want := range []float64{69.1, 72.6, 207.9 - float64(float32(141.6))} {
+	for i, want := range []float64{69.1, float64(float32(141.6)) - 69, 207.9 - float64(float32(141.6))} {
 		if math.Abs(v.bestSectors[i].value-want) >= 1e-9 {
 			t.Errorf("mejor S%d: %v", i+1, v.bestSectors[i])
 		}

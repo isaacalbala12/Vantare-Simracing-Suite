@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/sys/windows"
 	"vantare/core/internal/domain"
 	"vantare/core/internal/ipc"
 	"vantare/core/internal/ipc/pipe"
@@ -30,6 +32,7 @@ type clientResult struct {
 	Response ipc.ControlResponse
 	Account  ipc.AccountControlResponse
 	Closed   bool // the server hung up without answering
+	Current  bool // the policy was fresh when it arrived
 }
 
 // exchange is one request on its own connection, as every consumer does it.
@@ -40,15 +43,18 @@ func exchange(job clientJob) (clientResult, error) {
 		return result, err
 	}
 	defer stop.Close()
+	// No clock decides here: an install waits for the disk, however slow, so the
+	// client waits for an answer or a hang-up (go test -timeout is the backstop).
 	var conn *pipe.Pipe
-	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
-		if conn, err = pipe.Connect(job.Pipe, stop, 5*time.Second); err == nil {
+	for ; ; time.Sleep(10 * time.Millisecond) {
+		if conn, err = pipe.Connect(job.Pipe, stop, pipe.IOTimeout); err == nil {
 			break
 		}
-		if time.Now().After(deadline) {
+		if !errors.Is(err, windows.ERROR_PIPE_BUSY) && !errors.Is(err, windows.ERROR_FILE_NOT_FOUND) {
 			return result, err
 		}
 	}
+	conn.SetTimeout(math.MaxInt64)
 	defer conn.Close()
 	if err := ipc.ControlWrite(conn, job.Request); err != nil {
 		result.Closed = true
@@ -59,11 +65,8 @@ func exchange(job clientJob) (clientResult, error) {
 	} else {
 		result.Response, err = ipc.ControlRead[ipc.ControlResponse](conn)
 	}
-	var timeout interface{ Timeout() bool }
-	if errors.As(err, &timeout) && timeout.Timeout() {
-		return result, err
-	}
 	result.Closed = err != nil
+	result.Current = err == nil && result.Response.Policy.Current()
 	return result, nil
 }
 
@@ -175,7 +178,7 @@ func TestAuthorizationBetweenProcessesByImage(t *testing.T) {
 		t.Helper()
 		got := run(overlays, false, read)
 		p := got.Response.Policy
-		if got.Closed || p.Epoch != 47 || !p.Engineer || !p.State.PermitsAccess() || !p.Current() {
+		if got.Closed || p.Epoch != 47 || !p.Engineer || !p.State.PermitsAccess() || !got.Current {
 			t.Fatalf("%s: %+v", when, got)
 		}
 	}

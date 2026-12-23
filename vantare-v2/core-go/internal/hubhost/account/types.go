@@ -128,6 +128,10 @@ type View struct {
 	Purchase             PurchaseView  `json:"purchase"`
 	Portal               bool          `json:"portal"`
 	Channel              string        `json:"channel"`
+	// Person es la huella opaca de la cuenta (module.CoreStatus.Person). Solo la
+	// interfaz la usa, para saber de quién es lo que hay a medias; falta sin
+	// sesión o mientras el núcleo se relanza.
+	Person string `json:"person,omitempty" strict:"default"`
 }
 
 // EmailIntent es una orden del formulario. Nunca se imprime: lleva credenciales.

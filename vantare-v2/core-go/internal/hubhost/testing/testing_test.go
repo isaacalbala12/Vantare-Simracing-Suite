@@ -317,3 +317,20 @@ func TestOneOperationAtATimeAndNothingSentWhenDenied(t *testing.T) {
 		}
 	}
 }
+
+// Relanzar el núcleo cambia la generación, no la persona: su nota sigue ahí.
+func TestTheAnswerNoteSurvivesACoreRestart(t *testing.T) {
+	var n notes
+	note := "mi nota"
+	first, second := "g1", "g2"
+	status := module.CoreStatus{AccountGeneration: &first, Person: "ana"}
+	n.pending = status.Owner()
+	n.observe(status.Owner(), View{Questionnaires: []Questionnaire{{ID: "q", Note: &note}}})
+	if n.previous(module.CoreStatus{}.Owner(), "q") != nil {
+		t.Fatal("sin persona no hay nota")
+	}
+	status.AccountGeneration = &second
+	if got := n.previous(status.Owner(), "q"); got == nil || *got != note {
+		t.Fatal("se pierde la nota")
+	}
+}

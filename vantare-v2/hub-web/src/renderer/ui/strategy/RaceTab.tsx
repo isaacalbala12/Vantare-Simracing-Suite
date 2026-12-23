@@ -232,6 +232,7 @@ export function RaceTab({
   viewPlan,
   editing,
   draft,
+  draftKey,
   pending,
   edit,
   cancel,
@@ -247,6 +248,8 @@ export function RaceTab({
   viewPlan: () => void;
   editing: boolean;
   draft?: Draft;
+  // la estrategia de la que es lo escrito en el editor
+  draftKey: string;
   edit: () => void;
 }) {
   const restore = useRef<number | undefined>(undefined);
@@ -272,6 +275,7 @@ export function RaceTab({
       <RaceEditor
         form={form}
         draft={draft}
+        draftKey={draftKey}
         pending={pending}
         cancel={cancel}
         clearError={clearError}
@@ -366,12 +370,17 @@ export function RaceTab({
 function RaceEditor({
   form,
   draft,
+  draftKey,
   pending,
   cancel,
   clearError,
   confirm,
   calculate,
-}: EditorActions & { form: StrategyComputeForm; draft?: Draft }) {
+}: EditorActions & {
+  form: StrategyComputeForm;
+  draft?: Draft;
+  draftKey: string;
+}) {
   const confirmButton = useRef<HTMLButtonElement>(null);
   const calculateButton = useRef<HTMLButtonElement>(null);
   const [failures, setFailures] = useState<{
@@ -390,6 +399,7 @@ function RaceEditor({
   // a field the calculation refused starts marked; one with no control is said apart
   const refused = draft && editable.includes(draft.field as Field);
   const { v, id, field, errorSummary, validate } = useStrategyForm(
+    `strategy.form.editor.${draftKey}`,
     formValues(draft?.form ?? form),
     refused ? { [draft.field as Field]: t.calc.rejected.inField } : undefined,
   );

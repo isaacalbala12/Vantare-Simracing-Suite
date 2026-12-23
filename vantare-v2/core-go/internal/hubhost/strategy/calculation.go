@@ -95,6 +95,12 @@ func invalidField(m *core.ManualEvent, inputs bool) *string {
 			return &name
 		}
 	}
+	// El combustible no puede ser cero: lo rechaza el documento, sin decir cuál.
+	for _, f := range []core.ManualField{core.FieldFuelCapacityLiters, core.FieldFuelPerLapLiters} {
+		if value, ok := finiteNumber(strings.TrimSpace(*m.Field(f))); (inputs || !f.IsScalar()) && ok && value <= 0 {
+			return &fieldNames[f]
+		}
+	}
 	return nil
 }
 
@@ -499,6 +505,20 @@ func (c *calculation) close() {
 	}
 }
 
+// unpaired señala la mitad que falta de la energía virtual, que se puede dejar
+// entera a cero pero no a medias: el cálculo lo rechaza sin nombrar el dato.
+func unpaired(in *core.Input) *string {
+	capacity, perLap := in.VECapacityPercent.Value, in.VEPerLapPercent.Value
+	if (capacity == 0) == (perLap == 0) {
+		return nil
+	}
+	name := inputFieldNames[core.InputVECapacity]
+	if perLap == 0 {
+		name = inputFieldNames[core.InputVEPerLap]
+	}
+	return &name
+}
+
 // compute confirma el formulario sobre una copia del documento y la calcula.
 func compute(ctx context.Context, doc core.Document, event, variant int, manual core.ManualEvent) outcome {
 	invalid := func() outcome {
@@ -517,6 +537,9 @@ func compute(ctx context.Context, doc core.Document, event, variant int, manual 
 	}
 	solved, err := core.CalculateDetailed(ctx, &prepared, core.SourceOpen)
 	if err != nil {
+		if field := unpaired(prepared.Input()); field != nil {
+			return outcome{fail: &failure{errorInvalidInput, field}}
+		}
 		return outcome{fail: errCalculation}
 	}
 	pilot := strings.TrimSpace(manual.DriverName)

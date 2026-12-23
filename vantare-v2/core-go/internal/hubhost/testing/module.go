@@ -16,15 +16,15 @@ type notes struct {
 	view              View
 }
 
-func (n *notes) observe(generation string, view View) {
+func (n *notes) observe(owner string, view View) {
 	n.observed, n.view = "", View{}
-	if generation != "" && n.pending == generation {
-		n.observed, n.view = generation, view
+	if owner != "" && n.pending == owner {
+		n.observed, n.view = owner, view
 	}
 }
 
-func (n *notes) previous(generation string, id string) *string {
-	if generation == "" || generation != n.observed {
+func (n *notes) previous(owner string, id string) *string {
+	if owner == "" || owner != n.observed {
 		return nil
 	}
 	for _, q := range n.view.Questionnaires {
@@ -60,7 +60,7 @@ func (m *Module) Request(h module.Host, id uint32, method string, data json.RawM
 	status := h.Status()
 	var previous *string
 	if method == "testing.answer" {
-		previous = m.notes.previous(status.Account(), p.ID)
+		previous = m.notes.previous(status.Owner(), p.ID)
 	}
 	command, err := intent(method, p, status.Access, previous)
 	if err != nil {
@@ -70,7 +70,7 @@ func (m *Module) Request(h module.Host, id uint32, method string, data json.RawM
 	if err := h.Ask(id, method, m.remote(method, command)); err != nil {
 		return nil, err
 	}
-	m.notes.pending = status.Account()
+	m.notes.pending = status.Owner()
 	m.legacy.begin(method)
 	return nil, module.ErrLater
 }
@@ -101,7 +101,7 @@ func (m *Module) remote(method string, command ipc.ServicesCommand) *module.Remo
 		}
 		switch p := payload.(type) {
 		case viewReply[View]:
-			m.notes.observe(h.Status().Account(), p.Value)
+			m.notes.observe(h.Status().Owner(), p.Value)
 		case viewReply[DraftView]:
 			if method == "draft.load" || method == "draft.save" || method == "draft.discard" {
 				p.Value.Legacy = m.legacy.state

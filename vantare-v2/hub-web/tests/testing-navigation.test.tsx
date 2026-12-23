@@ -296,6 +296,8 @@ it.each(["edit", "local", "discard", "close"] as const)(
         topic: "account",
         value: {
           ...sample.result.value,
+          // Otra persona: repetir la misma cuenta ya no descarta nada (#3049).
+          name: "Otra persona",
           session: "signedIn",
           gate: "none",
           verified: true,

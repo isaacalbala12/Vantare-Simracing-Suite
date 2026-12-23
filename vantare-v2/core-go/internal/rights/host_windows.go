@@ -177,8 +177,10 @@ func (h *Host) observation() observed {
 }
 
 func (h *Host) advance(tick time.Duration, force bool) error {
-	now := WallNow()
+	// The observation comes first: an entry stamped after the clock was read
+	// would look like one from the future.
 	seen := h.observation()
+	now := WallNow()
 	nowMS := uint64(max(0, now.UnixMilli()))
 	session, inSession := uint64(seen.session), !seen.entry.IsZero()
 	live := seen.live()
@@ -195,7 +197,9 @@ func (h *Host) advance(tick time.Duration, force bool) error {
 		return nil
 	}
 	entered := seen.entry
-	if !inSession {
+	// An entry ahead of the clock (the wall stepped back since the publication)
+	// counts as now: it grants nothing extra and leaves no denial behind.
+	if !inSession || entered.After(now) {
 		entered = now
 	}
 	// The core has no simulator start mark, so it never confirms a saved grace.

@@ -106,3 +106,22 @@ func TestTwoBadFilesAlwaysGiveTheFirstOnesError(t *testing.T) {
 		}
 	}
 }
+
+// Un pánico comprobando un archivo es un rechazo: ni tira el Hub ni da la
+// generación por buena.
+func TestAPanicWhileVerifyingIsARejection(t *testing.T) {
+	m, directory := inventory(t)
+	verify := verifyMember
+	t.Cleanup(func() { verifyMember = verify })
+	for _, at := range []int{0, 17, len(m.Files) - 1} {
+		verifyMember = func(f member, directory string) error {
+			if f.Path == m.Files[at].Path {
+				panic("disco")
+			}
+			return verify(f, directory)
+		}
+		if err := m.verify(directory); !errors.Is(err, errDenied) {
+			t.Fatal(at, err)
+		}
+	}
+}

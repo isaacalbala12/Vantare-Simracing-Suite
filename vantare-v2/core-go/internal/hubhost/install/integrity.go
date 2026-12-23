@@ -22,6 +22,7 @@ import (
 	"sync/atomic"
 	"syscall"
 
+	"vantare/core/internal/guard"
 	"vantare/core/internal/hubhost/strict"
 	"vantare/core/internal/ipc/files"
 )
@@ -216,6 +217,8 @@ func (m *Manifest) listed(directory string) error {
 // juego en marcha.
 const verifyWorkers = 4
 
+var verifyMember = member.verify // las pruebas lo hacen caer
+
 // verify comprueba además el contenido de cada archivo. El error es siempre el
 // del primer archivo malo según el manifiesto, acabe cuando acabe.
 func (m *Manifest) verify(directory string) error {
@@ -230,12 +233,15 @@ func (m *Manifest) verify(directory string) error {
 	var workers sync.WaitGroup
 	for range verifyWorkers {
 		workers.Go(func() {
+			defer guard.Catch("huellas de la generación", func() { failed.Store(true) })
 			for !failed.Load() {
 				i := int(next.Add(1)) - 1
 				if i >= len(m.Files) {
 					return
 				}
-				if failures[i] = m.Files[i].verify(directory); failures[i] != nil {
+				// Si entra en pánico queda como rechazado, nunca como comprobado.
+				failures[i] = denied("integrity")
+				if failures[i] = verifyMember(m.Files[i], directory); failures[i] != nil {
 					failed.Store(true)
 				}
 			}

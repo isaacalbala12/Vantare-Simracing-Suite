@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 
 	"vantare/core/internal/hubhost/module"
@@ -16,6 +17,36 @@ type Startup interface {
 	// Enabled: ok false si esta instalación no lo admite.
 	Enabled() (enabled, ok bool)
 	Set(enabled bool) error
+}
+
+type AutostartMotor interface {
+	Autostart(root string) (enabled, known bool, err error)
+	SetAutostart(root string, enabled bool) error
+}
+
+type installedStartup struct {
+	root  string
+	motor AutostartMotor
+}
+
+// InstalledStartup adapta el motor a los ajustes de una instalación.
+func InstalledStartup(root string, motor AutostartMotor) Startup {
+	if !filepath.IsAbs(root) {
+		return nil
+	}
+	return installedStartup{root: root, motor: motor}
+}
+
+func (s installedStartup) Enabled() (bool, bool) {
+	enabled, known, err := s.motor.Autostart(s.root)
+	if err != nil || !known {
+		return false, false
+	}
+	return enabled, true
+}
+
+func (s installedStartup) Set(enabled bool) error {
+	return s.motor.SetAutostart(s.root, enabled)
 }
 
 // Settings son los ajustes abiertos. Los demás módulos que los necesitan

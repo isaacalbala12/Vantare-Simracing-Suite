@@ -38,6 +38,7 @@ import (
 	"vantare/core/internal/license"
 	"vantare/core/internal/services"
 	"vantare/core/internal/services/browser"
+	motor "vantare/core/internal/updates"
 )
 
 // assemble monta el enlace con el núcleo y los módulos, en orden alfabético.
@@ -52,7 +53,8 @@ func assemble(args hubhost.Args, directory, channel string, confirm hubhost.Conf
 		return hubhost.Assembly{}, err
 	}
 	files := diskfiles.Files{}
-	config := settings.Load(files, env, services.Version, nil, func(kind string) (json.RawMessage, bool) {
+	startup := settings.InstalledStartup(os.Getenv("VANTARE_BETA_ROOT"), motor.Motor{})
+	config := settings.Load(files, env, services.Version, startup, func(kind string) (json.RawMessage, bool) {
 		defaults, ok := studio.Defaults(studio.WidgetKind(kind))
 		return defaults.Settings, ok
 	})

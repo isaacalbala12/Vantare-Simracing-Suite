@@ -248,3 +248,64 @@ func TestPatchesAreClosed(t *testing.T) {
 		}
 	}
 }
+
+type fakeAutostartMotor struct {
+	t                 *testing.T
+	root              string
+	enabled, known    bool
+	readErr, writeErr error
+	writes            int
+}
+
+func (m *fakeAutostartMotor) Autostart(root string) (bool, bool, error) {
+	if root != m.root {
+		m.t.Fatalf("raíz de lectura = %q", root)
+	}
+	return m.enabled, m.known, m.readErr
+}
+
+func (m *fakeAutostartMotor) SetAutostart(root string, enabled bool) error {
+	if root != m.root {
+		m.t.Fatalf("raíz de escritura = %q", root)
+	}
+	m.writes++
+	if m.writeErr != nil {
+		return m.writeErr
+	}
+	m.enabled = enabled
+	return nil
+}
+
+func TestInstalledStartup(t *testing.T) {
+	r := newRig(t)
+	motor := &fakeAutostartMotor{t: t, root: t.TempDir(), known: true}
+	if InstalledStartup("relative", motor) != nil {
+		t.Fatal("se habilitó el arranque sin raíz de instalación absoluta")
+	}
+	s := Load(r.files, r.env, "1.0.0", InstalledStartup(motor.root, motor), nil)
+	if got := s.View().Startup; got != (StartupView{Supported: true}) {
+		t.Fatal(got)
+	}
+	const document = "hub-settings.json"
+	before := r.read(document)
+	for i, value := range []string{"true", "false"} {
+		view, err := s.Update(patch(t, "startup", value), s.View().Revision)
+		if err != nil || view.Startup != (StartupView{Supported: true, Enabled: value == "true"}) || motor.writes != i+1 {
+			t.Fatalf("arranque %s: %+v, %v, %d escrituras", value, view.Startup, err, motor.writes)
+		}
+	}
+	motor.writeErr = errors.New("registro inaccesible")
+	if _, err := s.Update(patch(t, "startup", "true"), s.View().Revision); !errors.Is(err, module.ErrIO) {
+		t.Fatal(err)
+	}
+	motor.readErr = errors.New("motor inaccesible")
+	if got := s.View().Startup; got != (StartupView{}) {
+		t.Fatal(got)
+	}
+	if _, err := s.Update(patch(t, "startup", "true"), s.View().Revision); !errors.Is(err, module.ErrUnsupported) || motor.writes != 3 {
+		t.Fatalf("%v, %d escrituras", err, motor.writes)
+	}
+	if got := r.read(document); got != before {
+		t.Fatalf("el arranque modificó %s: %s", document, got)
+	}
+}

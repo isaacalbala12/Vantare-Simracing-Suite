@@ -339,7 +339,7 @@ impl Texto {
             }
         }
         let mut bytes = Vec::with_capacity(cantidad * 4);
-        for rgb in cobertura.chunks_exact(3) {
+        for rgb in cobertura.as_chunks::<3>().0 {
             let gris = u16::from(rgb[0]) + u16::from(rgb[1]) + u16::from(rgb[2]);
             let a = corregir(f32::from(gris / 3) / 255.0, color) * color.a;
             bytes.extend([

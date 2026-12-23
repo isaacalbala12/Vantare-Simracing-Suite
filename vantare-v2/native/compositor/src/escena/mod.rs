@@ -409,13 +409,13 @@ impl Escena {
             } else {
                 salida
                     .and_then(|a| a.valores[i])
-                    .map_or(plano.valores[i], |v| v)
+                    .unwrap_or(plano.valores[i])
             };
             // En reposo (salida terminada o capa creada oculta) la entrada parte de
             // `entrada.desde`; si una salida sigue en marcha, del valor real.
             let en_reposo = !viva.activa(i, ahora);
             let desde = if plano.visible && en_reposo {
-                entrada.and_then(|a| a.valores[i]).map_or(actual, |v| v)
+                entrada.and_then(|a| a.valores[i]).unwrap_or(actual)
             } else {
                 actual
             };

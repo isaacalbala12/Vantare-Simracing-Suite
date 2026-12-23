@@ -55,11 +55,11 @@ fn minima_valida_y_diff_vacio() {
             .iter()
             .any(|o| matches!(o, Operacion::Pintar { .. }))
     );
-    assert!(
+    assert_eq!(
         e.actualizar(&datos(), Instante(0.1), &Fijo)
             .unwrap()
-            .operaciones
-            .is_empty()
+            .operaciones,
+        [] as [vantare_compositor::escena::capas::Operacion; 0]
     );
 }
 #[test]
@@ -390,11 +390,11 @@ fn limites_sin_panico_y_error_atomico() {
             .collect(),
     );
     assert!(e.actualizar(&m, Instante(0.1), &Fijo).is_err());
-    assert!(
+    assert_eq!(
         e.actualizar(&datos(), Instante(0.2), &Fijo)
             .unwrap()
-            .operaciones
-            .is_empty()
+            .operaciones,
+        [] as [vantare_compositor::escena::capas::Operacion; 0]
     );
 }
 #[test]
@@ -445,7 +445,10 @@ fn pintadas_programan_solo_la_capa_afectada() {
     assert_eq!(e.proximo_fotograma(), Some(Instante(1.2)));
     e.avanzar(Instante(1.6)).unwrap();
     assert!(e.proximo_fotograma().is_none());
-    assert!(e.avanzar(Instante(1.7)).unwrap().operaciones.is_empty());
+    assert_eq!(
+        e.avanzar(Instante(1.7)).unwrap().operaciones,
+        [] as [vantare_compositor::escena::capas::Operacion; 0]
+    );
 }
 #[test]
 fn profundidad_tamano_fuentes_y_modelo_invalido() {
@@ -476,11 +479,11 @@ fn cambio_invalido_conserva_escena() {
     let mut sistema = carga(&receta(), &sistema()).unwrap().sistema;
     sistema.color.remove("a");
     assert!(e.cambiar_sistema(sistema, Instante(1.0), &Fijo).is_err());
-    assert!(
+    assert_eq!(
         e.actualizar(&datos(), Instante(1.1), &Fijo)
             .unwrap()
-            .operaciones
-            .is_empty()
+            .operaciones,
+        [] as [vantare_compositor::escena::capas::Operacion; 0]
     );
 }
 #[test]
@@ -671,14 +674,14 @@ fn bezier_exacta(puntos: [f32; 4], tiempo: f64) -> f64 {
         |a, b, u: f64| 3.0 * (1.0 - u).powi(2) * u * a + 3.0 * (1.0 - u) * u * u * b + u * u * u;
     let (mut inferior, mut superior) = (0.0, 1.0);
     for _ in 0..70 {
-        let medio = (inferior + superior) * 0.5;
+        let medio = f64::midpoint(inferior, superior);
         if evaluar(x1, x2, medio) < tiempo {
             inferior = medio;
         } else {
             superior = medio;
         }
     }
-    evaluar(y1, y2, (inferior + superior) * 0.5)
+    evaluar(y1, y2, f64::midpoint(inferior, superior))
 }
 #[test]
 fn muelle_contra_integracion_runge_kutta() {

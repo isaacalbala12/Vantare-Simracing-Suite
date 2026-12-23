@@ -3,6 +3,7 @@ use std::path::PathBuf;
 
 pub const USO: &str = "uso: vantare-relativo [--demo] [--fuente pipe[:<nombre>]] [--layout <layout.json>] [--nucleo <vantare-core.exe>] [--control-stdin] [--start-hidden] [--producto] [--version]";
 
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Default, PartialEq)]
 pub struct Opciones {
     pub demo: bool,

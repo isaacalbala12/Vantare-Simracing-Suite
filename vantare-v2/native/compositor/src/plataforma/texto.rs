@@ -209,7 +209,7 @@ impl Texto {
                 maquetas: Cache::nueva(TOPE_MAQUETAS).into(),
                 glifos: Cache::nueva(TOPE_GLIFOS).into(),
                 #[cfg(test)]
-                creadas: Default::default(),
+                creadas: std::cell::Cell::default(),
                 #[cfg(test)]
                 mapas: std::cell::Cell::default(),
                 _cargador: cargador,

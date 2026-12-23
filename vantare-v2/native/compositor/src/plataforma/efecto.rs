@@ -1,3 +1,5 @@
+// Tamaños y banderas de Direct3D, ya validados como positivos y pequeños.
+#![allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 use super::{Error, Resultado, pintar, tiempo};
 use crate::escena::capas::{Efecto, Instante, Parametro, Rect, Shader};
 use std::sync::OnceLock;
@@ -223,6 +225,7 @@ impl super::Plataforma {
     }
 
     /// Solo actualiza las superficies cuyos parámetros cambiaron.
+    #[allow(clippy::float_cmp)] // Solo interesa si el parámetro cambió, bit a bit.
     pub fn avanzar_efectos(&mut self, instante: Instante) -> Resultado<()> {
         use crate::escena::capas::Dibujo;
         let mut repintar = Vec::new();
@@ -283,6 +286,6 @@ fn brillo_compila_y_su_parametro_animado_termina() -> Resultado<()> {
     validar(&efecto)?;
     assert_eq!(parametros(&efecto, Instante(10.5))?, [0.5, 0.5]);
     assert_eq!(parametros(&efecto, Instante(12.0))?, [0.75, 0.5]);
-    assert!(!shaders(efecto.shader)?.1.is_empty());
+    assert_ne!(shaders(efecto.shader)?.1, [] as [u8; 0]);
     Ok(())
 }

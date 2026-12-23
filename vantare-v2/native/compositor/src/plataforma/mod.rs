@@ -336,9 +336,8 @@ impl Plataforma {
             CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
         }
         let com = Com;
-        let (d2d, dispositivo) = crear_dispositivos(opciones.warp).map_err(|e| {
+        let (d2d, dispositivo) = crear_dispositivos(opciones.warp).inspect_err(|_e| {
             eprintln!("No se pudo iniciar la gráfica (Direct3D 11 / DirectComposition)");
-            e
         })?;
         let mut plataforma = Self {
             capas: BTreeMap::new(),

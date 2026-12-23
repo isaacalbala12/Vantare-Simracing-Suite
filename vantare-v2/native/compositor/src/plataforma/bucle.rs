@@ -371,6 +371,7 @@ mod tests {
         u32::MAX
     }
     #[test]
+    #[ignore = "abre ventana: solo en el PC de juego"]
     fn reloj_recibe_handles_y_no_pierde_un_modelo_que_llega_durante_la_espera() -> Resultado<()> {
         let p = Plataforma::nueva(
             super::super::Modo::Monitor,
@@ -393,6 +394,7 @@ mod tests {
         Ok(())
     }
     #[test]
+    #[ignore = "abre ventana: solo en el PC de juego"]
     fn modelo_reloj_y_vigilancia_entregan_sucesos_distintos() -> Resultado<()> {
         let plataforma = Plataforma::nueva(
             super::super::Modo::Monitor,

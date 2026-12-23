@@ -72,14 +72,14 @@ pub fn bezier(p: [f32; 4], t: f64) -> (f64, f64) {
     };
     let (mut lo, mut hi) = (0.0, 1.0);
     for _ in 0..56 {
-        let m = (lo + hi) * 0.5;
+        let m = f64::midpoint(lo, hi);
         if cub(p[0], p[2], m) < t {
             lo = m;
         } else {
             hi = m;
         }
     }
-    let u = (lo + hi) * 0.5;
+    let u = f64::midpoint(lo, hi);
     let dx = der(p[0], p[2], u);
     let velocidad = if dx.abs() > 1.0e-12 {
         der(p[1], p[3], u) / dx
@@ -244,7 +244,7 @@ pub fn transicion(
             inicio,
             desde,
             hasta,
-            velocidad.map_or(0.0, |v| v),
+            velocidad.unwrap_or(0.0),
         ),
         Transicion::Bezier {
             duracion,
@@ -288,7 +288,7 @@ fn transicion_bezier(
     {
         return Err(ErrorAnimacion::Entrada);
     }
-    let velocidad_inicial = velocidad.map_or(0.0, |v| v);
+    let velocidad_inicial = velocidad.unwrap_or(0.0);
     let suelo = ulp(desde.abs().max(hasta.abs())) * 4.0;
     if (hasta - desde).abs() <= suelo && velocidad_inicial.abs() <= suelo {
         return Ok(constante(inicio, hasta, f64::from(dur) + f64::from(ret)));

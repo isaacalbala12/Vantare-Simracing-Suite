@@ -36,7 +36,6 @@
     "gpui_windows"
   ],
   "workspaces": [
-    "vantare-v2/native/compositor",
     "vantare-v2/native/overlays-rune",
     "vantare-v2/native/pruebas-rune"
   ]

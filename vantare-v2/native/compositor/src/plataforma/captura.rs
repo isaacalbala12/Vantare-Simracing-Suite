@@ -1,3 +1,5 @@
+// Órdenes de capa y tamaños de Windows: muy por debajo de `u32::MAX`.
+#![allow(clippy::cast_possible_truncation)]
 use super::{Com, Error, Plataforma, Resultado, Texto, crear_dxgi, pintar, tiempo, ventana::ancho};
 use crate::escena::capas::{CapaId, Curva, Dibujo, Instante, Lote, Operacion, Propiedad, Rect};
 use std::collections::{BTreeMap, HashMap};
@@ -272,7 +274,7 @@ impl Lienzo<'_> {
     }
 }
 
-/// Capturas con Direct2D sobre D3D11 WARP. No crea DComp, HWND ni DXGI swapchains.
+/// Capturas con Direct2D sobre D3D11 WARP. No crea `DComp`, HWND ni DXGI swapchains.
 pub struct CapturaSoftware {
     d2d: ID2D1Device,
     pub texto: Texto,
@@ -352,7 +354,7 @@ impl CapturaSoftware {
                     );
                 }
                 Operacion::Colocar { id, rect } => {
-                    capas.get_mut(id).ok_or(Error::Capa(*id))?.rect = *rect
+                    capas.get_mut(id).ok_or(Error::Capa(*id))?.rect = *rect;
                 }
                 Operacion::Pintar { id, dibujos } => {
                     capas
@@ -580,6 +582,7 @@ mod tests {
             .map_err(|_| Error::Entrada("Pixel BGRA incompleto"))
     }
     #[test]
+    #[ignore = "abre ventana: solo en el PC de juego"]
     fn ordenar_cambia_el_pixel_frontal_sin_repintar_y_conserva_las_fantasmas() -> Resultado<()> {
         for modo in [Modo::Monitor, Modo::PorOverlay] {
             let mut p = escenario(modo)?;
@@ -647,6 +650,7 @@ mod tests {
         Ok(())
     }
     #[test]
+    #[ignore = "abre ventana: solo en el PC de juego"]
     fn salida_cubre_sombra_y_extremo_interior_sin_mover_la_maquetacion() -> Resultado<()> {
         use crate::escena::capas::{Curva, Tramo};
         let mut p = escenario(Modo::PorOverlay)?;
@@ -729,6 +733,7 @@ mod tests {
         Ok(())
     }
     #[test]
+    #[ignore = "abre ventana: solo en el PC de juego"]
     fn validar_todo_el_lote_permite_corregir_fuente_sin_dejar_capas_creadas() -> Resultado<()> {
         let mut p = escenario(Modo::PorOverlay)?;
         let ventanas = p.ventanas().len();
@@ -782,6 +787,7 @@ mod tests {
         Ok(())
     }
     #[test]
+    #[ignore = "abre ventana: solo en el PC de juego"]
     fn pintar_reutiliza_la_superficie_y_un_lote_ajeno_no_reprograma_el_pulso() -> Resultado<()> {
         use crate::escena::capas::{Curva, Tramo};
         let mut p = escenario(Modo::Monitor)?;
@@ -824,6 +830,7 @@ mod tests {
         Ok(())
     }
     #[test]
+    #[ignore = "abre ventana: solo en el PC de juego"]
     fn fallo_nativo_invalida_y_clasifica_la_perdida_de_dispositivo() -> Resultado<()> {
         let mut p = escenario(Modo::Monitor)?;
         let error: Error =
@@ -839,6 +846,7 @@ mod tests {
         Ok(())
     }
     #[test]
+    #[ignore = "abre ventana: solo en el PC de juego"]
     fn el_medidor_propaga_error_tipado_en_el_siguiente_lote_sin_nan() -> Resultado<()> {
         let mut p = escenario(Modo::Monitor)?;
         let fuente = Fuente {
@@ -860,6 +868,7 @@ mod tests {
         Ok(())
     }
     #[test]
+    #[ignore = "abre ventana: solo en el PC de juego"]
     fn pintar_con_un_peso_inexistente_devuelve_error_tipado() -> Resultado<()> {
         let mut p = escenario(Modo::Monitor)?;
         let resultado = p.aplicar(&Lote {

@@ -414,8 +414,8 @@ pub(crate) fn maquetar(
                             AvailableSpace::MaxContent => medido.width,
                         };
                         Size {
-                            width: conocido.width.map_or(ancho, |v| v),
-                            height: conocido.height.map_or(medido.height, |v| v),
+                            width: conocido.width.unwrap_or(ancho),
+                            height: conocido.height.unwrap_or(medido.height),
                         }
                     },
                 )

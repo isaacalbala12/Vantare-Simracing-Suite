@@ -457,8 +457,6 @@ fn capturas_referencia() {
 fn el_paquete_nunca_va_sin_derechos() {
     let cargo = include_str!("../../Cargo.toml");
     assert!(cargo.contains("default = []"));
-    let guion = include_str!("../../empaquetar.sh");
-    assert!(guion.contains("--features paquete") && !guion.contains("sin-derechos"));
     assert!(include_str!("../bin/vantare-relativo.rs").contains(
         "#[cfg(all(feature = \"paquete\", feature = \"desarrollo-sin-derechos\"))]\ncompile_error!"
     ));

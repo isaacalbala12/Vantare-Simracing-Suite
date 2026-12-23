@@ -1,5 +1,13 @@
 //! Miles de cambios de la demostración: capas vivas, handles y memoria privada.
 //! Todo por software (WARP): sin ventana, sin `DComp` y sin GPU.
+// Medición: contadores de Windows y tiempos, con conversiones acotadas.
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_precision_loss,
+    clippy::cast_sign_loss,
+    clippy::default_trait_access,
+    clippy::similar_names
+)]
 use super::{Resultado, Texto, crear_dxgi, pintar, vaciar_cola};
 use crate::datos::{disposicion, fuente, modelo::Memoria, recursos};
 use crate::escena::{

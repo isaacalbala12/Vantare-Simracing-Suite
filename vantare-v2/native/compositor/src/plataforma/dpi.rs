@@ -79,6 +79,7 @@ impl Plataforma {
             y: self.region.top,
         };
         let mut info = MONITORINFO {
+            #[allow(clippy::cast_possible_truncation)]
             cbSize: std::mem::size_of::<MONITORINFO>() as u32,
             ..Default::default()
         };

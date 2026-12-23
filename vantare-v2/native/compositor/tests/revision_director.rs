@@ -63,7 +63,7 @@ fn ataque_numero_del_modelo_no_emite_inf() {
     let error = e
         .actualizar(&m, Instante(0.0), &Fijo)
         .expect_err("numero fuera de cota");
-    assert!(!error.puntero.is_empty());
+    assert_ne!(error.puntero, "");
 }
 #[test]
 fn ataque_capas_visibles_se_cuentan_al_cargar() {
@@ -191,17 +191,17 @@ fn ataque_bezier_enorme_y_duracion_minuscula() {
 fn ataque_cambiar_antes_del_primer_modelo() {
     let mut e = escena(&fixture("receta"), &fixture("sistema"));
     let c = cargar_prueba(&fixture("receta"), &fixture("sistema")).unwrap();
-    assert!(
+    assert_eq!(
         e.cambiar_sistema(c.sistema, Instante(0.0), &Fijo)
             .unwrap()
-            .operaciones
-            .is_empty()
+            .operaciones,
+        [] as [vantare_compositor::escena::capas::Operacion; 0]
     );
-    assert!(
+    assert_eq!(
         e.cambiar_receta(c.receta, Instante(0.1), &Fijo)
             .unwrap()
-            .operaciones
-            .is_empty()
+            .operaciones,
+        [] as [vantare_compositor::escena::capas::Operacion; 0]
     );
 }
 #[test]
@@ -415,12 +415,12 @@ fn ataque_orden_con_fantasmas_y_reordenacion_minima() {
             .iter()
             .any(|o| matches!(o, Operacion::Crear { .. } | Operacion::Pintar { .. }))
     );
-    assert!(
+    assert_eq!(
         escena
             .actualizar(&modelo, Instante(0.4), &Fijo)
             .unwrap()
-            .operaciones
-            .is_empty()
+            .operaciones,
+        [] as [vantare_compositor::escena::capas::Operacion; 0]
     );
 }
 #[test]
@@ -495,12 +495,12 @@ fn actualizar_sin_cambios_vacio_y_un_texto_un_pintar() {
     let mut modelo = fixture("datos");
     escena.actualizar(&modelo, Instante(0.0), &medidor).unwrap();
     let medidas = medidor.0.get();
-    assert!(
+    assert_eq!(
         escena
             .actualizar(&modelo, Instante(2.0), &medidor)
             .unwrap()
-            .operaciones
-            .is_empty()
+            .operaciones,
+        [] as [vantare_compositor::escena::capas::Operacion; 0]
     );
     assert_eq!(medidas, medidor.0.get());
     modelo["filas"][0]["texto"] = json!("Otr");
@@ -691,7 +691,7 @@ fn rechazo_dinamico_esperado(
                 rigidez,
                 amortiguacion,
                 desde - hasta,
-                velocidad.map_or(0.0, |v| v),
+                velocidad.unwrap_or(0.0),
                 10.0,
             );
             let tolerancia = 0.001 * (hasta - desde).abs().max(1.0);
@@ -821,11 +821,11 @@ fn recarga_conserva_fichero_y_puntero_y_es_atomica() {
     let error = e.cambiar_sistema(s, Instante(1.0), &Fijo).unwrap_err();
     assert_eq!(error.puntero, "/medida/w");
     assert!(error.detalle.contains("tema.sistema.json:/medida/w"));
-    assert!(
+    assert_eq!(
         e.actualizar(&fixture("datos"), Instante(2.0), &Fijo)
             .unwrap()
-            .operaciones
-            .is_empty()
+            .operaciones,
+        [] as [vantare_compositor::escena::capas::Operacion; 0]
     );
 }
 #[test]
@@ -860,7 +860,10 @@ fn recuperar_fantasmas_anidados_preserva_jerarquia() {
     );
     arbol.aplicar(&e.avanzar(Instante(2.0)).unwrap());
     let finales = arbol.padres.clone();
-    assert!(e.avanzar(Instante(3.0)).unwrap().operaciones.is_empty());
+    assert_eq!(
+        e.avanzar(Instante(3.0)).unwrap().operaciones,
+        [] as [vantare_compositor::escena::capas::Operacion; 0]
+    );
     assert_eq!(arbol.padres, finales);
 }
 #[test]

@@ -4,14 +4,21 @@ Prueba acotada, **no producto**: ¿puede un compositor propio (DirectComposition
 Direct2D/DirectWrite) sustituir a GPUI en los overlays? Decisión técnica y
 requisitos: issue #2022 y `RECETA.md`.
 
-- Workspace propio: no pertenece al workspace de `native/`, ni a `default-members`,
-  ni a la CI, ni al instalador.
-- No depende de GPUI ni de `vantare-ui`. `vantare-domain`/`vantare-ipc` solo como
-  dev-dependencies del ejemplo, que hace de «doble del núcleo».
+- Miembro del workspace de `native/` (#3048): se compila y prueba con el resto y
+  `packaging/build-candidate.ps1` lo mete en el paquete con la característica
+  `paquete` (comprueba derechos) y CRT estático.
+- No depende de GPUI ni de `vantare-ui`.
 - Frontera única entre la parte pura y Windows: `src/escena/capas.rs`.
 
 Compilar siempre por la cola, desde `vantare-v2/`:
 
 ```powershell
-pwsh -NoProfile -File native/scripts/compilar.ps1 cargo test --manifest-path native/compositor/Cargo.toml --target-dir D:\VantareServer\targets\isa-2022-<slug> -j 4
+pwsh -NoProfile -File native/scripts/compilar.ps1 cargo test -p vantare-compositor
+```
+
+Nueve pruebas abren ventana y van marcadas con `#[ignore]` (también hay una lenta de
+fugas). Solo en el PC de juego, sin `VANTARE_SIN_GRAFICOS`:
+
+```powershell
+pwsh -NoProfile -File native/scripts/compilar.ps1 cargo test -p vantare-compositor -- --include-ignored
 ```

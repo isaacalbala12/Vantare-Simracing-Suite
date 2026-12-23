@@ -162,6 +162,7 @@ fn pincel(ctx: &ID2D1DeviceContext, pintura: &Pintura, r: Rect) -> Resultado<ID2
 }
 
 /// Dibuja en un contexto que ya tiene target, `BeginDraw` y transformación.
+#[allow(clippy::too_many_lines)]
 pub(super) fn dibujar(
     ctx: &ID2D1DeviceContext,
     texto: &Texto,

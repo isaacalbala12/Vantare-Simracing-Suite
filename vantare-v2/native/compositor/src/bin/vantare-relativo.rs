@@ -1,7 +1,7 @@
 //! `vantare-relativo` (#3048): el Relative sobre el compositor propio, con las
 //! fotos del núcleo por su tubería. Conducta de `vantare-overlays`: disposición
 //! guardada, `--control-stdin`, `--start-hidden` y clics que atraviesan.
-
+#![cfg_attr(windows, windows_subsystem = "windows")]
 // Geometría y tiempos: conversiones entre enteros pequeños y coma flotante.
 #![allow(
     clippy::cast_possible_truncation,
@@ -151,9 +151,11 @@ mod programa {
                 Some(nombre) => nombre.clone(),
                 None => vantare_ipc::default_pipe_name().map_err(|e| e.to_string())?,
             };
-            if cfg!(feature = "desarrollo-sin-derechos") {
-                println!("COMPILACIÓN DE DESARROLLO: sin comprobación de derechos");
-            } else {
+            // El aviso solo existe en esa compilación: el empaquetado lo busca en los bytes.
+            #[cfg(feature = "desarrollo-sin-derechos")]
+            println!("COMPILACIÓN DE DESARROLLO: sin comprobación de derechos");
+            #[cfg(not(feature = "desarrollo-sin-derechos"))]
+            {
                 derechos = Some(Derechos::nuevos(&nombre, o.nucleo.clone()));
             }
             if o.producto {

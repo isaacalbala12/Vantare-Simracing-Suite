@@ -158,7 +158,7 @@ fn visitar(
                 }
             }
             Dibujo::Trazo { relleno, .. } => {
-                visitar_pintura(relleno, origen, Rol::Fondo, indice, f)?
+                visitar_pintura(relleno, origen, Rol::Fondo, indice, f)?;
             }
             Dibujo::Texto { color, .. } => f(origen, Rol::Color, 0, indice, color)?,
             Dibujo::Sombra { color, .. } => f(origen, Rol::Sombra, 0, indice, color)?,
@@ -236,7 +236,9 @@ mod tests {
         };
         let transparente = premultiplicar(a);
         let azul = premultiplicar(b);
-        let color = despremultiplicar(std::array::from_fn(|i| (transparente[i] + azul[i]) * 0.5));
+        let color = despremultiplicar(std::array::from_fn(|i| {
+            f32::midpoint(transparente[i], azul[i])
+        }));
         assert!(
             color.r.abs() < 1e-6 && (color.b - 1.0).abs() < 1e-6 && (color.a - 0.5).abs() < 1e-6
         );

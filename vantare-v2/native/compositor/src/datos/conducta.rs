@@ -98,7 +98,7 @@ pub fn sin_movimiento(mut lote: Lote) -> Lote {
 }
 
 /// Qué hay que hacer al cambiar la disposición.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Cambio {
     Nada,
     /// Solo la ventana: sitio o recorte.
@@ -114,6 +114,16 @@ pub fn cambio(antes: (Sitio, &Ajustes), despues: (Sitio, &Ajustes)) -> Cambio {
         Cambio::Mover
     } else {
         Cambio::Nada
+    }
+}
+
+/// Tras un aviso de pantallas, lo que manda es dónde está de verdad la
+/// ventana: Windows puede haberla movido o redimensionado por su cuenta.
+pub fn tras_pantallas(cambio: Cambio, real: Option<Sitio>, nuevo: Sitio) -> Cambio {
+    let rect = |s: Sitio| (s.x, s.y, s.ancho, s.alto);
+    match (cambio, real) {
+        (Cambio::Nada, Some(real)) if rect(real) != rect(nuevo) => Cambio::Mover,
+        _ => cambio,
     }
 }
 
@@ -441,6 +451,30 @@ mod tests {
             Preferences::default(),
         );
         assert_eq!(cambio((antes, &ajustes), (antes, &otro)), Cambio::Rehacer);
+    }
+
+    #[test]
+    fn tras_cambiar_las_pantallas_manda_donde_esta_la_ventana() {
+        let nuevo = sitio_de(&solo_relative());
+        let movida = Sitio { x: 0, ..nuevo };
+        let encogida = Sitio { alto: 10, ..nuevo };
+        for real in [movida, encogida] {
+            assert_eq!(
+                tras_pantallas(Cambio::Nada, Some(real), nuevo),
+                Cambio::Mover
+            );
+        }
+        // Donde toca (el zoom no es de la ventana) o sin ventana: nada.
+        let igual = Sitio { zoom: 1.0, ..nuevo };
+        assert_eq!(
+            tras_pantallas(Cambio::Nada, Some(igual), nuevo),
+            Cambio::Nada
+        );
+        assert_eq!(tras_pantallas(Cambio::Nada, None, nuevo), Cambio::Nada);
+        assert_eq!(
+            tras_pantallas(Cambio::Rehacer, Some(movida), nuevo),
+            Cambio::Rehacer
+        );
     }
 
     #[test]

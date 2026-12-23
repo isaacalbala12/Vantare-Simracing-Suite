@@ -253,7 +253,9 @@ mod programa {
                 let cambia = disposicion::visible(&layout, Some(&nueva))
                     != disposicion::visible(&layout, ultima.as_deref());
                 ultima = Some(nueva.clone());
-                if ritmo.toca(&layout, &nueva, cambia, Instant::now()) {
+                if derechos.as_ref().is_none_or(|d| d.permitido)
+                    && ritmo.toca(&layout, &nueva, cambia, Instant::now())
+                {
                     tabla = Some(memoria.pintar(&nueva, &ajustes, ahora));
                     foto = Some(nueva);
                     pendiente = true;
@@ -283,7 +285,12 @@ mod programa {
                     nuevos.zoom = nuevo.zoom;
                     // Con otra disposición, lo rechazado merece otro intento.
                     salud.olvidar_rechazo();
-                    let cambio = conducta::cambio((sitio, &ajustes), (nuevo, &nuevos));
+                    let mut cambio = conducta::cambio((sitio, &ajustes), (nuevo, &nuevos));
+                    if pantallas {
+                        // Windows puede haber movido la ventana por su cuenta.
+                        let real = lienzo.as_ref().and_then(Lienzo::sitio_real);
+                        cambio = conducta::tras_pantallas(cambio, real, nuevo);
+                    }
                     rehacer |= cambio == Cambio::Rehacer;
                     if let Some(l) = &mut lienzo {
                         let movido = match cambio {
@@ -297,7 +304,9 @@ mod programa {
                         }
                     }
                     (sitio, ajustes, instancia_visible) = (nuevo, nuevos, visible);
-                    foto.clone_from(&ultima);
+                    if derechos.as_ref().is_none_or(|d| d.permitido) {
+                        foto.clone_from(&ultima);
+                    }
                     tabla = foto.as_deref().map(|f| memoria.pintar(f, &ajustes, ahora));
                     if let Some(l) = &lienzo {
                         l.opacidad(&layout);
@@ -326,6 +335,14 @@ mod programa {
                 }
                 if derechos.as_mut().is_some_and(Derechos::revisar) {
                     pendiente = true;
+                    if derechos.as_ref().is_some_and(|d| d.permitido) {
+                        foto.clone_from(&ultima);
+                        tabla = foto.as_deref().map(|f| memoria.pintar(f, &ajustes, ahora));
+                    } else {
+                        // Nada de antes vuelve a verse al recuperarlos.
+                        memoria.olvidar();
+                        (tabla, foto, ultima) = (None, None, None);
+                    }
                 }
                 // Destellos y pulso caducan sin foto nueva.
                 if memoria.activa() {
@@ -342,6 +359,13 @@ mod programa {
                 salud.perdida(ahora);
             }
             if lienzo.is_none() && salud.toca_reintentar(ahora) {
+                // Sin ventana no llegan avisos de pantalla: se miran ahora.
+                monitores = self::monitores();
+                layout = disposicion_actual(documento.as_ref(), o.producto, &monitores);
+                ajustes = disposicion::ajustes(&layout);
+                (sitio, instancia_visible) = colocar(&layout, &ajustes, &monitores);
+                ajustes.zoom = sitio.zoom;
+                tabla = foto.as_deref().map(|f| memoria.pintar(f, &ajustes, ahora));
                 // Nace escondida si la enseña el acuse del programa actual.
                 match Lienzo::nuevo(sitio, &ajustes, enlace.is_none()) {
                     Ok((mut nuevo, propia)) => {
@@ -666,6 +690,16 @@ mod programa {
                 reducido: false,
             };
             Ok((lienzo, propia))
+        }
+
+        fn sitio_real(&self) -> Option<Sitio> {
+            self.plataforma.posicion().map(|r| Sitio {
+                x: r.left,
+                y: r.top,
+                ancho: r.right - r.left,
+                alto: r.bottom - r.top,
+                zoom: 1.0,
+            })
         }
 
         /// Solo cambia la ventana: nada se reconstruye.

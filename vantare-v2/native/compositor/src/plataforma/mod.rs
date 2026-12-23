@@ -14,6 +14,7 @@ pub use ordenar::MotivoOrden;
 mod pintar;
 mod recuperar;
 #[cfg(test)]
+#[allow(clippy::many_single_char_names)] // Pruebas de la revisión independiente.
 mod revision;
 pub use bucle::{Avisador, Bucle, Suceso};
 pub use medicion::{Distribucion, Medicion};

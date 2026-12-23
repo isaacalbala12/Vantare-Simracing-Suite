@@ -649,3 +649,65 @@ fn la_tira_se_queda_con_los_128_mas_cercanos() {
     assert!(esta(1) && esta(100) && !esta(150), "los cercanos");
     assert!(puntos.iter().any(|p| p["jugador"] == true));
 }
+
+/// Coches (no huecos) de la tabla.
+fn con_coches(m: &Value) -> usize {
+    m["filas"]
+        .as_array()
+        .map_or(0, |f| f.iter().filter(|f| f["vacio"] != true).count())
+}
+
+/// Con una tabla guardada en marcha, lo que enseña una pausa sin coches propios
+/// después de `entre`.
+fn resucita(
+    entre: impl FnOnce(&mut Memoria, &Ajustes, &mut vantare_domain::Snapshot) -> f64,
+) -> usize {
+    let ajustes = disposicion::ajustes(&Layout::default());
+    let mut memoria = Memoria::default();
+    let mut foto = demo()[0].clone();
+    assert!(con_coches(&memoria.pintar(&foto, &ajustes, 0.0)) > 1);
+    let t = entre(&mut memoria, &ajustes, &mut foto);
+    foto.state.source_state = SourceState::Paused;
+    foto.state.cars.clear();
+    foto.state.player = None;
+    con_coches(&memoria.pintar(&foto, &ajustes, t))
+}
+
+#[test]
+fn en_pausa_no_resucita_la_tabla_de_otra_sesion() {
+    // Control: la misma sesión sí conserva la tabla.
+    assert!(resucita(|_, _, _| 1.0) > 1);
+    let otra_sesion = resucita(|_, _, f| {
+        f.state.session.id.0 += 1;
+        1.0
+    });
+    assert_eq!(otra_sesion, 0, "otra sesión");
+    let otra_fuente = resucita(|_, _, f| {
+        f.epoch += 1;
+        1.0
+    });
+    assert_eq!(otra_fuente, 0, "otra fuente o núcleo");
+}
+
+#[test]
+fn en_pausa_no_resucita_tras_una_desconexion_larga() {
+    let perdida = |hasta: f64| {
+        resucita(move |memoria, ajustes, f| {
+            let mut sin = f.clone();
+            sin.state.source_state = SourceState::Lost;
+            memoria.pintar(&sin, ajustes, 1.0);
+            hasta
+        })
+    };
+    assert!(perdida(5.0) > 1, "un corte corto la conserva");
+    assert_eq!(perdida(120.0), 0);
+}
+
+#[test]
+fn en_pausa_no_resucita_la_tabla_de_antes_de_perder_los_permisos() {
+    let tras = resucita(|memoria, _, _| {
+        memoria.olvidar();
+        1.0
+    });
+    assert_eq!(tras, 0);
+}

@@ -23,6 +23,16 @@ impl Plataforma {
             .map(|s| s.ventana.dpi)
             .ok_or(Error::Entrada("Salida de capa ausente"))
     }
+    /// Dónde está de verdad la ventana del monitor.
+    pub fn posicion(&self) -> Option<RECT> {
+        let salida = self.salidas.get(&None)?;
+        let mut rect = RECT::default();
+        // SAFETY: HWND vivo de este hilo y salida local.
+        unsafe { GetWindowRect(salida.ventana.hwnd, &raw mut rect) }
+            .ok()
+            .map(|()| rect)
+    }
+
     /// Mueve y redimensiona la ventana del monitor sin reconstruir nada.
     pub fn recolocar(&mut self, region: RECT) -> Resultado<()> {
         if self.modo != super::Modo::Monitor {

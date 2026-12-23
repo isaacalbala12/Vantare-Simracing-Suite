@@ -21,7 +21,7 @@ type Module struct {
 	keys   stepKeys
 	// reserved es el único ID nuevo que un guardado puede crear.
 	reserved string
-	account  string
+	owner    string
 }
 
 // New atiende el documento path.
@@ -61,18 +61,18 @@ func (m *Module) Subscribe(h module.Host, _ string) error {
 	return h.Emit("launcher", valueOf[View]{m.reader.view()})
 }
 
-// observeAccount retira las lecturas del editor al cambiar de cuenta.
-func (m *Module) observeAccount(h module.Host) bool {
-	account := h.Status().Account()
-	if account == m.account {
+// observeOwner retira las lecturas del editor al cambiar de persona.
+func (m *Module) observeOwner(h module.Host) bool {
+	owner := h.Status().Owner()
+	if owner == "" || owner == m.owner {
 		return false
 	}
-	m.keys, m.reserved, m.account = stepKeys{}, "", account
+	m.keys, m.reserved, m.owner = stepKeys{}, "", owner
 	return true
 }
 
 func (m *Module) Tick(h module.Host) error {
-	m.observeAccount(h)
+	m.observeOwner(h)
 	if view := m.reader.changed(h.Subscribed("launcher")); view != nil {
 		return h.Emit("launcher", valueOf[View]{*view})
 	}
@@ -253,7 +253,7 @@ func (m *Module) profileRequest(h module.Host, method string, params json.RawMes
 		})
 	case "launcher.profile.get":
 		return read(params, func(p target) (any, error) {
-			m.observeAccount(h)
+			m.observeOwner(h)
 			value, err := m.keys.read(path, p.ID)
 			if err != nil {
 				return nil, err
@@ -265,7 +265,7 @@ func (m *Module) profileRequest(h module.Host, method string, params json.RawMes
 		})
 	case "launcher.profile.prepareDuplicate":
 		return read(params, func(p revised) (any, error) {
-			m.observeAccount(h)
+			m.observeOwner(h)
 			m.reserved, m.keys = "", stepKeys{}
 			if m.reader.discovered(p.BaseRevision) == nil {
 				return nil, module.ErrBusy
@@ -338,7 +338,7 @@ func (m *Module) profileRequest(h module.Host, method string, params json.RawMes
 }
 
 func (m *Module) saveDraft(h module.Host, draft *Draft, revision string) error {
-	if m.observeAccount(h) {
+	if m.observeOwner(h) {
 		return module.ErrDenied
 	}
 	path := m.reader.path

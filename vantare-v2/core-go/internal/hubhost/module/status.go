@@ -41,6 +41,16 @@ func (s CoreStatus) Account() string {
 	return *s.AccountGeneration
 }
 
+// Owner dice de quién es lo que un módulo guarda entre vueltas: la persona, que
+// no cambia al relanzar el núcleo, o la generación si no hay huella. "" mientras
+// no se sabe: eso no es otra persona.
+func (s CoreStatus) Owner() string {
+	if s.Person != "" {
+		return s.Person
+	}
+	return s.Account()
+}
+
 // Equal compara por valor.
 func (s CoreStatus) Equal(o CoreStatus) bool {
 	if (s.AccountGeneration == nil) != (o.AccountGeneration == nil) || s.Account() != o.Account() {

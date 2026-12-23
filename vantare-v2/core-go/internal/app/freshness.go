@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"os"
 	"path/filepath"
 	"time"
@@ -32,16 +33,19 @@ var (
 	sourceKinds  = [...]string{"Live", "Replay"}
 )
 
-// transitionLog escribe fuera del bucle de adquisición: abrir o mirar el
-// archivo puede tardar segundos (visto: 6,5 s en un stat) y la foto no espera.
-type transitionLog struct {
-	lines chan string
-	done  chan struct{}
+// lineSink escribe fuera del bucle de adquisición: abrir el archivo puede tardar
+// segundos (visto: 6,5 s en un stat) y quien lee stderr puede no leer. Con la
+// cola llena se pierde diagnóstico, nunca una foto.
+type lineSink struct {
+	lines      chan string
+	stop, done chan struct{}
 }
 
 const (
-	pendingTransitions = 32
-	transitionFlush    = time.Second
+	pendingLines = 32
+	sinkFlush    = time.Second
+	// maxFreshnessLog: al pasarlo, el registro anterior queda en freshness.log.1.
+	maxFreshnessLog = 1 << 20
 )
 
 // writeTransition se sustituye en las pruebas.
@@ -52,28 +56,66 @@ var writeTransition = func(line string) {
 	}
 }
 
-func startTransitionLog() *transitionLog {
-	l := &transitionLog{make(chan string, pendingTransitions), make(chan struct{})}
-	write := writeTransition
-	guard.Go("registro de frescura", func() {
+func startSink(name string, write func(string)) *lineSink {
+	l := &lineSink{make(chan string, pendingLines), make(chan struct{}), make(chan struct{})}
+	guard.Go(name, func() {
 		defer close(l.done)
-		for line := range l.lines {
-			write(line)
+		for {
+			select {
+			case line := <-l.lines:
+				write(line)
+			case <-l.stop:
+				for {
+					select {
+					case line := <-l.lines:
+						write(line)
+					default:
+						return
+					}
+				}
+			}
 		}
 	})
 	return l
 }
 
-// close da un plazo a lo pendiente; una escritura atascada no retiene el cierre.
-func (l *transitionLog) close() {
-	close(l.lines)
+func (l *lineSink) put(line string) {
 	select {
-	case <-l.done:
-	case <-time.After(transitionFlush):
+	case l.lines <- line:
+	default:
 	}
 }
 
-func (l *transitionLog) record(component string, previous freshness, s *domain.Snapshot, reason, detail string) {
+// Write nunca espera: es la salida de log mientras el núcleo atiende.
+func (l *lineSink) Write(p []byte) (int, error) {
+	l.put(string(p))
+	return len(p), nil
+}
+
+// close da un plazo a lo pendiente; una escritura atascada no retiene el cierre.
+func (l *lineSink) close() {
+	close(l.stop)
+	select {
+	case <-l.done:
+	case <-time.After(sinkFlush):
+	}
+}
+
+// detach saca del camino del bucle lo que se escriba con log hasta que se llame
+// a la función devuelta.
+func detach() (*lineSink, func()) {
+	previous := log.Writer()
+	sink := startSink("salida de errores", func(line string) { _, _ = io.WriteString(previous, line) })
+	log.SetOutput(sink)
+	return sink, func() {
+		log.SetOutput(previous)
+		sink.close()
+	}
+}
+
+func startTransitionLog() *lineSink { return startSink("registro de frescura", writeTransition) }
+
+func (l *lineSink) record(component string, previous freshness, s *domain.Snapshot, reason, detail string) {
 	current := freshnessState(s)
 	if current.source == domain.SourceStateLive && domain.PlayerClockFrozen(s) && previous.inputs != current.inputs {
 		reason = domain.ReasonPlayerClockFrozen.Text()
@@ -92,10 +134,7 @@ func (l *transitionLog) record(component string, previous freshness, s *domain.S
 		capabilities[previous.positions], capabilities[current.positions],
 		s.Epoch, s.Sequence, s.Origin.Source.Simulator, sourceKinds[s.Origin.Source.Kind],
 		sourceTime, s.Origin.ReceivedAt, reason, detail)
-	select {
-	case l.lines <- line:
-	default: // disco atascado: se pierde diagnóstico, nunca una foto
-	}
+	l.put(line)
 }
 
 func logRoot() (string, error) {
@@ -117,7 +156,14 @@ func appendLog(line string) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	file, err := os.OpenFile(filepath.Join(dir, "freshness.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	path := filepath.Join(dir, "freshness.log")
+	flags := os.O_CREATE | os.O_APPEND | os.O_WRONLY
+	if info, err := os.Stat(path); err == nil && info.Size()+int64(len(line)) > maxFreshnessLog {
+		if os.Rename(path, path+".1") != nil {
+			flags |= os.O_TRUNC // otro lo tiene abierto: el tope manda
+		}
+	}
+	file, err := os.OpenFile(path, flags, 0o600)
 	if err != nil {
 		return err
 	}

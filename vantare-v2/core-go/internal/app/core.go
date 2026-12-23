@@ -79,6 +79,10 @@ func Serve(ctx context.Context, args Args, product *Product) (err error) {
 			return err
 		}
 	}
+	// Nada del bucle espera a quien lea stderr. Se registra primero para que
+	// sea lo último en cerrarse.
+	stderr, restore := detach()
+	defer restore()
 	adapter, speed, err := open(ctx, args)
 	if err != nil {
 		return err
@@ -135,7 +139,7 @@ func Serve(ctx context.Context, args Args, product *Product) (err error) {
 	// guardan.
 	var photo domain.Photo
 	return Drive(ctx, c, adapter, speed, publisher.DemandSource(),
-		func(failure error) { fmt.Fprintln(os.Stderr, "núcleo:", failure) },
+		func(failure error) { fmt.Fprintln(stderr, "núcleo:", failure) },
 		func(c *core.Core, fresh bool) error {
 			// Sin juego no hay fotos nuevas y la caída de storage se publica igual.
 			if !fresh {

@@ -45,7 +45,7 @@ func TestAPanicInTheFreshnessWriterDoesNotTakeTheProcessDown(t *testing.T) {
 	defer func() { writeTransition = previous }()
 	writeTransition = func(string) { panic("disco") }
 	l := startTransitionLog()
-	l.lines <- "x"
+	l.put("x")
 	select {
 	case <-l.done:
 	case <-time.After(10 * time.Second):

@@ -1,66 +1,67 @@
 package roadmap
 
 import (
-	"encoding/json"
 	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"vantare/core/internal/hubhost/corpustest"
-	"vantare/core/internal/hubhost/strict"
+	"vantare/core/internal/hubhost/module"
+	"vantare/core/internal/ipc"
+	"vantare/core/internal/jsonx"
 )
 
-func sample(t *testing.T) Publication {
+func sample(t *testing.T) ipc.RoadmapPublication {
 	t.Helper()
 	data, err := os.ReadFile("../../../../hub-web/fixtures/roadmap-publication.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var p Publication
-	if err := strict.Unmarshal(data, &p); err != nil {
+	var p ipc.RoadmapPublication
+	if err := module.Decode(data, &p); err != nil {
 		t.Fatal(err)
 	}
 	return p
 }
 
 func TestCorpus(t *testing.T) {
+	p := sample(t)
+	view, ok := Project(&p, false)
+	if !ok {
+		t.Fatal("rechazada")
+	}
+	got, err := jsonx.Marshal(reply{view})
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, m := range corpustest.Messages(t, "roadmap") {
-		if m.Where != "response" {
-			continue
+		switch m.Where {
+		case "request":
+			corpustest.Roundtrip(t, m.Name, m.Body, &struct{}{})
+		case "response":
+			var body reply
+			corpustest.Roundtrip(t, m.Name, m.Body, &body)
+			// La proyección de la publicación de ejemplo es la que Rust deja en el corpus.
+			if body.Value.Publication != nil {
+				corpustest.Equal(t, "proyección", m.Body, got)
+			}
+		default:
+			t.Errorf("sin tipo Go: %s %s", m.Where, m.Name)
 		}
-		var body struct {
-			Value View `json:"value"`
-		}
-		corpustest.Roundtrip(t, m.Name, m.Body, &body)
-		if body.Value.Publication == nil {
-			continue
-		}
-		p := sample(t)
-		view, ok := Project(&p, false)
-		if !ok {
-			t.Fatal("rechazada")
-		}
-		got, err := json.Marshal(struct {
-			Value View `json:"value"`
-		}{view})
-		if err != nil {
-			t.Fatal(err)
-		}
-		corpustest.Equal(t, "proyección", m.Body, got)
 	}
 }
 
 func TestProjectLimits(t *testing.T) {
 	for name, c := range map[string]struct {
-		change func(*Publication)
+		change func(*ipc.RoadmapPublication)
 		ok     bool
 	}{
-		"vacía":          {func(p *Publication) { p.Document.Items = []Item{} }, true},
-		"sección ajena":  {func(p *Publication) { p.Document.Items[0].Section = "private" }, false},
-		"demasiado":      {func(p *Publication) { p.Document.Items[0].Body.ES = strings.Repeat("x", MaxDocumentBytes) }, false},
-		"esquema ajeno":  {func(p *Publication) { p.Document.SchemaVersion = 3 }, false},
-		"carril antiguo": {func(p *Publication) { p.Document.Items[0].Section = "later" }, true},
+		"vacía":          {func(p *ipc.RoadmapPublication) { p.Document.Items = []ipc.RoadmapItem{} }, true},
+		"sección ajena":  {func(p *ipc.RoadmapPublication) { p.Document.Items[0].Section = "private" }, false},
+		"demasiado":      {func(p *ipc.RoadmapPublication) { p.Document.Items[0].Body.Es = strings.Repeat("x", MaxDocumentBytes) }, false},
+		"esquema ajeno":  {func(p *ipc.RoadmapPublication) { p.Document.SchemaVersion = 3 }, false},
+		"carril antiguo": {func(p *ipc.RoadmapPublication) { p.Document.Items[0].Section = "later" }, true},
 	} {
 		p := sample(t)
 		c.change(&p)

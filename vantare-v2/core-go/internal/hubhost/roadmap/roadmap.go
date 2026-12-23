@@ -2,9 +2,12 @@
 package roadmap
 
 import (
+	"encoding/json"
 	"slices"
 	"time"
 
+	"vantare/core/internal/hubhost/module"
+	"vantare/core/internal/ipc"
 	"vantare/core/internal/jsonx"
 )
 
@@ -13,36 +16,6 @@ const (
 	MaxItems         = 40
 	MaxDocumentBytes = 40_000
 )
-
-// Localized, Item, Document y Publication son el documento público que llega de
-// los servicios (roadmap_document en Rust).
-type Localized struct {
-	ES string `json:"es"`
-	EN string `json:"en"`
-	PT string `json:"pt"`
-	IT string `json:"it"`
-}
-
-type Item struct {
-	ID      string    `json:"id"`
-	Section string    `json:"section"`
-	Title   Localized `json:"title"`
-	Body    Localized `json:"body"`
-	Area    *string   `json:"area,omitempty"`
-	Version *string   `json:"version,omitempty"`
-	DueDate *string   `json:"dueDate,omitempty"`
-}
-
-type Document struct {
-	SchemaVersion uint32 `json:"schemaVersion"`
-	Items         []Item `json:"items"`
-}
-
-type Publication struct {
-	ID          string   `json:"id"`
-	Document    Document `json:"document"`
-	PublishedAt string   `json:"published_at"`
-}
 
 type ViewItem struct {
 	ID      string  `json:"id"`
@@ -66,7 +39,7 @@ type View struct {
 }
 
 // Project valida la publicación; false es un documento que Rust rechaza (denied).
-func Project(p *Publication, stale bool) (View, bool) {
+func Project(p *ipc.RoadmapPublication, stale bool) (View, bool) {
 	if p == nil {
 		return View{Stale: stale}, true
 	}
@@ -83,7 +56,7 @@ func Project(p *Publication, stale bool) (View, bool) {
 		if !slices.Contains([]string{"next", "later", "now", "done"}, it.Section) {
 			return View{}, false
 		}
-		out.Items = append(out.Items, ViewItem{it.ID, it.Section, it.Title.ES, it.Body.ES, it.Area, it.Version, it.DueDate})
+		out.Items = append(out.Items, ViewItem{it.ID, it.Section, it.Title.Es, it.Body.Es, it.Area, it.Version, it.DueDate})
 	}
 	return View{out, stale}, true
 }
@@ -98,4 +71,52 @@ func (b *Budget) Reserve(now time.Time) bool {
 	}
 	b.last = now
 	return true
+}
+
+type reply struct {
+	Value View `json:"value"`
+}
+
+// Module atiende roadmap.*.
+type Module struct {
+	view   View
+	budget Budget
+}
+
+func (*Module) Methods() []string { return []string{"roadmap.cached", "roadmap.refresh"} }
+func (*Module) Topics() []string  { return nil }
+
+func (m *Module) Request(h module.Host, _ uint32, method string, params json.RawMessage) (any, error) {
+	if err := module.Decode(params, &struct{}{}, "method"); err != nil {
+		return nil, err
+	}
+	refresh := method == "roadmap.refresh"
+	command := ipc.ServicesCommandRoadmapCached
+	if refresh {
+		if !m.budget.Reserve(h.Now()) {
+			return reply{m.view}, nil
+		}
+		command = ipc.ServicesCommandRoadmapRefresh
+	}
+	return &module.Remote{
+		Command: ipc.ServicesCommand{Command: command},
+		Done: func(_ module.Host, value any, err error) (any, error) {
+			if err != nil {
+				if refresh {
+					m.view.Stale = true
+				}
+				return nil, err
+			}
+			r, ok := value.(ipc.ServicesReply)
+			if !ok || r.Result != ipc.ServicesReplyRoadmap {
+				return nil, module.ErrDenied
+			}
+			view, ok := Project(r.Publication, r.Stale)
+			if !ok {
+				return nil, module.ErrDenied
+			}
+			m.view = view
+			return reply{view}, nil
+		},
+	}, nil
 }

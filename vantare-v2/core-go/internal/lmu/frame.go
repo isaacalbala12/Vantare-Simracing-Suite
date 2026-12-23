@@ -215,6 +215,16 @@ func slotIndex(slots []int32, id int32) int {
 	return -1
 }
 
+// lapped dice si algún coche tiene vueltas cerradas.
+func (f *frame) lapped() bool {
+	for i := range f.vehicles[:f.count] {
+		if f.vehicles[i].laps > 0 {
+			return true
+		}
+	}
+	return false
+}
+
 func (v *vehicle) read(b []byte) bool {
 	driver, driverOK := readText(b[4:36], v.driver, true)
 	name, nameOK := readText(b[36:100], v.name, false)

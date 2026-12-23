@@ -157,8 +157,10 @@ func (t *translator) sessionMatches() bool {
 
 func (t *translator) trackSession(now time.Duration) {
 	f := &t.frame
+	// Un reloj que retrocede es otra sesión. La excepción es el paso de las 24 h
+	// en plena carrera, y solo si alguien conserva vueltas.
 	reset := t.lastClock.ok && f.clock.ok && f.clock.value < t.lastClock.value &&
-		!(t.lastClock.value >= 24*time.Hour && f.clock.value < time.Minute)
+		!(t.lastClock.value >= 24*time.Hour && f.clock.value < time.Minute && f.lapped())
 	if f.clock.ok {
 		t.lastClock = f.clock
 	}

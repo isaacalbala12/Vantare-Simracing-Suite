@@ -29,6 +29,17 @@ type Options struct {
 	NotificationsEnabled func() bool
 }
 
+// greeter es lo que se necesita del anfitrión además de [module.Host]: saber si
+// la interfaz ya ha saludado.
+type greeter interface{ Handshaken() bool }
+
+func greeted(h module.Host) bool {
+	g, ok := h.(greeter)
+	return !ok || g.Handshaken()
+}
+
+func scopeOf(h module.Host) scope { return scope{status: h.Status(), closing: h.Closing()} }
+
 // Module atiende calendar.*.
 type Module struct {
 	store
@@ -211,7 +222,7 @@ func (m *Module) Request(h module.Host, id uint32, method string, data json.RawM
 func (m *Module) completeRefresh(h module.Host, value any, failed error) (View, error) {
 	now := h.Now().UnixMilli()
 	status := h.Status()
-	enabled := allowed(status.Access) && status.Rights == module.Connected && m.notifications()
+	enabled := allowed(status.Access) && status.Rights == module.Connected && !h.Closing() && m.notifications()
 	var view View
 	err := failed
 	switch reply, ok := value.(ipc.ServicesReply); {
@@ -292,7 +303,7 @@ func (m *Module) refreshNotices(official, fallback *string, now int64, enabled, 
 }
 
 func (m *Module) testNotice(h module.Host, id uint32, status module.CoreStatus, now time.Time) (any, error) {
-	if status.Rights != module.Connected {
+	if status.Rights != module.Connected || h.Closing() {
 		return nil, module.ErrDenied
 	}
 	if !m.notifications() {
@@ -327,7 +338,7 @@ func observation(h module.Host) *ipc.AccountObservation {
 
 func (m *Module) arm(h module.Host, p params, now time.Time) (LaunchView, *ConfigView, error) {
 	var none LaunchView
-	if (scope{status: h.Status()}).stop(p.ArmedGeneration) != "" {
+	if scopeOf(h).stop(p.ArmedGeneration) != "" {
 		return none, nil, module.ErrDenied
 	}
 	observed := observation(h)
@@ -407,7 +418,7 @@ func (m *Module) tickLaunch(h module.Host, now time.Time) error {
 	if m.launch.residentAt.IsZero() || now.Sub(m.launch.residentAt) >= 500*time.Millisecond {
 		m.launch.resident, m.launch.residentAt = m.options.Launcher.Resident(), now
 	}
-	in := inputs{scope: scope{status: h.Status()}, resident: m.launch.resident, alertsReady: true}
+	in := inputs{scope: scopeOf(h), resident: m.launch.resident, alertsReady: true}
 	if m.launch.automatic != nil {
 		in.alertsReady, in.autoEnabled, in.candidates = m.launchSources(now.UnixMilli())
 	}
@@ -450,10 +461,12 @@ func (m *Module) Tick(h module.Host) error {
 	wall := now.UnixMilli()
 	status := h.Status()
 	enabled := allowed(status.Access) && status.Rights == module.Connected
+	// El archivo de avisos de pista se mantiene aun cerrando.
 	m.tickFeed(&m.feed, now, enabled, status.Live)
 	if err := m.tickLaunch(h, now); err != nil {
 		return err
 	}
+	enabled = enabled && greeted(h) && !h.Closing()
 	if enabled && status.Services == module.Connected && !m.refreshing && m.pollDue(wall) &&
 		(m.attempted.IsZero() || now.Sub(m.attempted) >= time.Second) {
 		m.attempted = now

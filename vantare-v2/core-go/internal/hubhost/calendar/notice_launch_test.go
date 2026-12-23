@@ -81,13 +81,18 @@ func (f *fakeLauncher) Launch(_, profile, _, _ string) (string, error) {
 
 type host struct {
 	module.Host
-	status     module.CoreStatus
-	now        time.Time
-	policy     ipc.Policy
-	events     []string
-	background []func(module.Host, any, error) error
-	asked      []*module.Remote
+	status       module.CoreStatus
+	now          time.Time
+	policy       ipc.Policy
+	events       []string
+	background   []func(module.Host, any, error) error
+	asked        []*module.Remote
+	closing      bool
+	unhandshaken bool
 }
+
+func (h *host) Closing() bool    { return h.closing }
+func (h *host) Handshaken() bool { return !h.unhandshaken }
 
 func (h *host) Status() module.CoreStatus { return h.status }
 func (h *host) Now() time.Time            { return h.now }

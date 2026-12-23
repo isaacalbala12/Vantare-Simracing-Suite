@@ -307,7 +307,7 @@ func compareValue(t *testing.T, path string, want, got any, allowed map[string]d
 
 // latest es la copia propia de la última foto publicada.
 func latestPhoto(c *core.Core) *domain.Snapshot {
-	photo := &core.Photo{}
+	photo := &domain.Photo{}
 	c.Latest(photo)
 	return &photo.Snapshot
 }

@@ -20,7 +20,7 @@ func (r Reject) Error() string {
 
 // merge valida, sanea, deriva y numera la observación sobre next. No arrastra
 // valores de la foto previa: cada observación es el estado completo.
-func (c *Core) merge(next *Photo, observation *domain.Observation) error {
+func (c *Core) merge(next *domain.Photo, observation *domain.Observation) error {
 	clear(c.seen)
 	for i := range observation.State.Cars {
 		id := observation.State.Cars[i].ID
@@ -29,7 +29,7 @@ func (c *Core) merge(next *Photo, observation *domain.Observation) error {
 		}
 		c.seen[id] = struct{}{}
 	}
-	next.copyState(&observation.State)
+	next.CopyState(&observation.State)
 	next.Origin = observation.Origin
 	state := &next.State
 	sanitize(state)

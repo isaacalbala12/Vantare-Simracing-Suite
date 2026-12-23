@@ -380,7 +380,7 @@ func TestLatestWaitsForTheSwap(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		var photo Photo
+		var photo domain.Photo
 		r.Latest(&photo)
 	}()
 	select {

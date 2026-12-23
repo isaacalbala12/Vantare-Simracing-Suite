@@ -495,7 +495,7 @@ func TestNativeEstimateAndCumulativeSectorTwo(t *testing.T) {
 }
 
 func latestPhoto(c *core.Core) *domain.Snapshot {
-	var photo core.Photo
+	var photo domain.Photo
 	c.Latest(&photo)
 	return &photo.Snapshot
 }

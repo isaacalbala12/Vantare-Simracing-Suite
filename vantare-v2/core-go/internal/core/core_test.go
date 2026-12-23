@@ -32,14 +32,14 @@ func TestFuelAndDeltaAreBuiltAcrossPhotos(t *testing.T) {
 func TestPauseRestoresTheLastLivePhotoButNotAnotherSession(t *testing.T) {
 	c := New(1)
 	observe(t, c, observation(0, 0, 0.5))
-	var live Photo
+	var live domain.Photo
 	live.CopyFrom(c.snapshot())
 	c.Tick(ms(500))
 	eq(t, c.snapshot().State.SourceState, domain.SourceStateStale, "silencio")
 	paused := observation(ms(600), 0, 0.9)
 	paused.State.SourceState = domain.SourceStatePaused
 	observe(t, c, paused)
-	var retained Photo
+	var retained domain.Photo
 	retained.CopyFrom(c.snapshot())
 	eq(t, retained.State.DrivingSituation, domain.DrivingSituationUnknown, "pausa en confirmación")
 	retained.State.SourceState = domain.SourceStateLive
@@ -255,7 +255,7 @@ func TestReadersCoalesceAndNeverShareMemory(t *testing.T) {
 	r := c.Subscribe()
 	dead := c.Subscribe()
 	dead.Close()
-	var photo Photo
+	var photo domain.Photo
 	<-r.Wake()
 	r.Latest(&photo)
 	eq(t, photo.Sequence, 0, "vacía antes de observar")
@@ -284,7 +284,7 @@ func TestConcurrentReaderSeesMonotonicSequences(t *testing.T) {
 	r := c.Subscribe()
 	done := make(chan uint64)
 	go func() {
-		var photo Photo
+		var photo domain.Photo
 		seen := uint64(0)
 		for range r.Wake() {
 			r.Latest(&photo)
@@ -300,7 +300,7 @@ func TestConcurrentReaderSeesMonotonicSequences(t *testing.T) {
 		o.Origin.ReceivedAt, o.Origin.SourceTime = ms(i), ms(i)
 		observe(t, c, o)
 	}
-	var last Photo
+	var last domain.Photo
 	r.Latest(&last)
 	c.Close()
 	<-done
@@ -312,7 +312,7 @@ func TestConcurrentReaderSeesMonotonicSequences(t *testing.T) {
 func TestPhotoCopyIsDeep(t *testing.T) {
 	var src domain.Snapshot
 	fill(reflect.ValueOf(&src).Elem())
-	var photo Photo
+	var photo domain.Photo
 	for range 2 {
 		photo.CopyFrom(&src)
 		if !reflect.DeepEqual(photo.Snapshot, src) {

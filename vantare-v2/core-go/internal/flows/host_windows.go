@@ -2,7 +2,7 @@
 // acotada del último corte.
 //
 // El núcleo reutiliza la memoria de sus fotos en cada publicación, así que aquí
-// nunca se retiene su puntero: cada goroutine lee solo de su propia core.Photo.
+// nunca se retiene su puntero: cada goroutine lee solo de su propia domain.Photo.
 
 package flows
 
@@ -13,7 +13,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"vantare/core/internal/core"
 	"vantare/core/internal/domain"
 	"vantare/core/internal/ipc/pipe"
 )
@@ -40,7 +39,7 @@ type frameReply struct {
 // copia la foto del frame en photo, que es del que pide.
 type ownerRequest struct {
 	cursor    *Cursor
-	photo     *core.Photo
+	photo     *domain.Photo
 	frame     chan frameReply
 	recording string
 	done      chan error
@@ -48,7 +47,7 @@ type ownerRequest struct {
 
 type eventCut struct {
 	mu    sync.Mutex
-	photo core.Photo
+	photo domain.Photo
 	tail  Cursor
 	ring  []Event
 }
@@ -95,7 +94,7 @@ func StartEventHost(name string, epoch uint64, recording string, accept func(pip
 		stopped:  make(chan struct{}),
 	}
 	owner := &eventOwner{host: h, journal: journal}
-	for _, photo := range []*core.Photo{&h.cut.photo, &owner.photo} {
+	for _, photo := range []*domain.Photo{&h.cut.photo, &owner.photo} {
 		photo.Snapshot = domain.DefaultSnapshot()
 		photo.Epoch = epoch
 	}
@@ -178,7 +177,7 @@ func (h *EventHost) own(owner *eventOwner) {
 type eventOwner struct {
 	host     *EventHost
 	journal  *Journal
-	photo    core.Photo
+	photo    domain.Photo
 	ring     []Event
 	reported RecordingCause
 }
@@ -275,7 +274,7 @@ func (h *EventHost) serve(client *pipe.Pipe) error {
 	}
 	reply := make(chan frameReply, 1)
 	// Tras un plazo agotado no se reutiliza: se vuelve sin tocarla.
-	photo := &core.Photo{}
+	photo := &domain.Photo{}
 	timeout := time.NewTimer(pipe.IOTimeout)
 	defer timeout.Stop()
 	for !h.stop.IsSet() {

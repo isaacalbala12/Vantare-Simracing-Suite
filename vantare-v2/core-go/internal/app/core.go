@@ -133,7 +133,7 @@ func Serve(ctx context.Context, args Args, product *Product) (err error) {
 
 	// Un solo búfer: publicador, derechos, eventos y series copian lo que
 	// guardan.
-	var photo core.Photo
+	var photo domain.Photo
 	return Drive(ctx, c, adapter, speed, publisher.DemandSource(),
 		func(failure error) { fmt.Fprintln(os.Stderr, "núcleo:", failure) },
 		func(c *core.Core, fresh bool) error {

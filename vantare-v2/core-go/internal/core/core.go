@@ -37,9 +37,9 @@ type Core struct {
 	epoch         uint64
 	demandPending bool
 
-	photos  [4]Photo
-	current *Photo // la publicada
-	live    *Photo // última viva, para no reconstruir datos durante la pausa
+	photos  [4]domain.Photo
+	current *domain.Photo // la publicada
+	live    *domain.Photo // última viva, para no reconstruir datos durante la pausa
 
 	// lastAdvance es el ReceivedAt de la última observación en que el reloj de
 	// la fuente avanzó (o la fuente no expone reloj).
@@ -74,7 +74,7 @@ func New(epoch uint64) *Core {
 // Latest copia en dst la última foto publicada, para el propio escritor. No se
 // entrega un puntero a la del núcleo porque la reutiliza: quien lo guardaba lo
 // leía mientras se escribía otra foto encima.
-func (c *Core) Latest(dst *Photo) { dst.CopyFrom(&c.current.Snapshot) }
+func (c *Core) Latest(dst *domain.Photo) { dst.CopyFrom(&c.current.Snapshot) }
 
 // FreshnessReason explica el estado de frescura vigente.
 func (c *Core) FreshnessReason() string { return c.reason.Text() }
@@ -131,7 +131,7 @@ func (c *Core) Observe(observation *domain.Observation) error {
 	}
 	c.lastSource, c.hasLastSource = origin.SourceTime, origin.HasSourceTime
 	if paused && c.live != nil && sameScope(&c.live.Snapshot, &next.Snapshot) {
-		next.copyState(&c.live.State)
+		next.CopyState(&c.live.State)
 		next.State.SourceState = domain.SourceStatePaused
 	}
 	// Paused exige confirmaciones periódicas del adaptador: su silencio caduca
@@ -205,7 +205,7 @@ func (c *Core) publishStale(reason domain.Reason) {
 }
 
 // free es una foto que no está publicada ni es la última viva.
-func (c *Core) free() *Photo {
+func (c *Core) free() *domain.Photo {
 	for i := range c.photos {
 		if p := &c.photos[i]; p != c.current && p != c.live {
 			return p
@@ -214,7 +214,7 @@ func (c *Core) free() *Photo {
 	panic("core: sin foto libre")
 }
 
-func (c *Core) publish(next *Photo) {
+func (c *Core) publish(next *domain.Photo) {
 	if c.Events != nil {
 		c.Events.Observe(&c.current.Snapshot, &next.Snapshot)
 	}
@@ -232,11 +232,7 @@ func (c *Core) publish(next *Photo) {
 	if domain.PlayerClockFrozen(&next.Snapshot) && c.live != nil && sameScope(&c.live.Snapshot, &next.Snapshot) {
 		live = c.free()
 		live.CopyFrom(&next.Snapshot)
-		live.State.Player = nil
-		if player := c.live.State.Player; player != nil {
-			live.player = *player
-			live.State.Player = &live.player
-		}
+		live.SetPlayer(c.live.State.Player)
 		from, to := &c.live.State.Capabilities, &live.State.Capabilities
 		to.DriverInputs = from.DriverInputs
 		to.Powertrain = from.Powertrain
@@ -247,7 +243,7 @@ func (c *Core) publish(next *Photo) {
 	c.live = live
 }
 
-func (c *Core) swap(next *Photo) {
+func (c *Core) swap(next *domain.Photo) {
 	c.mu.Lock()
 	c.current = next
 	c.mu.Unlock()
@@ -287,7 +283,7 @@ func (c *Core) Subscribe() *Reader {
 }
 
 // Latest copia en dst la última foto publicada.
-func (r *Reader) Latest(dst *Photo) {
+func (r *Reader) Latest(dst *domain.Photo) {
 	r.core.mu.RLock()
 	defer r.core.mu.RUnlock()
 	dst.CopyFrom(&r.core.current.Snapshot)

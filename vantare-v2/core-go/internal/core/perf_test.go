@@ -86,7 +86,7 @@ func TestSteadyStateDoesNotAllocate(t *testing.T) {
 	c := core.New(1)
 	c.Events = &sink{}
 	reader := c.Subscribe()
-	var photo core.Photo
+	var photo domain.Photo
 	step := func() {
 		o := source.next()
 		if err := c.Observe(o); err != nil {
@@ -117,7 +117,7 @@ func TestMemoryDoesNotGrow(t *testing.T) {
 	source := &driving{rows: recording(t)}
 	c := core.New(1)
 	reader := c.Subscribe()
-	var photo core.Photo
+	var photo domain.Photo
 	pass := func(n int) {
 		for i := range len(source.rows) {
 			o := source.next()
@@ -158,7 +158,7 @@ func BenchmarkPhoto47(b *testing.B) {
 	source := &driving{rows: recording(b)}
 	c := core.New(1)
 	reader := c.Subscribe()
-	var photo core.Photo
+	var photo domain.Photo
 	for range len(source.rows) {
 		if err := c.Observe(source.next()); err != nil {
 			b.Fatal(err)

@@ -27,7 +27,7 @@ func TestCarreraCreibleParaElNucleo(t *testing.T) {
 		t.Fatal("la misma semilla no repite la carrera")
 	}
 	var eventos []lmu.ReplayEvent
-	replay := func() *core.Photo {
+	replay := func() *domain.Photo {
 		c := core.New(1)
 		defer c.Close()
 		lector := lmu.NewReplay("1.4.2.0", eventos)
@@ -36,7 +36,7 @@ func TestCarreraCreibleParaElNucleo(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		foto := &core.Photo{}
+		foto := &domain.Photo{}
 		c.Latest(foto)
 		return foto
 	}

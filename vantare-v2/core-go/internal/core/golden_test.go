@@ -410,7 +410,7 @@ func (v *invariants) photo(t testing.TB, s *domain.Snapshot) {
 
 // latest es la copia propia de la última foto publicada.
 func latest(c *core.Core) *domain.Snapshot {
-	photo := &core.Photo{}
+	photo := &domain.Photo{}
 	c.Latest(photo)
 	return &photo.Snapshot
 }

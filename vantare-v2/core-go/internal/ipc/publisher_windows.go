@@ -13,7 +13,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"vantare/core/internal/core"
 	"vantare/core/internal/domain"
 	"vantare/core/internal/ipc/pipe"
 )
@@ -46,7 +45,7 @@ type Publisher struct {
 	// photo es la copia propia de la última foto: se escribe en Publish y cada
 	// suscriptor la codifica con el cerrojo de lectura, nunca mientras envía.
 	photoMu   sync.RWMutex
-	photo     core.Photo
+	photo     domain.Photo
 	closed    bool
 	last      *Revision
 	recording *RecordingEvent

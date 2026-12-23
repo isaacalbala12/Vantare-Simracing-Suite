@@ -32,7 +32,7 @@ func replayPhotos(path string, build []string, now time.Duration, c *core.Core, 
 		return err
 	}
 	defer replay.Close()
-	var latest core.Photo
+	var latest domain.Photo
 	for {
 		observation, ok, err := replay.Poll(now)
 		if err != nil || !ok {
@@ -71,7 +71,7 @@ func corpus(name, testdata string) (io.Reader, error) {
 				return nil, err
 			}
 			c.Tick(500 * time.Millisecond)
-			var stale core.Photo
+			var stale domain.Photo
 			c.Latest(&stale)
 			if err := emit(&stale.Snapshot); err != nil {
 				return nil, err

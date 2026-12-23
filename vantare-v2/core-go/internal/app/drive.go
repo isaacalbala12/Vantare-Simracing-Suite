@@ -36,7 +36,7 @@ func Drive(ctx context.Context, c *core.Core, adapter domain.Adapter, speed floa
 	demandRevision := uint64(math.MaxUint64)
 	timer := time.NewTimer(time.Hour)
 	defer timer.Stop()
-	var photo core.Photo
+	var photo domain.Photo
 	c.Latest(&photo)
 	freshness := freshnessState(&photo.Snapshot)
 	transitions := startTransitionLog()

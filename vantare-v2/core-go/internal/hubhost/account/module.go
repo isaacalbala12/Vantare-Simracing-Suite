@@ -47,7 +47,12 @@ func (*Module) Methods() []string {
 func (*Module) Topics() []string { return []string{"account"} }
 
 func (m *Module) view(h module.Host) View {
-	return m.state.view(h.Status().Access, h.Now(), m.wall())
+	status := h.Status()
+	view := m.state.view(status.Access, h.Now(), m.wall())
+	if m.state.reducer.sessionKnown() {
+		view.Person = status.Person
+	}
+	return view
 }
 
 func (m *Module) current(h module.Host) (any, error) { return reply{m.view(h)}, nil }

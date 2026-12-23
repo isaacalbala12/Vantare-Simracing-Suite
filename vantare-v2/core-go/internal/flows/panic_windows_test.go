@@ -79,4 +79,10 @@ func TestAPanicInTheEventPipeDoesNotTakeTheProcessDown(t *testing.T) {
 	snapshot := domain.DefaultSnapshot()
 	host.Publish(&snapshot, NewJournal(host.Base()))
 	host.Close()
+	// La tubería no queda abierta: el nombre vuelve a estar libre.
+	again, err := StartEventHost(name, 1, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again.Close()
 }

@@ -235,12 +235,15 @@ func (h *ServicesHost) listen(listener *pipe.Listener, first *pipe.Pipe) {
 		defer h.mu.Unlock()
 		h.finish()
 	}()
-	for client := first; ; client = nil {
+	client := first
+	// La instancia pendiente se suelta al cerrar y también si algo entra en pánico.
+	defer func() {
+		if client != nil {
+			client.Close()
+		}
+	}()
+	for ; ; client = nil {
 		if h.stop.IsSet() {
-			// Cierre pedido antes de atender: la instancia pendiente se suelta.
-			if client != nil {
-				client.Close()
-			}
 			return
 		}
 		if client == nil {

@@ -49,6 +49,12 @@ func TestAPanicServingTheHubDoesNotTakeTheProcessDown(t *testing.T) {
 	}
 	host.mu.Unlock()
 	host.Close()
+	// La tubería no queda abierta: el nombre vuelve a estar libre.
+	again, err := StartServicesHost(photo, ServicesOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	again.Close()
 }
 
 // El hilo de estado cae sin tirar el núcleo y el cierre no lo espera.

@@ -246,11 +246,15 @@ func (h *EventHost) accept(listener *pipe.Listener, next *pipe.Pipe, accept func
 	defer h.workers.Done()
 	var clients sync.WaitGroup
 	var live atomic.Int32
+	var client *pipe.Pipe // aceptada y aún sin dueño
 	defer func() {
+		if client != nil {
+			client.Close()
+		}
 		clients.Wait()
 		next.Close()
 	}()
-	for !h.stop.IsSet() {
+	for ; !h.stop.IsSet(); client = nil {
 		err := next.Accept()
 		if h.stop.IsSet() {
 			return
@@ -260,7 +264,7 @@ func (h *EventHost) accept(listener *pipe.Listener, next *pipe.Pipe, accept func
 			log.Printf("events: instancia: %v", instanceErr)
 			return
 		}
-		client := next
+		client = next
 		next = fresh
 		peer, peerErr := client.ClientPeer()
 		if err != nil || live.Load() >= maxEventClients || peerErr != nil || !accept(peer) {
@@ -269,6 +273,7 @@ func (h *EventHost) accept(listener *pipe.Listener, next *pipe.Pipe, accept func
 		}
 		live.Add(1)
 		clients.Add(1)
+		client := client
 		guard.Go("consumidor de eventos", func() {
 			defer clients.Done()
 			defer live.Add(-1)

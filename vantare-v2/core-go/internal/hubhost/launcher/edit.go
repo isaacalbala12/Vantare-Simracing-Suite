@@ -6,6 +6,7 @@ import (
 	"slices"
 	"time"
 
+	"vantare/core/internal/hubhost"
 	"vantare/core/internal/hubhost/module"
 	"vantare/core/internal/hubhost/shortcuts"
 	"vantare/core/internal/jsonx"
@@ -46,9 +47,16 @@ func store(path string, data []byte) (*engine.Store, error) {
 	return s, nil
 }
 
-func replace(s *engine.Store, document engine.Document, conflict *module.Error) error {
+// before es weigh del documento antes de tocarlo: los cambios pueden compartir
+// memoria con el de s.
+func replace(s *engine.Store, document engine.Document, before int, conflict *module.Error) error {
 	if err := sortImported(&document); err != nil {
 		return err
+	}
+	// No se guarda lo que luego no se podría enseñar entero. Lo que ya se pasó
+	// puede editarse mientras no crezca.
+	if size := weigh(&document); size > hubhost.Limit-viewOverhead && size > before {
+		return module.ErrProtected
 	}
 	return saveError(s.Replace(document), conflict)
 }
@@ -68,11 +76,12 @@ func edit(path, revision string, change func(*engine.Document) error) error {
 	if err != nil {
 		return err
 	}
+	before := weigh(&s.Document)
 	document := s.Document
 	if err := change(&document); err != nil {
 		return err
 	}
-	return replace(s, document, errConflict)
+	return replace(s, document, before, errConflict)
 }
 
 func validID(id string) bool {

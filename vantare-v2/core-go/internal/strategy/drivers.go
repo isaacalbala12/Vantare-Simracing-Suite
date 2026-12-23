@@ -40,154 +40,82 @@ type driver struct {
 	fuel, ve int64
 }
 
-func (p *DriverProfile) driver() (driver, error) {
-	var d driver
-	if err := require(strings.TrimSpace(p.DriverID) != "", "driverId"); err != nil {
-		return d, err
-	}
-	if err := require((p.Profile != nil) != (p.Manual != nil), "driver exactly one profile/manual"); err != nil {
-		return d, err
-	}
+func (c *validator) driver(p *DriverProfile) driver {
+	c.check(strings.TrimSpace(p.DriverID) != "", "driverId")
+	c.check((p.Profile != nil) != (p.Manual != nil), "driver exactly one profile/manual")
 	var base, fuel, ve float64
 	if m := p.Manual; m != nil {
-		if err := source(m.Provenance, m.Confidence); err != nil {
-			return d, err
-		}
+		c.declared(m.Provenance, m.Confidence)
 		base, fuel, ve = float64(m.BaseLapSeconds), float64(m.FuelPerLapLiters), float64(m.VEPerLapPercent)
 	} else {
 		v := p.Profile
-		if err := require(str(get(v, "contractVersion")) == "pilotprofile.v1", "pilotprofile version"); err != nil {
-			return d, err
-		}
+		c.check(str(get(v, "contractVersion")) == "pilotprofile.v1", "pilotprofile version")
 		for _, key := range []string{"profileId", "combinationId", "displayName"} {
-			if err := require(nonempty(get(v, key)), "pilotprofile identity"); err != nil {
-				return d, err
-			}
+			c.check(nonempty(get(v, key)), "pilotprofile identity")
 		}
-		if err := require(len(str(get(v, "profileId"))) <= 128, "profileId length"); err != nil {
-			return d, err
-		}
-		if err := require(slices.Contains([]string{"dry", "wet", "mixed"}, str(get(v, "condition"))), "profile condition"); err != nil {
-			return d, err
-		}
+		c.check(len(str(get(v, "profileId"))) <= 128, "profileId length")
+		c.check(slices.Contains([]string{"dry", "wet", "mixed"}, str(get(v, "condition"))), "profile condition")
 		at := str(get(v, "exportedAt"))
 		_, err := parseRFC3339(at)
-		if err := require(err == nil && !strings.HasPrefix(at, "0001-"), "profile exportedAt"); err != nil {
-			return d, err
+		c.check(err == nil && !strings.HasPrefix(at, "0001-"), "profile exportedAt")
+		c.do(projectionProvenance(get(v, "provenance")))
+		number := func(family, key, field string) float64 {
+			n, ok := asF64(get(v, family, key))
+			c.check(ok, field)
+			return n
 		}
-		if err := projectionProvenance(get(v, "provenance")); err != nil {
-			return d, err
-		}
-		var ok bool
-		if base, ok = asF64(get(v, "pace", "baseSeconds")); !ok {
-			return d, errors.New("invalid_input: driver pace")
-		}
-		if fuel, ok = asF64(get(v, "fuel", "meanPerLap")); !ok {
-			return d, errors.New("invalid_input: driver fuel")
-		}
-		if ve, ok = asF64(get(v, "ve", "meanPerLap")); !ok {
-			return d, errors.New("invalid_input: driver VE")
-		}
+		base = number("pace", "baseSeconds", "driver pace")
+		fuel = number("fuel", "meanPerLap", "driver fuel")
+		ve = number("ve", "meanPerLap", "driver VE")
 	}
-	if err := require(finite(base) && base > 0, "driver pace"); err != nil {
-		return d, err
-	}
-	d = driver{id: p.DriverID, base: base}
-	var err error
-	if d.fuel, err = units(fuel); err != nil {
-		return d, err
-	}
-	d.ve, err = units(ve)
-	return d, err
+	c.check(finite(base) && base > 0, "driver pace")
+	return driver{id: p.DriverID, base: base, fuel: c.units(fuel), ve: c.units(ve)}
 }
 
 func buildDrivers(input *Input, profiles []DriverProfile, sequence []string, limits map[string]DriverLimit, levels []savingLevel) ([]driver, error) {
+	c := inputChecks()
 	var out []driver
 	if len(profiles) == 0 {
-		if err := require(len(sequence) == 0 && len(limits) == 0, "driver rules require driverProfiles"); err != nil {
-			return nil, err
-		}
-		fuel, err := units(float64(input.FuelPerLapLiters.Value))
-		if err != nil {
-			return nil, err
-		}
-		ve, err := units(float64(input.VEPerLapPercent.Value))
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, driver{base: float64(input.BaseLapSeconds.Value), fuel: fuel, ve: ve})
+		c.check(len(sequence) == 0 && len(limits) == 0, "driver rules require driverProfiles")
+		out = append(out, driver{base: float64(input.BaseLapSeconds.Value),
+			fuel: c.units(float64(input.FuelPerLapLiters.Value)), ve: c.units(float64(input.VEPerLapPercent.Value))})
 	}
 	seen := map[string]bool{}
 	for i := range profiles {
-		d, err := profiles[i].driver()
-		if err != nil {
-			return nil, err
-		}
-		if err := require(!seen[d.id], "duplicate driver"); err != nil {
-			return nil, err
-		}
+		d := c.driver(&profiles[i])
+		c.check(!seen[d.id], "duplicate driver")
 		seen[d.id] = true
 		out = append(out, d)
 	}
 	for _, d := range out {
 		for _, level := range levels {
 			const exceeds = "saving exceeds driver consumption"
-			fuel, err := units(float64(level.FuelSavedPerLap))
-			if err != nil {
-				return nil, err
-			}
-			if err := require(fuel <= d.fuel, exceeds); err != nil {
-				return nil, err
-			}
-			ve, err := units(float64(level.VESavedPerLap))
-			if err != nil {
-				return nil, err
-			}
-			if err := require(ve <= d.ve, exceeds); err != nil {
-				return nil, err
-			}
+			c.check(c.units(float64(level.FuelSavedPerLap)) <= d.fuel, exceeds)
+			c.check(c.units(float64(level.VESavedPerLap)) <= d.ve, exceeds)
 		}
 	}
 	for _, id := range sequence {
-		if err := require(seen[id], "sequence driver absent"); err != nil {
-			return nil, err
-		}
+		c.check(seen[id], "sequence driver absent")
 	}
 	for _, id := range sortedKeys(limits) {
 		l := limits[id]
-		if err := require(seen[id], "limit driver absent"); err != nil {
-			return nil, err
-		}
-		if err := require((l.MinLaps == nil || *l.MinLaps <= input.RaceLaps) && (l.MaxLaps == nil || *l.MaxLaps <= input.RaceLaps), "driver lap limit"); err != nil {
-			return nil, err
-		}
-		if err := require(l.MinLaps == nil || l.MaxLaps == nil || *l.MinLaps <= *l.MaxLaps, "driver lap range"); err != nil {
-			return nil, err
-		}
+		c.check(seen[id], "limit driver absent")
+		c.check((l.MinLaps == nil || *l.MinLaps <= input.RaceLaps) && (l.MaxLaps == nil || *l.MaxLaps <= input.RaceLaps), "driver lap limit")
+		c.check(l.MinLaps == nil || l.MaxLaps == nil || *l.MinLaps <= *l.MaxLaps, "driver lap range")
 		for _, v := range []*F64{l.MaxContinuousTimeSeconds, l.MaxTotalTimeSeconds} {
-			if v == nil {
-				continue
-			}
-			if err := nonnegative(*v, "driver time limit"); err != nil {
-				return nil, err
-			}
-			if err := require(*v > 0, "driver time limit"); err != nil {
-				return nil, err
+			if v != nil {
+				c.check(finite(float64(*v)) && *v > 0, "driver time limit")
 			}
 		}
 		for _, w := range l.Unavailable {
-			if err := require(w.FromLap > 0 && w.ToLap >= w.FromLap && w.ToLap <= input.RaceLaps, "driver unavailable lap range"); err != nil {
-				return nil, err
-			}
+			c.check(w.FromLap > 0 && w.ToLap >= w.FromLap && w.ToLap <= input.RaceLaps, "driver unavailable lap range")
 		}
 		for _, w := range l.UnavailableTime {
 			from, to := float64(w.FromSeconds), float64(w.ToSeconds)
-			if err := require(finite(from) && finite(to) && from >= 0 && to > from, "driver unavailable time range"); err != nil {
-				return nil, err
-			}
+			c.check(finite(from) && finite(to) && from >= 0 && to > from, "driver unavailable time range")
 		}
 	}
-	return out, nil
+	return out, c.err
 }
 
 func (m *model) driverIndex(id string) (int, error) {

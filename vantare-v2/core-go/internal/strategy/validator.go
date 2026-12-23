@@ -257,3 +257,27 @@ func (c *validator) projectionContract(v any) {
 	}
 	c.projectionPit(get(v, "pit"))
 }
+
+// ---------------------------------------------------------------------------
+// Entrada del modelo: rechazos «invalid_input: …».
+
+func inputChecks() *validator { return &validator{prefix: "invalid_input: "} }
+
+func (c *validator) nonnegative(value F64, field string) {
+	c.check(finite(float64(value)) && value >= 0, field)
+}
+
+// units pasa a millonésimas; el rechazo queda guardado.
+func (c *validator) units(value float64) int64 {
+	n, err := units(value)
+	c.do(err)
+	return n
+}
+
+// declared es un parámetro escrito por el usuario o de referencia.
+func (c *validator) declared(provenance, confidence any) {
+	kind := str(get(provenance, "kind"))
+	c.check(kind == "manual" || kind == "reference", "source.kind")
+	c.do(projectionProvenance(provenance))
+	c.do(projectionConfidence(confidence))
+}

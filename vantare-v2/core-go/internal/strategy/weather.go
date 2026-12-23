@@ -1,7 +1,6 @@
 package strategy
 
 import (
-	"errors"
 	"math"
 	"slices"
 )
@@ -70,21 +69,17 @@ func newWeatherModel(input *Input, plan *WeatherPlan, drivers []driver, tyres *t
 	m.timeline = timeline(plan.Scenario, input.RaceLaps, thresholds)
 	m.projection = projection
 	m.parameters = map[string]*WeatherBucket{}
+	c := inputChecks()
 	for _, p := range plan.BucketParameters {
-		if err := require(validBucket(p.Bucket) && m.parameters[p.Bucket] == nil, "weather bucket duplicate/invalid"); err != nil {
-			return m, err
-		}
-		if err := source(p.Provenance, p.Confidence); err != nil {
-			return m, err
-		}
-		if err := require(finite(float64(p.PaceDeltaSeconds)), "weather pace delta"); err != nil {
-			return m, err
-		}
-		for _, v := range []*F64{p.FuelPerLapLiters, p.VEPerLapPercent} {
-			if v != nil {
-				if _, err := units(float64(*v)); err != nil {
-					return m, err
-				}
+		c.check(validBucket(p.Bucket) && m.parameters[p.Bucket] == nil, "weather bucket duplicate/invalid")
+		c.declared(p.Provenance, p.Confidence)
+		c.check(finite(float64(p.PaceDeltaSeconds)), "weather pace delta")
+		for _, f := range []struct {
+			family string
+			value  *F64
+		}{{"fuelConsumption", p.FuelPerLapLiters}, {"virtualEnergyConsumption", p.VEPerLapPercent}} {
+			if f.value != nil {
+				c.units(float64(*f.value))
 			}
 		}
 		for _, f := range []struct {
@@ -92,68 +87,47 @@ func newWeatherModel(input *Input, plan *WeatherPlan, drivers []driver, tyres *t
 			value  *F64
 		}{{"fuelConsumption", p.FuelPerLapLiters}, {"virtualEnergyConsumption", p.VEPerLapPercent}} {
 			family := get(projection, f.family)
-			if f.value != nil && str(get(family, "presence")) == "valid" && has(get(family, "byClimateBucket"), p.Bucket) {
-				return m, errors.New("invalid_input: weather consumption duplicates projection authority")
-			}
+			c.check(f.value == nil || str(get(family, "presence")) != "valid" || !has(get(family, "byClimateBucket"), p.Bucket),
+				"weather consumption duplicates projection authority")
 		}
 		seen := map[string]bool{}
 		for _, dp := range p.DriverProfiles {
-			if err := require(dp.DriverID != "" && !seen[dp.DriverID], "weather driver duplicate/empty"); err != nil {
-				return m, err
-			}
+			c.check(dp.DriverID != "" && !seen[dp.DriverID], "weather driver duplicate/empty")
 			seen[dp.DriverID] = true
 			i := slices.IndexFunc(drivers, func(d driver) bool { return d.id == dp.DriverID })
-			if i < 0 {
-				return m, errors.New("invalid_input: weather driver absent")
-			}
+			c.check(i >= 0, "weather driver absent")
 			pace := float64(dp.PaceDeltaSeconds)
-			if err := require(finite(pace) && drivers[i].base+pace > 0, "weather driver pace"); err != nil {
-				return m, err
-			}
+			c.check(finite(pace) && i >= 0 && drivers[i].base+pace > 0, "weather driver pace")
 			if dp.FuelPerLapLiters != nil {
-				if _, err := units(float64(*dp.FuelPerLapLiters)); err != nil {
-					return m, err
-				}
+				c.units(float64(*dp.FuelPerLapLiters))
 			}
 		}
-		if err := require(len(p.DriverProfiles) == 0 || len(p.DriverProfiles) == len(drivers), "weather profiles must cover every driver"); err != nil {
-			return m, err
-		}
-		seen = map[string]bool{}
+		c.check(len(p.DriverProfiles) == 0 || len(p.DriverProfiles) == len(drivers), "weather profiles must cover every driver")
+		clear(seen)
 		p.CompoundPace = slices.Clone(p.CompoundPace)
 		for i := range p.CompoundPace {
 			cp := &p.CompoundPace[i]
 			_, known := tyres.compounds[cp.Compound]
-			if err := require(known && !seen[cp.Compound], "weather compound unknown/duplicate"); err != nil {
-				return m, err
-			}
+			c.check(known && !seen[cp.Compound], "weather compound unknown/duplicate")
 			seen[cp.Compound] = true
-			if err := cp.validate(input); err != nil {
-				return m, err
-			}
+			c.compoundPace(cp, input)
 		}
 		m.parameters[p.Bucket] = &p
 	}
-	for _, c := range m.timeline {
-		if err := require(c.Bucket == "dry" || m.parameters[c.Bucket] != nil, "weather parameters missing encountered bucket"); err != nil {
-			return m, err
-		}
+	for _, condition := range m.timeline {
+		c.check(condition.Bucket == "dry" || m.parameters[condition.Bucket] != nil, "weather parameters missing encountered bucket")
 	}
 	for _, bucket := range sortedKeys(allowed) {
 		list := allowed[bucket]
-		if err := require(validBucket(bucket) && len(list) > 0, "allowed climate bucket/compounds"); err != nil {
-			return m, err
-		}
+		c.check(validBucket(bucket) && len(list) > 0, "allowed climate bucket/compounds")
 		seen := map[string]bool{}
-		for _, c := range list {
-			if err := require(validCompound(c) && !seen[c], "allowed compound invalid/duplicate"); err != nil {
-				return m, err
-			}
-			seen[c] = true
+		for _, compound := range list {
+			c.check(validCompound(compound) && !seen[compound], "allowed compound invalid/duplicate")
+			seen[compound] = true
 		}
 	}
 	m.allowedBy = allowed
-	return m, nil
+	return m, c.err
 }
 
 func (m *weatherModel) bucket(lap uint32) string {

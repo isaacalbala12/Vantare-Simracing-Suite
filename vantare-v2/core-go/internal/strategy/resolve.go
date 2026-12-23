@@ -1,7 +1,6 @@
 package strategy
 
 import (
-	"errors"
 	"math"
 	"slices"
 	"strconv"
@@ -10,22 +9,17 @@ import (
 
 // Lee los contratos de Analysis ya existentes; nunca deriva telemetría.
 
-func derive(s *Scalar, family any, key string, positive bool) error {
+func (c *validator) derive(s *Scalar, family any, key string, positive bool) {
 	if s.Role == "user_override" || str(get(family, "presence")) != "valid" {
-		return nil
+		return
 	}
 	v, ok := asF64(get(family, key))
 	if !ok || !finite(v) || v < 0 || (positive && v == 0) {
-		return nil
+		return
 	}
-	if err := projectionProvenance(get(family, "provenance")); err != nil {
-		return err
-	}
-	if err := projectionConfidence(get(family, "confidence")); err != nil {
-		return err
-	}
+	c.do(projectionProvenance(get(family, "provenance")))
+	c.do(projectionConfidence(get(family, "confidence")))
 	*s = Scalar{Value: F64(v), Provenance: get(family, "provenance"), Confidence: get(family, "confidence"), Role: "derived"}
-	return nil
 }
 
 func resolveProjection(input *Input, dims *dimensions) ([]CurvePoint, float64, error) {
@@ -33,108 +27,64 @@ func resolveProjection(input *Input, dims *dimensions) ([]CurvePoint, float64, e
 	if p == nil {
 		return nil, 0, nil
 	}
-	if err := require(str(get(p, "contractVersion")) == "strategyinputprojection.v2", "projection.contractVersion"); err != nil {
-		return nil, 0, err
-	}
-	if err := validateOpenIntervals(p); err != nil {
-		return nil, 0, err
-	}
-	if err := validateRevisions(p); err != nil {
-		return nil, 0, err
-	}
+	c := inputChecks()
+	c.check(str(get(p, "contractVersion")) == "strategyinputprojection.v2", "projection.contractVersion")
+	c.openIntervals(p)
+	c.revisions(p)
 	bucket := "dry"
 	if dims.BaseLapClimateBucket != nil {
 		bucket = *dims.BaseLapClimateBucket
 	}
-	type field struct {
-		scalar   *Scalar
-		family   any
-		key      string
-		positive bool
-	}
-	fields := []field{
-		{&input.BaseLapSeconds, get(p, "representativePaceByClimateBucket", bucket), "medianLapSeconds", true},
-		{&input.FuelPerLapLiters, get(p, "fuelConsumption"), "meanPerLap", true},
-		{&input.VEPerLapPercent, get(p, "virtualEnergyConsumption"), "meanPerLap", true},
-		{&input.TyreLifeLaps, get(p, "tyreDegradation"), "lifeLapsEstimate", true},
-	}
+	c.derive(&input.BaseLapSeconds, get(p, "representativePaceByClimateBucket", bucket), "medianLapSeconds", true)
+	c.derive(&input.FuelPerLapLiters, get(p, "fuelConsumption"), "meanPerLap", true)
+	c.derive(&input.VEPerLapPercent, get(p, "virtualEnergyConsumption"), "meanPerLap", true)
+	c.derive(&input.TyreLifeLaps, get(p, "tyreDegradation"), "lifeLapsEstimate", true)
 	if pit := get(p, "pit"); str(get(pit, "presence")) == "valid" {
-		fields = append(fields,
-			field{&input.PitCost.TransitSeconds, pit, "transitSecondsManual", false},
-			field{&input.PitCost.TyreSeconds, pit, "serviceSecondsManual", false},
-			field{&input.PitCost.RefuelRateLPerS, get(pit, "fuelRate"), "mean", true},
-			field{&input.PitCost.VERatePPerS, get(pit, "veRate"), "mean", true})
+		c.derive(&input.PitCost.TransitSeconds, pit, "transitSecondsManual", false)
+		c.derive(&input.PitCost.TyreSeconds, pit, "serviceSecondsManual", false)
+		c.derive(&input.PitCost.RefuelRateLPerS, get(pit, "fuelRate"), "mean", true)
+		c.derive(&input.PitCost.VERatePPerS, get(pit, "veRate"), "mean", true)
 	}
-	for _, f := range fields {
-		if err := derive(f.scalar, f.family, f.key, f.positive); err != nil {
-			return nil, 0, err
-		}
-	}
-	if str(get(p, "fuelWeightCurve", "presence")) == "valid" {
-		if err := require(dims.FuelWeight == nil, "derived and declared fuel weight cannot coexist"); err != nil {
-			return nil, 0, err
-		}
-	}
+	c.check(str(get(p, "fuelWeightCurve", "presence")) != "valid" || dims.FuelWeight == nil, "derived and declared fuel weight cannot coexist")
 	curve := get(p, "combinedStintPaceCurve")
 	valid := str(get(curve, "presence")) == "valid"
-	if len(dims.CompoundPace) > 0 {
-		if err := require(!valid, "combined curve and compound pace cannot coexist"); err != nil {
-			return nil, 0, err
-		}
-	}
+	c.check(len(dims.CompoundPace) == 0 || !valid, "combined curve and compound pace cannot coexist")
 	raw := arr(get(curve, "points"))
-	if input.DegradationPerLapSeconds.Role == "user_override" || !valid ||
+	if c.err != nil || input.DegradationPerLapSeconds.Role == "user_override" || !valid ||
 		str(get(curve, "identifiability")) != "combined_only" || len(raw) == 0 {
-		return nil, 0, nil
+		return nil, 0, c.err
 	}
-	confidence := get(curve, "confidence")
-	var bounds [3]float64
-	for i, f := range []struct{ key, message string }{
-		{"sampleSize", "curve sample size"}, {"rangeLower", "curve range lower"}, {"rangeUpper", "curve range upper"},
-	} {
-		v, ok := asF64(get(confidence, f.key))
-		if !ok {
-			return nil, 0, errors.New("invalid_input: " + f.message)
-		}
-		bounds[i] = v
+	number := func(key, field string) float64 {
+		v, ok := asF64(get(curve, "confidence", key))
+		c.check(ok, field)
+		return v
 	}
-	sample, lower, upper := bounds[0], bounds[1], bounds[2]
-	if err := require(sample > 0 && finite(lower) && finite(upper) && lower <= upper, "combined curve confidence"); err != nil {
-		return nil, 0, err
-	}
+	sample := number("sampleSize", "curve sample size")
+	lower := number("rangeLower", "curve range lower")
+	upper := number("rangeUpper", "curve range upper")
+	c.check(sample > 0 && finite(lower) && finite(upper) && lower <= upper, "combined curve confidence")
 	tail := (upper - lower) / math.Sqrt(sample)
 	ages := map[uint32]bool{}
 	var points []CurvePoint
 	for _, point := range raw {
 		n, ok := asU64(get(point, "lapInStint"))
-		if !ok {
-			return nil, 0, errors.New("invalid_input: curve lap")
-		}
-		if n > math.MaxUint32 {
-			return nil, 0, errors.New("invalid_input: out of range integral type conversion attempted")
-		}
+		c.check(ok, "curve lap")
+		c.check(n <= math.MaxUint32, "out of range integral type conversion attempted")
 		lap := uint32(n)
 		delta, ok := asF64(get(point, "deltaSeconds"))
-		if !ok {
-			return nil, 0, errors.New("invalid_input: curve delta")
-		}
+		c.check(ok, "curve delta")
 		size, ok := asU64(get(point, "sampleSize"))
-		if err := require(lap > 0 && !ages[lap] && finite(delta) && ok && size > 0, "combined curve point"); err != nil {
-			return nil, 0, err
-		}
+		c.check(lap > 0 && !ages[lap] && finite(delta) && ok && size > 0, "combined curve point")
 		ages[lap] = true
 		lo, hi := get(point, "rangeLower"), get(point, "rangeUpper")
-		if err := require((lo == nil) == (hi == nil), "curve incomplete point range"); err != nil {
-			return nil, 0, err
-		}
+		c.check((lo == nil) == (hi == nil), "curve incomplete point range")
 		l, haveL := asF64(lo)
 		h, haveH := asF64(hi)
-		if haveL && haveH {
-			if err := require(finite(l) && finite(h) && l <= h, "curve point range"); err != nil {
-				return nil, 0, err
-			}
-		}
+		c.check(!haveL || !haveH || (finite(l) && finite(h) && l <= h), "curve point range")
 		points = append(points, CurvePoint{lap, F64(delta)})
+	}
+	if c.err != nil {
+		return nil, 0, c.err
 	}
 	slices.SortStableFunc(points, byLap)
 	return points, tail, nil
@@ -142,7 +92,7 @@ func resolveProjection(input *Input, dims *dimensions) ([]CurvePoint, float64, e
 
 // El validador común es anterior a los intervalos de boxes abiertos: se
 // normaliza solo en la copia que se valida.
-func validateOpenIntervals(p any) error {
+func (c *validator) openIntervals(p any) {
 	validation := deepCopy(p)
 	for _, interval := range arr(get(validation, "pit", "observedIntervals")) {
 		if get(interval, "endTimestamp") != nil || f64Or(get(interval, "durationSeconds")) != 0 ||
@@ -154,62 +104,44 @@ func validateOpenIntervals(p any) error {
 		for _, key := range []string{"fuelAddedLiters", "veAddedPercent", "fuelRateLPerS", "veRatePPerS"} {
 			empty = empty && get(interval, key) == nil
 		}
-		if err := require(empty, "open pit interval cannot publish resources"); err != nil {
-			return err
-		}
+		c.check(empty, "open pit interval cannot publish resources")
 		object(interval)["durationSeconds"] = F64(1)
 	}
-	return fields(func(c *validator) { c.projectionContract(validation) })
+	c.do(fields(func(contract *validator) { contract.projectionContract(validation) }))
 }
 
-func validateRevisions(p any) error {
+func (c *validator) revisions(p any) {
 	revisions := get(p, "sourceRevisions")
 	if revisions == nil {
-		return nil
+		return
 	}
 	sessions := arr(get(p, "sourceSessions"))
 	refs, ok := revisions.([]any)
-	if !ok {
-		return errors.New("invalid_input: sourceRevisions")
-	}
-	if err := require(len(refs) > 0 && len(refs) == len(sessions), "sourceRevisions must cover sessions"); err != nil {
-		return err
-	}
+	c.check(ok, "sourceRevisions")
+	c.check(len(refs) > 0 && len(refs) == len(sessions), "sourceRevisions must cover sessions")
 	seen := map[string]bool{}
 	for _, s := range sessions {
 		id, ok := s.(string)
-		if err := require(ok && strings.TrimSpace(id) != "" && len(id) <= 256 && !seen[id], "sourceSessions empty/duplicate"); err != nil {
-			return err
-		}
+		c.check(ok && strings.TrimSpace(id) != "" && len(id) <= 256 && !seen[id], "sourceSessions empty/duplicate")
 		seen[id] = true
 	}
 	ids := map[string]bool{}
 	for _, r := range refs {
 		id, ok := get(r, "sessionId").(string)
-		if err := require(ok && seen[id] && !ids[id], "sourceRevision session"); err != nil {
-			return err
-		}
+		c.check(ok && seen[id] && !ids[id], "sourceRevision session")
 		ids[id] = true
 		for _, key := range []string{"baseDigest", "revisionId", "snapshotId"} {
 			digest, ok := get(r, key).(string)
-			if err := require(ok && isDigest(digest), "sourceRevision digest"); err != nil {
-				return err
-			}
+			c.check(ok && isDigest(digest), "sourceRevision digest")
 		}
 	}
-	return nil
 }
 
 func isDigest(s string) bool {
 	if len(s) != 64 {
 		return false
 	}
-	for _, c := range []byte(s) {
-		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
-			return false
-		}
-	}
-	return true
+	return strings.Trim(s, "0123456789abcdef") == ""
 }
 
 // selectedLevels son los niveles de ahorro de la proyección; derived dice si la
@@ -219,40 +151,28 @@ func selectedLevels(dims *dimensions) (levels []savingLevel, derived bool, err e
 	if str(get(family, "presence")) != "valid" || (dims.SavingCost != nil && dims.SavingCost.Role == "user_override") {
 		return nil, false, nil
 	}
-	if err := projectionProvenance(get(family, "provenance")); err != nil {
-		return nil, false, err
-	}
-	if err := projectionConfidence(get(family, "confidence")); err != nil {
-		return nil, false, err
-	}
+	c := inputChecks()
+	c.do(projectionProvenance(get(family, "provenance")))
+	c.do(projectionConfidence(get(family, "confidence")))
 	raw := arr(get(family, "levels"))
-	if len(raw) == 0 {
-		return nil, true, nil
+	if c.err != nil || len(raw) == 0 {
+		return nil, c.err == nil, c.err
 	}
 	kind := str(get(family, "provenance", "kind"))
-	if kind == "derived" {
-		if err := require(str(get(family, "manualNote")) == "derived_from_controlled_ab_protocol", "saving derived A/B protocol"); err != nil {
-			return nil, false, err
-		}
-	}
-	if err := require(kind == "manual" || kind == "reference" || kind == "derived", "saving projection kind"); err != nil {
-		return nil, false, err
-	}
+	c.check(kind != "derived" || str(get(family, "manualNote")) == "derived_from_controlled_ab_protocol", "saving derived A/B protocol")
+	c.check(kind == "manual" || kind == "reference" || kind == "derived", "saving projection kind")
 	for _, level := range raw {
 		id, _ := asI64(get(level, "mixtureCode"))
 		fuel := f64Or(get(level, "fuelSavedPerLap"))
 		ve := f64Or(get(level, "veSavedPerLap"))
 		cost := f64Or(get(level, "timeCostPerLap"))
-		if _, err := units(fuel); err != nil {
-			return nil, false, err
-		}
-		if _, err := units(ve); err != nil {
-			return nil, false, err
-		}
-		if err := require(finite(cost) && cost >= 0, "derived saving time"); err != nil {
-			return nil, false, err
-		}
+		c.units(fuel)
+		c.units(ve)
+		c.check(finite(cost) && cost >= 0, "derived saving time")
 		levels = append(levels, savingLevel{"mixture_" + strconv.FormatInt(id, 10), F64(fuel), F64(ve), F64(cost)})
+	}
+	if c.err != nil {
+		return nil, false, c.err
 	}
 	return levels, true, nil
 }

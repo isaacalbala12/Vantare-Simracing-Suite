@@ -2,7 +2,6 @@ package strategy
 
 import (
 	"cmp"
-	"errors"
 	"slices"
 	"strings"
 )
@@ -49,39 +48,27 @@ type CompoundPace struct {
 	Curve                    []CurvePoint `json:"curve,omitempty" serde:"default"`
 }
 
-// validate además ordena la curva de la copia preparada.
-func (c *CompoundPace) validate(input *Input) error {
-	if err := require(validCompound(c.Compound) && c.Presence == "valid", "compound/presence"); err != nil {
-		return err
-	}
-	if err := source(c.Provenance, c.Confidence); err != nil {
-		return err
-	}
-	pace, slope := float64(c.PaceDeltaSeconds), float64(c.DegradationPerLapSeconds)
-	if err := require(finite(pace) && finite(slope) && slope >= 0, "compound cost"); err != nil {
-		return err
-	}
-	if err := require(len(c.Curve) == 0 || slope == 0, "compound curve and slope cannot coexist"); err != nil {
-		return err
-	}
-	if err := require(len(c.Curve) <= 256, "compound curve >256"); err != nil {
-		return err
+// compoundPace además ordena la curva de la copia preparada.
+func (c *validator) compoundPace(p *CompoundPace, input *Input) {
+	c.check(validCompound(p.Compound) && p.Presence == "valid", "compound/presence")
+	c.declared(p.Provenance, p.Confidence)
+	pace, slope := float64(p.PaceDeltaSeconds), float64(p.DegradationPerLapSeconds)
+	c.check(finite(pace) && finite(slope) && slope >= 0, "compound cost")
+	c.check(len(p.Curve) == 0 || slope == 0, "compound curve and slope cannot coexist")
+	c.check(len(p.Curve) <= 256, "compound curve >256")
+	if c.err != nil {
+		return
 	}
 	ages := map[uint32]bool{}
-	for _, p := range c.Curve {
-		if err := require(p.LapInStint > 0 && p.LapInStint <= input.RaceLaps && finite(float64(p.DeltaSeconds)) && !ages[p.LapInStint], "compound curve point"); err != nil {
-			return err
-		}
-		ages[p.LapInStint] = true
+	for _, point := range p.Curve {
+		c.check(point.LapInStint > 0 && point.LapInStint <= input.RaceLaps && finite(float64(point.DeltaSeconds)) && !ages[point.LapInStint], "compound curve point")
+		ages[point.LapInStint] = true
 	}
-	c.Curve = slices.Clone(c.Curve)
-	slices.SortStableFunc(c.Curve, byLap)
+	p.Curve = slices.Clone(p.Curve)
+	slices.SortStableFunc(p.Curve, byLap)
 	for lap := uint32(1); lap <= input.RaceLaps; lap++ {
-		if err := require(float64(input.BaseLapSeconds.Value)+pace+c.delta(lap) > 0, "compound produces nonpositive lap time"); err != nil {
-			return err
-		}
+		c.check(float64(input.BaseLapSeconds.Value)+pace+p.delta(lap) > 0, "compound produces nonpositive lap time")
 	}
-	return nil
 }
 
 func byLap(a, b CurvePoint) int { return cmp.Compare(a.LapInStint, b.LapInStint) }
@@ -158,31 +145,19 @@ func safeTyreID(id string) bool {
 	return true
 }
 
-func validateTyre(t *PhysicalTyre) error {
-	if err := require(slices.Contains([]string{"event_allocation", "qualifying", "unknown"}, t.Origin), "tyre origin"); err != nil {
-		return err
-	}
+func (c *validator) tyre(t *PhysicalTyre) {
+	c.check(slices.Contains([]string{"event_allocation", "qualifying", "unknown"}, t.Origin), "tyre origin")
 	lo, ok := asF64(get(t.Condition, "minimumRemainingPercent"))
-	if !ok {
-		return errors.New("invalid_input: condition minimum")
-	}
+	c.check(ok, "condition minimum")
 	hi, ok := asF64(get(t.Condition, "maximumRemainingPercent"))
-	if !ok {
-		return errors.New("invalid_input: condition maximum")
-	}
-	if err := require(finite(lo) && finite(hi) && lo >= 0 && hi <= 100 && lo <= hi, "tyre condition"); err != nil {
-		return err
-	}
-	if err := evidence(map[string]any{"provenance": get(t.Condition, "provenance"), "confidence": get(t.Condition, "confidence")}); err != nil {
-		return err
-	}
+	c.check(ok, "condition maximum")
+	c.check(finite(lo) && finite(hi) && lo >= 0 && hi <= 100 && lo <= hi, "tyre condition")
+	c.do(evidence(t.Condition))
 	kinds := []string{"range", "estimated"}
 	if totalCmp(lo, hi) == 0 {
 		kinds = []string{"observed", "corrected", "manual", "derived"}
 	}
-	if err := require(slices.Contains(kinds, str(get(t.Condition, "provenance", "kind"))), "condition evidence kind"); err != nil {
-		return err
-	}
+	c.check(slices.Contains(kinds, str(get(t.Condition, "provenance", "kind"))), "condition evidence kind")
 	locked := slices.Contains(corners, t.LockedCorner)
 	isMounted := slices.Contains(corners, t.MountedCorner)
 	var valid bool
@@ -204,7 +179,7 @@ func validateTyre(t *PhysicalTyre) error {
 			valid = t.MountedCorner == "" && locked
 		}
 	}
-	return require(valid, "tyre state/corner history")
+	c.check(valid, "tyre state/corner history")
 }
 
 func newTyreModel(input *Input, inventory *TyreInventory, paces []CompoundPace) (tyreModel, error) {
@@ -212,38 +187,31 @@ func newTyreModel(input *Input, inventory *TyreInventory, paces []CompoundPace) 
 	if inventory == nil && len(paces) == 0 {
 		return m, nil
 	}
+	c := inputChecks()
+	c.check(inventory != nil, "compoundPace requires tyreInventory")
 	if inventory == nil {
-		return m, errors.New("invalid_input: compoundPace requires tyreInventory")
+		return m, c.err
 	}
-	if err := require(len(paces) > 0 && input.DegradationPerLapSeconds.Value == 0, "inventory requires compound pace without global degradation"); err != nil {
-		return m, err
-	}
-	if err := require(len(inventory.Tyres) <= inventory.Maximum, "inventory maximum"); err != nil {
-		return m, err
-	}
+	c.check(len(paces) > 0 && input.DegradationPerLapSeconds.Value == 0, "inventory requires compound pace without global degradation")
+	c.check(len(inventory.Tyres) <= inventory.Maximum, "inventory maximum")
 	ids := map[string]bool{}
 	for i := range inventory.Tyres {
 		t := &inventory.Tyres[i]
 		safe := safeTyreID(t.ID)
 		unique := safe && !ids[t.ID]
 		ids[t.ID] = true
-		if err := require(unique && validCompound(t.Compound), "physical tyre identity/compound"); err != nil {
-			return m, err
-		}
-		if err := validateTyre(t); err != nil {
-			return m, err
-		}
+		c.check(unique && validCompound(t.Compound), "physical tyre identity/compound")
+		c.tyre(t)
 	}
 	m.compounds = map[string]*CompoundPace{}
-	for _, c := range paces {
-		if err := c.validate(input); err != nil {
-			return m, err
-		}
-		_, repeated := m.compounds[c.Compound]
-		if err := require(!repeated, "duplicate compound parameter"); err != nil {
-			return m, err
-		}
-		m.compounds[c.Compound] = &c
+	for _, p := range paces {
+		c.compoundPace(&p, input)
+		_, repeated := m.compounds[p.Compound]
+		c.check(!repeated, "duplicate compound parameter")
+		m.compounds[p.Compound] = &p
+	}
+	if c.err != nil {
+		return m, c.err
 	}
 	for _, compound := range sortedKeys(m.compounds) {
 		excluded := map[string]bool{}

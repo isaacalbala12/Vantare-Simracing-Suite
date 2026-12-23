@@ -1,6 +1,7 @@
 package rights
 
 import (
+	"encoding/base64"
 	"os"
 	"strings"
 	"testing"
@@ -21,7 +22,8 @@ func TestRetiredFormatsNeverReplaceTheVerifiedBinding(t *testing.T) {
 	root := t.TempDir()
 	o := open(t, root, s.public, wall(110))
 	must(t, o.Install(credential, wall(110), 0))
-	retired := "eyJhbGciOiJFZDI1NTE5In0.eyJ2ZXJzaW9uIjoyfQ.c2lnbmF0dXJl"
+	part := base64.RawURLEncoding.EncodeToString
+	retired := part([]byte(`{"alg":"Ed25519"}`)) + "." + part([]byte(`{"version":2}`)) + "." + part([]byte("signature"))
 	for _, text := range []string{retired, strings.Replace(credential, `"version":1`, `"version":2`, 1)} {
 		rejected(t, o.InstallOnline(text, wall(110), 0), services.ErrInvalidCredential)
 		if !permits(t, o, 110, 0) {

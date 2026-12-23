@@ -20,6 +20,8 @@ const (
 	clockSkew = license.ClockSkewSeconds * time.Second
 )
 
+var lastInstant = time.Date(9999, time.December, 31, 23, 59, 59, 999_999_999, time.UTC)
+
 type Clock struct {
 	LastSeen         *time.Time `json:"last_seen"`
 	LatestIssued     *time.Time `json:"latest_issued"`
@@ -306,7 +308,12 @@ func (a *Authority) EnterGameIdentified(session uint64, identity *SessionIdentit
 			if grant.ExpiresAt == nil || enteredAt.Before(*grant.ExpiresAt) {
 				g.Eligible = append(g.Eligible, grant.Key)
 				if grant.ExpiresAt != nil {
-					g.Deadlines = append(g.Deadlines, grantDeadline{grant.Key, grant.ExpiresAt.Add(gameGrace)})
+					// JSON no escribe años de cinco cifras: la gracia se queda en el último instante.
+					end := grant.ExpiresAt.Add(gameGrace).UTC()
+					if end.After(lastInstant) {
+						end = lastInstant
+					}
+					g.Deadlines = append(g.Deadlines, grantDeadline{grant.Key, end})
 				}
 			}
 		}

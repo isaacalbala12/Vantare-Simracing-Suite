@@ -6,6 +6,7 @@ import (
 
 	"vantare/core/internal/domain"
 	"vantare/core/internal/ipc"
+	"vantare/core/internal/license"
 )
 
 func paidHost(t *testing.T) *Host {
@@ -53,5 +54,21 @@ func TestAnEntryAheadOfTheClockIsNotADeadEnd(t *testing.T) {
 		h.latest = observed{viewOf(photo(true)), WallNow().Add(ahead)}
 		stillActive(t, h, h.advance(time.Since(h.start), true))
 		stillActive(t, h, h.advance(time.Since(h.start), true))
+	}
+}
+
+// La hora de gracia de un derecho hasta el 31-12-9999 no cabe en JSON.
+func TestARightUntilTheEndOfYear9999SurvivesEnteringTheTrack(t *testing.T) {
+	now := time.Now().Unix()
+	s := newSigner(t, "test")
+	for _, until := range []string{"9999-12-31T23:59:59Z", "9999-12-31T23:30:00-02:00"} {
+		text := s.credential(t, now-10, []license.Capability{{Key: "vantare.plan.pro", PaidThrough: until}})
+		o := open(t, t.TempDir(), s.public, wall(now))
+		must(t, o.Install(text, wall(now), 0))
+		p, err := o.AdvanceObservedSession(photo(true), "", wall(now+2), wall(now+2), ticks(2))
+		if err != nil || p.State.Kind != ipc.AccessStateActive || p.Catalog != ipc.CatalogAccessPro {
+			t.Fatal(until, p.State, p.Catalog, err)
+		}
+		must(t, o.Close())
 	}
 }

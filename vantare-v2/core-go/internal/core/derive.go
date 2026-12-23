@@ -176,7 +176,9 @@ func (d *deriver) gaps(cars []domain.Car) {
 		if position == 1 {
 			leader = seconds{0, true}
 		}
-		if previous.ok && previousPosition != math.MaxUint32 && previousPosition+1 == position {
+		// Sin guarda de desbordamiento: el orden es creciente, así que tras
+		// MaxUint32 solo queda MaxUint32 y la suma (0) no lo iguala.
+		if previous.ok && previousPosition+1 == position {
 			// Solo sin ningún gap actual: uno en vueltas no se sustituye.
 			if ahead := secondsOf(car.GapAhead); !leader.ok && ahead.ok && !current(car.GapLeader) {
 				leader = seconds{previous.s + ahead.s, true}
@@ -223,7 +225,7 @@ func (d *deriver) classGaps(cars []domain.Car) {
 		}
 		leader := secondsOf(car.GapClassLeader)
 		if previous.ok && previous.leader.ok && previous.class == entry.class &&
-			previous.rank != math.MaxUint32 && previous.rank+1 == entry.rank {
+			previous.rank+1 == entry.rank {
 			classLeader := seconds{}
 			if baselineClass == entry.class {
 				classLeader = baseline

@@ -80,28 +80,81 @@ type point struct {
 
 func finite(v float64) bool { return !math.IsNaN(v) && !math.IsInf(v, 0) }
 
-func channel(samples []*Sample, value func(*Sample) *float64) []point {
-	var points []point
+// Un salto es avanzar más de lo que se puede correr entre dos posiciones; sin
+// tiempos que comparar, jumpM.
+const (
+	maxSpeedMps = 100.0
+	jumpMarginM = 100.0
+	jumpM       = 500.0
+)
+
+// track da un punto por foto válida. El segmento cambia solo donde la traza se
+// corta de verdad: un hueco, un retroceso o un salto. Repetir posición no lo es:
+// el simulador la publica más despacio de lo que se graba.
+func track(samples []*Sample, value func(*Sample) *float64) []point {
+	points := make([]point, 0, len(samples))
 	var segment uint64
-	var previous *float64
+	var last point // primera foto de la posición vigente
+	broken := true
 	for _, s := range samples {
-		if s != nil && s.Distance != nil && value(s) != nil && finite(*s.Distance) && finite(*value(s)) {
-			distance := *s.Distance
-			if previous != nil && distance <= *previous {
-				segment++
-			}
-			p := point{distance: distance, value: *value(s), segment: segment}
-			if s.Elapsed != nil && finite(*s.Elapsed) {
-				p.elapsed = s.Elapsed
-			}
-			points = append(points, p)
-			previous = s.Distance
-		} else {
-			segment++
-			previous = nil
+		if s == nil || s.Distance == nil || value(s) == nil || !finite(*s.Distance) || !finite(*value(s)) {
+			broken = true
+			continue
 		}
+		p := point{distance: *s.Distance, value: *value(s)}
+		if s.Elapsed != nil && finite(*s.Elapsed) {
+			p.elapsed = s.Elapsed
+		}
+		if !broken {
+			limit := jumpM
+			if p.elapsed != nil && last.elapsed != nil {
+				limit = jumpMarginM + maxSpeedMps*(*p.elapsed-*last.elapsed)
+			}
+			step := p.distance - last.distance
+			broken = step < 0 || step > limit
+		}
+		if broken && len(points) > 0 {
+			segment++
+		}
+		p.segment = segment
+		if broken || p.distance != last.distance {
+			last = p
+		}
+		broken = false
+		points = append(points, p)
 	}
 	return points
+}
+
+// repeated es el final de las fotos que repiten la posición de points[i].
+func repeated(points []point, i int) int {
+	j := i + 1
+	for j < len(points) && points[j].segment == points[i].segment && points[j].distance == points[i].distance {
+		j++
+	}
+	return j
+}
+
+// channel reparte las fotos que repiten posición hasta la siguiente del mismo
+// tramo. Sin siguiente no hay hacia dónde: quedan en un solo punto.
+func channel(samples []*Sample, value func(*Sample) *float64) []point {
+	points := track(samples, value)
+	out := points[:0]
+	for i := 0; i < len(points); {
+		j := repeated(points, i)
+		if j < len(points) && points[j].segment == points[i].segment {
+			from, step := points[i].distance, (points[j].distance-points[i].distance)/float64(j-i)
+			for k := i; k < j; k++ {
+				p := points[k]
+				p.distance = from + float64(step*float64(k-i))
+				out = append(out, p)
+			}
+		} else {
+			out = append(out, points[i])
+		}
+		i = j
+	}
+	return out
 }
 
 func elapsedOf(s *Sample) *float64 { return s.Elapsed }
@@ -111,7 +164,7 @@ func elapsedOf(s *Sample) *float64 { return s.Elapsed }
 // A usa el tramo de menor distancia inicial que lo cubre (una salida de boxes a
 // 300 m pierde contra la vuelta completa que empieza en 0) y no prueba otro.
 func delta(a, b []*Sample) []point {
-	ref := channel(b, elapsedOf)
+	ref := track(b, elapsedOf)
 	type pass struct{ start, end int }
 	var passes []pass
 	for i, p := range ref {
@@ -131,7 +184,7 @@ func delta(a, b []*Sample) []point {
 		reach[i] = furthest
 	}
 	var result []point
-	for _, p := range channel(a, elapsedOf) {
+	for _, p := range track(a, elapsedOf) {
 		position := sort.SearchFloat64s(reach, p.distance)
 		if position >= len(passes) || ref[passes[position].start].distance > p.distance {
 			continue

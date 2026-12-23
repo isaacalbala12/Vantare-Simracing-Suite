@@ -98,9 +98,15 @@ func TestOnlyTheHubImageIsServed(t *testing.T) {
 func TestAnAccessRequestIsAdmittedBeforeWaitingForTheState(t *testing.T) {
 	h := newHarness(t)
 	conn, nonce, _ := hub(t, h.ServicesHost)
-	for deadline := time.Now().Add(5 * time.Second); !h.mu.TryLock(); time.Sleep(time.Millisecond) {
+	// Retenerlo antes de que serve anote la conexión lo pararía sin leer.
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
+		h.mu.Lock()
+		if h.state.connected {
+			break
+		}
+		h.mu.Unlock()
 		if time.Now().After(deadline) {
-			t.Fatal("estado ocupado")
+			t.Fatal("sin conexión")
 		}
 	}
 	defer h.mu.Unlock()

@@ -68,8 +68,6 @@ func (s DemandSource) Mask() uint64 {
 	return mask & allSignals
 }
 
-func (s DemandSource) Current() Demand { return DemandFromMask(s.Mask()) }
-
 func (p *Publisher) DemandSource() DemandSource { return DemandSource{&p.demands} }
 
 // NewPublisher abre la tubería name, solo para el usuario actual. acceptPeer

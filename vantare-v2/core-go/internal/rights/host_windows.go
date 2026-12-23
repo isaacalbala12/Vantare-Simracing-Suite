@@ -40,6 +40,7 @@ type Host struct {
 	session   uint64
 	inSession bool
 	stateMu   sync.Mutex
+	commandMu sync.Mutex // una orden que escribe cada vez
 	latest    observed
 	latestMu  sync.RWMutex
 	nonce     []byte
@@ -141,7 +142,19 @@ func Start(photo string, options Options, accept func(pipe.Peer, bool) bool) (*H
 	initial := domain.DefaultSnapshot()
 	h := &Host{owner: owner, policy: policy, latest: observed{view: viewOf(&initial)}, nonce: []byte(options.Nonce),
 		start: time.Now(), stop: stop}
-	h.done.Go(func() { h.runTimer(options.RecordUsage) })
+	if owner != nil {
+		owner.disk, owner.state = newWriter(), &h.stateMu
+	}
+	// El registro de uso escribe en disco: fuera del reloj de la política.
+	uses := make(chan string, 4)
+	h.done.Go(func() {
+		for simulator := range uses {
+			if options.RecordUsage != nil {
+				options.RecordUsage(simulator)
+			}
+		}
+	})
+	h.done.Go(func() { h.runTimer(uses) })
 	h.done.Go(func() { h.runServer(listener, first, accept) })
 	started = true
 	return h, nil
@@ -185,7 +198,8 @@ func (h *Host) advance(tick time.Duration, force bool) error {
 	session, inSession := uint64(seen.session), !seen.entry.IsZero()
 	live := seen.live()
 	if !force && h.policy.Revision > 0 && nowMS >= h.policy.CheckedAtMs && nowMS-h.policy.CheckedAtMs < 1000 &&
-		h.policy.Live == live && h.inSession == inSession && (!inSession || h.session == session) {
+		h.policy.Live == live && h.inSession == inSession && (!inSession || h.session == session) &&
+		(h.owner == nil || !h.owner.denied) {
 		return nil
 	}
 	h.session, h.inSession = session, inSession
@@ -303,6 +317,10 @@ func (h *Host) dispatch(conn io.ReadWriter, mutator bool) (string, error) {
 		(!mutator || len(h.nonce) == 0 || subtle.ConstantTimeCompare(h.nonce, []byte(request.Nonce)) != 1) {
 		return "read", commandNotAllowed
 	}
+	if command != ipc.ControlCommandRead && command != ipc.ControlCommandReadAccountSession {
+		h.commandMu.Lock()
+		defer h.commandMu.Unlock()
+	}
 	h.stateMu.Lock()
 	tick := time.Since(h.start)
 	if command == ipc.ControlCommandReadAccountSession {
@@ -318,6 +336,7 @@ func (h *Host) dispatch(conn io.ReadWriter, mutator bool) (string, error) {
 		return "read", ipc.ControlWrite(conn, response)
 	}
 	err = h.apply(request.Command, tick)
+	tick = time.Since(h.start) // la orden puede haber esperado al disco
 	cachedClock := command == ipc.ControlCommandInstall && err == services.ErrClock
 	force := command != ipc.ControlCommandRead
 	if advanced := h.advance(tick, force); force && err == nil {
@@ -391,11 +410,15 @@ func failureCode(err error) string {
 	}
 }
 
-func (h *Host) runTimer(record func(string)) {
+func (h *Host) runTimer(uses chan<- string) {
+	defer close(uses)
 	var usage usageSession
 	for !h.stop.IsSet() {
-		if simulator := usage.observe(h.observation().view); simulator != "" && record != nil {
-			record(simulator)
+		if simulator := usage.observe(h.observation().view); simulator != "" {
+			select {
+			case uses <- simulator:
+			default: // disco parado desde hace muchas sesiones
+			}
 		}
 		h.stateMu.Lock()
 		_ = h.advance(time.Since(h.start), false)

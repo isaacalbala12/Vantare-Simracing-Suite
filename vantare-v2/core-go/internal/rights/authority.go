@@ -419,26 +419,26 @@ func (a *Authority) Rights(wall time.Time, tick time.Duration) ([]string, error)
 	return rights, nil
 }
 
-func (a *Authority) RightsAndPersist(wall time.Time, tick time.Duration, store *license.Store) ([]string, error) {
-	rights, err := a.Rights(wall, tick)
-	if err != nil {
-		return nil, err
-	}
-	if err := a.Persist(store); err != nil {
-		return nil, err
-	}
-	return rights, nil
-}
+func (a *Authority) Persist(store *license.Store) error { return a.snapshot()(store) }
 
-func (a *Authority) Persist(store *license.Store) error {
-	if a.game != nil && a.game.Deadlines == nil {
-		a.game.Deadlines = []grantDeadline{}
+// snapshot copia lo que se guarda, para escribirlo sin el cerrojo del dueño.
+// Los punteros y las listas compartidos no se modifican una vez creados.
+func (a *Authority) snapshot() func(*license.Store) error {
+	saved, recovery := savedAuthority{1, a.clock, nil, a.invalidated}, a.recoveryRequired
+	if a.game != nil {
+		copied := *a.game
+		if copied.Deadlines == nil {
+			copied.Deadlines = []grantDeadline{}
+		}
+		saved.Game = &copied
 	}
-	if err := store.Save("authority", savedAuthority{1, a.clock, a.game, a.invalidated}); err != nil {
-		return err
+	return func(store *license.Store) error {
+		if err := store.Save("authority", saved); err != nil {
+			return err
+		}
+		if !recovery {
+			return store.Remove("authority-recovery")
+		}
+		return nil
 	}
-	if !a.recoveryRequired {
-		return store.Remove("authority-recovery")
-	}
-	return nil
 }

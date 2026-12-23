@@ -10,6 +10,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"vantare/core/internal/domain"
@@ -32,6 +33,10 @@ type binding struct {
 // Owner is serialized by the host. A durable install need only retain the
 // subject and the verified grants, so the signed document can be discarded.
 type Owner struct {
+	// En el núcleo, disk escribe aparte y state es el cerrojo del anfitrión, que
+	// se suelta mientras una orden espera al disco. Sin disk se escribe en el sitio.
+	disk              *writer
+	state             sync.Locker
 	store             *license.Store
 	verifier          *Verifier
 	authority         *Authority
@@ -42,6 +47,7 @@ type Owner struct {
 	hasGame           bool
 	policy            ipc.Policy
 	denial            string
+	denied            bool // hay una denegación que aún no ha pasado por publishPolicy
 }
 
 // WallNow drops the monotonic reading: rollback detection must compare the
@@ -137,7 +143,31 @@ func restoreOwner(store *license.Store, keys string, devices Devices, epoch uint
 	return o, nil
 }
 
+// commit escribe lo de una orden y espera. Se encola con el cerrojo tomado, así
+// que ninguna marca posterior se le adelanta.
+func (o *Owner) commit(write func() error) error {
+	if o.disk == nil {
+		return write()
+	}
+	done := o.disk.do(write)
+	o.state.Unlock()
+	defer o.state.Lock()
+	return <-done
+}
+
+// persist guarda la marca de reloj de cada publicación.
+func (o *Owner) persist(tick time.Duration) error {
+	if o.disk == nil {
+		return o.authority.Persist(o.store)
+	}
+	write := o.authority.snapshot()
+	return o.disk.mark(tick, func() error { return write(o.store) })
+}
+
 func (o *Owner) Close() error {
+	if o.disk != nil {
+		o.disk.close()
+	}
 	o.boundSubject, o.accountGeneration = "", ""
 	return o.store.Close()
 }
@@ -233,10 +263,13 @@ func (o *Owner) install(text string, now time.Time, tick time.Duration, online b
 	if err != nil {
 		return err
 	}
-	if err := o.store.Save("binding", binding{1, text, proof.subject, proof.device}); err != nil {
-		return err
-	}
-	if err := o.authority.Persist(o.store); err != nil {
+	saved, write := binding{1, text, proof.subject, proof.device}, o.authority.snapshot()
+	if err := o.commit(func() error {
+		if err := o.store.Save("binding", saved); err != nil {
+			return err
+		}
+		return write(o.store)
+	}); err != nil {
 		return err
 	}
 	o.boundSubject, o.accountGeneration = proof.subject, generation
@@ -247,11 +280,18 @@ func (o *Owner) Invalidate(now time.Time, tick time.Duration) error {
 	o.accountGeneration, o.denial = "", ipc.AccessStateRevoked
 	o.deny(o.denial)
 	o.authority.Invalidate(now, tick)
-	if err := o.authority.Persist(o.store); err != nil {
-		return err
+	write, marked := o.authority.snapshot(), false
+	err := o.commit(func() error {
+		if err := write(o.store); err != nil {
+			return err
+		}
+		marked = true
+		return o.store.Remove("binding")
+	})
+	if marked {
+		o.boundSubject = ""
 	}
-	o.boundSubject = ""
-	return o.store.Remove("binding")
+	return err
 }
 
 func (o *Owner) AdvanceObservedSession(snapshot *domain.Snapshot, started string, enteredAt, now time.Time, tick time.Duration) (ipc.Policy, error) {
@@ -309,7 +349,11 @@ func (o *Owner) publishPolicy(live bool, now time.Time, tick time.Duration) (ipc
 	var rights []string
 	var rightsErr error
 	if o.boundSubject != "" && o.denial == "" {
-		rights, rightsErr = o.authority.RightsAndPersist(now, tick, o.store)
+		if rights, rightsErr = o.authority.Rights(now, tick); rightsErr == nil {
+			if rightsErr = o.persist(tick); rightsErr != nil {
+				rights = nil
+			}
+		}
 	}
 	valid := rightsErr == nil && o.denial == "" && o.authority.CredentialCurrent()
 	catalog := Access(rights)
@@ -328,6 +372,7 @@ func (o *Owner) publishPolicy(live bool, now time.Time, tick time.Duration) (ipc
 		return ipc.Policy{}, services.ErrProtocol
 	}
 	o.policy.Revision++
+	o.denied = false
 	if now.UnixMilli() < 0 {
 		return ipc.Policy{}, services.ErrClock
 	}
@@ -403,7 +448,7 @@ func (o *Owner) deny(kind string) {
 	denied := ipc.Denied(ipc.AccessState{Kind: kind})
 	denied.Epoch, denied.Revision = o.policy.Epoch, o.policy.Revision
 	denied.CheckedAtMs, denied.Live = o.policy.CheckedAtMs, o.policy.Live
-	o.policy = denied
+	o.policy, o.denied = denied, true
 }
 
 func (o *Owner) Policy() ipc.Policy {

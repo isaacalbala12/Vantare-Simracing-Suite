@@ -641,8 +641,7 @@ pub fn install(
             &incoming,
             source.as_deref(),
             previous,
-            updating,
-            pending,
+            updating.then(|| pending.unwrap_or_default()),
             control,
         )?;
         if incoming.engine() == 2 {
@@ -699,22 +698,20 @@ fn apply_generation(
     incoming: &super::Manifest,
     source: Option<&Path>,
     previous: Option<Generation>,
-    pending: bool,
-    superseded: Option<serde_json::Value>,
+    // `Some`: queda un arranque por confirmar; dentro, el marcador que sustituye.
+    pending: Option<serde_json::Value>,
     control: &mut Control<'_>,
 ) -> Result<State> {
     let id = disk::id()?;
     let generation = disk::generation(root, &id)?;
     fs::create_dir_all(root.join("generations"))?;
-    if pending {
+    if let Some(mut superseded) = pending {
         let mut marker = json!({"schema":1,"previous":previous.as_ref().map_or("",|reference|reference.generation.as_str()),
             "version":incoming.version,"stagedGeneration":id,"manifestSha256":incoming.sha256()});
         // Cortado antes de activar, el marcador sustituido vuelve a valer.
-        if let Some(mut old) = superseded {
-            if let Some(old) = old.as_object_mut() {
-                old.remove("superseded");
-            }
-            marker["superseded"] = old;
+        if let Some(old) = superseded.as_object_mut() {
+            old.remove("superseded");
+            marker["superseded"] = superseded;
         }
         disk::publish_json(&root.join("boot-pending.json"), &marker)?;
     }
@@ -802,8 +799,7 @@ pub fn update_from(
             &incoming,
             Some(&view.data_path),
             previous,
-            true,
-            None,
+            Some(serde_json::Value::Null),
             control,
         )?;
         renew_launcher(&root, &next)?;

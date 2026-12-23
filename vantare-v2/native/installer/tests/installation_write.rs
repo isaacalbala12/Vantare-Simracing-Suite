@@ -7317,10 +7317,13 @@ fn setup_probes_an_installation_whose_active_manifest_is_damaged() {
 // Un Setup igual o más nuevo siempre saca del atasco.
 
 fn generation_name(path: &Path) -> String {
-    path.file_name().unwrap().to_string_lossy().into_owned()
+    path.file_name()
+        .expect("name")
+        .to_string_lossy()
+        .into_owned()
 }
 fn previous_of(root: &Path) -> Option<String> {
-    let state = disk::read_json(&root.join("state.json"), None).unwrap();
+    let state = disk::read_json(&root.join("state.json"), None).expect("state");
     state["previous"]["generation"].as_str().map(str::to_owned)
 }
 fn roll_back_to(fixture: &Fixture, generation: &Path) {

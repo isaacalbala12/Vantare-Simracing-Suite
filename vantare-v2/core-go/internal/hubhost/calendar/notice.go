@@ -21,8 +21,6 @@ const (
 	noticeTestInterval = 5 * time.Second
 )
 
-var localZone = time.Local
-
 func itoa(v int64) string { return strconv.FormatInt(v, 10) }
 
 // Notice es un aviso: start, week o test. Cada clase rellena sus campos.
@@ -76,7 +74,7 @@ type departure struct {
 }
 
 // due son las salidas futuras cuyo aviso toca en (since, now].
-func due(p *Schedule, a *Alerts, now, since int64, inTrack bool, zone *time.Location) (out []departure) {
+func due(p *Schedule, a *Alerts, now, since int64, inTrack bool, zone zone) (out []departure) {
 	lead := int64(a.LeadMin) * 60_000
 	for i := range p.Series {
 		x := &p.Series[i]
@@ -110,7 +108,7 @@ func (s *scheduler) accept(id string, until int64) bool {
 	return true
 }
 
-func (s *scheduler) tick(current *Schedule, a *Alerts, now int64, clock time.Time, enabled, inTrack bool, zone *time.Location) []Notice {
+func (s *scheduler) tick(current *Schedule, a *Alerts, now int64, clock time.Time, enabled, inTrack bool, zone zone) []Notice {
 	changed := s.lastEnabled != enabled || s.lastTrack != inTrack
 	s.lastEnabled, s.lastTrack = enabled, inTrack
 	if !changed && !s.lastTick.IsZero() && clock.Sub(s.lastTick) < time.Second {

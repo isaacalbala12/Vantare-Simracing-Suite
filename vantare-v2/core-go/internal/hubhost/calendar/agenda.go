@@ -99,7 +99,7 @@ func starts(s *Schedule, x *Series, from, until int64) ([]int64, error) {
 }
 
 // causeOf dice por qué una salida merece aviso, con las franjas en hora de zone.
-func causeOf(s *Schedule, x *Series, at int64, alerts *Alerts, zone *time.Location) int {
+func causeOf(s *Schedule, x *Series, at int64, alerts *Alerts, zone zone) int {
 	if !x.daily() {
 		if slices.ContainsFunc(alerts.Slots, func(slot Slot) bool { return slot.SeriesID == x.ID && slot.At*1000 == at && slot.At <= TimestampLimit }) {
 			return slotCause
@@ -111,7 +111,7 @@ func causeOf(s *Schedule, x *Series, at int64, alerts *Alerts, zone *time.Locati
 		return noCause
 	}
 	band := &alerts.Bands[i]
-	local := time.UnixMilli(at).In(zone)
+	local := zone.wall(at)
 	mins := local.Hour()*60 + local.Minute()
 	weekend := weekday(local) >= 5
 	if mins < int(band.From) || mins >= int(band.To) || band.Days == "weekdays" && weekend || band.Days == "weekend" && !weekend {
@@ -130,12 +130,12 @@ func causeOf(s *Schedule, x *Series, at int64, alerts *Alerts, zone *time.Locati
 
 // earliest es el primer instante con esa hora de pared (ms como si fuera UTC);
 // false si el cambio de hora se la salta.
-func earliest(wall int64, zone *time.Location) (first int64, ok bool) {
+func earliest(wall int64, zone zone) (first int64, ok bool) {
 	// Un día antes y otro después cubren los dos lados del cambio.
 	for _, probe := range [2]int64{wall - day, wall + day} {
-		_, offset := time.UnixMilli(probe).In(zone).Zone()
-		at := wall - int64(offset)*1000
-		if _, real := time.UnixMilli(at).In(zone).Zone(); real == offset && (!ok || at < first) {
+		offset := zone(probe)
+		at := wall - offset
+		if zone(at) == offset && (!ok || at < first) {
 			first, ok = at, true
 		}
 	}
@@ -144,7 +144,7 @@ func earliest(wall int64, zone *time.Location) (first int64, ok bool) {
 
 // midnightOf es la medianoche local de ese día como en agenda.rs: la primera si
 // hay dos, la 01:00 si no existe.
-func midnightOf(local time.Time, zone *time.Location) int64 {
+func midnightOf(local time.Time, zone zone) int64 {
 	wall := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, time.UTC).UnixMilli()
 	if at, ok := earliest(wall, zone); ok {
 		return at

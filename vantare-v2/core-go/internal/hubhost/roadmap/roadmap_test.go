@@ -117,7 +117,7 @@ func TestTheCacheStaysWhereTheServiceLeftIt(t *testing.T) {
 	}
 	read := func(m *Module, refresh bool) published {
 		t.Helper()
-		value, err := m.fetch(refresh)(nil)
+		value, err := m.fetch(refresh)()
 		got, ok := value.(published)
 		if err != nil || !ok {
 			t.Fatal(value, err)

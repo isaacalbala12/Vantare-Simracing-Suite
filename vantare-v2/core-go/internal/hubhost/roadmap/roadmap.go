@@ -123,7 +123,7 @@ func (m *Module) fetch(refresh bool) corelink.Local {
 		m.build, m.http = config.Load(), services.NewHTTP()
 	}
 	build, http := m.build, m.http
-	return func(corelink.Ask) (any, error) {
+	return func() (any, error) {
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		base, now := build.Supabase, uint64(max(time.Now().Unix(), 0))

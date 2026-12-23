@@ -9,6 +9,7 @@ import (
 	"vantare/core/internal/services"
 	"vantare/core/internal/services/billing"
 	"vantare/core/internal/services/participation"
+	"vantare/core/internal/services/pilot"
 	"vantare/core/internal/services/report"
 	"vantare/core/internal/services/triage"
 )
@@ -259,6 +260,52 @@ func (a *App) reportReply(command ipc.ServicesCommand) (ipc.ServicesReply, error
 		return none, services.ErrProtocol
 	}
 	return ipc.ServicesReply{Result: ipc.ServicesReplyReportPreview, Preview: preview}, nil
+}
+
+// El perfil vive solo en este PC (#1612): la sincronización está desactivada y
+// ninguna orden de perfil descubre ni renueva OAuth.
+func (a *App) pilotReply(command ipc.ServicesCommand) (ipc.ServicesReply, error) {
+	var none ipc.ServicesReply
+	identity := a.identity()
+	changed := (identity == nil) != (a.pilotIdentity == nil) || identity != nil && *identity != *a.pilotIdentity
+	if a.pilot == nil || changed {
+		// Libera el escritor anterior antes de abrir otro namespace.
+		if a.pilot != nil {
+			a.pilot.Close()
+			a.pilot = nil
+		}
+		var issuer, subject string
+		if identity != nil {
+			issuer, subject = identity.Issuer, identity.Subject
+		}
+		context, err := pilot.Context(issuer, subject)
+		if err != nil {
+			return none, err
+		}
+		store, err := a.open(context)
+		if err != nil {
+			return none, err
+		}
+		local, err := pilot.Open(store)
+		if err != nil {
+			return none, err
+		}
+		a.pilot, a.pilotIdentity = local, identity
+	}
+	if command.Command == ipc.ServicesCommandPilotSave {
+		if err := a.pilot.Save(command.Profile, command.ExpectedRevision); err != nil {
+			return none, err
+		}
+	}
+	state := a.pilot.State()
+	message := "Perfil cargado en este equipo; solo tú puedes verlo"
+	switch {
+	case state.Revision == 0:
+		message = "Aún no tienes un perfil guardado. Completa tus datos y pulsa Guardar perfil."
+	case command.Command == ipc.ServicesCommandPilotSave:
+		message = "Perfil guardado en este equipo; solo tú puedes verlo"
+	}
+	return ipc.ServicesReply{Result: ipc.ServicesReplyPilot, State: state, Message: message}, nil
 }
 
 type mailAck struct {

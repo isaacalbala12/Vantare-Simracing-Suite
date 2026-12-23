@@ -1,7 +1,6 @@
 package pilot
 
 import (
-	"errors"
 	"math"
 	"strconv"
 	"strings"
@@ -42,7 +41,7 @@ func TestSaveNeedsTheLoadedRevision(t *testing.T) {
 		t.Fatal(err)
 	}
 	c, err := m.save(saveParams{fields, strconv.FormatUint(math.MaxUint64, 10)})
-	if err != nil || c.revision != math.MaxUint64 || c.profile.PublicName != "QA" || m.state.Profile.PublicName != "" {
+	if err != nil || c.ExpectedRevision != math.MaxUint64 || c.Profile.PublicName != "QA" || m.state.Profile.PublicName != "" {
 		t.Fatal(c, err)
 	}
 	m.Forget()
@@ -88,56 +87,5 @@ func TestLimits(t *testing.T) {
 		if ok(c.f) != c.want {
 			t.Error(name)
 		}
-	}
-}
-
-// Cada cuenta tiene su perfil, donde lo dejaba el servicio.
-func TestEachIdentityKeepsItsOwnProfile(t *testing.T) {
-	t.Setenv("VANTARE_NATIVE_DATA_ROOT", t.TempDir())
-	m := &Module{}
-	defer m.Close()
-	subject := ""
-	ask := func(ipc.ServicesCommand) (ipc.ServicesReply, error) {
-		reply := ipc.ServicesReply{Result: ipc.ServicesReplyIdentity, Subject: subject}
-		if subject != "" {
-			reply.Issuer = "https://issuer.test"
-		}
-		return reply, nil
-	}
-	run := func(save *change) *ipc.PilotState {
-		t.Helper()
-		value, err := m.apply(save)(ask)
-		state, ok := value.(*ipc.PilotState)
-		if err != nil || !ok {
-			t.Fatal(value, err)
-		}
-		return state
-	}
-	for _, who := range []string{"", "a", "b"} {
-		subject = who
-		if state := run(nil); state.Revision != 0 {
-			t.Fatal(who, "hereda", state)
-		}
-		run(&change{profile: ipc.PilotProfile{PublicName: "de " + who, Simulators: []string{}}})
-	}
-	for _, who := range []string{"a", "", "b"} {
-		subject = who
-		if state := run(nil); state.Profile.PublicName != "de "+who {
-			t.Fatal(who, state.Profile.PublicName)
-		}
-	}
-	// Una revisión vieja no pisa lo guardado.
-	if value, err := m.apply(&change{profile: ipc.PilotProfile{PublicName: "tarde"}})(ask); value != nil || err != nil {
-		t.Fatal(value, err)
-	}
-	// Sin respuesta del dueño de la cuenta no se toca ningún perfil.
-	lost := errors.New("perdido")
-	if value, err := m.apply(nil)(func(ipc.ServicesCommand) (ipc.ServicesReply, error) { return ipc.ServicesReply{}, lost }); value != nil || err != lost {
-		t.Fatal(value, err)
-	}
-	if value, _ := m.apply(nil)(func(ipc.ServicesCommand) (ipc.ServicesReply, error) {
-		return ipc.ServicesReply{Result: ipc.ServicesReplyError}, nil
-	}); value != nil {
-		t.Fatal(value)
 	}
 }

@@ -18,6 +18,7 @@ import (
 	"vantare/core/internal/jsonx"
 	"vantare/core/internal/services"
 	"vantare/core/internal/services/account"
+	"vantare/core/internal/services/bridge"
 	"vantare/core/internal/services/config"
 	"vantare/core/internal/services/process"
 	. "vantare/core/internal/services/servicestest"
@@ -502,4 +503,8 @@ func TestRealProcessAcceptsItsParentOnly(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("sin rechazo")
 	}
+}
+
+func bridgeTo(s *Server, authorize *url.URL) *bridge.Config {
+	return &bridge.Config{Authorize: authorize, Supabase: s.Base, AnonKey: "public-fixture"}
 }

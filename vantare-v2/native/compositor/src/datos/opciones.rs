@@ -1,7 +1,7 @@
 //! Argumentos, con la misma conducta que `vantare-overlays`.
 use std::path::PathBuf;
 
-pub const USO: &str = "uso: vantare-relativo [--demo] [--fuente pipe[:<nombre>]] [--layout <layout.json>] [--nucleo <vantare-core.exe>] [--control-stdin] [--start-hidden]";
+pub const USO: &str = "uso: vantare-relativo [--demo] [--fuente pipe[:<nombre>]] [--layout <layout.json>] [--nucleo <vantare-core.exe>] [--control-stdin] [--start-hidden] [--producto] [--version]";
 
 #[derive(Debug, Default, PartialEq)]
 pub struct Opciones {
@@ -12,6 +12,7 @@ pub struct Opciones {
     pub nucleo: Option<PathBuf>,
     pub control_stdin: bool,
     pub start_hidden: bool,
+    pub producto: bool,
 }
 
 pub fn leer(args: impl IntoIterator<Item = String>) -> Result<Opciones, String> {
@@ -31,6 +32,7 @@ pub fn leer(args: impl IntoIterator<Item = String>) -> Result<Opciones, String> 
             "--demo" => o.demo = true,
             "--control-stdin" => o.control_stdin = true,
             "--start-hidden" => o.start_hidden = true,
+            "--producto" => o.producto = true,
             "--layout" => o.layout = Some(valor()?.into()),
             "--nucleo" => o.nucleo = Some(valor()?.into()),
             "--fuente" => {
@@ -44,6 +46,9 @@ pub fn leer(args: impl IntoIterator<Item = String>) -> Result<Opciones, String> 
             _ => return Err(format!("argumento desconocido: {a}")),
         }
         vistos.push(a);
+    }
+    if o.producto && (o.demo || o.nucleo.is_none()) {
+        return Err("--producto exige --nucleo y no admite --demo".into());
     }
     Ok(o)
 }

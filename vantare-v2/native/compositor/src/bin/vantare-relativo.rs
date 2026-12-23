@@ -16,12 +16,18 @@ compile_error!("el paquete para usuarios no puede compilarse sin comprobación d
 
 #[cfg(not(windows))]
 fn main() {
+    if vantare_ipc::product::print_version() {
+        return;
+    }
     eprintln!("vantare-relativo requiere Windows");
 }
 
 #[cfg(windows)]
 fn main() -> std::process::ExitCode {
     use vantare_compositor::datos::opciones;
+    if vantare_ipc::product::print_version() {
+        return std::process::ExitCode::SUCCESS;
+    }
     let opciones = match opciones::leer(std::env::args().skip(1)) {
         Ok(o) => o,
         Err(error) => {
@@ -45,14 +51,16 @@ fn main() -> std::process::ExitCode {
 #[cfg(windows)]
 mod programa {
     use std::mem::size_of;
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex};
     use std::time::{Duration, Instant};
 
     use serde_json::{Value, json};
+    use vantare_compositor::datos::conducta::{
+        self, Cambio, Contenido, Ritmo, demanda as demanda_de, sin_movimiento,
+    };
     use vantare_compositor::datos::demo::{self, Demo};
-    use vantare_compositor::datos::diseno;
     use vantare_compositor::datos::disposicion::{self, Monitor, Sitio};
     use vantare_compositor::datos::fuente::Canal;
     use vantare_compositor::datos::modelo::{Ajustes, Memoria, modelo_de_texto};
@@ -60,15 +68,12 @@ mod programa {
     use vantare_compositor::datos::recursos;
     use vantare_compositor::escena::Escena;
     use vantare_compositor::escena::capas::{Instante, Lote};
-    use vantare_compositor::plataforma::{Bucle, Modo, Plataforma, Suceso};
+    use vantare_compositor::plataforma::{Bucle, Fuentes, Modo, Plataforma, Suceso};
     use vantare_domain::Snapshot;
     use vantare_domain::format::{Language, waiting_text};
-    use vantare_domain::geometry::Geometry;
-    use vantare_domain::widget_session::ShowIn;
-    use vantare_domain::widget_settings::Settings;
-    use vantare_domain::widget_settings::relative::Settings as RelativeSettings;
+    use vantare_domain::motion_policy::MotionPolicy;
     use vantare_ipc::control::Feed;
-    use vantare_ipc::layout::{Document, Instance, Layout, OffTrack, Presentation};
+    use vantare_ipc::layout::{Document, Layout, Presentation};
     use windows::Win32::Foundation::{COLORREF, LPARAM, RECT};
     use windows::Win32::Graphics::Gdi::{
         EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO,
@@ -89,9 +94,6 @@ mod programa {
         // SAFETY: antes de crear ventanas o consultar monitores; si ya estaba fijado, se ignora.
         let _ya_fijado =
             unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
-        let fuentes = std::env::temp_dir().join("vantare-relativo-fuentes");
-        recursos::volcar_fuentes(&fuentes).map_err(|e| format!("fuentes: {e}"))?;
-
         // La demostración no lee la disposición del usuario salvo que se le dé.
         let ruta = match (&o.layout, o.demo) {
             (Some(ruta), _) => Some(ruta.clone()),
@@ -128,7 +130,7 @@ mod programa {
         }
 
         let mut monitores = monitores();
-        let mut layout = disposicion_actual(documento.as_ref(), &monitores);
+        let mut layout = disposicion_actual(documento.as_ref(), o.producto, &monitores);
         let demanda = Arc::new(Mutex::new(None));
         let buzon: Buzon = Arc::default();
         let demo = o.demo.then(Demo::nueva).transpose()?;
@@ -146,7 +148,7 @@ mod programa {
                 derechos = Some(Derechos::nuevos(&nombre, o.nucleo.clone()));
             }
             let mut canal = Canal::abrir(Some(&nombre))?;
-            canal.pedir(layout.demand())?;
+            canal.pedir(demanda_de(&layout))?;
             let (buzon, cerrar, demanda, aviso) = (
                 buzon.clone(),
                 cerrar.clone(),
@@ -183,61 +185,93 @@ mod programa {
         let mut ajustes = disposicion::ajustes(&layout);
         let (mut sitio, mut instancia_visible) = colocar(&layout, &ajustes, &monitores);
         ajustes.zoom = sitio.zoom;
-        let mut lienzo = Lienzo::nuevo(sitio, &ajustes, &fuentes)?;
+        let mut lienzo = Lienzo::nuevo(sitio, &ajustes)?;
         lienzo.opacidad(&layout)?;
+        let apariencia = std::env::var_os("VANTARE_APPEARANCE_FILE").map(PathBuf::from);
+        let mut aviso_apariencia = String::new();
         let mut oculto = o.start_hidden;
+        // La última foto recibida manda en la visibilidad; la pintada, en la
+        // tabla, a la frecuencia elegida para el widget.
+        let mut ultima: Option<Arc<Snapshot>> = None;
         let mut foto: Option<Arc<Snapshot>> = None;
+        let mut ritmo = Ritmo::default();
         let mut memoria = Memoria::default();
         let mut tabla: Option<Value> = None;
         let mut indice = 0_u32;
         let mut siguiente_demo = 0.0;
         let mut siguiente_revision = 0.0;
         let mut pendiente = true;
+        let mut rehacer = false;
+        let mut pantallas_cambiadas = false;
         let mut ultimo_estado = String::new();
 
         while !cerrar.load(Ordering::Relaxed) {
             let ahora = lienzo.ahora()?;
+            let mut llegada: Option<Arc<Snapshot>> = None;
             if let Some(demo) = demo.as_ref().filter(|_| ahora >= siguiente_demo) {
                 let t = f64::from(indice) * demo::PASO_S;
                 // Al volver a empezar no hay adelantamientos que destellar.
                 if t >= demo::DURACION_S {
                     indice = 0;
                     memoria = Memoria::default();
+                    memoria.reducida = lienzo.reducido;
                 }
-                let nueva = demo.foto(f64::from(indice) * demo::PASO_S);
+                llegada = Some(Arc::new(demo.foto(f64::from(indice) * demo::PASO_S)));
                 indice += 1;
                 siguiente_demo = ahora + demo::PASO_S;
-                tabla = Some(memoria.pintar(&nueva, &ajustes, ahora));
-                foto = Some(Arc::new(nueva));
-                pendiente = true;
+            }
+            if let Some(nueva) = llegada.or_else(|| buzon.lock().ok().and_then(|mut b| b.take())) {
+                let cambia = disposicion::visible(&layout, Some(&nueva))
+                    != disposicion::visible(&layout, ultima.as_deref());
+                ultima = Some(nueva.clone());
+                if ritmo.toca(&layout, &nueva, cambia, Instant::now()) {
+                    tabla = Some(memoria.pintar(&nueva, &ajustes, ahora));
+                    foto = Some(nueva);
+                    pendiente = true;
+                }
             }
             if ahora >= siguiente_revision {
                 siguiente_revision = ahora + REVISION;
+                let mut cambiada = false;
                 if let Some(d) = &mut documento {
                     match d.poll() {
-                        Ok(true) => {
-                            layout = disposicion_actual(Some(d), &monitores);
-                            let anteriores = ajustes.clone();
-                            ajustes = disposicion::ajustes(&layout);
-                            if let Ok(mut pedida) = demanda.lock() {
-                                *pedida = Some(layout.demand());
-                            }
-                            let nuevo = colocar(&layout, &ajustes, &monitores);
-                            instancia_visible = nuevo.1;
-                            ajustes.zoom = nuevo.0.zoom;
-                            if nuevo.0 != sitio || ajustes != anteriores {
-                                sitio = nuevo.0;
-                                let antes = lienzo.ahora()?;
-                                lienzo = Lienzo::nuevo(sitio, &ajustes, &fuentes)?;
-                                siguiente_demo -= antes - lienzo.ahora()?;
-                            }
-                            tabla = foto.as_deref().map(|f| memoria.pintar(f, &ajustes, ahora));
-                            lienzo.opacidad(&layout)?;
-                            pendiente = true;
-                        }
+                        Ok(true) => cambiada = true,
                         Ok(false) => {}
                         Err(e) => eprintln!("disposición no válida; se conserva la anterior: {e}"),
                     }
+                }
+                let pantallas = std::mem::take(&mut pantallas_cambiadas);
+                if pantallas {
+                    monitores = self::monitores();
+                }
+                if cambiada || pantallas {
+                    layout = disposicion_actual(documento.as_ref(), o.producto, &monitores);
+                    if let Ok(mut pedida) = demanda.lock() {
+                        *pedida = Some(demanda_de(&layout));
+                    }
+                    let mut nuevos = disposicion::ajustes(&layout);
+                    let (nuevo, visible) = colocar(&layout, &nuevos, &monitores);
+                    nuevos.zoom = nuevo.zoom;
+                    match conducta::cambio((sitio, &ajustes), (nuevo, &nuevos)) {
+                        Cambio::Nada => {}
+                        Cambio::Mover => lienzo.mover(nuevo)?,
+                        Cambio::Rehacer => rehacer = true,
+                    }
+                    if pantallas {
+                        lienzo.pantallas()?;
+                    }
+                    (sitio, ajustes, instancia_visible) = (nuevo, nuevos, visible);
+                    foto.clone_from(&ultima);
+                    tabla = foto.as_deref().map(|f| memoria.pintar(f, &ajustes, ahora));
+                    lienzo.opacidad(&layout)?;
+                    pendiente = true;
+                }
+                let reducido = reducido(&layout, apariencia.as_deref(), &mut aviso_apariencia);
+                if reducido != lienzo.reducido {
+                    lienzo.reducido = reducido;
+                    memoria.reducida = reducido;
+                    tabla = foto.as_deref().map(|f| memoria.pintar(f, &ajustes, ahora));
+                    pendiente = true;
                 }
                 if let Some(p) = &mut presentacion {
                     match p.poll() {
@@ -262,19 +296,22 @@ mod programa {
                 pendiente = false;
                 let idioma = layout.preferences.language;
                 let permitido = derechos.as_ref().is_none_or(|d| d.permitido);
-                let mut m = if permitido {
+                let contenido = conducta::contenido(o.producto, permitido);
+                let mut m = if contenido == Contenido::AvisoSinAcceso {
+                    modelo_de_texto(sin_acceso(idioma), &ajustes)
+                } else {
                     tabla
                         .clone()
                         .unwrap_or_else(|| modelo_de_texto(waiting_text(idioma, false), &ajustes))
-                } else {
-                    modelo_de_texto(sin_acceso(idioma), &ajustes)
                 };
-                let visible =
-                    !oculto && instancia_visible && disposicion::visible(&layout, foto.as_deref());
+                let visible = !oculto
+                    && instancia_visible
+                    && contenido != Contenido::Nada
+                    && disposicion::visible(&layout, ultima.as_deref());
                 m["en_garaje"] = json!(!visible);
-                let estado = match (visible, permitido) {
-                    (false, _) => "oculto (disposición, sesión, fuera de pista o sin mostrar)",
-                    (true, false) => "sin acceso: abre Vantare e inicia sesión",
+                let estado = match (permitido, visible) {
+                    (false, _) => "sin acceso: abre Vantare e inicia sesión",
+                    (true, false) => "oculto (disposición, sesión, fuera de pista o sin mostrar)",
                     (true, true) if foto.is_none() => "esperando al núcleo de Vantare",
                     (true, true) => "mostrando",
                 };
@@ -282,9 +319,17 @@ mod programa {
                     println!("{estado}");
                     estado.clone_into(&mut ultimo_estado);
                 }
-                if let Err(e) = lienzo.pintar(&m) {
+                let hecho = if std::mem::take(&mut rehacer) {
+                    lienzo.rehacer(sitio, &ajustes, &m)
+                } else {
+                    lienzo.pintar(&m)
+                };
+                if let Err(e) = hecho {
                     eprintln!("{e}; se reconstruye la ventana");
-                    lienzo = Lienzo::nuevo(sitio, &ajustes, &fuentes)?;
+                    let reducido = lienzo.reducido;
+                    lienzo = Lienzo::nuevo(sitio, &ajustes)?;
+                    lienzo.reducido = reducido;
+                    lienzo.opacidad(&layout)?;
                     lienzo.pintar(&m)?;
                 }
             }
@@ -294,26 +339,13 @@ mod programa {
             }
             match lienzo.esperar(&bucle, limite)? {
                 Suceso::Cerrar => break,
-                Suceso::ModeloNuevo => {
-                    if let Some(nueva) = buzon.lock().ok().and_then(|mut b| b.take()) {
-                        tabla = Some(memoria.pintar(&nueva, &ajustes, lienzo.ahora()?));
-                        foto = Some(nueva);
-                        pendiente = true;
-                    }
-                }
                 Suceso::Fotograma(t) => lienzo.avanzar(t)?,
                 Suceso::PantallasCambiadas => {
-                    monitores = self::monitores();
-                    layout = disposicion_actual(documento.as_ref(), &monitores);
-                    (sitio, instancia_visible) = colocar(&layout, &ajustes, &monitores);
-                    ajustes.zoom = sitio.zoom;
-                    let antes = lienzo.ahora()?;
-                    lienzo = Lienzo::nuevo(sitio, &ajustes, &fuentes)?;
-                    siguiente_demo -= antes - lienzo.ahora()?;
-                    lienzo.opacidad(&layout)?;
-                    pendiente = true;
+                    pantallas_cambiadas = true;
+                    siguiente_revision = 0.0;
                 }
-                Suceso::FicheroCambiado(_) => {}
+                // La foto nueva se recoge al empezar la vuelta.
+                Suceso::ModeloNuevo | Suceso::FicheroCambiado(_) => {}
             }
         }
         cerrar.store(true, Ordering::Relaxed);
@@ -332,32 +364,33 @@ mod programa {
         }
     }
 
-    /// La disposición guardada o, si no hay fichero, el Relative arriba a la
-    /// derecha del primer monitor (no se escribe nada en disco).
-    fn disposicion_actual(documento: Option<&Document>, monitores: &[Monitor]) -> Layout {
-        if let Some(d) = documento.filter(|d| d.exists()) {
-            return d.layout().clone();
-        }
-        let ancho = diseno::ancho(&disposicion::ajustes(&Layout::default()));
-        let (x, y) = monitores.first().map_or((0.0, 0.0), |m| {
-            (
-                (m.x + m.ancho) as f32 / m.escala - ancho - 24.0,
-                m.y as f32 / m.escala + 24.0,
-            )
-        });
-        let mut layout = Layout::default();
-        layout.instances.push(Instance {
-            id: "relative".into(),
-            x,
-            y,
-            visible: true,
-            show_in: ShowIn::default(),
-            opacity: 1.0,
-            geometry: Geometry::default(),
-            settings: Settings::Relative(RelativeSettings::default()),
-            off_track: OffTrack::default(),
-        });
-        layout
+    /// La disposición guardada; sin fichero, la de partida (nunca en producto).
+    fn disposicion_actual(
+        documento: Option<&Document>,
+        producto: bool,
+        monitores: &[Monitor],
+    ) -> Layout {
+        let guardada = documento.filter(|d| d.exists()).map(Document::layout);
+        conducta::disposicion_actual(guardada, producto, monitores)
+    }
+
+    /// La misma regla que `MotionPolicy` del host actual: manda la disposición
+    /// y, si no dice nada, la apariencia.
+    fn reducido(layout: &Layout, apariencia: Option<&Path>, ultimo_error: &mut String) -> bool {
+        let legado = apariencia
+            .map(vantare_ipc::motion_policy::load)
+            .and_then(|carga| match carga {
+                Ok(politica) => Some(politica),
+                Err(e) => {
+                    if e != *ultimo_error {
+                        eprintln!("{e}");
+                        *ultimo_error = e;
+                    }
+                    None
+                }
+            })
+            .unwrap_or_default();
+        MotionPolicy::select(layout.reduced_motion, legado).0
     }
 
     /// Sitio de la ventana y si la instancia cae en algún monitor.
@@ -421,25 +454,65 @@ mod programa {
     struct Lienzo {
         plataforma: Plataforma,
         escena: Escena,
+        /// Movimiento reducido.
+        reducido: bool,
+    }
+
+    fn region(sitio: Sitio) -> RECT {
+        RECT {
+            left: sitio.x,
+            top: sitio.y,
+            right: sitio.x + sitio.ancho,
+            bottom: sitio.y + sitio.alto,
+        }
+    }
+
+    fn escena(sitio: Sitio, ajustes: &Ajustes) -> Result<Escena, String> {
+        Ok(Escena::nueva(
+            recursos::receta_de(ajustes, sitio.zoom)?.receta,
+        ))
     }
 
     impl Lienzo {
-        fn nuevo(
+        fn nuevo(sitio: Sitio, ajustes: &Ajustes) -> Result<Self, String> {
+            Ok(Self {
+                plataforma: Plataforma::nueva(Modo::Monitor, region(sitio), Fuentes::Paquete)
+                    .map_err(|e| e.to_string())?,
+                escena: escena(sitio, ajustes)?,
+                reducido: false,
+            })
+        }
+
+        /// Solo cambia la ventana: nada se reconstruye.
+        fn mover(&mut self, sitio: Sitio) -> Result<(), String> {
+            self.plataforma
+                .recolocar(region(sitio))
+                .map_err(|e| e.to_string())
+        }
+
+        fn pantallas(&mut self) -> Result<(), String> {
+            self.plataforma.actualizar_dpi().map_err(|e| e.to_string())
+        }
+
+        /// Otros ajustes o tamaño: la escena nueva sustituye a la vieja en un
+        /// solo lote, sobre la misma ventana.
+        fn rehacer(
+            &mut self,
             sitio: Sitio,
             ajustes: &Ajustes,
-            fuentes: &std::path::Path,
-        ) -> Result<Self, String> {
-            let region = RECT {
-                left: sitio.x,
-                top: sitio.y,
-                right: sitio.x + sitio.ancho,
-                bottom: sitio.y + sitio.alto,
-            };
-            Ok(Self {
-                plataforma: Plataforma::nueva(Modo::Monitor, region, fuentes)
-                    .map_err(|e| e.to_string())?,
-                escena: Escena::nueva(recursos::receta_de(ajustes, sitio.zoom)?.receta),
-            })
+            modelo: &Value,
+        ) -> Result<(), String> {
+            self.mover(sitio)?;
+            let mut lote = self.escena.quitar_todo();
+            self.escena = escena(sitio, ajustes)?;
+            // Como si llevara un rato en pantalla: nada vuelve a «entrar».
+            let antes = Instante(self.ahora()? - 60.0);
+            let nuevo = self
+                .escena
+                .actualizar(modelo, antes, &self.plataforma.texto)
+                .map_err(|e| e.to_string())?;
+            lote.operaciones.extend(sin_movimiento(nuevo).operaciones);
+            self.aplicar(lote)
         }
 
         fn ahora(&self) -> Result<f64, String> {
@@ -469,17 +542,20 @@ mod programa {
                 .escena
                 .actualizar(modelo, ahora, &self.plataforma.texto)
                 .map_err(|e| e.to_string())?;
-            self.aplicar(&lote)
+            self.aplicar(lote)
         }
 
         fn avanzar(&mut self, t: Instante) -> Result<(), String> {
             let lote = self.escena.avanzar(t).map_err(|e| e.to_string())?;
-            self.aplicar(&lote)
+            self.aplicar(lote)
         }
 
-        fn aplicar(&mut self, lote: &Lote) -> Result<(), String> {
+        fn aplicar(&mut self, mut lote: Lote) -> Result<(), String> {
+            if self.reducido {
+                lote = sin_movimiento(lote);
+            }
             if !lote.operaciones.is_empty() {
-                self.plataforma.aplicar(lote).map_err(|e| e.to_string())?;
+                self.plataforma.aplicar(&lote).map_err(|e| e.to_string())?;
             }
             Ok(())
         }
@@ -508,6 +584,7 @@ mod programa {
     }
 
     impl Derechos {
+        /// Con `--nucleo` (obligatorio en `--producto`) no se busca ningún otro.
         fn nuevos(tuberia: &str, indicado: Option<PathBuf>) -> Self {
             let mut nucleos: Vec<PathBuf> = indicado.into_iter().collect();
             if nucleos.is_empty() {

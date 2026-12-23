@@ -180,9 +180,8 @@ fn pintado(ajustes: &Ajustes, zoom: f32, modelos: &[Value]) -> Vec<(String, f32)
     use crate::escena::Escena;
     use crate::escena::capas::{Dibujo, Instante, Operacion};
 
-    let carpeta = std::env::temp_dir().join("vantare-relativo-prueba-fuentes");
-    super::recursos::volcar_fuentes(&carpeta).expect("fuentes");
-    let texto = crate::plataforma::Texto::nuevo(&carpeta).expect("DirectWrite");
+    let texto =
+        crate::plataforma::Texto::nuevo(crate::plataforma::Fuentes::Paquete).expect("DirectWrite");
     let mut escena = Escena::nueva(
         super::recursos::receta_de(ajustes, zoom)
             .expect("receta")
@@ -237,7 +236,7 @@ fn la_receta_maqueta_todos_los_estados() {
 fn capturas() {
     use crate::escena::Escena;
     use crate::escena::capas::Instante;
-    use crate::plataforma::CapturaSoftware;
+    use crate::plataforma::{CapturaSoftware, Fuentes};
     use vantare_domain::widget_settings::look::{Accent, Tone};
     use vantare_domain::widget_settings::relative::vantare_template;
     use vantare_domain::{Flag, FlagKind, FlagScope};
@@ -246,10 +245,8 @@ fn capturas() {
         return;
     };
     std::fs::create_dir_all(&destino).expect("destino");
-    let fuentes = std::env::temp_dir().join("vantare-relativo-prueba-fuentes");
-    super::recursos::volcar_fuentes(&fuentes).expect("fuentes");
-    let lienzo = CapturaSoftware::nueva(&fuentes).expect("WARP");
-    let texto = crate::plataforma::Texto::nuevo(&fuentes).expect("DirectWrite");
+    let lienzo = CapturaSoftware::nueva(Fuentes::Paquete).expect("WARP");
+    let texto = crate::plataforma::Texto::nuevo(Fuentes::Paquete).expect("DirectWrite");
 
     let fabrica = disposicion::ajustes(&Layout::default());
     let completos = Ajustes::de(
@@ -413,8 +410,8 @@ fn capturas_referencia() {
     };
     let destino = std::path::PathBuf::from(std::env::var_os("VANTARE_CAPTURAS").expect("destino"));
     std::fs::create_dir_all(&destino).expect("destino");
-    let fuentes = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../ui/assets/fonts");
-    let lienzo = CapturaSoftware::nueva(&fuentes).expect("WARP");
+    // Con las fuentes en memoria, como el programa.
+    let lienzo = CapturaSoftware::nueva(crate::plataforma::Fuentes::Paquete).expect("WARP");
     // Las mismas fotos en cada aspecto; Eficiencia va a `eficiencia/`.
     for (ajustes, carpeta, tamano) in [
         (disposicion::ajustes(&Layout::default()), "", (420, 265)),
@@ -553,4 +550,65 @@ fn eficiencia_maqueta_el_mismo_tablero() {
             assert!(dice(&textos, esperado), "falta {esperado}");
         }
     }
+}
+
+/// Cambiar de escala sustituye la escena en un solo lote que la plataforma
+/// acepta: sin ventana nueva ni un instante en blanco.
+#[cfg(windows)]
+#[test]
+fn la_escena_nueva_entra_en_el_mismo_lote_que_sale_la_vieja() {
+    use crate::escena::{Escena, capas::Instante, capas::Operacion};
+
+    let fuentes = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../ui/assets/fonts");
+    // SAFETY: COM del hilo de la prueba.
+    unsafe {
+        windows::Win32::System::Com::CoInitializeEx(
+            None,
+            windows::Win32::System::Com::COINIT_APARTMENTTHREADED,
+        )
+        .ok()
+        .expect("COM");
+    }
+    let texto = crate::plataforma::Texto::nuevo(&fuentes).expect("DirectWrite");
+    let ajustes = disposicion::ajustes(&Layout::default());
+    let m = modelo(&demo()[0], &ajustes);
+    let escena = |zoom| {
+        Escena::nueva(
+            super::recursos::receta_de(&ajustes, zoom)
+                .expect("receta")
+                .receta,
+        )
+    };
+    let mut vieja = escena(1.0);
+    let mut lote = vieja.actualizar(&m, Instante(0.0), &texto).expect("vieja");
+    let salida = vieja.quitar_todo();
+    assert_ne!(salida, crate::escena::capas::Lote::default());
+    let nueva = escena(1.5)
+        .actualizar(&m, Instante(1.0), &texto)
+        .expect("nueva");
+    assert!(
+        nueva
+            .operaciones
+            .iter()
+            .any(|o| matches!(o, Operacion::Crear { .. }))
+    );
+    lote.operaciones.extend(salida.operaciones);
+    lote.operaciones.extend(nueva.operaciones);
+    crate::plataforma::validar_suelto(&texto, &lote).expect("lote aceptado");
+}
+
+/// El programa carga las fuentes desde memoria: nada en `%TEMP%`.
+#[test]
+fn el_programa_no_escribe_en_la_carpeta_temporal() {
+    let programa = include_str!("../bin/vantare-relativo.rs");
+    assert!(!programa.contains("temp_dir") && !programa.contains("volcar_fuentes"));
+}
+
+#[test]
+fn producto_exige_el_nucleo_y_no_admite_demostracion() {
+    let leer = |a: &[&str]| opciones::leer(a.iter().map(ToString::to_string));
+    let o = leer(&["--producto", "--nucleo", "vantare-core.exe"]).expect("producto");
+    assert!(o.producto);
+    assert!(leer(&["--producto"]).is_err());
+    assert!(leer(&["--producto", "--nucleo", "x", "--demo"]).is_err());
 }

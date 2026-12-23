@@ -11,8 +11,8 @@ use windows::Win32::{
     Graphics::{
         Direct2D::{
             Common::{D2D_SIZE_U, D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_PIXEL_FORMAT},
-            D2D1_BITMAP_OPTIONS_TARGET, D2D1_BITMAP_PROPERTIES1,
-            D2D1_DEVICE_CONTEXT_OPTIONS_NONE, D2D1CreateDevice,
+            D2D1_BITMAP_OPTIONS_TARGET, D2D1_BITMAP_PROPERTIES1, D2D1_DEVICE_CONTEXT_OPTIONS_NONE,
+            D2D1CreateDevice,
         },
         Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM,
     },
@@ -48,8 +48,7 @@ fn miles_de_cambios_no_acumulan_capas_handles_ni_memoria() -> Resultado<()> {
     // SAFETY: dispositivo, contexto y lienzo WARP del mismo hilo.
     let d2d = unsafe { D2D1CreateDevice(&dxgi, None)? };
     let ctx = unsafe {
-        let ctx = d2d
-            .CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE)?;
+        let ctx = d2d.CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE)?;
         let lienzo = ctx.CreateBitmap(
             D2D_SIZE_U {
                 width: 512,
@@ -97,7 +96,10 @@ fn miles_de_cambios_no_acumulan_capas_handles_ni_memoria() -> Resultado<()> {
                         while let Some(id) = fuera.pop() {
                             vivas.remove(&id);
                             fuera.extend(
-                                vivas.iter().filter(|(_, p)| **p == Some(id)).map(|(h, _)| *h),
+                                vivas
+                                    .iter()
+                                    .filter(|(_, p)| **p == Some(id))
+                                    .map(|(h, _)| *h),
                             );
                         }
                     }
@@ -128,7 +130,12 @@ fn miles_de_cambios_no_acumulan_capas_handles_ni_memoria() -> Resultado<()> {
     let (primera, ultima) = (muestras[0], muestras[muestras.len() - 1]);
     assert_eq!(ultima.0, primera.0, "capas vivas");
     // Los hilos de WARP suben unos pocos al principio; uno por cambio serían miles.
-    assert!(ultima.1 <= primera.1 + 8, "handles {} -> {}", primera.1, ultima.1);
+    assert!(
+        ultima.1 <= primera.1 + 8,
+        "handles {} -> {}",
+        primera.1,
+        ultima.1
+    );
     assert!(ultima.2 <= primera.2 + 4 * 1_048_576, "memoria privada");
     Ok(())
 }

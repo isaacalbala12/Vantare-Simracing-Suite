@@ -40,7 +40,7 @@ mod fugas {
                 Pintura, Propiedad, Rect, Tramo,
             },
         },
-        plataforma::{Bucle, Modo, Plataforma, Suceso},
+        plataforma::{Bucle, Fuentes, Modo, Plataforma, Suceso},
     };
     use windows::Win32::{
         Foundation::RECT,
@@ -186,15 +186,13 @@ mod fugas {
         let mut args = std::env::args().skip(1);
         let modo = args.next().unwrap_or_else(|| "demo".into());
         let vueltas: u32 = args.next().map_or(Ok(6000), |v| v.parse())?;
-        let fuentes = std::env::temp_dir().join("vantare-fugas-fuentes");
-        recursos::volcar_fuentes(&fuentes)?;
         let region = RECT {
             left: 100,
             top: 100,
             right: 700,
             bottom: 600,
         };
-        let mut p = Plataforma::nueva(Modo::Monitor, region, &fuentes)?;
+        let mut p = Plataforma::nueva(Modo::Monitor, region, Fuentes::Paquete)?;
         let bucle = Bucle::nuevo()?;
         let demo = Demo::nueva()?;
         let ajustes = disposicion::ajustes(&Default::default());

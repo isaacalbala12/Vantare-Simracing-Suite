@@ -293,6 +293,26 @@ fn capturas() {
         ("neutro-ambar", &neutro, 1.0, modelo(&fotos[0], &neutro)),
         ("grande", &fabrica, 1.6, modelo(&fotos[2], &fabrica)),
     ];
+    // Momentos de la carrera de la demo, con los destellos que le tocan.
+    let carrera = super::demo::Demo::nueva().expect("demo");
+    let mut memoria = Memoria::default();
+    let mut casos = casos;
+    let momentos = [
+        ("demo-05-salida", 5.0),
+        ("demo-09-adelantas", 9.5),
+        ("demo-22-amarilla", 22.0),
+        ("demo-30-boxes", 28.2),
+        ("demo-43-te-pasan", 42.9),
+    ];
+    for i in 0..500_u32 {
+        let t = f64::from(i) * super::demo::PASO_S;
+        let m = memoria.pintar(&carrera.foto(t), &fabrica, t);
+        for (nombre, momento) in momentos {
+            if (t - momento).abs() < super::demo::PASO_S / 2.0 {
+                casos.push((nombre, &fabrica, 1.0, m.clone()));
+            }
+        }
+    }
     for (nombre, ajustes, zoom, m) in casos {
         let mut ajustes = ajustes.clone();
         ajustes.zoom = zoom;
@@ -329,4 +349,51 @@ fn el_paquete_nunca_va_sin_derechos() {
     assert!(include_str!("../bin/vantare-relativo.rs").contains(
         "#[cfg(all(feature = \"paquete\", feature = \"desarrollo-sin-derechos\"))]\ncompile_error!"
     ));
+}
+
+/// La demostración recorre adelantamientos en los dos sentidos, boxes, amarilla
+/// y un doblado, y en cada foto las posiciones concuerdan con las diferencias.
+#[test]
+fn demo_de_carrera_coherente() {
+    use super::demo::{DURACION_S, Demo, PASO_S};
+
+    let carrera = Demo::nueva().expect("demo");
+    let ajustes = disposicion::ajustes(&Layout::default());
+    let mut memoria = Memoria::default();
+    let mut vistos = std::collections::BTreeSet::new();
+    for i in 0..(DURACION_S / PASO_S) as u32 {
+        let t = f64::from(i) * PASO_S;
+        let m = memoria.pintar(&carrera.foto(t), &ajustes, t);
+        if m["aviso"] == "amarilla" {
+            vistos.insert("amarilla".to_owned());
+        }
+        let mut arriba: Option<(f64, u32)> = None;
+        for fila in m["filas"].as_array().expect("filas") {
+            if fila["vacio"] == true {
+                continue;
+            }
+            vistos.insert(fila["resalte"].as_str().expect("resalte").to_owned());
+            let gap: f64 = fila["gap"].as_str().expect("gap").parse().expect("número");
+            if fila["vueltas"] != "" {
+                assert_eq!(fila["vueltas"], "−1 V");
+                vistos.insert("doblado".to_owned());
+                continue;
+            }
+            let puesto: u32 = fila["posicion"]
+                .as_str()
+                .expect("posición")
+                .trim_start_matches('P')
+                .parse()
+                .expect("puesto");
+            // De arriba abajo: cada vez más atrás en pista y en la clasificación.
+            if let Some((antes, puesto_antes)) = arriba {
+                assert!(gap >= antes, "t={t}: {m}");
+                assert!(puesto > puesto_antes, "t={t}: {m}");
+            }
+            arriba = Some((gap, puesto));
+        }
+    }
+    for esperado in ["gana", "pierde", "boxes", "amarilla", "doblado"] {
+        assert!(vistos.contains(esperado), "falta {esperado}: {vistos:?}");
+    }
 }

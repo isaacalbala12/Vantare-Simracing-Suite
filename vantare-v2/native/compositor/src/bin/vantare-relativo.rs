@@ -42,6 +42,7 @@ mod programa {
     use std::time::{Duration, Instant};
 
     use serde_json::{Value, json};
+    use vantare_compositor::datos::demo::{self, Demo};
     use vantare_compositor::datos::diseno;
     use vantare_compositor::datos::disposicion::{self, Monitor, Sitio};
     use vantare_compositor::datos::fuente::{self, Canal};
@@ -69,8 +70,6 @@ mod programa {
 
     /// Cada cuánto se miran disposición, mostrar/ocultar y derechos.
     const REVISION: f64 = 0.25;
-    /// Cada foto de la demostración.
-    const PASO_DEMO: f64 = 2.0;
 
     type Buzon = Arc<Mutex<Option<Arc<Snapshot>>>>;
 
@@ -120,11 +119,7 @@ mod programa {
         let mut layout = disposicion_actual(documento.as_ref(), &monitores);
         let demanda = Arc::new(Mutex::new(None));
         let buzon: Buzon = Arc::default();
-        let demo = if o.demo {
-            fuente::fotos_de_escena(fuente::DEMO)?
-        } else {
-            Vec::new()
-        };
+        let demo = o.demo.then(Demo::nueva).transpose()?;
         let mut derechos = None;
         let lector = if o.demo {
             None
@@ -180,7 +175,7 @@ mod programa {
         let mut foto: Option<Arc<Snapshot>> = None;
         let mut memoria = Memoria::default();
         let mut tabla: Option<Value> = None;
-        let mut indice = 0;
+        let mut indice = 0_u32;
         let mut siguiente_demo = 0.0;
         let mut siguiente_revision = 0.0;
         let mut pendiente = true;
@@ -188,11 +183,18 @@ mod programa {
 
         while !cerrar.load(Ordering::Relaxed) {
             let ahora = lienzo.ahora()?;
-            if !demo.is_empty() && ahora >= siguiente_demo {
-                foto = Some(Arc::new(demo[indice % demo.len()].clone()));
+            if let Some(demo) = demo.as_ref().filter(|_| ahora >= siguiente_demo) {
+                let t = f64::from(indice) * demo::PASO_S;
+                // Al volver a empezar no hay adelantamientos que destellar.
+                if t >= demo::DURACION_S {
+                    indice = 0;
+                    memoria = Memoria::default();
+                }
+                let nueva = demo.foto(f64::from(indice) * demo::PASO_S);
                 indice += 1;
-                siguiente_demo = ahora + PASO_DEMO;
-                tabla = foto.as_deref().map(|f| memoria.pintar(f, &ajustes, ahora));
+                siguiente_demo = ahora + demo::PASO_S;
+                tabla = Some(memoria.pintar(&nueva, &ajustes, ahora));
+                foto = Some(Arc::new(nueva));
                 pendiente = true;
             }
             if ahora >= siguiente_revision {
@@ -278,7 +280,7 @@ mod programa {
                 }
             }
             let mut limite = siguiente_revision;
-            if !demo.is_empty() {
+            if demo.is_some() {
                 limite = limite.min(siguiente_demo);
             }
             match lienzo.esperar(&bucle, limite)? {

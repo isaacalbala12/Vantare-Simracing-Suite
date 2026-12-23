@@ -162,21 +162,3 @@ func (g Geometry) IsDefault() bool                  { return g.Size == nil && g.
 func (g *Geometry) SetDefaults()                    { *g = DefaultGeometry() }
 func (g *Geometry) DenyUnknown()                    {}
 func (g *Geometry) UnmarshalJSON(data []byte) error { return jsonx.Unmarshal(data, g) }
-
-// MotionPolicy: true reduce el movimiento.
-type MotionPolicy bool
-
-// SelectMotionPolicy: el valor explícito del layout gana a la apariencia.
-func SelectMotionPolicy(layout *bool, legacy MotionPolicy) MotionPolicy {
-	if layout != nil {
-		return MotionPolicy(*layout)
-	}
-	return legacy
-}
-
-// CalendarInput es una salida concreta del calendario para los avisos.
-type CalendarInput struct {
-	ID         string
-	Label      string
-	StartsAtMs uint64
-}

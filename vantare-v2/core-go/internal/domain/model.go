@@ -37,9 +37,6 @@ type SessionKind struct {
 	Other string
 }
 
-// RanksByBestLap: todo lo que no es carrera se mide por mejor vuelta (#1564).
-func (k SessionKind) RanksByBestLap() bool { return k.Tag != SessionKindRace }
-
 type SessionState uint8
 
 const (

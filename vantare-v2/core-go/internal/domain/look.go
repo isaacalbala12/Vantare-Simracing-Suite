@@ -23,9 +23,6 @@ const (
 	AccentRed   Accent = "red" // por defecto
 )
 
-// Looks son todos los sistemas de diseño.
-var Looks = []Look{LookEficiencia, LookVantare}
-
 func (l *Look) UnmarshalJSON(data []byte) error {
 	return oneOf(data, l, LookVantare, LookEficiencia)
 }

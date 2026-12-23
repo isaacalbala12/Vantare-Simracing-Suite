@@ -42,12 +42,3 @@ type Flag struct {
 	Kind  FlagKind
 	Scope FlagScope
 }
-
-// PenaltyKind es el tipo neutral de sanción.
-type PenaltyKind uint8
-
-const (
-	PenaltyKindDriveThrough PenaltyKind = iota
-	PenaltyKindStopGo
-	PenaltyKindDisqualified
-)

@@ -4,6 +4,7 @@ package ipc
 // producto: este lee y escribe la foto directamente del dominio.
 
 import (
+	"io"
 	"strconv"
 
 	"vantare/core/internal/domain"
@@ -678,3 +679,13 @@ func playerToWire(src *domain.Player, delivered Demand) PlayerDTO {
 func toWireFloat(v float64) jsonx.F64 { return jsonx.F64(v) }
 
 func unchanged[T any](v T) T { return v }
+
+// WriteSnapshot envía el mensaje «snapshot» con la foto completa.
+func WriteSnapshot(w io.Writer, s *domain.Snapshot, scratch *[]byte) error {
+	return sendFrame(w, snapshotFrame((*scratch)[:0], s), scratch)
+}
+
+// WriteDemandSnapshot envía «demand_snapshot» con solo lo entregado.
+func WriteDemandSnapshot(w io.Writer, s *domain.Snapshot, requested, delivered Demand, event *RecordingEvent, scratch *[]byte) error {
+	return sendFrame(w, demandFrame((*scratch)[:0], s, requested, delivered, event), scratch)
+}

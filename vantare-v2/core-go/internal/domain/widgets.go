@@ -65,15 +65,6 @@ func AllWidgetKinds() []WidgetKind {
 	return out
 }
 
-// WidgetCatalog son los que ofrece el producto, en su orden.
-var WidgetCatalog = []WidgetKind{
-	WidgetKindStandings, WidgetKindRelative, WidgetKindDelta, WidgetKindPedals,
-	WidgetKindMulticlassRelative, WidgetKindRadar, WidgetKindInputTelemetry, WidgetKindDeltaTrace,
-	WidgetKindPedalsTelemetry, WidgetKindTrackMap, WidgetKindTrackWeather, WidgetKindRacingFlags,
-	WidgetKindFastestLap, WidgetKindHeadToHead, WidgetKindBroadcastTower, WidgetKindCarDamageVisual,
-	WidgetKindFuelStrategy, WidgetKindSessionAlerts,
-}
-
 // Name es el identificador persistido; Label, el nombre de producto.
 func (k WidgetKind) Name() string  { return widgetKinds[k].name }
 func (k WidgetKind) Label() string { return widgetKinds[k].label }

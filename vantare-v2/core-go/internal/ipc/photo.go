@@ -8,6 +8,7 @@ import (
 	"io"
 	"math"
 	"strconv"
+	"unicode/utf8"
 
 	"vantare/core/internal/domain"
 	"vantare/core/internal/jsonx"
@@ -472,4 +473,97 @@ func photoRating(dst []byte, v domain.DriverRating) []byte {
 }
 func photoCompound(dst []byte, v domain.TyreCompound) []byte {
 	return appendEnum(dst, tyreCompoundToWire(v))
+}
+
+func appendCapabilities(dst []byte, v CapabilitiesDTO) []byte {
+	dst = appendEnum[CapabilityDTO](append(dst, "{\"session_clock\":"...), v.SessionClock)
+	dst = appendEnum[CapabilityDTO](append(dst, ",\"positions\":"...), v.Positions)
+	dst = appendEnum[CapabilityDTO](append(dst, ",\"lap_times\":"...), v.LapTimes)
+	dst = appendEnum[CapabilityDTO](append(dst, ",\"gaps\":"...), v.Gaps)
+	dst = appendEnum[CapabilityDTO](append(dst, ",\"pit_status\":"...), v.PitStatus)
+	dst = appendEnum[CapabilityDTO](append(dst, ",\"flags\":"...), v.Flags)
+	dst = appendEnum[CapabilityDTO](append(dst, ",\"spatial\":"...), v.Spatial)
+	dst = appendEnum[CapabilityDTO](append(dst, ",\"driver_inputs\":"...), v.DriverInputs)
+	dst = appendEnum[CapabilityDTO](append(dst, ",\"powertrain\":"...), v.Powertrain)
+	dst = appendEnum[CapabilityDTO](append(dst, ",\"fuel\":"...), v.Fuel)
+	dst = appendEnum[CapabilityDTO](append(dst, ",\"delta\":"...), v.Delta)
+	dst = appendEnum[CapabilityDTO](append(dst, ",\"sectors\":"...), v.Sectors)
+	dst = appendEnum[CapabilityDTO](append(dst, ",\"lap_progress\":"...), v.LapProgress)
+	dst = appendEnum[CapabilityDTO](append(dst, ",\"weather\":"...), v.Weather)
+	dst = appendEnum[CapabilityDTO](append(dst, ",\"damage\":"...), v.Damage)
+	return append(dst, '}')
+}
+
+func appendDuration(dst []byte, v WireDuration) []byte {
+	dst = appendUint(append(dst, "{\"secs\":"...), v.Secs)
+	dst = appendUint(append(dst, ",\"nanos\":"...), v.Nanos)
+	return append(dst, '}')
+}
+
+func appendUint[T ~uint8 | ~uint32 | ~uint64](dst []byte, v T) []byte {
+	return strconv.AppendUint(dst, uint64(v), 10)
+}
+
+func appendInt[T ~int8 | ~int32](dst []byte, v T) []byte { return strconv.AppendInt(dst, int64(v), 10) }
+
+func appendEnum[T ~string](dst []byte, v T) []byte { return appendJSONString(dst, string(v)) }
+
+func appendClass(dst []byte, v CarClassDTO) []byte {
+	dst = appendUint(append(dst, '['), v.ID)
+	return append(appendJSONString(append(dst, ','), v.Name), ']')
+}
+
+func appendFlagKind(dst []byte, v FlagKindDTO) []byte {
+	switch {
+	case v.Yellow != nil:
+		return append(dst, "\"yellow\""...)
+	case v.Blue != nil:
+		return append(dst, "\"blue\""...)
+	case v.Red != nil:
+		return append(dst, "\"red\""...)
+	case v.White != nil:
+		return append(dst, "\"white\""...)
+	case v.Black != nil:
+		return append(dst, "\"black\""...)
+	case v.Checkered != nil:
+		return append(dst, "\"checkered\""...)
+	case v.Other != nil:
+		return append(appendJSONString(append(dst, "{\"other\":"...), *v.Other), '}')
+	default:
+		return append(dst, "\"green\""...)
+	}
+}
+
+func appendJSONString(dst []byte, s string) []byte {
+	dst = append(dst, '"')
+	from := 0
+	for i, r := range s {
+		if r >= 32 && r != '"' && r != '\\' && r != utf8.RuneError {
+			continue
+		}
+		dst = append(dst, s[from:i]...)
+		from = i + 1
+		switch r {
+		case '"', '\\':
+			dst = append(dst, '\\', byte(r))
+		case '\b':
+			dst = append(dst, '\\', 'b')
+		case '\f':
+			dst = append(dst, '\\', 'f')
+		case '\n':
+			dst = append(dst, '\\', 'n')
+		case '\r':
+			dst = append(dst, '\\', 'r')
+		case '\t':
+			dst = append(dst, '\\', 't')
+		case utf8.RuneError:
+			_, width := utf8.DecodeRuneInString(s[i:])
+			from = i + width
+			dst = append(dst, "�"...)
+		default:
+			const hex = "0123456789abcdef"
+			dst = append(dst, '\\', 'u', '0', '0', hex[r>>4], hex[r&15])
+		}
+	}
+	return append(append(dst, s[from:]...), '"')
 }

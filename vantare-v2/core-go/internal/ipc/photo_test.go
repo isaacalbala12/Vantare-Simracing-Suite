@@ -113,7 +113,10 @@ func TestPhotoMatchesDTOEncoder(t *testing.T) {
 		}
 		for _, delivered := range demands {
 			dto := SnapshotToDTO(&photos[i], delivered)
-			want := appendSnapshot(nil, &dto)
+			want, err := jsonx.Marshal(dto)
+			if err != nil {
+				t.Fatal(err)
+			}
 			dst = AppendSnapshot(dst[:0], &photos[i], delivered)
 			if !bytes.Equal(dst, want) {
 				at := firstMismatch(dst, want)

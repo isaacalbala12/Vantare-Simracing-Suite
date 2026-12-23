@@ -140,34 +140,15 @@ func WriteMessage(w io.Writer, message Message) error {
 	var scratch []byte
 	return WriteBuffered(w, message, &scratch)
 }
+
+// WriteBuffered codifica message reutilizando scratch. Las fotos del camino
+// caliente van por WriteSnapshot y WriteDemandSnapshot, sin DTO.
 func WriteBuffered(w io.Writer, message Message, scratch *[]byte) error {
-	var err error
-	frame := append((*scratch)[:0], 0, 0, 0, 0)
-	switch {
-	case message.Snapshot != nil:
-		frame = append(frame, "{\"snapshot\":"...)
-		frame = appendSnapshot(frame, message.Snapshot)
-		frame = append(frame, '}')
-	case message.DemandSnapshot != nil:
-		m := message.DemandSnapshot
-		frame = append(frame, "{\"demand_snapshot\":{\"snapshot\":"...)
-		frame = appendSnapshot(frame, &m.Snapshot)
-		frame = append(frame, ",\"requested\":"...)
-		frame = m.Requested.appendJSON(frame)
-		frame = append(frame, ",\"delivered\":"...)
-		frame = m.Delivered.appendJSON(frame)
-		frame = appendRecordingEvent(frame, m.RecordingEvent)
-		frame = append(frame, '}', '}')
-	default:
-		body, marshalErr := jsonx.Marshal(message)
-		err = marshalErr
-		frame = append(frame, body...)
-	}
+	body, err := jsonx.Marshal(message)
 	if err != nil {
-		*scratch = frame
 		return err
 	}
-	return sendFrame(w, frame, scratch)
+	return sendFrame(w, append(append((*scratch)[:0], 0, 0, 0, 0), body...), scratch)
 }
 
 // sendFrame pone la longitud delante y escribe la trama de una vez.

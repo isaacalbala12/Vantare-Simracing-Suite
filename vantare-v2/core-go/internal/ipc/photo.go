@@ -463,16 +463,16 @@ func photoFlags(dst []byte, flags []domain.Flag) []byte {
 }
 
 func photoSessionState(dst []byte, v domain.SessionState) []byte {
-	return appendEnum(dst, sessionStateToWire(v))
+	return appendEnum(dst, wireEnum(v, sessionStates))
 }
 func photoStartPhase(dst []byte, v domain.StartPhase) []byte {
-	return appendEnum(dst, startPhaseToWire(v))
+	return appendEnum(dst, wireEnum(v, startPhases))
 }
 func photoRating(dst []byte, v domain.DriverRating) []byte {
-	return appendEnum(dst, driverRatingToWire(v))
+	return appendEnum(dst, wireEnum(v, ratings))
 }
 func photoCompound(dst []byte, v domain.TyreCompound) []byte {
-	return appendEnum(dst, tyreCompoundToWire(v))
+	return appendEnum(dst, wireEnum(v, compounds))
 }
 
 func appendCapabilities(dst []byte, v CapabilitiesDTO) []byte {

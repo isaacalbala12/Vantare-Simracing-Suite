@@ -7,7 +7,6 @@ import (
 )
 
 const HubSettingsFile = "hub-settings.json"
-const RecordingsDir = "recordings"
 
 type Root struct{ base string }
 

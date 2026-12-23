@@ -5,45 +5,6 @@ import (
 	"vantare/core/internal/jsonx"
 )
 
-func sessionToWire(src *domain.Session, delivered Demand) SessionDTO {
-	var dst SessionDTO
-	dst.ID = uint64(src.ID)
-	if delivered.Contains(SessionInfo) {
-		dst.Kind = toQuality(src.Kind, sessionKindToWire)
-		dst.State = toQuality(src.State, sessionStateToWire)
-		dst.LapsTotal = toQuality(src.LapsTotal, unchanged[uint32])
-		dst.StartedAtS = toQuality(src.Timing.StartedAtS, toWireFloat)
-		dst.FinishedAtS = toQuality(src.Timing.FinishedAtS, toWireFloat)
-		dst.ScheduledEndS = toQuality(src.Timing.ScheduledEndS, toWireFloat)
-		dst.StartPhase = toQuality(src.Timing.StartPhase, startPhaseToWire)
-		dst.DistanceToStartLineM = toQuality(src.Timing.DistanceToStartLineM, toWireFloat)
-		dst.NextKind = toQuality(src.Timing.NextKind, sessionKindToWire)
-		dst.NextStartsAtS = toQuality(src.Timing.NextStartsAtS, toWireFloat)
-	}
-	if delivered.Contains(SessionClock) {
-		dst.ElapsedS = toQuality(src.ElapsedS, toWireFloat)
-		dst.RemainingS = toQuality(src.RemainingS, toWireFloat)
-	}
-	if delivered.Contains(TrackName) {
-		dst.TrackName = toQuality(src.TrackName, unchanged[string])
-	}
-	if delivered.Contains(TrackLength) {
-		dst.TrackLengthM = toQuality(src.TrackLengthM, toWireFloat)
-	}
-	if delivered.Contains(LapsRemaining) {
-		dst.LapsRemaining = toQuality(src.LapsRemaining, unchanged[uint32])
-	}
-	if delivered.Contains(Weather) {
-		dst.WeatherAirTemperatureK = toQuality(src.Weather.AirTemperatureK, toWireFloat)
-		dst.WeatherTrackTemperatureK = toQuality(src.Weather.TrackTemperatureK, toWireFloat)
-		dst.WeatherWindSpeedMps = toQuality(src.Weather.WindSpeedMps, toWireFloat)
-		dst.WeatherWindDirectionRad = toQuality(src.Weather.WindDirectionRad, toWireFloat)
-		dst.WeatherRain = toQuality(src.Weather.Rain, toWireFloat)
-		dst.WeatherTrackWetness = toQuality(src.Weather.TrackWetness, toWireFloat)
-		dst.WeatherPressurePa = toQuality(src.Weather.PressurePa, toWireFloat)
-	}
-	return dst
-}
 func sessionFromWire(src *SessionDTO) domain.Session {
 	var dst domain.Session
 	dst.ID = domain.SessionID(src.ID)
@@ -69,84 +30,6 @@ func sessionFromWire(src *SessionDTO) domain.Session {
 	dst.Weather.Rain = fromQuality(src.WeatherRain, fromWireFloat)
 	dst.Weather.TrackWetness = fromQuality(src.WeatherTrackWetness, fromWireFloat)
 	dst.Weather.PressurePa = fromQuality(src.WeatherPressurePa, fromWireFloat)
-	return dst
-}
-func carToWire(src *domain.Car, delivered Demand) CarDTO {
-	var dst CarDTO
-	dst.ID = uint32(src.ID)
-	if delivered.Contains(Cars) {
-		dst.Number = src.Number
-		dst.Vehicle = src.Vehicle
-		dst.DriverID = uint32(src.Driver.ID)
-		dst.DriverName = src.Driver.Name
-		if src.Class != nil {
-			dst.Class = &CarClassDTO{uint32(src.Class.ID), src.Class.Name}
-		}
-		if src.DriverRating.Level != domain.QualityUnavailable {
-			dst.DriverRating = toQuality(src.DriverRating, driverRatingToWire)
-		}
-		if src.SafetyRating.Level != domain.QualityUnavailable {
-			dst.SafetyRating = toQuality(src.SafetyRating, toWireFloat)
-		}
-	}
-	if delivered.Contains(Positions) {
-		dst.Position = toQuality(src.Position, unchanged[uint32])
-		dst.ClassPosition = toQuality(src.ClassPosition, unchanged[uint32])
-		if src.GridPosition.Level != domain.QualityUnavailable {
-			dst.GridPosition = toQuality(src.GridPosition, unchanged[uint32])
-		}
-	}
-	if delivered.Contains(LapCount) {
-		dst.Laps = toQuality(src.Laps, unchanged[uint32])
-	}
-	if delivered.Contains(LapTimes) {
-		dst.LastLapS = toQuality(src.LastLapS, toWireFloat)
-		dst.BestLapS = toQuality(src.BestLapS, toWireFloat)
-		dst.EstimatedLapS = toQuality(src.EstimatedLapS, toWireFloat)
-	}
-	if delivered.Contains(Sectors) {
-		dst.LastSectorsS = toQualitySlice(src.LastSectorsS, toWireFloat)
-		dst.CurrentSector = toQuality(src.CurrentSector, unchanged[uint8])
-		dst.BestSectorsS = toQualitySlice(src.BestSectorsS, toWireFloat)
-		dst.CurrentSectorsS = toQualitySlice(src.CurrentSectorsS, toWireFloat)
-	}
-	if delivered.Contains(Gaps) {
-		dst.GapLeader = toQuality(src.GapLeader, gapToWire)
-		dst.GapAhead = toQuality(src.GapAhead, gapToWire)
-	}
-	if delivered.Contains(ClassGaps) {
-		dst.GapClassLeader = toQuality(src.GapClassLeader, gapToWire)
-		dst.GapClassAhead = toQuality(src.GapClassAhead, gapToWire)
-	}
-	if delivered.Contains(Relative) {
-		dst.RelativeS = toQuality(src.RelativeS, toWireFloat)
-		dst.RelativeLaps = toQuality(src.RelativeLaps, unchanged[int32])
-		if src.RelativeTrendSPerLap.Level != domain.QualityUnavailable {
-			dst.RelativeTrendSPerLap = toQuality(src.RelativeTrendSPerLap, toWireFloat)
-		}
-	}
-	if delivered.Contains(LapProgress) {
-		dst.LapDistanceM = toQuality(src.LapDistanceM, toWireFloat)
-		dst.LapElapsedS = toQuality(src.LapElapsedS, toWireFloat)
-	}
-	if delivered.Contains(PitStatus) {
-		dst.InPits = toQuality(src.InPits, unchanged[bool])
-		if src.PitStops.Level != domain.QualityUnavailable {
-			dst.PitStops = toQuality(src.PitStops, unchanged[uint32])
-		}
-		if src.TyreCompound.Level != domain.QualityUnavailable {
-			dst.TyreCompound = toQuality(src.TyreCompound, tyreCompoundToWire)
-		}
-	}
-	if delivered.Contains(Spatial) {
-		dst.Pose = toQuality(src.Pose, poseToWire)
-	}
-	if delivered.Contains(Velocity) {
-		dst.VelocityMps = toQuality(src.VelocityMps, velocityToWire)
-	}
-	if delivered.Contains(Penalties) {
-		dst.PendingPenalties = toQuality(src.PendingPenalties, unchanged[uint32])
-	}
 	return dst
 }
 func carFromWire(src *CarDTO) domain.Car {
@@ -187,93 +70,6 @@ func carFromWire(src *CarDTO) domain.Car {
 	dst.Pose = fromQuality(src.Pose, poseFromWire)
 	dst.VelocityMps = fromQuality(src.VelocityMps, velocityFromWire)
 	dst.PendingPenalties = fromQuality(src.PendingPenalties, unchanged[uint32])
-	return dst
-}
-func playerToWire(src *domain.Player, delivered Demand) PlayerDTO {
-	var dst PlayerDTO
-	dst.Car = uint32(src.Car)
-	if delivered.Contains(Pedals) {
-		dst.Throttle = toQuality(src.Telemetry.Throttle, toWireFloat)
-		dst.Brake = toQuality(src.Telemetry.Brake, toWireFloat)
-	}
-	if delivered.Contains(Clutch) {
-		dst.Clutch = toQuality(src.Telemetry.Clutch, toWireFloat)
-	}
-	if delivered.Contains(Steering) {
-		dst.Steering = toQuality(src.Telemetry.Steering, toWireFloat)
-	}
-	if delivered.Contains(Powertrain) {
-		dst.Gear = toQuality(src.Telemetry.Gear, unchanged[int8])
-		dst.SpeedMps = toQuality(src.Telemetry.SpeedMps, toWireFloat)
-		dst.EngineSpeedRadS = toQuality(src.Telemetry.EngineSpeedRadS, toWireFloat)
-	}
-	if delivered.Contains(FuelLevel) {
-		dst.FuelLevelL = toQuality(src.Fuel.LevelL, toWireFloat)
-		dst.FuelCapacityL = toQuality(src.Fuel.CapacityL, toWireFloat)
-		if src.Fuel.Energy.Level != domain.QualityUnavailable {
-			dst.FuelEnergy = toQuality(src.Fuel.Energy, toWireFloat)
-		}
-	}
-	if delivered.Contains(FuelEstimate) {
-		dst.FuelPerLapL = toQuality(src.Fuel.PerLapL, toWireFloat)
-		dst.FuelLapsLeft = toQuality(src.Fuel.LapsLeft, toWireFloat)
-		for _, lap := range src.Fuel.History {
-			if lap.Ok {
-				dst.FuelHistory = append(dst.FuelHistory, FuelLapDTO{lap.Lap, jsonx.F64(lap.Liters)})
-			}
-		}
-		if src.Fuel.EnergyPerLap.Level != domain.QualityUnavailable {
-			dst.FuelEnergyPerLap = toQuality(src.Fuel.EnergyPerLap, toWireFloat)
-		}
-		if src.Fuel.LapProjectionL.Level != domain.QualityUnavailable {
-			dst.FuelLapProjectionL = toQuality(src.Fuel.LapProjectionL, toWireFloat)
-		}
-	}
-	if delivered.Contains(Delta) {
-		dst.DeltaBestS = toQuality(src.DeltaBestS, toWireFloat)
-		if src.DeltaOptimalS.Level != domain.QualityUnavailable {
-			dst.DeltaOptimalS = toQuality(src.DeltaOptimalS, toWireFloat)
-		}
-		if src.DeltaLeaderS.Level != domain.QualityUnavailable {
-			dst.DeltaLeaderS = toQuality(src.DeltaLeaderS, toWireFloat)
-		}
-		if src.LapInvalid.Level != domain.QualityUnavailable {
-			dst.LapInvalid = toQuality(src.LapInvalid, unchanged[bool])
-		}
-	}
-	if delivered.Contains(PitStatus) {
-		dst.PitLimiterActive = toQuality(src.PitLimiterActive, unchanged[bool])
-		dst.PitStopStopped = toQuality(src.PitStopStopped, unchanged[bool])
-		if src.PitLossS.Level != domain.QualityUnavailable {
-			dst.PitLossS = toQuality(src.PitLossS, toWireFloat)
-		}
-		if src.PitService.RefuelTargetL.Level != domain.QualityUnavailable {
-			dst.PitRefuelTargetL = toQuality(src.PitService.RefuelTargetL, toWireFloat)
-		}
-		if src.PitService.RefuelAddedL.Level != domain.QualityUnavailable {
-			dst.PitRefuelAddedL = toQuality(src.PitService.RefuelAddedL, toWireFloat)
-		}
-		if src.PitService.RemainingS.Level != domain.QualityUnavailable {
-			dst.PitServiceRemainingS = toQuality(src.PitService.RemainingS, toWireFloat)
-		}
-		if src.PitService.Tyres.Level != domain.QualityUnavailable {
-			dst.PitTyres = toQuality(src.PitService.Tyres, unchanged[uint8])
-		}
-		if src.Stint.Laps.Level != domain.QualityUnavailable {
-			dst.StintLaps = toQuality(src.Stint.Laps, unchanged[uint32])
-		}
-		if src.Stint.ElapsedS.Level != domain.QualityUnavailable {
-			dst.StintElapsedS = toQuality(src.Stint.ElapsedS, toWireFloat)
-		}
-	}
-	if delivered.Contains(Damage) {
-		dst.DamageAero = toQuality(src.Damage.Aero, toWireFloat)
-		dst.DamageBody = toQuality(src.Damage.Body, toWireFloat)
-		dst.DamageSuspension = toQuality(src.Damage.Suspension, toWireFloat)
-		for i, q := range src.Damage.TyreWear {
-			dst.DamageTyreWear[i] = toQuality(q, toWireFloat)
-		}
-	}
 	return dst
 }
 func playerFromWire(src *PlayerDTO) domain.Player {
@@ -358,5 +154,4 @@ func capabilitiesFromWire(c CapabilitiesDTO) domain.Capabilities {
 	}
 }
 
-func toWireFloat(v float64) jsonx.F64   { return jsonx.F64(v) }
 func fromWireFloat(v jsonx.F64) float64 { return float64(v) }

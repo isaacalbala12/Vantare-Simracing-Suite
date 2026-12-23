@@ -9,27 +9,24 @@ import (
 )
 
 const (
-	DTOVersion         = 11
-	ControlVersion     = 7
-	ServicesVersion    = 21
-	LauncherVersion    = 2
-	LayoutVersion      = 1
-	LayoutReadVersion  = 2 // lectura preparada; aún no se escribe
-	LayoutMaxBytes     = 1 << 20
-	EngineerMaxBytes   = 64 << 10
-	MaxStatusBytes     = 128 << 10
-	MaxFrame           = 128 << 10
-	MaxTriageFrame     = 4 << 20
-	StatusVersion      = 2
-	HistoryLimit       = 64
-	HeartbeatTimeoutMS = 3000
-	MaxPhotoBytes      = 24 << 10
-	MaxDocumentBytes   = 48 << 10
-	IDLimit            = 256
-	EventLimit         = 32
-	StepLimit          = 128
-	ProfileLimit       = 128
-	SessionAlertsFile  = "session-alerts-feed.json"
+	DTOVersion        = 11
+	ControlVersion    = 7
+	ServicesVersion   = 21
+	LauncherVersion   = 2
+	LayoutVersion     = 1
+	LayoutReadVersion = 2 // lectura preparada; aún no se escribe
+	LayoutMaxBytes    = 1 << 20
+	MaxStatusBytes    = 128 << 10
+	MaxFrame          = 128 << 10
+	MaxTriageFrame    = 4 << 20
+	HistoryLimit      = 64
+	MaxPhotoBytes     = 24 << 10
+	MaxDocumentBytes  = 48 << 10
+	IDLimit           = 256
+	EventLimit        = 32
+	StepLimit         = 128
+	ProfileLimit      = 128
+	SessionAlertsFile = "session-alerts-feed.json"
 )
 
 const VersionErrorMessage = "versiones IPC incompatibles: reinicia núcleo, Hub y overlays de la misma build"

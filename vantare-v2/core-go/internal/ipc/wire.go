@@ -54,24 +54,6 @@ type WireQuality[T any] struct {
 }
 
 func (q WireQuality[T]) IsZero() bool { return q.Tag == QualityNotRequested }
-func (q WireQuality[T]) MarshalJSON() ([]byte, error) {
-	if q.Tag > QualityStale {
-		return nil, protocol("calidad desconocida")
-	}
-	if q.Tag < QualityReliable {
-		return strconv.AppendQuote(nil, qualityNames[q.Tag]), nil
-	}
-	switch value := any(q.Value).(type) {
-	case jsonx.F64:
-		return append(jsonx.AppendFloat(append([]byte{'{'}, strconv.Quote(qualityNames[q.Tag])+":"...), float64(value), 64), '}'), nil
-	default:
-		body, err := jsonx.Marshal(q.Value)
-		if err != nil {
-			return nil, err
-		}
-		return append(append(append([]byte{'{'}, strconv.Quote(qualityNames[q.Tag])+":"...), body...), '}'), nil
-	}
-}
 
 // Vec es un Vec de Rust: vacío se escribe [], nunca null.
 type Vec[T any] []T
@@ -83,16 +65,14 @@ type CarClassDTO struct {
 	Name string
 }
 
-func (c CarClassDTO) MarshalJSON() ([]byte, error) { return jsonx.Marshal([2]any{c.ID, c.Name}) }
-func (CarClassDTO) tupleStruct()                   {}
+func (CarClassDTO) tupleStruct() {}
 
 type FuelLapDTO struct {
 	Lap    uint32
 	Liters jsonx.F64
 }
 
-func (f FuelLapDTO) MarshalJSON() ([]byte, error) { return jsonx.Marshal([2]any{f.Lap, f.Liters}) }
-func (FuelLapDTO) tupleStruct()                   {}
+func (FuelLapDTO) tupleStruct() {}
 func objectMembers(data []byte) (map[string]json.RawMessage, error) {
 	d := json.NewDecoder(bytes.NewReader(data))
 	token, err := d.Token()

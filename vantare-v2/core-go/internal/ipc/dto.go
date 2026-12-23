@@ -132,8 +132,7 @@ type SessionKindDTO struct {
 	Other      *string   `json:"other"`
 }
 
-func (v SessionKindDTO) MarshalJSON() ([]byte, error) { return marshalExternal(v) }
-func (SessionKindDTO) externalEnum()                  {}
+func (SessionKindDTO) externalEnum() {}
 
 type SessionStateDTO string
 
@@ -164,8 +163,7 @@ type FlagKindDTO struct {
 	Other     *string   `json:"other"`
 }
 
-func (v FlagKindDTO) MarshalJSON() ([]byte, error) { return marshalExternal(v) }
-func (FlagKindDTO) externalEnum()                  {}
+func (FlagKindDTO) externalEnum() {}
 
 type FlagScopeDTO struct {
 	Session *struct{} `json:"session"`
@@ -173,8 +171,7 @@ type FlagScopeDTO struct {
 	Car     *uint32   `json:"car"`
 }
 
-func (v FlagScopeDTO) MarshalJSON() ([]byte, error) { return marshalExternal(v) }
-func (FlagScopeDTO) externalEnum()                  {}
+func (FlagScopeDTO) externalEnum() {}
 
 type CarDTO struct {
 	ID                   uint32                       `json:"id" required:"true"`
@@ -252,8 +249,7 @@ type GapDTO struct {
 	Laps *GapDTOLaps `json:"laps"`
 }
 
-func (v GapDTO) MarshalJSON() ([]byte, error) { return marshalExternal(v) }
-func (GapDTO) externalEnum()                  {}
+func (GapDTO) externalEnum() {}
 
 type PoseDTO struct {
 	XM     jsonx.F64 `json:"x_m" required:"true"`

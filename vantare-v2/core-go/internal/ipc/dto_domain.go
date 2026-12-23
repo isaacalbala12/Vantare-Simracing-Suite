@@ -1,8 +1,6 @@
 package ipc
 
 import (
-	"bytes"
-	"encoding/json"
 	"fmt"
 	"reflect"
 	"slices"
@@ -14,27 +12,11 @@ import (
 
 func unchanged[T any](v T) T { return v }
 func pointer[T any](v T) *T  { return &v }
-func toQuality[T, U any](q domain.Quality[T], f func(T) U) WireQuality[U] {
-	if q.Level == domain.QualityUnavailable {
-		return WireQuality[U]{Tag: QualityUnavailable}
-	}
-	return WireQuality[U]{Tag: QualityTag(q.Level) + 1, Value: f(q.Value)}
-}
 func fromQuality[T, U any](q WireQuality[T], f func(T) U) domain.Quality[U] {
 	if q.Tag < QualityReliable {
 		return domain.Quality[U]{}
 	}
 	return domain.Quality[U]{Level: domain.QualityLevel(q.Tag - 1), Value: f(q.Value)}
-}
-func toQualitySlice[T, U any](src []domain.Quality[T], f func(T) U) []WireQuality[U] {
-	if len(src) == 0 {
-		return nil
-	}
-	out := make([]WireQuality[U], len(src))
-	for i, q := range src {
-		out[i] = toQuality(q, f)
-	}
-	return out
 }
 func fromQualitySlice[T, U any](src []WireQuality[T], f func(T) U) []domain.Quality[U] {
 	if len(src) == 0 {
@@ -64,36 +46,22 @@ var ratings = []DriverRatingDTO{DriverRatingDTOBronze, DriverRatingDTOSilver, Dr
 var compounds = []TyreCompoundDTO{TyreCompoundDTOSoft, TyreCompoundDTOMedium, TyreCompoundDTOHard, TyreCompoundDTOWet}
 var unitVariant = &struct{}{}
 
-func sessionStateToWire(v domain.SessionState) SessionStateDTO { return wireEnum(v, sessionStates) }
 func sessionStateFromWire(v SessionStateDTO) domain.SessionState {
 	return domainEnum[domain.SessionState](v, sessionStates)
 }
-func startPhaseToWire(v domain.StartPhase) StartPhaseDTO { return wireEnum(v, startPhases) }
 func startPhaseFromWire(v StartPhaseDTO) domain.StartPhase {
 	return domainEnum[domain.StartPhase](v, startPhases)
 }
-func driverRatingToWire(v domain.DriverRating) DriverRatingDTO { return wireEnum(v, ratings) }
 func driverRatingFromWire(v DriverRatingDTO) domain.DriverRating {
 	return domainEnum[domain.DriverRating](v, ratings)
 }
-func tyreCompoundToWire(v domain.TyreCompound) TyreCompoundDTO { return wireEnum(v, compounds) }
 func tyreCompoundFromWire(v TyreCompoundDTO) domain.TyreCompound {
 	return domainEnum[domain.TyreCompound](v, compounds)
-}
-func poseToWire(v domain.Pose) PoseDTO {
-	return PoseDTO{jsonx.F64(v.XM), jsonx.F64(v.YM), jsonx.F64(v.YawRad)}
 }
 func poseFromWire(v PoseDTO) domain.Pose {
 	return domain.Pose{XM: float64(v.XM), YM: float64(v.YM), YawRad: float64(v.YawRad)}
 }
-func velocityToWire(v [2]float64) [2]jsonx.F64   { return [2]jsonx.F64{jsonx.F64(v[0]), jsonx.F64(v[1])} }
 func velocityFromWire(v [2]jsonx.F64) [2]float64 { return [2]float64{float64(v[0]), float64(v[1])} }
-func gapToWire(v domain.Gap) GapDTO {
-	if v.Kind == domain.GapKindLaps {
-		return GapDTO{Laps: &GapDTOLaps{v.Count}}
-	}
-	return GapDTO{Time: &GapDTOTime{jsonx.F64(v.Seconds)}}
-}
 func gapFromWire(v GapDTO) domain.Gap {
 	if v.Laps != nil {
 		return domain.GapLaps(v.Laps.Count)
@@ -101,18 +69,6 @@ func gapFromWire(v GapDTO) domain.Gap {
 	return domain.GapTime(float64(v.Time.Seconds))
 }
 
-func sessionKindToWire(v domain.SessionKind) SessionKindDTO {
-	switch v.Tag {
-	case domain.SessionKindQualifying:
-		return SessionKindDTO{Qualifying: unitVariant}
-	case domain.SessionKindRace:
-		return SessionKindDTO{Race: unitVariant}
-	case domain.SessionKindOther:
-		return SessionKindDTO{Other: pointer(v.Other)}
-	default:
-		return SessionKindDTO{Practice: unitVariant}
-	}
-}
 func sessionKindFromWire(v SessionKindDTO) domain.SessionKind {
 	switch {
 	case v.Qualifying != nil:
@@ -131,25 +87,6 @@ var flagKinds = [...]FlagKindDTO{
 	{White: unitVariant}, {Black: unitVariant}, {Checkered: unitVariant},
 }
 
-func flagsToWire(flags []domain.Flag) []FlagDTO {
-	result := make([]FlagDTO, len(flags))
-	for i, f := range flags {
-		if int(f.Kind.Tag) < len(flagKinds) {
-			result[i].Kind = flagKinds[f.Kind.Tag]
-		} else {
-			result[i].Kind.Other = pointer(f.Kind.Other)
-		}
-		switch f.Scope.Tag {
-		case domain.FlagScopeSector:
-			result[i].Scope.Sector = pointer(f.Scope.Sector)
-		case domain.FlagScopeCar:
-			result[i].Scope.Car = pointer(uint32(f.Scope.Car))
-		default:
-			result[i].Scope.Session = unitVariant
-		}
-	}
-	return result
-}
 func flagsFromWire(flags []FlagDTO) []domain.Flag {
 	result := make([]domain.Flag, len(flags))
 	for i, f := range flags {
@@ -170,34 +107,6 @@ func flagsFromWire(flags []FlagDTO) []domain.Flag {
 	return result
 }
 
-func SnapshotToDTO(s *domain.Snapshot, delivered Demand) SnapshotDTO {
-	origin := OriginDTO{Simulator: s.Origin.Source.Simulator, Kind: wireEnum(s.Origin.Source.Kind, sourceKinds), ReceivedAt: durationToWire(s.Origin.ReceivedAt)}
-	if origin.Simulator == "" {
-		origin.Simulator = domain.UnknownSimulator
-	}
-	if s.Origin.HasSourceTime {
-		origin.SourceTime = pointer(durationToWire(s.Origin.SourceTime))
-	}
-	state := StateDTO{
-		SourceState:      wireEnum(s.State.SourceState, sourceStates),
-		DrivingSituation: wireEnum(s.State.DrivingSituation, situations),
-		Capabilities:     capabilitiesToWire(s.State.Capabilities),
-		Session:          sessionToWire(&s.State.Session, delivered),
-	}
-	if delivered.Contains(Flags) {
-		state.Flags = toQuality(s.State.Flags, flagsToWire)
-	}
-	if delivered.carData() && len(s.State.Cars) > 0 {
-		state.Cars = make([]CarDTO, len(s.State.Cars))
-		for i := range s.State.Cars {
-			state.Cars[i] = carToWire(&s.State.Cars[i], delivered)
-		}
-	}
-	if delivered.playerData() && s.State.Player != nil {
-		state.Player = pointer(playerToWire(s.State.Player, delivered))
-	}
-	return SnapshotDTO{Version: DTOVersion, Epoch: s.Epoch, Sequence: s.Sequence, Origin: origin, State: state}
-}
 func (dto *SnapshotDTO) Snapshot() (domain.Snapshot, error) {
 	if dto.Version != DTOVersion {
 		return domain.Snapshot{}, VersionError{dto.Version}
@@ -261,31 +170,6 @@ func decodeSnapshot(data []byte, saved bool) (domain.Snapshot, error) {
 		return domain.Snapshot{}, err
 	}
 	return dto.Snapshot()
-}
-func SnapshotsFromJSON(data []byte) ([]domain.Snapshot, error) {
-	if bytes.HasPrefix(bytes.TrimSpace(data), []byte{'['}) {
-		var raw []json.RawMessage
-		if err := json.Unmarshal(data, &raw); err != nil {
-			return nil, err
-		}
-		if len(raw) == 0 {
-			return nil, fmt.Errorf("la escena no contiene fotos")
-		}
-		photos := make([]domain.Snapshot, len(raw))
-		for i, p := range raw {
-			photo, err := SnapshotFromSavedJSON(p)
-			if err != nil {
-				return nil, fmt.Errorf("foto %d: %w", i, err)
-			}
-			photos[i] = photo
-		}
-		return photos, nil
-	}
-	s, err := SnapshotFromSavedJSON(data)
-	if err != nil {
-		return nil, err
-	}
-	return []domain.Snapshot{s}, nil
 }
 func (dto *SnapshotDTO) migrateSavedTiming() {
 	dto.Version = DTOVersion

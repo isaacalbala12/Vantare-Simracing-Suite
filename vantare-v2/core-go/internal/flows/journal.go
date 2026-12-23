@@ -308,10 +308,6 @@ func (j *Journal) push(e Event) {
 	j.events = append(j.events, e)
 }
 
-// Retained es una copia acotada para el corte del dueño de E/S; pedirla solo si
-// cambia Tail.
-func (j *Journal) Retained() []Event { return slices.Clone(j.events) }
-
 var errCut = invalidData("corte de eventos discontinuo")
 
 // replicate copia las identidades ya asignadas por Core. No genera hechos.
@@ -355,10 +351,8 @@ func (j *Journal) replicate(tail Cursor, ring []Event) error {
 }
 
 func (j *Journal) retainedNext(index uint64) (Event, bool) {
-	for _, e := range j.events {
-		if e.Cursor().Index == index+1 {
-			return e, true
-		}
+	if index < j.tail.Index && j.tail.Index-index <= uint64(len(j.events)) {
+		return j.events[len(j.events)-int(j.tail.Index-index)], true
 	}
 	return Event{}, false
 }

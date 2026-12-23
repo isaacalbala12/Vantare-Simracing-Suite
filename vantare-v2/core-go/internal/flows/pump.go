@@ -70,10 +70,7 @@ func (s *sessionPump) drain(pipe *storagePipe) error {
 			s.pending = nil
 			continue
 		}
-		if err := pipe.send(event.command()); err != nil {
-			return err
-		}
-		response, err := pipe.response()
+		response, err := pipe.exchange(event.command())
 		if err != nil {
 			return err
 		}
@@ -82,19 +79,13 @@ func (s *sessionPump) drain(pipe *storagePipe) error {
 		// del tracker pueden haber cambiado).
 		if open := s.confirmedOpen; s.resumed && event.Tag != SessionOpen && open != nil && open.sameSession(event) &&
 			sameJSON(response, []any{"rejected", "missing"}) {
-			if err := pipe.send(open.command()); err != nil {
-				return err
-			}
-			if response, err = pipe.response(); err != nil {
+			if response, err = pipe.exchange(open.command()); err != nil {
 				return err
 			}
 			if !sameJSON(response, open.acknowledgment()) {
 				return invalidData("reapertura de sesión rechazada")
 			}
-			if err := pipe.send(event.command()); err != nil {
-				return err
-			}
-			if response, err = pipe.response(); err != nil {
+			if response, err = pipe.exchange(event.command()); err != nil {
 				return err
 			}
 		}

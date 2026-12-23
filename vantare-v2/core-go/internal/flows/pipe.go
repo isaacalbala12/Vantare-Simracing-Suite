@@ -39,6 +39,7 @@ type storagePipe struct {
 	input    io.Writer
 	output   *bufio.Reader
 	progress *atomic.Uint64
+	command  []byte
 }
 
 func (p *storagePipe) write(command []byte) error {
@@ -59,26 +60,33 @@ func (p *storagePipe) send(command []any) error {
 	return p.write(b)
 }
 
-func (p *storagePipe) response() (any, error) {
-	var line []byte
-	for {
-		part, err := p.output.ReadSlice('\n')
-		line = append(line, part...)
-		if len(line) > maxResponseBytes {
-			return nil, invalidData("respuesta truncada o fuera de límites")
-		}
-		if errors.Is(err, bufio.ErrBufferFull) {
-			continue
-		}
-		if err != nil && len(line) == 0 {
-			return nil, broken("storage terminó sin respuesta", err)
-		}
-		if err != nil && err != io.EOF {
-			return nil, broken("leer de storage: "+err.Error(), err)
-		}
-		break
+func (p *storagePipe) exchange(command []any) (any, error) {
+	if err := p.send(command); err != nil {
+		return nil, err
 	}
-	if !bytes.HasSuffix(line, []byte("\n")) {
+	return p.response()
+}
+
+func (p *storagePipe) response() (any, error) {
+	line, err := p.output.ReadSlice('\n')
+	if errors.Is(err, bufio.ErrBufferFull) {
+		line = bytes.Clone(line)
+	}
+	for errors.Is(err, bufio.ErrBufferFull) && len(line) <= maxResponseBytes {
+		var part []byte
+		part, err = p.output.ReadSlice('\n')
+		line = append(line, part...)
+	}
+	if len(line) > maxResponseBytes {
+		return nil, invalidData("respuesta truncada o fuera de límites")
+	}
+	if err != nil && len(line) == 0 {
+		return nil, broken("storage terminó sin respuesta", err)
+	}
+	if err != nil && err != io.EOF {
+		return nil, broken("leer de storage: "+err.Error(), err)
+	}
+	if len(line) == 0 || line[len(line)-1] != '\n' {
 		return nil, invalidData("respuesta truncada o fuera de límites")
 	}
 	p.progress.Add(1)
@@ -110,15 +118,15 @@ func (p *storagePipe) state(kind string) (SeriesStorageState, error) {
 // append manda un bloque; el motivo de las pérdidas, si las hay, viaja en la
 // misma orden para que storage lo guarde en la misma transacción (#2916).
 func (p *storagePipe) append(chunk *SeriesChunk, cause LossCause) (uint64, error) {
-	body, err := chunk.Bytes()
+	command, err := chunk.appendBytes(append(p.command[:0], `["append",`...))
 	if err != nil {
 		return 0, err
 	}
-	command := append(append(make([]byte, 0, len(body)+40), `["append",`...), body...)
 	if cause != "" {
 		command = append(append(append(command, `,"`...), cause...), '"')
 	}
-	if err := p.write(append(command, ']')); err != nil {
+	p.command = append(command, ']')
+	if err := p.write(p.command); err != nil {
 		return 0, err
 	}
 	v, err := p.response()

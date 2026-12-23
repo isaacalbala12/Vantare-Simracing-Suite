@@ -90,41 +90,38 @@ func (d *deadline) check(now time.Time, progress uint64) error {
 // el cierre de la base: así el estado se publica aunque luego maten al Core.
 func runClose(probe closeProbe, now func() time.Time, limit deadline, onConfirmed func(SeriesStorageState)) Closed {
 	var state SeriesStorageState
+	confirmed := false
 	for {
-		var err error
-		var done bool
-		if expired := limit.check(now(), probe.progress()); expired != nil {
-			// Al vencer se mira una vez más sin esperar: un finished que ya
-			// llegó cuenta.
-			if state, err, done = probe.confirmation(0); !done {
-				return Closed{Kind: CloseUnconfirmed, Err: expired}
-			}
-		} else {
-			state, err, done = probe.confirmation(closePoll)
-		}
-		if done {
-			if err != nil {
-				return Closed{Kind: CloseUnconfirmed, Err: err}
-			}
-			break
-		}
-	}
-	onConfirmed(state)
-	for {
-		var err error
-		var done bool
 		expired := limit.check(now(), probe.progress())
+		wait := closePoll
 		if expired != nil {
-			if err, done = probe.exit(0); !done {
-				err, done = expired, true
+			// Al vencer aún cuenta una respuesta o salida ya recibida.
+			wait = 0
+		}
+		var err error
+		var done bool
+		if !confirmed {
+			state, err, done = probe.confirmation(wait)
+			if done && err == nil {
+				confirmed = true
+				onConfirmed(state)
+				continue
 			}
 		} else {
-			err, done = probe.exit(closePoll)
+			err, done = probe.exit(wait)
 		}
-		if done {
-			if err != nil {
-				return Closed{Kind: CloseConfirmedUnclosed, State: state, Err: err}
+		if !done {
+			if expired == nil {
+				continue
 			}
+			err = expired
+		}
+		switch {
+		case !confirmed:
+			return Closed{Kind: CloseUnconfirmed, Err: err}
+		case err != nil:
+			return Closed{Kind: CloseConfirmedUnclosed, State: state, Err: err}
+		default:
 			return Closed{Kind: CloseClean, State: state}
 		}
 	}

@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestStorageExecutablePreservesAllSamplesAfterKill(t *testing.T) {
@@ -15,23 +16,28 @@ func TestStorageExecutablePreservesAllSamplesAfterKill(t *testing.T) {
 	}
 	for _, name := range []string{"normal", "corte"} {
 		t.Run(name, func(t *testing.T) {
-			const total, halfway = 48, 24
-			live := &producer{feed: newFeed(t, 1, total)}
-			want := &producer{feed: newFeed(t, 1, total)}
-			want.emit(total)
+			const total, halfway, batchSize, pageSize = 8, 4, 16, 4
+			emit := func(f *feed, from, to int) {
+				for batch := from; batch < to; batch++ {
+					for sample := range batchSize {
+						f.photo(batch*batchSize+sample, 0)
+					}
+					f.series.Flush()
+				}
+			}
+			live, want := newFeed(t, 1, total), newFeed(t, 1, total)
+			emit(want, 0, total)
 			w, err := StartSeriesWorker(executable, filepath.Join(t.TempDir(), "series.duckdb"),
 				live.queue, live.series.Losses())
 			if err != nil {
 				t.Fatal(err)
 			}
 			t.Cleanup(w.Abort)
-			live.emit(halfway)
-			waitFor(t, func() bool { return w.Watermark() == halfway || w.Failed() })
-			if w.Failed() {
-				t.Fatal(w.resultErr)
-			}
+			emit(live, 0, halfway)
+			waitForStorage(t, w, halfway)
 			if name == "corte" {
-				child, err := os.FindProcess(w.current().cmd.Process.Pid)
+				process := w.current()
+				child, err := os.FindProcess(process.cmd.Process.Pid)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -39,8 +45,10 @@ func TestStorageExecutablePreservesAllSamplesAfterKill(t *testing.T) {
 				if err := child.Kill(); err != nil {
 					t.Fatal(err)
 				}
+				<-process.exited
 			}
-			live.emit(total - halfway)
+			emit(live, halfway, total)
+			waitForStorage(t, w, total)
 			closed := w.Close(total, ProductCloseLimits, func(SeriesStorageState) {})
 			if state := closed.Closed.State; closed.Closed.Kind != CloseClean ||
 				state != (SeriesStorageState{Watermark: total, Finished: true, Attempted: total}) {
@@ -59,9 +67,9 @@ func TestStorageExecutablePreservesAllSamplesAfterKill(t *testing.T) {
 			if state, err := pipe.state("ready"); err != nil || state != closed.Closed.State {
 				t.Fatal(state, err)
 			}
-			for after := 0; after <= total; after += 16 {
-				expected := make([]any, 0, 16)
-				for range min(16, total-after) {
+			for after := 0; after <= total; after += pageSize {
+				expected := make([]any, 0, pageSize)
+				for range min(pageSize, total-after) {
 					chunk := want.chunk()
 					value, ok := parseJSON([]byte(wire(t, chunk)))
 					if !ok {
@@ -69,7 +77,7 @@ func TestStorageExecutablePreservesAllSamplesAfterKill(t *testing.T) {
 					}
 					expected = append(expected, value)
 				}
-				if err := pipe.send([]any{"page", after, 16}); err != nil {
+				if err := pipe.send([]any{"page", after, pageSize}); err != nil {
 					t.Fatal(err)
 				}
 				page, err := pipe.response()
@@ -88,5 +96,19 @@ func TestStorageExecutablePreservesAllSamplesAfterKill(t *testing.T) {
 				t.Fatal(reader.exitErr)
 			}
 		})
+	}
+}
+
+func waitForStorage(t *testing.T, w *SeriesWorker, watermark uint64) {
+	t.Helper()
+	deadline := time.Now().Add(time.Minute)
+	for w.Watermark() < watermark {
+		if w.Failed() {
+			t.Fatal(w.resultErr)
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("storage confirmó %d de %d bloques", w.Watermark(), watermark)
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }

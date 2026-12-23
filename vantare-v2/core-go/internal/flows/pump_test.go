@@ -330,6 +330,31 @@ func TestACommittedAppendWithoutAckIsReplayedOnce(t *testing.T) {
 	}
 }
 
+func TestAnAckBehindThePendingChunkDoesNotConfirmIt(t *testing.T) {
+	r := closingRig(t, fakeStorage{answers: "[\"ack\",1]\n"})
+	_, err := r.drain()
+	wantKind(t, err, ErrInvalidData, "ACK por detrás del índice")
+	if r.watermark.Load() != 0 || len(r.commands()) != 1 {
+		t.Fatal(r.watermark.Load(), r.commands())
+	}
+}
+
+func TestSessionQueuedDuringOutageWaitsForTheUnconfirmedAppend(t *testing.T) {
+	r := newRig(t, fakeStorage{}, blocks(1)...)
+	r.script.duringWait = func() { r.events <- openOrder() }
+	r.script.finishOnReplace = true
+	r.script.replacements = []fakeStorage{{answers: readyEmpty +
+		"[\"ack\",1]\n[\"ack-session\",\"open\",1,2]\n[\"finished\",1,true,4]\n"}}
+	if state, err := r.drain(); err != nil || !state.Finished {
+		t.Fatal(state, err)
+	}
+	first, resumed := lines(r.commands()[0]), lines(r.commands()[1])
+	if len(first) != 1 || len(resumed) != 4 || resumed[0] != first[0] ||
+		!strings.HasPrefix(resumed[1], `["session-open",`) {
+		t.Fatal(first, resumed)
+	}
+}
+
 func TestThreeAttemptsAndOnlyAMinuteOfGoodWritesResetsThem(t *testing.T) {
 	r := newRig(t, fakeStorage{}, pendingChunk())
 	r.script.replacements = []fakeStorage{{}, {}, {}}

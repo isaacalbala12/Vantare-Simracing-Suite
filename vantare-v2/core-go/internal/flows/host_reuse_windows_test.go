@@ -56,6 +56,23 @@ func coherent(t *testing.T, frame Frame) uint64 {
 	return s.Sequence
 }
 
+func TestPublishingAnEventWithAFullJournalReusesTheCut(t *testing.T) {
+	host := &EventHost{wake: make(chan struct{}, 1)}
+	journal := NewJournal(Cursor{Epoch: 1})
+	photo := reusedPhoto(1)
+	publish := func() {
+		stamp(photo, photo.Sequence+1)
+		journal.push(PitOf(PitEvent{Sequence: photo.Sequence, Car: 1, InPits: true}))
+		host.Publish(photo, journal)
+	}
+	for range journalRetention {
+		publish()
+	}
+	if n := testing.AllocsPerRun(100, publish); n != 0 {
+		t.Fatalf("reservas por publicación: %v", n)
+	}
+}
+
 func TestAPhotoReusedAfterPublishingDoesNotChangeWhatIsServed(t *testing.T) {
 	host, client := reuseRig(t)
 	journal := NewJournal(host.Base())

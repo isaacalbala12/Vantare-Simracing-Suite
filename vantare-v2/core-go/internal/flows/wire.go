@@ -138,14 +138,7 @@ func ReadFrame(r io.Reader) (Frame, error) {
 	}
 	f := Frame{Snapshot: &snapshot}
 	var in reader
-	cursor := func(v any) Cursor {
-		pair := arr(v, 2)
-		if pair == nil {
-			in.bad = true
-			return Cursor{}
-		}
-		return Cursor{Epoch: in.u64(pair[0]), Index: in.upTo(pair[1], math.MaxUint64-1)}
-	}
+	cursor := in.cursor
 	f.Tail = cursor(a[2])
 	if a[3] != nil {
 		f.Durable, f.HasDurable = cursor(a[3]), true
@@ -169,11 +162,7 @@ func ReadFrame(r io.Reader) (Frame, error) {
 		}
 		switch {
 		case len(d) == 7 && code == 0:
-			f.Delivery = eventDelivery(PitOf(PitEvent{
-				Cursor: cursor(d[1]), Sequence: in.u64(d[2]),
-				Session: domain.SessionID(in.u64(d[3])), Car: domain.CarID(in.upTo(d[4], math.MaxUint32)),
-				WasInPits: in.bool(d[5]), InPits: in.bool(d[6]),
-			}))
+			f.Delivery = eventDelivery(in.pit(cursor(d[1]), d[2:]))
 		case len(d) == 3 && code == 1:
 			f.Delivery = gapDelivery(GapReason(in.upTo(d[1], uint64(GapRecordingDisabled))), cursor(d[2]))
 		case len(d) == 2 && code == 2:
@@ -242,15 +231,23 @@ func requiredCursor(r io.Reader, tag string) (any, error) {
 
 func decodeCursor(v any) (*Cursor, error) {
 	var in reader
-	a := arr(v, 2)
-	if a == nil {
+	if arr(v, 2) == nil {
 		return nil, invalidData("forma inválida")
 	}
-	c := &Cursor{Epoch: in.u64(a[0]), Index: in.upTo(a[1], math.MaxUint64-1)}
+	c := in.cursor(v)
 	if in.bad {
 		return nil, invalidData("cursor inválido")
 	}
-	return c, nil
+	return &c, nil
+}
+
+func (r *reader) cursor(v any) Cursor {
+	pair := arr(v, 2)
+	if pair == nil {
+		r.bad = true
+		return Cursor{}
+	}
+	return Cursor{Epoch: r.u64(pair[0]), Index: r.upTo(pair[1], math.MaxUint64-1)}
 }
 
 func message(v any, tag string, length int) ([]any, error) {

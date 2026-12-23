@@ -50,7 +50,7 @@ type eventCut struct {
 	mu    sync.Mutex
 	photo core.Photo
 	tail  Cursor
-	ring  []Event // nunca se modifica, solo se sustituye
+	ring  []Event
 }
 
 // EventHost sirve el journal a los consumidores (Engineer).
@@ -116,7 +116,8 @@ func (h *EventHost) Publish(photo *domain.Snapshot, journal *Journal) {
 	h.cut.mu.Lock()
 	h.cut.photo.CopyFrom(photo)
 	if h.cut.tail != tail {
-		h.cut.tail, h.cut.ring = tail, journal.Retained()
+		h.cut.tail = tail
+		h.cut.ring = append(h.cut.ring[:0], journal.events...)
 	}
 	h.cut.mu.Unlock()
 	select {
@@ -178,6 +179,7 @@ type eventOwner struct {
 	host     *EventHost
 	journal  *Journal
 	photo    core.Photo
+	ring     []Event
 	reported RecordingCause
 }
 
@@ -185,16 +187,20 @@ type eventOwner struct {
 func (o *eventOwner) absorb() bool {
 	cut := &o.host.cut
 	cut.mu.Lock()
-	tail, ring := cut.tail, cut.ring
-	changed := cut.photo.Sequence != o.photo.Sequence || tail != o.journal.Tail()
+	tail := cut.tail
+	eventsChanged := tail != o.journal.Tail()
+	changed := cut.photo.Sequence != o.photo.Sequence || eventsChanged
 	if changed {
 		o.photo.CopyFrom(&cut.photo.Snapshot)
+	}
+	if eventsChanged {
+		o.ring = append(o.ring[:0], cut.ring...)
 	}
 	cut.mu.Unlock()
 	if !changed {
 		return true
 	}
-	if err := o.journal.replicate(tail, ring); err != nil {
+	if err := o.journal.replicate(tail, o.ring); err != nil {
 		log.Printf("events: corte rechazado: %v", err)
 		return false
 	}

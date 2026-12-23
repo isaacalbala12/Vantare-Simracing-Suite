@@ -197,14 +197,7 @@ func decodeEvent(v any) (Event, error) {
 	}
 	switch {
 	case len(a) == 8 && version == 1:
-		e = PitOf(PitEvent{
-			Cursor:    Cursor{Index: r.u64(a[1]), Epoch: r.u64(a[2])},
-			Sequence:  r.u64(a[3]),
-			Session:   domain.SessionID(r.u64(a[4])),
-			Car:       domain.CarID(r.upTo(a[5], math.MaxUint32)),
-			WasInPits: r.bool(a[6]),
-			InPits:    r.bool(a[7]),
-		})
+		e = r.pit(Cursor{Index: r.u64(a[1]), Epoch: r.u64(a[2])}, a[3:])
 	case len(a) == 6 && version == 3:
 		e = FactOf(Fact{
 			Cursor:   Cursor{Index: r.u64(a[1]), Epoch: r.u64(a[2])},
@@ -219,6 +212,13 @@ func decodeEvent(v any) (Event, error) {
 		return Event{}, errFact
 	}
 	return e, e.validate()
+}
+
+func (r *reader) pit(cursor Cursor, fields []any) Event {
+	return PitOf(PitEvent{
+		Cursor: cursor, Sequence: r.u64(fields[0]), Session: domain.SessionID(r.u64(fields[1])),
+		Car: domain.CarID(r.upTo(fields[2], math.MaxUint32)), WasInPits: r.bool(fields[3]), InPits: r.bool(fields[4]),
+	})
 }
 
 func decodeFactKind(r *reader, v any) (k FactKind) {

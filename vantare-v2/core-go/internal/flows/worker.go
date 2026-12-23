@@ -125,12 +125,20 @@ func (s *liveStorage) replace(pipe *storagePipe, confirmed uint64) error {
 	old := w.process
 	old.abort()
 	database := w.Database()
-	next, err := spawnStorage(w.executable, database, relaunchMode(confirmed, database))
+	return w.startReplacement(pipe, database, relaunchMode(confirmed, database))
+}
+
+// startReplacement publica juntos el proceso, su ruta y la tubería. Requiere mu.
+func (w *SeriesWorker) startReplacement(pipe *storagePipe, database, mode string) error {
+	next, err := spawnStorage(w.executable, database, mode)
 	if err != nil {
 		return err
 	}
-	old.closePipes()
+	w.process.closePipes()
 	w.process = next
+	if database != w.Database() {
+		w.database.Store(&database)
+	}
 	*pipe = next.pipe(pipe.progress)
 	return nil
 }
@@ -224,6 +232,11 @@ func (w *SeriesWorker) deliver(pipe storagePipe, queue *ChunkQueue, losses *Seri
 		sessions: sessions, health: &w.health, losses: losses, now: time.Now,
 	}
 	storage := &liveStorage{w: w}
+	defer func() {
+		if storage.timer != nil {
+			storage.timer.Stop()
+		}
+	}()
 	ready, err := pipe.state("ready")
 	ready, err = w.retryCreation(&pipe, ready, err)
 	if err = p.initialize(&pipe, storage, ready, err); err == nil {
@@ -257,17 +270,11 @@ func (w *SeriesWorker) retryCreation(pipe *storagePipe, ready SeriesStorageState
 		}
 		path := filepath.Join(filepath.Dir(database),
 			fmt.Sprintf("series-%d-%d.duckdb", time.Now().UnixNano()+int64(attempt)+1, os.Getpid()))
-		next, spawnErr := spawnStorage(w.executable, path, "--create")
+		spawnErr := w.startReplacement(pipe, path, "--create")
+		w.mu.Unlock()
 		if spawnErr != nil {
-			w.mu.Unlock()
 			return ready, spawnErr
 		}
-		old.closePipes()
-		w.process = next
-		w.database.Store(&path)
-		// El cierre sigue leyendo el mismo contador tras recrear el proceso.
-		*pipe = next.pipe(pipe.progress)
-		w.mu.Unlock()
 		ready, err = pipe.state("ready")
 	}
 	return ready, err
@@ -331,19 +338,15 @@ func (w *SeriesWorker) Down() bool         { return w.health.down.Load() }
 // Interrupted: storage se ha caído alguna vez en esta grabación.
 func (w *SeriesWorker) Interrupted() bool { return w.health.interrupted() }
 
-// Responses son las respuestas completas de storage hasta ahora.
-func (w *SeriesWorker) Responses() uint64 { return w.progress.Load() }
-
 // Abort cancela, mata a storage y espera a la goroutine. Lo confirmado por ACK
 // sigue en la base (DuckDB lo conserva en su WAL). Se puede repetir.
 func (w *SeriesWorker) Abort() {
 	w.cancelOnce.Do(func() { close(w.cancel) })
-	w.current().abort()
+	// Tras tomar mu, ningún reemplazo puede pasar la comprobación de cancel.
+	process := w.current()
+	process.abort()
 	<-w.done
-	// La goroutine pudo arrancar un relevo entre medias.
-	last := w.current()
-	last.abort()
-	last.closePipes()
+	process.closePipes()
 }
 
 // SeriesClose es cómo terminó Close y el último prefijo confirmado por ACK.

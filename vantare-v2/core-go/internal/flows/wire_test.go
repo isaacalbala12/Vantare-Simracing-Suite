@@ -92,6 +92,7 @@ func TestBoundsPartialFramesVersionsAndInvalidCutsAreRejected(t *testing.T) {
 	}
 	for _, body := range []string{
 		`["vantare.events.v999",null]`,
+		`["vantare.events.ack.v999",[1,0]]`,
 		`["vantare.events.ack.v1",[-1,0]]`,
 		`["vantare.events.ack.v1",[1,18446744073709551615]]`,
 		`["vantare.events.ack.v1",[1.0,0]]`,

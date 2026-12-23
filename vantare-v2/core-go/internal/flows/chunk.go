@@ -5,6 +5,7 @@ package flows
 
 import (
 	"math"
+	"slices"
 	"strconv"
 
 	"vantare/core/internal/domain"
@@ -92,12 +93,17 @@ func appendSignal(dst []byte, q domain.Quality[float64]) []byte {
 
 // Bytes es el chunk validado tal como viaja a storage.
 func (c *SeriesChunk) Bytes() ([]byte, error) {
+	return c.appendBytes(nil)
+}
+
+func (c *SeriesChunk) appendBytes(dst []byte) ([]byte, error) {
 	if err := c.validate(); err != nil {
 		return nil, err
 	}
 	number := func(dst []byte, n uint64) []byte { return strconv.AppendUint(append(dst, ','), n, 10) }
 	b := &c.Block
-	dst := make([]byte, 0, 128+len(b.Samples)*128)
+	start := len(dst)
+	dst = slices.Grow(dst, 128+len(b.Samples)*128)
 	dst = append(dst, `["vantare.series-chunk.v1"`...)
 	dst = number(number(number(dst, c.Index), c.LostBefore), c.Offset)
 	dst = append(dst, `,["vantare.player-lap.v1"`...)
@@ -120,7 +126,7 @@ func (c *SeriesChunk) Bytes() ([]byte, error) {
 		dst = append(dst, ']')
 	}
 	dst = append(dst, "]]]"...)
-	if len(dst) > MaxChunkBytes {
+	if len(dst)-start > MaxChunkBytes {
 		return nil, errChunk
 	}
 	return dst, nil

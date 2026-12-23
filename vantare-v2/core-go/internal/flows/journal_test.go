@@ -142,6 +142,20 @@ func TestExhaustedRetentionDeclaresGapThenResumes(t *testing.T) {
 	}
 }
 
+func TestReplicatedCutDeclaresEventsMissedByTheOwner(t *testing.T) {
+	initial := Cursor{Epoch: 1}
+	owner := NewJournal(initial)
+	producer := NewJournal(Cursor{Epoch: 1, Index: 2})
+	producer.push(PitOf(PitEvent{Sequence: 4, InPits: true}))
+	if err := owner.replicate(producer.Tail(), producer.events); err != nil {
+		t.Fatal(err)
+	}
+	consumer := NewConsumer(initial)
+	wantDelivery(t, consumer, owner, gapDelivery(GapRetention, producer.Tail()))
+	consumer.Ack()
+	wantDelivery(t, consumer, owner, Delivery{})
+}
+
 func TestRecordingRecoversEveryConfirmedEvent(t *testing.T) {
 	path := tempFile(t)
 	core := newCore(t, 20, 1, path)

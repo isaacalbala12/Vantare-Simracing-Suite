@@ -5,10 +5,14 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"sync/atomic"
 
 	"vantare/core/internal/ipc"
 	"vantare/core/internal/supervisor"
 )
+
+// runs da a cada pasada (-count) una tubería propia.
+var runs atomic.Uint32
 
 func TestDevelopmentModeStopsAtTheChildren(t *testing.T) {
 	for line, want := range map[string]bool{
@@ -57,7 +61,7 @@ func TestWiringStartsAndClosesTheServicesHost(t *testing.T) {
 	if w.StartHost == nil || w.StartResident == nil || w.EngineerAllowed == nil || w.DiagnosticsConfigured == nil || w.AppStarted == nil {
 		t.Fatal("conexión sin asignar")
 	}
-	photo := fmt.Sprintf("vantare-launcher-test-%d-%d", os.Getpid(), ipc.NowMS())
+	photo := fmt.Sprintf("vantare-launcher-test-%d-%d", os.Getpid(), runs.Add(1))
 	options := supervisor.HostOptions{Photo: photo, Binary: "services.exe", Hub: "hub.exe", Core: "core.exe",
 		RightsPipe: photo + "-rights", Nonce: strings.Repeat("0a", 32)}
 	built := hostOptions(options)

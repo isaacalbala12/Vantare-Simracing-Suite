@@ -227,7 +227,7 @@ func TestConsoleEventStopsInOrder(t *testing.T) {
 	s.closedBefore("overlays", "core")
 }
 
-func TestAHungChildIsKilledAtTheDeadlineAndItIsAFailure(t *testing.T) {
+func TestAHungChildIsKilledAtTheDeadlineAndOnlyTheCoreIsAFailure(t *testing.T) {
 	for _, who := range []string{"overlays", "engineer", "core"} {
 		t.Run(who, func(t *testing.T) {
 			s := newScenario(t)
@@ -251,10 +251,10 @@ func TestAHungChildIsKilledAtTheDeadlineAndItIsAFailure(t *testing.T) {
 			s.nth("engineer", 1)
 			start := time.Now()
 			s.stop()
-			// El Engineer es prescindible: matarlo al cerrar no es un fallo.
-			want := 1
-			if who == "engineer" {
-				want = 0
+			// Solo matar al núcleo es un fallo.
+			want := 0
+			if who == "core" {
+				want = 1
 			}
 			if code := s.exitCode(p); code != want {
 				t.Fatal(code)
@@ -379,7 +379,8 @@ func TestANewInstanceWaitsForTheClosingOne(t *testing.T) {
 	if !old.dead(0) {
 		t.Fatal("la nueva instancia arrancó con la anterior viva")
 	}
-	if code := s.exitCode(first); code != 1 {
+	// Matar unos overlays colgados no es un fallo de la sesión.
+	if code := s.exitCode(first); code != 0 {
 		t.Fatal(code)
 	}
 	s.stop()

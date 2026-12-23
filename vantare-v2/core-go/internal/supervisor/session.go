@@ -14,6 +14,9 @@ const PreviousWait = 2*time.Second + ProducerClose
 const (
 	heldWait  = 2 * time.Minute
 	heldRetry = 2 * time.Second
+	// Para lo que puede hacer rechazar una versión a prueba: con sus reintentos
+	// detrás, la sesión se cierra dentro del minuto que espera el instalador.
+	essentialHeldWait = 30 * time.Second
 )
 
 type Restart uint8
@@ -32,26 +35,30 @@ type Policy struct {
 	Optional, Persistent bool
 	// SessionBudget: los reinicios son para toda la sesión, sin ponerse a cero.
 	SessionBudget bool
-	CloseOrder    uint8
-	Budget        uint32
-	CloseWindow   time.Duration
+	// TrialRoot: instalación cuya versión, mientras esté sin confirmar, hace
+	// este proceso imprescindible (Essential).
+	TrialRoot   string
+	CloseOrder  uint8
+	Budget      uint32
+	CloseWindow time.Duration
 }
 
 // Qué procesos son imprescindibles. Uno secundario que falla no se lleva por
 // delante la grabación ni los overlays.
 //
-//	proceso      | clase          | al agotar sus reinicios
-//	-------------+----------------+-------------------------------------------------
-//	núcleo       | imprescindible | se cierra todo, código 1: sin él no hay nada
-//	overlays     | se insiste     | se sigue, con espera creciente hasta 30 s
-//	Hub          | prescindible   | parado; volver a abrir Vantare lo reintenta
-//	Engineer     | prescindible   | parado hasta volver a abrir Vantare
-//	Relative     | prescindible   | parado hasta volver a abrir Vantare
-//	diagnóstico  | prescindible   | nunca se reinicia
+//	proceso     | al agotar sus reinicios              | si sale solo con código 0
+//	------------+--------------------------------------+--------------------------
+//	núcleo      | se cierra todo, código 1             | se cierra todo
+//	overlays    | se sigue, espera creciente hasta 30 s| se cierra todo (bandeja)
+//	Hub         | parado; reabrir Vantare lo reintenta | se cierra todo (ventana)
+//	Engineer    | parado hasta volver a abrir Vantare  | parado
+//	Relative    | parado hasta volver a abrir Vantare  | parado
+//	diagnóstico | nunca se reinicia                    | parado
 //
-// Con una versión recién instalada y sin confirmar, overlays y Hub son
-// imprescindibles (Essential): el instalador solo la rechaza si la sesión se
-// cierra.
+// Al cerrar, solo matar al núcleo o a un worker cambia el código de salida.
+//
+// Mientras la versión recién instalada siga sin confirmar, overlays y Hub son
+// imprescindibles: el instalador solo la rechaza si la sesión se cierra.
 //
 // Un núcleo colgado sin morir NO se detecta: aquí solo cuentan las salidas de
 // los procesos. El latido que ya existe en la tubería de fotos no sirve, porque
@@ -76,7 +83,7 @@ func HubPolicy(budget uint32) Policy {
 
 // PermittedPolicy: el Engineer, que además solo corre con derecho.
 func PermittedPolicy(budget uint32) Policy {
-	return Policy{Optional: true, Restart: WhilePermitted, StopOnSuccess: true, Budget: budget}
+	return Policy{Optional: true, Restart: WhilePermitted, Budget: budget}
 }
 
 // ObserverPolicy: el envío de diagnóstico. Cortarlo a medias al cerrar no es un
@@ -120,8 +127,8 @@ type child struct {
 	at       time.Time
 	attempts uint32
 	revoked  bool
-	// Desde cuándo está retenido el ejecutable y cuándo se vio por última vez.
-	heldSince, heldAt time.Time
+	// Primer aviso de ejecutable retenido; cero tras una ejecución estable.
+	heldSince time.Time
 }
 
 func (c child) enabled(permitted bool) bool { return c.policy.Restart != WhilePermitted || permitted }
@@ -253,28 +260,37 @@ func (s *Session) failed(i int, ran time.Duration, held bool, now time.Time, act
 	if c.policy.Restart == Never {
 		return actions
 	}
-	if held && ran < 30*time.Second {
-		if now.Sub(c.heldAt) > 30*time.Second {
+	policy := c.policy
+	if policy.TrialRoot != "" && unconfirmed(policy.TrialRoot) {
+		policy = Essential(policy)
+	}
+	if ran >= 30*time.Second {
+		c.heldSince = time.Time{}
+		if !policy.SessionBudget {
+			c.attempts = 0
+		}
+	} else if held {
+		wait := heldWait
+		if !policy.Producer && !policy.Optional && !policy.Persistent {
+			wait = essentialHeldWait
+		}
+		if c.heldSince.IsZero() {
 			c.heldSince = now
 		}
-		c.heldAt = now
-		if now.Sub(c.heldSince) < heldWait {
+		if now.Sub(c.heldSince) < wait {
 			c.state, c.at = waiting, now.Add(heldRetry)
 			return append(actions, action{hold, i, heldRetry})
 		}
-	}
-	if ran >= 30*time.Second && !c.policy.SessionBudget {
-		c.attempts = 0
 	}
 	if c.attempts < math.MaxUint32 {
 		c.attempts++
 	}
 	delay := 250 * time.Millisecond << min(c.attempts-1, 5)
-	if c.attempts > c.policy.Budget {
+	if c.attempts > policy.Budget {
 		switch {
-		case c.policy.Optional:
+		case policy.Optional:
 			return append(actions, action{kind: giveUp, index: i})
-		case !c.policy.Persistent:
+		case !policy.Persistent:
 			return s.stop(Exhausted, i, now, actions)
 		}
 		delay = min(250*time.Millisecond<<min(c.attempts-1, 7), persistentDelay)

@@ -30,6 +30,8 @@ type Service struct {
 	cmd       *exec.Cmd
 	input     io.WriteCloser
 	handle    windows.Handle
+	// ReadyRoot: instalación donde se publica que la sesión está abierta.
+	ReadyRoot string
 }
 
 func (s *Service) spawn() error {
@@ -166,6 +168,7 @@ type driver struct {
 	workers                []Worker
 	stop, closing, openHub windows.Handle
 	primary, closed        error
+	opened                 bool // ya se publicó session-ready
 }
 
 func supervise(services []Service, workers []Worker, stopEvent, closingEvent, hubEvent windows.Handle, grace time.Duration, allowed func() bool, setupError error) (int, error) {
@@ -210,6 +213,7 @@ func supervise(services []Service, workers []Worker, stopEvent, closingEvent, hu
 		}
 		d.step(event{kind: tick, permitted: allowed != nil && allowed(), workersDone: workersDone})
 		d.observe()
+		d.announceOpened(time.Now())
 		if d.machine.finished {
 			break
 		}
@@ -291,7 +295,7 @@ func (d *driver) step(e event) {
 					switch {
 					case !d.machine.stopping:
 						logf("%s revocado: cierre fallido: %v", s.Name, err)
-					case !s.Policy.Optional:
+					case s.Policy.Producer:
 						d.closeError(err)
 					}
 				}

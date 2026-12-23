@@ -140,7 +140,7 @@ func (c *child) exited() bool {
 func ready(root string, c *child, token string, limit time.Duration) bool {
 	deadline := time.Now().Add(limit)
 	for !c.exited() {
-		raw, err := ReadLimited(filepath.Join(root, "hub-ready"), int64(len(token)))
+		raw, err := ReadLimited(filepath.Join(root, "session-ready"), int64(len(token)))
 		if err == nil && string(raw) == token {
 			return true
 		}
@@ -214,8 +214,10 @@ func (i *Installer) boot(requested string, background bool) (int, error) {
 		if err := cleanupLaunchers(root); err != nil {
 			return 1, err
 		}
-		if _, err := RemoveOptional(filepath.Join(root, "hub-ready")); err != nil {
-			return 1, err
+		for _, signal := range []string{"hub-ready", "session-ready"} {
+			if _, err := RemoveOptional(filepath.Join(root, signal)); err != nil {
+				return 1, err
+			}
 		}
 		unconfirmed, err := pathExists(filepath.Join(root, "boot-pending.json"))
 		if err != nil {
@@ -275,7 +277,8 @@ func sessionCommand(root, generation, token string, background bool) *exec.Cmd {
 	return cmd
 }
 
-// confirm confirma la generación nueva cuando su ventana responde. Si no, para la
+// confirm confirma la generación nueva cuando su sesión publica que está
+// abierta (ventana contestando y overlays asentados). Si no, para la
 // sesión y vuelve a la anterior; retry pide arrancar otra vez.
 func (i *Installer) confirm(root string, session *child, token string) (retry bool, err error) {
 	wait, stop := i.confirmWait, i.stopWait

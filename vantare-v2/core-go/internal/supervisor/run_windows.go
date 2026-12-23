@@ -136,6 +136,11 @@ func (w Wiring) Run(config Config) (int, error) {
 			return 1, err
 		}
 		defer lock.Close()
+		// Una petición de reinicio que dejó una sesión anterior (cierre forzado,
+		// apagón) no vale para esta.
+		if _, err := removeOptional(filepath.Join(config.Installation, "restart-request")); err != nil {
+			return 1, err
+		}
 	}
 	if err := adoptSelfInJob(); err != nil {
 		return 1, err
@@ -309,9 +314,9 @@ func (w Wiring) setup(config Config) (services []Service, workers []Worker, allo
 	}
 	bootstrap := binary.LittleEndian.AppendUint32(nil, uint32(len(payload)))
 	bootstrap = append(bootstrap, payload...)
-	consumer := func(p Policy) Policy { return p }
-	if config.Installation != "" && unconfirmed(config.Installation) {
-		consumer = Essential
+	consumer := func(p Policy) Policy {
+		p.TrialRoot = config.Installation
+		return p
 	}
 	services = []Service{
 		{Name: "núcleo", Program: config.Core, Policy: CorePolicy(config.Restarts), Bootstrap: bootstrap},
@@ -334,7 +339,7 @@ func (w Wiring) setup(config Config) (services []Service, workers []Worker, allo
 		if !lowerHex(token, 32) {
 			return nil, workers, nil, errors.New("Token de arranque inválido")
 		}
-		services = append(services, Service{Name: "Hub", Program: Program{filepath.Join(filepath.Dir(config.Core.Path), "vantare-hub.exe"), hubArgs}, Policy: consumer(HubPolicy(config.Restarts)), BootToken: token})
+		services = append(services, Service{Name: "Hub", Program: Program{filepath.Join(filepath.Dir(config.Core.Path), "vantare-hub.exe"), hubArgs}, Policy: consumer(HubPolicy(config.Restarts)), BootToken: token, ReadyRoot: config.Installation})
 		if w.StartFeed != nil {
 			var feed Worker
 			feed, err = w.StartFeed(config.Installation)
@@ -349,13 +354,6 @@ func (w Wiring) setup(config Config) (services []Service, workers []Worker, allo
 			[]string{"--fuente", "pipe:" + photo, "--control-stdin", "--nucleo", config.Core.Path, "--producto"}}, Policy: OptionalPolicy(2)})
 	}
 	return
-}
-
-// unconfirmed: el instalador aún no ha dado por buena esta versión. En la duda,
-// no.
-func unconfirmed(root string) bool {
-	_, err := os.Stat(filepath.Join(root, "boot-pending.json"))
-	return err == nil
 }
 
 func explicitRecording(args []string) bool {

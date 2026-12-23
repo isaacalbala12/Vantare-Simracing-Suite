@@ -153,7 +153,7 @@ func TestDeniedChildrenAndObservers(t *testing.T) {
 }
 
 func TestSuccessfulExitOfARequiredChildStopsTheSession(t *testing.T) {
-	for _, i := range []int{0, 1, 2} {
+	for _, i := range []int{0, 1} {
 		s := running(t, 3*time.Second)
 		if actions := exit(s, i, true, epoch); !slices.Contains(actions, stopW) {
 			t.Fatal(actions)
@@ -355,16 +355,30 @@ func TestAHeldFileIsAwaitedForTwoMinutes(t *testing.T) {
 	}
 }
 
-// Otra retención horas después tiene sus dos minutos enteros.
+// Otra retención tras una ejecución estable tiene sus dos minutos enteros.
 func TestALaterHoldGetsItsOwnWait(t *testing.T) {
-	s := NewSession([]Policy{CorePolicy(0)}, time.Second, epoch)
-	for _, at := range []time.Time{epoch, epoch.Add(time.Hour)} {
-		pulse(s, at, false, false)
-		start(s, 0, at)
-		s.step(event{kind: exited, index: 0, held: true}, at)
-		if s.stopping {
-			t.Fatal("se rindió a la primera", at.Sub(epoch))
-		}
+	s := NewSession([]Policy{CorePolicy(1)}, time.Second, epoch)
+	later := epoch.Add(time.Hour)
+	pulse(s, epoch, false, false)
+	start(s, 0, epoch)
+	s.step(event{kind: exited, index: 0, held: true}, epoch)
+	pulse(s, epoch.Add(heldRetry), false, false)
+	start(s, 0, epoch.Add(heldRetry))
+	exit(s, 0, false, later)
+	pulse(s, later.Add(time.Second), false, false)
+	start(s, 0, later.Add(time.Second))
+	s.step(event{kind: exited, index: 0, held: true}, later.Add(time.Second))
+	if s.stopping {
+		t.Fatal("la segunda retención no tuvo su espera")
+	}
+}
+
+// El Engineer que termina solo no se lleva la grabación por delante.
+func TestAnEngineerThatEndsByItselfDoesNotStopTheSession(t *testing.T) {
+	s := running(t, 3*time.Second)
+	exit(s, 2, true, epoch)
+	if s.stopping || s.children[2].state != reaped {
+		t.Fatal(s.stopping, s.children[2].state)
 	}
 }
 

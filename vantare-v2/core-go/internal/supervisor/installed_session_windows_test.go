@@ -171,6 +171,22 @@ func TestInstalledSessionWithTheHub(t *testing.T) {
 			}
 		})
 	}
+	// La que dejó un cierre forzado no relanza en el siguiente cierre normal.
+	t.Run("petición de reinicio de otra sesión", func(t *testing.T) {
+		i := newInstalled(t)
+		request := filepath.Join(i.root, "restart-request")
+		if err := os.WriteFile(request, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		p := i.start(bootToken)
+		i.hub(1)
+		i.nth("core", 1)
+		i.nth("overlays", 1)
+		i.hubExits("10")
+		if code := i.exitCode(p); code != 0 {
+			t.Fatal(code, i.lines(i.log))
+		}
+	})
 	for _, token := range []string{"", "0123456789ABCDEF0123456789ABCDEF"} {
 		t.Run("token inválido "+token, func(t *testing.T) {
 			i := newInstalled(t)

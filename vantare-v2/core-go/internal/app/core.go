@@ -129,6 +129,9 @@ func Serve(ctx context.Context, args Args, product *Product) (err error) {
 	c.Series = &series.Series
 	defer series.Finish()
 
+	// Un solo búfer: publicador, derechos, eventos y series copian lo que
+	// guardan.
+	var photo core.Photo
 	return Drive(ctx, c, adapter, speed, publisher.DemandSource(),
 		func(failure error) { fmt.Fprintln(os.Stderr, "núcleo:", failure) },
 		func(c *core.Core, fresh bool) error {
@@ -137,10 +140,7 @@ func Serve(ctx context.Context, args Args, product *Product) (err error) {
 				series.CheckStorage()
 				return nil
 			}
-			// Copia propia por publicación: el publicador la conserva y la lee
-			// desde otra goroutine.
-			photo := &core.Photo{}
-			c.Latest(photo)
+			c.Latest(&photo)
 			series.Check(&photo.Snapshot)
 			if product != nil {
 				host.Publish(&photo.Snapshot)

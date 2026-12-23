@@ -2,6 +2,7 @@ package launcher
 
 import (
 	"bytes"
+	"errors"
 	"slices"
 	"strings"
 
@@ -126,10 +127,32 @@ func generation(text string) (ipc.AccountGeneration, error) {
 	return ipc.AccountGeneration(text), nil
 }
 
-// LaunchForInstance es el lanzamiento programado del Calendario.
-func (m *Module) LaunchForInstance(observation *ipc.AccountObservation, armed ipc.AccountGeneration, profile, revision, instance string) (Queued, error) {
-	return m.reader.launchChecked(observation, armed, profile, revision, instance)
+// Scheduled es lo que el Calendario mira del perfil antes de armarlo: con una
+// política que pregunta, alguien tendrá que contestar.
+func (m *Module) Scheduled(id, revision string) (name string, empty, decisionRequired bool, err error) {
+	value, err := (&stepKeys{}).read(m.reader.path, &id)
+	if err != nil {
+		return "", false, false, err
+	}
+	if value.Revision != revision {
+		return "", false, false, Conflict(m.reader.view())
+	}
+	p := value.Draft.Policy
+	ask := p.AlreadyRunning == engine.RunningAsk || p.Failure == engine.FailureAsk ||
+		string(p.Cancel) == string(engine.CloseAsk) || string(p.Exit) == string(engine.CloseAsk) || p.Retry == engine.RetryAsk
+	return value.Draft.Name, len(value.Draft.Steps) == 0, ask, nil
 }
 
-// View es la vista actual, con discovery.
-func (m *Module) View() View { return m.reader.view() }
+// LaunchForInstance es el lanzamiento programado: atado al residente que había
+// al armarlo.
+func (m *Module) LaunchForInstance(observation *ipc.AccountObservation, armedGeneration, profile, revision, instance string) (ipc.RequestID, error) {
+	armed, err := generation(armedGeneration)
+	if err != nil {
+		return "", err
+	}
+	value, err := m.reader.launchChecked(observation, armed, profile, revision, instance)
+	if errors.Is(err, errConflict) {
+		err = Conflict(m.reader.view())
+	}
+	return value.Request, err
+}

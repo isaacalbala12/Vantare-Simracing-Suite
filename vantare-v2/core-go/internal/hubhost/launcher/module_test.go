@@ -6,6 +6,7 @@ import (
 	"os"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -333,5 +334,56 @@ func TestSimulatorsForTheWelcome(t *testing.T) {
 	installed, scanning := m.Simulators()
 	if installed != [2]bool{true, true} || scanning {
 		t.Error(installed, scanning)
+	}
+}
+
+func TestScheduledLaunchFromTheCalendar(t *testing.T) {
+	path, _, data := fixture(t, func(d *engine.Document) {
+		asking, policy := engine.DefaultPolicy(), engine.DefaultPolicy()
+		d.Profiles[0].Policy = &asking
+		policy.AlreadyRunning, policy.Failure, policy.Cancel, policy.Exit, policy.Retry = "reuse", "stop", "leave", "leave", "failed"
+		silent := engine.NewProfile("silent", "Sin preguntas")
+		silent.Policy = &policy
+		d.Profiles = append(d.Profiles, silent)
+	})
+	m, h := scanned(t, path)
+	name, empty, ask, err := m.Scheduled("creator", Revision(data))
+	must(t, err)
+	if name != "Creator" || empty || !ask {
+		t.Error(name, empty, ask)
+	}
+	name, empty, ask, err = m.Scheduled("silent", Revision(data))
+	must(t, err)
+	if name != "Sin preguntas" || !empty || ask {
+		t.Error(name, empty, ask)
+	}
+	conflict := func(err error) {
+		t.Helper()
+		var failure *module.Error
+		if !errors.As(err, &failure) || failure.Kind != "launcherConflict" || failure.Data == nil {
+			t.Errorf("%v", err)
+		}
+	}
+	_, _, _, err = m.Scheduled("creator", zero)
+	conflict(err)
+	_, _, _, err = m.Scheduled("missing", Revision(data))
+	is(t, err, module.ErrDenied)
+
+	o := observation()
+	account := string(o.Generation)
+	o.Policy.CheckedAtMs = uint64(h.now.UnixMilli())
+	_, err = m.LaunchForInstance(&o, "bad", "creator", Revision(data), "")
+	is(t, err, module.ErrDenied)
+	_, err = m.LaunchForInstance(&o, account, "creator", zero, "")
+	conflict(err)
+	status(t, path, ipc.LauncherStatus{UpdatedMs: uint64(h.now.UnixMilli()), Extension: &ipc.ExecutionStatus{
+		Instance: ipc.ResidentInstance(strings.Repeat("b", 64)), Capabilities: []ipc.Capability{ipc.CapabilityRevisionCheckedLaunch},
+		FirstRetainedSeq: 1}})
+	_, err = m.LaunchForInstance(&o, account, "creator", Revision(data), strings.Repeat("c", 64))
+	is(t, err, module.ErrCoreUnavailable)
+	request, err := m.LaunchForInstance(&o, account, "creator", Revision(data), strings.Repeat("b", 64))
+	must(t, err)
+	if queuedRequest(t, path).LaunchChecked.Request != request {
+		t.Error("orden")
 	}
 }

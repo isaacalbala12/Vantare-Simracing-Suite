@@ -25,10 +25,6 @@ type WireDuration struct {
 	Nanos uint32 `json:"nanos" required:"true"`
 }
 
-func (d *WireDuration) UnmarshalJSON(data []byte) error {
-	type wire WireDuration
-	return decodeObject(data, (*wire)(d), false)
-}
 func durationToWire(d time.Duration) WireDuration {
 	return WireDuration{uint64(d / time.Second), uint32(d % time.Second)}
 }
@@ -77,70 +73,22 @@ func (q WireQuality[T]) MarshalJSON() ([]byte, error) {
 		return append(append(append([]byte{'{'}, strconv.Quote(qualityNames[q.Tag])+":"...), body...), '}'), nil
 	}
 }
-func (q *WireQuality[T]) UnmarshalJSON(data []byte) error {
-	var value WireQuality[T]
-	if len(data) > 0 && data[0] == '"' {
-		switch string(data) {
-		case "\"not_requested\"":
-		case "\"unavailable\"":
-			value.Tag = QualityUnavailable
-		default:
-			return protocol("calidad desconocida")
-		}
-	} else {
-		members, err := objectMembers(data)
-		if err != nil {
-			return err
-		}
-		if len(members) != 1 {
-			return protocol("calidad inválida")
-		}
-		for k, raw := range members {
-			tag := slices.Index(qualityNames[:], k)
-			if tag < int(QualityReliable) {
-				return protocol("calidad desconocida")
-			}
-			value.Tag = QualityTag(tag)
-			if err := decodeWireValue(raw, &value.Value); err != nil {
-				return err
-			}
-		}
-	}
-	*q = value
-	return nil
-}
 
 type CarClassDTO struct {
 	ID   uint32
 	Name string
 }
 
-func (c CarClassDTO) MarshalJSON() ([]byte, error)     { return jsonx.Marshal([2]any{c.ID, c.Name}) }
-func (c *CarClassDTO) UnmarshalJSON(data []byte) error { return readTuple(data, &c.ID, &c.Name) }
+func (c CarClassDTO) MarshalJSON() ([]byte, error) { return jsonx.Marshal([2]any{c.ID, c.Name}) }
+func (CarClassDTO) tupleStruct()                   {}
 
 type FuelLapDTO struct {
 	Lap    uint32
 	Liters jsonx.F64
 }
 
-func (f FuelLapDTO) MarshalJSON() ([]byte, error)     { return jsonx.Marshal([2]any{f.Lap, f.Liters}) }
-func (f *FuelLapDTO) UnmarshalJSON(data []byte) error { return readTuple(data, &f.Lap, &f.Liters) }
-func readTuple(data []byte, values ...any) error {
-	var parts []json.RawMessage
-	if err := json.Unmarshal(data, &parts); err != nil {
-		return err
-	}
-	if len(parts) != len(values) {
-		return protocol("longitud de tupla inválida")
-	}
-	for i, v := range values {
-		if err := decodeWireValue(parts[i], v); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
+func (f FuelLapDTO) MarshalJSON() ([]byte, error) { return jsonx.Marshal([2]any{f.Lap, f.Liters}) }
+func (FuelLapDTO) tupleStruct()                   {}
 func decodeEnum[T ~string](data []byte, dst *T, fallback T, allowed ...T) error {
 	var decoded string
 	if err := json.Unmarshal(data, &decoded); err != nil {
@@ -199,13 +147,25 @@ func wireName(field reflect.StructField) string {
 	name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
 	return name
 }
+
+// decodeObject lee un objeto sobre una estructura vacía; en error dst no cambia.
 func decodeObject(data []byte, dst any, strict bool) error {
+	target := reflect.ValueOf(dst).Elem()
+	fresh := reflect.New(target.Type())
+	if err := decodeOver(data, fresh.Interface(), strict); err != nil {
+		return err
+	}
+	target.Set(fresh.Elem())
+	return nil
+}
+
+// decodeOver lee sobre dst: lo ausente conserva su valor (serde default).
+func decodeOver(data []byte, dst any, strict bool) error {
 	members, err := objectMembers(data)
 	if err != nil {
 		return err
 	}
-	target := reflect.ValueOf(dst).Elem()
-	fresh := reflect.New(target.Type()).Elem()
+	fresh := reflect.ValueOf(dst).Elem()
 	for i := range fresh.NumField() {
 		field := fresh.Type().Field(i)
 		key := wireName(field)
@@ -226,7 +186,6 @@ func decodeObject(data []byte, dst any, strict bool) error {
 			return fmt.Errorf("campo desconocido %q", name)
 		}
 	}
-	target.Set(fresh)
 	return nil
 }
 func decodeField(raw []byte, field reflect.StructField, dst reflect.Value) error {

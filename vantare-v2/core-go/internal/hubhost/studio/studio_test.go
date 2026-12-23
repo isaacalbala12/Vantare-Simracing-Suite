@@ -410,14 +410,11 @@ func TestRemovingAndReaddingAnIdentityDoesNotInheritFrequency(t *testing.T) {
 }
 
 func TestCompanionsAreHiddenAndFollowTheirParent(t *testing.T) {
-	m, path := fixture(t)
-	document := layout(t, path)
-	document["instances"] = []any{
-		map[string]any{"id": "alerts", "x": 1, "y": 1, "settings": map[string]any{"kind": "session-alerts"}},
-		map[string]any{"id": "alerts-mini", "x": 2, "y": 2, "visible": true,
-			"settings": map[string]any{"kind": "session-alerts", "companionFor": "alerts"}},
+	seed, err := ipc.LayoutFromJSON([]byte(`{"version":1,"instances":[{"id":"alerts","x":1,"y":1,"settings":{"kind":"session-alerts"}}]}`))
+	if err != nil || len(seed.Instances) != 2 || seed.Instances[1].ID != "alerts-mini" {
+		t.Fatal(seed.Instances, err)
 	}
-	replace(t, path, document)
+	m, path := studioAt(t, marshal(t, seed))
 	initial := m.view(pro)
 	if len(initial.Instances) != 1 || initial.Instances[0].ID != "alerts" {
 		t.Fatal(initial.Instances)
@@ -890,15 +887,17 @@ func TestDuplicateRejectsNonCatalogMissingLockedAndTheLimit(t *testing.T) {
 	unchanged(t, path, bytes)
 }
 
-// La mini la crea el lector de los overlays (Rust); aquí se siembra como la
-// deja y se comprueba que la copia es solo del aviso y no pisa su identidad.
+// La mini la crea el lector de los overlays: la copia es solo del aviso y no
+// pisa la identidad de la mini que ya había.
 func TestDuplicateSessionAlertsCopiesOnlyTheParent(t *testing.T) {
 	d, _ := Defaults(SessionAlerts)
-	settings := object0(t, tree(t, string(d.Settings)))
-	settings["companionFor"] = "widget-1"
-	mini := marshal(t, settings)
-	before := `{"version":1,"instances":[{"id":"widget-1","x":48.5,"y":62.0,"settings":` + string(d.Settings) +
-		`},{"id":"widget-1-mini","x":1400.0,"y":100.0,"settings":` + mini + `}]}`
+	seed := `{"version":1,"instances":[{"id":"widget-1","x":48.5,"y":62.0,"settings":` + string(d.Settings) + `}]}`
+	original, err := ipc.LayoutFromJSON([]byte(seed))
+	if err != nil || len(original.Instances) != 2 {
+		t.Fatal(original.Instances, err)
+	}
+	original.Instances[1].X, original.Instances[1].Y = 1400, 100
+	before := marshal(t, original)
 	m, path := studioAt(t, before)
 	after, added, err := m.Edit(duplicate("widget-1"), m.view(pro).Revision, pro)
 	if err != nil || added != "widget-2" || len(after.Instances) != 2 {
@@ -907,6 +906,26 @@ func TestDuplicateSessionAlertsCopiesOnlyTheParent(t *testing.T) {
 	all := list(t, layout(t, path)["instances"])
 	if len(all) != 3 || at(all[1], "x") != 1400.0 || at(all[2], "settings", "companionFor") != nil {
 		t.Fatal(all)
+	}
+	saved, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	effective, err := ipc.LayoutFromJSON(saved)
+	if err != nil || len(effective.Instances) != 4 {
+		t.Fatal(effective.Instances, err)
+	}
+	for _, mini := range effective.Instances {
+		switch mini.ID {
+		case "widget-1-mini":
+			if mini.X != 1400 || mini.Y != 100 {
+				t.Fatal("se movió la mini anterior", mini)
+			}
+		case added + "-mini":
+			if mini.X != 1694 || mini.Y != 92 {
+				t.Fatal(mini)
+			}
+		}
 	}
 	apply(t, m, undo, after.Revision, pro)
 	unchanged(t, path, before)

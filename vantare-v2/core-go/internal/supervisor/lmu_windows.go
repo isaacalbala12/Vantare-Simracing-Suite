@@ -45,7 +45,7 @@ func (r *resident) launchOnLMU(profile string) {
 	extension := r.status.Extension
 	observation, err := r.observe()
 	if extension == nil || err != nil || observation == nil {
-		r.setError("inicio con LMU: cuenta o ejecución no disponibles")
+		r.fail("inicio con LMU: cuenta o ejecución no disponibles")
 		return
 	}
 	request := ipc.LaunchChecked{Profile: profile, Revision: services.ContentHash(r.data), Account: observation.Generation}
@@ -54,8 +54,8 @@ func (r *resident) launchOnLMU(profile string) {
 	case "":
 		r.adopt(chain, beginRun(extension), &activeScope{request.Revision, request.Account}, profile, ipc.RunModeProfile, nil)
 	case ipc.LaunchRejectionBusy:
-		r.setError("ya hay una cadena residente activa")
+		r.fail("ya hay una cadena residente activa")
 	default:
-		r.setError("inicio con LMU: " + string(rejection))
+		r.fail("inicio con LMU: " + string(rejection))
 	}
 }

@@ -372,6 +372,9 @@ pub struct Installation {
     pub previous_manifest: Option<Manifest>,
     /// Por qué no hay `previous_manifest` habiendo una referencia anterior.
     pub previous_error: Option<ReadError>,
+    /// Por qué no hay `manifest` en una lectura tolerante.
+    pub active_error: Option<ReadError>,
+    recorded_version: Option<String>,
     pub(super) original_state: Option<Value>,
     pub(super) retained: Option<Retained>,
 }
@@ -533,7 +536,9 @@ impl Installation {
     pub fn read(root: &Path) -> Result<Self, ReadError> {
         Self::read_inner(root, true)
     }
-    pub fn read_for_rollback(root: &Path) -> Result<Self, ReadError> {
+    /// Para volver atrás y para el Setup: una versión activa dañada no impide
+    /// leer el resto; su fallo queda en `active_error`.
+    pub fn read_tolerant(root: &Path) -> Result<Self, ReadError> {
         Self::read_inner(root, false)
     }
     fn read_inner(root: &Path, inspect_active: bool) -> Result<Self, ReadError> {
@@ -557,7 +562,14 @@ impl Installation {
             .join("generations")
             .join(&state.active.generation)
             .join("data");
-        view.manifest = Some(Manifest::bound(root, &state.active, &state.channel)?);
+        match Manifest::bound(root, &state.active, &state.channel) {
+            Ok(manifest) => view.manifest = Some(manifest),
+            Err(error) if inspect_active => return Err(error),
+            Err(error) => {
+                view.recorded_version = recorded_version(root, &state.active);
+                view.active_error = Some(error);
+            }
+        }
         view.previous_warning = document.warning;
         if let Some(previous) = &state.previous {
             if previous.generation == state.active.generation {
@@ -586,14 +598,13 @@ impl Installation {
         let Some(state) = &self.state else {
             return Ok(());
         };
-        let active = self
-            .manifest
-            .as_ref()
-            .ok_or(ReadError::Invalid("Falta manifiesto activo"))?
-            .installed(
+        let active = match &self.manifest {
+            Some(manifest) => manifest.installed(
                 &root.join("generations").join(&state.active.generation),
                 verify_files,
-            );
+            ),
+            None => Err(ReadError::Invalid("Falta manifiesto activo")),
+        };
         if let (Some(reference), Some(manifest)) = (&state.previous, &self.previous_manifest)
             && let Err(error) = manifest.installed(
                 &root.join("generations").join(&reference.generation),
@@ -621,8 +632,31 @@ impl Installation {
         self.manifest
             .as_ref()
             .map(|manifest| manifest.version.as_str())
+            .or(self.recorded_version.as_deref())
     }
 }
+/// Sin manifiesto activo legible: la versión que el propio motor dejó escrita
+/// para esa generación. Tras una vuelta atrás el estado nombra la rechazada,
+/// no la restaurada, así que no sirve.
+fn recorded_version(root: &Path, active: &Generation) -> Option<String> {
+    let document = |name: &str| -> Option<Value> {
+        serde_json::from_slice(utf8(&bytes(&root.join(name)).ok()?)).ok()
+    };
+    let marker = document("boot-pending.json")
+        .filter(|marker| marker["stagedGeneration"] == active.generation.as_str());
+    let recorded = marker.or_else(|| {
+        document("update-status.json").filter(|status| {
+            matches!(
+                status["state"].as_str(),
+                Some("applied" | "current" | "repair")
+            )
+        })
+    })?;
+    let recorded = recorded["version"].as_str()?;
+    version(recorded).ok()?;
+    Some(recorded.to_owned())
+}
+
 #[cfg(test)]
 mod member_tests {
     #[test]

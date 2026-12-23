@@ -855,3 +855,102 @@ func snapshot(t *testing.T, root string) map[string]string {
 	}
 	return found
 }
+
+// damage estropea lo que la vuelta atrás no puede necesitar de la versión nueva.
+var damages = map[string]func(t *testing.T, generation string){
+	"manifiesto alterado": func(t *testing.T, g string) { write(t, filepath.Join(g, "manifest.json"), []byte("{}")) },
+	"manifiesto ausente":  func(t *testing.T, g string) { remove(t, filepath.Join(g, "manifest.json")) },
+	"sin datos":           func(t *testing.T, g string) { remove(t, filepath.Join(g, "data")) },
+	"motor alterado":      func(t *testing.T, g string) { write(t, filepath.Join(g, "bin", "vantare-motor.exe"), []byte("x")) },
+	"sesión alterada":     func(t *testing.T, g string) { write(t, filepath.Join(g, "bin", "vantare.exe"), []byte("x")) },
+}
+
+func remove(t *testing.T, path string) {
+	t.Helper()
+	if err := os.RemoveAll(path); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// pendingPair deja la versión nueva por confirmar y devuelve las dos carpetas.
+func pendingPair(t *testing.T) (p product, previous, pending string) {
+	t.Helper()
+	p = newProduct(t, goBuild)
+	if err := p.update(Motor{}, newBuild(t, nextVersion, goBuild, nil)); err != nil {
+		t.Fatal(err)
+	}
+	view := p.active(nextVersion)
+	return p, p.path("generations", p.first), p.path("generations", view.Generation)
+}
+
+// launcher es el lanzador de verdad sobre el motor de verdad.
+func launcher(offered *int) *Installer {
+	return &Installer{
+		Engine: Motor{}, Channel: "beta",
+		Signal:      func(string, string) error { return nil },
+		OfferRepair: func() error { *offered++; return nil },
+	}
+}
+
+func TestEngineLauncherRecoversFromADamagedNewVersion(t *testing.T) {
+	for name, damage := range damages {
+		t.Run(name, func(t *testing.T) {
+			p, _, pending := pendingPair(t)
+			damage(t, pending)
+			offered := 0
+			code, err := launcher(&offered).Run([]string{"--root", "-Root", p.root})
+			if code != 0 || err != nil || offered != 0 {
+				t.Fatal(code, err, offered)
+			}
+			p.active(installedVersion)
+			p.launcherIs(newBuild(t, installedVersion, goBuild, nil))
+			if p.exists("boot-pending.json") {
+				t.Fatal("sigue por confirmar")
+			}
+			// La siguiente actualización no tropieza con la carpeta dañada.
+			third := newBuild(t, "0.0.991", goBuild, nil)
+			if err := p.update(Motor{}, third); err != nil {
+				t.Fatal(err)
+			}
+			if err := (Motor{}).Confirm(p.root); err != nil {
+				t.Fatal(err)
+			}
+			p.active("0.0.991")
+		})
+	}
+}
+
+// Con la anterior dañada el motor sale de la nueva y no toca los datos.
+func TestEngineUsesTheSoundMotorWhenThePreviousIsDamaged(t *testing.T) {
+	for _, name := range []string{"manifiesto alterado", "manifiesto ausente", "motor alterado"} {
+		t.Run(name, func(t *testing.T) {
+			p, previous, _ := pendingPair(t)
+			damages[name](t, previous)
+			restored, err := (Motor{}).Rollback(p.root, true)
+			if restored || err != nil || p.exists("boot-pending.json") {
+				t.Fatal(restored, err)
+			}
+			p.active(nextVersion)
+		})
+	}
+}
+
+// Sin ningún motor sano el usuario recibe la oferta de reparar y nada cambia.
+func TestEngineWithoutASoundMotorOffersRepair(t *testing.T) {
+	p, previous, pending := pendingPair(t)
+	damages["motor alterado"](t, previous)
+	damages["motor alterado"](t, pending)
+	state, err := os.ReadFile(p.path("state.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	offered := 0
+	code, err := launcher(&offered).Run([]string{"--root", "-Root", p.root})
+	if code != 1 || !errors.Is(err, ErrNoMotor) || offered != 1 {
+		t.Fatal(code, err, offered)
+	}
+	after, err := os.ReadFile(p.path("state.json"))
+	if err != nil || !bytes.Equal(after, state) || !p.exists("boot-pending.json") {
+		t.Fatal("cambió la instalación", err)
+	}
+}

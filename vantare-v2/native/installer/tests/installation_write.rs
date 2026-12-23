@@ -7087,3 +7087,240 @@ fn a_confirmation_waits_for_its_documents_held_for_a_moment() {
         assert!(!fixture.root.join("boot-pending.json").exists());
     }
 }
+
+// La versión nueva dañada es cuando más falta hace volver atrás.
+
+const DAMAGE: [&str; 4] = [
+    "manifest alterado",
+    "manifest ausente",
+    "sin data",
+    "denegado",
+];
+
+fn damage(generation: &Path, kind: &str) {
+    let manifest = generation.join("manifest.json");
+    match kind {
+        "manifest alterado" => fs::write(manifest, b"{}").expect("alter"),
+        "manifest ausente" => fs::remove_file(manifest).expect("remove"),
+        "sin data" => fs::remove_dir_all(generation.join("data")).expect("data"),
+        "denegado" => {
+            fs::remove_file(&manifest).expect("remove");
+            fs::create_dir(&manifest).expect("denied");
+        }
+        other => panic!("{other}"),
+    }
+}
+/// Con la versión 1.0.1 por confirmar, ambas carpetas: anterior y nueva.
+fn pending_pair(fixture: &Fixture) -> (PathBuf, PathBuf) {
+    let old = pending_update(fixture);
+    fixture.write_data();
+    (old, fixture.active())
+}
+fn recover(fixture: &Fixture) {
+    let view = Installation::read(&fixture.root).expect("readable installation");
+    operations::recover_launcher(&fixture.root, view.state.as_ref().unwrap()).expect("launcher");
+    assert!(!operations::discard_stale_boot_marker(&fixture.root).expect("marker"));
+}
+
+#[test]
+fn a_damaged_new_version_still_rolls_back_and_nothing_gets_stuck() {
+    for kind in DAMAGE {
+        let fixture = Fixture::new();
+        let (old, new) = pending_pair(&fixture);
+        damage(&new, kind);
+        assert_eq!(
+            operations::rollback(&fixture.root).expect(kind),
+            operations::BootRecovery::Restored,
+            "{kind}"
+        );
+        assert_eq!(fixture.active(), old, "{kind}");
+        recover(&fixture);
+        // La siguiente actualización y su barrido no se atascan ni borran datos.
+        fixture
+            .install(&fixture.package("1.0.2"), Mode::Auto, false, false)
+            .expect(kind);
+        operations::confirm(&fixture.root).expect(kind);
+        if kind != "sin data" {
+            assert!(new.join("data/opaque.bin").is_file(), "{kind}");
+        }
+    }
+}
+
+#[test]
+fn a_damaged_new_version_only_rolls_back_with_its_own_marker() {
+    for field in ["stagedGeneration", "manifestSha256", "version"] {
+        let fixture = Fixture::new();
+        let (_, new) = pending_pair(&fixture);
+        damage(&new, "manifest ausente");
+        let marker = fixture.root.join("boot-pending.json");
+        let mut changed = disk::read_json(&marker, None).unwrap();
+        changed[field] = "otra cosa".into();
+        fs::write(&marker, changed.to_string()).unwrap();
+        let before = documents(&fixture.root);
+        operations::rollback(&fixture.root).expect_err(field);
+        assert_eq!(documents(&fixture.root), before, "{field}");
+    }
+}
+
+#[test]
+fn a_new_version_that_is_only_busy_defers_the_rollback() {
+    let fixture = Fixture::new();
+    let (old, new) = pending_pair(&fixture);
+    let before = documents(&fixture.root);
+    let held = busy(&new.join("manifest.json"));
+    let error = operations::rollback(&fixture.root).expect_err("busy");
+    assert!(error.message.contains("ocupada"), "{error}");
+    assert_eq!(documents(&fixture.root), before);
+    drop(held);
+    operations::rollback(&fixture.root).expect("retry");
+    assert_eq!(fixture.active(), old);
+}
+
+#[test]
+fn a_committed_rollback_loses_its_marker_even_if_the_restored_version_is_damaged() {
+    let fixture = Fixture::new();
+    let (old, _) = pending_pair(&fixture);
+    let status = fixture.root.join("update-status.json");
+    fs::remove_file(&status).unwrap();
+    fs::create_dir(&status).unwrap();
+    operations::rollback(&fixture.root).expect_err("cut after the state commit");
+    fs::remove_dir(&status).unwrap();
+    damage(&old, "manifest alterado");
+    assert!(operations::discard_stale_boot_marker(&fixture.root).expect("discard"));
+    assert!(!fixture.root.join("boot-pending.json").exists());
+    assert_eq!(
+        disk::read_json(&status, None).unwrap()["rejectedVersion"],
+        "1.0.1"
+    );
+}
+
+#[test]
+fn a_damaged_launcher_of_the_active_version_never_replaces_the_root_one() {
+    let fixture = Fixture::new();
+    fixture
+        .install(&fixture.package("1.0.0"), Mode::Auto, false, false)
+        .expect("install");
+    let launcher = fixture.root.join("Vantare.exe");
+    let sound = fs::read(&launcher).unwrap();
+    fs::write(fixture.active().join("bin/vantare.exe"), b"damaged").unwrap();
+    let view = Installation::read(&fixture.root).unwrap();
+    operations::recover_launcher(&fixture.root, view.state.as_ref().unwrap())
+        .expect_err("damaged source");
+    assert_eq!(fs::read(&launcher).unwrap(), sound);
+}
+
+#[test]
+fn uninstall_is_not_blocked_by_a_damaged_rejected_version() {
+    let fixture = Fixture::new();
+    let (_, new) = pending_pair(&fixture);
+    damage(&new, "manifest alterado");
+    operations::rollback(&fixture.root).expect("rollback");
+    let cancel = AtomicBool::new(false);
+    let mut control = Control {
+        cancel: &cancel,
+        progress: &mut |_| {},
+        checkpoint: &mut |_| Ok(()),
+        warning: &mut |_| {},
+    };
+    operations::uninstall(&fixture.root, "beta", &mut control, |_| Ok(())).expect("uninstall");
+    assert!(new.join("data/opaque.bin").is_file());
+    assert!(new.join("bin/vantare.exe").is_file(), "unproven files stay");
+}
+
+/// Ninguna de las dos arranca: el Setup, del mismo paquete o más nuevo, tiene
+/// que poder dejarla bien, se haya podido ejecutar la vuelta atrás o no.
+#[test]
+fn with_both_versions_damaged_setup_repairs_and_keeps_the_data() {
+    for kind in DAMAGE {
+        for (rolled_back, setup) in [(true, "1.0.1"), (false, "1.0.1"), (false, "1.0.2")] {
+            let case = format!("{kind} {rolled_back} {setup}");
+            let fixture = Fixture::new();
+            let (old, new) = pending_pair(&fixture);
+            let data = disk::data_index(&new.join("data")).unwrap();
+            damage(&new, kind);
+            fs::write(old.join("bin/vantare.exe"), b"damaged").unwrap();
+            if rolled_back {
+                assert_eq!(
+                    operations::rollback(&fixture.root).expect(&case),
+                    operations::BootRecovery::RepairRequired
+                );
+                assert!(!fixture.root.join("boot-pending.json").exists());
+            }
+            let mode = if setup == "1.0.1" {
+                Mode::Repair
+            } else {
+                Mode::Auto
+            };
+            fixture
+                .install(&fixture.package(setup), mode, false, false)
+                .expect(&case);
+            operations::confirm(&fixture.root).expect(&case);
+            assert_ne!(fixture.active(), new, "{case}");
+            if kind != "sin data" {
+                assert_eq!(disk::data_index(&fixture.data()).unwrap(), data, "{case}");
+                assert!(new.join("data/opaque.bin").is_file(), "{case}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_damaged_installation_still_refuses_an_older_setup() {
+    let fixture = Fixture::new();
+    let (_, new) = pending_pair(&fixture);
+    operations::confirm(&fixture.root).expect("confirm");
+    damage(&new, "manifest ausente");
+    let state = fs::read(fixture.root.join("state.json")).unwrap();
+    // La anterior es la 1.0.0: sin la versión escrita de la activa entraría.
+    let refused = fixture
+        .install(&fixture.package("1.0.0"), Mode::Auto, false, false)
+        .expect_err("older than what is installed");
+    assert_eq!(refused.code, 3, "{refused}");
+    assert_eq!(fs::read(fixture.root.join("state.json")).unwrap(), state);
+}
+
+#[test]
+fn setup_never_repairs_over_a_pending_boot_that_can_still_roll_back_or_is_busy() {
+    for case in ["solo la nueva dañada", "anterior ocupada"] {
+        let fixture = Fixture::new();
+        let (old, new) = pending_pair(&fixture);
+        damage(&new, "manifest ausente");
+        let held = (case == "anterior ocupada").then(|| busy(&old.join("bin/vantare.exe")));
+        let before = documents(&fixture.root);
+        let refused = fixture
+            .install(&fixture.package("1.0.1"), Mode::Repair, false, false)
+            .expect_err(case);
+        assert_eq!(
+            refused.code,
+            if held.is_some() { 1 } else { 4 },
+            "{refused}"
+        );
+        assert_eq!(documents(&fixture.root), before, "{case}");
+    }
+}
+
+#[test]
+fn setup_probes_an_installation_whose_active_manifest_is_damaged() {
+    let fixture = Fixture::new();
+    let (_, new) = pending_pair(&fixture);
+    damage(&new, "manifest ausente");
+    let context = engine::context::Context::isolated(
+        fixture.path.join("LocalAppData"),
+        format!(
+            "Software\\VantareInstallerMatrix\\{}",
+            disk::id().expect("hive ID")
+        ),
+        fixture.path.join("shell"),
+    )
+    .and_then(|context| context.for_channel("beta"))
+    .expect("isolated context");
+    let request = engine::Request::new(
+        &vantare_installer::args::Args {
+            root: Some(fixture.root.clone()),
+            ..Default::default()
+        },
+        vantare_installer::engine::Operation::Probe,
+    );
+    let info = context.probe(&request).expect("probe");
+    assert_eq!(info.installed_version.as_deref(), Some("1.0.1"));
+}

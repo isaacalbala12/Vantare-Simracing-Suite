@@ -196,8 +196,19 @@ func (i *Installer) boot(requested string, background bool) (int, error) {
 			err = i.Engine.RecoverLauncher(root)
 		}
 		if err != nil {
-			i.repair()
-			return 1, err
+			// Una versión por confirmar que ni se puede leer no llegará a
+			// arrancar: se vuelve atrás sin rechazarla, el daño es del disco.
+			// El motor decide: si solo está ocupada, no cambia nada.
+			pending, markerErr := pathExists(filepath.Join(root, "boot-pending.json"))
+			if markerErr != nil || !pending {
+				i.repair()
+				return 1, errors.Join(err, markerErr)
+			}
+			logf("versión por confirmar no utilizable: %v", err)
+			if err := i.recover(root, false); err != nil {
+				return 1, err
+			}
+			continue
 		}
 		if err := cleanupLaunchers(root); err != nil {
 			return 1, err

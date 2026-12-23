@@ -288,7 +288,7 @@ impl Context {
                 ),
             )
         } else {
-            let view = Installation::read(&root)?;
+            let view = Installation::read_tolerant(&root)?;
             let channel = self.product()?.channel;
             if view
                 .manifest

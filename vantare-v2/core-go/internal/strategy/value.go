@@ -243,12 +243,21 @@ func parseRFC3339(s string) (time.Time, error) {
 	if strings.HasSuffix(normal, "z") {
 		normal = normal[:len(normal)-1] + "Z"
 	}
+	// El huso puede llevar el signo menos de Unicode (U+2212).
+	if i := len(normal) - len("−00:00"); strings.HasPrefix(normal[i:], "−") {
+		normal = normal[:i] + "-" + normal[i+len("−"):]
+	}
 	leap := normal[17:19] == "60"
 	if leap {
 		normal = normal[:17] + "59" + normal[19:]
 	}
 	t, err := time.Parse(time.RFC3339Nano, normal)
-	if err != nil || strings.Contains(normal, ",") {
+	// time.Parse admite además la hora de una cifra, la coma decimal y husos
+	// hasta +24:60.
+	if err != nil || normal[12] == ':' || strings.Contains(normal, ",") {
+		return time.Time{}, invalid
+	}
+	if offset := normal[len(normal)-6:]; !strings.HasSuffix(normal, "Z") && (offset[1:3] > "23" || offset[4:] > "59") {
 		return time.Time{}, invalid
 	}
 	if leap {

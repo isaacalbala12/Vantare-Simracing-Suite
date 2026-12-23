@@ -369,3 +369,34 @@ func TestDocumentStopsAtTheFirstRejection(t *testing.T) {
 		t.Fatal("siguió recorriendo tras el rechazo:", spent)
 	}
 }
+
+// Las fronteras de chrono::DateTime::parse_from_rfc3339; vacío es rechazo.
+func TestTimestampsAcceptedLikeChrono(t *testing.T) {
+	for s, want := range map[string]string{
+		"2026-01-02T03:04:05Z":       "2026-01-02T03:04:05Z",
+		"2026-01-02t03:04:05.5z":     "2026-01-02T03:04:05.5Z",
+		"2026-01-02 03:04:60Z":       "2026-01-02T03:05:00Z",
+		"2026-01-02T03:04:05+23:59":  "2026-01-01T03:05:05Z",
+		"2026-01-02T03:04:05-00:59":  "2026-01-02T04:03:05Z",
+		"2026-01-02T03:04:05−01:00":  "2026-01-02T04:04:05Z",
+		"2026-01-02T03:04:05+24:00":  "",
+		"2026-01-02T03:04:05+00:60":  "",
+		"2026-01-02T03:04:05−24:00":  "",
+		"2026-01-02T1:00:00.0Z":      "",
+		"2026-01-02T03:04:05,5Z":     "",
+		"2026−01-02T03:04:05Z":       "",
+		"2026-01-02T03:04:05":        "",
+		"2026-01-02T03:04:05+01":     "",
+		"2026-01-02T24:00:00Z":       "",
+		"2026-02-29T00:00:00Z":       "",
+		"2026-01-02T03:04:05+01:00Z": "",
+	} {
+		got := ""
+		if at, err := parseRFC3339(s); err == nil {
+			got = at.UTC().Format(time.RFC3339Nano)
+		}
+		if got != want {
+			t.Errorf("%q: %q, se esperaba %q", s, got, want)
+		}
+	}
+}

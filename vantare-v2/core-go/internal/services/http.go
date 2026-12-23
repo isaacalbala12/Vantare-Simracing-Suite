@@ -30,6 +30,8 @@ const (
 type Http struct {
 	client   http.Client
 	loopback bool
+	life     context.Context
+	end      context.CancelFunc
 }
 
 // NewHTTP solo admite HTTPS.
@@ -38,7 +40,8 @@ func NewHTTP() *Http {
 	t.DisableCompression = true
 	t.MaxResponseHeaderBytes = 64 * 1024
 	t.MaxIdleConnsPerHost = 1
-	return &Http{client: http.Client{
+	life, end := context.WithCancel(context.Background())
+	return &Http{life: life, end: end, client: http.Client{
 		Transport:     t,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}}
@@ -47,8 +50,11 @@ func NewHTTP() *Http {
 // EnableLoopbackForTest admite http://127.0.0.1 en los servidores de prueba.
 func (h *Http) EnableLoopbackForTest() { h.loopback = true }
 
-// Close suelta las conexiones en reposo.
-func (h *Http) Close() { h.client.CloseIdleConnections() }
+// Close corta las peticiones en vuelo y suelta las conexiones.
+func (h *Http) Close() {
+	h.end()
+	h.client.CloseIdleConnections()
+}
 
 // Response es una respuesta ya leída y acotada.
 type Response struct {
@@ -111,7 +117,7 @@ func (h *Http) do(method string, u *url.URL, body []byte, limit int64, timeout t
 	if err := h.validate(u); err != nil {
 		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	ctx, cancel := context.WithTimeout(h.life, timeout)
 	defer cancel()
 	var reader io.Reader
 	if body != nil {

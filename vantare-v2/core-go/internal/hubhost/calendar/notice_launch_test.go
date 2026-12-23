@@ -295,7 +295,7 @@ func TestPollingRefreshAndNoticeTest(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	must(h.background[0](h, ipc.ServicesReply{Result: ipc.ServicesReplyCalendar}, nil))
+	must(h.background[0](h, downloaded{}, nil))
 	h.now = h.now.Add(2 * time.Second)
 	must(m.Tick(h))
 	if len(h.events) != 1 || h.events[0] != "calendarRefreshed" || len(h.background) != 1 {
@@ -304,7 +304,7 @@ func TestPollingRefreshAndNoticeTest(t *testing.T) {
 	if _, err := call("calendar.refresh"); err != module.ErrLater {
 		t.Fatal(err)
 	}
-	if _, err := h.asked[0].Done(h, ipc.ServicesReply{Result: ipc.ServicesReplyError}, nil); kind(err) != "rejected" {
+	if _, err := h.asked[0].Done(h, nil, nil); kind(err) != "rejected" {
 		t.Fatal(err)
 	}
 	h.events = nil

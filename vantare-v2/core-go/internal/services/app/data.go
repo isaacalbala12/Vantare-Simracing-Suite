@@ -3,13 +3,11 @@ package app
 import (
 	"errors"
 	"strings"
-	"time"
 
 	"vantare/core/internal/hubhost/strict"
 	"vantare/core/internal/ipc"
 	"vantare/core/internal/services"
 	"vantare/core/internal/services/billing"
-	"vantare/core/internal/services/calendar"
 	"vantare/core/internal/services/participation"
 	"vantare/core/internal/services/pilot"
 	"vantare/core/internal/services/report"
@@ -50,23 +48,6 @@ func (a *App) purchaseReply(product ipc.BillingProduct) (ipc.ServicesReply, erro
 		return none, err
 	}
 	return ipc.ServicesReply{Result: ipc.ServicesReplyCheckout, URL: url}, nil
-}
-
-func (a *App) calendarReply() (ipc.ServicesReply, error) {
-	var none ipc.ServicesReply
-	backup, err := services.ParseURL(calendar.RaceControlURL)
-	if err != nil {
-		return none, services.ErrUnconfigured
-	}
-	now, err := a.clock()
-	if err != nil {
-		return none, err
-	}
-	schedule, fallback, err := calendar.Refresh(a.http, a.config, backup, time.Unix(int64(now), 0).UTC())
-	if err != nil {
-		return none, err
-	}
-	return ipc.ServicesReply{Result: ipc.ServicesReplyCalendar, Schedule: schedule, Fallback: fallback}, nil
 }
 
 func (a *App) roadmapReply(refresh bool) (ipc.ServicesReply, error) {

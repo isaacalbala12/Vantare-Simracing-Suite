@@ -171,7 +171,10 @@ func Refresh(h *services.Http, build config.BuildConfig, racecontrol *url.URL, n
 		schedule = nil
 	}
 	// Las respuestas escapadas deben caber juntas en un marco IPC.
-	data, err := jsonx.Marshal(ipc.ServicesReply{Result: ipc.ServicesReplyCalendar, Schedule: schedule, Fallback: fallback})
+	data, err := jsonx.Marshal(struct {
+		Schedule *string `json:"schedule"`
+		Fallback *string `json:"fallback"`
+	}{schedule, fallback})
 	if err != nil {
 		return nil, nil, services.ErrProtocol
 	}

@@ -8,9 +8,12 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"vantare/core/internal/hubhost/corelink"
 	"vantare/core/internal/hubhost/module"
 	"vantare/core/internal/ipc"
 	"vantare/core/internal/services"
+	official "vantare/core/internal/services/calendar"
+	buildconfig "vantare/core/internal/services/config"
 )
 
 const (
@@ -42,11 +45,39 @@ type Module struct {
 	attempted    time.Time
 	refreshing   bool
 	refreshEvent *refreshed
+	// Descarga de la agenda.
+	build buildconfig.BuildConfig
+	http  *services.Http
+}
+
+// downloaded es lo que trae una descarga; nil es que no se pudo.
+type downloaded struct{ official, fallback *string }
+
+func (m *Module) download() corelink.Local {
+	build, http := m.build, m.http
+	return func() (any, error) {
+		backup, err := services.ParseURL(official.RaceControlURL)
+		if err != nil {
+			return nil, nil
+		}
+		schedule, fallback, err := official.Refresh(http, build, backup, time.Now().UTC())
+		if err != nil {
+			return nil, nil
+		}
+		return downloaded{schedule, fallback}, nil
+	}
+}
+
+// Close corta una descarga en curso al cerrar el Hub.
+func (m *Module) Close() error {
+	m.http.Close()
+	return nil
 }
 
 // New crea el módulo.
 func New(o Options) *Module {
-	return &Module{store: newStore(o.Base), options: o, feed: publisher{layout: o.Layout}}
+	return &Module{store: newStore(o.Base), options: o, feed: publisher{layout: o.Layout},
+		build: buildconfig.Load(), http: services.NewHTTP()}
 }
 
 type valueReply[T any] struct {
@@ -236,7 +267,7 @@ func (m *Module) Request(h module.Host, id uint32, method string, data json.RawM
 	if m.refreshing {
 		return nil, module.ErrBusy
 	}
-	remote := &module.Remote{Command: ipc.ServicesCommand{Command: ipc.ServicesCommandCalendarRefresh},
+	remote := &module.Remote{Command: m.download(),
 		Done: func(h module.Host, value any, err error) (any, error) {
 			view, err := m.completeRefresh(h, value, err)
 			if err != nil {
@@ -257,14 +288,14 @@ func (m *Module) completeRefresh(h module.Host, value any, failed error) (View, 
 	enabled := allowed(status.Access) && status.Rights == module.Connected && m.notifications()
 	var view View
 	err := failed
-	switch reply, ok := value.(ipc.ServicesReply); {
+	switch got, ok := value.(downloaded); {
 	case !allowed(status.Access):
 		err = module.ErrDenied
 	case failed != nil:
-	case !ok || reply.Result != ipc.ServicesReplyCalendar:
+	case !ok:
 		err = module.ErrRejected
 	default:
-		view, err = m.refreshNotices(reply.Schedule, reply.Fallback, now, enabled, status.Live)
+		view, err = m.refreshNotices(got.official, got.fallback, now, enabled, status.Live)
 	}
 	var failure *string
 	if err != nil {
@@ -500,7 +531,7 @@ func (m *Module) Tick(h module.Host) error {
 	if enabled && status.Services == module.Connected && !m.refreshing && m.pollDue(wall) &&
 		(m.attempted.IsZero() || now.Sub(m.attempted) >= time.Second) {
 		m.attempted = now
-		err := h.Background(ipc.ServicesCommand{Command: ipc.ServicesCommandCalendarRefresh},
+		err := h.Background(m.download(),
 			func(h module.Host, value any, err error) error {
 				// El fallo viaja en el evento; no cierra la sesión.
 				_, _ = m.completeRefresh(h, value, err)

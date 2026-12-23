@@ -289,8 +289,6 @@ func (a *App) execute(command ipc.ServicesCommand) (ipc.ServicesReply, error) {
 	case ipc.ServicesCommandDraftLoad, ipc.ServicesCommandDraftSave, ipc.ServicesCommandDraftDiscard,
 		ipc.ServicesCommandReportCapture, ipc.ServicesCommandReportRemoveScreenshot, ipc.ServicesCommandReportRetryPrepare:
 		return a.reportReply(command)
-	case ipc.ServicesCommandCalendarRefresh:
-		return a.calendarReply()
 	case ipc.ServicesCommandRoadmapCached, ipc.ServicesCommandRoadmapRefresh:
 		return a.roadmapReply(command.Command == ipc.ServicesCommandRoadmapRefresh)
 	case ipc.ServicesCommandTestingRefresh, ipc.ServicesCommandTestingAnswer, ipc.ServicesCommandTestingCredit,

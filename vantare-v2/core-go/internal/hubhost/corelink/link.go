@@ -36,13 +36,13 @@ type Rights interface {
 
 type request struct {
 	id       uint32
-	command  ipc.ServicesCommand
+	command  any
 	accepted time.Time
 }
 
 type response struct {
 	id    uint32
-	reply ipc.ServicesReply
+	reply any
 	err   error
 }
 
@@ -133,7 +133,14 @@ func (l *Link) serve(supervisor, photo string) {
 		case r := <-l.requests:
 			out := response{id: r.id, err: connectionError}
 			if connection != nil {
-				out.reply, out.err = connection.request(r.command, r.accepted, time.Now)
+				switch c := r.command.(type) {
+				case Local:
+					if out.err = module.ErrBusy; canStart(r.accepted, time.Now()) {
+						out.reply, out.err = c()
+					}
+				case ipc.ServicesCommand:
+					out.reply, out.err = connection.request(c, r.accepted, time.Now)
+				}
 			}
 			// Cabe siempre: solo hay un comando activo.
 			l.replies <- out
@@ -143,14 +150,15 @@ func (l *Link) serve(supervisor, photo string) {
 }
 
 func (l *Link) submit(id uint32, command any, from origin, accepted time.Time) error {
-	c, ok := command.(ipc.ServicesCommand)
-	if !ok {
+	switch command.(type) {
+	case ipc.ServicesCommand, Local:
+	default:
 		return module.ErrRejected
 	}
 	if !l.serviceOK.Load() {
 		return module.ErrCoreUnavailable
 	}
-	if err := l.queue.submit(id, c, from, accepted); err != nil {
+	if err := l.queue.submit(id, command, from, accepted); err != nil {
 		return err
 	}
 	l.dispatch(accepted)
@@ -185,6 +193,10 @@ func (l *Link) dispatch(now time.Time) {
 		l.queue.failAll()
 		return
 	}
+	if _, local := w.command.(Local); local && !open(l.rights.Policy()) {
+		l.replies <- response{id: w.id}
+		return
+	}
 	// Un solo intento de envío: lleno no arrastra a los que esperan.
 	select {
 	case l.requests <- request{w.id, w.command, w.accepted}:
@@ -205,12 +217,12 @@ func (l *Link) Reply(now time.Time) (uint32, any, error, bool) {
 			if !l.queue.finish(r.id) {
 				continue
 			}
-			if r.err == nil && r.reply.Session != nil &&
-				(r.reply.Result == ipc.ServicesReplyAccount || r.reply.Result == ipc.ServicesReplyLicenseStatus) {
-				if l.session == nil || *l.session != *r.reply.Session {
+			if reply, ok := r.reply.(ipc.ServicesReply); ok && r.err == nil && reply.Session != nil &&
+				(reply.Result == ipc.ServicesReplyAccount || reply.Result == ipc.ServicesReplyLicenseStatus) {
+				if l.session == nil || *l.session != *reply.Session {
 					l.queue.invalidate()
 				}
-				session := *r.reply.Session
+				session := *reply.Session
 				l.session = &session
 			}
 			l.dispatch(now)

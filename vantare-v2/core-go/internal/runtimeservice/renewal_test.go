@@ -117,7 +117,9 @@ func TestDailyCheckWaitsForLiveExitAndKeepsGuards(t *testing.T) {
 	want(t, r.try(p, 1000, day), skipLive, "en carrera")
 	p.Live = false
 	p.State = ipc.AccessState{Kind: ipc.AccessStateClockBehind, UntilMs: 1000}
-	want(t, r.try(p, 1000, day), skipClockBehind, "reloj")
+	// Una frontera por delante ya no frena: el servidor la deshace.
+	want(t, r.try(p, 1000, day), "", "reloj")
+	r.lastAttempt = start
 	p.State = ipc.AccessState{Kind: ipc.AccessStateActive}
 	p.CheckedAtMs = 0
 	want(t, r.try(p, 2000, day), skipStale, "política vieja")
@@ -143,23 +145,15 @@ func TestExplicitPurchaseReopensConfirmation(t *testing.T) {
 	}
 }
 
-func TestFutureTombstoneSuppressesEveryOrigin(t *testing.T) {
+func TestAFutureTombstoneStillRenewsWithBackoff(t *testing.T) {
 	r, p := signedIn(), basePolicy()
 	p.State = ipc.AccessState{Kind: ipc.AccessStateClockBehind, UntilMs: 10_000}
-	for _, wall := range []uint64{1000, 5000, 10_000} {
-		p.CheckedAtMs = wall
-		for _, origin := range []renewalOrigin{originAutomatic, originPurchase} {
-			want(t, r.claim(p, wall, start, origin), skipClockBehind, "lápida")
-		}
-	}
-	if !r.lastAttempt.IsZero() {
-		t.Fatal("no se reserva HTTP")
-	}
-	p.CheckedAtMs = 10_001
-	want(t, r.try(p, 10_001, start), "", "pasada")
-	// La frontera de pared, no la lápida adelantada del servidor.
-	p.CheckedAtMs, p.State.UntilMs = 111_000, 110_000
-	want(t, signedIn().try(p, 111_000, start), "", "pared")
+	p.CheckedAtMs = 1000
+	want(t, r.claim(p, 1000, start, originAutomatic), "", "con lápida")
+	want(t, r.claim(p, 1000, start.Add(59*time.Second), originAutomatic), skipBackoff, "suelo")
+	r.completed(denied, start)
+	want(t, r.claim(p, 1000, start.Add(time.Minute), originAutomatic), skipBackoff, "rechazo: más espacio")
+	want(t, r.claim(p, 1000, start.Add(2*time.Minute), originAutomatic), "", "reintento")
 }
 
 func TestShortRecoveryKeepsFailuresAtZeroAndTheFloor(t *testing.T) {

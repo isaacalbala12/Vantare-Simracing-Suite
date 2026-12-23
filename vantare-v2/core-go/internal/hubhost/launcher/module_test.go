@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -385,5 +386,25 @@ func TestScheduledLaunchFromTheCalendar(t *testing.T) {
 	must(t, err)
 	if queuedRequest(t, path).LaunchChecked.Request != request {
 		t.Error("orden")
+	}
+}
+
+// Un discovery que siempre entra en pánico se relanza una vez y queda como aviso.
+func TestPanickingScanIsRetriedOnceThenReported(t *testing.T) {
+	path, _, _ := fixture(t, nil)
+	var calls atomic.Int32
+	r := &reader{path: path, now: time.Now, discover: func([]engine.App) engine.Discovery {
+		calls.Add(1)
+		panic("discovery")
+	}}
+	defer r.close()
+	for deadline := time.Now().Add(5 * time.Second); r.view().Scanning; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("sigue escaneando tras", calls.Load())
+		}
+	}
+	r.view()
+	if calls.Load() != 2 || r.completed == nil || r.completed.WarningCount != 1 {
+		t.Fatal(calls.Load(), r.completed)
 	}
 }

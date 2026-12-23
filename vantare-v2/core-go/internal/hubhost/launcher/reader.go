@@ -40,8 +40,9 @@ type scanResult struct {
 }
 
 type scan struct {
-	cancel context.CancelFunc
-	result chan scanResult // uno y se cierra
+	revision string
+	cancel   context.CancelFunc
+	result   chan scanResult // uno y se cierra; vacío si hubo pánico
 }
 
 // reader mantiene la disponibilidad de la revisión observada. El discovery va en
@@ -55,6 +56,7 @@ type reader struct {
 	found                 engine.Discovery
 	scanned               string // "" = ninguna revisión
 	scan                  *scan
+	failed                int // discoveries seguidos sin resultado
 	lastCheck, lastScan   time.Time
 	lastView              *View
 	completed, lastReport *ScanSummary
@@ -99,7 +101,7 @@ func (r *reader) open() ([]byte, engine.Document, error) {
 
 func (r *reader) start(revision string, apps []engine.App) {
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &scan{cancel: cancel, result: make(chan scanResult, 1)}
+	s := &scan{revision: revision, cancel: cancel, result: make(chan scanResult, 1)}
 	discover, now := r.discover, r.now
 	guard.Go("discovery del Launcher", func() {
 		defer close(s.result)
@@ -124,10 +126,16 @@ func (r *reader) collect() {
 	}
 	select {
 	case result, ok := <-r.scan.result:
+		revision := r.scan.revision
 		r.scan.cancel()
 		r.scan = nil
 		if ok {
+			r.failed = 0
 			r.complete(result)
+		} else if r.failed++; r.failed > 1 {
+			// Un solo relanzamiento: después se muestra como un escaneo con aviso.
+			found := engine.Discovery{Warnings: []string{"el escaneo de programas ha fallado"}}
+			r.complete(scanResult{revision, found, summarize(&found, r.now())})
 		}
 	default:
 	}

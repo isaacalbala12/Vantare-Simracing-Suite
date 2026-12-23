@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"vantare/core/internal/core"
+	"vantare/core/internal/core/frenterust"
 	"vantare/core/internal/domain"
 	"vantare/core/internal/ipc"
 	"vantare/core/internal/lmu"
@@ -107,7 +108,7 @@ func goldenView(snapshot *domain.Snapshot) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return edit(data, func(key string, value json.RawMessage) (json.RawMessage, error) {
+	return frenterust.Edit(data, func(key string, value json.RawMessage) (json.RawMessage, error) {
 		switch key {
 		case "version":
 			if string(value) != "11" {
@@ -115,12 +116,12 @@ func goldenView(snapshot *domain.Snapshot) ([]byte, error) {
 			}
 			return json.RawMessage("9"), nil
 		case "state":
-			return edit(value, func(key string, value json.RawMessage) (json.RawMessage, error) {
+			return frenterust.Edit(value, func(key string, value json.RawMessage) (json.RawMessage, error) {
 				switch key {
 				case "driving_situation":
 					return nil, nil
 				case "session":
-					return edit(value, func(key string, value json.RawMessage) (json.RawMessage, error) {
+					return frenterust.Edit(value, func(key string, value json.RawMessage) (json.RawMessage, error) {
 						if slices.Contains(sessionTiming, key) {
 							return nil, nil
 						}
@@ -135,42 +136,3 @@ func goldenView(snapshot *domain.Snapshot) ([]byte, error) {
 }
 
 var sessionTiming = []string{"started_at_s", "finished_at_s", "scheduled_end_s", "start_phase", "distance_to_start_line_m", "next_kind", "next_starts_at_s"}
-
-// edit reescribe un objeto JSON conservando el orden y los bytes de sus
-// valores; change devuelve nil para quitar el campo.
-func edit(data []byte, change func(string, json.RawMessage) (json.RawMessage, error)) (json.RawMessage, error) {
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	if _, err := decoder.Token(); err != nil {
-		return nil, err
-	}
-	out := []byte{'{'}
-	for decoder.More() {
-		token, err := decoder.Token()
-		if err != nil {
-			return nil, err
-		}
-		name, ok := token.(string)
-		if !ok {
-			return nil, fmt.Errorf("se esperaba un objeto")
-		}
-		var value json.RawMessage
-		if err := decoder.Decode(&value); err != nil {
-			return nil, err
-		}
-		if value, err = change(name, value); err != nil {
-			return nil, err
-		}
-		if value == nil {
-			continue
-		}
-		key, err := json.Marshal(name)
-		if err != nil {
-			return nil, err
-		}
-		if len(out) > 1 {
-			out = append(out, ',')
-		}
-		out = append(append(append(out, key...), ':'), value...)
-	}
-	return append(out, '}'), nil
-}

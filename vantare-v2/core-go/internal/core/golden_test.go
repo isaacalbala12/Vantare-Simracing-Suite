@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"vantare/core/internal/core"
+	"vantare/core/internal/core/frenterust"
 	"vantare/core/internal/domain"
 	"vantare/core/internal/ipc"
 )
@@ -232,6 +233,17 @@ func each(t testing.TB, c *core.Core, source domain.Adapter, now time.Duration, 
 	}
 }
 
+// ruled es la foto obtenida con los cambios declarados frente a Rust ya
+// comprobados y deshechos (ver frenterust).
+func ruled(t *testing.T, got, want []byte) []byte {
+	t.Helper()
+	out, err := new(frenterust.Summary).Check(want, got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
 func equal(t *testing.T, got, want []byte, label string) {
 	t.Helper()
 	if !bytes.Equal(got, want) {
@@ -263,19 +275,21 @@ func TestLMUFixturesMatchFrozenDTOs(t *testing.T) {
 			t.Fatalf("%s: %d observaciones", f[0], n)
 		}
 		if f[0] == "lmu-menu-fixture.bin" {
-			equal(t, got[len(got)-1], fixture(t, "lmu-menu.snapshot.json"), "escena de menú")
+			scene := fixture(t, "lmu-menu.snapshot.json")
+			equal(t, ruled(t, got[len(got)-1], scene), scene, "escena de menú")
 		}
 		c.Tick(500 * time.Millisecond)
 		got = append(got, oracle(t, latest(c)))
 		if f[0] == "lmu-fixture.bin" {
-			equal(t, got[len(got)-1], fixture(t, "lmu-stale.snapshot.json"), "escena stale")
+			scene := fixture(t, "lmu-stale.snapshot.json")
+			equal(t, ruled(t, got[len(got)-1], scene), scene, "escena stale")
 		}
 	}
 	if len(got) != len(want) || len(want) != 10 {
 		t.Fatalf("%d fotos de %d", len(got), len(want))
 	}
 	for i := range got {
-		equal(t, got[i], want[i], fmt.Sprintf("foto %d", i+1))
+		equal(t, ruled(t, got[i], want[i]), want[i], fmt.Sprintf("foto %d", i+1))
 	}
 }
 
@@ -320,8 +334,10 @@ func TestLMU47CorpusMatchesFrozenDTOs(t *testing.T) {
 		practice.photo(t, s)
 		got := oracle(t, s)
 		if index == 0 {
-			equal(t, got, fixture(t, "lmu47.snapshot.json"), "escena UI")
+			ui := fixture(t, "lmu47.snapshot.json")
+			equal(t, ruled(t, got, ui), ui, "escena UI")
 		}
+		got = ruled(t, got, want[index])
 		equal(t, got, want[index], fmt.Sprintf("foto %d", index+1))
 		index++
 	})
@@ -349,8 +365,20 @@ func TestInputSequenceMatchesLMU47WithObservedClock(t *testing.T) {
 			rows = append(rows, oracle(t, latest(c)))
 		}
 	}
+	want := fixture(t, "lmu47-input.sequence.json")
+	var photos []json.RawMessage
+	if err := json.Unmarshal(want, &photos); err != nil || len(photos) != len(rows) {
+		t.Fatalf("secuencia de %d fotos, %d obtenidas: %v", len(photos), len(rows), err)
+	}
+	for i := range rows {
+		var compact bytes.Buffer
+		if err := json.Compact(&compact, photos[i]); err != nil {
+			t.Fatal(err)
+		}
+		rows[i] = ruled(t, rows[i], compact.Bytes())
+	}
 	got := "[\n" + string(bytes.Join(rows, []byte(",\n"))) + "\n]\n"
-	equal(t, []byte(got), fixture(t, "lmu47-input.sequence.json"), "secuencia de entrada")
+	equal(t, []byte(got), want, "secuencia de entrada")
 }
 
 // invariants (#1537): revisión creciente, posiciones nativas únicas y 1..N con

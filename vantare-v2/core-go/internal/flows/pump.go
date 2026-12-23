@@ -188,6 +188,8 @@ type pump struct {
 	health    *storageHealth
 	losses    *SeriesLosses
 	now       func() time.Time
+	// firstData corre una vez, antes de enviar el primer bloque.
+	firstData func()
 
 	chunk           *SeriesChunk
 	appendStarted   bool
@@ -298,6 +300,10 @@ func (p *pump) append(pipe *storagePipe) error {
 		return nil
 	}
 	p.appendStarted = true
+	if p.firstData != nil {
+		p.firstData()
+		p.firstData = nil
+	}
 	// El motivo se calcula en cada envío, también al reenviar tras relanzar.
 	confirmed, err := pipe.append(p.chunk, p.losses.before(p.chunk.Index))
 	if err != nil {

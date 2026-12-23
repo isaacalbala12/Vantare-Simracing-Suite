@@ -262,6 +262,13 @@ func (r *SeriesRecording) finishWith(close closer) {
 		if r.status != nil {
 			r.status.File = text(file())
 		}
+		// Sin un solo bloque publicado no hay nada que ver: no se guarda. La nota
+		// asegura además que la base es la que creó este proceso.
+		if !r.failed && publication.Attempted == 0 && flows.NotedEmpty(worker.Database()) {
+			if err := remove(candidate{path: worker.Database()}); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				log.Printf("retirar grabación vacía: %v", err)
+			}
+		}
 		r.worker = nil
 	}
 	if !written && r.status != nil {

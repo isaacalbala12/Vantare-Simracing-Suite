@@ -19,6 +19,9 @@ const (
 	scoringStride   = 584
 	telemetryBase   = 128468
 	telemetryStride = 1888
+	// mGamePhase de la clasificación; 6 es amarilla general o coche de seguridad.
+	gamePhaseOffset  = 1740
+	fullCourseYellow = 6
 )
 
 type kind uint8
@@ -57,7 +60,11 @@ type frame struct {
 	weather              domain.Weather
 	vehicles             [maxVehicles]vehicle
 	count, player        int
-	inputs               inputs
+	// discarded son las filas imposibles de rivales que no se publican;
+	// missing, la primera posición que queda libre por ellas.
+	discarded int
+	missing   uint32
+	inputs    inputs
 }
 
 type vehicle struct {
@@ -66,12 +73,14 @@ type vehicle struct {
 	position, laps, lapsNext, lapsLeader, penalties                uint32
 	inPit                                                          bool
 	distance, progress, best, last, estimate, timeNext, timeLeader optional[float64]
-	sector                                                         uint8
-	lastSectors, bestSectors                                       [3]optional[float64]
-	currentSectors                                                 [2]optional[float64]
-	lapCounts, pitStopped, garage                                  optional[bool]
-	pose                                                           optional[domain.Pose]
-	velocity                                                       optional[[2]float64]
+	// progress es mTimeIntoLap (posición); lapStart, mLapStartET (reloj).
+	lapStart                      optional[float64]
+	sector                        uint8
+	lastSectors, bestSectors      [3]optional[float64]
+	currentSectors                [2]optional[float64]
+	lapCounts, pitStopped, garage optional[bool]
+	pose                          optional[domain.Pose]
+	velocity                      optional[[2]float64]
 }
 
 type inputs struct {
@@ -98,6 +107,7 @@ func (f *frame) admit(b []byte, build string) error {
 		return errTrack
 	}
 	f.count, f.player, f.track, f.inputs = count, -1, track, inputs{}
+	f.discarded, f.missing = 0, 0
 	f.number, f.kind = i32(b, 1696), unknown
 	switch n := f.number; {
 	case n >= 1 && n <= 4:
@@ -121,37 +131,64 @@ func (f *frame) admit(b []byte, build string) error {
 	}
 	f.weather = readWeather(b)
 
+	// Las entradas de telemetría sin hueco válido o repetidas no casan con nadie.
 	var slots [maxVehicles]int32
-	var positions [maxVehicles + 1]bool
+	var repeated [maxVehicles]bool
 	for i := range slots[:count] {
 		id := i32(b, telemetryBase+i*telemetryStride)
-		if id < 0 || slotIndex(slots[:i], id) >= 0 {
-			return errGrid
+		if j := slotIndex(slots[:i], id); id < 0 || j >= 0 {
+			if j >= 0 {
+				repeated[j] = true
+			}
+			id = -1
 		}
 		slots[i] = id
 	}
-	var lag float64
+	// El jugador se lee primero: si su fila choca con la de un rival, sobra la
+	// del rival. Si la suya es imposible, no hay imagen.
+	var positions [maxVehicles + 1]bool
 	var used [maxVehicles]bool
-	allZero, differingDistances := count > 1, false
-	var firstDistance optional[float64]
-	for i := range f.vehicles[:count] {
-		row := b[scoringBase+i*scoringStride:]
-		v := &f.vehicles[i]
-		ti := slotIndex(slots[:count], i32(row, 0))
-		position := row[199]
-		if ti < 0 || used[ti] || position == 0 || position > maxVehicles || positions[position] || row[196] > 1 || row[198] > 1 || row[102] > 2 {
-			return errGrid
-		}
-		used[ti], positions[position] = true, true
-		if !v.read(row) {
-			return errGrid
-		}
-		if row[196] == 1 {
-			if f.player >= 0 {
+	player := -1
+	for i := range count {
+		if b[scoringBase+i*scoringStride+196] == 1 {
+			if player >= 0 {
 				return errGrid
 			}
-			f.player = i
-			tele := b[telemetryBase+ti*telemetryStride:]
+			player = i
+		}
+	}
+	playerTelemetry := -1
+	if player >= 0 {
+		row := b[scoringBase+player*scoringStride:]
+		playerTelemetry = slotIndex(slots[:count], i32(row, 0))
+		if playerTelemetry < 0 || repeated[playerTelemetry] || !possibleRow(row) {
+			return errGrid
+		}
+		used[playerTelemetry], positions[row[199]] = true, true
+	}
+	var lag float64
+	allZero, differingDistances := count > 1, false
+	var firstDistance optional[float64]
+	n := 0
+	for i := range count {
+		row := b[scoringBase+i*scoringStride:]
+		v := &f.vehicles[n]
+		if i == player {
+			f.player = n
+			if !v.read(row) {
+				return errGrid
+			}
+		} else {
+			ti := slotIndex(slots[:count], i32(row, 0))
+			if ti < 0 || used[ti] || !possibleRow(row) || positions[row[199]] || !v.read(row) {
+				f.discarded++
+				continue
+			}
+			used[ti], positions[row[199]] = true, true
+		}
+		n++
+		if i == player {
+			tele := b[telemetryBase+playerTelemetry*telemetryStride:]
 			f.inputs = readInputs(tele)
 			p := readPose(tele, 160, 232)
 			if p.ok {
@@ -188,7 +225,18 @@ func (f *frame) admit(b []byte, build string) error {
 			firstDistance = v.distance
 		}
 	}
-	for i := range f.vehicles[:count] {
+	if n == 0 {
+		return errGrid
+	}
+	f.count = n
+	if f.discarded > 0 {
+		for p := 1; p <= count && f.missing == 0; p++ {
+			if !positions[p] {
+				f.missing = uint32(p)
+			}
+		}
+	}
+	for i := range f.vehicles[:n] {
 		v := &f.vehicles[i]
 		if allZero && differingDistances {
 			v.progress = optional[float64]{}
@@ -210,6 +258,21 @@ func slotIndex(slots []int32, id int32) int {
 	return -1
 }
 
+// possibleRow descarta los valores que LMU no puede tener.
+func possibleRow(row []byte) bool {
+	return row[199] != 0 && row[199] <= maxVehicles && row[196] <= 1 && row[198] <= 1 && row[102] <= 2
+}
+
+// lapped dice si algún coche tiene vueltas cerradas.
+func (f *frame) lapped() bool {
+	for i := range f.vehicles[:f.count] {
+		if f.vehicles[i].laps > 0 {
+			return true
+		}
+	}
+	return false
+}
+
 func (v *vehicle) read(b []byte) bool {
 	driver, driverOK := readText(b[4:36], v.driver, true)
 	name, nameOK := readText(b[36:100], v.name, false)
@@ -227,7 +290,7 @@ func (v *vehicle) read(b []byte) bool {
 		position: uint32(b[199]), laps: uint32(laps), penalties: uint32(penalties),
 		lapsNext: uint32(next), lapsLeader: uint32(leader), inPit: b[198] == 1,
 		distance: when(distance, distance >= 0), progress: when(progress, finite(progress)), sector: (b[102] + 2) % 3,
-		best: positive(best), last: positive(last), estimate: positive(estimate),
+		best: positive(best), last: positive(last), estimate: positive(estimate), lapStart: positive(f64(b, 256)),
 		timeNext: when(timeNext, timeNext >= 0), timeLeader: when(timeLeader, timeLeader >= 0),
 		pose: readPose(b, 264, 336), velocity: worldVelocity(b, 288, 336),
 		pitStopped: when(b[457] == 3, b[457] >= 1 && b[457] <= 4),

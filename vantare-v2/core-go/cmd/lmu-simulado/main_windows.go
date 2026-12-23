@@ -1,6 +1,7 @@
 // lmu-simulado se hace pasar por Le Mans Ultimate ante el núcleo de Vantare:
 // crea LMU_Data y sirve su REST local con una carrera sin fin. Es una
-// herramienta de desarrollo y nunca va en el instalador.
+// herramienta de desarrollo y nunca va en el instalador. «volcar» hace lo
+// contrario: lee el LMU de verdad y apunta sus campos crudos.
 //
 // El núcleo solo lee de un proceso llamado «Le Mans Ultimate.exe» con una
 // versión verificada, así que el programa se copia a su lado con ese nombre y
@@ -57,6 +58,9 @@ type opciones struct {
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "sonda" {
 		salir(sonda(os.Args[2:]))
+	}
+	if len(os.Args) > 1 && os.Args[1] == "volcar" {
+		salir(volcar(os.Args[2:]))
 	}
 	var o opciones
 	var hijo bool

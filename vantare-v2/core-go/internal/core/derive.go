@@ -24,7 +24,7 @@ type ranked struct {
 
 func (d *deriver) run(state *domain.State) {
 	relative(state)
-	d.classPositions(state.Cars)
+	d.classPositions(state.Cars, state.Session.MissingPosition)
 	d.gaps(state.Cars)
 	d.classGaps(state.Cars)
 	lapsRemaining(&state.Session, state.Cars)
@@ -37,8 +37,8 @@ func (d *deriver) sort() []ranked {
 	return d.order
 }
 
-// relative es el respaldo del tráfico respecto al jugador, sin memoria. Sin
-// vuelta completada usa el periodo estimado nativo.
+// relative es el respaldo del tráfico respecto al jugador, sin memoria: el
+// camino corto con signo entre dos posiciones de la vuelta, en una sola escala.
 func relative(state *domain.State) {
 	player := state.PlayerCar()
 	if player == nil {
@@ -49,38 +49,63 @@ func relative(state *domain.State) {
 		return
 	}
 	// Copias: el jugador es uno de los coches que se escriben abajo.
-	laps, distance, elapsed := player.Laps, player.LapDistanceM, player.LapElapsedS
-	period, hasPeriod := 0.0, false
-	for _, q := range [...]domain.Quality[float64]{player.BestLapS, player.LastLapS, player.EstimatedLapS} {
-		if v, ok := q.Current(); ok && isFinite(v) && v > 0 {
-			period, hasPeriod = v, true
-			break
+	laps, distance := player.Laps, player.LapDistanceM
+	mine := lapPlace{}
+	mine.time, mine.hasTime = currentFinite(player.TrackTimeS)
+	mine.estimate, mine.hasEstimate = positive(player.EstimatedLapS)
+	// Referencia del respaldo por fracción de vuelta.
+	period, hasPeriod := mine.estimate, mine.hasEstimate
+	for _, q := range [...]domain.Quality[float64]{player.BestLapS, player.LastLapS} {
+		if !hasPeriod {
+			period, hasPeriod = positive(q)
 		}
 	}
-	length := state.Session.TrackLengthM
+	length, hasLength := positive(state.Session.TrackLengthM)
+	from, hasFrom := currentFinite(distance)
+	hasFrom = hasFrom && hasLength && from >= 0 && from <= length
 	for i := range state.Cars {
 		car := &state.Cars[i]
-		car.RelativeLaps = relativeLaps(laps, distance, car, length)
+		car.RelativeLaps = relativeLaps(laps, distance, car, state.Session.TrackLengthM)
 		// Se conserva la señal actual del adaptador con su calidad; la
 		// aproximación solo respalda su ausencia.
 		if _, ok := car.RelativeS.Current(); ok {
 			continue
 		}
 		car.RelativeS = domain.Quality[float64]{}
-		if car.InPits == domain.Reliable(true) || !hasPeriod {
+		if car.InPits == domain.Reliable(true) {
 			continue
 		}
-		mine, ok1 := elapsed.Current()
-		rival, ok2 := car.LapElapsedS.Current()
-		if !ok1 || !ok2 {
-			continue
+		theirs, ok1 := currentFinite(car.TrackTimeS)
+		estimate, ok2 := positive(car.EstimatedLapS)
+		var seconds float64
+		if mine.hasTime && mine.hasEstimate && ok1 && ok2 {
+			// El tiempo del rival pasa a la escala del jugador antes de restar.
+			difference := float64(theirs*(mine.estimate/estimate)) - mine.time
+			seconds = difference - float64(math.Round(difference/mine.estimate)*mine.estimate)
+		} else {
+			to, ok := currentFinite(car.LapDistanceM)
+			if !ok || !hasFrom || !hasPeriod || to < 0 || to > length {
+				continue
+			}
+			metres := to - from
+			metres -= float64(math.Round(metres/length) * length)
+			seconds = float64(metres / length * period)
 		}
-		difference := rival - mine
-		seconds := difference - float64(math.Round(difference/period)*period)
 		if isFinite(seconds) {
 			car.RelativeS = domain.Estimated(seconds)
 		}
 	}
+}
+
+// lapPlace es dónde está el jugador en la vuelta, en su propia escala.
+type lapPlace struct {
+	time, estimate       float64
+	hasTime, hasEstimate bool
+}
+
+func currentFinite(q domain.Quality[float64]) (float64, bool) {
+	v, ok := q.Current()
+	return v, ok && isFinite(v)
 }
 
 func relativeLaps(playerLaps domain.Quality[uint32], playerDistance domain.Quality[float64], car *domain.Car, trackLength domain.Quality[float64]) domain.Quality[int32] {
@@ -99,7 +124,9 @@ func relativeLaps(playerLaps domain.Quality[uint32], playerDistance domain.Quali
 	if !ok1 || !ok2 {
 		return none
 	}
-	progress := float64(theirLaps) - float64(myLaps) + (theirs-mine)/length
+	// Al más cercano, no truncado: el coche con una vuelta menos que va justo
+	// delante está a -0,99 vueltas y es -1.
+	progress := math.Round(float64(theirLaps) - float64(myLaps) + (theirs-mine)/length)
 	if !(progress >= math.MinInt32 && progress <= math.MaxInt32) {
 		return none
 	}
@@ -107,8 +134,9 @@ func relativeLaps(playerLaps domain.Quality[uint32], playerDistance domain.Quali
 }
 
 // classPositions: orden por posición global entre los coches de la clase. Si a
-// alguno le falta la posición, esa clase no se deriva.
-func (d *deriver) classPositions(cars []domain.Car) {
+// alguno le falta la posición, esa clase no se deriva. Si el adaptador descartó
+// una fila, detrás de su hueco no se sabe la clase: hueco.
+func (d *deriver) classPositions(cars []domain.Car, missing uint32) {
 	d.incomplete, d.order = d.incomplete[:0], d.order[:0]
 	for i := range cars {
 		car := &cars[i]
@@ -128,7 +156,7 @@ func (d *deriver) classPositions(cars []domain.Car) {
 		}
 		rank++
 		car := &cars[entry.index]
-		if _, ok := car.ClassPosition.Current(); !ok && !slices.Contains(d.incomplete, class) {
+		if _, ok := car.ClassPosition.Current(); !ok && !slices.Contains(d.incomplete, class) && (missing == 0 || entry.rank < missing) {
 			car.ClassPosition = domain.Estimated(rank)
 		}
 	}

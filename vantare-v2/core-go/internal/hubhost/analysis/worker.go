@@ -175,6 +175,15 @@ type job struct {
 	stop     context.CancelFunc
 	deadline time.Time
 	answered bool
+	// long: la grabación tiene vueltas que resumir aquí y el plazo se alarga.
+	long atomic.Bool
+}
+
+func (j *job) until() time.Time {
+	if j.long.Load() {
+		return j.deadline.Add(longTimeout - jobTimeout)
+	}
+	return j.deadline
 }
 
 // opening: cancelar o fallar invalida la sesión abierta.
@@ -184,7 +193,7 @@ func (j *job) check() *module.Error {
 	if j.cancel.Err() != nil {
 		return failure(Cancelled)
 	}
-	if !time.Now().Before(j.deadline) {
+	if !time.Now().Before(j.until()) {
 		return failure(Deadline)
 	}
 	return nil
@@ -314,16 +323,16 @@ func (w *worker) read(j *job) (*Reader, Summary, []SessionSummary, *module.Error
 	}
 	var summary Summary
 	var sessions []SessionSummary
-	reader, err := Open(j.cancel, w.helper, j.path, j.deadline)
+	reader, err := Open(j.cancel, w.helper, j.path, j.until())
 	if err == nil {
 		if reader.stamp.created != j.created {
 			err = fail(Changed, "Recording replaced before opening")
 		}
 		if err == nil {
-			summary, err = reader.Summaries(j.deadline)
+			summary, err = reader.Summaries(j.until())
 		}
 		if err == nil {
-			sessions, err = reader.Sessions(j.deadline)
+			sessions, err = reader.Sessions(j.until())
 		}
 		if err != nil {
 			reader.Close()
@@ -350,6 +359,20 @@ func (w *worker) inspect(j *job) (any, *module.Error) {
 	// Un lector temporal usa la cancelación de esta orden, nunca la de la sesión.
 	reader, summary, sessions, failed := w.read(j)
 	reply := inspectReply{Sessions: []SessionView{}}
+	if failed == nil && !reader.timed {
+		var official map[lapKey]LapTime
+		if official, failed = w.officialTimes(j, &reader, summary.Laps, sessions); failed == nil {
+			for i := range summary.Laps {
+				lap := &summary.Laps[i]
+				lap.OfficialMs = official[lapKey{lap.Epoch, lap.Session, lap.Car, lap.Lap}].OfficialMs
+			}
+			reader.summary = summary
+			failed = reader.retime(summary.Laps, j.until(), j.check)
+		}
+		if failed != nil {
+			reader.Close()
+		}
+	}
 	if failed == nil {
 		reader.Close()
 		reply.State = "unconfirmed"
@@ -403,7 +426,7 @@ func (w *worker) officialTimes(j *job, reader **Reader, laps []Lap, sessions []S
 		if err := j.check(); err != nil {
 			return nil, err
 		}
-		times, err := (*reader).LapTimes(s.Epoch, s.Session, j.deadline)
+		times, err := (*reader).LapTimes(s.Epoch, s.Session, j.until())
 		switch {
 		case err == nil && len(official)+len(times) <= maxOfficialLaps:
 			for _, t := range times {
@@ -415,7 +438,7 @@ func (w *worker) officialTimes(j *job, reader **Reader, laps []Lap, sessions []S
 			log.Printf("host-analysis: official laps unavailable for %d/%d: %v", s.Epoch, s.Session, err)
 			// El fallo recogió el ayudante: reabrir y comprobar que es la misma base.
 			old := *reader
-			reopened, err := Open(j.cancel, w.helper, old.path, j.deadline)
+			reopened, err := Open(j.cancel, w.helper, old.path, j.until())
 			if err != nil {
 				return nil, hostError(err)
 			}
@@ -445,12 +468,23 @@ func (w *worker) open(j *job) (any, *module.Error) {
 			reader.Close()
 		}
 	}()
+	j.long.Store(summary.Total > uint64(len(summary.Laps)))
+	if failed := reader.older(&summary, j.until(), j.check); failed != nil {
+		return nil, failed
+	}
 	official, failed := w.officialTimes(j, &reader, summary.Laps, sessions)
 	if failed != nil {
 		return nil, failed
 	}
 	views, failed := projectSessions(sessions)
 	if failed != nil {
+		return nil, failed
+	}
+	for i := range summary.Laps {
+		lap := &summary.Laps[i]
+		lap.OfficialMs = official[lapKey{lap.Epoch, lap.Session, lap.Car, lap.Lap}].OfficialMs
+	}
+	if failed := reader.retime(summary.Laps, j.until(), j.check); failed != nil {
 		return nil, failed
 	}
 	laps := make([]LapView, len(summary.Laps))
@@ -475,6 +509,7 @@ func (w *worker) open(j *job) (any, *module.Error) {
 		return nil, err
 	}
 	keep = true
+	reader.summary.Laps = summary.Laps
 	w.reader = reader
 	return reply, nil
 }
@@ -494,13 +529,24 @@ func (w *worker) compare(j *job) (any, *module.Error) {
 	}
 	session := reader.cancel
 	reader.cancel = j.cancel
-	sa, failed := reader.samples(a, j.deadline, j.check)
+	sa, failed := reader.samples(a, j.until(), j.check)
 	sb := sa
 	if failed == nil && j.a != j.b {
-		sb, failed = reader.samples(b, j.deadline, j.check)
+		sb, failed = reader.samples(b, j.until(), j.check)
+	}
+	if failed == nil && !reader.timed {
+		failed = reader.rebuildLap(a, sa, j.until(), j.check)
+		if failed == nil && j.a != j.b {
+			failed = reader.rebuildLap(b, sb, j.until(), j.check)
+		}
 	}
 	var out *Compare
 	if failed == nil {
+		length := max(farthest(sa), farthest(sb))
+		official(&a, sa, length)
+		if j.a != j.b {
+			official(&b, sb, length)
+		}
 		out, failed = project(&a, &b, sa, sb)
 	}
 	if failed == nil {

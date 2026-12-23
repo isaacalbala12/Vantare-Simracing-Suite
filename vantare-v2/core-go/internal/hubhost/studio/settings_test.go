@@ -503,3 +503,23 @@ func TestRecipeNeverRecoversAProtectedDocumentOrChangesEficiencia(t *testing.T) 
 		}
 	}
 }
+
+func TestTheFiveFamiliesRoundTripTheDomainDefaults(t *testing.T) {
+	for _, kind := range []WidgetKind{Standings, Relative, Delta, Pedals, FuelStrategy} {
+		native, _ := domain.ParseWidgetKind(string(kind))
+		value := domain.DefaultWidgetSettings(native).Normalized()
+		saved, err := settingsObject(value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		typed, err := typedSettings(kind, saved)
+		if err != nil {
+			t.Fatal(kind, err)
+		}
+		want, err := value.MarshalJSON()
+		if err != nil {
+			t.Fatal(err)
+		}
+		same(t, &typed, string(want), kind)
+	}
+}

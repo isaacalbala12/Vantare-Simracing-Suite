@@ -10,6 +10,11 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+// OpenShared abre para leer cualquier archivo que otro proceso pueda sustituir,
+// borrar o rotar mientras se lee. Es la única forma de hacerlo: os.Open no
+// comparte el borrado y bloquea al escritor.
+func OpenShared(path string) (*os.File, error) { return open(path) }
+
 // open comparte también el borrado, como std de Rust: os.Open no lo hace y
 // mientras un lector tiene el documento abierto nadie puede reemplazarlo.
 func open(path string) (*os.File, error) {

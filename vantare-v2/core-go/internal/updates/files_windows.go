@@ -17,6 +17,7 @@ import (
 	"strings"
 
 	"golang.org/x/sys/windows"
+	"vantare/core/internal/ipc/files"
 	"vantare/core/internal/jsonx"
 )
 
@@ -98,7 +99,7 @@ func ExclusiveFile(path string) (*os.File, error) {
 
 // ReadLimited lee un archivo y falla si supera el límite.
 func ReadLimited(path string, limit int64) ([]byte, error) {
-	file, err := os.Open(path)
+	file, err := files.OpenShared(path)
 	if err != nil {
 		return nil, err
 	}
@@ -185,7 +186,7 @@ func pathExists(path string) (bool, error) {
 }
 
 func fileDigest(path string) (string, error) {
-	f, err := os.Open(path)
+	f, err := files.OpenShared(path)
 	if err != nil {
 		return "", err
 	}

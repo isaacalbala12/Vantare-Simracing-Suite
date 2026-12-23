@@ -590,10 +590,22 @@ func TestFirstCheckRetriesOnlyWhileBusy(t *testing.T) {
 	}
 }
 
+// El hilo del feed termina al pedir el cierre, también en mitad de su espera.
 func TestFeedWorkerCloses(t *testing.T) {
 	i := install(t)
-	i.serve(t, 0, nextVersion)
+	i.serve(t, 0, nextVersion, installedVersion)
 	worker := i.StartFeed(i.root)
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if _, err := os.Stat(i.path("update-status.json")); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("el feed no consultó")
+		}
+	}
+	if done, err := worker.PollShutdown(); done || err != nil {
+		t.Fatal(done, err)
+	}
 	worker.RequestShutdown()
 	select {
 	case <-worker.done:

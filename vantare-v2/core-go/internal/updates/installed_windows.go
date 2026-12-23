@@ -282,7 +282,7 @@ func (i *Installer) confirm(root string, session *child, token string) (retry bo
 	case <-session.done:
 	case <-time.After(stop):
 		if err := session.cmd.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
-			return false, err
+			logf("forzar la salida de la sesión sin confirmar: %v", err)
 		}
 		<-session.done
 	}

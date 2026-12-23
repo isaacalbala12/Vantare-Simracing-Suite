@@ -5,7 +5,6 @@ package install
 
 import (
 	"bytes"
-	"context"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
@@ -219,7 +218,7 @@ const verifyWorkers = 4
 
 // verify comprueba además el contenido de cada archivo. El error es siempre el
 // del primer archivo malo según el manifiesto, acabe cuando acabe.
-func (m *Manifest) verify(ctx context.Context, directory string) error {
+func (m *Manifest) verify(directory string) error {
 	if err := m.listed(directory); err != nil {
 		return err
 	}
@@ -231,21 +230,18 @@ func (m *Manifest) verify(ctx context.Context, directory string) error {
 	var workers sync.WaitGroup
 	for range verifyWorkers {
 		workers.Go(func() {
-			for !failed.Load() && ctx.Err() == nil {
+			for !failed.Load() {
 				i := int(next.Add(1)) - 1
 				if i >= len(m.Files) {
 					return
 				}
-				if failures[i] = m.Files[i].verify(ctx, directory); failures[i] != nil {
+				if failures[i] = m.Files[i].verify(directory); failures[i] != nil {
 					failed.Store(true)
 				}
 			}
 		})
 	}
 	workers.Wait()
-	if err := ctx.Err(); err != nil {
-		return err
-	}
 	for _, err := range failures {
 		if err != nil {
 			return err
@@ -254,13 +250,13 @@ func (m *Manifest) verify(ctx context.Context, directory string) error {
 	return nil
 }
 
-func (f member) verify(ctx context.Context, directory string) error {
+func (f member) verify(directory string) error {
 	target := filepath.Join(directory, filepath.FromSlash(f.Path))
 	info, err := os.Stat(target)
 	if err != nil {
 		return err
 	}
-	sum, err := hashFile(ctx, target)
+	sum, err := hashFile(target)
 	if err != nil || uint64(info.Size()) != f.Size || sum != f.Sha256 {
 		return denied("integrity")
 	}
@@ -277,20 +273,7 @@ func (f member) verify(ctx context.Context, directory string) error {
 	return nil
 }
 
-// interruptible corta la lectura de un archivo grande al cancelar.
-type interruptible struct {
-	ctx  context.Context
-	from io.Reader
-}
-
-func (r interruptible) Read(buffer []byte) (int, error) {
-	if err := r.ctx.Err(); err != nil {
-		return 0, err
-	}
-	return r.from.Read(buffer)
-}
-
-func hashFile(ctx context.Context, path string) (string, error) {
+func hashFile(path string) (string, error) {
 	if err := rejectLinks(path); err != nil {
 		return "", err
 	}
@@ -300,7 +283,7 @@ func hashFile(ctx context.Context, path string) (string, error) {
 	}
 	defer file.Close()
 	hash := sha256.New()
-	if _, err := io.Copy(hash, interruptible{ctx, file}); err != nil {
+	if _, err := io.Copy(hash, file); err != nil {
 		return "", err
 	}
 	return hex.EncodeToString(hash.Sum(nil)), nil
@@ -400,7 +383,7 @@ func UI(generation string) (string, error) {
 			return "", denied(required)
 		}
 	}
-	if err := m.verify(context.Background(), generation); err != nil {
+	if err := m.verify(generation); err != nil {
 		return "", err
 	}
 	return Canonical(filepath.Join(generation, "hub-ui", "vantare-hub-ui.exe"))

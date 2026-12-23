@@ -36,7 +36,11 @@ func Drive(ctx context.Context, c *core.Core, adapter domain.Adapter, speed floa
 	demandRevision := uint64(math.MaxUint64)
 	timer := time.NewTimer(time.Hour)
 	defer timer.Stop()
-	freshness := freshnessState(c.Snapshot())
+	var photo core.Photo
+	c.Latest(&photo)
+	freshness := freshnessState(&photo.Snapshot)
+	transitions := startTransitionLog()
+	defer transitions.close()
 	for ctx.Err() == nil {
 		if demand != nil {
 			if revision := demand.Revision(); revision != demandRevision {
@@ -51,9 +55,10 @@ func Drive(ctx context.Context, c *core.Core, adapter domain.Adapter, speed floa
 			lastError = message
 			report(err)
 		}
-		snapshot := c.Snapshot()
+		c.Latest(&photo)
+		snapshot := &photo.Snapshot
 		if current := freshnessState(snapshot); current != freshness {
-			logTransition("core", freshness, snapshot, c.FreshnessReason(), adapter.FreshnessDetail(snapshot))
+			transitions.record("core", freshness, snapshot, c.FreshnessReason(), adapter.FreshnessDetail(snapshot))
 			freshness = current
 		}
 		fresh := snapshot.Sequence > sent

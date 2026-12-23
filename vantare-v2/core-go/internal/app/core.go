@@ -132,16 +132,17 @@ func Serve(ctx context.Context, args Args, product *Product) (err error) {
 				series.CheckStorage()
 				return nil
 			}
-			series.Check(c.Snapshot())
-			// El núcleo reutiliza sus fotos y los consumidores leen la publicada
-			// cuando pueden: se entrega una copia propia.
-			snapshot := c.Snapshot().Clone()
+			// Copia propia por publicación: el publicador la conserva y la lee
+			// desde otra goroutine.
+			photo := &core.Photo{}
+			c.Latest(photo)
+			series.Check(&photo.Snapshot)
 			if product != nil {
-				host.Publish(&snapshot)
-				events.Publish(&snapshot, journal)
+				host.Publish(&photo.Snapshot)
+				events.Publish(&photo.Snapshot, journal)
 				publisher.SetRecordingEvent(series.RecordingEvent())
 			}
-			return publisher.Publish(&snapshot)
+			return publisher.Publish(&photo.Snapshot)
 		})
 }
 

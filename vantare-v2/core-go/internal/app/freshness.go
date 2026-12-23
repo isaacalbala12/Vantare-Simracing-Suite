@@ -31,7 +31,48 @@ var (
 	sourceKinds  = [...]string{"Live", "Replay"}
 )
 
-func logTransition(component string, previous freshness, s *domain.Snapshot, reason, detail string) {
+// transitionLog escribe fuera del bucle de adquisición: abrir o mirar el
+// archivo puede tardar segundos (visto: 6,5 s en un stat) y la foto no espera.
+type transitionLog struct {
+	lines chan string
+	done  chan struct{}
+}
+
+const (
+	pendingTransitions = 32
+	transitionFlush    = time.Second
+)
+
+// writeTransition se sustituye en las pruebas.
+var writeTransition = func(line string) {
+	_, _ = io.WriteString(os.Stderr, line) // sin consola no hay donde avisar
+	if err := appendLog(line); err != nil {
+		fmt.Fprintln(os.Stderr, "registro de frescura:", err)
+	}
+}
+
+func startTransitionLog() *transitionLog {
+	l := &transitionLog{make(chan string, pendingTransitions), make(chan struct{})}
+	write := writeTransition
+	go func() {
+		defer close(l.done)
+		for line := range l.lines {
+			write(line)
+		}
+	}()
+	return l
+}
+
+// close da un plazo a lo pendiente; una escritura atascada no retiene el cierre.
+func (l *transitionLog) close() {
+	close(l.lines)
+	select {
+	case <-l.done:
+	case <-time.After(transitionFlush):
+	}
+}
+
+func (l *transitionLog) record(component string, previous freshness, s *domain.Snapshot, reason, detail string) {
 	current := freshnessState(s)
 	if current.source == domain.SourceStateLive && domain.PlayerClockFrozen(s) && previous.inputs != current.inputs {
 		reason = domain.ReasonPlayerClockFrozen.Text()
@@ -50,9 +91,9 @@ func logTransition(component string, previous freshness, s *domain.Snapshot, rea
 		capabilities[previous.positions], capabilities[current.positions],
 		s.Epoch, s.Sequence, s.Origin.Source.Simulator, sourceKinds[s.Origin.Source.Kind],
 		sourceTime, s.Origin.ReceivedAt, reason, detail)
-	_, _ = io.WriteString(os.Stderr, line) // sin consola no hay donde avisar
-	if err := appendLog(line); err != nil {
-		fmt.Fprintln(os.Stderr, "registro de frescura:", err)
+	select {
+	case l.lines <- line:
+	default: // disco atascado: se pierde diagnóstico, nunca una foto
 	}
 }
 

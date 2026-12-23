@@ -12,8 +12,6 @@ use super::modelo::{Ajustes, Columna};
 const ESTILOS: &str = include_str!("../../../ui/styles/vantare.json");
 /// `PAUSE_BANNER_HEIGHT` de `ui/src/app.rs`.
 const PAUSA: f32 = 22.0;
-/// Ancho reservado a la marca en la cabecera.
-const MARCA: f32 = 70.0;
 /// Medio rango de la tira (`relative::STRIP_S`).
 const TIRA_S: f64 = 10.0;
 
@@ -600,44 +598,55 @@ fn cabecera(o: &Obra<'_>, ancho: f32) -> Value {
         o.fuente("Inter", 400, tamano, interletra, h)
     };
     let color = o.var_c("header_color");
-    let mut derecha = ancho - margen;
-    let mut hijos = Vec::new();
-    if o.a.marca {
-        let alto = o.n("brand.symbol_height");
-        let ancho = alto * 46.0 / 41.0;
-        hijos.push(json!({
-            "tipo": "trazo", "id": "marca_simbolo",
-            "puntos": [[0.0, 1.0], [0.5, 0.0], [1.0, 1.0],
-                       [33.0 / 46.0, 1.0], [0.5, 22.0 / 41.0], [13.0 / 46.0, 1.0]],
-            "estilo": con(o.en(derecha - 48.0 - o.n("brand.gap") - ancho, (h - alto) / 2.0, ancho, alto),
-                          json!({ "fondo": o.t.c("brand.symbol") })),
-        }));
-        hijos.push(texto(
-            "marca",
-            "VANTARE",
-            con(
-                o.en(derecha - 48.0, 1.0, 56.0, h),
-                json!({ "tipo": o.display(o.n("brand.size"), o.n("brand.tracking"), h), "color": color }),
-            ),
-        ));
-        derecha -= MARCA + o.n("brand.margin");
-    }
-    hijos.push(texto(
-        "titulo",
-        "{titulo}",
-        con(
-            o.en(margen, 0.0, derecha - margen, h),
-            json!({ "tipo": fuente, "color": color }),
-        ),
-    ));
-    hijos.push(texto(
+    let interior = ancho - 2.0 * margen;
+    let contexto = texto(
         "contexto",
         "{contexto}",
-        con(
-            o.en(margen, 0.0, derecha - margen, h),
-            json!({ "tipo": fuente, "color": color, "alinear_texto": "fin" }),
+        json!({ "tipo": fuente.clone(), "color": color }),
+    );
+    let mut derecha = vec![contexto];
+    if o.a.marca {
+        // La marca ocupa lo que mide «VANTARE», como `Kit::brand`.
+        let alto = o.n("brand.symbol_height");
+        derecha.push(json!({
+            "tipo": "caja", "id": "marca_grupo",
+            "estilo": { "direccion": "fila", "alinear": "centro", "hueco": o.px(o.n("brand.gap")) },
+            "hijos": [
+                {
+                    "tipo": "trazo", "id": "marca_simbolo",
+                    // `mark.svg`: M9 51 32 10l23 41H42L32 32 22 51Z.
+                    "puntos": [[0.0, 1.0], [0.5, 0.0], [1.0, 1.0],
+                               [33.0 / 46.0, 1.0], [0.5, 22.0 / 41.0], [13.0 / 46.0, 1.0]],
+                    "estilo": {
+                        "ancho": o.px(alto * 46.0 / 41.0), "alto": o.px(alto),
+                        "fondo": o.t.c("brand.symbol"),
+                    },
+                },
+                texto("marca", "VANTARE", json!({
+                    "relleno": [o.px(2.0), 0, 0, 0],
+                    "tipo": o.display(o.n("brand.size"), o.n("brand.tracking"), h), "color": color,
+                })),
+            ],
+        }));
+    }
+    let mut hijos = vec![
+        texto(
+            "titulo",
+            "{titulo}",
+            con(
+                o.en(margen, 0.0, interior, h),
+                json!({ "tipo": fuente, "color": color }),
+            ),
         ),
-    ));
+        json!({
+            "tipo": "caja", "id": "cabecera_derecha",
+            "estilo": con(o.en(margen, 0.0, interior, h), json!({
+                "direccion": "fila", "justificar": "fin", "alinear": "centro",
+                "hueco": o.px(o.n("brand.margin")),
+            })),
+            "hijos": derecha,
+        }),
+    ];
     if raya > 0.0 {
         hijos.push(caja(
             "cabecera_raya",

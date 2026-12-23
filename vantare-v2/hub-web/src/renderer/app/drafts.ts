@@ -28,7 +28,9 @@ function createDrafts() {
         listeners.delete(listener);
       };
     },
-    get: <T>(key: string) => values.get(key) as T | undefined,
+    get<T>(key: string) {
+      return values.get(key) as T | undefined;
+    },
     set(key: string, value: unknown) {
       if (Object.is(values.get(key), value)) return;
       if (value === undefined) values.delete(key);

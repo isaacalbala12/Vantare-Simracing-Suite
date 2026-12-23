@@ -188,6 +188,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
       ) {
         sequence.current++;
         // Se publica con cada cambio de la vista; la sesión decide si es otra persona.
+        session.published();
         session.confirm(message.event.value);
         setValue(message.event.value);
         setError(undefined);

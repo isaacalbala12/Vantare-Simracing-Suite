@@ -8,23 +8,33 @@ function personOf(value: AccountView, previous?: string) {
   return value.session === "signedOut" ? "out" : `in:${value.name}`;
 }
 
-/** `generation` solo sube cuando la persona puede haber cambiado. */
+/**
+ * `generation` solo sube cuando la persona puede haber cambiado; `publication`,
+ * además, con cada cuenta que publica el puente (los avisos, que no los escribe
+ * nadie, se borran con cualquiera).
+ */
 export function createAccountSession(
   drafts: { person?: string; clear(): void } = { clear() {} },
 ) {
-  let snapshot = { generation: 0, confirmed: false, ready: false };
+  let snapshot = {
+    generation: 0,
+    publication: 0,
+    confirmed: false,
+    ready: false,
+  };
   const listeners = new Set<() => void>();
-  function publish(
-    confirmed: boolean,
-    generation = snapshot.generation,
-    ready = confirmed,
-  ) {
-    snapshot = { generation, confirmed, ready };
+  function publish(change: Partial<typeof snapshot>) {
+    snapshot = { ...snapshot, ...change };
     for (const listener of listeners) listener();
   }
   function invalidate() {
     drafts.clear();
-    publish(false, snapshot.generation + 1);
+    publish({
+      generation: snapshot.generation + 1,
+      publication: snapshot.publication + 1,
+      confirmed: false,
+      ready: false,
+    });
   }
   return {
     getSnapshot: () => snapshot,
@@ -35,17 +45,25 @@ export function createAccountSession(
       };
     },
     invalidate,
+    published() {
+      publish({ publication: snapshot.publication + 1 });
+    },
     confirm(value: AccountView) {
       const previous = drafts.person;
       const person = personOf(value, previous);
       drafts.person = person;
       if (previous !== undefined && person !== previous) invalidate();
-      publish(
-        value.session === "signedIn" && value.gate === "none" && !value.blocked,
-        snapshot.generation,
+      publish({
+        confirmed:
+          value.session === "signedIn" &&
+          value.gate === "none" &&
+          !value.blocked,
         // The local pilot also exists in the stable signed-out namespace.
-        value.session !== "pending" && value.gate === "none" && !value.blocked,
-      );
+        ready:
+          value.session !== "pending" &&
+          value.gate === "none" &&
+          !value.blocked,
+      });
     },
   };
 }

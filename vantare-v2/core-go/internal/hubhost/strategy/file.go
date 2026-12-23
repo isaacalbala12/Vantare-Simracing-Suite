@@ -191,7 +191,7 @@ func (s *state) readRegular(path string) chosen {
 // fresh es un documento sin leer sobre el mismo archivo.
 func (s *state) fresh() *state {
 	current := newState(s.files, s.root)
-	current.path, current.opened = s.path, true
+	current.path, current.opened, current.sent = s.path, true, s.sent
 	return current
 }
 
@@ -344,6 +344,8 @@ func (s *state) saveFile(path string, data, expected []byte) error {
 	if sameFile(path, s.primary()) {
 		return s.files.Save(path, data, expected, saveOptions)
 	}
+	// Se apunta antes: puede tardar más del plazo y acabar escribiendo.
+	s.sent.add(path, data)
 	lock := path + ".lock"
 	_, statErr := os.Stat(lock)
 	err := s.files.Save(path, data, expected, saveOptions)
@@ -362,6 +364,9 @@ func (s *state) saveAs(path string) (view, error) {
 			data, err := s.files.ReadOptional(s.path, core.MaxBytes)
 			if err != nil {
 				data = nil
+			}
+			if data != nil && s.sent.has(s.path, data) {
+				s.observed = data
 			}
 			if (data == nil) != (s.observed == nil) || !bytes.Equal(data, s.observed) {
 				current := s.fresh()
@@ -385,6 +390,12 @@ func (s *state) saveAs(path string) (view, error) {
 	}
 	data := s.doc.Bytes()
 	err := s.saveFile(path, data, nil)
+	if errors.Is(err, module.ErrFileConflict) {
+		// El destino puede ser de un «Guardar como…» nuestro que llegó tarde.
+		if own := s.ownWrite(path); own != nil {
+			err = s.saveFile(path, data, own)
+		}
+	}
 	switch {
 	case err == nil:
 	case errors.Is(err, module.ErrFileConflict):

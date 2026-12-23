@@ -203,6 +203,18 @@ export function useStrategy(client: StrategyClient) {
         result = await send(client, request);
       }
     }
+    // Tras un conflicto, la vista mostrada trae la revisión del archivo y el
+    // host puede seguir en la suya. Descartar va contra lo que hay de verdad.
+    if (
+      action.method === "strategy.discard" &&
+      "error" in result &&
+      result.error.kind === "strategyConflict" &&
+      session.current === token
+    )
+      result = await send(client, {
+        ...action,
+        revision: result.error.current.revision,
+      });
     if (session.current !== token) return;
     running.current = undefined;
     setPending(false);

@@ -33,7 +33,7 @@ export function connectEmitters(
   let active = true;
   let preferences: Pick<Preferences, "updates" | "launcher"> | undefined;
   let resident: ResidentView | undefined;
-  let generation = session.getSnapshot().generation;
+  let publication = session.getSnapshot().publication;
   let failureSequence = 0;
   let launcherFailure = false;
   let pendingResidentError = false;
@@ -44,12 +44,12 @@ export function connectEmitters(
   );
   const requests = new Map<
     number,
-    { generation: number; confirmed: boolean }
+    { publication: number; confirmed: boolean }
   >();
   const failures = new Set<number>();
   const unsession = session.subscribe(() => {
-    if (generation !== session.getSnapshot().generation) {
-      generation = session.getSnapshot().generation;
+    if (publication !== session.getSnapshot().publication) {
+      publication = session.getSnapshot().publication;
       sink.resetReports();
       completions.reset();
       core = undefined;
@@ -188,7 +188,7 @@ export function connectEmitters(
     if (event.method === "core.get") {
       if (
         event.reply?.method === "core.get" &&
-        started?.generation === generation
+        started?.publication === publication
       )
         observeCore(event.reply.value);
       return;
@@ -224,7 +224,7 @@ export function connectEmitters(
       event.reply &&
       session.getSnapshot().confirmed &&
       started?.confirmed &&
-      started.generation === generation
+      started.publication === publication
     ) {
       switch (event.reply.method) {
         case "testing.refresh":

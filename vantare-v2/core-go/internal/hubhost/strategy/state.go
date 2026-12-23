@@ -49,10 +49,11 @@ type state struct {
 	revision  string
 	calc      calculation
 	draft     draftTrack
+	sent      *unseen // compartido con las copias
 }
 
 func newState(files module.Files, root string) *state {
-	s := &state{files: files, root: root, status: stateEmpty, revision: hash(nil)}
+	s := &state{files: files, root: root, status: stateEmpty, revision: hash(nil), sent: &unseen{}}
 	s.path = s.primary()
 	s.calc.view.State = planUncalculated
 	return s
@@ -473,7 +474,7 @@ func (s *state) replaceDocument(current *state) {
 	s.calc.invalidate(false)
 	current.calc, current.ticket, current.draft = s.calc, s.ticket, s.draft
 	current.opened = true
-	current.generation, current.person = s.generation, s.person
+	current.generation, current.person, current.sent = s.generation, s.person, s.sent
 	*s = *current
 }
 
@@ -520,7 +521,13 @@ func (s *state) conflict() error {
 }
 
 func (s *state) write(doc *core.Document) error {
-	return s.saveFile(s.path, doc.Bytes(), s.observed)
+	err := s.saveFile(s.path, doc.Bytes(), s.observed)
+	if errors.Is(err, module.ErrFileConflict) {
+		if own := s.ownWrite(s.path); own != nil {
+			err = s.saveFile(s.path, doc.Bytes(), own)
+		}
+	}
+	return err
 }
 
 func (s *state) setDraft(doc *core.Document) (view, error) {

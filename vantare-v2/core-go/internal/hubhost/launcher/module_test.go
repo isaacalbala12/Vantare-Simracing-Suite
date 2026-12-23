@@ -188,12 +188,20 @@ func TestEditorCapabilitiesDieWithTheAccount(t *testing.T) {
 	account := "other"
 	h.status.AccountGeneration = &account
 	is(t, save(draft), module.ErrDenied)
+	// Sin saber quién es (el núcleo se relanza) no cambia nada; otra persona, sí.
 	draft = get()
-	must(t, m.Tick(h))
 	h.status.AccountGeneration = nil
 	must(t, m.Tick(h))
+	third := "third"
+	h.status.AccountGeneration = &third
+	must(t, m.Tick(h))
 	is(t, save(draft), module.ErrDenied)
+	// La misma persona con otra generación conserva su lectura.
+	h.status.Person = "ana"
 	draft = get()
+	h.status.AccountGeneration, h.status.Person = nil, ""
+	must(t, m.Tick(h))
+	h.status.AccountGeneration, h.status.Person = &account, "ana"
 	draft.Name = "Guardado"
 	must(t, save(draft))
 	// Sin discovery de la revisión nueva, todavía no; con él, la lectura ya se gastó.

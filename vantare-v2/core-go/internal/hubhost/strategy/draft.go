@@ -455,7 +455,9 @@ func (s *state) adoptDraft(kept *keptDraft, read bool) {
 			chosen := s.readRegular(current.path)
 			data, err = chosen.data, chosen.err
 		}
-		if err == nil && fingerprint(data) == kept.observed {
+		// Con el documento ya en el archivo (un guardado que llegó tarde) no
+		// queda nada por guardar.
+		if err == nil && (fingerprint(data) == kept.observed || bytes.Equal(data, kept.doc.Bytes())) {
 			current.observed = data
 		}
 	}

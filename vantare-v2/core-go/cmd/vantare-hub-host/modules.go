@@ -58,6 +58,7 @@ func assemble(args hubhost.Args, directory, channel string, confirm hubhost.Conf
 	})
 	consents := privacy.Open(files, consentEngine{}, env.DataDir)
 	apps := launcher.New(env.Launcher, files)
+	resident := launcherresident.New(env.Launcher)
 	first := &onboarding.Module{Settings: config, Privacy: consents, Launcher: apps, Detect: onboarding.Detect}
 	profile := &pilot.Module{}
 	layout := func(path string) (map[string]json.RawMessage, bool, error) {
@@ -68,12 +69,12 @@ func assemble(args hubhost.Args, directory, channel string, confirm hubhost.Conf
 	modules := []module.Module{
 		account.New(account.Options{Browser: browser.Open, IdentityChanging: profile.Forget}),
 		analysis.New(env.Recordings),
-		// Sin lanzador residente comprobado no se pueden armar lanzamientos.
-		calendar.New(calendar.Options{Base: env.DataDir, Layout: env.Layout, NotificationsEnabled: config.NotificationsEnabled}),
+		calendar.New(calendar.Options{Base: env.DataDir, Layout: env.Layout, NotificationsEnabled: config.NotificationsEnabled,
+			Launcher: resident.ForCalendar(apps, link.AccountObservation)}),
 		&diagnostics.Module{Protected: func() bool { return config.View().Protected }},
 		&home.Module{Reader: home.Reader{Launcher: env.Launcher, Layout: env.Layout, Version: services.Version, Document: layout}, Photos: photos},
 		apps,
-		launcherresident.New(env.Launcher),
+		resident,
 		notifications.Module{},
 		first,
 		profile,

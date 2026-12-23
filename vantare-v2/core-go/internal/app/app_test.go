@@ -85,8 +85,10 @@ func TestReadNonce(t *testing.T) {
 	}
 }
 
-// photos se suscribe a la tubería y devuelve fotos con secuencia creciente.
-func photos(t *testing.T, name string, n int) {
+// photos se suscribe a la tubería y devuelve fotos con secuencia creciente. El
+// arranque tarda lo que tarde en abrir la grabación: se espera a la tubería
+// mientras el núcleo (served) siga vivo, sin plazo propio.
+func photos(t *testing.T, name string, n int, served <-chan error) {
 	t.Helper()
 	stop, err := pipe.NewEvent()
 	if err != nil {
@@ -94,14 +96,15 @@ func photos(t *testing.T, name string, n int) {
 	}
 	defer stop.Close()
 	var client *pipe.Pipe
-	for range 100 {
+	for client == nil {
 		if client, err = pipe.Connect(name, stop, time.Second); err == nil {
 			break
 		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	if err != nil {
-		t.Fatal(err)
+		select {
+		case served := <-served:
+			t.Fatalf("el núcleo terminó sin abrir la tubería: %v (%v)", served, err)
+		case <-time.After(20 * time.Millisecond):
+		}
 	}
 	defer client.Close()
 	client.SetTimeout(5 * time.Second)
@@ -135,7 +138,7 @@ func TestServeReplayOverThePipeAndReleasesEverything(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		done := make(chan error, 1)
 		go func() { done <- Serve(ctx, args, product) }()
-		photos(t, name, 5)
+		photos(t, name, 5, done)
 		cancel()
 		select {
 		case err := <-done:

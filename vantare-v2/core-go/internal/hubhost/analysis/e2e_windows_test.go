@@ -194,7 +194,7 @@ func openStored(t *testing.T, exe string, chunks []flows.SeriesChunk, official m
 	db := filepath.Join(root, "series-1700000000000-1.duckdb")
 	store(t, exe, db, chunks, official)
 	if timed {
-		if err := os.WriteFile(db+flows.RecordingInfoSuffix, []byte(flows.RecordingHasData), 0o600); err != nil {
+		if err := os.WriteFile(db+flows.RecordingInfoSuffix, []byte("data"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}

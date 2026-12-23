@@ -368,6 +368,9 @@ func (m *Module) poll(h module.Host, now time.Time, allowed, closing bool) error
 		failed = failure(Deadline)
 	case m.cancelled:
 		failed = failure(Cancelled)
+	// Una apertura de minutos no corre a la vez que el piloto.
+	case m.pending != nil && m.pending.long.Load() && h.Status().Live:
+		failed = failure(Cancelled)
 	}
 	if failed != nil {
 		if !allowed {

@@ -64,3 +64,47 @@ func TestTheLongestOpenReplyFitsOneMessage(t *testing.T) {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+// Con un ayudante que no contesta a mitad de la lectura larga, el Hub sigue
+// atendiendo y tanto cancelar como salir a pista la cortan al momento.
+func TestALongOpenIsCutByCancelAndByGoingOnTrack(t *testing.T) {
+	for _, how := range []string{"cancelar", "a pista"} {
+		m, h, root := setup(t)
+		recording(t, root, recordingName1, map[string]string{
+			"ready": `["ready",3,true,3]`, "status": `["status",3,true,3]`,
+			"summaries": `["summaries","series-summary.v1",3,[` + lapJSON(2, 3, "null") + `],0]`,
+			"page":      `"hang"`,
+		})
+		id := ids(t, m, h)[0]
+		if _, err := call(t, m, h, 4, "analysis.open", `,"id":"`+id+`"`); err != module.ErrLater {
+			t.Fatal(err)
+		}
+		for deadline := time.Now().Add(10 * time.Second); !m.pending.long.Load(); time.Sleep(time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatal("no llegó a la lectura larga")
+			}
+		}
+		time.Sleep(50 * time.Millisecond)
+		if _, err := call(t, m, h, 5, "analysis.status", ""); err != nil {
+			t.Fatal(err)
+		}
+		cut := time.Now()
+		if how == "cancelar" {
+			if _, err := call(t, m, h, 6, "analysis.cancel", ""); err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			h.status.Live = true
+		}
+		for m.pending != nil && time.Since(cut) < 5*time.Second {
+			if err := m.Tick(h); err != nil {
+				t.Fatal(err)
+			}
+			time.Sleep(time.Millisecond)
+		}
+		if m.pending != nil || len(h.replies) != 1 || kind(h.replies[0].err) != "analysisCancelled" {
+			t.Fatalf("%s: %+v", how, h.replies)
+		}
+		t.Logf("%s: cortada en %s", how, time.Since(cut))
+	}
+}

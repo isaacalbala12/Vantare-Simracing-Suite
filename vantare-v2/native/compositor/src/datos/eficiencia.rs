@@ -295,6 +295,27 @@ pub fn diseno(a: &Ajustes, z: f32) -> Diseno {
             ],
         }),
     ];
+    // El tablero de columnas configurables usa solo el fondo plano.
+    if a.columnas_eficiencia.is_none() {
+        celdas.splice(
+            1..1,
+            [
+                json!({
+                    "tipo": "caja", "id": "degradado_jugador",
+                    "estilo": en(0.0, 0.0, ANCHO, filas_alto),
+                    "estados": [{ "cuando": "fila.jugador", "estilo": {
+                        "fondo": { "lineal": { "angulo": 180,
+                            "paradas": [["#ffffff0a", 0], ["#ffffff00", 0.6]] } },
+                    } }],
+                }),
+                json!({
+                    "tipo": "caja", "id": "raya_superior_jugador",
+                    "estilo": en(0.0, 0.0, ANCHO, 1.0),
+                    "estados": [{ "cuando": "fila.jugador", "estilo": { "fondo": "#ffffff21" } }],
+                }),
+            ],
+        );
+    }
     for columna in columnas(a) {
         let Columna {
             metrica,

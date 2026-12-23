@@ -1,6 +1,7 @@
 package supervisor
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -11,6 +12,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"vantare/core/internal/launcher"
 )
 
 type scenario struct {
@@ -303,17 +306,20 @@ func TestASecondInstanceStartsNothingButDeliversItsProfile(t *testing.T) {
 	s := newScenario(t)
 	settings := filepath.Join(s.dir, "launcher.json")
 	// The resident flushes its final status to disk: not a 1.5 s test budget.
+	markProfile(t, settings)
 	first := s.launch(spec{launcher: []string{"--launcher-file", settings}, grace: "10000"})
 	s.nth("core", 1)
 	s.nth("overlays", 1)
 	before := s.lines(s.status)
-	second := s.launch(spec{launcher: []string{"--launcher-file", settings, "--launch", "no-existe"}})
+	second := s.launch(spec{launcher: []string{"--launcher-file", settings, "--launch", "marca"}})
 	if code := s.exitCode(second); code != 0 {
 		t.Fatal(code)
 	}
-	// The resident of the first instance consumes the request and answers it.
+	// The resident of the first instance consumes the request and runs it. Its
+	// progress stays in every later status; an error would be cleared by the next
+	// reload, maybe before a slow disk ever wrote it.
 	waitFor(t, "respuesta del residente", func() bool {
-		return s.said(filepath.Join(s.dir, "launcher.resident-status.json"), "perfil inexistente")
+		return s.said(filepath.Join(s.dir, "launcher.resident-status.json"), "Cadena terminada con errores")
 	})
 	if !s.said(s.log, "ya hay una instancia en marcha") || !slices.Equal(before, s.lines(s.status)) {
 		t.Fatal("la segunda instancia arrancó algo", s.lines(s.log))
@@ -324,6 +330,31 @@ func TestASecondInstanceStartsNothingButDeliversItsProfile(t *testing.T) {
 	}
 	if !s.said(filepath.Join(s.dir, "launcher.resident-status.json"), `"updated_ms":0`) {
 		t.Fatal("el residente no publicó su cierre")
+	}
+}
+
+// markProfile saves a profile whose only app is gone: its chain fails without
+// launching anything.
+func markProfile(t *testing.T, settings string) {
+	t.Helper()
+	gone := filepath.Join(t.TempDir(), "gone.exe")
+	if err := os.WriteFile(gone, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	document := launcher.DefaultDocument()
+	id, err := document.AddApp("Ya no está", gone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	profile := launcher.NewProfile("marca", "Marca")
+	profile.Steps = []launcher.Step{{AppID: id}}
+	document.Profiles = append(document.Profiles, profile)
+	raw, err := document.Bytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(os.WriteFile(settings, raw, 0o600), os.Remove(gone)); err != nil {
+		t.Fatal(err)
 	}
 }
 

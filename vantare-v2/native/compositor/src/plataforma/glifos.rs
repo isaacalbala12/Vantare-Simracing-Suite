@@ -30,6 +30,21 @@ use windows::{
     core::{BOOL, ComObject, IUnknown, Interface, Ref, implement},
 };
 
+/// Cara, cuerpo, glifo, escala, fase de cuarto de píxel y color (en bits).
+type ClaveGlifo = (usize, u32, u16, u32, u32, [u32; 4]);
+
+/// Cobertura ya corregida de un glifo; vacía si no pinta nada.
+pub(super) struct Cobertura {
+    /// Mantiene viva la cara: su puntero es parte de la clave.
+    _cara: IDWriteFontFace,
+    limites: [i32; 4],
+    bytes: Vec<u8>,
+}
+
+/// Rasterizar un glifo cuesta mucho más que copiarlo, y el overlay repite pocos.
+#[derive(Default)]
+pub(super) struct CacheGlifos(std::collections::HashMap<ClaveGlifo, std::rc::Rc<Cobertura>>);
+
 struct Run {
     cara: IDWriteFontFace,
     tamano: f32,
@@ -227,42 +242,18 @@ impl Texto {
         let x = redondear_medio_hacia_cero((origen.0 + matriz.M31) * escala * 4.0) / 4.0;
         let y = redondear_medio_hacia_cero((origen.1 + matriz.M32) * escala);
         let fase = x.fract().max(0.0);
-        let analysis = self.analizar_glifo(cara, tamano, id, escala, fase)?;
-        // SAFETY: análisis vivo, textura ClearType de 3 bytes por píxel.
-        let limites = unsafe { analysis.GetAlphaTextureBounds(DWRITE_TEXTURE_CLEARTYPE_3x1)? };
-        let ancho =
-            u32::try_from(limites.right - limites.left).map_err(|_| Error::TextoInvalido)?;
-        let alto = u32::try_from(limites.bottom - limites.top).map_err(|_| Error::TextoInvalido)?;
+        let glifo = self.cobertura(cara, tamano, id, escala, fase, color)?;
+        let [izquierda, arriba, derecha, abajo] = glifo.limites;
+        let ancho = u32::try_from(derecha - izquierda).map_err(|_| Error::TextoInvalido)?;
+        let alto = u32::try_from(abajo - arriba).map_err(|_| Error::TextoInvalido)?;
         if ancho == 0 || alto == 0 {
             return Ok(());
         }
-        let cantidad = usize::try_from(u64::from(ancho) * u64::from(alto))
-            .map_err(|_| Error::TextoInvalido)?;
-        let mut cobertura = vec![0; cantidad * 3];
-        // SAFETY: buffer dimensionado para los límites del análisis y sus tres canales.
-        unsafe {
-            analysis.CreateAlphaTexture(
-                DWRITE_TEXTURE_CLEARTYPE_3x1,
-                &raw const limites,
-                &mut cobertura,
-            )?;
-        }
-        let mut bytes = Vec::with_capacity(cantidad * 4);
-        for rgb in cobertura.chunks_exact(3) {
-            let gris = u16::from(rgb[0]) + u16::from(rgb[1]) + u16::from(rgb[2]);
-            let a = corregir(f32::from(gris / 3) / 255.0, color) * color.a;
-            bytes.extend([
-                byte(color.b * a),
-                byte(color.g * a),
-                byte(color.r * a),
-                byte(a),
-            ]);
-        }
         let rect = D2D_RECT_F {
-            left: (x.trunc() + coord(limites.left)) / escala - matriz.M31,
-            top: (y.trunc() + coord(limites.top)) / escala - matriz.M32,
-            right: (x.trunc() + coord(limites.right)) / escala - matriz.M31,
-            bottom: (y.trunc() + coord(limites.bottom)) / escala - matriz.M32,
+            left: (x.trunc() + coord(izquierda)) / escala - matriz.M31,
+            top: (y.trunc() + coord(arriba)) / escala - matriz.M32,
+            right: (x.trunc() + coord(derecha)) / escala - matriz.M31,
+            bottom: (y.trunc() + coord(abajo)) / escala - matriz.M32,
         };
         let props = D2D1_BITMAP_PROPERTIES1 {
             pixelFormat: D2D1_PIXEL_FORMAT {
@@ -281,7 +272,7 @@ impl Texto {
                     width: ancho,
                     height: alto,
                 },
-                Some(bytes.as_ptr().cast()),
+                Some(glifo.bytes.as_ptr().cast()),
                 ancho * 4,
                 &raw const props,
             )?;
@@ -295,6 +286,68 @@ impl Texto {
             );
         }
         Ok(())
+    }
+    fn cobertura(
+        &self,
+        cara: &IDWriteFontFace,
+        tamano: f32,
+        id: u16,
+        escala: f32,
+        fase: f32,
+        color: Color,
+    ) -> Resultado<std::rc::Rc<Cobertura>> {
+        let clave = (
+            cara.as_raw() as usize,
+            tamano.to_bits(),
+            id,
+            escala.to_bits(),
+            fase.to_bits(),
+            [color.r, color.g, color.b, color.a].map(f32::to_bits),
+        );
+        if let Some(glifo) = self.glifos.borrow().0.get(&clave) {
+            return Ok(glifo.clone());
+        }
+        let analysis = self.analizar_glifo(cara, tamano, id, escala, fase)?;
+        // SAFETY: análisis vivo, textura ClearType de 3 bytes por píxel.
+        let limites = unsafe { analysis.GetAlphaTextureBounds(DWRITE_TEXTURE_CLEARTYPE_3x1)? };
+        let ancho =
+            u32::try_from(limites.right - limites.left).map_err(|_| Error::TextoInvalido)?;
+        let alto = u32::try_from(limites.bottom - limites.top).map_err(|_| Error::TextoInvalido)?;
+        let cantidad = usize::try_from(u64::from(ancho) * u64::from(alto))
+            .map_err(|_| Error::TextoInvalido)?;
+        let mut cobertura = vec![0; cantidad * 3];
+        if cantidad > 0 {
+            // SAFETY: buffer dimensionado para los límites del análisis y sus tres canales.
+            unsafe {
+                analysis.CreateAlphaTexture(
+                    DWRITE_TEXTURE_CLEARTYPE_3x1,
+                    &raw const limites,
+                    &mut cobertura,
+                )?;
+            }
+        }
+        let mut bytes = Vec::with_capacity(cantidad * 4);
+        for rgb in cobertura.chunks_exact(3) {
+            let gris = u16::from(rgb[0]) + u16::from(rgb[1]) + u16::from(rgb[2]);
+            let a = corregir(f32::from(gris / 3) / 255.0, color) * color.a;
+            bytes.extend([
+                byte(color.b * a),
+                byte(color.g * a),
+                byte(color.r * a),
+                byte(a),
+            ]);
+        }
+        let glifo = std::rc::Rc::new(Cobertura {
+            _cara: cara.clone(),
+            limites: [limites.left, limites.top, limites.right, limites.bottom],
+            bytes,
+        });
+        let mut cache = self.glifos.borrow_mut();
+        if cache.0.len() >= super::texto::TOPE_CACHE {
+            cache.0.clear();
+        }
+        cache.0.insert(clave, glifo.clone());
+        Ok(glifo)
     }
     fn analizar_glifo(
         &self,

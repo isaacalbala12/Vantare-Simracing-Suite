@@ -132,3 +132,80 @@ fn miles_de_cambios_no_acumulan_capas_handles_ni_memoria() -> Resultado<()> {
     assert!(ultima.2 <= primera.2 + 4 * 1_048_576, "memoria privada");
     Ok(())
 }
+
+#[test]
+#[ignore = "medida: cargo test --release --lib coste_de_la_carrera -- --ignored --nocapture"]
+fn coste_de_la_carrera() -> Resultado<()> {
+    use crate::datos::demo::{self, Demo};
+    use std::time::{Duration, Instant};
+    // SAFETY: COM STA del hilo de la prueba.
+    unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()? };
+    let dxgi = crear_dxgi(true)?;
+    let texto = Texto::nuevo(Path::new(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../ui/assets/fonts"
+    )))?;
+    // SAFETY: dispositivo y contexto WARP del mismo hilo.
+    let d2d = unsafe { D2D1CreateDevice(&dxgi, None)? };
+    let ctx = unsafe { d2d.CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE)? };
+    let demo = Demo::nueva().expect("demo");
+    let ajustes = disposicion::ajustes(&Default::default());
+    let mut escena = Escena::nueva(recursos::receta().expect("receta").receta);
+    let mut memoria = Memoria::default();
+    let (mut maquetar, mut pintar_t) = (Duration::ZERO, Duration::ZERO);
+    let (mut fotos, mut fotogramas, mut pintados, mut textos) = (0, 0, 0, 0);
+    let pasos = (demo::DURACION_S / demo::PASO_S) as u32;
+    for paso in 0..pasos {
+        let t = f64::from(paso) * demo::PASO_S;
+        let modelo = memoria.pintar(&demo.foto(t), &ajustes, t);
+        let mut ahora = 100.0 + t;
+        let mut primero = true;
+        // La foto y los fotogramas de transición a 144 Hz hasta la foto siguiente.
+        while primero || (escena.requiere_refresco() && ahora < 100.0 + t + demo::PASO_S) {
+            let reloj = Instant::now();
+            let lote = if primero {
+                fotos += 1;
+                escena.actualizar(&modelo, Instante(ahora), &texto)
+            } else {
+                fotogramas += 1;
+                escena.avanzar(Instante(ahora))
+            }
+            .expect("escena");
+            maquetar += reloj.elapsed();
+            let reloj = Instant::now();
+            for op in &lote.operaciones {
+                if let Operacion::Pintar { dibujos, .. } = op {
+                    pintados += 1;
+                    textos += dibujos
+                        .iter()
+                        .filter(|d| matches!(d, crate::escena::capas::Dibujo::Texto { .. }))
+                        .count();
+                    // SAFETY: par BeginDraw/EndDraw; el destino es una lista de órdenes.
+                    unsafe {
+                        let lista = ctx.CreateCommandList()?;
+                        ctx.SetTarget(&lista);
+                        ctx.BeginDraw();
+                        let dibujo = pintar::dibujar(&ctx, &texto, dibujos, Instante(ahora));
+                        ctx.EndDraw(None, None)?;
+                        ctx.SetTarget(None);
+                        dibujo?;
+                    }
+                }
+            }
+            vaciar_cola(&d2d)?;
+            pintar_t += reloj.elapsed();
+            primero = false;
+            ahora += 1.0 / 144.0;
+        }
+    }
+    let total = (maquetar + pintar_t).as_secs_f64();
+    println!(
+        "fotos {fotos} fotogramas {fotogramas} pintados {pintados} textos {textos}\n\
+         escena {:.0} ms, pintar {:.0} ms: {:.1} % de un núcleo en {} s",
+        maquetar.as_secs_f64() * 1000.0,
+        pintar_t.as_secs_f64() * 1000.0,
+        total / demo::DURACION_S * 100.0,
+        demo::DURACION_S
+    );
+    Ok(())
+}

@@ -17,12 +17,24 @@ use windows::{
     core::{Interface, PCWSTR, w},
 };
 
+/// Entradas máximas de cada caché de texto; al llegar se vacía entera.
+pub(super) const TOPE_CACHE: usize = 4096;
+
+/// Texto, fuente (con sus medidas en bits), caja y alineación.
+type ClaveMaqueta = (String, String, u16, [u32; 5], [bool; 2], u8);
+
 /// Colección privada de todos los TTF del paquete, sin sustitución por fuentes del sistema.
 pub struct Texto {
     pub(super) factory: IDWriteFactory3,
     error_medicion: std::cell::RefCell<Option<Error>>,
     fuentes: IDWriteFontCollection1,
     pub(super) parametros: IDWriteRenderingParams,
+    /// La escena mide todos los textos en cada foto: sin esto, `DirectWrite`
+    /// recorre la familia y crea formato y maqueta cada vez.
+    maquetas: std::cell::RefCell<std::collections::HashMap<ClaveMaqueta, IDWriteTextLayout1>>,
+    pub(super) glifos: std::cell::RefCell<super::glifos::CacheGlifos>,
+    #[cfg(test)]
+    pub(super) creadas: std::cell::Cell<usize>,
 }
 
 fn fuente_ausente(fuente: &Fuente) -> Error {
@@ -80,6 +92,10 @@ impl Texto {
                 error_medicion: std::cell::RefCell::new(None),
                 fuentes,
                 parametros: factory.CreateRenderingParams()?,
+                maquetas: Default::default(),
+                glifos: Default::default(),
+                #[cfg(test)]
+                creadas: Default::default(),
             })
         }
     }
@@ -202,6 +218,36 @@ impl Texto {
         alto: f32,
         alineacion: Alineacion,
     ) -> Resultado<IDWriteTextLayout1> {
+        let clave = (
+            contenido.to_owned(),
+            fuente.familia.clone(),
+            fuente.peso,
+            [fuente.tamano, fuente.interletra, fuente.interlinea, ancho, alto].map(f32::to_bits),
+            [fuente.tabulares, fuente.mayusculas],
+            alineacion as u8,
+        );
+        if let Some(layout) = self.maquetas.borrow().get(&clave) {
+            return Ok(layout.clone());
+        }
+        let layout = self.maquetar(contenido, fuente, ancho, alto, alineacion)?;
+        #[cfg(test)]
+        self.creadas.set(self.creadas.get() + 1);
+        let mut maquetas = self.maquetas.borrow_mut();
+        if maquetas.len() >= TOPE_CACHE {
+            maquetas.clear();
+        }
+        maquetas.insert(clave, layout.clone());
+        Ok(layout)
+    }
+
+    fn maquetar(
+        &self,
+        contenido: &str,
+        fuente: &Fuente,
+        ancho: f32,
+        alto: f32,
+        alineacion: Alineacion,
+    ) -> Resultado<IDWriteTextLayout1> {
         let contenido = if fuente.mayusculas {
             contenido.to_uppercase()
         } else {
@@ -275,6 +321,24 @@ mod tests {
             tabulares: true,
             mayusculas: false,
         }
+    }
+    #[test]
+    fn medir_otra_vez_el_mismo_texto_no_crea_otra_maqueta() -> Resultado<()> {
+        let texto = Texto::nuevo(Path::new(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../ui/assets/fonts"
+        )))?;
+        let fuente = fuente("Inter", 400);
+        let primera = texto.medir_resultado("+1,3", &fuente)?;
+        for _ in 0..100 {
+            assert_eq!(texto.medir_resultado("+1,3", &fuente)?, primera);
+        }
+        assert_eq!(texto.creadas.get(), 1);
+        for n in 0..TOPE_CACHE + 10 {
+            texto.medir_resultado(&n.to_string(), &fuente)?;
+        }
+        assert!(texto.maquetas.borrow().len() <= TOPE_CACHE);
+        Ok(())
     }
     #[test]
     fn mide_las_tres_familias_del_paquete_y_rechaza_pesos_inexistentes() -> Resultado<()> {

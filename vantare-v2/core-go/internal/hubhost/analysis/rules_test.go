@@ -265,6 +265,12 @@ func TestPendingAndSession(t *testing.T) {
 	if first == second || compare(first) != "analysisNotFound" {
 		t.Fatal("la sesión anterior sigue viva")
 	}
+	// Pedir otra apertura suelta la anterior aunque la nueva falle.
+	recording(t, root, "series-1700000000001-1.duckdb", map[string]string{"ready": `["error","locked","x"]`})
+	if r := run(t, m, h, "analysis.open", `,"id":"`+ids(t, m, h)[0]+`"`); kind(r.err) != "analysisLocked" || compare(second) != "analysisNotFound" {
+		t.Fatal("quedó la sesión anterior", r.err)
+	}
+	second = run(t, m, h, "analysis.open", `,"id":"`+ids(t, m, h)[1]+`"`).payload.(openReply).Session
 	if err := m.Closing(h); err != nil || compare(second) != "analysisNotFound" {
 		t.Fatal("el cierre no suelta la sesión", err)
 	}
@@ -377,5 +383,68 @@ func TestRecordingFile(t *testing.T) {
 		if (m.recordingFile() == "a") != want {
 			t.Error(body[:40], !want)
 		}
+	}
+}
+
+// Límites que desde el módulo dan el mismo resultado que otro rechazo.
+func TestIsolatedLimits(t *testing.T) {
+	_, _, root := setup(t)
+	exe, _ := os.Executable()
+	deadline := time.Now().Add(helperTimeout)
+	open := func(change map[string]string) (*Reader, Summary) {
+		r, err := Open(t.Context(), exe, recording(t, root, recordingName1, change), deadline)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(r.Close)
+		s, err := r.Summaries(deadline)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r, s
+	}
+	r, _ := open(map[string]string{"lap-times": lapTimes(4097, page(0, 256))})
+	if _, err := r.LapTimes(1, 1, deadline); code(err) != Limit {
+		t.Error("4097 vueltas:", err)
+	}
+	var chunks []string
+	for i := range 17 {
+		chunks = append(chunks, chunkJSON(i+2, 1))
+	}
+	r, s := open(map[string]string{"ready": `["ready",18,true,18]`, "status": `["status",18,true,18]`,
+		"plot-page": `["plot-page","series-plot.v1",[` + strings.Join(chunks, ",") + `]]`})
+	if _, err := r.samples(s.Laps[1], deadline, func() *module.Error { return nil }); err == nil || err.Kind != "analysisUnreadable" {
+		t.Error("17 bloques:", err)
+	}
+	_, s = open(map[string]string{"ready": `["ready",2,false,2]`, "status": `["status",2,false,2]`})
+	if s.Complete() {
+		t.Error("sin final confirmado no está completa")
+	}
+	l := lap()
+	full, one := make([]*Sample, MaxSamples+1), []*Sample{sample(0, 0)}
+	for i := range full {
+		full[i] = one[0]
+	}
+	for _, pair := range [][2][]*Sample{{full, one}, {one, full}} {
+		if _, err := project(&l, &l, pair[0], pair[1]); err != errTooLarge {
+			t.Error("tope de fotos:", err)
+		}
+	}
+}
+
+// La caché de inspección se descarta cuando el archivo cambia.
+func TestInspectCacheStamp(t *testing.T) {
+	m, h, root := setup(t)
+	recording(t, root, recordingName1, nil)
+	id := ids(t, m, h)[0]
+	state := func() string {
+		return run(t, m, h, "analysis.inspect", `,"id":"`+id+`"`).payload.(inspectReply).State
+	}
+	if state() != "complete" {
+		t.Fatal("primera lectura")
+	}
+	recording(t, root, recordingName1, map[string]string{"ready": `["error","algo","x"]`})
+	if got := state(); got != "unreadable" {
+		t.Fatal(got)
 	}
 }

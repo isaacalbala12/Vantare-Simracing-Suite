@@ -127,11 +127,12 @@ type host struct {
 	module.Host
 	status  module.CoreStatus
 	replies []reply
+	skew    time.Duration // adelanta el reloj del anfitrión
 }
 
 func (h *host) Status() module.CoreStatus { return h.status }
 func (h *host) Closing() bool             { return false }
-func (h *host) Now() time.Time            { return time.Now() }
+func (h *host) Now() time.Time            { return time.Now().Add(h.skew) }
 func (h *host) Reply(id uint32, _ string, payload any, err error) error {
 	h.replies = append(h.replies, reply{id, payload, err})
 	return nil
@@ -285,7 +286,7 @@ func TestLossesAndHelperFailures(t *testing.T) {
 func TestPages(t *testing.T) {
 	_, _, root := setup(t)
 	exe, _ := os.Executable()
-	open := func(change map[string]string) (*Reader, *Cursor) {
+	read := func(change map[string]string) (*Reader, []*Sample, *module.Error) {
 		path := recording(t, root, "series-1700000000000-1.duckdb", change)
 		r, err := Open(t.Context(), exe, path, time.Now().Add(helperTimeout))
 		if err != nil {
@@ -296,26 +297,18 @@ func TestPages(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		c, err := r.Cursor(s.Laps[1])
-		if err != nil {
-			t.Fatal(err)
-		}
-		return r, c
+		samples, failed := r.samples(s.Laps[1], time.Now().Add(helperTimeout), func() *module.Error { return nil })
+		return r, samples, failed
 	}
 	jump := strings.Replace(chunkJSON(2, 1), `"offset":0`, `"offset":4`, 1)
-	r, c := open(map[string]string{"plot-page": `["plot-page","series-plot.v1",[` + jump + `]]`})
-	page, err := r.Page(c, 16, time.Now().Add(helperTimeout))
-	if err != nil || len(page.Samples) != 3 || page.Samples[0] != nil || !c.Done {
-		t.Fatal(page, err)
-	}
-	if _, err := r.Page(c, 17, time.Now().Add(helperTimeout)); code(err) != Limit || !r.closed {
-		t.Fatal(err)
+	if _, samples, err := read(map[string]string{"plot-page": `["plot-page","series-plot.v1",[` + jump + `]]`}); err != nil || len(samples) != 3 || samples[0] != nil {
+		t.Fatal(samples, err)
 	}
 	for name, chunks := range map[string]string{
 		"repetido": chunkJSON(1, 1), "fuera del watermark": chunkJSON(3, 1), "otra vuelta": chunkJSON(2, 0), "vacía": "",
+		"17 bloques": strings.Repeat(chunkJSON(2, 1)+",", 16) + chunkJSON(2, 1),
 	} {
-		r, c := open(map[string]string{"plot-page": `["plot-page","series-plot.v1",[` + chunks + `]]`})
-		if _, err := r.Page(c, 16, time.Now().Add(helperTimeout)); err == nil || !r.closed {
+		if r, _, err := read(map[string]string{"plot-page": `["plot-page","series-plot.v1",[` + chunks + `]]`}); err == nil || !r.closed {
 			t.Error(name)
 		}
 	}
@@ -356,6 +349,10 @@ func TestRightsCancelAndBusy(t *testing.T) {
 	if _, err := call(t, m, h, 5, "analysis.catalog", ""); err != module.ErrBusy {
 		t.Fatal(err)
 	}
+	// Un token mal formado se rechaza antes de mirar si hay trabajo en curso.
+	if _, err := call(t, m, h, 5, "analysis.open", `,"id":"x"`); kind(err) != "analysisNotFound" {
+		t.Fatal(err)
+	}
 	p, err := call(t, m, h, 6, "analysis.cancel", "")
 	if err != nil || !p.(cancelReply).Cancelled || len(h.replies) != 1 || h.replies[0].id != 4 || kind(h.replies[0].err) != "analysisCancelled" {
 		t.Fatalf("%v %v %+v", p, err, h.replies)
@@ -370,10 +367,11 @@ func TestRightsCancelAndBusy(t *testing.T) {
 	}
 	// Plazo absoluto, pérdida del derecho y cierre contestan una sola vez.
 	open()
-	m.pending.deadline = time.Now()
+	h.skew = jobTimeout
 	if r := wait(t, m, h); kind(r.err) != "analysisTimeout" {
 		t.Fatal(r.err)
 	}
+	h.skew = 0
 	for m.pending != nil {
 		m.Tick(h)
 		time.Sleep(5 * time.Millisecond)

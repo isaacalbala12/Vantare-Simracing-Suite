@@ -11,12 +11,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
 	"syscall"
 	"time"
 
+	"vantare/core/internal/hubhost/module"
 	"vantare/core/internal/hubhost/strict"
 )
 
@@ -27,6 +27,7 @@ const (
 	analysisVersion = "series-summary.v1" // ipc::series::ANALYSIS_VERSION
 	maxChunkSamples = 64                  // ipc::series::MAX_CHUNK_SAMPLES
 	pageSize        = 256
+	pageChunks      = 16
 	maxLaps         = 4096
 )
 
@@ -508,99 +509,75 @@ func (r *Reader) LapTimes(epoch, session uint64, deadline time.Time) (laps []Lap
 	return laps, err
 }
 
-// Cursor lo guarda el anfitrión; nunca se reconstruye desde la interfaz.
-type Cursor struct {
-	reader *Reader
-	lap    Lap
-	after  uint64
-	offset uint64
-	Done   bool
-}
-
-// Page son las fotos de unos bloques; nil rompe la continuidad.
-type Page struct {
-	Chunks  int
-	Samples []*Sample
-}
-
-func (r *Reader) knows(lap Lap) bool {
-	return slices.ContainsFunc(r.summary.Laps, func(other Lap) bool { return reflect.DeepEqual(other, lap) })
-}
-
-// Cursor empieza a leer una vuelta de esta apertura.
-func (r *Reader) Cursor(lap Lap) (*Cursor, error) {
+// samples lee las fotos de una vuelta de esta apertura, página a página; nil
+// rompe la continuidad. alive corta entre páginas y deadline acota el total.
+func (r *Reader) samples(lap Lap, deadline time.Time, alive func() *module.Error) ([]*Sample, *module.Error) {
 	if lap.FirstChunk == 0 {
-		return nil, invalid("Primer chunk inválido: índice cero")
+		return nil, failure(Unreadable)
 	}
-	if !r.knows(lap) {
-		return nil, fail(Changed, "Resumen de otra apertura")
-	}
-	return &Cursor{reader: r, lap: lap, after: lap.FirstChunk - 1}, nil
-}
-
-// Page lee hasta limit bloques.
-func (r *Reader) Page(cursor *Cursor, limit int, deadline time.Time) (page Page, err error) {
-	switch {
-	case limit < 1 || limit > 16:
-		err = fail(Limit, "Página: 1..16 chunks")
-	case cursor.reader != r || !r.knows(cursor.lap):
-		err = fail(Changed, "Identidad cambiada")
-	}
-	if err != nil {
-		r.Close()
-		return page, err
-	}
-	err = r.stable(deadline, func() error {
-		if cursor.Done {
-			return nil
+	var out []*Sample
+	after, offset := lap.FirstChunk-1, uint64(0)
+	for done := false; !done; {
+		if err := alive(); err != nil {
+			return nil, err
 		}
-		return r.readPage(cursor, limit, deadline, &page)
-	})
-	return page, err
+		limit := time.Now().Add(helperTimeout)
+		if deadline.Before(limit) {
+			limit = deadline
+		}
+		err := r.stable(limit, func() (err error) {
+			done, err = r.page(&lap, &after, &offset, &out, limit)
+			return err
+		})
+		if err != nil {
+			return nil, hostError(err)
+		}
+		if len(out) > MaxSamples {
+			return nil, errTooLarge
+		}
+	}
+	return out, alive()
 }
 
-func (r *Reader) readPage(cursor *Cursor, limit int, deadline time.Time, page *Page) error {
-	fields, err := r.request(deadline, "plot-page", cursor.after, limit)
+// page añade un bloque de hasta pageChunks a out; done dice que la vuelta acabó.
+func (r *Reader) page(lap *Lap, after, offset *uint64, out *[]*Sample, deadline time.Time) (done bool, err error) {
+	fields, err := r.request(deadline, "plot-page", *after, pageChunks)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if text(fields, 0) != "plot-page" || text(fields, 1) != "series-plot.v1" {
-		return fail(Incompatible, "Versión de muestras")
+		return false, fail(Incompatible, "Versión de muestras")
 	}
 	var chunks []chunk
-	if !scan(fields, 2, &chunks) || len(chunks) > limit || len(chunks) == 0 && cursor.after < r.summary.Watermark {
-		return invalid("Página inválida, truncada o fuera de límites")
+	if !scan(fields, 2, &chunks) || len(chunks) > pageChunks || len(chunks) == 0 && *after < r.summary.Watermark {
+		return false, invalid("Página inválida, truncada o fuera de límites")
 	}
-	lap := &cursor.lap
 	for i := range chunks {
 		c := &chunks[i]
-		if c.Index <= cursor.after || c.Index > r.summary.Watermark || len(c.Samples) > maxChunkSamples {
-			return invalid("Orden/límite de chunks")
+		if c.Index <= *after || c.Index > r.summary.Watermark || len(c.Samples) > maxChunkSamples {
+			return false, invalid("Orden/límite de chunks")
 		}
 		if lap.NextChunk != nil && c.Index >= *lap.NextChunk {
-			cursor.Done = true
-			break
+			return true, nil
 		}
 		if c.Epoch != lap.Epoch || c.Session != lap.Session || c.Car != lap.Car || c.Lap != lap.Lap {
-			return fail(Changed, "Identidad cambiada")
+			return false, fail(Changed, "Identidad cambiada")
 		}
-		if c.Gap || c.Index != cursor.after+1 || c.Offset != cursor.offset {
-			page.Samples = append(page.Samples, nil)
+		if c.Gap || c.Index != *after+1 || c.Offset != *offset {
+			*out = append(*out, nil)
 		}
 		if c.Offset > math.MaxUint64-uint64(len(c.Samples)) {
-			return invalid("Offset inválido")
+			return false, invalid("Offset inválido")
 		}
-		cursor.after, cursor.offset = c.Index, c.Offset+uint64(len(c.Samples))
-		page.Chunks++
+		*after, *offset = c.Index, c.Offset+uint64(len(c.Samples))
 		for j := range c.Samples {
-			page.Samples = append(page.Samples, &c.Samples[j])
+			*out = append(*out, &c.Samples[j])
 			if c.Gap {
-				page.Samples = append(page.Samples, nil)
+				*out = append(*out, nil)
 			}
 		}
 	}
-	cursor.Done = cursor.Done || cursor.after >= r.summary.Watermark
-	return nil
+	return *after >= r.summary.Watermark, nil
 }
 
 // Close mata y recoge el proceso.

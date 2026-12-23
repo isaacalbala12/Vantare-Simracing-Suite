@@ -478,32 +478,6 @@ func (w *worker) open(j *job) (any, *module.Error) {
 	return reply, nil
 }
 
-func samplesOf(reader *Reader, lap Lap, j *job) ([]*Sample, *module.Error) {
-	cursor, err := reader.Cursor(lap)
-	if err != nil {
-		return nil, hostError(err)
-	}
-	var out []*Sample
-	for !cursor.Done {
-		if err := j.check(); err != nil {
-			return nil, err
-		}
-		deadline := time.Now().Add(helperTimeout)
-		if j.deadline.Before(deadline) {
-			deadline = j.deadline
-		}
-		page, err := reader.Page(cursor, 16, deadline)
-		if err != nil {
-			return nil, hostError(err)
-		}
-		if len(out)+len(page.Samples) > MaxSamples {
-			return nil, errTooLarge
-		}
-		out = append(out, page.Samples...)
-	}
-	return out, j.check()
-}
-
 func (w *worker) compare(j *job) (any, *module.Error) {
 	reader := w.reader
 	if reader == nil {
@@ -519,10 +493,10 @@ func (w *worker) compare(j *job) (any, *module.Error) {
 	}
 	session := reader.cancel
 	reader.cancel = j.cancel
-	sa, failed := samplesOf(reader, a, j)
+	sa, failed := reader.samples(a, j.deadline, j.check)
 	sb := sa
 	if failed == nil && j.a != j.b {
-		sb, failed = samplesOf(reader, b, j)
+		sb, failed = reader.samples(b, j.deadline, j.check)
 	}
 	var out *Compare
 	if failed == nil {

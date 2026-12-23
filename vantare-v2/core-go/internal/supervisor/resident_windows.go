@@ -28,6 +28,8 @@ const (
 	requestLimit     = 4096
 	residentTick     = 50 * time.Millisecond
 	authorityTimeout = 750 * time.Millisecond
+	// noticeFor covers a long stint: the Hub is usually closed when a trigger fails.
+	noticeFor = 2 * time.Hour
 )
 
 // residentWorker is the handle the session keeps: the resident itself lives on
@@ -107,6 +109,17 @@ type resident struct {
 	record     *runRecord
 	chain      *launcher.Chain
 
+	chainProfile string // perfil de la cadena en marcha
+	lmu          launcher.LmuTrigger
+	lmuOpen      func(launcher.Document) (bool, error)
+	lmuEvery     time.Duration
+
+	// notice is the last failed trigger. status.Error belongs to the document and
+	// the orders, and every reload clears it.
+	notice      string
+	noticeUntil time.Time
+	noticeFor   time.Duration
+
 	observe func() (*ipc.AccountObservation, error)
 	start   func(launcher.Document, launcher.Profile, []int) (*launcher.Chain, error)
 	persist func(path string, next, observed []byte) error
@@ -118,6 +131,8 @@ func newResident(path string, startup bool, worker *residentWorker) *resident {
 	r := &resident{worker: worker, path: path, startup: startup, document: launcher.DefaultDocument(),
 		serial: uint64(time.Now().UnixMilli()), now: ipc.WallMS}
 	r.status.Profiles = []ipc.Registration{}
+	r.lmuOpen, r.lmuEvery = launcher.LMUOpen, lmuEvery
+	r.noticeFor = noticeFor
 	if id, err := services.RandomID(); err == nil {
 		r.status.Extension = newExecutionStatus(ipc.ResidentInstance(id))
 	}
@@ -173,6 +188,7 @@ func (r *resident) run(ctx context.Context, profile *string) {
 	}
 	ticker := time.NewTicker(residentTick)
 	defer ticker.Stop()
+	var nextLMU time.Time
 	for ticks := 0; ctx.Err() == nil; ticks = (ticks + 1) % 10 {
 		if ticks == 0 {
 			r.reload()
@@ -184,6 +200,10 @@ func (r *resident) run(ctx context.Context, profile *string) {
 		})
 		r.request()
 		r.progress()
+		if now := time.Now(); !now.Before(nextLMU) {
+			nextLMU = now.Add(r.lmuEvery)
+			r.watchLMU()
+		}
 		if ticks == 0 {
 			r.publish()
 		}
@@ -224,6 +244,10 @@ func (r *resident) reload() {
 			r.setError(err.Error())
 			return
 		}
+	}
+	// An edit means the user has been to the Launcher.
+	if r.data != nil && !bytes.Equal(r.data, data) {
+		r.notice = ""
 	}
 	r.data, r.document = data, document
 	r.reconcile()
@@ -292,6 +316,13 @@ func registerStartup(path string, profile *string) error {
 
 func (r *resident) setError(message string) { r.status.Error = &message }
 
+// fail reports a launch that did not happen. Unlike setError it stays published
+// until a chain starts, the document changes or noticeFor passes.
+func (r *resident) fail(message string) {
+	r.setError(message)
+	r.notice, r.noticeUntil = message, time.Now().Add(r.noticeFor)
+}
+
 // currentScope is what a run is tied to; nil without a loaded document or account.
 func (r *resident) currentScope() *activeScope {
 	if r.data == nil {
@@ -307,18 +338,18 @@ func (r *resident) currentScope() *activeScope {
 // launch is the unchecked order: hotkeys, Windows startup and the old mailbox.
 func (r *resident) launch(id string) {
 	if r.chain != nil {
-		r.setError("ya hay una cadena residente activa")
+		r.fail("ya hay una cadena residente activa")
 		return
 	}
 	index := slices.IndexFunc(r.document.Profiles, func(p launcher.Profile) bool { return p.ID == id })
 	if index < 0 {
-		r.setError("perfil inexistente")
+		r.fail("perfil inexistente")
 		return
 	}
 	scope := r.currentScope()
 	chain, err := r.start(r.document, r.document.Profiles[index], nil)
 	if err != nil {
-		r.setError(err.Error())
+		r.fail(err.Error())
 	} else {
 		var run ipc.RunID
 		if extension := r.status.Extension; extension != nil {
@@ -332,11 +363,11 @@ func (r *resident) launch(id string) {
 // adopt takes ownership of a started chain. A zero run means the execution ring
 // is exhausted or absent: the chain still runs, without observation.
 func (r *resident) adopt(chain *launcher.Chain, run ipc.RunID, scope *activeScope, profile string, mode ipc.RunMode, original []int) {
-	r.status.Error = nil
+	r.status.Error, r.notice = nil, ""
 	if run == 0 {
 		r.status.Extension = nil
 	}
-	r.active, r.scope, r.chain = run, scope, chain
+	r.active, r.scope, r.chain, r.chainProfile = run, scope, chain, profile
 	r.beginResults(profile, mode, original)
 }
 
@@ -462,7 +493,7 @@ drain:
 func (r *resident) finish() {
 	chain := r.chain
 	if err := chain.Shutdown(); err != nil {
-		r.setError(err.Error())
+		r.fail(err.Error())
 	}
 	run := r.active
 	r.scope, r.active = nil, 0
@@ -477,6 +508,10 @@ func (r *resident) finish() {
 			recordEvent(extension, ipc.EventKind{Kind: ipc.EventKindFinished, Run: run, FinishedOutcome: outcome}) == 0 {
 			r.status.Extension = nil
 		}
+	}
+	// El LMU que abrió esta cadena se da por visto antes de soltarla.
+	if chosen := r.document.LmuTriggerProfile; chosen != nil && *chosen == r.chainProfile {
+		r.watchLMU()
 	}
 	r.chain = nil
 }
@@ -502,7 +537,11 @@ func (r *resident) publish() {
 
 func (r *resident) writeStatus() {
 	r.status.Version = residentVersion
-	raw, err := ipc.LauncherStatusBytes(&r.status)
+	status := r.status
+	if status.Error == nil && r.notice != "" && time.Now().Before(r.noticeUntil) {
+		status.Error, status.Notice = &r.notice, true
+	}
+	raw, err := ipc.LauncherStatusBytes(&status)
 	if err != nil {
 		logf("estado Launcher residente: %v", err)
 		return

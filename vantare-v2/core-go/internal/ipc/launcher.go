@@ -65,6 +65,8 @@ type LauncherStatus struct {
 	Running        bool              `json:"running" required:"true"`
 	Decision       *Decision         `json:"decision"`
 	Extension      *ExecutionStatus  `json:"extension,omitzero" tolerant:"strict"`
+	// Notice: error es un lanzamiento que no salió; el resto del estado es fiable.
+	Notice bool `json:"notice,omitzero"`
 }
 
 func (v *LauncherStatus) UnmarshalJSON(data []byte) error { return decodeObject(data, v, false) }

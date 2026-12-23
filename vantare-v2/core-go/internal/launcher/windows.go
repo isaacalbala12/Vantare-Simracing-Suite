@@ -77,6 +77,31 @@ func FirstRunning(path string) (uint32, error) {
 	return pids[0], nil
 }
 
+// LMUOpen dice si LMU está abierto mirando solo el nombre de la imagen: un
+// vistazo a la lista de procesos, sin abrir ninguno ni buscar la instalación.
+// Con una ruta puesta a mano manda el nombre de ese ejecutable.
+func LMUOpen(document Document) (bool, error) {
+	name := "Le Mans Ultimate.exe"
+	if app := document.app("lmu"); app != nil && app.Executable != nil {
+		name = filepath.Base(*app.Executable)
+	}
+	snapshot, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
+	if err != nil {
+		return false, fmt.Errorf("enumerar procesos: %w", err)
+	}
+	defer windows.CloseHandle(snapshot)
+	entry := windows.ProcessEntry32{Size: uint32(unsafe.Sizeof(windows.ProcessEntry32{}))}
+	for err = windows.Process32First(snapshot, &entry); err == nil; err = windows.Process32Next(snapshot, &entry) {
+		if strings.EqualFold(windows.UTF16ToString(entry.ExeFile[:]), name) {
+			return true, nil
+		}
+	}
+	if !errors.Is(err, windows.ERROR_NO_MORE_FILES) {
+		return false, fmt.Errorf("enumerar procesos: %w", err)
+	}
+	return false, nil
+}
+
 func openKey(root registry.Key, path string, view uint32) (registry.Key, bool, error) {
 	key, err := registry.OpenKey(root, path, registry.READ|view)
 	if errors.Is(err, fs.ErrNotExist) {

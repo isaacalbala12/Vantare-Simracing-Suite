@@ -524,3 +524,26 @@ func TestRepositoryImport(t *testing.T) {
 		t.Error("ausente", err)
 	}
 }
+
+func TestRepeatedInputFieldIsRejected(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join(testdata, "fuji-1450-input.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var input Input
+	if err := input.UnmarshalJSON(data); err != nil {
+		t.Fatal(err)
+	}
+	text := string(data)
+	for _, field := range []string{`"raceLaps"`, `"value"`} {
+		twice := strings.Replace(text, field, field+`:1,`+field, 1)
+		if err := input.UnmarshalJSON([]byte(twice)); err == nil || !strings.Contains(err.Error(), "duplicate field") {
+			t.Fatal(field, err)
+		}
+	}
+	// Lo que recoge flatten y el JSON libre admiten repetidos, como en serde.
+	free := strings.Replace(text, `"raceLaps"`, `"observed":1,"observed":2,"raceLaps"`, 1)
+	if err := input.UnmarshalJSON([]byte(free)); err != nil {
+		t.Fatal(err)
+	}
+}

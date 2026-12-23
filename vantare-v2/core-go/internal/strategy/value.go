@@ -269,7 +269,65 @@ func unmarshalStrict(data []byte, out any) error {
 	if err != nil {
 		return err
 	}
+	if err := repeatedField(data, reflect.TypeOf(out)); err != nil {
+		return err
+	}
 	return decodeStrict(v, out)
+}
+
+// repeatedField rechaza, como serde, un campo de estructura escrito dos veces.
+// En el JSON libre y en lo que recoge `flatten` gana el último. data ya es
+// válido.
+func repeatedField(data []byte, t reflect.Type) error {
+	switch t.Kind() {
+	case reflect.Pointer:
+		return repeatedField(data, t.Elem())
+	case reflect.Slice:
+		var items []json.RawMessage
+		if json.Unmarshal(data, &items) != nil {
+			return nil // decodeStrict dirá que no es una lista
+		}
+		for _, item := range items {
+			if err := repeatedField(item, t.Elem()); err != nil {
+				return err
+			}
+		}
+	case reflect.Struct:
+		d := json.NewDecoder(bytes.NewReader(data))
+		if open, err := d.Token(); err != nil || open != json.Delim('{') {
+			return err
+		}
+		fields := map[string]reflect.Type{}
+		for i := range t.NumField() {
+			name, _, _ := strings.Cut(t.Field(i).Tag.Get("json"), ",")
+			fields[name] = t.Field(i).Type
+		}
+		delete(fields, "-")
+		seen := map[string]bool{}
+		for d.More() {
+			key, err := d.Token()
+			if err != nil {
+				return err
+			}
+			var raw json.RawMessage
+			if err := d.Decode(&raw); err != nil {
+				return err
+			}
+			name, _ := key.(string)
+			field, known := fields[name]
+			if !known {
+				continue
+			}
+			if seen[name] {
+				return fmt.Errorf("duplicate field `%s`", name)
+			}
+			seen[name] = true
+			if err := repeatedField(raw, field); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func invalidType(v any, want reflect.Type) error {

@@ -33,8 +33,8 @@ type Server struct {
 	Base *url.URL
 	// Client, si no está vacío, rota el Authorization de la FAPI nativa.
 	Client string
-	// Date fija la cabecera Date.
-	Date string
+	// Date y RetryAfter fijan esas cabeceras.
+	Date, RetryAfter string
 
 	mu       sync.Mutex
 	replies  []Reply
@@ -92,6 +92,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	w.Header()["Date"] = nil
 	if s.Date != "" {
 		w.Header().Set("Date", s.Date)
+	}
+	if s.RetryAfter != "" {
+		w.Header().Set("Retry-After", s.RetryAfter)
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(reply[0].(int))

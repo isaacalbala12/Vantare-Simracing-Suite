@@ -179,6 +179,19 @@ impl Escena {
             ordenes: BTreeMap::new(),
         }
     }
+    /// Quita todo lo vivo: para cambiar de receta sin cambiar de ventana.
+    pub fn quitar_todo(&self) -> Lote {
+        let salientes = self.fantasmas.iter().flat_map(|f| &f.vivas);
+        Lote {
+            operaciones: self
+                .vivas
+                .values()
+                .chain(salientes)
+                .filter(|v| v.padre.is_none())
+                .map(|v| Operacion::Quitar { id: v.id })
+                .collect(),
+        }
+    }
     pub fn actualizar(
         &mut self,
         modelo: &Value,

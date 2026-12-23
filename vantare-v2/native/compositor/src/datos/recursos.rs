@@ -7,7 +7,7 @@ use crate::receta::{self, Carga};
 use vantare_domain::format::Preferences;
 use vantare_domain::widget_settings::relative::Settings;
 
-const FUENTES: [(&str, &[u8]); 9] = [
+pub(crate) const FUENTES: [(&str, &[u8]); 9] = [
     (
         "Inter-400.ttf",
         include_bytes!("../../../ui/assets/fonts/Inter-400.ttf"),

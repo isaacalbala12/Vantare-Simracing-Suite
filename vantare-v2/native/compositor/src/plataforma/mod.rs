@@ -23,10 +23,15 @@ mod ventana;
 use crate::escena::capas::{CapaId, Curva, Dibujo, Instante, Lote, Operacion, Propiedad, Rect};
 use std::{
     collections::{BTreeMap, HashMap},
-    path::Path,
     time::Instant,
 };
-pub use texto::Texto;
+pub use texto::{Fuentes, Texto};
+
+/// Si un lote que parte de cero sería aceptado. Para las pruebas sin ventana.
+#[cfg(test)]
+pub(crate) fn validar_suelto(texto: &Texto, lote: &Lote) -> Resultado<()> {
+    validar::lote(texto, BTreeMap::new(), lote)
+}
 use windows::{
     Win32::{
         Foundation::{HMODULE, HWND, POINT, RECT},
@@ -306,14 +311,14 @@ fn reposo_no_envia_ningun_commit() -> Resultado<()> {
 }
 
 impl Plataforma {
-    pub fn nueva(modo: Modo, region: RECT, fuentes: &Path) -> Resultado<Self> {
+    pub fn nueva<'a>(modo: Modo, region: RECT, fuentes: impl Into<Fuentes<'a>>) -> Resultado<Self> {
         Self::nueva_con(modo, region, fuentes, Opciones::default())
     }
 
-    pub fn nueva_con(
+    pub fn nueva_con<'a>(
         modo: Modo,
         region: RECT,
-        fuentes: &Path,
+        fuentes: impl Into<Fuentes<'a>>,
         opciones: Opciones,
     ) -> Resultado<Self> {
         if std::env::var_os("VANTARE_SIN_GRAFICOS").is_some() {
@@ -766,20 +771,19 @@ impl Plataforma {
         let actual = c.superficie.as_ref().map(|(_, t)| *t);
         let nueva = actual.is_none_or(|t| t.0 < tamano.0 || t.1 < tamano.1);
         let tamano = actual.map_or(tamano, |t| (tamano.0.max(t.0), tamano.1.max(t.1)));
-        let superficie =
-            if let Some((superficie, _)) = c.superficie.as_ref().filter(|_| !nueva) {
-                superficie.clone()
-            } else {
-                // SAFETY: dimensiones validadas y dispositivo COM vivo.
-                unsafe {
-                    self.dispositivo.CreateSurface(
-                        tamano.0,
-                        tamano.1,
-                        DXGI_FORMAT_B8G8R8A8_UNORM,
-                        DXGI_ALPHA_MODE_PREMULTIPLIED,
-                    )?
-                }
-            };
+        let superficie = if let Some((superficie, _)) = c.superficie.as_ref().filter(|_| !nueva) {
+            superficie.clone()
+        } else {
+            // SAFETY: dimensiones validadas y dispositivo COM vivo.
+            unsafe {
+                self.dispositivo.CreateSurface(
+                    tamano.0,
+                    tamano.1,
+                    DXGI_FORMAT_B8G8R8A8_UNORM,
+                    DXGI_ALPHA_MODE_PREMULTIPLIED,
+                )?
+            }
+        };
         let mut offset = POINT::default();
         // SAFETY: superficie viva, parámetro offset válido; EndDraw se ejecuta debajo.
         let ctx: ID2D1DeviceContext = unsafe { superficie.BeginDraw(None, &raw mut offset)? };

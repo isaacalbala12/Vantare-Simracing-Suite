@@ -14,7 +14,8 @@ use windows::{
         DWRITE_LINE_SPACING_METHOD_UNIFORM, DWRITE_TEXT_ALIGNMENT_CENTER,
         DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_TEXT_METRICS,
         DWRITE_TEXT_RANGE, DWRITE_WORD_WRAPPING_NO_WRAP, DWriteCreateFactory, IDWriteFactory3,
-        IDWriteFactory5, IDWriteFontCollection1, IDWriteRenderingParams, IDWriteTextFormat,
+        IDWriteFactory5, IDWriteFontCollection1, IDWriteFontSetBuilder1,
+        IDWriteInMemoryFontFileLoader, IDWriteRenderingParams, IDWriteTextFormat,
         IDWriteTextLayout1,
     },
     core::{Interface, PCWSTR, w},
@@ -22,6 +23,7 @@ use windows::{
 
 /// Una maqueta ocupa unos 13 KB (512 ≈ 7 MB); en pantalla hay un centenar.
 const TOPE_MAQUETAS: usize = 256;
+const TOPE_GLIFOS: usize = 4096;
 
 /// Caché con tope: al llenarse expulsa la cuarta parte que hace más que no se usa.
 pub(super) struct Cache<K, V> {
@@ -60,6 +62,84 @@ impl<K: std::hash::Hash + Eq, V: Clone> Cache<K, V> {
 /// Texto, fuente (con sus medidas en bits), caja y alineación.
 type ClaveMaqueta = (String, String, u16, [u32; 5], [bool; 2], u8);
 
+/// De dónde salen los TTF.
+#[derive(Clone, Copy, Debug)]
+pub enum Fuentes<'a> {
+    /// Los que van dentro del ejecutable, desde memoria: nada en disco.
+    Paquete,
+    /// Los `.ttf` de una carpeta (ejemplos y pruebas).
+    Carpeta(&'a Path),
+}
+
+impl<'a> From<&'a Path> for Fuentes<'a> {
+    fn from(carpeta: &'a Path) -> Self {
+        Self::Carpeta(carpeta)
+    }
+}
+
+impl<'a> From<&'a std::path::PathBuf> for Fuentes<'a> {
+    fn from(carpeta: &'a std::path::PathBuf) -> Self {
+        Self::Carpeta(carpeta)
+    }
+}
+
+/// Cargador de fuentes en memoria, registrado mientras viva el texto.
+struct Cargador(IDWriteFactory5, IDWriteInMemoryFontFileLoader);
+
+impl Drop for Cargador {
+    fn drop(&mut self) {
+        // SAFETY: registrado en esta misma factoría.
+        if let Err(e) = unsafe { self.0.UnregisterFontFileLoader(&self.1) } {
+            eprintln!("Soltar el cargador de fuentes: {e}");
+        }
+    }
+}
+
+fn de_carpeta(
+    factory: &IDWriteFactory5,
+    builder: &IDWriteFontSetBuilder1,
+    carpeta: &Path,
+) -> Resultado<usize> {
+    let mut cantidad = 0;
+    for entrada in std::fs::read_dir(carpeta)? {
+        let ruta = entrada?.path();
+        if ruta
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("ttf"))
+        {
+            let ruta = ancho(ruta.as_os_str());
+            // SAFETY: ruta terminada en nulo, viva durante la llamada.
+            unsafe {
+                builder
+                    .AddFontFile(&factory.CreateFontFileReference(PCWSTR(ruta.as_ptr()), None)?)?;
+            }
+            cantidad += 1;
+        }
+    }
+    Ok(cantidad)
+}
+
+fn de_memoria(factory: &IDWriteFactory5, builder: &IDWriteFontSetBuilder1) -> Resultado<Cargador> {
+    // SAFETY: cargador registrado antes de usarlo; sin dueño, DirectWrite copia los bytes.
+    unsafe {
+        let cargador = factory.CreateInMemoryFontFileLoader()?;
+        factory.RegisterFontFileLoader(&cargador)?;
+        let cargador = Cargador(factory.clone(), cargador);
+        for (_, bytes) in crate::datos::recursos::FUENTES {
+            let largo = u32::try_from(bytes.len())
+                .map_err(|_| Error::Entrada("Fuente demasiado grande"))?;
+            let fichero = cargador.1.CreateInMemoryFontFileReference(
+                factory,
+                bytes.as_ptr().cast(),
+                largo,
+                None,
+            )?;
+            builder.AddFontFile(&fichero)?;
+        }
+        Ok(cargador)
+    }
+}
+
 /// Colección privada de todos los TTF del paquete, sin sustitución por fuentes del sistema.
 pub struct Texto {
     pub(super) factory: IDWriteFactory3,
@@ -72,6 +152,11 @@ pub struct Texto {
     pub(super) glifos: std::cell::RefCell<super::glifos::CacheGlifos>,
     #[cfg(test)]
     pub(super) creadas: std::cell::Cell<usize>,
+    /// Mapas de bits de glifo creados en la gráfica.
+    #[cfg(test)]
+    pub(super) mapas: std::cell::Cell<usize>,
+    /// El último campo: se suelta después de todo lo que usa sus fuentes.
+    _cargador: Option<Cargador>,
 }
 
 fn fuente_ausente(fuente: &Fuente) -> Error {
@@ -98,29 +183,21 @@ fn linea_base(fuente: &Fuente) -> (f32, f32) {
 }
 
 impl Texto {
-    pub fn nuevo(carpeta: &Path) -> Resultado<Self> {
+    pub fn nuevo<'a>(origen: impl Into<Fuentes<'a>>) -> Resultado<Self> {
         unsafe {
             let factory: IDWriteFactory5 = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
             let builder = factory.CreateFontSetBuilder()?;
-            let mut cantidad = 0;
-            for entrada in std::fs::read_dir(carpeta)? {
-                let ruta = entrada?.path();
-                if ruta
-                    .extension()
-                    .is_some_and(|e| e.eq_ignore_ascii_case("ttf"))
-                {
-                    let ruta = ancho(ruta.as_os_str());
-                    builder.AddFontFile(
-                        &factory.CreateFontFileReference(PCWSTR(ruta.as_ptr()), None)?,
-                    )?;
-                    cantidad += 1;
+            let cargador = match origen.into() {
+                Fuentes::Paquete => Some(de_memoria(&factory, &builder)?),
+                Fuentes::Carpeta(carpeta) => {
+                    if de_carpeta(&factory, &builder, carpeta)? == 0 {
+                        return Err(Error::Entrada(
+                            "No hay fuentes TTF en la carpeta configurada",
+                        ));
+                    }
+                    None
                 }
-            }
-            if cantidad == 0 {
-                return Err(Error::Entrada(
-                    "No hay fuentes TTF en la carpeta configurada",
-                ));
-            }
+            };
             let fuentes = factory
                 .cast::<IDWriteFactory3>()?
                 .CreateFontCollectionFromFontSet(&builder.CreateFontSet()?)?;
@@ -130,11 +207,19 @@ impl Texto {
                 fuentes,
                 parametros: factory.CreateRenderingParams()?,
                 maquetas: Cache::nueva(TOPE_MAQUETAS).into(),
-                glifos: Cache::nueva(4096).into(),
+                glifos: Cache::nueva(TOPE_GLIFOS).into(),
                 #[cfg(test)]
                 creadas: Default::default(),
+                #[cfg(test)]
+                mapas: std::cell::Cell::default(),
+                _cargador: cargador,
             })
         }
+    }
+
+    /// Tras cambiar de dispositivo gráfico: sus mapas de glifos ya no valen.
+    pub(super) fn olvidar_glifos(&self) {
+        *self.glifos.borrow_mut() = Cache::nueva(TOPE_GLIFOS);
     }
 
     pub fn tomar_error_medicion(&self) -> Option<Error> {

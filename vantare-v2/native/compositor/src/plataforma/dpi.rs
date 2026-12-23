@@ -2,9 +2,10 @@ use super::{CapaId, Error, Plataforma, Resultado};
 use windows::Win32::{
     Foundation::{POINT, RECT},
     Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint},
-    UI::{HiDpi::GetDpiForWindow, WindowsAndMessaging::{
-        GetWindowRect, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos,
-    }},
+    UI::{
+        HiDpi::GetDpiForWindow,
+        WindowsAndMessaging::{GetWindowRect, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos},
+    },
 };
 
 impl Plataforma {
@@ -22,6 +23,42 @@ impl Plataforma {
             .map(|s| s.ventana.dpi)
             .ok_or(Error::Entrada("Salida de capa ausente"))
     }
+    /// Mueve y redimensiona la ventana del monitor sin reconstruir nada.
+    pub fn recolocar(&mut self, region: RECT) -> Resultado<()> {
+        if self.modo != super::Modo::Monitor {
+            return Err(Error::Entrada("Solo la ventana de monitor se recoloca"));
+        }
+        let salida = self
+            .salidas
+            .get_mut(&None)
+            .ok_or(Error::Entrada("Sin salida monitor"))?;
+        // Dos veces: al pasar a un monitor de otra escala, `WM_DPICHANGED`
+        // impone su tamaño durante la primera.
+        for _ in 0..2 {
+            // SAFETY: HWND vivo de este hilo.
+            unsafe {
+                SetWindowPos(
+                    salida.ventana.hwnd,
+                    None,
+                    region.left,
+                    region.top,
+                    region.right - region.left,
+                    region.bottom - region.top,
+                    SWP_NOACTIVATE | SWP_NOZORDER,
+                )?;
+            }
+        }
+        salida.region = region;
+        self.region = region;
+        let resultado = self.ejecutar_recuperable(|p| {
+            if p.sincronizar_dpi()? {
+                p.confirmar()?;
+            }
+            Ok(())
+        });
+        self.finalizar_lote(resultado)
+    }
+
     /// Reubica y escala las salidas cuando Windows notifica un cambio de pantalla.
     pub fn actualizar_dpi(&mut self) -> Resultado<()> {
         let resultado = self.ejecutar_recuperable(|p| {
@@ -37,7 +74,10 @@ impl Plataforma {
     }
 
     fn reubicar_pantalla(&mut self) -> Resultado<bool> {
-        let posicion = POINT { x: self.region.left, y: self.region.top };
+        let posicion = POINT {
+            x: self.region.left,
+            y: self.region.top,
+        };
         let mut info = MONITORINFO {
             cbSize: std::mem::size_of::<MONITORINFO>() as u32,
             ..Default::default()
@@ -56,9 +96,15 @@ impl Plataforma {
         self.region = nueva;
         if let Some(salida) = self.salidas.get_mut(&None) {
             unsafe {
-                SetWindowPos(salida.ventana.hwnd, None, nueva.left, nueva.top,
-                    nueva.right - nueva.left, nueva.bottom - nueva.top,
-                    SWP_NOACTIVATE | SWP_NOZORDER)?;
+                SetWindowPos(
+                    salida.ventana.hwnd,
+                    None,
+                    nueva.left,
+                    nueva.top,
+                    nueva.right - nueva.left,
+                    nueva.bottom - nueva.top,
+                    SWP_NOACTIVATE | SWP_NOZORDER,
+                )?;
             }
             salida.region = nueva;
         }
@@ -113,9 +159,27 @@ fn reubicar_region(region: RECT, monitor: RECT) -> RECT {
 #[cfg(test)]
 #[test]
 fn al_desconectar_un_monitor_se_conserva_el_tamano_y_el_ancla_visible() {
-    let area = RECT { left: 0, top: 0, right: 1920, bottom: 1080 };
-    let previo = RECT { left: -1800, top: 150, right: -1380, bottom: 415 };
+    let area = RECT {
+        left: 0,
+        top: 0,
+        right: 1920,
+        bottom: 1080,
+    };
+    let previo = RECT {
+        left: -1800,
+        top: 150,
+        right: -1380,
+        bottom: 415,
+    };
     let nueva = reubicar_region(previo, area);
-    assert_eq!(nueva, RECT { left: 0, top: 150, right: 420, bottom: 415 });
+    assert_eq!(
+        nueva,
+        RECT {
+            left: 0,
+            top: 150,
+            right: 420,
+            bottom: 415
+        }
+    );
     assert_eq!(reubicar_region(nueva, area), nueva);
 }

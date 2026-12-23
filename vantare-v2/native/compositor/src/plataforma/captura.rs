@@ -289,7 +289,7 @@ struct CapaSoftware {
 }
 
 impl CapturaSoftware {
-    pub fn nueva(fuentes: &Path) -> Resultado<Self> {
+    pub fn nueva<'a>(fuentes: impl Into<super::Fuentes<'a>>) -> Resultado<Self> {
         // SAFETY: COM STA equilibrado en el hilo que posee los objetos.
         unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()? };
         let com = Com;

@@ -1,5 +1,8 @@
 //! Cobertura y perfil gris de `gpui_windows/direct_write.rs` y shaders.hlsl.
-use super::{Error, Resultado, texto::{Cache, Texto}};
+use super::{
+    Error, Resultado,
+    texto::{Cache, Texto},
+};
 use crate::escena::capas::{Alineacion, Color, Fuente, Rect};
 use std::{cell::RefCell, ffi::c_void, mem::ManuallyDrop};
 use windows::{
@@ -11,7 +14,7 @@ use windows::{
                     D2D_RECT_F, D2D_SIZE_U, D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_PIXEL_FORMAT,
                 },
                 D2D1_BITMAP_OPTIONS_NONE, D2D1_BITMAP_PROPERTIES1,
-                D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR, ID2D1DeviceContext,
+                D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR, ID2D1Bitmap1, ID2D1DeviceContext,
             },
             DirectWrite::{
                 DWRITE_GLYPH_OFFSET, DWRITE_GLYPH_RUN, DWRITE_GLYPH_RUN_DESCRIPTION,
@@ -39,6 +42,9 @@ pub(super) struct Cobertura {
     _cara: IDWriteFontFace,
     limites: [i32; 4],
     bytes: Vec<u8>,
+    /// El mapa ya subido a la gráfica: crear uno por letra y repintado era lo
+    /// más caro de las transiciones de color. Del dispositivo que lo creó.
+    mapa: std::cell::OnceCell<ID2D1Bitmap1>,
 }
 
 /// Rasterizar un glifo cuesta mucho más que copiarlo, y el overlay repite pocos.
@@ -254,29 +260,36 @@ impl Texto {
             right: (x.trunc() + coord(derecha)) / escala - matriz.M31,
             bottom: (y.trunc() + coord(abajo)) / escala - matriz.M32,
         };
-        let props = D2D1_BITMAP_PROPERTIES1 {
-            pixelFormat: D2D1_PIXEL_FORMAT {
-                format: DXGI_FORMAT_B8G8R8A8_UNORM,
-                alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
-            },
-            dpiX: dpi,
-            dpiY: dpi_y,
-            bitmapOptions: D2D1_BITMAP_OPTIONS_NONE,
-            ..Default::default()
-        };
         // SAFETY: bytes BGRA premultiplicados válidos hasta terminar CreateBitmap; bitmap vivo durante DrawBitmap.
         unsafe {
-            let bitmap = ctx.CreateBitmap(
-                D2D_SIZE_U {
-                    width: ancho,
-                    height: alto,
-                },
-                Some(glifo.bytes.as_ptr().cast()),
-                ancho * 4,
-                &raw const props,
-            )?;
+            let bitmap = if let Some(mapa) = glifo.mapa.get() {
+                mapa
+            } else {
+                let props = D2D1_BITMAP_PROPERTIES1 {
+                    pixelFormat: D2D1_PIXEL_FORMAT {
+                        format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                        alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
+                    },
+                    dpiX: dpi,
+                    dpiY: dpi_y,
+                    bitmapOptions: D2D1_BITMAP_OPTIONS_NONE,
+                    ..Default::default()
+                };
+                let nuevo = ctx.CreateBitmap(
+                    D2D_SIZE_U {
+                        width: ancho,
+                        height: alto,
+                    },
+                    Some(glifo.bytes.as_ptr().cast()),
+                    ancho * 4,
+                    &raw const props,
+                )?;
+                #[cfg(test)]
+                self.mapas.set(self.mapas.get() + 1);
+                glifo.mapa.get_or_init(|| nuevo)
+            };
             ctx.DrawBitmap(
-                &bitmap,
+                bitmap,
                 Some(&raw const rect),
                 1.0,
                 D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR,
@@ -340,6 +353,7 @@ impl Texto {
             _cara: cara.clone(),
             limites: [limites.left, limites.top, limites.right, limites.bottom],
             bytes,
+            mapa: std::cell::OnceCell::new(),
         });
         self.glifos.borrow_mut().guardar(clave, glifo.clone());
         Ok(glifo)
@@ -448,6 +462,73 @@ fn redondear_medio_hacia_cero(valor: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::redondear_medio_hacia_cero;
+
+    #[test]
+    fn repintar_el_mismo_texto_no_crea_mapas_nuevos() -> super::Resultado<()> {
+        use crate::escena::capas::{Alineacion, Color, Fuente, Rect};
+        use windows::Win32::Graphics::Direct2D::{
+            D2D1_DEVICE_CONTEXT_OPTIONS_NONE, D2D1CreateDevice,
+        };
+        // SAFETY: COM, dispositivo WARP y lista de órdenes del hilo de la prueba.
+        unsafe {
+            windows::Win32::System::Com::CoInitializeEx(
+                None,
+                windows::Win32::System::Com::COINIT_APARTMENTTHREADED,
+            )
+            .ok()?;
+        }
+        let texto = super::Texto::nuevo(std::path::Path::new(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../ui/assets/fonts"
+        )))?;
+        let d2d = unsafe { D2D1CreateDevice(&crate::plataforma::crear_dxgi(true)?, None)? };
+        let ctx = unsafe { d2d.CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE)? };
+        let fuente = Fuente {
+            familia: "Inter".into(),
+            peso: 500,
+            tamano: 16.0,
+            interletra: 0.0,
+            interlinea: 24.0,
+            tabulares: true,
+            mayusculas: false,
+        };
+        let pintar = || -> super::Resultado<()> {
+            unsafe {
+                let lista = ctx.CreateCommandList()?;
+                ctx.SetTarget(&lista);
+                ctx.BeginDraw();
+                let dibujo = texto.dibujar(
+                    &ctx,
+                    "M. Lotterer +1,3",
+                    &fuente,
+                    Rect {
+                        x: 0.0,
+                        y: 0.0,
+                        ancho: 300.0,
+                        alto: 24.0,
+                    },
+                    Alineacion::Inicio,
+                    Color {
+                        r: 1.0,
+                        g: 1.0,
+                        b: 1.0,
+                        a: 1.0,
+                    },
+                );
+                ctx.EndDraw(None, None)?;
+                ctx.SetTarget(None);
+                dibujo
+            }
+        };
+        pintar()?;
+        let primeros = texto.mapas.get();
+        assert!(primeros > 0);
+        for _ in 0..30 {
+            pintar()?;
+        }
+        assert_eq!(texto.mapas.get(), primeros);
+        Ok(())
+    }
     #[test]
     fn los_empates_de_cuarto_de_pixel_se_redondean_hacia_cero_como_gpui() {
         for (entrada, salida) in [

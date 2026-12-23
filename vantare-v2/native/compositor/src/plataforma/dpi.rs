@@ -31,8 +31,7 @@ impl Plataforma {
                 return Ok(());
             }
             p.ajustar_salidas(p.preparar_salidas()?)?;
-            unsafe { p.dispositivo.Commit()? };
-            p.comprobar_dispositivo()
+            p.confirmar()
         });
         self.finalizar_lote(resultado)
     }

@@ -1,6 +1,6 @@
 //! Miles de cambios de la demostración: capas vivas, handles y memoria privada.
 //! Todo por software (WARP): sin ventana, sin `DComp` y sin GPU.
-use super::{Resultado, Texto, crear_dxgi, pintar};
+use super::{Resultado, Texto, crear_dxgi, pintar, vaciar_cola};
 use crate::datos::{disposicion, fuente, modelo::Memoria, recursos};
 use crate::escena::{
     Escena,
@@ -46,8 +46,9 @@ fn miles_de_cambios_no_acumulan_capas_handles_ni_memoria() -> Resultado<()> {
         "/../ui/assets/fonts"
     )))?;
     // SAFETY: dispositivo, contexto y lienzo WARP del mismo hilo.
+    let d2d = unsafe { D2D1CreateDevice(&dxgi, None)? };
     let ctx = unsafe {
-        let ctx = D2D1CreateDevice(&dxgi, None)?
+        let ctx = d2d
             .CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE)?;
         let lienzo = ctx.CreateBitmap(
             D2D_SIZE_U {
@@ -106,6 +107,7 @@ fn miles_de_cambios_no_acumulan_capas_handles_ni_memoria() -> Resultado<()> {
                         let dibujo = pintar::dibujar(&ctx, &texto, dibujos, ahora);
                         unsafe { ctx.EndDraw(None, None)? };
                         dibujo?;
+                        vaciar_cola(&d2d)?;
                     }
                     _ => {}
                 }
@@ -125,7 +127,8 @@ fn miles_de_cambios_no_acumulan_capas_handles_ni_memoria() -> Resultado<()> {
     }
     let (primera, ultima) = (muestras[0], muestras[muestras.len() - 1]);
     assert_eq!(ultima.0, primera.0, "capas vivas");
-    assert!(ultima.1 <= primera.1 + 8, "handles {} -> {}", primera.1, ultima.1);
+    // Los hilos de WARP suben unos pocos al principio; uno por cambio serían miles.
+    assert!(ultima.1 <= primera.1 + 32, "handles {} -> {}", primera.1, ultima.1);
     assert!(ultima.2 <= primera.2 + 4 * 1_048_576, "memoria privada");
     Ok(())
 }

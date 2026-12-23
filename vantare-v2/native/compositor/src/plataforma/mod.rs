@@ -496,10 +496,14 @@ impl Plataforma {
         }
         let salidas = self.preparar_salidas()?;
         self.ajustar_salidas(salidas)?;
+        self.confirmar()
+    }
+    fn confirmar(&self) -> Resultado<()> {
         // SAFETY: dispositivo y árbol pertenecen al hilo COM creador.
         unsafe {
             self.dispositivo.Commit()?;
         }
+        vaciar_cola(&self.d2d)?;
         self.comprobar_dispositivo()
     }
     fn comprobar_dispositivo(&self) -> Resultado<()> {
@@ -914,6 +918,18 @@ impl Plataforma {
         }
         Ok(())
     }
+}
+
+/// Envía la cola de `Direct3D`. Sin `Present` nadie la vacía y los mapas de bits
+/// ya liberados (uno por glifo) se acumulan sin destruirse.
+fn vaciar_cola(d2d: &ID2D1Device) -> Resultado<()> {
+    use windows::Win32::Graphics::{Direct2D::ID2D1Device2, Direct3D11::ID3D11Device};
+    // SAFETY: dispositivo vivo y contexto inmediato usado solo en su hilo.
+    unsafe {
+        let d3d: ID3D11Device = d2d.cast::<ID2D1Device2>()?.GetDxgiDevice()?.cast()?;
+        d3d.GetImmediateContext()?.Flush();
+    }
+    Ok(())
 }
 
 fn crear_dispositivos(warp: bool) -> Resultado<(ID2D1Device, IDCompositionDesktopDevice)> {

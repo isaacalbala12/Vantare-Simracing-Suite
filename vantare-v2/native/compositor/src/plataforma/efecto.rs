@@ -250,8 +250,7 @@ impl super::Plataforma {
             for id in repintar {
                 self.repintar_en(id, instante)?;
             }
-            unsafe { self.dispositivo.Commit()? };
-            self.comprobar_dispositivo()
+            self.confirmar()
         })();
         self.finalizar_lote(resultado)
     }

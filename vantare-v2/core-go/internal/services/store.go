@@ -30,6 +30,7 @@ func ReadStrict(s Store, name string, into any) (found, damaged bool, err error)
 	case err != nil:
 		return false, false, err
 	}
+	defer clear(data)
 	return true, strict.Unmarshal(data, into) != nil, nil
 }
 

@@ -3,6 +3,8 @@ package launcher
 import (
 	"testing"
 	"time"
+
+	"golang.org/x/sys/windows"
 )
 
 // owned registra un proceso de prueba vivo y devuelve su espera.
@@ -95,6 +97,16 @@ func TestOwnershipNeedsEveryPID(t *testing.T) {
 	if p.Restart(path, []uint32{mine, other}) == nil || !alive(t, p, "qa") {
 		t.Fatal("reinició con un proceso ajeno abierto")
 	}
+	// Ni el PID propio vale para otro ejecutable.
+	if owns, err := p.Owns(helperCopy(t, t.TempDir()), []uint32{mine}); err != nil || owns {
+		t.Fatal("propio de otra ruta", owns, err)
+	}
+	// Reiniciar cierra los PID pedidos y nada más.
+	owned(t, p, "otra")
+	check(t, p.Restart(path, []uint32{mine}))
+	if alive(t, p, "qa") || !alive(t, p, "otra") {
+		t.Fatal("reinicio de una app")
+	}
 }
 
 // El registro tiene tope y olvida lo que ya terminó.
@@ -122,5 +134,20 @@ func TestRegistryIsBoundedAndForgetsTheDead(t *testing.T) {
 	}
 	if _, err := p.Status(one.child.pid()); err == nil {
 		t.Fatal("estado de un proceso olvidado")
+	}
+}
+
+// Un proceso que muere mientras se enumera no cuenta como abierto.
+func TestADeadProcessIsNotRunning(t *testing.T) {
+	path := helperCopy(t, t.TempDir())
+	external(t, path)
+	if pids, err := RunningAll(path); err != nil || len(pids) != 1 {
+		t.Fatal(pids, err)
+	}
+	previous := exitCodeOf
+	t.Cleanup(func() { exitCodeOf = previous })
+	exitCodeOf = func(_ windows.Handle, code *uint32) error { *code = 0; return nil }
+	if pids, err := RunningAll(path); err != nil || len(pids) != 0 {
+		t.Fatal("muerto contado como abierto", pids, err)
 	}
 }

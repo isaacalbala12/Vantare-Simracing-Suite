@@ -16,6 +16,9 @@ import (
 
 const stillActive = 259
 
+// Variable solo para probar el proceso que muere durante la enumeración.
+var exitCodeOf = windows.GetExitCodeProcess
+
 // RunningAll devuelve los PID vivos cuya imagen es exactamente ese ejecutable.
 // Un proceso inaccesible se omite sin adquirir autoridad sobre él.
 func RunningAll(path string) ([]uint32, error) {
@@ -46,7 +49,7 @@ func RunningAll(path string) ([]uint32, error) {
 			// Un nombre corto 8.3 lleva `~`: ahí hay que resolver para comparar.
 			if strings.EqualFold(filepath.Base(raw), name) || strings.Contains(filepath.Base(raw), "~") {
 				if image, imageErr := Canonicalize(raw); imageErr == nil && equalASCII(image, expected) {
-					if exitErr := windows.GetExitCodeProcess(process, &code); exitErr != nil {
+					if exitErr := exitCodeOf(process, &code); exitErr != nil {
 						windows.CloseHandle(process)
 						return nil, fmt.Errorf("estado del proceso: %w", exitErr)
 					}

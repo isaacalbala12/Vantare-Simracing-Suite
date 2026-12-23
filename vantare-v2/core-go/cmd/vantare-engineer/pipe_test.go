@@ -285,3 +285,22 @@ func TestEveryPanicLeavesACrashReport(t *testing.T) {
 		}
 	}
 }
+
+// Revocada la concesión sin fotos nuevas, la radio deja de avanzar: ni caduca ni
+// presenta nada por su cuenta.
+func TestPipeModeStopsTheRadioWhenRevoked(t *testing.T) {
+	f := &fakeRights{answered: true}
+	f.granted.Store(true)
+	grant(t, f)
+	w := startWorker(t, self(t), own)
+	w.confirmed()
+	w.publish(1)
+	eventually(t, "no habla", func() bool { return strings.Contains(w.out.String(), spoken) })
+	f.granted.Store(false)
+	eventually(t, "no calla con foto vieja", func() bool { return strings.Contains(w.out.String(), stale) })
+	time.Sleep(3 * poll)
+	_, after, _ := strings.Cut(w.out.String(), spoken) // antes hay el clear inicial
+	if strings.Contains(after, `{"version":"vantare.radio.status.v1","clear":true}`) {
+		t.Fatal("la radio siguió tras revocar", w.out.String())
+	}
+}

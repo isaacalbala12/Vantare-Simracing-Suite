@@ -707,3 +707,41 @@ func TestReviewFingerprintMatchesRust(t *testing.T) {
 		}
 	}
 }
+
+// Al apagar no se aplica la política de cancelar: las apps quedan.
+func TestShutdownNeverAppliesTheCancelPolicy(t *testing.T) {
+	r, _, profile := fixture(false)
+	policy := profile.EffectivePolicy()
+	policy.Cancel = CloseStarted
+	profile.SetPolicy(policy)
+	owned(t, r.processes, profile.ID)
+	r.cancel.prepareShutdown()
+	outcome := r.finish(&profile, false)
+	if outcome.CancelledReason != ipc.CancelReasonShutdown || !alive(t, r.processes, profile.ID) {
+		t.Fatal("apagar cerró las apps", outcome)
+	}
+}
+
+// La confianza concedida a la vez que se cancela no se recuerda.
+func TestTrustCancelledAtOnceIsNotSaved(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "trust")
+	r, document, profile := fixture(true)
+	profile.Steps = []Step{{AppID: "obs"}}
+	result := make(chan error, 1)
+	go func() {
+		result <- r.reviewAt(&document, &profile, importedDiscovery(`C:\QA\must-not-execute.exe`), root)
+	}()
+	<-r.progress
+	// Ambas órdenes antes de que el worker pueda mirar ninguna.
+	r.pending.mu.Lock()
+	r.pending.q.selected = ipc.LauncherActionTrust
+	r.cancel.Cancel()
+	r.pending.mu.Unlock()
+	r.pending.signal()
+	if err := <-result; err == nil || r.trustDeclined {
+		t.Fatal("cancelar gana a confiar, y no es un rechazo", err, r.trustDeclined)
+	}
+	if _, err := os.Stat(root); err == nil {
+		t.Fatal("recordó la confianza")
+	}
+}

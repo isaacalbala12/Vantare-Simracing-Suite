@@ -202,3 +202,30 @@ func TestTrustNeedsTheEditorAndALiveChain(t *testing.T) {
 		t.Fatal("confió mientras se cancelaba", err)
 	}
 }
+
+// Un nombre real acabado en punto o espacio no es el que Windows abriría sin
+// `\\?\`: ni se le quita el prefijo ni se arranca.
+func TestNamesThatWindowsWouldRewrite(t *testing.T) {
+	root, err := Canonicalize(t.TempDir())
+	check(t, err)
+	content, err := os.ReadFile(helperCopy(t, t.TempDir()))
+	check(t, err)
+	for _, name := range []string{"app.exe.", "app.exe ", "app.bat."} {
+		path := root + `\` + name
+		check(t, os.WriteFile(path, content, 0o755))
+		if got, err := userPath(path); err != nil || got != path {
+			t.Errorf("%q: %q %v", name, got, err)
+		}
+		if got, err := launch(t, path, []string{"helper-argv"}); err == nil {
+			t.Errorf("%q arrancó: %q", name, got)
+		}
+	}
+	// En una carpeta así se arranca ese archivo, no el de la carpeta vecina.
+	check(t, os.Mkdir(root+`\carpeta.`, 0o755))
+	check(t, os.WriteFile(root+`\carpeta.\app.exe`, content, 0o755))
+	check(t, os.Mkdir(root+`\carpeta`, 0o755))
+	check(t, os.WriteFile(root+`\carpeta\app.exe`, []byte("no es un programa"), 0o755))
+	if got, err := userPath(root + `\carpeta.\app.exe`); err != nil || got != root+`\carpeta.\app.exe` {
+		t.Error("quitó el prefijo", got, err)
+	}
+}

@@ -196,6 +196,33 @@ func TestTheFinalStatusGetsTheRestOfTheDeadline(t *testing.T) {
 	}
 }
 
+// A stalled disk does not stall the started resident: it still serves its mailbox.
+func TestTheStartedResidentNeverWaitsForTheDisk(t *testing.T) {
+	f := newFixture(t, testDocument(launcher.FailureContinue, "obs"))
+	release, previous := make(chan struct{}), writeStatus
+	writeStatus = func(string, []byte) { <-release }
+	worker, err := StartResident(f.r.path, nil, false, "vantare-test-unused", f.r.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		worker.RequestShutdown()
+		close(release)
+		waitFor(t, "salida", func() bool { done, _ := worker.PollShutdown(); return done })
+		writeStatus = previous
+	})
+	request := ipc.LauncherRequestPath(f.r.path)
+	for range 2 {
+		if err := os.WriteFile(request, []byte("{}"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		waitFor(t, "buzón parado por el disco", func() bool {
+			_, err := os.Stat(request)
+			return os.IsNotExist(err)
+		})
+	}
+}
+
 // Hotkeys are registered on the thread of the test; a real conflict is reported
 // and recovered from.
 func TestReloadReportsHotkeyConflictsAndRecovers(t *testing.T) {

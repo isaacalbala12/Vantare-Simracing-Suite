@@ -123,7 +123,7 @@ func newResident(path string, startup bool, worker *residentWorker) *resident {
 	if id, err := services.RandomID(); err == nil {
 		r.status.Extension = newExecutionStatus(ipc.ResidentInstance(id))
 	}
-	r.save = func(raw []byte) { writeStatusFile(ipc.LauncherStatusPath(r.path), raw) }
+	r.save = func(raw []byte) { writeStatus(ipc.LauncherStatusPath(r.path), raw) }
 	r.observe = func() (*ipc.AccountObservation, error) { return nil, errors.New("sin autoridad de cuenta") }
 	r.start = func(document launcher.Document, profile launcher.Profile, selected []int) (*launcher.Chain, error) {
 		scan := func(apps []launcher.App) launcher.Discovery { return launcher.Scan(apps, launcher.SystemSources()) }
@@ -501,6 +501,9 @@ func (r *resident) writeStatus() {
 	}
 	r.save(raw)
 }
+
+// Variable only so that a test can stall the disk.
+var writeStatus = writeStatusFile
 
 func writeStatusFile(path string, raw []byte) {
 	current, err := files.ReadOptional(path, files.MaxDocument)

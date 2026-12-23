@@ -175,3 +175,42 @@ func TestLapClockNeverOverridesTheSource(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 }
+
+// El contador sube en una foto con el mismo reloj que la anterior: hueco en esa
+// foto y se fecha en el siguiente refresco.
+func TestLapClockCounterAheadOfTheClock(t *testing.T) {
+	d := newLapDrive(t, lapLen-40)
+	d.run(0.4, 80) // a 8 m de meta
+	before := d.clock
+	d.metres += 10
+	wantGap(t, d.photo(), "mismo reloj")
+	d.clock += 0.2
+	d.metres += 16
+	got := d.photo()
+	wantElapsed(t, got, d.clock-(before+0.1), "siguiente refresco")
+	wantElapsed(t, d.run(10, 80), d.clock-(before+0.1), "resto de la vuelta")
+}
+
+// El oficial llega varios refrescos después y retrasa el inicio todo lo que el
+// intervalo del cruce permite: el tiempo en pantalla no retrocede más que él.
+func TestLapClockLateOfficialTimeDoesNotJumpBack(t *testing.T) {
+	const interval = 0.8
+	d := newLapDrive(t, lapLen-160)
+	d.run(1.6, 80) // a 32 m de meta
+	d.clock, d.metres = d.clock+interval, d.metres+80*interval
+	d.photo()
+	cross := d.clock - interval/2
+	d.run(lapLen/80-interval, 80)
+	d.run((lapLen-math.Mod(d.metres, lapLen))/80-0.4, 80)
+	d.clock, d.metres = d.clock+interval, d.metres+80*interval
+	d.photo()
+	previous := d.run(2, 80).Value // diez refrescos ya publicados
+	d.last = d.clock - 2 - interval + 0.01 - cross
+	for range 5 {
+		got := d.run(0.2, 80).Value
+		if got < previous-interval {
+			t.Fatalf("de %v a %v", previous, got)
+		}
+		previous = got
+	}
+}

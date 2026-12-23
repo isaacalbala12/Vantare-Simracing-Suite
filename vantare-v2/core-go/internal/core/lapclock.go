@@ -92,6 +92,9 @@ func (w *lapWatch) observe(now, distance float64, lap uint32, length float64, of
 			w.started, w.pending = false, false
 		}
 	case lap == w.lap+1:
+		if since == 0 {
+			return false // el contador llegó sin reloj nuevo: se fecha en el siguiente
+		}
 		if distance > length/2 { // el contador llegó antes que la distancia
 			if since <= maxCrossingS {
 				return false

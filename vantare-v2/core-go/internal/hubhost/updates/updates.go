@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"vantare/core/internal/hubhost/install"
 	"vantare/core/internal/hubhost/module"
 	"vantare/core/internal/hubhost/strict"
 	"vantare/core/internal/ipc/files"
@@ -179,7 +180,7 @@ func (r *Reader) inspect(executable string) {
 	}
 	r.view.Installation = Invalid
 	if !installed {
-		if m, err := readManifest(filepath.Join(pkg, "manifest.json")); err == nil {
+		if m, _, err := install.ReadManifest(filepath.Join(pkg, "manifest.json")); err == nil {
 			r.present(m)
 		}
 		return
@@ -188,16 +189,16 @@ func (r *Reader) inspect(executable string) {
 	if !local(root) {
 		return
 	}
-	i, err := readInstallation(root)
-	if err != nil || i.generation != filepath.Base(pkg) {
+	i, err := install.Inspect(root)
+	if err != nil || i.Generation != filepath.Base(pkg) {
 		return
 	}
-	r.view.Previous = i.previous
+	r.view.Previous = i.Previous
 	r.installedRoot = root
-	r.present(i.manifest)
+	r.present(i.Manifest)
 }
 
-func (r *Reader) present(m manifest) {
+func (r *Reader) present(m *install.Manifest) {
 	r.view.Installation = Installed
 	r.view.Version = m.Version
 	r.view.Channel = m.Channel

@@ -35,7 +35,8 @@ type member struct {
 	Sha256 string `json:"sha256"`
 }
 
-type manifest struct {
+// Manifest es el inventario de una generación o de un paquete suelto.
+type Manifest struct {
 	Schema       uint32   `json:"schema"`
 	Product      string   `json:"product"`
 	Candidate    bool     `json:"candidate"`
@@ -116,38 +117,58 @@ func safeMember(path string) bool {
 	return true
 }
 
-func readManifest(directory string, reference generationRef, channel string) (*manifest, error) {
-	if !lowerHex(reference.Generation, 32) || reference.ManifestSha256 == nil || !lowerHex(*reference.ManifestSha256, 64) {
-		return nil, denied("reference")
-	}
-	raw, err := document(filepath.Join(directory, "manifest.json"))
+// ReadManifest lee un manifiesto y devuelve su huella. Las reglas son las
+// mismas para un paquete suelto y para una generación instalada.
+func ReadManifest(path string) (*Manifest, string, error) {
+	raw, err := document(path)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
-	var m manifest
+	var m Manifest
 	if err := strict.Unmarshal(withoutBOM(raw), &m); err != nil {
-		return nil, denied("manifest")
+		return nil, "", denied("manifest")
 	}
-	sum := sha256.Sum256(raw)
 	if m.Schema != 1 || m.Product != "vantare-native" || !m.Candidate || m.Architecture != "windows-x64" ||
-		!channelName.MatchString(m.Channel) || m.Channel != channel || m.DataSchema != "opaque-v1" ||
-		!lowerHex(m.SourceSha, 40) || m.BuildProfile != "Debug" && m.BuildProfile != "Release" ||
-		m.Engine != nil && *m.Engine != 1 && *m.Engine != 2 || !validVersion(m.Version) ||
-		len(m.Files) == 0 || *reference.ManifestSha256 != hex.EncodeToString(sum[:]) {
-		return nil, denied("manifest")
+		!channelName.MatchString(m.Channel) || m.DataSchema != "opaque-v1" || !lowerHex(m.SourceSha, 40) ||
+		m.BuildProfile != "Debug" && m.BuildProfile != "Release" || m.Engine != nil && *m.Engine != 1 && *m.Engine != 2 ||
+		!validVersion(m.Version) || len(m.Files) == 0 {
+		return nil, "", denied("manifest")
 	}
 	names := map[string]bool{}
 	for _, file := range m.Files {
 		name := strings.ToLower(file.Path)
 		if !safeMember(file.Path) || names[name] || !lowerHex(file.Sha256, 64) {
-			return nil, denied("inventory")
+			return nil, "", denied("inventory")
 		}
 		names[name] = true
 	}
-	return &m, nil
+	sum := sha256.Sum256(raw)
+	return &m, hex.EncodeToString(sum[:]), nil
 }
 
-// validVersion: tres u16 sin ceros a la izquierda.
+// bound es el manifiesto de la generación que el estado nombra, con su huella,
+// su canal y su carpeta de datos.
+func bound(directory string, reference generationRef, channel string) (*Manifest, error) {
+	if !lowerHex(reference.Generation, 32) || reference.ManifestSha256 == nil || !lowerHex(*reference.ManifestSha256, 64) {
+		return nil, denied("reference")
+	}
+	m, sum, err := ReadManifest(filepath.Join(directory, "manifest.json"))
+	if err != nil {
+		return nil, err
+	}
+	if m.Channel != channel || *reference.ManifestSha256 != sum {
+		return nil, denied("manifest")
+	}
+	data := filepath.Join(directory, "data")
+	if err := rejectLinks(data); err != nil {
+		return nil, err
+	}
+	if info, err := os.Stat(data); err != nil || !info.IsDir() {
+		return nil, denied("data")
+	}
+	return m, nil
+}
+
 func validVersion(version string) bool {
 	parts := strings.Split(version, ".")
 	return len(parts) == 3 && !slices.ContainsFunc(parts, func(p string) bool {
@@ -156,9 +177,9 @@ func validVersion(version string) bool {
 	})
 }
 
-// installed exige que la generación tenga exactamente lo del manifiesto (data
-// aparte), sin enlaces, con su tamaño, su huella y los sidecars de los .exe.
-func (m *manifest) installed(directory string) error {
+// listed: en la generación no hay nada que el manifiesto no nombre, fuera de
+// sus datos.
+func (m *Manifest) listed(directory string) error {
 	members := map[string]bool{"manifest.json": true}
 	for _, file := range m.Files {
 		members[strings.ToLower(file.Path)] = true
@@ -186,7 +207,12 @@ func (m *manifest) installed(directory string) error {
 		}
 		return nil
 	})
-	if err != nil {
+	return err
+}
+
+// verify comprueba además el contenido de cada archivo.
+func (m *Manifest) verify(directory string) error {
+	if err := m.listed(directory); err != nil {
 		return err
 	}
 	for _, file := range m.Files {
@@ -248,42 +274,82 @@ func verifyPE(path string) error {
 	return nil
 }
 
-// UI verifica la instalación activa y devuelve el ejecutable de la interfaz.
-// Nunca se arranca antes de que esto pase.
-func UI(generation string) (string, error) {
-	root := Root(generation)
+type state struct {
+	Schema   uint32          `json:"schema"`
+	Product  string          `json:"product"`
+	Channel  string          `json:"channel"`
+	Active   generationRef   `json:"active"`
+	Previous json.RawMessage `json:"previous"`
+}
+
+func readState(root string) (state, error) {
+	var s state
 	raw, err := document(filepath.Join(root, "state.json"))
 	if err != nil {
-		return "", errors.Join(errDenied, err)
+		return s, errors.Join(errDenied, err)
 	}
-	var state struct {
-		Schema   uint32          `json:"schema"`
-		Product  string          `json:"product"`
-		Channel  string          `json:"channel"`
-		Active   generationRef   `json:"active"`
-		Previous json.RawMessage `json:"previous"`
+	if err := strict.Unmarshal(withoutBOM(raw), &s); err != nil || s.Previous == nil ||
+		s.Schema != 1 || s.Product != "vantare-native" || !channelName.MatchString(s.Channel) {
+		return s, denied("state")
 	}
-	if err := strict.Unmarshal(withoutBOM(raw), &state); err != nil || state.Previous == nil ||
-		state.Schema != 1 || state.Product != "vantare-native" || !channelName.MatchString(state.Channel) ||
-		!sameDirectory(filepath.Join(root, "generations", state.Active.Generation), generation) {
-		return "", denied("state")
+	return s, nil
+}
+
+// Installation es lo que la pantalla de actualizaciones enseña: la generación
+// activa y si hay una anterior utilizable. No comprueba contenidos.
+type Installation struct {
+	Manifest   *Manifest
+	Generation string
+	Previous   bool
+}
+
+// Inspect lee la instalación de root.
+func Inspect(root string) (Installation, error) {
+	out := Installation{}
+	s, err := readState(root)
+	if err != nil {
+		return out, err
 	}
-	m, err := readManifest(generation, state.Active, state.Channel)
+	usable := func(reference generationRef) (*Manifest, error) {
+		directory := filepath.Join(root, "generations", reference.Generation)
+		m, err := bound(directory, reference, s.Channel)
+		if err != nil {
+			return nil, err
+		}
+		return m, m.listed(directory)
+	}
+	if out.Manifest, err = usable(s.Active); err != nil {
+		return out, err
+	}
+	out.Generation = s.Active.Generation
+	var previous generationRef
+	if string(s.Previous) != "null" && strict.Unmarshal(s.Previous, &previous) == nil && previous.Generation != out.Generation {
+		_, err := usable(previous)
+		out.Previous = err == nil
+	}
+	return out, nil
+}
+
+// UI verifica la generación activa entera y da el ejecutable de la interfaz.
+func UI(generation string) (string, error) {
+	root := Root(generation)
+	s, err := readState(root)
 	if err != nil {
 		return "", err
 	}
-	if err := rejectLinks(filepath.Join(generation, "data")); err != nil {
-		return "", err
+	if !sameDirectory(filepath.Join(root, "generations", s.Active.Generation), generation) {
+		return "", denied("state")
 	}
-	if info, err := os.Stat(filepath.Join(generation, "data")); err != nil || !info.IsDir() {
-		return "", denied("data")
+	m, err := bound(generation, s.Active, s.Channel)
+	if err != nil {
+		return "", err
 	}
 	for _, required := range []string{"bin/vantare-hub.exe", "hub-ui/vantare-hub-ui.exe", "hub-ui/resources/app.asar"} {
 		if !slices.ContainsFunc(m.Files, func(f member) bool { return f.Path == required }) {
 			return "", denied(required)
 		}
 	}
-	if err := m.installed(generation); err != nil {
+	if err := m.verify(generation); err != nil {
 		return "", err
 	}
 	return Canonical(filepath.Join(generation, "hub-ui", "vantare-hub-ui.exe"))

@@ -331,15 +331,28 @@ func DocumentFromBytes(data []byte) (Document, error) {
 		return Document{}, err
 	}
 	if document.WailsImport != nil {
-		var imported []map[string]any
-		if json.Unmarshal(document.WailsImport.Launcher["launcherProfiles"], &imported) == nil {
-			for i := range document.Profiles {
-				profile := &document.Profiles[i]
-				profile.Imported = profile.Imported || slices.ContainsFunc(imported, func(old map[string]any) bool { return old["id"] == profile.ID })
-			}
-		}
+		document.markImported(document.WailsImport.Launcher["launcherProfiles"])
 	}
 	return document, nil
+}
+
+// markImported marca los perfiles que nombra el histórico, elemento a elemento:
+// lo que no es un objeto se salta. Si el histórico no es una lista, ante la duda
+// todos quedan importados.
+func (d *Document) markImported(history json.RawMessage) {
+	var old []json.RawMessage
+	doubt := len(history) > 0 && json.Unmarshal(history, &old) != nil
+	ids := map[string]bool{}
+	for _, element := range old {
+		var profile map[string]json.RawMessage
+		var id string
+		if json.Unmarshal(element, &profile) == nil && json.Unmarshal(profile["id"], &id) == nil {
+			ids[id] = true
+		}
+	}
+	for i := range d.Profiles {
+		d.Profiles[i].Imported = d.Profiles[i].Imported || doubt || ids[d.Profiles[i].ID]
+	}
 }
 
 // Bytes es el documento tal como se guarda (to_vec_pretty).

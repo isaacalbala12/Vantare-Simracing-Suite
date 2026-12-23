@@ -1,6 +1,7 @@
 package launcher
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -317,5 +318,36 @@ func TestReadChecked(t *testing.T) {
 	check(t, os.Remove(path))
 	if _, _, r := ReadChecked(path, "qa", revision); r != ipc.LaunchRejectionDocumentUnavailable {
 		t.Fatal(r)
+	}
+}
+
+// Ante la duda el perfil es importado y no arranca sin revisión.
+func TestImportedMarkSurvivesOddHistory(t *testing.T) {
+	for history, want := range map[string]bool{
+		`[{"id":"legacy"}]`:                          true,
+		`[7,{"id":"legacy"}]`:                        true,
+		`[null,"x",[1],{"id":5},{},{"id":"legacy"}]`: true,
+		`[{"big":1e999,"id":"legacy"}]`:              true,
+		`{"legacy":{}}`:                              true,
+		`"legacy"`:                                   true,
+		`[{"id":"other"},7]`:                         false,
+		`[]`:                                         false,
+		`null`:                                       false,
+	} {
+		document := DefaultDocument()
+		document.Profiles = []Profile{NewProfile("legacy", "Importado")}
+		document.WailsImport = &Import{Source: "C:/qa/app-settings.json",
+			Launcher: map[string]json.RawMessage{"launcherProfiles": json.RawMessage(`[]`)}}
+		data := strings.Replace(string(encode(t, document)), `"launcherProfiles":[]`, `"launcherProfiles":`+history, 1)
+		read, err := DocumentFromBytes([]byte(data))
+		if err != nil {
+			if history == `[{"big":1e999,"id":"legacy"}]` {
+				continue // serde y Go pueden rechazar el documento entero
+			}
+			t.Fatal(history, err)
+		}
+		if read.Profiles[0].Imported != want {
+			t.Error(history, "imported =", read.Profiles[0].Imported)
+		}
 	}
 }

@@ -263,29 +263,16 @@ func remove(c candidate) error {
 		}
 		return nil
 	}
-	// Retener la base mientras se elimina el WAL: ningún writer puede abrirla.
-	guard, err := exclusive(c.path, false)
+	guard, hasWal, err := claim(c.path)
 	if err != nil {
 		return err
 	}
 	defer guard.Close()
-	var data syscall.ByHandleFileInformation
-	if err := syscall.GetFileInformationByHandle(syscall.Handle(guard.Fd()), &data); err != nil {
-		return err
-	}
-	if data.FileAttributes&syscall.FILE_ATTRIBUTE_READONLY != 0 {
-		return errors.New("grabación de solo lectura")
-	}
-	// Un WAL que no es un archivo normal no se borra ni se sigue.
-	switch info, err := os.Lstat(wal(c.path)); {
-	case err == nil && (!plain(info) || !info.Mode().IsRegular()):
-		return errors.New("el WAL no es un archivo normal")
-	case err == nil:
+	// Retener la base mientras se elimina el WAL: ningún writer puede abrirla.
+	if hasWal {
 		if err := deleteExclusive(wal(c.path)); err != nil {
 			return err
 		}
-	case !errors.Is(err, fs.ErrNotExist):
-		return err
 	}
 	if err := guard.Close(); err != nil {
 		return err
@@ -294,9 +281,48 @@ func remove(c candidate) error {
 	return deleteExclusive(c.path)
 }
 
-func (r *pruneReport) record(c candidate, reason string) {
-	result := "borrada"
-	if err := remove(c); err != nil {
+// claim retiene en exclusiva la base que se puede borrar entera: libre, con
+// permiso, sin solo lectura y con un WAL que sea un archivo normal o ninguno.
+func claim(path string) (_ *os.File, hasWal bool, err error) {
+	guard, err := exclusive(path, false)
+	if err != nil {
+		return nil, false, err
+	}
+	defer func() {
+		if err != nil {
+			guard.Close()
+		}
+	}()
+	var data syscall.ByHandleFileInformation
+	if err := syscall.GetFileInformationByHandle(syscall.Handle(guard.Fd()), &data); err != nil {
+		return nil, false, err
+	}
+	if data.FileAttributes&syscall.FILE_ATTRIBUTE_READONLY != 0 {
+		return nil, false, errors.New("grabación de solo lectura")
+	}
+	// Un WAL que no es un archivo normal no se borra ni se sigue.
+	switch info, err := os.Lstat(wal(path)); {
+	case errors.Is(err, fs.ErrNotExist):
+		return guard, false, nil
+	case err != nil:
+		return nil, false, err
+	case !plain(info) || !info.Mode().IsRegular():
+		return nil, false, errors.New("el WAL no es un archivo normal")
+	}
+	f, err := exclusive(wal(path), false)
+	if err != nil {
+		return nil, false, err
+	}
+	return guard, true, f.Close()
+}
+
+// record anota el intento de borrado; blocked es por qué ni se intenta.
+func (r *pruneReport) record(c candidate, reason string, blocked error) {
+	result, err := "borrada", blocked
+	if err == nil {
+		err = remove(c)
+	}
+	if err != nil {
 		log.Printf("poda %s: %v", c.name, err)
 		result = "error"
 		var errno syscall.Errno
@@ -320,27 +346,50 @@ func prune(directory string, now time.Time, maxRecordings, maxBytes uint64) (pru
 	report := pruneReport{AtMs: millis(now), Items: []pruneItem{}}
 	for _, c := range found {
 		if c.orphan && now.Sub(c.modified) > orphanMinAge {
-			report.record(c, "huérfano")
+			report.record(c, "huérfano", nil)
 		}
 	}
 	if _, report.counts, err = scan(directory); err != nil {
 		return report, err
 	}
+	// Lo que quedaría borrando todo lo que se deja: una cuota que ni así se
+	// cumple no justifica perder ninguna grabación.
+	blocked, left := map[string]error{}, report.counts
 	for _, c := range found {
 		if c.orphan {
 			continue
 		}
-		var reason string
-		switch {
-		case report.counts.Recordings+1 > maxRecordings:
-			reason = "cuota de nº"
-		case report.counts.Bytes > maxBytes:
-			reason = "cuota de bytes"
+		guard, _, err := claim(c.path)
+		if err != nil {
+			blocked[c.name] = err
+			continue
 		}
-		if reason == "" {
+		guard.Close()
+		left.Recordings--
+		left.Bytes -= min(c.bytes, left.Bytes)
+	}
+	countReachable, bytesReachable := left.Recordings+1 <= maxRecordings, left.Bytes <= maxBytes
+	for _, c := range found {
+		if c.orphan {
+			continue
+		}
+		overCount := report.counts.Recordings+1 > maxRecordings
+		if !overCount && report.counts.Bytes <= maxBytes {
 			break
 		}
-		report.record(c, reason)
+		reason := "cuota de bytes"
+		if overCount {
+			reason = "cuota de nº"
+		}
+		// Lo que no se deja borrar se anota; lo demás solo cae si la cuota
+		// que incumple se puede cumplir.
+		if blocked[c.name] == nil && !(overCount && countReachable) {
+			if report.counts.Bytes <= maxBytes || !bytesReachable {
+				continue
+			}
+			reason = "cuota de bytes"
+		}
+		report.record(c, reason, blocked[c.name])
 		if _, report.counts, err = scan(directory); err != nil {
 			return report, err
 		}

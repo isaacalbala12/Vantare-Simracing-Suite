@@ -115,3 +115,17 @@ func TestExportOmitsPrivateText(t *testing.T) {
 		}
 	}
 }
+
+type deniedHost struct{ module.Host }
+
+func (deniedHost) Status() module.CoreStatus {
+	return module.CoreStatus{Access: module.AccessView{Verified: true, Blocked: true}}
+}
+
+func TestTheLocalReportNeedsVerifiedAccess(t *testing.T) {
+	_, err := (&Module{}).Request(deniedHost{}, 1, "report.localPrepare",
+		[]byte(`{"method":"report.localPrepare","fields":{"actionText":"","expectedText":"","observedText":"","contextText":"","module":"hub"}}`))
+	if err != module.ErrDenied {
+		t.Fatal(err)
+	}
+}

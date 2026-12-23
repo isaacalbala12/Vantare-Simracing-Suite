@@ -89,3 +89,14 @@ func TestLimits(t *testing.T) {
 		}
 	}
 }
+
+// Guardar sin foto la borra del perfil.
+func TestSavingWithoutAPhotoRemovesIt(t *testing.T) {
+	m := &Module{state: &ipc.PilotState{Profile: ipc.PilotProfile{Photo: &ipc.PilotPhoto{Jpeg: "qa"}}}}
+	fields := view(m.state).Fields
+	fields.Photo = nil
+	c, err := m.save(saveParams{fields, "0"})
+	if err != nil || c.Profile.Photo != nil {
+		t.Fatal(c.Profile.Photo, err)
+	}
+}

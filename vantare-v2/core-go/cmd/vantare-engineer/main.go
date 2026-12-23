@@ -16,6 +16,7 @@ import (
 
 	"vantare/core/internal/engineer"
 	"vantare/core/internal/flows"
+	"vantare/core/internal/guard"
 	"vantare/core/internal/ipc"
 	"vantare/core/internal/services/diagnostics"
 )
@@ -108,6 +109,8 @@ var connectEvents = func(pipeName, coreImage string, cursor *flows.Cursor) (even
 		func(peer ipc.Peer) bool { return peer.IsImage(coreImage) })
 }
 
+func init() { ipc.FeedCatch = guard.Catch }
+
 func main() {
 	defer diagnostics.CapturePanic()
 	if len(os.Args) > 1 && os.Args[1] == "--version" {
@@ -178,21 +181,19 @@ func execute(args []string, stdin io.Reader, stdout, stderr io.Writer, stop chan
 	if o.stream {
 		err = c.stream(stdin, stdout, stderr)
 	} else {
-		go func() {
-			defer diagnostics.CapturePanic()
+		guard.Go("espera de parada", func() {
+			defer close(stop)
 			// EOF en stdin o Ctrl+C terminan el consumidor.
 			eof := make(chan struct{})
-			go func() {
-				defer diagnostics.CapturePanic()
+			guard.Go("lector de stdin", func() {
+				defer close(eof) // sin lector se para igual
 				_, _ = io.Copy(io.Discard, stdin)
-				close(eof)
-			}()
+			})
 			select {
 			case <-eof:
 			case <-interrupt:
 			}
-			close(stop)
-		}()
+		})
 		err = c.pipe(stdout, stop)
 	}
 	stopped := radio.Clear()
@@ -258,8 +259,14 @@ func (c *consumer) stream(stdin io.Reader, stdout, stderr io.Writer) (err error)
 	input := make(chan read, 1)
 	done := make(chan struct{})
 	defer close(done)
-	go func() {
-		defer diagnostics.CapturePanic()
+	guard.Go("lector del banco", func() {
+		// Sin lector el banco termina; no se queda esperando.
+		defer guard.Catch("lector del banco", func() {
+			select {
+			case input <- read{err: errors.New("la lectura terminó con pánico")}:
+			case <-done:
+			}
+		})
 		for {
 			frame, err := flows.ReadFrame(stdin)
 			select {
@@ -271,7 +278,7 @@ func (c *consumer) stream(stdin io.Reader, stdout, stderr io.Writer) (err error)
 				return
 			}
 		}
-	}()
+	})
 	ticker := time.NewTicker(poll)
 	defer ticker.Stop()
 	for {

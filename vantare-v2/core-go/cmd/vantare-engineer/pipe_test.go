@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"io"
 	"os"
@@ -215,6 +216,14 @@ func (panicReader) Read([]byte) (int, error) { panic("lectura") }
 // crash provoca un pánico en el hilo principal o en el lector de stdin.
 func crash(where, cursor string) {
 	services.PostHogKey = "test"
+	if where == "rights" {
+		// Como dentro de un lector del Feed: lo recoge y el proceso sigue.
+		func() {
+			defer ipc.FeedCatch("lector de derechos", nil)
+			panic("derechos")
+		}()
+		return
+	}
 	connectRights = func(string, string) (rights, error) {
 		if where == "main" {
 			panic("derechos")
@@ -233,17 +242,19 @@ func crash(where, cursor string) {
 		main()
 		return
 	}
-	_ = execute(args, panicReader{}, io.Discard, io.Discard, make(chan struct{}), make(chan os.Signal))
-	time.Sleep(patience)
+	if execute(args, panicReader{}, io.Discard, io.Discard, make(chan struct{}), make(chan os.Signal)) != nil {
+		os.Exit(1)
+	}
 }
 
-// Todo cierre por pánico, también de una goroutine, deja su informe local.
+// Todo pánico, también de una goroutine, deja su informe local. El principal
+// cierra con error; sin lector el modo pipe para limpio y el banco falla.
 func TestEveryPanicLeavesACrashReport(t *testing.T) {
 	if where := os.Getenv("VANTARE_CRASH"); where != "" {
 		crash(where, filepath.Join(t.TempDir(), "cursor.json"))
 		return
 	}
-	for _, where := range []string{"main", "pipe", "stream"} {
+	for _, where := range []string{"main", "pipe", "stream", "rights"} {
 		t.Setenv("VANTARE_NATIVE_DATA_ROOT", t.TempDir())
 		root, err := ipc.RootFromEnv()
 		if err != nil {
@@ -262,11 +273,14 @@ func TestEveryPanicLeavesACrashReport(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
-		child := exec.Command(self(t), "-test.run=^TestEveryPanicLeavesACrashReport$")
+		ctx, cancel := context.WithTimeout(context.Background(), patience)
+		defer cancel()
+		child := exec.CommandContext(ctx, self(t), "-test.run=^TestEveryPanicLeavesACrashReport$")
 		child.Env = append(os.Environ(), "VANTARE_CRASH="+where)
 		out, err := child.CombinedOutput()
 		reports, _ := os.ReadDir(filepath.Join(root.Native(), "crashes"))
-		if err == nil || len(reports) != 1 {
+		clean := where == "pipe" || where == "rights"
+		if (err == nil) != clean || ctx.Err() != nil || len(reports) != 1 {
 			t.Errorf("%s: informes=%d %v\n%s", where, len(reports), err, out)
 		}
 	}

@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"vantare/core/internal/guard"
 	"vantare/core/internal/ipc"
 	"vantare/core/internal/ipc/files"
 	"vantare/core/internal/launcher"
@@ -27,6 +28,9 @@ const (
 	residentTick     = 50 * time.Millisecond
 	authorityTimeout = 750 * time.Millisecond
 )
+
+// The rights and account readers of a Feed degrade like any other goroutine.
+func init() { ipc.FeedCatch = guard.Catch }
 
 // residentWorker is the handle the session keeps: the resident itself lives on
 // its own goroutine and only shares the process registry and the close policy.
@@ -140,14 +144,16 @@ func StartResident(path string, profile *string, startup bool, pipeName, image s
 	r.observe = func() (*ipc.AccountObservation, error) {
 		return readAccountSession(pipeName, image, authorityTimeout)
 	}
-	go worker.serve(func() {
-		defer r.background(r.save)()
-		// Hotkeys belong to the thread that registered them. The shutdown removes
-		// them all and hands the thread back: Go never closes the events of a
-		// thread that dies locked.
-		runtime.LockOSThread()
-		defer runtime.UnlockOSThread()
-		r.run(ctx, profile)
+	guard.Go("Launcher residente", func() {
+		worker.serve(func() {
+			defer r.background(r.save)()
+			// Hotkeys belong to the thread that registered them. The shutdown removes
+			// them all and hands the thread back: Go never closes the events of a
+			// thread that dies locked.
+			runtime.LockOSThread()
+			defer runtime.UnlockOSThread()
+			r.run(ctx, profile)
+		})
 	})
 	return worker, nil
 }

@@ -233,6 +233,10 @@ func wallOrNever() uint64 {
 	return now
 }
 
+// FeedCatch recoge el pánico de un lector del Feed. Lo pone quien arranca, con
+// guard.Catch: guard no se puede importar aquí (guard → diagnostics → ipc).
+var FeedCatch = func(name string, down func()) {}
+
 // Feed repite la lectura de derechos, y si se pide la de cuenta, hasta Close.
 type Feed struct {
 	mu      sync.Mutex
@@ -275,6 +279,7 @@ func startFeed(readPolicy func(*pipe.Event) (Policy, error),
 	}
 	f := &Feed{stop: stop, initial: make(chan struct{})}
 	f.workers.Go(func() {
+		defer FeedCatch("lector de derechos", nil)
 		var cursor cursorRights
 		for first := true; !stop.IsSet(); first = false {
 			policy, err := readPolicy(stop)
@@ -293,6 +298,7 @@ func startFeed(readPolicy func(*pipe.Event) (Policy, error),
 		return f, nil
 	}
 	f.workers.Go(func() {
+		defer FeedCatch("lector de cuenta", nil)
 		var probe accountProbe
 		for !stop.IsSet() {
 			var epoch uint64

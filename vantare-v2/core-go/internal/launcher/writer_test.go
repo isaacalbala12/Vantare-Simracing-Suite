@@ -38,3 +38,17 @@ func TestWriterNeverBlocksAndKeepsTheLatest(t *testing.T) {
 		t.Fatal("cierre", since)
 	}
 }
+
+// Un pánico al escribir no cierra el proceso ni frena a quien publica, y el
+// cierre no da el estado por escrito.
+func TestAPanickingWriterOnlyLosesTheStatus(t *testing.T) {
+	entered := make(chan struct{})
+	w := NewWriter(func([]byte) { close(entered); panic("disco") })
+	w.Put(nil)
+	<-entered
+	w.Put(nil)
+	w.Put(nil)
+	if w.Close(time.Now().Add(100 * time.Millisecond)) {
+		t.Fatal("dado por escrito")
+	}
+}

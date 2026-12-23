@@ -3,7 +3,7 @@ package launcher
 import (
 	"time"
 
-	"vantare/core/internal/services/diagnostics"
+	"vantare/core/internal/guard"
 )
 
 // WriterClose es lo que espera un cierre que no conoce su plazo total.
@@ -18,13 +18,12 @@ type Writer struct {
 
 func NewWriter(write func([]byte)) *Writer {
 	w := &Writer{make(chan []byte, 1), make(chan struct{})}
-	go func() {
-		defer close(w.done)
-		defer diagnostics.CapturePanic()
+	guard.Go("escritor de estado", func() {
 		for data := range w.pending {
 			write(data)
 		}
-	}()
+		close(w.done) // tras un pánico no se cierra: Close dirá que no salió
+	})
 	return w
 }
 

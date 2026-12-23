@@ -9,8 +9,8 @@ import (
 	"sync"
 	"time"
 
+	"vantare/core/internal/guard"
 	"vantare/core/internal/ipc"
-	"vantare/core/internal/services/diagnostics"
 )
 
 // Status es el estado de un aviso de progreso.
@@ -256,20 +256,17 @@ func Start(document Document, profile Profile, found func([]App) Discovery, proc
 
 func spawn(r *run, lease *Lease, work func() ipc.ChainOutcome) *Chain {
 	c := &Chain{Progress: r.progress, run: r, done: make(chan struct{})}
-	go func() {
+	guard.Go("cadena Launcher", func() {
 		defer close(c.done)
 		defer func() {
-			if panicked := recover(); panicked != nil {
-				c.result = failed(ipc.ChainFailureWorkerPanicked)
-			}
 			r.cancel.commitTerminal()
 			if lease != nil {
 				lease.Close()
 			}
 		}()
-		defer diagnostics.CapturePanic() // anota y deja que el recover de arriba informe
+		defer guard.Catch("cadena Launcher", func() { c.result = failed(ipc.ChainFailureWorkerPanicked) })
 		c.result = work()
-	}()
+	})
 	return c
 }
 

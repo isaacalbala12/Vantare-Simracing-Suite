@@ -43,7 +43,7 @@ func closing(h module.Host) bool {
 func (m *Module) serve(h module.Host) bool {
 	status := h.Status()
 	a := status.Access
-	ok := m.state.observe(status.AccountGeneration, a.Verified && !a.Blocked && a.Strategy)
+	ok := m.state.observe(status.AccountGeneration, status.Person, a.Verified && !a.Blocked && a.Strategy)
 	m.state.poll()
 	// Con un cierre pendiente no se atiende, pero tampoco se suelta nada.
 	return ok && !closing(h)

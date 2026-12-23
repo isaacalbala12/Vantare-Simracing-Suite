@@ -144,14 +144,14 @@ func TestTicketDiesWithAccessOrAccount(t *testing.T) {
 	target := r.file("never.json")
 	a, b := "account-a", "account-b"
 	must[view](t)(pick(s, modeSaveAs, now))
-	if !s.observe(&a, true) || !s.observe(&b, true) {
+	if !s.observe(&a, "", true) || !s.observe(&b, "", true) {
 		t.Fatal("sin acceso")
 	}
 	_, err = answerFile(s, &target, now)
 	wantError(t, err, module.ErrDenied)
 	must[view](t)(s.open())
 	must[view](t)(pick(s, modeSaveAs, now))
-	s.observe(&b, false)
+	s.observe(&b, "", false)
 	_, err = answerFile(s, &target, now)
 	wantError(t, err, module.ErrDenied)
 	if _, err := os.Stat(target); err == nil {
@@ -270,7 +270,7 @@ func TestOpenedFileIsWhereTheDocumentLives(t *testing.T) {
 	}
 	// Otra cuenta vuelve al primario.
 	account := "account-b"
-	s.observe(&account, true)
+	s.observe(&account, "", true)
 	_, err = s.viewOpened()
 	wantError(t, err, module.ErrDenied)
 	if v = must[view](t)(s.open()); v.File.Name != primaryName {

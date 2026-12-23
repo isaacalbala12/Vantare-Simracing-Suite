@@ -356,7 +356,7 @@ func (h *Host) accountResponse(sequence uint64) ipc.AccountControlResponse {
 		if generation, ok := h.owner.AccountGeneration(); ok {
 			policy := h.policy
 			policy.Error = nil
-			response.Observation = &ipc.AccountObservation{Generation: generation, Policy: policy}
+			response.Observation = &ipc.AccountObservation{Generation: generation, Policy: policy, Person: h.owner.AccountPerson()}
 		}
 	}
 	return response

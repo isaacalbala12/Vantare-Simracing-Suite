@@ -439,7 +439,7 @@ func TestFormFollowsTheDraft(t *testing.T) {
 	r := newRoot(t)
 	s := r.state()
 	a, b, c := "account-a", "account-b", "account-c"
-	s.observe(&a, true)
+	s.observe(&a, "", true)
 	empty := must[view](t)(s.open())
 	if empty.Form != nil || empty.File.Name != primaryName {
 		t.Fatalf("%+v", empty)
@@ -481,13 +481,13 @@ func TestFormFollowsTheDraft(t *testing.T) {
 	if draft.Form.Fields.Team != "Draft team" || must[view](t)(r.state().open()).Form.Fields.Team != "Local team" {
 		t.Fatal("el formulario es el del borrador, no el del archivo")
 	}
-	s.observe(&b, true)
+	s.observe(&b, "", true)
 	_, err := s.viewOpened()
 	wantError(t, err, module.ErrDenied)
 	if v := must[view](t)(s.open()); !sameJSON(t, v.Form, saved.Form) || s.view().File == nil {
 		t.Fatalf("%+v", v.Form)
 	}
-	s.observe(&c, true)
+	s.observe(&c, "", true)
 	if s.view().File != nil {
 		t.Fatal("sin sesión no hay archivo")
 	}

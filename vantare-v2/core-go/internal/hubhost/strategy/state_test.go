@@ -495,7 +495,7 @@ func TestAccountChangesAndRunningCalculation(t *testing.T) {
 		r.write(primaryName, document(t, "2.1.0", "event-1"))
 		s := r.state()
 		a, b := "account-a", "account-b"
-		s.observe(&a, true)
+		s.observe(&a, "", true)
 		saved := must[view](t)(s.open())
 		draft := saved
 		if !switches {
@@ -515,12 +515,12 @@ func TestAccountChangesAndRunningCalculation(t *testing.T) {
 		}
 		running := s.view()
 		if switches {
-			s.observe(&b, true)
+			s.observe(&b, "", true)
 			_, err := s.viewOpened()
 			wantError(t, err, module.ErrDenied)
 		} else {
 			// La identidad y el acceso se releen en una renovación.
-			if s.observe(&a, false) || s.observe(nil, true) || s.observe(nil, false) || !s.observe(&a, true) {
+			if s.observe(&a, "", false) || s.observe(nil, "", true) || s.observe(nil, "", false) || !s.observe(&a, "", true) {
 				t.Fatal("observe")
 			}
 			if !sameJSON(t, must[view](t)(s.viewOpened()), running) || running.Revision != draft.Revision || !running.Dirty {

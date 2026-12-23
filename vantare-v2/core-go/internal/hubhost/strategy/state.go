@@ -36,6 +36,7 @@ type state struct {
 	path       string
 	ticket     *ticket
 	generation *string
+	person     string
 	opened     bool
 	doc        *core.Document
 	// hasInputs y accepted se calculan una vez por documento, en setDoc.
@@ -57,21 +58,25 @@ func newState(files module.Files, root string) *state {
 func (s *state) primary() string { return filepath.Join(s.root, primaryName) }
 
 // observe sigue la cuenta y el acceso; dice si se puede servir. Perder el acceso
-// solo suspende: solo otra cuenta descarta el borrador y el cálculo.
-func (s *state) observe(generation *string, allowed bool) bool {
+// o no saber quién es solo suspende: solo otra persona descarta el borrador y el
+// cálculo. La generación cambia en cada arranque del núcleo; person, no.
+func (s *state) observe(generation *string, person string, allowed bool) bool {
 	if !allowed || generation == nil && s.generation != nil {
 		s.ticket = nil
 		return false
 	}
 	if !sameText(s.generation, generation) {
-		s.retire()
+		if person == "" || person != s.person {
+			s.retire()
+		}
+		s.ticket = nil
+		s.generation = nil
 		if generation != nil {
 			copied := *generation
 			s.generation = &copied
-		} else {
-			s.generation = nil
 		}
 	}
+	s.person = person
 	return true
 }
 
@@ -432,7 +437,7 @@ func (s *state) replaceDocument(current *state) {
 	s.calc.invalidate(false)
 	current.calc, current.ticket = s.calc, s.ticket
 	current.opened = true
-	current.generation = s.generation
+	current.generation, current.person = s.generation, s.person
 	*s = *current
 }
 

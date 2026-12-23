@@ -275,9 +275,9 @@ func (l *Link) Status(now time.Time) module.CoreStatus {
 	if wall, err := ipc.WallMS(); err == nil {
 		access = accessView(policy, wall)
 	}
-	generation := ""
+	generation, person := "", ""
 	if o := l.rights.AccountObservation(); o != nil {
-		generation = string(o.Generation)
+		generation, person = string(o.Generation), o.Person
 	}
 	l.observeAccount(generation)
 	l.observeAuthority(access)
@@ -287,7 +287,7 @@ func (l *Link) Status(now time.Time) module.CoreStatus {
 		// está en pista.
 		Live: policy.Epoch > 0 && policy.Live}
 	if generation != "" {
-		status.AccountGeneration = &generation
+		status.AccountGeneration, status.Person = &generation, person
 	}
 	switch {
 	case l.photos.Incompatible():

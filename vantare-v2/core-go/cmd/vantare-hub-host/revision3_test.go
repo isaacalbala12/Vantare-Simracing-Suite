@@ -23,12 +23,13 @@ import (
 type movableCore struct {
 	signedIn
 	generation *string
+	person     string
 	live       bool
 }
 
 func (c *movableCore) Status(now time.Time) module.CoreStatus {
 	status := c.signedIn.Status(now)
-	status.AccountGeneration, status.Live = c.generation, c.live
+	status.AccountGeneration, status.Person, status.Live = c.generation, c.person, c.live
 	if c.generation == nil {
 		status.Rights, status.Access = module.Unavailable, module.AccessView{}
 	}
@@ -55,7 +56,7 @@ func newDesk(t *testing.T) *desk {
 		t.Fatal(err)
 	}
 	generation := qaAccount
-	core := &movableCore{generation: &generation}
+	core := &movableCore{generation: &generation, person: "persona-a"}
 	out := &bytes.Buffer{}
 	session, err := hubhost.NewSession(hubhost.Options{Core: core, Out: out, Modules: a.Modules})
 	if err != nil {
@@ -148,6 +149,24 @@ func TestRevision3CoreRestartKeepsTheStrategyDraft(t *testing.T) {
 	d.core.generation = &again
 	d.tick()
 	d.mustKeepDraft("núcleo relanzado con la misma cuenta")
+}
+
+// Lo que otra persona no puede ver es el borrador: ni tras relanzar el núcleo ni
+// entrando en la misma sesión del Hub, y tampoco vuelve a quien lo dejó.
+func TestRevision3AnotherPersonNeverSeesTheStrategyDraft(t *testing.T) {
+	d := newDesk(t)
+	d.draft()
+	d.core.generation = nil // no se sabe quién es: ni se enseña ni se borra
+	if got := d.send(`{"kind":"request","id":90,"request":{"method":"strategy.view"}}`); strings.Contains(got, "Mi carrera") {
+		t.Error("se enseña sin saber quién es:", got)
+	}
+	other := strings.Repeat("c", 64)
+	d.core.generation, d.core.person = &other, "persona-b"
+	for _, method := range []string{"strategy.view", "strategy.open", "strategy.view"} {
+		if got := d.send(`{"kind":"request","id":91,"request":{"method":"` + method + `"}}`); strings.Contains(got, "Mi carrera") {
+			t.Error("otra persona ve el borrador:", method, got)
+		}
+	}
 }
 
 // Medio emoji es una cadena válida en JavaScript y JSON.stringify la escribe

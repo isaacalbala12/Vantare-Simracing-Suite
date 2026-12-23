@@ -179,6 +179,15 @@ func (o *Owner) AccountGeneration() (ipc.AccountGeneration, bool) {
 	return o.accountGeneration, true
 }
 
+// AccountPerson es la huella estable de la cuenta vinculada, "" sin ella. A
+// diferencia de la generación sobrevive a un reinicio; no vale para autorizar.
+func (o *Owner) AccountPerson() string {
+	if _, ok := o.AccountGeneration(); !ok {
+		return ""
+	}
+	return services.ContentHash([]byte("vantare.account-person.v1\x00" + o.boundSubject))
+}
+
 func (o *Owner) quarantineBinding(issue CacheIssue, now time.Time) error {
 	if o.verifier == nil {
 		return services.ErrUnconfigured

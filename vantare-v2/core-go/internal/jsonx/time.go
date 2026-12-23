@@ -24,6 +24,9 @@ func ParseRFC3339(s string) (time.Time, error) {
 	if i := len(normal) - len("−00:00"); strings.HasPrefix(normal[i:], "−") {
 		normal = normal[:i] + "-" + normal[i+len("−"):]
 	}
+	if len(normal) < 20 {
+		return time.Time{}, errInstant
+	}
 	leap := normal[17:19] == "60"
 	if leap {
 		normal = normal[:17] + "59" + normal[19:]

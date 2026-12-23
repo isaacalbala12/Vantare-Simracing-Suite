@@ -25,6 +25,7 @@ func TestTimestampsAcceptedLikeChrono(t *testing.T) {
 		"2026-01-02T24:00:00Z":       "",
 		"2026-02-29T00:00:00Z":       "",
 		"2026-01-02T03:04:05+01:00Z": "",
+		"2026-01-02T0−00:00":         "", // el signo Unicode ocupa tres bytes
 	} {
 		got := ""
 		if at, err := ParseRFC3339(s); err == nil {

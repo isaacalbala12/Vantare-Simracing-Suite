@@ -46,7 +46,7 @@ type Discovery struct {
 	Warnings               []string
 }
 
-const scanBudget = 20_000
+var scanBudget = 20_000 // variable solo para las pruebas
 
 func expand(template string) (string, bool) {
 	rest, ok := strings.CutPrefix(template, "%")

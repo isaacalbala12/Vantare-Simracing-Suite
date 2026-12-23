@@ -107,6 +107,7 @@ func count(events []Progress, step int, status Status) int {
 func end(events []Progress) Progress { return events[len(events)-1] }
 
 func TestChainRunsProcessesAndReportsFailures(t *testing.T) {
+	t.Parallel()
 	for _, exit := range []string{"0", "7"} {
 		r := newRig(t, exit)
 		events := collect(t, r.start(t, nil))
@@ -128,6 +129,7 @@ func TestChainRunsProcessesAndReportsFailures(t *testing.T) {
 }
 
 func TestRetryPolicies(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		retry         Retry
 		first, second int
@@ -145,6 +147,7 @@ func TestRetryPolicies(t *testing.T) {
 }
 
 func TestContinueStopAndSelectedRetry(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, "5")
 	r.profile.Steps = append(r.profile.Steps, r.step("helper-exit", "0"))
 	events := collect(t, r.start(t, nil))
@@ -170,6 +173,7 @@ func TestContinueStopAndSelectedRetry(t *testing.T) {
 }
 
 func TestContinueWhenDiscoveryLacksFirstApp(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, "0")
 	r.profile.ContinueOnError = true
 	r.profile.Steps = append(List[Step]{{AppID: "obs"}}, r.profile.Steps...)
@@ -180,6 +184,7 @@ func TestContinueWhenDiscoveryLacksFirstApp(t *testing.T) {
 }
 
 func TestExternalProcessIsNeverClosed(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, "7")
 	existing := external(t, r.exe())
 	// Reutiliza sin lanzar.
@@ -223,6 +228,7 @@ func TestExternalProcessIsNeverClosed(t *testing.T) {
 }
 
 func TestRestartNeedsOriginalHandle(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, "0")
 	r.args("helper-wait")
 	chain := r.start(t, nil)
@@ -254,6 +260,7 @@ func TestRestartNeedsOriginalHandle(t *testing.T) {
 }
 
 func TestClosePoliciesOnCancel(t *testing.T) {
+	t.Parallel()
 	for _, closing := range []Close{CloseLeave, CloseStarted, CloseAsk} {
 		r := newRig(t, "0")
 		r.args("helper-wait")

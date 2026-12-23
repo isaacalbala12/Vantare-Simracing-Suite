@@ -81,6 +81,12 @@ func TestOnboardingAcc(t *testing.T) {
 }
 
 func TestSteamBudgetAndRootPreference(t *testing.T) {
+	// Crear 20 000 archivos costaba un minuto: se fija el tope y se prueba con uno pequeño.
+	if scanBudget != 20_000 {
+		t.Fatal(scanBudget)
+	}
+	scanBudget = 50
+	t.Cleanup(func() { scanBudget = 20_000 })
 	root := t.TempDir()
 	filler := filepath.Join(root, "a", "steamapps", "common")
 	check(t, os.MkdirAll(filler, 0o755))

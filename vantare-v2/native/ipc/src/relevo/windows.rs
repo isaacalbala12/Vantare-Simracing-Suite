@@ -35,6 +35,8 @@ const VERSION: u64 = 0x5652_4c56_0000_0001;
 /// Versión, PID del dueño y dos datos.
 const CAMPOS: usize = 4;
 const BYTES: usize = CAMPOS * size_of::<u64>();
+#[allow(clippy::cast_possible_truncation)] // cuatro campos
+const MEDIDA: u32 = BYTES as u32;
 
 fn nombre(tuberia: &str, lado: &str) -> Vec<u16> {
     wide(&format!(
@@ -73,7 +75,9 @@ impl Drop for Vista {
 /// Aviso propio. Al soltarlo desaparece (quien lee no conserva referencias).
 struct Aviso {
     vista: Vista,
-    _seccion: OwnedHandle,
+    /// Mientras esté abierto, el aviso existe.
+    #[allow(dead_code)]
+    seccion: OwnedHandle,
 }
 
 impl Aviso {
@@ -93,7 +97,7 @@ impl Aviso {
                 &raw const seguridad,
                 PAGE_READWRITE,
                 0,
-                BYTES as u32,
+                MEDIDA,
                 nombre.as_ptr(),
             );
             (seccion, GetLastError())
@@ -113,10 +117,7 @@ impl Aviso {
         campos[3].store(datos[1], Ordering::Relaxed);
         // La versión, al final: hasta entonces el aviso no se entiende.
         campos[0].store(VERSION, Ordering::Release);
-        Ok(Self {
-            vista,
-            _seccion: seccion,
-        })
+        Ok(Self { vista, seccion })
     }
 
     fn poner(&self, campo: usize, valor: u64) {
@@ -376,7 +377,7 @@ mod tests {
         unsafe {
             assert_ne!(ConvertStringSidToSidW(texto.as_ptr(), &raw mut sid), 0);
             assert_ne!(ConvertSidToStringSidW(sid, &raw mut salida), 0);
-            let largo = (0..).take_while(|i| *salida.add(*i) != 0).count();
+            let largo = (0..256).take_while(|i| *salida.add(*i) != 0).count();
             let completo = String::from_utf16_lossy(std::slice::from_raw_parts(salida, largo));
             windows_sys::Win32::Foundation::LocalFree(salida.cast());
             windows_sys::Win32::Foundation::LocalFree(sid);
@@ -415,7 +416,7 @@ mod tests {
         // SAFETY: sección viva; punteros de salida válidos.
         let error = unsafe {
             GetSecurityInfo(
-                aviso._seccion.as_raw_handle(),
+                aviso.seccion.as_raw_handle(),
                 SE_KERNEL_OBJECT,
                 DACL_SECURITY_INFORMATION,
                 std::ptr::null_mut(),

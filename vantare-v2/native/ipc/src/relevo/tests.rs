@@ -1,7 +1,7 @@
 use super::*;
 
-fn r(id: u64, latido: u64) -> Option<Reclamacion> {
-    Some(Reclamacion { id, latido })
+fn r(id: u64, latido: u64) -> Reclamacion {
+    Reclamacion { id, latido }
 }
 
 const PINTA: OrdenPrincipal = OrdenPrincipal {
@@ -15,45 +15,53 @@ fn cede_al_ver_latir_y_da_el_acuse_despues_de_quitarlo() {
     let (mut p, orden) = Principal::arrancar(0, None);
     assert_eq!(orden, PINTA);
     // Verla una vez no basta: un aviso quieto no quita nada.
-    assert_eq!(p.paso(500, r(7, 1)), PINTA);
-    assert_eq!(p.paso(1000, r(7, 1)), PINTA);
-    let cede = p.paso(1500, r(7, 3));
+    assert_eq!(p.paso(500, Some(r(7, 1))), PINTA);
+    assert_eq!(p.paso(1000, Some(r(7, 1))), PINTA);
+    let cede = p.paso(1500, Some(r(7, 3)));
     assert!(!cede.pintar && cede.acuse == 0, "{cede:?}");
-    assert_eq!(p.paso(1550, r(7, 4)).acuse, 0, "aún no está en pantalla");
-    assert_eq!(p.paso(1600, r(7, 5)).acuse, 7);
+    assert_eq!(
+        p.paso(1550, Some(r(7, 4))).acuse,
+        0,
+        "aún no está en pantalla"
+    );
+    assert_eq!(p.paso(1600, Some(r(7, 5))).acuse, 7);
 }
 
 #[test]
 fn recupera_al_soltar_al_colgarse_y_con_otra_reclamacion() {
-    let (mut p, orden) = Principal::arrancar(0, r(7, 1));
+    let (mut p, orden) = Principal::arrancar(0, Some(r(7, 1)));
     assert_eq!((orden.pintar, orden.acuse), (false, 7), "aún no ha pintado");
     assert_eq!(p.paso(500, None), PINTA);
 
-    let (mut p, _) = Principal::arrancar(0, r(7, 1));
+    let (mut p, _) = Principal::arrancar(0, Some(r(7, 1)));
     for t in [500, 1000, 1500] {
-        assert!(!p.paso(t, r(7, 1)).pintar, "{t}");
+        assert!(!p.paso(t, Some(r(7, 1))).pintar, "{t}");
     }
-    let colgado = p.paso(2000, r(7, 1));
+    let colgado = p.paso(2000, Some(r(7, 1)));
     assert!(colgado.pintar && colgado.matar && colgado.acuse == 0);
     assert_eq!(
-        p.paso(2500, r(7, 1)),
+        p.paso(2500, Some(r(7, 1))),
         PINTA,
         "sin latir no se vuelve a ceder"
     );
-    assert!(!p.paso(3000, r(7, 2)).pintar, "si revive, otra vez");
+    assert!(!p.paso(3000, Some(r(7, 2))).pintar, "si revive, otra vez");
 
-    let (mut p, _) = Principal::arrancar(0, r(7, 1));
-    assert_eq!(p.paso(500, r(8, 1)), PINTA, "la nueva aún no ha latido");
+    let (mut p, _) = Principal::arrancar(0, Some(r(7, 1)));
+    assert_eq!(
+        p.paso(500, Some(r(8, 1))),
+        PINTA,
+        "la nueva aún no ha latido"
+    );
 }
 
 #[test]
 fn lo_que_el_principal_ha_estado_parado_no_cuenta_contra_el_suplente() {
-    let (mut p, _) = Principal::arrancar(0, r(7, 1));
-    assert!(!p.paso(500, r(7, 2)).pintar);
-    let tras = p.paso(30_000, r(7, 2));
+    let (mut p, _) = Principal::arrancar(0, Some(r(7, 1)));
+    assert!(!p.paso(500, Some(r(7, 2))).pintar);
+    let tras = p.paso(30_000, Some(r(7, 2)));
     assert!(!tras.pintar && !tras.matar, "{tras:?}");
-    assert!(p.paso(30_500, r(7, 2)).acuse == 7);
-    assert!(!p.paso(31_000, r(7, 2)).matar);
+    assert_eq!(p.paso(30_500, Some(r(7, 2))).acuse, 7);
+    assert!(!p.paso(31_000, Some(r(7, 2))).matar);
 }
 
 #[test]
@@ -120,6 +128,7 @@ struct Nuevo {
 }
 
 #[derive(Default)]
+#[allow(clippy::struct_excessive_bools)] // estado de una simulación
 struct Mundo {
     t: u64,
     gpui: Option<Gpui>,

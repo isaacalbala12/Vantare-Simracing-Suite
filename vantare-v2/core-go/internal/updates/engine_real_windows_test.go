@@ -11,6 +11,7 @@ package updates
 import (
 	"archive/zip"
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -952,5 +953,94 @@ func TestEngineWithoutASoundMotorOffersRepair(t *testing.T) {
 	after, err := os.ReadFile(p.path("state.json"))
 	if err != nil || !bytes.Equal(after, state) || !p.exists("boot-pending.json") {
 		t.Fatal("cambió la instalación", err)
+	}
+}
+
+var brokenMarkers = []string{"", "{", `{"schema":2,"trial":true}`}
+
+// Un marcador que no se entiende se aparta con su contenido y el arranque sigue:
+// la versión nueva vuelve a estar a prueba y, como no abre, se vuelve atrás.
+func TestEngineABrokenMarkerNeverBlocksTheStart(t *testing.T) {
+	for _, content := range brokenMarkers {
+		for _, damaged := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%q dañada=%v", content, damaged), func(t *testing.T) {
+				p, _, pending := pendingPair(t)
+				if damaged {
+					damages["manifiesto alterado"](t, pending)
+				}
+				write(t, p.path("boot-pending.json"), []byte(content))
+				offered := 0
+				code, err := launcher(&offered).Run([]string{"--root", "-Root", p.root})
+				if code != 0 || err != nil || offered != 0 {
+					t.Fatal(code, err, offered)
+				}
+				p.active(installedVersion)
+				if p.exists("boot-pending.json") {
+					t.Fatal("sigue por confirmar")
+				}
+				kept, err := os.ReadFile(p.path("boot-pending.invalid.json"))
+				if err != nil || string(kept) != content {
+					t.Fatal("sin constancia", err, string(kept))
+				}
+			})
+		}
+	}
+}
+
+// El motor cortado mientras arregla un marcador deja siempre una versión buena.
+func TestEngineKilledWhileSettlingAMarker(t *testing.T) {
+	realMotor(t)
+	// superseded es el marcador de un Setup cortado antes de activar la suya.
+	superseded := func(t *testing.T, p product) []byte {
+		var previous map[string]any
+		raw, err := os.ReadFile(p.path("boot-pending.json"))
+		if err == nil {
+			err = json.Unmarshal(raw, &previous)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		return encode(t, map[string]any{
+			"schema": 1, "previous": p.first, "version": "0.0.991",
+			"stagedGeneration": strings.Repeat("c", 32), "manifestSha256": strings.Repeat("d", 64),
+			"superseded": previous,
+		})
+	}
+	for name, marker := range map[string]func(t *testing.T, p product) []byte{
+		"ilegible":   func(*testing.T, product) []byte { return []byte("{") },
+		"sustituido": superseded,
+	} {
+		t.Run(name, func(t *testing.T) {
+			p, _, _ := pendingPair(t)
+			broken := marker(t, p)
+			write(t, p.path("boot-pending.json"), broken)
+			settled := false
+			sweep(t, name, func(m Motor) error {
+				if settled {
+					return nil
+				}
+				_, err := m.DiscardStaleBootMarker(p.root)
+				return err
+			}, func(bool) {
+				current, err := os.ReadFile(p.path("boot-pending.json"))
+				if err != nil {
+					t.Fatal("se perdió la vuelta atrás:", err)
+				}
+				if got := p.recover(Motor{}); got != nextVersion {
+					t.Fatal(got)
+				}
+				p.active(nextVersion)
+				if bytes.Equal(current, broken) {
+					// Cortado antes de arreglarlo: se deja otra vez como estaba.
+					write(t, p.path("boot-pending.json"), broken)
+				} else {
+					settled = true
+				}
+			})
+			if restored, err := (Motor{}).Rollback(p.root, true); !restored || err != nil {
+				t.Fatal(restored, err)
+			}
+			p.active(installedVersion)
+		})
 	}
 }

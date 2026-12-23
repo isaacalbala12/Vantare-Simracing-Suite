@@ -41,6 +41,12 @@ type Module struct {
 	sent   []byte
 }
 
+var _ interface {
+	module.Module
+	module.Ticker
+	module.Subscriber
+} = (*Module)(nil)
+
 // New edita la disposición de path.
 func New(files module.Files, path string) *Module {
 	return &Module{files: files, path: path, Monitors: snapshotMonitors}
@@ -104,7 +110,9 @@ type valueReply struct {
 	Value View `json:"value"`
 }
 
-// overhead es lo que añade el mayor mensaje que puede llevar una vista.
+// overhead es lo que añade el mayor mensaje que puede llevar una vista. Cuenta
+// "studio.duplicate", 6 bytes más largo que el "studio.add" que mide Rust: en
+// ese margen Rust no podría escribir la respuesta.
 var overhead = sync.OnceValue(func() int {
 	empty := unavailable(Missing, nil)
 	bare, err := jsonx.Marshal(empty)

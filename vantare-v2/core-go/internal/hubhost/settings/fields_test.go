@@ -19,7 +19,7 @@ func TestParseFieldsLimits(t *testing.T) {
 			t.Error(ok, err)
 		}
 	}
-	for _, bad := range []string{object(65), `{"` + strings.Repeat("k", 129) + `":1}`, `{"a":1,"a":2}`, `{}{}`, `{"a":1} x`, `{"a":1`, `[1]`, ``} {
+	for _, bad := range []string{object(65), `{"` + strings.Repeat("k", 129) + `":1}`, `{"a":1,"a":2}`, `{}{}`, `{"a":1} x`, `{"a":1`, `[1]`, ``, "{\"a\":\"\xff\"}"} {
 		if _, err := ParseFields([]byte(bad)); err == nil {
 			t.Error("accepted", bad)
 		}

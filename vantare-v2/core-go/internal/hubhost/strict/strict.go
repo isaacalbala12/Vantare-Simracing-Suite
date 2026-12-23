@@ -16,6 +16,8 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+
+	"vantare/core/internal/jsonx"
 )
 
 var (
@@ -29,9 +31,14 @@ func Unmarshal(data []byte, v any) error {
 	if t == nil || t.Kind() != reflect.Pointer {
 		return errors.New("strict: destino sin puntero")
 	}
+	// Texto roto, anidamiento y números fuera de rango: encoding/json los cambia o
+	// los deja pasar.
+	if err := jsonx.Validate(data); err != nil {
+		return err
+	}
 	d := json.NewDecoder(bytes.NewReader(data))
 	d.UseNumber()
-	if err := check(d, t.Elem(), 0); err != nil {
+	if err := check(d, t.Elem()); err != nil {
 		return err
 	}
 	if _, err := d.Token(); err != io.EOF {
@@ -40,10 +47,7 @@ func Unmarshal(data []byte, v any) error {
 	return json.Unmarshal(data, v)
 }
 
-// Límite de anidamiento de serde_json.
-const depthLimit = 128
-
-func check(d *json.Decoder, t reflect.Type, depth int) error {
+func check(d *json.Decoder, t reflect.Type) error {
 	var raw json.RawMessage
 	if t == rawMessage || t.Kind() == reflect.Interface {
 		return d.Decode(&raw)
@@ -77,9 +81,6 @@ func check(d *json.Decoder, t reflect.Type, depth int) error {
 		}
 		return errors.New("strict: null no admitido")
 	}
-	if depth++; depth > depthLimit {
-		return errors.New("strict: demasiado anidado")
-	}
 	switch t.Kind() {
 	case reflect.Struct:
 		if tok != json.Delim('{') {
@@ -100,7 +101,7 @@ func check(d *json.Decoder, t reflect.Type, depth int) error {
 				return fmt.Errorf("strict: campo repetido %q", key)
 			}
 			seen[i] = true
-			if err := check(d, fields[i].t, depth); err != nil {
+			if err := check(d, fields[i].t); err != nil {
 				return err
 			}
 		}
@@ -117,7 +118,7 @@ func check(d *json.Decoder, t reflect.Type, depth int) error {
 			if _, err := d.Token(); err != nil {
 				return err
 			}
-			if err := check(d, t.Elem(), depth); err != nil {
+			if err := check(d, t.Elem()); err != nil {
 				return err
 			}
 		}
@@ -127,7 +128,7 @@ func check(d *json.Decoder, t reflect.Type, depth int) error {
 		}
 		n := 0
 		for ; d.More(); n++ {
-			if err := check(d, t.Elem(), depth); err != nil {
+			if err := check(d, t.Elem()); err != nil {
 				return err
 			}
 		}

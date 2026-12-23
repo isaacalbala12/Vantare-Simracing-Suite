@@ -3,6 +3,7 @@ package hubhost
 import (
 	"bytes"
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -320,4 +321,25 @@ func TestEachScreenNotesItsFailuresInItsSection(t *testing.T) {
 			t.Error(method, events)
 		}
 	}
+}
+
+// Rust no admite el mensaje y cierra la sesión (frame.rs): nada se cambia por «�».
+func TestBrokenTextEndsTheSession(t *testing.T) {
+	deep := func(n int) string { return strings.Repeat("[", n) + strings.Repeat("]", n) }
+	for name, message := range map[string]string{
+		"media pareja": `{"kind":"request","id":1,"request":{"method":"fast","x":"\ud83c"}}`,
+		"en una clave": `{"kind":"request","id":1,"request":{"method":"fast","\udf00":1}}`,
+		"utf-8 roto":   "{\"kind\":\"request\",\"id\":1,\"request\":{\"method\":\"fast\",\"x\":\"\xff\"}}",
+		"128 anidados": `{"kind":"request","id":1,"request":{"method":"fast","x":` + deep(126) + `}}`,
+	} {
+		r := newRig(t, false)
+		if _, err := r.s.Receive([]byte(message)); err == nil {
+			t.Error(name, "accepted")
+		}
+		if len(r.core.sent) != 0 {
+			t.Error(name, "reached the core")
+		}
+	}
+	r := newRig(t, false)
+	r.send(`{"kind":"request","id":1,"request":{"method":"fast","x":` + deep(125) + `}}`)
 }

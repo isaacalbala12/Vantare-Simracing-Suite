@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 	"vantare/core/internal/hubhost/strict"
 
 	"vantare/core/internal/hubhost/module"
@@ -36,6 +37,9 @@ type Fields map[string]json.RawMessage
 
 // ParseFields exige un objeto de hasta 64 claves de hasta 128 bytes.
 func ParseFields(data []byte) (Fields, error) {
+	if !utf8.Valid(data) {
+		return nil, errLayout
+	}
 	fields := Fields{}
 	err := strict.Members(data, func(key string, value json.RawMessage) error {
 		if _, used := fields[key]; used || len(key) > 128 || len(fields) >= 64 {

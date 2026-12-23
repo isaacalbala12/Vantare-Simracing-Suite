@@ -11,7 +11,6 @@ import (
 	"math"
 	"slices"
 	"strings"
-	"unicode/utf8"
 
 	"vantare/core/internal/domain"
 	"vantare/core/internal/ipc/files"
@@ -22,11 +21,6 @@ import (
 type CanvasResolution struct {
 	Width  jsonx.F32 `json:"width" required:"true"`
 	Height jsonx.F32 `json:"height" required:"true"`
-}
-
-func (c *CanvasResolution) UnmarshalJSON(data []byte) error {
-	type wire CanvasResolution
-	return decodeObject(data, (*wire)(c), true)
 }
 
 func (c CanvasResolution) Valid() bool {
@@ -42,6 +36,7 @@ var (
 	layoutLanguages = []string{domain.LanguageEs: "es", domain.LanguageEn: "en"}
 )
 
+func (LayoutPreferences) customJSON() {}
 func (p LayoutPreferences) MarshalJSON() ([]byte, error) {
 	if int(p.Units) >= len(layoutUnits) || int(p.Language) >= len(layoutLanguages) {
 		return nil, protocol("preferencias desconocidas")
@@ -57,7 +52,7 @@ func (p *LayoutPreferences) UnmarshalJSON(data []byte) error {
 		Units    string `json:"units" required:"true"`
 		Language string `json:"language" required:"true"`
 	}
-	if err := decodeObject(data, &stored, true); err != nil {
+	if err := strictJSON(data, &stored); err != nil {
 		return err
 	}
 	units, language := slices.Index(layoutUnits, stored.Units), slices.Index(layoutLanguages, stored.Language)
@@ -76,8 +71,8 @@ const (
 	OffTrackHide          OffTrack = "hide"
 )
 
-func (v *OffTrack) UnmarshalJSON(data []byte) error {
-	return decodeEnum(data, v, "", OffTrackInherit, OffTrackAlwaysVisible, OffTrackHide)
+func (OffTrack) variants() []string {
+	return []string{string(OffTrackInherit), string(OffTrackAlwaysVisible), string(OffTrackHide)}
 }
 
 type Instance struct {
@@ -93,15 +88,10 @@ type Instance struct {
 	OffTrack OffTrack              `json:"offTrack"`
 }
 
-func (i *Instance) UnmarshalJSON(data []byte) error {
-	type wire Instance
-	v := wire{Visible: true, ShowIn: domain.DefaultShowIn(), Opacity: 1, Geometry: domain.DefaultGeometry(), OffTrack: OffTrackInherit}
-	if err := decodeOver(data, &v, true); err != nil {
-		return err
-	}
-	*i = Instance(v)
-	return nil
+func (i *Instance) setDefaults() {
+	*i = Instance{Visible: true, ShowIn: domain.DefaultShowIn(), Opacity: 1, Geometry: domain.DefaultGeometry(), OffTrack: OffTrackInherit}
 }
+func (i *Instance) UnmarshalJSON(data []byte) error { return strictJSON(data, i) }
 
 func (i Instance) MarshalJSON() ([]byte, error) {
 	out := struct {
@@ -143,23 +133,8 @@ func DefaultLayout() Layout {
 	return Layout{Version: LayoutVersion, Performance: domain.DefaultPerformancePreferences()}
 }
 
-func (l *Layout) UnmarshalJSON(data []byte) error {
-	type wire Layout
-	v := wire(DefaultLayout())
-	members, err := objectMembers(data)
-	if err != nil {
-		return err
-	}
-	// Un mapa no es opcional: null no vale.
-	if string(members["extensions"]) == "null" {
-		return protocol("valor nulo")
-	}
-	if err := decodeOver(data, &v, true); err != nil {
-		return err
-	}
-	*l = Layout(v)
-	return nil
-}
+func (l *Layout) setDefaults()                    { *l = DefaultLayout() }
+func (l *Layout) UnmarshalJSON(data []byte) error { return strictJSON(data, l) }
 
 func (l Layout) MarshalJSON() ([]byte, error) {
 	out := struct {
@@ -186,7 +161,7 @@ func LayoutFromJSON(data []byte) (Layout, error) {
 		return Layout{}, errors.New("layout supera 1 MiB")
 	}
 	var layout Layout
-	if !utf8.Valid(data) || loneSurrogate(data) {
+	if !jsonx.Syntax(data) {
 		return Layout{}, fmt.Errorf("JSON de layout: %w", ErrInvalidData)
 	}
 	if err := json.Unmarshal(data, &layout); err != nil {

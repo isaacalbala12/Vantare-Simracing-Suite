@@ -13,6 +13,6 @@ const (
 	RecordingEventStateNotStarted RecordingEventState = "notStarted"
 )
 
-func (v *RecordingEventState) UnmarshalJSON(data []byte) error {
-	return decodeEnum(data, v, "", RecordingEventStateDegraded, RecordingEventStateStopped, RecordingEventStateNotStarted)
+func (RecordingEventState) variants() []string {
+	return []string{string(RecordingEventStateDegraded), string(RecordingEventStateStopped), string(RecordingEventStateNotStarted)}
 }

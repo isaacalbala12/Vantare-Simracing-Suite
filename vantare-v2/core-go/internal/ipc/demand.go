@@ -119,6 +119,7 @@ func (d Demand) appendJSON(body []byte) []byte {
 	return append(body, '}')
 }
 
+func (Demand) customJSON() {}
 func (d *Demand) UnmarshalJSON(data []byte) error {
 	fields, err := objectMembers(data)
 	if err != nil {

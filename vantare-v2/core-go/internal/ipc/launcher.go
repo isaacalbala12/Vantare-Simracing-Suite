@@ -1,8 +1,6 @@
 package ipc
 
 import (
-	"bytes"
-	"encoding/json"
 	"slices"
 
 	"vantare/core/internal/jsonx"
@@ -21,9 +19,10 @@ const (
 	LauncherActionCloseStarted LauncherAction = "close-started"
 )
 
-func (v *LauncherAction) UnmarshalJSON(data []byte) error {
-	return decodeEnum(data, v, "", LauncherActionTrust, LauncherActionReuse, LauncherActionRestart, LauncherActionCancel, LauncherActionStop, LauncherActionContinue, LauncherActionLeave, LauncherActionCloseStarted)
+func (LauncherAction) variants() []string {
+	return []string{string(LauncherActionTrust), string(LauncherActionReuse), string(LauncherActionRestart), string(LauncherActionCancel), string(LauncherActionStop), string(LauncherActionContinue), string(LauncherActionLeave), string(LauncherActionCloseStarted)}
 }
+func (v *LauncherAction) UnmarshalJSON(data []byte) error { return strictJSON(data, v) }
 
 type LauncherRequestLaunch struct {
 	Profile string `json:"profile" required:"true"`
@@ -36,17 +35,18 @@ type LauncherRequestAnswer struct {
 
 type LauncherRequest struct {
 	Launch               *LauncherRequestLaunch `json:"launch-v1"`
-	LaunchChecked        *LaunchChecked         `json:"launch-v2"`
-	CancelChecked        *CancelChecked         `json:"cancel-v1"`
-	RehearseChecked      *RehearseChecked       `json:"rehearse-v1"`
-	RemoveProfileChecked *RemoveProfileChecked  `json:"remove-profile-v1"`
-	RetryChecked         *RetryChecked          `json:"retry-v1"`
-	AnswerChecked        *AnswerChecked         `json:"answer-v3"`
+	LaunchChecked        *LaunchChecked         `json:"launch-v2" strict:"true"`
+	CancelChecked        *CancelChecked         `json:"cancel-v1" strict:"true"`
+	RehearseChecked      *RehearseChecked       `json:"rehearse-v1" strict:"true"`
+	RemoveProfileChecked *RemoveProfileChecked  `json:"remove-profile-v1" strict:"true"`
+	RetryChecked         *RetryChecked          `json:"retry-v1" strict:"true"`
+	AnswerChecked        *AnswerChecked         `json:"answer-v3" strict:"true"`
 	Answer               *LauncherRequestAnswer `json:"answer-v2"`
 }
 
 func (v LauncherRequest) MarshalJSON() ([]byte, error)     { return marshalExternal(v) }
-func (v *LauncherRequest) UnmarshalJSON(data []byte) error { return unmarshalExternal(data, v) }
+func (v *LauncherRequest) UnmarshalJSON(data []byte) error { return decodeObject(data, v, false) }
+func (LauncherRequest) externalEnum()                      {}
 
 type Registration struct {
 	Profile    string  `json:"profile" required:"true"`
@@ -64,58 +64,10 @@ type LauncherStatus struct {
 	Progress       string            `json:"progress" required:"true"`
 	Running        bool              `json:"running" required:"true"`
 	Decision       *Decision         `json:"decision"`
-	Extension      *ExecutionStatus  `json:"extension,omitzero"`
+	Extension      *ExecutionStatus  `json:"extension,omitzero" tolerant:"strict"`
 }
 
-func (v *LauncherStatus) UnmarshalJSON(data []byte) error {
-	type wire LauncherStatus
-	members, err := objectMembers(data)
-	if err != nil {
-		return err
-	}
-	// La extensión se lee aparte: la suya es la única que puede fallar sola.
-	raw := members["extension"]
-	delete(members, "extension")
-	rest, err := jsonx.Marshal(members)
-	if err != nil {
-		return err
-	}
-	var decoded wire
-	if err := decodeObject(rest, &decoded, false); err != nil {
-		return err
-	}
-	if len(raw) > 0 {
-		if decoded.Extension, err = decodeExtension(raw); err != nil {
-			return err
-		}
-	}
-	*v = LauncherStatus(decoded)
-	return nil
-}
-
-// decodeExtension descarta una extensión mala o futura sin perder el estado.
-// Solo falla lo que tampoco es JSON para serde. Las claves repetidas valen:
-// Rust la lee primero como Value y se queda con la última.
-func decodeExtension(raw []byte) (*ExecutionStatus, error) {
-	if err := validateEventJSON(raw); err != nil {
-		return nil, err
-	}
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.UseNumber()
-	var tree any
-	if err := decoder.Decode(&tree); err != nil {
-		return nil, err
-	}
-	normal, err := jsonx.Marshal(tree)
-	if err != nil {
-		return nil, err
-	}
-	var status ExecutionStatus
-	if string(normal) == "null" || json.Unmarshal(normal, &status) != nil || !status.valid() {
-		return nil, nil
-	}
-	return &status, nil
-}
+func (v *LauncherStatus) UnmarshalJSON(data []byte) error { return decodeObject(data, v, false) }
 
 // LauncherStatusBytes escribe el estado; si la extensión no cabe, lo manda sin
 // ella para que siga siendo legible.
@@ -136,15 +88,9 @@ func orEmpty[T any](s []T) []T {
 	return s
 }
 
-func (v *Registration) UnmarshalJSON(data []byte) error {
-	type wire Registration
-	return decodeObject(data, (*wire)(v), false)
-}
+func (v *Registration) UnmarshalJSON(data []byte) error { return decodeObject(data, v, false) }
 
-func (v *Decision) UnmarshalJSON(data []byte) error {
-	type wire Decision
-	return decodeObject(data, (*wire)(v), false)
-}
+func (v *Decision) UnmarshalJSON(data []byte) error { return decodeObject(data, v, false) }
 
 type Decision struct {
 	ID      uint64              `json:"id" required:"true"`
@@ -162,10 +108,7 @@ type LaunchChecked struct {
 	Account  AccountGeneration `json:"account" required:"true"`
 }
 
-func (v *LaunchChecked) UnmarshalJSON(data []byte) error {
-	type wire LaunchChecked
-	return decodeObject(data, (*wire)(v), true)
-}
+func (v *LaunchChecked) UnmarshalJSON(data []byte) error { return strictJSON(data, v) }
 
 type LaunchRejection string
 
@@ -180,8 +123,8 @@ const (
 	LaunchRejectionStartFailed          LaunchRejection = "start-failed"
 )
 
-func (v *LaunchRejection) UnmarshalJSON(data []byte) error {
-	return decodeEnum(data, v, "", LaunchRejectionBusy, LaunchRejectionWrongInstance, LaunchRejectionRevisionMismatch, LaunchRejectionDocumentUnavailable, LaunchRejectionAccountChanged, LaunchRejectionAuthorityUnavailable, LaunchRejectionDenied, LaunchRejectionStartFailed)
+func (LaunchRejection) variants() []string {
+	return []string{string(LaunchRejectionBusy), string(LaunchRejectionWrongInstance), string(LaunchRejectionRevisionMismatch), string(LaunchRejectionDocumentUnavailable), string(LaunchRejectionAccountChanged), string(LaunchRejectionAuthorityUnavailable), string(LaunchRejectionDenied), string(LaunchRejectionStartFailed)}
 }
 
 type LaunchReceipt struct {
@@ -200,12 +143,9 @@ var launchReceiptFields = map[string][]string{
 	LaunchReceiptRejected: {"Reason"},
 }
 
-func (v LaunchReceipt) MarshalJSON() ([]byte, error) {
-	return marshalTagged(v, v.Kind, launchReceiptFields)
-}
-func (v *LaunchReceipt) UnmarshalJSON(data []byte) error {
-	return unmarshalTagged(data, v, launchReceiptFields)
-}
+func (v LaunchReceipt) MarshalJSON() ([]byte, error)     { return marshalTagged(v) }
+func (LaunchReceipt) variantFields() map[string][]string { return launchReceiptFields }
+func (v *LaunchReceipt) UnmarshalJSON(data []byte) error { return strictJSON(data, v) }
 
 type ResidentInstance string
 
@@ -223,9 +163,10 @@ const (
 	CapabilityUnknown               Capability = "unknown"
 )
 
-func (v *Capability) UnmarshalJSON(data []byte) error {
-	return decodeEnum(data, v, CapabilityUnknown, CapabilityTypedTerminal, CapabilityRevisionCheckedLaunch, CapabilityCheckedAnswer, CapabilityCheckedControl, CapabilityStepResultsRetry, CapabilityLiveProfileOwnership, CapabilityUnknown)
+func (Capability) variants() []string {
+	return []string{string(CapabilityTypedTerminal), string(CapabilityRevisionCheckedLaunch), string(CapabilityCheckedAnswer), string(CapabilityCheckedControl), string(CapabilityStepResultsRetry), string(CapabilityLiveProfileOwnership), string(CapabilityUnknown)}
 }
+func (Capability) fallback() string { return string(CapabilityUnknown) }
 
 type ChainFailure string
 
@@ -237,9 +178,10 @@ const (
 	ChainFailureInternal        ChainFailure = "internal"
 )
 
-func (v *ChainFailure) UnmarshalJSON(data []byte) error {
-	return decodeEnum(data, v, "", ChainFailureStepFailed, ChainFailureDecisionExpired, ChainFailureCleanupFailed, ChainFailureWorkerPanicked, ChainFailureInternal)
+func (ChainFailure) variants() []string {
+	return []string{string(ChainFailureStepFailed), string(ChainFailureDecisionExpired), string(ChainFailureCleanupFailed), string(ChainFailureWorkerPanicked), string(ChainFailureInternal)}
 }
+func (v *ChainFailure) UnmarshalJSON(data []byte) error { return strictJSON(data, v) }
 
 type CancelReason string
 
@@ -249,9 +191,10 @@ const (
 	CancelReasonTrustDeclined CancelReason = "trust-declined"
 )
 
-func (v *CancelReason) UnmarshalJSON(data []byte) error {
-	return decodeEnum(data, v, "", CancelReasonUser, CancelReasonShutdown, CancelReasonTrustDeclined)
+func (CancelReason) variants() []string {
+	return []string{string(CancelReasonUser), string(CancelReasonShutdown), string(CancelReasonTrustDeclined)}
 }
+func (v *CancelReason) UnmarshalJSON(data []byte) error { return strictJSON(data, v) }
 
 type ChainOutcome struct {
 	Kind            string       `wire:"kind"`
@@ -271,12 +214,9 @@ var chainOutcomeFields = map[string][]string{
 	ChainOutcomeCancelled: {"CancelledReason"},
 }
 
-func (v ChainOutcome) MarshalJSON() ([]byte, error) {
-	return marshalTagged(v, v.Kind, chainOutcomeFields)
-}
-func (v *ChainOutcome) UnmarshalJSON(data []byte) error {
-	return unmarshalTagged(data, v, chainOutcomeFields)
-}
+func (v ChainOutcome) MarshalJSON() ([]byte, error)     { return marshalTagged(v) }
+func (ChainOutcome) variantFields() map[string][]string { return chainOutcomeFields }
+func (v *ChainOutcome) UnmarshalJSON(data []byte) error { return strictJSON(data, v) }
 
 type EventKind struct {
 	Kind                 string         `wire:"kind"`
@@ -307,20 +247,16 @@ var eventKindFields = map[string][]string{
 	EventKindOrderReceived:   {"Request", "OrderReceivedReceipt"},
 }
 
-func (v EventKind) MarshalJSON() ([]byte, error) { return marshalTagged(v, v.Kind, eventKindFields) }
-func (v *EventKind) UnmarshalJSON(data []byte) error {
-	return unmarshalTagged(data, v, eventKindFields)
-}
+func (v EventKind) MarshalJSON() ([]byte, error)     { return marshalTagged(v) }
+func (EventKind) variantFields() map[string][]string { return eventKindFields }
+func (v *EventKind) UnmarshalJSON(data []byte) error { return strictJSON(data, v) }
 
 type ExecutionEvent struct {
 	Seq  RunID     `json:"seq" required:"true"`
 	Kind EventKind `json:"kind" required:"true"`
 }
 
-func (v *ExecutionEvent) UnmarshalJSON(data []byte) error {
-	type wire ExecutionEvent
-	return decodeObject(data, (*wire)(v), true)
-}
+func (v *ExecutionEvent) UnmarshalJSON(data []byte) error { return strictJSON(data, v) }
 
 type ExecutionStatus struct {
 	Instance         ResidentInstance    `json:"instance" required:"true"`
@@ -333,21 +269,13 @@ type ExecutionStatus struct {
 	Ownership        *Ownership          `json:"ownership,omitzero"`
 }
 
-func (v *ExecutionStatus) UnmarshalJSON(data []byte) error {
-	type wire ExecutionStatus
-	return decodeObject(data, (*wire)(v), true)
-}
+func (v *ExecutionStatus) UnmarshalJSON(data []byte) error { return strictJSON(data, v) }
 
 type QuestionScope struct {
 	Decision string            `json:"decision" required:"true" checked:"decision"`
 	Run      RunID             `json:"run" required:"true"`
 	Revision string            `json:"revision" required:"true" checked:"revision"`
 	Account  AccountGeneration `json:"account" required:"true"`
-}
-
-func (v *QuestionScope) UnmarshalJSON(data []byte) error {
-	type wire QuestionScope
-	return decodeObject(data, (*wire)(v), true)
 }
 
 type AnswerChecked struct {
@@ -361,19 +289,11 @@ type AnswerChecked struct {
 	Review   *ReviewProof      `json:"review,omitzero"`
 }
 
-func (v *AnswerChecked) UnmarshalJSON(data []byte) error {
-	type wire AnswerChecked
-	return decodeObject(data, (*wire)(v), true)
-}
+func (v *AnswerChecked) UnmarshalJSON(data []byte) error { return strictJSON(data, v) }
 
 type ReviewProof struct {
 	PagesDigest string `json:"pages_digest" required:"true" checked:"revision"`
 	IssuedMs    uint64 `json:"issued_ms" required:"true"`
-}
-
-func (v *ReviewProof) UnmarshalJSON(data []byte) error {
-	type wire ReviewProof
-	return decodeObject(data, (*wire)(v), true)
 }
 
 type AnswerRejection string
@@ -392,8 +312,8 @@ const (
 	AnswerRejectionUnavailable          AnswerRejection = "unavailable"
 )
 
-func (v *AnswerRejection) UnmarshalJSON(data []byte) error {
-	return decodeEnum(data, v, "", AnswerRejectionWrongInstance, AnswerRejectionAccountChanged, AnswerRejectionAuthorityUnavailable, AnswerRejectionDenied, AnswerRejectionRevisionMismatch, AnswerRejectionUnscopedRun, AnswerRejectionWrongRun, AnswerRejectionStaleQuestion, AnswerRejectionInvalidAction, AnswerRejectionTrustRequiresEditor, AnswerRejectionUnavailable)
+func (AnswerRejection) variants() []string {
+	return []string{string(AnswerRejectionWrongInstance), string(AnswerRejectionAccountChanged), string(AnswerRejectionAuthorityUnavailable), string(AnswerRejectionDenied), string(AnswerRejectionRevisionMismatch), string(AnswerRejectionUnscopedRun), string(AnswerRejectionWrongRun), string(AnswerRejectionStaleQuestion), string(AnswerRejectionInvalidAction), string(AnswerRejectionTrustRequiresEditor), string(AnswerRejectionUnavailable)}
 }
 
 type OrderReceipt struct {
@@ -412,22 +332,14 @@ var orderReceiptFields = map[string][]string{
 	OrderReceiptRejected: {"Reason"},
 }
 
-func (v OrderReceipt) MarshalJSON() ([]byte, error) {
-	return marshalTagged(v, v.Kind, orderReceiptFields)
-}
-func (v *OrderReceipt) UnmarshalJSON(data []byte) error {
-	return unmarshalTagged(data, v, orderReceiptFields)
-}
+func (v OrderReceipt) MarshalJSON() ([]byte, error)     { return marshalTagged(v) }
+func (OrderReceipt) variantFields() map[string][]string { return orderReceiptFields }
+func (v *OrderReceipt) UnmarshalJSON(data []byte) error { return strictJSON(data, v) }
 
 type RunScope struct {
 	Run      RunID             `json:"run" required:"true"`
 	Revision string            `json:"revision" required:"true" checked:"revision"`
 	Account  AccountGeneration `json:"account" required:"true"`
-}
-
-func (v *RunScope) UnmarshalJSON(data []byte) error {
-	type wire RunScope
-	return decodeObject(data, (*wire)(v), true)
 }
 
 type CancelChecked struct {
@@ -438,10 +350,7 @@ type CancelChecked struct {
 	Revision string            `json:"revision" required:"true" checked:"revision"`
 }
 
-func (v *CancelChecked) UnmarshalJSON(data []byte) error {
-	type wire CancelChecked
-	return decodeObject(data, (*wire)(v), true)
-}
+func (v *CancelChecked) UnmarshalJSON(data []byte) error { return strictJSON(data, v) }
 
 type RehearseChecked struct {
 	Request  RequestID         `json:"request" required:"true"`
@@ -451,10 +360,7 @@ type RehearseChecked struct {
 	Revision string            `json:"revision" required:"true" checked:"revision"`
 }
 
-func (v *RehearseChecked) UnmarshalJSON(data []byte) error {
-	type wire RehearseChecked
-	return decodeObject(data, (*wire)(v), true)
-}
+func (v *RehearseChecked) UnmarshalJSON(data []byte) error { return strictJSON(data, v) }
 
 type OrderRejection string
 
@@ -478,18 +384,13 @@ const (
 	OrderRejectionNoFailedSteps        OrderRejection = "no-failed-steps"
 )
 
-func (v *OrderRejection) UnmarshalJSON(data []byte) error {
-	return decodeEnum(data, v, "", OrderRejectionWrongInstance, OrderRejectionAccountChanged, OrderRejectionAuthorityUnavailable, OrderRejectionDenied, OrderRejectionRevisionMismatch, OrderRejectionUnscopedRun, OrderRejectionWrongRun, OrderRejectionStaleQuestion, OrderRejectionInvalidAction, OrderRejectionTrustRequiresEditor, OrderRejectionUnavailable, OrderRejectionBusy, OrderRejectionDocumentUnavailable, OrderRejectionNoSteps, OrderRejectionStartFailed, OrderRejectionUnknownRun, OrderRejectionNoFailedSteps)
+func (OrderRejection) variants() []string {
+	return []string{string(OrderRejectionWrongInstance), string(OrderRejectionAccountChanged), string(OrderRejectionAuthorityUnavailable), string(OrderRejectionDenied), string(OrderRejectionRevisionMismatch), string(OrderRejectionUnscopedRun), string(OrderRejectionWrongRun), string(OrderRejectionStaleQuestion), string(OrderRejectionInvalidAction), string(OrderRejectionTrustRequiresEditor), string(OrderRejectionUnavailable), string(OrderRejectionBusy), string(OrderRejectionDocumentUnavailable), string(OrderRejectionNoSteps), string(OrderRejectionStartFailed), string(OrderRejectionUnknownRun), string(OrderRejectionNoFailedSteps)}
 }
 
 type ProfileOwnership struct {
 	Profile   string `json:"profile" required:"true" checked:"profile"`
 	OwnedLive bool   `json:"owned_live" required:"true"`
-}
-
-func (v *ProfileOwnership) UnmarshalJSON(data []byte) error {
-	type wire ProfileOwnership
-	return decodeObject(data, (*wire)(v), true)
 }
 
 type Ownership struct {
@@ -508,10 +409,9 @@ var ownershipFields = map[string][]string{
 	OwnershipKnown:   {"Revision", "Profiles"},
 }
 
-func (v Ownership) MarshalJSON() ([]byte, error) { return marshalTagged(v, v.Kind, ownershipFields) }
-func (v *Ownership) UnmarshalJSON(data []byte) error {
-	return unmarshalTagged(data, v, ownershipFields)
-}
+func (v Ownership) MarshalJSON() ([]byte, error)     { return marshalTagged(v) }
+func (Ownership) variantFields() map[string][]string { return ownershipFields }
+func (v *Ownership) UnmarshalJSON(data []byte) error { return strictJSON(data, v) }
 
 type RemoveProfileChecked struct {
 	Request  RequestID         `json:"request" required:"true"`
@@ -521,10 +421,7 @@ type RemoveProfileChecked struct {
 	Revision string            `json:"revision" required:"true" checked:"revision"`
 }
 
-func (v *RemoveProfileChecked) UnmarshalJSON(data []byte) error {
-	type wire RemoveProfileChecked
-	return decodeObject(data, (*wire)(v), true)
-}
+func (v *RemoveProfileChecked) UnmarshalJSON(data []byte) error { return strictJSON(data, v) }
 
 type RemovalRejection string
 
@@ -542,8 +439,8 @@ const (
 	RemovalRejectionIo                   RemovalRejection = "io"
 )
 
-func (v *RemovalRejection) UnmarshalJSON(data []byte) error {
-	return decodeEnum(data, v, "", RemovalRejectionWrongInstance, RemovalRejectionAccountChanged, RemovalRejectionAuthorityUnavailable, RemovalRejectionDenied, RemovalRejectionBusy, RemovalRejectionRevisionMismatch, RemovalRejectionDocumentUnavailable, RemovalRejectionOwnershipUnknown, RemovalRejectionOwnedLive, RemovalRejectionWriteConflict, RemovalRejectionIo)
+func (RemovalRejection) variants() []string {
+	return []string{string(RemovalRejectionWrongInstance), string(RemovalRejectionAccountChanged), string(RemovalRejectionAuthorityUnavailable), string(RemovalRejectionDenied), string(RemovalRejectionBusy), string(RemovalRejectionRevisionMismatch), string(RemovalRejectionDocumentUnavailable), string(RemovalRejectionOwnershipUnknown), string(RemovalRejectionOwnedLive), string(RemovalRejectionWriteConflict), string(RemovalRejectionIo)}
 }
 
 type RemovalReceipt struct {
@@ -561,12 +458,9 @@ var removalReceiptFields = map[string][]string{
 	RemovalReceiptRejected: {"Reason"},
 }
 
-func (v RemovalReceipt) MarshalJSON() ([]byte, error) {
-	return marshalTagged(v, v.Kind, removalReceiptFields)
-}
-func (v *RemovalReceipt) UnmarshalJSON(data []byte) error {
-	return unmarshalTagged(data, v, removalReceiptFields)
-}
+func (v RemovalReceipt) MarshalJSON() ([]byte, error)     { return marshalTagged(v) }
+func (RemovalReceipt) variantFields() map[string][]string { return removalReceiptFields }
+func (v *RemovalReceipt) UnmarshalJSON(data []byte) error { return strictJSON(data, v) }
 
 type RemovalOutcome struct {
 	Kind     string           `wire:"kind"`
@@ -584,12 +478,9 @@ var removalOutcomeFields = map[string][]string{
 	RemovalOutcomeFailed:  {"Reason"},
 }
 
-func (v RemovalOutcome) MarshalJSON() ([]byte, error) {
-	return marshalTagged(v, v.Kind, removalOutcomeFields)
-}
-func (v *RemovalOutcome) UnmarshalJSON(data []byte) error {
-	return unmarshalTagged(data, v, removalOutcomeFields)
-}
+func (v RemovalOutcome) MarshalJSON() ([]byte, error)     { return marshalTagged(v) }
+func (RemovalOutcome) variantFields() map[string][]string { return removalOutcomeFields }
+func (v *RemovalOutcome) UnmarshalJSON(data []byte) error { return strictJSON(data, v) }
 
 type StepState string
 
@@ -604,19 +495,17 @@ const (
 	StepStateNotRun      StepState = "not-run"
 )
 
-func (v *StepState) UnmarshalJSON(data []byte) error {
-	return decodeEnum(data, v, "", StepStateNotSelected, StepStatePending, StepStateWaiting, StepStateLaunching, StepStateReady, StepStateFailed, StepStateCancelled, StepStateNotRun)
+func (StepState) variants() []string {
+	return []string{string(StepStateNotSelected), string(StepStatePending), string(StepStateWaiting), string(StepStateLaunching), string(StepStateReady), string(StepStateFailed), string(StepStateCancelled), string(StepStateNotRun)}
 }
+func (v *StepState) UnmarshalJSON(data []byte) error { return strictJSON(data, v) }
 
 type StepResult struct {
 	Index uint16    `json:"index" required:"true"`
 	State StepState `json:"state" required:"true"`
 }
 
-func (v *StepResult) UnmarshalJSON(data []byte) error {
-	type wire StepResult
-	return decodeObject(data, (*wire)(v), true)
-}
+func (v *StepResult) UnmarshalJSON(data []byte) error { return strictJSON(data, v) }
 
 type RunMode string
 
@@ -625,9 +514,10 @@ const (
 	RunModeRehearsal RunMode = "rehearsal"
 )
 
-func (v *RunMode) UnmarshalJSON(data []byte) error {
-	return decodeEnum(data, v, "", RunModeProfile, RunModeRehearsal)
+func (RunMode) variants() []string {
+	return []string{string(RunModeProfile), string(RunModeRehearsal)}
 }
+func (v *RunMode) UnmarshalJSON(data []byte) error { return strictJSON(data, v) }
 
 type RetryScope string
 
@@ -636,9 +526,10 @@ const (
 	RetryScopeAll    RetryScope = "all"
 )
 
-func (v *RetryScope) UnmarshalJSON(data []byte) error {
-	return decodeEnum(data, v, "", RetryScopeFailed, RetryScopeAll)
+func (RetryScope) variants() []string {
+	return []string{string(RetryScopeFailed), string(RetryScopeAll)}
 }
+func (v *RetryScope) UnmarshalJSON(data []byte) error { return strictJSON(data, v) }
 
 type RunResults struct {
 	Run         RunID             `json:"run" required:"true"`
@@ -651,10 +542,7 @@ type RunResults struct {
 	Steps       Vec[StepResult]   `json:"steps" required:"true"`
 }
 
-func (v *RunResults) UnmarshalJSON(data []byte) error {
-	type wire RunResults
-	return decodeObject(data, (*wire)(v), true)
-}
+func (v *RunResults) UnmarshalJSON(data []byte) error { return strictJSON(data, v) }
 
 type RetryChecked struct {
 	Request  RequestID         `json:"request" required:"true"`
@@ -666,10 +554,7 @@ type RetryChecked struct {
 	Scope    RetryScope        `json:"scope" required:"true"`
 }
 
-func (v *RetryChecked) UnmarshalJSON(data []byte) error {
-	type wire RetryChecked
-	return decodeObject(data, (*wire)(v), true)
-}
+func (v *RetryChecked) UnmarshalJSON(data []byte) error { return strictJSON(data, v) }
 
 // valid son las reglas de ExecutionStatus::valid; lo que no las cumple no se
 // conserva.

@@ -1,14 +1,11 @@
 package ipc
 
 import (
-	"bytes"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"strconv"
-	"unicode/utf8"
 
 	"vantare/core/internal/domain"
 	"vantare/core/internal/jsonx"
@@ -41,21 +38,12 @@ func (r Revision) Follows(last Revision) bool {
 func (r Revision) IsNewer(cursor *Revision) bool {
 	return cursor == nil || r.Epoch != cursor.Epoch || r.Sequence > cursor.Sequence
 }
-func (r *Revision) UnmarshalJSON(data []byte) error {
-	type plain Revision
-	return decodeObject(data, (*plain)(r), false)
-}
 
 type HelloMessage struct {
 	MinVersion uint32    `json:"min_version" required:"true"`
 	MaxVersion uint32    `json:"max_version" required:"true"`
 	Cursor     *Revision `json:"cursor"`
 	Demand     *Demand   `json:"demand,omitempty"`
-}
-
-func (h *HelloMessage) UnmarshalJSON(data []byte) error {
-	type plain HelloMessage
-	return decodeObject(data, (*plain)(h), false)
 }
 
 type WelcomeMessage struct {
@@ -69,40 +57,7 @@ type DemandSnapshotMessage struct {
 	Snapshot       SnapshotDTO     `json:"snapshot" required:"true"`
 	Requested      Demand          `json:"requested" required:"true"`
 	Delivered      Demand          `json:"delivered" required:"true"`
-	RecordingEvent *RecordingEvent `json:"recordingEvent,omitempty" tolerant:"true"`
-}
-
-// Serde's Value reader rejects numbers outside f64 and excess nesting, even
-// in a recording event whose schema the receiver does not understand.
-func validateEventJSON(data []byte) error {
-	d := json.NewDecoder(bytes.NewReader(data))
-	d.UseNumber()
-	depth := 0
-	for {
-		token, err := d.Token()
-		if err == io.EOF {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		switch v := token.(type) {
-		case json.Delim:
-			switch v {
-			case '[', '{':
-				depth++
-				if depth >= 128 {
-					return protocol("JSON anidado")
-				}
-			case ']', '}':
-				depth--
-			}
-		case json.Number:
-			if _, err := strconv.ParseFloat(string(v), 64); err != nil {
-				return err
-			}
-		}
-	}
+	RecordingEvent *RecordingEvent `json:"recordingEvent,omitempty" tolerant:"lenient"`
 }
 
 type Message struct {
@@ -115,7 +70,7 @@ type Message struct {
 }
 
 func (m Message) MarshalJSON() ([]byte, error)     { return marshalExternal(m) }
-func (m *Message) UnmarshalJSON(data []byte) error { return decodeValid(data, m) }
+func (m *Message) UnmarshalJSON(data []byte) error { return decode(data, m, false) }
 func (Message) externalEnum()                      {}
 func Negotiate(minimum, maximum uint32) (uint32, bool) {
 	return DTOVersion, minimum <= DTOVersion && maximum >= DTOVersion
@@ -195,43 +150,13 @@ func writeAll(w io.Writer, data []byte) error {
 	return nil
 }
 func unmarshalWire(data []byte, dst any) error {
-	if !utf8.Valid(data) || loneSurrogate(data) {
+	// El mismo tope de anidamiento y las mismas cadenas que serde.
+	if err := jsonx.Validate(data); err != nil {
 		return ErrInvalidData
 	}
 	return json.Unmarshal(data, dst)
 }
 
-// loneSurrogate: serde rechaza un \uD800 sin pareja; encoding/json lo cambia
-// por U+FFFD y aceptaría otro texto.
-func loneSurrogate(data []byte) bool {
-	unit := func(i int) int64 {
-		if i+6 > len(data) || data[i] != '\\' || data[i+1] != 'u' {
-			return -1
-		}
-		v, err := strconv.ParseInt(string(data[i+2:i+6]), 16, 32)
-		if err != nil {
-			return -1
-		}
-		return v
-	}
-	for i := 0; i < len(data); i++ {
-		if data[i] != '\\' {
-			continue
-		}
-		switch u := unit(i); {
-		case u >= 0xD800 && u < 0xDC00:
-			if low := unit(i + 6); low < 0xDC00 || low > 0xDFFF {
-				return true
-			}
-			i += 11
-		case u >= 0xDC00 && u <= 0xDFFF:
-			return true
-		default:
-			i++
-		}
-	}
-	return false
-}
 func readControlFrame(r io.Reader) ([]byte, error) {
 	var body []byte
 	if err := readFrame(r, &body, controlLimit, false); err != nil {
@@ -326,13 +251,8 @@ func ServicesWrite(w io.Writer, value any) error {
 	if err != nil {
 		return ErrInvalidData
 	}
-	d := json.NewDecoder(bytes.NewReader(data))
-	d.UseNumber()
-	var tree any
-	if d.Decode(&tree) != nil {
-		return ErrInvalidData
-	}
-	data, err = jsonx.Marshal(tree)
+	// Rust pasa por un Value: claves ordenadas.
+	data, err = normalizeValue(data)
 	if err != nil || len(data) > servicesLimit(data) {
 		return ErrInvalidData
 	}

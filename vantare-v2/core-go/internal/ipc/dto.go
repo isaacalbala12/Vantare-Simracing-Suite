@@ -310,4 +310,4 @@ func (StartPhaseDTO) variants() []string {
 	return []string{string(StartPhaseDTOGrid), string(StartPhaseDTOFormation), string(StartPhaseDTOCountdown), string(StartPhaseDTORacing)}
 }
 
-func (v *SnapshotDTO) UnmarshalJSON(data []byte) error { return decodeValid(data, v) }
+func (v *SnapshotDTO) UnmarshalJSON(data []byte) error { return decode(data, v, false) }

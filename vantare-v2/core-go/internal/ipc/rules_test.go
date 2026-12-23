@@ -118,14 +118,14 @@ func TestLauncherCheckedFields(t *testing.T) {
 	}{{"1", true}, {"0", false}, {"01", false}, {"+1", false}, {"", false}} {
 		var scope QuestionScope
 		data := `{"decision":"` + c.decision + `","run":"1","revision":"` + hex + `","account":"` + hex + `"}`
-		if (json.Unmarshal([]byte(data), &scope) == nil) != c.ok {
+		if (strictJSON([]byte(data), &scope) == nil) != c.ok {
 			t.Errorf("decisión %q", c.decision)
 		}
 	}
 	for n, ok := range map[int]bool{0: false, IDLimit: true, IDLimit + 1: false} {
 		var owner ProfileOwnership
 		data := `{"profile":"` + strings.Repeat("p", n) + `","owned_live":true}`
-		if (json.Unmarshal([]byte(data), &owner) == nil) != ok {
+		if (strictJSON([]byte(data), &owner) == nil) != ok {
 			t.Errorf("perfil de %d", n)
 		}
 	}

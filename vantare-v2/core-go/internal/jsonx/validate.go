@@ -12,17 +12,17 @@ import (
 // serde_json admite 127 arrays u objetos anidados; el siguiente es un error.
 const maxDepth = 127
 
+// Syntax es un JSON bien formado, en UTF-8 y sin medias parejas \u sueltas.
+func Syntax(data []byte) bool {
+	return json.Valid(data) && utf8.Valid(data) && pairedSurrogates(data)
+}
+
 // Validate rechaza lo que serde_json rechaza y encoding/json deja pasar (o
 // cambia por U+FFFD): UTF-8 inválido, medias parejas \u sueltas, demasiada
 // profundidad y números fuera de rango, también en campos que se ignoran.
 func Validate(data []byte) error {
-	switch {
-	case !json.Valid(data):
-		return errors.New("json: sintaxis no válida")
-	case !utf8.Valid(data):
-		return errors.New("json: UTF-8 no válido")
-	case !pairedSurrogates(data):
-		return errors.New("json: media pareja Unicode suelta")
+	if !Syntax(data) {
+		return errors.New("json: texto no válido")
 	}
 	d := json.NewDecoder(bytes.NewReader(data))
 	for depth := 0; ; {

@@ -20,10 +20,7 @@ type Policy struct {
 	Error         *string       `json:"error"`
 }
 
-func (v *Policy) UnmarshalJSON(data []byte) error {
-	type wire Policy
-	return decodeObject(data, (*wire)(v), true)
-}
+func (v *Policy) UnmarshalJSON(data []byte) error { return strictJSON(data, v) }
 
 type AccessState struct {
 	Kind    string `wire:"kind"`
@@ -57,14 +54,10 @@ var accessStateFields = map[string][]string{
 }
 
 func (v AccessState) MarshalJSON() ([]byte, error) {
-	if v.Kind == "" {
-		v.Kind = AccessStateNoCredential
-	}
-	return marshalTagged(v, v.Kind, accessStateFields)
+	return marshalTagged(v)
 }
-func (v *AccessState) UnmarshalJSON(data []byte) error {
-	return unmarshalTagged(data, v, accessStateFields)
-}
+func (AccessState) variantFields() map[string][]string { return accessStateFields }
+func (v *AccessState) UnmarshalJSON(data []byte) error { return strictJSON(data, v) }
 
 type CatalogAccess string
 
@@ -82,9 +75,10 @@ const (
 	CatalogAccessFounders CatalogAccess = "founders"
 )
 
-func (v *CatalogAccess) UnmarshalJSON(data []byte) error {
-	return decodeEnum(data, v, "", CatalogAccessFree, CatalogAccessLaunchV1, CatalogAccessPro, CatalogAccessFounders)
+func (CatalogAccess) variants() []string {
+	return []string{string(CatalogAccessFree), string(CatalogAccessLaunchV1), string(CatalogAccessPro), string(CatalogAccessFounders)}
 }
+func (v *CatalogAccess) UnmarshalJSON(data []byte) error { return strictJSON(data, v) }
 
 type CoreLink struct {
 	Pipe  string `json:"pipe" required:"true"`
@@ -92,19 +86,13 @@ type CoreLink struct {
 	Nonce string `json:"nonce" required:"true"`
 }
 
-func (v *CoreLink) UnmarshalJSON(data []byte) error {
-	type wire CoreLink
-	return decodeObject(data, (*wire)(v), true)
-}
+func (v *CoreLink) UnmarshalJSON(data []byte) error { return strictJSON(data, v) }
 
 type Bootstrap struct {
 	Nonce string `json:"nonce" required:"true"`
 }
 
-func (v *Bootstrap) UnmarshalJSON(data []byte) error {
-	type wire Bootstrap
-	return decodeObject(data, (*wire)(v), true)
-}
+func (v *Bootstrap) UnmarshalJSON(data []byte) error { return strictJSON(data, v) }
 
 type ControlCommand struct {
 	Command    string `wire:"command"`
@@ -127,12 +115,9 @@ var controlCommandFields = map[string][]string{
 	ControlCommandInvalidate:         nil,
 }
 
-func (v ControlCommand) MarshalJSON() ([]byte, error) {
-	return marshalTagged(v, v.Command, controlCommandFields)
-}
-func (v *ControlCommand) UnmarshalJSON(data []byte) error {
-	return unmarshalTagged(data, v, controlCommandFields)
-}
+func (v ControlCommand) MarshalJSON() ([]byte, error)     { return marshalTagged(v) }
+func (ControlCommand) variantFields() map[string][]string { return controlCommandFields }
+func (v *ControlCommand) UnmarshalJSON(data []byte) error { return strictJSON(data, v) }
 
 type ControlRequest struct {
 	Version  uint32         `json:"version" required:"true"`
@@ -141,10 +126,7 @@ type ControlRequest struct {
 	Command  ControlCommand `json:"command" required:"true"`
 }
 
-func (v *ControlRequest) UnmarshalJSON(data []byte) error {
-	type wire ControlRequest
-	return decodeObject(data, (*wire)(v), true)
-}
+func (v *ControlRequest) UnmarshalJSON(data []byte) error { return strictJSON(data, v) }
 
 type ControlResponse struct {
 	Version  uint32  `json:"version" required:"true"`
@@ -153,7 +135,4 @@ type ControlResponse struct {
 	Error    *string `json:"error"`
 }
 
-func (v *ControlResponse) UnmarshalJSON(data []byte) error {
-	type wire ControlResponse
-	return decodeObject(data, (*wire)(v), true)
-}
+func (v *ControlResponse) UnmarshalJSON(data []byte) error { return strictJSON(data, v) }

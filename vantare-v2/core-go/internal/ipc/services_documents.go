@@ -18,12 +18,13 @@ type PilotProfile struct {
 	Simulators   []string                   `json:"simulators"`
 	FavoriteCar  string                     `json:"favorite_car"`
 	FavoriteTeam string                     `json:"favorite_team"`
-	Photo        *PilotPhoto                `json:"photo"`
+	Photo        *PilotPhoto                `json:"photo" strict:"true"`
 	Extensions   map[string]json.RawMessage `json:"-"`
 }
 
 // Los campos ausentes quedan vacíos y los que no se conocen se conservan en
 // Extensions (serde: default y flatten).
+func (PilotProfile) customJSON() {}
 func (v *PilotProfile) UnmarshalJSON(data []byte) error {
 	type wire PilotProfile
 	var profile wire
@@ -55,9 +56,11 @@ func (v *PilotProfile) UnmarshalJSON(data []byte) error {
 		}
 		known = append(append(strconv.AppendQuote(known, key), ':'), raw...)
 	}
-	if err := decodeOver(append(known, '}'), &profile, false); err != nil {
+	extensions := profile.Extensions
+	if err := decodeObject(append(known, '}'), &profile, false); err != nil {
 		return err
 	}
+	profile.Extensions = extensions
 	*v = PilotProfile(profile)
 	return nil
 }
@@ -140,11 +143,6 @@ type PilotPhoto struct {
 	Jpeg string `json:"jpeg" required:"true"`
 }
 
-func (v *PilotPhoto) UnmarshalJSON(data []byte) error {
-	type wire PilotPhoto
-	return decodeObject(data, (*wire)(v), true)
-}
-
 type PilotState struct {
 	Profile        PilotProfile `json:"profile" required:"true"`
 	Revision       uint64       `json:"revision" required:"true"`
@@ -152,10 +150,7 @@ type PilotState struct {
 	Pending        bool         `json:"pending" required:"true"`
 }
 
-func (v *PilotState) UnmarshalJSON(data []byte) error {
-	type wire PilotState
-	return decodeObject(data, (*wire)(v), true)
-}
+func (v *PilotState) UnmarshalJSON(data []byte) error { return strictJSON(data, v) }
 
 type ReportV2 struct {
 	ContractVersion string           `json:"contract_version" required:"true"`
@@ -170,10 +165,7 @@ type ReportV2 struct {
 	Attachments     *json.RawMessage `json:"attachments,omitzero"`
 }
 
-func (v *ReportV2) UnmarshalJSON(data []byte) error {
-	type wire ReportV2
-	return decodeObject(data, (*wire)(v), true)
-}
+func (v *ReportV2) UnmarshalJSON(data []byte) error { return strictJSON(data, v) }
 
 type ReportFields struct {
 	ActionText   string `json:"actionText" required:"true"`
@@ -183,10 +175,7 @@ type ReportFields struct {
 	Module       string `json:"module" required:"true"`
 }
 
-func (v *ReportFields) UnmarshalJSON(data []byte) error {
-	type wire ReportFields
-	return decodeObject(data, (*wire)(v), true)
-}
+func (v *ReportFields) UnmarshalJSON(data []byte) error { return strictJSON(data, v) }
 
 type ReportDraft struct {
 	SchemaVersion  uint8                  `json:"schemaVersion" required:"true"`
@@ -195,10 +184,7 @@ type ReportDraft struct {
 	Screenshots    Vec[ScreenshotPreview] `json:"screenshots"`
 }
 
-func (v *ReportDraft) UnmarshalJSON(data []byte) error {
-	type wire ReportDraft
-	return decodeObject(data, (*wire)(v), true)
-}
+func (v *ReportDraft) UnmarshalJSON(data []byte) error { return strictJSON(data, v) }
 
 type ScreenshotPreview struct {
 	ID       string `json:"id" required:"true"`
@@ -208,10 +194,7 @@ type ScreenshotPreview struct {
 	ByteSize uint   `json:"byte_size" required:"true"`
 }
 
-func (v *ScreenshotPreview) UnmarshalJSON(data []byte) error {
-	type wire ScreenshotPreview
-	return decodeObject(data, (*wire)(v), true)
-}
+func (v *ScreenshotPreview) UnmarshalJSON(data []byte) error { return strictJSON(data, v) }
 
 type ReportPreview struct {
 	ID          string                 `json:"id" required:"true"`
@@ -223,10 +206,7 @@ type ReportPreview struct {
 	Screenshots Vec[ScreenshotPreview] `json:"screenshots"`
 }
 
-func (v *ReportPreview) UnmarshalJSON(data []byte) error {
-	type wire ReportPreview
-	return decodeObject(data, (*wire)(v), true)
-}
+func (v *ReportPreview) UnmarshalJSON(data []byte) error { return strictJSON(data, v) }
 
 type ReportReceipt struct {
 	ReportID    string `json:"report_id" required:"true"`
@@ -235,21 +215,13 @@ type ReportReceipt struct {
 	CreatedAt   string `json:"created_at" required:"true"`
 }
 
-func (v *ReportReceipt) UnmarshalJSON(data []byte) error {
-	type wire ReportReceipt
-	return decodeObject(data, (*wire)(v), true)
-}
+func (v *ReportReceipt) UnmarshalJSON(data []byte) error { return strictJSON(data, v) }
 
 type RoadmapLocalized struct {
 	Es string `json:"es" required:"true"`
 	En string `json:"en" required:"true"`
 	Pt string `json:"pt" required:"true"`
 	It string `json:"it" required:"true"`
-}
-
-func (v *RoadmapLocalized) UnmarshalJSON(data []byte) error {
-	type wire RoadmapLocalized
-	return decodeObject(data, (*wire)(v), true)
 }
 
 type RoadmapItem struct {
@@ -262,20 +234,14 @@ type RoadmapItem struct {
 	DueDate *string          `json:"dueDate,omitzero"`
 }
 
-func (v *RoadmapItem) UnmarshalJSON(data []byte) error {
-	type wire RoadmapItem
-	return decodeObject(data, (*wire)(v), true)
-}
+func (v *RoadmapItem) UnmarshalJSON(data []byte) error { return strictJSON(data, v) }
 
 type RoadmapDocument struct {
 	SchemaVersion uint32           `json:"schemaVersion" required:"true"`
 	Items         Vec[RoadmapItem] `json:"items" required:"true"`
 }
 
-func (v *RoadmapDocument) UnmarshalJSON(data []byte) error {
-	type wire RoadmapDocument
-	return decodeObject(data, (*wire)(v), true)
-}
+func (v *RoadmapDocument) UnmarshalJSON(data []byte) error { return strictJSON(data, v) }
 
 type RoadmapPublication struct {
 	ID          string          `json:"id" required:"true"`
@@ -283,20 +249,14 @@ type RoadmapPublication struct {
 	PublishedAt string          `json:"published_at" required:"true"`
 }
 
-func (v *RoadmapPublication) UnmarshalJSON(data []byte) error {
-	type wire RoadmapPublication
-	return decodeObject(data, (*wire)(v), true)
-}
+func (v *RoadmapPublication) UnmarshalJSON(data []byte) error { return strictJSON(data, v) }
 
 type Participation struct {
 	Questionnaires Vec[Questionnaire] `json:"questionnaires" required:"true"`
 	Contributions  Vec[Contribution]  `json:"contributions" required:"true"`
 }
 
-func (v *Participation) UnmarshalJSON(data []byte) error {
-	type wire Participation
-	return decodeObject(data, (*wire)(v), true)
-}
+func (v *Participation) UnmarshalJSON(data []byte) error { return strictJSON(data, v) }
 
 type Questionnaire struct {
 	ID       string `json:"id" required:"true"`
@@ -307,10 +267,7 @@ type Questionnaire struct {
 	Note     string `json:"note" required:"true"`
 }
 
-func (v *Questionnaire) UnmarshalJSON(data []byte) error {
-	type wire Questionnaire
-	return decodeObject(data, (*wire)(v), true)
-}
+func (v *Questionnaire) UnmarshalJSON(data []byte) error { return strictJSON(data, v) }
 
 type Contribution struct {
 	ID           string  `json:"id" required:"true"`
@@ -323,10 +280,7 @@ type Contribution struct {
 	Notice       bool    `json:"notice"`
 }
 
-func (v *Contribution) UnmarshalJSON(data []byte) error {
-	type wire Contribution
-	return decodeObject(data, (*wire)(v), true)
-}
+func (v *Contribution) UnmarshalJSON(data []byte) error { return strictJSON(data, v) }
 
 type TriageItem string
 
@@ -338,30 +292,31 @@ const (
 	TriageItemPosthogSession    TriageItem = "posthog_session"
 )
 
+func enumStrings[T ~string](values []T) []string {
+	out := make([]string, len(values))
+	for i, v := range values {
+		out[i] = string(v)
+	}
+	return out
+}
+
 var triageItems = []TriageItem{TriageItemSystem, TriageItemSession, TriageItemAppLog, TriageItemTelemetryFragment, TriageItemPosthogSession}
 
-func (v *TriageItem) UnmarshalJSON(data []byte) error {
-	return decodeEnum(data, v, "", triageItems...)
+func (TriageItem) variants() []string {
+	return enumStrings(triageItems)
 }
+func (v *TriageItem) UnmarshalJSON(data []byte) error { return strictJSON(data, v) }
 
 type TriageSelection struct {
 	Items Vec[TriageItem] `json:"items" required:"true"`
 }
 
-func (v *TriageSelection) UnmarshalJSON(data []byte) error {
-	type wire TriageSelection
-	return decodeObject(data, (*wire)(v), true)
-}
+func (v *TriageSelection) UnmarshalJSON(data []byte) error { return strictJSON(data, v) }
 
 type TriageAttachment struct {
 	Kind    string `json:"kind" required:"true"`
 	Content string `json:"content" required:"true"`
 	Sha256  string `json:"sha256" required:"true"`
-}
-
-func (v *TriageAttachment) UnmarshalJSON(data []byte) error {
-	type wire TriageAttachment
-	return decodeObject(data, (*wire)(v), true)
 }
 
 type TriagePacket struct {
@@ -372,10 +327,7 @@ type TriagePacket struct {
 	Attachments Vec[TriageAttachment] `json:"attachments" required:"true"`
 }
 
-func (v *TriagePacket) UnmarshalJSON(data []byte) error {
-	type wire TriagePacket
-	return decodeObject(data, (*wire)(v), true)
-}
+func (v *TriagePacket) UnmarshalJSON(data []byte) error { return strictJSON(data, v) }
 
 type TriagePreview struct {
 	ID      string       `json:"id" required:"true"`
@@ -383,7 +335,4 @@ type TriagePreview struct {
 	Packet  TriagePacket `json:"packet" required:"true"`
 }
 
-func (v *TriagePreview) UnmarshalJSON(data []byte) error {
-	type wire TriagePreview
-	return decodeObject(data, (*wire)(v), true)
-}
+func (v *TriagePreview) UnmarshalJSON(data []byte) error { return strictJSON(data, v) }

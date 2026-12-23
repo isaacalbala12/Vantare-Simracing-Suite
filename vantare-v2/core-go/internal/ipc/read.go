@@ -1,35 +1,46 @@
 package ipc
 
-// Lector de una sola pasada para la foto y sus mensajes. encoding/json volvía a
-// recorrer cada objeto anidado en cada nivel: 13 ms por foto de 47 coches.
-// Parte de un JSON ya validado; aplica las reglas de serde: campos obligatorios,
-// ninguno conocido repetido, null solo en opcionales y variantes cerradas.
+// Lectura estricta única, de una sola pasada, con las reglas de serde:
+// obligatorios, ninguno conocido repetido, null solo en opcionales y variantes
+// cerradas. Las etiquetas mandan: required, checked, tolerant y strict.
 
 import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"math/bits"
 	"reflect"
 	"slices"
 	"strconv"
 	"sync"
-	"unicode/utf8"
+
+	"vantare/core/internal/jsonx"
 )
 
-// decodeWire valida y lee un documento entero en dst.
+// decodeWire valida y lee un mensaje de fotos (lo desconocido se ignora).
 func decodeWire(data []byte, dst any) error {
-	if !utf8.Valid(data) || loneSurrogate(data) || !json.Valid(data) {
+	if !jsonx.Syntax(data) {
 		return ErrInvalidData
 	}
-	return decodeValid(data, dst)
+	return decode(data, dst, false)
 }
 
-// decodeValid lee JSON ya validado; en error dst queda como estaba.
-func decodeValid(data []byte, dst any) error {
+// strictJSON es el UnmarshalJSON de los documentos que prohíben lo desconocido.
+func strictJSON(data []byte, dst any) error { return decodeObject(data, dst, true) }
+
+// decodeObject lee un documento aún sin validar.
+func decodeObject(data []byte, dst any, strict bool) error {
+	if !json.Valid(data) {
+		return ErrInvalidData
+	}
+	return decode(data, dst, strict)
+}
+
+// decode lee JSON ya validado sobre cero; en error dst queda como estaba.
+func decode(data []byte, dst any, strict bool) error {
 	target := reflect.ValueOf(dst).Elem()
 	fresh := reflect.New(target.Type()).Elem()
-	r := &reader{data: data}
-	if err := decoderOf(fresh.Type())(r, fresh); err != nil {
+	if err := decoderOf(fresh.Type())(&reader{data: data, strict: strict}, fresh); err != nil {
 		return err
 	}
 	target.Set(fresh)
@@ -37,8 +48,9 @@ func decodeValid(data []byte, dst any) error {
 }
 
 type reader struct {
-	data []byte
-	pos  int
+	data   []byte
+	pos    int
+	strict bool // lo desconocido es un error
 }
 
 // peek salta los blancos y devuelve el siguiente carácter.
@@ -141,6 +153,10 @@ type externalEnum interface{ externalEnum() }
 type tupleStruct interface{ tupleStruct() }
 type stringEnum interface{ variants() []string }
 type qualityValue interface{ decodeQuality(*reader) error }
+type tagged interface{ variantFields() map[string][]string }
+type customJSON interface{ customJSON() }
+type defaulted interface{ setDefaults() }
+type fallbackEnum interface{ fallback() string }
 
 var decoders sync.Map // reflect.Type -> decoder
 
@@ -160,20 +176,26 @@ func notNull(r *reader) error {
 }
 
 func newDecoder(t reflect.Type) decoder {
-	// Su UnmarshalJSON llama a este lector: se lee como objeto.
-	if t == reflect.TypeFor[SnapshotDTO]() {
-		return objectDecoder(t)
+	if t == reflect.TypeFor[json.RawMessage]() {
+		return func(r *reader, v reflect.Value) error {
+			v.SetBytes(bytes.Clone(r.tokenAfterSpace()))
+			return nil
+		}
 	}
-	zero := reflect.New(t).Interface()
-	switch z := zero.(type) {
+	switch z := reflect.New(t).Interface().(type) {
 	case qualityValue:
 		return func(r *reader, v reflect.Value) error { return v.Addr().Interface().(qualityValue).decodeQuality(r) }
 	case externalEnum:
 		return externalDecoder(t)
 	case tupleStruct:
 		return tupleDecoder
+	case tagged:
+		return taggedDecoder(t, z.variantFields())
 	case stringEnum:
-		allowed := z.variants()
+		allowed, other := z.variants(), ""
+		if f, ok := z.(fallbackEnum); ok {
+			other = f.fallback()
+		}
 		return func(r *reader, v reflect.Value) error {
 			text, err := r.text()
 			if err != nil {
@@ -181,18 +203,26 @@ func newDecoder(t reflect.Type) decoder {
 			}
 			// Se guarda la constante: comparar y asignar no reserva.
 			i := slices.IndexFunc(allowed, func(a string) bool { return a == string(text) })
-			if i < 0 {
+			switch {
+			case i >= 0:
+				v.SetString(allowed[i])
+			case other != "":
+				v.SetString(other)
+			default:
 				return protocol("variante desconocida")
 			}
-			v.SetString(allowed[i])
 			return nil
 		}
 	case json.Unmarshaler:
-		return func(r *reader, v reflect.Value) error {
-			if err := notNull(r); err != nil {
-				return err
+		// Las estructuras de ipc se leen por reflexión: su UnmarshalJSON es
+		// la puerta para encoding/json y volvería aquí.
+		if _, custom := z.(customJSON); custom || t.Kind() != reflect.Struct || t.PkgPath() != reflect.TypeFor[reader]().PkgPath() {
+			return func(r *reader, v reflect.Value) error {
+				if err := notNull(r); err != nil {
+					return err
+				}
+				return v.Addr().Interface().(json.Unmarshaler).UnmarshalJSON(r.token())
 			}
-			return v.Addr().Interface().(json.Unmarshaler).UnmarshalJSON(r.token())
 		}
 	}
 	switch t.Kind() {
@@ -215,6 +245,7 @@ func newDecoder(t reflect.Type) decoder {
 			if err := r.open('['); err != nil {
 				return err
 			}
+			v.Set(reflect.MakeSlice(t, 0, 0))
 			decode := decoderOf(elem)
 			for n := 0; r.next(']'); n++ {
 				v.Grow(1)
@@ -222,6 +253,26 @@ func newDecoder(t reflect.Type) decoder {
 				if err := decode(r, v.Index(n)); err != nil {
 					return err
 				}
+			}
+			return nil
+		}
+	case reflect.Map:
+		return func(r *reader, v reflect.Value) error {
+			if err := r.open('{'); err != nil {
+				return err
+			}
+			// En un mapa de serde gana la última copia.
+			v.Set(reflect.MakeMap(t))
+			for r.next('}') {
+				key, err := r.key()
+				if err != nil {
+					return err
+				}
+				value := reflect.New(t.Elem()).Elem()
+				if err := decoderOf(t.Elem())(r, value); err != nil {
+					return err
+				}
+				v.SetMapIndex(reflect.ValueOf(string(key)).Convert(t.Key()), value)
 			}
 			return nil
 		}
@@ -264,7 +315,7 @@ func newDecoder(t reflect.Type) decoder {
 			}
 			return nil
 		}
-	case reflect.Uint8, reflect.Uint32, reflect.Uint64:
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
 		return func(r *reader, v reflect.Value) error {
 			r.peek()
 			n, err := strconv.ParseUint(string(r.token()), 10, t.Bits())
@@ -290,25 +341,50 @@ func newDecoder(t reflect.Type) decoder {
 }
 
 type member struct {
-	index    int
-	required bool
-	tolerant bool
+	index             int
+	required, strict  bool
+	tolerant, checked string
+}
+
+func memberOf(field reflect.StructField, index int) member {
+	tag := field.Tag.Get
+	return member{index, tag("required") == "true", tag("strict") == "true", tag("tolerant"), tag("checked")}
+}
+
+func (m member) decode(r *reader, field reflect.Value) error {
+	if m.tolerant != "" {
+		return decodeTolerant(r.tokenAfterSpace(), field, m.tolerant == "strict")
+	}
+	outer := r.strict
+	r.strict = outer || m.strict
+	defer func() { r.strict = outer }()
+	if err := decoderOf(field.Type())(r, field); err != nil {
+		return err
+	}
+	if m.checked != "" && !validLauncherField(m.checked, field.String()) {
+		return protocol("campo inválido")
+	}
+	return nil
 }
 
 func objectDecoder(t reflect.Type) decoder {
 	members := map[string]member{}
 	var required uint64
 	for i := range t.NumField() {
-		field := t.Field(i)
-		m := member{i, field.Tag.Get("required") == "true", field.Tag.Get("tolerant") == "true"}
-		members[wireName(field)] = m
-		if m.required {
-			required |= 1 << i
+		m := memberOf(t.Field(i), i)
+		if name := wireName(t.Field(i)); name != "-" {
+			members[name] = m
+			if m.required {
+				required |= 1 << i
+			}
 		}
 	}
 	return func(r *reader, v reflect.Value) error {
 		if err := r.open('{'); err != nil {
 			return err
+		}
+		if d, ok := v.Addr().Interface().(defaulted); ok {
+			d.setDefaults()
 		}
 		var seen uint64
 		for r.next('}') {
@@ -318,6 +394,9 @@ func objectDecoder(t reflect.Type) decoder {
 			}
 			m, ok := members[string(key)]
 			if !ok {
+				if r.strict {
+					return fmt.Errorf("campo desconocido %q", key)
+				}
 				r.token()
 				continue
 			}
@@ -325,21 +404,57 @@ func objectDecoder(t reflect.Type) decoder {
 				return fmt.Errorf("campo repetido %q", key)
 			}
 			seen |= 1 << m.index
-			field := v.Field(m.index)
-			if m.tolerant {
-				err = decodeTolerant(r.tokenAfterSpace(), field)
-			} else {
-				err = decoderOf(field.Type())(r, field)
-			}
-			if err != nil {
+			if err := m.decode(r, v.Field(m.index)); err != nil {
 				return fmt.Errorf("%s: %w", key, err)
 			}
 		}
 		if missing := required &^ seen; missing != 0 {
-			for name, m := range members {
-				if missing&(1<<m.index) != 0 {
-					return fmt.Errorf("falta el campo %q", name)
+			return fmt.Errorf("falta el campo %q", wireName(t.Field(bits.TrailingZeros64(missing))))
+		}
+		return nil
+	}
+}
+
+// taggedDecoder lee un enum etiquetado por dentro: el primer campo de t es la
+// etiqueta y fields dice qué campos tiene cada variante.
+func taggedDecoder(t reflect.Type, fields map[string][]string) decoder {
+	tagName := wireName(t.Field(0))
+	return func(r *reader, v reflect.Value) error {
+		members, err := objectMembers(r.tokenAfterSpace())
+		if err != nil {
+			return err
+		}
+		var tag string
+		if json.Unmarshal(members[tagName], &tag) != nil {
+			return fmt.Errorf("falta el campo %q", tagName)
+		}
+		names, ok := fields[tag]
+		if !ok {
+			return protocol("variante desconocida")
+		}
+		delete(members, tagName)
+		v.Field(0).SetString(tag)
+		for _, name := range names {
+			field, _ := t.FieldByName(name)
+			key := wireName(field)
+			raw, ok := members[key]
+			m := memberOf(field, 0)
+			if !ok {
+				if m.required {
+					return fmt.Errorf("falta el campo %q", key)
 				}
+				continue
+			}
+			delete(members, key)
+			if err := m.decode(&reader{data: raw, strict: r.strict}, v.FieldByIndex(field.Index)); err != nil {
+				return fmt.Errorf("%s: %w", key, err)
+			}
+		}
+		// serde ignora lo que sobre en una variante sin datos (lista nil); una
+		// variante vacía ([]string{}) sí lo rechaza.
+		for name := range members {
+			if names != nil {
+				return fmt.Errorf("campo desconocido %q", name)
 			}
 		}
 		return nil
@@ -348,14 +463,24 @@ func objectDecoder(t reflect.Type) decoder {
 
 func (r *reader) tokenAfterSpace() []byte { r.peek(); return r.token() }
 
-// decodeTolerant deja el puntero vacío si no entiende el valor (un aviso
-// futuro); solo falla lo que tampoco leería serde::Value.
-func decodeTolerant(raw []byte, field reflect.Value) error {
-	if err := validateEventJSON(raw); err != nil {
+// decodeTolerant deja el puntero vacío si no entiende el valor (algo futuro);
+// solo falla lo que tampoco leería serde::Value. En modo estricto se lee como
+// un Value: gana la última clave repetida.
+func decodeTolerant(raw []byte, field reflect.Value, strict bool) error {
+	if err := jsonx.Validate(raw); err != nil {
 		return err
 	}
+	if strict {
+		var err error
+		if raw, err = normalizeValue(raw); err != nil {
+			return err
+		}
+	}
 	value := reflect.New(field.Type().Elem())
-	if decodeObject(raw, value.Interface(), false) == nil {
+	if decode(raw, value.Interface(), strict) != nil {
+		return nil
+	}
+	if v, ok := value.Interface().(interface{ valid() bool }); !ok || v.valid() {
 		field.Set(value)
 	}
 	return nil

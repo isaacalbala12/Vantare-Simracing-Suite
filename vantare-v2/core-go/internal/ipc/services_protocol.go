@@ -107,11 +107,10 @@ var servicesCommandFields = map[string][]string{
 	ServicesCommandShutdown:               nil,
 }
 
-func (v ServicesCommand) MarshalJSON() ([]byte, error) {
-	return marshalTagged(v, v.Command, servicesCommandFields)
-}
+func (v ServicesCommand) MarshalJSON() ([]byte, error)     { return marshalTagged(v) }
+func (ServicesCommand) variantFields() map[string][]string { return servicesCommandFields }
 func (v *ServicesCommand) UnmarshalJSON(data []byte) error {
-	if err := unmarshalTagged(data, v, servicesCommandFields); err != nil {
+	if err := strictJSON(data, v); err != nil {
 		return err
 	}
 	// Selection es un BTreeSet: sin repetidos y en el orden de sus variantes.
@@ -128,8 +127,8 @@ const (
 	MailSourceSettings   MailSource = "settings"
 )
 
-func (v *MailSource) UnmarshalJSON(data []byte) error {
-	return decodeEnum(data, v, "", MailSourceOnboarding, MailSourceSettings)
+func (MailSource) variants() []string {
+	return []string{string(MailSourceOnboarding), string(MailSourceSettings)}
 }
 
 type EmailAction struct {
@@ -159,12 +158,9 @@ var emailActionFields = map[string][]string{
 	EmailActionCancel: {},
 }
 
-func (v EmailAction) MarshalJSON() ([]byte, error) {
-	return marshalTagged(v, v.Action, emailActionFields)
-}
-func (v *EmailAction) UnmarshalJSON(data []byte) error {
-	return unmarshalTagged(data, v, emailActionFields)
-}
+func (v EmailAction) MarshalJSON() ([]byte, error)     { return marshalTagged(v) }
+func (EmailAction) variantFields() map[string][]string { return emailActionFields }
+func (v *EmailAction) UnmarshalJSON(data []byte) error { return strictJSON(data, v) }
 
 type EmailMode string
 
@@ -176,8 +172,8 @@ const (
 	EmailModeRecovery       EmailMode = "recovery"
 )
 
-func (v *EmailMode) UnmarshalJSON(data []byte) error {
-	return decodeEnum(data, v, "", EmailModeSignInCode, EmailModeSignInPassword, EmailModeSignUpCode, EmailModeSignUpPassword, EmailModeRecovery)
+func (EmailMode) variants() []string {
+	return []string{string(EmailModeSignInCode), string(EmailModeSignInPassword), string(EmailModeSignUpCode), string(EmailModeSignUpPassword), string(EmailModeRecovery)}
 }
 
 type EmailStage string
@@ -191,8 +187,8 @@ const (
 	EmailStageHostedRequired EmailStage = "hosted_required"
 )
 
-func (v *EmailStage) UnmarshalJSON(data []byte) error {
-	return decodeEnum(data, v, "", EmailStageForm, EmailStageCode, EmailStageNewPassword, EmailStageConsent, EmailStageAuthorizing, EmailStageHostedRequired)
+func (EmailStage) variants() []string {
+	return []string{string(EmailStageForm), string(EmailStageCode), string(EmailStageNewPassword), string(EmailStageConsent), string(EmailStageAuthorizing), string(EmailStageHostedRequired)}
 }
 
 type SupervisorHello struct {
@@ -200,10 +196,7 @@ type SupervisorHello struct {
 	Nonce   string `json:"nonce" required:"true"`
 }
 
-func (v *SupervisorHello) UnmarshalJSON(data []byte) error {
-	type wire SupervisorHello
-	return decodeObject(data, (*wire)(v), true)
-}
+func (v *SupervisorHello) UnmarshalJSON(data []byte) error { return strictJSON(data, v) }
 
 type ServicesRequest struct {
 	Version  uint32          `json:"version" required:"true"`
@@ -212,10 +205,7 @@ type ServicesRequest struct {
 	Command  ServicesCommand `json:"command" required:"true"`
 }
 
-func (v *ServicesRequest) UnmarshalJSON(data []byte) error {
-	type wire ServicesRequest
-	return decodeObject(data, (*wire)(v), true)
-}
+func (v *ServicesRequest) UnmarshalJSON(data []byte) error { return strictJSON(data, v) }
 
 type RenewalOutcome string
 
@@ -225,8 +215,8 @@ const (
 	RenewalOutcomeTransient  RenewalOutcome = "Transient"
 )
 
-func (v *RenewalOutcome) UnmarshalJSON(data []byte) error {
-	return decodeEnum(data, v, "", RenewalOutcomeVerified, RenewalOutcomeDefinitive, RenewalOutcomeTransient)
+func (RenewalOutcome) variants() []string {
+	return []string{string(RenewalOutcomeVerified), string(RenewalOutcomeDefinitive), string(RenewalOutcomeTransient)}
 }
 
 type LicenseNotice struct {
@@ -245,12 +235,9 @@ var licenseNoticeFields = map[string][]string{
 	LicenseNoticeDeviceLimit: {"Message"},
 }
 
-func (v LicenseNotice) MarshalJSON() ([]byte, error) {
-	return marshalTagged(v, v.Kind, licenseNoticeFields)
-}
-func (v *LicenseNotice) UnmarshalJSON(data []byte) error {
-	return unmarshalTagged(data, v, licenseNoticeFields)
-}
+func (v LicenseNotice) MarshalJSON() ([]byte, error)     { return marshalTagged(v) }
+func (LicenseNotice) variantFields() map[string][]string { return licenseNoticeFields }
+func (v *LicenseNotice) UnmarshalJSON(data []byte) error { return strictJSON(data, v) }
 
 type ServicesReply struct {
 	Result               string              `wire:"result"`
@@ -337,12 +324,9 @@ var servicesReplyFields = map[string][]string{
 	ServicesReplyDeviceLimit:    {"Message"},
 }
 
-func (v ServicesReply) MarshalJSON() ([]byte, error) {
-	return marshalTagged(v, v.Result, servicesReplyFields)
-}
-func (v *ServicesReply) UnmarshalJSON(data []byte) error {
-	return unmarshalTagged(data, v, servicesReplyFields)
-}
+func (v ServicesReply) MarshalJSON() ([]byte, error)     { return marshalTagged(v) }
+func (ServicesReply) variantFields() map[string][]string { return servicesReplyFields }
+func (v *ServicesReply) UnmarshalJSON(data []byte) error { return strictJSON(data, v) }
 
 type AccountSession string
 
@@ -353,9 +337,10 @@ const (
 	AccountSessionPending     AccountSession = "Pending"
 )
 
-func (v *AccountSession) UnmarshalJSON(data []byte) error {
-	return decodeEnum(data, v, "", AccountSessionSignedOut, AccountSessionSignedIn, AccountSessionNeedsSignIn, AccountSessionPending)
+func (AccountSession) variants() []string {
+	return []string{string(AccountSessionSignedOut), string(AccountSessionSignedIn), string(AccountSessionNeedsSignIn), string(AccountSessionPending)}
 }
+func (v *AccountSession) UnmarshalJSON(data []byte) error { return strictJSON(data, v) }
 
 type LoginLink string
 
@@ -365,10 +350,7 @@ type AccountProfile struct {
 	ImageJpeg *string `json:"image_jpeg"`
 }
 
-func (v *AccountProfile) UnmarshalJSON(data []byte) error {
-	type wire AccountProfile
-	return decodeObject(data, (*wire)(v), true)
-}
+func (v *AccountProfile) UnmarshalJSON(data []byte) error { return strictJSON(data, v) }
 
 type BillingProduct string
 
@@ -379,8 +361,8 @@ const (
 	BillingProductFounders       BillingProduct = "founders"
 )
 
-func (v *BillingProduct) UnmarshalJSON(data []byte) error {
-	return decodeEnum(data, v, "", BillingProductProMonthly, BillingProductProAnnual, BillingProductLaunchLifetime, BillingProductFounders)
+func (BillingProduct) variants() []string {
+	return []string{string(BillingProductProMonthly), string(BillingProductProAnnual), string(BillingProductLaunchLifetime), string(BillingProductFounders)}
 }
 
 type DraftState string
@@ -391,8 +373,8 @@ const (
 	DraftStateCleanupPending DraftState = "cleanup_pending"
 )
 
-func (v *DraftState) UnmarshalJSON(data []byte) error {
-	return decodeEnum(data, v, "", DraftStateCleared, DraftStatePreserved, DraftStateCleanupPending)
+func (DraftState) variants() []string {
+	return []string{string(DraftStateCleared), string(DraftStatePreserved), string(DraftStateCleanupPending)}
 }
 
 type ServicesResponse struct {
@@ -401,7 +383,4 @@ type ServicesResponse struct {
 	Reply    ServicesReply `json:"reply" required:"true"`
 }
 
-func (v *ServicesResponse) UnmarshalJSON(data []byte) error {
-	type wire ServicesResponse
-	return decodeObject(data, (*wire)(v), true)
-}
+func (v *ServicesResponse) UnmarshalJSON(data []byte) error { return strictJSON(data, v) }

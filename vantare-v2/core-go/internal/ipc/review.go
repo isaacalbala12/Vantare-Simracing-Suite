@@ -12,6 +12,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"vantare/core/internal/jsonx"
 )
 
 const (
@@ -74,14 +76,14 @@ func (s *reviewStep) UnmarshalJSON(data []byte) error {
 
 func parseReview(message string) *reviewProfile {
 	data := []byte(message)
-	if !utf8.ValidString(message) || loneSurrogate(data) {
+	if !jsonx.Syntax(data) {
 		return nil
 	}
 	var profile reviewProfile
-	if decodeObject(data, &profile, true) != nil {
+	if strictJSON(data, &profile) != nil {
 		return nil
 	}
-	if len(profile.AlreadyRunning) > 0 && validateEventJSON(profile.AlreadyRunning) != nil {
+	if len(profile.AlreadyRunning) > 0 && jsonx.Validate(profile.AlreadyRunning) != nil {
 		return nil
 	}
 	return &profile

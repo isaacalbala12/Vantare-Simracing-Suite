@@ -12,10 +12,7 @@ type AccountObservation struct {
 	Policy     Policy            `json:"policy" required:"true"`
 }
 
-func (v *AccountObservation) UnmarshalJSON(data []byte) error {
-	type wire AccountObservation
-	return decodeObject(data, (*wire)(v), true)
-}
+func (v *AccountObservation) UnmarshalJSON(data []byte) error { return strictJSON(data, v) }
 
 type AccountControlResponse struct {
 	Version     uint32              `json:"version" required:"true"`
@@ -23,7 +20,4 @@ type AccountControlResponse struct {
 	Observation *AccountObservation `json:"observation"`
 }
 
-func (v *AccountControlResponse) UnmarshalJSON(data []byte) error {
-	type wire AccountControlResponse
-	return decodeObject(data, (*wire)(v), true)
-}
+func (v *AccountControlResponse) UnmarshalJSON(data []byte) error { return strictJSON(data, v) }

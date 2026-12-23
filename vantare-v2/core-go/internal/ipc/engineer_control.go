@@ -7,11 +7,6 @@ type EngineerFamilies struct {
 	Laps     bool `json:"laps" required:"true"`
 }
 
-func (v *EngineerFamilies) UnmarshalJSON(data []byte) error {
-	type wire EngineerFamilies
-	return decodeObject(data, (*wire)(v), true)
-}
-
 type EngineerSettings struct {
 	Version  uint8            `json:"version" required:"true"`
 	Enabled  bool             `json:"enabled" required:"true"`
@@ -27,7 +22,7 @@ func (v *EngineerSettings) UnmarshalJSON(data []byte) error {
 	if err != nil {
 		return err
 	}
-	return decodeObject(data, (*wire)(v), true)
+	return strictJSON(data, (*wire)(v))
 }
 
 type EngineerMessage struct {
@@ -38,10 +33,7 @@ type EngineerMessage struct {
 	Text     string `json:"text" required:"true"`
 }
 
-func (v *EngineerMessage) UnmarshalJSON(data []byte) error {
-	type wire EngineerMessage
-	return decodeObject(data, (*wire)(v), true)
-}
+func (v *EngineerMessage) UnmarshalJSON(data []byte) error { return strictJSON(data, v) }
 
 type EngineerStatus struct {
 	Version     uint8            `json:"version" required:"true"`
@@ -62,8 +54,8 @@ const (
 	EngineerConnectionDisconnected EngineerConnection = "disconnected"
 )
 
-func (v *EngineerConnection) UnmarshalJSON(data []byte) error {
-	return decodeEnum(data, v, "", EngineerConnectionWaiting, EngineerConnectionLive, EngineerConnectionStale, EngineerConnectionDisconnected)
+func (EngineerConnection) variants() []string {
+	return []string{string(EngineerConnectionWaiting), string(EngineerConnectionLive), string(EngineerConnectionStale), string(EngineerConnectionDisconnected)}
 }
 
 type Spotter string
@@ -78,8 +70,8 @@ const (
 	SpotterReady              Spotter = "ready"
 )
 
-func (v *Spotter) UnmarshalJSON(data []byte) error {
-	return decodeEnum(data, v, "", SpotterDisabled, SpotterWaitingSource, SpotterWaitingPlayer, SpotterWaitingPitLane, SpotterWaitingLowSpeed, SpotterUnavailableSpatial, SpotterReady)
+func (Spotter) variants() []string {
+	return []string{string(SpotterDisabled), string(SpotterWaitingSource), string(SpotterWaitingPlayer), string(SpotterWaitingPitLane), string(SpotterWaitingLowSpeed), string(SpotterUnavailableSpatial), string(SpotterReady)}
 }
 
 type VoiceEngine string
@@ -89,8 +81,8 @@ const (
 	VoiceEngineUnavailable      VoiceEngine = "unavailable"
 )
 
-func (v *VoiceEngine) UnmarshalJSON(data []byte) error {
-	return decodeEnum(data, v, "", VoiceEngineCachedClipsWinmm, VoiceEngineUnavailable)
+func (VoiceEngine) variants() []string {
+	return []string{string(VoiceEngineCachedClipsWinmm), string(VoiceEngineUnavailable)}
 }
 
 type CachedVoice struct {
@@ -99,22 +91,12 @@ type CachedVoice struct {
 	ClipsAvailable bool   `json:"clips_available" required:"true"`
 }
 
-func (v *CachedVoice) UnmarshalJSON(data []byte) error {
-	type wire CachedVoice
-	return decodeObject(data, (*wire)(v), true)
-}
-
 type VoiceStatus struct {
 	Engine          VoiceEngine      `json:"engine" required:"true"`
 	ClipsConfigured bool             `json:"clips_configured" required:"true"`
 	SelectedVoice   string           `json:"selected_voice" required:"true"`
 	CachedVoices    Vec[CachedVoice] `json:"cached_voices" required:"true"`
 	Error           *string          `json:"error"`
-}
-
-func (v *VoiceStatus) UnmarshalJSON(data []byte) error {
-	type wire VoiceStatus
-	return decodeObject(data, (*wire)(v), true)
 }
 
 type AudioOutcome string
@@ -129,8 +111,8 @@ const (
 	AudioOutcomeFailed      AudioOutcome = "failed"
 )
 
-func (v *AudioOutcome) UnmarshalJSON(data []byte) error {
-	return decodeEnum(data, v, "", AudioOutcomeDisabled, AudioOutcomeStarted, AudioOutcomeFinished, AudioOutcomeCancelled, AudioOutcomeMissing, AudioOutcomeUnavailable, AudioOutcomeFailed)
+func (AudioOutcome) variants() []string {
+	return []string{string(AudioOutcomeDisabled), string(AudioOutcomeStarted), string(AudioOutcomeFinished), string(AudioOutcomeCancelled), string(AudioOutcomeMissing), string(AudioOutcomeUnavailable), string(AudioOutcomeFailed)}
 }
 
 type Delivery struct {
@@ -141,11 +123,6 @@ type Delivery struct {
 	SelectedAtMs uint64          `json:"selected_at_ms" required:"true"`
 }
 
-func (v *Delivery) UnmarshalJSON(data []byte) error {
-	type wire Delivery
-	return decodeObject(data, (*wire)(v), true)
-}
-
 type DeliveryStatus struct {
 	Pending        uint          `json:"pending" required:"true"`
 	Speaking       bool          `json:"speaking" required:"true"`
@@ -153,11 +130,6 @@ type DeliveryStatus struct {
 	VoiceRequested bool          `json:"voice_requested" required:"true"`
 	History        Vec[Delivery] `json:"history" required:"true"`
 	Evicted        uint64        `json:"evicted" required:"true"`
-}
-
-func (v *DeliveryStatus) UnmarshalJSON(data []byte) error {
-	type wire DeliveryStatus
-	return decodeObject(data, (*wire)(v), true)
 }
 
 type EngineerRuntimeStatus struct {
@@ -171,7 +143,4 @@ type EngineerRuntimeStatus struct {
 	Delivery                 DeliveryStatus     `json:"delivery" required:"true"`
 }
 
-func (v *EngineerRuntimeStatus) UnmarshalJSON(data []byte) error {
-	type wire EngineerRuntimeStatus
-	return decodeObject(data, (*wire)(v), true)
-}
+func (v *EngineerRuntimeStatus) UnmarshalJSON(data []byte) error { return strictJSON(data, v) }

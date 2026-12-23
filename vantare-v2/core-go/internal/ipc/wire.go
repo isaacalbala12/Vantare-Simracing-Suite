@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"reflect"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -94,23 +93,6 @@ type FuelLapDTO struct {
 
 func (f FuelLapDTO) MarshalJSON() ([]byte, error) { return jsonx.Marshal([2]any{f.Lap, f.Liters}) }
 func (FuelLapDTO) tupleStruct()                   {}
-func decodeEnum[T ~string](data []byte, dst *T, fallback T, allowed ...T) error {
-	var decoded string
-	if err := json.Unmarshal(data, &decoded); err != nil {
-		return err
-	}
-	value := T(decoded)
-	if slices.Contains(allowed, value) {
-		*dst = value
-		return nil
-	}
-	if fallback != "" {
-		*dst = fallback
-		return nil
-	}
-	return protocol("variante desconocida")
-}
-
 func objectMembers(data []byte) (map[string]json.RawMessage, error) {
 	d := json.NewDecoder(bytes.NewReader(data))
 	token, err := d.Token()
@@ -153,99 +135,16 @@ func wireName(field reflect.StructField) string {
 	return name
 }
 
-// decodeObject lee un objeto sobre una estructura vacía; en error dst no cambia.
-func decodeObject(data []byte, dst any, strict bool) error {
-	target := reflect.ValueOf(dst).Elem()
-	fresh := reflect.New(target.Type())
-	if err := decodeOver(data, fresh.Interface(), strict); err != nil {
-		return err
+func marshalTagged(v tagged) ([]byte, error) {
+	value := reflect.ValueOf(v)
+	tag := value.Field(0).String()
+	if tag == "" && value.Type() == reflect.TypeFor[AccessState]() {
+		tag = AccessStateNoCredential
 	}
-	target.Set(fresh.Elem())
-	return nil
-}
-
-// decodeOver lee sobre dst: lo ausente conserva su valor (serde default).
-func decodeOver(data []byte, dst any, strict bool) error {
-	members, err := objectMembers(data)
-	if err != nil {
-		return err
-	}
-	fresh := reflect.ValueOf(dst).Elem()
-	for i := range fresh.NumField() {
-		field := fresh.Type().Field(i)
-		key := wireName(field)
-		raw, ok := members[key]
-		if !ok {
-			if field.Tag.Get("required") == "true" {
-				return fmt.Errorf("falta el campo %q", key)
-			}
-			continue
-		}
-		delete(members, key)
-		if err := decodeField(raw, field, fresh.Field(i)); err != nil {
-			return err
-		}
-	}
-	if strict && len(members) > 0 {
-		for name := range members {
-			return fmt.Errorf("campo desconocido %q", name)
-		}
-	}
-	return nil
-}
-func decodeField(raw []byte, field reflect.StructField, dst reflect.Value) error {
-	if err := decodeWireValue(raw, dst.Addr().Interface()); err != nil {
-		return fmt.Errorf("%s: %w", wireName(field), err)
-	}
-	if check := field.Tag.Get("checked"); check != "" {
-		if !validLauncherField(check, dst.String()) {
-			return fmt.Errorf("campo %s inválido", wireName(field))
-		}
-	}
-	return nil
-}
-func decodeWireValue(raw []byte, dst any) error {
-	value := reflect.ValueOf(dst).Elem()
-	switch value.Kind() {
-	case reflect.Pointer:
-	case reflect.Slice:
-		if value.Type() == reflect.TypeFor[json.RawMessage]() {
-			break
-		}
-		fallthrough
-	default:
-		if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
-			return protocol("valor nulo")
-		}
-	}
-	// Elemento a elemento: encoding/json dejaría un null como valor cero.
-	list := value.Kind() == reflect.Slice && value.Type().Elem().Kind() != reflect.Uint8 && value.Type() != reflect.TypeFor[json.RawMessage]()
-	if value.Kind() == reflect.Array || list {
-		var parts []json.RawMessage
-		if err := json.Unmarshal(raw, &parts); err != nil {
-			return err
-		}
-		if list {
-			value.Set(reflect.MakeSlice(value.Type(), len(parts), len(parts)))
-		} else if len(parts) != value.Len() {
-			return protocol("longitud de lista inválida")
-		}
-		for i, part := range parts {
-			if err := decodeWireValue(part, value.Index(i).Addr().Interface()); err != nil {
-				return err
-			}
-		}
-		return nil
-	}
-	return json.Unmarshal(raw, dst)
-}
-
-func marshalTagged(v any, tag string, variants map[string][]string) ([]byte, error) {
-	fields, ok := variants[tag]
+	fields, ok := v.variantFields()[tag]
 	if !ok {
 		return nil, protocol("variante desconocida")
 	}
-	value := reflect.ValueOf(v)
 	tagName := wireName(value.Type().Field(0))
 	body := strconv.AppendQuote([]byte{'{'}, tagName)
 	body = append(body, ':')
@@ -262,53 +161,6 @@ func marshalTagged(v any, tag string, variants map[string][]string) ([]byte, err
 		body = append(body, data...)
 	}
 	return append(body, '}'), nil
-}
-
-func unmarshalTagged(data []byte, dst any, variants map[string][]string) error {
-	members, err := objectMembers(data)
-	if err != nil {
-		return err
-	}
-	target := reflect.ValueOf(dst).Elem()
-	fresh := reflect.New(target.Type()).Elem()
-	tagKey := wireName(fresh.Type().Field(0))
-	var tag string
-	if len(members[tagKey]) == 0 {
-		return fmt.Errorf("falta el campo %q", tagKey)
-	}
-	if err = json.Unmarshal(members[tagKey], &tag); err != nil {
-		return err
-	}
-	keys, ok := variants[tag]
-	if !ok {
-		return protocol("variante desconocida")
-	}
-	delete(members, tagKey)
-	fresh.Field(0).SetString(tag)
-	for _, name := range keys {
-		field, _ := fresh.Type().FieldByName(name)
-		key := wireName(field)
-		raw, ok := members[key]
-		if !ok {
-			if field.Tag.Get("required") == "true" {
-				return fmt.Errorf("falta el campo %q", key)
-			}
-			continue
-		}
-		delete(members, key)
-		if err = decodeField(raw, field, fresh.FieldByIndex(field.Index)); err != nil {
-			return err
-		}
-	}
-	// serde ignora lo que sobre en una variante sin datos (lista nil), aunque
-	// el tipo prohíba campos desconocidos; una estructura vacía sí los rechaza.
-	if len(members) > 0 && keys != nil {
-		for k := range members {
-			return fmt.Errorf("campo desconocido %q", k)
-		}
-	}
-	target.Set(fresh)
-	return nil
 }
 
 func marshalExternal(v any) ([]byte, error) {
@@ -337,55 +189,4 @@ func marshalExternal(v any) ([]byte, error) {
 	}
 	head := strconv.AppendQuote([]byte{'{'}, tag)
 	return append(append(append(head, ':'), data...), '}'), nil
-}
-
-func unmarshalExternal(data []byte, dst any) error {
-	var tag string
-	var payload json.RawMessage
-	if len(data) > 0 && data[0] == '"' {
-		if err := json.Unmarshal(data, &tag); err != nil {
-			return err
-		}
-	} else {
-		members, err := objectMembers(data)
-		if err != nil {
-			return err
-		}
-		if len(members) != 1 {
-			return protocol("se esperaba una variante")
-		}
-		for tag, payload = range members {
-		}
-	}
-	target := reflect.ValueOf(dst).Elem()
-	fresh := reflect.New(target.Type()).Elem()
-	for i := range fresh.NumField() {
-		if wireName(fresh.Type().Field(i)) != tag {
-			continue
-		}
-		field := fresh.Field(i)
-		decoded := reflect.New(field.Type().Elem())
-		if decoded.Elem().Type() == reflect.TypeFor[struct{}]() {
-			if payload != nil {
-				return protocol("variante sin datos")
-			}
-		} else {
-			if payload == nil {
-				return protocol("faltan datos de la variante")
-			}
-			var err error
-			if _, custom := decoded.Interface().(json.Unmarshaler); !custom && decoded.Elem().Kind() == reflect.Struct {
-				err = decodeObject(payload, decoded.Interface(), false)
-			} else {
-				err = decodeWireValue(payload, decoded.Interface())
-			}
-			if err != nil {
-				return err
-			}
-		}
-		field.Set(decoded)
-		target.Set(fresh)
-		return nil
-	}
-	return protocol("variante desconocida")
 }

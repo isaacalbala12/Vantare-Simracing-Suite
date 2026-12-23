@@ -1,8 +1,17 @@
 import { createContext, useContext } from "react";
 import type { AccountView } from "../../contract/generated/account";
 
-/** Local invalidation only: no identity, credentials or new wire contract. */
-export function createAccountSession() {
+// El contrato no trae una huella de la persona: se distingue por si hay sesión y
+// por el nombre. Ante la duda es otra persona.
+function personOf(value: AccountView, previous?: string) {
+  if (value.session === "pending") return previous;
+  return value.session === "signedOut" ? "out" : `in:${value.name}`;
+}
+
+/** `generation` solo sube cuando la persona puede haber cambiado. */
+export function createAccountSession(
+  drafts: { person?: string; clear(): void } = { clear() {} },
+) {
   let snapshot = { generation: 0, confirmed: false, ready: false };
   const listeners = new Set<() => void>();
   function publish(
@@ -13,6 +22,10 @@ export function createAccountSession() {
     snapshot = { generation, confirmed, ready };
     for (const listener of listeners) listener();
   }
+  function invalidate() {
+    drafts.clear();
+    publish(false, snapshot.generation + 1);
+  }
   return {
     getSnapshot: () => snapshot,
     subscribe(listener: () => void) {
@@ -21,10 +34,12 @@ export function createAccountSession() {
         listeners.delete(listener);
       };
     },
-    invalidate() {
-      publish(false, snapshot.generation + 1);
-    },
+    invalidate,
     confirm(value: AccountView) {
+      const previous = drafts.person;
+      const person = personOf(value, previous);
+      drafts.person = person;
+      if (previous !== undefined && person !== previous) invalidate();
       publish(
         value.session === "signedIn" && value.gate === "none" && !value.blocked,
         snapshot.generation,

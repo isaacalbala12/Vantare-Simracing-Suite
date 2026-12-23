@@ -11,6 +11,7 @@ import {
 } from "react";
 import type { PilotFields, PilotView } from "../../contract/generated/contract";
 import { isPilotFields } from "../../contract/pilot-validation";
+import type { Savable } from "../bridge/client";
 import { centeredCrop, type PhotoCrop } from "../screens/settings/photo-crop";
 import {
   encodePilotPhoto,
@@ -149,31 +150,36 @@ export function PilotProvider({ children }: { children: ReactNode }) {
   unsaved.current = dirty || busy;
   hasChanges.current = dirty;
   const operation = useRef<Promise<void> | undefined>(undefined);
-  const invalidate = useCallback(() => {
+  // Abandona lo que esté en marcha; lo escrito se queda.
+  const suspend = useCallback(() => {
     epoch.current++;
-    if (hasChanges.current) setSessionDiscarded(true);
-    cancelPhoto();
     saving.current = false;
     operation.current = undefined;
+    setBusy(false);
+  }, []);
+  // Otra persona: no queda nada de la anterior.
+  const invalidate = useCallback(() => {
+    suspend();
+    if (hasChanges.current) setSessionDiscarded(true);
+    cancelPhoto();
     unsaved.current = false;
     hasChanges.current = false;
     setView(undefined);
     setDraft(undefined);
-    setBusy(false);
     setError(false);
     setLastSaved(false);
     setCloseVeto(false);
-  }, [cancelPhoto]);
+  }, [suspend, cancelPhoto]);
   useLayoutEffect(() => {
     active.current = !!client;
     let observed = session.getSnapshot().generation;
     invalidate();
     const stop = session.subscribe(() => {
       const next = session.getSnapshot();
-      if (next.generation !== observed || !next.ready) {
+      if (next.generation !== observed) {
         observed = next.generation;
         invalidate();
-      }
+      } else if (!next.ready) suspend();
     });
     return () => {
       active.current = false;
@@ -181,7 +187,14 @@ export function PilotProvider({ children }: { children: ReactNode }) {
       stop();
       cancelPhoto();
     };
-  }, [client, session, invalidate, cancelPhoto]);
+  }, [client, session, invalidate, suspend, cancelPhoto]);
+  // Al salir a pista el Hub se cierra sin preguntar: se guarda lo que se pueda.
+  const liveSave = useRef<() => Savable | undefined>(() => undefined);
+  liveSave.current = () =>
+    view && draft && dirty && isPilotFields(draft) && draft.publicName.trim()
+      ? { method: "pilot.save", fields: draft, baseRevision: view.revision }
+      : undefined;
+  useEffect(() => client?.addLiveSave?.(() => liveSave.current()), [client]);
   useEffect(() => {
     if (!client) return;
     return client.addCloseGuard(async (reason) => {

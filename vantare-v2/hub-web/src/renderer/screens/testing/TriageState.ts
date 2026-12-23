@@ -53,12 +53,18 @@ export function useTriageState({
     invalidate();
   }, [invalidate]);
   useEffect(() => {
-    if (identity.current === session && previousAllowed.current === allowed)
-      return;
-    identity.current = session;
+    if (identity.current !== session) {
+      identity.current = session;
+      reset();
+    } else if (previousAllowed.current !== allowed) {
+      // Sin acceso se abandona el envío; el texto se queda hasta que cambie la persona.
+      generation.current++;
+      running.current = false;
+      setPending(false);
+      invalidate();
+    }
     previousAllowed.current = allowed;
-    reset();
-  }, [session, allowed, reset]);
+  }, [session, allowed, reset, invalidate]);
   useEffect(() => {
     if (!available) invalidate();
   }, [available, invalidate]);

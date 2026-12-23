@@ -23,6 +23,16 @@ import {
 import { requestDeadline } from "./request-deadlines";
 
 declare const __VANTARE_RENDERER_MOCK__: boolean;
+/** Lo único que puede salir mientras el Hub se cierra por salir a pista. */
+export const liveSaveMethods = [
+  "draft.save",
+  "pilot.save",
+  "launcher.profile.save",
+] as const;
+export type Savable = Extract<
+  Request,
+  { method: (typeof liveSaveMethods)[number] }
+>;
 export class HostFailure extends Error {
   constructor(readonly detail: HostError) {
     super(detail.kind);
@@ -78,6 +88,7 @@ export class Client {
   private extraGuards = new Set<
     (reason: CloseReason) => boolean | Promise<boolean>
   >();
+  private liveSaves = new Set<() => Savable | undefined>();
   private vetoListeners = new Set<(reason: CloseReason) => void>();
   private closeListeners = new Set<
     (reason: CloseReason, allow: boolean) => void
@@ -263,6 +274,13 @@ export class Client {
       this.extraGuards.delete(guard);
     };
   }
+  /** Lo que hay que guardar si el Hub se cierra porque se sale a pista. */
+  addLiveSave(save: () => Savable | undefined) {
+    this.liveSaves.add(save);
+    return () => {
+      this.liveSaves.delete(save);
+    };
+  }
   setReportClosePreparation(handler: ReportCloseHandler) {
     return this.reportClose.register(handler);
   }
@@ -288,6 +306,12 @@ export class Client {
         pending.reject(new HostFailure({ kind: "busy" }));
       }
       this.pending.clear();
+      // Sale antes que la respuesta de cierre; nadie espera la suya.
+      if (reason === "live")
+        for (const save of this.liveSaves) {
+          const request = save();
+          if (request) void this.issue(request).catch(() => {});
+        }
       this.finishClose(true, sequence, reason);
       return;
     }
@@ -490,6 +514,7 @@ export class Client {
     this.requestListeners.clear();
     this.subscriptions.clear();
     this.extraGuards.clear();
+    this.liveSaves.clear();
     this.vetoListeners.clear();
     this.closeListeners.clear();
     this.port.close();

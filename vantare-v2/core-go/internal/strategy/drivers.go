@@ -4,6 +4,8 @@ import (
 	"errors"
 	"slices"
 	"strings"
+
+	"vantare/core/internal/jsonx"
 )
 
 type DriverProfile struct {
@@ -56,7 +58,7 @@ func (c *validator) driver(p *DriverProfile) driver {
 		c.check(len(str(get(v, "profileId"))) <= 128, "profileId length")
 		c.check(slices.Contains([]string{"dry", "wet", "mixed"}, str(get(v, "condition"))), "profile condition")
 		at := str(get(v, "exportedAt"))
-		_, err := parseRFC3339(at)
+		_, err := jsonx.ParseRFC3339(at)
 		c.check(err == nil && !strings.HasPrefix(at, "0001-"), "profile exportedAt")
 		c.do(projectionProvenance(get(v, "provenance")))
 		number := func(family, key, field string) float64 {

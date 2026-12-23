@@ -120,8 +120,8 @@ func validSchedule(value any) bool {
 	if !ok {
 		return false
 	}
-	from, err1 := time.Parse(time.RFC3339, s["validFrom"].(string))
-	until, err2 := time.Parse(time.RFC3339, s["validUntil"].(string))
+	from, err1 := jsonx.ParseRFC3339(s["validFrom"].(string))
+	until, err2 := jsonx.ParseRFC3339(s["validUntil"].(string))
 	series := list(s["series"])
 	if err1 != nil || err2 != nil || s["version"] != json.Number("1") || s["timezone"] != "UTC" ||
 		!until.After(from) || len(series) < 1 || len(series) > 256 {

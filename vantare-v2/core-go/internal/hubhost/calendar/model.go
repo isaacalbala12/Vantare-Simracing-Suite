@@ -7,11 +7,11 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"time"
 	"unicode"
 
 	"vantare/core/internal/hubhost/module"
 	"vantare/core/internal/ipc/files"
+	"vantare/core/internal/jsonx"
 )
 
 // Límites del documento.
@@ -149,7 +149,7 @@ func dateMillis(v string) (int64, bool) {
 		digits(zone[1:3]) && digits(zone[4:]) && zone[1:3] <= "23" && zone[4:] <= "59") {
 		return 0, false
 	}
-	at, err := time.Parse(time.RFC3339Nano, v)
+	at, err := jsonx.ParseRFC3339(v)
 	if err != nil {
 		return 0, false
 	}

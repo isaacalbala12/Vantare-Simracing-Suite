@@ -2,7 +2,6 @@ package app
 
 import (
 	"errors"
-	"time"
 
 	"vantare/core/internal/ipc"
 	"vantare/core/internal/jsonx"
@@ -124,7 +123,7 @@ func commercial(capabilities []license.Capability, now uint64) bool {
 				return true
 			}
 		case "vantare.plan.pro":
-			end, err := time.Parse(time.RFC3339, c.PaidThrough)
+			end, err := jsonx.ParseRFC3339(c.PaidThrough)
 			if err == nil && end.Unix() >= 0 && uint64(end.Unix()) > now {
 				return true
 			}

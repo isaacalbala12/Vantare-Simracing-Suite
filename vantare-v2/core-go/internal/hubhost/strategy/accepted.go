@@ -11,7 +11,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"vantare/core/internal/hubhost/strict"
 	"vantare/core/internal/jsonx"
@@ -126,11 +125,7 @@ func isRFC3339(text string) bool {
 			return false
 		}
 	}
-	head := text[:19]
-	if head[17:] == "60" { // segundo intercalar, que chrono admite
-		head = head[:17] + "59"
-	}
-	_, err := time.Parse("2006-01-02T15:04:05", head)
+	_, err := jsonx.ParseRFC3339(text)
 	return err == nil
 }
 

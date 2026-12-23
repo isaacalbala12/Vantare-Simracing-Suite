@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"vantare/core/internal/ipc"
+	"vantare/core/internal/jsonx"
 	"vantare/core/internal/license"
 	"vantare/core/internal/services"
 )
@@ -54,7 +55,38 @@ func (d *grantDeadline) UnmarshalJSON(data []byte) error {
 	if err := license.DecodeStrict(tuple[0], &d.key); err != nil {
 		return err
 	}
-	return license.DecodeStrict(tuple[1], &d.end)
+	var end jsonx.DateTime
+	err := license.DecodeStrict(tuple[1], &end)
+	d.end = end.Time
+	return err
+}
+
+// UnmarshalJSON lee las fechas como serde y rechaza, como él, un `-0` entero.
+func (c *Clock) UnmarshalJSON(data []byte) error {
+	var saved struct {
+		LastSeen         *jsonx.DateTime `json:"last_seen"`
+		LatestIssued     *jsonx.DateTime `json:"latest_issued"`
+		InvalidatedAfter *jsonx.DateTime `json:"invalidated_after"`
+		LastWall         *jsonx.DateTime `json:"last_wall"`
+		ForwardMillis    json.RawMessage `json:"forward_millis" strict:"default"`
+	}
+	if err := license.DecodeStrict(data, &saved); err != nil {
+		return err
+	}
+	at := func(d *jsonx.DateTime) *time.Time {
+		if d == nil {
+			return nil
+		}
+		return &d.Time
+	}
+	*c = Clock{at(saved.LastSeen), at(saved.LatestIssued), at(saved.InvalidatedAfter), at(saved.LastWall), 0}
+	switch string(saved.ForwardMillis) {
+	case "":
+		return nil
+	case "-0", "null":
+		return services.ErrStorage
+	}
+	return json.Unmarshal(saved.ForwardMillis, &c.ForwardMillis)
 }
 
 type game struct {
@@ -64,7 +96,7 @@ type game struct {
 	Device    string           `json:"device"`
 	Eligible  []string         `json:"eligible"`
 	Deadlines []grantDeadline  `json:"deadlines" strict:"default"`
-	EnteredAt time.Time        `json:"entered_at"`
+	EnteredAt jsonx.DateTime   `json:"entered_at"`
 }
 
 type savedAuthority struct {
@@ -298,7 +330,7 @@ func (a *Authority) EnterGameIdentified(session uint64, identity *SessionIdentit
 		g.Session, a.confirmedGame = session, true
 		return nil
 	}
-	g := &game{Session: session, Subject: v.subject, Device: v.device, EnteredAt: enteredAt, Eligible: []string{}, Deadlines: []grantDeadline{}}
+	g := &game{Session: session, Subject: v.subject, Device: v.device, EnteredAt: jsonx.DateTime{Time: enteredAt}, Eligible: []string{}, Deadlines: []grantDeadline{}}
 	if identity != nil {
 		id := *identity
 		g.Identity = &id

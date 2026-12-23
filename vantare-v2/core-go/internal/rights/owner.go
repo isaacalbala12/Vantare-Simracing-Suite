@@ -255,18 +255,36 @@ func (o *Owner) Invalidate(now time.Time, tick time.Duration) error {
 }
 
 func (o *Owner) AdvanceObservedSession(snapshot *domain.Snapshot, started string, enteredAt, now time.Time, tick time.Duration) (ipc.Policy, error) {
-	live := domain.IsLive(snapshot)
-	source := snapshot.Origin.Source.Kind
-	state := snapshot.State.SourceState
-	session := uint64(snapshot.State.Session.ID)
+	return o.advance(viewOf(snapshot), sessionIdentity(snapshot, started), enteredAt, now, tick)
+}
+
+// view is what rights need from a snapshot, copied by value: the core rewrites
+// the snapshot's memory on every publication.
+type view struct {
+	epoch     uint64
+	session   domain.SessionID
+	source    domain.SourceKind
+	state     domain.SourceState
+	simulator string
+}
+
+func viewOf(s *domain.Snapshot) view {
+	return view{s.Epoch, s.State.Session.ID, s.Origin.Source.Kind, s.State.SourceState, s.Origin.Source.Simulator}
+}
+
+func (v view) live() bool {
+	return v.source == domain.SourceKindLive && v.state == domain.SourceStateLive
+}
+
+func (o *Owner) advance(seen view, identity *SessionIdentity, enteredAt, now time.Time, tick time.Duration) (ipc.Policy, error) {
+	live, source, state, session := seen.live(), seen.source, seen.state, uint64(seen.session)
 	pausedSame := source == domain.SourceKindLive && state == domain.SourceStatePaused && o.hasGame && o.game == session
 	if live {
 		if o.hasGame && o.game != session {
 			o.authority.LeaveGame()
 		}
 		if o.boundSubject != "" && o.denial == "" {
-			id := sessionIdentity(snapshot, started)
-			if err := o.authority.EnterGameIdentified(session, id, enteredAt, now, tick); err != nil {
+			if err := o.authority.EnterGameIdentified(session, identity, enteredAt, now, tick); err != nil {
 				o.denial = ipc.AccessStateUnavailable
 				if recovery, ok := o.authority.RecoveryState(now); ok {
 					o.denial = recovery.Kind

@@ -6,7 +6,9 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math/big"
+	"os"
 	"strings"
 	"time"
 	"unicode"
@@ -83,8 +85,12 @@ func PublicKeys(text string) (*Verifier, error) {
 	keys := make(map[string]ed25519.PublicKey)
 	for pair := range strings.SplitSeq(text, ",") {
 		id, encoded, ok := strings.Cut(pair, ":")
-		if !ok || id == "" || len(id) > 64 || keys[id] != nil ||
-			(!qaLicense && len(id) >= 3 && strings.EqualFold(id[:3], "qa-")) {
+		if !ok || id == "" || len(id) > 64 || keys[id] != nil {
+			return nil, services.ErrUnconfigured
+		}
+		// Only a binary built with the qa_license tag may trust test keys.
+		if !qaLicense && len(id) >= 3 && strings.EqualFold(id[:3], "qa-") {
+			fmt.Fprintln(os.Stderr, "clave QA ignorada en build sin qa-license")
 			return nil, services.ErrUnconfigured
 		}
 		key, ok := decodeBase64(encoded, ed25519.PublicKeySize)

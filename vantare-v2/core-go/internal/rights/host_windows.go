@@ -8,6 +8,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -29,8 +30,8 @@ type Options struct {
 }
 
 type observed struct {
-	snapshot *domain.Snapshot
-	entry    time.Time
+	view
+	entry time.Time
 }
 
 type Host struct {
@@ -76,25 +77,23 @@ func Production(photo string, epoch uint64, nonce, engineer string, recordUsage 
 	if err != nil {
 		return nil, err
 	}
-	dir := filepath.Dir(image)
-	helper := filepath.Join(dir, "vantare-services.exe")
-	readers := [5]string{filepath.Join(dir, "vantare-overlays.exe"), filepath.Join(dir, "vantare-overlays-rune.exe"),
-		filepath.Join(dir, "vantare-hub.exe"), filepath.Join(dir, "vantare.exe"), engineer}
 	return Start(photo, Options{
 		Root: filepath.Join(root.Rights(), channel), Keys: buildPublicKeys, Devices: devices, Epoch: epoch, Nonce: nonce, RecordUsage: recordUsage,
-	}, func(peer pipe.Peer, mutate bool) bool {
-		if peer.IsImage(helper) {
-			return true
+	}, consumers(filepath.Dir(image), engineer))
+}
+
+// consumers admits processes by their image beside the core: only the services
+// helper may change rights; overlays, Hub and Engineer only read them.
+func consumers(dir, engineer string) func(pipe.Peer, bool) bool {
+	helper := filepath.Join(dir, "vantare-services.exe")
+	readers := []string{helper, filepath.Join(dir, "vantare-overlays.exe"), filepath.Join(dir, "vantare-overlays-rune.exe"),
+		filepath.Join(dir, "vantare-hub.exe"), filepath.Join(dir, "vantare.exe"), engineer}
+	return func(peer pipe.Peer, mutate bool) bool {
+		if mutate {
+			return peer.IsImage(helper)
 		}
-		if !mutate {
-			for _, reader := range readers {
-				if reader != "" && peer.IsImage(reader) {
-					return true
-				}
-			}
-		}
-		return false
-	})
+		return slices.ContainsFunc(readers, peer.IsImage)
+	}
 }
 
 func Start(photo string, options Options, accept func(pipe.Peer, bool) bool) (*Host, error) {
@@ -140,7 +139,7 @@ func Start(photo string, options Options, accept func(pipe.Peer, bool) bool) (*H
 		return nil, err
 	}
 	initial := domain.DefaultSnapshot()
-	h := &Host{owner: owner, policy: policy, latest: observed{snapshot: &initial}, nonce: []byte(options.Nonce),
+	h := &Host{owner: owner, policy: policy, latest: observed{view: viewOf(&initial)}, nonce: []byte(options.Nonce),
 		start: time.Now(), stop: stop}
 	h.done.Go(func() { h.runTimer(options.RecordUsage) })
 	h.done.Go(func() { h.runServer(listener, first, accept) })
@@ -148,22 +147,24 @@ func Start(photo string, options Options, accept func(pipe.Peer, bool) bool) (*H
 	return h, nil
 }
 
+// Publish copies what it needs before returning; the caller keeps its buffer.
 func (h *Host) Publish(snapshot *domain.Snapshot) {
 	h.latestMu.Lock()
-	h.latest = observed{snapshot: snapshot, entry: sessionEntryTime(h.latest, snapshot, WallNow())}
+	seen := viewOf(snapshot)
+	h.latest = observed{seen, sessionEntryTime(h.latest, seen, WallNow())}
 	h.latestMu.Unlock()
 }
 
-func sessionEntryTime(previous observed, snapshot *domain.Snapshot, now time.Time) time.Time {
-	same := previous.snapshot.State.Session.ID == snapshot.State.Session.ID
-	if domain.IsLive(snapshot) {
+func sessionEntryTime(previous observed, seen view, now time.Time) time.Time {
+	same := previous.session == seen.session
+	if seen.live() {
 		if same && !previous.entry.IsZero() {
 			return previous.entry
 		}
 		return now
 	}
-	if same && (snapshot.State.SourceState == domain.SourceStateStale ||
-		snapshot.Origin.Source.Kind == domain.SourceKindLive && snapshot.State.SourceState == domain.SourceStatePaused) {
+	if same && (seen.state == domain.SourceStateStale ||
+		seen.source == domain.SourceKindLive && seen.state == domain.SourceStatePaused) {
 		return previous.entry
 	}
 	return time.Time{}
@@ -179,8 +180,8 @@ func (h *Host) advance(tick time.Duration, force bool) error {
 	now := WallNow()
 	seen := h.observation()
 	nowMS := uint64(max(0, now.UnixMilli()))
-	session, inSession := uint64(seen.snapshot.State.Session.ID), !seen.entry.IsZero()
-	live := domain.IsLive(seen.snapshot)
+	session, inSession := uint64(seen.session), !seen.entry.IsZero()
+	live := seen.live()
 	if !force && h.policy.Revision > 0 && nowMS >= h.policy.CheckedAtMs && nowMS-h.policy.CheckedAtMs < 1000 &&
 		h.policy.Live == live && h.inSession == inSession && (!inSession || h.session == session) {
 		return nil
@@ -197,7 +198,8 @@ func (h *Host) advance(tick time.Duration, force bool) error {
 	if !inSession {
 		entered = now
 	}
-	_, err := h.owner.AdvanceObservedSession(seen.snapshot, "", entered, now, tick)
+	// The core has no simulator start mark, so it never confirms a saved grace.
+	_, err := h.owner.advance(seen.view, nil, entered, now, tick)
 	h.policy = h.owner.Policy()
 	if err != nil {
 		state := h.policy.State
@@ -388,7 +390,7 @@ func failureCode(err error) string {
 func (h *Host) runTimer(record func(string)) {
 	var usage usageSession
 	for !h.stop.IsSet() {
-		if simulator := usage.observe(h.observation().snapshot); simulator != "" && record != nil {
+		if simulator := usage.observe(h.observation().view); simulator != "" && record != nil {
 			record(simulator)
 		}
 		h.stateMu.Lock()
@@ -406,18 +408,18 @@ type usageSession struct {
 	seen    bool
 }
 
-func (u *usageSession) observe(snapshot *domain.Snapshot) string {
-	if !domain.IsLive(snapshot) {
-		if snapshot.State.SourceState != domain.SourceStateStale && snapshot.State.SourceState != domain.SourceStatePaused {
+func (u *usageSession) observe(seen view) string {
+	if !seen.live() {
+		if seen.state != domain.SourceStateStale && seen.state != domain.SourceStatePaused {
 			u.seen = false
 		}
 		return ""
 	}
-	if snapshot.Origin.Source.Simulator != "lmu" || u.seen && u.epoch == snapshot.Epoch && u.session == snapshot.State.Session.ID {
+	if seen.simulator != "lmu" || u.seen && u.epoch == seen.epoch && u.session == seen.session {
 		return ""
 	}
-	*u = usageSession{snapshot.Epoch, snapshot.State.Session.ID, true}
-	return snapshot.Origin.Source.Simulator
+	*u = usageSession{seen.epoch, seen.session, true}
+	return seen.simulator
 }
 
 func (h *Host) Close() error {

@@ -337,6 +337,10 @@ func (w Wiring) setup(config Config) (services []Service, workers []Worker, allo
 			workers = append(workers, feed)
 		}
 	}
+	if config.Relative == "nuevo" {
+		services = append(services, Service{Name: "Relative", Program: Program{filepath.Join(filepath.Dir(config.Core.Path), "vantare-relativo.exe"),
+			[]string{"--fuente", "pipe:" + photo, "--control-stdin", "--nucleo", config.Core.Path, "--producto"}}, Policy: OptionalPolicy(2)})
+	}
 	return
 }
 

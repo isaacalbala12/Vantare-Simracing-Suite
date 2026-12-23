@@ -20,9 +20,11 @@ const (
 type Policy struct {
 	Restart                 Restart
 	StopOnSuccess, Producer bool
-	CloseOrder              uint8
-	Budget                  uint32
-	CloseWindow             time.Duration
+	// Optional: nada de lo que le pase para la sesión ni cambia su resultado.
+	Optional    bool
+	CloseOrder  uint8
+	Budget      uint32
+	CloseWindow time.Duration
 }
 
 func CorePolicy(budget uint32) Policy {
@@ -37,6 +39,11 @@ func PermittedPolicy(budget uint32) Policy {
 	return Policy{Restart: WhilePermitted, StopOnSuccess: true, Budget: budget}
 }
 func ObserverPolicy() Policy { return Policy{Restart: Never, CloseOrder: 2} }
+
+// OptionalPolicy: el presupuesto es para toda la sesión, sin ponerse a cero.
+func OptionalPolicy(budget uint32) Policy {
+	return Policy{Optional: true, CloseOrder: 1, Budget: budget}
+}
 
 type Reason uint8
 
@@ -97,6 +104,7 @@ const (
 	backoff
 	stopWorkers
 	forceWorkers
+	giveUp
 )
 
 type action struct {
@@ -191,13 +199,16 @@ func (s *Session) failed(i int, ran time.Duration, now time.Time, actions []acti
 	if c.policy.Restart == Never {
 		return actions
 	}
-	if ran >= 30*time.Second {
+	if ran >= 30*time.Second && !c.policy.Optional {
 		c.attempts = 0
 	}
 	if c.attempts < math.MaxUint32 {
 		c.attempts++
 	}
 	if c.attempts > c.policy.Budget {
+		if c.policy.Optional {
+			return append(actions, action{kind: giveUp, index: i})
+		}
 		return s.stop(Exhausted, i, now, actions)
 	}
 	delay := 250 * time.Millisecond << min(c.attempts-1, 5)

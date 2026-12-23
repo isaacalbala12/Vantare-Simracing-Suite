@@ -26,6 +26,9 @@ func TestMain(m *testing.M) {
 	if filepath.Base(os.Args[0]) == "vantare-hub.exe" {
 		hubHelper()
 	}
+	if filepath.Base(os.Args[0]) == relativeExe {
+		relativeHelper()
+	}
 	for i, arg := range os.Args {
 		if role, ok := strings.CutPrefix(arg, "helper:"); ok {
 			runHelper(role, os.Args[i+1:], os.Args[1:])
@@ -121,8 +124,9 @@ func runHelper(role string, args, all []string) {
 			note(args[3], "applied")
 			return 0, nil
 		}}
-		config, err := parse([]string{"--core-bin", args[2], "--overlays-bin", args[2], "--instancia", args[1],
-			"--", "helper:child", args[3], "core", "--", "helper:child", args[3], "overlays"}, "", "", false)
+		// Parse, como el producto: así llega VANTARE_RELATIVE_ENGINE.
+		config, err := Parse([]string{"--core-bin", args[2], "--overlays-bin", args[2], "--instancia", args[1],
+			"--", "helper:child", args[3], "core", "--", "helper:child", args[3], "overlays"}, "")
 		if err != nil {
 			os.Exit(127)
 		}

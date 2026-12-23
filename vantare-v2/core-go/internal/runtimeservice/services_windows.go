@@ -234,7 +234,14 @@ func (h *ServicesHost) listen(listener *pipe.Listener, first *pipe.Pipe) {
 		defer h.mu.Unlock()
 		h.finish()
 	}()
-	for client := first; !h.stop.IsSet(); client = nil {
+	for client := first; ; client = nil {
+		if h.stop.IsSet() {
+			// Cierre pedido antes de atender: la instancia pendiente se suelta.
+			if client != nil {
+				client.Close()
+			}
+			return
+		}
 		if client == nil {
 			var err error
 			if client, err = listener.Instance(); err != nil {

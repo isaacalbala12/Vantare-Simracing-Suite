@@ -446,3 +446,24 @@ func TestOnlyATransportFailureOfTheRealClientAllowsAReplacement(t *testing.T) {
 		}
 	}
 }
+
+func TestShutdownBeforeListenStillClosesThePipe(t *testing.T) {
+	h := newHarness(t)
+	name := fmt.Sprintf("vantare-test-cierre-%d", os.Getpid())
+	listener, err := pipe.NewListener(name, h.stop, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := listener.Instance()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer first.Close()
+	h.RequestShutdown()
+	h.workers.Add(1)
+	h.listen(listener, first)
+	if client, err := pipe.Connect(name, h.stop, time.Second); err == nil {
+		client.Close()
+		t.Fatal("la tubería sigue abierta")
+	}
+}

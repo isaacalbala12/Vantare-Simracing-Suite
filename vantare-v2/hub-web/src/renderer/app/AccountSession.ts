@@ -1,11 +1,33 @@
 import { createContext, useContext } from "react";
 import type { AccountView } from "../../contract/generated/account";
+import type { AccountIdentity } from "../../contract/modules/account";
 
-// El contrato no trae una huella de la persona: se distingue por si hay sesión y
-// por el nombre. Ante la duda es otra persona.
-function personOf(value: AccountView, previous?: string) {
-  if (value.session === "pending") return previous;
-  return value.session === "signedOut" ? "out" : `in:${value.name}`;
+/** De quién es lo que hay a medias. `name` nulo: sin sesión. */
+export interface Person {
+  name: string | null;
+  print?: string;
+}
+// Con huella manda la huella; sin ella (puente Rust), la sesión y el nombre. Una
+// huella que falta mientras el núcleo se relanza no es otra persona. Ante la
+// duda, es otra.
+function personOf(value: AccountIdentity, previous?: Person) {
+  if (value.session === "pending") return { person: previous, other: false };
+  if (value.session === "signedOut")
+    return {
+      person: { name: null },
+      other: previous !== undefined && previous.name !== null,
+    };
+  const known = previous?.name !== null ? previous?.print : undefined;
+  const print = value.person ?? known;
+  return {
+    person: { name: value.name, print },
+    other:
+      previous !== undefined &&
+      (previous.name === null ||
+        (known && value.person
+          ? known !== value.person
+          : !known && previous.name !== value.name)),
+  };
 }
 
 /**
@@ -14,7 +36,7 @@ function personOf(value: AccountView, previous?: string) {
  * nadie, se borran con cualquiera).
  */
 export function createAccountSession(
-  drafts: { person?: string; clear(): void } = { clear() {} },
+  drafts: { person?: Person; clear(): void } = { clear() {} },
 ) {
   let snapshot = {
     generation: 0,
@@ -49,10 +71,9 @@ export function createAccountSession(
       publish({ publication: snapshot.publication + 1 });
     },
     confirm(value: AccountView) {
-      const previous = drafts.person;
-      const person = personOf(value, previous);
+      const { person, other } = personOf(value, drafts.person);
       drafts.person = person;
-      if (previous !== undefined && person !== previous) invalidate();
+      if (other) invalidate();
       publish({
         confirmed:
           value.session === "signedIn" &&

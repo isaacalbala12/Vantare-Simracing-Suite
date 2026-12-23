@@ -1,4 +1,5 @@
 import { EventEmitter } from "node:events";
+import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
@@ -7,8 +8,10 @@ import { HOST_PROTOCOL_VERSION } from "../src/contract/generated/contract";
 import { launcherReviewChannel } from "../src/contract/launcher-review-bridge";
 
 const posted: unknown[] = [];
+const ports: EventEmitter[] = [];
 afterEach(() => {
   posted.length = 0;
+  ports.length = 0;
   vi.resetModules();
   vi.unstubAllEnvs();
   vi.doUnmock("electron");
@@ -152,6 +155,9 @@ async function prepare(
         }),
       });
       port2 = {};
+      constructor() {
+        ports.push(this.port1);
+      }
     },
     nativeTheme: Object.assign(new EventEmitter(), {
       themeSource: "dark",
@@ -398,6 +404,33 @@ it("hands a close requested before the renderer connected to it", async () => {
   expect(channel).toBe("vantare:port");
   expect(ports).toHaveLength(1);
   expect(posted).toContainEqual(close);
+  window.webContents.emit("destroyed");
+}, 15000);
+
+// Lo que hay a medias al salir a pista se queda en el proceso principal (#3049).
+it("keeps drafts in the data folder and never forwards them to the host", async () => {
+  const { connect, send, window } = await boot(false);
+  connect();
+  const person = "a".repeat(64);
+  const file = join(
+    tmpdir(),
+    "vantare-startup-double",
+    "hub-ui",
+    "drafts.json",
+  );
+  const post = (data: unknown) => ports.at(-1)?.emit("message", { data });
+  post({ kind: "drafts.keep", person, drafts: { section: "strategy" } });
+  expect(existsSync(file)).toBe(true);
+  post({ kind: "drafts.restore", person });
+  expect(posted).toContainEqual({
+    kind: "drafts.restored",
+    person,
+    drafts: { section: "strategy" },
+  });
+  expect(existsSync(file)).toBe(false);
+  expect(send).not.toHaveBeenCalledWith(
+    expect.objectContaining({ kind: expect.stringMatching(/^drafts/) }),
+  );
   window.webContents.emit("destroyed");
 }, 15000);
 

@@ -12,7 +12,6 @@ import {
   ProfileEditorFields,
 } from "../../ui/launcher/ProfileEditor";
 import {
-  argumentLoss,
   type EditorSnapshot,
   isDirty,
   snapshot,
@@ -22,6 +21,18 @@ import { mergeDraft } from "./merge-draft";
 import { profileFailure } from "./profile-errors";
 import { launcherKey, useLauncherSnapshot } from "./state";
 
+function argumentLoss(value: EditorSnapshot): number {
+  return value.original.steps.filter(
+    (step) =>
+      step.hasCustomArguments &&
+      !value.draft.steps.some(
+        (current) =>
+          current.key !== null &&
+          current.key === step.key &&
+          current.appId === step.appId,
+      ),
+  ).length;
+}
 export function ProfileEditor() {
   const { client } = useHost();
   const query = useQueryClient();

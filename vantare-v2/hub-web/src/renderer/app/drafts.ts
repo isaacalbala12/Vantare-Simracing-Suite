@@ -7,6 +7,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import type { Person } from "./AccountSession";
 
 // Lo que se está escribiendo y aún no se ha guardado. Vive en memoria, por encima
 // de las pantallas, y es de una sola persona: la sesión de cuenta lo vacía cuando
@@ -20,7 +21,7 @@ function createDrafts() {
   };
   return {
     /** De quién es lo guardado; lo apunta la sesión de cuenta. */
-    person: undefined as string | undefined,
+    person: undefined as Person | undefined,
     epoch: () => epoch,
     subscribe(listener: () => void) {
       listeners.add(listener);
@@ -37,6 +38,7 @@ function createDrafts() {
       else values.set(key, value);
       publish();
     },
+    entries: () => [...values],
     some: (prefix: string) =>
       [...values.keys()].some((key) => key.startsWith(prefix)),
     remove(prefix: string) {

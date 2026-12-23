@@ -8,6 +8,12 @@ import { exact, integer, oneOf, record } from "../validation-common";
 
 export { accountMethods as methods };
 
+/**
+ * Huella opaca de la cuenta. La manda solo el puente Go; el tipo generado sale
+ * del puente Rust, que no la conoce. No se enseña ni se envía a nadie.
+ */
+export type AccountIdentity = AccountView & { person?: string };
+
 const hasControls = (value: string) =>
   Array.from(value).some((character) => {
     const code = character.charCodeAt(0);
@@ -88,6 +94,8 @@ function emailIntent(v: unknown): boolean {
 export function isAccount(v: unknown): v is AccountView {
   if (
     !record(v) ||
+    (Object.hasOwn(v, "person") &&
+      !(typeof v.person === "string" && /^[0-9a-f]{64}$/.test(v.person))) ||
     !exact(v, [
       "configured",
       "gate",
@@ -110,6 +118,7 @@ export function isAccount(v: unknown): v is AccountView {
       "purchase",
       "portal",
       "channel",
+      ...(Object.hasOwn(v, "person") ? ["person"] : []),
     ])
   )
     return false;

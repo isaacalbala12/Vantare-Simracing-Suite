@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 // Arreglos de la revisión 8 de #3049 que no tenían prueba.
-import { CSPProvider } from "@base-ui/react/csp-provider";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
@@ -21,25 +20,14 @@ import { AccountProvider } from "../src/renderer/app/AccountState";
 import { DraftCloseGuard } from "../src/renderer/app/DraftCloseGuard";
 import { useDraft, useDrafts } from "../src/renderer/app/drafts";
 import { coreKey, HostProvider } from "../src/renderer/app/Host";
-import {
-  SectionChromeProvider,
-  SectionRailSlot,
-  SectionTabsSlot,
-} from "../src/renderer/app/SectionChrome";
 import { HostFailure } from "../src/renderer/bridge/client";
-import { profileText } from "../src/renderer/i18n/profile-editor";
 import { strategyCloseUnsaved } from "../src/renderer/i18n/strategy";
-import LauncherEntry from "../src/renderer/screens/launcher/entry";
 import { useStrategy } from "../src/renderer/screens/strategy/useStrategy";
 import {
   ReportsProvider,
   useReports,
 } from "../src/renderer/screens/testing/ReportsState";
-import {
-  ToastProvider,
-  ToastViewport,
-  TooltipProvider,
-} from "../src/renderer/ui/Layers";
+import { ToastProvider, ToastViewport } from "../src/renderer/ui/Layers";
 
 beforeAll(async () => {
   await import("../src/mock/host");
@@ -81,42 +69,6 @@ const askClose = async (reason: "window" | "live") => {
     await new Promise((done) => setTimeout(done, 100));
   });
 };
-
-it("salir a pista guarda el perfil del Lanzador a medio escribir", async () => {
-  window.history.replaceState(null, "", "/?escena=launcher-editor-ready");
-  render(
-    <QueryClientProvider client={new QueryClient()}>
-      <HostProvider>
-        <CSPProvider disableStyleElements>
-          <ToastProvider>
-            <TooltipProvider>
-              <SectionChromeProvider>
-                <SectionTabsSlot />
-                <SectionRailSlot fallback={null} />
-                <LauncherEntry />
-              </SectionChromeProvider>
-            </TooltipProvider>
-          </ToastProvider>
-        </CSPProvider>
-      </HostProvider>
-    </QueryClientProvider>,
-  );
-  fireEvent.click(await screen.findByRole("button", { name: "Editar perfil" }));
-  fireEvent.change(
-    await screen.findByRole("textbox", { name: profileText.name }),
-    { target: { value: "Domingo a medias" } },
-  );
-  await askClose("live");
-  expect(sent).toContainEqual({ kind: "closeAnswer", allow: true });
-  expect(sent).toContainEqual(
-    expect.objectContaining({
-      request: expect.objectContaining({
-        method: "launcher.profile.save",
-        draft: expect.objectContaining({ name: "Domingo a medias" }),
-      }),
-    }),
-  );
-});
 
 it("perder un momento el núcleo no borra el informe ni las notas", async () => {
   window.history.replaceState(null, "", "/?escena=testing-tester-reports");

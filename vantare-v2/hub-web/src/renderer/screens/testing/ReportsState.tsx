@@ -26,6 +26,7 @@ import {
 } from "../../../contract/generated/contract";
 import { isReportFields } from "../../../contract/testing-validation";
 import { useAccountSession } from "../../app/AccountSession";
+import { useDraft } from "../../app/drafts";
 import { coreKey, offline, useHost } from "../../app/Host";
 import { HostFailure, ReportCloseDiscarded } from "../../bridge/client";
 import type { CloseDraftSave } from "../../bridge/report-close";
@@ -57,6 +58,9 @@ const empty = (): ReportFields => ({
   observedText: "",
   contextText: "",
 });
+type AnswerDraft = { id?: string; score: number; note: string };
+const noNotes = { title: "", body: "" };
+const noAnswer: AnswerDraft = { score: 3, note: "" };
 function useReportsState() {
   const { client } = useHost();
   const accountSession = useAccountSession();
@@ -106,12 +110,11 @@ function useReportsState() {
   });
   const [legacy, setLegacy] = useState<LegacyMigration>("none");
   const [consent, setConsent] = useState(false);
-  const [localNotes, setLocalNotes] = useState({ title: "", body: "" });
-  const [answerDraft, setAnswerDraft] = useState<{
-    id?: string;
-    score: number;
-    note: string;
-  }>({ score: 3, note: "" });
+  const [localNotes, setLocalNotes] = useDraft("reports.notes", noNotes);
+  const [answerDraft, setAnswerDraft] = useDraft<AnswerDraft>(
+    "reports.answer",
+    noAnswer,
+  );
   const answering = useRef(false);
   const failedRequest = useRef<
     Exclude<Request, { method: "window.close" }> | undefined
@@ -547,7 +550,7 @@ function useReportsState() {
     setScreenshots([]);
     setSessionReceipts([]);
     setLegacy("none");
-  }, [suspend]);
+  }, [suspend, setAnswerDraft, setLocalNotes]);
   useLayoutEffect(() => {
     const observe = () => {
       const next = accountSession.getSnapshot();

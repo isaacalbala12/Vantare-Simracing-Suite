@@ -1,3 +1,4 @@
+import { isDraftsMessage, type KeptDrafts } from "../../contract/drafts-bridge";
 import type {
   CloseReason,
   HostError,
@@ -24,11 +25,7 @@ import { requestDeadline } from "./request-deadlines";
 
 declare const __VANTARE_RENDERER_MOCK__: boolean;
 /** Lo único que puede salir mientras el Hub se cierra por salir a pista. */
-export const liveSaveMethods = [
-  "draft.save",
-  "pilot.save",
-  "launcher.profile.save",
-] as const;
+export const liveSaveMethods = ["draft.save"] as const;
 export type Savable = Extract<
   Request,
   { method: (typeof liveSaveMethods)[number] }
@@ -105,6 +102,7 @@ export class Client {
     }
   >();
   private listeners = new Set<(message: HostToUi) => void>();
+  private restores = new Map<string, (drafts: KeptDrafts | null) => void>();
   private constructor(
     private port: MessagePort,
     private cleanup: () => void = () => {},
@@ -118,6 +116,13 @@ export class Client {
     port.onmessage = ({ data }: MessageEvent<unknown>) => {
       if (isInvalidResponseFailure(data)) {
         this.rejectInvalid(data.id);
+        return;
+      }
+      if (isDraftsMessage(data)) {
+        if (data.kind === "drafts.restored") {
+          this.restores.get(data.person)?.(data.drafts);
+          this.restores.delete(data.person);
+        }
         return;
       }
       if (!isHostMessage(data)) {
@@ -189,6 +194,8 @@ export class Client {
         (message) => port2.postMessage(message),
       );
       port2.onmessage = ({ data }) => {
+        // sin proceso principal no hay borradores en disco
+        if (isDraftsMessage(data)) return;
         const response = mockReply(data);
         if (response) port2.postMessage(response);
         if (
@@ -244,6 +251,16 @@ export class Client {
   }
   send(value: UiToHost) {
     this.port.postMessage(value);
+  }
+  /** Para el proceso principal de Electron, que los guarda en disco. */
+  keepDrafts(person: string, drafts: KeptDrafts) {
+    this.port.postMessage({ kind: "drafts.keep", person, drafts });
+  }
+  restoreDrafts(person: string): Promise<KeptDrafts | null> {
+    return new Promise((resolve) => {
+      this.restores.set(person, resolve);
+      this.port.postMessage({ kind: "drafts.restore", person });
+    });
   }
   async reviewTrust(ticket: string): Promise<LauncherReviewResult> {
     if (this.disposed || this.closing) return "unavailable";

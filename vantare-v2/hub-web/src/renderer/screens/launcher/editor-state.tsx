@@ -9,12 +9,10 @@ import {
   useRef,
   useState,
 } from "react";
-import {
-  type ProfileDraft,
-  type ProfileEditorView,
-  profileLimits,
+import type {
+  ProfileDraft,
+  ProfileEditorView,
 } from "../../../contract/generated/contract";
-import { isProfileDraft } from "../../../contract/profile-validation";
 import { useDraft, useDrafts } from "../../app/drafts";
 import { useHost } from "../../app/Host";
 import type { Client } from "../../bridge/client";
@@ -30,6 +28,8 @@ export interface EditorSnapshot extends ProfileEditorView {
   restored?: boolean;
   /** Ya salió un guardado: al volver hay que releer antes de repetirlo. */
   sent?: boolean;
+  /** Recuperado tras salir a pista y aún no enseñado. */
+  unseen?: boolean;
   preparedDuplicate?: boolean;
   argumentLossFromRevision?: boolean;
 }
@@ -56,46 +56,13 @@ const EditorContext = createContext<{
   update: (patch: Partial<ProfileDraft>) => void;
   close: () => void;
 } | null>(null);
-const draftKey = "launcher.profile";
+export const draftKey = "launcher.profile";
 // Una guarda por cliente, viva también mientras se mira otra sección.
 const guarded = new WeakSet<Client>();
 export function isDirty(value: EditorSnapshot | null | undefined): boolean {
   return (
     !!value && JSON.stringify(value.draft) !== JSON.stringify(value.original)
   );
-}
-export function argumentLoss(value: EditorSnapshot): number {
-  return value.original.steps.filter(
-    (step) =>
-      step.hasCustomArguments &&
-      !value.draft.steps.some(
-        (current) =>
-          current.key !== null &&
-          current.key === step.key &&
-          current.appId === step.appId,
-      ),
-  ).length;
-}
-// Al salir a pista el Hub se cierra sin preguntar: se guarda lo que ya se podría
-// guardar sin confirmar nada.
-function liveSave(value: EditorSnapshot | undefined) {
-  if (!value || value.pending || !isDirty(value)) return;
-  const { draft } = value;
-  if (
-    value.preparedDuplicate && value.sent
-      ? true
-      : !draft.name.trim() ||
-        new TextEncoder().encode(draft.name).length > profileLimits.name ||
-        !draft.steps.length ||
-        !isProfileDraft(draft) ||
-        argumentLoss(value) > 0
-  )
-    return;
-  return {
-    method: "launcher.profile.save" as const,
-    draft,
-    baseRevision: value.revision,
-  };
 }
 export function ProfileEditorProvider({ children }: { children: ReactNode }) {
   const drafts = useDrafts();
@@ -107,6 +74,9 @@ export function ProfileEditorProvider({ children }: { children: ReactNode }) {
       drafts.set(draftKey, { ...saved, pending: false, restored: true });
   });
   const [value, set] = useDraft<EditorSnapshot | null>(draftKey, null);
+  useEffect(() => {
+    if (value?.unseen) set({ ...value, unseen: false, restored: true });
+  }, [value, set]);
   const [confirmClose, setConfirmClose] = useState(false);
   const [tab, setTab] = useState<"profiles" | "applications">("profiles");
   const [createApplication, setCreateApplication] = useState(false);
@@ -135,7 +105,6 @@ export function ProfileEditorProvider({ children }: { children: ReactNode }) {
       toast.add({ title: text.unsaved, type: "warn" });
       return false;
     });
-    client.addLiveSave?.(() => liveSave(drafts.get<EditorSnapshot>(draftKey)));
   }, [client, drafts, toast]);
   const close = () => {
     if (value?.pending) return;

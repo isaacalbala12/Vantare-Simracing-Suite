@@ -10,8 +10,10 @@ import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import type { AccountView } from "../src/contract/generated/account";
 import { isAccount } from "../src/contract/modules/account";
 import { AccountProvider, useAccount } from "../src/renderer/app/AccountState";
+import { DraftKeeper } from "../src/renderer/app/DraftKeeper";
 import { HostProvider } from "../src/renderer/app/Host";
 import { PilotProvider, usePilot } from "../src/renderer/app/PilotState";
+import { UiProvider } from "../src/renderer/app/UiState";
 import {
   ReportsProvider,
   useReports,
@@ -56,7 +58,12 @@ async function mount(before?: Partial<AccountView>) {
             <ToastProvider>
               <AccountProvider>
                 <PilotProvider>
-                  <ReportsProvider>{children}</ReportsProvider>
+                  <ReportsProvider>
+                    <UiProvider>
+                      <DraftKeeper />
+                      {children}
+                    </UiProvider>
+                  </ReportsProvider>
                 </PilotProvider>
               </AccountProvider>
             </ToastProvider>
@@ -136,7 +143,8 @@ it("relanzarse el núcleo con la misma persona no borra lo que está escribiendo
 });
 
 it("salir a pista no pierde lo que está escribiendo: queda en algún sitio", async () => {
-  const hook = await mount();
+  // Con la huella de la persona: sin ella no se guarda nada en disco.
+  const hook = await mount({ person: "a".repeat(64) } as Partial<AccountView>);
   const sent: string[] = [];
   peer?.addEventListener("message", ({ data }) =>
     sent.push(JSON.stringify(data)),

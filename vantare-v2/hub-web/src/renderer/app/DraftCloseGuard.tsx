@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { profileText } from "../i18n/profile-editor";
 import { strategyCloseUnsaved } from "../i18n/strategy";
 import { useToastManager } from "../ui/Layers";
 import { useDrafts } from "./drafts";
@@ -19,6 +20,14 @@ export function DraftCloseGuard() {
       warned.current = false;
     });
     const remove = client?.addCloseGuard((reason) => {
+      // Un perfil recuperado que aún no se ha visto no tiene otra guarda.
+      if (
+        reason !== "live" &&
+        drafts.get<{ unseen?: boolean }>("launcher.profile")?.unseen
+      ) {
+        toast.add({ title: profileText.unsaved, type: "warn" });
+        return false;
+      }
       if (reason === "live" || warned.current || !drafts.some("strategy.form."))
         return true;
       warned.current = true;

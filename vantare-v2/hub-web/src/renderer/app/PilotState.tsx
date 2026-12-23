@@ -11,13 +11,13 @@ import {
 } from "react";
 import type { PilotFields, PilotView } from "../../contract/generated/contract";
 import { isPilotFields } from "../../contract/pilot-validation";
-import type { Savable } from "../bridge/client";
 import { centeredCrop, type PhotoCrop } from "../screens/settings/photo-crop";
 import {
   encodePilotPhoto,
   openPilotPhoto,
 } from "../screens/settings/pilot-photo";
 import { useAccountSession } from "./AccountSession";
+import { useDrafts } from "./drafts";
 import { useHost } from "./Host";
 
 interface State {
@@ -44,6 +44,21 @@ interface State {
   retry(): Promise<void>;
   discard(): void;
   edit(fields: PilotFields | ((current: PilotFields) => PilotFields)): void;
+}
+export const pilotDraft = "pilot";
+export interface PilotKept {
+  base: PilotFields;
+  draft: PilotFields;
+}
+/** Sobre lo último guardado, solo lo que la persona cambió. */
+function reapply(latest: PilotFields, { base, draft }: PilotKept) {
+  const fields = structuredClone(latest);
+  const apply = <K extends keyof PilotFields>(key: K) => {
+    if (JSON.stringify(base[key]) !== JSON.stringify(draft[key]))
+      fields[key] = structuredClone(draft[key]);
+  };
+  for (const key of Object.keys(base) as (keyof PilotFields)[]) apply(key);
+  return fields;
 }
 const Context = createContext<State | undefined>(undefined);
 export function usePilot() {
@@ -150,6 +165,22 @@ export function PilotProvider({ children }: { children: ReactNode }) {
   unsaved.current = dirty || busy;
   hasChanges.current = dirty;
   const operation = useRef<Promise<void> | undefined>(undefined);
+  // Lo cambiado, sin la foto, queda apuntado por si hay que salir a pista.
+  const drafts = useDrafts();
+  const kept = useSyncExternalStore(drafts.subscribe, () =>
+    drafts.get<PilotKept>(pilotDraft),
+  );
+  useEffect(() => {
+    if (!view || !draft) return;
+    const base = { ...view.fields, photo: null };
+    const changed = { ...draft, photo: null };
+    drafts.set(
+      pilotDraft,
+      JSON.stringify(base) === JSON.stringify(changed)
+        ? undefined
+        : { base, draft: changed },
+    );
+  }, [drafts, view, draft]);
   // Abandona lo que esté en marcha; lo escrito se queda.
   const suspend = useCallback(() => {
     epoch.current++;
@@ -178,6 +209,7 @@ export function PilotProvider({ children }: { children: ReactNode }) {
       const next = session.getSnapshot();
       if (next.generation !== observed) {
         observed = next.generation;
+        drafts.set(pilotDraft, undefined);
         invalidate();
       } else if (!next.ready) suspend();
     });
@@ -187,14 +219,7 @@ export function PilotProvider({ children }: { children: ReactNode }) {
       stop();
       cancelPhoto();
     };
-  }, [client, session, invalidate, suspend, cancelPhoto]);
-  // Al salir a pista el Hub se cierra sin preguntar: se guarda lo que se pueda.
-  const liveSave = useRef<() => Savable | undefined>(() => undefined);
-  liveSave.current = () =>
-    view && draft && dirty && isPilotFields(draft) && draft.publicName.trim()
-      ? { method: "pilot.save", fields: draft, baseRevision: view.revision }
-      : undefined;
-  useEffect(() => client?.addLiveSave?.(() => liveSave.current()), [client]);
+  }, [client, session, invalidate, suspend, cancelPhoto, drafts]);
   useEffect(() => {
     if (!client) return;
     return client.addCloseGuard(async (reason) => {
@@ -236,13 +261,24 @@ export function PilotProvider({ children }: { children: ReactNode }) {
       if (!current()) return;
       if (reply?.method !== "pilot.load") throw new Error("pilot unavailable");
       setView(reply.value);
-      setDraft(structuredClone(reply.value.fields));
+      const recovered = !view && drafts.get<PilotKept>(pilotDraft);
+      setDraft(
+        recovered
+          ? reapply(reply.value.fields, recovered)
+          : structuredClone(reply.value.fields),
+      );
       unsaved.current = false;
       hasChanges.current = false;
       setCloseVeto(false);
       setLastSaved(false);
     });
   }
+  // Un perfil recuperado se abre solo: así se ve y la X lo tiene en cuenta.
+  const recover = useRef(load);
+  recover.current = load;
+  useEffect(() => {
+    if (client && kept && !view && snapshot.ready) void recover.current();
+  }, [client, kept, view, snapshot.ready]);
   async function save() {
     if (
       photoLoading.current ||
@@ -284,12 +320,7 @@ export function PilotProvider({ children }: { children: ReactNode }) {
       const latest = await client?.request({ method: "pilot.load" });
       if (!current()) return;
       if (latest?.method !== "pilot.load") throw new Error("pilot unavailable");
-      const fields = structuredClone(latest.value.fields);
-      const apply = <K extends keyof PilotFields>(key: K) => {
-        if (JSON.stringify(base[key]) !== JSON.stringify(intent[key]))
-          fields[key] = structuredClone(intent[key]);
-      };
-      for (const key of Object.keys(base) as (keyof PilotFields)[]) apply(key);
+      const fields = reapply(latest.value.fields, { base, draft: intent });
       setView(latest.value);
       setDraft(fields);
       const saved = await client?.request({

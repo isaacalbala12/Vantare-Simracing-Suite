@@ -614,7 +614,7 @@ function view(value: unknown): boolean {
     (value.form === null ||
       (value.activeEventId !== null &&
         value.activeStrategyId !== null &&
-        form(value.form)))
+        isStrategyForm(value.form)))
   );
 }
 const fieldKeys = [
@@ -667,7 +667,7 @@ function solverInputs(value: unknown): boolean {
   );
 }
 
-function form(value: unknown): boolean {
+export function isStrategyForm(value: unknown): boolean {
   return (
     record(value) &&
     exact(value, ["fields", "inputs"]) &&
@@ -778,7 +778,7 @@ export function isRequest(value: Record<string, unknown>): boolean {
         id(value.eventId) &&
         id(value.strategyId) &&
         revision(value.revision) &&
-        form(value.form)
+        isStrategyForm(value.form)
       );
     case "strategy.cancel":
       return (

@@ -7,6 +7,7 @@ const timeText = {
   stints: (n: number) => `${n} ${n === 1 ? "stint" : "stints"}`,
 };
 
+export const draftsRecovered = "Lo que tenías a medias sigue aquí.";
 export const strategyCloseUnsaved =
   "Tienes una estrategia a medio escribir. Vuelve a cerrar para salir sin guardarla.";
 

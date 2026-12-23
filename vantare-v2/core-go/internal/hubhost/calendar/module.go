@@ -376,6 +376,7 @@ func (m *Module) arm(h module.Host, p params, now time.Time) (LaunchView, *Confi
 	if err != nil {
 		return none, nil, err
 	}
+	b.person = h.Status().Person
 	saved, err := m.prepareLaunch(&p.Mode, now.UnixMilli())
 	if err != nil {
 		return none, nil, err

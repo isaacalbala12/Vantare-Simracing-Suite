@@ -119,8 +119,11 @@ func clockOf(now time.Time) clock { return clock{now.UnixMilli(), now} }
 type binding struct {
 	plan                           Plan
 	revision, generation, instance string
-	deadline                       time.Time // cero en modo alerts
-	since                          int64
+	// person es la huella de la cuenta que armó; generation cambia en cada
+	// arranque del núcleo.
+	person   string
+	deadline time.Time // cero en modo alerts
+	since    int64
 }
 
 func newBinding(plan Plan, revision, generation, instance string, now clock) (binding, error) {
@@ -183,12 +186,15 @@ type inputs struct {
 
 type launches struct {
 	armed, automatic *binding
-	latest           *Attempt
-	change           *Change
-	pending          *queued
-	seen             *clock
-	residentAt       time.Time
-	resident         Resident
+	// away: el núcleo se cayó; back, cuándo volvió sin decir aún de quién es.
+	away       bool
+	back       time.Time
+	latest     *Attempt
+	change     *Change
+	pending    *queued
+	seen       *clock
+	residentAt time.Time
+	resident   Resident
 }
 
 func (l *launches) view() LaunchView {
@@ -259,12 +265,45 @@ func (l *launches) unknown(reason string) {
 	l.pending = nil
 }
 
+// accountWait es lo que se espera la cuenta tras volver el núcleo.
+const accountWait = 10 * time.Second
+
+// awaitingCore: mientras el núcleo se relanza no se sabe quién es, así que ni se
+// lanza ni se desarma.
+func (l *launches) awaitingCore(status module.CoreStatus, now time.Time) bool {
+	if status.Rights == module.Unavailable {
+		l.away, l.back = true, time.Time{}
+		return true
+	}
+	if l.away && status.Rights == module.Connected && status.AccountGeneration == nil {
+		if l.back.IsZero() {
+			l.back = now
+		}
+		if now.Sub(l.back) < accountWait {
+			return true
+		}
+	}
+	l.away = false
+	return false
+}
+
+// rebind pasa lo armado a la generación nueva de la misma persona. Lo demás se
+// vuelve a comprobar como siempre.
+func (l *launches) rebind(status module.CoreStatus) {
+	for _, b := range []*binding{l.armed, l.automatic} {
+		if b != nil && b.person != "" && b.person == status.Person && status.AccountGeneration != nil {
+			b.generation = status.Account()
+		}
+	}
+}
+
 // step revalida lo armado y devuelve lo que toca lanzar ahora.
 func (l *launches) step(in inputs, now clock) *firing {
 	// Con un cierre pendiente no se lanza ni se desarma: puede cancelarse.
-	if in.closing {
+	if in.closing || l.awaitingCore(in.status, now.mono) {
 		return nil
 	}
+	l.rebind(in.status)
 	stop := func(slot **binding) {
 		b := *slot
 		if b == nil {

@@ -107,6 +107,11 @@ type resident struct {
 	record     *runRecord
 	chain      *launcher.Chain
 
+	chainProfile string // perfil de la cadena en marcha
+	lmu          launcher.LmuTrigger
+	lmuOpen      func(launcher.Document) (bool, error)
+	lmuEvery     time.Duration
+
 	observe func() (*ipc.AccountObservation, error)
 	start   func(launcher.Document, launcher.Profile, []int) (*launcher.Chain, error)
 	persist func(path string, next, observed []byte) error
@@ -118,6 +123,7 @@ func newResident(path string, startup bool, worker *residentWorker) *resident {
 	r := &resident{worker: worker, path: path, startup: startup, document: launcher.DefaultDocument(),
 		serial: uint64(time.Now().UnixMilli()), now: ipc.WallMS}
 	r.status.Profiles = []ipc.Registration{}
+	r.lmuOpen, r.lmuEvery = launcher.LMUOpen, lmuEvery
 	if id, err := services.RandomID(); err == nil {
 		r.status.Extension = newExecutionStatus(ipc.ResidentInstance(id))
 	}
@@ -173,6 +179,7 @@ func (r *resident) run(ctx context.Context, profile *string) {
 	}
 	ticker := time.NewTicker(residentTick)
 	defer ticker.Stop()
+	var nextLMU time.Time
 	for ticks := 0; ctx.Err() == nil; ticks = (ticks + 1) % 10 {
 		if ticks == 0 {
 			r.reload()
@@ -184,6 +191,10 @@ func (r *resident) run(ctx context.Context, profile *string) {
 		})
 		r.request()
 		r.progress()
+		if now := time.Now(); !now.Before(nextLMU) {
+			nextLMU = now.Add(r.lmuEvery)
+			r.watchLMU()
+		}
 		if ticks == 0 {
 			r.publish()
 		}
@@ -336,7 +347,7 @@ func (r *resident) adopt(chain *launcher.Chain, run ipc.RunID, scope *activeScop
 	if run == 0 {
 		r.status.Extension = nil
 	}
-	r.active, r.scope, r.chain = run, scope, chain
+	r.active, r.scope, r.chain, r.chainProfile = run, scope, chain, profile
 	r.beginResults(profile, mode, original)
 }
 
@@ -477,6 +488,10 @@ func (r *resident) finish() {
 			recordEvent(extension, ipc.EventKind{Kind: ipc.EventKindFinished, Run: run, FinishedOutcome: outcome}) == 0 {
 			r.status.Extension = nil
 		}
+	}
+	// El LMU que abrió esta cadena se da por visto antes de soltarla.
+	if chosen := r.document.LmuTriggerProfile; chosen != nil && *chosen == r.chainProfile {
+		r.watchLMU()
 	}
 	r.chain = nil
 }

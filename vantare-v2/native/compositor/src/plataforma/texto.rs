@@ -18,7 +18,7 @@ use windows::{
 };
 
 /// Una maqueta ocupa unos 13 KB (512 ≈ 7 MB); en pantalla hay un centenar.
-const TOPE_MAQUETAS: usize = 512;
+const TOPE_MAQUETAS: usize = 256;
 
 /// Caché con tope: al llenarse expulsa la cuarta parte que hace más que no se usa.
 pub(super) struct Cache<K, V> {

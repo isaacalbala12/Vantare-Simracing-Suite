@@ -924,13 +924,14 @@ impl Plataforma {
     }
 }
 
-/// Envía la cola de `Direct3D`. Sin `Present` nadie la vacía y los mapas de bits
+/// Suelta lo que Direct2D guarda sin usar y envía la cola de `Direct3D`. Sin `Present` nadie la vacía y los mapas de bits
 /// ya liberados (uno por glifo) se acumulan sin destruirse.
 fn vaciar_cola(d2d: &ID2D1Device) -> Resultado<()> {
     use windows::Win32::Graphics::{Direct2D::ID2D1Device2, Direct3D11::ID3D11Device};
     // SAFETY: dispositivo vivo y contexto inmediato usado solo en su hilo.
     unsafe {
         let d3d: ID3D11Device = d2d.cast::<ID2D1Device2>()?.GetDxgiDevice()?.cast()?;
+        d2d.ClearResources(1000);
         d3d.GetImmediateContext()?.Flush();
     }
     Ok(())

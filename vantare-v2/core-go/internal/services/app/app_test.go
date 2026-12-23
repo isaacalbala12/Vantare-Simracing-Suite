@@ -356,6 +356,7 @@ func TestUnconfiguredStatusAndReports(t *testing.T) {
 		ipc.ServicesCommandReportSend:    services.ErrBridgeUnconfigured,
 		ipc.ServicesCommandReportPrepare: services.ErrBridgeUnconfigured,
 		ipc.ServicesCommandLicenseRenew:  services.ErrUnconfigured,
+		ipc.ServicesCommandRoadmapCached: services.ErrUnconfigured,
 	} {
 		reply := a.Handle(command(name))
 		if reply.Message != want.Error() {

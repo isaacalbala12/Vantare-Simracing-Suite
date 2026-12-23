@@ -48,6 +48,7 @@ type state struct {
 	status    docState
 	revision  string
 	calc      calculation
+	draft     draftTrack
 }
 
 func newState(files module.Files, root string) *state {
@@ -99,12 +100,17 @@ func (s *state) retire() {
 	s.opened = false
 	s.status = stateEmpty
 	s.revision = hash(nil)
+	// Soltar no es descartar: el borrador aparte se queda.
+	s.draft.kept, s.draft.last = false, draftKey{}
 }
 
 func (s *state) open() (view, error) {
 	path := s.path
 	if err := s.requireClean(); err != nil {
 		return view{}, err
+	}
+	if s.restore() {
+		return s.view(), nil
 	}
 	if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) && sameFile(path, s.primary()) {
 		current := newState(s.files, s.root)
@@ -123,7 +129,7 @@ func (s *state) open() (view, error) {
 }
 
 // importLegacy crea el primario con el último borrador del repositorio antiguo,
-// que solo se lee. Uno dañado no deja Estrategia sin abrir: se aparta una copia;
+// que solo se lee. Uno dañado o fuera de límites no deja Estrategia sin abrir: se aparta una copia;
 // uno que no se puede leer ahora sí falla, para volver a intentarlo.
 func (s *state) importLegacy() error {
 	data, err := core.ImportLastDraft(s.root)
@@ -142,9 +148,9 @@ func (s *state) importLegacy() error {
 		s.setAside(err)
 		return nil
 	}
-	// Uno entero pero fuera de límites no está dañado: se dice, como siempre.
 	if err := validateProjection(&doc, errInvalidText); err != nil {
-		return err
+		s.setAside(err)
+		return nil
 	}
 	switch err := s.files.Save(s.primary(), data, nil, saveOptions); {
 	case err == nil:
@@ -465,7 +471,7 @@ func (s *state) discard(revision string) (view, error) {
 // replaceDocument adopta otro documento conservando la sesión.
 func (s *state) replaceDocument(current *state) {
 	s.calc.invalidate(false)
-	current.calc, current.ticket = s.calc, s.ticket
+	current.calc, current.ticket, current.draft = s.calc, s.ticket, s.draft
 	current.opened = true
 	current.generation, current.person = s.generation, s.person
 	*s = *current

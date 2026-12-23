@@ -9,11 +9,17 @@ import (
 const pickedKind = "pickedStrategyFile"
 
 // Module atiende strategy.*.
-type Module struct{ state *state }
+type Module struct {
+	state  *state
+	drafts *drafts
+}
 
 // New crea el módulo sobre la carpeta de datos del Hub.
 func New(files module.Files, dataDir string) *Module {
-	return &Module{newState(files, dataDir)}
+	s := newState(files, dataDir)
+	writer := &drafts{root: dataDir}
+	s.draft.writer = writer
+	return &Module{s, writer}
 }
 
 // Methods implementa [module.Module].
@@ -155,6 +161,7 @@ func (m *Module) Request(h module.Host, id uint32, method string, params json.Ra
 	if !m.serve(h) {
 		return nil, module.ErrDenied
 	}
+	defer m.state.keep()
 	return run(m.state)
 }
 
@@ -164,6 +171,7 @@ func (m *Module) Message(h module.Host, _ string, message json.RawMessage) error
 	if err := module.Decode(message, &selection, "kind"); err != nil {
 		return err
 	}
+	defer m.state.keep()
 	method := "strategy.pickFile"
 	var payload any
 	var err error
@@ -186,13 +194,17 @@ func (m *Module) Message(h module.Host, _ string, message json.RawMessage) error
 // Tick implementa [module.Ticker].
 func (m *Module) Tick(h module.Host) error {
 	m.serve(h)
+	m.state.keep()
 	return nil
 }
 
-// Close suelta el borrador y espera a que acabe el cálculo cancelado.
+// Close deja el borrador en disco, lo suelta y espera a que acabe el cálculo
+// cancelado.
 func (m *Module) Close() error {
+	m.state.keep()
 	m.state.retire()
 	m.state.calc.close()
+	m.drafts.close()
 	return nil
 }
 

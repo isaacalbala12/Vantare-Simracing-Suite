@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -480,7 +481,8 @@ func TestCollectionLimits(t *testing.T) {
 	if !sameJSON(t, s.view(), before) {
 		t.Fatal("cambió")
 	}
-	// Un borrador antiguo por encima del límite no crea el primario.
+	// Un borrador antiguo por encima del límite se aparta con su motivo: no crea
+	// el primario y Estrategia abre.
 	r = newRoot(t)
 	var compact bytes.Buffer
 	if err := json.Compact(&compact, over.Bytes()); err != nil {
@@ -488,12 +490,15 @@ func TestCollectionLimits(t *testing.T) {
 	}
 	r.write(legacyRepository, []byte(legacy("strategy.repository.v2", compact.String())))
 	s = r.state()
-	_, err = s.open()
-	wantError(t, err, errInvalidText)
-	_, err = s.viewOpened()
-	wantError(t, err, module.ErrDenied)
-	if len(r.listing()) != 1 {
-		t.Fatal(keys(r.listing()))
+	if v = must[view](t)(s.open()); v.State != stateRecovered || len(v.Events) != 0 {
+		t.Fatal(v.State)
+	}
+	if got := r.listing(); len(got) < 3 || got[primaryName] != "" {
+		t.Fatal(keys(got))
+	}
+	reasons, err := filepath.Glob(r.file("strategy-invalid-*.motivo.txt"))
+	if err != nil || len(reasons) != 1 {
+		t.Fatal("sin motivo", err)
 	}
 }
 

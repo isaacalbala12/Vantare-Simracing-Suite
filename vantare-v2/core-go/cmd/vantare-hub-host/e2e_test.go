@@ -66,7 +66,7 @@ func fakeCore(photo string) int {
 				Tester: true, Calendar: true, Engineer: true, Strategy: true, Analysis: true}
 			if request.Command.Command == ipc.ControlCommandReadAccountSession {
 				_ = ipc.ControlWrite(conn, ipc.AccountControlResponse{Version: ipc.ControlVersion, Sequence: 1,
-					Observation: &ipc.AccountObservation{Generation: qaAccount, Policy: policy}})
+					Observation: &ipc.AccountObservation{Generation: qaAccount, Policy: policy, Person: "qa-person"}})
 			} else {
 				_ = ipc.ControlWrite(conn, ipc.ControlResponse{Version: ipc.ControlVersion, Sequence: 1, Policy: policy})
 			}
@@ -135,19 +135,35 @@ func fakeUI() int {
 	send(`{"kind":"ready"}`)
 	// Los derechos llegan del núcleo en el primer cuarto de segundo.
 	time.Sleep(time.Second)
-	revision := ""
+	revision, event, variant := "", "", ""
 	for i, s := range script {
 		id := uint32(i + 1)
-		request := strings.ReplaceAll(string(s.Request), "$REVISION", revision)
+		// "cut": el guion ha llegado donde quería la prueba; lo demás es esperar a
+		// que maten el puente.
+		if s.Method == "cut" {
+			out, err := json.Marshal(answers)
+			if err != nil || os.WriteFile(filepath.Join(data, "answers.json"), out, 0o600) != nil ||
+				os.WriteFile(filepath.Join(data, "cut"), nil, 0o600) != nil {
+				return 16
+			}
+			time.Sleep(time.Minute)
+			return 17
+		}
+		if s.Method == "pause" {
+			time.Sleep(time.Second)
+			continue
+		}
+		request := strings.NewReplacer("$REVISION", revision, "$EVENT", event, "$VARIANT", variant).Replace(string(s.Request))
 		send(fmt.Sprintf(`{"kind":"request","id":%d,"request":%s}`, id, request))
 		body := until(func(kind string, got uint32) bool { return got == id && (kind == "response" || kind == "failure") })
-		var studioReply struct {
+		var reply struct {
 			Result struct {
-				Value struct{ Revision string }
+				Value struct{ Revision, ActiveEventID, ActiveStrategyID string }
 			}
 		}
-		if strings.HasPrefix(s.Method, "studio.") && json.Unmarshal(body, &studioReply) == nil {
-			revision = studioReply.Result.Value.Revision
+		if (strings.HasPrefix(s.Method, "studio.") || strings.HasPrefix(s.Method, "strategy.")) && json.Unmarshal(body, &reply) == nil {
+			value := reply.Result.Value
+			revision, event, variant = value.Revision, value.ActiveEventID, value.ActiveStrategyID
 		}
 		answers = append(answers, answer{s.Method, body})
 	}

@@ -51,9 +51,12 @@ type Owner struct {
 	denied            bool // hay una denegación que aún no ha pasado por publishPolicy
 	// admitted: esta sesión de pista ya tenía acceso; un almacén que falla no se
 	// lo quita hasta que salga.
-	admitted   bool
-	failing    *time.Duration // sin disk: tick del primer fallo seguido
-	complained bool
+	admitted bool
+	// unconfirmed: al abrir no se pudo escribir; no hay acceso hasta que una
+	// marca llegue a disco.
+	unconfirmed bool
+	failing     *time.Duration // sin disk: tick del primer fallo seguido
+	complained  bool
 }
 
 // WallNow drops the monotonic reading: rollback detection must compare the
@@ -145,12 +148,11 @@ func restoreOwner(store *license.Store, keys string, devices Devices, epoch uint
 		}
 		return nil, err
 	}
+	o.boundSubject = b.Subject
 	if authority.Persist(store) != nil {
-		o.denial = ipc.AccessStateUnavailable
+		o.unconfirmed = true
 		authority.LeaveGame()
 		fmt.Fprintln(os.Stderr, "license-cache-authority-persist-failed")
-	} else {
-		o.boundSubject = b.Subject
 	}
 	return o, nil
 }
@@ -201,7 +203,7 @@ func (o *Owner) Close() error {
 }
 
 func (o *Owner) AccountGeneration() (ipc.AccountGeneration, bool) {
-	if o.boundSubject == "" || o.denial != "" || o.accountGeneration == "" {
+	if o.boundSubject == "" || o.denial != "" || o.unconfirmed || o.accountGeneration == "" {
 		return "", false
 	}
 	return o.accountGeneration, true
@@ -309,7 +311,7 @@ func (o *Owner) install(text string, now time.Time, tick time.Duration, online b
 		}
 		return err
 	}
-	o.boundSubject, o.accountGeneration = proof.subject, generation
+	o.boundSubject, o.accountGeneration, o.unconfirmed = proof.subject, generation, false
 	return nil
 }
 
@@ -368,11 +370,16 @@ func (o *Owner) advance(seen view, identity *SessionIdentity, enteredAt, now tim
 		}
 		if o.boundSubject != "" && o.denial == "" {
 			if err := o.authority.EnterGameIdentified(session, identity, enteredAt, now, tick); err != nil {
-				o.denial = ipc.AccessStateUnavailable
-				if recovery, ok := o.authority.RecoveryState(now); ok {
-					o.denial = recovery.Kind
+				// La causa puede ser pasajera: se deniega esta publicación y la
+				// siguiente lo vuelve a evaluar.
+				if err == services.ErrConflict {
+					o.authority.LeaveGame()
 				}
-				o.deny(o.denial)
+				kind := ipc.AccessStateUnavailable
+				if recovery, ok := o.authority.RecoveryState(now); ok {
+					kind = recovery.Kind
+				}
+				o.deny(kind)
 				text := err.Error()
 				o.policy.Error = &text
 				return ipc.Policy{}, err
@@ -396,12 +403,21 @@ func (o *Owner) publishPolicy(live bool, now time.Time, tick time.Duration) (ipc
 			// Empezar exige haber podido escribir (al abrir o al instalar); un
 			// fallo posterior no corta la sesión de pista y fuera da un margen.
 			behind, err := o.persist(tick)
-			if err == errWriterPanicked || err != nil && !o.admitted && behind > storeMargin {
+			if o.unconfirmed {
+				written := err == nil
+				if o.disk != nil {
+					_, written = o.disk.status(tick)
+				}
+				o.unconfirmed = !written
+			}
+			if o.unconfirmed {
+				rights = nil
+			} else if err == errWriterPanicked || err != nil && !o.admitted && behind > storeMargin {
 				rights, rightsErr = nil, err
 			}
 		}
 	}
-	valid := rightsErr == nil && o.denial == "" && o.authority.CredentialCurrent()
+	valid := rightsErr == nil && o.denial == "" && !o.unconfirmed && o.authority.CredentialCurrent()
 	o.admitted = o.admitted || o.hasGame && valid
 	catalog := Access(rights)
 	operational := slices.ContainsFunc(rights, func(key string) bool { return strings.HasPrefix(key, "vantare.operational.") })
@@ -431,6 +447,8 @@ func (o *Owner) publishPolicy(live bool, now time.Time, tick time.Duration) (ipc
 		state.Kind = ipc.AccessStateUnconfigured
 	case rightsErr != nil:
 		state.Kind = ipc.AccessStateUnavailable
+	case o.unconfirmed:
+		state.Kind = ipc.AccessStateUnavailable
 	case o.denial != "":
 		state.Kind = o.denial
 	case o.boundSubject == "":
@@ -454,7 +472,7 @@ func (o *Owner) publishPolicy(live bool, now time.Time, tick time.Duration) (ipc
 	if cause == nil {
 		if o.verifier == nil {
 			cause = services.ErrUnconfigured
-		} else if o.denial != "" {
+		} else if o.denial != "" || o.unconfirmed {
 			cause = services.ErrDenied
 		}
 	}

@@ -39,7 +39,8 @@ func TestAFileHeldForAMomentIsNotAFailure(t *testing.T) {
 		if err := op(); err != nil {
 			t.Error(name, err)
 		}
-		released.Stop()
-		_ = windows.CloseHandle(handle)
+		if released.Stop() {
+			_ = windows.CloseHandle(handle)
+		}
 	}
 }

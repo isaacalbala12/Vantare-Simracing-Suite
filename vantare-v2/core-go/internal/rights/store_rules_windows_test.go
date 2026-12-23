@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/sys/windows"
+
 	"vantare/core/internal/ipc"
 )
 
@@ -93,5 +95,40 @@ func TestAFailingStoreOutsideTheTrackHasFiveMinutes(t *testing.T) {
 	repair()
 	if !permits(t, o, 104+margin, 4+margin) {
 		t.Fatal("no vuelve al repararse")
+	}
+}
+
+// Un fallo pasajero al entrar en pista deniega esa publicación, no la carrera.
+func TestATransientDenialIsEvaluatedAgain(t *testing.T) {
+	credential, keys := ownerKeys(t, 1_000_000, 90)
+	o := open(t, t.TempDir(), keys, wall(100))
+	defer o.Close()
+	must(t, o.Install(credential, wall(100), 0))
+	advance(t, o, photo(false), 101, 10)
+	race := photo(true)
+	if _, err := o.AdvanceObservedSession(race, "", wall(102), wall(102), ticks(-1)); err == nil || o.Policy().State.PermitsAccess() {
+		t.Fatal("el reloj monótono no retrocede", err)
+	}
+	if !advance(t, o, race, 103, 11).Engineer {
+		t.Fatal("la denegación quedó fija")
+	}
+}
+
+// No poder escribir al abrir impide empezar, y se levanta solo.
+func TestAStoreUnwritableAtOpenHealsByItself(t *testing.T) {
+	credential, keys := ownerKeys(t, 1_000_000, 90)
+	root := t.TempDir()
+	o := open(t, root, keys, wall(100))
+	must(t, o.Install(credential, wall(100), 0))
+	must(t, o.Close())
+	release := hold(t, document(root, "authority"), windows.FILE_SHARE_READ)
+	o = open(t, root, keys, wall(101))
+	defer o.Close()
+	if p, _ := o.AdvanceObservedSession(photo(true), "", wall(102), wall(102), ticks(1)); p.State.PermitsAccess() || o.Policy().State.PermitsAccess() {
+		t.Fatal("empezó sin poder escribir")
+	}
+	release()
+	if !advance(t, o, photo(true), 103, 2).Engineer {
+		t.Fatal("sigue denegado con el disco sano")
 	}
 }

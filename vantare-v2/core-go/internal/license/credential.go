@@ -3,14 +3,10 @@
 package license
 
 import (
-	"bytes"
 	"encoding/json"
 	"slices"
-	"strconv"
-	"unicode/utf8"
 
 	"vantare/core/internal/hubhost/strict"
-	"vantare/core/internal/services"
 )
 
 const ClockSkewSeconds = 300
@@ -106,49 +102,6 @@ func validDevice(device string) bool {
 	return true
 }
 
-// DecodeStrict also rejects invalid Unicode that encoding/json would replace.
-func DecodeStrict(data []byte, dst any) error {
-	if !utf8.Valid(data) || !validUnicodeEscapes(data) {
-		return services.ErrProtocol
-	}
-	return strict.Unmarshal(data, dst)
-}
-
-func validUnicodeEscapes(data []byte) bool {
-	for {
-		i := bytes.IndexByte(data, '\\')
-		if i < 0 {
-			return true
-		}
-		data = data[i+1:]
-		if len(data) == 0 {
-			return false
-		}
-		if data[0] != 'u' {
-			data = data[1:]
-			continue
-		}
-		unit, tail, ok := unicodeEscape(data[1:])
-		if !ok || unit >= 0xdc00 && unit <= 0xdfff {
-			return false
-		}
-		data = tail
-		if unit >= 0xd800 && unit <= 0xdbff {
-			if !bytes.HasPrefix(data, []byte(`\u`)) {
-				return false
-			}
-			unit, data, ok = unicodeEscape(data[2:])
-			if !ok || unit < 0xdc00 || unit > 0xdfff {
-				return false
-			}
-		}
-	}
-}
-
-func unicodeEscape(data []byte) (uint64, []byte, bool) {
-	if len(data) < 4 {
-		return 0, nil, false
-	}
-	v, err := strconv.ParseUint(string(data[:4]), 16, 16)
-	return v, data[4:], err == nil
-}
+// DecodeStrict reads as serde does: it also rejects the invalid Unicode that
+// encoding/json would replace.
+func DecodeStrict(data []byte, dst any) error { return strict.Unmarshal(data, dst) }

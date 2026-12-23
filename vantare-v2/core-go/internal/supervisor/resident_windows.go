@@ -60,22 +60,8 @@ func (w *residentWorker) ForceOnExit() {
 	}
 	profiles := slices.Clone(w.closeProfiles)
 	w.policy.Unlock()
-	result := make(chan error, 1)
-	// Left behind only if the registry stays busy, and the process exits next.
-	go func() {
-		var failures []error
-		for _, profile := range profiles {
-			failures = append(failures, w.processes.RequestCloseProfile(profile))
-		}
-		result <- errors.Join(failures...)
-	}()
-	select {
-	case err := <-result:
-		if err != nil {
-			logf("cierre forzado de apps del Launcher: %v", err)
-		}
-	case <-time.After(60 * time.Millisecond):
-		logf("cierre forzado de apps del Launcher: procesos Launcher ocupados al cerrar")
+	if err := w.processes.ForceClose(profiles); err != nil {
+		logf("cierre forzado de apps del Launcher: %v", err)
 	}
 }
 

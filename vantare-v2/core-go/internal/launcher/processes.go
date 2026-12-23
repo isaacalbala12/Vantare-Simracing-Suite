@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"golang.org/x/sys/windows"
 )
@@ -137,9 +138,14 @@ func (p *Processes) owns(path string, pids []uint32) (bool, error) {
 	return len(pids) > 0, nil
 }
 
+var errRegistryBusy = errors.New("procesos Launcher ocupados")
+
 // LiveProfiles observa de una sola vez qué perfiles conservan procesos vivos.
+// No espera: con el registro ocupado devuelve un error.
 func (p *Processes) LiveProfiles(profiles []string) ([]bool, error) {
-	p.mu.Lock()
+	if !p.mu.TryLock() {
+		return nil, errRegistryBusy
+	}
 	defer p.mu.Unlock()
 	if err := p.reap(); err != nil {
 		return nil, err
@@ -174,11 +180,17 @@ func (p *Processes) CloseProfile(profile string) error {
 	return p.close(func(s started) bool { return s.profile == profile }, true)
 }
 
-// RequestCloseProfile pide terminar las apps propias sin esperar su salida.
-func (p *Processes) RequestCloseProfile(profile string) error {
-	p.mu.Lock()
+// ForceClose pide terminar las apps de esos perfiles sin esperar su salida.
+// Con el registro ocupado reintenta tres veces a 20 ms y se rinde.
+func (p *Processes) ForceClose(profiles []string) error {
+	for attempt := 0; !p.mu.TryLock(); attempt++ {
+		if attempt == 3 {
+			return errRegistryBusy
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
 	defer p.mu.Unlock()
-	return p.close(func(s started) bool { return s.profile == profile }, false)
+	return p.close(func(s started) bool { return slices.Contains(profiles, s.profile) }, false)
 }
 
 // Restart cierra una app abierta solo si todos sus PID son nuestros.

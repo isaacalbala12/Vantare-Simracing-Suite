@@ -6,13 +6,16 @@ use crate::escena::{
 use std::path::Path;
 use windows::{
     Win32::Graphics::DirectWrite::{
-        DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_FEATURE, DWRITE_FONT_FEATURE_TAG_KERNING,
-        DWRITE_FONT_FEATURE_TAG_TABULAR_FIGURES, DWRITE_FONT_SIMULATIONS_NONE,
-        DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_LINE_SPACING_METHOD_UNIFORM,
-        DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING,
-        DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_TEXT_METRICS, DWRITE_TEXT_RANGE,
-        DWRITE_WORD_WRAPPING_NO_WRAP, DWriteCreateFactory, IDWriteFactory3, IDWriteFactory5,
-        IDWriteFontCollection1, IDWriteRenderingParams, IDWriteTextFormat, IDWriteTextLayout1,
+        DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_FEATURE,
+        DWRITE_FONT_FEATURE_TAG_CONTEXTUAL_ALTERNATES,
+        DWRITE_FONT_FEATURE_TAG_CONTEXTUAL_LIGATURES, DWRITE_FONT_FEATURE_TAG_KERNING,
+        DWRITE_FONT_FEATURE_TAG_STANDARD_LIGATURES, DWRITE_FONT_FEATURE_TAG_TABULAR_FIGURES,
+        DWRITE_FONT_SIMULATIONS_NONE, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL,
+        DWRITE_LINE_SPACING_METHOD_UNIFORM, DWRITE_TEXT_ALIGNMENT_CENTER,
+        DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_TEXT_METRICS,
+        DWRITE_TEXT_RANGE, DWRITE_WORD_WRAPPING_NO_WRAP, DWriteCreateFactory, IDWriteFactory3,
+        IDWriteFactory5, IDWriteFontCollection1, IDWriteRenderingParams, IDWriteTextFormat,
+        IDWriteTextLayout1,
     },
     core::{Interface, PCWSTR, w},
 };
@@ -231,6 +234,18 @@ impl Texto {
             // GPUI desplaza i*tracking y cuenta también el espacio tras el último carácter.
             layout.SetCharacterSpacing(0.0, fuente.interletra, 0.0, rango)?;
             let tipografia = self.factory.CreateTypography()?;
+            // Fijar una tipografía apaga las variantes por defecto; GPUI las
+            // mantiene (`calt` sube «+», «−» y «:» entre cifras en Inter).
+            for etiqueta in [
+                DWRITE_FONT_FEATURE_TAG_CONTEXTUAL_ALTERNATES,
+                DWRITE_FONT_FEATURE_TAG_STANDARD_LIGATURES,
+                DWRITE_FONT_FEATURE_TAG_CONTEXTUAL_LIGATURES,
+            ] {
+                tipografia.AddFontFeature(DWRITE_FONT_FEATURE {
+                    nameTag: etiqueta,
+                    parameter: 1,
+                })?;
+            }
             tipografia.AddFontFeature(DWRITE_FONT_FEATURE {
                 nameTag: DWRITE_FONT_FEATURE_TAG_KERNING,
                 parameter: 1,
@@ -256,7 +271,14 @@ impl Texto {
             contenido.to_owned(),
             fuente.familia.clone(),
             fuente.peso,
-            [fuente.tamano, fuente.interletra, fuente.interlinea, ancho, alto].map(f32::to_bits),
+            [
+                fuente.tamano,
+                fuente.interletra,
+                fuente.interlinea,
+                ancho,
+                alto,
+            ]
+            .map(f32::to_bits),
             [fuente.tabulares, fuente.mayusculas],
             alineacion as u8,
         );

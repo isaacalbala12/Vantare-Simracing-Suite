@@ -5,6 +5,14 @@
 // Cada regla calcula el valor esperado a partir de la propia foto de Rust. Se
 // comprueba en todas las fotos, cambie o no, y lo comprobado se sustituye por
 // los bytes de Rust: el resto de la foto se sigue comparando byte a byte.
+//
+// Cambian además, sin que ninguna grabación congelada llegue a ejercitarlo (las
+// cubren las pruebas de internal/core y internal/lmu, y la comparación sigue
+// siendo estricta): combustible y energía por vuelta y vueltas que quedan
+// (regla 4, solo vueltas representativas), consumo previsto (regla 4, desde
+// donde se mide), flags (regla 5), id de sesión (regla 6), parrilla con una
+// fila descartada (regla 7) y los delta óptimo, con el líder y de respaldo
+// (regla 3).
 package frenterust
 
 import (

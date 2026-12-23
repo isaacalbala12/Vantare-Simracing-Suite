@@ -164,6 +164,34 @@ func TestAccountProbeStopsAfterThreeConsecutiveDisconnects(t *testing.T) {
 	}
 }
 
+// Una autoridad antigua, que corta sin contestar, deja de oír la pregunta por la
+// cuenta hasta que cambia de época.
+func TestAnOldAuthorityStopsBeingAskedForTheAccount(t *testing.T) {
+	var probe accountProbe
+	calls := 0
+	hang := func() (*AccountObservation, error) { calls++; return nil, io.EOF }
+	now := func() uint64 { return 1000 }
+	for range 5 {
+		probe.observe(1, true, nil, hang, now)
+	}
+	if calls != 3 {
+		t.Fatal(calls)
+	}
+	probe.observe(2, true, nil, hang, now)
+	if calls != 4 || probe.observe(0, false, nil, hang, now) != nil || calls != 4 {
+		t.Fatal("una época nueva vuelve a preguntar; ninguna, no", calls)
+	}
+	// Un plazo vencido conserva la observación vigente; otro fallo, no.
+	kept := &AccountObservation{Policy: active(1, 1, 1000)}
+	late := func() (*AccountObservation, error) { return nil, os.ErrDeadlineExceeded }
+	if probe.observe(1, true, kept, late, now) != kept {
+		t.Fatal("se perdió")
+	}
+	if probe.observe(1, true, kept, func() (*AccountObservation, error) { return nil, errors.New("denegado") }, now) != nil {
+		t.Fatal("se conservó")
+	}
+}
+
 func observation() *AccountObservation {
 	return &AccountObservation{Generation: AccountGeneration(strings.Repeat("a", 64)), Policy: active(1, 1, 10_000)}
 }

@@ -139,19 +139,25 @@ func crypt(bytes []byte, context string, decrypt bool) ([]byte, error) {
 		err = windows.CryptProtectData(&input, nil, &entropy, 0, nil, windows.CRYPTPROTECT_UI_FORBIDDEN, &output)
 	}
 	if err != nil || output.Data == nil {
-		if decrypt {
-			switch err {
-			case syscall.Errno(13), syscall.Errno(86), syscall.Errno(87), syscall.Errno(0x80090005), syscall.Errno(0x8009000b):
-				return nil, services.ErrCorrupt
-			}
-		}
-		return nil, services.ErrStorage
+		return nil, dpapiFailure(decrypt, err)
 	}
 	native := unsafe.Slice(output.Data, int(output.Size))
 	result := append([]byte{}, native...)
 	clear(native)
 	_, _ = windows.LocalFree(windows.Handle(uintptr(unsafe.Pointer(output.Data))))
 	return result, nil
+}
+
+// dpapiFailure separa lo que está dañado, y se puede apartar, de un fallo
+// pasajero, tras el que lo guardado debe seguir en su sitio.
+func dpapiFailure(decrypt bool, err error) error {
+	if decrypt {
+		switch err {
+		case syscall.Errno(13), syscall.Errno(86), syscall.Errno(87), syscall.Errno(0x80090005), syscall.Errno(0x8009000b):
+			return services.ErrCorrupt
+		}
+	}
+	return services.ErrStorage
 }
 
 func LegacyFingerprint() (string, error) {

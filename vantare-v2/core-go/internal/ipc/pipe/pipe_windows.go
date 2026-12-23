@@ -363,6 +363,9 @@ func pipePath(name string) (*uint16, error) {
 	return windows.UTF16PtrFromString("\\\\.\\pipe\\" + name)
 }
 
+// createNamedPipe deja ver a las pruebas con qué opciones se crea la tubería.
+var createNamedPipe = windows.CreateNamedPipe
+
 type Listener struct {
 	name    *uint16
 	sd      *windows.SECURITY_DESCRIPTOR
@@ -395,7 +398,7 @@ func (l *Listener) Instance() (*Pipe, error) {
 	if l.first {
 		flags |= windows.FILE_FLAG_FIRST_PIPE_INSTANCE
 	}
-	h, err := windows.CreateNamedPipe(l.name, flags, windows.PIPE_REJECT_REMOTE_CLIENTS, windows.PIPE_UNLIMITED_INSTANCES, buffer, buffer, 0, &sa)
+	h, err := createNamedPipe(l.name, flags, windows.PIPE_REJECT_REMOTE_CLIENTS, windows.PIPE_UNLIMITED_INSTANCES, buffer, buffer, 0, &sa)
 	if err != nil {
 		return nil, err
 	}

@@ -147,6 +147,13 @@ func document(state string, s session) saved {
 	return saved{state, &version, &s}
 }
 
+// fmt no llama a los métodos de un campo sin exportar: cada tipo que guarda un
+// secreto se tapa entero.
+func (session) Format(f fmt.State, _ rune) { io.WriteString(f, "session([redacted])") }
+func (attempt) Format(f fmt.State, _ rune) { io.WriteString(f, "attempt([redacted])") }
+func (grant) Format(f fmt.State, _ rune)   { io.WriteString(f, "grant([redacted])") }
+func (login) Format(f fmt.State, _ rune)   { io.WriteString(f, "login([redacted])") }
+
 type attempt struct {
 	manualURL services.Secret
 	socket    *net.TCPListener
@@ -170,7 +177,7 @@ type Account struct {
 }
 
 // Format impide que un volcado accidental enseñe campos privados con secretos.
-func (*Account) Format(f fmt.State, _ rune) { io.WriteString(f, "Account([redacted])") }
+func (Account) Format(f fmt.State, _ rune) { io.WriteString(f, "Account([redacted])") }
 
 type grant struct {
 	code, verifier, refresh, device services.Secret

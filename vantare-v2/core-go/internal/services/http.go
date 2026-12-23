@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/mail"
@@ -58,6 +59,9 @@ type Response struct {
 	RetryAfter  *uint64
 	ServerTime  *uint64
 }
+
+// Format: el cuerpo puede llevar tokens.
+func (r Response) Format(f fmt.State, _ rune) { fmt.Fprintf(f, "Response(%d)", r.Status) }
 
 // ServerNow usa Date solo para orientar sesiones de datos; nunca concede
 // derechos ni sustituye firmas.

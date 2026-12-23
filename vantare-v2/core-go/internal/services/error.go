@@ -6,6 +6,8 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
+	"io"
 )
 
 // Error es la lista cerrada de fallos. No conserva cuerpo remoto, URL, rutas ni
@@ -117,4 +119,7 @@ type Secret string
 
 func (Secret) String() string   { return "[redacted]" }
 func (Secret) GoString() string { return "[redacted]" }
-func (s Secret) Expose() string { return string(s) }
+
+// Format cubre también los verbos que no llaman a String, como %d.
+func (Secret) Format(f fmt.State, _ rune) { _, _ = io.WriteString(f, "[redacted]") }
+func (s Secret) Expose() string           { return string(s) }

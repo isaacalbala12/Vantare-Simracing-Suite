@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -61,6 +62,9 @@ func (e ConnectionError) Diagnostic() string {
 	}
 	return "services-disconnected"
 }
+
+// Format impide que un volcado enseñe el nonce.
+func (Client) Format(f fmt.State, _ rune) { _, _ = io.WriteString(f, "Client([redacted])") }
 
 // Client es propiedad de un único trabajador de E/S.
 type Client struct {

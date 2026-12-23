@@ -537,3 +537,21 @@ func TestMoreFileCases(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// Un archivo escrito a mano con un equipo que el formulario no puede enseñar: el
+// cambio se señala sin su valor.
+func TestStoredControlCharacterIsReportedWithoutItsValue(t *testing.T) {
+	r := newRoot(t)
+	s, _ := planned(t, r)
+	must[view](t)(s.save(accept(t, s).Revision))
+	next := *s.doc
+	if err := next.Put("/events/0/team", core.Manual("a\x01b")); err != nil {
+		t.Fatal(err)
+	}
+	r.write(primaryName, next.Bytes())
+	plan := acceptedOf(t, must[view](t)(r.state().open()))
+	i := slices.IndexFunc(plan.Changes, func(c change) bool { return c.Field == "team" })
+	if plan.State != acceptedStale || i < 0 || *plan.Changes[i].Before != "" || plan.Changes[i].After != nil {
+		t.Fatalf("%+v", plan.Changes)
+	}
+}

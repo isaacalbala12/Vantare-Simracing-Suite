@@ -183,41 +183,48 @@ func (dto *SnapshotDTO) migrateSavedTiming() {
 	s.NextStartsAtS.Tag = QualityUnavailable
 }
 
-type deliveryField struct {
-	name   string
-	signal Signal
-}
-
-func restoreFields(target, previous any, requested, delivered Demand, fields []deliveryField) error {
+// restoreFields aplica a cada campo con etiqueta signal lo entregado: lo no
+// entregado se retiene de la anterior (si se pidió) o se vacía.
+func restoreFields(target, previous any, requested, delivered Demand) error {
 	current := reflect.ValueOf(target).Elem()
 	old := reflect.ValueOf(previous).Elem()
-	for _, f := range fields {
-		field := current.FieldByName(f.name)
-		if !delivered.Contains(f.signal) {
-			if requested.Contains(f.signal) && old.IsValid() {
-				field.Set(old.FieldByName(f.name))
+	for i := range current.NumField() {
+		spec := current.Type().Field(i)
+		name, ok := spec.Tag.Lookup("signal")
+		if !ok {
+			continue
+		}
+		signal := Signal(slices.Index(signalNames[:], name))
+		field := current.Field(i)
+		if !delivered.Contains(signal) {
+			if requested.Contains(signal) && old.IsValid() {
+				field.Set(old.Field(i))
 			} else {
 				field.SetZero()
 			}
 			continue
 		}
-		spec, _ := current.Type().FieldByName(f.name)
-		if q, ok := field.Interface().(interface{ IsZero() bool }); ok && q.IsZero() {
-			if spec.Tag.Get("absent") == "true" {
-				continue
-			}
+		if notRequested(field) && spec.Tag.Get("absent") != "true" {
 			return protocol("señal entregada marcada como no pedida")
-		}
-		if field.Kind() == reflect.Array {
-			for i := range field.Len() {
-				if q, ok := field.Index(i).Interface().(interface{ IsZero() bool }); ok && q.IsZero() {
-					return protocol("señal entregada marcada como no pedida")
-				}
-			}
 		}
 	}
 	return nil
 }
+
+// notRequested mira una calidad, o las de una lista fija.
+func notRequested(field reflect.Value) bool {
+	if field.Kind() == reflect.Array {
+		for i := range field.Len() {
+			if notRequested(field.Index(i)) {
+				return true
+			}
+		}
+		return false
+	}
+	q, ok := field.Interface().(interface{ IsZero() bool })
+	return ok && q.IsZero()
+}
+
 func (dto *SnapshotDTO) restore(old *SnapshotDTO, requested, delivered Demand) error {
 	var oldState *StateDTO
 	var oldSession *SessionDTO
@@ -238,10 +245,10 @@ func (dto *SnapshotDTO) restore(old *SnapshotDTO, requested, delivered Demand) e
 			s.Player = pointer(*oldState.Player)
 		}
 	}
-	if err := restoreFields(s, oldState, requested, delivered, stateSignals[:]); err != nil {
+	if err := restoreFields(s, oldState, requested, delivered); err != nil {
 		return err
 	}
-	if err := restoreFields(&s.Session, oldSession, requested, delivered, sessionSignals[:]); err != nil {
+	if err := restoreFields(&s.Session, oldSession, requested, delivered); err != nil {
 		return err
 	}
 	for i := range s.Cars {
@@ -254,7 +261,7 @@ func (dto *SnapshotDTO) restore(old *SnapshotDTO, requested, delivered Demand) e
 				}
 			}
 		}
-		if err := restoreFields(&s.Cars[i], prior, requested, delivered, carDeliveryFields[:]); err != nil {
+		if err := restoreFields(&s.Cars[i], prior, requested, delivered); err != nil {
 			return err
 		}
 	}
@@ -263,7 +270,7 @@ func (dto *SnapshotDTO) restore(old *SnapshotDTO, requested, delivered Demand) e
 		if oldState != nil && oldState.Player != nil && oldState.Player.Car == s.Player.Car {
 			prior = oldState.Player
 		}
-		if err := restoreFields(s.Player, prior, requested, delivered, playerDeliveryFields[:]); err != nil {
+		if err := restoreFields(s.Player, prior, requested, delivered); err != nil {
 			return err
 		}
 	}

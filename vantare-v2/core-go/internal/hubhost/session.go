@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"vantare/core/internal/hubhost/module"
+	"vantare/core/internal/jsonx"
 )
 
 // Core es lo que la sesión necesita del enlace con el núcleo. Los errores son
@@ -253,6 +254,9 @@ func (s *Session) Receive(message []byte) (bool, error) {
 	if !s.handshaken {
 		return false, errors.New("hub: message before hello")
 	}
+	if !jsonx.Syntax(message) {
+		return true, s.refuse(message)
+	}
 	switch head.Kind {
 	case "ready":
 		if err := module.Decode(message, &struct{}{}, "kind"); err != nil {
@@ -308,6 +312,18 @@ func (s *Session) Receive(message []byte) (bool, error) {
 		return true, m.Message(s, head.Kind, message)
 	}
 	return true, nil
+}
+
+// refuse rechaza un mensaje con texto roto (medio emoji, que JavaScript sí
+// escribe): cerrar la sesión perdería lo que hubiera sin guardar.
+func (s *Session) refuse(message []byte) error {
+	var body struct {
+		ID *uint32 `json:"id"`
+	}
+	if err := json.Unmarshal(message, &body); err != nil || body.ID == nil {
+		return errors.New("hub: broken text")
+	}
+	return s.write(module.Failure(*body.ID, module.ErrRejected))
 }
 
 func (s *Session) request(message []byte) error {

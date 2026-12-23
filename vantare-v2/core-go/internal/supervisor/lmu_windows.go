@@ -12,7 +12,7 @@ import (
 )
 
 // lmuEvery es el sondeo, que solo existe con un perfil elegido.
-const lmuEvery = time.Second
+const lmuEvery = 2 * time.Second
 
 func (r *resident) watchLMU() {
 	chosen := r.document.LmuTriggerProfile

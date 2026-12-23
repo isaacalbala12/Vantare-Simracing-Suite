@@ -117,7 +117,6 @@ func Serve(ctx context.Context, args Args, product *Product) (err error) {
 		}
 		defer events.Close()
 		journal = flows.NewJournal(events.Base())
-		c.Events = journal
 	}
 	// La tubería solo es del usuario actual (ACL), así que se atiende a
 	// cualquier suscriptor de fotos.
@@ -132,29 +131,61 @@ func Serve(ctx context.Context, args Args, product *Product) (err error) {
 		directory = ""
 	}
 	series := runtimeservice.StartSeriesRecording(directory, epoch, runtimeservice.StorageHelperPath)
-	c.Series = &series.Series
 	defer series.Finish()
+	connect(c, series, journal)
 
+	out := &outputs{series: series, publisher: publisher}
+	if product != nil {
+		out.host, out.events, out.journal = host, events, journal
+	}
+	return Drive(ctx, c, adapter, speed, publisher.DemandSource(),
+		func(failure error) { fmt.Fprintln(stderr, "núcleo:", failure) }, out.cycle)
+}
+
+// connect hace que el núcleo alimente las series y los eventos.
+func connect(c *core.Core, series *runtimeservice.SeriesRecording, journal *flows.Journal) {
+	c.Series = &series.Series
+	if journal != nil {
+		c.Events = journal
+	}
+}
+
+// outputs es a quién se entrega cada foto; sin producto (host nil) solo se graba
+// y se publica.
+type outputs struct {
+	series interface {
+		Check(*domain.Snapshot)
+		CheckStorage()
+		RecordingEvent() *ipc.RecordingEvent
+	}
+	host   interface{ Publish(*domain.Snapshot) }
+	events interface {
+		Publish(*domain.Snapshot, *flows.Journal)
+	}
+	journal   *flows.Journal
+	publisher interface {
+		SetRecordingEvent(*ipc.RecordingEvent)
+		Publish(*domain.Snapshot) error
+	}
 	// Un solo búfer: publicador, derechos, eventos y series copian lo que
 	// guardan.
-	var photo domain.Photo
-	return Drive(ctx, c, adapter, speed, publisher.DemandSource(),
-		func(failure error) { fmt.Fprintln(stderr, "núcleo:", failure) },
-		func(c *core.Core, fresh bool) error {
-			// Sin juego no hay fotos nuevas y la caída de storage se publica igual.
-			if !fresh {
-				series.CheckStorage()
-				return nil
-			}
-			c.Latest(&photo)
-			series.Check(&photo.Snapshot)
-			if product != nil {
-				host.Publish(&photo.Snapshot)
-				events.Publish(&photo.Snapshot, journal)
-				publisher.SetRecordingEvent(series.RecordingEvent())
-			}
-			return publisher.Publish(&photo.Snapshot)
-		})
+	photo domain.Photo
+}
+
+func (o *outputs) cycle(c *core.Core, fresh bool) error {
+	// Sin juego no hay fotos nuevas y la caída de storage se publica igual.
+	if !fresh {
+		o.series.CheckStorage()
+		return nil
+	}
+	c.Latest(&o.photo)
+	o.series.Check(&o.photo.Snapshot)
+	if o.host != nil {
+		o.host.Publish(&o.photo.Snapshot)
+		o.events.Publish(&o.photo.Snapshot, o.journal)
+		o.publisher.SetRecordingEvent(o.series.RecordingEvent())
+	}
+	return o.publisher.Publish(&o.photo.Snapshot)
 }
 
 func recordSession(simulator string) {

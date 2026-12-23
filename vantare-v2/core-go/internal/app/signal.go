@@ -22,21 +22,24 @@ func SignalContext(parent context.Context) (context.Context, context.CancelFunc)
 	finished := make(chan struct{})
 	signaled := make(chan os.Signal, 1)
 	signal.Notify(signaled, os.Interrupt, syscall.SIGTERM)
-	guard.Go("señales", func() {
-		select {
-		case <-finished:
-		case <-signaled:
-			select {
-			case <-finished:
-			case <-time.After(shutdownDeadline):
-				os.Exit(1)
-			}
-		}
-	})
+	guard.Go("señales", func() { forceExit(finished, signaled, time.After, os.Exit) })
 	return ctx, func() {
 		signal.Stop(signaled)
 		close(finished)
 		cancel()
 		stop()
+	}
+}
+
+// forceExit sale si tras una señal el cierre no termina en el plazo.
+func forceExit(finished <-chan struct{}, signaled <-chan os.Signal, after func(time.Duration) <-chan time.Time, exit func(int)) {
+	select {
+	case <-finished:
+	case <-signaled:
+		select {
+		case <-finished:
+		case <-after(shutdownDeadline):
+			exit(1)
+		}
 	}
 }

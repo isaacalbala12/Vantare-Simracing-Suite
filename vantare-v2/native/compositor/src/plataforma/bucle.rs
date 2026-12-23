@@ -72,21 +72,58 @@ enum Espera {
     Refresco,
 }
 
-fn tipo_espera(transiciones_pintadas: bool, limite: Option<Instante>) -> Espera {
-    if transiciones_pintadas {
+/// Las transiciones pintadas son de color: a 30 Hz se ven igual y repintan una
+/// cuarta parte que al ritmo de un monitor de 144 Hz.
+pub(super) const PASO_PINTADO: f64 = 1.0 / 30.0;
+
+fn tipo_espera(
+    transiciones_pintadas: bool,
+    limite: Option<Instante>,
+    ahora: f64,
+    ultimo_fotograma: f64,
+) -> Espera {
+    let turno = ultimo_fotograma + PASO_PINTADO;
+    if !transiciones_pintadas {
+        limite.map_or(Espera::Eventos, Espera::Plazo)
+    } else if ahora >= turno {
         Espera::Refresco
     } else {
-        limite.map_or(Espera::Eventos, Espera::Plazo)
+        // Antes del turno se duerme hasta él, sin despertar en cada refresco.
+        Espera::Plazo(Instante(limite.map_or(turno, |l| l.0.min(turno))))
     }
 }
 
 #[cfg(test)]
 #[test]
 fn reposo_no_solicita_refrescos() {
-    let refrescos = (0..120).filter(|_| tipo_espera(false, None) == Espera::Refresco).count();
+    let refrescos = (0..120)
+        .filter(|_| tipo_espera(false, None, 10.0, 0.0) == Espera::Refresco)
+        .count();
     assert_eq!(refrescos, 0);
-    assert!(matches!(tipo_espera(false, Some(Instante(1.0))), Espera::Plazo(_)));
-    assert!(tipo_espera(true, None) == Espera::Refresco);
+    assert!(matches!(
+        tipo_espera(false, Some(Instante(1.0)), 0.0, 0.0),
+        Espera::Plazo(_)
+    ));
+    assert!(tipo_espera(true, None, 10.0, 0.0) == Espera::Refresco);
+}
+
+#[cfg(test)]
+#[test]
+fn una_transicion_pintada_no_despierta_en_cada_refresco_del_monitor() {
+    // Un segundo de transición en un monitor de 144 Hz.
+    let (mut ultimo, mut fotogramas, mut ahora) = (0.0, 0, 10.0);
+    while ahora < 11.0 {
+        match tipo_espera(true, None, ahora, ultimo) {
+            Espera::Refresco => {
+                ahora += 1.0 / 144.0;
+                ultimo = ahora;
+                fotogramas += 1;
+            }
+            Espera::Plazo(turno) => ahora = turno.0,
+            Espera::Eventos => unreachable!(),
+        }
+    }
+    assert!(fotogramas <= 31, "{fotogramas} fotogramas en un segundo");
 }
 
 /// Espera sin crear hilos. El lector conserva un Avisador y debe cerrarse antes del bucle.
@@ -97,6 +134,7 @@ pub struct Bucle {
     biblioteca: HMODULE,
     reloj_fallido: std::cell::Cell<bool>,
     estado_reloj: std::cell::Cell<Option<u32>>,
+    ultimo_fotograma: std::cell::Cell<f64>,
 }
 impl Bucle {
     pub fn nuevo() -> Resultado<Self> {
@@ -117,6 +155,7 @@ impl Bucle {
                 biblioteca,
                 reloj_fallido: std::cell::Cell::new(false),
                 estado_reloj: std::cell::Cell::new(None),
+                ultimo_fotograma: std::cell::Cell::new(0.0),
             })
         }
     }
@@ -197,7 +236,12 @@ impl Bucle {
         let handles: Vec<_> = std::iter::once(self.evento.0.0)
             .chain(self.vigilancias.iter().map(|v| v.handle))
             .collect();
-        let tipo = tipo_espera(transiciones_pintadas, limite);
+        let tipo = tipo_espera(
+            transiciones_pintadas,
+            limite,
+            plataforma.ahora()?.0,
+            self.ultimo_fotograma.get(),
+        );
         loop {
             let espera = match tipo {
                 Espera::Eventos => INFINITE,
@@ -224,7 +268,7 @@ impl Bucle {
                     MWMO_INPUTAVAILABLE,
                 );
                 if resultado == WAIT_TIMEOUT && matches!(tipo, Espera::Plazo(_)) {
-                    return Ok(Suceso::Fotograma(plataforma.ahora()?));
+                    return self.fotograma(plataforma);
                 }
                 if let Some(suceso) = self.suceso_handle(resultado)? {
                     return Ok(suceso);
@@ -273,10 +317,15 @@ impl Bucle {
                     if let Some(suceso) = self.pendiente(&handles)? {
                         return Ok(suceso);
                     }
-                    return Ok(Suceso::Fotograma(plataforma.ahora()?));
+                    return self.fotograma(plataforma);
                 }
             }
         }
+    }
+    fn fotograma(&self, plataforma: &Plataforma) -> Resultado<Suceso> {
+        let ahora = plataforma.ahora()?;
+        self.ultimo_fotograma.set(ahora.0);
+        Ok(Suceso::Fotograma(ahora))
     }
 }
 impl Drop for Bucle {

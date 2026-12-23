@@ -134,7 +134,6 @@ fn miles_de_cambios_no_acumulan_capas_handles_ni_memoria() -> Resultado<()> {
 }
 
 #[test]
-#[ignore = "medida: cargo test --release --lib coste_de_la_carrera -- --ignored --nocapture"]
 fn coste_de_la_carrera() -> Resultado<()> {
     use crate::datos::demo::{self, Demo};
     use std::time::{Duration, Instant};
@@ -153,14 +152,14 @@ fn coste_de_la_carrera() -> Resultado<()> {
     let mut escena = Escena::nueva(recursos::receta().expect("receta").receta);
     let mut memoria = Memoria::default();
     let (mut maquetar, mut pintar_t) = (Duration::ZERO, Duration::ZERO);
-    let (mut fotos, mut fotogramas, mut pintados, mut textos) = (0, 0, 0, 0);
+    let (mut fotos, mut fotogramas, mut pintados, mut textos, mut commits) = (0, 0, 0, 0, 0);
     let pasos = (demo::DURACION_S / demo::PASO_S) as u32;
     for paso in 0..pasos {
         let t = f64::from(paso) * demo::PASO_S;
         let modelo = memoria.pintar(&demo.foto(t), &ajustes, t);
         let mut ahora = 100.0 + t;
         let mut primero = true;
-        // La foto y los fotogramas de transición a 144 Hz hasta la foto siguiente.
+        // La foto y los fotogramas de transición que entrega el bucle hasta la siguiente.
         while primero || (escena.requiere_refresco() && ahora < 100.0 + t + demo::PASO_S) {
             let reloj = Instant::now();
             let lote = if primero {
@@ -172,6 +171,7 @@ fn coste_de_la_carrera() -> Resultado<()> {
             }
             .expect("escena");
             maquetar += reloj.elapsed();
+            commits += usize::from(!lote.operaciones.is_empty());
             let reloj = Instant::now();
             for op in &lote.operaciones {
                 if let Operacion::Pintar { dibujos, .. } = op {
@@ -195,7 +195,7 @@ fn coste_de_la_carrera() -> Resultado<()> {
             vaciar_cola(&d2d)?;
             pintar_t += reloj.elapsed();
             primero = false;
-            ahora += 1.0 / 144.0;
+            ahora += super::bucle::PASO_PINTADO;
         }
     }
     let total = (maquetar + pintar_t).as_secs_f64();
@@ -207,5 +207,13 @@ fn coste_de_la_carrera() -> Resultado<()> {
         total / demo::DURACION_S * 100.0,
         demo::DURACION_S
     );
+    let maquetas = texto.creadas.get();
+    println!("commits {commits} maquetas de texto {maquetas}");
+    // Topes sobre lo medido el 23-dic. El tiempo se imprime, no se exige.
+    assert_eq!(fotos, pasos);
+    assert!(fotogramas <= 150, "despertares de transición: {fotogramas}");
+    assert!(pintados <= 550, "repintados: {pintados}");
+    assert!(commits <= 450, "commits: {commits}");
+    assert!(maquetas <= 700, "maquetas de texto: {maquetas}");
     Ok(())
 }

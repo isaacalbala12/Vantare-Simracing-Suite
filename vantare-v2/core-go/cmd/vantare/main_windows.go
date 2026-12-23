@@ -51,14 +51,14 @@ func development(argv []string) bool {
 	return slices.Contains(argv, "--replay") || slices.Contains(argv, "--live")
 }
 
-// wiring une el supervisor con derechos, servicios y diagnóstico. El motor de
-// instalación (--root, --session) no está portado a Go.
+// wiring une el supervisor con derechos, servicios, diagnóstico y el producto
+// instalado (--root, --session y actualizaciones).
 func wiring(engineer *engineerFeed) supervisor.Wiring {
 	channel := services.Channel
 	if channel == "" {
 		channel = "development"
 	}
-	return supervisor.Wiring{
+	w := supervisor.Wiring{
 		Version:       services.Version,
 		Channel:       channel,
 		StartHost:     startHost,
@@ -76,6 +76,8 @@ func wiring(engineer *engineerFeed) supervisor.Wiring {
 			diagnostics.Record(diagnostics.Usage{Event: diagnostics.AppStarted, Version: version, Channel: channel})
 		},
 	}
+	w.UseInstaller()
+	return w
 }
 
 // engineerFeed retiene la suscripción de derechos hasta que el lanzador sale.

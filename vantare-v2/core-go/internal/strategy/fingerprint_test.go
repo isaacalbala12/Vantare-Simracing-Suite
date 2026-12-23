@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	"vantare/core/internal/jsonx"
@@ -37,7 +38,10 @@ func zeroDuration(v any) {
 
 func checkFingerprints(t *testing.T, section string, got []fingerprintCase) {
 	t.Helper()
-	stored := arr(readJSON(t, "unfixed/"+section+".json"))
+	// Las huellas «scenarios/» son de la meteorología por escenarios, que no se porta.
+	stored := slices.DeleteFunc(arr(readJSON(t, "unfixed/"+section+".json")), func(v any) bool {
+		return strings.HasPrefix(str(get(v, "id")), "scenarios/")
+	})
 	if len(stored) != len(got) {
 		t.Fatalf("%s: %d casos, se esperaban %d", section, len(got), len(stored))
 	}
@@ -138,15 +142,6 @@ func TestFingerprintsScalarOracle(t *testing.T) {
 func TestFingerprintsExtendedOracle(t *testing.T) {
 	t.Parallel()
 	got := oracleFingerprints(t, "resources", "tyres", "drivers", "weather", "projection", "extended", "optimality", "boundaries")
-	for _, c := range cases(t, "solver-scenarios.json") {
-		input := inputOf(t, get(c, "input"))
-		var set WeatherScenarioSet
-		if err := decodeStrict(get(c, "set"), &set); err != nil {
-			t.Fatal(err)
-		}
-		result, err := SolveWeatherScenarios(&input, &set)
-		got = append(got, fingerprintCase{"scenarios/" + str(get(c, "name")), object(fallible(result, err))})
-	}
 	checkFingerprints(t, "oracle-extended", got)
 }
 

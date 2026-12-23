@@ -35,11 +35,6 @@ func (r *GreedyRefusal) Error() string { return string(r.Reason) }
 
 func refuse(reason GreedyReason) *GreedyRefusal { return &GreedyRefusal{Reason: reason} }
 
-// SolveGreedyFallback da un plan viable sin prueba (`not_proven`).
-func SolveGreedyFallback(input *Input) (SolverOutcome, *GreedyRefusal) {
-	return SolveGreedyFallbackFixed(input, nil)
-}
-
 // SolveGreedyFallbackFixed: las paradas automáticas compensan a las fijadas.
 func SolveGreedyFallbackFixed(input *Input, fixedList []FixedStop) (SolverOutcome, *GreedyRefusal) {
 	var none SolverOutcome

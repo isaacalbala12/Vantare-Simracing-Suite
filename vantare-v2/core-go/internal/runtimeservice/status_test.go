@@ -179,21 +179,6 @@ func TestAChangeWhileWritingIsHandledWithoutWaiting(t *testing.T) {
 	}
 }
 
-func TestADroppedWriterTriesOnceAndLeaves(t *testing.T) {
-	var latest atomic.Pointer[status]
-	var phase atomic.Int32
-	phase.Store(phaseDropped)
-	first := degradedStatus(".", nil)
-	latest.Store(&first)
-	tried := 0
-	publishLatest(&latest, &phase,
-		func(*status) error { tried++; return errors.New("disco ocupado") },
-		func(bool) { t.Fatal("no hay nada que esperar") })
-	if tried != 1 {
-		t.Fatal(tried)
-	}
-}
-
 func TestTheStatusThreadRetriesByItself(t *testing.T) {
 	attempts := make(chan bool, 8)
 	failures := 2

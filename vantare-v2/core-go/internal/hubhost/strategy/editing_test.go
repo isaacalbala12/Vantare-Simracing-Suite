@@ -222,7 +222,8 @@ func TestRecalculate(t *testing.T) {
 	}
 	edited := e.view()
 	schedule := clonePlan(e.edited)
-	expected, err := core.RecalculateEditedPlan(context.Background(), &e.input, &schedule)
+	recalculated, err := core.RecalculateEditedPlanFixed(context.Background(), &e.input, &schedule, nil)
+	expected := recalculated.Outcome
 	if err != nil {
 		t.Fatal(err)
 	}

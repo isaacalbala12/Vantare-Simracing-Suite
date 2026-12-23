@@ -77,18 +77,6 @@ func validateShape(input *Input, d *DecisionVector) error {
 	return require(ok, "stint laps do not match horizon")
 }
 
-// ResourceRequirementsV2 es el consumo y la carga mínima de un plan.
-func ResourceRequirementsV2(input *Input, decision *DecisionVector) (DecisionResourceRequirements, error) {
-	m, err := newModel(input)
-	if err != nil {
-		return DecisionResourceRequirements{}, err
-	}
-	if err := validateShape(input, decision); err != nil {
-		return DecisionResourceRequirements{}, err
-	}
-	return requirements(m, decision)
-}
-
 func requirements(m *model, decision *DecisionVector) (DecisionResourceRequirements, error) {
 	var out DecisionResourceRequirements
 	l, err := m.ledger(decision)

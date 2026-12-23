@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"slices"
-	"strconv"
-	"strings"
 )
 
 // PreparedCalculation es una entrada manual ya validada.
@@ -19,40 +17,6 @@ const (
 	SourceOpen   SourceStatus = "Open"
 	SourceClosed SourceStatus = "Closed"
 )
-
-type AnalysisRevisionRef struct {
-	SessionID  string `json:"sessionId"`
-	BaseDigest string `json:"baseDigest"`
-	RevisionID string `json:"revisionId"`
-	SnapshotID string `json:"snapshotId"`
-}
-
-func (r *AnalysisRevisionRef) UnmarshalJSON(data []byte) error { return unmarshalStrict(data, r) }
-
-// ValidateAnalysisRevisions exige el conjunto exacto de instantáneas elegidas.
-func ValidateAnalysisRevisions(sessions []string, revisions []AnalysisRevisionRef) error {
-	invalid := errors.New("invalid_source_revisions")
-	if len(sessions) == 0 || len(revisions) != len(sessions) {
-		return invalid
-	}
-	remaining := map[string]bool{}
-	for _, s := range sessions {
-		if strings.TrimSpace(s) == "" || len(s) > 256 || remaining[s] {
-			return invalid
-		}
-		remaining[s] = true
-	}
-	for _, r := range revisions {
-		if !remaining[r.SessionID] || !isDigest(r.BaseDigest) || !isDigest(r.RevisionID) || !isDigest(r.SnapshotID) {
-			return invalid
-		}
-		delete(remaining, r.SessionID)
-	}
-	if len(remaining) > 0 {
-		return invalid
-	}
-	return nil
-}
 
 func PrepareManual(input Input) (PreparedCalculation, error) {
 	if err := input.Validate(); err != nil {
@@ -88,41 +52,10 @@ var (
 	applied       = Fallback{Kind: FallbackApplied}
 )
 
-// String es el formato Debug de Rust.
-func (f Fallback) String() string {
-	if f.Kind != FallbackRefused {
-		return string(f.Kind)
-	}
-	var name strings.Builder
-	for _, word := range strings.Split(string(f.Refusal.Reason), "_") {
-		name.WriteString(strings.ToUpper(word[:1]) + word[1:])
-	}
-	reason := name.String()
-	switch f.Refusal.Reason {
-	case GreedyMaxStops:
-		reason = "MaxStops"
-	case GreedyMinStops:
-		reason = "MinStops"
-	case GreedyFixedAmountUnreachable:
-		reason += " { stop: " + strconv.Itoa(f.Refusal.Stop) + " }"
-	}
-	return "Refused(" + reason + ")"
-}
-
 type Calculation struct {
 	Outcome  SolverOutcome
 	Route    CalculationRoute
 	Fallback Fallback
-}
-
-func Calculate(ctx context.Context, prepared *PreparedCalculation, source SourceStatus) (SolverOutcome, error) {
-	c, err := CalculateDetailed(ctx, prepared, source)
-	return c.Outcome, err
-}
-
-func CalculateWithRoute(ctx context.Context, prepared *PreparedCalculation, source SourceStatus) (SolverOutcome, CalculationRoute, error) {
-	c, err := CalculateDetailed(ctx, prepared, source)
-	return c.Outcome, c.Route, err
 }
 
 func CalculateDetailed(ctx context.Context, prepared *PreparedCalculation, source SourceStatus) (Calculation, error) {
@@ -200,17 +133,6 @@ type FixedRecalculation struct {
 	// Primera parada fijada con la que deja de haber plan; nil si hay plan, la
 	// causa es otra o no se puede saber.
 	UnreachableStop *int
-}
-
-// RecalculateEditedPlan recalcula con los tramos editados como paradas fijas.
-func RecalculateEditedPlan(ctx context.Context, input *Input, edited *EditedPlan) (SolverOutcome, error) {
-	r, err := RecalculateEditedPlanFixed(ctx, input, edited, nil)
-	return r.Outcome, err
-}
-
-func RecalculateEditedPlanDetailed(ctx context.Context, input *Input, edited *EditedPlan) (SolverOutcome, Fallback, error) {
-	r, err := RecalculateEditedPlanFixed(ctx, input, edited, nil)
-	return r.Outcome, r.Fallback, err
 }
 
 // RecalculateEditedPlanFixed: el plan lleva exactamente lo fijado o no hay plan.

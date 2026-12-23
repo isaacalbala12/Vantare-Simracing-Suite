@@ -574,7 +574,7 @@ func TestPitSecondsMatchTheReplay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	solved, err := core.SolveV2(&input)
+	solved, err := core.SolveV2Fixed(context.Background(), &input, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

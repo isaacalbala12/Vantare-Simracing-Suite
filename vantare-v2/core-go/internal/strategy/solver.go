@@ -68,17 +68,6 @@ func RunsExtendedSearch(input *Input) bool {
 		totalCmp(float64(effective.Discretization.VEPercent), float64(requested.VEPercent)) != 0
 }
 
-// SolveV2 lleva el certificado del modelo y el coste visible.
-func SolveV2(input *Input) (SolverOutcome, error) {
-	return SolveV2Fixed(context.Background(), input, nil)
-}
-
-// SolveV2Cancellable devuelve el mejor plan completo cuando vence el
-// presupuesto; cancelar o una entrada no válida no publican nada.
-func SolveV2Cancellable(ctx context.Context, input *Input) (SolverOutcome, error) {
-	return SolveV2Fixed(ctx, input, nil)
-}
-
 // SolveV2Fixed respeta lo fijado a mano por parada: solo se prueba lo fijado y
 // un plan solo vale con todas las paradas fijadas.
 func SolveV2Fixed(ctx context.Context, input *Input, fixed []FixedStop) (SolverOutcome, error) {

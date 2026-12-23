@@ -281,7 +281,6 @@ const statusRetry = 500 * time.Millisecond
 const (
 	phaseOpen      int32 = iota
 	phaseFinishing       // no llegan más estados; lo pendiente se sigue intentando
-	phaseDropped         // soltado sin cierre: un último intento
 )
 
 // publishLatest: la última escritura gana y ninguna se tira (#2916). wait
@@ -304,7 +303,7 @@ func publishLatest(latest *atomic.Pointer[status], phase *atomic.Int32, write fu
 				reported = true
 			}
 		}
-		if now == phaseDropped || (now == phaseFinishing && owed == nil) {
+		if now == phaseFinishing && owed == nil {
 			return
 		}
 		if latest.Load() == nil && phase.Load() == now {
@@ -368,10 +367,4 @@ func (p *pendingStatus) finish() *gate {
 		log.Print("hilo de estado de grabación sigue escribiendo; el cierre no lo espera")
 	}
 	return &p.gate
-}
-
-// abandon es soltar sin cierre: un último intento.
-func (p *pendingStatus) abandon() {
-	p.phase.Store(phaseDropped)
-	p.signal()
 }

@@ -246,38 +246,6 @@ func TestTyreWearDeviations(t *testing.T) {
 	}
 }
 
-func TestScenarioParity(t *testing.T) {
-	for _, c := range cases(t, "solver-scenarios.json") {
-		name := str(get(c, "name"))
-		input := inputOf(t, get(c, "input"))
-		var set WeatherScenarioSet
-		if err := decodeStrict(get(c, "set"), &set); err != nil {
-			t.Fatal(err)
-		}
-		actual, err := SolveWeatherScenarios(&input, &set)
-		if err != nil {
-			t.Fatal(name, err)
-		}
-		a, e := tree(actual), get(c, "scenarios")
-		semantic := func(v any) any {
-			out := object(deepCopy(v))
-			out["decision"] = semanticDecision(out["decision"])
-			return out
-		}
-		diff(t, semantic(get(a, "robust")), semantic(get(e, "robust")), name)
-		diff(t, get(a, "thresholdSensitivity"), get(e, "thresholdSensitivity"), name)
-		plans := arr(get(e, "plans"))
-		if len(arr(get(a, "plans"))) != len(plans) {
-			t.Fatal(name, "plans")
-		}
-		for i, plan := range plans {
-			got := item(get(a, "plans"), i)
-			diff(t, get(got, "timeline"), get(plan, "timeline"), name)
-			diff(t, get(got, "result", "result", "expected"), get(plan, "result", "expected"), name)
-		}
-	}
-}
-
 // El corpus escalar de Go: búsqueda sin plazo, sin certificado.
 func TestScalarOracle(t *testing.T) {
 	list := cases(t, "solver.json")

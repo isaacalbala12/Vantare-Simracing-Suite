@@ -4,8 +4,10 @@
 package analysis
 
 import (
+	"bytes"
 	"encoding/json"
 	"math"
+	"strconv"
 	"time"
 
 	"vantare/core/internal/domain"
@@ -29,37 +31,49 @@ type rawChunk struct {
 	samples                                   []rawSample
 }
 
+// El bloque son listas de valores en orden fijo: se leen seguidos, sin montar el
+// árbol, que en una carrera de 24 h costaba minutos. Delante de las fotos van
+// chunkHead valores y cada foto son sampleValues.
+const (
+	chunkHead    = 11
+	sampleValues = 11 // secuencia y cinco pares [calidad, valor]
+)
+
+func separator(r rune) bool { return r == '[' || r == ']' || r == ',' }
+
 func (c *rawChunk) UnmarshalJSON(data []byte) error {
-	var outer, block []json.RawMessage
-	var rows [][]json.RawMessage
-	var tag, blockTag string
-	var sealed *uint64
-	if json.Unmarshal(data, &outer) != nil || !scan(outer, 0, &tag, &c.index, &c.lostBefore, &c.offset) ||
-		len(outer) != 5 || tag != "vantare.series-chunk.v1" || json.Unmarshal(outer[4], &block) != nil ||
-		len(block) != 8 || !scan(block, 0, &blockTag, &c.epoch, &c.session, &c.car, &c.lap) ||
-		blockTag != "vantare.player-lap.v1" || json.Unmarshal(block[5], &sealed) != nil ||
-		!scan(block, 6, &c.gap, &rows) || len(rows) > maxChunkSamples {
+	v := bytes.FieldsFunc(data, separator)
+	if len(v) < chunkHead || (len(v)-chunkHead)%sampleValues != 0 || (len(v)-chunkHead)/sampleValues > maxChunkSamples ||
+		string(v[0]) != `"vantare.series-chunk.v1"` || string(v[4]) != `"vantare.player-lap.v1"` {
 		return invalid("Bloque inválido")
 	}
-	if sealed != nil {
-		c.sealedAt = *sealed
+	bad := false
+	number := func(b []byte) uint64 {
+		n, err := strconv.ParseUint(string(b), 10, 64)
+		bad = bad || err != nil
+		return n
 	}
-	c.samples = make([]rawSample, len(rows))
-	for i, row := range rows {
-		s := &c.samples[i]
-		if len(row) != 6 || json.Unmarshal(row[0], &s.sequence) != nil {
-			return invalid("Foto inválida")
-		}
-		for j, q := range []*domain.Quality[float64]{&s.distance, &s.elapsed, &s.speed, &s.throttle, &s.brake} {
-			var pair []*float64
-			if json.Unmarshal(row[j+1], &pair) != nil || len(pair) != 2 || pair[0] == nil {
-				return invalid("Canal inválido")
+	c.index, c.lostBefore, c.offset = number(v[1]), number(v[2]), number(v[3])
+	c.epoch, c.session = number(v[5]), number(v[6])
+	c.car, c.lap = uint32(number(v[7])), uint32(number(v[8]))
+	if string(v[9]) != "null" {
+		c.sealedAt = number(v[9])
+	}
+	c.gap = string(v[10]) == "true"
+	c.samples = make([]rawSample, (len(v)-chunkHead)/sampleValues)
+	for i := range c.samples {
+		s, row := &c.samples[i], v[chunkHead+i*sampleValues:]
+		s.sequence = number(row[0])
+		for j, q := range [...]*domain.Quality[float64]{&s.distance, &s.elapsed, &s.speed, &s.throttle, &s.brake} {
+			q.Level = domain.QualityLevel(number(row[1+2*j]))
+			if value := row[2+2*j]; string(value) != "null" {
+				f, err := strconv.ParseFloat(string(value), 64)
+				q.Value, bad = f, bad || err != nil
 			}
-			q.Level = domain.QualityLevel(*pair[0])
-			if pair[1] != nil {
-				q.Value = *pair[1]
-			}
 		}
+	}
+	if bad {
+		return invalid("Foto inválida")
 	}
 	return nil
 }
@@ -70,11 +84,15 @@ func (r *Reader) chunks(after uint64, limit int, deadline time.Time) ([]rawChunk
 	if err != nil || text(fields, 0) == "unsupported" {
 		return nil, err
 	}
-	var out []rawChunk
-	if text(fields, 0) != "page" || !scan(fields, 1, &out) || len(out) > limit {
+	var blocks []json.RawMessage
+	if text(fields, 0) != "page" || !scan(fields, 1, &blocks) || len(blocks) > limit {
 		return nil, invalid("Página de bloques inválida")
 	}
+	out := make([]rawChunk, len(blocks))
 	for i := range out {
+		if err := out[i].UnmarshalJSON(blocks[i]); err != nil {
+			return nil, err
+		}
 		if out[i].index <= after {
 			return nil, invalid("Orden de bloques")
 		}

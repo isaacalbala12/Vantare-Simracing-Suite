@@ -319,7 +319,8 @@ func (r *Reader) receive(deadline time.Time) ([]json.RawMessage, error) {
 	if r.cancel.Err() != nil {
 		return nil, fail(Cancelled, "Lectura cancelada")
 	}
-	timer := time.NewTimer(time.Until(deadline))
+	// Ninguna respuesta puede tardar más que helperTimeout, sea cual sea el plazo.
+	timer := time.NewTimer(min(time.Until(deadline), helperTimeout))
 	defer timer.Stop()
 	select {
 	case <-r.cancel.Done():

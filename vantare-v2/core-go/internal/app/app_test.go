@@ -154,3 +154,13 @@ func TestServeFailsWithoutItsSource(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestMeasurementModeIsRejectedBeforeIO(t *testing.T) {
+	for _, value := range []string{"", "no-publish"} {
+		t.Setenv("VANTARE_MEASUREMENT_MODE", value)
+		err := Serve(context.Background(), Args{Replay: "no-existe.tar.gz", Simulator: "lmu"}, &Product{})
+		if err == nil || !strings.Contains(err.Error(), "VANTARE_MEASUREMENT_MODE") {
+			t.Fatal(value, err)
+		}
+	}
+}

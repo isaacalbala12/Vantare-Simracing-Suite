@@ -66,6 +66,11 @@ func ReadNonce(stdin io.Reader) (string, error) {
 // Serve lee el simulador de args, calcula y publica las fotos por la tubería
 // hasta que ctx se cancele. product puede ser nil.
 func Serve(ctx context.Context, args Args, product *Product) (err error) {
+	// La ablación de medición es de un build de banco que Go no tiene: se rechaza
+	// antes de abrir derechos o flujos.
+	if _, requested := os.LookupEnv("VANTARE_MEASUREMENT_MODE"); requested {
+		return errors.New("VANTARE_MEASUREMENT_MODE requiere un build con feature bench")
+	}
 	pipe := args.Pipe
 	if pipe == "" {
 		if pipe, err = ipc.DefaultPipeName(); err != nil {

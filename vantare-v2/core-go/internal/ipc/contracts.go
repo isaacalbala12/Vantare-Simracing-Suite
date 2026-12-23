@@ -149,12 +149,6 @@ func (a *AccountGeneration) UnmarshalJSON(data []byte) error {
 	*a = AccountGeneration(value)
 	return nil
 }
-func (AccountGeneration) String() string   { return "AccountGeneration([redacted])" }
-func (AccountGeneration) GoString() string { return "AccountGeneration([redacted])" }
-func (LoginLink) String() string           { return "LoginLink([redacted])" }
-func (LoginLink) GoString() string         { return "LoginLink([redacted])" }
-func (EmailAction) String() string         { return "EmailAction([redacted])" }
-func (EmailAction) GoString() string       { return "EmailAction([redacted])" }
 
 func validLauncherField(name, value string) bool {
 	switch name {

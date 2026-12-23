@@ -3,6 +3,7 @@ package hubhost
 import (
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -34,17 +35,21 @@ func TestTheHostServesARealChildOverARealPipe(t *testing.T) {
 	}{
 		"ventana":           {behaviour: "close", code: 0},
 		"ventana con juego": {behaviour: "close", source: true, code: 11},
+		// El supervisor suelta el Hub mientras Electron termina de irse (#2940).
+		"suelta al irse":    {behaviour: "linger", source: true, code: 0},
 		"credencial falsa":  {behaviour: "intruder", failed: true},
 		"interfaz que cae":  {behaviour: "crash", failed: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			// La lista cerrada del entorno no deja pasar la orden: va como argumento.
 			core := &closingCore{fakeCore: &fakeCore{status: module.CoreStatus{Rights: module.Connected}, source: c.source}}
+			gone := filepath.Join(t.TempDir(), "gone")
+			released := func() bool { _, err := os.Stat(gone); return err == nil }
 			code, err := Run(Launch{
-				Args:          Args{Env: module.Env{DataDir: t.TempDir()}},
+				Args:          Args{Env: module.Env{DataDir: t.TempDir()}, Controlled: c.behaviour == "linger"},
 				UI:            self,
-				UIArgs:        []string{"-test.run=TestElectronHelper", "--", c.behaviour},
-				ControlClosed: func() bool { return false },
+				UIArgs:        []string{"-test.run=TestElectronHelper", "--", gone, c.behaviour},
+				ControlClosed: released,
 				Assemble: func() (Assembly, error) {
 					return Assembly{Core: core, Modules: []module.Module{transport.Module{}},
 						Boot: func() Boot { return Boot{Palette: "vantare", Scheme: "dark", Zoom: 100} }}, nil
@@ -114,6 +119,15 @@ func TestElectronHelper(t *testing.T) {
 	send(`{"kind":"request","id":2,"request":{"method":"window.close"}}`)
 	until("closeRequested")
 	send(`{"kind":"closeAnswer","allow":true}`)
+	if behaviour == "linger" {
+		// Solo cuando el anfitrión ya ha colgado: nada antes lo ve suelto.
+		for _, err := reader.Next(conn); err == nil; _, err = reader.Next(conn) {
+		}
+		if os.WriteFile(os.Args[len(os.Args)-2], nil, 0o600) != nil {
+			os.Exit(6)
+		}
+		os.Exit(0)
+	}
 	time.Sleep(100 * time.Millisecond)
 	os.Exit(0)
 }

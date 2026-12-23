@@ -122,14 +122,24 @@ func Run(l Launch) (uint8, error) {
 		return 0, err
 	}
 	// Cerrada la tubería antes, la interfaz puede irse sola antes de recogerla.
-	defer child.Close()
-	defer conn.Close()
+	release := func() {
+		_ = conn.Close()
+		_ = child.Close()
+	}
 	reader := &Reader{}
 	admitted, err := l.admit(child, conn, reader, stop, token)
 	if err != nil || !admitted {
+		release()
 		return 0, err
 	}
-	return l.serve(child, conn, reader)
+	code, err := l.serve(child, conn, reader)
+	release()
+	if err != nil {
+		return 0, err
+	}
+	// Soltar módulos, enlace e interfaz tarda lo bastante para que el dueño
+	// empiece a parar: se mira el código una vez más.
+	return codeForOwner(code, l.Args.Controlled, l.ControlClosed), nil
 }
 
 func exited(child *process.Child) bool {
@@ -253,14 +263,9 @@ func (l Launch) serve(child *process.Child, conn *pipe.Pipe, reader *Reader) (ui
 	}
 	released := l.Args.Controlled && l.ControlClosed()
 	code, ended = conclude(code, ended, released)
-	// Soltar módulos y enlace tarda lo bastante para que el dueño empiece a
-	// parar: se mira el código una vez más.
 	session.Close()
 	a.Core.Close()
-	if ended != nil {
-		return 0, ended
-	}
-	return codeForOwner(code, l.Args.Controlled, l.ControlClosed), nil
+	return code, ended
 }
 
 // IsHubImage: solo la imagen instalada o preparada como vantare-hub.exe arranca.

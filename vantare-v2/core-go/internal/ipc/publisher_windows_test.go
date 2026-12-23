@@ -472,3 +472,22 @@ func BenchmarkPublish(b *testing.B) {
 		})
 	}
 }
+
+// Un fallo al atender a un suscriptor, pánico incluido, no tumba el núcleo.
+func TestAPanickingSubscriberOnlyLosesItself(t *testing.T) {
+	name := pipeName("panic")
+	var first atomic.Bool
+	publisher := newPublisher(t, name, func(*Peer) bool {
+		if first.CompareAndSwap(false, true) {
+			panic("par de prueba")
+		}
+		return true
+	})
+	if _, err := ReadMessage(rawClient(t, name)); !errors.Is(err, io.EOF) {
+		t.Fatal(err)
+	}
+	s := photo(1, 1)
+	publish(t, publisher, s)
+	dto := SnapshotToDTO(s, All())
+	expectBody(t, greet(t, name, nil), Message{Snapshot: &dto})
+}

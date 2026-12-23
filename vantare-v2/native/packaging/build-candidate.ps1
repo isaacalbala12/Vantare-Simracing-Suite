@@ -1,13 +1,13 @@
-# Repository build tool. Its output contains only motor 2 binaries and manifests.
+﻿# Repository build tool. Its output contains only motor 2 binaries and manifests.
 #requires -Version 5.1
-[CmdletBinding()]
+[CmdletBinding(PositionalBinding=$false)]
 param(
-    [Parameter(Mandatory)][string]$Version,
-    [Parameter(Mandatory)][ValidateSet('nightly','testers','master','beta',IgnoreCase=$false)][string]$Channel,
-    [Parameter(Mandatory)][string]$OutputDirectory,
-    [ValidateSet('Debug','Release')][string]$BuildProfile='Release',
+    [Parameter(Position=0,Mandatory)][string]$Version,
+    [Parameter(Position=1,Mandatory)][ValidateSet('nightly','testers','master','beta',IgnoreCase=$false)][string]$Channel,
+    [Parameter(Position=2,Mandatory)][string]$OutputDirectory,
+    [Parameter(Position=3)][ValidateSet('Debug','Release')][string]$BuildProfile='Release',
     [ValidateSet('Rust','Go')][string]$Runtime='Rust',
-    [string]$ConfigFile,
+    [Parameter(Position=4)][string]$ConfigFile,
     [switch]$AllowDirty
 )
 Set-StrictMode -Version Latest

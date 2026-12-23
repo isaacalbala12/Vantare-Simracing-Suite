@@ -1,14 +1,14 @@
-#requires -Version 5.1
-[CmdletBinding()]
+﻿#requires -Version 5.1
+[CmdletBinding(PositionalBinding=$false)]
 param(
-    [Parameter(Mandatory)][string]$Version,
-    [Parameter(Mandatory)][string]$OutputDirectory,
-    [ValidateSet('Debug','Release')][string]$BuildProfile = 'Release',
+    [Parameter(Position=0,Mandatory)][string]$Version,
+    [Parameter(Position=1,Mandatory)][string]$OutputDirectory,
+    [Parameter(Position=2)][ValidateSet('Debug','Release')][string]$BuildProfile = 'Release',
     [ValidateSet('Rust','Go')][string]$Runtime='Rust',
     [switch]$TestInstaller,
-    [string]$ConfigFile,
-    [Parameter(Mandatory)][ValidateSet('nightly','testers','master','beta',IgnoreCase=$false)][string]$Channel,
-    [Parameter(ValueFromRemainingArguments)][string[]]$Defines = @()
+    [Parameter(Position=3)][string]$ConfigFile,
+    [Parameter(Position=4,Mandatory)][ValidateSet('nightly','testers','master','beta',IgnoreCase=$false)][string]$Channel,
+    [Parameter(Position=5,ValueFromRemainingArguments)][string[]]$Defines = @()
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'

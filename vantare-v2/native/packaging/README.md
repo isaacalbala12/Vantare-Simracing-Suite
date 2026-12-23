@@ -1,6 +1,6 @@
 # Instalador nativo y paquete beta
 
-El Setup y Uninstall de `native/installer` y el lanzador `Vantare.exe` son el único motor instalado. El paquete de motor 2 contiene los binarios, Electron en `hub-ui/`, recursos y `manifest.json`; `candidate.ps1`, `beta.ps1` y NSIS ya no se distribuyen. `installer-cleanup.ps1` sigue siendo la excepción mínima y permanente para borrar el desinstalador después de que salga su proceso.
+El Setup y Uninstall de `native/installer` gestionan las instalaciones de motor 2. `Vantare.exe` arranca la generación activa. El paquete de motor 2 contiene los binarios, Electron en `hub-ui/`, recursos y `manifest.json`; `candidate.ps1`, `beta.ps1` y NSIS ya no se distribuyen. `installer-cleanup.ps1` sigue siendo la excepción mínima y permanente para borrar el desinstalador después de que salga su proceso.
 
 ## Contrato de instalación
 

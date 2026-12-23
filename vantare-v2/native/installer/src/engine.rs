@@ -9,6 +9,7 @@ pub mod context;
 #[cfg(all(windows, feature = "write-engine"))]
 mod host;
 mod installation;
+pub mod ledger;
 #[cfg(all(windows, feature = "write-engine"))]
 pub mod operations;
 #[cfg(all(windows, feature = "write-engine"))]

@@ -1165,26 +1165,22 @@ fn finish_rollback(
     reject_version: bool,
     renew: impl FnOnce() -> Result<bool>,
 ) -> Result<()> {
-    disk::remove_file(&root.join("boot-pending.json"))?;
-    let renewed = renew();
-    let message = if renewed.is_ok() {
-        "Se restauró la versión anterior"
-    } else {
-        "Se restauró la versión anterior; el lanzador requiere Reparar"
+    let message = match renew() {
+        Ok(_) => "Se restauró la versión anterior",
+        Err(error) => {
+            eprintln!("Rollback: no se pudo renovar Vantare.exe: {error}");
+            "Se restauró la versión anterior; el lanzador requiere Reparar"
+        }
     };
-    if let Err(error) = publish_status(
+    // La recuperación necesita el marcador si el rechazo aún no está en disco.
+    publish_status(
         root,
         "rollback",
         message,
         failed_version,
         reject_version.then_some(failed_version),
-    ) {
-        eprintln!("Rollback: no se pudo publicar el estado: {error}");
-    }
-    if let Err(error) = renewed {
-        eprintln!("Rollback: no se pudo renovar Vantare.exe: {error}");
-    }
-    Ok(())
+    )?;
+    disk::remove_file(&root.join("boot-pending.json"))
 }
 
 #[allow(clippy::too_many_lines)] // The ownership checks and deletion share one transaction.

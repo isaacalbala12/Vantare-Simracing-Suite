@@ -525,15 +525,39 @@ func TestEngineKilledMidwayThroughEachStep(t *testing.T) {
 	})
 	p.active(installedVersion)
 	p.launcherIs(newBuild(t, installedVersion, goBuild, nil))
-	// Ventana del motor Rust (finish_rollback): retira boot-pending.json antes
-	// de anotar el rechazo. Un corte entre ambos deja el estado de la
-	// actualización, y la versión fallida se ofrece otra vez.
 	if got := p.rejected(); got != nextVersion {
-		status, err := os.ReadFile(p.path("update-status.json"))
-		if err != nil || got != "" || !strings.Contains(string(status), `"applied"`) {
-			t.Fatal(got, string(status), err)
-		}
-		t.Log("el corte cayó antes de anotar el rechazo")
+		t.Fatalf("rechazo = %q, se esperaba %q", got, nextVersion)
+	}
+}
+
+func TestEngineRecoversRollbackWhenRejectionCannotBePublished(t *testing.T) {
+	p := newProduct(t, goBuild)
+	next := newBuild(t, nextVersion, goBuild, nil)
+	if err := p.update(Motor{}, next); err != nil {
+		t.Fatal(err)
+	}
+	status, err := windows.UTF16PtrFromString(p.path("update-status.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Sin FILE_SHARE_DELETE, el reemplazo atómico del estado falla justo
+	// donde podría cortarse el proceso tras restaurar la generación anterior.
+	held, err := windows.CreateFile(status, windows.GENERIC_READ, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE, nil, windows.OPEN_EXISTING, windows.FILE_ATTRIBUTE_NORMAL, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, rollbackErr := (Motor{}).Rollback(p.root, true)
+	if err := windows.CloseHandle(held); err != nil {
+		t.Fatal(err)
+	}
+	if got := p.recover(Motor{}); got != installedVersion {
+		t.Fatalf("versión recuperada = %q", got)
+	}
+	if got := p.rejected(); got != nextVersion {
+		t.Fatalf("rechazo = %q, se esperaba %q", got, nextVersion)
+	}
+	if rollbackErr == nil {
+		t.Fatal("el motor ocultó el fallo al publicar el rechazo")
 	}
 }
 

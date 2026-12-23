@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"io/fs"
+	"log"
 	"os"
 	"path/filepath"
 	"slices"
@@ -23,6 +24,7 @@ const (
 	textLimit    = 512
 	eventLimit   = 32
 	variantLimit = 16
+	legacyLimit  = 64 << 20 // el del repositorio antiguo
 )
 
 var saveOptions = module.SaveOptions{Limit: core.MaxBytes}
@@ -121,19 +123,26 @@ func (s *state) open() (view, error) {
 }
 
 // importLegacy crea el primario con el último borrador del repositorio antiguo,
-// que solo se lee.
+// que solo se lee. Uno dañado no deja Estrategia sin abrir: se aparta una copia;
+// uno que no se puede leer ahora sí falla, para volver a intentarlo.
 func (s *state) importLegacy() error {
 	data, err := core.ImportLastDraft(s.root)
-	if err != nil {
+	var unreadable *fs.PathError
+	switch {
+	case errors.As(err, &unreadable):
 		return errImportFailed
-	}
-	if data == nil {
+	case err != nil:
+		s.setAside(err)
+		return nil
+	case data == nil:
 		return nil
 	}
 	doc, err := core.ParseDocument(data)
 	if err != nil {
-		return errImportFailed
+		s.setAside(err)
+		return nil
 	}
+	// Uno entero pero fuera de límites no está dañado: se dice, como siempre.
 	if err := validateProjection(&doc, errInvalidText); err != nil {
 		return err
 	}
@@ -149,6 +158,27 @@ func (s *state) importLegacy() error {
 	default:
 		return writeError(err)
 	}
+}
+
+// setAside copia el repositorio antiguo que no sirve, con su motivo, y deja
+// Estrategia vacía y avisando. El original no se toca. Sin copia no hay aviso,
+// porque el aviso dice que la hay.
+func (s *state) setAside(cause error) {
+	log.Printf("vantare: repositorio antiguo de estrategia apartado: %v", cause)
+	data, err := s.files.ReadOptional(filepath.Join(s.root, "strategy-repository.json"), legacyLimit)
+	if err != nil || data == nil {
+		return
+	}
+	archive, kept := s.keepCopy(data, legacyLimit)
+	if !kept {
+		return
+	}
+	reason := archive + ".motivo.txt"
+	if err := s.files.Save(reason, []byte(cause.Error()+"\n"), nil, saveOptions); err != nil &&
+		!errors.Is(err, module.ErrFileConflict) {
+		log.Printf("vantare: no se pudo anotar el motivo: %v", err)
+	}
+	s.status = stateRecovered
 }
 
 func (s *state) readCurrent() error {

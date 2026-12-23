@@ -313,8 +313,10 @@ func (s *state) applyRead(read chosen) error {
 			if rejected = validateProjection(&parsed, module.ErrProtected); rejected == nil {
 				doc, observed, status = &parsed, read.data, documentState(&parsed)
 			}
-		case errors.Is(err, module.ErrFileInvalid) && s.keepCopy(read.data):
-			observed, status = read.data, stateRecovered
+		case errors.Is(err, module.ErrFileInvalid):
+			if _, kept := s.keepCopy(read.data, core.MaxBytes); kept {
+				observed, status = read.data, stateRecovered
+			}
 		}
 	}
 	s.revision, s.status = revision, status
@@ -323,16 +325,17 @@ func (s *state) applyRead(read chosen) error {
 	return rejected
 }
 
-func (s *state) keepCopy(data []byte) bool {
+// keepCopy guarda en la carpeta de datos una copia de algo que no sirve.
+func (s *state) keepCopy(data []byte, limit int64) (string, bool) {
 	archive := filepath.Join(s.root, "strategy-invalid-"+hash(data)[:16]+".json.invalid")
-	existing, err := s.files.ReadOptional(archive, core.MaxBytes)
+	existing, err := s.files.ReadOptional(archive, limit)
 	switch {
 	case err != nil:
-		return false
+		return archive, false
 	case existing != nil:
-		return bytes.Equal(existing, data)
+		return archive, bytes.Equal(existing, data)
 	}
-	return s.files.Save(archive, data, nil, saveOptions) == nil
+	return archive, s.files.Save(archive, data, nil, module.SaveOptions{Limit: limit}) == nil
 }
 
 func (s *state) saveAs(path string) (view, error) {

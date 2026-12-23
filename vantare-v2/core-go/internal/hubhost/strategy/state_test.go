@@ -161,28 +161,35 @@ func TestImportsOnlyTheLastLegacyDraft(t *testing.T) {
 	}
 }
 
-func TestRejectsBrokenLegacyWithoutWriting(t *testing.T) {
+// Un repositorio antiguo que no sirve se aparta con su motivo: Estrategia abre
+// vacía, avisando, sin crear el primario y sin tocar el original.
+func TestSetsABrokenLegacyAside(t *testing.T) {
 	valid := legacy("strategy.repository.v2", emptyDraft)
 	at := strings.LastIndex(valid, `"contentHash":"`)
 	for _, source := range []string{
 		valid[:at] + `"contentHash":"` + strings.Repeat("0", 64) + `"}`,
 		strings.Replace(valid, `"generation":7`, `"generation":7,"generation":7`, 1),
 		legacy("strategy.repository.v3", emptyDraft),
+		legacy("strategy.repository.v2", `{"contractVersion":"strategy.v2"}`),
 	} {
 		r := newRoot(t)
 		r.write(legacyRepository, []byte(source))
 		s := r.state()
-		_, err := s.open()
-		wantError(t, err, errImportFailed)
-		_, err = s.viewOpened()
-		wantError(t, err, module.ErrDenied)
-		if got := r.listing(); len(got) != 1 || got[legacyRepository] != source {
+		if v := must[view](t)(s.open()); v.State != stateRecovered || len(v.Events) != 0 {
+			t.Fatal(v.State)
+		}
+		copy := "strategy-invalid-" + hash([]byte(source))[:16] + ".json.invalid"
+		got := r.listing()
+		if got[legacyRepository] != source || got[copy] != source || got[copy+".motivo.txt"] == "" || got[primaryName] != "" {
 			t.Fatal(keys(got))
+		}
+		if v := must[view](t)(r.state().open()); v.State != stateRecovered {
+			t.Fatal("la segunda apertura", v.State)
 		}
 	}
 }
 
-func TestImportBusyAndFailedImportKeepsTheOpenDocument(t *testing.T) {
+func TestImportBusyAndUnreadableImportKeepTheOpenDocument(t *testing.T) {
 	r := newRoot(t)
 	source := legacy("strategy.repository.v2", emptyDraft)
 	r.write(legacyRepository, []byte(source))
@@ -202,7 +209,10 @@ func TestImportBusyAndFailedImportKeepsTheOpenDocument(t *testing.T) {
 	if err := os.Remove(r.primary()); err != nil {
 		t.Fatal(err)
 	}
-	r.write(legacyRepository, []byte("{broken"))
+	// Una carpeta con ese nombre no se puede leer: no es un documento dañado.
+	if err := os.Mkdir(r.file(legacyRepository), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	_, err = s.open()
 	wantError(t, err, errImportFailed)
 	if !sameJSON(t, must[view](t)(s.viewOpened()), before) {

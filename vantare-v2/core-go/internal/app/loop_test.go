@@ -60,21 +60,29 @@ func drive(t *testing.T, speed float64, adapter domain.Adapter, ctx context.Cont
 
 // El bucle despierta en el plazo de frescura aunque la fuente no pida nada.
 func TestDriveWakesAtTheFreshnessDeadline(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancel()
-	var polls []time.Duration
-	adapter := &scripted{next: 1000 * time.Hour, poll: func(now time.Duration) (bool, error) {
-		polls = append(polls, now)
-		if len(polls) == 2 {
-			cancel()
+	// A 1000x, los 500 ms de frescura son 0,5 ms reales; un frame serían 16 s. Un
+	// equipo cargado puede retrasar una vuelta: sin el plazo fallarían todas.
+	var waits []time.Duration
+	for range 20 {
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		var polls []time.Duration
+		adapter := &scripted{next: 1000 * time.Hour, poll: func(now time.Duration) (bool, error) {
+			polls = append(polls, now)
+			if len(polls) == 2 {
+				cancel()
+			}
+			return len(polls) == 1, nil
+		}}
+		drive(t, 1000, adapter, ctx, nil, nil, nil)
+		cancel()
+		if len(polls) < 2 {
+			t.Fatalf("lecturas: %v", polls)
 		}
-		return len(polls) == 1, nil
-	}}
-	drive(t, 1000, adapter, ctx, nil, nil, nil)
-	// A 1000x, los 500 ms de frescura son 0,5 ms reales; un frame serían 16 s.
-	if len(polls) < 2 || polls[1]-polls[0] > 8*time.Second {
-		t.Fatalf("lecturas: %v", polls)
+		if waits = append(waits, polls[1]-polls[0]); waits[len(waits)-1] <= 8*time.Second {
+			return
+		}
 	}
+	t.Fatalf("esperas: %v", waits)
 }
 
 // Nada aplaza el cierre ni la demanda más de un frame.

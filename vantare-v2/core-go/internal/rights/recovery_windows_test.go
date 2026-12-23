@@ -345,7 +345,7 @@ func TestLogoutDuringCorrectionKeepsTheFutureTombstone(t *testing.T) {
 	must(t, o.Invalidate(wall(120), ticks(100)))
 	must(t, o.Close())
 	o = open(t, root, s.public, wall(120))
-	rejected(t, o.InstallOnline(early, wall(120), 0), services.ErrDenied)
+	rejected(t, o.installUnordered(early, wall(120), 0), services.ErrDenied)
 	blocked := advance(t, o, photo(false), 120, 0)
 	if blocked.State.Kind != ipc.AccessStateClockBehind || blocked.State.UntilMs != 200_000 || blocked.State.PermitsAccess() ||
 		!strings.Contains(blocked.State.Message(), "frontera") {

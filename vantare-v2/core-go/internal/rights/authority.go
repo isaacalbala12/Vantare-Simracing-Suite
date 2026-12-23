@@ -297,9 +297,11 @@ func (a *Authority) Install(v *Verified, wall time.Time, tick time.Duration) err
 	return nil
 }
 
-// InstallOnline only accepts a freshly completed authenticated renewal. Una
-// credencial firmada después de la última pone el reloj en la hora del servidor,
-// esté lo guardado donde esté; la sesión de pista y su gracia no se tocan.
+// InstallOnline only accepts a freshly completed authenticated renewal, pedida
+// después de la última revocación (lo ordena el anfitrión): vale diga lo que
+// diga la frontera de cierre de sesión. Una credencial firmada después de la
+// última pone además el reloj en la hora del servidor; la sesión de pista y su
+// gracia no se tocan.
 func (a *Authority) InstallOnline(v *Verified, wall time.Time, tick time.Duration) error {
 	wall = wall.Round(0)
 	skew := v.issuedAt.Sub(wall)
@@ -307,17 +309,16 @@ func (a *Authority) InstallOnline(v *Verified, wall time.Time, tick time.Duratio
 		return services.ErrClock
 	}
 	newer := a.clock.LatestIssued == nil || v.issuedAt.After(*a.clock.LatestIssued)
-	// Una frontera de cierre de sesión más allá de la hora del servidor se puso
-	// con un reloj adelantado: vuelve a la última credencial que se revocó.
-	bogus := newer && a.clock.InvalidatedAfter != nil && a.clock.InvalidatedAfter.After(v.issuedAt.Add(clockSkew))
-	if a.blocked(v) && !bogus {
-		return services.ErrDenied
+	// La frontera baja hasta la última credencial que se revocó, para que la
+	// nueva siga entrando tras reiniciar y la revocada no.
+	if a.blocked(v) {
+		a.clock.InvalidatedAfter = nil
+		if newer {
+			a.clock.InvalidatedAfter = a.clock.LatestIssued
+		}
 	}
 	if !newer && !a.NeedsOnlineRecovery(wall) {
 		return a.Install(v, wall, tick)
-	}
-	if bogus {
-		a.clock.InvalidatedAfter = a.clock.LatestIssued
 	}
 	issued := v.issuedAt
 	mark := wall

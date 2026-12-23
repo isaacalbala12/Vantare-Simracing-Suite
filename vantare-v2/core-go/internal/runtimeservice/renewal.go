@@ -34,19 +34,19 @@ func liveAllowed(policy ipc.Policy, wall uint64, origin renewalOrigin) bool {
 type skip string
 
 const (
-	skipNoSession   skip = "license-auto-no-session"
-	skipBlocked     skip = "license-auto-definitive"
-	skipStale       skip = "license-auto-stale-policy"
-	skipNotDue      skip = "license-auto-not-due"
-	skipLive        skip = "license-auto-live"
-	skipBackoff     skip = "license-auto-backoff"
-	skipClockBehind skip = "license-auto-clock-behind"
+	skipNoSession skip = "license-auto-no-session"
+	skipBlocked   skip = "license-auto-definitive"
+	skipStale     skip = "license-auto-stale-policy"
+	skipNotDue    skip = "license-auto-not-due"
+	skipLive      skip = "license-auto-live"
+	skipBackoff   skip = "license-auto-backoff"
 )
 
 type renewal struct {
 	session      ipc.AccountSession // "" = desconocida
 	lastAttempt  time.Time
 	failures     uint8
+	rejections   uint8 // rechazos definitivos seguidos
 	lastVerified bool
 	verifiedAt   time.Time
 	blocked      bool
@@ -72,9 +72,12 @@ func (r *renewal) completed(result ipc.RenewalOutcome, now time.Time) {
 	r.lastVerified = result == ipc.RenewalOutcomeVerified
 	switch result {
 	case ipc.RenewalOutcomeVerified:
-		r.verifiedAt, r.failures, r.blocked = now, 0, false
+		r.verifiedAt, r.failures, r.rejections, r.blocked = now, 0, 0, false
 	case ipc.RenewalOutcomeDefinitive:
 		r.blocked = true
+		if r.rejections < 255 {
+			r.rejections++
+		}
 	default:
 		r.blocked = false
 		if r.failures < 255 {
@@ -84,7 +87,9 @@ func (r *renewal) completed(result ipc.RenewalOutcome, now time.Time) {
 }
 
 // userRecovery conserva lastAttempt: una acción no crea una ráfaga automática.
-func (r *renewal) userRecovery() { r.lastVerified, r.blocked, r.failures = false, false, 0 }
+func (r *renewal) userRecovery() {
+	r.lastVerified, r.blocked, r.failures, r.rejections = false, false, 0, 0
+}
 
 func (r *renewal) confirmedLogin() {
 	r.userRecovery()
@@ -124,12 +129,12 @@ func (r *renewal) reason(policy ipc.Policy, wall uint64, now time.Time, origin r
 	switch {
 	case !r.signedIn():
 		return skipNoSession
-	case r.blocked:
+	// Un rechazo solo es definitivo mientras quede acceso: sin ninguna
+	// credencial buena se reintenta, cada vez más despacio.
+	case r.blocked && policy.State.PermitsAccess():
 		return skipBlocked
 	case policy.Version != ipc.ControlVersion || policy.Revision == 0 || wall < policy.CheckedAtMs || wall-policy.CheckedAtMs >= 2000:
 		return skipStale
-	case policy.State.Kind == ipc.AccessStateClockBehind && wall <= policy.State.UntilMs:
-		return skipClockBehind
 	case policy.Live && !liveAllowed(policy, wall, origin):
 		return skipLive
 	case !r.lastAttempt.IsZero() && now.Sub(r.lastAttempt) < r.policyDelay(policy, wall, origin):
@@ -149,6 +154,9 @@ func (r *renewal) reason(policy ipc.Policy, wall uint64, now time.Time, origin r
 }
 
 func (r *renewal) policyDelay(policy ipc.Policy, wall uint64, origin renewalOrigin) time.Duration {
+	if r.blocked {
+		return min(time.Hour, time.Minute<<min(r.rejections, 6))
+	}
 	if end := outcome.RenewalDeadline(policy); end != nil && wall < *end && *end-wall <= 5*60_000 {
 		// Aún hay intentos junto al vencimiento, con suelo de un minuto.
 		return time.Minute

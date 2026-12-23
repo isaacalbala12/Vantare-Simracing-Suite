@@ -253,6 +253,35 @@ func (p *accountProbe) observe(epoch uint64, known bool, previous *AccountObserv
 	return nil
 }
 
+// arrival es cuándo llegó una política, con el reloj monótono de quien lee.
+type arrival struct {
+	at   time.Time
+	wall uint64
+}
+
+func arrivedNow() arrival { return arrival{time.Now(), wallOrNever()} }
+
+// rebase lleva la política a la hora que marca Windows ahora, con la antigüedad
+// medida en el reloj monótono: un salto de hora entre dos lecturas no la deja
+// sin vigencia ni la alarga.
+func (a arrival) rebase(policy Policy, now uint64) Policy {
+	if a.at.IsZero() {
+		return policy
+	}
+	jump := int64(now) - int64(a.wall) - time.Since(a.at).Milliseconds()
+	if jump >= -1000 && jump <= 1000 {
+		return policy
+	}
+	move := func(at uint64) uint64 { return uint64(max(0, int64(at)+jump)) }
+	policy.CheckedAtMs = move(policy.CheckedAtMs)
+	for _, end := range []**uint64{&policy.SignedUntilMs, &policy.GraceUntilMs} {
+		if *end != nil {
+			*end = pointer(move(**end))
+		}
+	}
+	return policy
+}
+
 func wallOrNever() uint64 {
 	now, err := WallMS()
 	if err != nil {
@@ -263,9 +292,11 @@ func wallOrNever() uint64 {
 
 // Feed repite la lectura de derechos, y si se pide la de cuenta, hasta Close.
 type Feed struct {
-	mu      sync.Mutex
-	latest  *Policy
-	account *AccountObservation
+	mu        sync.Mutex
+	latest    *Policy
+	arrived   arrival
+	account   *AccountObservation
+	accounted arrival
 
 	stop    *pipe.Event
 	initial chan struct{}
@@ -291,7 +322,34 @@ func ConnectAccountFeed(photo, coreImage string) (*Feed, error) {
 func (f *Feed) observe(policy Policy, err error, cursor *cursorRights) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.latest = observeFeed(policy, err, f.latest, cursor, wallOrNever())
+	now := wallOrNever()
+	previous := f.current(now)
+	next := observeFeed(policy, err, previous, cursor, now)
+	switch {
+	case next == nil:
+		f.latest = nil
+	case next != previous:
+		f.latest, f.arrived = next, arrivedNow()
+	}
+}
+
+// current es la última política en la hora de ahora. Con mu.
+func (f *Feed) current(now uint64) *Policy {
+	if f.latest == nil {
+		return nil
+	}
+	policy := f.arrived.rebase(*f.latest, now)
+	return &policy
+}
+
+// observed es la última cuenta en la hora de ahora. Con mu.
+func (f *Feed) observedAccount(now uint64) *AccountObservation {
+	if f.account == nil {
+		return nil
+	}
+	observation := *f.account
+	observation.Policy = f.accounted.rebase(observation.Policy, now)
+	return &observation
 }
 
 func (f *Feed) forget() {
@@ -344,16 +402,24 @@ func startFeed(readPolicy func(*pipe.Event) (Policy, error),
 		for !stop.IsSet() {
 			var epoch uint64
 			f.mu.Lock()
-			known := f.latest != nil && f.latest.ObservableAt(wallOrNever())
+			latest := f.current(wallOrNever())
+			known := latest != nil && latest.ObservableAt(wallOrNever())
 			if known {
-				epoch = f.latest.Epoch
+				epoch = latest.Epoch
 			}
-			previous := f.account
+			held, previous := f.account, f.observedAccount(wallOrNever())
 			f.mu.Unlock()
 			observation := probe.observe(epoch, known, previous,
 				func() (*AccountObservation, error) { return readAccount(stop) }, wallOrNever)
 			f.mu.Lock()
-			f.account = observation
+			switch {
+			case observation == nil:
+				f.account = nil
+			case observation == previous:
+				f.account = held // sigue la de antes, con su llegada
+			default:
+				f.account, f.accounted = observation, arrivedNow()
+			}
 			f.mu.Unlock()
 			if stop.Wait(feedPeriod) {
 				return
@@ -367,8 +433,9 @@ func startFeed(readPolicy func(*pipe.Event) (Policy, error),
 func (f *Feed) Policy() Policy {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.latest != nil && (f.latest.State.Kind == AccessStateUpdateRequired || f.latest.ObservableAt(wallOrNever())) {
-		return *f.latest
+	now := wallOrNever()
+	if latest := f.current(now); latest != nil && (latest.State.Kind == AccessStateUpdateRequired || latest.ObservableAt(now)) {
+		return *latest
 	}
 	return Policy{State: AccessState{Kind: AccessStateNoCredential}, Catalog: CatalogAccessFree}
 }
@@ -382,7 +449,7 @@ func (f *Feed) AccountObservation() *AccountObservation {
 func (f *Feed) accountAt(now uint64) *AccountObservation {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	observed, policy := f.account, f.latest
+	observed, policy := f.observedAccount(now), f.current(now)
 	// La lectura de derechos puede ver reiniciarse la autoridad mientras una de
 	// cuenta más antigua sigue en vuelo: no la renueva.
 	if observed == nil || policy == nil || policy.Epoch != observed.Policy.Epoch ||

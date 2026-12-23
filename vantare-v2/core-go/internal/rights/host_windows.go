@@ -48,6 +48,9 @@ type Host struct {
 	opening   bool       // el almacén no se pudo abrir y se sigue intentando
 	revoked   bool       // tras un pánico no se vuelve a abrir
 	logout    bool       // revocación recibida con el almacén sin abrir
+	// revokedAt es la revisión publicada al revocar: una renovación pedida antes
+	// de ella no entra.
+	revokedAt uint64
 	latest    observed
 	latestMu  sync.RWMutex
 	nonce     []byte
@@ -465,7 +468,10 @@ func (h *Host) apply(command ipc.ControlCommand, tick time.Duration) error {
 				denied := ipc.Denied(ipc.AccessState{Kind: ipc.AccessStateRevoked})
 				denied.Epoch, denied.Revision = h.policy.Epoch, h.policy.Revision
 				denied.CheckedAtMs, denied.Live = h.policy.CheckedAtMs, h.policy.Live
-				h.policy = denied
+				if denied.Revision != math.MaxUint64 {
+					denied.Revision++
+				}
+				h.policy, h.revokedAt = denied, denied.Revision
 			}
 			return services.ErrStorage // pasajero: que se reintente
 		}
@@ -476,10 +482,19 @@ func (h *Host) apply(command ipc.ControlCommand, tick time.Duration) error {
 	case ipc.ControlCommandInstall:
 		return h.owner.Install(command.Credential, now, tick)
 	case ipc.ControlCommandInstallOnline:
+		switch {
+		case command.Epoch == 0:
+			return h.owner.installUnordered(command.Credential, now, tick)
+		case command.Epoch != h.policy.Epoch || command.Since < h.revokedAt:
+			return services.ErrStorage // pasajero: que se vuelva a pedir
+		}
 		return h.owner.InstallOnline(command.Credential, now, tick)
 	case ipc.ControlCommandInvalidate:
 		owner := h.owner
-		return owner.invalidate(now, tick, func() { h.policy = owner.Policy() })
+		return owner.invalidate(now, tick, func() {
+			h.policy = owner.Policy()
+			h.revokedAt = h.policy.Revision
+		})
 	default:
 		return services.ErrProtocol
 	}

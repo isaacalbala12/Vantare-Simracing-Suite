@@ -101,10 +101,8 @@ func history(t *testing.T, s signer, random *rand.Rand) {
 		if random.Intn(2) == 0 {
 			until = paid // la suscripción no ha cambiado
 		}
-		mark := o.authority.clock.InvalidatedAfter
 		must_ := broken == nil && drift >= -300 && drift <= 300 &&
-			(o.boundSubject == "" || o.boundSubject == account) &&
-			(mark == nil || mark.Before(wall(now)) || mark.After(wall(now+300)))
+			(o.boundSubject == "" || o.boundSubject == account)
 		err := o.InstallOnline(credential(until), wall(now+drift), tick())
 		if err == nil || errors.Is(err, services.ErrStorage) {
 			// Firmada después de cualquier revocación, aunque solo llegue a medias.
@@ -292,7 +290,9 @@ func TestRevocationWithTheStoreClosedOrStuckHoldsAcrossRestarts(t *testing.T) {
 					t.Fatalf("%s: %s", when, p.State.Kind)
 				}
 			}
-			time.Sleep(500 * time.Millisecond)
+			for end := time.Now().Add(2 * time.Second); h.state2().State.Kind != ipc.AccessStateRevoked && time.Now().Before(end); {
+				time.Sleep(10 * time.Millisecond)
+			}
 			denied("al revocar")
 			release()
 			<-revoked

@@ -11,7 +11,6 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
-	"time"
 
 	"vantare/core/internal/jsonx"
 )
@@ -231,39 +230,6 @@ func totalCmp(l, r float64) int {
 		return 1
 	}
 	return 0
-}
-
-// parseRFC3339 acepta lo mismo que chrono::DateTime::parse_from_rfc3339.
-func parseRFC3339(s string) (time.Time, error) {
-	invalid := errors.New("input contains invalid characters")
-	if len(s) < 20 || (s[10] != 'T' && s[10] != 't' && s[10] != ' ') {
-		return time.Time{}, invalid
-	}
-	normal := s[:10] + "T" + s[11:]
-	if strings.HasSuffix(normal, "z") {
-		normal = normal[:len(normal)-1] + "Z"
-	}
-	// El huso puede llevar el signo menos de Unicode (U+2212).
-	if i := len(normal) - len("−00:00"); strings.HasPrefix(normal[i:], "−") {
-		normal = normal[:i] + "-" + normal[i+len("−"):]
-	}
-	leap := normal[17:19] == "60"
-	if leap {
-		normal = normal[:17] + "59" + normal[19:]
-	}
-	t, err := time.Parse(time.RFC3339Nano, normal)
-	// time.Parse admite además la hora de una cifra, la coma decimal y husos
-	// hasta +24:60.
-	if err != nil || normal[12] == ':' || strings.Contains(normal, ",") {
-		return time.Time{}, invalid
-	}
-	if offset := normal[len(normal)-6:]; !strings.HasSuffix(normal, "Z") && (offset[1:3] > "23" || offset[4:] > "59") {
-		return time.Time{}, invalid
-	}
-	if leap {
-		t = t.Add(time.Second)
-	}
-	return t, nil
 }
 
 // decodeStrict rellena una estructura como lo hace serde con

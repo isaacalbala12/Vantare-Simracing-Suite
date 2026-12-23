@@ -47,7 +47,7 @@ func size(value any) int {
 }
 
 func validate(p *ipc.RoadmapPublication) error {
-	_, err := time.Parse(time.RFC3339, p.PublishedAt)
+	_, err := jsonx.ParseRFC3339(p.PublishedAt)
 	doc := &p.Document
 	if !license.UUID(p.ID) || utf8.RuneCountInString(p.PublishedAt) > maxTimestampChars || err != nil ||
 		doc.SchemaVersion != 1 && doc.SchemaVersion != 2 || len(doc.Items) > 40 {

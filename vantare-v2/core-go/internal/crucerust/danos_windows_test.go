@@ -324,11 +324,49 @@ func jsonDamages(t *testing.T, plain []byte) []damage {
 	return out
 }
 
+// divergence es una diferencia aceptada entre los dos lectores. Ningún escritor
+// produce esos documentos: hace falta editar el claro y volver a protegerlo.
+type divergence struct {
+	reason string
+	// holds recibe {Rust, Go} de la copia intacta y del caso dañado.
+	holds func(intact, got [2]string) bool
+	// keeps, si no está vacío, es lo que cada lado deja escrito.
+	keeps [2]string
+}
+
+func rustOnlyAccepts(intact, got [2]string) bool { return got[0] == intact[0] && got[1] != intact[1] }
+
+var (
+	positional = divergence{reason: "serde lee una struct también como la lista de sus campos; Go solo como objeto", holds: rustOnlyAccepts}
+	repeated   = divergence{reason: "el núcleo Rust lee binding antes como Value, que se queda con la última clave; Go rechaza la repetida", holds: rustOnlyAccepts}
+	emptyURL   = divergence{reason: "la Url de Rust no admite vacío; Go la lee como texto y la rechaza después en Matches", holds: func(_, got [2]string) bool {
+		return strings.Contains(got[0], `"read":"damaged"`) && strings.Contains(got[1], `"read":"value"`)
+	}}
+)
+
+// declare monta la lista de un documento: rutas escritas como lista y otras.
+// leap: chrono guarda el segundo intercalar y Go no puede representarlo: lo lee
+// como el siguiente, con la misma respuesta. Ningún reloj de Windows lo produce.
+var leap = divergence{reason: "segundo intercalar", holds: func(_, got [2]string) bool { return got[0] == got[1] },
+	keeps: [2]string{`"last_seen":"2027-01-15T08:00:60Z"`, `"last_seen":"2027-01-15T08:01:00Z"`}}
+
+func declare(lists []string, others map[string]divergence) map[string]divergence {
+	out := map[string]divergence{}
+	for _, path := range lists {
+		out["claro "+path+" objeto como lista"] = positional
+	}
+	for label, why := range others {
+		out["claro "+label] = why
+	}
+	return out
+}
+
 type document struct {
 	file, context string
 	seed          func(t *testing.T, root string)
 	rust          step
 	golang        func(t *testing.T, root string) (any, error)
+	declared      map[string]divergence
 }
 
 func goAnswer(t *testing.T, value any, err error) answer {
@@ -364,6 +402,8 @@ func compare(t *testing.T, r rust, base string, doc document) {
 	}
 	var written []answer
 	run(t, r.exe, steps, &written)
+	var intact [2]string
+	seen := map[string]bool{}
 	differences := 0
 	var lines []string
 	for i, d := range all {
@@ -377,12 +417,28 @@ func compare(t *testing.T, r rust, base string, doc document) {
 		if !strings.HasPrefix(d.name, "claro ") {
 			t.Logf("%s · %s · rust %s · archivos %s", doc.file, d.name, short(a), kinds(rustFiles))
 		}
+		outcomes := [2]string{string(a) + kinds(rustFiles), string(b) + kinds(goFiles)}
+		if d.name == "intacto" {
+			intact = outcomes
+		}
+		if why, declared := doc.declared[d.name]; declared {
+			seen[d.name] = true
+			if !why.holds(intact, outcomes) {
+				t.Errorf("%s · %s: ya no se cumple la diferencia declarada (%s)\n  rust %s\n  go   %s", doc.file, d.name, why.reason, short(a), short(b))
+			}
+			continue
+		}
 		if string(a) != string(b) || !slices.Equal(rustFiles, goFiles) {
 			differences++
 			lines = append(lines, fmt.Sprintf("%s · %s\n    rust %s %s\n    go   %s %s", doc.file, d.name, short(a), kinds(rustFiles), short(b), kinds(goFiles)))
 		}
 	}
-	t.Logf("%s: %d casos, %d diferencias", doc.file, len(all), differences)
+	for label := range doc.declared {
+		if !seen[label] {
+			t.Errorf("%s: la diferencia declarada %q ya no corresponde a ningún caso", doc.file, label)
+		}
+	}
+	t.Logf("%s: %d casos, %d declaradas, %d diferencias sin declarar", doc.file, len(all), len(seen), differences)
 	if differences > 0 {
 		t.Errorf("%s\n%s", doc.file, strings.Join(lines, "\n"))
 	}
@@ -435,8 +491,8 @@ func TestDocumentosDanados(t *testing.T) {
 	}
 
 	docs := []document{
-		{"account", accountCtx, login, accountStep, restoreAccount},
-		{"account-profile", accountCtx, login, accountStep, restoreAccount},
+		{"account", accountCtx, login, accountStep, restoreAccount, declare([]string{"", ".session", ".session.identity"}, nil)},
+		{"account-profile", accountCtx, login, accountStep, restoreAccount, declare([]string{"", ".identity", ".profile"}, nil)},
 		{"oauth-metadata", accountCtx, func(t *testing.T, root string) {
 			with(t, root, accountCtx, func(store *license.Store) { must(t, store.Save("oauth-metadata", oauth)) })
 		}, step{"op": "oauth_read", "context": accountCtx}, func(t *testing.T, root string) (any, error) {
@@ -453,7 +509,8 @@ func TestDocumentosDanados(t *testing.T) {
 				return map[string]any{"read": "damaged"}, nil
 			}
 			return map[string]any{"read": "value", "value": o}, nil
-		}},
+		}, declare([]string{""}, map[string]divergence{".authorization cadena vacía": emptyURL, ".issuer cadena vacía": emptyURL,
+			".redirect cadena vacía": emptyURL, ".token cadena vacía": emptyURL, ".userinfo cadena vacía": emptyURL})},
 		{"roadmap", "roadmap-v1|danos", func(t *testing.T, root string) {
 			server.Script(Reply{200, publication("Carrera")})
 			with(t, root, "roadmap-v1|danos", func(store *license.Store) {
@@ -467,12 +524,13 @@ func TestDocumentosDanados(t *testing.T) {
 				return nil, err
 			}
 			return map[string]any{"publication": cached.Publication(), "fetched_at": cached.FetchedAt()}, nil
-		}},
+		}, declare([]string{"", ".publication", ".publication.document", ".publication.document.items[0]",
+			".publication.document.items[0].body", ".publication.document.items[0].title"}, nil)},
 		{"report-draft", draftCtx, seedDraft, step{"op": "draft_load", "context": draftCtx}, func(t *testing.T, root string) (any, error) {
 			store := open(t, root, draftCtx)
 			defer store.Close()
 			return report.LoadDraft(store)
-		}},
+		}, declare([]string{"", ".fields", ".screenshots[0]"}, nil)},
 		{"report-images", draftCtx, seedDraft, step{"op": "images_read", "context": draftCtx}, func(t *testing.T, root string) (any, error) {
 			store := open(t, root, draftCtx)
 			defer store.Close()
@@ -487,7 +545,7 @@ func TestDocumentosDanados(t *testing.T) {
 				return map[string]any{"read": "damaged"}, nil
 			}
 			return map[string]any{"read": "value", "value": images}, nil
-		}},
+		}, declare([]string{"[0]", "[0].preview"}, nil)},
 		{"report-attempt", draftCtx, func(t *testing.T, root string) {
 			with(t, root, draftCtx, func(store *license.Store) { _, err := report.SaveDraft(store, fields); must(t, err) })
 			login(t, root)
@@ -528,7 +586,7 @@ func TestDocumentosDanados(t *testing.T) {
 				return nil, err
 			}
 			return map[string]any{"receipt": reports.Receipt(), "draft": string(draft)}, nil
-		}},
+		}, declare([]string{"", ".identity", ".payload"}, nil)},
 		{"pilot-profile", "pilot-v1|local", func(t *testing.T, root string) {
 			store := open(t, root, "pilot-v1|local")
 			l, err := pilot.Open(store)
@@ -543,7 +601,7 @@ func TestDocumentosDanados(t *testing.T) {
 			}
 			defer l.Close()
 			return l.State(), nil
-		}},
+		}, declare([]string{"", ".operation", ".state"}, nil)},
 	}
 	// El nombre del intento de compra depende de la cuenta: se descubre comprando.
 	probe := filepath.Join(base, "sonda")
@@ -568,7 +626,7 @@ func TestDocumentosDanados(t *testing.T) {
 	files, err := filepath.Glob(filepath.Join(namespace(probe, accountCtx), "buy-*.dpapi"))
 	must(t, err)
 	docs = append(docs, document{strings.TrimSuffix(filepath.Base(files[0]), ".dpapi"), accountCtx, seedBuy,
-		step{"op": "purchase", "context": accountCtx, "oauth": oauth, "supabase": server.URL(""), "product": "pro_monthly", "now": 1000}, buy})
+		step{"op": "purchase", "context": accountCtx, "oauth": oauth, "supabase": server.URL(""), "product": "pro_monthly", "now": 1000}, buy, declare([]string{""}, nil)})
 
 	for _, doc := range docs {
 		t.Run(doc.file, func(t *testing.T) { compare(t, r, base, doc) })

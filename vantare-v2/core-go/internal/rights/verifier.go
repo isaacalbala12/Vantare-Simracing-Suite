@@ -13,6 +13,7 @@ import (
 	"time"
 	"unicode"
 
+	"vantare/core/internal/jsonx"
 	"vantare/core/internal/license"
 	"vantare/core/internal/services"
 )
@@ -172,21 +173,7 @@ func (v *Verifier) V1(credential *license.CredentialV1, subject, device string) 
 }
 
 func date(value string) (time.Time, error) {
-	if len(value) < len("2006-01-02T15:04:05Z") || strings.Contains(value, ",") {
-		return time.Time{}, services.ErrInvalidCredential
-	}
-	if value[10] == 't' || value[10] == ' ' {
-		value = value[:10] + "T" + value[11:]
-	}
-	if strings.HasSuffix(value, "z") {
-		value = value[:len(value)-1] + "Z"
-	}
-	// Go parses single-digit hours and accepts an offset of 24:00.
-	if value[13] != ':' || (value[len(value)-1] != 'Z' &&
-		(value[len(value)-5:len(value)-3] >= "24" || value[len(value)-2:] >= "60")) {
-		return time.Time{}, services.ErrInvalidCredential
-	}
-	t, err := time.Parse(time.RFC3339Nano, value)
+	t, err := jsonx.ParseRFC3339(value)
 	if err != nil {
 		return time.Time{}, services.ErrInvalidCredential
 	}

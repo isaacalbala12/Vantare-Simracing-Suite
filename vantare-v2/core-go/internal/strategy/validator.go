@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"vantare/core/internal/jsonx"
 )
 
 // validator guarda el primer rechazo. Las comprobaciones se escriben seguidas,
@@ -60,7 +62,7 @@ func nonempty(v any) bool { return strings.TrimSpace(str(v)) != "" }
 func sortedKeys[V any](m map[string]V) []string { return slices.Sorted(maps.Keys(m)) }
 
 func (c *validator) timestamp(v any) time.Time {
-	t, err := parseRFC3339(str(v))
+	t, err := jsonx.ParseRFC3339(str(v))
 	if err != nil {
 		c.do(fmt.Errorf("timestamp: %w", err))
 		return t

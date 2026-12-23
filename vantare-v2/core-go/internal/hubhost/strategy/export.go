@@ -22,6 +22,7 @@ import (
 
 	"vantare/core/internal/hubhost/localtime"
 	"vantare/core/internal/hubhost/module"
+	"vantare/core/internal/jsonx"
 	core "vantare/core/internal/strategy"
 )
 
@@ -136,7 +137,7 @@ func date(at string, zone localtime.Zone) (string, bool) {
 	if len(at) > 19 && at[17:19] == "60" { // segundo intercalar: mismo minuto
 		at = at[:17] + "59" + at[19:]
 	}
-	moment, err := time.Parse(time.RFC3339Nano, at)
+	moment, err := jsonx.ParseRFC3339(at)
 	if err != nil {
 		return "", false
 	}

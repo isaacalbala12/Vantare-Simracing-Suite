@@ -11,9 +11,11 @@ use vantare_services::{
     account::{Account, OAuth},
     app::App,
     billing, bridge,
-    config::BuildConfig,
+    config::{BuildConfig, OAuthBuild},
     http::Http,
-    pilot, report, roadmap,
+    pilot,
+    protocol::Command,
+    report, roadmap,
     storage::{Read, Store},
 };
 
@@ -91,6 +93,32 @@ fn run(root: &Path, step: &Value) -> Result<Value> {
             native_oauth: None,
         };
         let _app = App::new(config, root.to_path_buf());
+        return Ok(json!({}));
+    }
+    // Camino público hasta NeedsSignIn: la aplicación real renueva y el
+    // proveedor rechaza el token de renovación.
+    if op == "account_rejected" {
+        let config = BuildConfig {
+            supabase: Some(url(text(step, "supabase"))),
+            anon_key: None,
+            license_keys: None,
+            channel: Some("nightly"),
+            native_oauth: Some(OAuthBuild {
+                issuer: url(text(step, "issuer")),
+                client_id: text(step, "client").into(),
+                redirect_uri: url(text(step, "redirect")),
+            }),
+        };
+        // Un reloj posterior a la caducidad del token.
+        let mut app = App::with_clock(config, root.to_path_buf(), || Ok(5000));
+        app.enable_loopback_for_test();
+        // Renovar exige un núcleo enlazado; el rechazo se guarda sin llamarlo.
+        app.attach_core(vantare_ipc::control::CoreLink {
+            pipe: "vantare-cruce-sin-nucleo".into(),
+            image: std::env::current_exe().expect("ejecutable"),
+            nonce: "0".repeat(64),
+        });
+        let _reply = app.handle(Command::AccountRenew);
         return Ok(json!({}));
     }
     if op == "pilot_state" || op == "pilot_save" {

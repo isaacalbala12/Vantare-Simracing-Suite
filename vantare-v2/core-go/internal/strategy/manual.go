@@ -284,7 +284,7 @@ func (m *ManualEvent) Append(doc *Document) (int, error) {
 		}
 	}
 	if at := m.get(FieldStartAt); at != "" {
-		if _, err := parseRFC3339(at); err != nil {
+		if _, err := jsonx.ParseRFC3339(at); err != nil {
 			return 0, errors.New("Salida requerida en RFC 3339 con zona horaria")
 		}
 		event["startAt"] = Manual(at)
@@ -365,7 +365,7 @@ func (m *ManualEvent) Confirm(doc *Document, event, variant int) error {
 		if f.field == FieldStartAt {
 			if entered == "" {
 				value = nil
-			} else if _, err := parseRFC3339(entered); err != nil {
+			} else if _, err := jsonx.ParseRFC3339(entered); err != nil {
 				return errors.New("Salida requerida en RFC 3339 con zona horaria")
 			}
 		}

@@ -306,8 +306,15 @@ func TestDerechosDanados(t *testing.T) {
 		{"op": "install_online", "credential": credential(t, 53, 86_400), "now": at(53)},
 		{"op": "advance", "now": at(54)},
 	}}
-	for _, doc := range []struct{ file, from string }{
-		{"binding", seeded}, {"authority", seeded}, {"authority-recovery", recovering},
+	for _, doc := range []struct {
+		file, from string
+		declared   map[string]divergence
+	}{
+		{"binding", seeded, declare([]string{""}, map[string]divergence{".credential repetido": repeated, ".device repetido": repeated,
+			".subject repetido": repeated, ".version repetido": repeated})},
+		{"authority", seeded, declare([]string{"", ".clock", ".game", ".game.identity"},
+			map[string]divergence{".clock.last_seen fecha segundo 60": leap})},
+		{"authority-recovery", recovering, nil},
 	} {
 		t.Run(doc.file, func(t *testing.T) {
 			var plain []byte
@@ -318,6 +325,8 @@ func TestDerechosDanados(t *testing.T) {
 			})
 			all := append(damages(), jsonDamages(t, plain)...)
 			all = append(all, damage{"borrado", func(t *testing.T, path, _ string) { must(t, os.Remove(path)) }})
+			var intact [2]string
+			seen := map[string]bool{}
 			differences := 0
 			var lines []string
 			for i, d := range all {
@@ -335,12 +344,29 @@ func TestDerechosDanados(t *testing.T) {
 				if !strings.HasPrefix(d.name, "claro ") {
 					t.Logf("%s · %s · rust %s · archivos %s", doc.file, d.name, short(a), kinds(rustFiles))
 				}
+				outcomes := [2]string{string(a) + kinds(rustFiles), string(b) + kinds(goFiles)}
+				if d.name == "intacto" {
+					intact = outcomes
+				}
+				if why, declared := doc.declared[d.name]; declared {
+					seen[d.name] = true
+					if !why.holds(intact, outcomes) || !strings.Contains(strings.Join(rustFiles, " "), why.keeps[0]) ||
+						!strings.Contains(strings.Join(goFiles, " "), why.keeps[1]) {
+						t.Errorf("%s · %s: ya no se cumple la diferencia declarada (%s)\n  rust %s\n  go   %s", doc.file, d.name, why.reason, short(a), short(b))
+					}
+					continue
+				}
 				if string(a) != string(b) || !slices.Equal(rustFiles, goFiles) {
 					differences++
 					lines = append(lines, fmt.Sprintf("%s · %s\n    rust %s %s\n    go   %s %s", doc.file, d.name, short(a), kinds(rustFiles), short(b), kinds(goFiles)))
 				}
 			}
-			t.Logf("%s: %d casos, %d diferencias", doc.file, len(all), differences)
+			for label := range doc.declared {
+				if !seen[label] {
+					t.Errorf("%s: la diferencia declarada %q ya no corresponde a ningún caso", doc.file, label)
+				}
+			}
+			t.Logf("%s: %d casos, %d declaradas, %d diferencias sin declarar", doc.file, len(all), len(seen), differences)
 			if differences > 0 {
 				t.Errorf("%s\n%s", doc.file, strings.Join(lines, "\n"))
 			}

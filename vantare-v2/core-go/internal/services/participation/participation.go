@@ -5,7 +5,6 @@ package participation
 import (
 	"slices"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"vantare/core/internal/hubhost/strict"
@@ -23,7 +22,7 @@ func text(value string, limit int, required bool) bool {
 }
 
 func timestamp(value string) bool {
-	_, err := time.Parse(time.RFC3339, value)
+	_, err := jsonx.ParseRFC3339(value)
 	return err == nil
 }
 

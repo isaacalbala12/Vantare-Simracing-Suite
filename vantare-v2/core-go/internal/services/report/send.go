@@ -461,7 +461,7 @@ func submit(request *bridge.Request, a *attempt) (ipc.ReportReceipt, error) {
 }
 
 func validReceipt(r *ipc.ReportReceipt) bool {
-	_, err := time.Parse(time.RFC3339, r.CreatedAt)
+	_, err := jsonx.ParseRFC3339(r.CreatedAt)
 	return (reportv2.ValidID(r.ReportID) && r.ReportState == "received" ||
 		hexID(r.ReportID, "report_") && r.ReportState == "submitted") && len(r.CreatedAt) <= 64 && err == nil
 }

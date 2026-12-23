@@ -14,6 +14,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"regexp"
+	"strings"
 	"testing"
 
 	"vantare/core/internal/ipc"
@@ -179,6 +181,12 @@ func goLogin(t *testing.T, a *account.Account, h *services.Http, store *license.
 	must(t, a.Complete(completion, store))
 }
 
+func discovery(s *Server) Reply {
+	o := oauthFor(s)
+	return Reply{200, fmt.Sprintf(`{"issuer":%q,"authorization_endpoint":%q,"token_endpoint":%q,"userinfo_endpoint":%q,"code_challenge_methods_supported":["S256"]}`,
+		o.Issuer, o.Authorization, o.Token, o.Userinfo)}
+}
+
 func TestSesionPerfilYDescubrimiento(t *testing.T) {
 	exe, base := binary(t, "VANTARE_CRUCE_SERVICES")
 	server, h := Start(t), HTTP(t)
@@ -222,8 +230,6 @@ func TestSesionPerfilYDescubrimiento(t *testing.T) {
 	r.ok(s("account_logout"))
 	check("account SignedOut · Rust escribe, Go lee")
 
-	discovery := Reply{200, fmt.Sprintf(`{"issuer":%q,"authorization_endpoint":%q,"token_endpoint":%q,"userinfo_endpoint":%q,"code_challenge_methods_supported":["S256"]}`,
-		server.URL(""), oauth.Authorization, oauth.Token, oauth.Userinfo)}
 	issuer, redirect := server.Base, "http://127.0.0.1:0/callback"
 	readOAuth := func(name string) {
 		t.Helper()
@@ -241,10 +247,10 @@ func TestSesionPerfilYDescubrimiento(t *testing.T) {
 			same(t, name, written, view(t, map[string]any{"read": "value", "value": o}))
 		})
 	}
-	server.Script(discovery)
+	server.Script(discovery(server))
 	r.ok(step{"op": "discover", "context": ctx, "issuer": server.URL(""), "client": oauth.ClientID, "redirect": redirect})
 	readOAuth("oauth-metadata · Rust escribe, Go lee")
-	server.Script(discovery)
+	server.Script(discovery(server))
 	with(t, r.root, ctx, func(store *license.Store) {
 		u, err := services.ParseURL(redirect)
 		must(t, err)
@@ -530,6 +536,15 @@ func TestRetiradaDeLicenciaAntigua(t *testing.T) {
 	same(t, "license-candidate/transfer-pending · apartado al arrancar", kinds(lists[0]), kinds(lists[1]))
 }
 
+// unusualURLs: {Rust, Go}. Diferencia declarada: ningún valor compilado real usa
+// rutas con «..», hosts sin codificar en ASCII ni «https:/», y no compensa imitar
+// el normalizador WHATWG del crate url.
+var unusualURLs = map[string][2]string{
+	"https://abc.supabase.co/a/../b": {"https://abc.supabase.co/b", "https://abc.supabase.co/a/../b"},
+	"https://ñandu.invalid":          {"https://xn--andu-fqa.invalid/", "https://%C3%B1andu.invalid/"},
+	"https:/abc.supabase.co":         {"https://abc.supabase.co/", "rechazada"},
+}
+
 func TestContextoDeUnaURL(t *testing.T) {
 	exe, base := binary(t, "VANTARE_CRUCE_SERVICES")
 	r := rust{t, exe, base}
@@ -549,8 +564,12 @@ func TestContextoDeUnaURL(t *testing.T) {
 		if written.Error == "" {
 			want = written.OK.(string)
 		}
-		if want != got {
-			t.Errorf("contexto de %q: DIFERENCIA rust=%q go=%q", value, want, got)
+		expected, declared := unusualURLs[value]
+		if !declared {
+			expected = [2]string{want, want}
+		}
+		if want != expected[0] || got != expected[1] {
+			t.Errorf("contexto de %q: rust=%q go=%q, se esperaba %q", value, want, got, expected)
 		}
 	}
 }
@@ -584,4 +603,84 @@ func TestCerrojoCompartido(t *testing.T) {
 	store := open(t, base, "cerrojo")
 	defer store.Close()
 	same(t, "owner.lock · abierto en Go, Rust lo encuentra ocupado", "Busy", r.try(step{"op": "draft_load", "context": "cerrojo"}).Error)
+}
+
+// NeedsSignIn lo escribe la aplicación Rust real cuando el proveedor rechaza la
+// renovación.
+func TestSesionRechazadaEnRust(t *testing.T) {
+	exe, base := binary(t, "VANTARE_CRUCE_SERVICES")
+	server := Start(t)
+	r := rust{t, exe, filepath.Join(base, "raiz")}
+	oauth := oauthFor(server)
+	ctx := "v1|" + server.URL("") + "|cliente-inventado|nightly|" + server.URL("")
+	server.Script(tokens("caduca"), user)
+	r.ok(step{"op": "account_login", "context": ctx, "oauth": oauth, "now": 1000})
+	server.Script(discovery(server), Reply{400, `{"error":"invalid_grant"}`})
+	r.ok(step{"op": "account_rejected", "issuer": server.URL(""), "client": oauth.ClientID, "redirect": oauth.Redirect, "supabase": server.URL("")})
+	written := r.ok(step{"op": "account_state", "context": ctx, "oauth": oauth, "now": 1000})
+	if session := written.(map[string]any)["session"]; session != "NeedsSignIn" {
+		t.Fatalf("Rust no quedó en NeedsSignIn: %v", session)
+	}
+	with(t, r.root, ctx, func(store *license.Store) {
+		a, err := account.RestoreAt(oauth, store, 1_000_000)
+		must(t, err)
+		same(t, "account NeedsSignIn · Rust escribe, Go lee", written, accountView(t, a))
+	})
+}
+
+var operationID = regexp.MustCompile(`"op_id":"[0-9a-f-]{36}"`)
+
+// Los dos formatos anteriores del perfil: ningún escritor actual los produce, así
+// que se escribe su JSON y los dos lectores reales lo suben.
+func TestPerfilDePilotoAntiguo(t *testing.T) {
+	exe, base := binary(t, "VANTARE_CRUCE_SERVICES")
+	profile := `{"public_name":"Antiguo <&> ñ","description":"","country":null,"simulators":["lmu"],"favorite_car":"","favorite_team":"","photo":null,"campo_futuro":{"a":1.5}}`
+	state := func(pending bool) string {
+		return fmt.Sprintf(`{"profile":%s,"revision":3,"remote_revision":2,"pending":%t}`, profile, pending)
+	}
+	attempt := func(fingerprint string, revision int) string {
+		return fmt.Sprintf(`{"fingerprint":%q,"remote_revision":%d}`, fingerprint, revision)
+	}
+	good := strings.Repeat("a", 64)
+	for label, saved := range map[string]string{
+		"solo estado":              state(false),
+		"solo estado pendiente":    state(true),
+		"con intento":              `{"state":` + state(true) + `,"attempt":` + attempt(good, 2) + `}`,
+		"intento nulo":             `{"state":` + state(true) + `,"attempt":null}`,
+		"sin clave de intento":     `{"state":` + state(false) + `}`,
+		"intento sin pendiente":    `{"state":` + state(false) + `,"attempt":` + attempt(good, 2) + `}`,
+		"intento de otra revisión": `{"state":` + state(true) + `,"attempt":` + attempt(good, 1) + `}`,
+		"huella corta":             `{"state":` + state(true) + `,"attempt":` + attempt("aa", 2) + `}`,
+	} {
+		t.Run(label, func(t *testing.T) {
+			roots := [2]string{filepath.Join(base, label, "rust"), filepath.Join(base, label, "go")}
+			for _, root := range roots {
+				with(t, root, "pilot-v1|local", func(store *license.Store) {
+					must(t, store.Save("pilot-profile", json.RawMessage(saved)))
+				})
+			}
+			read := func(side int, root string) answer {
+				if side == 0 {
+					return rust{t, exe, root}.try(step{"op": "pilot_state"})
+				}
+				store := open(t, root, "pilot-v1|local")
+				l, err := pilot.Open(store)
+				if err != nil {
+					return answer{Error: name(err)}
+				}
+				defer l.Close()
+				return answer{OK: view(t, l.State())}
+			}
+			// La subida de un pendiente crea un identificador al azar.
+			files := func(root string) string {
+				return operationID.ReplaceAllString(strings.Join(listing(t, root, "pilot-v1|local"), " ; "), `"op_id":"#"`)
+			}
+			first := [2]answer{read(0, roots[0]), read(1, roots[1])}
+			same(t, label+" · respuesta", first[0], first[1])
+			same(t, label+" · archivo tras abrir", files(roots[0]), files(roots[1]))
+			// Cada lado relee lo que subió el otro.
+			same(t, label+" · Go lee lo subido por Rust", first[0], read(1, roots[0]))
+			same(t, label+" · Rust lee lo subido por Go", first[1], read(0, roots[1]))
+		})
+	}
 }

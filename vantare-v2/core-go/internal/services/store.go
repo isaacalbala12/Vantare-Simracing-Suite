@@ -38,8 +38,14 @@ func ReadStrict(s Store, name string, into any) (found, damaged bool, err error)
 }
 
 // Recover lee una caché o sesión: si está dañada la aparta y responde como si
-// no existiera. Los documentos duraderos no usan esta vía.
+// no existiera. Los documentos duraderos y los desconocidos dan ErrStorage sin
+// tocarse (storage.rs, document_class).
 func Recover(s Store, name string, atMillis uint64, into any, valid func() bool) (bool, error) {
+	switch name {
+	case "account", "oauth-metadata", "account-profile", "roadmap", "report-attempt":
+	default:
+		return false, ErrStorage
+	}
 	found, damaged, err := ReadStrict(s, name, into)
 	if err != nil || !found {
 		return false, err

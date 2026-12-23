@@ -445,6 +445,9 @@ func (w *worker) open(j *job) (any, *module.Error) {
 			reader.Close()
 		}
 	}()
+	if failed := reader.older(&summary, j.deadline, j.check); failed != nil {
+		return nil, failed
+	}
 	official, failed := w.officialTimes(j, &reader, summary.Laps, sessions)
 	if failed != nil {
 		return nil, failed

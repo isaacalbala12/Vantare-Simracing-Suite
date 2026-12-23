@@ -50,6 +50,7 @@ type SeriesRecording struct {
 	epoch        uint64
 	stored       bool // storage ha confirmado al menos un bloque (#2953)
 	hasLosses    bool
+	sampled      bool // ya se anotó que la base tiene muestras
 }
 
 // StartSeriesRecording: directory "" no graba. Todo fallo de arranque degrada
@@ -121,6 +122,7 @@ func (r *SeriesRecording) start(current *status, directory string, epoch uint64,
 		}
 		path = filepath.Join(directory, fmt.Sprintf("series-%d-%d.duckdb", time.Now().UnixNano(), os.Getpid()))
 	}
+	mark(path, flows.RecordingEmpty)
 	queue, err := r.Series.Subscribe(seriesQueue)
 	if err != nil {
 		return writerDown, err
@@ -159,6 +161,7 @@ func (r *SeriesRecording) CheckStorage() {
 	if r.worker == nil {
 		return
 	}
+	r.noteSamples(publication)
 	failed := r.worker.Failed() || (subscribed && publication.Disconnected)
 	// Se lee después del fallo: si ya falló, el número es definitivo.
 	r.stored = r.stored || r.worker.Watermark() > 0
@@ -166,6 +169,14 @@ func (r *SeriesRecording) CheckStorage() {
 		return
 	}
 	r.updateStorageStatus(failed, r.hasLosses, r.worker.Database())
+}
+
+// noteSamples escribe una sola vez, al primer bloque publicado.
+func (r *SeriesRecording) noteSamples(publication flows.PublicationStatus) {
+	if !r.sampled && publication.Attempted > 0 {
+		r.sampled = true
+		mark(r.worker.Database(), flows.RecordingHasData)
+	}
 }
 
 // updateStorageStatus: la primera pérdida deja la grabación degradada sin causa
@@ -247,6 +258,7 @@ func (r *SeriesRecording) finishWith(close closer) {
 	written := false
 	if worker := r.worker; worker != nil {
 		publication, _ := r.Series.Status()
+		r.noteSamples(publication)
 		if r.status != nil {
 			r.status.Attempted = decimal(publication.Attempted)
 			r.status.DurableWatermark = decimal(worker.Watermark())
@@ -261,6 +273,12 @@ func (r *SeriesRecording) finishWith(close closer) {
 		}
 		if r.status != nil {
 			r.status.File = text(file())
+		}
+		// Sin un solo bloque no hay nada que ver: no se guarda.
+		if !r.failed && publication.Attempted == 0 {
+			if err := remove(candidate{path: worker.Database()}); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				log.Printf("retirar grabación vacía: %v", err)
+			}
 		}
 		r.worker = nil
 	}

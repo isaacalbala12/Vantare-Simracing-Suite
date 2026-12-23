@@ -13,6 +13,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"vantare/core/internal/flows"
 )
 
 const (
@@ -47,6 +49,44 @@ type candidate struct {
 	modified   time.Time
 	bytes      uint64
 	orphan     bool
+	empty      bool // grabación en la que nunca hubo muestras
+}
+
+func info(database string) string { return database + flows.RecordingInfoSuffix }
+
+// mark anota junto a la base si ya tiene muestras.
+func mark(database, content string) {
+	if err := os.WriteFile(info(database), []byte(content), 0o666); err != nil {
+		log.Printf("anotar grabación: %v", err)
+	}
+}
+
+// neverSampled: solo la nota propia lo dice; sin ella no se presume nada.
+func neverSampled(database string) bool {
+	b, err := os.ReadFile(info(database))
+	return err == nil && string(b) == flows.RecordingEmpty
+}
+
+// dropStrayInfo quita las notas viejas cuya base ya no está.
+func dropStrayInfo(directory string, now time.Time) {
+	entries, err := os.ReadDir(directory)
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		base, ok := strings.CutSuffix(entry.Name(), flows.RecordingInfoSuffix)
+		if !ok || !isDatabase(base) || !entry.Type().IsRegular() {
+			continue
+		}
+		if _, err := os.Lstat(filepath.Join(directory, base)); !errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if stat, err := entry.Info(); err == nil && now.Sub(stat.ModTime()) > orphanMinAge {
+			if err := os.Remove(filepath.Join(directory, entry.Name())); err != nil {
+				log.Printf("poda %s: %v", entry.Name(), err)
+			}
+		}
+	}
 }
 
 func millis(t time.Time) uint64 { return uint64(max(t.UnixMilli(), 0)) }
@@ -172,11 +212,12 @@ func scan(directory string) (found []candidate, total counts, err error) {
 				bytes += uint64(info.Size())
 			}
 		}
-		info, err := entry.Info()
+		stat, err := entry.Info()
 		if err != nil {
 			return nil, total, err
 		}
-		found = append(found, candidate{path: path, name: name, modified: info.ModTime(), bytes: bytes, orphan: orphan})
+		found = append(found, candidate{path: path, name: name, modified: stat.ModTime(), bytes: bytes,
+			orphan: orphan, empty: db && neverSampled(path)})
 	}
 	slices.SortFunc(found, func(a, b candidate) int {
 		if c := a.modified.Compare(b.modified); c != 0 {
@@ -278,7 +319,13 @@ func remove(c candidate) error {
 		return err
 	}
 	// La apertura que comprueba exclusividad es también la que borra.
-	return deleteExclusive(c.path)
+	if err := deleteExclusive(c.path); err != nil {
+		return err
+	}
+	if err := os.Remove(info(c.path)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		log.Printf("poda %s: %v", c.name, err)
+	}
+	return nil
 }
 
 // claim retiene en exclusiva la base que se puede borrar entera: libre, con
@@ -349,7 +396,19 @@ func prune(directory string, now time.Time, maxRecordings, maxBytes uint64) (pru
 			report.record(c, "huérfano", nil)
 		}
 	}
-	if _, report.counts, err = scan(directory); err != nil {
+	// Las que nunca tuvieron muestras no ocupan plaza. La de otro Vantare abierto
+	// no se deja retener.
+	for _, c := range found {
+		if !c.empty {
+			continue
+		}
+		if guard, _, err := claim(c.path); err == nil {
+			guard.Close()
+			report.record(c, "huérfano", nil)
+		}
+	}
+	dropStrayInfo(directory, now)
+	if found, report.counts, err = scan(directory); err != nil {
 		return report, err
 	}
 	// Lo que quedaría borrando todo lo que se deja: una cuota que ni así se

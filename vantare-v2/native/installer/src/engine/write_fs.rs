@@ -136,7 +136,7 @@ pub fn read_json(path: &Path, limit: Option<u64>) -> Result<serde_json::Value> {
             "Documento demasiado grande",
         )?;
     }
-    let raw = fs::read(path)?;
+    let raw = installation::patient(path, || fs::read(path))?;
     Ok(serde_json::from_slice(
         raw.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&raw),
     )?)
@@ -234,7 +234,8 @@ pub fn replace(source: &Path, target: &Path) -> Result<()> {
     super::windows::replace(source, target)
 }
 pub fn replace_temporary(source: &Path, target: &Path) -> Result<()> {
-    let result = replace(source, target);
+    // Quien tenga abierto el destino un momento no hace fallar la operación.
+    let result = installation::insist(|_| true, || replace(source, target));
     if result.is_err() {
         let _ = remove_file(source);
     }
@@ -260,7 +261,7 @@ pub fn commit_raw(
     checkpoint("after-commit")
 }
 pub fn remove_file(path: &Path) -> Result<()> {
-    match fs::remove_file(path) {
+    match installation::patient(path, || fs::remove_file(path)) {
         Ok(()) => Ok(()),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
         Err(error) => Err(error.into()),

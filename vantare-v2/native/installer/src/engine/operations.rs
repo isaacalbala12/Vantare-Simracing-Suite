@@ -488,8 +488,15 @@ fn previous_generation(
 ) -> Result<Option<Generation>> {
     match view.verify(root) {
         Ok(()) => Ok(view.state.as_ref().map(|state| state.active.clone())),
-        Err(error) if !repair => Err(error.into()),
-        Err(_) => Ok(view.usable_previous().cloned()),
+        Err(error) if !repair || error.is_busy() => Err(error.into()),
+        // Reparar no suelta la vuelta atrás porque la anterior esté ocupada.
+        Err(_) => match &view.previous_error {
+            Some(error) if error.is_busy() => Err(WriteError::new(
+                1,
+                format!("La versión anterior está ocupada; no se ha cambiado nada: {error}"),
+            )),
+            _ => Ok(view.usable_previous().cloned()),
+        },
     }
 }
 
@@ -1120,25 +1127,39 @@ fn rollback_with_policy(root: &Path, reject_version: bool) -> Result<BootRecover
         marker["version"] == active.version,
         "Marker de arranque ajeno",
     )?;
-    let previous = state
-        .previous
-        .as_ref()
-        .zip(view.previous_manifest)
-        .and_then(|(reference, manifest)| {
-            manifest
-                .installed(&root.join("generations").join(&reference.generation), true)
-                .ok()?;
-            Some(manifest)
-        });
+    let previous = match (state.previous.as_ref(), view.previous_manifest) {
+        (Some(reference), Some(manifest)) => manifest
+            .installed(&root.join("generations").join(&reference.generation), true)
+            .map(|()| Some(manifest)),
+        _ => view.previous_error.map_or(Ok(None), Err),
+    };
     let expected = state
         .previous
         .as_ref()
         .map_or("", |reference| reference.generation.as_str());
     ensure(marker["previous"] == expected, "Marker de arranque ajeno")?;
-    if previous
-        .as_ref()
-        .is_none_or(|manifest| manifest.engine() != 2)
-    {
+    let unusable = match previous {
+        Ok(Some(manifest)) if manifest.engine() == 2 => None,
+        Ok(Some(_)) => Some("es de un motor anterior".to_owned()),
+        Ok(None) => Some(
+            view.previous_warning
+                .unwrap_or("no hay versión anterior")
+                .to_owned(),
+        ),
+        // Ocupada no es dañada: nada cambia y el siguiente arranque reintenta.
+        Err(error) if error.is_busy() => {
+            let message = format!(
+                "Vuelta atrás aplazada sin cambiar nada: la versión anterior está ocupada ({error})"
+            );
+            disk::log(&root, &message);
+            return Err(WriteError::new(1, message));
+        }
+        Err(error) => Some(error.to_string()),
+    };
+    if let Some(reason) = unusable {
+        let note = format!("Vuelta atrás: no se usa la versión anterior; motivo: {reason}");
+        disk::log(&root, &note);
+        eprintln!("{note}");
         publish_status(
             &root,
             "repair",

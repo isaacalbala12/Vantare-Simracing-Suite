@@ -11,7 +11,50 @@ use std::{
     fmt, fs,
     io::{self, Read, Seek, SeekFrom},
     path::{Path, PathBuf},
+    time::{Duration, Instant},
 };
+
+/// Lo que se espera a un archivo que otro (un antivirus, un borrado pendiente)
+/// tiene cogido un momento, antes de dar el fallo por bueno.
+const PATIENCE: Duration = Duration::from_millis(2500);
+
+/// Repite `op` mientras `passing` diga que su error puede pasar solo.
+pub(super) fn insist<T, E>(
+    passing: impl Fn(&E) -> bool,
+    mut op: impl FnMut() -> Result<T, E>,
+) -> Result<T, E> {
+    let deadline = Instant::now() + PATIENCE;
+    let mut pause = Duration::from_millis(25);
+    loop {
+        match op() {
+            Err(error) if passing(&error) && Instant::now() < deadline => {
+                std::thread::sleep(pause);
+                pause = (pause * 2).min(Duration::from_millis(200));
+            }
+            result => return result,
+        }
+    }
+}
+
+/// Un error de archivo con la ruta en la que ocurrió; conserva su clase.
+#[derive(Debug)]
+struct Located(PathBuf, io::Error);
+impl fmt::Display for Located {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}: {}", self.0.display(), self.1)
+    }
+}
+impl std::error::Error for Located {}
+
+/// `ERROR_ACCESS_DENIED`, `ERROR_SHARING_VIOLATION` y `ERROR_LOCK_VIOLATION`
+/// pueden pasar solos; cualquier otro error no se reintenta.
+pub(super) fn patient<T>(path: &Path, op: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    insist(
+        |error: &io::Error| matches!(error.raw_os_error(), Some(5 | 32 | 33)),
+        op,
+    )
+    .map_err(|error| io::Error::new(error.kind(), Located(path.to_path_buf(), error)))
+}
 
 #[derive(Debug)]
 pub enum ReadError {
@@ -71,6 +114,20 @@ impl fmt::Display for ReadError {
     }
 }
 impl std::error::Error for ReadError {}
+impl ReadError {
+    /// Otro tiene el archivo abierto (32, 33): no dice nada de su contenido,
+    /// así que no autoriza nada irreversible. Un acceso denegado que persiste
+    /// no cuenta: con el arranque pendiente el Setup no deja reparar, y
+    /// tratarlo como ocupado dejaría la instalación sin salida.
+    pub fn is_busy(&self) -> bool {
+        let Self::Io(error) = self else { return false };
+        let code = error.raw_os_error().or_else(|| {
+            let located = error.get_ref()?.downcast_ref::<Located>()?;
+            located.1.raw_os_error()
+        });
+        matches!(code, Some(32 | 33))
+    }
+}
 impl From<io::Error> for ReadError {
     fn from(error: io::Error) -> Self {
         Self::Io(error)
@@ -183,9 +240,14 @@ impl Manifest {
     ) -> Result<Self, ReadError> {
         let directory = root.join("generations").join(&reference.generation);
         let manifest = Self::authenticated(&directory, reference, expected)?;
-        reject_links(&directory.join("data"))
-            .map_err(|_| ReadError::Invalid("Ruta de datos no válida"))?;
-        require(directory.join("data").is_dir(), Rejection::Binding)?;
+        let data = directory.join("data");
+        reject_links(&data).map_err(|_| ReadError::Invalid("Ruta de datos no válida"))?;
+        let is_folder = match patient(&data, || fs::metadata(&data)) {
+            Ok(metadata) => metadata.is_dir(),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => false,
+            Err(error) => return Err(error.into()),
+        };
+        require(is_folder, Rejection::Binding)?;
         Ok(manifest)
     }
     pub(super) fn authenticated(
@@ -227,7 +289,8 @@ impl Manifest {
             for file in &self.files {
                 let target = directory.join(&file.path);
                 require(
-                    fs::metadata(&target)?.len() == file.size && hash_file(&target)? == file.sha256,
+                    patient(&target, || fs::metadata(&target))?.len() == file.size
+                        && hash_file(&target)? == file.sha256,
                     "Integridad incorrecta",
                 )?;
                 if Path::new(&file.path)
@@ -240,8 +303,9 @@ impl Manifest {
                         .file_name()
                         .and_then(|name| name.to_str())
                         .ok_or(ReadError::Invalid("Nombre inválido"))?;
+                    let sidecar = directory.join(format!("{}.sha256", file.path));
                     require(
-                        fs::read_to_string(directory.join(format!("{}.sha256", file.path)))?
+                        patient(&sidecar, || fs::read_to_string(&sidecar))?
                             == format!("{}  {name}\n", file.sha256),
                         "Sidecar incorrecto",
                     )?;
@@ -306,6 +370,8 @@ pub struct Installation {
     pub data_path: PathBuf,
     pub previous_warning: Option<&'static str>,
     pub previous_manifest: Option<Manifest>,
+    /// Por qué no hay `previous_manifest` habiendo una referencia anterior.
+    pub previous_error: Option<ReadError>,
     pub(super) original_state: Option<Value>,
     pub(super) retained: Option<Retained>,
 }
@@ -338,10 +404,16 @@ fn require(valid: bool, reason: impl Into<ReadError>) -> Result<(), ReadError> {
 }
 fn bytes(path: &Path) -> Result<Vec<u8>, ReadError> {
     reject_links(path).map_err(|_| ReadError::Invalid("Ruta de instalación no válida"))?;
-    let file = fs::File::open(path)?;
-    require(file.metadata()?.is_file(), "Se requiere un archivo regular")?;
-    let mut raw = Vec::new();
-    file.take(65537).read_to_end(&mut raw)?;
+    let read = patient(path, || {
+        let file = fs::File::open(path)?;
+        if !file.metadata()?.is_file() {
+            return Ok(None);
+        }
+        let mut raw = Vec::new();
+        file.take(65537).read_to_end(&mut raw)?;
+        Ok(Some(raw))
+    })?;
+    let raw = read.ok_or(ReadError::Invalid("Se requiere un archivo regular"))?;
     require(raw.len() <= 65536, "Documento demasiado grande")?;
     Ok(raw)
 }
@@ -384,13 +456,15 @@ pub(super) fn read_state(root: &Path) -> Result<Option<StateDocument>, ReadError
 
 pub fn hash_file(path: &Path) -> Result<String, ReadError> {
     reject_links(path).map_err(|_| ReadError::Invalid("Ruta de instalación no válida"))?;
-    let mut hash = Sha256::new();
-    io::copy(&mut fs::File::open(path)?, &mut hash)?;
-    Ok(format!("{:x}", hash.finalize()))
+    Ok(patient(path, || {
+        let mut hash = Sha256::new();
+        io::copy(&mut fs::File::open(path)?, &mut hash)?;
+        Ok(format!("{:x}", hash.finalize()))
+    })?)
 }
 
 pub(super) fn verify_pe(path: &Path) -> Result<(), ReadError> {
-    let mut file = fs::File::open(path)?;
+    let mut file = patient(path, || fs::File::open(path))?;
     let length = file.metadata()?.len();
     require(length >= 64, "Binario sin cabecera MZ")?;
     let mut header = [0; 64];
@@ -427,7 +501,7 @@ fn walk_leaving(
     let mut files = Vec::new();
     while let Some(directory) = pending.pop() {
         let top = directory == root;
-        for entry in fs::read_dir(directory)? {
+        for entry in patient(&directory, || fs::read_dir(&directory))? {
             let entry = entry?;
             let path = entry.path();
             if own.is_some_and(|name| top && entry.file_name().eq_ignore_ascii_case(name)) {
@@ -492,7 +566,7 @@ impl Installation {
                 let cached = Manifest::bound(root, previous, &state.channel);
                 match cached {
                     Ok(manifest) => view.previous_manifest = Some(manifest),
-                    Err(error) => view.previous_warning = Some(previous_failure(&error)),
+                    Err(error) => view.reject_previous(error),
                 }
             }
         }
@@ -526,10 +600,18 @@ impl Installation {
                 verify_files,
             )
         {
-            self.previous_warning = Some(previous_failure(&error));
-            self.previous_manifest = None;
+            self.reject_previous(error);
         }
         active
+    }
+    fn reject_previous(&mut self, error: ReadError) {
+        self.previous_warning = Some(if matches!(error, ReadError::Io(_)) {
+            "previous-unreadable"
+        } else {
+            "previous-corrupt"
+        });
+        self.previous_manifest = None;
+        self.previous_error = Some(error);
     }
     pub fn usable_previous(&self) -> Option<&Generation> {
         self.previous_manifest.as_ref()?;
@@ -541,14 +623,6 @@ impl Installation {
             .map(|manifest| manifest.version.as_str())
     }
 }
-fn previous_failure(error: &ReadError) -> &'static str {
-    if matches!(error, ReadError::Io(_)) {
-        "previous-unreadable"
-    } else {
-        "previous-corrupt"
-    }
-}
-
 #[cfg(test)]
 mod member_tests {
     #[test]

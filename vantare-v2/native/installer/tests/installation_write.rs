@@ -401,7 +401,7 @@ fn interrupted_rollback_recovers_rejected_version_after_state_commit() {
 }
 
 #[test]
-fn rollback_restores_state_even_when_status_cannot_be_published() {
+fn rollback_restores_state_and_keeps_the_marker_when_status_cannot_be_published() {
     let fixture = Fixture::new();
     fixture
         .install(&fixture.package("1.0.0"), Mode::Auto, false, false)
@@ -413,12 +413,15 @@ fn rollback_restores_state_even_when_status_cannot_be_published() {
     let status = fixture.root.join("update-status.json");
     fs::remove_file(&status).unwrap();
     fs::create_dir(&status).unwrap();
-    assert_eq!(
-        operations::rollback(&fixture.root).unwrap(),
-        operations::BootRecovery::Restored
-    );
+    // El estado vuelve atrás y el marcador se queda hasta escribir el rechazo.
+    operations::rollback(&fixture.root).expect_err("rejection not published");
     assert_eq!(fixture.active(), previous);
+    assert!(fixture.root.join("boot-pending.json").exists());
+    fs::remove_dir(&status).unwrap();
+    assert!(operations::discard_stale_boot_marker(&fixture.root).unwrap());
     assert!(!fixture.root.join("boot-pending.json").exists());
+    let published = disk::read_json(&status, None).unwrap();
+    assert_eq!(published["rejectedVersion"], "1.0.1");
 }
 
 #[test]
@@ -6953,5 +6956,134 @@ fn uninstall_keeps_a_retained_data_it_cannot_prove_stale() {
         };
         operations::uninstall(&fixture.root, "beta", &mut control, |_| Ok(())).expect("uninstall");
         assert_eq!(fs::read_to_string(&marker).expect("kept"), content);
+    }
+}
+
+// Un archivo ocupado un instante (un antivirus) no es un archivo dañado.
+
+/// Lo abre sin compartir y lo suelta a los `held`; `None`, al soltar el manejador.
+fn busy(path: &Path) -> fs::File {
+    fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(path)
+        .expect("exclusive handle")
+}
+fn release_after(path: &Path, held: std::time::Duration) -> std::thread::JoinHandle<()> {
+    let handle = busy(path);
+    std::thread::spawn(move || {
+        std::thread::sleep(held);
+        drop(handle);
+    })
+}
+/// 1.0.0 instalada y 1.0.1 por confirmar: la carpeta de la anterior.
+fn pending_update(fixture: &Fixture) -> PathBuf {
+    fixture
+        .install(&fixture.package("1.0.0"), Mode::Auto, false, false)
+        .expect("install");
+    let old = fixture.active();
+    fixture
+        .install(&fixture.package("1.0.1"), Mode::Auto, false, false)
+        .expect("update");
+    old
+}
+fn documents(root: &Path) -> Vec<Vec<u8>> {
+    ["state.json", "boot-pending.json", "update-status.json"]
+        .map(|name| fs::read(root.join(name)).expect(name))
+        .into()
+}
+const MOMENT: std::time::Duration = std::time::Duration::from_millis(300);
+
+#[test]
+fn a_rollback_waits_for_a_file_of_the_previous_version_held_for_a_moment() {
+    for file in ["manifest.json", "bin/vantare.exe"] {
+        let fixture = Fixture::new();
+        let old = pending_update(&fixture);
+        let release = release_after(&old.join(file), MOMENT);
+        assert_eq!(
+            operations::rollback(&fixture.root).expect(file),
+            operations::BootRecovery::Restored,
+            "{file}"
+        );
+        release.join().unwrap();
+        assert_eq!(fixture.active(), old);
+    }
+}
+
+#[test]
+fn a_rollback_over_a_file_that_stays_busy_changes_nothing_and_can_be_retried() {
+    for file in ["manifest.json", "bin/vantare.exe"] {
+        let fixture = Fixture::new();
+        let old = pending_update(&fixture);
+        let before = documents(&fixture.root);
+        let held = busy(&old.join(file));
+        let error = operations::rollback(&fixture.root).expect_err(file);
+        assert!(error.message.contains("ocupada"), "{error}");
+        assert_eq!(documents(&fixture.root), before, "{file}");
+        let log = fs::read_to_string(fixture.root.join("installer-log.txt")).expect("log");
+        assert!(log.contains("ocupada"), "{log}");
+        drop(held);
+        assert_eq!(
+            operations::rollback(&fixture.root).expect(file),
+            operations::BootRecovery::Restored
+        );
+        assert_eq!(fixture.active(), old);
+    }
+}
+
+/// Lo que falta o se niega para siempre sigue siendo «reparar», con su motivo
+/// escrito: con el marcador puesto el Setup no dejaría reparar.
+#[test]
+fn a_missing_or_permanently_denied_previous_file_asks_for_repair_and_says_why() {
+    for (file, replaced_by_folder) in [("bin/vantare.exe", false), ("manifest.json", true)] {
+        let fixture = Fixture::new();
+        let old = pending_update(&fixture);
+        fs::remove_file(old.join(file)).expect("damage");
+        if replaced_by_folder {
+            // Abrir una carpeta como archivo: acceso denegado (os error 5).
+            fs::create_dir(old.join(file)).expect("denied");
+        }
+        assert_eq!(
+            operations::rollback(&fixture.root).expect(file),
+            operations::BootRecovery::RepairRequired,
+            "{file}"
+        );
+        assert!(!fixture.root.join("boot-pending.json").exists());
+        let log = fs::read_to_string(fixture.root.join("installer-log.txt")).expect("log");
+        assert!(
+            log.contains("motivo") && log.replace('\\', "/").contains(file),
+            "{log}"
+        );
+    }
+}
+
+#[test]
+fn a_repair_does_not_drop_a_previous_version_that_is_only_busy() {
+    let fixture = Fixture::new();
+    let old = pending_update(&fixture);
+    operations::confirm(&fixture.root).expect("confirm");
+    fs::write(fixture.active().join("bin/vantare.exe"), b"damaged").expect("damage");
+    let state = fs::read(fixture.root.join("state.json")).expect("state");
+    let held = busy(&old.join("manifest.json"));
+    fixture
+        .install(&fixture.package("1.0.1"), Mode::Repair, false, false)
+        .expect_err("repair over a busy previous version");
+    assert_eq!(fs::read(fixture.root.join("state.json")).unwrap(), state);
+    drop(held);
+    fixture
+        .install(&fixture.package("1.0.1"), Mode::Repair, false, false)
+        .expect("repair");
+}
+
+/// Si Confirm falla, el lanzador deshace una versión que sí ha abierto.
+#[test]
+fn a_confirmation_waits_for_its_documents_held_for_a_moment() {
+    for file in ["boot-pending.json", "update-status.json"] {
+        let fixture = Fixture::new();
+        pending_update(&fixture);
+        let release = release_after(&fixture.root.join(file), MOMENT);
+        operations::confirm(&fixture.root).expect(file);
+        release.join().unwrap();
+        assert!(!fixture.root.join("boot-pending.json").exists());
     }
 }

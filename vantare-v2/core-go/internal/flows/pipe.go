@@ -8,11 +8,21 @@ import (
 	"errors"
 	"io"
 	"sync/atomic"
+	"time"
 
 	"vantare/core/internal/jsonx"
 )
 
 const maxResponseBytes = MaxChunkBytes*16 + 128
+
+// Lo que storage puede callar antes de darlo por colgado y relevarlo. Cubre de
+// sobra un COMMIT en disco ocupado y cabe en lo que aguanta la cola de bloques,
+// así que un cuelgue suelto no pierde nada. Un reemplazo tiene más al arrancar:
+// antes de «ready» reabre la base que dejó el anterior.
+var (
+	storageSilence = 15 * time.Second
+	resumeSilence  = 30 * time.Second
+)
 
 var (
 	// ErrBrokenPipe: la tubería con storage se rompió o se cerró. Solo esto
@@ -40,12 +50,25 @@ type storagePipe struct {
 	output   *bufio.Reader
 	progress *atomic.Uint64
 	command  []byte
+	// kill mata a storage: es lo único que suelta una lectura o escritura
+	// colgada en una tubería anónima. Nil: sin plazo.
+	kill       func()
+	readyLimit time.Duration
+}
+
+// await pone plazo a una operación; se llama a lo devuelto al terminarla.
+func (p *storagePipe) await(limit time.Duration) (done func() bool) {
+	if p.kill == nil {
+		return func() bool { return false }
+	}
+	return time.AfterFunc(limit, p.kill).Stop
 }
 
 func (p *storagePipe) write(command []byte) error {
 	if len(command) > MaxChunkBytes+127 {
 		return invalidData("petición fuera de límites")
 	}
+	defer p.await(storageSilence)()
 	if _, err := p.input.Write(append(command, '\n')); err != nil {
 		return broken("storage no admite órdenes: "+err.Error(), err)
 	}
@@ -67,7 +90,10 @@ func (p *storagePipe) exchange(command []any) (any, error) {
 	return p.response()
 }
 
-func (p *storagePipe) response() (any, error) {
+func (p *storagePipe) response() (any, error) { return p.read(storageSilence) }
+
+func (p *storagePipe) read(limit time.Duration) (any, error) {
+	defer p.await(limit)()
 	line, err := p.output.ReadSlice('\n')
 	if errors.Is(err, bufio.ErrBufferFull) {
 		line = bytes.Clone(line)
@@ -99,7 +125,11 @@ func (p *storagePipe) response() (any, error) {
 
 // state lee ["<kind>",watermark,finished,attempted].
 func (p *storagePipe) state(kind string) (SeriesStorageState, error) {
-	v, err := p.response()
+	limit := storageSilence
+	if kind == "ready" && p.readyLimit != 0 {
+		limit = p.readyLimit
+	}
+	v, err := p.read(limit)
 	if err != nil {
 		return SeriesStorageState{}, err
 	}

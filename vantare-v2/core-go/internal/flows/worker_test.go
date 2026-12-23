@@ -67,6 +67,10 @@ func fakeStorageProcess(mode string) int {
 		}
 		switch string(command[0]) {
 		case `"append"`:
+			// Se cuelga, vivo, en el tercer bloque: solo el primer proceso.
+			if mode == "hang-on-3" && appended == 2 && flag == "--create" {
+				time.Sleep(time.Minute)
+			}
 			var chunk []json.RawMessage
 			json.Unmarshal(command[1], &chunk)
 			index, _ := strconv.ParseUint(string(chunk[1]), 10, 64)
@@ -241,5 +245,36 @@ func TestOnlyANewDatabaseWithNothingConfirmedAndAFreeNameIsCreatedAgain(t *testi
 		if got := relaunchMode(c.confirmed, c.database); got != c.want {
 			t.Error(c.confirmed, c.database, got)
 		}
+	}
+}
+
+// Un storage colgado a media grabación se releva sin perder nada: el bloque en
+// vuelo se reenvía y los siguientes esperan en la cola.
+func TestAStorageHungMidStreamIsReplacedWithoutLoss(t *testing.T) {
+	silence := storageSilence
+	storageSilence = 2 * time.Second
+	t.Cleanup(func() { storageSilence = silence })
+	p, w := startFake(t, "hang-on-3", "series-1-1.duckdb", 32)
+	p.emit(10)
+	waitFor(t, func() bool { return w.Watermark() == 10 })
+	status, _ := p.series.Status()
+	closed := w.Close(status.Attempted, ProductCloseLimits, func(SeriesStorageState) {})
+	if closed.Closed.Kind != CloseClean || w.Relaunches() != 1 || status.Dropped != 0 || !slices.Equal(stored(t, w), oneToN(10)) {
+		t.Fatal(closed.Closed, w.Relaunches(), status, stored(t, w))
+	}
+}
+
+// Lo que no cabe mientras storage calla queda contado.
+func TestLossesDuringAHangAreCounted(t *testing.T) {
+	silence := storageSilence
+	storageSilence = 2 * time.Second
+	t.Cleanup(func() { storageSilence = silence })
+	p, w := startFake(t, "hang-on-3", "series-1-1.duckdb", 4)
+	p.emit(3)
+	waitFor(t, func() bool { return w.Watermark() == 2 })
+	p.emit(20)
+	status, _ := p.series.Status()
+	if status.Dropped == 0 || p.series.Losses().count() != status.Dropped {
+		t.Fatal(status)
 	}
 }

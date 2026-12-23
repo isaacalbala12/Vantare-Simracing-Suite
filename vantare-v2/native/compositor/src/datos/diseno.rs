@@ -603,15 +603,15 @@ fn cabecera(o: &Obra<'_>, ancho: f32) -> Value {
     let mut derecha = ancho - margen;
     let mut hijos = Vec::new();
     if o.a.marca {
-        // El símbolo de la marca es un trazado; se aproxima con «Λ».
-        hijos.push(texto(
-            "marca_simbolo",
-            "Λ",
-            con(
-                o.en(derecha - 58.0, 0.0, 10.0, h),
-                json!({ "tipo": o.fuente("Inter", 800, 11.0, 0.0, h), "color": o.t.c("brand.symbol") }),
-            ),
-        ));
+        let alto = o.n("brand.symbol_height");
+        let ancho = alto * 46.0 / 41.0;
+        hijos.push(json!({
+            "tipo": "trazo", "id": "marca_simbolo",
+            "puntos": [[0.0, 1.0], [0.5, 0.0], [1.0, 1.0],
+                       [33.0 / 46.0, 1.0], [0.5, 22.0 / 41.0], [13.0 / 46.0, 1.0]],
+            "estilo": con(o.en(derecha - 48.0 - o.n("brand.gap") - ancho, (h - alto) / 2.0, ancho, alto),
+                          json!({ "fondo": o.t.c("brand.symbol") })),
+        }));
         hijos.push(texto(
             "marca",
             "VANTARE",

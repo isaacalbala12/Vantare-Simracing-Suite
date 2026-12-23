@@ -856,6 +856,7 @@ impl Compilador<'_> {
                 p,
                 base,
             )?),
+            "trazo" => Contenido::Trazo(n.puntos.clone().unwrap_or_default().into()),
             "lista" => {
                 let (de, t) = self.ruta(
                     n.de.as_deref().ok_or_else(|| {
@@ -1161,7 +1162,7 @@ fn cuenta_maxima(
         Contenido::Lista { plantilla, .. } => {
             cuenta_maxima(plantilla, multiplicidad.saturating_mul(64), cuenta)?;
         }
-        Contenido::Texto(_) => {}
+        Contenido::Texto(_) | Contenido::Trazo(_) => {}
     }
     Ok(())
 }

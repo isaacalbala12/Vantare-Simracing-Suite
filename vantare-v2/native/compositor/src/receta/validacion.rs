@@ -490,15 +490,29 @@ impl Validador<'_> {
         self.lista(n, p, campos, prof);
     }
     fn validar_tipo_nodo(&mut self, n: &Nodo, p: &str) {
-        if !["caja", "texto", "lista"].contains(&n.tipo.as_str()) {
+        if !["caja", "texto", "lista", "trazo"].contains(&n.tipo.as_str()) {
             self.error(
                 &format!("{p}/tipo"),
                 Causa::Tipo,
                 "Tipo de nodo desconocido",
-                "Usa caja, texto o lista.",
+                "Usa caja, texto, lista o trazo.",
+            );
+        }
+        if n.tipo == "trazo"
+            && !n
+                .puntos
+                .as_deref()
+                .is_some_and(crate::escena::capas::puntos_validos)
+        {
+            self.error(
+                &format!("{p}/puntos"),
+                Causa::Tipo,
+                "Trazado inválido",
+                "Usa de 3 a 64 pares de coordenadas entre 0 y 1.",
             );
         }
         for (k, invalido) in [
+            ("puntos", n.tipo != "trazo" && n.puntos.is_some()),
             ("texto", n.tipo != "texto" && n.texto.is_some()),
             ("hijos", n.tipo != "caja" && !n.hijos.is_empty()),
             (

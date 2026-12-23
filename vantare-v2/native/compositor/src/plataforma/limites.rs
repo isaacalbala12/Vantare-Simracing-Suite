@@ -83,7 +83,7 @@ pub(super) fn tinta(rect: Rect, dibujos: &[Dibujo]) -> Resultado<Limites> {
     let mut clips: Vec<Option<Limites>> = Vec::new();
     for dibujo in dibujos {
         let candidato = match dibujo {
-            Dibujo::CapaD3d11 { rect, .. } => Limites::rect(*rect)?,
+            Dibujo::CapaD3d11 { rect, .. } | Dibujo::Trazo { rect, .. } => Limites::rect(*rect)?,
             Dibujo::Rect { rect, borde, .. } => {
                 let ancho = borde.as_ref().map_or(0.0, |(ancho, _)| *ancho);
                 if !ancho.is_finite() || ancho < 0.0 {

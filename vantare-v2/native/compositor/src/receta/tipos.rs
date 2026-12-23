@@ -47,6 +47,8 @@ pub struct Nodo {
     pub hijos: Vec<Nodo>,
     #[serde(default)]
     pub texto: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub puntos: Option<Vec<[f32; 2]>>,
     #[serde(default)]
     pub de: Option<String>,
     #[serde(default)]

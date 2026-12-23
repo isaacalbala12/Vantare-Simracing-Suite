@@ -103,6 +103,12 @@ pub enum Dibujo {
         color: Color,
         alineacion: Alineacion,
     },
+    /// Polígono cerrado con coordenadas relativas al rectángulo (0..=1).
+    Trazo {
+        rect: Rect,
+        puntos: Vec<[f32; 2]>,
+        relleno: Pintura,
+    },
     /// Sombra o brillo exterior de un rectángulo redondeado (desenfoque gaussiano).
     Sombra {
         rect: Rect,
@@ -117,6 +123,10 @@ pub enum Dibujo {
         radios: [f32; 4],
     },
     FinRecorte,
+}
+
+pub(crate) fn puntos_validos(puntos: &[[f32; 2]]) -> bool {
+    (3..=64).contains(&puntos.len()) && puntos.iter().flatten().all(|v| (0.0..=1.0).contains(v))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

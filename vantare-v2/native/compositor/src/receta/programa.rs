@@ -347,6 +347,7 @@ pub(crate) struct Transiciones {
 pub(crate) enum Contenido {
     Caja(Vec<NodoPrograma>),
     Texto(Texto),
+    Trazo(Arc<[[f32; 2]]>),
     Lista {
         de: Ruta,
         clave: String,

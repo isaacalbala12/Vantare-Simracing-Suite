@@ -157,6 +157,9 @@ fn visitar(
                     visitar_pintura(p, origen, Rol::Borde, indice, f)?;
                 }
             }
+            Dibujo::Trazo { relleno, .. } => {
+                visitar_pintura(relleno, origen, Rol::Fondo, indice, f)?
+            }
             Dibujo::Texto { color, .. } => f(origen, Rol::Color, 0, indice, color)?,
             Dibujo::Sombra { color, .. } => f(origen, Rol::Sombra, 0, indice, color)?,
             Dibujo::Recorte { .. } | Dibujo::FinRecorte | Dibujo::CapaD3d11 { .. } => {}

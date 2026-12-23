@@ -115,6 +115,17 @@ fn validar_dibujos(medidor: &super::Texto, dibujos: &[Dibujo]) -> Resultado<()> 
                 super::efecto::validar(efecto)?;
             }
 
+            Dibujo::Trazo {
+                rect: r,
+                puntos,
+                relleno,
+            } => {
+                rect(*r)?;
+                if !crate::escena::capas::puntos_validos(puntos) {
+                    return Err(Error::Entrada("Trazado inválido"));
+                }
+                pintura(relleno)?;
+            }
             Dibujo::Texto {
                 caja,
                 texto,

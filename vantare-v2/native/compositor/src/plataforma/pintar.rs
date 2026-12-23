@@ -203,6 +203,29 @@ pub(super) fn dibujar(
                             ctx.DrawGeometry(&borde, &pincel(ctx, p, *r)?, ancho, None);
                         }
                     }
+                    Dibujo::Trazo {
+                        rect: r,
+                        puntos,
+                        relleno,
+                    } => {
+                        let g = ctx.GetFactory()?.CreatePathGeometry()?;
+                        let sink = g.Open()?;
+                        let punto = |[x, y]: [f32; 2]| {
+                            let mut p = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES::default().startPoint;
+                            p.X = r.x + x * r.ancho;
+                            p.Y = r.y + y * r.alto;
+                            p
+                        };
+                        let (primero, resto) =
+                            puntos.split_first().ok_or(Error::PropiedadInvalida)?;
+                        sink.BeginFigure(punto(*primero), D2D1_FIGURE_BEGIN_FILLED);
+                        for p in resto {
+                            sink.AddLine(punto(*p));
+                        }
+                        sink.EndFigure(D2D1_FIGURE_END_CLOSED);
+                        sink.Close()?;
+                        ctx.FillGeometry(&g, &pincel(ctx, relleno, *r)?, None);
+                    }
                     Dibujo::Texto {
                         caja,
                         texto: contenido,

@@ -101,6 +101,7 @@ impl Expansion<'_> {
                     hijos.push(self.nodo(h, c, clave.hija(ParteClave::Nodo(h.id)), true)?);
                 }
             }
+            Contenido::Trazo(_) => {}
             Contenido::Lista { .. } => self.lista(n, c, &clave, &mut hijos)?,
         }
 
@@ -339,6 +340,7 @@ impl Expansion<'_> {
                     Dibujo::Recorte { .. } => 3,
                     Dibujo::FinRecorte => 4,
                     Dibujo::CapaD3d11 { .. } => 5,
+                    Dibujo::Trazo { .. } => 6,
                 },
             )
         }));
@@ -442,7 +444,15 @@ fn dibujos(n: &Expandido<'_>, rect: capas::Rect) -> Vec<Dibujo> {
     }
     let fondo = n.fondo.clone();
     let borde = n.borde.clone();
-    if fondo.is_some() || borde.is_some() {
+    if let Contenido::Trazo(puntos) = &n.programa.contenido {
+        if let Some(relleno) = fondo {
+            salida.push(Dibujo::Trazo {
+                rect,
+                puntos: puntos.to_vec(),
+                relleno,
+            });
+        }
+    } else if fondo.is_some() || borde.is_some() {
         salida.push(Dibujo::Rect {
             rect,
             radios: e.radios,

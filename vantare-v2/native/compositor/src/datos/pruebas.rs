@@ -28,7 +28,7 @@ fn comparar(foto: &Snapshot, ajustes: &Ajustes) -> usize {
     let esperando = !board.player_present
         || matches!(board.source_state, SourceState::Waiting | SourceState::Lost);
     if esperando {
-        assert!(filas.is_empty());
+        assert_eq!(filas.len(), 0);
         assert_eq!(m["pie"], "espera");
         return 0;
     }
@@ -142,9 +142,13 @@ fn disposicion_sitio_y_ocultacion() {
         escala: 1.5,
     };
     let (instancia, _) = disposicion::relative(&layout).expect("relative");
-    let sitio = disposicion::sitio(instancia, &disposicion::ajustes(&layout), &[pantalla]).expect("dentro");
+    let sitio =
+        disposicion::sitio(instancia, &disposicion::ajustes(&layout), &[pantalla]).expect("dentro");
     assert_eq!((sitio.x, sitio.y, sitio.ancho), (150, 75, 630));
-    assert_eq!(disposicion::sitio(instancia, &disposicion::ajustes(&layout), &[]), None);
+    assert_eq!(
+        disposicion::sitio(instancia, &disposicion::ajustes(&layout), &[]),
+        None
+    );
     let mut foto = demo()[0].clone();
     foto.state.driving_situation = DrivingSituation::OnTrack;
     foto.state.session.kind = Quality::Reliable(vantare_domain::SessionKind::Race);
@@ -160,7 +164,12 @@ fn argumentos_del_supervisor() {
     let o = leer(&["--start-hidden", "--fuente", "pipe:qa", "--control-stdin"]).expect("ok");
     assert!(o.start_hidden && o.control_stdin);
     assert_eq!(o.tuberia.as_deref(), Some("qa"));
-    for malo in [&["--fuente", "local"][..], &["--layout"], &["--demo", "--demo"], &["4"]] {
+    for malo in [
+        &["--fuente", "local"][..],
+        &["--layout"],
+        &["--demo", "--demo"],
+        &["4"],
+    ] {
         assert!(leer(malo).is_err(), "{malo:?}");
     }
 }
@@ -187,10 +196,7 @@ fn pintado(ajustes: &Ajustes, zoom: f32, modelos: &[Value]) -> Vec<(String, f32)
         for operacion in &lote.operaciones {
             if let Operacion::Pintar { dibujos, .. } = operacion {
                 for d in dibujos {
-                    if let Dibujo::Texto {
-                        texto, fuente, ..
-                    } = d
-                    {
+                    if let Dibujo::Texto { texto, fuente, .. } = d {
                         textos.push((texto.clone(), fuente.tamano));
                     }
                 }
@@ -284,12 +290,27 @@ fn capturas() {
         ("carrera", &fabrica, 1.0, modelo(&fotos[0], &fabrica)),
         ("trafico", &fabrica, 1.0, modelo(&fotos[1], &fabrica)),
         ("boxes", &fabrica, 1.0, modelo(&fotos[2], &fabrica)),
-        ("fcy", &fabrica, 1.0, modelo(&bandera(FlagScope::Session), &fabrica)),
-        ("amarilla", &fabrica, 1.0, modelo(&bandera(FlagScope::Sector(1)), &fabrica)),
+        (
+            "fcy",
+            &fabrica,
+            1.0,
+            modelo(&bandera(FlagScope::Session), &fabrica),
+        ),
+        (
+            "amarilla",
+            &fabrica,
+            1.0,
+            modelo(&bandera(FlagScope::Sector(1)), &fabrica),
+        ),
         ("pausa", &fabrica, 1.0, en_pausa),
         ("espera", &fabrica, 1.0, modelo(&fotos[4], &fabrica)),
         ("completo", &completos, 1.0, modelo(&fotos[0], &completos)),
-        ("completo-trafico", &completos, 1.0, modelo(&fotos[1], &completos)),
+        (
+            "completo-trafico",
+            &completos,
+            1.0,
+            modelo(&fotos[1], &completos),
+        ),
         ("neutro-ambar", &neutro, 1.0, modelo(&fotos[0], &neutro)),
         ("grande", &fabrica, 1.6, modelo(&fotos[2], &fabrica)),
     ];
@@ -322,10 +343,30 @@ fn capturas() {
         },
         Preferences::default(),
     );
-    casos.push(("eficiencia", &eficiencia, 1.0, modelo(&fotos[0], &eficiencia)));
-    casos.push(("eficiencia-boxes", &eficiencia, 1.0, modelo(&fotos[2], &eficiencia)));
-    casos.push(("eficiencia-espera", &eficiencia, 1.0, modelo(&fotos[4], &eficiencia)));
-    casos.push(("eficiencia-columnas", &configurada, 1.3, modelo(&fotos[0], &configurada)));
+    casos.push((
+        "eficiencia",
+        &eficiencia,
+        1.0,
+        modelo(&fotos[0], &eficiencia),
+    ));
+    casos.push((
+        "eficiencia-boxes",
+        &eficiencia,
+        1.0,
+        modelo(&fotos[2], &eficiencia),
+    ));
+    casos.push((
+        "eficiencia-espera",
+        &eficiencia,
+        1.0,
+        modelo(&fotos[4], &eficiencia),
+    ));
+    casos.push((
+        "eficiencia-columnas",
+        &configurada,
+        1.3,
+        modelo(&fotos[0], &configurada),
+    ));
     for (nombre, ajustes, zoom, m) in casos {
         let mut ajustes = ajustes.clone();
         ajustes.zoom = zoom;

@@ -1,8 +1,8 @@
 //! La instancia de Relative de la disposición guardada: ajustes, sitio, tamaño
 //! y cuándo se oculta. Mismas reglas que `native/ui/src/app.rs`.
+use vantare_domain::Snapshot;
 use vantare_domain::widget_session::Session;
 use vantare_domain::widget_settings::Settings;
-use vantare_domain::Snapshot;
 use vantare_ipc::layout::{Instance, Layout};
 
 use super::diseno;
@@ -29,7 +29,12 @@ pub struct Sitio {
 }
 
 /// La primera instancia de Relative del documento.
-pub fn relative(layout: &Layout) -> Option<(&Instance, &vantare_domain::widget_settings::relative::Settings)> {
+pub fn relative(
+    layout: &Layout,
+) -> Option<(
+    &Instance,
+    &vantare_domain::widget_settings::relative::Settings,
+)> {
     layout.instances.iter().find_map(|i| match &i.settings {
         Settings::Relative(ajustes) => Some((i, ajustes)),
         _ => None,
@@ -40,7 +45,10 @@ pub fn relative(layout: &Layout) -> Option<(&Instance, &vantare_domain::widget_s
 pub fn ajustes(layout: &Layout) -> Ajustes {
     match relative(layout) {
         Some((_, a)) => Ajustes::de(a, layout.preferences),
-        None => Ajustes::de(&Default::default(), layout.preferences),
+        None => Ajustes::de(
+            &vantare_domain::widget_settings::relative::Settings::default(),
+            layout.preferences,
+        ),
     }
 }
 

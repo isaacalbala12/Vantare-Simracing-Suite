@@ -46,9 +46,7 @@ pub fn fotos_de_escena(texto: &str) -> Result<Vec<Snapshot>, String> {
         .iter()
         .enumerate()
         .map(|(indice, frame)| {
-            let foto = frame
-                .get("snapshot")
-                .ok_or("frame sin snapshot")?;
+            let foto = frame.get("snapshot").ok_or("frame sin snapshot")?;
             vantare_ipc::snapshot_from_saved_json(&foto.to_string())
                 .map_err(|e| format!("escena: foto {indice}: {e}"))
         })
@@ -74,14 +72,16 @@ impl Canal {
             None => vantare_ipc::default_pipe_name().map_err(|e| e.to_string())?,
         };
         let demanda = demanda_relativo();
-        let suscriptor = Subscriber::connect_requested(&nombre, demanda, |_| true)
-            .map_err(|e| e.to_string())?;
+        let suscriptor =
+            Subscriber::connect_requested(&nombre, demanda, |_| true).map_err(|e| e.to_string())?;
         Ok(Self { suscriptor })
     }
 
     /// Cambia lo que se pide al núcleo (las señales de la disposición).
     pub fn pedir(&mut self, demanda: Demand) -> Result<(), String> {
-        self.suscriptor.set_demand(demanda).map_err(|e| e.to_string())
+        self.suscriptor
+            .set_demand(demanda)
+            .map_err(|e| e.to_string())
     }
 
     /// Espera hasta `espera` la siguiente foto; `None` si no llega ninguna.

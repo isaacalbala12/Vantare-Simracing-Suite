@@ -223,7 +223,7 @@ impl Obra<'_> {
         })
     }
     /// Sección de la columna principal; con `cuando` pasa a medir `otro`.
-    fn seccion(&self, id: &str, alto: f32, cambio: Option<(&str, f32)>, hijos: Vec<Value>) -> Value {
+    fn seccion(&self, id: &str, alto: f32, cambio: Option<(&str, f32)>, hijos: &[Value]) -> Value {
         let mut nodo = json!({
             "tipo": "caja",
             "id": id,
@@ -238,11 +238,15 @@ impl Obra<'_> {
 }
 
 pub(super) fn caja(id: &str, estilo: Value) -> Value {
-    json!({ "tipo": "caja", "id": id, "estilo": estilo })
+    let mut nodo = json!({ "tipo": "caja", "id": id });
+    nodo["estilo"] = estilo;
+    nodo
 }
 
 pub(super) fn texto(id: &str, contenido: &str, estilo: Value) -> Value {
-    json!({ "tipo": "texto", "id": id, "texto": contenido, "estilo": estilo })
+    let mut nodo = json!({ "tipo": "texto", "id": id, "texto": contenido });
+    nodo["estilo"] = estilo;
+    nodo
 }
 
 pub(super) fn con(mut base: Value, mas: Value) -> Value {
@@ -296,7 +300,7 @@ pub fn diseno(a: &Ajustes, zoom: f32) -> Diseno {
         "pausa",
         0.0,
         Some(("pausa", PAUSA)),
-        vec![texto(
+        &[texto(
             "pausa_texto",
             "{pausa_texto}",
             con(
@@ -305,7 +309,7 @@ pub fn diseno(a: &Ajustes, zoom: f32) -> Diseno {
             ),
         )],
     ));
-    hijos.push(o.seccion("base", margen_y + 1.0, None, Vec::new()));
+    hijos.push(o.seccion("base", margen_y + 1.0, None, &[]));
 
     let borde_acento = o.var("border_accent");
     let borde = if borde_acento > 0.0 {
@@ -578,7 +582,7 @@ fn franja(o: &Obra<'_>, ancho: f32) -> Value {
         "franja",
         o.var("padding_y") + 1.0,
         Some(("aviso_visible", 1.0 + alto + o.g("banner_gap"))),
-        vec![banda],
+        &[banda],
     )
 }
 
@@ -621,7 +625,10 @@ fn cabecera(o: &Obra<'_>, ancho: f32) -> Value {
     hijos.push(texto(
         "titulo",
         "{titulo}",
-        con(o.en(margen, 0.0, derecha - margen, h), json!({ "tipo": fuente, "color": color })),
+        con(
+            o.en(margen, 0.0, derecha - margen, h),
+            json!({ "tipo": fuente, "color": color }),
+        ),
     ));
     hijos.push(texto(
         "contexto",
@@ -640,7 +647,7 @@ fn cabecera(o: &Obra<'_>, ancho: f32) -> Value {
             ),
         ));
     }
-    o.seccion("cabecera", alto_total + o.var("header_gap"), None, hijos)
+    o.seccion("cabecera", alto_total + o.var("header_gap"), None, &hijos)
 }
 
 fn tira(o: &Obra<'_>, ancho: f32) -> Value {
@@ -697,7 +704,7 @@ fn tira(o: &Obra<'_>, ancho: f32) -> Value {
         "tira",
         o.n("relative.strip_height") + o.n("relative.strip_gap"),
         None,
-        vec![regla, puntos],
+        &[regla, puntos],
     )
 }
 
@@ -814,7 +821,12 @@ fn filas(o: &Obra<'_>, colocadas: &[(Columna, f32, f32)], ancho: f32) -> Value {
                 "dorsal",
                 "{fila.dorsal}",
                 con(
-                    o.en(x, (alto - o.g("number_height")) / 2.0, w, o.g("number_height")),
+                    o.en(
+                        x,
+                        (alto - o.g("number_height")) / 2.0,
+                        w,
+                        o.g("number_height"),
+                    ),
                     json!({
                         "tipo": o.mono(o.n("fonts.mono_small"), o.g("number_height")),
                         "color": "$color.tinta.{fila.clase}",
@@ -881,7 +893,8 @@ fn filas(o: &Obra<'_>, colocadas: &[(Columna, f32, f32)], ancho: f32) -> Value {
                         }),
                     ),
                 );
-                box_["estados"] = json!([{ "cuando": "fila.boxes", "estilo": { "fondo": o.c("box_fill") } }]);
+                box_["estados"] =
+                    json!([{ "cuando": "fila.boxes", "estilo": { "fondo": o.c("box_fill") } }]);
                 celdas.push(box_);
             }
         }
@@ -937,10 +950,16 @@ fn fantasmas(o: &Obra<'_>, ancho: f32) -> Value {
         let y = i as f32 * alto;
         let arriba = y + (alto - barra) / 2.0;
         let relleno = |x: f32, y: f32, w: f32, h: f32, radio: f32| {
-            con(o.en(x, y, w, h), json!({ "fondo": color, "radio": o.px(radio) }))
+            con(
+                o.en(x, y, w, h),
+                json!({ "fondo": color, "radio": o.px(radio) }),
+            )
         };
         let mut x = margen;
-        hijos.push(caja(&format!("e{i}a"), relleno(x, arriba, 16.0, barra, 2.0)));
+        hijos.push(caja(
+            &format!("e{i}a"),
+            relleno(x, arriba, 16.0, barra, 2.0),
+        ));
         x += 16.0 + o.g("cell_gap");
         hijos.push(caja(
             &format!("e{i}b"),
@@ -948,7 +967,10 @@ fn fantasmas(o: &Obra<'_>, ancho: f32) -> Value {
         ));
         x += punto + o.g("cell_gap");
         let nombre = 110.0 + ((i * 37) % 70) as f32;
-        hijos.push(caja(&format!("e{i}c"), relleno(x, arriba, nombre, barra, 2.0)));
+        hijos.push(caja(
+            &format!("e{i}c"),
+            relleno(x, arriba, nombre, barra, 2.0),
+        ));
         hijos.push(caja(
             &format!("e{i}d"),
             relleno(ancho - margen - 48.0, arriba, 48.0, barra, 2.0),
@@ -967,7 +989,7 @@ fn fantasmas(o: &Obra<'_>, ancho: f32) -> Value {
         "fantasmas",
         0.0,
         Some(("esperando", o.a.huecos() as f32 * alto)),
-        vec![grupo],
+        &[grupo],
     )
 }
 
@@ -983,7 +1005,10 @@ fn pie(o: &Obra<'_>, ancho: f32) -> Value {
         texto(
             id,
             campo,
-            con(o.en(x, y, ancho - margen - x, h), json!({ "tipo": letra, "color": muted })),
+            con(
+                o.en(x, y, ancho - margen - x, h),
+                json!({ "tipo": letra, "color": muted }),
+            ),
         )
     };
     let derecha = |id: &str, campo: &str| {
@@ -1023,7 +1048,11 @@ fn pie(o: &Obra<'_>, ancho: f32) -> Value {
         )
     };
     let leyenda_texto = |id: &str, contenido: &str| {
-        texto(id, contenido, json!({ "tipo": letra, "color": muted, "encoger": 0 }))
+        texto(
+            id,
+            contenido,
+            json!({ "tipo": letra, "color": muted, "encoger": 0 }),
+        )
     };
     let leyenda = json!({
         "tipo": "caja",
@@ -1049,7 +1078,11 @@ fn pie(o: &Obra<'_>, ancho: f32) -> Value {
                         json!({ "radio": o.px(punto / 2.0), "fondo": o.c("pulse") }),
                     ),
                 ),
-                izquierda("espera_texto", "{pie_sesion}", margen + punto + o.g("cell_gap")),
+                izquierda(
+                    "espera_texto",
+                    "{pie_sesion}",
+                    margen + punto + o.g("cell_gap"),
+                ),
             ],
         ),
         variante_pie(
@@ -1062,12 +1095,19 @@ fn pie(o: &Obra<'_>, ancho: f32) -> Value {
                 texto(
                     "flecha",
                     "▲",
-                    con(o.en(margen, y, 14.0, h), json!({ "tipo": letra, "color": o.c("loss") })),
+                    con(
+                        o.en(margen, y, 14.0, h),
+                        json!({ "tipo": letra, "color": o.c("loss") }),
+                    ),
                 ),
                 izquierda("trafico_texto", "{pie_trafico}", margen + 14.0),
                 derecha(
                     "trafico_consejo",
-                    if es { "deja hueco en la curva" } else { "leave room in the corner" },
+                    if es {
+                        "deja hueco en la curva"
+                    } else {
+                        "leave room in the corner"
+                    },
                 ),
             ],
         ),
@@ -1083,7 +1123,11 @@ fn pie(o: &Obra<'_>, ancho: f32) -> Value {
             vec![
                 izquierda(
                     "leyenda_texto",
-                    if es { "▲▼ s/vuelta recortados" } else { "▲▼ s/lap gained" },
+                    if es {
+                        "▲▼ s/vuelta recortados"
+                    } else {
+                        "▲▼ s/lap gained"
+                    },
                     margen,
                 ),
                 leyenda,
@@ -1093,11 +1137,14 @@ fn pie(o: &Obra<'_>, ancho: f32) -> Value {
     let linea = visible(
         caja(
             "pie_linea",
-            con(o.en(margen, hueco, interior, 1.0), json!({ "fondo": o.c("line") })),
+            con(
+                o.en(margen, hueco, interior, 1.0),
+                json!({ "fondo": o.c("line") }),
+            ),
         ),
         "pie_visible",
     );
     let mut hijos = vec![linea];
     hijos.extend(variantes);
-    o.seccion("pie", 0.0, Some(("pie_visible", y + h)), hijos)
+    o.seccion("pie", 0.0, Some(("pie_visible", y + h)), &hijos)
 }

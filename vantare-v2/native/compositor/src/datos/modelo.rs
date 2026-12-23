@@ -8,10 +8,10 @@ use std::collections::HashMap;
 
 use serde_json::{Value, json};
 use vantare_domain::DriverRating;
-use vantare_domain::widget_settings::look::{Accent, Look, Tone};
 use vantare_domain::format::{Language, PLACEHOLDER, Preferences, waiting_text};
 use vantare_domain::relative::{self, Banner, Board, PitExit, Row, Side};
 use vantare_domain::widget_settings::columns::MAX_CHARS_LIMIT;
+use vantare_domain::widget_settings::look::{Accent, Look, Tone};
 use vantare_domain::widget_settings::relative::{Settings, vantare_template};
 use vantare_domain::{CarId, Snapshot, SourceState};
 
@@ -125,13 +125,24 @@ impl Ajustes {
                     .filter(|c| {
                         c.enabled
                             && [
-                                "position", "class", "carNumber", "driverName", "gap", "bestLap",
+                                "position",
+                                "class",
+                                "carNumber",
+                                "driverName",
+                                "gap",
+                                "bestLap",
                                 "lastLap",
                             ]
                             .contains(&c.metric_id.as_str())
                     })
                     .take(7)
-                    .map(|c| (c.metric_id.clone(), c.width_preset.clone(), c.style.align.clone()))
+                    .map(|c| {
+                        (
+                            c.metric_id.clone(),
+                            c.width_preset.clone(),
+                            c.style.align.clone(),
+                        )
+                    })
                     .collect()
             }),
             pie: ajustes.footer_slots.clone(),
@@ -200,16 +211,23 @@ pub fn modelo(foto: &Snapshot, ajustes: &Ajustes) -> Value {
             .slots
             .iter()
             .enumerate()
-            .map(|(i, fila)| fila_de(fila.as_deref(), i, foto, ajustes, board.banner == Some(Banner::FullCourseYellow)))
+            .map(|(i, fila)| {
+                fila_de(
+                    fila.as_deref(),
+                    i,
+                    foto,
+                    ajustes,
+                    board.banner == Some(Banner::FullCourseYellow),
+                )
+            })
             .collect()
     };
     let atras = ajustes.contenido.range_behind;
     let rango = format!("±{}", ajustes.contenido.range_ahead.max(atras));
     let sesion_nombre = board.session.as_str();
     let fcy = !esperando && board.banner == Some(Banner::FullCourseYellow);
-    let leyenda = !esperando
-        && ajustes.tiene(Columna::Tendencia)
-        && matches!(pie, "ninguno" | "sesion");
+    let leyenda =
+        !esperando && ajustes.tiene(Columna::Tendencia) && matches!(pie, "ninguno" | "sesion");
     let pie = if leyenda { "leyenda" } else { pie };
     let puntos: Vec<Value> = if esperando || !ajustes.tira {
         Vec::new()
@@ -325,7 +343,7 @@ impl Memoria {
             }
             if fila["trafico"] == true && !fcy {
                 self.pulsando = true;
-                if (t / PULSO_S) as u64 % 2 == 0 {
+                if ((t / PULSO_S) as u64).is_multiple_of(2) {
                     fila["resalte"] = json!("trafico");
                 }
             }
@@ -392,7 +410,11 @@ fn fila_de(
     } else if fila.driver.is_empty() {
         PLACEHOLDER.to_owned()
     } else {
-        vantare_domain::standings::driver_name(&fila.driver, &ajustes.nombre_modo, ajustes.nombre_max)
+        vantare_domain::standings::driver_name(
+            &fila.driver,
+            &ajustes.nombre_modo,
+            ajustes.nombre_max,
+        )
     };
     let (rating, rating_texto) = match fila.rating {
         Some(DriverRating::Platinum) => ("platino", if es { "PLATINO" } else { "PLATINUM" }),
@@ -503,7 +525,11 @@ fn aviso_de(board: &Board, es: bool) -> (&'static str, String, String) {
         Some(Banner::FullCourseYellow) => ("fcy", "FCY".to_owned(), String::new()),
         Some(Banner::LocalYellow(sector)) => (
             "amarilla",
-            format!("{} · Sector {sector}", if es { "Amarilla" } else { "Yellow" }).to_uppercase(),
+            format!(
+                "{} · Sector {sector}",
+                if es { "Amarilla" } else { "Yellow" }
+            )
+            .to_uppercase(),
             String::new(),
         ),
         Some(Banner::InPits) => (

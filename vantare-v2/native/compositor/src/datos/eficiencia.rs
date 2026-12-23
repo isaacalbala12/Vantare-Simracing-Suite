@@ -110,7 +110,11 @@ fn fila_de(fila: Option<&Row>, indice: usize, raya: bool, a: &Ajustes) -> Value 
             "{}{} {}",
             if n > 0 { "+" } else { "−" },
             n.unsigned_abs(),
-            if a.prefs.language == Language::Es { "V" } else { "L" }
+            if a.prefs.language == Language::Es {
+                "V"
+            } else {
+                "L"
+            }
         )
     });
     json!({
@@ -200,10 +204,9 @@ fn columnas(a: &Ajustes) -> Vec<Columna> {
             let alinear = match c.2.as_deref() {
                 Some("left") => "inicio",
                 Some("center") => "centro",
-                Some(_) => "fin",
                 None if metrica == "driverName" => "inicio",
                 None if matches!(metrica, "position" | "class" | "carNumber") => "centro",
-                None => "fin",
+                Some(_) | None => "fin",
             };
             let columna = Columna {
                 metrica: c.0.clone(),
@@ -316,11 +319,35 @@ pub fn diseno(a: &Ajustes, z: f32) -> Diseno {
         }
         let fija = a.columnas_eficiencia.is_none();
         let (campo, viejo, peso, tamano, color) = match metrica.as_str() {
-            "position" => ("posicion", Some("posicion_viejo"), 600, 13.0, if fija { "#b9bbc1" } else { TINTA }),
-            "carNumber" => ("dorsal", None, 600, if fija { 11.0 } else { 13.0 }, if fija { "#a5a5ab" } else { TINTA }),
+            "position" => (
+                "posicion",
+                Some("posicion_viejo"),
+                600,
+                13.0,
+                if fija { "#b9bbc1" } else { TINTA },
+            ),
+            "carNumber" => (
+                "dorsal",
+                None,
+                600,
+                if fija { 11.0 } else { 13.0 },
+                if fija { "#a5a5ab" } else { TINTA },
+            ),
             "driverName" => ("piloto", None, 700, 14.0, TINTA),
-            "gap" => ("gap", Some("gap_viejo"), if fija { 650 } else { 600 }, 16.0, TINTA),
-            "bestLap" => ("mejor", Some("mejor_viejo"), 600, 13.0, if fija { "#e6e5e9" } else { TINTA }),
+            "gap" => (
+                "gap",
+                Some("gap_viejo"),
+                if fija { 650 } else { 600 },
+                16.0,
+                TINTA,
+            ),
+            "bestLap" => (
+                "mejor",
+                Some("mejor_viejo"),
+                600,
+                13.0,
+                if fija { "#e6e5e9" } else { TINTA },
+            ),
             "lastLap" => ("ultima", Some("ultima_viejo"), 600, 13.0, TINTA),
             _ => continue,
         };
@@ -347,7 +374,9 @@ pub fn diseno(a: &Ajustes, z: f32) -> Diseno {
             estados.push(json!({ "cuando": format!("fila.{viejo}"), "estilo": { "color": format!("{color}99") } }));
         }
         if campo == "piloto" {
-            estados.push(json!({ "cuando": "fila.con_vueltas", "estilo": { "ancho": px(cw - 37.0) } }));
+            estados.push(
+                json!({ "cuando": "fila.con_vueltas", "estilo": { "ancho": px(cw - 37.0) } }),
+            );
         }
         if campo == "posicion" && fija {
             estados.push(json!({ "cuando": "fila.jugador", "estilo": { "color": "#ffffff" } }));
@@ -389,9 +418,17 @@ pub fn diseno(a: &Ajustes, z: f32) -> Diseno {
     let par = |id: &str, etiqueta: &str, campo: &str, hay: &str| {
         let mut hijos = Vec::new();
         if !etiqueta.is_empty() {
-            hijos.push(texto(&format!("{id}_e"), etiqueta, json!({ "tipo": fuente(600, 11.0, 0.1, PIE), "color": APAGADO, "encoger": 0 })));
+            hijos.push(texto(
+                &format!("{id}_e"),
+                etiqueta,
+                json!({ "tipo": fuente(600, 11.0, 0.1, PIE), "color": APAGADO, "encoger": 0 }),
+            ));
         }
-        hijos.push(texto(&format!("{id}_v"), &format!("{{{campo}}}"), json!({ "tipo": fuente(650, 14.0, -0.01, PIE), "color": TINTA, "encoger": 0 })));
+        hijos.push(texto(
+            &format!("{id}_v"),
+            &format!("{{{campo}}}"),
+            json!({ "tipo": fuente(650, 14.0, -0.01, PIE), "color": TINTA, "encoger": 0 }),
+        ));
         json!({
             "tipo": "caja", "id": id,
             "estilo": { "direccion": "fila", "hueco": px(6.0), "alto": px(PIE), "encoger": 0 },
@@ -414,8 +451,18 @@ pub fn diseno(a: &Ajustes, z: f32) -> Diseno {
             json!([
                 par("sesion", "", "sesion", "hay_sesion"),
                 par("aire", if es { "AIRE" } else { "AIR" }, "aire", "hay_aire"),
-                par("temperatura", if es { "PISTA" } else { "TRACK" }, "temperatura", "hay_temperatura"),
-                par("viento", if es { "VIENTO" } else { "WIND" }, "viento", "hay_viento"),
+                par(
+                    "temperatura",
+                    if es { "PISTA" } else { "TRACK" },
+                    "temperatura",
+                    "hay_temperatura"
+                ),
+                par(
+                    "viento",
+                    if es { "VIENTO" } else { "WIND" },
+                    "viento",
+                    "hay_viento"
+                ),
             ]),
         ),
         "hay_pie",
@@ -441,7 +488,13 @@ pub fn diseno(a: &Ajustes, z: f32) -> Diseno {
     );
     let mut pie = caja("pie", en(0.0, alto - PIE, ANCHO, PIE));
     pie["hijos"] = json!([
-        visible(caja("pie_raya", con(en(0.0, 0.0, ANCHO, 1.0), json!({ "fondo": "#f5f5f51a" }))), "hay_pie"),
+        visible(
+            caja(
+                "pie_raya",
+                con(en(0.0, 0.0, ANCHO, 1.0), json!({ "fondo": "#f5f5f51a" }))
+            ),
+            "hay_pie"
+        ),
         campos,
         elegidas,
     ]);

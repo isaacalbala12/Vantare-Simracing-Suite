@@ -147,7 +147,7 @@ mod ventana {
 
     fn fotos(o: &Opciones) -> Result<Vec<Snapshot>, String> {
         match &o.escena {
-            Some(ruta) => nucleo::leer_escena(ruta).map_err(|e| e.to_string()),
+            Some(ruta) => nucleo::leer_escena(ruta),
             None => Ok(Vec::new()),
         }
     }
@@ -301,7 +301,7 @@ mod ventana {
         let parar = Arc::new(AtomicBool::new(false));
         let lector = if o.pipe {
             let (buzon, parar, aviso) = (buzon.clone(), parar.clone(), bucle.avisador());
-            let mut canal = nucleo::Canal::abrir(None).map_err(|e| e.to_string())?;
+            let mut canal = nucleo::Canal::abrir(None)?;
             Some(std::thread::spawn(move || {
                 let mut avisado = false;
                 while !parar.load(Ordering::Relaxed) {

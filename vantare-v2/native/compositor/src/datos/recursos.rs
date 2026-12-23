@@ -4,22 +4,51 @@ use std::path::Path;
 use super::diseno::diseno;
 use super::modelo::Ajustes;
 use crate::receta::{self, Carga};
+use vantare_domain::format::Preferences;
+use vantare_domain::widget_settings::relative::Settings;
 
 const FUENTES: [(&str, &[u8]); 9] = [
-    ("Inter-400.ttf", include_bytes!("../../../ui/assets/fonts/Inter-400.ttf")),
-    ("Inter-500.ttf", include_bytes!("../../../ui/assets/fonts/Inter-500.ttf")),
-    ("Inter-600.ttf", include_bytes!("../../../ui/assets/fonts/Inter-600.ttf")),
-    ("Inter-650.ttf", include_bytes!("../../../ui/assets/fonts/Inter-650.ttf")),
-    ("Inter-700.ttf", include_bytes!("../../../ui/assets/fonts/Inter-700.ttf")),
-    ("Inter-750.ttf", include_bytes!("../../../ui/assets/fonts/Inter-750.ttf")),
-    ("Inter-800.ttf", include_bytes!("../../../ui/assets/fonts/Inter-800.ttf")),
-    ("Rajdhani.ttf", include_bytes!("../../../ui/assets/fonts/Rajdhani.ttf")),
-    ("SpaceMono.ttf", include_bytes!("../../../ui/assets/fonts/SpaceMono.ttf")),
+    (
+        "Inter-400.ttf",
+        include_bytes!("../../../ui/assets/fonts/Inter-400.ttf"),
+    ),
+    (
+        "Inter-500.ttf",
+        include_bytes!("../../../ui/assets/fonts/Inter-500.ttf"),
+    ),
+    (
+        "Inter-600.ttf",
+        include_bytes!("../../../ui/assets/fonts/Inter-600.ttf"),
+    ),
+    (
+        "Inter-650.ttf",
+        include_bytes!("../../../ui/assets/fonts/Inter-650.ttf"),
+    ),
+    (
+        "Inter-700.ttf",
+        include_bytes!("../../../ui/assets/fonts/Inter-700.ttf"),
+    ),
+    (
+        "Inter-750.ttf",
+        include_bytes!("../../../ui/assets/fonts/Inter-750.ttf"),
+    ),
+    (
+        "Inter-800.ttf",
+        include_bytes!("../../../ui/assets/fonts/Inter-800.ttf"),
+    ),
+    (
+        "Rajdhani.ttf",
+        include_bytes!("../../../ui/assets/fonts/Rajdhani.ttf"),
+    ),
+    (
+        "SpaceMono.ttf",
+        include_bytes!("../../../ui/assets/fonts/SpaceMono.ttf"),
+    ),
 ];
 
 /// Receta con los ajustes de fábrica y tamaño natural.
 pub fn receta() -> Result<Carga, String> {
-    let fabrica = Ajustes::de(&Default::default(), Default::default());
+    let fabrica = Ajustes::de(&Settings::default(), Preferences::default());
     receta_de(&fabrica, 1.0)
 }
 

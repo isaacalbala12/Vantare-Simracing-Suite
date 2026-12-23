@@ -18,11 +18,49 @@ type Curva = &'static [(f64, f64)];
 
 /// (dorsal, segundos respecto al jugador —positivo delante—, vueltas).
 const COCHES: [(&str, Curva, i32); 8] = [
-    ("6", &[(0.0, 4.4), (18.0, 3.7), (28.0, 3.4), (33.0, -0.4), (38.0, -8.0), (50.0, -9.5)], 0),
-    ("51", &[(0.0, 1.3), (7.0, 0.5), (11.0, -0.6), (20.0, -1.6), (32.0, -2.2), (40.0, -0.7), (45.0, 0.6), (50.0, 1.3)], 0),
+    (
+        "6",
+        &[
+            (0.0, 4.4),
+            (18.0, 3.7),
+            (28.0, 3.4),
+            (33.0, -0.4),
+            (38.0, -8.0),
+            (50.0, -9.5),
+        ],
+        0,
+    ),
+    (
+        "51",
+        &[
+            (0.0, 1.3),
+            (7.0, 0.5),
+            (11.0, -0.6),
+            (20.0, -1.6),
+            (32.0, -2.2),
+            (40.0, -0.7),
+            (45.0, 0.6),
+            (50.0, 1.3),
+        ],
+        0,
+    ),
     ("50", &[(0.0, 0.0), (50.0, 0.0)], 0),
-    ("93", &[(0.0, 7.6), (18.0, 3.0), (25.0, 2.6), (34.0, -1.2), (50.0, -5.0)], -1),
-    ("8", &[(0.0, -3.1), (18.0, -2.6), (30.0, -2.8), (50.0, -1.8)], 0),
+    (
+        "93",
+        &[
+            (0.0, 7.6),
+            (18.0, 3.0),
+            (25.0, 2.6),
+            (34.0, -1.2),
+            (50.0, -5.0),
+        ],
+        -1,
+    ),
+    (
+        "8",
+        &[(0.0, -3.1), (18.0, -2.6), (30.0, -2.8), (50.0, -1.8)],
+        0,
+    ),
     ("20", &[(0.0, -6.0), (25.0, -5.3), (50.0, -5.6)], 0),
     ("46", &[(0.0, 9.0), (50.0, -9.0)], 0),
     ("77", &[(0.0, -8.0), (50.0, -13.0)], 0),
@@ -54,7 +92,11 @@ impl Demo {
             .into_iter()
             .next()
             .ok_or("la escena de demostración está vacía")?;
-        let jugador = base.state.player_car().ok_or("la escena no tiene jugador")?.clone();
+        let jugador = base
+            .state
+            .player_car()
+            .ok_or("la escena no tiene jugador")?
+            .clone();
         let cars = &mut base.state.cars;
         cars.retain(|c| COCHES.iter().any(|(d, ..)| *d == c.number));
         // Los coches del guion que la escena no trae se copian del jugador.
@@ -97,8 +139,7 @@ impl Demo {
         // Distancia recorrida respecto al jugador, para ordenar la carrera.
         let mut orden = Vec::new();
         for coche in &mut foto.state.cars {
-            let Some(&(dorsal, curva, vueltas)) =
-                COCHES.iter().find(|(d, ..)| *d == coche.number)
+            let Some(&(dorsal, curva, vueltas)) = COCHES.iter().find(|(d, ..)| *d == coche.number)
             else {
                 continue;
             };

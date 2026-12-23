@@ -2,6 +2,15 @@
 //! fotos del núcleo por su tubería. Conducta de `vantare-overlays`: disposición
 //! guardada, `--control-stdin`, `--start-hidden` y clics que atraviesan.
 
+// Geometría y tiempos: conversiones entre enteros pequeños y coma flotante.
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_precision_loss,
+    clippy::cast_sign_loss,
+    // Un diseño declarativo se lee mejor entero que troceado.
+    clippy::too_many_lines
+)]
+
 #[cfg(all(feature = "paquete", feature = "desarrollo-sin-derechos"))]
 compile_error!("el paquete para usuarios no puede compilarse sin comprobación de derechos");
 
@@ -54,9 +63,12 @@ mod programa {
     use vantare_compositor::plataforma::{Bucle, Modo, Plataforma, Suceso};
     use vantare_domain::Snapshot;
     use vantare_domain::format::{Language, waiting_text};
+    use vantare_domain::geometry::Geometry;
+    use vantare_domain::widget_session::ShowIn;
     use vantare_domain::widget_settings::Settings;
+    use vantare_domain::widget_settings::relative::Settings as RelativeSettings;
     use vantare_ipc::control::Feed;
-    use vantare_ipc::layout::{Document, Instance, Layout, Presentation};
+    use vantare_ipc::layout::{Document, Instance, Layout, OffTrack, Presentation};
     use windows::Win32::Foundation::{COLORREF, LPARAM, RECT};
     use windows::Win32::Graphics::Gdi::{
         EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO,
@@ -145,7 +157,9 @@ mod programa {
                 let mut avisado = false;
                 while !cerrar.load(Ordering::Relaxed) {
                     if !avisado && canal.incompatible() {
-                        eprintln!("Componentes incompatibles. Reinstala la misma versión de Vantare");
+                        eprintln!(
+                            "Componentes incompatibles. Reinstala la misma versión de Vantare"
+                        );
                         avisado = true;
                     }
                     if let Some(nueva) = demanda.lock().ok().and_then(|mut d| d.take())
@@ -217,9 +231,7 @@ mod programa {
                                 lienzo = Lienzo::nuevo(sitio, &ajustes, &fuentes)?;
                                 siguiente_demo -= antes - lienzo.ahora()?;
                             }
-                            tabla = foto
-                                .as_deref()
-                                .map(|f| memoria.pintar(f, &ajustes, ahora));
+                            tabla = foto.as_deref().map(|f| memoria.pintar(f, &ajustes, ahora));
                             lienzo.opacidad(&layout)?;
                             pendiente = true;
                         }
@@ -242,9 +254,7 @@ mod programa {
                 }
                 // Destellos y pulso caducan sin foto nueva.
                 if memoria.activa() {
-                    tabla = foto
-                        .as_deref()
-                        .map(|f| memoria.pintar(f, &ajustes, ahora));
+                    tabla = foto.as_deref().map(|f| memoria.pintar(f, &ajustes, ahora));
                     pendiente = true;
                 }
             }
@@ -252,16 +262,15 @@ mod programa {
                 pendiente = false;
                 let idioma = layout.preferences.language;
                 let permitido = derechos.as_ref().is_none_or(|d| d.permitido);
-                let mut m = if !permitido {
-                    modelo_de_texto(sin_acceso(idioma), &ajustes)
+                let mut m = if permitido {
+                    tabla
+                        .clone()
+                        .unwrap_or_else(|| modelo_de_texto(waiting_text(idioma, false), &ajustes))
                 } else {
-                    tabla.clone().unwrap_or_else(|| {
-                        modelo_de_texto(waiting_text(idioma, false), &ajustes)
-                    })
+                    modelo_de_texto(sin_acceso(idioma), &ajustes)
                 };
-                let visible = !oculto
-                    && instancia_visible
-                    && disposicion::visible(&layout, foto.as_deref());
+                let visible =
+                    !oculto && instancia_visible && disposicion::visible(&layout, foto.as_deref());
                 m["en_garaje"] = json!(!visible);
                 let estado = match (visible, permitido) {
                     (false, _) => "oculto (disposición, sesión, fuera de pista o sin mostrar)",
@@ -271,7 +280,7 @@ mod programa {
                 };
                 if estado != ultimo_estado {
                     println!("{estado}");
-                    ultimo_estado = estado.to_owned();
+                    estado.clone_into(&mut ultimo_estado);
                 }
                 if let Err(e) = lienzo.pintar(&m) {
                     eprintln!("{e}; se reconstruye la ventana");
@@ -342,11 +351,11 @@ mod programa {
             x,
             y,
             visible: true,
-            show_in: Default::default(),
+            show_in: ShowIn::default(),
             opacity: 1.0,
-            geometry: Default::default(),
-            settings: Settings::Relative(Default::default()),
-            off_track: Default::default(),
+            geometry: Geometry::default(),
+            settings: Settings::Relative(RelativeSettings::default()),
+            off_track: OffTrack::default(),
         });
         layout
     }
@@ -399,12 +408,7 @@ mod programa {
         let mut lista: Vec<(bool, Monitor)> = Vec::new();
         // SAFETY: enumeración síncrona; el puntero no sobrevive a la llamada.
         let bien = unsafe {
-            EnumDisplayMonitors(
-                None,
-                None,
-                Some(anotar),
-                LPARAM((&raw mut lista) as isize),
-            )
+            EnumDisplayMonitors(None, None, Some(anotar), LPARAM((&raw mut lista) as isize))
         };
         if !bien.as_bool() {
             eprintln!("no se pudieron enumerar los monitores");
@@ -420,7 +424,11 @@ mod programa {
     }
 
     impl Lienzo {
-        fn nuevo(sitio: Sitio, ajustes: &Ajustes, fuentes: &std::path::Path) -> Result<Self, String> {
+        fn nuevo(
+            sitio: Sitio,
+            ajustes: &Ajustes,
+            fuentes: &std::path::Path,
+        ) -> Result<Self, String> {
             let region = RECT {
                 left: sitio.x,
                 top: sitio.y,
@@ -461,17 +469,17 @@ mod programa {
                 .escena
                 .actualizar(modelo, ahora, &self.plataforma.texto)
                 .map_err(|e| e.to_string())?;
-            self.aplicar(lote)
+            self.aplicar(&lote)
         }
 
         fn avanzar(&mut self, t: Instante) -> Result<(), String> {
             let lote = self.escena.avanzar(t).map_err(|e| e.to_string())?;
-            self.aplicar(lote)
+            self.aplicar(&lote)
         }
 
-        fn aplicar(&mut self, lote: Lote) -> Result<(), String> {
+        fn aplicar(&mut self, lote: &Lote) -> Result<(), String> {
             if !lote.operaciones.is_empty() {
-                self.plataforma.aplicar(&lote).map_err(|e| e.to_string())?;
+                self.plataforma.aplicar(lote).map_err(|e| e.to_string())?;
             }
             Ok(())
         }
@@ -576,7 +584,7 @@ mod programa {
             .map(|generacion| generacion.join("bin/vantare-core.exe"))
             .filter_map(|p| Some((std::fs::metadata(&p).ok()?.modified().ok()?, p)))
             .collect();
-        nucleos.sort_by(|a, b| b.0.cmp(&a.0));
+        nucleos.sort_by_key(|n| std::cmp::Reverse(n.0));
         nucleos.into_iter().map(|(_, p)| p).collect()
     }
 }

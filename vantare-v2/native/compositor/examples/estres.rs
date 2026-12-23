@@ -298,7 +298,7 @@ mod estres {
         let fotos = nucleo::leer_escena(
             Path::new(BASE).join("../ui/fixtures/relative-vantare-carrera.scene.json"),
         )
-        .map_err(|e| e.to_string())?;
+        ?;
         let foto = fotos.get(1).ok_or("la escena necesita la foto 1")?;
         let modelo = nucleo::modelo(foto, nucleo::Ajustes::default());
         let mut escena = Escena::nueva(carga.receta);

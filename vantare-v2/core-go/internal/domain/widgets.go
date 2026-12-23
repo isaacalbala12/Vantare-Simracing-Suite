@@ -113,7 +113,7 @@ func (w WidgetSettings) MarshalJSON() ([]byte, error) {
 
 func (w *WidgetSettings) UnmarshalJSON(data []byte) error {
 	var head struct {
-		Kind string `json:"kind" required:"true"`
+		Kind string `json:"kind"`
 	}
 	if err := jsonx.Unmarshal(data, &head); err != nil {
 		return err

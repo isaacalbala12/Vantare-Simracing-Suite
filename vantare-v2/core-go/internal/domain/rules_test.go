@@ -329,3 +329,15 @@ func TestDegradeByLevel(t *testing.T) {
 		}
 	}
 }
+
+// show_in lleva deny_unknown_fields en Rust, también dentro de un documento que
+// ignora lo desconocido.
+func TestShowInRejectsUnknownFields(t *testing.T) {
+	var s ShowIn
+	if err := jsonx.Unmarshal([]byte(`{"race":false}`), &s); err != nil || s != (ShowIn{true, true, false}) {
+		t.Fatal(s, err)
+	}
+	if jsonx.Unmarshal([]byte(`{"warmup":true}`), &s) == nil {
+		t.Fatal("campo desconocido aceptado")
+	}
+}

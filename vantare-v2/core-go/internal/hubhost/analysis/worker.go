@@ -525,9 +525,9 @@ func (w *worker) compare(j *job) (any, *module.Error) {
 		sb, failed = reader.samples(b, j.deadline, j.check)
 	}
 	if failed == nil && !reader.timed {
-		failed = reader.rebuildLap(a, sa, j)
+		failed = reader.rebuildLap(a, sa, j.deadline, j.check)
 		if failed == nil && j.a != j.b {
-			failed = reader.rebuildLap(b, sb, j)
+			failed = reader.rebuildLap(b, sb, j.deadline, j.check)
 		}
 	}
 	var out *Compare
@@ -550,12 +550,4 @@ func (w *worker) compare(j *job) (any, *module.Error) {
 		return nil, failed
 	}
 	return out, nil
-}
-
-func (r *Reader) rebuildLap(lap Lap, samples []*Sample, j *job) *module.Error {
-	ticks, failed := r.ticks(lap, samples, j.deadline, j.check)
-	if failed == nil && len(ticks) > 0 {
-		rebuild(ticks)
-	}
-	return failed
 }

@@ -121,12 +121,9 @@ func rebuild(ticks []tick) {
 	}
 }
 
-// ticks empareja las fotos de una vuelta con su secuencia. Devuelve nil si el
-// ayudante no la da o no coincide con lo leído.
-func (r *Reader) ticks(lap Lap, samples []*Sample, deadline time.Time, alive func() *module.Error) ([]tick, *module.Error) {
-	var out []tick
+// walk recorre las fotos en bruto de una vuelta hasta que each devuelva false.
+func (r *Reader) walk(lap Lap, deadline time.Time, alive func() *module.Error, each func(rawSample) bool) *module.Error {
 	var stopped *module.Error
-	at := 0
 	err := r.stable(deadline, func() error {
 		for after := lap.FirstChunk - 1; ; {
 			if stopped = alive(); stopped != nil {
@@ -142,23 +139,50 @@ func (r *Reader) ticks(lap Lap, samples []*Sample, deadline time.Time, alive fun
 					return nil
 				}
 				after = c.index
-				for _, raw := range c.samples {
-					for at < len(samples) && samples[at] == nil {
-						at++
-					}
-					if at == len(samples) {
+				for _, s := range c.samples {
+					if !each(s) {
 						return nil
 					}
-					out = append(out, tick{samples[at], raw.sequence})
-					at++
 				}
 			}
 		}
 	})
 	if err != nil {
-		return nil, hostError(err)
+		return hostError(err)
 	}
-	return out, stopped
+	return stopped
+}
+
+// rebuildLap empareja las fotos ya leídas con su secuencia y rehace sus tiempos.
+func (r *Reader) rebuildLap(lap Lap, samples []*Sample, deadline time.Time, alive func() *module.Error) *module.Error {
+	var ticks []tick
+	at := 0
+	failed := r.walk(lap, deadline, alive, func(raw rawSample) bool {
+		for at < len(samples) && samples[at] == nil {
+			at++
+		}
+		if at == len(samples) {
+			return false
+		}
+		ticks = append(ticks, tick{samples[at], raw.sequence})
+		at++
+		return true
+	})
+	if failed == nil && len(ticks) > 0 {
+		rebuild(ticks)
+	}
+	return failed
+}
+
+// lapPeriod mide el periodo de grabación con las fotos de una vuelta.
+func (r *Reader) lapPeriod(lap Lap, deadline time.Time, alive func() *module.Error) (float64, *module.Error) {
+	var ticks []tick
+	failed := r.walk(lap, deadline, alive, func(s rawSample) bool {
+		ticks = append(ticks, tick{&Sample{Distance: &s.distance.Value, Speed: &s.speed.Value,
+			Throttle: &s.throttle.Value, Brake: &s.brake.Value}, s.sequence})
+		return len(ticks) < MaxSamples
+	})
+	return period(ticks), failed
 }
 
 // lapSeconds es la duración de una vuelta por sus secuencias de inicio y cierre.
@@ -188,6 +212,7 @@ func (r *Reader) retime(laps []Lap, deadline time.Time, alive func() *module.Err
 	if r.timed {
 		return nil
 	}
+	// El periodo es el de toda la grabación; sin él (fotos sueltas) no se toca.
 	seconds, measured := 0.0, false
 	for i := range laps {
 		lap := &laps[i]
@@ -197,23 +222,19 @@ func (r *Reader) retime(laps []Lap, deadline time.Time, alive func() *module.Err
 		if err := alive(); err != nil {
 			return err
 		}
+		if !measured {
+			var failed *module.Error
+			if seconds, failed = r.lapPeriod(*lap, deadline, alive); failed != nil {
+				return failed
+			}
+			measured = true
+		}
+		if seconds == 0 {
+			return nil
+		}
 		if lap.OfficialMs != nil && *lap.OfficialMs > 0 {
 			official := float64(*lap.OfficialMs) / 1000
 			lap.LastElapsedS = &official
-			continue
-		}
-		if !measured { // una vez: el periodo es el de toda la grabación
-			samples, failed := r.samples(*lap, deadline, alive)
-			if failed != nil {
-				return failed
-			}
-			ticks, failed := r.ticks(*lap, samples, deadline, alive)
-			if failed != nil {
-				return failed
-			}
-			seconds, measured = period(ticks), true
-		}
-		if seconds == 0 {
 			continue
 		}
 		err := r.stable(deadline, func() error {

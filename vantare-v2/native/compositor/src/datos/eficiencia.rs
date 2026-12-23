@@ -542,7 +542,7 @@ pub fn diseno(a: &Ajustes, z: f32) -> Diseno {
             {
                 "tipo": "caja", "id": "pausa", "visible": "pausa",
                 "estilo": en(0.0, alto, ANCHO, PAUSA),
-                "hijos": [texto("pausa_texto", "{pausa_texto}", con(en(8.0, 3.0, 200.0, 16.0), json!({ "tipo": fuente(600, 11.0, 0.02, 16.0), "color": "#ffffff" })))],
+                "hijos": [texto("pausa_texto", "{pausa_texto}", con(en(12.0, 3.0, 200.0, 16.0), json!({ "tipo": fuente(600, 11.0, 0.02, 16.0), "color": "#ffffff" })))],
             },
         ],
     });

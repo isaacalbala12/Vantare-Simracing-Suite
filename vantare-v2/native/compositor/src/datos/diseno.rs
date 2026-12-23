@@ -304,7 +304,7 @@ pub fn diseno(a: &Ajustes, zoom: f32) -> Diseno {
             "pausa_texto",
             "{pausa_texto}",
             con(
-                o.en(8.0, 0.0, ancho - 16.0, PAUSA - 4.0),
+                o.en(o.var("padding_x"), 0.0, ancho - 2.0 * o.var("padding_x"), PAUSA - 4.0),
                 json!({ "tipo": o.fuente("Inter", 600, 11.0, 0.02, PAUSA - 4.0), "color": "#ffffff" }),
             ),
         )],

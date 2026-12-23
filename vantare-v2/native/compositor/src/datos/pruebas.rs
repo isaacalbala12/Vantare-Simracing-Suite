@@ -378,15 +378,22 @@ fn capturas() {
         let lote = escena
             .actualizar(&m, Instante(0.0), &texto)
             .expect("maquetación");
+        // El desenfoque de 26 DIP ocupa hasta tres sigmas, más el offset de 10 DIP.
+        let margen = if ajustes.aspecto == vantare_domain::widget_settings::look::Look::Eficiencia {
+            0.0
+        } else {
+            (90.0 * zoom).ceil()
+        };
         let tamano = (
-            ((super::diseno::ancho(&ajustes) + 30.0) * zoom) as u32,
-            ((super::diseno::alto(&ajustes) + 30.0) * zoom) as u32,
+            (super::diseno::ancho(&ajustes) * zoom + 2.0 * margen).ceil() as u32,
+            (super::diseno::alto(&ajustes) * zoom + 2.0 * margen).ceil() as u32,
         );
         lienzo
-            .capturar(
+            .capturar_con_origen(
                 &lote,
                 Instante(30.0),
                 tamano,
+                (margen, margen),
                 &destino.join(format!("{nombre}.png")),
             )
             .expect("captura");

@@ -309,6 +309,18 @@ impl CapturaSoftware {
         tamano: (u32, u32),
         ruta: &Path,
     ) -> Resultado<()> {
+        self.capturar_con_origen(lote, instante, tamano, (0.0, 0.0), ruta)
+    }
+
+    /// Compone a 96 DPI, desplazando el origen para incluir tinta exterior.
+    pub fn capturar_con_origen(
+        &self,
+        lote: &Lote,
+        instante: Instante,
+        tamano: (u32, u32),
+        origen: (f32, f32),
+        ruta: &Path,
+    ) -> Resultado<()> {
         super::validar::lote(&self.texto, BTreeMap::new(), lote)?;
         let mut capas = BTreeMap::<CapaId, CapaSoftware>::new();
         for op in &lote.operaciones {
@@ -401,7 +413,7 @@ impl CapturaSoftware {
             texto: &self.texto,
             capas,
         }
-        .capturar(None, instante, tamano, 96.0, (0.0, 0.0))?
+        .capturar(None, instante, tamano, 96.0, origen)?
         .guardar(ruta)
     }
 }

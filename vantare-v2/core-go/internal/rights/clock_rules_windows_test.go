@@ -10,7 +10,7 @@ func TestStartupClockStepBackIsToleratedOnceAndGainsNothing(t *testing.T) {
 	root := t.TempDir()
 	o := open(t, root, keys, wall(100))
 	must(t, o.Install(credential, wall(100), 0))
-	advance(t, o, photo(false), 5000, 1)
+	advance(t, o, photo(false), 5000, 4900)
 	restart := func(at int64) {
 		must(t, o.Close())
 		o = open(t, root, keys, wall(at))

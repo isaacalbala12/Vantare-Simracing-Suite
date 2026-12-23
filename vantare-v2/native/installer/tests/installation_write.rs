@@ -2321,7 +2321,9 @@ fn relay_fault(fault: &str) {
     )
     .expect_err(fault);
     drop((denied, busy));
-    assert_eq!(error.code, 1, "{fault}");
+    // Ocupado tiene su propio código; no es un fallo de la instalación.
+    let code = if fault == "busy-document" { 2 } else { 1 };
+    assert_eq!(error.code, code, "{fault}");
     let after = fs::read(fixture.root.join("state.json")).expect("state");
     assert_eq!(after, state, "{fault}");
     assert_eq!(fixture.active(), old, "{fault}");
@@ -7531,9 +7533,9 @@ fn revision_un_setup_cortado_no_convierte_la_version_confirmada_en_una_a_prueba(
     // Lo que hace el lanzador con marcador y una activa que no arranca.
     let recovery = operations::rollback(&fixture.root);
     let reverted = fixture.active() == old;
-    let rejected = disk::read_json(&fixture.root.join("update-status.json"), None).unwrap()
-        ["rejectedVersion"]
-        .clone();
+    let rejected =
+        disk::read_json(&fixture.root.join("update-status.json"), None).unwrap()["rejectedVersion"]
+            .clone();
     // Y el Setup siguiente parte ya de los datos viejos.
     fixture
         .install(&fixture.package("1.0.2"), Mode::Auto, false, false)
@@ -7559,7 +7561,11 @@ fn revision_un_setup_mas_nuevo_cortado_no_impide_abrir_la_que_funcionaba() {
         .unwrap()
         .iter()
         .filter_map(|file| file["path"].as_str())
-        .find(|path| !Path::new(path).extension().is_some_and(|e| e == "exe" || e == "sha256"))
+        .find(|path| {
+            !Path::new(path)
+                .extension()
+                .is_some_and(|e| e == "exe" || e == "sha256")
+        })
         .expect("asset")
         .to_owned();
     fs::write(fixture.active().join(&member), b"otro contenido").unwrap();
@@ -7569,7 +7575,9 @@ fn revision_un_setup_mas_nuevo_cortado_no_impide_abrir_la_que_funcionaba() {
     if fixture.root.join("boot-pending.json").exists() {
         let confirmed = operations::confirm(&fixture.root).map_err(|error| error.message);
         let back = operations::rollback_retryable(&fixture.root).map_err(|error| error.message);
-        panic!("{member}: el lanzador la abre, no la confirma ({confirmed:?}) y la mata ({back:?})");
+        panic!(
+            "{member}: el lanzador la abre, no la confirma ({confirmed:?}) y la mata ({back:?})"
+        );
     }
 }
 
@@ -7591,7 +7599,10 @@ fn revision_un_setup_mas_antiguo_no_entra_sobre_una_activa_sin_manifiesto() {
             entered.push(status);
         }
     }
-    assert!(entered.is_empty(), "la 1.0.0 entra sobre la 1.0.1 con status {entered:?}");
+    assert!(
+        entered.is_empty(),
+        "la 1.0.0 entra sobre la 1.0.1 con status {entered:?}"
+    );
 }
 
 #[test]
@@ -7622,4 +7633,299 @@ fn revision_una_reparacion_que_fallo_no_vuelve_como_anterior() {
         .install(&fixture.package("1.0.1"), Mode::Auto, false, false)
         .expect("setup");
     assert_ne!(previous_of(&fixture.root), Some(generation_name(&failed)));
+}
+
+/// La primera prueba de la revisión, mirando `state.json` en vez de verificar
+/// una activa que está dañada a propósito.
+#[test]
+fn a_cut_repair_never_puts_the_confirmed_version_on_trial() {
+    let fixture = Fixture::new();
+    let (old, active) = used_for_weeks(&fixture);
+    fs::write(active.join("bin/vantare.exe"), b"damaged").expect("damage");
+    cut_at(&fixture, &fixture.package("1.0.1"), "staged", true);
+    operations::discard_stale_boot_marker(&fixture.root).expect("next start");
+    assert!(operations::rollback(&fixture.root).is_err());
+    assert_eq!(state_active(&fixture.root), generation_name(&active));
+    assert_eq!(previous_of(&fixture.root), Some(generation_name(&old)));
+    fixture
+        .install(&fixture.package("1.0.2"), Mode::Auto, false, false)
+        .expect("setup");
+    operations::confirm(&fixture.root).expect("confirm");
+    assert!(fixture.data().join("semanas.bin").exists());
+}
+
+/// Un Rust publicado no entiende más que `boot-pending.json`: antes de activar
+/// no se toca el que ya hay, ni se deja uno que no describa su instalación.
+#[test]
+fn a_setup_cut_before_activating_leaves_what_an_old_launcher_reads() {
+    for pending in [true, false] {
+        let fixture = Fixture::new();
+        let (_, active) = pending_pair(&fixture);
+        if !pending {
+            operations::confirm(&fixture.root).expect("confirm");
+            fs::write(active.join("bin/vantare.exe"), b"damaged").unwrap();
+        }
+        let marker = fixture.root.join("boot-pending.json");
+        let before = fs::read(&marker).ok();
+        cut_at(&fixture, &fixture.package("1.0.2"), "before-commit", true);
+        assert_eq!(fs::read(&marker).ok(), before, "{pending}");
+    }
+}
+
+#[test]
+fn uninstall_waits_for_the_launcher_between_apply_and_start() {
+    let fixture = Fixture::new();
+    pending_pair(&fixture);
+    let launcher = disk::lock(&fixture.root, ".bootstrap.lock").expect("launcher");
+    let cancel = AtomicBool::new(false);
+    let mut control = Control {
+        cancel: &cancel,
+        progress: &mut |_| {},
+        checkpoint: &mut |_| Ok(()),
+        warning: &mut |_| {},
+    };
+    let refused = operations::uninstall(&fixture.root, "beta", &mut control, |_| Ok(()))
+        .expect_err("launcher running");
+    assert_eq!(refused.code, 2, "{refused}");
+    assert!(fixture.root.join("state.json").is_file());
+    drop(launcher);
+    operations::uninstall(&fixture.root, "beta", &mut control, |_| Ok(())).expect("uninstall");
+}
+
+#[test]
+fn an_unknown_installed_version_is_read_from_its_own_launcher() {
+    let fixture = Fixture::new();
+    fixture
+        .install(&fixture.package("1.0.0"), Mode::Auto, false, false)
+        .expect("install");
+    let active = fixture.active();
+    // Como la deja un Rust publicado: sin registro; el recurso de versión del
+    // ejecutable de Windows hace de `FILEVERSION`.
+    fs::remove_file(fixture.root.join("generation-record.json")).expect("record");
+    let system = PathBuf::from(std::env::var_os("WINDIR").expect("windows")).join("System32");
+    fs::copy(system.join("cmd.exe"), active.join("bin/vantare.exe")).expect("launcher");
+    damage(&active, "manifest ausente");
+    let view = Installation::read_tolerant(&fixture.root).expect("read");
+    let version = view.installed_version().expect("from the resource");
+    assert!(version.starts_with("10."), "{version}");
+    let refused = fixture
+        .install(&fixture.package("1.0.0"), Mode::Auto, false, false)
+        .expect_err("older than the installed launcher");
+    assert_eq!(refused.code, 3, "{refused}");
+}
+
+// Todos los estados: solo invariantes. Los datos no se pierden, nunca queda
+// activa la que no arrancó y siempre hay salida.
+
+fn state_active(root: &Path) -> String {
+    disk::read_json(&root.join("state.json"), None).expect("state")["active"]["generation"]
+        .as_str()
+        .expect("active")
+        .to_owned()
+}
+fn copy_tree(from: &Path, to: &Path) {
+    fs::create_dir_all(to).expect("folder");
+    for entry in fs::read_dir(from).expect("read") {
+        let entry = entry.expect("entry");
+        let target = to.join(entry.file_name());
+        if entry.file_type().expect("type").is_dir() {
+            copy_tree(&entry.path(), &target);
+        } else {
+            fs::copy(entry.path(), target).expect("copy");
+        }
+    }
+}
+const PREVIOUS: [&str; 4] = ["ausente", "sana", "dañada", "rechazada"];
+const MARKERS: [&str; 6] = [
+    "ausente",
+    "de la activa",
+    "huérfana",
+    "huérfana con superseded",
+    "antiguo",
+    "corrupto",
+];
+const LATEST: &[u8] = b"lo ultimo que hizo el usuario";
+
+struct Case {
+    fixture: Fixture,
+    /// La generación que no llegó a arrancar, si la hay.
+    failed: Option<String>,
+    /// La generación que tenía lo último del usuario.
+    holder: String,
+    version: &'static str,
+}
+fn case(base: &Fixture, previous: &str, active: &str, marker: &str) -> Case {
+    let fixture = Fixture::new();
+    copy_tree(&base.root, &fixture.root);
+    let state = disk::read_json(&fixture.root.join("state.json"), None).expect("state");
+    let generations = fixture.root.join("generations");
+    let holder = state_active(&fixture.root);
+    let behind = state["previous"]["generation"].as_str().unwrap_or("");
+    fs::write(generations.join(&holder).join("data/latest.bin"), LATEST).expect("latest");
+    let version = if previous == "rechazada" || previous == "ausente" {
+        "1.0.0"
+    } else {
+        "1.0.1"
+    };
+    let of_active = json!({"schema":1,"version":version,"previous":behind,
+        "stagedGeneration":holder,"manifestSha256":state["active"]["manifest_sha256"]});
+    let mut orphan = json!({"schema":1,"version":"9.0.0","previous":behind,
+        "stagedGeneration":"c".repeat(32),"manifestSha256":"d".repeat(64)});
+    let content = match marker {
+        "ausente" => None,
+        "de la activa" => Some(of_active.to_string()),
+        "huérfana" => Some(orphan.to_string()),
+        "huérfana con superseded" => {
+            orphan["superseded"] = of_active;
+            Some(orphan.to_string())
+        }
+        "antiguo" => Some(json!({"schema":1,"version":version,"previous":behind}).to_string()),
+        _ => Some("{".into()),
+    };
+    if let Some(content) = content {
+        fs::write(fixture.root.join("boot-pending.json"), content).expect("marker");
+    }
+    if previous == "dañada" {
+        fs::write(generations.join(behind).join("bin/vantare.exe"), b"damaged").expect("previous");
+    }
+    match active {
+        "dañada" => {
+            fs::write(
+                generations.join(&holder).join("bin/vantare.exe"),
+                b"damaged",
+            )
+            .expect("active");
+        }
+        "sin manifiesto" => damage(&generations.join(&holder), "manifest ausente"),
+        _ => {}
+    }
+    Case {
+        failed: (previous == "rechazada").then(|| behind.to_owned()),
+        fixture,
+        holder,
+        version,
+    }
+}
+/// Lo último del usuario sigue en la activa o en una generación referenciada; y
+/// en la suya nunca se borra. La que no arrancó no vuelve a estar activa.
+fn invariants(case: &Case, referenced: bool, why: &str) {
+    let root = &case.fixture.root;
+    let active = state_active(root);
+    let generations = root.join("generations");
+    let has = |id: &str| {
+        fs::read(generations.join(id).join("data/latest.bin")).is_ok_and(|data| data == LATEST)
+    };
+    assert!(has(&case.holder), "{why}: datos borrados");
+    if referenced {
+        assert!(
+            has(&active) || previous_of(root).is_some_and(|previous| has(&previous)),
+            "{why}: datos sin referencia"
+        );
+    }
+    assert_ne!(
+        Some(&active),
+        case.failed.as_ref(),
+        "{why}: activa la que falló"
+    );
+}
+/// Un Setup igual o más nuevo entra siempre y deja la activa entera.
+fn exit_with(case: &Case, setup: &str, why: &str) {
+    let fixture = &case.fixture;
+    let had_latest = fs::read(
+        fixture
+            .root
+            .join("generations")
+            .join(state_active(&fixture.root))
+            .join("data/latest.bin"),
+    )
+    .is_ok();
+    fixture
+        .install(&fixture.package(setup), Mode::Auto, false, false)
+        .unwrap_or_else(|error| panic!("{why}: sin salida: {error}"));
+    if fixture.root.join("boot-pending.json").exists() {
+        operations::confirm(&fixture.root).unwrap_or_else(|error| panic!("{why}: {error}"));
+    }
+    invariants(case, false, why);
+    let active = fixture.active();
+    if had_latest {
+        assert_eq!(
+            read(&active.join("data/latest.bin")),
+            LATEST,
+            "{why}: datos"
+        );
+    }
+}
+fn every_state(active: &str) {
+    for previous in PREVIOUS {
+        let base = Fixture::new();
+        base.install(&base.package("1.0.0"), Mode::Auto, false, false)
+            .expect("base");
+        if previous != "ausente" {
+            base.install(&base.package("1.0.1"), Mode::Auto, false, false)
+                .expect("base update");
+            if previous == "rechazada" {
+                operations::rollback(&base.root).expect("base rollback");
+            } else {
+                operations::confirm(&base.root).expect("base confirm");
+            }
+        }
+        for marker in MARKERS {
+            for rolled_back in [false, true] {
+                let why = format!(
+                    "activa {active}, anterior {previous}, marcador {marker}, vuelta {rolled_back}"
+                );
+                let mut case = case(&base, previous, active, marker);
+                let root = case.fixture.root.clone();
+                let manifest = root
+                    .join("generations")
+                    .join(&case.holder)
+                    .join("manifest.json");
+                let held = (active == "ocupada").then(|| busy(&manifest));
+                let mut restored = false;
+                let started = operations::discard_stale_boot_marker(&root);
+                if rolled_back && started.is_ok() {
+                    let before = state_active(&root);
+                    if operations::rollback(&root)
+                        .is_ok_and(|recovery| recovery == operations::BootRecovery::Restored)
+                    {
+                        case.failed = Some(before);
+                        restored = true;
+                    }
+                } else if let Ok(view) = Installation::read(&root)
+                    && let Some(state) = &view.state
+                {
+                    let _ = operations::recover_launcher(&root, state);
+                }
+                if held.is_some() {
+                    // Ocupada no autoriza nada.
+                    assert_eq!(state_active(&root), case.holder, "{why}");
+                }
+                drop(held);
+                invariants(&case, true, &why);
+                // Con el mismo Setup cuando la activa sigue siendo la de antes.
+                let setup = if rolled_back && !restored {
+                    case.version
+                } else {
+                    "2.0.0"
+                };
+                exit_with(&case, setup, &why);
+            }
+        }
+    }
+}
+#[test]
+fn every_state_with_a_sound_active_version() {
+    every_state("sana");
+}
+#[test]
+fn every_state_with_a_damaged_active_version() {
+    every_state("dañada");
+}
+#[test]
+fn every_state_with_an_active_version_without_manifest() {
+    every_state("sin manifiesto");
+}
+#[test]
+fn every_state_with_a_busy_active_version() {
+    every_state("ocupada");
 }

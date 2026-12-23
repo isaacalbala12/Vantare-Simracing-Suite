@@ -9,8 +9,9 @@ use std::{
 use windows::Win32::{
     Storage::FileSystem::{
         CopyFileW, FILE_DISPOSITION_INFO, FILE_RENAME_INFO, FileDispositionInfo, FileRenameInfo,
-        GetDriveTypeW, GetVolumeInformationW, MOVEFILE_WRITE_THROUGH, MoveFileExW,
-        REPLACE_FILE_FLAGS, ReplaceFileW, SetFileInformationByHandle,
+        GetDriveTypeW, GetFileVersionInfoSizeW, GetFileVersionInfoW, GetVolumeInformationW,
+        MOVEFILE_WRITE_THROUGH, MoveFileExW, REPLACE_FILE_FLAGS, ReplaceFileW,
+        SetFileInformationByHandle, VS_FIXEDFILEINFO, VerQueryValueW,
     },
     System::Com::CoCreateGuid,
 };
@@ -41,7 +42,40 @@ fn text(value: &[u16]) -> String {
     String::from_utf16_lossy(&value[..value.iter().position(|n| *n == 0).unwrap_or(value.len())])
 }
 fn error(value: &windows::core::Error) -> WriteError {
-    WriteError::new(1, value.to_string())
+    // HRESULT de ERROR_SHARING_VIOLATION y ERROR_LOCK_VIOLATION.
+    let busy = matches!(value.code().0.cast_unsigned(), 0x8007_0020 | 0x8007_0021);
+    WriteError::new(if busy { 2 } else { 1 }, value.to_string())
+}
+/// `FILEVERSION` del recurso de un ejecutable, como `mayor.menor.revisión`.
+pub fn file_version(path: &Path) -> Option<String> {
+    let path = wide(path.as_os_str()).ok()?;
+    let size = unsafe { GetFileVersionInfoSizeW(PCWSTR(path.as_ptr()), None) };
+    let mut data = vec![0_u8; usize::try_from(size).ok().filter(|size| *size > 0)?];
+    unsafe { GetFileVersionInfoW(PCWSTR(path.as_ptr()), None, size, data.as_mut_ptr().cast()) }
+        .ok()?;
+    let mut value = std::ptr::null_mut();
+    let mut length = 0;
+    let root: [u16; 2] = [u16::from(b'\\'), 0];
+    let found = unsafe {
+        VerQueryValueW(
+            data.as_ptr().cast(),
+            PCWSTR(root.as_ptr()),
+            &raw mut value,
+            &raw mut length,
+        )
+    };
+    let wanted = u32::try_from(size_of::<VS_FIXEDFILEINFO>()).ok()?;
+    if !found.as_bool() || value.is_null() || length < wanted {
+        return None;
+    }
+    // `value` apunta dentro de `data`, sin alineación garantizada.
+    let info = unsafe { value.cast::<VS_FIXEDFILEINFO>().read_unaligned() };
+    Some(format!(
+        "{}.{}.{}",
+        info.dwFileVersionMS >> 16,
+        info.dwFileVersionMS & 0xffff,
+        info.dwFileVersionLS >> 16
+    ))
 }
 pub struct Apartment(bool);
 impl Apartment {

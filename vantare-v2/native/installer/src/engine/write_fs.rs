@@ -27,14 +27,18 @@ impl std::fmt::Display for WriteError {
     }
 }
 impl std::error::Error for WriteError {}
+/// Ocupado tiene su propio código (2) de punta a punta: no es un fallo de la
+/// instalación y nadie puede deshacer ni reparar nada por él.
 impl From<io::Error> for WriteError {
     fn from(error: io::Error) -> Self {
-        Self::new(1, error.to_string())
+        let code = if installation::busy_io(&error) { 2 } else { 1 };
+        Self::new(code, error.to_string())
     }
 }
 impl From<super::ReadError> for WriteError {
     fn from(error: super::ReadError) -> Self {
-        Self::new(1, error.to_string())
+        let code = if error.is_busy() { 2 } else { 1 };
+        Self::new(code, error.to_string())
     }
 }
 impl From<serde_json::Error> for WriteError {

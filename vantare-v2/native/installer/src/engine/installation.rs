@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{
-    collections::HashSet,
+    collections::{BTreeMap, HashSet},
     fmt, fs,
     io::{self, Read, Seek, SeekFrom},
     path::{Path, PathBuf},
@@ -114,18 +114,21 @@ impl fmt::Display for ReadError {
     }
 }
 impl std::error::Error for ReadError {}
+/// `ERROR_SHARING_VIOLATION` y `ERROR_LOCK_VIOLATION`: otro tiene el archivo.
+pub(super) fn busy_io(error: &io::Error) -> bool {
+    let code = error.raw_os_error().or_else(|| {
+        let located = error.get_ref()?.downcast_ref::<Located>()?;
+        located.1.raw_os_error()
+    });
+    matches!(code, Some(32 | 33))
+}
 impl ReadError {
     /// Otro tiene el archivo abierto (32, 33): no dice nada de su contenido,
     /// así que no autoriza nada irreversible. Un acceso denegado que persiste
     /// no cuenta: con el arranque pendiente el Setup no deja reparar, y
     /// tratarlo como ocupado dejaría la instalación sin salida.
     pub fn is_busy(&self) -> bool {
-        let Self::Io(error) = self else { return false };
-        let code = error.raw_os_error().or_else(|| {
-            let located = error.get_ref()?.downcast_ref::<Located>()?;
-            located.1.raw_os_error()
-        });
-        matches!(code, Some(32 | 33))
+        matches!(self, Self::Io(error) if busy_io(error))
     }
 }
 impl From<io::Error> for ReadError {
@@ -635,26 +638,45 @@ impl Installation {
             .or(self.recorded_version.as_deref())
     }
 }
-/// Sin manifiesto activo legible: la versión que el propio motor dejó escrita
-/// para esa generación. Tras una vuelta atrás el estado nombra la rechazada,
-/// no la restaurada, así que no sirve.
+/// Lo que el motor apunta de cada generación, porque `state.json` no admite
+/// campos nuevos: su versión y cuál no llegó a arrancar.
+#[derive(Debug, Default, Deserialize, Serialize)]
+pub(super) struct Record {
+    #[serde(default)]
+    pub versions: BTreeMap<String, String>,
+    #[serde(default)]
+    pub failed: Option<String>,
+}
+pub(super) const RECORD: &str = "generation-record.json";
+/// Vacío si no está o no se entiende: lo que no consta no se sabe.
+pub(super) fn record(root: &Path) -> Record {
+    bytes(&root.join(RECORD))
+        .ok()
+        .and_then(|raw| serde_json::from_slice(utf8(&raw)).ok())
+        .unwrap_or_default()
+}
+/// Sin manifiesto activo legible, solo vale lo que habla de ESA generación: el
+/// marcador que la nombra, el registro y el recurso de su propio `vantare.exe`.
 fn recorded_version(root: &Path, active: &Generation) -> Option<String> {
-    let document = |name: &str| -> Option<Value> {
-        serde_json::from_slice(utf8(&bytes(&root.join(name)).ok()?)).ok()
-    };
-    let marker = document("boot-pending.json")
-        .filter(|marker| marker["stagedGeneration"] == active.generation.as_str());
-    let recorded = marker.or_else(|| {
-        document("update-status.json").filter(|status| {
-            matches!(
-                status["state"].as_str(),
-                Some("applied" | "current" | "repair")
-            )
+    let marker = bytes(&root.join("boot-pending.json"))
+        .ok()
+        .and_then(|raw| serde_json::from_slice::<Value>(utf8(&raw)).ok())
+        .filter(|marker| {
+            marker["stagedGeneration"] == active.generation.as_str()
+                && marker["manifestSha256"].as_str() == active.manifest_sha256.as_deref()
         })
-    })?;
-    let recorded = recorded["version"].as_str()?;
-    version(recorded).ok()?;
-    Some(recorded.to_owned())
+        .and_then(|marker| marker["version"].as_str().map(str::to_owned));
+    let recorded = marker.or_else(|| record(root).versions.remove(&active.generation));
+    #[cfg(all(windows, feature = "write-engine"))]
+    let recorded = recorded.or_else(|| {
+        super::windows::file_version(
+            &root
+                .join("generations")
+                .join(&active.generation)
+                .join("bin/vantare.exe"),
+        )
+    });
+    recorded.filter(|recorded| version(recorded).is_ok())
 }
 
 #[cfg(test)]

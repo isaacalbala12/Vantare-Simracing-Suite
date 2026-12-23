@@ -28,28 +28,59 @@ type Policy struct {
 	Restart                 Restart
 	StopOnSuccess, Producer bool
 	// Optional: nada de lo que le pase para la sesión ni cambia su resultado.
-	Optional    bool
-	CloseOrder  uint8
-	Budget      uint32
-	CloseWindow time.Duration
+	// Persistent: tampoco la para, y además nunca se deja de intentar.
+	Optional, Persistent bool
+	// SessionBudget: los reinicios son para toda la sesión, sin ponerse a cero.
+	SessionBudget bool
+	CloseOrder    uint8
+	Budget        uint32
+	CloseWindow   time.Duration
 }
 
+// Qué procesos son imprescindibles. Uno secundario que falla no se lleva por
+// delante la grabación ni los overlays.
+//
+//	proceso      | clase          | al agotar sus reinicios
+//	-------------+----------------+-------------------------------------------------
+//	núcleo       | imprescindible | se cierra todo, código 1: sin él no hay nada
+//	overlays     | se insiste     | se sigue, con espera creciente hasta 30 s
+//	Hub          | prescindible   | parado; volver a abrir Vantare lo reintenta
+//	Engineer     | prescindible   | parado hasta volver a abrir Vantare
+//	Relative     | prescindible   | parado hasta volver a abrir Vantare
+//	diagnóstico  | prescindible   | nunca se reinicia
+//
+// Con una versión recién instalada y sin confirmar, overlays y Hub son
+// imprescindibles (Essential): el instalador solo la rechaza si la sesión se
+// cierra.
+const persistentDelay = 30 * time.Second
+
 func CorePolicy(budget uint32) Policy {
-	policy := ConsumerPolicy(budget)
-	policy.Producer, policy.CloseWindow = true, ProducerClose
-	return policy
+	return Policy{StopOnSuccess: true, Producer: true, CloseOrder: 1, Budget: budget, CloseWindow: ProducerClose}
 }
+
+// ConsumerPolicy: los overlays.
 func ConsumerPolicy(budget uint32) Policy {
-	return Policy{StopOnSuccess: true, CloseOrder: 1, Budget: budget}
+	return Policy{Persistent: true, StopOnSuccess: true, CloseOrder: 1, Budget: budget}
 }
+func HubPolicy(budget uint32) Policy {
+	return Policy{Optional: true, StopOnSuccess: true, CloseOrder: 1, Budget: budget}
+}
+
+// PermittedPolicy: el Engineer, que además solo corre con derecho.
 func PermittedPolicy(budget uint32) Policy {
-	return Policy{Restart: WhilePermitted, StopOnSuccess: true, Budget: budget}
+	return Policy{Optional: true, Restart: WhilePermitted, StopOnSuccess: true, Budget: budget}
 }
 func ObserverPolicy() Policy { return Policy{Restart: Never, CloseOrder: 2} }
 
 // OptionalPolicy: el presupuesto es para toda la sesión, sin ponerse a cero.
 func OptionalPolicy(budget uint32) Policy {
-	return Policy{Optional: true, CloseOrder: 1, Budget: budget}
+	return Policy{Optional: true, SessionBudget: true, CloseOrder: 1, Budget: budget}
+}
+
+// Essential es p sin ninguna indulgencia: agotar sus reinicios cierra la sesión.
+func Essential(p Policy) Policy {
+	p.Optional, p.Persistent = false, false
+	return p
 }
 
 type Reason uint8
@@ -221,19 +252,22 @@ func (s *Session) failed(i int, ran time.Duration, held bool, now time.Time, act
 			return append(actions, action{hold, i, heldRetry})
 		}
 	}
-	if ran >= 30*time.Second && !c.policy.Optional {
+	if ran >= 30*time.Second && !c.policy.SessionBudget {
 		c.attempts = 0
 	}
 	if c.attempts < math.MaxUint32 {
 		c.attempts++
 	}
-	if c.attempts > c.policy.Budget {
-		if c.policy.Optional {
-			return append(actions, action{kind: giveUp, index: i})
-		}
-		return s.stop(Exhausted, i, now, actions)
-	}
 	delay := 250 * time.Millisecond << min(c.attempts-1, 5)
+	if c.attempts > c.policy.Budget {
+		switch {
+		case c.policy.Optional:
+			return append(actions, action{kind: giveUp, index: i})
+		case !c.policy.Persistent:
+			return s.stop(Exhausted, i, now, actions)
+		}
+		delay = min(250*time.Millisecond<<min(c.attempts-1, 7), persistentDelay)
+	}
 	c.state, c.at = waiting, now.Add(delay)
 	return append(actions, action{backoff, i, delay})
 }

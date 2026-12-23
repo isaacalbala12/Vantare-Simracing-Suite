@@ -367,3 +367,53 @@ func TestALaterHoldGetsItsOwnWait(t *testing.T) {
 		}
 	}
 }
+
+// crashLoop deja que el hijo i caiga nada más arrancar durante d y devuelve sus
+// esperas.
+func crashLoop(s *Session, i int, d time.Duration) (delays []time.Duration) {
+	for now := epoch; now.Sub(epoch) < d && !s.stopping; now = now.Add(50 * time.Millisecond) {
+		for _, a := range pulse(s, now, true, false) {
+			if a.kind != spawn {
+				continue
+			}
+			start(s, a.index, now)
+			if a.index == i {
+				for _, b := range exit(s, i, false, now) {
+					if b.kind == backoff {
+						delays = append(delays, b.delay)
+					}
+				}
+			}
+		}
+	}
+	return delays
+}
+
+func TestOverlaysThatKeepCrashingAreRetriedEveryThirtySeconds(t *testing.T) {
+	s := NewSession([]Policy{CorePolicy(5), ConsumerPolicy(5)}, time.Second, epoch)
+	delays := crashLoop(s, 1, 10*time.Minute)
+	if s.stopping || len(delays) < 20 || delays[len(delays)-1] != persistentDelay {
+		t.Fatal(s.stopping, delays)
+	}
+	if !slices.IsSorted(delays) {
+		t.Fatal("la espera no crece", delays)
+	}
+}
+
+func TestAHubThatKeepsCrashingIsLeftUntilTheUserReopens(t *testing.T) {
+	s := NewSession([]Policy{CorePolicy(5), HubPolicy(2)}, time.Second, epoch)
+	if delays := crashLoop(s, 1, time.Minute); s.stopping || len(delays) != 2 || s.children[1].state != reaped {
+		t.Fatal(s.stopping, delays, s.children[1].state)
+	}
+	checkActions(t, s.step(event{kind: openHub, index: 1}, epoch.Add(time.Hour)), spawnOf(1))
+}
+
+func TestAnUnconfirmedVersionClosesWhenItsHubOrOverlaysKeepCrashing(t *testing.T) {
+	for _, policy := range []Policy{ConsumerPolicy(2), HubPolicy(2)} {
+		s := NewSession([]Policy{CorePolicy(2), Essential(policy)}, time.Second, epoch)
+		crashLoop(s, 1, time.Minute)
+		if !s.stopping || s.reason != Exhausted {
+			t.Fatal("el instalador no llegaría a rechazar la versión")
+		}
+	}
+}

@@ -288,12 +288,11 @@ func (d *driver) step(e event) {
 				done, err := s.force(d.machine.grace)
 				if err != nil {
 					logf("%s no se pudo cerrar: %v", s.Name, err)
-					if s.Policy.Optional {
-						// Solo queda en el registro.
-					} else if d.machine.stopping {
-						d.closeError(err)
-					} else {
+					switch {
+					case !d.machine.stopping:
 						logf("%s revocado: cierre fallido: %v", s.Name, err)
+					case !s.Policy.Optional:
+						d.closeError(err)
 					}
 				}
 				pending = append(pending, d.machine.step(event{kind: killed, index: a.index, success: done}, time.Now())...)
@@ -349,7 +348,7 @@ func (d *driver) observe() {
 		s := &d.services[i]
 		done, code, err := s.poll()
 		if err != nil {
-			if s.Policy.Optional {
+			if s.Policy.Optional || s.Policy.Persistent {
 				logf("%s: %v", s.Name, err)
 			} else {
 				d.fail(err)
@@ -364,7 +363,7 @@ func (d *driver) observe() {
 			reportClose(s.Name, code)
 		} else if code != 0 {
 			logf("%s cayó: exit code: %d", s.Name, code)
-		} else if s.Policy.Optional {
+		} else if !s.Policy.StopOnSuccess {
 			logf("%s salió: no se reinicia", s.Name)
 		}
 		e := event{kind: exited, index: i, success: code == 0, held: heldExit(code)}

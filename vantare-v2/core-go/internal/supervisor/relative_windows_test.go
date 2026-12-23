@@ -186,7 +186,7 @@ func TestTheRelativeOptionOnlyAddsItsProcess(t *testing.T) {
 			names = append(names, "Hub")
 		}
 		for i, s := range today {
-			if len(today) != len(names) || s.Name != names[i] || s.Policy.Optional {
+			if len(today) != len(names) || s.Name != names[i] || s.Policy.SessionBudget {
 				t.Fatal(text(today))
 			}
 		}

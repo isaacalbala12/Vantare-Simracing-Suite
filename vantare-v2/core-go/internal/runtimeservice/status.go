@@ -41,6 +41,13 @@ type previousRecording struct {
 	Cause       string `json:"cause"`
 }
 
+// Se sustituyen en las pruebas: un volumen sin enlaces y un disco que no
+// confirma no se pueden fabricar.
+var (
+	syncFile = (*os.File).Sync
+	linkFile = os.Link
+)
+
 // status es el documento; el orden de los campos es el del archivo.
 type status struct {
 	Schema           string             `json:"schema"`
@@ -172,7 +179,7 @@ func validateVolume(directory string) error {
 	source := f.Name()
 	f.Close()
 	target := strings.TrimSuffix(source, ".tmp") + ".link"
-	err = os.Link(source, target)
+	err = linkFile(source, target)
 	paths := []string{source}
 	if err == nil {
 		paths = []string{target, source}
@@ -246,7 +253,7 @@ func (s *status) persist(g *gate) error {
 	}()
 	_, err = f.Write(b)
 	if err == nil {
-		err = f.Sync()
+		err = syncFile(f)
 	}
 	if err = errors.Join(err, f.Close()); err != nil {
 		return err

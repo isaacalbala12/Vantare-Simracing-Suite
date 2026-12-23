@@ -160,7 +160,7 @@ func previousStillClosing() error {
 }
 
 func notifyBusy() error {
-	_, err := messageBox("Vantare", "Otro programa (un antivirus o el instalador) está usando archivos de Vantare. No se ha cambiado nada: vuelve a abrirlo en un momento.", windows.MB_ICONINFORMATION|windows.MB_OK)
+	_, err := messageBox("Vantare", "Otro programa (un antivirus o el instalador) está usando archivos de Vantare. No se ha cambiado nada. Vuelve a abrir Vantare en un momento.", windows.MB_ICONINFORMATION|windows.MB_OK)
 	return err
 }
 

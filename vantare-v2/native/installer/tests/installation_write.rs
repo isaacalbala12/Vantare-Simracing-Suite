@@ -7532,7 +7532,8 @@ fn revision_un_setup_cortado_no_convierte_la_version_confirmada_en_una_a_prueba(
     operations::discard_stale_boot_marker(&fixture.root).expect("next start");
     // Lo que hace el lanzador con marcador y una activa que no arranca.
     let recovery = operations::rollback(&fixture.root);
-    let reverted = fixture.active() == old;
+    // Sin verificar los archivos: esta prueba ha dañado la activa.
+    let reverted = state_active(&fixture.root) == generation_name(&old);
     let rejected =
         disk::read_json(&fixture.root.join("update-status.json"), None).unwrap()["rejectedVersion"]
             .clone();

@@ -37,7 +37,8 @@ set_value vantare/core/internal/rights.buildPublicKeys "${VANTARE_LICENSE_PUBLIC
 set_value main.version "${VANTARE_VERSION:-}" # vantare-engineer
 set_value main.channel "${VANTARE_BUILD_CHANNEL:-}"
 
-export CGO_ENABLED=0 GOOS=windows GOARCH=amd64
+# GOFIPS140: el módulo v1.0.0 ahorra 32 MB privados por proceso (ver go.mod).
+export CGO_ENABLED=0 GOOS=windows GOARCH=amd64 GOFIPS140=v1.0.0
 for name in vantare vantare-core vantare-services vantare-engineer vantare-hub-host; do
 	go build -trimpath -tags= -ldflags "$flags" -o "$out/$name.exe" "./cmd/$name"
 done

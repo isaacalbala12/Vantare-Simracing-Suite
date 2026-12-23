@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"vantare/core/internal/hubhost/strict"
 )
 
 var (
@@ -27,10 +28,6 @@ func Canonical(path string) (string, error) {
 	return filepath.EvalSymlinks(absolute)
 }
 
-func lowerHex(value string, length int) bool {
-	return len(value) == length && strings.Trim(value, "0123456789abcdef") == ""
-}
-
 // Generation devuelve <raíz>/generations/<id> si executable es su
 // bin/vantare-hub.exe.
 func Generation(executable string) (string, bool) {
@@ -43,7 +40,7 @@ func Generation(executable string) (string, bool) {
 	ok := strings.EqualFold(filepath.Base(executable), "vantare-hub.exe") &&
 		strings.EqualFold(filepath.Base(bin), "bin") &&
 		strings.EqualFold(filepath.Base(filepath.Dir(generation)), "generations") &&
-		lowerHex(filepath.Base(generation), 32)
+		strict.LowerHex(filepath.Base(generation), 32)
 	return generation, ok
 }
 
@@ -111,7 +108,7 @@ type Ready struct {
 
 // NewReady exige el testigo del propio lanzador.
 func NewReady(root, token string) (*Ready, error) {
-	if !lowerHex(token, 32) {
+	if !strict.LowerHex(token, 32) {
 		return nil, errDenied
 	}
 	return &Ready{root: root, token: token}, nil

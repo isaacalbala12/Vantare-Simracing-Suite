@@ -5,7 +5,6 @@ package settings
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,6 +14,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"vantare/core/internal/services"
 
 	"vantare/core/internal/hubhost/module"
 	"vantare/core/internal/ipc"
@@ -359,9 +359,7 @@ func (s *store) ensureSection(section string) error {
 	return nil
 }
 
-func (s *store) revision() string { return contentHash(s.observed) }
-
-func contentHash(data []byte) string { return fmt.Sprintf("%x", sha256.Sum256(data)) }
+func (s *store) revision() string { return services.ContentHash(s.observed) }
 
 func (s *store) hasWarning() bool {
 	return s.warning != "" || s.mirrorWarning != "" || s.mirrorProtected != ""

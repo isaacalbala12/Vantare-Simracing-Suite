@@ -5,10 +5,8 @@
 package strategy
 
 import (
-	"encoding/json"
 	"errors"
 	"math"
-	"slices"
 	"strconv"
 
 	"vantare/core/internal/hubhost/strict"
@@ -49,19 +47,6 @@ func numberOf(v float64) *Number {
 	}
 	n := Number(jsonx.AppendFloat(nil, v, 64))
 	return &n
-}
-
-// enum lee una etiqueta de un conjunto cerrado.
-func enum[T ~string](dst *T, data []byte, allowed ...T) error {
-	var s string
-	if err := json.Unmarshal(data, &s); err != nil {
-		return err
-	}
-	if !slices.Contains(allowed, T(s)) {
-		return errors.New("strategy: valor desconocido")
-	}
-	*dst = T(s)
-	return nil
 }
 
 type (
@@ -140,15 +125,17 @@ const (
 )
 
 func (c *certificate) UnmarshalJSON(data []byte) error {
-	return enum(c, data, certProven, certNotProven, certNoSolution)
+	return strict.Enum(c, data, certProven, certNotProven, certNoSolution)
 }
 func (r *planReason) UnmarshalJSON(data []byte) error {
-	return enum(r, data, reasonBudget, reasonFineGrid, reasonUnsatisfiable, reasonNoPlan)
+	return strict.Enum(r, data, reasonBudget, reasonFineGrid, reasonUnsatisfiable, reasonNoPlan)
 }
 func (s *pitService) UnmarshalJSON(data []byte) error {
-	return enum(s, data, serviceParallel, serviceSequential)
+	return strict.Enum(s, data, serviceParallel, serviceSequential)
 }
-func (m *fileMode) UnmarshalJSON(data []byte) error { return enum(m, data, modeOpen, modeSaveAs) }
+func (m *fileMode) UnmarshalJSON(data []byte) error {
+	return strict.Enum(m, data, modeOpen, modeSaveAs)
+}
 
 // Fields son los 13 campos del evento tal como los escribe el formulario.
 type Fields struct {

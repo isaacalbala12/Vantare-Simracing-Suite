@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"vantare/core/internal/hubhost/strict"
 
 	"vantare/core/internal/hubhost/launcher"
 	"vantare/core/internal/hubhost/module"
@@ -71,17 +72,15 @@ func localOrRelative(path string) bool {
 	return !filepath.IsAbs(path) || engine.IsLocalPath(path)
 }
 
-func hex64(text string) bool { return len(text) == 64 && strings.Trim(text, "0123456789abcdef") == "" }
-
 func parseInstance(text string) (ipc.ResidentInstance, error) {
-	if !hex64(text) {
+	if !strict.LowerHex(text, 64) {
 		return "", module.ErrDenied
 	}
 	return ipc.ResidentInstance(text), nil
 }
 
 func parseAccount(text string) (ipc.AccountGeneration, error) {
-	if !hex64(text) {
+	if !strict.LowerHex(text, 64) {
 		return "", module.ErrDenied
 	}
 	return ipc.AccountGeneration(text), nil

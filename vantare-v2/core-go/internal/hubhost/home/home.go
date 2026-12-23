@@ -4,12 +4,12 @@ package home
 
 import (
 	"encoding/json"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 	"unicode"
+	"vantare/core/internal/hubhost/shortcuts"
 
 	"vantare/core/internal/ipc"
 	"vantare/core/internal/ipc/files"
@@ -18,12 +18,11 @@ import (
 )
 
 const (
-	watchEvery     = 500 * time.Millisecond
-	photoFresh     = 2 * time.Second
-	ProgressLimit  = 120
-	DateLimit      = 64
-	profileLimit   = 128
-	maxStatusBytes = 128 * 1024
+	watchEvery    = 500 * time.Millisecond
+	photoFresh    = 2 * time.Second
+	ProgressLimit = 120
+	DateLimit     = 64
+	profileLimit  = 128
 )
 
 type Profile struct {
@@ -119,20 +118,9 @@ func profiles(path string, v *View) {
 
 // progress lee el estado del residente; con más de 3 s no cuenta.
 func progress(settings string, now time.Time) (Progress, string) {
-	idle := Progress{Kind: "idle"}
-	f, err := files.OpenShared(ipc.LauncherStatusPath(settings))
-	if err != nil {
-		return idle, ""
-	}
-	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, maxStatusBytes+1))
-	var status ipc.LauncherStatus
-	if err != nil || len(data) > maxStatusBytes || json.Unmarshal(data, &status) != nil {
-		return idle, ""
-	}
-	age := now.UnixMilli() - int64(status.UpdatedMs)
-	if status.Version != 2 || age < 0 || age >= 3000 || !status.Running {
-		return idle, ""
+	status := shortcuts.ReadStatus(settings, now)
+	if status == nil || !status.Running {
+		return Progress{Kind: "idle"}, ""
 	}
 	text := clip(status.Progress, ProgressLimit)
 	return Progress{"running", &text}, text

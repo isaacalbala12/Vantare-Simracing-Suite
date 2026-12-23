@@ -1,12 +1,11 @@
 package launcherresident
 
 import (
-	"encoding/json"
 	"errors"
-	"fmt"
 	"slices"
 	"strconv"
 	"time"
+	"vantare/core/internal/hubhost/strict"
 
 	"vantare/core/internal/hubhost/launcher"
 	"vantare/core/internal/hubhost/module"
@@ -49,15 +48,7 @@ const (
 )
 
 func (c *reviewChoice) UnmarshalJSON(data []byte) error {
-	var text string
-	if err := json.Unmarshal(data, &text); err != nil {
-		return err
-	}
-	if v := reviewChoice(text); v == chooseTrust || v == chooseCancel {
-		*c = v
-		return nil
-	}
-	return fmt.Errorf("launcher: unknown review choice %q", text)
+	return strict.Enum(c, data, chooseTrust, chooseCancel)
 }
 
 type reviewDecision struct {

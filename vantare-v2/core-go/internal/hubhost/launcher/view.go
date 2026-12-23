@@ -5,10 +5,10 @@ package launcher
 
 import (
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/hex"
 	"math"
 	"time"
+	"vantare/core/internal/services"
 
 	"vantare/core/internal/hubhost"
 	"vantare/core/internal/hubhost/module"
@@ -76,10 +76,7 @@ type accepted struct {
 }
 
 // Revision es la huella del documento tal como está en disco.
-func Revision(data []byte) string {
-	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:])
-}
+func Revision(data []byte) string { return services.ContentHash(data) }
 
 func emptyView() View {
 	return View{Revision: Revision(nil), Profiles: []Profile{}, Apps: []App{}}

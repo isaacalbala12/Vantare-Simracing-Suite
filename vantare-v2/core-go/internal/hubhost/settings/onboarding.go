@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"vantare/core/internal/services"
 
 	"vantare/core/internal/hubhost/module"
 	"vantare/core/internal/hubhost/onboarding"
@@ -44,7 +45,7 @@ func (s *Settings) Layout() (bool, *string) {
 	if _, _, err := s.instances(document); err != nil {
 		return false, nil
 	}
-	revision := contentHash(document.Observed)
+	revision := services.ContentHash(document.Observed)
 	return true, &revision
 }
 
@@ -94,7 +95,7 @@ func (s *Settings) applyKit(kit []onboarding.WidgetKind, level onboarding.Perfor
 		return false, nil
 	}
 	document, err := OpenDocument(s.files, path)
-	if err != nil || contentHash(document.Observed) != *revision {
+	if err != nil || services.ContentHash(document.Observed) != *revision {
 		return false, errMoved
 	}
 	if document.Observed == nil {

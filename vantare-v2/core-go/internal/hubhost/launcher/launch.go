@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"slices"
-	"strings"
+	"vantare/core/internal/hubhost/strict"
 
 	"vantare/core/internal/hubhost/module"
 	"vantare/core/internal/hubhost/shortcuts"
@@ -121,7 +121,7 @@ func (r *reader) launchChecked(observation *ipc.AccountObservation, armed ipc.Ac
 
 // generation valida una generación de cuenta recibida.
 func generation(text string) (ipc.AccountGeneration, error) {
-	if len(text) != 64 || strings.Trim(text, "0123456789abcdef") != "" {
+	if !strict.LowerHex(text, 64) {
 		return "", module.ErrDenied
 	}
 	return ipc.AccountGeneration(text), nil

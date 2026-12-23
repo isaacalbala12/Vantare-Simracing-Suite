@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"vantare/core/internal/hubhost/strict"
 
 	"vantare/core/internal/hubhost/module"
 	"vantare/core/internal/jsonx"
@@ -35,24 +36,15 @@ type Fields map[string]json.RawMessage
 
 // ParseFields exige un objeto de hasta 64 claves de hasta 128 bytes.
 func ParseFields(data []byte) (Fields, error) {
-	d := json.NewDecoder(bytes.NewReader(data))
-	if token, err := d.Token(); err != nil || token != json.Delim('{') {
-		return nil, errLayout
-	}
 	fields := Fields{}
-	for d.More() {
-		token, err := d.Token()
-		if err != nil {
-			return nil, errLayout
-		}
-		key, ok := token.(string)
-		var value json.RawMessage
-		if _, used := fields[key]; !ok || used || len(key) > 128 || len(fields) >= 64 || d.Decode(&value) != nil {
-			return nil, errLayout
+	err := strict.Members(data, func(key string, value json.RawMessage) error {
+		if _, used := fields[key]; used || len(key) > 128 || len(fields) >= 64 {
+			return errLayout
 		}
 		fields[key] = value
-	}
-	if _, err := d.Token(); err != nil || len(bytes.TrimSpace(data[d.InputOffset():])) != 0 {
+		return nil
+	})
+	if err != nil {
 		return nil, errLayout
 	}
 	return fields, nil
@@ -98,6 +90,11 @@ func OpenDocument(files module.Files, path string) (Document, error) {
 	if data == nil {
 		return Document{Fields: Fields{}}, nil
 	}
+	return ParseDocument(data)
+}
+
+// ParseDocument valida una disposición ya leída.
+func ParseDocument(data []byte) (Document, error) {
 	fields, err := ParseFields(data)
 	if err != nil {
 		return Document{}, err

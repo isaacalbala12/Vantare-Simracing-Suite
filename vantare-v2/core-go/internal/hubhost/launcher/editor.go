@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"vantare/core/internal/hubhost/strict"
 
 	"vantare/core/internal/hubhost/module"
 	"vantare/core/internal/ipc/files"
@@ -28,7 +29,7 @@ func (k *stepKey) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &text); err != nil {
 		return err
 	}
-	if len(text) != 64 || strings.Trim(text, "0123456789abcdef") != "" {
+	if !strict.LowerHex(text, 64) {
 		return fmt.Errorf("launcher: invalid step key")
 	}
 	*k = stepKey(text)
@@ -41,15 +42,7 @@ type closeChoice string
 const closeStartedChoice closeChoice = "closeStarted"
 
 func (c *closeChoice) UnmarshalJSON(data []byte) error {
-	var text string
-	if err := json.Unmarshal(data, &text); err != nil {
-		return err
-	}
-	if value := closeChoice(text); value == "ask" || value == "leave" || value == closeStartedChoice {
-		*c = value
-		return nil
-	}
-	return fmt.Errorf("launcher: unknown close %q", text)
+	return strict.Enum(c, data, "ask", "leave", closeStartedChoice)
 }
 
 func toChoice(c engine.Close) closeChoice {

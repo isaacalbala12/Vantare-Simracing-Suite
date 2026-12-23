@@ -1,10 +1,8 @@
 package module
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
-	"io"
 	"slices"
 
 	"vantare/core/internal/hubhost/strict"
@@ -28,43 +26,22 @@ var errTags = errors.New("hub: not an object with its tag once")
 // without quita las etiquetas sin rehacer el objeto: lo demás, repetidos
 // incluidos, llega entero a quien valida.
 func without(data []byte, ignore []string) ([]byte, error) {
-	d := json.NewDecoder(bytes.NewReader(data))
-	if token, err := d.Token(); err != nil || token != json.Delim('{') {
-		return nil, errTags
-	}
 	out := []byte{'{'}
 	var seen []string
-	for d.More() {
-		token, err := d.Token()
-		if err != nil {
-			return nil, err
-		}
-		key, _ := token.(string) // una clave de objeto siempre es cadena
-		var value json.RawMessage
-		if err := d.Decode(&value); err != nil {
-			return nil, err
-		}
+	err := strict.Members(data, func(key string, value json.RawMessage) error {
 		if slices.Contains(ignore, key) {
 			if slices.Contains(seen, key) {
-				return nil, errTags
+				return errTags
 			}
 			seen = append(seen, key)
-			continue
+			return nil
 		}
 		name, err := json.Marshal(key)
-		if err != nil {
-			return nil, err
-		}
 		if len(out) > 1 {
 			out = append(out, ',')
 		}
 		out = append(append(append(out, name...), ':'), value...)
-	}
-	if _, err := d.Token(); err != nil {
-		return nil, err
-	}
-	if _, err := d.Token(); err != io.EOF {
-		return nil, errTags
-	}
-	return append(out, '}'), nil
+		return err
+	})
+	return append(out, '}'), err
 }

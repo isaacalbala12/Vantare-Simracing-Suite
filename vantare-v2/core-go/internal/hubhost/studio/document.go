@@ -18,16 +18,8 @@ const layoutLimit = 1 << 20
 
 var errNoMonitor = errors.New("studio: monitor no disponible")
 
-// readBytes hace que settings valide unos bytes ya leídos, sin releer.
-type readBytes struct {
-	module.Files
-	data []byte
-}
-
-func (r readBytes) ReadOptional(string, int64) ([]byte, error) { return r.data, nil }
-
 func openDocument(data []byte) (settings.Document, error) {
-	document, err := settings.OpenDocument(readBytes{data: data}, "")
+	document, err := settings.ParseDocument(data)
 	if err != nil || !utf8.Valid(data) {
 		return document, module.ErrProtected
 	}

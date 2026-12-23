@@ -4,7 +4,6 @@ package studio
 // que no se edita conserva sus bytes.
 
 import (
-	"bytes"
 	"encoding/json"
 	"slices"
 
@@ -112,23 +111,17 @@ type member struct {
 }
 
 func parseOrdered(raw []byte) (ordered, error) {
-	d := json.NewDecoder(bytes.NewReader(raw))
-	if token, err := d.Token(); err != nil || token != json.Delim('{') {
-		return nil, module.ErrProtected
-	}
 	out := ordered{}
 	seen := map[string]bool{}
-	for d.More() {
-		token, err := d.Token()
-		key, ok := token.(string)
-		var value json.RawMessage
-		if err != nil || !ok || seen[key] || len(out) >= maxOverrides || d.Decode(&value) != nil {
-			return nil, module.ErrProtected
+	err := strict.Members(raw, func(key string, value json.RawMessage) error {
+		if seen[key] || len(out) >= maxOverrides {
+			return module.ErrProtected
 		}
 		seen[key] = true
 		out = append(out, member{key, value})
-	}
-	if _, err := d.Token(); err != nil {
+		return nil
+	})
+	if err != nil {
 		return nil, module.ErrProtected
 	}
 	return out, nil

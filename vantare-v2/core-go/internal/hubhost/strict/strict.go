@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"io"
 	"reflect"
+	"slices"
 	"strings"
 )
 
@@ -181,4 +182,52 @@ func index(fields []field, name string) int {
 		}
 	}
 	return -1
+}
+
+// Members recorre en orden los miembros de un objeto, repetidos incluidos, y no
+// admite nada detrás.
+func Members(data []byte, each func(key string, value json.RawMessage) error) error {
+	d := json.NewDecoder(bytes.NewReader(data))
+	if token, err := d.Token(); err != nil || token != json.Delim('{') {
+		return errors.New("strict: no es un objeto")
+	}
+	for d.More() {
+		token, err := d.Token()
+		if err != nil {
+			return err
+		}
+		var value json.RawMessage
+		if err := d.Decode(&value); err != nil {
+			return err
+		}
+		key, _ := token.(string) // una clave de objeto siempre es cadena
+		if err := each(key, value); err != nil {
+			return err
+		}
+	}
+	if _, err := d.Token(); err != nil {
+		return err
+	}
+	if _, err := d.Token(); err != io.EOF {
+		return errors.New("strict: sobra contenido")
+	}
+	return nil
+}
+
+// LowerHex: exactamente n hexadecimales en minúscula.
+func LowerHex(s string, n int) bool {
+	return len(s) == n && strings.Trim(s, "0123456789abcdef") == ""
+}
+
+// Enum lee una etiqueta de un conjunto cerrado.
+func Enum[T ~string](dst *T, data []byte, allowed ...T) error {
+	var s string
+	if err := json.Unmarshal(data, &s); err != nil {
+		return err
+	}
+	if !slices.Contains(allowed, T(s)) {
+		return fmt.Errorf("strict: valor desconocido %q", s)
+	}
+	*dst = T(s)
+	return nil
 }

@@ -8,6 +8,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"strings"
+	"vantare/core/internal/hubhost/strict"
 
 	"vantare/core/internal/hubhost/module"
 	"vantare/core/internal/hubhost/studio"
@@ -48,13 +49,6 @@ type Target struct {
 	Frame        *uint32            `json:"frame,omitempty"`
 }
 
-func hex64(s string) bool {
-	return len(s) == 64 && !strings.ContainsFunc(s, func(r rune) bool {
-		return (r < '0' || r > '9') && (r < 'a' || r > 'f')
-	})
-}
-
-// shape exige justo los campos de la variante (deny_unknown_fields de Rust).
 func (t *Target) shape() bool {
 	has := [5]bool{t.ID != nil, t.BaseRevision != nil, t.Widget != nil, t.SceneID != nil, t.Frame != nil}
 	want := map[string][5]bool{
@@ -78,7 +72,7 @@ func (t *Target) valid() bool {
 	case "scene":
 		return workshop.ValidSceneID(*t.SceneID) && *t.Frame < workshop.FrameLimit
 	}
-	return *t.ID != "" && len(*t.ID) <= studio.IDLimit && !strings.Contains(*t.ID, "\x00") && hex64(*t.BaseRevision)
+	return *t.ID != "" && len(*t.ID) <= studio.IDLimit && !strings.Contains(*t.ID, "\x00") && strict.LowerHex(*t.BaseRevision, 64)
 }
 
 // Request es preview.render.

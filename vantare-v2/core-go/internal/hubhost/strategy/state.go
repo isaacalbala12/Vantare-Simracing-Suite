@@ -2,8 +2,6 @@ package strategy
 
 import (
 	"bytes"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"io/fs"
 	"os"
@@ -12,6 +10,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"vantare/core/internal/hubhost/strict"
+	"vantare/core/internal/services"
 
 	"vantare/core/internal/hubhost/module"
 	core "vantare/core/internal/strategy"
@@ -458,7 +458,7 @@ func (s *state) requireRevision(revision string) error {
 	if err := s.requireOpen(); err != nil {
 		return err
 	}
-	if len(revision) != 64 || strings.Trim(revision, "0123456789abcdef") != "" {
+	if !strict.LowerHex(revision, 64) {
 		return module.ErrRejected
 	}
 	if revision != s.revision {
@@ -566,10 +566,7 @@ func writeError(err error) error {
 	return module.ErrIO
 }
 
-func hash(data []byte) string {
-	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:])
-}
+func hash(data []byte) string { return services.ContentHash(data) }
 
 // rfc3339 escribe como chrono::DateTime::to_rfc3339: 0, 3, 6 o 9 decimales.
 func rfc3339(t time.Time) string {

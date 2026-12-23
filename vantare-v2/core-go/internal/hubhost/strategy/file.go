@@ -13,9 +13,8 @@ import (
 	"time"
 	"unicode"
 
-	"golang.org/x/sys/windows"
-
 	"vantare/core/internal/hubhost/module"
+	engine "vantare/core/internal/launcher"
 	core "vantare/core/internal/strategy"
 )
 
@@ -109,26 +108,11 @@ func canonical(path string) (string, error) {
 	if len(path) >= 248 && len(path) > 2 && path[1] == ':' {
 		path = `\\?\` + filepath.Clean(path)
 	}
-	name, err := windows.UTF16PtrFromString(path)
-	if err != nil {
-		return "", err
+	real, err := engine.Canonicalize(path)
+	if err == nil && len(real) >= pathLimit {
+		err = errors.New("strategy: ruta demasiado larga")
 	}
-	handle, err := windows.CreateFile(name, 0,
-		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil,
-		windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS, 0)
-	if err != nil {
-		return "", err
-	}
-	defer windows.CloseHandle(handle)
-	buffer := make([]uint16, pathLimit)
-	n, err := windows.GetFinalPathNameByHandle(handle, &buffer[0], uint32(len(buffer)), 0)
-	if err != nil {
-		return "", err
-	}
-	if n == 0 || int(n) >= len(buffer) {
-		return "", errors.New("strategy: ruta demasiado larga")
-	}
-	return windows.UTF16ToString(buffer[:n]), nil
+	return real, err
 }
 
 // inFolder resuelve un archivo que aún no existe por su carpeta.

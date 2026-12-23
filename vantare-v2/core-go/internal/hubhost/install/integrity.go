@@ -129,7 +129,7 @@ func ReadManifest(path string) (*Manifest, string, error) {
 		return nil, "", denied("manifest")
 	}
 	if m.Schema != 1 || m.Product != "vantare-native" || !m.Candidate || m.Architecture != "windows-x64" ||
-		!channelName.MatchString(m.Channel) || m.DataSchema != "opaque-v1" || !lowerHex(m.SourceSha, 40) ||
+		!channelName.MatchString(m.Channel) || m.DataSchema != "opaque-v1" || !strict.LowerHex(m.SourceSha, 40) ||
 		m.BuildProfile != "Debug" && m.BuildProfile != "Release" || m.Engine != nil && *m.Engine != 1 && *m.Engine != 2 ||
 		!validVersion(m.Version) || len(m.Files) == 0 {
 		return nil, "", denied("manifest")
@@ -137,7 +137,7 @@ func ReadManifest(path string) (*Manifest, string, error) {
 	names := map[string]bool{}
 	for _, file := range m.Files {
 		name := strings.ToLower(file.Path)
-		if !safeMember(file.Path) || names[name] || !lowerHex(file.Sha256, 64) {
+		if !safeMember(file.Path) || names[name] || !strict.LowerHex(file.Sha256, 64) {
 			return nil, "", denied("inventory")
 		}
 		names[name] = true
@@ -149,7 +149,7 @@ func ReadManifest(path string) (*Manifest, string, error) {
 // bound es el manifiesto de la generación que el estado nombra, con su huella,
 // su canal y su carpeta de datos.
 func bound(directory string, reference generationRef, channel string) (*Manifest, error) {
-	if !lowerHex(reference.Generation, 32) || reference.ManifestSha256 == nil || !lowerHex(*reference.ManifestSha256, 64) {
+	if !strict.LowerHex(reference.Generation, 32) || reference.ManifestSha256 == nil || !strict.LowerHex(*reference.ManifestSha256, 64) {
 		return nil, denied("reference")
 	}
 	m, sum, err := ReadManifest(filepath.Join(directory, "manifest.json"))

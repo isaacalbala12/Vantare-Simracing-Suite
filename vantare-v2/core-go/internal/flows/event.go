@@ -188,13 +188,9 @@ func (e Event) record() []any {
 }
 
 func decodeEvent(v any) (Event, error) {
-	a, _ := v.([]any)
+	a, version := tagged(v)
 	var r reader
 	var e Event
-	var version uint64
-	if len(a) > 0 {
-		version, _ = u64(a[0])
-	}
 	switch {
 	case len(a) == 8 && version == 1:
 		e = r.pit(Cursor{Index: r.u64(a[1]), Epoch: r.u64(a[2])}, a[3:])
@@ -222,13 +218,7 @@ func (r *reader) pit(cursor Cursor, fields []any) Event {
 }
 
 func decodeFactKind(r *reader, v any) (k FactKind) {
-	a, _ := v.([]any)
-	code := uint64(math.MaxUint64)
-	if len(a) > 0 {
-		if n, ok := u64(a[0]); ok {
-			code = n
-		}
-	}
+	a, code := tagged(v)
 	switch {
 	case len(a) == 3 && code == 0:
 		k = FactKind{Tag: FactLapCompleted, Car: domain.CarID(r.upTo(a[1], math.MaxUint32)), Completed: uint32(r.upTo(a[2], math.MaxUint32))}
@@ -247,17 +237,13 @@ func decodeFactKind(r *reader, v any) (k FactKind) {
 }
 
 func decodeScope(r *reader, v any) (s domain.FlagScope) {
-	a, _ := v.([]any)
-	code, ok := uint64(0), false
-	if len(a) > 0 {
-		code, ok = u64(a[0])
-	}
+	a, code := tagged(v)
 	switch {
-	case ok && len(a) == 1 && code == 0:
+	case len(a) == 1 && code == 0:
 		s = domain.FlagScope{Tag: domain.FlagScopeSession}
-	case ok && len(a) == 2 && code == 1:
+	case len(a) == 2 && code == 1:
 		s = domain.FlagScope{Tag: domain.FlagScopeSector, Sector: uint8(r.upTo(a[1], math.MaxUint8))}
-	case ok && len(a) == 2 && code == 2:
+	case len(a) == 2 && code == 2:
 		s = domain.FlagScope{Tag: domain.FlagScopeCar, Car: domain.CarID(r.upTo(a[1], math.MaxUint32))}
 	default:
 		r.bad = true

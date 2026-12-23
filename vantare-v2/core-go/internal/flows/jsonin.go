@@ -47,6 +47,16 @@ func u64(v any) (uint64, bool) {
 	return u, err == nil
 }
 
+// tagged lee arrays con un discriminante numérico. Un tag ilegible no tiene campos.
+func tagged(v any) ([]any, uint64) {
+	if a, ok := v.([]any); ok && len(a) > 0 {
+		if tag, ok := u64(a[0]); ok {
+			return a, tag
+		}
+	}
+	return nil, 0
+}
+
 // reader acumula el primer fallo al leer los campos de un mensaje.
 type reader struct{ bad bool }
 

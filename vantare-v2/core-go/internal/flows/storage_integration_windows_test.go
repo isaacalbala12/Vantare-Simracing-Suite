@@ -35,7 +35,9 @@ func TestStorageExecutablePreservesAllSamplesAfterKill(t *testing.T) {
 			t.Cleanup(w.Abort)
 			emit(live, 0, halfway)
 			waitForStorage(t, w, halfway)
+			var relaunches uint64
 			if name == "corte" {
+				relaunches = 1
 				process := w.current()
 				child, err := os.FindProcess(process.cmd.Process.Pid)
 				if err != nil {
@@ -54,7 +56,7 @@ func TestStorageExecutablePreservesAllSamplesAfterKill(t *testing.T) {
 				state != (SeriesStorageState{Watermark: total, Finished: true, Attempted: total}) {
 				t.Fatal(closed)
 			}
-			if (w.Relaunches() == 1) != (name == "corte") {
+			if w.Relaunches() != relaunches {
 				t.Fatal("relanzamientos:", w.Relaunches())
 			}
 			reader, err := spawnStorage(executable, w.Database(), "--read-only")
@@ -69,8 +71,16 @@ func TestStorageExecutablePreservesAllSamplesAfterKill(t *testing.T) {
 			}
 			for after := 0; after <= total; after += pageSize {
 				expected := make([]any, 0, pageSize)
-				for range min(pageSize, total-after) {
+				for slot := range min(pageSize, total-after) {
 					chunk := want.chunk()
+					if chunk.Index != uint64(after+slot+1) || len(chunk.Block.Samples) != batchSize {
+						t.Fatalf("bloque de referencia incompleto: índice %d, muestras %d", chunk.Index, len(chunk.Block.Samples))
+					}
+					for i, sample := range chunk.Block.Samples {
+						if expected := uint64((after+slot)*batchSize + i + 1); sample.Sequence != expected {
+							t.Fatalf("muestra %d, se esperaba %d", sample.Sequence, expected)
+						}
+					}
 					value, ok := parseJSON([]byte(wire(t, chunk)))
 					if !ok {
 						t.Fatal("chunk de referencia inválido")

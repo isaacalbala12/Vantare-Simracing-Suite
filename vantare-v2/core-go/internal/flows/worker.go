@@ -69,11 +69,23 @@ func (p *storageProcess) pipe(progress *atomic.Uint64) storagePipe {
 }
 
 func (p *storageProcess) running() bool {
+	return !waitDone(p.exited, 0)
+}
+
+func waitDone(done <-chan struct{}, wait time.Duration) bool {
 	select {
-	case <-p.exited:
-		return false
-	default:
+	case <-done:
 		return true
+	default:
+	}
+	if wait <= 0 {
+		return false
+	}
+	select {
+	case <-done:
+		return true
+	case <-time.After(wait):
+		return false
 	}
 }
 
@@ -260,10 +272,7 @@ func (w *SeriesWorker) retryCreation(pipe *storagePipe, ready SeriesStorageState
 			return ready, ErrInterrupted
 		}
 		old := w.process
-		select {
-		case <-old.exited:
-		case <-time.After(exitStatusTimeout):
-		}
+		waitDone(old.exited, exitStatusTimeout)
 		if old.running() || old.cmd.ProcessState.ExitCode() != 3 {
 			w.mu.Unlock()
 			break
@@ -380,26 +389,16 @@ func (c liveClose) progress() uint64 {
 }
 
 func (c liveClose) confirmation(wait time.Duration) (SeriesStorageState, error, bool) {
-	select {
-	case <-c.w.done:
-	default:
-		select {
-		case <-c.w.done:
-		case <-time.After(wait):
-			return SeriesStorageState{}, nil, false
-		}
+	if !waitDone(c.w.done, wait) {
+		return SeriesStorageState{}, nil, false
 	}
 	return c.w.result, c.w.resultErr, true
 }
 
 func (c liveClose) exit(wait time.Duration) (error, bool) {
 	process := c.w.current()
-	if process.running() {
-		select {
-		case <-process.exited:
-		case <-time.After(wait):
-			return nil, false
-		}
+	if !waitDone(process.exited, wait) {
+		return nil, false
 	}
 	if process.exitErr != nil {
 		return fmt.Errorf("storage terminó con error: %w", process.exitErr), true

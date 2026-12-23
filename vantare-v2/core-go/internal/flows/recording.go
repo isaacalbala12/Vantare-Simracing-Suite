@@ -76,15 +76,13 @@ func nextLine(r *bufio.Reader) (line, error) {
 	if !ok {
 		return line{}, errRecord
 	}
-	if a := arr(v, 3); a != nil {
-		if version, _ := u64(a[0]); version == 2 {
-			var f reader
-			base := Cursor{Index: f.u64(a[1]), Epoch: f.u64(a[2])}
-			if f.bad {
-				return line{}, errRecord
-			}
-			return line{kind: lineBase, base: base}, nil
+	if a, version := tagged(v); len(a) == 3 && version == 2 {
+		var f reader
+		base := Cursor{Index: f.u64(a[1]), Epoch: f.u64(a[2])}
+		if f.bad {
+			return line{}, errRecord
 		}
+		return line{kind: lineBase, base: base}, nil
 	}
 	e, err := decodeEvent(v)
 	return line{kind: lineEvent, event: e}, err

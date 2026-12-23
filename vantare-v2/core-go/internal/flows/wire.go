@@ -153,13 +153,7 @@ func ReadFrame(r io.Reader) (Frame, error) {
 		in.bad = true
 	}
 	if a[5] != nil {
-		d, _ := a[5].([]any)
-		code := uint64(math.MaxUint64)
-		if len(d) > 0 {
-			if n, ok := u64(d[0]); ok {
-				code = n
-			}
-		}
+		d, code := tagged(a[5])
 		switch {
 		case len(d) == 7 && code == 0:
 			f.Delivery = eventDelivery(in.pit(cursor(d[1]), d[2:]))

@@ -18,7 +18,6 @@ import (
 	"vantare/core/internal/services/config"
 	"vantare/core/internal/services/diagnostics"
 	"vantare/core/internal/services/outcome"
-	"vantare/core/internal/services/pilot"
 	"vantare/core/internal/services/report"
 	"vantare/core/internal/services/triage"
 )
@@ -46,20 +45,18 @@ func DefaultRoot() (string, error) {
 
 // App atiende una orden cada vez; no es segura entre goroutines.
 type App struct {
-	core          *ipc.CoreLink
-	config        config.BuildConfig
-	root          string
-	http          *services.Http
-	store         services.Store
-	account       *account.Account
-	bridge        *bridge.Config
-	dataSession   *bridge.Session
-	reportStore   services.Store
-	reports       *report.Reports
-	triage        triage.Triage
-	pilot         *pilot.Local
-	pilotIdentity *account.Identity
-	clock         Clock
+	core        *ipc.CoreLink
+	config      config.BuildConfig
+	root        string
+	http        *services.Http
+	store       services.Store
+	account     *account.Account
+	bridge      *bridge.Config
+	dataSession *bridge.Session
+	reportStore services.Store
+	reports     *report.Reports
+	triage      triage.Triage
+	clock       Clock
 	// openBrowser abre el navegador; las pruebas lo sustituyen.
 	openBrowser func(url string) error
 }
@@ -82,9 +79,6 @@ func (a *App) Close() {
 		if store != nil {
 			store.Close()
 		}
-	}
-	if a.pilot != nil {
-		a.pilot.Close()
 	}
 	a.http.Close()
 }
@@ -271,8 +265,13 @@ func (a *App) execute(command ipc.ServicesCommand) (ipc.ServicesReply, error) {
 	switch command.Command {
 	case ipc.ServicesCommandMailConsentGet, ipc.ServicesCommandMailConsentSet:
 		return a.mailReply(command)
-	case ipc.ServicesCommandPilotLoad, ipc.ServicesCommandPilotSave, ipc.ServicesCommandPilotSync:
-		return a.pilotReply(command)
+	case ipc.ServicesCommandAccountIdentity:
+		// De quién es la sesión, sin ningún token: no abre ni renueva nada.
+		reply := ipc.ServicesReply{Result: ipc.ServicesReplyIdentity}
+		if identity := a.identity(); identity != nil {
+			reply.Issuer, reply.Subject = identity.Issuer, identity.Subject
+		}
+		return reply, nil
 	case ipc.ServicesCommandStatus, ipc.ServicesCommandProbe:
 		return a.statusReply(), nil
 	case ipc.ServicesCommandShutdown:

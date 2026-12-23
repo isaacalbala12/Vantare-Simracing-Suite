@@ -6,8 +6,6 @@ type ServicesCommand struct {
 	Command                      string          `wire:"command"`
 	Consent                      bool            `wire:"consent" required:"true"`
 	Source                       MailSource      `wire:"source" required:"true"`
-	Profile                      PilotProfile    `wire:"profile" required:"true"`
-	ExpectedRevision             uint64          `wire:"expected_revision" required:"true"`
 	Action                       EmailAction     `wire:"action" required:"true"`
 	Product                      BillingProduct  `wire:"product" required:"true"`
 	ID                           string          `wire:"id" required:"true"`
@@ -26,10 +24,8 @@ type ServicesCommand struct {
 const (
 	ServicesCommandMailConsentGet         = "MailConsentGet"
 	ServicesCommandMailConsentSet         = "MailConsentSet"
-	ServicesCommandPilotLoad              = "PilotLoad"
-	ServicesCommandPilotSave              = "PilotSave"
-	ServicesCommandPilotSync              = "PilotSync"
 	ServicesCommandStatus                 = "Status"
+	ServicesCommandAccountIdentity        = "AccountIdentity"
 	ServicesCommandAccountBegin           = "AccountBegin"
 	ServicesCommandAccountCancel          = "AccountCancel"
 	ServicesCommandAccountEmail           = "AccountEmail"
@@ -44,7 +40,6 @@ const (
 	ServicesCommandProbe                  = "Probe"
 	ServicesCommandPurchase               = "Purchase"
 	ServicesCommandDeviceReset            = "DeviceReset"
-	ServicesCommandCalendarRefresh        = "CalendarRefresh"
 	ServicesCommandRoadmapCached          = "RoadmapCached"
 	ServicesCommandRoadmapRefresh         = "RoadmapRefresh"
 	ServicesCommandTestingRefresh         = "TestingRefresh"
@@ -68,10 +63,8 @@ const (
 var servicesCommandFields = map[string][]string{
 	ServicesCommandMailConsentGet:         nil,
 	ServicesCommandMailConsentSet:         {"Consent", "Source"},
-	ServicesCommandPilotLoad:              nil,
-	ServicesCommandPilotSave:              {"Profile", "ExpectedRevision"},
-	ServicesCommandPilotSync:              nil,
 	ServicesCommandStatus:                 nil,
+	ServicesCommandAccountIdentity:        nil,
 	ServicesCommandAccountBegin:           nil,
 	ServicesCommandAccountCancel:          nil,
 	ServicesCommandAccountEmail:           {"Action"},
@@ -86,7 +79,6 @@ var servicesCommandFields = map[string][]string{
 	ServicesCommandProbe:                  nil,
 	ServicesCommandPurchase:               {"Product"},
 	ServicesCommandDeviceReset:            nil,
-	ServicesCommandCalendarRefresh:        nil,
 	ServicesCommandRoadmapCached:          nil,
 	ServicesCommandRoadmapRefresh:         nil,
 	ServicesCommandTestingRefresh:         nil,
@@ -240,47 +232,43 @@ func (LicenseNotice) variantFields() map[string][]string { return licenseNoticeF
 func (v *LicenseNotice) UnmarshalJSON(data []byte) error { return strictJSON(data, v) }
 
 type ServicesReply struct {
-	Result               string              `wire:"result"`
-	Policy               Policy              `wire:"policy" required:"true"`
-	Session              *AccountSession     `wire:"session"`
-	Notice               *LicenseNotice      `wire:"notice"`
-	Outcome              RenewalOutcome      `wire:"outcome" required:"true"`
-	Message              string              `wire:"message" required:"true"`
-	Consent              bool                `wire:"consent" required:"true"`
-	Locale               *string             `wire:"locale"`
-	Revision             uint64              `wire:"revision" required:"true"`
-	State                PilotState          `wire:"state" required:"true"`
-	URL                  string              `wire:"url" required:"true"`
-	AccountConfigured    bool                `wire:"account_configured" required:"true"`
-	Draft                *ReportDraft        `wire:"draft"`
-	DraftRevision        *string             `wire:"revision"`
-	Preview              ReportPreview       `wire:"preview" required:"true"`
-	Receipt              ReportReceipt       `wire:"receipt" required:"true"`
-	DraftState           DraftState          `wire:"draft_state" required:"true"`
-	Schedule             *string             `wire:"schedule"`
-	Fallback             *string             `wire:"fallback"`
-	Data                 Participation       `wire:"data" required:"true"`
-	TriagePreviewPreview TriagePreview       `wire:"preview" required:"true"`
-	Publication          *RoadmapPublication `wire:"publication"`
-	FetchedAt            *uint64             `wire:"fetched_at"`
-	Stale                bool                `wire:"stale" required:"true"`
-	Stage                EmailStage          `wire:"stage" required:"true"`
-	RetryAfterSeconds    uint64              `wire:"retry_after_seconds" required:"true"`
-	Error                *string             `wire:"error"`
-	AccountLinkURL       LoginLink           `wire:"url" required:"true"`
-	AccountSession       AccountSession      `wire:"session" required:"true"`
-	CopyLink             bool                `wire:"copy_link"`
-	SignedIn             bool                `wire:"signed_in" required:"true"`
-	Profile              *AccountProfile     `wire:"profile"`
-	ExpiresAt            *uint64             `wire:"expires_at"`
-	Pending              bool                `wire:"pending" required:"true"`
+	Result               string          `wire:"result"`
+	Policy               Policy          `wire:"policy" required:"true"`
+	Session              *AccountSession `wire:"session"`
+	Notice               *LicenseNotice  `wire:"notice"`
+	Outcome              RenewalOutcome  `wire:"outcome" required:"true"`
+	Message              string          `wire:"message" required:"true"`
+	Consent              bool            `wire:"consent" required:"true"`
+	Locale               *string         `wire:"locale"`
+	Revision             uint64          `wire:"revision" required:"true"`
+	URL                  string          `wire:"url" required:"true"`
+	Issuer               string          `wire:"issuer" required:"true"`
+	Subject              string          `wire:"subject" required:"true"`
+	AccountConfigured    bool            `wire:"account_configured" required:"true"`
+	Draft                *ReportDraft    `wire:"draft"`
+	DraftRevision        *string         `wire:"revision"`
+	Preview              ReportPreview   `wire:"preview" required:"true"`
+	Receipt              ReportReceipt   `wire:"receipt" required:"true"`
+	DraftState           DraftState      `wire:"draft_state" required:"true"`
+	Data                 Participation   `wire:"data" required:"true"`
+	TriagePreviewPreview TriagePreview   `wire:"preview" required:"true"`
+	Stage                EmailStage      `wire:"stage" required:"true"`
+	RetryAfterSeconds    uint64          `wire:"retry_after_seconds" required:"true"`
+	Error                *string         `wire:"error"`
+	AccountLinkURL       LoginLink       `wire:"url" required:"true"`
+	AccountSession       AccountSession  `wire:"session" required:"true"`
+	CopyLink             bool            `wire:"copy_link"`
+	SignedIn             bool            `wire:"signed_in" required:"true"`
+	Profile              *AccountProfile `wire:"profile"`
+	ExpiresAt            *uint64         `wire:"expires_at"`
+	Pending              bool            `wire:"pending" required:"true"`
 }
 
 const (
 	ServicesReplyLicenseStatus  = "LicenseStatus"
 	ServicesReplyLicenseFailure = "LicenseFailure"
 	ServicesReplyMailConsent    = "MailConsent"
-	ServicesReplyPilot          = "Pilot"
+	ServicesReplyIdentity       = "Identity"
 	ServicesReplyCheckout       = "Checkout"
 	ServicesReplyLicense        = "License"
 	ServicesReplyStatus         = "Status"
@@ -289,10 +277,8 @@ const (
 	ServicesReplyDraft          = "Draft"
 	ServicesReplyReportPreview  = "ReportPreview"
 	ServicesReplyReportReceipt  = "ReportReceipt"
-	ServicesReplyCalendar       = "Calendar"
 	ServicesReplyTesting        = "Testing"
 	ServicesReplyTriagePreview  = "TriagePreview"
-	ServicesReplyRoadmap        = "Roadmap"
 	ServicesReplyEmail          = "Email"
 	ServicesReplyAccountLink    = "AccountLink"
 	ServicesReplyAccount        = "Account"
@@ -304,7 +290,7 @@ var servicesReplyFields = map[string][]string{
 	ServicesReplyLicenseStatus:  {"Policy", "Session", "Notice"},
 	ServicesReplyLicenseFailure: {"Outcome", "Message"},
 	ServicesReplyMailConsent:    {"Consent", "Locale", "Revision"},
-	ServicesReplyPilot:          {"State", "Message"},
+	ServicesReplyIdentity:       {"Issuer", "Subject"},
 	ServicesReplyCheckout:       {"URL"},
 	ServicesReplyLicense:        {"Policy", "Message"},
 	ServicesReplyStatus:         {"AccountConfigured", "Message"},
@@ -313,10 +299,8 @@ var servicesReplyFields = map[string][]string{
 	ServicesReplyDraft:          {"DraftRevision", "Draft", "Message"},
 	ServicesReplyReportPreview:  {"Preview"},
 	ServicesReplyReportReceipt:  {"Receipt", "DraftState"},
-	ServicesReplyCalendar:       {"Schedule", "Fallback"},
 	ServicesReplyTesting:        {"Data"},
 	ServicesReplyTriagePreview:  {"TriagePreviewPreview"},
-	ServicesReplyRoadmap:        {"Publication", "FetchedAt", "Stale", "Message"},
 	ServicesReplyEmail:          {"Stage", "RetryAfterSeconds", "Message", "Error"},
 	ServicesReplyAccountLink:    {"AccountLinkURL"},
 	ServicesReplyAccount:        {"AccountSession", "CopyLink", "SignedIn", "Profile", "ExpiresAt", "Pending", "Message", "Error"},

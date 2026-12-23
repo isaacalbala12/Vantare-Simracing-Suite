@@ -398,22 +398,21 @@ func TestTwoHubsNeverOverwriteADraft(t *testing.T) {
 	}
 }
 
-func TestPilotStaysLocal(t *testing.T) {
+func TestIdentityNeverCarriesTokens(t *testing.T) {
 	s := Start(t)
 	a := fixtureApp(t, s, "user_fixture", 100)
+	// Sin cuenta cargada no hay identidad; preguntar no la carga ni usa la red.
+	if reply := a.Handle(command(ipc.ServicesCommandAccountIdentity)); reply.Subject != "" || a.account != nil {
+		t.Fatal(reply)
+	}
 	if err := a.ensureAccount(); err != nil {
 		t.Fatal(err)
 	}
-	profile := ipc.PilotProfile{PublicName: "Ana", Simulators: []string{}}
-	for i, c := range []ipc.ServicesCommand{command(ipc.ServicesCommandPilotLoad),
-		{Command: ipc.ServicesCommandPilotSave, Profile: profile}, command(ipc.ServicesCommandPilotSync)} {
-		reply := a.Handle(c)
-		if reply.Result != ipc.ServicesReplyPilot || reply.State.Revision != uint64(min(i, 1)) {
-			t.Fatal(i, reply)
-		}
-	}
-	if len(s.Requests()) != 0 {
-		t.Fatal("el perfil no usa la red")
+	reply := a.Handle(command(ipc.ServicesCommandAccountIdentity))
+	wire, err := json.Marshal(reply)
+	if err != nil || reply.Subject != "user_fixture" || reply.Issuer != s.Base.String() ||
+		strings.Contains(string(wire), "fixture-access") || strings.Contains(string(wire), "fixture-refresh") || len(s.Requests()) != 0 {
+		t.Fatal(string(wire), err)
 	}
 }
 

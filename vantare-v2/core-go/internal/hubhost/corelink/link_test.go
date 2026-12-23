@@ -16,7 +16,7 @@ import (
 func command(name string) ipc.ServicesCommand { return ipc.ServicesCommand{Command: name} }
 
 var (
-	pilot  = command(ipc.ServicesCommandPilotLoad)
+	pilot  = command(ipc.ServicesCommandAccountProfileRefresh)
 	mail   = command(ipc.ServicesCommandMailConsentGet)
 	logout = command(ipc.ServicesCommandLogout)
 	cancel = command(ipc.ServicesCommandAccountCancel)

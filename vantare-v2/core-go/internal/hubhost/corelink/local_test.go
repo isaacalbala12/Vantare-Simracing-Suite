@@ -12,7 +12,7 @@ import (
 // cerrar sesión descarta lo local que esperaba.
 func TestLocalEffectsNeverRaceTheAccount(t *testing.T) {
 	q := newQueue(t)
-	local := Local(func() (any, error) { return nil, nil })
+	local := Local(func(Ask) (any, error) { return nil, nil })
 	q.add(1, logout, fromUser)
 	q.start(1)
 	q.submit(2, local, fromUser, q.now)
@@ -60,7 +60,7 @@ func TestTheGateKeepsLocalEffectsOutOfARaceAndWithoutRights(t *testing.T) {
 	} {
 		l := &Link{rights: rights{c.policy}, requests: make(chan request, 1), replies: make(chan response, 4)}
 		l.serviceOK.Store(true)
-		if err := l.Request(1, Local(func() (any, error) { return "hecho", nil }), time.Now()); err != nil {
+		if err := l.Request(1, Local(func(Ask) (any, error) { return "hecho", nil }), time.Now()); err != nil {
 			t.Fatal(name, err)
 		}
 		if sent := len(l.requests) == 1; sent != c.runs {

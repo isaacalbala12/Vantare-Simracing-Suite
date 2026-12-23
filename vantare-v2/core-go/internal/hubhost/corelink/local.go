@@ -9,7 +9,11 @@ import (
 // Local es un efecto del Hub que el puente ejecuta él mismo. Va por la misma cola
 // que las órdenes del servicio: nunca corre a la vez que un cierre de sesión. Un
 // valor nil es «no se pudo» y cada módulo lo responde como tal.
-type Local func() (any, error)
+type Local func(Ask) (any, error)
+
+// Ask consulta al servicio por la misma conexión, dentro del mismo efecto: es el
+// permiso que un efecto local pide al dueño de la cuenta.
+type Ask func(ipc.ServicesCommand) (ipc.ServicesReply, error)
 
 // open es el filtro que vantare.exe aplica a las órdenes que no son de acceso:
 // política vigente y nada en carrera con derechos.

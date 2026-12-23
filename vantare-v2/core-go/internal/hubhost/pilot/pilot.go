@@ -7,12 +7,15 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode"
 	"unicode/utf8"
 
+	"vantare/core/internal/hubhost/corelink"
 	"vantare/core/internal/hubhost/module"
 	"vantare/core/internal/ipc"
 	"vantare/core/internal/jsonx"
+	official "vantare/core/internal/services/pilot"
 )
 
 const (
@@ -106,8 +109,75 @@ func view(state *ipc.PilotState) View {
 	return View{fields, strconv.FormatUint(state.Revision, 10), state.Pending}
 }
 
-// Module atiende pilot.*.
-type Module struct{ state *ipc.PilotState }
+// Module atiende pilot.*. El perfil vive solo en este PC (#1612): del servicio
+// solo se pide de quién es la sesión.
+type Module struct {
+	state *ipc.PilotState
+
+	mu      sync.Mutex // local y context: los usa el efecto local y los suelta Close
+	local   *official.Local
+	context string
+}
+
+// Close suelta el almacén.
+func (m *Module) Close() error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.local == nil {
+		return nil
+	}
+	local := m.local
+	m.local = nil
+	return local.Close()
+}
+
+type change struct {
+	profile  ipc.PilotProfile
+	revision uint64
+}
+
+// open deja abierto el perfil de context; suelta antes el escritor anterior.
+func (m *Module) open(context string) error {
+	if m.local != nil && m.context == context {
+		return nil
+	}
+	if m.local != nil {
+		m.local.Close()
+		m.local = nil
+	}
+	store, err := corelink.OpenStore(context)
+	if err != nil {
+		return err
+	}
+	local, err := official.Open(store)
+	if err != nil {
+		store.Close()
+		return err
+	}
+	m.local, m.context = local, context
+	return nil
+}
+
+// apply carga el perfil de la cuenta en curso y, si hay cambio, lo guarda.
+func (m *Module) apply(save *change) corelink.Local {
+	return func(ask corelink.Ask) (any, error) {
+		who, err := ask(ipc.ServicesCommand{Command: ipc.ServicesCommandAccountIdentity})
+		if err != nil || who.Result != ipc.ServicesReplyIdentity {
+			return nil, err
+		}
+		context, err := official.Context(who.Issuer, who.Subject)
+		if err != nil {
+			return nil, nil
+		}
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		if m.open(context) != nil || save != nil && m.local.Save(save.profile, save.revision) != nil {
+			return nil, nil
+		}
+		state := m.local.State()
+		return &state, nil
+	}
+}
 
 func (*Module) Methods() []string { return []string{"pilot.load", "pilot.save"} }
 func (*Module) Topics() []string  { return nil }
@@ -116,16 +186,16 @@ func (*Module) Topics() []string  { return nil }
 func (m *Module) Forget() { m.state = nil }
 
 // save exige el perfil cargado y su revisión; conserva lo que no edita.
-func (m *Module) save(p saveParams) (ipc.ServicesCommand, error) {
+func (m *Module) save(p saveParams) (*change, error) {
 	if m.state == nil || p.BaseRevision != strconv.FormatUint(m.state.Revision, 10) {
-		return ipc.ServicesCommand{}, module.ErrDenied
+		return nil, module.ErrDenied
 	}
 	profile := m.state.Profile
 	p.Fields.apply(&profile)
 	if !valid(profile) {
-		return ipc.ServicesCommand{}, module.ErrDenied
+		return nil, module.ErrDenied
 	}
-	return ipc.ServicesCommand{Command: ipc.ServicesCommandPilotSave, Profile: profile, ExpectedRevision: m.state.Revision}, nil
+	return &change{profile, m.state.Revision}, nil
 }
 
 // Request implementa [module.Module].
@@ -138,22 +208,22 @@ func (m *Module) Request(_ module.Host, _ uint32, method string, data json.RawMe
 	if err := module.Decode(data, target, "method"); err != nil {
 		return nil, err
 	}
-	command := ipc.ServicesCommand{Command: ipc.ServicesCommandPilotLoad}
+	var save *change
 	if method == "pilot.save" {
 		var err error
-		if command, err = m.save(params); err != nil {
+		if save, err = m.save(params); err != nil {
 			return nil, err
 		}
 	}
-	return &module.Remote{Command: command, Done: func(_ module.Host, value any, err error) (any, error) {
+	return &module.Remote{Command: m.apply(save), Done: func(_ module.Host, value any, err error) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		answer, ok := value.(ipc.ServicesReply)
-		if !ok || answer.Result != ipc.ServicesReplyPilot {
+		state, ok := value.(*ipc.PilotState)
+		if !ok {
 			return nil, module.ErrDenied
 		}
-		m.state = &answer.State
+		m.state = state
 		return reply{view(m.state)}, nil
 	}}, nil
 }

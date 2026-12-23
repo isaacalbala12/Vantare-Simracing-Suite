@@ -139,7 +139,7 @@ func TestUnexpectedRepliesAreDenied(t *testing.T) {
 	now := time.Now()
 	for op, result := range map[operation]string{
 		opProfile: ipc.ServicesReplyClosed, opCopy: ipc.ServicesReplyCheckout, opBegin: ipc.ServicesReplyAccountLink,
-		opLogout: ipc.ServicesReplyLicense, opPurchase: ipc.ServicesReplyAccount, opStatus: ipc.ServicesReplyRoadmap,
+		opLogout: ipc.ServicesReplyLicense, opPurchase: ipc.ServicesReplyAccount, opStatus: ipc.ServicesReplyTesting,
 	} {
 		s := configured(in)
 		s.accepted(op, other)

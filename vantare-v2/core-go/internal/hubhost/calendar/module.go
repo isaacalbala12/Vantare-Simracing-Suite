@@ -55,7 +55,7 @@ type downloaded struct{ official, fallback *string }
 
 func (m *Module) download() corelink.Local {
 	build, http := m.build, m.http
-	return func() (any, error) {
+	return func(corelink.Ask) (any, error) {
 		backup, err := services.ParseURL(official.RaceControlURL)
 		if err != nil {
 			return nil, nil

@@ -136,7 +136,9 @@ func (l *Link) serve(supervisor, photo string) {
 				switch c := r.command.(type) {
 				case Local:
 					if out.err = module.ErrBusy; canStart(r.accepted, time.Now()) {
-						out.reply, out.err = c()
+						out.reply, out.err = c(func(q ipc.ServicesCommand) (ipc.ServicesReply, error) {
+							return connection.request(q, r.accepted, time.Now)
+						})
 					}
 				case ipc.ServicesCommand:
 					out.reply, out.err = connection.request(c, r.accepted, time.Now)

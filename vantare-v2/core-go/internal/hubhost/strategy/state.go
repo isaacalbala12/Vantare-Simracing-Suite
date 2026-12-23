@@ -101,7 +101,7 @@ func (s *state) retire() {
 	s.status = stateEmpty
 	s.revision = hash(nil)
 	// Soltar no es descartar: el borrador aparte se queda.
-	s.draft.kept, s.draft.last = false, draftKey{}
+	s.draft = draftTrack{writer: s.draft.writer}
 }
 
 func (s *state) open() (view, error) {

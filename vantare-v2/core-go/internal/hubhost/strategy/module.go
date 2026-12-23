@@ -194,6 +194,9 @@ func (m *Module) Message(h module.Host, _ string, message json.RawMessage) error
 // Tick implementa [module.Ticker].
 func (m *Module) Tick(h module.Host) error {
 	m.serve(h)
+	if kept := m.state.recoverable(h.Now()); kept != nil {
+		m.state.adoptDraft(kept, true)
+	}
 	m.state.keep()
 	return nil
 }

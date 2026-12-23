@@ -208,25 +208,3 @@ func (r *Request) Post(path string, payload any) (*services.Response, error) {
 	}
 	return r.http.PostJSON(u, payload, r.session.token.Expose(), r.config.AnonKey)
 }
-
-// PilotPhoto sube (upload no nil) o descarga la foto propia.
-func (r *Request) PilotPhoto(hash string, upload []byte) (*services.Response, error) {
-	if err := r.Check(); err != nil {
-		return nil, err
-	}
-	if len(hash) != 64 || strings.Trim(hash, "0123456789abcdef") != "" {
-		return nil, services.ErrProtocol
-	}
-	folder := "storage/v1/object/authenticated/pilot-photos/"
-	if upload != nil {
-		folder = "storage/v1/object/pilot-photos/"
-	}
-	u, err := r.url(folder + r.session.accountID + "/" + hash + ".jpg")
-	if err != nil {
-		return nil, err
-	}
-	if upload != nil {
-		return r.http.UploadJPEG(u, upload, r.session.token.Expose(), r.config.AnonKey)
-	}
-	return r.http.Get(u, r.session.token.Expose(), r.config.AnonKey)
-}

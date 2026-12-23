@@ -60,8 +60,6 @@ func TestOAuthOnlyReachesTheExactAuthorize(t *testing.T) {
 	request := session.Request(h, cfg, a, 100)
 	_, err = request.Post("rest/v1/rpc/other", nil)
 	IsErr(t, err, services.ErrProtocol)
-	_, err = request.PilotPhoto("../x", nil)
-	IsErr(t, err, services.ErrProtocol)
 	a.CancelLogin()
 	IsErr(t, request.Check(), services.ErrAuthentication)
 	sent := s.Requests()

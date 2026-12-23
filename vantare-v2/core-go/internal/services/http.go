@@ -21,7 +21,7 @@ const (
 	ResponseLimit = 64 * 1024
 	// ClockSkewSeconds es el desfase admitido frente al reloj del servidor.
 	ClockSkewSeconds = 300
-	// MaxScreenshotBytes es el tope de una captura que se sube.
+	// MaxScreenshotBytes es el tope de una captura de informe.
 	MaxScreenshotBytes = 400 * 1024
 
 	httpTimeout = 8 * time.Second
@@ -228,16 +228,4 @@ func (h *Http) NativeForm(u *url.URL, fields []Pair, client string) (*Response, 
 	native.RawQuery += "_is_native=true"
 	return h.do("POST", &native, form(fields), ResponseLimit, httpTimeout,
 		"Content-Type", "application/x-www-form-urlencoded", "Authorization", bearer(client))
-}
-
-// UploadJPEG sube una captura sin sobrescribir.
-func (h *Http) UploadJPEG(u *url.URL, data []byte, token, anon string) (*Response, error) {
-	if err := h.validate(u); err != nil {
-		return nil, err
-	}
-	if len(data) == 0 || len(data) > MaxScreenshotBytes {
-		return nil, ErrTooLarge
-	}
-	return h.do("POST", u, data, ResponseLimit, httpTimeout,
-		"Content-Type", "image/jpeg", "Authorization", "Bearer "+token, "apikey", anon, "x-upsert", "false")
 }

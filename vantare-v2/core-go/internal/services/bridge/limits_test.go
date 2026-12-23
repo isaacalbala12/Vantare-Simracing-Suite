@@ -30,8 +30,6 @@ func TestDataSessionIsShortAndItsRoutesClosed(t *testing.T) {
 	request := session.Request(h, cfg, a, 100)
 	_, err = request.PilotPhoto("abc", nil)
 	IsErr(t, err, services.ErrProtocol)
-	_, err = request.Upload("aa/bb", []byte{1})
-	IsErr(t, err, services.ErrProtocol)
 	if len(s.Requests()) != 1 {
 		t.Fatal("rutas cerradas")
 	}

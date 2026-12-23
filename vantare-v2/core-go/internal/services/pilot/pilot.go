@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"image"
 	"math"
 	"slices"
 	"strings"
@@ -23,77 +22,8 @@ import (
 	"vantare/core/internal/services"
 )
 
-const (
-	MaxSourceBytes = 5 * 1024 * 1024
-	MaxSourceSide  = 4096
-	PhotoSide      = 256
-)
-
-// Crop va en coordenadas normalizadas sobre la imagen original.
-type Crop struct{ X, Y, Size float32 }
-
-// FullCrop es el recorte por defecto.
-var FullCrop = Crop{Size: 1}
-
-func source(data []byte) (image.Image, error) {
-	if len(data) == 0 || len(data) > MaxSourceBytes {
-		return nil, services.ErrTooLarge
-	}
-	return services.DecodeImage(data, MaxSourceSide)
-}
-
-// PhotoDimensions valida tamaño, formato y memoria antes de presentar el recorte.
-func PhotoDimensions(data []byte) (int, int, error) {
-	img, err := source(data)
-	if err != nil {
-		return 0, 0, err
-	}
-	return img.Bounds().Dx(), img.Bounds().Dy(), nil
-}
-
-// CropPhoto deja un JPEG cuadrado de 256 px; el original nunca sale del PC.
-func CropPhoto(data []byte, crop Crop) (ipc.PilotPhoto, error) {
-	var none ipc.PilotPhoto
-	img, err := source(data)
-	if err != nil {
-		return none, err
-	}
-	w, h := img.Bounds().Dx(), img.Bounds().Dy()
-	side := min(w, h)
-	x, y, size := float64(crop.X), float64(crop.Y), float64(crop.Size)
-	for _, v := range []float64{x, y, size} {
-		if math.IsNaN(v) || math.IsInf(v, 0) {
-			return none, services.ErrProtocol
-		}
-	}
-	// En f32, como la comprobación original.
-	if crop.X < 0 || crop.Y < 0 || crop.Size <= 0 || crop.Size > 1 ||
-		crop.X*float32(w)+crop.Size*float32(side) > float32(w)+0.001 ||
-		crop.Y*float32(h)+crop.Size*float32(side) > float32(h)+0.001 {
-		return none, services.ErrProtocol
-	}
-	length := min(max(int(math.Round(float64(float32(side)*crop.Size))), 1), side)
-	left := min(int(math.Round(float64(float32(w)*crop.X))), w-length)
-	top := min(int(math.Round(float64(float32(h)*crop.Y))), h-length)
-	origin := img.Bounds().Min.Add(image.Pt(left, top))
-	square, ok := img.(interface {
-		SubImage(image.Rectangle) image.Image
-	})
-	if !ok {
-		return none, services.ErrProtocol
-	}
-	small := services.Fit(square.SubImage(image.Rectangle{origin, origin.Add(image.Pt(length, length))}), PhotoSide, PhotoSide)
-	for _, quality := range []int{80, 65, 50, 35, 20} {
-		out, err := services.EncodeJPEG(small, quality)
-		if err != nil {
-			return none, err
-		}
-		if len(out) <= ipc.MaxPhotoBytes {
-			return ipc.PilotPhoto{Jpeg: base64.StdEncoding.EncodeToString(out)}, nil
-		}
-	}
-	return none, services.ErrTooLarge
-}
+// PhotoSide es el lado de la foto guardada.
+const PhotoSide = 256
 
 // ISO 3166-1, incluidos los territorios; nunca se infiere del idioma.
 const countries = "AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW"

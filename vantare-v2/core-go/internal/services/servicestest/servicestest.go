@@ -150,39 +150,6 @@ func (s *Store) QuarantineDated(name string, atMillis uint64) error {
 	return nil
 }
 
-func (s *Store) owned(name string, docs map[string][]byte) []string {
-	var keys []string
-	for key := range docs {
-		if key == name || strings.HasPrefix(key, name+"-") && !strings.HasPrefix(key, name+"-profile") {
-			keys = append(keys, key)
-		}
-	}
-	slices.Sort(keys)
-	return keys
-}
-
-func (s *Store) RetireSession(revoke func([]byte) error) error {
-	for _, docs := range []map[string][]byte{s.Docs, s.Aside} {
-		for _, key := range s.owned("account", docs) {
-			if err := revoke(docs[key]); err != nil {
-				return err
-			}
-			delete(docs, key)
-		}
-	}
-	return nil
-}
-
-func (s *Store) RetireCache(name string) error {
-	delete(s.Docs, name)
-	for key := range s.Aside {
-		if strings.HasPrefix(key, name+"-") {
-			delete(s.Aside, key)
-		}
-	}
-	return nil
-}
-
 func (s *Store) Close() error { return nil }
 
 // IsErr comprueba un fallo cerrado.

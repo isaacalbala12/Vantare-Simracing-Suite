@@ -62,8 +62,6 @@ func TestOAuthOnlyReachesTheExactAuthorize(t *testing.T) {
 	IsErr(t, err, services.ErrProtocol)
 	_, err = request.PilotPhoto("../x", nil)
 	IsErr(t, err, services.ErrProtocol)
-	_, err = request.Upload("v1/..", []byte{1})
-	IsErr(t, err, services.ErrProtocol)
 	a.CancelLogin()
 	IsErr(t, request.Check(), services.ErrAuthentication)
 	sent := s.Requests()

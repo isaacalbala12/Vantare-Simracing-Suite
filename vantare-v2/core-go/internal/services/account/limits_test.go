@@ -28,14 +28,10 @@ func TestASignInNeedsARefreshTokenAndABoundedSubject(t *testing.T) {
 		want    error
 	}{{[]Reply{tokens("a", "r"), long}, services.ErrAuthentication}, {[]Reply{noRefresh, user}, services.ErrProtocol}} {
 		s := Start(t, c.replies...)
-		a, err := InMemory(testOAuth(s, ""))
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(a.CancelLogin)
+		a := restore(t, testOAuth(s, ""), NewStore())
 		params := begin(t, a)
 		callback(t, params, "")
-		_, err = poll(t, a).Run(HTTP(t), 100)
+		_, err := poll(t, a).Run(HTTP(t), 100)
 		IsErr(t, err, c.want)
 	}
 }

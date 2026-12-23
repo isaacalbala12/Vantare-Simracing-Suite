@@ -20,7 +20,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"vantare/core/internal/hubhost/strict"
 	"vantare/core/internal/ipc"
 	"vantare/core/internal/services"
 )
@@ -330,15 +329,6 @@ func newGeneration() (uint64, error) {
 	return binary.LittleEndian.Uint64(b[:]), nil
 }
 
-// InMemory es un dueño de sesión que no restaura ni escribe cuenta ni perfil.
-func InMemory(oauth OAuth) (*Account, error) {
-	generation, err := newGeneration()
-	if err != nil {
-		return nil, err
-	}
-	return &Account{oauth: oauth, generation: generation}, nil
-}
-
 // Restore recupera la sesión protegida del mismo issuer y cliente.
 func Restore(oauth OAuth, store services.Store) (*Account, error) {
 	return RestoreAt(oauth, store, uint64(max(time.Now().UnixMilli(), 0)))
@@ -351,10 +341,11 @@ func RestoreAt(oauth OAuth, store services.Store, atMillis uint64) (*Account, er
 	if err != nil {
 		return nil, err
 	}
-	a, err := InMemory(oauth)
+	generation, err := newGeneration()
 	if err != nil {
 		return nil, err
 	}
+	a := &Account{oauth: oauth, generation: generation}
 	if found && doc.State != savedSignedOut {
 		if *doc.Version == 1 && doc.Session.Identity.Issuer == oauth.Issuer && doc.Session.ClientID == oauth.ClientID {
 			a.session = doc.Session
@@ -369,85 +360,9 @@ func RestoreAt(oauth OAuth, store services.Store, atMillis uint64) (*Account, er
 	return a, nil
 }
 
-// CompleteInMemory adopta un canje sin guardarlo.
-func (a *Account) CompleteInMemory(c *Completion) error {
-	if c.generation != a.generation {
-		return services.ErrCanceled
-	}
-	a.email = nil
-	a.adopt(c.session, c.profile)
-	return nil
-}
-
 func (a *Account) adopt(s session, profile ipc.AccountProfile) {
 	a.session, a.needsSignIn, a.profile = &s, false, &profile
 	a.generation++
-}
-
-// RevokeRefresh revoca como cliente público: sin secreto y sin access token.
-func (a *Account) RevokeRefresh(h *services.Http) error {
-	if a.session == nil {
-		return nil
-	}
-	issuer, err := services.ParseURL(a.oauth.Issuer)
-	if err != nil {
-		return services.ErrUnconfigured
-	}
-	return revokeRefresh(h, issuer, a.oauth.ClientID, a.session.Refresh)
-}
-
-// ForgetInMemory olvida la sesión en memoria.
-func (a *Account) ForgetInMemory() {
-	a.CancelLogin()
-	a.session, a.needsSignIn, a.profile = nil, false, nil
-}
-
-// RetireSavedSession revoca y borra las sesiones guardadas del antiguo cliente
-// sin restaurar ninguna cuenta.
-func RetireSavedSession(h *services.Http, store services.Store, issuer *url.URL, clientID string) error {
-	err := store.RetireSession(func(raw []byte) error {
-		var doc saved
-		if strict.Unmarshal(raw, &doc) != nil || !doc.valid() {
-			return services.ErrStorage
-		}
-		if doc.State == savedSignedOut {
-			return nil
-		}
-		if *doc.Version != 1 || doc.Session.Identity.Issuer != issuer.String() || doc.Session.ClientID != clientID {
-			return services.ErrStorage
-		}
-		return revokeRefresh(h, issuer, clientID, doc.Session.Refresh)
-	})
-	if err != nil {
-		return err
-	}
-	return store.RetireCache("account-profile")
-}
-
-func revokeRefresh(h *services.Http, issuer *url.URL, clientID string, refresh services.Secret) error {
-	if refresh == "" || len(refresh) > tokenLimit {
-		return services.ErrStorage
-	}
-	endpoint, err := services.Join(issuer, "/oauth/token/revoke")
-	if err != nil {
-		return err
-	}
-	response, err := h.PostForm(endpoint, []services.Pair{
-		{"client_id", clientID}, {"token", refresh.Expose()}, {"token_type_hint", "refresh_token"},
-	})
-	if err != nil {
-		return err
-	}
-	var body struct {
-		Error string `json:"error"`
-	}
-	if response.Status == 400 && response.JSON(&body) == nil {
-		switch body.Error {
-		case "invalid_token", "invalid_grant", "token_expired", "token_revoked":
-			return nil
-		}
-	}
-	return response.Success()
 }
 
 // NeedsSignIn: el refresh fue rechazado; identidad y licencia no son un logout.
@@ -740,7 +655,8 @@ func (a *Account) Complete(c *Completion, store services.Store) error {
 
 // Logout olvida la sesión y deja la marca de salida en disco.
 func (a *Account) Logout(store services.Store) error {
-	a.ForgetInMemory()
+	a.CancelLogin()
+	a.session, a.needsSignIn, a.profile = nil, false, nil
 	return ClearSaved(store)
 }
 

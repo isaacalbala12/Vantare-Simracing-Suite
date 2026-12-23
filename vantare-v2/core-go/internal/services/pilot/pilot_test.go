@@ -4,10 +4,8 @@ import (
 	"bytes"
 	"encoding/base64"
 	"image"
-	"image/color"
+	"image/jpeg"
 	"image/png"
-	"math"
-	"math/rand/v2"
 	"strings"
 	"testing"
 
@@ -88,53 +86,25 @@ func TestProfileLimits(t *testing.T) {
 	}
 }
 
-func encode(img image.Image) []byte {
-	var out bytes.Buffer
-	png.Encode(&out, img)
-	return out.Bytes()
-}
-
 func TestPhotoIsSquareAndBounded(t *testing.T) {
-	noise := image.NewRGBA(image.Rect(0, 0, 256, 256))
-	for i := range noise.Pix {
-		noise.Pix[i] = byte(rand.Uint32())
+	photo := func(width, height int, format string) *ipc.PilotPhoto {
+		var out bytes.Buffer
+		img := image.NewRGBA(image.Rect(0, 0, width, height))
+		if format == "png" {
+			png.Encode(&out, img)
+		} else {
+			jpeg.Encode(&out, img, nil)
+		}
+		return &ipc.PilotPhoto{Jpeg: base64.StdEncoding.EncodeToString(out.Bytes())}
 	}
-	photo, err := CropPhoto(encode(noise), FullCrop)
-	if err != nil {
+	if err := Validate(ipc.PilotProfile{Photo: photo(PhotoSide, PhotoSide, "jpeg")}); err != nil {
 		t.Fatal(err)
 	}
-	if err := Validate(ipc.PilotProfile{Photo: &photo}); err != nil {
-		t.Fatal(err)
-	}
-	// El recorte usa coordenadas de la imagen original.
-	half := image.NewRGBA(image.Rect(0, 0, 600, 300))
-	for x := range 600 {
-		for y := range 300 {
-			c := color.RGBA{255, 0, 0, 255}
-			if x >= 300 {
-				c = color.RGBA{0, 0, 255, 255}
-			}
-			half.SetRGBA(x, y, c)
+	for name, bad := range map[string]*ipc.PilotPhoto{
+		"estrecha": photo(255, 256, "jpeg"), "baja": photo(256, 255, "jpeg"), "PNG": photo(256, 256, "png"), "vacía": {},
+	} {
+		if Validate(ipc.PilotProfile{Photo: bad}) == nil {
+			t.Error(name)
 		}
 	}
-	photo, err = CropPhoto(encode(half), Crop{0.5, 0, 1})
-	if err != nil {
-		t.Fatal(err)
-	}
-	data, _ := base64.StdEncoding.DecodeString(photo.Jpeg)
-	img, _, _ := image.Decode(bytes.NewReader(data))
-	r, _, b, _ := img.At(128, 128).RGBA()
-	if b>>8 < 240 || r>>8 > 15 {
-		t.Fatal(r>>8, b>>8)
-	}
-	for _, crop := range []Crop{{float32(math.NaN()), 0, 1}, {0.9, 0, 1}, {0, 0, 0}} {
-		if _, err := CropPhoto(encode(half), crop); err == nil {
-			t.Error(crop)
-		}
-	}
-	if _, err := CropPhoto([]byte("GIF89a"), FullCrop); err == nil {
-		t.Error("formato")
-	}
-	_, err = CropPhoto(make([]byte, MaxSourceBytes+1), FullCrop)
-	IsErr(t, err, services.ErrTooLarge)
 }

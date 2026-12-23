@@ -230,18 +230,3 @@ func (r *Request) PilotPhoto(hash string, upload []byte) (*services.Response, er
 	}
 	return r.http.Get(u, r.session.token.Expose(), r.config.AnonKey)
 }
-
-// Upload sube una captura con nombre canónico.
-func (r *Request) Upload(object string, data []byte) (*services.Response, error) {
-	if err := r.Check(); err != nil {
-		return nil, err
-	}
-	if !strings.HasPrefix(object, "v1/") || strings.Trim(object, "0123456789abcdefABCDEFv/-") != "" {
-		return nil, services.ErrProtocol
-	}
-	u, err := r.url("storage/v1/object/testing-center-evidence/" + object)
-	if err != nil {
-		return nil, err
-	}
-	return r.http.UploadJPEG(u, data, r.session.token.Expose(), r.config.AnonKey)
-}

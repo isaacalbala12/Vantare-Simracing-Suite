@@ -15,10 +15,6 @@ type Store interface {
 	Save(name string, value any) error
 	Remove(name string) error
 	QuarantineDated(name string, atMillis uint64) error
-	// RetireSession entrega cada copia de "account" y la borra solo si revoke
-	// no falla.
-	RetireSession(revoke func([]byte) error) error
-	RetireCache(name string) error
 	Close() error
 }
 

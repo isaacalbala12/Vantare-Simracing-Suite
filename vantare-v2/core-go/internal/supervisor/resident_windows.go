@@ -29,9 +29,6 @@ const (
 	authorityTimeout = 750 * time.Millisecond
 )
 
-// The rights and account readers of a Feed degrade like any other goroutine.
-func init() { ipc.FeedCatch = guard.Catch }
-
 // residentWorker is the handle the session keeps: the resident itself lives on
 // its own goroutine and only shares the process registry and the close policy.
 type residentWorker struct {

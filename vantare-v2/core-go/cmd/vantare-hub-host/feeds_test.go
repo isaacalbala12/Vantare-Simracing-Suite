@@ -5,7 +5,7 @@ package main
 import (
 	"testing"
 
-	"vantare/core/internal/ipc"
+	"vantare/core/internal/guard"
 )
 
 // Los lectores de derechos y de cuenta viven en ipc: el anfitrión pone quien
@@ -17,7 +17,7 @@ func TestTheFeedReadersAreCaught(t *testing.T) {
 		}
 	}()
 	func() {
-		defer ipc.FeedCatch("lector de prueba", nil)
+		defer guard.Catch("lector de prueba", nil)
 		panic("lector")
 	}()
 }

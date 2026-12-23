@@ -15,6 +15,7 @@ import (
 
 	"golang.org/x/sys/windows"
 
+	"vantare/core/internal/guard"
 	"vantare/core/internal/ipc/pipe"
 )
 
@@ -233,10 +234,6 @@ func wallOrNever() uint64 {
 	return now
 }
 
-// FeedCatch recoge el pánico de un lector del Feed. Lo pone quien arranca, con
-// guard.Catch: guard no se puede importar aquí (guard → diagnostics → ipc).
-var FeedCatch = func(name string, down func()) {}
-
 // Feed repite la lectura de derechos, y si se pide la de cuenta, hasta Close.
 type Feed struct {
 	mu      sync.Mutex
@@ -264,6 +261,24 @@ func ConnectAccountFeed(photo, coreImage string) (*Feed, error) {
 	})
 }
 
+func (f *Feed) observe(policy Policy, err error, cursor *cursorRights) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.latest = observeFeed(policy, err, f.latest, cursor, wallOrNever())
+}
+
+func (f *Feed) forget() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.latest, f.account = nil, nil
+}
+
+func (f *Feed) forgetAccount() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.account = nil
+}
+
 func policyReader(photo, coreImage string) func(*pipe.Event) (Policy, error) {
 	link := CoreLink{Pipe: PipeName(photo), Image: coreImage}
 	return func(stop *pipe.Event) (Policy, error) {
@@ -279,13 +294,12 @@ func startFeed(readPolicy func(*pipe.Event) (Policy, error),
 	}
 	f := &Feed{stop: stop, initial: make(chan struct{})}
 	f.workers.Go(func() {
-		defer FeedCatch("lector de derechos", nil)
+		// Sin lector no hay quien revoque: la política se retira con él.
+		defer guard.Catch("lector de derechos", f.forget)
 		var cursor cursorRights
 		for first := true; !stop.IsSet(); first = false {
 			policy, err := readPolicy(stop)
-			f.mu.Lock()
-			f.latest = observeFeed(policy, err, f.latest, &cursor, wallOrNever())
-			f.mu.Unlock()
+			f.observe(policy, err, &cursor)
 			if first {
 				close(f.initial)
 			}
@@ -298,7 +312,7 @@ func startFeed(readPolicy func(*pipe.Event) (Policy, error),
 		return f, nil
 	}
 	f.workers.Go(func() {
-		defer FeedCatch("lector de cuenta", nil)
+		defer guard.Catch("lector de cuenta", f.forgetAccount)
 		var probe accountProbe
 		for !stop.IsSet() {
 			var epoch uint64

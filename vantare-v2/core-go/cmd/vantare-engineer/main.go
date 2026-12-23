@@ -109,8 +109,6 @@ var connectEvents = func(pipeName, coreImage string, cursor *flows.Cursor) (even
 		func(peer ipc.Peer) bool { return peer.IsImage(coreImage) })
 }
 
-func init() { ipc.FeedCatch = guard.Catch }
-
 func main() {
 	defer diagnostics.CapturePanic()
 	if len(os.Args) > 1 && os.Args[1] == "--version" {

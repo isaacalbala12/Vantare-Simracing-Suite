@@ -13,7 +13,9 @@ import (
 	"time"
 
 	"golang.org/x/sys/windows"
+
 	"vantare/core/internal/domain"
+	"vantare/core/internal/guard"
 	"vantare/core/internal/ipc"
 	"vantare/core/internal/ipc/pipe"
 	"vantare/core/internal/license"
@@ -41,6 +43,7 @@ type Host struct {
 	inSession bool
 	stateMu   sync.Mutex
 	commandMu sync.Mutex // una orden que escribe cada vez
+	broken    *Owner     // el dueño retirado tras un pánico; solo falta cerrarlo
 	latest    observed
 	latestMu  sync.RWMutex
 	nonce     []byte
@@ -148,14 +151,27 @@ func Start(photo string, options Options, accept func(pipe.Peer, bool) bool) (*H
 	// El registro de uso escribe en disco: fuera del reloj de la política.
 	uses := make(chan string, 4)
 	h.done.Go(func() {
+		defer guard.Catch("registro de uso", nil)
 		for simulator := range uses {
 			if options.RecordUsage != nil {
 				options.RecordUsage(simulator)
 			}
 		}
 	})
-	h.done.Go(func() { h.runTimer(uses) })
-	h.done.Go(func() { h.runServer(listener, first, accept) })
+	h.done.Go(func() {
+		defer guard.Catch("reloj de derechos", nil)
+		var done bool
+		defer h.revokeUnless(&done)
+		h.runTimer(uses)
+		done = true
+	})
+	h.done.Go(func() {
+		defer guard.Catch("servidor de derechos", nil)
+		var done bool
+		defer h.revokeUnless(&done)
+		h.runServer(listener, first, accept)
+		done = true
+	})
 	started = true
 	return h, nil
 }
@@ -279,7 +295,11 @@ func (h *Host) runServer(listener *pipe.Listener, first *pipe.Pipe, accept func(
 		workers.Go(func() {
 			defer func() { <-slots }()
 			defer conn.Close()
+			defer guard.Catch("orden de derechos", nil)
+			var done bool
+			defer h.revokeUnless(&done)
 			h.serve(conn, mutator)
+			done = true
 		})
 	}
 }
@@ -321,34 +341,70 @@ func (h *Host) dispatch(conn io.ReadWriter, mutator bool) (string, error) {
 		h.commandMu.Lock()
 		defer h.commandMu.Unlock()
 	}
-	h.stateMu.Lock()
-	tick := time.Since(h.start)
 	if command == ipc.ControlCommandReadAccountSession {
-		response := ipc.AccountControlResponse{Version: ipc.ControlVersion, Sequence: request.Sequence}
-		if h.advance(tick, false) == nil && h.owner != nil {
-			if generation, ok := h.owner.AccountGeneration(); ok {
-				policy := h.policy
-				policy.Error = nil
-				response.Observation = &ipc.AccountObservation{Generation: generation, Policy: policy}
-			}
-		}
-		h.stateMu.Unlock()
-		return "read", ipc.ControlWrite(conn, response)
+		return "read", ipc.ControlWrite(conn, h.accountResponse(request.Sequence))
 	}
-	err = h.apply(request.Command, tick)
-	tick = time.Since(h.start) // la orden puede haber esperado al disco
+	return "write", ipc.ControlWrite(conn, h.execute(request))
+}
+
+func (h *Host) accountResponse(sequence uint64) ipc.AccountControlResponse {
+	h.stateMu.Lock()
+	defer h.stateMu.Unlock()
+	response := ipc.AccountControlResponse{Version: ipc.ControlVersion, Sequence: sequence}
+	if h.advance(time.Since(h.start), false) == nil && h.owner != nil {
+		if generation, ok := h.owner.AccountGeneration(); ok {
+			policy := h.policy
+			policy.Error = nil
+			response.Observation = &ipc.AccountObservation{Generation: generation, Policy: policy}
+		}
+	}
+	return response
+}
+
+func (h *Host) execute(request ipc.ControlRequest) ipc.ControlResponse {
+	command := request.Command.Command
+	h.stateMu.Lock()
+	defer h.stateMu.Unlock()
+	err := h.apply(request.Command, time.Since(h.start))
+	tick := time.Since(h.start) // la orden puede haber esperado al disco
 	cachedClock := command == ipc.ControlCommandInstall && err == services.ErrClock
 	force := command != ipc.ControlCommandRead
 	if advanced := h.advance(tick, force); force && err == nil {
 		err = advanced
 	}
 	response := ipc.ControlResponse{Version: ipc.ControlVersion, Sequence: request.Sequence, Policy: h.policy}
-	h.stateMu.Unlock()
 	if err != nil {
 		message := responseError(err, cachedClock)
 		response.Error = &message
 	}
-	return "write", ipc.ControlWrite(conn, response)
+	return response
+}
+
+// revokeUnless se aplaza después de guard.Catch para correr antes: deniega sin
+// esperar a que el pánico se anote en disco ni a que el cliente vea el cierre.
+func (h *Host) revokeUnless(done *bool) {
+	if !*done {
+		h.revoke()
+	}
+}
+
+// revoke deja el anfitrión denegando hasta que se reinicie: tras un pánico no se
+// sabe en qué estado quedó el dueño.
+func (h *Host) revoke() {
+	h.stateMu.Lock()
+	defer h.stateMu.Unlock()
+	if h.owner != nil {
+		h.broken, h.owner = h.owner, nil
+	}
+	denied := ipc.Denied(ipc.AccessState{Kind: ipc.AccessStateUnavailable})
+	denied.Epoch, denied.Revision = h.policy.Epoch, h.policy.Revision
+	if denied.Revision != math.MaxUint64 {
+		denied.Revision++
+	}
+	denied.CheckedAtMs, denied.Live = uint64(max(0, WallNow().UnixMilli())), h.policy.Live
+	message := ipc.Unavailable
+	denied.Error = &message
+	h.policy = denied
 }
 
 func (h *Host) apply(command ipc.ControlCommand, tick time.Duration) error {
@@ -420,13 +476,17 @@ func (h *Host) runTimer(uses chan<- string) {
 			default: // disco parado desde hace muchas sesiones
 			}
 		}
-		h.stateMu.Lock()
-		_ = h.advance(time.Since(h.start), false)
-		h.stateMu.Unlock()
+		h.tick()
 		if h.stop.Wait(250 * time.Millisecond) {
 			return
 		}
 	}
+}
+
+func (h *Host) tick() {
+	h.stateMu.Lock()
+	defer h.stateMu.Unlock()
+	_ = h.advance(time.Since(h.start), false)
 }
 
 type usageSession struct {
@@ -455,8 +515,10 @@ func (h *Host) Close() error {
 		h.done.Wait()
 		h.closeErr = h.stop.Close()
 		clear(h.nonce)
-		if h.owner != nil {
-			h.closeErr = errors.Join(h.closeErr, h.owner.Close())
+		for _, owner := range []*Owner{h.owner, h.broken} {
+			if owner != nil {
+				h.closeErr = errors.Join(h.closeErr, owner.Close())
+			}
 		}
 	})
 	return h.closeErr

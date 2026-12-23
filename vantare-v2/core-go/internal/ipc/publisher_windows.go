@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"vantare/core/internal/domain"
+	"vantare/core/internal/guard"
 	"vantare/core/internal/ipc/pipe"
 )
 
@@ -96,7 +97,7 @@ func NewPublisher(name string, acceptPeer func(*Peer) bool) (*Publisher, error) 
 		return nil, errors.Join(err, stop.Close())
 	}
 	p := &Publisher{stop: stop, accept: acceptPeer, finished: make(chan struct{}), full: snapshotFrame}
-	go p.run(listener, first)
+	guard.Go("publicador", func() { p.run(listener, first) })
 	return p, nil
 }
 
@@ -162,6 +163,8 @@ func (p *Publisher) run(listener *pipe.Listener, next *pipe.Pipe) {
 	defer clients.Wait()
 	defer func() { next.Close() }()
 	var busy [maxClients]atomic.Bool
+	// Antes que clients.Wait, que no acaba hasta el cierre.
+	defer guard.Catch("publicador", nil)
 	for {
 		accepted := next.Accept()
 		if p.stop.IsSet() {
@@ -192,11 +195,7 @@ func (p *Publisher) run(listener *pipe.Listener, next *pipe.Pipe) {
 			defer connected.Close()
 			// Un suscriptor que falla, pánico incluido, solo se pierde a sí
 			// mismo: reconectará.
-			defer func() {
-				if failure := recover(); failure != nil {
-					log.Printf("IPC: el suscriptor terminó con pánico: %v", failure)
-				}
-			}()
+			defer guard.Catch("suscriptor", nil)
 			_ = p.serve(connected, idx) // el fallo de un par no es del núcleo
 		})
 	}

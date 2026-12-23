@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"vantare/core/internal/guard"
 	"vantare/core/internal/hubhost/strict"
 	"vantare/core/internal/services"
 )
@@ -149,11 +150,8 @@ func StartWorker() (*Worker, error) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	w := &Worker{cancel, make(chan struct{})}
-	go func() {
+	guard.Go("emisor de diagnóstico", func() {
 		defer close(w.done)
-		// guard importa este paquete: aquí se anota igual y cae solo el emisor.
-		defer func() { _ = recover() }()
-		defer CapturePanic()
 		h := services.NewHTTP()
 		defer h.Close()
 		ticker := time.NewTicker(time.Minute)
@@ -168,7 +166,7 @@ func StartWorker() (*Worker, error) {
 			case <-ticker.C:
 			}
 		}
-	}()
+	})
 	return w, nil
 }
 

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"vantare/core/internal/guard"
 	"vantare/core/internal/hubhost/strict"
 	"vantare/core/internal/jsonx"
 	"vantare/core/internal/services"
@@ -232,6 +233,15 @@ func writeCrash(root string) error {
 		return queue(root, "crashes", crash{p.Generation, "native", version[:min(len(version), 64)], "native_panic", "",
 			uint64(max(time.Now().Unix(), 0)), frames})
 	})
+}
+
+func init() {
+	guard.Record = func(value any) {
+		// CapturePanic anota el fallo y lo relanza.
+		defer func() { _ = recover() }()
+		defer CapturePanic()
+		panic(value)
+	}
 }
 
 // CapturePanic se usa con defer: anota el fallo y deja seguir el pánico.

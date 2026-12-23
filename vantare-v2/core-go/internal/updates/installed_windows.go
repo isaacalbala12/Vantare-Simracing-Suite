@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"vantare/core/internal/guard"
 )
 
 // Installer es el producto instalado: el lanzador raíz (--root) y la sesión de
@@ -116,11 +118,12 @@ func start(cmd *exec.Cmd) (*child, error) {
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
-	c := &child{cmd: cmd, done: make(chan struct{})}
-	go func() {
+	// Si la espera cae, la sesión cuenta como terminada con fallo.
+	c := &child{cmd: cmd, done: make(chan struct{}), err: errors.New("la espera de la sesión terminó con pánico")}
+	guard.Go("espera de la sesión", func() {
+		defer close(c.done)
 		c.err = cmd.Wait()
-		close(c.done)
-	}()
+	})
 	return c, nil
 }
 

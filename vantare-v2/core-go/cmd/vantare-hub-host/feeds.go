@@ -4,7 +4,6 @@ package main
 
 import (
 	"path/filepath"
-	"vantare/core/internal/guard"
 
 	"vantare/core/internal/hubhost/corelink"
 	"vantare/core/internal/ipc"
@@ -12,8 +11,6 @@ import (
 
 // coreImage es el programa del núcleo: solo de él se aceptan fotos y derechos.
 const coreImage = "vantare-core.exe"
-
-func init() { ipc.FeedCatch = guard.Catch }
 
 // openLink conecta las fotos, la vigilancia de la fuente y los derechos. La
 // primera suscripción es también la que Inicio enciende y apaga.

@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"golang.org/x/sys/windows"
+
+	"vantare/core/internal/guard"
 )
 
 // Stage consulta el feed y, si hay una versión nueva válida, la deja lista en
@@ -201,10 +203,10 @@ func (f *FeedWorker) PollShutdown() (bool, error) {
 func (i *Installer) StartFeed(root string) *FeedWorker {
 	ctx, cancel := context.WithCancel(context.Background())
 	worker := &FeedWorker{cancel, make(chan struct{})}
-	go func() {
+	guard.Go("feed de actualizaciones", func() {
 		defer close(worker.done)
 		followFeed(ctx, func() error { return i.Stage(ctx, root) }, sleep)
-	}()
+	})
 	return worker
 }
 

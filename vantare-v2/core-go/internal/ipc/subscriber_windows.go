@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"vantare/core/internal/domain"
+	"vantare/core/internal/guard"
 	"vantare/core/internal/ipc/pipe"
 )
 
@@ -96,7 +97,7 @@ func (s *Subscriber) start(demand *Demand) (*feed, error) {
 		return nil, err
 	}
 	f := &feed{stop: stop, finished: make(chan struct{}), photos: make(chan *Photo, 1)}
-	go s.run(f, demand)
+	guard.Go("suscriptor de fotos", func() { s.run(f, demand) })
 	return f, nil
 }
 

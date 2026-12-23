@@ -19,6 +19,7 @@ import (
 	"vantare/core/internal/domain"
 	"vantare/core/internal/engineer"
 	"vantare/core/internal/flows"
+	"vantare/core/internal/guard"
 	"vantare/core/internal/ipc"
 	"vantare/core/internal/ipc/pipe"
 	"vantare/core/internal/jsonx"
@@ -219,7 +220,7 @@ func crash(where, cursor string) {
 	if where == "rights" {
 		// Como dentro de un lector del Feed: lo recoge y el proceso sigue.
 		func() {
-			defer ipc.FeedCatch("lector de derechos", nil)
+			defer guard.Catch("lector de derechos", nil)
 			panic("derechos")
 		}()
 		return

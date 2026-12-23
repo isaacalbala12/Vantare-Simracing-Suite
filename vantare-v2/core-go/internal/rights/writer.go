@@ -5,6 +5,7 @@ import (
 	"sync"
 	"time"
 
+	"vantare/core/internal/guard"
 	"vantare/core/internal/services"
 )
 
@@ -17,6 +18,14 @@ type writeJob struct {
 	mark  bool          // marca periódica: la sustituye la siguiente
 	since time.Duration // tick de la marca más antigua que aún no está en disco
 	done  chan error
+}
+
+// attempt es run con el pánico convertido en fallo de almacén: la orden que
+// espera se entera y la marca deniega.
+func (j *writeJob) attempt() (err error) {
+	err = services.ErrStorage
+	defer guard.Catch("escritor de derechos", nil)
+	return j.run()
 }
 
 // writer hace, en orden y en una sola goroutine, las escrituras posteriores a la
@@ -34,7 +43,7 @@ type writer struct {
 
 func newWriter() *writer {
 	w := &writer{wake: make(chan struct{}, 1), finished: make(chan struct{})}
-	go w.loop()
+	guard.Go("escritor de derechos", w.loop)
 	return w
 }
 
@@ -91,7 +100,7 @@ func (w *writer) loop() {
 		job := w.queue[0]
 		w.queue, w.running = slices.Delete(w.queue, 0, 1), job
 		w.mu.Unlock()
-		err := job.run()
+		err := job.attempt()
 		w.mu.Lock()
 		w.running = nil
 		// El fallo de una orden lo recibe la orden; lo que se arrastra es el de la marca.

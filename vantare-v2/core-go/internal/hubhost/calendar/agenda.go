@@ -119,14 +119,40 @@ func causeOf(s *Schedule, x *Series, at int64, alerts *Alerts, zone *time.Locati
 	}
 	if band.Mode == "first" {
 		// Minutos transcurridos desde la medianoche local, también con cambio de hora.
-		midnight := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, zone).UnixMilli()
-		from := midnight + int64(band.From)*minute
+		from := midnightOf(local, zone) + int64(band.From)*minute
 		values, err := starts(s, x, from, from+int64(band.To-band.From)*minute)
 		if err != nil || len(values) == 0 || values[0] != at {
 			return noCause
 		}
 	}
 	return bandCause
+}
+
+// earliest es el primer instante con esa hora de pared (ms como si fuera UTC);
+// false si el cambio de hora se la salta.
+func earliest(wall int64, zone *time.Location) (first int64, ok bool) {
+	// Un día antes y otro después cubren los dos lados del cambio.
+	for _, probe := range [2]int64{wall - day, wall + day} {
+		_, offset := time.UnixMilli(probe).In(zone).Zone()
+		at := wall - int64(offset)*1000
+		if _, real := time.UnixMilli(at).In(zone).Zone(); real == offset && (!ok || at < first) {
+			first, ok = at, true
+		}
+	}
+	return first, ok
+}
+
+// midnightOf es la medianoche local de ese día como en agenda.rs: la primera si
+// hay dos, la 01:00 si no existe.
+func midnightOf(local time.Time, zone *time.Location) int64 {
+	wall := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, time.UTC).UnixMilli()
+	if at, ok := earliest(wall, zone); ok {
+		return at
+	}
+	if at, ok := earliest(wall+60*minute, zone); ok {
+		return at
+	}
+	return wall
 }
 
 // normalized deja solo letras y números ASCII, en minúsculas.

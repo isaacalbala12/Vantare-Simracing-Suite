@@ -38,7 +38,7 @@ Assert-NativeDistributionLicenseRegistry ''
 Assert-NativeDistributionConfigFile 'beta' $emptyConfig
 if(@(Get-ChildItem -LiteralPath $betaOutput -Recurse -File -ErrorAction SilentlyContinue).Count){throw 'Rejected beta left artifacts.'}
 'Beta entry points reject absent ConfigFile and empty registry; local empty smoke allowed PASS'
-$markers=@('qa-e2e','VANTARE_QA_E2E_NOT_FOR_DISTRIBUTION_1916','qa-rfc8032','VANTARE_QA_','qa-fixture-public')
+$markers=@('qa-e2e','VANTARE_QA_E2E_NOT_FOR_DISTRIBUTION_1916','qa-rfc8032','VANTARE_QA_','qa-fixture-public','DE DESARROLLO: sin comprobaci')
 $markers+=@(Get-NativeKnownTestLicenseMarkers)
 # #2771: the Hub update TEST authority (matrix-verifier seed) is one of those denied keys,
 # so the loops below reject each of its spellings in an EXE and in a ZIP member.
@@ -54,6 +54,14 @@ foreach($marker in $markers) {
 [IO.File]::WriteAllText($exe,':versionupdated_msprofilesstartup_profileerr')
 Assert-NativeDistributionTree $EvidenceDirectory
 'Status serde fields admitted without generic key heuristics PASS'
+
+# #3048: el Relative sin comprobación de derechos no se distribuye, ni por
+# característica resuelta ni por sus bytes (el aviso que solo él lleva).
+Expect-GateFailure {Assert-NativeDistributionFeatures @('default','desarrollo-sin-derechos')} 'QA feature in distribution graph.'
+Assert-NativeDistributionFeatures @('default','paquete')
+$relativo=[IO.File]::ReadAllText((Join-Path $PSScriptRoot '../compositor/src/bin/vantare-relativo.rs'),[Text.UTF8Encoding]::new($false))
+if(-not $relativo.Contains('println!("COMPILACIÓN DE DESARROLLO: sin comprobación de derechos")')){throw 'El aviso que detecta el empaquetado cambió.'}
+'Relative sin derechos rechazado PASS'
 
 # A synthetic policy approves a fresh opaque public-key value for this run only.
 # Neither the production whitelist nor real configuration is read or modified.

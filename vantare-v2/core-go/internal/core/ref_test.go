@@ -153,13 +153,17 @@ func rRelative(s *domain.State) {
 	}
 	p := s.Cars[pi]
 	laps, dist, el := cur(p.Laps), cur(p.LapDistanceM), cur(p.TrackTimeS)
-	var period oF
-	for _, q := range []domain.Quality[float64]{p.BestLapS, p.LastLapS, p.EstimatedLapS} {
-		if period = filt(cur(q), func(v float64) bool { return fin(v) && v > 0 }); period != nil {
-			break
+	above := func(q domain.Quality[float64]) oF {
+		return filt(cur(q), func(v float64) bool { return fin(v) && v > 0 })
+	}
+	mine := above(p.EstimatedLapS)
+	period := mine
+	for _, q := range []domain.Quality[float64]{p.BestLapS, p.LastLapS} {
+		if period == nil {
+			period = above(q)
 		}
 	}
-	length := filt(cur(s.Session.TrackLengthM), func(v float64) bool { return fin(v) && v > 0 })
+	length := above(s.Session.TrackLengthM)
 	for i := range s.Cars {
 		c := &s.Cars[i]
 		c.RelativeLaps = domain.Quality[int32]{}
@@ -173,15 +177,28 @@ func rRelative(s *domain.State) {
 				}
 			}
 		}
-		if cur(c.RelativeS) == nil {
-			c.RelativeS = domain.Quality[float64]{}
-			r := cur(c.TrackTimeS)
-			if c.InPits != rel(true) && period != nil && r != nil && el != nil {
-				diff := *r - *el
-				if x := diff - float64(math.Round(diff/(*period))*(*period)); fin(x) {
-					c.RelativeS = est(x)
-				}
+		if cur(c.RelativeS) != nil {
+			continue
+		}
+		c.RelativeS = domain.Quality[float64]{}
+		if c.InPits == rel(true) {
+			continue
+		}
+		rt, their := filt(cur(c.TrackTimeS), fin), above(c.EstimatedLapS)
+		x := math.NaN()
+		if el != nil && fin(*el) && mine != nil && rt != nil && their != nil {
+			diff := float64(*rt*(*mine / *their)) - *el
+			x = diff - float64(math.Round(diff/(*mine))*(*mine))
+		} else if length != nil && period != nil {
+			on := func(v float64) bool { return v >= 0 && v <= *length }
+			if a, b := filt(dist, on), filt(cur(c.LapDistanceM), on); a != nil && b != nil {
+				m := *b - *a
+				m -= float64(math.Round(m / *length) * *length)
+				x = float64(m / *length * *period)
 			}
+		}
+		if fin(x) {
+			c.RelativeS = est(x)
 		}
 	}
 }
@@ -1107,6 +1124,9 @@ func one(t *testing.T, seed int64, h *[9]int) {
 			c := domain.Car{ID: domain.CarID(i + 1), Laps: rel(cs[i].lap), LapDistanceM: rel(cs[i].d), LapElapsedS: rel(cs[i].e), TrackTimeS: rel(cs[i].e), InPits: rel(cs[i].pit), Position: rel(uint32(i + 1))}
 			if i%3 != 2 || chance(0.5) {
 				c.Class = &domain.Class{ID: domain.ClassID(i % 2), Name: "x"}
+			}
+			if chance(0.7) {
+				c.EstimatedLapS = rel(5.0 + float64(i%3)/4)
 			}
 			if chance(0.8) {
 				c.BestLapS = rel(4.0 + float64(i)/10)

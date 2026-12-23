@@ -48,11 +48,15 @@ func TestRelativeWrapsAtTheLine(t *testing.T) {
 		rival.RelativeS, rival.InPits = f64{}, rel(true)
 		derive(&s)
 		eq(t, rival.RelativeS, f64{}, "en boxes")
-		s.Session.TrackLengthM, rival.InPits = f64{}, rel(false)
+		rival.InPits = rel(false)
 		mine.BestLapS, mine.LastLapS = f64{}, rel(100.0)
 		derive(&s)
-		eq(t, rival.RelativeLaps, domain.Quality[int32]{}, "sin longitud")
 		eq(t, rival.RelativeS, est(tc.secs), "última vuelta")
+		rival.RelativeS, s.Session.TrackLengthM = f64{}, f64{}
+		derive(&s)
+		eq(t, rival.RelativeLaps, domain.Quality[int32]{}, "sin longitud")
+		eq(t, rival.RelativeS, f64{}, "sin estimada ni longitud")
+		s.Session.TrackLengthM = rel(1000.0)
 		rival.RelativeS, mine.LastLapS = f64{}, f64{}
 		derive(&s)
 		eq(t, rival.RelativeS, f64{}, "sin periodo")
@@ -86,7 +90,7 @@ func TestRelativePrefersTheAdapterAndACurrentPeriod(t *testing.T) {
 	} {
 		s := domain.State{Player: &domain.Player{Car: 1}, Cars: []domain.Car{
 			{ID: 1, EstimatedLapS: tc.period, TrackTimeS: rel(90.0)},
-			{ID: 2, TrackTimeS: rel(10.0)},
+			{ID: 2, EstimatedLapS: tc.period, TrackTimeS: rel(10.0)},
 		}}
 		derive(&s)
 		eq(t, s.Cars[1].RelativeS, tc.want, "periodo estimado")

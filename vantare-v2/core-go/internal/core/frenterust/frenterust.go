@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"strconv"
 	"strings"
 )
 
@@ -19,6 +20,7 @@ import (
 // así que la regla del cronómetro da siempre hueco.
 var rules = []rule{
 	{"lap_elapsed_s", "regla 3: el cronómetro es reloj − inicio de vuelta; sin inicio, hueco", lapElapsed},
+	{"relative_s", "regla 1: camino corto en la escala del jugador", relative},
 }
 
 type rule struct {
@@ -28,6 +30,82 @@ type rule struct {
 }
 
 func lapElapsed(*photo, int) (any, error) { return "unavailable", nil }
+
+// relative: en la foto de Rust, lap_elapsed_s es mTimeIntoLap. Una foto
+// caducada por silencio se calculó en vivo y después se degradó entera.
+func relative(p *photo, i int) (any, error) {
+	player := p.player()
+	pits := "reliable"
+	if p.degraded() {
+		pits = "stale"
+	}
+	if player < 0 || p.is(i, "in_pits", pits, true) {
+		return "unavailable", nil
+	}
+	me, other := p.cars[player].fields, p.cars[i].fields
+	mine, ok1 := p.value(me["lap_elapsed_s"])
+	estimate, ok2 := p.positive(me["estimated_lap_s"])
+	theirs, ok3 := p.value(other["lap_elapsed_s"])
+	their, ok4 := p.positive(other["estimated_lap_s"])
+	if ok1 && ok2 && ok3 && ok4 {
+		d := float64(theirs*(estimate/their)) - mine
+		return p.estimated(d - float64(math.Round(d/estimate)*estimate)), nil
+	}
+	session, _ := p.state["session"].(map[string]any)
+	length, ok1 := p.positive(session["track_length_m"])
+	from, ok2 := p.value(me["lap_distance_m"])
+	to, ok3 := p.value(other["lap_distance_m"])
+	var period float64
+	for _, field := range []string{"estimated_lap_s", "best_lap_s", "last_lap_s"} {
+		if period, ok4 = p.positive(me[field]); ok4 {
+			break
+		}
+	}
+	if !ok1 || !ok2 || !ok3 || !ok4 || from < 0 || from > length || to < 0 || to > length {
+		return "unavailable", nil
+	}
+	d := to - from
+	d -= float64(math.Round(d/length) * length)
+	return p.estimated(float64(d / length * period)), nil
+}
+
+func (p *photo) player() int {
+	player, _ := p.state["player"].(map[string]any)
+	for i, c := range p.cars {
+		if player != nil && c.fields["id"] == player["car"] {
+			return i
+		}
+	}
+	return -1
+}
+
+func (p *photo) degraded() bool { return p.state["source_state"] == "stale" }
+
+// value es el número que el núcleo tenía al derivar.
+func (p *photo) value(v any) (float64, bool) {
+	if l := level(v); l != "reliable" && l != "estimated" && !(p.degraded() && l == "stale") {
+		return 0, false
+	}
+	return number(v)
+}
+
+func (p *photo) positive(v any) (float64, bool) {
+	f, ok := p.value(v)
+	return f, ok && f > 0
+}
+
+func (p *photo) estimated(v float64) any {
+	name := "estimated"
+	if p.degraded() {
+		name = "stale"
+	}
+	return map[string]any{name: json.Number(strconv.FormatFloat(v, 'g', -1, 64))}
+}
+
+func (p *photo) is(i int, field, name string, value any) bool {
+	q, _ := p.cars[i].fields[field].(map[string]any)
+	return q != nil && q[name] == value
+}
 
 // Field resume lo que ha cambiado de un campo.
 type Field struct {

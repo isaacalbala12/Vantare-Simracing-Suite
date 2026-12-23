@@ -191,7 +191,7 @@ func TestDeriveBoundaries(t *testing.T) {
 	s.Session.TrackLengthM = rel(1000.0)
 	derive(&s)
 	eq(t, s.Cars[1].RelativeLaps, domain.Quality[int32]{}, "distancia igual a la longitud")
-	eq(t, s.Cars[1].RelativeS, est(-40.0), "la mejor vuelta manda sobre la última")
+	eq(t, s.Cars[1].RelativeS, est(-1.0), "sin estimada, fracción de vuelta por la mejor, no por la última")
 }
 
 func TestFuelBoundaries(t *testing.T) {

@@ -275,19 +275,21 @@ func TestLMUFixturesMatchFrozenDTOs(t *testing.T) {
 			t.Fatalf("%s: %d observaciones", f[0], n)
 		}
 		if f[0] == "lmu-menu-fixture.bin" {
-			equal(t, got[len(got)-1], fixture(t, "lmu-menu.snapshot.json"), "escena de menú")
+			scene := fixture(t, "lmu-menu.snapshot.json")
+			equal(t, ruled(t, got[len(got)-1], scene), scene, "escena de menú")
 		}
 		c.Tick(500 * time.Millisecond)
 		got = append(got, oracle(t, latest(c)))
 		if f[0] == "lmu-fixture.bin" {
-			equal(t, got[len(got)-1], fixture(t, "lmu-stale.snapshot.json"), "escena stale")
+			scene := fixture(t, "lmu-stale.snapshot.json")
+			equal(t, ruled(t, got[len(got)-1], scene), scene, "escena stale")
 		}
 	}
 	if len(got) != len(want) || len(want) != 10 {
 		t.Fatalf("%d fotos de %d", len(got), len(want))
 	}
 	for i := range got {
-		equal(t, got[i], want[i], fmt.Sprintf("foto %d", i+1))
+		equal(t, ruled(t, got[i], want[i]), want[i], fmt.Sprintf("foto %d", i+1))
 	}
 }
 

@@ -547,8 +547,14 @@ func TestLinksAndShortNames(t *testing.T) {
 		if !sameFile(short, r.primary()) {
 			t.Fatal(short)
 		}
-		if _, err = chooseFile(s, modeSaveAs, short); err == nil {
-			t.Fatal("aceptó el nombre corto")
+		// Sobre el documento abierto es «Guardar»; desde otro, un destino que ya existe.
+		if _, err = chooseFile(s, modeSaveAs, short); err != nil || !slices.Equal(before, keys(r.listing())) {
+			t.Fatal(err, keys(r.listing()))
 		}
+		if _, err = chooseFile(s, modeOpen, r.file("real.json")); err != nil {
+			t.Fatal(err)
+		}
+		_, err = chooseFile(s, modeSaveAs, short)
+		wantError(t, err, errTargetExists)
 	}
 }

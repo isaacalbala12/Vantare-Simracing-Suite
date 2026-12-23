@@ -41,13 +41,20 @@ func fakeHelper(path string) {
 		out.Flush()
 	}
 	say("ready")
+	seen := map[string]int{}
 	for in := bufio.NewScanner(os.Stdin); in.Scan(); {
 		var command []any
 		_ = json.Unmarshal(in.Bytes(), &command)
 		if command[0] == "plot-page" {
 			script["plot-page"] = after(script["plot-page"], command[1].(float64))
 		}
-		say(command[0].(string))
+		name := command[0].(string)
+		seen[name]++
+		// "orden#2" responde solo a la segunda vez que llega la orden.
+		if again := fmt.Sprintf("%s#%d", name, seen[name]); script[again] != nil {
+			name = again
+		}
+		say(name)
 	}
 }
 

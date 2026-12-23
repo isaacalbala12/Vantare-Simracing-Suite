@@ -135,7 +135,7 @@ func Recordings(root string) ([]string, error) {
 		if err != nil {
 			return nil, fail(IO, err.Error())
 		}
-		if info.Mode().IsRegular() && !reparse(info) && strings.EqualFold(filepath.Ext(entry.Name()), ".duckdb") {
+		if info.Mode().IsRegular() && !reparse(info) && strings.EqualFold(filepath.Ext(entry.Name()), ".duckdb") && len(entry.Name()) > len(".duckdb") {
 			paths = append(paths, filepath.Join(root, entry.Name()))
 			if len(paths) > maxRecordings {
 				return nil, fail(Limit, "Más de 256 grabaciones")
@@ -287,7 +287,8 @@ func readResponse(r *bufio.Reader) frame {
 		}
 	}
 	var fields []json.RawMessage
-	if err := json.Unmarshal(line, &fields); err != nil {
+	// Un JSON que no es una lista llega vacío: es una respuesta incompatible.
+	if err := json.Unmarshal(line, &fields); err != nil && !json.Valid(line) {
 		return frame{err: invalid(err.Error())}
 	}
 	return frame{fields: fields}
@@ -575,4 +576,6 @@ func (r *Reader) Close() {
 	r.closed = true
 	_ = r.cmd.Process.Kill()
 	_ = r.cmd.Wait()
+	for range r.output { // pump termina con la salida cerrada
+	}
 }

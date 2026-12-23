@@ -159,7 +159,7 @@ func validateOpenIntervals(p any) error {
 		}
 		object(interval)["durationSeconds"] = F64(1)
 	}
-	return validateProjectionContract(validation)
+	return fields(func(c *validator) { c.projectionContract(validation) })
 }
 
 func validateRevisions(p any) error {

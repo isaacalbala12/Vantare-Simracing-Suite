@@ -542,8 +542,10 @@ pub fn install(
     // El lanzador tiene el primero mientras vive y la sesión el segundo: entre
     // aplicar y arrancar solo el primero dice que Vantare está en marcha.
     let running = |_| WriteError::new(2, "Cierra Vantare para continuar");
-    // Sin instalación no hay lanzador, y un Setup rechazado no deja nada nuevo.
-    let _launcher = if root.join("state.json").try_exists()? {
+    // Sin instalación de este canal no hay lanzador que esperar, y un Setup
+    // ajeno no deja nada nuevo en la carpeta.
+    let installed = State::read(&root)?.is_some_and(|state| state.channel == package.channel);
+    let _launcher = if installed {
         Some(disk::lock(&root, ".bootstrap.lock").map_err(running)?)
     } else {
         None

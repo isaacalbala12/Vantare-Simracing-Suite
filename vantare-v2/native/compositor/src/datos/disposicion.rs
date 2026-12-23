@@ -5,14 +5,8 @@ use vantare_domain::widget_settings::Settings;
 use vantare_domain::Snapshot;
 use vantare_ipc::layout::{Instance, Layout};
 
+use super::diseno;
 use super::modelo::Ajustes;
-
-/// Tamaño natural del panel (con su sombra) con ±3, en puntos lógicos.
-pub const ANCHO: f32 = 420.0;
-pub const ALTO: f32 = 265.0;
-const FILA: f32 = 24.0;
-/// Hueco extra de la ventana para la franja de aviso.
-const FRANJA: f32 = 24.0;
 
 /// Monitor en píxeles físicos y su escala (DPI / 96).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -63,8 +57,9 @@ pub fn visible(layout: &Layout, foto: Option<&Snapshot>) -> bool {
 }
 
 /// Sitio de la ventana. `x`/`y` de la disposición son puntos lógicos de cada
-/// monitor; fuera de todos no se muestra.
-pub fn sitio(instancia: &Instance, huecos: usize, monitores: &[Monitor]) -> Option<Sitio> {
+/// monitor; fuera de todos no se muestra. El tamaño guardado fija el zoom por
+/// el ancho, como `Overlay::painted_size`.
+pub fn sitio(instancia: &Instance, ajustes: &Ajustes, monitores: &[Monitor]) -> Option<Sitio> {
     let monitor = monitores.iter().find(|m| {
         let (x, y) = (instancia.x * m.escala, instancia.y * m.escala);
         x >= m.x as f32
@@ -72,17 +67,14 @@ pub fn sitio(instancia: &Instance, huecos: usize, monitores: &[Monitor]) -> Opti
             && x < (m.x + m.ancho) as f32
             && y < (m.y + m.alto) as f32
     })?;
-    let alto = ALTO + (huecos as f32 - 7.0) * FILA;
-    let zoom = instancia
-        .geometry
-        .size
-        .map_or(1.0, |s| (s.width / ANCHO).min(s.height / alto));
+    let ancho = diseno::ancho(ajustes);
+    let zoom = instancia.geometry.size.map_or(1.0, |s| s.width / ancho);
     let px = |v: f32| (v * monitor.escala).round() as i32;
     Some(Sitio {
         x: px(instancia.x),
         y: px(instancia.y),
-        ancho: px(ANCHO * zoom),
-        alto: px((alto + FRANJA) * zoom),
+        ancho: px(ancho * zoom),
+        alto: px(diseno::alto(ajustes) * zoom),
         zoom,
     })
 }

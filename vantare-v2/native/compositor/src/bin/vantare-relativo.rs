@@ -2,6 +2,9 @@
 //! fotos del núcleo por su tubería. Conducta de `vantare-overlays`: disposición
 //! guardada, `--control-stdin`, `--start-hidden` y clics que atraviesan.
 
+#[cfg(all(feature = "paquete", feature = "desarrollo-sin-derechos"))]
+compile_error!("el paquete para usuarios no puede compilarse sin comprobación de derechos");
+
 #[cfg(not(windows))]
 fn main() {
     eprintln!("vantare-relativo requiere Windows");
@@ -39,13 +42,14 @@ mod programa {
     use std::time::{Duration, Instant};
 
     use serde_json::{Value, json};
-    use vantare_compositor::datos::disposicion::{self, ANCHO, Monitor, Sitio};
+    use vantare_compositor::datos::diseno;
+    use vantare_compositor::datos::disposicion::{self, Monitor, Sitio};
     use vantare_compositor::datos::fuente::{self, Canal};
     use vantare_compositor::datos::modelo::{Ajustes, Memoria, modelo_de_texto};
     use vantare_compositor::datos::opciones::Opciones;
     use vantare_compositor::datos::recursos;
     use vantare_compositor::escena::Escena;
-    use vantare_compositor::escena::capas::{Instante, Lote, Operacion, Propiedad};
+    use vantare_compositor::escena::capas::{Instante, Lote};
     use vantare_compositor::plataforma::{Bucle, Modo, Plataforma, Suceso};
     use vantare_domain::Snapshot;
     use vantare_domain::format::{Language, waiting_text};
@@ -129,7 +133,11 @@ mod programa {
                 Some(nombre) => nombre.clone(),
                 None => vantare_ipc::default_pipe_name().map_err(|e| e.to_string())?,
             };
-            derechos = Some(Derechos::nuevos(&nombre, o.nucleo.clone()));
+            if cfg!(feature = "desarrollo-sin-derechos") {
+                println!("COMPILACIÓN DE DESARROLLO: sin comprobación de derechos");
+            } else {
+                derechos = Some(Derechos::nuevos(&nombre, o.nucleo.clone()));
+            }
             let mut canal = Canal::abrir(Some(&nombre))?;
             canal.pedir(layout.demand())?;
             let (buzon, cerrar, demanda, aviso) = (
@@ -165,7 +173,8 @@ mod programa {
 
         let mut ajustes = disposicion::ajustes(&layout);
         let (mut sitio, mut instancia_visible) = colocar(&layout, &ajustes, &monitores);
-        let mut lienzo = Lienzo::nuevo(sitio, &fuentes)?;
+        ajustes.zoom = sitio.zoom;
+        let mut lienzo = Lienzo::nuevo(sitio, &ajustes, &fuentes)?;
         lienzo.opacidad(&layout)?;
         let mut oculto = o.start_hidden;
         let mut foto: Option<Arc<Snapshot>> = None;
@@ -183,7 +192,7 @@ mod programa {
                 foto = Some(Arc::new(demo[indice % demo.len()].clone()));
                 indice += 1;
                 siguiente_demo = ahora + PASO_DEMO;
-                tabla = foto.as_deref().map(|f| memoria.pintar(f, &ajustes));
+                tabla = foto.as_deref().map(|f| memoria.pintar(f, &ajustes, ahora));
                 pendiente = true;
             }
             if ahora >= siguiente_revision {
@@ -192,18 +201,23 @@ mod programa {
                     match d.poll() {
                         Ok(true) => {
                             layout = disposicion_actual(Some(d), &monitores);
+                            let anteriores = ajustes.clone();
                             ajustes = disposicion::ajustes(&layout);
                             if let Ok(mut pedida) = demanda.lock() {
                                 *pedida = Some(layout.demand());
                             }
-                            tabla = foto.as_deref().map(|f| memoria.pintar(f, &ajustes));
                             let nuevo = colocar(&layout, &ajustes, &monitores);
                             instancia_visible = nuevo.1;
-                            if nuevo.0 != sitio {
+                            ajustes.zoom = nuevo.0.zoom;
+                            if nuevo.0 != sitio || ajustes != anteriores {
                                 sitio = nuevo.0;
-                                lienzo = Lienzo::nuevo(sitio, &fuentes)?;
-                                siguiente_demo -= ahora - lienzo.ahora()?;
+                                let antes = lienzo.ahora()?;
+                                lienzo = Lienzo::nuevo(sitio, &ajustes, &fuentes)?;
+                                siguiente_demo -= antes - lienzo.ahora()?;
                             }
+                            tabla = foto
+                                .as_deref()
+                                .map(|f| memoria.pintar(f, &ajustes, ahora));
                             lienzo.opacidad(&layout)?;
                             pendiente = true;
                         }
@@ -222,6 +236,13 @@ mod programa {
                     }
                 }
                 if derechos.as_mut().is_some_and(Derechos::revisar) {
+                    pendiente = true;
+                }
+                // Destellos y pulso caducan sin foto nueva.
+                if memoria.activa() {
+                    tabla = foto
+                        .as_deref()
+                        .map(|f| memoria.pintar(f, &ajustes, ahora));
                     pendiente = true;
                 }
             }
@@ -252,7 +273,7 @@ mod programa {
                 }
                 if let Err(e) = lienzo.pintar(&m) {
                     eprintln!("{e}; se reconstruye la ventana");
-                    lienzo = Lienzo::nuevo(sitio, &fuentes)?;
+                    lienzo = Lienzo::nuevo(sitio, &ajustes, &fuentes)?;
                     lienzo.pintar(&m)?;
                 }
             }
@@ -264,7 +285,7 @@ mod programa {
                 Suceso::Cerrar => break,
                 Suceso::ModeloNuevo => {
                     if let Some(nueva) = buzon.lock().ok().and_then(|mut b| b.take()) {
-                        tabla = Some(memoria.pintar(&nueva, &ajustes));
+                        tabla = Some(memoria.pintar(&nueva, &ajustes, lienzo.ahora()?));
                         foto = Some(nueva);
                         pendiente = true;
                     }
@@ -274,8 +295,9 @@ mod programa {
                     monitores = self::monitores();
                     layout = disposicion_actual(documento.as_ref(), &monitores);
                     (sitio, instancia_visible) = colocar(&layout, &ajustes, &monitores);
+                    ajustes.zoom = sitio.zoom;
                     let antes = lienzo.ahora()?;
-                    lienzo = Lienzo::nuevo(sitio, &fuentes)?;
+                    lienzo = Lienzo::nuevo(sitio, &ajustes, &fuentes)?;
                     siguiente_demo -= antes - lienzo.ahora()?;
                     lienzo.opacidad(&layout)?;
                     pendiente = true;
@@ -305,9 +327,10 @@ mod programa {
         if let Some(d) = documento.filter(|d| d.exists()) {
             return d.layout().clone();
         }
+        let ancho = diseno::ancho(&disposicion::ajustes(&Layout::default()));
         let (x, y) = monitores.first().map_or((0.0, 0.0), |m| {
             (
-                (m.x + m.ancho) as f32 / m.escala - ANCHO - 24.0,
+                (m.x + m.ancho) as f32 / m.escala - ancho - 24.0,
                 m.y as f32 / m.escala + 24.0,
             )
         });
@@ -328,14 +351,13 @@ mod programa {
 
     /// Sitio de la ventana y si la instancia cae en algún monitor.
     fn colocar(layout: &Layout, ajustes: &Ajustes, monitores: &[Monitor]) -> (Sitio, bool) {
-        let huecos = ajustes.contenido.range_ahead + ajustes.contenido.range_behind + 1;
         let sitio = disposicion::relative(layout)
-            .and_then(|(i, _)| disposicion::sitio(i, huecos, monitores));
+            .and_then(|(i, _)| disposicion::sitio(i, ajustes, monitores));
         (
             sitio.unwrap_or(Sitio {
                 x: 0,
                 y: 0,
-                ancho: ANCHO as i32,
+                ancho: 1,
                 alto: 1,
                 zoom: 1.0,
             }),
@@ -389,16 +411,14 @@ mod programa {
         lista.into_iter().map(|(_, m)| m).collect()
     }
 
-    /// Ventana, escena y el zoom del tamaño guardado.
+    /// Ventana y escena con la receta de los ajustes, ya a su tamaño.
     struct Lienzo {
         plataforma: Plataforma,
         escena: Escena,
-        zoom: f32,
-        raices: Vec<vantare_compositor::escena::capas::CapaId>,
     }
 
     impl Lienzo {
-        fn nuevo(sitio: Sitio, fuentes: &std::path::Path) -> Result<Self, String> {
+        fn nuevo(sitio: Sitio, ajustes: &Ajustes, fuentes: &std::path::Path) -> Result<Self, String> {
             let region = RECT {
                 left: sitio.x,
                 top: sitio.y,
@@ -408,9 +428,7 @@ mod programa {
             Ok(Self {
                 plataforma: Plataforma::nueva(Modo::Monitor, region, fuentes)
                     .map_err(|e| e.to_string())?,
-                escena: Escena::nueva(recursos::receta()?.receta),
-                zoom: sitio.zoom,
-                raices: Vec::new(),
+                escena: Escena::nueva(recursos::receta_de(ajustes, sitio.zoom)?.receta),
             })
         }
 
@@ -449,28 +467,7 @@ mod programa {
             self.aplicar(lote)
         }
 
-        /// Con zoom, las capas raíz se escalan alrededor de su centro y se
-        /// desplazan para que la esquina superior izquierda no se mueva.
-        fn aplicar(&mut self, mut lote: Lote) -> Result<(), String> {
-            if (self.zoom - 1.0).abs() > f32::EPSILON {
-                let mut escalas = Vec::new();
-                for operacion in &mut lote.operaciones {
-                    match operacion {
-                        Operacion::Crear { id, padre: None, .. } => self.raices.push(*id),
-                        Operacion::Colocar { id, rect } if self.raices.contains(id) => {
-                            rect.x += rect.ancho * (self.zoom - 1.0) / 2.0;
-                            rect.y += rect.alto * (self.zoom - 1.0) / 2.0;
-                            escalas.push(Operacion::Fijar {
-                                id: *id,
-                                propiedad: Propiedad::Escala,
-                                valor: self.zoom,
-                            });
-                        }
-                        _ => {}
-                    }
-                }
-                lote.operaciones.append(&mut escalas);
-            }
+        fn aplicar(&mut self, lote: Lote) -> Result<(), String> {
             if !lote.operaciones.is_empty() {
                 self.plataforma.aplicar(&lote).map_err(|e| e.to_string())?;
             }

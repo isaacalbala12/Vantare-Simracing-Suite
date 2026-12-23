@@ -4,28 +4,72 @@
 //! formatean los textos que hoy produce `native/ui/src/relative/vantare.rs`.
 //! Sale de `examples/relativo/nucleo.rs`, con los ajustes del usuario.
 
+use std::collections::HashMap;
+
 use serde_json::{Value, json};
+use vantare_domain::DriverRating;
+use vantare_domain::widget_settings::look::{Accent, Look, Tone};
 use vantare_domain::format::{Language, PLACEHOLDER, Preferences, waiting_text};
 use vantare_domain::relative::{self, Banner, Board, PitExit, Row, Side};
 use vantare_domain::widget_settings::columns::MAX_CHARS_LIMIT;
 use vantare_domain::widget_settings::relative::{Settings, vantare_template};
 use vantare_domain::{CarId, Snapshot, SourceState};
 
+use super::diseno;
+
 /// Umbral de `cerca`: menos de un segundo del jugador en valor absoluto.
 const CERCA_S: f64 = 1.0;
+/// Cuánto se mantiene un destello; la transición de color sube y baja en otro tanto.
+const DESTELLO_S: f64 = 0.7;
+/// Medio periodo del pulso de tráfico (`relative.pulse_ms` / 2).
+const PULSO_S: f64 = 0.6;
 
-/// Ajustes del usuario ya resueltos.
+/// Columna colocable, en el orden del usuario; el punto de clase va siempre primero.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Columna {
+    Posicion,
+    Dorsal,
+    Piloto,
+    Vueltas,
+    Valoracion,
+    Seguridad,
+    Tendencia,
+    Gap,
+}
+
+impl Columna {
+    fn de(metrica: &str) -> Option<Self> {
+        Some(match metrica {
+            "position" => Self::Posicion,
+            "carNumber" | "driverNumber" => Self::Dorsal,
+            "driverName" => Self::Piloto,
+            "lapDelta" => Self::Vueltas,
+            "driverRating" => Self::Valoracion,
+            "safetyRating" => Self::Seguridad,
+            "trend" => Self::Tendencia,
+            "gap" => Self::Gap,
+            _ => return None,
+        })
+    }
+}
+
+/// Ajustes del usuario ya resueltos (`Options` del pintor actual).
 #[derive(Clone, Debug, PartialEq)]
-#[allow(clippy::struct_excessive_bools)] // Una bandera por columna.
 pub struct Ajustes {
     pub prefs: Preferences,
     pub contenido: relative::Content,
     pub marca: bool,
-    posicion: bool,
-    dorsal: bool,
-    coche: bool,
-    vueltas: bool,
-    gap: bool,
+    pub aspecto: Look,
+    pub tono: Tone,
+    pub acento: Accent,
+    /// Columnas visibles de izquierda a derecha.
+    pub columnas: Vec<Columna>,
+    pub coche: bool,
+    pub tira: bool,
+    /// `widthPreset` del piloto.
+    pub ancho_piloto: String,
+    /// Tamaño elegido respecto al natural; lo fija quien coloca la ventana.
+    pub zoom: f32,
     nombre_modo: String,
     nombre_max: usize,
 }
@@ -38,6 +82,22 @@ impl Ajustes {
             .clone()
             .unwrap_or_else(|| vantare_template("standard"));
         let activa = |id: &str| columnas.iter().any(|c| c.enabled && c.metric_id == id);
+        let mut orden: Vec<Columna> = Vec::new();
+        for c in &columnas {
+            if let Some(columna) = Columna::de(&c.metric_id)
+                && (c.enabled || columna == Columna::Piloto)
+                && !orden.contains(&columna)
+            {
+                orden.push(columna);
+            }
+        }
+        if !orden.contains(&Columna::Piloto) {
+            let i = orden
+                .iter()
+                .position(|c| *c == Columna::Dorsal)
+                .map_or(0, |i| i + 1);
+            orden.insert(i, Columna::Piloto);
+        }
         let piloto = columnas.iter().find(|c| c.metric_id == "driverName");
         Self {
             prefs,
@@ -48,17 +108,28 @@ impl Ajustes {
                 include_player: ajustes.include_player,
             },
             marca: ajustes.brand_visible == Some(true),
-            posicion: activa("position"),
-            dorsal: activa("carNumber"),
+            aspecto: ajustes.design_system,
+            tono: ajustes.style,
+            acento: ajustes.accent,
+            columnas: orden,
             coche: activa("vehicle"),
-            vueltas: activa("lapDelta"),
-            gap: activa("gap"),
+            tira: activa("trackStrip"),
+            zoom: 1.0,
+            ancho_piloto: piloto.map_or_else(String::new, |c| c.width_preset.clone()),
             nombre_modo: piloto.map_or_else(String::new, |c| c.format.mode.clone()),
             nombre_max: piloto
                 .and_then(|c| c.format.max_chars)
                 .unwrap_or(16)
                 .min(MAX_CHARS_LIMIT),
         }
+    }
+
+    pub fn huecos(&self) -> usize {
+        self.contenido.range_ahead + self.contenido.range_behind + 1
+    }
+
+    pub fn tiene(&self, columna: Columna) -> bool {
+        self.columnas.contains(&columna)
     }
 
     fn es(&self) -> bool {
@@ -96,13 +167,40 @@ pub fn modelo(foto: &Snapshot, ajustes: &Ajustes) -> Value {
             .slots
             .iter()
             .enumerate()
-            .map(|(i, fila)| fila_de(fila.as_deref(), i, foto, ajustes))
+            .map(|(i, fila)| fila_de(fila.as_deref(), i, foto, ajustes, board.banner == Some(Banner::FullCourseYellow)))
             .collect()
     };
     let atras = ajustes.contenido.range_behind;
     let rango = format!("±{}", ajustes.contenido.range_ahead.max(atras));
     let sesion_nombre = board.session.as_str();
+    let fcy = !esperando && board.banner == Some(Banner::FullCourseYellow);
+    let leyenda = !esperando
+        && ajustes.tiene(Columna::Tendencia)
+        && matches!(pie, "ninguno" | "sesion");
+    let pie = if leyenda { "leyenda" } else { pie };
+    let puntos: Vec<Value> = if esperando || !ajustes.tira {
+        Vec::new()
+    } else {
+        let ancho = diseno::ancho(ajustes);
+        board
+            .strip
+            .iter()
+            .map(|p| {
+                json!({
+                    "id": p.id.0.to_string(),
+                    "x": diseno::x_de_punto(ajustes, ancho, p.offset_s) * ajustes.zoom,
+                    "clase": clase_de(&p.class),
+                    "jugador": p.is_player,
+                })
+            })
+            .collect()
+    };
     json!({
+        "esperando": esperando,
+        "fcy": fcy,
+        "pausa": false,
+        "pausa_texto": "",
+        "puntos": puntos,
         "en_garaje": false,
         "titulo": if matches!(sesion_nombre, "" | "CARRERA" | "RACE") {
             "RELATIVE".to_owned()
@@ -135,53 +233,120 @@ pub fn modelo_de_texto(texto: &str, ajustes: &Ajustes) -> Value {
     m
 }
 
-/// Última foto pintada: en pausa el widget actual conserva la tabla y añade
-/// «EN PAUSA» (`ui/src/app.rs`, `project_snapshot`).
+/// Lo que dura más que una foto: la tabla congelada en pausa («EN PAUSA»,
+/// `ui/src/app.rs`), los destellos de fila (adelantar, ser adelantado, entrar
+/// en boxes; `relative/motion.rs`) y el pulso de tráfico.
 #[derive(Default)]
-pub struct Memoria(Option<Value>);
+pub struct Memoria {
+    ultimo: Option<Value>,
+    /// Lado y boxes anteriores por coche.
+    antes: HashMap<String, (String, bool)>,
+    destellos: HashMap<String, (&'static str, f64)>,
+    pulsando: bool,
+}
 
 impl Memoria {
-    pub fn pintar(&mut self, foto: &Snapshot, ajustes: &Ajustes) -> Value {
-        if foto.state.source_state != SourceState::Paused {
-            let m = modelo(foto, ajustes);
-            self.0 = Some(m.clone());
+    /// Quedan destellos o pulso: hay que volver a pintar sin foto nueva.
+    pub fn activa(&self) -> bool {
+        self.pulsando || !self.destellos.is_empty()
+    }
+
+    pub fn pintar(&mut self, foto: &Snapshot, ajustes: &Ajustes, t: f64) -> Value {
+        if foto.state.source_state == SourceState::Paused {
+            self.destellos.clear();
+            self.pulsando = false;
+            let mut m = self.ultimo.clone().unwrap_or_else(|| modelo(foto, ajustes));
+            m["pausa"] = json!(true);
+            m["pausa_texto"] = json!(if ajustes.es() { "EN PAUSA" } else { "PAUSED" });
             return m;
         }
-        let mut m = self.0.clone().unwrap_or_else(|| modelo(foto, ajustes));
-        m["aviso"] = json!("boxes");
-        m["aviso_visible"] = json!(true);
-        m["aviso_texto"] = json!(if ajustes.es() { "EN PAUSA" } else { "PAUSED" });
-        m["aviso_derecha"] = json!("");
+        let mut m = modelo(foto, ajustes);
+        self.ultimo = Some(m.clone());
+        self.destellos.retain(|_, (_, fin)| t < *fin);
+        self.pulsando = false;
+        let fcy = m["fcy"] == true;
+        let mut ahora = HashMap::new();
+        for fila in m["filas"].as_array_mut().into_iter().flatten() {
+            if fila["vacio"] == true {
+                continue;
+            }
+            let id = fila["id"].as_str().unwrap_or_default().to_owned();
+            let lado = fila["lado"].as_str().unwrap_or_default().to_owned();
+            let boxes = fila["boxes"] == true;
+            if let Some((lado_antes, boxes_antes)) = self.antes.get(&id) {
+                let destello = if boxes && !boxes_antes {
+                    Some("boxes")
+                } else if lado_antes == "delante" && lado == "detras" {
+                    Some("gana")
+                } else if lado_antes == "detras" && lado == "delante" {
+                    Some("pierde")
+                } else {
+                    None
+                };
+                if let Some(d) = destello {
+                    self.destellos.insert(id.clone(), (d, t + DESTELLO_S));
+                }
+            }
+            if fila["trafico"] == true && !fcy {
+                self.pulsando = true;
+                if (t / PULSO_S) as u64 % 2 == 0 {
+                    fila["resalte"] = json!("trafico");
+                }
+            }
+            if let Some((destello, _)) = self.destellos.get(&id) {
+                fila["resalte"] = json!(destello);
+            }
+            ahora.insert(id, (lado, boxes));
+        }
+        self.antes = ahora;
         m
     }
 }
 
-fn fila_de(fila: Option<&Row>, indice: usize, foto: &Snapshot, ajustes: &Ajustes) -> Value {
+fn fila_de(
+    fila: Option<&Row>,
+    indice: usize,
+    foto: &Snapshot,
+    ajustes: &Ajustes,
+    fcy: bool,
+) -> Value {
     let Some(fila) = fila else {
         let delante = ajustes.contenido.range_ahead;
         return json!({
             "id": format!("hueco-{indice}"),
             "vacio": true,
             "posicion": "",
+            "dorsal": "",
             "piloto": "",
             "detalle": "",
             "vueltas": "",
             "vueltas_visible": false,
             "vueltas_tipo": "ninguna",
+            "rating": "ninguno",
+            "rating_texto": "",
+            "seguridad": "",
+            "tendencia": "",
+            "tendencia_tipo": "ninguna",
             "gap": "",
+            "gap_tono": "normal",
             "clase": "ninguna",
             "lado": match indice.cmp(&delante) {
                 std::cmp::Ordering::Less => "delante",
                 std::cmp::Ordering::Equal => "jugador",
                 std::cmp::Ordering::Greater => "detras",
             },
+            "resalte": "ninguno",
             "jugador": false,
             "cerca": false,
             "boxes": false,
+            "box": "",
+            "trafico": false,
         });
     };
     let es = ajustes.es();
-    let delta = fila.lap_delta.filter(|v| ajustes.vueltas && *v != 0);
+    let delta = fila
+        .lap_delta
+        .filter(|v| ajustes.tiene(Columna::Vueltas) && *v != 0);
     let vueltas = delta.map_or_else(String::new, |v| {
         let signo = if v < 0 { "−" } else { "+" };
         format!("{signo}{} {}", v.unsigned_abs(), if es { "V" } else { "L" })
@@ -193,10 +358,23 @@ fn fila_de(fila: Option<&Row>, indice: usize, foto: &Snapshot, ajustes: &Ajustes
     } else {
         vantare_domain::standings::driver_name(&fila.driver, &ajustes.nombre_modo, ajustes.nombre_max)
     };
+    let (rating, rating_texto) = match fila.rating {
+        Some(DriverRating::Platinum) => ("platino", if es { "PLATINO" } else { "PLATINUM" }),
+        Some(DriverRating::Gold) => ("oro", if es { "ORO" } else { "GOLD" }),
+        Some(DriverRating::Silver) => ("plata", if es { "PLATA" } else { "SILVER" }),
+        Some(DriverRating::Bronze) => ("bronce", if es { "BRONCE" } else { "BRONZE" }),
+        None => ("ninguno", PLACEHOLDER),
+    };
+    let tendencia = fila.trend.as_ref().filter(|_| !fcy);
     json!({
         "id": fila.id.0.to_string(),
         "vacio": false,
-        "posicion": if ajustes.posicion { fila.class_position.as_ref() } else { "" },
+        "posicion": fila.class_position.as_ref(),
+        "dorsal": if fila.number.is_empty() {
+            PLACEHOLDER.to_owned()
+        } else {
+            format!("#{}", fila.number)
+        },
         "piloto": piloto,
         "detalle": detalle_de(&fila.vehicle, &fila.number, ajustes),
         "vueltas": vueltas,
@@ -206,38 +384,56 @@ fn fila_de(fila: Option<&Row>, indice: usize, foto: &Snapshot, ajustes: &Ajustes
             Some(_) => "arriba",
             None => "ninguna",
         },
-        "gap": if ajustes.gap { fila.rich_gap.as_ref() } else { "" },
+        "rating": rating,
+        "rating_texto": rating_texto,
+        "seguridad": fila.safety.as_ref(),
+        "tendencia": tendencia.map_or_else(String::new, |t| {
+            format!("{} {}", if t.closing { "▲" } else { "▼" }, t.value)
+        }),
+        "tendencia_tipo": match tendencia {
+            Some(t) if t.good => "buena",
+            Some(_) => "mala",
+            None => "ninguna",
+        },
+        "gap": fila.rich_gap.as_ref(),
+        "gap_tono": if fcy {
+            "congelado"
+        } else if fila.is_player {
+            "propio"
+        } else {
+            "normal"
+        },
         "clase": clase_de(&fila.class),
         "lado": match fila.side {
             Side::Ahead => "delante",
             Side::Player => "jugador",
             Side::Behind => "detras",
         },
+        "resalte": if fila.is_player { "jugador" } else { "ninguno" },
         "jugador": fila.is_player,
         "cerca": !fila.is_player
             && gap_relativo(foto, fila.id).is_some_and(|s| s.abs() < CERCA_S),
         "boxes": fila.in_pits,
+        "box": if fila.in_pits { "BOX" } else { "" },
+        "trafico": fila.fast_traffic,
     })
 }
 
-/// `vehicle_detail` del pintor. La receta no tiene columna de dorsal: con ella
-/// activada, el dorsal va delante del coche completo.
+/// `vehicle_detail` del pintor: con columna de dorsal, el coche completo; sin
+/// ella, la marca y el dorsal.
 fn detalle_de(vehiculo: &str, numero: &str, ajustes: &Ajustes) -> String {
-    let dorsal = if numero.is_empty() {
-        String::new()
+    if !ajustes.coche {
+        return String::new();
+    }
+    let detalle = if ajustes.tiene(Columna::Dorsal) {
+        vehiculo.to_owned()
     } else {
-        format!("#{numero}")
-    };
-    let marca = if ajustes.coche {
-        vehiculo.split_whitespace().next().unwrap_or("")
-    } else {
-        ""
-    };
-    let detalle = match (ajustes.dorsal, ajustes.coche) {
-        (true, true) => format!("{dorsal} {vehiculo}"),
-        (true, false) => dorsal,
-        (false, true) => format!("{marca} {dorsal}"),
-        (false, false) => String::new(),
+        let marca = vehiculo.split_whitespace().next().unwrap_or("");
+        if numero.is_empty() {
+            marca.to_owned()
+        } else {
+            format!("{marca} #{numero}")
+        }
     };
     match detalle.trim() {
         "" => String::new(),

@@ -12,7 +12,9 @@ use super::disposicion::{self, Monitor};
 use super::modelo::{Ajustes, Memoria, modelo, tablero};
 use super::{fuente, opciones};
 
-const CONTRATO: &str = include_str!("../../modelos/relativo.modelo.json");
+const CONTRATO: &str = include_str!("relativo.modelo.json");
+/// El que usa `examples/relativo`: el modelo debe seguir cumpliéndolo.
+const CONTRATO_EJEMPLO: &str = include_str!("../../modelos/relativo.modelo.json");
 
 fn demo() -> Vec<Snapshot> {
     fuente::fotos_de_escena(fuente::DEMO).expect("escena incluida")
@@ -91,13 +93,15 @@ fn golden_lmu47_mismas_filas() {
 #[test]
 fn demo_mismas_filas_y_contrato() {
     let ajustes = disposicion::ajustes(&Layout::default());
-    let contrato: Value = serde_json::from_str(CONTRATO).expect("contrato");
-    let campos: Vec<_> = contrato["campos"].as_object().expect("campos").keys().collect();
     assert!(demo().iter().map(|f| comparar(f, &ajustes)).sum::<usize>() > 10);
-    for foto in demo() {
-        let m = modelo(&foto, &ajustes);
-        let mias: Vec<_> = m.as_object().expect("objeto").keys().collect();
-        assert_eq!(mias, campos);
+    for contrato in [CONTRATO, CONTRATO_EJEMPLO] {
+        let contrato: Value = serde_json::from_str(contrato).expect("contrato");
+        for foto in demo() {
+            let m = modelo(&foto, &ajustes);
+            for campo in contrato["campos"].as_object().expect("campos").keys() {
+                assert!(m.get(campo).is_some(), "falta {campo}");
+            }
+        }
     }
 }
 
@@ -106,11 +110,11 @@ fn en_pausa_conserva_la_tabla_y_lo_dice() {
     let ajustes = disposicion::ajustes(&Layout::default());
     let mut memoria = Memoria::default();
     let mut foto = demo()[0].clone();
-    let antes = memoria.pintar(&foto, &ajustes);
+    let antes = memoria.pintar(&foto, &ajustes, 0.0);
     foto.state.source_state = SourceState::Paused;
-    let pausa = memoria.pintar(&foto, &ajustes);
+    let pausa = memoria.pintar(&foto, &ajustes, 0.1);
     assert_eq!(pausa["filas"], antes["filas"]);
-    assert_eq!(pausa["aviso_texto"], "EN PAUSA");
+    assert_eq!(pausa["pausa_texto"], "EN PAUSA");
 }
 
 #[test]
@@ -138,9 +142,9 @@ fn disposicion_sitio_y_ocultacion() {
         escala: 1.5,
     };
     let (instancia, _) = disposicion::relative(&layout).expect("relative");
-    let sitio = disposicion::sitio(instancia, 7, &[pantalla]).expect("dentro");
+    let sitio = disposicion::sitio(instancia, &disposicion::ajustes(&layout), &[pantalla]).expect("dentro");
     assert_eq!((sitio.x, sitio.y, sitio.ancho), (150, 75, 630));
-    assert_eq!(disposicion::sitio(instancia, 7, &[]), None);
+    assert_eq!(disposicion::sitio(instancia, &disposicion::ajustes(&layout), &[]), None);
     let mut foto = demo()[0].clone();
     foto.state.driving_situation = DrivingSituation::OnTrack;
     foto.state.session.kind = Quality::Reliable(vantare_domain::SessionKind::Race);
@@ -161,22 +165,21 @@ fn argumentos_del_supervisor() {
     }
 }
 
-/// La receta incluida valida, y la escena la maqueta con `DirectWrite` (sin
-/// dispositivo gráfico ni ventana) en todos los estados.
+/// Textos que la escena manda pintar con estos modelos, y la receta valida.
 #[cfg(windows)]
-#[test]
-fn la_receta_incluida_maqueta_todos_los_estados() {
+fn pintado(ajustes: &Ajustes, zoom: f32, modelos: &[Value]) -> Vec<(String, f32)> {
     use crate::escena::Escena;
     use crate::escena::capas::{Dibujo, Instante, Operacion};
 
     let carpeta = std::env::temp_dir().join("vantare-relativo-prueba-fuentes");
     super::recursos::volcar_fuentes(&carpeta).expect("fuentes");
     let texto = crate::plataforma::Texto::nuevo(&carpeta).expect("DirectWrite");
-    let mut escena = Escena::nueva(super::recursos::receta().expect("receta").receta);
-    let ajustes = disposicion::ajustes(&Layout::default());
-    let mut modelos: Vec<Value> = demo().iter().map(|f| modelo(f, &ajustes)).collect();
-    modelos.push(super::modelo::modelo_de_texto("Sin acceso", &ajustes));
-    let mut pintado = String::new();
+    let mut escena = Escena::nueva(
+        super::recursos::receta_de(ajustes, zoom)
+            .expect("receta")
+            .receta,
+    );
+    let mut textos = Vec::new();
     for (i, m) in modelos.iter().enumerate() {
         let lote = escena
             .actualizar(m, Instante(i as f64), &texto)
@@ -184,15 +187,146 @@ fn la_receta_incluida_maqueta_todos_los_estados() {
         for operacion in &lote.operaciones {
             if let Operacion::Pintar { dibujos, .. } = operacion {
                 for d in dibujos {
-                    if let Dibujo::Texto { .. } = d {
-                        pintado += &format!("{d:?}");
+                    if let Dibujo::Texto {
+                        texto, fuente, ..
+                    } = d
+                    {
+                        textos.push((texto.clone(), fuente.tamano));
                     }
                 }
             }
         }
     }
-    for esperado in ["Lotterer", "EN BOXES", "Esperando al simulador", "Sin acceso"] {
-        assert!(pintado.contains(esperado), "falta {esperado}");
-    }
     assert!(texto.tomar_error_medicion().is_none());
+    textos
+}
+
+#[cfg(windows)]
+fn dice(textos: &[(String, f32)], esperado: &str) -> bool {
+    textos.iter().any(|(t, _)| t.contains(esperado))
+}
+
+#[cfg(windows)]
+#[test]
+fn la_receta_maqueta_todos_los_estados() {
+    let ajustes = disposicion::ajustes(&Layout::default());
+    let mut modelos: Vec<Value> = demo().iter().map(|f| modelo(f, &ajustes)).collect();
+    modelos.push(super::modelo::modelo_de_texto("Sin acceso", &ajustes));
+    let textos = pintado(&ajustes, 1.0, &modelos);
+    for esperado in [
+        "Lotterer",
+        "EN BOXES",
+        "FCY",
+        "Esperando al simulador",
+        "Sin acceso",
+    ] {
+        assert!(dice(&textos, esperado), "falta {esperado}");
+    }
+}
+
+/// Capturas por software (WARP), sin ventana. Solo si `VANTARE_CAPTURAS` indica
+/// la carpeta de destino.
+#[cfg(windows)]
+#[test]
+fn capturas() {
+    use crate::escena::Escena;
+    use crate::escena::capas::Instante;
+    use crate::plataforma::CapturaSoftware;
+    use vantare_domain::widget_settings::look::{Accent, Tone};
+    use vantare_domain::widget_settings::relative::vantare_template;
+    use vantare_domain::{Flag, FlagKind, FlagScope};
+
+    let Some(destino) = std::env::var_os("VANTARE_CAPTURAS").map(std::path::PathBuf::from) else {
+        return;
+    };
+    std::fs::create_dir_all(&destino).expect("destino");
+    let fuentes = std::env::temp_dir().join("vantare-relativo-prueba-fuentes");
+    super::recursos::volcar_fuentes(&fuentes).expect("fuentes");
+    let lienzo = CapturaSoftware::nueva(&fuentes).expect("WARP");
+    let texto = crate::plataforma::Texto::nuevo(&fuentes).expect("DirectWrite");
+
+    let fabrica = disposicion::ajustes(&Layout::default());
+    let completos = Ajustes::de(
+        &Settings {
+            columns: Some(vantare_template("expanded")),
+            class_scope: "all".into(),
+            content_version: 1,
+            brand_visible: Some(true),
+            ..Settings::default()
+        },
+        Preferences::default(),
+    );
+    let neutro = Ajustes::de(
+        &Settings {
+            style: Tone::Neutro,
+            accent: Accent::Amber,
+            ..Settings::default()
+        },
+        Preferences::default(),
+    );
+    let fotos = demo();
+    let bandera = |alcance| {
+        let mut foto = fotos[0].clone();
+        foto.state.flags = Quality::Reliable(vec![Flag {
+            kind: FlagKind::Yellow,
+            scope: alcance,
+        }]);
+        foto
+    };
+    let mut pausa = fotos[0].clone();
+    pausa.state.source_state = SourceState::Paused;
+    let mut memoria = Memoria::default();
+    let en_pausa = {
+        memoria.pintar(&fotos[0], &fabrica, 0.0);
+        memoria.pintar(&pausa, &fabrica, 0.1)
+    };
+    let casos: Vec<(&str, &Ajustes, f32, Value)> = vec![
+        ("carrera", &fabrica, 1.0, modelo(&fotos[0], &fabrica)),
+        ("trafico", &fabrica, 1.0, modelo(&fotos[1], &fabrica)),
+        ("boxes", &fabrica, 1.0, modelo(&fotos[2], &fabrica)),
+        ("fcy", &fabrica, 1.0, modelo(&bandera(FlagScope::Session), &fabrica)),
+        ("amarilla", &fabrica, 1.0, modelo(&bandera(FlagScope::Sector(1)), &fabrica)),
+        ("pausa", &fabrica, 1.0, en_pausa),
+        ("espera", &fabrica, 1.0, modelo(&fotos[4], &fabrica)),
+        ("completo", &completos, 1.0, modelo(&fotos[0], &completos)),
+        ("completo-trafico", &completos, 1.0, modelo(&fotos[1], &completos)),
+        ("neutro-ambar", &neutro, 1.0, modelo(&fotos[0], &neutro)),
+        ("grande", &fabrica, 1.6, modelo(&fotos[2], &fabrica)),
+    ];
+    for (nombre, ajustes, zoom, m) in casos {
+        let mut ajustes = ajustes.clone();
+        ajustes.zoom = zoom;
+        let mut escena = Escena::nueva(
+            super::recursos::receta_de(&ajustes, zoom)
+                .expect("receta")
+                .receta,
+        );
+        let lote = escena
+            .actualizar(&m, Instante(0.0), &texto)
+            .expect("maquetación");
+        let tamano = (
+            ((super::diseno::ancho(&ajustes) + 30.0) * zoom) as u32,
+            ((super::diseno::alto(&ajustes) + 30.0) * zoom) as u32,
+        );
+        lienzo
+            .capturar(
+                &lote,
+                Instante(30.0),
+                tamano,
+                &destino.join(format!("{nombre}.png")),
+            )
+            .expect("captura");
+    }
+}
+
+/// La característica de desarrollo nunca entra en el paquete de usuarios.
+#[test]
+fn el_paquete_nunca_va_sin_derechos() {
+    let cargo = include_str!("../../Cargo.toml");
+    assert!(cargo.contains("default = []"));
+    let guion = include_str!("../../empaquetar.sh");
+    assert!(guion.contains("--features paquete") && !guion.contains("sin-derechos"));
+    assert!(include_str!("../bin/vantare-relativo.rs").contains(
+        "#[cfg(all(feature = \"paquete\", feature = \"desarrollo-sin-derechos\"))]\ncompile_error!"
+    ));
 }

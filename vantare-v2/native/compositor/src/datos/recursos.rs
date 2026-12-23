@@ -1,11 +1,10 @@
-//! Receta, sistema de diseño, contrato y fuentes, dentro del ejecutable.
+//! La receta validada y las fuentes, dentro del ejecutable.
 use std::path::Path;
 
+use super::diseno::diseno;
+use super::modelo::Ajustes;
 use crate::receta::{self, Carga};
 
-const RECETA: &str = include_str!("relativo.receta.json");
-const SISTEMA: &str = include_str!("../../sistemas/vantare.sistema.json");
-const CONTRATO: &str = include_str!("../../modelos/relativo.modelo.json");
 const FUENTES: [(&str, &[u8]); 9] = [
     ("Inter-400.ttf", include_bytes!("../../../ui/assets/fonts/Inter-400.ttf")),
     ("Inter-500.ttf", include_bytes!("../../../ui/assets/fonts/Inter-500.ttf")),
@@ -18,11 +17,19 @@ const FUENTES: [(&str, &[u8]); 9] = [
     ("SpaceMono.ttf", include_bytes!("../../../ui/assets/fonts/SpaceMono.ttf")),
 ];
 
+/// Receta con los ajustes de fábrica y tamaño natural.
 pub fn receta() -> Result<Carga, String> {
+    let fabrica = Ajustes::de(&Default::default(), Default::default());
+    receta_de(&fabrica, 1.0)
+}
+
+/// Receta del Relative para estos ajustes y este zoom, validada.
+pub fn receta_de(ajustes: &Ajustes, zoom: f32) -> Result<Carga, String> {
+    let d = diseno(ajustes, zoom);
     receta::cargar_con_fuentes(
-        ("relativo.receta.json", RECETA),
-        ("vantare.sistema.json", SISTEMA),
-        ("relativo.modelo.json", CONTRATO),
+        ("relativo.receta.json", &d.receta),
+        ("vantare.sistema.json", &d.sistema),
+        ("relativo.modelo.json", d.contrato),
         &["Inter", "Rajdhani", "Space Mono"],
     )
     .map_err(|errores| {

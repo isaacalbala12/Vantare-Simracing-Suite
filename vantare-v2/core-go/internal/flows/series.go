@@ -138,7 +138,8 @@ func (s *Series) Observe(snapshot *domain.Snapshot) {
 		s.block.Gap = true
 		return
 	}
-	if timed {
+	// El cronómetro del simulador manda; sin él, se mide con el reloj.
+	if timed && elapsed.Level != domain.QualityReliable {
 		elapsed = s.clock.elapsed(clock.Value, distance.Value, &snapshot.State)
 	}
 	if s.window > 0 {
@@ -175,12 +176,12 @@ func (s *Series) Observe(snapshot *domain.Snapshot) {
 	}
 }
 
-// lapClock mide el tiempo dentro de la vuelta con el reloj de la sesión: el
-// mTimeIntoLap de LMU es una estimación según la posición, no un cronómetro.
+// lapClock mide el tiempo dentro de la vuelta con el reloj de la sesión cuando
+// el simulador no da el inicio de la vuelta.
 type lapClock struct {
 	start     float64 // reloj de la sesión al pasar por meta
 	started   bool
-	estimated bool // nadie vio el paso: start sale de la estimación nativa
+	estimated bool // nadie vio el paso: se cuenta desde la primera muestra
 	crossed   bool // la vuelta anterior se cerró: hay paso por meta
 	previous  float64
 	distance  float64
@@ -214,7 +215,7 @@ func (c *lapClock) elapsed(clock, distance float64, state *domain.State) domain.
 			c.start = clock - into/speed
 		default:
 			c.estimated = true
-			c.start = clock - state.PlayerCar().LapElapsedS.Value
+			c.start = clock
 		}
 		c.crossed = false
 	}

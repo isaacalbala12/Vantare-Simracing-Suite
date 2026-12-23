@@ -2,6 +2,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   cleanup,
+  fireEvent,
   render,
   screen,
   waitFor,
@@ -366,3 +367,39 @@ it("closes the preceding token before opening a different recording", async () =
     "analysis.close",
   ]);
 });
+
+it("renders the 1300 laps of a 24 h race", async () => {
+  const real = bridge();
+  const request = vi.fn(async (r: AnalysisRequest) => {
+    const reply = await real(r);
+    if (reply.method !== "analysis.open" || !("laps" in reply)) return reply;
+    const laps = Array.from({ length: 1300 }, (_, i) => ({
+      ...reply.laps[i % reply.laps.length],
+      index: i,
+      lap: i + 1,
+    }));
+    return { ...reply, laps };
+  });
+  mount(request);
+  const start = performance.now();
+  await selectRow();
+  await screen.findByText(
+    "Detalle técnico de la grabación",
+    {},
+    { timeout: 60_000 },
+  );
+  const rows = document.querySelectorAll(".v-an-laps tbody tr").length;
+  console.info(
+    `1300 laps: ${rows} rows, ${Math.round(performance.now() - start)} ms (jsdom)`,
+  );
+  expect(rows).toBeGreaterThanOrEqual(1300);
+  // Choosing a lap renders the table again.
+  const choice = document.querySelector<HTMLButtonElement>(
+    ".v-an-laps .v-an-choice:not([aria-disabled='true'])",
+  );
+  if (!choice) throw Error("no comparable lap");
+  const pick = performance.now();
+  fireEvent.click(choice);
+  await waitFor(() => expect(choice.getAttribute("aria-pressed")).toBe("true"));
+  console.info(`choose a lap: ${Math.round(performance.now() - pick)} ms`);
+}, 120_000);

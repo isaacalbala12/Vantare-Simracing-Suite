@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"vantare/core/internal/ipc"
+	"vantare/core/internal/ipc/files"
 	"vantare/core/internal/launcher"
 	"vantare/core/internal/services"
 )
@@ -211,7 +212,8 @@ func (f *residentFixture) finishRun() {
 
 func (f *residentFixture) published() ipc.LauncherStatus {
 	f.t.Helper()
-	raw, err := os.ReadFile(ipc.LauncherStatusPath(f.r.path))
+	// Shares deletion, like the Hub: os.ReadFile would block the replacement.
+	raw, err := files.Read(ipc.LauncherStatusPath(f.r.path), files.MaxDocument)
 	if err != nil {
 		f.t.Fatal(err)
 	}

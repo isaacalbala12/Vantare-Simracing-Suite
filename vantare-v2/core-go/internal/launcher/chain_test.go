@@ -260,6 +260,10 @@ func TestClosePoliciesOnCancel(t *testing.T) {
 		policy := DefaultPolicy()
 		policy.Cancel = closing
 		r.profile.Policy = &policy
+		// Un segundo paso lejano: la cadena no puede terminar antes de cancelarla,
+		// por lento que vaya el equipo.
+		r.profile.Steps = append(r.profile.Steps, Step{AppID: r.profile.Steps[0].AppID, DelaySeconds: 3600})
+		r.profile.Advanced = true
 		bystander := external(t, helperCopy(t, t.TempDir()))
 		chain := r.start(t, nil)
 		until(t, chain, func(p Progress) bool { return p.Status == StatusLaunching })

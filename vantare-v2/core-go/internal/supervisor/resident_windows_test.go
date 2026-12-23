@@ -123,7 +123,9 @@ func TestStartedResidentStopsAndLeavesItsFinalStatus(t *testing.T) {
 		}
 		return done
 	})
-	if status := f.published(); status.UpdatedMs != 0 || status.Extension == nil || len(status.Extension.Instance) != 64 {
+	// The final write is bounded at shutdown: on a loaded disk it lands later.
+	waitFor(t, "estado final", func() bool { return f.published().UpdatedMs == 0 })
+	if status := f.published(); status.Extension == nil || len(status.Extension.Instance) != 64 {
 		t.Fatalf("%+v", status)
 	}
 }

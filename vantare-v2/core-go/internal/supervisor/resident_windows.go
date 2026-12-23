@@ -137,8 +137,11 @@ func StartResident(path string, profile *string, startup bool, pipeName, image s
 	}
 	go worker.serve(func() {
 		defer r.background(r.save)()
-		// Hotkeys belong to the thread that registered them; it dies with us.
+		// Hotkeys belong to the thread that registered them. The shutdown removes
+		// them all and hands the thread back: Go never closes the events of a
+		// thread that dies locked.
 		runtime.LockOSThread()
+		defer runtime.UnlockOSThread()
 		r.run(ctx, profile)
 	})
 	return worker, nil

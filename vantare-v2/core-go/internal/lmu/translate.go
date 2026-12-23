@@ -390,6 +390,10 @@ func observedWeather(f *frame, rest *sessionInfo, stale bool) domain.Weather {
 	return w
 }
 
+// observedFlags junta las banderas de sesión y la del coche del jugador, que
+// llegan por documentos distintos y caducan cada una por su lado. La lista tiene
+// una sola calidad: si una parte está al día, la vieja se omite en vez de
+// arrastrarla; si las dos están viejas, se entregan como obsoletas.
 func observedFlags(rest *sessionInfo, fresh bool, player *domain.Player, flag optional[domain.FlagKindTag], playerFresh, stale bool) domain.Quality[[]domain.Flag] {
 	var flags []domain.Flag
 	if rest != nil {
@@ -397,13 +401,16 @@ func observedFlags(rest *sessionInfo, fresh bool, player *domain.Player, flag op
 			flags = append(flags, domain.Flag{Kind: domain.FlagKind{Tag: domain.FlagKindYellow}})
 		}
 		flags = append(flags, rest.flags...)
-		stale = stale || len(flags) > 0 && !fresh
 	}
-	if flag.ok {
+	sessionFresh := fresh && len(flags) > 0
+	carFresh := flag.ok && playerFresh
+	if carFresh && !sessionFresh {
+		flags = flags[:0]
+	}
+	if flag.ok && (carFresh || !sessionFresh) {
 		flags = append(flags, domain.Flag{Kind: domain.FlagKind{Tag: flag.value}, Scope: domain.FlagScope{Tag: domain.FlagScopeCar, Car: player.Car}})
-		stale = stale || !playerFresh
 	}
-	return domain.FromSource(flags, len(flags) > 0, stale)
+	return domain.FromSource(flags, len(flags) > 0, stale || !sessionFresh && !carFresh)
 }
 
 func capabilities(s *domain.State, stale, inputStale bool) domain.Capabilities {

@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -48,6 +49,11 @@ type Owner struct {
 	policy            ipc.Policy
 	denial            string
 	denied            bool // hay una denegación que aún no ha pasado por publishPolicy
+	// admitted: esta sesión de pista ya tenía acceso; un almacén que falla no se
+	// lo quita hasta que salga.
+	admitted   bool
+	failing    *time.Duration // sin disk: tick del primer fallo seguido
+	complained bool
 }
 
 // WallNow drops the monotonic reading: rollback detection must compare the
@@ -155,13 +161,29 @@ func (o *Owner) commit(write func() error) error {
 	return <-done
 }
 
-// persist guarda la marca de reloj de cada publicación.
-func (o *Owner) persist(tick time.Duration) error {
+// persist guarda la marca de reloj de cada publicación y, si el almacén falla,
+// dice desde cuándo.
+func (o *Owner) persist(tick time.Duration) (behind time.Duration, err error) {
 	if o.disk == nil {
-		return o.authority.Persist(o.store)
+		if err = o.authority.Persist(o.store); err == nil {
+			o.failing = nil
+		} else {
+			if o.failing == nil {
+				o.failing = &tick
+			}
+			behind = tick - *o.failing
+		}
+	} else {
+		write := o.authority.snapshot()
+		err = o.disk.mark(tick, func() error { return write(o.store) })
+		behind, _ = o.disk.status(tick)
 	}
-	write := o.authority.snapshot()
-	return o.disk.mark(tick, func() error { return write(o.store) })
+	// Se anota una vez por avería.
+	if err != nil && !o.complained {
+		fmt.Fprintln(os.Stderr, "license-authority-persist-failed")
+	}
+	o.complained = err != nil
+	return behind, err
 }
 
 func (o *Owner) Close() error {
@@ -232,7 +254,10 @@ func (o *Owner) installFrom(text string, now time.Time, tick time.Duration, onli
 	case services.ErrInvalidCredential, services.ErrTooLarge, services.ErrDenied, services.ErrClock, services.ErrExpired:
 		// A rejected credential cannot revoke an already verified binding.
 	default:
-		o.denial = ipc.AccessStateUnavailable
+		// Renovar sin poder guardar no quita lo que ya había: manda el almacén.
+		if o.boundSubject == "" || !errors.Is(err, services.ErrStorage) && !errors.Is(err, services.ErrTooLarge) {
+			o.denial = ipc.AccessStateUnavailable
+		}
 	}
 	if o.denial != "" {
 		o.deny(o.denial)
@@ -248,6 +273,7 @@ func (o *Owner) install(text string, now time.Time, tick time.Duration, online b
 	if o.boundSubject != "" && o.boundSubject != proof.subject {
 		return services.ErrDenied
 	}
+	issued := o.authority.clock.LatestIssued
 	generation := o.accountGeneration
 	if o.boundSubject == "" || generation == "" {
 		generation, err = newAccountGeneration()
@@ -270,6 +296,11 @@ func (o *Owner) install(text string, now time.Time, tick time.Duration, online b
 		}
 		return write(o.store)
 	}); err != nil {
+		// En disco sigue la credencial anterior: las marcas no pueden dejarla
+		// atrás o el siguiente arranque la apartaría.
+		if o.boundSubject != "" && issued != nil {
+			o.authority.clock.LatestIssued = issued
+		}
 		return err
 	}
 	o.boundSubject, o.accountGeneration = proof.subject, generation
@@ -327,6 +358,7 @@ func (o *Owner) advance(seen view, identity *SessionIdentity, enteredAt, now tim
 	if live {
 		if o.hasGame && o.game != session {
 			o.authority.LeaveGame()
+			o.admitted = false
 		}
 		if o.boundSubject != "" && o.denial == "" {
 			if err := o.authority.EnterGameIdentified(session, identity, enteredAt, now, tick); err != nil {
@@ -345,7 +377,7 @@ func (o *Owner) advance(seen view, identity *SessionIdentity, enteredAt, now tim
 		if o.hasGame || source == domain.SourceKindReplay {
 			o.authority.LeaveGame()
 		}
-		o.hasGame = false
+		o.hasGame, o.admitted = false, false
 	}
 	return o.publishPolicy(live, now, tick)
 }
@@ -355,12 +387,15 @@ func (o *Owner) publishPolicy(live bool, now time.Time, tick time.Duration) (ipc
 	var rightsErr error
 	if o.boundSubject != "" && o.denial == "" {
 		if rights, rightsErr = o.authority.Rights(now, tick); rightsErr == nil {
-			if rightsErr = o.persist(tick); rightsErr != nil {
-				rights = nil
+			// Empezar exige haber podido escribir (al abrir o al instalar); un
+			// fallo posterior no corta la sesión de pista y fuera da un margen.
+			if behind, err := o.persist(tick); err != nil && !o.admitted && behind > storeMargin {
+				rights, rightsErr = nil, err
 			}
 		}
 	}
 	valid := rightsErr == nil && o.denial == "" && o.authority.CredentialCurrent()
+	o.admitted = o.admitted || o.hasGame && valid
 	catalog := Access(rights)
 	operational := slices.ContainsFunc(rights, func(key string) bool { return strings.HasPrefix(key, "vantare.operational.") })
 	module := func(key string) bool {

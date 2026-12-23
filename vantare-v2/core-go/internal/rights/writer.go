@@ -9,9 +9,14 @@ import (
 	"vantare/core/internal/services"
 )
 
-// persistLag es lo más que la marca de reloj guardada puede ir por detrás de lo
-// que se publica: pasado ese plazo sin llegar a disco, se deniega.
-const persistLag = 15 * time.Second
+const (
+	// persistLag: una marca de reloj que tarda más en llegar a disco es un fallo
+	// del almacén, aunque la escritura no haya vuelto todavía.
+	persistLag = 15 * time.Second
+	// storeMargin es cuánto se mantiene el acceso, fuera de pista, con el almacén
+	// fallando. En pista se mantiene hasta salir.
+	storeMargin = 5 * time.Minute
+)
 
 type writeJob struct {
 	run   func() error
@@ -36,6 +41,8 @@ type writer struct {
 	queue    []*writeJob
 	running  *writeJob
 	failed   error
+	lost     *time.Duration // tick de la primera marca perdida desde la última escrita
+	landed   bool           // alguna marca ha llegado a disco
 	closed   bool
 	wake     chan struct{}
 	finished chan struct{}
@@ -67,14 +74,30 @@ func (w *writer) mark(tick time.Duration, run func() error) error {
 		w.queue = append(w.queue, &writeJob{run: run, mark: true, since: tick})
 	}
 	w.signal()
-	oldest := w.running
-	if oldest == nil || !oldest.mark {
-		oldest = w.queue[slices.IndexFunc(w.queue, func(j *writeJob) bool { return j.mark })]
-	}
-	if w.failed == nil && tick-oldest.since > persistLag {
+	if w.failed == nil && w.behind(tick) > persistLag {
 		return services.ErrStorage
 	}
 	return w.failed
+}
+
+// behind es cuánto hace de la marca más antigua que no está en disco. Con mu.
+func (w *writer) behind(tick time.Duration) time.Duration {
+	if w.lost != nil {
+		return tick - *w.lost
+	}
+	if w.running != nil && w.running.mark {
+		return tick - w.running.since
+	}
+	if i := slices.IndexFunc(w.queue, func(j *writeJob) bool { return j.mark }); i >= 0 {
+		return tick - w.queue[i].since
+	}
+	return 0
+}
+
+func (w *writer) status(tick time.Duration) (behind time.Duration, landed bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.behind(tick), w.landed
 }
 
 func (w *writer) signal() {
@@ -104,10 +127,14 @@ func (w *writer) loop() {
 		w.mu.Lock()
 		w.running = nil
 		// El fallo de una orden lo recibe la orden; lo que se arrastra es el de la marca.
-		if job.mark {
+		switch {
+		case err == nil:
+			w.failed, w.lost, w.landed = nil, nil, w.landed || job.mark
+		case job.mark:
 			w.failed = err
-		} else if err == nil {
-			w.failed = nil
+			if w.lost == nil {
+				w.lost = &job.since
+			}
 		}
 		w.mu.Unlock()
 		if job.done != nil {

@@ -9,13 +9,13 @@ import (
 	"vantare/core/internal/services"
 )
 
-// Si al instalar no se puede escribir, la concesión anterior no sigue viva.
-func TestADiskFailureDuringInstallDropsThePreviousGrant(t *testing.T) {
+// Si al renovar no se puede escribir, sigue lo que había, y el reinicio no
+// aparta la credencial anterior por «más antigua» que una que no llegó a disco.
+func TestADiskFailureDuringARenewalKeepsThePreviousGrant(t *testing.T) {
 	now := int64(1_800_000_000)
 	s := newSigner(t, "test")
 	root := t.TempDir()
 	o := open(t, root, s.public, wall(now))
-	defer o.Close()
 	must(t, o.Install(s.credential(t, now-10, ownerGrant(now+600)), wall(now), 0))
 	if !permits(t, o, now+1, 1) {
 		t.Fatal("sin concesión de partida")
@@ -25,8 +25,14 @@ func TestADiskFailureDuringInstallDropsThePreviousGrant(t *testing.T) {
 	free()
 	rejected(t, err, services.ErrStorage)
 	_, account := o.AccountGeneration()
-	if o.Policy().State.Kind != ipc.AccessStateUnavailable || account || permits(t, o, now+3, 3) {
+	if o.Policy().State.Kind != ipc.AccessStateActive || !account || !permits(t, o, now+3, 3) {
 		t.Fatal(o.Policy().State, account)
+	}
+	must(t, o.Close())
+	o = open(t, root, s.public, wall(now+4))
+	defer o.Close()
+	if p := advance(t, o, photo(false), now+4, 0); !p.Engineer || !is(p.SignedUntilMs, now+600) {
+		t.Fatalf("la credencial guardada se perdió: %+v", p)
 	}
 }
 

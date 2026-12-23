@@ -149,8 +149,12 @@ func fakeUI() int {
 			time.Sleep(time.Minute)
 			return 17
 		}
+		// "pause": hasta que el borrador en disco lleve ese texto.
 		if s.Method == "pause" {
-			time.Sleep(time.Second)
+			var text string
+			if json.Unmarshal(s.Request, &text) != nil || !draftHolds(data, text, 30*time.Second) {
+				return 18
+			}
 			continue
 		}
 		request := strings.NewReplacer("$REVISION", revision, "$EVENT", event, "$VARIANT", variant).Replace(string(s.Request))

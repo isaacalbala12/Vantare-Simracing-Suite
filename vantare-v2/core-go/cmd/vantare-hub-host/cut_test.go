@@ -95,15 +95,15 @@ func TestKillingTheBridgeKeepsTheStrategyDraft(t *testing.T) {
 		`"strategyId":"$VARIANT","revision":"$REVISION","inputs":null,"fields":` + fields("Ultima edicion") + `}`)}
 	draftsGlob := filepath.Join(i.data, "VantareNative", "hub", "strategy-draft-*.json")
 
-	// wait es lo que se deja pasar entre la última respuesta y la muerte.
-	for _, wait := range []time.Duration{0, 600 * time.Millisecond} {
+	// Se mata nada más contestar, y con la última edición ya en disco.
+	for _, settle := range []bool{false, true} {
 		old, _ := filepath.Glob(draftsGlob)
 		for _, path := range old {
 			if err := os.Remove(path); err != nil {
 				t.Fatal(err)
 			}
 		}
-		host, finished, stderr := i.run([]step{open, create, {Method: "pause"}, rename, {Method: "cut"}})
+		host, finished, stderr := i.run([]step{open, create, {"pause", json.RawMessage(`"Primera edicion"`)}, rename, {Method: "cut"}})
 		cut := filepath.Join(i.data, "VantareNative", "hub", "cut")
 		for deadline := time.Now().Add(60 * time.Second); ; time.Sleep(time.Millisecond) {
 			if _, err := os.Stat(cut); err == nil {
@@ -118,26 +118,19 @@ func TestKillingTheBridgeKeepsTheStrategyDraft(t *testing.T) {
 				t.Fatal(a.Method, string(a.Body))
 			}
 		}
-		replied := time.Now()
-		if wait > 0 {
-			// Lo que tarda de verdad en estar en disco la última edición.
-			for time.Since(replied) < wait {
-				paths, _ := filepath.Glob(draftsGlob)
-				if len(paths) == 1 {
-					if data, err := os.ReadFile(paths[0]); err == nil && strings.Contains(string(data), "Ultima edicion") {
-						break
-					}
-				}
-				time.Sleep(time.Millisecond)
+		if settle {
+			// Lo que tarda de verdad en estar en disco la última edición. El plazo
+			// lo pone el disco (la escritura se vacía antes de darla por hecha).
+			replied := time.Now()
+			if !draftHolds(filepath.Join(i.data, "VantareNative", "hub"), "Ultima edicion", 30*time.Second) {
+				t.Fatal("la última edición no llega al disco", stderr.String())
 			}
 			t.Log("la última edición está en disco a los", time.Since(replied))
-			time.Sleep(wait - time.Since(replied))
 		}
 		if err := host.Process.Kill(); err != nil {
 			t.Fatal(err)
 		}
 		<-finished
-
 		host, finished, stderr = i.run([]step{open})
 		select {
 		case err := <-finished:
@@ -151,12 +144,25 @@ func TestKillingTheBridgeKeepsTheStrategyDraft(t *testing.T) {
 		answers := i.answers()
 		got := string(answers[1].Body)
 		last := strings.Contains(got, "Ultima edicion")
-		t.Logf("matado a los %v de la respuesta: última edición recuperada=%v", wait, last)
+		t.Logf("con la última edición en disco=%v, recuperada=%v", settle, last)
 		if !strings.Contains(got, `"dirty":true`) || !last && !strings.Contains(got, "Primera edicion") {
-			t.Fatal("se ha perdido el borrador", wait, got)
+			t.Fatal("se ha perdido el borrador", settle, got)
 		}
-		if wait > 0 && !last {
-			t.Error("la última edición no llegó en", wait)
+		if settle && !last {
+			t.Error("estaba en disco y no vuelve")
 		}
 	}
+}
+
+// draftHolds espera a que el borrador en disco lleve text.
+func draftHolds(hub, text string, limit time.Duration) bool {
+	for deadline := time.Now().Add(limit); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+		paths, _ := filepath.Glob(filepath.Join(hub, "strategy-draft-*.json"))
+		for _, path := range paths {
+			if data, err := os.ReadFile(path); err == nil && strings.Contains(string(data), text) {
+				return true
+			}
+		}
+	}
+	return false
 }

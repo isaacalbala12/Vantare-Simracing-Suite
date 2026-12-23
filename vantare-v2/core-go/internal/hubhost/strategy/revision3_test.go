@@ -12,11 +12,12 @@ import (
 	"vantare/core/internal/ipc/files"
 )
 
-// cloudTag marca path como lo hace OneDrive con todo archivo sincronizado, esté
-// o no descargado (IO_REPARSE_TAG_CLOUD_1). No es un enlace.
+// cloudTag pone a path una marca de la clase de las de OneDrive: ni enlace ni
+// unión, y Go lo llama irregular. Es de terceros: donde OneDrive está activo, su
+// filtro rechaza una marca suya inventada.
 func cloudTag(t *testing.T, path string) {
 	t.Helper()
-	const tag, setReparsePoint = 0x9000101A, 0x000900A4
+	const tag, setReparsePoint = 0x00000BEE, 0x000900A4
 	name, err := windows.UTF16PtrFromString(path)
 	if err != nil {
 		t.Fatal(err)
@@ -27,9 +28,12 @@ func cloudTag(t *testing.T, path string) {
 		t.Fatal(err)
 	}
 	defer windows.CloseHandle(handle)
-	buffer := make([]byte, 8+16)
+	// REPARSE_GUID_DATA_BUFFER: etiqueta, largo de los datos, reservado, GUID y
+	// cuatro bytes de datos.
+	buffer := make([]byte, 8+16+4)
 	binary.LittleEndian.PutUint32(buffer, tag)
-	binary.LittleEndian.PutUint16(buffer[4:], 16)
+	binary.LittleEndian.PutUint16(buffer[4:], 4)
+	copy(buffer[8:24], "vantare-qa-tag-1")
 	var returned uint32
 	if err := windows.DeviceIoControl(handle, setReparsePoint, unsafe.SliceData(buffer), uint32(len(buffer)), nil, 0, &returned, nil); err != nil {
 		t.Skip("este volumen no deja marcar el archivo:", err)

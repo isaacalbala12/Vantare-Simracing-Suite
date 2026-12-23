@@ -10,10 +10,11 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// tag pone una marca de reparse sin sustituto de nombre, como la de OneDrive.
+// tag pone una marca de reparse sin sustituto de nombre, como las de OneDrive.
+// Es de terceros para que ningún filtro del sistema la valide.
 func tag(t *testing.T, path string) {
 	t.Helper()
-	const cloud, setReparsePoint = 0x9000101A, 0x000900A4
+	const cloud, setReparsePoint = 0x00000BEE, 0x000900A4
 	name, err := windows.UTF16PtrFromString(path)
 	if err != nil {
 		t.Fatal(err)
@@ -24,9 +25,12 @@ func tag(t *testing.T, path string) {
 		t.Fatal(err)
 	}
 	defer windows.CloseHandle(handle)
-	buffer := make([]byte, 8+16)
+	// REPARSE_GUID_DATA_BUFFER: etiqueta, largo de los datos, reservado, GUID y
+	// cuatro bytes de datos.
+	buffer := make([]byte, 8+16+4)
 	binary.LittleEndian.PutUint32(buffer, cloud)
-	binary.LittleEndian.PutUint16(buffer[4:], 16)
+	binary.LittleEndian.PutUint16(buffer[4:], 4)
+	copy(buffer[8:24], "vantare-qa-tag-1")
 	var returned uint32
 	if err := windows.DeviceIoControl(handle, setReparsePoint, &buffer[0], uint32(len(buffer)), nil, 0, &returned, nil); err != nil {
 		t.Skip("este volumen no deja marcar:", err)

@@ -21,8 +21,7 @@ import {
   ApplicationFields,
   ApplicationRemoval,
 } from "../../ui/launcher/Applications";
-import { useProfileEditorState } from "./editor-state";
-import { launcherKey } from "./state";
+import { launcherKey, useLauncherSnapshot } from "./state";
 
 type Mutation = Extract<
   Request,
@@ -41,7 +40,7 @@ export function Applications({
   setCatalog: (value: CatalogView) => void;
 }) {
   const { client } = useHost();
-  const navigation = useProfileEditorState();
+  const profiles = useLauncherSnapshot().view?.profiles;
   const cache = useQueryClient();
   const toast = useToastManager();
   const original = useRef<string | undefined>(undefined);
@@ -144,16 +143,6 @@ export function Applications({
     },
     [client],
   );
-  useEffect(() => {
-    if (!client || !navigation.createApplication) return;
-    navigation.setCreateApplication(false);
-    void open(null);
-  }, [
-    client,
-    navigation.createApplication,
-    navigation.setCreateApplication,
-    open,
-  ]);
   async function mutate(request: Mutation) {
     if (!client || busy.current) return;
     busy.current = true;
@@ -386,6 +375,7 @@ export function Applications({
       ) : null}
       <ApplicationCatalog
         value={catalog}
+        profiles={profiles}
         query={query}
         onQuery={setQuery}
         pending={pending}

@@ -7,8 +7,10 @@ import { analysisQaNow } from "../src/mock/analysis-scenes.ts";
 import { analysisText as at } from "../src/renderer/i18n/analysis.es.ts";
 import { comparisonText as t } from "../src/renderer/i18n/comparison.es.ts";
 import { t as shellText } from "../src/renderer/i18n/es.ts";
+import { frameText } from "./../src/renderer/i18n/frame.ts";
 import { writeAnalysisSheet } from "./analysis-sheet.ts";
 import { axeClassic } from "./axe-classic.ts";
+import { foldMenu, toggleTheme } from "./nav.ts";
 import { press, visible } from "./wait-for.ts";
 import { webQaPreview } from "./web-qa.ts";
 
@@ -121,16 +123,12 @@ export async function checkAnalysisComparison(
           ? "compare"
           : `compare-${scene === "zoom-loading" ? "loading" : scene}`;
         await page.goto(`${base}?escena=analysis-qa-${fixture}`);
+        if (width === 900) await foldMenu(page);
         await visible(
           page.getByRole("tab", { name: at.recordings, exact: true }),
         );
         if (theme === "light") {
-          await press(
-            page.getByRole("button", {
-              name: "Cambiar tema claro u oscuro",
-              exact: true,
-            }),
-          );
+          await toggleTheme(page);
           await page.waitForFunction(
             () => document.documentElement.dataset.scheme === "light",
           );
@@ -228,7 +226,7 @@ export async function checkAnalysisComparison(
                 page.getByRole("button", { name: t.time, exact: true }),
               );
             const railToggle = page.locator(".v-titlebar").getByRole("button", {
-              name: shellText("shell.railToggle"),
+              name: frameText.rail,
               exact: true,
             });
             if (scene === "rail" || scene.startsWith("zoom")) {
@@ -523,7 +521,7 @@ export async function checkAnalysisComparison(
             await page
               .locator(".v-titlebar")
               .getByRole("button", {
-                name: shellText("shell.railToggle"),
+                name: frameText.rail,
                 exact: true,
               })
               .getAttribute("aria-expanded"),

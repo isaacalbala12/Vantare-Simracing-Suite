@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { AccessView } from "../src/contract/generated/contract";
 import {
+  closed,
   lock,
+  menu,
+  menuEntry,
   navigation,
   strategyOpen,
   visible,
@@ -124,4 +127,35 @@ it("names the future modules in Spanish", () => {
   );
   expect(names.strategy).toBe("Estrategia");
   expect(names.engineer).toBe("Ingeniero");
+});
+
+it("the menu always names the same six sections", () => {
+  expect(menu.map((item) => item.label)).toEqual([
+    "Inicio",
+    "Calendario",
+    "Lanzador",
+    "Studio",
+    "Estrategia",
+    "Análisis",
+  ]);
+  expect(menuEntry("engineer")).toBe("strategy");
+  expect(menuEntry("roadmap")).toBe("testing");
+  expect(menuEntry("home")).toBe("home");
+});
+it("says why a section stays closed, and never opens it without the right", () => {
+  for (const section of ["analysis", "strategy"] as const) {
+    expect(closed(section, tester, true)).toBeUndefined();
+    expect(closed(section, tester, false)).toBe("beta");
+    expect(closed(section, { ...tester, [section]: false }, true)).toBe(
+      "tester",
+    );
+    expect(closed(section, { ...tester, tester: false }, true)).toBe("tester");
+    expect(closed(section, anonymous, true)).toBe("tester");
+  }
+  expect(closed("calendar", tester)).toBeUndefined();
+  expect(closed("calendar", { ...tester, calendar: false })).toBe("tester");
+  expect(closed("calendar", { ...tester, tester: false })).toBe("tester");
+  expect(closed("calendar", { ...tester, blocked: true })).toBe("blocked");
+  expect(closed("calendar", anonymous)).toBe("blocked");
+  expect(closed("home", anonymous)).toBeUndefined();
 });

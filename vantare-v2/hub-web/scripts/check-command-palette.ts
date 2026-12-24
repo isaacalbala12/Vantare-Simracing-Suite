@@ -104,8 +104,9 @@ export async function checkCommandPalette(
     assert.equal(
       await page
         .locator('.v-sidebar [aria-current="page"]')
-        .getAttribute("aria-label"),
-      "Launcher",
+        .getAttribute("data-nav"),
+      "settings",
+      "Lanzar no cambia de sección: el progreso sale en el menú",
     );
     await page.keyboard.press("Control+k");
     await search.fill("Lanzar Pro");

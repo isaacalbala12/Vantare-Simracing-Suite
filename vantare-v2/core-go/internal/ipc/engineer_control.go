@@ -1,0 +1,146 @@
+package ipc
+
+type EngineerFamilies struct {
+	Fuel     bool `json:"fuel" required:"true"`
+	Flags    bool `json:"flags" required:"true"`
+	Pitstops bool `json:"pitstops" required:"true"`
+	Laps     bool `json:"laps" required:"true"`
+}
+
+type EngineerSettings struct {
+	Version  uint8            `json:"version" required:"true"`
+	Enabled  bool             `json:"enabled" required:"true"`
+	Locale   string           `json:"locale" required:"true"`
+	Voice    bool             `json:"voice" required:"true"`
+	Families EngineerFamilies `json:"families" required:"true"`
+}
+
+func (v *EngineerSettings) UnmarshalJSON(data []byte) error {
+	type wire EngineerSettings
+	// Rust lo lee como Value: en una clave repetida gana la última.
+	data, err := normalizeValue(data)
+	if err != nil {
+		return err
+	}
+	return strictJSON(data, (*wire)(v))
+}
+
+type EngineerMessage struct {
+	Epoch    uint64 `json:"epoch" required:"true"`
+	Sequence uint64 `json:"sequence" required:"true"`
+	Intent   string `json:"intent" required:"true"`
+	Locale   string `json:"locale" required:"true"`
+	Text     string `json:"text" required:"true"`
+}
+
+func (v *EngineerMessage) UnmarshalJSON(data []byte) error { return strictJSON(data, v) }
+
+type EngineerStatus struct {
+	Version     uint8            `json:"version" required:"true"`
+	Active      bool             `json:"active" required:"true"`
+	PID         uint32           `json:"pid" required:"true"`
+	Settings    EngineerSettings `json:"settings" required:"true"`
+	Assets      map[string]bool  `json:"assets" required:"true"`
+	LastMessage *EngineerMessage `json:"last_message"`
+	Error       *string          `json:"error"`
+}
+
+type EngineerConnection string
+
+const (
+	EngineerConnectionWaiting      EngineerConnection = "waiting"
+	EngineerConnectionLive         EngineerConnection = "live"
+	EngineerConnectionStale        EngineerConnection = "stale"
+	EngineerConnectionDisconnected EngineerConnection = "disconnected"
+)
+
+func (EngineerConnection) variants() []string {
+	return []string{string(EngineerConnectionWaiting), string(EngineerConnectionLive), string(EngineerConnectionStale), string(EngineerConnectionDisconnected)}
+}
+
+type Spotter string
+
+const (
+	SpotterDisabled           Spotter = "disabled"
+	SpotterWaitingSource      Spotter = "waiting_source"
+	SpotterWaitingPlayer      Spotter = "waiting_player"
+	SpotterWaitingPitLane     Spotter = "waiting_pit_lane"
+	SpotterWaitingLowSpeed    Spotter = "waiting_low_speed"
+	SpotterUnavailableSpatial Spotter = "unavailable_spatial"
+	SpotterReady              Spotter = "ready"
+)
+
+func (Spotter) variants() []string {
+	return []string{string(SpotterDisabled), string(SpotterWaitingSource), string(SpotterWaitingPlayer), string(SpotterWaitingPitLane), string(SpotterWaitingLowSpeed), string(SpotterUnavailableSpatial), string(SpotterReady)}
+}
+
+type VoiceEngine string
+
+const (
+	VoiceEngineCachedClipsWinmm VoiceEngine = "cached_clips_winmm"
+	VoiceEngineUnavailable      VoiceEngine = "unavailable"
+)
+
+func (VoiceEngine) variants() []string {
+	return []string{string(VoiceEngineCachedClipsWinmm), string(VoiceEngineUnavailable)}
+}
+
+type CachedVoice struct {
+	Locale         string `json:"locale" required:"true"`
+	Voice          string `json:"voice" required:"true"`
+	ClipsAvailable bool   `json:"clips_available" required:"true"`
+}
+
+type VoiceStatus struct {
+	Engine          VoiceEngine      `json:"engine" required:"true"`
+	ClipsConfigured bool             `json:"clips_configured" required:"true"`
+	SelectedVoice   string           `json:"selected_voice" required:"true"`
+	CachedVoices    Vec[CachedVoice] `json:"cached_voices" required:"true"`
+	Error           *string          `json:"error"`
+}
+
+type AudioOutcome string
+
+const (
+	AudioOutcomeDisabled    AudioOutcome = "disabled"
+	AudioOutcomeStarted     AudioOutcome = "started"
+	AudioOutcomeFinished    AudioOutcome = "finished"
+	AudioOutcomeCancelled   AudioOutcome = "cancelled"
+	AudioOutcomeMissing     AudioOutcome = "missing"
+	AudioOutcomeUnavailable AudioOutcome = "unavailable"
+	AudioOutcomeFailed      AudioOutcome = "failed"
+)
+
+func (AudioOutcome) variants() []string {
+	return []string{string(AudioOutcomeDisabled), string(AudioOutcomeStarted), string(AudioOutcomeFinished), string(AudioOutcomeCancelled), string(AudioOutcomeMissing), string(AudioOutcomeUnavailable), string(AudioOutcomeFailed)}
+}
+
+type Delivery struct {
+	ID           uint64          `json:"id" required:"true"`
+	Message      EngineerMessage `json:"message" required:"true"`
+	TextEmitted  bool            `json:"text_emitted" required:"true"`
+	Audio        AudioOutcome    `json:"audio" required:"true"`
+	SelectedAtMs uint64          `json:"selected_at_ms" required:"true"`
+}
+
+type DeliveryStatus struct {
+	Pending        uint          `json:"pending" required:"true"`
+	Speaking       bool          `json:"speaking" required:"true"`
+	TextEnabled    bool          `json:"text_enabled" required:"true"`
+	VoiceRequested bool          `json:"voice_requested" required:"true"`
+	History        Vec[Delivery] `json:"history" required:"true"`
+	Evicted        uint64        `json:"evicted" required:"true"`
+}
+
+type EngineerRuntimeStatus struct {
+	InstanceMs               uint64             `json:"instance_ms" required:"true"`
+	HeartbeatMs              uint64             `json:"heartbeat_ms" required:"true"`
+	Connection               EngineerConnection `json:"connection" required:"true"`
+	Epoch                    *uint64            `json:"epoch"`
+	TelemetryPlayerAvailable bool               `json:"telemetry_player_available" required:"true"`
+	Spotter                  Spotter            `json:"spotter" required:"true"`
+	Voice                    VoiceStatus        `json:"voice" required:"true"`
+	Delivery                 DeliveryStatus     `json:"delivery" required:"true"`
+}
+
+func (v *EngineerRuntimeStatus) UnmarshalJSON(data []byte) error { return strictJSON(data, v) }

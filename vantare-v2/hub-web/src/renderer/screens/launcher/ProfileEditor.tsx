@@ -1,9 +1,19 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
-import { profileLimits } from "../../../contract/generated/contract";
+import {
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
+import {
+  profileLimits,
+  type ResidentView,
+} from "../../../contract/generated/contract";
 import { isProfileDraft } from "../../../contract/profile-validation";
 import { useHost } from "../../app/Host";
 import { HostFailure } from "../../bridge/client";
+import { residentText } from "../../i18n/launcher-resident";
 import { profileText as text } from "../../i18n/profile-editor";
 import { hubKeys } from "../../ui/hub-shortcuts";
 import { useToastManager } from "../../ui/Layers";
@@ -33,14 +43,29 @@ function argumentLoss(value: EditorSnapshot): number {
       ),
   ).length;
 }
-export function ProfileEditor() {
+export function ProfileEditor({
+  aside,
+  status,
+  inline,
+}: {
+  /** Sin formulario: solo guarda lo cambiado en la ficha. */
+  inline?: {
+    actions: RefObject<{ save: () => void; retry: () => void } | null>;
+    onError: (error: string | undefined) => void;
+  };
+  aside?: ReactNode;
+  status?: ResidentView;
+}) {
   const { client } = useHost();
   const query = useQueryClient();
   const { view } = useLauncherSnapshot();
   const { value, set, update, close } = useProfileEditorState();
   const toast = useToastManager();
   const [error, setError] = useState<string>();
-  const readInvalid = useRef(value?.restored ?? false);
+  // Una copia que nunca salió se guarda como la primera vez; si salió, no se repite.
+  const readInvalid = useRef(
+    !!value?.restored && (!value.preparedDuplicate || !!value.sent),
+  );
   const [confirmation, setConfirmation] = useState<{
     revision: string;
     source: EditorSnapshot;
@@ -73,6 +98,8 @@ export function ProfileEditor() {
       alive.current = false;
     };
   }, []);
+  const report = inline?.onError;
+  useEffect(() => report?.(error), [report, error]);
   if (!value || !view) return null;
   const current = value;
   function move(index: number, direction: -1 | 1) {
@@ -82,6 +109,14 @@ export function ProfileEditor() {
     const stepKeys = [...current.stepKeys];
     [steps[index], steps[target]] = [steps[target], steps[index]];
     [stepKeys[index], stepKeys[target]] = [stepKeys[target], stepKeys[index]];
+    set({ ...current, draft: { ...current.draft, steps }, stepKeys });
+  }
+  function reorder(from: number, to: number) {
+    if (from === to) return;
+    const steps = [...current.draft.steps];
+    const stepKeys = [...current.stepKeys];
+    steps.splice(to, 0, ...steps.splice(from, 1));
+    stepKeys.splice(to, 0, ...stepKeys.splice(from, 1));
     set({ ...current, draft: { ...current.draft, steps }, stepKeys });
   }
   function add() {
@@ -157,7 +192,8 @@ export function ProfileEditor() {
       return;
     }
     busy.current = true;
-    set({ ...source, pending: true });
+    const attempted = { ...source, sent: true };
+    set({ ...attempted, pending: true });
     setError(undefined);
     try {
       const reply = await client.request({
@@ -175,7 +211,7 @@ export function ProfileEditor() {
     } catch (failure) {
       readInvalid.current = true;
       if (!alive.current) return;
-      set({ ...source, pending: false });
+      set({ ...attempted, pending: false });
       if (
         failure instanceof HostFailure &&
         failure.detail.kind === "launcherConflict"
@@ -272,6 +308,22 @@ export function ProfileEditor() {
       else close();
     },
   };
+  if (inline) inline.actions.current = { save: () => void save(), retry };
+  const argumentDialog = (
+    <ArgumentLossDialog
+      count={confirmation ? argumentLoss(confirmation.source) : 0}
+      changedRevision={confirmation?.source.argumentLossFromRevision ?? false}
+      onCancel={() => setConfirmation(undefined)}
+      onConfirm={() => {
+        if (confirmation) {
+          const { revision, source } = confirmation;
+          setConfirmation(undefined);
+          void save(revision, true, source);
+        }
+      }}
+    />
+  );
+  if (inline) return argumentDialog;
   return (
     <>
       <ProfileEditorFields
@@ -282,6 +334,20 @@ export function ProfileEditor() {
         error={error}
         canRetry={!current.preparedDuplicate}
         focusName={current.preparedDuplicate}
+        aside={aside}
+        resident={status?.online ?? view.resident}
+        registration={
+          current.draft.hotkey
+            ? residentText.registration[
+                status?.registrations.find(
+                  (item) =>
+                    item.id === current.draft.id &&
+                    item.hotkey === current.draft.hotkey,
+                )?.state ?? "unconfirmed"
+              ]
+            : undefined
+        }
+        onReorder={reorder}
         onChange={update}
         onMove={move}
         onRemove={(index) =>
@@ -300,18 +366,7 @@ export function ProfileEditor() {
         onRetry={() => void retry()}
         onDiscard={() => void discard()}
       />
-      <ArgumentLossDialog
-        count={confirmation ? argumentLoss(confirmation.source) : 0}
-        changedRevision={confirmation?.source.argumentLossFromRevision ?? false}
-        onCancel={() => setConfirmation(undefined)}
-        onConfirm={() => {
-          if (confirmation) {
-            const { revision, source } = confirmation;
-            setConfirmation(undefined);
-            void save(revision, true, source);
-          }
-        }}
-      />
+      {argumentDialog}
     </>
   );
 }

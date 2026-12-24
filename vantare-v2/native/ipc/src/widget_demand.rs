@@ -159,21 +159,27 @@ impl SettingsDemand for fastest_lap::Settings {
 impl SettingsDemand for fuel_strategy::Settings {
     fn demand(&self) -> crate::Demand {
         use crate::Signal::{
-            Cars, Flags, FuelEstimate, FuelLevel, LapCount, LapsRemaining, PitStatus, SessionInfo,
+            Cars, Flags, FuelEstimate, FuelLevel, LapCount, LapProgress, LapsRemaining,
+            LiveStrategy, PitStatus, SessionInfo, TrackLength,
         };
-        signals(
+        let mut demand = signals(
             250,
             &[
                 FuelLevel,
                 FuelEstimate,
                 LapsRemaining,
+                LapProgress,
+                TrackLength,
                 Cars,
                 LapCount,
                 PitStatus,
                 SessionInfo,
                 Flags,
             ],
-        )
+        );
+        // El núcleo no calcula el consejo más de cinco veces por segundo.
+        demand.request(LiveStrategy, 200);
+        demand
     }
 }
 
@@ -261,8 +267,14 @@ impl SettingsDemand for relative::Settings {
 
 impl SettingsDemand for session_alerts::Settings {
     fn demand(&self) -> crate::Demand {
-        use crate::Signal::{SessionClock, SessionInfo};
-        signals(250, &[SessionInfo, SessionClock])
+        use crate::Signal::{LapTimes, Positions, SessionClock, SessionInfo};
+        let mut demand = signals(250, &[SessionInfo, SessionClock]);
+        // El aviso de fin dice tu puesto y tu mejor vuelta.
+        if self.finished {
+            demand.request(Positions, 250);
+            demand.request(LapTimes, 250);
+        }
+        demand
     }
 }
 
@@ -337,7 +349,8 @@ impl SettingsDemand for track_map::Settings {
     #[allow(clippy::unused_self)] // Contrato común de demanda por renderer.
     fn demand(&self) -> crate::Demand {
         use crate::Signal::{
-            LapCount, Positions, SessionClock, SessionInfo, Spatial, TrackLength, TrackName,
+            LapCount, LapProgress, PitStatus, Positions, SessionClock, SessionInfo, Spatial,
+            TrackLength, TrackName,
         };
         signals(
             33,
@@ -345,6 +358,9 @@ impl SettingsDemand for track_map::Settings {
                 Spatial,
                 TrackName,
                 TrackLength,
+                // Para comprobar el trazado con el coche propio y aprender el que falte.
+                LapProgress,
+                PitStatus,
                 LapCount,
                 SessionInfo,
                 SessionClock,

@@ -20,7 +20,7 @@ export function validateReferenceState(
 ) {
   const header = (input: Buffer) => {
     const image = PNG.sync.read(input);
-    const width = expanded ? 272 : 76;
+    const width = expanded ? 212 : 56;
     assert.ok(image.width >= width && image.height >= 52);
     const crop = new PNG({ width, height: 52 });
     for (let y = 0; y < 52; y++)

@@ -24,11 +24,10 @@
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
-// La autoridad TEST de services solo entra con la feature de runtime, que arrastra
-// `installer-qa` y los guards de `--root`, `--session`, `stage` y `apply` (#2771).
+// La autoridad TEST de services es solo de sus propias pruebas (#2771).
 const _: () = assert!(
-    vantare_services::update_manifest::HUB_UPDATE_QA == cfg!(feature = "hub-update-qa"),
-    "vantare-services/hub-update-qa exige vantare-runtime/hub-update-qa"
+    !vantare_services::update_manifest::HUB_UPDATE_QA,
+    "vantare-services/hub-update-qa no puede entrar en vantare"
 );
 
 mod background;
@@ -38,14 +37,10 @@ mod child_shutdown;
 #[cfg(test)]
 mod engine_tests;
 #[cfg(windows)]
-mod installed;
-#[cfg(windows)]
 mod previous;
 #[cfg(all(windows, feature = "qa-e2e"))]
 mod qa_e2e;
 mod recording;
-#[cfg(windows)]
-mod restart;
 mod session;
 mod supervisor;
 #[cfg(test)]
@@ -63,8 +58,6 @@ mod win;
 use std::io::Write;
 #[cfg(windows)]
 use vantare_launcher as launcher;
-#[cfg(windows)]
-mod hub_update_feed;
 #[cfg(windows)]
 mod resident;
 #[cfg(windows)]
@@ -112,7 +105,6 @@ struct Config {
     stop_only: bool,
     launcher_file: Option<PathBuf>,
     launch: Option<String>,
-    installation: Option<PathBuf>,
 }
 
 fn value<'a>(
@@ -151,7 +143,6 @@ fn parse_with_engine_env(
         stop_only: false,
         launcher_file: None,
         launch: None,
-        installation: None,
     };
     let mut args = args.iter();
     let mut engineer_bin = bin_dir.join(binary_name("vantare-engineer"));
@@ -311,8 +302,6 @@ struct Service {
     name: &'static str,
     #[cfg(windows)]
     bootstrap: Option<String>,
-    #[cfg(windows)]
-    boot_token: Option<String>,
     program: Program,
     child: Option<Child>,
     policy: session::Policy,
@@ -324,8 +313,6 @@ impl Service {
             name,
             #[cfg(windows)]
             bootstrap: None,
-            #[cfg(windows)]
-            boot_token: None,
             program,
             child: None,
             policy: session::Policy::consumer(budget),
@@ -342,11 +329,7 @@ impl Service {
         {
             use std::os::windows::process::CommandExt;
             command.creation_flags(0x0800_0000);
-            if let Some(token) = &self.boot_token {
-                command.env("VANTARE_BOOT_TOKEN", token);
-            } else {
-                command.env_remove("VANTARE_BOOT_TOKEN");
-            }
+            command.env_remove("VANTARE_BOOT_TOKEN");
         }
         command
     }
@@ -502,7 +485,7 @@ fn run(mut config: Config) -> io::Result<ExitCode> {
             waited = Instance::wait(&launcher, limit)?;
             Ok::<_, io::Error>(waited.is_some())
         })? {
-            previous::Busy::OpenHub => None,
+            previous::Busy::Running => None,
             previous::Busy::Proceed => waited.take(),
             previous::Busy::TooSlow => {
                 log("la instancia anterior no terminó de cerrarse a tiempo");
@@ -512,10 +495,6 @@ fn run(mut config: Config) -> io::Result<ExitCode> {
         },
     };
     let Some(instance) = instance else {
-        if config.installation.is_some() {
-            let _ = Stop::signal(&object_name("launcher-open-hub", &config.instance));
-            return Ok(ExitCode::SUCCESS);
-        }
         if let Some(profile) = config.launch {
             let path = resident_settings(config.launcher_file)?;
             let request = vantare_ipc::launcher::Request::Launch { profile };
@@ -528,28 +507,14 @@ fn run(mut config: Config) -> io::Result<ExitCode> {
     };
     let stop = Stop::create(&object_name("launcher-stop", &config.instance))?;
     let mut workers = background::Workers {
-        open_hub: config
-            .installation
-            .as_ref()
-            .map(|_| win::OpenHub::create(&object_name("launcher-open-hub", &config.instance)))
-            .transpose()?,
         closing: Some(win::Closing::create(&object_name(
             "launcher-closing",
             &config.instance,
         ))?),
         ..Default::default()
     };
-    let _session_lock = config
-        .installation
-        .as_ref()
-        .map(|root| {
-            vantare_installer::engine::write_fs::lock(root, "beta-session.lock")
-                .map_err(|error| io::Error::other(error.to_string()))
-        })
-        .transpose()?;
     win::adopt_self_in_job()?;
     let grace = config.grace;
-    let installation = config.installation.clone();
     let setup = (|| -> io::Result<_> {
         let photo = core_photo(&mut config)?;
         workers.resident = if config.instance.is_empty() || config.launcher_file.is_some() {
@@ -586,23 +551,10 @@ fn run(mut config: Config) -> io::Result<ExitCode> {
             .as_ref()
             .map(|_| vantare_ipc::control::Feed::connect(&photo, config.core.path.clone()))
             .transpose()?;
-        // Before the core and the Hub exist: only this session can be using
-        // the recordings, and both are told about them from one place.
-        let mut hub_args = None;
-        config.core.args = match (&config.installation, vantare_ipc::paths::Root::from_env()) {
-            (Some(root), Ok(data)) => {
-                let (core, hub) =
-                    recording::installed_session(root, data.base(), &photo, config.core.args);
-                hub_args = Some(hub);
-                core
-            }
-            (_, data) => recording::startup_args(
-                config.core.args,
-                data.map(|data| recording::hub_data(&data, config.installation.is_some())),
-                config.installation.as_deref(),
-            ),
-        };
-        let hub_image = config.core.path.with_file_name("vantare-hub.exe");
+        config.core.args = recording::startup_args(
+            config.core.args,
+            vantare_ipc::paths::Root::from_env().map(|data| data.hub()),
+        );
         let mut core = Service::new("núcleo", config.core, config.restarts)
             .with_policy(session::Policy::core(config.restarts));
         core.bootstrap = Some(remote.1);
@@ -627,33 +579,9 @@ fn run(mut config: Config) -> io::Result<ExitCode> {
                     .with_policy(session::Policy::permitted(config.restarts)),
             );
         }
-        if let Some(root) = &config.installation {
-            let hub_args = hub_args
-                .ok_or_else(|| io::Error::other("raíz de datos de la sesión no disponible"))?;
-            let mut hub = Service::new(
-                "Hub",
-                Program {
-                    path: hub_image,
-                    args: hub_args,
-                },
-                config.restarts,
-            );
-            let boot_token = std::env::var("VANTARE_BOOT_TOKEN")
-                .map_err(|_| io::Error::other("Falta token de arranque"))?;
-            if boot_token.len() != 32
-                || !boot_token
-                    .bytes()
-                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-            {
-                return Err(io::Error::other("Token de arranque inválido"));
-            }
-            hub.boot_token = Some(boot_token);
-            services.push(hub);
-            workers.feed = Some(background::Feed::start(root.clone())?);
-        }
         Ok((services, rights))
     })();
-    let result = match setup {
+    match setup {
         Ok((mut services, rights)) => supervisor::run(
             &mut services,
             &stop,
@@ -663,20 +591,7 @@ fn run(mut config: Config) -> io::Result<ExitCode> {
             &mut workers,
         ),
         Err(error) => supervisor::fail_setup(&stop, &instance, grace, &mut workers, error),
-    }?;
-    if let Some(root) = &installation
-        && result == ExitCode::SUCCESS
-        && root.join("staging/pending.json").try_exists()?
-    {
-        return installed::apply(root);
     }
-    if let Some(root) = &installation
-        && result == ExitCode::SUCCESS
-        && restart::take(root)?
-    {
-        return Ok(ExitCode::from(10));
-    }
-    Ok(result)
 }
 
 #[cfg(unix)]
@@ -716,23 +631,6 @@ fn main() -> ExitCode {
     }
     vantare_services::diagnostics::install_panic_hook("vantare");
     let args: Vec<String> = env::args().skip(1).collect();
-    #[cfg(windows)]
-    let installed = match args.first().map(String::as_str) {
-        Some("--root") => Some(installed::root(&args)),
-        Some("--session") => Some(installed::session(&args)),
-        Some("--open-hub") if args.len() == 1 => Some(
-            Stop::signal(&object_name("launcher-open-hub", &installed::instance()))
-                .map(|()| ExitCode::SUCCESS),
-        ),
-        _ => None,
-    };
-    #[cfg(windows)]
-    if let Some(result) = installed {
-        return result.unwrap_or_else(|error| {
-            log(error);
-            ExitCode::FAILURE
-        });
-    }
     let bin_dir = env::current_exe()
         .ok()
         .and_then(|exe| exe.parent().map(Path::to_path_buf))
@@ -758,29 +656,6 @@ fn main() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[cfg(windows)]
-    #[test]
-    fn hub_service_passes_the_boot_token_to_its_child() {
-        let token = "0123456789abcdef0123456789abcdef";
-        let mut hub = Service::new(
-            "Hub",
-            Program {
-                path: PathBuf::from(env::var_os("COMSPEC").expect("Windows shell")),
-                args: vec![
-                    "/D".into(),
-                    "/C".into(),
-                    format!(
-                        "if \"%VANTARE_BOOT_TOKEN%\"==\"{token}\" (exit /b 0) else (exit /b 1)"
-                    ),
-                ],
-            },
-            0,
-        );
-        hub.boot_token = Some(token.into());
-        hub.spawn().unwrap();
-        assert!(hub.child.take().unwrap().wait().unwrap().success());
-    }
 
     #[cfg(windows)]
     #[test]

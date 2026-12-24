@@ -94,7 +94,7 @@ describe("local report export stays in main", () => {
       "binaries",
       "uninstrumentedSections",
     ]);
-    expect(payload.diagnostic.binaries).toHaveLength(10);
+    expect(payload.diagnostic.binaries).toHaveLength(12);
     expect(payload.diagnostic.binaries).toContainEqual(
       expect.objectContaining({ name: "vantare-overlays.exe" }),
     );

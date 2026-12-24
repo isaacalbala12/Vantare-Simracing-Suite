@@ -147,8 +147,7 @@ async function checkMenuEntry(
   const entry = page.locator(".v-sidebar [data-nav=strategy]");
   await open(page, base, "strategy-menu");
   await visible(entry);
-  assert.equal(await entry.getAttribute("aria-disabled"), "false");
-  assert.equal(await entry.locator(".v-nav-soon").count(), 0);
+  assert.equal(await entry.getAttribute("aria-disabled"), null);
   await shot("menu-desbloqueada");
   await press(entry);
   await visible(page.getByRole("heading", { name: "Tus estrategias" }));
@@ -158,7 +157,8 @@ async function checkMenuEntry(
   await shot("estrategia-desde-menu");
 
   await open(page, base, "proximamente-base");
-  await visible(entry.locator(".v-nav-soon"));
+  // La entrada se ve igual: lo que falta lo cuenta la pantalla.
+  await visible(entry);
   await shot("menu-sin-beta");
   await press(entry);
   await visible(page.locator(".v-upcoming"));
@@ -216,7 +216,7 @@ async function rules(page: Page) {
 }
 async function pilot(page: Page) {
   await fill(page, {
-    "Nombre del piloto": "Isaac Albalá",
+    "Nombre del piloto": "Marco Vidal",
     Iniciales: "IA",
     "Ritmo por vuelta": "90,472",
   });
@@ -1228,7 +1228,7 @@ async function proposalStates(
       () =>
         Array.from(document.body.querySelectorAll("*")).filter(
           (node) =>
-            !node.closest(".v-sidebar") &&
+            !node.closest(".v-sidebar, .v-siblings") &&
             node.children.length === 0 &&
             /Ingeniero/.test(node.textContent ?? ""),
         ).length,

@@ -264,6 +264,48 @@ pub struct Damage {
     /// delantero izquierdo, delantero derecho, trasero izquierdo, trasero derecho.
     /// La proyección muestra desgaste como `1 - goma restante`.
     pub tyre_wear: [Quality<f64>; 4],
+    /// Integridad de la suspensión de cada rueda (DI, DD, TI, TD): 1 = intacta.
+    pub suspension_wheels: Quality<[f64; 4]>,
+    /// Golpes de las ocho zonas, de 0 a 2: anillo desde el morro por la izquierda.
+    pub zones: Quality<[u8; 8]>,
+    /// Alguna pieza suelta (en LMU, el alerón trasero).
+    pub part_detached: Quality<bool>,
+    /// Ruedas sueltas (DI, DD, TI, TD).
+    pub wheels_detached: Quality<[bool; 4]>,
+    /// Segundos de reparación que estima el juego. 0 no quiere decir intacto.
+    pub repair_s: Quality<f64>,
+    /// Fichero del coche, sin extensión: identifica su dibujo.
+    pub vehicle_file: Quality<VehicleFile>,
+}
+
+/// Nombre corto del fichero de un coche. De tamaño fijo para que `Player` siga
+/// copiándose; solo letras, cifras, `_`, `-` y `.`, así nunca es una ruta.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct VehicleFile {
+    largo: u8,
+    bytes: [u8; 64],
+}
+
+impl VehicleFile {
+    /// `None` si está vacío, no cabe o trae otra cosa que un nombre.
+    pub fn new(nombre: &str) -> Option<Self> {
+        let valido = (1..=64).contains(&nombre.len())
+            && nombre
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b"_-.".contains(&c));
+        valido.then(|| {
+            let mut bytes = [0; 64];
+            bytes[..nombre.len()].copy_from_slice(nombre.as_bytes());
+            Self {
+                largo: u8::try_from(nombre.len()).unwrap_or(0),
+                bytes,
+            }
+        })
+    }
+
+    pub fn as_str(&self) -> &str {
+        std::str::from_utf8(&self.bytes[..usize::from(self.largo)]).unwrap_or_default()
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -291,6 +333,8 @@ pub struct Player {
     pub delta_leader_s: Quality<f64>,
     /// La vuelta en curso no cuenta (límites de pista). #1497.
     pub lap_invalid: Quality<bool>,
+    /// Solo llega si alguien pide su señal y lo calcula el núcleo.
+    pub live_strategy: Quality<crate::live_strategy::LiveStrategy>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -592,7 +636,9 @@ fn degrade_player(player: &mut Player) {
         delta_optimal_s,
         delta_leader_s,
         lap_invalid,
+        live_strategy,
     } = player;
+    make_stale(live_strategy);
     make_stale(delta_optimal_s);
     make_stale(delta_leader_s);
     make_stale(lap_invalid);
@@ -651,7 +697,19 @@ fn degrade_player(player: &mut Player) {
         body,
         suspension,
         tyre_wear,
+        suspension_wheels,
+        zones,
+        part_detached,
+        wheels_detached,
+        repair_s,
+        vehicle_file,
     } = damage;
+    make_stale(suspension_wheels);
+    make_stale(zones);
+    make_stale(part_detached);
+    make_stale(wheels_detached);
+    make_stale(repair_s);
+    make_stale(vehicle_file);
     make_stale(aero);
     make_stale(body);
     make_stale(suspension);

@@ -47,9 +47,8 @@ const labels: Record<string, string> = {
   driverCarousel: text.carousel,
   showWeather: text.weather,
   showTyres: text.tyres,
-  view: text.view,
+  popupOnHit: text.popupOnHit,
   toggleKey: text.toggleKey,
-  showAero: text.aero,
   reference: text.reference,
   windowSeconds: text.window,
   showPersonal: text.personal,
@@ -70,7 +69,6 @@ const labels: Record<string, string> = {
   vertical: text.vertical,
 };
 const optionLabels: Record<string, string> = {
-  numbers: text.views.numbers,
   leader: text.references.leader,
   behind: text.targets.behind,
   other: text.classModes.other,
@@ -313,12 +311,12 @@ it("shows an unrecognized stored choice without writing a replacement", async ()
   const initial = fixture(structuredClone(vector.before) as WidgetSettings);
   const settings = initial.instances[0].settings;
   if (settings?.kind !== "car-damage-visual") throw Error("Damage settings");
-  settings.view = "legacy-view";
+  settings.toggleKey = "legacy-key";
   const { user } = await mount(initial);
-  await user.click(screen.getByRole("tab", { name: studio.content }));
+  await user.click(screen.getByRole("tab", { name: studio.track }));
   expect(
-    screen.getByRole("combobox", { name: text.view }).textContent,
-  ).toContain(text.preserved("legacy-view"));
+    screen.getByRole("combobox", { name: text.toggleKey }).textContent,
+  ).toContain(text.preserved("legacy-key"));
   expect(transport.request).toHaveBeenCalledTimes(1);
 });
 it("does not treat a stored fractional window as a new invalid edit on focus and blur", async () => {

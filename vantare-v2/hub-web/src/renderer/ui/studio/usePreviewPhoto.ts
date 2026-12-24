@@ -35,6 +35,7 @@ type Photo = {
   retrying?: boolean;
   frame?: number;
   key: string;
+  owner?: string;
 };
 
 // preview_settings() passes only kind and settings to Rune; the CLI creates a
@@ -108,6 +109,8 @@ export function usePreviewPhoto(
         id: item.id,
         baseRevision: view.revision,
       });
+  // Whose pixels these are: the previous photo only outlives its own widget's edits.
+  const owner = `${core.accountGeneration}:${id}`;
   const currentKey = useRef(key);
   currentKey.current = key;
   const allowed =
@@ -165,8 +168,9 @@ export function usePreviewPhoto(
       status: "preparing",
       key,
       retrying: !!last && last.regeneration !== regeneration,
-      ...(isScene && last?.id === id && last.account === core.accountGeneration
+      ...(previousPhoto.src && previousPhoto.owner === owner
         ? {
+            owner,
             src: previousPhoto.src,
             image: previousPhoto.image,
             frame: previousPhoto.frame,
@@ -211,6 +215,7 @@ export function usePreviewPhoto(
             src: decoded.src,
             frame: requested.kind === "scene" ? requested.frame : undefined,
             key,
+            owner,
           });
       } catch (error) {
         if (!valid()) return;
@@ -264,6 +269,7 @@ export function usePreviewPhoto(
     isScene,
     regeneration,
     key,
+    owner,
     execute,
     cache,
   ]);
@@ -282,6 +288,10 @@ export function usePreviewPhoto(
               ? ("denied" as const)
               : ("preparing" as const),
           key,
+          // The render between an edit and its effect must not flash the drawing.
+          ...(allowed && !accountChanged.current && photo.owner === owner
+            ? { src: photo.src, image: photo.image, frame: photo.frame }
+            : {}),
         }),
     regenerate: () => {
       if (!active.current && allowed) regenerate((n) => n + 1);

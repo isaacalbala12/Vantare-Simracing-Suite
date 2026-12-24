@@ -18,7 +18,7 @@ async function studioDelta(page: Page, expanded: boolean) {
   )
     await page.keyboard.press("Control+b");
   await until(
-    async () => (await sidebar.boundingBox())?.width === (expanded ? 272 : 76),
+    async () => (await sidebar.boundingBox())?.width === (expanded ? 212 : 56),
     5000,
     "sidebar before opening a modal",
   );

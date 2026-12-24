@@ -489,9 +489,14 @@ async function checkIsolatedDialogs(
     0,
     "Ctrl L sends no launch request",
   );
-  const rail = await page.locator(".v-context").getAttribute("class");
+  // Las secciones nuevas no tienen columna derecha: tampoco puede aparecer.
+  const rail = () =>
+    page.evaluate(
+      () => document.querySelector(".v-context")?.className ?? "sin columna",
+    );
+  const before = await rail();
   await page.keyboard.press("Control+Alt+b");
-  assert.equal(await page.locator(".v-context").getAttribute("class"), rail);
+  assert.equal(await rail(), before);
   await dialog.waitFor();
   await page.screenshot({
     path: resolve(evidence, "dialog-profile-safety.png"),

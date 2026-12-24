@@ -87,10 +87,6 @@ pub fn error_text(code: u8) -> (&'static str, &'static str) {
             "Necesitas un Setup más reciente",
             "Ya tienes una versión más reciente de Vantare o de tus datos. No se ha borrado nada. Usa el Setup más reciente o instala en otra carpeta.",
         ),
-        4 => (
-            "Comprueba el arranque anterior",
-            "Abre Vantare y ciérralo antes de volver a instalar. Hay un arranque pendiente de comprobar. Tus datos se conservan.",
-        ),
         _ => (
             "No se pudo completar",
             "Consulta los detalles y vuelve a intentarlo. Tus datos se conservan.",

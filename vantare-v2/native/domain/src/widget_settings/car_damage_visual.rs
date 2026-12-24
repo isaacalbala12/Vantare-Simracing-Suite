@@ -8,6 +8,8 @@ pub struct Settings {
     pub view: String,
     pub toggle_key: String,
     pub show_percent: bool,
+    /// Desplegable al recibir un golpe.
+    pub popup_on_hit: bool,
 }
 impl Default for Settings {
     fn default() -> Self {
@@ -16,6 +18,7 @@ impl Default for Settings {
             view: "car".into(),
             toggle_key: String::new(),
             show_percent: true,
+            popup_on_hit: true,
         }
     }
 }

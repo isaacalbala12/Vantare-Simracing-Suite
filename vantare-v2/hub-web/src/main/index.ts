@@ -17,7 +17,7 @@ import {
   shell,
 } from "electron";
 import { calendarIcsName } from "../contract/generated/calendar";
-import type { SettingsView } from "../contract/generated/contract";
+import type { HostToUi, SettingsView } from "../contract/generated/contract";
 import {
   HOST_PROTOCOL_VERSION,
   reportExportName,
@@ -33,6 +33,7 @@ import { paintWindow, resolveTheme, zoomWindow } from "./appearance";
 import { calendarExportSession } from "./calendar-export";
 import { calendarExportQa } from "./calendar-export-qa";
 import { copyLimiter } from "./copy-limit";
+import { draftsFile } from "./drafts-file";
 import { externalPages, windowOpenGate } from "./external-pages";
 import { createHost } from "./host";
 import { executablePicker, internalIds } from "./launcher-picker";
@@ -97,6 +98,8 @@ async function start() {
   app.on("window-all-closed", () => app.quit());
   await app.whenReady();
   const host = createHost();
+  const drafts = draftsFile(join(dataDir, "hub-ui"));
+  drafts.purge();
   const hello = await host.hello;
   const compatible = hello.version === HOST_PROTOCOL_VERSION;
   if (compatible) host.send({ kind: "hello", version: HOST_PROTOCOL_VERSION });
@@ -198,6 +201,12 @@ async function start() {
     host.send({ kind: "ready" });
   };
   const removeReview = host.listen(review.receive);
+  // Un cierre pedido (Alt+F4) antes de que la interfaz conecte se guarda para
+  // ella: el host solo lo pide una vez.
+  let missedClose: HostToUi | undefined;
+  const removeMissedClose = host.listen((message) => {
+    if (message.kind === "closeRequested" && !disconnect) missedClose = message;
+  });
   // The same closed QA bootstrap as createHost; captures never emit OS notices.
   const notices = notificationDelivery({
     mockRequested: process.env.VANTARE_HUB_HOST === "mock",
@@ -243,6 +252,7 @@ async function start() {
     ipcMain.removeListener("vantare:mounted", contentMounted);
     ipcMain.removeHandler(launcherReviewChannel);
     removeReview();
+    removeMissedClose();
     removeHostFailure();
     calendarNotices.close();
     notices.operations.close();
@@ -418,6 +428,8 @@ async function start() {
     disconnect = dispose;
     port1.once("close", dispose);
     port1.on("message", ({ data }: { data: unknown }) => {
+      // los borradores se quedan aquí: nunca llegan al anfitrión
+      if (drafts.receive(data, (answer) => port1.postMessage(answer))) return;
       if (!isRendererMessage(data) || !bounded(data)) return;
       if (
         QA_DRIVER &&
@@ -614,6 +626,8 @@ async function start() {
     try {
       frame.postMessage("vantare:port", null, [port2]);
       port1.postMessage(hello);
+      if (missedClose) port1.postMessage(missedClose);
+      missedClose = undefined;
       connected = true;
       acknowledge();
     } catch {

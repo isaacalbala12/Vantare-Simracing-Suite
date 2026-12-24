@@ -22,7 +22,6 @@ export async function checkStudioCanvas(
     await page
       .getByRole("button", { name: /^(Studio|Overlays Studio)$/ })
       .click();
-    await page.keyboard.press("Control+b");
     assert.equal(await page.locator(".v-sidebar--collapsed").count(), 0);
     await until(
       async () => (await page.locator(".v-focus-row-name small").count()) > 0,
@@ -224,6 +223,23 @@ export async function checkStudioCanvas(
       );
       await page.getByRole("status").filter({ hasText: t.saved }).waitFor();
       const handle = page.locator('[data-canvas-handle="4"]');
+      // Seis flechas seguidas, seis movimientos: ninguna se pierde por el camino.
+      for (let step = 1; step <= 6; step++) {
+        await page.keyboard.press("ArrowRight");
+        await until(
+          async () => (await count()) === 2 + step,
+          5000,
+          `arrow ${step} is not lost`,
+        );
+        await until(
+          async () => (await move.getAttribute("aria-disabled")) !== "true",
+          5000,
+          "gesture settled",
+        );
+      }
+      await page.evaluate(() =>
+        (Reflect.get(window, "canvasRequests") as unknown[]).splice(2),
+      );
       await handle.focus();
       await page.keyboard.press("ArrowRight");
       await until(

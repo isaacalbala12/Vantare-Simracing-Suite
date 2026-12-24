@@ -2459,7 +2459,7 @@ dependencies = [
  "spin 0.10.1",
  "strum 0.28.0",
  "sum_tree",
- "taffy",
+ "taffy 0.13.0",
  "thiserror 2.0.21",
  "ttf-parser",
  "url",
@@ -5891,6 +5891,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "taffy"
+version = "0.15.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "31f7bd2d97198df05186f93a3a3c306845f40e8b3c22bf9279cdd7e5cf5fea7d"
+dependencies = [
+ "serde",
+ "slotmap",
+]
+
+[[package]]
 name = "tao-core-video-sys"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6546,6 +6556,21 @@ dependencies = [
 [[package]]
 name = "vantare-build-support"
 version = "0.0.0"
+
+[[package]]
+name = "vantare-compositor"
+version = "0.0.0"
+dependencies = [
+ "flate2",
+ "image-webp",
+ "serde",
+ "serde_json",
+ "taffy 0.15.1",
+ "vantare-domain",
+ "vantare-ipc",
+ "windows 0.62.2",
+ "windows-core 0.62.2",
+]
 
 [[package]]
 name = "vantare-domain"

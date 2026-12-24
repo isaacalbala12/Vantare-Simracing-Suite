@@ -16,8 +16,10 @@ import {
   calendarStartsLimit,
 } from "../../../contract/generated/calendar";
 import { useHost } from "../../app/Host";
+import { useShownRace } from "../../app/Race";
 import { SectionChrome, SectionPanel } from "../../app/SectionChrome";
 import { useSettings } from "../../app/SettingsState";
+import { useUi } from "../../app/UiState";
 import { calendarText as text } from "../../i18n/calendar";
 import { calendarAlertsText } from "../../i18n/calendarAlerts";
 import { calendarIcsText } from "../../i18n/calendarIcs";
@@ -223,6 +225,16 @@ export default function CalendarEntry() {
   useEffect(() => {
     if (!schedule && detail) closeDetail();
   }, [schedule, detail, closeDetail]);
+  const shown = useShownRace();
+  // Inicio pide abrir la ficha de una salida concreta.
+  const requested = useUi((ui) => ui.raceRequested);
+  const consumeRequest = useUi((ui) => ui.consumeRace);
+  useEffect(() => {
+    if (!requested || !state.loaded) return;
+    consumeRequest();
+    if (schedule?.series.some((series) => series.id === requested.id))
+      setDetail(requested);
+  }, [requested, state.loaded, schedule, consumeRequest]);
   const alerts = preferences.config?.alerts ?? {
     ...calendarDefaultAlerts,
     bands: [],
@@ -484,6 +496,7 @@ export default function CalendarEntry() {
               <p role="status">{text.loading}</p>
             ) : activeTab === "mine" && schedule && view ? (
               <CalendarMineView
+                shown={shown}
                 onDetail={openDetail}
                 onExport={openIcs}
                 schedule={schedule}
@@ -565,6 +578,7 @@ export default function CalendarEntry() {
               />
             ) : schedule && view ? (
               <CalendarLiveView
+                shown={shown}
                 launchButtonRef={launchOrigin}
                 onArm={(seriesId, startAt) =>
                   void launchState.arm({ kind: "once", seriesId, startAt })

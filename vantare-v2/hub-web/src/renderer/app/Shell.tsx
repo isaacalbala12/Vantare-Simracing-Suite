@@ -1,36 +1,44 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import {
   defaultZoom,
   type LauncherView,
-  type Palette,
   palettes,
 } from "../../contract/generated/contract";
 import { zoomStep } from "../../window-zoom";
-import { Icon } from "../assets/icons/Icon";
-
+import { Glyph } from "../assets/icons/Glyph";
 import { accountText } from "../i18n/account.es";
 import { commandsText } from "../i18n/commands.es";
 import { paletteNames, t } from "../i18n/es";
+import { frameText } from "../i18n/frame";
 import { shellText } from "../i18n/shell.es";
 import { upcoming } from "../i18n/upcoming";
 import { zoomText } from "../i18n/zoom.es";
 import { RendererQa } from "../qa/entry";
+import { useAttention } from "../screens/home/attention";
+import {
+  launcherSelectionKey,
+  useLauncherSnapshot,
+} from "../screens/launcher/state";
 import { NotificationsPopover } from "../screens/notifications/NotificationsPopover";
 import { NotificationsProvider } from "../screens/notifications/NotificationsState";
-import { Button, IconButton } from "../ui/Button";
-import { Avatar, Badge, Callout } from "../ui/Data";
-import { Select } from "../ui/Forms";
+import { IconButton } from "../ui/Button";
+import { Avatar, Callout } from "../ui/Data";
 import {
   CommandPalette,
   ContextRail,
   PageHeader,
+  SectionBar,
+  SiblingSwitch,
   Sidebar,
+  SidebarProfiles,
+  StatusMark,
   TitleBar,
 } from "../ui/Frame";
 import { hubShortcut, isZoomAction } from "../ui/hub-shortcuts";
 import { initials } from "../ui/initials";
 import { ToastViewport } from "../ui/Layers";
+import { profileTint } from "../ui/launcher/profileColor";
 import { SaveWarnings } from "../ui/SaveWarnings";
 import {
   ActionGroup,
@@ -38,23 +46,31 @@ import {
   InfoList,
   ShellLayout,
 } from "../ui/ShellLayout";
-import { TrackedCaps } from "../ui/TrackedCaps";
 import { currentZoomLimit, useWindowZoomLimit } from "../ui/window-zoom";
 import { useAccountSession } from "./AccountSession";
 import { useAccount } from "./AccountState";
+import { ClosedSection } from "./ClosedSection";
 import { coreKey, offline, useHost } from "./Host";
 import { HubMounted } from "./HubMounted";
 import { launcherAccess, useLauncherLaunch } from "./LauncherLaunch";
 import {
+  closed,
+  family,
   isSection,
   lock,
+  menu,
+  menuEntry,
   navigation,
   strategyOpen,
   visible,
 } from "./navigation";
+import { useNewProfile } from "./new-profile";
 import { profileCommands } from "./profile-commands";
+import { RaceProvider } from "./Race";
+import { RaceMini } from "./RaceMini";
 import { RecordingStoppedNotice } from "./RecordingStoppedNotice";
 import { RegisteredScreen } from "./ScreenRegistry";
+import { RailToggle } from "./SectionChrome";
 import { useSettings } from "./SettingsState";
 import { type Section, useUi } from "./UiState";
 import { useUpdates } from "./UpdatesState";
@@ -63,53 +79,19 @@ import { WindowControls } from "./WindowControls";
 export function Shell() {
   return (
     <NotificationsProvider>
-      <ShellContent />
+      <RaceProvider>
+        <ShellContent />
+      </RaceProvider>
       <HubMounted />
     </NotificationsProvider>
   );
 }
-/**
- * «Hay más» cues for the sidebar profile list: `below` while the list can
- * still scroll down, `above` once it has scrolled away from the top (issue 2649).
- * Reads layout only after paint, so the list is measured once it has its rows.
- */
-function useMoreProfiles() {
-  const ref = useRef<HTMLDivElement>(null);
-  const [more, setMore] = useState({ above: false, below: false });
-  useEffect(() => {
-    const node = ref.current;
-    if (!node) return;
-    const update = () => {
-      const above = node.scrollTop > 1;
-      const below = node.scrollHeight - node.scrollTop - node.clientHeight > 1;
-      setMore((current) =>
-        current.above === above && current.below === below
-          ? current
-          : { above, below },
-      );
-    };
-    update();
-    node.addEventListener("scroll", update, { passive: true });
-    // jsdom (unit tests) has no ResizeObserver; the web QA and the app do.
-    const observer =
-      typeof ResizeObserver === "undefined"
-        ? undefined
-        : new ResizeObserver(update);
-    observer?.observe(node);
-    for (const child of Array.from(node.children)) observer?.observe(child);
-    window.addEventListener("resize", update);
-    return () => {
-      node.removeEventListener("scroll", update);
-      window.removeEventListener("resize", update);
-      observer?.disconnect();
-    };
-  });
-  return [ref, more] as const;
-}
 function ShellContent() {
   const zoomLimit = useWindowZoomLimit();
-  const [profileList, moreProfiles] = useMoreProfiles();
   const host = useHost();
+  const attention = useAttention().filter((item) => item.needs).length;
+  const newProfile = useNewProfile();
+  const { selected: selectedProfile } = useLauncherSnapshot();
   const query = useQueryClient();
   const settings = useSettings();
   // keeps the updates view loaded and live for the whole window
@@ -164,11 +146,7 @@ function ShellContent() {
     refetch: refreshLauncher,
   } = useQuery<LauncherView>({
     queryKey: ["launcher"],
-    enabled:
-      !!host.client &&
-      (ui.commandsOpen ||
-        (!ui.sidebarCollapsed && ui.section !== "launcher")) &&
-      !core.live,
+    enabled: !!host.client && !core.live,
     queryFn: async () => {
       if (!host.client) throw new Error("Host unavailable");
       const reply = await host.client.request({ method: "launcher.get" });
@@ -190,39 +168,28 @@ function ShellContent() {
     section === "engineer" ||
     (section === "strategy" && !strategyOpen(core.access, analisisBeta));
   const items = navigation(core.access, analisisBeta).map((item) =>
-    isUpcoming(item.id)
-      ? {
-          ...item,
-          locked: undefined,
-          label:
-            item.id === "strategy"
-              ? shellText.strategyName
-              : shellText.engineerName,
-          lockBadge: true,
-          badge: (
-            <span className="v-nav-soon">
-              <Icon name="v-lock" />
-              {upcoming.soon}
-            </span>
-          ),
-        }
-      : item.id === "studio"
-        ? { ...item, label: shellText.studioName }
-        : item.id === "strategy"
-          ? { ...item, label: shellText.strategyName }
-          : item.id === "launcher"
-            ? {
-                ...item,
-                badge: launcher?.profiles.length ? (
-                  <span className="v-nav-count">
-                    {launcher.profiles.length}
-                  </span>
-                ) : undefined,
-              }
-            : item,
+    isUpcoming(item.id) ? { ...item, locked: undefined } : item,
   );
+  const inBeta = (section: Section) =>
+    closed(section, core.access, analisisBeta) === "beta";
+  // Análisis está en el menú aunque aún no se abra: el buscador también lo tiene.
+  const destinations = items.some((item) => item.id === "analysis")
+    ? items
+    : [
+        ...items,
+        {
+          id: "analysis" as const,
+          icon: "i-telemetria" as const,
+          label: frameText.sections.analysis,
+          locked: inBeta("analysis") ? undefined : commandsText.soon,
+        },
+      ];
+  const inTest = visible("testing", core.access);
+  // Las seis del menú se abren siempre: si falta algo, la pantalla lo explica.
+  const inMenu = (section: Section) => menu.some((item) => item.id === section);
   function navigate(section: Section) {
     if (
+      closed(section, core.access, analisisBeta) ||
       isUpcoming(section) ||
       (visible(section, core.access, analisisBeta) &&
         !lock(section, core.access, analisisBeta))
@@ -253,9 +220,11 @@ function ShellContent() {
           document.documentElement.dataset.scheme === "dark" ? "light" : "dark",
       });
   }
-  const section = visible(ui.section, core.access, analisisBeta)
-    ? ui.section
-    : "home";
+  const section =
+    inMenu(ui.section) || visible(ui.section, core.access, analisisBeta)
+      ? ui.section
+      : "home";
+  const reason = closed(section, core.access, analisisBeta);
   useEffect(() => {
     if (ui.section !== section) ui.navigate(section);
   }, [ui.section, ui.navigate, section]);
@@ -299,9 +268,6 @@ function ShellContent() {
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   });
-  const status = core.live
-    ? shellText.simulatorConnected
-    : shellText.waitingSimulator;
   const launchBlocked =
     launcherAccess(core) ??
     (core.live
@@ -337,49 +303,85 @@ function ShellContent() {
   const title =
     items.find((item) => item.id === ui.section)?.label ??
     (ui.section === "account" ? accountText.title : t("settings.title"));
-  const groups = [
-    {
-      label: "",
-      items: items.filter((item) =>
-        [
-          "home",
-          "launcher",
-          "studio",
-          "roadmap",
-          "testing",
-          "analysis",
-        ].includes(item.id),
-      ),
-    },
-    {
-      label: t("shell.testers"),
-      badge: core.access.tester ? shellText.testerBadge : undefined,
-      items: items.filter((item) => item.id === "calendar"),
-    },
-    {
-      label: t("shell.modules"),
-      items: items.filter(
-        (item) => item.id === "strategy" || item.id === "engineer",
-      ),
-    },
-  ].filter((group) => group.items.length);
+  const relatives = family(section)?.filter(
+    (item) => item.section !== "testing" || inTest,
+  );
   return (
     <ShellLayout
+      collapsed={ui.sidebarCollapsed}
       toasts={<ToastViewport closeLabel={t("shell.close")} inline />}
+      bar={
+        <SectionBar
+          siblings={
+            relatives && relatives.length > 1 ? (
+              <SiblingSwitch
+                label={frameText.within(
+                  menuEntry(section) === "strategy"
+                    ? frameText.sections.strategy
+                    : frameText.tests,
+                )}
+                value={section}
+                options={relatives.map((item) => ({
+                  value: item.section,
+                  label: item.label,
+                }))}
+                onChange={(value) => {
+                  if (isSection(value)) navigate(value);
+                }}
+              />
+            ) : undefined
+          }
+        />
+      }
       header={
         <TitleBar
-          title={title}
-          status={status}
           controls={<WindowControls />}
+          navigation={
+            <>
+              <IconButton
+                variant="ghost"
+                label={ui.sidebarCollapsed ? frameText.unfold : frameText.fold}
+                aria-expanded={!ui.sidebarCollapsed}
+                onClick={ui.toggleSidebar}
+              >
+                <Glyph name="panel-left" />
+              </IconButton>
+              <IconButton
+                variant="ghost"
+                label={frameText.back}
+                disabled={ui.position === 0}
+                onClick={ui.back}
+              >
+                <Glyph name="chevron-left" />
+              </IconButton>
+              <IconButton
+                variant="ghost"
+                label={frameText.forward}
+                disabled={ui.position >= ui.history.length - 1}
+                onClick={ui.forward}
+              >
+                <Glyph name="chevron-right" />
+              </IconButton>
+            </>
+          }
+          status={
+            <>
+              {core.services === "unavailable" && (
+                <StatusMark label={frameText.offline} icon="wifi-off" />
+              )}
+              <StatusMark
+                on={core.live}
+                label={core.live ? frameText.onTrack : frameText.offTrack}
+              />
+            </>
+          }
           actions={
             <ActionGroup>
-              <IconButton
-                label={t("shell.railToggle")}
-                aria-expanded={!ui.railCollapsed}
-                onClick={ui.toggleRail}
-              >
-                <Icon name="v-side" />
-              </IconButton>
+              <RailToggle
+                label={frameText.rail}
+                collapsed={ui.railCollapsed}
+                onToggle={ui.toggleRail}
+              />
               <CommandPalette
                 title={t("shell.commands")}
                 description={t("shell.commandsHelp")}
@@ -389,44 +391,49 @@ function ShellContent() {
                 commands={[
                   ...[
                     "home",
-                    "studio",
-                    "launcher",
                     "calendar",
+                    "launcher",
+                    "studio",
                     "strategy",
                     "engineer",
-                    "roadmap",
-                    "testing",
                     "analysis",
+                    "testing",
+                    "roadmap",
                     "settings",
                   ]
-                    .flatMap((id) => items.filter((item) => item.id === id))
+                    .flatMap((id) =>
+                      destinations.filter((item) => item.id === id),
+                    )
                     .map((item) => ({
                       id: item.id,
                       label:
-                        item.id === "strategy"
-                          ? commandsText.strategy
-                          : item.id === "engineer"
-                            ? commandsText.engineer
-                            : item.label,
+                        menu.find((entry) => entry.id === item.id)?.label ??
+                        family(item.id)?.find(
+                          (entry) => entry.section === item.id,
+                        )?.label ??
+                        item.label,
                       group: "navigation" as const,
                       icon: item.icon,
-                      meta: isUpcoming(item.id)
-                        ? core.access.verified &&
-                          !core.access.blocked &&
-                          // PlanView::Founders is Rust's projection of the
-                          // verified LaunchV1 catalog (account/mod.rs).
-                          account?.plan?.kind === "founders"
-                          ? commandsText.included
-                          : commandsText.soon
-                        : (item.locked ??
-                          commandsText.meta[
-                            item.id as keyof typeof commandsText.meta
-                          ]),
+                      glyph: menu.find((entry) => entry.id === item.id)?.glyph,
+                      meta: inBeta(item.id)
+                        ? commandsText.beta
+                        : isUpcoming(item.id)
+                          ? core.access.verified &&
+                            !core.access.blocked &&
+                            // PlanView::Founders is Rust's projection of the
+                            // verified LaunchV1 catalog (account/mod.rs).
+                            account?.plan?.kind === "founders"
+                            ? commandsText.included
+                            : commandsText.soon
+                          : (item.locked ??
+                            commandsText.meta[
+                              item.id as keyof typeof commandsText.meta
+                            ]),
                       trail:
                         commandsText.meta[
                           item.id as keyof typeof commandsText.meta
                         ],
-                      locked: isUpcoming(item.id),
+                      locked: isUpcoming(item.id) && !inBeta(item.id),
                       disabled: isUpcoming(item.id)
                         ? false
                         : !!lock(item.id, core.access, analisisBeta),
@@ -463,6 +470,14 @@ function ShellContent() {
                     disabled: editBlocked,
                     run: toggleTheme,
                   },
+                  ...palettes.map((value) => ({
+                    id: `palette:${value}`,
+                    label: commandsText.palette(paletteNames[value]),
+                    icon: "v-palette" as const,
+                    meta: settingsBlocked ?? commandsText.paletteMeta,
+                    disabled: editBlocked,
+                    run: () => settings.update({ field: "palette", value }),
+                  })),
                   {
                     id: "sidebar",
                     label: t("shell.sidebar"),
@@ -554,177 +569,85 @@ function ShellContent() {
       sidebar={
         <Sidebar
           label={t("shell.navigation")}
-          groups={groups}
-          active={ui.section}
-          collapsed={ui.sidebarCollapsed}
-          toggle={{ label: shellText.sidebarCollapse, run: ui.toggleSidebar }}
-          profiles={
-            launcher?.profiles.length ? (
-              <section
-                className="v-sidebar-profiles"
-                aria-label={shellText.profiles}
-                data-more={moreProfiles.below ? "true" : undefined}
-                data-more-above={moreProfiles.above ? "true" : undefined}
-              >
-                <div className="v-nav-heading">
-                  <TrackedCaps>{shellText.profiles}</TrackedCaps>
-                  <span>{launcher.profiles.length}</span>
-                </div>
-                <div className="v-sidebar-profile-list" ref={profileList}>
-                  {launcher.profiles.map((profile) => {
-                    const apps = profile.apps.map(
-                      (id) =>
-                        launcher.apps.find((app) => app.id === id)?.name ?? id,
-                    );
-                    return (
-                      <Button
-                        variant="ghost"
-                        className="v-sidebar-profile"
-                        key={profile.id}
-                        aria-label={`${shellText.launchProfile(profile.name)} ${apps.join(" → ")}`}
-                        onClick={() => {
-                          void launchProfile(profile.id, launcher.revision);
-                        }}
-                      >
-                        <span className="v-sidebar-profile-dot" />
-                        <span className="v-sidebar-profile-copy">
-                          <span>{profile.name}</span>{" "}
-                          <small>{apps.join(" → ")}</small>
-                        </span>
-                      </Button>
-                    );
-                  })}
-                </div>
-              </section>
-            ) : undefined
+          items={menu.map((item) => {
+            const locked =
+              item.id === "launcher" || item.id === "studio"
+                ? lock(item.id, core.access)
+                : undefined;
+            return {
+              ...item,
+              locked,
+              count:
+                item.id === "home" && ui.section !== "home"
+                  ? attention
+                  : undefined,
+            };
+          })}
+          footer={[
+            {
+              id: inTest ? "testing" : "roadmap",
+              label: frameText.tests,
+              glyph: "clipboard-check",
+              locked: inTest ? undefined : lock("roadmap", core.access),
+            },
+            {
+              id: "settings",
+              label: frameText.settings,
+              glyph: "sliders-horizontal",
+            },
+          ]}
+          active={
+            section === "roadmap" && !inTest ? "roadmap" : menuEntry(section)
           }
+          collapsed={ui.sidebarCollapsed}
           onSelect={(id) => {
             if (isSection(id)) navigate(id);
           }}
-          footer={
-            ui.sidebarCollapsed ? (
-              <ContentStack>
-                <ActionGroup>
-                  <IconButton
-                    label={t("shell.sidebar")}
-                    onClick={ui.toggleSidebar}
-                    aria-expanded={!ui.sidebarCollapsed}
-                  >
-                    <Icon name="v-side" />
-                  </IconButton>
-                  <IconButton
-                    label={t("shell.toggleTheme")}
-                    className="v-theme-toggle"
-                    onClick={toggleTheme}
-                    disabled={editBlocked}
-                  >
-                    <Icon name="v-palette" />
-                  </IconButton>
-                </ActionGroup>
-                <Button
-                  variant="ghost"
-                  aria-current={ui.section === "settings" ? "page" : undefined}
-                  aria-label={t("settings.title")}
-                  onClick={() => navigate("settings")}
-                >
-                  <Icon name="i-ajustes" />
-                  {!ui.sidebarCollapsed && t("settings.title")}
-                </Button>
-                <Button
-                  variant="ghost"
-                  className="v-account-link"
-                  aria-label={accountText.navigationLabel(
-                    profileName.trim() ? initials(profileName) : "",
-                  )}
-                  aria-current={ui.section === "account" ? "page" : undefined}
-                  onClick={() => navigate("account")}
-                >
-                  <Avatar
-                    label={profileName || t("shell.anonymous")}
-                    initials={initials(profileName)}
-                    src={profilePhoto}
-                  />
-                  {!ui.sidebarCollapsed &&
-                    (profileName || t("shell.anonymous"))}
-                  <Badge>{t("shell.beta")}</Badge>
-                </Button>
-              </ContentStack>
-            ) : (
-              <div className="v-sidebar-expanded-footer">
-                <Button
-                  variant="ghost"
-                  className="v-sidebar-footer-row"
-                  aria-expanded
-                  onClick={ui.toggleSidebar}
-                >
-                  <Icon name="v-side" />
-                  <span className="v-nav-name">
-                    {shellText.sidebarCollapse}
-                  </span>
-                  <kbd>{t("shell.ctrlB")}</kbd>
-                </Button>
-                <div className="v-sidebar-palette">
-                  <Icon name="v-palette" />
-                  <Select
-                    hideLabel
-                    label={t("appearance.themes")}
-                    value={settings.view?.appearance.palette ?? "vantare"}
-                    options={palettes.map((value) => ({
-                      value,
-                      label: paletteNames[value],
-                    }))}
-                    disabled={editBlocked}
-                    pending={settings.pending}
-                    onChange={(value) => {
-                      if (palettes.includes(value as Palette))
-                        settings.update({
-                          field: "palette",
-                          value: value as Palette,
-                        });
-                    }}
-                  />
-                </div>
-                <Button
-                  variant="ghost"
-                  className="v-sidebar-footer-row"
-                  aria-label={t("settings.title")}
-                  aria-current={ui.section === "settings" ? "page" : undefined}
-                  onClick={() => navigate("settings")}
-                >
-                  <Icon name="v-sliders" />
-                  <span>{t("settings.title")}</span>
-                </Button>
-                <Button
-                  variant="ghost"
-                  className="v-sidebar-account"
-                  aria-current={ui.section === "account" ? "page" : undefined}
-                  onClick={() => navigate("account")}
-                >
-                  <Avatar
-                    label={profileName || t("shell.anonymous")}
-                    initials={initials(profileName)}
-                    src={profilePhoto}
-                  />
-                  <span className="v-sidebar-account-copy">
-                    <span>
-                      {profileName || t("shell.anonymous")}
-                      <span className="v-a11y-separator">{","}</span>
-                    </span>{" "}
-                    <small>
-                      <b>
-                        {t("shell.beta")}
-                        <span className="v-a11y-separator">{","}</span>
-                      </b>{" "}
-                      {core.access.tester
-                        ? shellText.testerAccess
-                        : shellText.freeBeta}
-                    </small>
-                  </span>
-                  <Icon name="right" />
-                </Button>
-              </div>
-            )
+          search={{
+            label: frameText.search,
+            shortcut: frameText.searchKey,
+            run: () => ui.commands(true),
+          }}
+          profiles={
+            launcher?.profiles.length ? (
+              <SidebarProfiles
+                label={frameText.profiles}
+                add={{
+                  label: frameText.newProfile,
+                  run: () => void newProfile(),
+                }}
+                selected={section === "launcher" ? selectedProfile : undefined}
+                profiles={launcher.profiles.map((profile) => ({
+                  tint: profileTint(profile.apps),
+                  id: profile.id,
+                  name: profile.name,
+                  label: frameText.openProfile(profile.name),
+                  favorite: profile.favorite ? frameText.favorite : undefined,
+                  open: () => {
+                    query.setQueryData(launcherSelectionKey, profile.id);
+                    navigate("launcher");
+                  },
+                }))}
+              />
+            ) : undefined
           }
+          launch={<RaceMini collapsed={ui.sidebarCollapsed} />}
+          account={{
+            label: accountText.navigationLabel(
+              profileName.trim() ? initials(profileName) : "",
+            ),
+            name: profileName || t("shell.anonymous"),
+            plan: core.access.tester
+              ? frameText.plan.tester
+              : frameText.plan.free,
+            avatar: (
+              <Avatar
+                label={profileName || t("shell.anonymous")}
+                initials={initials(profileName)}
+                src={profilePhoto}
+              />
+            ),
+          }}
         />
       }
       rail={
@@ -759,16 +682,23 @@ function ShellContent() {
         )}
         {/* Studio fills a fixed height that cannot scroll past a banner. */}
         <RecordingStoppedNotice hidden={section === "studio"} />
-        <RegisteredScreen
-          section={section}
-          loading={t("settings.loading")}
-          fallback={
-            <ContentStack>
-              <PageHeader title={title} />
-              <Callout title={t("shell.soon")} />
-            </ContentStack>
-          }
-        />
+        {(section === "calendar" ||
+          section === "analysis" ||
+          (section === "strategy" && reason === "beta")) &&
+        reason ? (
+          <ClosedSection section={section} reason={reason} />
+        ) : (
+          <RegisteredScreen
+            section={section}
+            loading={t("settings.loading")}
+            fallback={
+              <ContentStack>
+                <PageHeader title={title} />
+                <Callout title={t("shell.soon")} />
+              </ContentStack>
+            }
+          />
+        )}
         <RendererQa />
       </ContentStack>
     </ShellLayout>

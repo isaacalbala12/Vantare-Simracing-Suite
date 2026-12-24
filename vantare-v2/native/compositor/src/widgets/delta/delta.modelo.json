@@ -1,0 +1,22 @@
+{
+  "modelo": "delta/1",
+  "campos": {
+    "en_garaje": "bool", "pausa": "bool", "pausa_texto": "texto",
+    "nota": "bool", "nota_1": "texto", "nota_2": "texto", "nota_3": "texto",
+    "aviso": { "enum": ["ninguno", "fcy", "amarilla", "boxes"] },
+    "aviso_visible": "bool", "aviso_texto": "texto", "aviso_derecha": "texto",
+    "referencia": "texto", "escala_menos": "texto", "escala_cero": "texto", "escala_mas": "texto",
+    "mensaje": "bool", "mensaje_titulo": "texto", "mensaje_pista": "texto",
+    "numero": "texto", "numero_tono": { "enum": ["gris", "gana", "pierde"] },
+    "fondo_ancho": "numero",
+    "invalida": "bool", "detalle": "texto", "predicha": "texto", "vuelta": "texto",
+    "destello": "numero",
+    "barra_gana": "numero", "barra_pierde": "numero",
+    "sector_x": "numero", "sector_ancho": "numero", "sector_gana": "bool",
+    "avisos": { "lista": { "id": "texto" } }, "mensajes": { "lista": { "id": "texto" } },
+    "sectores": { "lista": {
+      "id": "texto", "titulo": "texto", "valor": "texto",
+      "tono": { "enum": ["ninguno", "sesion", "personal", "lento"] }
+    } }
+  }
+}

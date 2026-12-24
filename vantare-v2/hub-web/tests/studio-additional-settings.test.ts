@@ -12,7 +12,7 @@ import {
 import { applyWidgetSettings } from "../src/mock/modules/studio";
 
 it("accepts all 48 native control vectors and matches native outcomes in the mock", () => {
-  expect(studioAdditionalCases).toHaveLength(52);
+  expect(studioAdditionalCases).toHaveLength(51);
   const kinds = new Set<string>();
   for (const entry of studioAdditionalCases) {
     kinds.add(entry.before.kind);

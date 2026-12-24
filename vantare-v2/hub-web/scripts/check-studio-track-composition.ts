@@ -35,7 +35,7 @@ export async function checkStudioTrackComposition(parent: Page, base: string) {
             ) {
               await page
                 .getByRole("button", {
-                  name: /^(Contraer o ampliar navegación|Contraer barra)$/,
+                  name: /^(Plegar|Desplegar) el menú/,
                 })
                 .first()
                 .click();
@@ -45,7 +45,7 @@ export async function checkStudioTrackComposition(parent: Page, base: string) {
                 Math.abs(
                   (await nav.evaluate((node) =>
                     Number.parseFloat(getComputedStyle(node).width),
-                  )) - (expanded ? 272 : 76),
+                  )) - (expanded ? 212 : 56),
                 ) < 1,
               5000,
               "Studio sidebar settled",

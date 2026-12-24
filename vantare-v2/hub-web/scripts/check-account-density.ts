@@ -25,7 +25,7 @@ export async function checkAccountDensity(page: Page, base: string) {
           )
             await page
               .getByRole("button", {
-                name: /^(Contraer o ampliar navegación|Contraer barra)$/,
+                name: /^(Plegar|Desplegar) el menú/,
                 exact: true,
               })
               .first()

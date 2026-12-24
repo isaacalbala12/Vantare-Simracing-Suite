@@ -9,6 +9,7 @@ import type {
   StrategyPlanView,
   StrategyView,
 } from "../../../contract/generated/strategy";
+import { useDraft, useDrafts } from "../../app/drafts";
 import { SectionChrome, SectionPanel } from "../../app/SectionChrome";
 import { strategy as t } from "../../i18n/strategy";
 import { amounts } from "../../i18n/strategyAmounts";
@@ -79,12 +80,18 @@ export function StrategyScreen({ client }: { client: StrategyClient }) {
     exportPlan,
     clearError,
   } = useStrategy(client);
-  const [screen, setScreen] = useState<"collection" | "wizard" | "race">(
+  // Lo escrito sobrevive a mirar otra sección y a relanzarse el núcleo.
+  const drafts = useDrafts();
+  const [screen, setScreen] = useDraft<"collection" | "wizard" | "race">(
+    "strategy.screen",
     "collection",
   );
-  const [tab, setTab] = useState("race");
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState<Draft>();
+  const [tab, setTab] = useDraft("strategy.tab", "race");
+  const [editing, setEditing] = useDraft("strategy.editing", false);
+  const [draft, setDraft] = useDraft<Draft | undefined>(
+    "strategy.draft",
+    undefined,
+  );
   // each refusal of the host remounts the editor, so it starts marked again
   const [refusals, setRefusals] = useState(0);
   // the button that sent us to Carrera is gone: its title takes the focus
@@ -115,11 +122,13 @@ export function StrategyScreen({ client }: { client: StrategyClient }) {
   // The form can vanish under the editor (another view, another session): the
   // draft goes with it, and nothing stays locked.
   useEffect(() => {
-    if (editing && !hasForm) {
+    // sin vista aún (la pantalla acaba de volver) no se sabe nada del formulario
+    if (view && editing && !hasForm) {
       setEditing(false);
+      drafts.remove("strategy.form.editor");
       clearError();
     }
-  }, [editing, hasForm, clearError]);
+  }, [view, editing, hasForm, clearError, drafts, setEditing]);
 
   // The calculation this screen started, with the form it sent: if the
   // calculation refuses an input, the editor reopens with that form.
@@ -176,7 +185,7 @@ export function StrategyScreen({ client }: { client: StrategyClient }) {
       setEditing(true);
       setTab("race");
     }
-  }, [plan, editing]);
+  }, [plan, editing, setDraft, setEditing, setTab]);
 
   useEffect(() => {
     if (focusRaceTitle && tab === "race" && raceTitle.current) {
@@ -185,10 +194,27 @@ export function StrategyScreen({ client }: { client: StrategyClient }) {
     }
   }, [focusRaceTitle, tab]);
 
-  function closeEditor() {
-    clearError();
+  // Lo escrito en el editor ya está en el host, o se ha descartado.
+  function endEditing() {
+    drafts.remove("strategy.form.editor");
     setDraft(undefined);
     setEditing(false);
+  }
+  // Otro anfitrión: lo escrito en el editor era del anterior.
+  const host = useRef(client);
+  useEffect(() => {
+    if (host.current === client) return;
+    host.current = client;
+    endEditing();
+  });
+  function closeEditor() {
+    clearError();
+    endEditing();
+  }
+  function closeWizard() {
+    drafts.remove("strategy.form.wizard");
+    drafts.remove("strategy.step");
+    setScreen("collection");
   }
   // To the Carrera tab; with a field, the editor opens with that field marked.
   function review(field: StrategyField | null) {
@@ -208,6 +234,7 @@ export function StrategyScreen({ client }: { client: StrategyClient }) {
   ) {
     if (error.kind !== "strategyInvalidInput" || !error.field) return;
     clearError();
+    drafts.remove("strategy.form.editor");
     setDraft({ form, field: error.field });
     setRefusals((count) => count + 1);
     setEditing(true);
@@ -232,15 +259,13 @@ export function StrategyScreen({ client }: { client: StrategyClient }) {
         return false;
       }
       // confirmed: nothing written is at risk any more
-      setDraft(undefined);
-      setEditing(false);
+      endEditing();
     }
     const result = await strategyCompute(act, active.id, variant.id, form);
     if (!result) return false;
     if ("value" in result) {
       launched.current = { computeId: result.value.plan.computeId, form };
-      setDraft(undefined);
-      setEditing(false);
+      endEditing();
       setTab("plan");
       return true;
     }
@@ -257,8 +282,7 @@ export function StrategyScreen({ client }: { client: StrategyClient }) {
     const result = await strategyConfirm(act, active.id, variant.id, form);
     if (!result) return false;
     if ("value" in result) {
-      setDraft(undefined);
-      setEditing(false);
+      endEditing();
       setAnnouncement(t.confirmed);
       return true;
     }
@@ -547,6 +571,7 @@ export function StrategyScreen({ client }: { client: StrategyClient }) {
     const result = await strategyCreate(act, form);
     if (result && "value" in result) {
       setAnnouncement(t.created);
+      closeWizard();
       enterRace();
     }
   }
@@ -687,7 +712,7 @@ export function StrategyScreen({ client }: { client: StrategyClient }) {
         {view && screen === "wizard" && view.state !== "protected" ? (
           <Wizard
             pending={pending}
-            close={() => setScreen("collection")}
+            close={closeWizard}
             create={(form) => void create(form)}
           />
         ) : showRace && active && variant && view ? (
@@ -742,6 +767,7 @@ export function StrategyScreen({ client }: { client: StrategyClient }) {
                   form={view.form}
                   editing={editing}
                   draft={draft}
+                  draftKey={`${active.id}/${variant.id}`}
                   pending={pending}
                   plan={view.plan}
                   accept={acceptPlan}

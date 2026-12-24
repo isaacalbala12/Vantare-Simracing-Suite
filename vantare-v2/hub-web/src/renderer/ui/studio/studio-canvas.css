@@ -304,9 +304,15 @@
   color: var(--text-2);
   white-space: nowrap;
 }
+/* Ancho fijo: si los números o «Guardado» cambian de largo, la barra saltaría de
+   línea, el lienzo cambiaría de escala y se perdería la pulsación en curso. */
+.v-canvas-save-state {
+  min-inline-size: 10ch;
+}
 .v-studio-canvas-position {
   font: 11px var(--font-mono);
   flex: none;
+  min-inline-size: 27ch;
 }
 .v-studio-canvas-tools,
 .v-studio-canvas-zoom {
@@ -477,7 +483,7 @@
   color: var(--text-2);
   max-inline-size: 420px;
 }
-@container studio-focus (max-width: 930px) {
+@container studio-focus (max-width: 1080px) {
   .v-studio-canvas-tools .v-button {
     padding-inline: 5px;
     font-size: 11px;

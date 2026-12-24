@@ -11,6 +11,13 @@ export function effectiveZoom(
 ) {
   return Math.min(requested, windowZoomLimit(width, height));
 }
+/**
+ * En ventanas grandes todo crece con ellas (maqueta A): el 100 % de la persona
+ * se ve igual de grande a 1440×900 que a 2560×1440, sin media pantalla vacía.
+ */
+export function autoScale(width: number, height: number): number {
+  return Math.max(1, Math.min(width / 1540, height / 900, 1.75));
+}
 /** Keep the requested preference when resizing, as GPUI does. */
 export function zoomStep(value: number, direction: -1 | 0 | 1, limit: number) {
   if (direction === 0) return defaultZoom;

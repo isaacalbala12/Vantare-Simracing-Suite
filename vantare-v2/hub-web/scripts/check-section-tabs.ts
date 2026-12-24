@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import type { Browser, Page } from "playwright-core";
 import { analysisQaNow } from "../src/mock/analysis-scenes";
+import { openRoadmap } from "./nav.ts";
 import { until } from "./wait-for";
 
 /**
@@ -28,34 +29,32 @@ interface Caso {
   ventana: readonly [number, number];
   /** A 1280 y 1440 caben todas; si no, hay «⋯». */
   todas: boolean;
-  lateral?: boolean;
-  /**
-   * Issue 2897: la barra lateral se abre en otra pantalla y Ajustes se monta
-   * después, con la barra ya abierta (sin carrera: siempre en ese orden).
-   */
-  montarConLateral?: boolean;
+  /** Ancho forzado de la fila, en px. */
+  ancho?: number;
+  /** Issue 2897: Ajustes se monta con la fila ya estrecha. */
+  montarDespues?: boolean;
   /** Zoom automático que aplica el Hub a ese tamaño (window-zoom.ts). */
   zoom: string;
 }
 const CASOS: readonly Caso[] = [
   { ventana: [1280, 720], todas: true, zoom: "1" },
-  { ventana: [1280, 900], todas: true, zoom: "1" },
   { ventana: [1440, 1000], todas: true, zoom: "1" },
   // 1366×768 y 1280×800 al 125 % de Windows: el Hub baja solo al 90 %.
-  { ventana: [1093, 583], todas: false, zoom: "0.9" },
-  { ventana: [1024, 592], todas: false, zoom: "0.9" },
-  { ventana: [1280, 900], todas: false, lateral: true, zoom: "1" },
+  { ventana: [1093, 583], todas: true, zoom: "0.9" },
+  { ventana: [1024, 592], todas: true, zoom: "0.9" },
+  // Con la fila propia ya caben siempre; «⋯» se prueba estrechándola.
+  { ventana: [1280, 900], todas: false, ancho: 480, zoom: "1" },
   {
     ventana: [1280, 900],
     todas: false,
-    lateral: true,
-    montarConLateral: true,
+    ancho: 480,
+    montarDespues: true,
     zoom: "1",
   },
 ];
 
 const nombre = (caso: Caso) =>
-  `${caso.ventana.join("×")}${caso.lateral ? " con la barra lateral abierta" : ""}${caso.montarConLateral ? " antes de montar Ajustes" : ""}`;
+  `${caso.ventana.join("×")}${caso.ancho ? " con la fila estrecha" : ""}${caso.montarDespues ? " antes de montar Ajustes" : ""}`;
 
 /** El ResizeObserver ya marcó el recorte y «⋯» está en su estado final. */
 function asentada(page: Page) {
@@ -114,13 +113,13 @@ function alcanzables(page: Page) {
   });
 }
 
-/** Ninguna pestaña a la vista pisa la píldora «Esperando simulador». */
+/** Ninguna pestaña a la vista se sale de su fila, ahora dentro del panel. */
 async function sinSolapes(page: Page, label: string) {
   const overlap = await page.evaluate(() => {
-    const pill = document.querySelector(".v-simulator-pill");
+    const row = document.querySelector(".v-section-bar");
     const list = document.querySelector(".v-section-tab-list");
-    if (!pill || !list) return null;
-    const limit = pill.getBoundingClientRect().left;
+    if (!row || !list) return null;
+    const limit = row.getBoundingClientRect().right;
     const more = document.querySelector<HTMLElement>(".v-section-tabs-more");
     const right = Math.max(
       list.getBoundingClientRect().right,
@@ -128,10 +127,10 @@ async function sinSolapes(page: Page, label: string) {
     );
     return right - limit;
   });
-  assert.ok(overlap !== null, `${label}: falta la píldora o la lista`);
+  assert.ok(overlap !== null, `${label}: falta la fila o la lista`);
   assert.ok(
     overlap <= 0,
-    `${label}: las pestañas pisan «Esperando simulador» (${overlap.toFixed(1)} px)`,
+    `${label}: las pestañas se salen de su fila (${overlap.toFixed(1)} px)`,
   );
 }
 
@@ -178,37 +177,22 @@ async function abrirAjustes(browser: Browser, base: string, caso: Caso) {
     reducedMotion: "reduce",
   });
   const page = await context.newPage();
-  if (caso.montarConLateral) {
-    await page.goto(`${base}?escena=launcher-base`);
-    await page.locator(".v-sidebar").waitFor();
-    if (
-      await page
-        .locator(".v-sidebar")
-        .evaluate((node) => node.classList.contains("v-sidebar--collapsed"))
-    )
-      await page
-        .getByRole("button", {
-          name: "Contraer o ampliar navegación",
-          exact: true,
-        })
-        .first()
-        .click();
-    await page.locator(".v-sidebar:not(.v-sidebar--collapsed)").waitFor();
+  const estrechar = () =>
+    page.locator(".v-section-bar").evaluate((node, ancho) => {
+      node.style.width = `${ancho}px`;
+      node.style.boxSizing = "border-box";
+    }, caso.ancho);
+  await page.goto(`${base}?escena=visual-dark:inicio-base`);
+  await page.locator(".v-sidebar").waitFor();
+  if (caso.montarDespues) {
+    await page.locator('[data-nav="home"]').click();
+    await page.locator(".h-head").waitFor();
+    await estrechar();
     await page.getByRole("button", { name: "Ajustes", exact: true }).click();
-  } else await page.goto(`${base}?escena=visual-dark:inicio-base`);
-  await page.locator(".v-section-title", { hasText: /^Ajustes$/ }).waitFor();
-  if (caso.lateral && !caso.montarConLateral) {
-    await page
-      .getByRole("button", {
-        name: "Contraer o ampliar navegación",
-        exact: true,
-      })
-      .first()
-      .click();
-    await page.locator(".v-sidebar:not(.v-sidebar--collapsed)").waitFor();
-  }
+  } else if (caso.ancho) await estrechar();
+  await page.getByRole("tablist", { name: "Ajustes" }).waitFor();
   await until(
-    async () => (await page.locator(".v-titlebar [role=tab]").count()) === 8,
+    async () => (await page.locator(".v-section-bar [role=tab]").count()) === 8,
     5000,
     "8 pestañas de Ajustes",
   );
@@ -225,7 +209,7 @@ async function casoAjustes(browser: Browser, base: string, caso: Caso) {
     );
     assert.equal(zoom, caso.zoom, `${label}: zoom de la interfaz`);
     const tabs = (
-      await page.locator(".v-titlebar [role=tab]").allTextContents()
+      await page.locator(".v-section-bar [role=tab]").allTextContents()
     ).map((text) => text.trim());
     assert.deepEqual(tabs, AJUSTES, `${label}: pestañas de Ajustes del mock`);
     await sinSolapes(page, label);
@@ -334,10 +318,9 @@ async function casoAjustes(browser: Browser, base: string, caso: Caso) {
         `${label}: ${key} deja «${tab}» enfocada pero oculta`,
       );
     }
-    // Arrastre (#2854): la lista y el hueco sí; pestañas, «⋯» y menú no.
-    assert.equal(await region(page, ".v-section-tabs-slot"), "drag", label);
-    assert.equal(await region(page, ".v-section-tab-list"), "drag", label);
-    assert.equal(await region(page, ".v-titlebar [role=tab]"), "no-drag");
+    // Arrastre (#2854): la barra de arriba sí; pestañas, «⋯» y menú no.
+    assert.equal(await region(page, ".v-titlebar"), "drag", label);
+    assert.equal(await region(page, ".v-section-bar [role=tab]"), "no-drag");
     if (!caso.todas) {
       assert.equal(await region(page, ".v-section-tabs-more"), "no-drag");
       await page.getByRole("button", { name: MORE, exact: true }).click();
@@ -385,12 +368,12 @@ async function seleccionadaTrasEstrechar(browser: Browser, base: string) {
 /** A1 en las demás pantallas con pestañas: nada oculto ni solapado. */
 const PANTALLAS = [
   {
-    pantalla: "Overlays Studio",
+    pantalla: "Studio",
     escena: "visual-dark:inicio-base",
     nav: "studio",
   },
   { pantalla: "Launcher", escena: "visual-dark:inicio-base", nav: "launcher" },
-  { pantalla: "Roadmap", escena: "visual-dark:inicio-base", nav: "roadmap" },
+  { pantalla: "Roadmap", escena: "visual-dark:roadmap-base", nav: "testing" },
   {
     pantalla: "Calendario",
     escena: "visual-dark:calendar-reference",
@@ -427,18 +410,12 @@ async function otrasPantallas(browser: Browser, base: string) {
           await page
             .locator(`button[data-nav=${item.nav}][aria-current=page]`)
             .waitFor();
+          if (item.pantalla === "Roadmap") await openRoadmap(page);
         }
-        await page.locator(".v-titlebar [role=tab]").first().waitFor();
-        const title = await page.locator(".v-section-title").textContent();
-        assert.ok(
-          title
-            ?.toLocaleLowerCase("es")
-            .includes(item.pantalla.toLocaleLowerCase("es")),
-          `${label}: la barra muestra «${title}»`,
-        );
+        await page.locator(".v-section-bar [role=tab]").first().waitFor();
         await asentada(page);
         const tabs = (
-          await page.locator(".v-titlebar [role=tab]").allTextContents()
+          await page.locator(".v-section-bar [role=tab]").allTextContents()
         ).map((text) => text.trim());
         assert.deepEqual(
           await alcanzables(page),

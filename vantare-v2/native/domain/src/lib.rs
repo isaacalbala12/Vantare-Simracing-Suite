@@ -18,6 +18,7 @@ pub mod car_damage_numbers;
 pub mod car_damage_visual;
 pub mod delta;
 pub mod delta_trace;
+pub mod energy;
 pub mod fastest_lap;
 mod flag;
 pub mod format;
@@ -26,6 +27,7 @@ pub mod fuel_strategy;
 pub mod head_to_head;
 pub mod input_telemetry;
 mod lifecycle;
+pub mod live_strategy;
 mod model;
 pub mod multiclass_relative;
 pub mod pedals;
@@ -48,7 +50,7 @@ pub use model::{
     Car, CarId, Class, ClassId, Damage, Driver, DriverId, DriverRating, DrivingSituation, Fuel,
     Gap, Origin, PitService, Player, Pose, Session, SessionId, SessionKind, SessionState, Snapshot,
     Source, SourceKind, SourceState, State, Stint, Telemetry, TyreCompound, UNKNOWN_SIMULATOR,
-    Weather, degrade,
+    VehicleFile, Weather, degrade,
 };
 pub use quality::Quality;
 pub use scope::Scope;

@@ -20,10 +20,12 @@ try{
         [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($copy))|Out-Null
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot $pair[0]) -Destination $copy
     }
-    Put-Fixture (Join-Path $packaging 'public-inventory.json') '{"executables":["vantare.exe","vantare-overlays-rune.exe"],"external_bins":["vantare-overlays-rune.exe"],"resources":[]}'
+    Put-Fixture (Join-Path $packaging 'public-inventory.json') '{"executables":["vantare.exe","vantare-motor.exe","vantare-overlays-rune.exe"],"external_bins":["vantare-overlays-rune.exe"],"resources":[]}'
     Put-Fixture (Join-Path $packaging 'README.md') 'fixture'
-    Put-Fixture (Join-Path $native 'ui/assets/fonts/OFL-Inter.txt') 'fixture'
+    foreach($license in @('OFL-Inter.txt','Rajdhani-OFL.txt','SpaceMono-OFL.txt')){Put-Fixture (Join-Path $native "ui/assets/fonts/$license") 'fixture'}
     Put-Fixture (Join-Path $root 'repo/hub-web/release/package/vantare-hub-ui-win32-x64/fixture.txt') 'fixture'
+    # compilar.sh is run for real by Git Bash: this one only writes its output.
+    Put-Fixture (Join-Path $root 'repo/core-go/compilar.sh') "mkdir -p `"`$1`"`nprintf 'compilado por Go' > `"`$1/vantare.exe`"`n"
     Put-Fixture (Join-Path $packaging 'build-config.ps1') 'function Assert-NativeDistributionConfigFile {};function Import-NativeBuildConfig {};function Restore-NativeBuildConfig {}'
     Put-Fixture (Join-Path $packaging 'no-qa.ps1') 'function Assert-NativeDistributionFeatures {};function Assert-NativeDistributionBinary {}'
     Put-Fixture (Join-Path $packaging 'build-tooling.ps1') @'
@@ -56,7 +58,7 @@ function Write-HubNotices {throw 'FIN-DE-PRUEBA'}
         if($words -cnotcontains 'build'){return}
         $option=[array]::IndexOf($words,'--target-dir')
         $directory=if($option -ge 0){$words[$option+1]}else{$env:CARGO_TARGET_DIR}
-        $name=if($words -ccontains 'overlays-rune/Cargo.toml'){'vantare-overlays-rune'}else{'vantare'}
+        $name=if($words -ccontains 'overlays-rune/Cargo.toml'){'vantare-overlays-rune'}elseif($words -ccontains 'vantare-motor'){'vantare-motor'}else{'vantare-overlays'}
         Put-Fixture (Join-Path $directory "x86_64-pc-windows-msvc/release/$name.exe") "compilado en $([IO.Path]::GetFullPath($directory))"
     }
 
@@ -84,7 +86,8 @@ function Write-HubNotices {throw 'FIN-DE-PRUEBA'}
     $rune=Join-Path $slot 'rune'
     if([IO.File]::ReadAllText($shared) -cne 'resto de otro checkout'){throw 'Rune se compiló en la carpeta compartida.'}
     if([IO.File]::ReadAllText((Join-Path $destination 'payload/bin/vantare-overlays-rune.exe')) -cne "compilado en $rune"){throw 'El candidato no lleva el Rune compilado en <ranura>/rune.'}
-    if([IO.File]::ReadAllText((Join-Path $destination 'payload/bin/vantare.exe')) -cne "compilado en $slot"){throw 'Un binario nativo no salió de la carpeta de la ranura.'}
+    if([IO.File]::ReadAllText((Join-Path $destination 'payload/bin/vantare-motor.exe')) -cne "compilado en $slot"){throw 'Un binario Rust no salió de la carpeta de la ranura.'}
+    if([IO.File]::ReadAllText((Join-Path $destination 'payload/bin/vantare.exe')) -cne 'compilado por Go'){throw 'El lanzador no es el de compilar.sh.'}
     $checked=[IO.File]::ReadAllText((Join-Path $native 'version-checked.txt'))
     if(-not [IO.Path]::GetFullPath($checked).StartsWith($rune+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){throw 'La versión se comprobó en otro Rune.'}
 }finally{

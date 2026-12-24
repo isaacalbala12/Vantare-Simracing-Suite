@@ -10,8 +10,8 @@ pub(super) const PREVIOUS_WAIT: Duration =
 
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Busy {
-    /// La anterior sigue en marcha: se le pide abrir el Hub, como siempre.
-    OpenHub,
+    /// La anterior sigue en marcha: esta no arranca nada.
+    Running,
     /// La anterior terminó de cerrarse: esta arranca.
     Proceed,
     /// La anterior no terminó en el plazo: se avisa y esta no arranca.
@@ -25,7 +25,7 @@ pub(super) fn decide<E>(
     wait: impl FnOnce(Duration) -> Result<bool, E>,
 ) -> Result<Busy, E> {
     if !closing {
-        return Ok(Busy::OpenHub);
+        return Ok(Busy::Running);
     }
     Ok(if wait(PREVIOUS_WAIT)? {
         Busy::Proceed
@@ -53,7 +53,7 @@ mod tests {
     #[test]
     fn a_running_instance_is_asked_to_open_the_hub_without_waiting() {
         let asked = Cell::new(None);
-        assert_eq!(decide(false, previous(Some(1), &asked)), Ok(Busy::OpenHub));
+        assert_eq!(decide(false, previous(Some(1), &asked)), Ok(Busy::Running));
         assert_eq!(asked.get(), None);
     }
 

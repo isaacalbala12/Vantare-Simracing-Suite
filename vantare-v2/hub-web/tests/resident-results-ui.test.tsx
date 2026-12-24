@@ -34,6 +34,7 @@ function setup() {
     scope: { instance: "b".repeat(64), accountGeneration: "a".repeat(64) },
     capable: true,
     hasProfiles: true,
+    launched: false,
     cancelTarget: undefined,
     busy: false,
     reason: vi.fn(() => undefined),
@@ -46,8 +47,8 @@ function setup() {
 it("shows each indexed final state, including duplicate applications, without treating NotRun as Ready", () => {
   const { view, control } = setup();
   render(<ResidentResults view={view} control={control} />);
-  expect(screen.getByText("Paso 2 · OBS Studio")).toBeTruthy();
-  expect(screen.getByText("Paso 3 · OBS Studio")).toBeTruthy();
+  expect(screen.getByText("2. OBS Studio")).toBeTruthy();
+  expect(screen.getByText("3. OBS Studio")).toBeTruthy();
   expect(screen.getByText("No ejecutado")).toBeTruthy();
   expect(screen.getAllByText("Listo")).toHaveLength(1);
   expect(screen.getByText("Sin seleccionar")).toBeTruthy();
@@ -55,9 +56,7 @@ it("shows each indexed final state, including duplicate applications, without tr
 it("submits the captured source and All scope without sending or deriving selected indices", () => {
   const { view, control, value } = setup();
   render(<ResidentResults view={view} control={control} />);
-  fireEvent.click(
-    screen.getByRole("button", { name: "Repetir los mismos pasos" }),
-  );
+  fireEvent.click(screen.getByRole("button", { name: "Repetir todo" }));
   expect(control.retry).toHaveBeenCalledExactlyOnceWith({
     instance: "b".repeat(64),
     accountGeneration: value.accountGeneration,
@@ -66,7 +65,7 @@ it("submits the captured source and All scope without sending or deriving select
     revision: value.revision,
     scope: "all",
   });
-  expect(screen.getByText(/conserva esa selección/)).toBeTruthy();
+  expect(screen.getByText(/lo mismo que la última vez/)).toBeTruthy();
 });
 it.each(["unsupported", "unknown"] as const)(
   "explains %s instead of showing empty results or zero failures",
@@ -78,8 +77,8 @@ it.each(["unsupported", "unknown"] as const)(
     expect(
       screen.getByText(
         kind === "unknown"
-          ? "Resultado de la secuencia desconocido. No permite saber qué pasos fallaron."
-          : "El residente actual no ofrece resultados por paso ni reintentos comprobados.",
+          ? "No hay datos de la última vez."
+          : "Esta versión de Vantare no dice qué pasó con cada aplicación.",
       ),
     ).toBeTruthy();
     for (const button of screen.getAllByRole("button")) {
@@ -95,12 +94,12 @@ it("does not assign edited app names to an old revision", () => {
   render(<ResidentResults view={view} control={control} />);
   expect(screen.getByText("Paso 2")).toBeTruthy();
   expect(screen.queryByText(/OBS Studio/)).toBeNull();
-  expect(screen.getByText(/Los nombres actuales no se atribuyen/)).toBeTruthy();
+  expect(screen.getByText(/ha cambiado desde entonces/)).toBeTruthy();
 });
 it("keeps retry focus and its description while an order is pending, without a second activation", () => {
   const { view, control } = setup();
   const ui = render(<ResidentResults view={view} control={control} />);
-  const button = screen.getByRole("button", { name: "Reintentar fallidos" });
+  const button = screen.getByRole("button", { name: "Reintentar" });
   button.focus();
   fireEvent.click(button);
   control.reason = () => "busy";
@@ -110,7 +109,7 @@ it("keeps retry focus and its description while an order is pending, without a s
   expect(
     document.getElementById(button.getAttribute("aria-describedby") ?? "")
       ?.textContent,
-  ).toContain("Hay una orden pendiente");
+  ).toContain("Hay otro lanzamiento en marcha");
   fireEvent.click(button);
   expect(control.retry).toHaveBeenCalledTimes(1);
 });
@@ -118,9 +117,7 @@ it("never enables retry before the known run has an outcome", () => {
   const { view, control, value } = setup();
   value.outcome = null;
   render(<ResidentResults view={view} control={control} />);
-  expect(screen.getByText(/La secuencia sigue en curso/)).toBeTruthy();
-  fireEvent.click(
-    screen.getByRole("button", { name: "Repetir los mismos pasos" }),
-  );
+  expect(screen.getByText(/Todavía se está abriendo/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Repetir todo" }));
   expect(control.retry).not.toHaveBeenCalled();
 });

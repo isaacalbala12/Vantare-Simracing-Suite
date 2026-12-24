@@ -34,6 +34,8 @@ export function Stage({
   const p = t.preview;
   const real = photo.status === "photo";
   const preparing = photo.status === "preparing";
+  // While the next one is being made, the previous photo of this widget stays.
+  const shown = real || (preparing && !!photo.src);
   const failed = ["gpuUnavailable", "captureFailed", "invalidInput"].includes(
     photo.status,
   );
@@ -133,7 +135,7 @@ export function Stage({
       <section
         ref={root}
         className="v-focus-stage v-preview-stage"
-        data-photo={real}
+        data-photo={shown}
       >
         <header>
           <div className="v-preview-source">
@@ -202,7 +204,7 @@ export function Stage({
                 </Popover.Positioner>
               </Popover.Portal>
             </Popover.Root>
-            {real && photo.image && (
+            {shown && photo.image && (
               <div className="v-preview-metadata">
                 <span>
                   {p.size(photo.image.width, photo.image.height, percent)}
@@ -252,10 +254,10 @@ export function Stage({
         <div
           className="v-focus-drawing"
           role="img"
-          aria-label={real ? p.photoLabel(name) : p.drawingLabel(name)}
+          aria-label={shown ? p.photoLabel(name) : p.drawingLabel(name)}
           aria-describedby={description}
         >
-          {real && photo.image ? (
+          {shown && photo.image ? (
             <div className="v-preview-fit" ref={fit}>
               <img
                 alt={""}
@@ -283,7 +285,7 @@ export function Stage({
           )}
         </div>
         <span className="v-sr-only" id={description}>
-          {real ? p.photoHelp : p.drawingHelp}
+          {shown ? p.photoHelp : p.drawingHelp}
         </span>
         <span className="v-sr-only" role="status" aria-atomic="true">
           {announcement}

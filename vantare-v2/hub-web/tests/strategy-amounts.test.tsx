@@ -194,7 +194,8 @@ describe("the amounts of a stop", () => {
       changeTyres: null,
     });
     // the pin is where the host says something is fixed
-    expect(screen.getAllByText("fijado por ti")).toHaveLength(1);
+    // en su fila de la tabla y junto a la cantidad
+    expect(screen.getAllByText("fijado por ti")).toHaveLength(2);
     expect(
       screen.getByRole("radio", {
         name: "Parada 2, vuelta 85, con algo fijado por ti",
@@ -324,7 +325,8 @@ describe("the amounts of a stop", () => {
     // nothing changed: the host keeps the last valid amount it had
     const view = await lastView(request);
     expect(view.plan.edit?.stops[1].fixed).toEqual(held);
-    expect(screen.getAllByText("fijado por ti")).toHaveLength(1);
+    // en su fila de la tabla y junto a la cantidad
+    expect(screen.getAllByText("fijado por ti")).toHaveLength(2);
     // what was typed stays to be corrected, and fixing it clears the error
     expect(input.value).toBe("70,5");
     // it says what the plan keeps meanwhile

@@ -556,18 +556,17 @@ pub fn install(
         return Err(refused(Refusal::Older));
     }
     let active_usable = view.state.is_some() && usable_active(&mut view, &root, true)?;
-    // Sin saber de qué versión son, no se adoptan: podrían ser más nuevos.
-    let unknown = view.state.is_some() && least.is_none();
-    if unknown {
+    // Sin versión que comparar se heredan igual: es una copia y los originales
+    // se quedan en su carpeta, que nadie limpia.
+    if view.state.is_some() && least.is_none() {
         (control.warning)(
-            "No se sabe qué versión hay instalada: se instala sin tus datos anteriores, que siguen en su carpeta dentro de generations",
+            "No se sabe qué versión había: se copian sus datos y los originales se conservan en generations",
         );
     }
     // Los datos salen de la activa aunque esté por confirmar: partió de los de
     // la anterior y lleva además lo hecho al usarla.
     let data = before
         .iter()
-        .filter(|_| !unknown)
         .flat_map(|doc| {
             let fallback = doc.fallback.as_ref().map(|id| ledger::data_of(id));
             doc.data.clone().into_iter().chain(fallback)

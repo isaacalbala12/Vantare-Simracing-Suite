@@ -7754,26 +7754,34 @@ fn uninstall_waits_for_the_launcher_between_apply_and_start() {
     operations::uninstall(&fixture.root, "beta", &mut control, |_| Ok(())).expect("uninstall");
 }
 
-/// Un Rust publicado dañado del que no consta la versión en ningún sitio: el
-/// Setup es la salida, pero no hereda datos que podrían ser de una más nueva.
+/// Un Rust publicado con el manifiesto dañado, del que no consta la versión: el
+/// Setup es la salida y el usuario conserva lo suyo, con el original intacto. Un
+/// aviso de actualización ofrecida no cuenta como versión instalada.
 #[test]
-fn a_setup_over_an_unknown_version_enters_without_taking_its_data() {
-    let fixture = Fixture::new();
-    fixture
-        .install(&fixture.package("1.0.1"), Mode::Auto, false, false)
-        .expect("install");
-    fixture.write_data();
-    let old = fixture.active();
-    fs::remove_file(fixture.root.join("install.json")).expect("document");
-    fs::write(old.join("bin/vantare.exe"), b"no version resource").expect("launcher");
-    damage(&old, "manifest ausente");
-    let before = index(&old.join("data"));
-    fixture
-        .install(&fixture.package("1.0.0"), Mode::Auto, false, false)
-        .expect("the way out");
-    assert!(!fixture.data().join("opaque.bin").exists(), "not adopted");
-    operations::confirm(&fixture.root).expect("confirm");
-    assert_eq!(index(&old.join("data")), before, "still where it was");
+fn a_setup_over_an_unknown_version_copies_its_data_and_keeps_the_original() {
+    for offered in [false, true] {
+        let fixture = Fixture::new();
+        fixture
+            .install(&fixture.package("1.0.1"), Mode::Auto, false, false)
+            .expect("install");
+        fixture.write_data();
+        let old = fixture.active();
+        fs::remove_file(fixture.root.join("install.json")).expect("document");
+        fs::write(old.join("bin/vantare.exe"), b"no version resource").expect("launcher");
+        damage(&old, "manifest ausente");
+        if offered {
+            operations::status(&fixture.root, "ready", "Actualización lista", "1.0.2")
+                .expect("offer");
+        }
+        let before = index(&old.join("data"));
+        fixture
+            .install(&fixture.package("1.0.1"), Mode::Auto, false, false)
+            .expect("the way out");
+        assert_ne!(fixture.active(), old);
+        assert_eq!(index(&fixture.data()), before, "nothing is missing");
+        operations::confirm(&fixture.root).expect("confirm");
+        assert_eq!(index(&old.join("data")), before, "the original stays");
+    }
 }
 
 #[test]

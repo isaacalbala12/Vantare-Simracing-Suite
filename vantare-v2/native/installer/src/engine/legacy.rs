@@ -40,7 +40,7 @@ pub struct View {
     pub marker: Marker,
     /// La versión rechazada de un `update-status.json` que dice `rollback`.
     pub rolled_back: Option<Version>,
-    /// La versión de `update-status.json`.
+    /// La versión instalada según `update-status.json`.
     pub noted: Option<Version>,
     pub retained: Option<(Id, Version)>,
     /// Sin estado ni datos conservados: las copias de datos con manifiesto.
@@ -285,7 +285,13 @@ pub mod disk {
                     .filter(|status| status["state"] == "rollback")
                     .map(|status| &status["rejectedVersion"]),
             ),
-            noted: version(status.as_ref().map(|status| &status["version"])),
+            // La de `ready` es la ofrecida y la de `rollback`, la que falló.
+            noted: version(
+                status
+                    .as_ref()
+                    .filter(|status| status["state"] == "current" || status["state"] == "applied")
+                    .map(|status| &status["version"]),
+            ),
             retained: retained
                 .as_ref()
                 .map(|saved| (saved.generation.clone(), Version(saved.version_parts))),

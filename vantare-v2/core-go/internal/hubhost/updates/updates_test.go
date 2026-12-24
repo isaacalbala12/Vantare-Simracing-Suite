@@ -23,9 +23,9 @@ func TestCorpus(t *testing.T) {
 		case m.Name == "updates.restart":
 			v = &accepted{}
 		case m.Where == "response":
-			v = &viewReply{}
+			v = &module.Value[View]{}
 		case m.Name == "updates":
-			v = &event{}
+			v = &module.Value[View]{}
 		default:
 			t.Errorf("sin tipo Go: %s %s", m.Where, m.Name)
 			continue

@@ -1073,6 +1073,13 @@ it.each(["button", "Enter"] as const)(
 it.each(["protected", "readOnly", "limit", "pro", "noCanvas"] as const)(
   "prevents catalogue writes in the %s UI state",
   async (mode) => {
+    // The rule is «at the limit», not 256: drawing them took most of the timeout.
+    if (mode === "limit")
+      vi.spyOn(
+        studioLimits as { instances: number },
+        "instances",
+        "get",
+      ).mockReturnValue(6);
     const project = (view: StudioView): StudioView => {
       const value = structuredClone(view);
       if (mode === "protected") value.state = "protected";

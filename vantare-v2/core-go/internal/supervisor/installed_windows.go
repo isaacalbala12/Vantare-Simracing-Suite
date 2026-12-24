@@ -7,7 +7,7 @@ import "vantare/core/internal/updates"
 func (w *Wiring) UseInstaller() {
 	engine := updates.Motor{}
 	installer := &updates.Installer{
-		Engine: engine, Feed: updates.NewFeed(), Channel: w.Channel,
+		Engine: engine, Feed: updates.NewFeed(), Channel: w.Channel, Version: w.Version,
 		Signal: Signal, OfferRepair: offerRepair, NotifyBusy: notifyBusy,
 		AskPrevious: askPrevious, NotifyBack: notifyBack,
 		Session: func(root string, args []string, binDir string) (int, error) {

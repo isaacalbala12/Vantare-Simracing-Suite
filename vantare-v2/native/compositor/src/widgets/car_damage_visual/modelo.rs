@@ -45,8 +45,9 @@ fn tono(queda: Option<f64>) -> &'static str {
     }
 }
 
-fn porcentaje(v: Option<f64>) -> String {
-    percent(v.map(|v| (v * 100.0).round() / 100.0))
+/// Intacto es «0%»; «—» es que no hay dato.
+fn perdido(queda: Option<f64>) -> String {
+    percent(queda.map(|v| ((1.0 - v) * 100.0).round() / 100.0))
 }
 
 #[derive(Default)]
@@ -68,8 +69,8 @@ fn modelo(vm: &ViewModel, pausa: bool, a: &Ajustes) -> Value {
     let estado = vm.status.unwrap_or(match (intacto, es) {
         (true, true) => "Coche intacto",
         (true, false) => "Car intact",
-        (false, true) => "Integridad del coche",
-        (false, false) => "Car integrity",
+        (false, true) => "Daños del coche",
+        (false, false) => "Car damage",
     });
     let mut m = json!({
         "en_garaje": false,
@@ -79,16 +80,16 @@ fn modelo(vm: &ViewModel, pausa: bool, a: &Ajustes) -> Value {
         "aviso": [],
         "grave": vm.integrity.iter().flatten().any(|v| *v < 0.6),
         "estado": estado,
-        // Junto a la silueta, lo que queda; en las cifras, lo perdido. Como hoy.
-        "aero_queda": format!("Aero {}", porcentaje(vm.integrity[0])),
+        // Siempre lo perdido, igual en la silueta que en las cifras.
+        "aero_perdido": format!("Aero {}", perdido(vm.integrity[0])),
         "carroceria_intacta": vm.integrity[1] == Some(1.0),
     });
-    for ((zona, texto), queda) in ZONAS.iter().zip(&vm.percentages).zip(vm.integrity) {
-        m[*zona] = json!(texto);
+    for (zona, queda) in ZONAS.iter().zip(vm.integrity) {
+        m[*zona] = json!(perdido(queda));
         m[format!("{zona}_tono")] = json!(tono(queda));
     }
     for (i, queda) in vm.tyres.iter().enumerate() {
-        m[format!("rueda_{i}")] = json!(porcentaje(queda.map(|v| 1.0 - v)));
+        m[format!("rueda_{i}")] = json!(perdido(*queda));
         m[format!("rueda_{i}_tono")] = json!(tono(*queda));
     }
     m

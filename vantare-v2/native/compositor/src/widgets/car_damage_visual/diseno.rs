@@ -151,8 +151,8 @@ fn coche(o: &Obra, a: &Ajustes) -> Vec<Value> {
     }
     if a.aero && a.porcentaje {
         nodos.push(texto(
-            "aero_queda",
-            "{aero_queda}",
+            "aero_perdido",
+            "{aero_perdido}",
             con(
                 o.en(MARGEN, 62.0, 100.0, 16.0),
                 json!({ "tipo": o.mono(10.0, 16.0), "color": "$color.tono.{aero_tono}" }),

@@ -10,6 +10,7 @@ use vantare_domain::widget_settings::{Kind, Settings};
 use crate::receta::Carga;
 
 pub mod delta;
+pub mod pedals;
 #[cfg(all(test, windows))]
 mod pruebas;
 pub mod relative;
@@ -60,6 +61,7 @@ pub struct Definicion {
 static TODOS: &[Definicion] = &[
     relative::DEFINICION,
     delta::DEFINICION,
+    pedals::DEFINICION,
     standings::DEFINICION,
 ];
 

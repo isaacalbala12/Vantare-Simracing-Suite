@@ -1,5 +1,6 @@
 {
   "external": [
+    "vantare-v2/core-go/internal/domain/energia-virtual.txt",
     "vantare-v2/hub-web/design",
     "vantare-v2/hub-web/fixtures",
     "vantare-v2/fixtures",

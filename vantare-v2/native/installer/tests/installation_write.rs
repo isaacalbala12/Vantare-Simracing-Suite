@@ -841,9 +841,9 @@ fn repair_replaces_corrupt_active_without_referencing_it_for_rollback() {
         fs::read(fixture.data().join("opaque.bin")).expect("new data"),
         fs::read(old.join("data/opaque.bin")).expect("old data")
     );
-    assert_eq!(
-        disk::read_json(&fixture.root.join("boot-pending.json"), None).expect("boot marker")["previous"],
-        ""
+    assert!(
+        !fixture.root.join("boot-pending.json").exists(),
+        "ya abría: no se pone a prueba"
     );
 }
 
@@ -862,7 +862,6 @@ fn repair_and_update_renew_stale_root_launcher() {
         fs::read(&launcher).unwrap(),
         fs::read(fixture.active().join("bin/vantare.exe")).unwrap()
     );
-    operations::confirm(&fixture.root).unwrap();
 
     fs::write(&launcher, b"stale after repair").unwrap();
     let package = fixture.package("1.0.1");
@@ -2750,6 +2749,8 @@ fn confirm_after_repair_retires_the_damaged_generation_except_what_no_longer_mat
     let (whole, data) = (index(&damaged), index(&damaged.join("data")));
     let repaired = fixture.upgrade("1.0.0", Mode::Repair);
     assert_eq!(index(&damaged), whole, "repairing retires nothing");
+    // Reparar no se estrena: recoge la primera que se confirma después.
+    fixture.upgrade("1.0.1", Mode::Auto);
     let notes = fixture.confirm();
     assert_eq!(names(&damaged), ["data", "hub-ui", "manifest.json"]);
     assert_eq!(
@@ -2764,9 +2765,11 @@ fn confirm_after_repair_retires_the_damaged_generation_except_what_no_longer_mat
     assert_eq!(fs::read(damaged.join(ASAR)).unwrap(), b"tampered");
     assert!(noted(&notes, &damaged.join(ASAR), "SHA-256"));
     assert_eq!(index(&damaged.join("data")), data);
-    assert_eq!(fixture.active(), repaired);
     let view = verified(&fixture.root).unwrap();
-    assert!(view.state.unwrap().previous.is_none());
+    assert_eq!(
+        view.state.unwrap().previous.unwrap().generation,
+        generation_name(&repaired)
+    );
 }
 
 #[test]
@@ -4210,8 +4213,6 @@ fn nightly_installs_repairs_updates_and_uninstalls_with_its_own_names() {
             None,
         )
         .unwrap();
-    // Repair leaves a boot to check, as every Setup over an installation does.
-    operations::confirm(&fixture.root).unwrap();
     assert_eq!(
         fs::read(fixture.data().join("opaque.bin")).unwrap(),
         b"opaque\0user\xffbytes"
@@ -6733,16 +6734,9 @@ fn a_setup_repair_keeps_the_rejected_version() {
         .unwrap();
     assert_eq!(index(&fixture.data()), data_b, "the repair keeps B's data");
     let status = fixture.status();
-    assert_eq!(status["state"], "applied");
+    assert_eq!(status["state"], "current");
     assert_eq!(status["version"], "1.0.1");
     assert_eq!(status["rejectedVersion"], "1.0.2", "kept by Setup");
-    fixture.confirm();
-    assert_eq!(fixture.status()["state"], "current");
-    assert_eq!(
-        fixture.status()["rejectedVersion"],
-        "1.0.2",
-        "and by Confirm"
-    );
 }
 
 /// Updating with Setup to a version below the rejected one keeps it rejected.
@@ -7679,15 +7673,15 @@ fn revision_un_setup_igual_repara_la_version_restaurada() {
 }
 
 #[test]
-fn revision_una_reparacion_que_fallo_no_vuelve_como_anterior() {
+fn revision_una_que_fallo_no_vuelve_como_anterior() {
     let fixture = Fixture::new();
     fixture
         .install(&fixture.package("1.0.0"), Mode::Auto, false, false)
         .expect("install");
     let good = fixture.active();
     fixture
-        .install(&fixture.package("1.0.0"), Mode::Repair, false, false)
-        .expect("repair");
+        .install(&fixture.package("1.0.1"), Mode::Auto, false, false)
+        .expect("setup");
     let failed = fixture.active();
     roll_back_to(&fixture, &good);
     fs::write(good.join("bin/vantare.exe"), b"damaged").unwrap();
@@ -8163,9 +8157,13 @@ fn an_install_json_of_a_newer_program_is_never_overwritten() {
         let bytes = serde_json::to_vec(foreign).expect("JSON");
         fs::write(&document, &bytes).expect("newer document");
         let package = fixture.package(&format!("1.0.{}", patch + 1));
-        fixture
+        let before = index(&fixture.root);
+        let refused = fixture
             .install(&package, Mode::Auto, false, false)
-            .expect("setup still works");
+            .expect_err("un Setup más antiguo se niega");
+        assert_eq!(refused.code, 3, "{refused}");
+        assert!(boot::boot(&fixture.root).is_err());
+        assert_eq!(index(&fixture.root), before, "no se toca nada");
         assert_eq!(fs::read(&document).expect("kept"), bytes);
     }
     fs::write(&document, b"{\"schema\":1,").expect("torn document");
@@ -8459,15 +8457,15 @@ fn being_read(path: &Path, share: u32) -> fs::File {
         .open(path)
         .expect("reader")
 }
-/// Una reparación de la misma versión que no arrancó: (la buena, la que falló).
+/// Un Setup de la versión siguiente que no arrancó: (la buena, la que falló).
 fn failed_repair(fixture: &Fixture) -> (PathBuf, PathBuf) {
     fixture
         .install(&fixture.package("1.0.0"), Mode::Auto, false, false)
         .expect("install");
     let good = fixture.active();
     fixture
-        .install(&fixture.package("1.0.0"), Mode::Repair, false, false)
-        .expect("repair");
+        .install(&fixture.package("1.0.1"), Mode::Auto, false, false)
+        .expect("setup");
     (good, fixture.active())
 }
 

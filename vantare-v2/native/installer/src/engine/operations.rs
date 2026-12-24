@@ -563,7 +563,6 @@ pub fn install(
     let repair = before.as_ref().is_some_and(|doc| {
         doc.active.is_some() && doc.trial().is_none() && doc.active_version() == Some(version)
     });
-    let reliable = reliable_references(&root);
     // Sin versión que comparar se heredan igual: es una copia y los originales
     // se quedan en su carpeta, que nadie limpia.
     if view.state.is_some() && least.is_none() {
@@ -645,9 +644,6 @@ pub fn install(
             return Err(cause);
         }
         (control.warning)(&format!("No se pudo retirar el temporal: {cause}"));
-    }
-    if result.is_ok() && repair {
-        after_confirm(&root, reliable, GATHER_BUDGET, control.warning);
     }
     result
 }

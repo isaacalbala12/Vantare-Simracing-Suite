@@ -363,7 +363,7 @@ pub fn decodificar(_webp: &[u8]) -> Option<Foto> {
 pub fn recortar(foto: &Foto) -> Option<Foto> {
     let ancho = foto.ancho as usize;
     let (mut x0, mut y0, mut x1, mut y1) = (usize::MAX, usize::MAX, 0, 0);
-    for (i, p) in foto.bgra.chunks_exact(4).enumerate() {
+    for (i, p) in foto.bgra.as_chunks::<4>().0.iter().enumerate() {
         if p[3] > 8 {
             let (x, y) = (i % ancho, i / ancho);
             (x0, y0) = (x0.min(x), y0.min(y));
@@ -386,6 +386,7 @@ pub fn recortar(foto: &Foto) -> Option<Foto> {
 
 /// Un PNG de `ancho` × `alto` puntos a `zoom` con la foto centrada: reducida
 /// promediando áreas, para que no salgan dientes.
+#[allow(clippy::cast_precision_loss)] // Imágenes de 2048 de lado como mucho.
 pub fn png(foto: &Foto, (ancho, alto): (f32, f32), zoom: f32) -> Vec<u8> {
     let zoom = zoom.min(TOPE_AMPLIACION);
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
@@ -413,6 +414,7 @@ pub fn png(foto: &Foto, (ancho, alto): (f32, f32), zoom: f32) -> Vec<u8> {
 /// El píxel de salida: la media de lo que cae en él, en RGBA sin premultiplicar.
 #[allow(
     clippy::cast_possible_truncation,
+    clippy::cast_precision_loss,
     clippy::cast_sign_loss,
     clippy::many_single_char_names
 )]

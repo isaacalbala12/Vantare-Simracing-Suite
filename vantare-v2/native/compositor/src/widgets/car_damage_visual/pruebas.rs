@@ -234,7 +234,7 @@ fn sin_danos_no_se_escribe_nada() {
     for i in 0..4 {
         assert_eq!(m[format!("b{i}")], false);
     }
-    assert!(dichos(&w, &m).is_empty());
+    assert_eq!(dichos(&w, &m), Vec::<String>::new());
 }
 
 #[test]
@@ -360,14 +360,14 @@ fn se_abre_solo_al_empeorar_un_dano() {
         false,
         "al entrar"
     );
-    let mut otra = golpe();
-    otra.state.session.id.0 += 1;
-    assert!(!abre(&base, &otra), "otra sesión");
-    let mut otro = golpe();
-    if let Some(j) = &mut otro.state.player {
+    let mut nueva_sesion = golpe();
+    nueva_sesion.state.session.id.0 += 1;
+    assert!(!abre(&base, &nueva_sesion), "otra sesión");
+    let mut nuevo_coche = golpe();
+    if let Some(j) = &mut nuevo_coche.state.player {
         j.car = CarId(7);
     }
-    assert!(!abre(&base, &otro), "otro coche");
+    assert!(!abre(&base, &nuevo_coche), "otro coche");
 }
 
 #[test]

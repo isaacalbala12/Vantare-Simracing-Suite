@@ -1,0 +1,35 @@
+{ "modelo": "torre/1",
+  "campos": {
+    "en_garaje": "bool",
+    "pausa": "bool",
+    "pausa_texto": "texto",
+    "sesion": "texto",
+    "vuelta": "texto",
+    "temperatura": "texto",
+    "estado": "texto",
+    "fijos": { "lista": {
+      "id": "texto",
+      "x": "numero",
+      "parte": { "enum": ["p0", "p1", "p2", "p3", "p4", "p5", "p6", "p7"] },
+      "resto": { "enum": ["nada", "p0", "p1", "p2", "p3", "p4", "p5", "p6", "p7"] },
+      "siguiente": "bool",
+      "clase": "texto",
+      "acento": { "enum": ["ninguno", "rojo", "azul", "verde", "gris"] },
+      "marco": "puntos",
+      "intervalo": "texto",
+      "con_intervalo": "bool"
+    } },
+    "tarjetas": { "lista": {
+      "id": "texto",
+      "x": "numero",
+      "parte": { "enum": ["p0", "p1", "p2", "p3", "p4", "p5", "p6", "p7"] },
+      "resto": { "enum": ["nada", "p0", "p1", "p2", "p3", "p4", "p5", "p6", "p7"] },
+      "propia": "puntos",
+      "marca": "puntos",
+      "marca_viva": "bool",
+      "marca_tono": { "enum": ["gana", "pierde"] },
+      "puesto": "texto",
+      "piloto": "texto",
+      "gap": "texto"
+    } }
+  } }

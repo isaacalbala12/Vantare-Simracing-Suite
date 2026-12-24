@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import type { Locator, Page } from "playwright-core";
 import { calendarAlertsText } from "../src/renderer/i18n/calendarAlerts.ts";
-import { calendarScenes } from "./visual-diff/calendar-scenes.ts";
+import { openAgendaFull, openCalendar } from "./calendar-steps.ts";
 import { until } from "./wait-for.ts";
 
 async function launchCount(page: Page) {
@@ -95,6 +95,22 @@ async function boundaryCycle(page: Page, popup: Locator) {
     "forward boundary returns to the first popup control",
   );
 }
+const openers: Record<string, (page: Page) => Promise<void>> = {
+  proximas: openCalendar,
+  avisos: async (page) => {
+    await openCalendar(page);
+    await page.getByRole("button", { name: "Avisos", exact: true }).click();
+  },
+  ics: async (page) => {
+    await openCalendar(page);
+    await page
+      .getByRole("button", { name: "Llevar a mi calendario", exact: true })
+      .click();
+  },
+  "dia-ampliada": (page) => openAgendaFull(page, "Día"),
+  "semana-ampliada": (page) => openAgendaFull(page, "Semana"),
+  "mes-ampliada": (page) => openAgendaFull(page, "Mes"),
+};
 async function scene(page: Page, base: string, name: string) {
   await page.goto(`${base}?escena=visual-dark:calendar-launch-reference`);
   await until(
@@ -107,7 +123,7 @@ async function scene(page: Page, base: string, name: string) {
     0,
     "sidebar is interactive before opening",
   );
-  await calendarScenes[name].prepare(page);
+  await openers[name]?.(page);
 }
 
 /** Chromium exercises actual inert, all launch methods and both focus-cycle boundaries. */
@@ -147,18 +163,17 @@ export async function checkCalendarDialogSafety(owner: Page, base: string) {
       };
     });
     for (const name of [
-      "calendario-avisos-contraida",
-      "calendario-ficha-contraida",
-      "calendario-ics-contraida",
-      "calendario-dia-ampliada",
-      "calendario-semana-ampliada",
-      "calendario-mes-ampliada",
+      "avisos",
+      "ics",
+      "dia-ampliada",
+      "semana-ampliada",
+      "mes-ampliada",
     ]) {
       await scene(page, base, name);
       const popup = page.locator('[data-window-dialog="screen"]');
       await popup.waitFor();
       assert.equal(await popup.count(), 1);
-      if (name === "calendario-avisos-contraida") {
+      if (name === "avisos") {
         const cdp = await page.context().newCDPSession(page);
         try {
           const tree = await cdp.send("Accessibility.getFullAXTree");
@@ -190,10 +205,10 @@ export async function checkCalendarDialogSafety(owner: Page, base: string) {
 
     // A physical click reaches the backdrop, never the inert timing button.
     // Pointer dismissal is allowed: the invariant is that it cannot arm.
-    await scene(page, base, "calendario-avisos-contraida");
+    await scene(page, base, "avisos");
     assert.equal(await page.locator(".v-sidebar[inert]").count(), 1);
     const timing = page.getByRole("button", {
-      name: /Lanzar a las/u,
+      name: /^A las /u,
       includeHidden: true,
     });
     const timingBox = await timing.boundingBox();
@@ -210,8 +225,8 @@ export async function checkCalendarDialogSafety(owner: Page, base: string) {
     );
 
     // Positive arm/cancel verifies that both new methods are really counted.
-    await scene(page, base, "calendario-proximas-contraida");
-    await page.getByRole("button", { name: /Lanzar a las/u }).click();
+    await scene(page, base, "proximas");
+    await page.getByRole("button", { name: /^A las /u }).click();
     await until(
       async () => (await launchCount(page)) === 1,
       5000,
@@ -228,87 +243,23 @@ export async function checkCalendarDialogSafety(owner: Page, base: string) {
       5000,
       "positive calendar.launchCancel",
     );
-    await page.getByRole("button", { name: /Lanzar a las/u }).focus();
+    await page.getByRole("button", { name: /^A las /u }).focus();
     await page.keyboard.press("Tab");
     assert.equal(await launchCount(page), 2, "Tab does not arm again");
 
-    // Actual nested route: expand Day, open a departure chip, return to that chip.
-    await scene(page, base, "calendario-dia-ampliada");
-    const expanded = page.locator(".v-calendar-day-full");
-    const chip = expanded.locator("button[data-next]").first();
+    // Desde el día ampliado, una hora lleva a la ficha fija: no queda nada
+    // encima ni el armazón bloqueado.
+    await scene(page, base, "dia-ampliada");
+    const chip = page.locator(".v-cal-full .v-cal-hour").first();
     assert.ok(await chip.count(), "expanded calendar has a departure chip");
-    await chip.focus();
     await chip.click();
-    const detail = page.locator(".v-calendar-detail");
-    await detail.waitFor();
-    assert.equal(
-      await page.locator('[data-window-dialog="screen"]').count(),
-      2,
-    );
-    assert.ok(
-      await expanded.evaluate((node) => node.hasAttribute("inert")),
-      "expanded parent is inert under the detail",
-    );
-    await boundaryCycle(page, detail);
-    await noLaunch(page, detail);
-    await page.keyboard.press("Escape");
+    await page.locator(".v-cal-panel").waitFor();
     await until(
-      async () => (await detail.count()) === 0,
+      async () =>
+        (await page.locator('[data-window-dialog="screen"]').count()) === 0 &&
+        (await page.locator(".v-sidebar[inert]").count()) === 0,
       5000,
-      "detail closes above expanded Day",
-    );
-    await until(
-      () => chip.evaluate((node) => node === document.activeElement),
-      5000,
-      "Escape restores the actual departure chip",
-    );
-    assert.ok(!(await expanded.evaluate((node) => node.hasAttribute("inert"))));
-    await page.keyboard.press("Escape");
-    await until(
-      async () => (await expanded.count()) === 0,
-      5000,
-      "expanded Day closes",
-    );
-    await positiveLaunch(page);
-
-    // Actual nested route: detail opens ICS, Cancel restores its export button.
-    await scene(page, base, "calendario-ficha-contraida");
-    const exportButton = detail.getByRole("button", {
-      name: "Añadir a mi calendario",
-      exact: true,
-    });
-    await exportButton.focus();
-    await exportButton.click();
-    const ics = page.getByRole("dialog", {
-      name: "Añadir a mi calendario",
-      exact: true,
-    });
-    await ics.waitFor();
-    assert.equal(
-      await page.locator('[data-window-dialog="screen"]').count(),
-      2,
-    );
-    assert.ok(await detail.evaluate((node) => node.hasAttribute("inert")));
-    await boundaryCycle(page, ics);
-    await noLaunch(page, ics);
-    await ics.getByRole("button", { name: "Cancelar", exact: true }).click();
-    await until(
-      async () => (await ics.count()) === 0,
-      5000,
-      "Cancel closes only ICS",
-    );
-    assert.equal(await detail.count(), 1);
-    await until(
-      () => exportButton.evaluate((node) => node === document.activeElement),
-      5000,
-      "Cancel restores the actual export origin",
-    );
-    assert.ok(!(await detail.evaluate((node) => node.hasAttribute("inert"))));
-    await page.keyboard.press("Escape");
-    await until(
-      async () => (await detail.count()) === 0,
-      5000,
-      "detail closes after ICS",
+      "leaving the expanded day releases the shell",
     );
     await positiveLaunch(page);
 

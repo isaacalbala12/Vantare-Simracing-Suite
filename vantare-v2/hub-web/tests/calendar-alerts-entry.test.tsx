@@ -19,6 +19,7 @@ import { defaultWindowsNotifications } from "../src/contract/generated/settings"
 import { SectionChromeProvider } from "../src/renderer/app/SectionChrome";
 import { UiProvider } from "../src/renderer/app/UiState";
 import { calendarAlertsText as text } from "../src/renderer/i18n/calendarAlerts";
+import { detailDepartures } from "../src/renderer/screens/calendar/detail";
 import CalendarEntry from "../src/renderer/screens/calendar/entry";
 import { ToastProvider, TooltipProvider } from "../src/renderer/ui/Layers";
 
@@ -96,47 +97,32 @@ vi.mock("../src/renderer/screens/calendar/CalendarQARuns", () => ({
 vi.mock("../src/renderer/screens/calendar/CalendarHistory", () => ({
   useCalendarHistory: () => ({ reload: vi.fn() }),
 }));
-vi.mock("../src/renderer/ui/CalendarFrame", () => ({
-  CalendarFrame: ({
-    children,
-    onAlerts,
-  }: {
-    children: ReactNode;
-    onAlerts: () => void;
-  }) => (
-    <>
-      <button type="button" onClick={onAlerts}>
-        Avisos
-      </button>
-      {children}
-    </>
-  ),
-}));
-vi.mock("../src/renderer/ui/CalendarLiveView", () => ({
-  CalendarLiveView: ({
-    onSerie,
-    onDetail,
-    launchButtonRef,
-  }: {
-    onSerie: (id: string) => void;
-    onDetail: (id: string) => void;
-    launchButtonRef: import("react").Ref<HTMLButtonElement>;
-  }) => (
-    <>
-      {!api.hideLaunch && (
-        <button type="button" ref={launchButtonRef}>
-          Lanzar a las 20:00
-        </button>
-      )}
-      <button type="button" onClick={() => onSerie(fixture.series[0].id)}>
-        Open series
-      </button>
-      <button type="button" onClick={() => onDetail(fixture.series[0].id)}>
-        Open detail
-      </button>
-    </>
-  ),
-}));
+vi.mock("../src/renderer/app/Race", () => {
+  // La próxima carrera del armazón: la primera salida de la primera serie.
+  const at = () =>
+    detailDepartures(
+      fixture,
+      fixture.series[0],
+      Date.parse(fixture.validFrom) + 12 * 3600000,
+      10000,
+    )[0];
+  return {
+    useRace: () => ({
+      next: { series: { id: fixture.series[0].id }, at: at() },
+      program: api.hideLaunch
+        ? undefined
+        : {
+            at: Date.parse("2026-07-02T20:00:00Z"),
+            on: false,
+            toggle: vi.fn(),
+          },
+      choose: vi.fn(),
+      start: vi.fn(),
+    }),
+  };
+});
+const openSeries = () =>
+  fireEvent.click(screen.getByRole("button", { name: "Ver toda la semana" }));
 afterEach(() => {
   cleanup();
   api.request.mockReset();
@@ -202,7 +188,7 @@ it.each(["protected", "unavailable"] as const)(
     fireEvent.keyDown(dialog, { key: "Escape" });
     await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await vi.waitFor(() => expect(document.activeElement).toBe(trigger));
-    fireEvent.click(screen.getByRole("button", { name: "Open series" }));
+    openSeries();
     expect(screen.getByText(text[state])).toBeTruthy();
     expect(
       screen.queryByRole("switch", { name: "Avisar por franja horaria" }),
@@ -210,10 +196,9 @@ it.each(["protected", "unavailable"] as const)(
     fireEvent.click(
       screen.getAllByRole("button", { name: "Próximas" }).at(-1) as HTMLElement,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Open detail" }));
     expect(screen.getByText(text[state])).toBeTruthy();
     expect(
-      screen.queryByRole("switch", { name: "Avisar por franja horaria" }),
+      screen.queryByRole("switch", { name: "Avisarme de esta serie" }),
     ).toBeNull();
     expect(api.request.mock.calls.map(([request]) => request.method)).toEqual([
       "calendar.configLoad",
@@ -621,7 +606,7 @@ it("canceling a scheduled launch restores focus to the timing button", async () 
   cancel.focus();
   await act(async () => fireEvent.click(cancel));
   expect(document.activeElement).toBe(
-    screen.getByRole("button", { name: "Lanzar a las 20:00" }),
+    screen.getByRole("button", { name: "A las 20:00" }),
   );
 });
 
@@ -663,7 +648,7 @@ it("does not defer focus indefinitely when the real timing button has unmounted"
   });
   const ui = render(content());
   await act(async () => {});
-  const timing = screen.getByRole("button", { name: "Lanzar a las 20:00" });
+  const timing = screen.getByRole("button", { name: "A las 20:00" });
   fireEvent.click(
     screen.getByRole("button", { name: "Cancelar lanzamiento puntual" }),
   );

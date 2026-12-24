@@ -6,6 +6,7 @@ export function MiniLaunch({
   color,
   progress,
   title,
+  aside,
   detail,
   launchLabel,
   disabledReason,
@@ -16,6 +17,8 @@ export function MiniLaunch({
   color: FillColor;
   progress: number;
   title: string;
+  /** Cuánto falta, al lado de la hora. */
+  aside?: string;
   detail: string;
   launchLabel: string;
   disabledReason?: string;
@@ -37,7 +40,10 @@ export function MiniLaunch({
         </button>
         {!collapsed && (
           <button type="button" className="v-mini-text" onClick={onOpen}>
-            <b>{title}</b> <small>{detail}</small>
+            <b>
+              {title} {aside && <span>{aside}</span>}
+            </b>{" "}
+            <small>{detail}</small>
           </button>
         )}
       </Fill>

@@ -30,8 +30,7 @@ type GreedyRefusal struct {
 	Stop   int
 }
 
-func (r GreedyRefusal) Code() string   { return string(r.Reason) }
-func (r *GreedyRefusal) Error() string { return string(r.Reason) }
+func (r GreedyRefusal) Code() string { return string(r.Reason) }
 
 func refuse(reason GreedyReason) *GreedyRefusal { return &GreedyRefusal{Reason: reason} }
 

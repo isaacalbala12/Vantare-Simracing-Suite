@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -551,6 +552,31 @@ func TestRepeatedInputFieldIsRejected(t *testing.T) {
 		if err := input.UnmarshalJSON([]byte(twice)); err == nil || !strings.Contains(err.Error(), "duplicate field") {
 			t.Fatal(field, err)
 		}
+	}
+	// El rechazo dice la ruta y el campo; con dos fallos sale el primero escrito.
+	for _, c := range []struct{ field, change, want string }{
+		{`"baseLapSeconds"`, `"otra":1,"baseLapSeconds"`, ""},
+		{`"transitSeconds"`, `"otra":1,"transitSeconds"`, "pitCost: unknown field `otra`"},
+		{`"transitSeconds"`, `"transitSeconds":{},"x"`, "pitCost: transitSeconds: missing field `value`"},
+		{`"p95Millis"`, `"p95Millis":-1,"maxIterations"`, "budget: p95Millis: invalid type: int64, expected uint64"},
+		{`"p95Millis"`, `"p95Millis":1.5,"maxIterations"`, "budget: p95Millis: invalid type: jsonx.F64, expected uint64"},
+		{`"raceLaps"`, `"raceLaps":4294967296,"x"`, "raceLaps: invalid type: int64, expected uint32"},
+		{`"raceLaps"`, `"x"`, "missing field `raceLaps`"},
+		{`"formation"`, `"formation":null,"x"`, "formation: invalid type: <nil>, expected strategy.Formation"},
+	} {
+		message := ""
+		if err := input.UnmarshalJSON([]byte(strings.Replace(text, c.field, c.change, 1))); err != nil {
+			message = err.Error()
+		}
+		if message != c.want {
+			t.Errorf("%s: %q, se esperaba %q", c.change, message, c.want)
+		}
+	}
+	// Un número que JSON no puede escribir no se convierte en un campo ausente.
+	broken := input
+	broken.Extra = map[string]any{"raceDurationSeconds": math.NaN()}
+	if _, err := newModel(&broken); err == nil {
+		t.Error("duración que no es un número")
 	}
 	// Lo que recoge flatten y el JSON libre admiten repetidos, como en serde.
 	free := strings.Replace(text, `"raceLaps"`, `"observed":1,"observed":2,"raceLaps"`, 1)

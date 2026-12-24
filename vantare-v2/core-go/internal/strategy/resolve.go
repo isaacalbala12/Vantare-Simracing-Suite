@@ -93,7 +93,7 @@ func resolveProjection(input *Input, dims *dimensions) ([]CurvePoint, float64, e
 // El validador común es anterior a los intervalos de boxes abiertos: se
 // normaliza solo en la copia que se valida.
 func (c *validator) openIntervals(p any) {
-	validation := deepCopy(p)
+	validation := normalize(p)
 	for _, interval := range arr(get(validation, "pit", "observedIntervals")) {
 		if get(interval, "endTimestamp") != nil || f64Or(get(interval, "durationSeconds")) != 0 ||
 			get(interval, "ambiguous") != true || str(get(interval, "ambiguityReason")) != "open_pit_lane_interval" ||

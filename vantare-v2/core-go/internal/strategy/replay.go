@@ -163,15 +163,15 @@ type load [2]float64
 
 // ReplayDecisionV2 reevalúa exactamente lo editado; nunca optimiza.
 func ReplayDecisionV2(input *Input, decision *DecisionVector) (ReplayResult, error) {
-	return replay(input, decision, nil, true)
+	return replay(input, decision, nil)
 }
 
 // ReplayDecisionV2WithResources usa la carga inicial del editor tal cual.
 func ReplayDecisionV2WithResources(input *Input, decision *DecisionVector, fuel, ve float64) (ReplayResult, error) {
-	return replay(input, decision, &load{fuel, ve}, true)
+	return replay(input, decision, &load{fuel, ve})
 }
 
-func replay(input *Input, decision *DecisionVector, initial *load, complete bool) (ReplayResult, error) {
+func replay(input *Input, decision *DecisionVector, initial *load) (ReplayResult, error) {
 	m, err := newModel(input)
 	if err != nil {
 		return ReplayResult{}, err
@@ -179,7 +179,7 @@ func replay(input *Input, decision *DecisionVector, initial *load, complete bool
 	if err := validateShape(input, decision); err != nil {
 		return ReplayResult{}, err
 	}
-	return replayModel(m, decision, initial, complete)
+	return replayModel(m, decision, initial, true)
 }
 
 func failed(result ReplayResult, decision *DecisionVector, code string) (ReplayResult, error) {

@@ -6,6 +6,7 @@
 //! - [`mesa`]: qué se hace con cada cosa que llega. Aquí están las reglas.
 //! - [`puesto`]: un widget con su ventana; si falla, cae él solo.
 //! - [`lienzo`]: una escena sobre una superficie.
+//! - [`foto`]: la foto de un widget para Studio, sin nada de lo anterior.
 // Geometría y tiempos: conversiones entre enteros pequeños y coma flotante.
 #![allow(
     clippy::cast_possible_truncation,
@@ -18,6 +19,7 @@ mod confianza;
 // Esa variante no comprueba derechos.
 #[cfg_attr(feature = "desarrollo-sin-derechos", allow(dead_code))]
 mod derechos;
+pub mod foto;
 mod lienzo;
 mod mesa;
 pub mod opciones;

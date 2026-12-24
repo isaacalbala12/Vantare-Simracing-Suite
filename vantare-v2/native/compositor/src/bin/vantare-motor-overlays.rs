@@ -19,6 +19,20 @@ fn main() -> std::process::ExitCode {
     if vantare_ipc::product::print_version() {
         return std::process::ExitCode::SUCCESS;
     }
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    // Antes que `VANTARE_SIN_GRAFICOS`: dibuja por software, sin tocar la gráfica.
+    if args.first().is_some_and(|a| a == "--capture-scene") {
+        return match anfitrion::foto::hacer(&args[1..]) {
+            Ok(()) => {
+                eprintln!("OK");
+                std::process::ExitCode::SUCCESS
+            }
+            Err(fallo) => {
+                eprintln!("{fallo}");
+                fallo.codigo.into()
+            }
+        };
+    }
     let opciones = match opciones::leer(std::env::args().skip(1)) {
         Ok(o) => o,
         Err(error) => {

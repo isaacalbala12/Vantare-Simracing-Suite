@@ -16,11 +16,14 @@ import (
 // (hueco) hasta que llega a esa zona.
 const (
 	safeFrom, safeTo = 0.15, 0.85
-	maxGapS          = 10.0 // más separadas, dos muestras no fechan un paso
+	maxGapS          = 10.0 // más separadas, dos muestras no fechan un cruce
+	maxCrossingS     = 0.5  // más separadas, el cruce es solo aproximado
+	holeS            = 3.0  // ni las horas de paso de lo que hay entre ellas
 	settleS          = 3.0  // lo que puede tardar el contador en asentarse
 	// Un salto mayor que lo que un coche puede recorrer es un teletransporte.
 	maxSpeedMps = 130.0
 	pitSpeedMps = 35.0
+	slowMps     = 4.0 // por debajo da igual cuánto
 	jumpSlackM  = 50.0
 	marksPerLap = 100
 	markRing    = 128 // potencia de 2: la última vuelta y algo más
@@ -46,23 +49,40 @@ type track struct {
 	at, u             float64
 	base              int
 	known, seen, sure bool
-	pits              bool
+	pits, visited     bool    // en boxes ahora; o alguna vez desde que se le sigue
 	settled           float64 // desde cuándo se le cree al contador junto a meta
 	// marks[k&(markRing-1)] es cuándo pasó por u = k/marksPerLap, para lo ≤ k ≤ hi.
 	marks  [markRing]float64
 	lo, hi int
+	// legs son los tramos que las marcas no cuentan bien, del más viejo al último.
+	legs [32]leg
+	leg  int
+	pace float64 // velocidad en el último
 	// Cronómetro, del paso por meta de la distancia: high es la última meta
 	// cruzada, y el resto cuadra el inicio con el tiempo oficial de la vuelta
 	// anterior: el cruce está en (from, to], vacío si no hay nada que cuadrar.
 	high                                     int
 	start, from, to, previousStart, official float64
 	started, crossed                         bool
+	rough                                    bool // inicio visto a través de un corte
 	// line es cuándo cruzó la salida: el paso por meta que dejó el contador a 0.
 	line float64
 	// Tendencia contra el jugador y mejores S2 y S3 vistos (0 = ninguno).
 	reference, trend float64
 	seenSectors      [2]float64
 	hasRef, hasTrend bool
+}
+
+// leg es un tramo de (u, in) a (u2, out): una parada (u2 = u) o un cambio de
+// ritmo (un punto): al entrar o salir de boxes o al doblar o partir la velocidad. Un corte sin fotos es un hueco.
+type leg struct {
+	u, in, u2, out float64
+	hole           bool
+}
+
+func (t *track) addLeg(l leg) {
+	t.leg = (t.leg + 1) % len(t.legs)
+	t.legs[t.leg] = l
 }
 
 func (t *track) done() float64 { return t.u + float64(t.base) }
@@ -76,6 +96,8 @@ func (g *progress) update(source domain.Source, state *domain.State) {
 	length, ok2 := positive(state.Session.TrackLengthM)
 	g.now = now
 	g.photo++
+	kind, ok := state.Session.Kind.Current()
+	race := ok && kind.Tag == domain.SessionKindRace
 	grid := true // todos parados y con el contador a 0
 	for i := range state.Cars {
 		car := &state.Cars[i]
@@ -92,7 +114,7 @@ func (g *progress) update(source domain.Source, state *domain.State) {
 			continue // sin muestra: la siguiente decide por la separación
 		}
 		at := distance / length
-		t.sample(now, at, length, car)
+		t.sample(now, at, length, car, race)
 		grid = grid && lap == 0 && parked(car)
 		if t.started && car.LapElapsedS.Level == domain.QualityUnavailable {
 			car.LapElapsedS = domain.Estimated(max(now-t.start, 0))
@@ -109,10 +131,11 @@ func (g *progress) update(source domain.Source, state *domain.State) {
 	// primera foto es una parrilla parada (rodando podría ser el final de la
 	// primera vuelta). Quien está en la segunda mitad aún no ha cruzado.
 	before := g.phase
-	g.phase = state.Session.GamePhase
+	if phase := state.Session.GamePhase; phase != 0 { // una foto caducada no la trae
+		g.phase = phase
+	}
 	green := before > 0 && before < domain.PhaseGreen && g.phase >= domain.PhaseGreen
-	kind, ok := state.Session.Kind.Current()
-	if !ok || kind.Tag != domain.SessionKindRace || !green && !(g.photo == 1 && g.phase == 0 && grid) {
+	if !race || !green && !(g.photo == 1 && g.phase == 0 && grid) {
 		return
 	}
 	for i := range state.Cars {
@@ -130,7 +153,7 @@ func parked(car *domain.Car) bool {
 }
 
 // sample avanza el coche con su distancia; at es la fracción de vuelta.
-func (t *track) sample(now, at, length float64, car *domain.Car) {
+func (t *track) sample(now, at, length float64, car *domain.Car, race bool) {
 	lap, still := car.Laps.Value, parked(car)
 	since := now - t.at
 	moved := at - (t.u - math.Floor(t.u))
@@ -138,30 +161,53 @@ func (t *track) sample(now, at, length float64, car *domain.Car) {
 	metres := math.Abs(moved) * length
 	// De la pista a parado en boxes sin rodar por su calle: es el garaje.
 	pits, _ := car.InPits.Current()
-	garage := pits && still && !t.pits
+	garage := pits && still && !t.pits && since <= holeS
 	speed := maxSpeedMps
 	if pits && t.pits {
 		speed = pitSpeedMps
 	}
-	t.pits, t.seen = pits, true
-	if jumped := since < 0 || garage || metres > speed*since+jumpSlackM || since > maxGapS && metres > jumpSlackM; !t.known || jumped {
+	turned := pits != t.pits
+	t.pits, t.seen, t.visited = pits, true, t.visited || pits
+	if jumped := since < 0 || garage || metres > speed*since+jumpSlackM || metres > jumpSlackM && maxSpeedMps*since > length/2; !t.known || jumped {
 		if t.known { // el contador puede estar aún en tránsito
 			t.settled = now + settleS
 		}
-		t.at, t.u, t.base, t.high, t.lo, t.hi = now, at, int(lap), 0, 1, 0
-		t.known, t.sure, t.started, t.to = true, false, false, -1
+		t.at, t.u, t.base, t.high, t.lo, t.hi, t.legs = now, at, int(lap), 0, 1, 0, [len(t.legs)]leg{}
+		t.known, t.sure, t.started, t.to, t.visited = true, false, false, -1, pits
 	} else {
 		if since > 0 || moved == 0 { // sin reloj nuevo no se puede fechar
+			if last := &t.legs[t.leg]; since > 0 && metres < stoppedMps*since {
+				if last.out == t.at && last.u == last.u2 && last.in < last.out {
+					last.out = now // sigue parado
+				} else {
+					t.addLeg(leg{t.u, t.at, t.u, now, false})
+				}
+			} else if since > holeS || pits && since > maxCrossingS {
+				t.addLeg(leg{t.u, t.at, t.u + moved, now, true})
+			} else if since > 0 {
+				if v := max(metres/since, slowMps); v > 2*t.pace || v < t.pace/2 {
+					t.addLeg(leg{t.u, t.at, t.u, t.at, false})
+					t.pace = v
+				}
+			}
 			t.advance(now, since, t.u+moved)
+			if turned {
+				t.addLeg(leg{t.u, now, t.u, now, false})
+			}
 		}
 		t.reconcile(car.LastLapS)
 	}
 	if !still {
 		t.settled = now + settleS
 	}
-	// Quieto un rato, el contador vale también junto a meta, salvo en vuelta 0
-	// detrás de la salida.
-	if (at < safeFrom || at > safeTo) && (now < t.settled || lap == 0 && at >= 0.5) {
+	// Quieto un rato, el contador vale también pasada la meta; antes de ella
+	// puede ser la salida o haber reculado.
+	if (at < safeFrom || at > safeTo) && (now < t.settled || at >= 0.5 && (lap == 0 || t.sure)) {
+		return
+	}
+	// En carrera, a 0 y en la segunda mitad puede ser la primera vuelta o ir aún
+	// detrás de la salida: el contador no lo dice.
+	if race && lap == 0 && at >= 0.5 && (!t.sure || t.done() < 0) {
 		return
 	}
 	if off := int(math.Round(float64(lap) + at - t.done())); off != 0 || !t.sure {
@@ -175,9 +221,7 @@ func (t *track) sample(now, at, length float64, car *domain.Car) {
 
 // advance anota las horas de paso y, al cruzar meta, fecha la vuelta.
 func (t *track) advance(now, since, u float64) {
-	if since > maxGapS {
-		t.lo, t.hi = 1, 0 // hueco en la historia
-	} else if since > 0 {
+	if since > 0 {
 		if t.lo > t.hi {
 			t.lo = int(math.Floor(t.u*marksPerLap)) + 1
 			t.hi = t.lo - 1
@@ -191,30 +235,45 @@ func (t *track) advance(now, since, u float64) {
 	}
 	if line := int(math.Floor(u)); line > t.high {
 		t.previousStart, t.from, t.to = t.start, t.at, now
-		if !t.started {
-			t.to = -1 // sin inicio anterior no hay con qué cuadrar
+		if !t.started || t.rough {
+			t.to = -1 // sin un buen inicio anterior no hay con qué cuadrar
 		}
+		t.rough = since > maxCrossingS
 		t.high, t.started, t.crossed = line, since <= maxGapS, since <= maxGapS
 		t.start = t.at + float64(since*(float64(line)-t.u)/(u-t.u))
 	}
 	t.at, t.u = now, u
 }
 
-// passed es cuándo pasó el coche por u, si lo recuerda.
-func (t *track) passed(u float64) (float64, bool) {
+// passed es cuándo pasó el coche por u, si lo recuerda; hole, que no se sabrá:
+// fue durante un corte o antes de seguirlo.
+func (t *track) passed(u float64) (when float64, ok, hole bool) {
 	k := int(math.Floor(u * marksPerLap))
 	at := float64(k) / marksPerLap
-	if t.lo > t.hi || k < t.lo || k > t.hi || k == t.hi && u > max(t.u, at) {
-		return 0, false
+	if t.lo > t.hi || k < t.lo {
+		return 0, false, t.visited // paró en boxes después: tampoco se puede estimar
+	}
+	if k > t.hi || k == t.hi && u > max(t.u, at) {
+		return 0, false, false
 	}
 	before, after, next := t.marks[k&(markRing-1)], t.at, t.u
 	if k < t.hi {
 		after, next = t.marks[(k+1)&(markRing-1)], float64(k+1)/marksPerLap
 	}
-	if next <= at {
-		return before, true
+	for _, l := range t.legs {
+		if l.hole && u > l.u && u < l.u2 {
+			return 0, false, true
+		}
+		if u <= l.u && l.u <= next && l.in >= before && l.in <= after {
+			next, after = l.u, l.in
+		} else if u > l.u && l.u2 >= at && l.out >= before && l.out <= after {
+			at, before = l.u2, l.out
+		}
 	}
-	return before + float64((after-before)*(u-at)/(next-at)), true
+	if next <= at {
+		return before, true, false
+	}
+	return before + float64((after-before)*(u-at)/(next-at)), true, false
 }
 
 // reconcile ajusta el inicio al tiempo oficial de la vuelta anterior cuando
@@ -226,7 +285,7 @@ func (t *track) reconcile(official domain.Quality[float64]) {
 	}
 	t.official = v
 	if exact := t.previousStart + v; exact >= t.from && exact <= t.to {
-		t.start = exact
+		t.start, t.rough = exact, false
 	}
 	t.to = -1
 }
@@ -266,20 +325,21 @@ func (g *progress) of(car *domain.Car, trackLength domain.Quality[float64]) (don
 }
 
 // since es el tiempo desde que other pasó por donde va car, o las vueltas que
-// le saca. No hay dato sin historia suya de ese punto.
-func (g *progress) since(other, car domain.CarID) (domain.Gap, bool) {
+// le saca. No hay dato sin historia suya de ese punto; hole, si se perdió en un
+// corte.
+func (g *progress) since(other, car domain.CarID) (gap domain.Gap, ok, hole bool) {
 	a, b := g.cars[other], g.cars[car]
 	if a == nil || b == nil || !a.seen || !b.seen || !a.sure || !b.sure {
-		return domain.Gap{}, false
+		return gap, false, false
 	}
 	if ahead := a.done() - b.done(); ahead >= 1 {
-		return domain.GapLaps(uint32(ahead)), true
+		return domain.GapLaps(uint32(ahead)), true, false
 	}
-	at, ok := a.passed(b.done() - float64(a.base))
+	at, ok, hole := a.passed(b.done() - float64(a.base))
 	if !ok {
-		return domain.Gap{}, false
+		return gap, false, hole
 	}
-	return domain.GapTime(max(g.now-at, 0)), true
+	return domain.GapTime(max(g.now-at, 0)), true, false
 }
 
 // trends compara el relativo de cada rival con el del paso por meta anterior del

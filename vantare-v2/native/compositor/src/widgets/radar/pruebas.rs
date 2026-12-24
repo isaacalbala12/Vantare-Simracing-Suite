@@ -352,7 +352,7 @@ fn cada_frase() {
     let mut frena = coche(5, 8.0, 0.0, "LMP2");
     frena.velocity_mps = Reliable([5.0, 0.0]);
     let (i, d) = (coche(2, 1.0, -3.0, "LMP2"), coche(3, 1.0, 3.0, "LMP2"));
-    for (f, es, ingles) in [
+    for (f, es, ingles) in vec![
         (foto(vec![]), "PISTA LIBRE", "CLEAR TRACK"),
         (foto(vec![frena]), "PISTA LIBRE", "CLEAR TRACK"),
         (foto(vec![i.clone()]), "COCHE A LA IZQUIERDA", "CAR LEFT"),

@@ -22,7 +22,7 @@ func TestCorpus(t *testing.T) {
 		case m.Where == "request":
 			target = &struct{}{}
 		default:
-			target = &reply{}
+			target = &module.Value[View]{}
 		}
 		corpustest.Roundtrip(t, m.Where+" "+m.Name, m.Body, target)
 	}

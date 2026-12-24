@@ -153,15 +153,16 @@ describe("profile editor", () => {
     fireEvent.click(screen.getByRole("button", { name: "Editar perfil" }));
     const name = await screen.findByRole("textbox", { name: text.name });
     fireEvent.change(name, { target: { value: "Cambio con flechas" } });
-    act(() => screen.getByRole("tab", { name: /^Perfil$/ }).focus());
-    await user.keyboard("{ArrowLeft}");
+    // Se edita dentro de «Perfiles»: ya no hay una tercera pestaña «Perfil».
+    act(() => screen.getByRole("tab", { name: /^Perfiles$/ }).focus());
+    await user.keyboard("{ArrowRight}");
     await screen.findByRole("alertdialog", { name: text.discardTitle });
     fireEvent.click(screen.getByRole("button", { name: text.keepEditing }));
     expect(
       (screen.getByRole("textbox", { name: text.name }) as HTMLInputElement)
         .value,
     ).toBe("Cambio con flechas");
-    fireEvent.click(screen.getByRole("tab", { name: /^Perfiles$/ }));
+    fireEvent.click(screen.getByRole("button", { name: text.cancel }));
     await screen.findByRole("alertdialog", { name: text.discardTitle });
     fireEvent.click(screen.getByRole("button", { name: text.confirmDiscard }));
     await screen.findByRole("heading", { name: /Creador de Contenido/ });
@@ -295,7 +296,7 @@ describe("profile editor", () => {
     fireEvent.change(name, { target: { value: "Perfil guardado QA" } });
     fireEvent.click(screen.getByRole("button", { name: text.save }));
     await screen.findByRole("button", {
-      name: /Perfil guardado QA/,
+      name: /^Perfil guardado QA/,
     });
   });
   it("keeps a draft after CAS conflict and saves only on explicit retry", async () => {
@@ -694,7 +695,7 @@ describe("profile editor", () => {
         ? "a".repeat(profileLimits.name)
         : "Creador de Contenido";
       fireEvent.contextMenu(
-        await screen.findByRole("button", { name: new RegExp(name) }),
+        await screen.findByRole("button", { name: new RegExp(`^${name}`) }),
       );
       const item = await screen.findByRole("menuitem", {
         name: actionText.duplicate,

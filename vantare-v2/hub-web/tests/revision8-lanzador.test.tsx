@@ -106,6 +106,6 @@ it.each([false, true])(
         ),
       ).toHaveLength(1),
     );
-    await screen.findByRole("button", { name: /Copia para el domingo/ });
+    await screen.findByRole("button", { name: /^Copia para el domingo/ });
   },
 );

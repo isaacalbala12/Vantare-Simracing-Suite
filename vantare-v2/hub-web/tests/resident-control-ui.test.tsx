@@ -66,7 +66,7 @@ it("the visible rehearsal button submits its rendered profile and revision only"
   mount(control, view);
   expect(
     screen
-      .getByRole("button", { name: /^Lanzar/u })
+      .getByRole("button", { name: /^Lanzar\s*(Ctrl L)?$/u })
       .getAttribute("aria-describedby"),
   ).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Probar sin el juego" }));

@@ -300,12 +300,6 @@ pub fn modelo_de_texto(texto: &str, ajustes: &Ajustes) -> Value {
     m
 }
 
-fn coches(tabla: &Value) -> usize {
-    tabla["filas"]
-        .as_array()
-        .map_or(0, |f| f.iter().filter(|f| f["vacio"] != true).count())
-}
-
 /// Lo que dura más que una foto: la tabla congelada en pausa («EN PAUSA»,
 /// `ui/src/app.rs`), los destellos de fila (adelantar, ser adelantado, entrar
 /// en boxes; `relative/motion.rs`) y el pulso de tráfico.
@@ -374,7 +368,10 @@ impl Memoria {
                     fila["resalte"] = json!("trafico");
                 }
             }
-            if let Some((destello, _)) = self.destellos.get(&id) {
+            // Eficiencia no tiene el de boxes: el que quedara del otro aspecto sobra.
+            if let Some((destello, _)) = self.destellos.get(&id)
+                && (*destello != "boxes" || boxes)
+            {
                 fila["resalte"] = json!(destello);
             }
             ahora.insert(id, (lado, boxes));
@@ -549,6 +546,16 @@ fn aviso_de(board: &Board, es: bool) -> (&'static str, String, String) {
                 if es { "Amarilla" } else { "Yellow" }
             )
             .to_uppercase(),
+            String::new(),
+        ),
+        Some(Banner::OutOfDate) => (
+            "amarilla",
+            if es {
+                "DATOS ANTIGUOS"
+            } else {
+                "DATA OUT OF DATE"
+            }
+            .to_owned(),
             String::new(),
         ),
         Some(Banner::InPits) => (

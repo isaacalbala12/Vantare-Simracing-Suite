@@ -88,6 +88,11 @@ pub fn project(snapshot: &Snapshot, prefs: Preferences, content: Content) -> Vie
     let paces = crate::relative::class_paces(&state.cars);
     let class_id = |car: &Car| car.class.as_ref().map(|c| c.id.0);
     let mine = paces.get(&class_id(player));
+    // La fuente sigue viva, pero sus diferencias han caducado.
+    let old = slots
+        .iter()
+        .flatten()
+        .any(|car| matches!(car.relative_s, crate::Quality::Stale(_)));
     let mut previous_class = None;
     let rows = slots
         .into_iter()
@@ -121,7 +126,14 @@ pub fn project(snapshot: &Snapshot, prefs: Preferences, content: Content) -> Vie
         .collect();
     ViewModel {
         rows,
-        status: source_status(state.source_state, prefs),
+        status: source_status(
+            if old && state.source_state == SourceState::Live {
+                SourceState::Stale
+            } else {
+                state.source_state
+            },
+            prefs,
+        ),
         player_class: class_name(player).into(),
         fcy: state.flags.current().is_some_and(|flags| {
             flags
@@ -377,6 +389,15 @@ mod tests {
                 .gap,
             "-1.0"
         );
+    }
+
+    #[test]
+    fn old_gaps_of_a_live_source_are_disclosed() {
+        let mut snapshot = scene(5);
+        crate::degrade(&mut snapshot.state);
+        let vm = project(&snapshot, Preferences::default(), Content::default());
+        assert_eq!(vm.status.as_deref(), Some("DATOS ANTIGUOS"));
+        assert_eq!(vm.rows.len(), 7);
     }
 
     #[test]

@@ -227,7 +227,14 @@ fn project_delta(snapshot: &Snapshot, prefs: Preferences, delta: Quality<f64>) -
             Language::En => "UNKNOWN",
         },
         trend: Trend::Unknown,
-        status_text: match (snapshot.state.source_state, prefs.language) {
+        status_text: match (
+            // La fuente sigue viva, pero el delta que se enseña ha caducado.
+            match (snapshot.state.source_state, delta) {
+                (SourceState::Live, Quality::Stale(_)) => SourceState::Stale,
+                (state, _) => state,
+            },
+            prefs.language,
+        ) {
             (SourceState::Live, _) => None,
             (SourceState::Paused, Language::Es) => Some("EN PAUSA"),
             (SourceState::Paused, Language::En) => Some("PAUSED"),
@@ -605,6 +612,11 @@ mod tests {
                 );
                 assert_eq!(vm.current_text, expected, "{quality:?}");
                 assert_eq!(vm.trend_text, trend, "no hay historia canónica");
+                // Un número viejo no se enseña sin decirlo.
+                assert_eq!(
+                    vm.status_text.is_some(),
+                    matches!(quality, Quality::Stale(_))
+                );
             }
         }
     }

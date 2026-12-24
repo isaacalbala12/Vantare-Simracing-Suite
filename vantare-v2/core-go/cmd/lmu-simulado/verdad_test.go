@@ -111,7 +111,9 @@ func carreraVista(t *testing.T, conInicio bool) {
 			}
 			segundos, ok := coche.RelativeS.Current()
 			vueltas, ok2 := coche.RelativeLaps.Current()
-			if !ok || !ok2 {
+			// Quien se ve por primera vez junto a meta no tiene vueltas hasta que
+			// llega lejos de ella: a los cinco minutos todos las tienen.
+			if !ok || !ok2 && paso > 5*60*60 {
 				t.Fatalf("paso %d: %s sin relativo", paso, o.conductor)
 			}
 			metros := math.Remainder(o.s-yo.s, largo)
@@ -119,7 +121,7 @@ func carreraVista(t *testing.T, conInicio bool) {
 				t.Fatalf("paso %d: %s a %+.0f m y %+.1f s", paso, o.conductor, metros, segundos)
 			}
 			// Las vueltas son las enteras que separan la carrera de lo que se ve.
-			if quiero := int32(math.Round((o.s - yo.s - metros) / largo)); math.Abs(metros) < 0.45*largo {
+			if quiero := int32(math.Round((o.s - yo.s - metros) / largo)); ok2 && math.Abs(metros) < 0.45*largo {
 				if vueltas != quiero {
 					t.Fatalf("paso %d: %s con %+d vueltas, verdad %+d (%+.0f m)", paso, o.conductor, vueltas, quiero, metros)
 				}

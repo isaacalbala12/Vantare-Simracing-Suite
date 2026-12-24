@@ -210,6 +210,7 @@ type coche struct {
 	azul                          bool
 	salida                        int  // posición de salida
 	meta                          bool // ya vio la bandera a cuadros
+	golpes                        [8]byte
 }
 
 type carrera struct {
@@ -686,6 +687,7 @@ func (r *carrera) filaTelemetria(f []byte, i int) {
 		f[604] = 1
 	}
 	escribirF64(f, 608, c.capacidad)
+	copy(f[544:552], c.golpes[:])
 	texto(f[620:638], "Medium")
 	texto(f[638:656], "Medium")
 	f[656] = 1

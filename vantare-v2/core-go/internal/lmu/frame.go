@@ -101,6 +101,7 @@ type inputs struct {
 	gear                                                                 optional[int8]
 	rpm, speed, throttle, brake, clutch, steering, fuel, capacity, delta optional[float64]
 	limiter                                                              optional[bool]
+	body                                                                 optional[float64]
 }
 
 func (f *frame) admit(b []byte, build string) error {
@@ -388,11 +389,34 @@ func readInputs(b []byte) inputs {
 		fuel: when(level, fuelOK), capacity: when(capacity, fuelOK), delta: when(delta, math.Abs(delta) < 10000),
 		limiter: when(b[604] == 1, clock.ok && b[656] == 1 && b[604] <= 1),
 	}
+	in.body = readBody(b, clock.ok)
 	for i := range in.tyres {
 		value := ratio(f64(b, 1000+i*260))
 		in.tyres[i] = when(value.value, value.ok && (value.value > 0 || clock.ok))
 	}
 	return in
+}
+
+// readBody resume los golpes de la carrocería en una integridad 0-1. LMU da ocho
+// zonas, de 0 (intacta) a 2 (la peor), y si se ha soltado una pieza, que cuenta
+// al menos como una zona en lo peor. No es un porcentaje suyo: es la parte de
+// los golpes posibles que no se ha llevado.
+func readBody(b []byte, live bool) optional[float64] {
+	const zones, worst = 8, 2
+	dents := 0
+	for _, severity := range b[544 : 544+zones] {
+		if severity > worst {
+			return optional[float64]{}
+		}
+		dents += int(severity)
+	}
+	if b[542] > 1 {
+		return optional[float64]{}
+	}
+	if b[542] == 1 {
+		dents = max(dents, worst)
+	}
+	return when(1-float64(dents)/(zones*worst), live)
 }
 
 // readCompound lee el compuesto delantero. Si el trasero es otro o el nombre no

@@ -220,3 +220,44 @@ func TestStrategyFollowsThePhotoClock(t *testing.T) {
 		t.Fatalf("%+v", fast[len(fast)-1])
 	}
 }
+
+// Las vueltas de una carrera por tiempo salen aunque nadie pida estrategia; las
+// de una por vueltas son las del líder, y fuera de carrera no hay.
+func TestTimedRaceLapsNeedNoDemand(t *testing.T) {
+	last := func(change func(*domain.Session)) domain.Quality[uint32] {
+		c, s, r := core.New(1), newStrategist(wants(0)), racing{id: 1}
+		defer c.Close()
+		c.Strategy = s
+		for range 2000 { // cien segundos: una vuelta y pico
+			o := r.next()
+			change(&o.State.Session)
+			if err := c.Observe(o); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var photo domain.Photo
+		c.Latest(&photo)
+		return photo.State.Session.LapsRemaining
+	}
+	timed := func(s *domain.Session) {
+		s.LapsTotal, s.RemainingS = domain.Quality[uint32]{}, domain.Reliable(900.0)
+	}
+	for _, tc := range []struct {
+		name   string
+		change func(*domain.Session)
+		want   domain.Quality[uint32]
+	}{
+		{"por tiempo", timed, domain.Estimated(uint32(11))},
+		{"por vueltas", func(*domain.Session) {}, domain.Estimated(uint32(39))},
+		{"acabada", func(s *domain.Session) { timed(s); s.Timing.FinishedAtS = domain.Reliable(1.0) }, domain.Quality[uint32]{}},
+		{"clasificación", func(s *domain.Session) {
+			timed(s)
+			s.Kind = domain.Reliable(domain.SessionKind{Tag: domain.SessionKindQualifying})
+		}, domain.Quality[uint32]{}},
+		{"bandera roja", func(s *domain.Session) { timed(s); s.GamePhase = 7 }, domain.Quality[uint32]{}},
+	} {
+		if got := last(tc.change); got != tc.want {
+			t.Errorf("%s: %+v, se esperaba %+v", tc.name, got, tc.want)
+		}
+	}
+}

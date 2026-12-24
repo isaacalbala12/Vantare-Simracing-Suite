@@ -23,6 +23,9 @@ type strategist struct {
 	car     domain.CarID
 	broken  bool // un pánico: callado hasta otra sesión
 	down    func()
+	laps    livestrategy.RaceLaps
+	noLaps  bool // un pánico al contar vueltas: no se vuelve a intentar
+	mute    func()
 }
 
 func newStrategist(demand Demand) *strategist {
@@ -32,7 +35,18 @@ func newStrategist(demand Demand) *strategist {
 		a.reset()
 		a.broken = true
 	}
+	a.mute = func() { a.noLaps = true }
 	return a
+}
+
+// raceLaps pone las vueltas que quedan de una carrera por tiempo; las de una
+// por vueltas ya las trae la foto.
+func (a *strategist) raceLaps(s *domain.Snapshot) {
+	if a.noLaps || s.State.Session.LapsRemaining.Level != domain.QualityUnavailable {
+		return
+	}
+	defer guard.Catch("vueltas restantes", a.mute)
+	s.State.Session.LapsRemaining = a.laps.Update(s)
 }
 
 func (a *strategist) reset() {
@@ -46,6 +60,7 @@ func (a *strategist) reset() {
 
 // Derive es core.Derivation.
 func (a *strategist) Derive(s *domain.Snapshot) {
+	a.raceLaps(s)
 	player := s.State.Player
 	if player == nil || !ipc.DemandFromMask(a.demand.Mask()).Contains(ipc.LiveStrategy) {
 		a.last = domain.Quality[domain.Strategy]{}

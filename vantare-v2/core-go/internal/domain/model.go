@@ -73,17 +73,19 @@ const (
 )
 
 type Session struct {
-	ID            SessionID             `json:"id" required:"true"` // cambia con cada sesión nueva del simulador
-	Kind          Quality[SessionKind]  `json:"kind" signal:"session_info"`
-	State         Quality[SessionState] `json:"state" signal:"session_info"`
-	ElapsedS      Quality[float64]      `json:"elapsed_s" signal:"session_clock"`
-	RemainingS    Quality[float64]      `json:"remaining_s" signal:"session_clock"`
-	TrackName     Quality[string]       `json:"track_name" signal:"track_name"`
-	LapsRemaining Quality[uint32]       `json:"laps_remaining" signal:"laps_remaining"` // normalmente Estimated
-	LapsTotal     Quality[uint32]       `json:"laps_total" signal:"session_info"`       // Unavailable si es por tiempo
-	TrackLengthM  Quality[float64]      `json:"track_length_m" signal:"track_length"`
-	Timing        SessionTiming         `flat:"true"`
-	Weather       Weather               `flat:"true"`
+	ID         SessionID             `json:"id" required:"true"` // cambia con cada sesión nueva del simulador
+	Kind       Quality[SessionKind]  `json:"kind" signal:"session_info"`
+	State      Quality[SessionState] `json:"state" signal:"session_info"`
+	ElapsedS   Quality[float64]      `json:"elapsed_s" signal:"session_clock"`
+	RemainingS Quality[float64]      `json:"remaining_s" signal:"session_clock"`
+	TrackName  Quality[string]       `json:"track_name" signal:"track_name"`
+	// LapsRemaining cuenta la vuelta en curso. Por vueltas, las del líder; por
+	// tiempo, las del piloto, por exceso.
+	LapsRemaining Quality[uint32]  `json:"laps_remaining" signal:"laps_remaining"`
+	LapsTotal     Quality[uint32]  `json:"laps_total" signal:"session_info"` // Unavailable si es por tiempo
+	TrackLengthM  Quality[float64] `json:"track_length_m" signal:"track_length"`
+	Timing        SessionTiming    `flat:"true"`
+	Weather       Weather          `flat:"true"`
 	// GamePhase es la fase que declara la fuente (mGamePhase); 0, desconocida.
 	// No viaja por IPC: la usan los consumos y el stint.
 	GamePhase uint8 `json:"-"`

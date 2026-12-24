@@ -257,7 +257,11 @@ pub fn project_with_config(snapshot: &Snapshot, _prefs: Preferences, content: Co
         .copied()
         .filter(|_| car.is_some());
 
-    let plan = plan(&limiting, remaining, completed);
+    // El coche gasta energía virtual y no se sabe cuánta le queda en vueltas: la
+    // gasolina sola no basta para decir que llega.
+    let energy_unknown = energy.and_then(|e| e.laps).is_none()
+        && player.is_some_and(|p| p.fuel.energy != Quality::Unavailable);
+    let plan = plan(&limiting, remaining.filter(|_| !energy_unknown), completed);
     let banner = live.then(|| banner(snapshot, in_pits)).flatten();
     let fcy = player
         .filter(|_| banner == Some(Banner::FullCourseYellow) && limit == Resource::Fuel)
@@ -1111,6 +1115,20 @@ mod rich_tests {
             board.positive_history().collect::<Vec<_>>(),
             vec![3.78, 3.74]
         );
+    }
+
+    #[test]
+    fn fuel_alone_never_promises_the_finish_of_a_car_with_virtual_energy() {
+        let mut s = snapshot();
+        s.state.session.laps_remaining = Quality::Estimated(5);
+        assert!(matches!(project(&s).plan, Plan::Finish(_)));
+        for energy in [Quality::Reliable(0.4), Quality::Stale(0.4)] {
+            player(&mut s).fuel.energy = energy;
+            assert_eq!(project(&s).plan, Plan::Stop(24));
+        }
+        player(&mut s).fuel.energy = Quality::Reliable(0.4);
+        player(&mut s).fuel.energy_per_lap = Quality::Estimated(0.05);
+        assert!(matches!(project(&s).plan, Plan::Finish(_)));
     }
 
     #[test]

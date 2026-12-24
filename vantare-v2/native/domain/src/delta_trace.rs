@@ -139,8 +139,7 @@ impl Trace {
             if snapshot.sequence <= sequence {
                 return changed;
             }
-            self.cut |= sequence.checked_add(1) != Some(snapshot.sequence)
-                || at.saturating_sub(previous) > GAP;
+            self.cut |= at.saturating_sub(previous) > GAP;
             if at < previous {
                 changed |= !self.samples.is_empty();
                 self.samples.clear();
@@ -473,9 +472,6 @@ impl LapHistory {
         if self.last_sequence.is_some_and(|n| snapshot.sequence <= n) {
             return changed;
         }
-        self.cut |= self
-            .last_sequence
-            .is_none_or(|n| n.checked_add(1) != Some(snapshot.sequence));
         let at = snapshot.origin.received_at;
         self.cut |= self.last_at.is_some_and(|last| {
             at < last || at.saturating_sub(last) > std::time::Duration::from_millis(500)
@@ -723,6 +719,10 @@ mod trace_tests {
         snapshot.sequence += 2;
         snapshot.origin.received_at += Duration::from_millis(100);
         long.push_with_window(&snapshot, Duration::from_secs(8));
+        assert!(!long.samples().back().expect("sample").break_before);
+        snapshot.origin.received_at += Duration::from_millis(501);
+        snapshot.sequence += 1;
+        long.push_with_window(&snapshot, Duration::from_secs(8));
         assert!(long.samples().back().expect("sample").break_before);
     }
 
@@ -795,13 +795,13 @@ mod trace_tests {
                 trace.push(&s);
             }
             assert_eq!(trace.project(&s, Preferences::default()).trend, trend);
-            s = sample(22, 1000, Quality::Reliable(0.0));
+            s = sample(22, 1451, Quality::Reliable(0.0));
             trace.push(&s);
             assert_eq!(
                 trace.project(&s, Preferences::default()).trend,
                 Trend::Unknown
             );
-            s = sample(23, 1050, Quality::Unavailable);
+            s = sample(23, 1501, Quality::Unavailable);
             trace.push(&s);
             assert_eq!(
                 trace.project(&s, Preferences::default()).current_text,
@@ -825,6 +825,39 @@ mod trace_tests {
         };
         snapshot.origin.received_at = Duration::from_millis(ms);
         snapshot
+    }
+    /// La misma foto, `i` metros después de meta en una vuelta de un kilómetro.
+    fn on_track(mut s: Snapshot, i: u64) -> Snapshot {
+        s.state.session.track_length_m = Quality::Reliable(1000.0);
+        s.state.cars.push(crate::Car {
+            id: crate::CarId(0),
+            laps: Quality::Reliable(2),
+            lap_distance_m: Quality::Reliable(f64::from(u32::try_from(i).expect("metros"))),
+            ..crate::Car::default()
+        });
+        s
+    }
+    /// Diez segundos a 60 Hz por la cadencia de cada nivel: sin huecos, sin cortes.
+    #[test]
+    fn photos_skipped_by_the_performance_level_are_not_cuts() {
+        use crate::performance::Cadence;
+        for hz in [0, 60, 40, 30, 20] {
+            let (mut trace, mut cadence) = (Trace::default(), Cadence::default());
+            let mut lap = LapHistory::default();
+            let start = std::time::Instant::now();
+            for i in 1..=600_u64 {
+                let s = sample(i, i * 50 / 3, Quality::Reliable(0.5));
+                if cadence.due(hz, (0, SourceState::Live), start + s.origin.received_at) {
+                    trace.push(&s);
+                    lap.push(&on_track(s, i));
+                }
+            }
+            assert!(trace.samples().len() > 20);
+            let cuts = trace.samples().iter().skip(1).filter(|s| s.break_before);
+            assert_eq!(cuts.count(), 0, "{hz} Hz");
+            assert!(lap.points.len() > 100);
+            assert!(lap.points[1..].iter().all(|p| !p.cut), "vuelta a {hz} Hz");
+        }
     }
     #[test]
     fn bounded_window_and_cadence_ignore_duplicates() {
@@ -899,8 +932,9 @@ mod trace_tests {
         }
         assert!(trace.samples()[2].break_before);
         assert!(trace.samples()[5].break_before);
+        // Que falte un número no es un corte: la cadencia del programa salta fotos.
         trace.push(&sample(9, 6 * step, Quality::Reliable(0.5)));
-        assert!(trace.samples().back().expect("gap").break_before);
+        assert!(!trace.samples().back().expect("gap").break_before);
         trace.push(&sample(10, 6 * step + 501, Quality::Reliable(0.5)));
         assert!(trace.samples().back().expect("time gap").break_before);
         let mut stale = sample(11, 6 * step + 502, Quality::Reliable(0.5));

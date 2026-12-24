@@ -20,10 +20,10 @@ use crate::comun::pausa::{Foto, Pausa, letrero};
 pub const ESCALA: f32 = 188.0 / 220.0;
 /// Dónde cae la esquina de la proyección.
 pub const ORIGEN: (f32, f32) = ((320.0 - 320.0 * ESCALA) / 2.0, 32.0);
-/// Una lista admite 128 y una línea 4096 puntos; con más, el motor rechazaría la
-/// foto entera.
+/// Una lista admite 128; con más, el motor rechazaría la foto entera. De la pista
+/// bastan 1024 puntos: el dibujo no llega a mil píxeles de contorno.
 const MAX_COCHES: usize = 120;
-const MAX_PUNTOS: usize = 4096;
+const MAX_PUNTOS: usize = 1024;
 /// Letras del aviso que caben en una línea.
 const CABEN: usize = 44;
 

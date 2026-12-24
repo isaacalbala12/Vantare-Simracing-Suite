@@ -12,7 +12,7 @@ use std::sync::Arc;
 use serde_json::json;
 use vantare_domain::Quality::{self, Reliable, Unavailable};
 use vantare_domain::format::Language;
-use vantare_domain::track_map::Geometry;
+use vantare_domain::track_map::{Geometry, project_with_geometry};
 use vantare_domain::{
     Car, CarId, Class, ClassId, Player, Pose, SessionKind, Snapshot, SourceKind, SourceState,
 };
@@ -418,6 +418,36 @@ fn mover_los_coches_no_pinta_nada() {
             );
         }
     }
+}
+
+/// De un circuito largo se toman puntos salteados: los que faltan caen a menos de una
+/// décima de píxel de la línea que se dibuja.
+#[test]
+fn un_circuito_largo_se_dibuja_igual_con_menos_puntos() {
+    let puntos = largo();
+    let f = foto(5, &puntos, 0);
+    let m = ver(&f, &puntos, &fabrica());
+    let pista: Vec<f64> = m["pista"]
+        .as_array()
+        .expect("pista")
+        .iter()
+        .map(|v| v.as_f64().expect("número"))
+        .collect();
+    let linea: Vec<(f64, f64)> = pista.chunks_exact(2).map(|p| (p[0], p[1])).collect();
+    assert_eq!(linea.len(), 1024);
+    let todos = project_with_geometry(&f, Preferences::default(), Some(&geometria(&puntos)));
+    assert_eq!(todos.outline.len(), 4096);
+    let peor = todos
+        .outline
+        .iter()
+        .enumerate()
+        .map(|(i, p)| {
+            let (a, b) = (linea[i / 4], linea[(i / 4 + 1) % linea.len()]);
+            let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+            ((p.x - a.0) * dy - (p.y - a.1) * dx).abs() / dx.hypot(dy)
+        })
+        .fold(0.0, f64::max);
+    assert!(peor < 0.1, "{peor}");
 }
 
 /// 100 coches siempre en marcha por un circuito de 4096 puntos, 30 veces por segundo.

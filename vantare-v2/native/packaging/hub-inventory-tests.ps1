@@ -111,6 +111,21 @@ Assert-NativeDistributionTree (Join-Path $root 'qa')
 $cleanArchive=Join-Path $root 'qa-asar-clean.zip'
 New-BuildZip (Join-Path $root 'qa') $cleanArchive
 Assert-NativeDistributionArchive $cleanArchive
+# El motor de instalación es obligatorio y se comprueba como los demás.
+$motor=Join-Path $payload 'bin/vantare-motor.exe'
+$motorBytes=[IO.File]::ReadAllBytes($motor)
+[IO.File]::Delete($motor)
+Reject {Assert-PublicInventory $payload $inventory $files}
+Put $motor 'motor manipulado'
+Reject {Assert-PublicInventory $payload $inventory $files}
+[IO.File]::WriteAllBytes($motor,$motorBytes)
+$extractedArchive=Join-Path $root 'inventory.zip'
+New-BuildZip $payload $extractedArchive
+$extracted=Join-Path $root 'extracted'
+[IO.Compression.ZipFile]::ExtractToDirectory($extractedArchive,$extracted)
+Assert-PublicInventory $extracted $inventory $files
+'PASS motor: required member, sidecar and hashes after ZIP extraction'
+
 'PASS public inventory: declared extra EXE/sidecar, sealed UI, tampering, QA ASAR and Hub update TEST authority'
 
 $project=Join-Path $root 'notices'

@@ -6,15 +6,11 @@ rust-version.workspace = true
 publish.workspace = true
 
 [features]
-# Isolated update authority for QA only; forbidden in distribution.
-# Implica installer-qa: la clave TEST nunca se compila sin el contexto Windows aislado.
-hub-update-qa = ["installer-qa", "vantare-services/hub-update-qa"]
 # Ablaciones de diagnóstico opt-in; nunca en builds de producto/distribución.
 bench = []
 qa-e2e = ["vantare-services/qa-e2e", "vantare-ipc/qa-e2e"]
 # Consultas de CPU/reloj y marcas de fotos para diagnóstico local; no altera IPC.
 paint-stats = []
-installer-qa = ["vantare-installer/test-installer"] # Isolated matrix build only.
 
 # Licencia Owner aislada para pruebas. La distribución no activa esta feature.
 qa-license = ["dep:getrandom"]
@@ -57,7 +53,6 @@ sha2 = "0.10"
 [target.'cfg(windows)'.dependencies]
 # Misma versión ya fijada para los tests de runtime.
 getrandom = { version = "0.3", optional = true }
-vantare-installer = { path = "../installer", default-features = false, features = ["write-engine"] }
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_LibraryLoader", "Win32_Security", "Win32_System_Com", "Win32_System_Console", "Win32_System_JobObjects", "Win32_System_Memory", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 # Escenarios de caída con procesos de verdad; el propio ejecutable de la prueba
@@ -79,3 +74,7 @@ vantare-ipc = { workspace = true, features = ["test-support"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 vantare-services = { workspace = true, features = ["network", "test-support"] }
 getrandom = "0.3"
+
+[target.'cfg(windows)'.dev-dependencies]
+# Las grabaciones que adopta el instalador se podan igual (prune_tests).
+vantare-installer = { path = "../installer", default-features = false, features = ["write-engine"] }

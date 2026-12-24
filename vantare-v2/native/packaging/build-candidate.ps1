@@ -1,12 +1,12 @@
 ﻿# Repository build tool. Its output contains only motor 2 binaries and manifests.
 #requires -Version 5.1
-[CmdletBinding()]
+[CmdletBinding(PositionalBinding=$false)]
 param(
-    [Parameter(Mandatory)][string]$Version,
-    [Parameter(Mandatory)][ValidateSet('nightly','testers','master','beta',IgnoreCase=$false)][string]$Channel,
-    [Parameter(Mandatory)][string]$OutputDirectory,
-    [ValidateSet('Debug','Release')][string]$BuildProfile='Release',
-    [string]$ConfigFile,
+    [Parameter(Position=0,Mandatory)][string]$Version,
+    [Parameter(Position=1,Mandatory)][ValidateSet('nightly','testers','master','beta',IgnoreCase=$false)][string]$Channel,
+    [Parameter(Position=2,Mandatory)][string]$OutputDirectory,
+    [Parameter(Position=3)][ValidateSet('Debug','Release')][string]$BuildProfile='Release',
+    [Parameter(Position=4)][string]$ConfigFile,
     [switch]$AllowDirty
 )
 Set-StrictMode -Version Latest
@@ -80,14 +80,20 @@ try{
     Push-Location $native
     try{
         # The queue exports Machine > process jobs; do not override it with -j 2.
-        $args=@('build','--workspace','--exclude','vantare-admin','--exclude','vantare-installer','--exclude','vantare-hub','--exclude','vantare-hub-host','--bins','--target','x86_64-pc-windows-msvc','--locked','--offline','--timings')
-        if($BuildProfile -ceq 'Release'){$args+='--release'}
-        & pwsh -NoProfile -File scripts/compilar.ps1 cargo @args
-        if($LASTEXITCODE){throw 'Falló la compilación offline'}
-        $hostArgs=@('build','-p','vantare-hub-host','--bin','vantare-hub-host','--target','x86_64-pc-windows-msvc','--locked','--offline')
-        if($BuildProfile -ceq 'Release'){$hostArgs+='--release'}
-        & pwsh -NoProfile -File scripts/compilar.ps1 cargo @hostArgs
-        if($LASTEXITCODE){throw 'Falló el anfitrión Rust aislado'}
+        $goSource=Join-Path $native '../core-go'
+        $goTarget=Join-Path $destination '.build-data/go-bin'
+        $gitBash=Join-Path (Split-Path (Get-Command git.exe).Source) '../bin/bash.exe'
+        if(-not (Test-Path -LiteralPath $gitBash -PathType Leaf)){$gitBash=(Get-Command bash).Source}
+        $script=(Join-Path $goSource 'compilar.sh').Replace('\','/')
+        & $gitBash $script ($goTarget.Replace('\','/'))
+        if($LASTEXITCODE){throw 'Falló la compilación Go'}
+        $goBins=@('vantare.exe','vantare-core.exe','vantare-services.exe','vantare-engineer.exe','vantare-hub-host.exe')
+        $rustArgs=@('build','--target','x86_64-pc-windows-msvc','--locked','--offline')
+        if($BuildProfile -ceq 'Release'){$rustArgs+='--release'}
+        & pwsh -NoProfile -File scripts/compilar.ps1 cargo @rustArgs -p vantare-ui -p vantare-storage -p vantare-runtime --bin vantare-overlays --bin vantare-import-profile --bin vantare-storage --bin vantare-grabar-lmu --bin vantare-grabar-acc
+        if($LASTEXITCODE){throw 'Falló la compilación de los auxiliares Rust'}
+        & pwsh -NoProfile -File scripts/compilar.ps1 cargo @rustArgs -p vantare-installer --no-default-features --features write-engine --bin vantare-motor
+        if($LASTEXITCODE){throw 'Falló la compilación de vantare-motor'}
         $metadata=& cargo metadata --offline --locked --format-version 1 --filter-platform x86_64-pc-windows-msvc|ConvertFrom-Json
         if($LASTEXITCODE){throw 'No se pudo leer cargo metadata'}
         Assert-NativeDistributionFeatures @($metadata.resolve.nodes|ForEach-Object {$_.features})
@@ -127,8 +133,8 @@ try{
     foreach($bin in $bins){
         $name="$bin.exe"
         $artifact=Get-PublicArtifact $name $inventory
-        # The only external executable is Rune.
-        $source=Join-Path $(if($name -cin $inventory.external_bins){Join-Path $runeTarget $outputs}else{$target}) $artifact
+        # Rune has a separate Rust target. The Hub host keeps its public alias.
+        $source=Join-Path $(if($name -cin $inventory.external_bins){Join-Path $runeTarget $outputs}elseif($artifact -cin $goBins){$goTarget}else{$target}) $artifact
         Assert-NativeDistributionBinary $source
         Assert-NativeStaticCrt $source $dumpbin
         if($bin -ceq 'vantare-overlays-rune' -and $BuildProfile -ceq 'Release'){

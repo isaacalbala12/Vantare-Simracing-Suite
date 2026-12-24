@@ -35,9 +35,9 @@ interface UiState {
   commands: (open: boolean) => void;
   notices: (open: boolean) => void;
 }
-function createUi() {
+export function createUi() {
   return createStore<UiState>((set) => ({
-    section: "settings",
+    section: "home",
     studioLastSelected: null,
     rememberStudio: (studioLastSelected) => set({ studioLastSelected }),
     sidebarCollapsed: window.innerWidth < 1500,

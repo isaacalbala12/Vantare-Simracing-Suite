@@ -1,5 +1,6 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useRef } from "react";
 import type { StrategyComputeForm } from "../../../contract/generated/strategy";
+import { useDraft } from "../../app/drafts";
 import { Icon } from "../../assets/icons/Icon";
 import { strategy as t } from "../../i18n/strategy";
 
@@ -54,9 +55,11 @@ export function Wizard({
   create: (form: StrategyComputeForm) => void;
   pending: boolean;
 }) {
-  const [step, setStep] = useState(0);
-  const { v, id, field, errorSummary, validate, clearErrors } =
-    useStrategyForm(initial);
+  const [step, setStep] = useDraft("strategy.step", 0);
+  const { v, id, field, errorSummary, validate, clearErrors } = useStrategyForm(
+    "strategy.form.wizard",
+    initial,
+  );
   const advancedSection = useRef<HTMLDetailsElement>(null);
   const focusTitle = useCallback(
     (node: HTMLHeadingElement | null) => node?.focus(),

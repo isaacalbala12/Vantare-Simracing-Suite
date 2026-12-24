@@ -1,0 +1,386 @@
+package strategy
+
+import (
+	"errors"
+	"slices"
+	"strconv"
+)
+
+type dimensions struct {
+	Weather              *WeatherPlan    `json:"weather"`
+	DriverProfiles       []DriverProfile `json:"driverProfiles" serde:"default"`
+	DriverSequence       []string        `json:"driverSequence" serde:"default"`
+	TyreInventory        *TyreInventory  `json:"tyreInventory"`
+	CompoundPace         []CompoundPace  `json:"compoundPace" serde:"default"`
+	InitialFuelLiters    *Scalar         `json:"initialFuelLiters"`
+	InitialVEPercent     *Scalar         `json:"initialVEPercent"`
+	FuelWeight           *fuelWeight     `json:"fuelWeight"`
+	SavingCost           *savingCost     `json:"savingCost"`
+	Projection           any             `json:"projection"`
+	Observed             any             `json:"observed"`
+	BaseLapClimateBucket *string         `json:"baseLapClimateBucket"`
+	RaceDurationSeconds  *F64            `json:"raceDurationSeconds"`
+}
+
+type fuelWeight struct {
+	Presence        string `json:"presence"`
+	SecondsPerLiter F64    `json:"secondsPerLiter"`
+	Provenance      any    `json:"provenance"`
+	Confidence      any    `json:"confidence"`
+}
+
+type savingCost struct {
+	Presence   string        `json:"presence"`
+	Provenance any           `json:"provenance"`
+	Confidence any           `json:"confidence"`
+	Role       string        `json:"role"`
+	Levels     []savingLevel `json:"levels"`
+}
+
+type savingLevel struct {
+	Level           string `json:"level"`
+	FuelSavedPerLap F64    `json:"fuelSavedPerLap"`
+	VESavedPerLap   F64    `json:"veSavedPerLap"`
+	TimeCostPerLap  F64    `json:"timeCostPerLap"`
+}
+
+type extraRules struct {
+	AllowedCompoundsByClimate map[string][]string    `json:"allowedCompoundsByClimate" serde:"default"`
+	DriverLimits              map[string]DriverLimit `json:"driverLimits" serde:"default"`
+	MandatoryCompounds        []string               `json:"mandatoryCompounds" serde:"default"`
+}
+
+// mounted son las ruedas de un tramo: su compuesto (vacío si la carrera no los
+// distingue) y las vueltas que ya llevan al empezarlo.
+type mounted struct {
+	compound string
+	age      uint32
+}
+
+// model es el mismo para la búsqueda, el replay y los recursos del editor.
+type model struct {
+	input      Input
+	dims       dimensions
+	res        resources // combustible y energía
+	levels     []savingLevel
+	fuelWeight float64
+	tyres      tyreModel
+	drivers    []driver
+	weather    weatherModel
+	pacePoints []CurvePoint
+	paceTail   float64
+	rules      extraRules
+}
+
+func require(ok bool, field string) error {
+	if ok {
+		return nil
+	}
+	return errors.New("invalid_input: " + field)
+}
+
+func newModel(input *Input) (*model, error) {
+	var dims dimensions
+	if err := decodeStrict(normalize(objectOrEmpty(input.Extra)), &dims); err != nil {
+		return nil, errors.New("unsupported_native_dimension: " + err.Error())
+	}
+	if dims.BaseLapClimateBucket != nil && *dims.BaseLapClimateBucket == "" {
+		dims.BaseLapClimateBucket = nil
+	}
+	scalar := *input
+	scalar.Extra, scalar.EventRules.Extra = nil, nil
+	if invalid := scalar.validateScalars(); invalid != nil {
+		return nil, errors.New(invalid.Message)
+	}
+	c := inputChecks()
+	for _, load := range []struct {
+		initial  *Scalar
+		capacity F64
+	}{{dims.InitialFuelLiters, scalar.FuelCapacityLiters.Value}, {dims.InitialVEPercent, scalar.VECapacityPercent.Value}} {
+		if load.initial != nil {
+			c.do(load.initial.validate(true))
+			c.check(load.initial.Value <= load.capacity, "initial resource exceeds capacity")
+		}
+	}
+	if c.err != nil {
+		return nil, c.err
+	}
+	// `observed` es metadato en SolveV2, no otra autoridad para decidir.
+	pacePoints, paceTail, err := resolveProjection(&scalar, &dims)
+	if err != nil {
+		return nil, err
+	}
+	if bucket := dims.BaseLapClimateBucket; bucket != nil {
+		c.check(validBucket(*bucket), "baseLapClimateBucket")
+	}
+	if d := dims.RaceDurationSeconds; d != nil {
+		c.check(finite(float64(*d)) && *d > scalar.Formation.Seconds.Value, "raceDurationSeconds")
+	}
+	m := &model{input: scalar, dims: dims, pacePoints: pacePoints, paceTail: paceTail}
+	perLap := [2]F64{scalar.FuelPerLapLiters.Value, scalar.VEPerLapPercent.Value}
+	for i, capacity := range []F64{scalar.FuelCapacityLiters.Value, scalar.VECapacityPercent.Value} {
+		consumption := perLap[i]
+		if len(dims.DriverProfiles) > 0 && consumption == 0 && capacity > 0 {
+			consumption = 1
+		}
+		step := []F64{scalar.Discretization.FuelLiters, scalar.Discretization.VEPercent}[i]
+		m.res[i], err = newResource(float64(capacity), float64(consumption), float64(step), nil, scalar.RaceLaps)
+		c.do(err)
+		m.res[i].perLap = c.units(float64(perLap[i]))
+	}
+	// Las reservas se validan aunque no haya ningún candidato completo.
+	for i, reserve := range input.reserves() {
+		_, err = reserveAmount(reserve, float64(perLap[i]), scalar.RaceLaps)
+		c.do(err)
+	}
+	if w := dims.FuelWeight; w != nil {
+		c.check(w.Presence == "valid", "fuelWeight.presence")
+		c.declared(w.Provenance, w.Confidence)
+		c.nonnegative(w.SecondsPerLiter, "fuelWeight.secondsPerLiter")
+		m.fuelWeight = float64(w.SecondsPerLiter)
+	}
+	if c.err != nil {
+		return nil, c.err
+	}
+	if err := m.buildLevels(); err != nil {
+		return nil, err
+	}
+	if curve := get(dims.Projection, "fuelWeightCurve"); str(get(curve, "presence")) == "valid" {
+		m.fuelWeight = f64Or(get(curve, "slopeSecondsPerUnit"))
+	}
+	if m.tyres, err = newTyreModel(&m.input, dims.TyreInventory, dims.CompoundPace); err != nil {
+		return nil, err
+	}
+	if err := decodeStrict(normalize(objectOrEmpty(input.EventRules.Extra)), &m.rules); err != nil {
+		return nil, errors.New("invalid_input: eventRules: " + err.Error())
+	}
+	mandatory := map[string]bool{}
+	for _, compound := range m.rules.MandatoryCompounds {
+		_, known := m.tyres.compounds[compound]
+		c.check(known && !mandatory[compound], "mandatory compound absent or duplicate")
+		mandatory[compound] = true
+	}
+	if c.err != nil {
+		return nil, c.err
+	}
+	if m.drivers, err = buildDrivers(&m.input, dims.DriverProfiles, dims.DriverSequence, m.rules.DriverLimits, m.levels); err != nil {
+		return nil, err
+	}
+	m.weather, err = newWeatherModel(&m.input, dims.Weather, m.drivers, &m.tyres, m.rules.AllowedCompoundsByClimate, dims.Projection)
+	if err != nil {
+		return nil, err
+	}
+	return m, nil
+}
+
+func objectOrEmpty(m map[string]any) map[string]any {
+	if m == nil {
+		return map[string]any{}
+	}
+	return m
+}
+
+func (m *model) buildLevels() error {
+	selected, derived, err := selectedLevels(&m.dims)
+	if err != nil {
+		return err
+	}
+	m.levels = []savingLevel{{Level: "none"}}
+	used := func(l savingLevel) bool {
+		return l.FuelSavedPerLap != 0 || l.VESavedPerLap != 0 || l.TimeCostPerLap != 0
+	}
+	c := inputChecks()
+	costs := func(l savingLevel, prefix string) {
+		c.nonnegative(l.FuelSavedPerLap, prefix+" fuel")
+		c.nonnegative(l.VESavedPerLap, prefix+" VE")
+		c.nonnegative(l.TimeCostPerLap, prefix+" time")
+	}
+	saving := m.dims.SavingCost
+	seen := map[string]bool{}
+	if saving == nil {
+		if !derived {
+			return nil
+		}
+		c.check(len(selected) <= 16, "derived saving levels")
+		for _, level := range selected {
+			c.check(!seen[level.Level], "duplicate derived saving level")
+			seen[level.Level] = true
+			if used(level) {
+				m.levels = append(m.levels, level)
+			}
+		}
+		return c.err
+	}
+	c.check(saving.Presence == "valid", "savingCost.presence")
+	c.declared(saving.Provenance, saving.Confidence)
+	c.check(saving.Role == "fallback" || saving.Role == "user_override", "savingCost.role")
+	c.check(saving.Role != "user_override" || str(get(saving.Provenance, "kind")) == "manual", "savingCost.override")
+	c.check(len(saving.Levels) > 0 && len(saving.Levels) <= 16, "savingCost.levels")
+	for _, level := range saving.Levels {
+		c.check(level.Level != "" && level.Level != "none" && !seen[level.Level], "declared saving identifier")
+		seen[level.Level] = true
+		costs(level, "declared saving")
+	}
+	if !derived {
+		selected = saving.Levels
+	}
+	clear(seen)
+	for _, level := range selected {
+		c.check(level.Level != "" && level.Level != "none" && !seen[level.Level], "savingCost.level identifier")
+		seen[level.Level] = true
+		costs(level, "saving")
+		if len(m.dims.DriverProfiles) == 0 {
+			within := c.units(float64(level.FuelSavedPerLap)) <= m.res[0].perLap
+			within = within && c.units(float64(level.VESavedPerLap)) <= m.res[1].perLap
+			c.check(within, "saving exceeds consumption")
+		}
+		if used(level) {
+			m.levels = append(m.levels, level)
+		}
+	}
+	return c.err
+}
+
+func (m *model) level(id string) (*savingLevel, error) {
+	if id == "" {
+		id = "none"
+	}
+	i := slices.IndexFunc(m.levels, func(l savingLevel) bool { return l.Level == id })
+	if i < 0 {
+		return nil, errors.New("invalid_input: savingLevel not configured")
+	}
+	return &m.levels[i], nil
+}
+
+// usage es el consumo de `laps` vueltas desde `start`.
+func (m *model) usage(start, laps uint32, driverID string, level *savingLevel) (pair, error) {
+	var total pair
+	d, err := m.driver(driverID)
+	if err != nil {
+		return total, err
+	}
+	saved, err := unitsOf(level.FuelSavedPerLap, level.VESavedPerLap)
+	if err != nil {
+		return total, err
+	}
+	// Sin clima todas las vueltas consumen igual.
+	times, end := int64(1), start+laps
+	if len(m.weather.timeline) == 0 {
+		times, end = int64(laps), min(start+1, end)
+	}
+	for lap := start; lap < end; lap++ {
+		var one pair
+		for i, base := range d.use {
+			if one[i], err = m.weather.consumption(i == 0, lap, d.id, base); err != nil {
+				return total, err
+			}
+		}
+		one = one.minus(saved)
+		if err := require(one[0] >= 0 && one[1] >= 0, "saving exceeds weather consumption"); err != nil {
+			return total, err
+		}
+		total = total.plus(pair{one[0] * times, one[1] * times})
+	}
+	return total, nil
+}
+
+// stint evalúa un tramo. El desgaste de cada vuelta depende de la edad de las
+// ruedas en ella (#2691): la vuelta k del tramo cuenta con edad tyres.age + k.
+func (m *model) stint(start, laps uint32, fuel int64, driverID string, level *savingLevel, tyres mounted) (Evaluation, error) {
+	var e Evaluation
+	used, err := m.usage(start, 1, driverID, level)
+	if err != nil {
+		return e, err
+	}
+	d, err := m.driver(driverID)
+	if err != nil {
+		return e, err
+	}
+	count := float64(laps)
+	degradation := float64(m.input.DegradationPerLapSeconds.Value)
+	e.GreenSeconds = F64(count * d.base)
+	e.DegradationSeconds = F64(count * (count - 1) / 2 * degradation)
+	e.FuelWeightSeconds = F64((float64(count*amount(fuel)) - float64(count*(count-1)/2*amount(used[0]))) * m.fuelWeight)
+	e.SavingSeconds = F64(count * float64(level.TimeCostPerLap))
+	if tyres.age > 0 {
+		e.DegradationSeconds += F64(float64(count*float64(tyres.age)) * degradation)
+	}
+	if len(m.pacePoints) > 0 {
+		sum := 0.0
+		for lap := uint32(1); lap <= laps; lap++ {
+			sum += sortedCurveDelta(m.pacePoints, degradation, tyres.age+lap, m.paceTail)
+		}
+		e.DegradationSeconds = F64(sum)
+	}
+	if cost, ok := m.tyres.compounds[tyres.compound]; ok {
+		e.CompoundSeconds = F64(count * float64(cost.PaceDeltaSeconds))
+		sum := 0.0
+		for lap := uint32(1); lap <= laps; lap++ {
+			sum += cost.delta(tyres.age + lap)
+		}
+		e.DegradationSeconds = F64(sum)
+	}
+	weather, extra := m.weather.adjustment(tyres.compound, d.id, start, laps, tyres.age, &m.tyres)
+	e.WeatherSeconds = F64(weather)
+	e.DegradationSeconds += F64(extra)
+	if len(m.weather.timeline) > 0 {
+		sum, levelFuel := 0.0, fuel
+		for lap := start; lap < start+laps; lap++ {
+			sum += float64(amount(levelFuel) * m.fuelWeight)
+			used, err := m.usage(lap, 1, driverID, level)
+			if err != nil {
+				return e, err
+			}
+			levelFuel -= used[0]
+		}
+		e.FuelWeightSeconds = F64(sum)
+	}
+	e.total()
+	return e, require(finite(float64(e.TotalSeconds)), "cost overflow")
+}
+
+// pitTimes son los segundos de repostar, energía, ruedas, servicio y total.
+func (p *PitCost) times(fuelLiters, vePercent float64, changeTyres bool) (fuel, ve, tyre, service, total float64) {
+	fuel = fuelLiters / float64(p.RefuelRateLPerS.Value)
+	ve = vePercent / float64(p.VERatePPerS.Value)
+	if changeTyres {
+		tyre = float64(p.TyreSeconds.Value)
+	}
+	if p.ServiceMode == "parallel" {
+		service = max(fuel, ve, tyre)
+	} else {
+		service = fuel + ve + tyre
+	}
+	return fuel, ve, tyre, service, float64(p.TransitSeconds.Value) + service
+}
+
+// pit completa una parada con su coste y su desglose.
+func (m *model) pit(requested PitDecision) PitDecision {
+	p := &m.input.PitCost
+	fuel, ve, tyre, service, total := p.times(float64(requested.FuelLiters), float64(requested.VEPercent), requested.ChangeTyres)
+	provenance := map[string]any{"kind": "derived", "sourceId": "strategy.solver.v2"}
+	confidence := map[string]any{"level": "high", "basis": "deterministic candidate service cost"}
+	evidence := map[string]any{"provenance": provenance, "confidence": confidence}
+	sourced := func(v float64) map[string]any { return map[string]any{"value": F64(v), "evidence": evidence} }
+	transit := float64(p.TransitSeconds.Value)
+	assumption := func(field, unit, value string) any {
+		return map[string]any{"field": field, "unit": unit, "value": value, "provenance": provenance, "confidence": confidence}
+	}
+	number := func(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) }
+	pit := requested
+	pit.ServiceMode = p.ServiceMode
+	pit.PitCostInput = map[string]any{"entry": sourced(0), "transit": sourced(transit), "exit": sourced(0), "refuel": sourced(fuel),
+		"virtualEnergy": sourced(ve), "tyres": sourced(tyre), "serviceMode": p.ServiceMode, "modeSelection": evidence}
+	pit.PitBreakdown = map[string]any{"travelSeconds": F64(transit), "coreServiceSeconds": F64(service), "repairSeconds": F64(0),
+		"penaltySeconds": F64(0), "fixedSeconds": F64(transit), "variableSeconds": F64(service),
+		"overlapSavedSeconds": F64(fuel + ve + tyre - service), "totalSeconds": F64(total), "assumptions": []any{
+			assumption("pit.entry", "duration_seconds", "0"),
+			assumption("pit.transit", "duration_seconds", number(transit)),
+			assumption("pit.exit", "duration_seconds", "0"),
+			assumption("pit.refuel", "duration_seconds", number(fuel)),
+			assumption("pit.tyres", "duration_seconds", number(tyre)),
+			assumption("pit.virtualEnergy", "duration_seconds", number(ve)),
+			assumption("pit.serviceMode", "pit_service_mode", p.ServiceMode),
+		}}
+	return pit
+}

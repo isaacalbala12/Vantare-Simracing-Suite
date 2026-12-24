@@ -1,4 +1,5 @@
 import { EventEmitter } from "node:events";
+import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
@@ -6,7 +7,11 @@ import fixture from "../fixtures/ajustes-base.json";
 import { HOST_PROTOCOL_VERSION } from "../src/contract/generated/contract";
 import { launcherReviewChannel } from "../src/contract/launcher-review-bridge";
 
+const posted: unknown[] = [];
+const ports: EventEmitter[] = [];
 afterEach(() => {
+  posted.length = 0;
+  ports.length = 0;
   vi.resetModules();
   vi.unstubAllEnvs();
   vi.doUnmock("electron");
@@ -145,9 +150,14 @@ async function prepare(
       port1 = Object.assign(new EventEmitter(), {
         start: vi.fn(),
         close: vi.fn(),
-        postMessage: vi.fn(),
+        postMessage: vi.fn((message: unknown) => {
+          posted.push(message);
+        }),
       });
       port2 = {};
+      constructor() {
+        ports.push(this.port1);
+      }
     },
     nativeTheme: Object.assign(new EventEmitter(), {
       themeSource: "dark",
@@ -170,6 +180,10 @@ async function prepare(
     Notification: {},
   }));
   const hosts = vi.fn();
+  const listeners = new Set<(message: unknown) => void>();
+  const emit = (message: unknown) => {
+    for (const receive of listeners) receive(message);
+  };
   vi.doMock("../src/main/host", () => ({
     createHost: () => {
       hosts();
@@ -182,13 +196,27 @@ async function prepare(
               window: { ...fixture.window, minimized },
             }),
         send,
-        listen: () => () => {},
+        listen: (receive: (message: unknown) => void) => {
+          listeners.add(receive);
+          return () => listeners.delete(receive);
+        },
         close: vi.fn(),
       };
     },
   }));
   await import("../src/main/index");
-  return { windows, calls, send, app, ipc, openReview, hosts, exit, failure };
+  return {
+    windows,
+    calls,
+    send,
+    app,
+    ipc,
+    openReview,
+    hosts,
+    exit,
+    failure,
+    emit,
+  };
 }
 async function boot(
   minimized: boolean,
@@ -363,6 +391,47 @@ it("only opens the native review for the connected main frame and one ticket", a
   } finally {
     sender.emit("destroyed");
   }
+}, 15000);
+
+// Alt+F4 antes de que la interfaz conecte: la petición de cierre le espera (#3049).
+it("hands a close requested before the renderer connected to it", async () => {
+  const { window, connect, emit } = await boot(false);
+  const close = { kind: "closeRequested", reason: "window" };
+  emit(close);
+  connect();
+  const [channel, , ports] = window.webContents.mainFrame.postMessage.mock
+    .calls[0] as unknown as [string, null, unknown[]];
+  expect(channel).toBe("vantare:port");
+  expect(ports).toHaveLength(1);
+  expect(posted).toContainEqual(close);
+  window.webContents.emit("destroyed");
+}, 15000);
+
+// Lo que hay a medias al salir a pista se queda en el proceso principal (#3049).
+it("keeps drafts in the data folder and never forwards them to the host", async () => {
+  const { connect, send, window } = await boot(false);
+  connect();
+  const person = "a".repeat(64);
+  const file = join(
+    tmpdir(),
+    "vantare-startup-double",
+    "hub-ui",
+    "drafts.json",
+  );
+  const post = (data: unknown) => ports.at(-1)?.emit("message", { data });
+  post({ kind: "drafts.keep", person, drafts: { section: "strategy" } });
+  expect(existsSync(file)).toBe(true);
+  post({ kind: "drafts.restore", person });
+  expect(posted).toContainEqual({
+    kind: "drafts.restored",
+    person,
+    drafts: { section: "strategy" },
+  });
+  expect(existsSync(file)).toBe(false);
+  expect(send).not.toHaveBeenCalledWith(
+    expect.objectContaining({ kind: expect.stringMatching(/^drafts/) }),
+  );
+  window.webContents.emit("destroyed");
 }, 15000);
 
 // VANTA-138 P6 (#2785): `ready` lets the launcher confirm an updated generation

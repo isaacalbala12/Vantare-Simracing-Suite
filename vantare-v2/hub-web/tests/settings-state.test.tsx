@@ -740,6 +740,15 @@ describe("SettingsState through createMockHost and a real MessageChannel", () =>
     expect(hook.result.current.view?.appearance.palette).toBe("vantare");
   });
   it("keeps an error and recovery actions visible outside Settings", async () => {
+    // Inicio mide su tamaño y jsdom no trae ResizeObserver.
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
     const hook = mount(
       "ajustes-error",
       <>

@@ -1,18 +1,20 @@
 # Instalador nativo y paquete beta
 
-El Setup y Uninstall de `native/installer` y el lanzador `Vantare.exe` son el único motor instalado. El paquete contiene binarios Rust de motor 2, Electron en `hub-ui/`, recursos y `manifest.json`; `candidate.ps1`, `beta.ps1` y NSIS ya no se distribuyen. `installer-cleanup.ps1` sigue siendo la excepción mínima y permanente para borrar el desinstalador después de que salga su proceso.
+El Setup y Uninstall de `native/installer` gestionan las instalaciones de motor 2. `Vantare.exe` arranca la generación activa. El paquete de motor 2 contiene los binarios, Electron en `hub-ui/`, recursos y `manifest.json`; `candidate.ps1`, `beta.ps1` y NSIS ya no se distribuyen. `installer-cleanup.ps1` sigue siendo la excepción mínima y permanente para borrar el desinstalador después de que salga su proceso.
 
 ## Contrato de instalación
 
 - `VantareSetup.exe` verifica el ZIP, el manifiesto y los hashes antes de escribir. Cada generación vive en `generations/<id>`; `state.json` liga activa y anterior a sus manifiestos por SHA-256. `data/` se conserva en actualización, rollback y desinstalación salvo elección expresa del usuario.
-- La raíz contiene `Vantare.exe`, que se renueva al instalar, reparar y actualizar si difiere de la generación activa. El lanzador crea una sesión Rust para la generación activa. El Hub confirma una actualización pendiente mediante un token aleatorio de ese arranque. Un fallo de arranque restaura la generación anterior de motor 2 y ofrece Reparar. No se vuelve automáticamente a motor 1.
-- Feed, Check, Apply, Confirm, rollback, Register y SetStartup son Rust. `shell::sync` proyecta registro y accesos de Windows; los valores o accesos ajenos se conservan. La preferencia de inicio de instalaciones anteriores se migra una vez.
+- La raíz contiene `Vantare.exe`, que se renueva al instalar, reparar y actualizar si difiere de la generación activa. El lanzador crea una sesión para la generación activa. El Hub confirma una actualización pendiente mediante un token aleatorio de ese arranque. Un fallo de arranque restaura la generación anterior de motor 2 y ofrece Reparar. No se vuelve automáticamente a motor 1.
+- El instalador Rust ejecuta las mutaciones de Apply, Confirm, rollback, Register y SetStartup. `shell::sync` proyecta registro y accesos de Windows; los valores o accesos ajenos se conservan. La preferencia de inicio de instalaciones anteriores se migra una vez.
 - Uninstall retira solo los miembros de manifiestos ligados por SHA. De una generación que `state.json` ya no nombra se retiran, al confirmar un arranque y al desinstalar, los archivos que coinciden con su propio manifiesto; su `data/` y lo que no coincide se conservan (#2740, detalle en `installer/README.md`).
 - El indicador de arranque se retiró tras medir cinco aperturas del Hub release bajo QA: mediana 343 ms desde proceso hasta ventana visible.
 
 ## Construir y publicar
 
 `build-candidate.ps1` es herramienta del repositorio, no parte de la instalación. Construye los binarios mediante `native/scripts/compilar.ps1` con CRT estático (Rune, con su `CARGO_HOME` privado, en la subcarpeta `rune/` del destino de compilación; ver `../README.md`), verifica sus versiones y dependencias, genera el manifiesto y los ZIP de paquete y portable. `build-installer.ps1` empaqueta Setup/Uninstall; `sign-beta-manifest.ps1` y `publish-beta.ps1` preparan el feed. Esas herramientas no publican una release por sí solas y exigen un checkout limpio salvo `-AllowDirty` explícito.
+
+El lanzador, el núcleo, los servicios, el ingeniero y el anfitrión Electron se compilan con `core-go/compilar.sh` (hace falta Go y Git Bash). El anfitrión se publica como `bin/vantare-hub.exe`. `bin/vantare-motor.exe`, el Setup, el desinstalador, los overlays, el almacenamiento y las utilidades son de Rust: `-BuildProfile` elige su perfil de Cargo; los de Go se compilan siempre para publicación.
 
 El inventario público cerrado está en `public-inventory.json`: una lista de EXE y los recursos aprobados, sin `ui/fixtures/layouts/` ni `telemetry-real/`. Cada artefacto publicable, incluido Setup, exige su `.sha256`. `build-tooling-tests.ps1 -QaRoot <raíz QA>` verifica la entrada UTF-8, el inventario, los sidecars y el manifiesto; con `-Verifier <matrix-verifier.exe>` comprueba además la firma de ida y vuelta con acentos. Tras una actualización confirmada no hay rollback manual: una versión nueva requiere otro paquete firmado.
 
@@ -171,25 +173,5 @@ El publicador heredado rechaza ZIP>128MiB antes de firmar o crear Setup.
 no es un override runtime ni cambia el verificador antiguo. La distribución
 prohíbe esa feature y su marcador. Tests normales rechazan firmas QA; el gate
 QA aislado prueba aceptación y cero peticiones ZIP al exceder los límites.
-Desde #2771 la feature implica `installer-qa`: ese `vantare.exe` solo arranca
-`--root` o `--session` con el contexto Windows aislado inyectado, y `stage` y
-`apply` solo operan bajo el guard QA. Activar solo `vantare-services/hub-update-qa`
-no compila: el binario `vantare` exige que coincida con su propia feature.
-El marcador y la clave TEST viven en estáticos `#[used]`. El lenguaje no promete
-que el enlazador los conserve enteros en el EXE final, así que no se da por
-supuesto: `hub-update-qa-exe-tests.ps1` comprueba en el EXE real (Debug en
-instalación, Release en distribución) que esos bytes están seguidos, que el gate
-lo rechaza y que el candidato limpio no los lleva.
-
-Transporte QA (#2771, PR B). Solo con `hub-update-qa`, `stage()` consulta el
-feed en `http://127.0.0.1:<puerto>` en lugar de GitHub. Traduce únicamente la
-lista de releases y las dos descargas `hub-beta-v<versión>` de nombre fijo. El
-puerto sale del archivo `qa-feed-port` de la raíz, leído después del guard QA.
-No hay redirecciones ni proxy, y la oferta guardada conserva la URL firmada.
-**Riesgo aceptado:** la clave TEST es pública (semilla `[42; 32]`). Cualquier
-proceso del mismo equipo que ocupe ese puerto, o que escriba `qa-feed-port` en
-la raíz, puede servir paquetes que esta build acepta. Por eso solo opera en el
-contexto aislado que exigen los guards (sesión, `stage`, `apply` y el propio
-archivo de puerto, bajo `D:/VantareServer/qa` o el temporal del runner), y la
-distribución nunca la contiene. Como mucho elige otro puerto de `127.0.0.1`:
-no cambia el host ni la ruta.
+Desde #3049 la feature es solo de las pruebas de `vantare-services`: `vantare`
+no compila con ella y ningún otro paquete la activa.

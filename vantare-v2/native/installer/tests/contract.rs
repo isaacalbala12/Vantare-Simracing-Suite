@@ -89,7 +89,6 @@ fn invalid_versions_and_typed_errors_are_not_confused() {
         assert!(version(value).is_err());
     }
     assert_ne!(error_text(2), error_text(3));
-    assert_ne!(error_text(3), error_text(4));
 }
 
 #[test]

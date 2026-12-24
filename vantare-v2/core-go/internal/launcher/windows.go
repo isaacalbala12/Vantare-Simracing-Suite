@@ -1,0 +1,233 @@
+package launcher
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"path/filepath"
+	"slices"
+	"strings"
+	"unsafe"
+
+	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
+)
+
+const stillActive = 259
+
+// Variable solo para probar el proceso que muere durante la enumeración.
+var exitCodeOf = windows.GetExitCodeProcess
+
+// RunningAll devuelve los PID vivos cuya imagen es exactamente ese ejecutable.
+// Un proceso inaccesible se omite sin adquirir autoridad sobre él.
+func RunningAll(path string) ([]uint32, error) {
+	expected, err := Canonicalize(path)
+	if err != nil {
+		return nil, fmt.Errorf("identidad del ejecutable: %w", err)
+	}
+	snapshot, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
+	if err != nil {
+		return nil, fmt.Errorf("enumerar procesos: %w", err)
+	}
+	defer windows.CloseHandle(snapshot)
+	entry := windows.ProcessEntry32{}
+	entry.Size = uint32(unsafe.Sizeof(entry))
+	buffer := make([]uint16, 32768)
+	// Solo se canoniza la imagen cuyo nombre puede coincidir.
+	name := filepath.Base(expected)
+	var pids []uint32
+	for err = windows.Process32First(snapshot, &entry); err == nil; err = windows.Process32Next(snapshot, &entry) {
+		process, openErr := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, entry.ProcessID)
+		if openErr != nil {
+			continue
+		}
+		length := uint32(len(buffer))
+		var code uint32
+		if windows.QueryFullProcessImageName(process, 0, &buffer[0], &length) == nil {
+			raw := windows.UTF16ToString(buffer[:length])
+			// Un nombre corto 8.3 lleva `~`: ahí hay que resolver para comparar.
+			if strings.EqualFold(filepath.Base(raw), name) || strings.Contains(filepath.Base(raw), "~") {
+				if image, imageErr := Canonicalize(raw); imageErr == nil && equalASCII(image, expected) {
+					if exitErr := exitCodeOf(process, &code); exitErr != nil {
+						windows.CloseHandle(process)
+						return nil, fmt.Errorf("estado del proceso: %w", exitErr)
+					}
+					if code == stillActive {
+						pids = append(pids, entry.ProcessID)
+					}
+				}
+			}
+		}
+		windows.CloseHandle(process)
+	}
+	if !errors.Is(err, windows.ERROR_NO_MORE_FILES) {
+		return nil, fmt.Errorf("enumerar procesos: %w", err)
+	}
+	slices.Sort(pids)
+	return pids, nil
+}
+
+// FirstRunning devuelve el primer PID vivo; 0 si no está abierto.
+func FirstRunning(path string) (uint32, error) {
+	pids, err := RunningAll(path)
+	if err != nil || len(pids) == 0 {
+		return 0, err
+	}
+	return pids[0], nil
+}
+
+// LMUOpen dice si LMU está abierto mirando solo el nombre de la imagen: un
+// vistazo a la lista de procesos, sin abrir ninguno ni buscar la instalación.
+// Con una ruta puesta a mano manda el nombre de ese ejecutable.
+func LMUOpen(document Document) (bool, error) {
+	name := "Le Mans Ultimate.exe"
+	if app := document.app("lmu"); app != nil && app.Executable != nil {
+		name = filepath.Base(*app.Executable)
+	}
+	snapshot, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
+	if err != nil {
+		return false, fmt.Errorf("enumerar procesos: %w", err)
+	}
+	defer windows.CloseHandle(snapshot)
+	entry := windows.ProcessEntry32{Size: uint32(unsafe.Sizeof(windows.ProcessEntry32{}))}
+	for err = windows.Process32First(snapshot, &entry); err == nil; err = windows.Process32Next(snapshot, &entry) {
+		if strings.EqualFold(windows.UTF16ToString(entry.ExeFile[:]), name) {
+			return true, nil
+		}
+	}
+	if !errors.Is(err, windows.ERROR_NO_MORE_FILES) {
+		return false, fmt.Errorf("enumerar procesos: %w", err)
+	}
+	return false, nil
+}
+
+func openKey(root registry.Key, path string, view uint32) (registry.Key, bool, error) {
+	key, err := registry.OpenKey(root, path, registry.READ|view)
+	if errors.Is(err, fs.ErrNotExist) {
+		return 0, false, nil
+	}
+	if err != nil {
+		return 0, false, fmt.Errorf("abrir registro Launcher: %w", err)
+	}
+	return key, true, nil
+}
+
+// text lee REG_SZ o REG_EXPAND_SZ expandido; ausente es "".
+func text(key registry.Key, name string) (string, error) {
+	value, kind, err := key.GetStringValue(name)
+	if errors.Is(err, registry.ErrNotExist) {
+		return "", nil
+	}
+	if err == nil && kind == registry.EXPAND_SZ {
+		value, err = registry.ExpandString(value)
+	}
+	if err != nil {
+		return "", fmt.Errorf("leer valor Launcher: %w", err)
+	}
+	return value, nil
+}
+
+func dword(key registry.Key, name string) (uint64, error) {
+	value, kind, err := key.GetIntegerValue(name)
+	if errors.Is(err, registry.ErrNotExist) {
+		return 0, nil
+	}
+	if err == nil && kind != registry.DWORD {
+		err = registry.ErrUnexpectedType
+	}
+	if err != nil {
+		return 0, fmt.Errorf("leer DWORD Launcher: %w", err)
+	}
+	return value, nil
+}
+
+const uninstallKey = `SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall`
+
+func matchesCatalog(display string) bool {
+	display = lowerASCII(display)
+	return slices.ContainsFunc(Catalog, func(app CatalogApp) bool {
+		return slices.ContainsFunc(app.Matchers, func(m string) bool { return strings.Contains(display, m) })
+	})
+}
+
+func uninstallEntry(root registry.Key, name string, view uint32, sources *Sources) error {
+	key, ok, err := openKey(root, uninstallKey+`\`+name, view)
+	if !ok {
+		return err
+	}
+	defer key.Close()
+	for _, flag := range []string{"SystemComponent", "NoRemove"} {
+		value, err := dword(key, flag)
+		if err != nil || value == 1 {
+			return err
+		}
+	}
+	parent, err := text(key, "ParentKeyName")
+	if err != nil || parent != "" {
+		return err
+	}
+	release, err := text(key, "ReleaseType")
+	if err != nil || slices.Contains([]string{"Update", "Hotfix", "SecurityUpdate", "ServicePack"}, release) {
+		return err
+	}
+	display, err := text(key, "DisplayName")
+	if err != nil || !matchesCatalog(display) {
+		return err
+	}
+	location, err := text(key, "InstallLocation")
+	if err != nil {
+		return err
+	}
+	// Se registra como encontrada aunque no tenga ruta; no se inventa ejecutable.
+	if !filepath.IsAbs(location) {
+		location = ""
+	}
+	sources.Registry = append(sources.Registry, Located{display, location})
+	return nil
+}
+
+func uninstall(root registry.Key, view uint32, sources *Sources) error {
+	parent, ok, err := openKey(root, uninstallKey, view)
+	if !ok {
+		return err
+	}
+	defer parent.Close()
+	const limit = 4096
+	names, err := parent.ReadSubKeyNames(limit + 1)
+	if len(names) <= limit && err != nil && !errors.Is(err, io.EOF) {
+		sources.Warnings = append(sources.Warnings, fmt.Sprintf("enumerar registro: %v", err))
+	}
+	if len(names) > limit {
+		names = names[:limit]
+		sources.Warnings = append(sources.Warnings, "registro truncado a 4096 claves por vista")
+	}
+	for _, name := range names {
+		if err := uninstallEntry(root, name, view, sources); err != nil {
+			sources.Warnings = append(sources.Warnings, err.Error())
+		}
+	}
+	return nil
+}
+
+func registrySources(sources *Sources) {
+	for _, hive := range []struct {
+		root registry.Key
+		view uint32
+	}{{registry.LOCAL_MACHINE, registry.WOW64_64KEY}, {registry.LOCAL_MACHINE, registry.WOW64_32KEY}, {registry.CURRENT_USER, 0}} {
+		if err := uninstall(hive.root, hive.view, sources); err != nil {
+			sources.Warnings = append(sources.Warnings, err.Error())
+		}
+	}
+	steam, ok, err := openKey(registry.CURRENT_USER, `Software\Valve\Steam`, 0)
+	if ok {
+		defer steam.Close()
+		var path string
+		if path, err = text(steam, "SteamPath"); err == nil && filepath.IsAbs(path) {
+			sources.SteamRoots = slices.Insert(sources.SteamRoots, 0, path)
+		}
+	}
+	if err != nil {
+		sources.Warnings = append(sources.Warnings, err.Error())
+	}
+}

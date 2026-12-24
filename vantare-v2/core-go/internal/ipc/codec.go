@@ -1,0 +1,293 @@
+package ipc
+
+import (
+	"encoding/binary"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+
+	"vantare/core/internal/domain"
+	"vantare/core/internal/jsonx"
+)
+
+const MaxMessage = 1 << 20
+const controlLimit = 64 << 10
+
+type TooLargeError struct{ Len int }
+
+func (e TooLargeError) Error() string {
+	return fmt.Sprintf("mensaje de %d bytes supera el límite", e.Len)
+}
+
+var (
+	ErrPeer        = errors.New("par no admitido")
+	ErrNotNewer    = errors.New("la revisión no supera la anterior")
+	ErrInvalidData = errors.New("datos IPC no válidos")
+)
+
+type Revision struct {
+	Epoch    uint64 `json:"epoch" required:"true"`
+	Sequence uint64 `json:"sequence" required:"true"`
+}
+
+func RevisionOf(s *domain.Snapshot) Revision { return Revision{s.Epoch, s.Sequence} }
+func (r Revision) Follows(last Revision) bool {
+	return r.Epoch > last.Epoch || r.Epoch == last.Epoch && r.Sequence > last.Sequence
+}
+func (r Revision) IsNewer(cursor *Revision) bool {
+	return cursor == nil || r.Epoch != cursor.Epoch || r.Sequence > cursor.Sequence
+}
+
+type HelloMessage struct {
+	MinVersion uint32    `json:"min_version" required:"true"`
+	MaxVersion uint32    `json:"max_version" required:"true"`
+	Cursor     *Revision `json:"cursor"`
+	Demand     *Demand   `json:"demand,omitempty"`
+}
+
+type WelcomeMessage struct {
+	Version uint32 `json:"version" required:"true"`
+}
+type RejectMessage struct {
+	Reason string `json:"reason" required:"true"`
+}
+
+type DemandSnapshotMessage struct {
+	Snapshot       WireSnapshot    `json:"snapshot" required:"true"`
+	Requested      Demand          `json:"requested" required:"true"`
+	Delivered      Demand          `json:"delivered" required:"true"`
+	RecordingEvent *RecordingEvent `json:"recordingEvent,omitempty" tolerant:"lenient"`
+}
+
+type Message struct {
+	Hello          *HelloMessage          `wire:"hello"`
+	Welcome        *WelcomeMessage        `wire:"welcome"`
+	Reject         *RejectMessage         `wire:"reject"`
+	Ping           *struct{}              `wire:"ping"`
+	Snapshot       *WireSnapshot          `wire:"snapshot"`
+	DemandSnapshot *DemandSnapshotMessage `wire:"demand_snapshot"`
+}
+
+func (m Message) MarshalJSON() ([]byte, error)     { return marshalExternal(m) }
+func (m *Message) UnmarshalJSON(data []byte) error { return decode(data, m, false) }
+func (Message) externalEnum()                      {}
+func Negotiate(minimum, maximum uint32) (uint32, bool) {
+	return DTOVersion, minimum <= DTOVersion && maximum >= DTOVersion
+}
+func Supports(version uint32) bool { return version == DTOVersion }
+
+func ReadMessage(r io.Reader) (Message, error) {
+	var scratch []byte
+	return ReadBuffered(r, &scratch)
+}
+func ReadBuffered(r io.Reader, scratch *[]byte) (Message, error) {
+	var message Message
+	if err := readFrame(r, scratch, MaxMessage, true); err != nil {
+		return message, err
+	}
+	if err := decodeWire(*scratch, &message); err != nil {
+		return Message{}, fmt.Errorf("JSON: %w", err)
+	}
+	return message, nil
+}
+
+// WriteMessage codifica message como JSON y lo envía en un marco.
+func WriteMessage(w io.Writer, message any) error {
+	var scratch []byte
+	return WriteBuffered(w, message, &scratch)
+}
+
+// WriteBuffered codifica message reutilizando scratch. Las fotos del camino
+// caliente van por WriteSnapshot y WriteDemandSnapshot.
+func WriteBuffered(w io.Writer, message any, scratch *[]byte) error {
+	body, err := jsonx.Marshal(message)
+	if err != nil {
+		return err
+	}
+	return sendFrame(w, append(append((*scratch)[:0], 0, 0, 0, 0), body...), scratch)
+}
+
+// sendFrame pone la longitud delante y escribe la trama de una vez.
+func sendFrame(w io.Writer, frame []byte, scratch *[]byte) error {
+	*scratch = frame
+	length := len(frame) - 4
+	if length > MaxMessage {
+		return TooLargeError{length}
+	}
+	binary.LittleEndian.PutUint32(frame, uint32(length))
+	return writeAll(w, frame)
+}
+func readFrame(r io.Reader, scratch *[]byte, limit int, allowEmpty bool) error {
+	var header [4]byte
+	if _, err := io.ReadFull(r, header[:]); err != nil {
+		return err
+	}
+	size := int(binary.LittleEndian.Uint32(header[:]))
+	if size > limit {
+		return TooLargeError{size}
+	}
+	if size == 0 && !allowEmpty {
+		return ErrInvalidData
+	}
+	if size > cap(*scratch) {
+		*scratch = make([]byte, size)
+	} else {
+		*scratch = (*scratch)[:size]
+	}
+	_, err := io.ReadFull(r, *scratch)
+	return err
+}
+func writeAll(w io.Writer, data []byte) error {
+	for len(data) > 0 {
+		n, err := w.Write(data)
+		if err != nil {
+			return err
+		}
+		if n <= 0 || n > len(data) {
+			return io.ErrShortWrite
+		}
+		data = data[n:]
+	}
+	return nil
+}
+func unmarshalWire(data []byte, dst any) error {
+	// El mismo tope de anidamiento y las mismas cadenas que serde.
+	if err := jsonx.Validate(data); err != nil {
+		return ErrInvalidData
+	}
+	return json.Unmarshal(data, dst)
+}
+
+func readControlFrame(r io.Reader) ([]byte, error) {
+	var body []byte
+	if err := readFrame(r, &body, controlLimit, false); err != nil {
+		var tooLarge TooLargeError
+		if errors.As(err, &tooLarge) {
+			return nil, ErrInvalidData
+		}
+		return nil, err
+	}
+	return body, nil
+}
+func ControlRead[T any](r io.Reader) (T, error) {
+	var value T
+	data, err := readControlFrame(r)
+	if err != nil {
+		return value, err
+	}
+	if err = unmarshalWire(data, &value); err != nil {
+		return value, ErrInvalidData
+	}
+	return value, nil
+}
+func ReadRequest(r io.Reader) (ControlRequest, error) {
+	var out ControlRequest
+	data, err := readControlFrame(r)
+	if err != nil {
+		return out, err
+	}
+	if err = checkVersion(data, ControlVersion); err != nil {
+		return out, err
+	}
+	if err = unmarshalWire(data, &out); err != nil {
+		return out, ErrInvalidData
+	}
+	return out, nil
+}
+func checkVersion(data []byte, want uint32) error {
+	var header struct {
+		Version uint32 `json:"version" required:"true"`
+	}
+	if decodeObject(data, &header, false) != nil {
+		return ErrInvalidData
+	}
+	if header.Version != want {
+		return VersionMismatch{}
+	}
+	return nil
+}
+func ControlWrite(w io.Writer, value any) error {
+	data, err := jsonx.Marshal(value)
+	if err != nil || len(data) > controlLimit {
+		return ErrInvalidData
+	}
+	return writeFramed(w, data)
+}
+func writeFramed(w io.Writer, data []byte) error {
+	var header [4]byte
+	binary.LittleEndian.PutUint32(header[:], uint32(len(data)))
+	if err := writeAll(w, header[:]); err != nil {
+		return err
+	}
+	if err := writeAll(w, data); err != nil {
+		return err
+	}
+	if f, ok := w.(interface{ Flush() error }); ok {
+		return f.Flush()
+	}
+	return nil
+}
+func ServicesRead[T any](r io.Reader) (T, error) {
+	var out T
+	var data []byte
+	if err := readFrame(r, &data, MaxTriageFrame, false); err != nil {
+		var tooLarge TooLargeError
+		if errors.As(err, &tooLarge) {
+			return out, ErrInvalidData
+		}
+		return out, err
+	}
+	// Rust la lee primero como Value: claves repetidas, profundidad y rango.
+	if len(data) > servicesLimit(data) || jsonx.Validate(data) != nil {
+		return out, ErrInvalidData
+	}
+	data, err := normalizeValue(data)
+	if err != nil || json.Unmarshal(data, &out) != nil {
+		return out, ErrInvalidData
+	}
+	return out, nil
+}
+func ServicesWrite(w io.Writer, value any) error {
+	data, err := jsonx.Marshal(value)
+	if err != nil {
+		return ErrInvalidData
+	}
+	// Rust pasa por un Value: claves ordenadas.
+	data, err = normalizeValue(data)
+	if err != nil || len(data) > servicesLimit(data) {
+		return ErrInvalidData
+	}
+	return writeFramed(w, data)
+}
+func servicesLimit(data []byte) int {
+	var header struct {
+		Result *string `json:"result"`
+		Reply  *struct {
+			Result *string `json:"result"`
+		} `json:"reply"`
+	}
+	if json.Unmarshal(data, &header) == nil {
+		result := header.Result
+		if result == nil && header.Reply != nil {
+			result = header.Reply.Result
+		}
+		if result != nil && *result == ServicesReplyTriagePreview {
+			return MaxTriageFrame
+		}
+	}
+	return MaxFrame
+}
+func ResponseVersionMismatch(data []byte) bool {
+	var envelope struct {
+		Version *uint64 `json:"version"`
+		Reply   *struct {
+			Policy *struct {
+				Version *uint64 `json:"version"`
+			} `json:"policy"`
+		} `json:"reply"`
+	}
+	_ = json.Unmarshal(data, &envelope)
+	return envelope.Version != nil && *envelope.Version != ServicesVersion ||
+		envelope.Reply != nil && envelope.Reply.Policy != nil && envelope.Reply.Policy.Version != nil && *envelope.Reply.Policy.Version != ControlVersion
+}

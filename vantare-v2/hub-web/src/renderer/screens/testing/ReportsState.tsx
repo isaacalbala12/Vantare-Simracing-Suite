@@ -26,6 +26,7 @@ import {
 } from "../../../contract/generated/contract";
 import { isReportFields } from "../../../contract/testing-validation";
 import { useAccountSession } from "../../app/AccountSession";
+import { useDraft } from "../../app/drafts";
 import { coreKey, offline, useHost } from "../../app/Host";
 import { HostFailure, ReportCloseDiscarded } from "../../bridge/client";
 import type { CloseDraftSave } from "../../bridge/report-close";
@@ -57,6 +58,9 @@ const empty = (): ReportFields => ({
   observedText: "",
   contextText: "",
 });
+type AnswerDraft = { id?: string; score: number; note: string };
+const noNotes = { title: "", body: "" };
+const noAnswer: AnswerDraft = { score: 3, note: "" };
 function useReportsState() {
   const { client } = useHost();
   const accountSession = useAccountSession();
@@ -106,12 +110,11 @@ function useReportsState() {
   });
   const [legacy, setLegacy] = useState<LegacyMigration>("none");
   const [consent, setConsent] = useState(false);
-  const [localNotes, setLocalNotes] = useState({ title: "", body: "" });
-  const [answerDraft, setAnswerDraft] = useState<{
-    id?: string;
-    score: number;
-    note: string;
-  }>({ score: 3, note: "" });
+  const [localNotes, setLocalNotes] = useDraft("reports.notes", noNotes);
+  const [answerDraft, setAnswerDraft] = useDraft<AnswerDraft>(
+    "reports.answer",
+    noAnswer,
+  );
   const answering = useRef(false);
   const failedRequest = useRef<
     Exclude<Request, { method: "window.close" }> | undefined
@@ -476,6 +479,42 @@ function useReportsState() {
       document.removeEventListener("visibilitychange", hidden);
     };
   }, []);
+  // Sin acceso o sin núcleo: se abandona lo que esté en marcha y lo pedido al
+  // servidor. Lo que la persona ha escrito se queda.
+  const suspend = useCallback(() => {
+    cancellation.current.abort();
+    cancellation.current = new AbortController();
+    generation.current++;
+    state.current.available = false;
+    state.current.participation = { reports: [], questionnaires: [] };
+    queue.current = Promise.resolve();
+    inflight.current = undefined;
+    attempt.current = undefined;
+    removingScreenshot.current = false;
+    sending.current = false;
+    answering.current = false;
+    closePermit.current = undefined;
+    closeEpoch.current = undefined;
+    failedRequest.current = undefined;
+    setFailure(undefined);
+    // Con cambios sin guardar el editor sigue como está y se guardará al volver.
+    if (JSON.stringify(state.current.fields) === state.current.saved) {
+      state.current.loaded = false;
+      setLoaded(false);
+    }
+    setCloseBlocked(false);
+    setCloseConfirmation(false);
+    setCloseSaveFailed(false);
+    setBusy(false);
+    setPreview(undefined);
+    setReceipt(undefined);
+    setConsent(false);
+    setParticipation({ reports: [], questionnaires: [] });
+    setParticipationLoaded(false);
+    setMessage("");
+    setError(false);
+  }, []);
+  // Otra persona: no queda nada de la anterior.
   const invalidate = useCallback(() => {
     const previous = state.current;
     if (
@@ -489,10 +528,7 @@ function useReportsState() {
       triageHasText.current?.()
     )
       setSessionDiscarded(true);
-    cancellation.current.abort();
-    cancellation.current = new AbortController();
-
-    generation.current++;
+    suspend();
     draftRevision.current = null;
     unresolvedDraftConflict.current = false;
     state.current = {
@@ -504,59 +540,50 @@ function useReportsState() {
       answerDraft: { score: 3, note: "" },
       participation: { reports: [], questionnaires: [] },
     };
-    queue.current = Promise.resolve();
-    inflight.current = undefined;
-    attempt.current = undefined;
-    removingScreenshot.current = false;
     clearTriage.current?.();
-    setFailure(undefined);
-    sending.current = false;
-    answering.current = false;
     setAnswerDraft({ score: 3, note: "" });
-    closePermit.current = undefined;
-    setCloseBlocked(false);
-    setCloseConfirmation(false);
-    setCloseSaveFailed(false);
-    closeEpoch.current = undefined;
-    failedRequest.current = undefined;
-    setBusy(false);
     setLocalNotes({ title: "", body: "" });
     setFields(empty());
     setSaved(JSON.stringify(empty()));
     setLoaded(false);
     setDraftExists(false);
     setScreenshots([]);
-    setPreview(undefined);
-    setReceipt(undefined);
-    setConsent(false);
-    setParticipation({ reports: [], questionnaires: [] });
-    setParticipationLoaded(false);
     setSessionReceipts([]);
     setLegacy("none");
-    setMessage("");
-    setError(false);
-  }, []);
+  }, [suspend, setAnswerDraft, setLocalNotes]);
   useLayoutEffect(() => {
     const observe = () => {
       const next = accountSession.getSnapshot();
-      if (observedGeneration.current !== next.generation || !next.confirmed) {
+      if (observedGeneration.current !== next.generation) {
         observedGeneration.current = next.generation;
         invalidate();
-      }
+      } else if (!next.confirmed) suspend();
     };
     observe();
     return accountSession.subscribe(observe);
-  }, [accountSession, invalidate]);
+  }, [accountSession, invalidate, suspend]);
   useLayoutEffect(() => {
-    if (
-      identity.current !== client ||
-      !core.access.verified ||
-      core.access.blocked
-    ) {
+    if (identity.current !== client) {
       identity.current = client;
       invalidate();
-    }
-  }, [client, core.access.verified, core.access.blocked, invalidate]);
+    } else if (!core.access.verified || core.access.blocked) suspend();
+  }, [client, core.access.verified, core.access.blocked, invalidate, suspend]);
+  // Salir a pista cierra el Hub sin preguntar; el autoguardado aún puede no haber salido.
+  const liveSave = useRef<
+    () => Extract<Request, { method: "draft.save" }> | undefined
+  >(() => undefined);
+  liveSave.current = () =>
+    loaded &&
+    dirty &&
+    !unresolvedDraftConflict.current &&
+    isReportFields(fields)
+      ? {
+          method: "draft.save",
+          fields,
+          expectedRevision: draftRevision.current,
+        }
+      : undefined;
+  useEffect(() => client?.addLiveSave?.(() => liveSave.current()), [client]);
   useEffect(() => () => cancellation.current.abort(), []);
   function edit(patch: Partial<ReportFields>) {
     setSessionDiscarded(false);

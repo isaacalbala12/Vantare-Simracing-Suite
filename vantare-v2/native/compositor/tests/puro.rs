@@ -722,3 +722,58 @@ fn muelle_contra_integracion_runge_kutta() {
         }
     }
 }
+
+/// El relleno separa también el texto, no solo agranda su caja: en una pastilla
+/// que mide lo que su texto, el texto no puede empezar en el borde.
+#[test]
+fn el_texto_empieza_despues_de_su_relleno() {
+    for (relleno, alinear, x, ancho) in [
+        (json!([0, 5]), "inicio", 5.0, 28.0),
+        (json!([0, 5]), "fin", 5.0, 28.0),
+        // En el mismo sitio, y con sitio de sobra antes de cortarse.
+        (json!([0, 5]), "centro", 0.0, 38.0),
+        (json!([0, 2, 0, 9]), "centro", 9.0, 28.0),
+        (json!([0, 2, 0, 9]), "inicio", 9.0, 28.0),
+        (json!(0), "inicio", 0.0, 28.0),
+    ] {
+        let mut r = receta();
+        let mut s = sistema();
+        let lados: Vec<Value> = relleno
+            .as_array()
+            .cloned()
+            .unwrap_or_default()
+            .iter()
+            .enumerate()
+            .map(|(i, v)| {
+                s["medida"][format!("lado{i}")] = v.clone();
+                json!(format!("$medida.lado{i}"))
+            })
+            .collect();
+        r["raiz"] = json!({ "tipo": "caja", "estilo": { "direccion": "fila" }, "hijos": [
+            { "tipo": "texto", "id": "pastilla", "texto": "abcd",
+              "estilo": { "tipo": "$tipo.fila", "color": "$color.a", "alinear_texto": alinear } }] });
+        if !lados.is_empty() {
+            r["raiz"]["hijos"][0]["estilo"]["relleno"] = json!(lados);
+        }
+        let mut e = Escena::nueva(carga(&r, &s).unwrap_or_else(|e| panic!("{e:?}")).receta);
+        let lote = e.actualizar(&datos(), Instante(0.0), &Fijo).unwrap();
+        let caja = lote
+            .operaciones
+            .iter()
+            .filter_map(|o| match o {
+                Operacion::Pintar { dibujos, .. } => Some(dibujos),
+                _ => None,
+            })
+            .flatten()
+            .find_map(|d| match d {
+                vantare_compositor::escena::capas::Dibujo::Texto { caja, .. } => Some(*caja),
+                _ => None,
+            })
+            .expect("texto");
+        assert!((caja.x - x).abs() < 0.01, "{relleno} {alinear}: {caja:?}");
+        assert!(
+            (caja.ancho - ancho).abs() < 0.01,
+            "{relleno} {alinear}: {caja:?}"
+        );
+    }
+}

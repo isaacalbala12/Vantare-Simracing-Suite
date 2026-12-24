@@ -66,6 +66,8 @@ valores), `crecer`, `encoger`, `posicion` (`relativa`|`absoluta`), `arriba`,
 
 Si se omiten, `direccion` es `columna` y `alinear` es `estirar` (STRETCH).
 La posición es relativa, el relleno y hueco son cero; ancho y alto son automáticos.
+En un nodo `texto`, el relleno lateral separa el texto del borde; el de arriba y
+abajo solo agranda la caja (la línea va siempre arriba: muévela con `y`).
 `crecer` vale 0 y `encoger` vale 1. Las propiedades compuestas parten de
 opacidad 1, x/y/giro 0 y escala 1. Los insets `auto` permanecen automáticos.
 

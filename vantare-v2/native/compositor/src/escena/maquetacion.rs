@@ -344,7 +344,8 @@ impl Expansion<'_> {
             y: local.1,
             ..rect
         };
-        let nuevos = dibujos(n, rect_dibujo)?;
+        let hueco = (layout.padding.left, layout.padding.right);
+        let nuevos = dibujos(n, rect_dibujo, hueco)?;
         let plano = &mut salida[indice];
         let mut dibujos = plano.dibujos.to_vec();
         let mut pintadas = plano.pintadas.to_vec();
@@ -448,7 +449,12 @@ pub(crate) fn maquetar(
     e.planos(&raiz, None, (0.0, 0.0), &mut planos, 0)?;
     Ok(planos)
 }
-fn dibujos(n: &Expandido<'_>, rect: capas::Rect) -> Result<Vec<Dibujo>, ErrorModelo> {
+/// `hueco`: el relleno a izquierda y derecha, que separa el texto del borde.
+fn dibujos(
+    n: &Expandido<'_>,
+    rect: capas::Rect,
+    hueco: (f32, f32),
+) -> Result<Vec<Dibujo>, ErrorModelo> {
     let e = &n.estilo;
     let mut salida = Vec::new();
     // capas.rs: un dibujo siempre tiene área; una caja plegada o vacía no pinta nada.
@@ -517,9 +523,26 @@ fn dibujos(n: &Expandido<'_>, rect: capas::Rect) -> Result<Vec<Dibujo>, ErrorMod
             borde,
         });
     }
-    if let Some((texto, fuente, color)) = n.texto.as_ref().filter(|(t, _, _)| !t.is_empty()) {
+    // Centrado y con el mismo relleno a los dos lados cae en el mismo sitio: si va
+    // justo, mejor que use el relleno a que se corte.
+    let hueco =
+        if e.alineacion == capas::Alineacion::Centro && (hueco.0 - hueco.1).abs() < f32::EPSILON {
+            (0.0, 0.0)
+        } else {
+            hueco
+        };
+    let caja = capas::Rect {
+        x: rect.x + hueco.0,
+        ancho: rect.ancho - hueco.0 - hueco.1,
+        ..rect
+    };
+    if let Some((texto, fuente, color)) = n
+        .texto
+        .as_ref()
+        .filter(|(t, _, _)| !t.is_empty() && caja.ancho > 0.0)
+    {
         salida.push(Dibujo::Texto {
-            caja: rect,
+            caja,
             texto: texto.clone(),
             fuente: fuente.clone(),
             color: *color,

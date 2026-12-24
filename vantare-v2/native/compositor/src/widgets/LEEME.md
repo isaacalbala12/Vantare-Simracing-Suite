@@ -75,12 +75,18 @@ antiguos, los datos raros propios y la pausa. En el servidor no se abre ninguna
 ventana ni se usa la gráfica: solo WARP.
 
 ## Cómo comparar con el actual
-Tus escenas en PNG (con `VANTARE_AJUSTES=<ajustes.json>`, otros ajustes u otro aspecto):
+`referencias/` tiene 342 fotos de los 19 widgets de hoy, en sus dos aspectos. Saca
+las mismas con el motor y compáralas (`E` = `D:/VantareServer/evidence/isa-3048`):
 
-    $env:VANTARE_CAPTURAS_WIDGET = '<nombre>=D:/VantareServer/evidence/isa-3048/widgets/<nombre>/motor'
-    pwsh -NoProfile -File scripts/compilar.ps1 cargo test -p vantare-compositor --lib escenas_en_png
+    $env:VANTARE_REFERENCIA = '<widget>=E/referencias/lote.json=E/widgets/<widget>/motor'
+    pwsh -NoProfile -File scripts/compilar.ps1 cargo test --release -p vantare-compositor --lib referencia_en_png
+    python E/referencias/comparar.py <widget>
 
-La referencia es la captura del widget actual con la misma foto y los mismos
-ajustes, y se compara como `evidence/isa-3048/implementacion/comparar.py`: como
-mucho un 0,2 % de píxeles distintos. Guarda el lado a lado y el mapa de
-diferencias. La captura de cualquier widget y su comparador son la pieza B5.
+Con las rutas enteras. Como mucho un **0,2 %** de píxeles distintos en cada foto;
+deja el lado a lado y el mapa de diferencias en `E/widgets/<widget>/comparativas`.
+`VANTARE_SOLO=<texto>` saca solo las fotos con ese nombre. Quita la variable
+antes de pasar la suite entera: otra prueba usa la misma con otro formato.
+
+Para ver tus escenas con otros ajustes, sin referencia:
+`VANTARE_CAPTURAS_WIDGET=<widget>=<carpeta>`, `VANTARE_AJUSTES=<ajustes.json>` y
+la prueba `escenas_en_png`.

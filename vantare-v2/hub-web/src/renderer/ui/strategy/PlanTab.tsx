@@ -290,7 +290,7 @@ function PlanTable({
                   </td>
                   <td>
                     {addedLoad(pit)}
-                    {pitIsPinned(pit) && <PinnedTag />}
+                    {!edit && pitIsPinned(pit) && <PinnedTag />}
                   </td>
                   <td>{pit.changeTyres ? c.fresh : c.same}</td>
                   <td>
@@ -794,6 +794,24 @@ function Result({
           change: setTarget,
         }
       : undefined;
+  const figures = (
+    <Figures
+      result={result}
+      stale={edited || recalculating || outdated}
+      staleLabel={
+        outdated && !edited && !recalculating
+          ? strategy.calc.accept.oldData
+          : t.adjust.previous
+      }
+      durationText={
+        other
+          ? durationNote(accepted?.compare ?? null)
+          : compare
+            ? automaticFigure(compare)
+            : undefined
+      }
+    />
+  );
   return (
     <>
       <Heading
@@ -802,9 +820,16 @@ function Result({
         title={title}
         sub={
           sub ||
-          (!edited && !recalculating && !outdated && cleanProven
-            ? certificate.title
-            : undefined)
+          (!edited && !recalculating && !outdated && cleanProven ? (
+            // el porqué de la garantía, al pasar el ratón o con lector
+            <section
+              aria-label={t.certificate.label}
+              title={certificate.details.join(" ")}
+            >
+              {certificate.title}
+              <span className="v-sr-only"> {certificate.details.join(" ")}</span>
+            </section>
+          ) : undefined)
         }
         actions={headActions}
         tag={tag}
@@ -922,22 +947,7 @@ function Result({
               drag={drag}
               onSelect={adjustable ? setSelected : undefined}
             />
-            <Figures
-              result={result}
-              stale={edited || recalculating || outdated}
-              staleLabel={
-                outdated && !edited && !recalculating
-                  ? strategy.calc.accept.oldData
-                  : t.adjust.previous
-              }
-              durationText={
-                other
-                  ? durationNote(accepted?.compare ?? null)
-                  : compare
-                    ? automaticFigure(compare)
-                    : undefined
-              }
-            />
+            {figures}
           </section>
           {!edit && (
             <p className="strategy-help">
@@ -979,7 +989,12 @@ function Result({
                   moveTo={setTarget}
                   move={actions.edit.moveStop}
                   set={actions.edit.setStopService}
-                  clear={fixedCount > 0 ? () => void clearAll() : undefined}
+                  // con la comparación en pantalla el botón ya está allí
+                  clear={
+                    fixedCount > 0 && (edited || !compare)
+                      ? () => void clearAll()
+                      : undefined
+                  }
                   onDraft={setTyping}
                 />
               </section>
@@ -995,7 +1010,10 @@ function Result({
           </div>
         </>
       ) : (
-        <p className="strategy-too-long">{t.tooLong}</p>
+        <section className="strategy-card strategy-line-card">
+          <p className="strategy-too-long">{t.tooLong}</p>
+          {figures}
+        </section>
       )}
     </>
   );

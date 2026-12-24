@@ -642,13 +642,15 @@ export function StrategyScreen({
               (event): MenuEntry => ({
                 id: event.id,
                 label: event.name,
-                detail: `${event.track}, ${event.class}`,
-                trailing:
-                  event.acceptedPlan === "none"
-                    ? undefined
-                    : event.acceptedPlan === "stale"
-                      ? t.calc.accept.tags.stale
-                      : t.calc.accept.rowAccepted,
+                detail: [
+                  event.track,
+                  event.class,
+                  event.acceptedPlan === "stale" && t.calc.accept.tags.stale,
+                  event.acceptedPlan === "accepted" &&
+                    t.calc.accept.rowAccepted,
+                ]
+                  .filter(Boolean)
+                  .join(", "),
                 checked: event.id === active?.id,
                 disabled: !event.strategies.length,
                 onSelect: () => selectEvent(event),

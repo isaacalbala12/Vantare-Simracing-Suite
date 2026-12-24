@@ -76,7 +76,7 @@ function sent<M extends Request["method"]>(request: Client, method: M) {
   >;
 }
 const field = (name: string) =>
-  screen.getByRole("textbox", { name }) as HTMLInputElement;
+  screen.getByRole(name === "Circuito" ? "combobox" : "textbox", { name }) as HTMLInputElement;
 function fill(values: Record<string, string>) {
   for (const [name, value] of Object.entries(values))
     fireEvent.change(field(name), { target: { value } });
@@ -92,19 +92,25 @@ async function advance(ms: number) {
 }
 async function openPlanSimulated() {
   await advance(0);
-  click("Continuar");
-  fireEvent.click(tab("Plan"));
 }
 const views = (request: Client) =>
   methods(request).filter((method) => method === "strategy.view").length;
-const heading = (name: string) => screen.getByRole("heading", { name });
+const heading = (name: string | RegExp) => screen.getByRole("heading", { name });
+// Los datos están siempre a la vista: editar empieza con el primer cambio.
+function edit() {
+  const name = screen.getByRole("textbox", {
+    name: "Nombre de la carrera",
+  }) as HTMLInputElement;
+  const was = name.value;
+  fireEvent.change(name, { target: { value: `${was}x` } });
+  fireEvent.change(name, { target: { value: was } });
+}
 async function openRace() {
-  await screen.findByRole("heading", { name: "Tus estrategias" });
-  click("Continuar");
+  await screen.findByRole("button", { name: "Guardar" });
+  fireEvent.click(screen.getByRole("tab", { name: "Datos" }));
 }
 async function openPlan() {
-  await openRace();
-  fireEvent.click(tab("Plan"));
+  await screen.findByRole("button", { name: "Guardar" });
 }
 // The view the document had when it opened.
 function watch() {
@@ -253,7 +259,7 @@ describe("states of the plan", () => {
     await openPlan();
     click("Calcular plan");
     await screen.findByRole("heading", { name: "Calculando…" });
-    expect(statusText()).toBe("Calculando el plan.");
+    await waitFor(() => expect(statusText()).toBe("Calculando el plan."));
     expect(screen.getAllByRole("status")).toHaveLength(1);
     expect(sent(request, "strategy.compute")).toEqual({
       method: "strategy.compute",
@@ -268,7 +274,7 @@ describe("states of the plan", () => {
       method: "strategy.cancel",
       computeId: 1,
     });
-    expect(statusText()).toBe("Cálculo cancelado.");
+    await waitFor(() => expect(statusText()).toBe("Cálculo cancelado."));
     expect(document.activeElement).toBe(
       screen.getByRole("heading", { name: "Sin calcular" }),
     );
@@ -311,7 +317,7 @@ describe("states of the plan", () => {
     click("Calcular plan");
     await advance(0); // the calculation starts and the screen schedules its first read
     await advance(300);
-    expect(heading("Plan calculado")).toBeTruthy();
+    expect(heading(/ (vueltas|vuelta)\.$/)).toBeTruthy();
     expect(statusText()).toBe("Plan calculado: 5 minutos; 1 parada.");
     expect(screen.getAllByRole("status")).toHaveLength(1);
     const asked = methods(request).length;
@@ -355,7 +361,7 @@ describe("states of the plan", () => {
     await advance(0);
     await advance(2000);
     expect(failures).toBe(2);
-    expect(heading("Plan calculado")).toBeTruthy();
+    expect(heading(/ (vueltas|vuelta)\.$/)).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
@@ -382,7 +388,7 @@ describe("states of the plan", () => {
     click("Reintentar");
     await advance(1000);
     expect(screen.queryByRole("alert")).toBeNull();
-    expect(heading("Plan calculado")).toBeTruthy();
+    expect(heading(/ (vueltas|vuelta)\.$/)).toBeTruthy();
   });
 
   it("cancels the calculation in force, quoting its own id, not an old one", async () => {
@@ -439,7 +445,7 @@ describe("states of the plan", () => {
     const { seen, map } = watch();
     const request = mount("planned", undefined, map);
     await openPlanSimulated();
-    expect(heading("Plan calculado")).toBeTruthy();
+    expect(heading(/ (vueltas|vuelta)\.$/)).toBeTruthy();
     click("Calcular de nuevo");
     await advance(0);
     expect(heading("Calculando…")).toBeTruthy();
@@ -452,7 +458,7 @@ describe("states of the plan", () => {
       form: seen.view?.form,
     });
     await advance(300);
-    expect(heading("Plan calculado")).toBeTruthy();
+    expect(heading(/ (vueltas|vuelta)\.$/)).toBeTruthy();
   });
 
   it("calculates from the plan that the changed data left pending", async () => {
@@ -484,7 +490,9 @@ describe("states of the plan", () => {
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("No se pudo calcular el plan");
     expect(alert.textContent).toContain("Tus datos no han cambiado");
-    expect(statusText()).toBe("No se pudo calcular el plan.");
+    await waitFor(() =>
+      expect(statusText()).toBe("No se pudo calcular el plan."),
+    );
     expect(screen.getAllByRole("alert")).toHaveLength(1);
     expect(tab("Plan").getAttribute("aria-selected"), "stays on the plan").toBe(
       "true",
@@ -504,11 +512,11 @@ describe("states of the plan", () => {
       "El cálculo no ha aceptado los datos",
     );
     click("Revisar datos");
-    expect(tab("Carrera").getAttribute("aria-selected")).toBe("true");
-    expect(screen.getByRole("heading", { name: "Coche" })).toBeTruthy();
-    // the pressed button is gone: the focus goes to the title of the race
+    expect(tab("Datos").getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("group", { name: "Coche" })).toBeTruthy();
+    // the pressed button is gone: the focus goes to the title of the data
     expect(document.activeElement).toBe(
-      screen.getByRole("heading", { name: "Practice" }),
+      screen.getByRole("heading", { name: "Los datos de tu carrera" }),
     );
     expect(
       screen.queryByRole("button", { name: "Cancelar edición" }),
@@ -554,20 +562,15 @@ describe("result of a calculation", () => {
     await openPlan();
   }
 
-  it("shows the four figures exactly as the host sent them", async () => {
+  it("shows the figures exactly as the host sent them", async () => {
     await showResult();
     const figures = screen.getByRole("list", { name: "Cifras del plan" });
     const text = (label: string) =>
       within(figures).getByText(label).closest("li")?.textContent;
     expect(text("Duración")).toContain("6:01:04");
-    expect(text("Vueltas")).toContain("236");
-    expect(text("Paradas")).toContain("5");
-    expect(text("Paradas")).toContain("todas con ruedas nuevas");
     expect(text("Sobra al final")).toContain("1,14 v");
-    expect(text("Sobra al final")).toContain("pediste 0,80 v");
-    expect(
-      screen.getByText("6 stints y 5 paradas para 236 vueltas."),
-    ).toBeTruthy();
+    // las vueltas y las paradas las dice el título, una sola vez
+    expect(heading("Cinco paradas y 236 vueltas.")).toBeTruthy();
   });
 
   it("draws the stints to scale with a diamond for each stop", async () => {
@@ -589,11 +592,11 @@ describe("result of a calculation", () => {
     );
     const stops = Array.from(line.querySelectorAll<HTMLElement>("[data-stop]"));
     expect(stops.map((node) => node.textContent)).toEqual([
-      "P1",
-      "P2",
-      "P3",
-      "P4",
-      "P5",
+      "43",
+      "85",
+      "127",
+      "170",
+      "212",
     ]);
     expect(Number.parseFloat(stops[1].style.left) / 100).toBeCloseTo(
       85 / 236,
@@ -601,30 +604,27 @@ describe("result of a calculation", () => {
     );
   });
 
+  const tableRows = () =>
+    within(screen.getByRole("table", { name: "Stints y paradas" }))
+      .getAllByRole("row")
+      .slice(1)
+      .map((row) => row.textContent ?? "");
+
   it("lists every stint and stop with what the host sent for each stop", async () => {
     await showResult();
-    const list = screen.getByRole("list", { name: "Stints y paradas" });
-    const rows = within(list)
-      .getAllByRole("listitem")
-      .map((row) => row.textContent ?? "");
-    expect(rows).toHaveLength(11);
-    expect(rows[0]).toContain("Stint 1");
-    expect(rows[0]).toContain("Vueltas 1–43");
-    expect(rows[0]).toContain("43 vueltas");
-    expect(rows[0]).toContain("Isaac");
-    expect(rows[0]).toContain("1:30,472");
+    const rows = tableRows();
+    expect(rows).toHaveLength(6);
+    expect(rows[0]).toContain("1 a 43");
     expect(rows[0]).toContain("sale con 82,0 L · 100 %");
-    expect(rows[1]).toContain("Parada 1");
-    expect(rows[1]).toContain("Vuelta 43");
-    expect(rows[1]).toContain("+78 L · +99 %");
-    expect(rows[1]).toContain("ruedas nuevas");
-    expect(rows[1]).toContain("a la vez");
-    expect(rows[10]).toContain("Stint 6");
-    expect(rows[10]).toContain("Vueltas 213–236");
-    expect(rows[10]).toContain("llega con 2,1 L · 4 %");
+    expect(rows[0]).toContain("Vuelta 43");
+    expect(rows[0]).toContain("+78 L · +99 %");
+    expect(rows[0]).toContain("Nuevas");
+    expect(rows[5]).toContain("213 a 236");
+    expect(rows[5]).toContain("Meta");
+    expect(rows[5]).toContain("llega con 2,1 L · 4 %");
   });
 
-  it("shows sequential service, kept tyres and an absent reserve without inventing them", async () => {
+  it("shows kept tyres and an absent reserve without inventing them", async () => {
     const base = result();
     const timeline = base.timeline;
     if (!timeline) throw Error("fixture");
@@ -645,35 +645,14 @@ describe("result of a calculation", () => {
         },
       }),
     );
-    const rows = within(screen.getByRole("list", { name: "Stints y paradas" }))
-      .getAllByRole("listitem")
-      .map((row) => row.textContent ?? "");
-    expect(rows[1]).toContain("+78 L");
-    expect(rows[1]).not.toContain("+0 %");
-    expect(rows[1]).toContain("mismas ruedas");
-    expect(rows[1]).toContain("uno tras otro");
+    const rows = tableRows();
+    expect(rows[0]).toContain("+78 L");
+    expect(rows[0]).not.toContain("+0 %");
+    expect(rows[0]).toContain("Las mismas");
     const figures = screen.getByRole("list", { name: "Cifras del plan" });
     expect(
       within(figures).getByText("Sobra al final").closest("li")?.textContent,
     ).toContain("—");
-    expect(
-      within(figures).getByText("Paradas").closest("li")?.textContent,
-    ).toContain("ruedas nuevas en 4 de 5");
-  });
-
-  it("says «las que pediste» only when the plan has the laps of the form", async () => {
-    // the mock sample calculates 3 laps and its form asks for 3
-    mount("planned");
-    await openPlan();
-    const laps = (name: string) =>
-      within(screen.getByRole("list", { name: "Cifras del plan" }))
-        .getByText("Vueltas")
-        .closest("li")?.textContent ?? name;
-    expect(laps("asked")).toContain("las que pediste");
-    cleanup();
-    // the Fuji plan has 236 and the same form asks for 3: nothing is said
-    await showResult();
-    expect(laps("other")).not.toContain("las que pediste");
   });
 
   it("keeps the figures when the plan is too long to draw, and says so", async () => {
@@ -683,7 +662,7 @@ describe("result of a calculation", () => {
     );
     expect(screen.getByText("6:01:04")).toBeTruthy();
     expect(screen.queryByRole("img")).toBeNull();
-    expect(screen.queryByRole("list", { name: "Stints y paradas" })).toBeNull();
+    expect(screen.queryByRole("table", { name: "Stints y paradas" })).toBeNull();
     expect(
       screen.getByText("Este plan tiene demasiadas paradas para dibujarlo."),
     ).toBeTruthy();
@@ -881,37 +860,38 @@ describe("singular and plural", () => {
   it("a short race with no stops is one stint and no stops, not «1 stints»", async () => {
     mount("ready", undefined, showing(short(3, 1)));
     await openPlan();
-    expect(screen.getByText("Sin paradas para 3 vueltas.")).toBeTruthy();
+    expect(heading("No hace falta parar: 3 vueltas.")).toBeTruthy();
     expect(
       screen.getByRole("img", {
         name: "Línea de tiempo: 1 stint y sin paradas en 3 vueltas",
       }),
     ).toBeTruthy();
     const row = within(
-      screen.getByRole("list", { name: "Stints y paradas" }),
-    ).getAllByRole("listitem")[0].textContent;
-    expect(row).toContain("Vueltas 1–3");
-    expect(row).toContain("3 vueltas");
+      screen.getByRole("table", { name: "Stints y paradas" }),
+    ).getAllByRole("row")[1].textContent;
+    expect(row).toContain("1 a 3");
   });
 
   it("one stop is «1 parada», two stints «2 stints», and a one-lap stint is «Vuelta»", async () => {
     mount("ready", undefined, showing(short(2, 2)));
     await openPlan();
     expect(
-      screen.getByText("2 stints y 1 parada para 2 vueltas."),
+      heading("Una parada y 2 vueltas."),
     ).toBeTruthy();
     expect(
       screen.getByRole("img", {
         name: "Línea de tiempo: 2 stints y 1 parada en 2 vueltas",
       }),
     ).toBeTruthy();
-    const rows = within(screen.getByRole("list", { name: "Stints y paradas" }))
-      .getAllByRole("listitem")
+    const rows = within(screen.getByRole("table", { name: "Stints y paradas" }))
+      .getAllByRole("row")
+      .slice(1)
       .map((row) => row.textContent ?? "");
     expect(rows[0]).toContain("Vuelta 1");
     expect(rows[0]).not.toContain("Vueltas");
-    expect(rows[0]).toContain("1 vuelta");
-    expect(rows[0]).not.toContain("1 vueltas");
+    const line = screen.getByRole("img", { name: /Línea de tiempo/ });
+    expect(line.textContent).toContain("1 vuelta");
+    expect(line.textContent).not.toContain("1 vueltas");
   });
 
   it("asks for one lap as «la vuelta»", async () => {
@@ -932,16 +912,10 @@ describe("singular and plural", () => {
 it("the Fuji scene has a header that fits its plan", async () => {
   mount("plannedFuji");
   await openPlan();
-  expect(heading("Plan calculado")).toBeTruthy();
-  expect(screen.getByRole("heading", { name: "Fuji 6 Horas" })).toBeTruthy();
-  expect(
-    screen.getByText("Hypercar · Fuji Speedway · 360 min · 236 vueltas"),
-  ).toBeTruthy();
-  expect(screen.getByText(/Plan · estrategia «Seco»/)).toBeTruthy();
-  const figures = screen.getByRole("list", { name: "Cifras del plan" });
-  expect(
-    within(figures).getByText("Vueltas").closest("li")?.textContent,
-  ).toContain("las que pediste");
+  expect(heading("Cinco paradas y 236 vueltas.")).toBeTruthy();
+  expect(document.querySelector(".strategy-menu-name")?.textContent).toBe(
+    "Fuji 6 Horas",
+  );
 });
 
 // ---- the status line ----
@@ -1043,7 +1017,7 @@ describe("announcements", () => {
 
 const allFields = {
   "Nombre de la carrera": "Copa Fuji",
-  Circuito: "Suzuka",
+  Circuito: "Autodromo Nazionale Monza",
   "Clase o coche": "LMP2",
   Salida: "2026-12-06T13:00:00+01:00",
   Duración: "361",
@@ -1051,7 +1025,7 @@ const allFields = {
   "Vuelta de formación": "1",
   Depósito: "83,5",
   "Consumo por vuelta": "1,9",
-  "Reserva al final": "0,9",
+  "Reserva de combustible": "0,9",
   "Ritmo por vuelta": "91,5",
   "Energía virtual máxima": "99",
   "Energía virtual por vuelta": "2,4",
@@ -1070,7 +1044,7 @@ const allFields = {
 };
 const writtenFields = {
   name: "Copa Fuji",
-  track: "Suzuka",
+  track: "Autodromo Nazionale Monza",
   class: "LMP2",
   durationMinutes: "361",
   fuelCapacityLiters: "83.5",
@@ -1106,7 +1080,7 @@ const withTeam = (view: StrategyView) => {
 };
 async function writeEverything() {
   await openRace();
-  click("Editar carrera");
+  edit();
   fill(allFields);
   fireEvent.click(screen.getByRole("radio", { name: "Uno tras otro" }));
 }
@@ -1126,7 +1100,7 @@ describe("Confirmar y calcular", () => {
     expect(
       screen.queryByRole("button", { name: "Confirmar y calcular" }),
     ).toBeNull();
-    click("Editar carrera");
+    edit();
     expect(button("Confirmar datos")).toBeTruthy();
     expect(button("Confirmar y calcular")).toBeTruthy();
   });
@@ -1169,19 +1143,19 @@ describe("Confirmar y calcular", () => {
   it("does not send anything when the form has errors, and marks them", async () => {
     const request = mount("calculating");
     await openRace();
-    click("Editar carrera");
+    edit();
     fill({ Depósito: "" });
     click("Confirmar y calcular");
     expect(field("Depósito").getAttribute("aria-invalid")).toBe("true");
     expect(screen.getByRole("alert").textContent).toContain("Revisa 1 dato");
     expect(methods(request)).not.toContain("strategy.compute");
-    expect(tab("Carrera").getAttribute("aria-selected")).toBe("true");
+    expect(tab("Datos").getAttribute("aria-selected")).toBe("true");
   });
 
   it("confirms the data first and calculates after, so cancelling the calculation keeps what was written", async () => {
     const request = mount("calculating");
     await openRace();
-    click("Editar carrera");
+    edit();
     fill({ "Nombre de la carrera": "Copa Fuji", "Ritmo por vuelta": "91,5" });
     click("Confirmar y calcular");
     await screen.findByRole("button", { name: "Cancelar" });
@@ -1192,10 +1166,10 @@ describe("Confirmar y calcular", () => {
     ]);
     click("Cancelar");
     await screen.findByRole("heading", { name: "Sin calcular" });
-    fireEvent.click(tab("Carrera"));
+    fireEvent.click(tab("Datos"));
     // the host drops what a cancelled calculation was given; what was confirmed stays
-    expect(screen.getByRole("heading", { name: "Copa Fuji" })).toBeTruthy();
-    expect(screen.getByText("1:31,500 por vuelta")).toBeTruthy();
+    expect(screen.getByText("Copa Fuji")).toBeTruthy();
+    expect(field("Ritmo por vuelta").value).toBe("91,5");
     expect(screen.getByText("Sin guardar")).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
   });
@@ -1205,14 +1179,14 @@ describe("Confirmar y calcular", () => {
       r.method === "strategy.confirm" ? { kind: "rejected" } : undefined,
     );
     await openRace();
-    click("Editar carrera");
+    edit();
     fill({ "Nombre de la carrera": "Copa Fuji" });
     click("Confirmar y calcular");
     expect((await screen.findByRole("alert")).textContent).toBe(
       "No se ha podido completar la acción.",
     );
     expect(field("Nombre de la carrera").value).toBe("Copa Fuji");
-    expect(tab("Carrera").getAttribute("aria-selected")).toBe("true");
+    expect(tab("Datos").getAttribute("aria-selected")).toBe("true");
   });
 
   it("keeps the confirmed data and says so when the host refuses to calculate afterwards", async () => {
@@ -1220,7 +1194,7 @@ describe("Confirmar y calcular", () => {
       r.method === "strategy.compute" ? { kind: "rejected" } : undefined,
     );
     await openRace();
-    click("Editar carrera");
+    edit();
     fill({ "Nombre de la carrera": "Copa Fuji" });
     click("Confirmar y calcular");
     expect((await screen.findByRole("alert")).textContent).toBe(
@@ -1228,7 +1202,7 @@ describe("Confirmar y calcular", () => {
     );
     expect(methods(request)).toContain("strategy.confirm");
     // nothing is lost: the data are confirmed and the editor is closed
-    expect(screen.getByRole("heading", { name: "Copa Fuji" })).toBeTruthy();
+    expect(screen.getByText("Copa Fuji")).toBeTruthy();
     expect(
       screen.queryByRole("button", { name: "Cancelar edición" }),
     ).toBeNull();
@@ -1249,14 +1223,14 @@ describe("Confirmar y calcular", () => {
       map,
     );
     await openRace();
-    click("Editar carrera");
+    edit();
     fill({ "Nombre de la carrera": "Mi nombre" });
     click("Confirmar y calcular");
     expect((await screen.findByRole("alert")).textContent).toBe(
       "Los datos de la carrera han cambiado fuera de esta pantalla. Revisa lo que has escrito y vuelve a confirmar.",
     );
     expect(field("Nombre de la carrera").value).toBe("Mi nombre");
-    expect(tab("Carrera").getAttribute("aria-selected")).toBe("true");
+    expect(tab("Datos").getAttribute("aria-selected")).toBe("true");
   });
 
   it("says the data changed outside when the conflict comes after confirming, at the calculation", async () => {
@@ -1273,29 +1247,31 @@ describe("Confirmar y calcular", () => {
       map,
     );
     await openRace();
-    click("Editar carrera");
+    edit();
     fill({ "Nombre de la carrera": "Mi nombre" });
     click("Confirmar y calcular");
     expect((await screen.findByRole("alert")).textContent).toBe(
       "Los datos de la carrera han cambiado fuera de esta pantalla. Vuelve a calcular el plan.",
     );
     expect(methods(request)).toContain("strategy.confirm");
-    expect(tab("Carrera").getAttribute("aria-selected")).toBe("true");
+    expect(tab("Datos").getAttribute("aria-selected")).toBe("true");
   });
 
   it("goes back to the Carrera tab with the draft and the field marked when the calculation rejects an input", async () => {
     const request = mount("computeInvalid");
     await openRace();
-    click("Editar carrera");
+    edit();
     fill({ "Nombre de la carrera": "Copa Fuji", "Ritmo por vuelta": "91,5" });
     click("Confirmar y calcular");
     await markedRaceLaps();
-    expect(tab("Carrera").getAttribute("aria-selected")).toBe("true");
+    expect(tab("Datos").getAttribute("aria-selected")).toBe("true");
     expect(field("Nombre de la carrera").value).toBe("Copa Fuji");
     expect(field("Ritmo por vuelta").value).toBe("91,5");
     expect(screen.getAllByRole("alert")).toHaveLength(1);
     expect(screen.getByRole("alert").textContent).toContain("Revisa 1 dato");
-    expect(statusText()).toBe("No se pudo calcular el plan.");
+    await waitFor(() =>
+      expect(statusText()).toBe("No se pudo calcular el plan."),
+    );
     // the lock of unconfirmed data is back
     expect(screen.getByText("Datos sin confirmar")).toBeTruthy();
     // and it is sent again once corrected, with what was written
@@ -1321,11 +1297,11 @@ describe("Confirmar y calcular", () => {
         : undefined,
     );
     await openRace();
-    click("Editar carrera");
+    edit();
     fill({ "Nombre de la carrera": "Copa Fuji", "Ritmo por vuelta": "91,5" });
     click("Confirmar y calcular");
     await markedRaceLaps();
-    expect(tab("Carrera").getAttribute("aria-selected")).toBe("true");
+    expect(tab("Datos").getAttribute("aria-selected")).toBe("true");
     expect(field("Nombre de la carrera").value).toBe("Copa Fuji");
     expect(field("Ritmo por vuelta").value).toBe("91,5");
     expect(screen.getByRole("alert").textContent).toContain("Revisa 1 dato");
@@ -1348,7 +1324,7 @@ describe("Confirmar y calcular", () => {
         : undefined,
     );
     await openRace();
-    click("Editar carrera");
+    edit();
     fill({ "Nombre de la carrera": "Copa Fuji" });
     click("Confirmar y calcular");
     expect((await screen.findByRole("alert")).textContent).toBe(
@@ -1365,7 +1341,7 @@ describe("Confirmar y calcular", () => {
     await openPlan();
     click("Calcular plan");
     await markedRaceLaps();
-    expect(tab("Carrera").getAttribute("aria-selected")).toBe("true");
+    expect(tab("Datos").getAttribute("aria-selected")).toBe("true");
   });
 
   it("does not drag the user to Carrera for a plan error that was already there", async () => {
@@ -1380,11 +1356,13 @@ describe("Confirmar y calcular", () => {
   it("keeps blocking the Plan tab and navigation while unconfirmed data are open", async () => {
     mount("calculating");
     await openRace();
-    click("Editar carrera");
+    edit();
     fireEvent.click(tab("Plan"));
-    expect(tab("Carrera").getAttribute("aria-selected")).toBe("true");
+    expect(tab("Datos").getAttribute("aria-selected")).toBe("true");
     expect(tab("Plan").getAttribute("aria-disabled")).toBe("true");
-    expect((button("← Tus estrategias") as HTMLButtonElement).disabled).toBe(
+    expect((
+        document.querySelector(".strategy-menu-name")?.closest("button") as HTMLButtonElement
+      ).disabled).toBe(
       true,
     );
     expect(screen.getByText("Datos sin confirmar")).toBeTruthy();

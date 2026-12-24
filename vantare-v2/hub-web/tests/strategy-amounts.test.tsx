@@ -69,7 +69,7 @@ function mount(...args: Parameters<typeof clientFor>) {
 const button = (name: string) => screen.getByRole("button", { name });
 const click = (name: string) => fireEvent.click(button(name));
 const tab = (name: string) => screen.getByRole("tab", { name });
-const heading = (name: string) => screen.findByRole("heading", { name });
+const heading = (name: string | RegExp) => screen.findByRole("heading", { name });
 const status = () => screen.getByRole("status").textContent;
 const calls = <M extends Request["method"]>(request: Client, method: M) =>
   request.mock.calls
@@ -94,12 +94,8 @@ async function stops(
   mapView?: Parameters<typeof clientFor>[2],
 ) {
   const request = mount(scene, override, mapView);
-  await screen.findByRole("heading", { name: "Tus estrategias" });
-  click("Continuar");
-  fireEvent.click(tab("Plan"));
-  await heading("Plan calculado");
-  click("Ajustar paradas");
-  await heading("Ajustar paradas");
+  await screen.findByRole("button", { name: "Guardar" });
+  await heading(/ (vueltas|vuelta)\.$/);
   return request;
 }
 function pick(stop: number, lap: number) {
@@ -540,7 +536,6 @@ describe("a recalculation with something fixed", () => {
 
   it("compares with the automatic plan when the host gives its figures", async () => {
     await recalculated();
-    click("Resumen");
     expect(
       screen.getByText(
         "Lo que fijaste hace el plan 2,0 s más lento que el plan automático (6:01:04).",
@@ -549,7 +544,7 @@ describe("a recalculation with something fixed", () => {
     expect(screen.getByText("2,0 s más que el automático")).toBeTruthy();
     expect(screen.getByText("1 parada con algo fijado")).toBeTruthy();
     // the stop with something fixed carries the pin in the list
-    const list = screen.getByRole("list", { name: "Stints y paradas" });
+    const list = screen.getByRole("table", { name: "Stints y paradas" });
     expect(within(list).getAllByText("fijado por ti")).toHaveLength(1);
     expect(
       within(list.querySelectorAll("li")[9] as HTMLElement).getByText(
@@ -569,7 +564,6 @@ describe("a recalculation with something fixed", () => {
     await heading("Plan modificado");
     click("Recalcular");
     await waitFor(() => expect(status()).toContain("Plan recalculado"));
-    click("Resumen");
     expect(screen.queryByText(/más lento que el plan automático/)).toBeNull();
     expect(screen.queryByText(/más que el automático/)).toBeNull();
     expect(screen.getByText("1 parada con algo fijado")).toBeTruthy();
@@ -577,7 +571,6 @@ describe("a recalculation with something fixed", () => {
 
   it("says the plan is the fastest respecting what was fixed only when it is proven", async () => {
     await recalculated("plannedFujiFixedProven");
-    click("Resumen");
     expect(
       screen.getByText(
         "Comprobado: con estas paradas y lo que fijaste, es el plan más rápido",
@@ -628,7 +621,6 @@ describe("a recalculation with something fixed", () => {
     expect(screen.queryByText("Ningún plan cumple lo que fijaste")).toBeNull();
     click("Restablecer");
     await waitFor(() => expect(status()).toBe("Ajustes restablecidos."));
-    await heading("Ajustar paradas");
   });
 
   it("is generic when the crate names no stop", async () => {
@@ -654,7 +646,6 @@ describe("«Calcular de nuevo» with something fixed", () => {
     await heading("Plan modificado");
     click("Recalcular");
     await waitFor(() => expect(status()).toContain("Plan recalculado"));
-    click("Resumen");
     return request;
   }
 
@@ -705,7 +696,6 @@ describe("«Calcular de nuevo» with something fixed", () => {
 
   it("does not ask when nothing is fixed", async () => {
     const request = await stops();
-    click("Resumen");
     click("Calcular de nuevo");
     await waitFor(() =>
       expect(calls(request, "strategy.compute")).toHaveLength(1),
@@ -726,9 +716,8 @@ describe("the accepted plan keeps what was fixed", () => {
     await heading("Plan modificado");
     click("Recalcular");
     await waitFor(() => expect(status()).toContain("Plan recalculado"));
-    click("Resumen");
     click("Aceptar propuesta");
-    await heading("Plan aceptado");
+    await heading(/ (vueltas|vuelta)\.$/);
     const [accept] = calls(request, "strategy.accept");
     expect(accept).toBeTruthy();
     const view = await lastView(request);
@@ -737,7 +726,7 @@ describe("the accepted plan keeps what was fixed", () => {
       vePercent: true,
       changeTyres: false,
     });
-    const list = screen.getByRole("list", { name: "Stints y paradas" });
+    const list = screen.getByRole("table", { name: "Stints y paradas" });
     expect(within(list).getAllByText("fijado por ti")).toHaveLength(1);
   });
 });
@@ -822,9 +811,7 @@ describe("«Calcular de nuevo» in every state that offers it", () => {
     const request = mount("plannedFuji", undefined, (view) =>
       withFixed(noMetrics(view)),
     );
-    await screen.findByRole("heading", { name: "Tus estrategias" });
-    click("Continuar");
-    fireEvent.click(tab("Plan"));
+    await screen.findByRole("button", { name: "Guardar" });
     await heading("Cálculo sin terminar");
     click("Calcular de nuevo");
     const ask = await screen.findByRole("group", { name: question });
@@ -852,9 +839,7 @@ describe("«Calcular de nuevo» in every state that offers it", () => {
   // the scene of the mock itself (QA): the same question, with no mapping of the view
   it("asks in the scene «plannedFujiUnfinishedFixed» of the mock", async () => {
     const request = mount("plannedFujiUnfinishedFixed");
-    await screen.findByRole("heading", { name: "Tus estrategias" });
-    click("Continuar");
-    fireEvent.click(tab("Plan"));
+    await screen.findByRole("button", { name: "Guardar" });
     await heading("Cálculo sin terminar");
     click("Calcular de nuevo");
     const ask = await screen.findByRole("group", { name: question });
@@ -890,10 +875,8 @@ describe("«Calcular de nuevo» in every state that offers it", () => {
 
   it("does not ask when the accepted plan is on its own: nothing is fixed in the session there", async () => {
     const request = mount("acceptedFujiStale");
-    await screen.findByRole("heading", { name: "Tus estrategias" });
-    click("Continuar");
-    fireEvent.click(tab("Plan"));
-    await heading("Plan aceptado");
+    await screen.findByRole("button", { name: "Guardar" });
+    await heading(/ (vueltas|vuelta)\.$/);
     // the accepted plan has no edit, so no fixed amount to lose
     const view = await lastView(request);
     expect(view.plan.edit).toBeNull();
@@ -906,9 +889,7 @@ describe("«Calcular de nuevo» in every state that offers it", () => {
 
   it("has nothing fixed in the session after a failed calculation, so retrying asks nothing", async () => {
     const request = mount("computeFailed");
-    await screen.findByRole("heading", { name: "Tus estrategias" });
-    click("Continuar");
-    fireEvent.click(tab("Plan"));
+    await screen.findByRole("button", { name: "Guardar" });
     click("Calcular plan");
     await screen.findByRole("alert");
     const view = await lastView(request);
@@ -953,7 +934,7 @@ describe("the plan with no plan and what was fixed", () => {
     expect(
       screen.getByRole("heading", { name: "Sin plan con lo que fijaste" }),
     ).toBeTruthy();
-    fireEvent.click(tab("Carrera"));
+    fireEvent.click(tab("Datos"));
     await waitFor(() =>
       expect(
         screen.queryByRole("heading", { name: "Sin plan con lo que fijaste" }),
@@ -1113,7 +1094,6 @@ describe("the certificate with what was fixed", () => {
     await heading("Plan modificado");
     click("Recalcular");
     await waitFor(() => expect(status()).toContain("Plan recalculado"));
-    click("Resumen");
     expect(
       screen.getByText(
         "Comprobado: con estas paradas y lo que fijaste, es el plan más rápido",
@@ -1259,7 +1239,6 @@ describe("«Restablecer» when the last valid plan had amounts fixed", () => {
     await heading("Plan modificado");
     click("Recalcular");
     await waitFor(() => expect(status()).toContain("Plan recalculado"));
-    click("Ajustar paradas");
     pick(2, 85);
     await fix("Combustible", 2, "75");
     await heading("Plan modificado");

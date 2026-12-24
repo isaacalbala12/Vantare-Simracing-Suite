@@ -140,7 +140,8 @@ export function useStrategy(client: StrategyClient) {
     let stopped = false;
     async function poll() {
       const asked = current.current;
-      if (!running.current) {
+      // cancelled or finished, and the screen not yet redrawn: nothing to ask
+      if (!running.current && asked?.plan.state === "calculating") {
         const read = await send(client, { method: "strategy.view" });
         if (stopped || session.current !== token) return;
         if (current.current === asked) {

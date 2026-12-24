@@ -62,7 +62,7 @@ const button = (name: string) => screen.getByRole("button", { name });
 const maybe = (name: string) => screen.queryByRole("button", { name });
 const click = (name: string) => fireEvent.click(button(name));
 const tab = (name: string) => screen.getByRole("tab", { name });
-const heading = (name: string) => screen.findByRole("heading", { name });
+const heading = (name: string | RegExp) => screen.findByRole("heading", { name });
 const status = () => screen.getByRole("status").textContent;
 const calls = <M extends Request["method"]>(request: Client, method: M) =>
   request.mock.calls
@@ -90,12 +90,11 @@ const cardTag = () =>
   null;
 
 async function openRace() {
-  await screen.findByRole("heading", { name: "Tus estrategias" });
-  click("Continuar");
+  await screen.findByRole("button", { name: "Guardar" });
+  fireEvent.click(screen.getByRole("tab", { name: "Datos" }));
 }
-async function openPlan(title = "Plan calculado") {
-  await openRace();
-  fireEvent.click(tab("Plan"));
+async function openPlan(title: string | RegExp = / (vueltas|vuelta)\.$/) {
+  await screen.findByRole("button", { name: "Guardar" });
   await heading(title);
 }
 const proposalLine =
@@ -113,7 +112,8 @@ describe("a proposal", () => {
     expect(screen.getByText(proposalLine)).toBeTruthy();
     expect(button("Aceptar propuesta")).toBeTruthy();
     // the Ingeniero is not there yet (the export has its own tests)
-    expect(screen.queryByText(/Ingeniero/)).toBeNull();
+    // el único «Ingeniero» es el nombre de su pestaña
+    expect(screen.getAllByText(/Ingeniero/)).toHaveLength(1);
     expect(screen.getAllByRole("status")).toHaveLength(1);
   });
 
@@ -122,7 +122,7 @@ describe("a proposal", () => {
     await openPlan();
     const before = await lastView(request);
     click("Aceptar propuesta");
-    await heading("Plan aceptado");
+    await heading(/ (vueltas|vuelta)\.$/);
     expect(calls(request, "strategy.accept")).toEqual([
       {
         method: "strategy.accept",
@@ -142,12 +142,13 @@ describe("a proposal", () => {
     ).toBeTruthy();
     expect(screen.queryByText(proposalLine)).toBeNull();
     expect(maybe("Aceptar propuesta")).toBeNull();
-    expect(screen.queryByText(/Ingeniero/)).toBeNull();
+    // el único «Ingeniero» es el nombre de su pestaña
+    expect(screen.getAllByText(/Ingeniero/)).toHaveLength(1);
     // the plan stays as it was
     expect(screen.getByText("6:01:04")).toBeTruthy();
     // the heading takes the focus the pressed button leaves
     expect(document.activeElement).toBe(
-      screen.getByRole("heading", { name: "Plan aceptado" }),
+      screen.getByRole("heading", { name: / (vueltas|vuelta)\.$/ }),
     );
   });
 
@@ -155,10 +156,10 @@ describe("a proposal", () => {
     const request = mount("plannedFuji");
     await openPlan();
     click("Aceptar propuesta");
-    await heading("Plan aceptado");
+    await heading(/ (vueltas|vuelta)\.$/);
     const accepted = await lastView(request);
     click("Deshacer");
-    await heading("Plan calculado");
+    await heading(/ (vueltas|vuelta)\.$/);
     expect(calls(request, "strategy.unaccept")).toEqual([
       { method: "strategy.unaccept", revision: accepted.revision },
     ]);
@@ -172,7 +173,7 @@ describe("a proposal", () => {
     mount("plannedFuji");
     await openPlan();
     click("Aceptar propuesta");
-    await heading("Plan aceptado");
+    await heading(/ (vueltas|vuelta)\.$/);
     expect(maybe("Deshacer")).toBeTruthy();
     click("Guardar");
     await waitFor(() => expect(fileState()).toBe("saved"));
@@ -182,7 +183,8 @@ describe("a proposal", () => {
     );
     expect(line.closest("p")?.className).toBe("strategy-line");
     expect(maybe("Deshacer")).toBeNull();
-    expect(screen.queryByText(/Ingeniero/)).toBeNull();
+    // el único «Ingeniero» es el nombre de su pestaña
+    expect(screen.getAllByText(/Ingeniero/)).toHaveLength(1);
   });
 
   it("can be accepted with no guarantee, and says so before and after", async () => {
@@ -198,7 +200,7 @@ describe("a proposal", () => {
       ),
     ).toBeTruthy();
     click("Aceptar propuesta");
-    await heading("Plan aceptado");
+    await heading(/ (vueltas|vuelta)\.$/);
     expect(calls(request, "strategy.accept")).toHaveLength(1);
     expect(
       screen.getByText(
@@ -210,7 +212,6 @@ describe("a proposal", () => {
   it("cannot be accepted while it has changes to recalculate, and says how", async () => {
     mount("plannedFuji");
     await openPlan();
-    click("Ajustar paradas");
     click("+ 1 vuelta");
     await heading("Plan modificado");
     expect(maybe("Aceptar propuesta")).toBeNull();
@@ -230,7 +231,6 @@ describe("a proposal", () => {
   it("has nothing to accept without a solution", async () => {
     mount("plannedFujiNoSolution");
     await openPlan();
-    click("Ajustar paradas");
     click("+ 1 vuelta");
     await heading("Plan modificado");
     click("Recalcular");
@@ -245,7 +245,7 @@ describe("a proposal", () => {
 describe("the accepted plan of an opened file", () => {
   it("is what the Plan tab shows, as accepted and saved", async () => {
     mount("acceptedFuji");
-    await openPlan("Plan aceptado");
+    await openPlan();
     expect(stateTag()).toBe("Aceptado");
     expect(screen.getByText("6:01:04")).toBeTruthy();
     expect(
@@ -265,12 +265,13 @@ describe("the accepted plan of an opened file", () => {
     expect(
       screen.getByText("Para ajustar las paradas, calcula el plan de nuevo."),
     ).toBeTruthy();
-    expect(screen.queryByText(/Ingeniero/)).toBeNull();
+    // el único «Ingeniero» es el nombre de su pestaña
+    expect(screen.getAllByText(/Ingeniero/)).toHaveLength(1);
   });
 
   it("is also what the plan of a file with a plan accepted without guarantee says", async () => {
     mount("acceptedFujiPartial");
-    await openPlan("Plan aceptado");
+    await openPlan();
     expect(stateTag()).toBe("Aceptado");
     expect(
       screen.getByText(
@@ -282,7 +283,7 @@ describe("the accepted plan of an opened file", () => {
   it("is removed from the menu after asking in the same place, and brings the plan back with Descartar", async () => {
     const user = userEvent.setup();
     const request = mount("acceptedFuji");
-    await openPlan("Plan aceptado");
+    await openPlan();
     await user.click(button("Más acciones del plan aceptado"));
     const item = await screen.findByRole("menuitem", {
       name: /Quitar plan aceptado/,
@@ -322,13 +323,13 @@ describe("the accepted plan of an opened file", () => {
     await user.click(
       await screen.findByRole("menuitem", { name: "Descartar cambios" }),
     );
-    await heading("Plan aceptado");
+    await heading(/ (vueltas|vuelta)\.$/);
   });
 
   it("keeps the plan if the question is cancelled, with Cancelar or Escape, and the focus goes back", async () => {
     const user = userEvent.setup();
     const request = mount("acceptedFuji");
-    await openPlan("Plan aceptado");
+    await openPlan();
     const menu = button("Más acciones del plan aceptado");
     await user.click(menu);
     await user.click(
@@ -363,7 +364,7 @@ describe("the accepted plan of an opened file", () => {
   it("opens the menu with the keys and closes it with Escape, back on its button", async () => {
     const user = userEvent.setup();
     mount("acceptedFuji");
-    await openPlan("Plan aceptado");
+    await openPlan();
     const menu = button("Más acciones del plan aceptado");
     menu.focus();
     await user.keyboard("{ArrowDown}");
@@ -378,9 +379,9 @@ describe("the accepted plan of an opened file", () => {
 
   it("calculates again from the heading and then compares with the accepted plan", async () => {
     const request = mount("acceptedFuji");
-    await openPlan("Plan aceptado");
+    await openPlan();
     click("Calcular de nuevo");
-    await heading("Plan calculado");
+    await heading(/ (vueltas|vuelta)\.$/);
     expect(calls(request, "strategy.compute")).toHaveLength(1);
   });
 });
@@ -414,7 +415,7 @@ describe("a new proposal next to a plan accepted before", () => {
     await openPlan();
     const before = await lastView(request);
     click("Volver al plan aceptado");
-    await heading("Plan aceptado");
+    await heading(/ (vueltas|vuelta)\.$/);
     expect(calls(request, "strategy.showAccepted")).toEqual([
       { method: "strategy.showAccepted", revision: before.revision },
     ]);
@@ -495,7 +496,7 @@ describe("a new proposal next to a plan accepted before", () => {
     const before = await lastView(request);
     await user.click(button("Aceptar propuesta"));
     await user.click(button("Sustituir plan aceptado"));
-    await heading("Plan aceptado");
+    await heading(/ (vueltas|vuelta)\.$/);
     expect(calls(request, "strategy.accept")).toEqual([
       {
         method: "strategy.accept",
@@ -523,7 +524,7 @@ describe("a new proposal next to a plan accepted before", () => {
 describe("an outdated accepted plan", () => {
   it("says which data changed, that it still reaches the finish and offers the way out", async () => {
     const request = mount("acceptedFujiStale");
-    await openPlan("Plan aceptado");
+    await openPlan();
     expect(stateTag()).toBe("Desactualizado");
     const notice = screen.getByRole("region", {
       name: "Los datos de la carrera han cambiado desde que aceptaste este plan",
@@ -544,22 +545,22 @@ describe("an outdated accepted plan", () => {
       name: "Calcular con los datos nuevos",
     });
     click("Calcular con los datos nuevos");
-    await heading("Plan calculado");
+    await heading(/ (vueltas|vuelta)\.$/);
     const [compute] = calls(request, "strategy.compute");
     expect(compute.form.inputs.basePaceSeconds).toBe("90.9");
   });
 
   it("goes to Carrera to review the data", async () => {
     mount("acceptedFujiStale");
-    await openPlan("Plan aceptado");
+    await openPlan();
     click("Revisar datos");
-    expect(tab("Carrera").getAttribute("aria-selected")).toBe("true");
+    expect(tab("Datos").getAttribute("aria-selected")).toBe("true");
     expect(document.activeElement?.textContent).toBe("Fuji 6 Horas");
   });
 
   it("says it does not reach the finish, with the cause and no lap", async () => {
     mount("acceptedFujiUnreachable");
-    await openPlan("Plan aceptado");
+    await openPlan();
     expect(stateTag()).toBe("No llega a meta");
     const alert = screen.getByRole("alert");
     expect(alert.textContent).toContain(
@@ -582,7 +583,7 @@ describe("an outdated accepted plan", () => {
         next.plan.accepted.unreachable.failLap = 170;
       return next;
     });
-    await openPlan("Plan aceptado");
+    await openPlan();
     expect(screen.getByRole("alert").textContent).toContain(
       "Se quedaría sin combustible, energía o neumáticos en la vuelta 170.",
     );
@@ -608,7 +609,7 @@ describe("an outdated accepted plan", () => {
         }));
       return next;
     });
-    await openPlan("Plan aceptado");
+    await openPlan();
     const notice = screen.getByRole("region", {
       name: "Los datos de la carrera han cambiado desde que aceptaste este plan",
     });
@@ -619,101 +620,28 @@ describe("an outdated accepted plan", () => {
 
 // ---- the card of Carrera ----
 
-describe("the card of the plan in Carrera", () => {
-  async function race(scene: string) {
-    const request = mount(scene);
-    await openRace();
-    return request;
+
+// ---- the saved strategies, in the menu ----
+
+
+describe("the menu of saved strategies", () => {
+  async function entries(scene: string) {
+    mount(scene);
+    await screen.findByRole("button", { name: "Guardar" });
+    await userEvent
+      .setup()
+      .click(document.querySelector(".strategy-menu-name") as HTMLElement);
+    const menu = await screen.findByRole("menu");
+    return (name: RegExp) =>
+      within(menu)
+        .getAllByRole("menuitem")
+        .find((item) => name.test(item.textContent ?? ""))?.textContent ?? "";
   }
-
-  it("says a proposal is one and accepts it from there when nothing is lost", async () => {
-    const request = await race("plannedFuji");
-    expect(cardTag()).toBe("Propuesta");
-    expect(screen.getByText("Calculado · 6:01:04 · 5 paradas")).toBeTruthy();
-    expect(screen.getByText(proposalLine)).toBeTruthy();
-    click("Aceptar propuesta");
-    await waitFor(() => expect(cardTag()).toBe("Aceptado"));
-    expect(calls(request, "strategy.accept")).toHaveLength(1);
-    expect(status()).toBe("Plan aceptado.");
-    expect(screen.getByText("6:01:04 · 5 paradas")).toBeTruthy();
-    expect(maybe("Aceptar propuesta")).toBeNull();
-    // the card keeps the focus where the pressed button was
-    expect(document.activeElement).toBe(button("Ver plan"));
-    expect(fileState()).toBe("dirty");
-  });
-
-  it("does not accept from there a plan with no guarantee, nor one that replaces another", async () => {
-    await race("plannedFujiPartial");
-    expect(cardTag()).toBe("Propuesta");
-    expect(maybe("Aceptar propuesta")).toBeNull();
-    expect(button("Ver plan")).toBeTruthy();
-    cleanup();
-    await race("acceptedFujiNew");
-    expect(cardTag()).toBe("Propuesta");
-    expect(maybe("Aceptar propuesta")).toBeNull();
-    expect(
-      screen.getByText("Es distinta de tu plan aceptado: 2,0 s más lenta."),
-    ).toBeTruthy();
-  });
-
-  it("says the plan is accepted, outdated or does not arrive, and marks the datum that changed", async () => {
-    await race("acceptedFuji");
-    expect(cardTag()).toBe("Aceptado");
-    expect(screen.getByText("6:01:04 · 5 paradas")).toBeTruthy();
-    expect(document.querySelectorAll("mark")).toHaveLength(0);
-    cleanup();
-    await race("acceptedFujiStale");
-    expect(cardTag()).toBe("Desactualizado");
-    expect(screen.getByText("Aceptado · 6:01:04 · 5 paradas")).toBeTruthy();
-    expect(
-      screen.getByText("Has cambiado «Ritmo por vuelta»: 1:30,472 → 1:30,900."),
-    ).toBeTruthy();
-    expect(
-      Array.from(document.querySelectorAll("mark")).map(
-        (mark) => mark.textContent,
-      ),
-    ).toEqual(["1:30,900 por vuelta"]);
-    cleanup();
-    await race("acceptedFujiUnreachable");
-    expect(cardTag()).toBe("No llega a meta");
-    expect(
-      Array.from(document.querySelectorAll("mark")).map(
-        (mark) => mark.textContent,
-      ),
-    ).toEqual(["82 L · 1,85 L/v"]);
-    expect(
-      screen.getByText(
-        /Se quedaría sin combustible, energía o neumáticos antes de llegar a meta\. Calcula de nuevo y acepta la nueva propuesta\./,
-      ),
-    ).toBeTruthy();
-    // «Ver plan» leads to the plan
-    click("Ver plan");
-    await heading("Plan aceptado");
-  });
-});
-
-// ---- the collection ----
-
-describe("the collection of strategies", () => {
-  it("says on each row whether its plan is accepted or outdated", async () => {
-    mount("acceptedFujiList");
-    await screen.findByRole("heading", { name: "Tus estrategias" });
-    const rows = screen.getAllByRole("button", {
-      name: /Fuji 6 Horas|Le Mans|Spa/,
-    });
-    const textOf = (name: RegExp) =>
-      rows.find((row) => name.test(row.textContent ?? ""))?.textContent ?? "";
-    expect(textOf(/Fuji 6 Horas/)).toContain("Desactualizado");
-    expect(textOf(/Le Mans/)).toContain("Plan aceptado");
-    expect(textOf(/Spa/)).not.toMatch(/Plan aceptado|Desactualizado/);
-  });
-
-  it("says Plan aceptado for a file whose plan is up to date", async () => {
-    mount("acceptedFuji");
-    await screen.findByRole("heading", { name: "Tus estrategias" });
-    const row = screen.getByRole("button", { name: /Fuji 6 Horas/ });
-    expect(row.textContent).toContain("Plan aceptado");
-    expect(row.textContent).not.toContain("Desactualizado");
+  it("says on each one whether its plan is accepted or outdated", async () => {
+    const text = await entries("acceptedFujiList");
+    expect(text(/Fuji 6 Horas/)).toContain("Desactualizado");
+    expect(text(/Le Mans/)).toContain("Plan aceptado");
+    expect(text(/Spa/)).not.toMatch(/Plan aceptado|Desactualizado/);
   });
 });
 
@@ -770,7 +698,7 @@ describe("when the host refuses", () => {
         ? { kind: "strategyNoAcceptedPlan" }
         : undefined,
     );
-    await openPlan("Plan aceptado");
+    await openPlan();
     await user.click(button("Más acciones del plan aceptado"));
     await user.click(
       await screen.findByRole("menuitem", { name: /Quitar plan aceptado/ }),
@@ -897,7 +825,6 @@ describe("the words of the screen", () => {
 describe("a recalculated plan", () => {
   async function recalculate() {
     await openPlan();
-    click("Ajustar paradas");
     fireEvent.click(screen.getByRole("radio", { name: "Parada 1, vuelta 43" }));
     click("− 1 vuelta");
     await heading("Plan modificado");
@@ -907,7 +834,6 @@ describe("a recalculated plan", () => {
         "Plan recalculado sin garantía de ser el más rápido.",
       ),
     );
-    click("Resumen");
   }
 
   it("is a proposal that is not in the file, in the plan and in the card of Carrera", async () => {
@@ -921,7 +847,7 @@ describe("a recalculated plan", () => {
     // moving and recalculating do not touch the file
     expect(fileState()).toBe("saved");
     expect(screen.queryByRole("alert")).toBeNull();
-    fireEvent.click(tab("Carrera"));
+    fireEvent.click(tab("Datos"));
     expect(cardTag()).toBe("Propuesta");
     expect(screen.getByText("Calculado · 6:01:06 · 5 paradas")).toBeTruthy();
     // it has no guarantee: the card does not accept it, the plan does after saying so
@@ -932,9 +858,8 @@ describe("a recalculated plan", () => {
     const request = mount("plannedFuji");
     await recalculate();
     click("Aceptar propuesta");
-    await heading("Plan aceptado");
+    await heading(/ (vueltas|vuelta)\.$/);
     expect(fileState()).toBe("dirty");
-    click("Ajustar paradas");
     click("+ 1 vuelta");
     await heading("Plan modificado");
     // no accept while the plan is adjusted, no tag, and the plan accepted stays in the file
@@ -944,15 +869,13 @@ describe("a recalculated plan", () => {
     expect(calls(request, "strategy.unaccept")).toHaveLength(0);
     click("Restablecer");
     await waitFor(() => expect(status()).toBe("Ajustes restablecidos."));
-    click("Resumen");
-    await heading("Plan aceptado");
+    await heading(/ (vueltas|vuelta)\.$/);
     expect(stateTag()).toBe("Aceptado");
   });
 
   it("goes back to the plan of the file when the accepted plan is shown again", async () => {
     mount("acceptedFujiNew");
     await openPlan();
-    click("Ajustar paradas");
     click("+ 1 vuelta");
     await heading("Plan modificado");
     // adjusting hides the comparison; Restablecer brings the proposal back with it
@@ -960,7 +883,6 @@ describe("a recalculated plan", () => {
       screen.queryByRole("region", { name: "Ya tienes un plan aceptado" }),
     ).toBeNull();
     click("Restablecer");
-    click("Resumen");
     await screen.findByRole("region", { name: "Ya tienes un plan aceptado" });
   });
 });
@@ -1013,7 +935,7 @@ describe("a proposal with the same calendar as an outdated accepted plan", () =>
     await openPlan();
     const before = await lastView(request);
     click("Aceptar propuesta");
-    await heading("Plan aceptado");
+    await heading(/ (vueltas|vuelta)\.$/);
     expect(
       screen.queryByRole("group", {
         name: "¿Sustituir tu plan aceptado por esta propuesta?",
@@ -1039,7 +961,7 @@ describe("a proposal with the same calendar as an outdated accepted plan", () =>
     const request = mount("acceptedFujiStaleSame");
     await openPlan();
     click("Volver al plan aceptado");
-    await heading("Plan aceptado");
+    await heading(/ (vueltas|vuelta)\.$/);
     expect(calls(request, "strategy.showAccepted")).toHaveLength(1);
     expect(stateTag()).toBe("Desactualizado");
     expect(
@@ -1232,7 +1154,7 @@ describe("the notice of an accepted plan that cannot be kept", () => {
             next.plan.accepted.unreachable = { cause, failLap };
           return next;
         });
-        await openPlan("Plan aceptado");
+        await openPlan();
         const box = notice();
         expect(box.getAttribute("data-tone")).toBe(tone);
         expect(within(box).getByText(title)).toBeTruthy();
@@ -1261,8 +1183,7 @@ describe("what the question says about getting the plan back", () => {
   async function acceptThenRecalculate() {
     await openPlan();
     click("Aceptar propuesta");
-    await heading("Plan aceptado");
-    click("Ajustar paradas");
+    await heading(/ (vueltas|vuelta)\.$/);
     fireEvent.click(screen.getByRole("radio", { name: "Parada 1, vuelta 43" }));
     click("− 1 vuelta");
     await heading("Plan modificado");
@@ -1272,7 +1193,6 @@ describe("what the question says about getting the plan back", () => {
         "Plan recalculado sin garantía de ser el más rápido.",
       ),
     );
-    click("Resumen");
   }
 
   it("says «Descartar cambios» brings it back when the file holds the plan", async () => {
@@ -1307,7 +1227,7 @@ describe("what the question says about getting the plan back", () => {
     mount("plannedFuji");
     await acceptThenRecalculate();
     click("Volver al plan aceptado");
-    await heading("Plan aceptado");
+    await heading(/ (vueltas|vuelta)\.$/);
     await user.click(button("Más acciones del plan aceptado"));
     await user.click(
       await screen.findByRole("menuitem", { name: /Quitar plan aceptado/ }),
@@ -1322,7 +1242,7 @@ describe("what the question says about getting the plan back", () => {
     // saved, the old words are true
     cleanup();
     mount("acceptedFuji");
-    await openPlan("Plan aceptado");
+    await openPlan();
     await user.click(button("Más acciones del plan aceptado"));
     await user.click(
       await screen.findByRole("menuitem", { name: /Quitar plan aceptado/ }),
@@ -1341,15 +1261,14 @@ describe("the way back to the accepted plan", () => {
     const request = mount("plannedFuji");
     await openPlan();
     click("Aceptar propuesta");
-    await heading("Plan aceptado");
-    click("Ajustar paradas");
+    await heading(/ (vueltas|vuelta)\.$/);
     fireEvent.click(screen.getByRole("radio", { name: "Parada 2, vuelta 85" }));
     click("+ 1 vuelta");
     await heading("Plan modificado");
     click("Recalcular");
     await heading("Sin plan posible");
     click("Volver al plan aceptado");
-    await heading("Plan aceptado");
+    await heading(/ (vueltas|vuelta)\.$/);
     expect(calls(request, "strategy.showAccepted")).toHaveLength(1);
     expect(status()).toBe("Mostrando el plan aceptado.");
     expect(stateTag()).toBe("Aceptado");
@@ -1375,7 +1294,7 @@ describe("the way back to the accepted plan", () => {
     });
     await openPlan("Cálculo sin terminar");
     click("Volver al plan aceptado");
-    await heading("Plan aceptado");
+    await heading(/ (vueltas|vuelta)\.$/);
     expect(calls(request, "strategy.showAccepted")).toHaveLength(1);
   });
 
@@ -1391,14 +1310,13 @@ describe("the way back to the accepted plan", () => {
     fireEvent.click(tab("Plan"));
     await heading("No se pudo calcular");
     click("Volver al plan aceptado");
-    await heading("Plan aceptado");
+    await heading(/ (vueltas|vuelta)\.$/);
     expect(calls(request, "strategy.showAccepted")).toHaveLength(1);
   });
 
   it("is not offered when there is no accepted plan", async () => {
     mount("plannedFujiNoSolution");
     await openPlan();
-    click("Ajustar paradas");
     click("+ 1 vuelta");
     await heading("Plan modificado");
     click("Recalcular");
@@ -1425,7 +1343,7 @@ describe("the small words of the accepted plan", () => {
         ].map((field) => ({ field: field as never, before: "1", after: "2" }));
       return next;
     });
-    await openPlan("Plan aceptado");
+    await openPlan();
     expect(screen.getByText("y otro dato más")).toBeTruthy();
   });
 });

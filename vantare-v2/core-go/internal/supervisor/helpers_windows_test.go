@@ -129,8 +129,11 @@ func runHelper(role string, args, all []string) {
 		hang()
 	case "installed":
 		// installed <root> <instance> <core image> <status>
-		wiring := Wiring{Version: "0.0.0", Channel: "test", Apply: func(string) (int, error) {
+		wiring := Wiring{Version: "0.0.0", Channel: "test", Apply: func(root string) (int, error) {
 			note(args[3], "applied")
+			if raw, err := os.ReadFile(filepath.Join(root, "staging", "pending.json")); err == nil && len(raw) > 0 {
+				return 1, errors.New("cortada por un antivirus")
+			}
 			return 0, nil
 		}, DiagnosticsConfigured: func() bool { return os.Getenv(diagnosticsEnv) != "" }}
 		// Parse, como el producto: así llega VANTARE_RELATIVE_ENGINE.

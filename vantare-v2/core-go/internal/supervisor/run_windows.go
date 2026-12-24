@@ -155,7 +155,14 @@ func (w Wiring) Run(config Config) (int, error) {
 		if w.Apply == nil {
 			return 1, errors.New("motor de actualización no disponible")
 		}
-		return w.Apply(config.Installation)
+		code, err := w.Apply(config.Installation)
+		if err != nil {
+			// No se ha cambiado nada. Como cuando entra, Vantare vuelve a abrirse:
+			// el lanzador lo reintenta una vez y, si no puede, abre la que hay.
+			logf("aplicar la actualización: %v", err)
+			return 10, nil
+		}
+		return code, nil
 	} else if !os.IsNotExist(err) {
 		return 1, err
 	}

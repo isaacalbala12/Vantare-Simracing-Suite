@@ -140,13 +140,15 @@ func TestInstalledSessionWithTheHub(t *testing.T) {
 		}
 	})
 	for _, tc := range []struct {
-		name, request string
-		code          int
-		applied       bool
+		name, request, content string
+		code                   int
+		applied                bool
 	}{
-		{"salida 10 sin petición", "", 0, false},
-		{"reinicio pedido", "restart-request", 10, false},
-		{"actualización pendiente", filepath.Join("staging", "pending.json"), 0, true},
+		{"salida 10 sin petición", "", "", 0, false},
+		{"reinicio pedido", "restart-request", "", 10, false},
+		{"actualización pendiente", filepath.Join("staging", "pending.json"), "", 0, true},
+		// No se cierra sin más: el lanzador vuelve a abrir Vantare.
+		{"actualización cortada", filepath.Join("staging", "pending.json"), "falla", 10, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			i := newInstalled(t)
@@ -155,7 +157,7 @@ func TestInstalledSessionWithTheHub(t *testing.T) {
 			i.nth("core", 1)
 			i.nth("overlays", 1)
 			if tc.request != "" {
-				if err := os.WriteFile(filepath.Join(i.root, tc.request), nil, 0o600); err != nil {
+				if err := os.WriteFile(filepath.Join(i.root, tc.request), []byte(tc.content), 0o600); err != nil {
 					t.Fatal(err)
 				}
 			}

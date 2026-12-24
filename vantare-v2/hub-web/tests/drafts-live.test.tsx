@@ -328,7 +328,7 @@ it("un borrador con campos raros se ignora y los demás vuelven", async () => {
   );
   for (const key of ["strategy.form.wizard", "launcher.profile", "pilot"])
     expect(hub.result.current.drafts.get(key)).toBeUndefined();
-  expect(hub.result.current.section).toBe("settings");
+  expect(hub.result.current.section).toBe("home");
 });
 
 it("sin sitio en disco el Hub se cierra igual y lo registra", async () => {

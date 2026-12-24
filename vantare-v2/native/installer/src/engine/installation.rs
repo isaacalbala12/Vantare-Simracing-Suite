@@ -46,11 +46,11 @@ impl fmt::Display for Located {
 }
 impl std::error::Error for Located {}
 
-/// `ERROR_ACCESS_DENIED`, `ERROR_SHARING_VIOLATION` y `ERROR_LOCK_VIOLATION`
-/// pueden pasar solos; cualquier otro error no se reintenta.
+/// `ERROR_ACCESS_DENIED`, `ERROR_SHARING_VIOLATION`, `ERROR_LOCK_VIOLATION` y
+/// `ERROR_DIR_NOT_EMPTY` (un borrado por terminar dentro) pueden pasar solos; cualquier otro error no se reintenta.
 pub(super) fn patient<T>(path: &Path, op: impl FnMut() -> io::Result<T>) -> io::Result<T> {
     insist(
-        |error: &io::Error| matches!(error.raw_os_error(), Some(5 | 32 | 33)),
+        |error: &io::Error| matches!(error.raw_os_error(), Some(5 | 32 | 33 | 145)),
         op,
     )
     .map_err(|error| io::Error::new(error.kind(), Located(path.to_path_buf(), error)))
@@ -279,7 +279,10 @@ impl Manifest {
             "hub-ui/vantare-hub-ui.exe",
         ];
         for file in &self.files {
-            if NAMES.iter().any(|name| file.path.eq_ignore_ascii_case(name)) {
+            if NAMES
+                .iter()
+                .any(|name| file.path.eq_ignore_ascii_case(name))
+            {
                 let target = directory.join(&file.path);
                 patient(&target, || fs::metadata(&target))?;
             }

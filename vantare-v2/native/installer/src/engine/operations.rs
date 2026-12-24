@@ -338,13 +338,13 @@ impl Entry<'_> {
         };
         let prepared = ledger::step(before, &prepare).map_err(refused)?;
         store::write(root, &prepared)?;
-        fs::create_dir_all(root.join("generations"))?;
+        disk::make_folder(&root.join("generations"))?;
         let generation = disk::generation(root, &id)?;
-        fs::rename(self.stage, &generation)?;
+        disk::move_folder(self.stage, &generation)?;
         if let Some(source) = &self.data {
             disk::copy_data(source, &generation.join("data"))?;
         } else {
-            fs::create_dir(generation.join("data"))?;
+            disk::make_folder(&generation.join("data"))?;
         }
         (control.checkpoint)("staged")?;
         let activate = Event::Activate {

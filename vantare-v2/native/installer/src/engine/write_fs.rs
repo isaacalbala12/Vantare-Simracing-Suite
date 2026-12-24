@@ -105,7 +105,7 @@ pub fn open_root(root: &Path, initialize: bool) -> Result<PathBuf> {
             !root.try_exists()? || fs::read_dir(&root)?.next().is_none(),
             "Instalar exige una carpeta vacía o reconocida",
         )?;
-        fs::create_dir_all(&root)?;
+        make_folder(&root)?;
         write_new(&marker, b"offline-candidate-v1")?;
     }
     installation::walk_installation(&root)?;
@@ -114,6 +114,15 @@ pub fn open_root(root: &Path, initialize: bool) -> Result<PathBuf> {
         "Marcador de instalación desconocido",
     )?;
     Ok(root)
+}
+
+/// Toda operación de carpeta espera a quien mira dentro un momento (un antivirus
+/// sobre lo recién extraído): Windows no deja moverla ni borrarla mientras tanto.
+pub fn make_folder(path: &Path) -> io::Result<()> {
+    installation::patient(path, || fs::create_dir_all(path))
+}
+pub fn move_folder(source: &Path, target: &Path) -> io::Result<()> {
+    installation::patient(source, || fs::rename(source, target))
 }
 
 const DELETE: u32 = 0x0001_0000;
@@ -315,7 +324,7 @@ pub fn remove_owned_tree(root: &Path, owned: &Path) -> Result<()> {
     )?;
     if owned.try_exists()? {
         installation::walk(&owned, false)?;
-        fs::remove_dir_all(&owned)?;
+        installation::patient(&owned, || fs::remove_dir_all(&owned))?;
     }
     Ok(())
 }
@@ -341,14 +350,14 @@ pub fn data_index(root: &Path) -> Result<BTreeMap<PathBuf, Option<(u64, String)>
 }
 pub fn copy_data(source: &Path, destination: &Path) -> Result<()> {
     let before = data_index(source)?;
-    fs::create_dir_all(destination)?;
+    make_folder(destination)?;
     for (relative, entry) in &before {
         let target = destination.join(relative);
         if entry.is_none() {
-            fs::create_dir_all(&target)?;
+            make_folder(&target)?;
         } else {
             if let Some(parent) = target.parent() {
-                fs::create_dir_all(parent)?;
+                make_folder(parent)?;
             }
             super::windows::copy_new(&source.join(relative), &target)?;
             flush(&target)?;
@@ -373,9 +382,7 @@ pub fn flush(path: &Path) -> Result<()> {
     if locked {
         read_only(false)?;
     }
-    let flushed = fs::OpenOptions::new()
-        .write(true)
-        .open(path)
+    let flushed = installation::patient(path, || fs::OpenOptions::new().write(true).open(path))
         .and_then(|file| file.sync_all());
     if locked {
         read_only(true)?;

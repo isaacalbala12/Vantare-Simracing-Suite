@@ -76,8 +76,10 @@ pub fn diseno(a: &Ajustes, zoom: f32) -> Diseno {
         raiz["estilo"] = json!({ "ancho": o.px(ANCHO), "alto": o.px(ALTO + PAUSA) });
         if let Some(hijos) = raiz["hijos"].as_array_mut() {
             hijos.retain(|h| h["id"] != "brillo" && h["id"] != "borde_brillo");
-            for h in hijos.iter_mut().filter(|h| h["id"] == "pausa") {
-                h["estilo"]["fondo"] = json!("#101113f2");
+            for h in hijos.iter_mut() {
+                if h["id"] == "pausa" || h["id"] == "nota" {
+                    h["estilo"]["fondo"] = json!("#101113f2");
+                }
             }
         }
     }

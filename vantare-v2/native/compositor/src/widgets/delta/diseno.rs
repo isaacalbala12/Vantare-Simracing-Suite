@@ -474,6 +474,19 @@ fn nota(o: &Obra, ancho: f32, alto: f32) -> Value {
 
 // ----------------------------------------------------------- barra y ampliado
 
+/// Un grupo que casi nunca se ve, en una lista de cero o un elemento: vacía no
+/// cuesta nada, mientras que oculto se calcularía en cada foto.
+fn si_hay(lista: &str, mut grupo: Value) -> Value {
+    if let Some(g) = grupo.as_object_mut() {
+        g.remove("visible");
+    }
+    json!({
+        "tipo": "lista", "id": lista, "de": lista, "como": "uno", "clave": "id",
+        "estilo": { "posicion": "absoluta", "izquierda": 0, "arriba": 0 },
+        "plantilla": grupo,
+    })
+}
+
 fn panel(t: &Taller, a: &Ajustes) -> Value {
     let o = t.o;
     let ancho = ancho(o, a);
@@ -482,6 +495,9 @@ fn panel(t: &Taller, a: &Ajustes) -> Value {
     let mut franja = vantare::franja(o, ancho);
     franja["estilo"]["alto"] = json!(o.px(margen));
     franja["estados"][0]["estilo"]["alto"] = json!(o.px(margen + FRANJA));
+    if let Some(banda) = franja["hijos"].as_array_mut().and_then(Vec::pop) {
+        franja["hijos"] = json!([si_hay("avisos", banda)]);
+    }
     let mut y = o.var("header_height") + o.var("header_gap");
     let mut hijos = cabecera(t, a, ancho);
     hijos.extend(grande(t, a, ancho, y));
@@ -592,6 +608,11 @@ fn referencias(t: &Taller, a: &Ajustes) -> Value {
                 }),
             );
         }
+        if !t.transparente {
+            let mut n = t.suelto(id, nombre(r, a), alto, &letra, false);
+            n["estilo"] = con(n["estilo"].take(), estilo);
+            return n;
+        }
         json!({
             "tipo": "caja", "id": id, "estilo": estilo,
             "hijos": [t.suelto("nombre", nombre(r, a), alto, &letra, false)],
@@ -637,10 +658,10 @@ fn grande(t: &Taller, a: &Ajustes, ancho: f32, y: f32) -> Vec<Value> {
         "tipo": "caja", "id": "numero", "capa": true,
         "estilo": { "alto": o.px(alto), "encoger": 0 },
         "hijos": [t.suelto("cifra", "{numero}", alto, &cifra, false), {
+            // En el flujo y subido: así mide lo que el número.
             "tipo": "caja", "id": "tachado",
             "estilo": {
-                "posicion": "absoluta", "izquierda": 0, "derecha": 0,
-                "arriba": o.px(alto / 2.0), "alto": o.px(2.0), "radio": o.px(1.0),
+                "alto": o.px(2.0), "encoger": 0, "radio": o.px(1.0), "y": o.px(-alto / 2.0),
             },
             "estados": [{ "cuando": "invalida", "estilo": { "fondo": o.color("delta.grey") } }],
         }],
@@ -675,7 +696,7 @@ fn grande(t: &Taller, a: &Ajustes, ancho: f32, y: f32) -> Vec<Value> {
             "{vuelta}",
             (margen, baja, interior, alto_texto),
             &menudo,
-            ("fin", true),
+            ("fin", false),
         ));
     }
     let numero = json!({
@@ -698,7 +719,7 @@ fn grande(t: &Taller, a: &Ajustes, ancho: f32, y: f32) -> Vec<Value> {
             ),
         ],
     });
-    vec![visible(numero, "!mensaje"), visible(mensaje, "mensaje")]
+    vec![visible(numero, "!mensaje"), si_hay("mensajes", mensaje)]
 }
 
 fn barra(t: &Taller, ancho: f32, y: f32) -> Vec<Value> {
@@ -736,32 +757,36 @@ fn barra(t: &Taller, ancho: f32, y: f32) -> Vec<Value> {
     });
     let marca = o.n("delta.tick");
     let eje = json!({
-        "tipo": "caja", "id": "eje", "capa": true,
-        "estilo": con(o.en(centro - 1.0, y + (alto - marca) / 2.0, 2.0, marca), json!({
+        "tipo": "caja", "id": "eje",
+        "estilo": con(o.en(centro - 1.0, (alto - marca) / 2.0, 2.0, marca), json!({
             "radio": o.px(1.0), "fondo": o.color("delta.center"),
         })),
         "estados": [{ "cuando": "mensaje", "estilo": { "fondo": o.c("pulse") } }],
     });
-    let rango = o.n("delta.range_s");
     let alto_rango = o.n("delta.tick_labels") - 2.0;
     let letra = t.mono(9.0, alto_rango, &o.c("column"));
-    let sitio = (margen, 0.0, interior, alto_rango);
-    let menos = format!("\u{2212}{rango:.1}");
-    let mas = format!("+{rango:.1}");
-    let escala = json!({
-        "tipo": "caja", "id": "escala",
-        "estilo": o.en(0.0, y + alto + 2.0, ancho, alto_rango),
+    let sitio = (margen, alto + 2.0, interior, alto_rango);
+    // Sin número no hay escala: el modelo la manda vacía.
+    let encima = json!({
+        "tipo": "caja", "id": "encima", "capa": true,
+        "estilo": o.en(0.0, y, ancho, alto + 2.0 + alto_rango),
         "hijos": [
-            t.fijo("menos", &menos, sitio, &letra, ("inicio", false)),
-            t.fijo("cero", "0", sitio, &letra, ("centro", false)),
-            t.fijo("mas", &mas, sitio, &letra, ("fin", false)),
+            eje,
+            t.fijo("menos", "{escala_menos}", sitio, &letra, ("inicio", false)),
+            t.fijo("cero", "{escala_cero}", sitio, &letra, ("centro", false)),
+            t.fijo("mas", "{escala_mas}", sitio, &letra, ("fin", false)),
         ],
     });
-    vec![
-        caja("pista", pista),
-        relleno,
-        eje,
-        visible(escala, "!mensaje"),
+    vec![caja("pista", pista), relleno, encima]
+}
+
+/// Los extremos de la escala.
+pub fn escala() -> [String; 3] {
+    let rango = estilo("delta.range_s");
+    [
+        format!("\u{2212}{rango:.1}"),
+        "0".to_owned(),
+        format!("+{rango:.1}"),
     ]
 }
 
@@ -774,25 +799,8 @@ fn sectores(t: &Taller, ancho: f32, y: f32) -> Vec<Value> {
     let alto = o.n("delta.sector_bar");
     let radio = o.px(alto / 2.0);
     let texto = 14.0;
-    let linea = |id: &str, campo: &str, color: &str, alinear: &str| {
-        // El ancho de la celda depende de cuántos sectores haya.
-        let mut n = t.fijo(
-            id,
-            campo,
-            (0.0, alto + 3.0, 0.0, texto),
-            &t.mono(10.0, texto, color),
-            (alinear, false),
-        );
-        n["estilo"]["ancho"] = json!("100%");
-        for h in n
-            .get_mut("hijos")
-            .and_then(Value::as_array_mut)
-            .into_iter()
-            .flatten()
-        {
-            h["estilo"]["ancho"] = json!("100%");
-        }
-        n
+    let linea = |id: &str, campo: &str, color: &str| {
+        t.suelto(id, campo, texto, &t.mono(10.0, texto, color), false)
     };
     let lista = json!({
         "tipo": "lista", "id": "sectores", "de": "sectores", "como": "s", "clave": "id",
@@ -805,11 +813,20 @@ fn sectores(t: &Taller, ancho: f32, y: f32) -> Vec<Value> {
             "estilo": { "ancho": 0, "min_ancho": 0, "crecer": 1 },
             "hijos": [
                 caja("fondo", json!({
-                    "posicion": "absoluta", "izquierda": 0, "derecha": 0, "arriba": 0,
-                    "alto": o.px(alto), "radio": radio, "fondo": "$color.sector.{s.tono}",
+                    "alto": o.px(alto), "encoger": 0, "radio": radio,
+                    "fondo": "$color.sector.{s.tono}",
                 })),
-                linea("titulo", "{s.titulo}", &o.c("muted"), "inicio"),
-                linea("valor", "{s.valor}", "$color.sector_valor.{s.tono}", "fin"),
+                {
+                    "tipo": "caja", "id": "linea",
+                    "estilo": {
+                        "direccion": "fila", "justificar": "entre", "encoger": 0,
+                        "relleno": [o.px(3.0), 0, 0, 0],
+                    },
+                    "hijos": [
+                        linea("titulo", "{s.titulo}", &o.c("muted")),
+                        linea("valor", "{s.valor}", "$color.sector_valor.{s.tono}"),
+                    ],
+                },
             ],
         },
     });

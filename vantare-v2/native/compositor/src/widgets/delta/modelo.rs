@@ -297,9 +297,15 @@ fn vantare(b: &Board, a: &Ajustes, mov: &Movimiento, m: Momento) -> Value {
         _ => ("ninguno", ""),
     };
     let (titulo, pista) = if calla { mensaje(b, a) } else { ("", "") };
+    let [menos, cero, mas] = if calla {
+        <[String; 3]>::default()
+    } else {
+        diseno::escala()
+    };
     let mut o = json!({
         "en_garaje": false, "pausa": false, "pausa_texto": "",
         "nota": false, "nota_1": "", "nota_2": "", "nota_3": "",
+        "escala_menos": menos, "escala_cero": cero, "escala_mas": mas,
         "aviso": aviso, "aviso_visible": aviso != "ninguno", "aviso_texto": aviso_texto,
         "aviso_derecha": a.elige("delta en pausa", "delta paused"),
         "referencia": lap_time(b.reference_lap_s),
@@ -309,6 +315,7 @@ fn vantare(b: &Board, a: &Ajustes, mov: &Movimiento, m: Momento) -> Value {
         "predicha": if viva { lap_time(b.predicted_s) } else { String::new() },
         "vuelta": vuelta,
         "destello": if calla { 0.0 } else { mov.destello(m.ahora, diseno::destello_s()) },
+        "avisos": uno(aviso != "ninguno"), "mensajes": uno(calla),
         "sectores": sectores(b, a),
     });
     let geometria = diseno::Pista::de(a);
@@ -336,6 +343,15 @@ fn vantare(b: &Board, a: &Ajustes, mov: &Movimiento, m: Momento) -> Value {
         o.insert("numero".into(), Value::String(numero));
     }
     o
+}
+
+/// Una lista con un elemento, o vacía.
+fn uno(hay: bool) -> Value {
+    if hay {
+        json!([{ "id": "uno" }])
+    } else {
+        json!([])
+    }
 }
 
 fn waiting(b: &Board) -> bool {

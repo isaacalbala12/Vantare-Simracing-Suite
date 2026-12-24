@@ -489,6 +489,47 @@ fn los_sectores_no_inventan_diferencias() {
     assert_eq!((&s[0]["valor"], &s[1]["valor"]), (&"—".into(), &"—".into()));
 }
 
+/// Los tres sectores caben en su celda y el tachado mide lo que el número.
+#[test]
+fn nada_se_sale_de_su_sitio() {
+    let fotos = escena("delta-vantare");
+    for sin_fondo in [false, true] {
+        let ajustes = Settings {
+            transparent_background: sin_fondo,
+            ..con_tamano("expanded")
+        };
+        let d = pintado(&ajustes, &fotos[0]).1;
+        let celda = |texto: &str| {
+            d.iter()
+                .rev()
+                .find_map(|d| match d {
+                    Dibujo::Texto { caja, texto: t, .. } if t == texto => Some(*caja),
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("falta {texto}"))
+        };
+        for (titulo, valor) in [
+            ("S1", "\u{2212}0.120"),
+            ("S2 · en curso", "\u{2212}0.094"),
+            ("S3", "—"),
+        ] {
+            // Coordenadas de la celda, que mide 244.
+            assert!(celda(titulo).x.abs() < 0.1, "{titulo}");
+            let v = celda(valor);
+            assert!((v.x + v.ancho - 244.0).abs() < 0.1, "{valor}: {v:?}");
+        }
+        let d = pintado(&ajustes, &fotos[2]).1;
+        let raya = d.iter().find_map(|d| match d {
+            Dibujo::Rect { rect, .. } if (rect.alto - 2.0).abs() < 0.01 => Some(rect.ancho),
+            _ => None,
+        });
+        assert!(
+            raya.is_some_and(|w| (70.0..110.0).contains(&w)),
+            "tachado: {raya:?}"
+        );
+    }
+}
+
 #[test]
 fn datos_raros() {
     let base = escena("delta-default").remove(0);

@@ -4,6 +4,7 @@ package onboarding
 
 import (
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"unicode"
@@ -29,6 +30,9 @@ const (
 	Balanced PerformanceLevel = "balanced"
 )
 
+// errKind no es un *module.Error: una petición con un valor de más cierra la sesión.
+var errKind = errors.New("onboarding: valor desconocido")
+
 func (l *PerformanceLevel) UnmarshalJSON(data []byte) error {
 	var s string
 	if err := json.Unmarshal(data, &s); err != nil {
@@ -39,7 +43,7 @@ func (l *PerformanceLevel) UnmarshalJSON(data []byte) error {
 		*l = PerformanceLevel(s)
 		return nil
 	}
-	return module.ErrRejected
+	return errKind
 }
 
 // WidgetKind es uno de los widgets que puede llevar el diseño inicial.
@@ -83,7 +87,7 @@ func (k *WidgetKind) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	if !known(WidgetKind(s)) {
-		return module.ErrRejected
+		return errKind
 	}
 	*k = WidgetKind(s)
 	return nil
@@ -283,10 +287,6 @@ func (m *Module) view() View {
 	}
 }
 
-type viewReply struct {
-	Value View `json:"value"`
-}
-
 type accepted struct {
 	Accepted bool `json:"accepted"`
 }
@@ -295,57 +295,55 @@ type conflict struct {
 	Current View `json:"current"`
 }
 
-func (*Module) Methods() []string {
-	return []string{"onboarding.get", "onboarding.finish", "onboarding.skipPrivate", "onboarding.prices"}
-}
-func (*Module) Topics() []string { return nil }
+func (*Module) Methods() []string { return orders.Methods() }
+func (*Module) Topics() []string  { return nil }
 
-func (m *Module) Request(h module.Host, _ uint32, method string, params json.RawMessage) (any, error) {
-	var finish Finish
-	var err error
-	if method == "onboarding.finish" {
-		err = module.Decode(params, &finish, "method")
-	} else {
-		err = module.Decode(params, &struct{}{}, "method")
-	}
+// Request pone al día la salida privada antes de atender.
+func (m *Module) Request(h module.Host, id uint32, method string, params json.RawMessage) (any, error) {
+	run, err := orders.Read(method, params)
 	if err != nil {
 		return nil, err
 	}
-	consent := m.Privacy.Consent()
-	m.Exit.refresh(consent, m.Privacy.PrivateActive())
-	failed := func(err error) (any, error) {
-		if e, ok := err.(*module.Error); ok {
-			h.Observed().Note("settings", e)
-		}
-		return nil, err
+	m.Exit.refresh(m.Privacy.Consent(), m.Privacy.PrivateActive())
+	return run(m, module.Call{Host: h, ID: id, Method: method})
+}
+
+// failed anota el fallo en Diagnóstico y responde con él.
+func failed(c module.Call, section string, err error) (any, error) {
+	if e, ok := err.(*module.Error); ok {
+		c.Observed().Note(section, e)
 	}
-	switch method {
-	case "onboarding.get":
-		return viewReply{m.view()}, nil
-	case "onboarding.finish":
-		if !m.Exit.canFinish(consent) {
-			h.Observed().Note("privacy", module.ErrDenied)
-			return nil, module.ErrDenied
+	return nil, err
+}
+
+var orders = module.Orders[*Module]{
+	"onboarding.get": module.Plain(func(m *Module, _ module.Call) (any, error) { return module.Reply(m.view(), nil) }),
+	"onboarding.finish": module.On(func(m *Module, c module.Call, p *Finish) (any, error) {
+		if !m.Exit.canFinish(m.Privacy.Consent()) {
+			return failed(c, "privacy", module.ErrDenied)
 		}
-		stale, err := m.Settings.Finish(finish)
+		stale, err := m.Settings.Finish(*p)
 		if stale {
-			return failed(&module.Error{Kind: "onboardingConflict", Data: conflict{m.view()}})
+			err = &module.Error{Kind: "onboardingConflict", Data: conflict{m.view()}}
 		}
 		if err != nil {
-			return failed(err)
+			return failed(c, "settings", err)
 		}
-		return viewReply{m.view()}, nil
-	case "onboarding.skipPrivate":
+		return module.Reply(m.view(), nil)
+	}),
+	"onboarding.skipPrivate": module.Plain(func(m *Module, c module.Call) (any, error) {
 		completed, _ := m.Settings.Onboarding()
 		if !m.Exit.canSkip(!completed) {
-			return failed(module.ErrDenied)
+			return failed(c, "settings", module.ErrDenied)
 		}
 		if err := m.Privacy.EnterPrivate(); err != nil {
-			return failed(err)
+			return failed(c, "settings", err)
 		}
 		m.Exit.skip(!completed)
 		return accepted{true}, nil
-	}
-	// onboarding.prices: la dirección fija la abre el proceso principal.
-	return failed(module.ErrUnsupported)
+	}),
+	// La dirección fija la abre el proceso principal.
+	"onboarding.prices": module.Plain(func(_ *Module, c module.Call) (any, error) {
+		return failed(c, "settings", module.ErrUnsupported)
+	}),
 }

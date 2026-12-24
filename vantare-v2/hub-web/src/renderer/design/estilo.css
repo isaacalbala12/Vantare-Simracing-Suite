@@ -60,7 +60,8 @@
   --h-hair: var(--line-1);
   --h-accent: var(--accent-fill);
   --h-accent-ink: var(--accent-bright);
-  --h-start: var(--accent-fill);
+  /* Casi todos los acentos son claros: más oscuro, la letra blanca se lee. */
+  --h-start: color-mix(in srgb, var(--accent-fill) 76%, black);
   --h-on-start: var(--text-on-accent);
   --h-focus: var(--text-1);
 }
@@ -100,6 +101,10 @@
   --h-fill: 30%;
   --h-fill-icon: 38%;
   --h-fill-ink: oklch(0.17 0.005 286);
+}
+
+[data-palette="classic"] {
+  --h-start: var(--accent-fill);
 }
 
 /* Tema Vantare: los valores de la maqueta. */

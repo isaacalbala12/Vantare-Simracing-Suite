@@ -258,6 +258,11 @@ it("sin acceso al calendario lo dice y deja lanzar", async () => {
     expect(button(main, /^Lanzar Ctrl L/u).disabled).toBe(false),
   );
 });
+it("sin horario vigente lo dice en vez de «no hay más salidas»", async () => {
+  vi.setSystemTime(Date.parse("2026-12-24T17:35:00Z"));
+  const main = await open("inicio-carrera", "Todo listo para correr.");
+  await within(main).findByText("Aún no está el horario de esta semana");
+});
 it("sin conexión lo dice arriba y sigue con el horario guardado", async () => {
   const main = await open("inicio-sin-conexion", /^Tu serie sale|^Corres/u);
   expect(screen.getByText("Sin conexión")).toBeTruthy();

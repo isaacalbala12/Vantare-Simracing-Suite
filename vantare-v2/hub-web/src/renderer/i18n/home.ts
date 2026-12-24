@@ -198,6 +198,8 @@ export const homeText = {
   },
   coming: {
     empty: "No hay más salidas en las próximas horas",
+    missing: "Aún no está el horario de esta semana",
+    missingDetail: "Se busca solo cada poco; no tienes que hacer nada",
     offline: "El horario llegará al volver la conexión",
     noAccess: "El calendario de carreras está en pruebas",
     noAccessDetail: "De momento lo abre el acceso de tester",

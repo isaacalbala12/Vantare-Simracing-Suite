@@ -391,7 +391,18 @@ export function Coming() {
       ) : (
         <Empty
           icon={race.offline ? "wifi-off" : "calendar"}
-          title={race.offline ? t.coming.offline : t.coming.empty}
+          title={
+            race.offline
+              ? t.coming.offline
+              : calendar.missing
+                ? t.coming.missing
+                : t.coming.empty
+          }
+          detail={
+            calendar.missing && !race.offline
+              ? t.coming.missingDetail
+              : undefined
+          }
         />
       )}
     </Section>

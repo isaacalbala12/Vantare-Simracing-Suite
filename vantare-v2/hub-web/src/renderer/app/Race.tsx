@@ -104,7 +104,8 @@ function useRaceState() {
     if (!view) return undefined;
     const at = tick * minute;
     const { schedule } = publication(view, at, calendarSeriesLimit);
-    if (!schedule) return { following: following ?? [], coming: [] };
+    if (!schedule)
+      return { following: following ?? [], coming: [], missing: true };
     const mine = following ?? [];
     const notices = alerts ?? {
       ...calendarDefaultAlerts,
@@ -189,6 +190,8 @@ function useRaceState() {
       allowed: calendar.allowed,
       loading: calendar.allowed && !calendar.loaded && !calendar.failure,
       failed: calendar.allowed && !calendar.loaded && !!calendar.failure,
+      /** Leído, pero sin horario vigente. */
+      missing: !!board && "missing" in board,
       reload: () => void calendar.reload(),
     },
     next,

@@ -17,6 +17,7 @@ import (
 const (
 	safeFrom, safeTo = 0.15, 0.85
 	maxGapS          = 10.0 // más separadas, dos muestras no fechan un cruce
+	maxCrossingS     = 0.5  // más separadas, el cruce es solo aproximado
 	holeS            = 3.0  // ni las horas de paso de lo que hay entre ellas
 	settleS          = 3.0  // lo que puede tardar el contador en asentarse
 	// Un salto mayor que lo que un coche puede recorrer es un teletransporte.
@@ -61,6 +62,7 @@ type track struct {
 	high                                     int
 	start, from, to, previousStart, official float64
 	started, crossed                         bool
+	rough                                    bool // inicio visto a través de un corte
 	// line es cuándo cruzó la salida: el paso por meta que dejó el contador a 0.
 	line float64
 	// Tendencia contra el jugador y mejores S2 y S3 vistos (0 = ninguno).
@@ -189,9 +191,9 @@ func (t *track) sample(now, at, length float64, car *domain.Car, race bool) {
 	if !still {
 		t.settled = now + settleS
 	}
-	// Quieto un rato, el contador vale también junto a meta, salvo en vuelta 0
-	// detrás de la salida.
-	if (at < safeFrom || at > safeTo) && (now < t.settled || lap == 0 && at >= 0.5) {
+	// Quieto un rato, el contador vale también pasada la meta; antes de ella
+	// puede ser la salida o haber reculado.
+	if (at < safeFrom || at > safeTo) && (now < t.settled || at >= 0.5 && (lap == 0 || t.sure)) {
 		return
 	}
 	// En carrera, a 0 y en la segunda mitad puede ser la primera vuelta o ir aún
@@ -224,9 +226,10 @@ func (t *track) advance(now, since, u float64) {
 	}
 	if line := int(math.Floor(u)); line > t.high {
 		t.previousStart, t.from, t.to = t.start, t.at, now
-		if !t.started {
-			t.to = -1 // sin inicio anterior no hay con qué cuadrar
+		if !t.started || t.rough {
+			t.to = -1 // sin un buen inicio anterior no hay con qué cuadrar
 		}
+		t.rough = since > maxCrossingS
 		t.high, t.started, t.crossed = line, since <= maxGapS, since <= maxGapS
 		t.start = t.at + float64(since*(float64(line)-t.u)/(u-t.u))
 	}
@@ -270,7 +273,7 @@ func (t *track) reconcile(official domain.Quality[float64]) {
 	}
 	t.official = v
 	if exact := t.previousStart + v; exact >= t.from && exact <= t.to {
-		t.start = exact
+		t.start, t.rough = exact, false
 	}
 	t.to = -1
 }

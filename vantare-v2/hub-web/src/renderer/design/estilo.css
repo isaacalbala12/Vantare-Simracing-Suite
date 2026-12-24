@@ -136,25 +136,32 @@
 /*
  * Las secciones sin rehacer pintan con los nombres antiguos. Dentro del
  * armazón, el tema Vantare les da los grises de la maqueta para que no
- * parezcan otro programa. Se borra cuando no quede ninguna.
+ * parezcan otro programa. En hsl: hay código y pruebas que leen el color como
+ * rgb. Se borra cuando no quede ninguna.
  */
 [data-palette="vantare"][data-scheme="dark"] :is(.v-shell-column, .v-popup) {
-  --bg-base: var(--h-bg);
-  --surface-1: var(--h-card);
-  --surface-2: var(--h-popover);
-  --surface-3: oklch(0.285 0.002 286);
-  --surface-elevated: var(--h-muted);
-  --grad-neo: linear-gradient(var(--h-card), var(--h-card));
-  --grad-nav-active: linear-gradient(var(--h-muted), var(--h-muted));
+  --bg-base: hsl(240 3.3% 4.2%);
+  --surface-1: hsl(240 1.9% 9.4%);
+  --surface-2: hsl(240 1.6% 12.7%);
+  --surface-3: hsl(240 1.3% 16.6%);
+  --surface-elevated: hsl(240 1.2% 21.1%);
+  --grad-neo: linear-gradient(var(--surface-1), var(--surface-1));
+  --grad-nav-active: linear-gradient(
+    var(--surface-elevated),
+    var(--surface-elevated)
+  );
 }
 [data-palette="vantare"][data-scheme="light"] :is(.v-shell-column, .v-popup) {
-  --bg-base: var(--h-bg);
-  --surface-1: var(--h-card);
-  --surface-2: oklch(0.96 0.001 106);
-  --surface-3: oklch(0.93 0.002 106);
-  --surface-elevated: var(--h-muted);
-  --grad-neo: linear-gradient(var(--h-card), var(--h-card));
-  --grad-nav-active: linear-gradient(var(--h-muted), var(--h-muted));
+  --bg-base: hsl(59 3.8% 96.1%);
+  --surface-1: white;
+  --surface-2: hsl(59 2.8% 94.6%);
+  --surface-3: hsl(59 3.2% 90.6%);
+  --surface-elevated: hsl(44 4.1% 86.1%);
+  --grad-neo: linear-gradient(var(--surface-1), var(--surface-1));
+  --grad-nav-active: linear-gradient(
+    var(--surface-elevated),
+    var(--surface-elevated)
+  );
 }
 
 /* Colores para distinguir cosas (clases de coche, lanzamiento). */

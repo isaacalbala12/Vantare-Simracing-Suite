@@ -1,0 +1,25 @@
+{
+  "modelo": "delta/1",
+  "campos": {
+    "en_garaje": "bool", "pausa": "bool", "pausa_texto": "texto",
+    "nota": "bool", "nota_1": "texto", "nota_2": "texto", "nota_3": "texto",
+    "aviso": { "enum": ["ninguno", "fcy", "amarilla", "boxes"] },
+    "aviso_visible": "bool", "aviso_texto": "texto", "aviso_derecha": "texto",
+    "referencia": "texto",
+    "mensaje": "bool", "mensaje_titulo": "texto", "mensaje_pista": "texto",
+    "numero": "texto", "numero_tono": { "enum": ["gris", "gana", "pierde"] },
+    "p0": "bool", "p1": "bool", "p2": "bool", "p3": "bool", "p4": "bool", "p5": "bool",
+    "p6": "bool", "p7": "bool", "p8": "bool", "p9": "bool", "p10": "bool", "p11": "bool",
+    "invalida": "bool", "detalle": "texto", "predicha": "texto", "vuelta": "texto",
+    "destello": "numero",
+    "barra_x": "numero", "barra_tono": { "enum": ["gana", "pierde"] },
+    "b0": "bool", "b1": "bool", "b2": "bool", "b3": "bool", "b4": "bool", "b5": "bool",
+    "b6": "bool", "b7": "bool", "b8": "bool", "b9": "bool", "b10": "bool", "b11": "bool",
+    "sectores": { "lista": {
+      "id": "texto", "titulo": "texto", "valor": "texto",
+      "tono": { "enum": ["ninguno", "sesion", "personal", "lento", "gana", "pierde"] },
+      "b0": "bool", "b1": "bool", "b2": "bool", "b3": "bool", "b4": "bool", "b5": "bool",
+      "b6": "bool", "b7": "bool", "b8": "bool", "b9": "bool", "b10": "bool", "b11": "bool"
+    } }
+  }
+}

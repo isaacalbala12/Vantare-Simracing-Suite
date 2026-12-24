@@ -178,3 +178,9 @@ describe("launcher profile list", () => {
     expect(onLaunch).toHaveBeenCalledWith(view.profiles[0]);
   });
 });
+it("escribe en letra el número de la frase hasta diez", () => {
+  expect(text.heading("A", 1)).toBe("«A» abre una cosa.");
+  expect(text.heading("A", 4)).toBe("«A» abre cuatro cosas en orden.");
+  expect(text.heading("A", 10)).toBe("«A» abre diez cosas en orden.");
+  expect(text.heading("A", 11)).toBe("«A» abre 11 cosas en orden.");
+});

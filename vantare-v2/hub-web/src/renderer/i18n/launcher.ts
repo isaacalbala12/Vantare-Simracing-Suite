@@ -1,3 +1,17 @@
+// En una frase, hasta diez se escribe en letra.
+const numbers = [
+  "cero",
+  "una",
+  "dos",
+  "tres",
+  "cuatro",
+  "cinco",
+  "seis",
+  "siete",
+  "ocho",
+  "nueve",
+  "diez",
+];
 export const launcherText = {
   importedOrigin: "Importado · origen no verificado",
   importedShort: "Importado",
@@ -6,7 +20,11 @@ export const launcherText = {
   title: "Lanzador",
   profilesTab: "Perfiles",
   heading: (name: string, apps: number) =>
-    `«${name}» abre ${apps === 1 ? "una aplicación" : `${apps} aplicaciones en orden`}.`,
+    apps === 0
+      ? `«${name}» todavía no abre nada.`
+      : apps === 1
+        ? `«${name}» abre una cosa.`
+        : `«${name}» abre ${numbers[apps] ?? apps} cosas en orden.`,
   runningHeading: (name: string) => `Abriendo «${name}».`,
   opened: (done: number, total: number) => `${done} de ${total} abiertas`,
   emptyTitle: "Crea tu primer perfil.",

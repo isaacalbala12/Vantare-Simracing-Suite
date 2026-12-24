@@ -8,7 +8,7 @@ Comandos contrastados con el código y CI de nightly del 2026-09-14. Salvo indic
 
 Go según [go.mod](https://github.com/isaacalbala12/Vantare-Simracing-Suite/blob/5e1da3f68f9735d60057b61798d55849bbca0677/vantare-v2/go.mod) (1.25.0 en este corte), Node 22 y pnpm 9.1.0 como [CI](../../.github/workflows/branch-channel-gates.yml). Wails v3 usa la versión fijada en ese workflow. Windows 10/11 con WebView2 es el entorno objetivo del runtime LMU.
 
-Leer [AGENTS](../AGENTS.md) y la tarea/proyecto en Notion antes de editar. Obtener `origin/nightly`, comprobar HEAD y trabajar en rama/worktree propios.
+Obtener `origin/nightly`, comprobar HEAD y trabajar en rama/worktree propios.
 
 ## Estado del repo
 

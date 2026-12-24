@@ -41,7 +41,7 @@ aviso. Los valores de telemetría y el orden por posición conservan su contrato
 solo warmup/Other pasan a comparar mejor vuelta como Práctica.
 
 Los ejemplos Cargo muestran el comando interior: ejecutarlo siempre por la
-cola de `AGENTS.md`: `native/scripts/compilar.ps1` desde `vantare-v2/`. Usar target aislado y `-j 2`.
+cola: `native/scripts/compilar.ps1` desde `vantare-v2/`. Usar target aislado y `-j 2`.
 
 GPUI de Zed (rev `72d28c32`, la del prototipo de paridad ISA-1410) usado
 directamente; el crate añade la integración Win32 (`overlay.rs`: transparencia,
@@ -193,7 +193,7 @@ es idéntica a la anterior: 0 px distintos con umbral 0, sin máscaras.
 6. Formatear el módulo con `rustfmt --edition 2024 ui/src/<widget>/mod.rs`
    (rustfmt no descubre los módulos declarados dentro de una macro). Antes del
    commit: fmt, Clippy -D warnings, Nextest y lifecycle por la cola de
-   `../AGENTS.md`; añadir telemetria al tocar domain/IPC/runtime/testdata.
+   `../README.md`; añadir telemetria al tocar domain/IPC/runtime/testdata.
    Además verificar captura y comparación de su
    widget. Informar el porcentaje real y cualquier límite al orquestador.
 

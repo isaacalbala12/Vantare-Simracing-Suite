@@ -8,10 +8,9 @@ Este es el índice de documentación. La aplicación de esta rama es [Rust + GPU
 
 ## Desarrollo y revisión
 
-1. [AGENTS](../AGENTS.md), issue en [GitHub Issues](https://github.com/isaacalbala12/Vantare-Simracing-Suite/issues) y GitHub Project Vantare.
-2. [Expediente técnico](vantare-program/README.md), contrato aplicable y único handoff del área.
-3. [Reglas nativas](../native/AGENTS.md), [mapa y topología](../native/README.md), README del crate afectado y [modelo de dominio](domain-model.md).
-4. [Workflow](agent-workflow.md), [canales](branch-channels.md) y gates del README nativo antes de entregar.
+1. [Expediente técnico](vantare-program/README.md), contrato aplicable y handoff del área.
+2. [Mapa y topología](../native/README.md), README del crate afectado y [modelo de dominio](domain-model.md).
+3. [Canales](branch-channels.md) y gates del README nativo antes de entregar.
 
 ## Contratos por tema
 

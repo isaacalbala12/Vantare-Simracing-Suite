@@ -3,10 +3,6 @@
 > **Notion primero (2026-09-14):** abrir el [hub de Vantare](https://app.notion.com/p/3fce51695c65834e80b381ec2d632192)
 > y leer la tarea y su proyecto antes de ejecutar. Actualizar Notion al empezar,
 > bloquear, entregar y verificar una integración; releer para comprobar la escritura.
-> [Seguimiento vigente: GitHub Issues](vantare-program/README.md). GitHub conserva código, PR, CI y releases;
-> las referencias ISA exigidas por los controles son un puente técnico temporal.
-> Su adaptación pendiente nunca permite omitir el seguimiento en Notion.
-
 
 Documento interno de planificación. Orquesta el camino de Vantare desde el
 formato de desarrollo actual hasta la beta pública reiniciada, las versiones
@@ -282,10 +278,6 @@ Reglas:
 ### Instrumento: la Gate Review
 
 La Gate Review y sus hitos viven en Notion con enlaces a PR, CI, canal y release.
-El [Seguimiento vigente: GitHub Issues](vantare-program/README.md) obliga a actualizar
-y releer Notion. Las referencias GitHub sirven para código, PR y CI, y se
-enlazan desde la tarea cuando corresponde.
-
 Cada transición de fase se evalúa con una tarea Notion
 titulada `Gate review vX.Y.0.0`, cuyo cuerpo es la
 checklist de la fase con la evidencia enlazada punto a punto. Se cierra solo

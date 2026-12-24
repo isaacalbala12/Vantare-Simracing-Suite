@@ -19,7 +19,7 @@ No ejecutar el binario para probar esa defensa, ni usar `--snap`, `--frames`,
 el README del workspace aislado.
 
 Los ejemplos Cargo muestran el comando interior: ejecutarlo siempre por la
-cola de `AGENTS.md`: `native/scripts/compilar.ps1` desde `vantare-v2/`. La cola asigna un target persistente configurable (D: en el servidor); ver «Workers».
+cola: `native/scripts/compilar.ps1` desde `vantare-v2/`. La cola asigna un target persistente configurable (D: en el servidor); ver «Workers».
 
 ## Rutas locales — #1869, paso 3
 

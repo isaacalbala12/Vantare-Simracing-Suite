@@ -11,7 +11,6 @@ Checklist operativo para actualizar el calendario LMU semanal sin tocar producto
 - [ ] Guardar el texto oficial completo en la tarea o chat del worker.
 - [ ] Revisar `git status --short` y no mezclar cambios ajenos.
 - [ ] Leer:
-  - `AGENTS.md`
   - `docs/roadmap/plan.md`
   - `docs/calendar-weekly-hotfix/README.md`
   - `docs/calendar-weekly-hotfix/weekly-update-prompt.md`

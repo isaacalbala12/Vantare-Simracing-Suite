@@ -120,7 +120,7 @@ export function WeekGrid({
                         {ran.map((run) => (
                           <span key={run.at}>
                             <Glyph name="check" size={12} />
-                            {clock(run.at, utc)}, {run.position}.º
+                            {text.result(clock(run.at, utc), run.position)}
                           </span>
                         ))}
                       </small>

@@ -204,8 +204,10 @@ export function SeriesPanel({
                 </b>
                 {isDaily && band && (
                   <small>
-                    {text.panel.band(hhmm(band.from), hhmm(band.to))},{" "}
-                    {calendarBandText.modes[band.mode].toLowerCase()}
+                    {text.list([
+                      text.panel.band(hhmm(band.from), hhmm(band.to)),
+                      calendarBandText.modes[band.mode].toLowerCase(),
+                    ])}
                   </small>
                 )}
               </span>

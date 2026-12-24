@@ -207,7 +207,10 @@ export function Upcoming({
                 >
                   <b>{series.name}</b>
                   <small>
-                    {circuit(series.track).name}, {raceLength(series)}
+                    {text.list([
+                      circuit(series.track).name,
+                      raceLength(series),
+                    ])}
                   </small>
                 </button>
                 <span className="v-cal-when">

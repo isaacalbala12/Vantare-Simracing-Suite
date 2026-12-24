@@ -109,7 +109,8 @@ export function Mine({
                 <small>{run.circuit}</small>
               </span>
               <b>
-                {run.position}.º{run.bestLap ? ` en ${run.bestLap}` : ""}
+                {text.position(run.position)}
+                {run.bestLap ? ` en ${run.bestLap}` : ""}
               </b>
             </div>
           ))}

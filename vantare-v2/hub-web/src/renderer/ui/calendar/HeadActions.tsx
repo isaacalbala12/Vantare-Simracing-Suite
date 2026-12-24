@@ -115,7 +115,7 @@ export function HeadActions({
           },
         ]}
       >
-        <span aria-hidden="true">⋯</span>
+        <span aria-hidden="true">{text.more}</span>
         <span className="v-sr-only">{text.actions.more}</span>
       </MenuButton>
     </>

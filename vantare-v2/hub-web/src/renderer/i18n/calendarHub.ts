@@ -1,5 +1,3 @@
-import { calendarText } from "./calendar.ts";
-
 const words = [
   "Cero",
   "Una",
@@ -184,5 +182,8 @@ export const calendarHubText = {
     practice: "Práctica",
     qualifying: "Clasificación",
   },
-  duration: calendarText.minutes,
+  position: (n: number) => `${n}.º`,
+  result: (time: string, position: number) => `${time}, ${position}.º`,
+  list: (items: string[]) => items.filter(Boolean).join(", "),
+  more: "⋯",
 };

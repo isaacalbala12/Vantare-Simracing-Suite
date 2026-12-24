@@ -36,6 +36,7 @@ import {
   type CalendarHealth,
   HeadActions,
 } from "../../ui/calendar/HeadActions";
+import { Split, Warning } from "../../ui/calendar/Layout";
 import { Mine } from "../../ui/calendar/Mine";
 import { SeriesPanel } from "../../ui/calendar/SeriesPanel";
 import {
@@ -287,16 +288,12 @@ export default function CalendarEntry() {
         />
       )}
       {corrupted && (
-        <div role="status" className="v-cal-warnline">
-          <p>{text.corrupted}</p>
-          <Button
-            size="sm"
-            onClick={() => void preferences.reload()}
-            disabled={preferences.busy}
-          >
-            {text.retry}
-          </Button>
-        </div>
+        <Warning
+          text={text.corrupted}
+          retry={() => void preferences.reload()}
+          retryLabel={text.retry}
+          disabled={preferences.busy}
+        />
       )}
       {preferencesFailure}
       {launcher.failure && <p role="alert">{text.launchFailed}</p>}
@@ -466,7 +463,7 @@ export default function CalendarEntry() {
       <>
         <PageHead title={head.title} detail={head.detail} actions={actions} />
         {notice}
-        <div className="v-cal-split">
+        <Split>
           <Upcoming
             schedule={schedule}
             alerts={alerts}
@@ -520,7 +517,7 @@ export default function CalendarEntry() {
               onSeriesPage={() => openSerie(shown.id)}
             />
           )}
-        </div>
+        </Split>
       </>
     );
   };

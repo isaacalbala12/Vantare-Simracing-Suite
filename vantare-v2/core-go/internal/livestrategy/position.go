@@ -28,7 +28,8 @@ type lapTrack struct {
 
 type position struct {
 	laps     uint32  // completadas
-	done     float64 // fracción de la vuelta en curso
+	done     float64 // fracción de la vuelta en curso, por distancia
+	phase    float64 // ídem por tiempo: no se rueda igual en toda la vuelta
 	measured bool    // hay distancia
 }
 
@@ -68,7 +69,16 @@ func (t *lapTrack) observe(c *domain.Car, length domain.Quality[float64], at tim
 		t.known = false
 		return position{}, false
 	}
-	return position{laps, done, true}, true
+	return position{laps, done, phase(c, done), true}, true
+}
+
+func phase(c *domain.Car, done float64) float64 {
+	lap, hasLap := lapTime(c.EstimatedLapS)
+	at, ok := c.TrackTimeS.Current()
+	if v := at / lap; ok && hasLap && finite(v) && math.Abs(v-done) < 0.25 {
+		return min(max(v, 0), 1)
+	}
+	return done
 }
 
 func (t *lapTrack) pace(c *domain.Car) {
@@ -87,6 +97,15 @@ func (t *lapTrack) pace(c *domain.Car) {
 	}
 	if hasLast && !hasBest && t.fast > 0 {
 		best = min(best, t.fast)
+	}
+	if least := 0.5 * best; hasNative { // sin mejor vuelta, la única pudo ser lenta
+		if hasBest {
+			least = 0.85 * best
+		}
+		if native < least {
+			native = best
+		}
+		best = min(best, native)
 	}
 	t.fast, t.slow = best, best*1.05
 	if hasLast {

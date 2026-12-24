@@ -221,8 +221,10 @@ func (m *strategyMeter) score() (s strategyScore) {
 			clean = clean && !m.lapNeutral[reachable]
 			reachable++
 		}
-		if !clean {
-			continue // el ahorro de una neutralización futura no se podía saber
+		if !clean || reachable+1 == total {
+			// Le alcanza hasta el final, o el ahorro de una neutralización
+			// futura no se podía saber.
+			continue
 		}
 		// Quedarse a 0 vueltas no es alcanzable: la ventana avisa con una.
 		e := float64(max(reachable, x.laps+1)) - float64(a.LastStopLap)

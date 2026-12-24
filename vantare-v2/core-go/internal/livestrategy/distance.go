@@ -9,7 +9,8 @@ import (
 
 const (
 	maxRaceLaps = 100000
-	// Lo que puede alargarse la última vuelta del líder si para en ella.
+	// Lo que puede alargarse la última vuelta del líder si para en ella. Vale
+	// también con el segundo pegado: pueden parar los dos.
 	lateStopS = 90.0
 )
 
@@ -86,13 +87,11 @@ func (r *raceEnd) estimate(s *domain.State, now time.Duration, me *lapTrack, at 
 		return 0, "falta el reloj de carrera"
 	}
 	r.ran, r.over = true, clock == 0
-	var leader, second *domain.Car
+	var leader *domain.Car
 	for i := range s.Cars {
-		switch pos, _ := s.Cars[i].Position.Current(); pos {
-		case 1:
+		if pos, ok := s.Cars[i].Position.Current(); ok && pos == 1 {
 			leader = &s.Cars[i]
-		case 2:
-			second = &s.Cars[i]
+			break
 		}
 	}
 	if leader == nil || s.Session.MissingPosition == 1 {
@@ -101,7 +100,7 @@ func (r *raceEnd) estimate(s *domain.State, now time.Duration, me *lapTrack, at 
 	if me.fast == 0 {
 		return 0, "falta ritmo del piloto"
 	}
-	mine := float64(at.laps) + at.done
+	mine := float64(at.laps) + at.phase
 	// Al agotarse el reloj, la carrera acaba en el siguiente paso del líder.
 	if leader.ID == me.car {
 		return lapsAt(mine, clock, me.fast) + 1, ""
@@ -111,8 +110,8 @@ func (r *raceEnd) estimate(s *domain.State, now time.Duration, me *lapTrack, at 
 		return 0, "falta ritmo o progreso del líder"
 	}
 	// Nadie da más vueltas que el líder.
-	most := lapsAt(float64(first.laps)+first.done, clock, r.leader.fast) + 1
-	flag := clock + r.leader.slow + pitCushion(second)
+	most := lapsAt(float64(first.laps)+first.phase, clock, r.leader.fast) + 1
+	flag := clock + r.leader.slow + lateStopS
 	// Salvo que lo releve el propio piloto.
 	most = max(most, lapsAt(mine, clock, me.fast)+1)
 	return min(most, lapsAt(mine, flag, me.fast)+1), ""
@@ -121,18 +120,6 @@ func (r *raceEnd) estimate(s *domain.State, now time.Duration, me *lapTrack, at 
 // lapsAt son las vueltas completas dentro de unos segundos, a ese ritmo.
 func lapsAt(from, seconds, pace float64) float64 {
 	return max(math.Floor(from), math.Floor(from+seconds/pace))
-}
-
-// pitCushion es lo que el líder puede perder parando en la última vuelta sin
-// dejar de serlo: su ventaja sobre el segundo.
-func pitCushion(second *domain.Car) float64 {
-	if second == nil {
-		return lateStopS
-	}
-	if gap, ok := second.GapLeader.Current(); ok && gap.Kind == domain.GapKindTime && finite(gap.Seconds) {
-		return min(lateStopS, max(0, gap.Seconds))
-	}
-	return lateStopS
 }
 
 // least son las vueltas que quedan como poco si todas fueran así de lentas.

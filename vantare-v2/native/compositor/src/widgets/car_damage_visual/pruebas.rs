@@ -284,7 +284,7 @@ fn ajuste_aero() {
         show_aero: false,
         ..s
     };
-    assert!(vistos(&fabrica(), &tocado()).contains(&"Aero 20%".to_owned()));
+    assert!(vistos(&fabrica(), &tocado()).contains(&"Aero 80%".to_owned()));
     for s in [sin(fabrica()), sin(cifras())] {
         assert!(!vistos(&s, &tocado()).iter().any(|t| t.contains("Aero")));
     }
@@ -388,6 +388,16 @@ fn cada_zona_con_su_color() {
     assert_eq!(ver(&fabrica(), &gastado)["grave"], false);
 }
 
+/// La silueta y las cifras dicen lo mismo: lo perdido. Intacto es «0%».
+#[test]
+fn las_dos_vistas_dicen_lo_perdido() {
+    for (queda, aero, cifra) in [(0.2, "Aero 80%", "80%"), (1.0, "Aero 0%", "0%")] {
+        let f = foto([Reliable(queda); 3], [Reliable(1.0); 4]);
+        assert_eq!(ver(&fabrica(), &f)["aero_perdido"], aero);
+        assert_eq!(ver(&cifras(), &f)["aero"], cifra);
+    }
+}
+
 /// Una parte sin dato es «—» y gris; las demás siguen.
 #[test]
 fn una_parte_sin_dato_no_es_un_cero() {
@@ -407,7 +417,7 @@ fn una_parte_sin_dato_no_es_un_cero() {
         assert_eq!(
             [
                 &m["aero_tono"],
-                &m["aero_queda"],
+                &m["aero_perdido"],
                 &m["rueda_1"],
                 &m["rueda_1_tono"]
             ],
@@ -417,7 +427,7 @@ fn una_parte_sin_dato_no_es_un_cero() {
             [&m["carroceria"], &m["suspension"], &m["rueda_0"]],
             [&json!("30%"), &json!("5%"), &json!("20%")]
         );
-        assert_eq!(m["estado"], "Integridad del coche");
+        assert_eq!(m["estado"], "Daños del coche");
     }
 }
 
@@ -492,7 +502,7 @@ fn la_pausa_congela_lo_ultimo() {
     let m = w.modelo(&pausa, en(0.2, 1.0));
     assert_eq!(
         (&m["pausa_texto"], &m["estado"], &m["carroceria"]),
-        (&json!("PAUSED"), &json!("Car integrity"), &json!("30%"))
+        (&json!("PAUSED"), &json!("Car damage"), &json!("30%"))
     );
     // Abierto ya en pausa: lo que trae la foto.
     let m = widget(&fabrica()).modelo(&pausa, en(0.0, 1.0));

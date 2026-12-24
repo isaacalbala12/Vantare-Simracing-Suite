@@ -74,6 +74,13 @@ func (l *Lmu) Close() error {
 	return source.Close()
 }
 
+// WantDamage dice si alguien pide daños; si no, no se consultan a LMU.
+func (l *Lmu) WantDamage(want bool) {
+	if l.poller != nil {
+		l.poller.wantDamage.Store(want)
+	}
+}
+
 func (l *Lmu) FreshnessDetail(s *domain.Snapshot) string { return freshnessDetail(s) }
 
 func (l *Lmu) NextPoll() (time.Duration, bool) {

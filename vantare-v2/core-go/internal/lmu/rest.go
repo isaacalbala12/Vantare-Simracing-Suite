@@ -2,6 +2,7 @@ package lmu
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"strconv"
 	"strings"
@@ -16,6 +17,12 @@ const (
 	restTTL          = 2 * time.Second
 	standingsPath    = "/rest/watch/standings"
 	sessionPath      = "/rest/watch/sessionInfo"
+	// El mismo punto que lee TinyPedal. No RepairAndRefuel: consultarlo hace
+	// parpadear el menú de boxes del juego.
+	damagePath = "/rest/garage/UIScreen/DriverHandOffStintEnd"
+	repairPath = "/rest/strategy/pitstop-estimate"
+	// maxRepairS: una reparación de más de una hora no es un dato.
+	maxRepairS = 3600
 )
 
 var (
@@ -43,6 +50,63 @@ type cache struct {
 	standingsAt time.Duration
 	session     *sessionInfo
 	sessionAt   time.Duration
+	damage      garageDamage
+	damageAt    time.Duration
+}
+
+// garageDamage es lo que LMU da por perdido (0 = intacto), pasado a integridad.
+type garageDamage struct {
+	aero       optional[float64]
+	suspension optional[[4]float64]
+	repairS    optional[float64]
+}
+
+func (d garageDamage) ok() bool { return d.aero.ok || d.suspension.ok || d.repairS.ok }
+
+// decodeRepair lee los segundos de reparación; 0 solo si LMU dice 0.
+func decodeRepair(body []byte) optional[float64] {
+	var doc struct {
+		Damage *float64 `json:"damage"`
+	}
+	if _, err := document(body); err != nil || json.Unmarshal(body, &doc) != nil || doc.Damage == nil {
+		return optional[float64]{}
+	}
+	return when(*doc.Damage, *doc.Damage >= 0 && *doc.Damage <= maxRepairS)
+}
+
+// decodeDamage no confunde nunca un hueco con intacto: lo que falta, es null o
+// se sale de 0-1 no se publica.
+func decodeDamage(body []byte) (garageDamage, error) {
+	if _, err := document(body); err != nil {
+		return garageDamage{}, err
+	}
+	var doc struct {
+		Wearables struct {
+			Body struct {
+				Aero *float64 `json:"aero"`
+			} `json:"body"`
+			Suspension []*float64 `json:"suspension"`
+		} `json:"wearables"`
+	}
+	if json.Unmarshal(body, &doc) != nil {
+		return garageDamage{}, errMalformed
+	}
+	var d garageDamage
+	lost := func(v *float64) bool { return v != nil && *v >= 0 && *v <= 1 }
+	if aero := doc.Wearables.Body.Aero; lost(aero) {
+		d.aero = when(1-*aero, true)
+	}
+	if wheels := doc.Wearables.Suspension; len(wheels) == 4 {
+		var integrity [4]float64
+		valid := true
+		for i, v := range wheels {
+			if valid = valid && lost(v); valid {
+				integrity[i] = 1 - *v
+			}
+		}
+		d.suspension = when(integrity, valid)
+	}
+	return d, nil
 }
 
 func (c *cache) acceptStandings(body []byte, at time.Duration) error {

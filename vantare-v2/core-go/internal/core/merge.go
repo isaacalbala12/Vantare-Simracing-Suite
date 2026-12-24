@@ -2,6 +2,7 @@ package core
 
 import (
 	"math"
+	"slices"
 	"strconv"
 
 	"vantare/core/internal/domain"
@@ -197,6 +198,11 @@ func sanitizePlayer(p *domain.Player) {
 	for i := range p.Damage.TyreWear {
 		fraction(&p.Damage.TyreWear[i])
 	}
+	keepIf(&p.Damage.SuspensionWheels, func(v [4]float64) bool {
+		return !slices.ContainsFunc(v[:], func(w float64) bool { return !(w >= 0 && w <= 1) })
+	})
+	nonNegative(&p.Damage.RepairS)
+	keepIf(&p.Damage.Zones, func(v [8]uint8) bool { return slices.Max(v[:]) <= 2 })
 }
 
 func isFinite(v float64) bool { return !math.IsNaN(v) && !math.IsInf(v, 0) }

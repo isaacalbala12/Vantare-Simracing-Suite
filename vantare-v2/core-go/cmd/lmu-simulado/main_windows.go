@@ -250,7 +250,7 @@ func crearMemoria() ([]byte, func(), error) {
 	}, nil
 }
 
-type documentos struct{ parrilla, sesion, verdad []byte }
+type documentos struct{ parrilla, sesion, verdad, garaje, estimacion []byte }
 
 // servir publica el REST en el puerto de LMU; devuelve error si está ocupado.
 func servir(actual *atomic.Pointer[documentos]) (*http.Server, error) {
@@ -271,6 +271,8 @@ func servir(actual *atomic.Pointer[documentos]) (*http.Server, error) {
 	}
 	responder("/rest/watch/standings", func(d *documentos) []byte { return d.parrilla })
 	responder("/rest/watch/sessionInfo", func(d *documentos) []byte { return d.sesion })
+	responder("/rest/garage/UIScreen/DriverHandOffStintEnd", func(d *documentos) []byte { return d.garaje })
+	responder("/rest/strategy/pitstop-estimate", func(d *documentos) []byte { return d.estimacion })
 	responder("/simulado/vecinos", func(d *documentos) []byte { return d.verdad }) // no existe en LMU
 	servidor := &http.Server{Handler: rutas, ReadHeaderTimeout: time.Second}
 	go func() { _ = servidor.Serve(oyente) }()
@@ -317,7 +319,7 @@ func jugar(o opciones) error {
 	publicar := func() {
 		copy(vista, r.imagen)
 		if r.cambioED {
-			actual.Store(&documentos{r.parrilla, r.sesionREST, r.verdad})
+			actual.Store(&documentos{r.parrilla, r.sesionREST, r.verdad, r.garaje, r.estimacion})
 		}
 	}
 	publicar()

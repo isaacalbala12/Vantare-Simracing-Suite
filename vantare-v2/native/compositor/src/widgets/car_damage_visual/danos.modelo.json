@@ -7,7 +7,7 @@
     "aviso": {"lista": {"id": "texto", "texto": "texto"}},
     "grave": "bool",
     "estado": "texto",
-    "aero_queda": "texto",
+    "aero_perdido": "texto",
     "carroceria_intacta": "bool",
     "aero": "texto",
     "aero_tono": {"enum": ["grave", "tocado", "bien", "sin"]},

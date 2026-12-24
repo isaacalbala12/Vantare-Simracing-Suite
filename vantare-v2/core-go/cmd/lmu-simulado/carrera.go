@@ -261,6 +261,48 @@ type coche struct {
 	meta                          bool // ya vio la bandera a cuadros
 	acabo                         int  // vueltas dadas al verla
 	golpes                        [8]byte
+	aero                          float64    // fracción perdida, como la da LMU
+	suspension                    [4]float64 // ídem, por rueda
+	sinAleron, sinRueda           bool
+}
+
+// golpeCada es cada cuánto se lleva un golpe el coche del jugador.
+const golpeCada = 40.0
+
+// golpear daña el coche del jugador cada golpeCada segundos, para probar el
+// overlay: recorre las zonas, al sexto golpe pierde el alerón y al noveno una
+// rueda. En boxes se repara todo.
+func (r *carrera) golpear() {
+	c := &r.coches[r.jugador]
+	if c.estado == parado {
+		c.golpes, c.aero, c.suspension, c.sinAleron, c.sinRueda = [8]byte{}, 0, [4]float64{}, false, false
+		return
+	}
+	n := int(r.reloj / golpeCada)
+	if n == int((r.reloj-paso)/golpeCada) {
+		return
+	}
+	zona, rueda := (n-1)*3%8, (n-1)%4
+	c.golpes[zona] = min(2, c.golpes[zona]+1)
+	c.aero = min(1, c.aero+0.07)
+	c.suspension[rueda] = min(1, c.suspension[rueda]+0.11)
+	c.sinAleron = c.sinAleron || n%6 == 0
+	c.sinRueda = c.sinRueda || n%9 == 0
+}
+
+// reparacion son los segundos que costaría arreglarlo todo.
+func (c *coche) reparacion() float64 {
+	s := 60*c.aero + 40*(c.suspension[0]+c.suspension[1]+c.suspension[2]+c.suspension[3])
+	for _, golpe := range c.golpes {
+		s += 4 * float64(golpe)
+	}
+	if c.sinAleron {
+		s += 30
+	}
+	if c.sinRueda {
+		s += 45
+	}
+	return math.Round(s*10) / 10
 }
 
 type carrera struct {
@@ -277,6 +319,8 @@ type carrera struct {
 	imagen     []byte
 	parrilla   []byte // documento REST standings
 	sesionREST []byte
+	garaje     []byte  // daños: DriverHandOffStintEnd
+	estimacion []byte  // pitstop-estimate
 	verdad     []byte  // quién rodea al jugador en pista, para comprobar lo que pinta un overlay
 	soloED     bool    // sin escribir la telemetría de los pasos sin clasificación: nadie los mira
 	cambioED   bool    // la clasificación se reescribió en este paso
@@ -449,6 +493,7 @@ func (r *carrera) avanzar() {
 		c.combustible = max(0, c.combustible-c.gasto*c.v*paso)
 		r.cronometrar(c, antes)
 	}
+	r.golpear()
 	if r.pasos%pasosPorScoring == 0 {
 		r.clasificar()
 		r.escribir(true)
@@ -654,6 +699,7 @@ func (r *carrera) filaScoring(f []byte, i int) {
 	if c.meta {
 		f[103] = 1
 	}
+	texto(f[544:576], fmt.Sprintf("%s_26_SIM%04d.VEH", c.numero, c.ranura))
 	escribirF64(f, 104, en)
 	escribirF64(f, 128, c.mejorS1)
 	escribirF64(f, 136, c.mejorS12)
@@ -738,6 +784,12 @@ func (r *carrera) filaTelemetria(f []byte, i int) {
 	}
 	escribirF64(f, 608, c.capacidad)
 	copy(f[544:552], c.golpes[:])
+	if c.sinAleron {
+		f[542] = 1
+	}
+	if c.sinRueda {
+		f[848+178] = 1 // la delantera izquierda
+	}
 	texto(f[620:638], "Medium")
 	texto(f[638:656], "Medium")
 	f[656] = 1
@@ -754,6 +806,7 @@ func (r *carrera) filaTelemetria(f []byte, i int) {
 func (r *carrera) menu() {
 	clear(r.imagen[cabecera:])
 	r.parrilla, r.sesionREST, r.verdad, r.cambioED = []byte("[]"), []byte("{}"), []byte("menu\n"), true
+	r.garaje, r.estimacion = []byte("{}"), []byte("{}")
 }
 
 // vecinos lista los coches más próximos al jugador en pista, de delante a detrás.
@@ -815,6 +868,11 @@ func (r *carrera) documentos() {
 		nombre = "QUALIFY1"
 	}
 	r.parrilla = debe(json.Marshal(filas))
+	yo := &r.coches[r.jugador]
+	r.garaje = debe(json.Marshal(map[string]any{"wearables": map[string]any{
+		"body": map[string]float64{"aero": yo.aero}, "suspension": yo.suspension,
+	}}))
+	r.estimacion = debe(json.Marshal(map[string]float64{"damage": yo.reparacion(), "total": yo.reparacion() + 30}))
 	r.sesionREST = debe(json.Marshal(map[string]any{
 		"session": nombre, "trackName": r.p.pista.nombre, "sectorFlag": sectores, "yellowFlagState": 0,
 		"windSpeed": map[string]float64{"velocity": 2, "x": 1.8, "y": 0, "z": 0.9}, "averagePathWetness": 0,

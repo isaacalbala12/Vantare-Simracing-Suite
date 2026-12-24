@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"sync/atomic"
 	"time"
 
 	"vantare/core/internal/guard"
@@ -56,17 +57,69 @@ type report struct {
 
 type poller struct {
 	latest chan report
-	stop   context.CancelFunc
-	done   chan struct{}
+	// Los daños van aparte: solo si alguien los pide, y su espera no retrasa
+	// la parrilla.
+	wantDamage atomic.Bool
+	damage     chan damageReport
+	stop       context.CancelFunc
+	done       chan struct{}
+}
+
+// damageInterval es lo más a menudo que se preguntan los daños.
+const damageInterval = time.Second
+
+// damageReport es una consulta de daños; vacía, no hubo dato utilizable.
+type damageReport struct {
+	value   garageDamage
+	started time.Time
+}
+
+func (p *poller) pollDamage(ctx context.Context, client *restClient) {
+	for ctx.Err() == nil {
+		wait := damageInterval / 10
+		if p.wantDamage.Load() {
+			// Una marca para las dos, la de la primera: ante la duda, más viejo.
+			r := damageReport{started: time.Now()}
+			if d, err := decodeDamage(client.fetch(ctx, damagePath)); err == nil {
+				r.value = d
+			}
+			r.value.repairS = decodeRepair(client.fetch(ctx, repairPath))
+			// De principio a principio: la respuesta lenta no envejece el dato.
+			wait = max(damageInterval-time.Since(r.started), damageInterval/10)
+			select {
+			case <-p.damage:
+			default:
+			}
+			p.damage <- r
+		}
+		timer := time.NewTimer(wait)
+		select {
+		case <-timer.C:
+		case <-ctx.Done():
+			timer.Stop()
+			return
+		}
+	}
 }
 
 func startPoller(ctx context.Context, client *restClient, interval time.Duration) *poller {
 	ctx, stop := context.WithCancel(ctx)
-	p := &poller{latest: make(chan report, 1), stop: stop, done: make(chan struct{})}
+	p := &poller{latest: make(chan report, 1), damage: make(chan damageReport, 1), stop: stop, done: make(chan struct{})}
+	// Cliente propio: el búfer del cuerpo no se comparte entre las dos rutinas.
+	damageClient := &restClient{client: client.client, base: client.base}
+	damageDone := make(chan struct{})
+	guard.Go("daños de LMU", func() {
+		defer close(damageDone)
+		p.pollDamage(ctx, damageClient)
+	})
 	// Si cae, el REST caduca por edad y la SHM sigue dando fotos.
 	guard.Go("REST de LMU", func() {
-		defer close(p.done)
-		defer client.client.CloseIdleConnections()
+		defer func() {
+			stop() // también si esta rutina ha caído
+			<-damageDone
+			client.client.CloseIdleConnections()
+			close(p.done)
+		}()
 		backoff := interval
 		for ctx.Err() == nil {
 			// Decodificar aquí y no en el bucle: 47 coches no esperan a la foto.
@@ -112,21 +165,29 @@ func nextWait(current, interval time.Duration, complete bool) time.Duration {
 }
 
 func (p *poller) take(now time.Duration, c *cache) bool {
+	// Las marcas pasan al reloj del núcleo desde el mismo instante.
+	received := time.Now()
+	started := func(at time.Time) time.Duration { return max(0, now-received.Sub(at)) }
+	updated := false
 	select {
 	case r := <-p.latest:
-		// Las dos marcas pasan al reloj del núcleo desde el mismo instante.
-		received := time.Now()
-		started := func(at time.Time) time.Duration { return max(0, now-received.Sub(at)) }
 		if r.standings != nil {
 			c.standings, c.standingsAt = r.standings, started(r.standingsStarted)
 		}
 		if r.session != nil {
 			c.session, c.sessionAt = r.session, started(r.sessionStarted)
 		}
-		return r.standings != nil || r.session != nil
+		updated = r.standings != nil || r.session != nil
 	default:
-		return false
 	}
+	select {
+	case r := <-p.damage:
+		// Un fallo borra lo anterior en el acto: no se arrastra.
+		updated = updated || r.value.ok() || c.damage.ok()
+		c.damage, c.damageAt = r.value, started(r.started)
+	default:
+	}
+	return updated
 }
 
 func (p *poller) close() { p.stop(); <-p.done }

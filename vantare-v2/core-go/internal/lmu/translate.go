@@ -57,9 +57,19 @@ type translator struct {
 	reuse   bool
 	cars    []domain.Car
 	sectors []domain.Quality[float64]
+	// El coche del jugador y desde cuándo es ese: una respuesta de daños pedida
+	// antes es de otro. damageShown, si la última observación usó una.
+	playerCar   playerCar
+	carFloor    time.Duration
+	damageShown bool
 	// Último aviso de filas descartadas.
 	loggedRows int
 	loggedAt   time.Duration
+}
+
+type playerCar struct {
+	slot       int32
+	name, file string
 }
 
 // lists da las listas de la observación: n coches y sitio para sus sectores.
@@ -81,7 +91,7 @@ func (t *translator) lists(n int) ([]domain.Car, []domain.Quality[float64]) {
 }
 
 func (t *translator) needsRefresh(now time.Duration) bool {
-	return t.gate.staleAt(now) != t.stale || t.paused && t.rest.sessionAlive(now, t.floor) == nil ||
+	return t.damageShown && !current(t.rest.damageAt, now) || t.gate.staleAt(now) != t.stale || t.paused && t.rest.sessionAlive(now, t.floor) == nil ||
 		t.hadInput && t.telemetryGate.staleAt(now) != t.inputStale
 }
 
@@ -99,6 +109,7 @@ func (t *translator) observe(buffer []byte, build string, now time.Duration) (do
 	t.stale = t.gate.observe(now, f.clock)
 	t.trackSession(now)
 	t.trackInputs(now)
+	t.trackPlayerCar(now)
 	alive := t.rest.sessionAlive(now, t.floor)
 	t.paused = t.kind == domain.SourceKindLive && f.count > 0 && f.clock.ok && t.gate.stalled(now) && t.sessionMatches() &&
 		alive != nil && alive.kind == f.kind && (!alive.track.ok || alive.track.value == f.track)
@@ -107,6 +118,7 @@ func (t *translator) observe(buffer []byte, build string, now time.Duration) (do
 		return domain.Observation{}, err
 	}
 	t.frames++
+	t.damageShown = false
 	restSession, restFresh := t.rest.sessionFor(now, t.floor)
 	cars, sectors := t.lists(f.count)
 	state := domain.State{Session: t.observedSession(restSession, restFresh, stale), Cars: cars}
@@ -142,6 +154,8 @@ func (t *translator) observe(buffer []byte, build string, now time.Duration) (do
 		v := &f.vehicles[f.player]
 		details, fresh := t.carDetails(v, now)
 		state.Player = observedPlayer(v, &f.inputs, state.Cars[f.player].ID, stale, inputStale)
+		state.Player.Damage.VehicleFile = domain.FromSource(f.vehicleFile, f.vehicleFile != "", stale)
+		t.applyDamage(&state.Player.Damage, now, inputStale)
 		if domain.VirtualEnergy(v.class) == domain.EnergyUsed {
 			state.Player.Fuel.Energy = quality(details.energy, stale || !fresh)
 		}
@@ -172,6 +186,32 @@ func (t *translator) trackInputs(now time.Duration) {
 		t.inputStale = t.telemetryGate.observeChange(now, !t.hadInput || t.lastInput != in)
 	}
 	t.lastInput, t.hadInput = in, true
+}
+
+func (t *translator) trackPlayerCar(now time.Duration) {
+	f := &t.frame
+	var car playerCar
+	if f.player >= 0 {
+		v := &f.vehicles[f.player]
+		car = playerCar{v.slot, v.name, f.vehicleFile}
+	}
+	if car != t.playerCar {
+		t.playerCar, t.carFloor = car, now
+	}
+}
+
+// applyDamage pone lo del servicio local si la consulta es reciente y de
+// esta sesión y este coche.
+func (t *translator) applyDamage(d *domain.Damage, now time.Duration, stale bool) {
+	at, r := t.rest.damageAt, t.rest.damage
+	if !r.ok() || at < t.floor || at < t.carFloor || !current(at, now) {
+		return
+	}
+	t.damageShown = true
+	d.Aero = quality(r.aero, stale)
+	d.RepairS = quality(r.repairS, stale)
+	d.SuspensionWheels = quality(r.suspension, stale)
+	d.Suspension = domain.FromSource(min(r.suspension.value[0], r.suspension.value[1], r.suspension.value[2], r.suspension.value[3]), r.suspension.ok, stale)
 }
 
 func (t *translator) sessionMatches() bool {
@@ -423,6 +463,9 @@ func observedPlayer(v *vehicle, in *inputs, id domain.CarID, stale, inputStale b
 		LapInvalid: domain.FromSource(!v.lapCounts.value, v.lapCounts.ok, inputStale),
 	}
 	p.Damage.Body = domain.FromEstimate(in.body.value, in.body.ok, inputStale)
+	p.Damage.Zones = quality(in.zones, inputStale)
+	p.Damage.PartDetached = quality(in.detached, inputStale)
+	p.Damage.WheelsDetached = quality(in.wheelsDetached, inputStale)
 	for i, tyre := range in.tyres {
 		p.Damage.TyreWear[i] = quality(tyre, inputStale)
 	}

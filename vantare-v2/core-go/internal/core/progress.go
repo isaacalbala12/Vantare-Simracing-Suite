@@ -131,7 +131,9 @@ func (g *progress) update(source domain.Source, state *domain.State) {
 	// primera foto es una parrilla parada (rodando podría ser el final de la
 	// primera vuelta). Quien está en la segunda mitad aún no ha cruzado.
 	before := g.phase
-	g.phase = state.Session.GamePhase
+	if phase := state.Session.GamePhase; phase != 0 { // una foto caducada no la trae
+		g.phase = phase
+	}
 	green := before > 0 && before < domain.PhaseGreen && g.phase >= domain.PhaseGreen
 	if !race || !green && !(g.photo == 1 && g.phase == 0 && grid) {
 		return

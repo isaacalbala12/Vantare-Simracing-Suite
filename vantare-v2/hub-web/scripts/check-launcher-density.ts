@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "playwright-core";
 
 /** CSS must be exercised by Chromium; jsdom does not evaluate these media rules. */
@@ -131,6 +132,7 @@ export async function checkLauncherDensity(
       }
     }
     await checkReorder(page, base);
+    await checkTintContrast(page, base);
     await writeFile(
       join(evidence, "launcher-density.json"),
       JSON.stringify(results, null, 2),
@@ -162,4 +164,20 @@ async function checkReorder(page: Page, base: string) {
   await page.keyboard.press("Enter");
   assert.deepEqual(await names(), [before[1], before[0], before[2]]);
   await page.getByRole("button", { name: "Guardar", exact: true }).waitFor();
+}
+
+/** Sobre el color de cada perfil el texto se sigue leyendo. */
+async function checkTintContrast(page: Page, base: string) {
+  for (const scheme of ["dark", "light"]) {
+    await page.goto(`${base}?escena=visual-${scheme}:inicio-carrera`);
+    await page.getByRole("button", { name: /^Lanzador$/ }).click();
+    await page.locator(".v-launcher-profile-row[data-tint]").first().waitFor();
+    const { violations } = await new AxeBuilder({ page })
+      .setLegacyMode()
+      .include(".v-launcher-profiles")
+      .include(".v-launcher-card > header")
+      .withRules(["color-contrast"])
+      .analyze();
+    assert.deepEqual(violations, [], `Contrast on profile tint (${scheme})`);
+  }
 }

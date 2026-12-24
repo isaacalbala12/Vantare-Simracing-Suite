@@ -427,3 +427,48 @@
   padding: 6px 10px;
   border-bottom: 1px solid var(--h-hair);
 }
+
+/* color del perfil: el del icono de una de sus aplicaciones */
+.v-launcher-profile-row,
+.v-launcher-card > header {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+.v-launcher-profile-row[data-tint],
+.v-launcher-card > header[data-tint] {
+  background: color-mix(
+    in srgb,
+    var(--app-color) var(--h-fill-tint),
+    var(--h-card)
+  );
+}
+.v-launcher-profile-row[data-tint] :is(small, .v-launcher-star),
+.v-launcher-card > header[data-tint] .v-button--ghost {
+  color: var(--h-text);
+}
+.v-launcher-profile-row[data-tint] .v-launcher-profile-play:not(:disabled) {
+  background: color-mix(in srgb, var(--app-color) 65%, black);
+  color: white;
+}
+.v-launcher-watermark {
+  position: absolute;
+  z-index: -1;
+  top: 50%;
+  right: 30px;
+  height: 80%;
+  aspect-ratio: 1;
+  translate: 0 -50%;
+  rotate: -12deg;
+  color: var(--app-color);
+  opacity: 0.22;
+  pointer-events: none;
+}
+.v-launcher-watermark svg {
+  width: 100%;
+  height: 100%;
+}
+.v-launcher-card > header .v-launcher-watermark {
+  right: 180px;
+  height: 120%;
+}

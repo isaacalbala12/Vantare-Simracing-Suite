@@ -29,6 +29,7 @@ import { Callout } from "../Data";
 import { MenuButton, Page, PageHead } from "../kit";
 import { Tooltip } from "../Layers";
 import { type ProfileCardAction, ProfileCardActions } from "./ProfileActions";
+import { colorApp, profileTint } from "./profileColor";
 import { ResidentResults } from "./ResidentResults";
 import "./lanzador.css";
 
@@ -41,6 +42,15 @@ const glyphs: Record<string, IconName> = {
   simhub: "v-sliders",
   "custom:vantare": "mark",
 };
+/** El dibujo grande del fondo, con el icono de la aplicación que da el color. */
+function Watermark({ apps }: { apps: readonly string[] }) {
+  const glyph = profileTint(apps) && glyphs[colorApp(apps) ?? ""];
+  return glyph ? (
+    <span className="v-launcher-watermark" aria-hidden="true">
+      <Icon name={glyph} />
+    </span>
+  ) : null;
+}
 export function AppMark({
   app,
   small = false,
@@ -131,7 +141,9 @@ export function ProfileList({
             className="v-launcher-profile-row"
             key={item.id}
             data-current={item.id === current || undefined}
+            data-tint={profileTint(item.apps)}
           >
+            <Watermark apps={item.apps} />
             <button
               type="button"
               className="v-launcher-profile-play"
@@ -484,7 +496,8 @@ export function LauncherProfiles({
                   : profile.name
               }
             >
-              <header>
+              <header data-tint={profileTint(profile.apps)}>
+                <Watermark apps={profile.apps} />
                 <strong>{profile.name}</strong>
                 {cardActions}
                 <Button

@@ -225,6 +225,7 @@ type carrera struct {
 	parrilla   []byte // documento REST standings
 	sesionREST []byte
 	verdad     []byte // quién rodea al jugador en pista, para comprobar lo que pinta un overlay
+	soloED     bool   // sin escribir la telemetría de los pasos sin clasificación: nadie los mira
 	cambioED   bool   // la clasificación se reescribió en este paso
 }
 
@@ -538,6 +539,9 @@ func (r *carrera) escribir(clasificacion bool) {
 			r.filaScoring(b[scoringBase+i*scoringStride:][:scoringStride], i)
 		}
 		r.documentos()
+	}
+	if !clasificacion && r.soloED {
+		return
 	}
 	for i := range r.coches {
 		r.filaTelemetria(b[telemetriaBase+i*telemetriaPaso:][:telemetriaPaso], i)

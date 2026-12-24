@@ -5247,7 +5247,7 @@ fn a_copy_without_manifest_is_adopted_byte_for_byte_by_beta_only() {
         .unwrap();
     fixture.write_data();
     let generation = fixture.active();
-    cut_before_state(&fixture.root);
+    fs::remove_file(fixture.root.join("state.json")).unwrap();
     // Solo queda `data/` en la generación.
     for entry in fs::read_dir(&generation).unwrap() {
         let path = entry.unwrap().path();
@@ -5358,14 +5358,14 @@ fn loose_copy(fixture: &Fixture, id: &str, version: Option<&str>, bytes: Option<
 fn declared(version: &str) -> Vec<u8> {
     serde_json::to_vec(&json!({"schema":1,"product":"vantare-native","candidate":true,"architecture":"windows-x64","data_schema":"opaque-v1","source_sha":"0".repeat(40),"source_dirty":false,"build_profile":"Debug","version":version,"channel":"beta","engine":2,"files":[{"path":"bin/vantare.exe","size":1,"sha256":"0".repeat(64)}]})).expect("manifest")
 }
-/// Una raíz reconocida sin estado, con los candados que ya tiene una real.
 /// Una instalación de un programa anterior a `install.json`, cortada antes de
 /// escribir `state.json`. Con el documento, la copia se rehace y no hay corte.
 fn cut_before_state(root: &Path) {
     for name in ["state.json", "install.json"] {
-        fs::remove_file(root.join(name)).unwrap();
+        fs::remove_file(root.join(name)).expect(name);
     }
 }
+/// Una raíz reconocida sin estado, con los candados que ya tiene una real.
 fn stateless_root() -> Fixture {
     let fixture = Fixture::new();
     disk::open_root(&fixture.root, true).expect("recognized root");

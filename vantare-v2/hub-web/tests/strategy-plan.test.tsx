@@ -1363,13 +1363,8 @@ describe("Confirmar y calcular", () => {
     fireEvent.click(tab("Plan"));
     expect(tab("Datos").getAttribute("aria-selected")).toBe("true");
     expect(tab("Plan").getAttribute("aria-disabled")).toBe("true");
-    expect(
-      (
-        document
-          .querySelector(".strategy-menu-name")
-          ?.closest("button") as HTMLButtonElement
-      ).disabled,
-    ).toBe(true);
+    const menu = document.querySelector(".strategy-menu-name");
+    expect(menu?.closest("button")?.disabled).toBe(true);
     expect(screen.getByText("Datos sin confirmar")).toBeTruthy();
   });
 });

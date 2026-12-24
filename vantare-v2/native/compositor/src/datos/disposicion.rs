@@ -3,7 +3,7 @@
 use vantare_domain::Snapshot;
 use vantare_domain::geometry::Geometry;
 use vantare_domain::widget_session::{Session, ShowIn};
-use vantare_domain::widget_settings::Settings;
+use vantare_domain::widget_settings::{Kind, Settings};
 use vantare_ipc::layout::{Instance, Layout, OffTrack};
 
 use super::diseno;
@@ -40,6 +40,18 @@ pub fn relative(
         Settings::Relative(ajustes) => Some((i, ajustes)),
         _ => None,
     })
+}
+
+/// Las instancias que pinta este programa: por ahora, la primera de cada tipo.
+pub fn instancias<'a>(layout: &'a Layout, tipos: &[Kind]) -> Vec<&'a Instance> {
+    let mut elegidas: Vec<&Instance> = Vec::new();
+    for i in &layout.instances {
+        let tipo = i.settings.kind();
+        if tipos.contains(&tipo) && elegidas.iter().all(|e| e.settings.kind() != tipo) {
+            elegidas.push(i);
+        }
+    }
+    elegidas
 }
 
 /// El Relative arriba a la derecha del primer monitor (no se escribe nada).
@@ -81,9 +93,11 @@ pub fn ajustes(layout: &Layout) -> Ajustes {
 
 /// Se ve: instancia presente y visible, sesión admitida y no oculta fuera de pista.
 pub fn visible(layout: &Layout, foto: Option<&Snapshot>) -> bool {
-    let Some((instancia, _)) = relative(layout) else {
-        return false;
-    };
+    relative(layout).is_some_and(|(instancia, _)| se_ve(instancia, layout, foto))
+}
+
+/// Lo mismo para cualquier instancia.
+pub fn se_ve(instancia: &Instance, layout: &Layout, foto: Option<&Snapshot>) -> bool {
     instancia.visible
         && foto.is_none_or(|f| {
             !instancia.hidden_off_track(layout.hide_off_track, f.state.driving_situation)
@@ -91,11 +105,26 @@ pub fn visible(layout: &Layout, foto: Option<&Snapshot>) -> bool {
         })
 }
 
-/// Sitio de la ventana. `x`/`y` de la disposición son puntos lógicos de cada
+/// Sitio de la ventana del Relative.
+pub fn sitio(instancia: &Instance, ajustes: &Ajustes, monitores: &[Monitor]) -> Option<Sitio> {
+    // Como el actual, el alto natural suma el aviso de pausa; en marcha ese
+    // hueco queda transparente.
+    let tamano = (
+        diseno::ancho(ajustes),
+        diseno::alto(ajustes) + diseno::PAUSA,
+    );
+    sitio_de(instancia, tamano, monitores)
+}
+
+/// Sitio de la ventana de un widget que mide `tamano`. `x`/`y` de la disposición son puntos lógicos de cada
 /// monitor; fuera de todos no se muestra. El tamaño guardado fija el zoom por
 /// el ancho y recorta por el alto (`Overlay::painted_size`); como la ventana
 /// del widget actual es de su monitor, nada sale de él.
-pub fn sitio(instancia: &Instance, ajustes: &Ajustes, monitores: &[Monitor]) -> Option<Sitio> {
+pub fn sitio_de(
+    instancia: &Instance,
+    (ancho, alto): (f32, f32),
+    monitores: &[Monitor],
+) -> Option<Sitio> {
     let monitor = monitores.iter().find(|m| {
         let (x, y) = (instancia.x * m.escala, instancia.y * m.escala);
         x >= m.x as f32
@@ -103,12 +132,9 @@ pub fn sitio(instancia: &Instance, ajustes: &Ajustes, monitores: &[Monitor]) -> 
             && x < (m.x + m.ancho) as f32
             && y < (m.y + m.alto) as f32
     })?;
-    let ancho = diseno::ancho(ajustes);
     let zoom = instancia.geometry.size.map_or(1.0, |s| s.width / ancho);
     let px = |v: f32| (v * monitor.escala).round() as i32;
-    // Como el actual, el alto natural suma el aviso de pausa; en marcha ese
-    // hueco queda transparente.
-    let natural = (diseno::alto(ajustes) + diseno::PAUSA) * zoom;
+    let natural = alto * zoom;
     let alto = instancia
         .geometry
         .size

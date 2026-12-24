@@ -20,7 +20,17 @@ impl super::Plataforma {
         hacer: impl Fn(&mut Self) -> Resultado<()>,
     ) -> Resultado<()> {
         let estado = self.guardar_escena(self.ahora()?);
-        reintentar_perdida(self, hacer, |p| p.reconstruir(&estado))
+        reintentar_perdida(
+            self,
+            |p| {
+                // Otra ventana ya ha rehecho la gráfica: esta la sigue.
+                if !p.grafica.al_dia(p.version) {
+                    return Err(Error::DispositivoPerdido);
+                }
+                hacer(p)
+            },
+            |p| p.reconstruir(&estado),
+        )
     }
 
     fn guardar_escena(&self, instante: super::Instante) -> super::Lote {
@@ -101,8 +111,7 @@ impl super::Plataforma {
 
         self.capas.clear();
         self.salidas.clear();
-        self.texto.olvidar_glifos();
-        (self.d2d, self.dispositivo) = super::crear_dispositivos(self.opciones.warp)?;
+        ((self.d2d, self.dispositivo), self.version) = self.grafica.renovar(self.version)?;
         if self.modo == super::Modo::Monitor {
             self.salida(None, self.region)?;
         }

@@ -7,6 +7,10 @@ mod efecto;
 #[cfg(test)]
 mod fugas;
 mod glifos;
+mod grafica;
+#[cfg(test)]
+mod varios;
+pub use grafica::Grafica;
 mod limites;
 mod medicion;
 mod ordenar;
@@ -26,6 +30,7 @@ mod ventana;
 use crate::escena::capas::{CapaId, Curva, Dibujo, Instante, Lote, Operacion, Propiedad, Rect};
 use std::{
     collections::{BTreeMap, HashMap},
+    rc::Rc,
     time::Instant,
 };
 pub use texto::{Fuentes, Texto};
@@ -34,6 +39,15 @@ pub use texto::{Fuentes, Texto};
 #[cfg(test)]
 pub(crate) fn validar_suelto(texto: &Texto, lote: &Lote) -> Resultado<()> {
     validar::lote(texto, BTreeMap::new(), lote)
+}
+/// Lo mismo sobre capas que ya existen.
+#[cfg(test)]
+pub(crate) fn validar_sobre(
+    texto: &Texto,
+    capas: BTreeMap<CapaId, (Option<CapaId>, Rect)>,
+    lote: &Lote,
+) -> Resultado<()> {
+    validar::lote(texto, capas, lote)
 }
 use windows::{
     Win32::{
@@ -270,13 +284,19 @@ impl Drop for Com {
     }
 }
 
-/// Un dispositivo compartido para todas las ventanas. No es Send ni Sync (COM STA).
+/// Las ventanas de una escena. El dispositivo y el texto son de [`Grafica`] y
+/// pueden ser los mismos para varias plataformas: cada una lleva sus propias
+/// capas, así que sus números no chocan. No es Send ni Sync (COM STA).
 pub struct Plataforma {
     capas: BTreeMap<CapaId, Capa>,
     salidas: BTreeMap<Option<CapaId>, Salida>,
     dispositivo: IDCompositionDesktopDevice,
     d2d: ID2D1Device,
-    pub texto: Texto,
+    pub texto: Rc<Texto>,
+    grafica: Grafica,
+    /// Versión de la gráfica a la que pertenecen `dispositivo` y `d2d`.
+    version: u64,
+    _plaza: grafica::Plaza,
     modo: Modo,
     region: RECT,
     margen: f32,
@@ -349,9 +369,12 @@ impl Plataforma {
         fuentes: impl Into<Fuentes<'a>>,
         opciones: Opciones,
     ) -> Resultado<Self> {
-        if std::env::var_os("VANTARE_SIN_GRAFICOS").is_some() {
-            return Err(Error::Entrada("Presentación gráfica desactivada"));
-        }
+        let grafica = Grafica::nueva(fuentes, opciones.warp)?;
+        Self::en(&grafica, modo, region, opciones)
+    }
+
+    /// Otra ventana sobre una gráfica que ya existe.
+    pub fn en(grafica: &Grafica, modo: Modo, region: RECT, opciones: Opciones) -> Resultado<Self> {
         if opciones
             .repeticion_finita
             .is_some_and(|s| !s.is_finite() || !(0.0..=3600.0).contains(&s))
@@ -364,15 +387,16 @@ impl Plataforma {
             CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
         }
         let com = Com;
-        let (d2d, dispositivo) = crear_dispositivos(opciones.warp).inspect_err(|_e| {
-            eprintln!("No se pudo iniciar la gráfica (Direct3D 11 / DirectComposition)");
-        })?;
+        let ((d2d, dispositivo), version) = grafica.vigente()?;
         let mut plataforma = Self {
             capas: BTreeMap::new(),
             salidas: BTreeMap::new(),
             dispositivo,
             d2d,
-            texto: Texto::nuevo(fuentes)?,
+            texto: grafica.texto(),
+            grafica: grafica.clone(),
+            version,
+            _plaza: grafica.ocupar(),
             modo,
             region,
             margen: MARGEN_PREDETERMINADO,
@@ -554,14 +578,7 @@ impl Plataforma {
         self.comprobar_dispositivo()
     }
     fn comprobar_dispositivo(&self) -> Resultado<()> {
-        // SAFETY: interfaz COM viva del dispositivo creador.
-        if !unsafe {
-            self.dispositivo
-                .cast::<windows::Win32::Graphics::DirectComposition::IDCompositionDevice>()?
-                .CheckDeviceState()?
-        }
-        .as_bool()
-        {
+        if !grafica::responde(&self.dispositivo)? {
             return Err(Error::DispositivoPerdido);
         }
         Ok(())

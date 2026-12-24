@@ -234,7 +234,15 @@ impl Bucle {
     /// `limite` es un despertar puntual explícito del guion, no un reloj periódico.
     pub fn esperar_hasta(
         &self,
-        plataforma: &Plataforma,
+        _plataforma: &Plataforma,
+        transiciones_pintadas: bool,
+        limite: Option<Instante>,
+    ) -> Resultado<Suceso> {
+        self.esperar_plazo(transiciones_pintadas, limite)
+    }
+    /// La espera es del hilo, no de una ventana: atiende los mensajes de todas.
+    pub fn esperar_plazo(
+        &self,
         transiciones_pintadas: bool,
         limite: Option<Instante>,
     ) -> Resultado<Suceso> {
@@ -247,14 +255,14 @@ impl Bucle {
         let tipo = tipo_espera(
             transiciones_pintadas,
             limite,
-            plataforma.ahora()?.0,
+            super::reloj()?.0,
             self.ultimo_fotograma.get(),
         );
         loop {
             let espera = match tipo {
                 Espera::Eventos => INFINITE,
                 Espera::Plazo(limite) => {
-                    let restante = (limite.0 - plataforma.ahora()?.0).max(0.0);
+                    let restante = (limite.0 - super::reloj()?.0).max(0.0);
                     let nanos = std::time::Duration::try_from_secs_f64(restante)
                         .map_err(|_| super::Error::Entrada("Plazo inválido"))?
                         .as_nanos();
@@ -276,7 +284,7 @@ impl Bucle {
                     MWMO_INPUTAVAILABLE,
                 );
                 if resultado == WAIT_TIMEOUT && matches!(tipo, Espera::Plazo(_)) {
-                    return self.fotograma(plataforma);
+                    return self.fotograma();
                 }
                 if let Some(suceso) = self.suceso_handle(resultado)? {
                     return Ok(suceso);
@@ -307,13 +315,13 @@ impl Bucle {
                         // Nunca más allá del plazo, dé tics el reloj o no.
                         let vencido = || -> Resultado<bool> {
                             Ok(match limite {
-                                Some(l) => plataforma.ahora()?.0 >= l.0,
+                                Some(l) => super::reloj()?.0 >= l.0,
                                 None => false,
                             })
                         };
                         let plazo = match limite {
                             Some(l) => std::time::Duration::try_from_secs_f64(
-                                (l.0 - plataforma.ahora()?.0).clamp(0.0, 0.016),
+                                (l.0 - super::reloj()?.0).clamp(0.0, 0.016),
                             )
                             .map_or(16, |d| u32::try_from(d.as_millis()).unwrap_or(16).max(1)),
                             None => 16,
@@ -324,7 +332,7 @@ impl Bucle {
                             return Ok(suceso);
                         }
                         match estado {
-                            258 if vencido()? => return self.fotograma(plataforma),
+                            258 if vencido()? => return self.fotograma(),
                             258 => continue,
                             0xc01e_0006 => DwmFlush()?,
                             otro if otro <= cantidad => {}
@@ -340,7 +348,7 @@ impl Bucle {
                     if let Some(suceso) = self.pendiente(&handles)? {
                         return Ok(suceso);
                     }
-                    return self.fotograma(plataforma);
+                    return self.fotograma();
                 }
             }
         }
@@ -379,8 +387,8 @@ impl Bucle {
         }
         Ok(Suceso::Fotograma(super::reloj()?))
     }
-    fn fotograma(&self, plataforma: &Plataforma) -> Resultado<Suceso> {
-        let ahora = plataforma.ahora()?;
+    fn fotograma(&self) -> Resultado<Suceso> {
+        let ahora = super::reloj()?;
         self.ultimo_fotograma.set(ahora.0);
         Ok(Suceso::Fotograma(ahora))
     }

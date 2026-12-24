@@ -1,0 +1,864 @@
+//! El anfitrión entero sin ventanas: el registro hace de Windows y valida cada
+//! lote como la plataforma. Los relojes se inyectan.
+use std::cell::{Cell, RefCell};
+use std::collections::BTreeMap;
+use std::rc::Rc;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use serde_json::Value;
+use vantare_domain::format::Preferences;
+use vantare_domain::geometry::Geometry;
+use vantare_domain::widget_session::ShowIn;
+use vantare_domain::widget_settings::{Kind, Settings, relative};
+use vantare_domain::{DrivingSituation, Quality, Snapshot};
+use vantare_ipc::Signal;
+use vantare_ipc::layout::{Instance, Layout, OffTrack};
+use vantare_ipc::relevo::OrdenSuplente;
+
+use super::lienzo::{Superficie, Taller};
+use super::mesa::{Cesion, Mesa, Turno};
+use super::opciones;
+use crate::datos::conducta::RENDIRSE_S;
+use crate::datos::disposicion::{Monitor, Sitio};
+use crate::datos::fuente;
+use crate::escena::Escena;
+use crate::escena::capas::{CapaId, Instante, Lote, Operacion, Rect};
+use crate::plataforma::{Bucle, Error, Fuentes, Resultado, Suceso, Texto, reloj, validar_sobre};
+use crate::receta::Carga;
+use crate::widgets::{self, Definicion, Momento, Widget};
+
+type Capas = BTreeMap<CapaId, (Option<CapaId>, Rect)>;
+
+#[derive(Default)]
+struct Ventana {
+    capas: Capas,
+    lotes: usize,
+    visible: bool,
+    cerrada: bool,
+    sitio: Option<Sitio>,
+    recolocada: usize,
+    opacidad: Cell<f32>,
+    /// El próximo lote pierde la gráfica.
+    perder: bool,
+    /// El próximo lote entra en pánico.
+    reventar: bool,
+}
+
+struct Lamina {
+    texto: Rc<Texto>,
+    ventana: Rc<RefCell<Ventana>>,
+    invalida: bool,
+}
+
+impl Drop for Lamina {
+    fn drop(&mut self) {
+        let mut v = self.ventana.borrow_mut();
+        (v.cerrada, v.visible) = (true, false);
+    }
+}
+
+fn quitar(capas: &mut Capas, id: CapaId) {
+    capas.remove(&id);
+    let hijas: Vec<_> = capas
+        .iter()
+        .filter(|(_, (padre, _))| *padre == Some(id))
+        .map(|(hija, _)| *hija)
+        .collect();
+    for hija in hijas {
+        quitar(capas, hija);
+    }
+}
+
+fn anotar(capas: &mut Capas, lote: &Lote) {
+    for op in &lote.operaciones {
+        match op {
+            Operacion::Crear { id, padre, .. } => {
+                let nada = Rect {
+                    x: 0.0,
+                    y: 0.0,
+                    ancho: 1.0,
+                    alto: 1.0,
+                };
+                capas.insert(*id, (*padre, nada));
+            }
+            Operacion::Colocar { id, rect } => {
+                if let Some(c) = capas.get_mut(id) {
+                    c.1 = *rect;
+                }
+            }
+            Operacion::Quitar { id } => quitar(capas, *id),
+            _ => {}
+        }
+    }
+}
+
+impl Superficie for Lamina {
+    fn texto(&self) -> &Texto {
+        &self.texto
+    }
+    fn aplicar(&mut self, lote: &Lote) -> Resultado<()> {
+        let mut v = self.ventana.borrow_mut();
+        assert!(!std::mem::take(&mut v.reventar), "reventón al pintar");
+        if self.invalida || std::mem::take(&mut v.perder) {
+            self.invalida = true;
+            return Err(Error::DispositivoPerdido);
+        }
+        validar_sobre(&self.texto, v.capas.clone(), lote)?;
+        anotar(&mut v.capas, lote);
+        v.lotes += 1;
+        Ok(())
+    }
+    fn invalida(&self) -> bool {
+        self.invalida
+    }
+    fn recolocar(&mut self, sitio: Sitio) -> Resultado<()> {
+        let mut v = self.ventana.borrow_mut();
+        v.sitio = Some(sitio);
+        v.recolocada += 1;
+        Ok(())
+    }
+    fn sitio_real(&self) -> Option<Sitio> {
+        self.ventana.borrow().sitio
+    }
+    fn actualizar_dpi(&mut self) -> Resultado<()> {
+        Ok(())
+    }
+    fn ensenar(&mut self, a_la_vista: bool) -> Resultado<()> {
+        self.ventana.borrow_mut().visible = a_la_vista;
+        Ok(())
+    }
+    fn opacidad(&self, opacidad: f32) {
+        self.ventana.borrow().opacidad.set(opacidad);
+    }
+}
+
+struct Registro {
+    texto: Rc<Texto>,
+    abiertas: Vec<Rc<RefCell<Ventana>>>,
+    caducadas: usize,
+    sin_grafica: bool,
+    nacen_rotas: bool,
+}
+
+impl Taller for Registro {
+    type Superficie = Lamina;
+    fn abrir(&mut self, sitio: Sitio, a_la_vista: bool) -> Resultado<Lamina> {
+        if self.sin_grafica {
+            return Err(Error::DispositivoPerdido);
+        }
+        let ventana = Rc::new(RefCell::new(Ventana {
+            visible: a_la_vista,
+            sitio: Some(sitio),
+            perder: self.nacen_rotas,
+            ..Ventana::default()
+        }));
+        self.abiertas.push(ventana.clone());
+        Ok(Lamina {
+            texto: self.texto.clone(),
+            ventana,
+            invalida: false,
+        })
+    }
+    fn caducar(&mut self) {
+        self.caducadas += 1;
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Averia {
+    Ninguna,
+    Modelo,
+    Tamano,
+    Receta,
+    RecetaMala,
+    ModeloMalo,
+}
+
+thread_local! {
+    static AVERIA: Cell<Averia> = const { Cell::new(Averia::Ninguna) };
+    /// Qué foto ha recibido cada widget en su última llamada.
+    static VISTAS: RefCell<Vec<(Kind, usize)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Un Relative de fábrica con otro nombre. El de Delta se avería a la orden.
+struct Doble {
+    tipo: Kind,
+    dentro: Box<dyn Widget>,
+}
+
+impl Doble {
+    fn nuevo(tipo: Kind) -> Box<dyn Widget> {
+        Box::new(Self {
+            tipo,
+            dentro: (widgets::relative::DEFINICION.nuevo)(),
+        })
+    }
+    fn averia(&self, cual: Averia) -> bool {
+        self.tipo == Kind::Delta && AVERIA.get() == cual
+    }
+}
+
+impl Widget for Doble {
+    fn ajustar(&mut self, _: &Settings, prefs: Preferences) {
+        self.dentro
+            .ajustar(&Settings::default_for(Kind::Relative), prefs);
+    }
+    fn tamano(&self) -> (f32, f32) {
+        assert!(!self.averia(Averia::Tamano), "tamaño");
+        self.dentro.tamano()
+    }
+    fn receta(&self, zoom: f32) -> Result<Carga, String> {
+        assert!(!self.averia(Averia::Receta), "receta");
+        if self.averia(Averia::RecetaMala) && zoom.to_bits() != 1.0_f32.to_bits() {
+            return Err("receta mala".into());
+        }
+        self.dentro.receta(zoom)
+    }
+    fn modelo(&mut self, foto: &Snapshot, momento: Momento) -> Value {
+        assert!(!self.averia(Averia::Modelo), "modelo");
+        VISTAS.with_borrow_mut(|v| v.push((self.tipo, std::ptr::from_ref(foto) as usize)));
+        let mut m = self.dentro.modelo(foto, momento);
+        if self.averia(Averia::ModeloMalo) {
+            m["filas"] = "no es una lista".into();
+        }
+        m
+    }
+    fn sin_datos(&self, texto: &str) -> Value {
+        self.dentro.sin_datos(texto)
+    }
+}
+
+fn catalogo(tipo: Kind) -> Option<&'static Definicion> {
+    static DELTA: Definicion = Definicion {
+        tipo: Kind::Delta,
+        nuevo: || Doble::nuevo(Kind::Delta),
+        escenas: &[],
+    };
+    static PEDALES: Definicion = Definicion {
+        tipo: Kind::Pedals,
+        nuevo: || Doble::nuevo(Kind::Pedals),
+        escenas: &[],
+    };
+    match tipo {
+        Kind::Delta => Some(&DELTA),
+        Kind::Pedals => Some(&PEDALES),
+        _ => widgets::definicion(tipo),
+    }
+}
+
+const TIPOS: [Kind; 3] = [Kind::Relative, Kind::Delta, Kind::Pedals];
+
+const PANTALLA: Monitor = Monitor {
+    x: 0,
+    y: 0,
+    ancho: 1920,
+    alto: 1080,
+    escala: 1.0,
+};
+
+fn instancia(tipo: Kind) -> Instance {
+    Instance {
+        id: tipo.name().into(),
+        x: 100.0,
+        y: 50.0,
+        visible: true,
+        show_in: ShowIn::default(),
+        opacity: 0.5,
+        geometry: Geometry::default(),
+        settings: Settings::default_for(tipo),
+        off_track: OffTrack::default(),
+    }
+}
+
+fn disposicion(tipos: &[Kind]) -> Layout {
+    Layout {
+        instances: tipos.iter().map(|t| instancia(*t)).collect(),
+        ..Layout::default()
+    }
+}
+
+fn foto() -> Arc<Snapshot> {
+    let mut foto = fuente::fotos_de_escena(fuente::DEMO)
+        .expect("demo")
+        .remove(0);
+    foto.state.driving_situation = DrivingSituation::OnTrack;
+    Arc::new(foto)
+}
+
+/// Los mismos coches en otros puestos: siempre hay algo nuevo que pintar.
+fn otra_foto(n: u32) -> Arc<Snapshot> {
+    let mut otra = (*foto()).clone();
+    for (puesto, coche) in (n * 100..).zip(&mut otra.state.cars) {
+        coche.class_position = Quality::Reliable(puesto);
+    }
+    Arc::new(otra)
+}
+
+struct Prueba {
+    mesa: Mesa<Registro>,
+    ahora: f64,
+    instante: Instant,
+}
+
+impl Prueba {
+    fn con(
+        tipos: &[Kind],
+        producto: bool,
+        derechos: bool,
+        cesion: Option<Box<dyn Cesion>>,
+    ) -> Self {
+        AVERIA.set(Averia::Ninguna);
+        VISTAS.with_borrow_mut(Vec::clear);
+        let registro = Registro {
+            texto: Rc::new(Texto::nuevo(Fuentes::Paquete).expect("DirectWrite")),
+            abiertas: Vec::new(),
+            caducadas: 0,
+            sin_grafica: false,
+            nacen_rotas: false,
+        };
+        let mut mesa = Mesa::nueva(registro, &TIPOS, producto, derechos, cesion);
+        mesa.catalogo = catalogo;
+        mesa.disponer(disposicion(tipos), vec![PANTALLA], false, 0.0);
+        Self {
+            mesa,
+            ahora: 0.0,
+            instante: Instant::now(),
+        }
+    }
+
+    fn nueva(tipos: &[Kind]) -> Self {
+        let mut p = Self::con(tipos, false, false, None);
+        p.pasa(1.0, Some(&foto())).expect("arranca");
+        p
+    }
+
+    /// Una vuelta del bucle, `segundos` después.
+    fn pasa(&mut self, segundos: f64, foto: Option<&Arc<Snapshot>>) -> Result<(), String> {
+        self.ahora += segundos;
+        if let Some(foto) = foto {
+            let instante = self.instante + Duration::from_secs_f64(self.ahora);
+            self.mesa.llega(foto, self.ahora, instante);
+        }
+        let layout = self.mesa.layout.clone();
+        self.mesa
+            .recuperar(self.ahora, || (layout.clone(), vec![PANTALLA]))?;
+        self.mesa.repasar();
+        self.mesa.relevar(true);
+        self.mesa.pintar();
+        Ok(())
+    }
+
+    fn cambiar(&mut self, layout: Layout, pantallas: bool) {
+        self.mesa
+            .disponer(layout, vec![PANTALLA], pantallas, self.ahora);
+    }
+
+    /// La ventana de ahora de este widget.
+    fn ventana(&self, tipo: Kind) -> Option<Rc<RefCell<Ventana>>> {
+        let p = self.mesa.puestos.iter().find(|p| p.tipo() == tipo)?;
+        p.lienzo.as_ref().map(|l| l.superficie.ventana.clone())
+    }
+
+    fn lotes(&self, tipo: Kind) -> usize {
+        self.ventana(tipo).map_or(0, |v| v.borrow().lotes)
+    }
+
+    fn al_dia(&self, tipo: Kind) -> bool {
+        let mut puestos = self.mesa.puestos.iter();
+        puestos.any(|p| p.tipo() == tipo && p.puede_reclamar())
+    }
+
+    fn apagado(&self, tipo: Kind) -> bool {
+        let mut puestos = self.mesa.puestos.iter();
+        puestos.any(|p| p.tipo() == tipo && p.apagado())
+    }
+}
+
+/// Primera duda del plan: cada escena numera sus capas desde 1, así que dos en
+/// una misma plataforma chocan. Con una plataforma por ventana, no.
+#[test]
+fn dos_escenas_solo_caben_en_ventanas_con_sus_propias_capas() {
+    let texto = Texto::nuevo(Fuentes::Paquete).expect("DirectWrite");
+    let lote = || {
+        let mut w = (widgets::relative::DEFINICION.nuevo)();
+        let momento = Momento {
+            ahora: 0.0,
+            zoom: 1.0,
+            reducido: false,
+        };
+        let m = w.modelo(&foto(), momento);
+        Escena::nueva(w.receta(1.0).expect("receta").receta)
+            .actualizar(&m, Instante(0.0), &texto)
+            .expect("maquetación")
+    };
+    let (una, otra) = (lote(), lote());
+    let mut capas = Capas::new();
+    anotar(&mut capas, &una);
+    assert!(matches!(
+        validar_sobre(&texto, capas, &otra),
+        Err(Error::CapaDuplicada(_))
+    ));
+    let p = Prueba::nueva(&TIPOS);
+    for tipo in TIPOS {
+        assert!(p.al_dia(tipo), "{tipo:?}");
+        assert!(!p.ventana(tipo).expect("ventana").borrow().capas.is_empty());
+    }
+    assert_eq!(p.mesa.taller.abiertas.len(), 3);
+}
+
+/// Segunda duda: la espera es del hilo. Ni los mensajes de otras ventanas ni un
+/// plazo esconden una foto, y el plazo se cumple.
+#[test]
+fn el_bucle_despierta_con_mensajes_fotos_y_plazos() -> Resultado<()> {
+    use windows::Win32::Foundation::{LPARAM, WPARAM};
+    use windows::Win32::System::Threading::GetCurrentThreadId;
+    use windows::Win32::UI::WindowsAndMessaging::{PostThreadMessageW, WM_APP};
+    let bucle = Bucle::nuevo()?;
+    // SAFETY: mensajes sin punteros a este mismo hilo.
+    let mensaje =
+        || unsafe { PostThreadMessageW(GetCurrentThreadId(), WM_APP, WPARAM(0), LPARAM(0)) };
+    for _ in 0..50 {
+        // Uno por ventana, y la foto detrás.
+        for _ in 0..6 {
+            mensaje()?;
+        }
+        bucle.avisador().avisar()?;
+        let limite = Some(Instante(reloj()?.0 + 5.0));
+        assert!(matches!(
+            bucle.esperar_plazo(false, limite)?,
+            Suceso::ModeloNuevo
+        ));
+    }
+    for _ in 0..6 {
+        mensaje()?;
+    }
+    let comienzo = Instant::now();
+    let limite = Some(Instante(reloj()?.0 + 0.05));
+    assert!(matches!(
+        bucle.esperar_plazo(false, limite)?,
+        Suceso::Fotograma(_)
+    ));
+    assert!((0.045..1.0).contains(&comienzo.elapsed().as_secs_f64()));
+    // Una foto que llega desde el lector durante la espera.
+    let aviso = bucle.avisador();
+    let lector = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(30));
+        aviso.avisar()
+    });
+    let limite = Some(Instante(reloj()?.0 + 5.0));
+    assert!(matches!(
+        bucle.esperar_plazo(false, limite)?,
+        Suceso::ModeloNuevo
+    ));
+    lector.join().expect("lector")?;
+    Ok(())
+}
+
+/// Con un widget a 60 Hz cada despertar es una foto: sin turno propio, la
+/// transición de otro widget no avanzaría nunca.
+#[test]
+fn las_transiciones_avanzan_aunque_no_paren_de_llegar_fotos() {
+    let mut turno = Turno::default();
+    let mut avances = 0;
+    for i in 0..120 {
+        let t = 10.0 + f64::from(i) / 60.0;
+        if turno.vencido(t, true) {
+            turno.hecho(t);
+            avances += 1;
+        }
+    }
+    assert!((40..=61).contains(&avances), "{avances} en dos segundos");
+    assert!(!turno.vencido(100.0, false), "sin transición no hace falta");
+}
+
+#[test]
+fn todos_leen_la_misma_foto() {
+    let mut p = Prueba::nueva(&[Kind::Delta, Kind::Pedals]);
+    VISTAS.with_borrow_mut(Vec::clear);
+    let foto = foto();
+    p.pasa(1.0, Some(&foto)).expect("vuelta");
+    let direccion = Arc::as_ptr(&foto) as usize;
+    let vistas = VISTAS.with_borrow(Clone::clone);
+    assert_eq!(
+        vistas,
+        [(Kind::Delta, direccion), (Kind::Pedals, direccion)]
+    );
+}
+
+#[test]
+fn la_demanda_es_la_union_de_lo_que_se_ve() {
+    let mut p = Prueba::nueva(&TIPOS);
+    let demanda = p.mesa.demanda();
+    assert!(demanda.contains(Signal::Relative) && demanda.contains(Signal::Pedals));
+    let mut layout = p.mesa.layout.clone();
+    layout.instances[2].visible = false;
+    p.cambiar(layout, false);
+    assert!(!p.mesa.demanda().contains(Signal::Pedals));
+}
+
+#[test]
+fn un_panico_apaga_solo_a_ese_widget() {
+    for averia in [Averia::Modelo, Averia::Tamano, Averia::Receta] {
+        let mut p = Prueba::nueva(&TIPOS);
+        let rota = p.ventana(Kind::Delta).expect("ventana");
+        AVERIA.set(averia);
+        // Otro tamaño: pide medida y receta además del modelo.
+        let mut layout = p.mesa.layout.clone();
+        for i in &mut layout.instances {
+            i.geometry.size = Some(vantare_domain::geometry::Size {
+                width: 700.0,
+                height: 900.0,
+            });
+        }
+        p.cambiar(layout.clone(), false);
+        p.pasa(1.0, Some(&foto())).expect("sigue");
+        assert!(p.apagado(Kind::Delta));
+        assert!(rota.borrow().cerrada, "la ventana averiada sigue");
+        for (n, tipo) in [(2, Kind::Relative), (3, Kind::Pedals)] {
+            let antes = p.lotes(tipo);
+            assert!(p.al_dia(tipo) && antes > 0);
+            // Y siguen pintando fotos nuevas.
+            let otra = otra_foto(n);
+            p.pasa(1.0, Some(&otra)).expect("sigue");
+            assert!(p.lotes(tipo) > antes, "{tipo:?} no pinta");
+        }
+        // Sigue apagado hasta que cambien sus ajustes.
+        AVERIA.set(Averia::Ninguna);
+        p.cambiar(layout.clone(), false);
+        p.pasa(2.0, Some(&foto())).expect("sigue");
+        assert!(p.apagado(Kind::Delta) && p.ventana(Kind::Delta).is_none());
+        let Settings::Delta(delta) = &mut layout.instances[1].settings else {
+            panic!("no es el Delta");
+        };
+        delta.accent = vantare_domain::widget_settings::look::Accent::Green;
+        p.cambiar(layout, false);
+        p.pasa(2.0, Some(&foto())).expect("sigue");
+        assert!(p.al_dia(Kind::Delta), "no vuelve con otros ajustes");
+    }
+}
+
+#[test]
+fn un_panico_al_pintar_cambia_la_grafica_y_no_arrastra_a_nadie() {
+    let mut p = Prueba::nueva(&TIPOS);
+    p.ventana(Kind::Delta)
+        .expect("ventana")
+        .borrow_mut()
+        .reventar = true;
+    let otra = otra_foto(2);
+    p.pasa(1.0, Some(&otra)).expect("sigue");
+    assert!(p.apagado(Kind::Delta));
+    assert_eq!(p.mesa.taller.caducadas, 1);
+    assert!(p.al_dia(Kind::Relative) && p.al_dia(Kind::Pedals));
+}
+
+#[test]
+fn un_modelo_malo_conserva_lo_anterior_y_se_recupera_solo() {
+    let mut p = Prueba::nueva(&TIPOS);
+    let antes = p.lotes(Kind::Delta);
+    AVERIA.set(Averia::ModeloMalo);
+    p.pasa(1.0, Some(&foto())).expect("sigue");
+    assert_eq!(p.lotes(Kind::Delta), antes, "se pintó");
+    assert!(!p.al_dia(Kind::Delta) && !p.apagado(Kind::Delta));
+    assert!(p.al_dia(Kind::Relative) && p.al_dia(Kind::Pedals));
+    AVERIA.set(Averia::Ninguna);
+    p.pasa(1.0, Some(&foto())).expect("sigue");
+    assert!(p.al_dia(Kind::Delta));
+}
+
+#[test]
+fn una_receta_mala_no_deja_sin_ventana() {
+    let mut p = Prueba::con(&TIPOS, false, false, None);
+    AVERIA.set(Averia::RecetaMala);
+    let mut layout = p.mesa.layout.clone();
+    layout.instances[1].geometry.size = Some(vantare_domain::geometry::Size {
+        width: 700.0,
+        height: 900.0,
+    });
+    p.cambiar(layout, false);
+    p.pasa(1.0, Some(&foto())).expect("arranca");
+    assert!(p.ventana(Kind::Delta).is_some(), "sin ventana");
+    assert!(!p.al_dia(Kind::Delta) && p.al_dia(Kind::Pedals));
+}
+
+#[test]
+fn perder_una_ventana_no_toca_a_las_demas() {
+    let mut p = Prueba::nueva(&TIPOS);
+    let vecina = p.ventana(Kind::Pedals).expect("ventana");
+    let perder = |p: &Prueba| {
+        let v = p.ventana(Kind::Delta).expect("ventana");
+        v.borrow_mut().perder = true;
+    };
+    let fotos = [foto(), otra_foto(2)];
+    for vez in 1..=3 {
+        perder(&p);
+        p.pasa(1.0, Some(&fotos[vez % 2])).expect("sigue");
+        assert!(p.mesa.hay_fallo());
+        // Se atiende y se reabre en la vuelta siguiente; se vuelve a perder.
+        p.ahora += 1.0;
+        let layout = p.mesa.layout.clone();
+        p.mesa
+            .recuperar(p.ahora, || (layout.clone(), vec![PANTALLA]))
+            .expect("sigue");
+        assert_eq!(p.mesa.taller.caducadas, usize::from(vez == 3), "vez {vez}");
+    }
+    p.pasa(1.0, Some(&fotos[0])).expect("sigue");
+    assert!(p.al_dia(Kind::Delta), "no se recupera");
+    assert!(!vecina.borrow().cerrada, "ha cerrado la del vecino");
+}
+
+#[test]
+fn sin_grafica_caen_todos_se_reintenta_y_al_final_se_sale() {
+    let mut p = Prueba::nueva(&TIPOS);
+    for tipo in TIPOS {
+        p.ventana(tipo).expect("ventana").borrow_mut().perder = true;
+    }
+    p.mesa.taller.sin_grafica = true;
+    let otra = otra_foto(2);
+    p.pasa(1.0, Some(&otra)).expect("sigue");
+    p.pasa(0.1, None).expect("se atiende");
+    assert!(p.mesa.taller.caducadas >= 1);
+    assert!(!p.mesa.hay_ventana());
+    // Cada intento, con otra gráfica.
+    let (perdida, antes) = (p.ahora, p.mesa.taller.caducadas);
+    p.pasa(1.0, None).expect("dentro del plazo");
+    p.pasa(1.0, None).expect("dentro del plazo");
+    assert_eq!(p.mesa.taller.caducadas, antes + 2);
+    while p.ahora < perdida + RENDIRSE_S - 2.0 {
+        p.pasa(1.0, None).expect("dentro del plazo");
+    }
+    // Vuelve a tiempo: todos se recuperan.
+    p.mesa.taller.sin_grafica = false;
+    p.pasa(1.1, Some(&foto())).expect("vuelve");
+    assert!(TIPOS.iter().all(|t| p.al_dia(*t)));
+    p.mesa.perder_todas("otra vez");
+    p.mesa.taller.sin_grafica = true;
+    let mut salida = Ok(());
+    for _ in 0..130 {
+        salida = p.pasa(1.0, None);
+        if salida.is_err() {
+            break;
+        }
+    }
+    assert!(salida.is_err(), "no se rinde");
+}
+
+#[test]
+fn una_ventana_que_no_vuelve_se_apaga_sin_cerrar_el_programa() {
+    let mut p = Prueba::nueva(&TIPOS);
+    // Solo el Delta vuelve a abrir, y cada ventana nueva se pierde al pintar.
+    p.mesa.taller.nacen_rotas = true;
+    let rota = p.ventana(Kind::Delta).expect("ventana");
+    rota.borrow_mut().perder = true;
+    let otra = otra_foto(2);
+    for _ in 0..125 {
+        p.pasa(1.0, Some(&otra)).expect("sigue");
+    }
+    assert!(p.apagado(Kind::Delta), "sigue intentándolo");
+    assert!(p.al_dia(Kind::Relative) && p.al_dia(Kind::Pedals));
+}
+
+#[test]
+fn lo_que_no_se_ve_no_abre_ventana_ni_cuenta_como_roto() {
+    let mut p = Prueba::con(&TIPOS, false, false, None);
+    let mut layout = p.mesa.layout.clone();
+    layout.instances[1].visible = false;
+    // Fuera de todas las pantallas.
+    layout.instances[2].x = 9000.0;
+    p.cambiar(layout.clone(), false);
+    for _ in 0..130 {
+        p.pasa(1.0, Some(&foto())).expect("no es una avería");
+    }
+    assert_eq!(p.mesa.taller.abiertas.len(), 1);
+    layout.instances[1].visible = true;
+    layout.instances[2].x = 100.0;
+    p.cambiar(layout.clone(), false);
+    p.pasa(1.0, Some(&foto())).expect("sigue");
+    assert!(TIPOS.iter().all(|t| p.al_dia(*t)));
+    // Quitarlo de la disposición cierra su ventana.
+    let rota = p.ventana(Kind::Delta).expect("ventana");
+    layout.instances.remove(1);
+    p.cambiar(layout, false);
+    assert!(rota.borrow().cerrada);
+}
+
+#[test]
+fn si_windows_mueve_la_ventana_vuelve_a_su_sitio() {
+    let mut p = Prueba::nueva(&TIPOS);
+    let v = p.ventana(Kind::Pedals).expect("ventana");
+    let bueno = v.borrow().sitio.expect("sitio");
+    v.borrow_mut().sitio = Some(Sitio { x: 0, ..bueno });
+    p.cambiar(p.mesa.layout.clone(), true);
+    assert_eq!(v.borrow().sitio, Some(bueno));
+    assert_eq!(v.borrow().recolocada, 1);
+    let otra = p.ventana(Kind::Relative).expect("ventana");
+    assert_eq!(otra.borrow().recolocada, 0, "no hacía falta");
+    // Mover no rehace, y cada ventana lleva su opacidad.
+    let mut layout = p.mesa.layout.clone();
+    layout.instances[2].x += 50.0;
+    layout.instances[2].opacity = 0.25;
+    p.cambiar(layout, false);
+    assert_eq!(v.borrow().sitio.map(|s| s.x), Some(bueno.x + 50));
+    assert_eq!(v.borrow().opacidad.get().to_bits(), 0.25_f32.to_bits());
+    assert_eq!(otra.borrow().opacidad.get().to_bits(), 0.5_f32.to_bits());
+}
+
+#[test]
+fn los_permisos_son_de_cada_widget_y_nada_viejo_vuelve() {
+    let mut p = Prueba::con(&TIPOS, false, true, None);
+    let todo = |_: Kind| true;
+    p.pasa(1.0, Some(&foto())).expect("sin permisos");
+    assert!(TIPOS.iter().all(|t| !p.al_dia(*t)), "datos sin permiso");
+    p.mesa.permisos(todo, p.ahora);
+    p.pasa(1.0, Some(&foto())).expect("con permisos");
+    assert!(TIPOS.iter().all(|t| p.al_dia(*t)));
+    p.mesa.permisos(|t| t != Kind::Delta, p.ahora);
+    p.pasa(1.0, None).expect("sigue");
+    assert!(!p.al_dia(Kind::Delta) && p.al_dia(Kind::Pedals));
+    // Al recuperarlo, sin foto nueva no hay nada que enseñar.
+    p.mesa.permisos(todo, p.ahora);
+    p.pasa(1.0, None).expect("sigue");
+    assert!(!p.al_dia(Kind::Delta), "ha vuelto la tabla de antes");
+    p.pasa(1.0, Some(&foto())).expect("sigue");
+    assert!(p.al_dia(Kind::Delta));
+}
+
+/// Un programa actual que cede en cuanto se le pide.
+#[derive(Default)]
+struct Acuerdo {
+    /// Si la ventana estaba escondida cuando se soltó, y qué pidió cada paso.
+    pasos: Vec<bool>,
+    oculto: bool,
+}
+
+struct Enlace(Rc<RefCell<Acuerdo>>, bool);
+
+impl Cesion for Enlace {
+    fn paso(&mut self, puede: bool, esconder: &mut dyn FnMut()) -> OrdenSuplente {
+        let mostrar = puede && self.1;
+        if !mostrar {
+            esconder();
+        }
+        self.1 = puede;
+        self.0.borrow_mut().pasos.push(puede);
+        OrdenSuplente {
+            reclamar: puede,
+            mostrar,
+            oculto: Some(self.0.borrow().oculto),
+        }
+    }
+}
+
+#[test]
+fn en_producto_solo_se_ensena_lo_cedido_y_se_suelta_al_fallar() {
+    let acuerdo = Rc::<RefCell<Acuerdo>>::default();
+    let enlace = Box::new(Enlace(acuerdo.clone(), false));
+    let mut p = Prueba::con(&TIPOS, true, false, Some(enlace));
+    // Lo que el programa actual no sabe ceder saldría dos veces.
+    assert_eq!(p.mesa.puestos.len(), 1);
+    p.pasa(1.0, Some(&foto())).expect("pinta escondido");
+    let v = p.ventana(Kind::Relative).expect("ventana");
+    assert!(!v.borrow().visible && v.borrow().lotes > 0);
+    p.pasa(0.1, None).expect("reclama");
+    p.pasa(0.1, None).expect("acuse");
+    assert!(v.borrow().visible);
+    // Un paso por vuelta: es el latido.
+    let antes = acuerdo.borrow().pasos.len();
+    p.pasa(0.1, None).expect("late");
+    assert_eq!(acuerdo.borrow().pasos.len(), antes + 1);
+    // La tubería se cae: se esconde y se suelta.
+    p.mesa.relevar(false);
+    assert!(!v.borrow().visible);
+    assert_eq!(acuerdo.borrow().pasos.last(), Some(&false));
+    for _ in 0..3 {
+        p.pasa(0.1, None).expect("vuelve");
+    }
+    assert!(v.borrow().visible);
+    // Dos Relatives visibles: el actual no sabe ceder solo uno.
+    let mut layout = p.mesa.layout.clone();
+    let mut segundo = instancia(Kind::Relative);
+    segundo.id = "otro".into();
+    layout.instances.push(segundo);
+    p.cambiar(layout.clone(), false);
+    p.pasa(0.1, None).expect("suelta");
+    assert!(!v.borrow().visible);
+    layout.instances.pop();
+    p.cambiar(layout, false);
+    for _ in 0..3 {
+        p.pasa(0.1, None).expect("vuelve");
+    }
+    assert!(v.borrow().visible);
+    // Se pierde la ventana: se suelta en esa misma vuelta.
+    v.borrow_mut().perder = true;
+    let otra = otra_foto(2);
+    p.pasa(1.0, Some(&otra)).expect("pierde");
+    assert_eq!(acuerdo.borrow().pasos.last(), Some(&false));
+}
+
+#[test]
+fn la_bandeja_del_programa_actual_esconde_todo() {
+    let acuerdo = Rc::<RefCell<Acuerdo>>::default();
+    let enlace = Box::new(Enlace(acuerdo.clone(), false));
+    let mut p = Prueba::con(&[Kind::Relative], true, false, Some(enlace));
+    for _ in 0..3 {
+        p.pasa(1.0, Some(&foto())).expect("vuelta");
+    }
+    let antes = p.lotes(Kind::Relative);
+    acuerdo.borrow_mut().oculto = true;
+    p.pasa(1.0, None).expect("vuelta");
+    assert!(p.lotes(Kind::Relative) > antes, "no se desvanece");
+}
+
+#[test]
+fn argumentos_y_widgets() {
+    let leer = |a: &[&str]| opciones::leer(a.iter().map(ToString::to_string));
+    let o = leer(&["--widgets", "relative", "--start-hidden"]).expect("ok");
+    assert_eq!(o.widgets, [Kind::Relative]);
+    assert!(o.comunes.start_hidden);
+    let todos: Vec<Kind> = widgets::todos().iter().map(|d| d.tipo).collect();
+    assert_eq!(leer(&[]).expect("ok").widgets, todos);
+    for malo in [
+        &["--widgets"][..],
+        &["--widgets", ""],
+        &["--widgets", "nada"],
+        &["--widgets", "relative,relative"],
+        &["--widgets", "relative", "--widgets", "relative"],
+        &["--widgets", "relative", "--producto"],
+    ] {
+        assert!(leer(malo).is_err(), "{malo:?}");
+    }
+}
+
+/// La característica de desarrollo nunca entra en el paquete de usuarios, y el
+/// programa no escribe en la carpeta temporal.
+#[test]
+fn el_programa_nuevo_cumple_lo_del_paquete() {
+    let programa = include_str!("../bin/vantare-motor-overlays.rs");
+    assert!(programa.contains(
+        "#[cfg(all(feature = \"paquete\", feature = \"desarrollo-sin-derechos\"))]\ncompile_error!"
+    ));
+    for fuente in [
+        programa,
+        include_str!("programa.rs"),
+        include_str!("pantallas.rs"),
+    ] {
+        assert!(!fuente.contains("temp_dir"));
+    }
+}
+
+#[test]
+fn ajustes_del_relative_llegan_a_su_puesto() {
+    let mut p = Prueba::nueva(&[Kind::Relative]);
+    let v = p.ventana(Kind::Relative).expect("ventana");
+    let antes = v.borrow().capas.len();
+    let mut layout = p.mesa.layout.clone();
+    layout.instances[0].settings = Settings::Relative(relative::Settings {
+        range_ahead: 1,
+        range_behind: 1,
+        ..relative::Settings::default()
+    });
+    p.cambiar(layout, false);
+    p.pasa(1.0, Some(&foto())).expect("sigue");
+    assert!(v.borrow().capas.len() < antes && !v.borrow().cerrada);
+    assert!(p.al_dia(Kind::Relative));
+}

@@ -12,6 +12,9 @@
 pub mod datos;
 pub mod escena;
 pub mod receta;
+pub mod widgets;
 
+#[cfg(windows)]
+pub mod anfitrion;
 #[cfg(windows)]
 pub mod plataforma;

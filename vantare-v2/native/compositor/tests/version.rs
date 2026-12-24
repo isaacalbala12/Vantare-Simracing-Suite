@@ -3,9 +3,8 @@
 
 use vantare_ipc::product::{CHANNEL, VERSION};
 
-#[test]
-fn version_con_el_texto_comun() {
-    let salida = std::process::Command::new(env!("CARGO_BIN_EXE_vantare-relativo"))
+fn version(programa: &str) {
+    let salida = std::process::Command::new(programa)
         .arg("--version")
         .env("VANTARE_SIN_GRAFICOS", "1")
         .output()
@@ -15,4 +14,14 @@ fn version_con_el_texto_comun() {
         String::from_utf8_lossy(&salida.stdout),
         format!("Vantare Native {VERSION} ({CHANNEL})\n")
     );
+}
+
+#[test]
+fn version_con_el_texto_comun() {
+    version(env!("CARGO_BIN_EXE_vantare-relativo"));
+}
+
+#[test]
+fn version_del_motor_de_overlays() {
+    version(env!("CARGO_BIN_EXE_vantare-motor-overlays"));
 }

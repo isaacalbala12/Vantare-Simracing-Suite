@@ -1,0 +1,27 @@
+//! `vantare-motor-overlays` (#3048): todos los widgets en un programa, con una
+//! ventana por widget y un solo dispositivo gráfico.
+//!
+//! - [`programa`]: tubería, ficheros, pantallas y la espera. Lo único que
+//!   necesita Windows de verdad.
+//! - [`mesa`]: qué se hace con cada cosa que llega. Aquí están las reglas.
+//! - [`puesto`]: un widget con su ventana; si falla, cae él solo.
+//! - [`lienzo`]: una escena sobre una superficie.
+// Geometría y tiempos: conversiones entre enteros pequeños y coma flotante.
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_precision_loss,
+    clippy::cast_sign_loss,
+    // Estados independientes entre sí, no una máquina de estados.
+    clippy::struct_excessive_bools
+)]
+mod derechos;
+mod lienzo;
+mod mesa;
+pub mod opciones;
+mod pantallas;
+mod programa;
+#[cfg(test)]
+mod pruebas;
+mod puesto;
+
+pub use programa::ejecutar;

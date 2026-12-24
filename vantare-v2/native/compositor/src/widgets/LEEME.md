@@ -1,0 +1,48 @@
+# Cómo pasar un widget al motor
+
+Trabaja solo en `widgets/<nombre>/` y añade dos líneas juntas en `widgets/mod.rs`:
+`pub mod <nombre>;` y `<nombre>::DEFINICION` en `TODOS`. Si te falta algo de
+`receta`, `escena`, `plataforma` o `anfitrion`, pídelo: no lo cambies. Copia la
+forma de `relative/mod.rs`; el formato del diseño está en `../../RECETA.md`.
+
+## Qué rellenar
+| Método | Qué da |
+|---|---|
+| `ajustar` | Guarda los ajustes de Studio (`vantare_domain::widget_settings`, con `normalized()`). No borra lo que recuerdas: si está en pausa, la tabla congelada se rehace con ellos |
+| `tamano` | Ancho y alto naturales en puntos, los del widget actual **con** los 22 del aviso de pausa. De aquí salen la ventana y el zoom |
+| `receta` | El diseño para esos ajustes, con medidas y letra ya multiplicadas por `zoom` |
+| `modelo` | Los valores de esta foto, ya formateados. `momento.ahora` es el único reloj; con `momento.reducido`, sin destellos |
+| `sin_datos` | El mismo modelo sin datos, con un texto |
+| `activo` | `true` si algo caduca sin foto nueva (un destello) |
+
+Todo modelo lleva `en_garaje` (verdadero o falso) y toda receta,
+`"visible": "!en_garaje"`: el anfitrión lo cambia para ocultar.
+
+**Ya está hecho, no lo programes:** ventana, sitio, escala, opacidad, frecuencia,
+«ocultar fuera de pista», sesiones, permisos, relevo con el programa actual,
+gráfica perdida, pantallas, y qué se pide al núcleo (`native/ipc/src/widget_demand.rs`).
+Un pánico apaga solo tu widget, pero cuenta como fallo: un dato que falta se
+enseña como «—», nunca `unwrap`. Una lista admite 128 elementos y una escena,
+512 capas. No leas ficheros ni la hora.
+
+## Cómo probar
+Siempre por la cola, desde `vantare-v2/native`, con `VANTARE_SIN_GRAFICOS=1`:
+
+    pwsh -NoProfile -File scripts/compilar.ps1 cargo test -p vantare-compositor --lib widgets
+
+`widgets/pruebas.rs` ya le exige a tu widget, sin que escribas nada: sus
+`escenas`, foto vacía, pausa, sin fuente, 100 coches, dos idiomas y tres zooms.
+En tu `pruebas.rs` van **una prueba por opción** de sus ajustes, los valores
+antiguos, los datos raros propios y la pausa. En el servidor no se abre ninguna
+ventana ni se usa la gráfica: solo WARP.
+
+## Cómo comparar con el actual
+Tus escenas en PNG (con `VANTARE_AJUSTES=<ajustes.json>`, otros ajustes u otro aspecto):
+
+    $env:VANTARE_CAPTURAS_WIDGET = '<nombre>=D:/VantareServer/evidence/isa-3048/widgets/<nombre>/motor'
+    pwsh -NoProfile -File scripts/compilar.ps1 cargo test -p vantare-compositor --lib escenas_en_png
+
+La referencia es la captura del widget actual con la misma foto y los mismos
+ajustes, y se compara como `evidence/isa-3048/implementacion/comparar.py`: como
+mucho un 0,2 % de píxeles distintos. Guarda el lado a lado y el mapa de
+diferencias. La captura de cualquier widget y su comparador son la pieza B5.

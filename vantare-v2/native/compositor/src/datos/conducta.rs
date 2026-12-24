@@ -6,12 +6,11 @@ use std::time::Instant;
 use vantare_domain::Snapshot;
 use vantare_domain::performance::{Cadence, Preferences as Rendimiento};
 use vantare_domain::widget_settings::Kind;
-use vantare_ipc::layout::Layout;
+use vantare_ipc::layout::{Instance, Layout};
 use vantare_ipc::widget_demand::SettingsDemand as _;
 use vantare_ipc::{Demand, Signal};
 
 use super::disposicion::{self, Monitor, Sitio};
-use super::modelo::Ajustes;
 use crate::escena::capas::{Lote, Operacion, Propiedad};
 
 /// Frecuencia elegida para el widget (`LiveScreens::ingest`).
@@ -30,6 +29,30 @@ impl Ritmo {
         cambia_visibilidad: bool,
         ahora: Instant,
     ) -> bool {
+        let instancia = disposicion::relative(layout).map(|(i, _)| i);
+        self.toca_si(layout, instancia, foto, cambia_visibilidad, ahora)
+    }
+
+    /// Lo mismo para cualquier instancia; cada una lleva su propio ritmo.
+    pub fn toca_a(
+        &mut self,
+        layout: &Layout,
+        instancia: &Instance,
+        foto: &Snapshot,
+        cambia_visibilidad: bool,
+        ahora: Instant,
+    ) -> bool {
+        self.toca_si(layout, Some(instancia), foto, cambia_visibilidad, ahora)
+    }
+
+    fn toca_si(
+        &mut self,
+        layout: &Layout,
+        instancia: Option<&Instance>,
+        foto: &Snapshot,
+        cambia_visibilidad: bool,
+        ahora: Instant,
+    ) -> bool {
         if self.rendimiento != layout.performance {
             self.cadencia = Cadence::default();
             self.rendimiento.clone_from(&layout.performance);
@@ -37,10 +60,12 @@ impl Ritmo {
         if cambia_visibilidad {
             return true;
         }
-        let Some((instancia, _)) = disposicion::relative(layout) else {
+        let Some(instancia) = instancia else {
             return true;
         };
-        let hz = layout.performance.hz(&instancia.id, Kind::Relative);
+        let hz = layout
+            .performance
+            .hz(&instancia.id, instancia.settings.kind());
         self.cadencia
             .due(hz, (foto.epoch, foto.state.source_state), ahora)
     }
@@ -49,20 +74,29 @@ impl Ritmo {
 /// Se le puede quitar el Relative al programa actual (#3048): hay exactamente
 /// uno visible y es el que este pinta.
 pub fn relevable(layout: &Layout) -> bool {
+    relevable_tipo(layout, Kind::Relative)
+        && disposicion::relative(layout).is_some_and(|(i, _)| i.visible)
+}
+
+/// Hay exactamente una instancia visible de este tipo.
+pub fn relevable_tipo(layout: &Layout, tipo: Kind) -> bool {
     let visibles = layout
         .instances
         .iter()
-        .filter(|i| i.visible && i.settings.kind() == Kind::Relative)
-        .count();
-    visibles == 1 && disposicion::relative(layout).is_some_and(|(i, _)| i.visible)
+        .filter(|i| i.visible && i.settings.kind() == tipo);
+    visibles.count() == 1
 }
 
 /// Lo que se pide al núcleo: solo lo del Relative que se ve.
 pub fn demanda(layout: &Layout) -> Demand {
+    let instancia = disposicion::relative(layout).map(|(i, _)| i);
+    demanda_de(instancia.as_slice())
+}
+
+/// Lo que piden entre todas las instancias que se ven.
+pub fn demanda_de(instancias: &[&Instance]) -> Demand {
     let mut demanda = Demand::default();
-    if let Some((instancia, _)) = disposicion::relative(layout)
-        && instancia.visible
-    {
+    for instancia in instancias.iter().filter(|i| i.visible) {
         demanda.union(&instancia.settings.demand());
         if !instancia.show_in.is_all() {
             demanda.request(Signal::SessionInfo, 250);
@@ -107,7 +141,7 @@ pub enum Cambio {
     Rehacer,
 }
 
-pub fn cambio(antes: (Sitio, &Ajustes), despues: (Sitio, &Ajustes)) -> Cambio {
+pub fn cambio<A: PartialEq>(antes: (Sitio, &A), despues: (Sitio, &A)) -> Cambio {
     if antes.1 != despues.1 {
         Cambio::Rehacer
     } else if antes.0 != despues.0 {
@@ -243,7 +277,10 @@ mod tests {
     use vantare_ipc::Signal;
     use vantare_ipc::layout::{Instance, OffTrack};
 
-    use super::super::{disposicion, fuente, modelo::Memoria};
+    use super::super::{
+        disposicion, fuente,
+        modelo::{Ajustes, Memoria},
+    };
     use super::*;
     use crate::escena::capas::{CapaId, Curva, Instante, Operacion, Propiedad};
 

@@ -51,7 +51,9 @@ impl<K: std::hash::Hash + Eq, V: Clone> Cache<K, V> {
     pub(super) fn guardar(&mut self, clave: K, valor: V) {
         if self.mapa.len() >= self.tope {
             let mut usos: Vec<u64> = self.mapa.values().map(|(_, uso)| *uso).collect();
-            let corte = *usos.select_nth_unstable(self.tope / 4).1;
+            // El tope puede haber bajado: se vacía hasta tres cuartas partes de él.
+            let sobran = (usos.len() - self.tope * 3 / 4).min(usos.len() - 1);
+            let corte = *usos.select_nth_unstable(sobran).1;
             self.mapa.retain(|_, (_, uso)| *uso > corte);
         }
         self.reloj += 1;
@@ -215,6 +217,11 @@ impl Texto {
                 _cargador: cargador,
             })
         }
+    }
+
+    /// Cada ventana tiene su centenar de textos: el tope es por ventana.
+    pub(super) fn repartir(&self, ventanas: usize) {
+        self.maquetas.borrow_mut().tope = TOPE_MAQUETAS * ventanas.max(1);
     }
 
     /// Tras cambiar de dispositivo gráfico: sus mapas de glifos ya no valen.
@@ -429,6 +436,13 @@ fn medidas(layout: &IDWriteTextLayout1) -> Resultado<DWRITE_TEXT_METRICS> {
     }
     Ok(medidas)
 }
+/// El texto compartido entre ventanas.
+impl Medidor for std::rc::Rc<Texto> {
+    fn medir(&self, contenido: &str, fuente: &Fuente) -> (f32, f32) {
+        self.as_ref().medir(contenido, fuente)
+    }
+}
+
 impl Medidor for Texto {
     fn medir(&self, contenido: &str, fuente: &Fuente) -> (f32, f32) {
         match self.medir_resultado(contenido, fuente) {

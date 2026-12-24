@@ -672,12 +672,24 @@ fn plataforma_de_reloj() -> Resultado<Plataforma> {
         let falso = super::IDCompositionDesktopDevice::from_raw(d2d.clone().into_raw());
         (d2d, falso)
     };
+    // SAFETY: COM STA otra vez en este hilo, equilibrado por el `Com` de la gráfica.
+    unsafe {
+        windows::Win32::System::Com::CoInitializeEx(
+            None,
+            windows::Win32::System::Com::COINIT_APARTMENTTHREADED,
+        )
+        .ok()?;
+    }
+    let grafica = super::Grafica::con((d2d.clone(), falso.clone()), texto(), true, super::Com);
     Ok(Plataforma {
         capas: BTreeMap::new(),
         salidas: BTreeMap::new(),
         dispositivo: falso,
         d2d,
-        texto: texto(),
+        texto: grafica.texto(),
+        version: 1,
+        _plaza: grafica.ocupar(),
+        grafica,
         modo: Modo::PorOverlay,
         region: super::RECT::default(),
         margen: 0.0,

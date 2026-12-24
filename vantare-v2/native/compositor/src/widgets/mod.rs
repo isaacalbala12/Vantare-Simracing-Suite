@@ -1,0 +1,66 @@
+//! Los widgets del motor, uno por carpeta (#3048). Cómo añadir uno: `LEEME.md`.
+//!
+//! Un widget no sabe de ventanas, permisos, pantallas ni relevo: recibe la foto
+//! y devuelve su modelo. Lo demás lo pone `crate::anfitrion`, igual para todos.
+use serde_json::Value;
+use vantare_domain::Snapshot;
+use vantare_domain::format::Preferences;
+use vantare_domain::widget_settings::{Kind, Settings};
+
+use crate::receta::Carga;
+
+#[cfg(all(test, windows))]
+mod pruebas;
+pub mod relative;
+
+/// Lo que cambia de una llamada a otra sin ser del usuario ni de la foto.
+#[derive(Clone, Copy, Debug)]
+pub struct Momento {
+    /// Segundos de un reloj que solo avanza.
+    pub ahora: f64,
+    /// Tamaño elegido respecto al natural, el mismo que recibe `receta`.
+    pub zoom: f32,
+    /// Movimiento reducido: sin destellos.
+    pub reducido: bool,
+}
+
+/// Un widget de una instancia de la disposición. Si entra en pánico, el
+/// anfitrión lo apaga hasta que cambien sus ajustes. Para olvidar todo (se
+/// pierden los permisos, la demostración vuelve a empezar) se crea otro.
+pub trait Widget {
+    /// Los ajustes del usuario: al nacer y cada vez que cambian. Lo que recuerde
+    /// (la tabla de la pausa) sigue valiendo.
+    fn ajustar(&mut self, ajustes: &Settings, prefs: Preferences);
+    /// Ancho y alto naturales en puntos, con el hueco del aviso de pausa.
+    fn tamano(&self) -> (f32, f32);
+    /// El diseño para los ajustes de ahora, ya validado.
+    fn receta(&self, zoom: f32) -> Result<Carga, String>;
+    /// El modelo de esta foto. El anfitrión pone después `en_garaje`.
+    fn modelo(&mut self, foto: &Snapshot, momento: Momento) -> Value;
+    /// El modelo sin datos, con un texto: «Esperando al simulador», sin acceso.
+    fn sin_datos(&self, texto: &str) -> Value;
+    /// Algo caduca sin foto nueva (destellos, pulso): se le vuelve a pedir el
+    /// modelo cuatro veces por segundo.
+    fn activo(&self) -> bool {
+        false
+    }
+}
+
+/// La línea de registro de un widget.
+pub struct Definicion {
+    pub tipo: Kind,
+    /// Recién creado; el anfitrión llama a `ajustar` antes que a nada.
+    pub nuevo: fn() -> Box<dyn Widget>,
+    /// Sus escenas en `native/ui/fixtures`, sin `.scene.json`.
+    pub escenas: &'static [&'static str],
+}
+
+static TODOS: &[Definicion] = &[relative::DEFINICION];
+
+pub fn todos() -> &'static [Definicion] {
+    TODOS
+}
+
+pub fn definicion(tipo: Kind) -> Option<&'static Definicion> {
+    TODOS.iter().find(|d| d.tipo == tipo)
+}

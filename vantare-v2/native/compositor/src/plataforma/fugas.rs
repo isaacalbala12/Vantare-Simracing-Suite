@@ -31,7 +31,7 @@ use windows::Win32::{
     },
 };
 
-fn proceso() -> Resultado<(u32, usize)> {
+pub(super) fn proceso() -> Resultado<(u32, usize)> {
     let mut handles = 0;
     let mut memoria = PROCESS_MEMORY_COUNTERS_EX::default();
     let tamano = std::mem::size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32;

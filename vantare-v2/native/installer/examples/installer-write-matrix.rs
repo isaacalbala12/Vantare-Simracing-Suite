@@ -165,7 +165,7 @@ mod platform {
                 Ok(0)
             }
             "Timeout" | "Rollback" => {
-                if action == "Timeout" && !root.join("boot-pending.json").exists() {
+                if !root.join("boot-pending.json").exists() {
                     return Err("no boot pending".into());
                 }
                 let id = active(root)?;

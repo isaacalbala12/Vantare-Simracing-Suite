@@ -6,14 +6,14 @@
     clippy::cast_sign_loss
 )]
 use serde_json::{Map, Value, json};
-use vantare_domain::format::{Language, Preferences};
+use vantare_domain::format::Preferences;
 use vantare_domain::pedals::{ViewModel, project};
 use vantare_domain::widget_settings::look::{Accent, Look, Tone};
 use vantare_domain::widget_settings::pedals::Settings;
-use vantare_domain::{CarId, Session, Snapshot, SourceState, State};
+use vantare_domain::{CarId, Snapshot, SourceState};
 
-use crate::comun::obra::partir;
-use crate::comun::pausa::{Pausa, Pintado};
+use crate::comun::obra::{ajustado, partir};
+use crate::comun::pausa::{Foto, Pausa, letrero};
 
 /// `pedals::SIZE.1`, sin el aviso de pausa.
 pub const ALTO: f32 = 160.0;
@@ -56,10 +56,6 @@ impl Ajustes {
             Look::Eficiencia => 28.0,
         };
         20.0 + 3.0 * columna + 2.0 * self.separacion
-    }
-
-    pub fn es(&self) -> bool {
-        self.prefs.language == Language::Es
     }
 }
 
@@ -134,11 +130,6 @@ impl Aviso {
     }
 }
 
-/// Bordes a píxel entero, mitades hacia arriba: `efficiency::rect`.
-pub fn ajustado(v: f32, zoom: f32) -> f32 {
-    (v * zoom + 0.5).floor()
-}
-
 /// Arriba y abajo del hueco del relleno, en puntos. Lo de abajo no se mueve.
 pub fn hueco(aspecto: Look, aviso: Aviso) -> (f32, f32) {
     let baja = aviso.alto(aspecto);
@@ -194,25 +185,6 @@ pub struct Memoria {
     pausa: Pausa<Ajustes, Contenido>,
 }
 
-/// Solo lo que mira este widget: la pausa la copia 60 veces por segundo y con
-/// 100 coches no sale gratis.
-fn recortada(foto: &Snapshot) -> Snapshot {
-    Snapshot {
-        epoch: foto.epoch,
-        state: State {
-            source_state: foto.state.source_state,
-            capabilities: foto.state.capabilities,
-            session: Session {
-                id: foto.state.session.id,
-                ..Session::default()
-            },
-            player: foto.state.player,
-            ..State::default()
-        },
-        ..Snapshot::default()
-    }
-}
-
 fn calcular(foto: &Snapshot, a: &Ajustes) -> Contenido {
     Contenido {
         vm: project(foto, a.prefs),
@@ -225,18 +197,10 @@ fn calcular(foto: &Snapshot, a: &Ajustes) -> Contenido {
 }
 
 impl Memoria {
-    pub fn pintar(&mut self, foto: &Snapshot, a: &Ajustes, ahora: f64, zoom: f32) -> Value {
-        let foto = recortada(foto);
-        self.seguir_pico(&foto, a);
-        let pintado = self.pausa.pintar(&foto, a, ahora, calcular, |c| {
-            [c.vm.throttle, c.vm.brake, c.vm.clutch]
-                .iter()
-                .any(Option::is_some)
-        });
-        match pintado {
-            Pintado::EnMarcha(c) => modelo(&c, self.pico.valor, false, a, zoom),
-            Pintado::EnPausa(c) => modelo(&c, self.pico.valor, true, a, zoom),
-        }
+    pub fn pintar(&mut self, foto: &dyn Foto, a: &Ajustes, ahora: f64, zoom: f32) -> Value {
+        self.seguir_pico(foto, a);
+        let (c, pausa) = self.pausa.pintar(foto, a, ahora, calcular);
+        modelo(&c, self.pico.valor, pausa, a, zoom)
     }
 
     /// En pausa se queda como estaba, salvo que sea otra carrera.
@@ -259,7 +223,7 @@ impl Memoria {
 fn modelo(c: &Contenido, pico: Option<f64>, pausa: bool, a: &Ajustes, zoom: f32) -> Value {
     let aviso = Aviso::de(&c.vm, c.limitador, a.aspecto);
     let hueco = hueco(a.aspecto, aviso);
-    let [aviso_1, aviso_2] = aviso.lineas(a.aspecto, a.es());
+    let [aviso_1, aviso_2] = aviso.lineas(a.aspecto, a.prefs.es());
     let mut m = Map::new();
     let vm = &c.vm;
     let valores = [
@@ -277,11 +241,7 @@ fn modelo(c: &Contenido, pico: Option<f64>, pausa: bool, a: &Ajustes, zoom: f32)
         let y = arriba + (abajo - arriba) * (1.0 - p.clamp(0.0, 1.0) as f32) - 1.0;
         ajustado(y, zoom) - pico_en_reposo(a.aspecto, zoom)
     });
-    let pausa_texto = match (pausa, a.es()) {
-        (false, _) => "",
-        (true, true) => "EN PAUSA",
-        (true, false) => "PAUSED",
-    };
+    let pausa_texto = letrero(pausa, a.prefs);
     m.extend([
         ("en_garaje".to_owned(), json!(false)),
         ("pausa".to_owned(), json!(pausa)),

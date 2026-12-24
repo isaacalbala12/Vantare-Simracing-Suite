@@ -8,8 +8,8 @@
 use serde_json::{Value, json};
 use vantare_domain::widget_settings::look::Look;
 
-use super::modelo::{ALTO, Ajustes, Aviso, MENSAJE, PEDALES, ajustado, hueco, pico_en_reposo};
-use crate::comun::obra::{Diseno, Obra, alfa, caja, con, lineal, texto, visible};
+use super::modelo::{ALTO, Ajustes, Aviso, MENSAJE, PEDALES, hueco, pico_en_reposo};
+use crate::comun::obra::{Diseno, Obra, ajustado, alfa, caja, con, lineal, texto, visible};
 use crate::comun::vantare;
 
 pub const CONTRATO: &str = include_str!("pedales.modelo.json");
@@ -197,7 +197,7 @@ fn franja(o: &Obra, a: &Ajustes) -> Vec<Value> {
             ),
         ),
         |aviso| {
-            let [dice, _] = aviso.lineas(a.aspecto, a.es());
+            let [dice, _] = aviso.lineas(a.aspecto, a.prefs.es());
             let letra = if aviso == Aviso::Limitador {
                 11.0
             } else {

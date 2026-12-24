@@ -13,7 +13,7 @@ use vantare_domain::widget_settings::session_alerts::Settings;
 use vantare_domain::{Snapshot, SourceKind, SourceState};
 
 use super::{Dado, Momento, Sonido};
-use crate::comun::pausa::Foto;
+use crate::comun::pausa::{self, Foto};
 
 /// Lo que tarda en aparecer y en apagarse.
 pub const TRANSICION_MS: u64 = 150;
@@ -60,13 +60,6 @@ impl Ajustes {
     /// Es la ventana de las cuentas atrás pequeñas, unida a la del aviso.
     pub fn pequeno(&self) -> bool {
         self.s.companion_for.is_some()
-    }
-
-    fn dice(&self, es: &'static str, en: &'static str) -> &'static str {
-        match self.prefs.language {
-            Language::Es => es,
-            Language::En => en,
-        }
     }
 
     /// El dominio nombra las sesiones en español; las carreras del calendario
@@ -290,11 +283,7 @@ impl Memoria {
 
 fn en_pausa(m: &mut Value, pausa: bool, a: &Ajustes) {
     m["pausa"] = json!(pausa);
-    m["pausa_texto"] = json!(if pausa {
-        a.dice("EN PAUSA", "PAUSED")
-    } else {
-        ""
-    });
+    m["pausa_texto"] = json!(pausa::letrero(pausa, a.prefs));
 }
 
 /// Los textos de un letrero, con lo que es igual en todos.
@@ -319,10 +308,10 @@ fn base(tono: &str, franja: &str, contexto: &str, titulo: &str, detalle: &str) -
 fn vista_del_studio(a: &Ajustes) -> Value {
     base(
         "estudio",
-        a.dice("Avisos de sesión", "Session alerts"),
-        a.dice("vista del Studio", "Studio preview"),
-        a.dice("SIN AVISOS", "NO ALERTS"),
-        a.dice(
+        a.prefs.dice("Avisos de sesión", "Session alerts"),
+        a.prefs.dice("vista del Studio", "Studio preview"),
+        a.prefs.dice("SIN AVISOS", "NO ALERTS"),
+        a.prefs.dice(
             "En pista no ocupa nada si no hay avisos",
             "Takes no space on track when there are none",
         ),
@@ -332,19 +321,28 @@ fn vista_del_studio(a: &Ajustes) -> Value {
 fn franja(n: &Notice, a: &Ajustes) -> String {
     match n.kind {
         Kind::Threshold(m) if n.calendar => {
-            format!("{} · {m} min", a.dice("Calendario", "Calendar"))
+            format!("{} · {m} min", a.prefs.dice("Calendario", "Calendar"))
         }
         Kind::Threshold(m) if n.scheduled => {
-            format!("{} · {m} min", a.dice("Fin previsto", "Scheduled end"))
+            format!(
+                "{} · {m} min",
+                a.prefs.dice("Fin previsto", "Scheduled end")
+            )
         }
-        Kind::Threshold(1) => a.dice("Último minuto", "Last minute").into(),
-        Kind::Threshold(m) => format!("{} · {m} min", a.dice("Aviso", "Alert")),
+        Kind::Threshold(1) => a.prefs.dice("Último minuto", "Last minute").into(),
+        Kind::Threshold(m) => format!("{} · {m} min", a.prefs.dice("Aviso", "Alert")),
         Kind::Finished {
             qualifying: true, ..
-        } => a.dice("Qualy terminada", "Qualifying finished").into(),
-        Kind::Finished { .. } => a.dice("Prácticas terminadas", "Practice finished").into(),
-        Kind::Formation => a.dice("Vuelta de formación", "Formation lap").into(),
-        Kind::Start => a.dice("Salida", "Start").into(),
+        } => a
+            .prefs
+            .dice("Qualy terminada", "Qualifying finished")
+            .into(),
+        Kind::Finished { .. } => a
+            .prefs
+            .dice("Prácticas terminadas", "Practice finished")
+            .into(),
+        Kind::Formation => a.prefs.dice("Vuelta de formación", "Formation lap").into(),
+        Kind::Start => a.prefs.dice("Salida", "Start").into(),
     }
 }
 
@@ -352,22 +350,26 @@ fn titulo(n: &Notice, nombre: &str, a: &Ajustes) -> String {
     match n.kind {
         Kind::Finished {
             best_lap_ms: None, ..
-        } => a.dice("SIN VUELTA VÁLIDA", "NO VALID LAP").into(),
+        } => a.prefs.dice("SIN VUELTA VÁLIDA", "NO VALID LAP").into(),
         #[allow(clippy::cast_precision_loss)] // Una vuelta en milésimas.
         Kind::Finished {
             best_lap_ms: Some(ms),
             ..
         } => format!(
             "{} {}",
-            a.dice("MEJOR VUELTA", "BEST LAP"),
+            a.prefs.dice("MEJOR VUELTA", "BEST LAP"),
             format::lap_time(Some(ms as f64 / 1000.0))
         ),
-        Kind::Formation => a.dice("VUELTA DE FORMACIÓN", "FORMATION LAP").into(),
-        Kind::Start => a.dice("SALIDA INMINENTE", "START IMMINENT").into(),
+        Kind::Formation => a.prefs.dice("VUELTA DE FORMACIÓN", "FORMATION LAP").into(),
+        Kind::Start => a.prefs.dice("SALIDA INMINENTE", "START IMMINENT").into(),
         Kind::Threshold(_) if n.scheduled => {
-            format!("{} · {nombre}", a.dice("FIN PREVISTO", "SCHEDULED END"))
+            format!(
+                "{} · {nombre}",
+                a.prefs.dice("FIN PREVISTO", "SCHEDULED END")
+            )
         }
         Kind::Threshold(_) if n.calendar => a
+            .prefs
             .dice("TU CARRERA EMPIEZA PRONTO", "YOUR RACE STARTS SOON")
             .into(),
         Kind::Threshold(_) => match a.prefs.language {
@@ -389,19 +391,19 @@ fn letrero(n: &Notice, cuenta: Option<&Mini>, en_cola: usize, a: &Ajustes) -> Va
         let _ = write!(contexto, " · 1/{}", en_cola + 1);
     }
     if !a.s.sound {
-        contexto.push_str(a.dice(" · sin sonido", " · muted"));
+        contexto.push_str(a.prefs.dice(" · sin sonido", " · muted"));
     }
     let detalle = if n.calendar {
         n.label.as_str()
     } else if terminada {
-        a.dice("Resultado de tu clase", "Your class result")
+        a.prefs.dice("Resultado de tu clase", "Your class result")
     } else if n.scheduled {
-        a.dice(
+        a.prefs.dice(
             "Horario programado · puede prolongarse",
             "Scheduled time · may be extended",
         )
     } else {
-        a.dice(
+        a.prefs.dice(
             "Inicio anunciado por la sesión",
             "Start announced by the session",
         )
@@ -424,13 +426,13 @@ fn letrero(n: &Notice, cuenta: Option<&Mini>, en_cola: usize, a: &Ajustes) -> Va
         _ => cuenta.map_or_else(|| PLACEHOLDER.into(), |c| valor(c, a)),
     });
     m["rotulo"] = json!(if n.scheduled {
-        a.dice("FIN PREVISTO", "SCHEDULED END")
+        a.prefs.dice("FIN PREVISTO", "SCHEDULED END")
     } else if terminada {
-        a.dice("POSICIÓN", "POSITION")
+        a.prefs.dice("POSICIÓN", "POSITION")
     } else if cuenta.is_some_and(|c| c.distance_m.is_some()) {
-        a.dice("A LA LÍNEA", "TO THE LINE")
+        a.prefs.dice("A LA LÍNEA", "TO THE LINE")
     } else {
-        a.dice("RESTANTE", "REMAINING")
+        a.prefs.dice("RESTANTE", "REMAINING")
     });
     m
 }
@@ -439,7 +441,7 @@ fn letrero(n: &Notice, cuenta: Option<&Mini>, en_cola: usize, a: &Ajustes) -> Va
 fn valor(c: &Mini, a: &Ajustes) -> String {
     let valor = c.value();
     if valor == "YA" {
-        a.dice("YA", "NOW").into()
+        a.prefs.dice("YA", "NOW").into()
     } else {
         valor
     }
@@ -451,7 +453,7 @@ fn cuentas(minis: &[Mini], studio: bool, pausa: bool, a: &Ajustes) -> Value {
         .iter()
         .map(|c| {
             let fin = if c.scheduled {
-                a.dice("FIN ", "END ")
+                a.prefs.dice("FIN ", "END ")
             } else {
                 ""
             };
@@ -467,7 +469,7 @@ fn cuentas(minis: &[Mini], studio: bool, pausa: bool, a: &Ajustes) -> Value {
     if studio && a.s.mini && lista.is_empty() {
         lista.push(json!({
             "id": "muestra",
-            "rotulo": a.dice("Mini cuenta atrás", "Mini countdown"),
+            "rotulo": a.prefs.dice("Mini cuenta atrás", "Mini countdown"),
             "valor": "",
             "final": false,
         }));

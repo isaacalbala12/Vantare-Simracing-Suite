@@ -8,9 +8,9 @@ use vantare_domain::session_alerts::CalendarInput;
 use vantare_domain::widget_settings::{Kind, Settings, session_alerts};
 
 use super::{Dado, Definicion, Momento, Sonido, Widget};
-use crate::comun::obra::{Diseno, PAUSA};
+use crate::comun::obra::PAUSA;
 use crate::comun::pausa::Foto;
-use crate::receta::{self, Carga};
+use crate::receta::Carga;
 use modelo::{Ajustes, Memoria};
 
 mod diseno;
@@ -51,24 +51,7 @@ impl Widget for Avisos {
     }
 
     fn receta(&self, zoom: f32) -> Result<Carga, String> {
-        let Diseno {
-            receta,
-            sistema,
-            contrato,
-        } = diseno::diseno(&self.ajustes, zoom);
-        receta::cargar_con_fuentes(
-            ("avisos.receta.json", &receta),
-            ("avisos.sistema.json", &sistema),
-            ("avisos.modelo.json", contrato),
-            &["Inter", "Rajdhani", "Space Mono"],
-        )
-        .map_err(|errores| {
-            errores
-                .iter()
-                .map(ToString::to_string)
-                .collect::<Vec<_>>()
-                .join("\n")
-        })
+        diseno::diseno(&self.ajustes, zoom).cargar("avisos", &[])
     }
 
     fn modelo(&mut self, foto: &dyn Foto, momento: Momento) -> Value {

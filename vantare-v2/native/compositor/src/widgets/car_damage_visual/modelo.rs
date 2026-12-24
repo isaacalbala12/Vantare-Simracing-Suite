@@ -1,13 +1,13 @@
 //! Los porcentajes y el color de cada zona
 //! (`native/ui/src/car_damage_visual/mod.rs`).
 use serde_json::{Value, json};
+use vantare_domain::Snapshot;
 use vantare_domain::car_damage_visual::{ViewModel, project};
-use vantare_domain::format::{Language, Preferences, percent};
+use vantare_domain::format::{Preferences, percent};
 use vantare_domain::widget_settings::car_damage_visual::Settings;
-use vantare_domain::{Session, Snapshot, State};
 
 use crate::comun::obra::partir;
-use crate::comun::pausa::{Pausa, Pintado};
+use crate::comun::pausa::{Foto, Pausa, letrero};
 
 /// Zonas de las cifras, de arriba abajo; las ruedas van aparte.
 pub const ZONAS: [&str; 3] = ["aero", "carroceria", "suspension"];
@@ -33,10 +33,6 @@ impl Ajustes {
             prefs,
         }
     }
-
-    pub fn es(&self) -> bool {
-        self.prefs.language == Language::Es
-    }
 }
 
 /// `tone`: el color según lo que queda entero.
@@ -53,47 +49,21 @@ fn porcentaje(v: Option<f64>) -> String {
     percent(v.map(|v| (v * 100.0).round() / 100.0))
 }
 
-/// Solo lo que mira este widget.
-fn recortada(foto: &Snapshot) -> Snapshot {
-    Snapshot {
-        epoch: foto.epoch,
-        state: State {
-            source_state: foto.state.source_state,
-            capabilities: foto.state.capabilities,
-            session: Session {
-                id: foto.state.session.id,
-                ..Session::default()
-            },
-            player: foto.state.player,
-            ..State::default()
-        },
-        ..Snapshot::default()
-    }
-}
-
 #[derive(Default)]
 pub struct Memoria {
     pausa: Pausa<Ajustes, ViewModel>,
 }
 
 impl Memoria {
-    pub fn pintar(&mut self, foto: &Snapshot, a: &Ajustes, ahora: f64) -> Value {
-        let pintado = self.pausa.pintar(
-            &recortada(foto),
-            a,
-            ahora,
-            |foto, a| project(foto, a.prefs),
-            |vm| vm.status.is_none(),
-        );
-        match pintado {
-            Pintado::EnMarcha(vm) => modelo(&vm, false, a),
-            Pintado::EnPausa(vm) => modelo(&vm, true, a),
-        }
+    pub fn pintar(&mut self, foto: &dyn Foto, a: &Ajustes, ahora: f64) -> Value {
+        let calcular = |foto: &Snapshot, a: &Ajustes| project(foto, a.prefs);
+        let (vm, pausa) = self.pausa.pintar(foto, a, ahora, calcular);
+        modelo(&vm, pausa, a)
     }
 }
 
 fn modelo(vm: &ViewModel, pausa: bool, a: &Ajustes) -> Value {
-    let es = a.es();
+    let es = a.prefs.es();
     let intacto = vm.integrity.iter().all(|v| *v == Some(1.0));
     let estado = vm.status.unwrap_or(match (intacto, es) {
         (true, true) => "Coche intacto",
@@ -104,11 +74,7 @@ fn modelo(vm: &ViewModel, pausa: bool, a: &Ajustes) -> Value {
     let mut m = json!({
         "en_garaje": false,
         "pausa": pausa,
-        "pausa_texto": match (pausa, es) {
-            (false, _) => "",
-            (true, true) => "EN PAUSA",
-            (true, false) => "PAUSED",
-        },
+        "pausa_texto": letrero(pausa, a.prefs),
         "con_aviso": false,
         "aviso": [],
         "grave": vm.integrity.iter().flatten().any(|v| *v < 0.6),

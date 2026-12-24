@@ -5,7 +5,7 @@
 use std::sync::OnceLock;
 
 use serde_json::{Value, json};
-use vantare_domain::format::{Language, Preferences};
+use vantare_domain::format::Preferences;
 use vantare_domain::track_map::{
     DEMO_LE_MANS_POINTS, Geometry, ViewModel, project_with_geometry, same_scene,
 };
@@ -13,7 +13,8 @@ use vantare_domain::widget_settings::track_map::Settings;
 use vantare_domain::{SessionKind, Snapshot};
 
 use super::Momento;
-use crate::comun::pausa::{Foto, Pausa, Pintado};
+use crate::comun::obra::partir;
+use crate::comun::pausa::{Foto, Pausa, letrero};
 
 /// La proyección mide 320 × 220 y aquí caben 188 de alto.
 pub const ESCALA: f32 = 188.0 / 220.0;
@@ -39,10 +40,6 @@ impl Ajustes {
             transparente: ajustes.normalized().transparent,
             prefs,
         }
-    }
-
-    fn es(&self) -> bool {
-        self.prefs.language == Language::Es
     }
 }
 
@@ -92,13 +89,8 @@ impl Memoria {
             vm: project_with_geometry(f, a.prefs, trazado),
             rotulos: rotulos(f, a),
         };
-        let pintado = self
-            .pausa
-            .pintar(foto, a, momento.ahora, calcular, |_| true);
-        match pintado {
-            Pintado::EnMarcha(c) => modelo(&c, false, a, momento.zoom),
-            Pintado::EnPausa(c) => modelo(&c, true, a, momento.zoom),
-        }
+        let (c, pausa) = self.pausa.pintar(foto, a, momento.ahora, calcular);
+        modelo(&c, pausa, a, momento.zoom)
     }
 }
 
@@ -146,7 +138,7 @@ fn modelo(c: &Contenido, pausa: bool, a: &Ajustes, zoom: f32) -> Value {
             })
         })
         .collect();
-    let pie = match (propio, vm.outline.is_empty(), a.es()) {
+    let pie = match (propio, vm.outline.is_empty(), a.prefs.es()) {
         (true, ..) => yo.as_str(),
         (_, true, true) => "Esperando trazado de la pista",
         (_, true, false) => "Waiting for track layout",
@@ -156,11 +148,7 @@ fn modelo(c: &Contenido, pausa: bool, a: &Ajustes, zoom: f32) -> Value {
     let mut m = json!({
         "en_garaje": false,
         "pausa": pausa,
-        "pausa_texto": match (pausa, a.es()) {
-            (false, _) => "",
-            (true, true) => "EN PAUSA",
-            (true, false) => "PAUSED",
-        },
+        "pausa_texto": letrero(pausa, a.prefs),
         "circuito": circuito,
         "sesion": sesion,
         "vacio": vm.empty_text,
@@ -174,7 +162,7 @@ fn modelo(c: &Contenido, pausa: bool, a: &Ajustes, zoom: f32) -> Value {
 
 /// Circuito y longitud, sesión con vueltas o tiempo, y la posición del jugador.
 fn rotulos(foto: &Snapshot, a: &Ajustes) -> [String; 3] {
-    let es = a.es();
+    let es = a.prefs.es();
     let s = &foto.state.session;
     let yo = foto.state.player_car();
     let nombre = s
@@ -229,28 +217,7 @@ pub fn modelo_de_texto(texto: &str, a: &Ajustes) -> Value {
     if !texto.is_empty() {
         m["vacio"] = json!("");
         m["pie"] = json!("");
-        m["aviso"] = partir(texto);
+        m["aviso"] = partir(texto, CABEN, 4);
     }
     m
-}
-
-/// Por palabras y a ojo: el widget no puede medir texto. Una prueba comprueba
-/// que los avisos reales caben.
-fn partir(texto: &str) -> Value {
-    let mut lineas: Vec<String> = Vec::new();
-    for palabra in texto.split_whitespace() {
-        match lineas.last_mut() {
-            Some(l) if l.chars().count() + 1 + palabra.chars().count() <= CABEN => {
-                l.push(' ');
-                l.push_str(palabra);
-            }
-            _ => lineas.push(palabra.to_owned()),
-        }
-    }
-    lineas
-        .iter()
-        .take(4)
-        .enumerate()
-        .map(|(i, l)| json!({ "id": i.to_string(), "texto": l }))
-        .collect()
 }

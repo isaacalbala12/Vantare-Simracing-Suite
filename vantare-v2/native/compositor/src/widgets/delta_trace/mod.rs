@@ -7,9 +7,9 @@ use vantare_domain::format::Preferences;
 use vantare_domain::widget_settings::{Kind, Settings, delta_trace};
 
 use super::{Definicion, Momento, Widget};
-use crate::comun::obra::{Diseno, PAUSA};
+use crate::comun::obra::PAUSA;
 use crate::comun::pausa::Foto;
-use crate::receta::{self, Carga};
+use crate::receta::Carga;
 use modelo::{Ajustes, Memoria};
 
 mod diseno;
@@ -53,24 +53,7 @@ impl Widget for Historial {
     }
 
     fn receta(&self, zoom: f32) -> Result<Carga, String> {
-        let Diseno {
-            receta,
-            sistema,
-            contrato,
-        } = diseno::diseno(&self.ajustes, zoom);
-        receta::cargar_con_fuentes(
-            ("historial.receta.json", &receta),
-            ("historial.sistema.json", &sistema),
-            ("historial.modelo.json", contrato),
-            &["Inter", "Rajdhani", "Space Mono"],
-        )
-        .map_err(|errores| {
-            errores
-                .iter()
-                .map(ToString::to_string)
-                .collect::<Vec<_>>()
-                .join("\n")
-        })
+        diseno::diseno(&self.ajustes, zoom).cargar("historial", &[])
     }
 
     fn modelo(&mut self, foto: &dyn Foto, momento: Momento) -> Value {

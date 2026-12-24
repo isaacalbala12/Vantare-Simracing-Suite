@@ -3,15 +3,13 @@
 use std::sync::OnceLock;
 
 use serde_json::{Value, json};
-use vantare_domain::format::{Language, Preferences};
+use vantare_domain::format::Preferences;
 use vantare_domain::racing_flags::{Config, ViewModel, project_with_penalty};
 use vantare_domain::widget_session::Session as Sesion;
 use vantare_domain::widget_settings::racing_flags::Settings;
-use vantare_domain::{
-    FlagKind, PenaltyKind, Quality, Session, Snapshot, SourceKind, SourceState, State,
-};
+use vantare_domain::{FlagKind, PenaltyKind, Quality, Snapshot, SourceKind, SourceState};
 
-use crate::comun::pausa::{Pausa, Pintado};
+use crate::comun::pausa::{self, Foto, Pausa};
 
 /// Los ajustes del usuario, normalizados.
 #[derive(Clone, Debug, PartialEq)]
@@ -32,10 +30,6 @@ impl Ajustes {
             oculta_en_verde: s.hide_when_green,
             prefs,
         }
-    }
-
-    fn es(&self) -> bool {
-        self.prefs.language == Language::Es
     }
 
     fn proyeccion(&self) -> Config {
@@ -116,47 +110,15 @@ fn calcular(foto: &Snapshot, a: &Ajustes) -> Contenido {
     }
 }
 
-/// Solo lo que mira este widget: la pausa copia la foto 30 veces por segundo.
-/// Las de la demostración van enteras, que se reconocen por ser iguales.
-fn recortada(foto: &Snapshot) -> Snapshot {
-    if sancion_de_demostracion(foto).is_some() {
-        return foto.clone();
-    }
-    Snapshot {
-        epoch: foto.epoch,
-        origin: foto.origin,
-        state: State {
-            source_state: foto.state.source_state,
-            session: Session {
-                id: foto.state.session.id,
-                kind: foto.state.session.kind.clone(),
-                ..Session::default()
-            },
-            flags: foto.state.flags.clone(),
-            player: foto.state.player,
-            cars: foto.state.player_car().cloned().into_iter().collect(),
-            ..State::default()
-        },
-        ..Snapshot::default()
-    }
-}
-
 #[derive(Default)]
 pub struct Memoria {
     pausa: Pausa<Ajustes, Contenido>,
 }
 
 impl Memoria {
-    pub fn pintar(&mut self, foto: &Snapshot, a: &Ajustes, ahora: f64) -> Value {
-        // Vale todo lo visto en marcha: «sin banderas» también es la última
-        // noticia, y congelar la bandera de antes la daría por vigente.
-        let pintado = self
-            .pausa
-            .pintar(&recortada(foto), a, ahora, calcular, |_| true);
-        match pintado {
-            Pintado::EnMarcha(c) => modelo(&c, false, a),
-            Pintado::EnPausa(c) => modelo(&c, true, a),
-        }
+    pub fn pintar(&mut self, foto: &dyn Foto, a: &Ajustes, ahora: f64) -> Value {
+        let (c, pausa) = self.pausa.pintar(foto, a, ahora, calcular);
+        modelo(&c, pausa, a)
     }
 }
 
@@ -276,7 +238,7 @@ fn letrero(c: &Contenido, es: bool) -> Letrero {
 }
 
 fn modelo(c: &Contenido, pausa: bool, a: &Ajustes) -> Value {
-    let es = a.es();
+    let es = a.prefs.es();
     let l = letrero(c, es);
     let quieta = matches!(l.placa, "espera" | "sin" | "antigua");
     let clasificacion = c.sesion == Some(Sesion::Qualifying);
@@ -306,11 +268,7 @@ fn modelo(c: &Contenido, pausa: bool, a: &Ajustes) -> Value {
     json!({
         "en_garaje": false,
         "pausa": pausa,
-        "pausa_texto": match (pausa, es) {
-            (false, _) => "",
-            (true, true) => "EN PAUSA",
-            (true, false) => "PAUSED",
-        },
+        "pausa_texto": pausa::letrero(pausa, a.prefs),
         // Oculta quiere decir «verde»: con el dato viejo ya no se sabe.
         "a_la_vista": quieta || !c.vm.hidden,
         "con_aviso": false,

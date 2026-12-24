@@ -2,7 +2,7 @@
 //! `native/ui/src/relative/eficiencia.rs` (470 × 277 con ±3, filas de 29).
 
 use serde_json::{Value, json};
-use vantare_domain::format::{Language, waiting_text};
+use vantare_domain::format::waiting_text;
 use vantare_domain::relative::{Row, Side};
 use vantare_domain::{Snapshot, SourceState};
 
@@ -23,7 +23,7 @@ pub fn alto(a: &Ajustes) -> f32 {
 
 pub fn modelo(foto: &Snapshot, a: &Ajustes) -> Value {
     let board = tablero(foto, a);
-    let es = a.prefs.language == Language::Es;
+    let es = a.prefs.es();
     let filas: Vec<Value> = if board.slots.iter().all(Option::is_none) {
         Vec::new()
     } else {
@@ -106,11 +106,7 @@ fn fila_de(fila: Option<&Row>, indice: usize, raya: bool, a: &Ajustes) -> Value 
             "{}{} {}",
             if n > 0 { "+" } else { "−" },
             n.unsigned_abs(),
-            if a.prefs.language == Language::Es {
-                "V"
-            } else {
-                "L"
-            }
+            if a.prefs.es() { "V" } else { "L" }
         )
     });
     json!({
@@ -222,7 +218,7 @@ pub fn diseno(a: &Ajustes, z: f32) -> Diseno {
     let fuente =
         |peso: u16, tamano: f32, tracking: f32, linea: f32| o.fuente(peso, tamano, tracking, linea);
     let en = |x: f32, y: f32, ancho: f32, alto: f32| o.en(x, y, ancho, alto);
-    let es = a.prefs.language == Language::Es;
+    let es = a.prefs.es();
     let alto = alto(a);
     let filas_alto = ((alto - PIE - BANDA) / a.huecos() as f32).min(FILA);
     let mut celdas = vec![

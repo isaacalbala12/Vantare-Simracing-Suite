@@ -153,7 +153,7 @@ fn fondo_del_paso(i: usize) -> String {
 /// La tarjeta con datos.
 fn tarjeta(o: &Obra, a: &Ajustes) -> Vec<Value> {
     let p = Pluma { o, ancho: 280.0 };
-    let es = a.es();
+    let es = a.prefs.es();
     let tinta = o.c("text");
     let muted = o.c("muted");
     let gris = (Letra::Cuerpo, 10.0, 0.4);
@@ -255,7 +255,7 @@ fn tarjeta(o: &Obra, a: &Ajustes) -> Vec<Value> {
 /// La tarjeta sin simulador, sin tiempo o sin acceso.
 fn espera(o: &Obra, a: &Ajustes) -> Vec<Value> {
     let p = Pluma { o, ancho: 280.0 };
-    let es = a.es();
+    let es = a.prefs.es();
     let muted = o.c("muted");
     let gris = (Letra::Cuerpo, 11.0, 0.3);
     let mut hijos = vec![p.izquierda(
@@ -307,7 +307,7 @@ fn espera(o: &Obra, a: &Ajustes) -> Vec<Value> {
 /// La columna con datos (o con sus guiones).
 fn columna(o: &Obra, a: &Ajustes) -> Vec<Value> {
     let p = Pluma { o, ancho: 132.0 };
-    let es = a.es();
+    let es = a.prefs.es();
     let tinta = o.c("text");
     let dice = |es_t: &'static str, en_t: &'static str| if es { es_t } else { en_t };
     let mut hijos = vec![

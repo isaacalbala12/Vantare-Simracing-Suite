@@ -1,13 +1,14 @@
 //! Dónde va cada coche, en píxeles, y la frase (`native/ui/src/radar.rs`).
 #![allow(clippy::cast_possible_truncation)] // Metros a píxeles.
 use serde_json::{Value, json};
-use vantare_domain::format::{Language, Preferences};
+use vantare_domain::format::Preferences;
 use vantare_domain::radar::{ViewModel, project};
 use vantare_domain::widget_settings::radar::Settings;
-use vantare_domain::{Capability, Car, Session, Snapshot, State};
+use vantare_domain::{Capability, Snapshot};
 
-use crate::comun::obra::partir;
-use crate::comun::pausa::{Pausa, Pintado};
+use crate::comun::obra::{ajustado, partir};
+use crate::comun::pausa::{Foto, Pausa, letrero};
+use crate::comun::vantare::clase_de;
 
 pub const CENTRO: f32 = 110.0;
 /// Puntos por metro.
@@ -32,10 +33,6 @@ impl Ajustes {
             prefs,
         }
     }
-
-    fn es(&self) -> bool {
-        self.prefs.language == Language::Es
-    }
 }
 
 /// Lo que se congela con la pausa.
@@ -44,50 +41,6 @@ struct Contenido {
     vm: ViewModel,
     /// La clase de cada coche de `vm.cars`, en su orden.
     clases: Vec<&'static str>,
-}
-
-/// Bordes a píxel entero, mitades hacia arriba: `efficiency::rect`.
-pub fn ajustado(v: f32, zoom: f32) -> f32 {
-    (v * zoom + 0.5).floor()
-}
-
-/// Clase de color del kit Vantare (`styles/vantare.json`).
-fn clase_de(nombre: &str) -> &'static str {
-    let nombre = nombre.to_lowercase();
-    ["hyper", "lmp", "gt"]
-        .into_iter()
-        .find(|c| nombre.contains(c))
-        .unwrap_or("otra")
-}
-
-/// Solo lo que mira este widget: la pausa copia la foto 30 veces por segundo.
-fn recortada(foto: &Snapshot) -> Snapshot {
-    Snapshot {
-        epoch: foto.epoch,
-        state: State {
-            source_state: foto.state.source_state,
-            capabilities: foto.state.capabilities,
-            session: Session {
-                id: foto.state.session.id,
-                ..Session::default()
-            },
-            player: foto.state.player,
-            cars: foto
-                .state
-                .cars
-                .iter()
-                .map(|c| Car {
-                    id: c.id,
-                    class: c.class.clone(),
-                    pose: c.pose,
-                    velocity_mps: c.velocity_mps,
-                    ..Car::default()
-                })
-                .collect(),
-            ..State::default()
-        },
-        ..Snapshot::default()
-    }
 }
 
 fn calcular(foto: &Snapshot, _: &Ajustes) -> Contenido {
@@ -114,14 +67,9 @@ pub struct Memoria {
 }
 
 impl Memoria {
-    pub fn pintar(&mut self, foto: &Snapshot, a: &Ajustes, ahora: f64, zoom: f32) -> Value {
-        let pintado = self
-            .pausa
-            .pintar(&recortada(foto), a, ahora, calcular, |c| c.vm.available);
-        match pintado {
-            Pintado::EnMarcha(c) => modelo(&c, false, a, zoom),
-            Pintado::EnPausa(c) => modelo(&c, true, a, zoom),
-        }
+    pub fn pintar(&mut self, foto: &dyn Foto, a: &Ajustes, ahora: f64, zoom: f32) -> Value {
+        let (c, pausa) = self.pausa.pintar(foto, a, ahora, calcular);
+        modelo(&c, pausa, a, zoom)
     }
 }
 
@@ -150,11 +98,7 @@ fn modelo(c: &Contenido, pausa: bool, a: &Ajustes, zoom: f32) -> Value {
     json!({
         "en_garaje": false,
         "pausa": pausa,
-        "pausa_texto": match (pausa, a.es()) {
-            (false, _) => "",
-            (true, true) => "EN PAUSA",
-            (true, false) => "PAUSED",
-        },
+        "pausa_texto": letrero(pausa, a.prefs),
         "con_aviso": false,
         "aviso": [],
         "disponible": vm.available,
@@ -162,7 +106,7 @@ fn modelo(c: &Contenido, pausa: bool, a: &Ajustes, zoom: f32) -> Value {
         "luz_derecha": vm.overlap_right,
         "coches": coches,
         "con_frase": a.frases || !vm.available,
-        "frase": frase(vm, a.es()).to_uppercase(),
+        "frase": frase(vm, a.prefs.es()).to_uppercase(),
         "al_lado": vm.overlap_left || vm.overlap_right,
     })
 }

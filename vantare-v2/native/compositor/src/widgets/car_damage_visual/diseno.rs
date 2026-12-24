@@ -30,7 +30,7 @@ const JUNTA_DELANTERA: &str = "M30 54.2841H90";
 const CABINA: &str = "M52 62Q60 50 68 62V92Q60 98 52 92Z";
 
 fn banda(o: &Obra, a: &Ajustes) -> Value {
-    let dice = if a.es() {
+    let dice = if a.prefs.es() {
         "REVISA EL COCHE"
     } else {
         "CHECK YOUR CAR"
@@ -49,7 +49,7 @@ fn banda(o: &Obra, a: &Ajustes) -> Value {
 }
 
 fn cabecera(o: &Obra, a: &Ajustes) -> Vec<Value> {
-    let es = a.es();
+    let es = a.prefs.es();
     let mut nodos = vec![texto(
         "titulo",
         if es { "DAÑOS" } else { "DAMAGE" },
@@ -163,7 +163,7 @@ fn coche(o: &Obra, a: &Ajustes) -> Vec<Value> {
 }
 
 fn cifras(o: &Obra, a: &Ajustes) -> Vec<Value> {
-    let rotulos = if a.es() {
+    let rotulos = if a.prefs.es() {
         ["Aero", "Carrocería", "Suspensión", "Neumáticos"]
     } else {
         ["Aero", "Body", "Suspension", "Tyres"]

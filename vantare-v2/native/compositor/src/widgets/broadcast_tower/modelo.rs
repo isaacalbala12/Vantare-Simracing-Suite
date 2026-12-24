@@ -4,13 +4,13 @@
 #![allow(clippy::cast_precision_loss)] // Pocas filas y pocos coches.
 use serde_json::{Value, json};
 use vantare_domain::broadcast_tower::{Accent, Row, Status, ViewModel, project_rows, status_text};
-use vantare_domain::format::{Language, PLACEHOLDER, Preferences};
+use vantare_domain::format::{PLACEHOLDER, Preferences};
 use vantare_domain::widget_settings::broadcast_tower::Settings;
 use vantare_domain::{CarId, Snapshot};
 
 use super::carrusel::Carrusel;
 use super::sitios::{self, GRUPO, INICIO, Sitio};
-use crate::comun::pausa::{Foto, Pausa, Pintado};
+use crate::comun::pausa::{Foto, Pausa, letrero};
 use crate::widgets::Momento;
 
 /// Lo que se ve entera la marca de un adelantamiento; luego se apaga.
@@ -35,14 +35,6 @@ impl Ajustes {
             tiempo: s.show_weather,
             carrusel: s.driver_carousel,
             prefs,
-        }
-    }
-
-    fn dice(&self, es: &'static str, en: &'static str) -> &'static str {
-        if self.prefs.language == Language::Es {
-            es
-        } else {
-            en
         }
     }
 }
@@ -140,13 +132,7 @@ impl Memoria {
             self.zoom = momento.zoom;
             self.recolocar();
         }
-        let pintado = self
-            .pausa
-            .pintar(foto, a, momento.ahora, calcular, |c| !c.vm.rows.is_empty());
-        let (c, pausa) = match pintado {
-            Pintado::EnMarcha(c) => (c, false),
-            Pintado::EnPausa(c) => (c, true),
-        };
+        let (c, pausa) = self.pausa.pintar(foto, a, momento.ahora, calcular);
         if self.carrera != c.carrera {
             self.carrera = c.carrera;
             self.carrusel = Carrusel::default();
@@ -277,7 +263,7 @@ fn tarjeta(
     let gap = if fila.in_pits {
         "BOX"
     } else if matches!(fila.gap.as_str(), "LÍDER" | "LEADER") {
-        a.dice("Líder", "Leader")
+        a.prefs.dice("Líder", "Leader")
     } else {
         &fila.gap
     };
@@ -374,7 +360,7 @@ fn modelo(c: &Contenido, pausa: bool, a: &Ajustes) -> Value {
     } else {
         format!(
             "{} {}{} · {}",
-            a.dice("V", "L"),
+            a.prefs.dice("V", "L"),
             vm.lap,
             vm.total_laps.map_or_else(String::new, |n| format!("/{n}")),
             vm.remaining
@@ -383,7 +369,7 @@ fn modelo(c: &Contenido, pausa: bool, a: &Ajustes) -> Value {
     json!({
         "en_garaje": false,
         "pausa": pausa,
-        "pausa_texto": if pausa { a.dice("EN PAUSA", "PAUSED") } else { "" },
+        "pausa_texto": letrero(pausa, a.prefs),
         "sesion": vm.session,
         "vuelta": vuelta,
         "temperatura": if a.tiempo && vm.status == Status::Ready { vm.weather.as_str() } else { "" },

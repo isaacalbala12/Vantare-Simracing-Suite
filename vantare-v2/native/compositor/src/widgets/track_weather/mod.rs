@@ -6,9 +6,9 @@ use vantare_domain::format::Preferences;
 use vantare_domain::widget_settings::{Kind, Settings, track_weather};
 
 use super::{Definicion, Momento, Widget};
-use crate::comun::obra::{Diseno, PAUSA};
+use crate::comun::obra::PAUSA;
 use crate::comun::pausa::Foto;
-use crate::receta::{self, Carga};
+use crate::receta::Carga;
 use modelo::{Ajustes, Memoria};
 
 mod diseno;
@@ -49,24 +49,7 @@ impl Widget for Tiempo {
     }
 
     fn receta(&self, zoom: f32) -> Result<Carga, String> {
-        let Diseno {
-            receta,
-            sistema,
-            contrato,
-        } = diseno::diseno(&self.ajustes, zoom);
-        receta::cargar_con_fuentes(
-            ("tiempo.receta.json", &receta),
-            ("tiempo.sistema.json", &sistema),
-            ("tiempo.modelo.json", contrato),
-            &["Inter", "Rajdhani", "Space Mono"],
-        )
-        .map_err(|errores| {
-            errores
-                .iter()
-                .map(ToString::to_string)
-                .collect::<Vec<_>>()
-                .join("\n")
-        })
+        diseno::diseno(&self.ajustes, zoom).cargar("tiempo", &[])
     }
 
     fn modelo(&mut self, foto: &dyn Foto, momento: Momento) -> Value {

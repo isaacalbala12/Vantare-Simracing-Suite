@@ -299,8 +299,8 @@ fn avisos(o: &Obra, a: &Ajustes) -> Vec<Value> {
             ],
         })
     };
-    let mejor = a.elige("MEJOR PERSONAL", "PERSONAL BEST");
-    let ultima = a.elige("ÚLT. VUELTA", "LAST LAP");
+    let mejor = a.prefs.dice("MEJOR PERSONAL", "PERSONAL BEST");
+    let ultima = a.prefs.dice("ÚLT. VUELTA", "LAST LAP");
     vec![
         aviso("aviso_mejor", mejor, "{mejor}", false, GANA),
         aviso("aviso_ultima", ultima, "{ultima}", true, TINTA),

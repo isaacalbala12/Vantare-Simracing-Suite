@@ -5,14 +5,14 @@
 //! dice que falta. Nunca un cero ni un «llegas».
 use serde_json::{Value, json};
 use vantare_domain::Snapshot;
-use vantare_domain::format::{Language, Preferences};
+use vantare_domain::format::Preferences;
 use vantare_domain::widget_settings::look::Look;
 use vantare_domain::widget_settings::{Kind, Settings, fuel_strategy};
 
 use super::{Definicion, Momento, Widget};
-use crate::comun::obra::{Diseno, PAUSA};
-use crate::comun::pausa::{Foto, Pausa, Pintado};
-use crate::receta::{self, Carga};
+use crate::comun::obra::PAUSA;
+use crate::comun::pausa::{Foto, Pausa, en_pausa};
+use crate::receta::Carga;
 
 mod diseno;
 mod eficiencia;
@@ -79,48 +79,26 @@ impl Widget for Combustible {
     }
 
     fn receta(&self, zoom: f32) -> Result<Carga, String> {
-        let Diseno {
-            receta,
-            sistema,
-            contrato,
-        } = match self.ajustes.widget.design_system {
+        let d = match self.ajustes.widget.design_system {
             Look::Vantare => diseno::diseno(&self.ajustes, zoom),
             Look::Eficiencia => eficiencia::diseno(&self.ajustes, zoom),
         };
-        receta::cargar_con_fuentes(
-            ("combustible.receta.json", &receta),
-            ("combustible.sistema.json", &sistema),
-            ("combustible.modelo.json", contrato),
-            &["Inter", "Rajdhani", "Space Mono"],
-        )
-        .map_err(|errores| {
-            let errores: Vec<_> = errores.iter().map(ToString::to_string).collect();
-            errores.join("\n")
-        })
+        d.cargar("combustible", &[])
     }
 
     fn modelo(&mut self, foto: &dyn Foto, momento: Momento) -> Value {
         self.ajustes.zoom = momento.zoom;
-        let hecho = self
+        let (mut m, pausa) = self
             .pausa
-            .pintar(foto, &self.ajustes, momento.ahora, modelo_de, |m| {
-                m["esperando"] == false
-            });
-        let mut m = match hecho {
-            Pintado::EnMarcha(m) => m,
-            Pintado::EnPausa(mut m) => {
-                self.bajo_desde = None;
-                m["pausa"] = json!(true);
-                m["pausa_texto"] = json!(match self.ajustes.prefs.language {
-                    Language::Es => "EN PAUSA",
-                    Language::En => "PAUSED",
-                });
-                if self.ajustes.widget.design_system == Look::Vantare {
-                    diseno::hacer_sitio_a_la_pausa(&mut m, &self.ajustes);
-                }
-                return m;
+            .pintar(foto, &self.ajustes, momento.ahora, modelo_de);
+        if pausa {
+            self.bajo_desde = None;
+            en_pausa(&mut m, self.ajustes.prefs);
+            if self.ajustes.widget.design_system == Look::Vantare {
+                diseno::hacer_sitio_a_la_pausa(&mut m, &self.ajustes);
             }
-        };
+            return m;
+        }
         if m["bajo"] == true {
             let desde = *self.bajo_desde.get_or_insert(momento.ahora);
             m["late"] = json!(!momento.reducido && momento.ahora - desde >= LATE_TRAS_S);

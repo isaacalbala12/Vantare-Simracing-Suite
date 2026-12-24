@@ -1,11 +1,11 @@
 //! Los textos del duelo (`native/ui/src/head_to_head/mod.rs`).
 use serde_json::{Value, json};
 use vantare_domain::Snapshot;
-use vantare_domain::format::{Language, PLACEHOLDER, Preferences};
+use vantare_domain::format::{PLACEHOLDER, Preferences};
 use vantare_domain::head_to_head::{Row, Target, ViewModel, project};
 use vantare_domain::widget_settings::head_to_head::Settings;
 
-use crate::comun::pausa::{Foto, Pausa, Pintado};
+use crate::comun::pausa::{Foto, Pausa, letrero};
 
 /// Los ajustes del usuario, normalizados.
 #[derive(Clone, Debug, PartialEq)]
@@ -28,14 +28,6 @@ impl Ajustes {
             prefs,
         }
     }
-
-    fn dice(&self, es: &'static str, en: &'static str) -> &'static str {
-        if self.prefs.language == Language::Es {
-            es
-        } else {
-            en
-        }
-    }
 }
 
 fn calcular(foto: &Snapshot, a: &Ajustes) -> ViewModel {
@@ -49,13 +41,8 @@ pub struct Memoria {
 
 impl Memoria {
     pub fn pintar(&mut self, foto: &dyn Foto, a: &Ajustes, ahora: f64) -> Value {
-        // Vale todo lo visto en marcha: congelar solo los duelos enseñaría en
-        // pausa la diferencia con un rival que ya no estaba.
-        let pintado = self.pausa.pintar(foto, a, ahora, calcular, |_| true);
-        match pintado {
-            Pintado::EnMarcha(vm) => modelo(&vm, false, a),
-            Pintado::EnPausa(vm) => modelo(&vm, true, a),
-        }
+        let (vm, pausa) = self.pausa.pintar(foto, a, ahora, calcular);
+        modelo(&vm, pausa, a)
     }
 }
 
@@ -75,7 +62,7 @@ fn tono(valor: &str) -> &'static str {
 
 fn piloto(r: &Row, a: &Ajustes) -> String {
     let nombre = if r.is_player {
-        a.dice("Tú", "You")
+        a.prefs.dice("Tú", "You")
     } else {
         &r.name
     };
@@ -86,7 +73,7 @@ fn modelo(vm: &ViewModel, pausa: bool, a: &Ajustes) -> Value {
     let mut m = json!({
         "en_garaje": false,
         "pausa": pausa,
-        "pausa_texto": if pausa { a.dice("EN PAUSA", "PAUSED") } else { "" },
+        "pausa_texto": letrero(pausa, a.prefs),
         "con_duelo": false,
         "mensaje": vm.no_rival,
         "titulo": "",
@@ -130,9 +117,9 @@ fn modelo(vm: &ViewModel, pausa: bool, a: &Ajustes) -> Value {
         "vuelta_izquierda": o_raya(&d.laps[0]),
         "vuelta_derecha": o_raya(&d.laps[1]),
         "vuelta_rotulo": if d.best_laps {
-            a.dice("MEJOR", "BEST")
+            a.prefs.dice("MEJOR", "BEST")
         } else {
-            a.dice("ÚLTIMA", "LAST")
+            a.prefs.dice("ÚLTIMA", "LAST")
         },
         "gap": o_raya(&d.gap),
         "gap_tono": tono(&d.gap),

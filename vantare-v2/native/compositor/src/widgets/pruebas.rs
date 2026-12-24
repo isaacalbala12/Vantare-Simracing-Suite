@@ -9,7 +9,7 @@ use vantare_domain::{CarId, Snapshot, SourceState};
 use super::{Definicion, Momento, Widget, todos};
 use crate::datos::fuente;
 use crate::escena::Escena;
-use crate::escena::capas::Instante;
+use crate::escena::capas::{Curva, Instante, Lote, Operacion, Propiedad};
 use crate::plataforma::{CapturaSoftware, Fuentes, Texto, validar_suelto};
 
 fn estrenar(d: &Definicion, ajustes: &Settings, prefs: Preferences) -> Box<dyn Widget> {
@@ -32,6 +32,18 @@ const fn en(ahora: f64, zoom: f32) -> Momento {
         zoom,
         reducido: false,
     }
+}
+
+/// Cómo se mueve la primera barra que se mueve.
+pub fn largo(lote: &Lote) -> Option<&Curva> {
+    lote.operaciones.iter().find_map(|o| match o {
+        Operacion::Animar {
+            propiedad: Propiedad::Largo,
+            curva,
+            ..
+        } => Some(curva),
+        _ => None,
+    })
 }
 
 /// Las fotos que no salen en las escenas: vacía, en pausa sin nada antes, sin

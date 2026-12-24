@@ -3,6 +3,8 @@
 use serde_json::{Map, Value, json};
 use vantare_domain::widget_settings::look::{Accent, Tone};
 
+use crate::receta::{self, Carga};
+
 const ESTILOS: &str = include_str!("../../../ui/styles/vantare.json");
 /// `PAUSE_BANNER_HEIGHT` de `ui/src/app.rs`.
 pub const PAUSA: f32 = 22.0;
@@ -22,7 +24,7 @@ pub fn alfa(color: &str, opacidad: f32) -> String {
     )
 }
 
-/// Receta, sistema y contrato listos para `receta::cargar_con_fuentes`.
+/// Receta, sistema y contrato de un widget, sin validar todavía.
 pub struct Diseno {
     pub receta: String,
     pub sistema: String,
@@ -39,6 +41,26 @@ impl Diseno {
             contrato,
         }
     }
+
+    /// Lo valida. `nombre` sale en los errores; `recursos`, las imágenes embebidas.
+    pub fn cargar(&self, nombre: &str, recursos: &[(&str, &[u8])]) -> Result<Carga, String> {
+        receta::cargar_con_recursos(
+            (&format!("{nombre}.receta.json"), &self.receta),
+            (&format!("{nombre}.sistema.json"), &self.sistema),
+            (&format!("{nombre}.modelo.json"), self.contrato),
+            &["Inter", "Rajdhani", "Space Mono"],
+            recursos,
+        )
+        .map_err(|errores| {
+            let errores: Vec<_> = errores.iter().map(ToString::to_string).collect();
+            errores.join("\n")
+        })
+    }
+}
+
+/// Bordes a píxel entero, mitades hacia arriba: `efficiency::rect`.
+pub fn ajustado(v: f32, zoom: f32) -> f32 {
+    (v * zoom + 0.5).floor()
 }
 
 /// Un diseño Vantare en marcha: tono, acento y zoom del usuario. Las medidas
@@ -162,7 +184,7 @@ impl Obra {
         radio: f32,
         fondo: impl serde::Serialize,
     ) -> Value {
-        let px = |v: f32| (v * self.zoom + 0.5).floor();
+        let px = |v: f32| ajustado(v, self.zoom);
         json!({
             "posicion": "absoluta", "izquierda": px(x), "arriba": px(y),
             "ancho": px(x + ancho) - px(x), "alto": px(y + alto) - px(y),
@@ -214,14 +236,18 @@ pub fn visible(mut nodo: Value, cuando: &str) -> Value {
     nodo
 }
 
-/// Un aviso partido por palabras, para una lista `{id, texto}`: a ojo, `caben`
-/// letras en cada línea, porque el widget no puede medir. Comprueba en una prueba
-/// que tus avisos caben.
-pub fn partir(texto: &str, caben: usize, lineas: usize) -> Value {
+/// Un aviso partido por palabras: a ojo, `caben` letras en cada línea, porque el
+/// widget no puede medir. Lo que no quepa sigue en la última: comprueba en una
+/// prueba que tus avisos caben.
+pub fn lineas(texto: &str, caben: usize, cuantas: usize) -> Vec<String> {
     let mut salida: Vec<String> = Vec::new();
     for palabra in texto.split_whitespace() {
+        let llenas = salida.len();
         match salida.last_mut() {
-            Some(l) if l.chars().count() + 1 + palabra.chars().count() <= caben => {
+            Some(l)
+                if llenas == cuantas
+                    || l.chars().count() + 1 + palabra.chars().count() <= caben =>
+            {
                 l.push(' ');
                 l.push_str(palabra);
             }
@@ -229,8 +255,12 @@ pub fn partir(texto: &str, caben: usize, lineas: usize) -> Value {
         }
     }
     salida
+}
+
+/// Las mismas líneas, para una lista `{id, texto}`.
+pub fn partir(texto: &str, caben: usize, cuantas: usize) -> Value {
+    lineas(texto, caben, cuantas)
         .iter()
-        .take(lineas)
         .enumerate()
         .map(|(i, l)| json!({ "id": i.to_string(), "texto": l }))
         .collect()

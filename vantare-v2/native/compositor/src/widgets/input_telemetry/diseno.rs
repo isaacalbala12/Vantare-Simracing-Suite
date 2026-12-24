@@ -4,7 +4,7 @@
 use serde_json::{Value, json};
 use vantare_domain::widget_settings::look::{Accent, Tone};
 
-use super::modelo::{Ajustes, BITS, PEDALES, ajustado};
+use super::modelo::{Ajustes, PEDALES};
 use crate::comun::obra::{Diseno, Obra, alfa, caja, con, texto};
 use crate::comun::vantare;
 
@@ -12,16 +12,6 @@ pub const ANCHO: f32 = 600.0;
 pub const ALTO: f32 = 84.0;
 const CONTRATO: &str = include_str!("telemetria.modelo.json");
 const COLORES: [&str; 3] = ["#4f8ef7", "#e14a54", "#22c55e"];
-
-/// Caja absoluta con los bordes a píxel entero.
-fn cuadro(o: &Obra, [x, y, ancho, alto]: [f32; 4], radio: f32, fondo: &str) -> Value {
-    let px = |v: f32| ajustado(v, o.zoom);
-    json!({
-        "posicion": "absoluta", "izquierda": px(x), "arriba": px(y),
-        "ancho": px(x + ancho) - px(x), "alto": px(y + alto) - px(y),
-        "radio": o.px(radio), "fondo": fondo,
-    })
-}
 
 /// La traza: de x = 12 a 452 y de y = 11 (100 %) a 73 (0 %), rellena hasta 74.
 /// Su capa empieza en un píxel entero, con sitio para el grosor.
@@ -51,36 +41,25 @@ fn traza(o: &Obra, a: &Ajustes) -> (Value, Value) {
     (nodo, json!({ "trazo": 2.0 * z, "aire": holgura }))
 }
 
-/// Un pedal, solo en su capa: el hueco y el relleno, que crece desde abajo lo que
-/// suman sus bits. Con el embrague a la vista, los otros dos se corren.
+/// Un pedal, solo en su capa: el hueco y el relleno, que crece desde abajo en 80 ms
+/// y en línea recta. Con el embrague a la vista, los otros dos se corren.
 fn barra(o: &Obra, i: usize) -> Value {
     let pedal = PEDALES[i];
-    let sitio = |x: f32| cuadro(o, [x, 10.0, 9.0, 64.0], 4.0, &alfa("#ffffff", 0.08));
+    let sitio = |x: f32| o.cuadro([x, 10.0, 9.0, 64.0], 4.0, alfa("#ffffff", 0.08));
     let con_embrague = 462.0 + 12.0 * i as f32;
     let reposo = if i == 0 { 462.0 } else { con_embrague - 12.0 };
-    let alto = ajustado(74.0, o.zoom) - ajustado(10.0, o.zoom);
-    let bits: Vec<Value> = (0..BITS)
-        .map(|b| (b, (1_u32 << b) as f32))
-        .filter(|(_, mide)| *mide <= alto)
-        .map(|(b, mide)| {
-            json!({
-                "tipo": "caja", "id": format!("bit_{b}"),
-                "estilo": { "alto": 0, "encoger": 0 },
-                "estados": [{ "cuando": format!("{pedal}_{b}"), "estilo": { "alto": mide } }],
-            })
-        })
-        .collect();
     let mut nodo = json!({
         "tipo": "caja", "id": pedal, "capa": true,
         "estilo": sitio(reposo),
         "estados": [{ "cuando": "con_embrague", "estilo": { "izquierda": sitio(con_embrague)["izquierda"] } }],
         "hijos": [{
-            "tipo": "caja", "id": "relleno",
+            "tipo": "barra", "id": "relleno", "crece": "arriba",
             "estilo": {
-                "posicion": "absoluta", "izquierda": 0, "abajo": 0, "ancho": sitio(reposo)["ancho"],
-                "radio": o.px(4.0), "fondo": COLORES[i],
+                "posicion": "absoluta", "izquierda": 0, "arriba": 0,
+                "ancho": sitio(reposo)["ancho"], "alto": sitio(reposo)["alto"],
+                "radio": o.px(4.0), "fondo": COLORES[i], "largo": format!("{{{pedal}_largo}}"),
             },
-            "hijos": bits,
+            "transiciones": { "largo": { "duracion": 80, "curva": "lineal" } },
         }],
     });
     if i == 0 {
@@ -120,7 +99,7 @@ pub fn diseno(a: &Ajustes, zoom: f32) -> Diseno {
             let sitio = [12.0, 10.0 + parte * 64.0 - 0.5, 440.0, 1.0];
             caja(
                 &format!("raya_{i}"),
-                cuadro(&o, sitio, 0.0, &alfa("#ffffff", opacidad)),
+                o.cuadro(sitio, 0.0, alfa("#ffffff", opacidad)),
             )
         })
         .collect();
@@ -129,7 +108,7 @@ pub fn diseno(a: &Ajustes, zoom: f32) -> Diseno {
     let punto = caja(
         "punto",
         con(
-            cuadro(&o, [448.0, 0.0, 6.0, 6.0], 3.0, "#ffffff"),
+            o.cuadro([448.0, 0.0, 6.0, 6.0], 3.0, "#ffffff"),
             json!({ "y": "{punto_y}", "opacidad": "{punto_opacidad}" }),
         ),
     );

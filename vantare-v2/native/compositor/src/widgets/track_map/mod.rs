@@ -9,9 +9,9 @@ use vantare_domain::format::Preferences;
 use vantare_domain::widget_settings::{Kind, Settings, track_map};
 
 use super::{Definicion, Momento, Widget};
-use crate::comun::obra::{Diseno, PAUSA};
+use crate::comun::obra::PAUSA;
 use crate::comun::pausa::Foto;
-use crate::receta::{self, Carga};
+use crate::receta::Carga;
 use modelo::{Ajustes, Memoria};
 
 mod diseno;
@@ -51,24 +51,7 @@ impl Widget for Mapa {
     }
 
     fn receta(&self, zoom: f32) -> Result<Carga, String> {
-        let Diseno {
-            receta,
-            sistema,
-            contrato,
-        } = diseno::diseno(&self.ajustes, zoom);
-        receta::cargar_con_fuentes(
-            ("mapa.receta.json", &receta),
-            ("mapa.sistema.json", &sistema),
-            ("mapa.modelo.json", contrato),
-            &["Inter", "Rajdhani", "Space Mono"],
-        )
-        .map_err(|errores| {
-            errores
-                .iter()
-                .map(ToString::to_string)
-                .collect::<Vec<_>>()
-                .join("\n")
-        })
+        diseno::diseno(&self.ajustes, zoom).cargar("mapa", &[])
     }
 
     fn modelo(&mut self, foto: &dyn Foto, momento: Momento) -> Value {

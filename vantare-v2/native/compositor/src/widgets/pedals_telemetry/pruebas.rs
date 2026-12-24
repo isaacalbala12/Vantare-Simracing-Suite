@@ -19,7 +19,8 @@ use super::*;
 use crate::escena::capas::{Dibujo, Instante, Lote, Operacion, Propiedad};
 use crate::escena::{Escena, Medidor};
 use crate::plataforma::{CapturaSoftware, Fuentes, Texto};
-use crate::widgets::pruebas::exigir_tope;
+use crate::receta;
+use crate::widgets::pruebas::{exigir_tope, largo};
 
 fn letra() -> Texto {
     Texto::nuevo(Fuentes::Paquete).expect("DirectWrite")
@@ -188,11 +189,8 @@ fn quieta(direccion: f64) -> Snapshot {
     )
 }
 
-fn ancho(m: &Value, pedal: &str) -> u32 {
-    (0..modelo::BITS)
-        .filter(|i| m[format!("{pedal}_{i}")] == true)
-        .map(|i| 1 << i)
-        .sum()
+fn ancho(m: &Value, pedal: &str) -> f64 {
+    m[format!("{pedal}_largo")].as_f64().expect("largo")
 }
 
 // ------------------------------------------------------------------- ajustes
@@ -353,7 +351,7 @@ fn lo_que_falta_se_ensena_como_falta() {
         ] {
             assert_eq!(m[campo], "—", "{campo}");
         }
-        assert_eq!((&m["velocidad"], ancho(&m, "gas")), (&json!("— km/h"), 0));
+        assert_eq!((&m["velocidad"], ancho(&m, "gas")), (&json!("— km/h"), 0.0));
         textos(&pintar(&*w, &m, &medidor), &medidor);
     }
     let m = widget(&fabrica()).modelo(&con_estado(&quieta(0.1), SourceState::Stale), en(0.0));
@@ -363,22 +361,23 @@ fn lo_que_falta_se_ensena_como_falta() {
     );
 }
 
-/// Una barra tarda 60 ms; de un hueco a un dato salta; reducido, no se mueve.
+/// Una barra tarda 60 ms en llegar, en línea recta: la mueve la compositora.
 #[test]
 fn las_barras_se_mueven_y_se_paran() {
-    let gas = |v| foto([Unavailable, Reliable(0.0), v], Unavailable);
+    let medidor = letra();
+    let gas = |v| foto([Unavailable, Reliable(0.0), Reliable(v)], Unavailable);
     let mut w = widget(&fabrica());
-    let mut ve = |v, t, reducido| {
-        let m = w.modelo(&gas(v), Momento { reducido, ..en(t) });
-        (ancho(&m, "gas"), w.activo())
-    };
-    assert_eq!(ve(Reliable(1.0), 0.0, false), (188, false));
-    assert_eq!(ve(Reliable(0.0), 1.0, false), (188, true));
-    assert_eq!(ve(Reliable(0.0), 1.03, false), (94, true));
-    assert_eq!(ve(Reliable(0.0), 1.2, false), (0, false));
-    assert_eq!(ve(Unavailable, 1.3, false).0, 0);
-    assert_eq!(ve(Reliable(0.5), 1.4, false).0, 94);
-    assert_eq!(ve(Reliable(1.0), 1.5, true), (188, false));
+    let mut e = escena(&*w);
+    let m = w.modelo(&gas(1.0), en(0.0));
+    e.actualizar(&m, Instante(0.0), &medidor).expect("primera");
+    let m = w.modelo(&gas(0.5), en(1.0));
+    let lote = e.actualizar(&m, Instante(1.0), &medidor).expect("baja");
+    let curva = largo(&lote).expect("se anima");
+    assert!((curva.fin - 0.06).abs() < 1e-6 && (curva.final_ - 94.0).abs() < 1e-3);
+    assert_eq!(
+        (curva.tramos.len(), curva.tramos[0].c, curva.tramos[0].d),
+        (1, 0.0, 0.0)
+    );
 }
 
 // --------------------------------------------------------------------- pausa

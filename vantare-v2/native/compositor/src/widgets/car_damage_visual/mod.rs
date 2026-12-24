@@ -21,7 +21,7 @@ mod pruebas;
 pub const DEFINICION: Definicion = Definicion {
     tipo: Kind::CarDamageVisual,
     nuevo: || Box::new(Danos::nuevo(lector())),
-    escenas: &["car-damage-visual-default", "car-damage-visual-golpe"],
+    escenas: &["car-damage-visual-default"],
 };
 
 /// En las pruebas, un coche inventado: nunca la instalación de quien las corre.

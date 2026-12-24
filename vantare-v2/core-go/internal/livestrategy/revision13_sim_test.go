@@ -38,7 +38,7 @@ type r13Race struct {
 	garage                 int     // vuelta en que vuelve al garaje 60 s
 	open                   float64 // fracción de carrera al abrir Vantare
 	rivals                 []r13Rival
-	first, add             bool // para en la primera vuelta de la ventana; carga Add y no Target
+	sooner                 float64 // cuánto adelanta la parada dentro de la ventana: 1, en la primera vuelta
 	noLength               bool
 	early                  float64 // s que el contador se adelanta en meta
 	zeroLevel              []float64
@@ -241,10 +241,7 @@ func r13Run(r r13Race) (s r13Score) {
 			decided = me.laps
 			want := false
 			target, addTo, through = 0, 0, false
-			when := advice.LastStopLap
-			if r.first && advice.FirstStopLap > 0 {
-				when = advice.FirstStopLap
-			}
+			when := advice.LastStopLap - uint64(r.sooner*float64(advice.LastStopLap-advice.FirstStopLap))
 			perLap := base * driver * (1 + r.growth*float64(me.laps))
 			switch {
 			case r.partial > 0 && me.laps == r.partial:
@@ -252,7 +249,7 @@ func r13Run(r r13Race) (s r13Score) {
 			case r.through > 0 && me.laps == r.through:
 				want, through = true, true
 			case advice.Shown() == Stop && advice.LastStopLap > 0 && when <= uint64(me.laps+1):
-				want, target = true, advice.Fuel.Target
+				want, addTo = true, advice.Fuel.Add
 				if promised > 0 && advice.MinimumStops >= promised {
 					s.broken++
 					if s.brokenAt == "" {
@@ -261,10 +258,7 @@ func r13Run(r r13Race) (s r13Score) {
 				}
 				promised = advice.MinimumStops
 				if r.ve > 0 {
-					target = max(target, advice.Energy.Target*capacity*r.ve)
-				}
-				if r.add {
-					target, addTo = 0, advice.Fuel.Add
+					addTo = max(addTo, advice.Energy.Add*capacity*r.ve)
 				}
 			case level < 1.06*perLap: // último recurso
 				want, target = true, capacity

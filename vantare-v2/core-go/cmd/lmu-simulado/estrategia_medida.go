@@ -239,11 +239,12 @@ func (m *strategyMeter) score() (s strategyScore) {
 		worst := math.Inf(-1)
 		for k := range kinds {
 			need := m.lapUsed[total-1][k] - m.lapUsed[stop-1][k] + m.reserveLaps*(m.lapUsed[total-1][k]-m.lapUsed[total-2][k])
-			target := a.Fuel.Target
+			add := a.Fuel.Add
 			if k == 1 {
-				target = a.Energy.Target
+				add = a.Energy.Add
 			}
-			if over := (target - need) / rate[k]; math.Abs(over) > math.Abs(worst) || math.IsInf(worst, 0) {
+			left := x.level[k] - (m.lapUsed[stop-1][k] - x.used[k])
+			if over := (left + add - need) / rate[k]; math.Abs(over) > math.Abs(worst) || math.IsInf(worst, 0) {
 				worst = over
 			}
 		}

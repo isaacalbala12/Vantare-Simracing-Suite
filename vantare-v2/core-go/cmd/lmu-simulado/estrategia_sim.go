@@ -95,7 +95,7 @@ func simulateStrategy(s strategyScenario, write func(time.Duration, livestrategy
 	var used [2]float64
 	useFuel, useEnergy := around(fuelRate, .05), around(energyRate, .05)
 	inPits, neutralLap, flagged, pitLap := false, false, false, -1
-	var target [2]float64
+	var target, load [2]float64
 	stops, noisy, eventEnds := uint32(0), 0, -1
 	eventKind := ""
 	player := domain.Player{Car: 1}
@@ -195,7 +195,7 @@ func simulateStrategy(s strategyScenario, write func(time.Duration, livestrategy
 			target = [2]float64{capacity, 1}
 			if s.obey && advice.Shown() != "" {
 				if want = advice.Shown() == livestrategy.Stop && advice.LastStopLap > 0 && advice.LastStopLap <= uint64(me.laps+1); want {
-					target = [2]float64{advice.Fuel.Target, advice.Energy.Target}
+					target, load = [2]float64{}, [2]float64{advice.Fuel.Add, advice.Energy.Add}
 				}
 			} else {
 				left := min(fuel/fuelRate, energy/energyRate)
@@ -208,9 +208,9 @@ func simulateStrategy(s strategyScenario, write func(time.Duration, livestrategy
 				pitLap, inPits = me.laps+1, true
 			}
 		}
-		if inPits && me.laps == pitLap && me.stopped <= 0 && me.done > .001 && target[0] > 0 {
-			fuel, energy = min(capacity, max(fuel, target[0])), min(1, max(energy, target[1]))
-			target = [2]float64{}
+		if inPits && me.laps == pitLap && me.stopped <= 0 && me.done > .001 && target[0]+load[0]+load[1] > 0 {
+			fuel, energy = min(capacity, max(fuel+load[0], target[0])), min(1, max(energy+load[1], target[1]))
+			target, load = [2]float64{}, [2]float64{}
 			stops++
 		}
 		if inPits && me.laps == pitLap && me.done > .05 {

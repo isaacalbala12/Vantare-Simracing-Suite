@@ -73,8 +73,8 @@ var r13Families = []r13Family{
 	{"sin longitud y contador adelantado", func(r *r13Race, g *rand.Rand) { r.early, r.noLength, r.step = 1.5, true, .5 }},
 	{"energía virtual limita", func(r *r13Race, g *rand.Rand) { r.ve = .8 + .15*g.Float64() }},
 	{"abierto a mitad", func(r *r13Race, g *rand.Rand) { r.open = .2 + .6*g.Float64() }},
-	{"para en la primera, carga Target", func(r *r13Race, g *rand.Rand) { r.first = true }},
-	{"para en la primera, carga Add", func(r *r13Race, g *rand.Rand) { r.first, r.add = true, true }},
+	{"para en cualquiera de la ventana", func(r *r13Race, g *rand.Rand) { r.sooner = g.Float64() }},
+	{"para en la primera", func(r *r13Race, g *rand.Rand) { r.sooner = 1 }},
 	{"reserva del Hub", func(r *r13Race, g *rand.Rand) {
 		if g.IntN(2) == 0 {
 			r.config.Fuel = Reserve{Laps: .5 + 2*g.Float64()}

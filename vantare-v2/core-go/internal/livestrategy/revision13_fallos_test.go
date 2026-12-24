@@ -25,11 +25,11 @@ func r13Find(name string) r13Family {
 	panic(name)
 }
 
-// El piloto entra en la primera vuelta de la ventana y sale con Target.
-func TestR13FalloTargetEnLaPrimeraVuelta(t *testing.T) {
+// Lo que se aconseja cargar vale también en la primera vuelta de la ventana.
+func TestR13FalloCargaEnLaPrimeraVuelta(t *testing.T) {
 	r := r13Make(r13Find("limpia"), 2)
 	last := r13Run(r).stops
-	r.first = true
+	r.sooner = 1
 	if s := r13Run(r); s.stops > last+1 {
 		t.Errorf("%v: %d paradas en vez de %d", r, s.stops, last)
 	}
@@ -38,7 +38,7 @@ func TestR13FalloTargetEnLaPrimeraVuelta(t *testing.T) {
 // Parar en FirstStopLap y llenar no debería costar otra parada.
 func TestR13FalloPrimeraVueltaPrometeUnaParadaMenos(t *testing.T) {
 	r := r13Make(r13Find("limpia"), 8)
-	r.first, r.add = true, true
+	r.sooner = 1
 	if s := r13Run(r); s.broken > 0 {
 		t.Errorf("%v: %s", r, s.brokenAt)
 	}

@@ -551,7 +551,7 @@
 }
 .v-cal-full-backdrop {
   position: fixed;
-  inset: 0;
+  inset: var(--topbar-h, 40px) 0 0;
   background: var(--h-veil);
 }
 .v-cal-full {

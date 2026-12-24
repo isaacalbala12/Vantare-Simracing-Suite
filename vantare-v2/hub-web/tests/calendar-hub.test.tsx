@@ -99,8 +99,18 @@ it("orders followed series first, marks alerted departures and selects without m
     follow = vi.fn();
   const source = schedule();
   const before = JSON.stringify(source);
+  // Franja de todo el día: el aviso no depende de la hora de la máquina.
+  const allDay: CalendarAlerts = {
+    ...quiet,
+    bands: [{ seriesId: gt3, from: 0, to: 1440, days: "all", mode: "each" }],
+  };
   const { container } = show(
-    <Table schedule={source} onSelect={select} onFollow={follow} />,
+    <Table
+      schedule={source}
+      alerts={allDay}
+      onSelect={select}
+      onFollow={follow}
+    />,
   );
   const names = [...container.querySelectorAll(".v-cal-name b")].map(
     (node) => node.textContent,

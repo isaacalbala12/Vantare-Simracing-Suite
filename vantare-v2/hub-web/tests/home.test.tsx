@@ -244,7 +244,13 @@ it("se puede dejar programado y quitarlo", async () => {
 it("«Ver la ficha» abre esa salida en el Calendario", async () => {
   const main = await open("inicio-carrera", /^Tu serie sale|^Corres/u);
   fireEvent.click(button(main, "Ver la ficha"));
-  await screen.findByRole("dialog", { name: /LMGT3 Fixed/u });
+  // La ficha ya no es una ventana flotante: va fija a la derecha del Calendario.
+  const sheet = await screen.findByRole("region", {
+    name: "Ficha de la serie",
+  });
+  expect(
+    within(sheet).getByRole("heading", { name: "LMGT3 Fixed" }),
+  ).toBeTruthy();
 });
 it("sin serie elegida sigue valiendo: se lanza y se elige salida", async () => {
   const main = await open("inicio-sin-serie", "¿Cuándo corres?");

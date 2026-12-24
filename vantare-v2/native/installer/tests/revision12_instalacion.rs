@@ -294,7 +294,7 @@ fn revision12_un_antivirus_mirando_lo_recien_extraido_no_tumba_el_setup() {
         panic!("código {}: {error}", error.code);
     }
 }
-/// Abre el primer ejecutable que aparece y lo suelta un segundo después.
+/// Abre el primer ejecutable que aparece y lo suelta un segundo después de lo último.
 fn scan(staging: &Path, stop: &AtomicBool) -> bool {
     let limit = Instant::now() + Duration::from_secs(60);
     while !stop.load(Ordering::Acquire) && Instant::now() < limit {
@@ -302,6 +302,11 @@ fn scan(staging: &Path, stop: &AtomicBool) -> bool {
         for folder in folders {
             let exe = folder.path().join("bin/vantare.exe");
             if let Ok(file) = fs::OpenOptions::new().read(true).share_mode(7).open(exe) {
+                // Un segundo contado desde que está todo extraído.
+                let last = folder.path().join("hub-ui/recurso-399.bin");
+                while !last.exists() && Instant::now() < limit {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
                 std::thread::sleep(Duration::from_secs(1));
                 drop(file);
                 return true;

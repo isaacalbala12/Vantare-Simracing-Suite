@@ -202,6 +202,7 @@ pub(crate) mod tests {
     use std::io::Cursor;
     use std::time::Duration;
 
+    use vantare_domain::live_strategy::{Alert, Confidence, LiveStrategy, Reason, Verdict};
     use vantare_domain::{
         Capabilities, Capability, Car, CarId, Class, ClassId, Damage, Driver, DriverId,
         DriverRating, Flag, FlagKind, FlagScope, Fuel, Gap, Origin, PitService, Player, Pose,
@@ -292,6 +293,7 @@ pub(crate) mod tests {
             "delta_optimal_s",
             "delta_leader_s",
             "lap_invalid",
+            "live_strategy",
         ] {
             assert!(player.remove(field).is_some(), "{field}");
         }
@@ -441,6 +443,10 @@ pub(crate) mod tests {
             delta_optimal_s: Quality::Estimated(0.388),
             delta_leader_s: Quality::Reliable(-0.05),
             lap_invalid: Quality::Reliable(true),
+            live_strategy: Quality::Estimated(vantare_domain::live_strategy::LiveStrategy {
+                margin_laps: -0.6,
+                ..Default::default()
+            }),
             damage: Damage {
                 aero: Quality::Reliable(0.9),
                 body: Quality::Estimated(0.8),
@@ -611,6 +617,25 @@ pub(crate) mod tests {
                 pit_limiter_active: self.yes(),
                 pit_stop_stopped: self.yes(),
                 lap_invalid: self.yes(),
+                live_strategy: self.q(|n| {
+                    let f = f64::from(n);
+                    LiveStrategy {
+                        verdict: Verdict::Stop,
+                        held: true,
+                        reason: Reason::Energy,
+                        confidence: Confidence::Sure,
+                        alert: Alert::Soon,
+                        age_s: f + 0.1,
+                        margin_laps: f + 0.2,
+                        race_laps: n + 1,
+                        first_stop_lap: n + 2,
+                        last_stop_lap: n + 3,
+                        stops: n + 4,
+                        fuel_add_l: f + 0.3,
+                        energy_add: f + 0.4,
+                        saving_per_lap: f + 0.5,
+                    }
+                }),
                 pit_loss_s: self.f(),
                 pit_service: PitService {
                     refuel_target_l: self.f(),

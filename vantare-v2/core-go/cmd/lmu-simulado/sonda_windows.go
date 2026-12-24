@@ -31,6 +31,7 @@ func sonda(argv []string) error {
 	tuberias := f.String("pipes", "", "uno o dos nombres de tubería separados por coma (Rust primero)")
 	archivoMarcas := f.String("marcas", "", "marcas escritas por el simulador")
 	duracion := f.Duration("duracion", time.Minute, "cuánto escuchar")
+	estrategia := f.Bool("estrategia", false, "pide también el consejo de estrategia, que el núcleo solo calcula si se pide")
 	if err := f.Parse(argv); err != nil {
 		return err
 	}
@@ -38,12 +39,16 @@ func sonda(argv []string) error {
 	if *tuberias == "" || len(nombres) > 2 {
 		return errors.New("-pipes necesita uno o dos nombres")
 	}
+	demanda := ipc.All()
+	if !*estrategia {
+		demanda = ipc.DemandFromMask(demanda.Mask() &^ (1 << ipc.LiveStrategy))
+	}
 	fotos := make([][]recibida, len(nombres))
 	acabado := make(chan error, len(nombres))
 	limite := time.After(*duracion)
 	fin := make(chan struct{})
 	for i, nombre := range nombres {
-		s, err := ipc.Connect(nombre, func(*ipc.Peer) bool { return true })
+		s, err := ipc.ConnectRequested(nombre, demanda, func(*ipc.Peer) bool { return true })
 		if err != nil {
 			return err
 		}

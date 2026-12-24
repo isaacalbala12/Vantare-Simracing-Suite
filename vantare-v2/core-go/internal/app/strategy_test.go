@@ -152,7 +152,7 @@ func TestStrategyDoesNotAllocate(t *testing.T) {
 // La foto del fixture la leen también las pruebas de native/ipc: con el campo,
 // sin él y con un motivo de una versión futura.
 func TestStrategyFixture(t *testing.T) {
-	path := filepath.Join("..", "..", "..", "native", "ipc", "tests", "fixtures", "live-strategy.snapshot.json")
+	path := filepath.Join("..", "..", "..", "native", "ipc", "tests", "fixtures", "live-strategy.json")
 	r := newStrategyRun(t, wantsStrategy)
 	r.step(20 * 60 * 9)
 	photo := r.photo.Snapshot
@@ -175,5 +175,48 @@ func TestStrategyFixture(t *testing.T) {
 	back, err := ipc.SnapshotFromJSON(data)
 	if err != nil || back.State.Player.Strategy != photo.State.Player.Strategy {
 		t.Fatalf("ida y vuelta: %v %+v", err, back.State.Player.Strategy)
+	}
+}
+
+// Nadie lo pide, no toca calcular o sí toca.
+func BenchmarkStrategy(b *testing.B) {
+	for name, demand := range map[string]wants{"sin pedir": 0, "pedido": wantsStrategy} {
+		b.Run(name, func(b *testing.B) {
+			r := racing{id: 1}
+			s := newStrategist(demand)
+			o := r.next()
+			photo := domain.Snapshot{Epoch: 1, Origin: o.Origin, State: o.State}
+			for range 20 * 60 * 5 {
+				o = r.next()
+				photo.Origin, photo.State = o.Origin, o.State
+				s.Derive(&photo)
+			}
+			b.ReportAllocs()
+			for b.Loop() {
+				photo.Origin.ReceivedAt += adviceEvery
+				s.Derive(&photo)
+			}
+		})
+	}
+}
+
+// Una grabación da el mismo consejo a cualquier velocidad: manda su reloj.
+func TestStrategyFollowsThePhotoClock(t *testing.T) {
+	run := func(pause time.Duration) (out []domain.Strategy) {
+		r := newStrategyRun(t, wantsStrategy)
+		for range 40 {
+			out = append(out, r.step(20*15).Value)
+			time.Sleep(pause)
+		}
+		return out
+	}
+	fast, slow := run(0), run(3*time.Millisecond)
+	for i := range fast {
+		if fast[i] != slow[i] {
+			t.Fatalf("a los %d s: %+v y %+v", 15*(i+1), fast[i], slow[i])
+		}
+	}
+	if fast[len(fast)-1].Verdict != domain.VerdictStop {
+		t.Fatalf("%+v", fast[len(fast)-1])
 	}
 }

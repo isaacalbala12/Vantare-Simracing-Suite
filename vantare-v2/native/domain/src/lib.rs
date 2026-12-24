@@ -26,6 +26,7 @@ pub mod fuel_strategy;
 pub mod head_to_head;
 pub mod input_telemetry;
 mod lifecycle;
+pub mod live_strategy;
 mod model;
 pub mod multiclass_relative;
 pub mod pedals;

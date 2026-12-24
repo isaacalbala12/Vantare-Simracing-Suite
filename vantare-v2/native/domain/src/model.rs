@@ -291,6 +291,8 @@ pub struct Player {
     pub delta_leader_s: Quality<f64>,
     /// La vuelta en curso no cuenta (límites de pista). #1497.
     pub lap_invalid: Quality<bool>,
+    /// Solo llega si alguien pide su señal y lo calcula el núcleo.
+    pub live_strategy: Quality<crate::live_strategy::LiveStrategy>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -592,7 +594,9 @@ fn degrade_player(player: &mut Player) {
         delta_optimal_s,
         delta_leader_s,
         lap_invalid,
+        live_strategy,
     } = player;
+    make_stale(live_strategy);
     make_stale(delta_optimal_s);
     make_stale(delta_leader_s);
     make_stale(lap_invalid);

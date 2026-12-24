@@ -37,6 +37,7 @@ pub enum Signal {
     Weather,
     Damage,
     Penalties,
+    LiveStrategy,
 }
 
 impl Signal {
@@ -69,6 +70,7 @@ impl Signal {
         Self::Weather,
         Self::Damage,
         Self::Penalties,
+        Self::LiveStrategy,
     ];
 
     pub(crate) const fn bit(self) -> u64 {

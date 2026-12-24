@@ -30,6 +30,7 @@ impl Default for Config {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LapsBasis {
     Fuel,
+    Energy,
     Session,
 }
 
@@ -38,6 +39,8 @@ impl LapsBasis {
         match (self, language) {
             (Self::Fuel, Language::Es) => "combustible",
             (Self::Fuel, Language::En) => "fuel",
+            (Self::Energy, Language::Es) => "energía",
+            (Self::Energy, Language::En) => "energy",
             (Self::Session, Language::Es) => "sesión",
             (Self::Session, Language::En) => "session",
         }
@@ -87,6 +90,8 @@ pub struct Board {
     pub raw_per_lap: Quality<f64>,
     pub raw_laps: Quality<f64>,
     pub session_laps: Quality<u32>,
+    /// Parte ya hecha de la vuelta en curso, 0–1; 0 si no se sabe.
+    pub lap_done: f64,
     pub source_state: SourceState,
     pub player_present: bool,
     pub banner: Option<Banner>,
@@ -97,6 +102,9 @@ pub struct Board {
     pub fuel: Tank,
     /// Fracción 0–1; `None` si la fuente no publica energía virtual.
     pub energy: Option<Tank>,
+    /// El coche gasta energía virtual y no se sabe para cuántas vueltas tiene: ni
+    /// parada ni llegada se pueden calcular solo con los litros.
+    pub energy_unknown: bool,
     /// Recurso que se acaba antes (combustible si no hay energía).
     pub limit: Resource,
     /// Autonomía en vueltas del recurso que limita.
@@ -135,7 +143,7 @@ pub struct Stint {
 pub enum Plan {
     /// Última vuelta que se puede completar antes de entrar.
     Stop(u32),
-    /// Autonomía por debajo de `LOW_LAPS`: entrar esta vuelta.
+    /// Autonomía desde meta por debajo de `LOW_LAPS`: entrar esta vuelta.
     Now,
     /// Se llega a meta; sobra esto del recurso que limita.
     Finish(f64),
@@ -172,7 +180,9 @@ pub struct Service {
 /// Lo que falta para terminar la carrera.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Finish {
+    /// Las que pida lo que antes se acabe, litros o energía.
     pub stops: u32,
+    /// Litros de la próxima; 0 si solo falta energía.
     pub add_l: f64,
 }
 
@@ -223,29 +233,8 @@ pub fn project_with_config(snapshot: &Snapshot, _prefs: Preferences, content: Co
     let player = state.player.as_ref().filter(|_| car.is_some());
     let in_pits = car.is_some_and(|c| c.in_pits.current() == Some(&true));
 
-    let fuel = player.map_or_else(Tank::default, |p| {
-        let mut fuel = tank(
-            value(&p.fuel.level_l),
-            positive(&p.fuel.capacity_l),
-            positive(&p.fuel.per_lap_l),
-        );
-        // El núcleo ya deriva la autonomía; se usa la suya si la publica.
-        fuel.laps = value(&p.fuel.laps_left).or(fuel.laps);
-        fuel
-    });
-    let energy = player
-        .and_then(|p| Some((value(&p.fuel.energy)?, positive(&p.fuel.energy_per_lap))))
-        .map(|(level, per_lap)| tank(Some(level.min(1.0)), Some(1.0), per_lap));
-    let limit = match energy.and_then(|e| e.laps) {
-        Some(energy_laps) if fuel.laps.is_none_or(|fuel_laps| energy_laps < fuel_laps) => {
-            Resource::Energy
-        }
-        _ => Resource::Fuel,
-    };
-    let limiting = match limit {
-        Resource::Fuel => fuel,
-        Resource::Energy => energy.unwrap_or_default(),
-    };
+    let (fuel, energy) = player.map_or_else(Default::default, tanks);
+    let (limit, limiting) = limiting(fuel, energy);
     let laps_left = limiting.laps;
 
     let completed = car.and_then(|c| c.laps.current().copied());
@@ -257,19 +246,34 @@ pub fn project_with_config(snapshot: &Snapshot, _prefs: Preferences, content: Co
         .copied()
         .filter(|_| car.is_some());
 
-    // El coche gasta energía virtual y no se sabe cuánta le queda en vueltas: la
-    // gasolina sola no basta para decir que llega.
-    let energy_unknown = energy.and_then(|e| e.laps).is_none()
-        && player.is_some_and(|p| p.fuel.energy != Quality::Unavailable);
-    let plan = plan(&limiting, remaining.filter(|_| !energy_unknown), completed);
+    // Las que quedan cuentan entera la vuelta en curso; el depósito ya no.
+    let lap_done = lap_done(state, car);
+    let to_go = |laps: u32| (f64::from(laps) - lap_done).max(0.0);
+    let energy_unknown =
+        energy.and_then(|e| e.laps).is_none() && spends_energy(snapshot, car, player);
+    // Con el líder ya en meta queda, como mucho, la vuelta en curso.
+    let ended = state.session.kind.current() == Some(&crate::SessionKind::Race)
+        && state.session.timing.finished_at_s != Quality::Unavailable;
+    let plan = match plan(
+        &limiting,
+        remaining.or(ended.then_some(1)).map(to_go),
+        completed,
+        lap_done,
+    ) {
+        // La gasolina sola solo sirve para saber que hay que entrar ya.
+        Plan::Stop(_) | Plan::Finish(_) if energy_unknown => Plan::Unknown,
+        plan => plan,
+    };
     let banner = live.then(|| banner(snapshot, in_pits)).flatten();
     let fcy = player
         .filter(|_| banner == Some(Banner::FullCourseYellow) && limit == Resource::Fuel)
-        .and_then(|p| fcy(&fuel, p));
+        .and_then(|p| fcy(&fuel, p, lap_done));
     let service = player
         .filter(|_| in_pits)
         .and_then(|p| service(&fuel, p, car?));
-    let finish = finish(&fuel, remaining);
+    let finish = remaining
+        .filter(|_| !energy_unknown)
+        .and_then(|remaining| finish(&fuel, energy.as_ref(), to_go(remaining)));
     let window = match (plan, lap, completed, remaining) {
         (Plan::Stop(close), Some(lap), Some(done), Some(remaining)) => state
             .session
@@ -294,6 +298,7 @@ pub fn project_with_config(snapshot: &Snapshot, _prefs: Preferences, content: Co
         raw_per_lap: raw.map_or(Quality::Unavailable, |f| f.per_lap_l),
         raw_laps: raw.map_or(Quality::Unavailable, |f| f.laps_left),
         session_laps: state.session.laps_remaining,
+        lap_done,
         source_state: state.source_state,
         player_present: car.is_some(),
         banner,
@@ -305,6 +310,7 @@ pub fn project_with_config(snapshot: &Snapshot, _prefs: Preferences, content: Co
         }),
         fuel,
         energy,
+        energy_unknown,
         limit,
         laps_left,
         lap,
@@ -357,24 +363,70 @@ fn history(raw: Option<&crate::Fuel>) -> Vec<HistoryEntry> {
     })
 }
 
-/// Parada o llegada con la autonomía del recurso que limita.
-fn plan(limiting: &Tank, remaining: Option<u32>, completed: Option<u32>) -> Plan {
+/// Los litros y, si llega, la energía virtual.
+fn tanks(player: &Player) -> (Tank, Option<Tank>) {
+    let raw = &player.fuel;
+    let mut fuel = tank(
+        value(&raw.level_l),
+        positive(&raw.capacity_l),
+        positive(&raw.per_lap_l),
+    );
+    // El núcleo ya deriva la autonomía; se usa la suya si la publica.
+    fuel.laps = value(&raw.laps_left).or(fuel.laps);
+    let energy = value(&raw.energy).map(|level| {
+        tank(
+            Some(level.min(1.0)),
+            Some(1.0),
+            positive(&raw.energy_per_lap),
+        )
+    });
+    (fuel, energy)
+}
+
+/// Lo que antes se acaba.
+fn limiting(fuel: Tank, energy: Option<Tank>) -> (Resource, Tank) {
+    match energy.and_then(|e| Some((e, e.laps?))) {
+        Some((energy, laps)) if fuel.laps.is_none_or(|fuel_laps| laps < fuel_laps) => {
+            (Resource::Energy, energy)
+        }
+        _ => (Resource::Fuel, fuel),
+    }
+}
+
+/// El coche gasta energía virtual: llega o ha llegado su dato, o lo dice su clase.
+fn spends_energy(snapshot: &Snapshot, car: Option<&Car>, player: Option<&Player>) -> bool {
+    let class = car.and_then(|c| c.class.as_ref());
+    player.is_some_and(|p| p.fuel.energy != Quality::Unavailable)
+        || snapshot.origin.source.simulator == "lmu"
+            && class.and_then(|c| crate::energy::uses_virtual_energy(&c.name)) == Some(true)
+}
+
+/// Parte recorrida de la vuelta en curso.
+fn lap_done(state: &crate::State, car: Option<&Car>) -> f64 {
+    car.and_then(|c| value(&c.lap_distance_m))
+        .zip(positive(&state.session.track_length_m))
+        .map_or(0.0, |(at, length)| (at / length).min(1.0))
+}
+
+/// Parada o llegada con la autonomía del recurso que limita. La vuelta de parada sale
+/// de la autonomía contada desde meta: si no, cambiaría a mitad de cada vuelta.
+fn plan(limiting: &Tank, remaining: Option<f64>, completed: Option<u32>, lap_done: f64) -> Plan {
     match (limiting.laps, remaining) {
-        (Some(left), Some(remaining)) if left >= f64::from(remaining) => limiting
+        (Some(left), Some(remaining)) if left >= remaining => limiting
             .level
             .zip(limiting.per_lap)
             .map_or(Plan::Unknown, |(level, per_lap)| {
-                Plan::Finish(level - per_lap * f64::from(remaining))
+                Plan::Finish(level - per_lap * remaining)
             }),
-        (Some(left), _) if left < LOW_LAPS => Plan::Now,
+        (Some(left), _) if left + lap_done < LOW_LAPS => Plan::Now,
         (Some(left), _) => completed
-            .and_then(|done| done.checked_add(whole(left)))
+            .and_then(|done| done.checked_add(whole(left + lap_done)))
             .map_or(Plan::Unknown, Plan::Stop),
         (None, _) => Plan::Unknown,
     }
 }
 
-fn fcy(fuel: &Tank, player: &Player) -> Option<Fcy> {
+fn fcy(fuel: &Tank, player: &Player, lap_done: f64) -> Option<Fcy> {
     let projection = positive(&player.fuel.lap_projection_l)?;
     let average = fuel.per_lap?;
     let level = fuel.level?;
@@ -385,7 +437,8 @@ fn fcy(fuel: &Tank, player: &Player) -> Option<Fcy> {
             per_lap_l: projection,
             laps: level / projection,
             saving,
-            shift: i64::from(whole(fuel_laps + saving)) - i64::from(whole(fuel_laps)),
+            shift: i64::from(whole(fuel_laps + lap_done + saving))
+                - i64::from(whole(fuel_laps + lap_done)),
         }
     })
 }
@@ -411,14 +464,25 @@ fn service(fuel: &Tank, player: &Player, car: &Car) -> Option<Service> {
     })
 }
 
-fn finish(fuel: &Tank, remaining: Option<u32>) -> Option<Finish> {
-    let (level, capacity, per_lap, remaining) =
-        (fuel.level?, fuel.capacity?, fuel.per_lap?, remaining?);
-    let needed = per_lap * f64::from(remaining) - level;
-    (needed > 0.0).then(|| Finish {
-        stops: whole((needed / capacity).ceil()),
-        add_l: needed.min(capacity),
+fn finish(fuel: &Tank, energy: Option<&Tank>, remaining: f64) -> Option<Finish> {
+    let litres = missing(fuel, remaining)?;
+    let capacity = fuel.capacity?;
+    let stops = whole((litres / capacity).ceil())
+        .max(energy.map_or(Some(0), |e| energy_stops(e, remaining))?);
+    (stops > 0).then(|| Finish {
+        stops,
+        add_l: litres.min(capacity),
     })
+}
+
+/// Lo que falta de un recurso para dar esas vueltas; 0 si sobra.
+fn missing(tank: &Tank, laps: f64) -> Option<f64> {
+    Some((tank.per_lap? * laps - tank.level?).max(0.0))
+}
+
+/// Paradas que pide la energía, a una carga entera por parada.
+fn energy_stops(energy: &Tank, laps: f64) -> Option<u32> {
+    missing(energy, laps).map(|part| whole(part.ceil()))
 }
 
 /// Con una sola parada más, la ventana abre cuando un depósito lleno del
@@ -513,14 +577,21 @@ pub fn labels(board: &Board, prefs: Preferences) -> Labels {
     };
     let session_laps = board.session_laps.current().copied();
     let (laps, laps_basis) = if let Some(laps) = current(&board.raw_laps) {
-        (Some(laps), Some(LapsBasis::Fuel))
+        match board.energy.and_then(|e| e.laps) {
+            Some(energy) if energy < laps => (Some(energy), Some(LapsBasis::Energy)),
+            _ => (Some(laps), Some(LapsBasis::Fuel)),
+        }
     } else if let Some(laps) = session_laps.filter(|_| status.is_none()) {
         (Some(f64::from(laps)), Some(LapsBasis::Session))
     } else {
         (None, None)
     };
     let required = liters(
-        current(&required_fuel(board.raw_per_lap, board.session_laps)),
+        current(&required_fuel(
+            board.raw_per_lap,
+            board.session_laps,
+            board.lap_done,
+        )),
         1,
     );
     let required_label = match prefs.language {
@@ -583,8 +654,17 @@ fn consumption_extremes(board: &Board) -> Option<(f64, f64)> {
     }))
 }
 
+/// Las paradas que pide lo que antes se acabe.
 fn required_stops(board: &Board) -> Option<f64> {
-    let required = *required_fuel(board.raw_per_lap, board.session_laps).current()?;
+    if board.energy_unknown {
+        return None;
+    }
+    let laps = (f64::from(*board.session_laps.current()?) - board.lap_done).max(0.0);
+    let energy = board
+        .energy
+        .map_or(Some(0), |energy| energy_stops(&energy, laps))?;
+    let required =
+        *required_fuel(board.raw_per_lap, board.session_laps, board.lap_done).current()?;
     let level = *board.raw_level.current()?;
     let capacity = *board.raw_capacity.current()?;
     if !level.is_finite()
@@ -596,10 +676,10 @@ fn required_stops(board: &Board) -> Option<f64> {
         return None;
     }
     let stops = ((required - level).max(0.0) / capacity).ceil();
-    stops.is_finite().then_some(stops)
+    stops.is_finite().then(|| stops.max(f64::from(energy)))
 }
 /// Conserva la peor calidad de los dos operandos; no usa la autonomía del tanque.
-fn required_fuel(per_lap: Quality<f64>, session_laps: Quality<u32>) -> Quality<f64> {
+fn required_fuel(per_lap: Quality<f64>, session_laps: Quality<u32>, lap_done: f64) -> Quality<f64> {
     let (per_lap, estimated, stale) = match per_lap {
         Quality::Reliable(v) => (v, false, false),
         Quality::Estimated(v) => (v, true, false),
@@ -612,7 +692,7 @@ fn required_fuel(per_lap: Quality<f64>, session_laps: Quality<u32>) -> Quality<f
         Quality::Stale(v) => (v, false, true),
         Quality::Unavailable => return Quality::Unavailable,
     };
-    let required = per_lap * f64::from(laps);
+    let required = per_lap * (f64::from(laps) - lap_done).max(0.0);
     if !per_lap.is_finite() || per_lap <= 0.0 || !required.is_finite() {
         Quality::Unavailable
     } else if stale || stale_laps {
@@ -813,19 +893,19 @@ mod legacy_tests {
     #[test]
     fn required_quality_and_history_are_not_reconstructed_from_the_tank() {
         assert_eq!(
-            required_fuel(Quality::Reliable(2.0), Quality::Reliable(4)),
+            required_fuel(Quality::Reliable(2.0), Quality::Reliable(4), 0.0),
             Quality::Reliable(8.0)
         );
         assert_eq!(
-            required_fuel(Quality::Estimated(2.0), Quality::Reliable(4)),
+            required_fuel(Quality::Estimated(2.0), Quality::Reliable(4), 0.0),
             Quality::Estimated(8.0)
         );
         assert_eq!(
-            required_fuel(Quality::Reliable(2.0), Quality::Stale(4)),
+            required_fuel(Quality::Reliable(2.0), Quality::Stale(4), 0.0),
             Quality::Stale(8.0)
         );
         assert_eq!(
-            required_fuel(Quality::Stale(2.0), Quality::Estimated(4)),
+            required_fuel(Quality::Stale(2.0), Quality::Estimated(4), 0.0),
             Quality::Stale(8.0)
         );
         for per_lap in [
@@ -836,16 +916,16 @@ mod legacy_tests {
             Quality::Reliable(f64::MAX),
         ] {
             assert_eq!(
-                required_fuel(per_lap, Quality::Reliable(4)),
+                required_fuel(per_lap, Quality::Reliable(4), 0.0),
                 Quality::Unavailable
             );
         }
         assert_eq!(
-            required_fuel(Quality::Reliable(2.0), Quality::Unavailable),
+            required_fuel(Quality::Reliable(2.0), Quality::Unavailable, 0.0),
             Quality::Unavailable
         );
         assert_eq!(
-            required_fuel(Quality::Reliable(2.0), Quality::Reliable(0)),
+            required_fuel(Quality::Reliable(2.0), Quality::Reliable(0), 0.0),
             Quality::Reliable(0.0)
         );
         let mut fuel = Fuel::default();
@@ -1124,7 +1204,8 @@ mod rich_tests {
         assert!(matches!(project(&s).plan, Plan::Finish(_)));
         for energy in [Quality::Reliable(0.4), Quality::Stale(0.4)] {
             player(&mut s).fuel.energy = energy;
-            assert_eq!(project(&s).plan, Plan::Stop(24));
+            let board = project(&s);
+            assert_eq!((board.plan, board.finish), (Plan::Unknown, None));
         }
         player(&mut s).fuel.energy = Quality::Reliable(0.4);
         player(&mut s).fuel.energy_per_lap = Quality::Estimated(0.05);

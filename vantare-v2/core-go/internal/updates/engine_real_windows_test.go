@@ -1187,3 +1187,48 @@ func TestEngineBusyIsItsOwnResult(t *testing.T) {
 		})
 	}
 }
+
+// Quien vuelve a la anterior por elección recibe otra vez la que dejó: entra a
+// prueba y, si tampoco abre, se vuelve a la suya y el feed deja de ofrecerla.
+func TestTheFeedOffersAgainTheVersionLeftByChoiceUntilItFails(t *testing.T) {
+	p := newProduct(t, goBuild)
+	next := newBuild(t, nextVersion, goBuild, nil)
+	active := func() Installed {
+		t.Helper()
+		view, err := (Motor{}).Active(p.root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return view
+	}
+	first := active().Generation
+	if err := errors.Join(p.update(Motor{}, next), (Motor{}).Confirm(p.root)); err != nil {
+		t.Fatal(err)
+	}
+	if version, date, err := (Motor{}).Previous(p.root, true); version != installedVersion || date == "" || err != nil {
+		t.Fatal(version, date, err)
+	}
+	if got := active(); got.Generation != first {
+		t.Fatal("no ha vuelto", got)
+	}
+	installer, _ := stagePublished(t, p.root, next)
+	if !p.exists("staging", "pending.json") {
+		t.Fatal("no la ofrece")
+	}
+	if code, err := installer.Apply(p.root); code != 10 || err != nil {
+		t.Fatal(code, err)
+	}
+	if got := active(); got.Version != nextVersion || !p.exists("boot-pending.json") {
+		t.Fatal("no está a prueba", got)
+	}
+	if restored, err := (Motor{}).Rollback(p.root, true); !restored || err != nil {
+		t.Fatal(restored, err)
+	}
+	if got := active(); got.Generation != first {
+		t.Fatal("no ha vuelto a la suya", got)
+	}
+	stagePublished(t, p.root, next)
+	if p.exists("staging", "pending.json") {
+		t.Fatal("ofrece la que ya falló")
+	}
+}

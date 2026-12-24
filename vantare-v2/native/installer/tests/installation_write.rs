@@ -8693,3 +8693,145 @@ fn an_automatic_way_back_says_the_date_and_where_the_latest_data_are() {
     assert!(message.contains("con tus datos del "), "{message}");
     assert!(message.contains(&generation_name(&failed)), "{message}");
 }
+
+/// 1.0.0 y 1.0.1 confirmadas, cada una con lo suyo: (la 1.0.0, la 1.0.1).
+fn two_used(fixture: &Fixture) -> (String, String) {
+    let (first, next) = on_trial(fixture);
+    let data = |id: &str| fixture.root.join("generations").join(id).join("data");
+    fs::write(data(&first).join("vueltas.txt"), "de la 1.0.0").expect("data");
+    boot::opened(&fixture.root, &next).expect("opened");
+    fs::write(data(&next).join("vueltas.txt"), "de la 1.0.1").expect("data");
+    fs::write(data(&next).join("solo-1.0.1.txt"), "semanas").expect("data");
+    (first, next)
+}
+fn data_index_of(root: &Path, id: &str) -> Index {
+    index(&root.join("generations").join(id).join("data"))
+}
+
+/// Quien vuelve y sigue usando la anterior lleva esos datos a la siguiente, y
+/// ninguna de las dos carpetas pierde un byte.
+#[test]
+fn after_going_back_the_next_version_takes_the_data_in_use_and_both_folders_stay_whole() {
+    for by_setup in [false, true] {
+        let fixture = Fixture::new();
+        let root = &fixture.root;
+        let (first, next) = two_used(&fixture);
+        let left = data_index_of(root, &next);
+        boot::previous(root, true).expect("go").expect("a reserve");
+        assert_eq!(state_active(root), first);
+        fs::write(fixture.data().join("vueltas.txt"), "tras volver").expect("data");
+        fs::write(fixture.data().join("nuevo.txt"), "de hoy").expect("data");
+        let used = data_index_of(root, &first);
+        let package = fixture.package("1.0.2");
+        if by_setup {
+            fixture.install(&package, Mode::Auto, false, false)
+        } else {
+            fixture.feed(&package)
+        }
+        .expect("1.0.2");
+        let third = state_active(root);
+        assert!(third != first && third != next);
+        boot::opened(root, &third).expect("opened");
+        assert_eq!(data_index_of(root, &third), used, "by_setup={by_setup}");
+        assert_eq!(data_index_of(root, &first), used, "by_setup={by_setup}");
+        assert_eq!(data_index_of(root, &next), left, "by_setup={by_setup}");
+        assert_eq!(previous_of(root), Some(first));
+    }
+}
+
+/// Un corte en cualquier escritura de esa vuelta: al reabrir manda una de las
+/// dos, entera, y la siguiente versión sale de sus datos.
+#[test]
+fn going_back_cut_at_any_write_leaves_one_of_the_two_and_never_a_mix() {
+    let mut cuts = 0;
+    // Antes de `install.json`, justo después, y tras cada cosa que se asienta.
+    for point in [
+        "before",
+        "",
+        "state.json",
+        "boot-pending.json",
+        "retained-data.json",
+        "launcher",
+    ] {
+        let fixture = Fixture::new();
+        let root = &fixture.root;
+        let (first, next) = two_used(&fixture);
+        let (data_first, data_next) = (data_index_of(root, &first), data_index_of(root, &next));
+        if point == "before" {
+            // El temporal que deja un corte sin llegar a renombrar.
+            fs::write(root.join(format!("install.{}.tmp", "c".repeat(32))), "{").expect("torn");
+        } else {
+            let event = Event::Back {
+                reserve_usable: true,
+            };
+            let wanted = step(Some(&ledger(root)), &event).expect("back");
+            let committed = engine::store::commit(root, wanted).expect("install.json");
+            let mut reached = point.is_empty();
+            if !reached {
+                let cut = engine::store::settle(root, &committed, &mut |at| {
+                    reached |= at == point;
+                    disk::ensure(at != point, "cut")
+                });
+                assert_eq!(cut.is_err(), reached, "{point}");
+            }
+            if !reached {
+                continue; // Esta vuelta no escribe ese archivo.
+            }
+        }
+        cuts += 1;
+        let Boot::Start { generation, trial } = boot::boot(root).expect("reopen") else {
+            panic!("{point}: does not open");
+        };
+        let (active, other, data) = if point == "before" {
+            (&next, &first, &data_next)
+        } else {
+            (&first, &next, &data_first)
+        };
+        assert_eq!((&generation, trial), (active, false), "{point}");
+        let doc = ledger(root);
+        assert_eq!(doc.active.as_ref(), Some(active), "{point}");
+        assert_eq!(doc.fallback.as_ref(), Some(other), "{point}");
+        assert_eq!(doc.data, Some(engine::ledger::data_of(active)), "{point}");
+        assert_eq!(&state_active(root), active, "{point}");
+        assert_eq!(previous_of(root).as_ref(), Some(other), "{point}");
+        assert!(!root.join("boot-pending.json").exists(), "{point}");
+        assert!(launcher_of(root, active), "{point}");
+        assert_eq!(data_index_of(root, &first), data_first, "{point}");
+        assert_eq!(data_index_of(root, &next), data_next, "{point}");
+        fixture.feed(&fixture.package("1.0.2")).expect("1.0.2");
+        assert_eq!(&data_index_of(root, &state_active(root)), data, "{point}");
+    }
+    assert!(cuts >= 5, "{cuts}");
+}
+
+/// La que se dejó no está rechazada y el feed la vuelve a ofrecer: entra a
+/// prueba, y si tampoco abre queda fallida y se sigue con los datos de ahora.
+#[test]
+fn the_version_left_by_choice_can_come_again_only_on_trial() {
+    let fixture = Fixture::new();
+    let root = &fixture.root;
+    let (first, next) = two_used(&fixture);
+    let left = data_index_of(root, &next);
+    boot::previous(root, true).expect("go").expect("a reserve");
+    fs::write(fixture.data().join("vueltas.txt"), "tras volver").expect("data");
+    let used = data_index_of(root, &first);
+    let package = fixture.package("1.0.1");
+    fixture.feed(&package).expect("offered again");
+    let again = state_active(root);
+    let doc = ledger(root);
+    assert!(again != next && doc.trial() == Some(&again));
+    assert_eq!(data_index_of(root, &again), used, "not the ones it left");
+    spend_attempts(root, &again);
+    assert_eq!(
+        boot::boot(root).expect("way back"),
+        Boot::Start {
+            generation: first.clone(),
+            trial: false
+        }
+    );
+    assert_eq!(ledger(root).status(&again), Some(Status::Failed));
+    assert_eq!(data_index_of(root, &first), used);
+    assert_eq!(data_index_of(root, &next), left);
+    fixture.feed(&package).expect_err("failed here: not again");
+    assert_eq!(state_active(root), first);
+}

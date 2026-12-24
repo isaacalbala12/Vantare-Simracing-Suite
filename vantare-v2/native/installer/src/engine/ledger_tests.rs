@@ -46,6 +46,9 @@ fn boot(session_alive: bool, ready: bool, reserve_usable: bool) -> Event {
         reserve_usable,
     }
 }
+fn back(reserve_usable: bool) -> Event {
+    Event::Back { reserve_usable }
+}
 fn run(doc: Option<Doc>, events: &[Event]) -> Doc {
     events
         .iter()
@@ -117,6 +120,7 @@ fn events() -> Vec<Event> {
     {
         events.push(prepare(60, patch, from));
     }
+    events.extend([true, false].map(back));
     events
 }
 
@@ -133,6 +137,46 @@ fn every_state_takes_every_event_and_keeps_the_rules() {
             }
         }
     }
+}
+
+/// Las reglas de volver por elección sobre `doc`. Dice si había a qué volver.
+fn check_back(doc: &Doc, event: &Event) -> bool {
+    let Event::Back { reserve_usable } = event else {
+        panic!("{event:?}");
+    };
+    let after = apply(Some(doc), event).expect("back is never refused");
+    if !reserve_usable || doc.trial().is_some() || doc.fallback.is_none() {
+        assert_eq!(&after, doc, "nothing to go back to: {event:?}");
+        return false;
+    }
+    let left = doc.active.as_deref().expect("a reserve has an active");
+    assert_eq!(after.active, doc.fallback);
+    assert_eq!(after.launcher, doc.fallback);
+    assert_eq!(after.data, doc.fallback.as_deref().map(data_of));
+    assert_eq!(after.fallback, doc.active, "the one left is the reserve");
+    assert_eq!(after.status(left), Some(Status::Confirmed));
+    assert_eq!(after.floor, doc.floor);
+    assert_eq!(after.generations, doc.generations);
+    assert_eq!(
+        &run(Some(after), std::slice::from_ref(event)),
+        doc,
+        "back and forth"
+    );
+    true
+}
+
+#[test]
+fn going_back_by_choice_swaps_the_two_confirmed_ones_or_does_nothing() {
+    let swapped: Vec<_> = states()
+        .into_iter()
+        .filter_map(|(name, doc)| doc.map(|doc| (name, doc)))
+        .filter(|(_, doc)| {
+            assert!(!check_back(doc, &back(false)));
+            check_back(doc, &back(true))
+        })
+        .map(|(name, _)| name)
+        .collect();
+    assert_eq!(swapped, ["E con reserva"]);
 }
 
 #[test]
@@ -314,9 +358,10 @@ impl Random {
 }
 
 #[test]
+#[allow(clippy::too_many_lines)] // Un generador y sus comprobaciones.
 fn random_sequences_never_break_the_invariants() {
     let mut random = Random(0x3049_2023_1223_0001);
-    let (mut steps, mut failures, mut rollbacks) = (0_u32, 0_u32, 0_u32);
+    let (mut steps, mut failures, mut rollbacks, mut backs) = (0_u32, 0_u32, 0_u32, 0_u32);
     for sequence in 0..2_000 {
         // La mitad parte de cero y la mitad de una instalada, con reserva a mano.
         let (mut doc, mut next_id) = ((sequence % 2 == 0).then(stable), 1_u64);
@@ -345,7 +390,7 @@ fn random_sequences_never_break_the_invariants() {
                     .map(|(id, _)| id.clone())
             });
             // Más arranques que instalaciones: si no, casi nunca se gastan tres.
-            let event = match random.below(50) {
+            let event = match random.below(52) {
                 0..=2 => {
                     next_id += 1;
                     prepare(next_id, patch, from)
@@ -363,6 +408,7 @@ fn random_sequences_never_break_the_invariants() {
                     random.below(8) == 0,
                     random.below(4) != 0,
                 ),
+                50 | 51 => back(random.below(4) != 0),
                 _ => Event::Uninstall,
             };
             let Ok(after) = apply(doc.as_ref(), &event) else {
@@ -384,9 +430,15 @@ fn random_sequences_never_break_the_invariants() {
                     && after.active.as_ref() != Some(active)
                 {
                     assert!(
-                        matches!(event, Event::Activate { .. } | Event::Uninstall),
-                        "a confirmed one only leaves by Setup, update or uninstall: {event:?}"
+                        matches!(
+                            event,
+                            Event::Activate { .. } | Event::Uninstall | Event::Back { .. }
+                        ),
+                        "a confirmed one only leaves by Setup, update, uninstall or by choice: {event:?}"
                     );
+                }
+                if matches!(event, Event::Back { .. }) && check_back(before, &event) {
+                    backs += 1;
                 }
                 let newly_failed = |doc: &Doc| {
                     doc.generations
@@ -421,6 +473,7 @@ fn random_sequences_never_break_the_invariants() {
     // El generador llega de verdad a los casos que importan.
     assert!(steps > 40_000, "{steps}");
     assert!(failures > 500 && rollbacks > 100, "{failures} {rollbacks}");
+    assert!(backs > 100, "{backs}");
 }
 
 #[test]

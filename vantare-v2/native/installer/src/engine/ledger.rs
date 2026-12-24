@@ -301,11 +301,8 @@ pub fn step(doc: Option<&Doc>, event: &Event) -> Result<Doc, Refusal> {
         }
         // Cambian de sitio: la que se deja sigue siendo una salida.
         Event::Back { reserve_usable } => {
-            if *reserve_usable
-                && next.trial().is_none()
-                && let Some(left) = next.active.take()
-            {
-                next.active = next.fallback.replace(left);
+            if *reserve_usable && next.trial().is_none() && next.fallback.is_some() {
+                std::mem::swap(&mut next.active, &mut next.fallback);
                 next.launcher.clone_from(&next.active);
                 next.data = next.active.as_deref().map(data_of);
             }

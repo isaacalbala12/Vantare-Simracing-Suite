@@ -18,6 +18,7 @@ use super::derechos::Derechos;
 use super::mesa::{Cesion, Mesa, Turno};
 use super::opciones::Opciones;
 use super::pantallas::{Ventanas, monitores};
+use super::sonido::{Altavoz, Calendario};
 use crate::datos::conducta;
 use crate::datos::demo::{self, Demo};
 use crate::datos::disposicion::Monitor;
@@ -129,6 +130,7 @@ struct Programa {
     aviso_apariencia: String,
     derechos: Option<Derechos>,
     rodaje: Option<Rodaje>,
+    calendario: Option<Calendario>,
     producto: bool,
     buzon: Arc<Buzon>,
     pantallas_cambiadas: bool,
@@ -219,6 +221,8 @@ pub fn ejecutar(o: &Opciones) -> Result<(), String> {
         cesion,
     );
     mesa.oculto = o.comunes.start_hidden;
+    let mut altavoz = Altavoz::default();
+    mesa.altavoz = Box::new(move |s| altavoz.tocar(s));
     let pantallas = monitores();
     let layout = disposicion_actual(documento.as_ref(), o.comunes.producto, &pantallas);
     let ahora = reloj().map_err(|e| e.to_string())?.0;
@@ -238,6 +242,7 @@ pub fn ejecutar(o: &Opciones) -> Result<(), String> {
         aviso_apariencia: String::new(),
         derechos,
         rodaje,
+        calendario: ruta.as_deref().map(Calendario::junto_a),
         producto: o.comunes.producto,
         buzon,
         pantallas_cambiadas: false,
@@ -276,6 +281,9 @@ impl Programa {
             if ahora >= siguiente_vigilancia {
                 siguiente_vigilancia = ahora + VIGILANCIA;
                 self.mesa.repasar();
+                if let Some(c) = self.calendario.as_ref().filter(|_| self.mesa.con_agenda()) {
+                    self.mesa.agenda(&c.carreras(ahora), ahora);
+                }
             }
             let datos = !self.buzon.incompatible.load(Ordering::Relaxed)
                 && lector.is_some_and(|hilo| !hilo.is_finished());

@@ -1168,3 +1168,120 @@ fn rehacer_muchas_ventanas_sigue_latiendo() {
 }
 
 mod revision3_anfitrion;
+
+/// Un programa actual que ya ha tocado algunos pitidos.
+struct Vecino {
+    tocados: Vec<&'static str>,
+}
+
+impl Cesion for Vecino {
+    fn paso(&mut self, puede: Tipos, _: &mut dyn FnMut(Tipos)) -> OrdenMotor {
+        OrdenMotor {
+            tipos: puede,
+            edicion: 0,
+            mostrar: puede,
+            oculto: None,
+        }
+    }
+    fn toca_sonar(&self, clave: &str) -> bool {
+        !self.tocados.contains(&clave)
+    }
+}
+
+/// Una mesa solo con los avisos de sesión y su ventana de cuentas atrás, con un
+/// altavoz que apunta en vez de sonar.
+fn mesa_de_avisos(
+    cesion: Option<Box<dyn Cesion>>,
+    guardado: &str,
+) -> (Mesa<Registro>, Rc<RefCell<Vec<String>>>) {
+    let registro = Registro {
+        texto: Rc::new(Texto::nuevo(Fuentes::Paquete).expect("DirectWrite")),
+        abiertas: Vec::new(),
+        caducadas: 0,
+        sin_grafica: false,
+        nacen_rotas: false,
+    };
+    let mut mesa = Mesa::nueva(registro, &[Kind::SessionAlerts], true, false, cesion);
+    let oidos = Rc::<RefCell<Vec<String>>>::default();
+    let apunta = oidos.clone();
+    mesa.altavoz = Box::new(move |s| {
+        let linea = format!("{} {}", s.clave, s.volumen);
+        apunta.borrow_mut().push(linea);
+    });
+    let mut layout = disposicion(&[Kind::SessionAlerts, Kind::SessionAlerts]);
+    for (i, companera) in ["", r#","companionFor":"session-alerts""#]
+        .into_iter()
+        .enumerate()
+    {
+        let texto = format!(r#"{{"durationSeconds":4{guardado}{companera}}}"#);
+        layout.instances[i].settings =
+            Settings::SessionAlerts(serde_json::from_str(&texto).expect("ajustes"));
+        layout.instances[i].id = format!("avisos-{i}");
+    }
+    mesa.disponer(layout, vec![PANTALLA], false, 0.0);
+    (mesa, oidos)
+}
+
+/// Diez segundos con tres carreras en el calendario: dos ya avisan y otra no.
+fn escuchar(mesa: &mut Mesa<Registro>) {
+    let mut foto = fuente::fotos_de_escena(include_str!(
+        "../../../ui/fixtures/session-alerts-default.scene.json"
+    ))
+    .expect("escena")
+    .remove(4);
+    foto.origin.source.kind = vantare_domain::SourceKind::Live;
+    let foto = Arc::new(foto);
+    let instante = Instant::now();
+    let carreras = [("a", 200_000), ("b", 250_000), ("c", 3_000_000)].map(|(id, starts_at_ms)| {
+        vantare_domain::session_alerts::CalendarInput {
+            id: id.into(),
+            label: "Spa".into(),
+            starts_at_ms,
+        }
+    });
+    assert!(mesa.con_agenda());
+    for i in 0..40_u32 {
+        let ahora = 1.0 + f64::from(i) / 4.0;
+        if i == 0 {
+            mesa.llega(&foto, ahora, instante);
+        }
+        if i % 2 == 0 {
+            mesa.agenda(&carreras, ahora);
+        }
+        mesa.caducar(ahora);
+        mesa.relevar(true, ahora);
+        mesa.pintar(ahora);
+    }
+}
+
+/// Cada aviso suena una vez, solo el de la ventana grande y con su volumen; el
+/// que ya ha tocado el programa actual, ninguna.
+#[test]
+fn los_pitidos_pasan_por_el_acuerdo() {
+    let con = |tocados: Vec<&'static str>, guardado: &str, oculto: bool| {
+        let (mut mesa, oidos) = mesa_de_avisos(Some(Box::new(Vecino { tocados })), guardado);
+        mesa.oculto = oculto;
+        escuchar(&mut mesa);
+        let oidos = oidos.borrow().clone();
+        oidos
+    };
+    assert_eq!(
+        con(vec![], r#","volume":35"#, false),
+        ["calendar:a/Spa/5 35", "calendar:b/Spa/5 35"]
+    );
+    assert_eq!(
+        con(vec!["calendar:a/Spa/5"], "", false),
+        ["calendar:b/Spa/5 70"]
+    );
+    for (guardado, oculto) in [
+        (r#","sound":false"#, false),
+        (r#","volume":0"#, false),
+        ("", true),
+    ] {
+        assert!(con(vec![], guardado, oculto).is_empty(), "{guardado}");
+    }
+    // Sin acuerdo no se sabe si lo toca el otro: calla.
+    let (mut mesa, oidos) = mesa_de_avisos(None, "");
+    escuchar(&mut mesa);
+    assert!(oidos.borrow().is_empty());
+}

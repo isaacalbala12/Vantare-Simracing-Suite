@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use vantare_domain::Snapshot;
+use vantare_domain::session_alerts::CalendarInput;
 use vantare_domain::widget_settings::Kind;
 use vantare_ipc::Demand;
 use vantare_ipc::layout::Layout;
@@ -15,17 +16,24 @@ use super::puesto::{Escaparate, Pintado, Puesto};
 use crate::datos::conducta::{self, Salud};
 use crate::datos::disposicion::{self, Monitor};
 use crate::escena::capas::Instante;
-use crate::widgets::{self, Definicion};
+use crate::widgets::{self, Definicion, Sonido};
 
 /// El acuerdo con el programa actual, tipo a tipo. `esconder` recibe los que no
 /// toca enseñar y se llama antes de soltar ninguno.
 pub trait Cesion {
     fn paso(&mut self, puede: Tipos, esconder: &mut dyn FnMut(Tipos)) -> OrdenMotor;
+    /// Si toca este pitido aquí: el programa actual no lo ha tocado ya.
+    fn toca_sonar(&self, _clave: &str) -> bool {
+        false
+    }
 }
 
 impl Cesion for EnlaceMotor {
     fn paso(&mut self, puede: Tipos, esconder: &mut dyn FnMut(Tipos)) -> OrdenMotor {
         EnlaceMotor::paso(self, puede, esconder)
+    }
+    fn toca_sonar(&self, clave: &str) -> bool {
+        EnlaceMotor::toca_sonar(self, clave)
     }
 }
 
@@ -50,6 +58,8 @@ pub struct Mesa<T: Taller> {
     pub oculto: bool,
     reducido: bool,
     ultima: Option<Arc<Snapshot>>,
+    /// Quien toca los pitidos. Mudo mientras no se ponga otro.
+    pub altavoz: Box<dyn FnMut(&Sonido)>,
 }
 
 /// Más que esto sin latir dentro de una vuelta, y se late entre widgets.
@@ -89,6 +99,7 @@ impl<T: Taller> Mesa<T> {
             oculto: false,
             reducido: false,
             ultima: None,
+            altavoz: Box::new(|_| {}),
         }
     }
 
@@ -178,6 +189,29 @@ impl<T: Taller> Mesa<T> {
     pub fn caducar(&mut self, ahora: f64) {
         for p in &mut self.puestos {
             p.caducar(ahora);
+        }
+    }
+
+    /// Hay algún widget que mira el calendario.
+    pub fn con_agenda(&self) -> bool {
+        self.puestos.iter().any(|p| p.tipo() == Kind::SessionAlerts)
+    }
+
+    pub fn agenda(&mut self, carreras: &[CalendarInput], ahora: f64) {
+        for p in &mut self.puestos {
+            p.agenda(carreras, ahora);
+        }
+    }
+
+    /// Toca lo que hayan pedido los widgets, si no lo ha tocado ya el programa
+    /// actual. Sin acuerdo con él no se puede saber: se calla.
+    fn sonar(&mut self) {
+        for p in &mut self.puestos {
+            for s in p.sonidos() {
+                if self.cesion.as_ref().is_some_and(|c| c.toca_sonar(&s.clave)) {
+                    (self.altavoz)(&s);
+                }
+            }
         }
     }
 
@@ -338,6 +372,7 @@ impl<T: Taller> Mesa<T> {
 
     /// Pinta lo pendiente y, después, enseña: nunca sale contenido viejo.
     pub fn pintar(&mut self, ahora: f64) {
+        self.sonar();
         let mut atrasado = false;
         for i in 0..self.puestos.len() {
             let e = Escaparate {

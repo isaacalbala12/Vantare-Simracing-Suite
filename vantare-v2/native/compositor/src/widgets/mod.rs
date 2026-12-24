@@ -4,6 +4,7 @@
 //! y devuelve su modelo. Lo demás lo pone `crate::anfitrion`, igual para todos.
 use serde_json::Value;
 use vantare_domain::format::Preferences;
+use vantare_domain::session_alerts::{CalendarInput, Tone};
 use vantare_domain::widget_settings::{Kind, Settings};
 
 use crate::comun::pausa::Foto;
@@ -22,6 +23,7 @@ mod pruebas;
 pub mod racing_flags;
 pub mod radar;
 pub mod relative;
+pub mod session_alerts;
 pub mod standings;
 pub mod track_map;
 pub mod track_weather;
@@ -35,6 +37,17 @@ pub struct Momento {
     pub zoom: f32,
     /// Movimiento reducido: sin destellos.
     pub reducido: bool,
+}
+
+/// Un pitido que pide un widget. Lo toca el anfitrión, y solo si el programa
+/// actual no lo ha tocado ya.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Sonido {
+    /// La misma para el mismo aviso en los dos programas.
+    pub clave: String,
+    pub tono: Tone,
+    /// De 1 a 100.
+    pub volumen: u8,
 }
 
 /// Un widget de una instancia de la disposición. Si entra en pánico, el
@@ -56,6 +69,15 @@ pub trait Widget {
     /// modelo cuatro veces por segundo.
     fn activo(&self) -> bool {
         false
+    }
+    /// Las carreras del calendario, con su hora en milisegundos del reloj de
+    /// `Momento::ahora`. Dice si hay que volver a pedir el modelo.
+    fn agenda(&mut self, _carreras: &[CalendarInput], _ahora: f64) -> bool {
+        false
+    }
+    /// Lo que tiene que sonar desde la última vez que se preguntó.
+    fn sonidos(&mut self) -> Vec<Sonido> {
+        Vec::new()
     }
 }
 
@@ -83,6 +105,7 @@ static TODOS: &[Definicion] = &[
     pedals_telemetry::DEFINICION,
     track_weather::DEFINICION,
     fastest_lap::DEFINICION,
+    session_alerts::DEFINICION,
 ];
 
 pub fn todos() -> &'static [Definicion] {

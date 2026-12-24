@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 use vantare_domain::format::{Language, Preferences, waiting_text};
+use vantare_domain::session_alerts::CalendarInput;
 use vantare_domain::widget_settings::{Kind, Settings};
 use vantare_domain::{Snapshot, SourceState};
 use vantare_ipc::layout::{Instance, Layout};
@@ -16,13 +17,15 @@ use crate::datos::conducta::{self, Cambio, Contenido, REINTENTO_S, Ritmo, Salud}
 use crate::datos::disposicion::{self, Monitor, Sitio};
 use crate::escena::Escena;
 use crate::escena::capas::Instante;
-use crate::widgets::{Definicion, Momento, Widget};
+use crate::widgets::{Dado, Definicion, Momento, Sonido, Widget};
 
 /// Lo que puede tardar en pintarse por primera vez una instancia nueva sin que
 /// su tipo se dé por averiado.
 const ESTRENO_S: f64 = 0.4;
 /// A la tercera ventana perdida seguida se sospecha de la gráfica común.
 const SOSPECHA: u32 = 3;
+/// Avisos ya dados que se recuerdan de cada widget.
+const DADOS: usize = 64;
 
 const SIN_SITIO: Sitio = Sitio {
     x: 0,
@@ -68,6 +71,10 @@ pub struct Puesto<S> {
     viva: Option<Arc<Snapshot>>,
     foto: Option<Arc<Snapshot>>,
     tabla: Option<Rc<Value>>,
+    /// Lo que ha pedido que suene y todavía no ha recogido la mesa.
+    sonidos: Vec<Sonido>,
+    /// Los avisos que ya ha dado: sobreviven al widget.
+    dados: Vec<Dado>,
     /// Se ve algo de este widget; si no, ni se calcula ni se pinta.
     visible: bool,
     /// Hay foto o ajustes que la tabla todavía no recoge.
@@ -136,6 +143,8 @@ impl<S: Superficie> Puesto<S> {
             viva: None,
             foto: None,
             tabla: None,
+            sonidos: Vec::new(),
+            dados: Vec::new(),
             visible: false,
             sin_calcular: false,
             calculado: f64::MIN,
@@ -184,6 +193,7 @@ impl<S: Superficie> Puesto<S> {
         let nuevo = catch_unwind(AssertUnwindSafe(|| {
             let mut widget = (self.definicion.nuevo)();
             widget.ajustar(&self.instancia.settings, self.prefs);
+            widget.recordar(&self.dados);
             widget
         }));
         match nuevo {
@@ -249,6 +259,12 @@ impl<S: Superficie> Puesto<S> {
             self.rehacer |= std::mem::replace(&mut self.version, version) != version;
         }
         self.tabla = hecho.map(|(m, _)| Rc::new(m));
+        let pedidos = self.con_widget(|w| w.sonidos()).unwrap_or_default();
+        self.sonidos.extend(pedidos);
+        let dados = self.con_widget(|w| w.dados()).unwrap_or_default();
+        self.dados.extend(dados);
+        let sobran = self.dados.len().saturating_sub(DADOS);
+        self.dados.drain(..sobran);
         self.calculado = ahora;
         self.tarda += gasto.segundos();
     }
@@ -449,6 +465,17 @@ impl<S: Superficie> Puesto<S> {
         if self.con_widget(|w| w.activo()) == Some(true) {
             self.calcular(ahora);
         }
+    }
+
+    /// Las carreras del calendario, a quien le interesen.
+    pub fn agenda(&mut self, carreras: &[CalendarInput], ahora: f64) {
+        if self.permitido && self.con_widget(|w| w.agenda(carreras, ahora)) == Some(true) {
+            self.calcular(ahora);
+        }
+    }
+
+    pub fn sonidos(&mut self) -> Vec<Sonido> {
+        std::mem::take(&mut self.sonidos)
     }
 
     /// Le hace falta una ventana: la que nunca se ha visto no se abre.

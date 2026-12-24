@@ -1,0 +1,9 @@
+{ "modelo": "cuentas/1",
+  "campos": {
+    "en_garaje": "bool",
+    "pausa": "bool",
+    "pausa_texto": "texto",
+    "cuentas": { "lista": {
+      "id": "texto", "rotulo": "texto", "valor": "texto", "final": "bool"
+    } }
+  } }

@@ -1,0 +1,22 @@
+{ "modelo": "vuelta/1",
+  "campos": {
+    "en_garaje": "bool",
+    "pausa": "bool",
+    "pausa_texto": "texto",
+    "a_la_vista": "bool",
+    "con_aviso": "bool",
+    "aviso": "texto",
+    "tono": { "enum": ["clase", "personal"] },
+    "titulo": "texto",
+    "con_clase": "bool",
+    "clase": { "enum": ["hyper", "lmp", "gt", "otra", "ninguna"] },
+    "clase_texto": "texto",
+    "tiempo": "texto",
+    "piloto": "texto",
+    "mejora": "texto",
+    "sector_1": { "enum": ["nada", "mejor", "bien"] },
+    "sector_2": { "enum": ["nada", "mejor", "bien"] },
+    "sector_3": { "enum": ["nada", "mejor", "bien"] },
+    "anterior": "texto",
+    "vuelta": "texto"
+  } }

@@ -11,8 +11,6 @@ use crate::comun::obra::{Diseno, PAUSA, caja, con, lineal, mapa, visible};
 pub const ANCHO: f32 = 280.0;
 const ALTO: f32 = 96.0;
 pub const TAMANO: (f32, f32) = (ANCHO, ALTO + PAUSA);
-/// Lo que asoma el brillo de la cápsula a cada lado de la barra.
-pub const COLA: f32 = 18.0;
 const GANA: &str = "#7fb686";
 const PIERDE: &str = "#d95360";
 
@@ -358,43 +356,29 @@ fn capsula(o: &Obra) -> Vec<Value> {
     hijos
 }
 
-/// El brillo de la barra dentro de la pista. Hoy es una sombra recortada; aquí,
-/// dos colas y un cuerpo, que cuestan menos que desenfocar.
+/// El brillo de la barra, recortado a la pista.
 fn brillo(o: &Obra) -> Value {
-    let cola = |id: &str, campo: &str, x: Value, entra: bool| {
-        let aspecto = |color: &str| {
-            let (de, a) = if entra { (0.0, 0.08) } else { (0.08, 0.0) };
-            json!({ "fondo": lineal(90.0, &alfa(color, de), &alfa(color, a)) })
-        };
-        let mut e = json!({
-            "posicion": "absoluta", "arriba": 0, "ancho": o.px(COLA), "alto": o.px(17.0),
-        });
-        e[if entra { "izquierda" } else { "derecha" }] = x;
-        let nodo = json!({
-            "tipo": "caja", "id": id, "estilo": e,
-            "estados": [
-                { "cuando": "tono=gana", "estilo": aspecto(GANA) },
-                { "cuando": "tono=pierde", "estilo": aspecto(PIERDE) },
-            ],
-        });
-        visible(nodo, campo)
+    let de = |color: &str| {
+        json!({ "sombra": { "sombra": {
+            "color": alfa(color, 0.45), "desenfoque": o.px(10.0), "x": 0, "y": 0,
+        } } })
     };
-    let cuerpo = |c: &str| json!({ "fondo": alfa(c, 0.12) });
-    let hijos = [
-        cola("cola_a", "cola_izquierda", json!(o.px(-COLA)), true),
-        cola("cola_b", "cola_derecha", json!(o.px(-COLA)), false),
-    ];
     json!({
-        "tipo": "caja", "id": "brillo_barra",
-        "estilo": {
-            "posicion": "absoluta", "izquierda": 0, "arriba": o.px(8.0), "alto": o.px(17.0),
-            "ancho": "{barra_ancho}", "x": "{barra_x}",
-        },
-        "estados": [
-            { "cuando": "tono=gana", "estilo": cuerpo(GANA) },
-            { "cuando": "tono=pierde", "estilo": cuerpo(PIERDE) },
-        ],
-        "hijos": hijos,
+        "tipo": "caja", "id": "brillo", "recorta": true,
+        "estilo": o.en(10.0, 8.0, 260.0, 17.0),
+        "hijos": [{
+            "tipo": "caja", "id": "brillo_barra",
+            "estilo": {
+                "posicion": "absoluta", "izquierda": o.px(-10.0), "arriba": o.px(3.0),
+                "ancho": "{barra_ancho}", "alto": o.px(11.0),
+                "radio": o.px(3.0), "x": "{barra_x}",
+            },
+            "estados": [
+                { "cuando": "tono=gana", "estilo": de(GANA) },
+                { "cuando": "tono=pierde", "estilo": de(PIERDE) },
+                { "cuando": "tono=neutro", "estilo": de(TINTA) },
+            ],
+        }],
     })
 }
 

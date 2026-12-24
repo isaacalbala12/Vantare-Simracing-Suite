@@ -420,8 +420,6 @@ fn de_eficiencia(b: &Board, a: &Ajustes, mov: &Movimiento, m: Momento) -> Value 
     let x = inicio + largo * relleno[0];
     let izquierda = pixel(x * m.zoom);
     let derecha = pixel((x + largo * relleno[1]) * m.zoom);
-    let hay = derecha > izquierda;
-    let cola = eficiencia::COLA * m.zoom;
     let aviso = mov.aviso(m.ahora);
     let (cruce, cruce_tono) = mov.cruce(m.ahora);
     let mut o = json!({
@@ -439,8 +437,6 @@ fn de_eficiencia(b: &Board, a: &Ajustes, mov: &Movimiento, m: Momento) -> Value 
         "aviso_mejor": aviso == Some(Event::PersonalBest), "aviso_ultima": aviso.is_some(),
         "mejor": b.best_text(), "ultima": b.last_text(),
         "barra_x": izquierda, "barra_ancho": derecha - izquierda,
-        "cola_izquierda": hay && izquierda - cola >= pixel(inicio * m.zoom),
-        "cola_derecha": hay && derecha + cola <= pixel((inicio + largo) * m.zoom),
     });
     let texto = |k: &str| o[k].as_str().unwrap_or_default();
     let pastilla = eficiencia::ancho_de_pastilla(texto("flecha"), texto("numero"));

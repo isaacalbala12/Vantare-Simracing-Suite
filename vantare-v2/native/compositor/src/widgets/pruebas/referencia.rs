@@ -19,7 +19,7 @@ struct Pedido {
 
 /// Solo si `VANTARE_FOTOS_WIDGET` es `<widget>=<lote.json>=<carpeta>`: deja cada
 /// foto en `<carpeta>/<aspecto>/<foto>.png`. Con `VANTARE_SOLO`, solo las que
-/// lleven ese texto en el nombre.
+/// lleven ese texto en la ruta (`var-vantare-ampliado`, `delta-new-best`).
 #[test]
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 fn referencia_en_png() {
@@ -40,10 +40,10 @@ fn referencia_en_png() {
     let mut escenas: BTreeMap<String, Vec<Snapshot>> = BTreeMap::new();
     let mut hechas = 0;
     for p in pedidos.iter().filter(|p| p.widget == nombre) {
-        let foto = p.output.file_name().expect("nombre");
-        if !foto.to_string_lossy().contains(&solo) {
+        if !p.output.to_string_lossy().contains(&solo) {
             continue;
         }
+        let foto = p.output.file_name().expect("nombre");
         let aspecto = p
             .output
             .parent()
@@ -60,13 +60,12 @@ fn referencia_en_png() {
             .unwrap_or_else(|| Settings::default_for(tipo));
         let mut widget = estrenar(d, &ajustes, Preferences::default());
         // Como el programa actual: el widget ve toda la secuencia en el mismo
-        // instante y se captura 0,8 s después, con los destellos (0,7 s) ya
-        // apagados. La captura no sabe quitar capas: se dibuja solo lo último.
+        // instante y se captura cuando está quieto, con los destellos ya apagados. La captura no sabe quitar capas: se dibuja solo lo último.
         let (ultima, antes) = fotos[..p.until].split_last().expect("al menos una foto");
         for foto in antes.iter().chain([ultima]) {
             widget.modelo(foto, en(0.0, 1.0));
         }
-        let modelo = widget.modelo(ultima, en(0.8, 1.0));
+        let modelo = widget.modelo(ultima, en(3.0, 1.0));
         let lote = Escena::nueva(widget.receta(1.0).expect("receta").receta)
             .actualizar(&modelo, Instante(0.0), &lienzo.texto)
             .expect("maquetación");

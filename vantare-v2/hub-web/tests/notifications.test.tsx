@@ -325,9 +325,7 @@ for (const action of ["launcher", "testing:reports"] as const) {
         }),
       ).toBeNull();
       expect(screen.getByText("1 sin leer")).toBeTruthy();
-      expect(screen.getByLabelText("Sección actual").textContent).toBe(
-        "settings",
-      );
+      expect(screen.getByLabelText("Sección actual").textContent).toBe("home");
     },
   );
 }

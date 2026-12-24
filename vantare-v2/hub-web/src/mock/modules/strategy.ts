@@ -434,7 +434,7 @@ function fujiPlan(unproven: boolean): StrategyPlanView {
         fuelReserveRequiredLaps: 0.8,
       },
       timeline: {
-        pilot: "Isaac",
+        pilot: "Marco Vidal",
         basePaceSeconds: 90.472,
         fuelStartLiters: 82,
         fuelFinishLiters: 2.1,
@@ -534,8 +534,8 @@ function fujiDocument(view: StrategyView): StrategyView {
       durationMinutes: "360",
       fuelCapacityLiters: "82.0",
       pitTransitSeconds: "25.0",
-      driverName: "Isaac Albalá",
-      driverInitials: "IA",
+      driverName: "Marco Vidal",
+      driverInitials: "MV",
       variantName: "Seco",
     });
     Object.assign(next.form.inputs, {

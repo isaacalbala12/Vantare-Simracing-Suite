@@ -36,7 +36,7 @@ const metrics = {
   fuelReserveRequiredLaps: 0.8,
 };
 const timeline = {
-  pilot: "Isaac",
+  pilot: "Marco Vidal",
   basePaceSeconds: 90.472,
   fuelStartLiters: 82,
   fuelFinishLiters: 2.1,

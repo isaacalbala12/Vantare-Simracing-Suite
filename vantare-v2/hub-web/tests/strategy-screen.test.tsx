@@ -97,8 +97,8 @@ function completeWizard() {
   });
   click("Continuar");
   fill({
-    "Nombre del piloto": "Isaac",
-    Iniciales: "IA",
+    "Nombre del piloto": "Marco Vidal",
+    Iniciales: "MV",
     "Ritmo por vuelta": "90,472",
   });
   click("Continuar");
@@ -164,8 +164,8 @@ it("marks field and summary errors, retains edits on back, and sends only v63 fi
       pitTransitSeconds: "0",
       startAt: "",
       team: "",
-      driverName: "Isaac",
-      driverInitials: "IA",
+      driverName: "Marco Vidal",
+      driverInitials: "MV",
       variantName: "Seco",
       variantNote: "",
       variantMode: "dry",

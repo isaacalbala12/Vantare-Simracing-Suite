@@ -429,7 +429,7 @@ it("ignores account replies received after the screen unmounts", async () => {
   await act(async () =>
     finish?.({ method: "account.check", value: snapshot.value }),
   );
-  expect(screen.queryByRole("heading", { name: "Isaac Albalá" })).toBeNull();
+  expect(screen.queryByRole("heading", { name: "Marco Vidal" })).toBeNull();
   expect(document.querySelector(".v-account-page")).toBeNull();
   for (const cache of caches)
     expect(cache.getMutationCache().getAll()).toHaveLength(0);

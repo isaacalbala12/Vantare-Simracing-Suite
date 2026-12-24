@@ -143,7 +143,7 @@ const result = (patch: Partial<StrategyCalculationView> = {}) =>
       fuelReserveRequiredLaps: 0.8,
     },
     timeline: {
-      pilot: "Isaac",
+      pilot: "Marco Vidal",
       basePaceSeconds: 90.472,
       fuelStartLiters: 82,
       fuelFinishLiters: 2.1,

@@ -169,8 +169,12 @@
 .h-an-chart {
   position: relative;
 }
-.h-an-toolbar {
-  gap: 10px;
+.h .h-panel-title.h-an-toolbar {
+  height: auto;
+  min-height: 42px;
+  flex-wrap: wrap;
+  padding-block: 5px;
+  gap: 6px 10px;
 }
 .h-an-legend {
   display: flex;

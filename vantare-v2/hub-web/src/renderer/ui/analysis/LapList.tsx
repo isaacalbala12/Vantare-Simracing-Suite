@@ -166,12 +166,12 @@ export function LapList({
         <WindowDialog.Portal>
           <WindowDialog.Backdrop className="v-backdrop" />
           <WindowDialog.Popup className="v-dialog h h-an-dialog">
-            <header>
+            <div className="h-an-dialog-head">
               <WindowDialog.Title>{t.dataTitle}</WindowDialog.Title>
               <WindowDialog.Close render={<Button size="sm" />}>
                 {t.close}
               </WindowDialog.Close>
-            </header>
+            </div>
             {data && (
               <AnalysisLaps state={state} clock={clock} timeZone={timeZone} />
             )}

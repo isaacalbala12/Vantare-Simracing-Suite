@@ -188,7 +188,7 @@
   max-height: calc(100vh - 120px);
   overflow: auto;
 }
-.h-an-dialog > header {
+.h-an-dialog-head {
   display: flex;
   align-items: center;
   justify-content: space-between;

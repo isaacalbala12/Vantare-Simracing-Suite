@@ -80,13 +80,16 @@ async function checkData(page: Page, test: Case) {
     await table.getByText("41.096", { exact: true }).waitFor();
     await table.getByText("1:02.091", { exact: true }).waitFor();
   }
+  const dialog = page.locator(".h-an-dialog");
   if (test.scene === "mezcla") {
     await table.getByText(t.noSectorsGiven).waitFor();
-    await page.getByText(t.approximateNoSectors).waitFor();
+    await dialog.getByText(t.approximateNoSectors).waitFor();
   }
   if (test.scene === "v1")
-    await page.getByText(t.recordingWithoutSectors).waitFor();
-  else await page.getByText(t.sectorLegend(false)).waitFor();
+    await dialog
+      .getByText(t.recordingWithoutSectors, { exact: true })
+      .waitFor();
+  else await dialog.getByText(t.sectorLegend(false)).waitFor();
 }
 
 const ci: Case[] = [

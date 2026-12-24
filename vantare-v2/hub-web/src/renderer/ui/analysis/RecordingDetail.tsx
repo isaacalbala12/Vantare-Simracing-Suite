@@ -242,7 +242,7 @@ export function AnalysisLaps({
   ];
   return (
     <div className="v-an-layout v-an-recording">
-      <header className="v-an-heading">
+      <div className="v-an-heading">
         <div>
           <p className="v-an-heading-meta">
             {state.selected
@@ -260,7 +260,7 @@ export function AnalysisLaps({
             </div>
           )}
         </div>
-      </header>
+      </div>
       {opened ? (
         <>
           <dl className="v-an-stats">

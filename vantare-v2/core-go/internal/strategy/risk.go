@@ -109,7 +109,7 @@ func riskActive(expected, worst *model) bool {
 func candidateDetail(replayed *ReplayResult, cost, full *model) (CandidateDetail, error) {
 	decision := replayed.Decision
 	var out CandidateDetail
-	worstCost, err := replayModel(cost, &decision, nil, true)
+	worstCost, err := replayModel(cost, &decision, nil, true, false)
 	if err != nil {
 		return out, err
 	}
@@ -118,7 +118,7 @@ func candidateDetail(replayed *ReplayResult, cost, full *model) (CandidateDetail
 		worst = worstCost.Evaluation
 	}
 	fullFeasible := false
-	if r, err := replayModel(full, &decision, nil, true); err == nil {
+	if r, err := replayModel(full, &decision, nil, true, false); err == nil {
 		fullFeasible = r.Feasible
 	} else if !strings.Contains(err.Error(), "pit service exceeds capacity") {
 		return out, err

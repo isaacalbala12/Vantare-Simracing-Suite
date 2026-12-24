@@ -173,42 +173,50 @@ func chainPitCmp(a, b *link) int {
 	return pitCmp(&a.pit, &b.pit)
 }
 
-// dominates. fixedStops: paradas que hacen falta para respetar lo fijado.
-func dominates(l, r *state, m *model, risk bool, fixedStops int) bool {
+// dominance es cuándo un plan parcial descarta a otro en la misma vuelta: lo que
+// depende del modelo y no de los planes.
+type dominance struct {
+	percent                             [2]bool // reserva en % de lo gastado
+	risk, sameTime, sameStops, sameFuel bool
+	fixedStops                          int // las que hacen falta para respetar lo fijado
+}
+
+func newDominance(m *model, risk bool, fixedStops int) dominance {
+	rules := &m.input.EventRules
+	d := dominance{risk: risk, fixedStops: fixedStops, sameTime: m.dims.RaceDurationSeconds != nil, sameFuel: m.fuelWeight > 0,
+		sameStops: fixedStops > 0 || rules.MinPitStops != nil || rules.MaxPitStops != nil || len(m.dims.DriverSequence) > 0}
+	for i, reserve := range m.input.reserves() {
+		d.percent[i] = str(get(reserve, "kind")) == "percent"
+	}
+	for _, limit := range m.rules.DriverLimits {
+		d.sameTime = d.sameTime || len(limit.UnavailableTime) > 0
+	}
+	return d
+}
+
+// over dice si l descarta a r. Lo barato y lo que más separa va primero.
+func (d *dominance) over(l, r *state) bool {
+	if !r.tank.fits(l.tank) || l.age != r.age || l.covered != r.covered || l.mounted != r.mounted {
+		return false
+	}
+	order := timeCmp(float64(l.evaluation.TotalSeconds), float64(r.evaluation.TotalSeconds))
+	if order > 0 || (d.sameTime && order != 0) {
+		return false
+	}
 	lp, rp := l.pits(), r.pits()
 	// Con algo fijado solo se comparan estados con las mismas paradas hechas y,
 	// mientras queden fijadas por delante, con los mismos niveles.
-	if fixedStops > 0 && (lp != rp || (lp < fixedStops && l.tank != r.tank)) {
+	if lp > rp || (d.sameStops && lp != rp) || (lp < d.fixedStops && l.tank != r.tank) || (d.sameFuel && l.tank[0] != r.tank[0]) {
 		return false
 	}
-	if risk && ((!l.worstFeasible && r.worstFeasible) || (l.worstFeasible && !r.worst.fits(l.worst))) {
+	if d.risk && ((!l.worstFeasible && r.worstFeasible) || (l.worstFeasible && !r.worst.fits(l.worst))) {
 		return false
 	}
-	if (str(get(m.input.FuelReserve, "kind")) == "percent" && l.used[0] != r.used[0]) ||
-		(str(get(m.input.VirtualEnergyReserve, "kind")) == "percent" && l.used[1] != r.used[1]) {
+	if (d.percent[0] && l.used[0] != r.used[0]) || (d.percent[1] && l.used[1] != r.used[1]) {
 		return false
 	}
-	rules := &m.input.EventRules
-	timed := m.dims.RaceDurationSeconds != nil
-	for _, d := range m.rules.DriverLimits {
-		timed = timed || len(d.UnavailableTime) > 0
-	}
-	if timed && timeCmp(float64(l.evaluation.TotalSeconds), float64(r.evaluation.TotalSeconds)) != 0 {
-		return false
-	}
-	if (rules.MinPitStops != nil || rules.MaxPitStops != nil || len(m.dims.DriverSequence) > 0) && lp != rp {
-		return false
-	}
-	if lp > rp || (m.fuelWeight > 0 && l.tank[0] != r.tank[0]) {
-		return false
-	}
-	if !l.drivers.equal(&r.drivers) || !l.tyre.equal(r.tyre) || l.age != r.age || !maps.Equal(l.tyreUsage, r.tyreUsage) {
-		return false
-	}
-	if l.covered != r.covered || l.mounted != r.mounted {
-		return false
-	}
-	return r.tank.fits(l.tank) && compareState(l, r) <= 0
+	return l.drivers.equal(&r.drivers) && l.tyre.equal(r.tyre) && maps.Equal(l.tyreUsage, r.tyreUsage) &&
+		(order < 0 || compareState(l, r) <= 0)
 }
 
 // Historias retenidas como mucho: al llegar al tope el resultado es
@@ -332,6 +340,17 @@ func solveExtended(ctx context.Context, original *Input, fixedList []FixedStop, 
 	if boundCertified {
 		clear(frontier)
 	}
+	rule := newDominance(m, risk, fixedStops)
+	// compared cuenta una comparación; false si se acaba el presupuesto. El reloj
+	// y la cancelación se miran cada 64.
+	compared := func() bool {
+		if iterations++; iterations > maxIterations {
+			reason = "iteration_budget_exhausted"
+		} else if iterations%64 == 0 && deadline.exceeded() {
+			reason = "deadline_exceeded"
+		}
+		return reason == "" && !(iterations%64 == 0 && cancelled(done))
+	}
 	timedRace := m.dims.RaceDurationSeconds != nil
 	byLapsThenTime := func(l, r state) int {
 		if timedRace && l.laps != r.laps {
@@ -413,7 +432,7 @@ search:
 							if completedReason(m, &decision) != "" {
 								continue
 							}
-							replayed, err := replayModel(m, &decision, nil, true)
+							replayed, err := replayModel(m, &decision, nil, true, false)
 							if err != nil {
 								return none, err
 							}
@@ -483,19 +502,10 @@ search:
 									target := frontier[end]
 									dominated := false
 									for i := range target {
-										iterations++
-										if iterations > maxIterations {
-											reason = "iteration_budget_exhausted"
+										if !compared() {
 											break search
 										}
-										if cancelled(done) {
-											return none, errCancelled
-										}
-										if deadline.exceeded() {
-											reason = "deadline_exceeded"
-											break search
-										}
-										if dominates(&target[i], &next, m, risk, fixedStops) {
+										if rule.over(&target[i], &next) {
 											dominated = true
 											break
 										}
@@ -506,19 +516,10 @@ search:
 									}
 									retained := target[:0]
 									for i := range target {
-										iterations++
-										if iterations > maxIterations {
-											reason = "iteration_budget_exhausted"
+										if !compared() {
 											break search
 										}
-										if cancelled(done) {
-											return none, errCancelled
-										}
-										if deadline.exceeded() {
-											reason = "deadline_exceeded"
-											break search
-										}
-										if dominates(&next, &target[i], m, risk, fixedStops) {
+										if rule.over(&next, &target[i]) {
 											pruned++
 											retainedStates--
 											retainedItems -= target[i].items()
@@ -546,6 +547,9 @@ search:
 			}
 		}
 	}
+	if cancelled(done) {
+		return none, errCancelled
+	}
 	if !partial {
 		if err := require(reason == "", "native_budget_exhausted: no se ha demostrado el óptimo"); err != nil {
 			return none, err
@@ -566,7 +570,7 @@ search:
 			continue
 		}
 		keys[key] = true
-		replayed, err := replayModel(m, &decision, nil, true)
+		replayed, err := replayModel(m, &decision, nil, true, true)
 		if err != nil {
 			return none, err
 		}

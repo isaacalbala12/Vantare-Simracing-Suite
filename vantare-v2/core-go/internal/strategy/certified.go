@@ -43,7 +43,7 @@ func onePit(done <-chan struct{}, m, worst, cost *model, risk bool, deadline lim
 	}
 	var candidates []ReplayResult
 	consider := func(decision DecisionVector) error {
-		replayed, err := replayModel(m, &decision, nil, true)
+		replayed, err := replayModel(m, &decision, nil, true, true)
 		if err != nil || !replayed.Feasible {
 			return nil // un plan que no se puede reproducir no es candidato
 		}

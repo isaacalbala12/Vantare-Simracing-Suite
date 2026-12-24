@@ -44,7 +44,8 @@ func TestDominanceKeepsStatesThatCanStillDiffer(t *testing.T) {
 		"más carga sin peso":         {model{}, heavier, base, true},
 		"más carga con peso":         {model{fuelWeight: 0.1}, heavier, base, false},
 	} {
-		if got := dominates(&c.l, &c.r, &c.m, false, 0); got != c.want {
+		rule := newDominance(&c.m, false, 0)
+		if got := rule.over(&c.l, &c.r); got != c.want {
 			t.Error(name, got)
 		}
 	}
@@ -255,7 +256,7 @@ func TestShortcutsStopWhenCancelled(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := trimLastPit(ctx.Done(), m, ReplayResult{}, limit{millis: -1}); err != errCancelled {
+	if _, err := trimLastPit(ctx.Done(), m, DecisionVector{}, limit{millis: -1}); err != errCancelled {
 		t.Error("recorte de la última parada:", err)
 	}
 }

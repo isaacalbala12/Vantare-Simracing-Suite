@@ -179,7 +179,7 @@ func replay(input *Input, decision *DecisionVector, initial *load) (ReplayResult
 	if err := validateShape(input, decision); err != nil {
 		return ReplayResult{}, err
 	}
-	return replayModel(m, decision, initial, true)
+	return replayModel(m, decision, initial, true, true)
 }
 
 func failed(result ReplayResult, decision *DecisionVector, code string) (ReplayResult, error) {
@@ -189,7 +189,9 @@ func failed(result ReplayResult, decision *DecisionVector, code string) (ReplayR
 	return result, nil
 }
 
-func replayModel(m *model, decision *DecisionVector, initial *load, complete bool) (ReplayResult, error) {
+// replayModel: complete exige meta, reserva y reglas; detail escribe el desglose
+// de cada parada, que solo hace falta en un plan que se publica.
+func replayModel(m *model, decision *DecisionVector, initial *load, complete, detail bool) (ReplayResult, error) {
 	var none ReplayResult
 	l, err := m.ledger(decision)
 	if err != nil {
@@ -281,9 +283,12 @@ func replayModel(m *model, decision *DecisionVector, initial *load, complete boo
 			return fail("tyre_choice_invalid")
 		}
 		pit.Compound, pit.TyreFitment = next.compound, next.fitment
-		full, seconds := m.pit(pit)
+		_, _, _, _, seconds := m.input.PitCost.times(float64(pit.FuelLiters), float64(pit.VEPercent), pit.ChangeTyres)
+		if detail {
+			pit = m.pit(pit)
+		}
 		r.service(l.service[index], tyreOption{next, pit.ChangeTyres}, seconds)
-		result.Decision.PitStops, result.Evaluation = append(result.Decision.PitStops, full), r.evaluation
+		result.Decision.PitStops, result.Evaluation = append(result.Decision.PitStops, pit), r.evaluation
 		stint := &result.Stints[index].Evaluation
 		stint.PitSeconds += F64(seconds)
 		stint.total()

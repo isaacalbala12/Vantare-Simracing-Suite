@@ -355,7 +355,7 @@ func (p *PitCost) times(fuelLiters, vePercent float64, changeTyres bool) (fuel, 
 }
 
 // pit completa una parada con su coste y su desglose.
-func (m *model) pit(requested PitDecision) (PitDecision, float64) {
+func (m *model) pit(requested PitDecision) PitDecision {
 	p := &m.input.PitCost
 	fuel, ve, tyre, service, total := p.times(float64(requested.FuelLiters), float64(requested.VEPercent), requested.ChangeTyres)
 	provenance := map[string]any{"kind": "derived", "sourceId": "strategy.solver.v2"}
@@ -382,5 +382,5 @@ func (m *model) pit(requested PitDecision) (PitDecision, float64) {
 			assumption("pit.virtualEnergy", "duration_seconds", number(ve)),
 			assumption("pit.serviceMode", "pit_service_mode", p.ServiceMode),
 		}}
-	return pit, total
+	return pit
 }

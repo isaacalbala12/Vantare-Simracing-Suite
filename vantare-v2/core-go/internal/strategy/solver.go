@@ -95,33 +95,34 @@ func solveInternal(ctx context.Context, input *Input, fixed []FixedStop, partial
 	return outcome, nil
 }
 
+// scalarStep es una parada y el tramo que la precede. prev es su posición en la
+// lista de pasos; la 0 es la salida.
 type scalarStep struct {
-	prev        *scalarStep
 	load        pair
 	count, lap  uint32
+	prev        int32
 	changeTyres bool
 }
 
-// scalarNode guarda solo los sumandos que la escalar mueve: pesa poco.
+// scalarNode guarda solo los sumandos que la escalar mueve. Sin punteros: el
+// recolector no recorre la frontera.
 type scalarNode struct {
-	path                           *scalarStep
 	green, degradation, pit, total F64
 	tank                           pair
 	stops                          int
 	windows, age                   uint32
+	path                           int32
 }
 
 // La clave lleva todo lo que decide el futuro de un plan, también la edad de
-// las ruedas.
+// las ruedas. Las ventanas no hacen falta: a una vuelta solo llegan planes con
+// las que ya se cerraron o la contienen, que son las mismas para todos.
 type scalarKey struct {
-	tank         pair
-	stops        int
-	windows, age uint32
+	tank       pair
+	stops, age uint32
 }
 
-func (n *scalarNode) key() scalarKey {
-	return scalarKey{n.tank, n.stops, n.windows, n.age}
-}
+func (n *scalarNode) key() scalarKey { return scalarKey{n.tank, uint32(n.stops), n.age} }
 
 // lapNodes son los planes que llegan a una vuelta. Se reciclan al pasarla.
 type lapNodes struct {
@@ -131,25 +132,40 @@ type lapNodes struct {
 
 func compareKeys(a, b scalarKey) int {
 	return cmp.Or(cmp.Compare(a.tank[0], b.tank[0]), cmp.Compare(a.tank[1], b.tank[1]), cmp.Compare(a.stops, b.stops),
-		cmp.Compare(a.windows, b.windows), cmp.Compare(a.age, b.age))
+		cmp.Compare(a.age, b.age))
 }
 
-// comparePaths compara parada a parada dos planes con las mismas paradas.
-func comparePaths(a, b *scalarStep) int {
+// roomy hace sitio para uno más doblando: append crece de cuarto en cuarto y en
+// una lista larga reserva el doble en total.
+func roomy[T any](list []T) []T {
+	if len(list) < cap(list) {
+		return list
+	}
+	return slices.Grow(list, max(len(list), 16))
+}
+
+type scalarSteps []scalarStep
+
+// compare compara parada a parada dos planes con las mismas paradas.
+func (s scalarSteps) compare(a, b int32) int {
 	if a == b {
 		return 0
 	}
-	return cmp.Or(comparePaths(a.prev, b.prev), cmp.Compare(a.lap, b.lap), cmp.Compare(a.load[0], b.load[0]), cmp.Compare(a.load[1], b.load[1]))
+	l, r := &s[a], &s[b]
+	return cmp.Or(s.compare(l.prev, r.prev), cmp.Compare(l.lap, r.lap), cmp.Compare(l.load[0], r.load[0]), cmp.Compare(l.load[1], r.load[1]))
 }
 
-// compareScalar: tiempo con tolerancia, menos paradas y paradas más tempranas.
-func compareScalar(l, r *scalarNode) int {
+// compareNodes: tiempo con tolerancia, menos paradas y paradas más tempranas.
+func (s scalarSteps) compareNodes(l, r *scalarNode) int {
 	a, b := float64(l.total), float64(r.total)
 	tolerance := float64(max(math.Abs(a), math.Abs(b), 1) * 1e-12)
 	if delta := a - b; math.Abs(delta) > tolerance {
 		return totalCmp(delta, 0)
 	}
-	return cmp.Or(cmp.Compare(l.stops, r.stops), comparePaths(l.path, r.path))
+	if l.stops != r.stops {
+		return cmp.Compare(l.stops, r.stops)
+	}
+	return s.compare(l.path, r.path)
 }
 
 func scalarResources(input *Input) (res resources, err error) {
@@ -220,8 +236,7 @@ func solveScalar(done <-chan struct{}, input *Input, fixedList []FixedStop, part
 	perLap, reserve := res.perLap(), res.reserve()
 	base, degradation := float64(input.BaseLapSeconds.Value), float64(input.DegradationPerLapSeconds.Value)
 	allWindows := uint32(1)<<len(rules.RequiredWindows) - 1
-	// Parada de prueba: solo se copia si el plan se queda en la frontera.
-	probe := &scalarStep{}
+	steps := make(scalarSteps, 1, 1024)
 	// stop detiene la búsqueda con el motivo: parcial, o error.
 	stop := func(why, message string) error {
 		if partial {
@@ -283,7 +298,7 @@ search:
 						(rules.MinPitStops != nil && stops < *rules.MinPitStops) || (rules.MaxPitStops != nil && stops > *rules.MaxPitStops) {
 						continue
 					}
-					if best == nil || compareScalar(&after, best) < 0 {
+					if best == nil || steps.compareNodes(&after, best) < 0 {
 						kept := after
 						best, bestLast = &kept, count
 					}
@@ -343,8 +358,10 @@ search:
 						seconds := F64(stopped)
 						next.pit += seconds
 						next.total += seconds
-						*probe = scalarStep{node.path, load, count, end, change}
-						next.path = probe
+						// Parada de prueba: solo se queda si el plan entra en la frontera.
+						tried := len(steps)
+						steps = append(roomy(steps), scalarStep{load, count, end, node.path, change})
+						next.path = int32(tried)
 						target := frontier[end]
 						if target == nil {
 							if n := len(spare); n > 0 {
@@ -357,31 +374,30 @@ search:
 						iterations++
 						k := next.key()
 						at, ok := target.index[k]
-						if ok && compareScalar(&next, &target.nodes[at]) >= 0 {
+						if ok {
+							// El plan que sale era el único con su última parada.
+							if old := &target.nodes[at]; steps.compareNodes(&next, old) < 0 {
+								steps[old.path], next.path = steps[tried], old.path
+								*old = next
+							}
+							steps = steps[:tried]
 							continue
 						}
-						step := *probe
-						next.path = &step
-						if ok {
-							target.nodes[at] = next
-						} else {
-							target.index[k] = len(target.nodes)
-							target.nodes = append(target.nodes, next)
-						}
+						target.index[k] = len(target.nodes)
+						target.nodes = append(roomy(target.nodes), next)
 					}
 				}
 			}
 		}
 		if current.index != nil {
 			clear(current.index)
-			clear(current.nodes)
 			current.nodes = current.nodes[:0]
 			spare = append(spare, current)
 		}
 	}
 	var result ResultV2
 	if best != nil {
-		result = best.result(input, bestLast)
+		result = best.result(input, steps, bestLast)
 		if err := result.balance(&res); err != nil {
 			return none, err
 		}
@@ -398,15 +414,17 @@ search:
 	return outcome, nil
 }
 
-func (n *scalarNode) result(input *Input, last uint32) ResultV2 {
+func (n *scalarNode) result(input *Input, steps scalarSteps, last uint32) ResultV2 {
 	expected := Evaluation{TotalSeconds: n.total, GreenSeconds: n.green, DegradationSeconds: n.degradation,
 		PitSeconds: n.pit, FormationSeconds: input.Formation.Seconds.Value}
 	out := ResultV2{Feasible: true, Expected: expected,
 		Stints: make([]uint32, n.stops+1), PitStops: make([]PitStop, n.stops)}
 	out.Stints[n.stops] = last
-	for i, s := n.stops-1, n.path; s != nil; i, s = i-1, s.prev {
+	for i, at := n.stops-1, n.path; at != 0; i-- {
+		s := &steps[at]
 		out.Stints[i] = s.count
 		out.PitStops[i] = PitStop{s.lap, F64(amount(s.load[0])), F64(amount(s.load[1])), s.changeTyres, input.PitCost.ServiceMode}
+		at = s.prev
 	}
 	return out
 }

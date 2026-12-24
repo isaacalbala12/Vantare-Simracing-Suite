@@ -272,10 +272,11 @@ export async function checkHomePhotos(
           mode === "fotos" ? 1 : 0,
         );
         if (mode === "respaldo")
-          await page.waitForFunction(() =>
-            (Reflect.get(window, "homePhotoCalls") as string[]).includes(
-              "preview.render",
-            ),
+          await page.waitForFunction(
+            () =>
+              (Reflect.get(window, "homePhotoCalls") as string[]).filter(
+                (call) => call === "preview.render",
+              ).length === 4,
           );
         const calls = await page.evaluate(
           () => Reflect.get(window, "homePhotoCalls") as string[],
@@ -284,12 +285,7 @@ export async function checkHomePhotos(
           calls,
           mode === "limite"
             ? []
-            : [
-                "studio.get",
-                ...Array<string>(mode === "fotos" ? 4 : 1).fill(
-                  "preview.render",
-                ),
-              ],
+            : ["studio.get", ...Array<string>(4).fill("preview.render")],
         );
       }
       const { violations } = await new AxeBuilder({ page }).analyze();

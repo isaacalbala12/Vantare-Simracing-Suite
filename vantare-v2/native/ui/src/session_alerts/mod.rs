@@ -37,12 +37,8 @@ impl SettingsPresentation for Settings {
     }
 }
 
-
-
 #[cfg(test)]
 use crate::widget_settings::SettingsDemand as _;
-
-
 
 pub(crate) struct Widget {
     settings: Settings,
@@ -270,12 +266,18 @@ mod tests {
     }
 
     #[test]
-    fn unproduced_finish_details_do_not_request_positions_or_laps() {
-        let demand = Settings::default().demand();
-        assert!(demand.contains(vantare_ipc::Signal::SessionInfo));
-        assert!(demand.contains(vantare_ipc::Signal::SessionClock));
-        assert!(!demand.contains(vantare_ipc::Signal::Positions));
-        assert!(!demand.contains(vantare_ipc::Signal::LapTimes));
+    fn finish_details_request_positions_and_laps_only_when_shown() {
+        for finished in [true, false] {
+            let demand = Settings {
+                finished,
+                ..Settings::default()
+            }
+            .demand();
+            assert!(demand.contains(vantare_ipc::Signal::SessionInfo));
+            assert!(demand.contains(vantare_ipc::Signal::SessionClock));
+            assert_eq!(demand.contains(vantare_ipc::Signal::Positions), finished);
+            assert_eq!(demand.contains(vantare_ipc::Signal::LapTimes), finished);
+        }
     }
 
     #[test]

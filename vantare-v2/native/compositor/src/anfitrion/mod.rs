@@ -6,6 +6,7 @@
 //! - [`mesa`]: qué se hace con cada cosa que llega. Aquí están las reglas.
 //! - [`puesto`]: un widget con su ventana; si falla, cae él solo.
 //! - [`lienzo`]: una escena sobre una superficie.
+//! - [`sonido`]: los pitidos que piden los widgets y el calendario que los da.
 // Geometría y tiempos: conversiones entre enteros pequeños y coma flotante.
 #![allow(
     clippy::cast_possible_truncation,
@@ -26,5 +27,6 @@ mod programa;
 #[cfg(test)]
 mod pruebas;
 mod puesto;
+mod sonido;
 
 pub use programa::ejecutar;

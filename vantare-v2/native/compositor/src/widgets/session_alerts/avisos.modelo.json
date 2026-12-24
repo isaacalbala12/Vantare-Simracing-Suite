@@ -1,0 +1,16 @@
+{ "modelo": "avisos/1",
+  "campos": {
+    "en_garaje": "bool",
+    "pausa": "bool",
+    "pausa_texto": "texto",
+    "a_la_vista": "bool",
+    "con_aviso": "bool",
+    "aviso": "texto",
+    "tono": { "enum": ["suave", "final", "terminada", "estudio"] },
+    "franja": "texto",
+    "contexto": "texto",
+    "titulo": "texto",
+    "detalle": "texto",
+    "valor": "texto",
+    "rotulo": "texto"
+  } }

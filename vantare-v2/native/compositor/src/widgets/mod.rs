@@ -4,6 +4,7 @@
 //! y devuelve su modelo. Lo demás lo pone `crate::anfitrion`, igual para todos.
 use serde_json::Value;
 use vantare_domain::format::Preferences;
+use vantare_domain::session_alerts::{CalendarInput, Tone};
 use vantare_domain::widget_settings::{Kind, Settings};
 
 use crate::comun::pausa::Foto;
@@ -13,6 +14,7 @@ pub mod broadcast_tower;
 pub mod car_damage_visual;
 pub mod delta;
 pub mod delta_trace;
+pub mod fastest_lap;
 pub mod fuel_strategy;
 pub mod head_to_head;
 pub mod input_telemetry;
@@ -24,8 +26,10 @@ mod pruebas;
 pub mod racing_flags;
 pub mod radar;
 pub mod relative;
+pub mod session_alerts;
 pub mod standings;
 pub mod track_map;
+pub mod track_weather;
 
 /// Lo que cambia de una llamada a otra sin ser del usuario ni de la foto.
 #[derive(Clone, Copy, Debug)]
@@ -36,6 +40,28 @@ pub struct Momento {
     pub zoom: f32,
     /// Movimiento reducido: sin destellos.
     pub reducido: bool,
+}
+
+/// Un pitido que pide un widget. Lo toca el anfitrión, y solo si el programa
+/// actual no lo ha tocado ya.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Sonido {
+    /// La misma para el mismo aviso en los dos programas.
+    pub clave: String,
+    pub tono: Tone,
+    /// De 1 a 100.
+    pub volumen: u8,
+}
+
+/// Un aviso ya dado. Lo recuerda el anfitrión para quien sustituya al widget que
+/// lo dio (al perder y recuperar los permisos nace otro): así no se repite.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Dado {
+    /// Qué aviso.
+    pub aviso: String,
+    /// La hora a la que se refiere, en milisegundos de `Momento::ahora`. Dice de
+    /// qué sesión es aunque el núcleo se haya reiniciado y la numere de nuevo.
+    pub hora: u64,
 }
 
 /// Un widget de una instancia de la disposición. Si entra en pánico, el
@@ -64,6 +90,21 @@ pub trait Widget {
     fn activo(&self) -> bool {
         false
     }
+    /// Las carreras del calendario, con su hora en milisegundos del reloj de
+    /// `Momento::ahora`. Dice si hay que volver a pedir el modelo.
+    fn agenda(&mut self, _carreras: &[CalendarInput], _ahora: f64) -> bool {
+        false
+    }
+    /// Lo que tiene que sonar desde la última vez que se preguntó.
+    fn sonidos(&mut self) -> Vec<Sonido> {
+        Vec::new()
+    }
+    /// Los avisos que ha dado desde la última vez que se preguntó.
+    fn dados(&mut self) -> Vec<Dado> {
+        Vec::new()
+    }
+    /// Recién nacido: los que dio el widget de antes.
+    fn recordar(&mut self, _dados: &[Dado]) {}
 }
 
 /// La línea de registro de un widget.
@@ -80,6 +121,7 @@ static TODOS: &[Definicion] = &[
     car_damage_visual::DEFINICION,
     delta::DEFINICION,
     delta_trace::DEFINICION,
+    fastest_lap::DEFINICION,
     fuel_strategy::DEFINICION,
     head_to_head::DEFINICION,
     input_telemetry::DEFINICION,
@@ -89,8 +131,10 @@ static TODOS: &[Definicion] = &[
     racing_flags::DEFINICION,
     radar::DEFINICION,
     relative::DEFINICION,
+    session_alerts::DEFINICION,
     standings::DEFINICION,
     track_map::DEFINICION,
+    track_weather::DEFINICION,
 ];
 
 pub fn todos() -> &'static [Definicion] {

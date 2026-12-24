@@ -74,6 +74,7 @@ pub fn project(snapshot: &Snapshot) -> Option<SessionInput> {
     }
     let elapsed = current_time(&s.session.elapsed_s);
     let timing = &s.session.timing;
+    let player = s.player_car();
     let phase = match timing.start_phase.current() {
         Some(StartPhase::Formation) => Some(Phase::Formation),
         Some(StartPhase::Countdown) => Some(Phase::Start),
@@ -94,9 +95,14 @@ pub fn project(snapshot: &Snapshot) -> Option<SessionInput> {
         finished_at_s: current_time(&timing.finished_at_s),
         next_kind: timing.next_kind.current().cloned(),
         next_starts_at_s: current_time(&timing.next_starts_at_s),
-        // Sin fuente LMU de fin real: no solicitar Positions/LapTimes para esta rama.
-        position: None,
-        best_lap_ms: None,
+        // El resultado del aviso de fin: tu puesto en la clase y tu mejor vuelta.
+        position: player
+            .and_then(|car| car.class_position.current().copied())
+            .filter(|position| *position > 0),
+        best_lap_ms: player
+            .and_then(|car| current_time(&car.best_lap_s))
+            .map(|seconds| (seconds * 1000.0).round() as u64)
+            .filter(|ms| *ms > 0),
         phase,
         distance_m: (phase == Some(Phase::Start))
             .then(|| current_time(&timing.distance_to_start_line_m))

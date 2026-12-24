@@ -103,6 +103,22 @@ func TestHuecoCortoYDatosCaducados(t *testing.T) {
 	}
 }
 
+// Un cero de golpe se comprueba; si dura, es verdad.
+func TestNivelCeroQueDura(t *testing.T) {
+	p, e := photo(), New(Config{})
+	e.Update(&p, 0)
+	p.State.Player.Fuel.LevelL.Value = 0
+	for _, tc := range []struct {
+		at   time.Duration
+		want Action
+	}{{time.Second, Finish}, {holdLimit, Finish}, {holdLimit + time.Second, Stop}} {
+		p.Origin.ReceivedAt = tc.at
+		if a := e.Update(&p, tc.at); a.Shown() != tc.want {
+			t.Fatalf("a %v: %+v", tc.at, a)
+		}
+	}
+}
+
 func TestLluvia(t *testing.T) {
 	p := photo()
 	e := New(Config{})

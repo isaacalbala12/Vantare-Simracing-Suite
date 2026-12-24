@@ -106,7 +106,7 @@ notificationScenes["notificaciones-completa-expandida"] = {
     await notificationScenes["notificaciones-completa"].prepare(page);
     await page
       .getByRole("button", {
-        name: /^(Contraer o ampliar navegación|Contraer barra)$/,
+        name: /^(Plegar|Desplegar) el menú/,
         exact: true,
       })
       .first()

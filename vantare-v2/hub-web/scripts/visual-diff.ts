@@ -384,7 +384,7 @@ async function capture(
         if (expanded !== (initialSidebar === "open"))
           await page
             .getByRole("button", {
-              name: /^(Contraer o ampliar navegación|Contraer barra)$/,
+              name: /^(Plegar|Desplegar) el menú/,
               exact: true,
             })
             .first()
@@ -521,7 +521,7 @@ async function capture(
             );
             await page
               .getByRole("button", {
-                name: /^(Contraer o ampliar navegación|Contraer barra)$/,
+                name: /^(Plegar|Desplegar) el menú/,
                 exact: true,
               })
               .first()

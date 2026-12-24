@@ -2,6 +2,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { SectionRailSlot, SectionTabsSlot } from "../app/SectionChrome";
 import { Glyph, type GlyphName } from "../assets/icons/Glyph";
 import { Icon, type IconName } from "../assets/icons/Icon";
+import { shellText } from "../i18n/shell.es";
 import { IconButton } from "./Button";
 import { Segmented } from "./Forms";
 import { TrackedCaps } from "./TrackedCaps";
@@ -80,7 +81,11 @@ function NavButton({
       className="v-nav-item"
       data-nav={item.id}
       aria-current={active ? "page" : undefined}
-      aria-label={collapsed ? item.label : undefined}
+      aria-label={
+        collapsed
+          ? [item.label, item.count].filter(Boolean).join(" ")
+          : undefined
+      }
       aria-disabled={item.locked ? true : undefined}
       title={item.locked ?? (collapsed ? item.label : undefined)}
       tabIndex={tabIndex}
@@ -209,13 +214,13 @@ export function Sidebar({
           className="v-nav-item v-account-link"
           data-nav="account"
           aria-current={active === "account" ? "page" : undefined}
-          aria-label={account.label}
+          aria-label={collapsed ? account.label : undefined}
           onClick={() => onSelect("account")}
         >
-          {account.avatar}
+          <span aria-hidden={!collapsed}>{account.avatar}</span>
           {!collapsed && (
             <>
-              <span className="v-nav-name">{account.name}</span>
+              <span className="v-nav-name">{account.name}</span>{" "}
               <small>{account.plan}</small>
             </>
           )}
@@ -348,10 +353,10 @@ export function SiblingSwitch({
 /** Lo de arriba del panel: apartados y pestañas de la sección. Sin nada, no ocupa. */
 export function SectionBar({ siblings }: { siblings?: ReactNode }) {
   return (
-    <div className="v-section-bar">
+    <section className="v-section-bar" aria-label={shellText.sectionTabs}>
       {siblings}
       <SectionTabsSlot />
-    </div>
+    </section>
   );
 }
 export function ContextRail({

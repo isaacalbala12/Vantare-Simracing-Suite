@@ -59,14 +59,14 @@ export async function checkSidebarProfiles(page: Page, base: string) {
       )
         await page
           .getByRole("button", {
-            name: /^(Contraer o ampliar navegación|Contraer barra)$/,
+            name: /^(Plegar|Desplegar) el menú/,
             exact: true,
           })
           .first()
           .click();
       // Profiles only load while the sidebar is expanded; navigate afterwards.
       await page.locator(".v-sidebar-profiles").waitFor({ state: "attached" });
-      await page.getByRole("button", { name: /^Launcher(, ?\d+)?$/ }).click();
+      await page.getByRole("button", { name: /^Lanzador$/ }).click();
       await page.locator(".v-launcher-page").waitFor({ state: "attached" });
       await page.evaluate(async () => {
         await document.fonts.ready;
@@ -128,7 +128,7 @@ export async function checkSidebarProfiles(page: Page, base: string) {
           };
           const nav = [
             ...document.querySelectorAll<HTMLElement>(
-              ".v-nav-group button[data-nav]",
+              ".v-nav-sections > [data-nav]",
             ),
           ];
           const rows = [
@@ -136,12 +136,9 @@ export async function checkSidebarProfiles(page: Page, base: string) {
           ];
           const footerRows = [
             ...document.querySelectorAll<HTMLElement>(
-              ".v-sidebar-expanded-footer .v-sidebar-footer-row",
+              ".v-sidebar-footer > [data-nav]",
             ),
           ];
-          const palette = document.querySelector<HTMLElement>(
-            ".v-sidebar-expanded-footer .v-sidebar-palette",
-          );
           return {
             sidebar: box(sidebar),
             footer: box(footer),
@@ -167,7 +164,6 @@ export async function checkSidebarProfiles(page: Page, base: string) {
               label: node.textContent?.replace(/\s+/g, " ").trim() ?? "",
               ...box(node),
             })),
-            palette: palette ? box(palette) : null,
             scrollers: [...sidebar.querySelectorAll<HTMLElement>("*")]
               .filter(scrolls)
               .map((node) => (node.getAttribute("class") ?? "").slice(0, 40)),
@@ -200,10 +196,10 @@ export async function checkSidebarProfiles(page: Page, base: string) {
         `Positive control: sidebar profiles must exist at ${at}`,
       );
       assert.ok(
-        first.nav.length >= 8,
+        first.nav.length === 6,
         `Positive control: the navigation must list every section at ${at}`,
       );
-      for (const label of ["Estrategia", "Ingeniero"])
+      for (const label of ["Estrategia", "Análisis"])
         assert.ok(
           first.nav.some((item) => item.label.startsWith(label)),
           `Positive control: «${label}» must be in the navigation at ${at}`,
@@ -245,31 +241,13 @@ export async function checkSidebarProfiles(page: Page, base: string) {
         first.list.bottom <= first.footer.top + 0.5,
         `${at}: the profile list reaches into the footer (${first.list.bottom} > ${first.footer.top})`,
       );
-      // (a2) #2645: the compact rows belong to `max-height: 767px` only, so the
-      // sizes above the threshold must keep the 40 px rows of the expanded bar.
-      if (height > 767) {
-        assert.ok(
-          first.footerRows.length >= 2,
-          `Positive control: footer rows (Contraer barra, Ajustes) at ${at}`,
-        );
-        for (const item of first.nav)
-          assert.equal(
-            item.height,
-            40,
-            `${at}: navigation entry «${item.label}» must keep the 40 px row above 767 px (${item.height} px)`,
-          );
-        for (const row of first.footerRows)
-          assert.equal(
-            row.height,
-            40,
-            `${at}: footer row «${row.label}» must keep the 40 px row above 767 px (${row.height} px)`,
-          );
-        assert.equal(
-          first.palette?.height,
-          40,
-          `${at}: the themes selector must keep its 40 px row above 767 px (${first.palette?.height} px)`,
-        );
-      }
+      // (a2) Todas las filas del menú miden lo mismo, a cualquier alto.
+      assert.ok(
+        first.footerRows.length >= 3,
+        `Positive control: footer rows (Pruebas, Ajustes, cuenta) at ${at}`,
+      );
+      for (const row of [...first.nav, ...first.footerRows])
+        assert.equal(row.height, 34, `${at}: «${row.label}» mide 34 px`);
 
       const rowHeight = first.rows[0]?.height ?? 0;
       // #2645: «PERFILES» must show at least one whole profile at every size,

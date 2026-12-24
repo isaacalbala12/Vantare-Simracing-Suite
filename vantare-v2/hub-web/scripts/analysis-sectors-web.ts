@@ -35,7 +35,7 @@ export async function open(page: Page, base: string, test: Case) {
   await page.locator(".v-an-laps").waitFor();
   if (test.rail)
     await page
-      .getByRole("button", { name: "Contraer o ampliar información" })
+      .getByRole("button", { name: "Mostrar u ocultar la columna de ayuda" })
       .click();
   if (test.view === "comparar") {
     const [a, b] = pairs[test.scene];

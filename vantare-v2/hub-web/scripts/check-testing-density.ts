@@ -11,7 +11,7 @@ export async function checkTestingDensity(page: Page, base: string) {
       await page.setViewportSize({ width, height });
       await page.goto(`${base}?escena=testing-tester-reference`);
       await page
-        .getByRole("button", { name: "Testing Center", exact: true })
+        .getByRole("button", { name: "Pruebas y novedades", exact: true })
         .click();
       await page.locator(".v-testing-summary").waitFor();
       for (const scheme of ["dark", "light"]) {
@@ -27,7 +27,7 @@ export async function checkTestingDensity(page: Page, base: string) {
           )
             await page
               .getByRole("button", {
-                name: /^(Contraer o ampliar navegación|Contraer barra)$/,
+                name: /^(Plegar|Desplegar) el menú/,
                 exact: true,
               })
               .first()

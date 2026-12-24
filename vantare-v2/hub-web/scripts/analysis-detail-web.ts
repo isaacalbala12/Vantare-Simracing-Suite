@@ -188,7 +188,7 @@ try {
         if (scene.startsWith("settings")) {
           if (width === 900) {
             const toggle = page.locator(".v-titlebar").getByRole("button", {
-              name: "Contraer o ampliar información",
+              name: "Mostrar u ocultar la columna de ayuda",
               exact: true,
             });
             if ((await toggle.getAttribute("aria-expanded")) === "true")

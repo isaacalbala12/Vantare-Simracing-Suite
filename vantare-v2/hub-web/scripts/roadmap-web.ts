@@ -3,6 +3,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import { chromium } from "playwright-core";
+import { openRoadmap } from "./nav.ts";
 import { webQaPreview } from "./web-qa";
 
 const evidence = resolve(
@@ -26,7 +27,7 @@ try {
   assert.ok(origin);
   for (const scheme of ["dark", "light"]) {
     await page.goto(`${origin}?escena=roadmap-base`);
-    await page.getByRole("button", { name: "Roadmap", exact: true }).click();
+    await openRoadmap(page);
     await page.getByRole("tab", { name: "Circuito", exact: true }).click();
     await page.evaluate(async () => {
       await document.fonts.ready;
@@ -63,7 +64,7 @@ try {
     );
   }
   await page.goto(`${origin}?escena=roadmap-error`);
-  await page.getByRole("button", { name: "Roadmap", exact: true }).click();
+  await openRoadmap(page);
   await page.getByText("Rework - Roadmap", { exact: true }).waitFor();
   await page
     .getByText("No se pudo actualizar. Se conserva la última publicación.", {

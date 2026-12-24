@@ -216,7 +216,7 @@ async function rules(page: Page) {
 }
 async function pilot(page: Page) {
   await fill(page, {
-    "Nombre del piloto": "Isaac Albalá",
+    "Nombre del piloto": "Marco Vidal",
     Iniciales: "IA",
     "Ritmo por vuelta": "90,472",
   });

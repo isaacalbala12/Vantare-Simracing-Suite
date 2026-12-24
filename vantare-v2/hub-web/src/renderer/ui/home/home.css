@@ -173,3 +173,12 @@
 .h .v-first-step small {
   font-size: var(--h-body);
 }
+/* 1280×720, la ventana más pequeña: una salida menos, nada cortado. */
+@media (max-height: 759px) {
+  :root {
+    --h-row: calc(38px * var(--density));
+  }
+  .h-split > :nth-child(n + 3) .h-row:nth-child(n + 4) {
+    display: none;
+  }
+}

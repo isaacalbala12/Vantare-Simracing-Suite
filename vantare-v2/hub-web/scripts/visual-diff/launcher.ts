@@ -6,13 +6,13 @@ export const launcherScenes: Record<string, VisualScene> = {
   "launcher-base": {
     mock: "launcher-base",
     async prepare(page) {
-      await page.getByRole("button", { name: /^Launcher(, ?\d+)?$/ }).click();
+      await page.getByRole("button", { name: /^Lanzador$/ }).click();
       await page
         .getByRole("heading", { name: /Creador de Contenido/ })
         .waitFor();
       const toggle = page
         .getByRole("button", {
-          name: /^(Contraer o ampliar navegación|Contraer barra)$/,
+          name: /^(Plegar|Desplegar) el menú/,
           exact: true,
         })
         .first();
@@ -149,13 +149,13 @@ launcherScenes["launcher-decision"] = {
   async prepare(page) {
     const toggle = page
       .getByRole("button", {
-        name: /^(Contraer o ampliar navegación|Contraer barra)$/,
+        name: /^(Plegar|Desplegar) el menú/,
         exact: true,
       })
       .first();
     if ((await toggle.getAttribute("aria-expanded")) === "true")
       await toggle.click();
-    await page.getByRole("button", { name: /^Launcher(, ?\d+)?$/ }).click();
+    await page.getByRole("button", { name: /^Lanzador$/ }).click();
     await page
       .getByRole("dialog")
       .filter({ hasText: "Decisión de lanzamiento" })

@@ -156,5 +156,6 @@ it("says why a section stays closed, and never opens it without the right", () =
   expect(closed("calendar", { ...tester, calendar: false })).toBe("tester");
   expect(closed("calendar", { ...tester, tester: false })).toBe("tester");
   expect(closed("calendar", { ...tester, blocked: true })).toBe("blocked");
+  expect(closed("calendar", anonymous)).toBe("blocked");
   expect(closed("home", anonymous)).toBeUndefined();
 });

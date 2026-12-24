@@ -2,152 +2,116 @@ import assert from "node:assert/strict";
 import type { Page } from "playwright-core";
 import { homeScenes } from "./visual-diff/home";
 
+/**
+ * Inicio con la maqueta A, en cada estado y tamaño: nada se sale ni se corta,
+ * los paneles de una fila miden lo mismo, la línea de horas no pisa rótulos y
+ * al botón principal se llega con pocos tabuladores.
+ */
 export async function checkHomeDensity(original: Page, base: string) {
   const browser = original.context().browser();
   assert.ok(browser, "Chromium browser is available for the isolated check");
-  const context = await browser.newContext();
-  try {
-    for (const scene of [
-      "inicio-base",
-      "inicio-vacio",
-      "inicio-cargando",
-      "inicio-error",
-    ]) {
-      for (const [width, height] of [
+  const context = await browser.newContext({
+    timezoneId: "Europe/Madrid",
+    locale: "es-ES",
+    reducedMotion: "reduce",
+  });
+  const jobs = Object.entries(homeScenes).flatMap(([scene, adapter]) =>
+    (
+      [
         [1440, 900],
         [1280, 800],
-      ]) {
-        const page = await context.newPage();
-        page.setDefaultTimeout(15000);
-        try {
-          await page.setViewportSize({ width, height });
-          await page.goto(
-            `${base}?escena=visual-dark:${homeScenes[scene].mock}`,
-          );
-          await homeScenes[scene].prepare(page);
-          await page.evaluate(async () => {
-            await document.fonts.ready;
-          });
-          for (const scheme of ["dark", "light"]) {
-            await page.evaluate((value) => {
-              document.documentElement.dataset.scheme = value;
-            }, scheme);
-            for (const expanded of [false, true]) {
-              const sidebar = page.locator(".v-sidebar");
-              if (
-                (await sidebar.evaluate(
-                  (node) => !node.classList.contains("v-sidebar--collapsed"),
-                )) !== expanded
-              )
-                await page
-                  .getByRole("button", {
-                    name: /^(Contraer o ampliar navegación|Contraer barra)$/,
-                  })
-                  .first()
-                  .click();
-              assert.equal(
-                await sidebar.evaluate(
-                  (node) => !node.classList.contains("v-sidebar--collapsed"),
-                ),
-                expanded,
-                "Requested sidebar state is actually active",
-              );
-              const title = page.locator(".v-home-hero h1");
-              assert.equal(
-                await title.count(),
-                1,
-                "Positive control: greeting exists",
-              );
-              assert.equal(
-                await title.evaluate((node) => getComputedStyle(node).fontSize),
-                height < 820 ? "38px" : "46px",
-              );
-              assert.equal(
-                await title.evaluate(
-                  (node) => getComputedStyle(node).lineHeight,
-                ),
-                height < 820 ? "40px" : "48px",
-              );
-              const description = page.locator(".v-home-hero-description");
-              assert.equal(
-                await description.count(),
-                1,
-                "Positive control: optional description exists",
-              );
-              assert.equal(
-                await description.isVisible(),
-                height >= 820 && scene !== "inicio-cargando",
-              );
-              const templates = page.locator(".v-home-templates > button");
-              assert.equal(
-                await templates.count(),
-                4,
-                "Positive control: all template data remains present",
-              );
-              assert.equal(
-                await page
-                  .locator(".v-home-templates > button:visible")
-                  .count(),
-                height < 820 && scene !== "inicio-cargando" ? 2 : 4,
-                "Compact templates keep only the native first row; loading retains four placeholders",
-              );
-              if (height < 820) {
-                const errorRail =
-                  (await page.locator(".v-home-rail--error").count()) > 0;
-                const status = await page
-                  .locator(".v-home-rail-status")
-                  .boundingBox();
-                assert.ok(
-                  status &&
-                    Math.abs(status.height - (errorRail ? 324 : 274)) <= 1,
-                  "Template rail follows the compact hero, including the access-error banner",
-                );
-              }
-              if (height < 820 && scene === "inicio-error") {
-                const hero = await page.locator(".v-home-hero").boundingBox();
-                const templates = await page
-                  .locator(".v-home-template-section")
-                  .boundingBox();
-                assert.ok(
-                  hero && templates,
-                  "Positive control: hero and templates exist",
-                );
-                const gap = templates.y - (hero.y + hero.height);
-                assert.ok(
-                  gap >= 8 && gap <= 18,
-                  `Native compact access-error templates follow the hero without an extra row gap: ${gap}`,
-                );
-              }
-              if (scene === "inicio-error") {
-                assert.equal(await page.locator(".v-home-error").count(), 1);
-                assert.ok(
-                  await page.locator(".v-home-error").isVisible(),
-                  "Critical access warning must remain visible in compact mode",
-                );
-              }
-              if (scene !== "inicio-cargando") {
-                const action = page
-                  .locator(".v-home-hero-actions button:not(:disabled)")
-                  .first();
-                assert.ok(
-                  (await action.count()) > 0,
-                  "Positive control: a usable hero action exists",
-                );
-                await action.focus();
-                assert.ok(
-                  await action.evaluate(
-                    (node) => node === document.activeElement,
-                  ),
-                  "Hero actions keep keyboard focus",
-                );
-              }
-            }
-          }
-        } finally {
-          await page.close();
-        }
+        [1280, 720],
+      ] as const
+    ).map((size) => ({ scene, adapter, size })),
+  );
+  async function run({ scene, adapter, size }: (typeof jobs)[number]) {
+    const [width, height] = size;
+    const at = `${scene} ${width}×${height}`;
+    const page = await context.newPage();
+    page.setDefaultTimeout(15000);
+    try {
+      await page.setViewportSize({ width, height });
+      await page.goto(`${base}?escena=visual-dark:${adapter.mock}`);
+      await adapter.prepare(page);
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      const found = await page.evaluate(() => {
+        const home = document.querySelector<HTMLElement>(".h-page");
+        if (!home) throw new Error("Inicio no se ha pintado");
+        const box = (node: Element) => node.getBoundingClientRect();
+        const bounds = box(home);
+        const outside = [...home.querySelectorAll("button, h1, h2, small, b")]
+          .filter((node) => {
+            const { left, right, bottom, width } = box(node);
+            return (
+              width > 0 &&
+              (left < bounds.left - 1 ||
+                right > bounds.right + 1 ||
+                bottom > bounds.bottom + 1)
+            );
+          })
+          .map((node) => node.textContent?.slice(0, 40));
+        const cut = [...home.querySelectorAll("button, h1, h2")]
+          .filter((node) => node.scrollWidth > node.clientWidth + 1)
+          .map((node) => node.textContent?.slice(0, 40));
+        const sections = [
+          ...home.querySelectorAll(".h-split > .h-section"),
+        ].map((node) => box(node));
+        const uneven = sections.filter((section, index) => {
+          const pair = sections[index % 2 ? index - 1 : index + 1];
+          return pair && Math.abs(pair.height - section.height) > 1;
+        }).length;
+        const labels = [
+          ...home.querySelectorAll(
+            '.v-hours li:not([data-label="none"]) > span',
+          ),
+        ].map((node) => box(node));
+        const overlap = labels.some((one, index) =>
+          labels
+            .slice(index + 1)
+            .some(
+              (two) =>
+                one.left < two.right &&
+                two.left < one.right &&
+                one.top < two.bottom &&
+                two.top < one.bottom,
+            ),
+        );
+        const strip = home.querySelector(".v-hours");
+        const spill =
+          !!strip && labels.some((label) => label.bottom > box(strip).bottom);
+        return { outside, cut, uneven, overlap, spill };
+      });
+      assert.deepEqual(
+        found,
+        { outside: [], cut: [], uneven: 0, overlap: false, spill: false },
+        at,
+      );
+      if (scene === "inicio-carrera") {
+        // El contenido va antes que el menú: revisión, «13 tabuladores».
+        await page.locator(".v-shell-main").focus();
+        let steps = 0;
+        do {
+          await page.keyboard.press("Tab");
+          steps++;
+        } while (
+          steps < 10 &&
+          !(await page.evaluate(() =>
+            document.activeElement?.classList.contains("v-button--primary"),
+          ))
+        );
+        assert.ok(steps <= 3, `${at}: ${steps} tabuladores hasta Lanzar`);
       }
+    } finally {
+      await page.close();
     }
+  }
+  try {
+    const queue = [...jobs];
+    await Promise.all(
+      Array.from({ length: 3 }, async () => {
+        for (let job = queue.shift(); job; job = queue.shift()) await run(job);
+      }),
+    );
   } finally {
     await context.close();
   }

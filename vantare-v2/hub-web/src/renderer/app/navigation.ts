@@ -125,7 +125,7 @@ export function closed(
   analisisBeta?: boolean,
 ): Closed | undefined {
   if (section === "calendar")
-    return access.blocked
+    return access.blocked || !access.verified
       ? "blocked"
       : visible(section, access) && access.calendar
         ? undefined

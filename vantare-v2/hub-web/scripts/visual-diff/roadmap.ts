@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
+import { openRoadmap } from "../nav.ts";
 import type { VisualScene } from "./scenes.ts";
 export const roadmapScenes: Record<string, VisualScene> = {
   "roadmap-publicado": {
     mock: "roadmap-published",
     async prepare(page) {
-      await page.getByRole("button", { name: "Roadmap", exact: true }).click();
+      await openRoadmap(page);
       await page.getByRole("tab", { name: "Circuito", exact: true }).click();
       await page.locator(".v-roadmap-hero h2").waitFor();
     },
@@ -38,7 +39,7 @@ export const roadmapScenes: Record<string, VisualScene> = {
   "roadmap-tablero": {
     mock: "roadmap-base",
     async prepare(page) {
-      await page.getByRole("button", { name: "Roadmap", exact: true }).click();
+      await openRoadmap(page);
       await page.getByRole("tab", { name: "Tablero", exact: true }).click();
       await page
         .getByText("Sin hitos publicados", { exact: true })
@@ -49,7 +50,7 @@ export const roadmapScenes: Record<string, VisualScene> = {
   "roadmap-temporada": {
     mock: "roadmap-base",
     async prepare(page) {
-      await page.getByRole("button", { name: "Roadmap", exact: true }).click();
+      await openRoadmap(page);
       await page.getByRole("tab", { name: "Temporada", exact: true }).click();
       await page
         .getByText("Sin versiones o fechas previstas publicadas", {
@@ -61,7 +62,7 @@ export const roadmapScenes: Record<string, VisualScene> = {
   "roadmap-base": {
     mock: "roadmap-base",
     async prepare(page) {
-      await page.getByRole("button", { name: "Roadmap", exact: true }).click();
+      await openRoadmap(page);
       await page.getByRole("tab", { name: "Circuito", exact: true }).click();
       await page
         .getByText("Aún no hay hitos actuales publicados", { exact: true })

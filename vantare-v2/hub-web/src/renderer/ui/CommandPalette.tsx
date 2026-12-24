@@ -76,15 +76,20 @@ export function CommandPalette({
       setQuery("");
     } else committed.current = false;
   }, [open]);
-  const filtered = commands.filter((item) =>
-    plain(query)
-      .split(" ")
-      .every((word) =>
-        plain(`${item.label} ${item.meta ?? ""} ${item.trail ?? ""}`).includes(
-          word,
-        ),
-      ),
-  );
+  const words = plain(query);
+  const filtered = commands
+    .filter((item) => {
+      const text = plain(
+        `${item.label} ${item.meta ?? ""} ${item.trail ?? ""}`,
+      );
+      return words.split(" ").every((word) => text.includes(word));
+    })
+    // Lo que lleva en el nombre justo lo escrito, primero.
+    .sort(
+      (a, b) =>
+        Number(plain(b.label).includes(words)) -
+        Number(plain(a.label).includes(words)),
+    );
   return (
     <Dialog.Root
       open={open}

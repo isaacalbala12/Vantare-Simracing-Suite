@@ -145,7 +145,6 @@
   --surface-2: var(--h-popover);
   --surface-3: oklch(0.285 0.002 286);
   --surface-elevated: var(--h-muted);
-  --surface-panel: var(--h-card);
   --grad-neo: linear-gradient(var(--h-card), var(--h-card));
   --grad-nav-active: linear-gradient(var(--h-muted), var(--h-muted));
 }
@@ -156,7 +155,6 @@
   --surface-2: oklch(0.96 0.001 106);
   --surface-3: oklch(0.93 0.002 106);
   --surface-elevated: var(--h-muted);
-  --surface-panel: var(--h-card);
   --grad-neo: linear-gradient(var(--h-card), var(--h-card));
   --grad-nav-active: linear-gradient(var(--h-muted), var(--h-muted));
 }

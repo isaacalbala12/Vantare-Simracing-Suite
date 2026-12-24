@@ -3,6 +3,7 @@ import { writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "playwright-core";
+import { openRoadmap } from "./nav.ts";
 import { accountScenes } from "./visual-diff/account.ts";
 import { calendarScenes } from "./visual-diff/calendar-scenes.ts";
 import { homeScenes } from "./visual-diff/home.ts";
@@ -58,12 +59,12 @@ const settingsTabs = [
 ] as const;
 
 const screens: Screen[] = [
-  {
-    id: "inicio",
-    name: "Inicio",
-    mock: "inicio-base",
-    prepare: (page) => homeScenes["inicio-base"].prepare(page),
-  },
+  ...Object.entries(homeScenes).map(([id, scene]) => ({
+    id,
+    name: `Inicio · ${id}`,
+    mock: scene.mock,
+    prepare: scene.prepare,
+  })),
   {
     id: "launcher-perfiles",
     name: "Launcher · Perfiles",
@@ -71,7 +72,7 @@ const screens: Screen[] = [
 
     prepare: async (page) => {
       await mainNav(page)
-        .getByRole("button", { name: /^Launcher(, ?\d+)?$/ })
+        .getByRole("button", { name: /^Lanzador$/ })
         .click();
       await page.locator(".v-launcher-profiles").waitFor();
       await selectTab(page, "Perfiles");
@@ -84,7 +85,7 @@ const screens: Screen[] = [
 
     prepare: async (page) => {
       await mainNav(page)
-        .getByRole("button", { name: /^Launcher(, ?\d+)?$/ })
+        .getByRole("button", { name: /^Lanzador$/ })
         .click();
       await page.locator(".v-launcher-profiles").waitFor();
       await selectTab(page, "Perfiles");
@@ -97,7 +98,7 @@ const screens: Screen[] = [
 
     prepare: async (page) => {
       await mainNav(page)
-        .getByRole("button", { name: /^Launcher(, ?\d+)?$/ })
+        .getByRole("button", { name: /^Lanzador$/ })
         .click();
       await page.locator(".v-launcher-profiles").waitFor();
       await selectTab(page, "Aplicaciones");
@@ -126,7 +127,7 @@ const screens: Screen[] = [
     mock: "testing-tester-reference",
     prepare: async (page) => {
       await mainNav(page)
-        .getByRole("button", { name: "Testing Center", exact: true })
+        .getByRole("button", { name: "Pruebas y novedades", exact: true })
         .click();
       await page.locator(".v-testing-summary").waitFor();
     },
@@ -136,9 +137,7 @@ const screens: Screen[] = [
     name: "Roadmap",
     mock: "roadmap-base",
     prepare: async (page) => {
-      await mainNav(page)
-        .getByRole("button", { name: "Roadmap", exact: true })
-        .click();
+      await openRoadmap(page);
       await page.locator(".v-roadmap").waitFor();
     },
   },

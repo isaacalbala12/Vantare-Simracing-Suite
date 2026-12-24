@@ -56,8 +56,8 @@ export const frameText = {
     },
     blocked: {
       calendar: [
-        "Calendario está bloqueado.",
-        "Tu licencia no se ha podido comprobar. Míralo en Cuenta.",
+        "Calendario está cerrado.",
+        "No se ha podido comprobar tu acceso. Míralo en Cuenta.",
       ],
       strategy: ["", ""],
       analysis: ["", ""],

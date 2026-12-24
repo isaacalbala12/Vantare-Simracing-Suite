@@ -30,7 +30,7 @@ export const questionnaireNoteScenes: Record<string, VisualScene> = {
     async prepare(page) {
       await page
         .getByRole("navigation", { name: "Navegación principal" })
-        .getByRole("button", { name: "Testing Center", exact: true })
+        .getByRole("button", { name: "Pruebas y novedades", exact: true })
         .click();
       await page
         .getByRole("tab", { name: "Cuestionarios", exact: true })

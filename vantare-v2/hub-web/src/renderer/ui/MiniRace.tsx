@@ -68,7 +68,9 @@ export function MiniProgress({
         <button
           type="button"
           className="v-mini-text"
-          aria-label={collapsed ? `${title} · ${openLabel}` : undefined}
+          aria-label={
+            collapsed ? `${count || "…"} · ${title} · ${openLabel}` : undefined
+          }
           onClick={onOpen}
         >
           <b>{collapsed ? count || "…" : title}</b>{" "}

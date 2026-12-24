@@ -115,4 +115,3 @@ it("groups a Friday small-hours event on Thursday while keeping Friday density",
   expect(week.facts?.[2].total).toBe(0);
   expect(week.facts?.[3].total).toBe(1);
 });
-

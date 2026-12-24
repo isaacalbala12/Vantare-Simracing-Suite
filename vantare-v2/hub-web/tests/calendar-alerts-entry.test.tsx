@@ -122,9 +122,7 @@ vi.mock("../src/renderer/app/Race", () => {
   };
 });
 const openSeries = () =>
-  fireEvent.click(
-    screen.getByRole("button", { name: "Ver toda la semana" }),
-  );
+  fireEvent.click(screen.getByRole("button", { name: "Ver toda la semana" }));
 afterEach(() => {
   cleanup();
   api.request.mockReset();

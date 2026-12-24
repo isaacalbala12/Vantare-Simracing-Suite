@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type {
   CalendarAlerts,
   CalendarSchedule,
@@ -17,12 +18,9 @@ import { PageHead } from "../kit/Page";
 import { Empty } from "../kit/State";
 import { capital, classNames, dayName, raceLength } from "./format";
 import { Phases } from "./Phases";
-import type { ReactNode } from "react";
 
-const session = (
-  series: CalendarSchedule["series"][number],
-  name: string,
-) => series.sessions.find((s) => s.name === name)?.durationMin;
+const session = (series: CalendarSchedule["series"][number], name: string) =>
+  series.sessions.find((s) => s.name === name)?.durationMin;
 
 export function Events({
   schedule,
@@ -111,7 +109,11 @@ export function Events({
               ],
             ];
             return (
-              <article className="h-panel" key={series.id} aria-label={series.name}>
+              <article
+                className="h-panel"
+                key={series.id}
+                aria-label={series.name}
+              >
                 <Fill color={raceText.color(series)} progress={0}>
                   <div className="v-cal-panel-title">
                     <h2>
@@ -190,7 +192,9 @@ export function Events({
                         </div>
                       ))}
                     </dl>
-                    {series.notes.some((note) => note.includes("tracerudp")) && (
+                    {series.notes.some((note) =>
+                      note.includes("tracerudp"),
+                    ) && (
                       <p className="v-cal-note v-cal-warn">{text.events.udp}</p>
                     )}
                   </div>

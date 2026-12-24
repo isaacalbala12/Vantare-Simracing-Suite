@@ -294,9 +294,10 @@ it("moves between weeks: unpublished is empty and the past one is read-only", ()
   expect(title()).toBe("6 oct a 12 oct");
   fireEvent.click(screen.getByRole("button", { name: text.agenda.next }));
   expect(screen.getByText(text.agenda.unpublished)).toBeTruthy();
-  expect(
-    screen.getByRole("button", { name: text.agenda.next }),
-  ).toHaveProperty("disabled", true);
+  expect(screen.getByRole("button", { name: text.agenda.next })).toHaveProperty(
+    "disabled",
+    true,
+  );
   fireEvent.click(screen.getByRole("button", { name: text.agenda.today }));
   fireEvent.click(screen.getByRole("button", { name: text.agenda.previous }));
   expect(screen.getByText(text.agenda.past)).toBeTruthy();
@@ -340,9 +341,7 @@ it("shows the day with every departure of an event and moves day by day", () => 
 });
 it("shows the month, opens a day and an event, and navigates", () => {
   const open = vi.fn();
-  show(
-    <AgendaHarness initial={{ span: "month", offset: 0 }} onOpen={open} />,
-  );
+  show(<AgendaHarness initial={{ span: "month", offset: 0 }} onOpen={open} />);
   expect(title()).toBe("Octubre 2026");
   fireEvent.click(
     screen.getAllByRole("button", { name: "10 Hours of Road Atlanta" })[0],
@@ -434,9 +433,7 @@ it("lists what is ahead, removes alerts and says there is no history", () => {
   expect(change).toHaveBeenLastCalledWith(
     expect.objectContaining({ kind: "slot", enabled: false }),
   );
-  fireEvent.click(
-    screen.getAllByRole("button", { name: text.mine.sheet })[0],
-  );
+  fireEvent.click(screen.getAllByRole("button", { name: text.mine.sheet })[0]);
   expect(sheet).toHaveBeenCalledOnce();
   fireEvent.click(screen.getByRole("button", { name: text.mine.settings }));
   expect(settings).toHaveBeenCalledOnce();

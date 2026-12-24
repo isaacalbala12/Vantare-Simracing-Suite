@@ -3,6 +3,8 @@ import type {
   CalendarAlerts,
   CalendarView,
 } from "../../../contract/generated/calendar";
+import { Glyph } from "../../assets/icons/Glyph";
+import { Icon } from "../../assets/icons/Icon";
 import { calendarDayText } from "../../i18n/calendarDay";
 import { calendarHubText as text } from "../../i18n/calendarHub";
 import { calendarMonthText } from "../../i18n/calendarMonth";
@@ -13,8 +15,6 @@ import { Button, IconButton } from "../Button";
 import { civilDay, datePart } from "../calendarDate";
 import { Segmented } from "../Forms";
 import { PageHead } from "../kit/Page";
-import { Glyph } from "../../assets/icons/Glyph";
-import { Icon } from "../../assets/icons/Icon";
 import { WindowDialog as Dialog } from "../WindowDialog";
 import { DayGrid } from "./DayGrid";
 import { capital } from "./format";
@@ -89,10 +89,11 @@ export function Agenda({
     const day = civilDay(now, offset, utc);
     const next = civilDay(day, 1, utc);
     title = capital(
-      long(day, utc, { weekday: "long", day: "numeric", month: "long" }).replace(
-        ",",
-        "",
-      ),
+      long(day, utc, {
+        weekday: "long",
+        day: "numeric",
+        month: "long",
+      }).replace(",", ""),
     );
     detail = text.agenda.dayDetail;
     const schedule = published.find(
@@ -131,8 +132,7 @@ export function Agenda({
     const schedule = published.find(
       (s) => s && Date.parse(s.validFrom) === start,
     );
-    detail =
-      offset < 0 && schedule ? text.agenda.past : text.agenda.weekDetail;
+    detail = offset < 0 && schedule ? text.agenda.past : text.agenda.weekDetail;
     body = schedule ? (
       <WeekGrid
         schedule={schedule}

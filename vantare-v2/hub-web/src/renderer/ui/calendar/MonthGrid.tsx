@@ -1,7 +1,7 @@
 import { calendarHubText as text } from "../../i18n/calendarHub";
 import { calendarMonthText } from "../../i18n/calendarMonth";
-import { daily } from "../../screens/calendar/rows";
 import type { monthWeeks } from "../../screens/calendar/month";
+import { daily } from "../../screens/calendar/rows";
 import { starts } from "../../screens/calendar/schedule";
 import { civilDay, datePart } from "../calendarDate";
 

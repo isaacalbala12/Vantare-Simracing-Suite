@@ -71,9 +71,8 @@ export function Mine({
   );
   const slots = alerts.slots.filter(
     (slot, index, all) =>
-      all.findIndex(
-        (s) => s.seriesId === slot.seriesId && s.at === slot.at,
-      ) === index,
+      all.findIndex((s) => s.seriesId === slot.seriesId && s.at === slot.at) ===
+      index,
   );
   const remove = (label: string, change: CalendarAlertChange) => (
     <IconButton

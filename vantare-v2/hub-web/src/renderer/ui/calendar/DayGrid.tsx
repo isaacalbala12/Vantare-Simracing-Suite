@@ -88,7 +88,10 @@ export function DayGrid({
               </span>
               <span className="v-cal-line">
                 {now >= day && now < until && (
-                  <i className="v-cal-now" style={{ left: `${percent(now)}%` }} />
+                  <i
+                    className="v-cal-now"
+                    style={{ left: `${percent(now)}%` }}
+                  />
                 )}
                 {daily(item) && slots.length ? (
                   <>
@@ -119,13 +122,7 @@ export function DayGrid({
                   </>
                 ) : (
                   slots.map((at) => {
-                    const alerted = alertAt(
-                      schedule,
-                      item,
-                      at,
-                      alerts,
-                      limit,
-                    );
+                    const alerted = alertAt(schedule, item, at, alerts, limit);
                     return (
                       <button
                         type="button"

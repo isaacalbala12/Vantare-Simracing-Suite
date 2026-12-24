@@ -171,7 +171,8 @@ export const calendarHubText = {
   events: {
     title: (name: string, days: string) => `${name}: ${days}.`,
     none: "Esta semana no hay eventos",
-    detail: "Pulsa una hora y te avisamos. Púlsala otra vez para quitar el aviso.",
+    detail:
+      "Pulsa una hora y te avisamos. Púlsala otra vez para quitar el aviso.",
     race: (duration: string) => `Carrera de ${duration}`,
     gone: (n: number) => (n === 1 ? "1 ya salió" : `${n} ya salieron`),
     nextSlot: (time: string) => `La tanda de las ${time}`,

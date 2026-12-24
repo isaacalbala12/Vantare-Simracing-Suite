@@ -26,7 +26,10 @@ import { detailDepartures } from "../../screens/calendar/detail";
 import { alertAt, daily, raceMinutes } from "../../screens/calendar/rows";
 import { seriesHistory, seriesRules } from "../../screens/calendar/series";
 import { Button } from "../Button";
-import { CalendarAlertsStatus, type AlertsDocumentState } from "../CalendarAlertsStatus";
+import {
+  type AlertsDocumentState,
+  CalendarAlertsStatus,
+} from "../CalendarAlertsStatus";
 import { CalendarBandControls } from "../CalendarBandControls";
 import { clock } from "../calendarDate";
 import { Switch } from "../Forms";
@@ -113,8 +116,7 @@ export function SeriesPanel({
     ...seriesRules(series)
       .filter(
         ([label, value]) =>
-          !hidden.includes(label) &&
-          value !== calendarSeriesText.noRequirement,
+          !hidden.includes(label) && value !== calendarSeriesText.noRequirement,
       )
       // En la ficha la columna es estrecha: «Todas», no «Todas permitidas».
       .map(([label, value]) => [label, value?.replace(" permitidas", "")]),
@@ -138,7 +140,10 @@ export function SeriesPanel({
         <div className="v-cal-panel-title">
           <h2>{series.name}</h2>
           <small>
-            {[name + (layout ? ` ${layout}` : ""), classNames(series).join(", ")]
+            {[
+              name + (layout ? ` ${layout}` : ""),
+              classNames(series).join(", "),
+            ]
               .filter(Boolean)
               .join(", ")}
           </small>
@@ -148,7 +153,10 @@ export function SeriesPanel({
         </div>
         {left !== undefined && (
           <div className="v-cal-panel-clock">
-            <strong role="timer" aria-label={text.panel.toTrack(raceText.remaining(left))}>
+            <strong
+              role="timer"
+              aria-label={text.panel.toTrack(raceText.remaining(left))}
+            >
               {countdown(left)}
             </strong>
             <small>{tierName(series)}</small>
@@ -174,7 +182,9 @@ export function SeriesPanel({
             ))}
           </div>
         </div>
-        {chosen !== undefined && <Phases series={series} at={chosen} utc={utc} />}
+        {chosen !== undefined && (
+          <Phases series={series} at={chosen} utc={utc} />
+        )}
         <div className="v-cal-block v-cal-remind">
           {alertsState !== "ready" ? (
             <CalendarAlertsStatus state={alertsState} />
@@ -241,9 +251,7 @@ export function SeriesPanel({
                 label={isDaily ? text.panel.remindSeries : text.panel.remind}
                 checked={isDaily ? !!band : slotOn}
                 pending={busy}
-                disabled={
-                  isDaily ? !onBand : !onSlot || chosen === undefined
-                }
+                disabled={isDaily ? !onBand : !onSlot || chosen === undefined}
                 onCheckedChange={(value) => {
                   if (isDaily)
                     onBand?.(value ? defaultBand(series.id) : undefined);
@@ -308,7 +316,9 @@ export function SeriesPanel({
             >
               <Glyph name="play" size={15} />
               {text.panel.racing}
-              {race.profile?.favorite && <kbd>{calendarText.launchShortcut}</kbd>}
+              {race.profile?.favorite && (
+                <kbd>{calendarText.launchShortcut}</kbd>
+              )}
             </Button>
             {race.block && (
               <span className="v-sr-only" id={hint}>
@@ -317,17 +327,17 @@ export function SeriesPanel({
             )}
             {race.program && (
               <span data-calendar-program>
-              <Button
-                aria-pressed={race.program.on}
-                busy={race.program.busy}
-                disabled={race.program.disabled}
-                onClick={race.program.toggle}
-              >
-                <Glyph name={race.program.on ? "check" : "clock"} size={15} />
-                {race.program.on
-                  ? text.panel.programmed(time(race.program.at))
-                  : text.panel.program(time(race.program.at))}
-              </Button>
+                <Button
+                  aria-pressed={race.program.on}
+                  busy={race.program.busy}
+                  disabled={race.program.disabled}
+                  onClick={race.program.toggle}
+                >
+                  <Glyph name={race.program.on ? "check" : "clock"} size={15} />
+                  {race.program.on
+                    ? text.panel.programmed(time(race.program.at))
+                    : text.panel.program(time(race.program.at))}
+                </Button>
               </span>
             )}
           </>

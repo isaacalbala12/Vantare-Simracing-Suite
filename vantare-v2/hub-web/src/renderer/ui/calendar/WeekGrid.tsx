@@ -105,14 +105,10 @@ export function WeekGrid({
                 const until = civilDay(day, 1, utc);
                 const ran = runs.filter(
                   (run) =>
-                    run.seriesId === item.id &&
-                    run.at >= day &&
-                    run.at < until,
+                    run.seriesId === item.id && run.at >= day && run.at < until,
                 );
                 const slots = starts(schedule, item, day, until, limit);
-                const open = readOnly
-                  ? []
-                  : slots.filter((at) => at >= now);
+                const open = readOnly ? [] : slots.filter((at) => at >= now);
                 const marked = open.filter((at) =>
                   alertAt(schedule, item, at, alerts, limit),
                 );
@@ -151,9 +147,7 @@ export function WeekGrid({
                           disabled={!onOpen}
                           onClick={() => onOpen?.(item.id, first)}
                         >
-                          {marked.length > 0 && (
-                            <Glyph name="bell" size={11} />
-                          )}
+                          {marked.length > 0 && <Glyph name="bell" size={11} />}
                           {clock(first, utc)}
                         </button>
                         {open.length > 1 && (
@@ -164,9 +158,7 @@ export function WeekGrid({
                       readOnly &&
                       slots.length > 0 &&
                       !ran.length && (
-                        <small>
-                          {calendarText.count(slots.length)}
-                        </small>
+                        <small>{calendarText.count(slots.length)}</small>
                       )
                     )}
                   </div>

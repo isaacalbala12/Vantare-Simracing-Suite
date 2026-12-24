@@ -102,7 +102,11 @@ async function shoot({ size, scheme, state }: Job) {
     await page.mouse.move(0, 0);
     // Nada por debajo de 11 px a la vista.
     const small = await page.evaluate(() =>
-      [...document.querySelectorAll<HTMLElement>(".v-shell-main *, [role=dialog] *")]
+      [
+        ...document.querySelectorAll<HTMLElement>(
+          ".v-shell-main *, [role=dialog] *",
+        ),
+      ]
         .filter(
           (node) =>
             node.getClientRects().length > 0 &&
@@ -115,7 +119,8 @@ async function shoot({ size, scheme, state }: Job) {
         .map((node) => `${node.className}: ${getComputedStyle(node).fontSize}`)
         .slice(0, 4),
     );
-    if (small.length) problems.push(`${file}: letra pequeña ${small.join("; ")}`);
+    if (small.length)
+      problems.push(`${file}: letra pequeña ${small.join("; ")}`);
     // Las horas de una misma línea no se pisan y ningún texto se corta.
     const overlaps = await page.evaluate(() => {
       const found: string[] = [];
@@ -134,7 +139,8 @@ async function shoot({ size, scheme, state }: Job) {
           found.push(`se corta: ${node.className}`);
       return found.slice(0, 4);
     });
-    if (overlaps.length) problems.push(`${file}: pisado ${overlaps.join(" | ")}`);
+    if (overlaps.length)
+      problems.push(`${file}: pisado ${overlaps.join(" | ")}`);
     const overflow = await page.evaluate(() => {
       const main = document.querySelector<HTMLElement>(".v-shell-main");
       const page = main?.querySelector<HTMLElement>(".h-page");

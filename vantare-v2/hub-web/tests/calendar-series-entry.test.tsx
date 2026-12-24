@@ -150,11 +150,7 @@ vi.mock("../src/renderer/ui/calendar/HeadActions", () => ({
 }));
 vi.mock("../src/renderer/ui/calendar/Upcoming", () => ({
   noFilters: { only: "all", tier: "all", vehicle: "all", query: "" },
-  Upcoming: ({
-    onSelect,
-  }: {
-    onSelect: (id: string, at?: number) => void;
-  }) => (
+  Upcoming: ({ onSelect }: { onSelect: (id: string, at?: number) => void }) => (
     <button type="button" onClick={() => onSelect(fixture.series[0].id)}>
       Elegir serie
     </button>

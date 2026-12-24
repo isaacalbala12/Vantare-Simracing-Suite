@@ -1,10 +1,4 @@
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { isCalendarAlerts } from "../../../contract/calendar-config-validation";
 import {
   calendarAlertLeads,
@@ -38,7 +32,10 @@ import { Agenda, type AgendaState } from "../../ui/calendar/Agenda";
 import { Events } from "../../ui/calendar/Events";
 import { Expired } from "../../ui/calendar/Expired";
 import { cityName } from "../../ui/calendar/format";
-import { type CalendarHealth, HeadActions } from "../../ui/calendar/HeadActions";
+import {
+  type CalendarHealth,
+  HeadActions,
+} from "../../ui/calendar/HeadActions";
 import { Mine } from "../../ui/calendar/Mine";
 import { SeriesPanel } from "../../ui/calendar/SeriesPanel";
 import {
@@ -309,7 +306,10 @@ export default function CalendarEntry() {
     schedule?.series.find((series) => series.id === selection?.id) ??
     schedule?.series.find((series) => series.id === next?.series.id) ??
     (schedule
-      ? [schedule.series.filter((s) => following.includes(s.id)), schedule.series]
+      ? [
+          schedule.series.filter((s) => following.includes(s.id)),
+          schedule.series,
+        ]
           .flat()
           .at(0)
       : undefined);
@@ -528,94 +528,90 @@ export default function CalendarEntry() {
     selectedSerie &&
     schedule &&
     view && (
-          <CalendarSeriesView
-            alertsBusy={preferences.busy}
-            alertsState={alertsState}
-            alertsValid={alertsValid}
-            onDetail={openSheet}
-            schedule={schedule}
-            seriesId={selectedSerie}
-            alerts={alerts}
-            utc={view.utc}
-            now={state.now}
-            limit={calendarStartsLimit}
-            favorite={view.following.includes(selectedSerie)}
-            profile={launcher.profile?.name}
-            updated={Math.max(view.updated, view.checked)}
-            runs={runs}
-            rotation={(history.view?.weeks ?? []).flatMap((week) =>
-              week.tracks
-                .filter((track) => track.seriesId === selectedSerie)
-                .map((track) => ({
-                  from: week.from * 1000,
-                  track: track.track,
-                })),
+      <CalendarSeriesView
+        alertsBusy={preferences.busy}
+        alertsState={alertsState}
+        alertsValid={alertsValid}
+        onDetail={openSheet}
+        schedule={schedule}
+        seriesId={selectedSerie}
+        alerts={alerts}
+        utc={view.utc}
+        now={state.now}
+        limit={calendarStartsLimit}
+        favorite={view.following.includes(selectedSerie)}
+        profile={launcher.profile?.name}
+        updated={Math.max(view.updated, view.checked)}
+        runs={runs}
+        rotation={(history.view?.weeks ?? []).flatMap((week) =>
+          week.tracks
+            .filter((track) => track.seriesId === selectedSerie)
+            .map((track) => ({
+              from: week.from * 1000,
+              track: track.track,
+            })),
+        )}
+        backLabel={hubText.tabs[activeTab as keyof typeof hubText.tabs]}
+        onBack={() => setSelectedSerie(undefined)}
+        onMissing={() => {
+          setActiveTab("upcoming");
+          setSelectedSerie(undefined);
+        }}
+        onSeries={openSerie}
+        onSlot={toggleSlot}
+        canFollow={preferences.canFollow}
+        canLaunch={launcher.canLaunch}
+        onFollow={(followed) =>
+          void preferences.follow(selectedSerie, followed)
+        }
+        onLaunch={() => void launcher.launch()}
+        notice={
+          <>
+            {(history.failure || history.view?.invalidCache) && (
+              <div role="alert">
+                <p>{history.failure ? text.failed : text.corrupted}</p>
+                <Button onClick={history.reload}>{text.retry}</Button>
+              </div>
             )}
-            backLabel={
-              hubText.tabs[activeTab as keyof typeof hubText.tabs]
-            }
-            onBack={() => setSelectedSerie(undefined)}
-            onMissing={() => {
-              setActiveTab("upcoming");
-              setSelectedSerie(undefined);
+            {notice}
+          </>
+        }
+        alertControls={
+          <CalendarBandControls
+            seriesId={selectedSerie}
+            band={alerts.bands.find((band) => band.seriesId === selectedSerie)}
+            defaultBand={{
+              seriesId: selectedSerie,
+              from: 1200,
+              to: 1380,
+              days: "all",
+              mode: "each",
             }}
-            onSeries={openSerie}
-            onSlot={toggleSlot}
-            canFollow={preferences.canFollow}
-            canLaunch={launcher.canLaunch}
-            onFollow={(followed) =>
-              void preferences.follow(selectedSerie, followed)
+            every={
+              schedule.series.find((series) => series.id === selectedSerie)
+                ?.recurrence.intervalMinutes ?? 15
             }
-            onLaunch={() => void launcher.launch()}
-            notice={
-              <>
-                {(history.failure || history.view?.invalidCache) && (
-                  <div role="alert">
-                    <p>{history.failure ? text.failed : text.corrupted}</p>
-                    <Button onClick={history.reload}>{text.retry}</Button>
-                  </div>
-                )}
-                {notice}
-              </>
+            lead={alerts.leadMin}
+            leads={calendarAlertLeads.slice(0, 3)}
+            days={calendarDays}
+            modes={calendarBandModes}
+            stepMinutes={30}
+            dayMinutes={calendarDayMinutes}
+            onBand={
+              preferences.canAlerts
+                ? (value) => void preferences.band(selectedSerie, value)
+                : undefined
             }
-            alertControls={
-              <CalendarBandControls
-                seriesId={selectedSerie}
-                band={alerts.bands.find(
-                  (band) => band.seriesId === selectedSerie,
-                )}
-                defaultBand={{
-                  seriesId: selectedSerie,
-                  from: 1200,
-                  to: 1380,
-                  days: "all",
-                  mode: "each",
-                }}
-                every={
-                  schedule.series.find((series) => series.id === selectedSerie)
-                    ?.recurrence.intervalMinutes ?? 15
-                }
-                lead={alerts.leadMin}
-                leads={calendarAlertLeads.slice(0, 3)}
-                days={calendarDays}
-                modes={calendarBandModes}
-                stepMinutes={30}
-                dayMinutes={calendarDayMinutes}
-                onBand={
-                  preferences.canAlerts
-                    ? (value) => void preferences.band(selectedSerie, value)
-                    : undefined
-                }
-                onLead={
-                  preferences.canAlerts
-                    ? (value) => void preferences.alert({ kind: "lead", value })
-                    : undefined
-                }
-                busy={preferences.busy}
-                valid={alertsValid}
-              />
+            onLead={
+              preferences.canAlerts
+                ? (value) => void preferences.alert({ kind: "lead", value })
+                : undefined
             }
+            busy={preferences.busy}
+            valid={alertsValid}
           />
+        }
+      />
     );
   return (
     <>

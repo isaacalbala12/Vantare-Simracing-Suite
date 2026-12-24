@@ -157,9 +157,7 @@ export function Upcoming({
           </span>
         </div>
         <div className="v-cal-rows">
-          {!rows.length && (
-            <p className="v-cal-note">{text.table.empty}</p>
-          )}
+          {!rows.length && <p className="v-cal-note">{text.table.empty}</p>}
           {rows.map(({ series, favorite, next }) => {
             let last = -Infinity;
             const chips = starts(

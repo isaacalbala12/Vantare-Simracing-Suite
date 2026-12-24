@@ -123,7 +123,7 @@ it.each([
       Object.assign(model, {
         utc,
         // Lo justo para llegar: más atrás queda fuera del horario de ejemplo.
-      now: at - 4 * 60_000,
+        now: at - 4 * 60_000,
         following: [series.id],
         view: { official: schedule, fallback: null, previous: null, utc },
       });

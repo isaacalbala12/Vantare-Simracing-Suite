@@ -23,6 +23,7 @@ pub mod radar;
 pub mod relative;
 pub mod standings;
 pub mod track_map;
+pub mod track_weather;
 
 /// Lo que cambia de una llamada a otra sin ser del usuario ni de la foto.
 #[derive(Clone, Copy, Debug)]
@@ -79,6 +80,7 @@ static TODOS: &[Definicion] = &[
     delta_trace::DEFINICION,
     track_map::DEFINICION,
     pedals_telemetry::DEFINICION,
+    track_weather::DEFINICION,
 ];
 
 pub fn todos() -> &'static [Definicion] {

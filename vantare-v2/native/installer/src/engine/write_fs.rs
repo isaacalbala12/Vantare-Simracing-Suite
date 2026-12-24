@@ -348,6 +348,18 @@ pub fn data_index(root: &Path) -> Result<BTreeMap<PathBuf, Option<(u64, String)>
     }
     Ok(index)
 }
+/// Cuándo se escribió por última vez algo de la carpeta.
+pub fn last_change(folder: &Path) -> Result<Option<std::time::SystemTime>> {
+    let mut last = None;
+    if folder.is_dir() {
+        for (file, is_directory) in installation::walk(folder, false)? {
+            if !is_directory {
+                last = last.max(Some(fs::metadata(file)?.modified()?));
+            }
+        }
+    }
+    Ok(last)
+}
 pub fn copy_data(source: &Path, destination: &Path) -> Result<()> {
     let before = data_index(source)?;
     make_folder(destination)?;

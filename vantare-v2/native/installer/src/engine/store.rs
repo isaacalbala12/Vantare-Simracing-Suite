@@ -3,7 +3,7 @@
 use super::{
     ReadError,
     installation::{self, patient},
-    ledger::{Copies, Doc, Files, Status},
+    ledger::{Copies, Doc, Files, Status, data_of},
     legacy::{self, Marker},
     operations,
     write_fs::{self as disk, Result, WriteError},
@@ -164,6 +164,22 @@ pub(super) fn instead_of_state(root: &Path) -> Option<Doc> {
     }
 }
 
+/// Un Setup cortado antes de la primera copia, y la versión de siempre usada
+/// después: un lanzador publicado no conoce el documento. Lo que decidió ya no
+/// vale, porque sus datos se quedaron atrás.
+fn overtaken(root: &Path, doc: &Doc, found: &Files) -> Result<bool> {
+    let Some(source) = doc
+        .trial()
+        .and_then(|id| doc.generations.get(id))
+        .filter(|entry| entry.attempts == 0 && doc.copies.before.as_ref() == Some(found))
+        .and_then(|entry| entry.data_from.as_deref())
+    else {
+        return Ok(false);
+    };
+    let decided = fs::metadata(root.join(FILE))?.modified()?;
+    Ok(disk::last_change(&root.join(data_of(source)))?.is_some_and(|used| used > decided))
+}
+
 /// El documento que vale: el guardado si las copias son las suyas; si no, con
 /// lo que haya escrito otro programa. `None`: nada instalado. Quien llama tiene `.operation.lock`.
 pub fn current(root: &Path) -> Result<Option<Doc>> {
@@ -182,7 +198,13 @@ pub fn current(root: &Path) -> Result<Option<Doc>> {
     };
     let found = files(root)?;
     if let Some(doc) = old.as_ref().filter(|doc| ours(root, doc, &found)) {
-        return Ok(Some(doc.clone()));
+        if !overtaken(root, doc, &found)? {
+            return Ok(Some(doc.clone()));
+        }
+        disk::log(
+            root,
+            "Un Setup anterior se cortó y se ha seguido usando la versión de antes: vale esa, con sus datos de ahora",
+        );
     }
     if let Some(doc) = &old
         && copy_lost(root, doc, &found)?

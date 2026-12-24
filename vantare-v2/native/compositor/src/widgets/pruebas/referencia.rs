@@ -44,27 +44,31 @@ fn referencia_en_png() {
         if !foto.to_string_lossy().contains(&solo) {
             continue;
         }
-        let aspecto = p.output.parent().and_then(Path::file_name).expect("aspecto");
+        let aspecto = p
+            .output
+            .parent()
+            .and_then(Path::file_name)
+            .expect("aspecto");
         let archivo = Path::new(&p.scene).file_name().expect("escena");
         let clave = archivo.to_string_lossy().replace(".scene.json", "");
         let fotos = escenas
             .entry(clave)
             .or_insert_with_key(|clave| escena(clave));
-        let ajustes = p.settings.clone().unwrap_or_else(|| Settings::default_for(tipo));
+        let ajustes = p
+            .settings
+            .clone()
+            .unwrap_or_else(|| Settings::default_for(tipo));
         let mut widget = estrenar(d, &ajustes, Preferences::default());
         // Como el programa actual: el widget ve toda la secuencia en el mismo
-        // instante y se captura con las animaciones terminadas. La captura no
-        // sabe quitar capas, así que se dibuja solo la última foto.
-        let mut modelo = None;
-        for foto in &fotos[..p.until] {
-            modelo = Some(widget.modelo(foto, en(0.0, 1.0)));
+        // instante y se captura 0,8 s después, con los destellos (0,7 s) ya
+        // apagados. La captura no sabe quitar capas: se dibuja solo lo último.
+        let (ultima, antes) = fotos[..p.until].split_last().expect("al menos una foto");
+        for foto in antes.iter().chain([ultima]) {
+            widget.modelo(foto, en(0.0, 1.0));
         }
+        let modelo = widget.modelo(ultima, en(0.8, 1.0));
         let lote = Escena::nueva(widget.receta(1.0).expect("receta").receta)
-            .actualizar(
-                &modelo.expect("al menos una foto"),
-                Instante(0.0),
-                &lienzo.texto,
-            )
+            .actualizar(&modelo, Instante(0.0), &lienzo.texto)
             .expect("maquetación");
         let (ancho, alto) = widget.tamano();
         let destino = Path::new(carpeta).join(aspecto);

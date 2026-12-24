@@ -16,6 +16,7 @@ func Degrade(s *State) {
 		}
 	}
 	se := &s.Session
+	se.GamePhase = 0
 	stale(&se.Kind)
 	stale(&se.State)
 	stale(&se.ElapsedS)
@@ -65,6 +66,7 @@ func degradeCar(c *Car) {
 	stale(&c.RelativeLaps)
 	stale(&c.LapDistanceM)
 	stale(&c.LapElapsedS)
+	stale(&c.TrackTimeS)
 	stale(&c.CurrentSector)
 	stale(&c.InPits)
 	stale(&c.Pose)

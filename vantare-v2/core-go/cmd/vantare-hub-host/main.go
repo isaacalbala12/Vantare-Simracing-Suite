@@ -17,7 +17,10 @@ import (
 	"vantare/core/internal/services"
 )
 
-const refusedRecordings = "Hub: no arranca porque la sesión le ha pasado una carpeta de grabaciones que no es la de esta instalación."
+const (
+	refusedRecordings = "Hub: no arranca porque la sesión le ha pasado una carpeta de grabaciones que no es la de esta instalación."
+	stalledUI         = "Hub: se ha cerrado porque la ventana dejó de responder."
+)
 
 func main() {
 	channel := services.Channel
@@ -77,10 +80,14 @@ func run(channel string) (uint8, error) {
 	if err != nil {
 		return 0, err
 	}
-	return hubhost.Run(hubhost.Launch{
+	code, err := hubhost.Run(hubhost.Launch{
 		Args: args, UI: ui, UIArgs: uiArgs, ControlClosed: process.ControlClosed,
 		Assemble: func() (hubhost.Assembly, error) {
 			return assemble(args, filepath.Dir(executable), channel, confirm)
 		},
 	})
+	if errors.Is(err, hubhost.ErrUIStalled) && installed {
+		install.LogOnce(root, stalledUI)
+	}
+	return code, err
 }

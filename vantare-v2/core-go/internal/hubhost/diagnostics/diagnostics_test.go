@@ -20,7 +20,7 @@ func TestCorpus(t *testing.T) {
 		case m.Name == "diagnostics.copy":
 			target = &copyReply{}
 		default:
-			target = &viewReply{}
+			target = &module.Value[View]{}
 		}
 		corpustest.Roundtrip(t, m.Where+" "+m.Name, m.Body, target)
 	}
@@ -52,7 +52,7 @@ func TestReportHasOnlyObservedState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	view := prepared.(viewReply).Value
+	view := prepared.(module.Value[View]).Value
 	report := *view.Report
 	if len(view.Events) != module.EventLimit || !view.SettingsProtected {
 		t.Fatal(len(view.Events))

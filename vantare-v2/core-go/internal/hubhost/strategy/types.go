@@ -412,16 +412,8 @@ func (a *amountLimits) UnmarshalJSON(data []byte) error {
 
 // Las respuestas.
 
-type viewReply struct {
-	Value view `json:"value"`
-}
-
 type exportText struct {
 	Text string `json:"text"`
-}
-
-type textReply struct {
-	Value exportText `json:"value"`
 }
 
 // exportFile: «ticket» (con el nombre sugerido), «saved» (con el archivo) o
@@ -430,10 +422,6 @@ type exportFile struct {
 	Kind          string    `json:"kind"`
 	SuggestedName *string   `json:"suggestedName,omitempty"`
 	File          *fileName `json:"file,omitempty"`
-}
-
-type fileReply struct {
-	Value exportFile `json:"value"`
 }
 
 // Las peticiones.

@@ -97,6 +97,11 @@ func (v *Bootstrap) UnmarshalJSON(data []byte) error { return strictJSON(data, v
 type ControlCommand struct {
 	Command    string `wire:"command"`
 	Credential string `wire:"credential" required:"true"`
+	// Epoch y Since son la política que leyó quien renueva ANTES de pedir la
+	// credencial al servidor: el núcleo ordena así renovación y revocación sin
+	// mirar relojes. Cero, sin marca.
+	Epoch uint64 `wire:"epoch"`
+	Since uint64 `wire:"since"`
 }
 
 const (
@@ -111,7 +116,7 @@ var controlCommandFields = map[string][]string{
 	ControlCommandRead:               nil,
 	ControlCommandReadAccountSession: {},
 	ControlCommandInstall:            {"Credential"},
-	ControlCommandInstallOnline:      {"Credential"},
+	ControlCommandInstallOnline:      {"Credential", "Epoch", "Since"},
 	ControlCommandInvalidate:         nil,
 }
 

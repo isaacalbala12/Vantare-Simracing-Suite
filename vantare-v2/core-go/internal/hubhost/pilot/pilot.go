@@ -46,10 +46,6 @@ type View struct {
 	Pending  bool   `json:"pending"`
 }
 
-type reply struct {
-	Value View `json:"value"`
-}
-
 type saveParams struct {
 	Fields       Fields `json:"fields"`
 	BaseRevision string `json:"baseRevision"`
@@ -109,7 +105,7 @@ func view(state *ipc.PilotState) View {
 // Module atiende pilot.*.
 type Module struct{ state *ipc.PilotState }
 
-func (*Module) Methods() []string { return []string{"pilot.load", "pilot.save"} }
+func (*Module) Methods() []string { return orders.Methods() }
 func (*Module) Topics() []string  { return nil }
 
 // Forget olvida el perfil al cambiar de identidad.
@@ -128,22 +124,21 @@ func (m *Module) save(p saveParams) (ipc.ServicesCommand, error) {
 	return ipc.ServicesCommand{Command: ipc.ServicesCommandPilotSave, Profile: profile, ExpectedRevision: m.state.Revision}, nil
 }
 
+var orders = module.Orders[*Module]{
+	"pilot.load": module.Plain(func(m *Module, _ module.Call) (any, error) {
+		return m.remote(ipc.ServicesCommand{Command: ipc.ServicesCommandPilotLoad}, nil)
+	}),
+	"pilot.save": module.On(func(m *Module, _ module.Call, p *saveParams) (any, error) { return m.remote(m.save(*p)) }),
+}
+
 // Request implementa [module.Module].
-func (m *Module) Request(_ module.Host, _ uint32, method string, data json.RawMessage) (any, error) {
-	var params saveParams
-	var target any = &struct{}{}
-	if method == "pilot.save" {
-		target = &params
-	}
-	if err := module.Decode(data, target, "method"); err != nil {
+func (m *Module) Request(h module.Host, id uint32, method string, params json.RawMessage) (any, error) {
+	return orders.Request(m, h, id, method, params)
+}
+
+func (m *Module) remote(command ipc.ServicesCommand, err error) (any, error) {
+	if err != nil {
 		return nil, err
-	}
-	command := ipc.ServicesCommand{Command: ipc.ServicesCommandPilotLoad}
-	if method == "pilot.save" {
-		var err error
-		if command, err = m.save(params); err != nil {
-			return nil, err
-		}
 	}
 	return &module.Remote{Command: command, Done: func(_ module.Host, value any, err error) (any, error) {
 		if err != nil {
@@ -154,6 +149,6 @@ func (m *Module) Request(_ module.Host, _ uint32, method string, data json.RawMe
 			return nil, module.ErrDenied
 		}
 		m.state = &answer.State
-		return reply{view(m.state)}, nil
+		return module.Reply(view(m.state), nil)
 	}}, nil
 }

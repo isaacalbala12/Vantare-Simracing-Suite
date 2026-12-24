@@ -6,10 +6,6 @@ import (
 	"vantare/core/internal/hubhost/module"
 )
 
-type viewMessage struct {
-	Value View `json:"value"`
-}
-
 // Module atiende home.get y el tema "home".
 type Module struct {
 	Reader  Reader
@@ -28,17 +24,17 @@ func (m *Module) Request(h module.Host, _ uint32, _ string, params json.RawMessa
 	if err := module.Decode(params, &struct{}{}, "method"); err != nil {
 		return nil, err
 	}
-	return viewMessage{m.Reader.View(m.sim(h, h.Subscribed("home")))}, nil
+	return module.ValueOf(m.Reader.View(m.sim(h, h.Subscribed("home")))), nil
 }
 
 func (m *Module) Subscribe(h module.Host, _ string) error {
-	return h.Emit("home", viewMessage{m.Reader.View(m.sim(h, true))})
+	return h.Emit("home", module.ValueOf(m.Reader.View(m.sim(h, true))))
 }
 
 func (m *Module) Tick(h module.Host) error {
 	active := h.Subscribed("home") && !h.Status().Live
 	if v := m.Reader.Changed(active, h.Now(), m.sim(h, active)); v != nil {
-		return h.Emit("home", viewMessage{*v})
+		return h.Emit("home", module.ValueOf(*v))
 	}
 	return nil
 }

@@ -33,9 +33,13 @@ func (c *Core) merge(next *domain.Photo, observation *domain.Observation) error 
 	next.Origin = observation.Origin
 	state := &next.State
 	sanitize(state)
-	c.derive.run(state)
-	if state.SourceState != domain.SourceStatePaused {
-		c.trackers.derive(observation.Origin.Source, state)
+	paused := state.SourceState == domain.SourceStatePaused
+	if !paused {
+		c.progress.update(observation.Origin.Source, state)
+	}
+	c.derive.run(state, &c.progress)
+	if !paused {
+		c.trackers.derive(observation.Origin.Source, state, &c.progress)
 	}
 	next.Epoch, next.Sequence = c.epoch, 1
 	if c.current.Epoch == c.epoch {
@@ -52,7 +56,6 @@ type trackers struct {
 	energy   fuelTracker
 	delta    deltaTracker
 	stint    stintTracker
-	trend    trendTracker
 }
 
 func (t *trackers) invalidate() {
@@ -61,7 +64,7 @@ func (t *trackers) invalidate() {
 	t.delta.invalidate()
 }
 
-func (t *trackers) derive(source domain.Source, state *domain.State) {
+func (t *trackers) derive(source domain.Source, state *domain.State, track *progress) {
 	player := state.Player
 	if player == nil {
 		t.invalidate()
@@ -73,20 +76,25 @@ func (t *trackers) derive(source domain.Source, state *domain.State) {
 		t.energy.reset()
 		t.delta.reset()
 		t.stint.reset()
-		t.trend.reset()
 		t.scope, t.hasScope = scope, true
 	}
-	t.trend.derive(state.Cars, player.Car)
+	track.trends(state.Cars, player.Car)
 	car := state.PlayerCar()
 	if car == nil {
 		t.invalidate()
 		return
 	}
-	t.fuel.derive(player, car)
-	t.energy.deriveEnergy(player, car)
+	neutral := neutralized(state)
+	t.fuel.derive(player, car, neutral)
+	t.energy.deriveEnergy(player, car, neutral)
 	t.delta.derive(player, car, state.Session.TrackLengthM)
 	deltaReferences(player, car, state.Cars)
-	t.stint.derive(player, car, &state.Session)
+	_, driven, ok, _ := track.of(car, state.Session.TrackLengthM)
+	line := 0.0
+	if own := track.cars[car.ID]; own != nil {
+		line = own.line
+	}
+	t.stint.derive(player, car, &state.Session, option{driven, ok}, line)
 }
 
 // sanitize es la frontera de confianza: un NaN, un infinito o un valor
@@ -128,13 +136,28 @@ func sanitize(state *domain.State) {
 		keepIf(&car.GapClassLeader, finiteGap)
 		keepIf(&car.GapClassAhead, finiteGap)
 		finite(&car.RelativeS)
+		wrapDistance(&car.LapDistanceM, session.TrackLengthM)
 		nonNegative(&car.LapDistanceM)
 		nonNegative(&car.LapElapsedS)
+		finite(&car.TrackTimeS)
 		keepIf(&car.Pose, func(p domain.Pose) bool { return isFinite(p.XM) && isFinite(p.YM) && isFinite(p.YawRad) })
 		keepIf(&car.VelocityMps, func(v [2]float64) bool { return isFinite(v[0]) && isFinite(v[1]) })
 	}
 	if state.Player != nil {
 		sanitizePlayer(state.Player)
+	}
+}
+
+// wrapDistance lleva a su sitio de la vuelta una distancia que se pasa hasta un
+// 1 % por cualquiera de los dos extremos.
+func wrapDistance(q *domain.Quality[float64], trackLength domain.Quality[float64]) {
+	length, ok := positive(trackLength)
+	switch {
+	case !ok || q.Level == domain.QualityUnavailable:
+	case q.Value < 0 && q.Value >= -0.01*length:
+		q.Value += length
+	case q.Value > length && q.Value <= 1.01*length:
+		q.Value -= length
 	}
 }
 

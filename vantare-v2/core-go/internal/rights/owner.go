@@ -269,8 +269,19 @@ func (o *Owner) Install(text string, now time.Time, tick time.Duration) error {
 	return o.installFrom(text, now, tick, false)
 }
 
+// InstallOnline instala una renovación pedida después de la última revocación.
 func (o *Owner) InstallOnline(text string, now time.Time, tick time.Duration) error {
 	return o.installFrom(text, now, tick, true)
+}
+
+// installUnordered es una renovación de la que no se sabe cuándo se pidió: la
+// frontera de cierre de sesión sigue valiendo.
+func (o *Owner) installUnordered(text string, now time.Time, tick time.Duration) error {
+	proof, err := o.verify(text, nil)
+	if err == nil && o.authority.blocked(proof) {
+		return services.ErrDenied
+	}
+	return o.InstallOnline(text, now, tick)
 }
 
 func (o *Owner) installFrom(text string, now time.Time, tick time.Duration, online bool) error {

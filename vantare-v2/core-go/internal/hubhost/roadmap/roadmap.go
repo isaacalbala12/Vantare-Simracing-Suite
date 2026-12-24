@@ -73,10 +73,6 @@ func (b *Budget) Reserve(now time.Time) bool {
 	return true
 }
 
-type reply struct {
-	Value View `json:"value"`
-}
-
 // Module atiende roadmap.*.
 type Module struct {
 	view   View
@@ -94,7 +90,7 @@ func (m *Module) Request(h module.Host, _ uint32, method string, params json.Raw
 	command := ipc.ServicesCommandRoadmapCached
 	if refresh {
 		if !m.budget.Reserve(h.Now()) {
-			return reply{m.view}, nil
+			return module.ValueOf(m.view), nil
 		}
 		command = ipc.ServicesCommandRoadmapRefresh
 	}
@@ -116,7 +112,7 @@ func (m *Module) Request(h module.Host, _ uint32, method string, params json.Raw
 				return nil, module.ErrDenied
 			}
 			m.view = view
-			return reply{view}, nil
+			return module.ValueOf(view), nil
 		},
 	}, nil
 }

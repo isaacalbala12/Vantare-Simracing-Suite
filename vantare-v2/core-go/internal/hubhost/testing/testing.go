@@ -261,9 +261,9 @@ var shapes = map[string]string{
 	"report.send": "previewId consent", "draft.save": "fields expectedRevision?", "draft.discard": "expectedRevision?",
 }
 
-// Exact lee en v, cuyos campos admiten faltar, una petición que trae
+// exact lee en v, cuyos campos admiten faltar, una petición que trae
 // exactamente los de shape.
-func Exact(data []byte, v any, shape string) error {
+func exact(data []byte, v any, shape string) error {
 	if err := module.Decode(data, v, "method"); err != nil {
 		return err
 	}
@@ -289,7 +289,7 @@ func Exact(data []byte, v any, shape string) error {
 }
 
 func decode(method string, data []byte) (p params, err error) {
-	return p, Exact(data, &p, shapes[method])
+	return p, exact(data, &p, shapes[method])
 }
 
 func answerNote(raw json.RawMessage, previous *string) (string, error) {
@@ -368,10 +368,6 @@ func intent(method string, p params, access module.AccessView, previousNote *str
 	return command, nil
 }
 
-type viewReply[T any] struct {
-	Value T `json:"value"`
-}
-
 type conflict struct {
 	Current DraftView `json:"current"`
 }
@@ -401,7 +397,7 @@ func complete(method string, reply ipc.ServicesReply) (any, error) {
 		if err != nil || !oneOf(method, viewMethods...) {
 			return nil, module.ErrRejected
 		}
-		return viewReply[View]{view}, nil
+		return module.ValueOf(view), nil
 	case ipc.ServicesReplyDraftConflict:
 		if !oneOf(method, "draft.save", "draft.discard") || reply.Draft != nil && !validScreenshots(reply.Draft.Screenshots) {
 			return nil, module.ErrRejected
@@ -423,7 +419,7 @@ func complete(method string, reply ipc.ServicesReply) (any, error) {
 		}
 		view := draftView(reply.Draft, revision)
 		view.Message = reply.Message
-		return viewReply[DraftView]{view}, nil
+		return module.ValueOf(view), nil
 	case ipc.ServicesReplyReportPreview:
 		view, err := previewView(&reply.Preview)
 		if err != nil {
@@ -432,11 +428,11 @@ func complete(method string, reply ipc.ServicesReply) (any, error) {
 		if !oneOf(method, "report.prepare", "report.retryPrepare") {
 			return nil, module.ErrRejected
 		}
-		return viewReply[PreviewView]{*view}, nil
+		return module.ValueOf(*view), nil
 	case ipc.ServicesReplyReportReceipt:
 		r := reply.Receipt
 		if method == "report.send" && validReceipt(r) {
-			return viewReply[ReceiptView]{ReceiptView{r.ReportID, r.ReportState, r.CreatedAt, draftStates[reply.DraftState]}}, nil
+			return module.ValueOf(ReceiptView{r.ReportID, r.ReportState, r.CreatedAt, draftStates[reply.DraftState]}), nil
 		}
 	}
 	return nil, module.ErrRejected

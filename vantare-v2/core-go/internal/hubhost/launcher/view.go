@@ -68,10 +68,6 @@ type View struct {
 	Apps       []App     `json:"apps"`
 }
 
-type valueOf[T any] struct {
-	Value T `json:"value"`
-}
-
 type accepted struct {
 	Accepted bool `json:"accepted"`
 }
@@ -208,7 +204,7 @@ func full(data []byte, document *engine.Document, found *engine.Discovery, statu
 // viewOverhead es el mayor de los sobres que llevan una vista, con el método
 // más largo del protocolo y sin la vista ("null").
 var viewOverhead = func() int {
-	null := valueOf[any]{}
+	null := module.Value[any]{}
 	response, _ := module.Response(math.MaxUint32, "launcher.profile.prepareDuplicate", null)
 	failure, _ := module.Failure(math.MaxUint32, &module.Error{Kind: errConflict.Kind, Data: struct {
 		Current any `json:"current"`

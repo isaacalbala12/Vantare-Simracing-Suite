@@ -7,6 +7,7 @@ import (
 
 	"vantare/core/internal/hubhost/corpustest"
 	"vantare/core/internal/hubhost/module"
+	center "vantare/core/internal/hubhost/testing"
 	"vantare/core/internal/ipc"
 	"vantare/core/internal/services"
 )
@@ -24,9 +25,9 @@ func TestCorpus(t *testing.T) {
 		case m.Where == "request":
 			target = &sendParams{}
 		case m.Name == "triage.prepare":
-			target = &previewReply{}
+			target = &module.Value[Preview]{}
 		case m.Name == "triage.send":
-			target = &sentReply{}
+			target = &module.Value[center.View]{}
 		default:
 			t.Errorf("sin tipo Go: %s %s", m.Where, m.Name)
 			continue

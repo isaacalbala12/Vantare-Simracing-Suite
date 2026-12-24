@@ -145,7 +145,7 @@ func TestDeltaReferences(t *testing.T) {
 
 func fuelStep(f *fuelTracker, level float64, lap uint32, pits bool) domain.Fuel {
 	p := domain.Player{Fuel: domain.Fuel{LevelL: rel(level)}}
-	f.derive(&p, &domain.Car{Laps: rel(lap), InPits: rel(pits)})
+	f.derive(&p, &domain.Car{Laps: rel(lap), InPits: rel(pits)}, false)
 	return p.Fuel
 }
 
@@ -185,7 +185,7 @@ func TestFuel(t *testing.T) {
 	fuelStep(f, 100, 0, false)
 	fuelStep(f, 100, 1, false)
 	p := domain.Player{Fuel: domain.Fuel{LevelL: rel(96.0), PerLapL: rel(2.5), LapsLeft: rel(40.0)}}
-	f.derive(&p, &domain.Car{Laps: rel(uint32(2)), InPits: rel(false)})
+	f.derive(&p, &domain.Car{Laps: rel(uint32(2)), InPits: rel(false)}, false)
 	eq(t, p.Fuel.PerLapL, rel(2.5), "nativo")
 	eq(t, p.Fuel.LapsLeft, rel(40.0), "nativo")
 	f = &fuelTracker{}
@@ -220,7 +220,7 @@ func TestEnergy(t *testing.T) {
 	p := domain.Player{Fuel: domain.Fuel{LevelL: rel(50.0)}}
 	feed := func(lap uint32, energy float64, pits bool) {
 		p.Fuel.Energy, p.Fuel.EnergyPerLap = rel(energy), f64{}
-		f.deriveEnergy(&p, &domain.Car{Laps: rel(lap), InPits: rel(pits)})
+		f.deriveEnergy(&p, &domain.Car{Laps: rel(lap), InPits: rel(pits)}, false)
 	}
 	feed(1, 1, false)
 	feed(2, 0.9, false)
@@ -229,7 +229,7 @@ func TestEnergy(t *testing.T) {
 	near(t, p.Fuel.EnergyPerLap, 0.1, "vueltas completas")
 	eq(t, p.Fuel.LevelL, rel(50.0), "no mezcla litros")
 	p.Fuel.Energy, p.Fuel.EnergyPerLap = old(0.8), f64{}
-	f.deriveEnergy(&p, &domain.Car{Laps: rel(uint32(3)), InPits: rel(false)})
+	f.deriveEnergy(&p, &domain.Car{Laps: rel(uint32(3)), InPits: rel(false)}, false)
 	eq(t, p.Fuel.EnergyPerLap, f64{}, "nivel caducado")
 	f.reset()
 	feed(1, 0.8, false)
@@ -243,7 +243,7 @@ func TestStint(t *testing.T) {
 	s := &stintTracker{}
 	feed := func(p domain.Player, laps uint32, pits bool, distance, elapsed float64) domain.Player {
 		session := domain.Session{ElapsedS: rel(elapsed), TrackLengthM: rel(10000.0)}
-		s.derive(&p, &domain.Car{Laps: rel(laps), InPits: rel(pits), LapDistanceM: rel(distance)}, &session)
+		s.derive(&p, &domain.Car{Laps: rel(laps), InPits: rel(pits), LapDistanceM: rel(distance)}, &session, option{float64(laps) + distance/10000, true}, 0)
 		return p
 	}
 	level := func(l float64) domain.Player { return domain.Player{Fuel: domain.Fuel{LevelL: rel(l)}} }
@@ -258,7 +258,7 @@ func TestStint(t *testing.T) {
 	eq(t, p.Stint.Laps, est(uint32(1)), "vueltas")
 	eq(t, p.Stint.ElapsedS, est(170.0), "tiempo")
 	p = feed(level(78), 11, false, 2500, 2350)
-	near(t, p.Fuel.LapProjectionL, 4, "previsto")
+	near(t, p.Fuel.LapProjectionL, 1/0.24, "previsto: 1 L en los 2400 m medidos")
 	eq(t, p.PitService.RefuelAddedL, f64{}, "fuera de boxes")
 
 	s = &stintTracker{}
@@ -270,23 +270,28 @@ func TestStint(t *testing.T) {
 }
 
 func TestTrend(t *testing.T) {
-	tr := &trendTracker{}
+	var photo func(uint32, ...domain.Car) []domain.Car
 	feed := func(lap uint32, gaps ...float64) []domain.Car {
-		cars := []domain.Car{{ID: 1, Laps: rel(lap)}}
+		var cars []domain.Car
 		for i, g := range gaps {
 			cars = append(cars, domain.Car{ID: domain.CarID(i + 2), RelativeS: rel(g)})
 		}
-		tr.derive(cars, 1)
-		return cars
+		return photo(lap, cars...)
 	}
+	photo = trendFeed()
 	feed(5, 3, -2)
 	eq(t, feed(5, 2.5, -2.2)[1].RelativeTrendSPerLap, f64{}, "misma vuelta")
-	next := feed(6, 2.4, 0.5)
+	next := feed(6, 2.4, -2.5)
 	near(t, next[1].RelativeTrendSPerLap, -0.6, "se acerca")
-	eq(t, next[2].RelativeTrendSPerLap, f64{}, "cambió de lado")
-	eq(t, feed(6, 2, 0.4)[1].RelativeTrendSPerLap, next[1].RelativeTrendSPerLap, "se mantiene")
+	near(t, next[2].RelativeTrendSPerLap, 0.5, "se aleja por detrás")
+	eq(t, feed(6, 2, -2.4)[1].RelativeTrendSPerLap, next[1].RelativeTrendSPerLap, "se mantiene")
+	passed := feed(6, -0.5, -2.4)
+	eq(t, passed[1].RelativeTrendSPerLap, f64{}, "adelantado: se borra en el acto")
+	eq(t, feed(6, 0.5, -2.4)[1].RelativeTrendSPerLap, f64{}, "y no vuelve")
+	eq(t, feed(7, 0.6, -2.4)[1].RelativeTrendSPerLap, f64{}, "sin referencia entera")
+	near(t, feed(8, 0.8, -2.4)[1].RelativeTrendSPerLap, 0.2, "otra vez")
 	for _, lap := range []uint32{3, 7} {
-		tr.reset()
+		photo = trendFeed()
 		feed(5, 10)
 		eq(t, feed(lap, 4)[1].RelativeTrendSPerLap, f64{}, "salto")
 		eq(t, feed(lap+1, 3)[1].RelativeTrendSPerLap, est(-1.0), "siguiente")

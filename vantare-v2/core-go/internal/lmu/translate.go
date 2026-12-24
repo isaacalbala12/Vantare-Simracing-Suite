@@ -1,6 +1,7 @@
 package lmu
 
 import (
+	"log"
 	"math"
 	"strings"
 	"time"
@@ -43,6 +44,9 @@ type translator struct {
 	reuse   bool
 	cars    []domain.Car
 	sectors []domain.Quality[float64]
+	// Último aviso de filas descartadas.
+	loggedRows int
+	loggedAt   time.Duration
 }
 
 // lists da las listas de la observación: n coches y sitio para sus sectores.
@@ -93,6 +97,8 @@ func (t *translator) observe(buffer []byte, build string, now time.Duration) (do
 	restSession, restFresh := t.rest.sessionFor(now, t.floor)
 	cars, sectors := t.lists(f.count)
 	state := domain.State{Session: t.observedSession(restSession, restFresh, stale), Cars: cars}
+	state.Session.MissingPosition = f.missing
+	t.reportDiscarded(now)
 	switch {
 	case f.count == 0:
 		state.SourceState = domain.SourceStateWaiting
@@ -103,11 +109,19 @@ func (t *translator) observe(buffer []byte, build string, now time.Duration) (do
 	default:
 		state.SourceState = domain.SourceStateLive
 	}
+	if f.count > 0 && !stale {
+		state.Session.GamePhase = buffer[gamePhaseOffset]
+	}
 	isRace := has(state.Session.Kind) && state.Session.Kind.Value.Tag == domain.SessionKindRace
 	for i := range state.Cars {
 		v := &f.vehicles[i]
 		details, restFresh := t.carDetails(v, now)
 		state.Cars[i] = t.observedCar(v, details, restFresh, stale, isRace, &sectors)
+		state.Cars[i].LapElapsedS = lapElapsed(f.clock, v.lapStart, stale)
+		if f.missing != 0 && v.position == f.missing+1 {
+			// Su intervalo es con el coche descartado, no con el que se ve delante.
+			state.Cars[i].GapAhead = domain.Quality[domain.Gap]{}
+		}
 	}
 	var playerFlag optional[domain.FlagKindTag]
 	var playerFresh bool
@@ -155,8 +169,10 @@ func (t *translator) sessionMatches() bool {
 
 func (t *translator) trackSession(now time.Duration) {
 	f := &t.frame
+	// Un reloj que retrocede es otra sesión. La excepción es el paso de las 24 h
+	// en plena carrera, y solo si alguien conserva vueltas.
 	reset := t.lastClock.ok && f.clock.ok && f.clock.value < t.lastClock.value &&
-		!(t.lastClock.value >= 24*time.Hour && f.clock.value < time.Minute)
+		!(t.lastClock.value >= 24*time.Hour && f.clock.value < time.Minute && f.lapped())
 	if f.clock.ok {
 		t.lastClock = f.clock
 	}
@@ -273,11 +289,31 @@ func (t *translator) observedCar(v *vehicle, details carNumber, fresh, stale, is
 		LastLapS: quality(v.last, stale), BestLapS: quality(v.best, stale),
 		LastSectorsS: last, BestSectorsS: appendSectors(sectors, best, stale), CurrentSectorsS: appendSectors(sectors, current, stale),
 		EstimatedLapS: domain.FromEstimate(v.estimate.value, v.estimate.ok, stale),
-		LapDistanceM:  quality(v.distance, stale), LapElapsedS: quality(v.progress, stale), CurrentSector: domain.FromSource(v.sector, true, stale),
-		GapLeader: gap(v.timeLeader, v.lapsLeader, isRace, stale), GapAhead: gap(v.timeNext, v.lapsNext, isRace, stale),
+		LapDistanceM:  quality(v.distance, stale), TrackTimeS: quality(v.progress, stale), CurrentSector: domain.FromSource(v.sector, true, stale),
+		GapLeader: gap(v.timeLeader, v.lapsLeader, isRace, v.position == 1, stale), GapAhead: gap(v.timeNext, v.lapsNext, isRace, v.position == 1, stale),
 		InPits: domain.FromSource(v.inPit, true, stale), Pose: quality(v.pose, stale), VelocityMps: quality(v.velocity, stale),
 		PendingPenalties: domain.FromSource(v.penalties, true, stale), PitStops: quality(details.pitStops, stale || !fresh),
 	}
+}
+
+// discardedLogEvery evita que una fila que va y viene llene el registro.
+const discardedLogEvery = 10 * time.Second
+
+// reportDiscarded dice que hay filas que no se publican.
+func (t *translator) reportDiscarded(now time.Duration) {
+	n := t.frame.discarded
+	if n == 0 || t.loggedRows != 0 && now-t.loggedAt < discardedLogEvery {
+		return
+	}
+	t.loggedRows, t.loggedAt = n, now
+	log.Printf("LMU: %d fila(s) imposible(s) de rivales descartada(s); se publican %d coches", n, t.frame.count)
+}
+
+// lapElapsed es el cronómetro de la vuelta en curso. Sin inicio de vuelta
+// (LMU deja 0) o con un inicio posterior al reloj, hueco.
+func lapElapsed(clock optional[time.Duration], start optional[float64], stale bool) domain.Quality[float64] {
+	elapsed := clock.value.Seconds() - start.value
+	return domain.FromSource(elapsed, clock.ok && start.ok && elapsed >= 0, stale)
 }
 
 func appendSectors(all *[]domain.Quality[float64], values []optional[float64], stale bool) []domain.Quality[float64] {
@@ -288,11 +324,12 @@ func appendSectors(all *[]domain.Quality[float64], values []optional[float64], s
 	return (*all)[start:len(*all):len(*all)]
 }
 
-func gap(seconds optional[float64], laps uint32, race, stale bool) domain.Quality[domain.Gap] {
+// Un 0 en un coche que no es el primero no es una diferencia: LMU aún no la tiene.
+func gap(seconds optional[float64], laps uint32, race, first, stale bool) domain.Quality[domain.Gap] {
 	if laps > 0 {
 		return domain.FromSource(domain.GapLaps(laps), race, stale)
 	}
-	return domain.FromSource(domain.GapTime(seconds.value), race && seconds.ok, stale)
+	return domain.FromSource(domain.GapTime(seconds.value), race && seconds.ok && (seconds.value > 0 || first), stale)
 }
 
 func (t *translator) observedSession(rest *sessionInfo, fresh, stale bool) domain.Session {
@@ -322,10 +359,10 @@ func (t *translator) observedSession(rest *sessionInfo, fresh, stale bool) domai
 		sessionKind = domain.SessionKind{Tag: domain.SessionKindOther, Other: "warmup"}
 	}
 	elapsed := f.clock.value.Seconds()
-	remaining := f.end.value - elapsed
+	remaining := max(f.end.value-elapsed, 0) // agotado es 0, no un hueco
 	return domain.Session{
 		ID: t.session, Kind: domain.FromSource(sessionKind, k != unknown, kindStale), TrackName: domain.FromSource(track, track != "", trackStale),
-		ElapsedS: domain.FromSource(elapsed, f.clock.ok, stale), RemainingS: domain.FromSource(remaining, f.clock.ok && f.end.ok && remaining >= 0, stale),
+		ElapsedS: domain.FromSource(elapsed, f.clock.ok, stale), RemainingS: domain.FromSource(remaining, f.clock.ok && f.end.ok, stale),
 		LapsTotal: quality(f.maxLaps, stale), TrackLengthM: quality(f.length, stale),
 		Timing: domain.SessionTiming{
 			ScheduledEndS:        domain.FromSource(f.end.value, f.end.ok && f.end.value > 0, stale),
@@ -381,6 +418,10 @@ func observedWeather(f *frame, rest *sessionInfo, stale bool) domain.Weather {
 	return w
 }
 
+// observedFlags junta las banderas de sesión y la del coche del jugador, que
+// llegan por documentos distintos y caducan cada una por su lado. La lista tiene
+// una sola calidad: si una parte está al día, la vieja se omite en vez de
+// arrastrarla; si las dos están viejas, se entregan como obsoletas.
 func observedFlags(rest *sessionInfo, fresh bool, player *domain.Player, flag optional[domain.FlagKindTag], playerFresh, stale bool) domain.Quality[[]domain.Flag] {
 	var flags []domain.Flag
 	if rest != nil {
@@ -388,13 +429,16 @@ func observedFlags(rest *sessionInfo, fresh bool, player *domain.Player, flag op
 			flags = append(flags, domain.Flag{Kind: domain.FlagKind{Tag: domain.FlagKindYellow}})
 		}
 		flags = append(flags, rest.flags...)
-		stale = stale || len(flags) > 0 && !fresh
 	}
-	if flag.ok {
+	sessionFresh := fresh && len(flags) > 0
+	carFresh := flag.ok && playerFresh
+	if carFresh && !sessionFresh {
+		flags = flags[:0]
+	}
+	if flag.ok && (carFresh || !sessionFresh) {
 		flags = append(flags, domain.Flag{Kind: domain.FlagKind{Tag: flag.value}, Scope: domain.FlagScope{Tag: domain.FlagScopeCar, Car: player.Car}})
-		stale = stale || !playerFresh
 	}
-	return domain.FromSource(flags, len(flags) > 0, stale)
+	return domain.FromSource(flags, len(flags) > 0, stale || !sessionFresh && !carFresh)
 }
 
 func capabilities(s *domain.State, stale, inputStale bool) domain.Capabilities {
@@ -443,6 +487,9 @@ func capability(data, stale bool) domain.Capability {
 }
 
 func freshnessDetail(s *domain.Snapshot) string {
+	if s.State.Session.MissingPosition != 0 {
+		return "LMU: fila imposible de un rival descartada"
+	}
 	switch s.State.SourceState {
 	case domain.SourceStatePaused:
 		return "LMU: SHM mCurrentET sin avance; proceso vivo y REST de sesión vigente"

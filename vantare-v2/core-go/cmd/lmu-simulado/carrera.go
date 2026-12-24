@@ -563,6 +563,7 @@ func (r *carrera) filaScoring(f []byte, i int) {
 	escribirF64(f, 280, p.z)
 	escribirF64(f, 304, -c.v)
 	orientacion(f, 336, p.rumbo)
+	escribirF64(f, 256, c.inicioVuelta)
 	f[457] = byte([...]int{0, 1, 2, 3, 4}[c.estado])
 	escribirF64(f, 464, r.tiempoEn(en)/c.ritmo)
 	escribirF64(f, 472, 225/c.ritmo)

@@ -29,13 +29,13 @@ func TestCorpus(t *testing.T) {
 			}
 			continue
 		case m.Name == "report.send":
-			target = &viewReply[ReceiptView]{}
+			target = &module.Value[ReceiptView]{}
 		case m.Name == "report.prepare" || m.Name == "report.retryPrepare":
-			target = &viewReply[PreviewView]{}
+			target = &module.Value[PreviewView]{}
 		case m.Name == "report.capture" || m.Name == "report.removeScreenshot" || strings.HasPrefix(m.Name, "draft."):
-			target = &viewReply[DraftView]{}
+			target = &module.Value[DraftView]{}
 		case strings.HasPrefix(m.Name, "testing."):
-			target = &viewReply[View]{}
+			target = &module.Value[View]{}
 		default:
 			t.Errorf("sin tipo Go: %s %s", m.Where, m.Name)
 			continue
@@ -226,7 +226,7 @@ func TestDraftConflictAndRevision(t *testing.T) {
 		}
 	}
 	payload, err := complete("report.capture", ipc.ServicesReply{Result: ipc.ServicesReplyDraft, Message: "El borrador se conserva"})
-	if v := payload.(viewReply[DraftView]).Value; err != nil || v.Exists || v.Message != "El borrador se conserva" || v.Fields.Module != "unknown" {
+	if v := payload.(module.Value[DraftView]).Value; err != nil || v.Exists || v.Message != "El borrador se conserva" || v.Fields.Module != "unknown" {
 		t.Error(v, err)
 	}
 }
@@ -315,5 +315,22 @@ func TestOneOperationAtATimeAndNothingSentWhenDenied(t *testing.T) {
 		if _, err := m.Request(h, 4, head.Method, []byte(params)); err == nil || err == module.ErrLater {
 			t.Error(params, err)
 		}
+	}
+}
+
+// Relanzar el núcleo cambia la generación, no la persona: su nota sigue ahí.
+func TestTheAnswerNoteSurvivesACoreRestart(t *testing.T) {
+	var n notes
+	note := "mi nota"
+	first, second := "g1", "g2"
+	status := module.CoreStatus{AccountGeneration: &first, Person: "ana"}
+	n.pending = status.Owner()
+	n.observe(status.Owner(), View{Questionnaires: []Questionnaire{{ID: "q", Note: &note}}})
+	if n.previous(module.CoreStatus{}.Owner(), "q") != nil {
+		t.Fatal("sin persona no hay nota")
+	}
+	status.AccountGeneration = &second
+	if got := n.previous(status.Owner(), "q"); got == nil || *got != note {
+		t.Fatal("se pierde la nota")
 	}
 }

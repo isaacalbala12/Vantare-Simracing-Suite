@@ -66,6 +66,12 @@ type SessionTiming struct {
 	NextStartsAtS        Quality[float64]     `json:"next_starts_at_s" signal:"session_info"`
 }
 
+// Fases de la sesión que usa el núcleo (mGamePhase de rFactor 2 y LMU).
+const (
+	PhaseGreen            = 5
+	PhaseFullCourseYellow = 6 // amarilla general o coche de seguridad
+)
+
 type Session struct {
 	ID            SessionID             `json:"id" required:"true"` // cambia con cada sesión nueva del simulador
 	Kind          Quality[SessionKind]  `json:"kind" signal:"session_info"`
@@ -78,6 +84,12 @@ type Session struct {
 	TrackLengthM  Quality[float64]      `json:"track_length_m" signal:"track_length"`
 	Timing        SessionTiming         `flat:"true"`
 	Weather       Weather               `flat:"true"`
+	// GamePhase es la fase que declara la fuente (mGamePhase); 0, desconocida.
+	// No viaja por IPC: la usan los consumos y el stint.
+	GamePhase uint8 `json:"-"`
+	// MissingPosition es la primera posición de la general que falta porque el
+	// adaptador descartó una fila; 0 = parrilla completa. Tampoco viaja.
+	MissingPosition uint32 `json:"-"`
 }
 
 type Weather struct {
@@ -148,16 +160,20 @@ type Car struct {
 	GapLeader     Quality[Gap]       `json:"gap_leader" signal:"gaps"`
 	GapAhead      Quality[Gap]       `json:"gap_ahead" signal:"gaps"`
 	// Gaps dentro de la clase.
-	GapClassLeader Quality[Gap]        `json:"gap_class_leader" signal:"class_gaps"`
-	GapClassAhead  Quality[Gap]        `json:"gap_class_ahead" signal:"class_gaps"`
-	RelativeS      Quality[float64]    `json:"relative_s" signal:"relative"` // positivo = rival delante en pista
-	RelativeLaps   Quality[int32]      `json:"relative_laps" signal:"relative"`
-	LapDistanceM   Quality[float64]    `json:"lap_distance_m" signal:"lap_progress"`
-	LapElapsedS    Quality[float64]    `json:"lap_elapsed_s" signal:"lap_progress"`
-	CurrentSector  Quality[uint8]      `json:"current_sector" signal:"sectors"` // desde 0
-	InPits         Quality[bool]       `json:"in_pits" signal:"pit_status"`
-	Pose           Quality[Pose]       `json:"pose" signal:"spatial"`
-	VelocityMps    Quality[[2]float64] `json:"velocity_mps" signal:"velocity"` // nativa, plano del mundo
+	GapClassLeader Quality[Gap]     `json:"gap_class_leader" signal:"class_gaps"`
+	GapClassAhead  Quality[Gap]     `json:"gap_class_ahead" signal:"class_gaps"`
+	RelativeS      Quality[float64] `json:"relative_s" signal:"relative"` // positivo = rival delante en pista
+	RelativeLaps   Quality[int32]   `json:"relative_laps" signal:"relative"`
+	LapDistanceM   Quality[float64] `json:"lap_distance_m" signal:"lap_progress"`
+	LapElapsedS    Quality[float64] `json:"lap_elapsed_s" signal:"lap_progress"` // cronómetro: reloj de sesión − inicio de la vuelta
+	// TrackTimeS es la estimación de la fuente del tiempo de vuelta que
+	// corresponde a la posición, en la escala de EstimatedLapS de este coche.
+	// No es un cronómetro (un coche parado no la mueve) y no viaja por IPC.
+	TrackTimeS    Quality[float64]    `json:"-"`
+	CurrentSector Quality[uint8]      `json:"current_sector" signal:"sectors"` // desde 0
+	InPits        Quality[bool]       `json:"in_pits" signal:"pit_status"`
+	Pose          Quality[Pose]       `json:"pose" signal:"spatial"`
+	VelocityMps   Quality[[2]float64] `json:"velocity_mps" signal:"velocity"` // nativa, plano del mundo
 	// PendingPenalties: Reliable es el contador nativo; Estimated, un mínimo.
 	PendingPenalties     Quality[uint32]       `json:"pending_penalties" signal:"penalties"`
 	GridPosition         Quality[uint32]       `json:"grid_position" absent:"true" signal:"positions"`

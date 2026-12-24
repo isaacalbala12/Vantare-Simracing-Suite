@@ -38,7 +38,7 @@ func (h *host) Policy() any            { return ipc.Policy{Catalog: h.catalog} }
 func (h *host) Subscribed(string) bool { return h.subscribed }
 func (h *host) Now() time.Time         { return h.now }
 func (h *host) Emit(topic string, payload any) error {
-	h.events = append(h.events, payload.(valueReply).Value)
+	h.events = append(h.events, payload.(module.Value[View]).Value)
 	return nil
 }
 
@@ -112,7 +112,7 @@ func TestHideRemainsAvailableLiveWithoutRightsAndABrokenDocument(t *testing.T) {
 	h := newHost(nil)
 	h.live = true
 	reply, err := ask(t, m, h, "studio.track", map[string]any{"show": false})
-	if err != nil || reply.(valueReply).Value.Showing {
+	if err != nil || reply.(module.Value[View]).Value.Showing {
 		t.Fatal(err)
 	}
 	unchanged(t, path, "broken")
@@ -189,7 +189,7 @@ func TestGeometryCanvasAndDropRequireRightsAndNotLive(t *testing.T) {
 	}
 	h := newHost(pro)
 	reply, err := ask(t, m, h, "studio.geometry", move)
-	if err != nil || reply.(valueReply).Value.Instances[0].X != 100 {
+	if err != nil || reply.(module.Value[View]).Value.Instances[0].X != 100 {
 		t.Fatal(err)
 	}
 	saved := contents(t, path)

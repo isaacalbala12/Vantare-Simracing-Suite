@@ -4,6 +4,8 @@ import { lazy, Suspense, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { AccountGate } from "./app/AccountGate";
 import { AccountProvider } from "./app/AccountState";
+import { DraftCloseGuard } from "./app/DraftCloseGuard";
+import { DraftKeeper } from "./app/DraftKeeper";
 import { HostProvider, useHost } from "./app/Host";
 import { HostIssue } from "./app/HostIssue";
 import { PilotProvider } from "./app/PilotState";
@@ -45,6 +47,8 @@ function Content() {
           <AccountGate>
             <Shell />
           </AccountGate>
+          <DraftCloseGuard />
+          <DraftKeeper />
         </ReportsProvider>
       </PilotProvider>
     </AccountProvider>

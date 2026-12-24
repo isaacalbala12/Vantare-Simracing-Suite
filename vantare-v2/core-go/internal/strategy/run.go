@@ -8,9 +8,10 @@ import "errors"
 // pair es combustible y energía virtual, en millonésimas.
 type pair [2]int64
 
-func (p pair) plus(o pair) pair  { return pair{p[0] + o[0], p[1] + o[1]} }
-func (p pair) minus(o pair) pair { return pair{p[0] - o[0], p[1] - o[1]} }
-func (p pair) fits(o pair) bool  { return p[0] <= o[0] && p[1] <= o[1] }
+func (p pair) plus(o pair) pair   { return pair{p[0] + o[0], p[1] + o[1]} }
+func (p pair) minus(o pair) pair  { return pair{p[0] - o[0], p[1] - o[1]} }
+func (p pair) fits(o pair) bool   { return p[0] <= o[0] && p[1] <= o[1] }
+func (p pair) times(n int64) pair { return pair{p[0] * n, p[1] * n} }
 func (p pair) requirement() ResourceRequirement {
 	return ResourceRequirement{F64(amount(p[0])), F64(amount(p[1]))}
 }
@@ -22,6 +23,23 @@ func unitsOf(fuel, ve F64) (pair, error) {
 	}
 	v, err := units(float64(ve))
 	return pair{f, v}, err
+}
+
+// resources son los dos recursos, en el orden de pair.
+type resources [2]resource
+
+func (r *resources) capacity() pair { return pair{r[0].capacity, r[1].capacity} }
+func (r *resources) perLap() pair   { return pair{r[0].perLap, r[1].perLap} }
+func (r *resources) reserve() pair  { return pair{r[0].reserve, r[1].reserve} }
+
+// tyreWear añade a total el desgaste de un tramo escalar: el de sus vueltas y, con
+// ruedas sin cambiar, el de su edad en cada una.
+func tyreWear(total F64, degradation float64, laps, age uint32) F64 {
+	total += F64(float64(degradation*float64(laps)) * float64(laps-1) / 2)
+	if age > 0 {
+		total += F64(float64(degradation*float64(laps)) * float64(age))
+	}
+	return total
 }
 
 // minimumLoad es con cuánto hay que salir para cubrir cada tramo y la reserva,
@@ -73,7 +91,7 @@ func (m *model) ledger(d *DecisionVector) (ledger, error) {
 		return l, errors.New("invalid_input: missing stint")
 	}
 	l.terminal, err = m.usage(l.laps, 1, d.Stints[len(d.Stints)-1].Driver, level)
-	for i, spec := range []any{m.input.FuelReserve, m.input.VirtualEnergyReserve} {
+	for i, spec := range m.input.reserves() {
 		if err == nil {
 			l.reserve[i], err = requiredReserve(spec, l.terminal[i], l.total[i], l.laps)
 		}

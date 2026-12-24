@@ -74,11 +74,11 @@ func (e *InvalidFixedStop) Error() string {
 }
 
 type fixedStop struct {
-	fuel, ve    *int64 // millonésimas
+	amounts     [2]*int64 // millonésimas
 	changeTyres *bool
 }
 
-func (f fixedStop) automatic() bool { return f.fuel == nil && f.ve == nil && f.changeTyres == nil }
+func (f fixedStop) automatic() bool { return f == fixedStop{} }
 
 // fixedPlan es lo fijado ya validado, sin las paradas automáticas del final.
 type fixedPlan []fixedStop
@@ -97,18 +97,17 @@ func fixedAmount(value *F64, r resource) (*int64, FixedStopProblem) {
 	return &n, ""
 }
 
-func newFixedPlan(stops []FixedStop, fuel, ve resource) (fixedPlan, *InvalidFixedStop) {
+func newFixedPlan(stops []FixedStop, res *resources) (fixedPlan, *InvalidFixedStop) {
 	out := make(fixedPlan, 0, len(stops))
 	for i, s := range stops {
-		f, problem := fixedAmount(s.FuelLiters, fuel)
-		if problem != "" {
-			return nil, &InvalidFixedStop{i, FixedFuel, problem}
+		fixed := fixedStop{changeTyres: s.ChangeTyres}
+		for k, value := range []*F64{s.FuelLiters, s.VEPercent} {
+			var problem FixedStopProblem
+			if fixed.amounts[k], problem = fixedAmount(value, res[k]); problem != "" {
+				return nil, &InvalidFixedStop{i, []FixedResource{FixedFuel, FixedVirtualEnergy}[k], problem}
+			}
 		}
-		v, problem := fixedAmount(s.VEPercent, ve)
-		if problem != "" {
-			return nil, &InvalidFixedStop{i, FixedVirtualEnergy, problem}
-		}
-		out = append(out, fixedStop{f, v, s.ChangeTyres})
+		out = append(out, fixed)
 	}
 	for len(out) > 0 && out[len(out)-1].automatic() {
 		out = out[:len(out)-1]
@@ -116,11 +115,11 @@ func newFixedPlan(stops []FixedStop, fuel, ve resource) (fixedPlan, *InvalidFixe
 	return out, nil
 }
 
-func (p fixedPlan) at(stop int) (fuel, ve *int64) {
+func (p fixedPlan) at(stop int) [2]*int64 {
 	if stop >= len(p) {
-		return nil, nil
+		return [2]*int64{}
 	}
-	return p[stop].fuel, p[stop].ve
+	return p[stop].amounts
 }
 
 func (p fixedPlan) tyres(stop int) *bool {
@@ -152,10 +151,10 @@ func (p fixedPlan) upTo(stop int) fixedPlan { return slices.Clone(p[:min(stop+1,
 // búsqueda y el respaldo. El error es el de la entrada en sí.
 func CheckFixedStops(input *Input, fixed []FixedStop) (*InvalidFixedStop, error) {
 	effective, _ := effectiveInput(input)
-	fuel, ve, err := scalarResources(&effective)
+	res, err := scalarResources(&effective)
 	if err != nil {
 		return nil, err
 	}
-	_, invalid := newFixedPlan(fixed, fuel, ve)
+	_, invalid := newFixedPlan(fixed, &res)
 	return invalid, nil
 }

@@ -7,11 +7,6 @@ import (
 	"vantare/core/internal/hubhost/module"
 )
 
-// Value es la respuesta de core.get y el evento core.
-type Value struct {
-	Value module.CoreStatus `json:"value"`
-}
-
 // SimStatus es el evento simStatus.
 type SimStatus struct {
 	Live bool `json:"live"`
@@ -34,12 +29,12 @@ func (Module) Request(h module.Host, _ uint32, method string, params json.RawMes
 		}
 		return nil, module.ErrLater
 	}
-	return Value{h.Status()}, nil
+	return module.ValueOf(h.Status()), nil
 }
 
 func (Module) Subscribe(h module.Host, topic string) error {
 	if topic == "core" {
-		return h.Emit(topic, Value{h.Status()})
+		return h.Emit(topic, module.ValueOf(h.Status()))
 	}
 	return h.Emit(topic, SimStatus{h.Status().Live})
 }

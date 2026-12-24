@@ -10,6 +10,10 @@ import (
 )
 
 func (a *App) coreCommand(command string, credential string) (ipc.Policy, error) {
+	return a.coreSend(ipc.ControlCommand{Command: command, Credential: credential})
+}
+
+func (a *App) coreSend(command ipc.ControlCommand) (ipc.Policy, error) {
 	if a.core == nil {
 		return ipc.Policy{}, services.ErrUnconfigured
 	}
@@ -18,7 +22,7 @@ func (a *App) coreCommand(command string, credential string) (ipc.Policy, error)
 		return ipc.Policy{}, err
 	}
 	defer stop.Close()
-	policy, err := ipc.RequestCore(*a.core, ipc.ControlCommand{Command: command, Credential: credential}, stop)
+	policy, err := ipc.RequestCore(*a.core, command, stop)
 	if err != nil {
 		failure := services.ClassifyCore(err)
 		fmt.Fprintln(os.Stderr, "services-core "+failure.Diagnostic())

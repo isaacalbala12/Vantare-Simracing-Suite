@@ -323,7 +323,7 @@ func TestRenewInstallsOnlyThroughTheCore(t *testing.T) {
 	a.AttachCore(core.link)
 	reply := a.Handle(command(ipc.ServicesCommandLicenseRenew))
 	if reply.Result != ipc.ServicesReplyLicense || reply.Message != "Derechos verificados y guardados por el núcleo" ||
-		!slices.Equal(core.names(), []string{ipc.ControlCommandInstallOnline}) || !json.Valid([]byte(core.commands[0].Credential)) {
+		!slices.Equal(core.names(), []string{ipc.ControlCommandRead, ipc.ControlCommandInstallOnline}) || !json.Valid([]byte(core.commands[1].Credential)) {
 		t.Fatal(reply, core.names())
 	}
 	core.reject[ipc.ControlCommandInstallOnline] = ipc.Rejected

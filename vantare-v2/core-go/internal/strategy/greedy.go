@@ -30,8 +30,7 @@ type GreedyRefusal struct {
 	Stop   int
 }
 
-func (r GreedyRefusal) Code() string   { return string(r.Reason) }
-func (r *GreedyRefusal) Error() string { return string(r.Reason) }
+func (r GreedyRefusal) Code() string { return string(r.Reason) }
 
 func refuse(reason GreedyReason) *GreedyRefusal { return &GreedyRefusal{Reason: reason} }
 
@@ -41,31 +40,31 @@ func SolveGreedyFallbackFixed(input *Input, fixedList []FixedStop) (SolverOutcom
 	if RunsExtendedSearch(input) {
 		return none, refuse(GreedyNotScalar)
 	}
-	fuel, ve, err := scalarResources(input)
+	res, err := scalarResources(input)
 	if err != nil {
 		return none, refuse(GreedyServiceGrid)
 	}
-	fixed, invalid := newFixedPlan(fixedList, fuel, ve)
+	fixed, invalid := newFixedPlan(fixedList, &res)
 	if invalid != nil {
 		return none, refuse(GreedyServiceGrid)
 	}
-	outcome, refusal := greedyBuild(input, fuel, ve, fixed)
+	outcome, refusal := greedyBuild(input, &res, fixed)
 	if refusal == nil || len(fixed) == 0 {
 		return outcome, refusal
 	}
 	// ¿Es culpa de lo fijado? Sin fijar nada manda la causa de siempre.
-	if _, without := greedyBuild(input, fuel, ve, nil); without != nil {
+	if _, without := greedyBuild(input, &res, nil); without != nil {
 		return none, without
 	}
 	for _, stop := range fixed.stops() {
-		if _, r := greedyBuild(input, fuel, ve, fixed.upTo(stop)); r != nil {
+		if _, r := greedyBuild(input, &res, fixed.upTo(stop)); r != nil {
 			return none, &GreedyRefusal{GreedyFixedAmountUnreachable, stop}
 		}
 	}
 	return none, refusal
 }
 
-func greedyBuild(input *Input, fuel, ve resource, fixed fixedPlan) (SolverOutcome, *GreedyRefusal) {
+func greedyBuild(input *Input, res *resources, fixed fixedPlan) (SolverOutcome, *GreedyRefusal) {
 	var none SolverOutcome
 	minimum := len(fixed)
 	if n := input.EventRules.MinPitStops; n != nil {
@@ -78,7 +77,7 @@ func greedyBuild(input *Input, fuel, ve resource, fixed fixedPlan) (SolverOutcom
 	ceiling := uint32(math.MaxUint32)
 	var candidate ResultV2
 	for {
-		plan, refusal := greedyPlan(input, fuel, ve, ceiling, fixed)
+		plan, refusal := greedyPlan(input, res, ceiling, fixed)
 		if refusal != nil {
 			return none, refusal
 		}
@@ -98,7 +97,7 @@ func greedyBuild(input *Input, fuel, ve resource, fixed fixedPlan) (SolverOutcom
 		ceiling = min(even, longest-1)
 	}
 	candidate.Feasible = true
-	if err := candidate.balance(fuel, ve); err != nil {
+	if err := candidate.balance(res); err != nil {
 		return none, refuse(GreedyServiceGrid)
 	}
 	outcome := solverOutcome(candidate, NotProven, 0, "greedy_fallback_plan")
@@ -144,7 +143,7 @@ func (s span) driven(r resource, laps int64) span {
 	return span{lo, s.hi - used}
 }
 
-func greedyCalendar(input *Input, fuel, ve resource, ceiling uint32, fixed fixedPlan) ([]uint32, *GreedyRefusal) {
+func greedyCalendar(input *Input, res *resources, ceiling uint32, fixed fixedPlan) ([]uint32, *GreedyRefusal) {
 	rules := &input.EventRules
 	tyres := uint32(math.MaxUint32)
 	if input.TyreLifeLaps.Value > 0 {
@@ -157,7 +156,7 @@ func greedyCalendar(input *Input, fuel, ve resource, ceiling uint32, fixed fixed
 	var stints []uint32
 	var age, done uint32
 	met := make([]bool, len(rules.RequiredWindows))
-	fuelSpan, veSpan := span{fuel.capacity, fuel.capacity}, span{ve.capacity, ve.capacity}
+	spans := [2]span{{res[0].capacity, res[0].capacity}, {res[1].capacity, res[1].capacity}}
 	for {
 		remaining := input.RaceLaps - done
 		// La vida tiene que durar también los tramos que siguen sin cambio.
@@ -167,19 +166,21 @@ func greedyCalendar(input *Input, fuel, ve resource, ceiling uint32, fixed fixed
 		}
 		left := tyres - min(tyres, age)
 		longest := min(left-min(left, keptAhead), ceiling)
-		fuelAfter, veAfter := fuelSpan, veSpan
+		after := spans
 		if done > 0 {
 			stop := len(stints) - 1
-			fixedFuel, fixedVE := fixed.at(stop)
-			var okFuel, okVE bool
-			fuelAfter, okFuel = fuelSpan.serviced(fuel, fixedFuel)
-			veAfter, okVE = veSpan.serviced(ve, fixedVE)
-			if !okFuel || !okVE {
-				return nil, &GreedyRefusal{GreedyFixedAmountUnreachable, stop}
+			for i, amount := range fixed.at(stop) {
+				var ok bool
+				if after[i], ok = spans[i].serviced(res[i], amount); !ok {
+					return nil, &GreedyRefusal{GreedyFixedAmountUnreachable, stop}
+				}
 			}
 		}
-		reach := min(longest, fuel.lapsWith(fuelAfter.hi, 0), ve.lapsWith(veAfter.hi, 0))
-		reachFinal := min(longest, fuel.lapsWith(fuelAfter.hi, fuel.reserve), ve.lapsWith(veAfter.hi, ve.reserve))
+		reach, reachFinal := longest, longest
+		for i, r := range res {
+			reach = min(reach, r.lapsWith(after[i].hi, 0))
+			reachFinal = min(reachFinal, r.lapsWith(after[i].hi, r.reserve))
+		}
 		deadline, pending := uint32(math.MaxUint32), false
 		for i, w := range rules.RequiredWindows {
 			if !met[i] {
@@ -224,69 +225,62 @@ func greedyCalendar(input *Input, fuel, ve resource, ceiling uint32, fixed fixed
 				met[i] = true
 			}
 		}
-		fuelSpan = fuelAfter.driven(fuel, int64(length))
-		veSpan = veAfter.driven(ve, int64(length))
+		for i, r := range res {
+			spans[i] = after[i].driven(r, int64(length))
+		}
 	}
 }
 
 // needs: nivel que hay que llevar al empezar cada tramo.
-func needs(r resource, stints []uint32, fixed func(int) *int64) []int64 {
-	out := make([]int64, len(stints))
-	arrival := r.reserve
+func needs(res *resources, stints []uint32, fixed fixedPlan) []pair {
+	out := make([]pair, len(stints))
+	arrival := res.reserve()
 	for i := len(stints) - 1; i >= 0; i-- {
-		out[i] = int64(stints[i])*r.perLap + arrival
+		out[i] = res.perLap().times(int64(stints[i])).plus(arrival)
 		if i > 0 {
-			arrival = 0
-			if n := fixed(i - 1); n != nil {
-				arrival = max(out[i]-*n, 0)
+			arrival = pair{}
+			for k, n := range fixed.at(i - 1) {
+				if n != nil {
+					arrival[k] = max(out[i][k]-*n, 0)
+				}
 			}
 		}
 	}
 	return out
 }
 
-// service es la carga de una parada: lo justo en la rejilla, o lo fijado.
-func service(r resource, level, needed int64, fixed *int64) (int64, *GreedyRefusal) {
+// service es la carga de una parada: lo justo en la rejilla, o lo fijado; false
+// si no cabe o no llega.
+func (r resource) service(level, needed int64, fixed *int64) (int64, bool) {
 	if fixed != nil {
-		if level+*fixed > r.capacity || level+*fixed < needed {
-			return 0, refuse(GreedyServiceGrid)
-		}
-		return *fixed, nil
+		return *fixed, level+*fixed <= r.capacity && level+*fixed >= needed
 	}
 	if r.perLap == 0 || needed <= level {
-		return 0, nil
+		return 0, true
 	}
 	n := r.wholeSteps(needed - level)
-	if level+n > r.capacity {
-		return 0, refuse(GreedyServiceGrid)
-	}
-	return n, nil
+	return n, level+n <= r.capacity
 }
 
-func greedyPlan(input *Input, fuel, ve resource, ceiling uint32, fixed fixedPlan) (ResultV2, *GreedyRefusal) {
+func greedyPlan(input *Input, res *resources, ceiling uint32, fixed fixedPlan) (ResultV2, *GreedyRefusal) {
 	var result ResultV2
-	stints, refusal := greedyCalendar(input, fuel, ve, ceiling, fixed)
+	stints, refusal := greedyCalendar(input, res, ceiling, fixed)
 	if refusal != nil {
 		return result, refusal
 	}
-	fuelNeeds := needs(fuel, stints, func(i int) *int64 { n, _ := fixed.at(i); return n })
-	veNeeds := needs(ve, stints, func(i int) *int64 { _, n := fixed.at(i); return n })
-	fuelLevel, veLevel := fuel.capacity, ve.capacity
+	needed, level := needs(res, stints, fixed), res.capacity()
 	var done, age uint32
 	serviceSeconds := 0.0
 	base, degradation := float64(input.BaseLapSeconds.Value), float64(input.DegradationPerLapSeconds.Value)
 	e := &result.Expected
 	for i, length := range stints {
-		count := int64(length)
 		if i > 0 {
-			fixedFuel, fixedVE := fixed.at(i - 1)
-			f, refusal := service(fuel, fuelLevel, fuelNeeds[i], fixedFuel)
-			if refusal != nil {
-				return result, refusal
-			}
-			v, refusal := service(ve, veLevel, veNeeds[i], fixedVE)
-			if refusal != nil {
-				return result, refusal
+			var load pair
+			for k, amount := range fixed.at(i - 1) {
+				var ok bool
+				if load[k], ok = res[k].service(level[k], needed[i][k], amount); !ok {
+					return result, refuse(GreedyServiceGrid)
+				}
 			}
 			change := !fixed.keepsTyres(i - 1)
 			if change {
@@ -294,22 +288,16 @@ func greedyPlan(input *Input, fuel, ve resource, ceiling uint32, fixed fixedPlan
 			} else {
 				age += stints[i-1]
 			}
-			result.PitStops = append(result.PitStops, PitStop{done, F64(amount(f)), F64(amount(v)), change, input.PitCost.ServiceMode})
-			_, _, _, _, seconds := input.PitCost.times(amount(f), amount(v), change)
+			result.PitStops = append(result.PitStops, PitStop{done, F64(amount(load[0])), F64(amount(load[1])), change, input.PitCost.ServiceMode})
+			_, _, _, _, seconds := input.PitCost.times(amount(load[0]), amount(load[1]), change)
 			serviceSeconds += seconds
-			fuelLevel += f
-			veLevel += v
+			level = level.plus(load)
 		}
-		fuelLevel -= count * fuel.perLap
-		veLevel -= count * ve.perLap
+		level = level.minus(res.perLap().times(int64(length)))
 		result.Stints = append(result.Stints, length)
 		done += length
-		laps := float64(length)
-		e.GreenSeconds += F64(laps * base)
-		e.DegradationSeconds += F64(float64(degradation*laps) * (laps - 1) / 2)
-		if age > 0 {
-			e.DegradationSeconds += F64(float64(degradation*laps) * float64(age))
-		}
+		e.GreenSeconds += F64(float64(length) * base)
+		e.DegradationSeconds = tyreWear(e.DegradationSeconds, degradation, length, age)
 	}
 	e.PitSeconds = F64(serviceSeconds)
 	e.FormationSeconds = input.Formation.Seconds.Value

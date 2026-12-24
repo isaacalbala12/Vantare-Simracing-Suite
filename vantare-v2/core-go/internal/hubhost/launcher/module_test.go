@@ -31,7 +31,7 @@ func (h *host) Now() time.Time            { return h.now }
 func (h *host) Subscribed(string) bool    { return h.subscribed }
 func (h *host) AccountObservation() any   { return nil }
 func (h *host) Emit(_ string, payload any) error {
-	h.events = append(h.events, payload.(valueOf[View]).Value)
+	h.events = append(h.events, payload.(module.Value[View]).Value)
 	return nil
 }
 func (h *host) Reply(_ uint32, _ string, _ any, err error) error {
@@ -75,7 +75,7 @@ func TestEditsReplyWithTheViewAndConflictsCarryIt(t *testing.T) {
 	untouched(t, path, data)
 	reply, err := request(t, m, h, "launcher.profile.favorite", body(Revision(data), `,"favorite":true`))
 	must(t, err)
-	if !reply.(valueOf[View]).Value.Profiles[0].Favorite {
+	if !reply.(module.Value[View]).Value.Profiles[0].Favorite {
 		t.Error("sin favorito")
 	}
 	_, err = request(t, m, h, "launcher.profile.delete", body(zero, ""))
@@ -177,7 +177,7 @@ func TestEditorCapabilitiesDieWithTheAccount(t *testing.T) {
 		t.Helper()
 		reply, err := request(t, m, h, "launcher.profile.get", `{"method":"x","id":"`+document.Profiles[0].ID+`"}`)
 		must(t, err)
-		return reply.(valueOf[editorView]).Value.Draft
+		return reply.(module.Value[editorView]).Value.Draft
 	}
 	save := func(draft Draft) error {
 		_, err := request(t, m, h, "launcher.profile.save",
@@ -188,12 +188,20 @@ func TestEditorCapabilitiesDieWithTheAccount(t *testing.T) {
 	account := "other"
 	h.status.AccountGeneration = &account
 	is(t, save(draft), module.ErrDenied)
+	// Sin saber quién es (el núcleo se relanza) no cambia nada; otra persona, sí.
 	draft = get()
-	must(t, m.Tick(h))
 	h.status.AccountGeneration = nil
 	must(t, m.Tick(h))
+	third := "third"
+	h.status.AccountGeneration = &third
+	must(t, m.Tick(h))
 	is(t, save(draft), module.ErrDenied)
+	// La misma persona con otra generación conserva su lectura.
+	h.status.Person = "ana"
 	draft = get()
+	h.status.AccountGeneration, h.status.Person = nil, ""
+	must(t, m.Tick(h))
+	h.status.AccountGeneration, h.status.Person = &account, "ana"
 	draft.Name = "Guardado"
 	must(t, save(draft))
 	// Sin discovery de la revisión nueva, todavía no; con él, la lectura ya se gastó.
@@ -407,4 +415,28 @@ func TestPanickingScanIsRetriedOnceThenReported(t *testing.T) {
 	if calls.Load() != 2 || r.completed == nil || r.completed.WarningCount != 1 {
 		t.Fatal(calls.Load(), r.completed)
 	}
+}
+
+// Un conflicto de una app enseña el documento sin discovery; el de un perfil, la
+// vista completa.
+func TestAppConflictsCarryTheViewWithoutDiscovery(t *testing.T) {
+	path, document, data := fixture(t, nil)
+	m, h := scanned(t, path)
+	for method, body := range map[string]string{
+		"launcher.app.remove":       `{"method":"x","id":"` + document.Apps[0].ID + `","baseRevision":"` + zero + `"}`,
+		"launcher.profile.favorite": `{"method":"x","id":"` + document.Profiles[0].ID + `","favorite":true,"baseRevision":"` + zero + `"}`,
+	} {
+		want := m.reader.view()
+		if method == "launcher.app.remove" {
+			want = Read(path, h.now)
+		}
+		_, err := request(t, m, h, method, body)
+		if failure, ok := err.(*module.Error); !ok || marshal(t, failure.Data) != marshal(t, Conflict(want).Data) {
+			t.Errorf("%s: %v", method, err)
+		}
+	}
+	if marshal(t, m.reader.view()) == marshal(t, Read(path, h.now)) {
+		t.Fatal("las dos vistas son iguales: la prueba no distingue nada")
+	}
+	untouched(t, path, data)
 }

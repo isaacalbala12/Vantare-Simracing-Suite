@@ -89,7 +89,9 @@ func rSanitize(s *domain.State) {
 		rKeep(&c.GapAhead, gap)
 		rKeep(&c.GapClassLeader, gap)
 		rKeep(&c.GapClassAhead, gap)
+		wrapDistance(&c.LapDistanceM, s.Session.TrackLengthM) // revisión 10, ver frenterust
 		nonneg(&c.LapDistanceM, &c.LapElapsedS)
+		finite(&c.TrackTimeS)
 		rKeep(&c.Pose, func(p domain.Pose) bool { return fin(p.XM) && fin(p.YM) && fin(p.YawRad) })
 		rKeep(&c.VelocityMps, func(v [2]float64) bool { return fin(v[0]) && fin(v[1]) })
 	}
@@ -151,14 +153,18 @@ func rRelative(s *domain.State) {
 		return
 	}
 	p := s.Cars[pi]
-	laps, dist, el := cur(p.Laps), cur(p.LapDistanceM), cur(p.LapElapsedS)
-	var period oF
-	for _, q := range []domain.Quality[float64]{p.BestLapS, p.LastLapS, p.EstimatedLapS} {
-		if period = filt(cur(q), func(v float64) bool { return fin(v) && v > 0 }); period != nil {
-			break
+	laps, dist, el := cur(p.Laps), cur(p.LapDistanceM), cur(p.TrackTimeS)
+	above := func(q domain.Quality[float64]) oF {
+		return filt(cur(q), func(v float64) bool { return fin(v) && v > 0 })
+	}
+	mine := above(p.EstimatedLapS)
+	period := mine
+	for _, q := range []domain.Quality[float64]{p.BestLapS, p.LastLapS} {
+		if period == nil {
+			period = above(q)
 		}
 	}
-	length := filt(cur(s.Session.TrackLengthM), func(v float64) bool { return fin(v) && v > 0 })
+	length := above(s.Session.TrackLengthM)
 	for i := range s.Cars {
 		c := &s.Cars[i]
 		c.RelativeLaps = domain.Quality[int32]{}
@@ -167,20 +173,33 @@ func rRelative(s *domain.State) {
 			pd, d, cl := filt(dist, in), filt(cur(c.LapDistanceM), in), cur(c.Laps)
 			if pd != nil && d != nil && cl != nil && laps != nil {
 				pr := (float64(*cl) - float64(*laps)) + (*d-*pd)/(*length)
-				if pr >= math.MinInt32 && pr <= math.MaxInt32 {
-					c.RelativeLaps = est(int32(math.Trunc(pr)))
+				if math.Round(pr) >= math.MinInt32 && math.Round(pr) <= math.MaxInt32 {
+					c.RelativeLaps = est(int32(math.Round(pr)))
 				}
 			}
 		}
-		if cur(c.RelativeS) == nil {
-			c.RelativeS = domain.Quality[float64]{}
-			r := cur(c.LapElapsedS)
-			if c.InPits != rel(true) && period != nil && r != nil && el != nil {
-				diff := *r - *el
-				if x := diff - float64(math.Round(diff/(*period))*(*period)); fin(x) {
-					c.RelativeS = est(x)
-				}
+		if cur(c.RelativeS) != nil {
+			continue
+		}
+		c.RelativeS = domain.Quality[float64]{}
+		if c.InPits == rel(true) {
+			continue
+		}
+		rt, their := filt(cur(c.TrackTimeS), fin), above(c.EstimatedLapS)
+		x := math.NaN()
+		if el != nil && fin(*el) && mine != nil && rt != nil && their != nil {
+			diff := float64(*rt*(*mine / *their)) - *el
+			x = diff - float64(math.Round(diff/(*mine))*(*mine))
+		} else if length != nil && period != nil {
+			on := func(v float64) bool { return v >= 0 && v <= *length }
+			if a, b := filt(dist, on), filt(cur(c.LapDistanceM), on); a != nil && b != nil {
+				m := *b - *a
+				m -= float64(math.Round(m / *length) * *length)
+				x = float64(m / *length * *period)
 			}
+		}
+		if fin(x) {
+			c.RelativeS = est(x)
 		}
 	}
 }
@@ -338,7 +357,7 @@ type rFuel struct {
 }
 
 func (f *rFuel) inval() { f.open, f.last = nil, nil }
-func (f *rFuel) observe(c *domain.Car, lq, cq domain.Quality[float64], eps float64) {
+func (f *rFuel) observe(c *domain.Car, lq, cq domain.Quality[float64], eps float64, neutral bool) {
 	lap, lv, pit := cur(c.Laps), cur(lq), cur(c.InPits)
 	if lap == nil || lv == nil || pit == nil {
 		f.inval()
@@ -351,14 +370,14 @@ func (f *rFuel) observe(c *domain.Car, lq, cq domain.Quality[float64], eps float
 	}
 	if f.open == nil {
 		if n, ok := next1(f.last); ok && n == *lap {
-			f.open = &rOpen{*lap, *lv, *lv, *pit}
+			f.open = &rOpen{*lap, *lv, *lv, *pit || neutral}
 		}
 		f.last = lap
 		return
 	}
 	f.last = lap
 	o := *f.open
-	if *lv > o.last+eps || *pit {
+	if *lv > o.last+eps || *pit || neutral {
 		o.invalid = true
 	}
 	switch int64(*lap) - int64(o.lap) {
@@ -366,13 +385,13 @@ func (f *rFuel) observe(c *domain.Car, lq, cq domain.Quality[float64], eps float
 		o.last = *lv
 		f.open = &o
 	case 1:
-		if used := o.open - *lv; !o.invalid && fin(used) && used > 0 {
+		if used := o.open - *lv; !o.invalid && fin(used) && used > 0 && (f.per() == nil || used >= float64(0.7**f.per())) {
 			if len(f.samples) == 10 {
 				f.samples = slices.Clone(f.samples[1:])
 			}
 			f.samples = append(f.samples, domain.FuelLap{Lap: o.lap, Liters: used, Ok: true})
 		}
-		f.open = &rOpen{*lap, *lv, *lv, *pit}
+		f.open = &rOpen{*lap, *lv, *lv, *pit || neutral}
 	default:
 		f.open = nil
 	}
@@ -388,8 +407,8 @@ func (f *rFuel) per() oF {
 	}
 	return filt(sm(sum/float64(n)), fin)
 }
-func (f *rFuel) derive(p *domain.Player, c *domain.Car) {
-	f.observe(c, p.Fuel.LevelL, p.Fuel.CapacityL, 0.05)
+func (f *rFuel) derive(p *domain.Player, c *domain.Car, neutral bool) {
+	f.observe(c, p.Fuel.LevelL, p.Fuel.CapacityL, 0.05, neutral)
 	p.Fuel.History = [10]domain.FuelLap{}
 	copy(p.Fuel.History[:], f.samples)
 	if a := f.per(); cur(p.Fuel.PerLapL) == nil && a != nil {
@@ -405,8 +424,8 @@ func (f *rFuel) derive(p *domain.Player, c *domain.Car) {
 		}
 	}
 }
-func (f *rFuel) energy(p *domain.Player, c *domain.Car) {
-	f.observe(c, p.Fuel.Energy, rel(1.0), 0.000001)
+func (f *rFuel) energy(p *domain.Player, c *domain.Car, neutral bool) {
+	f.observe(c, p.Fuel.Energy, rel(1.0), 0.005, neutral)
 	if a := f.per(); cur(p.Fuel.Energy) != nil && cur(p.Fuel.EnergyPerLap) == nil && a != nil {
 		p.Fuel.EnergyPerLap = est(*a)
 	}
@@ -582,8 +601,8 @@ type rStint struct {
 	}
 	pits *bool
 	lap  *struct {
-		l uint32
-		v float64
+		l    uint32
+		v, m float64
 	}
 	last, stop oF
 }
@@ -609,25 +628,26 @@ func (t *rStint) derive(p *domain.Player, c *domain.Car, s *domain.Session) {
 		}
 	}
 	func() {
-		if laps == nil || lv == nil {
+		d := f(c.LapDistanceM)
+		if laps == nil || lv == nil || d == nil || L == nil || !(*L > 0) {
 			t.lap = nil
 			return
 		}
 		re := t.last != nil && *lv > *t.last+0.05
 		if !(t.lap != nil && t.lap.l == *laps && !re) {
+			from := *d
+			if from > float64(0.98**L) {
+				from -= *L
+			}
 			t.lap = &struct {
-				l uint32
-				v float64
-			}{*laps, *lv}
+				l    uint32
+				v, m float64
+			}{*laps, *lv, from}
 		}
 		if cur(p.Fuel.LapProjectionL) != nil {
 			return
 		}
-		d := f(c.LapDistanceM)
-		if d == nil || L == nil || !(*L > 0) {
-			return
-		}
-		fr, used := *d / *L, t.lap.v-*lv
+		fr, used := (*d-t.lap.m) / *L, t.lap.v-*lv
 		if fr >= 0.1 && fr <= 1 && used > 0 {
 			p.Fuel.LapProjectionL = est(used / fr)
 		}
@@ -656,47 +676,6 @@ func (t *rStint) derive(p *domain.Player, c *domain.Car, s *domain.Session) {
 }
 
 // trend.rs
-type rTrend struct {
-	lap          oU
-	gaps, trends map[domain.CarID]float64
-}
-
-func (t *rTrend) derive(cars []domain.Car, pl domain.CarID) {
-	var lap oU
-	for _, c := range cars {
-		if c.ID == pl {
-			lap = cur(c.Laps)
-			break
-		}
-	}
-	if lap != nil && (t.lap == nil || *t.lap != *lap) {
-		n, ok := next1(t.lap)
-		crossed := ok && n == *lap
-		t.lap = lap
-		g, tr := map[domain.CarID]float64{}, map[domain.CarID]float64{}
-		for _, c := range cars {
-			if c.ID == pl {
-				continue
-			}
-			gap := filt(cur(c.RelativeS), fin)
-			if gap == nil {
-				continue
-			}
-			if old, ok := t.gaps[c.ID]; crossed && ok && math.Copysign(1, old) == math.Copysign(1, *gap) {
-				tr[c.ID] = math.Abs(*gap) - math.Abs(old)
-			}
-			g[c.ID] = *gap
-		}
-		t.gaps, t.trends = g, tr
-	}
-	for i := range cars {
-		if x, ok := t.trends[cars[i].ID]; ok && cur(cars[i].RelativeTrendSPerLap) == nil {
-			cars[i].RelativeTrendSPerLap = est(x)
-		}
-	}
-}
-
-// situation.rs
 type rSit struct {
 	pend *struct {
 		c domain.DrivingSituation
@@ -725,8 +704,8 @@ type rCore struct {
 	fuel, en       rFuel
 	delta          rDelta
 	stint          rStint
-	trend          rTrend
 	sit            rSit
+	track          progress // sin equivalente en Rust: se prueba aparte
 	demand         bool
 	events, series int
 }
@@ -735,7 +714,7 @@ func (c *rCore) trackers(src domain.Source, s *domain.State) {
 	if s.Player != nil {
 		sc := domain.ScopeOf(src, s)
 		if c.scope == nil || *c.scope != sc {
-			c.fuel, c.en, c.delta, c.stint, c.trend = rFuel{}, rFuel{}, rDelta{}, rStint{}, rTrend{}
+			c.fuel, c.en, c.delta, c.stint = rFuel{}, rFuel{}, rDelta{}, rStint{}
 		}
 		c.scope = &sc
 	}
@@ -744,15 +723,18 @@ func (c *rCore) trackers(src domain.Source, s *domain.State) {
 		iv()
 		return
 	}
-	c.trend.derive(s.Cars, s.Player.Car)
 	i := slices.IndexFunc(s.Cars, func(x domain.Car) bool { return x.ID == s.Player.Car })
 	if i < 0 {
 		iv()
 		return
 	}
 	car := &s.Cars[i]
-	c.fuel.derive(s.Player, car)
-	c.en.energy(s.Player, car)
+	neutral := s.Session.GamePhase == domain.PhaseFullCourseYellow || slices.ContainsFunc(s.Flags.Value, func(x domain.Flag) bool {
+		return s.Flags.Level != domain.QualityUnavailable && s.Flags.Level != domain.QualityStale &&
+			x.Kind.Tag == domain.FlagKindYellow && x.Scope.Tag == domain.FlagScopeSession
+	})
+	c.fuel.derive(s.Player, car, neutral)
+	c.en.energy(s.Player, car, neutral)
 	c.delta.derive(s.Player, car, s.Session.TrackLengthM)
 	rRefs(s.Player, car, s.Cars)
 	c.stint.derive(s.Player, car, &s.Session)
@@ -773,6 +755,9 @@ func (c *rCore) observe(o *domain.Observation) bool {
 	advanced := !or.HasSourceTime || c.src == nil || *c.src != or.SourceTime
 	n := domain.Snapshot{Epoch: 1, Sequence: c.cur.Sequence + 1, Origin: or, State: o.State.Clone()}
 	rSanitize(&n.State)
+	if !paused {
+		c.track.update(or.Source, &n.State)
+	}
 	rDerive(&n.State)
 	if !paused {
 		c.trackers(or.Source, &n.State)
@@ -906,6 +891,26 @@ func (c *rCore) deadline() (time.Duration, bool) {
 
 // equalPhotos compara campo a campo; nil y lista vacía son lo mismo salvo en
 // la parrilla.
+// changed borra lo que Go calcula distinto de Rust a propósito (seguimiento de
+// avance, consumo previsto, stint y mejores sectores): tiene sus propias pruebas.
+func changed(s domain.Snapshot) *domain.Snapshot {
+	s.State = s.State.Clone()
+	for i := range s.State.Cars {
+		c := &s.State.Cars[i]
+		c.RelativeLaps, c.GapClassLeader, c.GapClassAhead, c.RelativeTrendSPerLap = domain.Quality[int32]{}, domain.Quality[domain.Gap]{}, domain.Quality[domain.Gap]{}, f64Zero
+		for n := 1; n < len(c.BestSectorsS); n++ {
+			c.BestSectorsS[n] = f64Zero
+		}
+	}
+	if p := s.State.Player; p != nil {
+		p.Fuel.LapProjectionL, p.DeltaOptimalS = f64Zero, f64Zero
+		p.Stint = domain.Stint{}
+	}
+	return &s
+}
+
+var f64Zero domain.Quality[float64]
+
 func equalPhotos(a, b *domain.Snapshot) bool {
 	x, y := &a.State, &b.State
 	if a.Epoch != b.Epoch || a.Sequence != b.Sequence || a.Origin != b.Origin ||
@@ -1098,14 +1103,23 @@ func one(t *testing.T, seed int64, h *[9]int) {
 		if chance(0.3) {
 			s.Flags = rel(make([]domain.Flag, r.Intn(3)))
 		}
+		if chance(0.01) {
+			s.Flags = rel([]domain.Flag{{Kind: domain.FlagKind{Tag: domain.FlagKindYellow}}})
+		}
+		if chance(0.01) {
+			s.Session.GamePhase = domain.PhaseFullCourseYellow
+		}
 		perm := r.Perm(n)
 		for _, i := range perm {
 			if chance(noise / 3) {
 				continue
 			}
-			c := domain.Car{ID: domain.CarID(i + 1), Laps: rel(cs[i].lap), LapDistanceM: rel(cs[i].d), LapElapsedS: rel(cs[i].e), InPits: rel(cs[i].pit), Position: rel(uint32(i + 1))}
+			c := domain.Car{ID: domain.CarID(i + 1), Laps: rel(cs[i].lap), LapDistanceM: rel(cs[i].d), LapElapsedS: rel(cs[i].e), TrackTimeS: rel(cs[i].e), InPits: rel(cs[i].pit), Position: rel(uint32(i + 1))}
 			if i%3 != 2 || chance(0.5) {
 				c.Class = &domain.Class{ID: domain.ClassID(i % 2), Name: "x"}
+			}
+			if chance(0.7) {
+				c.EstimatedLapS = rel(5.0 + float64(i%3)/4)
 			}
 			if chance(0.8) {
 				c.BestLapS = rel(4.0 + float64(i)/10)
@@ -1131,7 +1145,7 @@ func one(t *testing.T, seed int64, h *[9]int) {
 			gap(&c.GapAhead, r.Float64()*3)
 			gap(&c.GapClassLeader, float64(i)*1.1)
 			gap(&c.GapClassAhead, r.Float64())
-			for _, q := range []*domain.Quality[float64]{&c.LapDistanceM, &c.LapElapsedS, &c.BestLapS, &c.RelativeS, &c.EstimatedLapS, &c.LastLapS, &c.RelativeTrendSPerLap} {
+			for _, q := range []*domain.Quality[float64]{&c.LapDistanceM, &c.LapElapsedS, &c.TrackTimeS, &c.BestLapS, &c.RelativeS, &c.EstimatedLapS, &c.LastLapS, &c.RelativeTrendSPerLap} {
 				mess(q)
 			}
 			if chance(noise) {
@@ -1190,7 +1204,7 @@ func one(t *testing.T, seed int64, h *[9]int) {
 		check := func(when string) bool {
 			d1, o1 := g.FreshnessDeadline()
 			d2, o2 := ref.deadline()
-			a, b := g.snapshot(), &ref.cur
+			a, b := changed(*g.snapshot()), changed(ref.cur)
 			if (!equalPhotos(a, b) && dump(a) != dump(b)) || o1 != o2 || (o1 && d1 != d2) || g.reason != ref.reason || ge != ref.events || gs != ref.series {
 				t.Errorf("semilla %d foto %d %s: plazo %v/%v motivo %v/%v\nGO   %s\nRUST %s", seed, k, when, d1, d2, g.reason, ref.reason, dump(a), dump(b))
 				return false

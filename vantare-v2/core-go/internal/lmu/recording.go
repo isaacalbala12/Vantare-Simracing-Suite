@@ -74,7 +74,6 @@ func (w *Writer) Record(record Record) error {
 	return nil
 }
 
-func (w *Writer) Flush() error  { return w.gzip.Flush() }
 func (w *Writer) Finish() error { return w.gzip.Close() }
 
 type Reader struct {

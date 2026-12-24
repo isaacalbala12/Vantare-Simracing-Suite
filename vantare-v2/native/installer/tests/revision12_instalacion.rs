@@ -349,3 +349,33 @@ fn revision12_boot_no_manda_arrancar_un_ejecutable_que_no_esta() {
     let answer = boot::boot(&pc.root).expect("boot");
     assert!(matches!(answer, Boot::Repair(_)), "{answer:?}");
 }
+
+/// Antes de instalar, el Setup con ventana lee lo que hay (`probe`). Con
+/// `state.json` ilegible se para ahí: el arreglo de `install` no se alcanza.
+#[test]
+fn revision12_el_setup_con_ventana_llega_a_instalar_con_state_ilegible() {
+    use vantare_installer::{args::Args, engine::context::Context, engine::Operation, engine::Request};
+    let pc = Box12::new();
+    pc.setup("1.0.1").expect("1.0.1");
+    fs::write(pc.root.join("state.json"), [0_u8; 300]).expect("ceros");
+    let context = Context::isolated(
+        pc.path.join("LocalAppData"),
+        format!(
+            "Software\\VantareInstallerMatrix\\{}",
+            disk::id().expect("id")
+        ),
+        pc.path.join("shell"),
+    )
+    .and_then(|context| context.for_channel("beta"))
+    .expect("contexto aislado");
+    let request = Request::new(
+        &Args {
+            root: Some(pc.root.clone()),
+            ..Args::default()
+        },
+        Operation::Probe,
+    );
+    if let Err(error) = context.probe(&request) {
+        panic!("la primera pantalla del Setup es un error: {error}");
+    }
+}

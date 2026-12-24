@@ -161,8 +161,10 @@ pub fn diseno(a: &Ajustes, zoom: f32) -> Diseno {
             ]);
         }
     }
-    secciones.push(pie(&o, ancho));
-    secciones.push(pie_de_fcy(&o, ancho));
+    secciones.push(pie(&o, ancho, a.tamano()));
+    if a.tamano() != Tamano::Compacto {
+        secciones.push(pie_de_fcy(&o, ancho));
+    }
     // Después de lo demás: va encima de la franja común.
     secciones.push(bandera(&o, ancho));
     let mut raiz = vantare::panel(&o, ancho, secciones);
@@ -256,19 +258,15 @@ fn bandera(o: &Obra, ancho: f32) -> Value {
     let alto = o.g("banner_height");
     let margen = o.var("padding_x");
     let color = o.c("final_text");
-    let mut hijos: Vec<Value> = [(0.0, 0.0), (2.0, 0.0), (1.0, 1.0), (3.0, 1.0)]
-        .iter()
-        .enumerate()
-        .map(|(i, (x, y))| {
-            caja(
-                &format!("cuadro{i}"),
-                con(
-                    o.en(margen + x * 4.0, (alto - 8.0) / 2.0 + y * 4.0, 4.0, 4.0),
-                    json!({ "fondo": color }),
-                ),
-            )
-        })
-        .collect();
+    // Damero de 4 × 2 celdas de 4 puntos, en un solo trazo.
+    let mut hijos = vec![json!({
+        "tipo": "camino", "id": "cuadros", "vista": [16, 8],
+        "camino": "M0 0H4V4H0ZM8 0H12V4H8ZM4 4H8V8H4ZM12 4H16V8H12Z",
+        "estilo": con(
+            o.en(margen, (alto - 8.0) / 2.0, 16.0, 8.0),
+            json!({ "fondo": color }),
+        ),
+    })];
     let x = margen + 24.0;
     hijos.push(texto(
         "final_titulo",
@@ -374,14 +372,9 @@ fn medidor(o: &Obra, ancho: f32, id: &str, titulo: &str) -> Value {
     let seccion = o.n("fuel.gauge_height");
     let h = o.n("fuel.gauge_value");
     let muted = o.c("muted");
-    // Baja lo de dentro `dy` puntos.
-    let bajado = |sobre: &str, dy: f32, derecha: f32, hijo: Value| {
-        json!({
-            "tipo": "caja", "id": sobre,
-            "estilo": { "relleno": [o.px(dy), o.px(derecha), 0, 0], "encoger": 0 },
-            "hijos": [hijo],
-        })
-    };
+    // Dos puntos más de interlínea bajan la letra uno, sin otra caja.
+    let baja = |dy: f32| h + 2.0 * dy;
+    let base = o.n("fonts.display_baseline");
     let mut limita = texto(
         "limita",
         &format!("{{{id}_limita_texto}}"),
@@ -396,17 +389,19 @@ fn medidor(o: &Obra, ancho: f32, id: &str, titulo: &str) -> Value {
     let mut valor = texto(
         "valor",
         &format!("{{{id}_valor}}"),
-        json!({ "tipo": o.display(h, 0.5, h), "color": o.c("text"), "encoger": 0 }),
+        json!({ "tipo": o.display(h, 0.5, baja(base)), "color": o.c("text"), "alto": o.px(h),
+            // El hueco con «LIMITA».
+            "relleno": [0, 0, 0, o.px(8.0)], "encoger": 0 }),
     );
     valor["estados"] = json!([{ "cuando": format!("{id}_chico"), "estilo": {
-        "tipo": o.display(o.n("fuel.gauge_value_small"), 0.5, h),
+        "tipo": o.display(o.n("fuel.gauge_value_small"), 0.5, baja(base)),
     }}]);
     let sufijo = texto(
         "sufijo",
         &format!("{{{id}_sufijo}}"),
-        json!({ "tipo": o.cuerpo(o.n("fuel.gauge_suffix"), h), "color": muted, "encoger": 0 }),
+        json!({ "tipo": o.cuerpo(o.n("fuel.gauge_suffix"), baja(2.0)), "color": muted,
+            "alto": o.px(h), "encoger": 0 }),
     );
-    let pildora_y = (h - o.g("pill_height")) / 2.0;
     plegable(
         o,
         ancho,
@@ -426,14 +421,10 @@ fn medidor(o: &Obra, ancho: f32, id: &str, titulo: &str) -> Value {
             ),
             json!({
                 "tipo": "caja", "id": "cifras",
-                "estilo": con(o.en(margen, 0.0, interior, h + 2.0), json!({
-                    "direccion": "fila", "justificar": "fin", "alinear": "inicio",
+                "estilo": con(o.en(margen, 0.0, interior, h), json!({
+                    "direccion": "fila", "justificar": "fin", "alinear": "centro",
                 })),
-                "hijos": [
-                    bajado("limita_caja", pildora_y, 8.0, limita),
-                    bajado("valor_caja", o.n("fonts.display_baseline"), 0.0, valor),
-                    bajado("sufijo_caja", 2.0, 0.0, sufijo),
-                ],
+                "hijos": [limita, valor, sufijo],
             }),
             barra_en(
                 o,
@@ -660,7 +651,7 @@ fn ventana(o: &Obra, ancho: f32, rotulo: &str) -> Value {
     )
 }
 
-fn pie(o: &Obra, ancho: f32) -> Value {
+fn pie(o: &Obra, ancho: f32, tamano: Tamano) -> Value {
     let margen = o.var("padding_x");
     let h = o.g("pill_height");
     let limita = texto(
@@ -679,31 +670,31 @@ fn pie(o: &Obra, ancho: f32) -> Value {
     let x = margen + o.g("pulse") + 8.0;
     espera["hijos"][1]["estilo"]["izquierda"] = json!(o.px(x));
     espera["hijos"][1]["estilo"]["ancho"] = json!(o.px(ancho - margen - x));
-    vantare::pie(
-        o,
-        ancho,
-        vec![
-            espera,
-            vantare::variante_pie(
-                o,
-                ancho,
-                "textos",
-                &[
-                    vantare::pie_izquierda(o, ancho, ("pie_i", "{pie_texto}"), margen),
-                    vantare::pie_derecha(o, ancho, ("pie_d", "{pie_derecha}")),
-                ],
-            ),
-            vantare::variante_pie(
-                o,
-                ancho,
-                "limita",
-                &[
-                    vantare::pie_izquierda(o, ancho, ("pie_otro", "{pie_texto}"), margen),
-                    limita,
-                ],
-            ),
-        ],
-    )
+    // Cada tamaño lleva solo las variantes que puede enseñar.
+    let mut variantes = vec![espera];
+    if tamano != Tamano::Compacto {
+        variantes.push(vantare::variante_pie(
+            o,
+            ancho,
+            "textos",
+            &[
+                vantare::pie_izquierda(o, ancho, ("pie_i", "{pie_texto}"), margen),
+                vantare::pie_derecha(o, ancho, ("pie_d", "{pie_derecha}")),
+            ],
+        ));
+    }
+    if tamano == Tamano::Estandar {
+        variantes.push(vantare::variante_pie(
+            o,
+            ancho,
+            "limita",
+            &[
+                vantare::pie_izquierda(o, ancho, ("pie_otro", "{pie_texto}"), margen),
+                limita,
+            ],
+        ));
+    }
+    vantare::pie(o, ancho, variantes)
 }
 
 /// Segundo pie, bajo el primero: lo que ahorra la FCY.

@@ -71,7 +71,9 @@ impl Frases {
     }
 
     fn vueltas(self, vueltas: Option<f64>) -> String {
-        falta_o(vueltas, |v| format!("{v:.1} {}", self.di("v", "laps")))
+        falta_o(creible(vueltas), |v| {
+            format!("{v:.1} {}", self.di("v", "laps"))
+        })
     }
 
     fn vuelta(self, vuelta: u32) -> String {
@@ -83,12 +85,17 @@ fn falta_o<T>(valor: Option<T>, texto: impl FnOnce(T) -> String) -> String {
     valor.map_or_else(|| PLACEHOLDER.into(), texto)
 }
 
+/// Una cifra que no puede ser de un coche cuenta como que falta.
+fn creible(valor: Option<f64>) -> Option<f64> {
+    valor.filter(|v| v.is_finite() && v.abs() < 1e6)
+}
+
 fn litros(valor: Option<f64>, decimales: usize) -> String {
-    falta_o(valor, |v| format!("{v:.decimales$} L"))
+    falta_o(creible(valor), |v| format!("{v:.decimales$} L"))
 }
 
 fn por_ciento(valor: Option<f64>, decimales: usize) -> String {
-    falta_o(valor, |v| format!("{:.decimales$} %", v * 100.0))
+    falta_o(creible(valor), |v| format!("{:.decimales$} %", v * 100.0))
 }
 
 /// En la unidad del recurso: litros o % de energía.
@@ -793,6 +800,10 @@ fn consumo(m: &mut Value, v: &Vista<'_>, a: &Ajustes) {
     let mas = vueltas.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     let margen = ((mas - menos) * 0.15).max(0.05);
     let (menos, mas) = (menos - margen, mas + margen);
+    // Con cifras disparatadas no hay escala, y un `NaN` congelaría el widget.
+    if !(media.is_finite() && (mas - menos).is_finite() && mas > menos) {
+        return;
+    }
     let x = |i: usize| 2.0 + i as f32 * (ancho - 4.0) / (vueltas.len() - 1) as f32;
     let y = |valor: f64| alto - 2.0 - ((valor - menos) / (mas - menos)) as f32 * (alto - 4.0);
     let puntos: Vec<f32> = vueltas

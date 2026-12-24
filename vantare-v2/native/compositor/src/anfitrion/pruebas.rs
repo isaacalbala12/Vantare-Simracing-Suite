@@ -1262,8 +1262,7 @@ fn los_pitidos_pasan_por_el_acuerdo() {
         let (mut mesa, oidos) = mesa_de_avisos(Some(Box::new(Vecino { tocados })), guardado);
         mesa.oculto = oculto;
         escuchar(&mut mesa);
-        let oidos = oidos.borrow().clone();
-        oidos
+        oidos.take()
     };
     assert_eq!(
         con(vec![], r#","volume":35"#, false),
@@ -1278,10 +1277,57 @@ fn los_pitidos_pasan_por_el_acuerdo() {
         (r#","volume":0"#, false),
         ("", true),
     ] {
-        assert!(con(vec![], guardado, oculto).is_empty(), "{guardado}");
+        assert_eq!(con(vec![], guardado, oculto).len(), 0, "{guardado}");
     }
     // Sin acuerdo no se sabe si lo toca el otro: calla.
     let (mut mesa, oidos) = mesa_de_avisos(None, "");
     escuchar(&mut mesa);
-    assert!(oidos.borrow().is_empty());
+    assert_eq!(oidos.borrow().len(), 0);
+}
+
+/// Un corte del núcleo quita los permisos un segundo y los devuelve: nace otro
+/// widget y, con el núcleo reiniciado, otra época y otro número de sesión. El
+/// aviso ya dado no vuelve a sonar ni a verse; el siguiente, sí.
+#[test]
+fn un_corte_de_permisos_no_repite_el_aviso() {
+    let base = fuente::fotos_de_escena(include_str!(
+        "../../../ui/fixtures/session-alerts-default.scene.json"
+    ))
+    .expect("escena")
+    .remove(0);
+    let inicio = Instant::now();
+    let (mut mesa, oidos) = mesa_de_avisos(Some(Box::new(Vecino { tocados: vec![] })), "");
+    // El reloj de la sesión no se para con el corte.
+    let mut vuelta = |ahora: f64, epoca: u64| {
+        let mut f = base.clone();
+        f.origin.source.kind = vantare_domain::SourceKind::Live;
+        (f.epoch, f.sequence) = (epoca, (ahora * 1000.0) as u64);
+        f.state.session.id.0 = epoca;
+        f.state.session.elapsed_s = Quality::Reliable(1000.0 + ahora);
+        f.state.session.timing.scheduled_end_s = Quality::Reliable(1200.0);
+        let instante = inicio + Duration::from_secs_f64(ahora);
+        mesa.llega(&Arc::new(f), ahora, instante);
+        mesa.caducar(ahora);
+        mesa.relevar(true, ahora);
+        // Un segundo sin permisos, a los siete.
+        mesa.permisos(|_| !(7.0..8.0).contains(&ahora), ahora);
+        mesa.pintar(ahora);
+        let grande = mesa.puestos[0].tabla();
+        grande.is_some_and(|m| m["a_la_vista"] == true)
+    };
+    let mut despues = Vec::new();
+    for i in 0..600_u32 {
+        let ahora = 1.0 + f64::from(i) / 4.0;
+        let se_ve = vuelta(ahora, if ahora < 7.0 { 1 } else { 2 });
+        if se_ve && ahora >= 7.0 {
+            despues.push(ahora);
+        }
+    }
+    let oidos: Vec<String> = oidos.take();
+    assert_eq!(
+        oidos,
+        ["session:1:1/PRÁCTICAS/5 70", "session:2:2/PRÁCTICAS/1 70"]
+    );
+    // Lo único que se ve después del corte es el del último minuto.
+    assert!(despues[0] >= 139.0, "{despues:?}");
 }

@@ -261,8 +261,14 @@ impl SettingsDemand for relative::Settings {
 
 impl SettingsDemand for session_alerts::Settings {
     fn demand(&self) -> crate::Demand {
-        use crate::Signal::{SessionClock, SessionInfo};
-        signals(250, &[SessionInfo, SessionClock])
+        use crate::Signal::{LapTimes, Positions, SessionClock, SessionInfo};
+        let mut demand = signals(250, &[SessionInfo, SessionClock]);
+        // El aviso de fin dice tu puesto y tu mejor vuelta.
+        if self.finished {
+            demand.request(Positions, 250);
+            demand.request(LapTimes, 250);
+        }
+        demand
     }
 }
 

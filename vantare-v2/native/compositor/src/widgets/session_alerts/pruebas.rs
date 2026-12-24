@@ -247,7 +247,7 @@ fn ajuste_umbrales() {
 /// `session`, `finished`, `starts` y `calendar`: de qué se avisa.
 #[test]
 fn ajustes_de_que_se_avisa() {
-    assert!(once_minutos(r#"{"session":false}"#).0.is_empty());
+    assert_eq!(once_minutos(r#"{"session":false}"#).0.len(), 0);
     for (guardado, hay) in [("{}", true), (r#"{"finished":false}"#, false)] {
         let mut w = widget(guardado);
         w.modelo(&practicas(HORA + 1200.0, HORA), en(HORA));
@@ -370,7 +370,7 @@ fn ajuste_aspecto() {
             .iter()
             .filter(|t| t.starts_with("FIN PREVISTO · PR"))
             .count();
-        (radio.map(|r| r.round()), copias, estilo.contains("#341018"))
+        (radio.map(f32::round), copias, estilo.contains("#341018"))
     };
     for (estilo, esperado) in [
         ("neo", (Some(10.0), 1, false)),
@@ -399,7 +399,7 @@ fn cuentas_de(
     let mut w = pequeno(mas);
     w.agenda(agenda, HORA);
     let (modelos, suena) = rodar(&mut *w, (HORA, HORA + 9.0), foto);
-    assert!(suena.is_empty(), "suena la otra ventana");
+    assert_eq!(suena.len(), 0, "suena la otra ventana");
     let ultimo = modelos.last().expect("modelo");
     ultimo["cuentas"]
         .as_array()
@@ -429,14 +429,14 @@ fn ajuste_ventana_de_las_cuentas() {
 fn ajuste_mini() {
     let foto = |t| practicas(HORA + 299.0, t);
     assert_eq!(cuentas_de("", &[], foto).len(), 1);
-    assert!(cuentas_de(r#","mini":false"#, &[], foto).is_empty());
+    assert_eq!(cuentas_de(r#","mini":false"#, &[], foto).len(), 0);
 }
 
 /// `miniSession`: la cuenta de la sesión, hasta el último minuto.
 #[test]
 fn ajuste_mini_de_la_sesion() {
     let foto = |t| practicas(HORA + 299.0, t);
-    assert!(cuentas_de(r#","miniSession":false"#, &[], foto).is_empty());
+    assert_eq!(cuentas_de(r#","miniSession":false"#, &[], foto).len(), 0);
     let al_final = |t| practicas(HORA + 50.0, t);
     assert_eq!(
         cuentas_de(r#","miniSession":false"#, &[], al_final).len(),
@@ -452,7 +452,7 @@ fn ajuste_mini_del_final() {
         cuentas_de("", &[], foto),
         [["FIN PRÁCTICAS".to_owned(), "00:41".into()]]
     );
-    assert!(cuentas_de(r#","miniFinal":false"#, &[], foto).is_empty());
+    assert_eq!(cuentas_de(r#","miniFinal":false"#, &[], foto).len(), 0);
 }
 
 /// `miniCalendar`: la de la próxima carrera del calendario.
@@ -464,7 +464,10 @@ fn ajuste_mini_del_calendario() {
         cuentas_de("", &agenda, foto),
         [["Spa · GT3 · cal".to_owned(), "04:50".into()]]
     );
-    assert!(cuentas_de(r#","miniCalendar":false"#, &agenda, foto).is_empty());
+    assert_eq!(
+        cuentas_de(r#","miniCalendar":false"#, &agenda, foto).len(),
+        0
+    );
 }
 
 /// `miniStart`: los metros hasta la línea.
@@ -475,7 +478,7 @@ fn ajuste_mini_de_la_salida() {
         cuentas_de("", &[], foto),
         [["SALIDA".to_owned(), "≈120 m".into()]]
     );
-    assert!(cuentas_de(r#","miniStart":false"#, &[], foto).is_empty());
+    assert_eq!(cuentas_de(r#","miniStart":false"#, &[], foto).len(), 0);
 }
 
 /// `miniLimit`: de una a tres; se quedan las que antes llegan.
@@ -553,8 +556,8 @@ fn un_aviso_no_vuelve_a_salir() {
         };
         let nada = |w: &mut dyn Widget, desde: f64, vista: &dyn Fn(f64) -> Snapshot| {
             let (modelos, suena) = rodar(w, (desde, desde + 12.0), vista);
-            assert!(franjas(&modelos).is_empty(), "{:?}", franjas(&modelos));
-            assert!(suena.is_empty());
+            assert_eq!(franjas(&modelos).len(), 0, "{:?}", franjas(&modelos));
+            assert_eq!(suena.len(), 0);
         };
         for guardado in [
             r#"{"thresholds":[10,5,1]}"#,
@@ -580,6 +583,95 @@ fn un_aviso_no_vuelve_a_salir() {
     }
 }
 
+/// Otro widget con lo que recuerda el anfitrión: ni el umbral ni la salida que ya
+/// estaban dados. Una salida relanzada después es otra.
+#[test]
+fn quien_lo_sustituye_no_lo_repite() {
+    let formacion = |t| salida(StartPhase::Formation, Quality::Unavailable, t);
+    let casos: [&dyn Fn(f64) -> Snapshot; 2] = [&|t| practicas(HORA + 299.0, t), &formacion];
+    for foto in casos {
+        let mut w = widget("{}");
+        assert!(se_ve(&w.modelo(&foto(HORA), en(HORA))));
+        let dados = w.dados();
+        assert_eq!((dados.len(), w.dados().len()), (1, 0));
+        let mut otro = widget("{}");
+        otro.recordar(&dados);
+        let (modelos, suena) = rodar(&mut *otro, (HORA + 2.0, HORA + 14.0), foto);
+        assert_eq!((franjas(&modelos).len(), suena.len()), (0, 0));
+    }
+    let mut otro = widget("{}");
+    otro.recordar(&[Dado {
+        aviso: "SALIDA/formación".into(),
+        hora: 5_000_000,
+    }]);
+    otro.modelo(
+        &salida(StartPhase::Racing, Quality::Unavailable, HORA + 60.0),
+        en(HORA + 60.0),
+    );
+    assert!(se_ve(
+        &otro.modelo(&formacion(HORA + 61.0), en(HORA + 61.0))
+    ));
+}
+
+/// La franja de la pausa cabe entera debajo de las cuentas.
+#[test]
+fn la_pausa_de_las_cuentas_cabe() {
+    let medidor = medidor();
+    for tamano in ["s", "m", "l"] {
+        let mut w = pequeno(&format!(r#","miniSize":"{tamano}""#));
+        let agenda = [200.0, 220.0, 240.0].map(|s| carrera(&format!("{s}"), HORA + s));
+        w.agenda(&agenda, HORA);
+        let foto = |t| sesion(SessionKind::Race, t);
+        rodar(&mut *w, (HORA, HORA + 26.0), foto);
+        let pausa = con_estado(&foto(HORA + 26.0), SourceState::Paused);
+        let m = w.modelo(&pausa, en(HORA + 26.0));
+        let mut escena = Escena::nueva(w.receta(1.0).expect("receta").receta);
+        let lote = escena
+            .actualizar(&m, Instante(0.0), &medidor)
+            .expect("escena");
+        // Ninguna capa se sale: la de la franja es la última.
+        let bajo = lote.operaciones.iter().filter_map(|o| match o {
+            Operacion::Colocar { rect, .. } => Some(rect.y + rect.alto),
+            _ => None,
+        });
+        let bajo = bajo.fold(0.0, f32::max);
+        assert!(textos(&lote, &medidor).contains(&"EN PAUSA".to_owned()));
+        assert!(bajo <= w.tamano().1 + 0.01, "{tamano}: {bajo}");
+    }
+}
+
+/// Al acabar, tu puesto en la clase y tu mejor vuelta; sin saberlos, rayas.
+#[test]
+fn el_final_dice_tu_resultado() {
+    let final_con = |vuelta, puesto| {
+        let mut fotos = [practicas(HORA + 1200.0, HORA), terminadas(HORA + 0.5)];
+        for f in &mut fotos {
+            f.state.player = Some(vantare_domain::Player {
+                car: CarId(7),
+                ..vantare_domain::Player::default()
+            });
+            f.state.cars = vec![vantare_domain::Car {
+                id: CarId(7),
+                best_lap_s: vuelta,
+                class_position: puesto,
+                ..vantare_domain::Car::default()
+            }];
+        }
+        let mut w = widget("{}");
+        w.modelo(&fotos[0], en(HORA));
+        let m = w.modelo(&fotos[1], en(HORA + 0.5));
+        [m["titulo"].clone(), m["valor"].clone()]
+    };
+    assert_eq!(
+        final_con(Quality::Reliable(91.234), Quality::Reliable(3)),
+        ["MEJOR VUELTA 1:31.234", "P3"]
+    );
+    assert_eq!(
+        final_con(Quality::Unavailable, Quality::Unavailable),
+        ["SIN VUELTA VÁLIDA", "—"]
+    );
+}
+
 /// Una ventana rehecha con el aviso puesto no lo hace entrar otra vez, y una
 /// rehecha después de apagarse no lo enseña.
 #[test]
@@ -600,7 +692,7 @@ fn rehacer_la_ventana_no_lo_repite() {
             .count()
     };
     assert_eq!(fundidos(&pintar(&*w, puesto, &medidor)), 0, "rehecha");
-    assert!(dibujos(&pintar(&*w, apagado, &medidor)).is_empty());
+    assert_eq!(dibujos(&pintar(&*w, apagado, &medidor)).len(), 0);
     // En la misma ventana sí entra y sale fundido.
     let mut escena = Escena::nueva(w.receta(1.0).expect("receta").receta);
     for (m, t, fundido) in [(&nada, 0.0, 0), (puesto, 1.0, 1), (apagado, 12.0, 1)] {
@@ -669,7 +761,7 @@ fn la_vista_del_studio_calla() {
         franjas(&modelos),
         ["FIN PREVISTO · 5 MIN", "AVISOS DE SESIÓN"]
     );
-    assert!(suena.is_empty());
+    assert_eq!(suena.len(), 0);
     let m = pequeno("").modelo(
         &{
             let mut f = sesion(SessionKind::Race, HORA);
@@ -692,7 +784,7 @@ fn sin_avisos_no_ocupa_nada() {
     ] {
         for mut w in [widget("{}"), pequeno("")] {
             let m = w.modelo(&f, en(HORA));
-            assert!(dibujos(&pintar(&*w, &m, &medidor)).is_empty());
+            assert_eq!(dibujos(&pintar(&*w, &m, &medidor)).len(), 0);
         }
     }
 }

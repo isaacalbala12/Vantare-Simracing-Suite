@@ -1,25 +1,31 @@
 //! El reloj de los avisos, qué suena y qué dice cada uno
 //! (`native/ui/src/session_alerts/{mod,paint}.rs`).
-use std::collections::BTreeSet;
+use std::fmt::Write as _;
 
 use serde_json::{Value, json};
 use vantare_domain::format::{self, Language, PLACEHOLDER, Preferences};
 use vantare_domain::freshness::shows_last_live;
 use vantare_domain::session_alerts::{
-    self as dominio, CalendarInput, Kind, Machine, Mini, Notice, Options, SessionInput, Tone, View,
+    self as dominio, CalendarInput, Kind, Machine, Mini, Notice, Options, Phase, SessionInput,
+    Tone, View,
 };
 use vantare_domain::widget_settings::session_alerts::Settings;
 use vantare_domain::{Snapshot, SourceKind, SourceState};
 
-use super::{Momento, Sonido};
+use super::{Dado, Momento, Sonido};
 use crate::comun::pausa::Foto;
 
 /// Lo que tarda en aparecer y en apagarse.
 pub const TRANSICION_MS: u64 = 150;
 /// La hora de una carrera va y viene unos milisegundos al pasarla de reloj.
 const MISMA_HORA_MS: u64 = 250;
+/// Dos avisos iguales para casi la misma hora son el mismo: el reloj de la sesión
+/// se vuelve a leer tras un corte.
+const MISMO_AVISO_MS: u64 = 10_000;
+/// Una salida no dura más que esto.
+const SALIDA_MS: u64 = 600_000;
 /// Avisos ya dados que se recuerdan.
-const VISTOS: usize = 512;
+const DADOS: usize = 64;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Ajustes {
@@ -88,6 +94,7 @@ fn ms(ahora: f64) -> u64 {
 }
 
 #[derive(Default)]
+#[allow(clippy::struct_excessive_bools)] // Independientes entre sí.
 pub struct Memoria {
     maquina: Machine,
     vista: View,
@@ -98,8 +105,12 @@ pub struct Memoria {
     entrada: Option<SessionInput>,
     /// Lo de antes de la pausa sigue valiendo.
     hubo_marcha: bool,
-    /// Umbrales y finales ya dados: quitar y poner una opción no los repite.
-    vistos: BTreeSet<String>,
+    /// Los ya dados, también por el widget de antes.
+    dados: Vec<Dado>,
+    /// Los que aún no ha recogido el anfitrión.
+    sin_recoger: Vec<Dado>,
+    /// La fase de salida en curso puede haberla anunciado el widget de antes.
+    renacida: bool,
     /// El aviso de ahora es uno ya dado: ni se enseña ni suena.
     repetido: bool,
     suena: u64,
@@ -117,6 +128,48 @@ impl Memoria {
             || self.vista.queued > 0
             || !self.vista.minis.is_empty()
             || self.espera
+    }
+
+    pub fn dados(&mut self) -> Vec<Dado> {
+        std::mem::take(&mut self.sin_recoger)
+    }
+
+    pub fn recordar(&mut self, dados: &[Dado]) {
+        self.dados = dados.to_vec();
+        self.renacida = !dados.is_empty();
+    }
+
+    /// Si este aviso ya se dio; si no, lo apunta.
+    fn repetido_ya(&mut self, n: &Notice, ahora: u64) -> bool {
+        let queda = self.maquina.countdown(&n.event, ahora);
+        let (que, hora) = match n.kind {
+            Kind::Threshold(m) => (m.to_string(), ahora + queda.map_or(0, |c| c.seconds * 1000)),
+            Kind::Finished { .. } => ("fin".to_owned(), ahora),
+            Kind::Formation => ("formación".to_owned(), ahora),
+            Kind::Start => ("salida".to_owned(), ahora),
+        };
+        let este = Dado {
+            aviso: format!("{}/{que}", n.label),
+            hora,
+        };
+        // Una carrera se puede relanzar: su salida solo es la de antes si ya
+        // estaba en marcha al nacer.
+        let margen = match n.kind {
+            Kind::Formation | Kind::Start if self.renacida => SALIDA_MS,
+            Kind::Formation | Kind::Start => 0,
+            _ => MISMO_AVISO_MS,
+        };
+        let ya = self
+            .dados
+            .iter()
+            .any(|d| d.aviso == este.aviso && d.hora.abs_diff(este.hora) < margen);
+        if !ya {
+            self.dados.push(este.clone());
+            let sobran = self.dados.len().saturating_sub(DADOS);
+            self.dados.drain(..sobran);
+            self.sin_recoger.push(este);
+        }
+        ya
     }
 
     pub fn sonidos(&mut self) -> Vec<Sonido> {
@@ -153,6 +206,12 @@ impl Memoria {
         }
         self.cursor = Some(cursor);
         self.entrada.clone_from(&entrada);
+        // La salida ha seguido adelante: la próxima ya es otra.
+        if let Some(e) = &entrada
+            && !matches!(e.phase, Some(Phase::Formation | Phase::Start))
+        {
+            self.renacida = false;
+        }
         self.maquina.session(entrada, ahora, &a.opciones);
     }
 
@@ -172,12 +231,7 @@ impl Memoria {
         if self.vista.sound_revision != self.suena {
             self.suena = self.vista.sound_revision;
             if let Some(n) = self.vista.active.clone() {
-                // La salida sí se puede repetir: hay carreras que se relanzan.
-                let unico = matches!(n.kind, Kind::Threshold(_) | Kind::Finished { .. });
-                if self.vistos.len() >= VISTOS {
-                    self.vistos.clear();
-                }
-                self.repetido = unico && !self.vistos.insert(format!("{}/{:?}", n.event, n.kind));
+                self.repetido = self.repetido_ya(&n, ahora);
                 if !self.repetido {
                     self.anotar_sonido(a, n.sound_key(), n.tone(), en_vivo);
                 }
@@ -332,7 +386,7 @@ fn letrero(n: &Notice, cuenta: Option<&Mini>, en_cola: usize, a: &Ajustes) -> Va
         nombre.clone()
     };
     if en_cola > 0 {
-        contexto.push_str(&format!(" · 1/{}", en_cola + 1));
+        let _ = write!(contexto, " · 1/{}", en_cola + 1);
     }
     if !a.s.sound {
         contexto.push_str(a.dice(" · sin sonido", " · muted"));

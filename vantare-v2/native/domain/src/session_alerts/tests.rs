@@ -438,3 +438,53 @@ fn el_mismo_aviso_tiene_la_misma_clave_en_dos_programas() {
     assert_eq!(cinco, clave(303_000, 304_000));
     assert_ne!(cinco, clave(541_000, 542_000));
 }
+#[test]
+fn finished_notice_carries_the_players_own_result() {
+    use crate::{Car, CarId, Player};
+    let mut photo = Snapshot::default();
+    photo.origin.source.simulator = "lmu";
+    photo.state.source_state = SourceState::Live;
+    photo.state.session.kind = Quality::Reliable(SessionKind::Practice);
+    photo.state.session.elapsed_s = Quality::Reliable(100.0);
+    photo.state.player = Some(Player {
+        car: CarId(2),
+        ..Player::default()
+    });
+    photo.state.cars = [(1, 90.0, 1), (2, 91.2345, 3)]
+        .map(|(id, best, place)| Car {
+            id: CarId(id),
+            best_lap_s: Quality::Reliable(best),
+            position: Quality::Reliable(place + 10),
+            class_position: Quality::Reliable(place),
+            ..Car::default()
+        })
+        .to_vec();
+    let mut m = Machine::default();
+    let o = Options::default();
+    m.session(project(&photo), 0, &o);
+    photo.state.session.elapsed_s = Quality::Reliable(100.5);
+    photo.state.session.timing.finished_at_s = Quality::Reliable(100.5);
+    m.session(project(&photo), 500, &o);
+    assert_eq!(
+        m.tick(500, &o).active.expect("fin").kind,
+        Kind::Finished {
+            qualifying: false,
+            position: Some(3),
+            best_lap_ms: Some(91_235),
+        }
+    );
+    // Lo que no se sabe no se inventa.
+    for (best, place) in [
+        (Quality::Unavailable, Quality::Unavailable),
+        (Quality::Reliable(0.0), Quality::Reliable(0)),
+        (Quality::Reliable(f64::NAN), Quality::Stale(3)),
+        (Quality::Stale(91.0), Quality::Unavailable),
+    ] {
+        photo.state.cars[1].best_lap_s = best;
+        photo.state.cars[1].class_position = place;
+        let input = project(&photo).expect("LMU");
+        assert_eq!((input.position, input.best_lap_ms), (None, None));
+    }
+    photo.state.player = None;
+    assert_eq!(project(&photo).expect("LMU").best_lap_ms, None);
+}

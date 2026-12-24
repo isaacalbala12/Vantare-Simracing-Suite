@@ -259,9 +259,10 @@ fn cuentas(o: &Obra, a: &Ajustes) -> Diseno {
     panel["hijos"] = Value::Array(dentro);
     let lista = json!({
         "tipo": "lista", "id": "cuentas", "de": "cuentas", "como": "c", "clave": "id",
+        "estilo": { "direccion": "columna", "hueco": o.px(e(HUECO)) },
         "plantilla": {
             "tipo": "caja", "id": "cuenta",
-            "estilo": { "ancho": o.px(ancho), "alto": o.px(e(CUENTA.1 + HUECO)) },
+            "estilo": { "ancho": o.px(ancho), "alto": o.px(alto) },
             "hijos": [panel],
         },
     });

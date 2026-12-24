@@ -17,13 +17,15 @@ use crate::datos::conducta::{self, Cambio, Contenido, REINTENTO_S, Ritmo, Salud}
 use crate::datos::disposicion::{self, Monitor, Sitio};
 use crate::escena::Escena;
 use crate::escena::capas::Instante;
-use crate::widgets::{Definicion, Momento, Sonido, Widget};
+use crate::widgets::{Dado, Definicion, Momento, Sonido, Widget};
 
 /// Lo que puede tardar en pintarse por primera vez una instancia nueva sin que
 /// su tipo se dé por averiado.
 const ESTRENO_S: f64 = 0.4;
 /// A la tercera ventana perdida seguida se sospecha de la gráfica común.
 const SOSPECHA: u32 = 3;
+/// Avisos ya dados que se recuerdan de cada widget.
+const DADOS: usize = 64;
 
 const SIN_SITIO: Sitio = Sitio {
     x: 0,
@@ -71,6 +73,8 @@ pub struct Puesto<S> {
     tabla: Option<Rc<Value>>,
     /// Lo que ha pedido que suene y todavía no ha recogido la mesa.
     sonidos: Vec<Sonido>,
+    /// Los avisos que ya ha dado: sobreviven al widget.
+    dados: Vec<Dado>,
     /// Se ve algo de este widget; si no, ni se calcula ni se pinta.
     visible: bool,
     /// Hay foto o ajustes que la tabla todavía no recoge.
@@ -138,6 +142,7 @@ impl<S: Superficie> Puesto<S> {
             foto: None,
             tabla: None,
             sonidos: Vec::new(),
+            dados: Vec::new(),
             visible: false,
             sin_calcular: false,
             calculado: f64::MIN,
@@ -185,6 +190,7 @@ impl<S: Superficie> Puesto<S> {
         let nuevo = catch_unwind(AssertUnwindSafe(|| {
             let mut widget = (self.definicion.nuevo)();
             widget.ajustar(&self.instancia.settings, self.prefs);
+            widget.recordar(&self.dados);
             widget
         }));
         match nuevo {
@@ -248,6 +254,10 @@ impl<S: Superficie> Puesto<S> {
         self.tabla = self.con_widget(|w| w.modelo(&foto, momento)).map(Rc::new);
         let pedidos = self.con_widget(|w| w.sonidos()).unwrap_or_default();
         self.sonidos.extend(pedidos);
+        let dados = self.con_widget(|w| w.dados()).unwrap_or_default();
+        self.dados.extend(dados);
+        let sobran = self.dados.len().saturating_sub(DADOS);
+        self.dados.drain(..sobran);
         self.calculado = ahora;
         self.tarda += gasto.segundos();
     }

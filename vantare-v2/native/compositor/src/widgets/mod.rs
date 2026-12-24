@@ -53,6 +53,17 @@ pub struct Sonido {
     pub volumen: u8,
 }
 
+/// Un aviso ya dado. Lo recuerda el anfitrión para quien sustituya al widget que
+/// lo dio (al perder y recuperar los permisos nace otro): así no se repite.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Dado {
+    /// Qué aviso.
+    pub aviso: String,
+    /// La hora a la que se refiere, en milisegundos de `Momento::ahora`. Dice de
+    /// qué sesión es aunque el núcleo se haya reiniciado y la numere de nuevo.
+    pub hora: u64,
+}
+
 /// Un widget de una instancia de la disposición. Si entra en pánico, el
 /// anfitrión lo apaga hasta que cambien sus ajustes. Para olvidar todo (se
 /// pierden los permisos, la demostración vuelve a empezar) se crea otro.
@@ -82,6 +93,12 @@ pub trait Widget {
     fn sonidos(&mut self) -> Vec<Sonido> {
         Vec::new()
     }
+    /// Los avisos que ha dado desde la última vez que se preguntó.
+    fn dados(&mut self) -> Vec<Dado> {
+        Vec::new()
+    }
+    /// Recién nacido: los que dio el widget de antes.
+    fn recordar(&mut self, _dados: &[Dado]) {}
 }
 
 /// La línea de registro de un widget.

@@ -335,7 +335,7 @@ fn rehacer_la_ventana_no_lo_repite() {
             .count()
     };
     assert_eq!(fundidos(&pintar(&*w, &puesto, &medidor)), 0, "rehecha");
-    assert!(dibujos(&pintar(&*w, &apagado, &medidor)).is_empty());
+    assert_eq!(dibujos(&pintar(&*w, &apagado, &medidor)).len(), 0);
     // En la misma ventana sí entra y sale fundido.
     let mut escena = Escena::nueva(w.receta(1.0).expect("receta").receta);
     for (m, t, fundido) in [(&nada, 0.0, 0), (&puesto, 1.0, 1), (&apagado, 7.0, 1)] {
@@ -348,8 +348,7 @@ fn rehacer_la_ventana_no_lo_repite() {
 #[test]
 fn otra_sesion_empieza_de_cero() {
     let fotos = carrera();
-    type Cambio = fn(&mut Snapshot);
-    let cambios: [Cambio; 3] = [
+    let cambios: [fn(&mut Snapshot); 3] = [
         |f| f.epoch += 1,
         |f| f.state.session.id.0 += 1,
         |f| f.state.source_state = SourceState::Lost,
@@ -457,8 +456,7 @@ fn lo_que_falta_se_dice() {
         ["mejor", "mejor", "bien"].map(|s| Some(s.into()))
     );
     // Sin referencia, o si los sectores son de otra vuelta, no hay color.
-    type Cambio = fn(&mut vantare_domain::Car);
-    let sin_color: [Cambio; 3] = [
+    let sin_color: [fn(&mut vantare_domain::Car); 3] = [
         |c| c.best_sectors_s.clear(),
         |c| c.last_sectors_s = vec![Quality::Unavailable; 3],
         |c| c.last_lap_s = Quality::Reliable(95.0),
@@ -470,7 +468,7 @@ fn lo_que_falta_se_dice() {
         );
     }
     let m = anuncio(&|c| {
-        c.vehicle = "".into();
+        c.vehicle.clear();
         c.number.clear();
         c.laps = Quality::Unavailable;
     });

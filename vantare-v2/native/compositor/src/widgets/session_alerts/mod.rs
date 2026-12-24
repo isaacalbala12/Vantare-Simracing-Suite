@@ -7,7 +7,7 @@ use vantare_domain::format::Preferences;
 use vantare_domain::session_alerts::CalendarInput;
 use vantare_domain::widget_settings::{Kind, Settings, session_alerts};
 
-use super::{Definicion, Momento, Sonido, Widget};
+use super::{Dado, Definicion, Momento, Sonido, Widget};
 use crate::comun::obra::{Diseno, PAUSA};
 use crate::comun::pausa::Foto;
 use crate::receta::{self, Carga};
@@ -89,5 +89,13 @@ impl Widget for Avisos {
 
     fn sonidos(&mut self) -> Vec<Sonido> {
         self.memoria.sonidos()
+    }
+
+    fn dados(&mut self) -> Vec<Dado> {
+        self.memoria.dados()
+    }
+
+    fn recordar(&mut self, dados: &[Dado]) {
+        self.memoria.recordar(dados);
     }
 }

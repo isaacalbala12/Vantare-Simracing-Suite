@@ -92,6 +92,6 @@ mod tests {
         assert_eq!(en(pared - 200_000), 0);
         // Sin fichero no hay carreras.
         let nada = Calendario::junto_a(Path::new("C:/no/existe/layout.json"));
-        assert!(nada.carreras(1.0).is_empty());
+        assert_eq!(nada.carreras(1.0).len(), 0);
     }
 }

@@ -813,7 +813,7 @@ fn steady(
     context: &RowContext<'_>,
     classified: bool,
 ) -> Steady {
-    let content = context.content;
+    let RowContext { content, .. } = *context;
     let best = rich_positive(&car.best_lap_s);
     Steady {
         facts: RowFacts::new(car),

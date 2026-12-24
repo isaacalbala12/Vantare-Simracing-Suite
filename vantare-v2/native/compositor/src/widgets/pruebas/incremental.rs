@@ -48,8 +48,9 @@ impl Azar {
             8 => c.pit_stops = Quality::Reliable(self.hasta(5)),
             9 => c.laps = Quality::Reliable(self.hasta(40)),
             10 => {
-                c.driver.name =
-                    ["", "Ana Uno", "Un Nombre Larguísimo de Verdad"][self.hasta(3) as usize].into()
+                c.driver.name = ["", "Ana Uno", "Un Nombre Larguísimo de Verdad"]
+                    [self.hasta(3) as usize]
+                    .into();
             }
             _ => c.number = self.hasta(100).to_string(),
         }
@@ -144,6 +145,7 @@ fn aspectos(d: &Definicion) -> Vec<Settings> {
 }
 
 /// Pasa las fotos por una sola escena, a `cada` segundos, y comprueba cada paso.
+#[allow(clippy::many_single_char_names)] // Definición, widget, escena, tiempo, modelo.
 fn seguir(
     d: &Definicion,
     ajustes: &Settings,

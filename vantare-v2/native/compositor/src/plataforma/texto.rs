@@ -70,6 +70,8 @@ type ClaveMaqueta = (String, Arc<str>, u16, [u32; 5], [bool; 2], u8);
 
 /// Fuente (con sus medidas en bits) y alineación.
 type ClaveFormato = (Arc<str>, u16, [u32; 3], bool, u8);
+/// Letra, si va en mayúsculas y texto.
+type ClaveMedida = (ClaveFormato, bool, String);
 
 /// De dónde salen los TTF.
 #[derive(Clone, Copy, Debug)]
@@ -159,7 +161,7 @@ pub struct Texto {
     /// recorre la familia y crea formato y maqueta cada vez.
     maquetas: std::cell::RefCell<Cache<ClaveMaqueta, IDWriteTextLayout1>>,
     /// Lo que mide cada texto suelto: guardar su maqueta echaría a las que se pintan.
-    medidas: std::cell::RefCell<Cache<(ClaveFormato, bool, String), (f32, f32)>>,
+    medidas: std::cell::RefCell<Cache<ClaveMedida, (f32, f32)>>,
     /// Buscar la cara y crear el formato cuesta más que maquetar una cifra.
     formatos: std::cell::RefCell<Cache<ClaveFormato, (IDWriteTextFormat, IDWriteTypography)>>,
     pub(super) glifos: std::cell::RefCell<super::glifos::CacheGlifos>,

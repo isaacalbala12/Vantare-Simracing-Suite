@@ -433,7 +433,12 @@ fn un_circuito_largo_se_dibuja_igual_con_menos_puntos() {
         .iter()
         .map(|v| v.as_f64().expect("número"))
         .collect();
-    let linea: Vec<(f64, f64)> = pista.chunks_exact(2).map(|p| (p[0], p[1])).collect();
+    let linea: Vec<(f64, f64)> = pista
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|p| (p[0], p[1]))
+        .collect();
     assert_eq!(linea.len(), 1024);
     let todos = project_with_geometry(&f, Preferences::default(), Some(&geometria(&puntos)));
     assert_eq!(todos.outline.len(), 4096);

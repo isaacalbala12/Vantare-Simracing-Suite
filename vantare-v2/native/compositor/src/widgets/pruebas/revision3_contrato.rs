@@ -83,7 +83,7 @@ impl<const ERROR: u8> Widget for Mini<ERROR> {
         .map_err(|e| format!("{e:?}"))
     }
 
-    fn modelo(&mut self, foto: &Snapshot, momento: Momento) -> Value {
+    fn modelo(&mut self, foto: &dyn crate::comun::pausa::Foto, momento: Momento) -> Value {
         let ahora = momento.ahora;
         self.historia.extend([json!(ahora), json!(0.5)]);
         if ERROR != HISTORIA_SIN_TOPE {

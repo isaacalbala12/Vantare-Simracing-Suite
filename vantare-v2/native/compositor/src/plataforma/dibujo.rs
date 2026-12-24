@@ -24,7 +24,14 @@ use crate::escena::{
 };
 use crate::receta::{self, Carga, Diagnostico};
 use serde_json::{Map, Value, json};
-use std::{collections::BTreeMap, sync::Arc, time::Instant};
+use std::{
+    collections::BTreeMap,
+    sync::{
+        Arc, Mutex, MutexGuard, PoisonError,
+        atomic::{AtomicUsize, Ordering},
+    },
+    time::Instant,
+};
 use vantare_domain::{Snapshot, format::Preferences};
 use windows::Win32::{
     Foundation::{POINT, RECT},
@@ -968,22 +975,40 @@ fn otras_pruebas() -> Resultado<usize> {
     Ok(otras)
 }
 
+/// Las pruebas que miden, contando la que está midiendo.
+static MIDEN: AtomicUsize = AtomicUsize::new(0);
+static TURNO: Mutex<()> = Mutex::new(());
+
+/// El turno de medir: al soltarlo mide la siguiente.
+pub(crate) struct Sola(#[allow(dead_code)] MutexGuard<'static, ()>);
+
+impl Drop for Sola {
+    fn drop(&mut self) {
+        MIDEN.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 /// Una medida con tope no vale si compite con el resto de la suite: espera a que
-/// acaben. Solo puede hacerlo una prueba, o se esperarían entre ellas.
-fn esperar_a_estar_sola() -> Resultado<()> {
+/// acaben. Las que esperan su turno no estorban.
+pub(crate) fn esperar_a_estar_sola() -> Resultado<Sola> {
+    MIDEN.fetch_add(1, Ordering::SeqCst);
+    // Si la anterior falló midiendo, el turno sigue valiendo.
+    let sola = Sola(TURNO.lock().unwrap_or_else(PoisonError::into_inner));
     let desde = Instant::now();
-    while otras_pruebas()? > 0 {
+    while otras_pruebas()? >= MIDEN.load(Ordering::SeqCst) {
         assert!(desde.elapsed().as_secs() < 500, "las demás no acaban");
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
-    Ok(())
+    Ok(sola)
 }
 
 #[test]
 fn coste_por_foto() -> Resultado<()> {
-    if !cfg!(debug_assertions) {
-        esperar_a_estar_sola()?;
-    }
+    let _sola = if cfg!(debug_assertions) {
+        None
+    } else {
+        Some(esperar_a_estar_sola()?)
+    };
     let (d2d, texto) = dispositivo()?;
     let lienzo = Mapa::nuevo(&d2d, 1520, 544)?;
     let mut medianas = Vec::new();

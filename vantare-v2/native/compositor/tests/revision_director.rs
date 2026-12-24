@@ -158,6 +158,40 @@ fn ataque_auto_no_es_cero() {
         .unwrap();
     assert!((ancho - 28.0).abs() < 1e-5);
 }
+/// Un hijo absoluto se mide con la caja de su padre, no con la de más afuera.
+#[test]
+fn ataque_absoluto_dentro_de_una_fila_mide_lo_que_su_padre() {
+    let mut r = fixture("receta");
+    let texto = |t: &str| json!({"tipo":"texto","texto":t,"estilo":{"tipo":"$tipo.fila","color":"$color.b"}});
+    r["raiz"]["hijos"] = json!([{"tipo":"caja","estilo":{"direccion":"fila"},"hijos":[
+        texto("Antes"),
+        {"tipo":"caja","estilo":{"encoger":0},"hijos":[texto("Hola"),
+            {"tipo":"caja","estilo":{"posicion":"absoluta","izquierda":0,"derecha":0,"arriba":0,"abajo":0,"fondo":"$color.a"}}]},
+        texto("Después")]}]);
+    let l = escena(&r, &fixture("sistema"))
+        .actualizar(&fixture("datos"), Instante(0.0), &Fijo)
+        .unwrap();
+    let dibujos: Vec<_> = l
+        .operaciones
+        .iter()
+        .filter_map(|o| match o {
+            Operacion::Pintar { dibujos, .. } => Some(dibujos),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    let del_texto = dibujos.iter().find_map(|d| match d {
+        Dibujo::Texto { caja, texto, .. } if texto == "Hola" => Some(*caja),
+        _ => None,
+    });
+    assert!(del_texto.is_some_and(|c| (c.x - 35.0).abs() < 1e-3 && (c.ancho - 28.0).abs() < 1e-3));
+    assert!(
+        dibujos
+            .iter()
+            .any(|d| matches!(d, Dibujo::Rect { rect, .. } if Some(*rect) == del_texto)),
+        "{dibujos:?}"
+    );
+}
 #[test]
 fn ataque_efecto_y_parada_anidada_rechazados() {
     let mut s = fixture("sistema");

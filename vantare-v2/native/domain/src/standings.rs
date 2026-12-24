@@ -123,8 +123,24 @@ pub struct Group {
     pub rows: Vec<std::sync::Arc<Row>>,
 }
 
+/// Una fila: sus diferencias, que cambian en cada foto, y todo lo demás.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Row {
+    gaps: Gaps,
+    pub battle_gap_seconds: Option<f64>,
+    pub classification_gap: String,
+    /// Diferencia con la mejor vuelta sin redondear, solo fuera de carrera.
+    pub classification_gap_s: Option<f64>,
+    pub classification_interval: String,
+    pub gap: String,
+    pub interval: String,
+    steady: std::sync::Arc<Steady>,
+}
+
+/// Lo de una fila que no depende de las diferencias: se comparte de una foto a
+/// la siguiente. Se lee como si fuera de `Row`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Steady {
     facts: RowFacts,
     pub class: std::sync::Arc<str>,
     pub class_id: Option<crate::ClassId>,
@@ -133,13 +149,8 @@ pub struct Row {
     pub in_pits: bool,
     pub last_lap_s: Option<f64>,
     pub best_lap_s: Option<f64>,
-    pub battle_gap_seconds: Option<f64>,
     pub last_lap_column: Option<String>,
     pub best_lap_column: Option<String>,
-    pub classification_gap: String,
-    /// Diferencia con la mejor vuelta sin redondear, solo fuera de carrera.
-    pub classification_gap_s: Option<f64>,
-    pub classification_interval: String,
     pub id: CarId,
     pub position: String,
     /// Posiciones ganadas (+) o perdidas (−) desde la salida.
@@ -154,10 +165,21 @@ pub struct Row {
     pub last_lap: String,
     pub best_lap: String,
     pub best_mark: Mark,
-    pub gap: String,
-    pub interval: String,
     pub is_player: bool,
     pub is_leader: bool,
+}
+
+impl std::ops::Deref for Row {
+    type Target = Steady;
+    fn deref(&self) -> &Steady {
+        &self.steady
+    }
+}
+
+impl std::ops::DerefMut for Row {
+    fn deref_mut(&mut self) -> &mut Steady {
+        std::sync::Arc::make_mut(&mut self.steady)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -246,10 +268,23 @@ struct Scalars {
     estimated: Quality<f64>,
     pits: Quality<bool>,
     compound: Quality<TyreCompound>,
-    gap: Quality<Gap>,
-    interval: Quality<Gap>,
-    class_gap: Quality<Gap>,
-    class_interval: Quality<Gap>,
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Gaps {
+    leader: Quality<Gap>,
+    ahead: Quality<Gap>,
+    class_leader: Quality<Gap>,
+    class_ahead: Quality<Gap>,
+}
+impl Gaps {
+    fn new(c: &Car) -> Self {
+        Self {
+            leader: c.gap_leader,
+            ahead: c.gap_ahead,
+            class_leader: c.gap_class_leader,
+            class_ahead: c.gap_class_ahead,
+        }
+    }
 }
 impl Scalars {
     /// Compara hechos prestados, sin materializar un Scalars temporal por fila.
@@ -264,10 +299,6 @@ impl Scalars {
             && self.estimated == c.estimated_lap_s
             && self.pits == c.in_pits
             && self.compound == c.tyre_compound
-            && self.gap == c.gap_leader
-            && self.interval == c.gap_ahead
-            && self.class_gap == c.gap_class_leader
-            && self.class_interval == c.gap_class_ahead
     }
     fn new(c: &Car) -> Self {
         Self {
@@ -281,10 +312,6 @@ impl Scalars {
             estimated: c.estimated_lap_s,
             pits: c.in_pits,
             compound: c.tyre_compound,
-            gap: c.gap_leader,
-            interval: c.gap_ahead,
-            class_gap: c.gap_class_leader,
-            class_interval: c.gap_class_ahead,
         }
     }
 }
@@ -304,6 +331,11 @@ impl RowFacts {
     }
 }
 impl Row {
+    fn matches(&self, c: &Car) -> bool {
+        self.gaps == Gaps::new(c) && self.steady.matches(c)
+    }
+}
+impl Steady {
     fn matches(&self, c: &Car) -> bool {
         self.id == c.id
             && self.number == c.number
@@ -641,7 +673,7 @@ fn group(cars: &[&Car], context: &RowContext<'_>) -> Group {
                     class: row_class,
                     ..*context
                 };
-                if let Some(old) = context
+                let old = context
                     .previous
                     .filter(|b| {
                         b.content == *context.content
@@ -654,13 +686,11 @@ fn group(cars: &[&Car], context: &RowContext<'_>) -> Group {
                             .get(&car.id)
                             .map(|&(g, r)| (&b.groups[g], &b.groups[g].rows[r]))
                     })
-                    .filter(|(group, old)| {
-                        group.best == best && group.best_sectors == best_sectors && old.matches(car)
-                    })
-                {
-                    old.1.clone()
-                } else {
-                    std::sync::Arc::new(row(car, best, &best_sectors, &next))
+                    .filter(|(group, _)| group.best == best && group.best_sectors == best_sectors)
+                    .map(|(_, row)| row);
+                match old {
+                    Some(old) if old.matches(car) => old.clone(),
+                    _ => std::sync::Arc::new(row(car, best, &best_sectors, &next, old)),
                 }
             })
             .collect(),
@@ -700,14 +730,17 @@ fn classified_interval(
     }
 }
 
+/// `old`: la fila anterior de este coche, con el mismo contenido, preferencias,
+/// tipo de sesión, jugador y mejores de su clase. Lo que no ha cambiado se
+/// comparte: dar formato a cien filas en cada foto era casi todo el coste.
 fn row(
     car: &Car,
     class_best: Option<f64>,
     class_sectors: &[Option<f64>],
     context: &RowContext<'_>,
+    old: Option<&std::sync::Arc<Row>>,
 ) -> Row {
     let RowContext {
-        player,
         prefs,
         content,
         kind,
@@ -719,34 +752,22 @@ fn row(
             .class
             .as_ref()
             .is_none_or(|c| Some(c.id) == context.selected_class);
-    let leader = car.class_position.current() == Some(&1);
-    let best = rich_positive(&car.best_lap_s);
-    let gained = positions_gained(car);
+    let old = old.filter(|old| old.steady.matches(car));
+    let steady = old.map_or_else(
+        || std::sync::Arc::new(steady(car, class_best, class_sectors, context, classified)),
+        |old| old.steady.clone(),
+    );
+    let gaps = Gaps::new(car);
+    let leader = steady.is_leader;
     let (classification_gap, classification_leader) = if content.class_gaps {
         (car.gap_class_leader, car.class.is_some() && leader)
     } else {
         (car.gap_leader, car.position.current() == Some(&1))
     };
+    let ahead =
+        old.filter(|o| o.gaps.ahead == gaps.ahead && o.gaps.class_ahead == gaps.class_ahead);
     Row {
-        facts: RowFacts::new(car),
-        class: context.class.clone(),
-        class_id: car.class.as_ref().map(|c| c.id),
-        class_position: car.class_position.current().copied(),
-        laps: if classified {
-            number_or_dash(car.laps)
-        } else {
-            String::new()
-        },
-        in_pits: car.in_pits.current() == Some(&true),
-        last_lap_s: car.last_lap_s.current().copied(),
-        best_lap_s: car.best_lap_s.current().copied(),
         battle_gap_seconds: battle_gap(car, kind, classification_gap, classification_leader),
-        last_lap_column: content
-            .last_lap_format
-            .map(|f| lap_time_column(car.last_lap_s.current().copied(), f.compact, f.decimals)),
-        best_lap_column: content
-            .best_lap_format
-            .map(|f| lap_time_column(car.best_lap_s.current().copied(), f.compact, f.decimals)),
         classification_gap: if !classified {
             String::new()
         } else if kind.is_some_and(SessionKind::ranks_by_best_lap) {
@@ -766,7 +787,6 @@ fn row(
                 prefs,
             )
         },
-        best_sector_times_s: car.best_sectors_s.iter().map(positive).collect(),
         classification_gap_s: if classified && kind.is_some_and(SessionKind::ranks_by_best_lap) {
             positive(&car.best_lap_s)
                 .zip(if content.class_gaps {
@@ -778,13 +798,55 @@ fn row(
         } else {
             None
         },
-        classification_interval: classified_interval(car, content.class_gaps, classified, prefs),
+        classification_interval: ahead.map_or_else(
+            || classified_interval(car, content.class_gaps, classified, prefs),
+            |old| old.classification_interval.clone(),
+        ),
+        gap: gap(car.gap_class_leader, leader, prefs),
+        interval: ahead.map_or_else(
+            || gap(car.gap_class_ahead, leader, prefs),
+            |old| old.interval.clone(),
+        ),
+        gaps,
+        steady,
+    }
+}
+
+fn steady(
+    car: &Car,
+    class_best: Option<f64>,
+    class_sectors: &[Option<f64>],
+    context: &RowContext<'_>,
+    classified: bool,
+) -> Steady {
+    let RowContext { content, .. } = *context;
+    let best = rich_positive(&car.best_lap_s);
+    Steady {
+        facts: RowFacts::new(car),
+        class: context.class.clone(),
+        class_id: car.class.as_ref().map(|c| c.id),
+        class_position: car.class_position.current().copied(),
+        laps: if classified {
+            number_or_dash(car.laps)
+        } else {
+            String::new()
+        },
+        in_pits: car.in_pits.current() == Some(&true),
+        last_lap_s: car.last_lap_s.current().copied(),
+        best_lap_s: car.best_lap_s.current().copied(),
+        last_lap_column: content
+            .last_lap_format
+            .map(|f| lap_time_column(car.last_lap_s.current().copied(), f.compact, f.decimals)),
+        best_lap_column: content
+            .best_lap_format
+            .map(|f| lap_time_column(car.best_lap_s.current().copied(), f.compact, f.decimals)),
+        best_sector_times_s: car.best_sectors_s.iter().map(positive).collect(),
         id: car.id,
         position: car
             .position
             .current()
             .map_or_else(|| PLACEHOLDER.into(), u32::to_string),
-        gained,
+        gained: positions_gained(car),
         number: car.number.clone(),
         driver: car.driver.name.clone(),
         vehicle: car.vehicle.clone(),
@@ -800,10 +862,8 @@ fn row(
         last_lap: format::lap_time(car.last_lap_s.current().copied()),
         best_lap: format::lap_time(best),
         best_mark: lap_mark(best, class_best, rich_positive(&car.last_lap_s)),
-        gap: gap(car.gap_class_leader, leader, prefs),
-        interval: gap(car.gap_class_ahead, leader, prefs),
-        is_player: player == Some(car.id),
-        is_leader: leader,
+        is_player: context.player == Some(car.id),
+        is_leader: car.class_position.current() == Some(&1),
     }
 }
 
@@ -876,7 +936,7 @@ fn gap(gap: Quality<Gap>, leader: bool, prefs: Preferences) -> String {
     }
     match gap.current() {
         Some(Gap::Time { seconds }) if seconds.is_finite() && *seconds >= 0.0 => {
-            format!("+{}", format::to_fixed(*seconds, 3))
+            format::fixed_between("+", *seconds, 3, "")
         }
         Some(Gap::Laps { count }) if *count > 0 => {
             let unit = match prefs.language {

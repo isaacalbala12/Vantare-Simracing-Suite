@@ -60,6 +60,36 @@ fn raras(base: &Snapshot) -> Vec<(&'static str, Snapshot)> {
     ]
 }
 
+/// Exige un tope a lo que tarda cada foto, en milisegundos: mediana y peor. Sola
+/// y repitiendo la pasada hasta que salga limpia: lo que haya en marcha en el
+/// equipo solo puede sumar. Sin optimizar, solo lo dice.
+pub fn exigir_tope(
+    nombre: &str,
+    (mediana, peor): (f64, f64),
+    mut pasada: impl FnMut() -> Vec<f64>,
+) {
+    let _sola = (!cfg!(debug_assertions))
+        .then(|| crate::plataforma::dibujo::esperar_a_estar_sola().expect("hilos"));
+    let desde = std::time::Instant::now();
+    loop {
+        let mut ms = pasada();
+        ms.sort_by(f64::total_cmp);
+        let (media, ultima) = (ms[ms.len() / 2], ms[ms.len() - 1]);
+        println!(
+            "{nombre}: mediana {media:.3} ms, p99 {:.3}, peor {ultima:.3}",
+            ms[ms.len() * 99 / 100]
+        );
+        if media <= mediana && ultima <= peor || cfg!(debug_assertions) {
+            return;
+        }
+        assert!(
+            desde.elapsed().as_secs() < 30,
+            "{nombre}: {media:.3} ms y {ultima:.3} la peor; el tope es {mediana} y {peor}"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
+}
+
 #[test]
 fn cualquier_widget_pinta_sus_escenas_y_lo_raro() {
     for d in todos() {
@@ -146,5 +176,6 @@ fn escenas_en_png() {
 mod cuadro;
 mod exigencias;
 use exigencias::Examen;
+mod incremental;
 mod referencia;
 mod revision3_contrato;

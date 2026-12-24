@@ -9,10 +9,11 @@ use crate::receta::{
     programa::{PROPIEDADES, REPOSO, indice_propiedad},
 };
 use capas::{CapaId, Curva, Fuente, Instante, Lote, Operacion, Propiedad};
-use maquetacion::{Clave, Plano};
+use maquetacion::{Clave, Maqueta, Plano};
 use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet},
+    rc::Rc,
     sync::Arc,
 };
 
@@ -113,7 +114,7 @@ const COMPROBAR_S: f64 = 2.0;
 struct Viva {
     id: CapaId,
     padre: Option<CapaId>,
-    plano: Plano,
+    plano: Rc<Plano>,
     curvas: [Option<Curva>; 5],
     pintada: Option<pintura::TransicionPintada>,
 }
@@ -176,6 +177,153 @@ impl Viva {
             curva,
         });
     }
+    fn modificar(
+        &mut self,
+        plano: &Rc<Plano>,
+        ahora: Instante,
+        lote: &mut Lote,
+    ) -> Result<(), ErrorModelo> {
+        let movimiento = self.plano.rect.y.partial_cmp(&plano.rect.y)
+            != Some(std::cmp::Ordering::Equal)
+            && plano.movimiento.is_some();
+        if self.plano.rect != plano.rect {
+            lote.operaciones.push(Operacion::Colocar {
+                id: self.id,
+                rect: plano.rect,
+            });
+        }
+        if movimiento && let Some(t) = &plano.movimiento {
+            let (actual, velocidad) = self.muestra(2, ahora);
+            let desde = actual + self.plano.rect.y - plano.rect.y;
+            self.animar(
+                2,
+                t,
+                ahora,
+                (desde, plano.valores[2]),
+                Some(velocidad),
+                lote,
+            )?;
+        }
+        if !Arc::ptr_eq(&self.plano.dibujos, &plano.dibujos) && self.plano.dibujos != plano.dibujos
+        {
+            self.pintada =
+                pintura::TransicionPintada::nueva(&self.plano, plano, ahora, self.pintada.as_ref())
+                    .map_err(|e| ErrorModelo::animacion(&plano.puntero, e))?;
+            if self.pintada.is_none() {
+                lote.operaciones.push(Operacion::Pintar {
+                    id: self.id,
+                    dibujos: plano.dibujos.to_vec(),
+                });
+            }
+        }
+        self.propiedades(plano, ahora, movimiento, lote)?;
+        self.plano = plano.clone();
+        Ok(())
+    }
+    fn visibilidad(
+        &mut self,
+        plano: &Plano,
+        ahora: Instante,
+        lote: &mut Lote,
+    ) -> Result<[bool; 5], ErrorModelo> {
+        let mut tocadas = [false; 5];
+        if self.plano.visible == plano.visible {
+            return Ok(tocadas);
+        }
+        let entrada = plano.entrada.as_deref();
+        let salida = plano.salida.as_deref();
+        let aparicion = if plano.visible { entrada } else { salida };
+        for (i, tocada) in tocadas.iter_mut().enumerate() {
+            let por_salida = salida.is_some_and(|a| a.valores[i].is_some());
+            let por_entrada = entrada.is_some_and(|a| a.valores[i].is_some());
+            if i != 0 && !por_salida && (!plano.visible || !por_entrada) {
+                continue;
+            }
+            let config = aparicion.map_or(Transicion::PREDETERMINADA, |a| a.transicion);
+            let (actual, velocidad) = self.muestra(i, ahora);
+            let destino = if plano.visible {
+                plano.valores[i]
+            } else {
+                salida
+                    .and_then(|a| a.valores[i])
+                    .unwrap_or(plano.valores[i])
+            };
+            // En reposo (salida terminada o capa creada oculta) la entrada parte de
+            // `entrada.desde`; si una salida sigue en marcha, del valor real.
+            let en_reposo = !self.activa(i, ahora);
+            let desde = if plano.visible && en_reposo {
+                entrada.and_then(|a| a.valores[i]).unwrap_or(actual)
+            } else {
+                actual
+            };
+            // Solo se empalma la velocidad de una animación en marcha: desde el reposo,
+            // forzar velocidad 0 deforma la curva (la opacidad bajaba de 0).
+            let velocidad = (!en_reposo).then_some(velocidad);
+            if plano.visible
+                && let Some(b) = plano.bucle.as_ref().filter(|b| b.propiedad == i)
+            {
+                let con = |desde, velocidad| {
+                    animacion::bucle_con_entrada(
+                        &config, &b.valores, b.duracion, ahora, desde, velocidad,
+                    )
+                    .map_err(|e| ErrorModelo::animacion(&plano.puntero, e))
+                };
+                let mut curva = con(desde, velocidad.unwrap_or(0.0))?;
+                if PROPIEDADES[i] == Propiedad::Opacidad && !animacion::es_opacidad(&curva) {
+                    curva = con(desde.clamp(0.0, 1.0), 0.0)?;
+                }
+                self.curva(i, curva, lote);
+            } else {
+                self.animar(i, &config, ahora, (desde, destino), velocidad, lote)?;
+            }
+            *tocada = true;
+        }
+        Ok(tocadas)
+    }
+    fn propiedades(
+        &mut self,
+        plano: &Plano,
+        ahora: Instante,
+        movimiento: bool,
+        lote: &mut Lote,
+    ) -> Result<(), ErrorModelo> {
+        let tocadas = self.visibilidad(plano, ahora, lote)?;
+        for (i, tocada) in tocadas.iter().enumerate() {
+            if *tocada || (i == 2 && movimiento) {
+                continue;
+            }
+            let antes = self.plano.bucle.as_ref().filter(|b| b.propiedad == i);
+            let despues = plano.bucle.as_ref().filter(|b| b.propiedad == i);
+            let cambio = antes != despues;
+            if self.plano.valores[i].partial_cmp(&plano.valores[i])
+                == Some(std::cmp::Ordering::Equal)
+                && !cambio
+            {
+                continue;
+            }
+            let (actual, velocidad) = self.muestra(i, ahora);
+            if let Some(b) = despues {
+                self.repetir(i, &b.valores, b.duracion, ahora, lote)?;
+            } else if let Some(t) =
+                plano.transiciones.compuestas[i].or(if cambio || self.activa(i, ahora) {
+                    Some(Transicion::PREDETERMINADA)
+                } else {
+                    None
+                })
+            {
+                let velocidad = self.activa(i, ahora).then_some(velocidad);
+                self.animar(i, &t, ahora, (actual, plano.valores[i]), velocidad, lote)?;
+            } else {
+                self.curvas[i] = None;
+                lote.operaciones.push(Operacion::Fijar {
+                    id: self.id,
+                    propiedad: PROPIEDADES[i],
+                    valor: plano.valores[i],
+                });
+            }
+        }
+        Ok(())
+    }
     fn activa(&self, i: usize, t: Instante) -> bool {
         self.curvas[i]
             .as_ref()
@@ -189,11 +337,25 @@ struct Fantasma {
     fin: Instante,
     recuperable: bool,
 }
+/// No se copia con la escena: la copia la rehace si le hace falta.
+#[derive(Default)]
+struct Maquetada(Option<Maqueta>);
+impl Clone for Maquetada {
+    fn clone(&self) -> Self {
+        Self(None)
+    }
+}
 #[derive(Clone)]
 pub struct Escena {
     programa: Programa,
-    modelo: Option<Arc<Value>>,
-    vivas: BTreeMap<Clave, Viva>,
+    /// El último modelo aplicado.
+    modelo: Option<Rc<Value>>,
+    /// El árbol de `modelo`. Sin él (tras un error o al cambiar de receta o de
+    /// sistema) la siguiente foto se hace de cero.
+    maqueta: Maquetada,
+    /// Los planos aplicados, de abajo arriba.
+    planos: Vec<Rc<Plano>>,
+    vivas: BTreeMap<Clave, Rc<Viva>>,
     fantasmas: Vec<Fantasma>,
     siguiente: u32,
     ultimo: Instante,
@@ -207,6 +369,8 @@ impl Escena {
         Self {
             programa,
             modelo: None,
+            maqueta: Maquetada(None),
+            planos: Vec::new(),
             vivas: BTreeMap::new(),
             fantasmas: Vec::new(),
             siguiente: 1,
@@ -222,6 +386,7 @@ impl Escena {
             operaciones: self
                 .vivas
                 .values()
+                .map(Rc::as_ref)
                 .chain(salientes)
                 .filter(|v| v.padre.is_none())
                 .map(|v| Operacion::Quitar { id: v.id })
@@ -240,42 +405,81 @@ impl Escena {
             self.vigilar(ahora, &mut lote);
             return Ok(lote);
         }
-        let planos = maquetacion::maquetar(&self.programa, modelo, medidor)?;
-        // La copia transaccional comparte programa, modelo y dibujos mediante referencias contadas.
+        let previa = self.maqueta.0.take().zip(self.modelo.as_deref());
+        let maqueta = Maqueta::al_dia(previa, &self.programa, modelo, medidor)?;
+        // La copia transaccional comparte programa, modelo y capas mediante referencias contadas.
         let mut siguiente = self.clone();
         let mut lote = Lote::default();
         siguiente.purgar(ahora, &mut lote);
+        if siguiente.mismas_capas(&maqueta.planos) {
+            siguiente.modificar_capas(&maqueta.planos, ahora, &mut lote)?;
+        } else {
+            siguiente.hacer_sitio(&maqueta.planos, &mut lote)?;
+            siguiente.aplicar(&maqueta.planos, ahora, &mut lote)?;
+        }
+        siguiente.pintar(ahora, &mut lote)?;
+        if !lote.operaciones.is_empty() {
+            siguiente.comprobada = ahora.0;
+        }
+        siguiente.ultimo = ahora;
+        siguiente.maqueta.0 = Some(maqueta);
+        *self = siguiente;
+        match &mut self.modelo {
+            Some(viejo) => copiar_cambios(Rc::make_mut(viejo), modelo),
+            nada => *nada = Some(Rc::new(modelo.clone())),
+        }
+        Ok(lote)
+    }
+    /// Las mismas capas, en el mismo orden y sin ninguna que pueda volver.
+    fn mismas_capas(&self, planos: &[Rc<Plano>]) -> bool {
+        self.planos.len() == planos.len()
+            && self.fantasmas.iter().all(|f| !f.recuperable)
+            && self
+                .planos
+                .iter()
+                .zip(planos)
+                .all(|(a, b)| a.clave == b.clave)
+    }
+    /// Solo toca las que han cambiado.
+    fn modificar_capas(
+        &mut self,
+        planos: &[Rc<Plano>],
+        ahora: Instante,
+        lote: &mut Lote,
+    ) -> Result<(), ErrorModelo> {
+        for (antes, plano) in self.planos.iter_mut().zip(planos) {
+            if !Rc::ptr_eq(antes, plano)
+                && let Some(viva) = self.vivas.get_mut(&plano.clave)
+            {
+                Rc::make_mut(viva).modificar(plano, ahora, lote)?;
+                *antes = plano.clone();
+            }
+        }
+        Ok(())
+    }
+    fn hacer_sitio(&mut self, planos: &[Rc<Plano>], lote: &mut Lote) -> Result<(), ErrorModelo> {
         let nuevas = planos
             .iter()
             .filter(|p| {
-                !siguiente.vivas.contains_key(&p.clave)
-                    && !siguiente
+                !self.vivas.contains_key(&p.clave)
+                    && !self
                         .fantasmas
                         .iter()
                         .any(|f| f.recuperable && f.vivas.iter().any(|v| v.plano.clave == p.clave))
             })
             .count();
         // En el tope, lo que se está yendo se va ya.
-        if siguiente.limite(nuevas).is_err() {
-            for grupo in std::mem::take(&mut siguiente.fantasmas) {
-                siguiente.destruir(&grupo, &mut lote);
+        if self.limite(nuevas).is_err() {
+            for grupo in std::mem::take(&mut self.fantasmas) {
+                self.destruir(&grupo, lote);
             }
         }
-        siguiente.limite(
+        self.limite(
             planos
                 .iter()
-                .filter(|p| !siguiente.vivas.contains_key(&p.clave))
+                .filter(|p| !self.vivas.contains_key(&p.clave))
                 .count(),
-        )?;
-        siguiente.aplicar(planos, ahora, &mut lote)?;
-        siguiente.pintar(ahora, &mut lote)?;
-        if !lote.operaciones.is_empty() {
-            siguiente.comprobada = ahora.0;
-        }
-        siguiente.ultimo = ahora;
-        siguiente.modelo = Some(Arc::new(modelo.clone()));
-        *self = siguiente;
-        Ok(lote)
+        )
     }
     fn limite(&self, nuevas: usize) -> Result<(), ErrorModelo> {
         let existentes =
@@ -293,30 +497,35 @@ impl Escena {
     }
     fn aplicar(
         &mut self,
-        planos: Vec<Plano>,
+        planos: &[Rc<Plano>],
         ahora: Instante,
         lote: &mut Lote,
     ) -> Result<(), ErrorModelo> {
         let mut anteriores = std::mem::take(&mut self.vivas);
-        self.recuperar(&planos, &mut anteriores)?;
+        self.recuperar(planos, &mut anteriores)?;
         let mut deseadas = BTreeMap::<Option<CapaId>, Vec<CapaId>>::new();
         for plano in planos {
             let clave = plano.clave.clone();
-            let viva = if let Some(v) = anteriores.remove(&clave) {
-                Self::modificar(v, plano, ahora, lote)?
+            let viva = if let Some(mut v) = anteriores.remove(&clave) {
+                if !Rc::ptr_eq(&v.plano, plano) {
+                    Rc::make_mut(&mut v).modificar(plano, ahora, lote)?;
+                }
+                v
             } else {
-                self.crear(plano, ahora, lote)?
+                Rc::new(self.crear(plano, ahora, lote)?)
             };
             deseadas.entry(viva.padre).or_default().push(viva.id);
             self.vivas.insert(clave, viva);
         }
-        self.retirar(anteriores.into_values().collect(), ahora, lote)?;
+        let sobran = anteriores.into_values().map(Rc::unwrap_or_clone).collect();
+        self.retirar(sobran, ahora, lote)?;
         self.ordenar(&deseadas, lote);
+        self.planos = planos.to_vec();
         Ok(())
     }
     fn crear(
         &mut self,
-        plano: Plano,
+        plano: &Rc<Plano>,
         ahora: Instante,
         lote: &mut Lote,
     ) -> Result<Viva, ErrorModelo> {
@@ -358,7 +567,7 @@ impl Escena {
         let mut viva = Viva {
             id,
             padre,
-            plano,
+            plano: plano.clone(),
             curvas: std::array::from_fn(|_| None),
             pintada: None,
         };
@@ -386,160 +595,10 @@ impl Escena {
         }
         Ok(viva)
     }
-    fn modificar(
-        mut viva: Viva,
-        plano: Plano,
-        ahora: Instante,
-        lote: &mut Lote,
-    ) -> Result<Viva, ErrorModelo> {
-        let movimiento = viva.plano.rect.y.partial_cmp(&plano.rect.y)
-            != Some(std::cmp::Ordering::Equal)
-            && plano.movimiento.is_some();
-        if viva.plano.rect != plano.rect {
-            lote.operaciones.push(Operacion::Colocar {
-                id: viva.id,
-                rect: plano.rect,
-            });
-        }
-        if movimiento && let Some(t) = &plano.movimiento {
-            let (actual, velocidad) = viva.muestra(2, ahora);
-            let desde = actual + viva.plano.rect.y - plano.rect.y;
-            viva.animar(
-                2,
-                t,
-                ahora,
-                (desde, plano.valores[2]),
-                Some(velocidad),
-                lote,
-            )?;
-        }
-        if viva.plano.dibujos != plano.dibujos {
-            viva.pintada = pintura::TransicionPintada::nueva(
-                &viva.plano,
-                &plano,
-                ahora,
-                viva.pintada.as_ref(),
-            )
-            .map_err(|e| ErrorModelo::animacion(&plano.puntero, e))?;
-            if viva.pintada.is_none() {
-                lote.operaciones.push(Operacion::Pintar {
-                    id: viva.id,
-                    dibujos: plano.dibujos.to_vec(),
-                });
-            }
-        }
-        Self::propiedades(&mut viva, &plano, ahora, movimiento, lote)?;
-        viva.plano = plano;
-        Ok(viva)
-    }
-    fn visibilidad(
-        viva: &mut Viva,
-        plano: &Plano,
-        ahora: Instante,
-        lote: &mut Lote,
-    ) -> Result<[bool; 5], ErrorModelo> {
-        let mut tocadas = [false; 5];
-        if viva.plano.visible == plano.visible {
-            return Ok(tocadas);
-        }
-        let entrada = plano.entrada.as_deref();
-        let salida = plano.salida.as_deref();
-        let aparicion = if plano.visible { entrada } else { salida };
-        for (i, tocada) in tocadas.iter_mut().enumerate() {
-            let por_salida = salida.is_some_and(|a| a.valores[i].is_some());
-            let por_entrada = entrada.is_some_and(|a| a.valores[i].is_some());
-            if i != 0 && !por_salida && (!plano.visible || !por_entrada) {
-                continue;
-            }
-            let config = aparicion.map_or(Transicion::PREDETERMINADA, |a| a.transicion);
-            let (actual, velocidad) = viva.muestra(i, ahora);
-            let destino = if plano.visible {
-                plano.valores[i]
-            } else {
-                salida
-                    .and_then(|a| a.valores[i])
-                    .unwrap_or(plano.valores[i])
-            };
-            // En reposo (salida terminada o capa creada oculta) la entrada parte de
-            // `entrada.desde`; si una salida sigue en marcha, del valor real.
-            let en_reposo = !viva.activa(i, ahora);
-            let desde = if plano.visible && en_reposo {
-                entrada.and_then(|a| a.valores[i]).unwrap_or(actual)
-            } else {
-                actual
-            };
-            // Solo se empalma la velocidad de una animación en marcha: desde el reposo,
-            // forzar velocidad 0 deforma la curva (la opacidad bajaba de 0).
-            let velocidad = (!en_reposo).then_some(velocidad);
-            if plano.visible
-                && let Some(b) = plano.bucle.as_ref().filter(|b| b.propiedad == i)
-            {
-                let con = |desde, velocidad| {
-                    animacion::bucle_con_entrada(
-                        &config, &b.valores, b.duracion, ahora, desde, velocidad,
-                    )
-                    .map_err(|e| ErrorModelo::animacion(&plano.puntero, e))
-                };
-                let mut curva = con(desde, velocidad.unwrap_or(0.0))?;
-                if PROPIEDADES[i] == Propiedad::Opacidad && !animacion::es_opacidad(&curva) {
-                    curva = con(desde.clamp(0.0, 1.0), 0.0)?;
-                }
-                viva.curva(i, curva, lote);
-            } else {
-                viva.animar(i, &config, ahora, (desde, destino), velocidad, lote)?;
-            }
-            *tocada = true;
-        }
-        Ok(tocadas)
-    }
-    fn propiedades(
-        viva: &mut Viva,
-        plano: &Plano,
-        ahora: Instante,
-        movimiento: bool,
-        lote: &mut Lote,
-    ) -> Result<(), ErrorModelo> {
-        let tocadas = Self::visibilidad(viva, plano, ahora, lote)?;
-        for (i, tocada) in tocadas.iter().enumerate() {
-            if *tocada || (i == 2 && movimiento) {
-                continue;
-            }
-            let antes = viva.plano.bucle.as_ref().filter(|b| b.propiedad == i);
-            let despues = plano.bucle.as_ref().filter(|b| b.propiedad == i);
-            let cambio = antes != despues;
-            if viva.plano.valores[i].partial_cmp(&plano.valores[i])
-                == Some(std::cmp::Ordering::Equal)
-                && !cambio
-            {
-                continue;
-            }
-            let (actual, velocidad) = viva.muestra(i, ahora);
-            if let Some(b) = despues {
-                viva.repetir(i, &b.valores, b.duracion, ahora, lote)?;
-            } else if let Some(t) =
-                plano.transiciones.compuestas[i].or(if cambio || viva.activa(i, ahora) {
-                    Some(Transicion::PREDETERMINADA)
-                } else {
-                    None
-                })
-            {
-                let velocidad = viva.activa(i, ahora).then_some(velocidad);
-                viva.animar(i, &t, ahora, (actual, plano.valores[i]), velocidad, lote)?;
-            } else {
-                viva.curvas[i] = None;
-                lote.operaciones.push(Operacion::Fijar {
-                    id: viva.id,
-                    propiedad: PROPIEDADES[i],
-                    valor: plano.valores[i],
-                });
-            }
-        }
-        Ok(())
-    }
     fn recuperar(
         &mut self,
-        planos: &[Plano],
-        anteriores: &mut BTreeMap<Clave, Viva>,
+        planos: &[Rc<Plano>],
+        anteriores: &mut BTreeMap<Clave, Rc<Viva>>,
     ) -> Result<(), ErrorModelo> {
         let mut padres = anteriores.values().map(|v| v.id).collect::<BTreeSet<_>>();
         for grupo in std::mem::take(&mut self.fantasmas) {
@@ -552,14 +611,15 @@ impl Escena {
                 if planos.iter().any(|p| p.clave == viva.plano.clave)
                     && viva.padre.is_none_or(|p| padres.contains(&p))
                 {
-                    viva.plano.visible = false;
+                    let plano = Rc::make_mut(&mut viva.plano);
+                    plano.visible = false;
                     for (i, c) in viva.curvas.iter().enumerate() {
                         if let Some(c) = c {
-                            viva.plano.valores[i] = c.final_;
+                            plano.valores[i] = c.final_;
                         }
                     }
                     padres.insert(viva.id);
-                    anteriores.insert(viva.plano.clave.clone(), viva);
+                    anteriores.insert(viva.plano.clave.clone(), Rc::new(viva));
                 } else {
                     resto.push(viva);
                 }
@@ -628,6 +688,10 @@ impl Escena {
     }
     fn pintar(&mut self, ahora: Instante, lote: &mut Lote) -> Result<(), ErrorModelo> {
         for viva in self.vivas.values_mut() {
+            if viva.pintada.is_none() {
+                continue;
+            }
+            let viva = Rc::make_mut(viva);
             if let Some(p) = &viva.pintada {
                 let dibujos = p
                     .dibujos(ahora)
@@ -645,7 +709,9 @@ impl Escena {
     }
     pub fn avanzar(&mut self, ahora: Instante) -> Result<Lote, ErrorModelo> {
         instante(ahora)?;
+        let maqueta = self.maqueta.0.take();
         let mut siguiente = self.clone();
+        siguiente.maqueta.0 = maqueta;
         let mut lote = Lote::default();
         siguiente.purgar(ahora, &mut lote);
         siguiente.pintar(ahora, &mut lote)?;
@@ -718,13 +784,14 @@ impl Escena {
             self.ultimo = ahora;
             return Ok(Lote::default());
         };
-        let planos = maquetacion::maquetar(&programa, modelo, medidor)?;
+        let maqueta = Maqueta::al_dia(None, &programa, modelo, medidor)?;
         let mut siguiente = self.clone();
         let mut lote = Lote::default();
         siguiente.purgar(ahora, &mut lote);
-        siguiente.limite(planos.len())?;
+        siguiente.limite(maqueta.planos.len())?;
         siguiente.programa = programa;
-        siguiente.fundir(planos, ahora, &mut lote)?;
+        siguiente.fundir(&maqueta.planos, ahora, &mut lote)?;
+        siguiente.maqueta.0 = Some(maqueta);
         siguiente.pintar(ahora, &mut lote)?;
         if !lote.operaciones.is_empty() {
             siguiente.comprobada = ahora.0;
@@ -735,12 +802,13 @@ impl Escena {
     }
     fn fundir(
         &mut self,
-        planos: Vec<Plano>,
+        planos: &[Rc<Plano>],
         ahora: Instante,
         lote: &mut Lote,
     ) -> Result<(), ErrorModelo> {
         let mut anteriores = std::mem::take(&mut self.vivas)
             .into_values()
+            .map(Rc::unwrap_or_clone)
             .collect::<Vec<_>>();
         for grupo in std::mem::take(&mut self.fantasmas) {
             anteriores.extend(grupo.vivas);
@@ -772,11 +840,12 @@ impl Escena {
         }
         self.aplicar(planos, ahora, lote)?;
         for viva in self.vivas.values_mut().filter(|v| v.padre.is_none()) {
-            viva.animar(
+            let destino = viva.plano.valores[0];
+            Rc::make_mut(viva).animar(
                 0,
                 &self.programa.datos.cambio_sistema,
                 ahora,
-                (0.0, viva.plano.valores[0]),
+                (0.0, destino),
                 None,
                 lote,
             )?;
@@ -820,12 +889,59 @@ impl Escena {
         let viva = self
             .vivas
             .values()
+            .map(Rc::as_ref)
             .chain(self.fantasmas.iter().flat_map(|f| f.vivas.iter()))
             .find(|v| v.id == capa)
             .ok_or_else(|| {
                 ErrorModelo::nueva("/capas", CausaModelo::Capa, "La capa ya no existe.")
             })?;
         Ok(viva.muestra(indice_propiedad(propiedad), ahora).0)
+    }
+}
+#[cfg(test)]
+impl Escena {
+    /// Lo que se conserva de una foto a otra tiene que ser lo mismo que sale de
+    /// hacer la última de cero.
+    pub(crate) fn comprobar(&self, modelo: &Value, medidor: &dyn Medidor) {
+        assert_eq!(self.modelo.as_deref(), Some(modelo), "el modelo guardado");
+        let conservada = self.maqueta.0.as_ref().expect("maqueta");
+        let cero = Maqueta::al_dia(None, &self.programa, modelo, medidor).expect("de cero");
+        for (a, b) in conservada.planos.iter().zip(&cero.planos) {
+            assert_eq!(a, b, "{}: dato viejo", b.puntero);
+        }
+        assert_eq!(conservada.planos.len(), cero.planos.len(), "capas");
+        assert_eq!(conservada.nodos(), cero.nodos(), "nodos sin soltar");
+        assert_eq!(self.planos, cero.planos, "lo aplicado");
+        assert_eq!(self.vivas.len(), cero.planos.len(), "capas vivas");
+        for p in &cero.planos {
+            assert_eq!(self.vivas[&p.clave].plano, *p, "{}", p.puntero);
+        }
+    }
+}
+/// Deja `viejo` igual que `nuevo` copiando solo lo que cambia.
+fn copiar_cambios(viejo: &mut Value, nuevo: &Value) {
+    match (viejo, nuevo) {
+        (Value::Object(a), Value::Object(b)) if a.len() == b.len() => {
+            let mismas = a.iter_mut().zip(b).all(|((k, a), (otra, b))| {
+                copiar_cambios(a, b);
+                k == otra
+            });
+            if !mismas {
+                a.clone_from(b);
+            }
+        }
+        (Value::Array(a), Value::Array(b)) => {
+            a.truncate(b.len());
+            for (a, b) in a.iter_mut().zip(b) {
+                copiar_cambios(a, b);
+            }
+            a.extend_from_slice(&b[a.len()..]);
+        }
+        (viejo, nuevo) => {
+            if viejo != nuevo {
+                viejo.clone_from(nuevo);
+            }
+        }
     }
 }
 fn agrupar(

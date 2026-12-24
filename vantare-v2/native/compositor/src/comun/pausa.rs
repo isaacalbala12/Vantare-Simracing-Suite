@@ -1,6 +1,41 @@
 //! La memoria de la pausa («EN PAUSA», `ui/src/app.rs`): congela lo último
 //! válido de una foto en marcha y solo vale para su sesión.
+use std::ops::Deref;
+use std::sync::Arc;
+
 use vantare_domain::{Snapshot, SourceState};
+
+/// Una foto que se puede guardar. La del anfitrión ya viene compartida y no se
+/// copia (son cien coches); una suelta, sí.
+pub trait Foto {
+    fn ver(&self) -> &Snapshot;
+    fn guardar(&self) -> Arc<Snapshot>;
+}
+
+impl Foto for Snapshot {
+    fn ver(&self) -> &Snapshot {
+        self
+    }
+    fn guardar(&self) -> Arc<Snapshot> {
+        Arc::new(self.clone())
+    }
+}
+
+impl Foto for Arc<Snapshot> {
+    fn ver(&self) -> &Snapshot {
+        self
+    }
+    fn guardar(&self) -> Arc<Snapshot> {
+        self.clone()
+    }
+}
+
+impl Deref for dyn Foto + '_ {
+    type Target = Snapshot;
+    fn deref(&self) -> &Snapshot {
+        self.ver()
+    }
+}
 
 /// Sin fuente más que esto, lo congelado ya no vale.
 const CADUCA_S: f64 = 30.0;
@@ -9,7 +44,7 @@ const CADUCA_S: f64 = 30.0;
 struct Congelada<A, T> {
     /// Época (fuente y núcleo) y sesión.
     sesion: (u64, u64),
-    foto: Snapshot,
+    foto: Arc<Snapshot>,
     ajustes: A,
     contenido: T,
 }
@@ -42,7 +77,7 @@ impl<A: Clone + PartialEq, T: Clone> Pausa<A, T> {
     /// repite sobre la foto congelada); `valido` dice si hay algo que congelar.
     pub fn pintar(
         &mut self,
-        foto: &Snapshot,
+        foto: &dyn Foto,
         ajustes: &A,
         ahora: f64,
         calcular: impl Fn(&Snapshot, &A) -> T,
@@ -50,16 +85,16 @@ impl<A: Clone + PartialEq, T: Clone> Pausa<A, T> {
     ) -> Pintado<T> {
         let sesion = (foto.epoch, foto.state.session.id.0);
         self.caducar(foto, sesion, ahora);
-        let congelar = |foto: &Snapshot, contenido: &T| Congelada {
+        let congelar = |foto: Arc<Snapshot>, contenido: &T| Congelada {
             sesion,
-            foto: foto.clone(),
+            foto,
             ajustes: ajustes.clone(),
             contenido: contenido.clone(),
         };
         if foto.state.source_state != SourceState::Paused {
             let contenido = calcular(foto, ajustes);
             if foto.state.source_state == SourceState::Live && valido(&contenido) {
-                self.congelada = Some(congelar(foto, &contenido));
+                self.congelada = Some(congelar(foto.guardar(), &contenido));
             }
             return Pintado::EnMarcha(contenido);
         }
@@ -72,11 +107,11 @@ impl<A: Clone + PartialEq, T: Clone> Pausa<A, T> {
             return Pintado::EnPausa(c.contenido.clone());
         }
         // Sin nada congelado, lo que trae la propia foto de pausa.
-        let mut viva = foto.clone();
+        let mut viva = foto.ver().clone();
         viva.state.source_state = SourceState::Live;
         let contenido = calcular(&viva, ajustes);
         if valido(&contenido) {
-            self.congelada = Some(congelar(&viva, &contenido));
+            self.congelada = Some(congelar(Arc::new(viva), &contenido));
         }
         Pintado::EnPausa(contenido)
     }
@@ -145,6 +180,14 @@ mod tests {
             pintar(&mut p, &foto(Paused, 9, 2), 1, 0.4),
             Pintado::EnPausa(9)
         );
+    }
+
+    #[test]
+    fn la_foto_del_anfitrion_no_se_copia() {
+        let compartida = Arc::new(foto(SourceState::Live, 7, 1));
+        let mut p = Pausa::default();
+        p.pintar(&compartida, &1, 0.0, |f, a| f.sequence * a, |v| *v > 0);
+        assert_eq!(Arc::strong_count(&compartida), 2);
     }
 
     #[test]

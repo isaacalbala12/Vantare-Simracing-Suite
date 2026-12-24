@@ -7,7 +7,7 @@ use crate::escena::{
 };
 use serde::Deserialize;
 use serde_json::Value;
-use std::{rc::Rc, sync::Arc};
+use std::{cell::Cell, rc::Rc, sync::Arc};
 
 /// La carga es la única entrada: no se puede deserializar un programa sin validar.
 /// ```compile_fail
@@ -86,6 +86,35 @@ pub(crate) struct Ruta {
     pub ambito: Option<usize>,
     pub segmentos: Arc<[String]>,
     pub enumerado: Arc<[String]>,
+    /// El bit de su campo.
+    pub campo: Campo,
+}
+/// Un conjunto de campos, un bit por nombre. Si dos comparten bit, se rehace de
+/// más, nunca de menos.
+pub(crate) type Campo = u128;
+/// Los del modelo y los de los elementos de lista (todos los niveles juntos).
+pub(crate) type Campos = [Campo; 2];
+pub(crate) fn campo(nombre: &str) -> Campo {
+    let mezcla = nombre
+        .bytes()
+        .fold(0_u32, |h, b| h.wrapping_mul(31).wrapping_add(b.into()));
+    1 << (mezcla % Campo::BITS)
+}
+/// Los campos que no valen lo mismo en dos objetos.
+pub(crate) fn cambios(antes: &Value, ahora: &Value) -> Campo {
+    let (Some(a), Some(b)) = (antes.as_object(), ahora.as_object()) else {
+        return Campo::MAX;
+    };
+    let mut cambian = if a.len() == b.len() { 0 } else { Campo::MAX };
+    for ((k, a), (otra, b)) in a.iter().zip(b) {
+        if k != otra {
+            return Campo::MAX;
+        }
+        if a != b {
+            cambian |= campo(k);
+        }
+    }
+    cambian
 }
 /// Puntero de un dato: solo se escribe si hay error (son miles por foto).
 pub(crate) trait Donde: std::fmt::Display + Copy {}
@@ -93,15 +122,32 @@ impl<T: std::fmt::Display + Copy> Donde for T {}
 pub(crate) struct Contexto<'a> {
     pub raiz: &'a Value,
     pub ambitos: Vec<&'a Value>,
+    /// Los campos leídos hasta ahora: `Ruta::leer` es la única que lee.
+    pub leido: Cell<Campos>,
+}
+impl<'a> Contexto<'a> {
+    pub fn nuevo(raiz: &'a Value) -> Self {
+        Self {
+            raiz,
+            ambitos: Vec::new(),
+            leido: Cell::default(),
+        }
+    }
+    pub fn anotar(&self, mas: Campos) {
+        let [raiz, filas] = self.leido.get();
+        self.leido.set([raiz | mas[0], filas | mas[1]]);
+    }
 }
 impl Ruta {
     pub fn leer<'a>(&self, c: &Contexto<'a>, p: impl Donde) -> Result<&'a Value, ErrorModelo> {
-        let mut valor = match self.ambito {
-            None => c.raiz,
-            Some(i) => *c
-                .ambitos
+        let mut valor = if let Some(i) = self.ambito {
+            c.anotar([0, self.campo]);
+            *c.ambitos
                 .get(i)
-                .ok_or_else(|| ErrorModelo::enlace(&p.to_string()))?,
+                .ok_or_else(|| ErrorModelo::enlace(&p.to_string()))?
+        } else {
+            c.anotar([self.campo, 0]);
+            c.raiz
         };
         for segmento in self.segmentos.iter() {
             valor = valor
@@ -235,7 +281,9 @@ pub(crate) struct EstiloBase {
 impl Default for EstiloBase {
     fn default() -> Self {
         Self {
+            // `Static`, la de taffy, mediría a los hijos absolutos con la caja de fuera.
             layout: taffy::Style {
+                position: taffy::Position::Relative,
                 flex_direction: taffy::FlexDirection::Column,
                 align_items: taffy::AlignItems::STRETCH,
                 ..taffy::Style::default()
@@ -339,18 +387,18 @@ pub(crate) struct Bucle {
     pub duracion: f64,
     pub cuando: Option<Condicion>,
 }
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Aparicion {
     pub valores: [Option<f32>; 5],
     pub transicion: Transicion,
 }
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Pintadas {
     pub fondo: Option<Transicion>,
     pub color: Option<Transicion>,
     pub borde: Option<Transicion>,
 }
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Transiciones {
     pub compuestas: [Option<Transicion>; 5],
     pub pintadas: Arc<Pintadas>,
@@ -495,7 +543,7 @@ pub(crate) enum TipoModelo {
     Texto,
     Numero,
     Enum(Arc<[String]>),
-    Lista(Vec<(String, TipoModelo)>),
+    Lista(Vec<CampoPrograma>),
     /// Pares `x, y` seguidos.
     Puntos,
     /// Señales por muestra.
@@ -503,12 +551,15 @@ pub(crate) enum TipoModelo {
 }
 #[derive(Clone, Debug)]
 pub(crate) struct ContratoPrograma {
-    pub campos: Vec<(String, TipoModelo)>,
+    pub campos: Vec<CampoPrograma>,
 }
+/// Nombre, su bit y su tipo.
+pub(crate) type CampoPrograma = (String, Campo, TipoModelo);
 impl ContratoPrograma {
-    pub fn validar(&self, m: &Value) -> Result<(), ErrorModelo> {
+    /// `antes`, si lo hay, ya pasó por aquí: solo se mira lo que cambia.
+    pub fn validar(&self, antes: Option<&Value>, m: &Value) -> Result<(), ErrorModelo> {
         validar_presupuesto(m, 0, &mut 0, &mut 0)?;
-        validar_campos(m, &self.campos, format_args!(""))
+        validar_campos(antes, m, &self.campos, format_args!(""))
     }
 }
 fn validar_presupuesto(
@@ -545,8 +596,8 @@ fn validar_presupuesto(
 }
 /// Un campo dentro de otro, escapado como en un puntero JSON.
 #[derive(Clone, Copy)]
-struct Campo<'a>(std::fmt::Arguments<'a>, &'a str);
-impl std::fmt::Display for Campo<'_> {
+struct Puntero<'a>(std::fmt::Arguments<'a>, &'a str);
+impl std::fmt::Display for Puntero<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
             f,
@@ -557,12 +608,17 @@ impl std::fmt::Display for Campo<'_> {
     }
 }
 fn validar_campos(
+    antes: Option<&Value>,
     m: &Value,
-    campos: &[(String, TipoModelo)],
+    campos: &[CampoPrograma],
     p: std::fmt::Arguments<'_>,
 ) -> Result<(), ErrorModelo> {
-    for (k, tipo) in campos {
-        let p = Campo(p, k);
+    let cambian = antes.map_or(Campo::MAX, |a| cambios(a, m));
+    if cambian == 0 {
+        return Ok(());
+    }
+    for (k, _, tipo) in campos.iter().filter(|(_, bit, _)| bit & cambian != 0) {
+        let p = Puntero(p, k);
         let error = || ErrorModelo::enlace(&p.to_string());
         let dato = m.get(k).ok_or_else(error)?;
         let correcto = match tipo {
@@ -579,7 +635,8 @@ fn validar_campos(
                     return Err(ErrorModelo::limite(&p.to_string()));
                 }
                 for (i, f) in a.iter().enumerate() {
-                    validar_campos(f, c, format_args!("{p}/{i}"))?;
+                    let antes = antes.and_then(|a| a.get(k)?.get(i));
+                    validar_campos(antes, f, c, format_args!("{p}/{i}"))?;
                 }
                 true
             }

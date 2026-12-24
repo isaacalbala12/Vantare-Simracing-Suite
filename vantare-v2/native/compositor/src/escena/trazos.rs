@@ -18,13 +18,17 @@ const KAPPA: f32 = 0.552_284_8;
 pub(crate) mod arco {
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
     use std::sync::Arc;
-    pub fn serialize<T: Serialize, S: Serializer>(v: &Arc<T>, s: S) -> Result<S::Ok, S::Error> {
+    pub fn serialize<T: Serialize + ?Sized, S: Serializer>(
+        v: &Arc<T>,
+        s: S,
+    ) -> Result<S::Ok, S::Error> {
         v.as_ref().serialize(s)
     }
-    pub fn deserialize<'de, T: Deserialize<'de>, D: Deserializer<'de>>(
-        d: D,
-    ) -> Result<Arc<T>, D::Error> {
-        T::deserialize(d).map(Arc::new)
+    pub fn deserialize<'de, T: ?Sized, D: Deserializer<'de>>(d: D) -> Result<Arc<T>, D::Error>
+    where
+        Box<T>: Deserialize<'de>,
+    {
+        Box::<T>::deserialize(d).map(Arc::from)
     }
 }
 

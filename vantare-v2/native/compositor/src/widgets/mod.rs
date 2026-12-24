@@ -3,15 +3,29 @@
 //! Un widget no sabe de ventanas, permisos, pantallas ni relevo: recibe la foto
 //! y devuelve su modelo. Lo demás lo pone `crate::anfitrion`, igual para todos.
 use serde_json::Value;
-use vantare_domain::Snapshot;
 use vantare_domain::format::Preferences;
 use vantare_domain::widget_settings::{Kind, Settings};
 
+use crate::comun::pausa::Foto;
 use crate::receta::Carga;
 
+pub mod broadcast_tower;
+pub mod car_damage_visual;
+pub mod delta;
+pub mod delta_trace;
+pub mod fuel_strategy;
+pub mod head_to_head;
+pub mod input_telemetry;
+pub mod multiclass_relative;
+pub mod pedals;
+pub mod pedals_telemetry;
 #[cfg(all(test, windows))]
 mod pruebas;
+pub mod racing_flags;
+pub mod radar;
 pub mod relative;
+pub mod standings;
+pub mod track_map;
 
 /// Lo que cambia de una llamada a otra sin ser del usuario ni de la foto.
 #[derive(Clone, Copy, Debug)]
@@ -36,7 +50,7 @@ pub trait Widget {
     /// El diseño para los ajustes de ahora, ya validado.
     fn receta(&self, zoom: f32) -> Result<Carga, String>;
     /// El modelo de esta foto. El anfitrión pone después `en_garaje`.
-    fn modelo(&mut self, foto: &Snapshot, momento: Momento) -> Value;
+    fn modelo(&mut self, foto: &dyn Foto, momento: Momento) -> Value;
     /// El modelo sin datos, con un texto: «Esperando al simulador», sin acceso.
     fn sin_datos(&self, texto: &str) -> Value;
     /// Algo caduca sin foto nueva (destellos, pulso): se le vuelve a pedir el
@@ -55,7 +69,23 @@ pub struct Definicion {
     pub escenas: &'static [&'static str],
 }
 
-static TODOS: &[Definicion] = &[relative::DEFINICION];
+static TODOS: &[Definicion] = &[
+    broadcast_tower::DEFINICION,
+    car_damage_visual::DEFINICION,
+    delta::DEFINICION,
+    delta_trace::DEFINICION,
+    fuel_strategy::DEFINICION,
+    head_to_head::DEFINICION,
+    input_telemetry::DEFINICION,
+    multiclass_relative::DEFINICION,
+    pedals::DEFINICION,
+    pedals_telemetry::DEFINICION,
+    racing_flags::DEFINICION,
+    radar::DEFINICION,
+    relative::DEFINICION,
+    standings::DEFINICION,
+    track_map::DEFINICION,
+];
 
 pub fn todos() -> &'static [Definicion] {
     TODOS

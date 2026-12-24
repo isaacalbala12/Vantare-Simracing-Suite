@@ -16,7 +16,7 @@ use vantare_domain::widget_settings::relative::{Settings, vantare_template};
 use vantare_domain::{CarId, Snapshot, SourceState};
 
 use super::{diseno, eficiencia};
-use crate::comun::pausa::{Pausa, Pintado};
+use crate::comun::pausa::{Foto, Pausa, Pintado};
 
 /// Umbral de `cerca`: menos de un segundo del jugador en valor absoluto.
 const CERCA_S: f64 = 1.0;
@@ -337,7 +337,7 @@ impl Memoria {
         };
     }
 
-    pub fn pintar(&mut self, foto: &Snapshot, ajustes: &Ajustes, t: f64) -> Value {
+    pub fn pintar(&mut self, foto: &dyn Foto, ajustes: &Ajustes, t: f64) -> Value {
         let hecho = self
             .pausa
             .pintar(foto, ajustes, t, modelo, |tabla| coches(tabla) > 0);

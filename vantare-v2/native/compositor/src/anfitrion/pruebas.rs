@@ -218,12 +218,12 @@ impl Widget for Doble {
         }
         self.dentro.receta(zoom)
     }
-    fn modelo(&mut self, foto: &Snapshot, momento: Momento) -> Value {
+    fn modelo(&mut self, foto: &dyn crate::comun::pausa::Foto, momento: Momento) -> Value {
         assert!(!self.averia(Averia::Modelo), "modelo");
         if self.tipo == Kind::Delta {
             confianza::trabajar(TARDANZA.get());
         }
-        VISTAS.with_borrow_mut(|v| v.push((self.tipo, std::ptr::from_ref(foto) as usize)));
+        VISTAS.with_borrow_mut(|v| v.push((self.tipo, std::ptr::from_ref(foto.ver()) as usize)));
         let mut m = self.dentro.modelo(foto, momento);
         if self.averia(Averia::ModeloMalo) {
             m["filas"] = "no es una lista".into();

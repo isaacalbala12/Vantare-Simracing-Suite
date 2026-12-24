@@ -2,9 +2,9 @@
 use super::{
     Causa, Diagnostico, lectura,
     programa::{
-        Aparicion, Bucle, Cambio, Condicion, Contenido, Contorno, ContratoPrograma, DatosPrograma,
-        Eleccion, Estado, EstiloBase, FiguraPrograma, Fin, Fragmento, NodoPrograma, Numero,
-        Pintadas, Programa, Ruta, Sombra, Texto, TipoModelo, Transicion, Transiciones,
+        Aparicion, Bucle, Cambio, CampoPrograma, Condicion, Contenido, Contorno, ContratoPrograma,
+        DatosPrograma, Eleccion, Estado, EstiloBase, FiguraPrograma, Fin, Fragmento, NodoPrograma,
+        Numero, Pintadas, Programa, Ruta, Sombra, Texto, TipoModelo, Transicion, Transiciones,
         TrazaPrograma, propiedad,
     },
     tipos::{self, Campo, Contrato, Nodo, Receta, Sistema},
@@ -319,6 +319,7 @@ impl Compilador<'_> {
                 ambito: indice,
                 segmentos: segmentos.iter().map(|s| (*s).into()).collect(),
                 enumerado,
+                campo: super::programa::campo(segmentos[0]),
             },
             campo,
         ))
@@ -534,7 +535,7 @@ impl Compilador<'_> {
             self.numero(&Value::from(n), &format!("{p}/{k}"))?;
         }
         Ok(Fuente {
-            familia: d.familia,
+            familia: d.familia.into(),
             peso: d.peso,
             tamano: d.tamano,
             interlinea: d.interlinea,
@@ -1419,11 +1420,12 @@ fn cuenta_maxima(
     }
     Ok(())
 }
-fn campos_compilados(c: &BTreeMap<String, Campo>) -> Vec<(String, TipoModelo)> {
+fn campos_compilados(c: &BTreeMap<String, Campo>) -> Vec<CampoPrograma> {
     c.iter()
         .map(|(k, v)| {
             (
                 k.clone(),
+                super::programa::campo(k),
                 match v {
                     Campo::Simple(s) if s == "bool" => TipoModelo::Bool,
                     Campo::Simple(s) if s == "texto" => TipoModelo::Texto,

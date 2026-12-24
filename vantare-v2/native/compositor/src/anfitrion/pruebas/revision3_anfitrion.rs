@@ -140,7 +140,7 @@ impl Widget for Lento {
     fn receta(&self, zoom: f32) -> Result<Carga, String> {
         self.1.receta(zoom)
     }
-    fn modelo(&mut self, foto: &Snapshot, momento: Momento) -> Value {
+    fn modelo(&mut self, foto: &dyn crate::comun::pausa::Foto, momento: Momento) -> Value {
         MODELOS.set(MODELOS.get() + 1);
         if self.0 == Kind::Delta {
             confianza::trabajar(TARDA.get());

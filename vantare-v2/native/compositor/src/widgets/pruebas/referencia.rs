@@ -6,6 +6,8 @@ use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
+use vantare_domain::widget_settings::Kind;
+
 use super::*;
 
 #[derive(Deserialize)]
@@ -17,9 +19,35 @@ struct Pedido {
     settings: Option<Settings>,
 }
 
+/// Una escena, o una secuencia o foto suelta de `ui/fixtures`.
+fn fotos_de(archivo: &str) -> Vec<Snapshot> {
+    if let Some(nombre) = archivo.strip_suffix(".scene.json") {
+        return escena(nombre);
+    }
+    let ruta = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../ui/fixtures")
+        .join(archivo);
+    let texto = std::fs::read_to_string(&ruta).unwrap_or_else(|e| panic!("{archivo}: {e}"));
+    let foto: serde_json::Value =
+        serde_json::from_str(&texto).unwrap_or_else(|e| panic!("{archivo}: {e}"));
+    let fotos = match foto {
+        serde_json::Value::Array(fotos) => fotos,
+        una => vec![una],
+    };
+    let cuadros: Vec<_> = fotos
+        .into_iter()
+        .map(|foto| serde_json::json!({ "caption": "", "snapshot": foto }))
+        .collect();
+    let escena = serde_json::json!({
+        "label": archivo, "watchFor": "", "frameMs": 100, "frames": cuadros,
+    })
+    .to_string();
+    fuente::fotos_de_escena(&escena).unwrap_or_else(|e| panic!("{archivo}: {e}"))
+}
+
 /// Solo si `VANTARE_FOTOS_WIDGET` es `<widget>=<lote.json>=<carpeta>`: deja cada
 /// foto en `<carpeta>/<aspecto>/<foto>.png`. Con `VANTARE_SOLO`, solo las que
-/// lleven ese texto en el nombre.
+/// lleven ese texto en la ruta (`var-vantare-ampliado`, `delta-new-best`).
 #[test]
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 fn referencia_en_png() {
@@ -38,35 +66,39 @@ fn referencia_en_png() {
         serde_json::from_slice(&std::fs::read(lote).expect("lote")).expect("lote");
     let lienzo = CapturaSoftware::nueva(Fuentes::Paquete).expect("WARP");
     let mut escenas: BTreeMap<String, Vec<Snapshot>> = BTreeMap::new();
+    // Los que solo enseñan un aviso que caduca, con él a la vista.
+    let espera = match tipo {
+        Kind::FastestLap | Kind::SessionAlerts => 0.8,
+        _ => 10.0,
+    };
     let mut hechas = 0;
     for p in pedidos.iter().filter(|p| p.widget == nombre) {
-        let foto = p.output.file_name().expect("nombre");
-        if !foto.to_string_lossy().contains(&solo) {
+        if !p.output.to_string_lossy().contains(&solo) {
             continue;
         }
+        let foto = p.output.file_name().expect("nombre");
         let aspecto = p
             .output
             .parent()
             .and_then(Path::file_name)
             .expect("aspecto");
         let archivo = Path::new(&p.scene).file_name().expect("escena");
-        let clave = archivo.to_string_lossy().replace(".scene.json", "");
         let fotos = escenas
-            .entry(clave)
-            .or_insert_with_key(|clave| escena(clave));
+            .entry(archivo.to_string_lossy().into_owned())
+            .or_insert_with_key(|archivo| fotos_de(archivo));
         let ajustes = p
             .settings
             .clone()
             .unwrap_or_else(|| Settings::default_for(tipo));
         let mut widget = estrenar(d, &ajustes, Preferences::default());
         // Como el programa actual: el widget ve toda la secuencia en el mismo
-        // instante y se captura 0,8 s después, con los destellos (0,7 s) ya
-        // apagados. La captura no sabe quitar capas: se dibuja solo lo último.
+        // instante y se captura cuando está quieto, sin destellos ni avisos. La
+        // captura no sabe quitar capas: se dibuja solo lo último.
         let (ultima, antes) = fotos[..p.until].split_last().expect("al menos una foto");
         for foto in antes.iter().chain([ultima]) {
             widget.modelo(foto, en(0.0, 1.0));
         }
-        let modelo = widget.modelo(ultima, en(0.8, 1.0));
+        let modelo = widget.modelo(ultima, en(espera, 1.0));
         let lote = Escena::nueva(widget.receta(1.0).expect("receta").receta)
             .actualizar(&modelo, Instante(0.0), &lienzo.texto)
             .expect("maquetación");

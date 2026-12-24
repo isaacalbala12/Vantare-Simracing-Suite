@@ -89,8 +89,12 @@ func (t *trackers) derive(source domain.Source, state *domain.State, track *prog
 	t.energy.deriveEnergy(player, car, neutral)
 	t.delta.derive(player, car, state.Session.TrackLengthM)
 	deltaReferences(player, car, state.Cars)
-	done, ok := track.of(car, state.Session.TrackLengthM)
-	t.stint.derive(player, car, &state.Session, option{done, ok}, track.startLine(car.ID))
+	_, driven, ok, _ := track.of(car, state.Session.TrackLengthM)
+	line := 0.0
+	if own := track.cars[car.ID]; own != nil {
+		line = own.line
+	}
+	t.stint.derive(player, car, &state.Session, option{driven, ok}, line)
 }
 
 // sanitize es la frontera de confianza: un NaN, un infinito o un valor
@@ -132,6 +136,7 @@ func sanitize(state *domain.State) {
 		keepIf(&car.GapClassLeader, finiteGap)
 		keepIf(&car.GapClassAhead, finiteGap)
 		finite(&car.RelativeS)
+		wrapDistance(&car.LapDistanceM, session.TrackLengthM)
 		nonNegative(&car.LapDistanceM)
 		nonNegative(&car.LapElapsedS)
 		finite(&car.TrackTimeS)
@@ -140,6 +145,19 @@ func sanitize(state *domain.State) {
 	}
 	if state.Player != nil {
 		sanitizePlayer(state.Player)
+	}
+}
+
+// wrapDistance lleva a su sitio de la vuelta una distancia que se pasa hasta un
+// 1 % por cualquiera de los dos extremos.
+func wrapDistance(q *domain.Quality[float64], trackLength domain.Quality[float64]) {
+	length, ok := positive(trackLength)
+	switch {
+	case !ok || q.Level == domain.QualityUnavailable:
+	case q.Value < 0 && q.Value >= -0.01*length:
+		q.Value += length
+	case q.Value > length && q.Value <= 1.01*length:
+		q.Value -= length
 	}
 }
 

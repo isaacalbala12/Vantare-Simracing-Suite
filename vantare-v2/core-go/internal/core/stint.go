@@ -25,7 +25,6 @@ type stintTracker struct {
 	// Medida del consumo previsto: nivel y avance donde empezó, y el mínimo
 	// visto desde entonces, contra el que se delata un repostaje lento.
 	lap struct {
-		lap                    uint32
 		level, low, from, last float64
 		ok                     bool
 	}
@@ -57,7 +56,7 @@ func (t *stintTracker) derive(player *domain.Player, car *domain.Car, session *d
 	if !hasLaps || !level.ok || !done.ok || inPits {
 		t.lap.ok = false // en boxes o garaje no se mide
 	} else {
-		t.projection(player, laps, level.v, done.v)
+		t.projection(player, level.v, done.v)
 	}
 	t.refuel(player, hasInPits && inPits, level)
 	if hasInPits {
@@ -126,7 +125,8 @@ func (t *stintTracker) stint(player *domain.Player, session *domain.Session, lap
 	kind, ok := session.Kind.Current()
 	race := ok && kind.Tag == domain.SessionKindRace
 	switch {
-	case race && session.GamePhase != 0 && session.GamePhase < domain.PhaseGreen:
+	// Con vueltas dadas, una fase anterior al verde es una bandera roja: sigue.
+	case race && laps == 0 && session.GamePhase != 0 && session.GamePhase < domain.PhaseGreen:
 		t.start.ok = false // parrilla y formación no son stint
 		return
 	case race && session.GamePhase == 0 && line != t.start.line:
@@ -147,11 +147,12 @@ func (t *stintTracker) stint(player *domain.Player, session *domain.Session, lap
 
 // projection lleva los litros gastados en lo que va de vuelta a la vuelta
 // entera. En FCY cae y deja ver el ahorro. La medida empieza de nuevo con la
-// vuelta, al repostar y si el avance retrocede (vuelta de formación).
-func (t *stintTracker) projection(player *domain.Player, laps uint32, level, done float64) {
+// vuelta (al cruzar meta la distancia, no el contador), al repostar y si el
+// coche salta hacia atrás.
+func (t *stintTracker) projection(player *domain.Player, level, done float64) {
 	m := &t.lap
-	if !m.ok || m.lap != laps || level > m.low+refuelEpsilon || done < m.last-startHalfLap {
-		m.lap, m.level, m.low, m.from, m.ok = laps, level, level, done, true
+	if !m.ok || math.Floor(done) != math.Floor(m.last) && done > m.last || level > m.low+refuelEpsilon || done < m.last-0.5 {
+		m.level, m.low, m.from, m.ok = level, level, done, true
 	}
 	m.low, m.last = min(m.low, level), done
 	used := m.level - level

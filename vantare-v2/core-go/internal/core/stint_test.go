@@ -176,7 +176,7 @@ func TestLateCounterAtTheEndOfTheFirstLap(t *testing.T) {
 			Session: domain.Session{Kind: domain.Reliable(domain.SessionKind{Tag: domain.SessionKindRace}), GamePhase: domain.PhaseGreen,
 				ElapsedS: domain.Reliable(clock), TrackLengthM: domain.Reliable(5000.0)},
 			Cars: []domain.Car{
-				{ID: 1, Position: domain.Reliable(first), Laps: domain.Reliable(uint32(0)), LapDistanceM: domain.Reliable(100.0)},
+				{ID: 1, Position: domain.Reliable(first), Laps: domain.Reliable(uint32(0)), LapDistanceM: domain.Reliable(100.0), VelocityMps: domain.Reliable([2]float64{})},
 				{ID: 2, Position: domain.Reliable(second), Laps: domain.Reliable(lap), LapDistanceM: domain.Reliable(math.Mod(metres, 5000))},
 			},
 		}}
@@ -225,4 +225,31 @@ func TestBestSectorsAreDrivenOnes(t *testing.T) {
 			t.Errorf("mejor S%d: %+v, se esperaba %v", i+1, got[i], want)
 		}
 	}
+}
+
+// Tras una bandera roja la fase vuelve a formación: el stint sigue.
+func TestStintSurvivesARedFlag(t *testing.T) {
+	s := newStintRun(t, domain.SessionKindRace)
+	s.phase = domain.PhaseGreen
+	s.drive(10_000)
+	s.phase = 7 // sesión detenida
+	s.speed = 0
+	for range 50 {
+		s.photo()
+	}
+	s.phase, s.speed = 3, 50 // otra formación
+	s.drive(2000)
+	s.phase = domain.PhaseGreen
+	if laps, ok := s.drive(1000).Laps.Current(); !ok || laps != 2 {
+		t.Fatalf("tras la bandera roja: stint de %d vueltas (ok=%v), se esperaban 2", laps, ok)
+	}
+}
+
+// Quien cruza la salida delante de Vantare tiene cronómetro ya en la primera
+// vuelta, aunque el contador no suba.
+func TestFirstLapClockFromTheStartLine(t *testing.T) {
+	d := newLapDrive(t, lapLen-200)
+	d.counter = 1 // la salida no suma
+	d.run(10, 40)
+	wantElapsed(t, d.run(10, 40), 15, "primera vuelta")
 }

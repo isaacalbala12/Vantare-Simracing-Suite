@@ -27,6 +27,7 @@ func (d *deriver) run(state *domain.State, track *progress) {
 	d.classPositions(state.Cars, state.Session.MissingPosition)
 	d.gaps(state.Cars)
 	if kind, ok := state.Session.Kind.Current(); ok && kind.Tag == domain.SessionKindRace {
+		d.passedGaps(state.Cars, track)
 		d.raceGaps(state, track)
 	} else {
 		d.classGaps(state.Cars)
@@ -54,7 +55,7 @@ func relative(state *domain.State, track *progress) {
 	}
 	// Copias: el jugador es uno de los coches que se escriben abajo.
 	distance := player.LapDistanceM
-	me, hasMe := track.of(player, state.Session.TrackLengthM)
+	me, _, _, hasMe := track.of(player, state.Session.TrackLengthM)
 	mine := lapPlace{}
 	mine.time, mine.hasTime = currentFinite(player.TrackTimeS)
 	mine.estimate, mine.hasEstimate = positive(player.EstimatedLapS)
@@ -77,7 +78,7 @@ func relative(state *domain.State, track *progress) {
 		if _, ok := car.RelativeS.Current(); !ok {
 			car.RelativeS = relativeSeconds(car, mine, from, hasFrom, period, hasPeriod, length)
 		}
-		if them, ok := track.of(car, state.Session.TrackLengthM); ok && hasMe {
+		if them, _, _, ok := track.of(car, state.Session.TrackLengthM); ok && hasMe {
 			laps := them - me
 			if seconds, ok := car.RelativeS.Current(); ok && mine.hasEstimate {
 				laps -= seconds / mine.estimate
@@ -217,6 +218,33 @@ func (d *deriver) gaps(cars []domain.Car) {
 	}
 }
 
+// passedGaps pone, en carrera, el tiempo desde que el líder y el de delante
+// pasaron por aquí donde LMU no da diferencia. Usa el orden que dejó gaps.
+func (d *deriver) passedGaps(cars []domain.Car, track *progress) {
+	d.order = d.order[:0]
+	for i := range cars {
+		if position, ok := cars[i].Position.Current(); ok {
+			d.order = append(d.order, ranked{0, position, i})
+		}
+	}
+	order := d.sort()
+	for n := 1; n < len(order); n++ {
+		car := &cars[order[n].index]
+		if order[0].rank == 1 {
+			fillPassed(&car.GapLeader, track, &cars[order[0].index], car)
+		}
+		if order[n-1].rank+1 == order[n].rank {
+			fillPassed(&car.GapAhead, track, &cars[order[n-1].index], car)
+		}
+	}
+}
+
+func fillPassed(dst *domain.Quality[domain.Gap], track *progress, other, car *domain.Car) {
+	if gap, ok := track.since(other.ID, car.ID); ok && !current(*dst) {
+		*dst = domain.Estimated(gap)
+	}
+}
+
 // classGaps es la misma resta con la clase como vecindad, sobre los gaps
 // generales. El líder de la clase queda a 0 s.
 func (d *deriver) classGaps(cars []domain.Car) {
@@ -350,8 +378,8 @@ func classGap(dst *domain.Quality[domain.Gap], state *domain.State, track *progr
 // posiciones al ritmo de quien va delante (mTimeIntoLap) y, sin él, la
 // diferencia de avance por la vuelta estimada de quien persigue.
 func byPosition(length domain.Quality[float64], track *progress, car, other *domain.Car) domain.Quality[domain.Gap] {
-	mine, ok1 := track.of(car, length)
-	theirs, ok2 := track.of(other, length)
+	mine, _, _, ok1 := track.of(car, length)
+	theirs, _, _, ok2 := track.of(other, length)
 	ahead := theirs - mine
 	if !ok1 || !ok2 || ahead < 0 {
 		return domain.Quality[domain.Gap]{}

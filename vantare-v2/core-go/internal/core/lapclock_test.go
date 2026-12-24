@@ -19,13 +19,14 @@ type lapDrive struct {
 	metres  float64 // desde la salida
 	last    float64 // tiempo oficial de la vuelta anterior
 	paused  bool
+	counter float64 // vueltas que el contador no suma
 }
 
 const lapLen = 4000.0
 
 func (d *lapDrive) photo() domain.Quality[float64] {
 	d.t.Helper()
-	car := domain.Car{ID: d.id, Laps: domain.Reliable(uint32(math.Floor(d.metres / lapLen))),
+	car := domain.Car{ID: d.id, Laps: domain.Reliable(uint32(max(0, math.Floor(d.metres/lapLen)-d.counter))),
 		LapDistanceM: domain.Reliable(math.Mod(d.metres, lapLen)), InPits: domain.Reliable(false)}
 	if d.last > 0 {
 		car.LastLapS = domain.Reliable(d.last)

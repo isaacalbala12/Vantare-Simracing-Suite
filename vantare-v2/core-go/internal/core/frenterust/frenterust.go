@@ -14,7 +14,10 @@
 // id de sesión, stint, parrilla con una fila descartada, los delta óptimo, con el líder
 // y de respaldo y, de la revisión 9, diferencias de clase en carrera por el paso
 // de cada coche, tendencia desde un paso por meta visto, mejores S2 y S3 hechos de
-// verdad y 0 s al agotarse el tiempo. Casi todas dependen de fotos anteriores:
+// verdad y 0 s al agotarse el tiempo, y de la revisión 10: una diferencia de 0 s en un
+// coche que no es el primero no es un dato (en carrera se pone la del paso de
+// cada coche, en general y en clase) y una distancia que se pasa hasta un 1 % de
+// la vuelta se coloca en su sitio. Casi todas dependen de fotos anteriores:
 // no hay foto suelta de la que recalcularlas.
 package frenterust
 
@@ -32,7 +35,7 @@ import (
 var rules = []rule{
 	{"lap_elapsed_s", "regla 3: el cronómetro es reloj − inicio de vuelta; sin inicio ni paso por meta visto, hueco", lapElapsed},
 	{"relative_s", "regla 1: camino corto en la escala del jugador", relative},
-	{"relative_laps", "regla 2: avance menos relativo, al más cercano (revisión 9)", relativeLaps},
+	{"relative_laps", "regla 2: avance menos relativo, al más cercano; sin vuelta segura, hueco", relativeLaps},
 }
 
 type rule struct {
@@ -108,27 +111,34 @@ func relativeLaps(p *photo, i int) (any, error) {
 	return p.estimated(math.Round(laps)), nil
 }
 
-// done es el avance de una foto suelta: contador y distancia. En carrera, con el
-// contador a 0, quien va casi una vuelta por delante del líder no ha salido.
+// done es el avance de una foto suelta: contador y distancia. Junto a meta el
+// contador solo vale con el coche parado, y en vuelta 0 solo pasada la salida.
 func (p *photo) done(i int, length float64) (float64, bool) {
-	at := func(i int) (float64, float64, bool) {
-		distance, ok1 := p.value(p.cars[i].fields["lap_distance_m"])
-		laps, ok2 := p.value(p.cars[i].fields["laps"])
-		return laps + distance/length, laps, ok1 && ok2 && distance >= 0 && distance < length
+	fields := p.cars[i].fields
+	distance, ok1 := p.value(fields["lap_distance_m"])
+	laps, ok2 := p.value(fields["laps"])
+	if !ok1 || !ok2 || distance < 0 || distance >= length {
+		return 0, false
 	}
-	done, laps, ok := at(i)
-	session, _ := p.state["session"].(map[string]any)
-	if !ok || laps != 0 || !strings.Contains(text(session["kind"]), `"race"`) {
-		return done, ok
-	}
-	for j := range p.cars {
-		if position, _ := p.value(p.cars[j].fields["position"]); position == 1 {
-			if leader, _, found := at(j); found && done-leader > 0.5 {
-				done--
+	at := distance / length
+	if at < 0.15 || at > 0.85 {
+		velocity, ok := fields["velocity_mps"].(map[string]any)
+		if !ok || laps == 0 && at >= 0.5 {
+			return 0, false
+		}
+		for level, v := range velocity {
+			xy, ok := v.([]any)
+			if level != "reliable" && !(p.degraded() && level == "stale") || !ok || len(xy) != 2 {
+				return 0, false
+			}
+			x, _ := xy[0].(json.Number).Float64()
+			y, _ := xy[1].(json.Number).Float64()
+			if math.Hypot(x, y) >= 1 {
+				return 0, false
 			}
 		}
 	}
-	return done, ok
+	return laps + at, true
 }
 
 func (p *photo) player() int {

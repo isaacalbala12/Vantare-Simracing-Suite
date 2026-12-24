@@ -89,6 +89,7 @@ func rSanitize(s *domain.State) {
 		rKeep(&c.GapAhead, gap)
 		rKeep(&c.GapClassLeader, gap)
 		rKeep(&c.GapClassAhead, gap)
+		wrapDistance(&c.LapDistanceM, s.Session.TrackLengthM) // revisión 10, ver frenterust
 		nonneg(&c.LapDistanceM, &c.LapElapsedS)
 		finite(&c.TrackTimeS)
 		rKeep(&c.Pose, func(p domain.Pose) bool { return fin(p.XM) && fin(p.YM) && fin(p.YawRad) })

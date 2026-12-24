@@ -19,8 +19,8 @@ func warm(t *testing.T) (*Core, *domain.Observation) {
 		lap                              uint32
 		level, energy, distance, elapsed float64
 	}{
-		{0, 100, 1, 100, 0.5}, {1, 100, 1, 0, 0}, {1, 98, 0.95, 100, 0.5},
-		{2, 96, 0.9, 0, 0}, {2, 95, 0.87, 50, 0.15},
+		{0, 100, 1, 99, 0.5}, {1, 100, 1, 1, 0}, {1, 99, 0.975, 50, 0.25}, {1, 98, 0.95, 99, 0.5},
+		{2, 96, 0.9, 1, 0}, {2, 95, 0.87, 50, 0.15},
 	} {
 		o = lapPhoto(ms(100*i), p.lap, p.level, p.distance, p.elapsed)
 		o.State.Player.Fuel.Energy = rel(p.energy)
@@ -262,7 +262,7 @@ func trendFeed() func(lap uint32, cars ...domain.Car) []domain.Car {
 	}
 	return func(lap uint32, cars ...domain.Car) []domain.Car {
 		me := g.cars[1]
-		me.crossed, me.lap = lap != me.lap, lap
+		me.crossed, me.high = int(lap) != me.high, int(lap)
 		all := append([]domain.Car{{ID: 1}}, cars...)
 		g.trends(all, 1)
 		return all

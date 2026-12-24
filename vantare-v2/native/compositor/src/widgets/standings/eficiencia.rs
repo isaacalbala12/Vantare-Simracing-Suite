@@ -470,7 +470,7 @@ fn lineas<'a>(plan: &'a Plan, a: &Ajustes, franjas: usize) -> Vec<Linea<'a>> {
             if y + FRANJA + FILA > sitio {
                 break;
             }
-            lineas.push(Linea::Franja(fila.class.trim().to_uppercase()));
+            lineas.push(Linea::Franja(recortar(&fila.class.trim().to_uppercase())));
             y += FRANJA;
             clase = &fila.class;
         }
@@ -541,7 +541,9 @@ pub fn modelo(
             Info::Pista => plan.track(),
             Info::Vueltas => plan.estimated_laps(),
         }
-        .to_owned()
+        .chars()
+        .take(128)
+        .collect()
     };
     let mut m = json!({
         "en_garaje": false,
@@ -564,7 +566,10 @@ pub fn modelo(
             Status::Stale.text(idioma).unwrap_or_default()
         } else {
             plan.session_label()
-        },
+        }
+        .chars()
+        .take(128)
+        .collect::<String>(),
         "viejo": viejo,
         "reloj": plan.remaining_text(),
         "clase": plan.active_class().chars().take(3).collect::<String>().to_uppercase(),
@@ -574,7 +579,7 @@ pub fn modelo(
         "pie_pista": info(Info::Pista),
         "pie_vueltas": info(Info::Vueltas),
     });
-    poner_celdas(&mut m, a, &plan.board.footer_cells);
+    poner_celdas(&mut m, a, &plan.board.footer_cells, momento.zoom);
     m
 }
 
@@ -587,7 +592,7 @@ fn en_blanco(id: String) -> Value {
         "jugador": false, "raya": "ninguna", "destello": "ninguno",
         "posicion": "", "dorsal": "", "piloto": "",
         "aviso": "", "aviso_visible": false, "duelo": false,
-        "gap": "", "gap_unidad": "",
+        "gap": "", "gap_unidad": "", "en_segundos": false,
         "clase": "", "intervalo": "", "vuelta": "", "ultima": "",
         "mejor": "", "mejor_sesion": false, "rombo": "", "barrido": "ninguno",
         "en_boxes": false, "pit": "",
@@ -669,6 +674,7 @@ fn fila_de(
                 let segundos = en_segundos(gap);
                 f["gap"] = json!(segundos.unwrap_or(gap));
                 f["gap_unidad"] = json!(if segundos.is_some() { "s" } else { "" });
+                f["en_segundos"] = json!(segundos.is_some());
             }
             Metrica::Clase => {
                 f["clase"] = json!(if fila.class.is_empty() {
@@ -738,8 +744,8 @@ impl Ajustes {
 }
 
 /// Las celdas del pie en su sitio: hasta cinco, en una línea que encoge; con
-/// más, en varias. `x` es el centro de la línea; `y`, desde la línea de abajo.
-fn poner_celdas(m: &mut Value, a: &Ajustes, celdas: &[InfoCell]) {
+/// más, en varias.
+fn poner_celdas(m: &mut Value, a: &Ajustes, celdas: &[InfoCell], zoom: f32) {
     let sin_celdas = a.pie_sencillo.is_some() || !a.con_pie;
     let celdas = if sin_celdas { &[][..] } else { celdas };
     let celdas = &celdas[..celdas.len().min(CELDAS)];
@@ -799,8 +805,8 @@ fn poner_celdas(m: &mut Value, a: &Ajustes, celdas: &[InfoCell]) {
             m[format!("c{n}_e")] = json!(recortar(&celdas[*n].label));
             m[format!("c{n}_v")] = json!(recortar(&celdas[*n].value));
             m[format!("c{n}_viejo")] = json!(celdas[*n].stale);
-            m[format!("c{n}_x")] = json!(x);
-            m[format!("c{n}_y")] = json!(linea as f32 * (letra.valor + 4.0));
+            m[format!("c{n}_x")] = json!(x * zoom);
+            m[format!("c{n}_y")] = json!(linea as f32 * (letra.valor + 4.0) * zoom);
             x += w + letra.hueco;
         }
     }
@@ -1400,8 +1406,9 @@ fn banda_marca(o: &Obra) -> Value {
 fn sesion(o: &Obra, a: &Ajustes) -> Value {
     let alto = a.alto_de_sesion();
     let medio = alto / 2.0;
-    // Lo que mide «VANTARE» en Inter 700 a 12, con su espaciado.
-    let nombre = 59.3 + 7.0 * 0.9;
+    // Lo que mide «VANTARE» en Inter 700 a 12, con su espaciado: el filete cae en
+    // píxel entero.
+    let nombre = 63.2;
     let linea_x = a_pixel(10.0 + 24.0 + 6.0 + nombre + 8.0);
     let base = |arriba: f32, linea: f32, tamano: f32| {
         (arriba + ascenso(tamano) + ((linea - linea_normal(tamano)) / 2.0).floor()).round()
@@ -1419,14 +1426,16 @@ fn sesion(o: &Obra, a: &Ajustes) -> Value {
     };
     let x = if a.marca {
         hijos.push(logo(o, 10.0, medio - 12.0, 24.0));
-        hijos.push(en_base(
+        // En línea con lo demás: su ancho exacto solo lo sabe quien pinta.
+        tras.push(en_fila(
             o,
             ("sesion_marca", "VANTARE"),
-            (40.0, 80.0, base(medio - 6.0, 12.0, 12.0)),
+            base(medio - 6.0, 12.0, 12.0),
             (700, 12.0, 0.075),
             TINTA,
-            Lado::Izquierda,
         ));
+        // Aire, filete y aire.
+        tras.push(caja("sesion_hueco", json!({ "ancho": o.px(8.0 + 1.0 + 10.0), "encoger": 0 })));
         let arriba = medio - 15.0;
         hijos.push(caja(
             "sesion_filete",
@@ -1440,11 +1449,12 @@ fn sesion(o: &Obra, a: &Ajustes) -> Value {
             "#b8bac0",
         );
         tipo["hijos"][0]["estilo"]["max_ancho"] = json!(o.px(68.0));
-        tipo["estilo"]["alto"] = json!(0);
+        // El reloj va debajo: su base cuenta desde donde acaba el tipo de sesión.
+        let debajo = base(arriba, 7.0, 7.0) - ascenso(7.0) + linea_normal(7.0);
         let reloj = en_fila(
             o,
             ("sesion_reloj", "{reloj}"),
-            base(arriba + 11.0, 19.0, 15.0),
+            base(arriba + 11.0, 19.0, 15.0) - debajo,
             (650, 15.0, -0.025),
             TINTA,
         );
@@ -1453,7 +1463,7 @@ fn sesion(o: &Obra, a: &Ajustes) -> Value {
             "tipo": "caja", "id": "sesion_contexto", "estilo": { "encoger": 0 },
             "hijos": [viejo(tipo, DORADO), viejo(reloj, APAGADO)],
         }));
-        linea_x + 1.0 + 10.0
+        40.0
     } else {
         let comun = base(medio - linea_normal(17.0) / 2.0, linea_normal(17.0), 17.0);
         let tipo = en_fila(o, ("sesion_tipo", "{sesion}"), comun, (600, 10.0, 0.09), "#b8bac0");
@@ -1515,11 +1525,12 @@ fn rotulos(
             con(o.en(0.0, 0.0, o.ancho, alto), json!({ "fondo": "#00000021" })),
         ));
     }
-    if a.integrada && !a.con_cabecera {
+    if !a.con_cabecera {
+        let ancho = if a.integrada { 120.0 } else { 0.0 };
         hijos.push(en_base(
             o,
             ("rotulo_identidad", rotulo(Metrica::Piloto, false, es)),
-            (8.0, 120.0, 18.0),
+            (8.0, ancho, 18.0),
             (600, 8.0, 0.025),
             APAGADO,
             Lado::Izquierda,
@@ -1749,6 +1760,8 @@ fn tabla(
             json!([{ "cuando": "fila.franja", "estilo": { "alto": o.px(FRANJA) } }]);
     }
     filas["estilo"] = o.en(0.0, a.tabla_y() + a.rotulos_reales(), o.ancho, 0.0);
+    // Sin alto propio: el de sus filas.
+    filas["estilo"]["alto"] = json!("auto");
     filas
 }
 
@@ -1956,19 +1969,19 @@ fn gap(o: &Obra, id: &str, (x, w): (f32, f32)) -> Value {
     numero["hijos"][0]["estados"] = json!([{ "cuando": "al_mejor", "estilo": {
         "tipo": o.fuente(500, 14.0, -0.025, linea_normal(14.0)), "color": "#bdbdc2",
     }}]);
-    let unidad = en_fila(o, ("gap_unidad", "{fila.gap_unidad}"), base, (500, 9.0, 0.0), "#aaa9af");
-    // Sin unidad no hay hueco que contar: va dentro del propio texto.
-    let mut unidad = unidad;
-    unidad["estilo"]["relleno"][3] = json!(0);
+    let mut unidad = en_fila(o, ("gap_unidad", "{fila.gap_unidad}"), base, (500, 9.0, 0.0), "#aaa9af");
+    // Sin unidad no hay hueco que contar.
+    let mut con_hueco = unidad["estilo"]["relleno"].clone();
+    con_hueco[3] = json!(o.px(2.0));
+    unidad["estados"] = json!([{ "cuando": "fila.en_segundos", "estilo": { "relleno": con_hueco } }]);
+    let hijos = [numero, unidad].map(|mut n| {
+        n["hijos"][0]["estilo"]["ancho"] = if w > 0.0 { json!("auto") } else { json!(0) };
+        n
+    });
     json!({
         "tipo": "caja", "id": id,
         "estilo": con(o.en(x, 0.0, w, FILA), json!({ "direccion": "fila", "justificar": "centro" })),
-        "hijos": if w > 0.0 { vec![numero, unidad] } else {
-            [numero, unidad].into_iter().map(|mut n| {
-                n["hijos"][0]["estilo"]["ancho"] = json!(0);
-                n
-            }).collect()
-        },
+        "hijos": hijos,
     })
 }
 

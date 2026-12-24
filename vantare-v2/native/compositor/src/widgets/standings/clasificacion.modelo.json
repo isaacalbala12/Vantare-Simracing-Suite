@@ -15,6 +15,7 @@
     "aviso_derecha": "texto",
     "espera_titulo": "texto",
     "espera_texto": "texto",
+    "rotulo_piloto": "texto",
     "rotulo_boxes": "texto",
     "rotulo_gap": "texto",
     "filas": {

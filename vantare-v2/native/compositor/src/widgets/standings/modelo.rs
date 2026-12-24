@@ -250,6 +250,7 @@ pub fn modelo(b: &Board, a: &Ajustes, es: bool) -> Value {
         "contexto": "",
         "espera_titulo": "",
         "espera_texto": "",
+        "rotulo_piloto": "",
         "rotulo_boxes": "",
         "rotulo_gap": "",
         "filas": [],
@@ -277,6 +278,12 @@ pub fn modelo(b: &Board, a: &Ajustes, es: bool) -> Value {
         (false, true) => ("PAR.", "GAP"),
         (false, false) => ("STOPS", "GAP"),
     };
+    m["rotulo_piloto"] = json!(match (es, a.coche) {
+        (true, true) => "PILOTO · COCHE",
+        (false, true) => "DRIVER · CAR",
+        (true, false) => "PILOTO",
+        (false, false) => "DRIVER",
+    });
     m["rotulo_boxes"] = json!(boxes);
     m["rotulo_gap"] = json!(gap);
     m["filas"] = tabla(b, a, es);
@@ -380,9 +387,9 @@ fn poner_cabecera(m: &mut Value, b: &Board, a: &Ajustes, es: bool) {
     } else {
         lista
     };
-    m["titulo"] = json!(titulo);
+    m["titulo"] = json!(recortar(titulo));
     m["titulo_vuelta"] = json!(vuelta);
-    m["contexto"] = json!(contexto);
+    m["contexto"] = json!(recortar(contexto));
 }
 
 fn tabla(b: &Board, a: &Ajustes, es: bool) -> Value {
@@ -434,7 +441,7 @@ fn franja(b: &Board, g: usize, vez: usize, es: bool) -> Value {
     f["sep_nombre"] = json!(if g.class.is_empty() {
         PLACEHOLDER.to_owned()
     } else {
-        g.class.to_uppercase()
+        recortar(g.class.to_uppercase())
     });
     f["sep_detalle"] = json!(format!(
         "{} {} · {} {}",
@@ -451,9 +458,19 @@ fn franja(b: &Board, g: usize, vez: usize, es: bool) -> Value {
     f
 }
 
+/// Cero a quien no se sabe si es el líder (le falta el puesto en su clase) no es
+/// una diferencia medida.
+fn sin_cero(diferencia: &str) -> String {
+    if diferencia == "+0.000" {
+        PLACEHOLDER.to_owned()
+    } else {
+        diferencia.to_owned()
+    }
+}
+
 fn gap_de(b: &Board, fila: &Row, a: &Ajustes) -> String {
     if !b.gap_to_best_lap {
-        return fila.gap.clone();
+        return sin_cero(&fila.gap);
     }
     match fila.classification_gap_s {
         None => PLACEHOLDER.to_owned(),
@@ -538,7 +555,7 @@ fn fila_de(b: &Board, fila: &Row, a: &Ajustes, lider_de: Option<&str>, es: bool)
                 });
             }
             Columna::Intervalo => {
-                f["intervalo"] = json!(fila.interval);
+                f["intervalo"] = json!(sin_cero(&fila.interval));
                 f["intervalo_tono"] = json!(tono);
             }
             Columna::Gap => {
@@ -546,7 +563,10 @@ fn fila_de(b: &Board, fila: &Row, a: &Ajustes, lider_de: Option<&str>, es: bool)
                 f["gap_tono"] = json!(if gap == "Pole" { "pole" } else { tono });
                 f["gap"] = json!(match lider_de {
                     Some(clase) if fila.is_leader && !b.gap_to_best_lap => {
-                        format!("1º {}", if clase == "LMGT3" { "GT3" } else { clase })
+                        recortar(format!(
+                            "1º {}",
+                            if clase == "LMGT3" { "GT3" } else { clase }
+                        ))
                     }
                     _ => gap,
                 });

@@ -22,6 +22,12 @@ fn fundir_nodo(base: &mut Value, original: &Value, otra: &Value, nombre: &str) {
     debug_assert_eq!(original["id"], otra["id"], "las páginas tienen el mismo árbol");
     let mut cambia = Map::new();
     if let (Some(a), Some(b)) = (original["estilo"].as_object(), otra["estilo"].as_object()) {
+        debug_assert!(
+            a.keys().all(|clave| b.contains_key(clave)),
+            "lo que ponga una página, que lo ponga la otra: {} · {:?}",
+            original["id"],
+            a.keys().filter(|k| !b.contains_key(*k)).collect::<Vec<_>>()
+        );
         for (clave, valor) in b {
             if a.get(clave) != Some(valor) {
                 cambia.insert(clave.clone(), valor.clone());
@@ -43,9 +49,9 @@ fn fundir_nodo(base: &mut Value, original: &Value, otra: &Value, nombre: &str) {
         );
     }
     let (Some(hijos), Some(antes), Some(suyos)) = (
-        base["hijos"].as_array_mut(),
-        original["hijos"].as_array(),
-        otra["hijos"].as_array(),
+        base.get_mut("hijos").and_then(Value::as_array_mut),
+        original.get("hijos").and_then(Value::as_array),
+        otra.get("hijos").and_then(Value::as_array),
     ) else {
         return;
     };

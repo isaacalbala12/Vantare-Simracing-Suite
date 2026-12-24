@@ -32,6 +32,7 @@
         "duelo": "bool",
         "gap": "texto",
         "gap_unidad": "texto",
+        "en_segundos": "bool",
         "clase": "texto",
         "intervalo": "texto",
         "vuelta": "texto",

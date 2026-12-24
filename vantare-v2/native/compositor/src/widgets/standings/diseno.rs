@@ -466,14 +466,8 @@ fn rotulos(o: &Obra, a: &Ajustes, c: &Comunes<'_>, sitio: Sitio<'_>, ancho: f32,
             Columna::Ganadas => ("r_ganadas", "±", false),
             Columna::Dorsal => ("r_dorsal", if es { "DORSAL" } else { "NO." }, false),
             Columna::Piloto => {
-                let valor = match (es, a.coche) {
-                    (true, true) => "PILOTO · COCHE",
-                    (false, true) => "DRIVER · CAR",
-                    (true, false) => "PILOTO",
-                    (false, false) => "DRIVER",
-                };
                 let salto = if a.tiene(Columna::Dorsal) { 0.0 } else { punto };
-                hijos.push(rotulo("r_piloto", valor, (x + salto, w - salto), false));
+                hijos.push(rotulo("r_piloto", "{rotulo_piloto}", (x + salto, w - salto), false));
                 continue;
             }
             Columna::Compuesto => ("r_compuesto", "N", false),

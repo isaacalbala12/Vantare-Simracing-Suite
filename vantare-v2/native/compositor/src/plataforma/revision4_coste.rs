@@ -78,7 +78,7 @@ fn mover(foto: &mut Snapshot, i: u32, t: f64) {
         };
         c.position = Quality::Reliable(puesto + 1);
         c.class_position = Quality::Reliable(puesto + 1);
-        if (i + j * 53) % 5400 == 0 {
+        if (i + j * 53).is_multiple_of(5400) {
             c.last_lap_s = Quality::Reliable(100.0 + (k + t).sin());
         }
     }
@@ -171,11 +171,11 @@ fn medir(nivel: Level) -> Resultado<()> {
                 w,
                 cada: if hz == 0 { 0.0 } else { 1.0 / f64::from(hz) },
                 proxima: 0.0,
-                ms: Vec::new(),
+                ms: Vec::with_capacity(18_000),
             }
         })
         .collect();
-    let mut vueltas = Vec::new();
+    let mut vueltas = Vec::with_capacity(18_000);
     let mut recursos = Vec::new();
     let (mut pintadas, mut sobre_ocho) = (0_u64, 0);
     for i in 0..18_000_u32 {
@@ -257,7 +257,8 @@ fn medir(nivel: Level) -> Resultado<()> {
         );
     }
     println!("identificadores y MB cada minuto: {recursos:.1?}");
-    let (primero, ultimo) = (recursos[0], recursos[recursos.len() - 1]);
+    // En el primer minuto aún se crean cosas una sola vez.
+    let (primero, ultimo) = (recursos[1], recursos[recursos.len() - 1]);
     assert!(ultimo.0 <= primero.0 + 5, "identificadores: {recursos:?}");
     assert!(ultimo.1 < primero.1 + 8.0, "memoria: {recursos:?}");
     Ok(())

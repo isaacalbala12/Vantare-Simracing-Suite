@@ -9,6 +9,7 @@ use vantare_ipc::relevo::{
 };
 
 use super::*;
+use crate::anfitrion::puesto::Puesto;
 use crate::datos::fuente::Canal;
 
 fn tuberia(cual: &str) -> String {
@@ -48,7 +49,8 @@ fn vuelta(m: &mut Mesa<Registro>, foto: Option<&Arc<Snapshot>>, t: f64, cero: In
         m.llega(f, t, cero + Duration::from_secs_f64(t));
     }
     let layout = m.layout.clone();
-    m.recuperar(t, || (layout.clone(), vec![PANTALLA])).expect("sigue");
+    m.recuperar(t, || (layout.clone(), vec![PANTALLA]))
+        .expect("sigue");
     m.caducar(t);
     m.repasar();
     m.relevar(true, t);
@@ -112,8 +114,16 @@ fn revision4_falla_si_muere_el_nucleo_se_dice() {
         });
         (m.join().expect("motor"), a.join().expect("actual"))
     });
-    assert_eq!(actual, Some(SourceState::Lost), "control: el actual lo dice");
-    assert_eq!(motor, Some(SourceState::Lost), "el motor se queda con lo último");
+    assert_eq!(
+        actual,
+        Some(SourceState::Lost),
+        "control: el actual lo dice"
+    );
+    assert_eq!(
+        motor,
+        Some(SourceState::Lost),
+        "el motor se queda con lo último"
+    );
 }
 
 fn conducta_de(tipos: &[Kind]) -> vantare_ipc::Demand {
@@ -160,8 +170,10 @@ fn revision4_falla_un_nucleo_atascado_se_dice() {
         (m.join().expect("motor"), a.join().expect("actual"))
     });
     drop(nucleo);
+    // `Live` es la última que quedaba por leer.
+    let lo_dice = |e: Option<SourceState>| e.is_some_and(|e| e != SourceState::Live);
     assert!(
-        motor.is_some() && actual.is_some(),
+        lo_dice(motor) && lo_dice(actual),
         "ocho segundos sin fotos y nadie lo dice: motor {motor:?}, actual {actual:?}"
     );
 }
@@ -262,7 +274,11 @@ fn revision4_falla_anadir_un_widget_en_pausa_ensena_sus_datos() {
             malos.push(tipo.name());
         }
     }
-    assert!(malos.is_empty(), "{} con datos que faltan: {malos:?}", malos.len());
+    assert!(
+        malos.is_empty(),
+        "{} con datos que faltan: {malos:?}",
+        malos.len()
+    );
 }
 
 // ------------------------------------------------------------------- trazas
@@ -281,11 +297,6 @@ fn revision4_falla_la_traza_se_ve_con_el_rendimiento_de_fabrica() {
             vantare_domain::performance::Level::Maximum,
             vantare_domain::performance::Level::Balanced,
         ] {
-            let nombre = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join(format!("../ui/fixtures/{nombre}.scene.json"))
-                .exists()
-                .then_some(nombre)
-                .unwrap_or_else(|| widgets::definicion(tipo).expect("registrado").escenas[0]);
             let mut foto = escena_de(nombre);
             foto.state.source_state = SourceState::Live;
             let mut m = mesa(&[tipo], None);
@@ -385,12 +396,7 @@ impl Mundo {
             tipos: self.pedido.1,
         });
         self.orden = self.actual.paso(self.ms, visto);
-        self.proximo = self.ms
-            + if self.orden.a_medias() {
-                PRISA
-            } else {
-                200
-            };
+        self.proximo = self.ms + if self.orden.a_medias() { PRISA } else { 200 };
     }
 }
 
@@ -613,9 +619,24 @@ fn averiables(tipo: Kind) -> Option<&'static Definicion> {
         };
     }
     uno!(
-        BroadcastTower, CarDamageVisual, Delta, DeltaTrace, FastestLap, FuelStrategy, HeadToHead,
-        InputTelemetry, MulticlassRelative, Pedals, PedalsTelemetry, RacingFlags, Radar, Relative,
-        SessionAlerts, Standings, TrackMap, TrackWeather
+        BroadcastTower,
+        CarDamageVisual,
+        Delta,
+        DeltaTrace,
+        FastestLap,
+        FuelStrategy,
+        HeadToHead,
+        InputTelemetry,
+        MulticlassRelative,
+        Pedals,
+        PedalsTelemetry,
+        RacingFlags,
+        Radar,
+        Relative,
+        SessionAlerts,
+        Standings,
+        TrackMap,
+        TrackWeather
     )
 }
 
@@ -659,7 +680,7 @@ fn revision4_ninguno_de_los_dieciocho_arrastra_a_los_demas() {
                 m.puestos
                     .iter()
                     .filter(|p| p.tipo() != *roto && !p.puede_reclamar())
-                    .map(|p| p.tipo())
+                    .map(Puesto::tipo)
                     .collect::<Vec<_>>()
             };
             assert_eq!(sanos(&m), [], "antes de nada");
@@ -669,7 +690,10 @@ fn revision4_ninguno_de_los_dieciocho_arrastra_a_los_demas() {
             }
             assert_eq!(sanos(&m), [], "{roto:?}, avería {como}: arrastra");
             assert!(
-                m.puestos.iter().filter(|p| p.apagado()).all(|p| p.tipo() == *roto),
+                m.puestos
+                    .iter()
+                    .filter(|p| p.apagado())
+                    .all(|p| p.tipo() == *roto),
                 "{roto:?}, avería {como}: apaga a otro"
             );
             ROTO.set(None);
@@ -700,7 +724,7 @@ fn revision4_grafica_suspension_y_monitores_con_los_dieciocho() {
         m.puestos
             .iter()
             .filter(|p| !p.puede_reclamar())
-            .map(|p| p.tipo())
+            .map(Puesto::tipo)
             .collect::<Vec<_>>()
     };
     correr(&mut m, 0.0, 6);
@@ -725,4 +749,32 @@ fn revision4_grafica_suspension_y_monitores_con_los_dieciocho() {
     m.disponer(layout, vec![PANTALLA], true, ahora);
     correr(&mut m, 0.0, 12);
     assert_eq!(faltan(&m), [], "tras volver el monitor");
+}
+
+/// Se cambia el aspecto del Relative justo cuando un coche acaba de entrar en
+/// boxes: lo que recuerda del aspecto de antes no puede tumbar el nuevo.
+#[test]
+#[ignore = "falla hoy: el destello «boxes» no existe en Eficiencia y se rechaza el modelo"]
+fn revision4_falla_cambiar_de_aspecto_con_un_coche_entrando_en_boxes() {
+    let mut m = mesa(&[Kind::Relative], None);
+    let mut layout = disposicion(&[Kind::Relative]);
+    m.disponer(layout.clone(), vec![PANTALLA], false, 0.0);
+    let cero = Instant::now();
+    let mut foto = escena_de("relative-vantare");
+    let mio = foto.state.player.map(|p| p.car);
+    for c in &mut foto.state.cars {
+        c.in_pits = Quality::Reliable(false);
+    }
+    vuelta(&mut m, Some(&Arc::new(foto.clone())), 1.0, cero);
+    for c in foto.state.cars.iter_mut().filter(|c| Some(c.id) != mio) {
+        c.in_pits = Quality::Reliable(true);
+    }
+    foto.sequence += 1;
+    vuelta(&mut m, Some(&Arc::new(foto.clone())), 1.2, cero);
+    assert!(m.puestos[0].puede_reclamar(), "en Vantare");
+    layout.instances[0].settings = Settings::Relative(relative::Settings::eficiencia());
+    m.disponer(layout, vec![PANTALLA], false, 1.4);
+    foto.sequence += 1;
+    vuelta(&mut m, Some(&Arc::new(foto)), 1.4, cero);
+    assert!(m.puestos[0].puede_reclamar(), "en Eficiencia: rechazado");
 }

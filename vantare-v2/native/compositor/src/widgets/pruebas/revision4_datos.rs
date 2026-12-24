@@ -283,7 +283,9 @@ fn revision4_falla_un_numero_caducado_lleva_su_aviso() {
             let visto = leido(d, &ajustes, &texto, &[mia, vieja]);
             let avisa = visto.iter().any(|t| {
                 let t = t.to_uppercase();
-                ["ANTIGU", "SIN DATOS", "DESCONEC"].iter().any(|p| t.contains(p))
+                ["ANTIGU", "SIN DATOS", "DESCONEC"]
+                    .iter()
+                    .any(|p| t.contains(p))
             });
             let numeros: Vec<_> = visto
                 .iter()

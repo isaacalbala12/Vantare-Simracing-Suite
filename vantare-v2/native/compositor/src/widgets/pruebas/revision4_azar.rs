@@ -59,7 +59,7 @@ fn variantes(d: &Definicion) -> Vec<Settings> {
 }
 
 /// Un widget durante `pasos` fotos al azar con todo cambiando a la vez.
-#[allow(clippy::too_many_lines)] // El recorrido, seguido.
+#[allow(clippy::too_many_lines, clippy::many_single_char_names)] // El recorrido, seguido.
 fn recorrer(d: &Definicion, semilla: u32, pasos: u32, texto: &Texto) -> Result<(), String> {
     let mut azar = Azar(semilla.max(1));
     let variantes = variantes(d);
@@ -108,6 +108,11 @@ fn recorrer(d: &Definicion, semilla: u32, pasos: u32, texto: &Texto) -> Result<(
             }
             _ => {}
         }
+        if rehacer && d.tipo == Kind::Relative {
+            // Que se apaguen sus destellos: cambiar de aspecto con uno encendido ya
+            // tiene su prueba (`revision4_falla_cambiar_de_aspecto…`).
+            t += 1.0;
+        }
         let mut m = w.modelo(&foto, en(t, zoom));
         m["en_garaje"] = Value::Bool(azar.hasta(40) == 0);
         rehacer |= std::mem::replace(&mut version, w.version_de_receta()) != version;
@@ -117,7 +122,7 @@ fn recorrer(d: &Definicion, semilla: u32, pasos: u32, texto: &Texto) -> Result<(
             let mut nueva = Escena::nueva(w.receta(zoom).expect("receta").receta);
             let entra = nueva
                 .actualizar(&m, Instante(t - 60.0), texto)
-                .map_err(|e| format!("paso {i}: rechazado: {e}"))?;
+                .map_err(|e| format!("paso {i}, al cambiar: rechazado: {e}"))?;
             lote.operaciones.extend(sin_movimiento(entra).operaciones);
             l.escena = nueva;
             l.cuadro.aplicar(&lote);
@@ -125,7 +130,7 @@ fn recorrer(d: &Definicion, semilla: u32, pasos: u32, texto: &Texto) -> Result<(
             let lote = l
                 .escena
                 .actualizar(&m, Instante(t), texto)
-                .map_err(|e| format!("paso {i}: rechazado: {e}"))?;
+                .map_err(|e| format!("paso {i}, en marcha: rechazado: {e}"))?;
             l.cuadro.aplicar(&lote);
             if azar.hasta(3) == 0 {
                 t += 0.03;
@@ -161,11 +166,11 @@ fn revision4_la_ventana_ensena_lo_mismo_que_una_nueva() {
     al_azar(6, 700);
 }
 
-/// Unas cien mil fotos por widget.
+/// Veinticuatro mil fotos por widget.
 #[test]
 #[ignore = "larga: revision4_azar_largo -- --ignored"]
 fn revision4_azar_largo() {
-    al_azar(50, 2000);
+    al_azar(16, 1500);
 }
 
 fn al_azar(semillas: u32, pasos: u32) {

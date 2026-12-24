@@ -385,7 +385,7 @@ func TestBiggestPlanFits(t *testing.T) {
 	if len(text) >= exportLimit || len(csv) >= exportLimit {
 		t.Fatal(len(text), len(csv))
 	}
-	frame, err := marshal(textReply{exportText{text}})
+	frame, err := marshal(module.ValueOf(exportText{text}))
 	if err != nil || len(frame) >= (1<<20)/8 {
 		t.Fatal(len(frame), err)
 	}

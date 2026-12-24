@@ -21,7 +21,13 @@ const (
 	telemetryStride = 1888
 	// mGamePhase de la clasificación.
 	gamePhaseOffset = 1740
-	maxOvertimeS    = 30 * 60
+	phaseOver       = 8
+	// mFrontTireCompoundName y, detrás, el principio de mRearTireCompoundName:
+	// basta para saber si es otro, y así se copia menos.
+	compoundOffset = 620
+	compoundName   = 18
+	compoundSize   = compoundName + 4
+	maxOvertimeS   = 30 * 60
 )
 
 type kind uint8
@@ -65,6 +71,9 @@ type frame struct {
 	discarded int
 	missing   uint32
 	inputs    inputs
+	phase     byte
+	// grids: cada coche trae su propia posición de salida.
+	grids bool
 }
 
 type vehicle struct {
@@ -81,6 +90,9 @@ type vehicle struct {
 	lapCounts, pitStopped, garage optional[bool]
 	pose                          optional[domain.Pose]
 	velocity                      optional[[2]float64]
+	checkered                     bool             // mFinishStatus: ya vio la bandera a cuadros
+	grid                          optional[uint32] // mQualification
+	compound                      optional[domain.TyreCompound]
 }
 
 type inputs struct {
@@ -108,6 +120,7 @@ func (f *frame) admit(b []byte, build string) error {
 	}
 	f.count, f.player, f.track, f.inputs = count, -1, track, inputs{}
 	f.discarded, f.missing = 0, 0
+	f.phase, f.grids = b[gamePhaseOffset], true
 	f.number, f.kind = i32(b, 1696), unknown
 	switch n := f.number; {
 	case n >= 1 && n <= 4:
@@ -148,7 +161,7 @@ func (f *frame) admit(b []byte, build string) error {
 	}
 	// El jugador se lee primero: si su fila choca con la de un rival, sobra la
 	// del rival. Si la suya es imposible, no hay imagen.
-	var positions [maxVehicles + 1]bool
+	var positions, grids [maxVehicles + 1]bool
 	var used [maxVehicles]bool
 	player := -1
 	for i := range count {
@@ -175,13 +188,14 @@ func (f *frame) admit(b []byte, build string) error {
 	for i := range count {
 		row := b[scoringBase+i*scoringStride:]
 		v := &f.vehicles[n]
+		ti := playerTelemetry
 		if i == player {
 			f.player = n
 			if !v.read(row) {
 				return errGrid
 			}
 		} else {
-			ti := slotIndex(slots[:count], i32(row, 0))
+			ti = slotIndex(slots[:count], i32(row, 0))
 			if ti < 0 || used[ti] || !possibleRow(row) || positions[row[199]] || !v.read(row) {
 				f.discarded++
 				continue
@@ -189,6 +203,11 @@ func (f *frame) admit(b []byte, build string) error {
 			used[ti], positions[row[199]] = true, true
 		}
 		n++
+		v.compound = readCompound(b[telemetryBase+ti*telemetryStride+compoundOffset:][:compoundSize])
+		if v.grid.ok {
+			f.grids = f.grids && !grids[v.grid.value]
+			grids[v.grid.value] = true
+		}
 		// Algo negativa junto a meta vale (el núcleo la coloca); más, es boxes.
 		v.distance = when(v.distance.value, v.distance.value >= 0 || f.length.ok && v.distance.value >= -0.01*f.length.value)
 		if i == player {
@@ -267,6 +286,39 @@ func possibleRow(row []byte) bool {
 	return row[199] != 0 && row[199] <= maxVehicles && row[196] <= 1 && row[198] <= 1 && row[102] <= 2
 }
 
+// over dice si LMU da la sesión por acabada: su fase final o, si tarda en ponerla,
+// un coche con la bandera a cuadros y el tiempo o las vueltas agotados.
+func (f *frame) over() bool {
+	if f.phase == phaseOver {
+		return true
+	}
+	timeUp := f.clock.ok && f.end.ok && f.end.value > 0 && f.clock.value.Seconds() >= f.end.value
+	for i := range f.vehicles[:f.count] {
+		if v := &f.vehicles[i]; v.checkered && (timeUp || f.maxLaps.ok && v.laps >= f.maxLaps.value) {
+			return true
+		}
+	}
+	return false
+}
+
+// startPhase es la fase de la salida, que solo tienen las carreras. Con vueltas
+// dadas, una fase anterior al verde es la vuelta tras una bandera roja.
+func (f *frame) startPhase() optional[domain.StartPhase] {
+	switch {
+	case f.kind != race:
+	case f.phase == domain.PhaseGreen || f.phase == domain.PhaseFullCourseYellow:
+		return when(domain.StartPhaseRacing, true)
+	case f.lapped():
+	case f.phase == 1 || f.phase == 2:
+		return when(domain.StartPhaseGrid, true)
+	case f.phase == 3:
+		return when(domain.StartPhaseFormation, true)
+	case f.phase == 4:
+		return when(domain.StartPhaseCountdown, true)
+	}
+	return optional[domain.StartPhase]{}
+}
+
 // lapped dice si algún coche tiene vueltas cerradas.
 func (f *frame) lapped() bool {
 	for i := range f.vehicles[:f.count] {
@@ -299,6 +351,10 @@ func (v *vehicle) read(b []byte) bool {
 		pose: readPose(b, 264, 336), velocity: worldVelocity(b, 288, 336),
 		pitStopped: when(b[457] == 3, b[457] >= 1 && b[457] <= 4),
 		garage:     when(true, b[507] == 1),
+		checkered:  b[103] == 1,
+	}
+	if grid := i32(b, 460); grid >= 1 && grid <= maxVehicles {
+		v.grid = when(uint32(grid), true)
 	}
 	s1, s12 := f64(b, 152), f64(b, 160)
 	if finite(s1) && finite(s12) && s1 > 0 && s12 > s1 && last > s12 {
@@ -337,6 +393,34 @@ func readInputs(b []byte) inputs {
 		in.tyres[i] = when(value.value, value.ok && (value.value > 0 || clock.ok))
 	}
 	return in
+}
+
+// readCompound lee el compuesto delantero. Si el trasero es otro o el nombre no
+// se conoce, hueco.
+func readCompound(raw []byte) optional[domain.TyreCompound] {
+	raw, rear := raw[:compoundName], raw[compoundName:]
+	if raw[0] == 0 || !bytes.HasPrefix(raw, rear) {
+		return optional[domain.TyreCompound]{}
+	}
+	var name [compoundName]byte
+	n := copy(name[:], raw)
+	if end := bytes.IndexByte(raw, 0); end >= 0 {
+		n = end
+	}
+	for i, c := range name[:n] {
+		if c >= 'A' && c <= 'Z' {
+			name[i] = c + 'a' - 'A'
+		}
+	}
+	for _, known := range [...]struct {
+		word     string
+		compound domain.TyreCompound
+	}{{"soft", domain.TyreCompoundSoft}, {"medium", domain.TyreCompoundMedium}, {"hard", domain.TyreCompoundHard}, {"wet", domain.TyreCompoundWet}, {"rain", domain.TyreCompoundWet}} {
+		if bytes.Contains(name[:n], []byte(known.word)) {
+			return when(known.compound, true)
+		}
+	}
+	return optional[domain.TyreCompound]{}
 }
 
 func readWeather(b []byte) domain.Weather {

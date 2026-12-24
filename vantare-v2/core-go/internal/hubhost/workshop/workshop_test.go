@@ -77,12 +77,12 @@ func TestAFileSwappedWhileOpeningIsRefused(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if data, ok := readFixture(root, "a"); !ok || string(data) != "a" {
+	if data, ok := ReadFixture(root, "a"); !ok || string(data) != "a" {
 		t.Fatal(ok)
 	}
 	openFixture = func(string) (*os.File, error) { return os.Open(filepath.Join(root, "b")) }
 	defer func() { openFixture = os.Open }()
-	if data, ok := readFixture(root, "a"); ok {
+	if data, ok := ReadFixture(root, "a"); ok {
 		t.Fatal(string(data))
 	}
 }

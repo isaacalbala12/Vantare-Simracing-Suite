@@ -3,6 +3,7 @@ package preview
 import (
 	"bytes"
 	"encoding/base64"
+	"encoding/json"
 	"log"
 	"os"
 	"path/filepath"
@@ -255,9 +256,9 @@ func TestWithoutProgramsThereIsNoPhoto(t *testing.T) {
 }
 
 func TestArguments(t *testing.T) {
-	got := Arguments(`C:\t`, Job{Kind: "delta", Scale: "1.25", Snapshot: []byte("{}")})
+	got := Arguments(`C:\t`, Job{Kind: "delta", Scale: "1.25", Snapshots: []json.RawMessage{[]byte("{}")}})
 	want := []string{"--capture-scene", "--widget", "delta", "--settings", `C:\t\settings.json`, "--scale", "1.25",
-		"--output", `C:\t\image.png`, "--snapshot", `C:\t\snapshot.json`}
+		"--output", `C:\t\image.png`, "--snapshot", `C:\t\0.json`}
 	if len(got) != len(want) {
 		t.Fatal(got)
 	}

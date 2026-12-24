@@ -55,6 +55,7 @@ type opciones struct {
 	periodo           time.Duration
 	coches            int
 	numeroCambio      int
+	final             time.Duration
 }
 
 func main() {
@@ -76,6 +77,7 @@ func main() {
 	flag.DurationVar(&o.duracion, "duracion", 0, "cierre automático (0: hasta Ctrl+C)")
 	flag.IntVar(&o.coches, "coches", 0, "coches en pista, de 47 a 104 (0: los de la grabación)")
 	flag.DurationVar(&o.periodo, "periodo", time.Second/60, "cada cuánto se escribe la imagen; uno distinto del núcleo recorre todos los desfases")
+	flag.DurationVar(&o.final, "final", 0, "cada cuánto acaba una sesión, con su bandera a cuadros (0: no acaba)")
 	flag.BoolVar(&hijo, "hijo", false, "uso interno: la copia que hace de juego")
 	flag.IntVar(&o.numeroCambio, "cambio", 0, "uso interno: cambios ya hechos")
 	flag.Parse()
@@ -139,7 +141,7 @@ func vigilar(o opciones) error {
 	}
 	for {
 		orden := exec.Command(copia, "-hijo", "-grabacion", o.grabacion, "-marcas", o.marcas,
-			"-coches", fmt.Sprint(o.coches), "-periodo", o.periodo.String(), "-semilla", fmt.Sprint(o.semilla), "-cambios", o.cambios.String(), "-cambio", fmt.Sprint(o.numeroCambio))
+			"-coches", fmt.Sprint(o.coches), "-periodo", o.periodo.String(), "-semilla", fmt.Sprint(o.semilla), "-cambios", o.cambios.String(), "-cambio", fmt.Sprint(o.numeroCambio), "-final", o.final.String())
 		orden.Stdout, orden.Stderr = os.Stdout, os.Stderr
 		entrada, err := orden.StdinPipe()
 		if err != nil {
@@ -294,7 +296,14 @@ func jugar(o opciones) error {
 	}
 	defer cerrar()
 	const enCarrera = 10
-	r := nuevaCarrera(p, o.semilla, enCarrera)
+	nueva := func(semilla uint64, numero int32) *carrera {
+		r := nuevaCarrera(p, semilla, numero)
+		if o.final > 0 {
+			r.acabaEn(o.final.Seconds(), 0)
+		}
+		return r
+	}
+	r := nueva(o.semilla, enCarrera)
 	var actual atomic.Pointer[documentos]
 	publicar := func() {
 		copy(vista, r.imagen)
@@ -344,7 +353,7 @@ func jugar(o opciones) error {
 			switch que {
 			case "sesion":
 				sesion++
-				r = nuevaCarrera(p, o.semilla+uint64(cambio)+1, [...]int32{enCarrera, 5, 1}[sesion%3])
+				r = nueva(o.semilla+uint64(cambio)+1, [...]int32{enCarrera, 5, 1}[sesion%3])
 				publicar()
 			case "pausa":
 				estado, finEstado = que, time.After(duraEstado)
@@ -358,7 +367,7 @@ func jugar(o opciones) error {
 			cambio++
 		case <-finEstado:
 			if estado == "menu" {
-				r = nuevaCarrera(p, o.semilla+uint64(cambio)+1, r.numero)
+				r = nueva(o.semilla+uint64(cambio)+1, r.numero)
 				publicar()
 			}
 			fmt.Println(time.Now().Format("15:04:05"), "fin de", estado)

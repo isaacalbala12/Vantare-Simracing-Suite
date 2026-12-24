@@ -208,6 +208,8 @@ type coche struct {
 	detras, delante               float64 // segundos
 	vueltasDetras, vueltasDelante int
 	azul                          bool
+	salida                        int  // posición de salida
+	meta                          bool // ya vio la bandera a cuadros
 }
 
 type carrera struct {
@@ -224,9 +226,12 @@ type carrera struct {
 	imagen     []byte
 	parrilla   []byte // documento REST standings
 	sesionREST []byte
-	verdad     []byte // quién rodea al jugador en pista, para comprobar lo que pinta un overlay
-	soloED     bool   // sin escribir la telemetría de los pasos sin clasificación: nadie los mira
-	cambioED   bool   // la clasificación se reescribió en este paso
+	verdad     []byte  // quién rodea al jugador en pista, para comprobar lo que pinta un overlay
+	soloED     bool    // sin escribir la telemetría de los pasos sin clasificación: nadie los mira
+	cambioED   bool    // la clasificación se reescribió en este paso
+	final      float64 // instante programado; 0, sin final
+	vueltas    int     // de la carrera; 0, por tiempo
+	fase       byte    // mGamePhase; 0, sin declarar
 }
 
 func nuevaCarrera(p *plantilla, semilla uint64, numero int32) *carrera {
@@ -280,8 +285,34 @@ func nuevaCarrera(p *plantilla, semilla uint64, numero int32) *carrera {
 	}
 	r.jugador = 21 // un Hyper a mitad de parrilla
 	r.clasificar()
+	for p, i := range r.orden {
+		r.coches[i].salida = p + 1
+	}
 	r.escribir(true)
 	return r
+}
+
+// acabaEn programa el final dentro de unos segundos o, en carrera, a tantas
+// vueltas; desde entonces la fase se declara.
+func (r *carrera) acabaEn(segundos float64, vueltas int) {
+	r.vueltas, r.fase = vueltas, 5
+	if vueltas == 0 {
+		r.final = r.reloj + segundos
+	}
+	r.escribir(true)
+}
+
+// bandera da la bandera a cuadros a quien cruza la meta: en carrera, primero el
+// líder y luego los demás; en las otras sesiones, a todos desde el final.
+func (r *carrera) bandera(c *coche) {
+	agotada := r.final > 0 && r.reloj >= r.final
+	if r.numero >= 10 {
+		lider := c == &r.coches[r.orden[0]]
+		agotada = r.fase == 8 || lider && (agotada || r.vueltas > 0 && int(c.s/r.p.pista.largo) >= r.vueltas)
+	}
+	if agotada {
+		c.meta, r.fase = true, 8
+	}
 }
 
 func mod(a, n int) int { return ((a % n) + n) % n }
@@ -314,6 +345,9 @@ func (r *carrera) avanzar() {
 	r.reloj += paso
 	r.pasos++
 	largo := r.p.pista.largo
+	if r.numero < 10 && r.final > 0 && r.reloj >= r.final {
+		r.fase = 8
+	}
 	if r.reloj >= r.hasta {
 		if r.amarilla >= 0 {
 			r.amarilla, r.hasta = -1, r.reloj+100+r.azar.Float64()*150
@@ -408,6 +442,7 @@ func (r *carrera) cronometrar(c *coche, antes float64) {
 				}
 			}
 			c.inicioVuelta, c.s1, c.s12, c.vueltaLimpia = cruce(limite), 0, 0, c.estado == enPista
+			r.bandera(c)
 			c.humor = 1 + (r.azar.Float64()-0.5)*0.016
 		}
 	}
@@ -524,9 +559,16 @@ func (r *carrera) escribir(clasificacion bool) {
 		escribirI32(b, 1696, r.numero)
 		escribirF64(b, 1700, r.reloj)
 		escribirF64(b, 1708, 1e6) // sin final
+		if r.final > 0 {
+			escribirF64(b, 1708, r.final)
+		}
 		escribirI32(b, 1716, math.MaxInt32)
+		if r.vueltas > 0 {
+			escribirI32(b, 1716, int32(r.vueltas))
+		}
 		escribirF64(b, 1720, largo)
 		escribirI32(b, 1736, int32(len(r.coches)))
+		b[1740] = r.fase
 		escribirF64(b, 1852, 0)
 		escribirF64(b, 1860, 24+2*math.Sin(r.reloj/900))
 		escribirF64(b, 1868, 33+4*math.Sin(r.reloj/900))
@@ -558,6 +600,9 @@ func (r *carrera) filaScoring(f []byte, i int) {
 	texto(f[36:100], c.vehiculo)
 	escribirI16(f, 100, int16(vueltas))
 	f[102] = byte((r.sector(en) + 1) % 3)
+	if c.meta {
+		f[103] = 1
+	}
 	escribirF64(f, 104, en)
 	escribirF64(f, 128, c.mejorS1)
 	escribirF64(f, 136, c.mejorS12)
@@ -587,6 +632,7 @@ func (r *carrera) filaScoring(f []byte, i int) {
 	orientacion(f, 336, p.rumbo)
 	escribirF64(f, 256, c.inicioVuelta)
 	f[457] = byte([...]int{0, 1, 2, 3, 4}[c.estado])
+	escribirI32(f, 460, int32(c.salida))
 	escribirF64(f, 464, r.tiempoEn(en)/c.ritmo)
 	escribirF64(f, 472, 225/c.ritmo)
 	f[506] = 1
@@ -640,6 +686,8 @@ func (r *carrera) filaTelemetria(f []byte, i int) {
 		f[604] = 1
 	}
 	escribirF64(f, 608, c.capacidad)
+	texto(f[620:638], "Medium")
+	texto(f[638:656], "Medium")
 	f[656] = 1
 	en := math.Mod(c.s, largo)
 	if m := int(en / marcaCada); m > 0 && m < len(c.trazaMejor) {

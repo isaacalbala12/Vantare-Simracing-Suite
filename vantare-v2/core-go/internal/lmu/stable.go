@@ -33,8 +33,8 @@ func readStable(destination, scratch []byte, snapshot func([]byte) error) error 
 
 // eachUsed recorre las zonas de b que lee el traductor, según los coches que
 // dice b: la cabecera, las filas de clasificación, la ranura de cada fila de
-// telemetría y la fila entera del jugador. Son unos 30 KB con 47 coches, de los
-// 324 de la imagen. Para si visit devuelve false.
+// telemetría con su compuesto y la fila entera del jugador. Son unos 32 KB con 47
+// coches, de los 324 de la imagen. Para si visit devuelve false.
 func eachUsed(b []byte, visit func(from, to int) bool) bool {
 	count := int(i32(b, 1736))
 	if count < 0 || count > maxVehicles {
@@ -55,7 +55,7 @@ func eachUsed(b []byte, visit func(from, to int) bool) bool {
 		if player >= 0 && i32(b, at) == player {
 			size = telemetryStride
 		}
-		if !visit(at, at+size) {
+		if !visit(at, at+size) || size == 4 && !visit(at+compoundOffset, at+compoundOffset+compoundSize) {
 			return false
 		}
 	}

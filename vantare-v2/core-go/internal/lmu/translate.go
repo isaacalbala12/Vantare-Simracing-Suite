@@ -8,7 +8,12 @@ import (
 	"vantare/core/internal/domain"
 )
 
-const identityBudget = 512
+const (
+	identityBudget = 512
+	// maxEndDelayS es lo que puede tardar en verse un final sin que su instante
+	// deje de ser exacto; LMU refresca la clasificación cinco veces por segundo.
+	maxEndDelayS = 1.0
+)
 
 type signature struct {
 	track  string
@@ -22,6 +27,14 @@ type slot struct {
 	seen          uint64
 }
 
+// ending es el final de la sesión en curso: el instante, en su reloj, de la
+// primera imagen que la da por acabada.
+type ending struct {
+	running optional[float64] // última imagen vista sin acabar
+	at      optional[float64]
+	late    bool // no se veía LMU en ese momento: at es posterior al final
+}
+
 type translator struct {
 	kind                                domain.SourceKind
 	frame                               frame
@@ -33,6 +46,7 @@ type translator struct {
 	signature                           signature
 	lastClock                           optional[time.Duration]
 	floor                               time.Duration
+	ending                              ending
 	frames                              uint64
 	slots                               map[int32]slot
 	drivers                             map[string]domain.DriverID
@@ -185,11 +199,28 @@ func (t *translator) trackSession(now time.Duration) {
 			t.floor = now
 		}
 		t.session++
+		t.ending = ending{}
 		t.frames = 0
 		clear(t.slots)
 		clear(t.drivers)
 		clear(t.classes)
 		t.nextDriver, t.nextClass = 0, 0
+	}
+	t.trackEnd()
+}
+
+// trackEnd apunta el final una sola vez. De una sesión que ya estaba acabada al
+// conectarse no se sabe cuándo terminó: hueco.
+func (t *translator) trackEnd() {
+	f, e := &t.frame, &t.ending
+	if e.at.ok || f.count == 0 || !f.clock.ok {
+		return
+	}
+	now := f.clock.value.Seconds()
+	if !f.over() {
+		e.running = when(now, true)
+	} else if e.running.ok {
+		e.at, e.late = when(now, true), now-e.running.value > maxEndDelayS
 	}
 }
 
@@ -292,6 +323,9 @@ func (t *translator) observedCar(v *vehicle, details carNumber, fresh, stale, is
 		GapLeader: gap(v.timeLeader, v.lapsLeader, isRace, v.position == 1, stale), GapAhead: gap(v.timeNext, v.lapsNext, isRace, v.position == 1, stale),
 		InPits: domain.FromSource(v.inPit, true, stale), Pose: quality(v.pose, stale), VelocityMps: quality(v.velocity, stale),
 		PendingPenalties: domain.FromSource(v.penalties, true, stale), PitStops: quality(details.pitStops, stale || !fresh),
+		// La clasificación, no el sitio en la parrilla: una sanción los separa.
+		GridPosition: domain.FromEstimate(v.grid.value, v.grid.ok && isRace && t.frame.grids, stale),
+		TyreCompound: quality(v.compound, stale),
 	}
 }
 
@@ -359,11 +393,17 @@ func (t *translator) observedSession(rest *sessionInfo, fresh, stale bool) domai
 	}
 	elapsed := f.clock.value.Seconds()
 	remaining := max(f.end.value-elapsed, 0) // agotado es 0, no un hueco
+	finished := quality(t.ending.at, stale)
+	if t.ending.late {
+		finished = domain.FromEstimate(t.ending.at.value, true, stale)
+	}
 	return domain.Session{
 		ID: t.session, Kind: domain.FromSource(sessionKind, k != unknown, kindStale), TrackName: domain.FromSource(track, track != "", trackStale),
 		ElapsedS: domain.FromSource(elapsed, f.clock.ok, stale), RemainingS: domain.FromSource(remaining, f.clock.ok && f.end.ok, stale),
 		LapsTotal: quality(f.maxLaps, stale), TrackLengthM: quality(f.length, stale),
 		Timing: domain.SessionTiming{
+			FinishedAtS:          finished,
+			StartPhase:           quality(f.startPhase(), stale),
 			ScheduledEndS:        domain.FromSource(f.end.value, f.end.ok && f.end.value > 0, stale),
 			DistanceToStartLineM: domain.FromEstimate(f.toStart.value, f.toStart.ok, stale),
 		}, Weather: observedWeather(f, rest, stale),

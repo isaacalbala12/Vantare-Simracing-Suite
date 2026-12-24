@@ -217,7 +217,7 @@ func (i *Installer) boot(requested string, background bool) (int, error) {
 		pending := filepath.Join(root, "staging", "pending.json")
 		exists, err := pathExists(pending)
 		if err != nil {
-			return 1, err
+			return i.fail(err)
 		}
 		if exists {
 			if _, err := i.Apply(root); err != nil {
@@ -240,28 +240,30 @@ func (i *Installer) boot(requested string, background bool) (int, error) {
 		}
 		if lock == nil {
 			lock, err = ExclusiveFile(filepath.Join(root, ".bootstrap.lock"))
-			if err != nil {
+			if busy(err) {
 				return i.alreadyRunning()
+			}
+			if err != nil {
+				return i.fail(err)
 			}
 		}
 		switch {
 		case next.Action == "open":
 			return i.alreadyRunning()
 		case next.Action == "repair":
-			i.repair()
-			return 1, errors.New(next.Reason)
+			return i.fail(errors.New(next.Reason))
 		case next.Action != "start" || !LowerHex(next.Generation, 32):
-			return 1, errors.New("Respuesta del motor desconocida")
+			return i.fail(errors.New("Respuesta del motor desconocida"))
 		}
 		if err := cleanupLaunchers(root); err != nil {
-			return 1, err
+			logf("retirar lanzadores antiguos: %v", err)
 		}
 		code, again, err := i.launch(root, next, background)
 		if !again {
 			return code, err
 		}
 	}
-	return 1, errors.New("Demasiados reinicios consecutivos; ejecuta Reparar")
+	return i.fail(errors.New("Demasiados reinicios consecutivos; ejecuta Reparar"))
 }
 
 // note anota en el instalador lo que ha pasado con una prueba. Si falla, no ha
@@ -284,12 +286,9 @@ func (i *Installer) launch(root string, next Start, background bool) (code int, 
 		return err
 	})
 	if err != nil {
-		if busy(err) {
+		if busy(err) || !next.Trial {
 			code, err = i.fail(err)
 			return code, false, err
-		}
-		if !next.Trial {
-			return 1, false, err
 		}
 		// No llegar a arrancar es un intento sin abrir.
 		logf("sesión nueva: %v", err)
@@ -317,12 +316,20 @@ func (i *Installer) launch(root string, next Start, background bool) (code int, 
 		return 0, false, nil
 	case !opened:
 		return 0, true, nil
-	case !errors.As(session.err, &exit):
+	case errors.As(session.err, &exit) && exit.ExitCode() == 10:
+		return 0, true, nil
+	// Una confirmada que se cierra sola sin que el Hub haya contestado: quien ha
+	// hecho doble clic no ha visto nada.
+	case !published(root, "hub-ready", token) && !published(root, "session-ready", token):
+		code, err = i.fail(session.err)
+		if exit != nil {
+			err = nil // Su código ya lo dice.
+		}
+		return code, false, err
+	case exit == nil:
 		return 1, false, session.err
-	case exit.ExitCode() != 10:
-		return 1, false, nil
 	}
-	return 0, true, nil
+	return 1, false, nil
 }
 
 func sessionCommand(root, generation, token string, background bool) *exec.Cmd {

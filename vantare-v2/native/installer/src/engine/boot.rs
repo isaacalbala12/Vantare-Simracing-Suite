@@ -170,7 +170,9 @@ pub fn boot(root: &Path) -> Result<Boot> {
     let trial = next.trial().is_some();
     let readable = operation.manifest(&next, &id).and_then(|manifest| {
         // Un archivo que no es de la versión impide abrirla (igual que antes).
-        manifest.installed(&operation.root.join("generations").join(&id), false)?;
+        let generation = operation.root.join("generations").join(&id);
+        manifest.installed(&generation, false)?;
+        manifest.essentials(&generation)?;
         Ok(manifest)
     });
     match readable {

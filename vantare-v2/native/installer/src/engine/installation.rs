@@ -267,6 +267,25 @@ impl Manifest {
         require(manifest.channel == expected, Rejection::Manifest)?;
         Ok(manifest)
     }
+    /// Los ejecutables sin los que Vantare no abre siguen en su sitio: un
+    /// antivirus se los lleva sin avisar.
+    pub(super) fn essentials(&self, directory: &Path) -> Result<(), ReadError> {
+        const NAMES: [&str; 6] = [
+            "bin/vantare.exe",
+            "bin/vantare-core.exe",
+            "bin/vantare-services.exe",
+            "bin/vantare-hub.exe",
+            "bin/vantare-motor.exe",
+            "hub-ui/vantare-hub-ui.exe",
+        ];
+        for file in &self.files {
+            if NAMES.iter().any(|name| file.path.eq_ignore_ascii_case(name)) {
+                let target = directory.join(&file.path);
+                patient(&target, || fs::metadata(&target))?;
+            }
+        }
+        Ok(())
+    }
     pub(super) fn installed(&self, directory: &Path, verify_files: bool) -> Result<(), ReadError> {
         let members: HashSet<_> = self
             .files

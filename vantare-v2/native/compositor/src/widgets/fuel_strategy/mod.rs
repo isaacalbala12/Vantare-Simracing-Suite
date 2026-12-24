@@ -30,12 +30,12 @@ pub const DEFINICION: Definicion = Definicion {
     tipo: Kind::FuelStrategy,
     nuevo: || Box::new(Combustible::nuevo()),
     escenas: &[
-        // La escena del consejo vive aquí: las de `ui/fixtures` las comparten el
-        // Hub y el empaquetado. La ruta se resuelve desde esa carpeta.
-        "../../compositor/src/widgets/fuel_strategy/llego",
         "fuel-strategy-default",
         "fuel-vantare",
         "fuel-vantare-carrera",
+        // La escena del consejo vive aquí: las de `ui/fixtures` las comparten el
+        // Hub y el empaquetado. La ruta se resuelve desde esa carpeta.
+        "../../compositor/src/widgets/fuel_strategy/llego",
     ],
 };
 

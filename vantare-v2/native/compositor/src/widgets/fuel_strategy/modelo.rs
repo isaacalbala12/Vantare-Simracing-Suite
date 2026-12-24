@@ -199,7 +199,12 @@ pub fn modelo(foto: &Snapshot, a: &Ajustes, memoria: &mut Memoria, ahora: f64) -
     let energia = board.energy.is_some();
     talla(&mut m, a, energia);
     let bajo = board.plan == Plan::Now && board.service.is_none();
-    m["bajo"] = json!(bajo);
+    // Con la cabecera roja, el borde que late sobra.
+    let roja = carrera
+        && consejo
+            .current()
+            .is_some_and(|s| s.alert == Alert::Now && s.verdict != Verdict::Finish);
+    m["bajo"] = json!(bajo && !roja);
     if let Some(service) = &board.service {
         repostando(&mut m, service, a);
     } else if !carrera {

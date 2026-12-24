@@ -243,6 +243,7 @@ fn en_esta_vuelta_la_cabecera_es_roja_y_la_frase_baja() {
     assert_eq!(m["comb_tono"], "rojo");
     assert_eq!(m["motivo"], "");
     assert_eq!(m["apagadas"], Value::Array(Vec::new()), "sin tira");
+    assert_eq!(m["bajo"], false, "con la cabecera roja sobra el borde");
     assert_eq!(ingles(&foto)["titulo"], "Box this lap");
     assert_eq!(ingles(&foto)["linea_izq"], "You're short by 12.4 laps");
     // Gratis: el aviso sí; la frase que baja, no.

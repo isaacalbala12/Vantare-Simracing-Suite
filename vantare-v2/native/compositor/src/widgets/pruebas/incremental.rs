@@ -126,6 +126,9 @@ fn secuencias(d: &Definicion) -> Vec<Snapshot> {
         })
         .collect();
     nombres.sort();
+    // Y las que un widget guarda en su carpeta, con la ruta en el nombre.
+    let propias = d.escenas.iter().filter(|e| e.contains('/'));
+    nombres.extend(propias.map(|e| (*e).to_owned()));
     nombres.iter().flat_map(|n| escena(n)).collect()
 }
 

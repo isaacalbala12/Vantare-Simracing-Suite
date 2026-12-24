@@ -81,37 +81,28 @@ func phase(c *domain.Car, done float64) float64 {
 	return done
 }
 
+// pace guarda el ritmo más rápido creíble y el de una vuelta lenta normal.
 func (t *lapTrack) pace(c *domain.Car) {
 	best, hasBest := lapTime(c.BestLapS)
 	last, hasLast := lapTime(c.LastLapS)
 	native, hasNative := lapTime(c.EstimatedLapS)
-	switch {
-	case hasBest && hasLast:
-		best = min(best, last)
-	case hasLast:
-		best = last
-	case !hasBest && t.fast == 0 && hasNative:
-		best = native
-	case !hasBest:
+	// Volver del garaje deja una vuelta cortísima que no lo es.
+	hasBest = hasBest && best >= 0.7*native
+	hasLast = hasLast && last >= 0.7*native
+	fast := t.fast
+	for _, v := range [...]struct {
+		lap float64
+		ok  bool
+	}{{best, hasBest}, {last, hasLast}, {native, hasNative && (!hasBest || native >= 0.85*best)}} {
+		if v.ok && (fast == 0 || v.lap < fast) {
+			fast = v.lap
+		}
+	}
+	if fast == 0 {
 		return
 	}
-	if hasLast && !hasBest && t.fast > 0 {
-		best = min(best, t.fast)
-	}
-	if least := 0.5 * best; hasNative { // sin mejor vuelta, la única pudo ser lenta
-		if hasBest {
-			least = 0.85 * best
-		}
-		if native < least {
-			native = best
-		}
-		best = min(best, native)
-	}
-	t.fast, t.slow = best, best*1.05
-	if hasLast {
-		// Una vuelta con boxes o neutralizada no es su ritmo.
-		t.slow = min(max(last, t.slow), best*1.15)
-	}
+	// Su vuelta lenta no sigue a la última: saltaría con cada parada.
+	t.fast, t.slow = fast, max(fast, min(native, fast*1.15))*1.05
 }
 
 func lapTime(q domain.Quality[float64]) (float64, bool) {

@@ -334,3 +334,35 @@ func BenchmarkUpdate(b *testing.B) {
 		e.Update(&p, 0)
 	}
 }
+
+func TestRitmoCreible(t *testing.T) {
+	q := domain.Reliable[float64]
+	for _, tc := range []struct {
+		name               string
+		best, last, native domain.Quality[float64]
+		fast, slow         float64
+	}{
+		{"normal", q(100), q(103), q(101), 100, 106.05},
+		{"vuelta con boxes", q(100), q(160), q(101), 100, 106.05},
+		{"vuelta de garaje", domain.Quality[float64]{}, q(25), q(100), 100, 105},
+		{"solo una vuelta lenta", domain.Quality[float64]{}, q(150), q(100), 100, 105},
+		{"previsión absurda", q(100), q(100), q(60), 100, 105},
+		{"sin vueltas", domain.Quality[float64]{}, domain.Quality[float64]{}, q(100), 100, 105},
+	} {
+		var track lapTrack
+		track.pace(&domain.Car{BestLapS: tc.best, LastLapS: tc.last, EstimatedLapS: tc.native})
+		if math.Abs(track.fast-tc.fast) > 1e-9 || math.Abs(track.slow-tc.slow) > 1e-9 {
+			t.Errorf("%s: %.2f y %.2f, se esperaba %.2f y %.2f", tc.name, track.fast, track.slow, tc.fast, tc.slow)
+		}
+		track.pace(&domain.Car{})
+		if track.fast != tc.fast {
+			t.Errorf("%s: se olvida al dejar de llegar", tc.name)
+		}
+	}
+	c := testCar(1, 1, 3, .5, 90)
+	c.TrackTimeS, c.EstimatedLapS = q(54), q(90)
+	track := lapTrack{car: 1}
+	if at, _ := track.observe(&c, q(testLength), 0); at.phase != .6 || at.done != .5 {
+		t.Errorf("a media vuelta, seis décimas de su tiempo: %+v", at)
+	}
+}

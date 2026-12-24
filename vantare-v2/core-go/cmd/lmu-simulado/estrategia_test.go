@@ -3,7 +3,9 @@ package main
 import (
 	"bytes"
 	"fmt"
+	"math/rand/v2"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -61,6 +63,9 @@ func scoreAll(t *testing.T, seeds []uint64, run func(uint64) (strategyScore, err
 			if score.falseFinish+score.falseHeld+score.roundTrips+score.dry > 0 {
 				t.Logf("semilla %d: falsos %d y %d en espera (faltan %.2f v), ida y vuelta %d, tirados %d", seed, score.falseFinish, score.falseHeld, score.worst, score.roundTrips, score.dry)
 			}
+			if len(score.raceLaps) > 0 && slices.Min(score.raceLaps) < 0 {
+				t.Logf("semilla %d: %.0f vueltas de carrera de menos", seed, -slices.Min(score.raceLaps))
+			}
 			all.add(score)
 		}()
 	}
@@ -106,6 +111,53 @@ func strategyFailures(t *testing.T, s *strategyScore) {
 	}
 	if s.finishes == 0 || len(s.limit) == 0 {
 		t.Error("sin consejos que medir")
+	}
+}
+
+// Carreras por tiempo con un líder de otra clase que dobla al piloto de 1 a 10
+// veces, cambia con las paradas, a veces abandona y a veces para justo al final.
+func multiclass(seed uint64, neutral bool) strategyScenario {
+	rng := rand.New(rand.NewPCG(seed, 4))
+	const pace = 120.0
+	s := strategyScenario{timed: true, calm: true, seed: seed, config: quarterLap, pace: pace, obey: seed%2 == 0,
+		duration: seconds(3600 * (.75 + 2*rng.Float64())), stint: 18 + 14*rng.Float64()}
+	laps := s.duration.Seconds() / pace
+	doubled := float64(1 + seed%10)
+	fast := pace * laps / (laps + doubled)
+	for i := range 3 {
+		s.rivals = append(s.rivals, strategyRival{pace: fast * (1 + .001*float64(i)), ahead: .3 - .05*float64(i)*rng.Float64(),
+			every: 14 + rng.IntN(20), atTheEnd: rng.IntN(2) == 0})
+	}
+	if seed%4 == 0 {
+		s.rivals[0].retires = s.duration.Seconds() * rng.Float64()
+	}
+	if neutral { // hasta la mitad de la carrera tras el coche de seguridad
+		at := s.duration.Seconds() * (.2 + .4*rng.Float64())
+		s.neutral = [][2]float64{{at, at + s.duration.Seconds()*(.1+.25*rng.Float64())}}
+	}
+	return s
+}
+
+func TestEstrategiaMulticlase(t *testing.T) {
+	for _, neutral := range []bool{false, true} {
+		for _, group := range [][2]uint64{{1, 3}, {4, 6}, {7, 10}} {
+			t.Run(fmt.Sprintf("neutralizada=%v/doblado=%d-%d", neutral, group[0], group[1]), func(t *testing.T) {
+				var seeds []uint64
+				for _, seed := range strategySeeds(t, 40) {
+					if k := 1 + seed%10; k >= group[0] && k <= group[1] {
+						seeds = append(seeds, seed)
+					}
+				}
+				score := scoreAll(t, seeds, func(seed uint64) (strategyScore, error) {
+					return simulateStrategy(multiclass(seed, neutral), silent)
+				})
+				t.Log(&score)
+				strategyFailures(t, &score)
+				if short := -slices.Min(score.raceLaps); short > 0 {
+					t.Errorf("se quedó corto de %.0f vueltas de carrera", short)
+				}
+			})
+		}
 	}
 }
 

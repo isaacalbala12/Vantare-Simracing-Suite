@@ -297,7 +297,11 @@ func (e *Engine) Update(photo *domain.Snapshot, now time.Duration) Advice {
 		if few && (fuel.count < 2 || (ve.rate > 0 && ve.count < 2) || a.MarginLaps < 1) {
 			return e.wait(a, at.laps, "faltan vueltas limpias para confirmar que llegas", now)
 		}
-		if e.finish.value == 1 && a.MarginLaps < confirmMargin {
+		margin := confirmMargin
+		if e.end.timed && !e.end.over { // el final aún puede moverse una vuelta
+			margin++
+		}
+		if e.finish.value == 1 && a.MarginLaps < margin {
 			e.finish.wait = false
 			return e.wait(a, at.laps, "confirmando margen para llegar", now)
 		}

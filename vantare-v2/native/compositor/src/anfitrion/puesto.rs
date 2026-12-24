@@ -127,6 +127,12 @@ impl<S: Superficie> Puesto<S> {
         self.definicion.tipo
     }
 
+    /// Lo que está haciendo, como se anota en la salida.
+    #[cfg(test)]
+    pub fn estado(&self) -> &'static str {
+        self.estado
+    }
+
     pub fn apagado(&self) -> bool {
         self.widget.is_none()
     }

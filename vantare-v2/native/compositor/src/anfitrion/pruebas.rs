@@ -862,3 +862,78 @@ fn ajustes_del_relative_llegan_a_su_puesto() {
     assert!(v.borrow().capas.len() < antes && !v.borrow().cerrada);
     assert!(p.al_dia(Kind::Relative));
 }
+
+/// Dos del mismo tipo: cada uno con su sitio, escala, opacidad, frecuencia y
+/// sesiones.
+#[test]
+fn cada_instancia_va_por_su_cuenta() {
+    let mut p = Prueba::con(&[Kind::Relative, Kind::Relative], false, false, None);
+    let mut layout = p.mesa.layout.clone();
+    let segunda = &mut layout.instances[1];
+    segunda.id = "segunda".into();
+    (segunda.x, segunda.opacity) = (900.0, 0.25);
+    segunda.geometry.size = Some(vantare_domain::geometry::Size {
+        width: 840.0,
+        height: 900.0,
+    });
+    layout.performance.widgets.insert("segunda".into(), 1);
+    layout.performance.widgets.insert("relative".into(), 0);
+    p.cambiar(layout.clone(), false);
+    p.pasa(1.0, Some(&foto())).expect("arranca");
+    let ventanas: Vec<_> = p
+        .mesa
+        .puestos
+        .iter()
+        .filter_map(|p| p.lienzo.as_ref())
+        .map(|l| l.superficie.ventana.clone())
+        .collect();
+    assert_eq!(ventanas.len(), 2);
+    let sitio = |i: usize| ventanas[i].borrow().sitio.expect("sitio");
+    assert_eq!((sitio(0).x, sitio(1).x), (100, 900));
+    assert_eq!((sitio(0).ancho, sitio(1).ancho), (420, 840));
+    assert_eq!(
+        ventanas[1].borrow().opacidad.get().to_bits(),
+        0.25_f32.to_bits()
+    );
+    // Diez fotos distintas en medio segundo: una las pinta todas y la otra espera.
+    let pintados = |v: &Rc<RefCell<Ventana>>| v.borrow().lotes;
+    let antes = [pintados(&ventanas[0]), pintados(&ventanas[1])];
+    for n in 1..=10 {
+        p.pasa(0.05, Some(&otra_foto(n))).expect("sigue");
+    }
+    assert_eq!(pintados(&ventanas[0]) - antes[0], 10);
+    assert_eq!(pintados(&ventanas[1]), antes[1]);
+    // La segunda solo en carrera: en entrenamientos se desvanece ella sola.
+    layout.instances[1].show_in = ShowIn {
+        practice: false,
+        ..ShowIn::default()
+    };
+    p.cambiar(layout.clone(), false);
+    let mut practica = (*foto()).clone();
+    practica.state.session.kind = Quality::Reliable(vantare_domain::SessionKind::Practice);
+    p.pasa(1.0, Some(&Arc::new(practica))).expect("sigue");
+    let estado = |p: &Prueba, i: usize| p.mesa.puestos[i].estado();
+    assert_eq!(estado(&p, 0), "mostrando");
+    assert!(estado(&p, 1).starts_with("oculto"));
+    // Quitar la primera no toca a la segunda, y cambiarlas de orden tampoco.
+    layout.instances.reverse();
+    p.cambiar(layout.clone(), false);
+    assert!(ventanas.iter().all(|v| !v.borrow().cerrada));
+    layout.instances.pop();
+    p.cambiar(layout, false);
+    assert!(ventanas[0].borrow().cerrada && !ventanas[1].borrow().cerrada);
+    assert_eq!(p.mesa.taller.abiertas.len(), 2);
+}
+
+#[test]
+fn la_demanda_cuenta_todas_las_instancias_visibles() {
+    let mut layout = disposicion(&[Kind::Pedals, Kind::Pedals]);
+    layout.instances[0].visible = false;
+    let pide = |l: &Layout| {
+        let instancias = crate::datos::disposicion::instancias(l, &TIPOS);
+        crate::datos::conducta::demanda_de(&instancias)
+    };
+    assert!(pide(&layout).contains(Signal::Pedals));
+    layout.instances[1].visible = false;
+    assert_eq!(pide(&layout), vantare_ipc::Demand::default());
+}

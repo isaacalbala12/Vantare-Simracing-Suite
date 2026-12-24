@@ -42,16 +42,14 @@ pub fn relative(
     })
 }
 
-/// Las instancias que pinta este programa: por ahora, la primera de cada tipo.
+/// Las instancias que pinta este programa, en el orden de la disposición: cada
+/// una con su ventana, sus ajustes y su ritmo, aunque sean del mismo tipo.
 pub fn instancias<'a>(layout: &'a Layout, tipos: &[Kind]) -> Vec<&'a Instance> {
-    let mut elegidas: Vec<&Instance> = Vec::new();
-    for i in &layout.instances {
-        let tipo = i.settings.kind();
-        if tipos.contains(&tipo) && elegidas.iter().all(|e| e.settings.kind() != tipo) {
-            elegidas.push(i);
-        }
-    }
-    elegidas
+    layout
+        .instances
+        .iter()
+        .filter(|i| tipos.contains(&i.settings.kind()))
+        .collect()
 }
 
 /// El Relative arriba a la derecha del primer monitor (no se escribe nada).

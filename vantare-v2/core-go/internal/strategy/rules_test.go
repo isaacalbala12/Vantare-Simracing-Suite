@@ -32,11 +32,19 @@ func TestDominanceKeepsStatesThatCanStillDiffer(t *testing.T) {
 	spent.used = pair{1, 1}
 	heavier := base
 	heavier.tank = pair{11, 10}
+	faster, mounted := base, base
+	faster.evaluation.TotalSeconds = -1
+	mounted.mounted = 1
+	seconds := F64(3600)
 	for name, c := range map[string]struct {
 		m    model
 		l, r state
 		want bool
 	}{
+		"más rápido":                 {model{}, faster, base, true},
+		"más rápido, por duración":   {model{dims: dimensions{RaceDurationSeconds: &seconds}}, faster, base, false},
+		"más lento":                  {model{}, base, faster, false},
+		"compuesto obligatorio":      {model{}, base, mounted, false},
 		"iguales":                    {model{}, base, base, true},
 		"gasto sin reserva en %":     {model{}, spent, base, true},
 		"gasto con % de combustible": {model{input: Input{FuelReserve: percent}}, spent, base, false},
@@ -47,6 +55,13 @@ func TestDominanceKeepsStatesThatCanStillDiffer(t *testing.T) {
 		rule := newDominance(&c.m, false, 0)
 		if got := rule.over(&c.l, &c.r); got != c.want {
 			t.Error(name, got)
+		}
+	}
+	// Con una parada fijada por delante el nivel tiene que ser el mismo.
+	for fixedStops, want := range []bool{true, false} {
+		rule := newDominance(&model{}, false, fixedStops)
+		if got := rule.over(&heavier, &base); got != want {
+			t.Error("paradas fijadas:", fixedStops, got)
 		}
 	}
 }

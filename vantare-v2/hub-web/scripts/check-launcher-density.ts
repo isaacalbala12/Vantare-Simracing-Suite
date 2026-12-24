@@ -18,7 +18,7 @@ export async function checkLauncherOrigin(
     ] as const) {
       await page.setViewportSize({ width, height });
       await page.goto(`${base}?escena=visual-light:launcher-importado`);
-      await page.getByRole("button", { name: /^Launcher(, ?\d+)?$/ }).click();
+      await page.getByRole("button", { name: /^Lanzador$/ }).click();
       await page.locator(".v-launcher-profiles").waitFor({ state: "attached" });
       const layout = await page.locator(".v-launcher-page").evaluate((node) => {
         const card = (element: HTMLElement) => {
@@ -119,7 +119,7 @@ export async function checkLauncherDensity(
     ]) {
       await page.setViewportSize({ width, height });
       await page.goto(`${base}?escena=launcher-base`);
-      await page.getByRole("button", { name: /^Launcher(, ?\d+)?$/ }).click();
+      await page.getByRole("button", { name: /^Lanzador$/ }).click();
       await page.locator(".v-launcher-profiles").waitFor();
       for (const expanded of [false, true]) {
         const sidebar = page.locator(".v-sidebar");
@@ -129,7 +129,7 @@ export async function checkLauncherDensity(
         if (current !== expanded)
           await page
             .getByRole("button", {
-              name: /^(Contraer o ampliar navegación|Contraer barra)$/,
+              name: /^(Plegar|Desplegar) el menú/,
               exact: true,
             })
             .first()
@@ -282,7 +282,7 @@ export async function checkLauncherDensity(
     }
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto(`${base}?escena=launcher-aplicaciones`);
-    await page.getByRole("button", { name: /^Launcher(, ?\d+)?$/ }).click();
+    await page.getByRole("button", { name: /^Lanzador$/ }).click();
     await page.getByRole("tab", { name: "Aplicaciones", exact: true }).click();
     const catalog = page.locator(".v-launcher-catalog");
     await catalog.waitFor();

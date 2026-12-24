@@ -1,5 +1,5 @@
 .v-popup:has(.v-notifications--compact) {
-  width: 452px;
+  width: 480px;
   max-width: calc(100vw - 24px);
   padding: 0;
   overflow: hidden;

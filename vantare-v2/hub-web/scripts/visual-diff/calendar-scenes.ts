@@ -131,9 +131,9 @@ async function checkExpandedCalendarDay(page: Page) {
       (popup) =>
         popup.getBoundingClientRect().top >=
         Number.parseFloat(
-          getComputedStyle(document.documentElement).getPropertyValue(
-            "--topbar-h",
-          ),
+          getComputedStyle(
+            document.querySelector(".v-shell") ?? document.documentElement,
+          ).getPropertyValue("--topbar-h"),
         ),
     );
   if (!below) throw new Error("Expanded calendar day covers the topbar");
@@ -168,9 +168,9 @@ async function checkExpandedCalendarMonth(page: Page) {
       (popup) =>
         popup.getBoundingClientRect().top >=
         Number.parseFloat(
-          getComputedStyle(document.documentElement).getPropertyValue(
-            "--topbar-h",
-          ),
+          getComputedStyle(
+            document.querySelector(".v-shell") ?? document.documentElement,
+          ).getPropertyValue("--topbar-h"),
         ),
     );
   if (!below) throw new Error("Expanded calendar month covers the topbar");
@@ -200,9 +200,9 @@ async function checkExpandedCalendarWeek(page: Page) {
       (popup) =>
         popup.getBoundingClientRect().top >=
         Number.parseFloat(
-          getComputedStyle(document.documentElement).getPropertyValue(
-            "--topbar-h",
-          ),
+          getComputedStyle(
+            document.querySelector(".v-shell") ?? document.documentElement,
+          ).getPropertyValue("--topbar-h"),
         ),
     );
   if (!belowTopbar) throw new Error("Expanded calendar week covers the topbar");
@@ -336,7 +336,7 @@ export const calendarScenes: Record<string, VisualScene> = {
       await page.clock.setFixedTime(new Date("2026-10-08T17:47:13Z"));
       const sidebar = page
         .getByRole("button", {
-          name: /^(Contraer o ampliar navegación|Contraer barra)$/,
+          name: /^(Plegar|Desplegar) el menú/,
           exact: true,
         })
         .first();
@@ -422,7 +422,7 @@ export const calendarScenes: Record<string, VisualScene> = {
       await page.clock.setFixedTime(new Date("2026-10-08T17:47:13Z"));
       const sidebar = page
         .getByRole("button", {
-          name: /^(Contraer o ampliar navegación|Contraer barra)$/,
+          name: /^(Plegar|Desplegar) el menú/,
           exact: true,
         })
         .first();
@@ -449,7 +449,7 @@ export const calendarScenes: Record<string, VisualScene> = {
       await page.clock.setFixedTime(new Date("2026-10-08T17:47:13Z"));
       const sidebar = page
         .getByRole("button", {
-          name: /^(Contraer o ampliar navegación|Contraer barra)$/,
+          name: /^(Plegar|Desplegar) el menú/,
           exact: true,
         })
         .first();
@@ -473,7 +473,7 @@ export const calendarScenes: Record<string, VisualScene> = {
       await page.clock.setFixedTime(new Date("2026-10-08T17:47:13Z"));
       const sidebar = page
         .getByRole("button", {
-          name: /^(Contraer o ampliar navegación|Contraer barra)$/,
+          name: /^(Plegar|Desplegar) el menú/,
           exact: true,
         })
         .first();
@@ -498,7 +498,7 @@ export const calendarScenes: Record<string, VisualScene> = {
       await page.clock.setFixedTime(new Date("2026-10-08T17:47:13Z"));
       const sidebar = page
         .getByRole("button", {
-          name: /^(Contraer o ampliar navegación|Contraer barra)$/,
+          name: /^(Plegar|Desplegar) el menú/,
           exact: true,
         })
         .first();
@@ -523,7 +523,7 @@ export const calendarScenes: Record<string, VisualScene> = {
       await page.clock.setFixedTime(new Date("2026-10-08T17:47:13Z"));
       const sidebar = page
         .getByRole("button", {
-          name: /^(Contraer o ampliar navegación|Contraer barra)$/,
+          name: /^(Plegar|Desplegar) el menú/,
           exact: true,
         })
         .first();
@@ -547,7 +547,7 @@ export const calendarScenes: Record<string, VisualScene> = {
       await page.clock.setFixedTime(new Date("2026-10-08T17:47:13Z"));
       const sidebar = page
         .getByRole("button", {
-          name: /^(Contraer o ampliar navegación|Contraer barra)$/,
+          name: /^(Plegar|Desplegar) el menú/,
           exact: true,
         })
         .first();
@@ -574,7 +574,7 @@ export const calendarScenes: Record<string, VisualScene> = {
       await calendarScenes["calendario-eventos-contraida"].prepare(page);
       await page
         .getByRole("button", {
-          name: /^(Contraer o ampliar navegación|Contraer barra)$/,
+          name: /^(Plegar|Desplegar) el menú/,
           exact: true,
         })
         .first()
@@ -588,7 +588,7 @@ export const calendarScenes: Record<string, VisualScene> = {
       await page.clock.setFixedTime(new Date("2026-10-08T17:47:13Z"));
       const sidebar = page
         .getByRole("button", {
-          name: /^(Contraer o ampliar navegación|Contraer barra)$/,
+          name: /^(Plegar|Desplegar) el menú/,
           exact: true,
         })
         .first();
@@ -611,7 +611,7 @@ export const calendarScenes: Record<string, VisualScene> = {
       await calendarScenes["calendario-dia-contraida"].prepare(page);
       await page
         .getByRole("button", {
-          name: /^(Contraer o ampliar navegación|Contraer barra)$/,
+          name: /^(Plegar|Desplegar) el menú/,
           exact: true,
         })
         .first()
@@ -639,7 +639,7 @@ export const calendarScenes: Record<string, VisualScene> = {
       await page.clock.setFixedTime(new Date("2026-10-08T17:47:13Z"));
       const sidebar = page
         .getByRole("button", {
-          name: /^(Contraer o ampliar navegación|Contraer barra)$/,
+          name: /^(Plegar|Desplegar) el menú/,
           exact: true,
         })
         .first();
@@ -662,7 +662,7 @@ export const calendarScenes: Record<string, VisualScene> = {
       await calendarScenes["calendario-mes-contraida"].prepare(page);
       await page
         .getByRole("button", {
-          name: /^(Contraer o ampliar navegación|Contraer barra)$/,
+          name: /^(Plegar|Desplegar) el menú/,
           exact: true,
         })
         .first()
@@ -690,7 +690,7 @@ export const calendarScenes: Record<string, VisualScene> = {
       await page.clock.setFixedTime(new Date("2026-10-08T17:47:13Z"));
       const sidebar = page
         .getByRole("button", {
-          name: /^(Contraer o ampliar navegación|Contraer barra)$/,
+          name: /^(Plegar|Desplegar) el menú/,
           exact: true,
         })
         .first();
@@ -715,7 +715,7 @@ export const calendarScenes: Record<string, VisualScene> = {
       await page.clock.setFixedTime(new Date("2026-10-08T17:47:13Z"));
       const sidebar = page
         .getByRole("button", {
-          name: /^(Contraer o ampliar navegación|Contraer barra)$/,
+          name: /^(Plegar|Desplegar) el menú/,
           exact: true,
         })
         .first();
@@ -743,7 +743,7 @@ export const calendarScenes: Record<string, VisualScene> = {
       await page.clock.setFixedTime(new Date("2026-10-08T17:47:13Z"));
       const sidebar = page
         .getByRole("button", {
-          name: /^(Contraer o ampliar navegación|Contraer barra)$/,
+          name: /^(Plegar|Desplegar) el menú/,
           exact: true,
         })
         .first();
@@ -787,7 +787,7 @@ export const calendarScenes: Record<string, VisualScene> = {
       await page.clock.setFixedTime(new Date("2026-10-08T17:47:13Z"));
       const sidebar = page
         .getByRole("button", {
-          name: /^(Contraer o ampliar navegación|Contraer barra)$/,
+          name: /^(Plegar|Desplegar) el menú/,
           exact: true,
         })
         .first();
@@ -815,7 +815,7 @@ export const calendarScenes: Record<string, VisualScene> = {
       await page.clock.setFixedTime(new Date("2026-10-08T17:47:13Z"));
       const sidebar = page
         .getByRole("button", {
-          name: /^(Contraer o ampliar navegación|Contraer barra)$/,
+          name: /^(Plegar|Desplegar) el menú/,
           exact: true,
         })
         .first();

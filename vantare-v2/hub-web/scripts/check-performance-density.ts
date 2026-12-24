@@ -37,7 +37,7 @@ export async function checkPerformanceDensity(original: Page, base: string) {
             )
               await page
                 .getByRole("button", {
-                  name: /^(Contraer o ampliar navegación|Contraer barra)$/,
+                  name: /^(Plegar|Desplegar) el menú/,
                 })
                 .first()
                 .click();

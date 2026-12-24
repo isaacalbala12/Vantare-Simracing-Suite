@@ -242,7 +242,7 @@ scenes["dialog-topbar-app-remove"] = {
 scenes["dialog-topbar-app-edit"] = {
   mock: "launcher-aplicaciones",
   async prepare(page) {
-    await page.getByRole("button", { name: /^Launcher(, ?\d+)?$/ }).click();
+    await page.getByRole("button", { name: /^Lanzador$/ }).click();
     await page.getByRole("tab", { name: "Aplicaciones", exact: true }).click();
     await page.getByRole("button", { name: /^Editar OBS Studio/ }).click();
     await page

@@ -11,7 +11,9 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
+import { Glyph } from "../assets/icons/Glyph";
 import { shellText } from "../i18n/shell.es";
+import { IconButton } from "../ui/Button";
 
 export interface SectionTab {
   id: string;
@@ -27,12 +29,10 @@ const Context = createContext<
       rail: HTMLDivElement | null;
       railActive: boolean;
       railHidden: boolean;
-      title: string | undefined;
       setTabs: (node: HTMLDivElement | null) => void;
       setRail: (node: HTMLDivElement | null) => void;
       setRailActive: (active: boolean) => void;
       setRailHidden: (hidden: boolean) => void;
-      setTitle: (title: string | undefined) => void;
     }
   | undefined
 >(undefined);
@@ -42,21 +42,18 @@ export function SectionChromeProvider({ children }: { children: ReactNode }) {
   const [rail, setRail] = useState<HTMLDivElement | null>(null);
   const [railActive, setRailActive] = useState(false);
   const [railHidden, setRailHidden] = useState(false);
-  const [title, setTitle] = useState<string>();
   const value = useMemo(
     () => ({
       tabs,
       rail,
       railActive,
       railHidden,
-      title,
       setTabs,
       setRail,
       setRailActive,
       setRailHidden,
-      setTitle,
     }),
-    [tabs, rail, railActive, railHidden, title],
+    [tabs, rail, railActive, railHidden],
   );
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }
@@ -84,11 +81,6 @@ export function SectionChrome({
   const active = rail !== undefined && rail !== null && !hidden;
   const setActive = targets.setRailActive;
   const setHidden = targets.setRailHidden;
-  const setTitle = targets.setTitle;
-  useLayoutEffect(() => {
-    setTitle(title);
-    return () => setTitle(undefined);
-  }, [title, setTitle]);
   useLayoutEffect(() => {
     setActive(active);
     setHidden(hidden);
@@ -302,8 +294,26 @@ export function SectionPanel({
     </section>
   );
 }
-export function SectionTitle({ fallback }: { fallback: string }) {
-  return useChrome().title ?? fallback;
+/** Botón de la columna de ayuda: solo si la pantalla abierta la usa. */
+export function RailToggle({
+  label,
+  collapsed,
+  onToggle,
+}: {
+  label: string;
+  collapsed: boolean;
+  onToggle: () => void;
+}) {
+  return useChrome().railHidden ? null : (
+    <IconButton
+      variant="ghost"
+      label={label}
+      aria-expanded={!collapsed}
+      onClick={onToggle}
+    >
+      <Glyph name="panel-right" />
+    </IconButton>
+  );
 }
 export function SectionTabsSlot() {
   return <div className="v-section-tabs-slot" ref={useChrome().setTabs} />;

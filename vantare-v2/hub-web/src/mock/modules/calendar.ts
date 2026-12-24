@@ -28,6 +28,7 @@ import {
   calendarReferenceNow,
 } from "../calendar-reference";
 import type { MockContext, MockHandler } from "../context";
+import { homeWithCalendar } from "../home-scenes";
 
 // Band identity survives edits to its range, days and mode, matching the host.
 export function bandRequiresSchedule(
@@ -57,6 +58,7 @@ function alertValue(alerts: CalendarAlerts) {
 }
 export function create(context: MockContext): MockHandler {
   const liveReference =
+    homeWithCalendar(context.sceneName) ||
     context.sceneName === "calendar-live-reference" ||
     context.sceneName === "calendar-launch-reference" ||
     context.sceneName === "calendar-ics-replace-reference";
@@ -104,6 +106,8 @@ export function create(context: MockContext): MockHandler {
       context.core.rights = "connected";
       Object.assign(value, calendarReference());
       Object.assign(history, calendarHistoryReference());
+      if (["inicio-sin-serie", "inicio-primera"].includes(context.sceneName))
+        value.following = [];
     } else value.official = structuredClone(fixture);
   }
   if (context.sceneName === "calendar-notice-reference") {
@@ -140,6 +144,7 @@ export function create(context: MockContext): MockHandler {
   // uses the bank date; ordinary mocks and production keep the actual clock.
   const clock = () =>
     context.visual &&
+    !homeWithCalendar(context.sceneName) &&
     (liveReference || context.sceneName === "calendar-notice-reference")
       ? calendarReferenceNow
       : Date.now();

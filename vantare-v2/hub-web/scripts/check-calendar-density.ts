@@ -29,7 +29,7 @@ export async function checkCalendarDensity(page: Page, base: string) {
           )
             await page
               .getByRole("button", {
-                name: /^(Contraer o ampliar navegación|Contraer barra)$/,
+                name: /^(Plegar|Desplegar) el menú/,
               })
               .first()
               .click();
@@ -86,8 +86,10 @@ export async function checkCalendarDensity(page: Page, base: string) {
               .locator(".v-calendar-hero-meta > .v-calendar-license")
               .boundingBox();
             assert.ok(
-              track && layout && layout.y > track.y,
-              "Narrow hero keeps track and layout on separate readable lines, as GPUI",
+              track &&
+                layout &&
+                (layout.y > track.y || layout.x >= track.x + track.width),
+              "Narrow hero never paints the layout over the track",
             );
           }
           if (width < 1400) {

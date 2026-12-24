@@ -53,6 +53,7 @@ import { Privacy } from "../src/renderer/screens/settings/Privacy";
 import { Settings } from "../src/renderer/screens/settings/Settings";
 import { Shortcuts } from "../src/renderer/screens/settings/Shortcuts";
 import { Updates } from "../src/renderer/screens/settings/Updates";
+import { ReportsProvider } from "../src/renderer/screens/testing/ReportsState";
 import { RecordingSettings } from "../src/renderer/ui/analysis/RecordingSettings";
 import {
   ToastProvider,
@@ -196,10 +197,27 @@ function Outside() {
   );
 }
 
+/** El armazón con lo que Inicio necesita alrededor, como en main.tsx. */
+function Hub() {
+  return (
+    <ReportsProvider>
+      <Shell />
+    </ReportsProvider>
+  );
+}
+/** El botón de lanzar del menú, a la vista en todas las secciones menos Inicio. */
+async function miniLaunch() {
+  return waitFor(() => {
+    const button = document.querySelector<HTMLButtonElement>(".v-mini-go");
+    if (!button) throw new Error("Falta el botón de lanzar del menú");
+    return button;
+  });
+}
+
 describe("SettingsState through createMockHost and a real MessageChannel", () => {
   it("continues zooming on held-key repeats after each write completes", async () => {
     const request = vi.spyOn(Client.prototype, "request");
-    const hook = mount("ajustes-con-diseno", <Shell />);
+    const hook = mount("ajustes-con-diseno", <Hub />);
     await loaded(hook);
     fireEvent.keyDown(window, { key: "+", ctrlKey: true });
     await waitFor(() => {
@@ -222,7 +240,7 @@ describe("SettingsState through createMockHost and a real MessageChannel", () =>
   });
   it("zooms from an editable dialog without moving focus or bypassing the pending write guard", async () => {
     const pending = hold("settings.update");
-    const hook = mount("ajustes-con-diseno", <Shell />);
+    const hook = mount("ajustes-con-diseno", <Hub />);
     await loaded(hook);
     fireEvent.keyDown(window, { key: "k", ctrlKey: true });
     const dialog = await screen.findByRole("dialog");
@@ -251,7 +269,7 @@ describe("SettingsState through createMockHost and a real MessageChannel", () =>
   });
   it("keeps a failed zoom write guarded while its editable dialog stays open", async () => {
     const request = vi.spyOn(Client.prototype, "request");
-    const hook = mount("ajustes-error", <Shell />);
+    const hook = mount("ajustes-error", <Hub />);
     await loaded(hook);
     fireEvent.keyDown(window, { key: "k", ctrlKey: true });
     const dialog = await screen.findByRole("dialog");
@@ -298,11 +316,9 @@ describe("SettingsState through createMockHost and a real MessageChannel", () =>
   });
   it("rechecks the revision of a painted sidebar button before sending", async () => {
     const request = vi.spyOn(Client.prototype, "request");
-    const hook = mount("launcher-ready", <Shell />);
+    const hook = mount("launcher-ready", <Hub />);
     await loaded(hook);
-    const button = (
-      await screen.findAllByRole("button", { name: /^Lanzar perfil/ })
-    )[0];
+    const button = await miniLaunch();
     await waitFor(() =>
       expect(caches.at(-1)?.getQueryState(["launcher"])?.fetchStatus).toBe(
         "idle",
@@ -326,11 +342,9 @@ describe("SettingsState through createMockHost and a real MessageChannel", () =>
     );
   });
   it("accepts the host's conflicting snapshot without retrying a sidebar launch", async () => {
-    const hook = mount("launcher-ready", <Shell />);
+    const hook = mount("launcher-ready", <Hub />);
     await loaded(hook);
-    const button = (
-      await screen.findAllByRole("button", { name: /^Lanzar perfil/ })
-    )[0];
+    const button = await miniLaunch();
     await waitFor(() =>
       expect(caches.at(-1)?.getQueryState(["launcher"])?.fetchStatus).toBe(
         "idle",
@@ -368,11 +382,9 @@ describe("SettingsState through createMockHost and a real MessageChannel", () =>
   it("launches a sidebar profile with its read revision, with one pending guard shared by Ctrl L", async () => {
     const pending = hold("launcher.launchChecked");
     const request = vi.spyOn(Client.prototype, "request");
-    const hook = mount("launcher-ready", <Shell />);
+    const hook = mount("launcher-ready", <Hub />);
     await loaded(hook);
-    const button = (
-      await screen.findAllByRole("button", { name: /^Lanzar perfil/ })
-    )[0];
+    const button = await miniLaunch();
     await waitFor(() =>
       expect(caches.at(-1)?.getQueryState(["launcher"])?.fetchStatus).toBe(
         "idle",
@@ -405,11 +417,9 @@ describe("SettingsState through createMockHost and a real MessageChannel", () =>
     "does not send sidebar launches with %s",
     async (reason) => {
       const request = vi.spyOn(Client.prototype, "request");
-      const hook = mount("launcher-ready", <Shell />);
+      const hook = mount("launcher-ready", <Hub />);
       await loaded(hook);
-      const button = (
-        await screen.findAllByRole("button", { name: /^Lanzar perfil/ })
-      )[0];
+      const button = await miniLaunch();
       await waitFor(() =>
         expect(caches.at(-1)?.getQueryState(["launcher"])?.fetchStatus).toBe(
           "idle",
@@ -449,17 +459,15 @@ describe("SettingsState through createMockHost and a real MessageChannel", () =>
   );
   it("keeps the rail list and count updated after leaving Launcher without duplicate wire watches", async () => {
     const wire = vi.spyOn(MessagePort.prototype, "postMessage");
-    const hook = mount("launcher-ready", <Shell />);
+    const hook = mount("launcher-ready", <Hub />);
     await loaded(hook);
-    await screen.findAllByRole("button", { name: /^Lanzar perfil/ });
+    await screen.findAllByRole("button", { name: /^Abrir el perfil/ });
     const count = (kind: string) =>
       wire.mock.calls.filter(
         ([message]) => message.kind === kind && message.topic === "launcher",
       ).length;
     expect(count("subscribe")).toBe(1);
-    fireEvent.click(
-      screen.getByRole("button", { name: /^Launcher(, ?\d+)?$/ }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Lanzador" }));
     await screen.findAllByRole("button", { name: /Nuevo perfil/ });
     fireEvent.click(screen.getByRole("button", { name: "Ajustes" }));
     await screen.findByRole("heading", { name: "General" });
@@ -480,17 +488,14 @@ describe("SettingsState through createMockHost and a real MessageChannel", () =>
         view.profiles.length + 1,
       ),
     );
-    expect(document.querySelector(".v-nav-count")?.textContent).toBe(
-      String(view.profiles.length + 1),
-    );
   });
   // Issue 2649: el «hay más» de los perfiles de la barra lateral avisa arriba y
   // abajo, cada uno solo mientras queda algo que desplazar hacia ese lado.
   // jsdom no tiene layout: la lista mide lo que se le fija aquí (sin reloj).
   it("marks the rail profile cues above and below from the list scroll", async () => {
-    const hook = mount("launcher-ready", <Shell />);
+    const hook = mount("launcher-ready", <Hub />);
     await loaded(hook);
-    await screen.findAllByRole("button", { name: /^Lanzar perfil/ });
+    await screen.findAllByRole("button", { name: /^Abrir el perfil/ });
     const section = document.querySelector<HTMLElement>(".v-sidebar-profiles");
     const list = document.querySelector<HTMLElement>(".v-sidebar-profile-list");
     if (!section || !list) throw new Error("Missing rail profiles");
@@ -527,11 +532,9 @@ describe("SettingsState through createMockHost and a real MessageChannel", () =>
     "unlaunchable",
   ])("does not send a rail launch and explains %s", async (reason) => {
     const request = vi.spyOn(Client.prototype, "request");
-    const hook = mount("launcher-ready", <Shell />);
+    const hook = mount("launcher-ready", <Hub />);
     await loaded(hook);
-    const button = (
-      await screen.findAllByRole("button", { name: /^Lanzar perfil/ })
-    )[0];
+    const button = await miniLaunch();
     const cache = caches.at(-1);
     if (!cache) throw new Error("Missing cache");
     await waitFor(() =>
@@ -565,13 +568,14 @@ describe("SettingsState through createMockHost and a real MessageChannel", () =>
       ),
     ).toHaveLength(0);
     const labels = {
-      noSteps: "Este perfil no tiene pasos de lanzamiento",
-      noResident: "El Launcher no está disponible",
+      noSteps: "Este perfil está vacío: añade una aplicación",
+      noResident:
+        "Vantare no puede abrir programas ahora. Ábrelo desde su acceso directo",
       scanning: "Buscando aplicaciones del perfil…",
-      loading: "Leyendo los perfiles del Launcher…",
+      loading: "Leyendo tus perfiles…",
       readFailed:
         "No se pudieron leer los perfiles. Cierra y vuelve a abrir la paleta para reintentar.",
-      unlaunchable: "Este perfil tiene aplicaciones pendientes de configurar",
+      unlaunchable: "Falta algún programa de este perfil",
     };
     await waitFor(() =>
       expect(document.querySelector(".v-toast")?.textContent).toContain(
@@ -589,11 +593,9 @@ describe("SettingsState through createMockHost and a real MessageChannel", () =>
         return Promise.reject(new HostFailure({ kind: "rejected" }));
       return original.call(this, value);
     });
-    const hook = mount("launcher-ready", <Shell />);
+    const hook = mount("launcher-ready", <Hub />);
     await loaded(hook);
-    const button = (
-      await screen.findAllByRole("button", { name: /^Lanzar perfil/ })
-    )[0];
+    const button = await miniLaunch();
     const cache = caches.at(-1);
     if (!cache) throw new Error("Missing cache");
     await waitFor(() =>
@@ -614,19 +616,17 @@ describe("SettingsState through createMockHost and a real MessageChannel", () =>
     "shares a pending launch lease when %s is clicked first",
     async (first) => {
       const gate = hold("launcher.launchChecked");
-      const hook = mount("launcher-ready", <Shell />);
+      const hook = mount("launcher-ready", <Hub />);
       await loaded(hook);
-      await screen.findAllByRole("button", { name: /^Lanzar perfil/ });
-      fireEvent.click(
-        screen.getByRole("button", { name: /^Launcher(, ?\d+)?$/ }),
-      );
+      await miniLaunch();
+      fireEvent.click(screen.getByRole("button", { name: "Lanzador" }));
       await waitFor(() =>
         expect(document.querySelector(".v-launcher-launch")).toBeTruthy(),
       );
       const launch =
         document.querySelector<HTMLButtonElement>(".v-launcher-launch");
       if (!launch) throw new Error("Missing Launcher launch button");
-      const rail = screen.getAllByRole("button", { name: /^Lanzar perfil/ })[0];
+      const rail = await miniLaunch();
       await waitFor(() =>
         expect(caches.at(-1)?.getQueryState(["launcher"])?.fetchStatus).toBe(
           "idle",
@@ -653,7 +653,7 @@ describe("SettingsState through createMockHost and a real MessageChannel", () =>
         return Promise.reject(new HostFailure({ kind: "io" }));
       return original.call(this, value);
     });
-    const hook = mount("launcher-ready", <Shell />);
+    const hook = mount("launcher-ready", <Hub />);
     await loaded(hook);
     fireEvent.keyDown(window, { key: "l", ctrlKey: true });
     await waitFor(() =>
@@ -753,7 +753,7 @@ describe("SettingsState through createMockHost and a real MessageChannel", () =>
       "ajustes-error",
       <>
         <Outside />
-        <Shell />
+        <Hub />
       </>,
     );
     await loaded(hook);
@@ -777,7 +777,7 @@ describe("SettingsState through createMockHost and a real MessageChannel", () =>
   });
   it("does not relaunch a favorite on repeated keydown or while pending", async () => {
     const pending = hold("launcher.launchChecked");
-    const hook = mount("launcher-ready", <Shell />);
+    const hook = mount("launcher-ready", <Hub />);
     await loaded(hook);
     fireEvent.keyDown(window, { key: "l", ctrlKey: true, repeat: true });
     expect(pending.calls()).toBe(0);
@@ -788,14 +788,14 @@ describe("SettingsState through createMockHost and a real MessageChannel", () =>
   });
   it("does not dispatch the favorite shortcut without verified access", async () => {
     const pending = hold("launcher.launchChecked");
-    const hook = mount("ajustes-base", <Shell />);
+    const hook = mount("ajustes-base", <Hub />);
     await loaded(hook);
     fireEvent.keyDown(window, { key: "l", ctrlKey: true });
     expect(pending.calls()).toBe(0);
   });
   it("never launches with extended modifiers or AltGr, with a positive Ctrl L control", async () => {
     const pending = hold("launcher.launchChecked");
-    const hook = mount("launcher-ready", <Shell />);
+    const hook = mount("launcher-ready", <Hub />);
     await loaded(hook);
     fireEvent.keyDown(window, { key: "l", ctrlKey: true, altKey: true });
     fireEvent.keyDown(window, { key: "l", ctrlKey: true, shiftKey: true });
@@ -813,7 +813,7 @@ describe("SettingsState through createMockHost and a real MessageChannel", () =>
     await act(async () => pending.release());
   });
   it("does not toggle the sidebar or palette again when a key is held", async () => {
-    const hook = mount("launcher-ready", <Shell />);
+    const hook = mount("launcher-ready", <Hub />);
     await loaded(hook);
     const sidebar = () => document.querySelector(".v-sidebar")?.className;
     const before = sidebar();
@@ -910,10 +910,10 @@ describe("saving keeps keyboard controls focusable", () => {
 describe("visual QA avatar projection", () => {
   it("loads the demo name without requiring a visit to Account", async () => {
     const request = vi.spyOn(Client.prototype, "request");
-    const hook = mount("visual-dark:ajustes-con-diseno", <Shell />);
+    const hook = mount("visual-dark:ajustes-con-diseno", <Hub />);
     await loaded(hook);
-    expect((await screen.findByLabelText("Isaac Albalá")).textContent).toBe(
-      "IA",
+    expect((await screen.findByLabelText("Marco Vidal")).textContent).toBe(
+      "MV",
     );
     expect(screen.getByRole("heading", { name: /^General$/ })).toBeTruthy();
     expect(

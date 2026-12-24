@@ -8,6 +8,7 @@ import { analysisText as a } from "../src/renderer/i18n/analysis.es";
 import { recordingStatusText as t } from "../src/renderer/i18n/recording-status.es";
 import { writeAnalysisSheet } from "./analysis-sheet";
 import { axeClassic } from "./axe-classic";
+import { foldMenu, toggleTheme } from "./nav.ts";
 import { press, visible } from "./wait-for";
 import { webQaPreview } from "./web-qa";
 
@@ -56,13 +57,12 @@ export async function checkRecordingStatus(
         console.log(name);
         await page.setViewportSize({ width, height: 980 });
         await page.goto(`${base}?escena=analysis-qa-status-${scene}`);
+        if (width === 900) await foldMenu(page);
         await visible(
           page.getByRole("tab", { name: a.recordings, exact: true }),
         );
         if (scheme === "light") {
-          await press(
-            page.getByRole("button", { name: "Cambiar tema claro u oscuro" }),
-          );
+          await toggleTheme(page);
           await page.waitForFunction(
             () => document.documentElement.dataset.scheme === "light",
           );

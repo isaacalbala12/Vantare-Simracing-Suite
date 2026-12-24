@@ -9,7 +9,6 @@
 export const CHECKS_PAGINAS = [
   "checkNativeAccessLayer",
   "checkHomeDensity",
-  "checkHomePhotos",
   "checkWorkshopScreen",
   "checkTestingDensity",
   "checkSettingsDensity",

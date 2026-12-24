@@ -424,6 +424,13 @@ export async function checkStudioCatalogPhotos(
             assert.equal(fit.grew, false, `${fit.kind} photo is not upscaled`);
           }
         }
+        // Sin el ratón encima: «Añadir» sale al pasar y repite el nombre del botón.
+        await page.mouse.move(0, 0);
+        await page.waitForFunction(() =>
+          [...document.querySelectorAll(".v-studio-catalog-add")].every(
+            (node) => getComputedStyle(node).opacity === "0",
+          ),
+        );
         const report = await new AxeBuilder({ page }).analyze();
         results.push({
           theme,

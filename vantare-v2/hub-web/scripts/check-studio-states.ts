@@ -205,7 +205,7 @@ export async function checkStudioComposition(parent: Page, base: string) {
               )
                 await page
                   .getByRole("button", {
-                    name: /^(Contraer o ampliar navegación|Contraer barra)$/,
+                    name: /^(Plegar|Desplegar) el menú/,
                   })
                   .first()
                   .click();
@@ -213,7 +213,7 @@ export async function checkStudioComposition(parent: Page, base: string) {
                 async () =>
                   Math.abs(
                     ((await sidebar.boundingBox())?.width ?? 0) -
-                      (expanded ? 272 : 76),
+                      (expanded ? 212 : 56),
                   ) < 1,
                 5000,
                 "Studio sidebar settled",

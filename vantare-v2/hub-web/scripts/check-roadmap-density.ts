@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import type { Page } from "playwright-core";
+import { openRoadmap } from "./nav.ts";
 
 export async function checkRoadmapDensity(page: Page, base: string) {
   const original = page.viewportSize();
@@ -10,7 +11,7 @@ export async function checkRoadmapDensity(page: Page, base: string) {
     ]) {
       await page.setViewportSize({ width, height });
       await page.goto(`${base}?escena=roadmap-base`);
-      await page.getByRole("button", { name: "Roadmap", exact: true }).click();
+      await openRoadmap(page);
       await page.locator(".v-roadmap").waitFor();
       for (const scheme of ["dark", "light"]) {
         await page.evaluate((value) => {
@@ -25,7 +26,7 @@ export async function checkRoadmapDensity(page: Page, base: string) {
           )
             await page
               .getByRole("button", {
-                name: /^(Contraer o ampliar navegación|Contraer barra)$/,
+                name: /^(Plegar|Desplegar) el menú/,
               })
               .first()
               .click();

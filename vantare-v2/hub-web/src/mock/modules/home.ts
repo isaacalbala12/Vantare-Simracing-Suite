@@ -3,6 +3,7 @@ import launcher from "../../../fixtures/launcher-base.json";
 import type { HomeView, UiToHost } from "../../contract/generated/contract";
 import { homeNaturalSizes } from "../../contract/generated/home";
 import type { MockContext, MockHandler } from "../context";
+import { homeScene } from "../home-scenes";
 export function create({ sceneName, core }: MockContext): MockHandler {
   if (sceneName.startsWith("inicio-")) {
     core.access.verified = true;
@@ -44,7 +45,10 @@ export function create({ sceneName, core }: MockContext): MockHandler {
       { kind: "standings", x: 20, y: 20, w: 640, h: 210, opacity: 100 },
       { kind: "pedals", x: 850, y: 20, w: 120, h: 210, opacity: 100 },
     ];
-  if (sceneName === "inicio-base") {
+  if (
+    sceneName === "inicio-base" ||
+    (homeScene(sceneName) && sceneName !== "inicio-primera")
+  ) {
     value.profiles = homeFixture.profiles.map((profile) => ({
       id: profile.id,
       name: profile.name,
@@ -63,7 +67,11 @@ export function create({ sceneName, core }: MockContext): MockHandler {
     ...widget,
     ...homeNaturalSizes[widget.kind],
   }));
-  if (sceneName === "inicio-vacio") {
+  if (sceneName === "inicio-abierto")
+    value.sim = { connected: true, track: "Sebring International Raceway" };
+  if (sceneName === "inicio-pista")
+    value.sim.track = "Sebring International Raceway";
+  if (sceneName === "inicio-vacio" || sceneName === "inicio-primera") {
     value.profiles = [];
     value.favorite = null;
     value.layout = { state: "missing", width: 1920, height: 1080, widgets: [] };

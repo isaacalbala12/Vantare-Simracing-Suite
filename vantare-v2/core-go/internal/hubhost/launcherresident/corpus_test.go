@@ -7,6 +7,7 @@ import (
 
 	"vantare/core/internal/hubhost/corpustest"
 	"vantare/core/internal/hubhost/launcher"
+	"vantare/core/internal/hubhost/module"
 )
 
 func TestCorpus(t *testing.T) {
@@ -22,8 +23,8 @@ func TestCorpus(t *testing.T) {
 		"launcher.profile.removeChecked": func() any { return &targetOf[ProfileTarget]{} },
 		"launcher.resident.reviewOpen":   func() any { return &targetOf[ReviewTarget]{} },
 	}
-	view := func() any { return &valueOf[View]{} }
-	queued := func() any { return &valueOf[launcher.Queued]{} }
+	view := func() any { return &module.Value[View]{} }
+	queued := func() any { return &module.Value[launcher.Queued]{} }
 	kinds := map[string]func() any{
 		"reviewContentRequest": func() any { return &ticketReply{} }, "reviewDecision": func() any { return &reviewDecision{} },
 		"reviewContent": func() any { return &reviewContent{} }, "reviewFailure": func() any { return &reason[reviewFailure]{} },
@@ -31,7 +32,7 @@ func TestCorpus(t *testing.T) {
 	responses := map[string]func() any{
 		"launcher.resident.get": view, "launcher.resident.answer": queued, "launcher.resident.cancel": queued,
 		"launcher.resident.rehearse": queued, "launcher.resident.retry": queued, "launcher.profile.removeChecked": queued,
-		"launcher.resident.reviewOpen": func() any { return &valueOf[ticketReply]{} },
+		"launcher.resident.reviewOpen": func() any { return &module.Value[ticketReply]{} },
 	}
 	seen := 0
 	for _, m := range corpustest.Messages(t, "launcher_resident") {

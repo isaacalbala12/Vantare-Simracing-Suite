@@ -17,30 +17,25 @@ func onePit(done <-chan struct{}, m, worst, cost *model, risk bool, deadline lim
 		return nil, nil
 	}
 	d := &m.drivers[0]
-	if d.use != (pair{m.res[0].perLap, m.res[1].perLap}) {
+	if d.use != m.res.perLap() {
 		return nil, nil
 	}
-	required := func(r resource, spec any) (int64, error) {
-		value, err := reserveAmount(spec, amount(r.perLap), n)
-		if err != nil {
-			return 0, err
+	var load pair
+	for i, r := range m.res {
+		for _, c := range []*model{m, worst} {
+			value, err := reserveAmount(c.input.reserves()[i], amount(c.res[i].perLap), n)
+			if err != nil {
+				return nil, err
+			}
+			reserve, err := units(value)
+			if err != nil {
+				return nil, err
+			}
+			load[i] = max(load[i], int64(n)*c.res[i].perLap+reserve-c.res[i].capacity)
 		}
-		reserve, err := units(value)
-		return max(int64(n)*r.perLap+reserve-r.capacity, 0), err
+		load[i] = r.wholeSteps(load[i])
 	}
-	var needs [4]int64
-	for i, c := range []struct {
-		r    resource
-		spec any
-	}{{m.res[0], m.input.FuelReserve}, {worst.res[0], worst.input.FuelReserve}, {m.res[1], m.input.VirtualEnergyReserve}, {worst.res[1], worst.input.VirtualEnergyReserve}} {
-		var err error
-		if needs[i], err = required(c.r, c.spec); err != nil {
-			return nil, err
-		}
-	}
-	f := (max(needs[0], needs[1]) + m.res[0].step - 1) / m.res[0].step * m.res[0].step
-	v := (max(needs[2], needs[3]) + m.res[1].step - 1) / m.res[1].step * m.res[1].step
-	if f > min(m.res[0].capacity, worst.res[0].capacity) || v > min(m.res[1].capacity, worst.res[1].capacity) {
+	if !load.fits(m.res.capacity()) || !load.fits(worst.res.capacity()) {
 		return nil, nil
 	}
 	stint := func(index int, laps uint32) StintDecision {
@@ -48,7 +43,7 @@ func onePit(done <-chan struct{}, m, worst, cost *model, risk bool, deadline lim
 	}
 	var candidates []ReplayResult
 	consider := func(decision DecisionVector) error {
-		replayed, err := replayModel(m, &decision, nil, true)
+		replayed, err := replayModel(m, &decision, nil, true, true)
 		if err != nil || !replayed.Feasible {
 			return nil // un plan que no se puede reproducir no es candidato
 		}
@@ -70,7 +65,7 @@ func onePit(done <-chan struct{}, m, worst, cost *model, risk bool, deadline lim
 		}
 		if err := consider(DecisionVector{
 			Stints: []StintDecision{stint(0, split), stint(1, n-split)},
-			PitStops: []PitDecision{{Lap: split, FuelLiters: F64(amount(f)), VEPercent: F64(amount(v)), Driver: d.id,
+			PitStops: []PitDecision{{Lap: split, FuelLiters: F64(amount(load[0])), VEPercent: F64(amount(load[1])), Driver: d.id,
 				SavingLevel: "none", ServiceMode: m.input.PitCost.ServiceMode, ChangeTyres: true}},
 		}); err != nil {
 			return nil, err

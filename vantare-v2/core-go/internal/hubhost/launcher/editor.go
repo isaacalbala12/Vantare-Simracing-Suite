@@ -189,7 +189,7 @@ func (k *stepKeys) read(path string, id *string) (editorView, error) {
 	if err != nil {
 		return editorView{}, err
 	}
-	if err := fits("launcher.profile.get", valueOf[editorView]{view}); err != nil {
+	if err := fits("launcher.profile.get", module.ValueOf(view)); err != nil {
 		return editorView{}, err
 	}
 	*k = next
@@ -265,7 +265,7 @@ func checkPrepared(value prepared) error {
 		}
 		seen[*step.Key] = true
 	}
-	return fits("launcher.profile.prepareDuplicate", valueOf[prepared]{value})
+	return fits("launcher.profile.prepareDuplicate", module.ValueOf(value))
 }
 
 // preserve recupera los argumentos propios de los pasos que la lectura enseñó.

@@ -8,7 +8,7 @@ import (
 
 type gapQ = domain.Quality[domain.Gap]
 
-func derive(state *domain.State) { (&deriver{}).run(state) }
+func derive(state *domain.State) { (&deriver{}).run(state, &progress{}) }
 
 func classed(id, position uint32, class domain.ClassID) domain.Car {
 	return domain.Car{ID: domain.CarID(id), Position: rel(position), Class: &domain.Class{ID: class}}

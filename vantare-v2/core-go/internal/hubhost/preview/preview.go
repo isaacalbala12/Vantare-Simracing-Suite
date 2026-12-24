@@ -89,10 +89,6 @@ type Image struct {
 	PNGBase64 string `json:"pngBase64"`
 }
 
-type imageReply struct {
-	Value Image `json:"value"`
-}
-
 // image solo comprueba el envoltorio PNG y el tamaño: quien escribe el archivo
 // es el programa hermano y no se rechazan imágenes planas o transparentes.
 func image(data []byte) (Image, *module.Error) {
@@ -234,7 +230,7 @@ func (m *Module) Tick(h module.Host) error {
 	if fail != nil {
 		return h.Reply(m.id, "preview.render", nil, fail)
 	}
-	return h.Reply(m.id, "preview.render", imageReply{img}, nil)
+	return h.Reply(m.id, "preview.render", module.ValueOf(img), nil)
 }
 
 // Closing cancela la captura en curso y la contesta.

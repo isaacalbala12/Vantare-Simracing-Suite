@@ -31,7 +31,7 @@ func TestCorpus(t *testing.T) {
 	if !ok {
 		t.Fatal("rechazada")
 	}
-	got, err := jsonx.Marshal(reply{view})
+	got, err := jsonx.Marshal(module.ValueOf(view))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +40,7 @@ func TestCorpus(t *testing.T) {
 		case "request":
 			corpustest.Roundtrip(t, m.Name, m.Body, &struct{}{})
 		case "response":
-			var body reply
+			var body module.Value[View]
 			corpustest.Roundtrip(t, m.Name, m.Body, &body)
 			// La proyección de la publicación de ejemplo es la que Rust deja en el corpus.
 			if body.Value.Publication != nil {

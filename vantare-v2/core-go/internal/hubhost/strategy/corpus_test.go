@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"vantare/core/internal/hubhost/corpustest"
+	"vantare/core/internal/hubhost/module"
 )
 
 func TestCorpus(t *testing.T) {
@@ -44,11 +45,11 @@ func TestCorpus(t *testing.T) {
 		case "response":
 			switch m.Name {
 			case "strategy.export":
-				target = &textReply{}
+				target = &module.Value[exportText]{}
 			case "strategy.exportFile":
-				target = &fileReply{}
+				target = &module.Value[exportFile]{}
 			default:
-				target = &viewReply{}
+				target = &module.Value[view]{}
 			}
 		case "failure":
 			switch m.Name {

@@ -1,6 +1,7 @@
 package ipc
 
 import (
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -14,7 +15,17 @@ func TestAPanickingFeedReaderIsCaughtAndRevokes(t *testing.T) {
 	caught := make(chan any, 1)
 	previous := guard.Record
 	t.Cleanup(func() { guard.Record = previous })
-	guard.Record = func(value any) { caught <- value }
+	var feed atomic.Pointer[Feed]
+	guard.Record = func(value any) {
+		// Al empezar a anotar, la concesión ya no está.
+		for feed.Load() == nil {
+			time.Sleep(time.Millisecond)
+		}
+		if p := feed.Load().Policy(); value == "derechos" && p.State.PermitsAccess() {
+			t.Error("se anota con la concesión viva")
+		}
+		caught <- value
+	}
 	// El lector concede una vez y cae a la siguiente.
 	grantOnce := func() func(*pipe.Event) (Policy, error) {
 		calls := 0
@@ -46,6 +57,7 @@ func TestAPanickingFeedReaderIsCaughtAndRevokes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	feed.Store(f)
 	if !f.WaitInitial(10*time.Second) || !f.Policy().State.PermitsAccess() {
 		t.Fatal("la primera lectura no concede", f.Policy())
 	}

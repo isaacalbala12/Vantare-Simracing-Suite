@@ -20,17 +20,17 @@ import (
 
 // El proceso de LMU se comprueba antes y después de copiar.
 func TestTheGameMustBeAliveBeforeAndAfterCopying(t *testing.T) {
-	view, destination, scratch := make([]byte, objectOutSize), make([]byte, objectOutSize), make([]byte, objectOutSize)
+	view, destination := make([]byte, objectOutSize), make([]byte, objectOutSize)
 	view[0] = 1
 	for dies := range 3 {
 		calls := 0
 		destination[0] = 0
-		err := readAlive(func() error {
+		err := whileAlive(func() error {
 			if calls++; calls > dies {
 				return adapter.ErrDisconnected
 			}
 			return nil
-		}, destination, scratch, view)
+		}, func() error { return readUsed(destination, view) })
 		if ok := dies == 2; ok != (err == nil) || (dies == 0) != (destination[0] == 0) {
 			t.Errorf("muere tras %d comprobaciones: %v, copiado %d", dies, err, destination[0])
 		}

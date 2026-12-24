@@ -7,6 +7,7 @@
 package flows
 
 import (
+	"bufio"
 	"errors"
 	"log"
 	"sync"
@@ -290,6 +291,8 @@ func (h *EventHost) serve(client *pipe.Pipe) error {
 	if err != nil {
 		return err
 	}
+	input := bufio.NewReader(client)
+	var buffer frameBuffer
 	reply := make(chan frameReply, 1)
 	// Tras un plazo agotado no se reutiliza: se vuelve sin tocarla.
 	photo := &domain.Photo{}
@@ -313,10 +316,10 @@ func (h *EventHost) serve(client *pipe.Pipe) error {
 		if r.err != nil {
 			return r.err
 		}
-		if err := WriteFrame(client, &r.frame); err != nil {
+		if err := buffer.write(client, &r.frame); err != nil {
 			return err
 		}
-		acknowledged, err := ReadAck(client)
+		acknowledged, err := ReadAck(input)
 		if err != nil {
 			return err
 		}

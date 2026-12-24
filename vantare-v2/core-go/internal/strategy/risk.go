@@ -102,14 +102,14 @@ func envelope(input *Input, resources bool) Input {
 }
 
 func riskActive(expected, worst *model) bool {
-	return expected.res[0].perLap != worst.res[0].perLap || expected.res[1].perLap != worst.res[1].perLap ||
+	return expected.res.perLap() != worst.res.perLap() ||
 		totalCmp(float64(expected.input.TyreLifeLaps.Value), float64(worst.input.TyreLifeLaps.Value)) != 0
 }
 
 func candidateDetail(replayed *ReplayResult, cost, full *model) (CandidateDetail, error) {
 	decision := replayed.Decision
 	var out CandidateDetail
-	worstCost, err := replayModel(cost, &decision, nil, true)
+	worstCost, err := replayModel(cost, &decision, nil, true, false)
 	if err != nil {
 		return out, err
 	}
@@ -118,7 +118,7 @@ func candidateDetail(replayed *ReplayResult, cost, full *model) (CandidateDetail
 		worst = worstCost.Evaluation
 	}
 	fullFeasible := false
-	if r, err := replayModel(full, &decision, nil, true); err == nil {
+	if r, err := replayModel(full, &decision, nil, true, false); err == nil {
 		fullFeasible = r.Feasible
 	} else if !strings.Contains(err.Error(), "pit service exceeds capacity") {
 		return out, err
@@ -176,8 +176,6 @@ func hardRisks(m *model, decision *DecisionVector) ([]SolverRisk, error) {
 func (m *model) initial() [2]*Scalar {
 	return [2]*Scalar{m.dims.InitialFuelLiters, m.dims.InitialVEPercent}
 }
-
-func (m *model) capacity() pair { return pair{m.res[0].capacity, m.res[1].capacity} }
 
 // initialLoad es la carga inicial configurada, o el depósito lleno.
 func (m *model) initialLoad() load {

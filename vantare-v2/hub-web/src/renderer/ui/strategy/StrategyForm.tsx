@@ -4,6 +4,7 @@ import type {
   StrategyField,
 } from "../../../contract/generated/strategy";
 import { strategyLimits } from "../../../contract/generated/strategy";
+import { useDraft } from "../../app/drafts";
 import { Icon } from "../../assets/icons/Icon";
 import { strategy as t } from "../../i18n/strategy";
 
@@ -221,8 +222,14 @@ export function SummaryRows({
 }
 
 // `rejected` marks fields from the start: the calculation did not accept them.
-export function useStrategyForm(initialValues: Values, rejected?: Errors) {
-  const [values, setValues] = useState(initialValues);
+// What is typed is kept under `key`; until then the fields follow `initialValues`.
+export function useStrategyForm(
+  key: string,
+  initialValues: Values,
+  rejected?: Errors,
+) {
+  const [typed, setTyped] = useDraft<Values | undefined>(key, undefined);
+  const values = typed ?? initialValues;
   const [errors, setErrors] = useState<Errors>(rejected ?? {});
 
   const focusErrors = useCallback(
@@ -252,7 +259,7 @@ export function useStrategyForm(initialValues: Values, rejected?: Errors) {
   }
 
   function change(key: Field, value: string) {
-    setValues((prev) => ({ ...prev, [key]: value }));
+    setTyped((prev) => ({ ...(prev ?? initialValues), [key]: value }));
     if (errors[key] && !validation(key, value))
       setErrors((prev) => ({ ...prev, [key]: undefined }));
   }

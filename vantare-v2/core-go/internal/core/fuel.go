@@ -1,6 +1,10 @@
 package core
 
-import "vantare/core/internal/domain"
+import (
+	"math"
+
+	"vantare/core/internal/domain"
+)
 
 const (
 	windowLaps    = 3    // ventana de la media móvil
@@ -8,6 +12,12 @@ const (
 	// minGreenShare descarta la vuelta que gasta mucho menos que la media: un
 	// coche de seguridad que la fuente no señaló. Ahorrar de verdad no baja tanto.
 	minGreenShare = 0.7
+	// Tantas vueltas bajas seguidas y parecidas son el ritmo nuevo, no un
+	// coche de seguridad.
+	steadyLaps  = 4
+	steadyShare = 0.1
+	// veFraction baila en la REST: subidas así no son una recarga.
+	energyEpsilon = 0.005
 )
 
 // fuelTracker mide el consumo de una vuelta al cerrarla y lo promedia sobre las
@@ -21,6 +31,9 @@ type fuelTracker struct {
 	n       int
 	lastLap uint32
 	hasLast bool
+	// Vueltas descartadas por bajas, seguidas y parecidas entre sí.
+	low   float64
+	lowIn int
 }
 
 type openLap struct {
@@ -43,7 +56,7 @@ func (t *fuelTracker) derive(player *domain.Player, car *domain.Car, neutral boo
 // deriveEnergy es la misma ventana para la energía fraccional, con su estado.
 func (t *fuelTracker) deriveEnergy(player *domain.Player, car *domain.Car, neutral bool) {
 	fuel := &player.Fuel
-	t.observe(car, fuel.Energy, domain.Reliable(1.0), 0.000001, neutral)
+	t.observe(car, fuel.Energy, domain.Reliable(1.0), energyEpsilon, neutral)
 	if current(fuel.Energy) && !current(fuel.EnergyPerLap) {
 		if average, ok := t.perLap(); ok {
 			fuel.EnergyPerLap = domain.Estimated(average)
@@ -88,11 +101,20 @@ func (t *fuelTracker) observe(car *domain.Car, levelQ, capacityQ domain.Quality[
 func (t *fuelTracker) close(level float64) {
 	consumed := t.open.opened - level
 	if t.open.invalid || !isFinite(consumed) || consumed <= 0 {
+		t.lowIn = 0
 		return
 	}
 	if average, ok := t.perLap(); ok && consumed < float64(minGreenShare*average) {
-		return
+		if t.lowIn == 0 || math.Abs(consumed-t.low) > float64(steadyShare*t.low) {
+			t.lowIn = 0
+		}
+		t.low, t.lowIn = consumed, t.lowIn+1
+		if t.lowIn < steadyLaps {
+			return
+		}
+		t.n = 0 // el ritmo de antes ya no vale
 	}
+	t.lowIn = 0
 	if t.n == len(t.samples) {
 		copy(t.samples[:], t.samples[1:])
 		t.n--
@@ -120,7 +142,7 @@ func (t *fuelTracker) perLap() (float64, bool) {
 
 // neutralized dice si hay amarilla general o coche de seguridad.
 func neutralized(state *domain.State) bool {
-	if state.Session.FullCourseYellow {
+	if state.Session.GamePhase == domain.PhaseFullCourseYellow {
 		return true
 	}
 	flags, _ := state.Flags.Current()

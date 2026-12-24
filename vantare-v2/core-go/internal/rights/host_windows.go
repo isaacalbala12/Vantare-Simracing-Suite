@@ -8,7 +8,6 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"slices"
 	"sync"
 	"time"
 
@@ -103,7 +102,7 @@ func consumers(dir, engineer string) func(pipe.Peer, bool) bool {
 		if mutate {
 			return peer.IsImage(helper)
 		}
-		return slices.ContainsFunc(readers, peer.IsImage)
+		return peer.IsAny(readers...)
 	}
 }
 

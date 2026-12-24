@@ -7,12 +7,18 @@
 // los bytes de Rust: el resto de la foto se sigue comparando byte a byte.
 //
 // Cambian además, sin que ninguna grabación congelada llegue a ejercitarlo (las
-// cubren las pruebas de internal/core y internal/lmu, y la comparación sigue
-// siendo estricta): combustible y energía por vuelta y vueltas que quedan
-// (regla 4, solo vueltas representativas), consumo previsto (regla 4, desde
-// donde se mide), flags (regla 5), id de sesión (regla 6), parrilla con una
-// fila descartada (regla 7) y los delta óptimo, con el líder y de respaldo
-// (regla 3).
+// cubren las pruebas de internal/core, internal/lmu y cmd/lmu-simulado, y la
+// comparación sigue siendo estricta): combustible y energía por vuelta y vueltas
+// que quedan (solo vueltas representativas; un ritmo nuevo entra a la cuarta
+// vuelta seguida), consumo previsto (desde donde se mide, nunca en boxes), flags,
+// id de sesión, stint, parrilla con una fila descartada, los delta óptimo, con el líder
+// y de respaldo y, de la revisión 9, diferencias de clase en carrera por el paso
+// de cada coche, tendencia desde un paso por meta visto, mejores S2 y S3 hechos de
+// verdad y 0 s al agotarse el tiempo, y de la revisión 10: una diferencia de 0 s en un
+// coche que no es el primero no es un dato (en carrera se pone la del paso de
+// cada coche, en general y en clase) y una distancia que se pasa hasta un 1 % de
+// la vuelta se coloca en su sitio. Casi todas dependen de fotos anteriores:
+// no hay foto suelta de la que recalcularlas.
 package frenterust
 
 import (
@@ -29,7 +35,7 @@ import (
 var rules = []rule{
 	{"lap_elapsed_s", "regla 3: el cronómetro es reloj − inicio de vuelta; sin inicio ni paso por meta visto, hueco", lapElapsed},
 	{"relative_s", "regla 1: camino corto en la escala del jugador", relative},
-	{"relative_laps", "regla 2: vueltas de diferencia al más cercano, sin truncar", relativeLaps},
+	{"relative_laps", "regla 2: avance menos relativo, al más cercano; sin vuelta segura, hueco", relativeLaps},
 }
 
 type rule struct {
@@ -78,6 +84,8 @@ func relative(p *photo, i int) (any, error) {
 	return p.estimated(float64(d / length * period)), nil
 }
 
+// relativeLaps: las vueltas enteras que separan la carrera del relativo en
+// segundos: diferencia de avance − segundos/estimada.
 func relativeLaps(p *photo, i int) (any, error) {
 	player := p.player()
 	session, _ := p.state["session"].(map[string]any)
@@ -85,15 +93,52 @@ func relativeLaps(p *photo, i int) (any, error) {
 	if player < 0 || !ok {
 		return "unavailable", nil
 	}
-	me, other := p.cars[player].fields, p.cars[i].fields
-	from, ok1 := p.value(me["lap_distance_m"])
-	to, ok2 := p.value(other["lap_distance_m"])
-	mine, ok3 := p.value(me["laps"])
-	theirs, ok4 := p.value(other["laps"])
-	if !ok1 || !ok2 || !ok3 || !ok4 || from < 0 || from >= length || to < 0 || to >= length {
+	mine, ok1 := p.done(player, length)
+	theirs, ok2 := p.done(i, length)
+	if !ok1 || !ok2 {
 		return "unavailable", nil
 	}
-	return p.estimated(math.Round(theirs - mine + (to-from)/length)), nil
+	laps := theirs - mine
+	seconds, err := relative(p, i)
+	if err != nil {
+		return nil, err
+	}
+	s, ok1 := number(seconds)
+	estimate, ok2 := p.positive(p.cars[player].fields["estimated_lap_s"])
+	if ok1 && ok2 {
+		laps -= s / estimate
+	}
+	return p.estimated(math.Round(laps)), nil
+}
+
+// done es el avance de una foto suelta: contador y distancia. Junto a meta el
+// contador solo vale con el coche parado, y en vuelta 0 solo pasada la salida.
+func (p *photo) done(i int, length float64) (float64, bool) {
+	fields := p.cars[i].fields
+	distance, ok1 := p.value(fields["lap_distance_m"])
+	laps, ok2 := p.value(fields["laps"])
+	if !ok1 || !ok2 || distance < 0 || distance >= length {
+		return 0, false
+	}
+	at := distance / length
+	if at < 0.15 || at > 0.85 {
+		velocity, ok := fields["velocity_mps"].(map[string]any)
+		if !ok || laps == 0 && at >= 0.5 {
+			return 0, false
+		}
+		for level, v := range velocity {
+			xy, ok := v.([]any)
+			if level != "reliable" && !(p.degraded() && level == "stale") || !ok || len(xy) != 2 {
+				return 0, false
+			}
+			x, _ := xy[0].(json.Number).Float64()
+			y, _ := xy[1].(json.Number).Float64()
+			if math.Hypot(x, y) >= 1 {
+				return 0, false
+			}
+		}
+	}
+	return laps + at, true
 }
 
 func (p *photo) player() int {

@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -154,7 +155,7 @@ func TestStreamStartsOnlyWithTheExpectedCoreGrant(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			a, _ := args(t)
-			name := fmt.Sprintf("vantare-test-engineer-%d-%d", os.Getpid(), time.Now().UnixNano())
+			name := fmt.Sprintf("vantare-test-engineer-%d-%s", os.Getpid(), rand.Text())
 			a = append(a[:len(a)-4], "--pipe-name", name, "--core-image", c.image)
 			var grant atomic.Bool
 			grant.Store(c.grant)

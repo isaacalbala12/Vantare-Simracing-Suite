@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"fmt"
 	"io"
 	"os"
@@ -79,7 +80,7 @@ func lapPhoto(sequence uint64, laps uint32) *domain.Snapshot {
 // startWorker publica con accept y arranca el consumidor esperando coreImage.
 func startWorker(t *testing.T, coreImage string, accept func(pipe.Peer) bool) *worker {
 	t.Helper()
-	name := fmt.Sprintf("vantare-test-pipe-%d-%d", os.Getpid(), time.Now().UnixNano())
+	name := fmt.Sprintf("vantare-test-pipe-%d-%s", os.Getpid(), rand.Text())
 	host, err := flows.StartEventHost(flows.EventPipeName(name), 1, "", accept)
 	if err != nil {
 		t.Fatal(err)
@@ -133,8 +134,10 @@ func (w *worker) confirmed() {
 }
 
 const (
-	spoken = `"intent":"laps.completed"`
-	stale  = `"source":"stale"`
+	message = `"intent":` // no «intent»: «se reintenta» también lo lleva
+	spoken  = message + `"laps.completed"`
+	handled = `"fact":"Some(LapCompleted)"`
+	stale   = `"source":"stale"`
 )
 
 func self(t *testing.T) string {
@@ -155,8 +158,10 @@ func TestPipeModeFollowsRightsAndFreshness(t *testing.T) {
 	w := startWorker(t, self(t), own)
 	w.confirmed()
 	w.publish(1)
-	w.confirmed()
-	if strings.Contains(w.out.String(), "intent") {
+	// El cursor se guarda antes de mirar la concesión: solo el parte de ese hecho
+	// dice que ya la miró.
+	eventually(t, "hecho sin procesar", func() bool { return strings.Contains(w.out.String(), handled) })
+	if strings.Contains(w.out.String(), message) {
 		t.Fatal("habló sin concesión", w.out.String())
 	}
 	f.granted.Store(true)
@@ -194,7 +199,7 @@ func TestPipeModeRejectsAnotherCoreImage(t *testing.T) {
 	eventually(t, "no reintenta", func() bool { return connections.Load() >= 2 })
 	w.publish(1)
 	time.Sleep(3 * poll)
-	if saved, err := engineer.LoadCursor(w.cursor); err != nil || saved != nil || strings.Contains(w.out.String(), "intent") {
+	if saved, err := engineer.LoadCursor(w.cursor); err != nil || saved != nil || strings.Contains(w.out.String(), message) {
 		t.Fatal("aceptó otra imagen", saved, err, w.out.String())
 	}
 }

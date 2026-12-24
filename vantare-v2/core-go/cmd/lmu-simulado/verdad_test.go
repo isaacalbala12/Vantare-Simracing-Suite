@@ -15,12 +15,14 @@ import (
 // que ve el piloto se compara con la verdad del simulador a cada paso de la
 // clasificación.
 func TestLoQueVeElPilotoEnCarrera(t *testing.T) {
+	t.Parallel()
 	t.Run("con inicio de vuelta", func(t *testing.T) { carreraVista(t, true) })
 	t.Run("sin mLapStartET", func(t *testing.T) { carreraVista(t, false) })
 }
 
 func carreraVista(t *testing.T, conInicio bool) {
-	p, err := cargarPlantilla("../../../testdata/rust-port/lmu47-high-rate-60s.tar.gz")
+	t.Parallel()
+	p, err := plantilla47()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,6 +41,7 @@ func carreraVista(t *testing.T, conInicio bool) {
 	previo := map[domain.CarID]float64{}
 	// El jugador sale con gasolina para seis vueltas: tiene que parar.
 	r.coches[r.jugador].combustible = nominal[r.jugador] * largo * 6
+	r.soloED = true
 	for paso := range 40 * 60 * 60 {
 		// Dos coches de seguridad: todos gastan un tercio.
 		seguridad := paso > 17*60*60 && paso < 24*60*60 || paso > 33*60*60 && paso < 36*60*60
@@ -111,7 +114,9 @@ func carreraVista(t *testing.T, conInicio bool) {
 			}
 			segundos, ok := coche.RelativeS.Current()
 			vueltas, ok2 := coche.RelativeLaps.Current()
-			if !ok || !ok2 {
+			// Quien se ve por primera vez junto a meta no tiene vueltas hasta que
+			// llega lejos de ella: a los cinco minutos todos las tienen.
+			if !ok || !ok2 && paso > 5*60*60 {
 				t.Fatalf("paso %d: %s sin relativo", paso, o.conductor)
 			}
 			metros := math.Remainder(o.s-yo.s, largo)
@@ -119,7 +124,7 @@ func carreraVista(t *testing.T, conInicio bool) {
 				t.Fatalf("paso %d: %s a %+.0f m y %+.1f s", paso, o.conductor, metros, segundos)
 			}
 			// Las vueltas son las enteras que separan la carrera de lo que se ve.
-			if quiero := int32(math.Round((o.s - yo.s - metros) / largo)); math.Abs(metros) < 0.45*largo {
+			if quiero := int32(math.Round((o.s - yo.s - metros) / largo)); ok2 && math.Abs(metros) < 0.45*largo {
 				if vueltas != quiero {
 					t.Fatalf("paso %d: %s con %+d vueltas, verdad %+d (%+.0f m)", paso, o.conductor, vueltas, quiero, metros)
 				}

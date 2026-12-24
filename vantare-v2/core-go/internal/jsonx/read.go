@@ -34,6 +34,8 @@ type Codec struct {
 	Field func(reflect.StructField) Decoder
 	// Inline dice qué estructuras con UnmarshalJSON se leen por sus campos.
 	Inline func(reflect.Type) bool
+	// Required dice si un campo tiene que venir; nil es la etiqueta required.
+	Required func(reflect.StructField) bool
 
 	decoders, roots sync.Map // reflect.Type -> Decoder
 }
@@ -71,6 +73,12 @@ func (c *Codec) Decode(r *Reader, dst any) error {
 	}
 	target.Set(fresh)
 	return nil
+}
+
+// Merge lee lo que queda en r sobre lo que dst, un puntero, ya tenga.
+func (c *Codec) Merge(r *Reader, dst reflect.Value) error {
+	r.codec = c
+	return c.Of(dst.Type())(r, dst)
 }
 
 // Of es el lector de t dentro de otro valor.
@@ -242,7 +250,7 @@ func Members(t reflect.Type) []Member {
 	for i := range t.NumField() {
 		field := t.Field(i)
 		switch name := Name(field); {
-		case field.Tag.Get("flat") == "true":
+		case field.Tag.Get("flat") == "true", field.Anonymous && name == "" && field.Type.Kind() == reflect.Struct:
 			for _, m := range Members(field.Type) {
 				m.Index = append([]int{i}, m.Index...)
 				list = append(list, m)
@@ -266,16 +274,22 @@ func (c *Codec) FieldDecoder(field reflect.StructField) Decoder {
 	return func(r *Reader, v reflect.Value) error { return c.Of(field.Type)(r, v) }
 }
 
+// fieldSet marca campos de una estructura: hasta 256.
+type fieldSet [4]uint64
+
 // Object lee un objeto en los campos de t.
 func (c *Codec) Object(t reflect.Type) Decoder {
 	list := Members(t)
 	byName := make(map[string]int, len(list))
 	read := make([]Decoder, len(list))
-	var required uint64
+	var required fieldSet
+	if len(list) > len(required)*64 {
+		return func(*Reader, reflect.Value) error { return fmt.Errorf("%s: demasiados campos", t) }
+	}
 	for i, m := range list {
 		byName[m.Name], read[i] = i, c.FieldDecoder(m.Field)
-		if m.Field.Tag.Get("required") == "true" {
-			required |= 1 << i
+		if c.Required != nil && c.Required(m.Field) || c.Required == nil && m.Field.Tag.Get("required") == "true" {
+			required[i/64] |= 1 << (i % 64)
 		}
 	}
 	return func(r *Reader, v reflect.Value) error {
@@ -285,7 +299,7 @@ func (c *Codec) Object(t reflect.Type) Decoder {
 		if d, ok := v.Addr().Interface().(Defaulted); ok {
 			d.SetDefaults()
 		}
-		var seen uint64
+		var seen fieldSet
 		for r.Next('}') {
 			key, err := r.Key()
 			if err != nil {
@@ -299,16 +313,18 @@ func (c *Codec) Object(t reflect.Type) Decoder {
 				r.Token()
 				continue
 			}
-			if seen&(1<<i) != 0 {
+			if seen[i/64]&(1<<(i%64)) != 0 {
 				return fmt.Errorf("campo repetido %q", key)
 			}
-			seen |= 1 << i
+			seen[i/64] |= 1 << (i % 64)
 			if err := read[i](r, v.FieldByIndex(list[i].Index)); err != nil {
 				return fmt.Errorf("%s: %w", key, err)
 			}
 		}
-		if missing := required &^ seen; missing != 0 {
-			return fmt.Errorf("falta el campo %q", list[bits.TrailingZeros64(missing)].Name)
+		for n := range required {
+			if missing := required[n] &^ seen[n]; missing != 0 {
+				return fmt.Errorf("falta el campo %q", list[n*64+bits.TrailingZeros64(missing)].Name)
+			}
 		}
 		return nil
 	}

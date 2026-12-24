@@ -89,6 +89,7 @@ func rSanitize(s *domain.State) {
 		rKeep(&c.GapAhead, gap)
 		rKeep(&c.GapClassLeader, gap)
 		rKeep(&c.GapClassAhead, gap)
+		wrapDistance(&c.LapDistanceM, s.Session.TrackLengthM) // revisión 10, ver frenterust
 		nonneg(&c.LapDistanceM, &c.LapElapsedS)
 		finite(&c.TrackTimeS)
 		rKeep(&c.Pose, func(p domain.Pose) bool { return fin(p.XM) && fin(p.YM) && fin(p.YawRad) })
@@ -424,7 +425,7 @@ func (f *rFuel) derive(p *domain.Player, c *domain.Car, neutral bool) {
 	}
 }
 func (f *rFuel) energy(p *domain.Player, c *domain.Car, neutral bool) {
-	f.observe(c, p.Fuel.Energy, rel(1.0), 0.000001, neutral)
+	f.observe(c, p.Fuel.Energy, rel(1.0), 0.005, neutral)
 	if a := f.per(); cur(p.Fuel.Energy) != nil && cur(p.Fuel.EnergyPerLap) == nil && a != nil {
 		p.Fuel.EnergyPerLap = est(*a)
 	}
@@ -675,47 +676,6 @@ func (t *rStint) derive(p *domain.Player, c *domain.Car, s *domain.Session) {
 }
 
 // trend.rs
-type rTrend struct {
-	lap          oU
-	gaps, trends map[domain.CarID]float64
-}
-
-func (t *rTrend) derive(cars []domain.Car, pl domain.CarID) {
-	var lap oU
-	for _, c := range cars {
-		if c.ID == pl {
-			lap = cur(c.Laps)
-			break
-		}
-	}
-	if lap != nil && (t.lap == nil || *t.lap != *lap) {
-		n, ok := next1(t.lap)
-		crossed := ok && n == *lap
-		t.lap = lap
-		g, tr := map[domain.CarID]float64{}, map[domain.CarID]float64{}
-		for _, c := range cars {
-			if c.ID == pl {
-				continue
-			}
-			gap := filt(cur(c.RelativeS), fin)
-			if gap == nil {
-				continue
-			}
-			if old, ok := t.gaps[c.ID]; crossed && ok && math.Copysign(1, old) == math.Copysign(1, *gap) {
-				tr[c.ID] = math.Abs(*gap) - math.Abs(old)
-			}
-			g[c.ID] = *gap
-		}
-		t.gaps, t.trends = g, tr
-	}
-	for i := range cars {
-		if x, ok := t.trends[cars[i].ID]; ok && cur(cars[i].RelativeTrendSPerLap) == nil {
-			cars[i].RelativeTrendSPerLap = est(x)
-		}
-	}
-}
-
-// situation.rs
 type rSit struct {
 	pend *struct {
 		c domain.DrivingSituation
@@ -744,19 +704,17 @@ type rCore struct {
 	fuel, en       rFuel
 	delta          rDelta
 	stint          rStint
-	trend          rTrend
 	sit            rSit
-	laps           lapClock // sin equivalente en Rust: se prueba aparte
+	track          progress // sin equivalente en Rust: se prueba aparte
 	demand         bool
 	events, series int
 }
 
 func (c *rCore) trackers(src domain.Source, s *domain.State) {
-	c.laps.derive(src, s)
 	if s.Player != nil {
 		sc := domain.ScopeOf(src, s)
 		if c.scope == nil || *c.scope != sc {
-			c.fuel, c.en, c.delta, c.stint, c.trend = rFuel{}, rFuel{}, rDelta{}, rStint{}, rTrend{}
+			c.fuel, c.en, c.delta, c.stint = rFuel{}, rFuel{}, rDelta{}, rStint{}
 		}
 		c.scope = &sc
 	}
@@ -765,14 +723,13 @@ func (c *rCore) trackers(src domain.Source, s *domain.State) {
 		iv()
 		return
 	}
-	c.trend.derive(s.Cars, s.Player.Car)
 	i := slices.IndexFunc(s.Cars, func(x domain.Car) bool { return x.ID == s.Player.Car })
 	if i < 0 {
 		iv()
 		return
 	}
 	car := &s.Cars[i]
-	neutral := s.Session.FullCourseYellow || slices.ContainsFunc(s.Flags.Value, func(x domain.Flag) bool {
+	neutral := s.Session.GamePhase == domain.PhaseFullCourseYellow || slices.ContainsFunc(s.Flags.Value, func(x domain.Flag) bool {
 		return s.Flags.Level != domain.QualityUnavailable && s.Flags.Level != domain.QualityStale &&
 			x.Kind.Tag == domain.FlagKindYellow && x.Scope.Tag == domain.FlagScopeSession
 	})
@@ -798,6 +755,9 @@ func (c *rCore) observe(o *domain.Observation) bool {
 	advanced := !or.HasSourceTime || c.src == nil || *c.src != or.SourceTime
 	n := domain.Snapshot{Epoch: 1, Sequence: c.cur.Sequence + 1, Origin: or, State: o.State.Clone()}
 	rSanitize(&n.State)
+	if !paused {
+		c.track.update(or.Source, &n.State)
+	}
 	rDerive(&n.State)
 	if !paused {
 		c.trackers(or.Source, &n.State)
@@ -931,6 +891,26 @@ func (c *rCore) deadline() (time.Duration, bool) {
 
 // equalPhotos compara campo a campo; nil y lista vacía son lo mismo salvo en
 // la parrilla.
+// changed borra lo que Go calcula distinto de Rust a propósito (seguimiento de
+// avance, consumo previsto, stint y mejores sectores): tiene sus propias pruebas.
+func changed(s domain.Snapshot) *domain.Snapshot {
+	s.State = s.State.Clone()
+	for i := range s.State.Cars {
+		c := &s.State.Cars[i]
+		c.RelativeLaps, c.GapClassLeader, c.GapClassAhead, c.RelativeTrendSPerLap = domain.Quality[int32]{}, domain.Quality[domain.Gap]{}, domain.Quality[domain.Gap]{}, f64Zero
+		for n := 1; n < len(c.BestSectorsS); n++ {
+			c.BestSectorsS[n] = f64Zero
+		}
+	}
+	if p := s.State.Player; p != nil {
+		p.Fuel.LapProjectionL, p.DeltaOptimalS = f64Zero, f64Zero
+		p.Stint = domain.Stint{}
+	}
+	return &s
+}
+
+var f64Zero domain.Quality[float64]
+
 func equalPhotos(a, b *domain.Snapshot) bool {
 	x, y := &a.State, &b.State
 	if a.Epoch != b.Epoch || a.Sequence != b.Sequence || a.Origin != b.Origin ||
@@ -1126,7 +1106,9 @@ func one(t *testing.T, seed int64, h *[9]int) {
 		if chance(0.01) {
 			s.Flags = rel([]domain.Flag{{Kind: domain.FlagKind{Tag: domain.FlagKindYellow}}})
 		}
-		s.Session.FullCourseYellow = chance(0.01)
+		if chance(0.01) {
+			s.Session.GamePhase = domain.PhaseFullCourseYellow
+		}
 		perm := r.Perm(n)
 		for _, i := range perm {
 			if chance(noise / 3) {
@@ -1222,7 +1204,7 @@ func one(t *testing.T, seed int64, h *[9]int) {
 		check := func(when string) bool {
 			d1, o1 := g.FreshnessDeadline()
 			d2, o2 := ref.deadline()
-			a, b := g.snapshot(), &ref.cur
+			a, b := changed(*g.snapshot()), changed(ref.cur)
 			if (!equalPhotos(a, b) && dump(a) != dump(b)) || o1 != o2 || (o1 && d1 != d2) || g.reason != ref.reason || ge != ref.events || gs != ref.series {
 				t.Errorf("semilla %d foto %d %s: plazo %v/%v motivo %v/%v\nGO   %s\nRUST %s", seed, k, when, d1, d2, g.reason, ref.reason, dump(a), dump(b))
 				return false

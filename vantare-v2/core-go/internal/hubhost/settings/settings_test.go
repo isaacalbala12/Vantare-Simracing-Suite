@@ -23,7 +23,7 @@ func TestCorpus(t *testing.T) {
 		case m.Where == "request":
 			corpustest.Roundtrip(t, m.Name, m.Body, &struct{}{})
 		case m.Where == "response":
-			corpustest.Roundtrip(t, m.Name, m.Body, &Value{})
+			corpustest.Roundtrip(t, m.Name, m.Body, &module.Value[View]{})
 		case m.Where == "failure" && m.Name == "conflict":
 			corpustest.Roundtrip(t, m.Name, m.Body, &Current{})
 		default:

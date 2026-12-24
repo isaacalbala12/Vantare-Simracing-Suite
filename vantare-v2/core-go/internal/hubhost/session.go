@@ -51,6 +51,7 @@ type pending struct {
 type Session struct {
 	core       Core
 	out        io.Writer
+	outbox     *outbox // nil con una salida que no se bloquea
 	controlled bool
 	confirm    Confirmation
 
@@ -98,7 +99,8 @@ type Options struct {
 	Modules    []module.Module
 }
 
-// NewSession monta el reparto; falla si dos módulos atienden lo mismo.
+// NewSession monta el reparto; falla si dos módulos atienden lo mismo. Una
+// salida que puede bloquearse se escribe aparte; Close espera a que salga.
 func NewSession(o Options) (*Session, error) {
 	s := &Session{
 		core: o.Core, out: o.Out, controlled: o.Controlled, confirm: o.Confirm,
@@ -138,12 +140,19 @@ func NewSession(o Options) (*Session, error) {
 			s.releases = append(s.releases, c)
 		}
 	}
+	if slow, ok := o.Out.(slowWriter); ok {
+		s.outbox = newOutbox(slow, writeStall, outLimit)
+		s.out = s.outbox
+	}
 	return s, nil
 }
 
 // Close suelta los módulos y deja sin efecto los Post pendientes.
 func (s *Session) Close() {
 	close(s.done)
+	if s.outbox != nil {
+		s.outbox.close(closeFlush)
+	}
 	for _, c := range s.releases {
 		_ = c.Close()
 	}
@@ -162,6 +171,12 @@ func (s *Session) write(message []byte, err error) error {
 // Tick es una vuelta de la sesión; false cuando un cierre forzado ha agotado
 // sus dos segundos.
 func (s *Session) Tick(now time.Time, controlClosed func() bool) (bool, error) {
+	// Sin esto, una interfaz colgada no se notaría hasta el siguiente mensaje.
+	if s.outbox != nil {
+		if err := s.outbox.failed(); err != nil {
+			return false, err
+		}
+	}
 	if s.confirm != nil {
 		if err := s.confirm.Check(now); err != nil {
 			return false, err

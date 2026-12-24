@@ -19,9 +19,9 @@ const (
 	scoringStride   = 584
 	telemetryBase   = 128468
 	telemetryStride = 1888
-	// mGamePhase de la clasificación; 6 es amarilla general o coche de seguridad.
-	gamePhaseOffset  = 1740
-	fullCourseYellow = 6
+	// mGamePhase de la clasificación.
+	gamePhaseOffset = 1740
+	maxOvertimeS    = 30 * 60
 )
 
 type kind uint8
@@ -122,7 +122,9 @@ func (f *frame) admit(b []byte, build string) error {
 	source, end, length := f64(b, 1700), f64(b, 1708), f64(b, 1720)
 	laps := i32(b, 1716)
 	f.clock = duration(source)
-	f.end = when(end, finite(end) && (!finite(source) || end >= source))
+	// Pasado el final queda la vuelta en curso: el dato sigue valiendo un rato.
+	// Mucho más allá, ese final no es el de esta sesión.
+	f.end = when(end, finite(end) && (!finite(source) || end >= source || end > 0 && source-end <= maxOvertimeS))
 	f.length = positive(length)
 	f.maxLaps = when(uint32(laps), laps > 0 && laps <= 10000)
 	f.toStart, f.weather = optional[float64]{}, domain.Weather{}
@@ -187,6 +189,8 @@ func (f *frame) admit(b []byte, build string) error {
 			used[ti], positions[row[199]] = true, true
 		}
 		n++
+		// Algo negativa junto a meta vale (el núcleo la coloca); más, es boxes.
+		v.distance = when(v.distance.value, v.distance.value >= 0 || f.length.ok && v.distance.value >= -0.01*f.length.value)
 		if i == player {
 			tele := b[telemetryBase+playerTelemetry*telemetryStride:]
 			f.inputs = readInputs(tele)
@@ -289,7 +293,7 @@ func (v *vehicle) read(b []byte) bool {
 		slot: i32(b, 0), driver: driver, name: name, class: class,
 		position: uint32(b[199]), laps: uint32(laps), penalties: uint32(penalties),
 		lapsNext: uint32(next), lapsLeader: uint32(leader), inPit: b[198] == 1,
-		distance: when(distance, distance >= 0), progress: when(progress, finite(progress)), sector: (b[102] + 2) % 3,
+		distance: when(distance, true), progress: when(progress, finite(progress)), sector: (b[102] + 2) % 3,
 		best: positive(best), last: positive(last), estimate: positive(estimate), lapStart: positive(f64(b, 256)),
 		timeNext: when(timeNext, timeNext >= 0), timeLeader: when(timeLeader, timeLeader >= 0),
 		pose: readPose(b, 264, 336), velocity: worldVelocity(b, 288, 336),
@@ -300,9 +304,12 @@ func (v *vehicle) read(b []byte) bool {
 	if finite(s1) && finite(s12) && s1 > 0 && s12 > s1 && last > s12 {
 		v.lastSectors = [3]optional[float64]{when(s1, true), when(s12-s1, true), when(last-s12, true)}
 	}
-	s1, s12 = f64(b, 128), f64(b, 136)
+	s1 = f64(b, 128)
 	bestLapS12 := float64(math.Float32frombits(binary.LittleEndian.Uint32(b[532:])))
-	v.bestSectors = [3]optional[float64]{positive(s1), when(s12-s1, positive(s1).ok && finite(s12) && s12 > s1), when(best-bestLapS12, positive(bestLapS12).ok && best > bestLapS12)}
+	// El mejor S2 de la fuente es acumulado (S1+S2) y de otra vuelta que el
+	// mejor S1: la resta no la ha hecho nadie. El de su mejor vuelta, sí.
+	bestLapS1 := float64(math.Float32frombits(binary.LittleEndian.Uint32(b[528:])))
+	v.bestSectors = [3]optional[float64]{positive(s1), when(bestLapS12-bestLapS1, positive(bestLapS1).ok && finite(bestLapS12) && bestLapS12 > bestLapS1), when(best-bestLapS12, positive(bestLapS12).ok && best > bestLapS12)}
 	s1, s12 = f64(b, 176), f64(b, 184)
 	v.currentSectors = [2]optional[float64]{positive(s1), when(s12-s1, positive(s1).ok && finite(s12) && s12 > s1)}
 	return true

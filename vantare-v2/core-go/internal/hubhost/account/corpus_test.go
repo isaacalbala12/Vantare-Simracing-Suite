@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"vantare/core/internal/hubhost/corpustest"
+	"vantare/core/internal/hubhost/module"
 	"vantare/core/internal/hubhost/strict"
 )
 
@@ -14,7 +15,7 @@ func TestCorpus(t *testing.T) {
 		case m.Where == "failure":
 			continue
 		case m.Where != "request":
-			target = &reply{}
+			target = &module.Value[View]{}
 		case m.Name == "account.email":
 			target = &struct {
 				Action EmailIntent `json:"action"`

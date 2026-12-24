@@ -96,6 +96,7 @@ func (m *Module) land(j *fileJob, r fileDone) (any, error) {
 	next.generation, next.person, next.ticket = s.generation, s.person, s.ticket
 	next.draft.last = draftKey{}
 	*s = next
+	s.sent.seen(s.path, s.observed)
 	return r.payload, r.err
 }
 
@@ -129,7 +130,7 @@ func (m *Module) settle(h module.Host) error {
 }
 
 // dispatch corre run aquí o aparte según toque un archivo elegido.
-func (m *Module) dispatch(id uint32, method string, run call) (any, error) {
+func (m *Module) dispatch(id uint32, method string, run func(*state) (any, error)) (any, error) {
 	if m.job != nil {
 		// Solo se puede mirar lo que ya está en memoria.
 		if method != "strategy.view" {
@@ -151,7 +152,7 @@ func (m *Module) dispatch(id uint32, method string, run call) (any, error) {
 			// sin él y guardar dirá el conflicto.
 			late = func() (any, error) {
 				s.adoptDraft(loaded.kept, false)
-				return answer(s.view(), nil)
+				return module.Reply(s.view(), nil)
 			}
 		}
 	case "strategy.select", "strategy.save", "strategy.discard":

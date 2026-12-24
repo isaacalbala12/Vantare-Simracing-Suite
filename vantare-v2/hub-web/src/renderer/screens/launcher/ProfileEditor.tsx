@@ -40,7 +40,10 @@ export function ProfileEditor() {
   const { value, set, update, close } = useProfileEditorState();
   const toast = useToastManager();
   const [error, setError] = useState<string>();
-  const readInvalid = useRef(value?.restored ?? false);
+  // Una copia que nunca salió se guarda como la primera vez; si salió, no se repite.
+  const readInvalid = useRef(
+    !!value?.restored && (!value.preparedDuplicate || !!value.sent),
+  );
   const [confirmation, setConfirmation] = useState<{
     revision: string;
     source: EditorSnapshot;
@@ -157,7 +160,8 @@ export function ProfileEditor() {
       return;
     }
     busy.current = true;
-    set({ ...source, pending: true });
+    const attempted = { ...source, sent: true };
+    set({ ...attempted, pending: true });
     setError(undefined);
     try {
       const reply = await client.request({
@@ -175,7 +179,7 @@ export function ProfileEditor() {
     } catch (failure) {
       readInvalid.current = true;
       if (!alive.current) return;
-      set({ ...source, pending: false });
+      set({ ...attempted, pending: false });
       if (
         failure instanceof HostFailure &&
         failure.detail.kind === "launcherConflict"

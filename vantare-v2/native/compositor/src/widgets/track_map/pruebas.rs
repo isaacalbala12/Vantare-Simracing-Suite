@@ -633,6 +633,30 @@ fn cada_circuito_sale_al_detectarlo() {
     assert!(hay(&widget(&fabrica()).modelo(&f, en(0.0))));
 }
 
+/// Con el norte arriba, como en cualquier plano: reflejado, el circuito giraría al
+/// revés. Casi todos van en el sentido del reloj; estos, no.
+#[test]
+fn cada_circuito_gira_hacia_donde_gira() {
+    let a_izquierdas = ["Enzo", "Pace", "Americas", "COTA", "Daytona", "Laguna"];
+    for (_, trazado, largo, puntos) in pistas::todas() {
+        let m = widget(&fabrica()).modelo(&en_pista(trazado, largo, &puntos, 0.0), en(0.0));
+        let xy: Vec<f64> = m["pista"]
+            .as_array()
+            .expect("pista")
+            .iter()
+            .filter_map(Value::as_f64)
+            .collect();
+        let p = xy.as_chunks::<2>().0;
+        // En pantalla la y baja: el área positiva es el sentido del reloj.
+        let area: f64 = (0..p.len())
+            .map(|i| (p[i], p[(i + 1) % p.len()]))
+            .map(|(a, b)| a[0] * b[1] - b[0] * a[1])
+            .sum();
+        let izquierdas = a_izquierdas.iter().any(|n| trazado.contains(n));
+        assert_eq!(area < 0.0, izquierdas, "{trazado}");
+    }
+}
+
 /// Dos trazados del mismo recinto se distinguen por la longitud, o son el mismo.
 #[test]
 fn los_trazados_de_un_recinto_no_se_confunden() {
@@ -765,6 +789,9 @@ fn aprende_el_circuito_que_falta() {
     }
 }
 
+/// Qué pasa, si la vuelta vale y qué cambia en la foto según los metros.
+type Caso<'a> = (&'a str, bool, &'a dyn Fn(&mut Snapshot, f64));
+
 /// Boxes, teletransportes, atajos, sesión nueva o marcha atrás: esa vuelta no vale. La
 /// pausa no la estropea.
 #[test]
@@ -772,7 +799,6 @@ fn una_vuelta_rota_no_da_trazado() {
     let (largo, puntos) = de("Circuit de Barcelona");
     let pista = ("Circuito nuevo", largo, &puntos[..]);
     let medio = 1.5 * largo;
-    type Caso<'a> = (&'a str, bool, &'a dyn Fn(&mut Snapshot, f64));
     let casos: [Caso<'_>; 8] = [
         ("limpia", true, &|_, _| {}),
         ("pausa", true, &|f, d| {

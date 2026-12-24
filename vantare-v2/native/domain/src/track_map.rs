@@ -8,7 +8,8 @@ use crate::{CarId, Quality, Snapshot};
 const VIEWPORT: (f64, f64) = (320.0, 220.0);
 const PADDING: f64 = 12.0;
 
-/// Geometría externa en el mismo plano SI que `Car::pose` (metros).
+/// Geometría externa en el mismo plano SI que `Car::pose` (metros), con el norte en
+/// +y: se dibuja arriba. La sintética es un dibujo, con la y hacia abajo.
 /// No es telemetría; la escena de paridad la suministra explícitamente.
 pub struct Geometry<'a> {
     pub track_name: &'a str,
@@ -78,7 +79,7 @@ pub fn project_with_geometry(
     else {
         return vm;
     };
-    let Some(projection) = projection(geometry.points_m) else {
+    let Some(projection) = projection(geometry.points_m, !geometry.synthetic) else {
         return vm;
     };
     // No conservar texto oculto: cambiar el idioma no repinta un mapa sin aviso.
@@ -136,6 +137,8 @@ pub fn project_with_geometry(
 
 struct Projection {
     scale: f64,
+    /// Negativa con el norte arriba.
+    scale_y: f64,
     offset_x: f64,
     offset_y: f64,
 }
@@ -144,12 +147,12 @@ impl Projection {
     fn point(&self, x: f64, y: f64) -> Point {
         Point {
             x: x * self.scale + self.offset_x,
-            y: y * self.scale + self.offset_y,
+            y: y * self.scale_y + self.offset_y,
         }
     }
 }
 
-fn projection(points: &[(f64, f64)]) -> Option<Projection> {
+fn projection(points: &[(f64, f64)], north_up: bool) -> Option<Projection> {
     if points.len() < 3 || points.iter().any(|(x, y)| !x.is_finite() || !y.is_finite()) {
         return None;
     }
@@ -174,10 +177,16 @@ fn projection(points: &[(f64, f64)]) -> Option<Projection> {
         f64::INFINITY
     });
     let offset_x = PADDING + (width - span_x * scale) / 2.0 - min_x * scale;
-    let offset_y = PADDING + (height - span_y * scale) / 2.0 - min_y * scale;
+    let (scale_y, top) = if north_up {
+        (-scale, max_y)
+    } else {
+        (scale, min_y)
+    };
+    let offset_y = PADDING + (height - span_y * scale) / 2.0 - top * scale_y;
     (scale.is_finite() && scale > 0.0 && offset_x.is_finite() && offset_y.is_finite()).then_some(
         Projection {
             scale,
+            scale_y,
             offset_x,
             offset_y,
         },
@@ -902,9 +911,9 @@ mod tests {
             assert_eq!(
                 vm.outline,
                 [
-                    Point { x: 62.0, y: 12.0 },
-                    Point { x: 258.0, y: 12.0 },
-                    Point { x: 258.0, y: 208.0 }
+                    Point { x: 62.0, y: 208.0 },
+                    Point { x: 258.0, y: 208.0 },
+                    Point { x: 258.0, y: 12.0 }
                 ]
             );
             assert_eq!(vm.track_label.as_deref(), Some("Test Circuit"));
@@ -920,6 +929,19 @@ mod tests {
                     .len(),
                 3
             );
+        }
+    }
+
+    #[test]
+    fn the_real_world_is_drawn_north_up_and_the_demo_as_it_was_drawn() {
+        for (synthetic, first, last) in [(false, 208.0, 12.0), (true, 12.0, 208.0)] {
+            let geometry = Geometry {
+                synthetic,
+                ..geometry(POINTS)
+            };
+            let vm = project_with_geometry(&snapshot(), Preferences::default(), Some(&geometry));
+            assert!((vm.outline[0].y - first).abs() < 1e-9, "{synthetic}");
+            assert!((vm.outline[2].y - last).abs() < 1e-9, "{synthetic}");
         }
     }
 
@@ -969,7 +991,7 @@ mod tests {
             assert_eq!(vm.markers.len(), usize::from(visible));
             if visible {
                 let marker = &vm.markers[0];
-                assert_eq!(marker.point, Point { x: 62.0, y: 12.0 });
+                assert_eq!(marker.point, Point { x: 62.0, y: 208.0 });
                 assert_eq!(marker.id, CarId(7));
                 assert!(marker.is_player);
                 assert_eq!(marker.class_name.as_deref(), Some("LMP2"));

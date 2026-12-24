@@ -87,7 +87,7 @@ func (t *translator) needsRefresh(now time.Duration) bool {
 
 func (t *translator) observe(buffer []byte, build string, now time.Duration) (domain.Observation, error) {
 	f := &t.frame
-	if err := f.admit(buffer, build); err != nil {
+	if err := f.admit(buffer); err != nil {
 		return domain.Observation{}, err
 	}
 	if t.paused && f.clock.ok && f.clock != t.lastClock {

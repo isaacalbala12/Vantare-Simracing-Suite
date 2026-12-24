@@ -146,7 +146,7 @@ func TestLiveCadenceAndReconnect(t *testing.T) {
 	}
 }
 
-func TestProcessNameAndVersionArePinnedExactly(t *testing.T) {
+func TestProcessNameIsExactAndVersionIsReadable(t *testing.T) {
 	for name, want := range map[string]bool{
 		"Le Mans Ultimate.exe": true, "LE MANS ULTIMATE.EXE": true, "Xe Mans Ultimate.exe": false,
 		"Le Mans Ultimate.exe.bak": false, "Le Manſ Ultimate.exe": false,
@@ -154,12 +154,6 @@ func TestProcessNameAndVersionArePinnedExactly(t *testing.T) {
 		same(t, name, isLMU(name), want)
 	}
 	same(t, "formato", formatVersion(1<<16|4, 1<<16|3), "1.4.1.3")
-	for _, version := range []string{"1.3.0.0", "1.4.0.0", "1.4.1.3", "1.4.2.0"} {
-		same(t, version, verifiedBuild(version, version), true)
-	}
-	for _, pair := range [][2]string{{"1.4.2.1", "1.4.2.1"}, {"1.4.1.3", "1.4.0.0"}, {"1.4.1.2", "1.4.1.2"}} {
-		same(t, pair[0]+"/"+pair[1], verifiedBuild(pair[0], pair[1]), false)
-	}
 }
 
 // El handle retenido ve morir al proceso aunque su PID se reutilice, y la
@@ -208,7 +202,7 @@ func TestARejectedReadBetweenGoodOnesIsNotAChange(t *testing.T) {
 	good, build := frame47(t)
 	bad := slices.Clone(good)
 	put32(bad, 1736, -5) // un número de coches imposible
-	if new(frame).admit(bad, build) == nil {
+	if new(frame).admit(bad) == nil {
 		t.Fatal("la lectura mala se admite")
 	}
 	source := &scriptedSource{frame: good}
@@ -256,7 +250,7 @@ func TestSharedMemoryPathDoesNotAllocate(t *testing.T) {
 	dst, scratch := make([]byte, objectOutSize), make([]byte, objectOutSize)
 	copyFrame := func(target []byte) error { copy(target, raw); return nil }
 	var f frame
-	if err := f.admit(raw, build); err != nil || f.count != 47 {
+	if err := f.admit(raw); err != nil || f.count != 47 {
 		t.Fatalf("%d coches, %v", f.count, err)
 	}
 	now := time.Duration(0)
@@ -264,7 +258,7 @@ func TestSharedMemoryPathDoesNotAllocate(t *testing.T) {
 		if err := readStable(dst, scratch, copyFrame); err != nil {
 			t.Fatal(err)
 		}
-		if err := f.admit(dst, build); err != nil {
+		if err := f.admit(dst); err != nil {
 			t.Fatal(err)
 		}
 		// Una lectura repetida, sin nada que publicar.

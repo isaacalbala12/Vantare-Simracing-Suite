@@ -13,7 +13,7 @@ import (
 func admitted(t testing.TB, b []byte, build string) *frame {
 	t.Helper()
 	f := new(frame)
-	if err := f.admit(b, build); err != nil {
+	if err := f.admit(b); err != nil {
 		t.Fatal(err)
 	}
 	return f
@@ -242,7 +242,7 @@ func TestInconsistentGridsAreRejected(t *testing.T) {
 		b := real44(t)
 		test.edit(b)
 		f := new(frame)
-		if err := f.admit(b, "1.3.0.0"); err != test.want {
+		if err := f.admit(b); err != test.want {
 			t.Errorf("%s: %v", test.name, err)
 		} else if err == nil && (f.count != 43 || f.discarded != 1 || f.player != 42) {
 			t.Errorf("%s: %d coches, %d descartados, jugador %d", test.name, f.count, f.discarded, f.player)
@@ -255,10 +255,10 @@ func TestInconsistentGridsAreRejected(t *testing.T) {
 func TestMutatedAndTruncatedFramesNeverPanic(t *testing.T) {
 	random := rand.New(rand.NewPCG(0x2545f491, 0x4f6cdd1d))
 	f := new(frame)
-	for file, build := range map[string]string{"lmu-fixture.bin": "1.3.0.0", track1420: "1.4.2.0"} {
+	for file := range map[string]string{"lmu-fixture.bin": "1.3.0.0", track1420: "1.4.2.0"} {
 		original := fixture(t, fixtureRoot+file)
 		for keep := 0; keep < len(original); {
-			_ = f.admit(original[:keep:keep], build)
+			_ = f.admit(original[:keep:keep])
 			if keep < 4096 {
 				keep++
 			} else {
@@ -272,7 +272,7 @@ func TestMutatedAndTruncatedFramesNeverPanic(t *testing.T) {
 				touched[i] = random.IntN(len(b))
 				b[touched[i]] = byte(random.Uint32())
 			}
-			_ = f.admit(b, build)
+			_ = f.admit(b)
 			for _, at := range touched {
 				b[at] = original[at]
 			}

@@ -12,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"vantare/core/internal/adapter"
 	"vantare/core/internal/domain"
 )
 
@@ -157,13 +156,30 @@ func TestCapturesDoNotInventPhaseOrClearFlags(t *testing.T) {
 	}
 }
 
-func TestUnverifiedBuildIsRejectedNotRead(t *testing.T) {
-	r := NewReplay("1.4.2.1", []ReplayEvent{{Kind: ReplayEventShm, Frame: fixture(t, fixtureRoot+track1420)}})
-	if _, ok, err := r.Poll(0); ok || err != adapter.RejectedError(errBuild.Error()) {
-		t.Errorf("%v", err)
+// Una versión nueva de LMU se lee igual. Si su memoria ha cambiado de forma, el
+// contenido no cuadra y se rechaza, sea cual sea el número.
+func TestAnyBuildIsReadAndAnotherLayoutIsRejected(t *testing.T) {
+	raw := fixture(t, fixtureRoot+track1420)
+	for _, build := range []string{"1.5.0.0", "9.9.9.9", ""} {
+		r := NewReplay(build, []ReplayEvent{{Kind: ReplayEventShm, Frame: raw}})
+		if o, ok, err := r.Poll(0); !ok || err != nil || len(o.State.Cars) != 43 {
+			t.Errorf("%q: %v, %v", build, ok, err)
+		}
 	}
-	if _, ok, err := r.Poll(0); ok || err != nil {
-		t.Errorf("sin más eventos: %v", err)
+	for _, moved := range []struct {
+		name       string
+		at, amount int
+	}{
+		{"campo nuevo antes de los coches", scoringBase, 8},
+		{"campo nuevo antes de la telemetría", telemetryBase, 4},
+		{"coche más largo", scoringBase + scoringStride, 8},
+		{"telemetría más larga", telemetryBase + telemetryStride, 8},
+	} {
+		other := append(append(slices.Clone(raw[:moved.at]), make([]byte, moved.amount)...), raw[moved.at:]...)
+		r := NewReplay("9.9.9.9", []ReplayEvent{{Kind: ReplayEventShm, Frame: other[:len(raw)]}})
+		if o, ok, err := r.Poll(0); ok && err == nil && len(o.State.Cars) > 1 {
+			t.Errorf("%s: se han leído %d coches", moved.name, len(o.State.Cars))
+		}
 	}
 }
 

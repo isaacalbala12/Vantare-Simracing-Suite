@@ -29,10 +29,6 @@ func openRunning() (*runningSource, error) {
 	if err != nil {
 		return nil, openError(err)
 	}
-	if !verifiedBuild(source.build, source.product) {
-		_ = source.Close()
-		return nil, adapter.RejectedError(fmt.Sprintf("build de LMU %s sin layout verificado", source.build))
-	}
 	return source, nil
 }
 
@@ -171,9 +167,6 @@ func isLMU(name string) bool {
 	const executable = "Le Mans Ultimate.exe"
 	return len(name) == len(executable) && strings.EqualFold(name, executable)
 }
-
-// verifiedBuild: build fijada, con versión de archivo y de producto idénticas.
-func verifiedBuild(file, product string) bool { return file == product && supportsBuild(file) }
 
 func formatVersion(ms, ls uint32) string {
 	return fmt.Sprintf("%d.%d.%d.%d", ms>>16, ms&65535, ls>>16, ls&65535)

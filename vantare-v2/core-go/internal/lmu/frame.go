@@ -46,19 +46,10 @@ const (
 
 var (
 	errShortFrame   = errors.New("buffer LMU más corto que el layout")
-	errBuild        = errors.New("build de LMU sin layout verificado")
 	errVehicleCount = errors.New("número de coches fuera de rango")
 	errTrack        = errors.New("nombre de circuito inválido")
 	errGrid         = errors.New("parrilla inconsistente")
 )
-
-func supportsBuild(build string) bool {
-	switch build {
-	case "1.3.0.0", "1.4.0.0", "1.4.1.3", "1.4.2.0":
-		return true
-	}
-	return false
-}
 
 type frame struct {
 	track                string
@@ -109,12 +100,12 @@ type inputs struct {
 	body                                                                 optional[float64]
 }
 
-func (f *frame) admit(b []byte, build string) error {
+// admit lee una imagen de cualquier versión de LMU: el número no dice si la
+// memoria ha cambiado de forma. Lo dice el contenido: si no cuadran los coches,
+// los puestos o los identificadores de las dos tablas, se rechaza entera.
+func (f *frame) admit(b []byte) error {
 	if len(b) < objectOutSize {
 		return errShortFrame
-	}
-	if !supportsBuild(build) {
-		return errBuild
 	}
 	count := int(i32(b, 1736))
 	if count < 0 || count > maxVehicles {

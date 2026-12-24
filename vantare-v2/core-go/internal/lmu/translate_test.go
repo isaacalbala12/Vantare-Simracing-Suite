@@ -360,9 +360,6 @@ func TestUnusableFrameDoesNotTouchTheState(t *testing.T) {
 	if _, err := tr.observe(real44(t)[:100], build13, ms(20)); err != errShortFrame {
 		t.Errorf("corto: %v", err)
 	}
-	if _, err := tr.observe(real44(t), "9.9.9.9", ms(20)); err != errBuild {
-		t.Errorf("build: %v", err)
-	}
 	after := see(t, &tr, real44(t), build13, ms(40))
 	same(t, "sesión", after.State.Session.ID, good.State.Session.ID)
 	if !slices.Equal(carIDs(after), carIDs(good)) {

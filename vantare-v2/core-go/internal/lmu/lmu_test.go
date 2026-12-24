@@ -68,13 +68,8 @@ func TestFixtureAdmission(t *testing.T) {
 			if has(obs.State.Session.State) || has(obs.State.Flags) {
 				t.Fatal("fase o banderas sin evidencia")
 			}
-			for _, build := range []string{"1.4.0.1", "1.4.1.0", "1.4.1.2", "1.4.2.1", "", "2.0.0.0"} {
-				if err := tr.frame.admit(raw, build); err != errBuild {
-					t.Fatalf("build %q: %v", build, err)
-				}
-			}
 			for _, n := range []int{0, 1736, objectOutSize - 1} {
-				if err := tr.frame.admit(raw[:n], test.build); err != errShortFrame {
+				if err := tr.frame.admit(raw[:n]); err != errShortFrame {
 					t.Fatalf("prefijo %d: %v", n, err)
 				}
 			}
@@ -100,7 +95,7 @@ func TestFixtureAdmission(t *testing.T) {
 	} {
 		b := bytes.Clone(raw)
 		edit(b)
-		if err := tr.frame.admit(b, "1.3.0.0"); err != errGrid && err != errVehicleCount {
+		if err := tr.frame.admit(b); err != errGrid && err != errVehicleCount {
 			t.Fatalf("parrilla corrupta: %v", err)
 		}
 	}
@@ -408,7 +403,7 @@ func BenchmarkSnapshot47(b *testing.B) {
 	dst, scratch := make([]byte, objectOutSize), make([]byte, objectOutSize)
 	snapshot := func(target []byte) error { copy(target, raw); return nil }
 	var f frame
-	if err := f.admit(raw, build); err != nil || f.count != 47 {
+	if err := f.admit(raw); err != nil || f.count != 47 {
 		b.Fatalf("fixture: %d, %v", f.count, err)
 	}
 	b.Run("Copy", func(b *testing.B) {
@@ -426,7 +421,7 @@ func BenchmarkSnapshot47(b *testing.B) {
 			if err := readStable(dst, scratch, snapshot); err != nil {
 				b.Fatal(err)
 			}
-			if err := f.admit(dst, build); err != nil {
+			if err := f.admit(dst); err != nil {
 				b.Fatal(err)
 			}
 		}

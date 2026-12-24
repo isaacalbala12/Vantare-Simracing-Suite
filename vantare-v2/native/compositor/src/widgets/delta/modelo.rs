@@ -1,6 +1,7 @@
 //! De la foto al modelo: los textos y medidas de esta foto, y lo que se
 //! recuerda entre una y otra.
 #![allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
+#![allow(clippy::many_single_char_names)] // Tablero, ajustes, momento, modelo.
 use serde_json::{Map, Value, json};
 use vantare_domain::delta::{
     self, Banner, Board, Event, Pause, Phase, Reference, Sector, SectorTone, Tone,

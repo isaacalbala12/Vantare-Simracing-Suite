@@ -3,6 +3,7 @@
 //!
 //! Cada cosa que cambia sola va en su capa: con una centésima más se repintan
 //! el número, la predicha y el relleno de la barra, nunca el panel.
+#![allow(clippy::many_single_char_names)] // Geometría: x, y, w, h, o, t.
 use serde_json::{Value, json};
 use vantare_domain::SourceState;
 use vantare_domain::delta::{Board, Phase, Reference};

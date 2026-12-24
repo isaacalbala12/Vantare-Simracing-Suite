@@ -1,5 +1,7 @@
 //! El aspecto Eficiencia (280 × 96), con la geometría de
 //! `native/ui/src/delta/view.rs`: instrumento y cápsula.
+// `Obra` se pasa igual en los dos aspectos, mida lo que mida (como `comun`).
+#![allow(clippy::trivially_copy_pass_by_ref, clippy::many_single_char_names)]
 use serde_json::{Value, json};
 
 use super::diseno::separadores;

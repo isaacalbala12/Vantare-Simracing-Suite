@@ -17,7 +17,7 @@ use vantare_domain::{Snapshot, SourceState};
 use super::diseno;
 use super::eficiencia;
 use super::movimiento::Movimiento;
-use crate::comun::pausa::{Pausa, Pintado};
+use crate::comun::pausa::{Foto, Pausa, Pintado};
 use crate::widgets::Momento;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -113,7 +113,7 @@ impl Memoria {
         self.activa
     }
 
-    pub fn pintar(&mut self, foto: &Snapshot, a: &Ajustes, m: Momento) -> Value {
+    pub fn pintar(&mut self, foto: &dyn Foto, a: &Ajustes, m: Momento) -> Value {
         let t = m.ahora;
         let calcular = |f: &Snapshot, r: &Reference| delta::project_reference(f, a.prefs, *r);
         let hecho = self

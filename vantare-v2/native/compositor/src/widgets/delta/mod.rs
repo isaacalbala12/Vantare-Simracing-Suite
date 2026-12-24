@@ -2,12 +2,12 @@
 //! dominio (`vantare_domain::delta`); aquí, lo que recuerda entre fotos
 //! (`movimiento`), los textos (`modelo`) y el dibujo de sus dos aspectos.
 use serde_json::Value;
-use vantare_domain::Snapshot;
 use vantare_domain::format::Preferences;
 use vantare_domain::widget_settings::look::Look;
 use vantare_domain::widget_settings::{Kind, Settings, delta};
 
 use super::{Definicion, Momento, Widget};
+use crate::comun::pausa::Foto;
 use crate::receta::{self, Carga};
 
 mod diseno;
@@ -79,7 +79,7 @@ impl Widget for Delta {
         })
     }
 
-    fn modelo(&mut self, foto: &Snapshot, momento: Momento) -> Value {
+    fn modelo(&mut self, foto: &dyn Foto, momento: Momento) -> Value {
         self.memoria.pintar(foto, &self.ajustes, momento)
     }
 

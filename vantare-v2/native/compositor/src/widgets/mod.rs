@@ -3,10 +3,10 @@
 //! Un widget no sabe de ventanas, permisos, pantallas ni relevo: recibe la foto
 //! y devuelve su modelo. Lo demás lo pone `crate::anfitrion`, igual para todos.
 use serde_json::Value;
-use vantare_domain::Snapshot;
 use vantare_domain::format::Preferences;
 use vantare_domain::widget_settings::{Kind, Settings};
 
+use crate::comun::pausa::Foto;
 use crate::receta::Carga;
 
 pub mod delta;
@@ -38,7 +38,7 @@ pub trait Widget {
     /// El diseño para los ajustes de ahora, ya validado.
     fn receta(&self, zoom: f32) -> Result<Carga, String>;
     /// El modelo de esta foto. El anfitrión pone después `en_garaje`.
-    fn modelo(&mut self, foto: &Snapshot, momento: Momento) -> Value;
+    fn modelo(&mut self, foto: &dyn Foto, momento: Momento) -> Value;
     /// El modelo sin datos, con un texto: «Esperando al simulador», sin acceso.
     fn sin_datos(&self, texto: &str) -> Value;
     /// Algo caduca sin foto nueva (destellos, pulso): se le vuelve a pedir el

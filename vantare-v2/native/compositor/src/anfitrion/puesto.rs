@@ -1,6 +1,7 @@
 //! Un widget de la disposición con su ventana. Todo lo que ejecuta código del
 //! widget o lo pinta va protegido: un pánico apaga este puesto y ningún otro.
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::rc::Rc;
 use std::sync::Arc;
 
 use serde_json::{Value, json};
@@ -66,7 +67,7 @@ pub struct Puesto<S> {
     /// vería la tabla de antes de ocultarse.
     viva: Option<Arc<Snapshot>>,
     foto: Option<Arc<Snapshot>>,
-    tabla: Option<Value>,
+    tabla: Option<Rc<Value>>,
     /// Se ve algo de este widget; si no, ni se calcula ni se pinta.
     visible: bool,
     /// Hay foto o ajustes que la tabla todavía no recoge.
@@ -168,7 +169,7 @@ impl<S: Superficie> Puesto<S> {
 
     #[cfg(test)]
     pub fn tabla(&self) -> Option<&Value> {
-        self.tabla.as_ref()
+        self.tabla.as_deref()
     }
 
     pub fn apagado(&self) -> bool {
@@ -240,7 +241,7 @@ impl<S: Superficie> Puesto<S> {
             reducido: self.reducido,
         };
         let gasto = Gasto::empezar();
-        self.tabla = self.con_widget(|w| w.modelo(&foto, momento));
+        self.tabla = self.con_widget(|w| w.modelo(&foto, momento)).map(Rc::new);
         self.calculado = ahora;
         self.tarda += gasto.segundos();
     }
@@ -549,7 +550,7 @@ impl<S: Superficie> Puesto<S> {
     }
 
     /// Lo que toca enseñar ahora mismo.
-    fn escaparate(&mut self, e: Escaparate<'_>) -> Option<Value> {
+    fn escaparate(&mut self, e: Escaparate<'_>) -> Option<Rc<Value>> {
         let idioma = self.prefs.language;
         let contenido = conducta::contenido(e.producto, self.permitido);
         let visible = self.visible;
@@ -566,11 +567,13 @@ impl<S: Superficie> Puesto<S> {
         let tabla = self.tabla.clone();
         self.con_widget(|w| {
             let mut m = if contenido == Contenido::AvisoSinAcceso {
-                w.sin_datos(sin_acceso(idioma))
+                Rc::new(w.sin_datos(sin_acceso(idioma)))
             } else {
-                tabla.unwrap_or_else(|| w.sin_datos(waiting_text(idioma, false)))
+                tabla.unwrap_or_else(|| Rc::new(w.sin_datos(waiting_text(idioma, false))))
             };
-            m["en_garaje"] = json!(!visible);
+            if m["en_garaje"] != !visible {
+                Rc::make_mut(&mut m)["en_garaje"] = json!(!visible);
+            }
             m
         })
     }

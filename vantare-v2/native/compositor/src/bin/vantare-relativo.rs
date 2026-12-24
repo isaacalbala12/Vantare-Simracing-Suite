@@ -307,7 +307,7 @@ mod programa {
                     if derechos.as_ref().is_none_or(|d| d.permitido) {
                         foto.clone_from(&ultima);
                     }
-                    tabla = foto.as_deref().map(|f| memoria.pintar(f, &ajustes, ahora));
+                    tabla = foto.as_ref().map(|f| memoria.pintar(f, &ajustes, ahora));
                     if let Some(l) = &lienzo {
                         l.opacidad(&layout);
                     }
@@ -320,7 +320,7 @@ mod programa {
                         l.reducido = reducido;
                     }
                     memoria.reducida = reducido;
-                    tabla = foto.as_deref().map(|f| memoria.pintar(f, &ajustes, ahora));
+                    tabla = foto.as_ref().map(|f| memoria.pintar(f, &ajustes, ahora));
                     pendiente = true;
                 }
                 if let Some(p) = &mut presentacion {
@@ -337,7 +337,7 @@ mod programa {
                     pendiente = true;
                     if derechos.as_ref().is_some_and(|d| d.permitido) {
                         foto.clone_from(&ultima);
-                        tabla = foto.as_deref().map(|f| memoria.pintar(f, &ajustes, ahora));
+                        tabla = foto.as_ref().map(|f| memoria.pintar(f, &ajustes, ahora));
                     } else {
                         // Nada de antes vuelve a verse al recuperarlos.
                         memoria.olvidar();
@@ -346,7 +346,7 @@ mod programa {
                 }
                 // Destellos y pulso caducan sin foto nueva.
                 if memoria.activa() {
-                    tabla = foto.as_deref().map(|f| memoria.pintar(f, &ajustes, ahora));
+                    tabla = foto.as_ref().map(|f| memoria.pintar(f, &ajustes, ahora));
                     pendiente = true;
                 }
             }
@@ -365,7 +365,7 @@ mod programa {
                 ajustes = disposicion::ajustes(&layout);
                 (sitio, instancia_visible) = colocar(&layout, &ajustes, &monitores);
                 ajustes.zoom = sitio.zoom;
-                tabla = foto.as_deref().map(|f| memoria.pintar(f, &ajustes, ahora));
+                tabla = foto.as_ref().map(|f| memoria.pintar(f, &ajustes, ahora));
                 // Nace escondida si la enseña el acuse del programa actual.
                 match Lienzo::nuevo(sitio, &ajustes, enlace.is_none()) {
                     Ok((mut nuevo, propia)) => {

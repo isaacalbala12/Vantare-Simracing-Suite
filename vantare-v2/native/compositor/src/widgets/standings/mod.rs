@@ -30,7 +30,7 @@ use vantare_domain::widget_settings::{Kind, Settings};
 
 use super::{Definicion, Momento, Widget};
 use crate::comun::obra::{Diseno, PAUSA};
-use crate::comun::pausa::{Pausa, Pintado};
+use crate::comun::pausa::{Foto, Pausa, Pintado};
 use crate::receta::{self, Carga};
 
 mod diseno;
@@ -257,7 +257,7 @@ impl Widget for Clasificacion {
         })
     }
 
-    fn modelo(&mut self, foto: &Snapshot, momento: Momento) -> Value {
+    fn modelo(&mut self, foto: &dyn Foto, momento: Momento) -> Value {
         let mut pausa = std::mem::take(&mut self.pausa);
         let hecho = pausa.pintar(
             foto,

@@ -1,11 +1,11 @@
 //! El Relative. Su modelo y su diseño son los de `vantare-relativo`
 //! (`crate::datos`) mientras ese programa exista.
 use serde_json::Value;
-use vantare_domain::Snapshot;
 use vantare_domain::format::Preferences;
 use vantare_domain::widget_settings::{Kind, Settings, relative};
 
 use super::{Definicion, Momento, Widget};
+use crate::comun::pausa::Foto;
 use crate::datos::modelo::{Ajustes, Memoria, modelo_de_texto};
 use crate::datos::{diseno, recursos};
 use crate::receta::Carga;
@@ -56,7 +56,7 @@ impl Widget for Relative {
         recursos::receta_de(&self.ajustes, zoom)
     }
 
-    fn modelo(&mut self, foto: &Snapshot, momento: Momento) -> Value {
+    fn modelo(&mut self, foto: &dyn Foto, momento: Momento) -> Value {
         self.ajustes.zoom = momento.zoom;
         self.memoria.reducida = momento.reducido;
         self.memoria.pintar(foto, &self.ajustes, momento.ahora)

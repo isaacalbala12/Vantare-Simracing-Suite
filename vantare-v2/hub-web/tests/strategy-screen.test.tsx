@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   cleanup,
   fireEvent,
@@ -48,12 +49,21 @@ function clientFor(
   });
   return Object.assign(request, { host });
 }
-const shell = (request: ReturnType<typeof clientFor>) => (
-  <SectionChromeProvider>
-    <SectionTabsSlot />
-    <StrategyScreen client={{ request }} />
-  </SectionChromeProvider>
-);
+// una caché por prueba, como la de la app: guarda lo que está a medias
+let cache = new QueryClient();
+afterEach(() => {
+  cache = new QueryClient();
+});
+const shell = (request: ReturnType<typeof clientFor>) => {
+  return (
+    <QueryClientProvider client={cache}>
+      <SectionChromeProvider>
+        <SectionTabsSlot />
+        <StrategyScreen client={{ request }} />
+      </SectionChromeProvider>
+    </QueryClientProvider>
+  );
+};
 function mount(...args: Parameters<typeof clientFor>) {
   const request = clientFor(...args);
   render(shell(request));
@@ -66,12 +76,12 @@ function fill(values: Record<string, string>) {
     fireEvent.change(
       screen.getByRole(name === "Circuito" ? "combobox" : "textbox", { name }),
       {
-      target: { value },
+        target: { value },
       },
     );
 }
 async function openWizard() {
-  await screen.findByRole("heading", { name: "Tus estrategias" });
+  await screen.findByRole("button", { name: "Nueva estrategia" });
   click("Nueva estrategia");
   click("Continuar");
 }
@@ -97,7 +107,7 @@ function completeWizard() {
 
 it.each([
   ["empty", "Aún no tienes estrategias", true],
-  ["ready", "Guardadas", true],
+  ["ready", "Practice", true],
   [
     "recovered",
     "Tu archivo de estrategias estaba dañado y no se podía leer",
@@ -109,9 +119,11 @@ it.each([
   mount(scene);
   await screen.findByText(content, { exact: true });
   expect((button("Guardar") as HTMLButtonElement).disabled).toBe(true);
-  expect(
-    !!screen.queryByRole("button", { name: /^(Nueva estrategia|Empezar)$/ }),
-  ).toBe(canCreate);
+  // «Nueva estrategia» está en el menú de arriba o, sin ninguna, en la página
+  if (scene === "empty")
+    expect(!!screen.queryByRole("button", { name: "Nueva estrategia" })).toBe(
+      canCreate,
+    );
   expect(screen.getAllByRole("status")).toHaveLength(1);
 });
 
@@ -342,21 +354,22 @@ async function openRace() {
   fireEvent.click(screen.getByRole("tab", { name: "Datos" }));
 }
 const field = (name: string) =>
-  screen.getByRole(name === "Circuito" ? "combobox" : "textbox", { name }) as HTMLInputElement;
+  screen.getByRole(name === "Circuito" ? "combobox" : "textbox", {
+    name,
+  }) as HTMLInputElement;
 
-it("shows four cards from the active form and distinguishes the estimated laps", async () => {
+it("shows the data of the active variant and distinguishes the estimated laps", async () => {
   mount("ready", undefined, false, (view) => {
     if (view.form) view.form.fields.fuelCapacityLiters = "82.0";
     return view;
   });
   await openRace();
-  for (const name of ["Carrera", "Coche", "Boxes", "Piloto"])
-    expect(screen.getByRole("heading", { name })).toBeTruthy();
-  expect(screen.getByText("82 L · 1,83 L/v")).toBeTruthy();
-  expect(screen.getByText("90 min · 3 vueltas")).toBeTruthy();
-  expect(screen.getByText("1:30,472 por vuelta")).toBeTruthy();
-  edit();
+  for (const name of ["Coche", "Boxes", "Carrera", "Piloto y estrategia"])
+    expect(screen.getByRole("group", { name })).toBeTruthy();
   expect(field("Depósito").value).toBe("82");
+  expect(field("Vueltas que vas a dar").value).toBe("3");
+  expect(field("Duración").value).toBe("90");
+  expect(screen.getByText(/Vueltas ≈ duración ÷ ritmo/)).toBeTruthy();
   expect(document.body.textContent).not.toMatch(/[a-z]:[\\/]|\\\\/i);
 });
 
@@ -396,9 +409,7 @@ it("keeps invalid edits local, then restores the saved values and the triggering
   }
   fill({ "Ritmo por vuelta": "90,472" });
   expect(laps.value).toBe("3");
-  const date = screen.getByText("Fecha y hora de inicio");
-  expect(date.closest("a, [role=link]")).toBeNull();
-  expect(field("Salida").getAttribute("aria-describedby")).toBe(date.id);
+  expect(field("Salida").title).toBe("Fecha y hora de inicio");
   fill({ Depósito: "" });
   click("Confirmar datos");
   expect(field("Depósito").getAttribute("aria-invalid")).toBe("true");
@@ -407,8 +418,8 @@ it("keeps invalid edits local, then restores the saved values and the triggering
     request.mock.calls.some(([r]) => r.method === "strategy.confirm"),
   ).toBe(false);
   click("Cancelar edición");
-  expect(document.activeElement).toBe(button("Editar coche"));
-  expect(screen.getByText("90 min · 3 vueltas")).toBeTruthy();
+  expect(field("Depósito").value).toBe("82");
+  expect(field("Duración").value).toBe("90");
 });
 
 it("confirms the complete fields of the active variant and uses the returned view", async () => {
@@ -422,7 +433,7 @@ it("confirms the complete fields of the active variant and uses the returned vie
     "Ritmo por vuelta": "91,5",
   });
   click("Confirmar datos");
-  await screen.findByRole("heading", { name: "Copa Fuji" });
+  await screen.findByText("Copa Fuji", { selector: ".strategy-menu-name" });
   expect(
     request.mock.calls.find(([r]) => r.method === "strategy.confirm")?.[0],
   ).toMatchObject({
@@ -452,9 +463,9 @@ it("confirms the complete fields of the active variant and uses the returned vie
       serviceMode: "parallel",
     },
   });
-  expect(screen.getByText("82,5 L · 1,83 L/v")).toBeTruthy();
-  expect(screen.getByText("90 min · 120 vueltas")).toBeTruthy();
-  expect(screen.getByText("1:31,500 por vuelta")).toBeTruthy();
+  expect(field("Depósito").value).toBe("82,5");
+  expect(field("Vueltas que vas a dar").value).toBe("120");
+  expect(field("Ritmo por vuelta").value).toBe("91,5");
   expect(screen.getByRole("status").textContent).toBe("Datos confirmados.");
   expect(screen.getByText("Sin guardar")).toBeTruthy();
 });
@@ -482,8 +493,10 @@ it("edits every confirmable value and offers no control for team or variant mode
   mount("ready");
   await openRace();
   edit();
-  // 13 fields − team − variantMode + 15 inputs − serviceMode = 25 text boxes.
-  expect(screen.getAllByRole("textbox")).toHaveLength(25);
+  // 13 fields − team − variantMode − track + 15 inputs − serviceMode = 24.
+  // el circuito se elige de una lista
+  expect(screen.getAllByRole("textbox")).toHaveLength(24);
+  expect(screen.getByRole("combobox", { name: "Circuito" })).toBeTruthy();
   expect(screen.getAllByRole("radio")).toHaveLength(2);
   expect(screen.queryByText(/Equipo|Modo de la estrategia/)).toBeNull();
   expect(
@@ -523,29 +536,6 @@ it("does not mark a focused field without an error as invalid", async () => {
   fireEvent.change(deposit, { target: { value: "85" } });
   expect(deposit.getAttribute("aria-invalid")).toBeNull();
   expect(screen.queryByRole("alert")).toBeNull();
-});
-
-it("moves focus to the editing title, which is not a control, and returns it to Editar", async () => {
-  mount("ready");
-  await openRace();
-  edit();
-  const title = screen.getByRole("heading", {
-    name: "Editando los datos de la carrera",
-  });
-  expect(title.getAttribute("tabindex")).toBe("-1");
-  expect(document.activeElement).toBe(title);
-  click("Cancelar edición");
-  expect(document.activeElement).toBe(button("Editar carrera"));
-});
-
-it("returns focus to the Editar button that opened the form after confirming", async () => {
-  mount("ready");
-  await openRace();
-  edit();
-  fill({ "Nombre del piloto": "Pilot Two" });
-  click("Confirmar datos");
-  await screen.findByText("Pilot Two (PI)");
-  expect(document.activeElement).toBe(button("Editar piloto"));
 });
 
 // ---- E4c-1 review: conflict, exact payload, lock, resets and validators ----
@@ -593,7 +583,9 @@ it("keeps the draft and says the data changed when confirming hits a conflict", 
   expect(document.body.textContent).not.toContain("No se ha guardado");
   click("Cancelar edición");
   expect(screen.queryByRole("alert")).toBeNull();
-  expect(screen.getByRole("heading", { name: "Cambiado fuera" })).toBeTruthy();
+  expect(
+    screen.getByText("Cambiado fuera", { selector: ".strategy-menu-name" }),
+  ).toBeTruthy();
 });
 
 it("resets the editor when the form disappears under it", async () => {
@@ -619,9 +611,7 @@ it("resets the editor when the client changes", async () => {
   await openRace();
   edit();
   view.rerender(shell(clientFor("ready")));
-  expect(
-    await screen.findByRole("button", { name: "Editar carrera" }),
-  ).toBeTruthy();
+  expect(await screen.findByRole("button", { name: "Ver plan" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Cancelar edición" })).toBeNull();
   expect(disabled(button("Más acciones de archivo"))).toBe(false);
 });
@@ -669,7 +659,7 @@ it("sends every field and every input to the right place, all values different",
   fill(allFields);
   fireEvent.click(screen.getByRole("radio", { name: "Uno tras otro" }));
   click("Confirmar datos");
-  await screen.findByRole("heading", { name: "Copa Fuji" });
+  await screen.findByText("Copa Fuji", { selector: ".strategy-menu-name" });
   const sent = confirmSent(request);
   expect(sent.fields).toEqual({
     name: "Copa Fuji",
@@ -771,10 +761,13 @@ it("blocks everything else while the form has unconfirmed data", async () => {
   );
   expect(disabled(button("Más acciones de archivo"))).toBe(true);
   expect(disabled(button("Guardar"))).toBe(true);
-  expect(disabled(button("← Tus estrategias"))).toBe(true);
-  expect(disabled(screen.getByRole("combobox", { name: "Estrategia" }))).toBe(
-    true,
-  );
+  expect(
+    disabled(
+      document
+        .querySelector(".strategy-menu-name")
+        ?.closest("button") as HTMLElement,
+    ),
+  ).toBe(true);
   fireEvent.click(screen.getByRole("tab", { name: "Plan" }));
   expect(
     screen.getByRole("tab", { name: "Datos" }).getAttribute("aria-selected"),
@@ -828,7 +821,7 @@ it("aligns the renderer with the host rules: positive rates, control characters,
   fill({
     "Velocidad de repostaje": "0",
     "Velocidad de recarga de energía": "0",
-    Circuito: "Fu\u0007ji",
+    "Clase o coche": "Fu\u0007ji",
     "Nombre de la carrera": "é".repeat(257),
   });
   click("Confirmar datos");
@@ -836,7 +829,7 @@ it("aligns the renderer with the host rules: positive rates, control characters,
   for (const name of [
     "Velocidad de repostaje",
     "Velocidad de recarga de energía",
-    "Circuito",
+    "Clase o coche",
     "Nombre de la carrera",
   ])
     expect(field(name).getAttribute("aria-invalid")).toBe("true");
@@ -969,7 +962,7 @@ it("confirms again after a conflict with the revision of the replaced view", asy
   expect(second.revision).not.toBe(first.revision);
   expect(second.fields.fuelCapacityLiters).toBe("90");
   expect(screen.queryByRole("alert")).toBeNull();
-  expect(screen.getByText("90 L · 1,83 L/v")).toBeTruthy();
+  expect(field("Depósito").value).toBe("90");
 });
 
 it("does not keep the draft of one strategy when the new view has another active one", async () => {

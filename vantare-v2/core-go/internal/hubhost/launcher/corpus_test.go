@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"vantare/core/internal/hubhost/corpustest"
+	"vantare/core/internal/hubhost/module"
 	"vantare/core/internal/hubhost/strict"
 )
 
@@ -13,7 +14,7 @@ func TestCorpus(t *testing.T) {
 		BaseRevision string `json:"baseRevision"`
 	}
 	empty := func() any { return &struct{}{} }
-	view := func() any { return &valueOf[View]{} }
+	view := func() any { return &module.Value[View]{} }
 	requests := map[string]func() any{
 		"launcher.get": empty, "launcher.scan": empty, "launcher.catalog": empty, "launcher.favorite": empty,
 		"launcher.app.get": func() any { return &target{} }, "launcher.app.pick": func() any { return &target{} },
@@ -73,13 +74,13 @@ func TestCorpus(t *testing.T) {
 		"launcher.app.favorite": view, "launcher.profile.delete": view, "launcher.profile.duplicate": view,
 		"launcher.profile.favorite": view, "launcher.profile.option": view, "launcher.trigger": view,
 		"launcher.profile.save":             view,
-		"launcher.catalog":                  func() any { return &valueOf[catalogView]{} },
-		"launcher.app.get":                  func() any { return &valueOf[appEditor]{} },
-		"launcher.app.pick":                 func() any { return &valueOf[*PickedApp]{} },
-		"launcher.profile.get":              func() any { return &valueOf[editorView]{} },
-		"launcher.profile.prepareDuplicate": func() any { return &valueOf[prepared]{} },
+		"launcher.catalog":                  func() any { return &module.Value[catalogView]{} },
+		"launcher.app.get":                  func() any { return &module.Value[appEditor]{} },
+		"launcher.app.pick":                 func() any { return &module.Value[*PickedApp]{} },
+		"launcher.profile.get":              func() any { return &module.Value[editorView]{} },
+		"launcher.profile.prepareDuplicate": func() any { return &module.Value[prepared]{} },
 		"launcher.launch":                   func() any { return &accepted{} }, "launcher.favorite": func() any { return &accepted{} },
-		"launcher.launchChecked": func() any { return &valueOf[Queued]{} },
+		"launcher.launchChecked": func() any { return &module.Value[Queued]{} },
 	}
 	for _, m := range corpustest.Messages(t, "launcher") {
 		var kind func() any

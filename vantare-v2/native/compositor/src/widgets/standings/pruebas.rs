@@ -67,7 +67,12 @@ fn tres_clases() -> Snapshot {
                 seconds: f64::from(puesto - 1) * 1.5,
             });
             c.tyre_compound = Quality::Reliable(
-                [TyreCompound::Soft, TyreCompound::Medium, TyreCompound::Hard, TyreCompound::Wet][i],
+                [
+                    TyreCompound::Soft,
+                    TyreCompound::Medium,
+                    TyreCompound::Hard,
+                    TyreCompound::Wet,
+                ][i],
             );
             coches.push(c);
         }
@@ -81,6 +86,7 @@ fn en_sesion(mut foto: Snapshot, tipo: SessionKind) -> Snapshot {
     foto
 }
 
+#[allow(clippy::unnecessary_wraps)] // Así lo guardan los ajustes.
 fn columnas(metricas: &[&str]) -> Option<Vec<ColumnSetting>> {
     Some(
         metricas
@@ -294,7 +300,7 @@ fn con_mas_clases_de_las_reservadas_nada_se_sale() {
             };
             let mut w = nuevo(&ajustes);
             let m = w.modelo(&foto, momento(0.0));
-            assert!(!filas(&m).is_empty());
+            assert_ne!(filas(&m).len(), 0);
             let abajo = lote(&w, &m)
                 .operaciones
                 .iter()
@@ -324,7 +330,9 @@ fn columnas_en_su_orden_ocultas_repetidas_y_ninguna() {
 
     // Ocultas: no salen ni dejan sitio. El piloto se ve aunque se apague.
     let mut ocultas = columnas(&["driverName", "gap", "lastLap"]).expect("columnas");
-    ocultas.iter_mut().for_each(|c| c.enabled = false);
+    for c in &mut ocultas {
+        c.enabled = false;
+    }
     let ajustes = Settings {
         columns: Some(ocultas),
         ..vantare()
@@ -334,7 +342,14 @@ fn columnas_en_su_orden_ocultas_repetidas_y_ninguna() {
     assert!(campo(&m, "gap").iter().all(|g| g.is_empty()));
 
     // Repetidas (y `carNumber`, el nombre antiguo): una vez cada una.
-    let repetidas = ["driverNumber", "carNumber", "driverName", "driverName", "gap", "gap"];
+    let repetidas = [
+        "driverNumber",
+        "carNumber",
+        "driverName",
+        "driverName",
+        "gap",
+        "gap",
+    ];
     let (m, hoja) = pintar(
         &Settings {
             columns: columnas(&repetidas),
@@ -343,7 +358,10 @@ fn columnas_en_su_orden_ocultas_repetidas_y_ninguna() {
         &foto,
     );
     let veces = |t: &str| hoja.palabras().iter().filter(|p| **p == t).count();
-    assert_eq!((veces("#6"), veces("A. Lotterer"), veces("Líder")), (1, 1, 1));
+    assert_eq!(
+        (veces("#6"), veces("A. Lotterer"), veces("Líder")),
+        (1, 1, 1)
+    );
     assert_eq!(filas(&m).len(), 7);
 
     // Ninguna y desconocidas: el piloto y su puesto.
@@ -380,10 +398,22 @@ fn cada_columna_ensena_su_dato() {
     sale("gap", "+1.284");
     sale("vehicle", " · Porsche #6");
     // Sectores: barras, o cifras con la mejor vuelta y sin la última.
-    let con = |c: &[&str]| pintar(&Settings { columns: columnas(c), ..vantare() }, &foto);
+    let con = |c: &[&str]| {
+        pintar(
+            &Settings {
+                columns: columnas(c),
+                ..vantare()
+            },
+            &foto,
+        )
+    };
     let (m, hoja) = con(&["driverName", "sectors"]);
     assert!(hoja.dice("SECT.") && !hoja.dice("S1"));
-    assert!(filas(&m).iter().any(|f| f["m1"] != "ninguna" && f["m1"] != "pendiente"));
+    assert!(
+        filas(&m)
+            .iter()
+            .any(|f| f["m1"] != "ninguna" && f["m1"] != "pendiente")
+    );
     let (m, hoja) = con(&["driverName", "sectors", "bestLap"]);
     assert!(hoja.dice("S1") && !hoja.dice("SECT."));
     assert!(campo(&m, "s1").iter().all(|s| !s.is_empty()));
@@ -397,7 +427,10 @@ fn ancho_y_formato_del_piloto() {
     foto.state.cars[0].driver.name = "Nombre Inventado Largo (ESP)".into();
     let con = |ancho: &str, modo: &str, letras: Option<usize>| {
         let mut c = vantare_template("standard");
-        let piloto = c.iter_mut().find(|c| c.metric_id == "driverName").expect("piloto");
+        let piloto = c
+            .iter_mut()
+            .find(|c| c.metric_id == "driverName")
+            .expect("piloto");
         piloto.width_preset = ancho.into();
         piloto.format.mode = modo.into();
         piloto.format.max_chars = letras;
@@ -434,15 +467,24 @@ fn tono_acento_y_marca() {
     let receta = |s: &Settings| Ajustes::de(s, Preferences::default()).diseno(1.0);
     let base = receta(&vantare());
     for otro in [
-        Settings { style: Tone::Neutro, ..vantare() },
-        Settings { accent: Accent::Green, ..vantare() },
+        Settings {
+            style: Tone::Neutro,
+            ..vantare()
+        },
+        Settings {
+            accent: Accent::Green,
+            ..vantare()
+        },
     ] {
         let otra = receta(&otro);
         assert!(otra.sistema != base.sistema, "cambian los colores");
     }
     let foto = carrera();
     for (marca, sale) in [(None, false), (Some(false), false), (Some(true), true)] {
-        let ajustes = Settings { brand_visible: marca, ..vantare() };
+        let ajustes = Settings {
+            brand_visible: marca,
+            ..vantare()
+        };
         assert_eq!(pintar(&ajustes, &foto).1.dice("VANTARE"), sale, "{marca:?}");
     }
 }
@@ -451,7 +493,13 @@ fn tono_acento_y_marca() {
 fn cada_sesion_con_sus_columnas_en_la_misma_receta() {
     let ajustes = Settings {
         columns: columnas(&["driverNumber", "driverName", "gap", "lastLap", "pit"]),
-        practice_columns: columnas(&["driverName", "vehicle", "bestLap", "sectors", "tireCompound"]),
+        practice_columns: columnas(&[
+            "driverName",
+            "vehicle",
+            "bestLap",
+            "sectors",
+            "tireCompound",
+        ]),
         qualifying_columns: columnas(&["bestLap", "driverName", "interval"]),
         ..vantare()
     };
@@ -461,7 +509,10 @@ fn cada_sesion_con_sus_columnas_en_la_misma_receta() {
         (SessionKind::Qualifying, &ajustes.qualifying_columns),
     ];
     for aspecto in [Look::Vantare, Look::Eficiencia] {
-        let mut w = nuevo(&Settings { design_system: aspecto, ..ajustes.clone() });
+        let mut w = nuevo(&Settings {
+            design_system: aspecto,
+            ..ajustes.clone()
+        });
         assert_eq!(w.ajustes.paginas.len(), 3);
         for (tipo, columnas) in &sesiones {
             let foto = en_sesion(tres_clases(), tipo.clone());
@@ -490,12 +541,18 @@ fn cada_sesion_con_sus_columnas_en_la_misma_receta() {
         w.modelo(&en_sesion(carrera(), SessionKind::Practice), momento(0.0));
         let mut sin = carrera();
         sin.state.session.kind = Quality::Unavailable;
-        let practica = w.ajustes.pagina(vantare_domain::widget_session::Session::Practice);
+        let practica = w
+            .ajustes
+            .pagina(vantare_domain::widget_session::Session::Practice);
         let m = w.modelo(&sin, momento(0.1));
         assert_eq!(m["pagina"], super::paginas::NOMBRES[practica]);
     }
     // Iguales o heredadas: una sola página.
-    let heredadas = Settings { practice_columns: None, qualifying_columns: None, ..ajustes };
+    let heredadas = Settings {
+        practice_columns: None,
+        qualifying_columns: None,
+        ..ajustes
+    };
     assert_eq!(nuevo(&heredadas).ajustes.paginas.len(), 1);
 }
 
@@ -542,7 +599,10 @@ fn ajustes_antiguos() {
         "designSystem": "vantare", "contentVersion": 1,
     }))
     .expect("ajustes");
-    assert_eq!(pintar(&raro, &carrera()).0, pintar(&vantare(), &carrera()).0);
+    assert_eq!(
+        pintar(&raro, &carrera()).0,
+        pintar(&vantare(), &carrera()).0
+    );
 }
 
 // --- Eficiencia, opción por opción ------------------------------------------
@@ -563,7 +623,11 @@ fn eficiencia_ventana_alrededor_del_jugador() {
     assert_eq!(puestos(true, 0), "1 2 3 9");
     assert_eq!(puestos(true, 2), "1 2 3 8 9 10");
     assert_eq!(puestos(true, 4), "1 2 3 7 8 9 10 11");
-    assert_eq!(puestos(true, 5), puestos(true, 4), "un valor raro es cuatro");
+    assert_eq!(
+        puestos(true, 5),
+        puestos(true, 4),
+        "un valor raro es cuatro"
+    );
     assert_eq!(puestos(false, 2).split(' ').count(), 12);
 }
 
@@ -576,23 +640,38 @@ fn eficiencia_cabecera_marca_y_pie() {
     let (_, hoja) = pintar(&entero, &foto);
     assert!(hoja.dice("VANTARE") && hoja.dice("CARRERA") && hoja.dice("PISTA"));
 
-    let sin_cabecera = Settings { show_session_header: false, ..eficiencia() };
+    let sin_cabecera = Settings {
+        show_session_header: false,
+        ..eficiencia()
+    };
     let (_, hoja) = pintar(&sin_cabecera, &foto);
     assert!(!hoja.dice("VANTARE") && !hoja.dice("CARRERA") && hoja.dice("PILOTO"));
     assert_eq!(alto(&sin_cabecera), alto(&entero) - 14.0);
     // La marca sin cabecera lleva su propia banda; `showBrand` es la clave vieja.
     for marca in [
-        Settings { brand_visible: Some(true), ..sin_cabecera.clone() },
-        Settings { show_brand: true, ..sin_cabecera.clone() },
+        Settings {
+            brand_visible: Some(true),
+            ..sin_cabecera.clone()
+        },
+        Settings {
+            show_brand: true,
+            ..sin_cabecera.clone()
+        },
     ] {
         assert!(pintar(&marca, &foto).1.dice("VANTARE"));
         assert_eq!(alto(&marca), alto(&sin_cabecera) + 22.0);
     }
-    let sin_marca = Settings { brand_visible: Some(false), ..eficiencia() };
+    let sin_marca = Settings {
+        brand_visible: Some(false),
+        ..eficiencia()
+    };
     let (_, hoja) = pintar(&sin_marca, &foto);
     assert!(!hoja.dice("VANTARE") && hoja.dice("CARRERA"));
 
-    let sin_pie = Settings { show_session_footer: false, ..eficiencia() };
+    let sin_pie = Settings {
+        show_session_footer: false,
+        ..eficiencia()
+    };
     assert!(!pintar(&sin_pie, &foto).1.dice("PISTA"));
     assert_eq!(alto(&sin_pie), alto(&entero) - 22.0);
 }
@@ -622,7 +701,11 @@ fn eficiencia_datos_del_pie() {
         ("wetness", "HÚMEDO", "0%"),
     ] {
         let hoja = con("none", id);
-        assert!(hoja.dice(rotulo) && hoja.dice(valor), "{id}: {:?}", hoja.palabras());
+        assert!(
+            hoja.dice(rotulo) && hoja.dice(valor),
+            "{id}: {:?}",
+            hoja.palabras()
+        );
     }
 }
 
@@ -641,9 +724,7 @@ fn eficiencia_celdas_propias_del_pie() {
                 };
                 let ancho = nuevo(&ajustes).tamano().0;
                 let (m, _) = pintar(&ajustes, &foto);
-                let puestas: Vec<usize> = (0..9)
-                    .filter(|n| m[format!("c{n}_e")] != "")
-                    .collect();
+                let puestas: Vec<usize> = (0..9).filter(|n| m[format!("c{n}_e")] != "").collect();
                 assert_eq!(puestas.len(), cuantas);
                 for n in puestas {
                     let x = m[format!("c{n}_x")].as_f64().expect("x") as f32;
@@ -658,16 +739,29 @@ fn eficiencia_celdas_propias_del_pie() {
         ..eficiencia()
     };
     let (m, hoja) = pintar(&repetidas, &foto);
-    assert_eq!((&m["c0_e"], &m["c1_e"]), (&json!("AL LÍDER"), &json!("AL LÍDER")));
+    assert_eq!(
+        (&m["c0_e"], &m["c1_e"]),
+        (&json!("AL LÍDER"), &json!("AL LÍDER"))
+    );
     assert!(hoja.dice("—"), "la desconocida, sin dato");
 }
 
 #[test]
 fn eficiencia_columnas_formato_alineacion_y_plantilla() {
     let foto = carrera();
-    let con = |c: Option<Vec<ColumnSetting>>| Settings { columns: c, ..eficiencia() };
+    let con = |c: Option<Vec<ColumnSetting>>| Settings {
+        columns: c,
+        ..eficiencia()
+    };
     let (_, hoja) = pintar(
-        &con(columnas(&["lastLap", "gap", "driverName", "class", "currentLap", "interval"])),
+        &con(columnas(&[
+            "lastLap",
+            "gap",
+            "driverName",
+            "class",
+            "currentLap",
+            "interval",
+        ])),
         &foto,
     );
     let xs = ["3:28.412", "I. ALBALÁ", "Hypercar", "13"].map(|t| hoja.x(t));
@@ -684,7 +778,10 @@ fn eficiencia_columnas_formato_alineacion_y_plantilla() {
         nuevo(&con(columnas(&["driverName", "bestLap"]))).tamano().0 + 34.0
     );
     let (m, _) = pintar(&boxes, &foto);
-    assert_eq!(filas(&m).iter().filter(|f| f["en_boxes"] == true).count(), 1);
+    assert_eq!(
+        filas(&m).iter().filter(|f| f["en_boxes"] == true).count(),
+        1
+    );
 
     // Decimales y tiempo corto.
     for (decimales, corto, sale) in [
@@ -699,29 +796,54 @@ fn eficiencia_columnas_formato_alineacion_y_plantilla() {
             c[1].format.decimals = decimales;
             c[1].format.display = corto.then(|| "compact".into());
             let (m, _) = pintar(&con(Some(c)), &foto);
-            let dato = if metrica == "lastLap" { "ultima" } else { "mejor" };
-            let esperado = sale.replace("28.412", "27.046").replace("28.4", "27.0").replace("3:28", "3:27");
-            let esperado = if metrica == "lastLap" { sale } else { &esperado };
-            assert_eq!(filas(&m)[0][dato], esperado, "{metrica} {decimales:?} {corto}");
+            let dato = if metrica == "lastLap" {
+                "ultima"
+            } else {
+                "mejor"
+            };
+            let esperado = sale
+                .replace("28.412", "27.046")
+                .replace("28.4", "27.0")
+                .replace("3:28", "3:27");
+            let esperado = if metrica == "lastLap" {
+                sale
+            } else {
+                &esperado
+            };
+            assert_eq!(
+                filas(&m)[0][dato],
+                esperado,
+                "{metrica} {decimales:?} {corto}"
+            );
         }
     }
     // Alineación: el mismo dato, cada vez más a la derecha en su celda.
     let borde = |lado: Option<&str>| {
         let mut c = columnas(&["driverName", "lastLap"]).expect("columnas");
         c[1].style.align = lado.map(Into::into);
-        serde_json::from_str::<Value>(&Ajustes::de(&con(Some(c)), Preferences::default()).diseno(1.0).receta)
-            .expect("receta")
-            .to_string()
+        serde_json::from_str::<Value>(
+            &Ajustes::de(&con(Some(c)), Preferences::default())
+                .diseno(1.0)
+                .receta,
+        )
+        .expect("receta")
+        .to_string()
     };
     assert_eq!(borde(None), borde(Some("right")));
     assert_eq!(borde(None), borde(Some("no-existe")));
     assert!(borde(Some("left")) != borde(Some("center")) && borde(Some("left")) != borde(None));
 
     // Retransmisión: cabecera de 46 y rótulos sueltos de 24.
-    let tele = Settings { template_id: "broadcast".into(), ..eficiencia() };
+    let tele = Settings {
+        template_id: "broadcast".into(),
+        ..eficiencia()
+    };
     let (_, hoja) = pintar(&tele, &foto);
     assert!(hoja.dice("PILOTO") && hoja.dice("POS"));
-    assert_eq!(nuevo(&tele).tamano(), (460.0, 46.0 + 24.0 + 600.0 + 22.0 + 22.0));
+    assert_eq!(
+        nuevo(&tele).tamano(),
+        (460.0, 46.0 + 24.0 + 600.0 + 22.0 + 22.0)
+    );
 }
 
 #[test]
@@ -732,12 +854,22 @@ fn eficiencia_clases_y_multiclase() {
         classification_mode: modo.into(),
         ..eficiencia()
     };
-    assert_eq!(filas(&pintar(&con("player-class", "normal"), &foto).0).len(), 4);
-    assert_eq!(filas(&pintar(&con("all-classes", "normal"), &foto).0).len(), 12);
+    assert_eq!(
+        filas(&pintar(&con("player-class", "normal"), &foto).0).len(),
+        4
+    );
+    assert_eq!(
+        filas(&pintar(&con("all-classes", "normal"), &foto).0).len(),
+        12
+    );
     let (m, hoja) = pintar(&con("all-classes", "multiclass"), &foto);
     assert_eq!((filas(&m).len(), &m["franjas"]), (15, &json!("f3")));
     assert!(hoja.dice("LMGT3"));
-    assert_eq!(campo(&m, "posicion")[6], "1", "el puesto, dentro de su clase");
+    assert_eq!(
+        campo(&m, "posicion")[6],
+        "1",
+        "el puesto, dentro de su clase"
+    );
 }
 
 // --- Datos raros --------------------------------------------------------------
@@ -751,10 +883,17 @@ fn fuera_de_carrera_manda_la_mejor_vuelta() {
         ..vantare()
     };
     let (m, hoja) = pintar(&con_mejor, &foto);
-    assert!(hoja.dice("Pole") && hoja.dice("+0.858"), "{:?}", hoja.palabras());
+    assert!(
+        hoja.dice("Pole") && hoja.dice("+0.858"),
+        "{:?}",
+        hoja.palabras()
+    );
     assert_eq!(filas(&m)[3]["gap"], "—");
     assert_eq!(filas(&m)[3]["sin_vuelta"], true);
-    assert_eq!((&m["rotulo_gap"], &m["rotulo_boxes"]), (&json!("AL MEJOR"), &json!("ESTADO")));
+    assert_eq!(
+        (&m["rotulo_gap"], &m["rotulo_boxes"]),
+        (&json!("AL MEJOR"), &json!("ESTADO"))
+    );
     assert_eq!(m["pie_texto"], "Pole ");
     // Sin columna de mejor vuelta, el primero enseña su tiempo.
     let (m, _) = pintar(&vantare(), &foto);
@@ -776,14 +915,28 @@ fn textos_enormes_y_coches_repetidos_no_congelan_la_tabla() {
         c.gap_class_leader = Quality::Reliable(Gap::Time { seconds: f64::NAN });
         c.in_pits = Quality::Reliable(true);
     }
-    foto.state.cars[0].class = Some(Class { id: ClassId(0), name: largo.clone() });
+    foto.state.cars[0].class = Some(Class {
+        id: ClassId(0),
+        name: largo.clone(),
+    });
     let repetido = foto.state.cars[1].clone();
     foto.state.cars.push(repetido);
     foto.state.session.track_name = Quality::Reliable(largo.clone());
     foto.state.session.kind = Quality::Reliable(SessionKind::Other(largo));
     let completa = [
-        "positionsGained", "driverNumber", "driverName", "vehicle", "tireCompound", "pit",
-        "currentLap", "sectors", "lastLap", "bestLap", "interval", "gap", "class",
+        "positionsGained",
+        "driverNumber",
+        "driverName",
+        "vehicle",
+        "tireCompound",
+        "pit",
+        "currentLap",
+        "sectors",
+        "lastLap",
+        "bestLap",
+        "interval",
+        "gap",
+        "class",
     ];
     for base in [vantare(), eficiencia()] {
         for modo in ["normal", "multiclass"] {
@@ -802,13 +955,16 @@ fn textos_enormes_y_coches_repetidos_no_congelan_la_tabla() {
 fn sin_fuente_y_con_otro_aviso() {
     for ajustes in [vantare(), eficiencia()] {
         let (m, _) = pintar(&ajustes, &Snapshot::default());
-        assert!(filas(&m).is_empty());
+        assert_eq!(filas(&m).len(), 0);
         let w = nuevo(&ajustes);
         let hoja = Hoja::de(&lote(&w, &w.sin_datos("Entra en Vantare para verlo")));
         assert!(hoja.dice("Entra en Vantare para verlo"));
     }
     let mut w = nuevo(&vantare());
-    let ingles = Preferences { language: Language::En, ..Preferences::default() };
+    let ingles = Preferences {
+        language: Language::En,
+        ..Preferences::default()
+    };
     w.ajustar(&Todos::Standings(vantare()), ingles);
     let hoja = Hoja::de(&lote(&w, &w.sin_datos("Waiting for the simulator")));
     assert!(hoja.dice("WAITING FOR THE SIMULATOR") && hoja.dice("STANDINGS"));
@@ -829,6 +985,8 @@ fn intercambiar(coches: &mut [Car], a: usize, b: usize) {
     (coches[b].position, coches[b].class_position) = (p, q);
 }
 
+type Cambio = Box<dyn Fn(&mut Vec<Car>)>;
+
 #[test]
 fn destellos_de_vantare() {
     let antes = carrera();
@@ -839,18 +997,30 @@ fn destellos_de_vantare() {
             .expect("texto")
             .to_owned()
     };
-    let casos: [(&str, usize, Box<dyn Fn(&mut Vec<Car>)>); 5] = [
+    let casos: [(&str, usize, Cambio); 5] = [
         ("gana", 4, Box::new(|c| intercambiar(c, 3, 4))),
         ("pierde", 3, Box::new(|c| intercambiar(c, 3, 4))),
         ("lidera", 1, Box::new(|c| intercambiar(c, 0, 1))),
-        ("boxes", 4, Box::new(|c| c[4].in_pits = Quality::Reliable(true))),
-        ("mejor", 4, Box::new(|c| c[4].best_lap_s = Quality::Reliable(200.0))),
+        (
+            "boxes",
+            4,
+            Box::new(|c| c[4].in_pits = Quality::Reliable(true)),
+        ),
+        (
+            "mejor",
+            4,
+            Box::new(|c| c[4].best_lap_s = Quality::Reliable(200.0)),
+        ),
     ];
     for (sale, quien, cambio) in casos {
         let despues = cambiar(&antes, cambio);
         let mut w = nuevo(&vantare());
         let m = w.modelo(&antes, momento(0.0));
-        assert!(filas(&m).iter().all(|f| ["ninguno", "jugador"].contains(&f["resalte"].as_str().expect("texto"))));
+        assert!(
+            filas(&m)
+                .iter()
+                .all(|f| ["ninguno", "jugador"].contains(&f["resalte"].as_str().expect("texto")))
+        );
         assert!(!w.activo(), "la primera foto no destella");
         let m = w.modelo(&despues, momento(1.0));
         assert_eq!(resalte(&m, &id(quien)), sale);
@@ -861,13 +1031,16 @@ fn destellos_de_vantare() {
         // Movimiento reducido, otra sesión y pausa: nada.
         let mut w = nuevo(&vantare());
         w.modelo(&antes, momento(0.0));
-        let reducido = Momento { reducido: true, ..momento(1.0) };
-        assert!(resalte(&w.modelo(&despues, reducido), &id(quien)) != sale);
+        let reducido = Momento {
+            reducido: true,
+            ..momento(1.0)
+        };
+        assert_ne!(resalte(&w.modelo(&despues, reducido), &id(quien)), sale);
         let mut w = nuevo(&vantare());
         w.modelo(&antes, momento(0.0));
         let mut otra = despues.clone();
         otra.epoch += 1;
-        assert!(resalte(&w.modelo(&otra, momento(1.0)), &id(quien)) != sale);
+        assert_ne!(resalte(&w.modelo(&otra, momento(1.0)), &id(quien)), sale);
     }
 }
 
@@ -880,7 +1053,11 @@ fn avisos_y_duelo_de_eficiencia() {
     let antes = carrera();
     let fila = |m: &Value, i: usize| {
         let id = antes.state.cars[i].id.0.to_string();
-        filas(m).into_iter().find(|f| f["id"] == id).expect("fila").clone()
+        filas(m)
+            .into_iter()
+            .find(|f| f["id"] == id)
+            .expect("fila")
+            .clone()
     };
     let mut w = nuevo(&ajustes);
     w.modelo(&antes, momento(0.0));
@@ -890,7 +1067,10 @@ fn avisos_y_duelo_de_eficiencia() {
         c[5].best_lap_s = Quality::Reliable(207.5);
     });
     let m = w.modelo(&despues, momento(1.0));
-    assert_eq!((&fila(&m, 4)["aviso"], &fila(&m, 4)["destello"]), (&json!("+1"), &json!("gana")));
+    assert_eq!(
+        (&fila(&m, 4)["aviso"], &fila(&m, 4)["destello"]),
+        (&json!("+1"), &json!("gana"))
+    );
     assert_eq!(fila(&m, 1)["barrido"], "sesion");
     assert_eq!(fila(&m, 1)["mejor_sesion"], true);
     // Solo tres a la vez, y mandan los más importantes.
@@ -899,7 +1079,10 @@ fn avisos_y_duelo_de_eficiencia() {
         .count();
     assert_eq!(con_aviso, 3);
     let m = w.modelo(&despues, momento(1.8));
-    assert_eq!((&fila(&m, 4)["aviso_visible"], &fila(&m, 1)["barrido"]), (&json!(false), &json!("ninguno")));
+    assert_eq!(
+        (&fila(&m, 4)["aviso_visible"], &fila(&m, 1)["barrido"]),
+        (&json!(false), &json!("ninguno"))
+    );
     w.modelo(&despues, momento(2.5));
     assert!(!w.activo());
 
@@ -909,7 +1092,9 @@ fn avisos_y_duelo_de_eficiencia() {
             c[1].gap_class_leader = Quality::Reliable(Gap::Time { seconds: segundos });
             c[1].in_pits = Quality::Reliable(boxes);
             for (i, c) in c.iter_mut().enumerate().skip(2) {
-                c.gap_class_leader = Quality::Reliable(Gap::Time { seconds: 10.0 * i as f64 });
+                c.gap_class_leader = Quality::Reliable(Gap::Time {
+                    seconds: 10.0 * i as f64,
+                });
             }
         })
     };
@@ -936,10 +1121,16 @@ fn la_pausa_congela_la_tabla_y_sigue_a_los_ajustes() {
         let mut w = nuevo(&base);
         let viva = w.modelo(&foto, momento(0.0));
         let mut quieta = w.modelo(&pausa, momento(0.1));
-        assert_eq!((&quieta["pausa"], &quieta["pausa_texto"]), (&json!(true), &json!("EN PAUSA")));
+        assert_eq!(
+            (&quieta["pausa"], &quieta["pausa_texto"]),
+            (&json!(true), &json!("EN PAUSA"))
+        );
         (quieta["pausa"], quieta["pausa_texto"]) = (json!(false), json!(""));
         assert_eq!(quieta, viva, "lo mismo que en marcha");
-        let menos = Settings { row_count: 2, ..base };
+        let menos = Settings {
+            row_count: 2,
+            ..base
+        };
         w.ajustar(&Todos::Standings(menos), Preferences::default());
         assert_eq!(filas(&w.modelo(&pausa, momento(0.2))).len(), 2);
     }
@@ -965,14 +1156,18 @@ fn cien_coches_a_tiempo() {
         .collect();
     for (nombre, base) in [("Vantare", vantare()), ("Eficiencia", eficiencia())] {
         for (filas, alcance) in [(20, "player-class"), (30, "all-classes")] {
-            let ajustes = Settings { row_count: filas, class_scope: alcance.into(), ..base.clone() };
+            let ajustes = Settings {
+                row_count: filas,
+                class_scope: alcance.into(),
+                ..base.clone()
+            };
             let mut w = nuevo(&ajustes);
             let mut escena = Escena::nueva(w.receta(1.0).expect("receta").receta);
             let mut tiempos = [Vec::new(), Vec::new()];
             for paso in 0..400_u32 {
                 foto.sequence += 1;
                 for (i, c) in foto.state.cars.iter_mut().enumerate() {
-                    let segundos = i as f64 * 1.1 + f64::from(paso) * 0.001;
+                    let segundos = i as f64 * 1.1 + f64::from(paso) * 0.0137;
                     c.gap_class_leader = Quality::Reliable(Gap::Time { seconds: segundos });
                 }
                 let t = f64::from(paso) * 0.25;
@@ -1017,35 +1212,183 @@ fn opciones_como_referencia_en_png() {
         classification_mode: "multiclass".into(),
         ..s
     };
-    let columnas_efi = columnas(&["position", "carNumber", "driverName", "class", "gap", "interval", "currentLap", "bestLap", "pit"]);
-    let nueve: Vec<String> = vantare_domain::widget_settings::FOOTER_KEYS.iter().map(|s| (*s).into()).collect();
+    let columnas_efi = columnas(&[
+        "position",
+        "carNumber",
+        "driverName",
+        "class",
+        "gap",
+        "interval",
+        "currentLap",
+        "bestLap",
+        "pit",
+    ]);
+    let nueve: Vec<String> = vantare_domain::widget_settings::FOOTER_KEYS
+        .iter()
+        .map(|s| (*s).into())
+        .collect();
     let casos: Vec<(&str, Settings, Snapshot)> = vec![
-        ("vantare-ampliada", Settings { columns: ampliada.clone(), brand_visible: Some(true), row_count: 12, class_scope: "all-classes".into(), ..vantare() }, tres_clases()),
-        ("vantare-compacta", Settings { columns: Some(vantare_template("compact")), row_count: 8, ..vantare() }, carrera()),
-        ("vantare-multiclase", multiclase(Settings { columns: ampliada, row_count: 12, ..vantare() }), tres_clases()),
-        ("vantare-clasificacion", Settings { columns: columnas(&["driverNumber", "driverName", "bestLap", "gap", "sectors"]), row_count: 8, style: Tone::Neutro, accent: Accent::Amber, brand_visible: Some(true), ..vantare() }, en_sesion(carrera(), SessionKind::Qualifying)),
-        ("vantare-practica", Settings { columns: columnas(&["driverName", "vehicle", "pit", "currentLap", "bestLap", "gap"]), row_count: 8, ..vantare() }, en_sesion(carrera(), SessionKind::Practice)),
-        ("eficiencia-completa", Settings { columns: columnas_efi.clone(), row_count: 8, ..eficiencia() }, carrera()),
-        ("eficiencia-multiclase", multiclase(Settings { columns: columnas_efi.clone(), row_count: 12, ..eficiencia() }), tres_clases()),
-        ("eficiencia-retransmision", Settings { template_id: "broadcast".into(), columns: columnas_efi, row_count: 8, ..eficiencia() }, carrera()),
-        ("eficiencia-sin-cabecera", Settings { show_session_header: false, show_brand: true, row_count: 8, footer_slots: Some(nueve[..4].to_vec()), ..eficiencia() }, carrera()),
-        ("eficiencia-sin-marca", Settings { brand_visible: Some(false), row_count: 8, footer_slots: Some(nueve), ..eficiencia() }, carrera()),
-        ("eficiencia-pie", Settings { row_count: 8, footer_first: "remaining".into(), footer_second: "trackTemperature".into(), ..eficiencia() }, carrera()),
-        ("eficiencia-estrecha", Settings { columns: columnas(&["driverName", "gap"]), row_count: 5, footer_slots: Some(vec!["time".into(), "bestLap".into(), "lastLap".into(), "wind".into()]), ..eficiencia() }, carrera()),
+        (
+            "vantare-ampliada",
+            Settings {
+                columns: ampliada.clone(),
+                brand_visible: Some(true),
+                row_count: 12,
+                class_scope: "all-classes".into(),
+                ..vantare()
+            },
+            tres_clases(),
+        ),
+        (
+            "vantare-compacta",
+            Settings {
+                columns: Some(vantare_template("compact")),
+                row_count: 8,
+                ..vantare()
+            },
+            carrera(),
+        ),
+        (
+            "vantare-multiclase",
+            multiclase(Settings {
+                columns: ampliada,
+                row_count: 12,
+                ..vantare()
+            }),
+            tres_clases(),
+        ),
+        (
+            "vantare-clasificacion",
+            Settings {
+                columns: columnas(&["driverNumber", "driverName", "bestLap", "gap", "sectors"]),
+                row_count: 8,
+                style: Tone::Neutro,
+                accent: Accent::Amber,
+                brand_visible: Some(true),
+                ..vantare()
+            },
+            en_sesion(carrera(), SessionKind::Qualifying),
+        ),
+        (
+            "vantare-practica",
+            Settings {
+                columns: columnas(&[
+                    "driverName",
+                    "vehicle",
+                    "pit",
+                    "currentLap",
+                    "bestLap",
+                    "gap",
+                ]),
+                row_count: 8,
+                ..vantare()
+            },
+            en_sesion(carrera(), SessionKind::Practice),
+        ),
+        (
+            "eficiencia-completa",
+            Settings {
+                columns: columnas_efi.clone(),
+                row_count: 8,
+                ..eficiencia()
+            },
+            carrera(),
+        ),
+        (
+            "eficiencia-multiclase",
+            multiclase(Settings {
+                columns: columnas_efi.clone(),
+                row_count: 12,
+                ..eficiencia()
+            }),
+            tres_clases(),
+        ),
+        (
+            "eficiencia-retransmision",
+            Settings {
+                template_id: "broadcast".into(),
+                columns: columnas_efi,
+                row_count: 8,
+                ..eficiencia()
+            },
+            carrera(),
+        ),
+        (
+            "eficiencia-sin-cabecera",
+            Settings {
+                show_session_header: false,
+                show_brand: true,
+                row_count: 8,
+                footer_slots: Some(nueve[..4].to_vec()),
+                ..eficiencia()
+            },
+            carrera(),
+        ),
+        (
+            "eficiencia-sin-marca",
+            Settings {
+                brand_visible: Some(false),
+                row_count: 8,
+                footer_slots: Some(nueve),
+                ..eficiencia()
+            },
+            carrera(),
+        ),
+        (
+            "eficiencia-pie",
+            Settings {
+                row_count: 8,
+                footer_first: "remaining".into(),
+                footer_second: "trackTemperature".into(),
+                ..eficiencia()
+            },
+            carrera(),
+        ),
+        (
+            "eficiencia-estrecha",
+            Settings {
+                columns: columnas(&["driverName", "gap"]),
+                row_count: 5,
+                footer_slots: Some(vec![
+                    "time".into(),
+                    "bestLap".into(),
+                    "lastLap".into(),
+                    "wind".into(),
+                ]),
+                ..eficiencia()
+            },
+            carrera(),
+        ),
         ("eficiencia-espera", eficiencia(), Snapshot::default()),
-        ("eficiencia-practica", Settings { columns: columnas(&["position", "driverNumber", "driverName", "bestLap", "gap"]), row_count: 8, ..eficiencia() }, en_sesion(carrera(), SessionKind::Practice)),
+        (
+            "eficiencia-practica",
+            Settings {
+                columns: columnas(&["position", "driverNumber", "driverName", "bestLap", "gap"]),
+                row_count: 8,
+                ..eficiencia()
+            },
+            en_sesion(carrera(), SessionKind::Practice),
+        ),
     ];
     for (nombre, ajustes, foto) in casos {
         for zoom in [1.0, 1.5] {
             let mut w = nuevo(&ajustes);
-            let m = w.modelo(&foto, Momento { zoom, ..momento(0.0) });
+            let m = w.modelo(
+                &foto,
+                Momento {
+                    zoom,
+                    ..momento(0.0)
+                },
+            );
             let lote = Escena::nueva(w.receta(zoom).expect("receta").receta)
                 .actualizar(&m, Instante(0.0), &lienzo.texto)
                 .expect("escena");
             let (ancho, alto) = w.tamano();
             let ruta = carpeta.join(format!("{nombre}-{:.0}.png", zoom * 100.0));
             let medida = ((ancho * zoom).ceil() as u32, (alto * zoom).ceil() as u32);
-            lienzo.capturar(&lote, Instante(30.0), medida, &ruta).expect("captura");
+            lienzo
+                .capturar(&lote, Instante(30.0), medida, &ruta)
+                .expect("captura");
         }
     }
 }

@@ -19,7 +19,10 @@ pub fn fundir(paginas: Vec<Value>) -> Value {
 }
 
 fn fundir_nodo(base: &mut Value, original: &Value, otra: &Value, nombre: &str) {
-    debug_assert_eq!(original["id"], otra["id"], "las páginas tienen el mismo árbol");
+    debug_assert_eq!(
+        original["id"], otra["id"],
+        "las páginas tienen el mismo árbol"
+    );
     let mut cambia = Map::new();
     if let (Some(a), Some(b)) = (original["estilo"].as_object(), otra["estilo"].as_object()) {
         debug_assert!(
@@ -55,7 +58,11 @@ fn fundir_nodo(base: &mut Value, original: &Value, otra: &Value, nombre: &str) {
     ) else {
         return;
     };
-    debug_assert_eq!(antes.len(), suyos.len(), "las páginas tienen el mismo árbol");
+    debug_assert_eq!(
+        antes.len(),
+        suyos.len(),
+        "las páginas tienen el mismo árbol"
+    );
     for ((hijo, antes), suyo) in hijos.iter_mut().zip(antes).zip(suyos) {
         fundir_nodo(hijo, antes, suyo, nombre);
     }

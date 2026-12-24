@@ -2,6 +2,8 @@
 //! y las piezas de `crate::comun::vantare`.
 use serde_json::{Value, json};
 
+use vantare_domain::widget_settings::look::{Accent, Tone};
+
 use super::modelo::{Ajustes, AnchoPiloto, Columna, FRANJAS, Modo};
 use super::{medidas, paginas};
 use crate::comun::obra::{Diseno, Obra, caja, con, mapa, texto, visible};
@@ -81,12 +83,12 @@ pub fn ancho(a: &Ajustes) -> f32 {
 
 /// Por debajo de `narrow_width`, cabecera y pie abreviados.
 pub fn estrecho(ancho: f32) -> bool {
-    ancho < Obra::nueva(Default::default(), Default::default(), 1.0).g("narrow_width")
+    ancho < Obra::nueva(Tone::Neo, Accent::Red, 1.0).g("narrow_width")
 }
 
 /// Desde `wide_width`, el tiempo que queda va también a la derecha.
 pub fn holgado(ancho: f32) -> bool {
-    ancho >= Obra::nueva(Default::default(), Default::default(), 1.0).g("wide_width")
+    ancho >= Obra::nueva(Tone::Neo, Accent::Red, 1.0).g("wide_width")
 }
 
 pub fn ancho_de_cabecera(texto: &str) -> f32 {
@@ -194,9 +196,10 @@ fn pagina(o: &Obra, a: &Ajustes, c: &Comunes<'_>, es: bool) -> Value {
         espera(o, ancho),
         vantare::esqueleto(o, ancho, c.huecos, None),
     ];
-    if c.columnas.iter().any(|c| {
-        matches!(c, Columna::Ultima | Columna::Vueltas | Columna::Sectores)
-    }) {
+    if c.columnas
+        .iter()
+        .any(|c| matches!(c, Columna::Ultima | Columna::Vueltas | Columna::Sectores))
+    {
         secciones.push(rotulos(o, a, c, &sitio, ancho, es));
     }
     secciones.push(tabla(o, a, c, &sitio, ancho));
@@ -423,7 +426,14 @@ fn espera(o: &Obra, ancho: f32) -> Value {
 type Sitio<'a> = &'a dyn Fn(Columna) -> Option<(f32, f32)>;
 
 /// Los nombres de las columnas, en el sitio de sus celdas.
-fn rotulos(o: &Obra, a: &Ajustes, c: &Comunes<'_>, sitio: Sitio<'_>, ancho: f32, es: bool) -> Value {
+fn rotulos(
+    o: &Obra,
+    a: &Ajustes,
+    c: &Comunes<'_>,
+    sitio: Sitio<'_>,
+    ancho: f32,
+    es: bool,
+) -> Value {
     let alto = if a.con_rotulos() {
         o.g("column_header_height")
     } else {
@@ -467,7 +477,12 @@ fn rotulos(o: &Obra, a: &Ajustes, c: &Comunes<'_>, sitio: Sitio<'_>, ancho: f32,
             Columna::Dorsal => ("r_dorsal", if es { "DORSAL" } else { "NO." }, false),
             Columna::Piloto => {
                 let salto = if a.tiene(Columna::Dorsal) { 0.0 } else { punto };
-                hijos.push(rotulo("r_piloto", "{rotulo_piloto}", (x + salto, w - salto), false));
+                hijos.push(rotulo(
+                    "r_piloto",
+                    "{rotulo_piloto}",
+                    (x + salto, w - salto),
+                    false,
+                ));
                 continue;
             }
             Columna::Compuesto => ("r_compuesto", "N", false),
@@ -617,9 +632,18 @@ fn celda(
             celdas.push(pildora);
             celdas.push(falta(o, "paradas_falta", "{fila.paradas_falta}", x, w));
         }
-        Columna::Vueltas => celdas.push(cifras("vueltas", "{fila.vueltas}", mono, &o.c("value"), x, w)),
+        Columna::Vueltas => celdas.push(cifras(
+            "vueltas",
+            "{fila.vueltas}",
+            mono,
+            &o.c("value"),
+            x,
+            w,
+        )),
         Columna::Sectores => sectores(o, a, c, x, w, celdas),
-        Columna::Ultima => celdas.push(cifras("ultima", "{fila.ultima}", mono, &o.c("value"), x, w)),
+        Columna::Ultima => {
+            celdas.push(cifras("ultima", "{fila.ultima}", mono, &o.c("value"), x, w));
+        }
         Columna::Mejor => celdas.push(cifras(
             "mejor",
             "{fila.mejor}",
@@ -724,9 +748,7 @@ fn compuesto(o: &Obra, x: f32, w: f32, celdas: &mut Vec<Value>) {
         aro["estilo"]["arriba"] = json!(0);
     }
     celdas.push(aro);
-    let letra = |tamano: f32| {
-        o.fuente("Inter", o.n("fonts.bold_weight") as u16, tamano, 0.0, lado)
-    };
+    let letra = |tamano: f32| o.fuente("Inter", o.n("fonts.bold_weight") as u16, tamano, 0.0, lado);
     let tamano = o.n("fonts.compound");
     let mut nombre = texto(
         "compuesto_letra",
@@ -737,7 +759,8 @@ fn compuesto(o: &Obra, x: f32, w: f32, celdas: &mut Vec<Value>) {
         ),
     );
     // «LL» (lluvia en español) va un punto más pequeña.
-    nombre["estados"] = json!([{ "cuando": "fila.compuesto=lluvia", "estilo": { "tipo": letra(tamano - 1.0) } }]);
+    nombre["estados"] =
+        json!([{ "cuando": "fila.compuesto=lluvia", "estilo": { "tipo": letra(tamano - 1.0) } }]);
     celdas.push(nombre);
     celdas.push(falta(o, "compuesto_falta", "{fila.compuesto_falta}", x, w));
 }
@@ -790,7 +813,8 @@ fn separador(o: &Obra, ancho: f32, celdas: &mut Vec<Value>) {
     let (alto, margen) = (o.g("separator_height"), o.var("padding_x"));
     let arriba = o.g("separator_gap_top");
     let mut banda = caja("sep_banda", o.en(0.0, arriba, ancho, alto));
-    banda["estados"] = json!([{ "cuando": "fila.separador", "estilo": { "fondo": o.c("separator_band") } }]);
+    banda["estados"] =
+        json!([{ "cuando": "fila.separador", "estilo": { "fondo": o.c("separator_band") } }]);
     celdas.push(banda);
     celdas.push(texto(
         "sep_nombre",
@@ -812,7 +836,12 @@ fn separador(o: &Obra, ancho: f32, celdas: &mut Vec<Value>) {
         "sep_detalle",
         "{fila.sep_detalle}",
         con(
-            o.en(ancho / 2.0 - 40.0, arriba, ancho / 2.0 + 40.0 - margen, alto),
+            o.en(
+                ancho / 2.0 - 40.0,
+                arriba,
+                ancho / 2.0 + 40.0 - margen,
+                alto,
+            ),
             json!({
                 "tipo": o.mono(o.n("fonts.mono_small"), alto),
                 "color": o.c("muted"), "alinear_texto": "fin",
@@ -850,17 +879,28 @@ fn pie(o: &Obra, ancho: f32) -> Value {
             o,
             ancho,
             "congelado",
-            &[vantare::pie_izquierda(o, ancho, ("pie_congelado_texto", "{pie_texto}"), margen)],
+            &[vantare::pie_izquierda(
+                o,
+                ancho,
+                ("pie_congelado_texto", "{pie_texto}"),
+                margen,
+            )],
         ),
         linea(
             "espectador",
             0.0,
             vec![
-                caja("pie_punto", json!({
-                    "ancho": o.px(punto), "alto": o.px(punto), "encoger": 0,
-                    "radio": o.px(punto / 2.0), "fondo": o.c("pulse"),
-                })),
-                caja("pie_punto_hueco", json!({ "ancho": o.px(hueco), "encoger": 0 })),
+                caja(
+                    "pie_punto",
+                    json!({
+                        "ancho": o.px(punto), "alto": o.px(punto), "encoger": 0,
+                        "radio": o.px(punto / 2.0), "fondo": o.c("pulse"),
+                    }),
+                ),
+                caja(
+                    "pie_punto_hueco",
+                    json!({ "ancho": o.px(hueco), "encoger": 0 }),
+                ),
                 suelto("pie_espectador_texto", "{pie_texto}", 1),
                 relleno("pie_medio"),
                 suelto("pie_espectador_derecha", "{pie_derecha}", 0),
@@ -870,12 +910,16 @@ fn pie(o: &Obra, ancho: f32) -> Value {
             "boxes",
             hueco,
             vec![
-                texto("pie_box", "BOX", json!({
-                    "alto": o.px(o.g("pill_height")), "encoger": 0,
-                    "relleno": [0, o.px(o.g("pill_padding"))],
-                    "tipo": o.pildora(), "color": o.c("box_text"), "fondo": o.c("box_fill"),
-                    "radio": o.px(o.g("chip_radius")), "alinear_texto": "centro",
-                })),
+                texto(
+                    "pie_box",
+                    "BOX",
+                    json!({
+                        "alto": o.px(o.g("pill_height")), "encoger": 0,
+                        "relleno": [0, o.px(o.g("pill_padding"))],
+                        "tipo": o.pildora(), "color": o.c("box_text"), "fondo": o.c("box_fill"),
+                        "radio": o.px(o.g("chip_radius")), "alinear_texto": "centro",
+                    }),
+                ),
                 suelto("pie_boxes_texto", "{pie_texto}", 1),
             ],
         ),
@@ -884,9 +928,13 @@ fn pie(o: &Obra, ancho: f32) -> Value {
             0.0,
             vec![
                 suelto("pie_sesion_texto", "{pie_texto}", 0),
-                texto("pie_sesion_tiempo", "{pie_tiempo}", json!({
-                    "tipo": o.mono(o.n("fonts.mono_small"), h), "color": o.c("purple"), "encoger": 0,
-                })),
+                texto(
+                    "pie_sesion_tiempo",
+                    "{pie_tiempo}",
+                    json!({
+                        "tipo": o.mono(o.n("fonts.mono_small"), h), "color": o.c("purple"), "encoger": 0,
+                    }),
+                ),
                 suelto("pie_sesion_piloto", "{pie_piloto}", 1),
                 relleno("pie_medio"),
                 suelto("pie_sesion_derecha", "{pie_derecha}", 0),

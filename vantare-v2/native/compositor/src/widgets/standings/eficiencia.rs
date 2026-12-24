@@ -4,9 +4,9 @@
 use std::collections::{HashMap, HashSet};
 
 use serde_json::{Value, json};
-use vantare_domain::standings::{Content, InfoCell, LapFormat, Plan, SelectedRow, driver_name};
 use vantare_domain::format::{Language, PLACEHOLDER};
 use vantare_domain::freshness::Status;
+use vantare_domain::standings::{Content, InfoCell, LapFormat, Plan, SelectedRow, driver_name};
 use vantare_domain::widget_settings::columns::{ColumnSetting, MAX_CHARS_LIMIT};
 use vantare_domain::widget_settings::standings::Settings;
 use vantare_domain::{CarId, FlagKind};
@@ -155,7 +155,9 @@ fn ancho_de(m: Metrica, c: &ColumnSetting, retransmision: bool, entero: bool) ->
             "surname" => 124.0 + mas,
             "truncate" => {
                 let letras = c.format.max_chars.unwrap_or(16).min(MAX_CHARS_LIMIT);
-                (letras as f32 * 8.4 + 24.0).round().clamp(96.0, 188.0 + mas)
+                (letras as f32 * 8.4 + 24.0)
+                    .round()
+                    .clamp(96.0, 188.0 + mas)
             }
             _ => 188.0 + mas,
         },
@@ -496,8 +498,7 @@ pub fn modelo(
         format!("{}:{}", c.sesion.1, c.sesion.0),
         c.secuencia,
     );
-    let vacia =
-        plan.rows.is_empty() || !matches!(plan.status, Status::Ready | Status::Stale);
+    let vacia = plan.rows.is_empty() || !matches!(plan.status, Status::Ready | Status::Stale);
     let clases: HashSet<&str> = plan
         .rows
         .iter()
@@ -517,7 +518,13 @@ pub fn modelo(
             Linea::Franja(_) => None,
         })
         .collect();
-    memoria.anotar(&plan, &filas, a.tiene(Metrica::Mejor), momento.ahora, quieta);
+    memoria.anotar(
+        &plan,
+        &filas,
+        a.tiene(Metrica::Mejor),
+        momento.ahora,
+        quieta,
+    );
     let viejo = plan.status == Status::Stale;
     let idioma = if es { Language::Es } else { Language::En };
     let mejor = |m| rotulo(m, plan.board.gap_to_best_lap, es);
@@ -586,7 +593,7 @@ pub fn modelo(
 const NUMERO_DE_FRANJAS: [&str; FRANJAS + 1] = ["f0", "f1", "f2", "f3", "f4", "f5"];
 
 /// Todos los campos de una fila, vacíos.
-fn en_blanco(id: String) -> Value {
+fn en_blanco(id: &str) -> Value {
     json!({
         "id": id, "franja": false, "franja_clase": "ninguna", "franja_nombre": "",
         "jugador": false, "raya": "ninguna", "destello": "ninguno",
@@ -600,7 +607,7 @@ fn en_blanco(id: String) -> Value {
 }
 
 fn franja_de(clase: &str, n: usize) -> Value {
-    let mut f = en_blanco(format!("franja-{n}-{clase}"));
+    let mut f = en_blanco(&format!("franja-{n}-{clase}"));
     f["franja"] = json!(true);
     f["franja_clase"] = json!(color_de_clase(clase));
     f["franja_nombre"] = json!(clase);
@@ -624,7 +631,7 @@ fn fila_de(
     memoria: &Memoria,
     t: f64,
 ) -> Value {
-    let mut f = en_blanco(fila.id.0.to_string());
+    let mut f = en_blanco(&fila.id.0.to_string());
     f["jugador"] = json!(fila.is_player);
     f["raya"] = json!(match (ultima, fila.is_player) {
         (true, _) => "ninguna",
@@ -767,7 +774,9 @@ fn poner_celdas(m: &mut Value, a: &Ajustes, celdas: &[InfoCell], zoom: f32) {
         // El reparto del pintor actual, y además que quepa de verdad.
         let estimado: f32 = celdas
             .iter()
-            .map(|c| c.label.chars().count() as f32 * 5.5 + c.value.chars().count() as f32 * 7.5 + 12.0)
+            .map(|c| {
+                c.label.chars().count() as f32 * 5.5 + c.value.chars().count() as f32 * 7.5 + 12.0
+            })
             .sum::<f32>()
             + 14.0 * celdas.len().saturating_sub(1) as f32;
         let factor = ((a.ancho - 24.0).max(80.0) * 0.97 / estimado.max(1.0)).min(1.0);
@@ -793,7 +802,12 @@ fn poner_celdas(m: &mut Value, a: &Ajustes, celdas: &[InfoCell], zoom: f32) {
     m["pie_escala"] = json!(ESCALAS[i]);
     m["pie_lineas"] = json!(NUMERO_DE_LINEAS[filas.len().min(CELDAS) - 1]);
     for n in 0..CELDAS {
-        for (campo, vacio) in [("e", json!("")), ("v", json!("")), ("x", json!(0)), ("y", json!(0))] {
+        for (campo, vacio) in [
+            ("e", json!("")),
+            ("v", json!("")),
+            ("x", json!(0)),
+            ("y", json!(0)),
+        ] {
             m[format!("c{n}_{campo}")] = vacio;
         }
         m[format!("c{n}_viejo")] = json!(false);
@@ -926,9 +940,7 @@ impl Memoria {
 /// Qué ha cambiado (`derive_events`), lo más importante primero.
 fn novedades(antes: &Plan, ahora: &Plan, con_mejor: bool) -> Vec<(CarId, Tipo)> {
     let vale = |s: Option<f64>| s.filter(|s| s.is_finite() && *s > 0.0);
-    let mejora = |antes: Option<f64>, ahora: Option<f64>| {
-        matches!((vale(antes), vale(ahora)), (Some(a), Some(b)) if b < a - 0.0005)
-    };
+    let mejora = |antes: Option<f64>, ahora: Option<f64>| matches!((vale(antes), vale(ahora)), (Some(a), Some(b)) if b < a - 0.0005);
     let viejas: HashMap<CarId, &SelectedRow> = antes.rows.iter().map(|f| (f.id, f)).collect();
     let mut novedades = Vec::new();
     for fila in &ahora.rows {
@@ -1118,7 +1130,10 @@ fn con_lo_propio(sistema: &str, a: &Ajustes, zoom: f32) -> String {
         ("cuadros", "#d1d1d6"),
     ];
     let cinta = |alfa: &str| {
-        let pares: Vec<_> = banderas.iter().map(|(n, c)| (*n, format!("{c}{alfa}"))).collect();
+        let pares: Vec<_> = banderas
+            .iter()
+            .map(|(n, c)| (*n, format!("{c}{alfa}")))
+            .collect();
         mapa(&pares)
     };
     s["color"]["cinta_a"] = cinta("47");
@@ -1131,7 +1146,14 @@ fn con_lo_propio(sistema: &str, a: &Ajustes, zoom: f32) -> String {
         ("ninguna", "#000000", "00"),
     ];
     s["color"]["franja"] = mapa(&clases.map(|(n, c, alfa)| {
-        (n, if alfa == "00" { "#00000000".to_owned() } else { c.to_owned() })
+        (
+            n,
+            if alfa == "00" {
+                "#00000000".to_owned()
+            } else {
+                c.to_owned()
+            },
+        )
     }));
     s["color"]["franja_fondo"] = mapa(&clases.map(|(n, c, alfa)| (n, format!("{c}{alfa}"))));
     s["color"]["franja_fin"] = mapa(&clases.map(|(n, c, _)| (n, format!("{c}00"))));
@@ -1141,7 +1163,10 @@ fn con_lo_propio(sistema: &str, a: &Ajustes, zoom: f32) -> String {
         ("pierde", "#d953601f".into()),
     ]);
     let letra = a.letra_pie();
-    let o = Obra { ancho: a.ancho, zoom };
+    let o = Obra {
+        ancho: a.ancho,
+        zoom,
+    };
     let mut rotulos = serde_json::Map::new();
     let mut valores = serde_json::Map::new();
     for (i, nombre) in ESCALAS.iter().enumerate() {
@@ -1174,16 +1199,25 @@ fn cinta(o: &Obra, a: &Ajustes) -> Value {
     let centro = w / 2.0 * dx + h / 2.0 * dy;
     let cual = |i: usize| ["$color.cinta_a.{bandera}", "$color.cinta_b.{bandera}"][i].to_owned();
     let bandas = if a.retransmision {
-        [(0.34, 0.48, "#c1121f4d".to_owned()), (0.57, 0.76, "#c1121f3b".to_owned())]
+        [
+            (0.34, 0.48, "#c1121f4d".to_owned()),
+            (0.57, 0.76, "#c1121f3b".to_owned()),
+        ]
     } else {
         [(0.37, 0.54, cual(0)), (0.62, 0.79, cual(1))]
     };
     let mut hijos = Vec::new();
     if w > 0.0 {
         if a.retransmision {
-            hijos.push(caja("cinta_luz", con(o.en(0.0, 0.0, w, h), json!({
-                "fondo": degradado(110.0, &[("#c1121f00", 0.55), ("#c1121f29", 1.0)]),
-            }))));
+            hijos.push(caja(
+                "cinta_luz",
+                con(
+                    o.en(0.0, 0.0, w, h),
+                    json!({
+                        "fondo": degradado(110.0, &[("#c1121f00", 0.55), ("#c1121f29", 1.0)]),
+                    }),
+                ),
+            ));
         }
         for (i, (desde, hasta, color)) in bandas.into_iter().enumerate() {
             let baja = (desde - 0.5) * largo + centro;
@@ -1358,7 +1392,12 @@ fn sombra_del_carril(o: &Obra, a: &Ajustes) -> Value {
     for i in 0..13_u8 {
         let y = f32::from(i) * 4.0;
         let fuerza = phi((y + 2.0 - 26.0) / SIGMA);
-        hijos.push(losa(&format!("sombra_a{i}"), json!({ "arriba": o.px(y) }), json!(o.px(4.0)), fuerza));
+        hijos.push(losa(
+            &format!("sombra_a{i}"),
+            json!({ "arriba": o.px(y) }),
+            json!(o.px(4.0)),
+            fuerza,
+        ));
     }
     let abajo = 28.0;
     hijos.push(losa(
@@ -1371,7 +1410,12 @@ fn sombra_del_carril(o: &Obra, a: &Ajustes) -> Value {
         let y = f32::from(i) * 4.0;
         // El borde de la sombra cae dos puntos por debajo del panel.
         let fuerza = phi((y + 2.0 + 2.0) / SIGMA);
-        hijos.push(losa(&format!("sombra_b{i}"), json!({ "abajo": o.px(y) }), json!(o.px(4.0)), fuerza));
+        hijos.push(losa(
+            &format!("sombra_b{i}"),
+            json!({ "abajo": o.px(y) }),
+            json!(o.px(4.0)),
+            fuerza,
+        ));
     }
     json!({
         "tipo": "caja", "id": "sombra_carril",
@@ -1435,11 +1479,17 @@ fn sesion(o: &Obra, a: &Ajustes) -> Value {
             TINTA,
         ));
         // Aire, filete y aire.
-        tras.push(caja("sesion_hueco", json!({ "ancho": o.px(8.0 + 1.0 + 10.0), "encoger": 0 })));
+        tras.push(caja(
+            "sesion_hueco",
+            json!({ "ancho": o.px(8.0 + 1.0 + 10.0), "encoger": 0 }),
+        ));
         let arriba = medio - 15.0;
         hijos.push(caja(
             "sesion_filete",
-            con(o.en(linea_x, arriba, 1.0, 30.0), json!({ "fondo": "#f5f5f53b" })),
+            con(
+                o.en(linea_x, arriba, 1.0, 30.0),
+                json!({ "fondo": "#f5f5f53b" }),
+            ),
         ));
         let mut tipo = en_fila(
             o,
@@ -1466,16 +1516,37 @@ fn sesion(o: &Obra, a: &Ajustes) -> Value {
         40.0
     } else {
         let comun = base(medio - linea_normal(17.0) / 2.0, linea_normal(17.0), 17.0);
-        let tipo = en_fila(o, ("sesion_tipo", "{sesion}"), comun, (600, 10.0, 0.09), "#b8bac0");
-        let reloj = en_fila(o, ("sesion_reloj", "{reloj}"), comun, (700, 17.0, -0.025), TINTA);
+        let tipo = en_fila(
+            o,
+            ("sesion_tipo", "{sesion}"),
+            comun,
+            (600, 10.0, 0.09),
+            "#b8bac0",
+        );
+        let reloj = en_fila(
+            o,
+            ("sesion_reloj", "{reloj}"),
+            comun,
+            (700, 17.0, -0.025),
+            TINTA,
+        );
         tras.push(viejo(tipo, DORADO));
-        tras.push(caja("sesion_hueco", json!({ "ancho": o.px(7.0), "encoger": 0 })));
+        tras.push(caja(
+            "sesion_hueco",
+            json!({ "ancho": o.px(7.0), "encoger": 0 }),
+        ));
         tras.push(viejo(reloj, APAGADO));
         10.0
     };
     let arriba = a_pixel(medio - 10.5);
     let cabe = base(medio - 10.5 + 5.0, 11.0, 9.0) - arriba;
-    let mut chip = en_fila(o, ("sesion_clase", "{clase}"), cabe, (700, 9.0, 0.02), "#ffffff");
+    let mut chip = en_fila(
+        o,
+        ("sesion_clase", "{clase}"),
+        cabe,
+        (700, 9.0, 0.02),
+        "#ffffff",
+    );
     chip["estilo"] = json!({
         "alto": o.px(21.0), "encoger": 0,
         "relleno": [o.px(cabe - ascenso(9.0)), o.px(6.0), 0, o.px(6.0)],
@@ -1499,12 +1570,7 @@ fn sesion(o: &Obra, a: &Ajustes) -> Value {
     })
 }
 
-fn rotulos(
-    o: &Obra,
-    a: &Ajustes,
-    columnas: &[(Clave, Option<(Columna, f32)>)],
-    es: bool,
-) -> Value {
+fn rotulos(o: &Obra, a: &Ajustes, columnas: &[(Clave, Option<(Columna, f32)>)], es: bool) -> Value {
     let alto = a.rotulos_reales();
     let mut hijos = vec![
         caja(
@@ -1516,13 +1582,19 @@ fn rotulos(
         ),
         caja(
             "rotulos_raya",
-            con(o.en(0.0, alto - 1.0, o.ancho, 1.0), json!({ "fondo": "#f5f5f51a" })),
+            con(
+                o.en(0.0, alto - 1.0, o.ancho, 1.0),
+                json!({ "fondo": "#f5f5f51a" }),
+            ),
         ),
     ];
     if a.retransmision {
         hijos.push(caja(
             "rotulos_fondo",
-            con(o.en(0.0, 0.0, o.ancho, alto), json!({ "fondo": "#00000021" })),
+            con(
+                o.en(0.0, 0.0, o.ancho, alto),
+                json!({ "fondo": "#00000021" }),
+            ),
         ));
     }
     if !a.con_cabecera {
@@ -1665,7 +1737,11 @@ fn texto_de_rotulo(o: &Obra, valor: &str) -> Value {
 
 /// Un texto en lugar de la tabla.
 fn mensaje(o: &Obra, a: &Ajustes) -> Value {
-    let sesion = if a.con_cabecera { a.alto_de_sesion() } else { 0.0 };
+    let sesion = if a.con_cabecera {
+        a.alto_de_sesion()
+    } else {
+        0.0
+    };
     let base = a.banda_marca() + 2.0 * sesion + 10.0 + ascenso(12.0);
     en_base(
         o,
@@ -1721,7 +1797,10 @@ fn tabla(
     ];
     let mut destello = caja(
         "destello",
-        con(ancha(0.0, FILA), json!({ "fondo": "$color.destello.{fila.destello}" })),
+        con(
+            ancha(0.0, FILA),
+            json!({ "fondo": "$color.destello.{fila.destello}" }),
+        ),
     );
     destello["transiciones"] = json!({ "fondo": "$mov.chip" });
     celdas.push(destello);
@@ -1835,7 +1914,8 @@ fn celda(
                 "#b9bbc1",
                 elegido.unwrap_or(Lado::Centro),
             );
-            celda["estados"] = json!([{ "cuando": "fila.jugador", "estilo": { "color": "#ffffff" } }]);
+            celda["estados"] =
+                json!([{ "cuando": "fila.jugador", "estilo": { "color": "#ffffff" } }]);
             celdas.push(celda);
         }
         Metrica::Dorsal => {
@@ -1870,11 +1950,25 @@ fn celda(
                 celdas.push(tarjeta(o, &id, x, w));
             }
             let lado = elegido.unwrap_or(lado);
-            let margen = if de_vuelta && a.retransmision { 11.0 } else { 8.0 };
+            let margen = if de_vuelta && a.retransmision {
+                11.0
+            } else {
+                8.0
+            };
+            // «Hypercar» no cabe en su columna: usa los márgenes de las de al lado.
+            let (x, w) = if clave.0 == Metrica::Clase && lado == Lado::Centro && hay {
+                (x - 8.0, w + 16.0)
+            } else {
+                (x, w)
+            };
             celdas.push(en_base(
                 o,
                 (&id, campo),
-                (con_margen(x, w, margen, lado), ancho_con_margen(w, margen, lado), base),
+                (
+                    con_margen(x, w, margen, lado),
+                    ancho_con_margen(w, margen, lado),
+                    base,
+                ),
                 cuerpo(peso),
                 color,
                 lado,
@@ -1940,7 +2034,11 @@ fn piloto(
     let mut aviso = en_base(
         o,
         (&format!("{id}_aviso"), "{fila.aviso}"),
-        (fin - 26.0, if hay { 26.0 } else { 0.0 }, base_centrada(FILA, 9.0)),
+        (
+            fin - 26.0,
+            if hay { 26.0 } else { 0.0 },
+            base_centrada(FILA, 9.0),
+        ),
         (700, 9.0, -0.039),
         "#f5f5f500",
         Lado::Derecha,
@@ -1956,8 +2054,7 @@ fn piloto(
             json!({ "fondo": raya(("#e2c56800", "#e2c56800")) }),
         ),
     );
-    duelo["estados"] =
-        json!([{ "cuando": "fila.duelo", "estilo": { "fondo": raya(("#e2c5688c", "#e2c5681a")) } }]);
+    duelo["estados"] = json!([{ "cuando": "fila.duelo", "estilo": { "fondo": raya(("#e2c5688c", "#e2c5681a")) } }]);
     duelo["transiciones"] = json!({ "fondo": "$mov.corto" });
     celdas.push(duelo);
 }
@@ -1965,15 +2062,28 @@ fn piloto(
 /// Número y unidad, centrados juntos.
 fn gap(o: &Obra, id: &str, (x, w): (f32, f32)) -> Value {
     let base = base_centrada(FILA, 14.0);
-    let mut numero = en_fila(o, ("gap_numero", "{fila.gap}"), base, (650, 14.0, -0.025), TINTA);
+    let mut numero = en_fila(
+        o,
+        ("gap_numero", "{fila.gap}"),
+        base,
+        (650, 14.0, -0.025),
+        TINTA,
+    );
     numero["hijos"][0]["estados"] = json!([{ "cuando": "al_mejor", "estilo": {
         "tipo": o.fuente(500, 14.0, -0.025, linea_normal(14.0)), "color": "#bdbdc2",
     }}]);
-    let mut unidad = en_fila(o, ("gap_unidad", "{fila.gap_unidad}"), base, (500, 9.0, 0.0), "#aaa9af");
+    let mut unidad = en_fila(
+        o,
+        ("gap_unidad", "{fila.gap_unidad}"),
+        base,
+        (500, 9.0, 0.0),
+        "#aaa9af",
+    );
     // Sin unidad no hay hueco que contar.
     let mut con_hueco = unidad["estilo"]["relleno"].clone();
     con_hueco[3] = json!(o.px(2.0));
-    unidad["estados"] = json!([{ "cuando": "fila.en_segundos", "estilo": { "relleno": con_hueco } }]);
+    unidad["estados"] =
+        json!([{ "cuando": "fila.en_segundos", "estilo": { "relleno": con_hueco } }]);
     let hijos = [numero, unidad].map(|mut n| {
         n["hijos"][0]["estilo"]["ancho"] = if w > 0.0 { json!("auto") } else { json!(0) };
         n
@@ -2029,7 +2139,11 @@ fn mejor(
     let mut tiempo = en_base(
         o,
         (id, "{fila.mejor}"),
-        (con_margen(x, w, margen, lado), ancho_con_margen(w, margen, lado), base_centrada(FILA, 14.0)),
+        (
+            con_margen(x, w, margen, lado),
+            ancho_con_margen(w, margen, lado),
+            base_centrada(FILA, 14.0),
+        ),
         (600, 14.0, -0.025),
         "#e6e5e9",
         lado,
@@ -2044,7 +2158,11 @@ fn mejor(
     let mut rombo = en_base(
         o,
         (&format!("{id}_rombo"), "{fila.rombo}"),
-        (x + w - 15.0, if hay { 12.0 } else { 0.0 }, 3.0 + ascenso(6.0)),
+        (
+            x + w - 15.0,
+            if hay { 12.0 } else { 0.0 },
+            3.0 + ascenso(6.0),
+        ),
         (400, 6.0, 0.0),
         "#bd9be800",
         Lado::Derecha,
@@ -2115,20 +2233,26 @@ fn pie(o: &Obra, a: &Ajustes, es: bool) -> Value {
             ],
         }));
     }
-    fondo_del_pie(o, vec![json!({
-        "tipo": "caja", "id": "pie_linea",
-        "estilo": con(o.en(10.0, 0.0, o.ancho - 20.0, PIE), json!({
-            "direccion": "fila", "justificar": "centro", "hueco": o.px(16.0),
-        })),
-        "hijos": parejas,
-    })])
+    fondo_del_pie(
+        o,
+        vec![json!({
+            "tipo": "caja", "id": "pie_linea",
+            "estilo": con(o.en(10.0, 0.0, o.ancho - 20.0, PIE), json!({
+                "direccion": "fila", "justificar": "centro", "hueco": o.px(16.0),
+            })),
+            "hijos": parejas,
+        })],
+    )
 }
 
 /// Va en su capa: tapa el punto de la última fila que se mete debajo.
 fn fondo_del_pie(o: &Obra, mas: Vec<Value>) -> Value {
     let mut hijos = vec![caja(
         "pie_raya",
-        con(o.en(0.0, 0.0, o.ancho, 1.0), json!({ "fondo": "#f5f5f51a" })),
+        con(
+            o.en(0.0, 0.0, o.ancho, 1.0),
+            json!({ "fondo": "#f5f5f51a" }),
+        ),
     )];
     hijos.extend(mas);
     json!({
@@ -2147,10 +2271,15 @@ fn celdas_del_pie(o: &Obra, a: &Ajustes) -> Value {
     let linea = linea_normal(letra.valor);
     let celdas = (0..CELDAS).map(|n| {
         let suyo = |id: &str, campo: &str, tipo: &str, color: &str, viejo: &str| {
-            let mut t = texto(id, &format!("{{c{n}_{campo}}}"), json!({
-                "tipo": format!("$tipo.{tipo}.{{pie_escala}}"), "color": color, "encoger": 0,
-            }));
-            t["estados"] = json!([{ "cuando": format!("c{n}_viejo"), "estilo": { "color": viejo } }]);
+            let mut t = texto(
+                id,
+                &format!("{{c{n}_{campo}}}"),
+                json!({
+                    "tipo": format!("$tipo.{tipo}.{{pie_escala}}"), "color": color, "encoger": 0,
+                }),
+            );
+            t["estados"] =
+                json!([{ "cuando": format!("c{n}_viejo"), "estilo": { "color": viejo } }]);
             t
         };
         json!({
@@ -2175,9 +2304,7 @@ fn celdas_del_pie(o: &Obra, a: &Ajustes) -> Value {
         });
         return fondo_del_pie(o, vec![sitio]);
     }
-    let alto = |lineas: usize| {
-        16.0 + letra.valor + (lineas - 1) as f32 * (letra.valor + 4.0)
-    };
+    let alto = |lineas: usize| 16.0 + letra.valor + (lineas - 1) as f32 * (letra.valor + 4.0);
     json!({
         "tipo": "caja", "id": "pie", "capa": true,
         "estilo": {

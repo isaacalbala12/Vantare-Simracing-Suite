@@ -106,7 +106,9 @@ impl Ajustes {
                 Modo::SuClase
             },
             columnas: orden(&columnas),
-            coche: columnas.iter().any(|c| c.enabled && c.metric_id == "vehicle"),
+            coche: columnas
+                .iter()
+                .any(|c| c.enabled && c.metric_id == "vehicle"),
             piloto: match piloto.map(|c| c.width_preset.as_str()) {
                 Some("xs") => AnchoPiloto::Minimo,
                 Some("sm") => AnchoPiloto::Corto,
@@ -129,9 +131,7 @@ impl Ajustes {
 
     /// Sectores en cifras: con la mejor vuelta y sin la última.
     pub fn sectores_en_cifras(&self) -> bool {
-        self.tiene(Columna::Sectores)
-            && self.tiene(Columna::Mejor)
-            && !self.tiene(Columna::Ultima)
+        self.tiene(Columna::Sectores) && self.tiene(Columna::Mejor) && !self.tiene(Columna::Ultima)
     }
 
     pub fn con_rotulos(&self) -> bool {
@@ -313,11 +313,16 @@ fn poner_aviso(m: &mut Value, b: &Board, es: bool) {
     let (aviso, texto) = match &b.banner {
         None => return,
         Some(Banner::FullCourseYellow) => ("fcy", "FCY".to_owned()),
-        Some(Banner::LocalYellow(sector)) if es => ("amarilla", format!("AMARILLA · SECTOR {sector}")),
+        Some(Banner::LocalYellow(sector)) if es => {
+            ("amarilla", format!("AMARILLA · SECTOR {sector}"))
+        }
         Some(Banner::LocalYellow(sector)) => ("amarilla", format!("YELLOW · SECTOR {sector}")),
         Some(Banner::FinalLap) => {
             m["aviso_derecha"] = json!(b.lap);
-            ("final", if es { "ÚLTIMA VUELTA" } else { "FINAL LAP" }.to_owned())
+            (
+                "final",
+                if es { "ÚLTIMA VUELTA" } else { "FINAL LAP" }.to_owned(),
+            )
         }
     };
     m["aviso_visible"] = json!(true);
@@ -355,7 +360,10 @@ fn poner_cabecera(m: &mut Value, b: &Board, a: &Ajustes, es: bool) {
 
     let abreviada = |g: &vantare_domain::standings::Group| g.short.clone();
     let clases: Vec<String> = match a.modo {
-        Modo::SuClase => su_grupo(b).map(|g| abreviada(&b.groups[g])).into_iter().collect(),
+        Modo::SuClase => su_grupo(b)
+            .map(|g| abreviada(&b.groups[g]))
+            .into_iter()
+            .collect(),
         Modo::Todas | Modo::Multiclase if b.gap_to_best_lap && b.groups.len() == 1 => {
             vec![b.groups[0].class.to_string()]
         }
@@ -409,14 +417,20 @@ fn tabla(b: &Board, a: &Ajustes, es: bool) -> Value {
         // El motor rechaza dos filas con la misma clave.
         if vistos.insert(fila.id) {
             let de_otra = a.modo == Modo::Todas && suyo != Some(g);
-            filas.push(fila_de(b, fila, a, de_otra.then_some(&*b.groups[g].short), es));
+            filas.push(fila_de(
+                b,
+                fila,
+                a,
+                de_otra.then_some(&*b.groups[g].short),
+                es,
+            ));
         }
     }
     Value::Array(filas)
 }
 
 /// Todos los campos de una fila, vacíos.
-fn en_blanco(id: String) -> Value {
+fn en_blanco(id: &str) -> Value {
     json!({
         "id": id, "separador": false, "sin_vuelta": false, "resalte": "ninguno",
         "clase": "ninguna", "posicion": "",
@@ -435,7 +449,7 @@ fn en_blanco(id: String) -> Value {
 
 fn franja(b: &Board, g: usize, vez: usize, es: bool) -> Value {
     let g = &b.groups[g];
-    let mut f = en_blanco(format!("clase-{}-{vez}", g.class));
+    let mut f = en_blanco(&format!("clase-{}-{vez}", g.class));
     f["separador"] = json!(true);
     f["sep_clase"] = json!(clase_de(&g.class));
     f["sep_nombre"] = json!(if g.class.is_empty() {
@@ -482,7 +496,7 @@ fn gap_de(b: &Board, fila: &Row, a: &Ajustes) -> String {
 
 /// `lider_de`: el nombre de su clase, en la general, para «1º GT3».
 fn fila_de(b: &Board, fila: &Row, a: &Ajustes, lider_de: Option<&str>, es: bool) -> Value {
-    let mut f = en_blanco(fila.id.0.to_string());
+    let mut f = en_blanco(&fila.id.0.to_string());
     let yo = fila.is_player && b.player_present;
     f["sin_vuelta"] = json!(b.gap_to_best_lap && fila.best_lap_s.is_none());
     f["resalte"] = json!(if yo { "jugador" } else { "ninguno" });
@@ -500,8 +514,7 @@ fn fila_de(b: &Board, fila: &Row, a: &Ajustes, lider_de: Option<&str>, es: bool)
         f["en_boxes"] = json!(true);
         f["box"] = json!("BOX");
     }
-    let congelado =
-        b.banner == Some(Banner::FullCourseYellow) || (yo && b.player_in_pits);
+    let congelado = b.banner == Some(Banner::FullCourseYellow) || (yo && b.player_in_pits);
     let tono = match (congelado, yo) {
         (true, _) => "congelado",
         (false, true) => "propio",
@@ -707,7 +720,11 @@ fn poner_pie_de_sesion(m: &mut Value, b: &Board, a: &Ajustes, yo: Option<&Row>, 
         m["pie_tiempo"] = json!(tiempo);
         m["pie_piloto"] = json!(recortar(format!(" · {piloto}")));
     } else {
-        m["pie_texto"] = json!(if es { "Vuelta rápida —" } else { "Fastest lap —" });
+        m["pie_texto"] = json!(if es {
+            "Vuelta rápida —"
+        } else {
+            "Fastest lap —"
+        });
     }
     m["pie_derecha"] = json!(if b.gap_to_best_lap {
         let suya = yo.and_then(|r| r.classification_gap_s);

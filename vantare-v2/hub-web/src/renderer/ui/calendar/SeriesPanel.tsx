@@ -22,7 +22,7 @@ import { calendarSeriesText } from "../../i18n/calendarSeries";
 import { circuit, countdown, raceText } from "../../i18n/race";
 import { defaultBand } from "../../screens/calendar/AlertChange";
 import type { CalendarRun } from "../../screens/calendar/CalendarRun";
-import { detailDepartures, detailPhases } from "../../screens/calendar/detail";
+import { detailDepartures } from "../../screens/calendar/detail";
 import { alertAt, daily, raceMinutes } from "../../screens/calendar/rows";
 import { seriesHistory, seriesRules } from "../../screens/calendar/series";
 import { Button } from "../Button";
@@ -32,6 +32,7 @@ import { clock } from "../calendarDate";
 import { Switch } from "../Forms";
 import { Fill } from "../kit/Fill";
 import { classNames, dayName, hhmm, tierName } from "./format";
+import { Phases } from "./Phases";
 import "./calendar.css";
 
 export function SeriesPanel({
@@ -83,7 +84,6 @@ export function SeriesPanel({
       : mine !== undefined && picks.includes(mine)
         ? mine
         : picks[0];
-  const phase = detailPhases(series, chosen);
   const isDaily = daily(series);
   const isNext = chosen !== undefined && chosen === mine;
   const time = (value: number | undefined) =>
@@ -110,7 +110,14 @@ export function SeriesPanel({
     calendarSeriesText.content,
   ];
   const rules = [
-    ...seriesRules(series).filter(([label]) => !hidden.includes(label)),
+    ...seriesRules(series)
+      .filter(
+        ([label, value]) =>
+          !hidden.includes(label) &&
+          value !== calendarSeriesText.noRequirement,
+      )
+      // En la ficha la columna es estrecha: «Todas», no «Todas permitidas».
+      .map(([label, value]) => [label, value?.replace(" permitidas", "")]),
     series.veLimit === null
       ? [
           calendarDetailText.format,
@@ -167,25 +174,7 @@ export function SeriesPanel({
             ))}
           </div>
         </div>
-        {chosen !== undefined && (
-          <ol className="v-cal-phases">
-            {[
-              [time(chosen), text.panel.enter],
-              [
-                text.panel.estimate(time(chosen + phase.minutes[0] * 60_000)),
-                text.panel.qualifying,
-              ],
-              [time(phase.raceAt), text.panel.race],
-              [text.panel.estimate(time(phase.endAt)), text.panel.end],
-            ].map(([value, label]) => (
-              <li key={label} data-race={label === text.panel.race || undefined}>
-                <b>{value}</b>
-                <i aria-hidden="true" />
-                <span>{label}</span>
-              </li>
-            ))}
-          </ol>
-        )}
+        {chosen !== undefined && <Phases series={series} at={chosen} utc={utc} />}
         <div className="v-cal-block v-cal-remind">
           {alertsState !== "ready" ? (
             <CalendarAlertsStatus state={alertsState} />
@@ -283,9 +272,14 @@ export function SeriesPanel({
             <h3>{text.panel.history}</h3>
             <dl className="v-cal-rules">
               {[
-                [text.panel.races, history.count],
+                [text.panel.races, history.count.replace(/ carreras$/u, "")],
                 [text.panel.best, history.best],
-                [text.panel.mean, history.mean],
+                // «P7 · +2 SR» son dos datos: puesto y seguridad.
+                [text.panel.mean, history.mean.replace(/^P(\d+).*$/u, "$1.º")],
+                [
+                  calendarSeriesText.security,
+                  history.mean.replace(/^.*· /u, ""),
+                ],
               ].map(([label, value]) => (
                 <div key={label}>
                   <dt>{label}</dt>

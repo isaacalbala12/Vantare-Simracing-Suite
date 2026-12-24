@@ -114,6 +114,13 @@ export function Upcoming({
           ]}
         />
         <Select
+          label={text.filters.tier}
+          hideLabel
+          value={filters.tier}
+          onChange={(tier) => set({ tier })}
+          options={[{ value: "all", label: text.filters.anyTier }, ...tiers]}
+        />
+        <Select
           label={calendarText.classFilter}
           hideLabel
           value={filters.vehicle}
@@ -122,13 +129,6 @@ export function Upcoming({
             { value: "all", label: text.filters.anyVehicle },
             ...vehicles.map((value) => ({ value, label: value })),
           ]}
-        />
-        <Select
-          label={text.filters.tier}
-          hideLabel
-          value={filters.tier}
-          onChange={(tier) => set({ tier })}
-          options={[{ value: "all", label: text.filters.anyTier }, ...tiers]}
         />
         <div className="v-cal-search">
           <SearchInput
@@ -176,13 +176,14 @@ export function Upcoming({
             });
             const later = chips.length
               ? []
-              : starts(
+              : // La primera ya está en «Sale».
+                starts(
                   schedule,
                   series,
                   now,
                   now + 8 * 24 * 60 * minute,
                   limit,
-                ).slice(0, 2);
+                ).slice(1, 3);
             return (
               <div
                 className="v-cal-row"
@@ -243,7 +244,7 @@ export function Upcoming({
                       className="v-cal-later"
                       onClick={() => onSelect(series.id, later[0])}
                     >
-                      {text.table.batches(
+                      {text.table.later(
                         later
                           .map(
                             (at) =>

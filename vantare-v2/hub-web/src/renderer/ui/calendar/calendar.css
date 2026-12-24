@@ -17,11 +17,19 @@
   margin: 0;
 }
 .h .v-cal-filters .v-select-trigger {
-  min-width: 108px;
+  width: auto;
+  min-width: 96px;
 }
 .v-cal-search {
-  width: 210px;
+  width: 220px;
   margin-left: auto;
+}
+.h .v-cal-search label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 
 /* tabla de salidas y día */
@@ -41,7 +49,7 @@
 }
 .v-cal-row {
   display: grid;
-  grid-template-columns: 34px minmax(0, 210px) 78px minmax(0, 1fr);
+  grid-template-columns: 34px minmax(0, 232px) 78px minmax(0, 1fr);
   align-items: center;
   gap: 8px;
   min-height: 52px;
@@ -182,6 +190,26 @@
   color: var(--h-warn);
 }
 
+/* A 1280 la línea de horas necesita el sitio: columnas y horas más juntas. */
+@media (max-width: 1399px) {
+  .v-cal-row,
+  .v-cal-row--day {
+    grid-template-columns: 28px minmax(0, 170px) 82px minmax(0, 1fr);
+    gap: 6px;
+    padding: 0 6px;
+  }
+  .v-cal-row--day {
+    grid-template-columns: 28px minmax(0, 178px) 52px minmax(0, 1fr);
+  }
+  .h .v-cal-line .v-cal-hour {
+    padding: 0 3px;
+    font-size: 11.5px;
+  }
+  .v-cal-rules {
+    column-gap: 10px;
+  }
+}
+
 /* ficha */
 .v-cal-panel {
   min-height: 0;
@@ -270,6 +298,13 @@
   color: var(--h-text-2);
   text-decoration: line-through;
 }
+.v-cal-block--open {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+.h .v-cal-block--open h3 {
+  margin: 0;
+}
 .v-cal-phases {
   display: flex;
   margin: 0;
@@ -333,6 +368,11 @@
 .h .v-cal-popup {
   width: 340px;
   padding: 10px;
+}
+.h .v-cal-popup .v-calendar-band-box {
+  padding: 2px;
+  border: 0;
+  background: none;
 }
 .v-cal-rules {
   display: grid;
@@ -422,16 +462,25 @@
   gap: 6px;
   padding-left: 8px;
 }
+.h .v-cal-week .v-cal-name:disabled,
+.h .v-cal-week .v-cal-star:disabled {
+  opacity: 1;
+}
 .v-cal-week-every {
   grid-column: 2 / -1;
   align-self: center;
   color: var(--h-text-2);
   text-align: center;
 }
-.v-cal-ran {
+.v-cal-ran,
+.v-cal-ran > span {
   display: flex;
   align-items: center;
   gap: 3px;
+}
+.v-cal-ran {
+  flex-direction: column;
+  white-space: nowrap;
 }
 
 /* mes */

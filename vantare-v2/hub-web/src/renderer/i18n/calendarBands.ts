@@ -5,7 +5,7 @@ export const calendarBandText = {
   disabledHelp: "Elige de qué hora a qué hora quieres que te avisemos.",
   toggle: "Avisar por franja horaria",
   hint: (days: string, count: number) =>
-    `${days} · ${count} salidas por día · se calla si ya estás en pista`,
+    `${days}, ${count} salidas por día. Se calla si ya estás en pista`,
   from: "Entre",
   to: "y",
   notify: "Avisar",

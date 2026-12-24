@@ -6,7 +6,7 @@ import type {
 import { Glyph } from "../../assets/icons/Glyph";
 import { calendarAlertsText } from "../../i18n/calendarAlerts";
 import { calendarBandText } from "../../i18n/calendarBands";
-import { calendarHubText as text } from "../../i18n/calendarHub";
+import { calendarHubText } from "../../i18n/calendarHub";
 import { circuit } from "../../i18n/race";
 import type { CalendarAlertChange } from "../../screens/calendar/AlertChange";
 import type { CalendarRun } from "../../screens/calendar/CalendarRun";
@@ -44,6 +44,7 @@ export function Mine({
   onSettings: () => void;
   onChange: (change: CalendarAlertChange) => void;
 }) {
+  const text = calendarHubText;
   const [filter, setFilter] = useState("all");
   const name = (id: string) =>
     schedule.series.find((s) => s.id === id)?.name ??
@@ -184,12 +185,11 @@ export function Mine({
               <span className="v-cal-line-text">
                 <b>{name(band.seriesId)}</b>
                 <small>
-                  {calendarAlertsText.band(
-                    hhmm(band.from),
-                    hhmm(band.to),
+                  {[
+                    text.panel.band(hhmm(band.from), hhmm(band.to)),
                     calendarBandText.daysLong[band.days].toLowerCase(),
                     calendarBandText.modes[band.mode].toLowerCase(),
-                  )}
+                  ].join(", ")}
                 </small>
               </span>
               {remove(name(band.seriesId), {

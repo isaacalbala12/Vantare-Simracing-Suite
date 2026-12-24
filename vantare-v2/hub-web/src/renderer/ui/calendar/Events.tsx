@@ -16,6 +16,7 @@ import { Fill } from "../kit/Fill";
 import { PageHead } from "../kit/Page";
 import { Empty } from "../kit/State";
 import { capital, classNames, dayName, raceLength } from "./format";
+import { Phases } from "./Phases";
 import type { ReactNode } from "react";
 
 const session = (
@@ -58,15 +59,18 @@ export function Events({
 }) {
   const events = calendarEvents(schedule, now, limit);
   const first = events.find((item) => item.next !== undefined);
-  const days = first
-    ? [
-        ...new Set(
-          eventDays(schedule, first.series, now, utc, limit).map((group) =>
-            dayName(group.day, now, utc),
-          ),
-        ),
-      ].join(" y ")
-    : "";
+  // Solo los días que aún tienen tandas: lo que ya pasó no se anuncia.
+  const upcoming = (series: (typeof events)[number]["series"]) =>
+    eventDays(schedule, series, now, utc, limit).filter((group) =>
+      group.slots.some((at) => at >= now),
+    );
+  const names = first
+    ? upcoming(first.series).map((group) => dayName(group.day, now, utc))
+    : [];
+  const days =
+    names.length > 1
+      ? `${names.slice(0, -1).join(", ")} y ${names.at(-1)}`
+      : (names[0] ?? "");
   return (
     <>
       <PageHead
@@ -83,7 +87,7 @@ export function Events({
         <div className="v-cal-events">
           {events.map(({ series, next }) => {
             const favorite = following.includes(series.id);
-            const groups = eventDays(schedule, series, now, utc, limit);
+            const groups = upcoming(series);
             const { name, layout } = circuit(series.track);
             const rules: string[][] = [
               [text.events.classes, classNames(series).join(", ")],
@@ -178,6 +182,9 @@ export function Events({
                       </div>
                     </div>
                   ))}
+                  {!groups.length && (
+                    <p className="v-cal-note">{text.events.finished}</p>
+                  )}
                   <div className="v-cal-block">
                     <dl className="v-cal-rules">
                       {rules.map(([label, value]) => (
@@ -191,6 +198,14 @@ export function Events({
                       <p className="v-cal-note v-cal-warn">{text.events.udp}</p>
                     )}
                   </div>
+                  {next !== undefined && (
+                    <>
+                      <div className="v-cal-block v-cal-block--open">
+                        <h3>{text.events.nextSlot(clock(next, utc))}</h3>
+                      </div>
+                      <Phases series={series} at={next} utc={utc} />
+                    </>
+                  )}
                 </div>
                 <footer className="v-cal-panel-foot">
                   <Button onClick={() => onSheet(series.id, next)}>

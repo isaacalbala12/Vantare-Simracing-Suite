@@ -397,13 +397,16 @@ export default function CalendarEntry() {
       const count = alerts.bands.length + alerts.slots.length;
       const ran = runs.filter(
         (run) => run.at >= Date.parse(schedule.validFrom),
-      ).length;
+      );
       return (
         <>
           <PageHead
             title={
-              ran
-                ? hubText.mine.titleRuns(ran)
+              ran.length
+                ? hubText.mine.titleRuns(
+                    ran.length,
+                    Math.min(...ran.map((run) => run.position)),
+                  )
                 : hubText.mine.titleAlerts(count)
             }
             detail={hubText.mine.detail}

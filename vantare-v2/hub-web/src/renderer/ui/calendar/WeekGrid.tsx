@@ -121,13 +121,12 @@ export function WeekGrid({
                   <div key={day} data-today={day === today || undefined}>
                     {ran.length > 0 && (
                       <small className="v-cal-ran">
-                        <Glyph name="check" size={12} />
-                        {ran
-                          .map(
-                            (run) =>
-                              `${clock(run.at, utc)}, ${run.position}.º`,
-                          )
-                          .join(" ")}
+                        {ran.map((run) => (
+                          <span key={run.at}>
+                            <Glyph name="check" size={12} />
+                            {clock(run.at, utc)}, {run.position}.º
+                          </span>
+                        ))}
                       </small>
                     )}
                     {daily(item) && band ? (

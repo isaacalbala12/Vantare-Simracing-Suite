@@ -72,7 +72,7 @@ export const calendarHubText = {
     next: "Sale",
     times: "Salidas",
     empty: "Ninguna serie con esos filtros.",
-    batches: (list: string) => `Tandas: ${list}`,
+    later: (list: string) => `Después, ${list}`,
     at: (name: string, time: string) => `${name} a las ${time}`,
     alerted: "con aviso",
     select: (name: string) => `Ver ${name} en la ficha`,
@@ -156,8 +156,10 @@ export const calendarHubText = {
     settings: "Antelación y canales",
     noAlerts: "Sin avisos. Ponlos desde la ficha de una serie.",
     remove: (name: string) => `Quitar el aviso de ${name}`,
-    titleRuns: (n: number) =>
-      n === 1 ? "Esta semana: una carrera." : `Esta semana: ${many(n).toLowerCase()} carreras.`,
+    titleRuns: (n: number, best: number) =>
+      n === 1
+        ? `Esta semana: una carrera, en el ${best}.º puesto.`
+        : `Esta semana: ${many(n).toLowerCase()} carreras, la mejor en el ${best}.º puesto.`,
     titleAlerts: (n: number) =>
       n === 0
         ? "Sin avisos puestos."

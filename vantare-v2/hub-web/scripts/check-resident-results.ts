@@ -154,6 +154,11 @@ export async function prepareResidentResults(page: Page, state: string) {
 export async function checkResidentResults(owner: Page, base: string) {
   const page = await owner.context().newPage();
   try {
+    // Sin ningún lanzamiento previo no sale nada de «Última vez».
+    await page.goto(`${base}?escena=visual-dark:launcher-base`);
+    await page.getByRole("button", { name: /^Lanzador$/ }).click();
+    await page.locator(".v-launcher-chain li").first().waitFor();
+    assert.equal(await page.locator(".v-launcher-run-results").count(), 0);
     for (const state of [
       "many",
       "final-pass",

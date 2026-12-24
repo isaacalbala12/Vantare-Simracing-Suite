@@ -320,7 +320,7 @@ export function LauncherProfiles({
                 ? text.opened(opened, knownResults.steps.length)
                 : profile.imported
                   ? text.importedHelp
-                  : profile.description || undefined
+                  : undefined
           }
           actions={
             profile && (
@@ -582,7 +582,10 @@ export function LauncherProfiles({
                   </ol>
                 )}
                 {options}
-                {!knownResults && results}
+                {/* Sin ningún lanzamiento no hay «última vez» que contar. */}
+                {!knownResults &&
+                  (control?.results.kind === "known" || control?.launched) &&
+                  results}
               </div>
             </section>
           </div>
@@ -597,7 +600,8 @@ export function LauncherProfiles({
                 {text.newProfile}
               </Button>
             </div>
-            {results}
+            {(control?.results.kind === "known" || control?.launched) &&
+              results}
           </>
         )}
       </Page>

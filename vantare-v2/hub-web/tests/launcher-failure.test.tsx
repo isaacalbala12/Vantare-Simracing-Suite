@@ -76,3 +76,40 @@ it.each([
     expect(screen.queryByRole("heading", { name: title })).toBeNull();
   },
 );
+
+it.each([
+  [false, null],
+  [true, resultsText.unknown],
+])(
+  "con resultado desconocido solo se dice algo si hubo un lanzamiento (%s)",
+  (launched, shown) => {
+    const view = structuredClone(fixture);
+    const control = {
+      capable: true,
+      busy: false,
+      launched,
+      scope: { instance: "i", accountGeneration: 1 },
+      reason: () => "unavailable",
+      results: { kind: "unknown" },
+    } as unknown as ResidentControlController;
+    render(
+      <CSPProvider disableStyleElements>
+        <TooltipProvider>
+          <LauncherProfiles
+            view={view}
+            pending={false}
+            accepted={false}
+            control={control}
+            onAction={vi.fn()}
+            onSelect={vi.fn()}
+            onLaunch={vi.fn()}
+            onReload={vi.fn()}
+          />
+        </TooltipProvider>
+      </CSPProvider>,
+    );
+    expect(screen.queryByText(resultsText.unknown)?.textContent ?? null).toBe(
+      shown,
+    );
+  },
+);

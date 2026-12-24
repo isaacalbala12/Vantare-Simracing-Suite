@@ -4445,6 +4445,7 @@
               "opacity": 100,
               "settings": {
                 "kind": "car-damage-visual",
+                "popupOnHit": true,
                 "showAero": true,
                 "showPercent": true,
                 "toggleKey": "",

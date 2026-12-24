@@ -256,7 +256,8 @@ export function ApplicationCatalog({
                       </button>
                     </span>
                   </td>
-                  <td>{text.method(app.category, app.steam)}</td>
+                  <td>{app.category}</td>
+                  <td>{app.steam ? text.steam : text.binary}</td>
                   <td>{usedBy(app.id)}</td>
                   <td
                     className="v-launcher-app-status"

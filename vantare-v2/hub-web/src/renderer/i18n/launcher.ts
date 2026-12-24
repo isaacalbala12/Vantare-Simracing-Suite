@@ -47,7 +47,6 @@ export const launcherText = {
   yourProfiles: "Tus perfiles",
   favorite: "Favorito",
   reload: "Volver a cargar",
-  empty: "Todavía no hay perfiles.",
   protected: "Tus perfiles están protegidos. No se ha cambiado nada.",
   residentMissing: "Abre Vantare desde el instalador para poder lanzar.",
   queued: "Orden enviada. Todavía se está abriendo.",

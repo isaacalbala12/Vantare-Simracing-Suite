@@ -524,7 +524,10 @@ export function LauncherProfiles({
                   )}
                 </div>
               )}
-              {knownResults?.run !== skipped && results}
+              {/* Mientras abre, el estado ya va fila a fila. */}
+              {(!knownResults ||
+                (knownResults.outcome && knownResults.run !== skipped)) &&
+                results}
               <ol className="v-launcher-chain" aria-label={resultsText.steps}>
                 {apps(profile).map((app, index) => {
                   const state = knownResults?.steps.find(
@@ -552,7 +555,6 @@ export function LauncherProfiles({
         </div>
       ) : (
         <>
-          {view.exists && !view.protected && <Callout title={text.empty} />}
           <div>
             <Button
               variant="primary"

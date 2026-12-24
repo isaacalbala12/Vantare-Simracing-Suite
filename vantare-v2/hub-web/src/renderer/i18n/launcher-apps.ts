@@ -9,14 +9,21 @@ export const appText = {
   confirmArgumentReset: "Guardar y descartar argumentos",
   unsaved: "Guarda o descarta el borrador antes de cerrar la ventana.",
   method: (category: string, steam: boolean) =>
-    `${category} · ${steam ? "Steam" : "Ejecutable"}`,
+    `${category}, ${steam ? "Steam" : "Ejecutable"}`,
   title: "Aplicaciones",
   allFound: "Todas tus aplicaciones están en su sitio.",
   someMissing: (name: string, rest: number) =>
     rest
       ? `${name} y ${rest} más no aparecen.`
       : `${name} no aparece. El resto, sí.`,
-  columns: ["Aplicación", "Se abre con", "La usan", "Estado", "Acciones"],
+  columns: [
+    "Aplicación",
+    "Tipo",
+    "Se abre con",
+    "La usan",
+    "Estado",
+    "Acciones",
+  ],
   noProfile: "Ningún perfil",
   installed: "Instalada",
   detected: "Detectada",

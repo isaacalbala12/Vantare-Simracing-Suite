@@ -260,7 +260,9 @@ describe("profile editor", () => {
     vi.useFakeTimers();
     try {
       await act(async () => {
-        fireEvent.click(screen.getByRole("button", { name: /^Lanzar\s*(Ctrl L)?$/ }));
+        fireEvent.click(
+          screen.getByRole("button", { name: /^Lanzar\s*(Ctrl L)?$/ }),
+        );
         await sent;
         expect(response).toBeDefined();
         await response;
@@ -275,7 +277,9 @@ describe("profile editor", () => {
       });
       expect(screen.queryByText(launcherText.queued)).toBeNull();
       expect(
-        screen.getByRole("button", { name: /^Lanzar\s*(Ctrl L)?$/ }).hasAttribute("disabled"),
+        screen
+          .getByRole("button", { name: /^Lanzar\s*(Ctrl L)?$/ })
+          .hasAttribute("disabled"),
       ).toBe(false);
     } finally {
       vi.useRealTimers();
@@ -284,9 +288,7 @@ describe("profile editor", () => {
   it("creates a profile using the native default and exposes advanced notes without editable arguments", async () => {
     mount();
     await screen.findByRole("heading", { name: /Creador de Contenido/ });
-    fireEvent.click(
-      screen.getAllByRole("button", { name: "Nuevo perfil" })[0],
-    );
+    fireEvent.click(screen.getAllByRole("button", { name: "Nuevo perfil" })[0]);
     const name = await screen.findByRole("textbox", { name: text.name });
     expect((name as HTMLInputElement).value).toBe("Nuevo perfil");
     fireEvent.click(screen.getByRole("button", { name: text.mode }));

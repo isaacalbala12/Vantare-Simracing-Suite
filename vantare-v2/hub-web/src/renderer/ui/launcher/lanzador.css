@@ -27,8 +27,6 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 2px;
-  margin: -2px;
 }
 .v-launcher-profile-row {
   flex: none;
@@ -232,7 +230,11 @@
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
   gap: 10px 20px;
-  align-items: end;
+  align-items: start;
+}
+.v-profile-form :is(.v-profile-names, .v-profile-behavior) .v-input {
+  box-sizing: border-box;
+  width: 100%;
 }
 .v-profile-step-heading {
   display: flex;
@@ -390,4 +392,15 @@
 .v-launcher-actions .v-button[aria-disabled="true"] {
   opacity: var(--disabled-opacity);
   cursor: not-allowed;
+}
+
+.v-launcher-card .v-launcher-run-results {
+  flex-direction: row;
+}
+.v-launcher-star svg {
+  fill: currentColor;
+}
+.v-launcher-quick > * {
+  width: 100%;
+  justify-content: space-between;
 }

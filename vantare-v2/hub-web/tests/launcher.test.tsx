@@ -156,7 +156,9 @@ describe("launcher profile list", () => {
         .getByRole("button", { name: /^Lanzar\s*(Ctrl L)?$/ })
         .getAttribute("aria-disabled"),
     ).toBe("true");
-    fireEvent.click(screen.getByRole("button", { name: /^Lanzar\s*(Ctrl L)?$/ }));
+    fireEvent.click(
+      screen.getByRole("button", { name: /^Lanzar\s*(Ctrl L)?$/ }),
+    );
     expect(
       screen.getByText(
         text.missing(["Le Mans Ultimate", "OBS Studio", "Spotify"]),
@@ -170,7 +172,9 @@ describe("launcher profile list", () => {
     const view: LauncherView = structuredClone(fixture);
     view.profiles[0].launchable = true;
     const { onLaunch } = mount(view);
-    fireEvent.click(screen.getByRole("button", { name: /^Lanzar\s*(Ctrl L)?$/ }));
+    fireEvent.click(
+      screen.getByRole("button", { name: /^Lanzar\s*(Ctrl L)?$/ }),
+    );
     expect(onLaunch).toHaveBeenCalledWith(view.profiles[0]);
   });
 });

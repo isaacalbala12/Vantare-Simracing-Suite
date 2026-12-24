@@ -98,9 +98,7 @@ it("disabled capability has a keyboard-readable reason and never sends", () => {
       .getAttribute("aria-describedby")
       ?.split(" ")
       .map((id) => document.getElementById(id)?.textContent),
-  ).toContain(
-    "Esta versión de Vantare no permite probar ni cancelar.",
-  );
+  ).toContain("Esta versión de Vantare no permite probar ni cancelar.");
   fireEvent.click(button);
   expect(control.rehearse).not.toHaveBeenCalled();
 });
@@ -108,9 +106,7 @@ it("exposes cancellation when the document has no visible profile", () => {
   const control = controller();
   control.cancelTarget = activeTarget;
   render(<ResidentControlNotice control={control} showCancel />);
-  fireEvent.click(
-    screen.getByRole("button", { name: "Cancelar lanzamiento" }),
-  );
+  fireEvent.click(screen.getByRole("button", { name: "Cancelar lanzamiento" }));
   expect(control.cancel).toHaveBeenCalledExactlyOnceWith(control.cancelTarget);
 });
 it.each(["accepted", "rejected", "unknown", "finished"] as const)(

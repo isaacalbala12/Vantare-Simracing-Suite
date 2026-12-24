@@ -64,6 +64,13 @@ pub fn diseno(a: &Ajustes, zoom: f32) -> Diseno {
         "!nota",
     );
     let mut raiz = comun::panel(&o, ALTO, vec![contenido, nota(&o)]);
+    // El borde de este widget es más claro que el de la pieza común.
+    raiz["estilo"]["borde"]["color"] = json!(alfa("#ffffff", 0.12));
+    for h in raiz["hijos"].as_array_mut().into_iter().flatten() {
+        if h["id"] == "borde_brillo" {
+            h["estilo"]["fondo"] = json!(alfa("#ffffff", 0.136));
+        }
+    }
     if a.capsula {
         // Sin panel: solo lo de dentro y el aviso de pausa, con su fondo.
         raiz["estilo"] = json!({ "ancho": o.px(ANCHO), "alto": o.px(ALTO + PAUSA) });

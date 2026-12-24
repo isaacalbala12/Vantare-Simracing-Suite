@@ -393,7 +393,7 @@ fn pildora(t: &Taller) -> Value {
         "DELTA",
         (margen, 0.0, ETIQUETA + HUECO_PILDORA, ALTO_PILDORA),
         &etiqueta,
-        ("inicio", false),
+        ("inicio", true),
     ));
     contenido.push(t.fijo(
         "numero",

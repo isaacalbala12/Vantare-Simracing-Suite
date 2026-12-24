@@ -14,6 +14,7 @@ pub mod fuel_strategy;
 pub mod pedals;
 #[cfg(all(test, windows))]
 mod pruebas;
+pub mod racing_flags;
 pub mod relative;
 pub mod standings;
 
@@ -64,6 +65,7 @@ static TODOS: &[Definicion] = &[
     delta::DEFINICION,
     fuel_strategy::DEFINICION,
     pedals::DEFINICION,
+    racing_flags::DEFINICION,
     standings::DEFINICION,
 ];
 

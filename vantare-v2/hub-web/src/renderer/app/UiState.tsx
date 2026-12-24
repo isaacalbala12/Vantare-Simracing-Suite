@@ -35,9 +35,19 @@ interface UiState {
   commands: (open: boolean) => void;
   notices: (open: boolean) => void;
 }
-function createUi() {
+declare const __VANTARE_RENDERER_MOCK__: boolean;
+// En el navegador de pruebas las escenas empiezan en Ajustes, de donde parten
+// los guiones de scripts/. Esa rama no llega al Hub que se instala.
+function firstSection(): Section {
+  return __VANTARE_RENDERER_MOCK__ &&
+    new URLSearchParams(window.location.search).has("escena")
+    ? "settings"
+    : "home";
+}
+
+export function createUi() {
   return createStore<UiState>((set) => ({
-    section: "home",
+    section: firstSection(),
     studioLastSelected: null,
     rememberStudio: (studioLastSelected) => set({ studioLastSelected }),
     sidebarCollapsed: window.innerWidth < 1500,

@@ -1,72 +1,126 @@
-import "./sidebar-expanded.css";
-import { type ReactNode, useRef, useState } from "react";
-import {
-  SectionRailSlot,
-  SectionTabsSlot,
-  SectionTitle,
-} from "../app/SectionChrome";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { SectionRailSlot, SectionTabsSlot } from "../app/SectionChrome";
+import { Glyph, type GlyphName } from "../assets/icons/Glyph";
 import { Icon, type IconName } from "../assets/icons/Icon";
-import { shellText } from "../i18n/shell.es";
-import { Button, IconButton } from "./Button";
+import { IconButton } from "./Button";
+import { Segmented } from "./Forms";
 import { TrackedCaps } from "./TrackedCaps";
+import "./kit/kit.css";
+import "./frame.css";
+/** Barra de arriba: menú, atrás y adelante; estado, campana y ventana. */
 export function TitleBar({
-  title,
+  navigation,
   status,
   actions,
   controls,
 }: {
-  title: string;
-  status: string;
+  navigation?: ReactNode;
+  status?: ReactNode;
   actions?: ReactNode;
   controls?: ReactNode;
 }) {
   return (
-    <header className="v-titlebar">
-      <span className="v-section-title">
-        <SectionTitle fallback={title} />
-      </span>
-      <SectionTabsSlot />
+    <header className="h v-titlebar">
+      {navigation && <div className="v-titlebar-navigation">{navigation}</div>}
       <div className="v-titlebar-actions">
-        {status && (
-          <span role="status" className="v-simulator-pill">
-            {status}
-          </span>
-        )}
+        {status}
         {actions}
       </div>
+      {controls && <span className="v-titlebar-line" aria-hidden="true" />}
       {controls}
     </header>
+  );
+}
+/** Estado corto de la barra. El punto lleno es «sí»; hueco, «no». */
+export function StatusMark({
+  label,
+  on,
+  icon,
+}: {
+  label: string;
+  on?: boolean;
+  icon?: GlyphName;
+}) {
+  return (
+    <span role="status" className="v-simulator-pill" data-on={on || undefined}>
+      {icon ? <Glyph name={icon} size={14} /> : <i aria-hidden="true" />}
+      {label}
+    </span>
   );
 }
 export interface NavItem {
   id: string;
   label: string;
-  icon: IconName;
+  glyph: GlyphName;
+  /** Motivo por el que no se abre; se dice al pasar por encima. */
   locked?: string;
-  lockBadge?: boolean;
-  badge?: ReactNode;
+  /** Cosas que te necesitan en esa sección. */
+  count?: number;
+}
+function NavButton({
+  item,
+  active,
+  collapsed,
+  tabIndex,
+  onFocus,
+  onSelect,
+  children,
+}: {
+  item: NavItem;
+  active: boolean;
+  collapsed: boolean;
+  tabIndex?: number;
+  onFocus?: () => void;
+  onSelect: (id: string) => void;
+  children?: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      className="v-nav-item"
+      data-nav={item.id}
+      aria-current={active ? "page" : undefined}
+      aria-label={collapsed ? item.label : undefined}
+      aria-disabled={item.locked ? true : undefined}
+      title={item.locked ?? (collapsed ? item.label : undefined)}
+      tabIndex={tabIndex}
+      onFocus={onFocus}
+      onClick={() => {
+        if (!item.locked) onSelect(item.id);
+      }}
+    >
+      {children ?? <Glyph name={item.glyph} />}
+      {!collapsed && <span className="v-nav-name">{item.label}</span>}
+      {!collapsed && item.locked && <Glyph name="lock" size={13} />}
+      {!!item.count && <span className="v-nav-count">{item.count}</span>}
+    </button>
+  );
 }
 export function Sidebar({
   label,
-  groups,
+  items,
+  footer,
   active,
   collapsed,
   onSelect,
-  footer,
-  toggle,
+  search,
   profiles,
+  launch,
+  account,
 }: {
   label: string;
-  groups: { label: string; badge?: string; items: NavItem[] }[];
+  items: NavItem[];
+  footer: NavItem[];
   active: string;
   collapsed: boolean;
   onSelect: (id: string) => void;
-  footer: ReactNode;
-  toggle?: { label: string; run: () => void };
+  search: { label: string; shortcut: string; run: () => void };
   profiles?: ReactNode;
+  launch?: ReactNode;
+  account: { label: string; name: string; plan: string; avatar: ReactNode };
 }) {
   const nav = useRef<HTMLElement>(null);
-  const ids = groups.flatMap((group) => group.items.map((item) => item.id));
+  const ids = items.map((item) => item.id);
   const [cursor, setCursor] = useState({ active, id: active });
   const focused =
     cursor.active === active && ids.includes(cursor.id)
@@ -74,11 +128,13 @@ export function Sidebar({
       : ids.includes(active)
         ? active
         : ids[0];
+  // Un solo salto de tabulador para las secciones; dentro, con las flechas.
   function navigate(event: React.KeyboardEvent<HTMLElement>) {
     if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
     const buttons = Array.from(
-      nav.current?.querySelectorAll<HTMLButtonElement>("button[data-nav]") ??
-        [],
+      nav.current?.querySelectorAll<HTMLButtonElement>(
+        ".v-nav-sections > [data-nav]",
+      ) ?? [],
     );
     const index = buttons.indexOf(event.target as HTMLButtonElement);
     if (index < 0) return;
@@ -99,82 +155,202 @@ export function Sidebar({
   return (
     <nav
       aria-label={label}
-      className={`v-sidebar${collapsed ? " v-sidebar--collapsed" : ""}`}
+      className={`h v-sidebar${collapsed ? " v-sidebar--collapsed" : ""}`}
       ref={nav}
       onKeyDown={navigate}
     >
-      <div className="v-sidebar-brand">
-        {collapsed ? (
-          <Icon name="mark" />
-        ) : (
+      <div className="v-nav-sections">
+        {items.map((item) => (
+          <NavButton
+            key={item.id}
+            item={item}
+            active={active === item.id}
+            collapsed={collapsed}
+            tabIndex={focused === item.id ? 0 : -1}
+            onFocus={() => setCursor({ active, id: item.id })}
+            onSelect={onSelect}
+          />
+        ))}
+      </div>
+      <hr />
+      <button
+        type="button"
+        className="v-nav-item"
+        data-command-trigger=""
+        aria-label={collapsed ? search.label : undefined}
+        title={collapsed ? `${search.label} (${search.shortcut})` : undefined}
+        aria-haspopup="dialog"
+        onClick={search.run}
+      >
+        <Glyph name="search" />
+        {!collapsed && (
           <>
-            <IconButton
-              label={toggle?.label ?? label}
-              variant="ghost"
-              onClick={toggle?.run}
-              aria-expanded
-            >
-              <Icon name="v-side" />
-            </IconButton>
-            <span
-              className="v-sidebar-wordmark"
-              aria-label={shellText.brand}
-              role="img"
-            />
+            <span className="v-nav-name">{search.label}</span>
+            <kbd>{search.shortcut}</kbd>
           </>
         )}
-      </div>
-      {groups.map((group) => (
-        <div className="v-nav-group" key={group.label}>
-          {!collapsed && group.label && (
-            <div className="v-nav-heading">
-              <TrackedCaps>{group.label}</TrackedCaps>
-              {group.badge && (
-                <span className="v-nav-tester">{group.badge}</span>
-              )}
-            </div>
-          )}
-          {group.items.map((item) => (
-            <Button
-              key={item.id}
-              data-nav={item.id}
-              variant="ghost"
-              aria-current={active === item.id ? "page" : undefined}
-              aria-label={collapsed ? item.label : undefined}
-              aria-disabled={Boolean(item.locked)}
-              title={item.locked}
-              tabIndex={focused === item.id ? 0 : -1}
-              onFocus={() => setCursor({ active, id: item.id })}
-              onClick={() => {
-                if (!item.locked) onSelect(item.id);
-              }}
-            >
-              <span className="v-nav-symbol">
-                <Icon name={item.icon} />
-                {collapsed && (item.locked || item.lockBadge) && (
-                  <span className="v-nav-lock">
-                    <Icon name="v-lock" />
-                  </span>
-                )}
-              </span>
-              {!collapsed && (
-                <span className="v-nav-name">
-                  {item.label}
-                  {item.badge ? (
-                    <span className="v-a11y-separator">{","}</span>
-                  ) : null}
-                </span>
-              )}
-              {!collapsed && item.badge ? " " : null}
-              {!collapsed && item.badge}
-              {!collapsed && item.locked && <Icon name="v-lock" />}
-            </Button>
-          ))}
-        </div>
-      ))}
+      </button>
+      <hr />
       {!collapsed && profiles}
-      <div className="v-sidebar-footer">{footer}</div>
+      <div className="v-sidebar-footer">
+        {launch}
+        {footer.map((item) => (
+          <NavButton
+            key={item.id}
+            item={item}
+            active={active === item.id}
+            collapsed={collapsed}
+            onSelect={onSelect}
+          />
+        ))}
+        <button
+          type="button"
+          className="v-nav-item v-account-link"
+          data-nav="account"
+          aria-current={active === "account" ? "page" : undefined}
+          aria-label={account.label}
+          onClick={() => onSelect("account")}
+        >
+          {account.avatar}
+          {!collapsed && (
+            <>
+              <span className="v-nav-name">{account.name}</span>
+              <small>{account.plan}</small>
+            </>
+          )}
+        </button>
+      </div>
     </nav>
+  );
+}
+/** Perfiles del menú: pulsar uno lo abre en el Lanzador. */
+export function SidebarProfiles({
+  label,
+  add,
+  profiles,
+  selected,
+}: {
+  label: string;
+  add: { label: string; run: () => void };
+  profiles: {
+    id: string;
+    name: string;
+    label: string;
+    favorite?: string;
+    open: () => void;
+  }[];
+  selected?: string;
+}) {
+  const { list, more } = useMoreProfiles();
+  return (
+    <section
+      className="v-sidebar-profiles"
+      aria-label={label}
+      data-more={more.below ? "true" : undefined}
+      data-more-above={more.above ? "true" : undefined}
+    >
+      <div className="v-nav-heading">
+        <span>{label}</span>
+        <IconButton
+          size="sm"
+          variant="ghost"
+          label={add.label}
+          onClick={add.run}
+        >
+          <Glyph name="plus" size={15} />
+        </IconButton>
+      </div>
+      <div className="v-sidebar-profile-list" ref={list}>
+        {profiles.map((profile) => (
+          <button
+            type="button"
+            className="v-nav-item v-sidebar-profile"
+            key={profile.id}
+            aria-label={profile.label}
+            data-on={selected === profile.id || undefined}
+            title={profile.name}
+            onClick={profile.open}
+          >
+            <Glyph name="rocket" size={15} />
+            <span className="v-nav-name">{profile.name}</span>
+            {profile.favorite && (
+              <span className="v-nav-star" title={profile.favorite}>
+                <Glyph name="star" size={13} />
+              </span>
+            )}
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+}
+/**
+ * Avisos de «hay más» de la lista de perfiles: `below` mientras se pueda bajar,
+ * `above` cuando ya no se está arriba (issue 2649). Mide después de pintar.
+ */
+function useMoreProfiles() {
+  const list = useRef<HTMLDivElement>(null);
+  const [more, setMore] = useState({ above: false, below: false });
+  useEffect(() => {
+    const node = list.current;
+    if (!node) return;
+    const update = () => {
+      const above = node.scrollTop > 1;
+      const below = node.scrollHeight - node.scrollTop - node.clientHeight > 1;
+      setMore((current) =>
+        current.above === above && current.below === below
+          ? current
+          : { above, below },
+      );
+    };
+    update();
+    node.addEventListener("scroll", update, { passive: true });
+    // jsdom (pruebas) no tiene ResizeObserver; el Hub sí.
+    const observer =
+      typeof ResizeObserver === "undefined"
+        ? undefined
+        : new ResizeObserver(update);
+    observer?.observe(node);
+    for (const child of Array.from(node.children)) observer?.observe(child);
+    window.addEventListener("resize", update);
+    return () => {
+      node.removeEventListener("scroll", update);
+      window.removeEventListener("resize", update);
+      observer?.disconnect();
+    };
+  });
+  return { list, more };
+}
+/** Selector provisional entre pantallas que ya son de la misma sección. */
+export function SiblingSwitch({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  options: { value: string; label: string }[];
+  onChange: (value: string) => void;
+}) {
+  return (
+    <div className="h v-siblings">
+      <Segmented
+        label={label}
+        value={value}
+        options={options}
+        onChange={onChange}
+      />
+    </div>
+  );
+}
+/** Lo de arriba del panel: apartados y pestañas de la sección. Sin nada, no ocupa. */
+export function SectionBar({ siblings }: { siblings?: ReactNode }) {
+  return (
+    <div className="v-section-bar">
+      {siblings}
+      <SectionTabsSlot />
+    </div>
   );
 }
 export function ContextRail({

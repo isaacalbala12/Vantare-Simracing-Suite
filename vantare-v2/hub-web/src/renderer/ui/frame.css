@@ -1,0 +1,468 @@
+/* Armazón de la maqueta A: barra de arriba, menú y panel. */
+.v-shell {
+  --shell-gap: 12px;
+  --topbar-h: var(--h-topbar);
+  height: 100vh;
+  overflow: hidden;
+  display: grid;
+  grid-template: var(--h-topbar) minmax(0, 1fr) / var(--h-nav) minmax(0, 1fr);
+  background: var(--h-bg);
+}
+.v-shell[data-collapsed] {
+  grid-template-columns: var(--h-nav-folded) minmax(0, 1fr);
+}
+.v-shell,
+.v-shell * {
+  scrollbar-width: thin;
+  scrollbar-color: var(--h-muted) transparent;
+}
+
+/* barra de arriba */
+.v-titlebar {
+  grid-area: 1 / 1 / 2 / -1;
+  box-sizing: border-box;
+  height: var(--h-topbar);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 0 0 12px;
+  -webkit-app-region: drag;
+}
+.v-titlebar-navigation {
+  box-sizing: border-box;
+  width: calc(var(--h-nav) - 22px);
+  display: flex;
+  align-items: center;
+  -webkit-app-region: no-drag;
+}
+.v-titlebar-navigation > :first-child {
+  margin-right: auto;
+}
+.v-shell[data-collapsed] .v-titlebar-navigation {
+  width: auto;
+}
+.v-titlebar-actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  -webkit-app-region: no-drag;
+}
+.v-titlebar .v-actions {
+  flex-wrap: nowrap;
+  gap: 4px;
+}
+.v-titlebar :is(.v-titlebar-navigation, .v-titlebar-actions) .v-button {
+  width: 32px;
+  min-width: 32px;
+  min-height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--h-radius-s);
+  background: transparent;
+  color: var(--h-text-2);
+}
+.v-titlebar-line {
+  width: 1px;
+  height: 16px;
+  margin: 0 4px 0 6px;
+  background: var(--h-border-strong);
+}
+.v-simulator-pill {
+  height: 28px;
+  padding: 0 10px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--h-text-2);
+  font-size: var(--h-small);
+  white-space: nowrap;
+}
+.v-simulator-pill i {
+  box-sizing: border-box;
+  width: 7px;
+  height: 7px;
+  border: 1.5px solid var(--h-text-2);
+  border-radius: 9px;
+}
+.v-simulator-pill[data-on] {
+  color: var(--h-text);
+}
+.v-simulator-pill[data-on] i {
+  border-color: var(--h-ok);
+  background: var(--h-ok);
+}
+/* Los botones de ventana llenan la barra; sus símbolos quedan a la altura del resto. */
+.v-titlebar > .v-window-controls {
+  align-self: stretch;
+  height: auto;
+}
+.v-titlebar > .v-window-controls .v-window-button {
+  width: 46px;
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  color: var(--h-text-2);
+}
+.v-host-issue .v-titlebar {
+  flex: none;
+}
+
+/* menú */
+.v-sidebar {
+  grid-area: 2 / 1;
+  box-sizing: border-box;
+  min-height: 0;
+  padding: 4px 10px 10px;
+  display: flex;
+  flex-direction: column;
+}
+.v-sidebar hr {
+  flex: none;
+  width: auto;
+  margin: 8px 2px;
+  border: 0;
+  border-top: 1px solid var(--h-hair);
+}
+.v-nav-sections,
+.v-sidebar-footer {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.v-sidebar-footer {
+  margin-top: auto;
+  padding-top: 8px;
+}
+.v-nav-item {
+  box-sizing: border-box;
+  width: 100%;
+  height: var(--h-row-s);
+  flex: none;
+  padding: 0 10px;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  border: 0;
+  border-radius: var(--h-radius);
+  background: none;
+  color: var(--h-text-2);
+  font: 500 var(--h-body) / 1.4 var(--font-sans);
+  letter-spacing: inherit;
+  text-align: left;
+}
+.v-nav-item:hover {
+  background: var(--h-row-hover);
+  color: var(--h-text);
+}
+.v-nav-item[aria-current="page"],
+.v-nav-item[data-on] {
+  background: var(--h-control-bg);
+  color: var(--h-text);
+}
+.v-nav-item[aria-disabled="true"] {
+  opacity: 0.55;
+  cursor: default;
+}
+.v-nav-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.v-nav-count {
+  color: var(--h-accent-ink);
+  font-size: var(--h-small);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.v-nav-star svg {
+  fill: currentColor;
+}
+.v-nav-heading {
+  flex: none;
+  position: relative;
+  height: 28px;
+  padding-left: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--h-text-2);
+  font-size: var(--h-small);
+  font-weight: 500;
+}
+.v-sidebar-profiles {
+  flex: 0 1 auto;
+  min-height: calc(28px + var(--h-row-s));
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+.v-sidebar-profile-list {
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+/* «Hay más» arriba y abajo: sombra translúcida, el perfil de debajo se lee. */
+.v-sidebar-profiles .v-nav-heading::after,
+.v-sidebar-profiles::after {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  inset-inline: 0;
+  height: 10px;
+  display: none;
+  pointer-events: none;
+}
+.v-sidebar-profiles .v-nav-heading::after {
+  top: 100%;
+  background: linear-gradient(to bottom, var(--h-border-strong), transparent);
+}
+.v-sidebar-profiles::after {
+  bottom: 0;
+  background: linear-gradient(to top, var(--h-border-strong), transparent);
+}
+.v-sidebar-profiles[data-more-above="true"] .v-nav-heading::after,
+.v-sidebar-profiles[data-more="true"]::after {
+  display: block;
+}
+.v-sidebar .v-avatar {
+  width: 22px;
+  height: 22px;
+  margin: 0 -2px 0 -3px;
+  flex: none;
+  border-radius: var(--h-radius-s);
+  background: var(--h-muted);
+  color: var(--h-text);
+  font-size: 11px;
+  font-weight: 650;
+}
+.v-sidebar--collapsed .v-nav-item {
+  position: relative;
+  padding: 0;
+  justify-content: center;
+}
+.v-sidebar--collapsed .v-avatar {
+  margin: 0;
+}
+.v-sidebar--collapsed .v-nav-count {
+  position: absolute;
+  top: 3px;
+  right: 4px;
+}
+
+/* reloj de la carrera, en todas las secciones menos Inicio */
+.v-mini {
+  margin-bottom: 8px;
+}
+.v-mini .h-fill-band {
+  padding: 8px 12px;
+}
+.v-mini-text {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  letter-spacing: inherit;
+}
+.v-mini-text b {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+}
+.v-mini-text small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.v-mini-count {
+  font-size: 18px;
+  font-weight: 650;
+  letter-spacing: var(--h-figures);
+  font-variant-numeric: tabular-nums;
+}
+.v-mini-go {
+  width: 34px;
+  height: 34px;
+  flex: none;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 34px;
+  background: color-mix(in oklch, var(--h-tone), black 34%);
+  color: white;
+}
+.v-mini-go:hover:not(:disabled) {
+  background: color-mix(in oklch, var(--h-tone), black 26%);
+}
+.v-sidebar--collapsed .v-mini .h-fill-band {
+  min-height: 36px;
+  padding: 1px;
+  justify-content: center;
+}
+
+/* panel */
+.v-shell-column {
+  grid-area: 2 / 2;
+  position: relative;
+  isolation: isolate;
+  min-width: 0;
+  min-height: 0;
+  margin: 0 8px 8px 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--h-border);
+  border-radius: var(--h-radius-panel);
+  background: var(--h-panel);
+}
+.v-section-bar {
+  flex: none;
+  height: 38px;
+  padding: 0 var(--h-gutter);
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  border-bottom: 1px solid var(--h-hair);
+}
+.v-section-bar:not(:has(.v-siblings, [role="tab"])) {
+  display: none;
+}
+.v-shell .v-section-tabs-slot {
+  margin-left: 0;
+  -webkit-app-region: no-drag;
+}
+.v-shell .v-section-tab {
+  height: 38px;
+  color: var(--h-text-2);
+  font-size: var(--h-body);
+  font-weight: 500;
+}
+.v-shell .v-section-tab:hover,
+.v-shell .v-section-tab[data-active] {
+  color: var(--h-text);
+}
+.v-shell .v-section-tab[data-active] {
+  font-weight: 600;
+}
+.v-shell .v-section-tab[data-active]::after {
+  background: var(--h-text);
+}
+.v-section-bar .v-section-tabs-more {
+  flex: none;
+  align-self: center;
+  min-width: 30px;
+  min-height: 28px;
+  padding: 0;
+  color: var(--h-text-2);
+  font-size: 18px;
+  line-height: 1;
+}
+.v-section-bar .v-section-tabs-more[hidden] {
+  display: none;
+}
+.v-shell-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+}
+.v-content-column {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+/* Las secciones sin rehacer miden su alto con `100vh - --topbar-h`: aquí dentro
+   vale todo lo que el armazón ocupa de alto (barra, margen y borde). */
+.v-shell-main {
+  --topbar-h: 50px;
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  padding: 16px 20px 18px;
+  overflow: auto;
+}
+.v-section-bar:has(.v-siblings, [role="tab"]) + .v-shell-body .v-shell-main {
+  --topbar-h: 88px;
+}
+.v-shell-main:has(.h-page) {
+  padding: 14px var(--h-gutter) var(--h-gutter);
+}
+.v-shell-main:has(.h-page:not(.h-page--scroll)) > .v-content-stack {
+  height: 100%;
+}
+.v-shell-main .h-page {
+  flex: 1 1 auto;
+}
+.v-shell-toast-anchor {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.v-shell-toast-anchor .v-toast-viewport {
+  position: absolute;
+  bottom: 20px;
+  right: 20px;
+  max-width: calc(100% - 40px);
+  pointer-events: auto;
+}
+
+/* columna de ayuda de las secciones sin rehacer */
+.v-context {
+  box-sizing: border-box;
+  width: clamp(280px, 22vw, 400px);
+  flex-shrink: 0;
+  padding: var(--space-7);
+  overflow: hidden;
+  border-left: 1px solid var(--h-hair);
+}
+.v-context--collapsed {
+  display: none;
+}
+
+/* ventanas flotantes, avisos y diálogos, iguales en todo el Hub */
+.v-popup {
+  border-color: var(--h-border-strong);
+  border-radius: var(--h-radius-popup);
+  background: var(--h-popover);
+  box-shadow: var(--h-shadow);
+  transform-origin: var(--transform-origin);
+  transition:
+    opacity var(--h-medium) var(--h-enter),
+    transform var(--h-medium) var(--h-enter);
+}
+.v-popup[data-starting-style] {
+  opacity: 0;
+  transform: scale(0.97) translateY(-4px);
+}
+.v-popup[data-ending-style] {
+  opacity: 0;
+  transform: scale(0.98);
+  transition-duration: var(--h-short);
+}
+.v-toast {
+  border-color: var(--h-border-strong);
+  border-radius: var(--h-radius-popup);
+  background: var(--h-popover);
+  box-shadow: var(--h-shadow);
+}
+.v-backdrop {
+  background: var(--h-veil);
+}

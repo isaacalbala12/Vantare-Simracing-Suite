@@ -1,9 +1,18 @@
 import { Combobox } from "@base-ui/react/combobox";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import { Glyph, type GlyphName } from "../assets/icons/Glyph";
 import { Icon, type IconName } from "../assets/icons/Icon";
 import { commandsText as text } from "../i18n/commands.es";
 import { Keycap } from "./Data";
 import { WindowDialog as Dialog } from "./WindowDialog";
+import "./kit/kit.css";
 import "./command-palette.css";
 
 export type PaletteCommand = {
@@ -11,6 +20,7 @@ export type PaletteCommand = {
   label: string;
   group?: "navigation" | "actions";
   icon?: IconName;
+  glyph?: GlyphName;
   meta?: string;
   trail?: string;
   locked?: boolean;
@@ -25,6 +35,9 @@ const highlightOnOpen = { autoHighlight: "always" } as unknown as Pick<
   Combobox.Root.Props<PaletteCommand>,
   "autoHighlight"
 >;
+/** Sin mayúsculas ni tildes: «analisis» encuentra «Análisis». */
+const plain = (text: string) =>
+  text.trim().toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
 export function CommandPalette({
   title,
   description,
@@ -46,15 +59,34 @@ export function CommandPalette({
 }) {
   const [query, setQuery] = useState("");
   const committed = useRef(false);
+  // Se abre desde «Buscar», también con Ctrl K. Sin menú, centrado arriba.
+  const [anchor, setAnchor] = useState<CSSProperties>();
+  useLayoutEffect(() => {
+    if (!open) return;
+    const button = document.querySelector("[data-command-trigger]");
+    const box = button?.getBoundingClientRect();
+    setAnchor(
+      box?.width
+        ? ({
+            "--from-left": `${box.left}px`,
+            "--from-top": `${box.top}px`,
+          } as CSSProperties)
+        : undefined,
+    );
+  }, [open]);
   useEffect(() => {
     if (!open) {
       setQuery("");
     } else committed.current = false;
   }, [open]);
   const filtered = commands.filter((item) =>
-    `${item.label} ${item.meta ?? ""} ${item.trail ?? ""}`
-      .toLowerCase()
-      .includes(query.trim().toLowerCase()),
+    plain(query)
+      .split(" ")
+      .every((word) =>
+        plain(`${item.label} ${item.meta ?? ""} ${item.trail ?? ""}`).includes(
+          word,
+        ),
+      ),
   );
   return (
     <Dialog.Root
@@ -70,7 +102,9 @@ export function CommandPalette({
       <Dialog.Portal>
         <Dialog.Backdrop className="v-command-backdrop" />
         <Dialog.Popup
-          className="v-command-palette"
+          className="h v-command-palette"
+          style={anchor}
+          data-anchored={anchor ? "" : undefined}
           finalFocus={() => {
             if (!committed.current) return true; // Escape: Base UI restores the origin.
             // Base UI resolves an element to its first tabbable child, which
@@ -120,7 +154,7 @@ export function CommandPalette({
             }}
           >
             <div className="v-command-search">
-              <Icon name="i-comando" />
+              <Glyph name="search" size={16} />
               <Combobox.Input
                 data-command-palette=""
                 aria-label={title}
@@ -159,13 +193,17 @@ export function CommandPalette({
                           }
                         >
                           <span className="v-command-icon">
-                            <Icon name={item.icon ?? "i-comando"} />
+                            {item.glyph ? (
+                              <Glyph name={item.glyph} size={16} />
+                            ) : (
+                              <Icon name={item.icon ?? "i-comando"} />
+                            )}
                           </span>
                           <span className="v-command-label">{item.label}</span>
                           <span className="v-command-meta">{item.meta}</span>
                           {item.shortcut && <Keycap>{item.shortcut}</Keycap>}
                           {(item.disabled || item.locked) && (
-                            <Icon name="v-lock" />
+                            <Glyph name="lock" size={13} />
                           )}
                         </Combobox.Item>
                       )}

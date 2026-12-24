@@ -113,7 +113,7 @@ export function useLauncherLaunch(core: CoreStatus, snapshot?: LauncherView) {
       }
       if (!favoriteRequest)
         cache.setQueryData(["launcher", "selection"], profile);
-      navigate("launcher");
+      // Sin saltar de sección: el progreso se ve en Inicio y en el menú.
       toast.add({
         title: favoriteRequest ? t("shell.favoriteSent") : text.sent,
       });

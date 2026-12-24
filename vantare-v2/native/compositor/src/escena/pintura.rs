@@ -33,6 +33,9 @@ impl TransicionPintada {
         ahora: Instante,
         anterior: Option<&Self>,
     ) -> Result<Option<Self>, ErrorAnimacion> {
+        if anterior.is_none() && quietos(desde, hasta) {
+            return Ok(None);
+        }
         let originales = canales(&desde.dibujos, &desde.origenes)?;
         let destinos = canales(&hasta.dibujos, &hasta.origenes)?;
         let mut curvas = BTreeMap::new();
@@ -105,6 +108,24 @@ impl TransicionPintada {
         )?;
         Ok(salida)
     }
+}
+/// Sin nada en marcha y con los mismos nodos, si ningún color con transición
+/// cambia no hay nada que animar. Es lo normal: solo cambia un texto.
+fn quietos(desde: &Plano, hasta: &Plano) -> bool {
+    let sin_transicion = |p: &Pintadas| *p == Pintadas::default();
+    desde.origenes == hasta.origenes
+        && desde
+            .dibujos
+            .iter()
+            .zip(hasta.dibujos.iter())
+            .zip(hasta.pintadas.iter())
+            .all(|((a, b), p)| {
+                sin_transicion(p)
+                    || match (a, b) {
+                        (Dibujo::Texto { color: a, .. }, Dibujo::Texto { color: b, .. }) => a == b,
+                        _ => a == b,
+                    }
+            })
 }
 impl Pintadas {
     fn obtener(&self, r: Rol) -> Option<Transicion> {

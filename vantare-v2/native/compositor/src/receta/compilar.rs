@@ -319,6 +319,7 @@ impl Compilador<'_> {
                 ambito: indice,
                 segmentos: segmentos.iter().map(|s| (*s).into()).collect(),
                 enumerado,
+                campo: super::programa::campo(segmentos[0]),
             },
             campo,
         ))

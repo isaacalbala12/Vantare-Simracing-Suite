@@ -303,16 +303,33 @@ fn announce(root: &Path, doc: &mut Doc, checkpoint: Checkpoint<'_>) -> Result<()
     let Some(version) = doc.notice else {
         return Ok(());
     };
-    let (state, message) = if doc.active.is_some() {
-        ("rollback", "Se restauró la versión anterior")
+    let (state, message) = if let Some(back) = &doc.active {
+        let left = doc.generations.iter().find(|(id, entry)| {
+            entry.version == doc.notice && doc.status(id) == Some(Status::Failed)
+        });
+        let left = left.map_or_else(String::new, |(id, _)| {
+            format!(
+                " Lo que hicieras con la nueva sigue en {}.",
+                root.join(data_of(id)).display()
+            )
+        });
+        (
+            "rollback",
+            format!(
+                "La versión {} no llegó a abrir y se ha vuelto a la {}, con tus datos del {}.{left}",
+                String::from(version),
+                doc.active_version().map(String::from).unwrap_or_default(),
+                disk::day_of(&root.join(data_of(back))),
+            ),
+        )
     } else {
         (
             "repair",
-            "La versión nueva no llegó a abrir. Vuelve a instalar Vantare con su Setup: tus datos están a salvo.",
+            "La versión nueva no llegó a abrir. Vuelve a instalar Vantare con su Setup: tus datos están a salvo.".into(),
         )
     };
     let version = String::from(version);
-    operations::publish_status(root, state, message, &version, Some(&version))?;
+    operations::publish_status(root, state, &message, &version, Some(&version))?;
     doc.notice = None;
     checkpoint("notice")
 }

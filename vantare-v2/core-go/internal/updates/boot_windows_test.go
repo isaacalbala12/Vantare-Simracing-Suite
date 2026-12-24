@@ -539,3 +539,26 @@ func TestLauncherOnlyWarnsWhenSomethingIsBusy(t *testing.T) {
 		t.Fatal("arrancó la sesión:", i.left(t))
 	}
 }
+
+// Una versión confirmada que no abre: se pregunta por la anterior y solo se
+// vuelve si la persona dice que sí; si no, se explica cómo reinstalar.
+func TestGoingBackIsAChoice(t *testing.T) {
+	for _, yes := range []bool{true, false} {
+		i := bootable(t, "die ok")
+		i.engine.older = "0.0.900"
+		asked, told := 0, 0
+		i.AskPrevious = func(version, date string) (bool, error) {
+			asked++
+			if version != "0.0.900" || date == "" {
+				t.Error(version, date)
+			}
+			return yes, nil
+		}
+		i.OfferRepair = func() error { told++; return nil }
+		code, err := i.launch()
+		back := slices.Contains(i.engine.calls, "back")
+		if err != nil || asked != 1 || back != yes || (code == 0) != yes || (told == 0) != yes {
+			t.Errorf("sí=%v: código %d, %v; preguntas %d, vuelve %v, reinstalar %d", yes, code, err, asked, back, told)
+		}
+	}
+}

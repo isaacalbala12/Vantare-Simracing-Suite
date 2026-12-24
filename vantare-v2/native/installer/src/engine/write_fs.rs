@@ -360,6 +360,35 @@ pub fn last_change(folder: &Path) -> Result<Option<std::time::SystemTime>> {
     }
     Ok(last)
 }
+/// El día de `last_change`, para decírselo a una persona.
+pub fn day_of(folder: &Path) -> String {
+    const MONTHS: [&str; 12] = [
+        "enero",
+        "febrero",
+        "marzo",
+        "abril",
+        "mayo",
+        "junio",
+        "julio",
+        "agosto",
+        "septiembre",
+        "octubre",
+        "noviembre",
+        "diciembre",
+    ];
+    // Sin ningún archivo, el de la propia carpeta.
+    let used = last_change(folder)
+        .ok()
+        .flatten()
+        .or_else(|| fs::metadata(folder).ok()?.modified().ok());
+    let Some(age) = used.and_then(|used| used.duration_since(std::time::UNIX_EPOCH).ok()) else {
+        return "fecha desconocida".into();
+    };
+    let date = utc(age.as_secs());
+    let number = |text: &str| text.parse::<usize>().unwrap_or(1);
+    let month = MONTHS[number(&date[5..7]) - 1];
+    format!("{} de {month} de {}", number(&date[8..10]), &date[..4])
+}
 pub fn copy_data(source: &Path, destination: &Path) -> Result<()> {
     let before = data_index(source)?;
     make_folder(destination)?;

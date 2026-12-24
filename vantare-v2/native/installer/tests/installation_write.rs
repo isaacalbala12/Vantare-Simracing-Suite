@@ -8650,3 +8650,43 @@ fn uninstalling_after_a_failure_without_a_way_back_keeps_the_latest_data_for_set
         .expect("setup");
     assert_eq!(read(&fixture.data().join("last.bin")), LATEST);
 }
+
+/// La activa confirmada no abre: mirar no cambia nada y volver es cosa de quien
+/// lo pide. Lo de ahora se queda en su sitio y se puede deshacer.
+#[test]
+fn going_back_by_choice_looks_first_and_keeps_both_data() {
+    let fixture = Fixture::new();
+    let (old, active) = used_for_weeks(&fixture);
+    fs::remove_file(active.join("bin/vantare-core.exe")).expect("quarantine");
+    assert!(matches!(
+        boot::boot(&fixture.root).expect("boot"),
+        Boot::Repair(_)
+    ));
+    let before = state_active(&fixture.root);
+    let seen = boot::previous(&fixture.root, false).expect("look");
+    let (version, date) = seen.clone().expect("there is one");
+    assert_eq!(version, "1.0.0");
+    assert!(date.contains(" de 20"), "{date}");
+    assert_eq!(state_active(&fixture.root), before);
+    assert_eq!(boot::previous(&fixture.root, true).expect("go"), seen);
+    assert_eq!(state_active(&fixture.root), generation_name(&old));
+    assert_eq!(previous_of(&fixture.root), Some(before));
+    assert!(active.join("data/semanas.bin").exists());
+    assert!(matches!(
+        boot::boot(&fixture.root).expect("boot"),
+        Boot::Start { trial: false, .. }
+    ));
+}
+
+/// Quien vuelve sin haberlo pedido lee de cuándo son sus datos y dónde está lo
+/// que hizo después.
+#[test]
+fn an_automatic_way_back_says_the_date_and_where_the_latest_data_are() {
+    let fixture = Fixture::new();
+    let (_, failed) = pending_pair(&fixture);
+    operations::rollback(&fixture.root).expect("rollback");
+    let status = disk::read_json(&fixture.root.join("update-status.json"), None).expect("status");
+    let message = status["message"].as_str().expect("message");
+    assert!(message.contains("con tus datos del "), "{message}");
+    assert!(message.contains(&generation_name(&failed)), "{message}");
+}

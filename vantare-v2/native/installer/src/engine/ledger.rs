@@ -232,6 +232,10 @@ pub enum Event {
     Closed {
         id: Id,
     },
+    /// La confirmada no abre y la persona elige la anterior.
+    Back {
+        reserve_usable: bool,
+    },
     Prepare {
         id: Id,
         version: Version,
@@ -293,6 +297,17 @@ pub fn step(doc: Option<&Doc>, event: &Event) -> Result<Doc, Refusal> {
                 && let Some(entry) = next.generations.get_mut(id)
             {
                 entry.attempts = entry.attempts.saturating_sub(1);
+            }
+        }
+        // Cambian de sitio: la que se deja sigue siendo una salida.
+        Event::Back { reserve_usable } => {
+            if *reserve_usable
+                && next.trial().is_none()
+                && let Some(left) = next.active.take()
+            {
+                next.active = next.fallback.replace(left);
+                next.launcher.clone_from(&next.active);
+                next.data = next.active.as_deref().map(data_of);
             }
         }
         Event::Activate { id, active_usable } => activate(&mut next, id, *active_usable)?,

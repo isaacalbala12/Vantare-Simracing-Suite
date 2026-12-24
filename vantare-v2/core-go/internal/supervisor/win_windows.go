@@ -164,6 +164,17 @@ func notifyBusy() error {
 	return err
 }
 
+func notifyBack(message string) error {
+	_, err := messageBox("Vantare · Se ha vuelto a la versión anterior", message, windows.MB_ICONINFORMATION|windows.MB_OK)
+	return err
+}
+
+// askPrevious: con No o Cancelar, quien llama explica cómo reinstalar.
+func askPrevious(version, date string) (bool, error) {
+	choice, err := messageBox("Vantare no se abre", fmt.Sprintf("Vantare no se abre. ¿Abrir la versión anterior (%s), con tus datos del %s? Los de ahora se guardan en este equipo.", version, date), windows.MB_ICONWARNING|windows.MB_YESNOCANCEL)
+	return choice == messageBoxYes, err
+}
+
 // repairNotice dice qué hacer cuando no queda ninguna versión que abra.
 const repairNotice = "Vantare no se puede abrir. Tus datos están a salvo en este equipo. Para volver a usarlo, instálalo otra vez con el Setup: los recupera solo. ¿Abrir la página de descargas?"
 

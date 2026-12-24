@@ -1,6 +1,7 @@
 package updates
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -25,6 +26,10 @@ type Installer struct {
 	Signal func(kind, instance string) error
 	// OfferRepair pregunta al usuario si quiere reparar.
 	OfferRepair func() error
+	// AskPrevious pregunta si se abre la versión anterior, con sus datos de date.
+	AskPrevious func(version, date string) (bool, error)
+	// NotifyBack cuenta una vuelta atrás automática.
+	NotifyBack func(message string) error
 	// NotifyBusy avisa de que otro programa tiene archivos cogidos; sin él solo
 	// se anota.
 	NotifyBusy func() error
@@ -32,10 +37,43 @@ type Installer struct {
 
 func (i *Installer) instance() string { return "native-" + i.Channel }
 
-func (i *Installer) repair() {
+// repair ofrece lo que hay cuando Vantare no abre; back: se ha vuelto a la
+// versión anterior porque la persona lo ha elegido.
+func (i *Installer) repair(root string) (back bool) {
+	if i.AskPrevious != nil {
+		version, date, err := i.Engine.Previous(root, false)
+		yes := false
+		if err == nil && version != "" {
+			yes, err = i.AskPrevious(version, date)
+		}
+		if err == nil && yes {
+			if version, _, err = i.Engine.Previous(root, true); err == nil && version != "" {
+				return true
+			}
+		}
+		if err != nil {
+			logf("volver a la versión anterior: %v", err)
+		}
+	}
 	if err := i.OfferRepair(); err != nil {
 		logf("no se pudo ofrecer la reparación: %v", err)
 	}
+	return false
+}
+
+// tellBack cuenta la vuelta atrás que acaba de decidir el motor, sin retrasar el
+// arranque.
+func (i *Installer) tellBack(root string) {
+	var status struct{ State, Message string }
+	raw, err := ReadLimited(filepath.Join(root, "update-status.json"), documentLimit)
+	if err != nil || json.Unmarshal(raw, &status) != nil || status.State != "rollback" || i.NotifyBack == nil {
+		return
+	}
+	guard.Go("aviso de vuelta atrás", func() {
+		if err := i.NotifyBack(status.Message); err != nil {
+			logf("no se pudo avisar de la vuelta atrás: %v", err)
+		}
+	})
 }
 
 // Reintentos de algo ocupado, además de los del propio motor.
@@ -54,16 +92,18 @@ func patiently(op func() error) error {
 }
 
 // fail termina un arranque que no puede seguir. Si algo está ocupado avisa y no
-// toca nada; si no, ofrece reparar.
-func (i *Installer) fail(err error) (int, error) {
+// toca nada; si no, ofrece la anterior o reparar. again: volver a preguntar.
+func (i *Installer) fail(root string, err error) (code int, again bool, _ error) {
 	if !busy(err) {
-		i.repair()
+		if i.repair(root) {
+			return 0, true, nil
+		}
 	} else if i.NotifyBusy != nil {
 		if notice := i.NotifyBusy(); notice != nil {
 			logf("no se pudo avisar de que la instalación está ocupada: %v", notice)
 		}
 	}
-	return 1, err
+	return 1, false, err
 }
 
 func (i *Installer) alreadyRunning() (int, error) {
@@ -217,7 +257,8 @@ func (i *Installer) boot(requested string, background bool) (int, error) {
 		pending := filepath.Join(root, "staging", "pending.json")
 		exists, err := pathExists(pending)
 		if err != nil {
-			return i.fail(err)
+			code, _, err := i.fail(root, err)
+			return code, err
 		}
 		if exists {
 			if _, err := i.Apply(root); err != nil {
@@ -230,30 +271,43 @@ func (i *Installer) boot(requested string, background bool) (int, error) {
 				}
 			}
 		}
+		trial, err := pathExists(filepath.Join(root, "boot-pending.json"))
+		if err != nil {
+			logf("mirar si hay una versión a prueba: %v", err)
+		}
 		var next Start
 		err = patiently(func() (err error) {
 			next, err = i.Engine.Boot(root)
 			return err
 		})
-		if err != nil {
-			return i.fail(err)
-		}
-		if lock == nil {
+		if err == nil && lock == nil {
 			lock, err = ExclusiveFile(filepath.Join(root, ".bootstrap.lock"))
 			if busy(err) {
 				return i.alreadyRunning()
 			}
 			if err != nil {
-				return i.fail(err)
+				code, _, err := i.fail(root, err)
+				return code, err
 			}
 		}
 		switch {
+		case err != nil:
 		case next.Action == "open":
 			return i.alreadyRunning()
 		case next.Action == "repair":
-			return i.fail(errors.New(next.Reason))
+			err = errors.New(next.Reason)
 		case next.Action != "start" || !LowerHex(next.Generation, 32):
-			return i.fail(errors.New("Respuesta del motor desconocida"))
+			err = errors.New("Respuesta del motor desconocida")
+		}
+		if err != nil {
+			code, again, err := i.fail(root, err)
+			if again {
+				continue
+			}
+			return code, err
+		}
+		if trial && !next.Trial {
+			i.tellBack(root)
 		}
 		if err := cleanupLaunchers(root); err != nil {
 			logf("retirar lanzadores antiguos: %v", err)
@@ -263,7 +317,8 @@ func (i *Installer) boot(requested string, background bool) (int, error) {
 			return code, err
 		}
 	}
-	return i.fail(errors.New("Demasiados reinicios consecutivos; ejecuta Reparar"))
+	code, _, err := i.fail(root, errors.New("Demasiados reinicios consecutivos; ejecuta Reparar"))
+	return code, err
 }
 
 // note anota en el instalador lo que ha pasado con una prueba. Si falla, no ha
@@ -287,8 +342,7 @@ func (i *Installer) launch(root string, next Start, background bool) (code int, 
 	})
 	if err != nil {
 		if busy(err) || !next.Trial {
-			code, err = i.fail(err)
-			return code, false, err
+			return i.fail(root, err)
 		}
 		// No llegar a arrancar es un intento sin abrir.
 		logf("sesión nueva: %v", err)
@@ -321,11 +375,11 @@ func (i *Installer) launch(root string, next Start, background bool) (code int, 
 	// Una confirmada que se cierra sola sin que el Hub haya contestado: quien ha
 	// hecho doble clic no ha visto nada.
 	case !published(root, "hub-ready", token) && !published(root, "session-ready", token):
-		code, err = i.fail(session.err)
+		code, again, err = i.fail(root, session.err)
 		if exit != nil {
 			err = nil // Su código ya lo dice.
 		}
-		return code, false, err
+		return code, again, err
 	case exit == nil:
 		return 1, false, session.err
 	}

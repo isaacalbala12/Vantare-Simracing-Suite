@@ -83,6 +83,7 @@ fn names(order: &str) -> Option<&'static [&'static str]> {
     Some(match order {
         "open-root" | "active" | "boot" | "sync-registration" | "autostart" => &["-Root"],
         "set-autostart" => &["-Root", "-Enabled"],
+        "previous" => &["-Root", "-Go"],
         "started" | "opened" | "closed" | "adopt-recordings" => &["-Root", "-Generation"],
         "log-once" => &["-Root", "-Note"],
         "expand" => &["-Root", "-Archive", "-Sha256", "-Destination", "-Channel"],
@@ -105,6 +106,11 @@ fn run(mut values: impl Iterator<Item = OsString>) -> Result<Value> {
         "open-root" => Ok(json!({"root": open(&requested)?})),
         "active" => active(&open(&requested)?),
         "boot" => Ok(answer(boot::boot(&requested)?)),
+        "previous" => {
+            let (version, date) =
+                boot::previous(&requested, args.flag("-Go")?)?.unwrap_or_default();
+            Ok(json!({"version": version, "date": date}))
+        }
         "started" | "opened" | "closed" => {
             let generation = args.matching("-Generation", |value| validation::hex(value, 32))?;
             match order.as_str() {

@@ -43,6 +43,9 @@ type InstallEngine interface {
 	Active(root string) (Installed, error)
 	// Boot: boot::boot. Si falla, no ha cambiado nada.
 	Boot(root string) (Start, error)
+	// Previous: boot::previous, la versión anterior y el día de sus datos; vacía
+	// si no hay a qué volver. Con back, vuelve a ella.
+	Previous(root string, back bool) (version, date string, err error)
 	// Started: boot::started, se ha lanzado la sesión de generation.
 	Started(root, generation string) error
 	// Opened: boot::opened, esa sesión ha publicado su testigo.

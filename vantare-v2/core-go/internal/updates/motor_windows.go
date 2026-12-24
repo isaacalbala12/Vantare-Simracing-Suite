@@ -300,6 +300,12 @@ func (m Motor) Boot(root string) (Start, error) {
 	return answer, err
 }
 
+func (m Motor) Previous(root string, back bool) (version, date string, err error) {
+	var answer struct{ Version, Date string }
+	err = m.call(root, bootLimit, &answer, "previous", "-Go", strconv.FormatBool(back))
+	return answer.Version, answer.Date, err
+}
+
 func (m Motor) Started(root, generation string) error {
 	return m.call(root, shortLimit, nil, "started", "-Generation", generation)
 }

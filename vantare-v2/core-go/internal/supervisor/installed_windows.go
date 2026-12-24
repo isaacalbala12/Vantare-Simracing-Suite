@@ -9,6 +9,7 @@ func (w *Wiring) UseInstaller() {
 	installer := &updates.Installer{
 		Engine: engine, Feed: updates.NewFeed(), Channel: w.Channel,
 		Signal: Signal, OfferRepair: offerRepair, NotifyBusy: notifyBusy,
+		AskPrevious: askPrevious, NotifyBack: notifyBack,
 		Session: func(root string, args []string, binDir string) (int, error) {
 			config, err := Parse(args, binDir)
 			if err != nil {

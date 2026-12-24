@@ -5,7 +5,7 @@
 use super::{
     Generation, Manifest,
     installation::patient,
-    ledger::{ATTEMPTS, Doc, Event, Id, step},
+    ledger::{ATTEMPTS, Doc, Event, Id, data_of, step},
     operations, store,
     write_fs::{self as disk, Result, WriteError, ensure},
 };
@@ -191,6 +191,28 @@ pub fn boot(root: &Path) -> Result<Boot> {
         generation: id,
         trial,
     })
+}
+
+/// La versión anterior y de cuándo son sus datos, para quien no consigue abrir
+/// la suya. Con `go`, además vuelve a ella.
+pub fn previous(root: &Path, go: bool) -> Result<Option<(String, String)>> {
+    let operation = operation(root)?;
+    let doc = operation.document()?;
+    let Some(id) = doc.fallback.clone().filter(|_| doc.trial().is_none()) else {
+        return Ok(None);
+    };
+    if operation.session_alive()? || !operation.reserve_usable(&doc)? {
+        return Ok(None);
+    }
+    let used = disk::day_of(&operation.root.join(data_of(&id)));
+    if go {
+        let event = Event::Back {
+            reserve_usable: true,
+        };
+        operation.decide(&doc, &event)?;
+    }
+    let version = doc.generations[&id].version.map(String::from);
+    Ok(Some((version.unwrap_or_default(), used)))
 }
 
 pub fn started(root: &Path, id: &str) -> Result<()> {

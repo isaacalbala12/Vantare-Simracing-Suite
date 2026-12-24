@@ -30,6 +30,7 @@ type engine struct {
 	view, previous  Installed
 	calls           []string
 	manifestVersion string
+	older           string
 	manifestEngine  uint32
 	extra           uint64
 	errUpdate       error
@@ -71,6 +72,12 @@ func (e *engine) Boot(root string) (Start, error) {
 		trial = false
 	}
 	return Start{Action: "start", Generation: e.view.Generation, Trial: trial}, nil
+}
+func (e *engine) Previous(_ string, back bool) (string, string, error) {
+	if back {
+		e.call("back")
+	}
+	return e.older, "3 de noviembre de 2026", nil
 }
 func (e *engine) Started(string, string) error { e.attempts++; return nil }
 func (e *engine) Closed(string, string) error  { e.call("closed"); e.attempts--; return nil }

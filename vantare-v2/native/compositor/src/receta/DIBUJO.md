@@ -25,6 +25,19 @@ modelo. Sin ángulos es un círculo: `{ "tipo": "arco", "desde": -135, "hasta": 
 **Degradado radial** (luz del radar), en partes de la caja:
 `"fondo": { "radial": { "centro": [0, 0.5], "radio": [0.25, 0.55], "paradas": [["$color.luz", 0], ["$color.nada", 1]] } }`
 
+**Barra que crece.** Sola en su capa y siempre del mismo tamaño: enseña `largo` píxeles desde el
+lado contrario a `crece` (`derecha`, `izquierda`, `arriba`, `abajo`). Alargarla no repinta; con
+transición, la mueve la compositora, y una foto nueva a mitad sigue desde donde está. El degradado
+ocupa lo que se ve y las esquinas no se deforman. Sin `borde` ni `sombra`. En una fila ocupa la caja
+entera. Tiempos de las barras de hoy: `vantare::frenada(ms)`.
+```json
+{ "tipo": "barra", "id": "lleno", "crece": "derecha",
+  "estilo": { "ancho": "$medida.pista", "alto": "$medida.alto", "radio": "$medida.radio", "fondo": "$color.gas", "largo": "{gas_largo}" },
+  "transiciones": { "largo": { "duracion": 150, "curva": [0.333, 1, 0.667, 1] } } }
+```
+**Caja que recorta.** `"recorta": true` en una `caja`: lo de dentro, también las capas que se mueven,
+no se sale de ella ni de su `radio`. Es una capa más: en una fila de lista cuenta 64 del tope de 256.
+
 **Imagen** (volante). Siempre va en su capa: `giro` la gira sin repintarla.
 ```json
 { "tipo": "imagen", "recurso": "volante", "estilo": { "ancho": "$medida.v", "alto": "$medida.v", "giro": "{giro}" } }

@@ -49,7 +49,7 @@ Campos comunes: `tipo`, `id` (opcional, único entre hermanos, `[a-z][a-z0-9_]*`
 | `texto` | `texto`: cadena con enlaces `{ruta}` al modelo, p. ej. `"P{fila.posicion}"`. |
 | `lista` | `de`: ruta a una lista del modelo; `como`: nombre del elemento (`fila`); `clave`: campo con la identidad estable; `plantilla`: nodo; `entrada`, `salida`, `movimiento`: transiciones de los elementos que entran, salen o cambian de sitio. |
 
-Además, `linea`, `camino`, `arco`, `imagen` y `traza`: ver `src/receta/DIBUJO.md`.
+Además, `linea`, `camino`, `arco`, `imagen`, `traza` y `barra`, y `recorta` en una caja: ver `src/receta/DIBUJO.md`.
 
 Cada elemento de `lista` es siempre una capa propia. Una capa propia
 (`"capa": true`) se compone por separado: su opacidad, posición, escala y giro
@@ -79,7 +79,8 @@ Texto: `tipo` (token `$tipo.*`), `color`, `alinear_texto`.
 Valores:
 - **Colores y tipografías: siempre tokens** (`$color.*`, `$tipo.*`). Un literal es error.
 - **Medidas: tokens** (`$medida.*` o un espacio propio del overlay como `$relativo.*`),
-  o `0`, `"auto"`, `"100%"`. Un número suelto es error con sugerencia.
+  o `0`, `"auto"`, `"100%"`. Un número suelto es error con sugerencia. Solo `ancho`
+  admite además un número del modelo, en píxeles: `"{campo}"` (repinta al cambiar).
 - Degradado: `{ "lineal": { "angulo": 90, "paradas": [["$color.a", 0], ["$color.b", 1]] } }`.
 - `opacidad`: número 0..1 (no es una medida del diseño).
 - Token con enlace a un **enumerado** del modelo: `"$color.clase.{fila.clase}"`.
@@ -112,7 +113,7 @@ o un muelle `{ "muelle": { "rigidez": n, "amortiguacion": n } }`.
 `bucle`: `{ "propiedad": "opacidad", "valores": [0.35, 1, 0.35], "duracion": ms }`
 repite mientras su `cuando` se cumpla (resalte pulsante).
 
-- Propiedades compuestas (gratis, sin repintar): `opacidad`, `x`, `y`, `escala`, `giro`.
+- Propiedades compuestas (gratis, sin repintar): `opacidad`, `x`, `y`, `escala`, `giro` y el `largo` de una `barra`.
 - Propiedades pintadas (repintan la capa en cada fotograma de la transición):
   `fondo`, `color`, `borde`. El validador lo avisa con la alternativa compuesta:
   «superpón una capa con el color final y anima su opacidad».

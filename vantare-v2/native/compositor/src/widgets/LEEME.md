@@ -14,6 +14,7 @@ forma de `relative/mod.rs`; el formato del diseño está en `../../RECETA.md`.
 | `modelo` | Los valores de esta foto, ya formateados. `momento.ahora` es el único reloj; con `momento.reducido`, sin destellos |
 | `sin_datos` | El mismo modelo sin datos, con un texto |
 | `activo` | `true` si algo caduca sin foto nueva (un destello) |
+| `version_de_receta` | Solo si el diseño cambia con la sesión: otro número y se te vuelve a pedir `receta` sobre la misma ventana. Ejemplo: `standings` |
 
 Todo modelo lleva `en_garaje` (verdadero o falso) y toda receta,
 `"visible": "!en_garaje"`: el anfitrión lo cambia para ocultar.
@@ -35,7 +36,8 @@ Oculto no se te llama: al volver recibes la última foto en marcha y la de ahora
 El motor solo rehace lo que cambia: cada nodo recuerda qué campos del modelo leyó, y
 una fila (un elemento de `lista`, por su `clave`) cuyos campos no cambian no cuesta
 nada. Así que no cambies un campo que no se va a ver distinto, da `ancho` a los
-textos que cambian mucho (no se miden) y no metas listas ya hechas dentro de
+textos que cambian mucho (no se miden), usa una `barra` para lo que se llena (no se
+repinta; `../receta/DIBUJO.md`) y no metas listas ya hechas dentro de
 `json!`, que las copia: `m["filas"] = Value::Array(filas)`.
 
 Una lista admite 128 elementos y una escena,
@@ -46,7 +48,10 @@ Una lista admite 128 elementos y una escena,
 - `obra`: tokens de `native/ui/styles/vantare.json`, medidas con zoom, letra,
   `caja`, `texto`, `con`, `visible`. Escribe medidas y colores tal cual: al cerrar
   el diseño pasan solos a tokens.
-- `vantare`: `panel` (con el aviso de pausa), `franja`, `cabecera`, `marca`,
+- `obra`, además: `cuadro` (caja a píxel entero, como `efficiency::rect`), `partir` (un
+  aviso en líneas) y degradados `lineal` o `radial` con sus colores tal cual.
+- `vantare`: `panel` (con el aviso de pausa), `panel_con` (con otro margen debajo, o
+  ninguno), `frenada` (los tiempos de las barras), `franja`, `cabecera`, `marca`,
   `resalte`, `punto_de_clase`, `cifras`, `dorsal`, `pildora`, `filas`,
   `esqueleto`, `pie` y sus variantes, `diseno`. Ejemplo: `datos/diseno.rs`.
 - `eficiencia`: `panel`, `cabecera`, `estado`, `mensaje`, `filas`, `par`,
@@ -79,6 +84,8 @@ Al registrarlo, `widgets/pruebas.rs` ya le exige esto; cada fallo dice qué hace
 El tope de tiempo lo exige `exigir_tope` (`widgets/pruebas.rs`), que espera a que
 la prueba se quede sola. Pasa la foto en un `Arc`, como el anfitrión: la pausa la
 guarda sin copiarla. Ejemplo: `cien_coches_a_tiempo` de `standings`.
+
+Con el pintado se mide aparte: `coste_con_pintado` (`plataforma/varios.rs`, ignorada).
 
 Solo tus pruebas y las exigencias: `cargo test --release ... --lib widgets`
 (unos 30 s).

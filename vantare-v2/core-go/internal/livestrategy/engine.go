@@ -59,40 +59,79 @@ type Resource struct {
 	Add        float64 `json:"add"`
 }
 
+type Alert string
+
+const (
+	AlertFinish Alert = "ya llegas sin parar"
+	AlertShort  Alert = "vas corto"
+	AlertSoon   Alert = "boxes en dos vueltas"
+	AlertNow    Alert = "para esta vuelta"
+)
+
 type Advice struct {
-	Version      string        `json:"version"`
-	Action       Action        `json:"action"`
-	Reason       string        `json:"reason"`
-	Confidence   Confidence    `json:"confidence"`
-	ValidUntil   time.Duration `json:"valid_until_ns"`
-	RaceLaps     int           `json:"race_laps"`
-	MarginLaps   float64       `json:"margin_laps"`
-	Fuel         Resource      `json:"fuel"`
-	Energy       Resource      `json:"energy"`
-	HasEnergy    bool          `json:"has_energy"`
-	FirstStopLap uint64        `json:"first_stop_lap,omitempty"`
-	LastStopLap  uint64        `json:"last_stop_lap,omitempty"`
-	MinimumStops int           `json:"minimum_stops"`
-	SavingPerLap float64       `json:"saving_per_lap"` // fracción para quitar una parada
-	Alert        string        `json:"alert,omitempty"`
+	Version    string        `json:"version"`
+	Action     Action        `json:"action"`
+	Reason     string        `json:"reason"` // qué limita o, en espera, por qué se espera
+	Confidence Confidence    `json:"confidence"`
+	ValidUntil time.Duration `json:"valid_until_ns"`
+	// En espera, Held es el último consejo afirmado y Age, hace cuánto lo fue.
+	// Los números siguen el nivel y las vueltas reales con el consumo de antes.
+	Held       Action        `json:"held,omitempty"`
+	Age        time.Duration `json:"age_ns,omitempty"`
+	RaceLaps   int           `json:"race_laps"`
+	MarginLaps float64       `json:"margin_laps"`
+	Fuel       Resource      `json:"fuel"`
+	Energy     Resource      `json:"energy"`
+	HasEnergy  bool          `json:"has_energy"`
+	// Parar antes de FirstStopLap obliga a una parada más. Puede haber
+	// pasado: la ventana no se corre por estar ya dentro.
+	FirstStopLap uint64  `json:"first_stop_lap,omitempty"`
+	LastStopLap  uint64  `json:"last_stop_lap,omitempty"`
+	MinimumStops int     `json:"minimum_stops"`
+	SavingPerLap float64 `json:"saving_per_lap"` // fracción para quitar una parada
+	Alert        Alert   `json:"alert,omitempty"`
 }
 
+// Current dice si el consejo se puede enseñar como vigente.
 func (a Advice) Current(now time.Duration) bool {
 	return a.Action != Waiting && now < a.ValidUntil
 }
 
+// Shown es lo que lee el piloto: el consejo vigente o el que está en espera.
+func (a Advice) Shown() Action {
+	if a.Action == Waiting {
+		return a.Held
+	}
+	return a.Action
+}
+
+const (
+	minSamples = 3
+	// Vueltas que «llegas» se sostiene antes de corregir un «no llegas».
+	confirmLaps = 3
+	// holdLimit es lo que un consejo sobrevive sin datos nuevos.
+	holdLimit = 15 * time.Second
+	// Suelo de consumo y techo de tiempo por vuelta tras el coche de seguridad.
+	neutralFuel, neutralPace = 0.3, 2.2
+	// Ídem al cambiar la lluvia.
+	weatherFuel, weatherPace = 0.75, 1.25
+)
+
 type Engine struct {
-	config                     Config
-	epoch                      uint64
-	session                    domain.SessionID
-	player                     domain.CarID
-	fuel, energy               lapMeter
-	last                       Advice
-	shownLap                   uint32
-	shownPits                  uint32
-	havePits                   bool
-	wet, weatherKnown, waitWet bool
-	wetLap                     uint32
+	config       Config
+	epoch        uint64
+	session      domain.SessionID
+	me           lapTrack
+	end          raceEnd
+	fuel, energy lapMeter
+	window       window
+	last         Advice
+	lastAt       time.Duration // última vez afirmado
+	liveAt       time.Duration // última vez calculado
+	finish       steady        // 1, «no llegas»; 0, «llegas»
+	wet, weather bool
+	wetLap       uint32
+	waitWet      bool
 }
 
 func New(config Config) *Engine { return &Engine{config: config} }
@@ -101,149 +140,216 @@ func waiting(reason string) Advice {
 	return Advice{Version: Version, Action: Waiting, Confidence: Indicative, Reason: reason}
 }
 
-// Update usa el mismo reloj monotónico que ReceivedAt, incluso en reproducción.
-func (e *Engine) Update(photo *domain.Snapshot, now time.Duration) Advice {
-	a, lap, pits := e.calculate(photo, now)
-	old := e.last
-	if a.Action != Waiting && a.Action == old.Action && a.Reason == old.Reason &&
-		a.Alert == old.Alert && a.Confidence == old.Confidence && a.RaceLaps <= old.RaceLaps &&
-		lap == e.shownLap && (pits.Level == domain.QualityReliable) == e.havePits && pits.Value == e.shownPits &&
-		a.FirstStopLap <= old.FirstStopLap && a.LastStopLap >= old.LastStopLap &&
-		a.MinimumStops <= old.MinimumStops &&
-		a.Fuel.PerLap <= old.Fuel.PerLap*1.03 && a.Energy.PerLap <= old.Energy.PerLap*1.03 &&
-		a.MarginLaps >= old.MarginLaps-0.2 && a.MarginLaps <= old.MarginLaps+0.25 &&
-		a.Fuel.Target <= old.Fuel.Target && a.Fuel.Add <= old.Fuel.Add &&
-		a.Energy.Target <= old.Energy.Target && a.Energy.Add <= old.Energy.Add &&
-		a.SavingPerLap <= old.SavingPerLap {
-		old.ValidUntil = a.ValidUntil
-		e.last = old
-		return old
+// forget olvida el consejo dado: ya no hay carrera a la que aplicarlo.
+func (e *Engine) forget(reason string) Advice {
+	e.last, e.window, e.finish = Advice{}, window{}, steady{}
+	e.fuel.interrupt()
+	e.energy.interrupt()
+	return waiting(reason)
+}
+
+// hold conserva el último consejo mientras falta un dato de paso.
+func (e *Engine) hold(reason string, now time.Duration) Advice {
+	if e.last.Action == "" || now < e.liveAt || now-e.liveAt > holdLimit {
+		return e.forget(reason)
 	}
-	e.last, e.shownLap, e.shownPits = a, lap, pits.Value
-	e.havePits = pits.Level == domain.QualityReliable
+	return e.held(e.last, reason, now)
+}
+
+func (e *Engine) held(a Advice, reason string, now time.Duration) Advice {
+	a.Held, a.Age = e.last.Action, now-e.lastAt
+	a.Action, a.Reason, a.ValidUntil = Waiting, reason, 0
 	return a
 }
 
-func liveLevel(ok bool) domain.QualityLevel {
-	if ok {
-		return domain.QualityReliable
-	}
-	return domain.QualityUnavailable
-}
-
-func (e *Engine) calculate(photo *domain.Snapshot, now time.Duration) (a Advice, lap uint32, pits domain.Quality[uint32]) {
-	w := func(reason string) (Advice, uint32, domain.Quality[uint32]) { return waiting(reason), lap, pits }
+// Update usa el mismo reloj monotónico que ReceivedAt, incluso en reproducción.
+func (e *Engine) Update(photo *domain.Snapshot, now time.Duration) Advice {
 	s := &photo.State
 	car := s.PlayerCar()
-	if car != nil && (photo.Epoch != e.epoch || s.Session.ID != e.session || car.ID != e.player) {
-		*e = Engine{config: e.config, epoch: photo.Epoch, session: s.Session.ID, player: car.ID}
+	if car != nil && (photo.Epoch != e.epoch || s.Session.ID != e.session || car.ID != e.me.car) {
+		*e = Engine{config: e.config, epoch: photo.Epoch, session: s.Session.ID, me: lapTrack{car: car.ID}}
 	}
-	age := now - photo.Origin.ReceivedAt
-	if age < 0 || age >= domain.StallLimit || s.SourceState != domain.SourceStateLive || s.DrivingSituation.OffTrack() {
-		e.fuel.interrupt()
-		e.energy.interrupt()
-		return w("foto caducada o piloto fuera de pista")
+	if s.DrivingSituation.OffTrack() {
+		return e.forget("piloto fuera de pista")
 	}
-	kind, known := s.Session.Kind.Current()
-	state, running := s.Session.State.Current()
-	if !known || kind.Tag != domain.SessionKindRace {
-		return w("falta una sesión de carrera")
+	if age := now - photo.Origin.ReceivedAt; age < 0 || age >= domain.StallLimit || s.SourceState != domain.SourceStateLive {
+		return e.hold("sin datos recientes", now)
 	}
-	if neutralized(s) {
-		e.fuel.interrupt()
-		e.energy.interrupt()
-		return w("coche de seguridad o amarilla general: consumo en espera")
+	if kind, ok := s.Session.Kind.Current(); !ok || kind.Tag != domain.SessionKindRace {
+		return e.forget("falta una sesión de carrera")
 	}
-	if !running || state != domain.SessionStateRunning {
-		return w("carrera fuera de fase verde")
+	neutral := neutralized(s)
+	if !neutral && !green(&s.Session) {
+		return e.forget("carrera fuera de fase verde")
 	}
 	if car == nil {
-		return w("falta el coche del piloto")
+		return e.hold("falta el coche del piloto", now)
 	}
-	lap, known = car.Laps.Current()
-	inPits, pitKnown := car.InPits.Current()
-	if !known || !pitKnown {
+	at, situated := e.me.observe(car, s.Session.TrackLengthM, now)
+	pits, ok := car.InPits.Current()
+	if !ok {
+		return e.hold("falta saber si está en boxes", now)
+	}
+	if pits {
+		return e.forget("parada en curso: esperando la salida de boxes")
+	}
+	if !situated {
 		e.fuel.interrupt()
 		e.energy.interrupt()
-		return w("faltan vueltas del piloto o estado de boxes")
+		return e.hold("situando la vuelta", now)
 	}
-	if count, ok := car.PitStops.Current(); ok {
-		pits = domain.Reliable(count)
-	}
-	wetness, hasWetness := s.Session.Weather.TrackWetness.Current()
-	rain, hasRain := s.Session.Weather.Rain.Current()
-	if hasWetness || hasRain {
-		wet := wetness >= 0.1 || rain >= 0.1
-		if e.weatherKnown && wet != e.wet {
-			e.waitWet, e.wetLap = true, lap
-			e.fuel.interrupt()
-			e.energy = lapMeter{}
-		}
-		e.weatherKnown, e.wet = true, wet
-	}
+	e.observeWeather(&s.Session.Weather, at.laps)
+
 	f := &s.Player.Fuel
 	level, capacity, fuelOK := levels(f.LevelL, f.CapacityL)
 	energy, _, energyOK := levels(f.Energy, domain.Reliable(1.0))
-	e.fuel.observe(lap, level, fuelOK, inPits, 0.05)
-	e.energy.observe(lap, energy, energyOK, inPits, 0.005)
-	if inPits {
-		return w("parada en curso: esperando la salida de boxes")
+	if neutral {
+		e.fuel.interrupt()
+		e.energy.interrupt()
+	} else {
+		e.fuel.observe(at, level, fuelOK, pits, 0.05)
+		e.energy.observe(at, energy, energyOK, pits, 0.005)
 	}
 	if !fuelOK {
-		return w("falta nivel o capacidad de combustible")
+		return e.hold("falta nivel o capacidad de combustible", now)
 	}
 	if !e.config.FuelOnly && !energyOK {
-		return w("falta nivel de energía virtual")
+		return e.hold("falta nivel de energía virtual", now)
 	}
-	race, timed, reason := lapsRemaining(s, car)
-	if reason != "" {
-		return w(reason)
-	}
-	var fuelSamples, energySamples samples
-	for _, v := range f.History {
-		if v.Ok && v.Lap < lap && (!e.waitWet || v.Lap > e.wetLap) {
-			fuelSamples.add(v.Liters)
+	fuelSamples := e.fuel.samples(0, true)
+	if fuelSamples.count < minSamples { // el núcleo pudo empezar antes a medir
+		var history samples
+		for _, v := range f.History {
+			if v.Ok && v.Lap < at.laps {
+				history.add(v.Liters)
+			}
+		}
+		if history.count > fuelSamples.count {
+			fuelSamples = history
 		}
 	}
-	for i := range e.energy.count {
-		energySamples.add(e.energy.history[i])
+	energySamples := e.energy.samples(0, true)
+	if e.waitWet {
+		// Manda lo medido con la pista de ahora cuando hay bastante; hasta
+		// entonces, el peor consumo de antes o de después.
+		after, afterVE := e.fuel.samples(e.wetLap, false), e.energy.samples(e.wetLap, false)
+		if after.count >= minSamples && (e.config.FuelOnly || afterVE.count >= minSamples) {
+			fuelSamples, energySamples, e.waitWet = after, afterVE, false
+			e.fuel.keep(e.wetLap)
+			e.energy.keep(e.wetLap)
+		}
 	}
-	if e.waitWet && fuelSamples.count == 0 {
-		return w("cambio de lluvia: esperando una vuelta limpia")
-	}
-	fuel := makeTank(level, capacity, e.fuel.used(), fuelSamples, f.PerLapL, e.config.Fuel)
-	ve := tank{}
+	fuel := makeTank(level, capacity, e.fuel.used(), at, fuelSamples, f.PerLapL, e.config.Fuel)
+	var ve tank
 	if !e.config.FuelOnly {
-		ve = makeTank(energy, 1, e.energy.used(), energySamples, f.EnergyPerLap, e.config.Energy)
+		ve = makeTank(energy, 1, e.energy.used(), at, energySamples, f.EnergyPerLap, e.config.Energy)
 	}
 	if fuel.rate == 0 || (!e.config.FuelOnly && ve.rate == 0) {
-		return w("faltan vueltas limpias de consumo")
+		return e.hold("faltan vueltas limpias de consumo", now)
 	}
 	if !fuel.valid() || (ve.rate > 0 && !ve.valid()) {
-		return w("consumo o reserva fuera de capacidad")
+		return e.hold("consumo o reserva fuera de capacidad", now)
 	}
-	if fuel.used >= fuel.rate || (ve.rate > 0 && ve.used >= ve.rate) {
-		return w("consumo de la vuelta superior al previsto")
+	race, reason := e.end.laps(s, now, &e.me, at)
+	if reason != "" {
+		return e.hold(reason, now)
 	}
-	a = plan(race, lap, fuel, ve)
-	if a.Action == Finish && a.MarginLaps < 0.15 {
-		return w("margen insuficiente para confirmar que llegas")
-	}
-	a.Version = Version
-	a.ValidUntil = photo.Origin.ReceivedAt + domain.StallLimit
-	a.Confidence = Sure
-	if timed || fuelSamples.count < 5 || f.LevelL.Level != domain.QualityReliable ||
-		(ve.rate > 0 && (energySamples.count < 5 || f.Energy.Level != domain.QualityReliable)) {
-		a.Confidence = Probable
-	}
-	if fuelSamples.count < 3 || (ve.rate > 0 && energySamples.count < 3) {
+	a := plan(race, at.laps, fuel, ve, &e.window)
+	e.anchor(&a)
+	a.Version, a.ValidUntil = Version, photo.Origin.ReceivedAt+domain.StallLimit
+	few := fuelSamples.count < minSamples || (ve.rate > 0 && energySamples.count < minSamples)
+	switch {
+	case few:
 		a.Confidence = Indicative
-		// Una media sin vueltas observadas no acota el consumo.
-		if a.Action == Finish {
-			return w("faltan tres vueltas limpias para confirmar que llegas")
+	case e.end.timed || fuelSamples.count < 5 || f.LevelL.Level != domain.QualityReliable ||
+		(ve.rate > 0 && (energySamples.count < 5 || f.Energy.Level != domain.QualityReliable)):
+		a.Confidence = Probable
+	default:
+		a.Confidence = Sure
+	}
+
+	e.liveAt = now
+	if neutral || e.waitWet {
+		reason, use, pace := "coche de seguridad o amarilla general: ritmo en espera", neutralFuel, neutralPace
+		if !neutral {
+			reason, use, pace = "cambio de lluvia: ritmo en espera", weatherFuel, weatherPace
+		}
+		if least := e.end.least(s, race, &e.me, pace); a.Action == Stop &&
+			(fuel.surelyShort(least, use) || (ve.rate > 0 && ve.surelyShort(least, use))) {
+			return e.affirm(a, at.laps, now)
+		}
+		return e.wait(a, at.laps, reason, now)
+	}
+	if a.Action == Finish {
+		if few { // una media sin vueltas observadas no acota el consumo
+			return e.wait(a, at.laps, "faltan tres vueltas limpias para confirmar que llegas", now)
+		}
+		if e.finish.set(0, at.laps, confirmLaps, higher) != 0 {
+			return e.wait(a, at.laps, "confirmando margen para llegar", now)
 		}
 	}
-	return a, lap, pits
+	return e.affirm(a, at.laps, now)
+}
+
+// anchor deja quieta la primera vuelta de la ventana mientras apenas cambie: a
+// diferencia de la última, no deja tirado a nadie, y su error crece con las
+// paradas que quedan.
+func (e *Engine) anchor(a *Advice) {
+	if old := &e.last; a.LastStopLap > 0 && old.FirstStopLap > 0 && old.MinimumStops == a.MinimumStops &&
+		max(a.FirstStopLap, old.FirstStopLap)-min(a.FirstStopLap, old.FirstStopLap) <= 1+uint64(a.MinimumStops) {
+		a.FirstStopLap = min(old.FirstStopLap, a.LastStopLap)
+	}
+}
+
+func (e *Engine) affirm(a Advice, lap uint32, now time.Duration) Advice {
+	if a.Action == Stop {
+		e.finish.set(1, lap, confirmLaps, higher)
+	}
+	e.last, e.lastAt = a, now
+	return a
+}
+
+// wait enseña los números de ahora con el consejo de antes.
+func (e *Engine) wait(a Advice, lap uint32, reason string, now time.Duration) Advice {
+	if a.Action == Stop { // hacia «no llegas» no se espera
+		if e.last.Action != Stop {
+			e.lastAt = now
+			e.finish.set(1, lap, confirmLaps, higher)
+		}
+		e.last = a
+	}
+	if e.last.Action == "" {
+		return waiting(reason)
+	}
+	if a.Action != e.last.Action {
+		a.Alert, a.FirstStopLap, a.LastStopLap = e.last.Alert, e.last.FirstStopLap, e.last.LastStopLap
+	}
+	return e.held(a, reason, now)
+}
+
+func (e *Engine) observeWeather(w *domain.Weather, lap uint32) {
+	wetness, hasWetness := w.TrackWetness.Current()
+	rain, hasRain := w.Rain.Current()
+	if !hasWetness && !hasRain {
+		return
+	}
+	level, limit := max(wetness, rain), 0.1
+	if e.wet { // entre los dos umbrales no cambia
+		limit = 0.05
+	}
+	wet := level >= limit
+	if e.weather && wet != e.wet {
+		e.waitWet, e.wetLap = true, lap
+	}
+	e.weather, e.wet = true, wet
+}
+
+// green mira la fase del juego si la fuente no da el estado de la sesión.
+func green(s *domain.Session) bool {
+	if state, ok := s.State.Current(); ok {
+		return state == domain.SessionStateRunning
+	}
+	return s.GamePhase == domain.PhaseGreen
 }
 
 func neutralized(s *domain.State) bool {

@@ -6,47 +6,86 @@ import (
 	"vantare/core/internal/domain"
 )
 
+// lapMeter mide el gasto de cada vuelta entre dos pasos por meta.
 type lapMeter struct {
-	lap            uint32
-	haveLap, clean bool
-	start, last    float64
-	history        [10]float64
-	count, next    int
+	at           position
+	known, clean bool
+	start, last  float64
+	history      [20]float64
+	laps         [20]uint32
+	count, next  int
 }
 
-func (m *lapMeter) interrupt() { m.haveLap, m.clean = false, false }
+func (m *lapMeter) interrupt() { m.known, m.clean = false, false }
 
-func (m *lapMeter) observe(lap uint32, level float64, ok, pits bool, epsilon float64) {
+func (m *lapMeter) observe(at position, level float64, ok, pits bool, epsilon float64) {
 	if !ok {
 		m.interrupt()
 		return
 	}
-	if !m.haveLap || lap < m.lap || lap-m.lap > 1 {
-		m.lap, m.haveLap, m.clean, m.last = lap, true, false, level
+	previous := m.at
+	m.at = at
+	if !m.known || at.laps < previous.laps || at.laps-previous.laps > 1 {
+		m.known, m.clean, m.last = true, false, level
 		return
 	}
-	m.clean = m.clean && !pits && level <= m.last+epsilon
-	if lap != m.lap {
-		if used := m.start - level; m.clean && used > 0 {
-			m.history[m.next] = used
+	fits := !pits && level <= m.last+epsilon
+	m.clean = m.clean && fits
+	if at.laps != previous.laps {
+		// El nivel al cruzar se reparte entre las dos fotos que lo rodean.
+		line := level
+		if gap := 1 - previous.done + at.done; at.measured && previous.measured && gap > 0 {
+			line = m.last + (level-m.last)*(1-previous.done)/gap
+			fits = fits && gap < 0.3
+		}
+		if used := m.start - line; m.clean && fits && used > 0 {
+			m.history[m.next], m.laps[m.next] = used, previous.laps
 			m.next = (m.next + 1) % len(m.history)
 			m.count = min(m.count+1, len(m.history))
 		}
-		m.lap, m.start, m.clean = lap, level, !pits && level <= m.last+epsilon
+		m.start, m.clean = line, fits
 	}
 	m.last = level
 }
 
+// used es lo gastado en la vuelta en curso; negativo si no se ha visto entera.
 func (m *lapMeter) used() float64 {
 	if !m.clean {
-		return 0
+		return -1
 	}
 	return max(0, m.start-m.last)
 }
 
+// samples devuelve las vueltas posteriores a una dada, o todas.
+func (m *lapMeter) samples(after uint32, all bool) (s samples) {
+	for i := range m.count { // de antigua a reciente
+		if i = (m.next - m.count + i + len(m.history)) % len(m.history); all || m.laps[i] > after {
+			s.add(m.history[i])
+		}
+	}
+	return s
+}
+
+// keep olvida las vueltas hasta una dada.
+func (m *lapMeter) keep(after uint32) {
+	old := *m
+	m.count, m.next = 0, 0
+	for i := range old.count {
+		if old.laps[i] > after {
+			m.history[m.next], m.laps[m.next] = old.history[i], old.laps[i]
+			m.next++
+			m.count++
+		}
+	}
+	m.next %= len(m.history)
+}
+
+// samples resume medidas en el orden en que se hicieron.
 type samples struct {
 	count     int
+	sum, sq   float64
 	low, high float64
+	recent    [5]float64
 }
 
 func (s *samples) add(v float64) {
@@ -56,37 +95,125 @@ func (s *samples) add(v float64) {
 	if s.count == 0 {
 		s.low = v
 	}
+	s.recent[s.count%len(s.recent)] = v
 	s.count++
+	s.sum, s.sq = s.sum+v, s.sq+v*v
 	s.low, s.high = min(s.low, v), max(s.high, v)
 }
 
-type tank struct {
-	level, capacity, used, rate, spread float64
-	reserve                             Reserve
+// typical da la media y cuánto se separa de ella una vuelta cualquiera. Si
+// lo último es claramente más alto, manda lo último.
+func (s *samples) typical() (mean, sigma float64) {
+	if s.count == 0 {
+		return 0, 0
+	}
+	share := lapSpread
+	if s.count >= spreadLaps {
+		share = leastSpread
+	}
+	mean = s.sum / float64(s.count)
+	sigma = max(share*mean, math.Sqrt(max(0, s.sq/float64(s.count)-mean*mean)))
+	if n := min(s.count, len(s.recent)); n >= minSamples {
+		last := 0.0
+		for _, v := range s.recent[:n] {
+			last += v
+		}
+		mean = max(mean, last/float64(n)-0.9*sigma)
+	}
+	return mean, sigma
 }
 
-func makeTank(level, capacity, used float64, s samples, estimate domain.Quality[float64], reserve Reserve) tank {
-	rate, _ := estimate.Current()
-	if !finite(rate) || rate < 0 {
-		rate = 0
+// doubt es lo que la suma de n vueltas puede apartarse de n medias: el azar de
+// esas vueltas y el error de la media, con tres desviaciones.
+func doubt(sigma float64, n, count float64) float64 {
+	return 3 * sigma * math.Sqrt(n+n*n/max(1, count))
+}
+
+const (
+	// cushionLaps cubre lo que se mueve el cálculo entre dos fotos.
+	cushionLaps = 0.15
+	// Desviación supuesta: la de un consumo que varía ±5 % y, con bastantes
+	// vueltas para medirla, un mínimo.
+	lapSpread, leastSpread, spreadLaps = 0.029, 0.015, 8
+	// fillLaps se añade a la carga: tras parar, el consejo no debe ser volver.
+	fillLaps = 0.1
+)
+
+type tank struct {
+	level, capacity, rate, spread float64
+	sigma, count                  float64 // de las vueltas medidas
+	used                          float64 // en esta vuelta; negativo, sin medir
+	at                            position
+	reserve                       Reserve
+}
+
+func makeTank(level, capacity, used float64, at position, s samples, estimate domain.Quality[float64], reserve Reserve) tank {
+	rate, sigma := s.typical()
+	if v, ok := estimate.Current(); ok && finite(v) && s.count < minSamples && v > rate {
+		rate, sigma = v, max(sigma, lapSpread*v)
 	}
-	// Con variación de ±5 %, incluso la menor muestra puede ser un −5 %.
-	upper := max(rate*1.05, s.high, s.low*(1.05/0.95))
-	return tank{level, capacity, used, upper, s.high - s.low, reserve}
+	return tank{level: level, capacity: capacity, rate: rate, spread: s.high - s.low, sigma: sigma, count: float64(s.count), used: used, at: at, reserve: reserve}
 }
 
 func (t tank) valid() bool {
 	return finite(t.rate) && finite(t.reserve.Amount) && finite(t.reserve.Laps) &&
-		t.reserve.Amount >= 0 && t.reserve.Laps >= 0 && t.reserve.Amount+t.reserve.Laps*t.rate <= t.capacity
+		t.reserve.Amount >= 0 && t.reserve.Laps >= 0 && t.spare(1) <= t.capacity
+}
+
+// first es lo que queda por gastar en la vuelta en curso.
+func (t tank) first(factor float64) float64 {
+	rate := t.rate * factor
+	if t.used < 0 {
+		if !t.at.measured {
+			return rate
+		}
+		return min(rate, rate*(1.05-t.at.done))
+	}
+	left := max(0, rate-t.used)
+	if t.at.measured { // si va gastando de más, manda lo que falta de vuelta
+		left = max(left, rate*(0.9-t.at.done))
+	}
+	return left
 }
 
 func (t tank) needed(laps int, factor float64) float64 {
-	rate := t.rate * factor
-	return max(0, rate-t.used) + float64(laps-1)*rate
+	return t.first(factor) + t.over(float64(laps-1), factor)
+}
+
+// over es el gasto de n vueltas enteras, por exceso.
+func (t tank) over(n, factor float64) float64 {
+	return (n*t.rate + doubt(t.sigma, n, t.count)) * factor
+}
+
+// within son las vueltas enteras que caben seguro en una cantidad.
+func (t tank) within(amount, factor float64, limit int) int {
+	low, high := 0, max(0, limit)
+	if rate := t.rate * factor; rate > 0 {
+		high = int(min(float64(high), max(0, amount/rate)))
+	}
+	for low < high {
+		mid := (low + high + 1) / 2
+		if t.over(float64(mid), factor) <= amount {
+			low = mid
+		} else {
+			high = mid - 1
+		}
+	}
+	return low
+}
+
+// spare es lo que tiene que sobrar al acabar.
+func (t tank) spare(factor float64) float64 {
+	return t.reserve.Amount + (t.reserve.Laps+cushionLaps)*t.rate*factor
+}
+
+// surelyShort dice que ni gastando siempre tan poco alcanza el nivel.
+func (t tank) surelyShort(laps int, factor float64) bool {
+	return t.level < t.rate*factor*(float64(laps-1)+1-t.at.done)
 }
 
 func (t tank) left() float64 {
-	first := max(0, t.rate-t.used)
+	first := t.first(1)
 	if t.level < first {
 		return t.level / first
 	}
@@ -100,7 +227,7 @@ func (t tank) reach(race int, factor float64) reach {
 		return reach{race, race, race}
 	}
 	rate := t.rate * factor
-	reserve := t.reserve.Amount + t.reserve.Laps*rate
+	reserve := t.spare(factor)
 	if rate == 0 {
 		if reserve > t.capacity {
 			return reach{}
@@ -108,16 +235,18 @@ func (t tank) reach(race int, factor float64) reach {
 		return reach{race, race, race}
 	}
 	current := 0
-	if first := t.needed(1, factor); t.level >= first {
-		current = 1 + whole((t.level-first)/rate, race)
+	if first := t.first(factor) + cushionLaps*rate; t.level >= first {
+		current = 1 + t.within(t.level-first, factor, race)
 	}
-	return reach{current, whole(t.capacity/rate, race), whole((t.capacity-reserve)/rate, race)}
+	return reach{current, t.within(t.capacity, factor, maxRaceLaps), t.within(t.capacity-reserve, factor, maxRaceLaps)}
 }
 
-func whole(v float64, limit int) int { return int(math.Floor(min(max(0, v), float64(limit)))) }
+// window frena los vaivenes de la ventana: la última vuelta alcanzable y las
+// paradas empeoran en el acto y mejoran cuando se sostiene.
+type window struct{ reach, stops steady }
 
-func plan(race int, completed uint32, fuel, energy tank) Advice {
-	a := Advice{RaceLaps: race, HasEnergy: energy.rate > 0, Action: Finish, Reason: "recursos suficientes", Alert: "ya llegas sin parar"}
+func plan(race int, completed uint32, fuel, energy tank, w *window) Advice {
+	a := Advice{RaceLaps: race, HasEnergy: energy.rate > 0, Action: Finish, Reason: "recursos suficientes", Alert: AlertFinish}
 	tanks := [2]tank{fuel, energy}
 	gauges := [2]*Resource{&a.Fuel, &a.Energy}
 	reachAt := func(factor float64) reach {
@@ -127,7 +256,7 @@ func plan(race int, completed uint32, fuel, energy tank) Advice {
 	}
 	finishes := func(factor float64) bool {
 		for _, t := range tanks {
-			if t.rate > 0 && t.level < t.needed(race, factor)+t.reserve.Amount+t.reserve.Laps*t.rate*factor {
+			if t.rate > 0 && t.level < t.needed(race, factor)+t.spare(factor) {
 				return false
 			}
 		}
@@ -139,7 +268,7 @@ func plan(race int, completed uint32, fuel, energy tank) Advice {
 			continue
 		}
 		*gauges[i] = Resource{LapsLeft: t.left(), PerLap: t.rate, Dispersion: t.spread}
-		margin := (t.level-t.needed(race, 1)-t.reserve.Amount)/t.rate - t.reserve.Laps
+		margin := (t.level - t.needed(race, 1) - t.spare(1)) / t.rate
 		if margin < a.MarginLaps {
 			a.MarginLaps = margin
 			if i == 0 {
@@ -152,19 +281,26 @@ func plan(race int, completed uint32, fuel, energy tank) Advice {
 	if finishes(1) {
 		return a
 	}
-	a.Action, a.Alert = Stop, "vas corto"
+	a.Action, a.Alert = Stop, AlertShort
 	r := reachAt(1)
 	last := min(r.current, race-1)
+	if last > 1 {
+		last = max(1, min(last, int(w.reach.set(int64(completed)+int64(last), completed, 1, lower)-int64(completed))))
+	}
 	if last < 1 || r.full < 1 || r.final < 1 {
 		a.MinimumStops = -1
 		a.Reason = "sin ventana de parada alcanzable con el consumo previsto"
 		return a
 	}
-	a.MinimumStops = 1 + (max(0, race-last-r.final)+r.full-1)/r.full
-	first := max(1, race-r.final-(a.MinimumStops-1)*r.full)
-	a.FirstStopLap, a.LastStopLap = uint64(completed)+uint64(first), uint64(completed)+uint64(last)
-	if last <= 2 {
-		a.Alert = "boxes en dos vueltas o antes"
+	stops := 1 + (max(0, race-last-r.final)+r.full-1)/r.full
+	a.MinimumStops = int(w.stops.set(int64(stops), completed, confirmLaps, higher))
+	first := int64(completed) + int64(race-r.final-(a.MinimumStops-1)*r.full)
+	a.FirstStopLap, a.LastStopLap = uint64(max(1, first)), uint64(completed)+uint64(last)
+	switch last {
+	case 1:
+		a.Alert = AlertNow
+	case 2:
+		a.Alert = AlertSoon
 	}
 	for i, t := range tanks {
 		if t.rate == 0 {
@@ -172,7 +308,7 @@ func plan(race int, completed uint32, fuel, energy tank) Advice {
 		}
 		target := t.capacity
 		if a.MinimumStops == 1 {
-			target = float64(race-last)*t.rate + t.reserve.Amount + t.reserve.Laps*t.rate
+			target = min(t.capacity, t.over(float64(race-last), 1)+fillLaps*t.rate+t.spare(1))
 		}
 		gauges[i].Target = target
 		gauges[i].Add = max(0, target-max(0, t.level-t.needed(last, 1)))

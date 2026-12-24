@@ -41,7 +41,7 @@ func estrategia(args []string, out io.Writer) error {
 		return liveStrategy(config, console.write)
 	}
 	if *recording == "" {
-		_, err := simulateStrategy(strategyScenario{*duration, *timed, *late, *seed, config}, console.write)
+		_, err := simulateStrategy(strategyScenario{duration: *duration, timed: *timed, late: *late, seed: *seed, config: config}, console.write)
 		return err
 	}
 	return replayStrategy(*recording, config, console.write)
@@ -81,7 +81,7 @@ type strategyConsole struct {
 
 func (c *strategyConsole) write(at time.Duration, a livestrategy.Advice) error {
 	var line string
-	switch a.Action {
+	switch a.Shown() {
 	case livestrategy.Finish:
 		line = fmt.Sprintf("Llegas: sobran %.1f vueltas · %s", math.Floor(a.MarginLaps*10)/10, a.Confidence)
 	case livestrategy.Stop:
@@ -97,6 +97,9 @@ func (c *strategyConsole) write(at time.Duration, a livestrategy.Advice) error {
 		}
 	default:
 		line = a.Reason
+	}
+	if a.Held != "" {
+		line = fmt.Sprintf("En espera desde hace %.0f s (%s) · %s", a.Age.Seconds(), a.Reason, line)
 	}
 	if line == c.previous {
 		return nil

@@ -85,7 +85,6 @@ export const homeText = {
     toTrack: "para entrar en pista",
     profile: "Tu perfil",
     openAll: "Lo abre todo en orden",
-    apps: (count: number) => many(count, "programa", "programas").toLowerCase(),
     opened: "abiertos",
     onTrack: "En pista",
     missing: (app: string) => `Falta ${app}`,
@@ -112,7 +111,6 @@ export const homeText = {
       new: "Crear perfil",
     },
     studio: "Mover overlays",
-    calendar: "Ver el calendario",
     change: "Cambiar",
     move: "Mover",
     remind: "Avisarme",
@@ -121,7 +119,6 @@ export const homeText = {
     all: "Todas las salidas",
     race: "Corro esta",
     install: "Instalar",
-    installing: "Reiniciando…",
     answer: "Responder",
     tryAgain: "Reintentar",
   },
@@ -212,7 +209,6 @@ export const homeText = {
     overlays: "¿Qué quieres ver en pista?",
     overlaysDetail: "Clasificación, delta, pedales… donde tú los pongas",
     overlaysAction: "Elegir overlays",
-    done: "Hecho",
     later: [
       [
         "calendar",

@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   createContext,
   type ReactNode,
@@ -31,9 +31,11 @@ import { useResidentAnswer } from "../screens/launcher/resident-answer";
 import { answerScope } from "../screens/launcher/resident-answer-model";
 import { useResidentControl } from "../screens/launcher/resident-control";
 import {
+  launcherKey,
   launcherSelectionKey,
   useLauncherSnapshot,
 } from "../screens/launcher/state";
+import { useVisibleNow } from "../ui/useVisibleNow";
 import { coreKey, offline } from "./Host";
 import { launcherAccess, useLauncherLaunch } from "./LauncherLaunch";
 import { useLauncherRequest } from "./LauncherRequest";
@@ -64,6 +66,10 @@ function useRaceState() {
     void reload();
   }, [section]);
   const { view: launcher } = useLauncherSnapshot();
+  const { isError: unread } = useQuery({
+    queryKey: launcherKey,
+    queryFn: skipToken,
+  });
   const resident = useResident();
   const control = useResidentControl(resident);
   const answers = useResidentAnswer(resident);
@@ -86,7 +92,10 @@ function useRaceState() {
   );
 
   const [chosen, choose] = useState<{ id: string; at: number }>();
-  const { view, now } = calendar;
+  const { view } = calendar;
+  // Sin Calendario nadie mueve el reloj: basta con el minuto.
+  const slow = useVisibleNow(minute, !calendar.allowed);
+  const now = calendar.allowed ? calendar.now : slow;
   // Las salidas caen en minuto justo: basta con recalcular una vez por minuto.
   const tick = Math.floor(now / minute);
   const following = preferences.config?.following ?? view?.following;
@@ -142,7 +151,9 @@ function useRaceState() {
       : launcher?.protected
         ? { reason: commandsText.protected, fix: "launcher" }
         : !launcher
-          ? { reason: commandsText.loading }
+          ? unread
+            ? { reason: commandsText.unread, fix: "launcher" }
+            : { reason: commandsText.loading }
           : !profile
             ? { reason: commandsText.noProfile, fix: "new" }
             : launcher.scanning
@@ -188,6 +199,8 @@ function useRaceState() {
     choose: (id: string, at: number) => choose({ id, at }),
 
     launcher,
+    /** Se están leyendo los perfiles; si falla la lectura ya no es «cargando». */
+    reading: !launcher && !unread && !access,
     profile,
     pickProfile: setPicked,
     openProfile: (id: string) => {

@@ -18,6 +18,7 @@ export const homeScenes = [
   "inicio-primera",
   "inicio-sin-calendario",
   "inicio-falta-programa",
+  "inicio-pendientes",
 ] as const;
 export const homeScene = (name: string) =>
   homeScenes.some((scene) => scene === name);

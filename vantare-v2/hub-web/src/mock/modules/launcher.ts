@@ -94,6 +94,14 @@ export function create(context: MockContext): MockHandler {
       launcher.profiles[0].apps.push("discord");
     }
     if (sceneName === "inicio-primera") launcher.profiles = [];
+    if (sceneName === "inicio-pendientes") {
+      launcher.apps.forEach((app) => {
+        if (app.id === "obs") app.available = false;
+      });
+      launcher.profiles[1].launchable = false;
+      launcher.profiles[2].name = "Liga nocturna";
+      launcher.profiles[2].imported = true;
+    }
     if (sceneName === "inicio-falta-programa") {
       launcher.apps.forEach((app) => {
         if (app.id === "simhub") app.available = false;

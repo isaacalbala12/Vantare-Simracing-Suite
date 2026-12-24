@@ -16,6 +16,7 @@ export const commandsText = {
   protected: "El archivo de perfiles está protegido. Míralo en el Lanzador",
   noSteps: "Este perfil está vacío: añade una aplicación",
   accessUnavailable: "No se pudo verificar el acceso",
+  unread: "No se han podido leer tus perfiles",
   readFailed:
     "No se pudieron leer los perfiles. Cierra y vuelve a abrir la paleta para reintentar.",
   pending: "Ya hay una petición de lanzamiento en curso",

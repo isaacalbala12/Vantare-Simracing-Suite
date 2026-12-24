@@ -9,7 +9,9 @@ import type { MockContext, MockHandler } from "../context";
 export function create(context: MockContext): MockHandler {
   const { sceneName } = context;
   const fixture = (
-    sceneName === "actualizacion-lista" ? updatesReady : updatesBase
+    ["actualizacion-lista", "inicio-pendientes"].includes(sceneName)
+      ? updatesReady
+      : updatesBase
   ) as UpdatesView;
   // «strategy-menu»: Estrategia opened from the menu by a tester, off nightly
   const channel =

@@ -262,6 +262,24 @@ it("si falta un programa, el botón grande lleva a arreglarlo", async () => {
   // En las demás secciones, el menú dice cuántas cosas te necesitan.
   expect(document.querySelector(".v-nav-count")?.textContent).toBe("1");
 });
+it("«Te espera» junta lo pendiente: lo que frena algo, primero", async () => {
+  const main = await open("inicio-pendientes", /^Tu serie sale|^Corres/u);
+  const section = within(main)
+    .getByRole("heading", { name: "Te espera" })
+    .closest("section") as HTMLElement;
+  await within(section).findByText("¿Instalo la versión 0.0.989?");
+  expect(
+    [...section.querySelectorAll(".h-row-title")].map((n) => n.textContent),
+  ).toEqual([
+    "¿Instalo la versión 0.0.989?",
+    "OBS Studio no aparece. ¿Lo busco?",
+    "¿Te fías del perfil «Liga nocturna»?",
+  ]);
+  fireEvent.click(button(section, "Instalar"));
+  await waitFor(() =>
+    expect(sent.map((item) => item.method)).toContain("updates.restart"),
+  );
+});
 it("si falla el lanzamiento dice qué programa y deja reintentar o dejarlo", async () => {
   const main = await open("inicio-fallo", "Le Mans Ultimate no se ha abierto.");
   fireEvent.click(button(main, "Reintentar"));
@@ -291,6 +309,32 @@ it("una pregunta se responde desde Inicio", async () => {
       }),
     ),
   );
+});
+it("si no se pueden leer los perfiles no se queda cargando", async () => {
+  const request = vi.mocked(Client.prototype.request).getMockImplementation();
+  vi.mocked(Client.prototype.request).mockImplementation(function (
+    this: Client,
+    input,
+    onSent,
+  ) {
+    return input.method === "launcher.get"
+      ? Promise.reject(new Error("lectura"))
+      : (request as typeof this.request).call(this, input, onSent);
+  });
+  const subscribe = Client.prototype.subscribe;
+  vi.spyOn(Client.prototype, "subscribe").mockImplementation(function (
+    this: Client,
+    topic,
+  ) {
+    return topic === "launcher" ? () => {} : subscribe.call(this, topic);
+  });
+  const main = await open("inicio-carrera", /^Tu serie sale|^Corres/u);
+  expect(
+    within(main).getByText("No se han podido leer tus perfiles"),
+  ).toBeTruthy();
+  expect(
+    within(main).getAllByRole("button", { name: "Arreglar" }),
+  ).toBeTruthy();
 });
 it("en pista no ofrece lanzar", async () => {
   const main = await open("inicio-pista", "Estás en pista.");

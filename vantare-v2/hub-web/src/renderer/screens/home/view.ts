@@ -22,9 +22,13 @@ export type HomeMoment =
 export function homeMoment(race: RaceState, home?: HomeView): HomeMoment {
   if (race.core.live) return "track";
   if (race.launch.kind !== "idle") return race.launch.kind;
-  if (!race.launcher || !home || race.calendar.loading) return "loading";
+  if (race.reading || !home || race.calendar.loading) return "loading";
   if (race.next) return "race";
-  if (!race.launcher.profiles.length && !race.launcher.protected)
+  if (
+    race.launcher &&
+    !race.launcher.profiles.length &&
+    !race.launcher.protected
+  )
     return "first";
   return race.coming.length ? "choose" : "ready";
 }

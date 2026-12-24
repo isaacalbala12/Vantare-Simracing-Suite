@@ -21,6 +21,7 @@ const states = [
   "pregunta",
   "fallo",
   "falta-programa",
+  "pendientes",
   "abierto",
   "pista",
   "primera",

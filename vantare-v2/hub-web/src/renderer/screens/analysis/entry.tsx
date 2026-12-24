@@ -1,31 +1,41 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import type { AnalysisRow } from "../../../contract/generated/analysis";
 import { useAnalysis } from "../../app/AnalysisState";
+import type { Pair } from "../../app/analysis-comparison";
+import { recordingZone } from "../../app/analysis-dates";
+import { orderedSessions } from "../../app/analysis-laps";
 import { deletedRecordings } from "../../app/analysis-recording-status";
 import { SectionChrome, SectionPanel } from "../../app/SectionChrome";
 import { useSettings } from "../../app/SettingsState";
 import { useUi } from "../../app/UiState";
-import { analysisText as t } from "../../i18n/analysis.es";
-import { comparisonText as ct } from "../../i18n/comparison.es";
 import {
-  AnalysisCatalog,
-  AnalysisNotice,
-  AnalysisRail,
-} from "../../ui/analysis/Analysis";
+  lapTime,
+  recordingDateLabel,
+  size,
+  analysisText as t,
+} from "../../i18n/analysis.es";
+import { AnalysisCatalog, AnalysisNotice } from "../../ui/analysis/Analysis";
 import { Comparison } from "../../ui/analysis/Comparison";
-import { ComparisonRail } from "../../ui/analysis/ComparisonRail";
-import { CompareAction } from "../../ui/analysis/LapChoices";
-import { AnalysisLaps } from "../../ui/analysis/RecordingDetail";
 import {
   RecordingPruneNotice,
-  RecordingPruneRail,
   RecordingStatus,
 } from "../../ui/analysis/RecordingStatus";
 import { Button } from "../../ui/Button";
-import { SectionPageHeader } from "../../ui/Frame";
+import { Switch } from "../../ui/Forms";
+import {
+  Loading,
+  MenuButton,
+  type MenuEntry,
+  Page,
+  PageHead,
+} from "../../ui/kit";
+
+type Tab = "laps" | "recordings";
+
 export default function Analysis({
   clock = Date.now,
-  timeZone,
+  timeZone = recordingZone(),
 }: {
   clock?: () => number;
   timeZone?: string;
@@ -33,48 +43,112 @@ export default function Analysis({
   const state = useAnalysis();
   const settings = useSettings();
   const navigate = useUi((s) => s.navigate);
-  const collapsed = useUi((s) => s.railCollapsed);
-  const toggleRail = useUi((s) => s.toggleRail);
   const cache = useQueryClient();
   const dismissed = useUi((s) => s.acknowledgedAnalysisPrune);
   const acknowledge = useUi((s) => s.acknowledgeAnalysisPrune);
-  const pruneHeading = useRef<HTMLParagraphElement>(null);
-  const focusPrune = useRef<string | null>(null);
-  const enabled = settings.view?.general.grabacion ?? true;
-  const current = state.compareView
-    ? "compare"
-    : state.selected
-      ? "laps"
-      : "recordings";
-  const goSettings = (target: string) => {
-    cache.setQueryData(["settings", "target"], target);
-    navigate("settings");
-  };
+  const [tab, setTab] = useState<Tab>("laps");
+  // Lo que se estaba mirando, para volver a ello desde Grabaciones.
+  const memory = useRef<{ id?: string; pair?: Pair; restore?: boolean }>({});
+  // Cada grabación se abre sola una vez: si el host la cancela, no se insiste.
+  const tried = useRef(new Set<string>());
+  // Circuitos ya leídos: el catálogo no los da y no se adivinan.
+  const tracks = useRef(new Map<string, string>());
+  const controller = state.controller;
   const denied =
     !state.access.analysis || !state.access.verified || state.access.blocked;
-  const batch = deletedRecordings(state.recordingStatus);
-  const batchKey = batch?.key;
+  const candidate =
+    state.rows.find((row) => row.id === memory.current.id && !row.recording) ??
+    state.rows.find((row) => !row.recording);
+
+  for (const [id, inspection] of Object.entries(state.inspections)) {
+    const track = orderedSessions(inspection.sessions)[0]?.session.trackName;
+    if (track) tracks.current.set(id, track);
+  }
+  const openTrack = orderedSessions(state.opened?.sessions)[0]?.session
+    .trackName;
+  if (state.selected && openTrack)
+    tracks.current.set(state.selected.id, openTrack);
+
   useEffect(() => {
-    const requestedBatch = focusPrune.current;
-    focusPrune.current = null;
     if (
-      requestedBatch === null ||
-      requestedBatch !== batchKey ||
-      denied ||
-      current !== "recordings" ||
-      collapsed
+      tab !== "laps" ||
+      !controller ||
+      state.loading ||
+      state.error ||
+      state.selected ||
+      !candidate ||
+      tried.current.has(candidate.id)
     )
       return;
-    // The rail slot mounts before its portal content is available to focus.
-    const frame = requestAnimationFrame(() => pruneHeading.current?.focus());
-    return () => cancelAnimationFrame(frame);
-  }, [batchKey, collapsed, current, denied]);
+    tried.current.add(candidate.id);
+    memory.current.restore = candidate.id === memory.current.id;
+    controller.open(candidate);
+  });
+
+  // Se abre ya comparado: tu mejor vuelta y la segunda.
+  const { opened, pair, compareView, compareError } = state;
+  const openedId = state.selected?.id;
+  useEffect(() => {
+    if (!controller || !opened || compareView || compareError) return;
+    const kept = memory.current;
+    if (
+      kept.restore &&
+      kept.id === openedId &&
+      kept.pair?.a != null &&
+      kept.pair.b != null
+    ) {
+      kept.restore = false;
+      controller.select("a", kept.pair.a);
+      controller.select("b", kept.pair.b);
+      return;
+    }
+    if (pair?.a != null && pair.b != null) controller.compare();
+  }, [controller, opened, pair, compareView, compareError, openedId]);
+
+  const toList = () => {
+    setTab("recordings");
+    if (state.selected) {
+      memory.current = { id: state.selected.id, pair: state.pair };
+      tried.current.clear();
+      controller?.load();
+    }
+  };
+  const openRow = (row: AnalysisRow) => {
+    setTab("laps");
+    tried.current.add(row.id);
+    memory.current = {};
+    controller?.open(row);
+  };
+  // Sin nada que abrir ya (cancelado por el host), se enseña la lista.
+  const fallback =
+    tab === "laps" &&
+    !state.loading &&
+    !state.selected &&
+    !!candidate &&
+    tried.current.has(candidate.id);
+  const current: Tab = fallback ? "recordings" : tab;
+
+  const enabled = settings.view?.general.grabacion ?? true;
   const initial = settings.recordingAtStart;
+  const record = (
+    <span className="h-an-record">
+      <span aria-hidden="true">{t.record}</span>
+      <Switch
+        hideLabel
+        label={t.record}
+        checked={enabled}
+        disabled={!settings.view || settings.view.protected || !!settings.error}
+        pending={settings.pending}
+        onCheckedChange={(value) =>
+          settings.update({ field: "grabacion", value })
+        }
+      />
+    </span>
+  );
   const statusProps = {
     state,
     enabled,
     enabledAtStart: initial,
-    settings: () => goSettings("privacy"),
     undo:
       initial !== undefined && enabled !== initial
         ? () => settings.update({ field: "grabacion", value: initial })
@@ -84,144 +158,142 @@ export default function Analysis({
     clock,
     timeZone,
   };
-  const statusStrip = (
-    <RecordingStatus {...statusProps} compact railCollapsed={collapsed} />
+  const goSettings = (target: string) => {
+    cache.setQueryData(["settings", "target"], target);
+    navigate("settings");
+  };
+  const batch = deletedRecordings(state.recordingStatus);
+  const rowName = (row: AnalysisRow) =>
+    tracks.current.get(row.id) ??
+    recordingDateLabel(row.startedAtMs, clock(), timeZone);
+  const menu: MenuEntry[] = [
+    ...state.rows.slice(0, 12).map((row) => {
+      const track = tracks.current.get(row.id);
+      const best = state.inspections[row.id]?.bestLapApproxMs;
+      return {
+        id: row.id,
+        label: rowName(row),
+        detail: track
+          ? recordingDateLabel(row.startedAtMs, clock(), timeZone)
+          : size(row.sizeBytes),
+        trailing: row.recording
+          ? t.recording
+          : best != null
+            ? lapTime(best)
+            : undefined,
+        checked: state.selected?.id === row.id,
+        disabled: row.recording,
+        onSelect: () => openRow(row),
+      };
+    }),
+    { id: "line", separator: true },
+    { id: "all", label: t.all, icon: "folder", onSelect: toList },
+  ];
+  const picker = state.selected && (
+    <MenuButton label={t.pick} items={menu} align="end">
+      {tracks.current.has(state.selected.id)
+        ? `${rowName(state.selected)}, ${recordingDateLabel(state.selected.startedAtMs, clock(), timeZone)}`
+        : rowName(state.selected)}
+    </MenuButton>
   );
+
+  const catalog = (
+    <AnalysisCatalog
+      state={state}
+      controller={controller}
+      actions={record}
+      status={<RecordingStatus {...statusProps} />}
+      notice={
+        batch &&
+        batch.key !== dismissed && (
+          <RecordingPruneNotice
+            batch={batch}
+            clock={clock}
+            timeZone={timeZone}
+            acknowledge={() => acknowledge(batch.key)}
+          />
+        )
+      }
+      open={openRow}
+      clock={clock}
+      timeZone={timeZone}
+    />
+  );
+  const empty =
+    !denied && !state.loading && !state.error && state.rows.length === 0;
+
   return (
     <>
       <SectionChrome
         title={t.title}
+        rail={false}
         tabs={[
+          { id: "laps", etiqueta: t.laps, visible: true },
           { id: "recordings", etiqueta: t.recordings, visible: true },
-          {
-            id: "laps",
-            etiqueta: t.laps,
-            visible: true,
-            ariaDisabled: !state.selected,
-            description: !state.selected ? t.openFirst : undefined,
-          },
-          {
-            id: "compare",
-            etiqueta: ct.tab,
-            visible: true,
-            ariaDisabled:
-              !state.opened || state.pair?.a == null || state.pair.b == null,
-            description:
-              !state.opened || state.pair?.a == null || state.pair.b == null
-                ? ct.selectFirst
-                : undefined,
-          },
-          { id: "map", etiqueta: t.map, visible: true, ariaDisabled: true },
         ]}
         activeTab={current}
         onTabChange={(id) => {
-          if (id === "recordings" && state.selected) state.controller?.load();
-          if (id === "laps" && state.compareView) state.controller?.showLaps();
-          if (id === "compare" && !state.compareView)
-            state.controller?.compare();
+          if (id === "recordings") toList();
+          else {
+            tried.current.clear();
+            setTab("laps");
+          }
         }}
-        rail={
-          denied ? undefined : (
-            <>
-              <RecordingStatus {...statusProps} />
-              {state.compareView ? (
-                <ComparisonRail state={state} controller={state.controller} />
-              ) : (
-                <>
-                  <AnalysisRail
-                    clock={clock}
-                    timeZone={timeZone}
-                    state={state}
-                  />
-                  {state.opened && (
-                    <CompareAction
-                      state={state}
-                      controller={state.controller}
-                      quick
-                    />
-                  )}
-                </>
-              )}
-              {batch && (
-                <RecordingPruneRail
-                  batch={batch}
-                  clock={clock}
-                  timeZone={timeZone}
-                  headingRef={pruneHeading}
-                />
-              )}
-            </>
-          )
-        }
       />
       <SectionPanel activeTab={current}>
-        {denied ? (
-          <>
-            <SectionPageHeader title={t.recordings} description={t.intro} />
-            <AnalysisNotice
-              icon="lock"
-              title={
-                state.access.verified && !state.access.blocked
-                  ? t.denied
-                  : t.signIn
-              }
-              help={
-                state.access.verified && !state.access.blocked
-                  ? t.deniedHelp
-                  : t.signInHelp
-              }
-            >
-              <Button variant="primary" onClick={() => goSettings("account")}>
-                {t.account}
-              </Button>
-            </AnalysisNotice>
-          </>
-        ) : state.compareView ? (
-          <Comparison
-            state={state}
-            controller={state.controller}
-            clock={clock}
-            timeZone={timeZone}
-            statusStrip={statusStrip}
-            updates={() => goSettings("updates")}
-          />
-        ) : state.selected ? (
-          <AnalysisLaps
-            clock={clock}
-            timeZone={timeZone}
-            state={state}
-            controller={state.controller}
-            statusStrip={statusStrip}
-            updates={() => goSettings("updates")}
-          />
-        ) : (
-          <AnalysisCatalog
-            clock={clock}
-            timeZone={timeZone}
-            state={state}
-            controller={state.controller}
-            enabled={enabled || initial === true}
-            statusStrip={statusStrip}
-            pruneNotice={
-              batch &&
-              batch.key !== dismissed && (
-                <RecordingPruneNotice
-                  batch={batch}
-                  clock={clock}
-                  timeZone={timeZone}
-                  show={() => {
-                    if (collapsed) {
-                      focusPrune.current = batch.key;
-                      toggleRail();
-                    } else pruneHeading.current?.focus();
-                  }}
-                  acknowledge={() => acknowledge(batch.key)}
-                />
-              )
-            }
-            settings={() => goSettings("privacy")}
-          />
-        )}
+        <Page>
+          {denied ? (
+            <>
+              <PageHead title={t.title} />
+              <AnalysisNotice
+                icon="lock"
+                title={
+                  state.access.verified && !state.access.blocked
+                    ? t.denied
+                    : t.signIn
+                }
+                help={
+                  state.access.verified && !state.access.blocked
+                    ? t.deniedHelp
+                    : t.signInHelp
+                }
+              >
+                <Button variant="primary" onClick={() => goSettings("account")}>
+                  {t.account}
+                </Button>
+              </AnalysisNotice>
+            </>
+          ) : empty ? (
+            <div className="h-an">
+              <PageHead
+                title={enabled ? t.empty : t.off}
+                detail={enabled ? t.emptyHelp : t.offHelp}
+                actions={record}
+              />
+              <RecordingStatus {...statusProps} />
+              <AnalysisNotice title={t.twoLaps}>
+                <Button onClick={() => navigate("home")}>{t.goHome}</Button>
+              </AnalysisNotice>
+            </div>
+          ) : current === "recordings" || (!state.selected && state.error) ? (
+            catalog
+          ) : state.selected ? (
+            <Comparison
+              state={state}
+              controller={controller}
+              picker={picker}
+              status={<RecordingStatus {...statusProps} problemsOnly />}
+              updates={() => goSettings("updates")}
+              back={toList}
+              clock={clock}
+              timeZone={timeZone}
+            />
+          ) : state.loading ? (
+            <Loading label={t.loading} rows={6} />
+          ) : (
+            <AnalysisNotice title={t.noReadable} help={t.noReadableHelp} />
+          )}
+        </Page>
       </SectionPanel>
     </>
   );

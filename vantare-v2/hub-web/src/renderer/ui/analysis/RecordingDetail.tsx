@@ -4,11 +4,7 @@ import type {
   AnalysisSessionSummary,
   AnalysisSignal,
 } from "../../../contract/generated/analysis";
-import type {
-  AnalysisController,
-  AnalysisSnapshot,
-  Opened,
-} from "../../app/AnalysisController";
+import type { AnalysisSnapshot, Opened } from "../../app/AnalysisController";
 import { recordingZone } from "../../app/analysis-dates";
 import {
   bestApproximateLapTime,
@@ -37,16 +33,13 @@ import {
   size,
   analysisText as t,
 } from "../../i18n/analysis.es";
-import { comparisonText } from "../../i18n/comparison.es";
-import { Button, IconButton } from "../Button";
 import { Badge, Card } from "../Data";
 import { TrackedCaps } from "../TrackedCaps";
-import { AnalysisError, AnalysisNotice } from "./Analysis";
-import { CompareAction, LapChoices } from "./LapChoices";
 import { RecordingChart } from "./RecordingChart";
 import { SectorCells } from "./SectorCells";
 import { SessionTrack, SessionVehicle } from "./SessionIdentity";
 import { useRecordingClock } from "./useRecordingClock";
+import "./analysis.css";
 
 function Pedal({
   signal,
@@ -73,14 +66,10 @@ type Sectors = {
 function LapRow({
   lap,
   best,
-  state,
-  controller,
   sectors,
 }: {
   lap: AnalysisLap;
   best: number | null;
-  state: AnalysisSnapshot;
-  controller?: AnalysisController;
   sectors?: Sectors;
 }) {
   const { ms: time, official } = lapTime(lap);
@@ -123,9 +112,6 @@ function LapRow({
         {sectors && official && !lapSectors(lap) && (
           <small className="v-an-lap-note">{t.noSectorsGiven}</small>
         )}
-      </td>
-      <td>
-        <LapChoices lap={lap} state={state} controller={controller} />
       </td>
     </tr>
   );
@@ -185,18 +171,13 @@ function Technical({ opened }: { opened: Opened }) {
     </details>
   );
 }
+/** Todos los datos de cada vuelta, para quien quiera mirarlos. */
 export function AnalysisLaps({
   state,
-  controller,
-  updates,
-  statusStrip,
   clock = Date.now,
   timeZone = recordingZone(),
 }: {
   state: AnalysisSnapshot;
-  controller?: AnalysisController;
-  updates: () => void;
-  statusStrip?: ReactNode;
   clock?: () => number;
   timeZone?: string;
 }) {
@@ -231,7 +212,6 @@ export function AnalysisLaps({
       session.vehicle === latest?.vehicle &&
       session.className === latest?.className,
   );
-  const back = () => controller?.load();
   const metrics: [string, ReactNode, string][] = [
     [
       t.best,
@@ -263,22 +243,17 @@ export function AnalysisLaps({
   return (
     <div className="v-an-layout v-an-recording">
       <header className="v-an-heading">
-        {opened && (
-          <IconButton label={t.back} onClick={back}>
-            <Icon name="chevron-left" />
-          </IconButton>
-        )}
         <div>
           <p className="v-an-heading-meta">
             {state.selected
-              ? `${recordingDateLabel(state.selected.startedAtMs, now, timeZone).replace(", ", " · ")} · ${size(state.selected.sizeBytes)}`
+              ? `${recordingDateLabel(state.selected.startedAtMs, now, timeZone)}, ${size(state.selected.sizeBytes)}`
               : t.dash}
           </p>
-          <h1>
+          <h2>
             <SessionTrack session={latest} />
-            {" · "}
+            {", "}
             <SessionVehicle session={latest} />
-          </h1>
+          </h2>
           {latest && (
             <div className="v-an-session-meta">
               <SessionMeta session={latest} />
@@ -286,22 +261,7 @@ export function AnalysisLaps({
           )}
         </div>
       </header>
-      {statusStrip}
-      {state.opening ? (
-        <AnalysisNotice title={t.opening} help={t.openingHelp} loading>
-          <Button onClick={back}>{t.cancel}</Button>
-        </AnalysisNotice>
-      ) : state.error ? (
-        <AnalysisError
-          kind={state.error}
-          recording={!!state.selected?.recording}
-          back={back}
-          retry={() => {
-            if (state.selected) controller?.open(state.selected);
-          }}
-          updates={updates}
-        />
-      ) : opened ? (
+      {opened ? (
         <>
           <dl className="v-an-stats">
             {metrics.map(([label, value, help]) => (
@@ -340,10 +300,7 @@ export function AnalysisLaps({
             )}
           </div>
           <div className="v-an-laps-card">
-            <Card
-              title={<TrackedCaps>{t.laps}</TrackedCaps>}
-              actions={<CompareAction state={state} controller={controller} />}
-            >
+            <Card title={<TrackedCaps>{t.laps}</TrackedCaps>}>
               <div className="v-an-tablewrap">
                 <table
                   className={`v-table v-an-table v-an-laps${sectors ? " v-an-laps--sectors" : ""}`}
@@ -377,8 +334,7 @@ export function AnalysisLaps({
                         [t.speedMean, "v-an-lap-secondary v-an-lap-vavg"],
                         [t.throttleColumn, "v-an-lap-secondary v-an-lap-pedal"],
                         [t.brakeColumn, "v-an-lap-secondary v-an-lap-pedal"],
-                        [t.data, "v-an-lap-data"],
-                        [comparisonText.choices, "v-an-lap-compare"],
+                        [t.dataColumn, "v-an-lap-data"],
                       ].map(([label, name = "", sector]) => (
                         <th
                           scope="col"
@@ -396,7 +352,7 @@ export function AnalysisLaps({
                       <tbody key={position ?? "unassigned"}>
                         {grouped && session && number !== undefined && (
                           <tr className="v-an-session-row">
-                            {(sectors ? [12, 8] : [9, 6]).map(
+                            {(sectors ? [11, 7] : [8, 5]).map(
                               (columns, index) => (
                                 <th
                                   key={columns}
@@ -431,8 +387,6 @@ export function AnalysisLaps({
                         )}
                         {laps.map((lap) => (
                           <LapRow
-                            state={state}
-                            controller={controller}
                             key={lap.index}
                             lap={lap}
                             best={summary.bestTime}

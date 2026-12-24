@@ -49,6 +49,8 @@ Campos comunes: `tipo`, `id` (opcional, único entre hermanos, `[a-z][a-z0-9_]*`
 | `texto` | `texto`: cadena con enlaces `{ruta}` al modelo, p. ej. `"P{fila.posicion}"`. |
 | `lista` | `de`: ruta a una lista del modelo; `como`: nombre del elemento (`fila`); `clave`: campo con la identidad estable; `plantilla`: nodo; `entrada`, `salida`, `movimiento`: transiciones de los elementos que entran, salen o cambian de sitio. |
 
+Además, `linea`, `camino`, `arco`, `imagen` y `traza`: ver `src/receta/DIBUJO.md`.
+
 Cada elemento de `lista` es siempre una capa propia. Una capa propia
 (`"capa": true`) se compone por separado: su opacidad, posición, escala y giro
 se animan sin repintar. Un nodo con transición de propiedad compuesta es capa
@@ -143,7 +145,7 @@ repinta con el nuevo y se funde con la anterior (`$mov.cambio_sistema`).
     "filas": { "lista": { "id": "texto", "posicion": "texto", "jugador": "bool", "cerca": "bool", "lado": { "enum": ["delante", "jugador", "detras"] } } }
   } }
 ```
-Tipos: `bool`, `texto`, `numero` (solo para estilos acotados, p. ej. `opacidad`), `{ "enum": [...] }`, `{ "lista": {...} }`.
+Tipos: `bool`, `texto`, `numero` (solo para estilos acotados, p. ej. `opacidad`), `{ "enum": [...] }`, `{ "lista": {...} }`, `puntos` y `{ "muestras": n }`.
 
 ## Límites (recetas de terceros, a futuro)
 
@@ -157,7 +159,9 @@ Tipos: `bool`, `texto`, `numero` (solo para estilos acotados, p. ej. `opacidad`)
 | Texto por nodo tras enlazar | 256 caracteres |
 | Duración de una transición / bucle | 10 s |
 | Fuentes | solo las del paquete del producto |
-| Imágenes, sombreadores, rutas, red | no admitidos en v1 |
+| Imágenes | embebidas por el programa (SVG sencillo o PNG), 1 MiB |
+| Puntos de una línea / muestras de una traza | 4096 |
+| Sombreadores, rutas, red | no admitidos en v1 |
 
 La carga devuelve un `Programa` opaco y tipado: resuelve tokens, condiciones,
 rutas, tablas de enumerados y estilos taffy antes de crear la escena. El JSON

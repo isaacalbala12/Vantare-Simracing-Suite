@@ -53,7 +53,9 @@ pub fn barra(pedal: &str, caja_px: [f32; 4], aspecto: &Value) -> Value {
         .collect();
     json!({
         "tipo": "caja", "id": format!("{pedal}_barra"), "capa": true,
-        "estilo": en_px(izquierda, arriba, derecha, abajo),
+        // Con un fondo invisible la capa nunca queda vacía: si no, cada vez que se
+        // suelta y se pisa el pedal perdería su superficie y habría que crearla.
+        "estilo": con(en_px(izquierda, arriba, derecha, abajo), json!({ "fondo": "#00000000" })),
         "hijos": [{
             "tipo": "caja", "id": "relleno",
             "estilo": con(
@@ -140,6 +142,15 @@ pub fn columnas(ancho: f32, zoom: f32, hijos: &[Value]) -> Value {
     )
 }
 
+/// Quita el panel de un nodo: su fondo, su borde y su sombra.
+pub fn sin_fondo(nodo: &mut Value) {
+    if let Some(estilo) = nodo["estilo"].as_object_mut() {
+        for quitar in ["fondo", "borde", "sombra"] {
+            estilo.remove(quitar);
+        }
+    }
+}
+
 /// El tamaño que hace caber `mide` (a tamaño `letra`) en `sitio`.
 pub fn encoger(letra: f32, mide: f32, sitio: f32) -> f32 {
     if mide > sitio {
@@ -224,6 +235,7 @@ fn franja(o: &Obra, a: &Ajustes) -> Vec<Value> {
     vec![fondo, raya, titulo]
 }
 
+#[allow(clippy::too_many_lines)] // De arriba abajo, como el pintor actual.
 pub fn diseno(a: &Ajustes, zoom: f32) -> Diseno {
     let o = Obra::nueva(a.tono, a.acento, zoom);
     let ancho = a.ancho();
@@ -332,9 +344,7 @@ pub fn diseno(a: &Ajustes, zoom: f32) -> Diseno {
     );
     let mut raiz = vantare::panel(&o, ancho, vec![cuerpo]);
     if a.transparente {
-        for quitar in ["fondo", "borde", "sombra"] {
-            raiz["estilo"][quitar].take();
-        }
+        sin_fondo(&mut raiz);
     }
     vantare::diseno(&o, ("pedales", "pedales/1"), &raiz, json!({}), CONTRATO)
 }

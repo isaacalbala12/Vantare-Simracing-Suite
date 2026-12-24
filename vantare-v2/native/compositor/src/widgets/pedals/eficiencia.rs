@@ -4,7 +4,9 @@
 use serde_json::{Value, json};
 use vantare_domain::widget_settings::look::Look;
 
-use super::diseno::{CONTRATO, barra, columnas, con_aviso, en_px, encoger, mensaje, porcentaje};
+use super::diseno::{
+    CONTRATO, barra, columnas, con_aviso, en_px, encoger, mensaje, porcentaje, sin_fondo,
+};
 use super::modelo::{ALTO, Ajustes, Aviso, MENSAJE, PEDALES, ajustado, hueco};
 use crate::comun::eficiencia::{self as comun, APAGADO, Obra, TINTA};
 use crate::comun::obra::{Diseno, alfa, caja, con, lineal, texto};
@@ -20,17 +22,16 @@ pub fn ancho_de_linea(linea: &str) -> f32 {
         "DESCONECTADO" => 8.422,
         "DISCONNECTED" => 8.037,
         "DATOS" => 3.399,
-        "ANTIGUOS" => 5.365,
+        "ANTIGUOS" | "SIN DATOS" => 5.365,
         "DATA OUT OF" => 6.728,
         "DATE" => 2.613,
-        "SIN DATOS" => 5.365,
         "NO DATA" => 4.464,
         _ => 0.0,
     }
 }
 
 /// El aviso amarillo, en una o dos líneas de 18.
-fn avisos(o: &Obra, a: &Ajustes) -> [Value; 2] {
+fn avisos(o: Obra, a: &Ajustes) -> [Value; 2] {
     let sitio = o.ancho - 24.0;
     [0, 1].map(|i| {
         let linea = texto(
@@ -60,7 +61,7 @@ pub fn diseno(a: &Ajustes, zoom: f32) -> Diseno {
     };
     let px = |v: f32| ajustado(v, zoom);
     let (arriba, abajo) = hueco(Look::Eficiencia, Aviso::Ninguno);
-    let mut hijos = avisos(&o, a).to_vec();
+    let mut hijos = avisos(o, a).to_vec();
     for (i, (pedal, (rotulo, color))) in PEDALES
         .iter()
         .zip([("C", "#c9a15c"), ("B", "#d95360"), ("T", "#6fae7d")])
@@ -120,32 +121,42 @@ pub fn diseno(a: &Ajustes, zoom: f32) -> Diseno {
             mensaje(o.ancho, zoom, &letra, APAGADO),
         ],
     );
-    ajustar_panel(&o, &mut raiz, a.transparente);
+    ajustar_panel(o, &mut raiz, a.transparente);
     comun::diseno(("pedales-eficiencia", "pedales/1"), &raiz, CONTRATO)
 }
 
 /// Este panel no es el de las tablas: algo más opaco, con el brillo de arriba
 /// abajo y otro borde. Sin fondo, solo quedan las barras.
-fn ajustar_panel(o: &Obra, raiz: &mut Value, transparente: bool) {
-    let mut cambiar = |id: &str, estilo: Value| {
-        for nodo in raiz["hijos"].as_array_mut().into_iter().flatten() {
-            if nodo["id"] == id {
-                nodo["estilo"] = con(nodo["estilo"].take(), estilo.clone());
-            }
-        }
-    };
-    let brillo = json!({ "lineal": { "angulo": 180,
-        "paradas": [[alfa("#ffffff", 0.04), 0], [alfa("#ffffff", 0.0), 0.32]] } });
+fn ajustar_panel(o: Obra, raiz: &mut Value, transparente: bool) {
     if transparente {
-        cambiar("brillo", json!({ "fondo": null }));
-        cambiar("borde_brillo", json!({ "fondo": null }));
-        for quitar in ["fondo", "borde"] {
-            raiz["estilo"][quitar].take();
-        }
+        sin_fondo(raiz);
     } else {
-        cambiar("brillo", json!({ "fondo": brillo }));
-        cambiar("borde_brillo", json!({ "fondo": alfa("#ffffff", 0.136) }));
         raiz["estilo"]["fondo"] = json!(alfa("#101113", 0.9));
         raiz["estilo"]["borde"] = json!({ "ancho": o.px(1.0), "color": alfa("#ffffff", 0.12) });
+    }
+    for nodo in raiz["hijos"].as_array_mut().into_iter().flatten() {
+        let fondo = match nodo["id"].as_str() {
+            Some("brillo") => json!({ "lineal": { "angulo": 180,
+                "paradas": [[alfa("#ffffff", 0.04), 0], [alfa("#ffffff", 0.0), 0.32]] } }),
+            Some("borde_brillo") => json!(alfa("#ffffff", 0.136)),
+            _ => continue,
+        };
+        if transparente {
+            sin_fondo(nodo);
+        } else {
+            nodo["estilo"]["fondo"] = fondo;
+        }
+        if nodo["id"] == "borde_brillo" {
+            // La línea de arriba sigue hasta la mitad de cada curva.
+            nodo["estilo"] = con(nodo["estilo"].take(), o.en(3.0, 0.0, o.ancho - 6.0, 1.0));
+        }
+    }
+    // El aviso de pausa de las tablas mide 200 puntos: aquí no caben.
+    if let Some(aviso) = raiz
+        .pointer_mut("/hijos")
+        .and_then(Value::as_array_mut)
+        .and_then(|hijos| hijos.iter_mut().find(|n| n["id"] == "pausa"))
+    {
+        aviso["hijos"][0]["estilo"]["ancho"] = json!(o.px(o.ancho - 24.0));
     }
 }

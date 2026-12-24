@@ -32,11 +32,8 @@ export function RaceMini({ collapsed }: { collapsed: boolean }) {
       collapsed={collapsed}
       color={next ? text.color(next.series) : "blue"}
       progress={next ? 1 - (next.at - race.now) / 3_600_000 : 0}
-      title={
-        next
-          ? `${clock(next.at, race.utc)} · ${text.within(next.at - race.now)}`
-          : profile.name
-      }
+      title={next ? clock(next.at, race.utc) : profile.name}
+      aside={next ? text.within(next.at - race.now) : undefined}
       detail={next ? next.series.name : text.favorite}
       launchLabel={text.launchProfile(profile.name)}
       disabledReason={race.block?.reason}

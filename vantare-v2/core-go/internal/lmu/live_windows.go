@@ -1,7 +1,6 @@
 package lmu
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"math"
@@ -12,7 +11,10 @@ import (
 )
 
 const (
-	readInterval  = time.Second / 60
+	// El juego escribe sin avisar: el dato espera de media medio intervalo. A 60 Hz
+	// eran 8 ms, casi todo el retraso hasta el overlay. Una mirada sin cambios
+	// cuesta unos microsegundos.
+	readInterval  = time.Second / 120
 	retryInterval = time.Second
 	restInterval  = 250 * time.Millisecond
 )
@@ -110,7 +112,7 @@ func (l *Lmu) Poll(now time.Duration) (domain.Observation, bool, error) {
 		l.retryAt = schedule(now, retryInterval)
 		return domain.Observation{}, false, l.failure
 	}
-	if bytes.Equal(l.frame, l.previous) && !restUpdated && !l.t.needsRefresh(now) {
+	if sameUsed(l.frame, l.previous) && !restUpdated && !l.t.needsRefresh(now) {
 		return domain.Observation{}, false, nil
 	}
 	observation, err := l.t.observe(l.frame, l.build, now)

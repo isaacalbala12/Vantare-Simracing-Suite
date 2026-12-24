@@ -3,6 +3,7 @@
 package flows
 
 import (
+	"bufio"
 	"errors"
 	"io"
 	"log"
@@ -106,8 +107,11 @@ func (c *EventClient) session(name string, cursor **Cursor, accept func(pipe.Pee
 	if err := WriteHello(conn, *cursor); err != nil {
 		return err
 	}
+	// Cabecera y cuerpo llegan en una lectura, no en dos.
+	input := bufio.NewReader(conn)
+	var buffer frameBuffer
 	for !c.stop.IsSet() {
-		frame, err := ReadFrame(conn)
+		frame, err := buffer.read(input)
 		if err != nil {
 			if err == io.EOF {
 				err = io.ErrUnexpectedEOF

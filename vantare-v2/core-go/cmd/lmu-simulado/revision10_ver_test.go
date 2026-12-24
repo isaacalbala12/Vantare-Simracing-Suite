@@ -17,6 +17,7 @@ func verCarreraSi(t *testing.T, r *carrera, segundos int, llega func(float64) bo
 	defer c.Close()
 	var foto domain.Photo
 	ids := map[string]domain.CarID{}
+	r.soloED = true
 	for paso := range segundos * 60 {
 		r.avanzar()
 		if r.pasos%pasosPorScoring != 0 {

@@ -613,6 +613,7 @@ var r11Admite = map[string]float64{
 }
 
 func TestRevision11Tabla(t *testing.T) {
+	t.Parallel()
 	tablas := r11Todas(t, 8, r11Ajustes{})
 	for k, admite := range r11Admite {
 		d := tablas.d[k]

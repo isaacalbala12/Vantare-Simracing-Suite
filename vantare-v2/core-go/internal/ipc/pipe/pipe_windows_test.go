@@ -239,6 +239,25 @@ func TestImageIsComparedByItsRealPath(t *testing.T) {
 	if (Peer{}).IsImage("") {
 		t.Error("un par sin imagen no es de fiar")
 	}
+	other := filepath.Join(dir, "destino", "Otro.exe")
+	if !p.IsAny(other, filepath.Join(link, "programa.exe")) || !p.IsAny(other, real) || p.IsAny(other, "") || p.IsAny() {
+		t.Error("varias rutas: vale cualquiera, y solo ellas")
+	}
+	// Más larga que el primer búfer.
+	long := `\\?\` + dir
+	for range 5 {
+		long = filepath.Join(long, strings.Repeat("x", 100))
+	}
+	if err := os.MkdirAll(long, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	long = filepath.Join(long, "Programa.exe")
+	if err := os.WriteFile(long, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !(Peer{Image: long}).IsImage(strings.ToLower(long)) || (Peer{Image: long}).IsImage(real) {
+		t.Error("ruta larga")
+	}
 }
 
 // Windows reutiliza el valor de un handle cerrado en cuanto puede: ni Set ni

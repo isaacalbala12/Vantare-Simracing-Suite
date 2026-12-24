@@ -22,6 +22,7 @@ func verCarrera(t *testing.T, r *carrera, segundos int, retocar func(at float64,
 	var foto domain.Photo
 	var player domain.CarID
 	ids := map[string]domain.CarID{}
+	r.soloED = true
 	for paso := range segundos * 60 {
 		r.avanzar()
 		if r.pasos%pasosPorScoring != 0 {
@@ -75,11 +76,14 @@ func quitar(imagen []byte, k int) {
 // Cien coches durante ocho minutos, con un rival que se cae dos y vuelve: nadie
 // gana ni pierde una vuelta y las diferencias de clase siguen siendo verdad.
 func TestCienCochesYUnRivalQueVuelve(t *testing.T) {
-	p, err := cargarPlantilla("../../../testdata/rust-port/lmu47-high-rate-60s.tar.gz")
+	t.Parallel()
+	p, err := plantilla47()
 	if err != nil {
 		t.Fatal(err)
 	}
-	p.base = slices.Clone(p.base)
+	mia := *p // la plantilla es de todas las pruebas
+	p = &mia
+	p.base, p.numeros, p.vehiculos = slices.Clone(p.base), slices.Clone(p.numeros), slices.Clone(p.vehiculos)
 	for i := len(p.numeros); i < 100; i++ {
 		binary.LittleEndian.PutUint32(p.base[scoringBase+i*scoringStride:], uint32(1000+i))
 		p.numeros = append(p.numeros, p.numeros[i%47])
@@ -154,6 +158,7 @@ func TestCienCochesYUnRivalQueVuelve(t *testing.T) {
 // Si LMU diera distancia negativa antes de la meta en la salida, hueco: nunca una
 // vuelta de diferencia.
 func TestSalidaConDistanciaNegativa(t *testing.T) {
+	t.Parallel()
 	r := rev9Carrera(t, 11)
 	rev9Salida(r)
 	largo := r.p.pista.largo

@@ -4,9 +4,12 @@
 package flows
 
 import (
+	"bytes"
 	"encoding/binary"
 	"io"
 	"math"
+	"slices"
+	"unicode/utf8"
 
 	"vantare/core/internal/domain"
 	"vantare/core/internal/ipc"
@@ -87,14 +90,27 @@ var recordingCauses = map[RecordingCause]bool{
 	CauseStorageFull: true, CausePermissionDenied: true, CauseNotFound: true, CauseInvalidData: true, CauseOther: true,
 }
 
+// frameBuffer es la memoria que un extremo reutiliza de un frame a otro: van
+// veinte por segundo y cada uno pasa de 60 KB.
+type frameBuffer struct{ photo, wire []byte }
+
+// photoHead es como empieza todo frame: la foto viaja como cadena, escapada.
+const photoHead = `["` + frameTag + `","`
+
 // WriteFrame valida y escribe un frame.
-func WriteFrame(w io.Writer, f *Frame) error {
+func WriteFrame(w io.Writer, f *Frame) error { return new(frameBuffer).write(w, f) }
+
+func (b *frameBuffer) write(w io.Writer, f *Frame) error {
 	if err := f.validate(); err != nil {
 		return err
 	}
-	snapshot, err := ipc.SnapshotToJSON(f.Snapshot)
-	if err != nil {
-		return invalidData(err.Error())
+	b.photo = ipc.AppendSnapshot(b.photo[:0], f.Snapshot, ipc.All())
+	b.wire = append(append(b.wire[:0], 0, 0, 0, 0), photoHead...)
+	for _, c := range b.photo { // es JSON: solo tiene que escapar comillas y barras
+		if c == '"' || c == '\\' {
+			b.wire = append(b.wire, '\\')
+		}
+		b.wire = append(b.wire, c)
 	}
 	var delivery []any
 	switch d := &f.Delivery; {
@@ -114,15 +130,29 @@ func WriteFrame(w io.Writer, f *Frame) error {
 	if f.Recording.State == RecordingDegraded {
 		recording = append(recording, f.Recording.Cause)
 	}
-	return writeValue(w, []any{frameTag, string(snapshot), wireCursor(f.Tail), durable, recording, delivery})
+	rest, err := jsonx.Marshal([]any{wireCursor(f.Tail), durable, recording, delivery})
+	if err != nil {
+		return invalidData(err.Error())
+	}
+	b.wire = append(append(b.wire, '"', ','), rest[1:]...) // el resto de la lista, con su cierre
+	return send(w, b.wire)
 }
 
 // ReadFrame devuelve io.EOF si la otra parte cerró entre mensajes.
-func ReadFrame(r io.Reader) (Frame, error) {
+func ReadFrame(r io.Reader) (Frame, error) { return new(frameBuffer).read(r) }
+
+func (b *frameBuffer) read(r io.Reader) (Frame, error) {
 	var none Frame
-	v, err := readValue(r)
-	if err != nil {
+	var err error
+	if b.wire, err = readBody(r, b.wire); err != nil {
 		return none, err
+	}
+	// La foto se separa antes de interpretar el resto: leerla como una cadena más
+	// la recorría entera cuatro veces.
+	photo, body := b.cutPhoto()
+	v, ok := parseJSON(body)
+	if !ok {
+		return none, invalidData("JSON inválido")
 	}
 	a, err := message(v, frameTag, 6)
 	if err != nil {
@@ -132,7 +162,10 @@ func ReadFrame(r io.Reader) (Frame, error) {
 	if !ok {
 		return none, invalidData("falta foto DTO")
 	}
-	snapshot, err := ipc.SnapshotFromJSON([]byte(text))
+	if photo == nil {
+		photo = []byte(text)
+	}
+	snapshot, err := ipc.SnapshotFromJSON(photo)
 	if err != nil {
 		return none, invalidData(err.Error())
 	}
@@ -173,6 +206,32 @@ func ReadFrame(r io.Reader) (Frame, error) {
 		return none, invalidData("frame de eventos inválido")
 	}
 	return f, f.validate()
+}
+
+// cutPhoto separa la foto ya sin escapes y el mensaje con su sitio vacío. Con
+// cualquier cosa que no escriba este mismo núcleo, foto nil y el mensaje entero.
+func (b *frameBuffer) cutPhoto() (photo, body []byte) {
+	if !bytes.HasPrefix(b.wire, []byte(photoHead)) {
+		return nil, b.wire
+	}
+	b.photo = b.photo[:0]
+	for i := len(photoHead); i < len(b.wire); i++ {
+		c := b.wire[i]
+		switch {
+		case c == '"' && i > len(photoHead):
+			if !utf8.Valid(b.photo) {
+				return nil, b.wire
+			}
+			return b.photo, append([]byte(photoHead), b.wire[i:]...)
+		case c == '\\' && i+1 < len(b.wire) && (b.wire[i+1] == '"' || b.wire[i+1] == '\\'):
+			i++
+			c = b.wire[i]
+		case c == '\\', c == '"', c < ' ':
+			return nil, b.wire
+		}
+		b.photo = append(b.photo, c)
+	}
+	return nil, b.wire
 }
 
 // WriteHello y WriteAck: cursor nil significa «sin cursor guardado».
@@ -257,13 +316,17 @@ func writeValue(w io.Writer, v any) error {
 	if err != nil {
 		return invalidData(err.Error())
 	}
-	if len(b) > MaxFrameBytes {
+	return send(w, append(make([]byte, 4, 4+len(b)), b...))
+}
+
+// send pone la longitud en los cuatro primeros bytes y lo escribe de una vez.
+func send(w io.Writer, message []byte) error {
+	length := len(message) - 4
+	if length > MaxFrameBytes {
 		return invalidData("mensaje supera 1 MiB")
 	}
-	if _, err := writeAll(w, binary.LittleEndian.AppendUint32(nil, uint32(len(b)))); err != nil {
-		return err
-	}
-	_, err = writeAll(w, b)
+	binary.LittleEndian.PutUint32(message, uint32(length))
+	_, err := writeAll(w, message)
 	return err
 }
 
@@ -281,6 +344,19 @@ func writeAll(w io.Writer, b []byte) (total int, err error) {
 }
 
 func readValue(r io.Reader) (any, error) {
+	b, err := readBody(r, nil)
+	if err != nil {
+		return nil, err
+	}
+	v, ok := parseJSON(b)
+	if !ok {
+		return nil, invalidData("JSON inválido")
+	}
+	return v, nil
+}
+
+// readBody lee un mensaje, reutilizando scratch si cabe.
+func readBody(r io.Reader, scratch []byte) ([]byte, error) {
 	var header [4]byte
 	if _, err := io.ReadFull(r, header[:]); err != nil {
 		return nil, err // io.EOF solo si no llegó nada
@@ -289,16 +365,12 @@ func readValue(r io.Reader) (any, error) {
 	if length > MaxFrameBytes {
 		return nil, invalidData("mensaje supera 1 MiB")
 	}
-	b := make([]byte, length)
+	b := slices.Grow(scratch[:0], int(length))[:length]
 	if _, err := io.ReadFull(r, b); err != nil {
 		if err == io.EOF {
 			err = io.ErrUnexpectedEOF
 		}
 		return nil, err
 	}
-	v, ok := parseJSON(b)
-	if !ok {
-		return nil, invalidData("JSON inválido")
-	}
-	return v, nil
+	return b, nil
 }

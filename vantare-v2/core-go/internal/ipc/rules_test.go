@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"vantare/core/internal/jsonx"
 )
@@ -207,5 +208,36 @@ func TestSnapshotLimits(t *testing.T) {
 	}
 	if photo(11, 1) == nil || photo(1, 1<<62) == nil {
 		t.Fatal("once vueltas o una duración desbordada")
+	}
+}
+
+// Las fotos van a 60 Hz con algunas décimas de baile: una demanda de 33 ms
+// recibe una de cada dos siempre, sin saltarse ninguna por llegar «pronto».
+func TestCadenceToleratesPhotoJitter(t *testing.T) {
+	var d Demand
+	d.Request(Relative, 33)
+	d.Request(SessionClock, 250)
+	var c cadence
+	jitter := []time.Duration{0, 400, -400, 300, -300, 0, -400, 400}
+	last, longest, clocks := time.Duration(0), time.Duration(0), 0
+	for i := range 6000 {
+		now := time.Duration(i)*time.Second/60 + (jitter[i%len(jitter)]+500)*time.Microsecond
+		out := c.due(d, now, false)
+		if out.Contains(SessionClock) {
+			clocks++
+		}
+		if !out.Contains(Relative) {
+			continue
+		}
+		if i > 0 && now-last < 32*time.Millisecond {
+			t.Fatalf("foto %d: a %v de la anterior", i, now-last)
+		}
+		longest, last = max(longest, now-last), now
+	}
+	if longest > 35*time.Millisecond {
+		t.Fatalf("hueco de %v", longest)
+	}
+	if clocks != 400 {
+		t.Fatalf("reloj: %d entregas en 100 s", clocks)
 	}
 }

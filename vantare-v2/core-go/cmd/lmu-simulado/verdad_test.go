@@ -15,12 +15,14 @@ import (
 // que ve el piloto se compara con la verdad del simulador a cada paso de la
 // clasificación.
 func TestLoQueVeElPilotoEnCarrera(t *testing.T) {
+	t.Parallel()
 	t.Run("con inicio de vuelta", func(t *testing.T) { carreraVista(t, true) })
 	t.Run("sin mLapStartET", func(t *testing.T) { carreraVista(t, false) })
 }
 
 func carreraVista(t *testing.T, conInicio bool) {
-	p, err := cargarPlantilla("../../../testdata/rust-port/lmu47-high-rate-60s.tar.gz")
+	t.Parallel()
+	p, err := plantilla47()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,6 +41,7 @@ func carreraVista(t *testing.T, conInicio bool) {
 	previo := map[domain.CarID]float64{}
 	// El jugador sale con gasolina para seis vueltas: tiene que parar.
 	r.coches[r.jugador].combustible = nominal[r.jugador] * largo * 6
+	r.soloED = true
 	for paso := range 40 * 60 * 60 {
 		// Dos coches de seguridad: todos gastan un tercio.
 		seguridad := paso > 17*60*60 && paso < 24*60*60 || paso > 33*60*60 && paso < 36*60*60

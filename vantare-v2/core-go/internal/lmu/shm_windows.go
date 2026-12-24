@@ -1,7 +1,6 @@
 package lmu
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"strings"
@@ -120,26 +119,30 @@ func (s *runningSource) alive() error {
 	return nil
 }
 
-func (s *runningSource) read(destination, scratch []byte) error {
-	return readAlive(s.alive, destination, scratch, s.view)
+// read deja en destination solo lo que usa el traductor (eachUsed); el resto es
+// de lecturas anteriores.
+func (s *runningSource) read(destination, _ []byte) error {
+	return whileAlive(s.alive, func() error { return readUsed(destination, s.view) })
 }
 
-// readAlive copia la vista solo con el juego vivo antes y después: lo que queda
-// mapeado de un proceso muerto no es una foto.
-func readAlive(alive func() error, destination, scratch, view []byte) error {
+// readAll copia la imagen entera.
+func (s *runningSource) readAll(destination, scratch []byte) error {
+	return whileAlive(s.alive, func() error {
+		return readStable(destination, scratch, func(target []byte) error {
+			copy(target, s.view)
+			return nil
+		})
+	})
+}
+
+// whileAlive lee solo con el juego vivo antes y después: lo que queda mapeado de
+// un proceso muerto no es una foto.
+func whileAlive(alive, read func() error) error {
 	if err := alive(); err != nil {
 		return err
 	}
-	// Casi siempre basta una copia igual a la vista: se ahorra copiar 324 KB por
-	// segunda vez en cada foto. Si el juego escribía, se reintenta como siempre.
-	copy(destination, view)
-	if !bytes.Equal(destination, view) {
-		if err := readStable(destination, scratch, func(target []byte) error {
-			copy(target, view)
-			return nil
-		}); err != nil {
-			return err
-		}
+	if err := read(); err != nil {
+		return err
 	}
 	return alive()
 }

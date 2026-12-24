@@ -52,6 +52,8 @@ type opciones struct {
 	grabacion, marcas string
 	semilla           uint64
 	cambios, duracion time.Duration
+	periodo           time.Duration
+	coches            int
 	numeroCambio      int
 }
 
@@ -72,6 +74,8 @@ func main() {
 	flag.Uint64Var(&o.semilla, "semilla", 1, "repite la carrera")
 	flag.DurationVar(&o.cambios, "cambios", 0, "cada cuánto forzar cambio de sesión, pausa, menú o cierre y reapertura")
 	flag.DurationVar(&o.duracion, "duracion", 0, "cierre automático (0: hasta Ctrl+C)")
+	flag.IntVar(&o.coches, "coches", 0, "coches en pista, de 47 a 104 (0: los de la grabación)")
+	flag.DurationVar(&o.periodo, "periodo", time.Second/60, "cada cuánto se escribe la imagen; uno distinto del núcleo recorre todos los desfases")
 	flag.BoolVar(&hijo, "hijo", false, "uso interno: la copia que hace de juego")
 	flag.IntVar(&o.numeroCambio, "cambio", 0, "uso interno: cambios ya hechos")
 	flag.Parse()
@@ -135,7 +139,7 @@ func vigilar(o opciones) error {
 	}
 	for {
 		orden := exec.Command(copia, "-hijo", "-grabacion", o.grabacion, "-marcas", o.marcas,
-			"-semilla", fmt.Sprint(o.semilla), "-cambios", o.cambios.String(), "-cambio", fmt.Sprint(o.numeroCambio))
+			"-coches", fmt.Sprint(o.coches), "-periodo", o.periodo.String(), "-semilla", fmt.Sprint(o.semilla), "-cambios", o.cambios.String(), "-cambio", fmt.Sprint(o.numeroCambio))
 		orden.Stdout, orden.Stderr = os.Stdout, os.Stderr
 		entrada, err := orden.StdinPipe()
 		if err != nil {
@@ -274,6 +278,11 @@ func jugar(o opciones) error {
 	if err != nil {
 		return err
 	}
+	if o.coches != 0 {
+		if err := p.ampliar(o.coches); err != nil {
+			return err
+		}
+	}
 	// Al reabrir, un lector puede tardar un momento en soltar la memoria vieja.
 	vista, cerrar, err := crearMemoria()
 	for i := 0; err != nil && o.numeroCambio > 0 && i < 30; i++ {
@@ -314,7 +323,7 @@ func jugar(o opciones) error {
 		_, _ = io.Copy(io.Discard, os.Stdin)
 		close(cerrado)
 	}()
-	reloj := time.NewTicker(time.Second / 60)
+	reloj := time.NewTicker(o.periodo)
 	defer reloj.Stop()
 
 	// Los cambios rotan: sesión, pausa, menú y cierre.
@@ -360,8 +369,9 @@ func jugar(o opciones) error {
 			}
 			r.avanzar()
 			publicar()
-			if anotar != nil && r.cambioED {
-				fmt.Fprintf(anotar, "%.9f %d\n", r.reloj, ahora().Nanoseconds())
+			if anotar != nil {
+				// El combustible del jugador cambia en cada escritura: identifica la imagen.
+				fmt.Fprintf(anotar, "%.9f %d %v\n", r.reloj, ahora().Nanoseconds(), r.coches[r.jugador].combustible)
 				if err := anotar.Flush(); err != nil {
 					return err
 				}

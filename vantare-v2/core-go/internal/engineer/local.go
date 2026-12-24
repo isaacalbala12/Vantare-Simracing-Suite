@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -86,9 +88,9 @@ func (d *settingsDocument) read() error {
 }
 
 type stamp struct {
-	modified time.Time
-	size     int64
-	ok       bool
+	dir, name string
+	modified  time.Time
+	size      int64
 }
 
 // Local aplica los ajustes y publica engineer-status.json; un fallo local no
@@ -98,6 +100,7 @@ type Local struct {
 	path          string
 	save          func(data []byte) error
 	published     []byte
+	last          report // de lo que salió published: igual, no se vuelve a montar
 	clips         string
 	scanAt        time.Time
 	stamps        []stamp
@@ -106,6 +109,12 @@ type Local struct {
 	publishError  string
 	heartbeatAt   time.Time
 	heartbeatMs   uint64
+}
+
+// report es todo lo que sale en engineer-status.json.
+type report struct {
+	status  ipc.EngineerStatus
+	runtime ipc.EngineerRuntimeStatus
 }
 
 // NewLocal usa settings mientras no exista el documento.
@@ -177,14 +186,12 @@ func (l *Local) Poll(radio *Radio, output io.Writer) error {
 func (l *Local) scan() {
 	var stamps []stamp
 	if l.clips != "" {
-		for locale := range localeCodes {
-			for _, intent := range Intents {
-				for _, name := range clipNames(Locale(locale), intent) {
-					var s stamp
-					if info, err := os.Stat(filepath.Join(l.clips, name)); err == nil {
-						s = stamp{info.ModTime(), info.Size(), true}
-					}
-					stamps = append(stamps, s)
+		// Listar las carpetas son cinco llamadas; preguntar por cada archivo, 170.
+		for _, dir := range append([]string{"."}, localeCodes[:]...) {
+			entries, _ := os.ReadDir(filepath.Join(l.clips, dir)) // sin carpeta no hay clips
+			for _, entry := range entries {
+				if info, err := entry.Info(); err == nil && !info.IsDir() {
+					stamps = append(stamps, stamp{dir, info.Name(), info.ModTime(), info.Size()})
 				}
 			}
 		}
@@ -240,14 +247,21 @@ func (l *Local) write(radio *Radio, active bool, now time.Time, wallMs uint64) e
 	if !active {
 		runtime.Connection, runtime.TelemetryPlayerAvailable = ipc.EngineerConnectionDisconnected, false
 	}
+	next := report{l.status, runtime}
+	if l.published != nil && reflect.DeepEqual(next, l.last) {
+		return nil
+	}
 	data, err := reportBytes(l.status, runtime)
-	if err != nil || bytes.Equal(data, l.published) {
+	if err != nil {
 		return err
 	}
-	if err := l.save(data); err != nil {
-		return err
+	if !bytes.Equal(data, l.published) {
+		if err := l.save(data); err != nil {
+			return err
+		}
 	}
-	l.published = data
+	next.status.Assets = maps.Clone(next.status.Assets) // el resto no se modifica: se sustituye
+	l.published, l.last = data, next
 	return nil
 }
 

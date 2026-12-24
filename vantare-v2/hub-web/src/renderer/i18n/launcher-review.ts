@@ -16,9 +16,9 @@ export const residentReviewText = {
   review: "Revisar el perfil…",
   reviewAgain: "Revisar otra vez…",
   cancel: "Cancelar",
-  help: "Todavía no se ha abierto ninguna aplicación. Cerrar este panel no responde ni cancela la secuencia.",
+  help: "Todavía no se ha abierto ninguna aplicación. Cerrar este panel no responde ni cancela el lanzamiento.",
   unavailableReason:
-    "No se puede revisar con el residente y el Hub actuales. Puedes cancelar el lanzamiento.",
+    "No se puede revisar con esta versión de Vantare. Puedes cancelar el lanzamiento.",
   tooLongWayOut:
     "Si lo necesitas, crea desde el editor un perfil tuyo con esas aplicaciones: los perfiles que creas tú no piden esta revisión.",
   states: {
@@ -35,7 +35,7 @@ export const residentReviewText = {
     trusted: {
       tone: "info",
       title: "Confianza aceptada",
-      text: "El residente sigue con el lanzamiento de este contenido exacto. Todavía no ha terminado: el progreso aparece en los resultados del perfil.",
+      text: "Vantare sigue con el lanzamiento de este contenido exacto. Todavía no ha terminado: el progreso aparece en los resultados del perfil.",
     },
     declined: {
       tone: "warn",

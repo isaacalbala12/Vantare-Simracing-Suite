@@ -95,7 +95,7 @@ export function useCanvas(view: StudioView) {
     if (
       !enabled ||
       current.current.gesture ||
-      (studio.pending && !current.current.pending)
+      (studio.isBusy() && !current.current.pending)
     )
       return false;
     return !!dispatch({ type: "begin", id, mode }).gesture;

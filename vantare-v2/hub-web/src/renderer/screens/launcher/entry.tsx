@@ -7,7 +7,6 @@ import { ResidentInbox } from "../../ui/launcher/ResidentInbox";
 import { Applications } from "./Applications";
 import { ProfileEditorProvider, useProfileEditorState } from "./editor-state";
 import { Launcher } from "./Launcher";
-import { LauncherRail } from "./LauncherRail";
 import { useResident } from "./resident";
 import { useResidentAnswer } from "./resident-answer";
 import { useResidentControl } from "./resident-control";
@@ -28,7 +27,8 @@ function LauncherContent() {
   const answer = useResidentAnswer(resident);
   const review = useResidentReview(resident, answer);
   const control = useResidentControl(resident);
-  const activeTab = editor.value ? "profile" : editor.tab;
+  const full = !!editor.value && !editor.value.inline;
+  const activeTab = full ? "profiles" : editor.tab;
   return (
     <>
       <SectionChrome
@@ -36,38 +36,24 @@ function LauncherContent() {
         tabs={[
           { id: "profiles", etiqueta: text.profilesTab, visible: true },
           { id: "applications", etiqueta: text.applications, visible: true },
-          {
-            id: "profile",
-            etiqueta: text.profileTab,
-            visible: editor.value !== null,
-          },
         ]}
         activeTab={activeTab}
         onTabChange={(id) => {
           if (id === "profiles" || id === "applications") editor.navigate(id);
         }}
-        rail={
-          <LauncherRail
-            residentStatus={resident}
-            lastScan={
-              activeTab === "applications" ? catalog?.lastScan : undefined
-            }
-          />
-        }
+        rail={false}
       />
       <SectionPanel activeTab={activeTab}>
         <ResidentControlNotice
           control={control}
           showCancel={
-            !!editor.value ||
-            editor.tab === "applications" ||
-            !control.hasProfiles
+            full || editor.tab === "applications" || !control.hasProfiles
           }
         />
-        {editor.tab === "applications" && !editor.value ? (
+        {editor.tab === "applications" && !full ? (
           <Applications catalog={catalog} setCatalog={setCatalog} />
         ) : (
-          <Launcher control={control} removal={removal} />
+          <Launcher control={control} removal={removal} status={resident} />
         )}
       </SectionPanel>
       <ResidentInbox view={resident} answer={answer} review={review} />

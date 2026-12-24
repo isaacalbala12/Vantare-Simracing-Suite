@@ -38,6 +38,7 @@ import {
 import { hubShortcut, isZoomAction } from "../ui/hub-shortcuts";
 import { initials } from "../ui/initials";
 import { ToastViewport } from "../ui/Layers";
+import { profileTint } from "../ui/launcher/profileColor";
 import { SaveWarnings } from "../ui/SaveWarnings";
 import {
   ActionGroup,
@@ -617,6 +618,7 @@ function ShellContent() {
                 }}
                 selected={section === "launcher" ? selectedProfile : undefined}
                 profiles={launcher.profiles.map((profile) => ({
+                  tint: profileTint(profile.apps),
                   id: profile.id,
                   name: profile.name,
                   label: frameText.openProfile(profile.name),

@@ -9,6 +9,7 @@ use vantare_domain::format::{Language, Preferences, waiting_text};
 use vantare_domain::session_alerts::CalendarInput;
 use vantare_domain::widget_settings::{Kind, Settings};
 use vantare_domain::{Snapshot, SourceState};
+use vantare_ipc::Demand;
 use vantare_ipc::layout::{Instance, Layout};
 
 use super::confianza::{Confianza, Gasto, Lentitud, Paso};
@@ -70,6 +71,10 @@ pub struct Puesto<S> {
     /// vería la tabla de antes de ocultarse.
     viva: Option<Arc<Snapshot>>,
     foto: Option<Arc<Snapshot>>,
+    /// Lo que llega trae todo lo que pide este widget.
+    cubre: bool,
+    /// Lo último calculado no lo traía todo: el widget no puede recordar nada de ello.
+    a_medias: bool,
     tabla: Option<Rc<Value>>,
     /// Lo que ha pedido que suene y todavía no ha recogido la mesa.
     sonidos: Vec<Sonido>,
@@ -142,6 +147,8 @@ impl<S: Superficie> Puesto<S> {
             ultima: None,
             viva: None,
             foto: None,
+            cubre: true,
+            a_medias: false,
             tabla: None,
             sonidos: Vec::new(),
             dados: Vec::new(),
@@ -248,6 +255,10 @@ impl<S: Superficie> Puesto<S> {
         if !self.visible {
             return;
         }
+        // Añadido en pausa, lo congelaría sin sus datos hasta reanudar.
+        if std::mem::replace(&mut self.a_medias, !self.cubre) && self.cubre {
+            self.estrenar();
+        }
         let momento = Momento {
             ahora,
             zoom: self.sitio.zoom,
@@ -347,10 +358,11 @@ impl<S: Superficie> Puesto<S> {
         if self.apagado() || self.retirado() && e.producto {
             return;
         }
-        let cambia = disposicion::se_ve(&self.instancia, layout, Some(nueva))
-            != disposicion::se_ve(&self.instancia, layout, self.ultima.as_deref());
+        let cambia = self.a_medias
+            || disposicion::se_ve(&self.instancia, layout, Some(nueva))
+                != disposicion::se_ve(&self.instancia, layout, self.ultima.as_deref());
         self.ultima = Some(nueva.clone());
-        if nueva.state.source_state == SourceState::Live {
+        if nueva.state.source_state == SourceState::Live && self.cubre {
             self.viva = Some(nueva.clone());
         }
         self.mirar(e, ahora);
@@ -362,6 +374,26 @@ impl<S: Superficie> Puesto<S> {
             self.foto = Some(nueva.clone());
             self.calcular(ahora);
         }
+    }
+
+    /// Si lo que llega trae todo lo que pide con estos ajustes.
+    pub fn cubrir(&mut self, traida: &Demand, instancia: &Instance) {
+        self.cubre = traida.covers(&conducta::demanda_de(&[instancia]));
+        if !self.cubre {
+            self.viva = None;
+        }
+    }
+
+    /// Mira su tecla, si se ve y la tiene. Dice si la tiene.
+    pub fn tecla(&mut self, pulsada: &dyn Fn(&str) -> bool, ahora: f64) -> bool {
+        if !self.visible {
+            return false;
+        }
+        let cambia = self.con_widget(|w| w.tecla(pulsada)).flatten();
+        if cambia == Some(true) {
+            self.calcular(ahora);
+        }
+        cambia.is_some()
     }
 
     /// Otra disposición u otras pantallas.

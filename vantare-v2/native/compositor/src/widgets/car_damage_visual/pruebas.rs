@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 use serde_json::json;
 use vantare_domain::Quality::Reliable;
 use vantare_domain::format::Language;
+use vantare_domain::widget_settings::car_damage_visual;
 use vantare_domain::{Capability, CarId, Player, Quality, SourceState};
 
 use vantare_domain::Snapshot;
@@ -319,8 +320,8 @@ fn ajuste_porcentaje() {
     );
 }
 
-/// `toggleKey` es del programa actual: aquí no cambia nada. Y lo guardado antes
-/// de cada ajuste se ve como de fábrica.
+/// Tener `toggleKey` no cambia nada hasta que se pulsa. Y lo guardado antes de
+/// cada ajuste se ve como de fábrica.
 #[test]
 fn ajuste_tecla_y_ajustes_antiguos() {
     let con_tecla = car_damage_visual::Settings {
@@ -335,6 +336,33 @@ fn ajuste_tecla_y_ajustes_antiguos() {
 }
 
 // --------------------------------------------------------------------- datos
+
+/// Alterna una vez por pulsación, se queda aunque cambie otra cosa de la
+/// disposición y vuelve a lo guardado cuando cambian sus ajustes.
+#[test]
+fn la_tecla_alterna_la_vista_una_vez_por_pulsacion() {
+    let mut s = car_damage_visual::Settings {
+        toggle_key: "F7".into(),
+        ..car_damage_visual::Settings::default()
+    };
+    let mut sin = widget(&car_damage_visual::Settings::default());
+    assert_eq!(sin.tecla(&|_| panic!("no hay tecla que mirar")), None);
+    let mut w = widget(&s);
+    let coche = w.version_de_receta();
+    for (abajo, cambia) in [(false, false), (true, true), (true, false), (false, false)] {
+        assert_eq!(w.tecla(&|t| t == "f7" && abajo), Some(cambia));
+    }
+    assert_ne!(w.version_de_receta(), coche, "cifras");
+    w.ajustar(&Settings::CarDamageVisual(s.clone()), idioma(Language::En));
+    assert_ne!(w.version_de_receta(), coche, "otro idioma no la devuelve");
+    w.tecla(&|_| true);
+    assert_eq!(w.version_de_receta(), coche, "otra pulsación, el coche");
+    w.tecla(&|_| false);
+    w.tecla(&|_| true);
+    s.show_aero = false;
+    w.ajustar(&Settings::CarDamageVisual(s), idioma(Language::Es));
+    assert_eq!(w.version_de_receta(), coche, "otros ajustes, lo guardado");
+}
 
 /// Los límites de cada color y el aviso de arriba.
 #[test]

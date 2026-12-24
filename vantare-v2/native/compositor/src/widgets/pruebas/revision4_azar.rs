@@ -209,7 +209,6 @@ fn revision4_claves_repetidas_y_listas_enormes_no_congelan() {
 }
 
 #[test]
-#[ignore = "falla hoy: Relative multiclase, con dos coches del mismo número interno"]
 fn revision4_falla_multiclase_con_un_coche_repetido() {
     congelados(|tipo| tipo == Kind::MulticlassRelative);
 }

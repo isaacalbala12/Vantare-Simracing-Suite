@@ -90,6 +90,11 @@ pub trait Widget {
     fn activo(&self) -> bool {
         false
     }
+    /// Si tiene una tecla de función elegida, la mira y dice si ha cambiado su
+    /// vista. Solo se le pregunta mientras se ve y lo pinta este programa.
+    fn tecla(&mut self, _pulsada: &dyn Fn(&str) -> bool) -> Option<bool> {
+        None
+    }
     /// Las carreras del calendario, con su hora en milisegundos del reloj de
     /// `Momento::ahora`. Dice si hay que volver a pedir el modelo.
     fn agenda(&mut self, _carreras: &[CalendarInput], _ahora: f64) -> bool {

@@ -15,8 +15,6 @@ use std::time::{Duration, Instant};
 use vantare_ipc::widget_demand::SettingsDemand as _;
 #[cfg(windows)]
 mod relevo;
-#[cfg(all(test, windows))]
-mod revision4_tamanos;
 mod usage;
 
 use gpui::{
@@ -228,7 +226,7 @@ impl Overlay {
     #[cfg(windows)]
     fn poll_damage_shortcut(&mut self, cx: &mut Context<Self>) {
         if let Widget::CarDamageVisual(widget) = &mut self.widget {
-            let down = crate::overlay::function_key_down(widget.shortcut_key());
+            let down = vantare_ipc::shortcut::function_key_down(widget.shortcut_key());
             if widget.handle_shortcut(down) {
                 cx.notify();
             }

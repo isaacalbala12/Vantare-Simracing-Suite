@@ -6757,7 +6757,6 @@ dependencies = [
  "serde",
  "serde_json",
  "vantare-build-support",
- "vantare-compositor",
  "vantare-domain",
  "vantare-hub-host",
  "vantare-ipc",

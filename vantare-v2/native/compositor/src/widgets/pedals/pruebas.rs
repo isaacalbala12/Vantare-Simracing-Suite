@@ -442,6 +442,9 @@ fn los_avisos_bajan_las_barras_y_no_el_fondo() {
             assert_eq!(alto(&m, "gas"), if vantare { 98.0 } else { 54.0 });
             let m = ver(&con_limitador(foto(1.0, 1.0, 1.0)));
             assert_eq!(m["aviso"], if vantare { "limitador" } else { "ninguno" });
+            // Sin fuente al día no se sabe si sigue puesto.
+            let parada = con_estado(con_limitador(foto(1.0, 1.0, 1.0)), SourceState::Stale);
+            assert_eq!(ver(&parada)["aviso"], "antiguos");
         }
     }
 }

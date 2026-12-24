@@ -58,6 +58,8 @@ pub struct Mesa<T: Taller> {
     pub oculto: bool,
     reducido: bool,
     ultima: Option<Arc<Snapshot>>,
+    /// Las señales que trae: recién cambiada la disposición, pueden faltar.
+    traida: Demand,
     /// Quien toca los pitidos. Mudo mientras no se ponga otro.
     pub altavoz: Box<dyn FnMut(&Sonido)>,
 }
@@ -99,6 +101,7 @@ impl<T: Taller> Mesa<T> {
             oculto: false,
             reducido: false,
             ultima: None,
+            traida: Demand::all(),
             altavoz: Box::new(|_| {}),
         }
     }
@@ -131,6 +134,7 @@ impl<T: Taller> Mesa<T> {
                 .position(|p| p.instancia.id == instancia.id && p.tipo() == tipo);
             if let Some(i) = suyo {
                 let mut p = antes.remove(i);
+                p.cubrir(&self.traida, instancia);
                 p.disponer(instancia, prefs, &self.monitores, pantallas, ahora);
                 self.puestos.push(p);
             } else if let Some(definicion) = (self.catalogo)(tipo) {
@@ -143,6 +147,7 @@ impl<T: Taller> Mesa<T> {
                     self.permitidos & bit(tipo) != 0,
                     ahora,
                 );
+                p.cubrir(&self.traida, instancia);
                 p.heredar(self.ultima.as_ref(), ahora);
                 self.puestos.push(p);
             }
@@ -150,6 +155,30 @@ impl<T: Taller> Mesa<T> {
         // Los que ya no están cierran su ventana antes de soltar nada.
         drop(antes);
         self.relevar(self.datos, ahora);
+    }
+
+    /// Qué señales trae lo próximo que llegue. Sin decirlo, todas.
+    pub fn traer(&mut self, demanda: &Demand) {
+        if self.traida != *demanda {
+            self.traida.clone_from(demanda);
+            for p in &mut self.puestos {
+                let instancia = p.instancia.clone();
+                p.cubrir(demanda, &instancia);
+            }
+        }
+    }
+
+    /// Las teclas de función de los widgets que pinta este programa. Dice si hay
+    /// alguna que mirar; sin ninguna elegida no se mira nada.
+    pub fn teclas(&mut self, pulsada: &dyn Fn(&str) -> bool, ahora: f64) -> bool {
+        let (sola, mostrar) = (self.cesion.is_none(), self.orden.mostrar);
+        let mut hay = false;
+        for p in &mut self.puestos {
+            if sola || mostrar & bit(p.tipo()) != 0 {
+                hay |= p.tecla(pulsada, ahora);
+            }
+        }
+        hay
     }
 
     pub fn llega(&mut self, foto: &Arc<Snapshot>, ahora: f64, instante: Instant) {
@@ -286,6 +315,7 @@ impl<T: Taller> Mesa<T> {
                     .iter()
                     .find(|i| i.id == p.instancia.id && i.settings.kind() == p.tipo());
                 if let Some(instancia) = ahora_es {
+                    p.cubrir(&self.traida, instancia);
                     p.disponer(instancia, prefs, &self.monitores, false, ahora);
                 }
                 p.abrir(&mut self.taller, ahora, a_la_vista);

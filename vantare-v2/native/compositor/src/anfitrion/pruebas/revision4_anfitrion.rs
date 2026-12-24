@@ -4,6 +4,7 @@
 use std::sync::atomic::AtomicU64;
 
 use vantare_domain::{SourceKind, SourceState};
+use vantare_ipc::Photo;
 use vantare_ipc::relevo::{
     Motor, OrdenPrincipal, PRISA, Principal, Reclamacion, VistoDesdeMotor, sonido,
 };
@@ -16,7 +17,7 @@ fn tuberia(cual: &str) -> String {
     format!("vantare-revision4-{cual}-{}", std::process::id())
 }
 
-fn escena_de(nombre: &str) -> Snapshot {
+pub(super) fn escena_de(nombre: &str) -> Snapshot {
     let ruta = format!(
         "{}/../ui/fixtures/{nombre}.scene.json",
         env!("CARGO_MANIFEST_DIR")
@@ -33,7 +34,7 @@ fn todos() -> Vec<Kind> {
 }
 
 /// Una mesa con los widgets de verdad.
-fn mesa(tipos: &[Kind], cesion: Option<Box<dyn Cesion>>) -> Mesa<Registro> {
+pub(super) fn mesa(tipos: &[Kind], cesion: Option<Box<dyn Cesion>>) -> Mesa<Registro> {
     let registro = Registro {
         texto: Rc::new(Texto::nuevo(Fuentes::Paquete).expect("DirectWrite")),
         abiertas: Vec::new(),
@@ -44,7 +45,7 @@ fn mesa(tipos: &[Kind], cesion: Option<Box<dyn Cesion>>) -> Mesa<Registro> {
     Mesa::nueva(registro, tipos, cesion.is_some(), false, cesion)
 }
 
-fn vuelta(m: &mut Mesa<Registro>, foto: Option<&Arc<Snapshot>>, t: f64, cero: Instant) {
+pub(super) fn vuelta(m: &mut Mesa<Registro>, foto: Option<&Arc<Snapshot>>, t: f64, cero: Instant) {
     if let Some(f) = foto {
         m.llega(f, t, cero + Duration::from_secs_f64(t));
     }
@@ -60,12 +61,12 @@ fn vuelta(m: &mut Mesa<Registro>, foto: Option<&Arc<Snapshot>>, t: f64, cero: In
 // ------------------------------------------------------------ núcleo muerto
 
 /// Lo que llega por la tubería en los `segundos` siguientes a morir el núcleo.
-fn tras_morir(mut siguiente: impl FnMut() -> Option<Arc<Snapshot>>) -> Option<SourceState> {
+fn tras_morir(mut siguiente: impl FnMut() -> Option<Photo>) -> Option<SourceState> {
     let desde = Instant::now();
     let mut ultimo = None;
     while desde.elapsed() < Duration::from_secs(8) {
         if let Some(f) = siguiente() {
-            ultimo = Some(f.state.source_state);
+            ultimo = Some(f.snapshot.state.source_state);
         }
     }
     ultimo
@@ -76,7 +77,6 @@ fn tras_morir(mut siguiente: impl FnMut() -> Option<Arc<Snapshot>>) -> Option<So
 /// el motor no. En producto lo tapa el permiso, que caduca a los dos segundos sin
 /// núcleo y lo esconde todo; sin permisos de por medio (desarrollo), no.
 #[test]
-#[ignore = "falla hoy: `Canal` no vigila el silencio; en producto lo tapa el permiso"]
 fn revision4_falla_si_muere_el_nucleo_se_dice() {
     let nombre = tuberia("muere");
     let mut nucleo = vantare_ipc::Publisher::new(&nombre, |_| true).expect("tubería");
@@ -104,14 +104,7 @@ fn revision4_falla_si_muere_el_nucleo_se_dice() {
     drop(nucleo);
     let (motor, actual) = std::thread::scope(|s| {
         let m = s.spawn(move || tras_morir(|| canal.siguiente(Duration::from_millis(50))));
-        let a = s.spawn(|| {
-            tras_morir(|| {
-                actual
-                    .recv_timeout(Duration::from_millis(50))
-                    .ok()
-                    .map(|p| p.snapshot)
-            })
-        });
+        let a = s.spawn(|| tras_morir(|| actual.recv_timeout(Duration::from_millis(50)).ok()));
         (m.join().expect("motor"), a.join().expect("actual"))
     });
     assert_eq!(
@@ -136,7 +129,6 @@ fn conducta_de(tipos: &[Kind]) -> vantare_ipc::Demand {
 /// cada medio segundo, aunque sea para decir que está caducada. Los dos programas
 /// se quedan con la última como si fuera de ahora.
 #[test]
-#[ignore = "falla hoy, y también en el programa actual: un latido basta para darlo por bueno"]
 fn revision4_falla_un_nucleo_atascado_se_dice() {
     let nombre = tuberia("atascado");
     let mut nucleo = vantare_ipc::Publisher::new(&nombre, |_| true).expect("tubería");
@@ -159,14 +151,7 @@ fn revision4_falla_un_nucleo_atascado_se_dice() {
     // Vivo, pero callado.
     let (motor, actual) = std::thread::scope(|s| {
         let m = s.spawn(move || tras_morir(|| canal.siguiente(Duration::from_millis(50))));
-        let a = s.spawn(|| {
-            tras_morir(|| {
-                actual
-                    .recv_timeout(Duration::from_millis(50))
-                    .ok()
-                    .map(|p| p.snapshot)
-            })
-        });
+        let a = s.spawn(|| tras_morir(|| actual.recv_timeout(Duration::from_millis(50)).ok()));
         (m.join().expect("motor"), a.join().expect("actual"))
     });
     drop(nucleo);
@@ -178,31 +163,50 @@ fn revision4_falla_un_nucleo_atascado_se_dice() {
     );
 }
 
-/// Sin fotos ni permisos de por medio, lo que se veía sigue ahí un minuto
-/// después y el tipo sigue quitado al programa actual.
+/// Un núcleo que late pero no manda fotos, en todos y por la tubería de verdad:
+/// lo que se veía en marcha no puede seguir ahí como si fuera de ahora.
 #[test]
-#[ignore = "falla hoy: consecuencia de las dos anteriores, en los 18"]
 fn revision4_falla_un_minuto_sin_nucleo_no_deja_datos_vivos() {
-    let mut malos = Vec::new();
-    for tipo in todos() {
+    let igual = |tipo: Kind| {
         let d = widgets::definicion(tipo).expect("registrado");
+        let nombre = tuberia(&format!("callado-{}", tipo.name()));
+        let mut nucleo = vantare_ipc::Publisher::new(&nombre, |_| true).expect("tubería");
         let mut m = mesa(&[tipo], Some(Box::new(Vecino { tocados: vec![] })));
         m.disponer(disposicion(&[tipo]), vec![PANTALLA], false, 0.0);
-        let foto = Arc::new(escena_de(d.escenas[0]));
-        let cero = Instant::now();
-        for i in 0..20 {
-            vuelta(&mut m, Some(&foto), 1.0 + f64::from(i) * 0.1, cero);
-        }
-        let antes = m.puestos[0].tabla().cloned();
-        for i in 0..240 {
-            // La tubería sigue «viva»: el hilo que lee no ha terminado.
-            vuelta(&mut m, None, 3.0 + f64::from(i) * 0.25, cero);
-        }
-        if m.puestos[0].tabla().cloned() == antes && m.puestos[0].puede_reclamar() {
-            malos.push(tipo.name());
-        }
-    }
-    assert!(malos.is_empty(), "{} de 18 igual: {malos:?}", malos.len());
+        let mut canal = Canal::abrir(Some(&nombre)).expect("motor");
+        canal.pedir(m.demanda()).expect("demanda");
+        let (cero, mut foto) = (Instant::now(), escena_de(d.escenas[0]));
+        foto.state.source_state = SourceState::Live;
+        let mut correr = |m: &mut Mesa<Registro>, segundos: f64, publica: bool| {
+            let desde = Instant::now();
+            while desde.elapsed().as_secs_f64() < segundos {
+                if publica {
+                    foto.sequence += 1;
+                    nucleo.publish(Arc::new(foto.clone())).expect("publica");
+                }
+                let f = canal.siguiente(Duration::from_millis(50));
+                let t = 1.0 + cero.elapsed().as_secs_f64();
+                vuelta(m, f.as_ref().map(|f| &f.snapshot), t, cero);
+            }
+        };
+        correr(&mut m, 1.5, true);
+        let antes = m.puestos[0].tabla().cloned().expect("llega");
+        correr(&mut m, 4.0, false);
+        m.puestos[0].tabla() == Some(&antes) && m.puestos[0].puede_reclamar()
+    };
+    let malos: Vec<&str> = std::thread::scope(|s| {
+        // Vuelta rápida anuncia a propósito algo que ya ha pasado.
+        let hilos: Vec<_> = todos()
+            .into_iter()
+            .filter(|tipo| *tipo != Kind::FastestLap)
+            .map(|tipo| (tipo, s.spawn(move || igual(tipo))))
+            .collect();
+        hilos
+            .into_iter()
+            .filter_map(|(tipo, h)| h.join().expect("hilo").then_some(tipo.name()))
+            .collect()
+    });
+    assert!(malos.is_empty(), "{} de 17 igual: {malos:?}", malos.len());
 }
 
 // ------------------------------------------------ señales sin pedir, en pausa
@@ -210,7 +214,6 @@ fn revision4_falla_un_minuto_sin_nucleo_no_deja_datos_vivos() {
 /// En pausa se añade un widget (o una opción) que necesita señales que aún no se
 /// pedían. El núcleo manda la foto con ellas enseguida: tienen que verse.
 #[test]
-#[ignore = "falla hoy: en pausa se congela la foto vieja, sin esas señales"]
 fn revision4_falla_anadir_un_widget_en_pausa_ensena_sus_datos() {
     let mut malos = Vec::new();
     for tipo in todos() {
@@ -240,7 +243,15 @@ fn revision4_falla_anadir_un_widget_en_pausa_ensena_sus_datos() {
                 nucleo.publish(Arc::new(foto.clone())).expect("publica");
                 let f = canal.siguiente(Duration::from_millis(100));
                 llegan += usize::from(f.is_some());
-                vuelta(m, f.as_ref(), desde + f64::from(i) * 0.1, cero);
+                if let Some(f) = &f {
+                    m.traer(&f.demand);
+                }
+                vuelta(
+                    m,
+                    f.as_ref().map(|f| &f.snapshot),
+                    desde + f64::from(i) * 0.1,
+                    cero,
+                );
                 if llegan > 4 {
                     break;
                 }
@@ -754,7 +765,6 @@ fn revision4_grafica_suspension_y_monitores_con_los_dieciocho() {
 /// Se cambia el aspecto del Relative justo cuando un coche acaba de entrar en
 /// boxes: lo que recuerda del aspecto de antes no puede tumbar el nuevo.
 #[test]
-#[ignore = "falla hoy: el destello «boxes» no existe en Eficiencia y se rechaza el modelo"]
 fn revision4_falla_cambiar_de_aspecto_con_un_coche_entrando_en_boxes() {
     let mut m = mesa(&[Kind::Relative], None);
     let mut layout = disposicion(&[Kind::Relative]);

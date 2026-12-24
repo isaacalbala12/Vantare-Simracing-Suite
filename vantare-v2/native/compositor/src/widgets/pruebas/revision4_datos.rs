@@ -87,7 +87,6 @@ fn comparar(
 /// después, se pausa. Lo último que se veía era «sin coche»; la pausa no puede
 /// resucitar los números de cuando conducías.
 #[test]
-#[ignore = "falla hoy: `Pausa` guarda lo último con contenido, no lo último visto"]
 fn revision4_falla_la_pausa_no_resucita_lo_de_antes_de_soltar_el_coche() {
     let malos = comparar(
         "sin coche y pausa",
@@ -107,7 +106,6 @@ fn revision4_falla_la_pausa_no_resucita_lo_de_antes_de_soltar_el_coche() {
 
 /// Solo se va el jugador: los demás coches siguen.
 #[test]
-#[ignore = "falla hoy: igual que la anterior, con los rivales en pista"]
 fn revision4_falla_la_pausa_mirando_a_otro_no_ensena_tu_coche() {
     let malos = comparar(
         "de espectador y pausa",
@@ -272,7 +270,6 @@ fn revision4_lo_caducado_se_dice() {
 /// la clasificación o el coche). Un número con decimales que siga puesto tiene que
 /// ir con su aviso. Es del dominio: el programa actual hace lo mismo.
 #[test]
-#[ignore = "falla hoy, y también en el programa actual"]
 fn revision4_falla_un_numero_caducado_lleva_su_aviso() {
     let texto = Texto::nuevo(Fuentes::Paquete).expect("DirectWrite");
     let mut malos = Vec::new();

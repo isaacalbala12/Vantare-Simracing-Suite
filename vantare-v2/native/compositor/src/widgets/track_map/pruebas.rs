@@ -473,3 +473,18 @@ fn otras_que_no_estan_en_la_referencia_en_png() {
     fotos.push(("sin-acceso", w, m, 1.0));
     guardar_otras(&fotos);
 }
+
+/// Con más coches de los que caben sobra cualquiera menos el tuyo, vaya donde vaya
+/// en la lista.
+#[test]
+fn con_muchos_coches_el_tuyo_se_queda() {
+    let puntos = largo();
+    let mut f = foto(130, &puntos, 0);
+    for vuelta in 0..2 {
+        let m = ver(&f, &puntos, &fabrica());
+        let coches = m["coches"].as_array().expect("coches");
+        assert_eq!(coches.len(), 120);
+        assert!(coches.iter().any(|c| c["propio"] == true), "{vuelta}");
+        f.state.cars.reverse();
+    }
+}

@@ -101,6 +101,9 @@ impl Superficie for Lamina {
     fn aplicar(&mut self, lote: &Lote) -> Resultado<()> {
         let mut v = self.ventana.borrow_mut();
         assert!(!std::mem::take(&mut v.reventar), "reventón al pintar");
+        if RECHAZA.take() {
+            return Err(Error::Entrada("rechazado sin tocar nada"));
+        }
         if self.invalida || std::mem::take(&mut v.perder) {
             self.invalida = true;
             return Err(Error::DispositivoPerdido);
@@ -179,6 +182,10 @@ enum Averia {
 thread_local! {
     /// Milisegundos que tarda el Delta en cada modelo.
     static TARDANZA: Cell<u64> = const { Cell::new(0) };
+    /// El próximo lote se rechaza, venga de la ventana que venga.
+    static RECHAZA: Cell<bool> = const { Cell::new(false) };
+    /// Milisegundos que tarda Pedales en hacer su receta.
+    static RECETA_LENTA: Cell<u64> = const { Cell::new(0) };
     static AVERIA: Cell<Averia> = const { Cell::new(Averia::Ninguna) };
     /// La versión de receta de Pedales y las veces que se le ha pedido.
     static VERSION: Cell<usize> = const { Cell::new(0) };
@@ -218,6 +225,7 @@ impl Widget for Doble {
         assert!(!self.averia(Averia::Receta), "receta");
         if self.tipo == Kind::Pedals {
             RECETAS.set(RECETAS.get() + 1);
+            confianza::trabajar(RECETA_LENTA.get());
         }
         if self.averia(Averia::RecetaMala) && zoom.to_bits() != 1.0_f32.to_bits() {
             return Err("receta mala".into());
@@ -1192,6 +1200,7 @@ fn rehacer_muchas_ventanas_sigue_latiendo() {
     assert_eq!(p.a_la_vista(), DEL | PED);
 }
 
+mod averias;
 mod revision3_anfitrion;
 mod revision4_anfitrion;
 

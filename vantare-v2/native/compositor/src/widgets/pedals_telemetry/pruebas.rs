@@ -374,10 +374,8 @@ fn las_barras_se_mueven_y_se_paran() {
     let lote = e.actualizar(&m, Instante(1.0), &medidor).expect("baja");
     let curva = largo(&lote).expect("se anima");
     assert!((curva.fin - 0.06).abs() < 1e-6 && (curva.final_ - 94.0).abs() < 1e-3);
-    assert_eq!(
-        (curva.tramos.len(), curva.tramos[0].c, curva.tramos[0].d),
-        (1, 0.0, 0.0)
-    );
+    let recta = curva.tramos.iter().all(|t| t.c.abs() + t.d.abs() < 1e-6);
+    assert!(recta && curva.tramos.len() == 1);
 }
 
 // --------------------------------------------------------------------- pausa

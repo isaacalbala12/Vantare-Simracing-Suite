@@ -193,3 +193,4 @@ mod referencia;
 mod revision3_contrato;
 mod revision4_azar;
 mod revision4_datos;
+mod tamanos;

@@ -192,7 +192,7 @@ mod programa {
                     }
                     if let Some(foto) = canal.siguiente(Duration::from_millis(100)) {
                         if let Ok(mut b) = buzon.lock() {
-                            *b = Some(foto);
+                            *b = Some(foto.snapshot);
                         }
                         if let Err(e) = aviso.avisar() {
                             eprintln!("aviso del lector: {e}");

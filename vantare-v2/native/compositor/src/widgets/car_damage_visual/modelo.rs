@@ -66,12 +66,17 @@ fn dato<T: Copy>(q: Quality<T>) -> Option<T> {
 
 pub fn leer(foto: &Snapshot) -> Lectura {
     let estado = &foto.state;
-    let vivo = matches!(estado.source_state, SourceState::Live | SourceState::Paused)
-        && estado.capabilities.damage == Capability::Fresh;
+    let vivo = matches!(estado.source_state, SourceState::Live | SourceState::Paused);
+    // Sin fuente o sin jugador no hay coche: nada se retiene a la vista.
     let Some(jugador) = estado.player.filter(|_| vivo) else {
         return Lectura::default();
     };
-    let d = jugador.damage;
+    // Con la fuente viva, un daño que no llega es un hueco del servicio local.
+    let d = if estado.capabilities.damage == Capability::Fresh {
+        jugador.damage
+    } else {
+        vantare_domain::Damage::default()
+    };
     Lectura {
         aero: dato(d.aero).and_then(perdido),
         carroceria: dato(d.body).and_then(perdido),
@@ -225,6 +230,11 @@ impl Memoria {
                 self.retenidos = Retenidos::default();
             }
             let peor = self.retenidos.poner(&mut lectura, ahora);
+            // Sin fuente no queda nada de antes a la vista; lo retenido solo
+            // sirve para comparar si vuelve enseguida.
+            if lectura.coche.is_none() {
+                lectura = Lectura::default();
+            }
             if peor && a.desplegable && self.abierto != Abierto::Tecla {
                 self.abierto = Abierto::Golpe(ahora + ABIERTO_S);
             }

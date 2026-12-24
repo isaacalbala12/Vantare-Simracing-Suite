@@ -119,19 +119,20 @@ pub fn sitio(instancia: &Instance, ajustes: &Ajustes, monitores: &[Monitor]) -> 
 /// el ancho y recorta por el alto (`Overlay::painted_size`); como la ventana
 /// del widget actual es de su monitor, nada sale de él.
 pub fn sitio_de(instancia: &Instance, tamano: (f32, f32), monitores: &[Monitor]) -> Option<Sitio> {
-    sitio_colgante(instancia, tamano, 0.0, monitores).map(|(sitio, _)| sitio)
+    sitio_colgante(instancia, tamano, 0.0, None, monitores).map(|(sitio, _)| sitio)
 }
 
 /// Lo mismo cuando parte del ancho (`colgante`) es un desplegable: lo colocado y
 /// su escala son lo demás. Se abre a la derecha; si no cabe y a la izquierda sí,
 /// la ventana empieza antes y lo colocado no se mueve. Dice si es así.
 ///
-/// Con desplegable, el tamaño guardado es una caja en la que lo colocado encaja:
-/// el panel de daños cambió de forma y su tamaño antiguo no debe cortarlo.
+/// Con `caja`, los tamaños guardados son escalas de ella y no del ancho: el
+/// panel de daños cambió de forma y así conserva la escala que tenía.
 pub fn sitio_colgante(
     instancia: &Instance,
     (ancho, alto): (f32, f32),
     colgante: f32,
+    caja: Option<(f32, f32)>,
     monitores: &[Monitor],
 ) -> Option<(Sitio, bool)> {
     let monitor = monitores.iter().find(|m| {
@@ -141,13 +142,9 @@ pub fn sitio_colgante(
             && x < (m.x + m.ancho) as f32
             && y < (m.y + m.alto) as f32
     })?;
-    let base = ancho - colgante;
-    let zoom = instancia.geometry.size.map_or(1.0, |s| {
-        if colgante > 0.0 {
-            (s.width / base).min(s.height / alto)
-        } else {
-            s.width / ancho
-        }
+    let zoom = instancia.geometry.size.map_or(1.0, |s| match caja {
+        Some((w, h)) => (s.width / w).min(s.height / h),
+        None => s.width / ancho,
     });
     let px = |v: f32| (v * monitor.escala).round() as i32;
     let natural = alto * zoom;

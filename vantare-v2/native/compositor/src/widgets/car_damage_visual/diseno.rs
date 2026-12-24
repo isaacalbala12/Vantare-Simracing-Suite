@@ -16,6 +16,7 @@ pub const ANCHO: f32 = COCHE + COLGANTE;
 /// Sin nada debajo del coche, y con los segundos o el desplegable.
 pub const BAJO: f32 = 164.0;
 pub const ALTO: f32 = 186.0;
+pub const CAJA_DEL_HUB: (f32, f32) = (200.0, 272.0);
 /// El hueco de la foto dentro del panel del coche: x, y, ancho, alto.
 const HUECO: [f32; 4] = [24.0, 15.0, 56.0, 134.0];
 const CONTRATO: &str = include_str!("danos.modelo.json");

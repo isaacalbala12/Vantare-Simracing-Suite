@@ -476,6 +476,21 @@ fn un_hueco_largo_borra_y_al_volver_no_abre() {
     assert_eq!(w.modelo(&golpe(), en(40.0))["abierto"], false);
 }
 
+/// Sin fuente no se retiene nada a la vista.
+#[test]
+fn sin_fuente_se_borra_en_el_acto() {
+    let mut w = widget();
+    w.modelo(&golpe(), en(0.0));
+    let mut perdida = golpe();
+    perdida.state.source_state = SourceState::Stale;
+    let m = w.modelo(&perdida, en(0.5));
+    assert_eq!(
+        (&m["di"], &m["abajo"], &m["z1"]),
+        (&json!("—"), &json!(""), &json!("nada"))
+    );
+    assert_eq!(w.modelo(&golpe(), en(1.0))["abierto"], false);
+}
+
 /// Un golpe durante un hueco corto sí se ve al volver.
 #[test]
 fn el_golpe_de_un_hueco_corto_si_abre() {
@@ -790,6 +805,7 @@ fn se_abre_al_lado_que_cabe_sin_mover_el_coche() {
             &instancia(x, medidas),
             w.tamano(),
             w.colgante(),
+            w.caja_del_hub(),
             &[PANTALLA],
         )
         .expect("dentro")
@@ -799,10 +815,12 @@ fn se_abre_al_lado_que_cabe_sin_mover_el_coche() {
     let (s, izquierda) = sitio(1800.0, None);
     assert_eq!((s.x, s.ancho, izquierda), (1580, 324, true));
     // El coche, a 220 de la ventana, queda donde estaba: 1580 + 220.
-    // Un tamaño guardado del widget de antes: encaja entero en su caja.
-    let (s, _) = sitio(100.0, Some((200.0, 272.0)));
-    assert!((s.zoom - 272.0 / 208.0).abs() < 1e-4, "{}", s.zoom);
-    assert!(s.alto <= 272 && (s.zoom * 104.0) <= 200.0);
+    // La caja del Hub es el 100 %; el doble de caja, el doble, sin cortar nada.
+    for (caja, zoom, alto) in [((200.0, 272.0), 1.0, 208), ((400.0, 544.0), 2.0, 416)] {
+        let (s, _) = sitio(100.0, Some(caja));
+        assert!((s.zoom - zoom).abs() < 1e-4, "{}", s.zoom);
+        assert_eq!(s.alto, alto);
+    }
 }
 
 #[test]

@@ -78,6 +78,11 @@ pub trait Widget {
     fn colgante(&self) -> f32 {
         0.0
     }
+    /// La caja del Hub a la que se refieren los tamaños guardados, si no es la
+    /// de `tamano`: en ella, el 100 %.
+    fn caja_del_hub(&self) -> Option<(f32, f32)> {
+        None
+    }
     /// Hacia qué lado cuelga: a la izquierda si a la derecha no cabe.
     fn lado(&mut self, _izquierda: bool) {}
     /// El diseño para los ajustes de ahora, ya validado.

@@ -89,6 +89,12 @@ impl Widget for Danos {
         diseno::COLGANTE
     }
 
+    /// La del programa de antes, que es la que dibuja Studio
+    /// (`widget-defaults.json`).
+    fn caja_del_hub(&self) -> Option<(f32, f32)> {
+        Some(diseno::CAJA_DEL_HUB)
+    }
+
     fn lado(&mut self, izquierda: bool) {
         self.izquierda = izquierda;
     }

@@ -244,9 +244,9 @@ impl<S: Superficie> Puesto<S> {
     /// Sitio de la ventana y si la instancia cae en algún monitor. De paso el
     /// widget sabe hacia qué lado cuelga su desplegable.
     fn colocar(&mut self, monitores: &[Monitor]) -> (Sitio, bool) {
-        let medidas = self.con_widget(|w| (w.tamano(), w.colgante()));
-        let sitio = medidas.and_then(|(tamano, colgante)| {
-            disposicion::sitio_colgante(&self.instancia, tamano, colgante, monitores)
+        let medidas = self.con_widget(|w| (w.tamano(), w.colgante(), w.caja_del_hub()));
+        let sitio = medidas.and_then(|(tamano, colgante, caja)| {
+            disposicion::sitio_colgante(&self.instancia, tamano, colgante, caja, monitores)
         });
         if let Some((_, izquierda)) = sitio {
             self.izquierda = izquierda;

@@ -29,14 +29,33 @@ migration!(
     car_damage_numbers,
     [json!({"format":"future","showTyres":false})]
 );
-migration!(
-    car_damage_visual,
-    [
+/// Como las demás, más «popupOnHit», que es nuevo y nace puesto.
+#[test]
+fn car_damage_visual() {
+    for input in [
+        json!({}),
         json!({"view":"future","toggleKey":"F12","showPercent":false}),
         json!({"view":"numbers","toggleKey":"f01"}),
-        json!({"toggleKey":"bad"})
-    ]
-);
+        json!({"toggleKey":"bad"}),
+    ] {
+        let old: frozen::car_damage_visual::Settings =
+            serde_json::from_value(input.clone()).expect("old settings");
+        let new: native::car_damage_visual::Settings =
+            serde_json::from_value(input).expect("new settings");
+        for (old, new) in [
+            (serde_json::to_value(&old), serde_json::to_value(&new)),
+            (
+                serde_json::to_value(old.normalized()),
+                serde_json::to_value(new.normalized()),
+            ),
+        ] {
+            let mut new = new.expect("new");
+            let popup = new.as_object_mut().and_then(|n| n.remove("popupOnHit"));
+            assert_eq!(popup, Some(Value::Bool(true)));
+            assert_eq!(new, old.expect("old"));
+        }
+    }
+}
 migration!(
     delta_trace,
     [

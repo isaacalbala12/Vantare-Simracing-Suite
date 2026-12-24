@@ -17,8 +17,17 @@ fn lo_de_fabrica_del_hub_sale_al_cien_por_cien() {
         let suyo = &todo["widgets"][d.tipo.name()];
         let ajustes: Settings = serde_json::from_value(suyo["settings"].clone()).expect("ajustes");
         assert_eq!(ajustes.kind(), d.tipo);
-        let (ancho, alto) = estrenar(d, &ajustes, Preferences::default()).tamano();
+        let widget = estrenar(d, &ajustes, Preferences::default());
+        let (ancho, alto) = widget.tamano();
         let hub = |campo: &str| suyo["size"][campo].as_f64().expect("tamaño");
+        // El que declara la caja del Hub aparte: la misma, y lo suyo cabe en ella
+        // (su desplegable cuelga fuera).
+        if let Some((w, h)) = widget.caja_del_hub() {
+            assert!((f64::from(w) - hub("width")).abs() < 0.51, "{:?}", d.tipo);
+            assert!((f64::from(h) - hub("height")).abs() < 0.51, "{:?}", d.tipo);
+            assert!(ancho - widget.colgante() <= w && alto - PAUSA <= h);
+            continue;
+        }
         assert!(
             (f64::from(ancho) - hub("width")).abs() < 0.51,
             "{:?}: {ancho}",

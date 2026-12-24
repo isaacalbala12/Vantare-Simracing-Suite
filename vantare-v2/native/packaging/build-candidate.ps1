@@ -6,7 +6,6 @@ param(
     [Parameter(Position=1,Mandatory)][ValidateSet('nightly','testers','master','beta',IgnoreCase=$false)][string]$Channel,
     [Parameter(Position=2,Mandatory)][string]$OutputDirectory,
     [Parameter(Position=3)][ValidateSet('Debug','Release')][string]$BuildProfile='Release',
-    [ValidateSet('Rust','Go')][string]$Runtime='Go',
     [Parameter(Position=4)][string]$ConfigFile,
     [switch]$AllowDirty
 )
@@ -54,13 +53,13 @@ try{
             if($LASTEXITCODE){throw 'Falló package Electron'}
         }finally{Pop-Location}
         # Build and copy before releasing the shared target's lease.
-        $forward=@('-Version',$Version,'-Channel',$Channel,'-OutputDirectory',$destination,'-BuildProfile',$BuildProfile,'-Runtime',$Runtime)
+        $forward=@('-Version',$Version,'-Channel',$Channel,'-OutputDirectory',$destination,'-BuildProfile',$BuildProfile)
         if($ConfigFile){$forward+=@('-ConfigFile',([IO.Path]::GetFullPath($ConfigFile)))}
         if($AllowDirty){$forward+='-AllowDirty'}
         $priorStage=$env:VANTARE_INTERNAL_CANDIDATE_STAGE
         try{
             $env:VANTARE_INTERNAL_CANDIDATE_STAGE=$destination
-            if($env:VANTARE_CARGO_QUEUE_OWNER){& $PSCommandPath -Version $Version -Channel $Channel -OutputDirectory $destination -BuildProfile $BuildProfile -Runtime $Runtime -ConfigFile $ConfigFile -AllowDirty:$AllowDirty}
+            if($env:VANTARE_CARGO_QUEUE_OWNER){& $PSCommandPath -Version $Version -Channel $Channel -OutputDirectory $destination -BuildProfile $BuildProfile -ConfigFile $ConfigFile -AllowDirty:$AllowDirty}
             else{
                 & pwsh -NoProfile -File (Join-Path $native 'scripts/compilar.ps1') pwsh -NoProfile -File $PSCommandPath @forward
                 if($LASTEXITCODE){throw 'Falló el candidato dentro del slot'}
@@ -81,31 +80,20 @@ try{
     Push-Location $native
     try{
         # The queue exports Machine > process jobs; do not override it with -j 2.
-        if($Runtime -eq 'Go'){
-            $goSource=Join-Path $native '../core-go'
-            $goTarget=Join-Path $destination '.build-data/go-bin'
-            $gitBash=Join-Path (Split-Path (Get-Command git.exe).Source) '../bin/bash.exe'
-            if(-not (Test-Path -LiteralPath $gitBash -PathType Leaf)){$gitBash=(Get-Command bash).Source}
-            $script=(Join-Path $goSource 'compilar.sh').Replace('\','/')
-            & $gitBash $script ($goTarget.Replace('\','/'))
-            if($LASTEXITCODE){throw 'Falló la compilación Go'}
-            $goBins=@('vantare.exe','vantare-core.exe','vantare-services.exe','vantare-engineer.exe','vantare-hub-host.exe')
-            $rustArgs=@('build','--target','x86_64-pc-windows-msvc','--locked','--offline')
-            if($BuildProfile -ceq 'Release'){$rustArgs+='--release'}
-            & pwsh -NoProfile -File scripts/compilar.ps1 cargo @rustArgs -p vantare-ui -p vantare-storage -p vantare-runtime --bin vantare-overlays --bin vantare-import-profile --bin vantare-storage --bin vantare-grabar-lmu --bin vantare-grabar-acc
-            if($LASTEXITCODE){throw 'Falló la compilación de los auxiliares Rust'}
-            & pwsh -NoProfile -File scripts/compilar.ps1 cargo @rustArgs -p vantare-installer --no-default-features --features write-engine --bin vantare-motor
-            if($LASTEXITCODE){throw 'Falló la compilación de vantare-motor'}
-        }else{
-            $args=@('build','--workspace','--exclude','vantare-admin','--exclude','vantare-installer','--exclude','vantare-hub','--exclude','vantare-hub-host','--bins','--target','x86_64-pc-windows-msvc','--locked','--offline','--timings')
-            if($BuildProfile -ceq 'Release'){$args+='--release'}
-            & pwsh -NoProfile -File scripts/compilar.ps1 cargo @args
-            if($LASTEXITCODE){throw 'Falló la compilación offline'}
-            $hostArgs=@('build','-p','vantare-hub-host','--bin','vantare-hub-host','--target','x86_64-pc-windows-msvc','--locked','--offline')
-            if($BuildProfile -ceq 'Release'){$hostArgs+='--release'}
-            & pwsh -NoProfile -File scripts/compilar.ps1 cargo @hostArgs
-            if($LASTEXITCODE){throw 'Falló el anfitrión Rust aislado'}
-        }
+        $goSource=Join-Path $native '../core-go'
+        $goTarget=Join-Path $destination '.build-data/go-bin'
+        $gitBash=Join-Path (Split-Path (Get-Command git.exe).Source) '../bin/bash.exe'
+        if(-not (Test-Path -LiteralPath $gitBash -PathType Leaf)){$gitBash=(Get-Command bash).Source}
+        $script=(Join-Path $goSource 'compilar.sh').Replace('\','/')
+        & $gitBash $script ($goTarget.Replace('\','/'))
+        if($LASTEXITCODE){throw 'Falló la compilación Go'}
+        $goBins=@('vantare.exe','vantare-core.exe','vantare-services.exe','vantare-engineer.exe','vantare-hub-host.exe')
+        $rustArgs=@('build','--target','x86_64-pc-windows-msvc','--locked','--offline')
+        if($BuildProfile -ceq 'Release'){$rustArgs+='--release'}
+        & pwsh -NoProfile -File scripts/compilar.ps1 cargo @rustArgs -p vantare-ui -p vantare-storage -p vantare-runtime --bin vantare-overlays --bin vantare-import-profile --bin vantare-storage --bin vantare-grabar-lmu --bin vantare-grabar-acc
+        if($LASTEXITCODE){throw 'Falló la compilación de los auxiliares Rust'}
+        & pwsh -NoProfile -File scripts/compilar.ps1 cargo @rustArgs -p vantare-installer --no-default-features --features write-engine --bin vantare-motor
+        if($LASTEXITCODE){throw 'Falló la compilación de vantare-motor'}
         $metadata=& cargo metadata --offline --locked --format-version 1 --filter-platform x86_64-pc-windows-msvc|ConvertFrom-Json
         if($LASTEXITCODE){throw 'No se pudo leer cargo metadata'}
         Assert-NativeDistributionFeatures @($metadata.resolve.nodes|ForEach-Object {$_.features})
@@ -133,7 +121,6 @@ try{
         }
     }finally{Pop-Location}
     $inventory=Get-Content -LiteralPath (Join-Path $PSScriptRoot 'public-inventory.json') -Raw|ConvertFrom-Json
-    if($Runtime -eq 'Go'){$inventory.executables+=@('vantare-motor.exe')}
     $bins=@($inventory.executables|ForEach-Object {[IO.Path]::GetFileNameWithoutExtension($_)}|Sort-Object -Unique)
     $available=@($metadata.packages|Where-Object {$_.id -cin $metadata.workspace_members}|ForEach-Object {$_.targets|Where-Object {'bin' -cin $_.kind}|ForEach-Object {$_.name}}|Sort-Object -Unique)
     Assert-PublicBins $available $inventory
@@ -147,7 +134,7 @@ try{
         $name="$bin.exe"
         $artifact=Get-PublicArtifact $name $inventory
         # Rune has a separate Rust target. The Hub host keeps its public alias.
-        $source=Join-Path $(if($name -cin $inventory.external_bins){Join-Path $runeTarget $outputs}elseif($Runtime -eq 'Go' -and $artifact -cin $goBins){$goTarget}else{$target}) $artifact
+        $source=Join-Path $(if($name -cin $inventory.external_bins){Join-Path $runeTarget $outputs}elseif($artifact -cin $goBins){$goTarget}else{$target}) $artifact
         Assert-NativeDistributionBinary $source
         Assert-NativeStaticCrt $source $dumpbin
         if($bin -ceq 'vantare-overlays-rune' -and $BuildProfile -ceq 'Release'){

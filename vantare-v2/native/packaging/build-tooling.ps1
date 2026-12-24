@@ -251,7 +251,7 @@ function Get-PublicArtifact([string]$Name,[object]$Inventory) {
 function Assert-PublicBins([string[]]$Available,[object]$Inventory) {
     $external=@(Assert-PublicExternalBins $Inventory)
     $public=@($Inventory.executables|Where-Object {$_ -cnotin $external}|ForEach-Object {[IO.Path]::GetFileNameWithoutExtension((Get-PublicArtifact $_ $Inventory))})
-    $internal=@('vantare-admin','vantare-setup','vantare-uninstall','vantare-motor','vantare-grabar-lmu-completo','vantare-verificar-lmu','vantare-workshop','root-launch-probe','vantare-hub','vantare-qa-license')
+    $internal=@('vantare-admin','vantare-setup','vantare-uninstall','vantare-grabar-lmu-completo','vantare-verificar-lmu','vantare-workshop','root-launch-probe','vantare-hub','vantare-qa-license')
     if(@($public|Where-Object {$_ -cnotin $Available}).Count -or @($Available|Where-Object {$_ -cnotin $public -and $_ -cnotin $internal}).Count){throw 'Binarios públicos incompatibles'}
 }
 

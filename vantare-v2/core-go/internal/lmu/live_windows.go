@@ -3,6 +3,7 @@ package lmu
 import (
 	"context"
 	"errors"
+	"log"
 	"math"
 	"time"
 
@@ -33,6 +34,8 @@ type Lmu struct {
 	frame, previous, scratch []byte
 	nextRead, retryAt        time.Duration
 	failure                  error
+	good                     optional[time.Duration] // última lectura que valió
+	rejectedAt               optional[time.Duration] // último aviso de rechazo
 	closed                   bool
 }
 
@@ -113,14 +116,33 @@ func (l *Lmu) Poll(now time.Duration) (domain.Observation, bool, error) {
 		return domain.Observation{}, false, l.failure
 	}
 	if sameUsed(l.frame, l.previous) && !restUpdated && !l.t.needsRefresh(now) {
+		l.good = when(now, true)
 		return domain.Observation{}, false, nil
 	}
 	observation, err := l.t.observe(l.frame, l.build, now)
 	if err != nil {
+		// Una lectura mala entre buenas no cambia nada: es como si no hubiera
+		// llegado. Si se repiten, el dato envejece y entonces sí se dice.
+		if l.good.ok && now >= l.good.value && now-l.good.value < stallLimit {
+			l.reportRejected(err, now)
+			return domain.Observation{}, false, nil
+		}
 		return domain.Observation{}, false, adapter.RejectedError(err.Error())
 	}
+	l.good = when(now, true)
 	l.frame, l.previous = l.previous, l.frame
 	return observation, true, nil
+}
+
+// rejectedLogEvery: una lectura que va y viene se anota de vez en cuando.
+const rejectedLogEvery = time.Minute
+
+func (l *Lmu) reportRejected(err error, now time.Duration) {
+	if l.rejectedAt.ok && now-l.rejectedAt.value < rejectedLogEvery {
+		return
+	}
+	l.rejectedAt = when(now, true)
+	log.Printf("LMU: lectura descartada: %v", err)
 }
 
 func schedule(now, period time.Duration) time.Duration {

@@ -16,6 +16,7 @@ import (
 // Las sesiones de mentira son copias de este mismo ejecutable de prueba en
 // generations/<id>/bin/vantare.exe: sin ventanas ni producto.
 func TestMain(m *testing.M) {
+	logChain()
 	if mode := os.Getenv("VANTARE_FAKE_MOTOR"); mode != "" {
 		os.Exit(fakeMotor(mode))
 	}
@@ -55,6 +56,7 @@ func run(m *testing.M) int {
 
 // checkSession atiende --session con esta copia como imagen instalada.
 func checkSession(root string) int {
+	out := os.Stdout // la sesión pone la suya
 	installer := &Installer{
 		Engine: &engine{view: Installed{
 			Generation: firstGeneration, Data: filepath.Join(root, "generations", firstGeneration, "data"),
@@ -62,13 +64,13 @@ func checkSession(root string) int {
 		}},
 		Channel: "beta",
 		Session: func(root string, args []string, bin string) (int, error) {
-			fmt.Print(strings.Join(append([]string{root, bin}, args...), "\n"))
+			fmt.Fprint(out, strings.Join(append([]string{root, bin}, args...), "\n"))
 			return 7, nil
 		},
 	}
 	code, err := installer.Run([]string{"--session", "-Root", root})
 	if err != nil {
-		fmt.Print(err)
+		fmt.Fprint(out, err)
 	}
 	return code
 }

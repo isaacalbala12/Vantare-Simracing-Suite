@@ -1,5 +1,3 @@
-//go:build r14fallos
-
 package preview
 
 import (
@@ -9,9 +7,9 @@ import (
 	"time"
 )
 
-// Si el Hub tarda en mirar (equipo suspendido o muy cargado), una foto que ya
-// está hecha se tira y ese widget se queda sin motor hasta reiniciar el Hub.
-func TestR14FalloFotoHechaPeroMiradaTarde(t *testing.T) {
+// Aunque el Hub tarde en mirar (equipo suspendido o muy cargado), una foto que ya
+// está hecha se entrega y ese widget sigue con el motor.
+func TestR14FotoHechaPeroMiradaTarde(t *testing.T) {
 	p := programs(t, Motor, Rune)
 	p.extra = []string{"PREVIEW_MOTOR=ok", "PREVIEW_CHILD=ok"}
 	now := time.Now()
@@ -34,8 +32,8 @@ func TestR14FalloFotoHechaPeroMiradaTarde(t *testing.T) {
 	}
 }
 
-// Un resto de otra vez que alguien tiene abierto deja sin ninguna foto.
-func TestR14FalloUnRestoAbiertoDejaSinFotos(t *testing.T) {
+// Un resto de otra vez que alguien tiene abierto no impide las demás.
+func TestR14UnRestoAbiertoNoDejaSinFotos(t *testing.T) {
 	p := programs(t, Motor, Rune)
 	p.extra = []string{"PREVIEW_MOTOR=ok"}
 	old := filepath.Join(p.Root, "viejo")

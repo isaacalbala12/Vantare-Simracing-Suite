@@ -1,5 +1,3 @@
-//go:build r14fallos
-
 package updates
 
 import (
@@ -15,8 +13,8 @@ import (
 )
 
 // El paquete log de Go se queda con la salida que había al arrancar: lo que el
-// lanzador escribe por él, como un pánico recogido, no llega al registro.
-func TestR14FalloLosPanicosDelLanzadorNoLleganAlRegistro(t *testing.T) {
+// lanzador escribe por él, como un pánico recogido, también tiene que llegar.
+func TestR14LosPanicosDelLanzadorLleganAlRegistro(t *testing.T) {
 	stdout, stderr := os.Stdout, os.Stderr
 	handle, err := windows.GetStdHandle(windows.STD_ERROR_HANDLE)
 	if err != nil {
@@ -28,6 +26,8 @@ func TestR14FalloLosPanicosDelLanzadorNoLleganAlRegistro(t *testing.T) {
 		}
 		os.Stdout, os.Stderr = stdout, stderr
 		windows.SetStdHandle(windows.STD_ERROR_HANDLE, handle)
+		crashFile.Close()
+		current = nil
 	}()
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, ".vantare-native"), nil, 0o600); err != nil {
@@ -50,6 +50,7 @@ func TestR14FalloLosPanicosDelLanzadorNoLleganAlRegistro(t *testing.T) {
 		defer guard.Catch("consulta de actualizaciones", nil)
 		panic("de prueba")
 	}()
+	FlushLog()
 	raw, err := os.ReadFile(filepath.Join(root, "logs", "vantare.log"))
 	if err != nil || !strings.Contains(string(raw), "directo") {
 		t.Fatal(err, string(raw))

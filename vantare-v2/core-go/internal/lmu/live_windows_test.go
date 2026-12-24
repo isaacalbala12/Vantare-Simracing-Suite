@@ -4,8 +4,11 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"os/exec"
+	"slices"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -193,6 +196,52 @@ func TestRetainedHandleDetectsProcessExit(t *testing.T) {
 	}
 	if err := source.read(destination, scratch); !errors.Is(err, adapter.ErrDisconnected) {
 		t.Errorf("proceso muerto: %v", err)
+	}
+}
+
+// Una lectura que falla una vez sí y otra no: sin errores, que el núcleo apunta
+// uno a uno, y un solo aviso. Si falla siempre, se dice a los 500 ms.
+func TestARejectedReadBetweenGoodOnesIsNotAChange(t *testing.T) {
+	var logged bytes.Buffer
+	defer log.SetOutput(log.Writer())
+	log.SetOutput(&logged)
+	good, build := frame47(t)
+	bad := slices.Clone(good)
+	put32(bad, 1736, -5) // un número de coches imposible
+	if new(frame).admit(bad, build) == nil {
+		t.Fatal("la lectura mala se admite")
+	}
+	source := &scriptedSource{frame: good}
+	l := newLive(func() (frameSource, string, error) { return source, build, nil })
+	defer l.Close()
+	poll := func(now time.Duration, frame []byte) error {
+		source.frame = frame
+		_, _, err := l.Poll(now)
+		return err
+	}
+	now := time.Duration(0)
+	// Primero diez segundos parado, sin nada nuevo que publicar.
+	for ; now < 10*time.Second; now += readInterval {
+		if err := poll(now, good); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := 0; now < 40*time.Second; now += readInterval {
+		if i++; poll(now, [][]byte{bad, good}[i%2]) != nil {
+			t.Fatalf("a los %v cuenta como un cambio", now)
+		}
+	}
+	if n := strings.Count(logged.String(), "lectura descartada"); n != 1 {
+		t.Fatalf("%d avisos", n)
+	}
+	start := now
+	for poll(now, bad) == nil {
+		if now += readInterval; now > start+2*stallLimit {
+			t.Fatal("una fuente siempre mala no se dice nunca")
+		}
+	}
+	if now < start+stallLimit-2*readInterval {
+		t.Fatalf("se dice a los %v", now-start)
 	}
 }
 

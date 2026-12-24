@@ -119,7 +119,8 @@ func environment(dir string) []string {
 	return env
 }
 
-// sweep vacía la carpeta propia sin atravesar enlaces.
+// sweep vacía la carpeta propia sin atravesar enlaces. Lo que alguien tenga
+// abierto se queda para otra vez: cada foto se hace en una carpeta nueva.
 func sweep(root string) error {
 	info, err := os.Lstat(root)
 	if err != nil || !info.IsDir() || info.Mode()&(fs.ModeSymlink|fs.ModeIrregular) != 0 {
@@ -132,13 +133,9 @@ func sweep(root string) error {
 	for _, e := range entries {
 		path := filepath.Join(root, e.Name())
 		if e.IsDir() && e.Type()&(fs.ModeSymlink|fs.ModeIrregular) == 0 {
-			if err := sweep(path); err != nil {
-				return err
-			}
+			_ = sweep(path)
 		}
-		if err := os.Remove(path); err != nil {
-			return err
-		}
+		_ = os.Remove(path)
 	}
 	return nil
 }
@@ -239,19 +236,19 @@ func (p *Process) Poll(now time.Time) (img Image, done bool, fail *module.Error)
 	if r.reserve == nil {
 		limit = motorTimeout
 	}
+	// Primero si ha acabado: una foto hecha vale aunque se mire tarde.
+	code, exited, exitErr := r.child.Exited(0)
 	info, err := os.Stat(filepath.Join(r.dir, "stderr"))
 	switch {
-	case err != nil || info.Size() > stderrLimit:
+	case err != nil || info.Size() > stderrLimit || exitErr != nil:
 		fail = failed(CaptureFailed)
-	case now.Sub(r.started) >= limit:
+	case !exited && now.Sub(r.started) >= limit:
 		fail = failed(Timeout)
+	case !exited:
+		return img, false, nil
 	default:
-		code, exited, err := r.child.Exited(0)
-		if err == nil && !exited {
-			return img, false, nil
-		}
-		stderr, errStderr := head(filepath.Join(r.dir, "stderr"), 1024)
-		if errStderr != nil || err != nil {
+		stderr, err := head(filepath.Join(r.dir, "stderr"), 1024)
+		if err != nil {
 			fail = failed(CaptureFailed)
 		} else if fail = exitError(int(code), stderr); fail == nil {
 			data, err := head(filepath.Join(r.dir, "image.png"), PNGLimit+1)

@@ -21,6 +21,7 @@ pub mod racing_flags;
 pub mod radar;
 pub mod relative;
 pub mod standings;
+pub mod track_map;
 
 /// Lo que cambia de una llamada a otra sin ser del usuario ni de la foto.
 #[derive(Clone, Copy, Debug)]
@@ -75,6 +76,7 @@ static TODOS: &[Definicion] = &[
     standings::DEFINICION,
     input_telemetry::DEFINICION,
     delta_trace::DEFINICION,
+    track_map::DEFINICION,
 ];
 
 pub fn todos() -> &'static [Definicion] {

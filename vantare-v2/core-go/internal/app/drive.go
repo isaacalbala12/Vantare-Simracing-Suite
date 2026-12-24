@@ -9,6 +9,7 @@ import (
 
 	"vantare/core/internal/core"
 	"vantare/core/internal/domain"
+	"vantare/core/internal/ipc"
 )
 
 const (
@@ -45,6 +46,9 @@ func Drive(ctx context.Context, c *core.Core, adapter domain.Adapter, speed floa
 		if demand != nil {
 			if revision := demand.Revision(); revision != demandRevision {
 				c.SetDemandMask(demand.Mask())
+				if a, ok := adapter.(interface{ WantDamage(bool) }); ok {
+					a.WantDamage(ipc.DemandFromMask(demand.Mask()).Contains(ipc.Damage))
+				}
 				demandRevision = revision
 			}
 		}

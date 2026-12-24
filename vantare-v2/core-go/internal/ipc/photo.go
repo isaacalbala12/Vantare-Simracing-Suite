@@ -301,11 +301,50 @@ func photoPlayer(dst []byte, p *domain.Player, d Demand) []byte {
 			dst = photoF(dst, "", wear)
 		}
 		dst = append(dst, ']')
+		dst = photoOpt(dst, `,"damage_suspension_wheels":`, p.Damage.SuspensionWheels, photoWheels)
+		dst = photoOpt(dst, `,"damage_zones":`, p.Damage.Zones, photoZones)
+		dst = photoOpt(dst, `,"damage_part_detached":`, p.Damage.PartDetached, strconv.AppendBool)
+		dst = photoOpt(dst, `,"damage_wheels_detached":`, p.Damage.WheelsDetached, photoBools)
+		dst = photoOptF(dst, `,"damage_repair_s":`, p.Damage.RepairS)
+		dst = photoOpt(dst, `,"damage_vehicle_file":`, p.Damage.VehicleFile, appendJSONString)
 	}
 	if d.Contains(LiveStrategy) {
 		dst = photoOpt(dst, `,"live_strategy":`, p.Strategy, photoStrategy)
 	}
 	return append(dst, '}')
+}
+
+func photoWheels(dst []byte, v [4]float64) []byte {
+	dst = append(dst, '[')
+	for i, f := range v {
+		if i != 0 {
+			dst = append(dst, ',')
+		}
+		dst = photoFloat(dst, f)
+	}
+	return append(dst, ']')
+}
+
+func photoZones(dst []byte, v [8]uint8) []byte {
+	dst = append(dst, '[')
+	for i, n := range v {
+		if i != 0 {
+			dst = append(dst, ',')
+		}
+		dst = appendUint(dst, n)
+	}
+	return append(dst, ']')
+}
+
+func photoBools(dst []byte, v [4]bool) []byte {
+	dst = append(dst, '[')
+	for i, b := range v {
+		if i != 0 {
+			dst = append(dst, ',')
+		}
+		dst = strconv.AppendBool(dst, b)
+	}
+	return append(dst, ']')
 }
 
 // photoStrategy no escribe los números a cero.

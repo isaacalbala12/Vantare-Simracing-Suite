@@ -24,10 +24,18 @@ const (
 	phaseOver       = 8
 	// mFrontTireCompoundName y, detrás, el principio de mRearTireCompoundName:
 	// basta para saber si es otro, y así se copia menos.
-	compoundOffset = 620
-	compoundName   = 16
-	rearOffset     = compoundOffset + 18
-	rearName       = 2
+	// mVehFilename en la fila de clasificación.
+	vehicleFileOffset = 544
+	vehicleFileSize   = 32
+	// mDentSeverity, mDetached de la carrocería y el de cada rueda, en telemetría.
+	dentsOffset         = 544
+	detachedOffset      = 542
+	wheelDetachedOffset = 848 + 178
+	rearZone            = 4
+	compoundOffset      = 620
+	compoundName        = 16
+	rearOffset          = compoundOffset + 18
+	rearName            = 2
 	// mCompoundType de cada rueda (TelemWheelV01, cuatro seguidas).
 	wheelCompoundOffset = 848 + 241
 	wheelStride         = 260
@@ -70,6 +78,8 @@ type frame struct {
 	weather              domain.Weather
 	vehicles             [maxVehicles]vehicle
 	count, player        int
+	// vehicleFile es el .veh del jugador sin extensión; "" si no vale.
+	vehicleFile string
 	// discarded son las filas imposibles de rivales que no se publican;
 	// missing, la primera posición que queda libre por ellas.
 	discarded int
@@ -107,6 +117,9 @@ type inputs struct {
 	rpm, speed, throttle, brake, clutch, steering, fuel, capacity, delta optional[float64]
 	limiter                                                              optional[bool]
 	body                                                                 optional[float64]
+	zones                                                                optional[[8]uint8]
+	detached                                                             optional[bool]
+	wheelsDetached                                                       optional[[4]bool]
 }
 
 func (f *frame) admit(b []byte, build string) error {
@@ -125,6 +138,8 @@ func (f *frame) admit(b []byte, build string) error {
 		return errTrack
 	}
 	f.count, f.player, f.track, f.inputs = count, -1, track, inputs{}
+	previousFile := f.vehicleFile
+	f.vehicleFile = ""
 	f.discarded, f.missing = 0, 0
 	f.phase, f.grids = b[gamePhaseOffset], true
 	f.number, f.kind = i32(b, 1696), unknown
@@ -200,6 +215,7 @@ func (f *frame) admit(b []byte, build string) error {
 			if !v.read(row) {
 				return errGrid
 			}
+			f.vehicleFile = readVehicleFile(row[vehicleFileOffset:][:vehicleFileSize], previousFile)
 		} else {
 			ti = slotIndex(slots[:count], i32(row, 0))
 			if ti < 0 || used[ti] || !possibleRow(row) || positions[row[199]] || !v.read(row) {
@@ -409,7 +425,15 @@ func readInputs(b []byte) inputs {
 		fuel: when(level, fuelOK), capacity: when(capacity, fuelOK), delta: when(delta, math.Abs(delta) < 10000),
 		limiter: when(b[604] == 1, clock.ok && b[656] == 1 && b[604] <= 1),
 	}
-	in.body = readBody(b, clock.ok)
+	in.zones, in.detached = readZones(b, clock.ok)
+	in.body = bodyIntegrity(in.zones)
+	var wheels [4]bool
+	wheelsOK := clock.ok
+	for i := range wheels {
+		flag := b[wheelDetachedOffset+i*wheelStride]
+		wheels[i], wheelsOK = flag == 1, wheelsOK && flag <= 1
+	}
+	in.wheelsDetached = when(wheels, wheelsOK)
 	for i := range in.tyres {
 		value := ratio(f64(b, 1000+i*260))
 		in.tyres[i] = when(value.value, value.ok && (value.value > 0 || clock.ok))
@@ -417,26 +441,58 @@ func readInputs(b []byte) inputs {
 	return in
 }
 
-// readBody resume los golpes de la carrocería en una integridad 0-1. LMU da ocho
-// zonas, de 0 (intacta) a 2 (la peor), y si se ha soltado una pieza, que cuenta
-// al menos como una zona en lo peor. No es un porcentaje suyo: es la parte de
-// los golpes posibles que no se ha llevado.
-func readBody(b []byte, live bool) optional[float64] {
-	const zones, worst = 8, 2
-	dents := 0
-	for _, severity := range b[544 : 544+zones] {
-		if severity > worst {
-			return optional[float64]{}
+// readZones lee los golpes de las ocho zonas, de 0 (intacta) a 2 (la peor), y si
+// se ha soltado una pieza. En LMU solo se suelta el alerón trasero: entonces la
+// zona de detrás cuenta como lo peor.
+func readZones(b []byte, live bool) (optional[[8]uint8], optional[bool]) {
+	zones := [8]uint8(b[dentsOffset : dentsOffset+8])
+	detached := b[detachedOffset]
+	for _, severity := range zones {
+		if severity > 2 {
+			return optional[[8]uint8]{}, when(detached == 1, live && detached <= 1)
 		}
+	}
+	if detached > 1 {
+		return optional[[8]uint8]{}, optional[bool]{}
+	}
+	if detached == 1 {
+		zones[rearZone] = 2
+	}
+	return when(zones, live), when(detached == 1, live)
+}
+
+// bodyIntegrity resume las zonas en una integridad 0-1. No es un porcentaje de
+// LMU: es la parte de los golpes posibles que no se ha llevado, o sea la media de
+// lo que se dibuja.
+func bodyIntegrity(zones optional[[8]uint8]) optional[float64] {
+	dents := 0
+	for _, severity := range zones.value {
 		dents += int(severity)
 	}
-	if b[542] > 1 {
-		return optional[float64]{}
+	return when(1-float64(dents)/16, zones.ok)
+}
+
+// readVehicleFile es mVehFilename sin «.veh», solo si el nombre es sencillo:
+// luego se usa para buscar un fichero. Cortado, con rutas o con otros
+// caracteres, hueco.
+func readVehicleFile(raw []byte, previous string) string {
+	end := bytes.IndexByte(raw, 0)
+	if end < 5 || !bytes.EqualFold(raw[end-4:end], []byte(".veh")) {
+		return ""
 	}
-	if b[542] == 1 {
-		dents = max(dents, worst)
+	name := raw[:end-4]
+	if name[0] == ' ' || name[len(name)-1] == ' ' {
+		return ""
 	}
-	return when(1-float64(dents)/(zones*worst), live)
+	for _, c := range name {
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '-' || c == ' ') {
+			return ""
+		}
+	}
+	if string(name) == previous {
+		return previous
+	}
+	return string(name)
 }
 
 // readCompound lee el compuesto delantero. LMU deja montar uno en cada esquina: si

@@ -262,6 +262,12 @@ type PlayerDTO struct {
 	DamageBody           WireQuality[jsonx.F64]    `json:"damage_body,omitzero"`
 	DamageSuspension     WireQuality[jsonx.F64]    `json:"damage_suspension,omitzero"`
 	DamageTyreWear       [4]WireQuality[jsonx.F64] `json:"damage_tyre_wear,omitzero"`
+	DamageSuspWheels     WireQuality[[4]jsonx.F64] `json:"damage_suspension_wheels,omitzero"`
+	DamageZones          WireQuality[[8]uint8]     `json:"damage_zones,omitzero"`
+	DamagePartDetached   WireQuality[bool]         `json:"damage_part_detached,omitzero"`
+	DamageWheelsDetached WireQuality[[4]bool]      `json:"damage_wheels_detached,omitzero"`
+	DamageRepairS        WireQuality[jsonx.F64]    `json:"damage_repair_s,omitzero"`
+	DamageVehicleFile    WireQuality[string]       `json:"damage_vehicle_file,omitzero"`
 	LiveStrategy         WireQuality[StrategyDTO]  `json:"live_strategy,omitzero"`
 }
 
@@ -690,6 +696,27 @@ func playerToWire(src *domain.Player, delivered Demand) PlayerDTO {
 		dst.DamageSuspension = toQuality(src.Damage.Suspension, toWireFloat)
 		for i, q := range src.Damage.TyreWear {
 			dst.DamageTyreWear[i] = toQuality(q, toWireFloat)
+		}
+		d := src.Damage
+		if d.SuspensionWheels.Level != domain.QualityUnavailable {
+			dst.DamageSuspWheels = toQuality(d.SuspensionWheels, func(v [4]float64) [4]jsonx.F64 {
+				return [4]jsonx.F64{jsonx.F64(v[0]), jsonx.F64(v[1]), jsonx.F64(v[2]), jsonx.F64(v[3])}
+			})
+		}
+		if d.Zones.Level != domain.QualityUnavailable {
+			dst.DamageZones = toQuality(d.Zones, unchanged[[8]uint8])
+		}
+		if d.PartDetached.Level != domain.QualityUnavailable {
+			dst.DamagePartDetached = toQuality(d.PartDetached, unchanged[bool])
+		}
+		if d.WheelsDetached.Level != domain.QualityUnavailable {
+			dst.DamageWheelsDetached = toQuality(d.WheelsDetached, unchanged[[4]bool])
+		}
+		if d.RepairS.Level != domain.QualityUnavailable {
+			dst.DamageRepairS = toQuality(d.RepairS, toWireFloat)
+		}
+		if d.VehicleFile.Level != domain.QualityUnavailable {
+			dst.DamageVehicleFile = toQuality(d.VehicleFile, unchanged[string])
 		}
 	}
 	if delivered.Contains(LiveStrategy) && src.Strategy.Level != domain.QualityUnavailable {

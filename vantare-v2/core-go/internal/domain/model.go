@@ -240,6 +240,19 @@ type Damage struct {
 	Body       Quality[float64]    `json:"damage_body" signal:"damage"`
 	Suspension Quality[float64]    `json:"damage_suspension" signal:"damage"`
 	TyreWear   [4]Quality[float64] `json:"damage_tyre_wear" signal:"damage"` // goma restante: DI, DD, TI, TD
+	// Integridad de la suspensión de cada rueda: DI, DD, TI, TD. Suspension es la peor.
+	SuspensionWheels Quality[[4]float64] `json:"damage_suspension_wheels" absent:"true" signal:"damage"`
+	// Golpes de las ocho zonas, de 0 (intacta) a 2: anillo desde el morro por el
+	// lado izquierdo (delante, delantera izquierda, izquierda, trasera izquierda,
+	// detrás, trasera derecha, derecha, delantera derecha). Sin comprobar en pista.
+	Zones          Quality[[8]uint8] `json:"damage_zones" absent:"true" signal:"damage"`
+	PartDetached   Quality[bool]     `json:"damage_part_detached" absent:"true" signal:"damage"` // en LMU, el alerón trasero
+	WheelsDetached Quality[[4]bool]  `json:"damage_wheels_detached" absent:"true" signal:"damage"`
+	// Segundos de reparación en boxes que estima LMU. Según TinyPedal es la
+	// reparación pedida en el menú: 0 no quiere decir coche intacto.
+	RepairS Quality[float64] `json:"damage_repair_s" absent:"true" signal:"damage"`
+	// Fichero .veh del coche, sin extensión: identifica su dibujo.
+	VehicleFile Quality[string] `json:"damage_vehicle_file" absent:"true" signal:"damage"`
 }
 
 type Player struct {

@@ -748,38 +748,43 @@ fn coste_con_100_coches() {
     }
 }
 
-/// Lo que añade pintar (por software) las tres barras y sus números: la misma
-/// captura con ellos y sin ellos, que es lo que se repinta con todo en marcha.
+/// Una capa de número y una de barra.
+fn es_numero(dibujos: &[Dibujo]) -> bool {
+    matches!(dibujos, [Dibujo::Texto { .. }])
+}
+fn es_barra(dibujos: &[Dibujo]) -> bool {
+    matches!(dibujos, [Dibujo::Rect { relleno: Some(p), .. }, _] if invisible(p))
+}
+
+/// Lo que añade pintar (por software) las tres barras y sus números, que es lo
+/// que se repinta con todo en marcha: la misma captura con ellos y sin ellos.
+/// Cuenta de más: la captura funde cada capa aparte. Solo informa.
 #[test]
 fn coste_de_pintar_lo_que_se_mueve() {
     let lienzo = CapturaSoftware::nueva(Fuentes::Paquete).expect("WARP");
     let ruta = std::env::temp_dir().join(format!("pedales-{}.png", std::process::id()));
     for s in aspectos() {
         let completo = lote(&s, &foto(0.3, 0.6, 1.0));
-        // Las capas de las barras y de los números; las demás se quedan vacías.
-        let suyas = |o: &Operacion| match o {
-            Operacion::Pintar { dibujos, .. } => dibujos.len() <= 2,
-            _ => true,
+        let solo = |vale: &dyn Fn(&[Dibujo]) -> bool, cuantas: usize| {
+            let mut lote = completo.clone();
+            lote.operaciones.retain(|o| match o {
+                Operacion::Pintar { dibujos, .. } => vale(dibujos),
+                _ => true,
+            });
+            let quedan = lote.operaciones.iter();
+            let quedan = quedan.filter(|o| matches!(o, Operacion::Pintar { .. }));
+            assert_eq!(quedan.count(), cuantas);
+            lote
         };
-        let con = Lote {
-            operaciones: completo
-                .operaciones
-                .iter()
-                .filter(|o| suyas(o))
-                .cloned()
-                .collect(),
-        };
-        let sin = Lote {
-            operaciones: completo
-                .operaciones
-                .iter()
-                .filter(|o| !matches!(o, Operacion::Pintar { .. }))
-                .cloned()
-                .collect(),
-        };
-        let mut tiempos = [Vec::new(), Vec::new()];
-        for _ in 0..200 {
-            for (lote, tiempos) in [&con, &sin].into_iter().zip(&mut tiempos) {
+        let lotes = [
+            solo(&|_| false, 0),
+            solo(&es_barra, 3),
+            solo(&es_numero, 3),
+            solo(&|d| es_barra(d) || es_numero(d), 6),
+        ];
+        let mut tiempos = [const { Vec::new() }; 4];
+        for _ in 0..300 {
+            for (lote, tiempos) in lotes.iter().zip(&mut tiempos) {
                 let reloj = Instant::now();
                 lienzo
                     .capturar(lote, Instante(30.0), (108, 182), &ruta)
@@ -787,14 +792,16 @@ fn coste_de_pintar_lo_que_se_mueve() {
                 tiempos.push(reloj.elapsed().as_secs_f64() * 1000.0);
             }
         }
-        let [con, sin] = tiempos.map(|mut t| {
+        let [nada, barras, numeros, todo] = tiempos.map(|mut t: Vec<f64>| {
             t.sort_by(f64::total_cmp);
             t[t.len() / 2]
         });
         println!(
-            "{:?}: pintar lo que se mueve añade {:.3} ms ({con:.3} − {sin:.3})",
+            "{:?}: pintar añade {:.3} ms (barras {:.3}, números {:.3}) sobre {nada:.3}",
             s.design_system,
-            con - sin
+            todo - nada,
+            barras - nada,
+            numeros - nada,
         );
     }
     std::fs::remove_file(ruta).expect("temporal");

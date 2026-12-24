@@ -24,7 +24,8 @@ type strategist struct {
 	broken  bool // un pánico: callado hasta otra sesión
 	down    func()
 	laps    livestrategy.RaceLaps
-	noLaps  bool // un pánico al contar vueltas: no se vuelve a intentar
+	noLaps  bool // un pánico al contar vueltas: callado hasta otra sesión
+	lapsIn  domain.SessionID
 	mute    func()
 
 	reserves *planReserves // nil, sin reserva
@@ -38,18 +39,25 @@ func newStrategist(demand Demand, reserves *planReserves) *strategist {
 		a.reset()
 		a.broken = true
 	}
-	a.mute = func() { a.noLaps = true }
+	a.mute = func() { a.laps, a.noLaps = livestrategy.RaceLaps{}, true }
 	return a
 }
 
-// raceLaps pone las vueltas que quedan de una carrera por tiempo; las de una
-// por vueltas ya las trae la foto.
+// raceLaps pone las vueltas que quedan de una carrera por tiempo. Las de una por
+// vueltas ya las trae la foto, salvo que el tiempo se acabe antes.
 func (a *strategist) raceLaps(s *domain.Snapshot) {
-	if a.noLaps || s.State.Session.LapsRemaining.Level != domain.QualityUnavailable {
+	if id := s.State.Session.ID; id != a.lapsIn {
+		a.lapsIn, a.noLaps = id, false
+	}
+	if a.noLaps {
 		return
 	}
 	defer guard.Catch("vueltas restantes", a.mute)
-	s.State.Session.LapsRemaining = a.laps.Update(s)
+	byClock := a.laps.Update(s)
+	left := &s.State.Session.LapsRemaining
+	if left.Level == domain.QualityUnavailable || byClock.Level != domain.QualityUnavailable && byClock.Value < left.Value {
+		*left = byClock
+	}
 }
 
 func (a *strategist) reset() {

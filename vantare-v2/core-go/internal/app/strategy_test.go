@@ -249,7 +249,9 @@ func TestTimedRaceLapsNeedNoDemand(t *testing.T) {
 	}{
 		{"por tiempo", timed, domain.Estimated(uint32(11))},
 		{"por vueltas", func(*domain.Session) {}, domain.Estimated(uint32(39))},
-		{"acabada", func(s *domain.Session) { timed(s); s.Timing.FinishedAtS = domain.Reliable(1.0) }, domain.Quality[uint32]{}},
+		{"acabada", func(s *domain.Session) { timed(s); s.Timing.FinishedAtS = domain.Reliable(1.0) }, domain.Estimated(uint32(0))},
+		{"dos límites, antes el tiempo", func(s *domain.Session) { s.RemainingS = domain.Reliable(300.0) }, domain.Estimated(uint32(4))},
+		{"dos límites, antes las vueltas", func(s *domain.Session) { s.RemainingS = domain.Reliable(36000.0) }, domain.Estimated(uint32(39))},
 		{"clasificación", func(s *domain.Session) {
 			timed(s)
 			s.Kind = domain.Reliable(domain.SessionKind{Tag: domain.SessionKindQualifying})

@@ -56,6 +56,32 @@ type raceEnd struct {
 	at     time.Duration
 	waved  domain.CarID // el líder al agotarse
 	final  uint32       // y sus vueltas
+	// De la última foto, si byClock dio dato: dónde va el líder o si es el piloto.
+	fresh, leads bool
+	first        position
+}
+
+// near es la cuenta sin el margen por una parada tardía del líder, para cuando ya
+// queda menos de una vuelta de reloj: con él, quien cruza justo detrás leería que le
+// falta una vuelta más. Sigue siendo por exceso entre el ritmo rápido y el lento.
+func (r *raceEnd) near(me *lapTrack, at position) (uint32, bool) {
+	if !r.fresh || !r.timed || r.clock >= me.slow {
+		return 0, false
+	}
+	if r.over && !r.open {
+		return 1, true // el líder ya ha cruzado
+	}
+	mine := at.before()
+	end := lapsAt(mine, r.clock, me.fast) + 1
+	if !r.leads {
+		lead := r.first.before()
+		own := end
+		for _, pace := range [...]float64{r.leader.fast, r.leader.slow} {
+			last := lapsAt(lead, r.clock, pace) + 1
+			end = max(end, min(max(last, own), lapsAt(mine, (last-lead)*pace, me.fast)+1))
+		}
+	}
+	return uint32(max(1, end-float64(at.laps))), true
 }
 
 // laps devuelve las vueltas que faltan, contando la que está en curso.
@@ -78,16 +104,26 @@ func (r *raceEnd) laps(s *domain.State, now time.Duration, me *lapTrack, at posi
 	return int(max(1, r.total.value-int64(at.laps))), ""
 }
 
+// estimate da la vuelta en que acaba. Con límite de vueltas y de tiempo, manda el
+// que llegue antes.
 func (r *raceEnd) estimate(s *domain.State, now time.Duration, me *lapTrack, at position) (float64, string) {
-	if total, ok := s.Session.LapsTotal.Current(); ok {
+	total, byLaps := s.Session.LapsTotal.Current()
+	if byLaps && at.laps >= total {
 		r.timed = false
-		if at.laps >= total {
-			return 0, "faltan vueltas restantes de carrera"
-		}
-		// Un doblado podría desdoblarse antes de la bandera a cuadros.
-		return float64(total), ""
+		return 0, "faltan vueltas restantes de carrera"
 	}
-	r.timed = true
+	end, reason := r.byClock(s, now, me, at)
+	r.timed = !byLaps || reason == "" && end < float64(total)
+	if r.timed {
+		return end, reason
+	}
+	r.over, r.extra = false, 0
+	// Un doblado podría desdoblarse antes de la bandera a cuadros.
+	return float64(total), ""
+}
+
+func (r *raceEnd) byClock(s *domain.State, now time.Duration, me *lapTrack, at position) (float64, string) {
+	r.fresh = false
 	clock, ok := s.Session.RemainingS.Current()
 	if !ok || !finite(clock) || clock < 0 || (clock == 0 && !r.ran) {
 		return 0, "falta el reloj de carrera"
@@ -121,7 +157,7 @@ func (r *raceEnd) estimate(s *domain.State, now time.Duration, me *lapTrack, at 
 	mine := float64(at.laps) + at.phase
 	// Al agotarse el reloj, la carrera acaba en el siguiente paso del líder.
 	if leader.ID == me.car {
-		r.extra = 0
+		r.extra, r.fresh, r.leads = 0, true, true
 		return lapsAt(mine, clock, me.fast) + 1, ""
 	}
 	first, ok := r.leader.observe(leader, s.Session.TrackLengthM, now)
@@ -132,6 +168,7 @@ func (r *raceEnd) estimate(s *domain.State, now time.Duration, me *lapTrack, at 
 		r.final, r.waved = first.laps, r.leader.car
 	}
 	r.open, r.extra = r.open && first.laps <= r.final, 0
+	r.fresh, r.leads, r.first = true, false, first
 	// Nadie da más vueltas que el líder.
 	most := lapsAt(float64(first.laps)+first.phase, clock, r.leader.fast) + 1
 	flag := clock + r.leader.slow + lateStopS
@@ -143,6 +180,10 @@ func (r *raceEnd) estimate(s *domain.State, now time.Duration, me *lapTrack, at 
 	}
 	return min(most, lapsAt(mine, flag, me.fast)+1), ""
 }
+
+// before es el avance por tiempo, siempre antes de la meta siguiente: su fase puede
+// llegar a 1 sin que el coche haya cruzado.
+func (p position) before() float64 { return float64(p.laps) + min(p.phase, 1-1e-6) }
 
 // lapsAt son las vueltas completas dentro de unos segundos, a ese ritmo.
 func lapsAt(from, seconds, pace float64) float64 {

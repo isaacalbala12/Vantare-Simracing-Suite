@@ -614,6 +614,15 @@ impl Installation {
         }
         Ok(view)
     }
+    /// Lo que dice `install.json`, sin mirar más.
+    #[cfg(all(windows, feature = "write-engine"))]
+    pub(super) fn known(root: &Path, doc: &super::ledger::Doc) -> Self {
+        Self {
+            data_path: root.join(doc.data.as_deref().unwrap_or("generations")),
+            recorded_version: doc.active_version().map(String::from),
+            ..Self::default()
+        }
+    }
     /// Reuses decoded/bound manifests. A repair may inspect the active failure
     /// while retaining a verified previous; neither generation is re-read.
     pub fn verify(&mut self, root: &Path) -> Result<(), ReadError> {

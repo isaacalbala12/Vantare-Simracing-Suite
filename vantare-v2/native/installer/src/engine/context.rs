@@ -1,8 +1,8 @@
 //! Explicit OS context. QA never falls back to real HKCU or shell folders.
 use super::{
-    Installation, Request, installation,
+    Installation, Request, installation, legacy,
     product::{self, Product},
-    validation,
+    store, validation,
     write_fs::{self as disk, Result, WriteError, ensure},
 };
 use crate::model::Info;
@@ -269,7 +269,13 @@ impl Context {
     pub fn probe(&self, request: &Request) -> Result<Info> {
         let root = self.resolve_root(request)?;
         let (installed_version, data_path) = if request.uninstall {
-            let state = super::State::read(&root)?;
+            let state = match super::State::read(&root) {
+                Err(error) if !error.is_busy() => match store::instead_of_state(&root) {
+                    Some(doc) => legacy::state_copy(&doc),
+                    None => return Err(error.into()),
+                },
+                read => read?,
+            };
             let directory = state
                 .as_ref()
                 .map(|state| root.join("generations").join(&state.active.generation));
@@ -288,7 +294,15 @@ impl Context {
                 ),
             )
         } else {
-            let view = Installation::read_tolerant(&root)?;
+            let view = match Installation::read_tolerant(&root) {
+                Err(error) if !error.is_busy() => {
+                    // El Setup rehace el `state.json` que no se entiende.
+                    let doc = store::instead_of_state(&root)
+                        .filter(|_| super::State::read(&root).is_err());
+                    Installation::known(&root, &doc.ok_or(error)?)
+                }
+                read => read?,
+            };
             let channel = self.product()?.channel;
             if view
                 .manifest

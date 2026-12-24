@@ -2,7 +2,7 @@
 //! otros programas, escribirlo y asentar el disco como dice.
 use super::{
     ReadError,
-    installation::patient,
+    installation::{self, patient},
     ledger::{Copies, Doc, Files, Status},
     legacy::{self, Marker},
     operations,
@@ -111,6 +111,34 @@ fn ours(root: &Path, doc: &Doc, disk: &Files) -> bool {
     known && !lost
 }
 
+/// `state.json` es una copia: si no está o no se entiende y nadie ha
+/// desinstalado (quien lo hace deja antes `retained-data.json`), manda el
+/// documento y la copia se rehace.
+fn copy_lost(root: &Path, doc: &Doc, found: &Files) -> Result<bool> {
+    Ok(doc.active.is_some()
+        && found.state_sha256 != doc.copies.now.state_sha256
+        && found.retained_sha256 == doc.copies.now.retained_sha256
+        && readable(installation::read_state(root))?.is_none())
+}
+/// Lo que hay que arreglar antes de que una orden mire la carpeta. Lo de otro
+/// canal no se toca.
+pub(super) fn mend(root: &Path, channel: &str) -> Result<()> {
+    let Stored::Ours(doc) = read(root)? else {
+        return Ok(());
+    };
+    if doc.channel == channel && copy_lost(root, &doc, &files(root)?)? {
+        settle(root, &commit(root, *doc)?, &mut |_| Ok(()))?;
+    }
+    Ok(())
+}
+/// El documento, para quien solo lee y no entiende `state.json`.
+pub(super) fn instead_of_state(root: &Path) -> Option<Doc> {
+    match read(root) {
+        Ok(Stored::Ours(doc)) if doc.active.is_some() => Some(*doc),
+        _ => None,
+    }
+}
+
 /// El documento que vale: el guardado si las copias son las suyas; si no, con
 /// lo que haya escrito otro programa. `None`: nada instalado, o un documento
 /// de un programa más nuevo. Quien llama tiene `.operation.lock`.
@@ -131,6 +159,11 @@ pub fn current(root: &Path) -> Result<Option<Doc>> {
     let found = files(root)?;
     if let Some(doc) = old.as_ref().filter(|doc| ours(root, doc, &found)) {
         return Ok(Some(doc.clone()));
+    }
+    if let Some(doc) = &old
+        && copy_lost(root, doc, &found)?
+    {
+        return commit(root, doc.clone()).map(Some);
     }
     let view = legacy::disk::view(root)?;
     // Con la anterior ocupada no se puede saber si hay a qué volver.

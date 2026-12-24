@@ -487,6 +487,7 @@ pub fn install(
     };
     let _session = disk::lock(&root, "beta-session.lock").map_err(running)?;
     let _operation = disk::lock(&root, ".operation.lock")?;
+    store::mend(&root, package.channel)?;
     // Una versión activa dañada es justo lo que el Setup viene a arreglar, y un
     // estado ilegible también: entonces manda el documento.
     let mut view = match Installation::read_tolerant(&root) {
@@ -977,6 +978,7 @@ pub fn uninstall(
     let root = disk::open_root(root, false)?;
     let _session = disk::lock(&root, "beta-session.lock")?;
     let _lock = disk::lock(&root, ".operation.lock")?;
+    store::mend(&root, channel)?;
     let state_path = root.join("state.json");
     let Some(document) = installation::read_state(&root)? else {
         // Una desinstalación a medias ya no tiene state.json: solo se termina

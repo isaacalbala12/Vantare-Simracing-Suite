@@ -225,6 +225,21 @@ it("launches and programs only the next race, and respects the block", () => {
   fireEvent.click(launch);
   expect(race.value.start).not.toHaveBeenCalled();
 });
+it("shows and launches your next race even beyond the first eight departures", () => {
+  // A las 17:47, con aviso desde las 20:00, la próxima es la novena salida.
+  const at = Date.parse("2026-10-08T20:00:00Z");
+  race.value = {
+    ...race.value,
+    next: { series: { id: gt3 }, at },
+    program: { at: at - 180_000, on: false, toggle: vi.fn() },
+  };
+  show(<Panel />);
+  expect(
+    screen.getByRole("button", { name: "20:00" }).getAttribute("aria-pressed"),
+  ).toBe("true");
+  screen.getByRole("button", { name: /^Lanzar/u });
+  screen.getByRole("button", { name: "A las 19:57" });
+});
 it("toggles the daily band from the ficha and only when it can be saved", () => {
   const band = vi.fn();
   const first = show(<Panel alerts={quiet} onBand={band} />);

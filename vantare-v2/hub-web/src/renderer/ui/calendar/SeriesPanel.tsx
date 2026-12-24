@@ -79,8 +79,11 @@ export function SeriesPanel({
   const race = useRace();
   const navigate = useUi((state) => state.navigate);
   const hint = useId();
-  const picks = detailDepartures(schedule, series, now, limit).slice(0, 8);
   const mine = race.next?.series.id === series.id ? race.next.at : undefined;
+  const picks = detailDepartures(schedule, series, now, limit).slice(0, 8);
+  // Tu próxima carrera siempre está, aunque salga después de las que caben.
+  if (mine !== undefined && mine > (picks.at(-1) ?? now))
+    picks.splice(7, 1, mine);
   const chosen =
     at !== undefined && at >= now
       ? at

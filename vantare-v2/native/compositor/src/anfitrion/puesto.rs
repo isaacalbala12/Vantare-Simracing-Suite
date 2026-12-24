@@ -349,6 +349,7 @@ impl<S: Superficie> Puesto<S> {
         e: Escaparate<'_>,
         ahora: f64,
         instante: std::time::Instant,
+        ocupada: &mut bool,
     ) {
         let layout = e.layout;
         let sesion = (nueva.epoch, nueva.state.session.id.0);
@@ -369,7 +370,7 @@ impl<S: Superficie> Puesto<S> {
         if self.permitido
             && self
                 .ritmo
-                .toca_a(layout, &self.instancia, nueva, cambia, instante)
+                .toca_repartido(layout, &self.instancia, nueva, cambia, instante, ocupada)
         {
             self.foto = Some(nueva.clone());
             self.calcular(ahora);

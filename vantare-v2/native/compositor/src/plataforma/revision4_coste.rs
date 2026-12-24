@@ -2,15 +2,19 @@
 //! coches, a su frecuencia de fábrica y pintando por software.
 #![allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
 use super::{Fuentes, Resultado, Texto, crear_dxgi, pintar, vaciar_cola};
+use crate::datos::conducta::Ritmo;
 use crate::escena::Escena;
 use crate::escena::capas::{Instante, Operacion};
 use crate::widgets::{Momento, Widget, todos};
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use vantare_domain::format::Preferences;
+use vantare_domain::geometry::Geometry;
 use vantare_domain::performance::Level;
+use vantare_domain::widget_session::ShowIn;
 use vantare_domain::widget_settings::{Kind, Settings};
 use vantare_domain::{CarId, Gap, Pose, Quality, Snapshot, SourceKind};
+use vantare_ipc::layout::{Instance, Layout, OffTrack};
 use windows::Win32::Graphics::{
     Direct2D::{
         Common::{D2D_SIZE_U, D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_PIXEL_FORMAT},
@@ -26,8 +30,8 @@ struct Puesto {
     w: Box<dyn Widget>,
     escena: Escena,
     version: usize,
-    cada: f64,
-    proxima: f64,
+    instancia: Instance,
+    ritmo: Ritmo,
     ms: Vec<f64>,
 }
 
@@ -104,20 +108,23 @@ fn parte(ms: &mut [f64]) -> (f64, f64, f64) {
 #[test]
 #[ignore = "mide: revision4_dieciocho_a_la_vez -- --ignored --nocapture"]
 fn revision4_dieciocho_a_la_vez() -> Resultado<()> {
-    medir(Level::Balanced)
+    // Todas las tablas en la misma vuelta, como antes de repartirlas, y repartidas.
+    medir(Level::Balanced, true)?;
+    medir(Level::Balanced, false)
 }
 
 /// Con el rendimiento en «Máximo», todos a la vez.
 #[test]
 #[ignore = "mide: revision4_dieciocho_al_maximo -- --ignored --nocapture"]
 fn revision4_dieciocho_al_maximo() -> Resultado<()> {
-    medir(Level::Maximum)
+    medir(Level::Maximum, true)?;
+    medir(Level::Maximum, false)
 }
 
 /// Cinco minutos de carrera a 60 fotos por segundo, tan deprisa como salga.
 #[allow(clippy::too_many_lines)] // La medida, seguida.
-fn medir(nivel: Level) -> Resultado<()> {
-    // SAFETY: COM STA del hilo de la prueba.
+fn medir(nivel: Level, juntas: bool) -> Resultado<()> {
+    // SAFETY: COM STA del hilo de la prueba; la segunda vez ya estaba.
     unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()? };
     let dxgi = crear_dxgi(true)?;
     // SAFETY: dispositivo y contexto WARP del mismo hilo.
@@ -163,18 +170,30 @@ fn medir(nivel: Level) -> Resultado<()> {
         .map(|d| {
             let mut w = (d.nuevo)();
             w.ajustar(&Settings::default_for(d.tipo), Preferences::default());
-            let hz = nivel.hz(d.tipo);
             Puesto {
                 tipo: d.tipo,
                 escena: Escena::nueva(w.receta(1.0).expect("receta").receta),
                 version: w.version_de_receta(),
                 w,
-                cada: if hz == 0 { 0.0 } else { 1.0 / f64::from(hz) },
-                proxima: 0.0,
+                instancia: Instance {
+                    id: d.tipo.name().into(),
+                    x: 0.0,
+                    y: 0.0,
+                    visible: true,
+                    show_in: ShowIn::default(),
+                    opacity: 1.0,
+                    geometry: Geometry::default(),
+                    settings: Settings::default_for(d.tipo),
+                    off_track: OffTrack::default(),
+                },
+                ritmo: Ritmo::default(),
                 ms: Vec::with_capacity(18_000),
             }
         })
         .collect();
+    let mut layout = Layout::default();
+    layout.performance.level = nivel;
+    let cero = Instant::now();
     let mut vueltas = Vec::with_capacity(18_000);
     let mut recursos = Vec::new();
     let (mut pintadas, mut sobre_ocho) = (0_u64, 0);
@@ -182,12 +201,13 @@ fn medir(nivel: Level) -> Resultado<()> {
         let t = f64::from(i) / 60.0;
         mover(&mut foto, i, t);
         let compartida = Arc::new(foto.clone());
-        let mut suma = 0.0;
+        let (mut suma, mut ocupada) = (0.0, false);
         for p in &mut puestos {
-            let toca = t + 1e-9 >= p.proxima;
-            if toca {
-                p.proxima = t + p.cada;
-            }
+            ocupada &= !juntas;
+            let ahora = cero + Duration::from_secs_f64(t);
+            let toca =
+                p.ritmo
+                    .toca_repartido(&layout, &p.instancia, &foto, false, ahora, &mut ocupada);
             let refresca = p.escena.requiere_refresco();
             if !toca && !refresca {
                 continue;
@@ -244,7 +264,7 @@ fn medir(nivel: Level) -> Resultado<()> {
     let total = vueltas.len();
     let (mediana, p99, peor) = parte(&mut vueltas);
     println!(
-        "18 widgets, 104 coches, {nivel:?}: por vuelta mediana {mediana:.2} ms, p99 {p99:.2}, \
+        "18 widgets, 104 coches, {nivel:?}, tablas juntas {juntas}: por vuelta mediana {mediana:.2} ms, p99 {p99:.2}, \
          peor {peor:.2}; {sobre_ocho} de {total} por encima de 8 ms; {:.1} capas pintadas",
         pintadas as f64 / 18_000.0
     );

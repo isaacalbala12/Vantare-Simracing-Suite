@@ -188,8 +188,9 @@ impl<T: Taller> Mesa<T> {
             producto: self.producto,
             oculto: self.oculto_actual.unwrap_or(self.oculto),
         };
+        let mut ocupada = false;
         for p in &mut self.puestos {
-            p.llega(foto, e, ahora, instante);
+            p.llega(foto, e, ahora, instante, &mut ocupada);
         }
     }
 

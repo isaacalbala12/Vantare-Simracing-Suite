@@ -1,227 +1,403 @@
-//! El aspecto Vantare: compacto (230), estándar (300) y ampliado (460), con la
-//! geometría de `native/ui/src/fuel_strategy/vantare.rs`.
+//! El aspecto Vantare: 260 de ancho, con la maqueta comprimida de «llego o no
+//! llego». Medidas naturales en puntos del panel, borde incluido.
+#![allow(clippy::cast_possible_truncation)] // Medidas de la tira, en puntos.
 use serde_json::{Value, json};
 
-use super::modelo::{Ajustes, Tamano};
-use crate::comun::obra::{Diseno, Obra, alfa, caja, con, mapa, texto, visible};
+use super::modelo::Ajustes;
+use super::tira;
+use crate::comun::obra::{Diseno, Obra, caja, con, mapa, texto, visible};
 use crate::comun::vantare;
 
-/// Altos de barra de `styles/vantare.json` (`fuel.bar` y `fuel.gauge_bar`).
-const BARRA: f32 = 6.0;
-const BARRA_MEDIDOR: f32 = 8.0;
-/// Alto de la caja de la ventana de parada.
-const TRAMO: f32 = 8.0;
+const ANCHO: f32 = 260.0;
+/// Con energía virtual y lo de pago. El marco de la ventana es siempre este.
+const ALTO: f32 = 113.0;
+/// Lo que quita no tener energía virtual (una fila).
+const FILA: f32 = 17.0;
+const ALTO_GRATIS: f32 = 79.0;
+/// Margen lateral y ancho útil.
+const X: f32 = 11.0;
+pub const INTERIOR: f32 = 238.0;
+/// Donde empieza la tabla, con y sin lo de pago.
+const TABLA: f32 = 72.0;
+const TABLA_GRATIS: f32 = 38.0;
+/// La fila de la tira; los cuadrados van `tira::BORDE` más adentro.
+const TIRA: f32 = 54.5;
+
+const TEXTO: &str = "#ece8e9";
+const TENUE: &str = "#a59c9f";
+
+/// La caja del widget: la de siempre (la que da el Hub y la que tiene guardada
+/// quien ya lo colocó), para no cambiarle la escala ni el sitio. El panel se
+/// pinta arriba a la izquierda y el resto queda transparente. El compacto medía
+/// 230, menos que el panel: ese se ensancha a 260.
+pub fn tamano(a: &Ajustes) -> (f32, f32) {
+    match a.widget.size.as_str() {
+        "compact" => (ANCHO, 137.0),
+        "expanded" => (460.0, 440.0),
+        _ => (300.0, 204.0),
+    }
+}
 
 fn obra(a: &Ajustes, zoom: f32) -> Obra {
     Obra::nueva(a.widget.style, a.widget.accent, zoom)
 }
 
-fn ancho(o: &Obra, a: &Ajustes) -> f32 {
-    o.n(match a.tamano() {
-        Tamano::Compacto => "fuel.width_compact",
-        Tamano::Estandar => "fuel.width_standard",
-        Tamano::Ampliado => "fuel.width_expanded",
-    })
+fn letra(o: &Obra, peso: u16, tamano: f32, linea: f32) -> Value {
+    o.fuente("Inter", peso, tamano, 0.0, linea)
 }
 
-/// Ancho sin los márgenes.
-pub fn interior(a: &Ajustes) -> f32 {
-    let o = obra(a, 1.0);
-    ancho(&o, a) - 2.0 * o.var("padding_x")
-}
-
-fn alto_de_pie(o: &Obra) -> f32 {
-    vantare::pie_y(o) + o.g("footer_height")
-}
-
-/// El marco fijo del widget actual, sin el aviso de pausa.
-pub fn tamano(a: &Ajustes) -> (f32, f32) {
-    let o = obra(a, 1.0);
-    let alto = match a.tamano() {
-        Tamano::Compacto => {
-            2.0 * o.var("padding_y")
-                + o.var("header_height")
-                + o.var("header_gap")
-                + o.n("fuel.big_height")
-                + alto_de_pie(&o)
-        }
-        Tamano::Estandar => 204.0,
-        Tamano::Ampliado => 440.0,
-    };
-    (ancho(&o, a), alto)
-}
-
-/// Con franja, energía y FCY a la vez el estándar mide 224 y ya ocupa el hueco
-/// del aviso de pausa: en pausa se quita el pie de la FCY para que quepa.
-pub fn hacer_sitio_a_la_pausa(m: &mut Value, a: &Ajustes) {
-    if a.tamano() == Tamano::Estandar && m["fcy"] == true && m["pie_visible"] == true {
-        m["fcy"] = json!(false);
-    }
-}
-
-pub fn alto_de_grafica() -> f32 {
-    obra_de_medidas().n("fuel.spark_height")
-}
-
-pub fn punto_de_grafica() -> f32 {
-    obra_de_medidas().n("fuel.spark_dot")
-}
-
-/// Para leer medidas que no dependen de los ajustes.
-fn obra_de_medidas() -> Obra {
-    use vantare_domain::widget_settings::look::{Accent, Tone};
-    Obra::nueva(Tone::default(), Accent::default(), 1.0)
-}
-
-/// Contorno de un rectángulo de esquinas redondas, `x, y` seguidos.
-fn redondeado(x: f32, y: f32, ancho: f32, alto: f32, radio: f32) -> Vec<f32> {
-    const PASOS: u8 = 6;
-    let r = radio.min(ancho / 2.0).min(alto / 2.0);
-    let centros = [
-        (x + ancho - r, y + r, -90.0_f32),
-        (x + ancho - r, y + alto - r, 0.0),
-        (x + r, y + alto - r, 90.0),
-        (x + r, y + r, 180.0),
-    ];
-    centros
-        .iter()
-        .flat_map(|&(cx, cy, desde)| {
-            (0..=PASOS).flat_map(move |paso| {
-                let grados = desde + 90.0 * f32::from(paso) / f32::from(PASOS);
-                let (seno, coseno) = grados.to_radians().sin_cos();
-                [cx + r * coseno, cy + r * seno]
-            })
-        })
-        .collect()
-}
-
-/// La caja de la ventana de parada; medio punto adentro, por su borde.
-pub fn tramo(ancho: f32, desde: f32, hasta: f32) -> Vec<f32> {
-    let largo = ((hasta - desde) * ancho).max(4.0).round().min(ancho);
-    let x = (desde * ancho).round().clamp(0.0, ancho - largo);
-    redondeado(x + 0.5, 0.5, largo - 1.0, TRAMO - 1.0, 1.5)
-}
-
-pub fn diseno(a: &Ajustes, zoom: f32) -> Diseno {
-    let o = obra(a, zoom);
-    let ancho = ancho(&o, a);
-    let f = a.frases();
-    let mut secciones = vec![
-        borde_bajo(&o, ancho),
-        franja(&o, ancho),
-        vantare::cabecera(&o, ancho, a.widget.brand_visible == Some(true)),
-    ];
-    match a.tamano() {
-        Tamano::Compacto => secciones.push(grande(&o, ancho)),
-        Tamano::Estandar => {
-            secciones.push(medidor(
-                &o,
-                ancho,
-                "carga",
-                f.di("REPOSTANDO", "REFUELLING"),
-            ));
-            secciones.push(filas(&o, ancho));
-        }
-        Tamano::Ampliado => {
-            secciones.extend([
-                medidor(&o, ancho, "carga", f.di("REPOSTANDO", "REFUELLING")),
-                medidor(
-                    &o,
-                    ancho,
-                    "energia",
-                    f.di("ENERGÍA VIRTUAL", "VIRTUAL ENERGY"),
-                ),
-                medidor(&o, ancho, "litros", f.di("COMBUSTIBLE", "FUEL")),
-                filas(&o, ancho),
-                casillas(
-                    &o,
-                    ancho,
-                    [
-                        ("vuelta", f.di("POR VUELTA", "PER LAP")),
-                        ("restan", f.di("RESTAN", "LAPS LEFT")),
-                        ("parar", f.di("PARAR EN", "PIT ON")),
-                        ("poner", f.di("AÑADIR", "ADD")),
-                    ],
-                ),
-                consumo(
-                    &o,
-                    ancho,
-                    f.di("CONSUMO · ÚLTIMAS 10 VUELTAS", "CONSUMPTION · LAST 10 LAPS"),
-                ),
-                ventana(&o, ancho, f.di("VENTANA DE PARADA", "PIT WINDOW")),
-            ]);
-        }
-    }
-    secciones.push(pie(&o, ancho, a.tamano()));
-    if a.tamano() != Tamano::Compacto {
-        secciones.push(pie_de_fcy(&o, ancho));
-    }
-    // Después de lo demás: va encima de la franja común.
-    secciones.push(bandera(&o, ancho));
-    // Aquí el borde de 1 punto va dentro del margen, no fuera como en el Relative.
-    let raiz = vantare::panel_con(&o, ancho, secciones, o.var("padding_y"));
-    vantare::diseno(
-        &o,
-        ("combustible", "combustible/1"),
-        &raiz,
-        colores(&o),
-        include_str!("combustible.modelo.json"),
+/// Un texto en su sitio.
+#[allow(clippy::needless_pass_by_value)] // La letra se consume en la receta.
+fn linea(
+    o: &Obra,
+    id: &str,
+    contenido: &str,
+    [x, y, ancho, alto]: [f32; 4],
+    tipo: Value,
+    color: &str,
+    alinear: &str,
+) -> Value {
+    texto(
+        id,
+        contenido,
+        con(
+            o.en(x, y, ancho, alto),
+            json!({ "tipo": tipo, "color": color, "alinear_texto": alinear }),
+        ),
     )
 }
 
-fn colores(o: &Obra) -> Value {
-    let nada = "#00000000".to_owned();
-    let avisos = |campo: &str, boxes: String, linea: bool| {
-        let c = |n: &str| o.c(&format!("{n}_{campo}"));
-        let si = |color: String| if linea { nada.clone() } else { color };
-        mapa(&[
-            ("ninguno", nada.clone()),
-            ("fcy", si(c("fcy"))),
-            ("amarilla", c("yellow")),
-            ("boxes", boxes),
-            ("baja", si(o.color(&format!("fuel.low_{campo}")))),
-            ("final", si(c("final"))),
-        ])
+/// Cambia el estilo cuando se cumple cada condición.
+fn estados(mut nodo: Value, cambios: &[(&str, Value)]) -> Value {
+    nodo["estados"] = cambios
+        .iter()
+        .map(|(cuando, estilo)| json!({ "cuando": cuando, "estilo": estilo }))
+        .collect();
+    nodo
+}
+
+/// El cuadrado de color de 24 con su signo.
+fn icono(o: &Obra, id: &str, fondo: &str, signo: &str) -> Value {
+    visible(
+        json!({
+            "tipo": "caja", "id": format!("icono_{id}"),
+            "estilo": con(o.en(X, 8.0, 24.0, 24.0), json!({
+                "fondo": fondo, "radio": o.px(6.0),
+            })),
+            "hijos": [{
+                "tipo": "camino", "id": "signo", "vista": [24, 24], "camino": signo,
+                "estilo": con(o.en(0.0, 0.0, 24.0, 24.0), json!({
+                    "borde": { "ancho": o.px(3.0), "color": "#141113" },
+                })),
+            }],
+        }),
+        &format!("icono={id}"),
+    )
+}
+
+/// Respuesta, por cuánto y confianza; o la frase mientras no hay respuesta.
+fn cabecera(o: &Obra) -> Vec<Value> {
+    let mut hijos = vec![visible(
+        caja(
+            "roja",
+            con(
+                o.en(0.0, 0.0, ANCHO, 37.0),
+                json!({ "fondo": "#b32934", "radio": [o.px(7.0), o.px(7.0), 0, 0] }),
+            ),
+        ),
+        "roja",
+    )];
+    hijos.extend([
+        icono(
+            o,
+            "nada",
+            "#ffffff17",
+            "M5.500 12H8M10.750 12H13.250M16 12H18.500",
+        ),
+        icono(o, "llega", "#22c55e", "M7 12.5L10.500 16L17 9"),
+        icono(o, "no", "#f59e0b", "M8 8L16 16M16 8L8 16"),
+        icono(
+            o,
+            "entra",
+            "#ffffff",
+            "M12 6V14M8.500 11L12 14.500L15.500 11M6 15V18H18V15",
+        ),
+    ]);
+    // Los signos sobre fondo tenue van claros.
+    hijos[1]["hijos"][0]["estilo"]["borde"]["color"] = json!(TEXTO);
+    let apagado = json!({ "opacidad": 0.55 });
+    hijos.push(estados(
+        json!({
+            "tipo": "caja", "id": "respuesta",
+            "estilo": con(o.en(43.0, 8.0, 184.0, 24.0), json!({
+                "direccion": "fila", "alinear": "centro", "hueco": o.px(8.0),
+            })),
+            "hijos": [
+                texto("titulo", "{titulo}", json!({
+                    "tipo": o.display(21.0, 0.0, 24.0),
+                    "color": "$color.titulo.{titulo_tono}", "encoger": 0,
+                })),
+                texto("detalle", "{detalle}", json!({
+                    "tipo": letra(o, 600, 11.0, 14.0), "color": TEXTO, "encoger": 0,
+                })),
+            ],
+        }),
+        &[("atenuado", apagado.clone())],
+    ));
+    for (id, campo, y, sola) in [
+        ("frase1", "{frase1}", 7.0, true),
+        ("frase2", "{frase2}", 20.0, false),
+    ] {
+        let nodo = linea(
+            o,
+            id,
+            campo,
+            [43.0, y, 206.0, 13.0],
+            letra(o, 600, 11.0, 13.0),
+            TEXTO,
+            "inicio",
+        );
+        hijos.push(if sola {
+            estados(nodo, &[("frase_sola", json!({ "arriba": o.px(13.5) }))])
+        } else {
+            nodo
+        });
+    }
+    for (i, (x, alto)) in [(234.0, 4.0), (239.5, 7.5), (245.0, 11.0)]
+        .into_iter()
+        .enumerate()
+    {
+        let lleno = json!({ "fondo": TEXTO });
+        let mut barra = visible(
+            caja(
+                &format!("confianza{i}"),
+                con(
+                    o.en(x, 25.5 - alto, 4.0, alto),
+                    json!({
+                        "fondo": if i == 0 { TEXTO } else { "#ffffff30" },
+                        "radio": o.px(1.0),
+                    }),
+                ),
+            ),
+            "hay_confianza",
+        );
+        if i == 1 {
+            barra = estados(
+                barra,
+                &[
+                    ("confianza=media", lleno.clone()),
+                    ("confianza=alta", lleno),
+                ],
+            );
+        } else if i == 2 {
+            barra = estados(barra, &[("confianza=alta", lleno)]);
+        }
+        hijos.push(barra);
+    }
+    hijos
+}
+
+/// Qué hacer a la izquierda y cuánto cargar a la derecha.
+fn orden(o: &Obra) -> Vec<Value> {
+    [
+        ("linea_izq", "{linea_izq}", "inicio"),
+        ("linea_der", "{linea_der}", "fin"),
+    ]
+    .into_iter()
+    .map(|(id, campo, alinear)| {
+        estados(
+            linea(
+                o,
+                id,
+                campo,
+                [X, 37.0, INTERIOR, 15.0],
+                letra(o, 600, 12.0, 15.0),
+                TEXTO,
+                alinear,
+            ),
+            &[
+                ("atenuado", json!({ "opacidad": 0.55 })),
+                ("roja", json!({ "arriba": o.px(49.0) })),
+            ],
+        )
+    })
+    .collect()
+}
+
+/// La tira del stint, el motivo que la sustituye y la barra de repostaje.
+fn centro(o: &Obra) -> Vec<Value> {
+    let (ancho, alto) = (
+        (tira::ANCHO + 2.0 * tira::BORDE) as f32,
+        (tira::ALTO + 2.0 * tira::BORDE) as f32,
+    );
+    let x = X - tira::BORDE as f32;
+    let camino = |campo: &str, pintura: Value| {
+        json!({
+            "tipo": "linea", "id": campo, "de": campo, "vista": [ancho, alto],
+            "cerrada": true, "estilo": con(o.en(x, TIRA, ancho, alto), pintura),
+        })
     };
+    let color = |campo, color: &str| camino(campo, json!({ "fondo": color }));
+    let mut hijos = vec![
+        color("apagadas", "#ffffff17"),
+        color("quedan", "#ffffff45"),
+        color("ventana", "#f59e0b"),
+        color("sin_gasolina", "#ff3b30"),
+        color("verdes_hechas", "#22c55e40"),
+        color("verdes", "#22c55e"),
+        color("verdes_sobran", "#22c55e80"),
+        camino(
+            "ahora",
+            json!({ "borde": { "ancho": o.px(1.5), "color": "#ffffff" } }),
+        ),
+    ];
+    let bandera = |id: &str, vista: &str, fondo: &str| {
+        visible(
+            json!({
+                "tipo": "camino", "id": id, "vista": [tira::BANDERA, tira::ALTO],
+                "camino": vista,
+                "estilo": con(
+                    o.en(x, TIRA + tira::BORDE as f32, tira::BANDERA as f32, tira::ALTO as f32),
+                    json!({ "fondo": fondo, "x": "{bandera_x}" }),
+                ),
+            }),
+            "bandera",
+        )
+    };
+    hijos.extend([
+        bandera("bandera_fondo", "M0 0H13V9H0Z", "#ffffff"),
+        bandera(
+            "bandera_cuadros",
+            "M0 0H3V3H0ZM6 0H9V3H6ZM3 3H6V6H3ZM9 3H13V6H9ZM0 6H3V9H0ZM6 6H9V9H6Z",
+            "#111111",
+        ),
+    ]);
+    for (id, campo, alinear) in [("motivo", "{motivo}", "inicio"), ("edad", "{edad}", "fin")] {
+        hijos.push(linea(
+            o,
+            id,
+            campo,
+            [X, 55.0, INTERIOR, 12.0],
+            letra(o, 500, 10.0, 12.0),
+            TENUE,
+            alinear,
+        ));
+    }
+    hijos.extend([
+        visible(
+            caja(
+                "carga_pista",
+                con(
+                    o.en(X, 68.0, INTERIOR, 3.0),
+                    json!({ "fondo": "#ffffff17", "radio": o.px(1.5) }),
+                ),
+            ),
+            "carga_barra",
+        ),
+        visible(
+            json!({
+                "tipo": "barra", "id": "carga_lleno",
+                "estilo": con(o.en(X, 68.0, INTERIOR, 3.0), json!({
+                    "fondo": o.color("fuel.refuel"), "radio": o.px(1.5),
+                    "largo": "{carga_largo}",
+                })),
+                "transiciones": { "largo": vantare::frenada(o.n("motion.reorder_ms")) },
+            }),
+            "carga_barra",
+        ),
+    ]);
+    hijos
+}
+
+/// Una fila: nombre, en depósito, por vuelta y para cuántas vueltas.
+fn fila(o: &Obra, id: &str, nombre: &str, y: f32, (propio, otro): (&str, &str)) -> Value {
+    // La fila que manda va clara; la otra, tenue.
+    let cambia = ("manda=energia", json!({ "color": otro }));
+    let mut hijos = vec![estados(
+        linea(
+            o,
+            "nombre",
+            nombre,
+            [X, 1.0, 70.0, 14.0],
+            letra(o, 500, 10.5, 14.0),
+            propio,
+            "inicio",
+        ),
+        std::slice::from_ref(&cambia),
+    )];
+    let columna = (INTERIOR + 10.0 - 10.0 - 66.0) / 3.0;
+    for (n, campo) in (0_u8..).zip(["nivel", "vuelta", "resta"]) {
+        let derecha = X + 66.0 + columna * f32::from(n + 1);
+        let mut cambios = vec![cambia.clone()];
+        let rojo = format!("{id}_tono=rojo");
+        if campo == "resta" {
+            cambios.push((&rojo, json!({ "color": "#ff6b61" })));
+        }
+        hijos.push(estados(
+            linea(
+                o,
+                campo,
+                &format!("{{{id}_{campo}}}"),
+                [derecha - columna, -0.5, columna, FILA],
+                o.display(14.0, 0.0, FILA),
+                propio,
+                "fin",
+            ),
+            &cambios,
+        ));
+    }
     json!({
-        "aviso_fondo": avisos("fill", o.c("stops_fill"), false),
-        "aviso_texto": avisos("text", o.c("text"), false),
-        "aviso_linea": avisos("line", o.c("line"), true),
-        "tono": mapa(&[
-            ("normal", o.c("value")),
-            ("vivo", o.c("text")),
-            ("rojo", o.c("loss")),
-            ("ambar", o.c("yellow_text")),
-            ("verde", o.c("gain")),
-            ("acento", o.acento()),
-        ]),
-        "relleno": mapa(&[
-            ("acento", o.acento()),
-            ("litros", o.color("fuel.fuel_bar")),
-            ("carga", o.color("fuel.refuel")),
-            ("rojo", o.color("fuel.low_border")),
-        ]),
+        "tipo": "caja", "id": format!("fila_{id}"),
+        "estilo": o.en(0.0, y, ANCHO, FILA),
+        "hijos": hijos,
     })
 }
 
-/// Grupo de alto fijo que se pliega entero sin `cuando`.
-fn plegable(o: &Obra, ancho: f32, (id, cuando): (&str, &str), alto: f32, hijos: &[Value]) -> Value {
-    let grupo = json!({
-        "tipo": "caja", "id": format!("{id}_grupo"),
-        "estilo": o.en(0.0, 0.0, ancho, alto),
-        "hijos": hijos,
-    });
-    o.seccion(id, 0.0, Some((cuando, alto)), &[visible(grupo, cuando)])
+fn tabla(o: &Obra, a: &Ajustes) -> Value {
+    let f = a.frases();
+    let resalte = estados(
+        caja(
+            "resalte",
+            con(
+                o.en(X - 5.0, 0.0, INTERIOR + 10.0, FILA),
+                json!({ "fondo": "#ffffff17", "radio": o.px(4.0) }),
+            ),
+        ),
+        &[
+            ("manda=energia", json!({ "arriba": o.px(FILA) })),
+            ("manda=ninguno", json!({ "opacidad": 0 })),
+        ],
+    );
+    let energia = visible(
+        fila(o, "ene", f.di("Energía", "Energy"), FILA, (TENUE, TEXTO)),
+        "hay_energia",
+    );
+    let arriba = json!({ "arriba": o.px(TABLA_GRATIS) });
+    estados(
+        json!({
+            "tipo": "caja", "id": "tabla",
+            "estilo": o.en(0.0, TABLA, ANCHO, 2.0 * FILA),
+            "hijos": [
+                resalte,
+                fila(o, "comb", f.di("Combustible", "Fuel"), 0.0, (TEXTO, TENUE)),
+                energia,
+            ],
+        }),
+        &[
+            ("talla=gratis", arriba.clone()),
+            ("talla=gratis_sin_energia", arriba),
+        ],
+    )
 }
 
 /// Rojo alrededor del panel con combustible bajo; `late` lo hace latir.
-fn borde_bajo(o: &Obra, ancho: f32) -> Value {
+fn borde_bajo(o: &Obra) -> Value {
     let mut borde = caja(
         "borde_bajo",
         json!({
             "posicion": "absoluta", "izquierda": 0, "arriba": 0,
-            "ancho": o.px(ancho), "alto": "100%",
-            "radio": o.px(o.var("radius")),
+            "ancho": o.px(ANCHO), "alto": "100%",
+            "radio": o.px(7.0),
             "borde": { "ancho": o.px(1.0), "color": o.color("fuel.low_border") },
         }),
     );
@@ -233,477 +409,36 @@ fn borde_bajo(o: &Obra, ancho: f32) -> Value {
     visible(borde, "bajo")
 }
 
-/// La franja común, sin el punto de borde que le suma el Relative.
-fn franja(o: &Obra, ancho: f32) -> Value {
-    let mut franja = vantare::franja(o, ancho);
-    franja["estilo"]["alto"] = json!(o.px(o.var("padding_y")));
-    franja["estados"][0]["estilo"]["alto"] = json!(o.px(o.g("banner_height") + o.g("banner_gap")));
-    franja
-}
-
-/// Última vuelta: bandera a cuadros y título, encima de la franja común.
-fn bandera(o: &Obra, ancho: f32) -> Value {
-    let alto = o.g("banner_height");
-    let margen = o.var("padding_x");
-    let color = o.c("final_text");
-    // Damero de 4 × 2 celdas de 4 puntos, en un solo trazo.
-    let mut hijos = vec![json!({
-        "tipo": "camino", "id": "cuadros", "vista": [16, 8],
-        "camino": "M0 0H4V4H0ZM8 0H12V4H8ZM4 4H8V8H4ZM12 4H16V8H12Z",
-        "estilo": con(
-            o.en(margen, (alto - 8.0) / 2.0, 16.0, 8.0),
-            json!({ "fondo": color }),
-        ),
-    })];
-    let x = margen + 24.0;
-    hijos.push(texto(
-        "final_titulo",
-        "{final_texto}",
-        con(
-            o.en(x, o.n("fonts.display_baseline"), ancho - margen - x, alto),
-            json!({
-                "tipo": o.display(o.n("fonts.banner"), o.n("fonts.banner_tracking"), alto),
-                "color": color,
-            }),
-        ),
-    ));
-    visible(
-        json!({
-            "tipo": "caja", "id": "bandera",
-            "estilo": o.en(0.0, 0.0, ancho, alto),
-            "hijos": hijos,
-        }),
-        "aviso=final",
-    )
-}
-
-/// La pista de una barra y su relleno (`<id>_largo`, `<id>_relleno`).
-fn barra_en(o: &Obra, id: &str, (x, y): (f32, f32), (ancho, alto): (f32, f32)) -> Value {
-    visible(
-        json!({
-            "tipo": "caja", "id": format!("{id}_barra"),
-            "estilo": con(o.en(x, y, ancho, alto), json!({
-                "fondo": o.color("fuel.track"), "radio": o.px(alto / 2.0),
-            })),
-            "hijos": [{
-                "tipo": "barra", "id": format!("{id}_lleno"),
-                "estilo": con(o.en(0.0, 0.0, ancho, alto), json!({
-                    "fondo": format!("$color.relleno.{{{id}_relleno}}"),
-                    "radio": o.px(alto / 2.0), "largo": format!("{{{id}_largo}}"),
-                })),
-                "transiciones": { "largo": vantare::frenada(o.n("motion.reorder_ms")) },
-            }],
-        }),
-        &format!("{id}_barra"),
-    )
-}
-
-/// Compacto: vueltas grandes, parada a la derecha y barra del depósito.
-fn grande(o: &Obra, ancho: f32) -> Value {
-    let margen = o.var("padding_x");
-    let interior = ancho - 2.0 * margen;
-    let (alto, menor) = (o.n("fuel.big"), o.n("fuel.big_secondary"));
-    let base = o.n("fonts.display_baseline");
-    let rotulo = |id: &str, campo: &str, alinear: &str| {
-        texto(
-            id,
-            campo,
-            con(
-                o.en(margen, alto + 2.0, interior, 16.0),
-                json!({
-                    "tipo": o.cuerpo(o.n("fonts.small"), 16.0),
-                    "color": o.c("muted"), "alinear_texto": alinear,
-                }),
-            ),
-        )
-    };
-    let seccion = o.n("fuel.big_height");
-    o.seccion(
-        "grande",
-        seccion,
-        None,
+pub fn diseno(a: &Ajustes, zoom: f32) -> Diseno {
+    let o = obra(a, zoom);
+    let mut hijos = cabecera(&o);
+    hijos.extend(orden(&o));
+    hijos.extend(centro(&o));
+    hijos.push(tabla(&o, a));
+    hijos.push(borde_bajo(&o));
+    let alto = |v: f32| json!({ "alto": o.px(v) });
+    let cuerpo = estados(
+        o.seccion("cuerpo", ALTO, None, &hijos),
         &[
-            texto(
-                "grande_izquierda",
-                "{grande_izquierda}",
-                con(
-                    o.en(margen, base, interior, alto),
-                    json!({ "tipo": o.display(alto, 0.5, alto), "color": o.c("text") }),
-                ),
-            ),
-            texto(
-                "grande_derecha",
-                "{grande_derecha}",
-                con(
-                    o.en(margen, alto - menor + base, interior, menor),
-                    json!({
-                        "tipo": o.display(menor, 0.5, menor),
-                        "color": "$color.tono.{grande_tono}", "alinear_texto": "fin",
-                    }),
-                ),
-            ),
-            rotulo("grande_ri", "{grande_izquierda_rotulo}", "inicio"),
-            rotulo("grande_rd", "{grande_derecha_rotulo}", "fin"),
-            barra_en(
-                o,
-                "grande",
-                (margen, seccion - BARRA - 4.0),
-                (interior, BARRA),
-            ),
+            ("talla=sin_energia", alto(ALTO - FILA)),
+            ("talla=gratis", alto(ALTO_GRATIS)),
+            ("talla=gratis_sin_energia", alto(ALTO_GRATIS - FILA)),
         ],
-    )
-}
-
-/// Título, «LIMITA», valor, sufijo y barra; se pliega sin `<id>_hay`.
-fn medidor(o: &Obra, ancho: f32, id: &str, titulo: &str) -> Value {
-    let margen = o.var("padding_x");
-    let interior = ancho - 2.0 * margen;
-    let seccion = o.n("fuel.gauge_height");
-    let h = o.n("fuel.gauge_value");
-    let muted = o.c("muted");
-    // Dos puntos más de interlínea bajan la letra uno, sin otra caja.
-    let baja = |dy: f32| h + 2.0 * dy;
-    let base = o.n("fonts.display_baseline");
-    let mut limita = texto(
-        "limita",
-        &format!("{{{id}_limita_texto}}"),
-        json!({
-            "tipo": o.pildora(), "color": o.acento(), "alto": o.px(o.g("pill_height")),
-            "radio": o.px(o.g("chip_radius")), "encoger": 0,
-        }),
     );
-    limita["estados"] = json!([{ "cuando": format!("{id}_limita"), "estilo": {
-        "fondo": alfa(&o.acento(), 0.2), "relleno": [0, o.px(o.g("pill_padding"))],
-    }}]);
-    let mut valor = texto(
-        "valor",
-        &format!("{{{id}_valor}}"),
-        json!({ "tipo": o.display(h, 0.5, baja(base)), "color": o.c("text"), "alto": o.px(h),
-            // El hueco con «LIMITA».
-            "relleno": [0, 0, 0, o.px(8.0)], "encoger": 0 }),
-    );
-    valor["estados"] = json!([{ "cuando": format!("{id}_chico"), "estilo": {
-        "tipo": o.display(o.n("fuel.gauge_value_small"), 0.5, baja(base)),
-    }}]);
-    let sufijo = texto(
-        "sufijo",
-        &format!("{{{id}_sufijo}}"),
-        json!({ "tipo": o.cuerpo(o.n("fuel.gauge_suffix"), baja(2.0)), "color": muted,
-            "alto": o.px(h), "encoger": 0 }),
-    );
-    plegable(
-        o,
-        ancho,
-        (id, &format!("{id}_hay")),
-        seccion,
-        &[
-            texto(
-                "titulo_medidor",
-                titulo,
-                con(
-                    o.en(margen, 0.0, interior, h),
-                    json!({
-                        "tipo": o.fuente("Inter", 400, o.n("fuel.gauge_title"), 0.3, h),
-                        "color": muted,
-                    }),
-                ),
-            ),
-            json!({
-                "tipo": "caja", "id": "cifras",
-                "estilo": con(o.en(margen, 0.0, interior, h), json!({
-                    "direccion": "fila", "justificar": "fin", "alinear": "centro",
-                })),
-                "hijos": [limita, valor, sufijo],
-            }),
-            barra_en(
-                o,
-                id,
-                (margen, seccion - BARRA_MEDIDOR - 8.0),
-                (interior, BARRA_MEDIDOR),
-            ),
-        ],
-    )
-}
-
-/// Rótulo y valor; la del plan va resaltada como la fila propia.
-fn filas(o: &Obra, ancho: f32) -> Value {
-    let margen = o.var("padding_x");
-    let interior = ancho - 2.0 * margen;
-    let alto = o.g("row_height");
-    vantare::filas(
-        o,
-        ancho,
-        &[
-            vantare::resalte(o, ancho, &[]),
-            texto(
-                "rotulo",
-                "{fila.rotulo}",
-                con(
-                    o.en(margen, 0.0, interior, alto),
-                    json!({ "tipo": o.cuerpo(o.n("fuel.row_label"), alto), "color": o.c("text") }),
-                ),
-            ),
-            vantare::cifras(
-                o,
-                ("valor", "{fila.valor}"),
-                (margen, interior, 0.0),
-                o.mono(o.n("fonts.mono"), alto),
-                "$color.tono.{fila.tono}",
-            ),
-        ],
-    )
-}
-
-fn casillas(o: &Obra, ancho: f32, cuatro: [(&str, &str); 4]) -> Value {
-    let margen = o.var("padding_x");
-    let interior = ancho - 2.0 * margen;
-    let f = |n: &str| o.n(&format!("fuel.{n}"));
-    let (alto, arriba) = (f("tile_height"), f("tile_margin"));
-    let radio = o.px(f("tile_radius"));
-    let celda = (interior - 3.0) / 4.0;
-    // En píxel entero, como las coloca el pintor actual.
-    let entero = |v: f32| o.px(v).round() / o.zoom;
-    let mut hijos = vec![caja(
-        "casillas_fondo",
-        con(
-            o.en(margen, arriba, interior, alto),
-            json!({ "fondo": o.color("fuel.tile_line"), "radio": radio }),
-        ),
-    )];
-    for (i, (id, rotulo)) in (0_u8..).zip(cuatro) {
-        let x = margen + f32::from(i) * (celda + 1.0);
-        let (desde, hasta) = (entero(x), entero(x + celda));
-        let extremo = i == 0 || i == 3;
-        hijos.push(caja(
-            &format!("casilla_{id}_fondo"),
-            con(
-                o.en(desde, arriba, hasta - desde, alto),
-                json!({
-                    "fondo": o.color("fuel.tile_fill"),
-                    "radio": if extremo { radio } else { 0.0 },
-                }),
-            ),
-        ));
-        hijos.push(texto(
-            &format!("casilla_{id}_rotulo"),
-            rotulo,
-            con(
-                o.en(x + 8.0, arriba + 6.0, celda - 8.0, 14.0),
-                json!({
-                    "tipo": o.fuente("Inter", 400, f("tile_label"), 0.3, 14.0),
-                    "color": o.c("muted"),
-                }),
-            ),
-        ));
-        let letra = f("tile_value");
-        hijos.push(texto(
-            &format!("casilla_{id}_valor"),
-            &format!("{{casilla_{id}}}"),
-            con(
-                o.en(
-                    x + 8.0,
-                    arriba + 20.0 + o.n("fonts.display_baseline"),
-                    celda - 12.0,
-                    letra,
-                ),
-                json!({
-                    "tipo": o.display(letra, 0.3, letra),
-                    "color": format!("$color.tono.{{casilla_{id}_tono}}"),
-                }),
-            ),
-        ));
-    }
-    plegable(
-        o,
-        ancho,
-        ("casillas", "casillas"),
-        alto + 2.0 * arriba,
-        &hijos,
-    )
-}
-
-/// Un subtítulo con su dato a la derecha.
-fn subtitulo(o: &Obra, ancho: f32, rotulo: &str, campo: &str) -> [Value; 2] {
-    let margen = o.var("padding_x");
-    let h = o.n("fuel.sub_height") - 6.0;
-    let linea = |id: &str, contenido: &str, color: String, alinear: &str| {
-        texto(
-            id,
-            contenido,
-            con(
-                o.en(margen, 6.0, ancho - 2.0 * margen, h),
-                json!({
-                    "tipo": o.fuente("Inter", 400, o.var("header_size"), o.var("header_tracking"), h),
-                    "color": color, "alinear_texto": alinear,
-                }),
-            ),
-        )
-    };
-    [
-        linea("subtitulo", rotulo, o.var_c("header_color"), "inicio"),
-        linea("subtitulo_dato", campo, o.c("header_em"), "fin"),
-    ]
-}
-
-/// Las vueltas medidas en una línea, su media y un punto en la última.
-fn consumo(o: &Obra, ancho: f32, rotulo: &str) -> Value {
-    let margen = o.var("padding_x");
-    let interior = ancho - 2.0 * margen;
-    let arriba = o.n("fuel.sub_height");
-    let alto = o.n("fuel.spark_height");
-    let punto = 2.0 * o.n("fuel.spark_dot");
-    let mut hijos = subtitulo(o, ancho, rotulo, "{consumo_media}").to_vec();
-    hijos.extend([
-        caja(
-            "media",
-            con(
-                o.en(margen, arriba, interior, 1.0),
-                json!({ "fondo": o.color("fuel.average_line"), "y": "{consumo_media_y}" }),
-            ),
-        ),
-        json!({
-            "tipo": "linea", "id": "grafica", "de": "consumo_puntos",
-            "capa": true, "vista": [interior, alto],
-            "estilo": con(o.en(margen, arriba, interior, alto), json!({
-                "borde": { "ancho": o.px(o.n("fuel.spark_stroke")), "color": o.acento() },
-            })),
-        }),
-        caja(
-            "ultimo",
-            con(
-                o.en(margen, arriba, punto, punto),
-                json!({
-                    "fondo": o.color("fuel.now"), "radio": o.px(punto / 2.0),
-                    "x": "{consumo_ultimo_x}", "y": "{consumo_ultimo_y}",
-                }),
-            ),
-        ),
-    ]);
-    plegable(o, ancho, ("consumo", "consumo"), arriba + alto, &hijos)
-}
-
-fn ventana(o: &Obra, ancho: f32, rotulo: &str) -> Value {
-    let margen = o.var("padding_x");
-    let interior = ancho - 2.0 * margen;
-    let arriba = o.n("fuel.sub_height");
-    let alto = o.n("fuel.window_height");
-    let pie = o.n("fuel.window_labels");
-    let mut hijos = subtitulo(o, ancho, rotulo, "{ventana_texto}").to_vec();
-    let mut ahora = caja(
-        "ventana_ahora",
-        con(
-            o.en(margen, arriba + 1.0, 2.0, 16.0),
-            json!({ "fondo": o.color("fuel.now"), "radio": o.px(1.0), "x": "{ventana_ahora}" }),
-        ),
-    );
-    ahora["transiciones"] = json!({ "x": "$mov.desliza" });
-    hijos.extend([
-        caja(
-            "ventana_pista",
-            con(
-                o.en(margen, arriba + 7.0, interior, 4.0),
-                json!({ "fondo": o.color("fuel.track"), "radio": o.px(2.0) }),
-            ),
-        ),
-        json!({
-            "tipo": "linea", "id": "ventana_tramo", "de": "ventana_puntos",
-            "vista": [interior, TRAMO], "cerrada": true,
-            "estilo": con(o.en(margen, arriba + 5.0, interior, TRAMO), json!({
-                "fondo": alfa(&o.acento(), o.n("fuel.window_fill")),
-                "borde": { "ancho": o.px(1.0), "color": o.acento() },
-            })),
-        }),
-        ahora,
-    ]);
-    for (id, alinear) in [
-        ("primera", "inicio"),
-        ("actual", "centro"),
-        ("ultima", "fin"),
-    ] {
-        hijos.push(texto(
-            &format!("ventana_{id}"),
-            &format!("{{ventana_{id}}}"),
-            con(
-                o.en(margen, arriba + alto, interior, pie),
-                json!({
-                    "tipo": o.mono(10.0, pie), "color": o.c("column"), "alinear_texto": alinear,
-                }),
-            ),
-        ));
-    }
-    plegable(
-        o,
-        ancho,
-        ("ventana", "ventana"),
-        arriba + alto + pie,
-        &hijos,
-    )
-}
-
-fn pie(o: &Obra, ancho: f32, tamano: Tamano) -> Value {
-    let margen = o.var("padding_x");
-    let h = o.g("pill_height");
-    let limita = texto(
-        "pie_limita",
-        "{pie_limita}",
-        json!({
-            "posicion": "absoluta", "derecha": o.px(margen),
-            "arriba": o.px(vantare::pie_y(o) + (o.g("footer_height") - h) / 2.0),
-            "alto": o.px(h), "relleno": [0, o.px(o.g("pill_padding"))],
-            "tipo": o.pildora(), "radio": o.px(o.g("chip_radius")), "alinear_texto": "centro",
-            "color": o.c("stops_text"), "fondo": o.c("stops_fill"),
-        }),
-    );
-    // Aquí el texto de la espera va a 8 puntos del suyo, no a los 10 de las tablas.
-    let mut espera = vantare::pie_espera(o, ancho, "{pie_texto}");
-    let x = margen + o.g("pulse") + 8.0;
-    espera["hijos"][1]["estilo"]["izquierda"] = json!(o.px(x));
-    espera["hijos"][1]["estilo"]["ancho"] = json!(o.px(ancho - margen - x));
-    // Cada tamaño lleva solo las variantes que puede enseñar.
-    let mut variantes = vec![espera];
-    if tamano != Tamano::Compacto {
-        variantes.push(vantare::variante_pie(
-            o,
-            ancho,
-            "textos",
-            &[
-                vantare::pie_izquierda(o, ancho, ("pie_i", "{pie_texto}"), margen),
-                vantare::pie_derecha(o, ancho, ("pie_d", "{pie_derecha}")),
-            ],
-        ));
-    }
-    if tamano == Tamano::Estandar {
-        variantes.push(vantare::variante_pie(
-            o,
-            ancho,
-            "limita",
-            &[
-                vantare::pie_izquierda(o, ancho, ("pie_otro", "{pie_texto}"), margen),
-                limita,
-            ],
-        ));
-    }
-    vantare::pie(o, ancho, variantes)
-}
-
-/// Segundo pie, bajo el primero: lo que ahorra la FCY.
-fn pie_de_fcy(o: &Obra, ancho: f32) -> Value {
-    let margen = o.var("padding_x");
-    plegable(
-        o,
-        ancho,
-        ("fcy", "fcy"),
-        alto_de_pie(o),
-        &[
-            caja(
-                "fcy_linea",
-                con(
-                    o.en(margen, o.g("footer_gap"), ancho - 2.0 * margen, 1.0),
-                    json!({ "fondo": o.c("line") }),
-                ),
-            ),
-            vantare::pie_izquierda(o, ancho, ("fcy_i", "{fcy_texto}"), margen),
-            vantare::pie_derecha(o, ancho, ("fcy_d", "{fcy_derecha}")),
-        ],
+    let mut raiz = vantare::panel_con(&o, ANCHO, vec![cuerpo], 0.0);
+    raiz["estilo"]["radio"] = json!(o.px(7.0));
+    let colores = json!({
+        "titulo": mapa(&[
+            ("blanco", "#ffffff".to_owned()),
+            ("ambar", "#ffb52e".to_owned()),
+            ("verde", "#4ade80".to_owned()),
+        ]),
+    });
+    vantare::diseno(
+        &o,
+        ("combustible", "combustible/1"),
+        &raiz,
+        colores,
+        include_str!("combustible.modelo.json"),
     )
 }

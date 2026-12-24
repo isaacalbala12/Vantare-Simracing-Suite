@@ -12,14 +12,16 @@ const colored = new Set([
 ]);
 
 /**
- * Qué aplicación da el color al perfil. Regla PROVISIONAL, pendiente de decidir:
- * la primera que no sea el juego; si solo está el juego, el juego.
+ * Qué aplicación da el color al perfil: la primera que no sea el juego. Si su
+ * icono es gris o no se conoce, la siguiente con color; si no hay, el juego.
  */
 export function colorApp(apps: readonly string[]): string | undefined {
-  return apps.find((id) => id !== game) ?? apps[0];
+  return (
+    apps.find((id) => id !== game && colored.has(id)) ??
+    apps.find((id) => id === game)
+  );
 }
 /** Para `data-tint`; sin color propio, el perfil se queda neutro. */
 export function profileTint(apps: readonly string[]): string | undefined {
-  const app = colorApp(apps);
-  return app && colored.has(app) ? app : undefined;
+  return colorApp(apps);
 }

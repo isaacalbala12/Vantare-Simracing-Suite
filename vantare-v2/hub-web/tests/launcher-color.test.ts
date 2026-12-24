@@ -11,10 +11,11 @@ it("manda la primera aplicación que no es el juego; si solo hay juego, el juego
   expect(colorApp(["lmu"])).toBe("lmu");
   expect(colorApp([])).toBeUndefined();
 });
-it("sin icono propio o en gris, el perfil es neutro", () => {
+it("un icono gris o desconocido cede a la siguiente con color", () => {
   expect(profileTint(["lmu", "crewchief"])).toBe("crewchief");
-  expect(profileTint(["lmu", "obs", "spotify"])).toBeUndefined();
-  expect(profileTint(["lmu", "motec"])).toBeUndefined();
+  expect(profileTint(["lmu", "obs", "spotify"])).toBe("spotify");
+  expect(profileTint(["lmu", "motec"])).toBe("lmu");
+  expect(profileTint(["motec"])).toBeUndefined();
   expect(profileTint([])).toBeUndefined();
 });
 it("el color de cada perfil es el del icono que ya se enseña", () => {

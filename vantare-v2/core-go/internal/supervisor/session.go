@@ -53,6 +53,7 @@ type Policy struct {
 //	Hub         | parado; reabrir Vantare lo reintenta | se cierra todo (ventana)
 //	Engineer    | parado hasta volver a abrir Vantare  | parado
 //	Relative    | parado hasta volver a abrir Vantare  | parado
+//	Motor       | parado hasta volver a abrir Vantare  | parado
 //	diagnóstico | nunca se reinicia                    | parado
 //
 // Al cerrar, solo matar al núcleo o a un worker cambia el código de salida.

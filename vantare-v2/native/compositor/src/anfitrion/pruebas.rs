@@ -930,6 +930,12 @@ fn argumentos_y_widgets() {
     let o = leer(&["--widgets", "relative", "--start-hidden"]).expect("ok");
     assert_eq!(o.widgets, [Kind::Relative]);
     assert!(o.comunes.start_hidden);
+    // Tal como lo arranca `core-go/internal/supervisor/run_windows.go`.
+    let mut lanzador = vec!["--fuente", "pipe:foto", "--control-stdin"];
+    lanzador.extend(["--nucleo", "C:/v/vantare-core.exe", "--producto"]);
+    assert!(leer(&lanzador).expect("todos").comunes.producto);
+    lanzador.extend(["--widgets", "relative"]);
+    assert_eq!(leer(&lanzador).expect("lista").widgets, [Kind::Relative]);
     let todos: Vec<Kind> = widgets::todos().iter().map(|d| d.tipo).collect();
     assert_eq!(leer(&[]).expect("ok").widgets, todos);
     for malo in [

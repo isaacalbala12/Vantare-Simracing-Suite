@@ -88,7 +88,7 @@ it("abre el buscador, un perfil y uno nuevo", () => {
 });
 it("plegado conserva los nombres para el lector y esconde los perfiles", () => {
   mount(true);
-  for (const name of ["Inicio", "Lanzador", "Buscar", "Ajustes", "MV, cuenta"])
+  for (const name of ["Inicio 2", "Lanzador", "Buscar", "Ajustes", "MV, cuenta"])
     expect(screen.getByRole("button", { name })).toBeTruthy();
   expect(screen.queryByRole("region", { name: "Perfiles" })).toBeNull();
 });

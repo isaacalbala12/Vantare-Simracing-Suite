@@ -91,13 +91,15 @@ export function LayoutPreview({
                   opacity: item.opacity / 100,
                 }}
               >
-                {photo && (
+                {photo ? (
                   <img
                     src={photo.src}
                     alt={t.decorative}
                     width={photo.width}
                     height={photo.height}
                   />
+                ) : (
+                  <WidgetThumb kind={item.kind} fit="fill" />
                 )}
               </div>
             );

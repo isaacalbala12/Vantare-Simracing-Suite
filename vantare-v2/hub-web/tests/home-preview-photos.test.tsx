@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type {
+  CanvasView,
   CoreStatus,
   HomeLayoutView,
   HomeView,
@@ -16,6 +17,7 @@ import { createMockHost, hello } from "../src/mock/host";
 import { HostProvider, offline } from "../src/renderer/app/Host";
 import { Client, HostFailure } from "../src/renderer/bridge/client";
 import { HomeLayout, type HomeProps } from "../src/renderer/ui/home/HomeLayout";
+import { LayoutPreview } from "../src/renderer/ui/home/LayoutPreview";
 import { useHomePhotos } from "../src/renderer/ui/home/useHomePhotos";
 import type { PreviewPhoto } from "../src/renderer/ui/studio/previewPhoto";
 
@@ -257,7 +259,7 @@ it.each(["limit", "missing", "protected"] as const)(
   },
 );
 it.each(["noDemo", "busy", "tooLarge", "denied", "captureFailed"])(
-  "is all-or-nothing for %s and never retries in the same visit",
+  "leaves only the failed widget as a drawing for %s and retries it on the next visit",
   async (mode) => {
     request.mockImplementation(async (value) => {
       if (value.method === "studio.get")
@@ -276,13 +278,19 @@ it.each(["noDemo", "busy", "tooLarge", "denied", "captureFailed"])(
       return image;
     });
     const ui = mount();
-    await waitFor(() => expect(photos()).toHaveLength(2));
-    await act(async () => {});
-    expect(screen.queryAllByRole("img")).toHaveLength(0);
+    await ready();
+    const made = () =>
+      screen.getAllByRole("img").map((node) => node.hasAttribute("src"));
+    expect(made()).toEqual(snapshot.instances.map((_, i) => i !== 1));
     const attempted = photos().length;
+    expect(attempted).toBe(snapshot.instances.length);
     ui.rerender(<Probe />);
     await act(async () => {});
     expect(photos()).toHaveLength(attempted);
+    ui.rerender(null);
+    ui.rerender(<Probe />);
+    await waitFor(() => expect(made().every(Boolean)).toBe(true));
+    expect(photos()).toHaveLength(attempted * 2);
   },
 );
 it("reuses exactly the last complete set across visits when only position/revision changes", async () => {
@@ -433,14 +441,39 @@ it("composes only confirmed snapshot geometry, preserving valid transparent PNG 
     `data:image/png;base64,${previewTransparentPng}`,
   );
 });
-it("does not expose a corrupt PNG or retry it", async () => {
+it("keeps the whole drawing when every PNG is corrupt, without retrying", async () => {
   decode.mockRejectedValue(new Error("bad PNG"));
   const ui = mount();
-  await waitFor(() => expect(decode).toHaveBeenCalledOnce());
+  await waitFor(() =>
+    expect(decode).toHaveBeenCalledTimes(snapshot.instances.length),
+  );
   expect(screen.queryAllByRole("img")).toHaveLength(0);
   ui.rerender(<Probe />);
   await act(async () => {});
-  expect(photos()).toHaveLength(1);
+  expect(photos()).toHaveLength(snapshot.instances.length);
+});
+it("draws the illustration of the one widget without a photo", () => {
+  const [first, second] = snapshot.instances;
+  const { container } = render(
+    <LayoutPreview
+      layout={layout}
+      photos={{
+        snapshot: {
+          ...snapshot,
+          instances: [first, second],
+          canvas: { width: 1920, height: 1080 } as CanvasView,
+        },
+        photos: new Map([[first.id, { src: "data:,", width: 1, height: 1 }]]),
+      }}
+    />,
+  );
+  const [photo, drawing] = container.querySelectorAll(
+    ".v-home-photo-layer > .v-home-widget",
+  );
+  expect(photo.querySelector("img")).not.toBeNull();
+  expect(photo.querySelector(".v-widget-thumbnail")).toBeNull();
+  expect(drawing.querySelector(".v-widget-thumbnail")).not.toBeNull();
+  expect(drawing.getAttribute("aria-label")).toBeTruthy();
 });
 
 it("captures every one of many distinct instances even when their kinds repeat", async () => {

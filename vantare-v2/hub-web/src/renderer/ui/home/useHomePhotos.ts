@@ -124,7 +124,12 @@ export function useHomePhotos(
           account,
           snapshot.instances.map((item) => [item.id, previewFingerprint(item)]),
         ]);
-        if (cache.getQueryData<RetainedPhotos>(homePhotosKey)?.key === key) {
+        const prior = cache.getQueryData<RetainedPhotos>(homePhotosKey);
+        // A widget left without a photo gets another chance on the next visit.
+        if (
+          prior?.key === key &&
+          prior.photos.size === snapshot.instances.length
+        ) {
           setComplete({ key, layoutKey, snapshot });
           return;
         }
@@ -135,21 +140,24 @@ export function useHomePhotos(
         });
         for (const item of snapshot.instances) {
           if (!valid()) return;
-          const response = await client.request({
-            method: "preview.render",
-            target: {
-              kind: "instance",
-              id: item.id,
-              baseRevision: snapshot.revision,
-            },
-            scene: "demo",
-            scale: "1",
-          });
+          const photo = await client
+            .request({
+              method: "preview.render",
+              target: {
+                kind: "instance",
+                id: item.id,
+                baseRevision: snapshot.revision,
+              },
+              scene: "demo",
+              scale: "1",
+            })
+            .then((response) => (valid() ? decodePhoto(response) : undefined))
+            // Only this widget keeps its drawing.
+            .catch(() => undefined);
           if (!valid()) return;
-          const photo = await decodePhoto(response);
-          if (!photo || !valid()) return;
-          staged.set(item.id, photo);
+          if (photo) staged.set(item.id, photo);
         }
+        if (!staged.size) return;
         cache.setQueryData<RetainedPhotos>(homePhotosKey, {
           key,
           photos: new Map(staged),
@@ -157,7 +165,7 @@ export function useHomePhotos(
         });
         setComplete({ key, layoutKey, snapshot });
       } catch {
-        // All-or-nothing: every failure leaves the drawing until the next visit.
+        // Without Studio every widget keeps its drawing until the next visit.
       } finally {
         staged.clear();
       }

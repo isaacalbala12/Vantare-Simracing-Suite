@@ -57,6 +57,7 @@ type draftHeader struct {
 type draftOp struct {
 	person, path  string
 	observed, doc []byte // no se modifican: se comparten con la sesión
+	raw           []byte // si lo hay, se escribe tal cual: no es un borrador
 }
 
 // drafts escribe los borradores en una goroutine propia, de uno en uno.
@@ -139,7 +140,7 @@ func (w *drafts) flush() {
 	w.mu.Unlock()
 	for file, op := range batch {
 		if err := w.write(file, op); err != nil {
-			log.Printf("vantare: no se pudo conservar el borrador de estrategia: %v", err)
+			log.Printf("vantare: no se pudo escribir %s: %v", filepath.Base(file), err)
 		}
 	}
 }
@@ -151,6 +152,9 @@ func (w *drafts) write(path string, op *draftOp) error {
 		}
 		_ = os.Remove(path + ".lock")
 		return nil
+	}
+	if op.raw != nil {
+		return files.Save(path, op.raw, files.Replace, files.Options{Limit: draftLimit})
 	}
 	header, err := json.Marshal(draftHeader{draftVersion, op.person, op.path, fingerprint(op.observed), hash(op.doc)})
 	if err != nil {
@@ -380,6 +384,7 @@ func (s *state) keep() {
 		return
 	}
 	t.last = key
+	s.keepReserve()
 	if t.file == "" {
 		t.file = t.writer.path(s.person)
 	}
@@ -389,7 +394,7 @@ func (s *state) keep() {
 		if path == s.primary() {
 			path = ""
 		}
-		t.writer.put(t.file, &draftOp{s.person, path, s.observed, s.doc.Bytes()})
+		t.writer.put(t.file, &draftOp{person: s.person, path: path, observed: s.observed, doc: s.doc.Bytes()})
 		t.kept = true
 	case t.kept:
 		// Guardado o descartado.

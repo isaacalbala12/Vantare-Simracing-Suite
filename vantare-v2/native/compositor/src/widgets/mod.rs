@@ -12,6 +12,7 @@ use crate::receta::Carga;
 pub mod car_damage_visual;
 pub mod delta;
 pub mod fuel_strategy;
+pub mod input_telemetry;
 pub mod pedals;
 #[cfg(all(test, windows))]
 mod pruebas;
@@ -71,6 +72,7 @@ static TODOS: &[Definicion] = &[
     car_damage_visual::DEFINICION,
     radar::DEFINICION,
     standings::DEFINICION,
+    input_telemetry::DEFINICION,
 ];
 
 pub fn todos() -> &'static [Definicion] {

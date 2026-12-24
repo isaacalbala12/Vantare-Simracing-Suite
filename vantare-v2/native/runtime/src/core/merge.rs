@@ -279,7 +279,7 @@ fn sanitize_player(player: &mut Player) {
         stint,
         delta_optimal_s,
         delta_leader_s,
-        lap_invalid: _, // bool: no requiere saneamiento numérico.
+        lap_invalid: _,   // bool: no requiere saneamiento numérico.
         live_strategy: _, // Este núcleo no la calcula.
     } = player;
     finite(delta_optimal_s);

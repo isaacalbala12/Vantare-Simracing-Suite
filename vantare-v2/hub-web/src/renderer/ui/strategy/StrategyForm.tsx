@@ -219,7 +219,10 @@ export function useStrategyForm(
   rejected?: Errors,
 ) {
   const [typed, setTyped] = useDraft<Values | undefined>(key, undefined);
-  const values = typed ?? initialValues;
+  // un circuito sin elegir toma el conocido, aunque llegue después
+  const values = typed
+    ? { ...typed, track: typed.track || initialValues.track }
+    : initialValues;
   const [errors, setErrors] = useState<Errors>(rejected ?? {});
 
   const focusErrors = useCallback(
@@ -249,7 +252,7 @@ export function useStrategyForm(
   }
 
   function change(key: Field, value: string) {
-    setTyped((prev) => ({ ...(prev ?? initialValues), [key]: value }));
+    setTyped({ ...values, [key]: value });
     if (errors[key] && !validation(key, value))
       setErrors((prev) => ({ ...prev, [key]: undefined }));
   }

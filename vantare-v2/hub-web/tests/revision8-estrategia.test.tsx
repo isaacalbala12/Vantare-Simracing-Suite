@@ -58,6 +58,8 @@ const tree = (cache: QueryClient, section: "strategy" | "home") => (
 async function writeInTheWizard() {
   const host = createMockHost("strategy-empty");
   state.client = {
+    listen: () => () => {},
+    subscribe: () => () => {},
     request: async (request: Request) => {
       const reply = host({ kind: "request", id: 1, request });
       if (reply?.kind === "response") return reply.result;

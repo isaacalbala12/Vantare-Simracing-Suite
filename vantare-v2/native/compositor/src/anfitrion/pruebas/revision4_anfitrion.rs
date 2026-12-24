@@ -242,7 +242,13 @@ fn revision4_falla_anadir_un_widget_en_pausa_ensena_sus_datos() {
                 foto.sequence += 1;
                 nucleo.publish(Arc::new(foto.clone())).expect("publica");
                 let f = canal.siguiente(Duration::from_millis(100));
-                llegan += usize::from(f.is_some());
+                // Solo cuentan las que ya traen lo pedido: con el equipo cargado
+                // llegan antes varias de las de antes.
+                let pedida = m.demanda().mask();
+                llegan += usize::from(
+                    f.as_ref()
+                        .is_some_and(|f| f.demand.mask() & pedida == pedida),
+                );
                 if let Some(f) = &f {
                     m.traer(&f.demand);
                 }
@@ -295,9 +301,8 @@ fn revision4_falla_anadir_un_widget_en_pausa_ensena_sus_datos() {
 // ------------------------------------------------------------------- trazas
 
 /// Con el rendimiento de fábrica (40 por segundo) y el núcleo a 60, el dominio
-/// corta la traza en cada foto saltada: no queda línea. Igual en el actual.
+/// cortaba la traza en cada foto saltada y no quedaba línea.
 #[test]
-#[ignore = "falla hoy, y también en el programa actual"]
 fn revision4_falla_la_traza_se_ve_con_el_rendimiento_de_fabrica() {
     let mut malos = Vec::new();
     for (tipo, nombre) in [

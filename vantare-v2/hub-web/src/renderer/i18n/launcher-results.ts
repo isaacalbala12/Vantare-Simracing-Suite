@@ -4,7 +4,7 @@ export const resultsText = {
   missingApp: "Aplicación fuera del catálogo",
   steps: "Lo que abre, en orden",
   title: "Última vez",
-  unknown: "No se sabe cómo acabó la última vez.",
+  unknown: "No hay datos de la última vez.",
   unsupported: "Esta versión de Vantare no dice qué pasó con cada aplicación.",
   unavailable: "No hay un resultado confirmado que se pueda repetir.",
   profile: "Lanzamiento del perfil",

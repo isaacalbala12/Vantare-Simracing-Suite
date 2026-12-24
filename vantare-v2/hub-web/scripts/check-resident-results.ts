@@ -18,7 +18,7 @@ export async function prepareResidentResults(page: Page, state: string) {
   if (state === "timeout") await page.clock.install();
   await page.getByRole("button", { name: /^Lanzador$/ }).click();
   await page
-    .getByRole("heading", { name: "Creador de Contenido", exact: true })
+    .getByRole("region", { name: "Creador de Contenido", exact: true })
     .waitFor();
   const button = page.getByRole("button", {
     name: controlText.retryAll,
@@ -101,26 +101,16 @@ export async function prepareResidentResults(page: Page, state: string) {
       exact: true,
     });
     assert.equal(await list.locator("li").count(), residentStepLimit);
-    await list.focus();
-    await until(
-      () => list.evaluate((node) => node === document.activeElement),
-      5000,
-      "overflow list is keyboard focusable",
-    );
-    await page.keyboard.press("ArrowRight");
-    await until(
-      () => list.evaluate((node) => node.scrollLeft > 0),
-      5000,
-      "ArrowRight scrolls the real step list",
-    );
+    // La lista es vertical: quien se desliza es el cuerpo de la ficha.
+    const body = page.locator(".v-launcher-card-body");
     const last = list.locator("li").last();
     await last.scrollIntoViewIfNeeded();
-    const bounds = await list.boundingBox(),
+    const bounds = await body.boundingBox(),
       item = await last.boundingBox();
     assert.ok(bounds && item);
     assert.ok(
-      item.x >= bounds.x - 1 &&
-        item.x + item.width <= bounds.x + bounds.width + 1,
+      item.y >= bounds.y - 1 &&
+        item.y + item.height <= bounds.y + bounds.height + 1,
       "last step remains accessible",
     );
   }

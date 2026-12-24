@@ -269,7 +269,7 @@ export function LauncherProfiles({
     : undefined;
   const failedName =
     profile && failedStep ? apps(profile)[failedStep.index]?.name : undefined;
-  const results = control?.results.kind === "known" && (
+  const results = control && (
     <ResidentResults
       control={control}
       view={view}
@@ -292,281 +292,289 @@ export function LauncherProfiles({
     "remove",
   ];
   return (
-    <Page>
-      <PageHead
-        title={
-          !profile
-            ? text.emptyTitle
-            : view.running
-              ? text.runningHeading(profile.name)
-              : text.heading(profile.name, profile.apps.length)
-        }
-        detail={
-          !profile
-            ? undefined
-            : view.running && knownResults
-              ? text.opened(opened, knownResults.steps.length)
-              : profile.imported
-                ? text.importedHelp
-                : profile.description || undefined
-        }
-        actions={
-          profile && (
-            <>
-              {showCancel ? (
-                <Tooltip
-                  id={`${help}-cancel-tooltip`}
-                  label={
-                    cancelReason
-                      ? controlText[cancelReason]
-                      : controlText.cancelHelp
-                  }
-                >
-                  <span>
-                    <Button
-                      disabled={!control}
-                      focusableWhenDisabled
-                      aria-disabled={!!cancelReason}
-                      aria-describedby={[
-                        control ? `${help}-cancel` : undefined,
-                        `${help}-cancel-tooltip`,
-                      ]
-                        .filter(Boolean)
-                        .join(" ")}
-                      onBlur={(event) => {
-                        if (
-                          event.relatedTarget instanceof HTMLElement &&
-                          event.relatedTarget !== document.body
-                        )
-                          cancelledHere.current = false;
-                      }}
-                      onClick={() => {
-                        if (control && cancelTarget && !cancelReason) {
-                          cancelledHere.current = true;
-                          void control.cancel(cancelTarget);
-                        }
-                      }}
-                    >
-                      {text.cancel}
-                    </Button>
-                  </span>
-                </Tooltip>
-              ) : (
-                <Tooltip
-                  id={`${help}-rehearse-tooltip`}
-                  label={
-                    rehearseReason
-                      ? controlText[rehearseReason]
-                      : controlText.rehearseHelp
-                  }
-                >
-                  <span>
-                    <Button
-                      variant="ghost"
-                      ref={rehearseButton}
-                      disabled={!control}
-                      focusableWhenDisabled
-                      aria-disabled={!!rehearseReason || pending}
-                      aria-describedby={[
-                        control ? `${help}-rehearse` : undefined,
-                        `${help}-rehearse-tooltip`,
-                      ]
-                        .filter(Boolean)
-                        .join(" ")}
-                      onClick={() => {
-                        if (
-                          control &&
-                          rehearseTarget &&
-                          !rehearseReason &&
-                          !pending
-                        )
-                          void control.rehearse(rehearseTarget);
-                      }}
-                    >
-                      {text.rehearse}
-                    </Button>
-                  </span>
-                </Tooltip>
-              )}
-              <Tooltip
-                id={launchBlocked ? `${help}-launch-${profile.id}` : undefined}
-                label={launchBlocked ? text.launchUnavailable : text.launch}
-              >
-                <span>
-                  <Button
-                    variant="primary"
-                    focusableWhenDisabled={launchBlocked}
-                    aria-describedby={
-                      launchBlocked ? `${help}-launch-${profile.id}` : undefined
-                    }
-                    disabled={launchBlocked}
-                    busy={pending}
-                    onClick={() => onLaunch(profile)}
-                  >
-                    <Glyph name="play" size={15} />
-                    {text.launch}
-                    {profile.favorite && <kbd>{text.favoriteKey}</kbd>}
-                  </Button>
-                </span>
-              </Tooltip>
-            </>
-          )
-        }
-      />
-      <h2 ref={headingRef} tabIndex={-1} className="v-sr-only">
-        {text.title}
-      </h2>
-      {control && profile && (
-        // Solo se lee en voz alta; a la vista basta con la ayuda del botón.
-        <p
-          id={`${help}-${showCancel ? "cancel" : "rehearse"}`}
-          className="v-resident-live"
-        >
-          {showCancel
-            ? cancelReason
-              ? controlText[cancelReason]
-              : controlText.cancelHelp
-            : rehearseReason
-              ? controlText[rehearseReason]
-              : controlText.rehearseHelp}
-        </p>
-      )}
-      {error && (
-        <Callout
-          tone="err"
-          title={error}
+    <div className="v-launcher-page v-launcher-fill">
+      <Page>
+        <PageHead
+          title={
+            !profile
+              ? text.emptyTitle
+              : view.running
+                ? text.runningHeading(profile.name)
+                : text.heading(profile.name, profile.apps.length)
+          }
+          detail={
+            !profile
+              ? undefined
+              : view.running && knownResults
+                ? text.opened(opened, knownResults.steps.length)
+                : profile.imported
+                  ? text.importedHelp
+                  : profile.description || undefined
+          }
           actions={
-            <Button disabled={pending} onClick={onReload}>
-              {text.reload}
-            </Button>
+            profile && (
+              <>
+                {showCancel ? (
+                  <Tooltip
+                    id={`${help}-cancel-tooltip`}
+                    label={
+                      cancelReason
+                        ? controlText[cancelReason]
+                        : controlText.cancelHelp
+                    }
+                  >
+                    <span>
+                      <Button
+                        disabled={!control}
+                        focusableWhenDisabled
+                        aria-disabled={!!cancelReason}
+                        aria-describedby={[
+                          control ? `${help}-cancel` : undefined,
+                          `${help}-cancel-tooltip`,
+                        ]
+                          .filter(Boolean)
+                          .join(" ")}
+                        onBlur={(event) => {
+                          if (
+                            event.relatedTarget instanceof HTMLElement &&
+                            event.relatedTarget !== document.body
+                          )
+                            cancelledHere.current = false;
+                        }}
+                        onClick={() => {
+                          if (control && cancelTarget && !cancelReason) {
+                            cancelledHere.current = true;
+                            void control.cancel(cancelTarget);
+                          }
+                        }}
+                      >
+                        {text.cancel}
+                      </Button>
+                    </span>
+                  </Tooltip>
+                ) : (
+                  <Tooltip
+                    id={`${help}-rehearse-tooltip`}
+                    label={
+                      rehearseReason
+                        ? controlText[rehearseReason]
+                        : controlText.rehearseHelp
+                    }
+                  >
+                    <span>
+                      <Button
+                        variant="ghost"
+                        ref={rehearseButton}
+                        disabled={!control}
+                        focusableWhenDisabled
+                        aria-disabled={!!rehearseReason || pending}
+                        aria-describedby={[
+                          control ? `${help}-rehearse` : undefined,
+                          `${help}-rehearse-tooltip`,
+                        ]
+                          .filter(Boolean)
+                          .join(" ")}
+                        onClick={() => {
+                          if (
+                            control &&
+                            rehearseTarget &&
+                            !rehearseReason &&
+                            !pending
+                          )
+                            void control.rehearse(rehearseTarget);
+                        }}
+                      >
+                        {text.rehearse}
+                      </Button>
+                    </span>
+                  </Tooltip>
+                )}
+                <Tooltip
+                  id={
+                    launchBlocked ? `${help}-launch-${profile.id}` : undefined
+                  }
+                  label={launchBlocked ? text.launchUnavailable : text.launch}
+                >
+                  <span>
+                    <Button
+                      variant="primary"
+                      focusableWhenDisabled={launchBlocked}
+                      aria-describedby={
+                        launchBlocked
+                          ? `${help}-launch-${profile.id}`
+                          : undefined
+                      }
+                      disabled={launchBlocked}
+                      busy={pending}
+                      onClick={() => onLaunch(profile)}
+                    >
+                      <Glyph name="play" size={15} />
+                      {text.launch}
+                      {profile.favorite && <kbd>{text.favoriteKey}</kbd>}
+                    </Button>
+                  </span>
+                </Tooltip>
+              </>
+            )
           }
         />
-      )}
-      {view.protected && <Callout tone="warn" title={text.protected} />}
-      {accepted && <Callout title={text.queued} />}
-      {profile ? (
-        <div className="v-launcher-split">
-          <ProfileList
-            view={view}
-            current={profile.id}
-            disabled={pending || view.running}
-            launchDisabled={
-              !!control?.busy || view.protected || pending || accepted
-            }
-            triggeredActions={onAction}
-            onSelect={onSelect}
-            onLaunch={onLaunch}
-            onEdit={onEdit}
-            onNew={onNew}
-          />
-          <section
-            className="v-launcher-card"
-            aria-label={
-              profile.imported
-                ? `${profile.name}, ${text.importedOrigin}`
-                : profile.name
-            }
+        <h2 ref={headingRef} tabIndex={-1} className="v-sr-only">
+          {text.title}
+        </h2>
+        {control && profile && (
+          // Solo se lee en voz alta; a la vista basta con la ayuda del botón.
+          <p
+            id={`${help}-${showCancel ? "cancel" : "rehearse"}`}
+            className="v-resident-live"
           >
-            <header>
-              <strong>{profile.name}</strong>
-              <Button
-                size="sm"
-                data-launcher-edit
-                disabled={
-                  !onEdit ||
-                  pending ||
-                  view.running ||
-                  view.protected ||
-                  control?.busy
-                }
-                onClick={() => onEdit?.(profile.id)}
-              >
-                {text.edit}
+            {showCancel
+              ? cancelReason
+                ? controlText[cancelReason]
+                : controlText.cancelHelp
+              : rehearseReason
+                ? controlText[rehearseReason]
+                : controlText.rehearseHelp}
+          </p>
+        )}
+        {error && (
+          <Callout
+            tone="err"
+            title={error}
+            actions={
+              <Button disabled={pending} onClick={onReload}>
+                {text.reload}
               </Button>
-              <MenuButton
-                label={text.more(profile.name)}
-                variant="ghost"
-                size="sm"
-                align="end"
-                chevron={false}
-                disabled={pending || view.protected || view.running}
-                items={items.map((id) => ({
-                  id,
-                  label:
-                    id === "favorite"
-                      ? profile.favorite
-                        ? actionText.unfavorite
-                        : actionText.favorite
-                      : id === "trigger"
-                        ? view.lmuTrigger === profile.id
-                          ? actionText.triggered
-                          : actionText.trigger
-                        : actionText[id],
-                  checked:
-                    id === "trigger" ? view.lmuTrigger === profile.id : false,
-                  danger: id === "remove",
-                  disabled: id === "duplicate" && !canDuplicate(view, profile),
-                  onSelect: () => onAction(profile, id),
-                }))}
-              >
-                {text.moreSymbol}
-              </MenuButton>
-            </header>
-            <div className="v-launcher-card-body">
-              {(notice || missing.length > 0) && (
-                <div className="v-launcher-notice" role="status">
-                  <Glyph name="triangle-alert" />
-                  <p>{notice}</p>
-                  {missing.length > 0 && onApplications && (
-                    <Button size="sm" onClick={onApplications}>
-                      {text.find}
-                    </Button>
-                  )}
-                </div>
-              )}
-              {/* Mientras abre, el estado ya va fila a fila. */}
-              {(!knownResults ||
-                (knownResults.outcome && knownResults.run !== skipped)) &&
-                results}
-              <ol className="v-launcher-chain" aria-label={resultsText.steps}>
-                {apps(profile).map((app, index) => {
-                  const state = knownResults?.steps.find(
-                    (step) => step.index === index,
-                  )?.state;
-                  return (
-                    // biome-ignore lint/suspicious/noArrayIndexKey: Read-only indexed sequence; repeated apps are valid.
-                    <li key={`${index}-${app.id}`}>
-                      <AppMark app={app} small />
-                      <strong>{app.name}</strong>
-                      {state ? (
-                        <small data-state={state}>
-                          {resultsText.states[state]}
-                        </small>
-                      ) : !app.available ? (
-                        <small data-state="failed">{text.unavailable}</small>
-                      ) : null}
-                    </li>
-                  );
-                })}
-              </ol>
-              {options}
-            </div>
-          </section>
-        </div>
-      ) : (
-        <>
-          <div>
-            <Button
-              variant="primary"
-              disabled={!onNew || pending || view.protected}
-              onClick={onNew}
+            }
+          />
+        )}
+        {view.protected && <Callout tone="warn" title={text.protected} />}
+        {accepted && <Callout title={text.queued} />}
+        {profile ? (
+          <div className="v-launcher-split">
+            <ProfileList
+              view={view}
+              current={profile.id}
+              disabled={pending || view.running}
+              launchDisabled={
+                !!control?.busy || view.protected || pending || accepted
+              }
+              triggeredActions={onAction}
+              onSelect={onSelect}
+              onLaunch={onLaunch}
+              onEdit={onEdit}
+              onNew={onNew}
+            />
+            <section
+              className="v-launcher-card"
+              aria-label={
+                profile.imported
+                  ? `${profile.name}, ${text.importedOrigin}`
+                  : profile.name
+              }
             >
-              {text.newProfile}
-            </Button>
+              <header>
+                <strong>{profile.name}</strong>
+                <Button
+                  size="sm"
+                  data-launcher-edit
+                  disabled={
+                    !onEdit ||
+                    pending ||
+                    view.running ||
+                    view.protected ||
+                    control?.busy
+                  }
+                  onClick={() => onEdit?.(profile.id)}
+                >
+                  {text.edit}
+                </Button>
+                <MenuButton
+                  label={text.more(profile.name)}
+                  variant="ghost"
+                  size="sm"
+                  align="end"
+                  chevron={false}
+                  disabled={pending || view.protected || view.running}
+                  items={items.map((id) => ({
+                    id,
+                    label:
+                      id === "favorite"
+                        ? profile.favorite
+                          ? actionText.unfavorite
+                          : actionText.favorite
+                        : id === "trigger"
+                          ? view.lmuTrigger === profile.id
+                            ? actionText.triggered
+                            : actionText.trigger
+                          : actionText[id],
+                    checked:
+                      id === "trigger" ? view.lmuTrigger === profile.id : false,
+                    danger: id === "remove",
+                    disabled:
+                      id === "duplicate" && !canDuplicate(view, profile),
+                    onSelect: () => onAction(profile, id),
+                  }))}
+                >
+                  {text.moreSymbol}
+                </MenuButton>
+              </header>
+              <div className="v-launcher-card-body">
+                {(notice || missing.length > 0) && (
+                  <div className="v-launcher-notice" role="status">
+                    <Glyph name="triangle-alert" />
+                    <p>{notice}</p>
+                    {missing.length > 0 && onApplications && (
+                      <Button size="sm" onClick={onApplications}>
+                        {text.find}
+                      </Button>
+                    )}
+                  </div>
+                )}
+                {/* Mientras abre, el estado ya va fila a fila. */}
+                {knownResults?.outcome &&
+                  knownResults.run !== skipped &&
+                  results}
+                <ol className="v-launcher-chain" aria-label={resultsText.steps}>
+                  {apps(profile).map((app, index) => {
+                    const state = knownResults?.steps.find(
+                      (step) => step.index === index,
+                    )?.state;
+                    return (
+                      // biome-ignore lint/suspicious/noArrayIndexKey: Read-only indexed sequence; repeated apps are valid.
+                      <li key={`${index}-${app.id}`}>
+                        <AppMark app={app} small />
+                        <strong>{app.name}</strong>
+                        {state ? (
+                          <small data-state={state}>
+                            {resultsText.states[state]}
+                          </small>
+                        ) : !app.available ? (
+                          <small data-state="failed">{text.unavailable}</small>
+                        ) : null}
+                      </li>
+                    );
+                  })}
+                </ol>
+                {options}
+                {!knownResults && results}
+              </div>
+            </section>
           </div>
-          {results}
-        </>
-      )}
-    </Page>
+        ) : (
+          <>
+            <div>
+              <Button
+                variant="primary"
+                disabled={!onNew || pending || view.protected}
+                onClick={onNew}
+              >
+                {text.newProfile}
+              </Button>
+            </div>
+            {results}
+          </>
+        )}
+      </Page>
+    </div>
   );
 }

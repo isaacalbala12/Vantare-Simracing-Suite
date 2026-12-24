@@ -76,7 +76,7 @@ it.each(["unsupported", "unknown"] as const)(
     expect(
       screen.getByText(
         kind === "unknown"
-          ? "No se sabe cómo acabó la última vez."
+          ? "No hay datos de la última vez."
           : "Esta versión de Vantare no dice qué pasó con cada aplicación.",
       ),
     ).toBeTruthy();

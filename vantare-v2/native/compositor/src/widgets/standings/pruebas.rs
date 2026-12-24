@@ -465,7 +465,7 @@ fn ancho_y_formato_del_piloto() {
 
 #[test]
 fn tono_acento_y_marca() {
-    let receta = |s: &Settings| Ajustes::de(s, Preferences::default()).diseno(1.0);
+    let receta = |s: &Settings| Ajustes::de(s, Preferences::default()).diseno(0, 1.0);
     let base = receta(&vantare());
     for otro in [
         Settings {
@@ -491,7 +491,7 @@ fn tono_acento_y_marca() {
 }
 
 #[test]
-fn cada_sesion_con_sus_columnas_en_la_misma_receta() {
+fn cada_sesion_con_sus_columnas() {
     let ajustes = Settings {
         columns: columnas(&["driverNumber", "driverName", "gap", "lastLap", "pit"]),
         practice_columns: columnas(&[
@@ -545,8 +545,8 @@ fn cada_sesion_con_sus_columnas_en_la_misma_receta() {
         let practica = w
             .ajustes
             .pagina(vantare_domain::widget_session::Session::Practice);
-        let m = w.modelo(&sin, momento(0.1));
-        assert_eq!(m["pagina"], super::paginas::NOMBRES[practica]);
+        w.modelo(&sin, momento(0.1));
+        assert_eq!(w.version_de_receta(), practica);
     }
     // Iguales o heredadas: una sola página.
     let heredadas = Settings {
@@ -824,7 +824,7 @@ fn eficiencia_columnas_formato_alineacion_y_plantilla() {
         c[1].style.align = lado.map(Into::into);
         serde_json::from_str::<Value>(
             &Ajustes::de(&con(Some(c)), Preferences::default())
-                .diseno(1.0)
+                .diseno(0, 1.0)
                 .receta,
         )
         .expect("receta")

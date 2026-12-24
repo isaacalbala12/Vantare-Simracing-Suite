@@ -297,7 +297,7 @@ fn vacio() -> Value {
         "final_texto": "",
         "grande_izquierda": "", "grande_izquierda_rotulo": "",
         "grande_derecha": "", "grande_derecha_rotulo": "", "grande_tono": "normal",
-        "grande_barra": false, "grande_puntos": [], "grande_relleno": "acento",
+        "grande_barra": false, "grande_largo": 0, "grande_relleno": "acento",
     });
     poner(
         &mut m,
@@ -324,10 +324,15 @@ fn vacio() -> Value {
             parte: None,
             relleno: "acento",
         };
-        nada.poner(&mut m, id, 0.0);
+        nada.poner(&mut m, id, |_| 0.0);
         m[format!("{id}_hay")] = json!(false);
     }
     m
+}
+
+/// Los píxeles de barra de una parte del todo.
+fn largo(a: &Ajustes, parte: f32) -> f32 {
+    (diseno::interior(a) * parte.clamp(0.0, 1.0) * a.zoom).round()
 }
 
 /// Un medidor del ampliado: valor grande, sufijo y barra.
@@ -342,7 +347,8 @@ struct Medidor {
 }
 
 impl Medidor {
-    fn poner(self, m: &mut Value, id: &str, interior: f32) {
+    /// `largo`: los píxeles de barra de cada parte.
+    fn poner(self, m: &mut Value, id: &str, largo: impl Fn(f32) -> f32) {
         let campos: Map<String, Value> = [
             ("hay", json!(true)),
             ("valor", json!(self.valor)),
@@ -351,14 +357,7 @@ impl Medidor {
             ("limita", json!(!self.limita.is_empty())),
             ("limita_texto", json!(self.limita)),
             ("barra", json!(self.parte.is_some())),
-            (
-                "puntos",
-                json!(
-                    self.parte
-                        .map(|p| diseno::barra(interior, diseno::BARRA_MEDIDOR, p))
-                        .unwrap_or_default()
-                ),
-            ),
+            ("largo", json!(self.parte.map_or(0.0, largo))),
             ("relleno", json!(self.relleno)),
         ]
         .into_iter()
@@ -524,7 +523,7 @@ fn compacto(m: &mut Value, v: &Vista<'_>, a: &Ajustes) {
             "grande_derecha_rotulo": derecha_rotulo,
             "grande_tono": tono,
             "grande_barra": parte.is_some(),
-            "grande_puntos": parte.map(|p| diseno::barra(diseno::interior(a), diseno::BARRA, p)).unwrap_or_default(),
+            "grande_largo": parte.map_or(0.0, |p| largo(a, p)),
             "grande_relleno": relleno,
         }),
     );
@@ -546,7 +545,7 @@ fn medidor_de_carga(m: &mut Value, service: &Service, a: &Ajustes) {
         parte: cargado(service),
         relleno: "carga",
     }
-    .poner(m, "carga", diseno::interior(a));
+    .poner(m, "carga", |p| largo(a, p));
 }
 
 /// Estándar durante el repostaje.
@@ -715,7 +714,6 @@ fn de_sesion(m: &mut Value, v: &Vista<'_>, sesion: Session) {
 }
 
 fn ampliado(m: &mut Value, v: &Vista<'_>, a: &Ajustes) {
-    let interior = diseno::interior(a);
     let limita = v.f.di("LIMITA", "LIMIT");
     if let Some(service) = &v.b.service {
         medidor_de_carga(m, service, a);
@@ -730,7 +728,7 @@ fn ampliado(m: &mut Value, v: &Vista<'_>, a: &Ajustes) {
             parte: parte(energia.level, Some(1.0)),
             relleno: if manda_litros { "litros" } else { "acento" },
         }
-        .poner(m, "energia", interior);
+        .poner(m, "energia", |p| largo(a, p));
     }
     Medidor {
         valor: litros(v.b.fuel.level, 1),
@@ -752,7 +750,7 @@ fn ampliado(m: &mut Value, v: &Vista<'_>, a: &Ajustes) {
             (false, _) => "litros",
         },
     }
-    .poner(m, "litros", interior);
+    .poner(m, "litros", |p| largo(a, p));
     casillas(m, v);
     consumo(m, v, a);
     ventana(m, v, a);

@@ -3,7 +3,7 @@
 use serde_json::{Value, json};
 use vantare_domain::widget_settings::look::{Accent, Tone};
 
-use super::modelo::{Ajustes, CENTRO, MEDIO, ajustado};
+use super::modelo::{Ajustes, CENTRO, MEDIO};
 use crate::comun::obra::{Diseno, Obra, alfa, caja, con, mapa, texto, visible};
 use crate::comun::vantare;
 
@@ -14,34 +14,9 @@ const CONTRATO: &str = include_str!("radar.modelo.json");
 /// Hasta dónde llega la luz lateral.
 const LUZ: f32 = 54.0;
 
-/// Caja absoluta con los bordes a píxel entero.
-fn cuadro(o: &Obra, [x, y, ancho, alto]: [f32; 4], radio: f32, fondo: &str) -> Value {
-    let px = |v: f32| ajustado(v, o.zoom);
-    json!({
-        "posicion": "absoluta", "izquierda": px(x), "arriba": px(y),
-        "ancho": px(x + ancho) - px(x), "alto": px(y + alto) - px(y),
-        "radio": o.px(radio), "fondo": fondo,
-    })
-}
-
 /// Un borde del grosor entero que pinta el programa actual, mitades hacia abajo.
 fn borde(o: &Obra, ancho: f32, color: &str) -> Value {
     json!({ "borde": { "ancho": (o.px(ancho) - 0.5).ceil().max(1.0), "color": color } })
-}
-
-/// `Diseno::cerrar` toma un degradado radial por un color: la luz sale con un
-/// color provisional y aquí se le pone el suyo.
-fn con_luces(mut diseno: Diseno) -> Diseno {
-    for (id, centro) in [("luz_izquierda", 0), ("luz_derecha", 1)] {
-        let radial = json!({ "radial": {
-            "centro": [centro, 0.5], "radio": [1, 0.55],
-            "paradas": [["$color.luz", 0], ["$color.sin_luz", 1]],
-        } });
-        diseno.receta = diseno
-            .receta
-            .replace(&format!("\"$color.{id}\""), &radial.to_string());
-    }
-    diseno
 }
 
 fn luz(o: &Obra, id: &str, izquierda: bool) -> Value {
@@ -55,7 +30,10 @@ fn luz(o: &Obra, id: &str, izquierda: bool) -> Value {
         "tipo": "caja", "id": id, "capa": true,
         "estilo": con(o.en(x, 0.0, LUZ, LADO), json!({
             "radio": radios, "opacidad": 0,
-            "fondo": format!("$color.{id}"),
+            "fondo": { "radial": {
+                "centro": [u8::from(!izquierda), 0.5], "radio": [1, 0.55],
+                "paradas": [[alfa("#f25a5a", 0.55), 0], [alfa("#f25a5a", 0.0), 1]],
+            } },
         })),
         "estados": [{ "cuando": id, "estilo": { "opacidad": 1 } }],
     })
@@ -71,7 +49,7 @@ fn rejilla(o: &Obra) -> Value {
             caja(
                 &format!("anillo_{i}"),
                 con(
-                    cuadro(o, sitio, r, "#00000000"),
+                    o.cuadro(sitio, r, "#00000000"),
                     borde(o, 1.0, &alfa("#ffffff", 0.07)),
                 ),
             )
@@ -80,11 +58,11 @@ fn rejilla(o: &Obra) -> Value {
     let linea = alfa("#ffffff", 0.05);
     hijos.push(caja(
         "cruz_v",
-        cuadro(o, [109.5, 8.0, 1.0, 204.0], 0.0, &linea),
+        o.cuadro([109.5, 8.0, 1.0, 204.0], 0.0, &linea),
     ));
     hijos.push(caja(
         "cruz_h",
-        cuadro(o, [8.0, 109.5, 204.0, 1.0], 0.0, &linea),
+        o.cuadro([8.0, 109.5, 204.0, 1.0], 0.0, &linea),
     ));
     for (id, dice, x) in [("metros_5", "5", 153.0), ("metros_10", "10 m", 193.0)] {
         hijos.push(texto(
@@ -106,15 +84,14 @@ fn rejilla(o: &Obra) -> Value {
 /// y se recolocan 30 veces por segundo.
 fn luna(o: &Obra) -> Value {
     let negro = alfa("#000000", 0.35);
-    caja("luna", cuadro(o, [3.0, 5.0, 10.0, 6.0], 2.0, &negro))
+    caja("luna", o.cuadro([3.0, 5.0, 10.0, 6.0], 2.0, &negro))
 }
 
 /// Los rivales, el hueco de cuando no hay posición y el coche del jugador.
 fn coches(o: &Obra) -> [Value; 3] {
     let (medio_ancho, medio_alto) = MEDIO;
     let esquina = [CENTRO - medio_ancho, CENTRO - medio_alto];
-    let hueco = cuadro(
-        o,
+    let hueco = o.cuadro(
         [esquina[0], esquina[1], 2.0 * medio_ancho, 2.0 * medio_alto],
         4.0,
         "#00000000",
@@ -152,7 +129,7 @@ fn faja(o: &Obra, id: &str, y: f32, cuando: &str, hijo: &Value) -> Value {
         json!({
             "tipo": "caja", "id": id, "capa": true,
             "estilo": con(
-                cuadro(o, [1.0, y, 218.0, 219.0 - y], 0.0, &alfa("#110f10", 0.92)),
+                o.cuadro([1.0, y, 218.0, 219.0 - y], 0.0, alfa("#110f10", 0.92)),
                 json!({ "direccion": "columna", "justificar": "centro" }),
             ),
             "hijos": [hijo],
@@ -193,11 +170,8 @@ pub fn diseno(_: &Ajustes, zoom: f32) -> Diseno {
         faja(&o, "faja", 190.0, "con_frase", &frase),
         faja(&o, "faja_aviso", 148.0, "con_aviso", &lineas),
     ];
-    let mut panel = vantare::panel(&o, LADO, vec![o.seccion("cuerpo", LADO, None, &hijos)]);
-    // Aquí el dibujo llega hasta abajo: el margen final sobra.
-    if let Some(secciones) = panel["hijos"].as_array_mut() {
-        secciones.pop();
-    }
+    // El dibujo llega hasta abajo.
+    let panel = vantare::panel_con(&o, LADO, vec![o.seccion("cuerpo", LADO, None, &hijos)], 0.0);
     let clases = o.valor("classes").as_array().cloned().unwrap_or_default();
     let color = |opacidad: f32| {
         mapa(&["hyper", "lmp", "gt", "otra"].map(|nombre| {
@@ -213,14 +187,6 @@ pub fn diseno(_: &Ajustes, zoom: f32) -> Diseno {
     let propios = json!({
         "cerca": color(0.92),
         "lejos": color(0.35),
-        "luz": alfa("#f25a5a", 0.55),
-        "sin_luz": alfa("#f25a5a", 0.0),
     });
-    con_luces(vantare::diseno(
-        &o,
-        ("radar", "radar/1"),
-        &panel,
-        propios,
-        CONTRATO,
-    ))
+    vantare::diseno(&o, ("radar", "radar/1"), &panel, propios, CONTRATO)
 }

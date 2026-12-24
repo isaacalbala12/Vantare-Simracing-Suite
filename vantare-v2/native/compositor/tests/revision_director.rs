@@ -318,7 +318,7 @@ impl Arbol {
         use std::collections::BTreeSet;
         for operacion in &lote.operaciones {
             match operacion {
-                Operacion::Comprobar => {}
+                Operacion::Comprobar | Operacion::Recortar { .. } => {}
                 Operacion::Crear { id, padre, orden } => {
                     assert!(!self.padres.contains_key(id));
                     assert!(padre.is_none_or(|p| self.padres.contains_key(&p)));

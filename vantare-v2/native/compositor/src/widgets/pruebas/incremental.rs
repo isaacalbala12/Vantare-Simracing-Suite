@@ -2,6 +2,7 @@
 //! cualquier widget, los mismos planos en cada paso. Lo incremental falla
 //! enseñando un dato viejo.
 use serde_json::Value;
+use vantare_domain::widget_settings::{Kind, delta::DELTA_TEMPLATE_CAPSULE};
 use vantare_domain::{Car, Gap, Quality, SessionKind};
 
 use super::*;
@@ -128,13 +129,24 @@ fn secuencias(d: &Definicion) -> Vec<Snapshot> {
     nombres.iter().flat_map(|n| escena(n)).collect()
 }
 
-/// Los de fábrica y, si los tiene, los dos aspectos.
+/// Los de fábrica y, si los tiene, los dos aspectos, el tamaño ampliado (sus
+/// barras) y la cápsula del Delta (su recorte).
 fn aspectos(d: &Definicion) -> Vec<Settings> {
     let fabrica = Settings::default_for(d.tipo);
     let mut todos = vec![fabrica.clone()];
-    for aspecto in ["vantare", "eficiencia"] {
+    let mut cambios = vec![
+        vec![("designSystem", "vantare")],
+        vec![("designSystem", "eficiencia")],
+        vec![("designSystem", "vantare"), ("size", "expanded")],
+    ];
+    if d.tipo == Kind::Delta {
+        cambios.push(vec![("templateId", DELTA_TEMPLATE_CAPSULE)]);
+    }
+    for cambio in cambios {
         let mut otro = serde_json::to_value(&fabrica).expect("ajustes");
-        otro["designSystem"] = aspecto.into();
+        for (campo, valor) in cambio {
+            otro[campo] = valor.into();
+        }
         if let Ok(s) = serde_json::from_value::<Settings>(otro)
             && !todos.contains(&s)
         {
@@ -155,10 +167,14 @@ fn seguir(
 ) {
     let mut w = estrenar(d, ajustes, Preferences::default());
     let mut e = Escena::nueva(w.receta(zoom).expect("receta").receta);
+    let mut version = w.version_de_receta();
     for (i, foto) in fotos.into_iter().enumerate() {
         let t = f64::from(u32::try_from(i).expect("pocas")) * cada;
         let mut m = w.modelo(&foto, en(t, zoom));
         m["en_garaje"] = Value::Bool(i % 41 == 40);
+        if std::mem::replace(&mut version, w.version_de_receta()) != version {
+            e = Escena::nueva(w.receta(zoom).expect("receta").receta);
+        }
         e.actualizar(&m, Instante(t), texto)
             .unwrap_or_else(|error| panic!("{:?}, paso {i}: {error}", d.tipo));
         e.comprobar(&m, texto);

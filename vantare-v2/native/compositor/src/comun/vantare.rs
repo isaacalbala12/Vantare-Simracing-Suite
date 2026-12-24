@@ -6,9 +6,16 @@ use serde_json::{Value, json};
 use super::obra::{Diseno, Obra, PAUSA, alfa, caja, con, lineal, mapa, texto, visible};
 
 /// El panel entero, de arriba abajo, con su margen final. Mide `ancho`.
-pub fn panel(o: &Obra, ancho: f32, mut secciones: Vec<Value>) -> Value {
+pub fn panel(o: &Obra, ancho: f32, secciones: Vec<Value>) -> Value {
+    panel_con(o, ancho, secciones, o.var("padding_y") + 1.0)
+}
+
+/// Lo mismo con otro margen debajo (0, ninguno).
+pub fn panel_con(o: &Obra, ancho: f32, mut secciones: Vec<Value>, margen: f32) -> Value {
     secciones.push(pausa(o, ancho));
-    secciones.push(o.seccion("base", o.var("padding_y") + 1.0, None, &[]));
+    if margen > 0.0 {
+        secciones.push(o.seccion("base", margen, None, &[]));
+    }
     let borde_acento = o.var("border_accent");
     let borde = if borde_acento > 0.0 {
         alfa(&o.acento(), borde_acento)
@@ -137,6 +144,11 @@ fn sistema(o: &Obra, propios: Value) -> Value {
     })
 }
 
+/// La salida cúbica de las barras de hoy: arranca rápido y frena al llegar.
+pub fn frenada(ms: f32) -> Value {
+    json!({ "duracion": ms, "curva": [1.0 / 3.0, 1, 2.0 / 3.0, 1] })
+}
+
 /// Franja de aviso (`Kit::band`); sin aviso solo queda el margen superior.
 pub fn franja(o: &Obra, ancho: f32) -> Value {
     let alto = o.g("banner_height");
@@ -239,7 +251,10 @@ pub fn marca(o: &Obra, h: f32, color: &str) -> Value {
     let alto = o.n("brand.symbol_height");
     json!({
         "tipo": "caja", "id": "marca_grupo",
-        "estilo": { "direccion": "fila", "alinear": "centro", "hueco": o.px(o.n("brand.gap")) },
+        "estilo": {
+            "direccion": "fila", "alinear": "inicio", "encoger": 0, "alto": o.px(h),
+            "hueco": o.px(o.n("brand.gap")),
+        },
         "hijos": [
             {
                 "tipo": "trazo", "id": "marca_simbolo",
@@ -247,12 +262,14 @@ pub fn marca(o: &Obra, h: f32, color: &str) -> Value {
                 "puntos": [[0.0, 1.0], [0.5, 0.0], [1.0, 1.0],
                            [33.0 / 46.0, 1.0], [0.5, 22.0 / 41.0], [13.0 / 46.0, 1.0]],
                 "estilo": {
-                    "ancho": o.px(alto * 46.0 / 41.0), "alto": o.px(alto),
+                    "ancho": o.px(alto * 46.0 / 41.0), "alto": o.px(alto), "encoger": 0,
+                    // A píxel entero, como sale hoy.
+                    "arriba": o.px((h - alto) / 2.0).floor(),
                     "fondo": o.color("brand.symbol"),
                 },
             },
             texto("marca", "VANTARE", json!({
-                "relleno": [o.px(2.0), 0, 0, 0],
+                "arriba": o.px(o.n("fonts.display_baseline")),
                 "tipo": o.display(o.n("brand.size"), o.n("brand.tracking"), h), "color": color,
             })),
         ],

@@ -12,15 +12,13 @@ use vantare_domain::widget_settings::look::{Accent, Look, Tone};
 use vantare_domain::widget_settings::pedals::Settings;
 use vantare_domain::{CarId, Session, Snapshot, SourceState, State};
 
+use crate::comun::obra::partir;
 use crate::comun::pausa::{Pausa, Pintado};
 
 /// `pedals::SIZE.1`, sin el aviso de pausa.
 pub const ALTO: f32 = 160.0;
 /// Nombres de los campos del modelo, de izquierda a derecha.
 pub const PEDALES: [&str; 3] = ["embrague", "freno", "gas"];
-/// La receta no admite un alto que venga del modelo: el relleno mide la suma de
-/// estos bits (1, 2, 4… píxeles) que el modelo enciende. Caben 1023 píxeles.
-pub const BITS: usize = 10;
 /// Letra del texto que sustituye a las barras (`sin_datos`).
 pub const MENSAJE: f32 = 11.0;
 
@@ -152,10 +150,10 @@ pub fn hueco(aspecto: Look, aviso: Aviso) -> (f32, f32) {
 }
 
 /// Alto del relleno en píxeles, con el porcentaje redondeado como su texto.
-pub fn relleno(valor: Option<f64>, (arriba, abajo): (f32, f32), zoom: f32) -> u32 {
+pub fn relleno(valor: Option<f64>, (arriba, abajo): (f32, f32), zoom: f32) -> f32 {
     let parte = valor.map_or(0.0, |v| (v.clamp(0.0, 1.0) * 100.0).round() as f32 / 100.0);
     let alto = parte * (abajo - arriba);
-    (ajustado(abajo, zoom) - ajustado(abajo - alto, zoom)) as u32
+    ajustado(abajo, zoom) - ajustado(abajo - alto, zoom)
 }
 
 /// Máximo de la última frenada; empieza de nuevo al volver a pisar.
@@ -270,11 +268,8 @@ fn modelo(c: &Contenido, pico: Option<f64>, pausa: bool, a: &Ajustes, zoom: f32)
         (vm.throttle, &vm.throttle_text),
     ];
     for (pedal, (valor, texto)) in PEDALES.iter().zip(valores) {
-        let alto = relleno(valor, hueco, zoom).min((1 << BITS) - 1);
         m.insert(format!("{pedal}_texto"), json!(texto));
-        for i in 0..BITS {
-            m.insert(format!("{pedal}_{i}"), json!(alto >> i & 1 == 1));
-        }
+        m.insert(format!("{pedal}_largo"), json!(relleno(valor, hueco, zoom)));
     }
     let pico = pico.filter(|_| a.pico);
     let y = pico.map_or(0.0, |p| {
@@ -317,34 +312,14 @@ pub fn modelo_de_texto(texto: &str, a: &Ajustes) -> Value {
         limitador: false,
     };
     let mut m = modelo(&vacio, None, false, a, 1.0);
-    let lineas: Vec<Value> = partir(texto, a.ancho() - 12.0)
-        .into_iter()
-        .enumerate()
-        .map(|(i, linea)| json!({ "id": i.to_string(), "texto": linea }))
-        .collect();
-    m["sin_mensaje"] = json!(lineas.is_empty());
-    m["mensaje"] = Value::Array(lineas);
+    // A ojo de lo que mide Inter, y las que caben en el panel.
+    let caben = (((a.ancho() - 12.0) / (MENSAJE * 0.58)) as usize).max(1);
+    let lineas = partir(texto, caben, 10);
+    m["sin_mensaje"] = json!(lineas == json!([]));
+    m["mensaje"] = lineas;
     if !texto.is_empty() {
         m["aviso"] = json!(Aviso::Ninguno.nombre());
         (m["aviso_1"], m["aviso_2"]) = (json!(""), json!(""));
     }
     m
-}
-
-/// Por palabras, a ojo de lo que mide Inter: el widget no puede medir texto.
-fn partir(texto: &str, ancho: f32) -> Vec<String> {
-    let caben = ((ancho / (MENSAJE * 0.58)) as usize).max(1);
-    let mut lineas: Vec<String> = Vec::new();
-    for palabra in texto.split_whitespace() {
-        match lineas.last_mut() {
-            Some(l) if l.chars().count() + 1 + palabra.chars().count() <= caben => {
-                l.push(' ');
-                l.push_str(palabra);
-            }
-            _ => lineas.push(palabra.to_owned()),
-        }
-    }
-    // Las que caben en el panel.
-    lineas.truncate(10);
-    lineas
 }

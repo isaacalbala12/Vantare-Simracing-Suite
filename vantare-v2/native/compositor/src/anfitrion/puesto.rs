@@ -86,6 +86,8 @@ pub struct Puesto<S> {
     reducido: bool,
     pub pendiente: bool,
     rehacer: bool,
+    /// La `version_de_receta` de la última tabla.
+    version: usize,
     /// La ventana se ha perdido y todavía no se ha atendido.
     pub fallo: Option<String>,
     perdidas: u32,
@@ -146,6 +148,7 @@ impl<S: Superficie> Puesto<S> {
             reducido,
             pendiente: true,
             rehacer: false,
+            version: 0,
             fallo: None,
             perdidas: 0,
             proximo_intento: 0.0,
@@ -241,7 +244,11 @@ impl<S: Superficie> Puesto<S> {
             reducido: self.reducido,
         };
         let gasto = Gasto::empezar();
-        self.tabla = self.con_widget(|w| w.modelo(&foto, momento)).map(Rc::new);
+        let hecho = self.con_widget(|w| (w.modelo(&foto, momento), w.version_de_receta()));
+        if let Some((_, version)) = hecho {
+            self.rehacer |= std::mem::replace(&mut self.version, version) != version;
+        }
+        self.tabla = hecho.map(|(m, _)| Rc::new(m));
         self.calculado = ahora;
         self.tarda += gasto.segundos();
     }

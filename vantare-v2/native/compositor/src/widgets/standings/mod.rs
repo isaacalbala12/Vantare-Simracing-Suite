@@ -2,9 +2,8 @@
 //! widget actual (`native/ui/src/standings`); aquí se eligen las filas, se
 //! formatean los textos y se recuerda lo que destella.
 //!
-//! Las columnas cambian con la sesión (#1564) y la receta solo se pide al
-//! cambiar los ajustes: lleva una **página** por cada juego de columnas distinto
-//! y el modelo dice cuál toca (`pagina`).
+//! Las columnas cambian con la sesión (#1564): hay una **página** por cada juego
+//! de columnas distinto y la receta es la de la que toca (`version_de_receta`).
 #![allow(
     clippy::cast_possible_truncation, // Medidas de unos miles de puntos.
     clippy::cast_precision_loss,
@@ -37,7 +36,6 @@ mod diseno;
 mod eficiencia;
 mod medidas;
 mod modelo;
-mod paginas;
 #[cfg(all(test, windows))]
 mod pruebas;
 
@@ -116,32 +114,10 @@ impl Ajustes {
         self.de_sesion[cual]
     }
 
-    fn vantare(&self) -> Vec<&modelo::Ajustes> {
-        self.paginas
-            .iter()
-            .filter_map(|(p, _)| match p {
-                Pagina::Vantare(a) => Some(a),
-                Pagina::Eficiencia(_) => None,
-            })
-            .collect()
-    }
-
-    fn eficiencia(&self) -> Vec<&eficiencia::Ajustes> {
-        self.paginas
-            .iter()
-            .filter_map(|(p, _)| match p {
-                Pagina::Eficiencia(a) => Some(&**a),
-                Pagina::Vantare(_) => None,
-            })
-            .collect()
-    }
-
-    fn diseno(&self, zoom: f32) -> Diseno {
-        let vantare = self.vantare();
-        if vantare.is_empty() {
-            eficiencia::diseno(&self.eficiencia(), self.es(), zoom)
-        } else {
-            diseno::diseno(&vantare, self.es(), zoom)
+    fn diseno(&self, pagina: usize, zoom: f32) -> Diseno {
+        match &self.paginas[pagina].0 {
+            Pagina::Vantare(a) => diseno::diseno(a, self.es(), zoom),
+            Pagina::Eficiencia(a) => eficiencia::diseno(a, self.es(), zoom),
         }
     }
 }
@@ -158,6 +134,8 @@ struct Contenido {
 
 struct Clasificacion {
     ajustes: Ajustes,
+    /// La página de lo último enseñado: de ella son la receta y `sin_datos`.
+    pagina: usize,
     pausa: Pausa<Ajustes, Contenido>,
     /// La última conocida: sin dato de sesión se sigue con ella.
     sesion: Cell<Session>,
@@ -171,6 +149,7 @@ impl Clasificacion {
     fn nueva() -> Self {
         Self {
             ajustes: Ajustes::de(&Opciones::default(), Preferences::default()),
+            pagina: 0,
             pausa: Pausa::default(),
             sesion: Cell::new(Session::Race),
             anterior: RefCell::default(),
@@ -202,7 +181,8 @@ impl Clasificacion {
     fn pintar(&mut self, c: &Contenido, momento: Momento, quieta: bool) -> Value {
         let es = self.ajustes.es();
         let quieta = quieta || momento.reducido;
-        let mut m = match &self.ajustes.paginas[c.pagina].0 {
+        self.pagina = c.pagina;
+        match &self.ajustes.paginas[c.pagina].0 {
             Pagina::Vantare(a) => {
                 let mut m = modelo::modelo(&c.tablero, a, es);
                 self.vantare
@@ -212,9 +192,7 @@ impl Clasificacion {
             Pagina::Eficiencia(a) => {
                 eficiencia::modelo(c, a, es, momento, &mut self.eficiencia, quieta)
             }
-        };
-        m["pagina"] = json!(paginas::NOMBRES[c.pagina]);
-        m
+        }
     }
 }
 
@@ -222,6 +200,7 @@ impl Widget for Clasificacion {
     fn ajustar(&mut self, ajustes: &Settings, prefs: Preferences) {
         if let Settings::Standings(ajustes) = ajustes {
             self.ajustes = Ajustes::de(ajustes, prefs);
+            self.pagina = self.ajustes.pagina(self.sesion.get());
         }
     }
 
@@ -240,7 +219,7 @@ impl Widget for Clasificacion {
     }
 
     fn receta(&self, zoom: f32) -> Result<Carga, String> {
-        let d = self.ajustes.diseno(zoom);
+        let d = self.ajustes.diseno(self.pagina, zoom);
         receta::cargar_con_recursos(
             ("clasificacion.receta.json", &d.receta),
             ("clasificacion.sistema.json", &d.sistema),
@@ -255,6 +234,10 @@ impl Widget for Clasificacion {
                 .collect::<Vec<_>>()
                 .join("\n")
         })
+    }
+
+    fn version_de_receta(&self) -> usize {
+        self.pagina
     }
 
     fn modelo(&mut self, foto: &dyn Foto, momento: Momento) -> Value {
@@ -284,11 +267,11 @@ impl Widget for Clasificacion {
 
     fn sin_datos(&self, texto: &str) -> Value {
         let vacio = Snapshot::default();
-        let pagina = self.ajustes.pagina(self.sesion.get());
+        let pagina = self.pagina;
         let (ajustes, contenido) = &self.ajustes.paginas[pagina];
         let tablero = project_cached(&vacio, self.ajustes.prefs, contenido, None);
         let es = self.ajustes.es();
-        let mut m = match ajustes {
+        match ajustes {
             Pagina::Vantare(a) => {
                 let mut m = modelo::modelo(&tablero, a, es);
                 modelo::avisar(&mut m, texto);
@@ -311,9 +294,7 @@ impl Widget for Clasificacion {
                 m["mensaje"] = json!(texto);
                 m
             }
-        };
-        m["pagina"] = json!(paginas::NOMBRES[pagina]);
-        m
+        }
     }
 
     fn activo(&self) -> bool {

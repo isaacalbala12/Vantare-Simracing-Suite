@@ -178,7 +178,7 @@ fn visitar(
                     visitar_pintura(p, origen, Rol::Borde, indice, f)?;
                 }
             }
-            Dibujo::Trazo { relleno, .. } => {
+            Dibujo::Trazo { relleno, .. } | Dibujo::Barra { relleno, .. } => {
                 visitar_pintura(relleno, origen, Rol::Fondo, indice, f)?;
             }
             Dibujo::Figura { relleno, borde, .. } => {

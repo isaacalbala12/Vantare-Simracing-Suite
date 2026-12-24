@@ -9,17 +9,11 @@ const CRUCE_S: f64 = 0.7;
 /// Extremo izquierdo y ancho del relleno, en partes de la pista entera.
 pub type Relleno = [f32; 2];
 
-#[derive(Clone, Copy)]
-enum Tramo {
-    /// Eficiencia: los dos extremos, en línea recta.
-    Relleno { de: Relleno, a: Relleno },
-    /// Vantare: el valor con signo (−1..1), con frenada cúbica.
-    Barra { de: f32, a: f32, dura: f64 },
-}
-
 #[derive(Clone, Default)]
 pub struct Movimiento {
-    tramo: Option<(f64, Tramo)>,
+    /// Eficiencia: cuándo empezó el relleno a moverse, de dónde y a dónde. El de
+    /// Vantare lo desliza la compositora.
+    tramo: Option<(f64, Relleno, Relleno)>,
     avisos: Vec<(f64, Event)>,
     cruce: Option<(f64, Tone)>,
     lado: Option<Tone>,
@@ -28,16 +22,6 @@ pub struct Movimiento {
 pub fn geometria(b: &Board) -> Relleno {
     let p = b.progress.unwrap_or(0.0);
     [0.5 + p.min(0.0) * 0.5, p.abs() * 0.5]
-}
-
-/// Nada de lo que enseña Vantare ha cambiado.
-fn mismo_dibujo(a: &Board, b: &Board) -> bool {
-    (a.source_state, a.player_present, a.banner, a.reference)
-        == (b.source_state, b.player_present, b.banner, b.reference)
-        && (a.reference_lap_s, a.delta_s, a.phase, a.predicted_s)
-            == (b.reference_lap_s, b.delta_s, b.phase, b.predicted_s)
-        && (a.lap, a.sector, &a.sectors, a.best_lap_s)
-            == (b.lap, b.sector, &b.sectors, b.best_lap_s)
 }
 
 fn lado(tono: Tone) -> Option<Tone> {
@@ -104,58 +88,28 @@ impl Movimiento {
             self.tramo = None;
         } else if antes.progress != b.progress {
             let a = geometria(b);
-            self.tramo = Some((ahora, Tramo::Relleno { de, a }));
+            self.tramo = Some((ahora, de, a));
         }
     }
 
-    /// Vantare: un tablero nuevo, con el valor de su barra. Sin tablero
-    /// anterior, aparece ya en su sitio.
-    pub fn vantare(&mut self, antes: Option<&Board>, b: &Board, (a, dura): (f32, f64), ahora: f64) {
-        let mut de = a;
-        if let Some(antes) = antes {
-            de = self.barra(ahora);
-            self.observar(antes, b, ahora);
-            if mismo_dibujo(antes, b) {
-                return;
-            }
-            if matches!((antes.best_lap_s, b.best_lap_s), (Some(x), Some(y)) if y < x - 1e-6) {
-                self.avisar(ahora, Event::PersonalBest);
-            }
-        }
-        self.tramo = Some((ahora, Tramo::Barra { de, a, dura }));
-    }
-
-    pub fn barra(&self, ahora: f64) -> f32 {
-        match self.tramo {
-            Some((t0, Tramo::Barra { de, a, dura })) => {
-                let t = parte(ahora - t0, dura);
-                mezcla(de, a, 1.0 - (1.0 - t).powi(3))
-            }
-            Some((t0, Tramo::Relleno { de, a })) => {
-                let t = parte(ahora - t0, RELLENO_S);
-                let ancho = mezcla(de[1], a[1], t);
-                if mezcla(de[0], a[0], t) < 0.5 {
-                    -2.0 * ancho
-                } else {
-                    2.0 * ancho
-                }
-            }
-            None => 0.0,
+    /// Vantare: un tablero nuevo.
+    pub fn vantare(&mut self, antes: Option<&Board>, b: &Board, ahora: f64) {
+        self.tramo = None;
+        let Some(antes) = antes else { return };
+        self.observar(antes, b, ahora);
+        if matches!((antes.best_lap_s, b.best_lap_s), (Some(x), Some(y)) if y < x - 1e-6) {
+            self.avisar(ahora, Event::PersonalBest);
         }
     }
 
     pub fn relleno(&self, b: &Board, ahora: f64) -> Relleno {
-        match self.tramo {
-            Some((t0, Tramo::Relleno { de, a })) => {
+        self.tramo.map_or_else(
+            || geometria(b),
+            |(t0, de, a)| {
                 let t = parte(ahora - t0, RELLENO_S);
                 [mezcla(de[0], a[0], t), mezcla(de[1], a[1], t)]
-            }
-            Some((_, Tramo::Barra { .. })) => {
-                let v = self.barra(ahora);
-                [0.5 + v.min(0.0) * 0.5, v.abs() * 0.5]
-            }
-            None => geometria(b),
-        }
+            },
+        )
     }
 
     /// El aviso a la vista; el fundido de salida lo pone el diseño.
@@ -183,24 +137,13 @@ impl Movimiento {
             .map_or(0.0, |(t, _)| 1.0 - parte(ahora - t, dura))
     }
 
-    /// Movimiento reducido en Vantare: la barra en su sitio y sin destello.
+    /// Movimiento reducido en Vantare: sin destello.
     pub fn asentar(&mut self) {
-        match &mut self.tramo {
-            Some((_, Tramo::Relleno { de, a })) => *de = *a,
-            Some((_, Tramo::Barra { de, a, .. })) => *de = *a,
-            None => {}
-        }
         self.avisos.retain(|a| a.1 != Event::PersonalBest);
     }
 
     /// La barra se está moviendo.
     pub fn mueve(&self, ahora: f64) -> bool {
-        match self.tramo {
-            Some((t, Tramo::Relleno { .. })) => ahora - t < RELLENO_S,
-            Some((t, Tramo::Barra { de, a, dura })) => {
-                de.to_bits() != a.to_bits() && ahora - t < dura
-            }
-            None => false,
-        }
+        self.tramo.is_some_and(|(t, ..)| ahora - t < RELLENO_S)
     }
 }

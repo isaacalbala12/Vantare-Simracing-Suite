@@ -2,7 +2,6 @@
   "modelo": "clasificacion/1",
   "campos": {
     "en_garaje": "bool",
-    "pagina": { "enum": ["a", "b", "c"] },
     "esperando": "bool",
     "pausa": "bool",
     "pausa_texto": "texto",

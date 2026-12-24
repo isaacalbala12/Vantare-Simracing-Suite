@@ -7,8 +7,8 @@ use crate::comun::obra::{Diseno, Obra, alfa, caja, con, mapa, texto, visible};
 use crate::comun::vantare;
 
 /// Altos de barra de `styles/vantare.json` (`fuel.bar` y `fuel.gauge_bar`).
-pub const BARRA: f32 = 6.0;
-pub const BARRA_MEDIDOR: f32 = 8.0;
+const BARRA: f32 = 6.0;
+const BARRA_MEDIDOR: f32 = 8.0;
 /// Alto de la caja de la ventana de parada.
 const TRAMO: f32 = 8.0;
 
@@ -95,15 +95,6 @@ fn redondeado(x: f32, y: f32, ancho: f32, alto: f32, radio: f32) -> Vec<f32> {
         .collect()
 }
 
-/// El relleno de una barra hasta `parte`; vacía no pinta nada.
-pub fn barra(ancho: f32, alto: f32, parte: f32) -> Vec<f32> {
-    let lleno = (ancho * parte.clamp(0.0, 1.0)).round();
-    if lleno <= 0.0 {
-        return Vec::new();
-    }
-    redondeado(0.0, 0.0, lleno, alto, alto / 2.0)
-}
-
 /// La caja de la ventana de parada; medio punto adentro, por su borde.
 pub fn tramo(ancho: f32, desde: f32, hasta: f32) -> Vec<f32> {
     let largo = ((hasta - desde) * ancho).max(4.0).round().min(ancho);
@@ -167,11 +158,8 @@ pub fn diseno(a: &Ajustes, zoom: f32) -> Diseno {
     }
     // Después de lo demás: va encima de la franja común.
     secciones.push(bandera(&o, ancho));
-    let mut raiz = vantare::panel(&o, ancho, secciones);
     // Aquí el borde de 1 punto va dentro del margen, no fuera como en el Relative.
-    if let Some(base) = raiz["hijos"].as_array_mut().and_then(|h| h.last_mut()) {
-        base["estilo"]["alto"] = json!(o.px(o.var("padding_y")));
-    }
+    let raiz = vantare::panel_con(&o, ancho, secciones, o.var("padding_y"));
     vantare::diseno(
         &o,
         ("combustible", "combustible/1"),
@@ -289,7 +277,7 @@ fn bandera(o: &Obra, ancho: f32) -> Value {
     )
 }
 
-/// La pista de una barra y su relleno (`<id>_puntos`, `<id>_relleno`).
+/// La pista de una barra y su relleno (`<id>_largo`, `<id>_relleno`).
 fn barra_en(o: &Obra, id: &str, (x, y): (f32, f32), (ancho, alto): (f32, f32)) -> Value {
     visible(
         json!({
@@ -298,11 +286,12 @@ fn barra_en(o: &Obra, id: &str, (x, y): (f32, f32), (ancho, alto): (f32, f32)) -
                 "fondo": o.color("fuel.track"), "radio": o.px(alto / 2.0),
             })),
             "hijos": [{
-                "tipo": "linea", "id": format!("{id}_lleno"), "de": format!("{id}_puntos"),
-                "vista": [ancho, alto], "cerrada": true,
+                "tipo": "barra", "id": format!("{id}_lleno"),
                 "estilo": con(o.en(0.0, 0.0, ancho, alto), json!({
                     "fondo": format!("$color.relleno.{{{id}_relleno}}"),
+                    "radio": o.px(alto / 2.0), "largo": format!("{{{id}_largo}}"),
                 })),
+                "transiciones": { "largo": vantare::frenada(o.n("motion.reorder_ms")) },
             }],
         }),
         &format!("{id}_barra"),

@@ -49,6 +49,12 @@ pub trait Widget {
     fn tamano(&self) -> (f32, f32);
     /// El diseño para los ajustes de ahora, ya validado.
     fn receta(&self, zoom: f32) -> Result<Carga, String>;
+    /// Cambia cuando la receta de antes ya no vale para el último modelo (otras
+    /// columnas con otra sesión): el anfitrión la vuelve a pedir. Que se quede
+    /// quieta en marcha: rehacerla corta los movimientos.
+    fn version_de_receta(&self) -> usize {
+        0
+    }
     /// El modelo de esta foto. El anfitrión pone después `en_garaje`.
     fn modelo(&mut self, foto: &dyn Foto, momento: Momento) -> Value;
     /// El modelo sin datos, con un texto: «Esperando al simulador», sin acceso.

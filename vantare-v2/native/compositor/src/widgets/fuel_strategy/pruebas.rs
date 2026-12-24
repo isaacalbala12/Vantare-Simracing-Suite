@@ -215,10 +215,15 @@ fn las_filas_de_historial_van_en_una_o_dos_columnas() {
         assert_eq!((filas.len(), &m["dos_columnas"]), (hay, &dos.into()));
         assert_eq!(filas[0]["vuelta"], "VUELTA 9", "la más reciente, primero");
         if let Some(quinta) = filas.get(4) {
+            // Empieza en 254,5: la capa, a píxel entero; el medio, por dentro.
             assert_eq!(
                 (quinta["x"].as_f64(), quinta["y"].as_f64()),
-                (Some(255.0), Some(0.0))
+                (Some(254.0), Some(0.0))
             );
+            assert_eq!(quinta["segunda"], true);
+        }
+        if dos {
+            assert!(receta(&ajustes).1.contains("6.5"), "el medio punto");
         }
     }
 }

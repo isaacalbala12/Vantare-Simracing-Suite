@@ -6,6 +6,7 @@ use vantare_domain::format::{Language, Preferences, percent};
 use vantare_domain::widget_settings::car_damage_visual::Settings;
 use vantare_domain::{Session, Snapshot, State};
 
+use crate::comun::obra::partir;
 use crate::comun::pausa::{Pausa, Pintado};
 
 /// Zonas de las cifras, de arriba abajo; las ruedas van aparte.
@@ -132,29 +133,8 @@ pub fn modelo_de_texto(texto: &str, a: &Ajustes) -> Value {
     let mut m = modelo(&project(&Snapshot::default(), a.prefs), false, a);
     if !texto.is_empty() {
         m["con_aviso"] = json!(true);
-        m["aviso"] = partir(texto);
+        m["aviso"] = partir(texto, CABEN, 10);
         m["estado"] = json!("");
     }
     m
-}
-
-/// Por palabras y a ojo: el widget no puede medir texto. Una prueba comprueba
-/// que los avisos reales caben.
-fn partir(texto: &str) -> Value {
-    let mut lineas: Vec<String> = Vec::new();
-    for palabra in texto.split_whitespace() {
-        match lineas.last_mut() {
-            Some(l) if l.chars().count() + 1 + palabra.chars().count() <= CABEN => {
-                l.push(' ');
-                l.push_str(palabra);
-            }
-            _ => lineas.push(palabra.to_owned()),
-        }
-    }
-    lineas
-        .iter()
-        .take(10)
-        .enumerate()
-        .map(|(i, l)| json!({ "id": i.to_string(), "texto": l }))
-        .collect()
 }

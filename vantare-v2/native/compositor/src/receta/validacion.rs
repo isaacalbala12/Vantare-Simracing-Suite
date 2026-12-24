@@ -277,7 +277,9 @@ impl Validador<'_> {
                     self.medida(&v["ancho"], &format!("{p}/ancho"), campos);
                     self.pintura(&v["color"], &format!("{p}/color"), campos);
                 }
-                "opacidad" | "x" | "y" | "escala" | "giro" => {
+                k if compuesta(k)
+                    || k == "ancho" && v.as_str().is_some_and(|s| s.starts_with('{')) =>
+                {
                     if let Some(s) = v
                         .as_str()
                         .filter(|s| s.starts_with('{') && s.ends_with('}'))
@@ -496,6 +498,7 @@ impl Validador<'_> {
     fn validar_tipo_nodo(&mut self, n: &Nodo, p: &str) {
         if ![
             "caja", "texto", "lista", "trazo", "linea", "camino", "arco", "imagen", "traza",
+            "barra",
         ]
         .contains(&n.tipo.as_str())
         {
@@ -503,7 +506,7 @@ impl Validador<'_> {
                 &format!("{p}/tipo"),
                 Causa::Tipo,
                 "Tipo de nodo desconocido",
-                "Usa caja, texto, lista, trazo, linea, camino, arco, imagen o traza.",
+                "Usa caja, texto, lista, trazo, linea, camino, arco, imagen, traza o barra.",
             );
         }
         if n.tipo == "trazo"
@@ -573,6 +576,9 @@ impl Validador<'_> {
             ("hasta", n.hasta.is_some(), &["arco"]),
             ("recurso", n.recurso.is_some(), &["imagen"]),
             ("traza", n.traza.is_some(), &["traza"]),
+            ("crece", n.crece.is_some(), &["barra"]),
+            ("recorta", n.recorta, &["caja"]),
+            ("estilo/largo", n.estilo.largo.is_some(), &["barra"]),
         ] {
             if puesto && !tipos.contains(&tipo) {
                 self.error(
@@ -611,6 +617,14 @@ impl Validador<'_> {
                 Causa::Tipo,
                 "Figura sin color",
                 "Usa borde (grosor y color de la línea), fondo (relleno) o ambos.",
+            );
+        }
+        if tipo == "barra" && (n.estilo.borde.is_some() || n.estilo.sombra.is_some()) {
+            self.error(
+                &format!("{p}/estilo"),
+                Causa::Tipo,
+                "La barra no lleva borde ni sombra",
+                "Se estira sin repintarse: ponlos en una caja debajo.",
             );
         }
         if ["imagen", "traza"].contains(&tipo)
@@ -701,7 +715,7 @@ pub(super) fn escalar(c: &Campo) -> bool {
     }
 }
 pub(crate) fn compuesta(p: &str) -> bool {
-    matches!(p, "opacidad" | "x" | "y" | "escala" | "giro")
+    super::programa::propiedad(p).is_some()
 }
 fn identificador(s: &str) -> bool {
     let mut c = s.chars();

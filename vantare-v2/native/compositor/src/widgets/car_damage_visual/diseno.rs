@@ -29,17 +29,6 @@ const JUNTAS: &str = "M60 54V124M30 124H90";
 const JUNTA_DELANTERA: &str = "M30 54.2841H90";
 const CABINA: &str = "M52 62Q60 50 68 62V92Q60 98 52 92Z";
 
-/// Caja absoluta con los bordes a píxel entero, mitades hacia arriba:
-/// `efficiency::rect` del programa actual.
-fn cuadro(o: &Obra, [x, y, ancho, alto]: [f32; 4], radio: f32, fondo: &str) -> Value {
-    let px = |v: f32| (v * o.zoom + 0.5).floor();
-    json!({
-        "posicion": "absoluta", "izquierda": px(x), "arriba": px(y),
-        "ancho": px(x + ancho) - px(x), "alto": px(y + alto) - px(y),
-        "radio": o.px(radio), "fondo": fondo,
-    })
-}
-
 fn banda(o: &Obra, a: &Ajustes) -> Value {
     let dice = if a.es() {
         "REVISA EL COCHE"
@@ -49,7 +38,7 @@ fn banda(o: &Obra, a: &Ajustes) -> Value {
     visible(
         json!({
             "tipo": "caja", "id": "banda",
-            "estilo": cuadro(o, [1.0, 1.0, 198.0, 22.0], 9.0, "#b52b35"),
+            "estilo": o.cuadro([1.0, 1.0, 198.0, 22.0], 9.0, "#b52b35"),
             "hijos": [texto("banda_texto", dice, con(
                 o.en(MARGEN - 1.0, 1.0 + o.n("fonts.display_baseline"), 180.0, 18.0),
                 json!({ "tipo": o.display(12.0, 1.4, 18.0), "color": o.c("text") }),
@@ -88,11 +77,11 @@ fn cabecera(o: &Obra, a: &Ajustes) -> Vec<Value> {
         } else {
             alfa("#ffffff", 0.03)
         };
-        nodos.push(caja(id, cuadro(o, [x, 28.0, 44.0, 24.0], 4.0, &fondo)));
+        nodos.push(caja(id, o.cuadro([x, 28.0, 44.0, 24.0], 4.0, &fondo)));
         if elegida {
             nodos.push(caja(
                 "ficha_elegida",
-                cuadro(o, [x + 1.0, 29.0, 42.0, 22.0], 3.0, "#51272c"),
+                o.cuadro([x + 1.0, 29.0, 42.0, 22.0], 3.0, "#51272c"),
             ));
         }
         nodos.push(texto(
@@ -136,7 +125,7 @@ fn coche(o: &Obra, a: &Ajustes) -> Vec<Value> {
     {
         nodos.push(caja(
             &format!("rueda_{i}"),
-            cuadro(o, [x0 + x * k, y0 + y * k, 8.8, 24.64], 3.0, "#5a5052"),
+            o.cuadro([x0 + x * k, y0 + y * k, 8.8, 24.64], 3.0, "#5a5052"),
         ));
     }
     nodos.push(camino(
@@ -157,7 +146,7 @@ fn coche(o: &Obra, a: &Ajustes) -> Vec<Value> {
     if a.aero {
         nodos.push(caja(
             "aleron",
-            cuadro(o, [68.32, 212.56, 63.36, 7.92], 2.0, &alfa("#ffffff", 0.09)),
+            o.cuadro([68.32, 212.56, 63.36, 7.92], 2.0, alfa("#ffffff", 0.09)),
         ));
     }
     if a.aero && a.porcentaje {
@@ -187,12 +176,7 @@ fn cifras(o: &Obra, a: &Ajustes) -> Vec<Value> {
         }
         nodos.push(caja(
             &format!("raya_{i}"),
-            cuadro(
-                o,
-                [MARGEN, y + 39.0, 176.0, 1.0],
-                0.0,
-                &alfa("#ffffff", 0.06),
-            ),
+            o.cuadro([MARGEN, y + 39.0, 176.0, 1.0], 0.0, alfa("#ffffff", 0.06)),
         ));
         nodos.push(texto(
             &format!("rotulo_{i}"),
@@ -266,7 +250,7 @@ pub fn diseno(a: &Ajustes, zoom: f32) -> Diseno {
     hijos.push(aviso);
     hijos.push(caja(
         "raya",
-        cuadro(&o, [MARGEN, 244.0, 176.0, 1.0], 0.0, &alfa("#ffffff", 0.08)),
+        o.cuadro([MARGEN, 244.0, 176.0, 1.0], 0.0, alfa("#ffffff", 0.08)),
     ));
     hijos.push(texto(
         "estado",
@@ -276,11 +260,13 @@ pub fn diseno(a: &Ajustes, zoom: f32) -> Diseno {
             json!({ "tipo": o.fuente("Inter", 400, 11.0, 0.3, 16.0), "color": o.c("muted") }),
         ),
     ));
-    let mut panel = vantare::panel(&o, ANCHO, vec![o.seccion("cuerpo", ALTO, None, &hijos)]);
-    // Aquí el dibujo llega hasta abajo: el margen final sobra.
-    if let Some(secciones) = panel["hijos"].as_array_mut() {
-        secciones.pop();
-    }
+    // El dibujo llega hasta abajo.
+    let panel = vantare::panel_con(
+        &o,
+        ANCHO,
+        vec![o.seccion("cuerpo", ALTO, None, &hijos)],
+        0.0,
+    );
     let colores = |opacidad: f32| mapa(&TONOS.map(|(tono, color)| (tono, alfa(color, opacidad))));
     let propios = json!({ "tono": colores(1.0), "zona": colores(0.22) });
     vantare::diseno(&o, ("danos", "danos/1"), &panel, propios, CONTRATO)

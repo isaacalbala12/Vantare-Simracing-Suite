@@ -4,7 +4,6 @@
 #![allow(clippy::trivially_copy_pass_by_ref, clippy::many_single_char_names)]
 use serde_json::{Value, json};
 
-use super::diseno::separadores;
 use super::modelo::Ajustes;
 use crate::comun::eficiencia::{self as comun, APAGADO, Obra, TINTA};
 use crate::comun::obra::{Diseno, PAUSA, caja, con, lineal, mapa, visible};
@@ -12,8 +11,6 @@ use crate::comun::obra::{Diseno, PAUSA, caja, con, lineal, mapa, visible};
 pub const ANCHO: f32 = 280.0;
 const ALTO: f32 = 96.0;
 pub const TAMANO: (f32, f32) = (ANCHO, ALTO + PAUSA);
-/// Lo que asoma el brillo de la cápsula a cada lado de la barra.
-pub const COLA: f32 = 18.0;
 const GANA: &str = "#7fb686";
 const PIERDE: &str = "#d95360";
 
@@ -134,7 +131,8 @@ fn nota(o: &Obra) -> Value {
     )
 }
 
-/// El relleno, que se mueve con `barra_x` y mide lo que sumen sus separadores.
+/// El relleno, que se mueve con `barra_x` y mide `barra_ancho`. Se repinta: lleva
+/// su brillo, y una sombra no se puede estirar.
 fn relleno(o: &Obra, (y, alto): (f32, f32), (fuerte, debil): (f32, f32), radio: f32) -> Value {
     let capsula = fuerte > 1.0;
     let fuerte = fuerte.min(1.0);
@@ -168,14 +166,13 @@ fn relleno(o: &Obra, (y, alto): (f32, f32), (fuerte, debil): (f32, f32), radio: 
         "tipo": "caja", "id": "relleno",
         "estilo": {
             "posicion": "absoluta", "izquierda": 0, "arriba": o.px(y), "alto": o.px(alto),
-            "direccion": "fila", "x": "{barra_x}",
+            "ancho": "{barra_ancho}", "x": "{barra_x}",
         },
         "estados": [
             { "cuando": "tono=gana", "estilo": aspecto(GANA, true) },
             { "cuando": "tono=pierde", "estilo": aspecto(PIERDE, false) },
             { "cuando": "tono=neutro", "estilo": aspecto(TINTA, false) },
         ],
-        "hijos": separadores("b", o.px(131.0)),
     })
 }
 
@@ -333,11 +330,10 @@ fn capsula(o: &Obra) -> Vec<Value> {
         "tipo": "caja", "id": "pastilla_fondo",
         "estilo": {
             "posicion": "absoluta", "izquierda": 0, "arriba": o.px(31.0), "alto": o.px(27.0),
-            "direccion": "fila", "x": "{pastilla_x}",
+            "ancho": "{fondo_ancho}", "x": "{pastilla_x}",
             "radio": o.px(13.0), "fondo": alfa("#121216", 0.92),
             "borde": { "ancho": o.px(1.0), "color": "$color.borde_tono.{tono}" },
         },
-        "hijos": separadores("p", o.px(ANCHO)),
     }));
     hijos.push(json!({
         "tipo": "caja", "id": "linea",
@@ -360,42 +356,29 @@ fn capsula(o: &Obra) -> Vec<Value> {
     hijos
 }
 
-/// El brillo de la barra dentro de la pista. Hoy es una sombra recortada; una
-/// receta no puede recortar, así que son dos colas y un cuerpo.
+/// El brillo de la barra, recortado a la pista.
 fn brillo(o: &Obra) -> Value {
-    let cola = |id: &str, campo: &str, x: Value, entra: bool| {
-        let aspecto = |color: &str| {
-            let (de, a) = if entra { (0.0, 0.08) } else { (0.08, 0.0) };
-            json!({ "fondo": lineal(90.0, &alfa(color, de), &alfa(color, a)) })
-        };
-        let mut e = json!({
-            "posicion": "absoluta", "arriba": 0, "ancho": o.px(COLA), "alto": o.px(17.0),
-        });
-        e[if entra { "izquierda" } else { "derecha" }] = x;
-        let nodo = json!({
-            "tipo": "caja", "id": id, "estilo": e,
-            "estados": [
-                { "cuando": "tono=gana", "estilo": aspecto(GANA) },
-                { "cuando": "tono=pierde", "estilo": aspecto(PIERDE) },
-            ],
-        });
-        visible(nodo, campo)
+    let de = |color: &str| {
+        json!({ "sombra": { "sombra": {
+            "color": alfa(color, 0.45), "desenfoque": o.px(10.0), "x": 0, "y": 0,
+        } } })
     };
-    let cuerpo = |c: &str| json!({ "fondo": alfa(c, 0.12) });
-    let mut hijos = separadores("b", o.px(131.0));
-    hijos.push(cola("cola_a", "cola_izquierda", json!(o.px(-COLA)), true));
-    hijos.push(cola("cola_b", "cola_derecha", json!(o.px(-COLA)), false));
     json!({
-        "tipo": "caja", "id": "brillo_barra",
-        "estilo": {
-            "posicion": "absoluta", "izquierda": 0, "arriba": o.px(8.0), "alto": o.px(17.0),
-            "direccion": "fila", "x": "{barra_x}",
-        },
-        "estados": [
-            { "cuando": "tono=gana", "estilo": cuerpo(GANA) },
-            { "cuando": "tono=pierde", "estilo": cuerpo(PIERDE) },
-        ],
-        "hijos": hijos,
+        "tipo": "caja", "id": "brillo", "recorta": true,
+        "estilo": o.en(10.0, 8.0, 260.0, 17.0),
+        "hijos": [{
+            "tipo": "caja", "id": "brillo_barra",
+            "estilo": {
+                "posicion": "absoluta", "izquierda": o.px(-10.0), "arriba": o.px(3.0),
+                "ancho": "{barra_ancho}", "alto": o.px(11.0),
+                "radio": o.px(3.0), "x": "{barra_x}",
+            },
+            "estados": [
+                { "cuando": "tono=gana", "estilo": de(GANA) },
+                { "cuando": "tono=pierde", "estilo": de(PIERDE) },
+                { "cuando": "tono=neutro", "estilo": de(TINTA) },
+            ],
+        }],
     })
 }
 

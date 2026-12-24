@@ -55,6 +55,9 @@ impl super::Plataforma {
                     id: *id,
                     rect: capa.rect,
                 });
+                if let Some(radios) = capa.recorte {
+                    operaciones.push(Operacion::Recortar { id: *id, radios });
+                }
                 if !capa.dibujos.is_empty() {
                     operaciones.push(Operacion::Pintar {
                         id: *id,

@@ -8,8 +8,9 @@ use super::{
 use crate::receta::{
     Programa,
     programa::{
-        Aparicion, Bucle, Campo, Campos, Condicion, Contenido, Contexto, EstiloBase, NodoPrograma,
-        Pintadas, REPOSO, Sombra, Texto, Transiciones, cambios,
+        Aparicion, Bucle, Campo, Campos, Condicion, Contenido, Contexto, EstiloBase, NOMBRES,
+        NodoPrograma, PROPIEDADES, Pintadas, REPOSO, Sombra, Texto, Transiciones, cambios,
+        numero_modelo,
     },
 };
 use serde_json::Value;
@@ -44,7 +45,9 @@ pub(crate) struct Plano {
     pub dibujos: Arc<[Dibujo]>,
     pub origenes: Arc<[(u16, u8)]>,
     pub pintadas: Arc<[Arc<Pintadas>]>,
-    pub valores: [f32; 5],
+    pub valores: [f32; PROPIEDADES.len()],
+    /// Las esquinas de la caja a la que se recorta, con lo que lleva dentro.
+    pub recorte: Option<[f32; 4]>,
     pub visible: bool,
     pub transiciones: Arc<Transiciones>,
     pub entrada: Option<Arc<Aparicion>>,
@@ -63,7 +66,7 @@ struct Expandido {
     alineacion: capas::Alineacion,
     visible: bool,
     bucle: Option<Arc<Bucle>>,
-    valores: [f32; 5],
+    valores: [f32; PROPIEDADES.len()],
 }
 /// Un nodo de la foto anterior. Recuerda qué campos leyó: si ninguno cambia, ni
 /// él ni lo que tiene debajo se vuelve a mirar.
@@ -296,16 +299,27 @@ impl Expansion<'_> {
         nodo: &Nodo,
         visible_raiz: Option<&Condicion>,
     ) -> Result<Expandido, ErrorModelo> {
-        let (estilo, bucle, visible) = Self::estado(n, c, visible_raiz)?;
+        let (mut estilo, bucle, visible) = Self::estado(n, c, visible_raiz)?;
+        if let Some(r) = &estilo.ancho {
+            let p = format_args!("{}/estilo/ancho", n.puntero);
+            let ancho = numero_modelo(r.leer(c, p)?, p)?;
+            if ancho < 0.0 {
+                return Err(ErrorModelo::enlace(&p.to_string()));
+            }
+            estilo.to_mut().layout.size.width = Dimension::length(ancho);
+        }
         let mut valores = REPOSO;
         for (i, v) in estilo.valores.iter().enumerate() {
-            valores[i] = v.evaluar(c, format_args!("{}/estilo/{}", n.puntero, nombre(i)))?;
+            valores[i] = v.evaluar(c, format_args!("{}/estilo/{}", n.puntero, NOMBRES[i]))?;
         }
         if !(0.0..=1.0).contains(&valores[0]) {
             return Err(ErrorModelo::enlace(&format!(
                 "{}/estilo/opacidad",
                 n.puntero
             )));
+        }
+        if valores[5] < 0.0 {
+            return Err(ErrorModelo::enlace(&format!("{}/estilo/largo", n.puntero)));
         }
         if !visible {
             valores[0] = 0.0;
@@ -316,6 +330,7 @@ impl Expansion<'_> {
             Contenido::Texto(t) => texto = Some(Self::texto(n, t, &estilo, c)?),
             Contenido::Caja(_)
             | Contenido::Trazo(_)
+            | Contenido::Barra(_)
             | Contenido::Imagen(_)
             | Contenido::Lista { .. } => {}
             Contenido::Figura(f) => {
@@ -677,6 +692,7 @@ fn capa(
         origenes,
         pintadas,
         valores: e.valores,
+        recorte: n.recorta.then_some(e.radios),
         visible: e.visible,
         transiciones: n.transiciones.clone(),
         entrada: aparece.entrada.clone(),
@@ -705,6 +721,7 @@ fn dibujar(n: &NodoPrograma, nodo: &Nodo, salida: &mut Dibujado) -> Result<(), E
             Dibujo::Figura { .. } => 7,
             Dibujo::Imagen { .. } => 8,
             Dibujo::Traza { .. } => 9,
+            Dibujo::Barra { .. } => 10,
         };
         salida.1.push((n.id, clase));
         salida.2.push(n.transiciones.pintadas.clone());
@@ -745,6 +762,15 @@ fn dibujos(
                 rect,
                 puntos: puntos.to_vec(),
                 relleno,
+            });
+        }
+    } else if let Contenido::Barra(crece) = &programa.contenido {
+        if let Some(relleno) = fondo {
+            salida.push(Dibujo::Barra {
+                rect,
+                radios: n.radios,
+                relleno,
+                crece: *crece,
             });
         }
     } else if let Contenido::Figura(f) = &programa.contenido {
@@ -817,13 +843,4 @@ fn dibujos(
         });
     }
     Ok(())
-}
-fn nombre(i: usize) -> &'static str {
-    match i {
-        0 => "opacidad",
-        1 => "x",
-        2 => "y",
-        3 => "escala",
-        _ => "giro",
-    }
 }

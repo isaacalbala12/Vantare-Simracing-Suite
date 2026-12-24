@@ -19,6 +19,7 @@ mod medicion;
 mod ordenar;
 pub use ordenar::MotivoOrden;
 mod pintar;
+mod recorte;
 mod recuperar;
 #[cfg(test)]
 #[allow(clippy::many_single_char_names)] // Pruebas de la revisión independiente.
@@ -69,7 +70,7 @@ use windows::{
             },
             DirectComposition::{
                 DCOMPOSITION_BITMAP_INTERPOLATION_MODE_LINEAR, DCOMPOSITION_OPACITY_MODE_LAYER,
-                DCompositionCreateDevice3, IDCompositionDesktopDevice,
+                DCompositionCreateDevice3, IDCompositionDesktopDevice, IDCompositionRectangleClip,
                 IDCompositionRotateTransform, IDCompositionScaleTransform, IDCompositionSurface,
                 IDCompositionTarget, IDCompositionVisual, IDCompositionVisual2,
                 IDCompositionVisual3,
@@ -273,6 +274,11 @@ struct Capa {
     curvas: HashMap<Propiedad, Curva>,
     superficie: Option<(IDCompositionSurface, (u32, u32))>,
     cinta: Option<traza::Cinta>,
+    /// Las esquinas con que se recorta la capa entera.
+    recorte: Option<[f32; 4]>,
+    clip: Option<IDCompositionRectangleClip>,
+    /// El estirado de una barra.
+    estira: Option<IDCompositionScaleTransform>,
 }
 struct Salida {
     ventana: ventana::Ventana,
@@ -536,6 +542,7 @@ impl Plataforma {
                         Operacion::Crear { id, .. } => format!("Crear {}", id.0),
                         Operacion::Colocar { id, .. } => format!("Colocar {}", id.0),
                         Operacion::Pintar { id, .. } => format!("Pintar {}", id.0),
+                        Operacion::Recortar { id, .. } => format!("Recortar {}", id.0),
                         Operacion::Fijar { id, .. } => format!("Fijar {}", id.0),
                         Operacion::Animar { id, .. } => format!("Animar {}", id.0),
                         Operacion::Quitar { id } => format!("Quitar {}", id.0),
@@ -747,6 +754,9 @@ impl Plataforma {
                 curvas: HashMap::new(),
                 superficie: None,
                 cinta: None,
+                recorte: None,
+                clip: None,
+                estira: None,
             },
         );
         Ok(())
@@ -783,9 +793,13 @@ impl Plataforma {
                     c.giro.SetCenterY2(rect.alto / 2.0)?;
                 }
                 if cambia_tamano {
+                    if let Some(radios) = c.recorte {
+                        self.recortar(*id, radios)?;
+                    }
                     self.repintar(*id)?;
                 }
             }
+            Operacion::Recortar { id, radios } => self.recortar(*id, *radios)?,
             Operacion::Pintar { id, dibujos } => {
                 self.capas
                     .get_mut(id)
@@ -898,10 +912,6 @@ impl Plataforma {
         // a píxeles: compensar aquí evita escalar dos veces el contenido D2D.
         // SAFETY: interfaces de contenido del mismo dispositivo y del mismo hilo.
         unsafe {
-            let escala_contenido = self.dispositivo.CreateScaleTransform()?;
-            escala_contenido.SetScaleX2(96.0 / dpi)?;
-            escala_contenido.SetScaleY2(96.0 / dpi)?;
-            c.contenido.SetTransform(&escala_contenido)?;
             c.contenido.SetOffsetX2(tinta.izquierda)?;
             c.contenido.SetOffsetY2(tinta.arriba)?;
             c.contenido.SetContent(&superficie)?;
@@ -913,6 +923,8 @@ impl Plataforma {
             .iter()
             .any(|d| matches!(d, Dibujo::CapaD3d11 { .. }))
             .then_some(instante);
+        self.escalar_contenido(id, dpi)?;
+        self.poner_largo(id)?;
         self.pintados += 1;
         self.superficies_creadas += u64::from(nueva);
         #[cfg(test)]
@@ -927,6 +939,9 @@ impl Plataforma {
         let c = self.capas.get_mut(&id).ok_or(Error::Capa(id))?;
         c.curvas.remove(&p);
         c.valores.insert(p, v);
+        if p == Propiedad::Largo {
+            return self.poner_largo(id);
+        }
         // SAFETY: la capa posee sus visuales/transforms vivos en el hilo COM creador.
         unsafe {
             match p {
@@ -938,6 +953,7 @@ impl Plataforma {
                     c.escala.SetScaleY2(v)?;
                 }
                 Propiedad::Giro => c.giro.SetAngle2(v)?,
+                Propiedad::Largo => {}
             }
         }
         Ok(())
@@ -947,18 +963,15 @@ impl Plataforma {
         // SAFETY: estadísticas del dispositivo vivo, frecuencia QPC del mismo reloj.
         let frecuencia = unsafe { self.dispositivo.GetFrameStatistics()? }.timeFrequency;
         let (programa, efectiva) = self.opciones.curva_finita(curva, frecuencia)?;
-        let (fin, final_) = programa.fin.ok_or(Error::CurvaInvalida)?;
-        // SAFETY: las interfaces son del mismo dispositivo; el programa ya está validado.
+        self.animaciones_programadas += 1;
+        let c = self.capas.get_mut(&id).ok_or(Error::Capa(id))?;
+        c.curvas.insert(p, efectiva);
+        if p == Propiedad::Largo {
+            return self.poner_largo(id);
+        }
+        let animacion = recorte::animacion(&self.dispositivo, &programa, (1.0, 0.0))?;
+        // SAFETY: las interfaces son del mismo dispositivo.
         unsafe {
-            let animacion = self.dispositivo.CreateAnimation()?;
-            animacion.SetAbsoluteBeginTime(programa.comienzo_qpc)?;
-            for (offset, [a, b, c, d]) in programa.cubicos {
-                animacion.AddCubic(offset, a, b, c, d)?;
-            }
-            animacion.End(fin, final_)?;
-            self.animaciones_programadas += 1;
-            let c = self.capas.get_mut(&id).ok_or(Error::Capa(id))?;
-            c.curvas.insert(p, efectiva);
             match p {
                 Propiedad::X => c.visual.SetOffsetX(&animacion)?,
                 Propiedad::Y => c.visual.SetOffsetY(&animacion)?,
@@ -968,6 +981,7 @@ impl Plataforma {
                     c.escala.SetScaleY(&animacion)?;
                 }
                 Propiedad::Giro => c.giro.SetAngle(&animacion)?,
+                Propiedad::Largo => {}
             }
         }
         Ok(())

@@ -10,6 +10,7 @@ struct Capa {
     rect: Option<Rect>,
     dibujos: Vec<Dibujo>,
     valores: Vec<(Propiedad, f32)>,
+    recorta: bool,
 }
 
 impl Capa {
@@ -104,6 +105,10 @@ impl Cuadro {
                     propiedad,
                     curva,
                 } => (id, propiedad, curva.final_),
+                Operacion::Recortar { id, .. } => {
+                    self.0.entry(*id).or_default().recorta = true;
+                    continue;
+                }
                 Operacion::Comprobar | Operacion::Ordenar { .. } => continue,
             };
             let valores = &mut self.0.entry(*id).or_default().valores;
@@ -150,6 +155,21 @@ impl Cuadro {
         )
     }
 
+    /// Las cajas que la recortan: la suya y las de sus padres.
+    fn recortes(&self, capa: &Capa) -> Vec<Caja> {
+        let padre = capa.padre.and_then(|p| self.0.get(&p));
+        let mut suyos = padre.map_or_else(Vec::new, |p| self.recortes(p));
+        if let Some(r) = capa.rect.filter(|_| capa.recorta) {
+            let local = Rect {
+                x: 0.0,
+                y: 0.0,
+                ..r
+            };
+            suyos.push(en_pantalla(local, self.mundo(capa).1));
+        }
+        suyos
+    }
+
     /// Todo lo que se ve. Las sombras no cuentan: hoy también salen de la
     /// ventana y se recortan.
     pub fn visto(&self) -> Vec<Visto> {
@@ -159,8 +179,10 @@ impl Cuadro {
             if opacidad < 0.004 {
                 continue;
             }
-            let mut recortes: Vec<Caja> = Vec::new();
-            for d in &capa.dibujos {
+            let mut recortes = self.recortes(capa);
+            let largo = capa.valor(Propiedad::Largo, 0.0);
+            let dibujos = capa.dibujos.iter().filter_map(|d| d.con_largo(largo));
+            for d in &dibujos.collect::<Vec<_>>() {
                 let (rect, que) = match d {
                     Dibujo::Recorte { rect, .. } => {
                         recortes.push(en_pantalla(*rect, m));
@@ -171,6 +193,7 @@ impl Cuadro {
                         continue;
                     }
                     Dibujo::Sombra { .. } => continue,
+                    Dibujo::Barra { rect, .. } => (rect, "una barra"),
                     Dibujo::Rect { rect, .. } => (rect, "un fondo o borde"),
                     Dibujo::Texto { caja, .. } => (caja, "un texto"),
                     Dibujo::Trazo { rect, .. } | Dibujo::Figura { rect, .. } => (rect, "un trazo"),

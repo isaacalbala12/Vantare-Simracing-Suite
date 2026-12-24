@@ -86,7 +86,8 @@ pub(super) fn tinta(rect: Rect, dibujos: &[Dibujo]) -> Resultado<Limites> {
             Dibujo::CapaD3d11 { rect, .. }
             | Dibujo::Trazo { rect, .. }
             | Dibujo::Imagen { rect, .. }
-            | Dibujo::Traza { rect, .. } => Limites::rect(*rect)?,
+            | Dibujo::Traza { rect, .. }
+            | Dibujo::Barra { rect, .. } => Limites::rect(*rect)?,
             Dibujo::Figura {
                 rect,
                 figura,
@@ -261,6 +262,13 @@ impl Plataforma {
         let mut local = tinta(capa.rect, &capa.dibujos)?;
         for (hijo, _) in self.capas.iter().filter(|(_, c)| c.padre == Some(id)) {
             local = local.unir(self.limites_capa(*hijo)?);
+        }
+        if capa.recorte.is_some() {
+            local = Limites::rect(Rect {
+                x: 0.0,
+                y: 0.0,
+                ..capa.rect
+            })?;
         }
         let rango = |propiedad, defecto| -> Resultado<(f32, f32)> {
             if let Some(curva) = capa.curvas.get(&propiedad) {

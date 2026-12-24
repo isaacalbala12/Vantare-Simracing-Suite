@@ -34,7 +34,9 @@ pub fn modelo(foto: &Snapshot, a: &Ajustes) -> Value {
             let segunda = i >= POR_COLUMNA;
             json!({
                 "id": i.to_string(),
-                "x": if segunda { (ancho_de_columna(columnas) * a.zoom).round() } else { 0.0 },
+                // La capa, a píxel entero; lo que falta lo pone el diseño por dentro.
+                "x": if segunda { (ancho_de_columna(columnas) * a.zoom).floor() } else { 0.0 },
+                "segunda": segunda,
                 "y": f32::from(u8::try_from(i % POR_COLUMNA).unwrap_or(0)) * FILA * a.zoom,
                 "vuelta": history_lap(fila.lap, a.prefs.language),
                 "consumo": history_consumed(fila.consumed),
@@ -187,6 +189,14 @@ fn principales(o: Obra, rotulos: [&str; 5], paradas: &str, proyeccion: bool) -> 
 fn historial(o: Obra, rotulo: &str) -> Value {
     let uno = ancho_de_columna(1);
     let dos = ancho_de_columna(2);
+    // Lo que la segunda columna empieza pasado su píxel.
+    let resto = o.px(dos).fract();
+    let estados = |izquierda: f32, ancho: f32| {
+        json!([
+            { "cuando": "dos_columnas", "estilo": { "ancho": o.px(ancho) } },
+            { "cuando": "h.segunda", "estilo": { "izquierda": o.px(izquierda) + resto } },
+        ])
+    };
     let celda = |id: &str, campo: &str, alinear: &str, color: &str, tipo: Value| {
         let mut nodo = texto(
             id,
@@ -196,8 +206,7 @@ fn historial(o: Obra, rotulo: &str) -> Value {
                 json!({ "tipo": tipo, "color": color, "alinear_texto": alinear }),
             ),
         );
-        nodo["estados"] =
-            json!([{ "cuando": "dos_columnas", "estilo": { "ancho": o.px(dos - 12.0) } }]);
+        nodo["estados"] = estados(6.0, dos - 12.0);
         nodo
     };
     let mut fondo = caja(
@@ -207,7 +216,7 @@ fn historial(o: Obra, rotulo: &str) -> Value {
             json!({ "fondo": "#f5f5f508" }),
         ),
     );
-    fondo["estados"] = json!([{ "cuando": "dos_columnas", "estilo": { "ancho": o.px(dos) } }]);
+    fondo["estados"] = estados(0.0, dos);
     visible(
         json!({
             "tipo": "caja", "id": "historial",

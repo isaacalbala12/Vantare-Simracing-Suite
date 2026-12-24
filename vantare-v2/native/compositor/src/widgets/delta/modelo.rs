@@ -2,7 +2,7 @@
 //! recuerda entre una y otra.
 #![allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
 #![allow(clippy::many_single_char_names)] // Tablero, ajustes, momento, modelo.
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 use vantare_domain::delta::{
     self, Banner, Board, Event, Pause, Phase, Reference, Sector, SectorTone, Tone,
 };
@@ -78,24 +78,9 @@ impl Ajustes {
     }
 }
 
-/// Cifras en base 8 del ancho de una barra: hasta 4095 píxeles.
-pub const CIFRAS: usize = 4;
-pub const OCHO: [&str; 8] = ["0", "1", "2", "3", "4", "5", "6", "7"];
-
 /// Borde a píxel entero, como `efficiency::rect` del pintor actual.
 fn pixel(v: f32) -> f32 {
     (v + 0.5).floor()
-}
-
-/// Un ancho en píxeles repartido en los separadores `<letra>0`… del diseño, que
-/// es como una receta puede medir lo que diga el modelo.
-#[allow(clippy::cast_sign_loss)] // Acotado a 0..4095.
-fn medir(m: &mut Map<String, Value>, letra: char, pixeles: f32) {
-    let mut n = pixeles.clamp(0.0, 4095.0) as usize;
-    for i in 0..CIFRAS {
-        m.insert(format!("{letra}{i}"), Value::from(OCHO[n % 8]));
-        n /= 8;
-    }
 }
 
 /// Lo que dura más que una foto.
@@ -127,8 +112,7 @@ impl Memoria {
             let antes = self.antes.as_ref();
             match a.aspecto {
                 Look::Vantare => {
-                    let destino = (diseno::valor_de_barra(&b), diseno::frenada_s());
-                    self.movimiento.vantare(antes, &b, destino, t);
+                    self.movimiento.vantare(antes, &b, t);
                 }
                 Look::Eficiencia => {
                     if let Some(antes) = antes {
@@ -146,17 +130,17 @@ impl Memoria {
             }
             Look::Eficiencia => de_eficiencia(&b, a, &self.movimiento, m),
         };
-        self.activa = self.movimiento.mueve(t)
-            && (a.aspecto == Look::Eficiencia || a.formato != Formato::Pildora)
-            || match a.aspecto {
-                Look::Vantare => {
-                    a.formato != Formato::Pildora
-                        && self.movimiento.destello(t, diseno::destello_s()) > 0.0
-                }
-                Look::Eficiencia => {
-                    self.movimiento.aviso(t).is_some() || self.movimiento.cruce(t).0
-                }
-            };
+        self.activa = match a.aspecto {
+            Look::Vantare => {
+                a.formato != Formato::Pildora
+                    && self.movimiento.destello(t, diseno::destello_s()) > 0.0
+            }
+            Look::Eficiencia => {
+                self.movimiento.mueve(t)
+                    || self.movimiento.aviso(t).is_some()
+                    || self.movimiento.cruce(t).0
+            }
+        };
         self.antes = Some(b);
         if en_pausa {
             modelo["pausa"] = json!(true);
@@ -321,28 +305,19 @@ fn vantare(b: &Board, a: &Ajustes, mov: &Movimiento, m: Momento) -> Value {
     });
     let geometria = diseno::Pista::de(a);
     let valor = if viva && a.barra {
-        mov.barra(m.ahora)
+        diseno::valor_de_barra(b)
     } else {
         0.0
     };
-    let largo = geometria.mitad * valor.abs();
-    let izquierda = pixel((geometria.centro - if valor < 0.0 { largo } else { 0.0 }) * m.zoom);
-    let derecha = pixel((geometria.centro + if valor < 0.0 { 0.0 } else { largo }) * m.zoom);
+    let largo = |parte: f32| pixel(geometria.mitad * parte.max(0.0) * m.zoom);
     let curso = en_curso(b, a, m.zoom);
     o["sector_x"] = json!(curso.0);
+    o["sector_ancho"] = json!(curso.1);
     o["sector_gana"] = json!(b.delta_s.is_some_and(|d| d < 0.0));
-    o["barra_x"] = json!(izquierda);
-    o["barra_tono"] = json!(if valor < 0.0 { "gana" } else { "pierde" });
-    if let Some(o) = o.as_object_mut() {
-        medir(o, 's', curso.1);
-        medir(o, 'b', derecha - izquierda);
-        medir(
-            o,
-            'p',
-            pixel(diseno::ancho_de_pildora(&numero, calla) * m.zoom),
-        );
-        o.insert("numero".into(), Value::String(numero));
-    }
+    o["barra_gana"] = json!(largo(-valor));
+    o["barra_pierde"] = json!(largo(valor));
+    o["fondo_ancho"] = json!(pixel(diseno::ancho_de_pildora(&numero, calla) * m.zoom));
+    o["numero"] = Value::String(numero);
     o
 }
 
@@ -445,8 +420,6 @@ fn de_eficiencia(b: &Board, a: &Ajustes, mov: &Movimiento, m: Momento) -> Value 
     let x = inicio + largo * relleno[0];
     let izquierda = pixel(x * m.zoom);
     let derecha = pixel((x + largo * relleno[1]) * m.zoom);
-    let hay = derecha > izquierda;
-    let cola = eficiencia::COLA * m.zoom;
     let aviso = mov.aviso(m.ahora);
     let (cruce, cruce_tono) = mov.cruce(m.ahora);
     let mut o = json!({
@@ -463,18 +436,13 @@ fn de_eficiencia(b: &Board, a: &Ajustes, mov: &Movimiento, m: Momento) -> Value 
         "cruce": cruce, "cruce_tono": cruce_tono.map_or("neutro", nombre),
         "aviso_mejor": aviso == Some(Event::PersonalBest), "aviso_ultima": aviso.is_some(),
         "mejor": b.best_text(), "ultima": b.last_text(),
-        "barra_x": izquierda,
-        "cola_izquierda": hay && izquierda - cola >= pixel(inicio * m.zoom),
-        "cola_derecha": hay && derecha + cola <= pixel((inicio + largo) * m.zoom),
+        "barra_x": izquierda, "barra_ancho": derecha - izquierda,
     });
     let texto = |k: &str| o[k].as_str().unwrap_or_default();
     let pastilla = eficiencia::ancho_de_pastilla(texto("flecha"), texto("numero"));
     let desde = (eficiencia::ANCHO - pastilla) / 2.0;
     let principio = pixel(desde * m.zoom);
     o["pastilla_x"] = json!(principio);
-    if let Some(o) = o.as_object_mut() {
-        medir(o, 'b', derecha - izquierda);
-        medir(o, 'p', pixel((desde + pastilla) * m.zoom) - principio);
-    }
+    o["fondo_ancho"] = json!(pixel((desde + pastilla) * m.zoom) - principio);
     o
 }

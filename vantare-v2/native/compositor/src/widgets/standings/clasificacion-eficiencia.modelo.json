@@ -2,7 +2,6 @@
   "modelo": "clasificacion-eficiencia/1",
   "campos": {
     "en_garaje": "bool",
-    "pagina": {"enum": ["a", "b", "c"]},
     "vacia": "bool",
     "pausa": "bool",
     "pausa_texto": "texto",

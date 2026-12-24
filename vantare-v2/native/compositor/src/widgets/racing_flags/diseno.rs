@@ -28,18 +28,6 @@ const COLORES: [(&str, &str, &str); 9] = [
     ("sancion", ROJO, ROJO),
 ];
 
-/// Caja absoluta con los bordes a píxel entero, mitades hacia arriba:
-/// `efficiency::rect` del programa actual.
-fn cuadro(o: &Obra, [x, y, ancho, alto]: [f32; 4], radio: f32, fondo: Value) -> Value {
-    let px = |v: f32| (v * o.zoom + 0.5).floor();
-    let mut estilo = json!({
-        "posicion": "absoluta", "izquierda": px(x), "arriba": px(y),
-        "ancho": px(x + ancho) - px(x), "alto": px(y + alto) - px(y), "radio": o.px(radio),
-    });
-    estilo["fondo"] = fondo;
-    estilo
-}
-
 /// Un fondo por placa.
 fn por_placa(nodo: Value, fondo: impl Fn(&str, &str) -> Value) -> Value {
     let mut nodo = nodo;
@@ -59,7 +47,7 @@ fn placa(o: &Obra) -> Vec<Value> {
     let sitio = [14.0, 27.0, 48.0, 34.0];
     let mut cuadros = vec![caja(
         "blanco",
-        cuadro(o, [0.0, 0.0, 48.0, 34.0], 0.0, json!(CLARO)),
+        o.cuadro([0.0, 0.0, 48.0, 34.0], 0.0, json!(CLARO)),
     )];
     for (i, (fila, columna)) in (0_u8..5)
         .flat_map(|f| (0_u8..6).map(move |c| (f, c)))
@@ -70,32 +58,32 @@ fn placa(o: &Obra) -> Vec<Value> {
         let alto = if fila == 4 { 2.0 } else { 8.0 };
         cuadros.push(caja(
             &format!("negro_{i}"),
-            cuadro(o, [x, y, 8.0, alto], 0.0, json!("#111111")),
+            o.cuadro([x, y, 8.0, alto], 0.0, json!("#111111")),
         ));
     }
     vec![
         por_placa(
-            caja("placa", cuadro(o, sitio, 4.0, json!(alfa("#ffffff", 0.08)))),
+            caja("placa", o.cuadro(sitio, 4.0, json!(alfa("#ffffff", 0.08)))),
             |_, propio| json!(propio),
         ),
         visible(
             caja(
                 "placa_vacia",
-                cuadro(o, [15.0, 28.0, 46.0, 32.0], 3.0, json!("#151213")),
+                o.cuadro([15.0, 28.0, 46.0, 32.0], 3.0, json!("#151213")),
             ),
             "quieta",
         ),
         visible(
             caja(
                 "placa_punto",
-                cuadro(o, [34.0, 40.0, 8.0, 8.0], 4.0, json!(alfa(GRIS, 0.6))),
+                o.cuadro([34.0, 40.0, 8.0, 8.0], 4.0, json!(alfa(GRIS, 0.6))),
             ),
             "placa=espera",
         ),
         visible(
             json!({
                 "tipo": "caja", "id": "chapa",
-                "estilo": cuadro(o, [16.0, 29.0, 44.0, 30.0], 2.0, json!("#1a1214")),
+                "estilo": o.cuadro([16.0, 29.0, 44.0, 30.0], 2.0, json!("#1a1214")),
                 "hijos": [texto("sancion", "{sancion}", con(
                     o.en(0.0, 6.0, 44.0, 20.0),
                     json!({
@@ -168,7 +156,7 @@ fn sectores(o: &Obra) -> Value {
             let cuando = format!("sector_{i}");
             let mut fondo = caja(
                 "fondo",
-                cuadro(o, [x, 59.0, 32.0, 14.0], 3.0, json!(alfa("#ffffff", 0.06))),
+                o.cuadro([x, 59.0, 32.0, 14.0], 3.0, json!(alfa("#ffffff", 0.06))),
             );
             fondo["estados"] = json!([{ "cuando": cuando, "estilo": { "fondo": AMARILLO } }]);
             let mut rotulo = texto(
@@ -199,7 +187,7 @@ pub fn diseno(a: &Ajustes, zoom: f32) -> Diseno {
     let o = Obra::nueva(Tone::Neo, Accent::Red, zoom);
     let nada = json!("#00000000");
     let mut letrero = vec![por_placa(
-        caja("tinte", cuadro(&o, [1.0, 1.0, 250.0, 86.0], 9.0, nada)),
+        caja("tinte", o.cuadro([1.0, 1.0, 250.0, 86.0], 9.0, nada)),
         |tinte, _| lineal(90.0, &alfa(tinte, 0.13), &alfa(tinte, 0.0)),
     )];
     letrero.extend(placa(&o));
@@ -223,15 +211,13 @@ pub fn diseno(a: &Ajustes, zoom: f32) -> Diseno {
         ),
         "con_aviso",
     );
-    let mut panel = vantare::panel(
+    // El dibujo llega hasta abajo.
+    let panel = vantare::panel_con(
         &o,
         ANCHO,
         vec![o.seccion("cuerpo", ALTO, None, &[letrero, aviso])],
+        0.0,
     );
-    // Aquí el dibujo llega hasta abajo: el margen final sobra.
-    if let Some(secciones) = panel["hijos"].as_array_mut() {
-        secciones.pop();
-    }
     // Lo que se oculta en verde es el panel entero.
     let raiz = json!({
         "tipo": "caja", "id": "todo",

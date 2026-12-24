@@ -11,7 +11,7 @@ use vantare_domain::widget_settings::columns::{ColumnSetting, MAX_CHARS_LIMIT};
 use vantare_domain::widget_settings::standings::Settings;
 use vantare_domain::{CarId, FlagKind};
 
-use super::{Contenido, Momento, medidas, paginas};
+use super::{Contenido, Momento, medidas};
 use crate::comun::eficiencia::{self as comun, APAGADO, Obra, TINTA};
 use crate::comun::obra::{Diseno, caja, con, mapa, texto, visible};
 
@@ -1094,29 +1094,14 @@ fn degradado(angulo: f32, paradas: &[(&str, f32)]) -> Value {
     json!({ "lineal": { "angulo": angulo, "paradas": paradas } })
 }
 
-pub fn diseno(todas: &[&Ajustes], es: bool, zoom: f32) -> Diseno {
-    let mut raiz = paginas::fundir(todas.iter().map(|a| pagina(a, todas, es, zoom)).collect());
-    // La cinta de la bandera va debajo de todo y su forma depende del ancho.
-    if let Some(hijos) = raiz["hijos"].as_array_mut() {
-        for (i, a) in todas.iter().enumerate().filter(|(_, a)| a.con_cabecera) {
-            let o = Obra {
-                ancho: a.ancho,
-                zoom,
-            };
-            let mut cinta = cinta(&o, a);
-            cinta["id"] = json!(format!("cinta_{}", paginas::NOMBRES[i]));
-            if todas.len() > 1 {
-                cinta = visible(cinta, &format!("pagina={}", paginas::NOMBRES[i]));
-            }
-            hijos.insert(1, cinta);
-        }
-    }
+pub fn diseno(a: &Ajustes, es: bool, zoom: f32) -> Diseno {
+    let raiz = raiz(a, es, zoom);
     let mut d = comun::diseno(
         ("clasificacion-eficiencia", "clasificacion-eficiencia/1"),
         &raiz,
         include_str!("clasificacion-eficiencia.modelo.json"),
     );
-    d.sistema = con_lo_propio(&d.sistema, todas[0], zoom);
+    d.sistema = con_lo_propio(&d.sistema, a, zoom);
     d
 }
 
@@ -1278,30 +1263,15 @@ fn con_clave(a: &Ajustes) -> Vec<(Clave, Columna, f32)> {
         .collect()
 }
 
-fn pagina(a: &Ajustes, todas: &[&Ajustes], es: bool, zoom: f32) -> Value {
+fn raiz(a: &Ajustes, es: bool, zoom: f32) -> Value {
     let o = Obra {
         ancho: a.ancho,
         zoom,
     };
-    let mut claves: Vec<Clave> = Vec::new();
-    for (clave, ..) in todas.iter().flat_map(|a| con_clave(a)) {
-        if !claves.contains(&clave) {
-            claves.push(clave);
-        }
-    }
-    let mias = con_clave(a);
-    let columnas: Vec<(Clave, Option<(Columna, f32)>)> = claves
-        .iter()
-        .map(|clave| {
-            let mia = mias.iter().find(|(c, ..)| c == clave);
-            (*clave, mia.map(|(_, c, x)| (*c, *x)))
-        })
-        .collect();
-    let con_boxes = todas.iter().any(|a| a.boxes);
-
+    let columnas = con_clave(a);
     let mut contenido = Vec::new();
-    if con_boxes {
-        contenido.push(sombra_del_carril(&o, a));
+    if a.boxes {
+        contenido.push(sombra_del_carril(&o));
     }
     if a.banda_marca() > 0.0 {
         contenido.push(banda_marca(&o));
@@ -1311,12 +1281,17 @@ fn pagina(a: &Ajustes, todas: &[&Ajustes], es: bool, zoom: f32) -> Value {
         contenido.push(sesion(&o, a));
     }
     contenido.push(mensaje(&o, a));
-    contenido.push(tabla(&o, a, &columnas, con_boxes));
+    contenido.push(tabla(&o, a, &columnas));
     if a.con_pie {
         contenido.push(pie(&o, a, es));
     }
     contenido.push(marco(&o));
-    con_franjas(comun::panel(&o, a.alto(), contenido), a, zoom)
+    let mut raiz = con_franjas(comun::panel(&o, a.alto(), contenido), a, zoom);
+    // La cinta de la bandera va debajo de todo.
+    if let Some(hijos) = raiz["hijos"].as_array_mut().filter(|_| a.con_cabecera) {
+        hijos.insert(1, cinta(&o, a));
+    }
+    raiz
 }
 
 /// El panel común, con el alto según las franjas de clase y sin su borde: aquí
@@ -1370,7 +1345,7 @@ fn marco(o: &Obra) -> Value {
 
 /// La cola de la sombra del panel sobre el carril (`shadow_strip`): losas de
 /// cuatro puntos con el perfil de la gaussiana.
-fn sombra_del_carril(o: &Obra, a: &Ajustes) -> Value {
+fn sombra_del_carril(o: &Obra) -> Value {
     const SIGMA: f32 = 12.5;
     fn phi(x: f32) -> f32 {
         // Logística: se aparta menos de 0,01 de la normal.
@@ -1427,12 +1402,10 @@ fn sombra_del_carril(o: &Obra, a: &Ajustes) -> Value {
         "tipo": "caja", "id": "sombra_carril",
         "estilo": {
             "posicion": "absoluta", "izquierda": o.px(o.ancho), "arriba": 0,
-            "ancho": if a.boxes { json!(o.px(CARRIL)) } else { json!(0) },
+            "ancho": o.px(CARRIL),
             "alto": "100%",
         },
-        "hijos": if a.boxes { hijos } else {
-            hijos.into_iter().map(|mut h| { h["estilo"]["ancho"] = json!(0); h }).collect()
-        },
+        "hijos": hijos,
     })
 }
 
@@ -1576,7 +1549,7 @@ fn sesion(o: &Obra, a: &Ajustes) -> Value {
     })
 }
 
-fn rotulos(o: &Obra, a: &Ajustes, columnas: &[(Clave, Option<(Columna, f32)>)], es: bool) -> Value {
+fn rotulos(o: &Obra, a: &Ajustes, columnas: &[(Clave, Columna, f32)], es: bool) -> Value {
     let alto = a.rotulos_reales();
     let mut hijos = vec![
         caja(
@@ -1627,14 +1600,14 @@ fn rotulos(o: &Obra, a: &Ajustes, columnas: &[(Clave, Option<(Columna, f32)>)], 
         })
         .map(|(c, ..)| c)
         .collect();
-    for (clave, sitio) in columnas {
+    for (clave, columna, x) in columnas {
         let id = format!("rotulo_{}", nombre(*clave));
         let valor = if clave.0 == Metrica::Gap {
             "{rotulo_gap}"
         } else {
             rotulo(clave.0, false, es)
         };
-        let sitio = sitio.filter(|_| !sin_rotulo.contains(clave));
+        let sitio = (!sin_rotulo.contains(clave)).then_some((*columna, *x));
         hijos.push(if a.retransmision {
             rotulo_de_retransmision(o, (&id, valor), clave.0, sitio, alto)
         } else {
@@ -1775,12 +1748,7 @@ fn nombre((m, n): Clave) -> String {
     format!("{m}{n}")
 }
 
-fn tabla(
-    o: &Obra,
-    a: &Ajustes,
-    columnas: &[(Clave, Option<(Columna, f32)>)],
-    con_boxes: bool,
-) -> Value {
+fn tabla(o: &Obra, a: &Ajustes, columnas: &[(Clave, Columna, f32)]) -> Value {
     let ancha = |y: f32, alto: f32| o.en(0.0, y, o.ancho, alto);
     let si = |id: &str, estilo: Value, cuando: &str, pintura: Value| {
         let mut nodo = caja(id, estilo);
@@ -1822,8 +1790,8 @@ fn tabla(
         { "cuando": "fila.raya=normal", "estilo": { "fondo": "#f5f5f51a" } },
     ]);
     celdas.push(raya);
-    for (clave, sitio) in columnas {
-        celda(o, a, *clave, *sitio, &mut celdas);
+    for (clave, columna, x) in columnas {
+        celda(o, a, *clave, (*columna, *x), &mut celdas);
     }
     if !a.retransmision {
         celdas.push(si(
@@ -1836,7 +1804,7 @@ fn tabla(
     if a.multiclase {
         franja(o, &mut celdas);
     }
-    if con_boxes {
+    if a.boxes {
         celdas.push(insignia_de_boxes(o, a));
     }
     let mut filas = comun::filas(o, FILA, &celdas);
@@ -1892,22 +1860,14 @@ fn celda(
     o: &Obra,
     a: &Ajustes,
     clave: Clave,
-    sitio: Option<(Columna, f32)>,
+    (columna, x): (Columna, f32),
     celdas: &mut Vec<Value>,
 ) {
     let id = nombre(clave);
-    let (x, w) = sitio.map_or((0.0, 0.0), |(c, x)| (x, c.ancho));
-    let hay = sitio.is_some();
-    let elegido = sitio.and_then(|(c, _)| c.lado);
+    let (w, elegido) = (columna.ancho, columna.lado);
     let base = base_centrada(FILA, 14.0);
-    // Los márgenes de la celda: sin columna, nada.
-    let dentro = |izquierda: f32, derecha: f32| {
-        if hay {
-            (x + izquierda, (w - izquierda - derecha).max(0.0))
-        } else {
-            (0.0, 0.0)
-        }
-    };
+    // Los márgenes de la celda.
+    let dentro = |izquierda: f32, derecha: f32| (x + izquierda, (w - izquierda - derecha).max(0.0));
     let cuerpo = |peso: u16| (peso, 14.0, -0.025);
     match clave.0 {
         Metrica::Posicion => {
@@ -1962,7 +1922,7 @@ fn celda(
                 8.0
             };
             // «Hypercar» no cabe en su columna: usa los márgenes de las de al lado.
-            let (x, w) = if clave.0 == Metrica::Clase && lado == Lado::Centro && hay {
+            let (x, w) = if clave.0 == Metrica::Clase && lado == Lado::Centro {
                 (x - 8.0, w + 16.0)
             } else {
                 (x, w)
@@ -1971,7 +1931,7 @@ fn celda(
                 o,
                 (&id, campo),
                 (
-                    con_margen(x, w, margen, lado),
+                    con_margen(x, margen, lado),
                     ancho_con_margen(w, margen, lado),
                     base,
                 ),
@@ -1985,8 +1945,8 @@ fn celda(
 }
 
 /// Un valor alineado a un lado conserva ese margen y puede crecer hacia el otro.
-fn con_margen(x: f32, w: f32, margen: f32, lado: Lado) -> f32 {
-    if w > 0.0 && lado == Lado::Izquierda {
+fn con_margen(x: f32, margen: f32, lado: Lado) -> f32 {
+    if lado == Lado::Izquierda {
         x + margen
     } else {
         x
@@ -1995,7 +1955,6 @@ fn con_margen(x: f32, w: f32, margen: f32, lado: Lado) -> f32 {
 
 fn ancho_con_margen(w: f32, margen: f32, lado: Lado) -> f32 {
     match lado {
-        _ if w <= 0.0 => 0.0,
         Lado::Centro => w,
         Lado::Izquierda | Lado::Derecha => w - margen,
     }
@@ -2003,11 +1962,7 @@ fn ancho_con_margen(w: f32, margen: f32, lado: Lado) -> f32 {
 
 /// El fondo de los tiempos de vuelta en la plantilla de retransmisión.
 fn tarjeta(o: &Obra, id: &str, x: f32, w: f32) -> Value {
-    let hay = w > 0.0;
-    let mut tarjeta = caja(
-        &format!("{id}_tarjeta"),
-        o.en(x + 6.0, 2.0, if hay { w - 12.0 } else { 0.0 }, 26.0),
-    );
+    let mut tarjeta = caja(&format!("{id}_tarjeta"), o.en(x + 6.0, 2.0, w - 12.0, 26.0));
     tarjeta["estilo"]["radio"] = json!(o.px(6.0));
     // Solo en las filas de coches, no en las franjas de clase.
     tarjeta["estados"] = json!([{ "cuando": "!fila.franja", "estilo": {
@@ -2035,16 +1990,11 @@ fn piloto(
         TINTA,
         elegido.unwrap_or(Lado::Izquierda),
     ));
-    let hay = w > 0.0;
     let fin = x + 8.0 + sitio + 26.0;
     let mut aviso = en_base(
         o,
         (&format!("{id}_aviso"), "{fila.aviso}"),
-        (
-            fin - 26.0,
-            if hay { 26.0 } else { 0.0 },
-            base_centrada(FILA, 9.0),
-        ),
+        (fin - 26.0, 26.0, base_centrada(FILA, 9.0)),
         (700, 9.0, -0.039),
         "#f5f5f500",
         Lado::Derecha,
@@ -2090,14 +2040,10 @@ fn gap(o: &Obra, id: &str, (x, w): (f32, f32)) -> Value {
     con_hueco[3] = json!(o.px(2.0));
     unidad["estados"] =
         json!([{ "cuando": "fila.en_segundos", "estilo": { "relleno": con_hueco } }]);
-    let hijos = [numero, unidad].map(|mut n| {
-        n["hijos"][0]["estilo"]["ancho"] = if w > 0.0 { json!("auto") } else { json!(0) };
-        n
-    });
     json!({
         "tipo": "caja", "id": id,
         "estilo": con(o.en(x, 0.0, w, FILA), json!({ "direccion": "fila", "justificar": "centro" })),
-        "hijos": hijos,
+        "hijos": [numero, unidad],
     })
 }
 
@@ -2109,7 +2055,6 @@ fn mejor(
     elegido: Option<Lado>,
     celdas: &mut Vec<Value>,
 ) {
-    let hay = w > 0.0;
     let mitad = w / 2.0;
     // El barrido de mejora cruza la celda de lado a lado, sin salirse.
     let luz = |color: &str, fuerza: &str| {
@@ -2146,7 +2091,7 @@ fn mejor(
         o,
         (id, "{fila.mejor}"),
         (
-            con_margen(x, w, margen, lado),
+            con_margen(x, margen, lado),
             ancho_con_margen(w, margen, lado),
             base_centrada(FILA, 14.0),
         ),
@@ -2164,11 +2109,7 @@ fn mejor(
     let mut rombo = en_base(
         o,
         (&format!("{id}_rombo"), "{fila.rombo}"),
-        (
-            x + w - 15.0,
-            if hay { 12.0 } else { 0.0 },
-            3.0 + ascenso(6.0),
-        ),
+        (x + w - 15.0, 12.0, 3.0 + ascenso(6.0)),
         (400, 6.0, 0.0),
         "#bd9be800",
         Lado::Derecha,
@@ -2183,24 +2124,20 @@ fn insignia_de_boxes(o: &Obra, a: &Ajustes) -> Value {
     // El carril cuenta desde el alto declarado de los rótulos, no desde el real.
     let y = (FILA - 26.0) / 2.0 + a.rotulos() - a.rotulos_reales();
     let radio = o.px(3.0);
-    let hay = a.boxes;
-    let ancho = |w: f32| if hay { json!(o.px(w)) } else { json!(0) };
     let mut insignia = json!({
         "tipo": "caja", "id": "boxes", "capa": true,
-        "estilo": con(o.en(o.ancho, y, 0.0, 26.0), json!({
-            "ancho": ancho(CARRIL),
+        "estilo": con(o.en(o.ancho, y, CARRIL, 26.0), json!({
             "opacidad": 0, "x": o.px(-5.0), "fondo": TINTA_PIT, "radio": [0, radio, radio, 0],
             "sombra": { "sombra": { "color": "#e2c56838", "desenfoque": o.px(4.0), "x": 0, "y": 0 } },
         })),
         "hijos": [
-            caja("boxes_dentro", con(o.en(1.0, 2.0, 0.0, 22.0), json!({
-                "ancho": ancho(CARRIL - 3.0),
+            caja("boxes_dentro", con(o.en(1.0, 2.0, CARRIL - 3.0, 22.0), json!({
                 "fondo": DORADO, "radio": [0, o.px(1.0), o.px(1.0), 0],
             }))),
             en_base(
                 o,
                 ("boxes_texto", "{fila.pit}"),
-                (1.0, if hay { CARRIL - 3.0 } else { 0.0 }, (9.0 + ascenso(8.0) - 1.0).round()),
+                (1.0, CARRIL - 3.0, (9.0 + ascenso(8.0) - 1.0).round()),
                 (800, 8.0, 0.08),
                 TINTA_PIT,
                 Lado::Centro,

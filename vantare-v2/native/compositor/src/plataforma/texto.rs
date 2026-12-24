@@ -45,6 +45,11 @@ impl<K: std::hash::Hash + Eq, V: Clone> Cache<K, V> {
         }
     }
 
+    #[cfg(test)]
+    pub(super) fn cuantos(&self) -> usize {
+        self.mapa.len()
+    }
+
     pub(super) fn buscar(&mut self, clave: &K) -> Option<V> {
         self.reloj += 1;
         let (valor, uso) = self.mapa.get_mut(clave)?;
@@ -166,6 +171,7 @@ pub struct Texto {
     formatos: std::cell::RefCell<Cache<ClaveFormato, (IDWriteTextFormat, IDWriteTypography)>>,
     pub(super) glifos: std::cell::RefCell<super::glifos::CacheGlifos>,
     pub(super) figuras: super::figuras::CacheTaller,
+    pub(super) colores: super::pintar::CacheColores,
     #[cfg(test)]
     pub(super) creadas: std::cell::Cell<usize>,
     /// Mapas de bits de glifo creados en la gráfica.
@@ -254,6 +260,7 @@ impl Texto {
                 formatos: Cache::nueva(TOPE_FORMATOS).into(),
                 glifos: Cache::nueva(TOPE_GLIFOS).into(),
                 figuras: std::cell::RefCell::default(),
+                colores: std::cell::RefCell::default(),
                 #[cfg(test)]
                 creadas: std::cell::Cell::default(),
                 #[cfg(test)]
@@ -268,10 +275,11 @@ impl Texto {
         self.maquetas.borrow_mut().tope = TOPE_MAQUETAS * ventanas.max(1);
     }
 
-    /// Tras cambiar de dispositivo gráfico: sus mapas de glifos ya no valen.
+    /// Tras cambiar de dispositivo gráfico: nada de lo suyo vale ya.
     pub(super) fn olvidar_glifos(&self) {
         *self.glifos.borrow_mut() = Cache::nueva(TOPE_GLIFOS);
         *self.figuras.borrow_mut() = None;
+        *self.colores.borrow_mut() = None;
     }
 
     pub fn tomar_error_medicion(&self) -> Option<Error> {

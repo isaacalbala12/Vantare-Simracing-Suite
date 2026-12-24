@@ -2,7 +2,6 @@ package launcherresident
 
 import (
 	"encoding/json"
-	"fmt"
 	"time"
 
 	"vantare/core/internal/hubhost/launcher"
@@ -21,13 +20,9 @@ func New(path string) *Module {
 	return &Module{state{path: path, wall: func() uint64 { return uint64(time.Now().UnixMilli()) }}}
 }
 
-func (*Module) Methods() []string {
-	return []string{"launcher.resident.get", "launcher.resident.answer", "launcher.resident.cancel",
-		"launcher.resident.rehearse", "launcher.resident.retry", "launcher.resident.reviewOpen",
-		"launcher.profile.removeChecked"}
-}
-func (*Module) Topics() []string { return []string{topic} }
-func (*Module) Kinds() []string  { return []string{"reviewContentRequest", "reviewDecision"} }
+func (*Module) Methods() []string { return orders.Methods() }
+func (*Module) Topics() []string  { return []string{topic} }
+func (*Module) Kinds() []string   { return []string{"reviewContentRequest", "reviewDecision"} }
 
 func account(h module.Host) *ipc.AccountObservation {
 	if value, ok := h.AccountObservation().(ipc.AccountObservation); ok {
@@ -42,7 +37,7 @@ func (m *Module) Subscribe(h module.Host, _ string) error {
 		m.state.reset()
 		return nil
 	}
-	return h.Emit(topic, valueOf[View]{m.state.observe(account(h), h.Now())})
+	return h.Emit(topic, module.ValueOf(m.state.observe(account(h), h.Now())))
 }
 
 func (m *Module) Tick(h module.Host) error {
@@ -55,65 +50,44 @@ func (m *Module) Tick(h module.Host) error {
 		return nil
 	}
 	if view := m.state.changed(account(h), h.Now()); view != nil {
-		return h.Emit(topic, valueOf[View]{*view})
+		return h.Emit(topic, module.ValueOf(*view))
 	}
 	return nil
 }
 
-// order decodifica el destino y encola.
-func order[T any](params json.RawMessage, send func(*T) (launcher.Queued, error)) (any, error) {
-	var request struct {
-		Target T `json:"target"`
-	}
-	if err := module.Decode(params, &request, "method"); err != nil {
-		return nil, err
-	}
-	queued, err := send(&request.Target)
-	if err != nil {
-		return nil, err
-	}
-	return valueOf[launcher.Queued]{queued}, nil
+type targeted[T any] struct {
+	Target T `json:"target"`
 }
 
-func (m *Module) Request(h module.Host, _ uint32, method string, params json.RawMessage) (any, error) {
-	s, live := &m.state, h.Status().Live
-	switch method {
-	case "launcher.resident.get":
-		if err := module.Decode(params, &struct{}{}, "method"); err != nil {
-			return nil, err
+// order encola una orden sobre su destino.
+func order[T any](send func(*state, *ipc.AccountObservation, *T) (launcher.Queued, error)) module.Order[*Module] {
+	return module.On(func(m *Module, c module.Call, p *targeted[T]) (any, error) {
+		return module.Reply(send(&m.state, account(c), &p.Target))
+	})
+}
+
+var orders = module.Orders[*Module]{
+	"launcher.resident.get": module.Plain(func(m *Module, c module.Call) (any, error) {
+		if c.Status().Live {
+			return module.Reply(emptyView(), nil)
 		}
-		view := emptyView()
-		if !live {
-			view = s.view(account(h), h.Now())
-		}
-		return valueOf[View]{view}, nil
-	case "launcher.resident.answer":
-		return order(params, func(t *AnswerTarget) (launcher.Queued, error) { return s.answer(account(h), t) })
-	case "launcher.resident.cancel":
-		return order(params, func(t *CancelTarget) (launcher.Queued, error) { return s.cancel(account(h), t) })
-	case "launcher.resident.rehearse":
-		return order(params, func(t *ProfileTarget) (launcher.Queued, error) { return s.rehearse(account(h), t) })
-	case "launcher.resident.retry":
-		return order(params, func(t *RetryTarget) (launcher.Queued, error) { return s.retry(account(h), t) })
-	case "launcher.profile.removeChecked":
-		return order(params, func(t *ProfileTarget) (launcher.Queued, error) { return s.remove(account(h), t) })
-	case "launcher.resident.reviewOpen":
-		var request struct {
-			Target ReviewTarget `json:"target"`
-		}
-		if err := module.Decode(params, &request, "method"); err != nil {
-			return nil, err
-		}
-		if live {
+		return module.Reply(m.state.view(account(c), c.Now()), nil)
+	}),
+	"launcher.resident.answer":       order((*state).answer),
+	"launcher.resident.cancel":       order((*state).cancel),
+	"launcher.resident.rehearse":     order((*state).rehearse),
+	"launcher.resident.retry":        order((*state).retry),
+	"launcher.profile.removeChecked": order((*state).remove),
+	"launcher.resident.reviewOpen": module.On(func(m *Module, c module.Call, p *targeted[ReviewTarget]) (any, error) {
+		if c.Status().Live {
 			return nil, module.ErrDenied
 		}
-		reply, err := s.openReview(account(h), request.Target)
-		if err != nil {
-			return nil, err
-		}
-		return valueOf[ticketReply]{reply}, nil
-	}
-	return nil, fmt.Errorf("launcher: unknown method %q", method)
+		return module.Reply(m.state.openReview(account(c), p.Target))
+	}),
+}
+
+func (m *Module) Request(h module.Host, id uint32, method string, params json.RawMessage) (any, error) {
+	return orders.Request(m, h, id, method, params)
 }
 
 func (m *Module) Message(h module.Host, kind string, message json.RawMessage) error {

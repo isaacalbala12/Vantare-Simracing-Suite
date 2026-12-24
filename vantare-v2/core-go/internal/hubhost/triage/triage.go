@@ -36,14 +36,6 @@ type Preview struct {
 	Payload string `json:"payload"`
 }
 
-type previewReply struct {
-	Value Preview `json:"value"`
-}
-
-type sentReply struct {
-	Value testing.View `json:"value"`
-}
-
 type prepareParams struct {
 	Selection ipc.TriageSelection `json:"selection"`
 	Consent   bool                `json:"consent"`
@@ -105,7 +97,7 @@ func (Module) Request(h module.Host, _ uint32, method string, data json.RawMessa
 			if err != nil {
 				return nil, err
 			}
-			return sentReply{view}, nil
+			return module.ValueOf(view), nil
 		}
 		if reply.Result != ipc.ServicesReplyTriagePreview {
 			return nil, module.ErrRejected
@@ -114,7 +106,7 @@ func (Module) Request(h module.Host, _ uint32, method string, data json.RawMessa
 		if err != nil {
 			return nil, err
 		}
-		return previewReply{preview}, nil
+		return module.ValueOf(preview), nil
 	}}, nil
 }
 

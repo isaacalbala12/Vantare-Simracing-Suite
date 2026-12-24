@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+	"vantare/core/internal/hubhost/module"
 
 	"vantare/core/internal/hubhost/corpustest"
 	"vantare/core/internal/hubhost/filestest"
@@ -18,7 +19,7 @@ func TestCorpus(t *testing.T) {
 		case "request":
 			corpustest.Roundtrip(t, m.Name, m.Body, &struct{}{})
 		case "response":
-			corpustest.Roundtrip(t, m.Name, m.Body, &Value{})
+			corpustest.Roundtrip(t, m.Name, m.Body, &module.Value[View]{})
 		default:
 			t.Errorf("sin tipo Go: %s %s", m.Where, m.Name)
 		}

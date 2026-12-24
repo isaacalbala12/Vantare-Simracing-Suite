@@ -313,18 +313,11 @@ func (s *Settings) Retry() (View, error) {
 	return s.saved(s.store.retry())
 }
 
-// Value es la respuesta de las cuatro órdenes.
-type Value struct {
-	Value View `json:"value"`
-}
-
 // Module atiende settings.*.
 type Module struct{ Settings *Settings }
 
-func (Module) Methods() []string {
-	return []string{"settings.get", "settings.update", "settings.retry", "settings.discard"}
-}
-func (Module) Topics() []string { return nil }
+func (Module) Methods() []string { return orders.Methods() }
+func (Module) Topics() []string  { return nil }
 
 // UpdateParams son los parámetros de settings.update.
 type UpdateParams struct {
@@ -332,34 +325,19 @@ type UpdateParams struct {
 	BaseRevision string `json:"baseRevision"`
 }
 
-func (m Module) Request(_ module.Host, _ uint32, method string, params json.RawMessage) (any, error) {
-	var view View
-	var err error
-	if method == "settings.update" {
-		var p UpdateParams
-		if err := module.Decode(params, &p, "method"); err != nil {
-			return nil, err
-		}
-		view, err = m.Settings.Update(p.Patch, p.BaseRevision)
-	} else {
-		if err := module.Decode(params, &struct{}{}, "method"); err != nil {
-			return nil, err
-		}
-		switch method {
-		case "settings.get":
-			view = m.Settings.Refresh()
-		case "settings.discard":
-			view = m.Settings.Discard()
-		default:
-			view, err = m.Settings.Retry()
-		}
-	}
-	var failure *module.Error
-	if errors.As(err, &failure) {
-		return nil, failure.In("settings")
-	}
-	if err != nil {
-		return nil, err
-	}
-	return Value{view}, nil
+func answer(view View, err error) (any, error) {
+	return module.Reply(view, module.Noted("settings", err))
+}
+
+var orders = module.Orders[Module]{
+	"settings.get":     module.Plain(func(m Module, _ module.Call) (any, error) { return answer(m.Settings.Refresh(), nil) }),
+	"settings.discard": module.Plain(func(m Module, _ module.Call) (any, error) { return answer(m.Settings.Discard(), nil) }),
+	"settings.retry":   module.Plain(func(m Module, _ module.Call) (any, error) { return answer(m.Settings.Retry()) }),
+	"settings.update": module.On(func(m Module, _ module.Call, p *UpdateParams) (any, error) {
+		return answer(m.Settings.Update(p.Patch, p.BaseRevision))
+	}),
+}
+
+func (m Module) Request(h module.Host, id uint32, method string, params json.RawMessage) (any, error) {
+	return orders.Request(m, h, id, method, params)
 }

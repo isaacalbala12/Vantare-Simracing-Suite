@@ -26,7 +26,7 @@ func TestCorpus(t *testing.T) {
 			}
 			continue
 		case "response":
-			v = &imageReply{}
+			v = &module.Value[Image]{}
 		default:
 			v = &reason{}
 		}

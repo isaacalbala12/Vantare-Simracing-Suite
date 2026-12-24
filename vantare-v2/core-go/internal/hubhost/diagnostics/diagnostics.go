@@ -29,10 +29,6 @@ type View struct {
 	Report            *string                  `json:"report" strict:"required"`
 }
 
-type viewReply struct {
-	Value View `json:"value"`
-}
-
 type copyReply struct {
 	Text string `json:"text"`
 }
@@ -110,5 +106,5 @@ func (m *Module) Request(h module.Host, _ uint32, method string, data json.RawMe
 		}
 		return nil, module.ErrUnsupported
 	}
-	return viewReply{Observe(h, protected)}, nil
+	return module.ValueOf(Observe(h, protected)), nil
 }

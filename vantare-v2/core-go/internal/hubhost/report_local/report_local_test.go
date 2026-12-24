@@ -30,7 +30,7 @@ func TestCorpus(t *testing.T) {
 				PreparedHash string `json:"preparedHash"`
 			}{}
 		case m.Name == "report.localPrepare":
-			target = &reply{}
+			target = &module.Value[View]{}
 		default:
 			target = &struct {
 				Status string `json:"status"`

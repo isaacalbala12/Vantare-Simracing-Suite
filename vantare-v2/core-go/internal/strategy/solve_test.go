@@ -325,7 +325,8 @@ func TestCancellationAndDeadlineStopTheSearch(t *testing.T) {
 	if _, err := SolveV2Cancellable(ctx, &input); err != errCancelled {
 		t.Error(err)
 	}
-	input.Budget.P95Millis = 5
+	// Más plazo y un equipo rápido llega antes al tope de estados que al plazo.
+	input.Budget.P95Millis = 1
 	started := time.Now()
 	outcome, err := SolveV2(&input)
 	if err != nil || outcome.Certificate.Status != NotProven || reasonOf(outcome) != "deadline_exceeded" || time.Since(started) > 2*time.Second {

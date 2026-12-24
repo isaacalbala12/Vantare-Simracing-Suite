@@ -177,10 +177,10 @@ func TestOversizedViewIsProtectedNotTruncated(t *testing.T) {
 		}
 		for _, message := range []func() (json.RawMessage, error){
 			func() (json.RawMessage, error) {
-				return module.Response(^uint32(0), "launcher.get", valueOf[View]{view})
+				return module.Response(^uint32(0), "launcher.get", module.ValueOf(view))
 			},
 			func() (json.RawMessage, error) { return module.Failure(^uint32(0), Conflict(view)) },
-			func() (json.RawMessage, error) { return module.Event("launcher", valueOf[View]{view}) },
+			func() (json.RawMessage, error) { return module.Event("launcher", module.ValueOf(view)) },
 		} {
 			frame, err := message()
 			must(t, err)

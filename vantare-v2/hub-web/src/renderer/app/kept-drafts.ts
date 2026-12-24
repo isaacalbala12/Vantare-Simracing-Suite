@@ -5,12 +5,14 @@ import {
   triageLocalBodyMaxChars,
   triageLocalTitleMaxChars,
 } from "../../contract/generated/contract";
-import { isStrategyForm } from "../../contract/modules/strategy";
+import {
+  isStrategyForm,
+  strategyFormKeys,
+} from "../../contract/modules/strategy";
 import { isPilotFields } from "../../contract/pilot-validation";
 import { isProfileEditor } from "../../contract/profile-validation";
 import { isTestingId } from "../../contract/testing-validation";
 import { exact, record } from "../../contract/validation-common";
-import { initial } from "../ui/strategy/StrategyForm";
 import type { Drafts } from "./drafts";
 import { isSection, type Section } from "./sections";
 
@@ -20,7 +22,7 @@ const text = (value: unknown, max = 4096): value is string =>
   typeof value === "string" && value.length <= max;
 const values = (value: unknown) =>
   record(value) &&
-  exact(value, Object.keys(initial)) &&
+  exact(value, strategyFormKeys) &&
   Object.values(value).every((item) => text(item));
 const notesMax = 20_000;
 

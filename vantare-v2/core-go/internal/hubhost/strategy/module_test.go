@@ -74,7 +74,7 @@ func TestAccessGatesEveryRequest(t *testing.T) {
 		t.Fatal("se escribió sin acceso")
 	}
 	payload, err := request(m, h, 1, `{"method":"strategy.open"}`)
-	if err != nil || payload.(viewReply).Value.State != stateEmpty {
+	if err != nil || payload.(module.Value[view]).Value.State != stateEmpty {
 		t.Fatal(payload, err)
 	}
 }
@@ -179,7 +179,7 @@ func TestPickedStrategyFile(t *testing.T) {
 	if err := message(m, h, answer); err != nil || !errors.Is(last().err, module.ErrDenied) || last().id != pickID {
 		t.Fatal(last())
 	}
-	open := must[any](t)(request(m, h, 1, `{"method":"strategy.open"}`)).(viewReply).Value
+	open := must[any](t)(request(m, h, 1, `{"method":"strategy.open"}`)).(module.Value[view]).Value
 	ask := `{"method":"strategy.pickFile","mode":"open","revision":"` + open.Revision + `"}`
 	_, err := request(m, h, 1, ask)
 	wantError(t, err, module.ErrDenied)
@@ -208,7 +208,7 @@ func TestExportRepliesWithItsOwnMethod(t *testing.T) {
 	s, v := planned(t, r)
 	m.state = s
 	body := `{"method":"strategy.exportFile","revision":"` + v.Revision + `","target":{"kind":"proposal","computeId":1}}`
-	ack := must[any](t)(request(m, h, pickID, body)).(fileReply)
+	ack := must[any](t)(request(m, h, pickID, body)).(module.Value[exportFile])
 	if ack.Value.Kind != "ticket" {
 		t.Fatal(ack)
 	}
@@ -220,7 +220,7 @@ func TestExportRepliesWithItsOwnMethod(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := h.replies[0]
-	if got.err != nil || got.method != "strategy.exportFile" || got.payload.(fileReply).Value.Kind != "saved" {
+	if got.err != nil || got.method != "strategy.exportFile" || got.payload.(module.Value[exportFile]).Value.Kind != "saved" {
 		t.Fatalf("%+v", got)
 	}
 }

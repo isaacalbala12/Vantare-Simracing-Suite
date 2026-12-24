@@ -265,7 +265,7 @@ func getApp(path string, id *string) (appEditor, error) {
 		}
 		value.HasCustomArguments = len(app.Args) > 0 || value.CustomProfiles > 0
 	}
-	if err := fits("launcher.app.get", valueOf[appEditor]{value}); err != nil {
+	if err := fits("launcher.app.get", module.ValueOf(value)); err != nil {
 		return appEditor{}, err
 	}
 	return value, nil

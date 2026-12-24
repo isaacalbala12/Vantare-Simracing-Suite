@@ -8,6 +8,9 @@ import (
 
 // Atajos que solo usan las pruebas.
 
+// deepCopy es normalize: un valor ya canónico sale igual.
+func deepCopy(v any) any { return normalize(v) }
+
 // String es el formato Debug de Rust.
 func (f Fallback) String() string {
 	if f.Kind != FallbackRefused {

@@ -45,7 +45,7 @@ func (k *WidgetKind) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	if !slices.Contains(AllKinds, WidgetKind(s)) {
-		return module.ErrRejected
+		return errPatch
 	}
 	*k = WidgetKind(s)
 	return nil

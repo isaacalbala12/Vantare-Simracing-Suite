@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+	"vantare/core/internal/hubhost/module"
 
 	"vantare/core/internal/hubhost/corpustest"
 	"vantare/core/internal/ipc"
@@ -20,7 +21,7 @@ func TestCorpus(t *testing.T) {
 			corpustest.Roundtrip(t, m.Name, m.Body, &struct{}{})
 			continue
 		}
-		corpustest.Roundtrip(t, m.Name, m.Body, &viewMessage{})
+		corpustest.Roundtrip(t, m.Name, m.Body, &module.Value[View]{})
 	}
 }
 

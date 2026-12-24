@@ -163,15 +163,15 @@ type load [2]float64
 
 // ReplayDecisionV2 reevalúa exactamente lo editado; nunca optimiza.
 func ReplayDecisionV2(input *Input, decision *DecisionVector) (ReplayResult, error) {
-	return replay(input, decision, nil, true)
+	return replay(input, decision, nil)
 }
 
 // ReplayDecisionV2WithResources usa la carga inicial del editor tal cual.
 func ReplayDecisionV2WithResources(input *Input, decision *DecisionVector, fuel, ve float64) (ReplayResult, error) {
-	return replay(input, decision, &load{fuel, ve}, true)
+	return replay(input, decision, &load{fuel, ve})
 }
 
-func replay(input *Input, decision *DecisionVector, initial *load, complete bool) (ReplayResult, error) {
+func replay(input *Input, decision *DecisionVector, initial *load) (ReplayResult, error) {
 	m, err := newModel(input)
 	if err != nil {
 		return ReplayResult{}, err
@@ -179,7 +179,7 @@ func replay(input *Input, decision *DecisionVector, initial *load, complete bool
 	if err := validateShape(input, decision); err != nil {
 		return ReplayResult{}, err
 	}
-	return replayModel(m, decision, initial, complete)
+	return replayModel(m, decision, initial, true, true)
 }
 
 func failed(result ReplayResult, decision *DecisionVector, code string) (ReplayResult, error) {
@@ -189,7 +189,9 @@ func failed(result ReplayResult, decision *DecisionVector, code string) (ReplayR
 	return result, nil
 }
 
-func replayModel(m *model, decision *DecisionVector, initial *load, complete bool) (ReplayResult, error) {
+// replayModel: complete exige meta, reserva y reglas; detail escribe el desglose
+// de cada parada, que solo hace falta en un plan que se publica.
+func replayModel(m *model, decision *DecisionVector, initial *load, complete, detail bool) (ReplayResult, error) {
 	var none ReplayResult
 	l, err := m.ledger(decision)
 	if err != nil {
@@ -210,7 +212,7 @@ func replayModel(m *model, decision *DecisionVector, initial *load, complete boo
 	if r.tank, err = unitsOf(F64(start[0]), F64(start[1])); err != nil {
 		return none, err
 	}
-	if err := require(r.tank.fits(m.capacity()), "initial load exceeds capacity"); err != nil {
+	if err := require(r.tank.fits(m.res.capacity()), "initial load exceeds capacity"); err != nil {
 		return none, err
 	}
 	result := ReplayResult{ContractVersion: "strategy.solver.replay.v1", Evaluation: r.evaluation}
@@ -272,7 +274,7 @@ func replayModel(m *model, decision *DecisionVector, initial *load, complete boo
 			continue
 		}
 		pit := decision.PitStops[index]
-		if err := require(r.tank.plus(l.service[index]).fits(m.capacity()), "pit service exceeds capacity"); err != nil {
+		if err := require(r.tank.plus(l.service[index]).fits(m.res.capacity()), "pit service exceeds capacity"); err != nil {
 			return none, err
 		}
 		following := &decision.Stints[index+1]
@@ -281,9 +283,12 @@ func replayModel(m *model, decision *DecisionVector, initial *load, complete boo
 			return fail("tyre_choice_invalid")
 		}
 		pit.Compound, pit.TyreFitment = next.compound, next.fitment
-		full, seconds := m.pit(pit)
+		_, _, _, _, seconds := m.input.PitCost.times(float64(pit.FuelLiters), float64(pit.VEPercent), pit.ChangeTyres)
+		if detail {
+			pit = m.pit(pit)
+		}
 		r.service(l.service[index], tyreOption{next, pit.ChangeTyres}, seconds)
-		result.Decision.PitStops, result.Evaluation = append(result.Decision.PitStops, full), r.evaluation
+		result.Decision.PitStops, result.Evaluation = append(result.Decision.PitStops, pit), r.evaluation
 		stint := &result.Stints[index].Evaluation
 		stint.PitSeconds += F64(seconds)
 		stint.total()

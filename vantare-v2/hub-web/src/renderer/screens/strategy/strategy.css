@@ -87,7 +87,7 @@
   border: 1px solid var(--h-border-strong);
   border-radius: var(--h-radius-panel);
   background: var(--h-popover);
-  box-shadow: 0 12px 32px rgb(0 0 0 / 35%);
+  box-shadow: var(--h-shadow);
 }
 .h .strategy-plan-head h1 {
   outline: none;

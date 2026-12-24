@@ -4,12 +4,11 @@ import { useQuery } from "@tanstack/react-query";
 import { useDraft } from "../../app/drafts";
 import { coreKey, offline } from "../../app/Host";
 import { strategyOpen } from "../../app/navigation";
-import { SectionChrome, SectionPanel } from "../../app/SectionChrome";
+import { SectionChrome } from "../../app/SectionChrome";
 import { useSettings } from "../../app/SettingsState";
 import { useUi } from "../../app/UiState";
 import { strategy as t } from "../../i18n/strategy";
-import { Page } from "../../ui/kit";
-import { LiveTab } from "../../ui/strategy/LiveTab";
+import { EngineerPanel } from "../../ui/strategy/LiveTab";
 import "../strategy/strategy.css";
 
 export default function Screen() {
@@ -39,13 +38,7 @@ export default function Screen() {
           navigate("strategy");
         }}
       />
-      <Page>
-        <div className="strategy-screen">
-          <SectionPanel activeTab="live">
-            <LiveTab />
-          </SectionPanel>
-        </div>
-      </Page>
+      <EngineerPanel />
     </>
   );
 }

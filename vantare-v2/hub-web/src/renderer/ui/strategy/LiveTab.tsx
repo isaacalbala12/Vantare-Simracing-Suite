@@ -1,5 +1,6 @@
+import { SectionPanel } from "../../app/SectionChrome";
 import { strategy as t } from "../../i18n/strategy";
-import { PageHead, Panel, Row, Split } from "../kit";
+import { Page, PageHead, Panel, Row, Split } from "../kit";
 
 // Lo que viene: se cuenta, sin controles que todavía no hacen nada.
 export function LiveTab() {
@@ -20,5 +21,18 @@ export function LiveTab() {
         </Panel>
       </Split>
     </>
+  );
+}
+
+// La misma pestaña, cuando se llega a ella como «Ingeniero».
+export function EngineerPanel() {
+  return (
+    <Page>
+      <div className="strategy-screen">
+        <SectionPanel activeTab="live">
+          <LiveTab />
+        </SectionPanel>
+      </div>
+    </Page>
   );
 }

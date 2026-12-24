@@ -382,9 +382,9 @@ it("requires an explicit boolean for the observed reporting configuration", () =
 });
 
 it("allows a bounded QA-only display name without disclosing identity in production", () => {
-  expect(
-    isHostMessage({ ...scene, demo: true, demoName: "Marco Vidal" }),
-  ).toBe(true);
+  expect(isHostMessage({ ...scene, demo: true, demoName: "Marco Vidal" })).toBe(
+    true,
+  );
   for (const value of [
     { ...scene, demo: false, demoName: "identity" },
     { ...scene, demo: true, demoName: 1 },

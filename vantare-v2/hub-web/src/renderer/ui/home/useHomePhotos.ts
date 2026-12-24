@@ -1,5 +1,5 @@
 import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type {
   CanvasView,
   CoreStatus,
@@ -24,7 +24,18 @@ export type HomePhotos = {
   snapshot: Snapshot;
   photos: Map<string, PreviewPhoto>;
 };
-const maxPhotos = 8;
+// Seen one at a time and kept by the host; beyond this the drawing is enough.
+const maxPhotos = 24;
+
+function useDocumentVisible() {
+  return useSyncExternalStore(
+    (changed) => {
+      document.addEventListener("visibilitychange", changed);
+      return () => document.removeEventListener("visibilitychange", changed);
+    },
+    () => !document.hidden,
+  );
+}
 
 export function useHomePhotos(
   layout: HomeLayoutView | undefined,
@@ -59,6 +70,8 @@ export function useHomePhotos(
     : undefined;
   const hasLayout = layout !== undefined;
   const started = useRef<string>(undefined);
+  // A Hub opened to the tray, or behind the game, asks when it is first seen.
+  const seen = useDocumentVisible() || !!started.current;
   const [complete, setComplete] = useState<{
     key: string;
     layoutKey: string;
@@ -71,7 +84,7 @@ export function useHomePhotos(
         cache.removeQueries({ queryKey: homePhotosKey, exact: true });
       return;
     }
-    if (!allowed || !client || started.current) return;
+    if (!allowed || !client || !seen || started.current) return;
     started.current = layoutKey;
     // The only retained set lives with the renderer's existing QueryClient.
     // An empty slot also lets the existing core handler revoke in-flight work.
@@ -93,7 +106,11 @@ export function useHomePhotos(
       try {
         const reply = await client.request({ method: "studio.get" });
         if (!valid() || reply.method !== "studio.get") return;
-        const value = reply.value;
+        // Home only draws what the driver sees on track.
+        const value = {
+          ...reply.value,
+          instances: reply.value.instances.filter(({ visible }) => visible),
+        };
         if (
           value.state !== "ready" ||
           !value.canvas ||
@@ -149,7 +166,7 @@ export function useHomePhotos(
       active = false;
       staged.clear();
     };
-  }, [account, allowed, cache, client, hasLayout, kinds, layoutKey]);
+  }, [account, allowed, cache, client, hasLayout, kinds, layoutKey, seen]);
 
   if (!allowed || !complete || complete.layoutKey !== layoutKey) return;
   const retained = cache.getQueryData<RetainedPhotos>(homePhotosKey);

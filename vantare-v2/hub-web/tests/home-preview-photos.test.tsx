@@ -246,7 +246,7 @@ it.each(["limit", "missing", "protected"] as const)(
   "skips every photo request including studio.get when Home is ineligible: %s",
   async (mode) => {
     if (mode === "limit") {
-      layout.widgets = Array.from({ length: 9 }, () => layout.widgets[0]);
+      layout.widgets = Array.from({ length: 25 }, () => layout.widgets[0]);
     } else {
       layout.state = mode;
     }
@@ -443,18 +443,53 @@ it("does not expose a corrupt PNG or retry it", async () => {
   expect(photos()).toHaveLength(1);
 });
 
-it("captures exactly eight distinct instances even when their kinds repeat", async () => {
-  snapshot.instances = Array.from({ length: 8 }, (_, index) => ({
+it("captures every one of many distinct instances even when their kinds repeat", async () => {
+  snapshot.instances = Array.from({ length: 12 }, (_, index) => ({
     ...structuredClone(snapshot.instances[0]),
     id: `instance-${index}`,
   }));
   layout = readLayout();
   mount();
   await ready();
-  expect(photos()).toHaveLength(8);
+  expect(photos()).toHaveLength(12);
   expect(
     photos().map((r) => r.target.kind === "instance" && r.target.id),
   ).toEqual(snapshot.instances.map((item) => item.id));
+});
+it("photographs only the widgets Home shows, not the hidden ones of the layout", async () => {
+  layout = readLayout();
+  snapshot.instances.splice(1, 0, {
+    ...structuredClone(snapshot.instances[0]),
+    id: "hidden",
+    visible: false,
+  });
+  mount();
+  await waitFor(() =>
+    expect(screen.getAllByRole("img")).toHaveLength(layout.widgets.length),
+  );
+  expect(
+    photos().some(
+      ({ target }) => target.kind === "instance" && target.id === "hidden",
+    ),
+  ).toBe(false);
+});
+it("asks for nothing while the Hub is out of sight and starts when it is first seen", async () => {
+  const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+  mount();
+  await act(async () => {});
+  expect(request).not.toHaveBeenCalled();
+  hidden.mockReturnValue(false);
+  await act(async () => {
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await ready();
+  const attempted = photos().length;
+  hidden.mockReturnValue(true);
+  await act(async () => {
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  expect(screen.getAllByRole("img")).toHaveLength(snapshot.instances.length);
+  expect(photos()).toHaveLength(attempted);
 });
 it("invalidates the retained composition when the instance list changes", async () => {
   const ui = mount();

@@ -85,7 +85,7 @@ export async function checkHomePhotos(
                   : undefined;
             if (home && mode === "limite") {
               home.layout.widgets = Array.from(
-                { length: 9 },
+                { length: 25 },
                 () => home.layout.widgets[0],
               );
             } else if (home && (mode === "fotos" || mode === "respaldo")) {
@@ -255,7 +255,7 @@ export async function checkHomePhotos(
           .evaluateAll((nodes) =>
             nodes.map((node) => node.getAttribute("aria-label")),
           );
-        assert.equal(labels.length, mode === "limite" ? 9 : 4);
+        assert.equal(labels.length, mode === "limite" ? 25 : 4);
         assert(
           labels.every(Boolean),
           "Every widget has its original accessible name",

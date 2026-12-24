@@ -22,6 +22,7 @@ import (
 const (
 	maxEventClients = 8
 	idleFrameWait   = 50 * time.Millisecond
+	eventBuffer     = 256 << 10
 )
 
 // EventPipeName es la tubería de eventos de la tubería de fotos.
@@ -81,6 +82,9 @@ func StartEventHost(name string, epoch uint64, recording string, accept func(pip
 	listener, err := pipe.NewListener(name, stop, pipe.IOTimeout)
 	var first *pipe.Pipe
 	if err == nil {
+		// Un frame entero, también con cien coches: no hay otro hasta su ACK, así
+		// que no se acumula nada y el dueño no espera a que lo lean a trozos.
+		listener.Buffer = eventBuffer
 		first, err = listener.Instance()
 	}
 	if err != nil {

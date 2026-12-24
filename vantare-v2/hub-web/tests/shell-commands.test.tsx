@@ -224,10 +224,10 @@ function launchCalls(spy: {
 }
 
 it.each([
-  ["Ana María", "AM, cuenta"],
-  ["", "Cuenta"],
+  ["Ana María", "Ana María Beta"],
+  ["", "Sin sesión Beta"],
 ] as const)(
-  "names the account control from the visible initials of %j",
+  "names the account control from its visible text for %j",
   async (name, expected) => {
     showAccountIdentity = true;
     await mount();

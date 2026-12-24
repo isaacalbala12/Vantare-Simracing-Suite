@@ -180,34 +180,60 @@ export async function scanMainScreens(
   base: string,
 ): Promise<ScreenResult[]> {
   const results: ScreenResult[] = [];
-  await page.setViewportSize({ width: 1440, height: 900 });
-  for (const screen of screens) {
-    for (const scheme of ["light", "dark"]) {
-      await page.goto(`${base}?escena=visual-${scheme}:${screen.mock}`);
-      await screen.prepare(page);
-      await page.evaluate((value) => {
-        document.documentElement.dataset.scheme = value;
-      }, scheme);
-      await settled(page);
-      const report = await new AxeBuilder({ page }).analyze();
-      results.push({
-        screen: screen.name,
-        id: screen.id,
-        scheme,
-        violations: report.violations.map((violation) => ({
-          id: violation.id,
-          impact: violation.impact ?? null,
-          help: violation.help,
-          targets: violation.nodes.flatMap((node) =>
-            node.target.map((target) =>
-              typeof target === "string" ? target : JSON.stringify(target),
-            ),
-          ),
-          html: violation.nodes.slice(0, 3).map((node) => node.html),
-        })),
-      });
-    }
-  }
+  const browser = page.context().browser();
+  if (!browser) throw new Error("Hace falta el navegador de Playwright");
+  const jobs = screens.flatMap((screen, order) =>
+    ["light", "dark"].map((scheme) => ({ screen, scheme, order })),
+  );
+  const sorted: { order: number; result: ScreenResult }[] = [];
+  // Cada pantalla en su contexto: el reloj de una no llega a la siguiente.
+  await Promise.all(
+    Array.from({ length: 3 }, async () => {
+      for (let job = jobs.shift(); job; job = jobs.shift()) {
+        const { screen, scheme, order } = job;
+        const context = await browser.newContext({
+          viewport: { width: 1440, height: 900 },
+        });
+        try {
+          const page = await context.newPage();
+          page.setDefaultTimeout(20000);
+          await page.goto(`${base}?escena=visual-${scheme}:${screen.mock}`);
+          await screen.prepare(page);
+          await page.evaluate((value) => {
+            document.documentElement.dataset.scheme = value;
+          }, scheme);
+          await settled(page);
+          const report = await new AxeBuilder({ page }).analyze();
+          sorted.push({
+            order,
+            result: {
+              screen: screen.name,
+              id: screen.id,
+              scheme,
+              violations: report.violations.map((violation) => ({
+                id: violation.id,
+                impact: violation.impact ?? null,
+                help: violation.help,
+                targets: violation.nodes.flatMap((node) =>
+                  node.target.map((target) =>
+                    typeof target === "string"
+                      ? target
+                      : JSON.stringify(target),
+                  ),
+                ),
+                html: violation.nodes.slice(0, 3).map((node) => node.html),
+              })),
+            },
+          });
+        } finally {
+          await context.close();
+        }
+      }
+    }),
+  );
+  results.push(
+    ...sorted.sort((a, b) => a.order - b.order).map(({ result }) => result),
+  );
   return results;
 }
 

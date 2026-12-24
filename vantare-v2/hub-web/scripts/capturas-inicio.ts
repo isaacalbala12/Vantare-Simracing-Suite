@@ -5,7 +5,7 @@
  */
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
-import { chromium } from "playwright-core";
+import { chromium, type Page } from "playwright-core";
 import { collectPageFailures } from "./page-failures";
 import { webQaPreview } from "./web-qa";
 
@@ -38,6 +38,29 @@ const sections = [
   "settings",
   "account",
 ];
+/** Lo que se abre desde el armazón. */
+const extras: Record<string, (page: Page) => Promise<void>> = {
+  buscador: async (page) => {
+    await page.keyboard.press("Control+k");
+    await page.locator(".v-command-palette").waitFor();
+  },
+  "menu-perfiles": async (page) => {
+    await page.getByRole("button", { name: "Lanzar con otro perfil" }).click();
+    await page.getByRole("menu").waitFor();
+  },
+  "menu-otra-carrera": async (page) => {
+    await page.getByRole("button", { name: "Otra carrera" }).click();
+    await page.getByRole("menu").waitFor();
+  },
+  avisos: async (page) => {
+    await page.locator(".v-notification-bell").click();
+    await page.getByRole("dialog").waitFor();
+  },
+  plegado: async (page) => {
+    await page.locator('[data-nav="studio"]').click();
+    await page.keyboard.press("Control+b");
+  },
+};
 const sizes = [
   { name: "1280x800", width: 1280, height: 800, scale: 1 },
   { name: "1440x900", width: 1440, height: 900, scale: 1 },
@@ -47,14 +70,32 @@ const server = flag("url") ? undefined : await webQaPreview();
 const base = flag("url") ?? server?.resolvedUrls?.local[0] ?? "";
 const browser = await chromium.launch();
 const problems: string[] = [];
-const jobs = sizes.flatMap((size) =>
+interface Job {
+  size: (typeof sizes)[number];
+  scheme: "dark" | "light";
+  state: string;
+  section?: string;
+  extra?: string;
+}
+const jobs: Job[] = sizes.flatMap((size) =>
   (["dark", "light"] as const).flatMap((scheme) => [
     ...states.map((state) => ({ size, scheme, state, section: undefined })),
     ...sections.map((section) => ({ size, scheme, state: "carrera", section })),
+    ...(size.name === "1440x900" ? Object.keys(extras) : []).map((extra) => ({
+      size,
+      scheme,
+      state: "carrera",
+      section: undefined,
+      extra,
+    })),
   ]),
 );
-async function shoot({ size, scheme, state, section }: (typeof jobs)[number]) {
-  const name = section ? `seccion-${section}` : `inicio-${state}`;
+async function shoot({ size, scheme, state, section, extra }: Job) {
+  const name = extra
+    ? `armazon-${extra}`
+    : section
+      ? `seccion-${section}`
+      : `inicio-${state}`;
   const file = `${size.name}/${scheme === "dark" ? "oscuro" : "claro"}/${name}.png`;
   if (!file.includes(only)) return;
   const context = await browser.newContext({
@@ -80,10 +121,19 @@ async function shoot({ size, scheme, state, section }: (typeof jobs)[number]) {
         .click();
       await page.locator(".v-siblings button").last().click();
     } else if (section) await page.locator(`[data-nav="${section}"]`).click();
+    await page
+      .locator(".v-shell-main .v-skeleton")
+      .first()
+      .waitFor({ state: "detached" })
+      .catch(() => undefined);
     await page.evaluate(() => document.fonts.ready.then(() => undefined));
-    await page.clock.runFor(section ? 1500 : 900);
+    if (extra) await extras[extra]?.(page);
+    await page.clock.runFor(section || extra ? 1500 : 900);
     await page.mouse.move(0, 0);
-    await page.evaluate(() => (document.activeElement as HTMLElement)?.blur());
+    if (!extra)
+      await page.evaluate(() =>
+        (document.activeElement as HTMLElement)?.blur(),
+      );
     const overflow = await page.evaluate(() => {
       const main = document.querySelector<HTMLElement>(".v-shell-main");
       const page = main?.querySelector<HTMLElement>(".h-page");

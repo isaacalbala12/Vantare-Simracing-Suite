@@ -321,6 +321,8 @@
 .v-shell-column {
   grid-area: 2 / 2;
   position: relative;
+  /* Los diálogos y el buscador salen de aquí y pasan por encima del menú. */
+  z-index: 1;
   isolation: isolate;
   min-width: 0;
   min-height: 0;

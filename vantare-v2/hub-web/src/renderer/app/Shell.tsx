@@ -169,6 +169,20 @@ function ShellContent() {
   const items = navigation(core.access, analisisBeta).map((item) =>
     isUpcoming(item.id) ? { ...item, locked: undefined } : item,
   );
+  const inBeta = (section: Section) =>
+    closed(section, core.access, analisisBeta) === "beta";
+  // Análisis está en el menú aunque aún no se abra: el buscador también lo tiene.
+  const destinations = items.some((item) => item.id === "analysis")
+    ? items
+    : [
+        ...items,
+        {
+          id: "analysis" as const,
+          icon: "i-telemetria" as const,
+          label: frameText.sections.analysis,
+          locked: inBeta("analysis") ? undefined : commandsText.soon,
+        },
+      ];
   const inTest = visible("testing", core.access);
   // Las seis del menú se abren siempre: si falta algo, la pantalla lo explica.
   const inMenu = (section: Section) => menu.some((item) => item.id === section);
@@ -376,44 +390,49 @@ function ShellContent() {
                 commands={[
                   ...[
                     "home",
-                    "studio",
-                    "launcher",
                     "calendar",
+                    "launcher",
+                    "studio",
                     "strategy",
                     "engineer",
-                    "roadmap",
-                    "testing",
                     "analysis",
+                    "testing",
+                    "roadmap",
                     "settings",
                   ]
-                    .flatMap((id) => items.filter((item) => item.id === id))
+                    .flatMap((id) =>
+                      destinations.filter((item) => item.id === id),
+                    )
                     .map((item) => ({
                       id: item.id,
                       label:
                         menu.find((entry) => entry.id === item.id)?.label ??
-                        (item.id === "engineer"
-                          ? commandsText.engineer
-                          : item.label),
+                        family(item.id)?.find(
+                          (entry) => entry.section === item.id,
+                        )?.label ??
+                        item.label,
                       group: "navigation" as const,
                       icon: item.icon,
                       glyph: menu.find((entry) => entry.id === item.id)?.glyph,
-                      meta: isUpcoming(item.id)
-                        ? core.access.verified &&
-                          !core.access.blocked &&
-                          // PlanView::Founders is Rust's projection of the
-                          // verified LaunchV1 catalog (account/mod.rs).
-                          account?.plan?.kind === "founders"
-                          ? commandsText.included
-                          : commandsText.soon
-                        : (item.locked ??
-                          commandsText.meta[
-                            item.id as keyof typeof commandsText.meta
-                          ]),
+                      meta: inBeta(item.id)
+                        ? commandsText.beta
+                        : isUpcoming(item.id)
+                          ? core.access.verified &&
+                            !core.access.blocked &&
+                            // PlanView::Founders is Rust's projection of the
+                            // verified LaunchV1 catalog (account/mod.rs).
+                            account?.plan?.kind === "founders"
+                            ? commandsText.included
+                            : commandsText.soon
+                          : (item.locked ??
+                            commandsText.meta[
+                              item.id as keyof typeof commandsText.meta
+                            ]),
                       trail:
                         commandsText.meta[
                           item.id as keyof typeof commandsText.meta
                         ],
-                      locked: isUpcoming(item.id),
+                      locked: isUpcoming(item.id) && !inBeta(item.id),
                       disabled: isUpcoming(item.id)
                         ? false
                         : !!lock(item.id, core.access, analisisBeta),

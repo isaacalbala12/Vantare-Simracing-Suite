@@ -529,7 +529,7 @@ async function capture(
           }
           await until(
             async () =>
-              (await nav.boundingBox())?.width === (expanded ? 272 : 76),
+              (await nav.boundingBox())?.width === (expanded ? 212 : 56),
             5000,
             "sidebar matrix width",
           );

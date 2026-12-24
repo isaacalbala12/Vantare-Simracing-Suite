@@ -21,6 +21,7 @@ export const commandsText = {
   pending: "Ya hay una petición de lanzamiento en curso",
   included: "Incluida en Pro",
   soon: "Próximamente",
+  beta: "En pruebas: se activa dentro",
   context: "Mostrar / ocultar contexto",
   contextMeta: "Columna de contexto",
   settingsSaving: "Guardando ajustes…",

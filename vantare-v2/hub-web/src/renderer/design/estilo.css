@@ -138,8 +138,7 @@
  * armazón, el tema Vantare les da los grises de la maqueta para que no
  * parezcan otro programa. Se borra cuando no quede ninguna.
  */
-[data-palette="vantare"][data-scheme="dark"] .v-shell-main,
-[data-palette="vantare"][data-scheme="dark"] .v-context {
+[data-palette="vantare"][data-scheme="dark"] :is(.v-shell-column, .v-popup) {
   --bg-base: var(--h-bg);
   --surface-1: var(--h-card);
   --surface-2: var(--h-popover);
@@ -148,8 +147,7 @@
   --grad-neo: linear-gradient(var(--h-card), var(--h-card));
   --grad-nav-active: linear-gradient(var(--h-muted), var(--h-muted));
 }
-[data-palette="vantare"][data-scheme="light"] .v-shell-main,
-[data-palette="vantare"][data-scheme="light"] .v-context {
+[data-palette="vantare"][data-scheme="light"] :is(.v-shell-column, .v-popup) {
   --bg-base: var(--h-bg);
   --surface-1: var(--h-card);
   --surface-2: oklch(0.96 0.001 106);

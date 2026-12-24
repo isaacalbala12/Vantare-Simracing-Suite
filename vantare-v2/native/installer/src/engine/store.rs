@@ -127,9 +127,14 @@ fn ours(root: &Path, doc: &Doc, disk: &Files) -> bool {
 /// desinstalado (quien lo hace deja antes `retained-data.json`), manda el
 /// documento y la copia se rehace.
 fn copy_lost(root: &Path, doc: &Doc, found: &Files) -> Result<bool> {
+    let uninstalled = if found.state_sha256.is_none() {
+        found.retained_sha256.is_some()
+    } else {
+        found.retained_sha256 != doc.copies.now.retained_sha256
+    };
     Ok(doc.active.is_some()
         && found.state_sha256 != doc.copies.now.state_sha256
-        && found.retained_sha256 == doc.copies.now.retained_sha256
+        && !uninstalled
         && readable(installation::read_state(root))?.is_none())
 }
 /// Lo que hay que arreglar antes de que una orden mire la carpeta. Lo de otro
@@ -177,7 +182,8 @@ fn overtaken(root: &Path, doc: &Doc, found: &Files) -> Result<bool> {
         return Ok(false);
     };
     let decided = fs::metadata(root.join(FILE))?.modified()?;
-    Ok(disk::last_change(&root.join(data_of(source)))?.is_some_and(|used| used > decided))
+    // Igual también: el reloj de los archivos avanza a saltos.
+    Ok(disk::last_change(&root.join(data_of(source)))?.is_some_and(|used| used >= decided))
 }
 
 /// El documento que vale: el guardado si las copias son las suyas; si no, con

@@ -977,7 +977,6 @@ pub fn uninstall(
     store::understood(&root)?;
     let _session = disk::lock(&root, "beta-session.lock")?;
     let _lock = disk::lock(&root, ".operation.lock")?;
-    store::mend(&root, channel)?;
     let state_path = root.join("state.json");
     let Some(document) = installation::read_state(&root)? else {
         // Una desinstalación a medias ya no tiene state.json: solo se termina

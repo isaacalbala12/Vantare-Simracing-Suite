@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"math"
 	"os"
 	"path/filepath"
@@ -104,10 +103,6 @@ func (m *Module) open() (*opened, error) {
 type addedReply struct {
 	Value View   `json:"value"`
 	Added string `json:"added"`
-}
-
-type valueReply struct {
-	Value View `json:"value"`
 }
 
 // overhead es lo que añade el mayor mensaje que puede llevar una vista. Cuenta
@@ -247,16 +242,9 @@ func (m *Module) PreviewSettings(h module.Host, id, revision string) (WidgetKind
 	return item.Kind, stored.Encode(), nil
 }
 
-func (*Module) Methods() []string {
-	return []string{
-		"studio.get", "studio.visibility", "studio.add", "studio.duplicate", "studio.remove", "studio.instance",
-		"studio.geometry", "studio.canvas", "studio.undo", "studio.redo", "studio.track",
-	}
-}
+func (*Module) Methods() []string { return orders.Methods() }
 
 func (*Module) Topics() []string { return []string{topic} }
-
-type none struct{}
 
 type based struct {
 	BaseRevision string `json:"baseRevision"`
@@ -269,9 +257,25 @@ type visibilityParams struct {
 }
 
 type addParams struct {
-	Kind WidgetKind `json:"kind"`
-	At   *Point     `json:"at,omitempty"`
+	Kind WidgetKind      `json:"kind"`
+	At   json.RawMessage `json:"at,omitempty" strict:"default"` // puede faltar, pero no ser null
 	based
+	at *Point
+}
+
+// Check implementa [module.Checked].
+func (p *addParams) Check() error {
+	if p.At == nil {
+		return nil
+	}
+	p.at = new(Point)
+	if err := module.Decode(p.At, p.at); err != nil {
+		return err
+	}
+	if !validCoordinate(float64(p.at.X)) || !validCoordinate(float64(p.at.Y)) {
+		return errPatch
+	}
+	return nil
 }
 
 type idParams struct {
@@ -300,102 +304,62 @@ type trackParams struct {
 	Show bool `json:"show"`
 }
 
-// request es una petición ya leída.
-type request struct {
-	edit     Edit
-	revision string
-	show     bool
+// edits es una edición: en pista o sin permisos verificados solo se puede mirar y
+// ocultar.
+func edits[P any](edit func(*P) (Edit, string)) module.Order[*Module] {
+	return module.On(func(m *Module, c module.Call, p *P) (any, error) {
+		access := Access(c)
+		if c.Status().Live || access == nil {
+			return nil, module.ErrDenied
+		}
+		change, revision := edit(p)
+		change.Op = strings.TrimPrefix(c.Method, "studio.")
+		view, added, err := m.Edit(change, revision, access)
+		if err != nil {
+			return nil, err
+		}
+		if change.Op == "add" || change.Op == "duplicate" {
+			if added == "" {
+				return nil, module.ErrIO
+			}
+			return addedReply{view, added}, nil
+		}
+		return module.ValueOf(view), nil
+	})
 }
 
-// parse lee como serde: lo que no encaja no es un fallo de la orden sino una
-// interfaz rota, y cierra la sesión.
-func parse(method string, params []byte) (request, error) {
-	out := request{edit: Edit{Op: strings.TrimPrefix(method, "studio.")}}
-	decode := func(v any) error {
-		if err := module.Decode(params, v, "method"); err != nil {
-			return fmt.Errorf("studio: %s", err.Error())
+func onID(p *idParams) (Edit, string)   { return Edit{ID: p.ID}, p.BaseRevision }
+func onHistory(p *based) (Edit, string) { return Edit{}, p.BaseRevision }
+
+var orders = module.Orders[*Module]{
+	"studio.get": module.Plain(func(m *Module, c module.Call) (any, error) { return module.Reply(m.view(Access(c)), nil) }),
+	"studio.track": module.On(func(m *Module, c module.Call, p *trackParams) (any, error) {
+		access := Access(c)
+		if p.Show && (c.Status().Live || access == nil) {
+			return nil, module.ErrDenied
 		}
-		return nil
-	}
-	var err error
-	switch out.edit.Op {
-	case "get":
-		err = decode(&none{})
-	case "visibility":
-		var p visibilityParams
-		err = decode(&p)
-		out.edit.ID, out.edit.Visible, out.revision = p.ID, p.Visible, p.BaseRevision
-	case "add":
-		var p addParams
-		var raw map[string]json.RawMessage
-		if err = decode(&p); err == nil && json.Unmarshal(params, &raw) == nil && string(raw["at"]) == "null" {
-			err = errPatch
-		}
-		if err == nil && p.At != nil && !(validCoordinate(float64(p.At.X)) && validCoordinate(float64(p.At.Y))) {
-			err = errPatch
-		}
-		out.edit.Kind, out.edit.At, out.revision = p.Kind, p.At, p.BaseRevision
-	case "duplicate", "remove":
-		var p idParams
-		err = decode(&p)
-		out.edit.ID, out.revision = p.ID, p.BaseRevision
-	case "instance":
-		var p instanceParams
-		err = decode(&p)
-		out.edit.ID, out.edit.Patch, out.revision = p.ID, &p.Patch, p.BaseRevision
-	case "geometry":
-		var p geometryParams
-		err = decode(&p)
-		out.edit.ID, out.edit.Change, out.revision = p.ID, &p.Change, p.BaseRevision
-	case "canvas":
-		var p canvasParams
-		err = decode(&p)
-		out.edit.Canvas, out.revision = &p.Resolution, p.BaseRevision
-	case "undo", "redo":
-		var p based
-		err = decode(&p)
-		out.revision = p.BaseRevision
-	case "track":
-		var p trackParams
-		err = decode(&p)
-		out.show = p.Show
-	default:
-		err = errPatch
-	}
-	return out, err
+		return module.Reply(m.Track(p.Show, access))
+	}),
+	"studio.visibility": edits(func(p *visibilityParams) (Edit, string) {
+		return Edit{ID: p.ID, Visible: p.Visible}, p.BaseRevision
+	}),
+	"studio.add":       edits(func(p *addParams) (Edit, string) { return Edit{Kind: p.Kind, At: p.at}, p.BaseRevision }),
+	"studio.duplicate": edits(onID),
+	"studio.remove":    edits(onID),
+	"studio.instance": edits(func(p *instanceParams) (Edit, string) {
+		return Edit{ID: p.ID, Patch: &p.Patch}, p.BaseRevision
+	}),
+	"studio.geometry": edits(func(p *geometryParams) (Edit, string) {
+		return Edit{ID: p.ID, Change: &p.Change}, p.BaseRevision
+	}),
+	"studio.canvas": edits(func(p *canvasParams) (Edit, string) { return Edit{Canvas: &p.Resolution}, p.BaseRevision }),
+	"studio.undo":   edits(onHistory),
+	"studio.redo":   edits(onHistory),
 }
 
-// Request: en pista o sin permisos verificados solo se puede mirar y ocultar.
-func (m *Module) Request(h module.Host, _ uint32, method string, params json.RawMessage) (any, error) {
-	r, err := parse(method, params)
-	if err != nil {
-		return nil, err
-	}
-	access := Access(h)
-	harmless := r.edit.Op == "get" || r.edit.Op == "track" && !r.show
-	if !harmless && (h.Status().Live || access == nil) {
-		return nil, module.ErrDenied
-	}
-	var view View
-	var added string
-	switch r.edit.Op {
-	case "get":
-		view = m.view(access)
-	case "track":
-		view, err = m.Track(r.show, access)
-	default:
-		view, added, err = m.Edit(r.edit, r.revision, access)
-	}
-	if err != nil {
-		return nil, err
-	}
-	if r.edit.Op == "add" || r.edit.Op == "duplicate" {
-		if added == "" {
-			return nil, module.ErrIO
-		}
-		return addedReply{view, added}, nil
-	}
-	return valueReply{view}, nil
+// Request implementa [module.Module].
+func (m *Module) Request(h module.Host, id uint32, method string, params json.RawMessage) (any, error) {
+	return orders.Request(m, h, id, method, params)
 }
 
 func (m *Module) forget() { m.last, m.sent = time.Time{}, nil }
@@ -412,7 +376,7 @@ func (m *Module) Subscribe(h module.Host, _ string) error {
 		return err
 	}
 	m.last, m.sent = h.Now(), data
-	return h.Emit(topic, valueReply{view})
+	return h.Emit(topic, module.ValueOf(view))
 }
 
 // Tick vigila la disposición mientras alguien mira y no se está en pista.
@@ -434,5 +398,5 @@ func (m *Module) Tick(h module.Host) error {
 	if !changed {
 		return nil
 	}
-	return h.Emit(topic, valueReply{view})
+	return h.Emit(topic, module.ValueOf(view))
 }

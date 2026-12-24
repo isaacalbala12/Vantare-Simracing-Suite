@@ -578,7 +578,7 @@ fn errores_json_y_tipo_llevan_puntero() {
     assert_eq!(errores[0].puntero, "");
     assert_eq!(errores[0].fichero, "roto.json");
     let mut r = receta();
-    r["raiz"]["tipo"] = json!("imagen");
+    r["raiz"]["tipo"] = json!("video");
     error(&r, &sistema(), Causa::Tipo, "/raiz/tipo");
 }
 #[test]

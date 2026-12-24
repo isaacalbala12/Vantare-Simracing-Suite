@@ -6,7 +6,9 @@
 //! padre; tiempos en segundos del reloj del compositor (`Instante`).
 //! Colores en RGBA lineal *no* premultiplicado, 0..=1 (sRGB codificado, como CSS).
 
+use super::trazos::{Figura, Imagen, Pluma, Traza};
 use serde::{Deserialize, Serialize};
+use std::sync::Arc;
 
 /// Identidad estable de una capa durante toda la vida de la escena.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -108,6 +110,27 @@ pub enum Dibujo {
         rect: Rect,
         puntos: Vec<[f32; 2]>,
         relleno: Pintura,
+    },
+    /// Contorno abierto o cerrado, con relleno, borde (centrado en la línea) o ambos.
+    /// Los seguidos se pintan juntos, con cuatro muestras por píxel.
+    Figura {
+        rect: Rect,
+        #[serde(with = "super::trazos::arco")]
+        figura: Arc<Figura>,
+        relleno: Option<Pintura>,
+        borde: Option<(Pluma, Pintura)>,
+    },
+    /// Imagen embebida, centrada y sin deformar.
+    Imagen {
+        rect: Rect,
+        #[serde(with = "super::trazos::arco")]
+        imagen: Arc<Imagen>,
+    },
+    /// Historia que avanza. Sola en su capa, solo se pintan las columnas nuevas.
+    Traza {
+        rect: Rect,
+        #[serde(with = "super::trazos::arco")]
+        traza: Arc<Traza>,
     },
     /// Sombra o brillo exterior de un rectángulo redondeado (desenfoque gaussiano).
     Sombra {

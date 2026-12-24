@@ -323,6 +323,32 @@ impl CapturaSoftware {
         origen: (f32, f32),
         ruta: &Path,
     ) -> Resultado<()> {
+        self.componer(lote, instante, tamano, 96.0, origen)?
+            .guardar(ruta)
+    }
+
+    /// Compone en un monitor al 100, 125, 150 o 200 %: `tamano` va en píxeles
+    /// físicos y `escala` es 1, 1,25, 1,5 o 2.
+    pub fn capturar_a_escala(
+        &self,
+        lote: &Lote,
+        instante: Instante,
+        tamano: (u32, u32),
+        escala: f32,
+        ruta: &Path,
+    ) -> Resultado<()> {
+        self.componer(lote, instante, tamano, 96.0 * escala, (0.0, 0.0))?
+            .guardar(ruta)
+    }
+
+    fn componer(
+        &self,
+        lote: &Lote,
+        instante: Instante,
+        tamano: (u32, u32),
+        dpi: f32,
+        origen: (f32, f32),
+    ) -> Resultado<CapturaBgra> {
         super::validar::lote(&self.texto, BTreeMap::new(), lote)?;
         let mut capas = BTreeMap::<CapaId, CapaSoftware>::new();
         for op in &lote.operaciones {
@@ -416,8 +442,23 @@ impl CapturaSoftware {
             texto: &self.texto,
             capas,
         }
-        .capturar(None, instante, tamano, 96.0, origen)?
-        .guardar(ruta)
+        .capturar(None, instante, tamano, dpi, origen)
+    }
+
+    /// Los píxeles BGRA, sin relleno entre filas.
+    #[cfg(test)]
+    pub(super) fn pixeles(
+        &self,
+        lote: &Lote,
+        tamano: (u32, u32),
+        escala: f32,
+    ) -> Resultado<Vec<u8>> {
+        let c = self.componer(lote, Instante(100.0), tamano, 96.0 * escala, (0.0, 0.0))?;
+        Ok(c.bytes
+            .chunks(c.stride as usize)
+            .flat_map(|fila| &fila[..tamano.0 as usize * 4])
+            .copied()
+            .collect())
     }
 }
 

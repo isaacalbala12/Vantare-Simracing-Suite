@@ -160,9 +160,21 @@ fn visitar(
             Dibujo::Trazo { relleno, .. } => {
                 visitar_pintura(relleno, origen, Rol::Fondo, indice, f)?;
             }
+            Dibujo::Figura { relleno, borde, .. } => {
+                if let Some(p) = relleno {
+                    visitar_pintura(p, origen, Rol::Fondo, indice, f)?;
+                }
+                if let Some((_, p)) = borde {
+                    visitar_pintura(p, origen, Rol::Borde, indice, f)?;
+                }
+            }
             Dibujo::Texto { color, .. } => f(origen, Rol::Color, 0, indice, color)?,
             Dibujo::Sombra { color, .. } => f(origen, Rol::Sombra, 0, indice, color)?,
-            Dibujo::Recorte { .. } | Dibujo::FinRecorte | Dibujo::CapaD3d11 { .. } => {}
+            Dibujo::Recorte { .. }
+            | Dibujo::FinRecorte
+            | Dibujo::CapaD3d11 { .. }
+            | Dibujo::Imagen { .. }
+            | Dibujo::Traza { .. } => {}
         }
     }
     Ok(())

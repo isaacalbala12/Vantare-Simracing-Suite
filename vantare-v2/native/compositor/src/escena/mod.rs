@@ -3,6 +3,7 @@ pub mod animacion;
 pub mod capas;
 mod maquetacion;
 mod pintura;
+pub mod trazos;
 use crate::receta::{
     Diagnostico, Programa, Sistema, Transicion,
     programa::{PROPIEDADES, REPOSO, indice_propiedad},

@@ -3,6 +3,7 @@ use super::{Contrato, Diagnostico, Receta, Sistema};
 use crate::escena::{
     ErrorModelo,
     capas::{Alineacion, Color, Fuente, Pintura, Propiedad},
+    trazos::{Figura, Imagen, Muestra, Pluma, TOPE_PUNTOS, TOPE_SENALES, Traza},
 };
 use serde::Deserialize;
 use serde_json::Value;
@@ -27,6 +28,7 @@ pub(crate) struct DatosPrograma {
     pub contrato_fuente: Contrato,
     pub fuentes: Vec<String>,
     pub archivos: [String; 3],
+    pub recursos: super::Recursos,
 }
 impl Programa {
     pub fn con_sistema(&self, sistema: Sistema) -> Result<Self, Vec<Diagnostico>> {
@@ -41,6 +43,7 @@ impl Programa {
             self.datos.contrato_fuente.clone(),
             &self.datos.fuentes,
             &archivos,
+            self.datos.recursos.clone(),
         )
     }
     pub(crate) fn con_receta(&self, otra: Self) -> Result<Self, Vec<Diagnostico>> {
@@ -55,6 +58,7 @@ impl Programa {
                 self.datos.archivos[1].clone(),
                 datos.archivos[2].clone(),
             ],
+            datos.recursos.clone(),
         )
     }
 }
@@ -83,30 +87,38 @@ pub(crate) struct Ruta {
     pub segmentos: Arc<[String]>,
     pub enumerado: Arc<[String]>,
 }
+/// Puntero de un dato: solo se escribe si hay error (son miles por foto).
+pub(crate) trait Donde: std::fmt::Display + Copy {}
+impl<T: std::fmt::Display + Copy> Donde for T {}
 pub(crate) struct Contexto<'a> {
     pub raiz: &'a Value,
     pub ambitos: Vec<&'a Value>,
 }
 impl Ruta {
-    pub fn leer<'a>(&self, c: &Contexto<'a>, p: &str) -> Result<&'a Value, ErrorModelo> {
+    pub fn leer<'a>(&self, c: &Contexto<'a>, p: impl Donde) -> Result<&'a Value, ErrorModelo> {
         let mut valor = match self.ambito {
             None => c.raiz,
-            Some(i) => *c.ambitos.get(i).ok_or_else(|| ErrorModelo::enlace(p))?,
+            Some(i) => *c
+                .ambitos
+                .get(i)
+                .ok_or_else(|| ErrorModelo::enlace(&p.to_string()))?,
         };
         for segmento in self.segmentos.iter() {
-            valor = valor.get(segmento).ok_or_else(|| ErrorModelo::enlace(p))?;
+            valor = valor
+                .get(segmento)
+                .ok_or_else(|| ErrorModelo::enlace(&p.to_string()))?;
         }
         Ok(valor)
     }
-    pub fn indice(&self, c: &Contexto<'_>, p: &str) -> Result<usize, ErrorModelo> {
+    pub fn indice(&self, c: &Contexto<'_>, p: impl Donde) -> Result<usize, ErrorModelo> {
         let s = self
             .leer(c, p)?
             .as_str()
-            .ok_or_else(|| ErrorModelo::enlace(p))?;
+            .ok_or_else(|| ErrorModelo::enlace(&p.to_string()))?;
         self.enumerado
             .iter()
             .position(|v| v == s)
-            .ok_or_else(|| ErrorModelo::enlace(p))
+            .ok_or_else(|| ErrorModelo::enlace(&p.to_string()))
     }
 }
 #[derive(Clone, Debug, PartialEq)]
@@ -116,17 +128,17 @@ pub(crate) enum Condicion {
     Igual(Ruta, usize),
 }
 impl Condicion {
-    pub fn evaluar(&self, c: &Contexto<'_>, p: &str) -> Result<bool, ErrorModelo> {
+    pub fn evaluar(&self, c: &Contexto<'_>, p: impl Donde) -> Result<bool, ErrorModelo> {
         match self {
             Self::Verdadero(r) => r
                 .leer(c, p)?
                 .as_bool()
-                .ok_or_else(|| ErrorModelo::enlace(p)),
+                .ok_or_else(|| ErrorModelo::enlace(&p.to_string())),
             Self::Falso(r) => r
                 .leer(c, p)?
                 .as_bool()
                 .map(|v| !v)
-                .ok_or_else(|| ErrorModelo::enlace(p)),
+                .ok_or_else(|| ErrorModelo::enlace(&p.to_string())),
             Self::Igual(r, i) => Ok(r.indice(c, p)? == *i),
         }
     }
@@ -137,13 +149,13 @@ pub(crate) enum Eleccion<T> {
     Enumerada { ruta: Ruta, valores: Arc<[T]> },
 }
 impl<T: Clone> Eleccion<T> {
-    pub fn evaluar(&self, c: &Contexto<'_>, p: &str) -> Result<T, ErrorModelo> {
+    pub fn evaluar(&self, c: &Contexto<'_>, p: impl Donde) -> Result<T, ErrorModelo> {
         match self {
             Self::Fija(v) => Ok(v.clone()),
             Self::Enumerada { ruta, valores } => valores
                 .get(ruta.indice(c, p)?)
                 .cloned()
-                .ok_or_else(|| ErrorModelo::enlace(p)),
+                .ok_or_else(|| ErrorModelo::enlace(&p.to_string())),
         }
     }
 }
@@ -153,22 +165,22 @@ pub(crate) enum Numero {
     Modelo(Ruta),
 }
 impl Numero {
-    pub fn evaluar(&self, c: &Contexto<'_>, p: &str) -> Result<f32, ErrorModelo> {
+    pub fn evaluar(&self, c: &Contexto<'_>, p: impl Donde) -> Result<f32, ErrorModelo> {
         match self {
             Self::Fijo(v) => Ok(*v),
             Self::Modelo(r) => numero_modelo(r.leer(c, p)?, p),
         }
     }
 }
-pub(crate) fn numero_modelo(v: &Value, p: &str) -> Result<f32, ErrorModelo> {
+pub(crate) fn numero_modelo(v: &Value, p: impl Donde) -> Result<f32, ErrorModelo> {
     v.as_f64()
         .filter(|n| n.is_finite() && n.abs() <= 1_000_000.0)
-        .ok_or_else(|| ErrorModelo::enlace(p))?;
-    let convertido = f32::deserialize(v).map_err(|_| ErrorModelo::enlace(p))?;
+        .ok_or_else(|| ErrorModelo::enlace(&p.to_string()))?;
+    let convertido = f32::deserialize(v).map_err(|_| ErrorModelo::enlace(&p.to_string()))?;
     if convertido.is_finite() {
         Ok(convertido)
     } else {
-        Err(ErrorModelo::enlace(p))
+        Err(ErrorModelo::enlace(&p.to_string()))
     }
 }
 #[derive(Clone, Debug)]
@@ -183,7 +195,7 @@ pub(crate) struct Texto {
     pub color: Eleccion<Color>,
 }
 impl Texto {
-    pub fn evaluar(&self, c: &Contexto<'_>, p: &str) -> Result<String, ErrorModelo> {
+    pub fn evaluar(&self, c: &Contexto<'_>, p: impl Donde) -> Result<String, ErrorModelo> {
         let mut salida = String::new();
         for f in &self.fragmentos {
             match f {
@@ -192,11 +204,11 @@ impl Texto {
                     Value::String(s) => salida.push_str(s),
                     Value::Number(n) => salida.push_str(&n.to_string()),
                     Value::Bool(v) => salida.push_str(if *v { "true" } else { "false" }),
-                    _ => return Err(ErrorModelo::enlace(p)),
+                    _ => return Err(ErrorModelo::enlace(&p.to_string())),
                 },
             }
             if salida.chars().count() > 256 {
-                return Err(ErrorModelo::limite(p));
+                return Err(ErrorModelo::limite(&p.to_string()));
             }
         }
         Ok(salida)
@@ -348,11 +360,119 @@ pub(crate) enum Contenido {
     Caja(Vec<NodoPrograma>),
     Texto(Texto),
     Trazo(Arc<[[f32; 2]]>),
+    Figura(FiguraPrograma),
+    Imagen(Arc<Imagen>),
+    Traza(TrazaPrograma),
     Lista {
         de: Ruta,
         clave: String,
         plantilla: Box<NodoPrograma>,
     },
+}
+#[derive(Clone, Debug)]
+pub(crate) enum Contorno {
+    Fijo(Arc<Figura>),
+    Puntos {
+        ruta: Ruta,
+        vista: [f32; 2],
+        cerrada: bool,
+    },
+    Arco(Numero, Numero),
+}
+/// El grosor y los colores salen del estilo (`borde` y `fondo`).
+#[derive(Clone, Debug)]
+pub(crate) struct FiguraPrograma {
+    pub contorno: Contorno,
+    pub pluma: Pluma,
+}
+#[derive(Clone, Debug)]
+pub(crate) enum Fin {
+    Fijo(f64),
+    Modelo(Ruta),
+}
+#[derive(Clone, Debug)]
+pub(crate) struct TrazaPrograma {
+    pub de: Ruta,
+    pub fin: Fin,
+    /// Todo lo demás; `fin` y `muestras` se rellenan en cada foto.
+    pub aspecto: Traza,
+}
+impl FiguraPrograma {
+    /// `None`: con estos datos no hay nada que pintar.
+    pub fn evaluar(
+        &self,
+        c: &Contexto<'_>,
+        p: impl Donde,
+    ) -> Result<Option<Arc<Figura>>, ErrorModelo> {
+        let figura = match &self.contorno {
+            Contorno::Fijo(f) => return Ok(Some(f.clone())),
+            Contorno::Arco(desde, hasta) => {
+                Figura::arco(desde.evaluar(c, p)?, hasta.evaluar(c, p)?)
+            }
+            Contorno::Puntos {
+                ruta,
+                vista,
+                cerrada,
+            } => {
+                let datos = ruta
+                    .leer(c, p)?
+                    .as_array()
+                    .ok_or_else(|| ErrorModelo::enlace(&p.to_string()))?;
+                let puntos = datos
+                    .chunks(2)
+                    .map(|par| match par {
+                        [x, y] => Ok([numero_modelo(x, p)?, numero_modelo(y, p)?]),
+                        _ => Err(ErrorModelo::enlace(&p.to_string())),
+                    })
+                    .collect::<Result<Vec<_>, _>>()?;
+                Figura::poligonal(*vista, &puntos, *cerrada)
+            }
+        };
+        match figura {
+            Some(f) if !f.valida() => Err(ErrorModelo::enlace(&p.to_string())),
+            otra => Ok(otra.map(Arc::new)),
+        }
+    }
+}
+impl TrazaPrograma {
+    pub fn evaluar(&self, c: &Contexto<'_>, p: impl Donde) -> Result<Arc<Traza>, ErrorModelo> {
+        let error = || ErrorModelo::enlace(&p.to_string());
+        let fin = match &self.fin {
+            Fin::Fijo(v) => *v,
+            Fin::Modelo(r) => r.leer(c, p)?.as_f64().ok_or_else(error)?,
+        };
+        let datos = self.de.leer(c, p)?.as_array().ok_or_else(error)?;
+        let paso = self.aspecto.senales.len() + 1;
+        let mut muestras = Vec::with_capacity(datos.len() / paso);
+        for fila in datos.chunks(paso) {
+            if fila.len() != paso {
+                return Err(error());
+            }
+            let mut y = [None; TOPE_SENALES];
+            for (destino, v) in y.iter_mut().zip(&fila[1..]) {
+                // JSON no tiene NaN: `serde_json` lo escribe como `null`, un hueco.
+                *destino = if v.is_null() {
+                    None
+                } else {
+                    Some(numero_modelo(v, p)?)
+                };
+            }
+            muestras.push(Muestra {
+                x: fila[0].as_f64().ok_or_else(error)?,
+                y,
+            });
+        }
+        let traza = Traza {
+            fin,
+            muestras,
+            ..self.aspecto.clone()
+        };
+        if traza.valida() {
+            Ok(Arc::new(traza))
+        } else {
+            Err(error())
+        }
+    }
 }
 #[derive(Clone, Debug)]
 pub(crate) struct NodoPrograma {
@@ -376,6 +496,10 @@ pub(crate) enum TipoModelo {
     Numero,
     Enum(Arc<[String]>),
     Lista(Vec<(String, TipoModelo)>),
+    /// Pares `x, y` seguidos.
+    Puntos,
+    /// Señales por muestra.
+    Muestras(usize),
 }
 #[derive(Clone, Debug)]
 pub(crate) struct ContratoPrograma {
@@ -384,7 +508,7 @@ pub(crate) struct ContratoPrograma {
 impl ContratoPrograma {
     pub fn validar(&self, m: &Value) -> Result<(), ErrorModelo> {
         validar_presupuesto(m, 0, &mut 0, &mut 0)?;
-        validar_campos(m, &self.campos, "")
+        validar_campos(m, &self.campos, format_args!(""))
     }
 }
 fn validar_presupuesto(
@@ -419,31 +543,62 @@ fn validar_presupuesto(
     }
     Ok(())
 }
-fn validar_campos(m: &Value, campos: &[(String, TipoModelo)], p: &str) -> Result<(), ErrorModelo> {
+/// Un campo dentro de otro, escapado como en un puntero JSON.
+#[derive(Clone, Copy)]
+struct Campo<'a>(std::fmt::Arguments<'a>, &'a str);
+impl std::fmt::Display for Campo<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{}/{}",
+            self.0,
+            self.1.replace('~', "~0").replace('/', "~1")
+        )
+    }
+}
+fn validar_campos(
+    m: &Value,
+    campos: &[(String, TipoModelo)],
+    p: std::fmt::Arguments<'_>,
+) -> Result<(), ErrorModelo> {
     for (k, tipo) in campos {
-        let p = format!("{p}/{}", k.replace('~', "~0").replace('/', "~1"));
-        let dato = m.get(k).ok_or_else(|| ErrorModelo::enlace(&p))?;
+        let p = Campo(p, k);
+        let error = || ErrorModelo::enlace(&p.to_string());
+        let dato = m.get(k).ok_or_else(error)?;
         let correcto = match tipo {
             TipoModelo::Bool => dato.is_boolean(),
             TipoModelo::Texto => dato.is_string(),
-            TipoModelo::Numero => numero_modelo(dato, &p).is_ok(),
+            TipoModelo::Numero => numero_modelo(dato, p).is_ok(),
             TipoModelo::Enum(e) => dato.as_str().is_some_and(|s| e.iter().any(|x| x == s)),
+            // Los números se comprueban al leerlos.
+            TipoModelo::Puntos => lista_plana(dato, 2, p)?,
+            TipoModelo::Muestras(n) => lista_plana(dato, n + 1, p)?,
             TipoModelo::Lista(c) => {
-                let a = dato.as_array().ok_or_else(|| ErrorModelo::enlace(&p))?;
+                let a = dato.as_array().ok_or_else(error)?;
                 if a.len() > 128 {
-                    return Err(ErrorModelo::limite(&p));
+                    return Err(ErrorModelo::limite(&p.to_string()));
                 }
                 for (i, f) in a.iter().enumerate() {
-                    validar_campos(f, c, &format!("{p}/{i}"))?;
+                    validar_campos(f, c, format_args!("{p}/{i}"))?;
                 }
                 true
             }
         };
         if !correcto {
-            return Err(ErrorModelo::enlace(&p));
+            return Err(error());
         }
     }
     Ok(())
+}
+fn lista_plana(dato: &Value, paso: usize, p: impl Donde) -> Result<bool, ErrorModelo> {
+    let largo = dato
+        .as_array()
+        .ok_or_else(|| ErrorModelo::enlace(&p.to_string()))?
+        .len();
+    if largo > paso * TOPE_PUNTOS {
+        return Err(ErrorModelo::limite(&p.to_string()));
+    }
+    Ok(largo % paso == 0)
 }
 pub(crate) const PROPIEDADES: [Propiedad; 5] = [
     Propiedad::Opacidad,

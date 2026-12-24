@@ -2,13 +2,15 @@
 use super::{
     Causa, Diagnostico, lectura,
     programa::{
-        Aparicion, Bucle, Cambio, Condicion, Contenido, ContratoPrograma, DatosPrograma, Eleccion,
-        Estado, EstiloBase, Fragmento, NodoPrograma, Numero, Pintadas, Programa, Ruta, Sombra,
-        Texto, TipoModelo, Transicion, Transiciones, propiedad,
+        Aparicion, Bucle, Cambio, Condicion, Contenido, Contorno, ContratoPrograma, DatosPrograma,
+        Eleccion, Estado, EstiloBase, FiguraPrograma, Fin, Fragmento, NodoPrograma, Numero,
+        Pintadas, Programa, Ruta, Sombra, Texto, TipoModelo, Transicion, Transiciones,
+        TrazaPrograma, propiedad,
     },
     tipos::{self, Campo, Contrato, Nodo, Receta, Sistema},
 };
 use crate::escena::capas::{Alineacion, Color, Fuente, Parada, Pintura};
+use crate::escena::trazos::{Extremo, Figura, Pluma, Senal, Traza, Union};
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::Value;
 use std::{
@@ -44,6 +46,7 @@ pub fn leer_transicion(v: &Value) -> Result<Transicion, Vec<Diagnostico>> {
         errores: Vec::new(),
         bytes: 256 * 1024,
         siguiente: 0,
+        recursos: super::Recursos::default(),
     };
     compilador.transicion(v, "/transicion").map_err(|e| vec![e])
 }
@@ -54,6 +57,7 @@ pub(crate) fn crear(
     contrato: Contrato,
     fuentes: &[String],
     archivos: [String; 3],
+    recursos: super::Recursos,
 ) -> Result<Programa, Vec<Diagnostico>> {
     let mut compilador = Compilador {
         sistema: &sistema,
@@ -62,6 +66,7 @@ pub(crate) fn crear(
         errores: Vec::new(),
         bytes: 256 * 1024,
         siguiente: 0,
+        recursos: recursos.clone(),
     };
     let resultado = compilador.programa(&receta);
     let datos = match resultado {
@@ -88,6 +93,7 @@ pub(crate) fn crear(
             contrato_fuente: contrato,
             fuentes: fuentes.to_vec(),
             archivos,
+            recursos,
         }),
     })
 }
@@ -98,6 +104,7 @@ struct Compilador<'a> {
     errores: Vec<Diagnostico>,
     bytes: usize,
     siguiente: u16,
+    recursos: super::Recursos,
 }
 type CabeceraPrograma = (NodoPrograma, Option<Condicion>, Transicion);
 impl Compilador<'_> {
@@ -437,9 +444,42 @@ impl Compilador<'_> {
         if v.is_string() {
             return self.color(v, p).map(Pintura::Solido);
         }
+        if v.get("radial").is_some() {
+            let RadialExterior { radial: g } = self.dto(v.clone(), p)?;
+            let p = format!("{p}/radial");
+            for (k, valores) in [("centro", g.centro), ("radio", g.radio)] {
+                for v in valores {
+                    let n = self.numero(&Value::from(v), &format!("{p}/{k}"))?;
+                    if k == "radio" && n <= 0.0 {
+                        return Err(self.fallo(
+                            &format!("{p}/radio"),
+                            Causa::Tipo,
+                            "Radio nulo o negativo",
+                            "Usa radios positivos, en partes del rectángulo.",
+                        ));
+                    }
+                }
+            }
+            return Ok(Pintura::Radial {
+                centro: (g.centro[0], g.centro[1]),
+                radio: (g.radio[0], g.radio[1]),
+                paradas: self.paradas(g.paradas, &p)?,
+            });
+        }
         let exterior: DegradadoDato = self.dto(v.clone(), p)?;
         let g = exterior.lineal;
-        if g.paradas.len() < 2 || g.paradas.len() > 64 {
+        let angulo = self
+            .numero(&Value::from(g.angulo), &format!("{p}/lineal/angulo"))?
+            .to_radians();
+        let (seno, coseno) = angulo.sin_cos();
+        Ok(Pintura::Lineal {
+            desde: (0.5 - seno * 0.5, 0.5 + coseno * 0.5),
+            hasta: (0.5 + seno * 0.5, 0.5 - coseno * 0.5),
+            paradas: self.paradas(g.paradas, &format!("{p}/lineal"))?,
+        })
+    }
+    fn paradas(&mut self, datos: Vec<(String, f32)>, p: &str) -> Resultado<Vec<Parada>> {
+        if datos.len() < 2 || datos.len() > 64 {
             return Err(self.fallo(
                 p,
                 Causa::Limite,
@@ -447,14 +487,10 @@ impl Compilador<'_> {
                 "Usa entre 2 y 64 paradas.",
             ));
         }
-        let angulo = self
-            .numero(&Value::from(g.angulo), &format!("{p}/lineal/angulo"))?
-            .to_radians();
-        let (seno, coseno) = angulo.sin_cos();
         let mut paradas = Vec::new();
         let mut anterior = 0.0;
-        for (i, (token, posicion)) in g.paradas.into_iter().enumerate() {
-            let p = format!("{p}/lineal/paradas/{i}");
+        for (i, (token, posicion)) in datos.into_iter().enumerate() {
+            let p = format!("{p}/paradas/{i}");
             if !(anterior..=1.0).contains(&posicion) {
                 return Err(self.fallo(
                     &format!("{p}/1"),
@@ -470,11 +506,7 @@ impl Compilador<'_> {
                 color: self.color(&valor, &format!("{p}/0"))?,
             });
         }
-        Ok(Pintura::Lineal {
-            desde: (0.5 - seno * 0.5, 0.5 + coseno * 0.5),
-            hasta: (0.5 + seno * 0.5, 0.5 - coseno * 0.5),
-            paradas,
-        })
+        Ok(paradas)
     }
     fn fuente(&mut self, v: &Value, p: &str) -> Resultado<Fuente> {
         let d: FuenteDato = self.dto(v.clone(), p)?;
@@ -824,6 +856,7 @@ impl Compilador<'_> {
                 .transpose()?,
         }))
     }
+    #[allow(clippy::too_many_lines)] // Un caso por tipo de nodo.
     fn contenido(
         &mut self,
         n: &Nodo,
@@ -857,6 +890,19 @@ impl Compilador<'_> {
                 base,
             )?),
             "trazo" => Contenido::Trazo(n.puntos.clone().unwrap_or_default().into()),
+            "linea" | "camino" | "arco" => Contenido::Figura(self.figura(n, a, p)?),
+            "imagen" => {
+                let nombre = n.recurso.as_deref().unwrap_or_default();
+                Contenido::Imagen(self.recursos.get(nombre).cloned().ok_or_else(|| {
+                    self.fallo(
+                        &format!("{p}/recurso"),
+                        Causa::Enlace,
+                        "Falta recurso",
+                        "Indica el nombre de una imagen de la carga.",
+                    )
+                })?)
+            }
+            "traza" => Contenido::Traza(self.traza(n, a, p)?),
             "lista" => {
                 let (de, t) = self.ruta(
                     n.de.as_deref().ok_or_else(|| {
@@ -919,9 +965,210 @@ impl Compilador<'_> {
                     &format!("{p}/tipo"),
                     Causa::Tipo,
                     "Tipo desconocido",
-                    "Usa caja, texto o lista.",
+                    "Usa caja, texto, lista, trazo, linea, camino, arco, imagen o traza.",
                 ));
             }
+        })
+    }
+    /// Número fijo o campo `numero` del modelo.
+    fn enlazado(&self, v: &Value, a: &Ambitos, p: &str) -> Resultado<Numero> {
+        let Some(nombre) = v
+            .as_str()
+            .and_then(|s| s.strip_prefix('{'))
+            .and_then(|s| s.strip_suffix('}'))
+        else {
+            return self.numero(v, p).map(Numero::Fijo);
+        };
+        let (ruta, campo) = self.ruta(nombre, a, p)?;
+        if matches!(campo, Campo::Simple(tipo) if tipo == "numero") {
+            Ok(Numero::Modelo(ruta))
+        } else {
+            Err(self.fallo(
+                p,
+                Causa::Enlace,
+                "Enlace sin numero",
+                "Enlaza un campo numero.",
+            ))
+        }
+    }
+    fn opcion<T: Copy>(&self, v: Option<&str>, opciones: &[(&str, T)], p: &str) -> Resultado<T> {
+        let elegida = v.unwrap_or(opciones[0].0);
+        opciones
+            .iter()
+            .find(|(n, _)| *n == elegida)
+            .map(|(_, v)| *v)
+            .ok_or_else(|| {
+                let nombres = opciones.iter().map(|(n, _)| *n).collect::<Vec<_>>();
+                self.fallo(
+                    p,
+                    Causa::Tipo,
+                    "Opción desconocida",
+                    &format!("Usa una de: {}.", nombres.join(", ")),
+                )
+            })
+    }
+    #[allow(clippy::many_single_char_names)] // Los nombres de todo el compilador.
+    fn figura(&self, n: &Nodo, a: &Ambitos, p: &str) -> Resultado<FiguraPrograma> {
+        let vista = n.vista.unwrap_or([1.0, 1.0]);
+        let cerrada = n.cerrada.unwrap_or(false);
+        let contorno = if n.tipo == "arco" {
+            let grados = |v: &Option<Value>, defecto: f32, k: &str| match v {
+                Some(v) => self.enlazado(v, a, &format!("{p}/{k}")),
+                None => Ok(Numero::Fijo(defecto)),
+            };
+            Contorno::Arco(
+                grados(&n.desde, 0.0, "desde")?,
+                grados(&n.hasta, 360.0, "hasta")?,
+            )
+        } else if let Some(de) = n.de.as_deref() {
+            let p = format!("{p}/de");
+            let (ruta, campo) = self.ruta(de, a, &p)?;
+            if !matches!(campo, Campo::Simple(s) if s == "puntos") {
+                return Err(self.fallo(
+                    &p,
+                    Causa::Enlace,
+                    "Origen sin puntos",
+                    "Enlaza un campo puntos del contrato.",
+                ));
+            }
+            Contorno::Puntos {
+                ruta,
+                vista,
+                cerrada,
+            }
+        } else {
+            let (k, figura) = if n.tipo == "camino" {
+                let d = n.camino.as_deref().unwrap_or_default();
+                (
+                    "camino",
+                    super::imagen::camino(d).map(|ordenes| Figura {
+                        vista,
+                        ordenes,
+                        par_impar: false,
+                    }),
+                )
+            } else {
+                let puntos = n.puntos.as_deref().unwrap_or_default();
+                (
+                    "puntos",
+                    Figura::poligonal(vista, puntos, cerrada)
+                        .ok_or_else(|| "Hacen falta al menos dos puntos".to_owned()),
+                )
+            };
+            let p = format!("{p}/{k}");
+            let arreglo = "Usa coordenadas dentro de vista y como mucho 4096 puntos.";
+            let figura = figura.map_err(|e| self.fallo(&p, Causa::Tipo, &e, arreglo))?;
+            if !figura.valida() {
+                return Err(self.fallo(&p, Causa::Tipo, "Figura fuera de su vista", arreglo));
+            }
+            Contorno::Fijo(Arc::new(figura))
+        };
+        let pluma = Pluma {
+            ancho: 1.0,
+            union: self.opcion(
+                n.uniones.as_deref(),
+                &[
+                    ("inglete", Union::Inglete),
+                    ("redonda", Union::Redonda),
+                    ("bisel", Union::Bisel),
+                ],
+                &format!("{p}/uniones"),
+            )?,
+            extremo: self.opcion(
+                n.extremos.as_deref(),
+                &[
+                    ("recto", Extremo::Recto),
+                    ("redondo", Extremo::Redondo),
+                    ("cuadrado", Extremo::Cuadrado),
+                ],
+                &format!("{p}/extremos"),
+            )?,
+            guiones: Vec::new(),
+        };
+        Ok(FiguraPrograma { contorno, pluma })
+    }
+    #[allow(clippy::many_single_char_names)] // Los nombres de todo el compilador.
+    fn traza(&mut self, n: &Nodo, a: &Ambitos, p: &str) -> Resultado<TrazaPrograma> {
+        let falta = |c: &Self, k: &str| {
+            c.fallo(
+                &format!("{p}/{k}"),
+                Causa::Tipo,
+                "Falta un campo de la traza",
+                "Usa de (campo muestras) y traza (fin, ventana, rango y lineas).",
+            )
+        };
+        let d = n.traza.clone().ok_or_else(|| falta(self, "traza"))?;
+        let de = n.de.as_deref().ok_or_else(|| falta(self, "de"))?;
+        let (ruta, campo) = self.ruta(de, a, &format!("{p}/de"))?;
+        if !matches!(&campo, Campo::Muestras(m) if m.muestras == d.lineas.len()) {
+            return Err(self.fallo(
+                &format!("{p}/de"),
+                Causa::Enlace,
+                "Las líneas no casan con las señales",
+                "Enlaza un campo muestras con tantas señales como lineas.",
+            ));
+        }
+        let p = format!("{p}/traza");
+        let fin = match self.enlazado(&d.fin, a, &format!("{p}/fin"))? {
+            Numero::Modelo(r) => Fin::Modelo(r),
+            Numero::Fijo(v) => Fin::Fijo(f64::from(v)),
+        };
+        let mut senales = Vec::new();
+        for (i, l) in d.lineas.iter().enumerate() {
+            let p = format!("{p}/lineas/{i}");
+            let mut color = |c: &str, k: &str| {
+                let p = format!("{p}/{k}");
+                if !c.starts_with("$color.") {
+                    return Err(self.fallo(&p, Causa::Token, "Color fijo", "Usa $color.nombre."));
+                }
+                let v = self.resolver(&Value::from(c), &p)?;
+                self.color(&v, &p)
+            };
+            senales.push(Senal {
+                color: color(&l.color, "color")?,
+                negativo: l
+                    .negativo
+                    .as_deref()
+                    .map(|c| color(c, "negativo"))
+                    .transpose()?,
+                ancho: self.medida(&l.grosor, &format!("{p}/grosor"))?,
+                relleno: l.relleno,
+                union: self.opcion(
+                    l.union.as_deref(),
+                    &[
+                        ("inglete", Some(Union::Inglete)),
+                        ("redonda", Some(Union::Redonda)),
+                        ("bisel", Some(Union::Bisel)),
+                        ("suelta", None),
+                    ],
+                    &format!("{p}/union"),
+                )?,
+            });
+        }
+        let aspecto = Traza {
+            fin: 0.0,
+            ventana: d.ventana,
+            rango: d.rango,
+            base: d.base,
+            holgura: match &d.holgura {
+                Some(v) => self.medida(v, &format!("{p}/holgura"))?,
+                None => 0.0,
+            },
+            senales,
+            muestras: Vec::new(),
+        };
+        if !aspecto.valida() {
+            return Err(self.fallo(
+                &p,
+                Causa::Tipo,
+                "Traza fuera de límites",
+                "Usa ventana positiva, un rango con dos valores distintos, grosores de 0 a 256, holgura no negativa y relleno de 0 a 1.",
+            ));
+        }
+        Ok(TrazaPrograma {
+            de: ruta,
+            fin,
+            aspecto,
         })
     }
     fn estados(&mut self, n: &Nodo, a: &Ambitos, p: &str) -> Resultado<Vec<Estado>> {
@@ -971,7 +1218,9 @@ impl Compilador<'_> {
         let estados = self.estados(n, a, p)?;
         let transiciones = self.transiciones(&n.transiciones, &format!("{p}/transiciones"))?;
         let contenido = self.contenido(n, a, p, &base, prof)?;
+        // La traza y la imagen se mueven y giran sin repintarse: siempre en su capa.
         let capa = forzar
+            || matches!(contenido, Contenido::Traza(_) | Contenido::Imagen(_))
             || n.capa
             || n.visible.is_some()
             || n.bucle.is_some()
@@ -1041,7 +1290,7 @@ impl Compilador<'_> {
                 )
             })?;
             let (r, t) = self.ruta(ruta, ambitos, &format!("{puntero}/texto"))?;
-            if matches!(t, Campo::Lista(_)) {
+            if !super::validacion::escalar(&t) {
                 return Err(self.fallo(
                     puntero,
                     Causa::Enlace,
@@ -1162,7 +1411,11 @@ fn cuenta_maxima(
         Contenido::Lista { plantilla, .. } => {
             cuenta_maxima(plantilla, multiplicidad.saturating_mul(64), cuenta)?;
         }
-        Contenido::Texto(_) | Contenido::Trazo(_) => {}
+        Contenido::Texto(_)
+        | Contenido::Trazo(_)
+        | Contenido::Figura(_)
+        | Contenido::Imagen(_)
+        | Contenido::Traza(_) => {}
     }
     Ok(())
 }
@@ -1174,7 +1427,9 @@ fn campos_compilados(c: &BTreeMap<String, Campo>) -> Vec<(String, TipoModelo)> {
                 match v {
                     Campo::Simple(s) if s == "bool" => TipoModelo::Bool,
                     Campo::Simple(s) if s == "texto" => TipoModelo::Texto,
+                    Campo::Simple(s) if s == "puntos" => TipoModelo::Puntos,
                     Campo::Simple(_) => TipoModelo::Numero,
+                    Campo::Muestras(m) => TipoModelo::Muestras(m.muestras),
                     Campo::Enumerado(e) => TipoModelo::Enum(e.r#enum.clone().into()),
                     Campo::Lista(l) => TipoModelo::Lista(campos_compilados(&l.lista)),
                 },
@@ -1206,6 +1461,18 @@ struct DegradadoDato {
 #[serde(deny_unknown_fields)]
 struct LinealDato {
     angulo: f64,
+    paradas: Vec<(String, f32)>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RadialExterior {
+    radial: RadialDato,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RadialDato {
+    centro: [f32; 2],
+    radio: [f32; 2],
     paradas: Vec<(String, f32)>,
 }
 #[derive(Deserialize)]

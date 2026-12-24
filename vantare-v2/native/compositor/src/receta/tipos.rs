@@ -49,6 +49,28 @@ pub struct Nodo {
     pub texto: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub puntos: Option<Vec<[f32; 2]>>,
+    /// `linea` y `camino`: unidades de las coordenadas (ancho y alto).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vista: Option<[f32; 2]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cerrada: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub uniones: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub extremos: Option<String>,
+    /// `camino`: atributo `d` de SVG.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub camino: Option<String>,
+    /// `arco`: grados desde arriba, en sentido horario; número o `"{campo}"`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub desde: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hasta: Option<Value>,
+    /// `imagen`: nombre de un recurso de la carga.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recurso: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub traza: Option<TrazaDato>,
     #[serde(default)]
     pub de: Option<String>,
     #[serde(default)]
@@ -65,6 +87,35 @@ pub struct Nodo {
     pub movimiento: Option<Value>,
     #[serde(default)]
     pub bucle: Option<Bucle>,
+}
+/// Aspecto de un nodo `traza`; las muestras llegan por `de`.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct TrazaDato {
+    /// `x` del borde derecho: número o `"{campo}"`. Si crece, la traza avanza.
+    pub fin: Value,
+    /// Cuánto `x` cabe a lo ancho.
+    pub ventana: f64,
+    /// Valores del borde de abajo y del de arriba.
+    pub rango: [f32; 2],
+    #[serde(default)]
+    pub base: f32,
+    #[serde(default)]
+    pub holgura: Option<Value>,
+    pub lineas: Vec<LineaDato>,
+}
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct LineaDato {
+    pub color: String,
+    #[serde(default)]
+    pub negativo: Option<String>,
+    pub grosor: Value,
+    #[serde(default)]
+    pub relleno: f32,
+    /// `inglete`, `redonda`, `bisel` o `suelta`.
+    #[serde(default)]
+    pub union: Option<String>,
 }
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -163,6 +214,7 @@ pub enum Campo {
     Simple(String),
     Enumerado(Enumerado),
     Lista(Lista),
+    Muestras(Muestras),
 }
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -173,6 +225,12 @@ pub struct Enumerado {
 #[serde(deny_unknown_fields)]
 pub struct Lista {
     pub lista: BTreeMap<String, Campo>,
+}
+/// Lista plana `[x, y1, …, yn, x, y1, …]` con `n` señales; `null` es un hueco.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Muestras {
+    pub muestras: usize,
 }
 /// Los namespaces propios son deliberadamente abiertos; sus hojas se validan como medidas.
 #[derive(Clone, Debug, Deserialize, Serialize)]

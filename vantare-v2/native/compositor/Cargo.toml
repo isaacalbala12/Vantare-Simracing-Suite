@@ -51,6 +51,10 @@ windows = { version = "0.62.2", features = [
     "Win32_UI_WindowsAndMessaging",
 ] }
 
+[target.'cfg(windows)'.dev-dependencies]
+# Para que una medida espere a quedarse sola en la suite.
+windows = { version = "0.62.2", features = ["Win32_System_Diagnostics_ToolHelp"] }
+
 [[example]]
 name = "relativo"
 path = "examples/relativo/main.rs"

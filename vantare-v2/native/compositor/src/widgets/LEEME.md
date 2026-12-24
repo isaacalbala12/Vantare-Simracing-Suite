@@ -24,7 +24,15 @@ gráfica perdida, pantallas, y qué se pide al núcleo (`native/ipc/src/widget_d
 El sonido no es del widget: hay que pasar por `EnlaceMotor::toca_sonar`, para que
 un aviso no suene también en el programa actual; pídelo si te toca.
 Un pánico apaga solo tu widget, pero cuenta como fallo: un dato que falta se
-enseña como «—», nunca `unwrap`. Una lista admite 128 elementos y una escena,
+enseña como «—», nunca `unwrap`. 
+Todos van en el mismo hilo, y lo que tarde el tuyo lo esperan los demás. Si se
+retrasa (más de 0,1 s por foto) se avisa en el registro y se apaga a la segunda;
+si pasa de 1 s, a la primera. Un bucle infinito no se puede cortar: el programa
+actual cierra el motor entero a los 4 s y recupera todos los widgets. Si falla a
+ratos, tras tres tropiezos se queda con el programa actual lo que dure la sesión.
+Oculto no se te llama: al volver recibes la última foto en marcha y la de ahora.
+
+Una lista admite 128 elementos y una escena,
 512 capas. No leas ficheros ni la hora.
 
 ## Piezas ya hechas (`crate::comun`)

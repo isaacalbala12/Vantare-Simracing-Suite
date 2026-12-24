@@ -921,8 +921,69 @@ thread_local! {
 }
 
 /// Tiempos por foto, sin lo que cuesta `DComp`. Solo en `--release` se exigen.
+/// Cuántas pruebas más corren en este proceso: libtest pone a cada hilo el
+/// nombre de la suya.
+fn otras_pruebas() -> Resultado<usize> {
+    use windows::Win32::{
+        Foundation::{CloseHandle, HLOCAL, LocalFree},
+        System::{
+            Diagnostics::ToolHelp::{
+                CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First,
+                Thread32Next,
+            },
+            Threading::{
+                GetCurrentProcessId, GetCurrentThreadId, GetThreadDescription, OpenThread,
+                THREAD_QUERY_LIMITED_INFORMATION,
+            },
+        },
+    };
+    let mut entrada = THREADENTRY32 {
+        dwSize: std::mem::size_of::<THREADENTRY32>() as u32,
+        ..Default::default()
+    };
+    let mut otras = 0;
+    // SAFETY: entrada del tamaño declarado; cada handle y cada texto se sueltan.
+    unsafe {
+        let foto = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0)?;
+        let mut hay = Thread32First(foto, &raw mut entrada).is_ok();
+        while hay {
+            if entrada.th32OwnerProcessID == GetCurrentProcessId()
+                && entrada.th32ThreadID != GetCurrentThreadId()
+                && let Ok(hilo) = OpenThread(
+                    THREAD_QUERY_LIMITED_INFORMATION,
+                    false,
+                    entrada.th32ThreadID,
+                )
+            {
+                if let Ok(nombre) = GetThreadDescription(hilo) {
+                    otras += usize::from(String::from_utf16_lossy(nombre.as_wide()).contains("::"));
+                    LocalFree(Some(HLOCAL(nombre.0.cast())));
+                }
+                CloseHandle(hilo)?;
+            }
+            hay = Thread32Next(foto, &raw mut entrada).is_ok();
+        }
+        CloseHandle(foto)?;
+    }
+    Ok(otras)
+}
+
+/// Una medida con tope no vale si compite con el resto de la suite: espera a que
+/// acaben. Solo puede hacerlo una prueba, o se esperarían entre ellas.
+fn esperar_a_estar_sola() -> Resultado<()> {
+    let desde = Instant::now();
+    while otras_pruebas()? > 0 {
+        assert!(desde.elapsed().as_secs() < 500, "las demás no acaban");
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    Ok(())
+}
+
 #[test]
 fn coste_por_foto() -> Resultado<()> {
+    if !cfg!(debug_assertions) {
+        esperar_a_estar_sola()?;
+    }
     let (d2d, texto) = dispositivo()?;
     let lienzo = Mapa::nuevo(&d2d, 1520, 544)?;
     let mut medianas = Vec::new();

@@ -1,6 +1,7 @@
 package runtimeservice
 
 import (
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -350,7 +351,7 @@ func (s *sliceReader) Read(p []byte) (int, error) {
 // El Hub de verdad por la tubería: saludo, secuencia estricta y cierre con una
 // petición en vuelo.
 func TestRealHubPipeSequenceAndShutdownWithARequestInFlight(t *testing.T) {
-	photo := fmt.Sprintf("vantare-services-go-%d-%d", os.Getpid(), time.Now().UnixNano())
+	photo := fmt.Sprintf("vantare-services-go-%d-%s", os.Getpid(), rand.Text())
 	helper := &fakeHelper{replies: map[string]ipc.ServicesReply{}, block: make(chan struct{})}
 	host, err := StartServicesHost(photo, ServicesOptions{
 		StartHelper: func(string, string, ipc.CoreLink) (Helper, error) { return helper, nil },

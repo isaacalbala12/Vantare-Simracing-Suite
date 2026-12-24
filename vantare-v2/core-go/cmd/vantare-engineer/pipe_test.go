@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"fmt"
 	"io"
 	"os"
@@ -79,7 +80,7 @@ func lapPhoto(sequence uint64, laps uint32) *domain.Snapshot {
 // startWorker publica con accept y arranca el consumidor esperando coreImage.
 func startWorker(t *testing.T, coreImage string, accept func(pipe.Peer) bool) *worker {
 	t.Helper()
-	name := fmt.Sprintf("vantare-test-pipe-%d-%d", os.Getpid(), time.Now().UnixNano())
+	name := fmt.Sprintf("vantare-test-pipe-%d-%s", os.Getpid(), rand.Text())
 	host, err := flows.StartEventHost(flows.EventPipeName(name), 1, "", accept)
 	if err != nil {
 		t.Fatal(err)

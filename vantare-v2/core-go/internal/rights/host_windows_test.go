@@ -2,6 +2,7 @@ package rights
 
 import (
 	"bytes"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"math"
@@ -104,7 +105,7 @@ func request(t *testing.T, version uint32, sequence uint64, nonce, command, cred
 
 func photoName(t *testing.T) string {
 	t.Helper()
-	return "vantare-rights-test-" + strconv.Itoa(os.Getpid()) + "-" + strconv.FormatInt(time.Now().UnixNano(), 36)
+	return "vantare-rights-test-" + strconv.Itoa(os.Getpid()) + "-" + rand.Text()
 }
 
 func startHost(t *testing.T, photo string, options Options, accept func(pipe.Peer, bool) bool) *Host {

@@ -1,6 +1,7 @@
 package supervisor
 
 import (
+	"crypto/rand"
 	"errors"
 	"os"
 	"os/exec"
@@ -179,7 +180,7 @@ func (w *fakeWorker) PollShutdown() (bool, error) {
 
 func namedEvent(t *testing.T, kind string, manual bool) windows.Handle {
 	t.Helper()
-	handle, err := createEvent(fmt.Sprintf(`Local\vantare-test-%s-%d-%d`, kind, os.Getpid(), time.Now().UnixNano()), manual)
+	handle, err := createEvent(fmt.Sprintf(`Local\vantare-test-%s-%d-%s`, kind, os.Getpid(), rand.Text()), manual)
 	if err != nil {
 		t.Fatal(err)
 	}

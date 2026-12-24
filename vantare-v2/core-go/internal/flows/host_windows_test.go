@@ -4,6 +4,7 @@ package flows
 
 import (
 	"bytes"
+	"crypto/rand"
 	"fmt"
 	"os"
 	"testing"
@@ -14,7 +15,7 @@ import (
 )
 
 func pipeName(tag string) string {
-	return fmt.Sprintf("vantare-events-go-%s-%d-%d", tag, os.Getpid(), time.Now().UnixNano())
+	return fmt.Sprintf("vantare-events-go-%s-%d-%s", tag, os.Getpid(), rand.Text())
 }
 
 // hostCore es el núcleo mínimo: journal volátil y fotos inmutables.

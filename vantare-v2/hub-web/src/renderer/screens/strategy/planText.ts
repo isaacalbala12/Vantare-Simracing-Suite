@@ -7,7 +7,6 @@ import type {
   StrategyEditStop,
   StrategyEditView,
   StrategyField,
-  StrategyMetrics,
   StrategyPit,
   StrategyPlanState,
   StrategyPlanView,
@@ -167,35 +166,6 @@ export function certificateNotice(result: StrategyCalculationView): Notice {
     title: hasPlan ? c.partial : c.unfinished,
     details,
   };
-}
-
-export function planSubtitle(result: StrategyCalculationView) {
-  const { metrics, timeline } = result;
-  if (!metrics) return "";
-  if (metrics.pitCount === 0) return t.done.noStops(metrics.laps);
-  const stops = t.time.stops(metrics.pitCount);
-  return timeline
-    ? t.done.summary(t.time.stints(timeline.stints.length), stops, metrics.laps)
-    : t.done.stopsOnly(stops, metrics.laps);
-}
-
-// What the Paradas figure says about the tyres of the stops it has.
-export function tyresNote(pits: readonly StrategyPit[]) {
-  const fresh = pits.filter(({ changeTyres }) => changeTyres).length;
-  if (!pits.length) return "";
-  if (fresh === pits.length) return t.figures.allTyres;
-  return fresh === 0
-    ? t.figures.noTyres
-    : t.figures.someTyres(fresh, pits.length);
-}
-
-export function reserveNote(metrics: StrategyMetrics, finishLiters?: number) {
-  return [
-    t.figures.askedReserve(twoDecimals.format(metrics.fuelReserveRequiredLaps)),
-    finishLiters === undefined ? "" : liters(finishLiters),
-  ]
-    .filter(Boolean)
-    .join(" · ");
 }
 
 // «82,0 L · 100 %»; a resource the car does not use (0) is left out.

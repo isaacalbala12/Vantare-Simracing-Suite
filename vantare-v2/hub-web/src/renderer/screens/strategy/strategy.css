@@ -257,7 +257,6 @@
 .strategy-stint {
   position: absolute;
   top: 44px;
-  overflow: hidden;
   font-size: var(--h-small);
   color: var(--h-text-2);
   text-align: center;

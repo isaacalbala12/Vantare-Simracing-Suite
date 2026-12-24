@@ -23,6 +23,7 @@ export const strategy = {
     "Prepara el plan de paradas de una carrera con tus propios datos: combustible, energía virtual, neumáticos y boxes.",
   continue: "Continuar",
   back: "Atrás",
+  leave: "Cancelar",
   new: "Nueva estrategia",
   newDetail: "Cinco pasos: carrera, reglas, piloto y revisión.",
   start: "Empezar",

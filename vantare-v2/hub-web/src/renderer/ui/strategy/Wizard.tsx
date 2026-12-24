@@ -152,7 +152,7 @@ export function Wizard({
           onClick={close}
         >
           <Icon name="chevron-left" />
-          {t.collection}
+          {t.leave}
         </button>
         <span>{t.new}</span>
       </div>

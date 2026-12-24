@@ -337,9 +337,11 @@ export function AcceptedMenu({
         ref={triggerRef}
         disabled={disabled}
         aria-label={t.menu}
+        title={t.menu}
         className="v-button v-button--neutral v-button--md"
       >
-        {strategy.symbols.more}
+        {/* un ✓, para no confundirlo con el «⋯» del archivo */}
+        <Icon name="check" />
       </Menu.Trigger>
       <Menu.Portal>
         <Menu.Positioner className="v-positioner" align="end" sideOffset={6}>

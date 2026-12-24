@@ -398,6 +398,7 @@ export function LauncherProfiles({
                   <span>
                     <Button
                       variant="primary"
+                      className="v-launcher-launch"
                       focusableWhenDisabled={launchBlocked}
                       aria-describedby={
                         launchBlocked

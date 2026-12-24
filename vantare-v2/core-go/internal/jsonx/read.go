@@ -34,6 +34,8 @@ type Codec struct {
 	Field func(reflect.StructField) Decoder
 	// Inline dice qué estructuras con UnmarshalJSON se leen por sus campos.
 	Inline func(reflect.Type) bool
+	// Required dice si un campo tiene que venir; nil es la etiqueta required.
+	Required func(reflect.StructField) bool
 
 	decoders, roots sync.Map // reflect.Type -> Decoder
 }
@@ -71,6 +73,12 @@ func (c *Codec) Decode(r *Reader, dst any) error {
 	}
 	target.Set(fresh)
 	return nil
+}
+
+// Merge lee lo que queda en r sobre lo que dst, un puntero, ya tenga.
+func (c *Codec) Merge(r *Reader, dst reflect.Value) error {
+	r.codec = c
+	return c.Of(dst.Type())(r, dst)
 }
 
 // Of es el lector de t dentro de otro valor.
@@ -242,7 +250,7 @@ func Members(t reflect.Type) []Member {
 	for i := range t.NumField() {
 		field := t.Field(i)
 		switch name := Name(field); {
-		case field.Tag.Get("flat") == "true":
+		case field.Tag.Get("flat") == "true", field.Anonymous && name == "" && field.Type.Kind() == reflect.Struct:
 			for _, m := range Members(field.Type) {
 				m.Index = append([]int{i}, m.Index...)
 				list = append(list, m)
@@ -274,7 +282,7 @@ func (c *Codec) Object(t reflect.Type) Decoder {
 	var required uint64
 	for i, m := range list {
 		byName[m.Name], read[i] = i, c.FieldDecoder(m.Field)
-		if m.Field.Tag.Get("required") == "true" {
+		if c.Required != nil && c.Required(m.Field) || c.Required == nil && m.Field.Tag.Get("required") == "true" {
 			required |= 1 << i
 		}
 	}

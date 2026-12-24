@@ -147,6 +147,11 @@ func (d *Demand) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+// slack es lo que una foto puede adelantarse a su cadencia. Van cada 16,67 ms con
+// algunas décimas de baile: a 33 ms justos, una de cada treinta entregas llegaba
+// «pronto» y el overlay se quedaba 50 ms sin moverse.
+const slack = time.Millisecond
+
 type cadence struct {
 	seen uint64
 	last [signalCount]time.Duration
@@ -163,7 +168,7 @@ func (c *cadence) due(d Demand, now time.Duration, reset bool) Demand {
 		if d.mask&b == 0 {
 			continue
 		}
-		if c.seen&b == 0 || max(now-c.last[s], 0) >= time.Duration(d.intervals[s])*time.Millisecond {
+		if c.seen&b == 0 || max(now-c.last[s], 0) >= time.Duration(d.intervals[s])*time.Millisecond-slack {
 			c.seen |= b
 			c.last[s] = now
 			out.mask |= b

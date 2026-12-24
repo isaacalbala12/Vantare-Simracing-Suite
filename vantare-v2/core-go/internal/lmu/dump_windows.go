@@ -44,7 +44,7 @@ func Dump(ctx context.Context, out io.Writer) (int, error) {
 			return d.written, nil
 		case <-tick.C:
 		}
-		switch err := source.read(frame, scratch); {
+		switch err := source.readAll(frame, scratch); {
 		case errors.Is(err, errUnstable):
 			continue
 		case errors.Is(err, adapter.ErrDisconnected):

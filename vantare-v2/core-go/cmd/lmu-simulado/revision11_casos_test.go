@@ -75,6 +75,7 @@ func r11Mira(t *testing.T, r *r11, hasta float64, ver func(s *domain.State)) {
 // unos 700 m de meta, más del 15 % de la vuelta. Al darse el verde esos coches ganan una
 // vuelta que no han dado hasta que pasan el 15 %.
 func TestRevision11VerdeConParrillaLarga(t *testing.T) {
+	t.Parallel()
 	r := r11Limpia(4309, 40, 0, func(r *r11) { r.hueco = 20 })
 	r.verdeS = 0
 	var malos, huecos int
@@ -110,6 +111,7 @@ func TestRevision11VerdeConParrillaLarga(t *testing.T) {
 
 // Lo mismo visto por quien sale el último: todos los demás, doblados.
 func TestRevision11VerdeVistoDesdeLaCola(t *testing.T) {
+	t.Parallel()
 	r := r11Limpia(4309, 40, 0, func(r *r11) { r.hueco, r.jugador = 20, 39 })
 	r.verdeS = 0
 	peor, fotos := 0, 0
@@ -136,6 +138,7 @@ func TestRevision11VerdeVistoDesdeLaCola(t *testing.T) {
 // Vantare se abre 60 s después del verde: la tanda empieza a contar al abrirlo, y
 // el tiempo sigue corto hasta la primera parada.
 func TestRevision11TandaAbiertoEnLaPrimeraVuelta(t *testing.T) {
+	t.Parallel()
 	r := r11Limpia(7000, 10, 1, func(r *r11) { r.abre = 75 })
 	var peor, enseña, verdad float64
 	r11Mira(t, r, 600, func(s *domain.State) {
@@ -154,6 +157,7 @@ func TestRevision11TandaAbiertoEnLaPrimeraVuelta(t *testing.T) {
 // Las marcas de paso van cada 1 % de vuelta y la parada del de delante se reparte
 // por igual entre las dos que la rodean.
 func TestRevision11LosDosEnBoxes(t *testing.T) {
+	t.Parallel()
 	r := r11Limpia(7000, 2, 1, func(r *r11) {
 		r.jugador = 1
 		// El de delante para a unos 45 m de meta y el de detrás a 20.
@@ -195,6 +199,7 @@ func TestRevision11LosDosEnBoxes(t *testing.T) {
 // vuelta anterior. Si LMU no descuenta la vuelta (no comprobado), la regla de
 // «parado 3 s» junta las dos y le da una de más.
 func TestRevision11ReculaSobreMeta(t *testing.T) {
+	t.Parallel()
 	r := r11Limpia(5000, 6, 1, func(r *r11) {})
 	fase, desde := 0, 0.0
 	var malas float64

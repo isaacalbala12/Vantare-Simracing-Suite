@@ -19,7 +19,7 @@ import (
 
 func rev9Carrera(t *testing.T, semilla uint64) *carrera {
 	t.Helper()
-	p, err := cargarPlantilla("../../../testdata/rust-port/lmu47-high-rate-60s.tar.gz")
+	p, err := plantilla47()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,6 +33,7 @@ func rev9Ver(t *testing.T, r *carrera, segundos int, salida bool, ver func(at fl
 	c := core.New(1)
 	defer c.Close()
 	var foto domain.Photo
+	r.soloED = true
 	for paso := range segundos * 60 {
 		r.avanzar()
 		if r.pasos%pasosPorScoring != 0 {
@@ -83,6 +84,7 @@ func rev9Salida(r *carrera) {
 // Salida lanzada: los primeros cruzan meta y los de detrás aún no. Nadie ha
 // cerrado una vuelta, así que nadie está doblado ni dobla.
 func TestRevision9NobodyIsLappedAtTheStart(t *testing.T) {
+	t.Parallel()
 	r := rev9Carrera(t, 11)
 	rev9Salida(r)
 	desde, hasta, peor := math.Inf(1), 0.0, 0
@@ -105,6 +107,7 @@ func TestRevision9NobodyIsLappedAtTheStart(t *testing.T) {
 // El segundo de GT3 rueda a segundos del primero, pero los dos ya tienen una
 // vuelta menos que el líder general. ¿Cuánto tiempo se queda sin diferencias?
 func TestRevision9ClassGapsOnceTheClassIsLapped(t *testing.T) {
+	t.Parallel()
 	r := rev9Carrera(t, 11)
 	fotos, huecos, conNativo := 0, 0, 0
 	rev9Ver(t, r, 300, false, func(_ float64, s *domain.State) {
@@ -141,6 +144,7 @@ func TestRevision9ClassGapsOnceTheClassIsLapped(t *testing.T) {
 // Antes de ser doblados, las diferencias de clase salen de restar tiempos al
 // líder general, que pasa por ahí a otro ritmo.
 func TestRevision9ClassGapsBeforeBeingLapped(t *testing.T) {
+	t.Parallel()
 	r := rev9Carrera(t, 11)
 	// Media carrera: los GT3 separados, todos en la vuelta del líder.
 	puesto := 0
@@ -200,6 +204,7 @@ func TestRevision9ClassGapsBeforeBeingLapped(t *testing.T) {
 // Al adelantar no hay tendencia (trend.go): la de la última meta se midió con el
 // rival al otro lado y ahora dice lo contrario de lo que pasa.
 func TestRevision9TrendAfterAnOvertake(t *testing.T) {
+	t.Parallel()
 	r := rev9Carrera(t, 11)
 	yo := &r.coches[r.jugador]
 	largo := r.p.pista.largo
@@ -246,6 +251,7 @@ func TestRevision9TrendAfterAnOvertake(t *testing.T) {
 // Rivales a media vuelta: los segundos se envuelven por tiempo y las vueltas por
 // distancia. Juntos tienen que contar la misma carrera.
 func TestRevision9LapsAndSecondsAgreeHalfALapAway(t *testing.T) {
+	t.Parallel()
 	r := rev9Carrera(t, 11)
 	yo := &r.coches[r.jugador]
 	largo := r.p.pista.largo
@@ -288,6 +294,7 @@ func TestRevision9LapsAndSecondsAgreeHalfALapAway(t *testing.T) {
 // de mEstimatedLapTime por coche con mTimeIntoLap en una sola escala: no es un
 // fallo del núcleo, solo mide qué se vería.
 func TestRevision9RelativeAgainstTheTruth(t *testing.T) {
+	t.Parallel()
 	for _, unaEscala := range []bool{false, true} {
 		r := rev9Carrera(t, 11)
 		yo := &r.coches[r.jugador]

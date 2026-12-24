@@ -24,6 +24,7 @@ func rev10Limpio(t *testing.T, m *rev10Medida, campo string, malos, parpadeos in
 
 // La tabla de saltos: carrera sin imperfecciones.
 func TestRevision10LimpiaTablaDeSaltos(t *testing.T) {
+	t.Parallel()
 	m := rev10Correr(t, rev9Carrera(t, 11), 20*60, 240, rev10Fallos{sinInicio: true}, nil)
 	t.Log(m)
 	rev10Limpio(t, m, "relativo_vtas", 0, 0)
@@ -33,6 +34,7 @@ func TestRevision10LimpiaTablaDeSaltos(t *testing.T) {
 
 // Lo mismo con el contador hasta 0,6 s tarde o pronto: no se nota.
 func TestRevision10ContadorDentroDelSegundo(t *testing.T) {
+	t.Parallel()
 	for _, d := range []float64{0.6, -0.6} {
 		m := rev10Correr(t, rev9Carrera(t, 11), 10*60, 240, rev10Fallos{sinInicio: true, contador: rev10Fijo(d)}, nil)
 		rev10Limpio(t, m, "relativo_vtas", 0, 0)
@@ -43,6 +45,7 @@ func TestRevision10ContadorDentroDelSegundo(t *testing.T) {
 // El contador llega 1,3 s tarde (LMU: 0,2-1,5 s). Pasado 1 s se le cree y el
 // coche pierde una vuelta entera y toda su historia en cada paso por meta.
 func TestRevision10ContadorMasDeUnSegundoTarde(t *testing.T) {
+	t.Parallel()
 	for _, d := range []float64{1.3, -1.3} {
 		m := rev10Correr(t, rev9Carrera(t, 11), 20*60, 240, rev10Fallos{sinInicio: true, contador: rev10Fijo(d)}, nil)
 		t.Logf("contador %+.1f s: %v", d, m)
@@ -62,6 +65,7 @@ func TestRevision10ContadorMasDeUnSegundoTarde(t *testing.T) {
 // Solo el líder se retrasa 1,3 s al cerrar la primera vuelta: todo el que aún no
 // ha cerrado la suya pierde una vuelta hasta que la cierra.
 func TestRevision10LiderTardeAlCerrarLaPrimeraVuelta(t *testing.T) {
+	t.Parallel()
 	r := rev9Carrera(t, 11)
 	rev9Salida(r)
 	m := rev10Correr(t, r, 400, 60, rev10Fallos{sinInicio: true, salida: true, contador: func(i int) float64 {
@@ -77,6 +81,7 @@ func TestRevision10LiderTardeAlCerrarLaPrimeraVuelta(t *testing.T) {
 // Vantare se abre durante la primera vuelta: basta un retraso de 0,2 s, porque
 // nadie consta como salido en verde.
 func TestRevision10AbiertoEnLaPrimeraVuelta(t *testing.T) {
+	t.Parallel()
 	r := rev9Carrera(t, 11)
 	rev9Salida(r)
 	for range 100 * 60 {
@@ -92,6 +97,7 @@ func TestRevision10AbiertoEnLaPrimeraVuelta(t *testing.T) {
 // El primero se estrella en la primera vuelta y vuelve a boxes; su posición tarda
 // una foto en caer. Quien va a más de media vuelta de él pierde una vuelta.
 func TestRevision10LiderABoxesEnLaPrimeraVuelta(t *testing.T) {
+	t.Parallel()
 	for _, retraso := range []int{0, 1} {
 		r := rev9Carrera(t, 11)
 		rev9Salida(r)
@@ -111,6 +117,7 @@ func TestRevision10LiderABoxesEnLaPrimeraVuelta(t *testing.T) {
 // Dos segundos sin fotos, una vez: se borra la historia de todos y las
 // diferencias de clase pasan a la posición hasta que cada uno la rehace.
 func TestRevision10UnTironBorraLaHistoria(t *testing.T) {
+	t.Parallel()
 	r := rev9Carrera(t, 11)
 	m := rev10Correr(t, r, 20*60, 602, rev10Fallos{sinInicio: true, perdidas: func(at float64) bool { return at > 600 && at < 602 }}, nil)
 	limpia := rev10Correr(t, rev9Carrera(t, 11), 20*60, 602, rev10Fallos{sinInicio: true}, nil)
@@ -122,6 +129,7 @@ func TestRevision10UnTironBorraLaHistoria(t *testing.T) {
 // La distancia pasa 4 m de la longitud en la foto del cruce: esa foto queda sin
 // muestra y se apagan las vueltas de todos y la diferencia de quien le sigue.
 func TestRevision10DistanciaMayorQueLaLongitud(t *testing.T) {
+	t.Parallel()
 	m := rev10Correr(t, rev9Carrera(t, 11), 20*60, 240, rev10Fallos{sinInicio: true, fuera: true}, nil)
 	for _, campo := range []string{"relativo_vtas", "clase_lider", "clase_delante", "cronometro"} {
 		rev10Limpio(t, m, campo, 320, 0)
@@ -131,6 +139,7 @@ func TestRevision10DistanciaMayorQueLaLongitud(t *testing.T) {
 // mTimeBehind* a 0 durante la primera vuelta: el núcleo sabe la diferencia por
 // el paso de cada coche y aun así enseña 0,0 s como dato fiable.
 func TestRevision10NativoACero(t *testing.T) {
+	t.Parallel()
 	r := rev9Carrera(t, 11)
 	rev9Salida(r)
 	fiables := 0
@@ -151,6 +160,7 @@ func TestRevision10NativoACero(t *testing.T) {
 // Un líder de clase hace un trompo, está 15 s parado y recula 20 m sobre una de
 // las marcas de paso (una cada 136 m): pierde su historia entera.
 func TestRevision10TrompoMarchaAtras(t *testing.T) {
+	t.Parallel()
 	t.Run("sin recular", func(t *testing.T) { rev10Trompo(t, 0) })
 	t.Run("reculando", func(t *testing.T) { rev10Trompo(t, 20) })
 }
@@ -225,6 +235,7 @@ func rev10Trompo(t *testing.T, recula float64) {
 // El líder de una clase parado 90 s en pista, otro abandonado y el jugador con
 // varias vueltas perdidas: aguanta.
 func TestRevision10LideresParadosYJugadorDoblado(t *testing.T) {
+	t.Parallel()
 	r := rev9Carrera(t, 7)
 	r.jugador = 20
 	k, q, doblado := -1, -1, 0.0
@@ -257,6 +268,7 @@ func TestRevision10LideresParadosYJugadorDoblado(t *testing.T) {
 
 // Salida lanzada y parada, desde boxes incluida: nadie doblado.
 func TestRevision10Salidas(t *testing.T) {
+	t.Parallel()
 	for _, parada := range []bool{false, true} {
 		r := rev9Carrera(t, 11)
 		rev9Salida(r)

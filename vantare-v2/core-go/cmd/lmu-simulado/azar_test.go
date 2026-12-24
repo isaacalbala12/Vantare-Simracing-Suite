@@ -24,7 +24,8 @@ type ausencia struct {
 }
 
 func TestAzar(t *testing.T) {
-	p, err := cargarPlantilla("../../../testdata/rust-port/lmu47-high-rate-60s.tar.gz")
+	t.Parallel()
+	p, err := plantilla47()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,6 +63,7 @@ func carreraAlAzar(t *testing.T, p *plantilla, semilla uint64) {
 	}
 	// Vantare se abre en cualquier momento: antes, en, o bien entrada la carrera.
 	arranque := []float64{0, entre(0, 20), entre(20, 300), entre(300, 900)}[azar.IntN(4)]
+	r.soloED = true
 	for range int(arranque * 60) {
 		r.avanzar()
 	}

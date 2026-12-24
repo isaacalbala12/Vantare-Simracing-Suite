@@ -119,6 +119,24 @@ func cargarPlantilla(archivo string) (*plantilla, error) {
 	return p, nil
 }
 
+// ampliar añade coches a la parrilla de la grabación, con ranuras y dorsales libres.
+func (p *plantilla) ampliar(coches int) error {
+	n := len(p.numeros)
+	if coches < n || coches > 104 {
+		return fmt.Errorf("coches: de %d a 104", n)
+	}
+	libre := int32(0)
+	for i := range n {
+		libre = max(libre, leerI32(p.base, scoringBase+i*scoringStride)+1)
+	}
+	for i := n; i < coches; i++ {
+		p.numeros = append(p.numeros, fmt.Sprint(200+i))
+		p.vehiculos = append(p.vehiculos, p.vehiculos[i%n])
+		escribirI32(p.base, scoringBase+i*scoringStride, libre+int32(i-n))
+	}
+	return nil
+}
+
 // trazar dibuja un circuito cerrado de la longitud pedida y le pone la
 // velocidad que permite cada curva, con frenadas, para una vuelta de 225 s.
 func trazar(nombre string, largo float64) (circuito, error) {
@@ -207,6 +225,7 @@ type carrera struct {
 	parrilla   []byte // documento REST standings
 	sesionREST []byte
 	verdad     []byte // quién rodea al jugador en pista, para comprobar lo que pinta un overlay
+	soloED     bool   // sin escribir la telemetría de los pasos sin clasificación: nadie los mira
 	cambioED   bool   // la clasificación se reescribió en este paso
 }
 
@@ -520,6 +539,9 @@ func (r *carrera) escribir(clasificacion bool) {
 			r.filaScoring(b[scoringBase+i*scoringStride:][:scoringStride], i)
 		}
 		r.documentos()
+	}
+	if !clasificacion && r.soloED {
+		return
 	}
 	for i := range r.coches {
 		r.filaTelemetria(b[telemetriaBase+i*telemetriaPaso:][:telemetriaPaso], i)

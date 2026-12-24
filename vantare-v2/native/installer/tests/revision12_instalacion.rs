@@ -359,7 +359,9 @@ fn revision12_boot_no_manda_arrancar_un_ejecutable_que_no_esta() {
 /// `state.json` ilegible se para ahí: el arreglo de `install` no se alcanza.
 #[test]
 fn revision12_el_setup_con_ventana_llega_a_instalar_con_state_ilegible() {
-    use vantare_installer::{args::Args, engine::context::Context, engine::Operation, engine::Request};
+    use vantare_installer::{
+        args::Args, engine::Operation, engine::Request, engine::context::Context,
+    };
     let pc = Box12::new();
     pc.setup("1.0.1").expect("1.0.1");
     fs::write(pc.root.join("state.json"), [0_u8; 300]).expect("ceros");

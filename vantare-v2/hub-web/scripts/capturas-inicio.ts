@@ -32,7 +32,6 @@ const sections = [
   "launcher",
   "studio",
   "strategy",
-  "engineer",
   "analysis",
   "testing",
   "roadmap",
@@ -114,12 +113,8 @@ async function shoot({ size, scheme, state, section, extra }: Job) {
     await page.locator('[data-nav="home"]').waitFor();
     await page.locator(`[data-nav="home"]`).click();
     await page.locator(".h-head h1").waitFor();
-    if (section === "engineer" || section === "roadmap") {
-      await page
-        .locator(
-          `[data-nav="${section === "engineer" ? "strategy" : "testing"}"]`,
-        )
-        .click();
+    if (section === "roadmap") {
+      await page.locator('[data-nav="testing"]').click();
       await page.locator(".v-siblings button").last().click();
     } else if (section) await page.locator(`[data-nav="${section}"]`).click();
     await page

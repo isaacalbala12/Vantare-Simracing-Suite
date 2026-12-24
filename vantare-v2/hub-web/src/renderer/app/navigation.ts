@@ -100,10 +100,6 @@ export const menu: readonly {
  */
 const families: readonly { section: Section; label: string }[][] = [
   [
-    { section: "strategy", label: frameText.sections.strategy },
-    { section: "engineer", label: frameText.sections.engineer },
-  ],
-  [
     { section: "testing", label: frameText.sections.tests },
     { section: "roadmap", label: frameText.sections.roadmap },
   ],
@@ -115,6 +111,8 @@ export function family(section: Section) {
 }
 /** Qué entrada del menú queda marcada en cada pantalla. */
 export function menuEntry(section: Section): Section {
+  // el Ingeniero es una pestaña de Estrategia, no una pantalla aparte
+  if (section === "engineer") return "strategy";
   return family(section)?.[0]?.section ?? section;
 }
 /** Por qué una sección del menú no se abre; sin definir, se abre. */

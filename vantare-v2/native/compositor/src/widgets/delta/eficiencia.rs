@@ -9,7 +9,7 @@ use super::modelo::Ajustes;
 use crate::comun::eficiencia::{self as comun, APAGADO, Obra, TINTA};
 use crate::comun::obra::{Diseno, PAUSA, caja, con, lineal, mapa, visible};
 
-const ANCHO: f32 = 280.0;
+pub const ANCHO: f32 = 280.0;
 const ALTO: f32 = 96.0;
 pub const TAMANO: (f32, f32) = (ANCHO, ALTO + PAUSA);
 /// Lo que asoma el brillo de la cápsula a cada lado de la barra.
@@ -312,20 +312,13 @@ fn avisos(o: &Obra, a: &Ajustes) -> Vec<Value> {
 
 /// `vf-delta-capsule`: la pista arriba y el número en una pastilla debajo.
 fn capsula(o: &Obra) -> Vec<Value> {
-    let negro = |a: f32| alfa("#000000", a);
-    let mut fondo = json!({ "fondo": alfa("#0a0a0e", 0.88), "radio": o.px(8.5) });
-    let mut hijos = Vec::new();
-    // La sombra interior de 6 puntos, como degradado: el motor no la tiene.
-    let sombra = json!({ "lineal": { "angulo": 180, "paradas": [
-        [negro(0.44), 0], [negro(0.25), 0.25], [negro(0.13), 0.5],
-        [negro(0.13), 0.75], [negro(0.26), 1],
-    ] } });
-    for (id, pintura) in [("pista", None), ("pista_sombra", Some(sombra))] {
-        if let Some(p) = pintura {
-            fondo["fondo"] = p;
-        }
-        hijos.push(caja(id, con(o.en(10.0, 8.0, 260.0, 17.0), fondo.clone())));
-    }
+    let mut hijos = vec![caja(
+        "pista",
+        con(
+            o.en(10.0, 8.0, 260.0, 17.0),
+            json!({ "fondo": alfa("#0a0a0e", 0.88), "radio": o.px(8.5) }),
+        ),
+    )];
     hijos.push(brillo(o));
     hijos.push(relleno(o, (11.0, 11.0), (2.0, 0.35), 5.0));
     hijos.push(json!({
@@ -335,6 +328,17 @@ fn capsula(o: &Obra) -> Vec<Value> {
     hijos.push(cruce(o, 8.0, 17.0));
     let tono = "$color.tono.{tono}";
     let suelto = |v: f32| json!({ "encoger": 0, "alto": o.px(v) });
+    // El fondo, a píxel entero; el texto, centrado con sus decimales.
+    hijos.push(json!({
+        "tipo": "caja", "id": "pastilla_fondo",
+        "estilo": {
+            "posicion": "absoluta", "izquierda": 0, "arriba": o.px(31.0), "alto": o.px(27.0),
+            "direccion": "fila", "x": "{pastilla_x}",
+            "radio": o.px(13.0), "fondo": alfa("#121216", 0.92),
+            "borde": { "ancho": o.px(1.0), "color": "$color.borde_tono.{tono}" },
+        },
+        "hijos": separadores("p", o.px(ANCHO)),
+    }));
     hijos.push(json!({
         "tipo": "caja", "id": "linea",
         "estilo": con(o.en(0.0, 31.0, ANCHO, 27.0), json!({ "direccion": "fila", "justificar": "centro" })),
@@ -343,8 +347,6 @@ fn capsula(o: &Obra) -> Vec<Value> {
             "estilo": {
                 "direccion": "fila", "hueco": o.px(6.0), "encoger": 0,
                 "relleno": [o.px(3.0), o.px(17.0), 0, o.px(17.0)],
-                "radio": o.px(13.0), "fondo": alfa("#121216", 0.92),
-                "borde": { "ancho": o.px(1.0), "color": "$color.borde_tono.{tono}" },
             },
             "hijos": [
                 {
@@ -395,4 +397,25 @@ fn brillo(o: &Obra) -> Value {
         ],
         "hijos": hijos,
     })
+}
+
+/// Avance de las letras de la pastilla (Inter 750), en milésimas de su tamaño;
+/// lo comprueba `pruebas::la_pastilla_mide_su_texto`.
+fn avance(letra: char) -> f32 {
+    match letra {
+        '.' => 268.6,
+        '—' => 1000.0,
+        '▲' | '▼' => 861.3,
+        _ => 646.0,
+    }
+}
+
+/// Lo que mide la pastilla: flecha a 10, hueco de 6, número a 14 y márgenes.
+pub fn ancho_de_pastilla(flecha: &str, numero: &str) -> f32 {
+    let mide = |t: &str, tamano: f32| -> f32 {
+        t.chars()
+            .map(|c| (avance(c) / 1000.0 - 0.01) * tamano)
+            .sum()
+    };
+    mide(flecha, 10.0) + 6.0 + mide(numero, 14.0) + 34.0
 }

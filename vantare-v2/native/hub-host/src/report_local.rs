@@ -289,7 +289,7 @@ mod tests {
             .collect::<std::collections::BTreeSet<_>>().len(), entries.len());
     }
     #[test]
-    fn exactly_eleven_fixed_names_and_no_reads_for_missing_links_or_oversized_files() {
+    fn exactly_twelve_fixed_names_and_no_reads_for_missing_links_or_oversized_files() {
         let root = Root::new();
         let mut state = State::default();
         let unavailable = state.collect_at(None, |_| panic!("no directory to read"));
@@ -332,7 +332,7 @@ mod tests {
         let entries = state.collect_at(Some(&root.0), |_| {
             panic!("non-files, links and oversized files must not be read")
         });
-        assert_eq!(entries.len(), 11);
+        assert_eq!(entries.len(), 12);
         assert_eq!(entries[0].state, BinaryState::Unreadable);
         assert_eq!(entries[1].state, BinaryState::Unreadable);
         if linked.is_ok() {

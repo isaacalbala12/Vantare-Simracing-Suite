@@ -2,8 +2,11 @@
 mod bucle;
 mod captura;
 pub use captura::CapturaSoftware;
+#[cfg(test)]
+mod dibujo;
 mod dpi;
 mod efecto;
+mod figuras;
 #[cfg(test)]
 mod fugas;
 mod glifos;
@@ -24,6 +27,7 @@ pub use bucle::{Avisador, Bucle, Suceso};
 pub use medicion::{Distribucion, Medicion};
 mod texto;
 mod tiempo;
+mod traza;
 mod validar;
 mod ventana;
 
@@ -64,10 +68,11 @@ use windows::{
                 D3D11CreateDevice,
             },
             DirectComposition::{
-                DCOMPOSITION_OPACITY_MODE_LAYER, DCompositionCreateDevice3,
-                IDCompositionDesktopDevice, IDCompositionRotateTransform,
-                IDCompositionScaleTransform, IDCompositionSurface, IDCompositionTarget,
-                IDCompositionVisual, IDCompositionVisual2, IDCompositionVisual3,
+                DCOMPOSITION_BITMAP_INTERPOLATION_MODE_LINEAR, DCOMPOSITION_OPACITY_MODE_LAYER,
+                DCompositionCreateDevice3, IDCompositionDesktopDevice,
+                IDCompositionRotateTransform, IDCompositionScaleTransform, IDCompositionSurface,
+                IDCompositionTarget, IDCompositionVisual, IDCompositionVisual2,
+                IDCompositionVisual3,
             },
             Dxgi::{
                 Common::{DXGI_ALPHA_MODE_PREMULTIPLIED, DXGI_FORMAT_B8G8R8A8_UNORM},
@@ -267,6 +272,7 @@ struct Capa {
     valores: HashMap<Propiedad, f32>,
     curvas: HashMap<Propiedad, Curva>,
     superficie: Option<(IDCompositionSurface, (u32, u32))>,
+    cinta: Option<traza::Cinta>,
 }
 struct Salida {
     ventana: ventana::Ventana,
@@ -740,6 +746,7 @@ impl Plataforma {
                 valores: HashMap::new(),
                 curvas: HashMap::new(),
                 superficie: None,
+                cinta: None,
             },
         );
         Ok(())
@@ -807,8 +814,24 @@ impl Plataforma {
     }
 
     fn repintar_en(&mut self, id: CapaId, instante: Instante) -> Resultado<()> {
-        let dpi = self.dpi_capa(id)?;
+        let mut dpi = self.dpi_capa(id)?;
         let c = self.capa(id)?;
+        let vacia = c.dibujos.is_empty() || c.rect.ancho <= 0.0 || c.rect.alto <= 0.0;
+        if vacia || traza::sola(&c.dibujos).is_none() {
+            self.soltar_traza(id)?;
+        } else if self.repintar_traza(id, dpi)? {
+            return Ok(());
+        }
+        let c = self.capa(id)?;
+        // Una imagen guarda todos sus píxeles: se reduce y gira al componer, como hoy.
+        if !vacia && let [Dibujo::Imagen { rect, imagen }] = &c.dibujos[..] {
+            dpi = 96.0 * imagen.densidad(*rect);
+            // SAFETY: visual vivo del mismo hilo.
+            unsafe {
+                c.contenido
+                    .SetBitmapInterpolationMode(DCOMPOSITION_BITMAP_INTERPOLATION_MODE_LINEAR)?;
+            }
+        }
         if c.dibujos.is_empty() || c.rect.ancho <= 0.0 || c.rect.alto <= 0.0 {
             // Capa vacía o plegada: sin superficie (contrato de capas.rs).
             // SAFETY: visual de contenido vivo del mismo dispositivo y del mismo hilo.

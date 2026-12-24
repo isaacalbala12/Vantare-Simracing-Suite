@@ -52,15 +52,14 @@ pub(super) fn parametros(efecto: &Efecto, instante: Instante) -> Resultado<[f32;
     ])
 }
 
-fn compilar(entrada: PCSTR, perfil: PCSTR) -> Resultado<Vec<u8>> {
-    let fuente = include_bytes!("brillo.hlsl");
+pub(super) fn compilar(fuente: &[u8], entrada: PCSTR, perfil: PCSTR) -> Resultado<Vec<u8>> {
     let mut blob = None;
     // SAFETY: el origen y los parámetros de salida se conservan durante D3DCompile.
     unsafe {
         D3DCompile(
             fuente.as_ptr().cast(),
             fuente.len(),
-            s!("brillo.hlsl"),
+            s!("overlay.hlsl"),
             None,
             None,
             entrada,
@@ -85,9 +84,10 @@ fn shaders(shader: Shader) -> Resultado<&'static (Vec<u8>, Vec<u8>)> {
             if let Some(shaders) = BRILLO.get() {
                 return Ok(shaders);
             }
+            let fuente = include_bytes!("brillo.hlsl");
             let bytecode = (
-                compilar(s!("vs"), s!("vs_4_0"))?,
-                compilar(s!("ps"), s!("ps_4_0"))?,
+                compilar(fuente, s!("vs"), s!("vs_4_0"))?,
+                compilar(fuente, s!("ps"), s!("ps_4_0"))?,
             );
             Ok(BRILLO.get_or_init(|| bytecode))
         }

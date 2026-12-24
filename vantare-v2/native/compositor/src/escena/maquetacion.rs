@@ -2,6 +2,7 @@
 use super::{
     ErrorModelo, Medidor,
     capas::{self, Dibujo, Fuente, Pintura},
+    trazos::{Figura, Pluma, TOPE_GROSOR, Traza},
 };
 use crate::receta::{
     Programa,
@@ -11,7 +12,7 @@ use crate::receta::{
     },
 };
 use serde_json::Value;
-use std::{collections::BTreeSet, sync::Arc};
+use std::{borrow::Cow, collections::BTreeSet, sync::Arc};
 use taffy::prelude::*;
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -48,8 +49,10 @@ pub(crate) struct Plano {
 struct Expandido<'a> {
     programa: &'a NodoPrograma,
     clave: Clave,
-    estilo: EstiloBase,
+    /// Prestado mientras ningún estado lo cambie: copiarlo es lo más caro de un nodo.
+    estilo: Cow<'a, EstiloBase>,
     texto: Option<(String, Fuente, capas::Color)>,
+    trazado: Trazado,
     fondo: Option<Pintura>,
     borde: Option<(f32, Pintura)>,
     hijos: Vec<Self>,
@@ -61,6 +64,14 @@ struct Expandido<'a> {
     salida: Option<Arc<Aparicion>>,
     movimiento: Option<crate::receta::Transicion>,
 }
+/// Contenido vectorial ya leído del modelo.
+enum Trazado {
+    Nada,
+    Figura(Arc<Figura>),
+    Traza(Arc<Traza>),
+}
+/// Estilo con sus estados, bucle activo y si se ve.
+type EstadoNodo<'n> = (Cow<'n, EstiloBase>, Option<Arc<Bucle>>, bool);
 struct Expansion<'a> {
     medidor: &'a dyn Medidor,
     tree: TaffyTree<Size<f32>>,
@@ -81,7 +92,7 @@ impl Expansion<'_> {
         let (estilo, bucle, visible) = Self::estado(n, c, visible_raiz)?;
         let mut valores = REPOSO;
         for (i, v) in estilo.valores.iter().enumerate() {
-            valores[i] = v.evaluar(c, &format!("{}/estilo/{}", n.puntero, nombre(i)))?;
+            valores[i] = v.evaluar(c, format_args!("{}/estilo/{}", n.puntero, nombre(i)))?;
         }
         if !(0.0..=1.0).contains(&valores[0]) {
             return Err(ErrorModelo::enlace(&format!(
@@ -93,6 +104,7 @@ impl Expansion<'_> {
             valores[0] = 0.0;
         }
         let mut texto = None;
+        let mut trazado = Trazado::Nada;
         let mut hijos = Vec::new();
         match &n.contenido {
             Contenido::Texto(t) => texto = Some(Self::texto(n, t, &estilo, c)?),
@@ -101,20 +113,26 @@ impl Expansion<'_> {
                     hijos.push(self.nodo(h, c, clave.hija(ParteClave::Nodo(h.id)), true)?);
                 }
             }
-            Contenido::Trazo(_) => {}
+            Contenido::Trazo(_) | Contenido::Imagen(_) => {}
+            Contenido::Figura(f) => {
+                if let Some(f) = f.evaluar(c, &*n.puntero)? {
+                    trazado = Trazado::Figura(f);
+                }
+            }
+            Contenido::Traza(t) => trazado = Trazado::Traza(t.evaluar(c, &*n.puntero)?),
             Contenido::Lista { .. } => self.lista(n, c, &clave, &mut hijos)?,
         }
 
         let fondo = estilo
             .fondo
             .as_ref()
-            .map(|v| v.evaluar(c, &format!("{}/estilo/fondo", n.puntero)))
+            .map(|v| v.evaluar(c, format_args!("{}/estilo/fondo", n.puntero)))
             .transpose()?;
         let borde = estilo
             .borde
             .as_ref()
             .map(|(ancho, v)| {
-                v.evaluar(c, &format!("{}/estilo/borde/color", n.puntero))
+                v.evaluar(c, format_args!("{}/estilo/borde/color", n.puntero))
                     .map(|color| (*ancho, Pintura::Solido(color)))
             })
             .transpose()?;
@@ -146,6 +164,7 @@ impl Expansion<'_> {
             clave,
             estilo,
             texto,
+            trazado,
             fondo,
             borde,
             hijos,
@@ -158,19 +177,19 @@ impl Expansion<'_> {
             movimiento: n.movimiento,
         })
     }
-    fn estado(
-        n: &NodoPrograma,
+    fn estado<'n>(
+        n: &'n NodoPrograma,
         c: &Contexto<'_>,
         visible_raiz: bool,
-    ) -> Result<(EstiloBase, Option<Arc<Bucle>>, bool), ErrorModelo> {
-        let mut estilo = n.base.clone();
+    ) -> Result<EstadoNodo<'n>, ErrorModelo> {
+        let mut estilo = Cow::Borrowed(&n.base);
         let mut bucle = n.bucle.clone();
         for e in &n.estados {
             if e.condicion
-                .evaluar(c, &format!("{}/estados/cuando", n.puntero))?
+                .evaluar(c, format_args!("{}/estados/cuando", n.puntero))?
             {
                 for cambio in &e.cambios {
-                    cambio.aplicar(&mut estilo);
+                    cambio.aplicar(estilo.to_mut());
                 }
                 if e.bucle.is_some() {
                     bucle.clone_from(&e.bucle);
@@ -179,7 +198,7 @@ impl Expansion<'_> {
         }
         let visible = visible_raiz
             && match &n.visible {
-                Some(v) => v.evaluar(c, &format!("{}/visible", n.puntero))?,
+                Some(v) => v.evaluar(c, format_args!("{}/visible", n.puntero))?,
                 None => true,
             };
         if !visible {
@@ -187,7 +206,7 @@ impl Expansion<'_> {
         }
         if let Some(b) = &bucle
             && let Some(cuando) = &b.cuando
-            && !cuando.evaluar(c, &format!("{}/bucle/cuando", n.puntero))?
+            && !cuando.evaluar(c, format_args!("{}/bucle/cuando", n.puntero))?
         {
             bucle = None;
         }
@@ -199,17 +218,17 @@ impl Expansion<'_> {
         estilo: &EstiloBase,
         c: &Contexto<'_>,
     ) -> Result<(String, Fuente, capas::Color), ErrorModelo> {
-        let mut cadena = t.evaluar(c, &format!("{}/texto", n.puntero))?;
+        let mut cadena = t.evaluar(c, format_args!("{}/texto", n.puntero))?;
         let fuente = estilo
             .fuente
             .as_ref()
             .map_or(&t.fuente, |v| v)
-            .evaluar(c, &format!("{}/estilo/tipo", n.puntero))?;
+            .evaluar(c, format_args!("{}/estilo/tipo", n.puntero))?;
         let color = estilo
             .color
             .as_ref()
             .map_or(&t.color, |v| v)
-            .evaluar(c, &format!("{}/estilo/color", n.puntero))?;
+            .evaluar(c, format_args!("{}/estilo/color", n.puntero))?;
         if fuente.mayusculas {
             cadena = cadena.to_uppercase();
         }
@@ -232,7 +251,7 @@ impl Expansion<'_> {
         } = &n.contenido
         {
             let lista = de
-                .leer(c, &format!("{}/de", n.puntero))?
+                .leer(c, format_args!("{}/de", n.puntero))?
                 .as_array()
                 .ok_or_else(|| ErrorModelo::enlace(&format!("{}/de", n.puntero)))?;
             if lista.len() > 128 {
@@ -325,7 +344,7 @@ impl Expansion<'_> {
             y: local.1,
             ..rect
         };
-        let nuevos = dibujos(n, rect_dibujo);
+        let nuevos = dibujos(n, rect_dibujo)?;
         let plano = &mut salida[indice];
         let mut dibujos = plano.dibujos.to_vec();
         let mut pintadas = plano.pintadas.to_vec();
@@ -341,6 +360,9 @@ impl Expansion<'_> {
                     Dibujo::FinRecorte => 4,
                     Dibujo::CapaD3d11 { .. } => 5,
                     Dibujo::Trazo { .. } => 6,
+                    Dibujo::Figura { .. } => 7,
+                    Dibujo::Imagen { .. } => 8,
+                    Dibujo::Traza { .. } => 9,
                 },
             )
         }));
@@ -426,12 +448,12 @@ pub(crate) fn maquetar(
     e.planos(&raiz, None, (0.0, 0.0), &mut planos, 0)?;
     Ok(planos)
 }
-fn dibujos(n: &Expandido<'_>, rect: capas::Rect) -> Vec<Dibujo> {
+fn dibujos(n: &Expandido<'_>, rect: capas::Rect) -> Result<Vec<Dibujo>, ErrorModelo> {
     let e = &n.estilo;
     let mut salida = Vec::new();
     // capas.rs: un dibujo siempre tiene área; una caja plegada o vacía no pinta nada.
     if rect.ancho <= 0.0 || rect.alto <= 0.0 {
-        return salida;
+        return Ok(salida);
     }
     if let Some(s) = e.sombra {
         salida.push(Dibujo::Sombra {
@@ -452,6 +474,41 @@ fn dibujos(n: &Expandido<'_>, rect: capas::Rect) -> Vec<Dibujo> {
                 relleno,
             });
         }
+    } else if let Contenido::Figura(f) = &n.programa.contenido {
+        let borde = borde.filter(|(ancho, _)| *ancho > 0.0);
+        if let Trazado::Figura(figura) = &n.trazado
+            && (fondo.is_some() || borde.is_some())
+        {
+            salida.push(Dibujo::Figura {
+                rect,
+                figura: figura.clone(),
+                relleno: fondo,
+                borde: borde.map(|(ancho, p)| {
+                    let ancho = ancho.min(TOPE_GROSOR);
+                    (
+                        Pluma {
+                            ancho,
+                            ..f.pluma.clone()
+                        },
+                        p,
+                    )
+                }),
+            });
+        }
+    } else if let Contenido::Imagen(imagen) = &n.programa.contenido {
+        salida.push(Dibujo::Imagen {
+            rect,
+            imagen: imagen.clone(),
+        });
+    } else if let Trazado::Traza(traza) = &n.trazado {
+        // Su superficie es tan ancha como ella: sin esto pediría gigas.
+        if rect.ancho > 4096.0 || rect.alto > 2048.0 {
+            return Err(ErrorModelo::layout(&n.programa.puntero));
+        }
+        salida.push(Dibujo::Traza {
+            rect,
+            traza: traza.clone(),
+        });
     } else if fondo.is_some() || borde.is_some() {
         salida.push(Dibujo::Rect {
             rect,
@@ -469,7 +526,7 @@ fn dibujos(n: &Expandido<'_>, rect: capas::Rect) -> Vec<Dibujo> {
             alineacion: e.alineacion,
         });
     }
-    salida
+    Ok(salida)
 }
 fn nombre(i: usize) -> &'static str {
     match i {

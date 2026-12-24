@@ -29,6 +29,12 @@ El borde se pinta dentro de la caja. El desenfoque de GPUI en shaders.hlsl es σ
 sin conversión adicional; se usa GaussianBlur con ese valor y margen de 3σ.
 La integral aproximada de GPUI y el efecto D2D no garantizan igualdad de sombra.
 
+Las figuras (`figuras.rs`) son triángulos en una textura aparte con MSAA 4x, como GPUI, que
+luego se mezcla. Una traza sola en su capa (`traza.rs`) usa una superficie en anillo: cada foto
+pinta las columnas nuevas y mueve dos visuales, en píxeles enteros. Las referencias de
+`tests/fixtures/dibujo` reproducen por software lo que pinta GPUI (`lyon`, `resvg` y las fórmulas
+de su sombreador), sin textos ni panel; el mapa, sin las manchas del halo sobre sí mismo.
+
 Ordenar incluye fantasmas y valida todas las hermanas. RemoveVisual y
 AddVisual(TRUE,referencia) conservan superficies y animaciones. Sin referencia,
 TRUE coloca debajo de todas. Las raíces PorOverlay se ordenan con DeferWindowPos.

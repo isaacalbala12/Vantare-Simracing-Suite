@@ -152,6 +152,7 @@ pub struct Texto {
     /// recorre la familia y crea formato y maqueta cada vez.
     maquetas: std::cell::RefCell<Cache<ClaveMaqueta, IDWriteTextLayout1>>,
     pub(super) glifos: std::cell::RefCell<super::glifos::CacheGlifos>,
+    pub(super) figuras: super::figuras::CacheTaller,
     #[cfg(test)]
     pub(super) creadas: std::cell::Cell<usize>,
     /// Mapas de bits de glifo creados en la gráfica.
@@ -210,6 +211,7 @@ impl Texto {
                 parametros: factory.CreateRenderingParams()?,
                 maquetas: Cache::nueva(TOPE_MAQUETAS).into(),
                 glifos: Cache::nueva(TOPE_GLIFOS).into(),
+                figuras: std::cell::RefCell::default(),
                 #[cfg(test)]
                 creadas: std::cell::Cell::default(),
                 #[cfg(test)]
@@ -227,6 +229,7 @@ impl Texto {
     /// Tras cambiar de dispositivo gráfico: sus mapas de glifos ya no valen.
     pub(super) fn olvidar_glifos(&self) {
         *self.glifos.borrow_mut() = Cache::nueva(TOPE_GLIFOS);
+        *self.figuras.borrow_mut() = None;
     }
 
     pub fn tomar_error_medicion(&self) -> Option<Error> {

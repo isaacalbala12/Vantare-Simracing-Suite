@@ -108,6 +108,7 @@ pub(super) fn lote(
     Ok(())
 }
 
+#[allow(clippy::too_many_lines)] // Un caso por dibujo.
 fn validar_dibujos(medidor: &super::Texto, dibujos: &[Dibujo]) -> Resultado<()> {
     for dibujo in dibujos {
         match dibujo {
@@ -126,6 +127,36 @@ fn validar_dibujos(medidor: &super::Texto, dibujos: &[Dibujo]) -> Resultado<()> 
                     return Err(Error::Entrada("Trazado inválido"));
                 }
                 pintura(relleno)?;
+            }
+            Dibujo::Figura {
+                rect: r,
+                figura,
+                relleno,
+                borde,
+            } => {
+                rect(*r)?;
+                if !figura.valida() || borde.as_ref().is_some_and(|(p, _)| !p.valida()) {
+                    return Err(Error::Entrada("Figura inválida"));
+                }
+                for p in relleno.iter().chain(borde.iter().map(|(_, p)| p)) {
+                    pintura(p)?;
+                }
+            }
+            Dibujo::Imagen { rect: r, imagen } => {
+                rect(*r)?;
+                if !imagen.valida() {
+                    return Err(Error::Entrada("Imagen inválida"));
+                }
+            }
+            Dibujo::Traza { rect: r, traza } => {
+                rect(*r)?;
+                if !traza.valida() || r.ancho > 4096.0 || r.alto > 2048.0 {
+                    return Err(Error::Entrada("Traza inválida"));
+                }
+                for s in &traza.senales {
+                    color(s.color)?;
+                    s.negativo.map_or(Ok(()), color)?;
+                }
             }
             Dibujo::Texto {
                 caja,

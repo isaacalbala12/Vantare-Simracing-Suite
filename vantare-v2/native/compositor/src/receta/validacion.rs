@@ -1,5 +1,6 @@
 //! Validación acumulativa con ubicación y reparación para cada diagnóstico.
 use super::{Campo, Contrato, Nodo, Receta, Sistema};
+use crate::escena::trazos::TOPE_SENALES;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,7 +51,10 @@ struct Validador<'a> {
     errores: Vec<Diagnostico>,
     avisos: Vec<Diagnostico>,
     nodos: usize,
+    recursos: &'a Recursos,
 }
+/// Imágenes embebidas de la receta, ya leídas, por nombre.
+pub type Recursos = std::sync::Arc<BTreeMap<String, std::sync::Arc<crate::escena::trazos::Imagen>>>;
 impl Validador<'_> {
     fn error(&mut self, p: &str, causa: Causa, detalle: &str, solucion: &str) {
         if self
@@ -100,10 +104,7 @@ impl Validador<'_> {
                 );
                 return;
             };
-            if !matches!(
-                campos.get(ruta),
-                Some(Campo::Simple(_) | Campo::Enumerado(_))
-            ) {
+            if !campos.get(ruta).is_some_and(escalar) {
                 self.error(
                     p,
                     Causa::Enlace,
@@ -203,7 +204,10 @@ impl Validador<'_> {
     fn pintura(&mut self, v: &Value, p: &str, campos: &BTreeMap<String, Campo>) {
         if let Some(s) = v.as_str() {
             self.token(s, p, Some("$color."), campos);
-        } else if let Some(g) = v.get("lineal") {
+        } else if let Some((clase, g)) = ["lineal", "radial"]
+            .iter()
+            .find_map(|k| v.get(*k).map(|g| (*k, g)))
+        {
             if let Some(a) = g.get("paradas").and_then(Value::as_array) {
                 if a.len() < 2 {
                     self.error(
@@ -216,7 +220,7 @@ impl Validador<'_> {
                 let mut anterior = 0.0;
                 for (i, parada) in a.iter().enumerate() {
                     if let Some(color) = parada.get(0) {
-                        self.pintura(color, &format!("{p}/lineal/paradas/{i}/0"), campos);
+                        self.pintura(color, &format!("{p}/{clase}/paradas/{i}/0"), campos);
                     }
                     let posicion = parada.get(1).and_then(Value::as_f64);
                     if !posicion.is_some_and(|x| (anterior..=1.0).contains(&x)) {
@@ -234,7 +238,7 @@ impl Validador<'_> {
                     p,
                     Causa::Tipo,
                     "Faltan paradas",
-                    "Añade lineal.paradas con pares [token, posición].",
+                    "Añade paradas con pares [token, posición].",
                 );
             }
         } else {
@@ -242,7 +246,7 @@ impl Validador<'_> {
                 p,
                 Causa::Token,
                 "Color fijo o pintura desconocida",
-                "Usa $color.nombre o un degradado lineal con tokens.",
+                "Usa $color.nombre o un degradado lineal o radial con tokens.",
             );
         }
     }
@@ -490,12 +494,16 @@ impl Validador<'_> {
         self.lista(n, p, campos, prof);
     }
     fn validar_tipo_nodo(&mut self, n: &Nodo, p: &str) {
-        if !["caja", "texto", "lista", "trazo"].contains(&n.tipo.as_str()) {
+        if ![
+            "caja", "texto", "lista", "trazo", "linea", "camino", "arco", "imagen", "traza",
+        ]
+        .contains(&n.tipo.as_str())
+        {
             self.error(
                 &format!("{p}/tipo"),
                 Causa::Tipo,
                 "Tipo de nodo desconocido",
-                "Usa caja, texto, lista o trazo.",
+                "Usa caja, texto, lista, trazo, linea, camino, arco, imagen o traza.",
             );
         }
         if n.tipo == "trazo"
@@ -511,14 +519,18 @@ impl Validador<'_> {
                 "Usa de 3 a 64 pares de coordenadas entre 0 y 1.",
             );
         }
+        self.dibujo(n, p);
         for (k, invalido) in [
-            ("puntos", n.tipo != "trazo" && n.puntos.is_some()),
+            (
+                "puntos",
+                !["trazo", "linea"].contains(&n.tipo.as_str()) && n.puntos.is_some(),
+            ),
             ("texto", n.tipo != "texto" && n.texto.is_some()),
             ("hijos", n.tipo != "caja" && !n.hijos.is_empty()),
             (
                 "de",
                 n.tipo != "lista"
-                    && (n.de.is_some()
+                    && ((n.de.is_some() && !["linea", "traza"].contains(&n.tipo.as_str()))
                         || n.como.is_some()
                         || n.clave.is_some()
                         || n.plantilla.is_some()),
@@ -541,6 +553,76 @@ impl Validador<'_> {
                 Causa::Identidad,
                 "Identificador inválido",
                 "Usa [a-z][a-z0-9_]*.",
+            );
+        }
+    }
+    /// Campos de `linea`, `camino`, `arco`, `imagen` y `traza`.
+    fn dibujo(&mut self, n: &Nodo, p: &str) {
+        let tipo = n.tipo.as_str();
+        for (k, puesto, tipos) in [
+            ("vista", n.vista.is_some(), &["linea", "camino"][..]),
+            ("cerrada", n.cerrada.is_some(), &["linea"]),
+            ("uniones", n.uniones.is_some(), &["linea", "camino", "arco"]),
+            (
+                "extremos",
+                n.extremos.is_some(),
+                &["linea", "camino", "arco"],
+            ),
+            ("camino", n.camino.is_some(), &["camino"]),
+            ("desde", n.desde.is_some(), &["arco"]),
+            ("hasta", n.hasta.is_some(), &["arco"]),
+            ("recurso", n.recurso.is_some(), &["imagen"]),
+            ("traza", n.traza.is_some(), &["traza"]),
+        ] {
+            if puesto && !tipos.contains(&tipo) {
+                self.error(
+                    &format!("{p}/{k}"),
+                    Causa::Tipo,
+                    "Campo incompatible con el tipo de nodo",
+                    "Quita el campo: DIBUJO.md dice cuáles lleva cada tipo.",
+                );
+            }
+        }
+        if tipo == "linea" && n.puntos.is_some() == n.de.is_some() {
+            self.error(
+                &format!("{p}/puntos"),
+                Causa::Tipo,
+                "La línea necesita puntos o de",
+                "Pon los puntos en la receta o enlaza con de un campo puntos, no ambos.",
+            );
+        }
+        if let Some(r) = &n.recurso
+            && !self.recursos.contains_key(r)
+        {
+            self.error(
+                &format!("{p}/recurso"),
+                Causa::Enlace,
+                "Imagen inexistente",
+                "Entrega la imagen con ese nombre a cargar_con_recursos.",
+            );
+        }
+        if ["linea", "camino", "arco"].contains(&tipo)
+            && n.estilo.fondo.is_none()
+            && n.estilo.borde.is_none()
+            && n.estados.is_empty()
+        {
+            self.error(
+                &format!("{p}/estilo"),
+                Causa::Tipo,
+                "Figura sin color",
+                "Usa borde (grosor y color de la línea), fondo (relleno) o ambos.",
+            );
+        }
+        if ["imagen", "traza"].contains(&tipo)
+            && std::iter::once(&n.estilo)
+                .chain(n.estados.iter().map(|e| &e.estilo))
+                .any(|e| e.fondo.is_some() || e.borde.is_some() || e.sombra.is_some())
+        {
+            self.error(
+                &format!("{p}/estilo"),
+                Causa::Tipo,
+                "La imagen y la traza no llevan fondo, borde ni sombra",
+                "Ponlos en una caja debajo.",
             );
         }
     }
@@ -610,6 +692,14 @@ impl Validador<'_> {
         }
     }
 }
+/// Los que caben en un texto.
+pub(super) fn escalar(c: &Campo) -> bool {
+    match c {
+        Campo::Simple(t) => t != "puntos",
+        Campo::Enumerado(_) => true,
+        Campo::Lista(_) | Campo::Muestras(_) => false,
+    }
+}
 pub(crate) fn compuesta(p: &str) -> bool {
     matches!(p, "opacidad" | "x" | "y" | "escala" | "giro")
 }
@@ -642,6 +732,36 @@ pub fn cargar_con_fuentes(
     modelo: (&str, &str),
     fuentes: &[&str],
 ) -> Result<Carga, Vec<Diagnostico>> {
+    cargar_con_recursos(receta, sistema, modelo, fuentes, &[])
+}
+/// Además, las imágenes que usan los nodos `imagen`: nombre y contenido de un
+/// SVG o un PNG embebidos (`include_bytes!`). Nunca una ruta.
+pub fn cargar_con_recursos(
+    receta: (&str, &str),
+    sistema: (&str, &str),
+    modelo: (&str, &str),
+    fuentes: &[&str],
+    recursos: &[(&str, &[u8])],
+) -> Result<Carga, Vec<Diagnostico>> {
+    let mut errores = Vec::new();
+    let mut leidos = BTreeMap::new();
+    for (nombre, bytes) in recursos {
+        match super::imagen::leer(bytes) {
+            Ok(i) => {
+                leidos.insert((*nombre).to_owned(), std::sync::Arc::new(i));
+            }
+            Err(e) => errores.push(diagnostico(
+                nombre,
+                "",
+                Causa::NoSoportado,
+                &e,
+                "Simplifica el SVG a formas, colores y transformaciones, o usa un PNG de 8 bits.",
+            )),
+        }
+    }
+    if !errores.is_empty() {
+        return Err(errores);
+    }
     let r: Receta = super::lectura::documento(receta.0, receta.1)?;
     let s: Sistema = super::lectura::documento(sistema.0, sistema.1)?;
     let c: Contrato = super::lectura::documento(modelo.0, modelo.1)?;
@@ -651,6 +771,7 @@ pub fn cargar_con_fuentes(
         c,
         fuentes,
         &[receta.0.into(), sistema.0.into(), modelo.0.into()],
+        std::sync::Arc::new(leidos),
     )
 }
 pub(crate) fn recompilar(
@@ -659,9 +780,10 @@ pub(crate) fn recompilar(
     c: Contrato,
     fuentes: &[String],
     archivos: &[String; 3],
+    recursos: Recursos,
 ) -> Result<super::Programa, Vec<Diagnostico>> {
     let fuentes = fuentes.iter().map(String::as_str).collect::<Vec<_>>();
-    preparar(r, s, c, &fuentes, archivos).map(|c| c.receta)
+    preparar(r, s, c, &fuentes, archivos, recursos).map(|c| c.receta)
 }
 fn preparar(
     r: Receta,
@@ -669,6 +791,7 @@ fn preparar(
     c: Contrato,
     fuentes: &[&str],
     archivos: &[String; 3],
+    recursos: Recursos,
 ) -> Result<Carga, Vec<Diagnostico>> {
     let mut v = Validador {
         fichero: &archivos[0],
@@ -676,6 +799,7 @@ fn preparar(
         errores: Vec::new(),
         avisos: Vec::new(),
         nodos: 0,
+        recursos: &recursos,
     };
     if r.receta != 1 {
         v.error(
@@ -739,7 +863,14 @@ fn preparar(
     let avisos = v.avisos;
     let fuentes = fuentes.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
     s.origen = Some(archivos[1].clone());
-    let programa = super::compilar::crear(r, s.clone(), c.clone(), &fuentes, archivos.clone())?;
+    let programa = super::compilar::crear(
+        r,
+        s.clone(),
+        c.clone(),
+        &fuentes,
+        archivos.clone(),
+        recursos,
+    )?;
     Ok(Carga {
         receta: programa,
         sistema: s,
@@ -886,12 +1017,19 @@ fn validar_campos(campos: &BTreeMap<String, Campo>, p: &str, v: &mut Validador<'
     for (k, c) in campos {
         let p = format!("{p}/{k}");
         match c {
-            Campo::Simple(t) if ["bool", "texto", "numero"].contains(&t.as_str()) => {}
+            Campo::Simple(t) if ["bool", "texto", "numero", "puntos"].contains(&t.as_str()) => {}
+            Campo::Muestras(m) if (1..=TOPE_SENALES).contains(&m.muestras) => {}
+            Campo::Muestras(_) => v.error(
+                &format!("{p}/muestras"),
+                Causa::Tipo,
+                "Número de señales inválido",
+                "Declara entre 1 y 4 señales.",
+            ),
             Campo::Simple(_) => v.error(
                 &p,
                 Causa::Tipo,
                 "Tipo de campo desconocido",
-                "Usa bool, texto, numero, enum o lista.",
+                "Usa bool, texto, numero, puntos, enum, lista o muestras.",
             ),
             Campo::Enumerado(e) => {
                 let unicos = e.r#enum.iter().collect::<BTreeSet<_>>();

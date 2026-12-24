@@ -35,6 +35,19 @@ pub(super) fn rect(r: Rect) -> D2D_RECT_F {
     }
 }
 
+/// Un punto de Direct2D: su tipo no se puede nombrar sin otra dependencia.
+macro_rules! punto {
+    ($x:expr, $y:expr) => {{
+        let mut p =
+            windows::Win32::Graphics::Direct2D::D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES::default()
+                .startPoint;
+        p.X = $x;
+        p.Y = $y;
+        p
+    }};
+}
+pub(super) use punto;
+
 fn geometria(ctx: &ID2D1DeviceContext, r: Rect, radios: [f32; 4]) -> Resultado<ID2D1PathGeometry> {
     unsafe {
         let geometria = ctx.GetFactory()?.CreatePathGeometry()?;
@@ -107,7 +120,11 @@ fn geometria(ctx: &ID2D1DeviceContext, r: Rect, radios: [f32; 4]) -> Resultado<I
     }
 }
 
-fn pincel(ctx: &ID2D1DeviceContext, pintura: &Pintura, r: Rect) -> Resultado<ID2D1Brush> {
+pub(super) fn pincel(
+    ctx: &ID2D1DeviceContext,
+    pintura: &Pintura,
+    r: Rect,
+) -> Resultado<ID2D1Brush> {
     unsafe {
         if let Pintura::Solido(c) = pintura {
             return Ok(ctx.CreateSolidColorBrush(&color(*c), None)?.cast()?);
@@ -170,12 +187,34 @@ pub(super) fn dibujar(
     instante: crate::escena::capas::Instante,
 ) -> Resultado<()> {
     let mut recortes = 0_u32;
+    let mut grupo: Vec<super::figuras::Pieza> = Vec::new();
     let resultado = (|| {
         unsafe {
             ctx.SetTextRenderingParams(&texto.parametros);
             ctx.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
             for dibujo in dibujos {
+                if !matches!(dibujo, Dibujo::Figura { .. }) && !grupo.is_empty() {
+                    super::figuras::pintar(ctx, &texto.figuras, &grupo)?;
+                    grupo.clear();
+                }
                 match dibujo {
+                    Dibujo::Figura {
+                        rect,
+                        figura,
+                        relleno,
+                        borde,
+                    } => grupo.push(super::figuras::Pieza {
+                        figura,
+                        rect: *rect,
+                        relleno: relleno.as_ref(),
+                        borde: borde.as_ref().map(|(a, b)| (a, b)),
+                    }),
+                    Dibujo::Imagen { rect, imagen } => {
+                        super::figuras::imagen(ctx, imagen, *rect)?;
+                    }
+                    Dibujo::Traza { rect, traza } => {
+                        super::traza::completa(ctx, &texto.figuras, *rect, traza)?;
+                    }
                     Dibujo::CapaD3d11 { rect, efecto } => {
                         super::efecto::dibujar(ctx, *rect, efecto, instante)?;
                     }
@@ -270,6 +309,9 @@ pub(super) fn dibujar(
                     }
                 }
             }
+        }
+        if !grupo.is_empty() {
+            super::figuras::pintar(ctx, &texto.figuras, &grupo)?;
         }
         if recortes != 0 {
             return Err(Error::Entrada("Recorte sin FinRecorte"));

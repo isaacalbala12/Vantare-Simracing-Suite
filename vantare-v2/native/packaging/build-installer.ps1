@@ -4,7 +4,7 @@ param(
     [Parameter(Position=0,Mandatory)][string]$Version,
     [Parameter(Position=1,Mandatory)][string]$OutputDirectory,
     [Parameter(Position=2)][ValidateSet('Debug','Release')][string]$BuildProfile = 'Release',
-    [ValidateSet('Rust','Go')][string]$Runtime='Rust',
+    [ValidateSet('Rust','Go')][string]$Runtime='Go',
     [switch]$TestInstaller,
     [Parameter(Position=3)][string]$ConfigFile,
     [Parameter(Position=4,Mandatory)][ValidateSet('nightly','testers','master','beta',IgnoreCase=$false)][string]$Channel,

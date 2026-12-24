@@ -264,7 +264,7 @@ fn update(args: &Arguments, requested: &Path) -> Result<Value> {
     };
     // The session that asks for the update is itself an installed image.
     let parent = engine::parent_image();
-    operations::update_from(&root, &package, false, &mut control, parent.as_deref())?;
+    operations::update_from(&root, &package, &mut control, parent.as_deref())?;
     Ok(json!({}))
 }
 

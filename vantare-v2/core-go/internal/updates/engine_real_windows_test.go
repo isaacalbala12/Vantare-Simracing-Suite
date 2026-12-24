@@ -320,13 +320,15 @@ func TestEngineStagesAppliesAndConfirms(t *testing.T) {
 		t.Fatal(code, err)
 	}
 	view := p.active(nextVersion)
-	p.launcherIs(next)
+	// Hasta confirmar la supervisa el lanzador de la que ya funcionaba.
+	p.launcherIs(newBuild(t, installedVersion, goBuild, nil))
 	if !p.exists("boot-pending.json") || p.exists("staging", "pending.json") {
 		t.Fatal("el arranque no quedó por confirmar")
 	}
 	if err := (Motor{}).Confirm(p.root); err != nil {
 		t.Fatal(err)
 	}
+	p.launcherIs(next)
 	if p.exists("boot-pending.json") || p.rejected() != "" {
 		t.Fatal("no quedó confirmada")
 	}
@@ -742,7 +744,7 @@ func TestEngineFromRustToGoAndBack(t *testing.T) {
 			t.Fatal(err)
 		}
 		oldEngine(p)
-		p.launcherIs(golang)
+		p.launcherIs(rust)
 		if restored, err := (Motor{}).Rollback(p.root, true); !restored || err != nil {
 			t.Fatal(restored, err)
 		}
@@ -764,11 +766,12 @@ func TestEngineFromRustToGoAndBack(t *testing.T) {
 		if err := p.update(Motor{}, later); err != nil {
 			t.Fatal(err)
 		}
-		p.launcherIs(later)
+		p.launcherIs(golang)
 		p.active(later.version)
 		if err := (Motor{}).Confirm(p.root); err != nil {
 			t.Fatal(err)
 		}
+		p.launcherIs(later)
 		p.active(later.version)
 	})
 
@@ -984,8 +987,10 @@ func TestEngineUsesTheSoundMotorWhenThePreviousIsDamaged(t *testing.T) {
 			if next, err := (Motor{}).Boot(p.root); err != nil || next.Action != "repair" {
 				t.Fatal(next, err)
 			}
-			if !p.exists("retained-data.json") || p.exists("state.json") {
-				t.Fatal("la instalación no quedó sin activa")
+			// Quien abre Vantare recibe el aviso, no un programa que no abre.
+			offered := 0
+			if code, err := launcher(&offered).Run([]string{"--root", "-Root", p.root}); code != 1 || err == nil || offered != 1 {
+				t.Fatal("sin aviso:", code, err, offered)
 			}
 			for _, generation := range p.generations() {
 				if generation != p.first && !p.exists("generations", generation, "data", "opaque.bin") {
@@ -1164,7 +1169,6 @@ func TestEngineBusyIsItsOwnResult(t *testing.T) {
 		call func(root string) error
 	}{
 		"activa":             {"state.json", func(r string) error { _, err := Motor{}.Active(r); return err }},
-		"lanzador":           {"Vantare.exe", func(r string) error { return Motor{}.RecoverLauncher(r) }},
 		"confirmar":          {"boot-pending.json", func(r string) error { return Motor{}.Confirm(r) }},
 		"descartar marcador": {"boot-pending.json", func(r string) error { _, err := Motor{}.DiscardStaleBootMarker(r); return err }},
 		"volver atrás":       {"boot-pending.json", func(r string) error { _, err := Motor{}.Rollback(r, true); return err }},

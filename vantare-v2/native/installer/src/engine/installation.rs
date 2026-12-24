@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::HashSet,
     fmt, fs,
     io::{self, Read, Seek, SeekFrom},
     path::{Path, PathBuf},
@@ -638,25 +638,8 @@ impl Installation {
             .or(self.recorded_version.as_deref())
     }
 }
-/// Lo que el motor apunta de cada generación, porque `state.json` no admite
-/// campos nuevos: su versión y cuál no llegó a arrancar.
-#[derive(Debug, Default, Deserialize, Serialize)]
-pub(super) struct Record {
-    #[serde(default)]
-    pub versions: BTreeMap<String, String>,
-    #[serde(default)]
-    pub failed: Option<String>,
-}
-pub(super) const RECORD: &str = "generation-record.json";
-/// Vacío si no está o no se entiende: lo que no consta no se sabe.
-pub(super) fn record(root: &Path) -> Record {
-    bytes(&root.join(RECORD))
-        .ok()
-        .and_then(|raw| serde_json::from_slice(utf8(&raw)).ok())
-        .unwrap_or_default()
-}
 /// Sin manifiesto activo legible, solo vale lo que habla de ESA generación: el
-/// marcador que la nombra, el registro y el recurso de su propio `vantare.exe`.
+/// marcador que la nombra y el recurso de su propio `vantare.exe`.
 pub(super) fn recorded_version(root: &Path, active: &Generation) -> Option<String> {
     let marker = bytes(&root.join("boot-pending.json"))
         .ok()
@@ -666,7 +649,7 @@ pub(super) fn recorded_version(root: &Path, active: &Generation) -> Option<Strin
                 && marker["manifestSha256"].as_str() == active.manifest_sha256.as_deref()
         })
         .and_then(|marker| marker["version"].as_str().map(str::to_owned));
-    let recorded = marker.or_else(|| record(root).versions.remove(&active.generation));
+    let recorded = marker;
     #[cfg(all(windows, feature = "write-engine"))]
     let recorded = recorded.or_else(|| {
         super::windows::file_version(

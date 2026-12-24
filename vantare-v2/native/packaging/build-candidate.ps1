@@ -6,7 +6,7 @@ param(
     [Parameter(Position=1,Mandatory)][ValidateSet('nightly','testers','master','beta',IgnoreCase=$false)][string]$Channel,
     [Parameter(Position=2,Mandatory)][string]$OutputDirectory,
     [Parameter(Position=3)][ValidateSet('Debug','Release')][string]$BuildProfile='Release',
-    [ValidateSet('Rust','Go')][string]$Runtime='Rust',
+    [ValidateSet('Rust','Go')][string]$Runtime='Go',
     [Parameter(Position=4)][string]$ConfigFile,
     [switch]$AllowDirty
 )

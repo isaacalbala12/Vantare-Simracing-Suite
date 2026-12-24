@@ -1,8 +1,8 @@
 //! Generation mutations. One bound installation snapshot per operation.
 use super::{
     Generation, Installation, State, WriteError, installation,
-    ledger::Doc,
-    package, product, store, validation, windows,
+    ledger::{self, Doc, Event, Refusal, Source, Status, Version},
+    legacy, package, product, store, validation, windows,
     write_fs::{self as disk, Result, ensure},
 };
 use crate::model::{Mode, Progress};
@@ -74,53 +74,6 @@ impl Control<'_> {
     }
 }
 
-const METADATA: &[&str] = &[
-    "retained-data.json",
-    "boot-pending.json",
-    NEXT_MARKER,
-    "update-status.json",
-];
-/// El marcador de una instalación que no puede ocupar `boot-pending.json` antes
-/// de activarse sin estropear lo que un lector antiguo entiende de él.
-pub(super) const NEXT_MARKER: &str = "boot-next.json";
-/// Cómo queda el arranque de la generación que se activa.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Boot {
-    /// Instalación nueva: no hay a qué volver.
-    Trusted,
-    /// Sobre la activa: el marcador se escribe antes, como siempre.
-    Trial,
-    /// Sobre un arranque pendiente o una activa dañada: después de activar.
-    TrialAfterCommit,
-}
-/// Huella del `vantare.exe` de la activa. Uno que no es el de su manifiesto
-/// nunca se copia sobre el lanzador raíz; sin manifiesto legible no se sabe.
-fn launcher_hash(root: &Path, state: &State) -> Result<String> {
-    let hash = installation::hash_file(&launcher_source(root, state))?;
-    let generation = root.join("generations").join(&state.active.generation);
-    if let Ok(manifest) = super::Manifest::authenticated(&generation, &state.active, &state.channel)
-        && let Some(member) = manifest
-            .files
-            .iter()
-            .find(|member| member.path.eq_ignore_ascii_case("bin/vantare.exe"))
-    {
-        ensure(
-            member.sha256 == hash,
-            "El lanzador de la versión activa está dañado",
-        )?;
-    }
-    Ok(hash)
-}
-fn renew_launcher(root: &Path, state: &State) -> Result<bool> {
-    launcher_hash(root, state)?;
-    renew_launcher_from(root, &launcher_source(root, state))
-}
-pub(super) fn renew_launcher_from(root: &Path, source: &Path) -> Result<bool> {
-    let expected = installation::hash_file(source)?;
-    let existed = root.join("Vantare.exe").try_exists()?;
-    place(root, source, &expected)?;
-    Ok(!existed)
-}
 /// Renueva `Vantare.exe` sin que el nombre falte nunca, también en marcha: un
 /// enlace duro conserva la imagen cargada y el renombrado cambia el nombre.
 fn place(root: &Path, source: &Path, expected: &str) -> Result<()> {
@@ -192,58 +145,18 @@ pub(super) fn place_launcher(root: &Path, doc: &Doc) -> Result<()> {
         if declared {
             return place(root, &source, &expected);
         }
-        damaged = Some("El lanzador de la versión activa está dañado");
+        damaged = Some("El lanzador está dañado; se conserva el de la raíz");
     }
-    damaged.map_or(Ok(()), |reason| Err(WriteError::new(1, reason)))
-}
-fn launcher_source(root: &Path, state: &State) -> PathBuf {
-    root.join("generations")
-        .join(&state.active.generation)
-        .join("bin/vantare.exe")
-}
-pub fn recover_launcher(root: &Path, state: &State) -> Result<()> {
-    let expected = launcher_hash(root, state)?;
-    let target = root.join("Vantare.exe");
-    if target.try_exists()? && installation::hash_file(&target)? == expected {
-        clear_launcher_notice(root);
-        return Ok(());
+    if let Some(reason) = damaged {
+        disk::log(root, reason);
     }
-    let old = root.join("Vantare.exe.old");
-    if old.try_exists()? && installation::hash_file(&old)? == expected {
-        if target.try_exists()? {
-            let _ = renew_launcher_from(root, &old)?;
-        } else {
-            fs::rename(&old, &target)?;
-        }
-    } else {
-        let _ = renew_launcher(root, state)?;
-    }
-    ensure(
-        installation::hash_file(&target)? == expected,
-        "Lanzador raíz inválido",
-    )?;
-    clear_launcher_notice(root);
     Ok(())
-}
-fn clear_launcher_notice(root: &Path) {
-    let path = root.join("update-status.json");
-    let Ok(Some(mut status)) = disk::read_optional(&path, Some(65536)) else {
-        return;
-    };
-    if status["state"] == "rollback"
-        && status["message"] == "Se restauró la versión anterior; el lanzador requiere Reparar"
-    {
-        status["message"] = "Se restauró la versión anterior".into();
-        if let Err(error) = disk::publish_json(&path, &status) {
-            eprintln!("No se pudo limpiar el aviso del lanzador: {error}");
-        }
-    }
 }
 #[cfg(all(test, windows))]
 mod launcher_tests {
     use super::*;
     #[test]
-    fn renews_a_running_root_launcher_by_renaming_it() {
+    fn renews_a_running_root_launcher_without_ever_missing_its_name() {
         let parent = if std::env::var("CI").as_deref() == Ok("true") {
             PathBuf::from(std::env::var_os("RUNNER_TEMP").unwrap())
         } else {
@@ -251,199 +164,28 @@ mod launcher_tests {
         };
         let root = parent.join(format!("live-launcher-{}", std::process::id()));
         super::super::context::qa_path(&root).unwrap();
-        let id = "a".repeat(32);
-        let bin = root.join("generations").join(&id).join("bin");
-        fs::create_dir_all(&bin).unwrap();
+        fs::create_dir_all(&root).unwrap();
         let system = PathBuf::from(std::env::var_os("WINDIR").unwrap()).join("System32/cmd.exe");
         let launcher = root.join("Vantare.exe");
         fs::copy(&system, &launcher).unwrap();
         let mut next = fs::read(&system).unwrap();
         next.push(0);
-        fs::write(bin.join("vantare.exe"), &next).unwrap();
-        let state = State {
-            schema: 1,
-            product: "vantare-native".into(),
-            channel: "beta".into(),
-            active: Generation {
-                generation: id,
-                manifest_sha256: Some("b".repeat(64)),
-            },
-            previous: None,
-        };
+        let source = root.join("next.exe");
+        fs::write(&source, &next).unwrap();
+        let expected = format!("{:x}", Sha256::digest(&next));
         let mut child = std::process::Command::new(&launcher)
             .args(["/D", "/C", "ping -n 5 127.0.0.1 >NUL"])
             .spawn()
             .unwrap();
-        assert!(!renew_launcher(&root, &state).unwrap());
+        place(&root, &source, &expected).unwrap();
         assert_eq!(fs::read(&launcher).unwrap(), next);
-        assert!(root.join("Vantare.old.exe").is_file());
+        assert!(root.join("Vantare.old.exe").is_file(), "the loaded image");
         child.kill().unwrap();
         child.wait().unwrap();
+        // La siguiente vez ya no queda resto.
+        place(&root, &source, &expected).unwrap();
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 2);
         fs::remove_dir_all(root).unwrap();
-    }
-    #[test]
-    fn interrupted_rename_restores_the_old_launcher_before_cleanup() {
-        let parent = if std::env::var("CI").as_deref() == Ok("true") {
-            PathBuf::from(std::env::var_os("RUNNER_TEMP").unwrap())
-        } else {
-            PathBuf::from("D:/VantareServer/qa/isa-1840")
-        };
-        let root = parent.join(format!("interrupted-launcher-{}", std::process::id()));
-        super::super::context::qa_path(&root).unwrap();
-        let id = "a".repeat(32);
-        let bin = root.join("generations").join(&id).join("bin");
-        fs::create_dir_all(&bin).unwrap();
-        let original = b"active launcher";
-        fs::write(bin.join("vantare.exe"), original).unwrap();
-        let target = root.join("Vantare.exe");
-        fs::write(&target, original).unwrap();
-        let state = State {
-            schema: 1,
-            product: "vantare-native".into(),
-            channel: "beta".into(),
-            active: Generation {
-                generation: id,
-                manifest_sha256: Some("b".repeat(64)),
-            },
-            previous: None,
-        };
-        fs::rename(&target, root.join("Vantare.exe.old")).unwrap();
-        fs::write(
-            root.join(format!("launcher-{}.tmp", "c".repeat(32))),
-            b"partial",
-        )
-        .unwrap();
-        recover_launcher(&root, &state).unwrap();
-        assert_eq!(fs::read(&target).unwrap(), original);
-        assert!(!root.join("Vantare.exe.old").exists());
-        fs::write(&target, b"altered root launcher").unwrap();
-        fs::write(root.join("Vantare.exe.old"), original).unwrap();
-        recover_launcher(&root, &state).unwrap();
-        assert_eq!(fs::read(&target).unwrap(), original);
-        assert!(root.join("Vantare.exe.old").exists());
-        fs::remove_dir_all(root).unwrap();
-    }
-    #[test]
-    fn failed_renewal_after_state_commit_clears_marker_and_allows_retry() {
-        let parent = if std::env::var("CI").as_deref() == Ok("true") {
-            PathBuf::from(std::env::var_os("RUNNER_TEMP").unwrap())
-        } else {
-            PathBuf::from("D:/VantareServer/qa/isa-1840")
-        };
-        let root = parent.join(format!("rollback-launcher-error-{}", std::process::id()));
-        super::super::context::qa_path(&root).unwrap();
-        fs::create_dir_all(&root).unwrap();
-        fs::write(root.join("boot-pending.json"), b"{}").unwrap();
-        finish_rollback(&root, "0.0.989", false, || {
-            Err(WriteError::new(1, "simulated rename failure"))
-        })
-        .unwrap();
-        assert!(!root.join("boot-pending.json").exists());
-        let status = disk::read_json(&root.join("update-status.json"), None).unwrap();
-        assert_eq!(status["state"], "rollback");
-        assert!(status["rejectedVersion"].is_null());
-        let id = "a".repeat(32);
-        let bin = root.join("generations").join(&id).join("bin");
-        fs::create_dir_all(&bin).unwrap();
-        fs::write(bin.join("vantare.exe"), b"restored").unwrap();
-        fs::write(root.join("Vantare.exe"), b"broken").unwrap();
-        let state = State {
-            schema: 1,
-            product: "vantare-native".into(),
-            channel: "beta".into(),
-            active: Generation {
-                generation: id,
-                manifest_sha256: Some("b".repeat(64)),
-            },
-            previous: None,
-        };
-        recover_launcher(&root, &state).unwrap();
-        assert_eq!(fs::read(root.join("Vantare.exe")).unwrap(), b"restored");
-        let status = disk::read_json(&root.join("update-status.json"), None).unwrap();
-        assert_eq!(status["message"], "Se restauró la versión anterior");
-        fs::remove_dir_all(root).unwrap();
-    }
-}
-struct Before {
-    state: Option<serde_json::Value>,
-    files: BTreeMap<&'static str, Option<Vec<u8>>>,
-    generations: BTreeSet<String>,
-}
-impl Before {
-    fn capture(root: &Path, view: &Installation) -> Result<Self> {
-        // Instalar borra `retained-data.json`: uno que no se entiende se queda.
-        disk::read_optional(&root.join("retained-data.json"), None)?;
-        let mut files = BTreeMap::new();
-        for &name in METADATA {
-            let path = root.join(name);
-            files.insert(name, read_bytes(&path)?);
-        }
-        Ok(Self {
-            state: view.original_state.clone(),
-            files,
-            generations: generations(root)?
-                .into_iter()
-                .map(|(name, _)| name)
-                .collect(),
-        })
-    }
-    fn restore(&self, root: &Path, control: &mut Control<'_>) -> bool {
-        // Without a restored state, neither old metadata nor its Windows
-        // projection is authoritative. Preserve the committed generation.
-        let restored = match &self.state {
-            Some(state) => serde_json::to_vec_pretty(state)
-                .map_err(WriteError::from)
-                .and_then(|bytes| disk::commit_raw(root, &bytes, &mut |_| Ok(()))),
-            None => disk::remove_file(&root.join("state.json")),
-        };
-        if let Err(cause) = restored {
-            (control.warning)(&format!("No se pudo restaurar el estado: {cause}"));
-            return false;
-        }
-        for &name in METADATA {
-            let path = root.join(name);
-            let restored = match &self.files[name] {
-                Some(bytes) => disk::publish(&path, bytes),
-                None => disk::remove_file(&path),
-            };
-            if let Err(error) = restored {
-                (control.warning)(&format!(
-                    "Rollback: no se pudo restaurar {}: {error}",
-                    path.display()
-                ));
-            }
-        }
-        let cleanup = || -> Result<()> {
-            let mut referenced = BTreeSet::new();
-            if let Some(state) = &self.state {
-                for reference in [&state["active"], &state["previous"]] {
-                    if let Some(id) = reference["generation"].as_str() {
-                        referenced.insert(id.to_owned());
-                    }
-                }
-            }
-            for (name, directory) in generations(root)? {
-                if validation::hex(&name, 32)
-                    && !self.generations.contains(&name)
-                    && !referenced.contains(&name)
-                {
-                    disk::remove_owned_tree(root, &directory)?;
-                }
-            }
-            Ok(())
-        };
-        if let Err(error) = cleanup() {
-            (control.warning)(&format!(
-                "Rollback: se conservan las generaciones al no poder comprobarlas: {error}"
-            ));
-        }
-        if let Some(state) = &self.state
-            && let Ok(state) = serde_json::from_value::<State>(state.clone())
-            && let Err(error) = renew_launcher(root, &state)
-        {
-            (control.warning)(&format!("Rollback: lanzador anterior: {error}"));
-        }
-        true
     }
 }
 /// El archivo entero, o `None` si no está.
@@ -563,28 +305,159 @@ fn retained_source(
     Ok(source)
 }
 
-fn previous_generation(
-    view: &mut Installation,
+/// Lo que entra por Setup o por el feed (apartado 3): preparar la generación
+/// sin que nada la nombre, activarla en el documento y asentar el disco.
+struct Entry<'a> {
+    stage: &'a Path,
+    incoming: &'a super::Manifest,
+    /// Los datos que hereda.
+    data: Option<PathBuf>,
+    from: Source,
+    active_usable: bool,
+    /// Sin nada instalado antes no hay a qué volver: entra confirmada.
+    trusted: bool,
+}
+impl Entry<'_> {
+    /// `guard` tiene los ejecutables instalados hasta que todo está decidido;
+    /// asentar ya necesita leer el del lanzador.
+    fn apply(
+        &self,
+        root: &Path,
+        before: Option<&Doc>,
+        guard: Vec<fs::File>,
+        control: &mut Control<'_>,
+    ) -> Result<Doc> {
+        let id = disk::id()?;
+        let prepare = Event::Prepare {
+            id: id.clone(),
+            version: Version(self.incoming.version_parts),
+            sha: self.incoming.sha256().to_owned(),
+            channel: self.incoming.channel.clone(),
+            from: self.from,
+        };
+        let prepared = ledger::step(before, &prepare).map_err(refused)?;
+        store::write(root, &prepared)?;
+        fs::create_dir_all(root.join("generations"))?;
+        let generation = disk::generation(root, &id)?;
+        fs::rename(self.stage, &generation)?;
+        if let Some(source) = &self.data {
+            disk::copy_data(source, &generation.join("data"))?;
+        } else {
+            fs::create_dir(generation.join("data"))?;
+        }
+        (control.checkpoint)("staged")?;
+        let activate = Event::Activate {
+            id: id.clone(),
+            active_usable: self.active_usable,
+        };
+        let mut next = ledger::step(Some(&prepared), &activate).map_err(refused)?;
+        if self.trusted {
+            next = ledger::step(Some(&next), &Event::Opened { id }).map_err(refused)?;
+        }
+        (control.checkpoint)("before-commit")?;
+        let next = store::commit(root, next)?;
+        drop(guard);
+        let next = store::settle(root, &next, &mut |_| Ok(()))?;
+        (control.checkpoint)("after-commit")?;
+        Ok(next)
+    }
+}
+fn refused(why: Refusal) -> WriteError {
+    let (code, message) = match why {
+        Refusal::Older => (3, "Setup incompatible con la versión instalada"),
+        Refusal::OtherChannel => (1, "Canal de instalación incompatible"),
+        Refusal::PendingTrial => (1, "Hay un arranque pendiente"),
+        Refusal::NotNewer => (1, "La actualización exige una versión mayor"),
+        Refusal::FailedVersion => (1, "Esa versión no llegó a arrancar aquí"),
+        Refusal::NotInstalled => (1, "No hay instalación activa"),
+        Refusal::Known | Refusal::NotPrepared => (1, "La instalación ha cambiado; repite"),
+    };
+    WriteError::new(code, message)
+}
+/// Lo que hay antes de una entrada y no está en el documento.
+struct Untouched {
+    folders: BTreeSet<String>,
+    notice: Option<Vec<u8>>,
+    retained: Option<Vec<u8>>,
+}
+impl Untouched {
+    fn capture(root: &Path) -> Result<Self> {
+        Ok(Self {
+            folders: generations(root)?.into_iter().map(|(id, _)| id).collect(),
+            notice: read_bytes(&root.join("update-status.json"))?,
+            retained: read_bytes(&root.join("retained-data.json"))?,
+        })
+    }
+    /// Retira las carpetas que creó la entrada fallida y devuelve el aviso.
+    fn put_back(&self, root: &Path) -> Result<()> {
+        for (id, directory) in generations(root)? {
+            if validation::hex(&id, 32) && !self.folders.contains(&id) {
+                disk::remove_owned_tree(root, &directory)?;
+            }
+        }
+        for (name, saved) in [
+            ("update-status.json", &self.notice),
+            ("retained-data.json", &self.retained),
+        ] {
+            let path = root.join(name);
+            match saved {
+                Some(bytes) => disk::publish(&path, bytes)?,
+                None => disk::remove_file(&path)?,
+            }
+        }
+        Ok(())
+    }
+}
+/// Deja la instalación como antes de una entrada que no terminó.
+fn restore(
     root: &Path,
-    repair: bool,
-) -> Result<Option<Generation>> {
+    before: Option<&Doc>,
+    untouched: &Untouched,
+    control: &mut Control<'_>,
+) -> bool {
+    let attempt = || -> Result<()> {
+        let Some(before) = before else {
+            for name in [store::FILE, "state.json", "boot-pending.json"] {
+                disk::remove_file(&root.join(name))?;
+            }
+            return untouched.put_back(root);
+        };
+        // Desinstalada: sin `state.json`, como estaba.
+        let failed = |entry: &ledger::Entry| entry.status == Status::Failed;
+        if before.active.is_none() && !before.generations.values().any(failed) {
+            disk::remove_file(&root.join("state.json"))?;
+            disk::remove_file(&root.join("boot-pending.json"))?;
+        }
+        let restored = store::commit(root, before.clone())?;
+        store::settle(root, &restored, &mut |_| Ok(()))?;
+        untouched.put_back(root)
+    };
+    match attempt() {
+        Ok(()) => true,
+        Err(error) => {
+            (control.warning)(&format!("No se pudo restaurar el estado: {error}"));
+            false
+        }
+    }
+}
+/// Si la activa verifica sirve de reserva. Ocupada no autoriza nada.
+fn usable_active(view: &mut Installation, root: &Path, repair: bool) -> Result<bool> {
     match view.verify(root) {
-        Ok(()) => Ok(view.state.as_ref().map(|state| state.active.clone())),
+        Ok(()) => Ok(true),
         Err(error) if !repair || error.is_busy() => Err(error.into()),
-        // Reparar no suelta la vuelta atrás porque la anterior esté ocupada.
         Err(_) => match &view.previous_error {
             Some(error) if error.is_busy() => Err(WriteError::new(
                 2,
                 format!("La versión anterior está ocupada; no se ha cambiado nada: {error}"),
             )),
-            _ => Ok(view.usable_previous().cloned()),
+            _ => Ok(false),
         },
     }
 }
 
 /// Explicit Setup owns both locks through generation and shell completion.
 /// The finalizer receives the cached projection, including after rollback.
-#[allow(clippy::too_many_lines)] // One transaction keeps its rollback state in scope.
+#[allow(clippy::too_many_lines)] // Las comprobaciones previas y la entrada comparten cerrojos.
 pub fn install(
     root: &Path,
     package: &Package<'_>,
@@ -599,8 +472,13 @@ pub fn install(
     // aplicar y arrancar solo el primero dice que Vantare está en marcha.
     let running = |_| WriteError::new(2, "Cierra Vantare para continuar");
     // Sin instalación de este canal no hay lanzador que esperar, y un Setup
-    // ajeno no deja nada nuevo en la carpeta.
-    let installed = State::read(&root)?.is_some_and(|state| state.channel == package.channel);
+    // ajeno no deja nada nuevo en la carpeta. Un `state.json` ilegible es uno
+    // de los motivos para pasar el Setup.
+    let installed = match State::read(&root) {
+        Ok(state) => state.is_some_and(|state| state.channel == package.channel),
+        Err(error) if error.is_busy() => return Err(error.into()),
+        Err(_) => true,
+    };
     let _launcher = if installed {
         Some(disk::lock(&root, ".bootstrap.lock").map_err(running)?)
     } else {
@@ -608,8 +486,19 @@ pub fn install(
     };
     let _session = disk::lock(&root, "beta-session.lock").map_err(running)?;
     let _operation = disk::lock(&root, ".operation.lock")?;
-    // Una versión activa dañada es justo lo que el Setup viene a arreglar.
-    let mut view = Installation::read_tolerant(&root)?;
+    // Una versión activa dañada es justo lo que el Setup viene a arreglar, y un
+    // estado ilegible también: entonces manda el documento.
+    let mut view = match Installation::read_tolerant(&root) {
+        Ok(view) => view,
+        Err(error)
+            if !error.is_busy()
+                && State::read(&root).is_err()
+                && root.join(store::FILE).is_file() =>
+        {
+            Installation::default()
+        }
+        Err(error) => return Err(error.into()),
+    };
     // Otro producto en esta raíz: ni se lee su versión ni se toca nada.
     ensure(
         view.state
@@ -628,13 +517,15 @@ pub fn install(
             "Reparar exige una instalación de la misma versión",
         ));
     }
+    let version = Version(
+        validation::version(package.version)
+            .map_err(|_| WriteError::new(1, "Versión del paquete incompatible"))?,
+    );
     // La copia de datos se elige antes de retirar restos o escribir el temporal
     // (#2882): un Setup anterior a los datos deja la carpeta como estaba. La
     // versión anunciada la confirma `expand` antes de copiar nada.
     let adopted = if view.state.is_none() {
-        let incoming = validation::version(package.version)
-            .map_err(|_| WriteError::new(1, "Versión del paquete incompatible"))?;
-        retained_source(&root, incoming, &view)?
+        retained_source(&root, version.0, &view)?
     } else {
         None
     };
@@ -644,93 +535,68 @@ pub fn install(
             format!("La versión instalada está ocupada; no se ha cambiado nada: {error}"),
         ));
     }
-    // Lo que otro programa haya hecho se anota antes de cambiar nada.
+    // Unos datos conservados que no se entienden paran aquí: no se pisan.
+    disk::read_optional(&root.join("retained-data.json"), None)?;
+    // Termina lo que quedara a medias y anota lo de otros programas.
     store::follow_known(&root);
     prepare()?;
-    let before = Before::capture(&root, &view)?;
+    let before = store::current(&root)?;
+    let untouched = Untouched::capture(&root)?;
+    let installed_version = before.as_ref().and_then(Doc::active_version);
+    if mode == Mode::Repair && installed_version.is_some_and(|known| known != version) {
+        return Err(WriteError::new(
+            3,
+            "Reparar exige una instalación de la misma versión",
+        ));
+    }
+    let least = before
+        .as_ref()
+        .and_then(|doc| doc.floor.max(doc.active_version()));
+    if least.is_some_and(|least| version < least) {
+        return Err(refused(Refusal::Older));
+    }
+    let active_usable = view.state.is_some() && usable_active(&mut view, &root, true)?;
+    // Sin saber de qué versión son, no se adoptan: podrían ser más nuevos.
+    let unknown = view.state.is_some() && least.is_none();
+    if unknown {
+        (control.warning)(
+            "No se sabe qué versión hay instalada: se instala sin tus datos anteriores, que siguen en su carpeta dentro de generations",
+        );
+    }
+    // Los datos salen de la activa aunque esté por confirmar: partió de los de
+    // la anterior y lleva además lo hecho al usarla.
+    let data = before
+        .iter()
+        .filter(|_| !unknown)
+        .flat_map(|doc| {
+            let fallback = doc.fallback.as_ref().map(|id| ledger::data_of(id));
+            doc.data.clone().into_iter().chain(fallback)
+        })
+        .map(|data| root.join(data))
+        .find(|data| data.is_dir())
+        .or(adopted);
     let stage = root.join("staging").join(format!("setup-{}", disk::id()?));
     let mut changed = false;
     let mut projected = false;
-    let mut created_launcher = false;
+    let had_launcher = root.join("Vantare.exe").try_exists()?;
     let result = (|| {
         let incoming = package.expand(&stage)?;
-        let source;
-        let previous;
-        let mut boot = Boot::Trusted;
-        if let Some(state) = view.state.clone() {
-            ensure(
-                view.manifest
-                    .as_ref()
-                    .is_none_or(|current| current.channel == package.channel),
-                "Canal de instalación incompatible",
-            )?;
-            let installed = view
-                .installed_version()
-                .and_then(|version| validation::version(version).ok());
-            // Sin saber la instalada, la anterior solo es un mínimo si no es
-            // la que falló: aquella era más nueva.
-            let floor = if let Some(installed) = installed {
-                Some(installed)
-            } else {
-                (control.warning)("No se sabe qué versión está instalada");
-                view.previous_manifest
-                    .as_ref()
-                    .map(|previous| previous.version_parts)
-                    .filter(|_| !previous_failed(&root, &view).unwrap_or(true))
-            };
-            if (mode == Mode::Repair
-                && installed.is_some_and(|installed| incoming.version_parts != installed))
-                || floor.is_some_and(|floor| incoming.version_parts < floor)
-            {
-                return Err(WriteError::new(
-                    3,
-                    "Setup incompatible con la versión instalada",
-                ));
-            }
-            // El Setup, del mismo paquete o más nuevo, entra siempre: con un
-            // arranque pendiente o con la activa dañada.
-            let pending = read_pending(&root, &view)?;
-            previous = way_back(&root, &mut view, &state, pending.as_ref())?;
-            boot = if pending.is_none()
-                && previous
-                    .as_ref()
-                    .is_some_and(|previous| previous.generation == state.active.generation)
-            {
-                Boot::Trial
-            } else {
-                Boot::TrialAfterCommit
-            };
-            // Los datos salen de la activa aunque esté por confirmar: partió de
-            // los de la anterior y lleva además lo hecho al usarla.
-            source = std::iter::once(view.data_path.clone())
-                .chain(state.previous.as_ref().map(|previous| {
-                    root.join("generations")
-                        .join(&previous.generation)
-                        .join("data")
-                }))
-                .find(|data| data.is_dir());
-        } else {
-            source = adopted;
-            previous = None;
-        }
-        let _handles = disk::binary_guard(&root)?;
+        let handles = disk::binary_guard(&root)?;
         control.copy()?;
         changed = true;
-        let next = apply_generation(
-            &root,
-            &stage,
-            &incoming,
-            source.as_deref(),
-            previous,
-            boot,
-            control,
-        )?;
-        if incoming.engine() == 2 {
-            created_launcher = renew_launcher(&root, &next)?;
-        }
-        if boot != Boot::Trusted {
-            // As the feed and Confirm do: a version rejected by an earlier
-            // rollback stays rejected, so the feed does not offer it again (#2825).
+        let entry = Entry {
+            stage: &stage,
+            incoming: &incoming,
+            data: data.clone(),
+            from: Source::Setup,
+            active_usable,
+            trusted: view.state.is_none() && installed_version.is_none(),
+        };
+        let next = entry.apply(&root, before.as_ref(), handles, control)?;
+        let active = legacy::state_copy(&next)
+            .ok_or_else(|| WriteError::new(1, "Falta instalación activa"))?;
+        if !entry.trusted {
+            // Lo que rechazó una vuelta atrás sigue rechazado (#2825).
             status(
                 &root,
                 "applied",
@@ -740,9 +606,10 @@ pub fn install(
         }
         disk::remove_file(&root.join("retained-data.json"))?;
         projected = true;
-        finalize(control, false, Some((&next, &incoming.version)))
+        finalize(control, false, Some((&active, &incoming.version)))
     })();
-    let restored = result.is_err() && changed && before.restore(&root, control);
+    let restored =
+        result.is_err() && changed && restore(&root, before.as_ref(), &untouched, control);
     if restored
         && projected
         && let Err(cause) = finalize(
@@ -756,7 +623,7 @@ pub fn install(
         ));
     }
     if restored
-        && created_launcher
+        && !had_launcher
         && let Err(error) = disk::remove_file(&root.join("Vantare.exe"))
     {
         (control.warning)(&format!(
@@ -770,82 +637,19 @@ pub fn install(
         }
         (control.warning)(&format!("No se pudo retirar el temporal: {cause}"));
     }
-    if result.is_ok() {
-        store::follow(&root);
-    }
     result
-}
-
-fn apply_generation(
-    root: &Path,
-    stage: &Path,
-    incoming: &super::Manifest,
-    source: Option<&Path>,
-    previous: Option<Generation>,
-    boot: Boot,
-    control: &mut Control<'_>,
-) -> Result<State> {
-    let id = disk::id()?;
-    let generation = disk::generation(root, &id)?;
-    fs::create_dir_all(root.join("generations"))?;
-    update_record(root, |record| {
-        record
-            .versions
-            .retain(|id, _| root.join("generations").join(id).is_dir());
-        record.versions.insert(id.clone(), incoming.version.clone());
-    })?;
-    let marker = json!({"schema":1,"previous":previous.as_ref().map_or("",|reference|reference.generation.as_str()),
-        "version":incoming.version,"stagedGeneration":id,"manifestSha256":incoming.sha256()});
-    match boot {
-        Boot::Trusted => {}
-        Boot::Trial => disk::publish_json(&root.join("boot-pending.json"), &marker)?,
-        Boot::TrialAfterCommit => disk::publish_json(&root.join(NEXT_MARKER), &marker)?,
-    }
-    fs::rename(stage, &generation)?;
-    if let Some(source) = source {
-        disk::copy_data(source, &generation.join("data"))?;
-    } else {
-        fs::create_dir(generation.join("data"))?;
-    }
-    (control.checkpoint)("staged")?;
-    let next = State {
-        schema: 1,
-        product: "vantare-native".into(),
-        channel: incoming.channel.clone(),
-        active: Generation {
-            generation: id,
-            manifest_sha256: Some(incoming.sha256().to_owned()),
-        },
-        previous,
-    };
-    disk::commit_raw(root, &serde_json::to_vec_pretty(&next)?, control.checkpoint)?;
-    if boot == Boot::TrialAfterCommit {
-        disk::replace(&root.join(NEXT_MARKER), &root.join("boot-pending.json"))?;
-    }
-    Ok(next)
-}
-fn update_record(root: &Path, change: impl FnOnce(&mut installation::Record)) -> Result<()> {
-    let mut record = installation::record(root);
-    change(&mut record);
-    disk::publish_json(&root.join(installation::RECORD), &record)
 }
 
 /// The session applies a staged, previously authenticated feed package only
 /// after all children have exited. Setup's explicit Update uses the same path.
-pub fn update(
-    root: &Path,
-    package: &Package<'_>,
-    repair: bool,
-    control: &mut Control<'_>,
-) -> Result<()> {
-    update_from(root, package, repair, control, None)
+pub fn update(root: &Path, package: &Package<'_>, control: &mut Control<'_>) -> Result<()> {
+    update_from(root, package, control, None)
 }
 /// `update` asked for by another process: `parent` stays running while it
 /// applies when it is the launcher image of the active generation.
 pub fn update_from(
     root: &Path,
     package: &Package<'_>,
-    repair: bool,
     control: &mut Control<'_>,
     parent: Option<&Path>,
 ) -> Result<()> {
@@ -860,71 +664,47 @@ pub fn update_from(
         "El actualizador no cambia de canal",
     )?;
     installable(package.channel)?;
+    store::follow_known(&root);
+    let before = store::current(&root)?;
+    let untouched = Untouched::capture(&root)?;
     ensure(
-        !root.join("boot-pending.json").try_exists()?,
+        before.as_ref().is_some_and(|doc| doc.trial().is_none()),
         "Hay un arranque pendiente",
     )?;
-    store::follow_known(&root);
-    let before = Before::capture(&root, &view)?;
-    let previous = previous_generation(&mut view, &root, repair)?;
-    let over_active = previous.as_ref().is_some_and(|previous| {
-        view.state
-            .as_ref()
-            .is_some_and(|state| state.active.generation == previous.generation)
-    });
-    let boot = if over_active {
-        Boot::Trial
-    } else {
-        Boot::TrialAfterCommit
-    };
+    let active_usable = usable_active(&mut view, &root, false)?;
     let session = view.state.as_ref().and_then(|state| {
-        let launcher = launcher_source(&root, state);
+        let launcher = root
+            .join("generations")
+            .join(&state.active.generation)
+            .join("bin/vantare.exe");
         parent.filter(|image| super::context::same_path(image, &launcher).unwrap_or(false))
     });
-    let _handles = disk::binary_guard_running(&root, session)?;
+    let handles = disk::binary_guard_running(&root, session)?;
     let stage = root.join("staging").join(format!("update-{}", disk::id()?));
     let result = (|| {
         let incoming = package.expand(&stage)?;
-        ensure(
-            !repair || Some(incoming.version.as_str()) == view.installed_version(),
-            "La reparación exige la misma versión",
-        )?;
-        ensure(
-            repair
-                || view
-                    .manifest
-                    .as_ref()
-                    .is_some_and(|current| incoming.version_parts > current.version_parts),
-            "La actualización exige una versión mayor",
-        )?;
         ensure(incoming.engine() == 2, "El feed exige motor 2")?;
-        let next = apply_generation(
-            &root,
-            &stage,
-            &incoming,
-            Some(&view.data_path),
-            previous,
-            boot,
-            control,
-        )?;
-        renew_launcher(&root, &next)?;
+        let entry = Entry {
+            stage: &stage,
+            incoming: &incoming,
+            data: Some(view.data_path.clone()),
+            from: Source::Feed,
+            active_usable,
+            trusted: false,
+        };
+        entry.apply(&root, before.as_ref(), handles, control)?;
         status(
             &root,
             "applied",
             "Instalación aplicada; comprobando el arranque",
             &incoming.version,
-        )?;
-        Ok(())
+        )
     })();
     if result.is_err() {
-        before.restore(&root, control);
+        restore(&root, before.as_ref(), &untouched, control);
     }
     let cleanup = disk::remove_owned_tree(&root, &stage);
-    let result = result.and(cleanup);
-    if result.is_ok() {
-        store::follow(&root);
-    }
-    result
+    result.and(cleanup)
 }
 
 /// Caller holds .operation.lock when a concurrent session can be staging.
@@ -970,72 +750,22 @@ pub(super) fn publish_status(
     )
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum BootRecovery {
-    Restored,
-    RepairRequired,
-}
-
-/// A window from the active generation has acknowledged readiness. The
-/// launcher has already checked that its session is alive before calling.
-pub fn confirm(root: &Path) -> Result<()> {
-    confirm_reporting(root, &mut |note| eprintln!("{note}"))
-}
-/// `confirm`, handing the caller the log of the generations left without a
-/// reference: what was retired and what was kept, with its path and reason.
-pub fn confirm_reporting(root: &Path, note: &mut dyn FnMut(&str)) -> Result<()> {
-    confirm_within(root, GATHER_BUDGET, note)
-}
 /// Confirm runs with the Hub open while the launcher holds its locks: the
 /// recordings are compared for this long at most, and what is left waits,
 /// untouched, for the next sweep (#2746, condition 9).
 pub const GATHER_BUDGET: Duration = Duration::from_secs(30);
-/// `confirm_reporting` with its own limit for gathering the recordings.
-pub fn confirm_within(root: &Path, budget: Duration, note: &mut dyn FnMut(&str)) -> Result<()> {
-    let root = disk::open_root(root, false)?;
-    let _operation = disk::lock(&root, ".operation.lock")?;
-    let note = &mut logged(&root, note);
-    store::follow_known(&root);
-    let marker = disk::read_json(&root.join("boot-pending.json"), Some(4096))?;
-    let view = Installation::read(&root)?;
-    let manifest = view
-        .manifest
-        .as_ref()
-        .ok_or_else(|| WriteError::new(1, "Falta generación activa"))?;
-    let active = view
-        .state
-        .as_ref()
-        .map(|state| &state.active)
-        .ok_or_else(|| WriteError::new(1, "Falta instalación activa"))?;
-    ensure(
-        marker["schema"] == 1
-            && marker["version"] == manifest.version
-            && manifest.engine() == 2
-            && (!bound(&marker) || names(&marker, active)),
-        "Confirmación de generación inválida",
-    )?;
-    // Lo que abrió ya no es lo que falló, aunque una vuelta atrás se cortara.
-    if installation::record(&root).failed.as_ref() == Some(&active.generation) {
-        update_record(&root, |record| record.failed = None)?;
-    }
-    status(
-        &root,
-        "current",
-        "Versión actualizada y arranque confirmado",
-        &manifest.version,
-    )?;
-    disk::remove_file(&root.join("boot-pending.json"))?;
-    // The way back ended with the marker: from here on nothing can fail the
-    // confirmation, and no earlier step retires a generation.
-    sweep(&root, budget, note);
-    store::follow(&root);
-    Ok(())
-}
 /// Con la versión confirmada: las grabaciones a su carpeta y fuera los
-/// binarios de las generaciones que ya no nombra nadie. Nada aquí falla.
-fn sweep(root: &Path, budget: Duration, note: &mut dyn FnMut(&str)) {
+/// binarios de las generaciones que ya no nombra nadie. Nada aquí falla. El
+/// llamante tiene `.operation.lock`.
+pub(super) fn after_confirm(
+    root: &Path,
+    reliable: bool,
+    budget: Duration,
+    note: &mut dyn FnMut(&str),
+) {
+    let note = &mut logged(root, note);
     match installation::read_state(root) {
-        Ok(Some(document)) if references_bound(&document) => {
+        Ok(Some(document)) if reliable && references_bound(&document) => {
             let deadline = Instant::now().checked_add(budget);
             let mut within = |_: &str| {
                 ensure(
@@ -1056,12 +786,11 @@ fn sweep(root: &Path, budget: Duration, note: &mut dyn FnMut(&str)) {
         )),
     }
 }
-/// `sweep` para `opened`: el llamante tiene `.operation.lock`.
-pub(super) fn after_confirm(root: &Path, budget: Duration, note: &mut dyn FnMut(&str)) {
-    sweep(root, budget, &mut logged(root, note));
-}
-
 /// Both references decoded and bound by SHA: the only basis for deleting files.
+/// Las dos referencias de `state.json` se entienden: sin eso no se limpia nada.
+pub(super) fn reliable_references(root: &Path) -> bool {
+    matches!(installation::read_state(root), Ok(Some(document)) if references_bound(&document))
+}
 fn references_bound(document: &installation::StateDocument) -> bool {
     document.previous_present
         && document.warning.is_none()
@@ -1228,451 +957,6 @@ fn remove_empty_parents(directory: &Path, members: &[&String]) -> Result<()> {
     Ok(())
 }
 
-/// Called by the root launcher after the failed session has exited. Motor 1
-/// remains readable for migration but is never run again as automatic rollback.
-pub fn rollback(root: &Path) -> Result<BootRecovery> {
-    rollback_with_policy(root, true)
-}
-pub fn rollback_retryable(root: &Path) -> Result<BootRecovery> {
-    rollback_with_policy(root, false)
-}
-/// Lo que un marcador tiene que decir para servir. Uno antiguo, escrito por un
-/// Rust publicado, puede no nombrar su generación.
-fn understood(marker: &serde_json::Value) -> bool {
-    let text = |name: &str| marker[name].as_str();
-    marker["schema"] == 1
-        && text("version").is_some_and(|version| validation::version(version).is_ok())
-        && text("previous").is_some_and(|id| id.is_empty() || validation::hex(id, 32))
-        && (!bound(marker)
-            || text("stagedGeneration").is_some_and(|id| validation::hex(id, 32))
-                && text("manifestSha256").is_some_and(|sha| validation::hex(sha, 64)))
-}
-/// Dice de qué generación habla.
-pub(super) fn bound(marker: &serde_json::Value) -> bool {
-    !marker["stagedGeneration"].is_null() || !marker["manifestSha256"].is_null()
-}
-/// La activa es la que está por confirmar según este marcador.
-pub(super) fn on_trial(marker: &serde_json::Value, state: &State, view: &Installation) -> bool {
-    let expected = state
-        .previous
-        .as_ref()
-        .map_or("", |reference| reference.generation.as_str());
-    marker["previous"] == expected
-        && if bound(marker) {
-            names(marker, &state.active)
-        } else {
-            view.installed_version()
-                .is_some_and(|version| marker["version"] == version)
-        }
-}
-/// `state.previous` es la que no arrancó. Lo dice el registro del motor; tras
-/// una vuelta atrás de un Rust publicado, que no lo escribe, una anterior más
-/// nueva que la activa (ni Setup ni actualizador instalan una menor).
-pub(super) fn previous_failed(root: &Path, view: &Installation) -> Result<bool> {
-    let failed = installation::record(root).failed;
-    if view
-        .state
-        .as_ref()
-        .and_then(|state| state.previous.as_ref())
-        .is_some_and(|previous| failed.as_ref() == Some(&previous.generation))
-    {
-        return Ok(true);
-    }
-    let Some(previous) = &view.previous_manifest else {
-        return Ok(false);
-    };
-    Ok(
-        match view
-            .installed_version()
-            .and_then(|version| validation::version(version).ok())
-        {
-            Some(active) => previous.version_parts > active,
-            None => rejected_version(root)?.as_deref() == Some(previous.version.as_str()),
-        },
-    )
-}
-/// Un marcador vacío, cortado o de otro formato solo dice que había un arranque
-/// sin confirmar. Se aparta dejando constancia y, si hay una anterior a la que
-/// volver, la activa sigue por confirmar; si no, se da por confirmada.
-fn set_marker_aside(
-    root: &Path,
-    view: &Installation,
-    raw: &[u8],
-) -> Result<Option<serde_json::Value>> {
-    if let Some(error) = view.previous_error.as_ref().filter(|error| error.is_busy()) {
-        return Err(WriteError::new(1, error.to_string()));
-    }
-    let failed = previous_failed(root, view)?;
-    let trial = view.state.as_ref().and_then(|state| {
-        let previous = state.previous.as_ref()?;
-        let manifest = view.previous_manifest.as_ref().filter(|_| !failed)?;
-        Some(json!({
-            "schema": 1,
-            "previous": previous.generation,
-            "version": view.installed_version().unwrap_or(&manifest.version),
-            "stagedGeneration": state.active.generation,
-            "manifestSha256": state.active.manifest_sha256.as_deref()?,
-        }))
-    });
-    disk::publish(&root.join("boot-pending.invalid.json"), raw)?;
-    let marker = root.join("boot-pending.json");
-    let outcome = if let Some(trial) = &trial {
-        disk::publish_json(&marker, trial)?;
-        "la versión activa sigue por confirmar"
-    } else {
-        disk::remove_file(&marker)?;
-        "no hay a qué volver y la activa se da por confirmada"
-    };
-    disk::log(
-        root,
-        &format!("boot-pending.json no se entiende; copia en boot-pending.invalid.json; {outcome}"),
-    );
-    Ok(trial)
-}
-/// Retira la generación que un marcador dejó sin activar, si es la que dice y
-/// sus datos son copia de los que siguen en la activa.
-fn remove_staged(root: &Path, view: &Installation, marker: &serde_json::Value) -> Result<()> {
-    let Some(state) = &view.state else {
-        return Ok(());
-    };
-    let id = marker["stagedGeneration"].as_str().unwrap_or("");
-    let sha = marker["manifestSha256"].as_str().unwrap_or("");
-    let orphan = disk::generation(root, id)?;
-    if !orphan.try_exists()? {
-        return Ok(());
-    }
-    let reference = Generation {
-        generation: id.to_owned(),
-        manifest_sha256: Some(sha.to_owned()),
-    };
-    let copied = || -> Result<bool> {
-        let data = orphan.join("data");
-        if !data.try_exists()? {
-            return Ok(true);
-        }
-        let kept = disk::data_index(&view.data_path)?;
-        Ok(disk::data_index(&data)?
-            .iter()
-            .all(|(name, entry)| kept.get(name) == Some(entry)))
-    };
-    if super::Manifest::authenticated(&orphan, &reference, &state.channel)
-        .is_ok_and(|manifest| manifest.version == marker["version"])
-        && copied().unwrap_or(false)
-        && let Err(error) = disk::remove_owned_tree(root, &orphan)
-    {
-        eprintln!(
-            "Arranque: no se pudo retirar la generación staged huérfana {}: {error}",
-            orphan.display()
-        );
-    }
-    Ok(())
-}
-/// El marcador que ha leído `raw`, si se entiende.
-pub(super) fn parse_marker(raw: &[u8]) -> Option<serde_json::Value> {
-    serde_json::from_slice::<serde_json::Value>(raw.strip_prefix(b"\xef\xbb\xbf").unwrap_or(raw))
-        .ok()
-        .filter(understood)
-}
-/// Nombra una generación que no está en `state.json`: se cortó antes de activar.
-fn never_activated(marker: &serde_json::Value, state: &State) -> bool {
-    bound(marker)
-        && !std::iter::once(&state.active)
-            .chain(state.previous.iter())
-            .any(|reference| marker["stagedGeneration"] == reference.generation.as_str())
-}
-/// Un `boot-next.json` que nombra la activa es su marcador: se cortó entre
-/// activar y ponerlo en su sitio. Si no llegó a activarse, se retira.
-fn adopt_next_marker(root: &Path, view: &Installation) -> Result<()> {
-    let next = root.join(NEXT_MARKER);
-    let Some(raw) = read_bytes(&next)? else {
-        return Ok(());
-    };
-    if let Some((marker, state)) = parse_marker(&raw).zip(view.state.as_ref()) {
-        if names(&marker, &state.active) {
-            return disk::replace(&next, &root.join("boot-pending.json"));
-        }
-        if never_activated(&marker, state) {
-            remove_staged(root, view, &marker)?;
-        }
-    }
-    disk::remove_file(&next)
-}
-/// El marcador que vale para este estado. Uno que no se entiende se aparta; el
-/// de una instalación cortada antes de activar no pone a prueba nada: se retira
-/// su generación y vuelve el que sustituyó, o ninguno.
-fn read_pending(root: &Path, view: &Installation) -> Result<Option<serde_json::Value>> {
-    adopt_next_marker(root, view)?;
-    let path = root.join("boot-pending.json");
-    let Some(raw) = read_bytes(&path)? else {
-        return Ok(None);
-    };
-    let Some(mut marker) = parse_marker(&raw) else {
-        return set_marker_aside(root, view, &raw);
-    };
-    let Some(state) = &view.state else {
-        return Ok(Some(marker));
-    };
-    while never_activated(&marker, state) {
-        remove_staged(root, view, &marker)?;
-        let replaced = marker["superseded"].take();
-        if !understood(&replaced) {
-            disk::remove_file(&path)?;
-            disk::log(
-                root,
-                "Se retiró el marcador de una instalación cortada antes de activar",
-            );
-            return Ok(None);
-        }
-        disk::publish_json(&path, &replaced)?;
-        marker = replaced;
-    }
-    Ok(Some(marker))
-}
-/// La anterior que deja el Setup: la última confirmada que verifica, y nunca
-/// la que falló al arrancar.
-fn way_back(
-    root: &Path,
-    view: &mut Installation,
-    state: &State,
-    pending: Option<&serde_json::Value>,
-) -> Result<Option<Generation>> {
-    let chosen = if pending.is_some_and(|marker| on_trial(marker, state, view)) {
-        // La activa está por confirmar: la confirmada es la de detrás.
-        if let Err(error) = view.verify(root)
-            && error.is_busy()
-        {
-            return Err(error.into());
-        }
-        if let Some(error) = view.previous_error.as_ref().filter(|error| error.is_busy()) {
-            return Err(WriteError::new(
-                2,
-                format!("La versión anterior está ocupada; no se ha cambiado nada: {error}"),
-            ));
-        }
-        view.usable_previous().cloned()
-    } else {
-        previous_generation(view, root, true)?
-    };
-    // Una vuelta atrás cortada antes de publicar: la anterior es la que falló.
-    let reverted = pending.is_some_and(|marker| {
-        marker["previous"] == state.active.generation.as_str()
-            && state
-                .previous
-                .as_ref()
-                .is_some_and(|failed| !bound(marker) || names(marker, failed))
-    });
-    let failed = reverted || previous_failed(root, view)?;
-    Ok(chosen.filter(|reference| reference.generation == state.active.generation || !failed))
-}
-pub fn discard_stale_boot_marker(root: &Path) -> Result<bool> {
-    if !root.join("boot-pending.json").try_exists()? && !root.join(NEXT_MARKER).try_exists()? {
-        return Ok(false);
-    }
-    let root = disk::open_root(root, false)?;
-    let marker_path = root.join("boot-pending.json");
-    let _operation = disk::lock(&root, ".operation.lock")?;
-    let view = Installation::read_tolerant(&root)?;
-    if let Some(error) = view.active_error.as_ref().filter(|error| error.is_busy()) {
-        return Err(WriteError::new(2, error.to_string()));
-    }
-    let existed = marker_path.try_exists()?;
-    let Some(marker) = read_pending(&root, &view)? else {
-        store::follow(&root);
-        return Ok(existed);
-    };
-    // `None`: la activa está dañada y no dice su versión.
-    let active = view.manifest.as_ref().map(|manifest| &manifest.version);
-    let stale = view.state.as_ref().is_some_and(|state| {
-        marker["schema"] == 1
-            && marker["previous"] == state.active.generation
-            && state.previous.as_ref().is_some_and(|rejected| {
-                // El marcador nombra la rechazada; uno antiguo, por versión.
-                if bound(&marker) {
-                    names(&marker, rejected)
-                } else {
-                    active.is_some()
-                }
-            })
-            && marker["version"].as_str().is_some_and(|version| {
-                validation::version(version).is_ok()
-                    && active.is_none_or(|active| version != active)
-                    && view
-                        .previous_manifest
-                        .as_ref()
-                        .is_none_or(|previous| previous.version == version)
-            })
-    });
-    if stale {
-        if marker["rejectOnRollback"] == true {
-            let version = marker["version"].as_str().expect("validated stale version");
-            publish_status(
-                &root,
-                "rollback",
-                "Se restauró la versión anterior",
-                version,
-                Some(version),
-            )?;
-        }
-        disk::remove_file(&marker_path)?;
-    }
-    store::follow(&root);
-    Ok(stale)
-}
-/// El marcador nombra esa generación y su manifiesto.
-pub(super) fn names(marker: &serde_json::Value, reference: &Generation) -> bool {
-    marker["stagedGeneration"] == reference.generation.as_str()
-        && reference
-            .manifest_sha256
-            .as_deref()
-            .is_some_and(|sha| marker["manifestSha256"] == sha)
-}
-/// La versión que falló al arrancar. Con su manifiesto dañado, ausente o
-/// negado basta con que `state.json` y el marcador casen: es justo cuando más
-/// falta hace volver. Ocupada no dice nada de su estado y se espera.
-fn failed_version(
-    root: &Path,
-    state: &State,
-    view: &Installation,
-    marker: &serde_json::Value,
-) -> Result<String> {
-    // Se vuelve atrás de la activa, no de una versión con su mismo número.
-    ensure(
-        !bound(marker) || names(marker, &state.active),
-        "Marker de arranque ajeno",
-    )?;
-    if let Some(active) = &view.manifest {
-        ensure(
-            marker["version"] == active.version,
-            "Marker de arranque ajeno",
-        )?;
-        return Ok(active.version.clone());
-    }
-    let error = view
-        .active_error
-        .as_ref()
-        .ok_or_else(|| WriteError::new(1, "Falta manifiesto activo"))?;
-    if error.is_busy() {
-        let message = format!(
-            "Vuelta atrás aplazada sin cambiar nada: la versión nueva está ocupada ({error})"
-        );
-        disk::log(root, &message);
-        return Err(WriteError::new(2, message));
-    }
-    let version = marker["version"]
-        .as_str()
-        .filter(|version| validation::version(version).is_ok() && bound(marker))
-        .ok_or_else(|| WriteError::new(1, "Marker de arranque ajeno"))?;
-    disk::log(
-        root,
-        &format!("Vuelta atrás: la versión nueva está dañada; motivo: {error}"),
-    );
-    Ok(version.to_owned())
-}
-fn rollback_with_policy(root: &Path, reject_version: bool) -> Result<BootRecovery> {
-    let root = disk::open_root(root, false)?;
-    let _session = disk::lock(&root, "beta-session.lock")?;
-    let _operation = disk::lock(&root, ".operation.lock")?;
-    store::follow_known(&root);
-    let mut marker = disk::read_json(&root.join("boot-pending.json"), Some(4096))?;
-    let view = Installation::read_tolerant(&root)?;
-    let mut state = view
-        .state
-        .clone()
-        .ok_or_else(|| WriteError::new(1, "Falta estado para rollback"))?;
-    ensure(
-        product::for_channel(&state.channel).is_some() && marker["schema"] == 1,
-        "Rollback inválido",
-    )?;
-    let failed = failed_version(&root, &state, &view, &marker)?;
-    let previous = match (state.previous.as_ref(), view.previous_manifest) {
-        (Some(reference), Some(manifest)) => manifest
-            .installed(&root.join("generations").join(&reference.generation), true)
-            .map(|()| Some(manifest)),
-        _ => view.previous_error.map_or(Ok(None), Err),
-    };
-    let expected = state
-        .previous
-        .as_ref()
-        .map_or("", |reference| reference.generation.as_str());
-    ensure(marker["previous"] == expected, "Marker de arranque ajeno")?;
-    let failed_before = installation::record(&root).failed;
-    let unusable = match previous {
-        Ok(Some(_))
-            if state.previous.as_ref().map(|previous| &previous.generation)
-                == failed_before.as_ref() =>
-        {
-            Some("no llegó a arrancar".to_owned())
-        }
-        Ok(Some(manifest)) if manifest.engine() == 2 => None,
-        Ok(Some(_)) => Some("es de un motor anterior".to_owned()),
-        Ok(None) => Some(
-            view.previous_warning
-                .unwrap_or("no hay versión anterior")
-                .to_owned(),
-        ),
-        // Ocupada no es dañada: nada cambia y el siguiente arranque reintenta.
-        Err(error) if error.is_busy() => {
-            let message = format!(
-                "Vuelta atrás aplazada sin cambiar nada: la versión anterior está ocupada ({error})"
-            );
-            disk::log(&root, &message);
-            return Err(WriteError::new(2, message));
-        }
-        Err(error) => Some(error.to_string()),
-    };
-    if let Some(reason) = unusable {
-        let note = format!("Vuelta atrás: no se usa la versión anterior; motivo: {reason}");
-        disk::log(&root, &note);
-        eprintln!("{note}");
-        publish_status(
-            &root,
-            "repair",
-            "Falló el arranque; ejecuta Reparar. Tus datos anteriores se conservan.",
-            &failed,
-            reject_version.then_some(failed.as_str()),
-        )?;
-        disk::remove_file(&root.join("boot-pending.json"))?;
-        store::follow(&root);
-        return Ok(BootRecovery::RepairRequired);
-    }
-    update_record(&root, |record| {
-        record.failed = Some(state.active.generation.clone());
-    })?;
-    let prior = state.previous.take().expect("previous authenticated");
-    state.previous = Some(std::mem::replace(&mut state.active, prior));
-    marker["rejectOnRollback"] = reject_version.into();
-    disk::publish_json(&root.join("boot-pending.json"), &marker)?;
-    disk::commit_raw(&root, &serde_json::to_vec_pretty(&state)?, &mut |_| Ok(()))?;
-    finish_rollback(&root, &failed, reject_version, || {
-        renew_launcher(&root, &state)
-    })?;
-    store::follow(&root);
-    Ok(BootRecovery::Restored)
-}
-fn finish_rollback(
-    root: &Path,
-    failed_version: &str,
-    reject_version: bool,
-    renew: impl FnOnce() -> Result<bool>,
-) -> Result<()> {
-    let message = match renew() {
-        Ok(_) => "Se restauró la versión anterior",
-        Err(error) => {
-            eprintln!("Rollback: no se pudo renovar Vantare.exe: {error}");
-            "Se restauró la versión anterior; el lanzador requiere Reparar"
-        }
-    };
-    // La recuperación necesita el marcador si el rechazo aún no está en disco.
-    publish_status(
-        root,
-        "rollback",
-        message,
-        failed_version,
-        reject_version.then_some(failed_version),
-    )?;
-    disk::remove_file(&root.join("boot-pending.json"))
-}
-
 #[allow(clippy::too_many_lines)] // The ownership checks and deletion share one transaction.
 pub fn uninstall(
     root: &Path,
@@ -1786,8 +1070,9 @@ pub fn uninstall(
     for name in [
         "boot-pending.json",
         "boot-pending.invalid.json",
-        NEXT_MARKER,
-        installation::RECORD,
+        // Restos de versiones sin publicar.
+        "boot-next.json",
+        "generation-record.json",
         "update-status.invalid.json",
         "hub-ready",
         "session-ready",

@@ -90,6 +90,9 @@ pub struct Doc {
     /// Dónde están los datos vivos, relativo a la raíz.
     pub data: Option<String>,
     pub generations: BTreeMap<Id, Entry>,
+    /// Versión que no arrancó y aún no se ha avisado a la interfaz y al feed.
+    #[serde(default)]
+    pub notice: Option<Version>,
     pub copies: Copies,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
@@ -117,6 +120,7 @@ impl Doc {
             launcher: None,
             data: None,
             generations: BTreeMap::new(),
+            notice: None,
             copies: Copies::default(),
             extra: Map::new(),
         }
@@ -364,6 +368,7 @@ fn boot(doc: &mut Doc, session_alive: bool, ready: bool, reserve_usable: bool) {
         return;
     }
     entry.status = Status::Failed;
+    doc.notice = entry.version;
     let back = doc.fallback.take().filter(|_| reserve_usable);
     if let Some(back) = &back {
         doc.data = Some(data_of(back));

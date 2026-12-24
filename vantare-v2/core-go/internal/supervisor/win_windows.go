@@ -164,8 +164,11 @@ func notifyBusy() error {
 	return err
 }
 
+// repairNotice dice qué hacer cuando no queda ninguna versión que abra.
+const repairNotice = "Vantare no se puede abrir. Tus datos están a salvo en este equipo. Para volver a usarlo, instálalo otra vez con el Setup: los recupera solo. ¿Abrir la página de descargas?"
+
 func offerRepair() error {
-	choice, err := messageBox("Vantare · Reparar", "Vantare no ha podido abrir esta versión. Tus datos anteriores siguen en disco. ¿Abrir la página de descargas para ejecutar Reparar con el Setup nuevo?", windows.MB_ICONERROR|windows.MB_YESNO)
+	choice, err := messageBox("Vantare · Hay que reinstalar", repairNotice, windows.MB_ICONERROR|windows.MB_YESNO)
 	if err != nil {
 		return err
 	}

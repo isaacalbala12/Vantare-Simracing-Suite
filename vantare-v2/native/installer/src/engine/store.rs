@@ -1,10 +1,10 @@
 //! `install.json` en disco (#3049): leerlo, incorporar lo que hayan escrito
 //! otros programas, escribirlo y asentar el disco como dice.
 use super::{
-    Generation, Manifest, ReadError,
-    installation::{self, patient},
-    ledger::{Copies, Doc, Files, Status, Version},
-    legacy::{self, Found, Marker, View},
+    ReadError,
+    installation::patient,
+    ledger::{Copies, Doc, Files, Status},
+    legacy::{self, Marker},
     operations,
     write_fs::{self as disk, Result, WriteError},
 };
@@ -29,14 +29,14 @@ pub enum Stored {
     Broken(Vec<u8>),
 }
 
-fn optional(path: &Path) -> io::Result<Option<Vec<u8>>> {
+pub(super) fn optional(path: &Path) -> io::Result<Option<Vec<u8>>> {
     match patient(path, || fs::read(path)) {
         Ok(raw) => Ok(Some(raw)),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error),
     }
 }
-fn json(raw: &[u8]) -> Option<Value> {
+pub(super) fn json(raw: &[u8]) -> Option<Value> {
     serde_json::from_slice(raw.strip_prefix(b"\xef\xbb\xbf").unwrap_or(raw)).ok()
 }
 fn digest(raw: &[u8]) -> String {
@@ -66,6 +66,10 @@ pub fn read(root: &Path) -> Result<Stored> {
 pub fn write(root: &Path, doc: &Doc) -> Result<()> {
     doc.check()
         .map_err(|rule| WriteError::new(1, format!("install.json: {rule}")))?;
+    // Uno de un programa más nuevo no se pisa: quedan las copias.
+    if matches!(read(root)?, Stored::Foreign) {
+        return Ok(());
+    }
     disk::publish_json(&root.join(FILE), doc)
 }
 
@@ -128,7 +132,19 @@ pub fn current(root: &Path) -> Result<Option<Doc>> {
     if let Some(doc) = old.as_ref().filter(|doc| ours(root, doc, &found)) {
         return Ok(Some(doc.clone()));
     }
-    let view = view(root)?;
+    let view = legacy::disk::view(root)?;
+    // Con la anterior ocupada no se puede saber si hay a qué volver.
+    let previous_busy = view
+        .installed
+        .as_ref()
+        .and_then(|(_, previous)| previous.as_ref())
+        .is_some_and(|previous| previous.usable.is_none());
+    if matches!(view.marker, Marker::Broken) && previous_busy {
+        return Err(WriteError::new(
+            2,
+            "La versión anterior está ocupada; no se ha cambiado nada",
+        ));
+    }
     // Un marcador que no se entiende se vuelve a escribir: queda su copia.
     if matches!(view.marker, Marker::Broken)
         && let Some(raw) = optional(&root.join("boot-pending.json"))?
@@ -161,17 +177,18 @@ pub fn current(root: &Path) -> Result<Option<Doc>> {
 type Rendered = [Option<Option<Vec<u8>>>; 3];
 fn render(root: &Path, doc: &Doc) -> Result<Rendered> {
     let pretty = |value: &Value| serde_json::to_vec_pretty(value);
-    let state = match legacy::state_copy(doc) {
-        Some(state) => Some(Some(serde_json::to_vec_pretty(&state)?)),
-        // Un `state.json` que no se entiende se deja donde está.
-        None => readable(installation::read_state(root))?.map(|_| None),
-    };
+    // Sin activa, `state.json` se queda como esté: lo retira quien desinstala.
+    let state = legacy::state_copy(doc)
+        .map(|state| serde_json::to_vec_pretty(&state))
+        .transpose()?
+        .map(Some);
     let marker = legacy::marker_copy(doc)
         .map(|marker| pretty(&marker))
         .transpose()?;
+    // Solo se escribe si no hay `state.json`; retirarlo es cosa del Setup.
     let retained = match legacy::retained_copy(doc) {
-        Some(saved) => Some(Some(pretty(&saved)?)),
-        None => doc.active.is_some().then_some(None),
+        Some(saved) if !root.join("state.json").try_exists()? => Some(Some(pretty(&saved)?)),
+        _ => None,
     };
     Ok([state, Some(marker), retained])
 }
@@ -202,14 +219,38 @@ pub fn commit(root: &Path, mut next: Doc) -> Result<Doc> {
     Ok(next)
 }
 
+/// Lo que la interfaz y el feed leen de la que no llegó a abrir.
+fn announce(root: &Path, doc: &mut Doc, checkpoint: Checkpoint<'_>) -> Result<()> {
+    let Some(version) = doc.notice else {
+        return Ok(());
+    };
+    let (state, message) = if doc.active.is_some() {
+        ("rollback", "Se restauró la versión anterior")
+    } else {
+        (
+            "repair",
+            "La versión nueva no llegó a abrir. Vuelve a instalar Vantare con su Setup: tus datos están a salvo.",
+        )
+    };
+    let version = String::from(version);
+    operations::publish_status(root, state, message, &version, Some(&version))?;
+    doc.notice = None;
+    checkpoint("notice")
+}
+
 /// Deja el disco como dice el documento: retira lo preparado que quedó de un
 /// corte, escribe las copias y pone el lanzador. Repetible.
 pub fn settle(root: &Path, doc: &Doc, checkpoint: Checkpoint<'_>) -> Result<Doc> {
     let mut next = doc.clone();
     for (id, entry) in &doc.generations {
         if entry.status == Status::Prepared {
-            disk::remove_owned_tree(root, &disk::generation(root, id)?)?;
-            next.generations.remove(id);
+            // Si algo la tiene cogida, se reintenta en la orden siguiente.
+            match disk::remove_owned_tree(root, &disk::generation(root, id)?) {
+                Ok(()) => {
+                    next.generations.remove(id);
+                }
+                Err(error) => disk::log(root, &format!("Preparada sin retirar: {error}")),
+            }
         }
     }
     let rendered = render(root, &next)?;
@@ -221,6 +262,11 @@ pub fn settle(root: &Path, doc: &Doc, checkpoint: Checkpoint<'_>) -> Result<Doc>
         [0, 1, 2]
     };
     for index in order {
+        // El rechazo se publica antes de quitar el marcador: si no se puede,
+        // queda el marcador y la orden siguiente lo repite.
+        if index == 1 && next.trial().is_none() {
+            announce(root, &mut next, checkpoint)?;
+        }
         let path = root.join(COPIES[index]);
         match &rendered[index] {
             Some(Some(content)) if optional(&path)?.as_ref() != Some(content) => {
@@ -231,7 +277,11 @@ pub fn settle(root: &Path, doc: &Doc, checkpoint: Checkpoint<'_>) -> Result<Doc>
         }
         checkpoint(COPIES[index])?;
     }
-    operations::place_launcher(root, &next)?;
+    announce(root, &mut next, checkpoint)?;
+    // Asentar el lanzador solo avisa: ocupado o dañado no deshace nada.
+    if let Err(error) = operations::place_launcher(root, &next) {
+        disk::log(root, &format!("No se pudo poner el lanzador: {error}"));
+    }
     checkpoint("launcher")?;
     next.copies.before = None;
     if next != *doc {
@@ -244,9 +294,16 @@ pub fn settle(root: &Path, doc: &Doc, checkpoint: Checkpoint<'_>) -> Result<Doc>
 /// escrito y termina un Asentar a medias. Un fallo aquí no las detiene.
 pub(super) fn follow(root: &Path) {
     let followed = current(root).and_then(|doc| {
-        doc.filter(|doc| doc.copies.before.is_some())
-            .map(|doc| settle(root, &doc, &mut |_| Ok(())))
-            .transpose()
+        doc.filter(|doc| {
+            doc.copies.before.is_some()
+                || doc.notice.is_some()
+                || doc
+                    .generations
+                    .values()
+                    .any(|entry| entry.status == Status::Prepared)
+        })
+        .map(|doc| settle(root, &doc, &mut |_| Ok(())))
+        .transpose()
     });
     if let Err(error) = followed {
         disk::log(
@@ -263,110 +320,10 @@ pub(super) fn follow_known(root: &Path) {
 }
 
 /// Ocupado o sin permiso no dice nada: es un error, no una ausencia.
-fn readable<T>(read: std::result::Result<Option<T>, ReadError>) -> Result<Option<T>> {
+pub(super) fn readable<T>(read: std::result::Result<Option<T>, ReadError>) -> Result<Option<T>> {
     match read {
         Ok(value) => Ok(value),
         Err(error @ ReadError::Io(_)) => Err(error.into()),
         Err(_) => Ok(None),
     }
-}
-
-/// Lo que hay escrito en la carpeta por programas anteriores al documento.
-pub fn view(root: &Path) -> Result<View> {
-    let state = readable(installation::read_state(root))?.map(|document| document.state);
-    let retained = readable(installation::read_retained(root))?;
-    let status = optional(&root.join("update-status.json"))?.and_then(|raw| json(&raw));
-    let version = |value: Option<&Value>| {
-        value
-            .and_then(Value::as_str)
-            .and_then(|text| Version::try_from(text.to_owned()).ok())
-    };
-    let mut view = View {
-        rolled_back: version(
-            status
-                .as_ref()
-                .filter(|status| status["state"] == "rollback")
-                .map(|status| &status["rejectedVersion"]),
-        ),
-        noted: version(status.as_ref().map(|status| &status["version"])),
-        retained: retained
-            .as_ref()
-            .map(|saved| (saved.generation.clone(), Version(saved.version_parts))),
-        ..View::default()
-    };
-    if let Some(state) = state {
-        view.marker = marker(root, &state.active)?;
-        view.installed = Some((
-            found(root, &state.active, &state.channel),
-            state
-                .previous
-                .as_ref()
-                .map(|previous| found(root, previous, &state.channel)),
-        ));
-        view.channel = Some(state.channel);
-    } else {
-        view.channel = retained.map(|saved| saved.channel().to_owned());
-        copies(root, &mut view)?;
-    }
-    Ok(view)
-}
-fn found(root: &Path, reference: &Generation, channel: &str) -> Found {
-    let (version, usable) = match Manifest::bound(root, reference, channel) {
-        Ok(manifest) => (Some(Version(manifest.version_parts)), Some(true)),
-        Err(error) => (
-            installation::recorded_version(root, reference)
-                .and_then(|version| Version::try_from(version).ok()),
-            (!error.is_busy()).then_some(false),
-        ),
-    };
-    Found {
-        id: reference.generation.clone(),
-        sha: reference.manifest_sha256.clone(),
-        version,
-        usable,
-    }
-}
-/// El marcador que vale: un `boot-next.json` que nombra la activa es el suyo.
-fn marker(root: &Path, active: &Generation) -> Result<Marker> {
-    let next = optional(&root.join(operations::NEXT_MARKER))?
-        .and_then(|raw| operations::parse_marker(&raw))
-        .filter(|marker| operations::names(marker, active));
-    let marker = match next {
-        Some(marker) => marker,
-        None => match optional(&root.join("boot-pending.json"))? {
-            None => return Ok(Marker::None),
-            Some(raw) => match operations::parse_marker(&raw) {
-                Some(marker) => marker,
-                None => return Ok(Marker::Broken),
-            },
-        },
-    };
-    let text = |name: &str| marker[name].as_str().unwrap_or("").to_owned();
-    Ok(
-        Version::try_from(text("version")).map_or(Marker::Broken, |version| Marker::Read {
-            version,
-            previous: text("previous"),
-            bound: operations::bound(&marker)
-                .then(|| (text("stagedGeneration"), text("manifestSha256"))),
-        }),
-    )
-}
-fn copies(root: &Path, view: &mut View) -> Result<()> {
-    for (id, directory) in operations::generations(root)? {
-        let manifest = Manifest::read(&directory.join("manifest.json"));
-        let Ok(manifest) = manifest else { continue };
-        if !super::validation::hex(&id, 32)
-            || !directory.join("data").is_dir()
-            || view.channel.get_or_insert_with(|| manifest.channel.clone()) != &manifest.channel
-        {
-            continue;
-        }
-        view.copies.push(Found {
-            id,
-            sha: Some(manifest.sha256().to_owned()),
-            version: Some(Version(manifest.version_parts)),
-            usable: Some(true),
-        });
-    }
-    Ok(())
 }

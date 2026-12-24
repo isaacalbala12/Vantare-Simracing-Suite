@@ -9,7 +9,7 @@ mod platform {
         sync::atomic::AtomicBool,
     };
     use vantare_installer::engine::{
-        Installation, Operation, Request, Session,
+        Installation, Operation, Request, Session, boot,
         context::{Context, qa_path},
         operations::{self, Control},
         package, write_fs as disk,
@@ -56,6 +56,13 @@ mod platform {
         Ok(output.stdout)
     }
     #[allow(clippy::too_many_lines)] // A single QA dispatcher preserves the operation ordering.
+    fn active(root: &std::path::Path) -> Result<String, Box<dyn std::error::Error>> {
+        Ok(vantare_installer::engine::State::read(root)?
+            .ok_or("no active generation")?
+            .active
+            .generation)
+    }
+    #[allow(clippy::too_many_lines)] // Una acción de QA por rama.
     fn qa_action(
         input: &Input,
         context: &Context,
@@ -146,7 +153,6 @@ mod platform {
                         version,
                         channel: &input.channel,
                     },
-                    false,
                     &mut control,
                 )?;
                 std::fs::remove_file(&pending)?;
@@ -154,19 +160,19 @@ mod platform {
             }
             "Confirm" => {
                 if root.join("boot-pending.json").exists() {
-                    operations::confirm(root)?;
+                    boot::opened(root, &active(root)?)?;
                 }
                 Ok(0)
             }
-            "Timeout" => {
-                if !root.join("boot-pending.json").exists() {
+            "Timeout" | "Rollback" => {
+                if action == "Timeout" && !root.join("boot-pending.json").exists() {
                     return Err("no boot pending".into());
                 }
-                let _ = operations::rollback(root)?;
-                Ok(0)
-            }
-            "Rollback" => {
-                let _ = operations::rollback(root)?;
+                let id = active(root)?;
+                for _ in 0..3 {
+                    boot::started(root, &id)?;
+                }
+                boot::boot(root)?;
                 Ok(0)
             }
             _ => Err("QA action rejected".into()),

@@ -106,6 +106,10 @@ fn reserve(doc: &mut Doc, view: &View, active: &Found, previous: &Found) -> Opti
         _ => newer || (view.rolled_back.is_some() && view.rolled_back == previous.version),
     };
     if failed {
+        // Un Rust publicado que la deshizo pudo cortarse antes de avisar.
+        if undone && doc.status(&previous.id) == Some(Status::Trial) {
+            doc.notice = previous.version.or(doc.active_version());
+        }
         note(doc, previous, Status::Failed);
         return None;
     }
@@ -143,7 +147,8 @@ fn note(doc: &mut Doc, found: &Found, status: Status) {
         .entry(found.id.clone())
         .or_insert_with(|| Entry::new(status, None, None));
     entry.status = status;
-    entry.version = found.version.or(entry.version);
+    // Lo ya sabido de una generación manda sobre lo que se lea ahora de ella.
+    entry.version = entry.version.or(found.version);
     if found.sha.is_some() {
         entry.manifest_sha256.clone_from(&found.sha);
     }
@@ -185,8 +190,13 @@ fn raise_floor(doc: &mut Doc, view: &View) {
     let retained = view.retained.as_ref().map(|(_, version)| *version);
     doc.floor = doc.floor.max(confirmed).max(retained);
     if doc.floor.is_none() {
-        let marked = match &view.marker {
-            Marker::Read { version, .. } => Some(*version),
+        // La del marcador solo si habla de la activa: uno huérfano no dice nada.
+        let marked = match (&view.marker, &view.installed) {
+            (Marker::Read { version, bound, .. }, Some((active, _)))
+                if bound.as_ref().is_none_or(|(id, _)| *id == active.id) =>
+            {
+                Some(*version)
+            }
             _ => None,
         };
         doc.floor = marked.max(view.noted);
@@ -236,6 +246,138 @@ pub fn retained_copy(doc: &Doc) -> Option<Value> {
         saved["channel"] = doc.channel.clone().into();
     }
     Some(saved)
+}
+
+/// La lectura de lo que dejaron los programas anteriores al documento. Todo lo
+/// que solo existe por los Rust publicados está aquí.
+#[cfg(all(windows, feature = "write-engine"))]
+pub mod disk {
+    use super::super::{
+        Generation, Manifest, installation,
+        ledger::Version,
+        operations,
+        store::{json, optional, readable},
+        validation,
+        write_fs::Result,
+    };
+    use super::{Found, Marker, View};
+    use serde_json::Value;
+    use std::path::Path;
+
+    /// Lo que hay escrito en la carpeta por programas anteriores al documento.
+    pub fn view(root: &Path) -> Result<View> {
+        let state = readable(installation::read_state(root))?.map(|document| document.state);
+        let retained = readable(installation::read_retained(root))?;
+        // Un aviso que no se deja leer no dice nada de la instalación.
+        let status = optional(&root.join("update-status.json"))
+            .ok()
+            .flatten()
+            .and_then(|raw| json(&raw));
+        let version = |value: Option<&Value>| {
+            value
+                .and_then(Value::as_str)
+                .and_then(|text| Version::try_from(text.to_owned()).ok())
+        };
+        let mut view = View {
+            rolled_back: version(
+                status
+                    .as_ref()
+                    .filter(|status| status["state"] == "rollback")
+                    .map(|status| &status["rejectedVersion"]),
+            ),
+            noted: version(status.as_ref().map(|status| &status["version"])),
+            retained: retained
+                .as_ref()
+                .map(|saved| (saved.generation.clone(), Version(saved.version_parts))),
+            ..View::default()
+        };
+        if let Some(state) = state {
+            view.marker = marker(root)?;
+            view.installed = Some((
+                found(root, &state.active, &state.channel),
+                state
+                    .previous
+                    .as_ref()
+                    .map(|previous| found(root, previous, &state.channel)),
+            ));
+            view.channel = Some(state.channel);
+        } else {
+            view.channel = retained.map(|saved| saved.channel().to_owned());
+            copies(root, &mut view)?;
+        }
+        Ok(view)
+    }
+    fn found(root: &Path, reference: &Generation, channel: &str) -> Found {
+        let (version, usable) = match Manifest::bound(root, reference, channel) {
+            Ok(manifest) => (Some(Version(manifest.version_parts)), Some(true)),
+            Err(error) => (
+                installation::recorded_version(root, reference)
+                    .and_then(|version| Version::try_from(version).ok()),
+                (!error.is_busy()).then_some(false),
+            ),
+        };
+        Found {
+            id: reference.generation.clone(),
+            sha: reference.manifest_sha256.clone(),
+            version,
+            usable,
+        }
+    }
+    /// El `boot-pending.json` de un Rust publicado.
+    fn marker(root: &Path) -> Result<Marker> {
+        let Some(raw) = optional(&root.join("boot-pending.json"))? else {
+            return Ok(Marker::None);
+        };
+        Ok(json(&raw)
+            .as_ref()
+            .and_then(understood)
+            .unwrap_or(Marker::Broken))
+    }
+    /// Lo que un marcador tiene que decir para servir. Uno antiguo puede no
+    /// nombrar su generación.
+    fn understood(marker: &Value) -> Option<Marker> {
+        let text = |name: &str| marker[name].as_str();
+        let previous = text("previous").filter(|id| id.is_empty() || validation::hex(id, 32))?;
+        let bound = if marker["stagedGeneration"].is_null() && marker["manifestSha256"].is_null() {
+            None
+        } else {
+            Some((
+                text("stagedGeneration")
+                    .filter(|id| validation::hex(id, 32))?
+                    .to_owned(),
+                text("manifestSha256")
+                    .filter(|sha| validation::hex(sha, 64))?
+                    .to_owned(),
+            ))
+        };
+        if marker["schema"] != 1 {
+            return None;
+        }
+        Some(Marker::Read {
+            version: Version::try_from(text("version")?.to_owned()).ok()?,
+            previous: previous.to_owned(),
+            bound,
+        })
+    }
+    fn copies(root: &Path, view: &mut View) -> Result<()> {
+        for (id, directory) in operations::generations(root)? {
+            let manifest = Manifest::read(&directory.join("manifest.json"));
+            let Ok(manifest) = manifest else { continue };
+            if !validation::hex(&id, 32)
+                || !directory.join("data").is_dir()
+                || view.channel.get_or_insert_with(|| manifest.channel.clone()) != &manifest.channel
+            {
+                continue;
+            }
+            view.copies.push(Found {
+                id,
+                sha: Some(manifest.sha256().to_owned()),
+                version: Some(Version(manifest.version_parts)),
+                usable: Some(true),
+            });
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]

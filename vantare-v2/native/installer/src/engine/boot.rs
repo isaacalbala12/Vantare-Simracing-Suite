@@ -5,7 +5,7 @@
 use super::{
     Generation, Manifest,
     installation::patient,
-    ledger::{ATTEMPTS, Doc, Event, Id, Status, step},
+    ledger::{ATTEMPTS, Doc, Event, Id, step},
     operations, store,
     write_fs::{self as disk, Result, WriteError, ensure},
 };
@@ -52,9 +52,6 @@ impl Operation {
         } else {
             doc.check_change(&next)
                 .map_err(|rule| WriteError::new(1, format!("install.json: {rule}")))?;
-            // El aviso antes de decidir: si no se puede publicar, no ha
-            // pasado nada y el feed no vuelve a ofrecer la que falló.
-            self.announce_failure(doc, &next)?;
             store::commit(&self.root, next)?
         };
         store::settle(&self.root, &next, &mut |_| Ok(()))
@@ -88,6 +85,12 @@ impl Operation {
         };
         Manifest::bound(&self.root, &reference, &doc.channel)
     }
+    /// Ocupado no decide nada y queda anotado.
+    fn busy(&self, what: &str, error: &super::ReadError) -> WriteError {
+        let message = format!("{what} está ocupada; no se ha cambiado nada: {error}");
+        disk::log(&self.root, &message);
+        WriteError::new(2, message)
+    }
     /// Solo se mira cuando hace falta: verifica todos sus archivos. Ocupada no
     /// es dañada: la orden sale sin decidir.
     fn reserve_usable(&self, doc: &Doc) -> Result<bool> {
@@ -100,10 +103,7 @@ impl Operation {
         });
         match verified {
             Ok(manifest) => Ok(manifest.engine() == 2),
-            Err(error) if error.is_busy() => Err(WriteError::new(
-                2,
-                format!("La versión anterior está ocupada: {error}"),
-            )),
+            Err(error) if error.is_busy() => Err(self.busy("La versión anterior", &error)),
             Err(error) => {
                 disk::log(
                     &self.root,
@@ -113,33 +113,12 @@ impl Operation {
             }
         }
     }
-    /// Lo que la interfaz y el feed leen cuando una prueba acaba mal.
-    fn announce_failure(&self, before: &Doc, after: &Doc) -> Result<()> {
-        let Some(id) = before.trial() else {
-            return Ok(());
-        };
-        if after.status(id) != Some(Status::Failed) {
-            return Ok(());
-        }
-        let version = before
-            .active_version()
-            .map(String::from)
-            .unwrap_or_default();
-        let (state, message) = if after.active.is_some() {
-            ("rollback", "Se restauró la versión anterior")
-        } else {
-            (
-                "repair",
-                "Falló el arranque; ejecuta Reparar. Tus datos anteriores se conservan.",
-            )
-        };
-        let rejected = Some(version.as_str());
-        operations::publish_status(&self.root, state, message, &version, rejected)
-    }
 }
 
 pub fn boot(root: &Path) -> Result<Boot> {
     let operation = operation(root)?;
+    // Antes de que nada reescriba las copias.
+    let reliable = operations::reliable_references(&operation.root);
     let mut doc = operation.document()?;
     let alive = operation.session_alive()?;
     let trial = doc.trial().cloned();
@@ -161,6 +140,15 @@ pub fn boot(root: &Path) -> Result<Boot> {
     let spent = trial
         .as_ref()
         .is_some_and(|id| doc.generations[id].attempts >= ATTEMPTS);
+    if spent
+        && !alive
+        && !ready
+        && let Some(id) = &trial
+        && let Err(error) = operation.manifest(&doc, id)
+        && error.is_busy()
+    {
+        return Err(operation.busy("La versión nueva", &error));
+    }
     let reserve_usable = spent && !alive && !ready && operation.reserve_usable(&doc)?;
     let next = operation.decide(
         &doc,
@@ -171,7 +159,7 @@ pub fn boot(root: &Path) -> Result<Boot> {
         },
     )?;
     if ready && next.trial().is_none() {
-        operations::after_confirm(&operation.root, Duration::ZERO, &mut |_| {});
+        operations::after_confirm(&operation.root, reliable, Duration::ZERO, &mut |_| {});
     }
     let Some(id) = next.active.clone() else {
         return Ok(Boot::Repair("Ejecuta el Setup de Vantare".into()));
@@ -230,6 +218,7 @@ pub fn opened_within(
     note: &mut dyn FnMut(&str),
 ) -> Result<()> {
     let operation = operation(root)?;
+    let reliable = operations::reliable_references(&operation.root);
     let doc = operation.document()?;
     ensure(
         doc.active.as_deref() == Some(id),
@@ -257,7 +246,7 @@ pub fn opened_within(
                 &format!("No se pudo publicar el estado: {error}"),
             );
         }
-        operations::after_confirm(&operation.root, budget, note);
+        operations::after_confirm(&operation.root, reliable, budget, note);
     }
     Ok(())
 }

@@ -243,6 +243,8 @@ export function SidebarProfiles({
     name: string;
     label: string;
     favorite?: string;
+    /** Color del icono: el de la aplicación que manda en el Lanzador. */
+    tint?: string;
     open: () => void;
   }[];
   selected?: string;
@@ -277,7 +279,9 @@ export function SidebarProfiles({
             title={profile.name}
             onClick={profile.open}
           >
-            <Glyph name="rocket" size={15} />
+            <span className="v-sidebar-profile-icon" data-tint={profile.tint}>
+              <Glyph name="rocket" size={15} />
+            </span>
             <span className="v-nav-name">{profile.name}</span>
             {profile.favorite && (
               <span className="v-nav-star" title={profile.favorite}>

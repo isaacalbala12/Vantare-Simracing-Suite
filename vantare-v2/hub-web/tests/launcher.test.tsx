@@ -134,42 +134,37 @@ describe("launcher profile list", () => {
     Reflect.set(view.profiles[1], "imported", false);
     mount(view);
     const full = "Importado · origen no verificado";
-    const short = "Importado";
-    const hero = screen.getByRole("region", {
-      name: `Creador de Contenido, ${full}`,
-    });
-    expect(within(hero).getByText(full)).toBeTruthy();
-    const imported = screen.getByRole("button", {
-      name: /Creador de Contenido, .*Importado/,
-    });
-    expect(within(imported).getByText(short)).toBeTruthy();
-    expect(within(imported).queryByText(full)).toBeNull();
-    const compact = within(imported).getByText(short);
-    expect(compact.getAttribute("aria-label")).toBe(full);
-    expect(compact.getAttribute("title")).toBe(full);
     expect(
-      within(screen.getByRole("button", { name: /^Pro, / })).queryByText(short),
+      screen.getByRole("region", { name: `Creador de Contenido, ${full}` }),
+    ).toBeTruthy();
+    const imported = screen.getByRole("button", {
+      name: /^Creador de Contenido, .*Importado/,
+    });
+    expect(within(imported).getByText(full)).toBeTruthy();
+    expect(
+      within(screen.getByRole("button", { name: /^Pro, / })).queryByText(full),
     ).toBeNull();
     expect(screen.getAllByText(full)).toHaveLength(1);
     cleanup();
     mount();
-    expect(screen.queryByText(short)).toBeNull();
     expect(screen.queryByText(full)).toBeNull();
   });
   it("shows native profiles and disables launch when applications are missing", () => {
     const { onLaunch, onSelect } = mount();
     expect(
       screen
-        .getByRole("button", { name: /Lanzar/ })
+        .getByRole("button", { name: /^Lanzar\s*(Ctrl L)?$/ })
         .getAttribute("aria-disabled"),
     ).toBe("true");
-    fireEvent.click(screen.getByRole("button", { name: /Lanzar/ }));
+    fireEvent.click(
+      screen.getByRole("button", { name: /^Lanzar\s*(Ctrl L)?$/ }),
+    );
     expect(
       screen.getByText(
         text.missing(["Le Mans Ultimate", "OBS Studio", "Spotify"]),
       ),
     ).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: /^Pro, \d+ apps/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Pro, / }));
     expect(onSelect).toHaveBeenCalledWith("pro");
     expect(onLaunch).not.toHaveBeenCalled();
   });
@@ -177,7 +172,15 @@ describe("launcher profile list", () => {
     const view: LauncherView = structuredClone(fixture);
     view.profiles[0].launchable = true;
     const { onLaunch } = mount(view);
-    fireEvent.click(screen.getByRole("button", { name: /Lanzar/ }));
+    fireEvent.click(
+      screen.getByRole("button", { name: /^Lanzar\s*(Ctrl L)?$/ }),
+    );
     expect(onLaunch).toHaveBeenCalledWith(view.profiles[0]);
   });
+});
+it("escribe en letra el número de la frase hasta diez", () => {
+  expect(text.heading("A", 1)).toBe("«A» abre una cosa.");
+  expect(text.heading("A", 4)).toBe("«A» abre cuatro cosas en orden.");
+  expect(text.heading("A", 10)).toBe("«A» abre diez cosas en orden.");
+  expect(text.heading("A", 11)).toBe("«A» abre 11 cosas en orden.");
 });

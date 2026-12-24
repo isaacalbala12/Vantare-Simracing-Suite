@@ -1,6 +1,5 @@
 import { useId } from "react";
 import type {
-  CatalogView,
   LauncherView,
   ProfileOption,
 } from "../../../contract/generated/contract";
@@ -11,13 +10,10 @@ import {
   profileRunning,
 } from "../../../contract/generated/contract";
 import { oneOf } from "../../../contract/validation-common";
-import { Icon } from "../../assets/icons/Icon";
 import { launcherText as text } from "../../i18n/launcher";
 import { actionText } from "../../i18n/launcher-actions";
-import { appText } from "../../i18n/launcher-apps";
-import { Button } from "../Button";
 import { Select, Switch } from "../Forms";
-import { AppMark } from "./Profiles";
+import "./lanzador.css";
 
 function patch(
   field: ProfileOption["option"],
@@ -54,20 +50,19 @@ function patch(
       return undefined;
   }
 }
-export function LauncherApplicationsRail({
+export function LauncherOptions({
   view,
   selected,
-  onApplications,
   onOption,
   pending = false,
-  lastScan,
+  disabled = false,
 }: {
   view: LauncherView;
   selected?: string;
-  onApplications?: (create?: boolean) => void;
   onOption?: (id: string, value: ProfileOption) => void;
   pending?: boolean;
-  lastScan?: CatalogView["lastScan"];
+  /** Con cambios sin guardar no se toca el perfil por otro lado. */
+  disabled?: boolean;
 }) {
   const reasonId = useId();
   const headingId = useId();
@@ -81,50 +76,15 @@ export function LauncherApplicationsRail({
   if (options && !delays.includes(options.firstStepDelay))
     delays.push(options.firstStepDelay);
   return (
-    <div className="v-launcher-rail">
-      <section>
-        <header>
-          <h2>
-            <Icon name="gamepad" />
-            {text.yourApps}
-          </h2>
-          <Button
-            variant="ghost"
-            disabled={!onApplications}
-            onClick={() => onApplications?.()}
-          >
-            {text.allApps}
-          </Button>
-        </header>
-        <div className="v-launcher-app-grid">
-          {view.apps.slice(0, 5).map((app) => (
-            <div key={app.id} className="v-launcher-app-tile">
-              <AppMark app={app} small />
-              <strong>{app.name}</strong>
-              <small>{app.available ? text.available : text.unavailable}</small>
-            </div>
-          ))}
-          <button
-            type="button"
-            disabled={!onApplications}
-            onClick={() => onApplications?.(true)}
-            className="v-launcher-app-tile"
-          >
-            {text.addApp}
-          </button>
-        </div>
-      </section>
-      {lastScan && lastScan.warningCount > 0 && (
-        <div role="status" className="v-launcher-scan-warning">
-          {appText.scanWarnings(lastScan.warningCount)}
-        </div>
-      )}
+    <>
       {options && (
-        <section aria-labelledby={headingId}>
+        <section
+          className="v-launcher-quick-options"
+          aria-labelledby={headingId}
+        >
           <header>
             <h2 id={headingId}>
-              <Icon name="v-sliders" />
-              {view.running ? text.nextOptions : text.advancedOptions}
+              {view.running ? text.nextOptions : text.optionsTitle}
             </h2>
           </header>
           {runningReadOnly && (
@@ -196,7 +156,7 @@ export function LauncherApplicationsRail({
                   hideLabel
                   options={option.choices}
                   value={option.value}
-                  disabled={!onOption || view.protected}
+                  disabled={!onOption || view.protected || disabled}
                   pending={pending}
                   readOnly={runningReadOnly}
                   aria-describedby={runningReadOnly ? reasonId : undefined}
@@ -219,7 +179,7 @@ export function LauncherApplicationsRail({
             <Switch
               label={actionText.closeOnExit}
               checked={options.closeOnExit}
-              disabled={!onOption || view.protected}
+              disabled={!onOption || view.protected || disabled}
               pending={pending}
               readOnly={runningReadOnly}
               aria-describedby={runningReadOnly ? reasonId : undefined}
@@ -234,6 +194,6 @@ export function LauncherApplicationsRail({
           </div>
         </section>
       )}
-    </div>
+    </>
   );
 }

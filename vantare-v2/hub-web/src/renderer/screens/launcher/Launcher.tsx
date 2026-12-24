@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   LauncherProfile,
   ResidentRemoveTarget,
+  ResidentView,
 } from "../../../contract/generated/contract";
 import { useHost } from "../../app/Host";
 import { useLauncherRequest } from "../../app/LauncherRequest";
@@ -19,7 +20,8 @@ import {
   ProfileActionFeedback,
   type ProfileCardAction,
 } from "../../ui/launcher/ProfileActions";
-import { LauncherProfiles } from "../../ui/launcher/Profiles";
+import { LauncherOptions } from "../../ui/launcher/ProfileOptions";
+import { LauncherProfiles, ProfileList } from "../../ui/launcher/Profiles";
 import { snapshot, useProfileEditorState } from "./editor-state";
 import { ProfileEditor } from "./ProfileEditor";
 import { useProfileAction } from "./profile-actions";
@@ -31,6 +33,7 @@ import {
   launcherSelectionKey,
   useLauncherSnapshot,
 } from "./state";
+import { useCardSteps } from "./useCardSteps";
 
 function failureText(failure: unknown): string {
   if (failure instanceof InvalidHostResponse) return text.invalidResponse;
@@ -49,7 +52,9 @@ function failureText(failure: unknown): string {
 export function Launcher({
   control,
   removal,
+  status,
 }: {
+  status?: ResidentView;
   control?: ResidentControlController;
   removal: ResidentRemovalController;
 }) {
@@ -130,7 +135,36 @@ export function Launcher({
       off();
     };
   }, [client, setView]);
+  const inlineId = editor.value?.inline ? editor.value.draft.id : undefined;
+  const shownId = inlineId ?? selected;
+  const shown =
+    view?.profiles.find((item) => item.id === shownId) ??
+    view?.profiles.find((item) => item.favorite) ??
+    view?.profiles[0];
+  const card = useCardSteps(
+    view,
+    shown,
+    !!view?.running || !!view?.protected || !!control?.busy,
+    status,
+  );
+  // Elegir otro perfil con cambios pregunta antes; si se descartan, se cambia.
+  const next = useRef<string>(undefined);
+  useEffect(() => {
+    if (!editor.value && next.current) {
+      query.setQueryData(launcherSelectionKey, next.current);
+      next.current = undefined;
+    }
+  }, [editor.value, query]);
   async function openEditor(id: string | null) {
+    // Lo cambiado en la ficha entra en el editor tal cual.
+    if (editor.value?.inline && editor.value.draft.id === id) {
+      editor.set({ ...editor.value, inline: false });
+      return;
+    }
+    if (editor.value?.inline) {
+      editor.close();
+      return;
+    }
     if (!client || busy.current || view?.protected) return;
     busy.current = true;
     setPending(true);
@@ -271,7 +305,28 @@ export function Launcher({
       setRemovedProfile(undefined);
     }
   }, [removedProfile, view]);
-  if (editor.value) return <ProfileEditor />;
+  if (editor.value && !editor.value.inline)
+    return (
+      <ProfileEditor
+        status={status}
+        aside={
+          view && (
+            <ProfileList
+              view={view}
+              current={editor.value.draft.id ?? undefined}
+              disabled={editor.value.pending}
+              launchDisabled
+              // Cambiar de perfil cierra el editor, y con cambios pregunta antes.
+              onSelect={(id) => {
+                if (id === editor.value?.draft.id) return;
+                setSelected(id);
+                editor.close();
+              }}
+            />
+          )
+        }
+      />
+    );
   if (!view)
     return error ? (
       <Callout
@@ -298,16 +353,40 @@ export function Launcher({
         />
       )}
       <RemovalFeedback control={removal} />
+      {card.saver}
       <LauncherProfiles
+        steps={card.render}
+        cardActions={card.actions}
         headingRef={heading}
+        options={
+          <LauncherOptions
+            view={view}
+            selected={shownId}
+            pending={action.pending}
+            disabled={card.dirty}
+            onOption={(id, patch) =>
+              void action.execute({
+                method: "launcher.profile.option",
+                id,
+                patch,
+                baseRevision: view.revision,
+              })
+            }
+          />
+        }
         view={view}
-        selected={selected}
+        selected={shownId}
         pending={pending || action.pending || launchRequest.pending}
         error={error}
         accepted={accepted}
         control={control}
         onAction={profileAction}
-        onSelect={setSelected}
+        onSelect={(id) => {
+          if (!card.dirty) return setSelected(id);
+          if (id === inlineId) return;
+          next.current = id;
+          editor.close();
+        }}
         onEdit={(id) => void openEditor(id)}
         onNew={() => void openEditor(null)}
         onApplications={() => editor.setTab("applications")}

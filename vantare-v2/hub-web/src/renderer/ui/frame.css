@@ -473,3 +473,7 @@
 .v-backdrop {
   background: var(--h-veil);
 }
+.v-sidebar-profile-icon {
+  display: inline-flex;
+  color: var(--app-color, inherit);
+}

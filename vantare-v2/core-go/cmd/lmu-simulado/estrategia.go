@@ -25,7 +25,6 @@ func estrategia(args []string, out io.Writer) error {
 	timed := flags.Bool("por-tiempo", false, "carrera por tiempo")
 	late := flags.Bool("mitad", false, "abre Vantare a mitad de carrera")
 	seed := flags.Uint64("semilla", 3049, "semilla del escenario")
-	fuelOnly := flags.Bool("solo-combustible", false, "la energía virtual no limita a este coche")
 	reserve := flags.Float64("reserva-vueltas", 0.25, "reserva final en vueltas para ambos recursos")
 	if err := flags.Parse(args); err != nil {
 		return err
@@ -35,7 +34,7 @@ func estrategia(args []string, out io.Writer) error {
 		return errors.New("argumentos de estrategia fuera de rango")
 	}
 	r := livestrategy.Reserve{Laps: *reserve}
-	config := livestrategy.Config{Fuel: r, Energy: r, FuelOnly: *fuelOnly}
+	config := livestrategy.Config{Fuel: r, Energy: r}
 	console := strategyConsole{out: out}
 	if *live {
 		return liveStrategy(config, console.write)

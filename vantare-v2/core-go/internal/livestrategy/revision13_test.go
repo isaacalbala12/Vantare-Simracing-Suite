@@ -19,7 +19,7 @@ import (
 func TestR13FormacionNoCuenta(t *testing.T) {
 	for _, state := range []bool{false, true} {
 		nucleus := core.New(1)
-		engine := New(fuelOnly)
+		engine := New(Config{})
 		player := domain.Player{Car: 1}
 		o := domain.Observation{State: domain.State{SourceState: domain.SourceStateLive, Player: &player,
 			Session: domain.Session{ID: 1, Kind: domain.Reliable(domain.SessionKind{Tag: domain.SessionKindRace}), TrackLengthM: domain.Reliable(5000.0),
@@ -44,7 +44,7 @@ func TestR13FormacionNoCuenta(t *testing.T) {
 			level -= used / 60
 			o.Origin.ReceivedAt = at
 			o.State.Session.ElapsedS = domain.Reliable(at.Seconds())
-			o.State.Cars[0] = domain.Car{ID: 1, Position: domain.Reliable(uint32(1)), Laps: domain.Reliable(laps), InPits: domain.Reliable(false),
+			o.State.Cars[0] = domain.Car{ID: 1, Class: &domain.Class{Name: "LMP2"}, Position: domain.Reliable(uint32(1)), Laps: domain.Reliable(laps), InPits: domain.Reliable(false),
 				LapDistanceM: domain.Reliable((lap - math.Floor(lap)) * 5000), EstimatedLapS: domain.Reliable(120.0)}
 			player.Fuel = domain.Fuel{LevelL: domain.Reliable(max(0, level)), CapacityL: domain.Reliable(90.0)}
 			if err := nucleus.Observe(&o); err != nil {
@@ -73,12 +73,12 @@ func TestR13FormacionNoCuenta(t *testing.T) {
 func TestR13ReservaMayorQueElDeposito(t *testing.T) {
 	for _, reserve := range []Reserve{{Amount: 200}, {Laps: 60}, {Laps: math.Inf(1)}, {Amount: math.NaN()}, {Amount: -5}} {
 		p := photo()
-		if a := New(Config{FuelOnly: true, Fuel: reserve}).Update(&p, 0); a.Action != Waiting || a.Reason != "consumo o reserva fuera de capacidad" {
+		if a := New(Config{Fuel: reserve}).Update(&p, 0); a.Action != Waiting || a.Reason != "consumo o reserva fuera de capacidad" {
 			t.Errorf("%+v: %+v", reserve, a)
 		}
 	}
 	p := photo() // 18 L y 7 vueltas de 2 L: con 6 L de reserva no llega
-	if a := New(Config{FuelOnly: true, Fuel: Reserve{Amount: 6}}).Update(&p, 0); a.Action != Stop {
+	if a := New(Config{Fuel: Reserve{Amount: 6}}).Update(&p, 0); a.Action != Stop {
 		t.Errorf("%+v", a)
 	}
 }
@@ -86,7 +86,7 @@ func TestR13ReservaMayorQueElDeposito(t *testing.T) {
 // Un paso por boxes sin repostar no puede inventar gasolina ni dejar mudo al
 // piloto más de media vuelta tras salir.
 func TestR13PasoPorBoxesSinRepostar(t *testing.T) {
-	r := r13Race{seed: 3, dur: 3000, laps: 30, pace: 100, stint: 22, noise: .02, paceNoise: .005, wet: 1, config: fuelOnly, through: 8}
+	r := r13Race{seed: 3, dur: 3000, laps: 30, pace: 100, stint: 22, noise: .02, paceNoise: .005, wet: 1, through: 8}
 	r.rivals = []r13Rival{{pace: 95, ahead: .2}}
 	silent := 0.0
 	r.see = func(at float64, laps int, done, level float64, a Advice) {
@@ -107,7 +107,7 @@ func TestR13DiaEntero(t *testing.T) {
 	p := photo()
 	p.State.Player.Fuel.CapacityL.Value = 60
 	p.State.Session.LapsTotal = domain.Quality[uint32]{}
-	e := New(fuelOnly)
+	e := New(Config{})
 	const photos = 24 * 3600 * 5
 	var before, after runtime.MemStats
 	runtime.ReadMemStats(&before)

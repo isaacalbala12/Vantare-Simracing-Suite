@@ -27,7 +27,7 @@ func photo() domain.Snapshot {
 }
 
 func testCar(id domain.CarID, position, laps uint32, done, pace float64) domain.Car {
-	return domain.Car{ID: id, Position: domain.Reliable(position), Laps: domain.Reliable(laps), InPits: domain.Reliable(false),
+	return domain.Car{ID: id, Class: &domain.Class{Name: "LMP2"}, Position: domain.Reliable(position), Laps: domain.Reliable(laps), InPits: domain.Reliable(false),
 		LapDistanceM: domain.Reliable(done * testLength), LastLapS: domain.Reliable(pace), BestLapS: domain.Reliable(pace)}
 }
 
@@ -35,8 +35,6 @@ func timed(p *domain.Snapshot, clock float64) {
 	p.State.Session.LapsTotal = domain.Quality[uint32]{}
 	p.State.Session.RemainingS = domain.Reliable(clock)
 }
-
-var fuelOnly = Config{FuelOnly: true}
 
 func raceLaps(r *raceEnd, me *lapTrack, p *domain.Snapshot, now time.Duration) (int, string) {
 	car := p.State.PlayerCar()
@@ -131,32 +129,37 @@ func TestPosicionJuntoAMeta(t *testing.T) {
 }
 
 func TestConsejoSinDatos(t *testing.T) {
+	class := func(name string, energy domain.Quality[float64]) func(*domain.Snapshot) {
+		return func(p *domain.Snapshot) { p.State.Cars[0].Class.Name, p.State.Player.Fuel.Energy = name, energy }
+	}
 	for _, tc := range []struct {
 		name   string
-		config Config
 		now    time.Duration
 		edit   func(*domain.Snapshot)
 		reason string
 	}{
-		{"foto", fuelOnly, domain.StallLimit, func(*domain.Snapshot) {}, "sin datos recientes"},
-		{"energía", Config{}, 0, func(*domain.Snapshot) {}, "falta nivel de energía virtual"},
-		{"combustible", fuelOnly, 0, func(p *domain.Snapshot) { p.State.Player.Fuel.LevelL = domain.Stale(18.0) }, "falta nivel o capacidad de combustible"},
-		{"una vuelta", fuelOnly, 0, func(p *domain.Snapshot) {
+		{"foto", domain.StallLimit, func(*domain.Snapshot) {}, "sin datos recientes"},
+		{"energía de un GT3", 0, class("LMGT3", domain.Quality[float64]{}), "falta nivel de energía virtual"},
+		{"energía que no baja", 0, class("GT3", domain.Reliable(1.0)), "falta consumo de energía virtual"},
+		{"clase que no se conoce", 0, class("Class-001", domain.Reliable(1.0)), "no se sabe si este coche usa energía virtual"},
+		{"sin clase", 0, func(p *domain.Snapshot) { p.State.Cars[0].Class = nil }, "no se sabe si este coche usa energía virtual"},
+		{"combustible", 0, func(p *domain.Snapshot) { p.State.Player.Fuel.LevelL = domain.Stale(18.0) }, "falta nivel o capacidad de combustible"},
+		{"una vuelta", 0, func(p *domain.Snapshot) {
 			p.State.Player.Fuel.History = [10]domain.FuelLap{{Lap: 1, Liters: 2, Ok: true}}
 			p.State.Player.Fuel.LevelL.Value = 24
 		}, "faltan vueltas limpias para confirmar que llegas"},
-		{"dos vueltas y margen justo", fuelOnly, 0, func(p *domain.Snapshot) {
+		{"dos vueltas y margen justo", 0, func(p *domain.Snapshot) {
 			p.State.Player.Fuel.History[2].Ok = false
 			p.State.Player.Fuel.LevelL.Value = 16.5
 		}, "faltan vueltas limpias para confirmar que llegas"},
-		{"boxes", fuelOnly, 0, func(p *domain.Snapshot) { p.State.Cars[0].InPits = domain.Reliable(true) }, "parada en curso: esperando la salida de boxes"},
-		{"formación", fuelOnly, 0, func(p *domain.Snapshot) { p.State.Session.GamePhase = 3 }, "carrera fuera de fase verde"},
-		{"garaje", fuelOnly, 0, func(p *domain.Snapshot) { p.State.DrivingSituation = domain.DrivingSituationGarage }, "piloto fuera de pista"},
+		{"boxes", 0, func(p *domain.Snapshot) { p.State.Cars[0].InPits = domain.Reliable(true) }, "parada en curso: esperando la salida de boxes"},
+		{"formación", 0, func(p *domain.Snapshot) { p.State.Session.GamePhase = 3 }, "carrera fuera de fase verde"},
+		{"garaje", 0, func(p *domain.Snapshot) { p.State.DrivingSituation = domain.DrivingSituationGarage }, "piloto fuera de pista"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := photo()
 			tc.edit(&p)
-			if a := New(tc.config).Update(&p, tc.now); a.Action != Waiting || a.Held != "" || a.Current(tc.now) || a.Reason != tc.reason {
+			if a := New(Config{}).Update(&p, tc.now); a.Action != Waiting || a.Held != "" || a.Current(tc.now) || a.Reason != tc.reason {
 				t.Fatalf("%+v", a)
 			}
 		})
@@ -166,14 +169,14 @@ func TestConsejoSinDatos(t *testing.T) {
 // LMU no da el estado de la sesión, solo su fase: así llega la foto de verdad.
 func TestConsejoVigente(t *testing.T) {
 	p := photo()
-	e := New(fuelOnly)
+	e := New(Config{})
 	a := e.Update(&p, 0)
 	if a.Action != Finish || a.Confidence != Probable || a.Version != Version || !a.Current(0) || a.Current(domain.StallLimit) || a.RaceLaps != 7 {
 		t.Fatalf("%+v", a)
 	}
 	two := photo()
 	two.State.Player.Fuel.History[2].Ok = false
-	if a = New(fuelOnly).Update(&two, 0); a.Action != Finish || a.Confidence != Indicative {
+	if a = New(Config{}).Update(&two, 0); a.Action != Finish || a.Confidence != Indicative {
 		t.Fatalf("con dos vueltas y de sobra: %+v", a)
 	}
 	p.State.Player.Fuel.LevelL.Value = 10
@@ -184,7 +187,7 @@ func TestConsejoVigente(t *testing.T) {
 
 func TestConfirmacionAsimetrica(t *testing.T) {
 	p := photo()
-	e := New(fuelOnly)
+	e := New(Config{})
 	total := uint32(20)
 	p.State.Session.LapsTotal.Value = total
 	at := time.Duration(0)
@@ -210,7 +213,7 @@ func TestConfirmacionAsimetrica(t *testing.T) {
 			t.Fatalf("vuelta %d: %+v", lap, a)
 		}
 	}
-	e = New(fuelOnly)
+	e = New(Config{})
 	see(15, 5)
 	see(16, 24)
 	see(17, 1) // recae: vuelve a contar desde cero
@@ -345,7 +348,7 @@ func TestLoQuePercibeElPiloto(t *testing.T) {
 func BenchmarkUpdate(b *testing.B) {
 	p := photo()
 	p.State.Player.Fuel.LevelL.Value = 8
-	e := New(fuelOnly)
+	e := New(Config{})
 	b.ReportAllocs()
 	for range b.N {
 		e.Update(&p, 0)
@@ -441,7 +444,7 @@ func TestVueltasQueQuedanComoPoco(t *testing.T) {
 // La primera vuelta de la ventana no baila; por tiempo, corregir un «no
 // llegas» pide más de una vuelta, la que aún puede moverse el final.
 func TestVentanaQuietaYMargenPorTiempo(t *testing.T) {
-	p, e := photo(), New(fuelOnly)
+	p, e := photo(), New(Config{})
 	p.State.Session.LapsTotal.Value = 14
 	p.State.Player.Fuel.LevelL.Value = 10
 	a := e.Update(&p, 0)
@@ -454,7 +457,7 @@ func TestVentanaQuietaYMargenPorTiempo(t *testing.T) {
 		t.Fatalf("%+v, antes %+v", b, a)
 	}
 
-	e = New(fuelOnly)
+	e = New(Config{})
 	for lap := uint32(3); lap < 9; lap++ {
 		timed(&p, 90*float64(12-lap)) // acaba siempre al completar la 13
 		p.State.Cars[0].Laps.Value = lap

@@ -80,7 +80,7 @@ func simulateStrategy(s strategyScenario, write func(time.Duration, livestrategy
 	nucleus := core.New(1)
 	defer nucleus.Close()
 	engine := livestrategy.New(s.config)
-	meter := strategyMeter{reserveLaps: s.config.Fuel.Laps, fuelOnly: s.config.FuelOnly}
+	meter := strategyMeter{reserveLaps: s.config.Fuel.Laps}
 	var photo domain.Photo
 	cars := make([]strategyCar, 1+len(s.rivals))
 	for i := range cars {
@@ -185,7 +185,7 @@ func simulateStrategy(s strategyScenario, write func(time.Duration, livestrategy
 				me.stopped = 45
 			}
 		}
-		if fuel <= 0 || energy <= 0 && !s.config.FuelOnly {
+		if fuel <= 0 || energy <= 0 {
 			score.dry++
 			fuel, energy = capacity, 1 // sigue para poder medir el resto
 		}
@@ -261,7 +261,7 @@ func simulateStrategy(s strategyScenario, write func(time.Duration, livestrategy
 			if i == 0 {
 				pits = inPits
 			}
-			o.State.Cars[i] = domain.Car{ID: domain.CarID(i + 1), Position: domain.Reliable(uint32(p + 1)), Laps: domain.Reliable(uint32(c.laps)),
+			o.State.Cars[i] = domain.Car{ID: domain.CarID(i + 1), Class: &domain.Class{Name: "Hyper"}, Position: domain.Reliable(uint32(p + 1)), Laps: domain.Reliable(uint32(c.laps)),
 				InPits: domain.Reliable(pits), LapDistanceM: domain.Reliable(math.Mod(c.done, 1) * 5000), LapElapsedS: domain.Reliable(at + step - c.crossed),
 				EstimatedLapS: domain.Reliable(c.lapS)}
 			if c.best > 0 {

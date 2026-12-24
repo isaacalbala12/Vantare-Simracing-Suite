@@ -13,7 +13,7 @@ import (
 func r13Base(seed uint64) (r13Race, *rand.Rand) {
 	rng := rand.New(rand.NewPCG(seed, 77))
 	u := func(a, b float64) float64 { return a + (b-a)*rng.Float64() }
-	r := r13Race{seed: seed, dur: u(1500, 9000), pace: u(75, 230), noise: .03, paceNoise: .01, wet: .88, config: fuelOnly}
+	r := r13Race{seed: seed, dur: u(1500, 9000), pace: u(75, 230), noise: .03, paceNoise: .01, wet: .88}
 	r.stint = u(9, 34)
 	if seed%2 == 0 {
 		r.laps = max(8, int(r.dur/r.pace))
@@ -71,7 +71,7 @@ var r13Families = []r13Family{
 	{"fotos perdidas 1-20 s", func(r *r13Race, g *rand.Rand) { r.losses = r13Spans(r, g, 20, 1, 20) }},
 	{"contador adelantado", func(r *r13Race, g *rand.Rand) { r.early = .5 + 2*g.Float64(); r.step = .5 }},
 	{"sin longitud y contador adelantado", func(r *r13Race, g *rand.Rand) { r.early, r.noLength, r.step = 1.5, true, .5 }},
-	{"energía virtual limita", func(r *r13Race, g *rand.Rand) { r.ve, r.config = .8+.15*g.Float64(), Config{} }},
+	{"energía virtual limita", func(r *r13Race, g *rand.Rand) { r.ve = .8 + .15*g.Float64() }},
 	{"abierto a mitad", func(r *r13Race, g *rand.Rand) { r.open = .2 + .6*g.Float64() }},
 	{"para en la primera, carga Target", func(r *r13Race, g *rand.Rand) { r.first = true }},
 	{"para en la primera, carga Add", func(r *r13Race, g *rand.Rand) { r.first, r.add = true, true }},

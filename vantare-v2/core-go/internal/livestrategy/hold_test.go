@@ -21,7 +21,7 @@ func TestAmarillaConservaElConsejo(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := photo()
-			e := New(fuelOnly)
+			e := New(Config{})
 			if a := e.Update(&p, 0); a.Action != Finish {
 				t.Fatalf("%+v", a)
 			}
@@ -48,7 +48,7 @@ func TestAmarillaDiceLoSeguro(t *testing.T) {
 		sure  bool
 	}{{12, false}, {60, true}} {
 		p := photo()
-		e := New(fuelOnly)
+		e := New(Config{})
 		p.State.Session.LapsTotal.Value, p.State.Session.LapsRemaining.Value = tc.total, tc.total-3
 		p.State.Player.Fuel.LevelL.Value = 14
 		if a := e.Update(&p, 0); a.Action != Stop {
@@ -65,7 +65,7 @@ func TestAmarillaDiceLoSeguro(t *testing.T) {
 // Bajo amarilla se empeora en el acto y nunca se mejora.
 func TestAmarillaNoAfirmaQueLlegas(t *testing.T) {
 	p := photo()
-	e := New(fuelOnly)
+	e := New(Config{})
 	e.Update(&p, 0)
 	yellow(&p)
 	p.State.Player.Fuel.LevelL.Value = 13.5
@@ -80,7 +80,7 @@ func TestAmarillaNoAfirmaQueLlegas(t *testing.T) {
 
 func TestHuecoCortoYDatosCaducados(t *testing.T) {
 	p := photo()
-	e := New(fuelOnly)
+	e := New(Config{})
 	e.Update(&p, 0)
 	for _, tc := range []struct {
 		at   time.Duration
@@ -105,7 +105,7 @@ func TestHuecoCortoYDatosCaducados(t *testing.T) {
 
 func TestLluvia(t *testing.T) {
 	p := photo()
-	e := New(fuelOnly)
+	e := New(Config{})
 	p.State.Session.LapsTotal.Value = 40
 	p.State.Player.Fuel.History = [10]domain.FuelLap{}
 	p.State.Player.Fuel.CapacityL.Value = 100

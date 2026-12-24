@@ -29,10 +29,7 @@ const (
 // Reserve admite litros o fracción de energía, más vueltas al ritmo medido.
 type Reserve struct{ Amount, Laps float64 }
 
-type Config struct {
-	Fuel, Energy Reserve
-	FuelOnly     bool // Solo si se sabe que la energía no limita a este coche.
-}
+type Config struct{ Fuel, Energy Reserve }
 
 // WithHubReserve toma la reserva del plan aceptado. El Hub expresa VE en puntos.
 func (c Config) WithHubReserve(plan strategy.ReserveStatus) Config {
@@ -207,6 +204,11 @@ func (e *Engine) Update(photo *domain.Snapshot, now time.Duration) Advice {
 	}
 	e.observeWeather(&s.Session.Weather, at.laps)
 
+	use := domain.EnergyUnknown
+	if car.Class != nil {
+		use = domain.VirtualEnergy(car.Class.Name)
+	}
+	hasEnergy := use == domain.EnergyUsed
 	f := &s.Player.Fuel
 	level, capacity, fuelOK := levels(f.LevelL, f.CapacityL)
 	energy, _, energyOK := levels(f.Energy, domain.Reliable(1.0))
@@ -220,11 +222,14 @@ func (e *Engine) Update(photo *domain.Snapshot, now time.Duration) Advice {
 	if !fuelOK {
 		return e.hold("falta nivel o capacidad de combustible", now)
 	}
-	if !e.config.FuelOnly && !energyOK {
+	if use == domain.EnergyUnknown {
+		return e.hold("no se sabe si este coche usa energía virtual", now)
+	}
+	if hasEnergy && !energyOK {
 		return e.hold("falta nivel de energía virtual", now)
 	}
 	after, afterVE := e.fuel.samples(e.wetLap+1, always), e.energy.samples(e.wetLap+1, always)
-	if e.waitWet && after.count >= minSamples && (e.config.FuelOnly || afterVE.count >= minSamples) {
+	if e.waitWet && after.count >= minSamples && (!hasEnergy || afterVE.count >= minSamples) {
 		// Ya hay bastante medido con la pista de ahora: lo de antes no vale.
 		e.waitWet = false
 		e.fuel.keep(e.wetLap + 1)
@@ -244,19 +249,22 @@ func (e *Engine) Update(photo *domain.Snapshot, now time.Duration) Advice {
 	}
 	fuel := makeTank(level, capacity, e.fuel.used(), at, fuelSamples, f.PerLapL, e.config.Fuel)
 	var ve tank
-	if !e.config.FuelOnly {
+	if hasEnergy {
 		ve = makeTank(energy, 1, e.energy.used(), at, energySamples, f.EnergyPerLap, e.config.Energy)
 	}
 	if e.waitWet { // hasta entonces, el peor consumo de los dos
 		fuel.atLeast(e.fuel.samples(0, e.wetLap))
 		fuel.atLeast(after)
-		if !e.config.FuelOnly {
+		if hasEnergy {
 			ve.atLeast(e.energy.samples(0, e.wetLap))
 			ve.atLeast(afterVE)
 		}
 	}
-	if fuel.rate == 0 || (!e.config.FuelOnly && ve.rate == 0) {
+	if fuel.rate == 0 {
 		return e.hold("faltan vueltas limpias de consumo", now)
+	}
+	if hasEnergy && ve.rate == 0 {
+		return e.hold("falta consumo de energía virtual", now)
 	}
 	if !fuel.valid() || (ve.rate > 0 && !ve.valid()) {
 		return e.hold("consumo o reserva fuera de capacidad", now)

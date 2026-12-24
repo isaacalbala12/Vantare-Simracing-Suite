@@ -49,13 +49,11 @@ func defectiveRace(seed uint64, silences *reasonCount) (strategyScore, error) {
 	r := r11Nueva(seed, r11Ajustes{})
 	rng := rand.New(rand.NewPCG(seed, 5))
 	byLaps, energy := seed%3 == 0, seed%2 == 0
-	config := quarterLap
-	config.FuelOnly = !energy
 	meter := strategyMeter{reserveLaps: .25, fuelOnly: true} // la energía va con los litros
 	me := &r.coches[r.jugador]
 	limit := r.abre + r.dura*(.7+.25*rng.Float64())
 	lapLimit := int32(6 + rng.IntN(7))
-	engine := livestrategy.New(config)
+	engine := livestrategy.New(quarterLap)
 	nucleus := core.New(1)
 	defer nucleus.Close()
 	events := make([]lmu.ReplayEvent, 0, int(3*(r.abre+r.dura)/r11Paso))
@@ -122,6 +120,12 @@ func defectiveRace(seed uint64, silences *reasonCount) (strategyScore, error) {
 			continue
 		}
 		nucleus.Latest(&photo)
+		if car := photo.State.PlayerCar(); car != nil { // el piloto sale de cualquier clase
+			car.Class = &domain.Class{Name: "LMP2"}
+			if energy {
+				car.Class.Name = "LMGT3"
+			}
+		}
 		if energy && photo.State.Player != nil {
 			if r.pasos%(5*r11Scoring) == 0 { // la REST va por su cuenta y baila
 				veShown = min(1, me.litros/me.cap+.002*rng.Float64())

@@ -120,6 +120,10 @@ func r13Run(r r13Race) (s r13Score) {
 	player := domain.Player{Car: 1}
 	o := domain.Observation{State: domain.State{SourceState: domain.SourceStateLive, Player: &player, Cars: make([]domain.Car, len(cars)),
 		Session: domain.Session{ID: 1, Kind: domain.Reliable(domain.SessionKind{Tag: domain.SessionKindRace})}}}
+	class := &domain.Class{Name: "LMP2"}
+	if r.ve > 0 {
+		class.Name = "LMGT3"
+	}
 	if !r.noLength {
 		o.State.Session.TrackLengthM = domain.Reliable(5000.0)
 	}
@@ -350,7 +354,7 @@ func r13Run(r r13Race) (s r13Score) {
 			if r.early > 0 && (1-c.done)*c.lapS < r.early {
 				laps++
 			}
-			o.State.Cars[i] = domain.Car{ID: domain.CarID(i + 1), Position: domain.Reliable(uint32(p + 1)), Laps: domain.Reliable(uint32(laps)),
+			o.State.Cars[i] = domain.Car{ID: domain.CarID(i + 1), Class: class, Position: domain.Reliable(uint32(p + 1)), Laps: domain.Reliable(uint32(laps)),
 				InPits: domain.Reliable(i == 0 && (in || garage)), LapDistanceM: domain.Reliable(math.Mod(c.done, 1) * 5000), EstimatedLapS: domain.Reliable(c.lapS)}
 			if i > 0 {
 				o.State.Cars[i].EstimatedLapS.Value = r.rivals[i-1].pace

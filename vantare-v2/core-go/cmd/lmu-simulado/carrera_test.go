@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"sync"
 	"testing"
 	"time"
 
@@ -10,15 +11,22 @@ import (
 	"vantare/core/internal/lmu"
 )
 
+// plantilla47 se lee una vez para todas las pruebas, que no la cambian.
+var plantilla47 = sync.OnceValues(func() (*plantilla, error) {
+	return cargarPlantilla("../../../testdata/rust-port/lmu47-high-rate-60s.tar.gz")
+})
+
 // Veinte minutos de carrera pasan por el traductor real sin un solo rechazo y
 // con lo que tiene que pasar: vueltas, adelantamientos, doblados y boxes.
 func TestCarreraCreibleParaElNucleo(t *testing.T) {
-	p, err := cargarPlantilla("../../../testdata/rust-port/lmu47-high-rate-60s.tar.gz")
+	t.Parallel()
+	p, err := plantilla47()
 	if err != nil {
 		t.Fatal(err)
 	}
 	r := nuevaCarrera(p, 7, 10)
 	gemela := nuevaCarrera(p, 7, 10)
+	gemela.soloED = true // y con la clasificación, la imagen es la misma
 	for range 600 {
 		r.avanzar()
 		gemela.avanzar()

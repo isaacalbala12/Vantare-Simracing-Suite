@@ -28,13 +28,45 @@ type Peer struct {
 
 // IsImage compara las rutas reales (alias, nombres cortos, uniones y enlaces
 // resueltos). Si alguna no se puede resolver, no hay confianza.
-func (p Peer) IsImage(expected string) bool {
+func (p Peer) IsImage(expected string) bool { return p.IsAny(expected) }
+
+// IsAny es IsImage contra varias rutas. Empieza por la escrita igual, que casi
+// siempre es la buena: cada comparación abre un ejecutable en disco, y los
+// derechos se leen cuatro veces por segundo desde cada proceso.
+func (p Peer) IsAny(expected ...string) bool {
 	image, err := finalPath(p.Image)
 	if err != nil {
 		return false
 	}
-	want, err := finalPath(expected)
-	return err == nil && equalFoldASCII(image, want)
+	for _, same := range []bool{true, false} {
+		for _, path := range expected {
+			if equalFoldASCII(path, p.Image) != same {
+				continue
+			}
+			if want, err := finalPath(path); err == nil && equalFoldASCII(image, want) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// growing llama a read con un búfer que basta para casi cualquier ruta y, si
+// dice que no, con el máximo de Windows.
+func growing(read func([]uint16) (int, error)) (string, error) {
+	buf := make([]uint16, windows.MAX_PATH)
+	n, err := read(buf)
+	if errors.Is(err, windows.ERROR_INSUFFICIENT_BUFFER) || err == nil && n >= len(buf) {
+		buf = make([]uint16, 32*1024)
+		n, err = read(buf)
+	}
+	if err != nil {
+		return "", err
+	}
+	if n >= len(buf) {
+		return "", os.ErrInvalid
+	}
+	return windows.UTF16ToString(buf[:n]), nil
 }
 
 // finalPath es Path::canonicalize de Rust: la ruta que Windows da del fichero
@@ -57,15 +89,10 @@ func finalPath(path string) (string, error) {
 		return "", err
 	}
 	defer windows.CloseHandle(h)
-	buf := make([]uint16, 32*1024)
-	n, err := windows.GetFinalPathNameByHandle(h, &buf[0], uint32(len(buf)), 0)
-	if err != nil {
-		return "", err
-	}
-	if n >= uint32(len(buf)) {
-		return "", os.ErrInvalid
-	}
-	return windows.UTF16ToString(buf[:n]), nil
+	return growing(func(buf []uint16) (int, error) {
+		n, err := windows.GetFinalPathNameByHandle(h, &buf[0], uint32(len(buf)), 0)
+		return int(n), err
+	})
 }
 
 func equalFoldASCII(a, b string) bool {
@@ -92,12 +119,15 @@ func peer(pid uint32) (Peer, error) {
 		return Peer{}, err
 	}
 	defer windows.CloseHandle(h)
-	var buf [32 * 1024]uint16
-	size := uint32(len(buf))
-	if err = windows.QueryFullProcessImageName(h, 0, &buf[0], &size); err != nil {
+	image, err := growing(func(buf []uint16) (int, error) {
+		size := uint32(len(buf))
+		err := windows.QueryFullProcessImageName(h, 0, &buf[0], &size)
+		return int(size), err
+	})
+	if err != nil {
 		return Peer{}, err
 	}
-	return Peer{pid, windows.UTF16ToString(buf[:size])}, nil
+	return Peer{pid, image}, nil
 }
 
 // Event es una señal de parada de reinicio manual. El handle tiene un solo

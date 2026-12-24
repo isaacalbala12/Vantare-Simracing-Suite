@@ -250,7 +250,7 @@ func isQuality(t reflect.Type) bool {
 }
 
 func qualityDecoder(t reflect.Type) jsonx.Decoder {
-	value := t.Field(1).Type
+	value := wire.Of(t.Field(1).Type)
 	return func(r *jsonx.Reader, v reflect.Value) error {
 		if r.Peek() != '{' {
 			text, err := r.Text()
@@ -281,7 +281,7 @@ func qualityDecoder(t reflect.Type) jsonx.Decoder {
 			return protocol("calidad desconocida")
 		}
 		v.Field(0).SetUint(uint64(level))
-		if err := wire.Of(value)(r, v.Field(1)); err != nil {
+		if err := value(r, v.Field(1)); err != nil {
 			return err
 		}
 		if r.Next('}') {
@@ -297,6 +297,7 @@ type signalled struct {
 	index  []int
 	signal Signal
 	absent bool
+	single bool // es una calidad, no una lista ni otra cosa
 }
 
 var signalCache sync.Map // reflect.Type -> []signalled
@@ -309,7 +310,7 @@ func signalsOf(t reflect.Type) []signalled {
 	for _, m := range jsonx.Members(t) {
 		if name, ok := m.Field.Tag.Lookup("signal"); ok {
 			signal := Signal(slices.Index(signalNames[:], name))
-			list = append(list, signalled{m.Index, signal, m.Field.Tag.Get("absent") == "true"})
+			list = append(list, signalled{m.Index, signal, m.Field.Tag.Get("absent") == "true", isQuality(m.Field.Type)})
 		}
 	}
 	s, _ := signalCache.LoadOrStore(t, list)
@@ -333,7 +334,11 @@ func marking(t reflect.Type) jsonx.Decoder {
 	object := wire.Object(t)
 	return func(r *jsonx.Reader, v reflect.Value) error {
 		for _, s := range signalsOf(t) {
-			if !s.absent {
+			switch {
+			case s.absent:
+			case s.single:
+				v.FieldByIndex(s.index).Field(0).SetUint(uint64(notRequested))
+			default:
 				markNotRequested(v.FieldByIndex(s.index))
 			}
 		}
@@ -369,6 +374,9 @@ func restoreFields[T any](target, previous *T, requested, delivered Demand) erro
 		field := current.FieldByIndex(m.index)
 		switch {
 		case delivered.Contains(m.signal):
+			if m.single && field.Field(0).Uint() != uint64(notRequested) {
+				continue
+			}
 			if settle(field) && !m.absent {
 				return protocol("señal entregada marcada como no pedida")
 			}

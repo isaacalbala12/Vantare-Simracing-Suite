@@ -379,8 +379,11 @@ func startFeed(readPolicy func(*pipe.Event) (Policy, error),
 	}
 	f := &Feed{stop: stop, initial: make(chan struct{})}
 	f.workers.Go(func() {
-		// Sin lector no hay quien revoque: la política se retira con él.
-		defer guard.Catch("lector de derechos", f.forget)
+		// Sin lector no hay quien revoque: la política se retira con él, y antes de
+		// anotar el pánico en disco, que puede tardar.
+		defer guard.Catch("lector de derechos", nil)
+		done := false
+		defer forgetUnless(&done, f.forget)
 		var cursor cursorRights
 		for first := true; !stop.IsSet(); first = false {
 			policy, err := readPolicy(stop)
@@ -389,15 +392,18 @@ func startFeed(readPolicy func(*pipe.Event) (Policy, error),
 				close(f.initial)
 			}
 			if stop.Wait(feedPeriod) {
-				return
+				break
 			}
 		}
+		done = true
 	})
 	if readAccount == nil {
 		return f, nil
 	}
 	f.workers.Go(func() {
-		defer guard.Catch("lector de cuenta", f.forgetAccount)
+		defer guard.Catch("lector de cuenta", nil)
+		done := false
+		defer forgetUnless(&done, f.forgetAccount)
 		var probe accountProbe
 		for !stop.IsSet() {
 			var epoch uint64
@@ -422,11 +428,18 @@ func startFeed(readPolicy func(*pipe.Event) (Policy, error),
 			}
 			f.mu.Unlock()
 			if stop.Wait(feedPeriod) {
-				return
+				break
 			}
 		}
+		done = true
 	})
 	return f, nil
+}
+
+func forgetUnless(done *bool, forget func()) {
+	if !*done {
+		forget()
+	}
 }
 
 // Policy es la última política vigente; si no la hay, ningún derecho.

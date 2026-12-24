@@ -670,7 +670,7 @@ fn grande(t: &Taller, a: &Ajustes, ancho: f32, y: f32) -> Vec<Value> {
         }],
     });
     // La predicha comparte la línea de base de la cifra grande.
-    let (bajo, alto_texto) = (12.0, alto - 6.0);
+    let (hasta_la_base, alto_texto) = (12.0, alto - 6.0);
     let menudo = t.cuerpo(o.n("fonts.small"), alto_texto, &o.c("muted"));
     let predicha = t.mono(o.n("fonts.mono"), alto_texto, &o.c("text"));
     let mut hijos = vec![
@@ -684,7 +684,7 @@ fn grande(t: &Taller, a: &Ajustes, ancho: f32, y: f32) -> Vec<Value> {
                 "tipo": "caja", "id": "detalles", "capa": true,
                 "estilo": {
                     "direccion": "fila", "encoger": 0, "alinear": "inicio",
-                    "relleno": [o.px(bajo), 0, 0, 0],
+                    "relleno": [o.px(hasta_la_base), 0, 0, 0],
                 },
                 "hijos": [
                     t.suelto("detalle", "{detalle}", alto_texto, &menudo, false),
@@ -697,7 +697,7 @@ fn grande(t: &Taller, a: &Ajustes, ancho: f32, y: f32) -> Vec<Value> {
         hijos.push(t.fijo(
             "vuelta",
             "{vuelta}",
-            (margen, bajo, interior, alto_texto),
+            (margen, hasta_la_base, interior, alto_texto),
             &menudo,
             ("fin", false),
         ));

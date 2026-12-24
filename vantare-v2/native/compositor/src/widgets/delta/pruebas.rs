@@ -559,6 +559,20 @@ fn nada_se_sale_de_su_sitio() {
     }
 }
 
+/// Rajdhani va un punto más abajo que las demás letras, también en fila.
+#[test]
+fn el_numero_grande_va_en_su_linea() {
+    let foto = &escena("delta-vantare")[0];
+    for tamano in ["bar", "expanded"] {
+        let d = pintado(&con_tamano(tamano), foto).1;
+        let y = d.iter().find_map(|d| match d {
+            Dibujo::Texto { caja, texto, .. } if texto == "\u{2212}0.214" => Some(caja.y),
+            _ => None,
+        });
+        assert_eq!(y, Some(1.0), "{tamano}");
+    }
+}
+
 #[test]
 fn datos_raros() {
     let base = escena("delta-default").remove(0);

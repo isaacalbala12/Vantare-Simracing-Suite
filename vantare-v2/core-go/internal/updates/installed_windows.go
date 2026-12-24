@@ -24,6 +24,8 @@ type Installer struct {
 	Session func(root string, args []string, binDir string) (int, error)
 	// Signal avisa a la instancia en marcha.
 	Signal func(kind, instance string) error
+	// Version es la del lanzador, para su registro.
+	Version string
 	// OfferRepair pregunta al usuario si quiere reparar.
 	OfferRepair func() error
 	// AskPrevious pregunta si se abre la versión anterior, con sus datos de date.
@@ -124,6 +126,7 @@ func (i *Installer) Run(args []string) (int, error) {
 	}
 	switch args[0] {
 	case "--root":
+		keepLog(args[2], i.Version)
 		return i.boot(args[2], background)
 	case "--session":
 		return i.session(args[2])

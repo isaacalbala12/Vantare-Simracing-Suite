@@ -1,6 +1,7 @@
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import type {
   CalendarAlerts,
+  CalendarSchedule,
   CalendarView,
 } from "../../../contract/generated/calendar";
 import { Glyph } from "../../assets/icons/Glyph";
@@ -42,6 +43,8 @@ export function Agenda({
   expired,
   state,
   onState,
+  only,
+  onOnly,
   canFollow,
   onFollow,
   onSeries,
@@ -56,6 +59,9 @@ export function Agenda({
   expired: boolean;
   state: AgendaState;
   onState: (value: AgendaState) => void;
+  /** «Todas» o «Favoritas»: el mismo filtro que en Próximas. */
+  only: string;
+  onOnly: (value: string) => void;
   canFollow: boolean;
   onFollow: (id: string, followed: boolean) => void;
   onSeries: (id: string) => void;
@@ -79,6 +85,16 @@ export function Agenda({
       offset: Math.round((at - civilDay(now, 0, utc)) / 86_400_000),
     });
   const published = [view.official, view.previous, view.fallback];
+  const filtered = (schedule: CalendarSchedule) =>
+    only === "all"
+      ? schedule
+      : {
+          ...schedule,
+          series: schedule.series.filter((series) =>
+            view.following.includes(series.id),
+          ),
+        };
+  const none = <p className="v-cal-note">{text.agenda.noFavorites}</p>;
   let title: string, detail: string, body: ReactNode;
   const empty = (past: boolean) => (
     <p className="v-cal-note">
@@ -100,9 +116,14 @@ export function Agenda({
       (s) =>
         s && Date.parse(s.validFrom) < next && Date.parse(s.validUntil) > day,
     );
-    body = schedule ? (
+    const list = schedule && filtered(schedule);
+    body = !list ? (
+      empty(offset < 0)
+    ) : !list.series.length ? (
+      none
+    ) : (
       <DayGrid
-        schedule={schedule}
+        schedule={list}
         day={day}
         alerts={alerts}
         following={view.following}
@@ -113,8 +134,6 @@ export function Agenda({
         onFollow={onFollow}
         onOpen={onOpen}
       />
-    ) : (
-      empty(offset < 0)
     );
   } else if (span === "week") {
     const date = new Date(now);
@@ -133,9 +152,14 @@ export function Agenda({
       (s) => s && Date.parse(s.validFrom) === start,
     );
     detail = offset < 0 && schedule ? text.agenda.past : text.agenda.weekDetail;
-    body = schedule ? (
+    const list = schedule && filtered(schedule);
+    body = !list ? (
+      empty(offset < 0)
+    ) : !list.series.length ? (
+      none
+    ) : (
       <WeekGrid
-        schedule={schedule}
+        schedule={list}
         dates={dates}
         alerts={alerts}
         following={view.following}
@@ -150,8 +174,6 @@ export function Agenda({
         onOpen={offset < 0 ? undefined : onOpen}
         onDay={openDay}
       />
-    ) : (
-      empty(offset < 0)
     );
   } else {
     const model = monthWeeks(
@@ -185,6 +207,17 @@ export function Agenda({
         detail={detail}
         actions={
           <>
+            {span !== "month" && (
+              <Segmented
+                label={text.filters.label}
+                value={only}
+                onChange={onOnly}
+                options={[
+                  { value: "all", label: text.filters.all },
+                  { value: "favorites", label: text.filters.favorites },
+                ]}
+              />
+            )}
             <IconButton
               label={text.agenda.previous}
               onClick={() => go(offset - 1)}

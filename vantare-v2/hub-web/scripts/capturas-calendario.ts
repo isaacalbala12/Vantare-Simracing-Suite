@@ -45,6 +45,8 @@ const states: Record<string, { scene?: string; time?: string; step?: Step }> = {
   ics: { step: click("Llevar a mi calendario") },
   semana: { step: tab("Semana y mes") },
   dia: { step: span("Día") },
+  "semana-favoritas": { step: tab("Semana y mes", click("Favoritas")) },
+  "dia-favoritas": { step: tab("Semana y mes", click("Día", "Favoritas")) },
   mes: { step: span("Mes") },
   "mis-carreras": { step: tab("Mis carreras y avisos") },
   eventos: { step: tab("Eventos") },

@@ -118,6 +118,7 @@ export const calendarHubText = {
     past: "Semana pasada, solo para repasar.",
     missingPast: "No guardamos ese horario, solo lo que corriste.",
     unpublished: "LMU todavía no ha publicado ese horario.",
+    noFavorites: "Aún no sigues ninguna serie de este horario.",
     series: "Serie",
     departures: "Salidas",
     none: "ninguna",

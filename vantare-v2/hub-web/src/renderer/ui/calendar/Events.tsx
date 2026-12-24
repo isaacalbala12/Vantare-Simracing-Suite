@@ -17,6 +17,7 @@ import { Fill } from "../kit/Fill";
 import { PageHead } from "../kit/Page";
 import { Empty } from "../kit/State";
 import { capital, classNames, dayName, raceLength } from "./format";
+import { LaunchButton } from "./LaunchButton";
 import { Phases } from "./Phases";
 
 const session = (series: CalendarSchedule["series"][number], name: string) =>
@@ -208,6 +209,7 @@ export function Events({
                   )}
                 </div>
                 <footer className="v-cal-panel-foot">
+                  <LaunchButton />
                   <Button onClick={() => onSheet(series.id, next)}>
                     {text.events.sheet}
                   </Button>

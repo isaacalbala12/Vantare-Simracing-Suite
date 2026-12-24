@@ -295,6 +295,7 @@ function AgendaHarness({
   const [state, setState] = useState<AgendaState>(
     initial ?? { span: "week", offset: 0 },
   );
+  const [only, setOnly] = useState("all");
   return (
     <Agenda
       view={view()}
@@ -310,6 +311,8 @@ function AgendaHarness({
       {...props}
       state={state}
       onState={setState}
+      only={only}
+      onOnly={setOnly}
     />
   );
 }
@@ -363,6 +366,63 @@ it("shows the day with every departure of an event and moves day by day", () => 
   );
   fireEvent.click(screen.getByRole("button", { name: text.agenda.next }));
   expect(title()).toBe("Viernes 9 de octubre");
+});
+it.each(["week", "day"] as const)(
+  "filters the %s by favorites and keeps the filter when moving",
+  (span) => {
+    const stars = () =>
+      screen.queryAllByRole("button", { name: /^Alternar favorita:/u });
+    const first = show(<AgendaHarness initial={{ span, offset: 0 }} />);
+    expect(stars().length).toBeGreaterThan(3);
+    fireEvent.click(
+      screen.getByRole("button", { name: text.filters.favorites }),
+    );
+    expect(stars()).toHaveLength(3);
+    for (const star of stars())
+      expect(star.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: text.agenda.previous }));
+    fireEvent.click(screen.getByRole("button", { name: text.agenda.today }));
+    expect(stars()).toHaveLength(3);
+    first.unmount();
+    show(
+      <AgendaHarness
+        initial={{ span, offset: 0 }}
+        view={{ ...view(), following: [] }}
+      />,
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: text.filters.favorites }),
+    );
+    expect(stars()).toHaveLength(0);
+    expect(screen.getByText(text.agenda.noFavorites)).toBeTruthy();
+  },
+);
+it("launches from Mis carreras and from every event, and says why it cannot", () => {
+  const start = vi.fn();
+  race.value = { ...race.value, start };
+  const launch = { name: /^Lanzar/u };
+  const first = show(mine());
+  // Solo la primera de lo que viene: es la que se corre ahora.
+  fireEvent.click(screen.getByRole("button", launch));
+  expect(start).toHaveBeenCalledOnce();
+  first.unmount();
+  const second = show(events());
+  const cards = screen.getAllByRole("article");
+  expect(screen.getAllByRole("button", launch)).toHaveLength(cards.length);
+  fireEvent.click(within(cards[0]).getByRole("button", launch));
+  expect(start).toHaveBeenCalledTimes(2);
+  second.unmount();
+  race.value = { ...race.value, block: { reason: "Ya estás en pista" } };
+  for (const node of [mine(), events()]) {
+    const shown = show(node);
+    const button = screen.getAllByRole("button", launch)[0];
+    expect(button).toHaveProperty("disabled", true);
+    expect(button.getAttribute("aria-describedby")).toBeTruthy();
+    expect(screen.getAllByText("Ya estás en pista").length).toBeGreaterThan(0);
+    fireEvent.click(button);
+    shown.unmount();
+  }
+  expect(start).toHaveBeenCalledTimes(2);
 });
 it("shows the month, opens a day and an event, and navigates", () => {
   const open = vi.fn();

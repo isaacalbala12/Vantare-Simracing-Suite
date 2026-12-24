@@ -364,6 +364,8 @@ export default function CalendarEntry() {
           expired={health === "expired"}
           state={agenda}
           onState={setAgenda}
+          only={filters.only}
+          onOnly={(only) => setFilters({ ...filters, only })}
           canFollow={preferences.canFollow}
           onFollow={follow}
           onSeries={openSerie}

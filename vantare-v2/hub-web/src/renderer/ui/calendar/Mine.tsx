@@ -17,6 +17,7 @@ import { clock } from "../calendarDate";
 import { Segmented } from "../Forms";
 import { Empty } from "../kit/State";
 import { capital, dayName, hhmm, raceLength } from "./format";
+import { LaunchButton } from "./LaunchButton";
 
 /** Lo que corriste, lo que tienes por delante y tus avisos. */
 export function Mine({
@@ -127,8 +128,8 @@ export function Mine({
             />
           </div>
           {!ahead.length && <p className="v-cal-note">{text.mine.nothing}</p>}
-          {ahead.map((day) =>
-            day.entries.map((entry) => {
+          {ahead.map((day, group) =>
+            day.entries.map((entry, index) => {
               const at = entry.starts[0];
               return (
                 <div
@@ -154,6 +155,7 @@ export function Mine({
                           : `${circuit(entry.series.track).name}, ${raceLength(entry.series)}, ${text.mine.event(entry.starts.length)}`}
                     </small>
                   </span>
+                  {group === 0 && index === 0 && <LaunchButton size="sm" />}
                   <Button
                     size="sm"
                     variant="ghost"

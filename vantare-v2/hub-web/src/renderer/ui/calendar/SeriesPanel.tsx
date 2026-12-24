@@ -35,6 +35,7 @@ import { clock } from "../calendarDate";
 import { Switch } from "../Forms";
 import { Fill } from "../kit/Fill";
 import { classNames, dayName, hhmm, tierName } from "./format";
+import { LaunchButton } from "./LaunchButton";
 import { Phases } from "./Phases";
 import "./calendar.css";
 
@@ -78,7 +79,6 @@ export function SeriesPanel({
 }) {
   const race = useRace();
   const navigate = useUi((state) => state.navigate);
-  const hint = useId();
   const mine = race.next?.series.id === series.id ? race.next.at : undefined;
   const picks = detailDepartures(schedule, series, now, limit).slice(0, 8);
   // Tu próxima carrera siempre está, aunque salga después de las que caben.
@@ -312,24 +312,7 @@ export function SeriesPanel({
       <footer className="v-cal-panel-foot">
         {isNext ? (
           <>
-            <Button
-              variant="primary"
-              disabled={!!race.block}
-              title={race.block?.reason}
-              aria-describedby={race.block ? hint : undefined}
-              onClick={race.start}
-            >
-              <Glyph name="play" size={15} />
-              {text.panel.racing}
-              {race.profile?.favorite && (
-                <kbd>{calendarText.launchShortcut}</kbd>
-              )}
-            </Button>
-            {race.block && (
-              <span className="v-sr-only" id={hint}>
-                {race.block.reason}
-              </span>
-            )}
+            <LaunchButton shortcut />
             {race.program && (
               <span data-calendar-program>
                 <Button

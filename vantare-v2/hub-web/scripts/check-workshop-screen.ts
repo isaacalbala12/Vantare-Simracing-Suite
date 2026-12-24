@@ -420,6 +420,15 @@ export async function checkWorkshopScreen(
         // Base UI's nonmodal portal redirects focus from these hidden sentinels.
         if (trigger)
           axe.exclude('[data-base-ui-focus-guard][aria-hidden="true"]');
+        // Sin lista abierta no puede quedar ninguno: la que se acaba de cerrar
+        // tarda un poco en desmontarse, y si no lo hace es un fallo.
+        else
+          await until(
+            async () =>
+              (await page.locator("[data-base-ui-focus-guard]").count()) === 0,
+            5000,
+            `closed picker unmounted (Workshop ${scheme}/${shot})`,
+          );
         assert.deepEqual(
           (await axe.analyze()).violations,
           [],

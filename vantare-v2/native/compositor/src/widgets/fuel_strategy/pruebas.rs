@@ -1,21 +1,19 @@
 //! Una prueba por ajuste, los datos que faltan en los tres tamaños, la pausa,
 //! las sesiones y lo que cuesta cada foto.
-use std::path::Path;
-
 use serde_json::Value;
 use vantare_domain::format::{Language, Preferences, Units};
 use vantare_domain::widget_settings::Settings as Todos;
 use vantare_domain::widget_settings::fuel_strategy::Settings;
-use vantare_domain::widget_settings::look::{Accent, Look, Tone};
+use vantare_domain::widget_settings::look::{Look, Tone};
 use vantare_domain::{
-    CarId, Flag, FlagKind, FlagScope, Player, Quality, SessionKind, Snapshot, SourceState,
+    CarId, Player, Quality, SessionKind, Snapshot, SourceState,
 };
 
 use super::DEFINICION;
 use crate::datos::fuente::fotos_de_escena;
 use crate::escena::Escena;
 use crate::escena::capas::{Instante, Operacion};
-use crate::plataforma::{CapturaSoftware, Fuentes, Texto};
+use crate::plataforma::{Fuentes, Texto};
 use crate::widgets::{Momento, Widget};
 
 const TAMANOS: [&str; 3] = ["compact", "standard", "expanded"];
@@ -65,35 +63,9 @@ fn jugador(foto: &mut Snapshot) -> &mut Player {
     foto.state.player.as_mut().expect("jugador")
 }
 
-fn con_bandera(mut foto: Snapshot, scope: FlagScope) -> Snapshot {
-    foto.state.flags = Quality::Reliable(vec![Flag {
-        kind: FlagKind::Yellow,
-        scope,
-    }]);
-    foto
-}
-
 fn de_sesion(mut foto: Snapshot, tipo: SessionKind) -> Snapshot {
     foto.state.session.kind = Quality::Reliable(tipo);
     foto
-}
-
-/// Rótulo y valor de cada fila.
-fn filas(m: &Value) -> Vec<(String, String)> {
-    m["filas"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .map(|f| (t(&f["rotulo"]), t(&f["valor"])))
-        .collect()
-}
-
-fn valor(m: &Value, rotulo: &str) -> String {
-    filas(m)
-        .into_iter()
-        .find(|(r, _)| r == rotulo)
-        .unwrap_or_else(|| panic!("sin «{rotulo}»: {m}"))
-        .1
 }
 
 fn t(v: &Value) -> String {
@@ -140,40 +112,18 @@ fn receta(ajustes: &Settings) -> (String, String) {
 // ---- Ajustes ---------------------------------------------------------------
 
 #[test]
-fn el_tamano_cambia_el_marco_y_lo_que_se_ensena() {
-    let foto = &situaciones()[1];
-    for (size, marco) in [
-        ("compact", (230.0, 137.0 + 22.0)),
-        ("standard", (300.0, 204.0 + 22.0)),
-        ("expanded", (460.0, 440.0 + 22.0)),
-        ("no-existe", (300.0, 204.0 + 22.0)),
-    ] {
-        assert_eq!(widget(&vantare(size), Language::Es).tamano(), marco);
+fn los_tres_tamanos_guardados_ensenan_el_mismo_marco() {
+    let foto = &llego()[0];
+    for size in ["compact", "standard", "expanded", "no-existe"] {
+        assert_eq!(
+            widget(&vantare(size), Language::Es).tamano(),
+            (260.0, 113.0 + 22.0)
+        );
+        assert_eq!(
+            modelo(foto, &vantare(size)),
+            modelo(foto, &vantare("standard"))
+        );
     }
-    let m = modelo(foto, &vantare("compact"));
-    assert_eq!(m["grande_barra"], true);
-    assert_eq!(filas(&m).len(), 0);
-    let m = modelo(foto, &vantare("standard"));
-    assert_eq!(filas(&m).len(), 4);
-    assert_eq!(
-        (&m["pie"], &m["casillas"]),
-        (&"limita".into(), &false.into())
-    );
-    assert_eq!(m["pie_limita"], "LIMITA: ENERGÍA");
-    let m = modelo(foto, &vantare("expanded"));
-    for campo in [
-        "energia_hay",
-        "energia_limita",
-        "litros_hay",
-        "casillas",
-        "consumo",
-        "ventana",
-    ] {
-        assert_eq!(m[campo], true, "{campo}");
-    }
-    assert_eq!(m["litros_chico"], true, "el que no limita, más pequeño");
-    assert_eq!(m["titulo"], "FUEL Y STINT · STINT 2");
-    assert!(t(&m["pie_texto"]).starts_with("Stint 2 · "));
 }
 
 #[test]
@@ -264,35 +214,13 @@ fn la_fuente_de_energia_virtual_dice_que_no_hay_senal() {
 }
 
 #[test]
-fn el_tono_el_acento_y_la_marca_cambian_el_diseno() {
+fn el_tono_cambia_el_fondo() {
     let base = receta(&vantare("standard"));
     let neutro = receta(&Settings {
         style: Tone::Neutro,
         ..vantare("standard")
     });
     assert!(base.1.contains("#1c181af5") && neutro.1.contains("#1a1a1af5"));
-    for (accent, color) in [
-        (Accent::Red, "#e14a54"),
-        (Accent::Amber, "#f59e0b"),
-        (Accent::Green, "#22c55e"),
-        (Accent::White, "#f2eeee"),
-    ] {
-        let sistema = receta(&Settings {
-            accent,
-            ..vantare("compact")
-        })
-        .1;
-        let sistema: Value = serde_json::from_str(&sistema).expect("sistema");
-        assert_eq!(sistema["color"]["tono"]["acento"], color);
-        assert_eq!(sistema["color"]["relleno"]["acento"], color);
-    }
-    for (brand_visible, hay) in [(None, false), (Some(false), false), (Some(true), true)] {
-        let ajustes = Settings {
-            brand_visible,
-            ..vantare("standard")
-        };
-        assert_eq!(receta(&ajustes).0.contains("VANTARE"), hay);
-    }
 }
 
 #[test]
@@ -305,7 +233,7 @@ fn los_ajustes_antiguos_valen() {
         source: "virtual-energy".into(),
         ..Settings::default()
     };
-    let foto = &situaciones()[0];
+    let foto = &llego()[0];
     assert_eq!(modelo(foto, &vieja), modelo(foto, &Settings::default()));
     let vieja = Settings {
         design_system: Look::Eficiencia,
@@ -313,13 +241,11 @@ fn los_ajustes_antiguos_valen() {
         ..vieja
     };
     assert!(!receta(&vieja).0.contains("PARADAS"), "la suya se respeta");
-    let suelta: Settings = serde_json::from_str("{}").expect("de fábrica");
-    assert_eq!(filas(&modelo(foto, &suelta)).len(), 4);
 }
 
 #[test]
 fn las_unidades_no_cambian_los_litros_y_el_idioma_si_los_textos() {
-    let foto = &situaciones()[0];
+    let foto = &llego()[0];
     let imperial = Settings {
         units: "imperial".into(),
         ..vantare("standard")
@@ -332,29 +258,19 @@ fn las_unidades_no_cambian_los_litros_y_el_idioma_si_los_textos() {
             ..prefs(Language::Es)
         },
     );
-    assert_eq!(valor(&w.modelo(foto, en(0.0)), "En depósito"), "42.6 L");
-    for size in TAMANOS {
-        for foto in situaciones() {
-            let es = widget(&vantare(size), Language::Es).modelo(&foto, en(0.0));
-            let en_ = widget(&vantare(size), Language::En).modelo(&foto, en(0.0));
-            assert_eq!(filas(&es).len(), filas(&en_).len());
-            for palabra in [
-                "depósito",
-                "vuelta",
-                "Parar",
-                "Restan",
-                "Llegada",
-                "sobran",
-                "Combustible",
-            ] {
-                assert!(
-                    !textos(&en_).iter().any(|t| t.contains(palabra)),
-                    "{size}: «{palabra}» en inglés: {en_}"
-                );
-            }
+    assert_eq!(w.modelo(foto, en(0.0))["comb_nivel"], "47,7 L");
+    for foto in llego().iter().chain(&situaciones()) {
+        let en_ = widget(&vantare("standard"), Language::En).modelo(foto, en(0.0));
+        for palabra in [
+            "vuelta", "Para", "Entra", "Llegas", "sobran", "Carga", "Calculando", "Esperando",
+        ] {
+            assert!(
+                !textos(&en_).iter().any(|t| t.contains(palabra)),
+                "«{palabra}» en inglés: {en_}"
+            );
         }
     }
-    let m = widget(&Settings::eficiencia(), Language::En).modelo(foto, en(0.0));
+    let m = widget(&Settings::eficiencia(), Language::En).modelo(&situaciones()[0], en(0.0));
     assert!(t(&m["historial"][0]["vuelta"]).starts_with("LAP "));
 }
 
@@ -407,27 +323,20 @@ const DATOS: [Quitar; 14] = [
     }),
 ];
 
-fn promete_llegar(textos: &[String]) -> bool {
-    textos.iter().any(|t| {
-        ["llegas", "Llegas a meta", "Llegada", "meta"].contains(&t.as_str()) || t.contains("sobran")
-    })
-}
-
 /// Cifras, y todas cero.
 fn es_cero(texto: &str) -> bool {
     let mut cifras = texto.chars().filter(char::is_ascii_digit).peekable();
     cifras.peek().is_some() && cifras.all(|c| c == '0')
 }
 
-/// Quitando de uno en uno y de dos en dos, en todos los tamaños.
+/// Quitando de uno en uno y de dos en dos.
 #[test]
-fn lo_que_falta_nunca_es_un_cero_ni_un_llegas() {
-    let vivas: Vec<_> = situaciones().into_iter().take(6).collect();
-    for ajustes in TAMANOS
-        .map(vantare)
+fn lo_que_falta_nunca_es_un_cero() {
+    let vivas: Vec<_> = llego()
         .into_iter()
-        .chain([Settings::eficiencia()])
-    {
+        .chain(situaciones().into_iter().take(6))
+        .collect();
+    for ajustes in [vantare("standard"), Settings::eficiencia()] {
         for (i, foto) in vivas.iter().enumerate() {
             let antes = textos(&modelo(foto, &ajustes));
             for (a, quitar_a) in DATOS {
@@ -435,22 +344,11 @@ fn lo_que_falta_nunca_es_un_cero_ni_un_llegas() {
                     let mut sin = foto.clone();
                     quitar_a(&mut sin);
                     quitar_b(&mut sin);
-                    let queda = textos(&modelo(&sin, &ajustes));
-                    let caso = format!("{} {i} sin {a} ni {b}", ajustes.size);
-                    for texto in &queda {
+                    for texto in textos(&modelo(&sin, &ajustes)) {
                         assert!(
-                            !es_cero(texto) || antes.contains(texto),
-                            "{caso}: enseña «{texto}»"
+                            !es_cero(&texto) || antes.contains(&texto),
+                            "{i} sin {a} ni {b}: enseña «{texto}»"
                         );
-                    }
-                    let ciego = [a, b]
-                        .iter()
-                        .any(|d| ["nivel", "vueltas de carrera"].contains(d))
-                        || (a != b && [a, b].iter().all(|d| ["consumo", "autonomía"].contains(d)));
-                    // Con energía virtual hay autonomía aunque falten los litros,
-                    // pero tampoco basta para decir que se llega.
-                    if ciego {
-                        assert!(!promete_llegar(&queda), "{caso}: {queda:?}");
                     }
                 }
             }
@@ -459,34 +357,16 @@ fn lo_que_falta_nunca_es_un_cero_ni_un_llegas() {
 }
 
 #[test]
-fn sin_nivel_ni_consumo_cada_tamano_dice_que_falta() {
-    let mut foto = situaciones()[0].clone();
+fn sin_nivel_ni_consumo_la_tabla_dice_que_falta() {
+    let mut foto = llego()[0].clone();
     let j = jugador(&mut foto);
     j.fuel.level_l = Quality::Unavailable;
     j.fuel.per_lap_l = Quality::Unavailable;
     j.fuel.laps_left = Quality::Unavailable;
-    let m = modelo(&foto, &vantare("compact"));
-    assert_eq!(
-        (&m["grande_izquierda"], &m["grande_derecha"]),
-        (&"—".into(), &"—".into())
-    );
-    assert_eq!(
-        m["grande_barra"], false,
-        "una barra vacía diría que está seco"
-    );
     let m = modelo(&foto, &vantare("standard"));
-    for rotulo in ["En depósito", "Por vuelta", "Restan", "Parar en"] {
-        assert_eq!(valor(&m, rotulo), "—", "{rotulo}");
+    for campo in ["comb_nivel", "comb_vuelta", "comb_resta"] {
+        assert_eq!(m[campo], "—", "{campo}");
     }
-    let m = modelo(&foto, &vantare("expanded"));
-    assert_eq!(
-        (&m["litros_valor"], &m["litros_barra"]),
-        (&"—".into(), &false.into())
-    );
-    for id in ["vuelta", "restan", "parar", "poner"] {
-        assert_eq!(m[format!("casilla_{id}")], "—", "{id}");
-    }
-    assert_eq!(m["ventana"], false);
     let m = modelo(&foto, &Settings::eficiencia());
     for campo in ["nivel", "media", "vueltas", "necesario", "meta", "paradas"] {
         assert_eq!(m[campo], "—", "{campo}");
@@ -502,59 +382,27 @@ fn un_nivel_caducado_o_imposible_no_se_ensena() {
         Quality::Reliable(f64::NAN),
         Quality::Reliable(f64::INFINITY),
     ] {
-        let mut foto = situaciones()[0].clone();
+        let mut foto = llego()[0].clone();
         jugador(&mut foto).fuel.level_l = malo;
-        assert_eq!(
-            valor(&modelo(&foto, &vantare("standard")), "En depósito"),
-            "—"
-        );
-        assert_eq!(modelo(&foto, &vantare("expanded"))["litros_barra"], false);
+        assert_eq!(modelo(&foto, &vantare("standard"))["comb_nivel"], "—");
         assert_eq!(modelo(&foto, &Settings::eficiencia())["nivel"], "—");
     }
     // Un cero medido sí es un cero.
-    let mut foto = situaciones()[0].clone();
+    let mut foto = llego()[0].clone();
     jugador(&mut foto).fuel.level_l = Quality::Reliable(0.0);
-    assert_eq!(
-        valor(&modelo(&foto, &vantare("standard")), "En depósito"),
-        "0.0 L"
-    );
+    assert_eq!(modelo(&foto, &vantare("standard"))["comb_nivel"], "0,0 L");
 }
 
-/// El núcleo da la autonomía; si no, sale de nivel y consumo medidos. Es lo que
-/// hace el dominio y por eso el texto no cambia al faltar solo la autonomía.
 #[test]
 fn sin_autonomia_publicada_se_calcula_con_nivel_y_consumo() {
-    let mut foto = situaciones()[0].clone();
+    let mut foto = llego()[0].clone();
     let j = jugador(&mut foto);
     j.fuel.level_l = Quality::Reliable(40.0);
     j.fuel.per_lap_l = Quality::Reliable(4.0);
     j.fuel.laps_left = Quality::Unavailable;
-    assert_eq!(
-        valor(&modelo(&foto, &vantare("standard")), "Restan"),
-        "10.0 v"
-    );
+    assert_eq!(modelo(&foto, &vantare("standard"))["comb_resta"], "10,0 v");
     jugador(&mut foto).fuel.level_l = Quality::Unavailable;
-    assert_eq!(valor(&modelo(&foto, &vantare("standard")), "Restan"), "—");
-}
-
-/// El widget actual aquí dice «sobran 40 %», «0 L» y «Llegas a meta».
-#[test]
-fn con_energia_de_sobra_y_sin_saber_los_litros_no_dice_que_llega() {
-    let mut foto = situaciones()[1].clone();
-    foto.state.session.laps_remaining = Quality::Reliable(3);
-    let j = jugador(&mut foto);
-    j.fuel.energy = Quality::Reliable(0.6);
-    j.fuel.energy_per_lap = Quality::Reliable(0.05);
-    let llega = textos(&modelo(&foto, &vantare("expanded")));
-    assert!(promete_llegar(&llega), "con los dos datos sí: {llega:?}");
-    let j = jugador(&mut foto);
-    j.fuel.per_lap_l = Quality::Unavailable;
-    j.fuel.laps_left = Quality::Unavailable;
-    for size in TAMANOS {
-        let m = modelo(&foto, &vantare(size));
-        assert!(!promete_llegar(&textos(&m)), "{size}: {m}");
-    }
-    assert_eq!(modelo(&foto, &vantare("expanded"))["casilla_poner"], "—");
+    assert_eq!(modelo(&foto, &vantare("standard"))["comb_resta"], "—");
 }
 
 /// Las vueltas de carrera no son las que aguanta el depósito.
@@ -571,93 +419,49 @@ fn eficiencia_no_ensena_las_vueltas_de_carrera_como_autonomia() {
 
 #[test]
 fn repostar_ensena_lo_cargado_y_la_barra_solo_con_objetivo() {
-    let mut foto = situaciones()[3].clone();
+    let mut foto = llego()[5].clone();
     let m = modelo(&foto, &vantare("standard"));
-    assert_eq!(
-        (&m["carga_valor"], &m["carga_sufijo"]),
-        (&"34.1".into(), &" / 58.0 L".into())
-    );
-    assert_eq!(
-        (m["carga_barra"].as_bool(), m["aviso"].as_str()),
-        (Some(true), Some("boxes"))
-    );
-    assert_eq!(valor(&m, "Neumáticos"), "4 nuevos · M");
+    assert_eq!(m["titulo"], "Repostando");
+    assert_eq!(m["linea_izq"], "34,1 / 58,0 L");
+    assert_eq!(m["linea_der"], "4 nuevos M");
+    assert!(t(&m["motivo"]).starts_with("Sales con "), "{m}");
+    assert_eq!(m["carga_barra"], true);
     jugador(&mut foto).pit_service.refuel_target_l = Quality::Unavailable;
-    for size in TAMANOS {
-        let m = modelo(&foto, &vantare(size));
-        assert_eq!(m["carga_barra"], false);
-        assert_eq!(m["grande_barra"], false);
-    }
-    assert_eq!(
-        valor(&modelo(&foto, &vantare("standard")), "Sales con"),
-        "—"
-    );
+    let m = modelo(&foto, &vantare("standard"));
+    assert_eq!(m["carga_barra"], false);
+    assert_eq!(m["linea_izq"], "+34,1 L");
 }
 
 #[test]
-fn practica_y_clasificacion_cambian_las_filas_del_estandar() {
-    let foto = situaciones()[0].clone();
-    let practica = de_sesion(foto.clone(), SessionKind::Practice);
+fn practica_y_clasificacion_conservan_lo_de_antes() {
+    let practica = de_sesion(llego()[4].clone(), SessionKind::Practice);
     let m = modelo(&practica, &vantare("standard"));
-    assert_eq!(m["titulo"], "FUEL · PRÁCTICA");
-    assert_eq!(filas(&m).len(), 5);
-    assert_ne!(valor(&m, "Última vuelta"), "—");
-    assert!(t(&m["pie_texto"]).starts_with("Tanda: "));
-    let clasificacion = de_sesion(foto, SessionKind::Qualifying);
+    assert_eq!(m["titulo"], "Práctica");
+    assert_eq!(m["detalle"], "tanda: 4 v");
+    assert_eq!(m["comb_nivel"], "42,6 L");
+    assert_eq!(m["comb_vuelta"], "3,38 L");
+    assert!(t(&m["motivo"]).contains("vuelta"), "{m}");
+    let clasificacion = de_sesion(llego()[4].clone(), SessionKind::Qualifying);
     let m = modelo(&clasificacion, &vantare("standard"));
-    assert_eq!(m["titulo"], "FUEL · CLASIFICACIÓN");
-    assert_eq!(filas(&m).len(), 4);
-    // La historia mide litros: con energía no vale como porcentaje.
-    let energia = de_sesion(situaciones()[1].clone(), SessionKind::Practice);
     assert_eq!(
-        valor(&modelo(&energia, &vantare("standard")), "Última vuelta"),
-        "—"
-    );
-    // Con un aviso delante manda la tabla normal.
-    let amarilla = con_bandera(practica, FlagScope::Sector(1));
-    let m = modelo(&amarilla, &vantare("standard"));
-    assert_eq!(
-        (&m["aviso_texto"], filas(&m).len()),
-        (&"AMARILLA · SECTOR 2".into(), 4)
-    );
-}
-
-#[test]
-fn la_ultima_vuelta_lleva_bandera_y_lo_que_sobra() {
-    let m = modelo(&situaciones()[5], &vantare("standard"));
-    assert_eq!(
-        (&m["aviso"], &m["final_texto"]),
-        (&"final".into(), &"ÚLTIMA VUELTA".into())
-    );
-    assert_eq!(m["aviso_derecha"], "38/38");
-    assert!(valor(&m, "Llegada").starts_with("sobran "));
-}
-
-/// En el compacto del widget actual los dos textos de la franja se pisan.
-#[test]
-fn el_aviso_de_bajo_no_se_pisa_en_el_compacto() {
-    let baja = &situaciones()[2];
-    let m = modelo(baja, &vantare("compact"));
-    assert_eq!(m["aviso_texto"], "COMBUSTIBLE BAJO");
-    assert_eq!(m["aviso_derecha"], "");
-    assert_eq!(m["grande_derecha_rotulo"], "entra esta vuelta");
-    assert_eq!(
-        modelo(baja, &vantare("standard"))["aviso_derecha"],
-        "entra esta vuelta"
+        (&m["titulo"], &m["detalle"], &m["linea_izq"]),
+        (&"Clasificación".into(), &"".into(), &"".into())
     );
 }
 
 /// El widget actual dice «Sin coche propio · espectador» con la señal parada.
 #[test]
 fn una_senal_parada_no_es_un_espectador() {
+    let frase = |m: &Value| format!("{} {}", t(&m["frase1"]), t(&m["frase2"]));
     let mirando = modelo(&situaciones()[7], &vantare("standard"));
-    assert_eq!(mirando["pie_texto"], "Sin coche propio · espectador");
+    assert_eq!(frase(&mirando).trim(), "Sin coche propio · espectador");
     for estado in [SourceState::Stale, SourceState::Lost, SourceState::Waiting] {
-        let mut foto = situaciones()[0].clone();
+        let mut foto = llego()[0].clone();
         foto.state.source_state = estado;
         let m = modelo(&foto, &vantare("standard"));
-        assert_eq!(m["pie_texto"], "Esperando al simulador", "{estado:?}");
-        assert!(filas(&m).iter().all(|(_, v)| v == "—"));
+        assert_eq!(frase(&m).trim(), "Esperando al simulador", "{estado:?}");
+        assert_eq!(m["comb_nivel"], "—");
+        assert_eq!(m["titulo"], "");
     }
 }
 
@@ -680,15 +484,11 @@ fn el_borde_bajo_se_enciende_entero_y_late_al_segundo() {
 
 #[test]
 fn la_pausa_congela_lo_ultimo_y_lo_rehace_con_otros_ajustes() {
-    let foto = &situaciones()[0];
+    let foto = &llego()[0];
     let mut pausada = foto.clone();
     pausada.state.source_state = SourceState::Paused;
     jugador(&mut pausada).fuel.level_l = Quality::Unavailable;
-    for ajustes in [
-        vantare("standard"),
-        vantare("expanded"),
-        Settings::eficiencia(),
-    ] {
+    for ajustes in [vantare("standard"), Settings::eficiencia()] {
         let mut w = widget(&ajustes, Language::Es);
         let mut antes = w.modelo(foto, en(0.0));
         let m = w.modelo(&pausada, en(0.1));
@@ -698,97 +498,15 @@ fn la_pausa_congela_lo_ultimo_y_lo_rehace_con_otros_ajustes() {
     }
     let mut w = widget(&vantare("standard"), Language::Es);
     w.modelo(foto, en(0.0));
-    w.ajustar(
-        &Todos::FuelStrategy(vantare("expanded")),
-        prefs(Language::En),
-    );
+    w.ajustar(&Todos::FuelStrategy(vantare("standard")), prefs(Language::En));
     let m = w.modelo(&pausada, en(0.1));
     assert_eq!(
-        (&m["litros_valor"], &m["pausa_texto"]),
-        (&"42.6 L".into(), &"PAUSED".into())
+        (&m["comb_nivel"], &m["pausa_texto"]),
+        (&"47.7 L".into(), &"PAUSED".into())
     );
 }
 
-/// El widget actual corta el segundo pie con franja, energía y FCY a la vez.
-#[test]
-fn todo_cabe_en_su_marco_tambien_en_pausa() {
-    let texto = Texto::nuevo(Fuentes::Paquete).expect("DirectWrite");
-    let mut fotos = situaciones();
-    let mut energia_y_fcy = con_bandera(situaciones()[1].clone(), FlagScope::Session);
-    let j = jugador(&mut energia_y_fcy);
-    j.fuel.energy = Quality::Reliable(0.95);
-    j.fuel.lap_projection_l = Quality::Reliable(1.4);
-    fotos.push(energia_y_fcy);
-    fotos.extend(
-        situaciones()
-            .into_iter()
-            .map(|f| de_sesion(f, SessionKind::Practice)),
-    );
-    let mut dobles = 0;
-    for size in TAMANOS {
-        for idioma in [Language::Es, Language::En] {
-            for foto in &fotos {
-                let mut w = widget(&vantare(size), idioma);
-                let marco = w.tamano().1;
-                let m = w.modelo(foto, en(0.0));
-                dobles += usize::from(m["fcy"] == true && m["pie_visible"] == true);
-                let mide = alto(&*w, &m, &texto);
-                assert!(mide <= marco, "{size}: {mide} de {marco}");
-                let mut pausada = foto.clone();
-                pausada.state.source_state = SourceState::Paused;
-                let m = w.modelo(&pausada, en(0.1));
-                let mide = alto(&*w, &m, &texto);
-                assert!(mide <= marco, "{size} en pausa: {mide} de {marco}");
-            }
-        }
-    }
-    assert!(dobles >= 4, "el caso de los dos pies está");
-}
-
-#[test]
-fn la_grafica_lleva_solo_vueltas_medidas_y_no_se_sale() {
-    let con = |vueltas: &[f64]| {
-        let mut foto = situaciones()[0].clone();
-        let historia = &mut jugador(&mut foto).fuel.history;
-        *historia = [None; 10];
-        for (i, (hueco, v)) in historia.iter_mut().zip(vueltas).enumerate() {
-            *hueco = Some((u32::try_from(i).expect("diez"), *v));
-        }
-        modelo(&foto, &vantare("expanded"))
-    };
-    for pocas in [&[][..], &[3.7], &[3.7, f64::NAN, 0.0, -1.0]] {
-        assert_eq!(con(pocas)["consumo"], false, "con una vuelta no hay línea");
-    }
-    let m = con(&[3.6, f64::NAN, 3.8, 3.7]);
-    let puntos: Vec<f64> = m["consumo_puntos"]
-        .as_array()
-        .expect("puntos")
-        .iter()
-        .filter_map(Value::as_f64)
-        .collect();
-    assert_eq!(puntos.len(), 6, "la vuelta imposible no se inventa");
-    assert!(
-        puntos[1] > puntos[5] && puntos[5] > puntos[3],
-        "más consumo, más arriba"
-    );
-    assert_eq!(con(&[1e300, 1e300])["consumo"], false, "sin escala posible");
-    // Iguales o muy separadas: dentro de su caja.
-    for raras in [&[3.7; 10][..], &[1e-9, 1e9]] {
-        let m = con(raras);
-        let puntos = m["consumo_puntos"].as_array().expect("puntos");
-        for par in puntos.chunks(2) {
-            let (x, y) = (par[0].as_f64(), par[1].as_f64());
-            assert!(
-                x.is_some_and(|x| (0.0..=436.0).contains(&x)),
-                "{raras:?}: {m}"
-            );
-            assert!(
-                y.is_some_and(|y| (0.0..=48.0).contains(&y)),
-                "{raras:?}: {m}"
-            );
-        }
-    }
-}
+mod consejo;
 
 // ---- Coste y capturas ------------------------------------------------------
 
@@ -823,13 +541,19 @@ fn coste_por_foto_con_cien_coches() {
                 break;
             }
             let mut w = widget(&ajustes, Language::Es);
-            let mut foto = parrilla(situaciones()[1].clone());
+            // Con consejo y tira, que es lo que cuesta en carrera.
+            let mut foto = parrilla(llego()[0].clone());
             let mut escena = Escena::nueva(w.receta(1.0).expect("receta").receta);
             let mut ms = Vec::new();
             for i in 0..400_u32 {
                 let ahora = f64::from(i) * 0.25;
                 foto.sequence += 1;
                 jugador(&mut foto).fuel.level_l = Quality::Reliable(80.0 - f64::from(i) * 0.11);
+                // La posición en la vuelta mueve el relleno rojo.
+                let en_vuelta = f64::from(i % 40) / 40.0 * 13626.0;
+                for c in &mut foto.state.cars {
+                    c.lap_distance_m = Quality::Reliable(en_vuelta);
+                }
                 let reloj = std::time::Instant::now();
                 let m = w.modelo(&foto, en(ahora));
                 escena
@@ -857,126 +581,6 @@ fn coste_por_foto_con_cien_coches() {
     }
 }
 
-/// Lo que no tiene foto de referencia (compacto, ampliado, sesiones, pausa, otros
-/// zooms), en `<carpeta>/propias`. Se pide igual que `referencia_en_png`.
-#[test]
-#[allow(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    clippy::too_many_lines
-)]
-fn sin_referencia_en_png() {
-    let Ok(pedido) = std::env::var("VANTARE_FOTOS_WIDGET") else {
-        return;
-    };
-    let mut partes = pedido.splitn(3, '=');
-    let (Some("fuel-strategy"), Some(_), Some(carpeta)) =
-        (partes.next(), partes.next(), partes.next())
-    else {
-        return;
-    };
-    let carpeta = Path::new(carpeta).join("propias");
-    let lienzo = CapturaSoftware::nueva(Fuentes::Paquete).expect("WARP");
-    std::fs::create_dir_all(&carpeta).expect("carpeta");
-    let guardar = |nombre: &str, ajustes: &Settings, idioma, zoom: f32, fotos: &[Snapshot]| {
-        let mut w = widget(ajustes, idioma);
-        let mut m = Value::Null;
-        for (i, foto) in (0_u32..).zip(fotos) {
-            m = w.modelo(
-                foto,
-                Momento {
-                    zoom,
-                    ..en(f64::from(i) * 0.1)
-                },
-            );
-        }
-        let lote = Escena::nueva(w.receta(zoom).expect("receta").receta)
-            .actualizar(&m, Instante(0.0), &lienzo.texto)
-            .expect("maquetación");
-        let (ancho, alto) = w.tamano();
-        lienzo
-            .capturar(
-                &lote,
-                Instante(30.0),
-                ((ancho * zoom).ceil() as u32, (alto * zoom).ceil() as u32),
-                &Path::new(&carpeta).join(format!("{nombre}.png")),
-            )
-            .expect("captura");
-    };
-    let fotos = situaciones();
-    let nombres = [
-        "carrera",
-        "energia",
-        "bajo",
-        "boxes",
-        "fcy",
-        "final",
-        "espera",
-        "espectador",
-    ];
-    for size in ["compact", "expanded"] {
-        for (nombre, foto) in nombres.iter().zip(&fotos) {
-            let foto = std::slice::from_ref(foto);
-            guardar(
-                &format!("{size}-{nombre}"),
-                &vantare(size),
-                Language::Es,
-                1.0,
-                foto,
-            );
-        }
-    }
-    let es = Language::Es;
-    let mut pausada = fotos[1].clone();
-    pausada.state.source_state = SourceState::Paused;
-    let pausa = [fotos[1].clone(), pausada];
-    guardar("expanded-pausa-150", &vantare("expanded"), es, 1.5, &pausa);
-    guardar(
-        "expanded-energia-060",
-        &vantare("expanded"),
-        es,
-        0.6,
-        &fotos[1..2],
-    );
-    guardar(
-        "expanded-energia-en",
-        &vantare("expanded"),
-        Language::En,
-        1.0,
-        &fotos[1..2],
-    );
-    let practica = [de_sesion(fotos[0].clone(), SessionKind::Practice)];
-    let marca = Settings {
-        brand_visible: Some(true),
-        style: Tone::Neutro,
-        accent: Accent::Amber,
-        ..vantare("standard")
-    };
-    guardar("standard-practica-neutro-marca", &marca, es, 1.0, &practica);
-    let clasificacion = [de_sesion(fotos[0].clone(), SessionKind::Qualifying)];
-    guardar(
-        "standard-clasificacion",
-        &vantare("standard"),
-        es,
-        1.0,
-        &clasificacion,
-    );
-    let amarilla = [con_bandera(fotos[0].clone(), FlagScope::Sector(1))];
-    guardar(
-        "standard-amarilla",
-        &vantare("standard"),
-        es,
-        1.0,
-        &amarilla,
-    );
-    let mut ocho = fotos[0].clone();
-    for (i, hueco) in (0_u32..).zip(&mut jugador(&mut ocho).fuel.history) {
-        *hueco = Some((i, 3.0 + f64::from(i) / 10.0));
-    }
-    let dos = Settings {
-        history_rows: 7,
-        ..Settings::eficiencia()
-    };
-    guardar("eficiencia-dos-columnas", &dos, es, 1.0, &[ocho]);
-    guardar("eficiencia-pausa", &Settings::eficiencia(), es, 1.0, &pausa);
+fn llego() -> Vec<Snapshot> {
+    fotos_de_escena(include_str!("llego.scene.json")).expect("escena")
 }

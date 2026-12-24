@@ -159,10 +159,10 @@ impl SettingsDemand for fastest_lap::Settings {
 impl SettingsDemand for fuel_strategy::Settings {
     fn demand(&self) -> crate::Demand {
         use crate::Signal::{
-            Cars, Flags, FuelEstimate, FuelLevel, LapCount, LapProgress, LapsRemaining, PitStatus,
-            SessionInfo, TrackLength,
+            Cars, Flags, FuelEstimate, FuelLevel, LapCount, LapProgress, LapsRemaining,
+            LiveStrategy, PitStatus, SessionInfo, TrackLength,
         };
-        signals(
+        let mut demand = signals(
             250,
             &[
                 FuelLevel,
@@ -176,7 +176,10 @@ impl SettingsDemand for fuel_strategy::Settings {
                 SessionInfo,
                 Flags,
             ],
-        )
+        );
+        // El núcleo no calcula el consejo más de cinco veces por segundo.
+        demand.request(LiveStrategy, 200);
+        demand
     }
 }
 

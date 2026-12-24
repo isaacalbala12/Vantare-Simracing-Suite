@@ -21,7 +21,6 @@ import {
   editSummary,
   movedStops,
   planAnnouncement,
-  planCard,
   scheduleTimeline,
 } from "../src/renderer/screens/strategy/planText";
 import { StrategyScreen } from "../src/renderer/ui/strategy/StrategyScreen";
@@ -1251,22 +1250,6 @@ describe("reading the schedule", () => {
         ),
       ).toBeUndefined();
     expect(planAnnouncement(edited, "edited", true)).toBeUndefined();
-  });
-
-  it("writes the card of each kind of plan", async () => {
-    const { plan } = await view();
-    expect(planCard({ ...plan, result: null })).toBeNull();
-    expect(planCard(plan)?.title).toBe("Calculado · 6:01:04 · 5 paradas");
-    expect(planCard({ ...plan, state: "edited" })).toEqual({
-      tag: null,
-      title: "Plan modificado · pendiente de recalcular",
-      certificate: "",
-      notes: [{ tone: "warn", text: "Recalcula para poder aceptar el plan." }],
-      accept: false,
-    });
-    expect(planCard({ ...plan, state: "calculating" })?.title).toBe(
-      "Recalculando el plan…",
-    );
   });
 });
 

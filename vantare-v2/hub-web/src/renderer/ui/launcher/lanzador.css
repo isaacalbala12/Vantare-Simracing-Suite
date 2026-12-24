@@ -472,3 +472,6 @@
   right: 180px;
   height: 120%;
 }
+.v-launcher-grip::before {
+  content: "⠿";
+}

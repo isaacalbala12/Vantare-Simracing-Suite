@@ -23,7 +23,7 @@ it("el color de cada perfil es el del icono que ya se enseña", () => {
     readFileSync(`src/renderer/ui/launcher/${file}`, "utf8");
   const icons = read("generated/apps.css");
   const tints = [
-    ...read("profile-color.css").matchAll(
+    ...read("generated/profile-color.css").matchAll(
       /\[data-tint="([^"]+)"\] \{\s*--app-color: (#\w+);/g,
     ),
   ];

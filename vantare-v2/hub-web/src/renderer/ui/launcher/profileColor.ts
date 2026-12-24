@@ -1,4 +1,4 @@
-import "./profile-color.css";
+import "./generated/profile-color.css";
 
 const game = "lmu";
 /** Las aplicaciones con color propio en su icono; OBS es gris y no cuenta. */

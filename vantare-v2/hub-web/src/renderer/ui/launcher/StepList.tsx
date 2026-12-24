@@ -64,9 +64,7 @@ export function StepList({
                 onDragStart={() => {
                   dragged.current = index;
                 }}
-              >
-                ⠿
-              </span>
+              />
               <AppMark app={app} small />
               <strong>{app.name}</strong>
               {state ? (

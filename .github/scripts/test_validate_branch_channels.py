@@ -91,7 +91,12 @@ class ValidateBranchChannelsTest(unittest.TestCase):
         # Fail-closed: sin evento de PR o sin base, las dos decisiones son true.
         self.assertIn("echo 'telemetria=true'", workflow)
         self.assertNotIn("continue-on-error:", workflow)
-        self.assertNotIn("actions/setup-go", workflow)
+        # El Go antiguo se retiró en octubre; el nuevo (#3049) solo lo necesita el
+        # trabajo que construye el paquete.
+        self.assertEqual(workflow.count("actions/setup-go"), 1)
+        packaging = workflow.split("  native_distribution:", 1)[1]
+        packaging = packaging.split("  native_installation:", 1)[0]
+        self.assertIn("actions/setup-go", packaging)
         self.assertNotIn("pnpm", workflow)
         self.assertIn(
             "- name: Test inert Testing Center merge queue policy\n"

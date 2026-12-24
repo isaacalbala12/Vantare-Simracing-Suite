@@ -69,7 +69,8 @@ impl<const ERROR: u8> Widget for Mini<ERROR> {
         }
         let s = json!({ "sistema": 1, "nombre": "s", "fuentes": ["Inter"],
             "color": { "panel": "#101010", "tinta": "#ffffff" },
-            "tipo": { "t": { "familia": "Inter", "peso": 400, "tamano": 12.0 * z } },
+            "tipo": { "t": { "familia": "Inter", "peso": 400, "tamano": 12.0 * z, "interletra": 0,
+                "interlinea": 16.0 * z, "tabulares": true } },
             "medida": { "ancho": 200.0 * z, "alto": 60.0 * z, "traza": 20.0 * z, "raya": 2.0 * z } });
         let m = json!({ "modelo": "mini/1", "campos": { "en_garaje": "bool", "texto": "texto",
             "ahora": "numero", "historia": { "muestras": 1 },

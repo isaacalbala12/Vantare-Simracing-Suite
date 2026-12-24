@@ -31,6 +31,7 @@ const (
 	Timeout          = "timeout"
 	TooLarge         = "tooLarge"
 	Unavailable      = "unavailable"
+	Unsupported      = "unsupportedWidget" // interna: el motor no tiene ese widget
 )
 
 type reason struct {
@@ -123,6 +124,8 @@ func exitError(code int, stderr []byte) *module.Error {
 		return failed(GPUUnavailable)
 	case code == 6 && string(token) == "GRAPHICS_DISABLED":
 		return failed(GraphicsDisabled)
+	case code == 7 && string(token) == "UNSUPPORTED_WIDGET":
+		return failed(Unsupported)
 	}
 	return failed(CaptureFailed)
 }

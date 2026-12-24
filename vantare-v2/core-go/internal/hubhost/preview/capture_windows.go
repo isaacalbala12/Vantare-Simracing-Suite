@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"io"
 	"io/fs"
+	"log"
 	"os"
 	"path/filepath"
 	"time"
@@ -14,10 +15,18 @@ import (
 	"vantare/core/internal/hubhost/studio"
 )
 
-const stderrLimit = 64 * 1024
+const (
+	stderrLimit = 64 * 1024
+	// El motor tarda décimas; pasado esto se le da por colgado y queda sitio
+	// para la reserva.
+	motorTimeout = 5 * time.Second
+)
 
-// Executable es el programa de overlays que se busca junto al anfitrión.
-const Executable = "vantare-overlays-rune.exe"
+// Los programas que atienden la orden de captura, junto al anfitrión.
+const (
+	Motor = "vantare-motor-overlays.exe" // el motor propio, por software
+	Rune  = "vantare-overlays-rune.exe"  // de reserva
+)
 
 // Job es lo que hay que pintar.
 type Job struct {
@@ -39,15 +48,21 @@ type running struct {
 	dir     string
 	stderr  *os.File
 	started time.Time
+	job     Job
+	reserve *module.Error // por qué no la ha hecho el motor; nil si la hace él
 }
 
-// Process es el Capturer real: un proceso en un Job que muere con nosotros.
+// Process es el Capturer real: un proceso en un Job que muere con nosotros. La
+// foto la hace el motor; lo que él no pueda, Rune.
 type Process struct {
-	Root       string // carpeta privada del anfitrión (hub/preview)
-	Executable string // ruta absoluta del programa de overlays
+	Root        string // carpeta privada del anfitrión (hub/preview)
+	Motor, Rune string // rutas absolutas de los programas
 	// Protect restringe la carpeta al usuario (storage::private_acl).
 	Protect func(dir string) error
 	extra   []string // variables de más, solo en las pruebas
+	// skip: tipos que el motor ha dicho que no tiene o con los que se ha colgado,
+	// hasta que se reinicie el Hub. No hay ninguna lista que mantener.
+	skip    map[studio.WidgetKind]*module.Error
 	cleaned bool
 	active  *running
 }
@@ -103,7 +118,25 @@ func (p *Process) Start(job Job, now time.Time) error {
 	if p.Busy() {
 		return module.ErrBusy
 	}
-	if info, err := os.Stat(p.Executable); err != nil || !info.Mode().IsRegular() {
+	fail := p.skip[job.Kind]
+	if fail == nil {
+		if fail = p.launch(p.Motor, job, now, nil); fail == nil {
+			return nil
+		} else if fail.Kind != "previewFailed" {
+			return fail
+		}
+		log.Printf("host-preview: %s: %s no arranca; la hace Rune", job.Kind, Motor)
+	}
+	if fail = p.launch(p.Rune, job, now, fail); fail != nil {
+		return fail
+	}
+	return nil
+}
+
+// launch arranca program en una carpeta recién hecha: nunca ve los restos de
+// otra foto.
+func (p *Process) launch(program string, job Job, now time.Time, reserve *module.Error) *module.Error {
+	if info, err := os.Stat(program); err != nil || !info.Mode().IsRegular() {
 		return failed(Unavailable)
 	}
 	if !p.cleaned {
@@ -116,19 +149,19 @@ func (p *Process) Start(job Job, now time.Time) error {
 	if _, err := rand.Read(id[:]); err != nil {
 		return module.ErrIO
 	}
-	r := &running{dir: filepath.Join(p.Root, hex.EncodeToString(id[:])), started: now}
+	r := &running{dir: filepath.Join(p.Root, hex.EncodeToString(id[:])), started: now, job: job, reserve: reserve}
 	if os.Mkdir(r.dir, 0o700) != nil {
 		return module.ErrIO
 	}
 	p.active = r
-	if err := p.spawn(r, job); err != nil {
+	if err := p.spawn(program, r, job); err != nil {
 		p.Cancel()
 		return err
 	}
 	return nil
 }
 
-func (p *Process) spawn(r *running, job Job) error {
+func (p *Process) spawn(program string, r *running, job Job) *module.Error {
 	if os.WriteFile(filepath.Join(r.dir, "settings.json"), job.Settings, 0o600) != nil ||
 		(job.Snapshot != nil && os.WriteFile(filepath.Join(r.dir, "snapshot.json"), job.Snapshot, 0o600) != nil) {
 		return module.ErrIO
@@ -137,7 +170,7 @@ func (p *Process) spawn(r *running, job Job) error {
 	if r.stderr, err = os.Create(filepath.Join(r.dir, "stderr")); err != nil {
 		return module.ErrIO
 	}
-	if r.child, err = process.Spawn(p.Executable, Arguments(r.dir, job), append(environment(r.dir), p.extra...), r.stderr); err != nil {
+	if r.child, err = process.Spawn(program, Arguments(r.dir, job), append(environment(r.dir), p.extra...), r.stderr); err != nil {
 		return failed(Unavailable)
 	}
 	return nil
@@ -174,11 +207,15 @@ func (p *Process) Poll(now time.Time) (img Image, done bool, fail *module.Error)
 	if r == nil {
 		return img, false, nil
 	}
+	limit := TimeoutMs * time.Millisecond
+	if r.reserve == nil {
+		limit = motorTimeout
+	}
 	info, err := os.Stat(filepath.Join(r.dir, "stderr"))
 	switch {
 	case err != nil || info.Size() > stderrLimit:
 		fail = failed(CaptureFailed)
-	case now.Sub(r.started) >= TimeoutMs*time.Millisecond:
+	case now.Sub(r.started) >= limit:
 		fail = failed(Timeout)
 	default:
 		code, exited, err := r.child.Exited(0)
@@ -198,5 +235,28 @@ func (p *Process) Poll(now time.Time) (img Image, done bool, fail *module.Error)
 		}
 	}
 	p.Cancel()
+	if r.reserve == nil && fail != nil && p.fallback(r.job, fail, now) {
+		return Image{}, false, nil
+	}
+	if fail != nil && fail.Data == (reason{Unsupported}) {
+		fail = failed(Unavailable) // el renderer no conoce la otra
+	}
 	return img, true, fail
+}
+
+// fallback pide a Rune la foto que el motor no ha podido hacer. Sin datos no lo
+// intenta: a Rune le pasaría lo mismo.
+func (p *Process) fallback(job Job, fail *module.Error, now time.Time) bool {
+	why := fail.Data.(reason).Reason
+	if why == NoDemo {
+		return false
+	}
+	if why == Unsupported || why == Timeout {
+		if p.skip == nil {
+			p.skip = map[studio.WidgetKind]*module.Error{}
+		}
+		p.skip[job.Kind] = fail
+	}
+	log.Printf("host-preview: %s: el motor no ha hecho la foto (%s); la hace Rune", job.Kind, why)
+	return p.launch(p.Rune, job, now, fail) == nil
 }

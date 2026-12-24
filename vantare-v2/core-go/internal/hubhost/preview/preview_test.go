@@ -1,9 +1,13 @@
 package preview
 
 import (
+	"bytes"
 	"encoding/base64"
+	"log"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 	"vantare/core/internal/hubhost/module"
@@ -50,7 +54,7 @@ func TestImageAndExitCodes(t *testing.T) {
 		stderr string
 		want   string
 	}{{0, "OK\n", ""}, {2, "INVALID_INPUT x", InvalidInput}, {3, "NO_DEMO", NoDemo}, {4, "GPU_UNAVAILABLE", GPUUnavailable},
-		{6, "GRAPHICS_DISABLED", GraphicsDisabled}, {0, "", CaptureFailed}, {2, "OK", CaptureFailed}} {
+		{6, "GRAPHICS_DISABLED", GraphicsDisabled}, {7, "UNSUPPORTED_WIDGET", Unsupported}, {0, "", CaptureFailed}, {2, "OK", CaptureFailed}} {
 		got := ""
 		if fail := exitError(c.code, []byte(c.stderr)); fail != nil {
 			got = fail.Data.(reason).Reason
@@ -61,19 +65,78 @@ func TestImageAndExitCodes(t *testing.T) {
 	}
 }
 
-// El hijo de las pruebas es este mismo binario; no abre nada.
+// El hijo de las pruebas es este mismo binario, con el nombre del programa al
+// que imita; no abre nada. Rune deja una imagen de 1x1 y el motor, de 2x1.
 func TestMain(m *testing.M) {
-	switch os.Getenv("PREVIEW_CHILD") {
+	name, _ := os.Executable()
+	mode, width := os.Getenv("PREVIEW_CHILD"), byte(1)
+	if filepath.Base(name) == Motor {
+		mode, width = os.Getenv("PREVIEW_MOTOR"), 2
+	}
+	data, _ := base64.StdEncoding.DecodeString(png)
+	data[19] = width
+	image := filepath.Join(os.Getenv("TEMP"), "image.png")
+	switch mode {
 	case "ok":
-		data, _ := base64.StdEncoding.DecodeString(png)
-		os.WriteFile(filepath.Join(os.Getenv("TEMP"), "image.png"), data, 0o600)
+		if _, err := os.Stat(image); err == nil {
+			os.Exit(5) // como los de verdad: no pisa una foto que ya está
+		}
+		os.WriteFile(image, data, 0o600)
 		os.Stderr.WriteString("OK\n")
 		os.Exit(0)
+	case "half": // la foto a medias y un fallo
+		os.WriteFile(image, data, 0o600)
+		os.Stderr.WriteString("CAPTURE_FAILED x\n")
+		os.Exit(5)
+	case "unsupported":
+		os.Stderr.WriteString("UNSUPPORTED_WIDGET x\n")
+		os.Exit(7)
+	case "noDemo":
+		os.Stderr.WriteString("NO_DEMO x\n")
+		os.Exit(3)
 	case "hang":
 		time.Sleep(time.Minute)
 		os.Exit(1)
 	}
-	os.Exit(m.Run())
+	os.Exit(run(m))
+}
+
+// imitated es la carpeta con los dos programas imitados: copias, que un
+// ejecutable en marcha no se puede borrar.
+var imitated string
+
+func run(m *testing.M) int {
+	dir, err := os.MkdirTemp("", "vantare-preview-")
+	if err != nil {
+		panic(err)
+	}
+	defer os.RemoveAll(dir)
+	self, err := os.Executable()
+	if err != nil {
+		panic(err)
+	}
+	data, err := os.ReadFile(self)
+	for _, name := range []string{Motor, Rune} {
+		if err == nil {
+			err = os.WriteFile(filepath.Join(dir, name), data, 0o700)
+		}
+	}
+	if err != nil {
+		panic(err)
+	}
+	imitated = dir
+	return m.Run()
+}
+
+// programs es un Process que solo encuentra los programas que se le dicen.
+func programs(t *testing.T, names ...string) *Process {
+	path := func(name string) string {
+		if slices.Contains(names, name) {
+			return filepath.Join(imitated, name)
+		}
+		return filepath.Join(imitated, "no", name)
+	}
+	return &Process{Root: filepath.Join(t.TempDir(), "preview"), Motor: path(Motor), Rune: path(Rune)}
 }
 
 func wait(t *testing.T, p *Process, now time.Time) (Image, string) {
@@ -93,34 +156,101 @@ func wait(t *testing.T, p *Process, now time.Time) (Image, string) {
 }
 
 func TestProcessLeavesNothingBehind(t *testing.T) {
-	root := filepath.Join(t.TempDir(), "preview")
-	if err := os.MkdirAll(filepath.Join(root, "viejo"), 0o700); err != nil {
+	p := programs(t, Motor, Rune)
+	if err := os.MkdirAll(filepath.Join(p.Root, "viejo"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Now()
-	exe, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	p := &Process{Root: root, Executable: exe, extra: []string{"PREVIEW_CHILD=ok"}}
+	p.extra = []string{"PREVIEW_MOTOR=ok"}
 	if err := p.Start(Job{Kind: "delta", Scale: "1", Settings: []byte("{}")}, now); err != nil {
 		t.Fatal(err)
 	}
 	if p.Start(Job{}, now) == nil {
 		t.Fatal("dos a la vez")
 	}
-	if img, fail := wait(t, p, now); fail != "" || img.Width != 1 {
-		t.Fatal(fail)
+	if img, fail := wait(t, p, now); fail != "" || img.Width != 2 {
+		t.Fatal(img, fail)
 	}
-	p.extra = []string{"PREVIEW_CHILD=hang"}
+	p.extra = []string{"PREVIEW_MOTOR=hang", "PREVIEW_CHILD=hang"}
 	if err := p.Start(Job{Settings: []byte("{}")}, now); err != nil {
 		t.Fatal(err)
 	}
-	if _, fail := wait(t, p, now.Add(TimeoutMs*time.Millisecond)); fail != Timeout {
+	if _, done, _ := p.Poll(now.Add(motorTimeout - 1)); done || p.active.reserve != nil {
+		t.Fatal("se rinde antes de tiempo")
+	}
+	later := now.Add(motorTimeout)
+	if _, done, fail := p.Poll(later); done || p.active == nil || p.active.reserve == nil {
+		t.Fatal("no ha pasado a la reserva", fail)
+	}
+	// La reserva tiene su plazo entero, contado desde que arranca.
+	if _, done, _ := p.Poll(later.Add(TimeoutMs*time.Millisecond - 1)); done {
+		t.Fatal("la reserva no tiene su plazo")
+	}
+	if _, fail := wait(t, p, later.Add(TimeoutMs*time.Millisecond)); fail != Timeout {
 		t.Fatal(fail)
 	}
-	if left, _ := os.ReadDir(root); len(left) != 0 {
+	if left, _ := os.ReadDir(p.Root); len(left) != 0 {
 		t.Fatal(left)
+	}
+}
+
+// Quién hace la foto según lo que le pase al motor.
+func TestRuneIsOnlyTheReserve(t *testing.T) {
+	logged := &bytes.Buffer{}
+	defer log.SetOutput(log.Writer())
+	log.SetOutput(logged)
+	both := []string{Motor, Rune}
+	for _, c := range []struct {
+		name, motor, rune string
+		programs          []string
+		width             uint32
+		fail, logs        string
+		skipped           bool // la siguiente ya va directa a Rune
+	}{
+		{"la hace el motor", "ok", "ok", both, 2, "", "", false},
+		{"no tiene el widget", "unsupported", "ok", both, 1, "", Unsupported, true},
+		{"falla con la foto a medias", "half", "ok", both, 1, "", CaptureFailed, false},
+		{"no está", "ok", "ok", []string{Rune}, 1, "", "no arranca", false},
+		{"fallan los dos", "half", "half", both, 0, CaptureFailed, CaptureFailed, false},
+		{"sin datos no se repite", "noDemo", "ok", both, 0, NoDemo, "", false},
+		{"ni lo tiene ni hay reserva", "unsupported", "", []string{Motor}, 0, Unavailable, Unsupported, true},
+		{"falla y no hay reserva", "half", "", []string{Motor}, 0, CaptureFailed, CaptureFailed, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			logged.Reset()
+			p, now := programs(t, c.programs...), time.Now()
+			p.extra = []string{"PREVIEW_MOTOR=" + c.motor, "PREVIEW_CHILD=" + c.rune}
+			job := Job{Kind: "delta", Scale: "1", Settings: []byte(`{"secreto":1}`)}
+			if err := p.Start(job, now); err != nil {
+				t.Fatal(err)
+			}
+			img, fail := wait(t, p, now)
+			if fail != c.fail || img.Width != c.width || (fail != "" && img != Image{}) {
+				t.Fatalf("%+v %q", img, fail)
+			}
+			if out := logged.String(); (c.logs == "") != (out == "") || !strings.Contains(out, c.logs) || strings.Contains(out, "secreto") {
+				t.Fatalf("registro: %q", out)
+			}
+			if left, _ := os.ReadDir(p.Root); len(left) != 0 || p.Busy() {
+				t.Fatal(left)
+			}
+			if skipped := p.skip["delta"] != nil; skipped != c.skipped || p.skip["radar"] != nil {
+				t.Fatal("lo que recuerda:", p.skip)
+			}
+			if c.skipped && c.rune != "" {
+				if err := p.Start(job, now); err != nil || p.active.reserve == nil {
+					t.Fatal("ha vuelto a preguntar al motor", err)
+				}
+				p.Cancel()
+			}
+		})
+	}
+}
+
+func TestWithoutProgramsThereIsNoPhoto(t *testing.T) {
+	p := programs(t)
+	if err := p.Start(Job{Kind: "delta"}, time.Now()); err == nil || err.(*module.Error).Data != (reason{Unavailable}) || p.Busy() {
+		t.Fatal(err)
 	}
 }
 
@@ -140,12 +270,9 @@ func TestArguments(t *testing.T) {
 
 // Sin poder cerrar la carpeta al usuario no se escribe nada ni se arranca nada.
 func TestAFolderThatCannotBeMadePrivateStartsNothing(t *testing.T) {
-	exe, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	p := &Process{Root: filepath.Join(t.TempDir(), "preview"), Executable: exe, extra: []string{"PREVIEW_CHILD=ok"},
-		Protect: func(string) error { return os.ErrPermission }}
+	p := programs(t, Motor, Rune)
+	p.extra = []string{"PREVIEW_MOTOR=ok", "PREVIEW_CHILD=ok"}
+	p.Protect = func(string) error { return os.ErrPermission }
 	defer p.Cancel()
 	if err := p.Start(Job{Settings: []byte("{}")}, time.Now()); err != module.ErrIO || p.Busy() {
 		t.Fatal(err)

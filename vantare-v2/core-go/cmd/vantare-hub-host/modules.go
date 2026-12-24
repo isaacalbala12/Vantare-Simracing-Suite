@@ -83,7 +83,8 @@ func assemble(args hubhost.Args, directory, channel string, confirm hubhost.Conf
 		&preview.Module{
 			Studio: editor,
 			Capturer: &preview.Process{Root: filepath.Join(env.DataDir, "preview"),
-				Executable: filepath.Join(directory, preview.Executable), Protect: license.PrivateACL},
+				Motor: filepath.Join(directory, preview.Motor), Rune: filepath.Join(directory, preview.Rune),
+				Protect: license.PrivateACL},
 		},
 		privacy.Module{State: consents, Recorder: &first.Exit},
 		&report_local.Module{Root: directory},

@@ -47,10 +47,12 @@ const byStep: readonly (readonly Field[])[] = [
   variant,
 ];
 export function Wizard({
+  known,
   close,
   create,
   pending,
 }: {
+  known?: { track: string | null };
   close: () => void;
   create: (form: StrategyComputeForm) => void;
   pending: boolean;
@@ -58,7 +60,8 @@ export function Wizard({
   const [step, setStep] = useDraft("strategy.step", 0);
   const { v, id, field, errorSummary, validate, clearErrors } = useStrategyForm(
     "strategy.form.wizard",
-    initial,
+    // the circuit, when the Hub knows it; the person can change it
+    { ...initial, track: known?.track ?? "" },
   );
   const advancedSection = useRef<HTMLDetailsElement>(null);
   const focusTitle = useCallback(

@@ -108,8 +108,7 @@ export const strategy = {
   manual: "Con tus datos",
   manualDetail:
     "Combustible, energía virtual, neumáticos y tiempos de boxes escritos a mano. No necesita telemetría.",
-  combination:
-    "Una carrera personalizada: escribe el circuito y la clase o el coche tal como quieras verlos.",
+  combination: "Elige el circuito y escribe la clase o el coche.",
   fuelAndEnergy: "Combustible y energía virtual",
   advanced: "Neumáticos y boxes",
   service: "En la parada",
@@ -151,6 +150,29 @@ export const strategy = {
   car: "Coche",
   pits: "Boxes",
   plan: "Plan",
+  data: "Datos",
+  live: "En directo e Ingeniero",
+  upcomingLive: {
+    title: "En pista te dirá cuándo parar.",
+    detail:
+      "Próximamente. Solo aconseja: no toca el menú de boxes. Saber si llegas o no llegas será gratis.",
+    live: "Estrategia en directo",
+    lives: [
+      ["Cuándo parar", "La vuelta, la carga y las ruedas de la parada"],
+      ["Si algo cambia", "Amarilla, lluvia o que no llegues"],
+    ],
+    engineer: "Ingeniero",
+    engineers: [
+      ["Habla solo cuando hace falta", "Con frases cortas mientras conduces"],
+      ["Al acabar", "Cada consejo, lo que hiciste y lo que pasó"],
+    ],
+  },
+  pickOne: "Elige una estrategia",
+  pickTrack: "Elige circuito",
+  writtenByHand: (track: string) => `${track} (escrito a mano)`,
+  dataTitle: "Los datos de tu carrera",
+  dataDetail:
+    "El consumo y el ritmo los escribes tú. Cambia lo que quieras y confirma.",
   variant: "Estrategia",
   issue: (n: number) =>
     n === 1
@@ -175,7 +197,7 @@ export const strategy = {
     formationSeconds: "Vuelta de formación",
     fuelCapacityLiters: "Depósito",
     fuelPerLapLiters: "Consumo por vuelta",
-    reserveLaps: "Reserva al final",
+    reserveLaps: "Reserva de combustible",
     veCapacityPercent: "Energía virtual máxima",
     vePerLapPercent: "Energía virtual por vuelta",
     tyreLifeLaps: "Vida del neumático",
@@ -228,6 +250,29 @@ export const strategy = {
       "Los datos de la carrera han cambiado fuera de esta pantalla. Vuelve a calcular el plan.",
     calculate: "Calcular plan",
     again: "Calcular de nuevo",
+    headline: (result: {
+      metrics: { pitCount: number; laps: number } | null;
+    }) => {
+      const { pitCount, laps } = result.metrics ?? { pitCount: 0, laps: 0 };
+      if (!pitCount) return `No hace falta parar: ${lapsWord(laps)}.`;
+      const stops =
+        pitCount === 1
+          ? "Una parada"
+          : `${numberWords[pitCount] ?? pitCount} paradas`;
+      return `${stops} y ${lapsWord(laps)}.`;
+    },
+    noStops: "Sin paradas",
+    table: {
+      stint: "Stint",
+      laps: "Vueltas",
+      stopAt: "Paras en",
+      load: "Cargas",
+      tyres: "Ruedas",
+      pit: "En boxes",
+      fresh: "Nuevas",
+      same: "Las mismas",
+      finish: "Meta",
+    },
     retry: "Reintentar",
     review: "Revisar datos",
     cancel: "Cancelar",
@@ -333,6 +378,7 @@ export const strategy = {
       someTyres: (some: number, all: number) =>
         `ruedas nuevas en ${some} de ${all}`,
       left: "Sobra al final",
+      leftNote: "de sobra al final",
       askedReserve: (value: string) => `pediste ${value} v`,
     },
     full: "Carrera completa",
@@ -453,6 +499,10 @@ export const strategy = {
         move: "Mover la parada",
         earlier: "− 1 vuelta",
         later: "+ 1 vuelta",
+        lap: "Vuelta de la parada",
+        drag: "Arrastra la parada",
+        valueText: (lap: number, stop: number, laps: number, next: number) =>
+          `Vuelta ${lap}: el stint ${stop} tiene ${lapsWord(laps)} y el stint ${stop + 1}, ${lapsWord(next)}`,
         range: (from: number, to: number) =>
           `Puede ir entre la vuelta ${from} y la ${to}`,
         was: (lap: number) => `antes en la ${lap} · pendiente de recalcular`,
@@ -728,6 +778,18 @@ export const strategy = {
     },
     time: timeText,
   },
+};
+
+const numberWords: Partial<Record<number, string>> = {
+  2: "Dos",
+  3: "Tres",
+  4: "Cuatro",
+  5: "Cinco",
+  6: "Seis",
+  7: "Siete",
+  8: "Ocho",
+  9: "Nueve",
+  10: "Diez",
 };
 
 function lapsWord(laps: number) {

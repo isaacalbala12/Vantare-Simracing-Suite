@@ -978,7 +978,9 @@ fn banner(snapshot: &Snapshot, in_pits: bool) -> Option<Banner> {
     }
     match crate::banner::yellow(snapshot) {
         Some(crate::banner::Yellow::FullCourse) => Some(Banner::FullCourseYellow),
-        Some(crate::banner::Yellow::Sector(sector)) => Some(Banner::LocalYellow(sector + 1)),
+        Some(crate::banner::Yellow::Sector(sector)) => {
+            Some(Banner::LocalYellow(sector.saturating_add(1)))
+        }
         None => None,
     }
 }

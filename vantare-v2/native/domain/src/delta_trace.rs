@@ -565,7 +565,7 @@ impl Details {
                     format!(
                         "{} {} · {p:.0} %",
                         if es { "VUELTA" } else { "LAP" },
-                        lap + 1
+                        lap.saturating_add(1)
                     )
                 }),
             sectors,

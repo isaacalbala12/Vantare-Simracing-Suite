@@ -9,6 +9,7 @@ use vantare_domain::widget_settings::{Kind, Settings};
 use crate::comun::pausa::Foto;
 use crate::receta::Carga;
 
+pub mod broadcast_tower;
 pub mod car_damage_visual;
 pub mod delta;
 pub mod fuel_strategy;
@@ -74,6 +75,7 @@ static TODOS: &[Definicion] = &[
     radar::DEFINICION,
     multiclass_relative::DEFINICION,
     head_to_head::DEFINICION,
+    broadcast_tower::DEFINICION,
     standings::DEFINICION,
 ];
 

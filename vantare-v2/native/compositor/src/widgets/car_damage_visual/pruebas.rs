@@ -398,9 +398,10 @@ fn la_tecla_abre_y_cierra() {
     assert_eq!(w.modelo(&golpe(), en(10.5))["abierto"], false);
     // Y cierra el que se abrió solo.
     w.tecla(&|_| false);
-    w.modelo(&con(|d| d.wheels_detached = Reliable([true; 4])), en(11.0));
+    let ruedas = con(|d| d.wheels_detached = Reliable([true; 4]));
+    assert_eq!(w.modelo(&ruedas, en(11.0))["abierto"], true);
     w.tecla(&|_| true);
-    assert_eq!(w.modelo(&golpe(), en(11.5))["abierto"], false);
+    assert_eq!(w.modelo(&ruedas, en(11.5))["abierto"], false);
 }
 
 // ---------------------------------------------------------------------- huecos
@@ -511,7 +512,7 @@ fn la_tabla_dice_cada_dato_una_vez_y_entero() {
         }
         // Cabecera, cuatro nombres, seis cifras y los segundos.
         assert_eq!(visto.len(), 13, "{visto:?}");
-        assert_eq!(visto.iter().filter(|t| t.0.contains(" s")).count(), 1);
+        assert_eq!(visto.iter().filter(|t| t.0.ends_with(" s")).count(), 1);
     }
 }
 

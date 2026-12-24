@@ -83,8 +83,9 @@ fn marco(o: &Obra, x: f32) -> Vec<Value> {
 }
 
 fn silueta(o: &Obra, x: f32) -> Value {
-    const K: f32 = 0.9;
-    let (x0, y0) = (x - 2.0, 6.85);
+    // Su cuerpo (60 × 149 de los 120 × 180) centrado donde va la foto.
+    const K: f32 = 0.86;
+    let (x0, y0) = (x + 52.0 - 60.0 * K, 82.0 - 83.5 * K);
     let camino = |id: &str, d: &str, fondo: &str| {
         json!({
             "tipo": "camino", "id": id, "vista": [120, 180], "camino": d,

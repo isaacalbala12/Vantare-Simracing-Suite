@@ -52,6 +52,14 @@ fn en_pantalla(r: Rect, m: Matriz) -> Caja {
     )
 }
 
+/// El círculo inscrito: lo que ocupa una imagen que gira, esté como esté.
+fn en_su_circulo(r: Rect, m: Matriz) -> Caja {
+    let (cx, cy) = (r.x + r.ancho / 2.0, r.y + r.alto / 2.0);
+    let (x, y) = (m[0] * cx + m[2] * cy + m[4], m[1] * cx + m[3] * cy + m[5]);
+    let radio = r.ancho.min(r.alto) / 2.0 * m[0].hypot(m[1]);
+    [x - radio, y - radio, x + radio, y + radio]
+}
+
 pub struct Visto {
     pub caja: Caja,
     /// El texto y su tamaño de letra; lo demás, qué es.
@@ -177,7 +185,13 @@ impl Cuadro {
                     Dibujo::Texto { .. } => continue,
                     _ => None,
                 };
-                let caja = recortes.iter().fold(en_pantalla(*rect, m), |a, b| {
+                // Una imagen girada: las esquinas de su cuadro son transparentes.
+                let entera = if matches!(d, Dibujo::Imagen { .. }) {
+                    en_su_circulo(*rect, m)
+                } else {
+                    en_pantalla(*rect, m)
+                };
+                let caja = recortes.iter().fold(entera, |a, b| {
                     [
                         a[0].max(b[0]),
                         a[1].max(b[1]),

@@ -8,18 +8,25 @@
     "referencia": "texto",
     "mensaje": "bool", "mensaje_titulo": "texto", "mensaje_pista": "texto",
     "numero": "texto", "numero_tono": { "enum": ["gris", "gana", "pierde"] },
-    "p0": "bool", "p1": "bool", "p2": "bool", "p3": "bool", "p4": "bool", "p5": "bool",
-    "p6": "bool", "p7": "bool", "p8": "bool", "p9": "bool", "p10": "bool", "p11": "bool",
+    "p0": { "enum": ["0", "1", "2", "3", "4", "5", "6", "7"] },
+    "p1": { "enum": ["0", "1", "2", "3", "4", "5", "6", "7"] },
+    "p2": { "enum": ["0", "1", "2", "3", "4", "5", "6", "7"] },
+    "p3": { "enum": ["0", "1", "2", "3", "4", "5", "6", "7"] },
     "invalida": "bool", "detalle": "texto", "predicha": "texto", "vuelta": "texto",
     "destello": "numero",
     "barra_x": "numero", "barra_tono": { "enum": ["gana", "pierde"] },
-    "b0": "bool", "b1": "bool", "b2": "bool", "b3": "bool", "b4": "bool", "b5": "bool",
-    "b6": "bool", "b7": "bool", "b8": "bool", "b9": "bool", "b10": "bool", "b11": "bool",
+    "b0": { "enum": ["0", "1", "2", "3", "4", "5", "6", "7"] },
+    "b1": { "enum": ["0", "1", "2", "3", "4", "5", "6", "7"] },
+    "b2": { "enum": ["0", "1", "2", "3", "4", "5", "6", "7"] },
+    "b3": { "enum": ["0", "1", "2", "3", "4", "5", "6", "7"] },
+    "sector_x": "numero", "sector_gana": "bool",
+    "s0": { "enum": ["0", "1", "2", "3", "4", "5", "6", "7"] },
+    "s1": { "enum": ["0", "1", "2", "3", "4", "5", "6", "7"] },
+    "s2": { "enum": ["0", "1", "2", "3", "4", "5", "6", "7"] },
+    "s3": { "enum": ["0", "1", "2", "3", "4", "5", "6", "7"] },
     "sectores": { "lista": {
       "id": "texto", "titulo": "texto", "valor": "texto",
-      "tono": { "enum": ["ninguno", "sesion", "personal", "lento", "gana", "pierde"] },
-      "b0": "bool", "b1": "bool", "b2": "bool", "b3": "bool", "b4": "bool", "b5": "bool",
-      "b6": "bool", "b7": "bool", "b8": "bool", "b9": "bool", "b10": "bool", "b11": "bool"
+      "tono": { "enum": ["ninguno", "sesion", "personal", "lento"] }
     } }
   }
 }

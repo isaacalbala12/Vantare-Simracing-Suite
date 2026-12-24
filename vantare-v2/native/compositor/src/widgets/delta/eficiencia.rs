@@ -171,7 +171,7 @@ fn relleno(o: &Obra, (y, alto): (f32, f32), (fuerte, debil): (f32, f32), radio: 
             { "cuando": "tono=pierde", "estilo": aspecto(PIERDE, false) },
             { "cuando": "tono=neutro", "estilo": aspecto(TINTA, false) },
         ],
-        "hijos": separadores("b"),
+        "hijos": separadores("b", o.px(131.0)),
     })
 }
 
@@ -376,7 +376,7 @@ fn brillo(o: &Obra) -> Value {
         visible(nodo, campo)
     };
     let cuerpo = |c: &str| json!({ "fondo": alfa(c, 0.12) });
-    let mut hijos = separadores("b");
+    let mut hijos = separadores("b", o.px(131.0));
     hijos.push(cola("cola_a", "cola_izquierda", json!(o.px(-COLA)), true));
     hijos.push(cola("cola_b", "cola_derecha", json!(o.px(-COLA)), false));
     json!({

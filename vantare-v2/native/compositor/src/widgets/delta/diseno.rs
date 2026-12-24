@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use vantare_domain::SourceState;
 use vantare_domain::delta::{Board, Phase, Reference};
 
-use super::modelo::{Ajustes, BITS, Formato};
+use super::modelo::{Ajustes, CIFRAS, Formato, OCHO};
 use crate::comun::obra::{Diseno, Obra, PAUSA, alfa, caja, con, lineal, mapa, visible};
 use crate::comun::vantare;
 
@@ -151,15 +151,30 @@ pub fn ancho_de_pildora(numero: &str, mudo: bool) -> f32 {
 }
 const MARGEN_PILDORA: f32 = 17.0;
 
-/// Cajas invisibles de 1, 2, 4… píxeles que se abren con `<letra>0`, `1`, `2`…:
-/// lo que las envuelve mide la suma.
-pub fn separadores(campo: &str) -> Vec<Value> {
-    (0..BITS)
+/// Cajas invisibles que miden la cifra `<campo>0`, `1`… (en base 8) por su peso
+/// en píxeles: lo que las envuelve mide la suma. Solo las que hacen falta para
+/// llegar a `tope` píxeles.
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // Medidas de pantalla.
+pub fn separadores(campo: &str, tope: f32) -> Vec<Value> {
+    let tope = tope.ceil().clamp(1.0, 4095.0) as u32;
+    (0..CIFRAS)
+        .filter(|i| tope >> (3 * i) > 0)
         .map(|i| {
+            let estados: Vec<Value> = OCHO
+                .iter()
+                .zip(0_u32..)
+                .skip(1)
+                .filter(|(_, n)| n << (3 * i) <= tope)
+                .map(|(cifra, n)| {
+                    json!({
+                        "cuando": format!("{campo}{i}={cifra}"),
+                        "estilo": { "ancho": n << (3 * i) },
+                    })
+                })
+                .collect();
             json!({
                 "tipo": "caja", "id": format!("px{i}"),
-                "estilo": { "ancho": 0, "encoger": 0 },
-                "estados": [{ "cuando": format!("{campo}{i}"), "estilo": { "ancho": 1_u32 << i } }],
+                "estilo": { "ancho": 0, "encoger": 0 }, "estados": estados,
             })
         })
         .collect()
@@ -234,6 +249,16 @@ impl Taller<'_> {
         (alinear, suelto): (&str, bool),
     ) -> Value {
         let (x, y, w, h) = caja_;
+        if !self.transparente && l.muda.is_none() {
+            let mut estilo = con(
+                self.o.en(x, y + l.dy, w, h),
+                json!({ "color": l.color, "alinear_texto": alinear }),
+            );
+            estilo["tipo"] = l.fuente.clone();
+            return json!({
+                "tipo": "texto", "id": id, "capa": suelto, "texto": campo, "estilo": estilo,
+            });
+        }
         let hijos: Vec<Value> = self
             .pasadas(&l.color)
             .into_iter()
@@ -263,6 +288,12 @@ impl Taller<'_> {
     /// Texto que ocupa lo que mide, para ponerlo en fila.
     fn suelto(&self, id: &str, campo: &str, alto: f32, l: &Letra, capa: bool) -> Value {
         let o = self.o;
+        if !self.transparente {
+            return json!({ "tipo": "texto", "id": id, "capa": capa, "texto": campo, "estilo": {
+                "arriba": o.px(l.dy), "alto": o.px(alto), "encoger": 0,
+                "tipo": l.fuente, "color": l.color,
+            } });
+        }
         let mut pasadas = self.pasadas(&l.color);
         let propio = pasadas.pop().map_or_else(String::new, |p| p.2);
         let mut hijos: Vec<Value> = pasadas
@@ -318,26 +349,21 @@ pub fn diseno(a: &Ajustes, zoom: f32) -> Diseno {
     } else {
         panel(&t, a)
     };
-    let nada = "#00000000".to_owned();
     let gris = o.color("delta.grey");
     let apagado = t.tinta(&o.c("muted"));
     let colores = json!({
         "numero": mapa(&[("gris", gris), ("gana", o.c("gain")), ("pierde", o.c("loss"))]),
         "sector": mapa(&[
-            ("ninguno", nada),
+            ("ninguno", o.c("sector_pending")),
             ("sesion", o.c("purple")),
             ("personal", o.c("green")),
             ("lento", o.c("yellow")),
-            ("gana", o.c("green")),
-            ("pierde", o.color("delta.fill_loss")),
         ]),
         "sector_valor": mapa(&[
-            ("ninguno", apagado.clone()),
+            ("ninguno", apagado),
             ("sesion", o.c("purple")),
             ("personal", o.c("gain")),
             ("lento", o.c("yellow")),
-            ("gana", apagado.clone()),
-            ("pierde", apagado),
         ]),
     });
     vantare::diseno(
@@ -385,7 +411,7 @@ fn pildora(t: &Taller) -> Value {
                 "alto": o.px(ALTO_PILDORA), "direccion": "fila",
             }),
         );
-        fondo["hijos"] = json!(separadores("p"));
+        fondo["hijos"] = json!(separadores("p", o.px(ancho)));
         contenido.push(fondo);
     }
     contenido.push(t.fijo(
@@ -465,7 +491,7 @@ fn panel(t: &Taller, a: &Ajustes) -> Value {
         y += o.n("delta.bar") + o.n("delta.tick_labels");
     }
     if a.formato == Formato::Ampliado && a.sectores {
-        hijos.push(sectores(t, ancho, y));
+        hijos.extend(sectores(t, ancho, y));
     }
     let alto = alto_cuerpo(o, a);
     if t.transparente {
@@ -606,24 +632,19 @@ fn grande(t: &Taller, a: &Ajustes, ancho: f32, y: f32) -> Vec<Value> {
             }),
         ),
     );
-    let mut numero = t.suelto(
-        "numero",
-        "{numero}",
-        alto,
-        &t.display(alto, 0.5, alto, "$color.numero.{numero_tono}"),
-        true,
-    );
-    let tachado = json!({
-        "tipo": "caja", "id": "tachado",
-        "estilo": {
-            "posicion": "absoluta", "izquierda": 0, "derecha": 0,
-            "arriba": o.px(alto / 2.0), "alto": o.px(2.0), "radio": o.px(1.0),
-        },
-        "estados": [{ "cuando": "invalida", "estilo": { "fondo": o.color("delta.grey") } }],
+    let cifra = t.display(alto, 0.5, alto, "$color.numero.{numero_tono}");
+    let numero = json!({
+        "tipo": "caja", "id": "numero", "capa": true,
+        "estilo": { "alto": o.px(alto), "encoger": 0 },
+        "hijos": [t.suelto("cifra", "{numero}", alto, &cifra, false), {
+            "tipo": "caja", "id": "tachado",
+            "estilo": {
+                "posicion": "absoluta", "izquierda": 0, "derecha": 0,
+                "arriba": o.px(alto / 2.0), "alto": o.px(2.0), "radio": o.px(1.0),
+            },
+            "estados": [{ "cuando": "invalida", "estilo": { "fondo": o.color("delta.grey") } }],
+        }],
     });
-    if let Some(hijos) = numero["hijos"].as_array_mut() {
-        hijos.push(tachado);
-    }
     // La predicha comparte la línea de base de la cifra grande.
     let (baja, alto_texto) = (12.0, alto - 6.0);
     let menudo = t.cuerpo(o.n("fonts.small"), alto_texto, &o.c("muted"));
@@ -711,7 +732,7 @@ fn barra(t: &Taller, ancho: f32, y: f32) -> Vec<Value> {
         "estados": [{ "cuando": "barra_tono=gana", "estilo": {
             "radio": [radio, 0, 0, radio], "fondo": degradado(270.0, "delta.fill_gain"),
         } }],
-        "hijos": separadores("b"),
+        "hijos": separadores("b", o.px(interior / 2.0) + 1.0),
     });
     let marca = o.n("delta.tick");
     let eje = json!({
@@ -744,9 +765,12 @@ fn barra(t: &Taller, ancho: f32, y: f32) -> Vec<Value> {
     ]
 }
 
-fn sectores(t: &Taller, ancho: f32, y: f32) -> Value {
+/// Los sectores. El relleno del que está en curso va aparte: es lo único de
+/// aquí que se mueve en cada foto.
+fn sectores(t: &Taller, ancho: f32, y: f32) -> Vec<Value> {
     let o = t.o;
     let margen = o.var("padding_x");
+    let interior = ancho - 2.0 * margen;
     let alto = o.n("delta.sector_bar");
     let radio = o.px(alto / 2.0);
     let texto = 14.0;
@@ -760,15 +784,20 @@ fn sectores(t: &Taller, ancho: f32, y: f32) -> Value {
             (alinear, false),
         );
         n["estilo"]["ancho"] = json!("100%");
-        for h in n["hijos"].as_array_mut().into_iter().flatten() {
+        for h in n
+            .get_mut("hijos")
+            .and_then(Value::as_array_mut)
+            .into_iter()
+            .flatten()
+        {
             h["estilo"]["ancho"] = json!("100%");
         }
         n
     };
-    json!({
+    let lista = json!({
         "tipo": "lista", "id": "sectores", "de": "sectores", "como": "s", "clave": "id",
         "estilo": con(
-            o.en(margen, y + 6.0, ancho - 2.0 * margen, alto + 3.0 + texto),
+            o.en(margen, y + 6.0, interior, alto + 3.0 + texto),
             json!({ "direccion": "fila", "hueco": o.px(HUECO_SECTORES) }),
         ),
         "plantilla": {
@@ -777,19 +806,22 @@ fn sectores(t: &Taller, ancho: f32, y: f32) -> Value {
             "hijos": [
                 caja("fondo", json!({
                     "posicion": "absoluta", "izquierda": 0, "derecha": 0, "arriba": 0,
-                    "alto": o.px(alto), "radio": radio, "fondo": o.c("sector_pending"),
+                    "alto": o.px(alto), "radio": radio, "fondo": "$color.sector.{s.tono}",
                 })),
-                {
-                    "tipo": "caja", "id": "hecho",
-                    "estilo": {
-                        "posicion": "absoluta", "izquierda": 0, "arriba": 0, "alto": o.px(alto),
-                        "direccion": "fila", "radio": radio, "fondo": "$color.sector.{s.tono}",
-                    },
-                    "hijos": separadores("s.b"),
-                },
                 linea("titulo", "{s.titulo}", &o.c("muted"), "inicio"),
                 linea("valor", "{s.valor}", "$color.sector_valor.{s.tono}", "fin"),
             ],
         },
-    })
+    });
+    let en_curso = json!({
+        "tipo": "caja", "id": "en_curso",
+        "estilo": {
+            "posicion": "absoluta", "izquierda": 0, "arriba": o.px(y + 6.0), "alto": o.px(alto),
+            "direccion": "fila", "x": "{sector_x}", "radio": radio,
+            "fondo": o.color("delta.fill_loss"),
+        },
+        "estados": [{ "cuando": "sector_gana", "estilo": { "fondo": o.c("green") } }],
+        "hijos": separadores("s", o.px(interior) + 1.0),
+    });
+    vec![lista, en_curso]
 }

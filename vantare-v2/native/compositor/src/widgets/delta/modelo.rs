@@ -77,8 +77,9 @@ impl Ajustes {
     }
 }
 
-/// Bits del ancho de una barra: hasta 4095 píxeles.
-pub const BITS: usize = 12;
+/// Cifras en base 8 del ancho de una barra: hasta 4095 píxeles.
+pub const CIFRAS: usize = 4;
+pub const OCHO: [&str; 8] = ["0", "1", "2", "3", "4", "5", "6", "7"];
 
 /// Borde a píxel entero, como `efficiency::rect` del pintor actual.
 fn pixel(v: f32) -> f32 {
@@ -87,10 +88,12 @@ fn pixel(v: f32) -> f32 {
 
 /// Un ancho en píxeles repartido en los separadores `<letra>0`… del diseño, que
 /// es como una receta puede medir lo que diga el modelo.
+#[allow(clippy::cast_sign_loss)] // Acotado a 0..4095.
 fn medir(m: &mut Map<String, Value>, letra: char, pixeles: f32) {
-    let n = pixeles.clamp(0.0, 4095.0) as i64;
-    for i in 0..BITS {
-        m.insert(format!("{letra}{i}"), Value::Bool(n >> i & 1 == 1));
+    let mut n = pixeles.clamp(0.0, 4095.0) as usize;
+    for i in 0..CIFRAS {
+        m.insert(format!("{letra}{i}"), Value::from(OCHO[n % 8]));
+        n /= 8;
     }
 }
 
@@ -306,7 +309,7 @@ fn vantare(b: &Board, a: &Ajustes, mov: &Movimiento, m: Momento) -> Value {
         "predicha": if viva { lap_time(b.predicted_s) } else { String::new() },
         "vuelta": vuelta,
         "destello": if calla { 0.0 } else { mov.destello(m.ahora, diseno::destello_s()) },
-        "sectores": sectores(b, a, m.zoom),
+        "sectores": sectores(b, a),
     });
     let geometria = diseno::Pista::de(a);
     let valor = if viva && a.barra {
@@ -317,9 +320,13 @@ fn vantare(b: &Board, a: &Ajustes, mov: &Movimiento, m: Momento) -> Value {
     let largo = geometria.mitad * valor.abs();
     let izquierda = pixel((geometria.centro - if valor < 0.0 { largo } else { 0.0 }) * m.zoom);
     let derecha = pixel((geometria.centro + if valor < 0.0 { 0.0 } else { largo }) * m.zoom);
+    let curso = en_curso(b, a, m.zoom);
+    o["sector_x"] = json!(curso.0);
+    o["sector_gana"] = json!(b.delta_s.is_some_and(|d| d < 0.0));
     o["barra_x"] = json!(izquierda);
     o["barra_tono"] = json!(if valor < 0.0 { "gana" } else { "pierde" });
     if let Some(o) = o.as_object_mut() {
+        medir(o, 's', curso.1);
         medir(o, 'b', derecha - izquierda);
         medir(
             o,
@@ -335,14 +342,36 @@ fn waiting(b: &Board) -> bool {
     !b.player_present || matches!(b.source_state, SourceState::Waiting | SourceState::Lost)
 }
 
-fn sectores(b: &Board, a: &Ajustes, zoom: f32) -> Vec<Value> {
+/// Los sectores que se enseñan: ninguno si el delta no está en marcha.
+fn visibles<'a>(b: &'a Board, a: &Ajustes) -> &'a [Sector] {
     let gris = matches!(b.phase, Phase::Invalid | Phase::Paused(_));
     if a.formato != Formato::Ampliado || !a.sectores || gris || sin_numero(b) {
-        return Vec::new();
+        return &[];
     }
+    &b.sectors[..b.sectors.len().min(diseno::MAX_SECTORES)]
+}
+
+/// Principio y ancho, en píxeles, de lo recorrido del sector en curso.
+fn en_curso(b: &Board, a: &Ajustes, zoom: f32) -> (f32, f32) {
+    let sectores = visibles(b, a);
+    let parte = sectores.iter().enumerate().find_map(|(i, s)| match s {
+        Sector::Live(Some(p)) => Some((i, *p as f32)),
+        _ => None,
+    });
+    let Some((i, parte)) = parte else {
+        return (0.0, 0.0);
+    };
+    let pista = diseno::Pista::de(a);
+    let celda = pista.celda(sectores.len());
+    let x = pista.sector_x(i, celda);
+    let izquierda = pixel(x * zoom);
+    (izquierda, pixel((x + celda * parte) * zoom) - izquierda)
+}
+
+fn sectores(b: &Board, a: &Ajustes) -> Vec<Value> {
+    let sectores = visibles(b, a);
     // Lo del sector en curso: la diferencia total menos la de los ya cerrados.
-    let cerrados: Option<f64> = b
-        .sectors
+    let cerrados: Option<f64> = sectores
         .iter()
         .map_while(|s| match s {
             Sector::Done(_, d) => Some(*d),
@@ -350,50 +379,31 @@ fn sectores(b: &Board, a: &Ajustes, zoom: f32) -> Vec<Value> {
         })
         .sum();
     let en_curso = b.delta_s.zip(cerrados).map(|(total, hecho)| total - hecho);
-    let gana = b.delta_s.is_some_and(|d| d < 0.0);
-    let cuantos = b.sectors.len().min(diseno::MAX_SECTORES);
-    let pista = diseno::Pista::de(a);
-    let celda = pista.celda(cuantos);
-    b.sectors
+    sectores
         .iter()
-        .take(cuantos)
         .enumerate()
         .map(|(i, s)| {
-            let (tono, parte, valor) = match s {
+            let (tono, valor) = match s {
                 Sector::Done(t, d) => (
                     match t {
                         SectorTone::SessionBest => "sesion",
                         SectorTone::PersonalBest => "personal",
                         SectorTone::Slower => "lento",
                     },
-                    1.0,
-                    d.map_or_else(|| PLACEHOLDER.into(), con_signo),
+                    *d,
                 ),
-                Sector::Live(p) => (
-                    match (p, gana) {
-                        (None, _) => "ninguno",
-                        (_, true) => "gana",
-                        (_, false) => "pierde",
-                    },
-                    p.unwrap_or(0.0) as f32,
-                    en_curso.map_or_else(|| PLACEHOLDER.into(), con_signo),
-                ),
-                Sector::Pending => ("ninguno", 0.0, PLACEHOLDER.into()),
+                Sector::Live(_) => ("ninguno", en_curso),
+                Sector::Pending => ("ninguno", None),
             };
             let titulo = if matches!(s, Sector::Live(_)) {
                 format!("S{} · {}", i + 1, a.elige("en curso", "live"))
             } else {
                 format!("S{}", i + 1)
             };
-            let x = pista.sector_x(i, celda);
-            let ancho = pixel((x + celda * parte) * zoom) - pixel(x * zoom);
-            let mut o = json!({
-                "id": i.to_string(), "titulo": titulo, "valor": valor, "tono": tono,
-            });
-            if let Some(o) = o.as_object_mut() {
-                medir(o, 'b', ancho);
-            }
-            o
+            json!({
+                "id": i.to_string(), "titulo": titulo, "tono": tono,
+                "valor": valor.map_or_else(|| PLACEHOLDER.into(), con_signo),
+            })
         })
         .collect()
 }

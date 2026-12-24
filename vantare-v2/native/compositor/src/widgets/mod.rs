@@ -12,6 +12,7 @@ use crate::receta::Carga;
 pub mod car_damage_visual;
 pub mod delta;
 pub mod delta_trace;
+pub mod fastest_lap;
 pub mod fuel_strategy;
 pub mod input_telemetry;
 pub mod pedals;
@@ -81,6 +82,7 @@ static TODOS: &[Definicion] = &[
     track_map::DEFINICION,
     pedals_telemetry::DEFINICION,
     track_weather::DEFINICION,
+    fastest_lap::DEFINICION,
 ];
 
 pub fn todos() -> &'static [Definicion] {

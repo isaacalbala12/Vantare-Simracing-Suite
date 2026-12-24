@@ -12,6 +12,7 @@ use crate::receta::Carga;
 pub mod car_damage_visual;
 pub mod delta;
 pub mod fuel_strategy;
+pub mod multiclass_relative;
 pub mod pedals;
 #[cfg(all(test, windows))]
 mod pruebas;
@@ -70,6 +71,7 @@ static TODOS: &[Definicion] = &[
     racing_flags::DEFINICION,
     car_damage_visual::DEFINICION,
     radar::DEFINICION,
+    multiclass_relative::DEFINICION,
     standings::DEFINICION,
 ];
 

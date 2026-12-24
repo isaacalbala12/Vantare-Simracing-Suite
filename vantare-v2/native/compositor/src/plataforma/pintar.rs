@@ -1,5 +1,9 @@
-use super::{Error, Resultado, texto::Texto};
-use crate::escena::capas::{Color, Dibujo, Pintura, Rect};
+use super::{
+    Error, Resultado,
+    texto::{Cache, Texto},
+};
+use crate::escena::capas::{Color, Dibujo, Parada, Pintura, Rect};
+use std::cell::RefCell;
 use windows::{
     Win32::Graphics::Direct2D::{
         CLSID_D2D1GaussianBlur,
@@ -12,7 +16,8 @@ use windows::{
         D2D1_INTERPOLATION_MODE_LINEAR, D2D1_LAYER_PARAMETERS1,
         D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES, D2D1_PROPERTY_TYPE_FLOAT,
         D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES, D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE, ID2D1Brush,
-        ID2D1DeviceContext, ID2D1PathGeometry, ID2D1RenderTarget,
+        ID2D1Device, ID2D1DeviceContext, ID2D1GradientStopCollection, ID2D1PathGeometry,
+        ID2D1RenderTarget,
     },
     core::Interface,
 };
@@ -135,8 +140,59 @@ pub(super) fn geometria(
     }
 }
 
+/// Los colores de los degradados de un dispositivo, de una foto a otra: crearlos
+/// cuesta más que pintar con ellos.
+pub(super) type CacheColores = RefCell<Option<Colores>>;
+pub(super) struct Colores {
+    /// Retenido: así su dirección no puede pasar a ser la de otro.
+    dispositivo: ID2D1Device,
+    guardados: Cache<Vec<u32>, ID2D1GradientStopCollection>,
+}
+/// De sobra para lo que hay en pantalla; un fundido gasta uno por fotograma.
+const TOPE_COLORES: usize = 128;
+
+fn colores(
+    ctx: &ID2D1DeviceContext,
+    cache: &CacheColores,
+    paradas: &[Parada],
+) -> Resultado<ID2D1GradientStopCollection> {
+    let clave = paradas
+        .iter()
+        .flat_map(|p| [p.posicion, p.color.r, p.color.g, p.color.b, p.color.a])
+        .map(f32::to_bits)
+        .collect();
+    let mut cache = cache.borrow_mut();
+    // SAFETY: consulta y recursos del dispositivo de este contexto, en su hilo.
+    unsafe {
+        let dispositivo = ctx.GetDevice()?;
+        if cache.as_ref().is_none_or(|c| c.dispositivo != dispositivo) {
+            *cache = None;
+        }
+        let cache = cache.get_or_insert_with(|| Colores {
+            dispositivo,
+            guardados: Cache::nueva(TOPE_COLORES),
+        });
+        if let Some(c) = cache.guardados.buscar(&clave) {
+            return Ok(c);
+        }
+        let paradas: Vec<_> = paradas
+            .iter()
+            .map(|p| D2D1_GRADIENT_STOP {
+                position: p.posicion,
+                color: color(p.color),
+            })
+            .collect();
+        let base: ID2D1RenderTarget = ctx.cast()?;
+        let c =
+            base.CreateGradientStopCollection(&paradas, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)?;
+        cache.guardados.guardar(clave, c.clone());
+        Ok(c)
+    }
+}
+
 pub(super) fn pincel(
     ctx: &ID2D1DeviceContext,
+    cache: &CacheColores,
     pintura: &Pintura,
     r: Rect,
 ) -> Resultado<ID2D1Brush> {
@@ -148,16 +204,7 @@ pub(super) fn pincel(
             Pintura::Lineal { paradas, .. } | Pintura::Radial { paradas, .. } => paradas,
             Pintura::Solido(_) => return Err(Error::PropiedadInvalida),
         };
-        let paradas: Vec<_> = paradas
-            .iter()
-            .map(|p| D2D1_GRADIENT_STOP {
-                position: p.posicion,
-                color: color(p.color),
-            })
-            .collect();
-        let base: ID2D1RenderTarget = ctx.cast()?;
-        let stops =
-            base.CreateGradientStopCollection(&paradas, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)?;
+        let stops = colores(ctx, cache, paradas)?;
         let punto = |x, y| {
             let mut p = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES::default().startPoint;
             p.X = r.x + x * r.ancho;
@@ -242,7 +289,7 @@ pub(super) fn dibujar(
                     } => {
                         if let Some(p) = relleno {
                             let g = geometria(ctx, *r, *radios)?;
-                            ctx.FillGeometry(&g, &pincel(ctx, p, *r)?, None);
+                            ctx.FillGeometry(&g, &pincel(ctx, &texto.colores, p, *r)?, None);
                         }
                         if let Some((ancho, p)) = borde {
                             let ancho = ancho.min(r.ancho.min(r.alto));
@@ -255,13 +302,18 @@ pub(super) fn dibujar(
                             };
                             let borde =
                                 geometria(ctx, interior, radios.map(|v| (v - mitad).max(0.0)))?;
-                            ctx.DrawGeometry(&borde, &pincel(ctx, p, *r)?, ancho, None);
+                            ctx.DrawGeometry(
+                                &borde,
+                                &pincel(ctx, &texto.colores, p, *r)?,
+                                ancho,
+                                None,
+                            );
                         }
                     }
                     // Lisa y entera: su largo y sus esquinas los pone la compositora.
                     Dibujo::Barra {
                         rect: r, relleno, ..
-                    } => ctx.FillRectangle(&rect(*r), &pincel(ctx, relleno, *r)?),
+                    } => ctx.FillRectangle(&rect(*r), &pincel(ctx, &texto.colores, relleno, *r)?),
                     Dibujo::Trazo {
                         rect: r,
                         puntos,
@@ -283,7 +335,7 @@ pub(super) fn dibujar(
                         }
                         sink.EndFigure(D2D1_FIGURE_END_CLOSED);
                         sink.Close()?;
-                        ctx.FillGeometry(&g, &pincel(ctx, relleno, *r)?, None);
+                        ctx.FillGeometry(&g, &pincel(ctx, &texto.colores, relleno, *r)?, None);
                     }
                     Dibujo::Texto {
                         caja,
@@ -391,4 +443,62 @@ fn dibujar_sombra(
         );
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+    use crate::plataforma::{Fuentes, crear_dxgi, vaciar_cola};
+    use windows::Win32::Graphics::Direct2D::D2D1CreateDevice;
+    use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
+
+    /// Un degradado repetido no se vuelve a crear, los guardados no pasan del
+    /// tope y con otro dispositivo se empieza de nuevo.
+    #[test]
+    fn los_colores_de_un_degradado_se_guardan_con_tope() -> Resultado<()> {
+        // SAFETY: COM STA del hilo de la prueba.
+        unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()? };
+        let texto = Texto::nuevo(Fuentes::Paquete)?;
+        let contexto = || -> Resultado<_> {
+            // SAFETY: dispositivo WARP del mismo hilo.
+            unsafe {
+                let d2d = D2D1CreateDevice(&crear_dxgi(true)?, None)?;
+                let ctx = d2d.CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE)?;
+                Ok((d2d, ctx))
+            }
+        };
+        let de = |rojo: f32| {
+            [(0.0, rojo), (1.0, 1.0)].map(|(posicion, r)| Parada {
+                posicion,
+                color: Color {
+                    r,
+                    g: 0.0,
+                    b: 0.0,
+                    a: 1.0,
+                },
+            })
+        };
+        let cuantos = || {
+            texto
+                .colores
+                .borrow()
+                .as_ref()
+                .map_or(0, |c| c.guardados.cuantos())
+        };
+        let (d2d, ctx) = contexto()?;
+        let uno = colores(&ctx, &texto.colores, &de(0.5))?;
+        assert_eq!(uno, colores(&ctx, &texto.colores, &de(0.5))?);
+        assert_eq!(cuantos(), 1);
+        for i in 0..1000_u16 {
+            colores(&ctx, &texto.colores, &de(f32::from(i) / 1000.0))?;
+            assert!(cuantos() <= TOPE_COLORES);
+        }
+        vaciar_cola(&d2d)?;
+        let (_otro, ctx) = contexto()?;
+        assert_ne!(uno, colores(&ctx, &texto.colores, &de(0.5))?);
+        assert_eq!(cuantos(), 1, "nada del dispositivo perdido");
+        texto.olvidar_glifos();
+        assert_eq!(cuantos(), 0);
+        Ok(())
+    }
 }

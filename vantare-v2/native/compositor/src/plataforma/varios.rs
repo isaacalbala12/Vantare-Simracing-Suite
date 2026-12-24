@@ -151,7 +151,7 @@ fn coste_de_varios_widgets() -> Resultado<()> {
 
 /// Lo que cuesta una foto entera, con el pintado: modelo, escena y Direct2D sobre
 /// un mapa de bits. En cada foto cambia lo que se mueve en carrera, con 100
-/// coches. Y tres mil cambios no dejan memoria. En milisegundos.
+/// coches. Y, ya en marcha, tres mil cambios no dejan memoria. En milisegundos.
 #[test]
 #[ignore = "mide: cargo test --release --lib coste_con_pintado -- --ignored --nocapture"]
 fn coste_con_pintado() -> Resultado<()> {
@@ -221,7 +221,7 @@ fn coste_con_pintado() -> Resultado<()> {
         let mut escena = Escena::nueva(w.receta(1.0).expect("receta").receta);
         let (mut antes_de_pintar, mut todo) = (Vec::new(), Vec::new());
         let (mut pintadas, mut memoria) = (0, 0);
-        for i in 0..3000_u32 {
+        for i in 0..6000_u32 {
             let t = f64::from(i) / 60.0;
             foto.sequence += 1;
             for (i, c) in foto.state.cars.iter_mut().enumerate() {
@@ -260,7 +260,7 @@ fn coste_con_pintado() -> Resultado<()> {
             }
             vaciar_cola(&d2d)?;
             todo.push(reloj.elapsed().as_secs_f64() * 1000.0);
-            if i == 500 {
+            if i == 3000 {
                 memoria = super::fugas::proceso()?.1;
             }
         }
@@ -278,7 +278,7 @@ fn coste_con_pintado() -> Resultado<()> {
             sin.1,
             con.0,
             con.1,
-            f64::from(pintadas) / 3000.0,
+            f64::from(pintadas) / 6000.0,
             crece / 1_048_576.0
         );
         assert!(crece < 4.0 * 1_048_576.0, "memoria: {crece}");

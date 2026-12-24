@@ -685,7 +685,7 @@ pub(super) fn pintar_mallas(
             },
         ] = mallas
         {
-            let pincel = pintar::pincel(ctx, pintura, *rect)?;
+            let pincel = pintar::pincel(ctx, &RefCell::default(), pintura, *rect)?;
             pincel.SetTransform(&matriz!(original));
             let modo = ctx.GetAntialiasMode();
             // Lo exige FillOpacityMask; la máscara ya viene suavizada.
@@ -753,12 +753,16 @@ fn suavizada(ctx: &ID2D1DeviceContext, pieza: &Pieza<'_>) -> Resultado<()> {
     // SAFETY: recursos del mismo dispositivo, dentro de BeginDraw.
     unsafe {
         if let Some(p) = pieza.relleno {
-            ctx.FillGeometry(&g, &pintar::pincel(ctx, p, pieza.rect)?, None);
+            ctx.FillGeometry(
+                &g,
+                &pintar::pincel(ctx, &RefCell::default(), p, pieza.rect)?,
+                None,
+            );
         }
         if let Some((pluma, p)) = pieza.borde {
             ctx.DrawGeometry(
                 &g,
-                &pintar::pincel(ctx, p, pieza.rect)?,
+                &pintar::pincel(ctx, &RefCell::default(), p, pieza.rect)?,
                 pluma.ancho,
                 &estilo(ctx, pluma)?,
             );

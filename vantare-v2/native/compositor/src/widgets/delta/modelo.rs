@@ -467,8 +467,14 @@ fn de_eficiencia(b: &Board, a: &Ajustes, mov: &Movimiento, m: Momento) -> Value 
         "cola_izquierda": hay && izquierda - cola >= pixel(inicio * m.zoom),
         "cola_derecha": hay && derecha + cola <= pixel((inicio + largo) * m.zoom),
     });
+    let texto = |k: &str| o[k].as_str().unwrap_or_default();
+    let pastilla = eficiencia::ancho_de_pastilla(texto("flecha"), texto("numero"));
+    let desde = (eficiencia::ANCHO - pastilla) / 2.0;
+    let principio = pixel(desde * m.zoom);
+    o["pastilla_x"] = json!(principio);
     if let Some(o) = o.as_object_mut() {
         medir(o, 'b', derecha - izquierda);
+        medir(o, 'p', pixel((desde + pastilla) * m.zoom) - principio);
     }
     o
 }

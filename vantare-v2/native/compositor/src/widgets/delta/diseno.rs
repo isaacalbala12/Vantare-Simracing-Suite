@@ -654,21 +654,23 @@ fn grande(t: &Taller, a: &Ajustes, ancho: f32, y: f32) -> Vec<Value> {
             }),
         ),
     );
-    let cifra = t.display(alto, 0.5, alto, "$color.numero.{numero_tono}");
+    // En fila, `arriba` no mueve un texto: lo que baja la letra es relleno.
+    let mut cifra = t.display(alto, 0.5, alto, "$color.numero.{numero_tono}");
+    let baja = std::mem::take(&mut cifra.dy);
     let numero = json!({
         "tipo": "caja", "id": "numero", "capa": true,
-        "estilo": { "alto": o.px(alto), "encoger": 0 },
+        "estilo": { "alto": o.px(alto + baja), "encoger": 0, "relleno": [o.px(baja), 0, 0, 0] },
         "hijos": [t.suelto("cifra", "{numero}", alto, &cifra, false), {
             // En el flujo y subido: así mide lo que el número.
             "tipo": "caja", "id": "tachado",
             "estilo": {
-                "alto": o.px(2.0), "encoger": 0, "radio": o.px(1.0), "y": o.px(-alto / 2.0),
+                "alto": o.px(2.0), "encoger": 0, "radio": o.px(1.0), "y": o.px(-alto / 2.0 - baja),
             },
             "estados": [{ "cuando": "invalida", "estilo": { "fondo": o.color("delta.grey") } }],
         }],
     });
     // La predicha comparte la línea de base de la cifra grande.
-    let (baja, alto_texto) = (12.0, alto - 6.0);
+    let (bajo, alto_texto) = (12.0, alto - 6.0);
     let menudo = t.cuerpo(o.n("fonts.small"), alto_texto, &o.c("muted"));
     let predicha = t.mono(o.n("fonts.mono"), alto_texto, &o.c("text"));
     let mut hijos = vec![
@@ -682,7 +684,7 @@ fn grande(t: &Taller, a: &Ajustes, ancho: f32, y: f32) -> Vec<Value> {
                 "tipo": "caja", "id": "detalles", "capa": true,
                 "estilo": {
                     "direccion": "fila", "encoger": 0, "alinear": "inicio",
-                    "relleno": [o.px(baja), 0, 0, 0],
+                    "relleno": [o.px(bajo), 0, 0, 0],
                 },
                 "hijos": [
                     t.suelto("detalle", "{detalle}", alto_texto, &menudo, false),
@@ -695,7 +697,7 @@ fn grande(t: &Taller, a: &Ajustes, ancho: f32, y: f32) -> Vec<Value> {
         hijos.push(t.fijo(
             "vuelta",
             "{vuelta}",
-            (margen, baja, interior, alto_texto),
+            (margen, bajo, interior, alto_texto),
             &menudo,
             ("fin", false),
         ));

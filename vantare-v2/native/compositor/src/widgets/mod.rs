@@ -9,6 +9,7 @@ use vantare_domain::widget_settings::{Kind, Settings};
 
 use crate::receta::Carga;
 
+pub mod pedals;
 #[cfg(all(test, windows))]
 mod pruebas;
 pub mod relative;
@@ -55,7 +56,7 @@ pub struct Definicion {
     pub escenas: &'static [&'static str],
 }
 
-static TODOS: &[Definicion] = &[relative::DEFINICION];
+static TODOS: &[Definicion] = &[relative::DEFINICION, pedals::DEFINICION];
 
 pub fn todos() -> &'static [Definicion] {
     TODOS

@@ -3,9 +3,9 @@ import { writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "playwright-core";
+import { openCalendar } from "./calendar-steps.ts";
 import { openRoadmap } from "./nav.ts";
 import { accountScenes } from "./visual-diff/account.ts";
-import { calendarScenes } from "./visual-diff/calendar-scenes.ts";
 import { homeScenes } from "./visual-diff/home.ts";
 
 /**
@@ -119,7 +119,7 @@ const screens: Screen[] = [
     name: "Calendario · Próximas",
     mock: "calendar-live-reference",
 
-    prepare: (page) => calendarScenes["calendario-r6-proximas"].prepare(page),
+    prepare: openCalendar,
   },
   {
     id: "testing",

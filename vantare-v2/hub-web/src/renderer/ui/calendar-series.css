@@ -93,7 +93,7 @@
 }
 .v-calendar-serie-heading h3 {
   margin: 0;
-  font: 600 10.5px / 11px var(--font-display);
+  font: 600 11px / 11px var(--font-display);
   text-transform: uppercase;
   letter-spacing: 1.8px;
 }
@@ -137,7 +137,7 @@
   color: var(--accent-bright);
 }
 .v-calendar-serie-map-row small {
-  font: 400 10px / 14px var(--font-mono);
+  font: 400 11px / 14px var(--font-mono);
   color: var(--text-3);
 }
 .v-calendar-serie-map-hour {
@@ -264,7 +264,7 @@
 }
 .v-calendar-serie-facts small {
   display: block;
-  font: 600 10.5px / 11px var(--font-display);
+  font: 600 11px / 11px var(--font-display);
   letter-spacing: 2px;
   text-transform: uppercase;
   color: var(--text-3);
@@ -377,7 +377,7 @@
   flex: none;
   padding-top: 7px;
   color: var(--text-3);
-  font: 500 10.5px / 14px var(--font-display);
+  font: 500 11px / 14px var(--font-display);
   text-transform: uppercase;
   letter-spacing: 2px;
 }
@@ -397,7 +397,7 @@
   color: var(--calendar-tier-event);
   background: var(--calendar-tier-event-bg);
   padding: 2px 6px;
-  font: 700 10.5px / 14px var(--font-sans);
+  font: 700 11px / 14px var(--font-sans);
   border-radius: 4px;
 }
 .v-calendar-serie .v-calendar-tier[data-tier="beginner"] {

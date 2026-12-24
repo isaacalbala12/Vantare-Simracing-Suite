@@ -3,7 +3,7 @@ import { writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { Page } from "playwright-core";
 import { actionText } from "../src/renderer/i18n/launcher-actions.ts";
-import { calendarScenes } from "./visual-diff/calendar-scenes.ts";
+import { openCalendar } from "./calendar-steps.ts";
 import { launcherScenes } from "./visual-diff/launcher.ts";
 import { until } from "./wait-for.ts";
 
@@ -532,7 +532,7 @@ async function checkIsolatedDialogs(
   );
 
   await page.goto(`${base}?escena=visual-dark:calendar-launch-reference`);
-  await calendarScenes["calendario-proximas-contraida"].prepare(page);
+  await openCalendar(page);
   const calendarIntents = () =>
     page.evaluate(
       () =>
@@ -551,7 +551,7 @@ async function checkIsolatedDialogs(
             method === "calendar.launchCancel",
         ).length,
     );
-  await page.getByRole("button", { name: /Lanzar a las/u }).click();
+  await page.getByRole("button", { name: /^A las /u }).click();
   await until(
     async () => (await calendarIntents()) === 1,
     5000,

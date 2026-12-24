@@ -1,10 +1,4 @@
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { isCalendarAlerts } from "../../../contract/calendar-config-validation";
 import {
   calendarAlertLeads,
@@ -16,39 +10,42 @@ import {
   calendarStartsLimit,
 } from "../../../contract/generated/calendar";
 import { useHost } from "../../app/Host";
-import { useShownRace } from "../../app/Race";
+import { useRace } from "../../app/Race";
 import { SectionChrome, SectionPanel } from "../../app/SectionChrome";
 import { useSettings } from "../../app/SettingsState";
 import { useUi } from "../../app/UiState";
+import { Glyph } from "../../assets/icons/Glyph";
 import { calendarText as text } from "../../i18n/calendar";
 import { calendarAlertsText } from "../../i18n/calendarAlerts";
+import { calendarHubText as hubText } from "../../i18n/calendarHub";
 import { calendarIcsText } from "../../i18n/calendarIcs";
 import { calendarLaunchText } from "../../i18n/calendarLaunch";
 import { useCalendarQARuns } from "../../qa/calendar-runs";
 import { Button } from "../../ui/Button";
 import { CalendarAlertsDialog } from "../../ui/CalendarAlertsDialog";
 import { CalendarBandControls } from "../../ui/CalendarBandControls";
-import { CalendarDayView } from "../../ui/CalendarDayView";
-import { CalendarDetail } from "../../ui/CalendarDetail";
-import { CalendarEventsView } from "../../ui/CalendarEventsView";
-import { CalendarFrame } from "../../ui/CalendarFrame";
 import { CalendarIcsDialog } from "../../ui/CalendarIcsDialog";
 import { CalendarLaunchStatus } from "../../ui/CalendarLaunchStatus";
-import {
-  type CalendarLiveFilters,
-  CalendarLiveView,
-} from "../../ui/CalendarLiveView";
-import { CalendarMineView } from "../../ui/CalendarMineView";
-import { CalendarMonthView } from "../../ui/CalendarMonthView";
 import { CalendarPreferencesFailure } from "../../ui/CalendarPreferencesFailure";
-import { type CalendarHealth, CalendarRail } from "../../ui/CalendarRail";
 import { CalendarSeriesView } from "../../ui/CalendarSeriesView";
-import { CalendarUpcomingView } from "../../ui/CalendarUpcomingView";
+import { Agenda, type AgendaState } from "../../ui/calendar/Agenda";
+import { Events } from "../../ui/calendar/Events";
+import { Expired } from "../../ui/calendar/Expired";
+import { cityName } from "../../ui/calendar/format";
 import {
-  type CalendarWeekState,
-  CalendarWeekView,
-} from "../../ui/CalendarWeekView";
-import { weekLongTitle, weekTitle } from "../../ui/calendarDate";
+  type CalendarHealth,
+  HeadActions,
+} from "../../ui/calendar/HeadActions";
+import { Split, Warning } from "../../ui/calendar/Layout";
+import { Mine } from "../../ui/calendar/Mine";
+import { SeriesPanel } from "../../ui/calendar/SeriesPanel";
+import {
+  noFilters,
+  Upcoming,
+  type UpcomingFilters,
+} from "../../ui/calendar/Upcoming";
+import { clock } from "../../ui/calendarDate";
+import { Empty, Failure, Loading, Page, PageHead } from "../../ui/kit";
 import { useToastManager } from "../../ui/Layers";
 import { useCalendarHistory } from "./CalendarHistory";
 import { useCalendarIcs } from "./CalendarIcsState";
@@ -57,18 +54,11 @@ import { useCalendarLauncher } from "./CalendarLauncher";
 import { useCalendarNoticeTest } from "./CalendarNoticeTest";
 import { useCalendarPreferences } from "./CalendarPreferences";
 import { useCalendar } from "./CalendarState";
-import { publication } from "./schedule";
-
-function nextPublication(now: number) {
-  const date = new Date(now);
-  date.setUTCHours(8, 0, 0, 0);
-  date.setUTCDate(date.getUTCDate() + ((8 - date.getUTCDay()) % 7));
-  if (date.getTime() <= now) date.setUTCDate(date.getUTCDate() + 7);
-  return date.getTime();
-}
+import { publication, starts } from "./schedule";
 
 export default function CalendarEntry() {
   const toast = useToastManager();
+  const navigate = useUi((ui) => ui.navigate);
   const settings = useSettings();
   const windowsEnabled =
     settings.view?.general.toasts === true && !settings.view.protected;
@@ -93,44 +83,19 @@ export default function CalendarEntry() {
   const returnAlertsFocus = () =>
     alertsOrigin.current?.isConnected ? alertsOrigin.current : false;
   const [activeTab, setActiveTab] = useState("upcoming");
-  const launchOrigin = useRef<HTMLButtonElement | null>(null);
-  const [launchFocusRequest, requestLaunchFocus] = useState(0);
-  const [calendarSpan, setCalendarSpan] = useState("week");
-  const liveFilters = useRef<CalendarLiveFilters>({
-    searchOpen: false,
-    query: "",
-    tier: "all",
-    only: "all",
-    vehicle: "all",
+  const [filters, setFilters] = useState<UpcomingFilters>(noFilters);
+  const [agenda, setAgenda] = useState<AgendaState>({
+    span: "week",
+    offset: 0,
   });
-  const weekState = useRef<CalendarWeekState>({ offset: 0, filter: "all" });
-  const rememberLive = useCallback((filters: CalendarLiveFilters) => {
-    liveFilters.current = filters;
-  }, []);
-  const rememberWeek = useCallback((value: CalendarWeekState) => {
-    weekState.current = value;
-  }, []);
-  const [selectedSerie, setSelectedSerie] = useState<string>();
-  const [detail, setDetail] = useState<{ id: string; at?: number }>();
-  const detailOrigin = useRef<HTMLElement | null>(null);
-  const openDetail = (id: string, at?: number) => {
-    detailOrigin.current =
-      document.activeElement instanceof HTMLElement
-        ? document.activeElement
-        : null;
-    setDetail({ id, at });
+  // La salida que enseña la ficha; sin elegir, la próxima carrera.
+  const [selection, setSelection] = useState<{ id: string; at?: number }>();
+  const openSheet = (id: string, at?: number) => {
+    setSelection({ id, at });
+    setSelectedSerie(undefined);
+    setActiveTab("upcoming");
   };
-  const returnDetailFocus = () =>
-    detailOrigin.current?.isConnected ? detailOrigin.current : false;
-  const closeDetail = useCallback(() => {
-    setDetail(undefined);
-    const target = detailOrigin.current?.isConnected
-      ? detailOrigin.current
-      : document.querySelector<HTMLElement>(
-          '[role="tab"][aria-selected="true"]',
-        );
-    target?.focus({ preventScroll: true });
-  }, []);
+  const [selectedSerie, setSelectedSerie] = useState<string>();
   const origin = useRef<
     { id: string; element: HTMLElement | null } | undefined
   >(undefined);
@@ -178,14 +143,16 @@ export default function CalendarEntry() {
   const launchState = useCalendarLaunch(state.allowed, launcher.capture, () =>
     preferences.reload(),
   );
+  const [launchFocusRequest, requestLaunchFocus] = useState(0);
+  // El aviso cancelado desaparece: el foco vuelve a «A las …» de la ficha.
   useLayoutEffect(() => {
     if (!launchFocusRequest) return;
-    const target = launchOrigin.current?.isConnected
-      ? launchOrigin.current
-      : document.querySelector<HTMLElement>(
-          '[role="tab"][aria-selected="true"]',
-        );
-    target?.focus({ preventScroll: true });
+    (
+      document.querySelector<HTMLElement>(
+        "[data-calendar-program] button:not(:disabled)",
+      ) ??
+      document.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
+    )?.focus({ preventScroll: true });
   }, [launchFocusRequest]);
   const cancelLaunch = async (id: string) => {
     if (await launchState.cancel(id)) {
@@ -200,15 +167,9 @@ export default function CalendarEntry() {
       setAlertsOpen(false);
       setIcsOpen(false);
       setSelectedSerie(undefined);
-      setDetail(undefined);
-      liveFilters.current = {
-        searchOpen: false,
-        query: "",
-        tier: "all",
-        only: "all",
-        vehicle: "all",
-      };
-      weekState.current = { offset: 0, filter: "all" };
+      setSelection(undefined);
+      setFilters(noFilters);
+      setAgenda({ span: "week", offset: 0 });
     }
   }, [state.allowed]);
   const { hello } = useHost();
@@ -222,19 +183,19 @@ export default function CalendarEntry() {
   const { schedule, previous } = view
     ? publication(view, state.now, calendarSeriesLimit)
     : { schedule: null, previous: null };
-  useEffect(() => {
-    if (!schedule && detail) closeDetail();
-  }, [schedule, detail, closeDetail]);
-  const shown = useShownRace();
+  const utc = view?.utc ?? false;
+  const following = view?.following ?? [];
+  const { next } = useRace();
   // Inicio pide abrir la ficha de una salida concreta.
   const requested = useUi((ui) => ui.raceRequested);
   const consumeRequest = useUi((ui) => ui.consumeRace);
   useEffect(() => {
     if (!requested || !state.loaded) return;
     consumeRequest();
-    if (schedule?.series.some((series) => series.id === requested.id))
-      setDetail(requested);
-  }, [requested, state.loaded, schedule, consumeRequest]);
+    setSelection(requested);
+    setSelectedSerie(undefined);
+    setActiveTab("upcoming");
+  }, [requested, state.loaded, consumeRequest]);
   const alerts = preferences.config?.alerts ?? {
     ...calendarDefaultAlerts,
     bands: [],
@@ -282,413 +243,396 @@ export default function CalendarEntry() {
       : previous
         ? "expired"
         : "missing";
-  const subtitle = schedule
-    ? text.scheduleSubtitle(
-        weekLongTitle(Date.parse(schedule.validFrom)),
-        schedule.series.length,
-        Math.round(
-          schedule.series.reduce(
-            (sum, series) =>
-              sum +
-              (series.recurrence.kind === "interval"
-                ? 60 / series.recurrence.intervalMinutes
-                : 0),
-            0,
-          ),
-        ),
-      )
-    : previous
-      ? text.expiredSubtitle(weekTitle(Date.parse(previous.validFrom), true))
-      : state.loaded
-        ? text.defaultSubtitle
-        : text.loadingHelp;
+  const follow = (id: string, followed: boolean) =>
+    void preferences.follow(id, followed);
+  const actions = (
+    <HeadActions
+      view={view}
+      health={health}
+      now={state.now}
+      busy={state.busy}
+      canUtc={preferences.canUtc}
+      onAlerts={openAlerts}
+      onExport={openIcs}
+      onRefresh={() => void state.refresh()}
+      onUtc={(value) => void preferences.utc(value)}
+    />
+  );
+  const corrupted =
+    view?.invalidCache ||
+    (preferences.config &&
+      Object.values(preferences.config.documents).some(
+        (status) => status !== "ready",
+      ));
+  const notice = (
+    <>
+      <CalendarLaunchStatus
+        value={launchState.view}
+        busy={launchState.busy}
+        utc={utc}
+        onCancel={(id) => void cancelLaunch(id)}
+      />
+      {launchState.failure && (
+        <p role="alert">
+          {launchState.failure === "launcherConflict" ||
+          launchState.failure === "calendarConflict"
+            ? calendarLaunchText.changed
+            : calendarLaunchText.rejected}
+        </p>
+      )}
+      {state.failure && (
+        <Failure
+          title={text.failed}
+          retry={() => void state.refresh()}
+          retryLabel={text.retry}
+        />
+      )}
+      {corrupted && (
+        <Warning
+          text={text.corrupted}
+          retry={() => void preferences.reload()}
+          retryLabel={text.retry}
+          disabled={preferences.busy}
+        />
+      )}
+      {preferencesFailure}
+      {launcher.failure && <p role="alert">{text.launchFailed}</p>}
+    </>
+  );
+  const shown =
+    schedule?.series.find((series) => series.id === selection?.id) ??
+    schedule?.series.find((series) => series.id === next?.series.id) ??
+    (schedule
+      ? [
+          schedule.series.filter((s) => following.includes(s.id)),
+          schedule.series,
+        ]
+          .flat()
+          .at(0)
+      : undefined);
+  const headline = () => {
+    if (!schedule) return { title: text.section, detail: "" };
+    const until = state.now + 90 * 60_000;
+    const departures = schedule.series.flatMap((series) =>
+      starts(schedule, series, state.now, until, calendarStartsLimit).map(
+        (at) => ({ series, at }),
+      ),
+    );
+    const mine = departures
+      .filter((item) => following.includes(item.series.id))
+      .sort((a, b) => a.at - b.at);
+    const together = mine.filter((item) => item.at === mine[0]?.at);
+    const title = !following.length
+      ? hubText.head.noFavorites
+      : !mine.length
+        ? hubText.head.none
+        : together.length > 1
+          ? hubText.head.together(together.length, clock(mine[0].at, utc))
+          : hubText.head.one(mine[0].series.name, clock(mine[0].at, utc));
+    const city = cityName();
+    const zone = utc
+      ? hubText.head.utc
+      : city
+        ? hubText.head.of(city)
+        : hubText.head.local;
+    const saved = view?.updated ? clock(view.updated * 1000, utc) : "—";
+    return {
+      title,
+      detail: [
+        hubText.head.count(departures.length),
+        health === "offline" ? hubText.head.offline(saved) : "",
+        health === "fallback" ? hubText.head.backup : "",
+        hubText.head.zone(zone),
+      ]
+        .filter(Boolean)
+        .join(" "),
+    };
+  };
+  const content = () => {
+    if (!state.allowed) return <Empty icon="lock" title={text.noAccess} />;
+    if (!state.loaded && !view)
+      return <Loading label={text.loading} rows={8} />;
+    if (selectedSerie && schedule && view) return seriesPage();
+    if (activeTab === "calendar" && view)
+      return (
+        <Agenda
+          view={{ ...view, official: schedule ?? view.official }}
+          alerts={alerts}
+          now={state.now}
+          limit={calendarStartsLimit}
+          runs={runs}
+          expired={health === "expired"}
+          state={agenda}
+          onState={setAgenda}
+          only={filters.only}
+          onOnly={(only) => setFilters({ ...filters, only })}
+          canFollow={preferences.canFollow}
+          onFollow={follow}
+          onSeries={openSerie}
+          onOpen={openSheet}
+          notice={notice}
+        />
+      );
+    if (!schedule || !view)
+      return (
+        <Expired
+          previous={previous}
+          utc={utc}
+          now={state.now}
+          following={following}
+          limit={calendarStartsLimit}
+          notifyWeek={alerts.notifyWeek}
+          alertsState={alertsState}
+          notifyDisabledReason={windowsDisabledReason}
+          notifyDisabled={
+            !windowsEnabled ||
+            alertsState !== "ready" ||
+            preferences.config?.alertsRevision == null
+          }
+          notifyBusy={preferences.busy}
+          onNotifyWeek={(value) => {
+            if (windowsEnabled) void preferences.notifyWeek(value);
+          }}
+          onRefresh={() => void state.refresh()}
+          busy={state.busy}
+          actions={actions}
+          notice={notice}
+        />
+      );
+    if (activeTab === "mine") {
+      const count = alerts.bands.length + alerts.slots.length;
+      const ran = runs.filter(
+        (run) => run.at >= Date.parse(schedule.validFrom),
+      );
+      return (
+        <>
+          <PageHead
+            title={
+              ran.length
+                ? hubText.mine.titleRuns(
+                    ran.length,
+                    Math.min(...ran.map((run) => run.position)),
+                  )
+                : hubText.mine.titleAlerts(count)
+            }
+            detail={hubText.mine.detail}
+            actions={
+              <Button onClick={openIcs}>
+                <Glyph name="calendar" size={15} />
+                {hubText.actions.export}
+              </Button>
+            }
+          />
+          {notice}
+          <Mine
+            schedule={schedule}
+            alerts={alerts}
+            following={following}
+            now={state.now}
+            utc={utc}
+            limit={calendarStartsLimit}
+            runs={runs}
+            canEdit={preferences.canAlerts && !preferences.busy}
+            onSheet={openSheet}
+            onSettings={openAlerts}
+            onChange={(change) => void preferences.alert(change)}
+          />
+        </>
+      );
+    }
+    if (activeTab === "events")
+      return (
+        <Events
+          schedule={schedule}
+          alerts={alerts}
+          following={following}
+          now={state.now}
+          utc={utc}
+          limit={calendarStartsLimit}
+          busy={preferences.busy}
+          canFollow={preferences.canFollow}
+          onFollow={follow}
+          onToggle={toggleSlot}
+          onSeries={openSerie}
+          onSheet={openSheet}
+          onStrategy={() => navigate("strategy")}
+          actions={actions}
+          notice={notice}
+        />
+      );
+    const head = headline();
+    return (
+      <>
+        <PageHead title={head.title} detail={head.detail} actions={actions} />
+        {notice}
+        <Split>
+          <Upcoming
+            schedule={schedule}
+            alerts={alerts}
+            following={following}
+            now={state.now}
+            utc={utc}
+            limit={calendarStartsLimit}
+            filters={filters}
+            onFilters={setFilters}
+            selected={shown?.id}
+            canFollow={preferences.canFollow}
+            onFollow={follow}
+            onSelect={(id, at) => setSelection({ id, at })}
+          />
+          {shown && (
+            <SeriesPanel
+              key={shown.id}
+              schedule={schedule}
+              series={shown}
+              at={selection?.id === shown.id ? selection.at : undefined}
+              onPick={(at) => setSelection({ id: shown.id, at })}
+              now={state.now}
+              utc={utc}
+              limit={calendarStartsLimit}
+              alerts={alerts}
+              alertsState={alertsState}
+              alertsValid={alertsValid}
+              busy={preferences.busy}
+              runs={runs}
+              onBand={
+                preferences.canAlerts
+                  ? (value) => void preferences.band(shown.id, value)
+                  : undefined
+              }
+              onSlot={
+                preferences.canAlerts
+                  ? (at, enabled) =>
+                      void preferences.alert({
+                        kind: "slot",
+                        id: shown.id,
+                        at: Math.trunc(at / 1000),
+                        enabled,
+                      })
+                  : undefined
+              }
+              onLead={
+                preferences.canAlerts
+                  ? (value) => void preferences.alert({ kind: "lead", value })
+                  : undefined
+              }
+              onSeriesPage={() => openSerie(shown.id)}
+            />
+          )}
+        </Split>
+      </>
+    );
+  };
+  const seriesPage = () =>
+    selectedSerie &&
+    schedule &&
+    view && (
+      <CalendarSeriesView
+        alertsBusy={preferences.busy}
+        alertsState={alertsState}
+        alertsValid={alertsValid}
+        onDetail={openSheet}
+        schedule={schedule}
+        seriesId={selectedSerie}
+        alerts={alerts}
+        utc={view.utc}
+        now={state.now}
+        limit={calendarStartsLimit}
+        favorite={view.following.includes(selectedSerie)}
+        profile={launcher.profile?.name}
+        updated={Math.max(view.updated, view.checked)}
+        runs={runs}
+        rotation={(history.view?.weeks ?? []).flatMap((week) =>
+          week.tracks
+            .filter((track) => track.seriesId === selectedSerie)
+            .map((track) => ({
+              from: week.from * 1000,
+              track: track.track,
+            })),
+        )}
+        backLabel={hubText.tabs[activeTab as keyof typeof hubText.tabs]}
+        onBack={() => setSelectedSerie(undefined)}
+        onMissing={() => {
+          setActiveTab("upcoming");
+          setSelectedSerie(undefined);
+        }}
+        onSeries={openSerie}
+        onSlot={toggleSlot}
+        canFollow={preferences.canFollow}
+        canLaunch={launcher.canLaunch}
+        onFollow={(followed) =>
+          void preferences.follow(selectedSerie, followed)
+        }
+        onLaunch={() => void launcher.launch()}
+        notice={
+          <>
+            {(history.failure || history.view?.invalidCache) && (
+              <div role="alert">
+                <p>{history.failure ? text.failed : text.corrupted}</p>
+                <Button onClick={history.reload}>{text.retry}</Button>
+              </div>
+            )}
+            {notice}
+          </>
+        }
+        alertControls={
+          <CalendarBandControls
+            seriesId={selectedSerie}
+            band={alerts.bands.find((band) => band.seriesId === selectedSerie)}
+            defaultBand={{
+              seriesId: selectedSerie,
+              from: 1200,
+              to: 1380,
+              days: "all",
+              mode: "each",
+            }}
+            every={
+              schedule.series.find((series) => series.id === selectedSerie)
+                ?.recurrence.intervalMinutes ?? 15
+            }
+            lead={alerts.leadMin}
+            leads={calendarAlertLeads.slice(0, 3)}
+            days={calendarDays}
+            modes={calendarBandModes}
+            stepMinutes={30}
+            dayMinutes={calendarDayMinutes}
+            onBand={
+              preferences.canAlerts
+                ? (value) => void preferences.band(selectedSerie, value)
+                : undefined
+            }
+            onLead={
+              preferences.canAlerts
+                ? (value) => void preferences.alert({ kind: "lead", value })
+                : undefined
+            }
+            busy={preferences.busy}
+            valid={alertsValid}
+          />
+        }
+      />
+    );
   return (
     <>
       <SectionChrome
         title={text.section}
-        tabs={[
-          { id: "upcoming", etiqueta: text.upcoming, visible: state.allowed },
-          { id: "mine", etiqueta: text.mine, visible: state.allowed },
-          { id: "calendar", etiqueta: text.calendar, visible: state.allowed },
-          {
-            id: "events",
-            etiqueta: text.eventsTab(
-              schedule?.series.filter((s) => s.recurrence.kind !== "interval")
-                .length ?? 0,
-            ),
+        tabs={(["upcoming", "calendar", "mine", "events"] as const).map(
+          (id) => ({
+            id,
+            etiqueta: hubText.tabs[id],
             visible: state.allowed,
-          },
-        ]}
+          }),
+        )}
         activeTab={activeTab}
         onTabChange={(tab) => {
           setSelectedSerie(undefined);
           setActiveTab(tab);
         }}
-        rail={
-          selectedSerie && state.allowed && schedule && view ? (
-            false
-          ) : state.allowed && view ? (
-            <CalendarRail
-              view={view}
-              schedule={schedule ?? previous}
-              health={health}
-              now={state.now}
-              alerts={alerts}
-              alertsState={alertsState}
-              limit={calendarStartsLimit}
-              nextPublication={nextPublication(state.now)}
-              onAlerts={openAlerts}
-              onUtc={(utc) => void preferences.utc(utc)}
-              utcDisabled={!preferences.canUtc}
-              onExport={openIcs}
-            />
-          ) : undefined
-        }
+        rail={false}
       />
       <SectionPanel activeTab={activeTab}>
-        {state.allowed && (
-          <CalendarLaunchStatus
-            value={launchState.view}
-            busy={launchState.busy}
-            utc={view?.utc ?? false}
-            onCancel={(id) => void cancelLaunch(id)}
-          />
-        )}
-        {launchState.failure && (
-          <p role="alert">
-            {launchState.failure === "launcherConflict" ||
-            launchState.failure === "calendarConflict"
-              ? calendarLaunchText.changed
-              : calendarLaunchText.rejected}
-          </p>
-        )}
-        {!state.allowed ? (
-          <p role="status">{text.noAccess}</p>
-        ) : selectedSerie && schedule && view ? (
-          <CalendarSeriesView
-            alertsBusy={preferences.busy}
-            alertsState={alertsState}
-            alertsValid={alertsValid}
-            onDetail={openDetail}
-            schedule={schedule}
-            seriesId={selectedSerie}
-            alerts={alerts}
-            utc={view.utc}
-            now={state.now}
-            limit={calendarStartsLimit}
-            favorite={view.following.includes(selectedSerie)}
-            profile={launcher.profile?.name}
-            updated={Math.max(view.updated, view.checked)}
-            runs={runs}
-            rotation={(history.view?.weeks ?? []).flatMap((week) =>
-              week.tracks
-                .filter((track) => track.seriesId === selectedSerie)
-                .map((track) => ({
-                  from: week.from * 1000,
-                  track: track.track,
-                })),
-            )}
-            backLabel={
-              activeTab === "events"
-                ? text.eventsTab(0)
-                : activeTab === "calendar"
-                  ? text.calendar
-                  : text.upcoming
-            }
-            onBack={() => setSelectedSerie(undefined)}
-            onMissing={() => {
-              setActiveTab("upcoming");
-              setSelectedSerie(undefined);
-            }}
-            onSeries={openSerie}
-            onSlot={toggleSlot}
-            canFollow={preferences.canFollow}
-            canLaunch={launcher.canLaunch}
-            onFollow={(followed) =>
-              void preferences.follow(selectedSerie, followed)
-            }
-            onLaunch={() => void launcher.launch()}
-            notice={
-              <>
-                {(history.failure || history.view?.invalidCache) && (
-                  <div role="alert">
-                    <p>{history.failure ? text.failed : text.corrupted}</p>
-                    <Button onClick={history.reload}>{text.retry}</Button>
-                  </div>
-                )}
-                {preferencesFailure}
-                {launcher.failure && <p role="alert">{text.launchFailed}</p>}
-              </>
-            }
-            alertControls={
-              <CalendarBandControls
-                seriesId={selectedSerie}
-                band={alerts.bands.find(
-                  (band) => band.seriesId === selectedSerie,
-                )}
-                defaultBand={{
-                  seriesId: selectedSerie,
-                  from: 1200,
-                  to: 1380,
-                  days: "all",
-                  mode: "each",
-                }}
-                every={
-                  schedule.series.find((series) => series.id === selectedSerie)
-                    ?.recurrence.intervalMinutes ?? 15
-                }
-                lead={alerts.leadMin}
-                leads={calendarAlertLeads.slice(0, 3)}
-                days={calendarDays}
-                modes={calendarBandModes}
-                stepMinutes={30}
-                dayMinutes={calendarDayMinutes}
-                onBand={
-                  preferences.canAlerts
-                    ? (value) => void preferences.band(selectedSerie, value)
-                    : undefined
-                }
-                onLead={
-                  preferences.canAlerts
-                    ? (value) => void preferences.alert({ kind: "lead", value })
-                    : undefined
-                }
-                busy={preferences.busy}
-                valid={alertsValid}
-              />
-            }
-          />
-        ) : (
-          <CalendarFrame
-            onAlerts={openAlerts}
-            subtitle={subtitle}
-            count={alerts.bands.length + alerts.slots.length}
-            busy={state.busy}
-            onExport={openIcs}
-            onRefresh={() => void state.refresh()}
-          >
-            {state.failure && (
-              <div role="alert">
-                <p>{text.failed}</p>
-                <Button onClick={() => void state.refresh()}>
-                  {text.retry}
-                </Button>
-              </div>
-            )}
-            {(view?.invalidCache ||
-              (preferences.config &&
-                Object.values(preferences.config.documents).some(
-                  (status) => status !== "ready",
-                ))) && (
-              <div role="status">
-                <p>{text.corrupted}</p>
-                <Button
-                  onClick={() => void preferences.reload()}
-                  disabled={preferences.busy}
-                >
-                  {text.retry}
-                </Button>
-              </div>
-            )}
-            {preferencesFailure}
-            {launcher.failure && <p role="alert">{text.launchFailed}</p>}
-            {!state.loaded && !view ? (
-              <p role="status">{text.loading}</p>
-            ) : activeTab === "mine" && schedule && view ? (
-              <CalendarMineView
-                shown={shown}
-                onDetail={openDetail}
-                onExport={openIcs}
-                schedule={schedule}
-                alerts={alerts}
-                following={view.following}
-                utc={view.utc}
-                now={state.now}
-                limit={calendarStartsLimit}
-                runs={runs}
-                canLaunch={launcher.canLaunch}
-                onUpcoming={() => setActiveTab("upcoming")}
-                onSeries={() => setActiveTab("calendar")}
-                onLaunch={() => void launcher.launch()}
-              />
-            ) : activeTab === "events" && schedule && view ? (
-              <CalendarEventsView
-                alertsBusy={preferences.busy}
-                onExport={openIcs}
-                onSerie={openSerie}
-                onToggleSlot={toggleSlot}
-                onDetail={openDetail}
-                schedule={schedule}
-                alerts={alerts}
-                following={view.following}
-                now={state.now}
-                utc={view.utc}
-                limit={calendarStartsLimit}
-                profile={launcher.profile?.name}
-                canLaunch={launcher.canLaunch}
-                canFollow={preferences.canFollow}
-                onFollow={(id, followed) =>
-                  void preferences.follow(id, followed)
-                }
-                onLaunch={() => void launcher.launch()}
-              />
-            ) : activeTab === "calendar" &&
-              schedule &&
-              view &&
-              calendarSpan === "day" ? (
-              <CalendarDayView
-                onDetail={openDetail}
-                spans={["day", "week", "month"]}
-                schedule={schedule}
-                alerts={alerts}
-                following={view.following}
-                now={state.now}
-                utc={view.utc}
-                limit={calendarStartsLimit}
-                onSpan={setCalendarSpan}
-              />
-            ) : activeTab === "calendar" && view && calendarSpan === "month" ? (
-              <CalendarMonthView
-                onDetail={openDetail}
-                spans={["day", "week", "month"]}
-                expired={health === "expired"}
-                view={{ ...view, official: schedule ?? view.official }}
-                alerts={alerts}
-                now={state.now}
-                limit={calendarStartsLimit}
-                runs={runs}
-                onSpan={setCalendarSpan}
-              />
-            ) : activeTab === "calendar" && view ? (
-              <CalendarWeekView
-                onDetail={openDetail}
-                initialState={weekState.current}
-                onViewStateChange={rememberWeek}
-                onSpan={setCalendarSpan}
-                spans={["day", "week", "month"]}
-                onSerie={openSerie}
-                view={{ ...view, official: schedule ?? view.official }}
-                alerts={alerts}
-                now={state.now}
-                limit={calendarStartsLimit}
-                canFollow={preferences.canFollow}
-                onFollow={(id, followed) =>
-                  void preferences.follow(id, followed)
-                }
-              />
-            ) : schedule && view ? (
-              <CalendarLiveView
-                shown={shown}
-                launchButtonRef={launchOrigin}
-                onArm={(seriesId, startAt) =>
-                  void launchState.arm({ kind: "once", seriesId, startAt })
-                }
-                armBusy={launchState.busy}
-                armDisabledReason={launcher.disabledReason}
-                onDetail={openDetail}
-                initialFilters={liveFilters.current}
-                onFiltersChange={rememberLive}
-                onSerie={openSerie}
-                schedule={schedule}
-                alerts={alerts}
-                following={view.following}
-                utc={view.utc}
-                now={state.now}
-                limit={calendarStartsLimit}
-                profile={launcher.profile?.name}
-                canLaunch={launcher.canLaunch}
-                canFollow={preferences.canFollow}
-                onFollow={(id, followed) =>
-                  void preferences.follow(id, followed)
-                }
-                onLaunch={() => void launcher.launch()}
-              />
-            ) : (
-              <CalendarUpcomingView
-                previous={previous}
-                utc={view?.utc ?? false}
-                following={view?.following.length ?? 0}
-                limit={calendarStartsLimit}
-                notifyWeek={alerts.notifyWeek}
-                alertsState={alertsState}
-                notifyDisabledReason={windowsDisabledReason}
-                notifyDisabled={
-                  !windowsEnabled ||
-                  !state.allowed ||
-                  alertsState !== "ready" ||
-                  preferences.config?.alertsRevision == null
-                }
-                notifyBusy={preferences.busy}
-                onNotifyWeek={(value) => {
-                  if (windowsEnabled) void preferences.notifyWeek(value);
-                }}
-                onRefresh={() => void state.refresh()}
-                busy={state.busy}
-              />
-            )}
-          </CalendarFrame>
-        )}
+        <Page scroll={!!selectedSerie}>{content()}</Page>
       </SectionPanel>
-      {detail && state.allowed && schedule && view && (
-        <CalendarDetail
-          onExport={openIcs}
-          schedule={schedule}
-          seriesId={detail.id}
-          initialAt={detail.at}
-          now={state.now}
-          utc={view.utc}
-          limit={calendarStartsLimit}
-          alerts={alerts}
-          alertsState={alertsState}
-          alertsValid={alertsValid}
-          following={view.following}
-          runs={runs}
-          profile={launcher.profile?.name}
-          canLaunch={launcher.canLaunch}
-          canFollow={preferences.canFollow}
-          busy={preferences.busy}
-          onClose={() => {
-            // The modal temporarily owns focus; keep its source drawer mounted.
-            if (!icsOpen && !alertsOpen) closeDetail();
-          }}
-          returnFocus={returnDetailFocus}
-          onSerie={(id) => {
-            detailOrigin.current = null;
-            setDetail(undefined);
-            openSerie(id);
-          }}
-          onBand={
-            preferences.canAlerts
-              ? (id, value) => void preferences.band(id, value)
-              : undefined
-          }
-          onLead={
-            preferences.canAlerts
-              ? (value) => void preferences.alert({ kind: "lead", value })
-              : undefined
-          }
-          onSlot={
-            preferences.canAlerts
-              ? (id, at, enabled) =>
-                  void preferences.alert({
-                    kind: "slot",
-                    id,
-                    at: Math.trunc(at / 1000),
-                    enabled,
-                  })
-              : undefined
-          }
-          onFollow={(id, enabled) => void preferences.follow(id, enabled)}
-          onLaunch={() => void launcher.launch()}
-          failure={
-            launcher.failure ? (
-              <p role="alert">{text.launchFailed}</p>
-            ) : (
-              preferencesFailure
-            )
-          }
-        />
-      )}
       {alertsOpen && state.allowed && (
         <CalendarAlertsDialog
           launchControl={{

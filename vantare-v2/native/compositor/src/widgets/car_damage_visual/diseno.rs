@@ -146,7 +146,7 @@ fn coche(o: &Obra, a: &Ajustes) -> Vec<Value> {
     if a.aero {
         nodos.push(caja(
             "aleron",
-            o.cuadro([68.32, 212.56, 63.36, 7.92], 2.0, &alfa("#ffffff", 0.09)),
+            o.cuadro([68.32, 212.56, 63.36, 7.92], 2.0, alfa("#ffffff", 0.09)),
         ));
     }
     if a.aero && a.porcentaje {
@@ -176,7 +176,7 @@ fn cifras(o: &Obra, a: &Ajustes) -> Vec<Value> {
         }
         nodos.push(caja(
             &format!("raya_{i}"),
-            o.cuadro([MARGEN, y + 39.0, 176.0, 1.0], 0.0, &alfa("#ffffff", 0.06)),
+            o.cuadro([MARGEN, y + 39.0, 176.0, 1.0], 0.0, alfa("#ffffff", 0.06)),
         ));
         nodos.push(texto(
             &format!("rotulo_{i}"),
@@ -250,7 +250,7 @@ pub fn diseno(a: &Ajustes, zoom: f32) -> Diseno {
     hijos.push(aviso);
     hijos.push(caja(
         "raya",
-        o.cuadro([MARGEN, 244.0, 176.0, 1.0], 0.0, &alfa("#ffffff", 0.08)),
+        o.cuadro([MARGEN, 244.0, 176.0, 1.0], 0.0, alfa("#ffffff", 0.08)),
     ));
     hijos.push(texto(
         "estado",

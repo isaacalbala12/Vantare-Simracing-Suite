@@ -154,6 +154,7 @@ fn coste_de_varios_widgets() -> Resultado<()> {
 /// coches. Y, ya en marcha, tres mil cambios no dejan memoria. En milisegundos.
 #[test]
 #[ignore = "mide: cargo test --release --lib coste_con_pintado -- --ignored --nocapture"]
+#[allow(clippy::too_many_lines)] // Los casos y sus fotos, seguidos.
 fn coste_con_pintado() -> Resultado<()> {
     use vantare_domain::{CarId, Gap, Quality};
     // SAFETY: COM STA del hilo de la prueba.

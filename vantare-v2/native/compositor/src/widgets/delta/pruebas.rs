@@ -646,6 +646,7 @@ fn en_ingles() {
 // ---------------------------------------------------------------- movimiento
 
 #[test]
+#[allow(clippy::many_single_char_names)] // Fotos, widget, modelo y escena.
 fn la_barra_se_desliza_como_hoy() {
     let base = escena("delta-default").remove(0);
     let (a, b) = (con_delta(&base, 0.75), con_delta(&base, -0.75));

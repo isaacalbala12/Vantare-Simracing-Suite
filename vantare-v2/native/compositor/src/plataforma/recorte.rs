@@ -8,6 +8,7 @@ use windows::Win32::Graphics::DirectComposition::{
     DCOMPOSITION_BORDER_MODE_SOFT, IDCompositionAnimation, IDCompositionDesktopDevice,
     IDCompositionRectangleClip, IDCompositionScaleTransform, IDCompositionVisual3,
 };
+use windows::core::Interface;
 
 /// La animación que recorre `factor·curva + suma`.
 pub(super) fn animacion(
@@ -44,21 +45,21 @@ fn poner(
 }
 
 fn ajustar(clip: &IDCompositionRectangleClip, r: Rect, radios: [f32; 4]) -> Resultado<()> {
-    let [a, b, c, d] = pintar::radios_que_caben(r, radios);
+    let [arriba, derecha, abajo, izquierda] = pintar::radios_que_caben(r, radios);
     // SAFETY: recorte vivo del mismo hilo.
     unsafe {
         clip.SetLeft2(r.x)?;
         clip.SetTop2(r.y)?;
         clip.SetRight2(r.x + r.ancho)?;
         clip.SetBottom2(r.y + r.alto)?;
-        clip.SetTopLeftRadiusX2(a)?;
-        clip.SetTopLeftRadiusY2(a)?;
-        clip.SetTopRightRadiusX2(b)?;
-        clip.SetTopRightRadiusY2(b)?;
-        clip.SetBottomRightRadiusX2(c)?;
-        clip.SetBottomRightRadiusY2(c)?;
-        clip.SetBottomLeftRadiusX2(d)?;
-        clip.SetBottomLeftRadiusY2(d)?;
+        clip.SetTopLeftRadiusX2(arriba)?;
+        clip.SetTopLeftRadiusY2(arriba)?;
+        clip.SetTopRightRadiusX2(derecha)?;
+        clip.SetTopRightRadiusY2(derecha)?;
+        clip.SetBottomRightRadiusX2(abajo)?;
+        clip.SetBottomRightRadiusY2(abajo)?;
+        clip.SetBottomLeftRadiusX2(izquierda)?;
+        clip.SetBottomLeftRadiusY2(izquierda)?;
     }
     Ok(())
 }
@@ -125,9 +126,7 @@ fn alargar(
 }
 
 /// Lo que mueve una barra: el estirado de su contenido.
-pub(super) fn escala(
-    dispositivo: &IDCompositionDesktopDevice,
-) -> Resultado<IDCompositionScaleTransform> {
+fn escala(dispositivo: &IDCompositionDesktopDevice) -> Resultado<IDCompositionScaleTransform> {
     // SAFETY: dispositivo vivo del mismo hilo.
     unsafe {
         let escala = dispositivo.CreateScaleTransform()?;
@@ -138,6 +137,28 @@ pub(super) fn escala(
 }
 
 impl Plataforma {
+    /// Pasa el contenido de píxeles a DIP y, si es una barra, le pone su estirado.
+    pub(super) fn escalar_contenido(&mut self, id: CapaId, dpi: f32) -> Resultado<()> {
+        let c = self.capas.get_mut(&id).ok_or(Error::Capa(id))?;
+        if c.estira.is_none() && matches!(c.dibujos[..], [Dibujo::Barra { .. }]) {
+            c.estira = Some(escala(&self.dispositivo)?);
+        }
+        // SAFETY: interfaces de contenido del mismo dispositivo y del mismo hilo.
+        unsafe {
+            let a_dip = self.dispositivo.CreateScaleTransform()?;
+            a_dip.SetScaleX2(96.0 / dpi)?;
+            a_dip.SetScaleY2(96.0 / dpi)?;
+            if let Some(estira) = &c.estira {
+                let juntas = [Some(a_dip.cast()?), Some(estira.cast()?)];
+                c.contenido
+                    .SetTransform(&self.dispositivo.CreateTransformGroup(&juntas)?)?;
+            } else {
+                c.contenido.SetTransform(&a_dip)?;
+            }
+        }
+        Ok(())
+    }
+
     /// Recorta la capa a su rectángulo. Se repite si cambia de tamaño.
     pub(super) fn recortar(&mut self, id: CapaId, radios: [f32; 4]) -> Resultado<()> {
         let clip = self.clip(id)?;
@@ -190,6 +211,7 @@ impl Plataforma {
 }
 
 #[cfg(test)]
+#[allow(clippy::float_cmp)] // Valores de reposo, exactos.
 mod pruebas {
     use super::*;
     use crate::escena::{
@@ -205,7 +227,6 @@ mod pruebas {
     fn la_compositora_acepta_barras_y_recortes() -> Resultado<()> {
         use crate::escena::{animacion as curvas, capas::Instante};
         use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
-        use windows::core::Interface;
         // SAFETY: COM STA del hilo de la prueba.
         unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()? };
         let (_d2d, dispositivo) = super::super::crear_dispositivos(true)?;
@@ -374,7 +395,8 @@ mod pruebas {
         let igual = e
             .actualizar(&json!({ "v": 30.0 }), Instante(0.0), &lienzo.texto)
             .expect("escena");
-        assert!(alfa(&lienzo, &lote) == alfa(&lienzo, &igual));
+        let distintos = alfa(&lienzo, &lote) != alfa(&lienzo, &igual);
+        assert!(!distintos, "se ve otra cosa");
     }
 
     /// Una caja que recorta tapa también las capas que lleva dentro, con sus

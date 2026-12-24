@@ -908,40 +908,22 @@ impl Plataforma {
         let fin = unsafe { superficie.EndDraw() };
         dibujo?;
         fin?;
-        let barra = matches!(c.dibujos[..], [Dibujo::Barra { .. }]);
-        let estira = match &c.estira {
-            Some(e) => Some(e.clone()),
-            None if barra => Some(recorte::escala(&self.dispositivo)?),
-            None => None,
-        };
         // DComp interpreta la superficie en píxeles. La raíz ya convierte DIP
         // a píxeles: compensar aquí evita escalar dos veces el contenido D2D.
         // SAFETY: interfaces de contenido del mismo dispositivo y del mismo hilo.
         unsafe {
-            let escala_contenido = self.dispositivo.CreateScaleTransform()?;
-            escala_contenido.SetScaleX2(96.0 / dpi)?;
-            escala_contenido.SetScaleY2(96.0 / dpi)?;
-            if let Some(estira) = &estira {
-                c.contenido
-                    .SetTransform(&self.dispositivo.CreateTransformGroup(&[
-                        Some(escala_contenido.cast()?),
-                        Some(estira.cast()?),
-                    ])?)?;
-            } else {
-                c.contenido.SetTransform(&escala_contenido)?;
-            }
             c.contenido.SetOffsetX2(tinta.izquierda)?;
             c.contenido.SetOffsetY2(tinta.arriba)?;
             c.contenido.SetContent(&superficie)?;
         }
         let capa = self.capas.get_mut(&id).ok_or(Error::Capa(id))?;
         capa.superficie = Some((superficie, tamano));
-        capa.estira = estira;
         capa.efecto_en = capa
             .dibujos
             .iter()
             .any(|d| matches!(d, Dibujo::CapaD3d11 { .. }))
             .then_some(instante);
+        self.escalar_contenido(id, dpi)?;
         self.poner_largo(id)?;
         self.pintados += 1;
         self.superficies_creadas += u64::from(nueva);

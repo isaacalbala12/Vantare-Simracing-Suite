@@ -316,7 +316,7 @@ fn ajustes_antiguos() {
 
 /// El relleno pintado mide lo que dice el porcentaje, del 0 al 100 y con zoom.
 #[test]
-#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+#[allow(clippy::float_cmp)] // Píxeles enteros.
 fn la_barra_mide_lo_que_dice_su_texto() {
     let medidor = texto();
     for s in aspectos() {

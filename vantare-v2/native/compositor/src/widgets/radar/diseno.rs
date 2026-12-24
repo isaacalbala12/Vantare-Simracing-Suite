@@ -31,7 +31,7 @@ fn luz(o: &Obra, id: &str, izquierda: bool) -> Value {
         "estilo": con(o.en(x, 0.0, LUZ, LADO), json!({
             "radio": radios, "opacidad": 0,
             "fondo": { "radial": {
-                "centro": [if izquierda { 0 } else { 1 }, 0.5], "radio": [1, 0.55],
+                "centro": [u8::from(!izquierda), 0.5], "radio": [1, 0.55],
                 "paradas": [[alfa("#f25a5a", 0.55), 0], [alfa("#f25a5a", 0.0), 1]],
             } },
         })),
@@ -129,7 +129,7 @@ fn faja(o: &Obra, id: &str, y: f32, cuando: &str, hijo: &Value) -> Value {
         json!({
             "tipo": "caja", "id": id, "capa": true,
             "estilo": con(
-                o.cuadro([1.0, y, 218.0, 219.0 - y], 0.0, &alfa("#110f10", 0.92)),
+                o.cuadro([1.0, y, 218.0, 219.0 - y], 0.0, alfa("#110f10", 0.92)),
                 json!({ "direccion": "columna", "justificar": "centro" }),
             ),
             "hijos": [hijo],

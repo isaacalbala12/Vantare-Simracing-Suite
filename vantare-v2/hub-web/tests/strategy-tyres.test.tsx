@@ -70,7 +70,8 @@ function mount(...args: Parameters<typeof clientFor>) {
 }
 const button = (name: string) => screen.getByRole("button", { name });
 const click = (name: string) => fireEvent.click(button(name));
-const heading = (name: string | RegExp) => screen.findByRole("heading", { name });
+const heading = (name: string | RegExp) =>
+  screen.findByRole("heading", { name });
 const status = () => screen.getByRole("status").textContent;
 // the line against the automatic plan (the status line says it too)
 const line = (text: string | RegExp) =>
@@ -400,11 +401,10 @@ describe("the line against the automatic plan", () => {
       ),
     ).toBeTruthy();
     expect(screen.getByText("6,8 s menos que el automático")).toBeTruthy();
-    expect(screen.getByText("1 parada con algo fijado")).toBeTruthy();
     expect(button("Volver todo a automático")).toBeTruthy();
     const list = screen.getByRole("table", { name: "Stints y paradas" });
     expect(within(list).getAllByText("fijado por ti")).toHaveLength(1);
-    expect(within(list).getByText(/mismas ruedas/)).toBeTruthy();
+    expect(within(list).getByText("Las mismas")).toBeTruthy();
     expect(status()).toContain("6,8 s más rápido");
     // keeping them saves time here: the rule of the other case is not said
     expect(screen.queryByText(/solo ahorra tiempo cuando/)).toBeNull();

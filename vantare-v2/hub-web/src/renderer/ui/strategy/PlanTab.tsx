@@ -64,7 +64,7 @@ import {
 import { type EditActions, StopPanel, useBoundaryTarget } from "./PlanAdjust";
 import { type ExportActions, ExportMenu, ExportNotice } from "./PlanExport";
 import { PlanTimeline } from "./PlanTimeline";
-import { AgainCard, AutomaticLine, PinMark, PinnedTag } from "./StopAmounts";
+import { AgainCard, AutomaticLine, PinnedTag } from "./StopAmounts";
 
 const t = strategy.calc;
 
@@ -282,7 +282,6 @@ function PlanTable({
                           onChange={() => onSelect(row)}
                         />
                         {t.lap(lap)}
-                        {stopIsFixed(stop) && <PinMark />}
                       </label>
                     ) : (
                       t.lap(pit.lap)
@@ -290,7 +289,10 @@ function PlanTable({
                   </td>
                   <td>
                     {addedLoad(pit)}
-                    {!edit && pitIsPinned(pit) && <PinnedTag />}
+                    {/* con ajuste manda lo que dice el host; sin él, las marcas del plan */}
+                    {(stop ? stopIsFixed(stop) : pitIsPinned(pit)) && (
+                      <PinnedTag />
+                    )}
                   </td>
                   <td>{pit.changeTyres ? c.fresh : c.same}</td>
                   <td>
@@ -827,7 +829,10 @@ function Result({
               title={certificate.details.join(" ")}
             >
               {certificate.title}
-              <span className="v-sr-only"> {certificate.details.join(" ")}</span>
+              <span className="v-sr-only">
+                {" "}
+                {certificate.details.join(" ")}
+              </span>
             </section>
           ) : undefined)
         }

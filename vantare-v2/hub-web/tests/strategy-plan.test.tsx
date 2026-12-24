@@ -76,7 +76,9 @@ function sent<M extends Request["method"]>(request: Client, method: M) {
   >;
 }
 const field = (name: string) =>
-  screen.getByRole(name === "Circuito" ? "combobox" : "textbox", { name }) as HTMLInputElement;
+  screen.getByRole(name === "Circuito" ? "combobox" : "textbox", {
+    name,
+  }) as HTMLInputElement;
 function fill(values: Record<string, string>) {
   for (const [name, value] of Object.entries(values))
     fireEvent.change(field(name), { target: { value } });
@@ -95,7 +97,8 @@ async function openPlanSimulated() {
 }
 const views = (request: Client) =>
   methods(request).filter((method) => method === "strategy.view").length;
-const heading = (name: string | RegExp) => screen.getByRole("heading", { name });
+const heading = (name: string | RegExp) =>
+  screen.getByRole("heading", { name });
 // Los datos están siempre a la vista: editar empieza con el primer cambio.
 function edit() {
   const name = screen.getByRole("textbox", {
@@ -662,7 +665,9 @@ describe("result of a calculation", () => {
     );
     expect(screen.getByText("6:01:04")).toBeTruthy();
     expect(screen.queryByRole("img")).toBeNull();
-    expect(screen.queryByRole("table", { name: "Stints y paradas" })).toBeNull();
+    expect(
+      screen.queryByRole("table", { name: "Stints y paradas" }),
+    ).toBeNull();
     expect(
       screen.getByText("Este plan tiene demasiadas paradas para dibujarlo."),
     ).toBeTruthy();
@@ -875,9 +880,7 @@ describe("singular and plural", () => {
   it("one stop is «1 parada», two stints «2 stints», and a one-lap stint is «Vuelta»", async () => {
     mount("ready", undefined, showing(short(2, 2)));
     await openPlan();
-    expect(
-      heading("Una parada y 2 vueltas."),
-    ).toBeTruthy();
+    expect(heading("Una parada y 2 vueltas.")).toBeTruthy();
     expect(
       screen.getByRole("img", {
         name: "Línea de tiempo: 2 stints y 1 parada en 2 vueltas",
@@ -1360,11 +1363,13 @@ describe("Confirmar y calcular", () => {
     fireEvent.click(tab("Plan"));
     expect(tab("Datos").getAttribute("aria-selected")).toBe("true");
     expect(tab("Plan").getAttribute("aria-disabled")).toBe("true");
-    expect((
-        document.querySelector(".strategy-menu-name")?.closest("button") as HTMLButtonElement
-      ).disabled).toBe(
-      true,
-    );
+    expect(
+      (
+        document
+          .querySelector(".strategy-menu-name")
+          ?.closest("button") as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
     expect(screen.getByText("Datos sin confirmar")).toBeTruthy();
   });
 });

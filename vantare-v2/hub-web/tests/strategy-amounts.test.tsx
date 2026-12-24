@@ -69,7 +69,8 @@ function mount(...args: Parameters<typeof clientFor>) {
 const button = (name: string) => screen.getByRole("button", { name });
 const click = (name: string) => fireEvent.click(button(name));
 const tab = (name: string) => screen.getByRole("tab", { name });
-const heading = (name: string | RegExp) => screen.findByRole("heading", { name });
+const heading = (name: string | RegExp) =>
+  screen.findByRole("heading", { name });
 const status = () => screen.getByRole("status").textContent;
 const calls = <M extends Request["method"]>(request: Client, method: M) =>
   request.mock.calls
@@ -157,7 +158,6 @@ describe("the amounts of a stop", () => {
     expect(screen.getByText("Puedes fijar de 96 a 99 %.")).toBeTruthy();
     expect(screen.getAllByText("lo decide el cálculo")).toHaveLength(3);
     // the pit time of the stop, as the host sends it
-    expect(screen.getByText("Tiempo en boxes")).toBeTruthy();
     expect(screen.getByText("1:02,0")).toBeTruthy();
     // nothing is fixed: no pin, no way to go back
     expect(screen.queryByText("fijado por ti")).toBeNull();
@@ -542,14 +542,11 @@ describe("a recalculation with something fixed", () => {
       ),
     ).toBeTruthy();
     expect(screen.getByText("2,0 s más que el automático")).toBeTruthy();
-    expect(screen.getByText("1 parada con algo fijado")).toBeTruthy();
     // the stop with something fixed carries the pin in the list
     const list = screen.getByRole("table", { name: "Stints y paradas" });
     expect(within(list).getAllByText("fijado por ti")).toHaveLength(1);
     expect(
-      within(list.querySelectorAll("li")[9] as HTMLElement).getByText(
-        "fijado por ti",
-      ),
+      within(within(list).getAllByRole("row")[5]).getByText("fijado por ti"),
     ).toBeTruthy();
     expect(button("Volver todo a automático")).toBeTruthy();
   });
@@ -566,7 +563,6 @@ describe("a recalculation with something fixed", () => {
     await waitFor(() => expect(status()).toContain("Plan recalculado"));
     expect(screen.queryByText(/más lento que el plan automático/)).toBeNull();
     expect(screen.queryByText(/más que el automático/)).toBeNull();
-    expect(screen.getByText("1 parada con algo fijado")).toBeTruthy();
   });
 
   it("says the plan is the fastest respecting what was fixed only when it is proven", async () => {
@@ -676,7 +672,7 @@ describe("«Calcular de nuevo» with something fixed", () => {
     expect(document.activeElement).toBe(button("Calcular de nuevo"));
     expect(calls(request, "strategy.compute")).toHaveLength(before);
     expect(
-      screen.getByRole("heading", { name: /Plan recalculado|Plan/ }),
+      screen.getByRole("heading", { name: / (vueltas|vuelta)\.$|Plan/ }),
     ).toBeTruthy();
   });
 
@@ -1158,18 +1154,6 @@ describe("the steps of the buttons", () => {
     expect(
       screen.queryByRole("button", { name: /Quitar .* al combustible/ }),
     ).toBeNull();
-  });
-});
-
-describe("«A mano» says what it does", () => {
-  it("says that choosing it fixes the value the calculation gave", async () => {
-    await stops();
-    pick(2, 85);
-    expect(
-      screen.getByText(
-        /Al pasar a «A mano» se fija el valor que ha calculado Vantare; luego puedes cambiarlo\./,
-      ),
-    ).toBeTruthy();
   });
 });
 

@@ -57,6 +57,15 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* guardado o vacío no hace falta decirlo: lo dice el botón Guardar */
+.strategy-file-state[data-state="saved"],
+.strategy-file-state[data-state="empty"] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
 .strategy-file-state {
   display: grid;
   font-size: var(--h-small);
@@ -405,11 +414,24 @@
   white-space: nowrap;
   cursor: pointer;
 }
+/* la fila marcada ya dice cuál es: el radio solo se ve con el teclado */
+.strategy-pick {
+  position: relative;
+}
 .strategy-pick input {
-  width: 13px;
-  height: 13px;
-  margin: 0;
-  accent-color: var(--h-text);
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.strategy-pick:has(:focus-visible) {
+  outline: 2px solid var(--h-focus);
+  outline-offset: 2px;
+}
+.strategy-table tbody tr:not(:has(input)) {
+  cursor: default;
+}
+.strategy-table tbody tr {
+  cursor: pointer;
 }
 .strategy-panel > h2 {
   display: flex;
@@ -456,13 +478,28 @@
   text-align: center;
 }
 .strategy-panel .strategy-amount {
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
   gap: 4px 8px;
   padding: 8px 14px;
 }
-.strategy-panel .strategy-amount-value,
-.strategy-panel .strategy-amount-help {
+.strategy-panel .strategy-amount-name {
+  grid-column: 1;
+  grid-row: 1;
+}
+.strategy-panel .strategy-amount-value {
+  grid-column: 2;
+  grid-row: 1;
+}
+.strategy-panel .strategy-amount-mode {
+  grid-column: 3;
+  grid-row: 1;
+}
+.strategy-panel .strategy-amount[data-fixed] .strategy-amount-value,
+.strategy-panel .strategy-amount-help,
+.strategy-panel .strategy-amount-unused {
   grid-column: 1 / -1;
+  grid-row: auto;
 }
 .strategy-panel .strategy-amount-help {
   gap: 4px;

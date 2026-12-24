@@ -272,6 +272,8 @@ export const strategy = {
       fresh: "Nuevas",
       same: "Las mismas",
       finish: "Meta",
+      range: (from: number, to: number) =>
+        from === to ? `${from}` : `${from} a ${to}`,
     },
     retry: "Reintentar",
     review: "Revisar datos",

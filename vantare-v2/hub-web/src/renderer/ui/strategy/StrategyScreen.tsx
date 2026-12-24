@@ -673,6 +673,7 @@ export function StrategyScreen({
         label={t.more}
         align="end"
         chevron={false}
+        variant="ghost"
         disabled={editing || pending}
         items={[
           {
@@ -696,7 +697,10 @@ export function StrategyScreen({
             onSelect: () => void discard(),
           },
         ]}
-      />
+      >
+        <span aria-hidden="true">{t.symbols.more}</span>
+        <span className="v-sr-only">{t.more}</span>
+      </MenuButton>
       <span className="strategy-file-state" data-state={actions.status}>
         <strong>{t.file[actions.status]}</strong>
         {view.file && (
@@ -889,39 +893,43 @@ export function StrategyScreen({
                     />
                   )
                 ) : (
-                  view.state !== "protected" && (
-                    <>
-                      <PageHead
-                        title={view.events.length ? t.pickOne : t.empty}
-                        actions={menus}
+                  <>
+                    <PageHead
+                      title={
+                        view.state === "protected"
+                          ? t.title
+                          : view.events.length
+                            ? t.pickOne
+                            : t.empty
+                      }
+                      actions={menus}
+                    />
+                    {view.state !== "protected" && !view.events.length && (
+                      <Empty
+                        icon="route"
+                        title={t.new}
+                        detail={t.emptyDetail}
+                        action={
+                          <>
+                            <Button
+                              variant="primary"
+                              disabled={pending}
+                              onClick={() => setScreen("wizard")}
+                            >
+                              <Glyph name="plus" size={15} />
+                              {t.new}
+                            </Button>
+                            <Button
+                              disabled={pending}
+                              onClick={() => void pick("open")}
+                            >
+                              {t.open}
+                            </Button>
+                          </>
+                        }
                       />
-                      {!view.events.length && (
-                        <Empty
-                          icon="route"
-                          title={t.new}
-                          detail={t.emptyDetail}
-                          action={
-                            <>
-                              <Button
-                                variant="primary"
-                                disabled={pending}
-                                onClick={() => setScreen("wizard")}
-                              >
-                                <Glyph name="plus" size={15} />
-                                {t.new}
-                              </Button>
-                              <Button
-                                disabled={pending}
-                                onClick={() => void pick("open")}
-                              >
-                                {t.open}
-                              </Button>
-                            </>
-                          }
-                        />
-                      )}
-                    </>
-                  )
+                    )}
+                  </>
                 )}
               </SectionPanel>
             </>

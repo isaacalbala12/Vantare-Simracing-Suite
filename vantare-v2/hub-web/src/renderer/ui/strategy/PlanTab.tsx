@@ -266,15 +266,8 @@ function PlanTable({
             >
               <th scope="row">{row + 1}</th>
               <td>
-                {t.lapsRange(stint.fromLap, stint.toLap)}
-                <small>
-                  {[
-                    t.lapCount(stint.toLap - stint.fromLap + 1),
-                    row === 0 && start && t.leaves(start),
-                  ]
-                    .filter(Boolean)
-                    .join(", ")}
-                </small>
+                {c.range(stint.fromLap, stint.toLap)}
+                {row === 0 && start && <small>{t.leaves(start)}</small>}
               </td>
               {pit ? (
                 <>
@@ -302,7 +295,6 @@ function PlanTable({
                   <td>{pit.changeTyres ? c.fresh : c.same}</td>
                   <td>
                     {pitTime(stop?.pitSeconds ?? pit.pitSeconds)}
-                    <small>{t.services[pit.service]}</small>
                     {stop && stop.pitSeconds !== pit.pitSeconds && (
                       <small>
                         {amounts.pitBefore(pitTime(pit.pitSeconds))}
@@ -600,11 +592,12 @@ function Result({
     <Button
       ref={againRef}
       variant="ghost"
+      aria-label={t.again}
+      title={t.again}
       disabled={!actions.canCalculate || actions.pending}
       onClick={mustAsk ? () => setAskAgain(true) : actions.calculate}
     >
       <Icon name="refresh" />
-      {t.again}
     </Button>
   );
   const reset = canReset && (
@@ -870,8 +863,8 @@ function Result({
       )}
       {!edited && !recalculating && (
         <>
-          {acceptable && !other && (
-            <ProposalLine unproven={result.certificate !== "proven"} />
+          {acceptable && !other && result.certificate !== "proven" && (
+            <ProposalLine unproven />
           )}
           {showsAccepted && !outdated && accepted && (
             <AcceptedLine
@@ -1093,11 +1086,7 @@ export function PlanTab({
       if (plan.result)
         return (
           <div className="strategy-plan">
-            <Result
-              plan={plan}
-              result={plan.result}
-              actions={actions}
-            />
+            <Result plan={plan} result={plan.result} actions={actions} />
           </div>
         );
       return (
@@ -1217,11 +1206,7 @@ export function PlanTab({
       // calculated, partial and edited
       return plan.result ? (
         <div className="strategy-plan">
-          <Result
-            plan={plan}
-            result={plan.result}
-            actions={actions}
-          />
+          <Result plan={plan} result={plan.result} actions={actions} />
         </div>
       ) : null;
   }

@@ -9,6 +9,7 @@ use vantare_domain::widget_settings::{Kind, Settings};
 
 use crate::receta::Carga;
 
+pub mod car_damage_visual;
 pub mod delta;
 pub mod fuel_strategy;
 pub mod pedals;
@@ -66,6 +67,7 @@ static TODOS: &[Definicion] = &[
     fuel_strategy::DEFINICION,
     pedals::DEFINICION,
     racing_flags::DEFINICION,
+    car_damage_visual::DEFINICION,
     standings::DEFINICION,
 ];
 

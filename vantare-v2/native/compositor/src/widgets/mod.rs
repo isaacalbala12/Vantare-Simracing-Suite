@@ -15,6 +15,7 @@ pub mod delta_trace;
 pub mod fuel_strategy;
 pub mod input_telemetry;
 pub mod pedals;
+pub mod pedals_telemetry;
 #[cfg(all(test, windows))]
 mod pruebas;
 pub mod racing_flags;
@@ -77,6 +78,7 @@ static TODOS: &[Definicion] = &[
     input_telemetry::DEFINICION,
     delta_trace::DEFINICION,
     track_map::DEFINICION,
+    pedals_telemetry::DEFINICION,
 ];
 
 pub fn todos() -> &'static [Definicion] {

@@ -38,11 +38,56 @@
 .strategy-race-editor .h-head > div:first-child {
   min-width: 280px;
 }
-.strategy-plan-head .h-head p {
+.strategy-plan-head {
+  flex: none;
+}
+.strategy-sub {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  gap: 4px 8px;
+  min-height: 24px;
+  margin-top: 3px;
+  color: var(--h-text-2);
+}
+.strategy-alert summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  color: var(--h-text);
+}
+.strategy-alert[data-tone="warn"] summary > svg {
+  color: var(--h-warn);
+}
+.strategy-alert[data-tone="error"] summary > svg {
+  color: var(--h-accent-ink);
+}
+.strategy-alert summary::after {
+  content: "›";
+  color: var(--h-text-2);
+}
+.strategy-alert[open] summary::after {
+  rotate: 90deg;
+}
+/* flota sobre la línea de paradas y la tabla, sin moverlas */
+.strategy-alert-body {
+  position: absolute;
+  z-index: 5;
+  top: 100%;
+  left: 0;
+  box-sizing: border-box;
+  display: grid;
   gap: 8px;
+  width: min(100%, 720px);
+  max-height: 60vh;
+  overflow: auto;
+  padding: 8px;
+  border: 1px solid var(--h-border-strong);
+  border-radius: var(--h-radius-panel);
+  background: var(--h-popover);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 35%);
 }
 .h .strategy-plan-head h1 {
   outline: none;

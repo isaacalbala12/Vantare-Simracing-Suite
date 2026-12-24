@@ -23,6 +23,7 @@ import {
   automaticCompare,
   automaticFigure,
   canAccept,
+  cannotReach,
   certificateNotice,
   clock,
   differsFromAccepted,
@@ -54,12 +55,14 @@ import { FixedNoPlan } from "./FixedNoPlan";
 import {
   AcceptedLine,
   AcceptedMenu,
+  acceptedLine,
   CompareCard,
   ConfirmCard,
   ProposalLine,
   proposalLine,
   StaleNotice,
   StateTag,
+  staleLine,
 } from "./PlanAccept";
 import { type EditActions, StopPanel, useBoundaryTarget } from "./PlanAdjust";
 import { type ExportActions, ExportMenu, ExportNotice } from "./PlanExport";
@@ -137,12 +140,6 @@ function Heading({
     <div className="strategy-plan-head" ref={wrap}>
       <PageHead
         title={title}
-        detail={
-          <>
-            {tag && <StateTag tag={tag} />}
-            {sub && <span>{sub}</span>}
-          </>
-        }
         actions={
           <>
             {menus}
@@ -150,7 +147,45 @@ function Heading({
           </>
         }
       />
+      <div className="strategy-sub">
+        {tag && <StateTag tag={tag} />}
+        {sub}
+      </div>
     </div>
+  );
+}
+
+type AlertNote = {
+  summary: string;
+  tone: "info" | "warn" | "error";
+  node: ReactNode;
+};
+
+// Una línea que no empuja la tabla: el detalle se abre por encima.
+function PlanAlert({ notes }: { notes: AlertNote[] }) {
+  const [first] = notes;
+  if (!first) return null;
+  return (
+    <details
+      className="strategy-alert"
+      data-tone={first.tone}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || !event.currentTarget.open) return;
+        event.stopPropagation();
+        event.currentTarget.open = false;
+        event.currentTarget.querySelector("summary")?.focus();
+      }}
+    >
+      <summary role={first.tone === "error" ? "alert" : undefined}>
+        <Icon name={first.tone === "info" ? "info" : "warn"} />
+        <span>{first.summary}</span>
+      </summary>
+      <div className="strategy-alert-body">
+        {notes.map((note) => (
+          <div key={note.summary}>{note.node}</div>
+        ))}
+      </div>
+    </details>
   );
 }
 
@@ -795,6 +830,102 @@ function Result({
           change: setTarget,
         }
       : undefined;
+  // Lo que hay que saber del plan: una sola línea, con el detalle al abrirla.
+  // El primero que haya pone el título.
+  const quiet = !edited && !recalculating;
+  const notes: AlertNote[] = [
+    edit && edited
+      ? {
+          summary: t.alerts.pending,
+          tone: "warn" as const,
+          node: <EditNotices edit={edit} edited recalculating />,
+        }
+      : null,
+    quiet && outdated && accepted
+      ? {
+          summary: staleLine(accepted),
+          tone: cannotReach(accepted.unreachable)
+            ? ("error" as const)
+            : ("warn" as const),
+          node: (
+            <StaleNotice
+              accepted={accepted}
+              canCalculate={actions.canCalculate}
+              pending={actions.pending}
+              calculate={actions.calculate}
+              review={() => actions.review(null)}
+            />
+          ),
+        }
+      : null,
+    quiet && other && accepted && !asks
+      ? {
+          summary: t.alerts.other,
+          tone: "info" as const,
+          node: (
+            <CompareCard
+              accepted={accepted}
+              proposal={proposalLine(accepted, planSummary(result))}
+              back={acceptance.showAccepted}
+              pending={actions.pending}
+            />
+          ),
+        }
+      : null,
+    quiet && compare
+      ? {
+          summary: t.alerts[compare.kind],
+          tone:
+            compare.kind === "slower" ? ("warn" as const) : ("info" as const),
+          node: (
+            <AutomaticLine
+              compare={compare}
+              why={keptInParallel(timeline)}
+              clear={() => void clearAll()}
+              disabled={actions.pending}
+            />
+          ),
+        }
+      : null,
+    quiet && !outdated && !cleanProven
+      ? {
+          summary: t.alerts.unproven,
+          tone: "warn" as const,
+          node: <Notice result={result} />,
+        }
+      : null,
+    quiet && acceptable && !other && result.certificate !== "proven"
+      ? {
+          summary: t.alerts.unproven,
+          tone: "warn" as const,
+          node: <ProposalLine unproven />,
+        }
+      : null,
+    quiet && showsAccepted && !outdated && accepted
+      ? {
+          summary: acceptedLine(accepted),
+          tone: "info" as const,
+          node: (
+            <AcceptedLine
+              accepted={accepted}
+              pending={actions.pending}
+              undo={acceptance.fresh ? acceptance.unaccept : undefined}
+            />
+          ),
+        }
+      : null,
+    !edit && shown
+      ? {
+          summary: t.alerts.fixedPlan,
+          tone: "info" as const,
+          node: (
+            <p className="strategy-help">
+              {only ? strategy.calc.accept.noAdjust : t.adjust.notEditable}
+            </p>
+          ),
+        }
+      : null,
+  ].filter((note) => note !== null);
   const figures = (
     <Figures
       result={result}
@@ -820,20 +951,23 @@ function Result({
         state={`${state}/${tag?.text ?? ""}`}
         title={title}
         sub={
-          sub ||
-          (!edited && !recalculating && !outdated && cleanProven ? (
-            // el porqué de la garantía, al pasar el ratón o con lector
-            <section
-              aria-label={t.certificate.label}
-              title={certificate.details.join(" ")}
-            >
-              {certificate.title}
-              <span className="v-sr-only">
-                {" "}
-                {certificate.details.join(" ")}
-              </span>
-            </section>
-          ) : undefined)
+          <>
+            {sub ||
+              (quiet && !outdated && cleanProven ? (
+                // el porqué de la garantía, al pasar el ratón o con lector
+                <section
+                  aria-label={t.certificate.label}
+                  title={certificate.details.join(" ")}
+                >
+                  {certificate.title}
+                  <span className="v-sr-only">
+                    {" "}
+                    {certificate.details.join(" ")}
+                  </span>
+                </section>
+              ) : null)}
+            <PlanAlert notes={notes} />
+          </>
         }
         actions={headActions}
         tag={tag}
@@ -863,53 +997,10 @@ function Result({
       )}
       {askCard}
       {edit && (
-        <EditNotices
-          edit={edit}
-          edited={edited}
-          recalculating={recalculating}
-        />
-      )}
-      {!edited &&
-        !recalculating &&
-        (outdated && accepted ? (
-          <StaleNotice
-            accepted={accepted}
-            canCalculate={actions.canCalculate}
-            pending={actions.pending}
-            calculate={actions.calculate}
-            review={() => actions.review(null)}
-          />
-        ) : (
-          !cleanProven && <Notice result={result} />
-        ))}
-      {!edited && !recalculating && compare && (
-        <AutomaticLine
-          compare={compare}
-          why={keptInParallel(timeline)}
-          clear={() => void clearAll()}
-          disabled={actions.pending}
-        />
+        <EditNotices edit={edit} edited={false} recalculating={recalculating} />
       )}
       {!edited && !recalculating && (
         <>
-          {acceptable && !other && result.certificate !== "proven" && (
-            <ProposalLine unproven />
-          )}
-          {showsAccepted && !outdated && accepted && (
-            <AcceptedLine
-              accepted={accepted}
-              pending={actions.pending}
-              undo={acceptance.fresh ? acceptance.unaccept : undefined}
-            />
-          )}
-          {other && accepted && !asks && (
-            <CompareCard
-              accepted={accepted}
-              proposal={proposalLine(accepted, planSummary(result))}
-              back={acceptance.showAccepted}
-              pending={actions.pending}
-            />
-          )}
           {asks && accepted && (
             <ConfirmCard
               kind={confirm === "replace" ? "replace" : "remove"}
@@ -953,11 +1044,6 @@ function Result({
             />
             {figures}
           </section>
-          {!edit && (
-            <p className="strategy-help">
-              {only ? strategy.calc.accept.noAdjust : t.adjust.notEditable}
-            </p>
-          )}
           <div className="strategy-split">
             <section className="strategy-card strategy-table-card">
               <PlanTable

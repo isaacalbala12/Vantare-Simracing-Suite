@@ -559,10 +559,13 @@ describe("an outdated accepted plan", () => {
     mount("acceptedFujiUnreachable");
     await openPlan();
     expect(stateTag()).toBe("No llega a meta");
-    const alert = screen.getByRole("alert");
-    expect(alert.textContent).toContain(
-      "Con los datos nuevos, este plan no llega a meta",
+    // la línea a la vista es la alerta; el detalle, al abrirla
+    expect(screen.getByRole("alert").textContent).toBe(
+      "Con los datos nuevos no llega a meta",
     );
+    const alert = screen.getByRole("region", {
+      name: "Con los datos nuevos, este plan no llega a meta",
+    });
     expect(alert.textContent).toContain("Consumo por vuelta: 1,83 L → 1,85 L");
     expect(alert.textContent).toContain(
       "Se quedaría sin combustible, energía o neumáticos antes de llegar a meta.",
@@ -573,6 +576,22 @@ describe("an outdated accepted plan", () => {
     expect(screen.getAllByText("datos antiguos")).toHaveLength(2);
   });
 
+  it("keeps the notice closed until the person opens it", async () => {
+    mount("acceptedFujiStale");
+    await openPlan();
+    const line = document.querySelector(
+      ".strategy-alert",
+    ) as HTMLDetailsElement;
+    expect(line.open).toBe(false);
+    expect(line.querySelector("summary")?.textContent).toBe(
+      "Los datos han cambiado desde que aceptaste",
+    );
+    fireEvent.click(line.querySelector("summary") as HTMLElement);
+    expect(line.open).toBe(true);
+    fireEvent.keyDown(line, { key: "Escape" });
+    expect(line.open).toBe(false);
+  });
+
   it("says the lap when the host sends it", async () => {
     mount("acceptedFujiUnreachable", undefined, (view) => {
       const next = structuredClone(view);
@@ -581,7 +600,7 @@ describe("an outdated accepted plan", () => {
       return next;
     });
     await openPlan();
-    expect(screen.getByRole("alert").textContent).toContain(
+    expect(document.querySelector(".strategy-stale")?.textContent).toContain(
       "Se quedaría sin combustible, energía o neumáticos en la vuelta 170.",
     );
   });

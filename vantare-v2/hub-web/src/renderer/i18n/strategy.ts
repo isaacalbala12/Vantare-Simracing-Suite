@@ -263,6 +263,22 @@ export const strategy = {
       return `${stops} y ${lapsWord(laps)}.`;
     },
     noStops: "Sin paradas",
+    // la línea de aviso bajo el título: corta, y el detalle al abrirla
+    alerts: {
+      pending: "Sin recalcular: abre para ver qué cambia",
+      stale: "Los datos han cambiado desde que aceptaste",
+      unreachable: "Con los datos nuevos no llega a meta",
+      reserve: "Con los datos nuevos no queda tu reserva",
+      unchecked: "No sabemos si con los datos nuevos llega a meta",
+      other: "Distinto de tu plan aceptado",
+      slower: "Más lento que el automático",
+      faster: "Más rápido que el automático",
+      same: "Igual de rápido que el automático",
+      unproven: "Sin garantía de ser el más rápido",
+      saved: "Cuándo lo aceptaste",
+      unsaved: "Aceptado, pero sin guardar",
+      fixedPlan: "No se puede ajustar",
+    },
     table: {
       stint: "Tramo",
       laps: "Vueltas",

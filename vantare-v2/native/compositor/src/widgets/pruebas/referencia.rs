@@ -17,19 +17,19 @@ struct Pedido {
     settings: Option<Settings>,
 }
 
-/// Solo si `VANTARE_REFERENCIA` es `<widget>=<lote.json>=<carpeta>`: deja cada
+/// Solo si `VANTARE_FOTOS_WIDGET` es `<widget>=<lote.json>=<carpeta>`: deja cada
 /// foto en `<carpeta>/<aspecto>/<foto>.png`. Con `VANTARE_SOLO`, solo las que
 /// lleven ese texto en el nombre.
 #[test]
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 fn referencia_en_png() {
-    let Ok(pedido) = std::env::var("VANTARE_REFERENCIA") else {
+    let Ok(pedido) = std::env::var("VANTARE_FOTOS_WIDGET") else {
         return;
     };
     let mut partes = pedido.splitn(3, '=');
     let (Some(nombre), Some(lote), Some(carpeta)) = (partes.next(), partes.next(), partes.next())
     else {
-        panic!("VANTARE_REFERENCIA=<widget>=<lote.json>=<carpeta>");
+        panic!("VANTARE_FOTOS_WIDGET=<widget>=<lote.json>=<carpeta>");
     };
     let solo = std::env::var("VANTARE_SOLO").unwrap_or_default();
     let tipo = nombre.parse().expect("widget");

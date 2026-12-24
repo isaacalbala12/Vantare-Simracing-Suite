@@ -1,6 +1,9 @@
 //! Cuánto se fía el anfitrión de un widget: si falla a ratos deja de quitárselo
 //! al programa actual, y si va lento se apaga.
 
+use windows::Win32::Foundation::FILETIME;
+use windows::Win32::System::Threading::{GetCurrentThread, GetThreadTimes};
+
 /// Tras cada tropiezo, cuánto se espera para volver a pedirlo. Al siguiente se
 /// queda con el programa actual hasta que cambie algo de verdad.
 const ESPERAS_S: [f64; 2] = [1.0, 10.0];
@@ -28,6 +31,34 @@ impl Confianza {
     pub fn agotada(&self) -> bool {
         self.hasta == f64::INFINITY
     }
+}
+
+/// Lo que gasta de procesador este hilo. Por el reloj, un tirón de todo el equipo
+/// (el juego cargando una pista) parecería culpa del widget que estuviera
+/// pintando. Avanza a saltos de unos 16 ms: aquí basta.
+pub struct Gasto(f64);
+
+impl Gasto {
+    pub fn empezar() -> Self {
+        Self(cpu_s())
+    }
+
+    pub fn segundos(&self) -> f64 {
+        (cpu_s() - self.0).max(0.0)
+    }
+}
+
+fn cpu_s() -> f64 {
+    let mut t = [FILETIME::default(); 4];
+    let [nacido, muerto, nucleo, usuario] = &mut t;
+    // SAFETY: el seudoidentificador del hilo no se cierra; los cuatro destinos viven aquí.
+    if unsafe { GetThreadTimes(GetCurrentThread(), nacido, muerto, nucleo, usuario) }.is_err() {
+        return 0.0;
+    }
+    let s = |t: &FILETIME| {
+        (f64::from(t.dwHighDateTime) * 4_294_967_296.0 + f64::from(t.dwLowDateTime)) / 1.0e7
+    };
+    s(&t[2]) + s(&t[3])
 }
 
 /// Lo que puede tardar un widget en una foto sin que lo noten los demás: todos
@@ -82,6 +113,16 @@ impl Lentitud {
     }
 }
 
+/// Un widget lento de mentira: gasta procesador, no duerme.
+#[cfg(test)]
+pub fn trabajar(ms: u64) {
+    let g = Gasto::empezar();
+    #[allow(clippy::cast_precision_loss)]
+    while g.segundos() < ms as f64 / 1000.0 {
+        std::hint::spin_loop();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -93,6 +134,15 @@ mod tests {
         assert!(!c.tropezar(100.0) && !c.hay(100.9) && c.hay(101.0));
         assert!(!c.tropezar(200.0) && !c.hay(209.0) && c.hay(210.0));
         assert!(c.tropezar(300.0) && !c.hay(1.0e9));
+    }
+
+    #[test]
+    fn solo_cuenta_lo_que_gasta_el_y_no_lo_que_espera() {
+        let g = Gasto::empezar();
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        assert!(g.segundos() < 0.1, "{}", g.segundos());
+        super::trabajar(200);
+        assert!(g.segundos() > 0.15, "{}", g.segundos());
     }
 
     #[test]

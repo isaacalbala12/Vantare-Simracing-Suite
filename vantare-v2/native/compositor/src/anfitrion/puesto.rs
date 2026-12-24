@@ -2,7 +2,6 @@
 //! widget o lo pinta va protegido: un pánico apaga este puesto y ningún otro.
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
-use std::time::Instant;
 
 use serde_json::{Value, json};
 use vantare_domain::format::{Language, Preferences, waiting_text};
@@ -10,7 +9,7 @@ use vantare_domain::widget_settings::{Kind, Settings};
 use vantare_domain::{Snapshot, SourceState};
 use vantare_ipc::layout::{Instance, Layout};
 
-use super::confianza::{Confianza, Lentitud, Paso};
+use super::confianza::{Confianza, Gasto, Lentitud, Paso};
 use super::lienzo::{Fallo, Lienzo, Superficie, Taller, grafica};
 use crate::datos::conducta::{self, Cambio, Contenido, REINTENTO_S, Ritmo, Salud};
 use crate::datos::disposicion::{self, Monitor, Sitio};
@@ -80,7 +79,7 @@ pub struct Puesto<S> {
     /// Época y sesión: en otra se le vuelve a dar confianza.
     sesion: Option<(u64, u64)>,
     lentitud: Lentitud,
-    /// Lo que ha tardado en esta vuelta.
+    /// Lo que ha gastado de procesador en esta vuelta.
     tarda: f64,
     permitido: bool,
     reducido: bool,
@@ -240,10 +239,10 @@ impl<S: Superficie> Puesto<S> {
             zoom: self.sitio.zoom,
             reducido: self.reducido,
         };
-        let reloj = Instant::now();
+        let gasto = Gasto::empezar();
         self.tabla = self.con_widget(|w| w.modelo(&foto, momento));
         self.calculado = ahora;
-        self.tarda += reloj.elapsed().as_secs_f64();
+        self.tarda += gasto.segundos();
     }
 
     /// Si se ve ahora mismo. Al volver a verse se pone al día: primero con la
@@ -314,7 +313,7 @@ impl<S: Superficie> Puesto<S> {
         nueva: &Arc<Snapshot>,
         e: Escaparate<'_>,
         ahora: f64,
-        instante: Instant,
+        instante: std::time::Instant,
     ) {
         let layout = e.layout;
         let sesion = (nueva.epoch, nueva.state.session.id.0);
@@ -593,7 +592,7 @@ impl<S: Superficie> Puesto<S> {
             return Pintado::Bien;
         }
         let (bien, estreno) = (self.salud.puede_reclamar(), self.rehacer);
-        let reloj = Instant::now();
+        let gasto = Gasto::empezar();
         let hecho = catch_unwind(AssertUnwindSafe(|| {
             let (Some(l), Some(w)) = (&mut self.lienzo, &self.widget) else {
                 return Ok(());
@@ -607,7 +606,7 @@ impl<S: Superficie> Puesto<S> {
         }));
         // Rehacerlo entero o estrenarlo cuesta más, y no se repite.
         if bien && !estreno {
-            self.tarda += reloj.elapsed().as_secs_f64();
+            self.tarda += gasto.segundos();
         }
         match hecho {
             Ok(Ok(())) => {

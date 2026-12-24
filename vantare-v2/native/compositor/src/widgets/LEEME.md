@@ -78,14 +78,13 @@ ventana ni se usa la gráfica: solo WARP.
 `referencias/` tiene 342 fotos de los 19 widgets de hoy, en sus dos aspectos. Saca
 las mismas con el motor y compáralas (`E` = `D:/VantareServer/evidence/isa-3048`):
 
-    $env:VANTARE_REFERENCIA = '<widget>=E/referencias/lote.json=E/widgets/<widget>/motor'
+    $env:VANTARE_FOTOS_WIDGET = '<widget>=E/referencias/lote.json=E/widgets/<widget>/motor'
     pwsh -NoProfile -File scripts/compilar.ps1 cargo test --release -p vantare-compositor --lib referencia_en_png
     python E/referencias/comparar.py <widget>
 
 Con las rutas enteras. Como mucho un **0,2 %** de píxeles distintos en cada foto;
 deja el lado a lado y el mapa de diferencias en `E/widgets/<widget>/comparativas`.
-`VANTARE_SOLO=<texto>` saca solo las fotos con ese nombre. Quita la variable
-antes de pasar la suite entera: otra prueba usa la misma con otro formato.
+`VANTARE_SOLO=<texto>` saca solo las fotos con ese nombre.
 
 Para ver tus escenas con otros ajustes, sin referencia:
 `VANTARE_CAPTURAS_WIDGET=<widget>=<carpeta>`, `VANTARE_AJUSTES=<ajustes.json>` y

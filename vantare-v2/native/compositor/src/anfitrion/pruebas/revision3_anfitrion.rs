@@ -143,7 +143,7 @@ impl Widget for Lento {
     fn modelo(&mut self, foto: &Snapshot, momento: Momento) -> Value {
         MODELOS.set(MODELOS.get() + 1);
         if self.0 == Kind::Delta {
-            std::thread::sleep(Duration::from_millis(TARDA.get()));
+            confianza::trabajar(TARDA.get());
         }
         self.1.modelo(foto, momento)
     }
@@ -186,22 +186,24 @@ fn con_lentos(tarda: u64) -> Prueba {
     p
 }
 
-/// Todo va en un hilo y en orden: lo que tarda uno lo pagan los demás.
+/// Todo va en un hilo y en orden: lo que tarda uno lo pagan los demás. Las dos
+/// primeras fotos lentas no se pueden evitar: con la segunda se le apaga.
 #[test]
 fn revision3_un_widget_lento_no_frena_a_los_demas() {
     let mut p = con_lentos(0);
-    let vuelta = |p: &mut Prueba| {
+    let vuelta = |p: &mut Prueba, fotos: std::ops::Range<u32>| {
         let mut peor = Duration::ZERO;
-        for n in 10..15 {
+        for n in fotos {
             let reloj = Instant::now();
             p.pasa(1.0, Some(&otra_foto(n))).expect("sigue");
             peor = peor.max(reloj.elapsed());
         }
         peor
     };
-    let sano = vuelta(&mut p);
+    let sano = vuelta(&mut p, 10..15);
     TARDA.set(400);
-    let lento = vuelta(&mut p);
+    vuelta(&mut p, 15..17);
+    let lento = vuelta(&mut p, 17..22);
     TARDA.set(0);
     assert!(p.al_dia(Kind::Pedals));
     assert!(

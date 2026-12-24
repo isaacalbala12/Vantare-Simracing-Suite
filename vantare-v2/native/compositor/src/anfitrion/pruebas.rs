@@ -16,6 +16,7 @@ use vantare_ipc::Signal;
 use vantare_ipc::layout::{Instance, Layout, OffTrack};
 use vantare_ipc::relevo::{OrdenMotor, Tipos, bit};
 
+use super::confianza;
 use super::lienzo::{Superficie, Taller};
 use super::mesa::{Cesion, Mesa, Turno};
 use super::opciones;
@@ -220,7 +221,7 @@ impl Widget for Doble {
     fn modelo(&mut self, foto: &Snapshot, momento: Momento) -> Value {
         assert!(!self.averia(Averia::Modelo), "modelo");
         if self.tipo == Kind::Delta {
-            std::thread::sleep(Duration::from_millis(TARDANZA.get()));
+            confianza::trabajar(TARDANZA.get());
         }
         VISTAS.with_borrow_mut(|v| v.push((self.tipo, std::ptr::from_ref(foto) as usize)));
         let mut m = self.dentro.modelo(foto, momento);

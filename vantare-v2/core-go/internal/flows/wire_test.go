@@ -7,9 +7,11 @@ import (
 	"io"
 	"math"
 	"reflect"
+	"strings"
 	"testing"
 
 	"vantare/core/internal/domain"
+	"vantare/core/internal/ipc"
 )
 
 func TestFrameRoundTripEveryDelivery(t *testing.T) {
@@ -156,6 +158,61 @@ func TestJournalFileAndFrameDeliveryBytesAreExact(t *testing.T) {
 		if tail := `",[3,3],[3,3],[1],` + delivery + `]`; !bytes.HasSuffix(b.Bytes(), []byte(tail)) ||
 			!bytes.HasPrefix(b.Bytes()[4:], []byte(`["vantare.events.v1","`)) {
 			t.Fatalf("%s", b.Bytes())
+		}
+	}
+}
+
+// La escritura directa da los mismos bytes que serializar el mensaje entero, y
+// la lectura directa, el mismo frame que la general.
+func TestFramePhotoIsWrittenAndReadDirectly(t *testing.T) {
+	frame := raceFrame(t)
+	frame.Snapshot.State.Cars[0].Driver.Name = "a\"b\\c\n\t\x01\u2028ñ<&>\x7f日\xff"
+	photo, err := ipc.SnapshotToJSON(frame.Snapshot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tail := []any{wireCursor(frame.Tail), nil, []any{RecordingDisabled}, nil}
+	var general, direct bytes.Buffer
+	if err := writeValue(&general, append([]any{frameTag, string(photo)}, tail...)); err != nil {
+		t.Fatal(err)
+	}
+	var buffer frameBuffer
+	for range 2 { // la segunda, con los búferes ya usados
+		direct.Reset()
+		if err := buffer.write(&direct, frame); err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(direct.Bytes(), general.Bytes()) {
+			t.Fatal("bytes distintos")
+		}
+	}
+	got, err := buffer.read(&direct)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Con un escape que este núcleo no escribe se lee por el camino general.
+	odd := bytes.Replace(general.Bytes()[4:], []byte(`\"version`), []byte(`\u0022version`), 1)
+	other, err := ReadFrame(bytes.NewReader(framed(string(odd))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, other) || !reflect.DeepEqual(got.Tail, frame.Tail) {
+		t.Fatal("las dos lecturas difieren")
+	}
+	good := string(general.Bytes()[4:])
+	for name, bad := range map[string]string{
+		"sin cerrar":       good[:len(good)/2],
+		"cola":             good + "1",
+		"sin resto":        photoHead + `{}"]`,
+		"vacía":            photoHead + `",[1,0],null,[0],null]`,
+		"control en foto":  photoHead + "{\n}" + good[len(good)-20:],
+		"utf-8 roto":       strings.Replace(good, "Le Mans", "\xff", 1) + "\xff",
+		"barra al final":   photoHead + `\`,
+		"escape cortado":   strings.Replace(good, `\"version`, `\x`, 1),
+		"foto no es texto": `["vantare.events.v1",1,[1,0],null,[0],null]`,
+	} {
+		if _, err := ReadFrame(bytes.NewReader(framed(bad))); err == nil {
+			t.Errorf("%s: aceptado", name)
 		}
 	}
 }

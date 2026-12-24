@@ -2,26 +2,23 @@ import type { ResidentStepState } from "../../contract/generated/launcher_reside
 export const resultsText = {
   summary: (mode: string, outcome: string) => `${mode} · ${outcome}`,
   missingApp: "Aplicación fuera del catálogo",
-  steps: "Pasos de la secuencia",
-  title: "Última secuencia",
-  unknown:
-    "Resultado de la secuencia desconocido. No permite saber qué pasos fallaron.",
-  unsupported:
-    "El residente actual no ofrece resultados por paso ni reintentos comprobados.",
+  steps: "Lo que abre, en orden",
+  title: "Última vez",
+  unknown: "No se sabe cómo acabó la última vez.",
+  unsupported: "Esta versión de Vantare no dice qué pasó con cada aplicación.",
   unavailable: "No hay un resultado confirmado que se pueda repetir.",
   profile: "Lanzamiento del perfil",
   rehearsal: "Prueba sin el juego",
-  running: "La secuencia sigue en curso.",
-  completed: "La secuencia ha terminado.",
-  failed: "La secuencia ha terminado con un fallo.",
-  cancelled: "La secuencia ha terminado cancelada.",
-  failedSteps:
-    "Reintenta los fallos conservados de esta secuencia, también los de un intento anterior.",
+  running: "Todavía se está abriendo.",
+  completed: "Se abrió todo.",
+  failed: "Algo no se abrió.",
+  cancelled: "Se canceló.",
+  failedSteps: "Vuelve a abrir solo lo que falló.",
   unknownStep: "Desconocido",
-  sameSteps:
-    "Repite la selección original de esta secuencia. Si era una prueba sin el juego, conserva esa selección.",
-  stale:
-    "El perfil ha cambiado. Los nombres actuales no se atribuyen a esta secuencia.",
+  sameSteps: "Vuelve a abrir lo mismo que la última vez.",
+  stale: "El perfil ha cambiado desde entonces.",
+  notOpened: (name: string) => `${name} no se ha abierto`,
+  skip: "Seguir sin él",
   step: (index: number) => `Paso ${index + 1}`,
   states: {
     "not-selected": "Sin seleccionar",

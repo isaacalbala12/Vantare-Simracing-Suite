@@ -49,8 +49,6 @@ const EditorContext = createContext<{
   tab: "profiles" | "applications";
   navigate: (tab: "profiles" | "applications") => void;
   setTab: Dispatch<SetStateAction<"profiles" | "applications">>;
-  createApplication: boolean;
-  setCreateApplication: Dispatch<SetStateAction<boolean>>;
   value: EditorSnapshot | null;
   set: Dispatch<SetStateAction<EditorSnapshot | null>>;
   update: (patch: Partial<ProfileDraft>) => void;
@@ -79,7 +77,6 @@ export function ProfileEditorProvider({ children }: { children: ReactNode }) {
   }, [value, set]);
   const [confirmClose, setConfirmClose] = useState(false);
   const [tab, setTab] = useState<"profiles" | "applications">("profiles");
-  const [createApplication, setCreateApplication] = useState(false);
   const requestedTab = useRef<"profiles" | "applications" | undefined>(
     undefined,
   );
@@ -134,8 +131,6 @@ export function ProfileEditorProvider({ children }: { children: ReactNode }) {
         tab,
         navigate,
         setTab,
-        createApplication,
-        setCreateApplication,
       }}
     >
       <ProfileActionProvider>{children}</ProfileActionProvider>

@@ -99,7 +99,7 @@ it("disabled capability has a keyboard-readable reason and never sends", () => {
       ?.split(" ")
       .map((id) => document.getElementById(id)?.textContent),
   ).toContain(
-    "El residente actual no admite cancelar ni probar perfiles de forma comprobada.",
+    "Esta versión de Vantare no permite probar ni cancelar.",
   );
   fireEvent.click(button);
   expect(control.rehearse).not.toHaveBeenCalled();
@@ -109,7 +109,7 @@ it("exposes cancellation when the document has no visible profile", () => {
   control.cancelTarget = activeTarget;
   render(<ResidentControlNotice control={control} showCancel />);
   fireEvent.click(
-    screen.getByRole("button", { name: "Cancelar secuencia actual" }),
+    screen.getByRole("button", { name: "Cancelar lanzamiento" }),
   );
   expect(control.cancel).toHaveBeenCalledExactlyOnceWith(control.cancelTarget);
 });
@@ -134,7 +134,7 @@ it.each(["accepted", "rejected", "unknown", "finished"] as const)(
     const status = screen.getByRole("status").textContent;
     if (kind === "accepted")
       expect(status).toBe(
-        "Cancelación: Orden aceptada. La secuencia sigue en curso.",
+        "Cancelación: Orden aceptada. Todavía no ha terminado.",
       );
     if (kind === "rejected")
       expect(status).toBe(
@@ -143,7 +143,7 @@ it.each(["accepted", "rejected", "unknown", "finished"] as const)(
     if (kind === "unknown") expect(status).toContain("Resultado desconocido");
     if (kind === "finished")
       expect(status).toBe(
-        "Cancelación: La secuencia ha terminado con un fallo al cerrar aplicaciones.",
+        "Cancelación: No se pudieron cerrar todas las aplicaciones.",
       );
   },
 );
@@ -172,7 +172,7 @@ it("keeps original result indices when a middle application is absent from the c
   };
   mount(control, view);
   const rows = within(
-    screen.getByRole("list", { name: "Pasos de la secuencia" }),
+    screen.getByRole("list", { name: "Lo que abre, en orden" }),
   ).getAllByRole("listitem");
   expect(rows).toHaveLength(3);
   expect(rows[1].textContent).toContain("Aplicación fuera del catálogo");

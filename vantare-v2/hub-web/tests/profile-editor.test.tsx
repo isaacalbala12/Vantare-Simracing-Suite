@@ -138,7 +138,7 @@ describe("profile editor", () => {
     fireEvent.click(screen.getByRole("button", { name: text.save }));
     await screen.findByText(text.conflict);
     fireEvent.click(screen.getByRole("button", { name: text.retry }));
-    await screen.findByRole("button", { name: /Solo cambia el nombre/ });
+    await screen.findByRole("button", { name: /^Solo cambia el nombre/ });
     expect(screen.queryByRole("alertdialog")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Editar perfil" }));
     await screen.findByRole("textbox", { name: text.name });
@@ -234,7 +234,7 @@ describe("profile editor", () => {
       ).value,
     ).toBe("Borrador entre secciones");
     fireEvent.click(screen.getByRole("button", { name: text.save }));
-    await screen.findByRole("button", { name: /Borrador entre secciones/ });
+    await screen.findByRole("button", { name: /^Borrador entre secciones/ });
   });
   it("expires an acknowledgment when no running transition is observed", async () => {
     mount();
@@ -259,7 +259,7 @@ describe("profile editor", () => {
     vi.useFakeTimers();
     try {
       await act(async () => {
-        fireEvent.click(screen.getByRole("button", { name: /Lanzar/ }));
+        fireEvent.click(screen.getByRole("button", { name: /^Lanzar\s*(Ctrl L)?$/ }));
         await sent;
         expect(response).toBeDefined();
         await response;
@@ -274,7 +274,7 @@ describe("profile editor", () => {
       });
       expect(screen.queryByText(launcherText.queued)).toBeNull();
       expect(
-        screen.getByRole("button", { name: /Lanzar/ }).hasAttribute("disabled"),
+        screen.getByRole("button", { name: /^Lanzar\s*(Ctrl L)?$/ }).hasAttribute("disabled"),
       ).toBe(false);
     } finally {
       vi.useRealTimers();
@@ -284,7 +284,7 @@ describe("profile editor", () => {
     mount();
     await screen.findByRole("heading", { name: /Creador de Contenido/ });
     fireEvent.click(
-      screen.getAllByRole("button", { name: "+ Nuevo perfil" })[0],
+      screen.getAllByRole("button", { name: "Nuevo perfil" })[0],
     );
     const name = await screen.findByRole("textbox", { name: text.name });
     expect((name as HTMLInputElement).value).toBe("Nuevo perfil");
@@ -312,7 +312,7 @@ describe("profile editor", () => {
     ).toBe("Cambio conservado");
     fireEvent.click(screen.getByRole("button", { name: text.retry }));
     await screen.findByRole("button", {
-      name: /Cambio conservado/,
+      name: /^Cambio conservado/,
     });
   });
   it("shows argument status and asks before Escape discards changes", async () => {
@@ -432,14 +432,14 @@ describe("profile editor", () => {
     fireEvent.click(
       screen.getByRole("button", { name: text.confirmArgumentLoss }),
     );
-    await screen.findByRole("button", { name: /Borrador tras conflicto/ });
+    await screen.findByRole("button", { name: /^Borrador tras conflicto/ });
   });
   it("marks another favorite from the list without clearing the existing favorite", async () => {
     mount();
     const creator = await screen.findByRole("button", {
-      name: /Creador de Contenido/,
+      name: /^Creador de Contenido/,
     });
-    const pro = screen.getByRole("button", { name: /^Pro, \d+ apps/ });
+    const pro = screen.getByRole("button", { name: /^Pro, / });
     fireEvent.contextMenu(pro);
     fireEvent.click(
       await screen.findByRole("menuitem", { name: actionText.favorite }),
@@ -452,7 +452,7 @@ describe("profile editor", () => {
   it("confirms profile deletion and cancellation has no effect", async () => {
     mount("launcher-removal-finished");
     const creator = await screen.findByRole("button", {
-      name: /Creador de Contenido/,
+      name: /^Creador de Contenido/,
     });
     fireEvent.contextMenu(creator);
     fireEvent.click(
@@ -483,7 +483,7 @@ describe("profile editor", () => {
       () =>
         expect(
           screen.queryByRole("button", {
-            name: /Creador de Contenido/,
+            name: /^Creador de Contenido/,
           }),
         ).toBeNull(),
       { timeout: 3000 },
@@ -491,7 +491,7 @@ describe("profile editor", () => {
   });
   it("keeps an action after conflict and only saves on explicit retry", async () => {
     mount("launcher-actions-conflicto");
-    const pro = await screen.findByRole("button", { name: /^Pro, \d+ apps/ });
+    const pro = await screen.findByRole("button", { name: /^Pro, / });
     fireEvent.contextMenu(pro);
     fireEvent.click(
       await screen.findByRole("menuitem", { name: actionText.favorite }),
@@ -508,7 +508,7 @@ describe("profile editor", () => {
     mount();
     const user = userEvent.setup();
     const creator = await screen.findByRole("button", {
-      name: /Creador de Contenido/,
+      name: /^Creador de Contenido/,
     });
     fireEvent.contextMenu(creator);
     await user.click(
@@ -532,7 +532,7 @@ describe("profile editor", () => {
     await user.clear(name);
     await user.type(name, "Copia revisada");
     await user.click(screen.getByRole("button", { name: text.save }));
-    await screen.findByRole("button", { name: /Copia revisada/ });
+    await screen.findByRole("button", { name: /^Copia revisada/ });
     const saved = requests.mock.calls.find(
       ([r]) => r.method === "launcher.profile.save",
     )?.[0];
@@ -541,7 +541,7 @@ describe("profile editor", () => {
       baseRevision: prepared.value.baseRevision,
       draft: {
         id: prepared.value.draft.id,
-        name: /Copia revisada/,
+        name: /^Copia revisada/,
         steps: [
           prepared.value.draft.steps[1],
           prepared.value.draft.steps[0],
@@ -571,7 +571,7 @@ describe("profile editor", () => {
         });
       mount();
       fireEvent.contextMenu(
-        await screen.findByRole("button", { name: /Creador de Contenido/ }),
+        await screen.findByRole("button", { name: /^Creador de Contenido/ }),
       );
       fireEvent.click(
         await screen.findByRole("menuitem", { name: actionText.duplicate }),
@@ -599,14 +599,14 @@ describe("profile editor", () => {
     const requests = vi.spyOn(Client.prototype, "request");
     mount();
     fireEvent.contextMenu(
-      await screen.findByRole("button", { name: /Creador de Contenido/ }),
+      await screen.findByRole("button", { name: /^Creador de Contenido/ }),
     );
     fireEvent.click(
       await screen.findByRole("menuitem", { name: actionText.duplicate }),
     );
     await screen.findByRole("textbox", { name: text.name });
     fireEvent.click(screen.getByRole("button", { name: text.cancel }));
-    await screen.findByRole("button", { name: /Creador de Contenido/ });
+    await screen.findByRole("button", { name: /^Creador de Contenido/ });
     expect(
       screen.queryByRole("button", { name: /Creador de Contenido \(copia\)/ }),
     ).toBeNull();
@@ -661,7 +661,7 @@ describe("profile editor", () => {
         });
       mount();
       fireEvent.contextMenu(
-        await screen.findByRole("button", { name: /Creador de Contenido/ }),
+        await screen.findByRole("button", { name: /^Creador de Contenido/ }),
       );
       fireEvent.click(
         await screen.findByRole("menuitem", { name: actionText.duplicate }),
@@ -719,7 +719,7 @@ describe("profile editor", () => {
     mount();
     const user = userEvent.setup();
     const creator = await screen.findByRole("button", {
-      name: /Creador de Contenido/,
+      name: /^Creador de Contenido/,
     });
     await user.click(
       screen.getByRole("combobox", { name: launcherText.retries }),

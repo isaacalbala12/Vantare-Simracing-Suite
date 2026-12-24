@@ -4,13 +4,16 @@ import type {
   AppEditor,
   CatalogApp,
   CatalogView,
+  LauncherProfile,
   PickedApp,
 } from "../../../contract/generated/contract";
 import { profileLimits } from "../../../contract/generated/contract";
+import { Glyph } from "../../assets/icons/Glyph";
 import { appText as text } from "../../i18n/launcher-apps";
 import { Button, IconButton } from "../Button";
 import { Callout } from "../Data";
 import { Input } from "../Forms";
+import { Page, PageHead } from "../kit";
 import { Tooltip } from "../Layers";
 import {
   WindowAlertDialog as AlertDialog,
@@ -18,6 +21,7 @@ import {
 } from "../WindowDialog";
 import { AppMark } from "./Profiles";
 import "./applications.css";
+import "./lanzador.css";
 
 // Rust String::cmp compares UTF-8 bytes, independently of the machine's locale.
 function compareNames(left: string, right: string) {
@@ -65,6 +69,7 @@ export function ApplicationEditorDrawer({
 
 export function ApplicationCatalog({
   value,
+  profiles = [],
   query,
   pending,
   error,
@@ -78,6 +83,8 @@ export function ApplicationCatalog({
   onDiscard,
 }: {
   value: CatalogView;
+  /** Para decir quién usa cada aplicación. */
+  profiles?: LauncherProfile[];
   query: string;
   pending: boolean;
   error?: string;
@@ -105,70 +112,29 @@ export function ApplicationCatalog({
       (a, b) =>
         Number(b.favorite) - Number(a.favorite) || compareNames(a.name, b.name),
     );
+  const present = (app: CatalogApp) => app.installed || app.found;
+  // Solo importa lo que falta y algún perfil usa.
+  const missing = value.apps.filter(
+    (app) =>
+      !present(app) &&
+      profiles.some((profile) => profile.apps.includes(app.id)),
+  );
+  const usedBy = (id: string) =>
+    profiles
+      .filter((profile) => profile.apps.includes(id))
+      .map((profile) => profile.name)
+      .join(", ") || text.noProfile;
   return (
-    <div className="v-launcher-page v-launcher-applications">
-      <header className="v-launcher-heading">
-        <div>
-          <h1>{text.title}</h1>
-          <p>{text.help}</p>
-        </div>
-      </header>
-      {error && (
-        <Callout
-          tone="err"
-          title={error}
-          actions={
-            <div className="v-launcher-actions">
-              <Button disabled={pending} onClick={onRetry}>
-                {text.retry}
-              </Button>
-              <Button disabled={pending} onClick={onDiscard}>
-                {text.discard}
-              </Button>
-            </div>
+    <div className="v-launcher-applications v-launcher-fill">
+      <Page>
+        <PageHead
+          title={
+            missing.length
+              ? text.someMissing(missing[0].name, missing.length - 1)
+              : text.allFound
           }
-        />
-      )}
-      <div className="v-launcher-app-search">
-        <Input
-          label={text.search}
-          type="search"
-          placeholder={text.search}
-          value={query}
-          onChange={(event) => onQuery(event.currentTarget.value)}
-        />
-        <div className="v-launcher-actions">
-          <Tooltip
-            id={pending || value.scanning ? scanHint : undefined}
-            label={pending || value.scanning ? text.detectionBusy : text.detect}
-          >
-            <span>
-              <Button
-                disabled={pending || value.scanning}
-                focusableWhenDisabled={pending || value.scanning}
-                aria-describedby={
-                  pending || value.scanning ? scanHint : undefined
-                }
-                onClick={onScan}
-              >
-                {value.scanning ? text.detecting : text.detect}
-              </Button>
-            </span>
-          </Tooltip>
-          <Button disabled={pending} onClick={onReload}>
-            {text.reload}
-          </Button>
-        </div>
-      </div>
-      <section
-        className="v-launcher-catalog"
-        aria-label={text.title}
-        aria-busy={pending}
-      >
-        <header>
-          <h2>{text.title}</h2>
-          <span className="v-launcher-scan-meta">
-            <span>
+          detail={
+            <>
               {text.lastScan}{" "}
               {completedAt ? (
                 <time dateTime={completedAt.toISOString()}>
@@ -184,109 +150,161 @@ export function ApplicationCatalog({
               ) : (
                 text.lastScanUnknown
               )}
-            </span>
-            <span>
-              {value.apps.some((app) => app.found)
-                ? text.detectedCount(
-                    value.apps.filter((app) => app.found).length,
-                  )
-                : text.catalogCount(value.apps.length)}
-            </span>
-          </span>
-        </header>
-        <div className="v-launcher-catalog-body">
-          <div className="v-launcher-app-rows">
-            {apps.map((app) => (
-              <div className="v-launcher-app-row" key={app.id}>
-                <AppMark
-                  app={{ id: app.id, name: app.name, available: app.found }}
-                />
-                <button
-                  type="button"
-                  className="v-launcher-app-name"
-                  disabled={pending}
-                  aria-label={`${text.edit(app.name)}, ${text.method(app.category, app.steam)}`}
-                  onClick={() => onEdit(app.id)}
-                >
-                  <strong>
-                    {app.name}
-                    <span className="v-a11y-separator">{","}</span>
-                  </strong>{" "}
-                  <small>{text.method(app.category, app.steam)}</small>
-                </button>
-                <span className="v-launcher-app-status" data-found={app.found}>
-                  {value.scanning
-                    ? text.scanning
-                    : app.installed
-                      ? text.installed
-                      : app.found
-                        ? text.detected
-                        : text.catalog}
-                </span>
-                <span
-                  className="v-launcher-app-favorite"
-                  data-favorite={app.favorite}
-                >
-                  <IconButton
-                    label={text.favorite(app.name)}
-                    disabled={pending}
-                    variant="ghost"
-                    onClick={() => onFavorite(app)}
+            </>
+          }
+          actions={
+            <>
+              <Button variant="ghost" disabled={pending} onClick={onReload}>
+                {text.reload}
+              </Button>
+              <Tooltip
+                id={pending || value.scanning ? scanHint : undefined}
+                label={
+                  pending || value.scanning ? text.detectionBusy : text.detect
+                }
+              >
+                <span>
+                  <Button
+                    disabled={pending || value.scanning}
+                    focusableWhenDisabled={pending || value.scanning}
+                    aria-describedby={
+                      pending || value.scanning ? scanHint : undefined
+                    }
+                    onClick={onScan}
                   >
-                    <svg
-                      width="15"
-                      height="15"
-                      viewBox="0 0 16 16"
-                      fill={app.favorite ? "currentColor" : "none"}
-                      stroke="currentColor"
-                      strokeWidth="1.4"
-                      strokeLinejoin="round"
-                      aria-hidden="true"
-                    >
-                      <path d="M8 1.9l1.83 3.86 4.17.6-3 3 .71 4.24L8 11.6l-3.71 2l.71-4.24-3-3 4.17-.6z" />
-                    </svg>
-                  </IconButton>
+                    {value.scanning ? text.detecting : text.detect}
+                  </Button>
                 </span>
-                {app.removable && (
-                  <IconButton
-                    label={text.removeLabel(app.name)}
-                    disabled={pending}
-                    variant="ghost"
-                    onClick={() => onRemove(app)}
-                  >
-                    <svg
-                      width="15"
-                      height="15"
-                      viewBox="0 0 16 16"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="1.4"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      aria-hidden="true"
-                    >
-                      <path d="M2.8 4.3h10.4M6.4 4.3V2.9h3.2v1.4M4.3 4.3l.6 8.2h6.2l.6-8.2M6.7 6.7v3.6M9.3 6.7v3.6" />
-                    </svg>
-                  </IconButton>
-                )}
+              </Tooltip>
+              <Button
+                variant="strong"
+                disabled={pending}
+                title={text.addHelp}
+                onClick={() => onEdit(null)}
+              >
+                {text.add}
+              </Button>
+            </>
+          }
+        />
+        {error && (
+          <Callout
+            tone="err"
+            title={error}
+            actions={
+              <div className="v-launcher-actions">
+                <Button disabled={pending} onClick={onRetry}>
+                  {text.retry}
+                </Button>
+                <Button disabled={pending} onClick={onDiscard}>
+                  {text.discard}
+                </Button>
               </div>
-            ))}
+            }
+          />
+        )}
+        {value.lastScan && value.lastScan.warningCount > 0 && (
+          <div role="status" className="v-launcher-scan-warning">
+            {text.scanWarnings(value.lastScan.warningCount)}
           </div>
-          {!apps.length && <p className="v-muted">{text.empty}</p>}
-          <button
-            type="button"
-            className="v-launcher-add-app"
-            disabled={pending}
-            onClick={() => onEdit(null)}
-          >
-            <span aria-hidden="true">{text.plus}</span>
-            <span>
-              <strong>{text.add}</strong>
-              <small>{text.addHelp}</small>
-            </span>
-          </button>
+        )}
+        <div className="v-launcher-app-search">
+          <Input
+            label={text.search}
+            type="search"
+            placeholder={text.search}
+            value={query}
+            onChange={(event) => onQuery(event.currentTarget.value)}
+          />
         </div>
-      </section>
+        <section
+          className="v-launcher-table"
+          aria-label={text.title}
+          aria-busy={pending}
+        >
+          <table>
+            <thead>
+              <tr>
+                {text.columns.map((column) => (
+                  <th key={column} scope="col">
+                    {column}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {apps.map((app) => (
+                <tr key={app.id}>
+                  <td>
+                    <span className="v-launcher-app-cell">
+                      <AppMark
+                        small
+                        app={{
+                          id: app.id,
+                          name: app.name,
+                          available: app.found,
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className="v-launcher-app-name"
+                        disabled={pending}
+                        aria-label={`${text.edit(app.name)}, ${text.method(app.category, app.steam)}`}
+                        onClick={() => onEdit(app.id)}
+                      >
+                        <strong>{app.name}</strong>
+                      </button>
+                    </span>
+                  </td>
+                  <td>{text.method(app.category, app.steam)}</td>
+                  <td>{usedBy(app.id)}</td>
+                  <td
+                    className="v-launcher-app-status"
+                    data-found={present(app)}
+                  >
+                    {value.scanning
+                      ? text.scanning
+                      : app.installed
+                        ? text.installed
+                        : app.found
+                          ? text.detected
+                          : text.notFound}
+                  </td>
+                  <td>
+                    <span className="v-launcher-app-actions">
+                      <span
+                        className="v-launcher-app-favorite"
+                        data-favorite={app.favorite}
+                      >
+                        <IconButton
+                          label={text.favorite(app.name)}
+                          aria-pressed={app.favorite}
+                          disabled={pending}
+                          variant="ghost"
+                          onClick={() => onFavorite(app)}
+                        >
+                          <Glyph name="star" size={15} />
+                        </IconButton>
+                      </span>
+                      {app.removable && (
+                        <IconButton
+                          label={text.removeLabel(app.name)}
+                          disabled={pending}
+                          variant="ghost"
+                          onClick={() => onRemove(app)}
+                        >
+                          <Glyph name="x" size={15} />
+                        </IconButton>
+                      )}
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {!apps.length && <p className="v-muted">{text.empty}</p>}
+        </section>
+      </Page>
     </div>
   );
 }

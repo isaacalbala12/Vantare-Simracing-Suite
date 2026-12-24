@@ -14,10 +14,15 @@ export function ResidentResults({
   control,
   view,
   profileId,
+  failedName,
+  onSkip,
 }: {
   control: ResidentControlController;
   view: LauncherView;
   profileId?: string;
+  /** El programa que no se abrió; con él, hay salida: reintentar o seguir. */
+  failedName?: string;
+  onSkip?: () => void;
 }) {
   const help = useId();
   const results = control.results;
@@ -59,20 +64,22 @@ export function ResidentResults({
   return (
     <section
       className="v-launcher-run-results"
+      data-failed={failedName ? true : undefined}
       aria-labelledby={`${help}-title`}
     >
       <Heading id={`${help}-title`}>
-        {text.title}
-        {profile ? ` · ${profile.name}` : ""}
+        {failedName ? text.notOpened(failedName) : text.title}
       </Heading>
       {value ? (
         <>
-          <p>
-            {text.summary(
-              text[value.mode],
-              value.outcome ? text[value.outcome.kind] : text.running,
-            )}
-          </p>
+          {!failedName && (
+            <p>
+              {text.summary(
+                text[value.mode],
+                value.outcome ? text[value.outcome.kind] : text.running,
+              )}
+            </p>
+          )}
           {!profile && <p>{text.stale}</p>}
           {(!profile || value.profile !== profileId) && (
             <ol className="v-launcher-result-steps">
@@ -83,8 +90,9 @@ export function ResidentResults({
                 return (
                   <li key={step.index} data-state={step.state}>
                     <span>
-                      {text.step(step.index)}
-                      {app ? ` · ${app.name}` : ""}
+                      {app
+                        ? `${step.index + 1}. ${app.name}`
+                        : text.step(step.index)}
                     </span>
                     <strong>{text.states[step.state]}</strong>
                   </li>
@@ -99,9 +107,11 @@ export function ResidentResults({
         </p>
       )}
       <div className="v-launcher-retry-actions">
-        {actions.map(({ scope, target, reason }) => (
+        {actions.map(({ scope, target, reason, description }) => (
           <Button
+            size="sm"
             key={scope}
+            title={description}
             aria-disabled={!target || !!reason}
             aria-describedby={`${help}-${sharedHelp ? "failed" : scope}`}
             onClick={() => {
@@ -113,15 +123,16 @@ export function ResidentResults({
               : controlText.retryAll}
           </Button>
         ))}
+        {onSkip && (
+          <Button size="sm" variant="ghost" onClick={onSkip}>
+            {text.skip}
+          </Button>
+        )}
       </div>
       {actions
         .filter(({ scope }) => !sharedHelp || scope === "failed")
         .map(({ scope, description }) => (
-          <p
-            key={scope}
-            className="v-launcher-retry-help"
-            id={`${help}-${scope}`}
-          >
+          <p key={scope} className="v-resident-live" id={`${help}-${scope}`}>
             {description}
           </p>
         ))}

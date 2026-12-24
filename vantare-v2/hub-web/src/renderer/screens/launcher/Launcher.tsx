@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   LauncherProfile,
   ResidentRemoveTarget,
+  ResidentView,
 } from "../../../contract/generated/contract";
 import { useHost } from "../../app/Host";
 import { useLauncherRequest } from "../../app/LauncherRequest";
@@ -19,7 +20,8 @@ import {
   ProfileActionFeedback,
   type ProfileCardAction,
 } from "../../ui/launcher/ProfileActions";
-import { LauncherProfiles } from "../../ui/launcher/Profiles";
+import { LauncherOptions } from "../../ui/launcher/ProfileOptions";
+import { LauncherProfiles, ProfileList } from "../../ui/launcher/Profiles";
 import { snapshot, useProfileEditorState } from "./editor-state";
 import { ProfileEditor } from "./ProfileEditor";
 import { useProfileAction } from "./profile-actions";
@@ -49,7 +51,9 @@ function failureText(failure: unknown): string {
 export function Launcher({
   control,
   removal,
+  status,
 }: {
+  status?: ResidentView;
   control?: ResidentControlController;
   removal: ResidentRemovalController;
 }) {
@@ -271,7 +275,28 @@ export function Launcher({
       setRemovedProfile(undefined);
     }
   }, [removedProfile, view]);
-  if (editor.value) return <ProfileEditor />;
+  if (editor.value)
+    return (
+      <ProfileEditor
+        status={status}
+        aside={
+          view && (
+            <ProfileList
+              view={view}
+              current={editor.value.draft.id ?? undefined}
+              disabled={editor.value.pending}
+              launchDisabled
+              // Cambiar de perfil cierra el editor, y con cambios pregunta antes.
+              onSelect={(id) => {
+                if (id === editor.value?.draft.id) return;
+                setSelected(id);
+                editor.close();
+              }}
+            />
+          )
+        }
+      />
+    );
   if (!view)
     return error ? (
       <Callout
@@ -300,6 +325,21 @@ export function Launcher({
       <RemovalFeedback control={removal} />
       <LauncherProfiles
         headingRef={heading}
+        options={
+          <LauncherOptions
+            view={view}
+            selected={selected}
+            pending={action.pending}
+            onOption={(id, patch) =>
+              void action.execute({
+                method: "launcher.profile.option",
+                id,
+                patch,
+                baseRevision: view.revision,
+              })
+            }
+          />
+        }
         view={view}
         selected={selected}
         pending={pending || action.pending || launchRequest.pending}

@@ -1,0 +1,393 @@
+@import "./generated/apps.css";
+
+/* Lanzador con la maqueta A: lista a la izquierda, ficha a la derecha. */
+[role="tabpanel"]:has(> .h-page),
+[role="tabpanel"]:has(> .v-launcher-fill),
+.v-launcher-fill {
+  height: 100%;
+  min-height: 0;
+}
+.v-launcher-split,
+.v-launcher-single {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: clamp(250px, 26%, 340px) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  gap: 12px;
+}
+.v-launcher-single {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* lista */
+.v-launcher-profiles {
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 2px;
+  margin: -2px;
+}
+.v-launcher-profile-row {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 54px;
+  padding: 0 10px;
+  border: 2px solid transparent;
+  border-radius: var(--h-radius-popup);
+  background: var(--h-card);
+}
+.v-launcher-profile-row[data-current] {
+  border-color: var(--h-text);
+}
+.v-launcher-profile-play {
+  width: 34px;
+  height: 34px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: var(--h-control-hover);
+  color: var(--h-text);
+  cursor: pointer;
+}
+.v-launcher-profile-play:disabled {
+  background: none;
+  color: var(--h-text-2);
+  cursor: default;
+}
+.v-launcher-profile {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 8px;
+  align-items: center;
+  padding: 8px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.v-launcher-profile:disabled {
+  cursor: default;
+}
+.v-launcher-profile strong {
+  grid-column: 1;
+  font-size: 13.5px;
+  overflow-wrap: anywhere;
+}
+.v-launcher-profile small {
+  grid-column: 1;
+  color: var(--h-text-2);
+}
+.v-launcher-star {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  color: var(--h-text-2);
+}
+.h .v-button.v-launcher-new {
+  min-height: 42px;
+  border-style: dashed;
+  color: var(--h-text-2);
+}
+
+/* ficha */
+.v-launcher-card {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--h-border);
+  border-radius: var(--h-radius-panel);
+  background: var(--h-card);
+}
+.v-launcher-card > header {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 10px 10px 16px;
+  border-bottom: 1px solid var(--h-hair);
+}
+.v-launcher-card > header strong {
+  flex: 1;
+  min-width: 0;
+  font-size: 18px;
+  overflow-wrap: anywhere;
+}
+.v-launcher-card-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.v-launcher-notice,
+.v-launcher-card .v-launcher-run-results {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 10px 16px;
+  border: 0;
+  border-bottom: 1px solid var(--h-hair);
+}
+.v-launcher-notice > svg {
+  color: var(--h-warn);
+}
+.v-launcher-notice > p {
+  flex: 1;
+  min-width: 180px;
+}
+.v-launcher-card .v-launcher-run-results[data-failed] {
+  background: color-mix(in srgb, var(--h-accent) 9%, transparent);
+}
+.v-launcher-card .v-launcher-run-results :is(h2, h3) {
+  margin: 0;
+  font: 600 13.5px / 1.4 var(--font-sans);
+}
+.v-launcher-card .v-launcher-run-results .v-launcher-retry-actions {
+  margin-left: auto;
+}
+.v-launcher-card .v-launcher-run-results .v-launcher-result-steps {
+  flex-basis: 100%;
+  order: 3;
+}
+.v-launcher-retry-actions .v-button[aria-disabled="true"],
+.h .h-actions .v-button[aria-disabled="true"] {
+  opacity: var(--disabled-opacity);
+  cursor: not-allowed;
+}
+.h .v-launcher-chain {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.v-launcher-chain li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: var(--h-row);
+  padding: 0 16px;
+  border-bottom: 1px solid var(--h-hair);
+}
+.v-launcher-chain strong {
+  flex: 1;
+  min-width: 0;
+  font-size: 13.5px;
+  overflow-wrap: anywhere;
+}
+.v-launcher-chain small {
+  color: var(--h-text-2);
+}
+
+/* opciones rápidas */
+.v-launcher-quick-options {
+  padding: 4px 16px 12px;
+}
+.v-launcher-quick-options header {
+  padding-top: 10px;
+}
+.v-launcher-card :is(.v-launcher-quick-options h2, .v-profile-form h2) {
+  margin: 0;
+  font: 600 var(--h-heading) / 1.4 var(--font-sans);
+}
+.v-launcher-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  column-gap: 28px;
+}
+.v-launcher-options > div,
+.v-launcher-quick {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: var(--h-row);
+  border-bottom: 1px solid var(--h-hair);
+}
+.v-launcher-quick {
+  border: 0;
+}
+.v-launcher-options-readonly {
+  margin: 4px 0;
+}
+
+/* editor */
+.v-profile-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px;
+}
+.v-profile-names,
+.v-profile-behavior {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px 20px;
+  align-items: end;
+}
+.v-profile-step-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.v-profile-step-list {
+  display: flex;
+  flex-direction: column;
+}
+.v-profile-step {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 6px 0;
+  border: 0;
+  border-bottom: 1px solid var(--h-hair);
+  cursor: grab;
+}
+.v-profile-step-number {
+  width: 20px;
+  color: var(--h-text-2);
+  text-align: center;
+}
+.v-profile-step > :nth-child(3) {
+  flex: 1;
+  min-width: 180px;
+}
+.v-profile-step-wait {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--h-text-2);
+}
+.v-profile-step-wait label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.v-profile-step-wait input {
+  width: 72px;
+}
+.v-profile-step-up {
+  display: inline-flex;
+  rotate: 180deg;
+}
+.v-profile-step p {
+  flex-basis: 100%;
+  margin: 0 0 0 28px;
+}
+
+/* aplicaciones */
+.v-launcher-app-search {
+  max-width: 320px;
+}
+.v-launcher-app-search label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.v-launcher-table {
+  min-height: 0;
+  overflow: auto;
+  border: 1px solid var(--h-border);
+  border-radius: var(--h-radius-panel);
+  background: var(--h-card);
+}
+.v-launcher-table table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.v-launcher-table th {
+  position: sticky;
+  top: 0;
+  background: var(--h-card);
+  color: var(--h-text-2);
+  font-weight: 500;
+  text-align: left;
+}
+.v-launcher-table :is(th, td) {
+  padding: 6px 14px;
+  border-bottom: 1px solid var(--h-hair);
+}
+.v-launcher-table th:last-child {
+  font-size: 0;
+}
+.v-launcher-app-cell,
+.v-launcher-app-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.v-launcher-app-actions {
+  justify-content: flex-end;
+  gap: 2px;
+}
+.v-launcher-app-name {
+  border: 0;
+  background: none;
+  padding: 4px 0;
+  color: inherit;
+  font: 600 13.5px / 1.4 var(--font-sans);
+  text-align: left;
+  cursor: pointer;
+}
+.v-launcher-app-status[data-found="false"] {
+  color: var(--h-accent-ink);
+}
+.v-launcher-app-favorite[data-favorite="true"] svg {
+  fill: currentColor;
+}
+
+/* marca de cada aplicación */
+.v-launcher-app-mark {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: var(--launcher-app-fallback-bg);
+  color: var(--launcher-app-fallback-ink);
+  font-size: 17px;
+  font-weight: 600;
+  flex: none;
+}
+.v-launcher-app-mark svg {
+  width: 20px;
+  height: 20px;
+}
+.v-launcher-app-mark--small {
+  font-size: 11.2px;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+}
+.v-launcher-app-mark--small svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* diálogos */
+.v-launcher-actions {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.v-launcher-actions .v-button[aria-disabled="true"] {
+  opacity: var(--disabled-opacity);
+  cursor: not-allowed;
+}

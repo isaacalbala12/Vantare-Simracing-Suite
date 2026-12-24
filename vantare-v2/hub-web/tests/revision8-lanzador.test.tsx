@@ -82,7 +82,7 @@ it.each([false, true])(
     );
     const user = userEvent.setup();
     fireEvent.contextMenu(
-      await screen.findByRole("button", { name: /Creador de Contenido/ }),
+      await screen.findByRole("button", { name: /^Creador de Contenido/ }),
     );
     await user.click(
       await screen.findByRole("menuitem", { name: actionText.duplicate }),

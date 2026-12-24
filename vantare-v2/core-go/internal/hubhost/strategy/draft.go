@@ -26,6 +26,7 @@ import (
 	"vantare/core/internal/guard"
 	"vantare/core/internal/hubhost/module"
 	"vantare/core/internal/ipc/files"
+	"vantare/core/internal/planreserve"
 	core "vantare/core/internal/strategy"
 )
 
@@ -58,6 +59,7 @@ type draftOp struct {
 	person, path  string
 	observed, doc []byte // no se modifican: se comparten con la sesión
 	raw           []byte // si lo hay, se escribe tal cual: no es un borrador
+	guest         string // si lo hay, borra el archivo de reserva de otra persona
 }
 
 // drafts escribe los borradores en una goroutine propia, de uno en uno.
@@ -152,6 +154,13 @@ func (w *drafts) write(path string, op *draftOp) error {
 		}
 		_ = os.Remove(path + ".lock")
 		return nil
+	}
+	if op.guest != "" {
+		data, err := files.ReadOptional(path, planreserve.Limit)
+		if err != nil || !planreserve.Foreign(data, op.guest) {
+			return err
+		}
+		return w.write(path, nil)
 	}
 	if op.raw != nil {
 		return files.Save(path, op.raw, files.Replace, files.Options{Limit: draftLimit})

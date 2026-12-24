@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	core "vantare/core/internal/strategy"
 
@@ -17,11 +18,23 @@ func (s *state) keepReserve() {
 	if s.doc == nil && s.status != stateEmpty {
 		return
 	}
+	owner := ""
+	if s.dirty() {
+		owner = stem(s.person)
+	}
 	var op *draftOp
-	if data := planreserve.Marshal(acceptedReserves(s.doc)); data != nil {
+	if data := planreserve.Marshal(acceptedReserves(s.doc), owner); data != nil {
 		op = &draftOp{raw: data}
 	}
 	s.draft.writer.put(filepath.Join(s.root, planreserve.Name), op)
+}
+
+// dropForeignReserve quita del archivo los planes sin guardar de otra persona:
+// quien entra no los ve ni los ha aceptado.
+func (s *state) dropForeignReserve(person string) {
+	if s.draft.writer != nil && person != "" && person != s.person {
+		s.draft.writer.put(filepath.Join(s.root, planreserve.Name), &draftOp{guest: stem(person)})
+	}
 }
 
 // acceptedReserves da el plan de cada variante: primero el que está en pantalla
@@ -43,7 +56,9 @@ func acceptedReserves(doc *core.Document) []planreserve.Plan {
 				continue
 			}
 			fields := &plan.Entries.Fields
+			minutes, _ := finiteNumber(strings.TrimSpace(fields.DurationMinutes))
 			found = append(found, entry{planreserve.Plan{Track: fields.Track, Class: fields.Class, AcceptedAt: plan.AcceptedAt,
+				RaceLaps: plan.Result.Metrics.Laps, RaceMinutes: minutes,
 				// El formulario pide la reserva solo en combustible.
 				FuelLaps: plan.Result.Metrics.FuelReserveRequiredLaps.float()}, i == activeEvent && j == activeVariant})
 		}

@@ -3,6 +3,7 @@ package planreserve
 import (
 	"encoding/csv"
 	"encoding/json"
+	"math"
 	"os"
 	"strings"
 	"testing"
@@ -43,6 +44,8 @@ func TestRealTracksAreNotConfused(t *testing.T) {
 	}
 }
 
+const spa = "Circuit de Spa-Francorchamps"
+
 func TestNamesFromTheHub(t *testing.T) {
 	for _, tc := range []struct {
 		hub, lmu string
@@ -55,7 +58,8 @@ func TestNamesFromTheHub(t *testing.T) {
 		{"COTA (National)", "COTA National Circuit", true}, {"COTA", "COTA National Circuit", false},
 		{"Bahrain", "Bahrain Outer Circuit", false}, {"Silverstone", "Silverstone International Circuit", false},
 		{"Silverstone International Circuit", "Silverstone International Circuit", true},
-		{"Spa Francorchamp", "Circuit de Spa-Francorchamps", false}, {"", "", false}, {"日本", "鈴鹿", false},
+		{"Spa Francorchamp", "Circuit de Spa-Francorchamps", false}, {"Silverstone (ELMS)", "Silverstone Grand Prix Circuit - ELMS", true}, {"Daytona International Speedway", "Daytona International Speedway Road Course", true},
+		{"", "", false}, {"日本", "鈴鹿", false},
 	} {
 		if SameTrack(tc.hub, tc.lmu) != tc.want {
 			t.Errorf("%q y %q", tc.hub, tc.lmu)
@@ -72,21 +76,39 @@ func TestNamesFromTheHub(t *testing.T) {
 }
 
 func TestFile(t *testing.T) {
-	plans := []Plan{{Track: "Spa", Class: "GT3", FuelLaps: 1, AcceptedAt: "2026-12-24T12:00:00Z"}, {Track: "Spa", Class: "LMGT3", FuelLaps: 2}, {Track: "Fuji", Class: "GT3", FuelLaps: 3}}
-	back, err := Parse(Marshal(plans))
+	plans := []Plan{{Track: "Spa", Class: "GT3", FuelLaps: 1, RaceLaps: 30, RaceMinutes: 60, AcceptedAt: "2026-12-24T12:00:00Z"}, {Track: "Spa", Class: "LMGT3", FuelLaps: 2, RaceLaps: 150, RaceMinutes: 360}, {Track: "Fuji", Class: "GT3", FuelLaps: 3, RaceLaps: 9}}
+	back, err := Parse(Marshal(plans, "ana"))
 	if err != nil || len(back) != 3 || back[0] != plans[0] {
 		t.Fatal(back, err)
 	}
-	if p, ok := Find(back, "Circuit de Spa-Francorchamps", "GT3"); !ok || p.FuelLaps != 1 {
-		t.Fatalf("manda el primero: %+v", p)
+	for name, tc := range map[string]struct {
+		race   Race
+		laps   float64
+		length bool
+	}{
+		"por vueltas":           {Race{spa, "GT3", 30, 0}, 1, false},
+		"un 10 % más":           {Race{spa, "GT3", 33, 0}, 1, false},
+		"más del 10 %":          {Race{spa, "GT3", 34, 0}, 0, true},
+		"la de seis horas":      {Race{spa, "GT3", 0, 361}, 2, false},
+		"una hora y formación":  {Race{spa, "GT3", 0, 62}, 1, false},
+		"dos horas":             {Race{spa, "GT3", 0, 120}, 0, true},
+		"los dos límites":       {Race{spa, "GT3", 500, 60}, 1, false},
+		"corta, una vuelta más": {Race{"Fuji Speedway", "GT3", 10, 0}, 3, false},
+		"plan sin minutos":      {Race{"Fuji Speedway", "GT3", 0, 1}, 0, true},
+		"otra clase":            {Race{"Fuji Speedway", "Hyper", 9, 0}, 0, false},
+		"sin duración":          {Race{spa, "GT3", 0, 0}, 0, true},
+	} {
+		if p, ok, length := Find(back, tc.race); p.FuelLaps != tc.laps || ok != (tc.laps > 0) || length != tc.length {
+			t.Errorf("%s: %+v %v %v", name, p, ok, length)
+		}
 	}
-	if p, ok := Find(back, "Fuji Speedway", "Hyper"); ok {
-		t.Fatalf("otra clase: %+v", p)
+	if data := Marshal(plans, "ana"); !Foreign(data, "berta") || Foreign(data, "ana") || Foreign(Marshal(plans, ""), "berta") || Foreign([]byte("{"), "berta") {
+		t.Error("de quién es")
 	}
-	if Marshal(nil) != nil {
+	if Marshal(nil, "") != nil {
 		t.Fatal("sin planes no hay archivo")
 	}
-	many, _ := json.Marshal(document{version, make([]Plan, maxPlans+1)})
+	many, _ := json.Marshal(document{version, "", make([]Plan, maxPlans+1)})
 	for name, bad := range map[string]string{
 		"vacío": "", "cortado": `{"version":1,"plans":[{"track":"Spa"`, "otra versión": `{"version":2,"plans":"x"}`, "sin versión": `{"plans":[]}`,
 		"negativa": `{"version":1,"plans":[{"fuelLaps":-1}]}`, "energía imposible": `{"version":1,"plans":[{"energyLaps":1e9}]}`,
@@ -98,5 +120,20 @@ func TestFile(t *testing.T) {
 	}
 	if _, err := Parse([]byte(`{"version":2}`)); !strings.Contains(err.Error(), "versión 2") {
 		t.Error(err)
+	}
+}
+
+// Un plan que no vale no deja sin reserva a los demás.
+func TestR14UnPlanMaloNoLosQuitaTodos(t *testing.T) {
+	good := Plan{Track: "Spa", Class: "GT3", FuelLaps: 1, RaceLaps: 30}
+	for name, bad := range map[string]Plan{
+		"reserva de 1001 vueltas": {Track: "Monza", Class: "GT3", FuelLaps: 1001},
+		"nombres larguísimos":     {Track: strings.Repeat("x", Limit), Class: "GT3"},
+		"minutos infinitos":       {Track: "Monza", Class: "GT3", RaceMinutes: math.Inf(1)},
+	} {
+		plans, err := Parse(Marshal([]Plan{bad, good}, ""))
+		if len(plans) != 1 || plans[0] != good {
+			t.Errorf("%s: %+v %v", name, plans, err)
+		}
 	}
 }

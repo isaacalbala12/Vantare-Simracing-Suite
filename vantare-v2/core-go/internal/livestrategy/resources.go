@@ -155,6 +155,7 @@ type tank struct {
 	used                          float64 // en esta vuelta; negativo, sin medir
 	at                            position
 	reserve                       Reserve
+	cut                           bool // la reserva no cabía
 }
 
 func makeTank(level, capacity, used float64, at position, s samples, estimate domain.Quality[float64], reserve Reserve) tank {
@@ -162,7 +163,13 @@ func makeTank(level, capacity, used float64, at position, s samples, estimate do
 	if v, ok := estimate.Current(); ok && finite(v) && s.count < minSamples && v > rate {
 		rate, sigma = v, max(sigma, lapSpread*v)
 	}
-	return tank{level: level, capacity: capacity, rate: rate, spread: s.high - s.low, sigma: sigma, count: float64(s.count), used: used, at: at, reserve: reserve}
+	// Una reserva que apenas deja tanda pediría parar sin fin: medio depósito
+	// como mucho.
+	cut := reserve.Amount+reserve.Laps*rate > capacity/2
+	if cut {
+		reserve = Reserve{Amount: capacity / 2}
+	}
+	return tank{level: level, capacity: capacity, rate: rate, spread: s.high - s.low, sigma: sigma, count: float64(s.count), used: used, at: at, reserve: reserve, cut: cut}
 }
 
 // atLeast sube el consumo si unas vueltas aparte dan claramente más.

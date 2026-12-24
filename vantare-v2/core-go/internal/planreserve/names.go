@@ -9,7 +9,8 @@ import "strings"
 // Cada fila es un trazado. El primer nombre es el que escribe LMU
 // (docs/strategy-planner/evidence/isa-694-spike/inventario-sesiones.csv, 336
 // sesiones reales); detrás van los del calendario del Hub y el corto de uso
-// común. Lo que podría ser más de un trazado («Silverstone», «Paul Ricard»,
+// común.
+// Lo que podría ser más de un trazado («Silverstone», «Paul Ricard»,
 // «Portimao (ELMS)») no está a propósito.
 var tracks = index([][]string{
 	{"Circuit de Barcelona", "Barcelona"},
@@ -26,6 +27,8 @@ var tracks = index([][]string{
 	{"WeatherTech Raceway Laguna Seca", "Laguna Seca"},
 	{"Bahrain International Circuit", "Bahrain"},
 	{"Sebring International Raceway", "Sebring"},
+	{"Daytona International Speedway Road Course", "Daytona International Speedway"},
+	{"Silverstone Grand Prix Circuit - ELMS", "Silverstone (ELMS)"},
 })
 
 // LMP2 y LMP2_ELMS no son la misma clase: gastan distinto.

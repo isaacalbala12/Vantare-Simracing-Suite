@@ -65,8 +65,8 @@ func (r r14Race) run(t *testing.T) {
 	}
 }
 
-func r14Reserve(laps float64) *planReserves {
-	plans := []planreserve.Plan{{Track: "Spa", Class: "LMP2", FuelLaps: laps}}
+func r14Reserve(laps float64, race uint32) *planReserves {
+	plans := []planreserve.Plan{{Track: "Spa", Class: "LMP2", FuelLaps: laps, RaceLaps: race}}
 	r := &planReserves{}
 	r.plans.Store(&plans)
 	return r

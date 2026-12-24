@@ -2,6 +2,8 @@ package app
 
 import (
 	"context"
+	"errors"
+	"io/fs"
 	"log"
 	"os"
 	"sync/atomic"
@@ -47,8 +49,12 @@ func watchReserves(ctx context.Context, path string) *planReserves {
 // refresh lee el archivo si no es el de la última vez.
 func (r *planReserves) refresh() {
 	info, err := os.Stat(r.path)
+	if errors.Is(err, fs.ErrNotExist) {
+		info, err = nil, nil
+	}
 	if err != nil {
-		info = nil
+		r.retry(err)
+		return
 	}
 	if r.tried && (info == nil) == (r.seen == nil) && (info == nil || info.ModTime().Equal(r.seen.ModTime()) && info.Size() == r.seen.Size()) {
 		return
@@ -57,11 +63,8 @@ func (r *planReserves) refresh() {
 	if info != nil {
 		data, err := files.Read(r.path, planreserve.Limit)
 		if err != nil && files.KindOf(err) != files.InvalidInput {
-			if !r.stuck {
-				log.Printf("vantare: reserva del plan sin leer, se reintenta: %v", err)
-			}
-			r.stuck = true
-			return // mientras, vale lo último leído
+			r.retry(err)
+			return
 		}
 		if err == nil {
 			plans, err = planreserve.Parse(data)
@@ -75,37 +78,56 @@ func (r *planReserves) refresh() {
 	r.plans.Store(&plans)
 }
 
-// reserveChoice recuerda para qué se eligió la reserva, para no repetirlo.
-type reserveChoice struct {
-	plans        *[]planreserve.Plan
-	session      domain.SessionID
-	track, class string
+// retry deja lo último leído mientras el archivo no se deje mirar.
+func (r *planReserves) retry(err error) {
+	if !r.stuck {
+		log.Printf("vantare: reserva del plan sin leer, se reintenta: %v", err)
+	}
+	r.stuck = true
 }
 
-// reserve da la reserva para este circuito y esta clase; changed, si no es la de
-// la última llamada. Sin saber dónde se corre o con qué, ninguna.
+// reserveChoice recuerda para qué se eligió la reserva, para no repetirlo.
+type reserveChoice struct {
+	plans   *[]planreserve.Plan
+	session domain.SessionID
+	race    planreserve.Race // vacía mientras no se sepa entera
+}
+
+// raceOf es la carrera en curso; vacía si no lo es o falta algún dato.
+func raceOf(s *domain.State) (race planreserve.Race) {
+	kind, _ := s.Session.Kind.LastKnown()
+	track, _ := s.Session.TrackName.LastKnown()
+	laps, _ := s.Session.LapsTotal.LastKnown()
+	end, _ := s.Session.Timing.ScheduledEndS.LastKnown()
+	car := s.PlayerCar()
+	if kind.Tag != domain.SessionKindRace || track == "" || car == nil || car.Class == nil || laps == 0 && end <= 0 {
+		return race
+	}
+	return planreserve.Race{Track: track, Class: car.Class.Name, Laps: laps, Minutes: max(end, 0) / 60}
+}
+
+// reserve da la reserva para esta carrera; changed, si no es la de la última
+// llamada. Sin saber qué carrera es, ninguna.
 func (r *planReserves) reserve(s *domain.Snapshot, last *reserveChoice) (config livestrategy.Config, changed bool) {
-	choice := reserveChoice{plans: r.plans.Load(), session: s.State.Session.ID}
-	track, _ := s.State.Session.TrackName.LastKnown()
-	if car := s.State.PlayerCar(); track != "" && car != nil && car.Class != nil {
-		choice.track, choice.class = track, car.Class.Name
-	}
-	if choice.class == "" && last.class != "" && choice.session == last.session {
-		return config, false // un hueco en los datos no cambia de circuito
-	}
-	if choice == *last {
-		return config, false
+	choice := reserveChoice{r.plans.Load(), s.State.Session.ID, raceOf(&s.State)}
+	unknown := choice.race == planreserve.Race{}
+	if unknown && choice.session == last.session && last.race != choice.race || choice == *last {
+		return config, false // un hueco en los datos no cambia de carrera
 	}
 	*last = choice
-	if choice.plans == nil || len(*choice.plans) == 0 || choice.class == "" {
+	if choice.plans == nil || len(*choice.plans) == 0 || unknown {
 		return config, true
 	}
-	plan, ok := planreserve.Find(*choice.plans, choice.track, choice.class)
-	if !ok {
-		log.Printf("vantare: sin reserva del plan: ninguno aceptado para %q con %q", choice.track, choice.class)
-		return config, true
+	race := choice.race
+	plan, ok, length := planreserve.Find(*choice.plans, race)
+	switch {
+	case ok:
+		log.Printf("vantare: reserva del plan: %g vueltas de combustible y %g de energía en %q con %q", plan.FuelLaps, plan.EnergyLaps, race.Track, race.Class)
+		config.Fuel.Laps, config.Energy.Laps = plan.FuelLaps, plan.EnergyLaps
+	case length:
+		log.Printf("vantare: sin reserva del plan: el de %q con %q es para otra duración (esta: %d vueltas, %.0f min)", race.Track, race.Class, race.Laps, race.Minutes)
+	default:
+		log.Printf("vantare: sin reserva del plan: ninguno aceptado para %q con %q", race.Track, race.Class)
 	}
-	log.Printf("vantare: reserva del plan: %g vueltas de combustible y %g de energía en %q con %q", plan.FuelLaps, plan.EnergyLaps, choice.track, choice.class)
-	config.Fuel.Laps, config.Energy.Laps = plan.FuelLaps, plan.EnergyLaps
 	return config, true
 }

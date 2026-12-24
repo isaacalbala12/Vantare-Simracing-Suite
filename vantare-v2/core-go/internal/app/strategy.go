@@ -1,6 +1,7 @@
 package app
 
 import (
+	"log"
 	"time"
 
 	"vantare/core/internal/domain"
@@ -55,13 +56,19 @@ func (a *strategist) raceLaps(s *domain.Snapshot) {
 func (a *strategist) reset() {
 	engine := livestrategy.New(livestrategy.Config{})
 	a.choice = reserveChoice{}
+	cut := false
 	a.advise = func(s *domain.Snapshot) domain.Strategy {
 		if a.reserves != nil {
 			if config, changed := a.reserves.reserve(s, &a.choice); changed {
 				engine.SetConfig(config)
+				cut = false
 			}
 		}
 		advice := engine.Update(s, s.Origin.ReceivedAt)
+		if advice.ReserveCut && !cut {
+			cut = true
+			log.Print("vantare: la reserva del plan no cabe en el depósito: se cuenta solo medio depósito")
+		}
 		return advice.Published()
 	}
 	a.last, a.broken = domain.Quality[domain.Strategy]{}, false

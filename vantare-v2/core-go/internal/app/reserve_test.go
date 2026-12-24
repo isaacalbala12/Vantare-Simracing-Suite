@@ -25,7 +25,7 @@ func writePlans(t *testing.T, path, text string) {
 }
 
 func onePlan(track, class string, laps float64) string {
-	return string(planreserve.Marshal([]planreserve.Plan{{Track: track, Class: class, FuelLaps: laps, AcceptedAt: "2026-12-24T12:00:00Z"}}))
+	return string(planreserve.Marshal([]planreserve.Plan{{Track: track, Class: class, FuelLaps: laps, RaceLaps: 40, RaceMinutes: 60, AcceptedAt: "2026-12-24T12:00:00Z"}}, ""))
 }
 
 func logged(t *testing.T) *bytes.Buffer {
@@ -106,6 +106,7 @@ func TestReserveOnlyForItsTrackAndClass(t *testing.T) {
 		s := &domain.Snapshot{State: domain.State{Session: domain.Session{ID: session}, Player: &domain.Player{Car: 1}, Cars: []domain.Car{{ID: 1}}}}
 		if track != "" {
 			s.State.Session.TrackName, s.State.Cars[0].Class = domain.Reliable(track), &domain.Class{Name: class}
+			s.State.Session.Kind, s.State.Session.LapsTotal = domain.Reliable(domain.SessionKind{Tag: domain.SessionKindRace}), domain.Reliable(uint32(40))
 		}
 		return s
 	}
@@ -129,6 +130,15 @@ func TestReserveOnlyForItsTrackAndClass(t *testing.T) {
 	step("ya se sabe", photo(2, spa, "GT3"), 1.5, true, "1.5 vueltas")
 	step("otro trazado", photo(3, spa+" Endurance", "GT3"), 0, true, "ninguno aceptado")
 	step("otra clase", photo(4, spa, "Hyper"), 0, true, "ninguno aceptado")
+	sprint := photo(8, spa, "GT3")
+	sprint.State.Session.LapsTotal = domain.Reliable(uint32(10))
+	step("sprint", sprint, 0, true, "otra duración (esta: 10 vueltas")
+	hour := photo(9, spa, "GT3")
+	hour.State.Session.LapsTotal, hour.State.Session.Timing.ScheduledEndS = domain.Quality[uint32]{}, domain.Reliable(3630.0)
+	step("una hora", hour, 1.5, true, "1.5 vueltas")
+	practice := photo(10, spa, "GT3")
+	practice.State.Session.Kind.Value.Tag = domain.SessionKindPractice
+	step("práctica", practice, 0, true, "")
 	writePlans(t, path, `{"version":2,"plans":[]}`)
 	step("versión futura", photo(5, spa, "GT3"), 0, true, "versión 2")
 	writePlans(t, path, `{"version":1,"pla`)
@@ -149,7 +159,7 @@ func TestReserveDoesNotAllocate(t *testing.T) {
 	logged(t)
 	r, last := &planReserves{path: path}, reserveChoice{}
 	r.refresh()
-	s := &domain.Snapshot{State: domain.State{Session: domain.Session{TrackName: domain.Reliable(spa)}, Player: &domain.Player{Car: 1},
+	s := &domain.Snapshot{State: domain.State{Session: domain.Session{Kind: domain.Reliable(domain.SessionKind{Tag: domain.SessionKindRace}), TrackName: domain.Reliable(spa), LapsTotal: domain.Reliable(uint32(40))}, Player: &domain.Player{Car: 1},
 		Cars: []domain.Car{{ID: 1, Class: &domain.Class{Name: "GT3"}}}}}
 	r.reserve(s, &last)
 	if n := testing.AllocsPerRun(1000, func() { r.reserve(s, &last) }); n != 0 {

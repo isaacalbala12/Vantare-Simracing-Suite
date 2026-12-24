@@ -80,6 +80,7 @@ func (s *state) observe(generation *string, person string, allowed bool) bool {
 			s.generation = &copied
 		}
 	}
+	s.dropForeignReserve(person)
 	s.person = person
 	return true
 }

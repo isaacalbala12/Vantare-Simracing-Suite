@@ -5,71 +5,12 @@ package app
 import (
 	"context"
 	"errors"
-	"os"
-	"path/filepath"
 	"testing"
 	"time"
 
 	"vantare/core/internal/core"
 	"vantare/core/internal/domain"
-	"vantare/core/internal/planreserve"
 )
-
-// Un plan de resistencia con 3 vueltas de reserva vale también para un sprint en
-// el mismo circuito: con gasolina para 12,5 vueltas de 10 se lee «no llegas».
-func TestR14FalloReservaDiceNoLlegasLlegando(t *testing.T) {
-	bad, first, stop := 0, 0.0, domain.Strategy{}
-	r14Race{laps: 10, tank: 60, start: 50, class: "LMP2", demand: wantsStrategy, reserves: r14Reserve(3), see: func(lap, _ float64, p *domain.Photo) {
-		if v := p.State.Player.Strategy.Value; v.Verdict == domain.VerdictStop {
-			if bad == 0 {
-				first, stop = lap, v
-			}
-			bad++
-		}
-	}}.run(t)
-	if bad > 0 {
-		t.Fatalf("sobran 2,5 vueltas y %d fotos dicen «no llegas», desde la vuelta %.1f: %+v", bad, first, stop)
-	}
-}
-
-// Una reserva que deja menos de una vuelta útil manda a boxes desde la salida.
-func TestR14FalloReservaCasiComoElDeposito(t *testing.T) {
-	r14Race{laps: 40, until: 6, tank: 60, start: 60, class: "LMP2", demand: wantsStrategy, reserves: r14Reserve(14), see: func(lap, litres float64, p *domain.Photo) {
-		if v := p.State.Player.Strategy.Value; v.Reason == domain.StrategyNoWindow {
-			t.Fatalf("en la vuelta %.1f, con %.0f L (%.0f vueltas): «entra en boxes cuanto antes» %+v", lap, litres, litres/4, v)
-		}
-	}}.run(t)
-}
-
-// Y una mayor que el depósito calla el consejo toda la carrera sin decir por qué.
-func TestR14FalloReservaMayorQueElDeposito(t *testing.T) {
-	last, said := domain.Strategy{}, false
-	r14Race{laps: 14, tank: 60, start: 60, class: "LMP2", demand: wantsStrategy, reserves: r14Reserve(16), see: func(_, _ float64, p *domain.Photo) {
-		last = p.State.Player.Strategy.Value
-		said = said || last.Verdict != domain.VerdictNone
-	}}.run(t)
-	if !said {
-		t.Fatalf("ni un consejo en toda la carrera; lo último: %+v (Other = «Calculando»)", last)
-	}
-}
-
-// «No está» y «ahora no se puede mirar» no son lo mismo: aquí, una ruta que
-// Windows rechaza hace de carpeta que no contesta.
-func TestR14FalloSinPoderMirarSePierdeLaReserva(t *testing.T) {
-	path := filepath.Join(t.TempDir(), planreserve.Name)
-	writePlans(t, path, onePlan("Spa", "GT3", 2))
-	out := logged(t)
-	r := &planReserves{path: path}
-	r.refresh()
-	r.path = path + "?"
-	if _, err := os.Stat(r.path); err == nil || errors.Is(err, os.ErrNotExist) {
-		t.Skip("no imita el fallo:", err)
-	}
-	r.refresh()
-	if len(*r.plans.Load()) == 0 {
-		t.Fatalf("la reserva desaparece; registro: %q", out)
-	}
-}
 
 // En la última vuelta, cuando el líder ya vio la bandera, al piloto aún le queda
 // la suya.

@@ -62,6 +62,7 @@ type Advice struct {
 	Fuel       Resource      `json:"fuel"`
 	Energy     Resource      `json:"energy"`
 	HasEnergy  bool          `json:"has_energy"`
+	ReserveCut bool          `json:"reserve_cut,omitempty"` // pedía más de medio depósito
 	// Parar antes de FirstStopLap obliga a una parada más. Puede haber
 	// pasado: la ventana no se corre por estar ya dentro.
 	FirstStopLap uint64  `json:"first_stop_lap,omitempty"`
@@ -291,6 +292,7 @@ func (e *Engine) Update(photo *domain.Snapshot, now time.Duration) Advice {
 	e.fuelShort = false
 	a := plan(race, at.laps, fuel, ve, &e.window)
 	e.anchor(&a)
+	a.ReserveCut = fuel.cut || ve.cut
 	a.Version, a.ValidUntil = Version, photo.Origin.ReceivedAt+domain.StallLimit
 	few := fuelSamples.count < minSamples || (ve.rate > 0 && energySamples.count < minSamples)
 	switch {

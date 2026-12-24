@@ -68,16 +68,22 @@ func TestR13FormacionNoCuenta(t *testing.T) {
 	}
 }
 
-// Reserva del Hub que no cabe: nunca «llegas», y dice por qué.
+// Una reserva que no cabe se queda en medio depósito y se dice; una imposible, no se usa.
 func TestR13ReservaMayorQueElDeposito(t *testing.T) {
-	for _, reserve := range []Reserve{{Amount: 200}, {Laps: 60}, {Laps: math.Inf(1)}, {Amount: math.NaN()}, {Amount: -5}} {
+	for _, reserve := range []Reserve{{Amount: math.NaN()}, {Amount: -5}} {
 		p := photo()
 		if a := New(Config{Fuel: reserve}).Update(&p, 0); a.Action != Waiting || a.Reason != "consumo o reserva fuera de capacidad" {
 			t.Errorf("%+v: %+v", reserve, a)
 		}
 	}
+	for _, reserve := range []Reserve{{Amount: 200}, {Laps: 60}, {Laps: math.Inf(1)}, {Amount: 12.1}} {
+		p := photo() // depósito de 24 L
+		if a := New(Config{Fuel: reserve}).Update(&p, 0); a.Action != Stop || !a.ReserveCut || a.LastStopLap == 0 || a.MarginLaps < -6 {
+			t.Errorf("%+v: %+v", reserve, a)
+		}
+	}
 	p := photo() // 18 L y 7 vueltas de 2 L: con 6 L de reserva no llega
-	if a := New(Config{Fuel: Reserve{Amount: 6}}).Update(&p, 0); a.Action != Stop {
+	if a := New(Config{Fuel: Reserve{Amount: 6}}).Update(&p, 0); a.Action != Stop || a.ReserveCut {
 		t.Errorf("%+v", a)
 	}
 }

@@ -2,6 +2,7 @@ package core
 
 import (
 	"math"
+	"math/bits"
 
 	"vantare/core/internal/domain"
 )
@@ -57,6 +58,9 @@ type track struct {
 	// legs son los tramos que las marcas no cuentan bien, del más viejo al último.
 	legs [32]leg
 	leg  int
+	// near[k&(markRing-1)] son los tramos que tocan la marca k o sus vecinas, un
+	// bit por tramo: passed solo mira esos, en el mismo orden.
+	near [markRing]uint32
 	pace float64 // velocidad en el último
 	// Cronómetro, del paso por meta de la distancia: high es la última meta
 	// cruzada, y el resto cuadra el inicio con el tiempo oficial de la vuelta
@@ -82,7 +86,21 @@ type leg struct {
 
 func (t *track) addLeg(l leg) {
 	t.leg = (t.leg + 1) % len(t.legs)
+	bit := uint32(1) << t.leg
+	for from, to := t.legs[t.leg].marks(); from <= to; from++ {
+		t.near[from&(markRing-1)] &^= bit
+	}
 	t.legs[t.leg] = l
+	for from, to := l.marks(); from <= to; from++ {
+		t.near[from&(markRing-1)] |= bit
+	}
+}
+
+// marks son las marcas que toca, con una de margen a cada lado.
+func (l leg) marks() (from, to int) {
+	from = int(math.Floor(min(l.u, l.u2)*marksPerLap)) - 1
+	to = int(math.Floor(max(l.u, l.u2)*marksPerLap)) + 1
+	return from, min(to, from+markRing-1)
 }
 
 func (t *track) done() float64 { return t.u + float64(t.base) }
@@ -173,6 +191,8 @@ func (t *track) sample(now, at, length float64, car *domain.Car, race bool) {
 			t.settled = now + settleS
 		}
 		t.at, t.u, t.base, t.high, t.lo, t.hi, t.legs = now, at, int(lap), 0, 1, 0, [len(t.legs)]leg{}
+		// Los 32 vacíos cuentan como tramos en 0.
+		t.near = [markRing]uint32{0: math.MaxUint32, 1: math.MaxUint32, markRing - 1: math.MaxUint32}
 		t.known, t.sure, t.started, t.to, t.visited = true, false, false, -1, pits
 	} else {
 		if since > 0 || moved == 0 { // sin reloj nuevo no se puede fechar
@@ -223,7 +243,7 @@ func (t *track) sample(now, at, length float64, car *domain.Car, race bool) {
 func (t *track) advance(now, since, u float64) {
 	if since > 0 {
 		if t.lo > t.hi {
-			t.lo = int(math.Floor(t.u*marksPerLap)) + 1
+			t.lo = int(math.Floor(t.u*marksPerLap)) - 1
 			t.hi = t.lo - 1
 		}
 		// Desde la última: ir marcha atrás no toca lo ya pasado.
@@ -260,7 +280,8 @@ func (t *track) passed(u float64) (when float64, ok, hole bool) {
 	if k < t.hi {
 		after, next = t.marks[(k+1)&(markRing-1)], float64(k+1)/marksPerLap
 	}
-	for _, l := range t.legs {
+	for near := t.near[k&(markRing-1)]; near != 0; near &= near - 1 {
+		l := &t.legs[bits.TrailingZeros32(near)]
 		if l.hole && u > l.u && u < l.u2 {
 			return 0, false, true
 		}

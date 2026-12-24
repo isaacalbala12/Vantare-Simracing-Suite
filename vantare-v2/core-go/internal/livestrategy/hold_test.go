@@ -136,13 +136,20 @@ func TestLluvia(t *testing.T) {
 			t.Fatalf("vuelta %d: %+v", lap, a)
 		}
 	}
-	if a := drive(12, 1.6, .07); a.Action != Finish {
+	// La vuelta tras el coche de seguridad no entra en la media.
+	yellow(&p)
+	drive(12, .8, .25)
+	p.State.Session.GamePhase = domain.PhaseGreen
+	if a := drive(13, 1.6, .25); a.Fuel.PerLap < 1.55 || a.Fuel.Dispersion > .1 {
+		t.Fatalf("%+v", a)
+	}
+	if a := drive(14, 1.6, .07); a.Action != Finish {
 		t.Fatalf("entre los dos umbrales no cambia: %+v", a)
 	}
 	// Si gasta más, el número sube sin esperar a tener tres vueltas.
-	drive(13, 2.4, 0)
-	drive(14, 2.4, 0)
-	if a := drive(15, 2.4, 0); a.Action != Waiting || a.Fuel.PerLap < 2.2 {
+	drive(15, 2.4, 0)
+	drive(16, 2.4, 0)
+	if a := drive(17, 2.4, 0); a.Action != Waiting || a.Fuel.PerLap < 2.2 {
 		t.Fatalf("%+v", a)
 	}
 }

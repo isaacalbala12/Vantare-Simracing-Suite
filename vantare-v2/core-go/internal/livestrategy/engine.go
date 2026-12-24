@@ -223,25 +223,24 @@ func (e *Engine) Update(photo *domain.Snapshot, now time.Duration) Advice {
 	if !e.config.FuelOnly && !energyOK {
 		return e.hold("falta nivel de energía virtual", now)
 	}
-	fuelSamples := e.fuel.samples(0, always)
+	after, afterVE := e.fuel.samples(e.wetLap+1, always), e.energy.samples(e.wetLap+1, always)
+	if e.waitWet && after.count >= minSamples && (e.config.FuelOnly || afterVE.count >= minSamples) {
+		// Ya hay bastante medido con la pista de ahora: lo de antes no vale.
+		e.waitWet = false
+		e.fuel.keep(e.wetLap + 1)
+		e.energy.keep(e.wetLap + 1)
+	}
+	fuelSamples, energySamples := e.fuel.samples(0, always), e.energy.samples(0, always)
 	if fuelSamples.count < minSamples { // el núcleo pudo empezar antes a medir
 		var history samples
 		for _, v := range f.History {
-			if v.Ok && v.Lap < at.laps {
+			if v.Ok {
 				history.add(v.Liters)
 			}
 		}
 		if history.count > fuelSamples.count {
 			fuelSamples = history
 		}
-	}
-	energySamples := e.energy.samples(0, always)
-	after, afterVE := e.fuel.samples(e.wetLap+1, always), e.energy.samples(e.wetLap+1, always)
-	if e.waitWet && after.count >= minSamples && (e.config.FuelOnly || afterVE.count >= minSamples) {
-		// Ya hay bastante medido con la pista de ahora: lo de antes no vale.
-		fuelSamples, energySamples, e.waitWet = after, afterVE, false
-		e.fuel.keep(e.wetLap + 1)
-		e.energy.keep(e.wetLap + 1)
 	}
 	fuel := makeTank(level, capacity, e.fuel.used(), at, fuelSamples, f.PerLapL, e.config.Fuel)
 	var ve tank

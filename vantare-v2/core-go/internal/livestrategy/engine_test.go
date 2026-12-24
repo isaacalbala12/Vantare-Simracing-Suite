@@ -82,12 +82,18 @@ func TestVueltasDelDoblado(t *testing.T) {
 	if got, _ := raceLaps(&raceEnd{}, &lapTrack{}, &same, 0); got != 8 {
 		t.Fatalf("misma vuelta: %d", got)
 	}
+	// Salvo que vaya más rápido y lo releve antes del final.
+	same.State.Cars[0].BestLapS, same.State.Cars[0].LastLapS = domain.Reliable(100.0), domain.Reliable(100.0)
+	timed(&same, 880)
+	if got, _ := raceLaps(&raceEnd{}, &lapTrack{}, &same, 0); got != 11 {
+		t.Fatalf("relevo: %d", got)
+	}
 	// Sin líder a la vista sigue lo calculado; a reloj cero no crece.
-	p.State.Session.MissingPosition = 1
+	p.State.Cars[0].Position = domain.Quality[uint32]{}
 	if got, reason := raceLaps(&r, &me, &p, time.Second/10); got != 8 || reason != "" {
 		t.Fatalf("sin líder: %d %q", got, reason)
 	}
-	p.State.Session.MissingPosition = 0
+	p.State.Cars[0] = testCar(1, 1, 30, .5, 90)
 	p.State.Cars[1].Laps.Value = 22 // por ritmo aún cabrían dos
 	timed(&p, 0)
 	if got, _ := raceLaps(&r, &me, &p, time.Second/5); got != 1 {
@@ -295,8 +301,19 @@ func TestMedidorDeVueltas(t *testing.T) {
 	if m.count != 2 || math.Abs(m.history[0]-.1) > 1e-8 || math.Abs(m.used()-.005) > 1e-8 {
 		t.Fatal(m)
 	}
+	see(14, .5, .66, true) // pasa por boxes sin cargar
+	see(14, .95, .61, false)
+	see(15, .05, .6, false)
+	see(15, .5, .70, false) // o el nivel sube fuera de ellos
+	see(15, .95, .51, false)
+	see(16, .05, .5, false)
+	see(16, .8, .43, false) // o el cruce cae en un hueco largo
+	see(17, .2, .39, false)
+	if m.count != 2 {
+		t.Fatal(m)
+	}
 	m.interrupt()
-	see(15, .1, .69, false)
+	see(18, .1, .3, false)
 	if m.count != 2 || m.used() != -1 {
 		t.Fatal(m)
 	}
@@ -364,5 +381,89 @@ func TestRitmoCreible(t *testing.T) {
 	track := lapTrack{car: 1}
 	if at, _ := track.observe(&c, q(testLength), 0); at.phase != .6 || at.done != .5 {
 		t.Errorf("a media vuelta, seis décimas de su tiempo: %+v", at)
+	}
+}
+
+// Lo malo entra en el acto; lo bueno, sostenido y con lo peor visto entretanto.
+func TestMejoraSostenida(t *testing.T) {
+	var s steady
+	for i, tc := range []struct {
+		value int64
+		lap   uint32
+		want  int64
+	}{{10, 1, 10}, {12, 1, 12}, {9, 1, 12}, {11, 2, 12}, {8, 3, 12}, {8, 4, 11}, {8, 4, 11}, {11, 5, 11}, {8, 6, 11}, {8, 8, 11}, {8, 9, 8}, {9, 9, 9}} {
+		if got := s.set(tc.value, tc.lap, 3, higher); got != tc.want {
+			t.Fatalf("paso %d: %d, se esperaba %d", i, got, tc.want)
+		}
+	}
+	// Las vueltas de carrera no bajan dentro de la misma vuelta.
+	r, me, p := raceEnd{}, lapTrack{}, photo()
+	for _, tc := range []struct {
+		clock float64
+		laps  uint32
+		want  int
+	}{{610, 3, 8}, {500, 3, 8}, {500, 4, 6}} {
+		timed(&p, tc.clock)
+		p.State.Cars[0].Laps.Value = tc.laps
+		if got, _ := raceLaps(&r, &me, &p, 0); got != tc.want {
+			t.Fatalf("reloj %.0f en la %d: %d, se esperaba %d", tc.clock, tc.laps, got, tc.want)
+		}
+	}
+	// La última vuelta de la ventana y las paradas, tampoco.
+	at := position{laps: 30}
+	f := tank{level: 14.3, capacity: 26, rate: 2, count: 10, used: -1, at: at}
+	w := window{}
+	for _, tc := range []struct {
+		race        int
+		level       float64
+		w           *window
+		last, stops int
+	}{{27, 14.3, &w, 37, 2}, {19, 14.3, &w, 37, 2}, {19, 14.3, &window{}, 37, 1}, {27, 18.4, &w, 37, 2}, {27, 18.4, &window{}, 39, 2}} {
+		f.level = tc.level
+		if a := plan(tc.race, 30, f, tank{}, tc.w); a.LastStopLap != uint64(tc.last) || a.MinimumStops != tc.stops {
+			t.Fatalf("%+v: %+v", tc, a)
+		}
+	}
+}
+
+func TestVueltasQueQuedanComoPoco(t *testing.T) {
+	r, me, p := raceEnd{}, lapTrack{slow: 100}, photo()
+	if got := r.least(&p.State, 10, &me, 2); got != 4 { // un doblado da menos que el líder
+		t.Fatal(got)
+	}
+	r.timed = true
+	timed(&p, 1000)
+	if got := r.least(&p.State, 10, &me, 2); got != 5 {
+		t.Fatal(got)
+	}
+}
+
+// La primera vuelta de la ventana no baila; por tiempo, corregir un «no
+// llegas» pide más de una vuelta, la que aún puede moverse el final.
+func TestVentanaQuietaYMargenPorTiempo(t *testing.T) {
+	p, e := photo(), New(fuelOnly)
+	p.State.Session.LapsTotal.Value = 14
+	p.State.Player.Fuel.LevelL.Value = 10
+	a := e.Update(&p, 0)
+	p.State.Session.LapsTotal.Value = 16
+	if b := e.Update(&p, 0); a.FirstStopLap == 0 || b.FirstStopLap != a.FirstStopLap {
+		t.Fatalf("%+v, antes %+v", b, a)
+	}
+	p.State.Session.LapsTotal.Value = 18
+	if b := e.Update(&p, 0); b.FirstStopLap < a.FirstStopLap+3 {
+		t.Fatalf("%+v, antes %+v", b, a)
+	}
+
+	e = New(fuelOnly)
+	for lap := uint32(3); lap < 9; lap++ {
+		timed(&p, 90*float64(12-lap)) // acaba siempre al completar la 13
+		p.State.Cars[0].Laps.Value = lap
+		p.State.Player.Fuel.LevelL.Value = 2*float64(13-lap) + 1.4 // y sobran 0,7
+		if lap == 3 {
+			p.State.Player.Fuel.LevelL.Value = 10
+		}
+		if a = e.Update(&p, 0); a.Shown() != Stop || (lap > 5 && (a.Action != Waiting || a.MarginLaps < confirmMargin || a.MarginLaps > 1)) {
+			t.Fatalf("vuelta %d: %+v", lap, a)
+		}
 	}
 }

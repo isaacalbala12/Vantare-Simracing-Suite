@@ -94,7 +94,7 @@ func (r *raceEnd) estimate(s *domain.State, now time.Duration, me *lapTrack, at 
 			break
 		}
 	}
-	if leader == nil || s.Session.MissingPosition == 1 {
+	if leader == nil {
 		return 0, "falta el líder"
 	}
 	if me.fast == 0 {

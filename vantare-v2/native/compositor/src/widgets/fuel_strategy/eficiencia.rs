@@ -85,8 +85,8 @@ pub fn diseno(a: &Ajustes, zoom: f32) -> Diseno {
         ),
     );
     estado["visible"] = json!("hay_estado");
-    let mut datos = principales(&o, t.labels, t.stops_label, a.widget.show_projection);
-    datos.push(historial(&o, t.history_label));
+    let mut datos = principales(o, t.labels, t.stops_label, a.widget.show_projection);
+    datos.push(historial(o, t.history_label));
     let cuerpo = visible(
         json!({
             "tipo": "caja", "id": "datos",
@@ -111,7 +111,7 @@ pub fn diseno(a: &Ajustes, zoom: f32) -> Diseno {
     )
 }
 
-fn principales(o: &Obra, rotulos: [&str; 5], paradas: &str, proyeccion: bool) -> Vec<Value> {
+fn principales(o: Obra, rotulos: [&str; 5], paradas: &str, proyeccion: bool) -> Vec<Value> {
     let interior = o.ancho - 2.0 * MARGEN;
     let rotulo = |id: &str, valor: &str, x: f32, y: f32, alto: f32| {
         texto(
@@ -184,7 +184,7 @@ fn principales(o: &Obra, rotulos: [&str; 5], paradas: &str, proyeccion: bool) ->
 
 /// Hasta ocho vueltas, de la más reciente a la más antigua, en una o dos
 /// columnas de cuatro.
-fn historial(o: &Obra, rotulo: &str) -> Value {
+fn historial(o: Obra, rotulo: &str) -> Value {
     let uno = ancho_de_columna(1);
     let dos = ancho_de_columna(2);
     let celda = |id: &str, campo: &str, alinear: &str, color: &str, tipo: Value| {

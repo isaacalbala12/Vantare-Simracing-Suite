@@ -152,7 +152,7 @@ fn el_tamano_cambia_el_marco_y_lo_que_se_ensena() {
     }
     let m = modelo(foto, &vantare("compact"));
     assert_eq!(m["grande_barra"], true);
-    assert!(filas(&m).is_empty());
+    assert_eq!(filas(&m).len(), 0);
     let m = modelo(foto, &vantare("standard"));
     assert_eq!(filas(&m).len(), 4);
     assert_eq!(
@@ -194,8 +194,8 @@ fn el_aspecto_eficiencia_tiene_su_marco_y_sus_datos() {
 #[test]
 fn las_filas_de_historial_van_en_una_o_dos_columnas() {
     let mut foto = situaciones()[0].clone();
-    for (i, hueco) in jugador(&mut foto).fuel.history.iter_mut().enumerate() {
-        *hueco = Some((u32::try_from(i).expect("diez"), 3.0 + i as f64 / 10.0));
+    for (i, hueco) in (0_u32..).zip(&mut jugador(&mut foto).fuel.history) {
+        *hueco = Some((i, 3.0 + f64::from(i) / 10.0));
     }
     // 0 y 200 son ajustes imposibles: se quedan en 1 y 8.
     for (pedidas, hay, dos) in [
@@ -360,17 +360,17 @@ type Quitar = (&'static str, fn(&mut Snapshot));
 const DATOS: [Quitar; 14] = [
     ("nivel", |f| jugador(f).fuel.level_l = Quality::Unavailable),
     ("depósito", |f| {
-        jugador(f).fuel.capacity_l = Quality::Unavailable
+        jugador(f).fuel.capacity_l = Quality::Unavailable;
     }),
     ("consumo", |f| {
-        jugador(f).fuel.per_lap_l = Quality::Unavailable
+        jugador(f).fuel.per_lap_l = Quality::Unavailable;
     }),
     ("autonomía", |f| {
-        jugador(f).fuel.laps_left = Quality::Unavailable
+        jugador(f).fuel.laps_left = Quality::Unavailable;
     }),
     ("historia", |f| jugador(f).fuel.history = [None; 10]),
     ("energía", |f| {
-        jugador(f).fuel.energy = Quality::Unavailable
+        jugador(f).fuel.energy = Quality::Unavailable;
     }),
     ("energía por vuelta", |f| {
         jugador(f).fuel.energy_per_lap = Quality::Unavailable;
@@ -382,7 +382,7 @@ const DATOS: [Quitar; 14] = [
         f.state.session.laps_remaining = Quality::Unavailable;
     }),
     ("total", |f| {
-        f.state.session.laps_total = Quality::Unavailable
+        f.state.session.laps_total = Quality::Unavailable;
     }),
     ("vuelta", |f| {
         for c in &mut f.state.cars {
@@ -395,7 +395,7 @@ const DATOS: [Quitar; 14] = [
         }
     }),
     ("stint", |f| {
-        jugador(f).stint = vantare_domain::Stint::default()
+        jugador(f).stint = vantare_domain::Stint::default();
     }),
     ("servicio", |f| {
         jugador(f).pit_service = vantare_domain::PitService::default();
@@ -628,6 +628,20 @@ fn la_ultima_vuelta_lleva_bandera_y_lo_que_sobra() {
     assert!(valor(&m, "Llegada").starts_with("sobran "));
 }
 
+/// En el compacto del widget actual los dos textos de la franja se pisan.
+#[test]
+fn el_aviso_de_bajo_no_se_pisa_en_el_compacto() {
+    let baja = &situaciones()[2];
+    let m = modelo(baja, &vantare("compact"));
+    assert_eq!(m["aviso_texto"], "COMBUSTIBLE BAJO");
+    assert_eq!(m["aviso_derecha"], "");
+    assert_eq!(m["grande_derecha_rotulo"], "entra esta vuelta");
+    assert_eq!(
+        modelo(baja, &vantare("standard"))["aviso_derecha"],
+        "entra esta vuelta"
+    );
+}
+
 /// El widget actual dice «Sin coche propio · espectador» con la señal parada.
 #[test]
 fn una_senal_parada_no_es_un_espectador() {
@@ -832,7 +846,11 @@ fn coste_por_foto_con_cien_coches() {
 /// Lo que no tiene foto de referencia (compacto, ampliado, sesiones, pausa, otros
 /// zooms), en `<carpeta>/propias`. Se pide igual que `referencia_en_png`.
 #[test]
-#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::too_many_lines
+)]
 fn sin_referencia_en_png() {
     let Ok(pedido) = std::env::var("VANTARE_FOTOS_WIDGET") else {
         return;

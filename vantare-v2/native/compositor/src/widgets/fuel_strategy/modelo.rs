@@ -1,5 +1,6 @@
 //! Los textos y las barras del aspecto Vantare a partir del tablero del
 //! dominio. Mismas frases que `native/ui/src/fuel_strategy/vantare.rs`.
+#![allow(clippy::many_single_char_names)] // m, modelo; v, vista; a, ajustes; f, frases.
 use serde_json::{Map, Value, json};
 use vantare_domain::format::{Language, PLACEHOLDER, Preferences, waiting_text};
 use vantare_domain::fuel_strategy::{
@@ -396,7 +397,13 @@ pub fn modelo(foto: &Snapshot, a: &Ajustes) -> Value {
         }),
     );
     match a.tamano() {
-        Tamano::Compacto => compacto(&mut m, &v, a),
+        Tamano::Compacto => {
+            // No caben los dos textos en la franja, y la frase ya sale debajo.
+            if aviso == Some(Aviso::Baja) {
+                m["aviso_derecha"] = json!("");
+            }
+            compacto(&mut m, &v, a);
+        }
         Tamano::Estandar => match (sesion, aviso, &board.service) {
             (Some(sesion), None, None) => de_sesion(&mut m, &v, sesion),
             (_, _, Some(service)) => en_boxes(&mut m, &v, service, a),

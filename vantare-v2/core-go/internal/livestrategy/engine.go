@@ -131,7 +131,25 @@ type Engine struct {
 	wet, weather bool
 	wetLap       uint32
 	waitWet      bool
+	fuelShort    bool // sin saber la energía, la gasolina sola ya no alcanza
 }
+
+// Motivos que el piloto lee con su propia frase (Published); el resto es interno.
+const (
+	reasonFuel       = "limita el combustible"
+	reasonEnergy     = "limita la energía virtual"
+	reasonNoWindow   = "sin ventana de parada alcanzable con el consumo previsto"
+	reasonNoEnergy   = "falta nivel de energía virtual"
+	reasonNoUse      = "falta consumo de energía virtual"
+	reasonClass      = "no se sabe si este coche usa energía virtual"
+	reasonNeutral    = "coche de seguridad o amarilla general: ritmo en espera"
+	reasonRain       = "cambio de lluvia: ritmo en espera"
+	reasonFewLaps    = "faltan vueltas limpias de consumo"
+	reasonFewFinish  = "faltan vueltas limpias para confirmar que llegas"
+	reasonConfirming = "confirmando margen para llegar"
+	reasonLeader     = "reloj a cero: falta que cruce el líder"
+	reasonPits       = "parada en curso: esperando la salida de boxes"
+)
 
 func New(config Config) *Engine { return &Engine{config: config} }
 
@@ -149,6 +167,7 @@ func (e *Engine) drop(reason string) Advice {
 func (e *Engine) forget(reason string) Advice {
 	e.fuel.interrupt()
 	e.energy.interrupt()
+	e.fuelShort = false
 	return e.drop(reason)
 }
 
@@ -195,7 +214,7 @@ func (e *Engine) Update(photo *domain.Snapshot, now time.Duration) Advice {
 		return e.hold("falta saber si está en boxes", now)
 	}
 	if pits {
-		return e.forget("parada en curso: esperando la salida de boxes")
+		return e.forget(reasonPits)
 	}
 	if !situated {
 		e.fuel.interrupt()
@@ -226,11 +245,12 @@ func (e *Engine) Update(photo *domain.Snapshot, now time.Duration) Advice {
 	if !fuelOK {
 		return e.hold("falta nivel o capacidad de combustible", now)
 	}
-	if use == domain.EnergyUnknown {
-		return e.hold("no se sabe si este coche usa energía virtual", now)
-	}
-	if hasEnergy && !energyOK {
-		return e.hold("falta nivel de energía virtual", now)
+	missing := ""
+	switch {
+	case use == domain.EnergyUnknown:
+		missing = reasonClass
+	case hasEnergy && !energyOK:
+		missing = reasonNoEnergy
 	}
 	after, afterVE := e.fuel.samples(e.wetLap+1, always), e.energy.samples(e.wetLap+1, always)
 	if e.waitWet && after.count >= minSamples && (!hasEnergy || afterVE.count >= minSamples) {
@@ -265,10 +285,13 @@ func (e *Engine) Update(photo *domain.Snapshot, now time.Duration) Advice {
 		}
 	}
 	if fuel.rate == 0 {
-		return e.hold("faltan vueltas limpias de consumo", now)
+		return e.hold(reasonFewLaps, now)
 	}
-	if hasEnergy && ve.rate == 0 {
-		return e.hold("falta consumo de energía virtual", now)
+	if hasEnergy && ve.rate == 0 && missing == "" {
+		missing = reasonNoUse
+	}
+	if missing != "" {
+		ve = tank{}
 	}
 	if !fuel.valid() || (ve.rate > 0 && !ve.valid()) {
 		return e.hold("consumo o reserva fuera de capacidad", now)
@@ -277,6 +300,10 @@ func (e *Engine) Update(photo *domain.Snapshot, now time.Duration) Advice {
 	if reason != "" {
 		return e.hold(reason, now)
 	}
+	if missing != "" {
+		return e.fuelAlone(photo, missing, race, fuel, neutral, now)
+	}
+	e.fuelShort = false
 	a := plan(race, at.laps, fuel, ve, &e.window)
 	e.anchor(&a)
 	a.Version, a.ValidUntil = Version, photo.Origin.ReceivedAt+domain.StallLimit
@@ -293,9 +320,9 @@ func (e *Engine) Update(photo *domain.Snapshot, now time.Duration) Advice {
 
 	e.liveAt = now
 	if neutral || e.waitWet {
-		reason, use, pace := "coche de seguridad o amarilla general: ritmo en espera", neutralFuel, neutralPace
+		reason, use, pace := reasonNeutral, neutralFuel, neutralPace
 		if !neutral {
-			reason, use, pace = "cambio de lluvia: ritmo en espera", weatherFuel, weatherPace
+			reason, use, pace = reasonRain, weatherFuel, weatherPace
 		}
 		if least := e.end.least(s, race, &e.me, pace); a.Action == Stop &&
 			(fuel.surelyShort(least, use) || (ve.rate > 0 && ve.surelyShort(least, use))) {
@@ -305,11 +332,11 @@ func (e *Engine) Update(photo *domain.Snapshot, now time.Duration) Advice {
 	}
 	if a.Action == Finish {
 		if e.end.extra > 0 && a.MarginLaps < e.end.extra {
-			return e.drop("reloj a cero: falta que cruce el líder")
+			return e.drop(reasonLeader)
 		}
 		// Con dos vueltas la duda ya es grande; se pide además una de sobra.
 		if few && (fuel.count < 2 || (ve.rate > 0 && ve.count < 2) || a.MarginLaps < 1) {
-			return e.wait(a, at.laps, "faltan vueltas limpias para confirmar que llegas", now)
+			return e.wait(a, at.laps, reasonFewFinish, now)
 		}
 		margin := confirmMargin
 		if e.end.timed && !e.end.over { // el final aún puede moverse una vuelta
@@ -317,13 +344,35 @@ func (e *Engine) Update(photo *domain.Snapshot, now time.Duration) Advice {
 		}
 		if e.finish.value == 1 && a.MarginLaps < margin {
 			e.finish.wait = false
-			return e.wait(a, at.laps, "confirmando margen para llegar", now)
+			return e.wait(a, at.laps, reasonConfirming, now)
 		}
 		if e.finish.set(0, at.laps, confirmLaps, higher) != 0 {
-			return e.wait(a, at.laps, "confirmando margen para llegar", now)
+			return e.wait(a, at.laps, reasonConfirming, now)
 		}
 	}
 	return e.affirm(a, at.laps, now)
+}
+
+// fuelAlone es lo que se puede decir sin saber la energía: que ni la gasolina
+// alcanza. Nunca que llegas, ni cuándo parar: la energía puede acabarse antes.
+func (e *Engine) fuelAlone(photo *domain.Snapshot, missing string, race int, fuel tank, neutral bool, now time.Duration) Advice {
+	a := plan(race, 0, fuel, tank{}, &window{})
+	switch {
+	case neutral || e.waitWet:
+		use, pace := neutralFuel, neutralPace
+		if !neutral {
+			use, pace = weatherFuel, weatherPace
+		}
+		e.fuelShort = e.fuelShort || fuel.surelyShort(e.end.least(&photo.State, race, &e.me, pace), use)
+	default: // una vez dicho, no parpadea por unas décimas
+		e.fuelShort = a.Action == Stop || e.fuelShort && a.MarginLaps < confirmMargin
+	}
+	if held := e.hold(missing, now); held.Held == Stop || !e.fuelShort {
+		return held
+	}
+	return Advice{Version: Version, Action: Stop, Reason: missing, Confidence: Indicative, ValidUntil: photo.Origin.ReceivedAt + domain.StallLimit,
+		RaceLaps: race, MarginLaps: min(a.MarginLaps, 0), Fuel: Resource{LapsLeft: a.Fuel.LapsLeft, PerLap: a.Fuel.PerLap, Dispersion: a.Fuel.Dispersion},
+		MinimumStops: -1, Alert: a.Alert}
 }
 
 // anchor deja quieta la primera vuelta de la ventana mientras apenas cambie: a

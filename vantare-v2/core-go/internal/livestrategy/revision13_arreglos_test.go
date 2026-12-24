@@ -102,7 +102,8 @@ func TestR13RelojACeroAntesDeTiempo(t *testing.T) {
 }
 
 // Lo que no usa energía virtual decide solo con el combustible, llegue lo que
-// llegue de ella; un GT3 con el dato quieto o ausente nunca oye que llega.
+// llegue de ella; un GT3 con el dato quieto o ausente nunca oye que llega,
+// pero sí que no, cuando ni la gasolina alcanza.
 func TestEnergiaQuieta(t *testing.T) {
 	for _, energy := range []domain.Quality[float64]{{}, domain.Reliable(1.0), domain.Reliable(0.0)} {
 		for _, class := range []string{"LMP2", "LMGT3"} {
@@ -122,7 +123,8 @@ func TestEnergiaQuieta(t *testing.T) {
 				p.State.Player.Fuel.LevelL.Value = max(0, 30-float64(i)/16*3)
 				a = e.Update(&p, at)
 			}
-			if want := map[string]Action{"LMP2": Stop, "LMGT3": ""}[class]; a.Shown() != want || (want == "" && !strings.Contains(a.Reason, "energía virtual")) {
+			blind := class == "LMGT3"
+			if a.Action != Stop || strings.Contains(a.Reason, "energía virtual") != blind || (blind && (a.Confidence != Indicative || a.LastStopLap > 0 || a.Fuel.Add > 0)) {
 				t.Errorf("%s, energía %+v: %+v", class, energy, a)
 			}
 		}

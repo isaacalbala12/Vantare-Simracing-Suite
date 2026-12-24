@@ -200,6 +200,43 @@ func TestConsejoSinDatos(t *testing.T) {
 	}
 }
 
+// Si falta la energía, se calla mientras la gasolina alcance; si no, lo dice sin
+// parpadear y sin dar una ventana. Un consejo reciente con energía manda si ya
+// decía que no.
+func TestSoloGasolina(t *testing.T) {
+	p, e := photo(), New(Config{})
+	p.State.Cars[0].Class.Name = "GT3"
+	see := func(level float64) Advice {
+		p.State.Player.Fuel.LevelL.Value = level
+		return e.Update(&p, 0)
+	}
+	for i, tc := range []struct {
+		level float64
+		want  Action
+	}{{18, Waiting}, {10, Stop}, {14.9, Stop}, {18, Waiting}} { // con 14,9 L sobran dos décimas
+		if a := see(tc.level); a.Action != tc.want || a.Held != "" || a.Reason != reasonNoEnergy || a.MarginLaps > 0 || a.LastStopLap > 0 {
+			t.Fatalf("paso %d: %+v", i, a)
+		}
+	}
+	yellow(&p)
+	if a := see(12); a.Action != Waiting { // tras el coche de seguridad aún podría llegar
+		t.Fatalf("%+v", a)
+	}
+	p.State.Session.GamePhase = domain.PhaseGreen
+	p.State.Player.Fuel.Energy, p.State.Player.Fuel.EnergyPerLap = domain.Reliable(.9), domain.Estimated(.1)
+	if a := see(18); a.Action != Waiting || a.Shown() == Finish && a.Reason == "" {
+		t.Fatalf("%+v", a)
+	}
+	p.State.Player.Fuel.Energy = domain.Reliable(.3)
+	if a := see(18); a.Action != Stop || a.LastStopLap == 0 {
+		t.Fatalf("%+v", a)
+	}
+	p.State.Player.Fuel.Energy = domain.Stale(.3)
+	if a := see(10); a.Held != Stop || a.LastStopLap == 0 {
+		t.Fatalf("%+v", a)
+	}
+}
+
 // LMU no da el estado de la sesión, solo su fase: así llega la foto de verdad.
 func TestConsejoVigente(t *testing.T) {
 	p := photo()

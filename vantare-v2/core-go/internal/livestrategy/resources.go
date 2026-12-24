@@ -282,9 +282,9 @@ func plan(race int, completed uint32, fuel, energy tank, w *window) Advice {
 		if margin < a.MarginLaps {
 			a.MarginLaps = margin
 			if i == 0 {
-				a.Reason = "limita el combustible"
+				a.Reason = reasonFuel
 			} else {
-				a.Reason = "limita la energía virtual"
+				a.Reason = reasonEnergy
 			}
 		}
 	}
@@ -299,7 +299,7 @@ func plan(race int, completed uint32, fuel, energy tank, w *window) Advice {
 	}
 	if last < 1 || r.full < 1 || r.final < 1 {
 		a.MinimumStops = -1
-		a.Reason = "sin ventana de parada alcanzable con el consumo previsto"
+		a.Reason = reasonNoWindow
 		return a
 	}
 	stops := 1 + (max(0, race-last-r.final)+r.full-1)/r.full

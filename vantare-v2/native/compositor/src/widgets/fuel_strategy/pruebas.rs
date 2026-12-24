@@ -5,9 +5,7 @@ use vantare_domain::format::{Language, Preferences, Units};
 use vantare_domain::widget_settings::Settings as Todos;
 use vantare_domain::widget_settings::fuel_strategy::Settings;
 use vantare_domain::widget_settings::look::{Look, Tone};
-use vantare_domain::{
-    CarId, Player, Quality, SessionKind, Snapshot, SourceState,
-};
+use vantare_domain::{CarId, Player, Quality, SessionKind, Snapshot, SourceState};
 
 use super::DEFINICION;
 use crate::datos::fuente::fotos_de_escena;
@@ -262,7 +260,14 @@ fn las_unidades_no_cambian_los_litros_y_el_idioma_si_los_textos() {
     for foto in llego().iter().chain(&situaciones()) {
         let en_ = widget(&vantare("standard"), Language::En).modelo(foto, en(0.0));
         for palabra in [
-            "vuelta", "Para", "Entra", "Llegas", "sobran", "Carga", "Calculando", "Esperando",
+            "vuelta",
+            "Para",
+            "Entra",
+            "Llegas",
+            "sobran",
+            "Carga",
+            "Calculando",
+            "Esperando",
         ] {
             assert!(
                 !textos(&en_).iter().any(|t| t.contains(palabra)),
@@ -498,7 +503,10 @@ fn la_pausa_congela_lo_ultimo_y_lo_rehace_con_otros_ajustes() {
     }
     let mut w = widget(&vantare("standard"), Language::Es);
     w.modelo(foto, en(0.0));
-    w.ajustar(&Todos::FuelStrategy(vantare("standard")), prefs(Language::En));
+    w.ajustar(
+        &Todos::FuelStrategy(vantare("standard")),
+        prefs(Language::En),
+    );
     let m = w.modelo(&pausada, en(0.1));
     assert_eq!(
         (&m["comb_nivel"], &m["pausa_texto"]),

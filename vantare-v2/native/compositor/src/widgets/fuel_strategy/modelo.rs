@@ -74,7 +74,9 @@ impl Frases {
     }
 
     fn litros(self, valor: Option<f64>, decimales: usize) -> String {
-        falta_o(creible(valor), |v| format!("{} L", self.numero(v, decimales)))
+        falta_o(creible(valor), |v| {
+            format!("{} L", self.numero(v, decimales))
+        })
     }
 
     fn por_ciento(self, valor: Option<f64>, decimales: usize) -> String {
@@ -120,9 +122,7 @@ impl Estable {
                 self.salto = None;
                 return antes;
             }
-            if (0.75..1.25).contains(&salto)
-                && ahora - *self.salto.get_or_insert(ahora) < SALTO_S
-            {
+            if (0.75..1.25).contains(&salto) && ahora - *self.salto.get_or_insert(ahora) < SALTO_S {
                 return antes;
             }
         }
@@ -190,8 +190,7 @@ pub fn modelo(foto: &Snapshot, a: &Ajustes, memoria: &mut Memoria, ahora: f64) -
         .player
         .as_ref()
         .map_or(Quality::Unavailable, |p| p.live_strategy);
-    let carrera = Session::of(&foto.state.session.kind)
-        .is_none_or(|s| s == Session::Race);
+    let carrera = Session::of(&foto.state.session.kind).is_none_or(|s| s == Session::Race);
     let parado = matches!(consejo, Quality::Stale(_)) && carrera;
     if !parado {
         tabla(&mut m, &board, f);
@@ -245,7 +244,10 @@ fn esperar(m: &mut Value, board: &Board, a: &Ajustes) {
     frase(
         m,
         if mira_a_otro {
-            f.di("Sin coche propio · espectador", "No car of your own · spectator")
+            f.di(
+                "Sin coche propio · espectador",
+                "No car of your own · spectator",
+            )
         } else {
             waiting_text(a.prefs.language, false)
         },
@@ -299,10 +301,7 @@ fn motivo(razon: Reason, f: Frases) -> &'static str {
             "Necesito alguna vuelta limpia más",
             "I need a few more clean laps",
         ),
-        Reason::Neutral => f.di(
-            "Coche de seguridad: espero",
-            "Safety car: waiting",
-        ),
+        Reason::Neutral => f.di("Coche de seguridad: espero", "Safety car: waiting"),
         Reason::Rain => f.di(
             "Cambia la lluvia: vuelvo a medir",
             "Rain is changing: measuring again",
@@ -342,7 +341,11 @@ fn respuesta(s: &LiveStrategy, f: Frases) -> (String, String) {
     };
     match s.verdict {
         Verdict::Finish => {
-            let sobra = if margen > 0.0 { decima(margen, false) } else { 0.0 };
+            let sobra = if margen > 0.0 {
+                decima(margen, false)
+            } else {
+                0.0
+            };
             let detalle = if sobra <= 0.0 {
                 String::new()
             } else if (sobra - 1.0).abs() < 1e-9 {
@@ -364,7 +367,11 @@ fn respuesta(s: &LiveStrategy, f: Frases) -> (String, String) {
             (frase, String::new())
         }
         Verdict::Stop => {
-            let falta = if margen < 0.0 { decima(-margen, true) } else { 0.0 };
+            let falta = if margen < 0.0 {
+                decima(-margen, true)
+            } else {
+                0.0
+            };
             if falta <= 0.0 {
                 (f.di("No llegas", "You won't make it").into(), String::new())
             } else {
@@ -416,12 +423,9 @@ fn orden(s: &LiveStrategy, vuelta: Option<u32>, f: Frases) -> String {
 
 /// Cuánto cargar, redondeado hacia arriba.
 fn carga(s: &LiveStrategy, f: Frases) -> String {
-    let arriba = |v: f64| {
-        (v.is_finite() && v > 0.0 && v < 10_000.0).then(|| (v - 1e-6).ceil())
-    };
+    let arriba = |v: f64| (v.is_finite() && v > 0.0 && v < 10_000.0).then(|| (v - 1e-6).ceil());
     let litros = arriba(s.fuel_add_l).map(|l| format!("{l:.0} L"));
-    let energia = arriba(s.energy_add * 100.0)
-        .map(|e| format!("{e:.0}{}%", f.di(" ", "")));
+    let energia = arriba(s.energy_add * 100.0).map(|e| format!("{e:.0}{}%", f.di(" ", "")));
     match (litros, energia) {
         (Some(l), Some(e)) => format!("{l} {} {e}", f.di("y", "and")),
         (Some(solo), None) | (None, Some(solo)) => solo,
@@ -527,19 +531,14 @@ fn pie(m: &mut Value, s: &LiveStrategy, roja: bool, f: Frases) {
     if s.held {
         m["motivo"] = json!(motivo(s.reason, f));
         if s.age_s >= 10.0 && s.age_s < 100_000.0 {
-            m["edad"] = json!(format!(
-                "{} {:.0} s{}",
-                f.di("hace", ""),
-                s.age_s,
-                f.di("", " ago")
-            )
-            .trim());
+            m["edad"] =
+                json!(format!("{} {:.0} s{}", f.di("hace", ""), s.age_s, f.di("", " ago")).trim());
         }
     } else if aviso && s.verdict != Verdict::None {
         m["motivo"] = json!(motivo(s.reason, f));
     } else if s.verdict == Verdict::Stop && s.stops == 1 {
         let ahorro = (s.saving_per_lap * 100.0).round();
-        if ahorro >= 1.0 && ahorro < 100.0 {
+        if (1.0..100.0).contains(&ahorro) {
             m["motivo"] = json!(if f.es {
                 format!("O ahorra un {ahorro:.0} % por vuelta y no pares")
             } else {
@@ -590,11 +589,10 @@ fn tira(
             }
         }
         Verdict::Finish if s.race_laps > 0 && s.race_laps < 100_000 => {
-            let ultima = memoria.llegada.mirar(
-                f64::from(vuelta - 1) + f64::from(s.race_laps),
-                0.5,
-                ahora,
-            );
+            let ultima =
+                memoria
+                    .llegada
+                    .mirar(f64::from(vuelta - 1) + f64::from(s.race_laps), 0.5, ahora);
             #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // Vueltas.
             let ultima = ultima.max(0.0) as u32;
             Meta::Llegada {
@@ -637,7 +635,7 @@ fn compuesto(compuesto: TyreCompound) -> &'static str {
     }
 }
 
-fn titulo(m: &mut Value, titulo: &str, detalle: String) {
+fn titulo(m: &mut Value, titulo: &str, detalle: &str) {
     m["titulo"] = json!(titulo);
     m["detalle"] = json!(detalle);
 }
@@ -649,10 +647,15 @@ fn repostando(m: &mut Value, service: &Service, a: &Ajustes) {
     titulo(
         m,
         f.di("Repostando", "Refuelling"),
-        faltan.map_or_else(String::new, |s| {
-            format!("{} {} s{}", f.di("faltan", ""), f.numero(s, 1), f.di("", " left"))
-                .trim()
-                .to_owned()
+        &faltan.map_or_else(String::new, |s| {
+            format!(
+                "{} {} s{}",
+                f.di("faltan", ""),
+                f.numero(s, 1),
+                f.di("", " left")
+            )
+            .trim()
+            .to_owned()
         }),
     );
     let cargado = creible(service.added_l);
@@ -687,8 +690,7 @@ fn repostando(m: &mut Value, service: &Service, a: &Ajustes) {
 /// Práctica y clasificación: lo de hoy, en el mismo sitio.
 fn de_sesion(m: &mut Value, foto: &Snapshot, board: &Board, a: &Ajustes) {
     let f = a.frases();
-    let clasificacion =
-        Session::of(&foto.state.session.kind) == Some(Session::Qualifying);
+    let clasificacion = Session::of(&foto.state.session.kind) == Some(Session::Qualifying);
     let tanda = board.stint.laps.filter(|_| !clasificacion);
     titulo(
         m,
@@ -697,7 +699,7 @@ fn de_sesion(m: &mut Value, foto: &Snapshot, board: &Board, a: &Ajustes) {
         } else {
             f.di("Práctica", "Practice")
         },
-        tanda.map_or_else(String::new, |n| {
+        &tanda.map_or_else(String::new, |n| {
             format!("{}: {n} {}", f.di("tanda", "run"), f.di("v", "laps"))
         }),
     );

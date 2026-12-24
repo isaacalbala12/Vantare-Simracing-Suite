@@ -1,5 +1,6 @@
 //! El aspecto Vantare: 260 de ancho, con la maqueta comprimida de «llego o no
 //! llego». Medidas naturales en puntos del panel, borde incluido.
+#![allow(clippy::cast_possible_truncation)] // Medidas de la tira, en puntos.
 use serde_json::{Value, json};
 
 use super::modelo::Ajustes;
@@ -36,7 +37,7 @@ fn letra(o: &Obra, peso: u16, tamano: f32, linea: f32) -> Value {
 }
 
 /// Un texto en su sitio.
-#[allow(clippy::too_many_arguments)] // Sitio, letra y color de un texto.
+#[allow(clippy::needless_pass_by_value)] // La letra se consume en la receta.
 fn linea(
     o: &Obra,
     id: &str,
@@ -97,7 +98,12 @@ fn cabecera(o: &Obra) -> Vec<Value> {
         "roja",
     )];
     hijos.extend([
-        icono(o, "nada", "#ffffff17", "M5.500 12H8M10.750 12H13.250M16 12H18.500"),
+        icono(
+            o,
+            "nada",
+            "#ffffff17",
+            "M5.500 12H8M10.750 12H13.250M16 12H18.500",
+        ),
         icono(o, "llega", "#22c55e", "M7 12.5L10.500 16L17 9"),
         icono(o, "no", "#f59e0b", "M8 8L16 16M16 8L8 16"),
         icono(
@@ -168,7 +174,10 @@ fn cabecera(o: &Obra) -> Vec<Value> {
         if i == 1 {
             barra = estados(
                 barra,
-                &[("confianza=media", lleno.clone()), ("confianza=alta", lleno)],
+                &[
+                    ("confianza=media", lleno.clone()),
+                    ("confianza=alta", lleno),
+                ],
             );
         } else if i == 2 {
             barra = estados(barra, &[("confianza=alta", lleno)]);
@@ -350,13 +359,7 @@ fn tabla(o: &Obra, a: &Ajustes) -> Value {
         ],
     );
     let energia = visible(
-        fila(
-            o,
-            "ene",
-            f.di("Energía", "Energy"),
-            FILA,
-            (TENUE, TEXTO),
-        ),
+        fila(o, "ene", f.di("Energía", "Energy"), FILA, (TENUE, TEXTO)),
         "hay_energia",
     );
     let arriba = json!({ "arriba": o.px(TABLA_GRATIS) });

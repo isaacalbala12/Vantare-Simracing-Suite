@@ -20,9 +20,9 @@ use crate::receta::Carga;
 mod diseno;
 mod eficiencia;
 mod modelo;
-mod tira;
 #[cfg(all(test, windows))]
 mod pruebas;
+mod tira;
 
 use modelo::{Ajustes, Memoria};
 
@@ -99,9 +99,11 @@ impl Widget for Combustible {
     fn modelo(&mut self, foto: &dyn Foto, momento: Momento) -> Value {
         self.ajustes.zoom = momento.zoom;
         let memoria = &self.memoria;
-        let (mut m, pausa) = self.pausa.pintar(foto, &self.ajustes, momento.ahora, |f, a| {
-            modelo_de(f, a, &mut memoria.borrow_mut(), momento.ahora)
-        });
+        let (mut m, pausa) = self
+            .pausa
+            .pintar(foto, &self.ajustes, momento.ahora, |f, a| {
+                modelo_de(f, a, &mut memoria.borrow_mut(), momento.ahora)
+            });
         if pausa {
             self.bajo_desde = None;
             en_pausa(&mut m, self.ajustes.prefs);

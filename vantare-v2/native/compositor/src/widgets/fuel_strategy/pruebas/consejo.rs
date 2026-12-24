@@ -1,5 +1,6 @@
 //! «¿Llego o no llego?»: las tablas del contrato del overlay, la tira del stint,
 //! lo que cabe y la lámina de estados.
+#![allow(clippy::many_single_char_names, clippy::cast_possible_truncation)]
 use std::path::Path;
 
 use serde_json::Value;
@@ -9,9 +10,9 @@ use vantare_domain::{Quality, SessionKind, Snapshot};
 
 use super::super::modelo::{Ajustes, Memoria, modelo as calcular};
 use super::super::tira::{Meta, Puntos, Tira};
-use super::{alto, de_sesion, en, jugador, llego, prefs, textos, t, vantare, widget};
-use crate::escena::{Escena, Medidor};
+use super::{alto, de_sesion, en, jugador, llego, prefs, t, textos, vantare, widget};
 use crate::escena::capas::{Dibujo, Instante, Lote, Operacion};
+use crate::escena::{Escena, Medidor};
 use crate::plataforma::{CapturaSoftware, Fuentes, Texto};
 use crate::widgets::Momento;
 
@@ -27,10 +28,7 @@ fn consejo(cambiar: impl FnOnce(&mut LiveStrategy)) -> Snapshot {
 }
 
 fn con_consejo(mut foto: Snapshot, cambiar: impl FnOnce(&mut LiveStrategy)) -> Snapshot {
-    let mut s = *jugador(&mut foto)
-        .live_strategy
-        .current()
-        .expect("consejo");
+    let mut s = *jugador(&mut foto).live_strategy.current().expect("consejo");
     cambiar(&mut s);
     jugador(&mut foto).live_strategy = Quality::Estimated(s);
     foto
@@ -177,9 +175,17 @@ fn la_frase_principal_de_cada_veredicto() {
 
 // ---- Tabla 3: qué hacer ----------------------------------------------------
 
+/// Lo que cambia, lo que dice en cada idioma y la carga.
+type Caso = (
+    fn(&mut LiveStrategy),
+    &'static str,
+    &'static str,
+    &'static str,
+);
+
 #[test]
 fn la_segunda_linea_dice_cuando_parar_y_cuanto_cargar() {
-    let casos: [(fn(&mut LiveStrategy), &str, &str, &str); 7] = [
+    let casos: [Caso; 7] = [
         (
             |_| {},
             "Para entre la 38 y la 44",
@@ -225,7 +231,10 @@ fn la_segunda_linea_dice_cuando_parar_y_cuanto_cargar() {
     for (cambiar, espanol, ingles_, carga) in casos {
         let foto = consejo(cambiar);
         let m = es(&foto);
-        assert_eq!((t(&m["linea_izq"]), t(&m["linea_der"])), par(espanol, carga));
+        assert_eq!(
+            (t(&m["linea_izq"]), t(&m["linea_der"])),
+            par(espanol, carga)
+        );
         assert_eq!(ingles(&foto)["linea_izq"], ingles_);
     }
     assert_eq!(ingles(&carrera())["linea_der"], "42 L and 48%");
@@ -237,7 +246,11 @@ fn en_esta_vuelta_la_cabecera_es_roja_y_la_frase_baja() {
     let m = es(&foto);
     assert_eq!(
         (&m["roja"], &m["icono"], &m["titulo"]),
-        (&true.into(), &"entra".into(), &"Entra en esta vuelta".into())
+        (
+            &true.into(),
+            &"entra".into(),
+            &"Entra en esta vuelta".into()
+        )
     );
     assert_eq!(m["linea_izq"], "No llegas por 12,4 vueltas");
     assert_eq!(m["comb_tono"], "rojo");
@@ -256,7 +269,10 @@ fn en_esta_vuelta_la_cabecera_es_roja_y_la_frase_baja() {
 fn con_una_parada_evitable_se_dice_el_ahorro() {
     let foto = consejo(|s| s.saving_per_lap = 0.031);
     assert_eq!(es(&foto)["motivo"], "O ahorra un 3 % por vuelta y no pares");
-    assert_eq!(ingles(&foto)["motivo"], "Or save 3% a lap and skip the stop");
+    assert_eq!(
+        ingles(&foto)["motivo"],
+        "Or save 3% a lap and skip the stop"
+    );
     for cambiar in [
         (|s: &mut LiveStrategy| s.saving_per_lap = 0.0) as fn(&mut LiveStrategy),
         |s| {
@@ -342,7 +358,11 @@ fn con_veredicto_solo_los_avisos_ocupan_el_sitio_de_la_tira() {
             razon,
             Reason::Fuel | Reason::Energy | Reason::NoWindow | Reason::Other
         );
-        assert_eq!(t(&m["motivo"]), if aviso { espanol } else { "" }, "{razon:?}");
+        assert_eq!(
+            t(&m["motivo"]),
+            if aviso { espanol } else { "" },
+            "{razon:?}"
+        );
         assert_eq!(
             m["quedan"].as_array().is_some_and(Vec::is_empty),
             aviso,
@@ -369,7 +389,10 @@ fn en_espera_se_atenua_y_dice_el_motivo_y_la_edad() {
     assert_eq!(m["titulo"], "No llegas", "los números se pueden enseñar");
     assert_eq!(ingles(&espera(25.4, Reason::Neutral))["edad"], "25 s ago");
     assert_eq!(es(&espera(9.9, Reason::Rain))["edad"], "");
-    assert_eq!(es(&espera(3.0, Reason::Fuel))["motivo"], "Manda la gasolina");
+    assert_eq!(
+        es(&espera(3.0, Reason::Fuel))["motivo"],
+        "Manda la gasolina"
+    );
 }
 
 #[test]
@@ -387,7 +410,9 @@ fn con_datos_viejos_no_hay_consejo_ni_numeros() {
         ] {
             assert_eq!(frase(&m), texto);
             assert!(
-                !textos(&m).iter().any(|t| t.chars().any(|c| c.is_ascii_digit())),
+                !textos(&m)
+                    .iter()
+                    .any(|t| t.chars().any(|c| c.is_ascii_digit())),
                 "{m}"
             );
             assert!(!textos(&m).iter().any(|t| t.contains("Llegas")));
@@ -532,7 +557,7 @@ fn entre_la_parada_y_el_vacio_las_vueltas_enteras_son_rojas() {
     cerca(rojo[2].1 - rojo[2].0, p.ancho * 0.4);
     // Sin saber dónde se acaba, nada rojo.
     let p = parada(31, 0, 38, 42, None);
-    assert!(p.sin_gasolina.is_empty() && p.apagadas.is_empty());
+    assert_eq!((p.sin_gasolina.len(), p.apagadas.len()), (0, 0));
 }
 
 #[test]
@@ -543,7 +568,7 @@ fn sin_la_posicion_en_la_vuelta_no_se_pinta_el_relleno() {
     }
     let m = es(&foto);
     assert_eq!(puntos(&m, "sin_gasolina"), Vec::<f32>::new());
-    assert!(!puntos(&m, "ventana").is_empty());
+    assert_ne!(puntos(&m, "ventana"), Vec::<f32>::new());
 }
 
 #[test]
@@ -585,7 +610,13 @@ fn un_stint_largo_cabe_siempre() {
     for (vueltas, hechas) in [(60, 0), (60, 30), (60, 59), (120, 0), (120, 60), (400, 200)] {
         for vuelta in [hechas + 1, hechas + 1 + (vueltas - hechas) / 2, vueltas] {
             let tiras = [
-                parada(vuelta, vuelta - 1, vueltas - 5, vueltas, Some(f64::from(vueltas) + 2.4)),
+                parada(
+                    vuelta,
+                    vuelta - 1,
+                    vueltas - 5,
+                    vueltas,
+                    Some(f64::from(vueltas) + 2.4),
+                ),
                 Tira {
                     vuelta,
                     hechas: vuelta - 1,
@@ -597,9 +628,13 @@ fn un_stint_largo_cabe_siempre() {
                 .puntos(),
             ];
             for p in tiras {
-                assert!(p.ancho >= 3.0 - 1e-9, "{vueltas} en la {vuelta}: {}", p.ancho);
+                assert!(
+                    p.ancho >= 3.0 - 1e-9,
+                    "{vueltas} en la {vuelta}: {}",
+                    p.ancho
+                );
                 assert!(p.cuadrados <= 48);
-                assert!(!p.ahora.is_empty(), "la que va se ve");
+                assert_ne!(p.ahora, Vec::<f32>::new(), "la que va se ve");
                 for lista in [
                     &p.apagadas,
                     &p.quedan,
@@ -809,13 +844,7 @@ fn lamina_en_png() {
         a.completo = completo;
         let mut w = widget(&a.widget, idioma);
         let m = if completo {
-            w.modelo(
-                foto,
-                Momento {
-                    zoom,
-                    ..en(0.0)
-                },
-            )
+            w.modelo(foto, Momento { zoom, ..en(0.0) })
         } else {
             calcular(foto, &a, &mut Memoria::default(), 0.0)
         };
@@ -861,7 +890,10 @@ fn lamina_en_png() {
     );
     guardar("08-ahorro", &consejo(|s| s.saving_per_lap = 0.03), es, true);
     let mut vieja = no.clone();
-    let s = *jugador(&mut vieja).live_strategy.current().expect("consejo");
+    let s = *jugador(&mut vieja)
+        .live_strategy
+        .current()
+        .expect("consejo");
     jugador(&mut vieja).live_strategy = Quality::Stale(s);
     guardar("09-datos-viejos", &vieja, es, true);
     guardar("10-sin-energia", &sin_energia(no.clone()), es, true);
@@ -873,12 +905,7 @@ fn lamina_en_png() {
         s.last_stop_lap = 120;
     });
     guardar("14-stint-largo", &larga, es, true);
-    guardar(
-        "15-espera-sin-datos",
-        &Snapshot::default(),
-        es,
-        true,
-    );
+    guardar("15-espera-sin-datos", &Snapshot::default(), es, true);
     guardar("16-en-no-llegas", &no, Language::En, true);
     guardar("17-en-llegas", &si, Language::En, true);
     guardar("18-en-entra", &ya, Language::En, true);

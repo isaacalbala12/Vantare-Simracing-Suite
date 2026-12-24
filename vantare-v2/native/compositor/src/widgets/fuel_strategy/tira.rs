@@ -4,6 +4,13 @@
 //! Las vueltas van en absoluto: la vuelta `n` ocupa el tramo `[n - 1, n]` desde
 //! la salida, así que cruzar meta no mueve ningún cuadrado.
 
+// Unas decenas de cuadrados y vueltas acotadas: ninguna conversión pierde nada.
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    clippy::cast_precision_loss
+)]
+
 /// Ancho útil de la tira, en puntos.
 pub const ANCHO: f64 = 238.0;
 pub const ALTO: f64 = 9.0;
@@ -121,6 +128,7 @@ fn contorno(x: f64, ancho: f64) -> Vec<f32> {
 }
 
 impl Tira {
+    #[allow(clippy::too_many_lines)] // Un solo reparto, de izquierda a derecha.
     pub fn puntos(&self) -> Puntos {
         let vuelta = i64::from(self.vuelta.max(1));
         let (ultima, fin, sobran, llegada) = match self.meta {
@@ -129,7 +137,6 @@ impl Tira {
             } => {
                 let ultima = i64::from(ultima).max(vuelta);
                 // Hasta la vuelta en la que se acaba, si cae detrás de la parada.
-                #[allow(clippy::cast_possible_truncation)] // Vueltas acotadas.
                 let fin = se_acaba
                     .filter(|p| p.is_finite() && *p < 100_000.0)
                     .map_or(ultima, |p| ((p - PIZCA).ceil() as i64).max(ultima));
@@ -145,7 +152,6 @@ impl Tira {
                 (ultima, ultima, sobran, true)
             }
         };
-        #[allow(clippy::cast_possible_truncation)] // Acotadas arriba.
         let cuantas_sobran = |k: i64| ((sobran - PIZCA) / k as f64).ceil().max(0.0) as i64;
         // Lo que ocupa la bandera sale de la cuenta de cuadrados.
         let bloque = |con_sobra: bool| {
@@ -155,7 +161,6 @@ impl Tira {
                 0.0
             }
         };
-        #[allow(clippy::cast_possible_truncation)] // Unas decenas.
         let caben =
             ((ANCHO - bloque(cuantas_sobran(1) > 0) + HUECO) / (MINIMO + HUECO)).floor() as i64;
         let mut hechas = i64::from(self.hechas).min(vuelta - 1);
@@ -179,7 +184,9 @@ impl Tira {
         } else {
             total - 1
         };
-        let ancho = (ANCHO - bloque(de_sobra > 0) - HUECO * huecos as f64
+        let ancho = (ANCHO
+            - bloque(de_sobra > 0)
+            - HUECO * huecos as f64
             - if llegada { HUECO } else { 0.0 } * f64::from(u8::from(de_sobra == 0)))
             / total.max(1) as f64;
         let mut p = Puntos {

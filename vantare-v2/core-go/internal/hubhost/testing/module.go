@@ -100,9 +100,9 @@ func (m *Module) remote(method string, command ipc.ServicesCommand) *module.Remo
 			return nil, err
 		}
 		switch p := payload.(type) {
-		case viewReply[View]:
+		case module.Value[View]:
 			m.notes.observe(h.Status().Owner(), p.Value)
-		case viewReply[DraftView]:
+		case module.Value[DraftView]:
 			if method == "draft.load" || method == "draft.save" || method == "draft.discard" {
 				p.Value.Legacy = m.legacy.state
 				payload = p

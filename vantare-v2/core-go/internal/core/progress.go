@@ -76,6 +76,8 @@ func (g *progress) update(source domain.Source, state *domain.State) {
 	length, ok2 := positive(state.Session.TrackLengthM)
 	g.now = now
 	g.photo++
+	kind, ok := state.Session.Kind.Current()
+	race := ok && kind.Tag == domain.SessionKindRace
 	grid := true // todos parados y con el contador a 0
 	for i := range state.Cars {
 		car := &state.Cars[i]
@@ -92,7 +94,7 @@ func (g *progress) update(source domain.Source, state *domain.State) {
 			continue // sin muestra: la siguiente decide por la separación
 		}
 		at := distance / length
-		t.sample(now, at, length, car)
+		t.sample(now, at, length, car, race)
 		grid = grid && lap == 0 && parked(car)
 		if t.started && car.LapElapsedS.Level == domain.QualityUnavailable {
 			car.LapElapsedS = domain.Estimated(max(now-t.start, 0))
@@ -111,8 +113,7 @@ func (g *progress) update(source domain.Source, state *domain.State) {
 	before := g.phase
 	g.phase = state.Session.GamePhase
 	green := before > 0 && before < domain.PhaseGreen && g.phase >= domain.PhaseGreen
-	kind, ok := state.Session.Kind.Current()
-	if !ok || kind.Tag != domain.SessionKindRace || !green && !(g.photo == 1 && g.phase == 0 && grid) {
+	if !race || !green && !(g.photo == 1 && g.phase == 0 && grid) {
 		return
 	}
 	for i := range state.Cars {
@@ -130,7 +131,7 @@ func parked(car *domain.Car) bool {
 }
 
 // sample avanza el coche con su distancia; at es la fracción de vuelta.
-func (t *track) sample(now, at, length float64, car *domain.Car) {
+func (t *track) sample(now, at, length float64, car *domain.Car, race bool) {
 	lap, still := car.Laps.Value, parked(car)
 	since := now - t.at
 	moved := at - (t.u - math.Floor(t.u))
@@ -162,6 +163,11 @@ func (t *track) sample(now, at, length float64, car *domain.Car) {
 	// Quieto un rato, el contador vale también junto a meta, salvo en vuelta 0
 	// detrás de la salida.
 	if (at < safeFrom || at > safeTo) && (now < t.settled || lap == 0 && at >= 0.5) {
+		return
+	}
+	// En carrera, a 0 y en la segunda mitad puede ser la primera vuelta o ir aún
+	// detrás de la salida: el contador no lo dice.
+	if race && lap == 0 && at >= 0.5 && (!t.sure || t.done() < 0) {
 		return
 	}
 	if off := int(math.Round(float64(lap) + at - t.done())); off != 0 || !t.sure {

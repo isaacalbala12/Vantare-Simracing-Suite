@@ -23,6 +23,7 @@ const (
 	// Un salto mayor que lo que un coche puede recorrer es un teletransporte.
 	maxSpeedMps = 130.0
 	pitSpeedMps = 35.0
+	slowMps     = 4.0 // por debajo da igual cuánto
 	jumpSlackM  = 50.0
 	marksPerLap = 100
 	markRing    = 128 // potencia de 2: la última vuelta y algo más
@@ -48,14 +49,15 @@ type track struct {
 	at, u             float64
 	base              int
 	known, seen, sure bool
-	pits              bool
+	pits, visited     bool    // en boxes ahora; o alguna vez desde que se le sigue
 	settled           float64 // desde cuándo se le cree al contador junto a meta
 	// marks[k&(markRing-1)] es cuándo pasó por u = k/marksPerLap, para lo ≤ k ≤ hi.
 	marks  [markRing]float64
 	lo, hi int
 	// legs son los tramos que las marcas no cuentan bien, del más viejo al último.
-	legs [8]leg
+	legs [32]leg
 	leg  int
+	pace float64 // velocidad en el último
 	// Cronómetro, del paso por meta de la distancia: high es la última meta
 	// cruzada, y el resto cuadra el inicio con el tiempo oficial de la vuelta
 	// anterior: el cruce está en (from, to], vacío si no hay nada que cuadrar.
@@ -72,7 +74,7 @@ type track struct {
 }
 
 // leg es un tramo de (u, in) a (u2, out): una parada (u2 = u) o un cambio de
-// ritmo al entrar o salir de boxes (un punto). Un corte sin fotos es un hueco.
+// ritmo (un punto): al entrar o salir de boxes o al doblar o partir la velocidad. Un corte sin fotos es un hueco.
 type leg struct {
 	u, in, u2, out float64
 	hole           bool
@@ -157,19 +159,19 @@ func (t *track) sample(now, at, length float64, car *domain.Car, race bool) {
 	metres := math.Abs(moved) * length
 	// De la pista a parado en boxes sin rodar por su calle: es el garaje.
 	pits, _ := car.InPits.Current()
-	garage := pits && still && !t.pits
+	garage := pits && still && !t.pits && since <= holeS
 	speed := maxSpeedMps
 	if pits && t.pits {
 		speed = pitSpeedMps
 	}
 	turned := pits != t.pits
-	t.pits, t.seen = pits, true
+	t.pits, t.seen, t.visited = pits, true, t.visited || pits
 	if jumped := since < 0 || garage || metres > speed*since+jumpSlackM || metres > jumpSlackM && maxSpeedMps*since > length/2; !t.known || jumped {
 		if t.known { // el contador puede estar aún en tránsito
 			t.settled = now + settleS
 		}
-		t.at, t.u, t.base, t.high, t.lo, t.hi, t.legs = now, at, int(lap), 0, 1, 0, [8]leg{}
-		t.known, t.sure, t.started, t.to = true, false, false, -1
+		t.at, t.u, t.base, t.high, t.lo, t.hi, t.legs = now, at, int(lap), 0, 1, 0, [len(t.legs)]leg{}
+		t.known, t.sure, t.started, t.to, t.visited = true, false, false, -1, pits
 	} else {
 		if since > 0 || moved == 0 { // sin reloj nuevo no se puede fechar
 			if last := &t.legs[t.leg]; since > 0 && metres < stoppedMps*since {
@@ -178,8 +180,13 @@ func (t *track) sample(now, at, length float64, car *domain.Car, race bool) {
 				} else {
 					t.addLeg(leg{t.u, t.at, t.u, now, false})
 				}
-			} else if since > holeS {
+			} else if since > holeS || pits && since > maxCrossingS {
 				t.addLeg(leg{t.u, t.at, t.u + moved, now, true})
+			} else if since > 0 {
+				if v := max(metres/since, slowMps); v > 2*t.pace || v < t.pace/2 {
+					t.addLeg(leg{t.u, t.at, t.u, t.at, false})
+					t.pace = v
+				}
 			}
 			t.advance(now, since, t.u+moved)
 			if turned {
@@ -236,12 +243,15 @@ func (t *track) advance(now, since, u float64) {
 	t.at, t.u = now, u
 }
 
-// passed es cuándo pasó el coche por u, si lo recuerda; hole, que pasó durante un
-// corte y no se sabrá.
+// passed es cuándo pasó el coche por u, si lo recuerda; hole, que no se sabrá:
+// fue durante un corte o antes de seguirlo.
 func (t *track) passed(u float64) (when float64, ok, hole bool) {
 	k := int(math.Floor(u * marksPerLap))
 	at := float64(k) / marksPerLap
-	if t.lo > t.hi || k < t.lo || k > t.hi || k == t.hi && u > max(t.u, at) {
+	if t.lo > t.hi || k < t.lo {
+		return 0, false, t.visited // paró en boxes después: tampoco se puede estimar
+	}
+	if k > t.hi || k == t.hi && u > max(t.u, at) {
 		return 0, false, false
 	}
 	before, after, next := t.marks[k&(markRing-1)], t.at, t.u

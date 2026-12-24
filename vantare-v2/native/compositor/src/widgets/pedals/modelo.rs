@@ -12,6 +12,7 @@ use vantare_domain::widget_settings::look::{Accent, Look, Tone};
 use vantare_domain::widget_settings::pedals::Settings;
 use vantare_domain::{CarId, Session, Snapshot, SourceState, State};
 
+use crate::comun::obra::partir;
 use crate::comun::pausa::{Pausa, Pintado};
 
 /// `pedals::SIZE.1`, sin el aviso de pausa.
@@ -311,34 +312,14 @@ pub fn modelo_de_texto(texto: &str, a: &Ajustes) -> Value {
         limitador: false,
     };
     let mut m = modelo(&vacio, None, false, a, 1.0);
-    let lineas: Vec<Value> = partir(texto, a.ancho() - 12.0)
-        .into_iter()
-        .enumerate()
-        .map(|(i, linea)| json!({ "id": i.to_string(), "texto": linea }))
-        .collect();
-    m["sin_mensaje"] = json!(lineas.is_empty());
-    m["mensaje"] = Value::Array(lineas);
+    // A ojo de lo que mide Inter, y las que caben en el panel.
+    let caben = (((a.ancho() - 12.0) / (MENSAJE * 0.58)) as usize).max(1);
+    let lineas = partir(texto, caben, 10);
+    m["sin_mensaje"] = json!(lineas == json!([]));
+    m["mensaje"] = lineas;
     if !texto.is_empty() {
         m["aviso"] = json!(Aviso::Ninguno.nombre());
         (m["aviso_1"], m["aviso_2"]) = (json!(""), json!(""));
     }
     m
-}
-
-/// Por palabras, a ojo de lo que mide Inter: el widget no puede medir texto.
-fn partir(texto: &str, ancho: f32) -> Vec<String> {
-    let caben = ((ancho / (MENSAJE * 0.58)) as usize).max(1);
-    let mut lineas: Vec<String> = Vec::new();
-    for palabra in texto.split_whitespace() {
-        match lineas.last_mut() {
-            Some(l) if l.chars().count() + 1 + palabra.chars().count() <= caben => {
-                l.push(' ');
-                l.push_str(palabra);
-            }
-            _ => lineas.push(palabra.to_owned()),
-        }
-    }
-    // Las que caben en el panel.
-    lineas.truncate(10);
-    lineas
 }

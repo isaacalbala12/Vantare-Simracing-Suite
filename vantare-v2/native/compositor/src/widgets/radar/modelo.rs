@@ -6,6 +6,7 @@ use vantare_domain::radar::{ViewModel, project};
 use vantare_domain::widget_settings::radar::Settings;
 use vantare_domain::{Capability, Car, Session, Snapshot, State};
 
+use crate::comun::obra::partir;
 use crate::comun::pausa::{Pausa, Pintado};
 
 pub const CENTRO: f32 = 110.0;
@@ -211,30 +212,9 @@ pub fn modelo_de_texto(texto: &str, a: &Ajustes) -> Value {
     let mut m = modelo(&calcular(&Snapshot::default(), a), false, a, 1.0);
     if !texto.is_empty() {
         m["con_aviso"] = json!(true);
-        m["aviso"] = partir(texto);
+        m["aviso"] = partir(texto, CABEN, 4);
         m["con_frase"] = json!(false);
         m["frase"] = json!("");
     }
     m
-}
-
-/// Por palabras y a ojo: el widget no puede medir texto. Una prueba comprueba
-/// que los avisos reales caben.
-fn partir(texto: &str) -> Value {
-    let mut lineas: Vec<String> = Vec::new();
-    for palabra in texto.split_whitespace() {
-        match lineas.last_mut() {
-            Some(l) if l.chars().count() + 1 + palabra.chars().count() <= CABEN => {
-                l.push(' ');
-                l.push_str(palabra);
-            }
-            _ => lineas.push(palabra.to_owned()),
-        }
-    }
-    lineas
-        .iter()
-        .take(4)
-        .enumerate()
-        .map(|(i, l)| json!({ "id": i.to_string(), "texto": l }))
-        .collect()
 }

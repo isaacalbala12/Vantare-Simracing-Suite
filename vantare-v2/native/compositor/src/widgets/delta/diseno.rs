@@ -481,9 +481,8 @@ fn panel(t: &Taller, a: &Ajustes) -> Value {
             "hijos": [franja, cuerpo, pausa(o, ancho, tamano(a).1 - PAUSA)],
         });
     }
-    // `panel` añade un punto al margen de abajo.
-    let cuerpo = o.seccion("cuerpo", alto - 1.0, None, &hijos);
-    vantare::panel(o, ancho, vec![franja, cuerpo])
+    let cuerpo = o.seccion("cuerpo", alto, None, &hijos);
+    vantare::panel_con(o, ancho, vec![franja, cuerpo], margen)
 }
 
 fn nombre(r: Reference, a: &Ajustes) -> &'static str {

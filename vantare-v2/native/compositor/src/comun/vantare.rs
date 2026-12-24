@@ -6,9 +6,16 @@ use serde_json::{Value, json};
 use super::obra::{Diseno, Obra, PAUSA, alfa, caja, con, lineal, mapa, texto, visible};
 
 /// El panel entero, de arriba abajo, con su margen final. Mide `ancho`.
-pub fn panel(o: &Obra, ancho: f32, mut secciones: Vec<Value>) -> Value {
+pub fn panel(o: &Obra, ancho: f32, secciones: Vec<Value>) -> Value {
+    panel_con(o, ancho, secciones, o.var("padding_y") + 1.0)
+}
+
+/// Lo mismo con otro margen debajo (0, ninguno).
+pub fn panel_con(o: &Obra, ancho: f32, mut secciones: Vec<Value>, margen: f32) -> Value {
     secciones.push(pausa(o, ancho));
-    secciones.push(o.seccion("base", o.var("padding_y") + 1.0, None, &[]));
+    if margen > 0.0 {
+        secciones.push(o.seccion("base", margen, None, &[]));
+    }
     let borde_acento = o.var("border_accent");
     let borde = if borde_acento > 0.0 {
         alfa(&o.acento(), borde_acento)

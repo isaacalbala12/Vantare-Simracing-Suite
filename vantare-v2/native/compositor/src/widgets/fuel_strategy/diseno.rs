@@ -158,11 +158,8 @@ pub fn diseno(a: &Ajustes, zoom: f32) -> Diseno {
     }
     // Después de lo demás: va encima de la franja común.
     secciones.push(bandera(&o, ancho));
-    let mut raiz = vantare::panel(&o, ancho, secciones);
     // Aquí el borde de 1 punto va dentro del margen, no fuera como en el Relative.
-    if let Some(base) = raiz["hijos"].as_array_mut().and_then(|h| h.last_mut()) {
-        base["estilo"]["alto"] = json!(o.px(o.var("padding_y")));
-    }
+    let raiz = vantare::panel_con(&o, ancho, secciones, o.var("padding_y"));
     vantare::diseno(
         &o,
         ("combustible", "combustible/1"),

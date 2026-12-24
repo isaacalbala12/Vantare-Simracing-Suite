@@ -154,6 +154,21 @@ impl Obra {
             "alto": self.px(alto),
         })
     }
+    /// Caja absoluta con fondo y los bordes a píxel entero, mitades hacia arriba:
+    /// `efficiency::rect` del programa actual.
+    pub fn cuadro(
+        &self,
+        [x, y, ancho, alto]: [f32; 4],
+        radio: f32,
+        fondo: impl serde::Serialize,
+    ) -> Value {
+        let px = |v: f32| (v * self.zoom + 0.5).floor();
+        json!({
+            "posicion": "absoluta", "izquierda": px(x), "arriba": px(y),
+            "ancho": px(x + ancho) - px(x), "alto": px(y + alto) - px(y),
+            "radio": self.px(radio), "fondo": fondo,
+        })
+    }
     /// Sección de la columna principal; con `cuando` pasa a medir `otro`.
     pub fn seccion(
         &self,
@@ -197,6 +212,28 @@ pub fn con(mut base: Value, mas: Value) -> Value {
 pub fn visible(mut nodo: Value, cuando: &str) -> Value {
     nodo["visible"] = json!(cuando);
     nodo
+}
+
+/// Un aviso partido por palabras, para una lista `{id, texto}`: a ojo, `caben`
+/// letras en cada línea, porque el widget no puede medir. Comprueba en una prueba
+/// que tus avisos caben.
+pub fn partir(texto: &str, caben: usize, lineas: usize) -> Value {
+    let mut salida: Vec<String> = Vec::new();
+    for palabra in texto.split_whitespace() {
+        match salida.last_mut() {
+            Some(l) if l.chars().count() + 1 + palabra.chars().count() <= caben => {
+                l.push(' ');
+                l.push_str(palabra);
+            }
+            _ => salida.push(palabra.to_owned()),
+        }
+    }
+    salida
+        .iter()
+        .take(lineas)
+        .enumerate()
+        .map(|(i, l)| json!({ "id": i.to_string(), "texto": l }))
+        .collect()
 }
 
 pub fn lineal(angulo: f32, desde: &str, hasta: &str) -> Value {
@@ -267,11 +304,11 @@ impl Tokenizador {
                     self.token("color", &mut v["color"], sistema);
                 }
                 "fondo" => {
-                    if let Some(paradas) = v
-                        .pointer_mut("/lineal/paradas")
-                        .and_then(Value::as_array_mut)
-                    {
-                        for parada in paradas {
+                    let paradas = ["lineal", "radial"]
+                        .into_iter()
+                        .find_map(|k| v.get(k)?.get("paradas")?.as_array().map(|_| k));
+                    if let Some(clase) = paradas {
+                        for parada in v[clase]["paradas"].as_array_mut().into_iter().flatten() {
                             self.token("color", &mut parada[0], sistema);
                         }
                     } else {

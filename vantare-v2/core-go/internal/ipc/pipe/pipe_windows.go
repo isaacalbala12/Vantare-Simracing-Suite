@@ -449,9 +449,6 @@ type Listener struct {
 	stop    *Event
 	timeout time.Duration
 	first   bool
-	// Buffer es lo que cabe sin que lo lean. Más de un mensaje es retraso que se
-	// acumula delante de un lector lento; menos, obliga a escribir a trozos.
-	Buffer uint32
 }
 
 func NewListener(name string, stop *Event, timeout time.Duration) (*Listener, error) {
@@ -470,7 +467,7 @@ func NewListener(name string, stop *Event, timeout time.Duration) (*Listener, er
 	if err != nil {
 		return nil, err
 	}
-	return &Listener{name: path, sd: sd, stop: stop, timeout: timeout, first: true, Buffer: buffer}, nil
+	return &Listener{name: path, sd: sd, stop: stop, timeout: timeout, first: true}, nil
 }
 func (l *Listener) Instance() (*Pipe, error) {
 	sa := windows.SecurityAttributes{Length: uint32(unsafe.Sizeof(windows.SecurityAttributes{})), SecurityDescriptor: l.sd}
@@ -478,7 +475,7 @@ func (l *Listener) Instance() (*Pipe, error) {
 	if l.first {
 		flags |= windows.FILE_FLAG_FIRST_PIPE_INSTANCE
 	}
-	h, err := createNamedPipe(l.name, flags, windows.PIPE_REJECT_REMOTE_CLIENTS, windows.PIPE_UNLIMITED_INSTANCES, l.Buffer, l.Buffer, 0, &sa)
+	h, err := createNamedPipe(l.name, flags, windows.PIPE_REJECT_REMOTE_CLIENTS, windows.PIPE_UNLIMITED_INSTANCES, buffer, buffer, 0, &sa)
 	if err != nil {
 		return nil, err
 	}

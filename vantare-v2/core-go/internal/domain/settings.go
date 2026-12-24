@@ -372,10 +372,11 @@ type CarDamageVisualSettings struct {
 	View        string `json:"view"`
 	ToggleKey   string `json:"toggleKey"` // f1–f12 o vacío
 	ShowPercent bool   `json:"showPercent"`
+	PopupOnHit  bool   `json:"popupOnHit"` // desplegable al recibir un golpe
 }
 
 func (s *CarDamageVisualSettings) SetDefaults() {
-	*s = CarDamageVisualSettings{ShowAero: true, View: "car", ShowPercent: true}
+	*s = CarDamageVisualSettings{ShowAero: true, View: "car", ShowPercent: true, PopupOnHit: true}
 }
 func (s *CarDamageVisualSettings) UnmarshalJSON(data []byte) error { return jsonx.Unmarshal(data, s) }
 func (CarDamageVisualSettings) Kind() WidgetKind                   { return WidgetKindCarDamageVisual }

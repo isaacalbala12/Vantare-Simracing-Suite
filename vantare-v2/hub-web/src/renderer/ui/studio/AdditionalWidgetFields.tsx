@@ -144,16 +144,9 @@ export function AdditionalWidgetFields({
               ),
             ]
           : [
-              choose(
-                text.view,
-                s.view,
-                options.damage.views,
-                (value) => text.views[value],
-                (view) => ({ kind: s.kind, view }),
-              ),
-              toggle(text.aero, s.showAero, (showAero) => ({
+              toggle(text.popupOnHit, s.popupOnHit, (popupOnHit) => ({
                 kind: s.kind,
-                showAero,
+                popupOnHit,
               })),
             ];
       break;

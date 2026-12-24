@@ -349,7 +349,7 @@ var patchFields = map[WidgetKind]map[string]check{
 	BroadcastTower:   {"rowCount": between[uint8](3, 11), "driverCarousel": boolean, "showWeather": boolean},
 	CarDamageNumbers: {"showTyres": boolean},
 	CarDamageVisual: {
-		"view": oneOf("car", "numbers"), "showAero": boolean,
+		"view": oneOf("car", "numbers"), "showAero": boolean, "popupOnHit": boolean,
 		"toggleKey": oneOf("", "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12"),
 	},
 	DeltaTrace: {"reference": oneOf(domain.DeltaReferences...), "windowSeconds": between[uint8](1, 8)},

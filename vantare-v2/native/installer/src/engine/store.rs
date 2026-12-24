@@ -63,13 +63,25 @@ pub fn read(root: &Path) -> Result<Stored> {
     })
 }
 
+/// Con un documento de una versión más nueva de Vantare no se decide ni se toca
+/// nada: quien no lo entiende se niega.
+pub(super) fn understood(root: &Path) -> Result<()> {
+    if matches!(read(root)?, Stored::Foreign) {
+        return Err(newer());
+    }
+    Ok(())
+}
+fn newer() -> WriteError {
+    WriteError::new(
+        3,
+        "Esta carpeta la usa una versión más nueva de Vantare. No se ha cambiado nada: usa el Setup más reciente",
+    )
+}
+
 pub fn write(root: &Path, doc: &Doc) -> Result<()> {
     doc.check()
         .map_err(|rule| WriteError::new(1, format!("install.json: {rule}")))?;
-    // Uno de un programa más nuevo no se pisa: quedan las copias.
-    if matches!(read(root)?, Stored::Foreign) {
-        return Ok(());
-    }
+    understood(root)?;
     disk::publish_json(&root.join(FILE), doc)
 }
 
@@ -153,11 +165,10 @@ pub(super) fn instead_of_state(root: &Path) -> Option<Doc> {
 }
 
 /// El documento que vale: el guardado si las copias son las suyas; si no, con
-/// lo que haya escrito otro programa. `None`: nada instalado, o un documento
-/// de un programa más nuevo. Quien llama tiene `.operation.lock`.
+/// lo que haya escrito otro programa. `None`: nada instalado. Quien llama tiene `.operation.lock`.
 pub fn current(root: &Path) -> Result<Option<Doc>> {
     let old = match read(root)? {
-        Stored::Foreign => return Ok(None),
+        Stored::Foreign => return Err(newer()),
         Stored::Broken(raw) => {
             disk::publish(&root.join("install.invalid.json"), &raw)?;
             disk::log(

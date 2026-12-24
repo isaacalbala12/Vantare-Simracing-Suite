@@ -469,6 +469,7 @@ pub fn install(
 ) -> Result<()> {
     installable(package.channel)?;
     let root = disk::open_root(root, true)?;
+    store::understood(&root)?;
     // El lanzador tiene el primero mientras vive y la sesión el segundo: entre
     // aplicar y arrancar solo el primero dice que Vantare está en marcha.
     let running = |_| WriteError::new(2, "Cierra Vantare para continuar");
@@ -665,6 +666,7 @@ pub fn update_from(
     parent: Option<&Path>,
 ) -> Result<()> {
     let root = disk::open_root(root, false)?;
+    store::understood(&root)?;
     let _lock = disk::lock(&root, ".operation.lock")?;
     let mut view = Installation::read(&root)?;
     ensure(view.state.is_some(), "No hay instalación activa")?;
@@ -976,6 +978,7 @@ pub fn uninstall(
     mut finalize: impl FnMut(&mut Control<'_>) -> Result<()>,
 ) -> Result<()> {
     let root = disk::open_root(root, false)?;
+    store::understood(&root)?;
     let _session = disk::lock(&root, "beta-session.lock")?;
     let _lock = disk::lock(&root, ".operation.lock")?;
     store::mend(&root, channel)?;

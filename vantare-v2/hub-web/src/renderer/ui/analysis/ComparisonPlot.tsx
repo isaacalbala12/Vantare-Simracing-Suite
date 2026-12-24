@@ -210,7 +210,13 @@ export const ComparisonPlot = memo(function ComparisonPlot({
       )}
       {delta &&
         ticks.map((tick) => (
-          <text key={tick} x={x(tick)} y={height - 4} textAnchor="middle">
+          <text
+            key={tick}
+            x={x(tick)}
+            y={height - 4}
+            // La última marca, pegada al borde, no se sale.
+            textAnchor={x(tick) > width - 26 ? "end" : "middle"}
+          >
             {!axis.time && axis.distance[1] - axis.distance[0] < 1000
               ? metres(tick)
               : axisLabel(tick, axis.time)}

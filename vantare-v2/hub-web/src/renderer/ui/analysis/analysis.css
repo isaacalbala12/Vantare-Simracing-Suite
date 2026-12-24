@@ -99,7 +99,24 @@
 /* tabla de grabaciones */
 .h-an-search {
   flex: none;
-  max-width: 300px;
+  width: 300px;
+}
+/* El rótulo ya va dentro del campo: fuera de él se lee dos veces. */
+.h-an-search label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.h-an-search .v-search,
+.h-an-search .v-field,
+.h-an-search .v-input {
+  width: 100%;
+}
+.h-an-search .v-field {
+  flex: 1;
 }
 .h-an-tablepanel {
   flex: 0 1 auto;

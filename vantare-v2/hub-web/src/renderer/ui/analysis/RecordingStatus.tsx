@@ -25,6 +25,7 @@ export function RecordingStatus({
   undo,
   undoDisabled,
   problemsOnly = false,
+  hidden = false,
   clock = Date.now,
   timeZone = recordingZone(),
 }: {
@@ -35,6 +36,8 @@ export function RecordingStatus({
   undoDisabled?: boolean;
   /** En Vueltas solo se dice si algo va mal. */
   problemsOnly?: boolean;
+  /** La pantalla ya lo dice: aquí solo se anuncia. */
+  hidden?: boolean;
   clock?: () => number;
   timeZone?: string;
 }) {
@@ -63,6 +66,7 @@ export function RecordingStatus({
           ? "warn"
           : "neutral";
   const quiet =
+    hidden ||
     kind === "idle" ||
     (problemsOnly &&
       !(

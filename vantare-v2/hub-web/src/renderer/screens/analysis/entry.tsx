@@ -5,7 +5,10 @@ import { useAnalysis } from "../../app/AnalysisState";
 import type { Pair } from "../../app/analysis-comparison";
 import { recordingZone } from "../../app/analysis-dates";
 import { orderedSessions } from "../../app/analysis-laps";
-import { deletedRecordings } from "../../app/analysis-recording-status";
+import {
+  deletedRecordings,
+  folderUnusable,
+} from "../../app/analysis-recording-status";
 import { SectionChrome, SectionPanel } from "../../app/SectionChrome";
 import { useSettings } from "../../app/SettingsState";
 import { useUi } from "../../app/UiState";
@@ -197,7 +200,13 @@ export default function Analysis({
       state={state}
       controller={controller}
       actions={record}
-      status={<RecordingStatus {...statusProps} />}
+      enabled={enabled}
+      status={
+        <RecordingStatus
+          {...statusProps}
+          hidden={!!state.error && folderUnusable(state.recordingStatus)}
+        />
+      }
       notice={
         batch &&
         batch.key !== dismissed && (
@@ -262,7 +271,7 @@ export default function Analysis({
             <NoRecordings
               enabled={enabled}
               record={record}
-              status={<RecordingStatus {...statusProps} />}
+              status={<RecordingStatus {...statusProps} problemsOnly />}
               goHome={() => navigate("home")}
             />
           ) : current === "recordings" || (!state.selected && state.error) ? (

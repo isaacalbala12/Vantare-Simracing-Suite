@@ -31,13 +31,21 @@ const lap = async (page: Page, side: "A" | "B", n: number) =>
 const drawn = (page: Page) => visible(page.locator(".h-an-plot").first());
 
 const states: [string, string, ((page: Page) => Promise<void>)?][] = [
-  ["vueltas", "sectors-con", drawn],
+  [
+    "vueltas",
+    "sectors-con",
+    async (page) => {
+      await drawn(page);
+      await lap(page, "A", 3);
+    },
+  ],
   ["vueltas-sin-sectores", "compare", drawn],
   [
     "vueltas-cursor",
     "sectors-con",
     async (page) => {
       await drawn(page);
+      await lap(page, "A", 3);
       const box = await page.locator(".v-an-trace-input").boundingBox();
       if (box)
         await page.mouse.move(box.x + box.width * 0.45, box.y + box.height / 3);
@@ -71,9 +79,10 @@ const states: [string, string, ((page: Page) => Promise<void>)?][] = [
   ],
   [
     "vueltas-menu",
-    "sessions",
+    "sectors-con",
     async (page) => {
       await drawn(page);
+      await lap(page, "A", 3);
       await press(page.locator(".h-head .v-button").first());
       await visible(page.getByRole("menuitem").first());
     },
@@ -143,16 +152,6 @@ const states: [string, string, ((page: Page) => Promise<void>)?][] = [
     "error-carpeta",
     "catalog-error",
     (page) => visible(page.locator(".h-failure")),
-  ],
-  [
-    "sin-permiso",
-    "denied",
-    (page) => visible(page.locator(".v-an-notice").first()),
-  ],
-  [
-    "sin-sesion",
-    "signin",
-    (page) => visible(page.locator(".v-an-notice").first()),
   ],
 ];
 const sizes = [

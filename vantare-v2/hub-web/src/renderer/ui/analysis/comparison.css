@@ -67,6 +67,10 @@
 .h-an-lap-state {
   grid-column: 2 / -1;
 }
+/* Una vuelta con huecos se puede comparar: su texto deja sitio a A y B. */
+.h-an-lap-state:has(+ .h-an-choices) {
+  grid-column: 2 / 4;
+}
 .h-an-lap b {
   font-weight: 600;
 }

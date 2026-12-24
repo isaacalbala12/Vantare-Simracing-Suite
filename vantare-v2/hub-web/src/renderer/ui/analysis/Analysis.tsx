@@ -209,6 +209,7 @@ export function AnalysisCatalog({
   state,
   controller,
   actions,
+  enabled = true,
   status,
   notice,
   open = (row) => controller?.open(row),
@@ -218,6 +219,7 @@ export function AnalysisCatalog({
   state: AnalysisSnapshot;
   controller?: AnalysisController;
   actions?: ReactNode;
+  enabled?: boolean;
   status?: ReactNode;
   notice?: ReactNode;
   open?: (row: AnalysisRow) => void;
@@ -258,7 +260,7 @@ export function AnalysisCatalog({
       <PageHead
         title={known ? t.recordingsCount(state.rows.length) : t.recordings}
         detail={[
-          t.intro,
+          enabled ? t.intro : "",
           known ? t.used(size(total)) : "",
           known && limits && limits.maxRecordings > 0
             ? recordingStatusText.quota(limits.maxRecordings, limits.maxBytes)

@@ -15,6 +15,8 @@ use std::time::{Duration, Instant};
 use vantare_ipc::widget_demand::SettingsDemand as _;
 #[cfg(windows)]
 mod relevo;
+#[cfg(all(test, windows))]
+mod revision4_tamanos;
 mod usage;
 
 use gpui::{

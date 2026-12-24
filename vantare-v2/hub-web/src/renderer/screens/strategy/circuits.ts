@@ -3,6 +3,10 @@
 // native/compositor/src/widgets/track_map/pistas.rs), para que el plan case
 // después con el juego. `aliases` son las otras formas de llamarlo (calendario,
 // nombre corto). Lo que puede ser más de un trazado no está a propósito.
+//
+// SIN COMPROBAR: los marcados así no se han visto en ninguna sesión grabada. El
+// plan se guarda igual, pero la reserva no casará en pista hasta saber el nombre
+// exacto que publica el juego.
 export type Circuit = {
   value: string;
   label: string;
@@ -70,9 +74,19 @@ export const circuits: readonly Circuit[] = [
   { value: "Lusail Short Circuit", label: "Lusail (Short)" },
   {
     value: "Paul Ricard - 1A-V2",
+    label: "Paul Ricard (1A-V2)",
+  },
+  { value: "Paul Ricard - ELMS", label: "Paul Ricard (ELMS)" },
+  // SIN COMPROBAR
+  {
+    value: "Paul Ricard - 1A",
     label: "Paul Ricard (1A)",
     aliases: ["Paul Ricard (Layout 1A)"],
   },
+  // SIN COMPROBAR
+  { value: "Paul Ricard - 1A-V2 Short", label: "Paul Ricard (1A-V2 corto)" },
+  // SIN COMPROBAR
+  { value: "Paul Ricard - 3A", label: "Paul Ricard (3A)" },
   {
     value: "Silverstone Grand Prix Circuit - ELMS",
     label: "Silverstone (ELMS)",
@@ -81,6 +95,24 @@ export const circuits: readonly Circuit[] = [
     value: "Silverstone International Circuit",
     label: "Silverstone (International)",
   },
+  // SIN COMPROBAR
+  { value: "Silverstone Grand Prix Circuit", label: "Silverstone (WEC)" },
+  // SIN COMPROBAR
+  { value: "Silverstone National Circuit", label: "Silverstone (National)" },
+  // SIN COMPROBAR
+  {
+    value: "Road Atlanta",
+    label: "Road Atlanta",
+    aliases: ["Road Atlanta (RC)"],
+  },
+  // SIN COMPROBAR
+  { value: "Watkins Glen International", label: "Watkins Glen" },
+  // SIN COMPROBAR
+  { value: "Watkins Glen Short", label: "Watkins Glen (corto)" },
+  // SIN COMPROBAR
+  { value: "Long Beach Street Circuit", label: "Long Beach" },
+  // SIN COMPROBAR
+  { value: "Indianapolis Motor Speedway", label: "Indianapolis" },
 ];
 
 // Sin tildes, signos ni mayúsculas, como casa el núcleo. Nunca por parecido.

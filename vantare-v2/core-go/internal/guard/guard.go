@@ -24,8 +24,7 @@ func Catch(name string, down func()) {
 		return
 	}
 	log.Printf("vantare: %s terminó con pánico: %v", name, value)
-	// Primero se retira: anotar escribe en disco y puede tardar.
-	defer Record(value)
+	Record(value)
 	if down != nil {
 		down()
 	}

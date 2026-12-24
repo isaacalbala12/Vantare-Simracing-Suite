@@ -422,6 +422,7 @@ func observedPlayer(v *vehicle, in *inputs, id domain.CarID, stale, inputStale b
 		DeltaBestS: domain.FromSource(in.delta.value, in.delta.ok && (in.delta.value != 0 || v.best.ok), inputStale),
 		LapInvalid: domain.FromSource(!v.lapCounts.value, v.lapCounts.ok, inputStale),
 	}
+	p.Damage.Body = domain.FromEstimate(in.body.value, in.body.ok, inputStale)
 	for i, tyre := range in.tyres {
 		p.Damage.TyreWear[i] = quality(tyre, inputStale)
 	}

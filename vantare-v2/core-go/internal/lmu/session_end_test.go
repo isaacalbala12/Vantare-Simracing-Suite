@@ -231,3 +231,42 @@ func slotRow(b []byte, row int) int {
 	}
 	panic("sin telemetría")
 }
+
+// La integridad de la carrocería sale de los golpes; en el garaje, donde LMU no
+// refresca la telemetría, o con un valor imposible, hueco.
+func TestBodyIntegrity(t *testing.T) {
+	raw, build := frame47(t)
+	row := 0
+	for raw[scoringBase+row*scoringStride+196] != 1 {
+		row++
+	}
+	tele := raw[telemetryBase+slotRow(raw, row)*telemetryStride:]
+	none := domain.Quality[float64]{}
+	for _, tc := range []struct {
+		dents    [8]byte
+		detached byte
+		clock    float64
+		want     domain.Quality[float64]
+	}{
+		{[8]byte{}, 0, 50, domain.Estimated(1.0)},
+		{[8]byte{1}, 0, 50, domain.Estimated(0.9375)},
+		{[8]byte{2, 0, 0, 2}, 0, 50, domain.Estimated(0.75)},
+		{[8]byte{2, 2, 2, 2, 2, 2, 2, 2}, 1, 50, domain.Estimated(0.0)},
+		{[8]byte{}, 1, 50, domain.Estimated(0.875)},
+		{[8]byte{3}, 0, 50, none},
+		{[8]byte{}, 0, 0, none},
+	} {
+		copy(tele[544:552], tc.dents[:])
+		tele[542] = tc.detached
+		put64(tele, 12, tc.clock)
+		var tr translator
+		o, err := tr.observe(raw, build, ms(1))
+		if err != nil {
+			t.Fatal(err)
+		}
+		d := o.State.Player.Damage
+		if d.Body != tc.want || d.Aero != none || d.Suspension != none {
+			t.Errorf("golpes %v, pieza suelta %d, reloj %v: %+v, se esperaba %+v", tc.dents, tc.detached, tc.clock, d, tc.want)
+		}
+	}
+}

@@ -55,7 +55,7 @@ func (c cobertura) nunca() []string {
 // empieza a llegar, se quita de aquí; uno nuevo no se añade sin decir por qué.
 var nadieLosDa = []string{
 	"Cars.DriverRating", "Cars.SafetyRating",
-	"Player.Damage.Aero", "Player.Damage.Body", "Player.Damage.Suspension",
+	"Player.Damage.Aero", "Player.Damage.Suspension",
 	"Player.PitLossS", "Player.PitService.RefuelTargetL", "Player.PitService.RemainingS", "Player.PitService.Tyres",
 	"Player.Strategy", // la calcula el núcleo solo si alguien la pide
 	"Session.State", "Session.Timing.NextKind", "Session.Timing.NextStartsAtS", "Session.Timing.StartedAtS",
@@ -81,6 +81,7 @@ func TestLoQueLlegaDeVerdad(t *testing.T) {
 		r.soloED = true
 		yo := &r.coches[r.jugador]
 		yo.combustible = yo.gasto * p.pista.largo * 1.5 // para que pare
+		yo.golpes = [8]byte{1, 2}
 		r.acabaEn(caso.segundos, caso.vueltas)
 		n := core.New(1)
 		// Un solo lector, que recuerda la sesión: lee cada evento al llegar a él.

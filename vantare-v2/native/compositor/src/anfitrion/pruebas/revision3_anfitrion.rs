@@ -1,8 +1,6 @@
 //! Tercera revisión (#3048): el anfitrión con un widget lento, uno que falla a
 //! ratos, y lo que trabaja cuando no se ve nada.
-use vantare_ipc::relevo::{
-    Motor, OrdenPrincipal, PRISA, Principal, Reclamacion, VistoDesdeMotor,
-};
+use vantare_ipc::relevo::{Motor, OrdenPrincipal, PRISA, Principal, Reclamacion, VistoDesdeMotor};
 
 use super::*;
 
@@ -81,7 +79,12 @@ impl Cesion for Vivo {
 /// `cada` fotos. Cuántas veces cambia de programa y los ms sin que lo pinte nadie.
 fn un_minuto(cada: u32) -> (u32, u64) {
     let mundo = Rc::new(RefCell::new(Mundo::nuevo()));
-    let mut p = Prueba::con(&[Kind::Delta], true, false, Some(Box::new(Vivo(mundo.clone()))));
+    let mut p = Prueba::con(
+        &[Kind::Delta],
+        true,
+        false,
+        Some(Box::new(Vivo(mundo.clone()))),
+    );
     let (mut cambios, mut nadie, mut cedido) = (0, 0, false);
     for n in 0..600_u32 {
         mundo.borrow_mut().ms = u64::from(n) * 100;
@@ -95,9 +98,7 @@ fn un_minuto(cada: u32) -> (u32, u64) {
         let ahora = mundo.borrow().orden.cedidos & DEL != 0;
         cambios += u32::from(ahora != cedido);
         cedido = ahora;
-        let visible = p
-            .ventana(Kind::Delta)
-            .is_some_and(|v| v.borrow().visible);
+        let visible = p.ventana(Kind::Delta).is_some_and(|v| v.borrow().visible);
         nadie += u64::from(cedido && !visible) * 100;
         assert!(cedido || !visible, "los dos a la vez");
     }
@@ -151,6 +152,7 @@ impl Widget for Lento {
     }
 }
 
+#[allow(clippy::unnecessary_wraps)] // La firma es la del catálogo.
 fn catalogo_lento(tipo: Kind) -> Option<&'static Definicion> {
     fn nuevo(tipo: Kind) -> Box<dyn Widget> {
         NACIDOS.set(NACIDOS.get() + 1);
@@ -188,7 +190,7 @@ fn con_lentos(tarda: u64) -> Prueba {
 #[test]
 fn revision3_un_widget_lento_no_frena_a_los_demas() {
     let mut p = con_lentos(0);
-    let mut vuelta = |p: &mut Prueba| {
+    let vuelta = |p: &mut Prueba| {
         let mut peor = Duration::ZERO;
         for n in 10..15 {
             let reloj = Instant::now();

@@ -43,7 +43,11 @@ fn aspecto(a: &mut Azar) -> Traza {
     Traza {
         fin: 0.0,
         ventana: a.f(0.5, 8.0),
-        rango: if a.una_de(4) { [1.0, -1.0] } else { [-1.0, 1.0] },
+        rango: if a.una_de(4) {
+            [1.0, -1.0]
+        } else {
+            [-1.0, 1.0]
+        },
         base: a.f(-1.0, 1.0) as f32,
         holgura: a.f(0.0, 6.0) as f32,
         senales,
@@ -180,9 +184,8 @@ fn revision3_basura_en_svg_png_y_trazados() {
             d.push(letras[a.n(letras.len() as u64) as usize]);
         }
         let d = String::from_utf8(d).expect("ASCII");
-        let _leida = receta::leer_imagen(
-            format!("<svg viewBox='0 0 9 9'><path d='{d}'/></svg>").as_bytes(),
-        );
+        let _leida =
+            receta::leer_imagen(format!("<svg viewBox='0 0 9 9'><path d='{d}'/></svg>").as_bytes());
     }
     for _ in 0..50_000 {
         let f = Figura::arco(a.f(-1e6, 1e6) as f32, a.f(-1e6, 1e6) as f32);

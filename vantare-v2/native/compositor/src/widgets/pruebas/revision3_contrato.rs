@@ -156,7 +156,10 @@ fn revision3_se_caza_uno_que_no_se_oculta() {
 #[test]
 fn revision3_se_caza_el_unwrap_de_un_dato_que_falta() {
     let sin_vuelta = |foto: &Snapshot| foto.state.cars.first().is_some_and(|c| vuelta(c).is_none());
-    let hay = widgets_relative().iter().flat_map(|e| escena(e)).any(|f| sin_vuelta(&f));
+    let hay = widgets_relative()
+        .iter()
+        .flat_map(|e| escena(e))
+        .any(|f| sin_vuelta(&f));
     println!("alguna escena sin última vuelta en el primer coche: {hay}");
     // Lo que pasa de verdad en una vuelta de salida.
     let mut foto = escena("relative-vantare").remove(0);
@@ -165,7 +168,10 @@ fn revision3_se_caza_el_unwrap_de_un_dato_que_falta() {
         nuevo::<UNWRAP_DE_UN_DATO>().modelo(&foto, en(0.0, 1.0))
     }));
     assert!(en_carrera.is_err());
-    assert!(lo_cazan::<UNWRAP_DE_UN_DATO>(), "pasa en verde: se cae en carrera");
+    assert!(
+        lo_cazan::<UNWRAP_DE_UN_DATO>(),
+        "pasa en verde: se cae en carrera"
+    );
 }
 
 /// La ventana no suma los 22 puntos de la pausa: sale cortado por abajo.
@@ -195,17 +201,26 @@ fn revision3_se_caza_una_historia_que_no_para_de_crecer() {
     });
     println!("deja de pintarse a los {muere:?} s");
     assert!(muere.is_some());
-    assert!(lo_cazan::<HISTORIA_SIN_TOPE>(), "pasa en verde: se congela a los {muere:?} s");
+    assert!(
+        lo_cazan::<HISTORIA_SIN_TOPE>(),
+        "pasa en verde: se congela a los {muere:?} s"
+    );
 }
 
 /// No enseña el texto de `sin_datos`: sin núcleo o sin sesión sale un panel vacío.
 #[test]
 fn revision3_se_caza_uno_que_calla_el_aviso() {
-    assert!(lo_cazan::<CALLA_EL_AVISO>(), "pasa en verde: panel vacío sin explicación");
+    assert!(
+        lo_cazan::<CALLA_EL_AVISO>(),
+        "pasa en verde: panel vacío sin explicación"
+    );
 }
 
 /// Un dato que falta sale como 0,000 en vez de «—».
 #[test]
 fn revision3_se_caza_un_dato_inventado() {
-    assert!(lo_cazan::<CEROS>(), "pasa en verde: enseña 0,000 como si fuera un tiempo");
+    assert!(
+        lo_cazan::<CEROS>(),
+        "pasa en verde: enseña 0,000 como si fuera un tiempo"
+    );
 }

@@ -67,57 +67,33 @@ fn cualquier_widget_pinta_sus_escenas_y_lo_raro() {
     }
 }
 
-/// Las exigencias, para un widget cualquiera.
+/// Las exigencias, para un widget cualquiera: primero las rápidas.
 fn exigir(d: &Definicion) {
+    assert!(
+        !d.escenas.is_empty(),
+        "{:?}: sin escenas en `DEFINICION`",
+        d.tipo
+    );
     let texto = Texto::nuevo(Fuentes::Paquete).expect("DirectWrite");
-    {
-        assert!(!d.escenas.is_empty(), "{:?}: sin escenas", d.tipo);
-        let fabrica = Settings::default_for(d.tipo);
-        for (idioma, zoom) in [
-            (Language::Es, 1.0),
-            (Language::En, 1.5),
-            (Language::Es, 0.6),
-        ] {
-            let prefs = Preferences {
-                language: idioma,
-                ..Preferences::default()
-            };
-            let mut widget = estrenar(d, &fabrica, prefs);
-            let (ancho, alto) = widget.tamano();
-            assert!(ancho >= 1.0 && alto >= 1.0, "{:?}: tamaño", d.tipo);
-            let receta = widget.receta(zoom).expect("receta").receta;
-            let mut modelos = vec![("sin datos".to_owned(), widget.sin_datos("Sin acceso"))];
-            let mut ahora = 0.0;
-            for nombre in d.escenas {
-                for (i, foto) in escena(nombre).iter().enumerate() {
-                    ahora += 0.1;
-                    modelos.push((
-                        format!("{nombre} {i}"),
-                        widget.modelo(foto, en(ahora, zoom)),
-                    ));
-                }
-            }
-            for (caso, foto) in raras(&escena(d.escenas[0])[0]) {
-                // Con lo que recuerda y recién nacido.
-                ahora += 0.1;
-                modelos.push((caso.to_owned(), widget.modelo(&foto, en(ahora, zoom))));
-                let mut nuevo = estrenar(d, &fabrica, prefs);
-                modelos.push((caso.to_owned(), nuevo.modelo(&foto, en(0.0, zoom))));
-            }
-            for (caso, mut m) in modelos {
-                for oculto in [false, true] {
-                    assert!(m["en_garaje"].is_boolean(), "{:?}: en_garaje", d.tipo);
-                    m["en_garaje"] = oculto.into();
-                    let lote = Escena::nueva(receta.clone())
-                        .actualizar(&m, Instante(0.0), &texto)
-                        .unwrap_or_else(|e| panic!("{:?}, {caso}: {e}", d.tipo));
-                    validar_suelto(&texto, &lote)
-                        .unwrap_or_else(|e| panic!("{:?}, {caso}: {e}", d.tipo));
-                    assert!(texto.tomar_error_medicion().is_none(), "{caso}");
-                }
-            }
-        }
+    let examen = Examen { d, texto: &texto };
+    examen.se_oculta();
+    examen.dice_el_aviso();
+    examen.crece_entero();
+    let fabrica = Settings::default_for(d.tipo);
+    for (idioma, zoom, reducido) in [
+        (Language::Es, 1.0, false),
+        (Language::En, 1.5, false),
+        (Language::Es, 0.6, true),
+    ] {
+        let prefs = Preferences {
+            language: idioma,
+            ..Preferences::default()
+        };
+        examen.escenas(&fabrica, prefs, zoom, reducido);
     }
+    examen.sin_cada_dato();
+    examen.otros_ajustes();
+    examen.diez_minutos();
 }
 
 #[test]
@@ -167,4 +143,7 @@ fn escenas_en_png() {
     }
 }
 
+mod cuadro;
+mod exigencias;
+use exigencias::Examen;
 mod revision3_contrato;

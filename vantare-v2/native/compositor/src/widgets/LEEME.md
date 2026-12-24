@@ -49,8 +49,19 @@ Siempre por la cola, desde `vantare-v2/native`, con `VANTARE_SIN_GRAFICOS=1`:
 
     pwsh -NoProfile -File scripts/compilar.ps1 cargo test -p vantare-compositor --lib widgets
 
-`widgets/pruebas.rs` ya le exige a tu widget, sin que escribas nada: sus
-`escenas`, foto vacía, pausa, sin fuente, 100 coches, dos idiomas y tres zooms.
+Al registrarlo, `widgets/pruebas.rs` ya le exige esto; cada fallo dice qué hacer:
+- se oculta del todo con `en_garaje` y enseña entero el texto de `sin_datos`;
+- lo pintado cabe en `tamano()` (con la pausa) y al 150 % crece todo por igual;
+- **sin cada dato de la foto, uno a uno y en todas tus escenas:** ni pánico, ni un
+  cero inventado, ni el mismo texto que con él. Por eso tus `escenas` tienen que
+  traer todos los datos que enseñas: lo que no esté en ninguna no se comprueba;
+- foto vacía, pausa, sin fuente, 100 coches, dos idiomas, tres zooms, movimiento
+  reducido y cada opción de sus ajustes cambiada en marcha (las listas de
+  columnas, no: pruébalas tú);
+- diez minutos a su frecuencia sin que el modelo crezca ni el motor lo rechace.
+
+Solo tus pruebas y las exigencias: `cargo test --release ... --lib widgets`
+(unos 30 s).
 En tu `pruebas.rs` van **una prueba por opción** de sus ajustes, los valores
 antiguos, los datos raros propios y la pausa. En el servidor no se abre ninguna
 ventana ni se usa la gráfica: solo WARP.

@@ -19,7 +19,7 @@ export async function checkHomeDensity(original: Page, base: string) {
       ] as const
     ).map((size) => ({ scene, adapter, size })),
   );
-  async function run({ scene, adapter, size }: (typeof jobs)[number]) {
+  const run = async ({ scene, adapter, size }: (typeof jobs)[number]) => {
     const [width, height] = size;
     const at = `${scene} ${width}×${height}`;
     // Un contexto por caso: el reloj falso es del contexto, y cerrar la página
@@ -106,7 +106,7 @@ export async function checkHomeDensity(original: Page, base: string) {
     } finally {
       await context.close();
     }
-  }
+  };
   const queue = [...jobs];
   // Todos los fallos, no el primero: al cerrar antes, los demás lo tapaban.
   const failures: unknown[] = [];

@@ -72,19 +72,18 @@ func stopTyres(input *Input, stints []uint32, fixed []FixedStop) ([]TyreBounds, 
 }
 
 func stopBounds(input *Input, stints []uint32, fixed []FixedStop) ([]StopBounds, error) {
-	fuel, ve, err := scalarResources(input)
+	res, err := scalarResources(input)
 	if err != nil {
 		return nil, err
 	}
-	plan, invalid := newFixedPlan(fixed, fuel, ve)
+	plan, invalid := newFixedPlan(fixed, &res)
 	if invalid != nil {
 		return nil, invalid
 	}
-	fuelBounds := resourceBounds(fuel, stints, func(i int) *int64 { n, _ := plan.at(i); return n })
-	veBounds := resourceBounds(ve, stints, func(i int) *int64 { _, n := plan.at(i); return n })
-	out := make([]StopBounds, len(fuelBounds))
+	fuel, ve := resourceBounds(&res, 0, stints, plan), resourceBounds(&res, 1, stints, plan)
+	out := make([]StopBounds, len(fuel))
 	for i := range out {
-		out[i] = StopBounds{fuelBounds[i], veBounds[i]}
+		out[i] = StopBounds{fuel[i], ve[i]}
 	}
 	return out, nil
 }
@@ -107,7 +106,9 @@ func amounts(s *span) *AmountRange {
 	return &AmountRange{amount(s.lo), amount(s.hi)}
 }
 
-func resourceBounds(r resource, stints []uint32, fixed func(int) *int64) []ResourceBounds {
+func resourceBounds(res *resources, k int, stints []uint32, plan fixedPlan) []ResourceBounds {
+	r := res[k]
+	fixed := func(stop int) *int64 { return plan.at(stop)[k] }
 	stops := max(len(stints)-1, 0)
 	used := func(stint int) int64 { return int64(stints[stint]) * r.perLap }
 

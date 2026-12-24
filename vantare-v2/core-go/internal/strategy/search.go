@@ -257,7 +257,7 @@ func solveExtended(ctx context.Context, original *Input, fixedList []FixedStop, 
 	if err != nil {
 		return none, err
 	}
-	fixed, invalid := newFixedPlan(fixedList, m.res[0], m.res[1])
+	fixed, invalid := newFixedPlan(fixedList, &m.res)
 	if invalid != nil {
 		return none, invalid
 	}
@@ -441,7 +441,7 @@ search:
 						if max := input.EventRules.MaxPitStops; max != nil && stop >= *max {
 							continue
 						}
-						fixedFuel, fixedVE := fixed.at(stop)
+						amounts := fixed.at(stop)
 						// Con las ruedas fijadas solo se prueba eso.
 						options := m.tyres.next(after.tyre)
 						if change := fixed.tyres(stop); change != nil {
@@ -452,10 +452,10 @@ search:
 							}
 						}
 						for _, option := range options {
-							firstF, lastF := m.res[0].amounts(after.tank[0], fixedFuel)
+							firstF, lastF := m.res[0].amounts(after.tank[0], amounts[0])
 							for nf := firstF; nf <= lastF; nf++ {
 								f := nf * m.res[0].step
-								firstV, lastV := m.res[1].amounts(after.tank[1], fixedVE)
+								firstV, lastV := m.res[1].amounts(after.tank[1], amounts[1])
 								for nv := firstV; nv <= lastV; nv++ {
 									v := nv * m.res[1].step
 									work++

@@ -97,7 +97,7 @@ func solveInternal(ctx context.Context, input *Input, fixed []FixedStop, partial
 
 type scalarStep struct {
 	prev        *scalarStep
-	fuel, ve    int64
+	load        pair
 	count, lap  uint32
 	changeTyres bool
 }
@@ -106,23 +106,21 @@ type scalarStep struct {
 type scalarNode struct {
 	path                           *scalarStep
 	green, degradation, pit, total F64
-	fuel, ve                       int64
+	tank                           pair
 	stops                          int
-	age                            uint32
-	windows                        uint16
+	windows, age                   uint32
 }
 
 // La clave lleva todo lo que decide el futuro de un plan, también la edad de
 // las ruedas.
 type scalarKey struct {
-	fuel, ve int64
-	stops    int
-	windows  uint16
-	age      uint32
+	tank         pair
+	stops        int
+	windows, age uint32
 }
 
 func (n *scalarNode) key() scalarKey {
-	return scalarKey{n.fuel, n.ve, n.stops, n.windows, n.age}
+	return scalarKey{n.tank, n.stops, n.windows, n.age}
 }
 
 // lapNodes son los planes que llegan a una vuelta. Se reciclan al pasarla.
@@ -132,7 +130,7 @@ type lapNodes struct {
 }
 
 func compareKeys(a, b scalarKey) int {
-	return cmp.Or(cmp.Compare(a.fuel, b.fuel), cmp.Compare(a.ve, b.ve), cmp.Compare(a.stops, b.stops),
+	return cmp.Or(cmp.Compare(a.tank[0], b.tank[0]), cmp.Compare(a.tank[1], b.tank[1]), cmp.Compare(a.stops, b.stops),
 		cmp.Compare(a.windows, b.windows), cmp.Compare(a.age, b.age))
 }
 
@@ -141,7 +139,7 @@ func comparePaths(a, b *scalarStep) int {
 	if a == b {
 		return 0
 	}
-	return cmp.Or(comparePaths(a.prev, b.prev), cmp.Compare(a.lap, b.lap), cmp.Compare(a.fuel, b.fuel), cmp.Compare(a.ve, b.ve))
+	return cmp.Or(comparePaths(a.prev, b.prev), cmp.Compare(a.lap, b.lap), cmp.Compare(a.load[0], b.load[0]), cmp.Compare(a.load[1], b.load[1]))
 }
 
 // compareScalar: tiempo con tolerancia, menos paradas y paradas más tempranas.
@@ -154,13 +152,13 @@ func compareScalar(l, r *scalarNode) int {
 	return cmp.Or(cmp.Compare(l.stops, r.stops), comparePaths(l.path, r.path))
 }
 
-func scalarResources(input *Input) (fuel, ve resource, err error) {
-	fuel, err = newResource(float64(input.FuelCapacityLiters.Value), float64(input.FuelPerLapLiters.Value),
+func scalarResources(input *Input) (res resources, err error) {
+	res[0], err = newResource(float64(input.FuelCapacityLiters.Value), float64(input.FuelPerLapLiters.Value),
 		float64(input.Discretization.FuelLiters), input.FuelReserve, input.RaceLaps)
 	if err != nil {
 		return
 	}
-	ve, err = newResource(float64(input.VECapacityPercent.Value), float64(input.VEPerLapPercent.Value),
+	res[1], err = newResource(float64(input.VECapacityPercent.Value), float64(input.VEPerLapPercent.Value),
 		float64(input.Discretization.VEPercent), input.VirtualEnergyReserve, input.RaceLaps)
 	return
 }
@@ -178,17 +176,17 @@ func solveScalar(done <-chan struct{}, input *Input, fixedList []FixedStop, part
 	if err := input.Validate(); err != nil {
 		return none, err
 	}
-	fuel, ve, err := scalarResources(input)
+	res, err := scalarResources(input)
 	if err != nil {
 		return none, err
 	}
-	fixed, invalid := newFixedPlan(fixedList, fuel, ve)
+	fixed, invalid := newFixedPlan(fixedList, &res)
 	if invalid != nil {
 		return none, invalid
 	}
 	// El atajo de una sola decisión no sabe de cantidades fijadas.
 	if len(fixed) == 0 {
-		result, ok, err := singleFuelDecision(done, input, fuel, ve, deadlineMillis)
+		result, ok, err := singleFuelDecision(done, input, &res, deadlineMillis)
 		if err != nil {
 			if partial && err.Error() == overdue {
 				return solverOutcome(ResultV2{}, NotProven, 0, "deadline_exceeded"), nil
@@ -213,12 +211,13 @@ func solveScalar(done <-chan struct{}, input *Input, fixedList []FixedStop, part
 	deadline := limit{time.Now(), deadlineMillis}
 	work, iterations := 0, 0
 	frontier := make([]*lapNodes, input.RaceLaps+1)
-	frontier[0] = &lapNodes{nodes: []scalarNode{{fuel: fuel.capacity, ve: ve.capacity}}}
+	frontier[0] = &lapNodes{nodes: []scalarNode{{tank: res.capacity()}}}
 	var spare []*lapNodes
 	var best *scalarNode
 	var bestLast uint32
 	reason := ""
 	rules := &input.EventRules
+	perLap, reserve := res.perLap(), res.reserve()
 	base, degradation := float64(input.BaseLapSeconds.Value), float64(input.DegradationPerLapSeconds.Value)
 	allWindows := uint32(1)<<len(rules.RequiredWindows) - 1
 	// Parada de prueba: solo se copia si el plan se queda en la frontera.
@@ -243,7 +242,7 @@ search:
 		for i := range current.nodes {
 			node := &current.nodes[i]
 			remaining := input.RaceLaps - lap
-			most := min(fuel.maxLaps(node.fuel, remaining), ve.maxLaps(node.ve, remaining))
+			most := min(res[0].maxLaps(node.tank[0], remaining), res[1].maxLaps(node.tank[1], remaining))
 			if input.TyreLifeLaps.Value > 0 {
 				// A las ruedas les queda su vida menos lo ya rodado.
 				life, err := tyreLifeLaps(input)
@@ -271,22 +270,16 @@ search:
 				}
 				end := lap + count
 				after := *node
-				after.fuel -= int64(count) * fuel.perLap
-				after.ve -= int64(count) * ve.perLap
-				laps := float64(count)
-				after.green += F64(laps * base)
-				after.degradation += F64(float64(degradation*laps) * float64(count-1) / 2)
-				if node.age > 0 {
-					// Ruedas sin cambiar: cada vuelta pierde además por su edad.
-					after.degradation += F64(float64(degradation*laps) * float64(node.age))
-				}
+				after.tank = after.tank.minus(perLap.times(int64(count)))
+				after.green += F64(float64(count) * base)
+				after.degradation = tyreWear(after.degradation, degradation, count, node.age)
 				after.total = after.green + after.degradation + after.pit + input.Formation.Seconds.Value
 				if !finite(float64(after.total)) {
 					return none, errors.New("overflow: tiempo total")
 				}
 				if end == input.RaceLaps {
 					stops := after.stops
-					if after.fuel < fuel.reserve || after.ve < ve.reserve || stops < len(fixed) || uint32(after.windows) != allWindows ||
+					if !reserve.fits(after.tank) || stops < len(fixed) || after.windows != allWindows ||
 						(rules.MinPitStops != nil && stops < *rules.MinPitStops) || (rules.MaxPitStops != nil && stops > *rules.MaxPitStops) {
 						continue
 					}
@@ -311,15 +304,15 @@ search:
 				}
 				// Lo fijado depende del número de parada, que ya está en la clave.
 				index := after.stops
-				fixedFuel, fixedVE := fixed.at(index)
+				amounts := fixed.at(index)
 				// El cálculo escalar monta ruedas nuevas salvo que esté fijado.
 				change := !fixed.keepsTyres(index)
-				firstF, lastF := fuel.amounts(after.fuel, fixedFuel)
+				firstF, lastF := res[0].amounts(after.tank[0], amounts[0])
 				for nf := firstF; nf <= lastF; nf++ {
-					f := nf * fuel.step
-					firstV, lastV := ve.amounts(after.ve, fixedVE)
+					f := nf * res[0].step
+					firstV, lastV := res[1].amounts(after.tank[1], amounts[1])
 					for nv := firstV; nv <= lastV; nv++ {
-						v := nv * ve.step
+						v := nv * res[1].step
 						work++
 						if work > maxWork {
 							if err := stop("candidate_budget_exhausted", exhausted); err != nil {
@@ -339,8 +332,8 @@ search:
 							}
 						}
 						next := after
-						next.fuel += f
-						next.ve += v
+						load := pair{f, v}
+						next.tank = next.tank.plus(load)
 						next.age = 0
 						if !change {
 							next.age = node.age + count
@@ -350,7 +343,7 @@ search:
 						seconds := F64(stopped)
 						next.pit += seconds
 						next.total += seconds
-						*probe = scalarStep{node.path, f, v, count, end, change}
+						*probe = scalarStep{node.path, load, count, end, change}
 						next.path = probe
 						target := frontier[end]
 						if target == nil {
@@ -389,7 +382,7 @@ search:
 	var result ResultV2
 	if best != nil {
 		result = best.result(input, bestLast)
-		if err := result.balance(fuel, ve); err != nil {
+		if err := result.balance(&res); err != nil {
 			return none, err
 		}
 	}
@@ -413,16 +406,16 @@ func (n *scalarNode) result(input *Input, last uint32) ResultV2 {
 	out.Stints[n.stops] = last
 	for i, s := n.stops-1, n.path; s != nil; i, s = i-1, s.prev {
 		out.Stints[i] = s.count
-		out.PitStops[i] = PitStop{s.lap, F64(amount(s.fuel)), F64(amount(s.ve)), s.changeTyres, input.PitCost.ServiceMode}
+		out.PitStops[i] = PitStop{s.lap, F64(amount(s.load[0])), F64(amount(s.load[1])), s.changeTyres, input.PitCost.ServiceMode}
 	}
 	return out
 }
 
 // balance calcula la salida mínima y lo que queda al final.
-func (r *ResultV2) balance(fuel, ve resource) error {
+func (r *ResultV2) balance(res *resources) error {
 	used, service := make([]pair, len(r.Stints)), make([]pair, len(r.PitStops))
 	for i, laps := range r.Stints {
-		used[i] = pair{int64(laps) * fuel.perLap, int64(laps) * ve.perLap}
+		used[i] = res.perLap().times(int64(laps))
 	}
 	var err error
 	for i, p := range r.PitStops {
@@ -430,7 +423,7 @@ func (r *ResultV2) balance(fuel, ve resource) error {
 			return err
 		}
 	}
-	start, left := minimumLoad(used, service, pair{fuel.reserve, ve.reserve})
+	start, left := minimumLoad(used, service, res.reserve())
 	r.FuelStartLiters, r.VEStartPercent = F64(amount(start[0])), F64(amount(start[1]))
 	r.FuelRemainingLiters, r.VERemainingPercent = F64(amount(left[0])), F64(amount(left[1]))
 	return nil
@@ -438,10 +431,10 @@ func (r *ResultV2) balance(fuel, ve resource) error {
 
 // singleFuelDecision es el atajo exacto de Go: abrir otro tramo cuesta más
 // tránsito que el máximo servicio que podría evitar.
-func singleFuelDecision(done <-chan struct{}, input *Input, fuel, ve resource, deadlineMillis int64) (ResultV2, bool, error) {
+func singleFuelDecision(done <-chan struct{}, input *Input, res *resources, deadlineMillis int64) (ResultV2, bool, error) {
 	var none ResultV2
-	rules := &input.EventRules
-	if fuel.capacity == 0 || ve.capacity != 0 || input.DegradationPerLapSeconds.Value != 0 || input.PitCost.TyreSeconds.Value != 0 ||
+	rules, fuel := &input.EventRules, &res[0]
+	if fuel.capacity == 0 || res[1].capacity != 0 || input.DegradationPerLapSeconds.Value != 0 || input.PitCost.TyreSeconds.Value != 0 ||
 		rules.MinPitStops != nil || rules.MaxPitStops != nil || len(rules.RequiredWindows) > 0 ||
 		float64(input.PitCost.TransitSeconds.Value) <= float64(input.FuelCapacityLiters.Value)/float64(input.PitCost.RefuelRateLPerS.Value) {
 		return none, false, nil
@@ -523,6 +516,6 @@ func singleFuelDecision(done <-chan struct{}, input *Input, fuel, ve resource, d
 	if !finite(float64(e.TotalSeconds)) {
 		return none, false, errors.New("overflow: tiempo total")
 	}
-	err := result.balance(fuel, ve)
+	err := result.balance(res)
 	return result, true, err
 }

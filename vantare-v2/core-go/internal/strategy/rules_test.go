@@ -234,3 +234,37 @@ func TestFixedTyreChangeMountsAnotherSet(t *testing.T) {
 		}
 	}
 }
+
+// Los atajos también miran la cancelación.
+func TestShortcutsStopWhenCancelled(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	input := twelveLaps(t)
+	res, err := scalarResources(&input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	input.DegradationPerLapSeconds, input.PitCost.TyreSeconds = ManualScalar(0), ManualScalar(0)
+	if _, ok, err := singleFuelDecision(context.Background().Done(), &input, &res, -1); !ok || err != nil {
+		t.Fatal("la entrada no usa el atajo", err)
+	}
+	if _, _, err := singleFuelDecision(ctx.Done(), &input, &res, -1); err != errCancelled {
+		t.Error("una sola decisión:", err)
+	}
+	m, err := newModel(&input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := trimLastPit(ctx.Done(), m, ReplayResult{}, limit{millis: -1}); err != errCancelled {
+		t.Error("recorte de la última parada:", err)
+	}
+}
+
+// El replay no engorda el paso: 200 niveles caben y 201 no.
+func TestServiceGridStopsAt200Levels(t *testing.T) {
+	for capacity, want := range map[float64]bool{100: true, 100.5: false} {
+		if _, err := newResource(capacity, 1, 0.5, nil, 10); (err == nil) != want {
+			t.Error(capacity, err)
+		}
+	}
+}

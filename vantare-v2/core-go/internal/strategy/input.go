@@ -111,6 +111,9 @@ func (i Input) MarshalJSON() ([]byte, error) {
 
 func (i *Input) UnmarshalJSON(data []byte) error { return unmarshalStrict(data, i) }
 
+// reserves son las reservas pedidas, en el orden de pair.
+func (i *Input) reserves() [2]any { return [2]any{i.FuelReserve, i.VirtualEnergyReserve} }
+
 // InputFromValue es serde_json::from_value::<Input>.
 func InputFromValue(v any) (Input, error) {
 	var input Input

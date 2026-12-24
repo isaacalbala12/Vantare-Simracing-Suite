@@ -210,7 +210,7 @@ func replayModel(m *model, decision *DecisionVector, initial *load, complete boo
 	if r.tank, err = unitsOf(F64(start[0]), F64(start[1])); err != nil {
 		return none, err
 	}
-	if err := require(r.tank.fits(m.capacity()), "initial load exceeds capacity"); err != nil {
+	if err := require(r.tank.fits(m.res.capacity()), "initial load exceeds capacity"); err != nil {
 		return none, err
 	}
 	result := ReplayResult{ContractVersion: "strategy.solver.replay.v1", Evaluation: r.evaluation}
@@ -272,7 +272,7 @@ func replayModel(m *model, decision *DecisionVector, initial *load, complete boo
 			continue
 		}
 		pit := decision.PitStops[index]
-		if err := require(r.tank.plus(l.service[index]).fits(m.capacity()), "pit service exceeds capacity"); err != nil {
+		if err := require(r.tank.plus(l.service[index]).fits(m.res.capacity()), "pit service exceeds capacity"); err != nil {
 			return none, err
 		}
 		following := &decision.Stints[index+1]

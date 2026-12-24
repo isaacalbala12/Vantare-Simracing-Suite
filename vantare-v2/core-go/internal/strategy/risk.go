@@ -102,7 +102,7 @@ func envelope(input *Input, resources bool) Input {
 }
 
 func riskActive(expected, worst *model) bool {
-	return expected.res[0].perLap != worst.res[0].perLap || expected.res[1].perLap != worst.res[1].perLap ||
+	return expected.res.perLap() != worst.res.perLap() ||
 		totalCmp(float64(expected.input.TyreLifeLaps.Value), float64(worst.input.TyreLifeLaps.Value)) != 0
 }
 
@@ -176,8 +176,6 @@ func hardRisks(m *model, decision *DecisionVector) ([]SolverRisk, error) {
 func (m *model) initial() [2]*Scalar {
 	return [2]*Scalar{m.dims.InitialFuelLiters, m.dims.InitialVEPercent}
 }
-
-func (m *model) capacity() pair { return pair{m.res[0].capacity, m.res[1].capacity} }
 
 // initialLoad es la carga inicial configurada, o el depósito lleno.
 func (m *model) initialLoad() load {

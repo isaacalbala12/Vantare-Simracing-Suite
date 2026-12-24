@@ -13,6 +13,7 @@ use vantare_domain::widget_settings::track_map::Settings;
 use vantare_domain::{SessionKind, Snapshot};
 
 use super::Momento;
+use super::pistas::Espera;
 use crate::comun::obra::partir;
 use crate::comun::pausa::{Foto, Pausa, letrero};
 
@@ -23,7 +24,7 @@ pub const ORIGEN: (f32, f32) = ((320.0 - 320.0 * ESCALA) / 2.0, 32.0);
 /// Una lista admite 128; con más, el motor rechazaría la foto entera. De la pista
 /// bastan 1024 puntos: el dibujo no llega a mil píxeles de contorno.
 const MAX_COCHES: usize = 120;
-const MAX_PUNTOS: usize = 1024;
+pub const MAX_PUNTOS: usize = 1024;
 /// Letras del aviso que caben en una línea.
 const CABEN: usize = 44;
 
@@ -43,9 +44,9 @@ impl Ajustes {
     }
 }
 
-/// La geometría de esta foto: solo la de la demostración, y solo si la foto es
-/// exactamente una de las suyas (`track_map/scene.rs`). Nunca por el nombre.
-pub fn trazado(foto: &Snapshot) -> Option<Geometry<'static>> {
+/// La geometría de la demostración, y solo si la foto es exactamente una de las
+/// suyas (`track_map/scene.rs`). La de verdad la da `Pistas`.
+pub fn de_la_demo(foto: &Snapshot) -> Option<Geometry<'static>> {
     static DEMO: OnceLock<Vec<Snapshot>> = OnceLock::new();
     let demo = DEMO.get_or_init(|| {
         let texto = include_str!("../../../../ui/fixtures/track-map-design-system.sequence.json");
@@ -70,10 +71,13 @@ pub fn trazado(foto: &Snapshot) -> Option<Geometry<'static>> {
 struct Contenido {
     vm: ViewModel,
     rotulos: [String; 3],
+    espera: Espera,
 }
 
 #[derive(Default)]
 pub struct Memoria {
+    /// Qué falta para tener trazado.
+    pub espera: Espera,
     pausa: Pausa<Ajustes, Contenido>,
 }
 
@@ -85,9 +89,11 @@ impl Memoria {
         a: &Ajustes,
         momento: Momento,
     ) -> Value {
+        let espera = self.espera;
         let calcular = |f: &Snapshot, a: &Ajustes| Contenido {
             vm: project_with_geometry(f, a.prefs, trazado),
             rotulos: rotulos(f, a),
+            espera,
         };
         let (c, pausa) = self.pausa.pintar(foto, a, momento.ahora, calcular);
         modelo(&c, pausa, a, momento.zoom)
@@ -138,12 +144,20 @@ fn modelo(c: &Contenido, pausa: bool, a: &Ajustes, zoom: f32) -> Value {
             })
         })
         .collect();
-    let pie = match (propio, vm.outline.is_empty(), a.prefs.es()) {
+    let pie = match (propio, vm.outline.is_empty(), c.espera) {
         (true, ..) => yo.as_str(),
-        (_, true, true) => "Esperando trazado de la pista",
-        (_, true, false) => "Waiting for track layout",
-        (_, false, true) => "Coches por clase",
-        (_, false, false) => "Cars by class",
+        (_, false, _) => a.prefs.dice("Coches por clase", "Cars by class"),
+        (_, _, Espera::Datos) => a
+            .prefs
+            .dice("Esperando trazado de la pista", "Waiting for track layout"),
+        (_, _, Espera::Meta) => a.prefs.dice(
+            "Aprendiendo el circuito: da una vuelta completa",
+            "Learning the track: drive one full lap",
+        ),
+        (_, _, Espera::EstaVuelta) => a.prefs.dice(
+            "Aprendiendo el circuito: sale al acabar esta vuelta",
+            "Learning the track: ready when this lap ends",
+        ),
     };
     let mut m = json!({
         "en_garaje": false,
@@ -212,6 +226,7 @@ pub fn modelo_de_texto(texto: &str, a: &Ajustes) -> Value {
     let contenido = Contenido {
         vm: project_with_geometry(&nada, a.prefs, None),
         rotulos: rotulos(&nada, a),
+        espera: Espera::Datos,
     };
     let mut m = modelo(&contenido, false, a, 1.0);
     if !texto.is_empty() {

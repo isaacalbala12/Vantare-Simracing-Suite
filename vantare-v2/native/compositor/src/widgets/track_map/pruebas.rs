@@ -107,7 +107,7 @@ fn con_estado(foto: &Snapshot, estado: SourceState) -> Snapshot {
 
 /// Lo que no está en la referencia, para mirarlo: sale con las fotos de
 /// `referencia_en_png`, en `otras`.
-fn guardar_otras(fotos: &[(&str, Box<dyn Widget>, Value, f32)]) {
+fn guardar_otras<N: std::fmt::Display>(fotos: &[(N, Box<dyn Widget>, Value, f32)]) {
     let Ok(pedido) = std::env::var("VANTARE_FOTOS_WIDGET") else {
         return;
     };
@@ -522,4 +522,356 @@ fn con_muchos_coches_el_tuyo_se_queda() {
         assert!(coches.iter().any(|c| c["propio"] == true), "{vuelta}");
         f.state.cars.reverse();
     }
+}
+
+// ------------------------------------------------------- de dónde sale el trazado
+
+type Puntos = Vec<(f64, f64)>;
+
+/// Los puntos del trazado de un circuito del paquete.
+fn de(trazado: &str) -> (f64, Puntos) {
+    let (.., largo, puntos) = pistas::todas()
+        .find(|p| p.1 == trazado)
+        .expect("en el paquete");
+    (largo, puntos)
+}
+
+/// Una foto en ese circuito, con el coche propio en su sitio a `d` metros de meta.
+fn en_pista(nombre: &str, largo: f64, puntos: &[(f64, f64)], d: f64) -> Snapshot {
+    let mut f = foto(1, puntos, 0);
+    f.state.session.track_name = Reliable(nombre.into());
+    f.state.session.track_length_m = Reliable(largo);
+    let en = d / largo * puntos.len() as f64;
+    let (a, b) = (
+        puntos[en as usize % puntos.len()],
+        puntos[(en as usize + 1) % puntos.len()],
+    );
+    let k = en.fract();
+    let yo = &mut f.state.cars[0];
+    yo.in_pits = Reliable(false);
+    yo.lap_distance_m = Reliable(d % largo);
+    yo.pose = Reliable(Pose {
+        x_m: a.0 + (b.0 - a.0) * k,
+        y_m: a.1 + (b.1 - a.1) * k,
+        ..Pose::default()
+    });
+    f
+}
+
+fn hay(m: &Value) -> bool {
+    m["pista"].as_array().is_some_and(|p| !p.is_empty())
+}
+
+/// Conduce de `desde` a `hasta` a 60 m/s y 30 fotos por segundo, con la distancia
+/// cada 200 ms, como LMU. Da el último modelo.
+fn conducir(
+    w: &mut dyn Widget,
+    (nombre, largo, puntos): (&str, f64, &[(f64, f64)]),
+    (desde, hasta): (f64, f64),
+    cambio: impl Fn(&mut Snapshot, f64),
+) -> Value {
+    let mut m = Value::Null;
+    for i in 0..((hasta - desde) / 2.0) as usize {
+        let d = desde + i as f64 * 2.0;
+        let mut f = en_pista(nombre, largo, puntos, d);
+        f.state.cars[0].lap_distance_m = Reliable((d / 12.0).floor() * 12.0 % largo);
+        cambio(&mut f, d);
+        m = w.modelo(&f, en(d / 60.0));
+    }
+    m
+}
+
+/// Con el nombre del recinto o el del trazado sale el suyo, cerrado y sin picos, con
+/// la longitud que declara el juego (la trazada recorta las curvas).
+#[test]
+fn cada_circuito_sale_al_detectarlo() {
+    for (recinto, trazado, largo, puntos) in pistas::todas() {
+        let n = puntos.len();
+        let tramo = |i: usize| {
+            let (a, b) = (puntos[i % n], puntos[(i + 1) % n]);
+            (b.0 - a.0, b.1 - a.1)
+        };
+        let mide: f64 = (0..n).map(|i| tramo(i).0.hypot(tramo(i).1)).sum();
+        assert!((-0.02..0.005).contains(&(mide / largo - 1.0)), "{trazado}");
+        assert!(n <= 1024, "{trazado}");
+        for i in 0..n {
+            let ((ax, ay), (bx, by)) = (tramo(i), tramo(i + 1));
+            assert!(ax.hypot(ay) < 15.0, "{trazado}: hueco en {i}");
+            let giro = (ax * by - ay * bx).atan2(ax * bx + ay * by).to_degrees();
+            assert!(giro.abs() < 40.0, "{trazado}: pico de {giro} en {i}");
+        }
+        for nombre in [recinto, trazado, &trazado.to_uppercase()] {
+            // En el garaje, antes de salir y sin saber dónde está el coche.
+            let mut f = en_pista(nombre, largo, &puntos, 0.0);
+            f.state.cars[0].in_pits = Reliable(true);
+            f.state.cars[0].pose = Unavailable;
+            let mut w = widget(&fabrica());
+            let m = w.modelo(&f, en(0.0));
+            let esperado = ver(&f, &puntos, &fabrica());
+            // En `ver` el circuito se llama «Prueba»: aquí se compara lo dibujado.
+            assert!(hay(&m) && !hay(&esperado), "{nombre}");
+            let geometria = Geometry {
+                track_name: nombre,
+                ..geometria(&puntos)
+            };
+            let vm = project_with_geometry(&f, Preferences::default(), Some(&geometria));
+            assert_eq!(m["pista"][0].as_f64(), Some(vm.outline[0].x), "{nombre}");
+            assert_eq!(m["pista"].as_array().map(Vec::len), Some(2 * n), "{nombre}");
+            assert!(hay(
+                &w.modelo(&en_pista(nombre, largo, &puntos, 900.0), en(0.1))
+            ));
+        }
+    }
+    // Las tildes llegan como llegan.
+    let (largo, puntos) = de("Autódromo José Carlos Pace");
+    let f = en_pista(
+        "Aut\u{fffd}dromo Jos\u{fffd} Carlos Pace",
+        largo,
+        &puntos,
+        0.0,
+    );
+    assert!(hay(&widget(&fabrica()).modelo(&f, en(0.0))));
+}
+
+/// Dos trazados del mismo recinto se distinguen por la longitud, o son el mismo.
+#[test]
+fn los_trazados_de_un_recinto_no_se_confunden() {
+    let todas: Vec<_> = pistas::todas().collect();
+    for (i, a) in todas.iter().enumerate() {
+        for b in todas[i + 1..].iter().filter(|b| a.0 == b.0) {
+            assert!((a.2 - b.2).abs() > 30.0 || a.3 == b.3, "{} y {}", a.1, b.1);
+        }
+    }
+}
+
+/// Otra variante, otra longitud o un coche que va por otro sitio: no se enseña.
+#[test]
+fn nunca_un_circuito_equivocado() {
+    let (largo, monza) = de("Autodromo Nazionale Monza");
+    for (nombre, largo) in [
+        ("Autodromo Nazionale Monza Junior", largo),
+        ("Autodromo Nazionale Monza", largo - 20.0),
+        ("Autodromo", largo),
+        ("Autodromo Nazionale Monza", f64::NAN),
+        ("Silverstone Grand Prix Circuit - ELMS", 5869.2),
+        ("Paul Ricard Circuit", 5698.6),
+        ("Lusail International Circuit", 5405.4),
+        ("", largo),
+    ] {
+        let m = widget(&fabrica()).modelo(&en_pista(nombre, largo, &monza, 50.0), en(0.0));
+        assert!(!hay(&m), "{nombre} {largo}");
+    }
+    let mut sin = en_pista("Autodromo Nazionale Monza", largo, &monza, 50.0);
+    sin.state.session.track_length_m = Unavailable;
+    assert!(!hay(&widget(&fabrica()).modelo(&sin, en(0.0))));
+    // Mismo nombre y longitud, pero el asfalto es otro: ni un instante en pantalla.
+    let (spa, otro) = de("Circuit de Spa-Francorchamps");
+    let otro: Puntos = otro
+        .iter()
+        .map(|p| (p.0 * largo / spa, p.1 * largo / spa))
+        .collect();
+    let mut w = widget(&fabrica());
+    let pista = ("Autodromo Nazionale Monza", largo, &otro[..]);
+    for hasta in [1002.0, 1030.0, 1300.0] {
+        assert!(!hay(&conducir(&mut *w, pista, (1000.0, hasta), |_, _| {})));
+    }
+    // Descartado, se aprende como cualquier otro.
+    let m = conducir(&mut *w, pista, (1300.0, 2.0 * largo + 60.0), |_, _| {});
+    assert!(hay(&m));
+}
+
+/// Una foto rara con el coche ya comprobado no apaga el mapa.
+#[test]
+fn una_foto_rara_no_apaga_el_mapa() {
+    let (largo, puntos) = de("Fuji Speedway Classic");
+    let mut w = widget(&fabrica());
+    let mut f = en_pista("Fuji Speedway", largo, &puntos, 700.0);
+    assert!(hay(&w.modelo(&f, en(0.0))));
+    f.state.cars[0].lap_distance_m = Reliable(3000.0);
+    assert!(hay(&w.modelo(&f, en(0.1))));
+    f.state.cars[0].lap_distance_m = Reliable(700.0);
+    assert!(hay(&w.modelo(&f, en(5.0))));
+}
+
+/// Un circuito que no está sale al acabar la primera vuelta entera, y es el de verdad.
+#[test]
+fn aprende_el_circuito_que_falta() {
+    let medidor = letra();
+    let (largo, puntos) = de("Circuit of the Americas");
+    let pista = ("Circuito nuevo", largo, &puntos[..]);
+    for (language, meta, esta) in [
+        (
+            Language::Es,
+            "Aprendiendo el circuito: da una vuelta completa",
+            "Aprendiendo el circuito: sale al acabar esta vuelta",
+        ),
+        (
+            Language::En,
+            "Learning the track: drive one full lap",
+            "Learning the track: ready when this lap ends",
+        ),
+    ] {
+        let mut w = widget_en(&fabrica(), language);
+        let m = conducir(&mut *w, pista, (3000.0, largo - 10.0), |_, _| {});
+        assert_eq!(m["pie"], meta);
+        assert!(textos(&pintar(&*w, &m, &medidor), &medidor).contains(&meta.to_owned()));
+        let m = conducir(
+            &mut *w,
+            pista,
+            (largo - 10.0, 2.0 * largo - 10.0),
+            |_, _| {},
+        );
+        assert!(!hay(&m));
+        assert_eq!(m["pie"], esta);
+        assert!(textos(&pintar(&*w, &m, &medidor), &medidor).contains(&esta.to_owned()));
+        let m = conducir(
+            &mut *w,
+            pista,
+            (2.0 * largo - 10.0, 2.0 * largo + 30.0),
+            |_, _| {},
+        );
+        assert_eq!(
+            m["pie"],
+            if language == Language::Es {
+                "Tú P1"
+            } else {
+                "You P1"
+            }
+        );
+        // Lo aprendido cae sobre el de verdad: 3 m son menos de medio píxel.
+        let mut memoria = pistas::Pistas::default();
+        for i in 0..(largo * 1.02) as usize {
+            memoria.mirar(
+                &en_pista(pista.0, largo, &puntos, largo - 50.0 + i as f64),
+                0.0,
+            );
+        }
+        let f = en_pista(pista.0, largo, &puntos, 0.0);
+        let aprendido = memoria.mirar(&f, 0.0).0.expect("aprendido");
+        assert!(aprendido.len() <= 1024);
+        for p in &puntos {
+            let cerca = aprendido
+                .iter()
+                .map(|q| (p.0 - q.0).hypot(p.1 - q.1))
+                .fold(f64::MAX, f64::min);
+            assert!(cerca < 6.0, "a {cerca} m");
+        }
+        // Sigue en la sesión siguiente del mismo circuito, y no en otro.
+        let mut f = en_pista(pista.0, largo, &puntos, 0.0);
+        f.state.session.id.0 += 1;
+        assert!(hay(&w.modelo(&f, en(0.0))));
+        f.state.session.track_name = Reliable("Otro".into());
+        assert!(!hay(&w.modelo(&f, en(0.0))));
+    }
+}
+
+/// Boxes, teletransportes, atajos, sesión nueva o marcha atrás: esa vuelta no vale. La
+/// pausa no la estropea.
+#[test]
+fn una_vuelta_rota_no_da_trazado() {
+    let (largo, puntos) = de("Circuit de Barcelona");
+    let pista = ("Circuito nuevo", largo, &puntos[..]);
+    let medio = 1.5 * largo;
+    type Caso<'a> = (&'a str, bool, &'a dyn Fn(&mut Snapshot, f64));
+    let casos: [Caso<'_>; 8] = [
+        ("limpia", true, &|_, _| {}),
+        ("pausa", true, &|f, d| {
+            if (medio..medio + 60.0).contains(&d) {
+                f.state.source_state = SourceState::Paused;
+            }
+        }),
+        ("boxes", false, &|f, d| {
+            if d > medio && d < medio + 200.0 {
+                f.state.cars[0].in_pits = Reliable(true);
+            }
+        }),
+        ("teletransporte", false, &|f, d| {
+            if d > medio && d < medio + 4.0 {
+                f.state.cars[0].pose = Reliable(Pose::default());
+            }
+        }),
+        ("atajo", false, &|f, d| {
+            // Dos trozos de pista que se tocan: la distancia salta y el sitio no.
+            if d > medio {
+                f.state.cars[0].lap_distance_m = Reliable((d + 200.0) % largo);
+            }
+        }),
+        ("sesión nueva", false, &|f, d| {
+            f.state.session.id.0 = u64::from(d > medio);
+        }),
+        ("marcha atrás", false, &|f, d| {
+            if (medio..medio + 60.0).contains(&d) {
+                f.state.cars[0].lap_distance_m = Reliable(d % largo - 100.0);
+            }
+        }),
+        ("sin datos del coche", false, &|f, _| {
+            f.state.cars[0].in_pits = Unavailable;
+        }),
+    ];
+    for (que, vale, cambio) in casos {
+        let mut w = widget(&fabrica());
+        let m = conducir(&mut *w, pista, (largo - 100.0, 2.0 * largo + 40.0), cambio);
+        assert_eq!(hay(&m), vale, "{que}");
+        // Después, dando vueltas limpias, sí.
+        if que != "sin datos del coche" {
+            let m = conducir(
+                &mut *w,
+                pista,
+                (2.0 * largo + 40.0, 4.0 * largo + 60.0),
+                |f, _| f.state.session.id.0 = u64::from(que == "sesión nueva"),
+            );
+            assert!(hay(&m), "{que}, la siguiente");
+        }
+    }
+}
+
+/// Con el circuito más largo, cien coches y comprobando el sitio, dentro del tope de
+/// siempre; y el fotograma en que cambia de circuito, dentro del peor permitido.
+#[test]
+fn los_circuitos_de_verdad_a_tiempo() {
+    let medidor = letra();
+    let dos = ["Circuit de la Sarthe", "Circuit de la Sarthe Mulsanne"].map(|p| (p, de(p)));
+    exigir_tope("mapa de verdad", (0.5, 2.0), || {
+        let mut w = widget(&fabrica());
+        let mut e = escena(&*w);
+        let mut ms = Vec::new();
+        for i in 0..900_u32 {
+            // Cada segundo cambia de circuito: treinta cargas en la medida.
+            let (nombre, (largo, puntos)) = &dos[(i / 30 % 2) as usize];
+            let mut f = foto(100, puntos, i as usize * 9);
+            f.state.cars[0] = en_pista(nombre, *largo, puntos, f64::from(i) * 3.0)
+                .state
+                .cars
+                .remove(0);
+            f.state.session.track_name = Reliable((*nombre).into());
+            f.state.session.track_length_m = Reliable(*largo);
+            let f = Arc::new(f);
+            let reloj = std::time::Instant::now();
+            let m = w.modelo(&f, en(f64::from(i) / 30.0));
+            e.actualizar(&m, Instante(f64::from(i)), &medidor)
+                .expect("escena");
+            ms.push(reloj.elapsed().as_secs_f64() * 1000.0);
+            assert!(hay(&m));
+        }
+        ms.split_off(30)
+    });
+}
+
+/// Todos los circuitos, con coches encima, para mirarlos.
+#[test]
+fn circuitos_fuera_de_la_referencia_en_png() {
+    let mut fotos = Vec::new();
+    for (i, (_, trazado, largo, puntos)) in pistas::todas().enumerate() {
+        let mut f = foto(20, &puntos, 0);
+        f.state.session.track_name = Reliable(trazado.into());
+        f.state.session.track_length_m = Reliable(largo);
+        f.state.cars[0] = en_pista(trazado, largo, &puntos, 150.0)
+            .state
+            .cars
+            .remove(0);
+        let mut w = widget(&fabrica());
+        let m = w.modelo(&f, en(0.0));
+        fotos.push((format!("circuito-{i:02}"), w, m, 1.0));
+    }
+    guardar_otras(&fotos);
 }

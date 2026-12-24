@@ -346,7 +346,8 @@ impl SettingsDemand for track_map::Settings {
     #[allow(clippy::unused_self)] // Contrato común de demanda por renderer.
     fn demand(&self) -> crate::Demand {
         use crate::Signal::{
-            LapCount, Positions, SessionClock, SessionInfo, Spatial, TrackLength, TrackName,
+            LapCount, LapProgress, PitStatus, Positions, SessionClock, SessionInfo, Spatial,
+            TrackLength, TrackName,
         };
         signals(
             33,
@@ -354,6 +355,9 @@ impl SettingsDemand for track_map::Settings {
                 Spatial,
                 TrackName,
                 TrackLength,
+                // Para comprobar el trazado con el coche propio y aprender el que falte.
+                LapProgress,
+                PitStatus,
                 LapCount,
                 SessionInfo,
                 SessionClock,

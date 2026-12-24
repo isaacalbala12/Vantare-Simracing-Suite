@@ -129,6 +129,7 @@ func (i *Installer) Run(args []string) (int, error) {
 		keepLog(args[2], i.Version)
 		return i.boot(args[2], background)
 	case "--session":
+		relayLog()
 		return i.session(args[2])
 	}
 	return 1, errors.New("Argumentos de instalación inválidos")

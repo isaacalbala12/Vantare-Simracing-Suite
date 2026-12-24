@@ -13,10 +13,12 @@ import (
 	"time"
 
 	"golang.org/x/sys/windows"
+
 	"vantare/core/internal/ipc"
 	"vantare/core/internal/ipc/files"
 	"vantare/core/internal/jsonx"
 	shared "vantare/core/internal/services"
+	"vantare/core/internal/updates"
 )
 
 type HostOptions struct {
@@ -48,6 +50,7 @@ func (w Wiring) Execute(args []string) int {
 				logf("motor de instalación no disponible")
 				return 1
 			}
+			defer updates.FlushLog() // también lo que diga result
 			return result(w.InstalledMode(args))
 		case "--open-hub":
 			if len(args) == 1 {

@@ -1,6 +1,7 @@
 package updates
 
 import (
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,7 +12,7 @@ import (
 )
 
 func TestAWindowedLauncherKeepsItsLogAndItsChildrens(t *testing.T) {
-	stdout, stderr := os.Stdout, os.Stderr
+	stdout, stderr, logged := os.Stdout, os.Stderr, log.Writer()
 	handle, err := windows.GetStdHandle(windows.STD_ERROR_HANDLE)
 	if err != nil {
 		t.Fatal(err)
@@ -22,11 +23,17 @@ func TestAWindowedLauncherKeepsItsLogAndItsChildrens(t *testing.T) {
 		}
 		os.Stdout, os.Stderr = stdout, stderr
 		windows.SetStdHandle(windows.STD_ERROR_HANDLE, handle)
+		log.SetOutput(logged)
+		if crashFile != nil {
+			crashFile.Close()
+		}
+		current = nil
 	}
 	defer func() { restore() }()
 	root := t.TempDir()
 	path := filepath.Join(root, "logs", "vantare.log")
 	read := func() string {
+		FlushLog()
 		raw, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatal(err)

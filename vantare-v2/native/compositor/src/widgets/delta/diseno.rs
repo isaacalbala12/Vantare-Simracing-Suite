@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use vantare_domain::SourceState;
 use vantare_domain::delta::{Board, Phase, Reference};
 
-use super::modelo::{Ajustes, CIFRAS, Formato, OCHO};
+use super::modelo::{Ajustes, Formato};
 use crate::comun::obra::{Diseno, Obra, PAUSA, alfa, caja, con, lineal, mapa, visible};
 use crate::comun::vantare;
 
@@ -28,10 +28,6 @@ fn obra(a: &Ajustes, zoom: f32) -> Obra {
 fn estilo(ruta: &str) -> f32 {
     use vantare_domain::widget_settings::look::{Accent, Tone};
     Obra::nueva(Tone::Neo, Accent::Red, 1.0).n(ruta)
-}
-
-pub fn frenada_s() -> f64 {
-    f64::from(estilo("delta.ease_ms")) / 1000.0
 }
 
 pub fn destello_s() -> f64 {
@@ -60,7 +56,6 @@ fn ancho(o: &Obra, a: &Ajustes) -> f32 {
 pub struct Pista {
     margen: f32,
     interior: f32,
-    pub centro: f32,
     pub mitad: f32,
 }
 
@@ -72,7 +67,6 @@ impl Pista {
         Self {
             margen,
             interior,
-            centro: margen + interior / 2.0,
             mitad: interior / 2.0,
         }
     }
@@ -151,35 +145,6 @@ pub fn ancho_de_pildora(numero: &str, mudo: bool) -> f32 {
     (2.0 * MARGEN_PILDORA + ETIQUETA + HUECO_PILDORA + texto).min(estilo("delta.pill_width"))
 }
 const MARGEN_PILDORA: f32 = 17.0;
-
-/// Cajas invisibles que miden la cifra `<campo>0`, `1`… (en base 8) por su peso
-/// en píxeles: lo que las envuelve mide la suma. Solo las que hacen falta para
-/// llegar a `tope` píxeles.
-#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // Medidas de pantalla.
-pub fn separadores(campo: &str, tope: f32) -> Vec<Value> {
-    let tope = tope.ceil().clamp(1.0, 4095.0) as u32;
-    (0..CIFRAS)
-        .filter(|i| tope >> (3 * i) > 0)
-        .map(|i| {
-            let estados: Vec<Value> = OCHO
-                .iter()
-                .zip(0_u32..)
-                .skip(1)
-                .filter(|(_, n)| n << (3 * i) <= tope)
-                .map(|(cifra, n)| {
-                    json!({
-                        "cuando": format!("{campo}{i}={cifra}"),
-                        "estilo": { "ancho": n << (3 * i) },
-                    })
-                })
-                .collect();
-            json!({
-                "tipo": "caja", "id": format!("px{i}"),
-                "estilo": { "ancho": 0, "encoger": 0 }, "estados": estados,
-            })
-        })
-        .collect()
-}
 
 /// Una línea de texto: su tipografía, lo que baja y su color.
 #[derive(Clone)]
@@ -402,17 +367,14 @@ fn pildora(t: &Taller) -> Value {
         let mut fondo = vantare::panel(o, ancho, Vec::new());
         fondo["id"] = json!("fondo");
         fondo["capa"] = json!(true);
-        if let Some(e) = fondo["estilo"].as_object_mut() {
-            e.remove("ancho");
-        }
         fondo["estilo"] = con(
             fondo["estilo"].take(),
             json!({
                 "posicion": "absoluta", "izquierda": 0, "arriba": 0,
-                "alto": o.px(ALTO_PILDORA), "direccion": "fila",
+                "ancho": "{fondo_ancho}", "alto": o.px(ALTO_PILDORA),
             }),
         );
-        fondo["hijos"] = json!(separadores("p", o.px(ancho)));
+        fondo["hijos"] = json!([]);
         contenido.push(fondo);
     }
     contenido.push(t.fijo(
@@ -744,18 +706,30 @@ fn barra(t: &Taller, ancho: f32, y: f32) -> Vec<Value> {
         let color = o.color(color);
         lineal(angulo, &alfa(&color, o.n("delta.fill_from")), &color)
     };
-    let relleno = json!({
-        "tipo": "caja", "id": "relleno",
-        "estilo": {
-            "posicion": "absoluta", "izquierda": 0, "arriba": o.px(y), "alto": o.px(alto),
-            "direccion": "fila", "x": "{barra_x}",
-            "radio": [0, radio, radio, 0], "fondo": degradado(90.0, "delta.fill_loss"),
-        },
-        "estados": [{ "cuando": "barra_tono=gana", "estilo": {
-            "radio": [radio, 0, 0, radio], "fondo": degradado(270.0, "delta.fill_gain"),
-        } }],
-        "hijos": separadores("b", o.px(interior / 2.0) + 1.0),
-    });
+    // Cada mitad crece desde el cero.
+    let relleno = |lado: &str, crece: &str, x: f32, radios: [f32; 4], fondo: Value| {
+        json!({
+            "tipo": "barra", "id": format!("relleno_{lado}"), "crece": crece,
+            "estilo": con(o.en(x, y, interior / 2.0, alto), json!({
+                "radio": radios, "fondo": fondo, "largo": format!("{{barra_{lado}}}"),
+            })),
+            "transiciones": { "largo": vantare::frenada(o.n("delta.ease_ms")) },
+        })
+    };
+    let gana = relleno(
+        "gana",
+        "izquierda",
+        margen,
+        [radio, 0.0, 0.0, radio],
+        degradado(270.0, "delta.fill_gain"),
+    );
+    let pierde = relleno(
+        "pierde",
+        "derecha",
+        centro,
+        [0.0, radio, radio, 0.0],
+        degradado(90.0, "delta.fill_loss"),
+    );
     let marca = o.n("delta.tick");
     let eje = json!({
         "tipo": "caja", "id": "eje",
@@ -778,7 +752,7 @@ fn barra(t: &Taller, ancho: f32, y: f32) -> Vec<Value> {
             t.fijo("mas", "{escala_mas}", sitio, &letra, ("fin", false)),
         ],
     });
-    vec![caja("pista", pista), relleno, encima]
+    vec![caja("pista", pista), gana, pierde, encima]
 }
 
 /// Los extremos de la escala.
@@ -835,11 +809,10 @@ fn sectores(t: &Taller, ancho: f32, y: f32) -> Vec<Value> {
         "tipo": "caja", "id": "en_curso",
         "estilo": {
             "posicion": "absoluta", "izquierda": 0, "arriba": o.px(y + 6.0), "alto": o.px(alto),
-            "direccion": "fila", "x": "{sector_x}", "radio": radio,
+            "ancho": "{sector_ancho}", "x": "{sector_x}", "radio": radio,
             "fondo": o.color("delta.fill_loss"),
         },
         "estados": [{ "cuando": "sector_gana", "estilo": { "fondo": o.c("green") } }],
-        "hijos": separadores("s", o.px(interior) + 1.0),
     });
     vec![lista, en_curso]
 }

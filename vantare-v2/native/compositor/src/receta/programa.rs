@@ -2,7 +2,7 @@
 use super::{Contrato, Diagnostico, Receta, Sistema};
 use crate::escena::{
     ErrorModelo,
-    capas::{Alineacion, Color, Fuente, Pintura, Propiedad},
+    capas::{Alineacion, Color, Fuente, Lado, Pintura, Propiedad},
     trazos::{Figura, Imagen, Muestra, Pluma, TOPE_PUNTOS, TOPE_SENALES, Traza},
 };
 use serde::Deserialize;
@@ -269,11 +269,13 @@ pub(crate) struct Sombra {
 #[derive(Clone, Debug)]
 pub(crate) struct EstiloBase {
     pub layout: taffy::Style,
+    /// El ancho, si lo dice el modelo.
+    pub ancho: Option<Ruta>,
     pub fondo: Option<Eleccion<Pintura>>,
     pub borde: Option<(f32, Eleccion<Color>)>,
     pub radios: [f32; 4],
     pub sombra: Option<Sombra>,
-    pub valores: [Numero; 5],
+    pub valores: [Numero; PROPIEDADES.len()],
     pub fuente: Option<Eleccion<Fuente>>,
     pub color: Option<Eleccion<Color>>,
     pub alineacion: Alineacion,
@@ -288,17 +290,12 @@ impl Default for EstiloBase {
                 align_items: taffy::AlignItems::STRETCH,
                 ..taffy::Style::default()
             },
+            ancho: None,
             fondo: None,
             borde: None,
             radios: [0.0; 4],
             sombra: None,
-            valores: [
-                Numero::Fijo(1.0),
-                Numero::Fijo(0.0),
-                Numero::Fijo(0.0),
-                Numero::Fijo(1.0),
-                Numero::Fijo(0.0),
-            ],
+            valores: REPOSO.map(Numero::Fijo),
             fuente: None,
             color: None,
             alineacion: Alineacion::Inicio,
@@ -308,6 +305,7 @@ impl Default for EstiloBase {
 #[derive(Clone, Debug)]
 pub(crate) enum Cambio {
     Ancho(taffy::Dimension),
+    AnchoModelo(Ruta),
     Alto(taffy::Dimension),
     MinAncho(taffy::LengthPercentageAuto),
     MaxAncho(taffy::LengthPercentageAuto),
@@ -333,7 +331,8 @@ impl Cambio {
     pub fn aplicar(&self, e: &mut EstiloBase) {
         use Cambio as C;
         match self {
-            C::Ancho(v) => e.layout.size.width = *v,
+            C::Ancho(v) => (e.layout.size.width, e.ancho) = (*v, None),
+            C::AnchoModelo(r) => e.ancho = Some(r.clone()),
             C::Alto(v) => e.layout.size.height = *v,
             C::MinAncho(v) => e.layout.min_size.width = *v,
             C::MaxAncho(v) => e.layout.max_size.width = *v,
@@ -389,7 +388,7 @@ pub(crate) struct Bucle {
 }
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Aparicion {
-    pub valores: [Option<f32>; 5],
+    pub valores: [Option<f32>; PROPIEDADES.len()],
     pub transicion: Transicion,
 }
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -400,7 +399,7 @@ pub(crate) struct Pintadas {
 }
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Transiciones {
-    pub compuestas: [Option<Transicion>; 5],
+    pub compuestas: [Option<Transicion>; PROPIEDADES.len()],
     pub pintadas: Arc<Pintadas>,
 }
 #[derive(Clone, Debug)]
@@ -408,6 +407,7 @@ pub(crate) enum Contenido {
     Caja(Vec<NodoPrograma>),
     Texto(Texto),
     Trazo(Arc<[[f32; 2]]>),
+    Barra(Lado),
     Figura(FiguraPrograma),
     Imagen(Arc<Imagen>),
     Traza(TrazaPrograma),
@@ -531,6 +531,7 @@ pub(crate) struct NodoPrograma {
     pub contenido: Contenido,
     pub visible: Option<Condicion>,
     pub capa: bool,
+    pub recorta: bool,
     pub transiciones: Arc<Transiciones>,
     pub bucle: Option<Arc<Bucle>>,
     pub entrada: Option<Arc<Aparicion>>,
@@ -657,30 +658,25 @@ fn lista_plana(dato: &Value, paso: usize, p: impl Donde) -> Result<bool, ErrorMo
     }
     Ok(largo % paso == 0)
 }
-pub(crate) const PROPIEDADES: [Propiedad; 5] = [
+pub(crate) const PROPIEDADES: [Propiedad; 6] = [
     Propiedad::Opacidad,
     Propiedad::X,
     Propiedad::Y,
     Propiedad::Escala,
     Propiedad::Giro,
+    Propiedad::Largo,
 ];
-pub(crate) const REPOSO: [f32; 5] = [1.0, 0.0, 0.0, 1.0, 0.0];
+pub(crate) const REPOSO: [f32; PROPIEDADES.len()] = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
+/// Entre qué valores se queda cada una, también en marcha.
+pub(crate) const TOPES: [(f32, f32); PROPIEDADES.len()] = {
+    const LIBRE: (f32, f32) = (f32::MIN, f32::MAX);
+    [(0.0, 1.0), LIBRE, LIBRE, LIBRE, LIBRE, (0.0, f32::MAX)]
+};
+pub(crate) const NOMBRES: [&str; PROPIEDADES.len()] =
+    ["opacidad", "x", "y", "escala", "giro", "largo"];
 pub(crate) fn indice_propiedad(p: Propiedad) -> usize {
-    match p {
-        Propiedad::Opacidad => 0,
-        Propiedad::X => 1,
-        Propiedad::Y => 2,
-        Propiedad::Escala => 3,
-        Propiedad::Giro => 4,
-    }
+    PROPIEDADES.iter().position(|q| *q == p).unwrap_or(0)
 }
 pub(crate) fn propiedad(s: &str) -> Option<usize> {
-    match s {
-        "opacidad" => Some(0),
-        "x" => Some(1),
-        "y" => Some(2),
-        "escala" => Some(3),
-        "giro" => Some(4),
-        _ => None,
-    }
+    NOMBRES.iter().position(|n| *n == s)
 }

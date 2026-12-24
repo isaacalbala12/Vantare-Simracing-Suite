@@ -41,6 +41,12 @@ pub struct Nodo {
     pub transiciones: BTreeMap<String, Value>,
     #[serde(default)]
     pub capa: bool,
+    /// `caja`: lo de dentro no se sale de ella ni de sus esquinas.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub recorta: bool,
+    /// `barra`: `derecha`, `izquierda`, `arriba` o `abajo`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub crece: Option<String>,
     #[serde(default)]
     pub visible: Option<String>,
     #[serde(default)]
@@ -195,6 +201,9 @@ pub struct Estilo {
     pub escala: Option<Value>,
     #[serde(default)]
     pub giro: Option<Value>,
+    /// Lo que se ve de una `barra`.
+    #[serde(default)]
+    pub largo: Option<Value>,
 }
 impl Estilo {
     pub(crate) fn valores(&self) -> Result<BTreeMap<String, Value>, serde_json::Error> {

@@ -12,10 +12,10 @@ use windows::Win32::{
                 D2D_RECT_F, D2D_SIZE_U, D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_COLOR_F,
                 D2D1_PIXEL_FORMAT,
             },
-            D2D1_BITMAP_OPTIONS_CANNOT_DRAW, D2D1_BITMAP_OPTIONS_CPU_READ,
-            D2D1_BITMAP_OPTIONS_TARGET, D2D1_BITMAP_PROPERTIES1, D2D1_DEVICE_CONTEXT_OPTIONS_NONE,
-            D2D1_LAYER_PARAMETERS1, D2D1_MAP_OPTIONS_READ, D2D1CreateDevice, ID2D1Device,
-            ID2D1DeviceContext,
+            D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
+            D2D1_BITMAP_OPTIONS_CPU_READ, D2D1_BITMAP_OPTIONS_TARGET, D2D1_BITMAP_PROPERTIES1,
+            D2D1_DEVICE_CONTEXT_OPTIONS_NONE, D2D1_LAYER_PARAMETERS1, D2D1_MAP_OPTIONS_READ,
+            D2D1CreateDevice, ID2D1Device, ID2D1DeviceContext,
         },
         Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM,
         Imaging::{
@@ -27,7 +27,7 @@ use windows::Win32::{
         CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
     },
 };
-use windows::core::PCWSTR;
+use windows::core::{Interface, PCWSTR};
 
 struct CapturaBgra {
     ancho: u32,
@@ -70,6 +70,7 @@ impl Plataforma {
                         padre: c.padre,
                         orden: c.orden,
                         rect: c.rect,
+                        recorte: c.recorte,
                         dibujos: &c.dibujos,
                         valores: &c.valores,
                         curvas: &c.curvas,
@@ -102,6 +103,7 @@ struct VistaCapa<'a> {
     padre: Option<CapaId>,
     orden: u32,
     rect: Rect,
+    recorte: Option<[f32; 4]>,
     dibujos: &'a [Dibujo],
     valores: &'a HashMap<Propiedad, f32>,
     curvas: &'a HashMap<Propiedad, Curva>,
@@ -263,8 +265,26 @@ impl Lienzo<'_> {
                 };
                 layer.maskTransform.M11 = 1.0;
                 layer.maskTransform.M22 = 1.0;
+                if let Some(radios) = c.recorte {
+                    let local = Rect {
+                        x: 0.0,
+                        y: 0.0,
+                        ..c.rect
+                    };
+                    let mascara = pintar::geometria(ctx, local, radios)?;
+                    layer.geometricMask = std::mem::ManuallyDrop::new(Some(mascara.cast()?));
+                    layer.maskAntialiasMode = D2D1_ANTIALIAS_MODE_PER_PRIMITIVE;
+                }
                 ctx.PushLayer(&raw const layer, None);
-                let resultado = pintar::dibujar(ctx, self.texto, c.dibujos, instante)
+                // Soltar nuestra referencia: el binding no lo hace.
+                std::mem::ManuallyDrop::drop(&mut layer.geometricMask);
+                let largo = valor(Propiedad::Largo, 0.0)?;
+                let dibujos: Vec<_> = c
+                    .dibujos
+                    .iter()
+                    .filter_map(|d| d.con_largo(largo))
+                    .collect();
+                let resultado = pintar::dibujar(ctx, self.texto, &dibujos, instante)
                     .and_then(|()| self.dibujar_arbol(ctx, Some(*id), None, instante, local));
                 ctx.PopLayer();
                 resultado?;
@@ -285,6 +305,7 @@ struct CapaSoftware {
     padre: Option<CapaId>,
     orden: u32,
     rect: Rect,
+    recorte: Option<[f32; 4]>,
     dibujos: Vec<Dibujo>,
     valores: HashMap<Propiedad, f32>,
     curvas: HashMap<Propiedad, Curva>,
@@ -374,6 +395,7 @@ impl CapturaSoftware {
                                 ancho: 1.0,
                                 alto: 1.0,
                             },
+                            recorte: None,
                             dibujos: Vec::new(),
                             valores: HashMap::new(),
                             curvas: HashMap::new(),
@@ -382,6 +404,9 @@ impl CapturaSoftware {
                 }
                 Operacion::Colocar { id, rect } => {
                     capas.get_mut(id).ok_or(Error::Capa(*id))?.rect = *rect;
+                }
+                Operacion::Recortar { id, radios } => {
+                    capas.get_mut(id).ok_or(Error::Capa(*id))?.recorte = Some(*radios);
                 }
                 Operacion::Pintar { id, dibujos } => {
                     capas
@@ -430,6 +455,7 @@ impl CapturaSoftware {
                         padre: c.padre,
                         orden: c.orden,
                         rect: c.rect,
+                        recorte: c.recorte,
                         dibujos: &c.dibujos,
                         valores: &c.valores,
                         curvas: &c.curvas,

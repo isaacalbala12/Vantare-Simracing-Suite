@@ -137,6 +137,11 @@ fn sistema(o: &Obra, propios: Value) -> Value {
     })
 }
 
+/// La salida cúbica de las barras de hoy: arranca rápido y frena al llegar.
+pub fn frenada(ms: f32) -> Value {
+    json!({ "duracion": ms, "curva": [1.0 / 3.0, 1, 2.0 / 3.0, 1] })
+}
+
 /// Franja de aviso (`Kit::band`); sin aviso solo queda el margen superior.
 pub fn franja(o: &Obra, ancho: f32) -> Value {
     let alto = o.g("banner_height");

@@ -89,7 +89,7 @@ pub fn diseno(a: &Ajustes, zoom: f32) -> Diseno {
         hijos.push(barra(
             pedal,
             [px(x + 1.0), px(arriba), px(x + PISTA - 1.0), px(abajo)],
-            &json!({ "fondo": color, "radio": [o.px(3.0), o.px(3.0), 0, 0] }),
+            json!({ "fondo": color, "radio": [o.px(3.0), o.px(3.0), 0, 0] }),
         ));
         hijos.push(texto(
             &format!("{pedal}_rotulo"),

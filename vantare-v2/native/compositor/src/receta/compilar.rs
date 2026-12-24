@@ -4,12 +4,12 @@ use super::{
     programa::{
         Aparicion, Bucle, Cambio, CampoPrograma, Condicion, Contenido, Contorno, ContratoPrograma,
         DatosPrograma, Eleccion, Estado, EstiloBase, FiguraPrograma, Fin, Fragmento, NodoPrograma,
-        Numero, Pintadas, Programa, Ruta, Sombra, Texto, TipoModelo, Transicion, Transiciones,
-        TrazaPrograma, propiedad,
+        Numero, PROPIEDADES, Pintadas, Programa, Ruta, Sombra, Texto, TipoModelo, Transicion,
+        Transiciones, TrazaPrograma, propiedad,
     },
     tipos::{self, Campo, Contrato, Nodo, Receta, Sistema},
 };
-use crate::escena::capas::{Alineacion, Color, Fuente, Parada, Pintura};
+use crate::escena::capas::{Alineacion, Color, Fuente, Lado, Parada, Pintura};
 use crate::escena::trazos::{Extremo, Figura, Pluma, Senal, Traza, Union};
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::Value;
@@ -731,6 +731,13 @@ impl Compilador<'_> {
         let mut cambios = Vec::new();
         for (k, v) in mapa {
             let puntero = format!("{puntero}/{k}");
+            if k == "ancho"
+                && v.as_str().is_some_and(|s| s.starts_with('{'))
+                && let Numero::Modelo(r) = self.enlazado(&v, ambitos, &puntero)?
+            {
+                cambios.push(Cambio::AnchoModelo(r));
+                continue;
+            }
             if let Some(c) = self.cambio_layout(&k, &v, &puntero)? {
                 cambios.push(c);
                 continue;
@@ -774,25 +781,7 @@ impl Compilador<'_> {
                             "Usa un campo de Estilo.",
                         )
                     })?;
-                    let numero = if let Some(r) = v
-                        .as_str()
-                        .and_then(|s| s.strip_prefix('{'))
-                        .and_then(|s| s.strip_suffix('}'))
-                    {
-                        let (r, t) = self.ruta(r, ambitos, &puntero)?;
-                        if !matches!(t,Campo::Simple(s) if s=="numero") {
-                            return Err(self.fallo(
-                                &puntero,
-                                Causa::Enlace,
-                                "Propiedad sin numero",
-                                "Enlaza un campo numero.",
-                            ));
-                        }
-                        Numero::Modelo(r)
-                    } else {
-                        Numero::Fijo(self.numero(&v, &puntero)?)
-                    };
-                    Cambio::Compuesta(i, numero)
+                    Cambio::Compuesta(i, self.enlazado(&v, ambitos, &puntero)?)
                 }
             };
             cambios.push(c);
@@ -800,7 +789,7 @@ impl Compilador<'_> {
         Ok(cambios)
     }
     fn aparicion(&mut self, a: &tipos::Aparicion, p: &str, entrada: bool) -> Resultado<Aparicion> {
-        let mut valores = [None; 5];
+        let mut valores = [None; PROPIEDADES.len()];
         let lado = if entrada { "desde" } else { "hacia" };
         for (k, v) in if entrada { &a.desde } else { &a.hacia } {
             let i = propiedad(k).ok_or_else(|| {
@@ -891,6 +880,16 @@ impl Compilador<'_> {
                 base,
             )?),
             "trazo" => Contenido::Trazo(n.puntos.clone().unwrap_or_default().into()),
+            "barra" => Contenido::Barra(self.opcion(
+                n.crece.as_deref(),
+                &[
+                    ("derecha", Lado::Derecha),
+                    ("izquierda", Lado::Izquierda),
+                    ("arriba", Lado::Arriba),
+                    ("abajo", Lado::Abajo),
+                ],
+                &format!("{p}/crece"),
+            )?),
             "linea" | "camino" | "arco" => Contenido::Figura(self.figura(n, a, p)?),
             "imagen" => {
                 let nombre = n.recurso.as_deref().unwrap_or_default();
@@ -966,7 +965,7 @@ impl Compilador<'_> {
                     &format!("{p}/tipo"),
                     Causa::Tipo,
                     "Tipo desconocido",
-                    "Usa caja, texto, lista, trazo, linea, camino, arco, imagen o traza.",
+                    "Usa caja, texto, lista, trazo, linea, camino, arco, imagen, traza o barra.",
                 ));
             }
         })
@@ -1219,10 +1218,14 @@ impl Compilador<'_> {
         let estados = self.estados(n, a, p)?;
         let transiciones = self.transiciones(&n.transiciones, &format!("{p}/transiciones"))?;
         let contenido = self.contenido(n, a, p, &base, prof)?;
-        // La traza y la imagen se mueven y giran sin repintarse: siempre en su capa.
+        // La traza, la imagen y la barra se mueven sin repintarse: siempre en su capa.
         let capa = forzar
-            || matches!(contenido, Contenido::Traza(_) | Contenido::Imagen(_))
+            || matches!(
+                contenido,
+                Contenido::Traza(_) | Contenido::Imagen(_) | Contenido::Barra(_)
+            )
             || n.capa
+            || n.recorta
             || n.visible.is_some()
             || n.bucle.is_some()
             || estados.iter().any(|e| {
@@ -1242,6 +1245,7 @@ impl Compilador<'_> {
                 .map(|c| self.condicion(c, a, &format!("{p}/visible")))
                 .transpose()?,
             capa,
+            recorta: n.recorta,
             transiciones: Arc::new(transiciones),
             bucle: n
                 .bucle
@@ -1414,6 +1418,7 @@ fn cuenta_maxima(
         }
         Contenido::Texto(_)
         | Contenido::Trazo(_)
+        | Contenido::Barra(_)
         | Contenido::Figura(_)
         | Contenido::Imagen(_)
         | Contenido::Traza(_) => {}

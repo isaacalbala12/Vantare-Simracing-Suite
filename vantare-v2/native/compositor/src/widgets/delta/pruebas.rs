@@ -13,7 +13,7 @@ use super::DEFINICION;
 use crate::datos::fuente;
 use crate::escena::Escena;
 use crate::escena::Medidor;
-use crate::escena::capas::{Dibujo, Fuente, Instante, Lote, Operacion};
+use crate::escena::capas::{Dibujo, Fuente, Instante, Lote, Operacion, Propiedad};
 use crate::plataforma::{CapturaSoftware, Fuentes, Texto};
 use crate::widgets::{Momento, Widget, pruebas::exigir_tope};
 
@@ -261,12 +261,11 @@ fn con_delta(foto: &Snapshot, segundos: f64) -> Snapshot {
     foto
 }
 
-fn mide(m: &Value, letra: char) -> u32 {
-    (0..4)
-        .map(|i| {
-            let cifra = m[format!("{letra}{i}")].as_str().expect("cifra");
-            cifra.parse::<u32>().expect("cifra") << (3 * i)
-        })
+/// Lo que ocupa la barra, a un lado o al otro.
+fn largo(m: &Value) -> f64 {
+    ["barra_ancho", "barra_gana", "barra_pierde"]
+        .iter()
+        .filter_map(|k| m[*k].as_f64())
         .sum()
 }
 
@@ -334,7 +333,7 @@ fn ajuste_barra_y_sectores() {
     let foto = &escena("delta-vantare")[0];
     let entero = con_tamano("expanded");
     let (m, d) = pintado(&entero, foto);
-    assert!(mide(&m, 'b') > 0);
+    assert!(largo(&m) > 0.0);
     assert!(escritos(&d).contains(&"+1.0"));
     assert_eq!(m["sectores"].as_array().map(Vec::len), Some(3));
     let sin_barra = Settings {
@@ -342,7 +341,7 @@ fn ajuste_barra_y_sectores() {
         ..entero.clone()
     };
     let (m, d) = pintado(&sin_barra, foto);
-    assert_eq!(mide(&m, 'b'), 0);
+    assert_eq!(largo(&m), 0.0);
     assert!(!escritos(&d).contains(&"+1.0"));
     assert_eq!(delta(&sin_barra).tamano(), (768.0, 165.0));
     let sin_sectores = Settings {
@@ -478,7 +477,7 @@ fn cada_situacion_dice_lo_suyo() {
         );
         assert_eq!(m["mensaje"], matches!(i, 3 | 6 | 7), "{i}");
         // La barra solo se llena con el delta en marcha.
-        assert_eq!(mide(&m, 'b') > 0, i < 2, "{i}");
+        assert_eq!(largo(&m) > 0.0, i < 2, "{i}");
     }
     let titulo = |i: usize| pintado(&ajustes, &fotos[i]).0["mensaje_titulo"].clone();
     assert_eq!(titulo(3), "SIN REFERENCIA");
@@ -507,7 +506,10 @@ fn los_sectores_no_inventan_diferencias() {
     );
     let m = pintado(&ajustes, &foto).0;
     // El 60 % de una celda de 244 puntos.
-    assert_eq!((&m["sector_x"], mide(&m, 's')), (&262.0.into(), 146));
+    assert_eq!(
+        (&m["sector_x"], &m["sector_ancho"]),
+        (&262.0.into(), &146.0.into())
+    );
     // Sin tu mejor primer sector no se sabe cuánto llevas en el segundo.
     let mut sin = foto.clone();
     let yo = sin.state.player.as_ref().expect("jugador").car;
@@ -589,13 +591,13 @@ fn datos_raros() {
             let m = pintado(&con_tamano(tamano), &foto).0;
             assert_eq!(m["numero"], vantare, "{segundos} {tamano}");
             // La barra no se sale de su mitad.
-            assert!(mide(&m, 'b') <= 372);
-            assert!(mide(&m, 'p') <= 150);
+            assert!(largo(&m) <= 372.0);
+            assert!(m["fondo_ancho"].as_f64() <= Some(150.0));
         }
         for ajustes in [Settings::eficiencia(), capsula()] {
             let m = pintado(&ajustes, &foto).0;
             assert_eq!(m["numero"], eficiencia, "{segundos}");
-            assert!(mide(&m, 'b') <= 130);
+            assert!(largo(&m) <= 130.0);
         }
     }
     // Un dato viejo se enseña diciéndolo.
@@ -615,8 +617,8 @@ fn boxes_y_fcy_paran_la_barra_y_vuelta_de_salida() {
     foto.state.player.as_mut().expect("jugador").stint.laps = Quality::Reliable(0);
     let m = pintado(&con_tamano("bar"), &foto).0;
     assert_eq!(
-        (&m["detalle"], mide(&m, 'b')),
-        (&"Vuelta de salida".into(), 0)
+        (&m["detalle"], largo(&m)),
+        (&"Vuelta de salida".into(), 0.0)
     );
     foto.state.flags = Quality::Reliable(vec![Flag {
         kind: FlagKind::Yellow,
@@ -650,21 +652,45 @@ fn la_barra_se_desliza_como_hoy() {
     // Eficiencia: 140 ms en línea recta; el relleno cruza el cero entero.
     let mut w = delta(&Settings::eficiencia());
     let m = w.modelo(&a, en(0.0));
-    assert_eq!((&m["barra_x"], mide(&m, 'b')), (&140.0.into(), 62));
+    assert_eq!((&m["barra_x"], largo(&m)), (&140.0.into(), 62.0));
     assert!(!w.activo(), "aparecer no se anima");
     for (t, x) in [(1.0, 140.0), (1.07, 109.0), (1.14, 78.0)] {
         let m = w.modelo(&b, en(t));
-        assert_eq!((&m["barra_x"], mide(&m, 'b')), (&x.into(), 62), "{t}");
+        assert_eq!((&m["barra_x"], largo(&m)), (&x.into(), 62.0), "{t}");
     }
-    // Vantare: 150 ms con frenada; a mitad de tiempo, 7/8 del camino.
+    // Vantare: 150 ms con frenada, y los pone la compositora: a mitad de tiempo,
+    // 7/8 del camino. Cada lado se vacía o se llena desde el cero.
+    let texto = Texto::nuevo(Fuentes::Paquete).expect("DirectWrite");
     let mut w = delta(&con_tamano("bar"));
-    w.modelo(&a, en(0.0));
-    let ancho = |m: &Value| (m["barra_tono"].clone(), mide(m, 'b'));
-    assert_eq!(ancho(&w.modelo(&b, en(1.0))), ("pierde".into(), 134));
-    assert!(w.activo());
-    assert_eq!(ancho(&w.modelo(&b, en(1.075))), ("gana".into(), 100));
-    assert_eq!(ancho(&w.modelo(&b, en(1.16))), ("gana".into(), 133));
-    assert!(!w.activo());
+    let mut e = Escena::nueva(w.receta(1.0).expect("receta").receta);
+    let primera = e.actualizar(&w.modelo(&a, en(0.0)), Instante(0.0), &texto);
+    let barras: Vec<_> = primera
+        .expect("escena")
+        .operaciones
+        .iter()
+        .filter_map(|o| match o {
+            Operacion::Pintar { id, dibujos } => match dibujos[..] {
+                [Dibujo::Barra { .. }] => Some(*id),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect();
+    let m = w.modelo(&b, en(1.0));
+    assert!(!w.activo(), "no hace falta volver a pedirle nada");
+    e.actualizar(&m, Instante(1.0), &texto).expect("escena");
+    for (t, gana, pierde) in [
+        (1.0, 0.0, 134.0),
+        (1.075, 117.25, 16.75),
+        (1.16, 134.0, 0.0),
+    ] {
+        let vistas = barras
+            .iter()
+            .map(|id| e.valor(*id, Propiedad::Largo, Instante(t)).expect("barra"));
+        for (vista, debe) in vistas.zip([gana, pierde]) {
+            assert!((vista - debe).abs() < 0.1, "{t}: {vista} y no {debe}");
+        }
+    }
 }
 
 #[test]
@@ -739,11 +765,11 @@ fn movimiento_reducido() {
         reducido: true,
         ..en(ahora)
     };
-    for (ajustes, ancho) in [(Settings::eficiencia(), 62), (con_tamano("bar"), 134)] {
+    for (ajustes, ancho) in [(Settings::eficiencia(), 62.0), (con_tamano("bar"), 134.0)] {
         let mut w = delta(&ajustes);
         w.modelo(&con_delta(&base, 0.3), quieto(0.0));
         let m = w.modelo(&con_delta(&base, 0.75), quieto(1.0));
-        assert_eq!(mide(&m, 'b'), ancho, "de golpe en su sitio");
+        assert_eq!(largo(&m), ancho, "de golpe en su sitio");
     }
     let fotos = escena("delta-new-best");
     let mut w = delta(&con_tamano("bar"));
@@ -810,7 +836,8 @@ fn sin_datos_lo_dice_entero() {
 // --------------------------------------------------------------------- coste
 
 /// Con una centésima más se repinta lo que cambia y nunca el panel. En la foto
-/// en que llega cambia el número; en las siguientes, mientras se desliza, la barra.
+/// en que llega cambia el número; en las siguientes, mientras se desliza, la barra
+/// de Eficiencia, que lleva brillo. La de Vantare no se repinta nunca.
 #[test]
 fn una_centesima_no_repinta_el_panel() {
     let texto = Texto::nuevo(Fuentes::Paquete).expect("DirectWrite");
@@ -819,8 +846,8 @@ fn una_centesima_no_repinta_el_panel() {
         ("instrumento", Settings::eficiencia(), 1, 1),
         ("cápsula", capsula(), 1, 2),
         ("píldora", con_tamano("pill"), 1, 0),
-        ("barra", con_tamano("bar"), 1, 1),
-        ("ampliado", con_tamano("expanded"), 2, 1),
+        ("barra", con_tamano("bar"), 1, 0),
+        ("ampliado", con_tamano("expanded"), 2, 0),
     ] {
         for signo in [1.0, -1.0] {
             let mut w = delta(&ajustes);

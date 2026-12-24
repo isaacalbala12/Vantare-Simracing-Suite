@@ -8,9 +8,7 @@
 use serde_json::{Value, json};
 use vantare_domain::widget_settings::look::Look;
 
-use super::modelo::{
-    ALTO, Ajustes, Aviso, BITS, MENSAJE, PEDALES, ajustado, hueco, pico_en_reposo,
-};
+use super::modelo::{ALTO, Ajustes, Aviso, MENSAJE, PEDALES, ajustado, hueco, pico_en_reposo};
 use crate::comun::obra::{Diseno, Obra, alfa, caja, con, lineal, texto, visible};
 use crate::comun::vantare;
 
@@ -36,34 +34,15 @@ pub fn con_aviso(mut nodo: Value, estilo: impl Fn(Aviso) -> Value) -> Value {
     nodo
 }
 
-/// La barra de un pedal, sola en su capa y siempre del mismo tamaño: al moverse
-/// solo se repinta ella. Crece desde abajo lo que suman sus bits encendidos.
-pub fn barra(pedal: &str, caja_px: [f32; 4], aspecto: &Value) -> Value {
-    let [izquierda, arriba, derecha, abajo] = caja_px;
-    let bits: Vec<Value> = (0..BITS)
-        .map(|i| (i, (1_u32 << i) as f32))
-        .filter(|(_, alto)| *alto <= abajo - arriba)
-        .map(|(i, alto)| {
-            json!({
-                "tipo": "caja", "id": format!("bit_{i}"),
-                "estilo": { "alto": 0, "encoger": 0 },
-                "estados": [{ "cuando": format!("{pedal}_{i}"), "estilo": { "alto": alto } }],
-            })
-        })
-        .collect();
+/// La barra de un pedal: crece desde abajo y al moverse no se repinta. Sin
+/// transición, como hoy: el pedal se ve donde está.
+pub fn barra(pedal: &str, [izquierda, arriba, derecha, abajo]: [f32; 4], aspecto: Value) -> Value {
     json!({
-        "tipo": "caja", "id": format!("{pedal}_barra"), "capa": true,
-        // Con un fondo invisible la capa nunca queda vacía: si no, cada vez que se
-        // suelta y se pisa el pedal perdería su superficie y habría que crearla.
-        "estilo": con(en_px(izquierda, arriba, derecha, abajo), json!({ "fondo": "#00000000" })),
-        "hijos": [{
-            "tipo": "caja", "id": "relleno",
-            "estilo": con(
-                json!({ "posicion": "absoluta", "izquierda": 0, "abajo": 0, "ancho": derecha - izquierda }),
-                aspecto.clone(),
-            ),
-            "hijos": bits,
-        }],
+        "tipo": "barra", "id": format!("{pedal}_barra"), "crece": "arriba",
+        "estilo": con(
+            con(en_px(izquierda, arriba, derecha, abajo), aspecto),
+            json!({ "largo": format!("{{{pedal}_largo}}") }),
+        ),
     })
 }
 
@@ -305,9 +284,8 @@ pub fn diseno(a: &Ajustes, zoom: f32) -> Diseno {
         hijos.push(barra(
             pedal,
             [px(x), px(arriba), px(x + PISTA), px(abajo)],
-            // Más intenso en el extremo que avanza. Si mide menos que el radio, el
-            // motor lo recorta como el pintor actual.
-            &json!({ "fondo": lineal(0.0, &alfa(color, 0.55), color), "radio": o.px(PISTA / 2.0) }),
+            // Más intenso en el extremo que avanza.
+            json!({ "fondo": lineal(0.0, &alfa(color, 0.55), color), "radio": o.px(PISTA / 2.0) }),
         ));
         if i == 1 && a.pico {
             let y = pico_en_reposo(a.aspecto, zoom);

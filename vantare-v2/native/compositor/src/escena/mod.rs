@@ -6,7 +6,7 @@ mod pintura;
 pub mod trazos;
 use crate::receta::{
     Diagnostico, Programa, Sistema, Transicion,
-    programa::{PROPIEDADES, REPOSO, indice_propiedad},
+    programa::{PROPIEDADES, REPOSO, TOPES, indice_propiedad},
 };
 use capas::{CapaId, Curva, Fuente, Instante, Lote, Operacion, Propiedad};
 use maquetacion::{Clave, Maqueta, Plano};
@@ -115,7 +115,7 @@ struct Viva {
     id: CapaId,
     padre: Option<CapaId>,
     plano: Rc<Plano>,
-    curvas: [Option<Curva>; 5],
+    curvas: [Option<Curva>; PROPIEDADES.len()],
     pintada: Option<pintura::TransicionPintada>,
 }
 impl Viva {
@@ -134,15 +134,14 @@ impl Viva {
         velocidad: Option<f32>,
         lote: &mut Lote,
     ) -> Result<(), ErrorModelo> {
-        let (mut desde, mut hasta) = extremos;
-        let opacidad = PROPIEDADES[i] == Propiedad::Opacidad;
-        if opacidad {
-            (desde, hasta) = (desde.clamp(0.0, 1.0), hasta.clamp(0.0, 1.0));
-        }
+        let topes = TOPES[i];
+        let desde = extremos.0.clamp(topes.0, topes.1);
+        let hasta = extremos.1.clamp(topes.0, topes.1);
         let mut curva = animacion::transicion(config, ahora, desde, hasta, velocidad)
             .map_err(|e| ErrorModelo::animacion(&self.plano.puntero, e))?;
-        // Empalmar la velocidad puede sacar una opacidad de 0..1: sin ella.
-        if opacidad && !animacion::es_opacidad(&curva) {
+        // Empalmar la velocidad puede sacar una opacidad de 0..1 o dejar un largo
+        // negativo: sin ella.
+        if !animacion::cabe(&curva, topes) {
             curva = animacion::transicion(config, ahora, desde, hasta, None)
                 .map_err(|e| ErrorModelo::animacion(&self.plano.puntero, e))?;
         }
@@ -162,8 +161,10 @@ impl Viva {
         let error = |p: &str, e| ErrorModelo::animacion(p, e);
         let mut curva = animacion::bucle_desde(valores, duracion, ahora, actual, velocidad)
             .map_err(|e| error(&self.plano.puntero, e))?;
-        if PROPIEDADES[i] == Propiedad::Opacidad && !animacion::es_opacidad(&curva) {
-            curva = animacion::bucle_desde(valores, duracion, ahora, actual.clamp(0.0, 1.0), 0.0)
+        let topes = TOPES[i];
+        if !animacion::cabe(&curva, topes) {
+            let actual = actual.clamp(topes.0, topes.1);
+            curva = animacion::bucle_desde(valores, duracion, ahora, actual, 0.0)
                 .map_err(|e| error(&self.plano.puntero, e))?;
         }
         self.curva(i, curva, lote);
@@ -191,6 +192,13 @@ impl Viva {
                 id: self.id,
                 rect: plano.rect,
             });
+        }
+        if let Some(radios) = plano
+            .recorte
+            .filter(|_| self.plano.recorte != plano.recorte)
+        {
+            let id = self.id;
+            lote.operaciones.push(Operacion::Recortar { id, radios });
         }
         if movimiento && let Some(t) = &plano.movimiento {
             let (actual, velocidad) = self.muestra(2, ahora);
@@ -225,8 +233,8 @@ impl Viva {
         plano: &Plano,
         ahora: Instante,
         lote: &mut Lote,
-    ) -> Result<[bool; 5], ErrorModelo> {
-        let mut tocadas = [false; 5];
+    ) -> Result<[bool; PROPIEDADES.len()], ErrorModelo> {
+        let mut tocadas = [false; PROPIEDADES.len()];
         if self.plano.visible == plano.visible {
             return Ok(tocadas);
         }
@@ -269,8 +277,9 @@ impl Viva {
                     .map_err(|e| ErrorModelo::animacion(&plano.puntero, e))
                 };
                 let mut curva = con(desde, velocidad.unwrap_or(0.0))?;
-                if PROPIEDADES[i] == Propiedad::Opacidad && !animacion::es_opacidad(&curva) {
-                    curva = con(desde.clamp(0.0, 1.0), 0.0)?;
+                let topes = TOPES[i];
+                if !animacion::cabe(&curva, topes) {
+                    curva = con(desde.clamp(topes.0, topes.1), 0.0)?;
                 }
                 self.curva(i, curva, lote);
             } else {
@@ -558,6 +567,9 @@ impl Escena {
             id,
             rect: plano.rect,
         });
+        if let Some(radios) = plano.recorte {
+            lote.operaciones.push(Operacion::Recortar { id, radios });
+        }
         if !plano.dibujos.is_empty() {
             lote.operaciones.push(Operacion::Pintar {
                 id,

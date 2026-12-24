@@ -4,7 +4,6 @@
 #![allow(clippy::trivially_copy_pass_by_ref, clippy::many_single_char_names)]
 use serde_json::{Value, json};
 
-use super::diseno::separadores;
 use super::modelo::Ajustes;
 use crate::comun::eficiencia::{self as comun, APAGADO, Obra, TINTA};
 use crate::comun::obra::{Diseno, PAUSA, caja, con, lineal, mapa, visible};
@@ -134,7 +133,8 @@ fn nota(o: &Obra) -> Value {
     )
 }
 
-/// El relleno, que se mueve con `barra_x` y mide lo que sumen sus separadores.
+/// El relleno, que se mueve con `barra_x` y mide `barra_ancho`. Se repinta: lleva
+/// su brillo, y una sombra no se puede estirar.
 fn relleno(o: &Obra, (y, alto): (f32, f32), (fuerte, debil): (f32, f32), radio: f32) -> Value {
     let capsula = fuerte > 1.0;
     let fuerte = fuerte.min(1.0);
@@ -168,14 +168,13 @@ fn relleno(o: &Obra, (y, alto): (f32, f32), (fuerte, debil): (f32, f32), radio: 
         "tipo": "caja", "id": "relleno",
         "estilo": {
             "posicion": "absoluta", "izquierda": 0, "arriba": o.px(y), "alto": o.px(alto),
-            "direccion": "fila", "x": "{barra_x}",
+            "ancho": "{barra_ancho}", "x": "{barra_x}",
         },
         "estados": [
             { "cuando": "tono=gana", "estilo": aspecto(GANA, true) },
             { "cuando": "tono=pierde", "estilo": aspecto(PIERDE, false) },
             { "cuando": "tono=neutro", "estilo": aspecto(TINTA, false) },
         ],
-        "hijos": separadores("b", o.px(131.0)),
     })
 }
 
@@ -333,11 +332,10 @@ fn capsula(o: &Obra) -> Vec<Value> {
         "tipo": "caja", "id": "pastilla_fondo",
         "estilo": {
             "posicion": "absoluta", "izquierda": 0, "arriba": o.px(31.0), "alto": o.px(27.0),
-            "direccion": "fila", "x": "{pastilla_x}",
+            "ancho": "{fondo_ancho}", "x": "{pastilla_x}",
             "radio": o.px(13.0), "fondo": alfa("#121216", 0.92),
             "borde": { "ancho": o.px(1.0), "color": "$color.borde_tono.{tono}" },
         },
-        "hijos": separadores("p", o.px(ANCHO)),
     }));
     hijos.push(json!({
         "tipo": "caja", "id": "linea",
@@ -360,8 +358,8 @@ fn capsula(o: &Obra) -> Vec<Value> {
     hijos
 }
 
-/// El brillo de la barra dentro de la pista. Hoy es una sombra recortada; una
-/// receta no puede recortar, así que son dos colas y un cuerpo.
+/// El brillo de la barra dentro de la pista. Hoy es una sombra recortada; aquí,
+/// dos colas y un cuerpo, que cuestan menos que desenfocar.
 fn brillo(o: &Obra) -> Value {
     let cola = |id: &str, campo: &str, x: Value, entra: bool| {
         let aspecto = |color: &str| {
@@ -382,14 +380,15 @@ fn brillo(o: &Obra) -> Value {
         visible(nodo, campo)
     };
     let cuerpo = |c: &str| json!({ "fondo": alfa(c, 0.12) });
-    let mut hijos = separadores("b", o.px(131.0));
-    hijos.push(cola("cola_a", "cola_izquierda", json!(o.px(-COLA)), true));
-    hijos.push(cola("cola_b", "cola_derecha", json!(o.px(-COLA)), false));
+    let hijos = [
+        cola("cola_a", "cola_izquierda", json!(o.px(-COLA)), true),
+        cola("cola_b", "cola_derecha", json!(o.px(-COLA)), false),
+    ];
     json!({
         "tipo": "caja", "id": "brillo_barra",
         "estilo": {
             "posicion": "absoluta", "izquierda": 0, "arriba": o.px(8.0), "alto": o.px(17.0),
-            "direccion": "fila", "x": "{barra_x}",
+            "ancho": "{barra_ancho}", "x": "{barra_x}",
         },
         "estados": [
             { "cuando": "tono=gana", "estilo": cuerpo(GANA) },

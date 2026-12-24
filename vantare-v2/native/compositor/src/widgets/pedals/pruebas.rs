@@ -10,10 +10,10 @@ use vantare_domain::{CarId, Quality, SourceState};
 
 use vantare_domain::Snapshot;
 
-use super::modelo::{Aviso, BITS, PEDALES, Pico, hueco, relleno};
+use super::modelo::{Aviso, PEDALES, Pico, hueco, relleno};
 use super::*;
 use crate::datos::fuente::fotos_de_escena;
-use crate::escena::capas::{Color, Dibujo, Fuente, Instante, Lote, Operacion, Pintura, Rect};
+use crate::escena::capas::{Dibujo, Fuente, Instante, Lote, Operacion, Propiedad};
 use crate::escena::{Escena, Medidor};
 use crate::plataforma::{CapturaSoftware, Fuentes, Texto};
 
@@ -110,11 +110,8 @@ fn de_ancho(lote: &Lote, ancho: f32) -> usize {
         .count()
 }
 
-fn alto(m: &Value, pedal: &str) -> u32 {
-    (0..BITS)
-        .filter(|i| m[format!("{pedal}_{i}")] == true)
-        .map(|i| 1 << i)
-        .sum()
+fn alto(m: &Value, pedal: &str) -> f64 {
+    m[format!("{pedal}_largo")].as_f64().expect("largo")
 }
 
 // ------------------------------------------------------------------- ajustes
@@ -327,55 +324,40 @@ fn la_barra_mide_lo_que_dice_su_texto() {
             let mut w = widget(&s);
             let mut escena = Escena::nueva(w.receta(zoom).expect("receta").receta);
             let limites = hueco(s.design_system, Aviso::Ninguno);
-            let ancho = {
-                let (x, a) = if s.design_system == Look::Vantare {
-                    (11.0 + 24.0 / 2.0 - 1.0 / 3.0 - 8.0, 16.0)
-                } else {
-                    (18.0, 12.0)
-                };
-                modelo::ajustado(x + a, zoom) - modelo::ajustado(x, zoom)
-            };
             for n in 0..=100_u32 {
                 let v = f64::from(n) / 100.0;
                 let m = w.modelo(&foto(v, v, v), en(f64::from(n), zoom));
                 assert_eq!(m["gas_texto"], json!(format!("{n}%")));
-                let debe = relleno(Some(v), limites, zoom);
+                let debe = f64::from(relleno(Some(v), limites, zoom));
                 assert_eq!(PEDALES.map(|p| alto(&m, p)), [debe; 3]);
                 let exacto = v * f64::from((limites.1 - limites.0) * zoom);
-                assert!((f64::from(debe) - exacto).abs() <= 1.0, "{n} a {zoom}");
+                assert!((debe - exacto).abs() <= 1.0, "{n} a {zoom}");
                 let lote = escena
                     .actualizar(&m, Instante(f64::from(n)), &medidor)
                     .expect("escena");
-                let pintado = lote.operaciones.iter().find_map(|o| match o {
-                    Operacion::Pintar { dibujos, .. } => dibujos.iter().find_map(|d| match d {
-                        Dibujo::Rect {
-                            rect: Rect { ancho: w, alto, .. },
-                            relleno: Some(p),
-                            radios,
-                            ..
-                        } if (w - ancho).abs() < 0.01 && radios[0] > 0.0 && !invisible(p) => {
-                            Some(alto.round() as u32)
-                        }
-                        _ => None,
-                    }),
-                    _ => None,
-                });
-                // En la primera foto también se pinta la pista: a partir de ahí, solo barras.
-                if n > 0 {
-                    let cambia = debe != relleno(Some(v - 0.01), limites, zoom);
-                    assert_eq!(
-                        pintado,
-                        (cambia && debe > 0).then_some(debe),
-                        "{n} % a {zoom}"
-                    );
-                }
+                let puestos: Vec<_> = lote.operaciones.iter().filter_map(largo_de).collect();
+                // En la primera foto, a cero, no hay nada que poner.
+                let cambia = n > 0 && debe != f64::from(relleno(Some(v - 0.01), limites, zoom));
+                assert_eq!(
+                    puestos,
+                    vec![debe; if cambia { 3 } else { 0 }],
+                    "{n} % a {zoom}"
+                );
             }
         }
     }
 }
 
-fn invisible(p: &Pintura) -> bool {
-    matches!(p, Pintura::Solido(Color { a, .. }) if *a <= 0.0)
+/// El largo que se le pone a una barra, sin animarla.
+fn largo_de(o: &Operacion) -> Option<f64> {
+    match o {
+        Operacion::Fijar {
+            propiedad: Propiedad::Largo,
+            valor,
+            ..
+        } => Some(f64::from(*valor)),
+        _ => None,
+    }
 }
 
 /// Sin un pedal: «—» y la pista vacía, con aviso; los otros siguen.
@@ -393,11 +375,11 @@ fn un_pedal_sin_dato_no_es_un_cero() {
             w.modelo(&foto(0.4, 0.9, 0.6), en(0.0, 1.0));
             let m = w.modelo(&f, en(0.1, 1.0));
             assert_eq!(m["freno_texto"], "—");
-            assert_eq!(alto(&m, "freno"), 0);
+            assert_eq!(alto(&m, "freno"), 0.0);
             assert_eq!(m["aviso"], "sin_datos");
             assert_eq!(m["pico_opacidad"], json!(0.0), "un pico de algo que falta");
             assert_eq!(
-                (&m["gas_texto"], alto(&m, "gas") > 0),
+                (&m["gas_texto"], alto(&m, "gas") > 0.0),
                 (&json!("60%"), true)
             );
         }
@@ -412,7 +394,7 @@ fn valores_fuera_de_rango() {
         PEDALES.map(|p| m[format!("{p}_texto")].as_str().map(str::to_owned)),
         ["0%", "100%", "13%"].map(|t| Some(t.to_owned()))
     );
-    assert_eq!((alto(&m, "embrague"), alto(&m, "freno")), (0, 118));
+    assert_eq!((alto(&m, "embrague"), alto(&m, "freno")), (0.0, 118.0));
 }
 
 /// Cada aviso, en los dos idiomas y aspectos, con su texto y su sitio.
@@ -442,7 +424,7 @@ fn los_avisos_bajan_las_barras_y_no_el_fondo() {
             for estado in [SourceState::Waiting, SourceState::Lost] {
                 let m = ver(&con_estado(foto(1.0, 1.0, 1.0), estado));
                 assert_eq!(m["aviso_1"], desconectado);
-                assert_eq!(alto(&m, "gas"), 0);
+                assert_eq!(alto(&m, "gas"), 0.0);
                 assert_eq!(m["gas_texto"], "—");
             }
             let m = ver(&viejo(foto(1.0, 1.0, 1.0)));
@@ -453,11 +435,11 @@ fn los_avisos_bajan_las_barras_y_no_el_fondo() {
             }
             // El valor viejo se conserva, avisando; la pista mide menos.
             assert_eq!(m["embrague_texto"], "100%");
-            assert_eq!(alto(&m, "embrague"), if vantare { 96 } else { 54 });
+            assert_eq!(alto(&m, "embrague"), if vantare { 96.0 } else { 54.0 });
             // El limitador manda sobre los demás avisos; en Eficiencia no está.
             let m = ver(&con_limitador(viejo(foto(1.0, 1.0, 1.0))));
             assert_eq!(m["aviso_1"] == limitador, vantare);
-            assert_eq!(alto(&m, "gas"), if vantare { 98 } else { 54 });
+            assert_eq!(alto(&m, "gas"), if vantare { 98.0 } else { 54.0 });
             let m = ver(&con_limitador(foto(1.0, 1.0, 1.0)));
             assert_eq!(m["aviso"], if vantare { "limitador" } else { "ninguno" });
         }
@@ -650,8 +632,8 @@ fn la_pausa_congela_lo_ultimo() {
 
 // --------------------------------------------------------------- lo que cuesta
 
-/// Al mover un pedal solo se repintan su barra y su número, y llega en esa misma
-/// foto: nada se anima.
+/// Al mover un pedal solo se repinta su número; su barra se alarga sin pintar y
+/// llega en esa misma foto: nada se anima.
 #[test]
 fn mover_un_pedal_solo_repinta_lo_suyo() {
     let medidor = texto();
@@ -670,7 +652,13 @@ fn mover_un_pedal_solo_repinta_lo_suyo() {
         ops(&mut w, &foto(0.0, 0.5, 0.0), 5.0);
         let solo_pintar = |ops: &[Operacion], cuantas: usize, que: &str| {
             assert_eq!(ops.len(), cuantas, "{que}: {ops:#?}");
-            assert!(ops.iter().all(|o| matches!(o, Operacion::Pintar { .. })));
+            let pintadas = ops.iter().filter(|o| matches!(o, Operacion::Pintar { .. }));
+            assert_eq!(pintadas.count(), cuantas / 2, "{que}");
+            assert_eq!(
+                ops.iter().filter_map(largo_de).count(),
+                cuantas / 2,
+                "{que}"
+            );
         };
         solo_pintar(&ops(&mut w, &foto(0.0, 0.5, 0.7), 6.0), 2, "gas");
         solo_pintar(&ops(&mut w, &foto(0.0, 0.6, 0.7), 6.1), 2, "freno");
@@ -687,7 +675,7 @@ fn mover_un_pedal_solo_repinta_lo_suyo() {
             mas.iter()
                 .filter(|o| matches!(o, Operacion::Fijar { .. }))
                 .count(),
-            marca
+            1 + marca
         );
     }
 }
@@ -755,7 +743,7 @@ fn es_numero(dibujos: &[Dibujo]) -> bool {
     matches!(dibujos, [Dibujo::Texto { .. }])
 }
 fn es_barra(dibujos: &[Dibujo]) -> bool {
-    matches!(dibujos, [Dibujo::Rect { relleno: Some(p), .. }, _] if invisible(p))
+    matches!(dibujos, [Dibujo::Barra { .. }])
 }
 
 /// Lo que añade pintar (por software) las tres barras y sus números, que es lo

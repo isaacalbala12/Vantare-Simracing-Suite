@@ -253,9 +253,9 @@ pub fn transicion(
         } => transicion_bezier((duracion, retardo, puntos), inicio, desde, hasta, velocidad),
     }
 }
-/// Si la curva se queda en 0..1 (con la holgura que admite la plataforma).
-pub(crate) fn es_opacidad(curva: &Curva) -> bool {
-    let dentro = |v: f32| (-0.01..=1.01).contains(&v);
+/// Si la curva no se sale de sus topes (con la holgura que admite la plataforma).
+pub(crate) fn cabe(curva: &Curva, (minimo, maximo): (f32, f32)) -> bool {
+    let dentro = |v: f32| (minimo - 0.01..=maximo + 0.01).contains(&v);
     let fin_bucle = curva
         .repetir
         .map_or(curva.fin, |(desde, periodo)| desde + periodo);

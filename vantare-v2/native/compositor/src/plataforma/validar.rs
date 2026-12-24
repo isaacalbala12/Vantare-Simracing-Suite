@@ -2,8 +2,8 @@
 use super::{Error, MotivoOrden, Plataforma, Resultado, limites, tiempo};
 use crate::escena::capas::{CapaId, Dibujo, Lote, Operacion, Pintura, Rect};
 use std::collections::{BTreeMap, BTreeSet};
-/// Exceso admitido en curvas de opacidad aproximadas por tramos cúbicos (`DComp` satura a 0..1).
-const OPACIDAD_TOLERANCIA: f32 = 0.01;
+/// Exceso admitido en curvas con topes, aproximadas por tramos cúbicos (`DComp` satura a 0..1).
+const TOLERANCIA: f32 = 0.01;
 
 impl Plataforma {
     pub(super) fn validar_lote(&self, lote: &Lote) -> Resultado<()> {
@@ -70,16 +70,20 @@ pub(super) fn lote(
                 limites::tinta(*r, dibujos)?;
                 validar_dibujos(texto, dibujos)?;
             }
+            Operacion::Recortar { id, radios } => {
+                existe(&capas, *id)?;
+                esquinas(*radios)?;
+            }
             Operacion::Fijar {
                 id,
                 propiedad,
                 valor,
             } => {
                 existe(&capas, *id)?;
+                let (minimo, maximo) = topes(*propiedad);
                 if !valor.is_finite()
                     || valor.abs() > 1_000_000.0
-                    || (*propiedad == crate::escena::capas::Propiedad::Opacidad
-                        && !(0.0..=1.0).contains(valor))
+                    || !(minimo..=maximo).contains(valor)
                 {
                     return Err(Error::PropiedadInvalida);
                 }
@@ -92,12 +96,13 @@ pub(super) fn lote(
                 existe(&capas, *id)?;
                 tiempo::programar(curva, 10_000_000)?;
                 let (min, max) = tiempo::rango(curva)?;
+                let (minimo, maximo) = topes(*propiedad);
                 if min.abs() > 1_000_000.0
                         || max.abs() > 1_000_000.0
                         // Las aproximaciones cúbicas de una curva 0..1 rozan los extremos
                         // por milésimas; DirectComposition satura la opacidad a 0..1.
-                        || (*propiedad == crate::escena::capas::Propiedad::Opacidad
-                            && (min < -OPACIDAD_TOLERANCIA || max > 1.0 + OPACIDAD_TOLERANCIA))
+                        || min < minimo - TOLERANCIA
+                        || max > maximo + TOLERANCIA
                 {
                     return Err(Error::CurvaInvalida);
                 }
@@ -106,6 +111,10 @@ pub(super) fn lote(
         }
     }
     Ok(())
+}
+
+fn topes(p: crate::escena::capas::Propiedad) -> (f32, f32) {
+    crate::receta::programa::TOPES[crate::receta::programa::indice_propiedad(p)]
 }
 
 #[allow(clippy::too_many_lines)] // Un caso por dibujo.
@@ -186,6 +195,16 @@ fn validar_dibujos(medidor: &super::Texto, dibujos: &[Dibujo]) -> Resultado<()> 
                     }
                     pintura(p)?;
                 }
+            }
+            Dibujo::Barra {
+                rect: r,
+                radios,
+                relleno,
+                ..
+            } => {
+                rect(*r)?;
+                esquinas(*radios)?;
+                pintura(relleno)?;
             }
             Dibujo::Sombra {
                 rect: r,

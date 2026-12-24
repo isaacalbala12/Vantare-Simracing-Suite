@@ -50,7 +50,26 @@ pub(super) use punto;
 /// Rectas por esquina: con 24, menos de 0,02 px de error hasta radio 30.
 const PASOS: u8 = 24;
 
-fn geometria(ctx: &ID2D1DeviceContext, r: Rect, radios: [f32; 4]) -> Resultado<ID2D1PathGeometry> {
+/// Los radios, encogidos por igual hasta que quepan en sus lados, como en CSS.
+pub(super) fn radios_que_caben(r: Rect, radios: [f32; 4]) -> [f32; 4] {
+    let radios = radios.map(|radio| radio.max(0.0));
+    let factor = [
+        (r.ancho, radios[0] + radios[1]),
+        (r.ancho, radios[3] + radios[2]),
+        (r.alto, radios[0] + radios[3]),
+        (r.alto, radios[1] + radios[2]),
+    ]
+    .into_iter()
+    .filter_map(|(lado, suma)| (suma > 0.0).then_some(lado / suma))
+    .fold(1.0_f32, f32::min);
+    radios.map(|radio| radio * factor)
+}
+
+pub(super) fn geometria(
+    ctx: &ID2D1DeviceContext,
+    r: Rect,
+    radios: [f32; 4],
+) -> Resultado<ID2D1PathGeometry> {
     unsafe {
         let geometria = ctx.GetFactory()?.CreatePathGeometry()?;
         let sink = geometria.Open()?;
@@ -60,22 +79,12 @@ fn geometria(ctx: &ID2D1DeviceContext, r: Rect, radios: [f32; 4]) -> Resultado<I
             p.Y = y;
             p
         };
-        let radios = radios.map(|radio| radio.max(0.0));
-        let factor = [
-            (r.ancho, radios[0] + radios[1]),
-            (r.ancho, radios[3] + radios[2]),
-            (r.alto, radios[0] + radios[3]),
-            (r.alto, radios[1] + radios[2]),
-        ]
-        .into_iter()
-        .filter_map(|(lado, suma)| (suma > 0.0).then_some(lado / suma))
-        .fold(1.0_f32, f32::min);
         let [
             superior_izquierda,
             superior_derecha,
             inferior_derecha,
             inferior_izquierda,
-        ] = radios.map(|radio| radio * factor);
+        ] = radios_que_caben(r, radios);
         let (x, y, ancho, alto) = (r.x, r.y, r.ancho, r.alto);
         sink.BeginFigure(punto(x + superior_izquierda, y), D2D1_FIGURE_BEGIN_FILLED);
         for (linea, esquina, radio) in [
@@ -249,6 +258,10 @@ pub(super) fn dibujar(
                             ctx.DrawGeometry(&borde, &pincel(ctx, p, *r)?, ancho, None);
                         }
                     }
+                    // Lisa y entera: su largo y sus esquinas los pone la compositora.
+                    Dibujo::Barra {
+                        rect: r, relleno, ..
+                    } => ctx.FillRectangle(&rect(*r), &pincel(ctx, relleno, *r)?),
                     Dibujo::Trazo {
                         rect: r,
                         puntos,

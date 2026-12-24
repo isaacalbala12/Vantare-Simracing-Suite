@@ -107,6 +107,14 @@ pub enum Dibujo {
         color: Color,
         alineacion: Alineacion,
     },
+    /// Una barra que crece: sola en su capa, que enseña de ella [`Propiedad::Largo`].
+    /// El degradado y las esquinas son los de la parte que se ve.
+    Barra {
+        rect: Rect,
+        radios: [f32; 4],
+        relleno: Pintura,
+        crece: Lado,
+    },
     /// Polígono cerrado con coordenadas relativas al rectángulo (0..=1).
     Trazo {
         rect: Rect,
@@ -150,6 +158,46 @@ pub enum Dibujo {
     FinRecorte,
 }
 
+/// Hacia dónde crece una barra.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Lado {
+    Izquierda,
+    Derecha,
+    Arriba,
+    Abajo,
+}
+
+impl Dibujo {
+    /// Una barra con este largo, ya sin movimiento; sin largo no hay nada.
+    pub(crate) fn con_largo(&self, largo: f32) -> Option<Self> {
+        let Self::Barra {
+            rect: r,
+            radios,
+            relleno,
+            crece,
+        } = self
+        else {
+            return Some(self.clone());
+        };
+        let mut rect = *r;
+        match crece {
+            Lado::Derecha | Lado::Izquierda => rect.ancho = largo.min(r.ancho),
+            Lado::Arriba | Lado::Abajo => rect.alto = largo.min(r.alto),
+        }
+        match crece {
+            Lado::Izquierda => rect.x += r.ancho - rect.ancho,
+            Lado::Arriba => rect.y += r.alto - rect.alto,
+            Lado::Derecha | Lado::Abajo => {}
+        }
+        (largo > 0.0).then(|| Self::Rect {
+            rect,
+            radios: *radios,
+            relleno: Some(relleno.clone()),
+            borde: None,
+        })
+    }
+}
+
 pub(crate) fn puntos_validos(puntos: &[[f32; 2]]) -> bool {
     (3..=64).contains(&puntos.len()) && puntos.iter().flatten().all(|v| (0.0..=1.0).contains(v))
 }
@@ -190,6 +238,8 @@ pub enum Propiedad {
     Escala,
     /// Giro en grados alrededor del centro de la capa.
     Giro,
+    /// Lo que se ve de una [`Dibujo::Barra`], en DIP. En reposo, nada.
+    Largo,
 }
 
 /// Tramo `valor(t) = a + b·t + c·t² + d·t³`, con `t` en segundos desde `inicio`.
@@ -242,6 +292,8 @@ pub enum Operacion {
     Colocar { id: CapaId, rect: Rect },
     /// Sustituye todo el contenido pintado de la capa (coordenadas locales).
     Pintar { id: CapaId, dibujos: Vec<Dibujo> },
+    /// Recorta la capa y las que tiene dentro a su rectángulo, con estas esquinas.
+    Recortar { id: CapaId, radios: [f32; 4] },
     /// Fija un valor compuesto sin animación (cancela cualquier curva previa).
     Fijar {
         id: CapaId,

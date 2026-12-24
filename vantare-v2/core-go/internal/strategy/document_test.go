@@ -561,6 +561,7 @@ func TestRepeatedInputFieldIsRejected(t *testing.T) {
 		{`"p95Millis"`, `"p95Millis":-1,"maxIterations"`, "budget: p95Millis: invalid type: int64, expected uint64"},
 		{`"p95Millis"`, `"p95Millis":1.5,"maxIterations"`, "budget: p95Millis: invalid type: jsonx.F64, expected uint64"},
 		{`"raceLaps"`, `"raceLaps":4294967296,"x"`, "raceLaps: invalid type: int64, expected uint32"},
+		{`"transitSeconds"`, `"serviceMode":"parallel","serviceMode"`, "duplicate field `serviceMode`"},
 		{`"raceLaps"`, `"x"`, "missing field `raceLaps`"},
 		{`"formation"`, `"formation":null,"x"`, "formation: invalid type: <nil>, expected strategy.Formation"},
 	} {
@@ -573,10 +574,12 @@ func TestRepeatedInputFieldIsRejected(t *testing.T) {
 		}
 	}
 	// Un número que JSON no puede escribir no se convierte en un campo ausente.
-	broken := input
-	broken.Extra = map[string]any{"raceDurationSeconds": math.NaN()}
-	if _, err := newModel(&broken); err == nil {
-		t.Error("duración que no es un número")
+	for seconds, want := range map[float64]bool{3600: true, math.Inf(1): false} {
+		timed := fuji(t, 40, true, 1)
+		timed.Extra = map[string]any{"raceDurationSeconds": seconds}
+		if _, err := newModel(&timed); (err == nil) != want {
+			t.Error("duración", seconds, err)
+		}
 	}
 	// Lo que recoge flatten y el JSON libre admiten repetidos, como en serde.
 	free := strings.Replace(text, `"raceLaps"`, `"observed":1,"observed":2,"raceLaps"`, 1)

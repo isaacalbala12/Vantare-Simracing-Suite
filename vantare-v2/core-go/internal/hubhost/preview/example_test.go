@@ -42,6 +42,10 @@ func TestEveryWidgetHasPackagedExampleData(t *testing.T) {
 			t.Fatalf("%s: %d fotos, %v", kind, len(frames), fail)
 		}
 		for i, f := range frames {
+			// Ni en lo que se ve ni en lo que no: es la foto de todos los usuarios.
+			if kind == "standings" && strings.Contains(string(f), "Albal") {
+				t.Error("el ejemplo lleva el nombre de una persona de la casa")
+			}
 			if _, err := ipc.SnapshotFromSavedJSON(f); err != nil {
 				t.Fatalf("%s, foto %d: %v", kind, i, err)
 			}

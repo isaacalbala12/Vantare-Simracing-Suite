@@ -25,8 +25,10 @@ var examples = map[studio.WidgetKind]example{
 	"fastest-lap":        {file: "fastest-lap-design-system.sequence.json", all: true}, // en blanco
 	"head-to-head":       {file: "head-to-head-design-system.sequence.json"},           // «SIN RIVAL»
 	"input-telemetry":    {file: "input-telemetry-design-system.sequence.json", all: true},
-	"radar":              {file: "radar-design-system.sequence.json"},     // «PISTA LIBRE», sin nadie al lado
-	"track-map":          {file: "track-map-design-system.sequence.json"}, // «PISTA SIN MAPA»
+	"radar":              {file: "radar-design-system.sequence.json"}, // «PISTA LIBRE», sin nadie al lado
+	// Copia de standings-vantare con un piloto inventado: en la de fábrica no hay diferencias.
+	"standings": {file: "standings-example.sequence.json"},
+	"track-map": {file: "track-map-design-system.sequence.json"}, // «PISTA SIN MAPA»
 }
 
 // frameLimit es el de las secuencias de los programas de captura.

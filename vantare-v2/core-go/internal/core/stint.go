@@ -19,6 +19,7 @@ type stintTracker struct {
 		ok      bool
 		line    float64 // paso por la salida desde el que cuenta
 	}
+	waiting   bool // vio la carrera antes del verde
 	visit     pitVisit
 	inPits    bool
 	hasInPits bool
@@ -127,10 +128,14 @@ func (t *stintTracker) stint(player *domain.Player, session *domain.Session, lap
 	switch {
 	// Con vueltas dadas, una fase anterior al verde es una bandera roja: sigue.
 	case race && laps == 0 && session.GamePhase != 0 && session.GamePhase < domain.PhaseGreen:
-		t.start.ok = false // parrilla y formación no son stint
+		t.start.ok, t.waiting = false, true // parrilla y formación no son stint
 		return
 	case race && session.GamePhase == 0 && line != t.start.line:
 		t.start.laps, t.start.elapsed, t.start.ok, t.start.line = laps, option{line, true}, true, line
+	case !left && !t.start.ok && laps == 0 && race && !t.waiting:
+		// Abierto con la carrera ya en marcha: cuántas vueltas, sí; cuánto
+		// tiempo, no se sabe.
+		t.start.laps, t.start.elapsed, t.start.ok = 0, option{}, true
 	case left || !t.start.ok && laps == 0:
 		t.start.laps, t.start.elapsed, t.start.ok = laps, elapsed, true
 	}

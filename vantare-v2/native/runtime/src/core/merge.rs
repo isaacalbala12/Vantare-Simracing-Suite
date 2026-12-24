@@ -339,6 +339,7 @@ fn sanitize_player(player: &mut Player) {
         body,
         suspension,
         tyre_wear,
+        ..
     } = damage;
     fraction(aero);
     fraction(body);
@@ -935,6 +936,7 @@ mod tests {
             body: value,
             suspension: value,
             tyre_wear: [value; 4],
+            ..Damage::default()
         }
     }
 

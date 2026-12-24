@@ -659,6 +659,9 @@ const solverKeys = [
   "serviceMode",
 ] satisfies (keyof StrategySolverFields)[];
 
+/** Every field of the form, as the screens keep it while it is typed. */
+export const strategyFormKeys = [...fieldKeys, ...solverKeys];
+
 function solverInputs(value: unknown): boolean {
   return (
     record(value) &&

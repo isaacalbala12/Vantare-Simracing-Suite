@@ -16,6 +16,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import type { AccountIdentity } from "../src/contract/modules/account";
+import { strategyFormKeys } from "../src/contract/modules/strategy";
 import { draftsFile } from "../src/main/drafts-file";
 import { AccountProvider, useAccount } from "../src/renderer/app/AccountState";
 import { DraftCloseGuard } from "../src/renderer/app/DraftCloseGuard";
@@ -296,6 +297,11 @@ it.each([
   await signIn(hub, ana);
   await waitFor(() => expect(existsSync(path())).toBe(false));
   expect(hub.result.current.reports.localNotes.body).toBe("");
+});
+
+// La lista está en el contrato para no cargar Estrategia al arrancar.
+it("los campos que se guardan son los del formulario", () => {
+  expect([...strategyFormKeys].sort()).toEqual(Object.keys(initial).sort());
 });
 
 it("un borrador con campos raros se ignora y los demás vuelven", async () => {

@@ -16,11 +16,10 @@ use vantare_domain::widget_settings::relative::{Settings, vantare_template};
 use vantare_domain::{CarId, Snapshot, SourceState};
 
 use super::{diseno, eficiencia};
+use crate::comun::pausa::{Pausa, Pintado};
 
 /// Umbral de `cerca`: menos de un segundo del jugador en valor absoluto.
 const CERCA_S: f64 = 1.0;
-/// Sin fuente más que esto, la tabla congelada ya no vale.
-const CADUCA_S: f64 = 30.0;
 /// Puntos que admite la tira: el tope de una lista del motor.
 const PUNTOS: usize = 128;
 /// Cuánto se mantiene un destello; la transición de color sube y baja en otro tanto.
@@ -304,16 +303,6 @@ pub fn modelo_de_texto(texto: &str, ajustes: &Ajustes) -> Value {
     m
 }
 
-/// La última tabla de una foto en marcha que de verdad tenía coches, para
-/// congelarla en pausa. Solo vale para su sesión.
-struct Congelada {
-    /// Época (fuente y núcleo) y sesión.
-    sesion: (u64, u64),
-    foto: Snapshot,
-    ajustes: Ajustes,
-    tabla: Value,
-}
-
 fn coches(tabla: &Value) -> usize {
     tabla["filas"]
         .as_array()
@@ -325,9 +314,7 @@ fn coches(tabla: &Value) -> usize {
 /// en boxes; `relative/motion.rs`) y el pulso de tráfico.
 #[derive(Default)]
 pub struct Memoria {
-    congelada: Option<Congelada>,
-    /// Desde cuándo se espera o se ha perdido la fuente.
-    sin_fuente: Option<f64>,
+    pausa: Pausa<Ajustes, Value>,
     /// Lado y boxes anteriores por coche.
     antes: HashMap<String, (String, bool)>,
     destellos: HashMap<String, (&'static str, f64)>,
@@ -350,69 +337,20 @@ impl Memoria {
         };
     }
 
-    /// Tira la tabla congelada si ya no es de esta carrera.
-    fn caducar(&mut self, foto: &Snapshot, sesion: (u64, u64), t: f64) {
-        let estado = foto.state.source_state;
-        if matches!(estado, SourceState::Waiting | SourceState::Lost) {
-            self.sin_fuente.get_or_insert(t);
-            return;
-        }
-        let larga = self
-            .sin_fuente
-            .take()
-            .is_some_and(|desde| t - desde > CADUCA_S);
-        let otra = matches!(estado, SourceState::Live | SourceState::Paused)
-            && self.congelada.as_ref().is_some_and(|c| c.sesion != sesion);
-        if larga || otra {
-            self.congelada = None;
-        }
-    }
-
-    /// La tabla de la pausa, como `project_snapshot` en `ui/src/app.rs`: la
-    /// congelada o, si no hay, los coches que trae la propia foto de pausa.
-    fn en_pausa(&mut self, foto: &Snapshot, sesion: (u64, u64), ajustes: &Ajustes) -> Value {
-        if let Some(c) = &mut self.congelada {
-            // Con otros ajustes se rehace con la misma foto.
-            if c.ajustes != *ajustes {
-                c.tabla = modelo(&c.foto, ajustes);
-                c.ajustes = ajustes.clone();
-            }
-            return c.tabla.clone();
-        }
-        let mut viva = foto.clone();
-        viva.state.source_state = SourceState::Live;
-        let tabla = modelo(&viva, ajustes);
-        if coches(&tabla) > 0 {
-            self.congelada = Some(Congelada {
-                sesion,
-                foto: viva,
-                ajustes: ajustes.clone(),
-                tabla: tabla.clone(),
-            });
-        }
-        tabla
-    }
-
     pub fn pintar(&mut self, foto: &Snapshot, ajustes: &Ajustes, t: f64) -> Value {
-        let sesion = (foto.epoch, foto.state.session.id.0);
-        self.caducar(foto, sesion, t);
-        if foto.state.source_state == SourceState::Paused {
-            self.destellos.clear();
-            self.pulsando = false;
-            let mut m = self.en_pausa(foto, sesion, ajustes);
-            m["pausa"] = json!(true);
-            m["pausa_texto"] = json!(if ajustes.es() { "EN PAUSA" } else { "PAUSED" });
-            return m;
-        }
-        let mut m = modelo(foto, ajustes);
-        if foto.state.source_state == SourceState::Live && coches(&m) > 0 {
-            self.congelada = Some(Congelada {
-                sesion,
-                foto: foto.clone(),
-                ajustes: ajustes.clone(),
-                tabla: m.clone(),
-            });
-        }
+        let hecho = self
+            .pausa
+            .pintar(foto, ajustes, t, modelo, |tabla| coches(tabla) > 0);
+        let mut m = match hecho {
+            Pintado::EnMarcha(m) => m,
+            Pintado::EnPausa(mut m) => {
+                self.destellos.clear();
+                self.pulsando = false;
+                m["pausa"] = json!(true);
+                m["pausa_texto"] = json!(if ajustes.es() { "EN PAUSA" } else { "PAUSED" });
+                return m;
+            }
+        };
         let reducida = self.reducida;
         self.destellos.retain(|_, (_, fin)| !reducida && t < *fin);
         self.pulsando = false;

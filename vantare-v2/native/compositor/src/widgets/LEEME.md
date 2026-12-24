@@ -25,6 +25,23 @@ Un pánico apaga solo tu widget, pero cuenta como fallo: un dato que falta se
 enseña como «—», nunca `unwrap`. Una lista admite 128 elementos y una escena,
 512 capas. No leas ficheros ni la hora.
 
+## Piezas ya hechas (`crate::comun`)
+Úsalas antes de dibujar nada: así todos los widgets se ven iguales.
+- `obra`: tokens de `native/ui/styles/vantare.json`, medidas con zoom, letra,
+  `caja`, `texto`, `con`, `visible`. Escribe medidas y colores tal cual: al cerrar
+  el diseño pasan solos a tokens.
+- `vantare`: `panel` (con el aviso de pausa), `franja`, `cabecera`, `marca`,
+  `resalte`, `punto_de_clase`, `cifras`, `dorsal`, `pildora`, `filas`,
+  `esqueleto`, `pie` y sus variantes, `diseno`. Ejemplo: `datos/diseno.rs`.
+- `eficiencia`: `panel`, `cabecera`, `estado`, `mensaje`, `filas`, `par`,
+  `linea_de_pie`, `diseno`. Ejemplo: `datos/eficiencia.rs`.
+- `pausa::Pausa`: congela lo último válido, lo rehace si cambian los ajustes y
+  caduca con otra sesión o 30 s sin fuente. Le das tu función de cálculo y cuándo
+  hay contenido. Ejemplo: `Memoria` en `datos/modelo.rs`.
+
+Cada pieza dice en su comentario qué campos del modelo lee: usa esos nombres. Si
+una casi te sirve, pide el cambio; no la copies.
+
 ## Cómo probar
 Siempre por la cola, desde `vantare-v2/native`, con `VANTARE_SIN_GRAFICOS=1`:
 

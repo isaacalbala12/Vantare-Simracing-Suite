@@ -6,20 +6,16 @@ use vantare_domain::format::{Language, waiting_text};
 use vantare_domain::relative::{Row, Side};
 use vantare_domain::{Snapshot, SourceState};
 
-use super::diseno::{Diseno, Tokenizador, caja, con, mapa, texto, visible};
 use super::modelo::{Ajustes, tablero};
+use crate::comun::eficiencia::{self as comun, APAGADO, BANDA, Obra, TINTA};
+use crate::comun::obra::{Diseno, caja, con, texto, visible};
 
 pub const ANCHO: f32 = 470.0;
 const ALTO: f32 = 277.0;
 const FILA: f32 = 29.0;
-const BANDA: f32 = 36.0;
 const PIE: f32 = 38.0;
-const ESTADO: f32 = 38.0;
-const PAUSA: f32 = 22.0;
 /// Columnas fijas (`EDGES`) cuando el usuario no ha configurado otras.
 const BORDES: [f32; 7] = [0.0, 30.0, 38.0, 68.0, 300.0, 364.0, 470.0];
-const TINTA: &str = "#f5f5f5";
-const APAGADO: &str = "#b9b9bd";
 
 pub fn alto(a: &Ajustes) -> f32 {
     ALTO + (a.huecos() as f32 - 7.0) * FILA
@@ -130,13 +126,7 @@ fn fila_de(fila: Option<&Row>, indice: usize, raya: bool, a: &Ajustes) -> Value 
         "gap": fila.gap.as_ref(),
         "mejor": fila.best_lap.as_ref(),
         "ultima": fila.last_lap.as_ref(),
-        "clase": match fila.class.to_uppercase().as_str() {
-            "HYPERCAR" => "hyper",
-            "LMP2" => "lmp2",
-            "LMP3" => "lmp3",
-            "GT3" | "LMGT3" => "gt3",
-            _ => "otra",
-        },
+        "clase": comun::clase_de(&fila.class),
         "resalte": if jugador { "jugador" } else { "ninguno" },
         "jugador": jugador,
         "lado": match fila.side {
@@ -224,58 +214,17 @@ fn columnas(a: &Ajustes) -> Vec<Columna> {
 }
 
 pub fn diseno(a: &Ajustes, z: f32) -> Diseno {
-    let px = |v: f32| v * z;
-    let fuente = |peso: u16, tamano: f32, tracking: f32, linea: f32| {
-        json!({
-            "familia": "Inter", "peso": peso, "tamano": px(tamano),
-            "interletra": px(tracking * tamano), "interlinea": px(linea),
-            "tabulares": true, "mayusculas": false,
-        })
+    let o = Obra {
+        ancho: ANCHO,
+        zoom: z,
     };
-    let en = |x: f32, y: f32, ancho: f32, alto: f32| {
-        json!({
-            "posicion": "absoluta", "izquierda": px(x), "arriba": px(y),
-            "ancho": px(ancho), "alto": px(alto),
-        })
-    };
+    let px = |v: f32| o.px(v);
+    let fuente =
+        |peso: u16, tamano: f32, tracking: f32, linea: f32| o.fuente(peso, tamano, tracking, linea);
+    let en = |x: f32, y: f32, ancho: f32, alto: f32| o.en(x, y, ancho, alto);
     let es = a.prefs.language == Language::Es;
     let alto = alto(a);
     let filas_alto = ((alto - PIE - BANDA) / a.huecos() as f32).min(FILA);
-    let cabecera = visible(
-        json!({
-            "tipo": "caja", "id": "cabecera",
-            "estilo": en(0.0, 0.0, ANCHO, BANDA),
-            "hijos": [
-                caja("cabecera_raya", con(en(0.0, BANDA - 1.0, ANCHO, 1.0), json!({ "fondo": "#f5f5f51a" }))),
-                {
-                    "tipo": "caja", "id": "pista",
-                    "estilo": con(en(12.0, 0.0, 330.0, BANDA), json!({ "direccion": "fila", "alinear": "centro", "hueco": px(6.0) })),
-                    "hijos": [
-                        texto("pista_etiqueta", if es { "PISTA" } else { "TRACK" }, json!({ "tipo": fuente(600, 11.0, 0.1, BANDA), "color": APAGADO, "encoger": 0, "y": px(1.0) })),
-                        {
-                            "tipo": "texto", "id": "pista_nombre", "texto": "{pista}",
-                            "estilo": { "tipo": fuente(650, 14.0, -0.01, BANDA), "color": TINTA, "encoger": 1 },
-                            "estados": [{ "cuando": "pista_viejo", "estilo": { "color": "#f5f5f599" } }],
-                        },
-                    ],
-                },
-                {
-                    "tipo": "texto", "id": "insignia", "texto": "{insignia}",
-                    "estilo": con(en(ANCHO - 132.0, 0.0, 120.0, BANDA), json!({ "tipo": fuente(650, 14.0, -0.01, BANDA), "color": TINTA, "alinear_texto": "fin" })),
-                    "estados": [{ "cuando": "insignia_viejo", "estilo": { "color": "#f5f5f599" } }],
-                },
-            ],
-        }),
-        "hay_meta",
-    );
-    let seccion = |id: &str, base: f32, cuando: &str, otro: f32, hijos: Vec<Value>| {
-        json!({
-            "tipo": "caja", "id": id, "estilo": { "alto": px(base) },
-            "estados": [{ "cuando": cuando, "estilo": { "alto": px(otro) } }],
-            "hijos": hijos,
-        })
-    };
-
     let mut celdas = vec![
         json!({
             "tipo": "caja", "id": "resalte",
@@ -431,55 +380,9 @@ pub fn diseno(a: &Ajustes, z: f32) -> Diseno {
             celdas.push(distintivo);
         }
     }
-    let filas = json!({
-        "tipo": "lista", "id": "filas", "de": "filas", "como": "fila", "clave": "id",
-        "movimiento": "$mov.desliza",
-        "entrada": { "desde": { "opacidad": 0 }, "transicion": "$mov.fila" },
-        "salida": { "hacia": { "opacidad": 0 }, "transicion": "$mov.fila" },
-        "plantilla": {
-            "tipo": "caja", "id": "fila", "capa": true,
-            "estilo": { "ancho": px(ANCHO), "alto": px(filas_alto) },
-            "hijos": celdas,
-        },
-    });
-    let mut mensaje = texto(
-        "mensaje",
-        "{mensaje}",
-        con(
-            en(12.0, BANDA + 9.0, ANCHO - 24.0, 18.0),
-            json!({ "tipo": fuente(600, 12.0, 0.0, 18.0), "color": APAGADO }),
-        ),
-    );
-    mensaje["estados"] = json!([{ "cuando": "!hay_meta", "estilo": { "arriba": px(9.0) } }]);
-    let par = |id: &str, etiqueta: &str, campo: &str, hay: &str| {
-        let mut hijos = Vec::new();
-        if !etiqueta.is_empty() {
-            hijos.push(texto(
-                &format!("{id}_e"),
-                etiqueta,
-                json!({ "tipo": fuente(600, 11.0, 0.1, BANDA), "color": APAGADO, "encoger": 0, "y": px(1.0) }),
-            ));
-        }
-        hijos.push(texto(
-            &format!("{id}_v"),
-            &format!("{{{campo}}}"),
-            json!({ "tipo": fuente(650, 14.0, -0.01, BANDA), "color": TINTA, "encoger": 0 }),
-        ));
-        json!({
-            "tipo": "caja", "id": id,
-            "estilo": { "direccion": "fila", "hueco": px(6.0), "alto": px(BANDA), "encoger": 0 },
-            // Sin dato sale del flujo y no deja hueco.
-            "estados": [{ "cuando": format!("!{hay}"), "estilo": { "posicion": "absoluta" } }],
-            "hijos": hijos,
-        })
-    };
-    let fila_pie = |id: &str, hueco: f32, hijos: Value| {
-        json!({
-            "tipo": "caja", "id": id,
-            "estilo": con(en(0.0, 0.0, ANCHO, BANDA), json!({ "direccion": "fila", "justificar": "centro", "alinear": "centro", "hueco": px(hueco) })),
-            "hijos": hijos,
-        })
-    };
+    let par =
+        |id: &str, etiqueta: &str, campo: &str, hay: &str| comun::par(&o, id, etiqueta, campo, hay);
+    let fila_pie = |id: &str, hueco: f32, hijos: Value| comun::linea_de_pie(&o, id, hueco, &hijos);
     let campos = visible(
         fila_pie(
             "campos",
@@ -534,64 +437,21 @@ pub fn diseno(a: &Ajustes, z: f32) -> Diseno {
         campos,
         elegidas,
     ]);
-    let raiz = json!({
-        "tipo": "caja", "id": "panel",
-        "estilo": {
-            "ancho": px(ANCHO), "alto": px(alto), "direccion": "columna",
-            "fondo": "#101113de",
-            "borde": { "ancho": px(1.0), "color": "#ffffff16" },
-            "radio": px(6.0),
-        },
-        "hijos": [
-            caja("brillo", con(en(0.0, 0.0, ANCHO, alto), json!({ "fondo": { "lineal": { "angulo": 120, "paradas": [["#ffffff08", 0], ["#ffffff00", 0.38]] } }, "radio": px(6.0) }))),
-            seccion("meta", BANDA, "!hay_meta", 0.0, Vec::new()),
-            seccion("estado", 0.0, "hay_estado", ESTADO, vec![texto(
-                "estado_texto",
-                "{estado}",
-                con(en(12.0, 10.0, ANCHO - 24.0, 18.0), json!({ "tipo": fuente(700, 12.0, 0.0, 18.0), "color": "#e2c568" })),
-            )]),
-            filas,
-            cabecera,
-            mensaje,
+    let raiz = comun::panel(
+        &o,
+        alto,
+        vec![
+            comun::hueco_de_cabecera(&o),
+            comun::estado(&o),
+            comun::filas(&o, filas_alto, &celdas),
+            comun::cabecera(&o, es),
+            comun::mensaje(&o),
             pie,
-            // El segundo trazo del borde superior del pintor.
-            caja("borde_brillo", con(en(6.0, 0.0, ANCHO - 12.0, 1.0), json!({ "fondo": "#ffffff16" }))),
-            {
-                "tipo": "caja", "id": "pausa", "visible": "pausa",
-                "estilo": en(0.0, alto, ANCHO, PAUSA),
-                "hijos": [texto("pausa_texto", "{pausa_texto}", con(en(12.0, 3.0, 200.0, 16.0), json!({ "tipo": fuente(600, 11.0, 0.02, 16.0), "color": "#ffffff" })))],
-            },
         ],
-    });
-    let mut receta = json!({
-        "receta": 1, "tipo": "overlay", "nombre": "relativo", "modelo": "relativo-eficiencia/1",
-        "visible": "!en_garaje",
-        "entrada": { "desde": { "opacidad": 0 }, "transicion": "$mov.fila" },
-        "salida": { "hacia": { "opacidad": 0 }, "transicion": "$mov.fila" },
-        "raiz": raiz,
-    });
-    let clase = mapa(&[
-        ("hyper", "#c1121f".into()),
-        ("lmp2", "#0055a4".into()),
-        ("lmp3", "#f59e0b".into()),
-        ("gt3", "#2ecc71".into()),
-        ("otra", "#6b7280".into()),
-        ("ninguna", "#00000000".into()),
-    ]);
-    let mut sistema = json!({
-        "sistema": 1, "nombre": "eficiencia", "fuentes": ["Inter"],
-        "color": { "clase": clase }, "medida": {}, "tipo": {}, "efecto": {},
-        "mov": {
-            "desliza": { "duracion": 320, "curva": [0.2, 0.65, 0.3, 1] },
-            "fila": { "duracion": 120, "curva": "salida" },
-            "resalte": { "duracion": 480, "curva": "salida" },
-            "cambio_sistema": { "duracion": 300, "curva": "entrada-salida" },
-        },
-    });
-    Tokenizador::default().recorrer(&mut receta, &mut sistema);
-    Diseno {
-        receta: receta.to_string(),
-        sistema: sistema.to_string(),
-        contrato: include_str!("relativo-eficiencia.modelo.json"),
-    }
+    );
+    comun::diseno(
+        ("relativo", "relativo-eficiencia/1"),
+        &raiz,
+        include_str!("relativo-eficiencia.modelo.json"),
+    )
 }

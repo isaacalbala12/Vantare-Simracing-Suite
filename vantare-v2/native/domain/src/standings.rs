@@ -176,6 +176,12 @@ impl std::ops::Deref for Row {
     }
 }
 
+impl std::ops::DerefMut for Row {
+    fn deref_mut(&mut self) -> &mut Steady {
+        std::sync::Arc::make_mut(&mut self.steady)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pit {
     InPits,

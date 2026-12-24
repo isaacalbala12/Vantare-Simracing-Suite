@@ -221,13 +221,7 @@ func (d *deriver) gaps(cars []domain.Car) {
 // passedGaps pone, en carrera, el tiempo desde que el líder y el de delante
 // pasaron por aquí donde LMU no da diferencia. Usa el orden que dejó gaps.
 func (d *deriver) passedGaps(cars []domain.Car, track *progress) {
-	d.order = d.order[:0]
-	for i := range cars {
-		if position, ok := cars[i].Position.Current(); ok {
-			d.order = append(d.order, ranked{0, position, i})
-		}
-	}
-	order := d.sort()
+	order := d.order
 	for n := 1; n < len(order); n++ {
 		car := &cars[order[n].index]
 		if order[0].rank == 1 {
@@ -240,7 +234,10 @@ func (d *deriver) passedGaps(cars []domain.Car, track *progress) {
 }
 
 func fillPassed(dst *domain.Quality[domain.Gap], track *progress, other, car *domain.Car) {
-	if gap, ok := track.since(other.ID, car.ID); ok && !current(*dst) {
+	if current(*dst) {
+		return
+	}
+	if gap, ok := track.since(other.ID, car.ID); ok {
 		*dst = domain.Estimated(gap)
 	}
 }
@@ -355,10 +352,14 @@ func (d *deriver) raceGaps(state *domain.State, track *progress) {
 // de la clase es el general y la posición si no.
 func classGap(dst *domain.Quality[domain.Gap], state *domain.State, track *progress,
 	car, other, leader *domain.Car, native domain.Quality[domain.Gap], overall bool) {
-	switch gap, ok := track.since(other.ID, car.ID); {
-	case current(*dst):
-	case current(native):
+	if current(*dst) {
+		return
+	}
+	if current(native) {
 		*dst = native
+		return
+	}
+	switch gap, ok := track.since(other.ID, car.ID); {
 	case ok:
 		*dst = domain.Estimated(gap)
 	default:

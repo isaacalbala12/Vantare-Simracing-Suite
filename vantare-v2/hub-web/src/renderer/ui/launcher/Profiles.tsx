@@ -16,6 +16,7 @@ import {
   profileCopySuffix,
   profileLimits,
 } from "../../../contract/generated/contract";
+import type { ResidentStepState } from "../../../contract/generated/launcher_resident";
 import { Glyph } from "../../assets/icons/Glyph";
 import { Icon, type IconName } from "../../assets/icons/Icon";
 import { launcherText as text } from "../../i18n/launcher";
@@ -189,6 +190,8 @@ export function LauncherProfiles({
   control,
   headingRef,
   options,
+  steps,
+  cardActions,
 }: {
   headingRef?: Ref<HTMLHeadingElement>;
   view: LauncherView;
@@ -206,6 +209,9 @@ export function LauncherProfiles({
   onReload: () => void;
   /** Las opciones rápidas del perfil, al pie de su ficha. */
   options?: ReactNode;
+  /** La lista editable; mientras no se pueda leer, la de solo nombres. */
+  steps?: (states: (ResidentStepState | undefined)[]) => ReactNode;
+  cardActions?: ReactNode;
 }) {
   const help = useId();
   const rehearseButton = useRef<HTMLButtonElement>(null);
@@ -480,6 +486,7 @@ export function LauncherProfiles({
             >
               <header>
                 <strong>{profile.name}</strong>
+                {cardActions}
                 <Button
                   size="sm"
                   data-launcher-edit
@@ -540,27 +547,40 @@ export function LauncherProfiles({
                 {knownResults?.outcome &&
                   knownResults.run !== skipped &&
                   results}
-                <ol className="v-launcher-chain" aria-label={resultsText.steps}>
-                  {apps(profile).map((app, index) => {
-                    const state = knownResults?.steps.find(
-                      (step) => step.index === index,
-                    )?.state;
-                    return (
-                      // biome-ignore lint/suspicious/noArrayIndexKey: Read-only indexed sequence; repeated apps are valid.
-                      <li key={`${index}-${app.id}`}>
-                        <AppMark app={app} small />
-                        <strong>{app.name}</strong>
-                        {state ? (
-                          <small data-state={state}>
-                            {resultsText.states[state]}
-                          </small>
-                        ) : !app.available ? (
-                          <small data-state="failed">{text.unavailable}</small>
-                        ) : null}
-                      </li>
-                    );
-                  })}
-                </ol>
+                {steps?.(
+                  apps(profile).map(
+                    (_, index) =>
+                      knownResults?.steps.find((step) => step.index === index)
+                        ?.state,
+                  ),
+                ) ?? (
+                  <ol
+                    className="v-launcher-chain"
+                    aria-label={resultsText.steps}
+                  >
+                    {apps(profile).map((app, index) => {
+                      const state = knownResults?.steps.find(
+                        (step) => step.index === index,
+                      )?.state;
+                      return (
+                        // biome-ignore lint/suspicious/noArrayIndexKey: Read-only indexed sequence; repeated apps are valid.
+                        <li key={`${index}-${app.id}`}>
+                          <AppMark app={app} small />
+                          <strong>{app.name}</strong>
+                          {state ? (
+                            <small data-state={state}>
+                              {resultsText.states[state]}
+                            </small>
+                          ) : !app.available ? (
+                            <small data-state="failed">
+                              {text.unavailable}
+                            </small>
+                          ) : null}
+                        </li>
+                      );
+                    })}
+                  </ol>
+                )}
                 {options}
                 {!knownResults && results}
               </div>

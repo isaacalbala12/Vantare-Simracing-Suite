@@ -55,11 +55,14 @@ export function LauncherOptions({
   selected,
   onOption,
   pending = false,
+  disabled = false,
 }: {
   view: LauncherView;
   selected?: string;
   onOption?: (id: string, value: ProfileOption) => void;
   pending?: boolean;
+  /** Con cambios sin guardar no se toca el perfil por otro lado. */
+  disabled?: boolean;
 }) {
   const reasonId = useId();
   const headingId = useId();
@@ -153,7 +156,7 @@ export function LauncherOptions({
                   hideLabel
                   options={option.choices}
                   value={option.value}
-                  disabled={!onOption || view.protected}
+                  disabled={!onOption || view.protected || disabled}
                   pending={pending}
                   readOnly={runningReadOnly}
                   aria-describedby={runningReadOnly ? reasonId : undefined}
@@ -176,7 +179,7 @@ export function LauncherOptions({
             <Switch
               label={actionText.closeOnExit}
               checked={options.closeOnExit}
-              disabled={!onOption || view.protected}
+              disabled={!onOption || view.protected || disabled}
               pending={pending}
               readOnly={runningReadOnly}
               aria-describedby={runningReadOnly ? reasonId : undefined}

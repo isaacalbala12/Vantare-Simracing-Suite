@@ -553,7 +553,10 @@ describe("profile editor", () => {
       },
     });
     expect(
-      requests.mock.calls.some(([r]) => r.method === "launcher.profile.get"),
+      // La ficha lee el perfil a la vista; la copia no se lee nunca.
+      requests.mock.calls.some(
+        ([r]) => r.method === "launcher.profile.get" && r.id !== "creator",
+      ),
     ).toBe(false);
     expect(
       requests.mock.calls.some(
@@ -588,12 +591,12 @@ describe("profile editor", () => {
       );
       expect(screen.queryByRole("textbox", { name: text.name })).toBeNull();
       expect(
-        requests.mock.calls.some(([r]) =>
-          [
-            "launcher.profile.save",
-            "launcher.profile.get",
-            "launcher.profile.duplicate",
-          ].includes(r.method),
+        requests.mock.calls.some(
+          ([r]) =>
+            r.method === "launcher.profile.save" ||
+            r.method === "launcher.profile.duplicate" ||
+            // La ficha lee el perfil a la vista; nada más.
+            (r.method === "launcher.profile.get" && r.id !== "creator"),
         ),
       ).toBe(false);
     },
@@ -614,12 +617,12 @@ describe("profile editor", () => {
       screen.queryByRole("button", { name: /Creador de Contenido \(copia\)/ }),
     ).toBeNull();
     expect(
-      requests.mock.calls.some(([r]) =>
-        [
-          "launcher.profile.save",
-          "launcher.profile.get",
-          "launcher.profile.duplicate",
-        ].includes(r.method),
+      requests.mock.calls.some(
+        ([r]) =>
+          r.method === "launcher.profile.save" ||
+          r.method === "launcher.profile.duplicate" ||
+          // La ficha lee el perfil a la vista; nada más.
+          (r.method === "launcher.profile.get" && r.id !== "creator"),
       ),
     ).toBe(false);
   });
@@ -685,7 +688,10 @@ describe("profile editor", () => {
         ),
       ).toHaveLength(1);
       expect(
-        requests.mock.calls.some(([r]) => r.method === "launcher.profile.get"),
+        // La ficha lee el perfil a la vista; la copia no se lee nunca.
+        requests.mock.calls.some(
+          ([r]) => r.method === "launcher.profile.get" && r.id !== "creator",
+        ),
       ).toBe(false);
     },
   );

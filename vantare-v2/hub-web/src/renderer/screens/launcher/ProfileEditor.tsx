@@ -1,5 +1,11 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import {
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   profileLimits,
   type ResidentView,
@@ -40,7 +46,13 @@ function argumentLoss(value: EditorSnapshot): number {
 export function ProfileEditor({
   aside,
   status,
+  inline,
 }: {
+  /** Sin formulario: solo guarda lo cambiado en la ficha. */
+  inline?: {
+    actions: RefObject<{ save: () => void; retry: () => void } | null>;
+    onError: (error: string | undefined) => void;
+  };
   aside?: ReactNode;
   status?: ResidentView;
 }) {
@@ -86,6 +98,8 @@ export function ProfileEditor({
       alive.current = false;
     };
   }, []);
+  const report = inline?.onError;
+  useEffect(() => report?.(error), [report, error]);
   if (!value || !view) return null;
   const current = value;
   function move(index: number, direction: -1 | 1) {
@@ -294,6 +308,22 @@ export function ProfileEditor({
       else close();
     },
   };
+  if (inline) inline.actions.current = { save: () => void save(), retry };
+  const argumentDialog = (
+    <ArgumentLossDialog
+      count={confirmation ? argumentLoss(confirmation.source) : 0}
+      changedRevision={confirmation?.source.argumentLossFromRevision ?? false}
+      onCancel={() => setConfirmation(undefined)}
+      onConfirm={() => {
+        if (confirmation) {
+          const { revision, source } = confirmation;
+          setConfirmation(undefined);
+          void save(revision, true, source);
+        }
+      }}
+    />
+  );
+  if (inline) return argumentDialog;
   return (
     <>
       <ProfileEditorFields
@@ -336,18 +366,7 @@ export function ProfileEditor({
         onRetry={() => void retry()}
         onDiscard={() => void discard()}
       />
-      <ArgumentLossDialog
-        count={confirmation ? argumentLoss(confirmation.source) : 0}
-        changedRevision={confirmation?.source.argumentLossFromRevision ?? false}
-        onCancel={() => setConfirmation(undefined)}
-        onConfirm={() => {
-          if (confirmation) {
-            const { revision, source } = confirmation;
-            setConfirmation(undefined);
-            void save(revision, true, source);
-          }
-        }}
-      />
+      {argumentDialog}
     </>
   );
 }

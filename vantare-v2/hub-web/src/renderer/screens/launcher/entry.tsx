@@ -27,7 +27,8 @@ function LauncherContent() {
   const answer = useResidentAnswer(resident);
   const review = useResidentReview(resident, answer);
   const control = useResidentControl(resident);
-  const activeTab = editor.value ? "profiles" : editor.tab;
+  const full = !!editor.value && !editor.value.inline;
+  const activeTab = full ? "profiles" : editor.tab;
   return (
     <>
       <SectionChrome
@@ -46,12 +47,10 @@ function LauncherContent() {
         <ResidentControlNotice
           control={control}
           showCancel={
-            !!editor.value ||
-            editor.tab === "applications" ||
-            !control.hasProfiles
+            full || editor.tab === "applications" || !control.hasProfiles
           }
         />
-        {editor.tab === "applications" && !editor.value ? (
+        {editor.tab === "applications" && !full ? (
           <Applications catalog={catalog} setCatalog={setCatalog} />
         ) : (
           <Launcher control={control} removal={removal} status={resident} />

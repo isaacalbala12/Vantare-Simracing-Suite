@@ -404,3 +404,26 @@
   width: 100%;
   justify-content: space-between;
 }
+
+/* pasos en la ficha */
+.v-launcher-chain li {
+  flex-wrap: wrap;
+}
+.v-launcher-grip {
+  color: var(--h-text-2);
+  cursor: grab;
+}
+.v-launcher-wait {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--h-text-2);
+}
+.h .v-launcher-wait .v-input {
+  box-sizing: border-box;
+  width: 64px;
+}
+.v-launcher-add {
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--h-hair);
+}

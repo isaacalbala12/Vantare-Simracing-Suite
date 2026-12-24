@@ -34,6 +34,7 @@ function setup() {
     scope: { instance: "b".repeat(64), accountGeneration: "a".repeat(64) },
     capable: true,
     hasProfiles: true,
+    launched: false,
     cancelTarget: undefined,
     busy: false,
     reason: vi.fn(() => undefined),

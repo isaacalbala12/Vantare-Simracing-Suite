@@ -44,10 +44,6 @@ type View struct {
 	PreparedHash string           `json:"preparedHash"`
 }
 
-type reply struct {
-	Value View `json:"value"`
-}
-
 type document struct {
 	SchemaVersion        uint32     `json:"schemaVersion"`
 	Module               string     `json:"module"`
@@ -194,5 +190,5 @@ func (m *Module) Request(h module.Host, _ uint32, method string, data json.RawMe
 	if err != nil {
 		return nil, err
 	}
-	return reply{view}, nil
+	return module.ValueOf(view), nil
 }

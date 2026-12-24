@@ -61,6 +61,8 @@ pub struct Puesto<S> {
     pub lienzo: Option<Lienzo<S>>,
     pub salud: Salud,
     sitio: Sitio,
+    /// Su desplegable cuelga a la izquierda.
+    izquierda: bool,
     /// Cae en algún monitor.
     dentro: bool,
     ritmo: Ritmo,
@@ -142,6 +144,7 @@ impl<S: Superficie> Puesto<S> {
             lienzo: None,
             salud: Salud::default(),
             sitio: SIN_SITIO,
+            izquierda: false,
             dentro: false,
             ritmo: Ritmo::default(),
             ultima: None,
@@ -200,6 +203,7 @@ impl<S: Superficie> Puesto<S> {
         let nuevo = catch_unwind(AssertUnwindSafe(|| {
             let mut widget = (self.definicion.nuevo)();
             widget.ajustar(&self.instancia.settings, self.prefs);
+            widget.lado(self.izquierda);
             widget.recordar(&self.dados);
             widget
         }));
@@ -237,12 +241,18 @@ impl<S: Superficie> Puesto<S> {
         }
     }
 
-    /// Sitio de la ventana y si la instancia cae en algún monitor.
+    /// Sitio de la ventana y si la instancia cae en algún monitor. De paso el
+    /// widget sabe hacia qué lado cuelga su desplegable.
     fn colocar(&mut self, monitores: &[Monitor]) -> (Sitio, bool) {
-        let tamano = self.con_widget(|w| w.tamano());
-        let sitio =
-            tamano.and_then(|tamano| disposicion::sitio_de(&self.instancia, tamano, monitores));
-        (sitio.unwrap_or(SIN_SITIO), sitio.is_some())
+        let medidas = self.con_widget(|w| (w.tamano(), w.colgante()));
+        let sitio = medidas.and_then(|(tamano, colgante)| {
+            disposicion::sitio_colgante(&self.instancia, tamano, colgante, monitores)
+        });
+        if let Some((_, izquierda)) = sitio {
+            self.izquierda = izquierda;
+            self.con_widget(|w| w.lado(izquierda));
+        }
+        (sitio.map_or(SIN_SITIO, |(s, _)| s), sitio.is_some())
     }
 
     fn calcular(&mut self, ahora: f64) {
@@ -434,7 +444,9 @@ impl<S: Superficie> Puesto<S> {
             let real = self.lienzo.as_ref().and_then(|l| l.superficie.sitio_real());
             cambio = conducta::tras_pantallas(cambio, real, nuevo);
         }
-        self.rehacer |= cambio == Cambio::Rehacer;
+        let version = self.con_widget(|w| w.version_de_receta()).unwrap_or_default();
+        self.rehacer |= cambio == Cambio::Rehacer || self.version != version;
+        self.version = version;
         if let Some(l) = &mut self.lienzo {
             let movido = match cambio {
                 Cambio::Mover => l.mover(nuevo),

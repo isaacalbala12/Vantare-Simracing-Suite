@@ -7,7 +7,7 @@ import fixture from "../fixtures/launcher-base.json";
 import type { LauncherView } from "../src/contract/generated/contract";
 import { launcherText as text } from "../src/renderer/i18n/launcher";
 import { actionText } from "../src/renderer/i18n/launcher-actions";
-import { LauncherApplicationsRail } from "../src/renderer/ui/launcher/ApplicationsRail";
+import { LauncherOptions } from "../src/renderer/ui/launcher/ProfileOptions";
 
 afterEach(cleanup);
 function mount(patch: Partial<LauncherView> = {}, pending = false) {
@@ -15,11 +15,7 @@ function mount(patch: Partial<LauncherView> = {}, pending = false) {
   const view: LauncherView = { ...structuredClone(fixture), ...patch };
   const tree = (value = view, waiting = pending) => (
     <CSPProvider disableStyleElements>
-      <LauncherApplicationsRail
-        view={value}
-        pending={waiting}
-        onOption={onOption}
-      />
+      <LauncherOptions view={value} pending={waiting} onOption={onOption} />
     </CSPProvider>
   );
   const rendered = render(tree());

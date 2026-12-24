@@ -222,6 +222,20 @@ it("a canvas resize keeps the arrow being pressed and only cancels a drag", asyn
   await act(async () => {});
   expect(requests(spy)).toHaveLength(1);
 });
+it("an arrow pressed the instant a save ends is not swallowed", async () => {
+  const spy = vi.spyOn(Client.prototype, "request");
+  const { move } = await mount();
+  arrow(move);
+  await waitFor(() => expect(requests(spy)).toHaveLength(1));
+  await act(async () => {
+    // Dentro de `act` no se pinta: el guardado ha acabado y la pantalla aún no.
+    await spy.mock.results.at(-1)?.value;
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+    fireEvent.keyDown(move, { key: "ArrowRight" });
+    fireEvent.keyUp(move, { key: "ArrowRight" });
+  });
+  await waitFor(() => expect(requests(spy)).toHaveLength(2));
+});
 it("Escape discards a keyboard gesture without a write", async () => {
   const spy = vi.spyOn(Client.prototype, "request");
   const { move } = await mount();

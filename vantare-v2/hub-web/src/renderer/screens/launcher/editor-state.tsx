@@ -31,6 +31,8 @@ export interface EditorSnapshot extends ProfileEditorView {
   /** Recuperado tras salir a pista y aún no enseñado. */
   unseen?: boolean;
   preparedDuplicate?: boolean;
+  /** Cambios hechos en la propia ficha, sin abrir el editor. */
+  inline?: boolean;
   argumentLossFromRevision?: boolean;
 }
 export function snapshot(
@@ -49,8 +51,6 @@ const EditorContext = createContext<{
   tab: "profiles" | "applications";
   navigate: (tab: "profiles" | "applications") => void;
   setTab: Dispatch<SetStateAction<"profiles" | "applications">>;
-  createApplication: boolean;
-  setCreateApplication: Dispatch<SetStateAction<boolean>>;
   value: EditorSnapshot | null;
   set: Dispatch<SetStateAction<EditorSnapshot | null>>;
   update: (patch: Partial<ProfileDraft>) => void;
@@ -79,7 +79,6 @@ export function ProfileEditorProvider({ children }: { children: ReactNode }) {
   }, [value, set]);
   const [confirmClose, setConfirmClose] = useState(false);
   const [tab, setTab] = useState<"profiles" | "applications">("profiles");
-  const [createApplication, setCreateApplication] = useState(false);
   const requestedTab = useRef<"profiles" | "applications" | undefined>(
     undefined,
   );
@@ -89,12 +88,13 @@ export function ProfileEditorProvider({ children }: { children: ReactNode }) {
     setConfirmClose(false);
     set(null);
   };
-  const wasEditing = useRef(value !== null);
+  const inEditor = !!value && !value.inline;
+  const wasEditing = useRef(inEditor);
   useLayoutEffect(() => {
     if (wasEditing.current && !value)
       document.querySelector<HTMLElement>("[data-launcher-edit]")?.focus();
-    wasEditing.current = value !== null;
-  }, [value]);
+    wasEditing.current = inEditor;
+  }, [value, inEditor]);
   useEffect(() => {
     if (!client || guarded.has(client)) return;
     guarded.add(client);
@@ -113,7 +113,8 @@ export function ProfileEditorProvider({ children }: { children: ReactNode }) {
   };
   const navigate = (target: "profiles" | "applications") => {
     if (value?.pending) return;
-    if (!value) {
+    // Lo cambiado en la ficha sigue ahí al volver: no hay que preguntar.
+    if (!value || value.inline) {
       setTab(target);
       return;
     }
@@ -134,8 +135,6 @@ export function ProfileEditorProvider({ children }: { children: ReactNode }) {
         tab,
         navigate,
         setTab,
-        createApplication,
-        setCreateApplication,
       }}
     >
       <ProfileActionProvider>{children}</ProfileActionProvider>

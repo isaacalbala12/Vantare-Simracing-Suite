@@ -171,7 +171,7 @@ it.each(blockedPhrases)(
         "Bloqueado por seguridad",
         phrase,
         "Cancelar",
-        "Todavía no se ha abierto ninguna aplicación. Cerrar este panel no responde ni cancela la secuencia.",
+        "Todavía no se ha abierto ninguna aplicación. Cerrar este panel no responde ni cancela el lanzamiento.",
       ].join(""),
     );
     // El título y la frase son la descripción del panel.
@@ -211,9 +211,9 @@ it("keeps the unavailable screen exactly as it was", () => {
       "La revisión no está disponible",
       "Este Hub no puede abrir la revisión ahora mismo. No se ha confiado en nada.",
       "Revisar el perfil…",
-      "No se puede revisar con el residente y el Hub actuales. Puedes cancelar el lanzamiento.",
+      "No se puede revisar con esta versión de Vantare. Puedes cancelar el lanzamiento.",
       "Cancelar",
-      "Todavía no se ha abierto ninguna aplicación. Cerrar este panel no responde ni cancela la secuencia.",
+      "Todavía no se ha abierto ninguna aplicación. Cerrar este panel no responde ni cancela el lanzamiento.",
     ].join(""),
   );
   expect(

@@ -2,6 +2,7 @@ package preview
 
 import (
 	"encoding/json"
+	"errors"
 	"testing"
 	"time"
 	"vantare/core/internal/ipc"
@@ -76,5 +77,16 @@ func TestNoCaptureWhileClosingOrForAnotherAccount(t *testing.T) {
 	h.account = "b"
 	if err := m.Tick(h); err != nil || !c.cancelled || len(h.replies) != 1 || h.replies[0] != module.ErrDenied {
 		t.Fatal(err, h.replies)
+	}
+}
+
+// Un widget que no existe no es un rechazo que se conteste: cierra la sesión.
+func TestAnUnknownWidgetClosesTheSession(t *testing.T) {
+	c := &idle{}
+	_, err := (&Module{Capturer: c}).Request(&denying{account: "a"}, 1, "preview.render",
+		json.RawMessage(`{"method":"preview.render","target":{"kind":"catalog","widget":"radar3"},"scene":"demo","scale":"1"}`))
+	var answered *module.Error
+	if err == nil || errors.As(err, &answered) || c.busy {
+		t.Fatal(err)
 	}
 }

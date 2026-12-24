@@ -2726,16 +2726,16 @@ fn confirm_retires_the_binaries_of_the_generation_without_reference_and_keeps_it
     assert_eq!(fixture.active(), c);
     assert!(view.usable_previous().is_some());
     assert!(noted(&notes, &a, "retirados") && notes.len() == 1);
-    // Repairing a healthy C keeps it as `previous`: B is the next one retired,
+    // Updating a healthy C keeps it as `previous`: B is the next one retired,
     // and nothing is said again about A, which only holds data.
     let whole_c = index(&c);
-    let repaired = fixture.upgrade("1.0.2", Mode::Repair);
+    let next = fixture.upgrade("1.0.3", Mode::Auto);
     assert_eq!(index(&b), whole_b);
     let notes = fixture.confirm();
     assert_eq!([names(&a), names(&b)], [["data"], ["data"]]);
     assert_eq!(index(&a.join("data")), data_a);
     assert_eq!(index(&c), whole_c);
-    assert_eq!(fixture.active(), repaired);
+    assert_eq!(fixture.active(), next);
     assert!(noted(&notes, &b, "retirados") && notes.len() == 1);
 }
 
@@ -2948,7 +2948,7 @@ fn orphan_fault(fault: &str) {
         assert_eq!(fs::read(&member).expect("member"), b"fixture", "{fault}");
     }
     assert_eq!(index(&a.join("data")), data, "{fault}");
-    fixture.upgrade("1.0.2", Mode::Repair);
+    fixture.upgrade("1.0.3", Mode::Auto);
     fixture.confirm();
     assert_eq!(names(&a), ["data"], "{fault}");
     assert_eq!(index(&a.join("data")), data, "{fault}");
@@ -3973,10 +3973,11 @@ fn recordings_that_are_not_a_folder(kind: &str) {
     intact("confirm");
     setup("1.0.1", Mode::Repair).expect("repair");
     intact("repair");
+    setup("1.0.2", Mode::Auto).expect("one that never opens");
     let restored = operations::rollback(&root).expect("rollback");
     assert_eq!(restored, operations::BootRecovery::Restored);
     intact("rollback");
-    setup("1.0.2", Mode::Auto).expect("another update");
+    setup("1.0.3", Mode::Auto).expect("another update");
     assert!(!operations::discard_stale_boot_marker(&root).expect("marker"));
     let retired = fixture.confirm();
     assert!(
@@ -4306,8 +4307,6 @@ fn beta_and_nightly_share_one_user_and_never_touch_each_other() {
         .setup(&nightly, &package("1.0.0"), Mode::Repair, None)
         .unwrap();
     assert_eq!(beta_state(), before, "nightly repair");
-    operations::confirm(&nightly_fixture.root).unwrap();
-    assert_eq!(beta_state(), before, "nightly repair confirmation");
     nightly_fixture
         .setup(&nightly, &package("1.0.1"), Mode::Auto, None)
         .unwrap();
@@ -4335,7 +4334,6 @@ fn beta_and_nightly_share_one_user_and_never_touch_each_other() {
     beta_fixture
         .setup(&beta, &beta_fixture.package("1.0.0"), Mode::Repair, None)
         .unwrap();
-    operations::confirm(&beta_fixture.root).unwrap();
     assert_eq!(
         nightly_state(),
         nightly_before,
@@ -5021,7 +5019,7 @@ fn a_copy_whose_generation_declares_beta_is_only_adopted_by_beta() {
         .install(&fixture.package("1.0.0"), Mode::Auto, false, false)
         .unwrap();
     fixture.write_data();
-    fs::remove_file(fixture.root.join("state.json")).unwrap();
+    cut_before_state(&fixture.root);
     let before = root_tree(&fixture);
     let package = fixture.package_for("nightly", "1.0.0");
     let error = fixture
@@ -5175,7 +5173,7 @@ fn unreferenced_data_belong_to_the_channel_their_generation_declares() {
         )
         .unwrap();
     fixture.write_data();
-    fs::remove_file(fixture.root.join("state.json")).unwrap();
+    cut_before_state(&fixture.root);
     install_refused(&fixture, "beta", "nightly manifest", "otra instalación");
     // A second copy whose generation keeps no manifest is beta's: two owners.
     let other = fixture
@@ -5249,7 +5247,7 @@ fn a_copy_without_manifest_is_adopted_byte_for_byte_by_beta_only() {
         .unwrap();
     fixture.write_data();
     let generation = fixture.active();
-    fs::remove_file(fixture.root.join("state.json")).unwrap();
+    cut_before_state(&fixture.root);
     // Solo queda `data/` en la generación.
     for entry in fs::read_dir(&generation).unwrap() {
         let path = entry.unwrap().path();
@@ -5296,7 +5294,7 @@ fn a_doubtful_manifest_keeps_the_copy_from_everyone() {
         .unwrap();
     fixture.write_data();
     let manifest = fixture.active().join("manifest.json");
-    fs::remove_file(fixture.root.join("state.json")).unwrap();
+    cut_before_state(&fixture.root);
     let declared = fs::read(&manifest).unwrap();
     let text = String::from_utf8(declared.clone()).unwrap();
     let edited = |field: &str, to: serde_json::Value| {
@@ -5361,6 +5359,13 @@ fn declared(version: &str) -> Vec<u8> {
     serde_json::to_vec(&json!({"schema":1,"product":"vantare-native","candidate":true,"architecture":"windows-x64","data_schema":"opaque-v1","source_sha":"0".repeat(40),"source_dirty":false,"build_profile":"Debug","version":version,"channel":"beta","engine":2,"files":[{"path":"bin/vantare.exe","size":1,"sha256":"0".repeat(64)}]})).expect("manifest")
 }
 /// Una raíz reconocida sin estado, con los candados que ya tiene una real.
+/// Una instalación de un programa anterior a `install.json`, cortada antes de
+/// escribir `state.json`. Con el documento, la copia se rehace y no hay corte.
+fn cut_before_state(root: &Path) {
+    for name in ["state.json", "install.json"] {
+        fs::remove_file(root.join(name)).unwrap();
+    }
+}
 fn stateless_root() -> Fixture {
     let fixture = Fixture::new();
     disk::open_root(&fixture.root, true).expect("recognized root");
@@ -5399,7 +5404,7 @@ fn a_newer_unreferenced_copy_is_refused_and_the_same_or_a_later_setup_adopts_it(
         fixture.write_data();
         let data = fixture.data();
         let written = index(&data);
-        fs::remove_file(fixture.root.join("state.json")).unwrap();
+        cut_before_state(&fixture.root);
         refused_as_newer(&fixture, &fixture.package_for(channel, older), &why);
         fixture
             .install(
@@ -5430,7 +5435,7 @@ fn another_channel_wins_over_a_newer_version() {
             )
             .unwrap();
         fixture.write_data();
-        fs::remove_file(fixture.root.join("state.json")).unwrap();
+        cut_before_state(&fixture.root);
         install_refused(&fixture, intruder, owner, "otra instalación");
     }
 }
@@ -6805,7 +6810,6 @@ fn beta_and_nightly_keep_each_their_own_rejected_version() {
     nightly_fixture
         .setup(&nightly, &nightly_package("1.0.0"), Mode::Repair, None)
         .unwrap();
-    operations::confirm(&nightly_fixture.root).unwrap();
     assert_eq!(nightly_fixture.status()["rejectedVersion"], "1.0.1");
     assert_eq!(beta_state(), beta_before, "nightly never touches beta");
 
@@ -6815,7 +6819,6 @@ fn beta_and_nightly_keep_each_their_own_rejected_version() {
     beta_fixture
         .setup(&beta, &beta_fixture.electron("1.0.1"), Mode::Repair, None)
         .unwrap();
-    beta_fixture.confirm();
     assert_eq!(beta_fixture.status()["rejectedVersion"], "1.0.2");
     assert_eq!(
         nightly_state(),

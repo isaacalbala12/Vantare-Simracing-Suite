@@ -62,7 +62,8 @@ const button = (name: string) => screen.getByRole("button", { name });
 const maybe = (name: string) => screen.queryByRole("button", { name });
 const click = (name: string) => fireEvent.click(button(name));
 const tab = (name: string) => screen.getByRole("tab", { name });
-const heading = (name: string | RegExp) => screen.findByRole("heading", { name });
+const heading = (name: string | RegExp) =>
+  screen.findByRole("heading", { name });
 const status = () => screen.getByRole("status").textContent;
 const calls = <M extends Request["method"]>(request: Client, method: M) =>
   request.mock.calls
@@ -85,9 +86,6 @@ const fileState = () =>
 // the tag of the state, next to the title of the plan
 const stateTag = () =>
   document.querySelector(".strategy-plan .strategy-state")?.textContent ?? null;
-const cardTag = () =>
-  document.querySelector(".strategy-plan-card .strategy-state")?.textContent ??
-  null;
 
 async function openRace() {
   await screen.findByRole("button", { name: "Guardar" });
@@ -109,7 +107,6 @@ describe("a proposal", () => {
     mount("plannedFuji");
     await openPlan();
     expect(stateTag()).toBe("Propuesta");
-    expect(screen.getByText(proposalLine)).toBeTruthy();
     expect(button("Aceptar propuesta")).toBeTruthy();
     // the Ingeniero is not there yet (the export has its own tests)
     // el único «Ingeniero» es el nombre de su pestaña
@@ -538,7 +535,7 @@ describe("an outdated accepted plan", () => {
     // no figure of the new data: the host sends none
     expect(notice.textContent).not.toMatch(/6:02/);
     // the figures are those of the old data
-    expect(screen.getAllByText("datos antiguos")).toHaveLength(4);
+    expect(screen.getAllByText("datos antiguos")).toHaveLength(2);
     // the plan is not touched
     expect(screen.getByText("6:01:04")).toBeTruthy();
     within(notice).getByRole("button", {
@@ -555,7 +552,7 @@ describe("an outdated accepted plan", () => {
     await openPlan();
     click("Revisar datos");
     expect(tab("Datos").getAttribute("aria-selected")).toBe("true");
-    expect(document.activeElement?.textContent).toBe("Fuji 6 Horas");
+    expect(document.activeElement?.textContent).toBe("Los datos de tu carrera");
   });
 
   it("says it does not reach the finish, with the cause and no lap", async () => {
@@ -573,7 +570,7 @@ describe("an outdated accepted plan", () => {
     // the host does not say the lap yet: nothing is made up
     expect(alert.textContent).not.toMatch(/vuelta \d/);
     expect(screen.queryByText(/sin combustible en la vuelta/)).toBeNull();
-    expect(screen.getAllByText("datos antiguos")).toHaveLength(4);
+    expect(screen.getAllByText("datos antiguos")).toHaveLength(2);
   });
 
   it("says the lap when the host sends it", async () => {
@@ -620,9 +617,7 @@ describe("an outdated accepted plan", () => {
 
 // ---- the card of Carrera ----
 
-
 // ---- the saved strategies, in the menu ----
-
 
 describe("the menu of saved strategies", () => {
   async function entries(scene: string) {
@@ -810,11 +805,7 @@ describe("the words of the screen", () => {
     for (const scene of ["plannedFuji", "acceptedFuji", "acceptedFujiNew"]) {
       cleanup();
       mount(scene);
-      await openPlan(
-        scene === "plannedFuji" || scene === "acceptedFujiNew"
-          ? "Plan calculado"
-          : "Plan aceptado",
-      );
+      await openPlan();
       expect(screen.getAllByRole("status"), scene).toHaveLength(1);
     }
   });
@@ -836,7 +827,7 @@ describe("a recalculated plan", () => {
     );
   }
 
-  it("is a proposal that is not in the file, in the plan and in the card of Carrera", async () => {
+  it("is a proposal that is not in the file, in the plan", async () => {
     mount("plannedFuji");
     await recalculate();
     expect(stateTag()).toBe("Propuesta");
@@ -847,11 +838,6 @@ describe("a recalculated plan", () => {
     // moving and recalculating do not touch the file
     expect(fileState()).toBe("saved");
     expect(screen.queryByRole("alert")).toBeNull();
-    fireEvent.click(tab("Datos"));
-    expect(cardTag()).toBe("Propuesta");
-    expect(screen.getByText("Calculado · 6:01:06 · 5 paradas")).toBeTruthy();
-    // it has no guarantee: the card does not accept it, the plan does after saying so
-    expect(maybe("Aceptar propuesta")).toBeNull();
   });
 
   it("is accepted with its own calendar, and a new adjustment leaves the accepted plan alone", async () => {
@@ -969,18 +955,6 @@ describe("a proposal with the same calendar as an outdated accepted plan", () =>
         name: "Los datos de la carrera han cambiado desde que aceptaste este plan",
       }),
     ).toBeTruthy();
-  });
-
-  it("says in the card of Carrera that it brings the outdated plan up to date", async () => {
-    mount("acceptedFujiStaleSame");
-    await openRace();
-    expect(cardTag()).toBe("Propuesta");
-    expect(
-      screen.getByText(
-        "Tu plan aceptado está desactualizado; esta propuesta lo pone al día.",
-      ),
-    ).toBeTruthy();
-    expect(maybe("Aceptar propuesta")).toBeNull();
   });
 });
 

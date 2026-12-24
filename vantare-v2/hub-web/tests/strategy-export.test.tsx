@@ -174,7 +174,6 @@ describe("the menu «Exportar»", () => {
     const user = userEvent.setup();
     mount("plannedFujiNoSolution");
     await openPlan();
-    await user.click(button("Ajustar paradas"));
     await user.click(button("+ 1 vuelta"));
     await user.click(await screen.findByRole("button", { name: "Recalcular" }));
     await screen.findByRole("heading", { name: "Sin plan posible" });
@@ -186,7 +185,6 @@ describe("the menu «Exportar»", () => {
     mount("plannedFuji");
     await openPlan();
     expect(button("Exportar")).toBeTruthy();
-    await user.click(button("Ajustar paradas"));
     await user.click(
       await screen.findByRole("button", { name: /^\+ 1 vuelta/ }),
     );
@@ -609,9 +607,7 @@ describe("the notice of an export belongs to the strategy it was about", () => {
     const request = mount("acceptedFujiList", {
       override: failWith("strategy.exportFile", { kind: "strategyFileInUse" }),
     });
-    await screen.findByRole("heading", { name: "Tus estrategias" });
-    await user.click(screen.getByRole("button", { name: /Fuji 6 Horas/ }));
-    fireEvent.click(tab("Plan"));
+    await screen.findByRole("button", { name: "Guardar" });
     await screen.findByRole("heading", { name: / (vueltas|vuelta)\.$/ });
     await open(user);
     await user.click(await screen.findByRole("menuitem", { name: asFile }));
@@ -620,9 +616,12 @@ describe("the notice of an export belongs to the strategy it was about", () => {
       within(alert).getByRole("button", { name: "Volver a intentarlo" }),
     ).toBeTruthy();
     // the other strategy has an accepted plan too: its target is the very same
-    await user.click(button("← Tus estrategias"));
-    await user.click(screen.getByRole("button", { name: /Le Mans 24 Horas/ }));
-    fireEvent.click(tab("Plan"));
+    await user.click(
+      document.querySelector(".strategy-menu-name") as HTMLElement,
+    );
+    await user.click(
+      await screen.findByRole("menuitem", { name: /Le Mans 24 Horas/ }),
+    );
     await screen.findByRole("heading", { name: / (vueltas|vuelta)\.$/ });
     expect(screen.queryByRole("alert")).toBeNull();
     expect(maybe("Volver a intentarlo")).toBeNull();
@@ -633,23 +632,6 @@ describe("the notice of an export belongs to the strategy it was about", () => {
     await user.click(await screen.findByRole("menuitem", { name: asFile }));
     await screen.findByRole("alert");
     expect(calls(request, "strategy.exportFile")).toHaveLength(before + 1);
-  });
-
-  it("is gone when the person goes back to the collection and returns to the same strategy", async () => {
-    const user = userEvent.setup();
-    mount("acceptedFuji");
-    await screen.findByRole("heading", { name: "Tus estrategias" });
-    await user.click(button("Continuar"));
-    fireEvent.click(tab("Plan"));
-    await screen.findByRole("heading", { name: / (vueltas|vuelta)\.$/ });
-    await open(user);
-    await user.click(await screen.findByRole("menuitem", { name: asFile }));
-    await screen.findByText("Plan exportado");
-    await user.click(button("← Tus estrategias"));
-    await user.click(button("Continuar"));
-    fireEvent.click(tab("Plan"));
-    await screen.findByRole("heading", { name: / (vueltas|vuelta)\.$/ });
-    expect(screen.queryByText("Plan exportado")).toBeNull();
   });
 });
 

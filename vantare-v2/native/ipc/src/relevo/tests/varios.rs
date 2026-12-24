@@ -60,6 +60,17 @@ fn un_tipo_se_suelta_y_vuelve_sin_tocar_a_los_demas() {
 }
 
 #[test]
+fn hasta_que_muere_el_colgado_no_se_pinta_encima() {
+    let colgado = OrdenPrincipal {
+        matar: true,
+        ..OrdenPrincipal::default()
+    };
+    let o = colgado.mientras_muere(A | B);
+    assert_eq!((o.cedidos, o.acusados, o.acuse), (A | B, 0, 0));
+    assert!(o.a_medias(), "hay que volver a mirar enseguida");
+}
+
+#[test]
 fn un_acuse_de_antes_de_soltar_no_vale() {
     let mut s = Motor::default();
     assert_eq!(s.paso(100, A | B, 0, VistoDesdeMotor::Ausente).edicion, 1);

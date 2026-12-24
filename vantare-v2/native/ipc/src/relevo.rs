@@ -105,8 +105,22 @@ pub struct OrdenPrincipal {
     pub matar: bool,
 }
 
+/// Lo que se espera a que muera un colgado antes de pintar encima de él.
+#[cfg(windows)]
+const AGONIA: u64 = 1000;
+
 impl OrdenPrincipal {
-    /// Hay widgets quitados sin acuse: nadie los pinta hasta el paso siguiente,
+    /// El colgado aún no ha muerto y sus ventanas siguen en pantalla: `tipos`
+    /// siguen siendo suyos, sin acuse.
+    #[must_use]
+    fn mientras_muere(self, tipos: Tipos) -> Self {
+        Self {
+            cedidos: self.cedidos | tipos,
+            ..self
+        }
+    }
+
+    /// Hay widgets sin acuse: nadie nuevo los pinta hasta el paso siguiente,
     /// que conviene dar en [`PRISA`] y no en el turno normal.
     #[must_use]
     pub fn a_medias(&self) -> bool {

@@ -33,8 +33,8 @@ use windows_sys::Win32::System::Threading::{
 
 use super::sonido::{HUECOS, anotar, identidad};
 use super::{
-    Motor, OrdenMotor, OrdenPrincipal, OrdenSuplente, Principal, Reclamacion, Suplente, Tipos,
-    VistoDesdeMotor, VistoPrincipal, bit,
+    AGONIA, Motor, OrdenMotor, OrdenPrincipal, OrdenSuplente, Principal, Reclamacion, Suplente,
+    Tipos, VistoDesdeMotor, VistoPrincipal, bit,
 };
 use crate::pipe::{Acl, peer, wide};
 use vantare_domain::widget_settings::Kind;
@@ -283,20 +283,33 @@ impl Duenos {
             .then_some(Dueno { pid, proceso })
     }
 
-    /// Cierra al dueño ya comprobado y espera a que desaparezca su ventana.
-    fn terminar(&self) {
-        let Some(dueno) = &self.ultimo else { return };
+    /// Cierra al dueño ya comprobado; devuelve su proceso para saber cuándo muere.
+    fn terminar(&mut self) -> Option<OwnedHandle> {
+        let dueno = self.ultimo.take()?;
         // SAFETY: HANDLE vivo con permiso para terminar.
-        unsafe {
-            if TerminateProcess(dueno.proceso.as_raw_handle(), 1) == 0 {
-                eprintln!(
-                    "relevo: no se pudo cerrar el programa colgado: {}",
-                    io::Error::last_os_error()
-                );
-                return;
-            }
-            WaitForSingleObject(dueno.proceso.as_raw_handle(), 200);
+        if unsafe { TerminateProcess(dueno.proceso.as_raw_handle(), 1) } == 0 {
+            eprintln!(
+                "relevo: no se pudo cerrar el programa colgado: {}",
+                io::Error::last_os_error()
+            );
+            return None;
         }
+        Some(dueno.proceso)
+    }
+}
+
+/// Un colgado al que se ha ordenado cerrar y lo que tiene en pantalla.
+struct Moribundo {
+    proceso: OwnedHandle,
+    tipos: Tipos,
+    desde: u64,
+}
+
+impl Moribundo {
+    /// Espera un poco y dice si ya no está.
+    fn ha_muerto(&self, espera: u32) -> bool {
+        // SAFETY: HANDLE vivo con permiso de sincronización.
+        unsafe { WaitForSingleObject(self.proceso.as_raw_handle(), espera) != WAIT_TIMEOUT }
     }
 }
 
@@ -349,11 +362,11 @@ impl Reclamantes {
         }
     }
 
-    fn terminar(&self) {
+    fn terminar(&mut self) -> Option<OwnedHandle> {
         if self.es_motor {
-            self.motor.terminar();
+            self.motor.terminar()
         } else {
-            self.relativo.terminar();
+            self.relativo.terminar()
         }
     }
 }
@@ -367,6 +380,7 @@ pub struct EnlacePrincipal {
     reclamantes: Reclamantes,
     logica: Principal,
     orden: OrdenPrincipal,
+    moribundo: Option<Moribundo>,
     oculto: bool,
     origen: Instant,
 }
@@ -392,6 +406,7 @@ impl EnlacePrincipal {
             reclamantes,
             logica,
             orden,
+            moribundo: None,
             oculto,
             origen: Instant::now(),
         };
@@ -402,6 +417,13 @@ impl EnlacePrincipal {
     /// Los tipos que pinta otro.
     pub fn cedidos(&self) -> Tipos {
         self.orden.cedidos
+    }
+
+    /// Cuánto lleva sin ver avanzar el latido, según su último paso (ms).
+    #[cfg(test)]
+    pub(super) fn sin_latir(&self) -> u64 {
+        let avance = self.logica.vista.map_or(0, |v| v.avance);
+        self.logica.ultimo_paso.saturating_sub(avance)
     }
 
     /// Ver [`OrdenPrincipal::a_medias`].
@@ -419,10 +441,26 @@ impl EnlacePrincipal {
     pub fn paso(&mut self) -> Tipos {
         let ahora = u64::try_from(self.origen.elapsed().as_millis()).unwrap_or(u64::MAX);
         let visto = self.reclamantes.leer(&self.ajeno);
+        let suyos = self.orden.cedidos;
         self.orden = self.logica.paso(ahora, visto);
+        let mut espera = 0;
         if self.orden.matar {
             eprintln!("relevo: el programa nuevo no responde; se cierra");
-            self.reclamantes.terminar();
+            self.moribundo = self.reclamantes.terminar().map(|proceso| Moribundo {
+                proceso,
+                tipos: suyos,
+                desde: ahora,
+            });
+            // Lo normal es que muera enseguida.
+            espera = 200;
+        }
+        // Cargado, Windows puede tardar: hasta entonces, nada encima.
+        self.moribundo = self
+            .moribundo
+            .take()
+            .filter(|m| !m.ha_muerto(espera) && ahora.saturating_sub(m.desde) < AGONIA);
+        if let Some(m) = &self.moribundo {
+            self.orden = self.orden.mientras_muere(m.tipos);
         }
         self.publicar();
         self.orden.cedidos
@@ -644,6 +682,56 @@ mod tests {
         assert!(matches!(leer(&n), Leido::Ilegible));
         drop(aviso);
         assert!(matches!(leer(&n), Leido::Nada), "quien lee lo mantuvo vivo");
+    }
+
+    /// Cerrar un proceso no es inmediato: mientras viva, su ventana puede seguir
+    /// en pantalla.
+    #[test]
+    fn no_se_pinta_encima_de_un_colgado_que_aun_no_ha_muerto() {
+        let tuberia = format!("vantare-test-agonia-{}", std::process::id());
+        let exe = std::env::current_exe().expect("exe");
+        let suplentes = Suplentes {
+            relativo: exe.clone(),
+            motor: exe,
+        };
+        let mut gpui = EnlacePrincipal::arrancar(&tuberia, suplentes, false);
+        // Un proceso cualquiera que espera a que le cierren la entrada.
+        let mut lento = std::process::Command::new("cmd")
+            .args(["/d", "/c", "pause"])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .expect("proceso");
+        let suyos = bit(Kind::Relative) | bit(Kind::Delta);
+        let agoniza = |desde, proceso: &std::process::Child| {
+            Some(Moribundo {
+                proceso: std::os::windows::io::AsHandle::as_handle(proceso)
+                    .try_clone_to_owned()
+                    .expect("handle"),
+                tipos: suyos,
+                desde,
+            })
+        };
+        gpui.moribundo = agoniza(0, &lento);
+        assert_eq!(gpui.paso(), suyos, "pintaría encima");
+        assert!(gpui.a_medias());
+        lento.kill().expect("matar");
+        lento.wait().expect("muerto");
+        assert_eq!(gpui.paso(), 0);
+        // Uno que no muere nunca no deja sin widgets para siempre.
+        gpui.origen = Instant::now()
+            .checked_sub(std::time::Duration::from_millis(AGONIA + 1))
+            .expect("reloj");
+        let yo = std::process::Command::new("cmd")
+            .args(["/d", "/c", "pause"])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .spawn();
+        let mut eterno = yo.expect("proceso");
+        gpui.moribundo = agoniza(0, &eterno);
+        assert_eq!(gpui.paso(), 0);
+        eterno.kill().expect("matar");
+        eterno.wait().expect("muerto");
     }
 
     #[test]

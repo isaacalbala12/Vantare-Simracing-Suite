@@ -11,7 +11,9 @@ use std::time::{Duration, Instant};
 use vantare_domain::widget_settings::Kind;
 
 use super::super::sonido::Sonidos;
-use super::super::{EnlaceMotor, EnlacePrincipal, EnlaceSuplente, Suplentes, Tipos, bit};
+use super::super::{
+    EnlaceMotor, EnlacePrincipal, EnlaceSuplente, LATIDO_PERDIDO, PRISA, Suplentes, Tipos, bit,
+};
 
 /// Este mismo ejecutable hace de los dos suplentes.
 fn suplentes(exe: &std::path::Path) -> Suplentes {
@@ -222,14 +224,24 @@ fn relevo_entre_dos_procesos_de_verdad() {
     hijo.decir("cuelga");
     let colgado = Instant::now();
     // Colgado, su ventana sigue en pantalla hasta que se le cierra.
+    let mut antes = 0;
     while !gpui.pinta() {
-        std::thread::sleep(Duration::from_millis(500));
+        // Con el colgado ya cerrándose solo falta que muera.
+        let espera = if gpui.a_medias() {
+            PRISA
+        } else {
+            antes = gpui.sin_latir();
+            500
+        };
+        std::thread::sleep(Duration::from_millis(espera));
         gpui.paso();
         assert!(colgado.elapsed() < Duration::from_secs(8), "no se recupera");
     }
     println!("colgado: {} ms", colgado.elapsed().as_millis());
-    assert!(colgado.elapsed() >= Duration::from_millis(3500));
-    assert!(colgado.elapsed() < Duration::from_millis(5200));
+    // Ni antes de tiempo ni un paso tarde. Lo que tarde cada paso es del sistema:
+    // con el procesador lleno, medirlo por fuera falla sin que falle nada.
+    assert!(antes < LATIDO_PERDIDO, "tarde: ya llevaba {antes} ms");
+    assert!(gpui.sin_latir() >= LATIDO_PERDIDO, "antes de tiempo");
     assert!(
         hijo.proceso.try_wait().expect("estado").is_some(),
         "el colgado sigue vivo"

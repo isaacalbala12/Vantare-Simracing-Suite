@@ -83,7 +83,7 @@ pub fn publicar(
 /// El color de verdad de cada píxel BGRA. Lo transparente queda a cero.
 #[allow(clippy::cast_possible_truncation)]
 fn sin_multiplicar(bgra: &mut [u8]) {
-    for pixel in bgra.chunks_exact_mut(4) {
+    for pixel in bgra.as_chunks_mut::<4>().0 {
         let alfa = u32::from(pixel[3]);
         for canal in &mut pixel[..3] {
             *canal = (u32::from(*canal) * 255 + alfa / 2)

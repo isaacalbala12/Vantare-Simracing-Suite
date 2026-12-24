@@ -188,7 +188,9 @@ fn el_color_de_lo_semitransparente_sale_sin_multiplicar() {
     );
     // Con muy poca transparencia no quedan cifras para el color.
     let filo: Vec<_> = bgra
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .filter(|p| (30..120).contains(&p[3]))
         .collect();
     assert!(filo.len() > 20, "{} píxeles de filo", filo.len());

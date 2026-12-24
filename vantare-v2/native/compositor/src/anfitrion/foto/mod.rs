@@ -120,7 +120,7 @@ impl Cuadro {
         let definicion = definicion(ajustes.kind()).ok_or_else(Fallo::sin_widget)?;
         let mut widget = (definicion.nuevo)();
         widget.ajustar(ajustes, prefs);
-        let mut ultimo = None;
+        let mut visto = None;
         let en = |ahora| Momento {
             ahora,
             zoom: 1.0,
@@ -128,9 +128,9 @@ impl Cuadro {
         };
         for (ms, foto) in fotos {
             let ahora = segundos(*ms);
-            ultimo = Some((ahora, foto, widget.modelo(foto, en(ahora))));
+            visto = Some((ahora, foto, widget.modelo(foto, en(ahora))));
         }
-        let Some((ultima, foto, mut modelo)) = ultimo else {
+        let Some((ultima, foto, mut modelo)) = visto else {
             return Err(Fallo::entrada("sin fotos"));
         };
         if hasta > ultima {

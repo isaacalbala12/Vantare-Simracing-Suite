@@ -237,7 +237,7 @@ func fillPassed(dst *domain.Quality[domain.Gap], track *progress, other, car *do
 	if current(*dst) {
 		return
 	}
-	if gap, ok := track.since(other.ID, car.ID); ok {
+	if gap, ok, _ := track.since(other.ID, car.ID); ok {
 		*dst = domain.Estimated(gap)
 	}
 }
@@ -359,7 +359,8 @@ func classGap(dst *domain.Quality[domain.Gap], state *domain.State, track *progr
 		*dst = native
 		return
 	}
-	switch gap, ok := track.since(other.ID, car.ID); {
+	switch gap, ok, hole := track.since(other.ID, car.ID); {
+	case hole: // pasó durante un corte: no se sabe
 	case ok:
 		*dst = domain.Estimated(gap)
 	default:

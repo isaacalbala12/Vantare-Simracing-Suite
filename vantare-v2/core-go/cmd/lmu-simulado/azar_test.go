@@ -198,10 +198,17 @@ func carreraAlAzar(t *testing.T, p *plantilla, semilla uint64) {
 		if at < 300 || yo.estado >= entrando || s.Player == nil {
 			return
 		}
+		// Con fotos seguidas en el cruce, 0,25 s; a través de un corte, el corte.
+		margen := 0.25
+		for _, x := range perdidas {
+			if cruce := at - (r.reloj - yo.inicioVuelta); cruce > x[0]-0.5 && cruce < x[1]+0.5 {
+				margen = x[1] - x[0] + 0.5
+			}
+		}
 		fotosCrono++
 		if v, ok := s.PlayerCar().LapElapsedS.Current(); !ok {
 			huecosCrono++
-		} else if verdad := r.reloj - yo.inicioVuelta; math.Abs(v-verdad) > 5.5 && verdad > 6 {
+		} else if verdad := r.reloj - yo.inicioVuelta; math.Abs(v-verdad) > margen && verdad > 6 {
 			t.Fatalf("%s: t=%.1f cronómetro %.1f, verdad %.1f", caso, at, v, verdad)
 		}
 		fotosPrevisto++

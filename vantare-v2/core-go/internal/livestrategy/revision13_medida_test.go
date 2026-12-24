@@ -115,50 +115,53 @@ func TestRevision13Medida(t *testing.T) {
 		t.Skip("VANTARE_R13=semillas por familia")
 	}
 	for _, f := range r13Families {
-		var dry, blind, falseRaces, windowRaces, rescues, flips, stops int
-		var worst, window, hours, quiet float64
-		changes, extra := 0, 0
-		silent, photos := 0, 0
-		odd := map[string]int{}
-		var examples []string
-		for seed := range uint64(n) {
-			r := r13Make(f, seed+1)
-			s := r13Run(r)
-			dry, blind, rescues, flips, stops = dry+s.dry, blind+s.dryBlind, rescues+s.rescue, flips+s.flips, stops+s.stops
-			hours, quiet, changes = hours+s.hours, quiet+s.quiet, changes+s.changes
-			if s.extra > 0 {
-				extra++
+		t.Run(f.name, func(t *testing.T) {
+			t.Parallel()
+			var dry, blind, falseRaces, windowRaces, rescues, flips, stops int
+			var worst, window, hours, quiet float64
+			changes, extra := 0, 0
+			silent, photos := 0, 0
+			odd := map[string]int{}
+			var examples []string
+			for seed := range uint64(n) {
+				r := r13Make(f, seed+1)
+				s := r13Run(r)
+				dry, blind, rescues, flips, stops = dry+s.dry, blind+s.dryBlind, rescues+s.rescue, flips+s.flips, stops+s.stops
+				hours, quiet, changes = hours+s.hours, quiet+s.quiet, changes+s.changes
+				if s.extra > 0 {
+					extra++
+				}
+				silent, photos = silent+s.silent, photos+s.photos
+				if s.falseRuns > 0 {
+					falseRaces++
+				}
+				if s.windowBad > 0 {
+					windowRaces++
+				}
+				worst, window = max(worst, s.worst), max(window, s.windowWorst)
+				for k := range s.odd {
+					odd[k]++
+				}
+				if s.dry+s.dryBlind > 0 && len(examples) < 3 {
+					examples = append(examples, fmt.Sprintf("  TIRADO %v\n     %s | %s", r, s.fact, s.firstFalse))
+				} else if s.falseRuns > 0 && len(examples) < 2 {
+					examples = append(examples, fmt.Sprintf("  %v\n     %s", r, s.firstFalse))
+				}
 			}
-			silent, photos = silent+s.silent, photos+s.photos
-			if s.falseRuns > 0 {
-				falseRaces++
+			keys := make([]string, 0, len(odd))
+			for k := range odd {
+				keys = append(keys, k)
 			}
-			if s.windowBad > 0 {
-				windowRaces++
+			sort.Strings(keys)
+			text := ""
+			for _, k := range keys {
+				text += fmt.Sprintf(" · %s %d", k, odd[k])
 			}
-			worst, window = max(worst, s.worst), max(window, s.windowWorst)
-			for k := range s.odd {
-				odd[k]++
+			t.Logf("%s: %d carreras, tirado %d (sin consejo %d), rescate %d, «llegas» falso en %d (peor %.2f v), ventana inalcanzable en %d (peor %.2f v), llegas↔no llegas %.2f/h, todo lo percibido sin eventos %.2f/h, mudo %.1f %%, paradas %d, con alguna de más %d\n  raras (carreras):%s",
+				f.name, n, dry, blind, rescues, falseRaces, worst, windowRaces, window, float64(flips)/hours, float64(changes)/quiet, 100*float64(silent)/float64(max(1, photos)), stops, extra, text)
+			for _, e := range examples {
+				t.Log(e)
 			}
-			if s.dry+s.dryBlind > 0 && len(examples) < 3 {
-				examples = append(examples, fmt.Sprintf("  TIRADO %v\n     %s | %s", r, s.fact, s.firstFalse))
-			} else if s.falseRuns > 0 && len(examples) < 2 {
-				examples = append(examples, fmt.Sprintf("  %v\n     %s", r, s.firstFalse))
-			}
-		}
-		keys := make([]string, 0, len(odd))
-		for k := range odd {
-			keys = append(keys, k)
-		}
-		sort.Strings(keys)
-		text := ""
-		for _, k := range keys {
-			text += fmt.Sprintf(" · %s %d", k, odd[k])
-		}
-		t.Logf("%s: %d carreras, tirado %d (sin consejo %d), rescate %d, «llegas» falso en %d (peor %.2f v), ventana inalcanzable en %d (peor %.2f v), llegas↔no llegas %.2f/h, todo lo percibido sin eventos %.2f/h, mudo %.1f %%, paradas %d, con alguna de más %d\n  raras (carreras):%s",
-			f.name, n, dry, blind, rescues, falseRaces, worst, windowRaces, window, float64(flips)/hours, float64(changes)/quiet, 100*float64(silent)/float64(max(1, photos)), stops, extra, text)
-		for _, e := range examples {
-			t.Log(e)
-		}
+		})
 	}
 }

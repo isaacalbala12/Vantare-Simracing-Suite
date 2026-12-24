@@ -276,21 +276,32 @@ func (s *State) Update(patch Patch, revision string) (View, error) {
 // Recorder anota el resultado de cada escritura (onboarding.PrivateExit).
 type Recorder interface{ Record(err error) }
 
-// Value envuelve las respuestas.
-type Value struct {
-	Value any `json:"value"`
-}
-
 // UpdateParams son los parámetros de privacy.update.
 type UpdateParams struct {
 	Patch        Patch  `json:"patch"`
 	BaseRevision string `json:"baseRevision"`
 }
 
+// Check implementa [module.Checked].
+func (p *UpdateParams) Check() error {
+	if p.Patch.Field != "crashes" && p.Patch.Field != "usage" {
+		return errors.New("hub: invalid privacy patch")
+	}
+	return nil
+}
+
 // MailParams son los parámetros de mail.set.
 type MailParams struct {
 	Consent bool   `json:"consent"`
 	Source  string `json:"source"`
+}
+
+// Check implementa [module.Checked].
+func (p *MailParams) Check() error {
+	if p.Source != string(ipc.MailSourceOnboarding) && p.Source != string(ipc.MailSourceSettings) {
+		return errors.New("hub: invalid mail source")
+	}
+	return nil
 }
 
 // Mail es MailView.
@@ -304,53 +315,31 @@ type Module struct {
 	Recorder Recorder // puede ser nil
 }
 
-func (Module) Methods() []string {
-	return []string{"privacy.policy", "privacy.get", "privacy.update", "mail.get", "mail.set"}
-}
-func (Module) Topics() []string { return nil }
+func (Module) Methods() []string { return orders.Methods() }
+func (Module) Topics() []string  { return nil }
 
-func (m Module) Request(_ module.Host, _ uint32, method string, params json.RawMessage) (any, error) {
-	noted := func(payload any, err error) (any, error) {
-		var failure *module.Error
-		if errors.As(err, &failure) {
-			return nil, failure.In("privacy")
-		}
-		return payload, err
-	}
-	switch method {
-	case "privacy.update":
-		var p UpdateParams
-		if err := module.Decode(params, &p, "method"); err != nil {
-			return nil, err
-		}
-		if p.Patch.Field != "crashes" && p.Patch.Field != "usage" {
-			return nil, errors.New("hub: invalid privacy patch")
-		}
+var orders = module.Orders[Module]{
+	"privacy.policy": module.Plain(func(Module, module.Call) (any, error) {
+		return nil, module.ErrUnsupported.In("privacy")
+	}),
+	"privacy.get": module.Plain(func(m Module, _ module.Call) (any, error) { return module.Reply(m.State.Refresh(), nil) }),
+	"privacy.update": module.On(func(m Module, _ module.Call, p *UpdateParams) (any, error) {
 		view, err := m.State.Update(p.Patch, p.BaseRevision)
 		if m.Recorder != nil {
 			m.Recorder.Record(err)
 		}
-		return noted(Value{view}, err)
-	case "mail.set":
-		var p MailParams
-		if err := module.Decode(params, &p, "method"); err != nil {
-			return nil, err
-		}
-		if p.Source != string(ipc.MailSourceOnboarding) && p.Source != string(ipc.MailSourceSettings) {
-			return nil, errors.New("hub: invalid mail source")
-		}
-		return mail(ipc.ServicesCommand{Command: ipc.ServicesCommandMailConsentSet, Consent: p.Consent, Source: ipc.MailSource(p.Source)}), nil
-	}
-	if err := module.Decode(params, &struct{}{}, "method"); err != nil {
-		return nil, err
-	}
-	switch method {
-	case "privacy.get":
-		return Value{m.State.Refresh()}, nil
-	case "mail.get":
+		return module.Reply(view, module.Noted("privacy", err))
+	}),
+	"mail.get": module.Plain(func(Module, module.Call) (any, error) {
 		return mail(ipc.ServicesCommand{Command: ipc.ServicesCommandMailConsentGet}), nil
-	}
-	return noted(nil, module.ErrUnsupported)
+	}),
+	"mail.set": module.On(func(_ Module, _ module.Call, p *MailParams) (any, error) {
+		return mail(ipc.ServicesCommand{Command: ipc.ServicesCommandMailConsentSet, Consent: p.Consent, Source: ipc.MailSource(p.Source)}), nil
+	}),
+}
+
+func (m Module) Request(h module.Host, id uint32, method string, params json.RawMessage) (any, error) {
+	return orders.Request(m, h, id, method, params)
 }
 
 func mail(command ipc.ServicesCommand) *module.Remote {
@@ -362,6 +351,6 @@ func mail(command ipc.ServicesCommand) *module.Remote {
 		if !ok || r.Result != ipc.ServicesReplyMailConsent {
 			return nil, module.ErrDenied
 		}
-		return Value{Mail{r.Consent}}, nil
+		return module.Reply(Mail{r.Consent}, nil)
 	}}
 }

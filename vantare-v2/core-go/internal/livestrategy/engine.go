@@ -304,7 +304,7 @@ func (e *Engine) Update(photo *domain.Snapshot, now time.Duration) Advice {
 		return e.wait(a, at.laps, reason, now)
 	}
 	if a.Action == Finish {
-		if e.end.open && a.MarginLaps+float64(race-1) < 1 {
+		if e.end.extra > 0 && a.MarginLaps < e.end.extra {
 			return e.drop("reloj a cero: falta que cruce el líder")
 		}
 		// Con dos vueltas la duda ya es grande; se pide además una de sobra.
@@ -331,7 +331,7 @@ func (e *Engine) Update(photo *domain.Snapshot, now time.Duration) Advice {
 // paradas que quedan.
 func (e *Engine) anchor(a *Advice) {
 	if old := &e.last; a.LastStopLap > 0 && old.FirstStopLap > 0 && old.MinimumStops == a.MinimumStops &&
-		max(a.FirstStopLap, old.FirstStopLap)-min(a.FirstStopLap, old.FirstStopLap) <= 1+uint64(a.MinimumStops) {
+		max(a.FirstStopLap, old.FirstStopLap)-min(a.FirstStopLap, old.FirstStopLap) <= 2+uint64(a.MinimumStops) {
 		a.FirstStopLap = min(old.FirstStopLap, a.LastStopLap)
 	}
 }

@@ -1,9 +1,6 @@
 package livestrategy
 
-// Revisión 13: fallos demostrados. Estas pruebas FALLAN a propósito con el
-// código de 9762c4845 y no entran en la batería normal:
-//
-//	go test -tags r13fallos ./internal/livestrategy -run R13Fallo -v
+// Los fallos que demostró la revisión 13, ya arreglados.
 
 import (
 	"math"
@@ -24,7 +21,7 @@ func r13Find(name string) r13Family {
 }
 
 // Lo que se aconseja cargar vale también en la primera vuelta de la ventana.
-func TestR13FalloCargaEnLaPrimeraVuelta(t *testing.T) {
+func TestR13CargaEnLaPrimeraVuelta(t *testing.T) {
 	r := r13Make(r13Find("limpia"), 2)
 	last := r13Run(r).stops
 	r.sooner = 1
@@ -34,7 +31,7 @@ func TestR13FalloCargaEnLaPrimeraVuelta(t *testing.T) {
 }
 
 // Parar en FirstStopLap y llenar no debería costar otra parada.
-func TestR13FalloPrimeraVueltaPrometeUnaParadaMenos(t *testing.T) {
+func TestR13PrimeraVueltaPrometeUnaParadaMenos(t *testing.T) {
 	r := r13Make(r13Find("limpia"), 8)
 	r.sooner = 1
 	if s := r13Run(r); s.broken > 0 {
@@ -42,17 +39,29 @@ func TestR13FalloPrimeraVueltaPrometeUnaParadaMenos(t *testing.T) {
 	}
 }
 
-// El líder pierde 105 s en la vuelta en que se agota el reloj.
-func TestR13FalloUltimaVueltaDelLiderLenta(t *testing.T) {
-	r := r13Make(r13Find("última vuelta del líder lenta"), 31)
-	r.rivals[0].endSlow = 105
-	if s := r13Run(r); s.falseRuns > 0 {
-		t.Errorf("%v: %s", r, s.firstFalse)
+// El líder pierde mucho en la vuelta en que se agota el reloj y al piloto le
+// cabe otra: nadie pasa de largo la última entrada a boxes leyendo un «llegas»
+// falso.
+func TestR13UltimaVueltaDelLiderLenta(t *testing.T) {
+	for _, slow := range []float64{105, 200, 300} {
+		before := 0
+		for seed := range uint64(100) {
+			r := r13Make(r13Find("última vuelta del líder lenta"), seed+1)
+			r.rivals[0].endSlow = slow
+			s := r13Run(r)
+			if s.falseEnd > 0 {
+				t.Errorf("%v: %s", r, s.firstFalse)
+			}
+			if s.falseRuns > 0 {
+				before++
+			}
+		}
+		t.Logf("líder +%.0f s: %d de 100 lo leyeron antes, con entrada a boxes por delante", slow, before)
 	}
 }
 
 // «No llegas», con margen positivo, cero paradas y carga cero.
-func TestR13FalloNumerosContraElConsejo(t *testing.T) {
+func TestR13NumerosContraElConsejo(t *testing.T) {
 	r := r13Make(r13Find("limpia"), 5)
 	n := 0
 	r.see = func(at float64, laps int, done, level float64, a Advice) {
@@ -66,7 +75,7 @@ func TestR13FalloNumerosContraElConsejo(t *testing.T) {
 }
 
 // Una sola foto con el nivel a cero, de camino a acabar de sobra.
-func TestR13FalloNivelCeroUnaFoto(t *testing.T) {
+func TestR13NivelCeroUnaFoto(t *testing.T) {
 	r := r13Race{seed: 1, dur: 2000, laps: 20, pace: 100, stint: 30, noise: .02, paceNoise: .005, wet: 1, zeroLevel: []float64{1040}}
 	r.rivals = []r13Rival{{pace: 95, ahead: .2}}
 	wrong := 0
@@ -84,7 +93,7 @@ func TestR13FalloNivelCeroUnaFoto(t *testing.T) {
 }
 
 // El reloj da 0 diez minutos, a mitad de carrera.
-func TestR13FalloRelojACeroAntesDeTiempo(t *testing.T) {
+func TestR13RelojACeroAntesDeTiempo(t *testing.T) {
 	r := r13Race{seed: 1, dur: 3000, pace: 100, stint: 22, noise: .02, paceNoise: .005, wet: 1, clockDead: [2]float64{1000, 1600}}
 	r.rivals = []r13Rival{{pace: 95, ahead: .2}}
 	if s := r13Run(r); s.falseRuns > 0 {

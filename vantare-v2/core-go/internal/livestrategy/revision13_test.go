@@ -1,7 +1,6 @@
 package livestrategy
 
-// Revisión 13: ataques que el motor aguanta. Los que lo rompen están en
-// revision13_fallos_test.go, con su propia etiqueta.
+// Revisión 13: ataques que el motor aguanta.
 
 import (
 	"math"

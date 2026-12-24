@@ -53,6 +53,7 @@ type r13Score struct {
 	dry, dryBlind    int // tirado: con consejo a la vista, o sin ninguno
 	rescue           int // entró por su cuenta porque no había ventana
 	falseRuns        int
+	falseEnd         int // en la entrada a boxes, sin gasolina para volver a ella
 	worst            float64
 	windowBad        int
 	windowWorst      float64
@@ -424,6 +425,9 @@ func r13Run(r r13Race) (s r13Score) {
 		}
 		lack := (final+r.config.Fuel.Amount-m.used-m.level)/base + r.config.Fuel.Laps*.95
 		if a.Action == Finish && lack > .01 {
+			if m.done > .9 && !m.pits && m.level/base < 2-m.done {
+				s.falseEnd++
+			}
 			if !bad {
 				s.falseRuns++
 				if s.firstFalse == "" {

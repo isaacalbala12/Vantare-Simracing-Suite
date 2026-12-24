@@ -99,6 +99,39 @@ func TestVueltasDelDoblado(t *testing.T) {
 	}
 }
 
+// Con el reloj a cero, al doblado le cabe otra vuelta hasta que cruce el líder.
+func TestVueltaDeMasHastaQueCruceElLider(t *testing.T) {
+	r, me, p := raceEnd{}, lapTrack{}, photo()
+	p.State.Player.Car = 2
+	p.State.Cars = []domain.Car{testCar(1, 1, 20, .5, 90), testCar(2, 2, 15, .5, 100)}
+	for i, tc := range []struct {
+		clock        float64
+		laps, leader uint32
+		done, leadAt float64
+		seen         bool
+		extra        float64
+	}{
+		{10, 15, 20, .3, .5, true, 0}, // tres vueltas, contando esta
+		{0, 15, 20, .7, .5, true, 0},
+		{0, 16, 20, .3, .5, true, 0},
+		{0, 16, 20, .7, .5, true, 1},  // el líder sigue parado: ya le caben tres más
+		{0, 16, 20, .7, .5, false, 1}, // sin verlo, por si acaso
+		{0, 16, 21, .75, .2, true, 0}, // ha cruzado: esta es la última
+		{0, 16, 21, .8, .5, false, 0}, // y ya no importa dónde esté
+	} {
+		timed(&p, tc.clock)
+		p.State.Cars[0] = testCar(1, 1, tc.leader, tc.leadAt, 90)
+		if !tc.seen {
+			p.State.Cars[0].Position = domain.Quality[uint32]{}
+		}
+		p.State.Cars[1] = testCar(2, 2, tc.laps, tc.done, 100)
+		raceLaps(&r, &me, &p, time.Duration(i)*14*time.Second)
+		if max(0, r.extra) != tc.extra {
+			t.Fatalf("paso %d: %+v", i, r)
+		}
+	}
+}
+
 func TestPosicionJuntoAMeta(t *testing.T) {
 	length := domain.Reliable(testLength)
 	track := lapTrack{car: 1}
@@ -144,6 +177,7 @@ func TestConsejoSinDatos(t *testing.T) {
 		{"clase que no se conoce", 0, class("Class-001", domain.Reliable(1.0)), "no se sabe si este coche usa energía virtual"},
 		{"sin clase", 0, func(p *domain.Snapshot) { p.State.Cars[0].Class = nil }, "no se sabe si este coche usa energía virtual"},
 		{"combustible", 0, func(p *domain.Snapshot) { p.State.Player.Fuel.LevelL = domain.Stale(18.0) }, "falta nivel o capacidad de combustible"},
+		{"más nivel que depósito", 0, func(p *domain.Snapshot) { p.State.Player.Fuel.LevelL.Value = 25 }, "falta nivel o capacidad de combustible"},
 		{"una vuelta", 0, func(p *domain.Snapshot) {
 			p.State.Player.Fuel.History = [10]domain.FuelLap{{Lap: 1, Liters: 2, Ok: true}}
 			p.State.Player.Fuel.LevelL.Value = 24
@@ -222,6 +256,40 @@ func TestConfirmacionAsimetrica(t *testing.T) {
 	}
 }
 
+// Ganar margen cuenta desde cero si a mitad se pierde, aunque no llegue a faltar.
+func TestConfirmacionInterrumpida(t *testing.T) {
+	p, e := photo(), New(Config{})
+	see := func(lap uint32, spare float64) Advice {
+		p.State.Cars[0].Laps.Value = lap
+		p.State.Player.Fuel.LevelL.Value = 2 * (float64(20-lap) + spare)
+		return e.Update(&p, 0)
+	}
+	p.State.Session.LapsTotal.Value, p.State.Player.Fuel.CapacityL.Value = 20, 50
+	see(8, -2)
+	for lap, spare := range []float64{1, 1, .35, 1, 1, 1, 1} { // con 0,35 quedan menos de 0,3 sobre la reserva
+		if a := see(uint32(9+lap), spare); (a.Action == Finish) != (lap == 6) || a.Shown() == "" {
+			t.Fatalf("vuelta %d: %+v", 9+lap, a)
+		}
+	}
+}
+
+// Otra época del núcleo es otra carrera: no se hereda el «no llegas».
+func TestOtraEpocaEmpiezaDeCero(t *testing.T) {
+	p, e := photo(), New(Config{})
+	p.State.Player.Fuel.LevelL.Value = 8
+	if a := e.Update(&p, 0); a.Action != Stop {
+		t.Fatalf("%+v", a)
+	}
+	p.State.Player.Fuel.LevelL.Value = 18
+	if a := e.Update(&p, 0); a.Action != Waiting || a.Held != Stop {
+		t.Fatalf("%+v", a)
+	}
+	p.Epoch++
+	if a := e.Update(&p, 0); a.Action != Finish {
+		t.Fatalf("%+v", a)
+	}
+}
+
 func TestVentanaReservaYAhorro(t *testing.T) {
 	at := position{laps: 30}
 	f := tank{level: 14.3, capacity: 26, rate: 2, count: 10, used: -1, at: at}
@@ -239,6 +307,24 @@ func TestVentanaReservaYAhorro(t *testing.T) {
 	}
 	if a := plan(6, 30, tank{level: .5, capacity: 10, rate: 2, count: 10, used: -1, at: at}, tank{}, &window{}); a.LastStopLap != 0 || a.MinimumStops != -1 {
 		t.Fatalf("%+v", a)
+	}
+	// Sin energía, la ventana no avanza con el coche; y un depósito para 13
+	// vueltas justas no promete 13.
+	full := tank{level: 14.3, capacity: 26, rate: 2, count: 10, used: -1, at: at}
+	a = plan(13, 30, full, tank{}, &window{})
+	full.level, full.at.laps = 10.3, 32
+	if b := plan(11, 32, full, tank{}, &window{}); a.FirstStopLap != 31 || b.FirstStopLap != 31 || full.reach(50, 1).full != 12 {
+		t.Fatalf("%+v, antes %+v", b, a)
+	}
+	// Le llega para acabar, pero no para la reserva: parar en la última no vale.
+	if a := plan(6, 30, tank{level: 13, capacity: 26, rate: 2, count: 10, used: -1, at: at, reserve: Reserve{Laps: 1}}, tank{}, &window{}); a.Action != Stop || a.LastStopLap != 35 {
+		t.Fatalf("%+v", a)
+	}
+	// Al tope de lo que alguien ahorra de verdad, el ahorro se dice; más, no.
+	for level, want := range map[float64]float64{18.9: .07, 18.0: .11, 17.7: 0} {
+		if a := plan(10, 30, tank{level: level, capacity: 26, rate: 2, count: 10, used: -1, at: at}, tank{}, &window{}); a.Action != Stop || math.Abs(a.SavingPerLap-want) > .01 || (want == 0) != (a.SavingPerLap == 0) || a.SavingPerLap > maxSaving {
+			t.Fatalf("con %.1f L: %+v", level, a)
+		}
 	}
 	for laps, alert := range map[float64]Alert{1.5: AlertNow, 2.5: AlertSoon, 3.5: AlertShort} {
 		if a := plan(12, 30, tank{level: laps * 2, capacity: 26, rate: 2, count: 10, used: -1, at: at}, tank{}, &window{}); a.Alert != alert {
@@ -446,14 +532,14 @@ func TestVueltasQueQuedanComoPoco(t *testing.T) {
 func TestVentanaQuietaYMargenPorTiempo(t *testing.T) {
 	p, e := photo(), New(Config{})
 	p.State.Session.LapsTotal.Value = 14
-	p.State.Player.Fuel.LevelL.Value = 10
+	p.State.Player.Fuel.LevelL.Value, p.State.Player.Fuel.CapacityL.Value = 10, 26
 	a := e.Update(&p, 0)
 	p.State.Session.LapsTotal.Value = 16
-	if b := e.Update(&p, 0); a.FirstStopLap == 0 || b.FirstStopLap != a.FirstStopLap {
+	if b := e.Update(&p, 0); a.FirstStopLap <= 1 || b.FirstStopLap != a.FirstStopLap {
 		t.Fatalf("%+v, antes %+v", b, a)
 	}
-	p.State.Session.LapsTotal.Value = 17
-	if b := e.Update(&p, 0); b.FirstStopLap < a.FirstStopLap+3 {
+	p.State.Session.LapsTotal.Value = 18
+	if b := e.Update(&p, 0); b.FirstStopLap <= a.FirstStopLap+3 {
 		t.Fatalf("%+v, antes %+v", b, a)
 	}
 

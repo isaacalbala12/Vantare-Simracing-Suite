@@ -97,7 +97,7 @@ func Production(photo string, epoch uint64, nonce, engineer string, recordUsage 
 func consumers(dir, engineer string) func(pipe.Peer, bool) bool {
 	helper := filepath.Join(dir, "vantare-services.exe")
 	readers := []string{helper, filepath.Join(dir, "vantare-overlays.exe"), filepath.Join(dir, "vantare-overlays-rune.exe"),
-		filepath.Join(dir, "vantare-hub.exe"), filepath.Join(dir, "vantare.exe"), engineer}
+		filepath.Join(dir, "vantare-relativo.exe"), filepath.Join(dir, "vantare-motor-overlays.exe"), filepath.Join(dir, "vantare-hub.exe"), filepath.Join(dir, "vantare.exe"), engineer}
 	return func(peer pipe.Peer, mutate bool) bool {
 		if mutate {
 			return peer.IsImage(helper)

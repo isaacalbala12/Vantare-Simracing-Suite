@@ -263,7 +263,8 @@ func TestProductionConsumersCoverOnlyTheShippedImages(t *testing.T) {
 		return pipe.Peer{Image: path}
 	}
 	accept := consumers(bin, filepath.Join(bin, "vantare-engineer.exe"))
-	for _, name := range []string{"vantare-overlays.exe", "vantare-overlays-rune.exe", "vantare-hub.exe", "vantare.exe",
+	for _, name := range []string{"vantare-overlays.exe", "vantare-overlays-rune.exe", "vantare-relativo.exe",
+		"vantare-motor-overlays.exe", "vantare-hub.exe", "vantare.exe",
 		"vantare-engineer.exe", "vantare-services.exe"} {
 		peer := marker(bin, name)
 		if !accept(peer, false) || accept(peer, true) != (name == "vantare-services.exe") {
@@ -271,6 +272,8 @@ func TestProductionConsumersCoverOnlyTheShippedImages(t *testing.T) {
 		}
 	}
 	for _, peer := range []pipe.Peer{marker(outside, "vantare-overlays-rune.exe"), marker(bin, "otro.exe"),
+		marker(outside, "vantare-relativo.exe"), marker(bin, "vantare-relativo-qa.exe"), marker(bin, "vantare-relative.exe"),
+		marker(outside, "vantare-motor-overlays.exe"), marker(bin, "vantare-motor.exe"), marker(bin, "vantare-motor-overlays-qa.exe"),
 		{Image: filepath.Join(outside, "missing.exe")}, {}} {
 		if accept(peer, false) || accept(peer, true) {
 			t.Errorf("%q admitted", peer.Image)

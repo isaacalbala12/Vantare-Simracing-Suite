@@ -11,7 +11,7 @@ function Reject-Rune([scriptblock]$Action) {
     if(-not $failed){throw 'Unsafe Rune input accepted'}
 }
 $inventory=Get-Content (Join-Path $PSScriptRoot 'public-inventory.json') -Raw|ConvertFrom-Json
-$expected=@('vantare.exe','vantare-core.exe','vantare-overlays.exe','vantare-overlays-rune.exe','vantare-hub.exe','vantare-engineer.exe','vantare-services.exe','vantare-motor.exe','vantare-storage.exe','vantare-grabar-lmu.exe','vantare-grabar-acc.exe','vantare-import-profile.exe')
+$expected=@('vantare.exe','vantare-core.exe','vantare-overlays.exe','vantare-overlays-rune.exe','vantare-relativo.exe','vantare-motor-overlays.exe','vantare-hub.exe','vantare-engineer.exe','vantare-services.exe','vantare-motor.exe','vantare-storage.exe','vantare-grabar-lmu.exe','vantare-grabar-acc.exe','vantare-import-profile.exe')
 if(($inventory.executables -join ',') -cne ($expected -join ',')){throw 'Public executable inventory differs'}
 if(($inventory.external_bins -join ',') -cne 'vantare-overlays-rune.exe'){throw 'Rune must be the only external executable'}
 $null=Assert-PublicExternalBins $inventory

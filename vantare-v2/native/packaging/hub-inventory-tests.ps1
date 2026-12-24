@@ -32,7 +32,7 @@ foreach($case in @(
     Reject {Get-PublicArtifact 'vantare-hub.exe' $bad}
 }
 $payload=Join-Path $root 'payload'
-foreach($name in @('README.md','licenses/OFL-Inter.txt','dependencies.json','licenses/hub-web-notices.txt')+@($inventory.executables|ForEach-Object {"bin/$_"})+@($inventory.resources|ForEach-Object {"bin/fixtures/$_"})){
+foreach($name in @('README.md','licenses/OFL-Inter.txt','licenses/OFL-Rajdhani.txt','licenses/OFL-SpaceMono.txt','dependencies.json','licenses/hub-web-notices.txt')+@($inventory.executables|ForEach-Object {"bin/$_"})+@($inventory.resources|ForEach-Object {"bin/fixtures/$_"})){
     Put (Join-Path $payload $name) 'fixture'
 }
 foreach($name in $inventory.executables){Put (Join-Path $payload "bin/$name.sha256") "$(Get-NativeHash (Join-Path $payload "bin/$name"))  $name`n"}

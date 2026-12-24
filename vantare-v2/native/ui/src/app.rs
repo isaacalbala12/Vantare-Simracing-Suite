@@ -13,6 +13,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use vantare_ipc::widget_demand::SettingsDemand as _;
+#[cfg(windows)]
+mod relevo;
 mod usage;
 
 use gpui::{
@@ -777,12 +779,23 @@ struct LiveScreens {
     #[cfg(windows)]
     path: Option<PathBuf>,
     hidden: bool,
+    #[cfg(windows)]
+    relevo: relevo::Relevo,
     screens: Vec<(DisplayId, WindowHandle<Screen>)>,
     widgets: HashMap<String, LiveWidget<Entity<Overlay>>>,
     prefs: Preferences,
     last: Option<Arc<Snapshot>>,
     last_demand: vantare_ipc::Demand,
     required: vantare_ipc::Demand,
+}
+
+/// Lo que pinta este programa: ni lo oculto ni lo que ha cedido (#3048).
+fn se_pinta(
+    instance: &crate::layout::Instance,
+    hidden: bool,
+    cedidos: vantare_ipc::relevo::Tipos,
+) -> bool {
+    instance.visible && !hidden && cedidos & vantare_ipc::relevo::bit(instance.settings.kind()) == 0
 }
 
 struct LiveWidget<T> {
@@ -846,7 +859,23 @@ impl LiveScreens {
         }
     }
 
+    /// Relevo de los widgets: repinta solo cuando alguno cambia de manos (#3048).
+    #[cfg(windows)]
+    fn relevar(&mut self, cx: &mut App) {
+        if self.relevo.paso() {
+            let layout = self.layout.clone();
+            self.apply(&layout, cx);
+        }
+    }
+
     fn apply(&mut self, layout: &crate::layout::Layout, cx: &mut App) {
+        // La bandeja y Studio mandan sobre los dos programas.
+        #[cfg(windows)]
+        self.relevo.oculto(self.hidden);
+        #[cfg(windows)]
+        let cedidos = self.relevo.cedidos();
+        #[cfg(not(windows))]
+        let cedidos = 0;
         crate::MotionPolicy::apply_layout(layout.reduced_motion, cx);
         if self.layout.performance != layout.performance {
             self.cadences.clear();
@@ -969,7 +998,7 @@ impl LiveScreens {
             }
             let widgets = mine
                 .into_iter()
-                .filter(|(instance, _)| instance.visible && !self.hidden)
+                .filter(|(instance, _)| se_pinta(instance, self.hidden, cedidos))
                 .map(|(instance, at)| {
                     let view = self.widgets[&instance.id].view.clone();
                     PlacedOverlay {
@@ -1020,6 +1049,9 @@ impl LiveScreens {
     }
 
     fn ingest(&mut self, photo: vantare_ipc::Photo, cx: &mut App) {
+        // Con fotos, el relevo aprovecha el mismo despertar.
+        #[cfg(windows)]
+        self.relevar(cx);
         if !photo.demand.covers(&self.required) {
             return;
         }
@@ -1102,6 +1134,7 @@ pub fn run_layout_with_rights(
         None,
         false,
         shutdown,
+        None,
     )
 }
 
@@ -1111,7 +1144,7 @@ pub fn run_layout_requested(
     rights: Option<vantare_ipc::control::Feed>,
     demand: crate::source::DemandHandle,
 ) -> Result<(), crate::layout::Error> {
-    run_layout_requested_hidden(path, photos, rights, demand, false, None)
+    run_layout_requested_hidden(path, photos, rights, demand, false, None, None)
 }
 
 pub fn run_layout_requested_hidden(
@@ -1121,6 +1154,8 @@ pub fn run_layout_requested_hidden(
     demand: crate::source::DemandHandle,
     start_hidden: bool,
     shutdown: Option<flume::Receiver<()>>,
+    // Tubería de las fotos: con ella se releva el Relative (#3048).
+    tuberia: Option<String>,
 ) -> Result<(), crate::layout::Error> {
     run_layout_feed(
         path,
@@ -1130,6 +1165,7 @@ pub fn run_layout_requested_hidden(
         Some(demand),
         start_hidden,
         shutdown,
+        tuberia,
     )
 }
 
@@ -1145,8 +1181,11 @@ struct HostLayout {
     layout: crate::layout::Layout,
     watched: Option<WatchedLayout>,
     connection: Option<vantare_ipc::ConnectionStatus>,
+    #[cfg_attr(not(windows), allow(dead_code))]
+    tuberia: Option<String>,
 }
 
+#[allow(clippy::too_many_arguments)] // Entradas del host, sin agrupación natural.
 fn run_layout_feed<T: Send + 'static>(
     path: PathBuf,
     snapshots: flume::Receiver<T>,
@@ -1155,6 +1194,7 @@ fn run_layout_feed<T: Send + 'static>(
     demand: Option<crate::source::DemandHandle>,
     start_hidden: bool,
     shutdown: Option<flume::Receiver<()>>,
+    tuberia: Option<String>,
 ) -> Result<(), crate::layout::Error> {
     let presentation = crate::layout::Presentation::watch(&path)?;
     let document = crate::layout::Document::open(path.clone())?;
@@ -1169,6 +1209,7 @@ fn run_layout_feed<T: Send + 'static>(
             path,
         }),
         connection: demand.as_ref().map(crate::source::DemandHandle::connection),
+        tuberia,
     };
     run_host(
         host,
@@ -1211,6 +1252,9 @@ fn run_host<T: Send + 'static>(
             #[cfg(windows)]
             path: host.watched.as_ref().map(|watched| watched.path.clone()),
             hidden: start_hidden,
+            // Antes del primer `apply`: lo que ya tenga un programa nuevo, ni se pinta.
+            #[cfg(windows)]
+            relevo: relevo::Relevo::nuevo(host.tuberia.as_deref(), start_hidden),
             screens: Vec::new(),
             widgets: HashMap::new(),
             prefs: Preferences::default(),
@@ -1320,7 +1364,18 @@ fn run_host<T: Send + 'static>(
                     cx.update(|cx| {
                         watch_screens.borrow_mut().sample_usage(cx);
                         crate::session_alerts::calendar::poll(&alerts_path, cx);
+                        #[cfg(windows)]
+                        watch_screens.borrow_mut().relevar(cx);
                     });
+                    // A medio ceder, un widget no lo pinta nadie: se acaba ya.
+                    #[cfg(windows)]
+                    for _ in 0..3 {
+                        let Some(prisa) = watch_screens.borrow().relevo.prisa() else {
+                            break;
+                        };
+                        cx.background_executor().timer(prisa).await;
+                        cx.update(|cx| watch_screens.borrow_mut().relevar(cx));
+                    }
                     match presentation.poll() {
                         Ok(Some(showing)) => cx.update(|cx| {
                             let mut screens = watch_screens.borrow_mut();
@@ -1446,6 +1501,7 @@ fn run_placed_authorized(
             layout,
             watched: None,
             connection,
+            tuberia: None,
         },
         snapshots,
         rights,
@@ -2512,6 +2568,38 @@ mod tests {
         );
         assert_eq!(parts[1], [(Kind::Radar, (80.0, 50.0))]);
         assert!(parts[2].is_empty(), "sin widgets no hay ventana");
+    }
+
+    #[test]
+    fn lo_cedido_sale_de_la_pantalla_y_nada_mas() {
+        use vantare_ipc::relevo::bit;
+        let layout = campaign_layout(
+            vec![
+                (Kind::Relative, (0.0, 0.0)),
+                (Kind::Standings, (500.0, 0.0)),
+                (Kind::Relative, (900.0, 0.0)),
+            ],
+            Preferences::default(),
+        );
+        let pintados = |hidden, cedidos| {
+            layout
+                .instances
+                .iter()
+                .filter(|i| se_pinta(i, hidden, cedidos))
+                .map(|i| i.settings.kind())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            pintados(false, 0),
+            [Kind::Relative, Kind::Standings, Kind::Relative]
+        );
+        // Todos los del mismo tipo van juntos.
+        assert_eq!(pintados(false, bit(Kind::Relative)), [Kind::Standings]);
+        assert_eq!(
+            pintados(false, bit(Kind::Standings) | bit(Kind::Radar)),
+            [Kind::Relative, Kind::Relative]
+        );
+        assert!(pintados(true, 0).is_empty() && pintados(true, u32::MAX).is_empty());
     }
 
     /// La bandeja y Studio usan el mismo estado/canal: ocultar desde la

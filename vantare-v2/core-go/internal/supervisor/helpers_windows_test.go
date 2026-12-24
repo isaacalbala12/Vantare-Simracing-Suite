@@ -35,8 +35,8 @@ func TestMain(m *testing.M) {
 		note(os.Getenv("VANTARE_TEST_STATUS"), "envío a medias")
 		hang()
 	}
-	if filepath.Base(os.Args[0]) == relativeExe {
-		relativeHelper()
+	if name, ok := optionalExes[filepath.Base(os.Args[0])]; ok {
+		optionalHelper(name)
 	}
 	for i, arg := range os.Args {
 		if role, ok := strings.CutPrefix(arg, "helper:"); ok {

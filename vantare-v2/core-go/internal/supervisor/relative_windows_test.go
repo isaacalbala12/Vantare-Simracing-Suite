@@ -1,7 +1,8 @@
 package supervisor
 
-// El Relative es opcional: con programas falsos, nada de lo que le pase para
-// Vantare, cambia el código de salida ni impide actualizar.
+// El Relative y el motor de overlays son opcionales: con programas falsos, nada
+// de lo que les pase para Vantare, cambia el código de salida ni impide
+// actualizar.
 
 import (
 	"fmt"
@@ -15,14 +16,23 @@ import (
 
 const (
 	relativeExe  = "vantare-relativo.exe"
+	motorExe     = "vantare-motor-overlays.exe"
 	relativeMode = "VANTARE_TEST_RELATIVE"
 )
 
-// relativeHelper is this binary copied as vantare-relativo.exe.
-func relativeHelper() {
+var optionalExes = map[string]string{relativeExe: "relative", motorExe: "motor"}
+
+// optionals: cada opcional, el entorno que lo enciende y su nombre en el registro.
+var optionals = []struct{ exe, name, env, service string }{
+	{relativeExe, "relative", "VANTARE_RELATIVE_ENGINE=nuevo", "Relative"},
+	{motorExe, "motor", "VANTARE_MOTOR_WIDGETS=relative,standings", "Motor"},
+}
+
+// optionalHelper is this binary copied as one of optionalExes.
+func optionalHelper(name string) {
 	status := os.Getenv("VANTARE_TEST_STATUS")
-	note(status, fmt.Sprintf("relative pid=%d", os.Getpid()))
-	note(status, "relative args="+strings.Join(os.Args[1:], "|"))
+	note(status, fmt.Sprintf("%s pid=%d", name, os.Getpid()))
+	note(status, name+" args="+strings.Join(os.Args[1:], "|"))
 	switch os.Getenv(relativeMode) {
 	case "exit0":
 		os.Exit(0)
@@ -32,39 +42,45 @@ func relativeHelper() {
 		hang()
 	}
 	drainStdin()
-	note(status, "closed relative")
+	note(status, "closed "+name)
 	os.Exit(0)
 }
 
-func TestNothingTheRelativeDoesReachesTheSession(t *testing.T) {
+func TestNothingAnOptionalDoesReachesTheSession(t *testing.T) {
+	for _, o := range optionals {
+		t.Run(o.name, func(t *testing.T) { nothingReachesTheSession(t, o.exe, o.name, o.env, o.service) })
+	}
+}
+
+func nothingReachesTheSession(t *testing.T, exe, name, env, service string) {
 	// starts is how many processes the fake leaves behind; said, the log line
 	// that tells the mode has played out.
 	modes := []struct {
 		mode, said string
 		starts     int
 	}{
-		{"eof", "Relative en marcha", 1},
-		{"exit0", "Relative salió: no se reinicia", 1},
-		{"crash", "Relative: reinicios agotados", 3},
-		{"missing", "Relative: reinicios agotados", 0},
-		{"hang", "Relative en marcha", 1},
+		{"eof", service + " en marcha", 1},
+		{"exit0", service + " salió: no se reinicia", 1},
+		{"crash", service + ": reinicios agotados", 3},
+		{"missing", service + ": reinicios agotados", 0},
+		{"hang", service + " en marcha", 1},
 	}
 	for _, m := range modes {
 		for _, ending := range []string{"normal", "núcleo caído", "actualización"} {
 			t.Run(m.mode+"/"+ending, func(t *testing.T) {
 				i := newInstalled(t)
 				if m.mode != "missing" {
-					copySelf(t, filepath.Join(filepath.Dir(i.image), relativeExe))
+					copySelf(t, filepath.Join(filepath.Dir(i.image), exe))
 				}
-				p := i.start(bootToken, "VANTARE_RELATIVE_ENGINE=nuevo", relativeMode+"="+m.mode)
+				p := i.start(bootToken, env, relativeMode+"="+m.mode)
 				hub, core, overlays := i.hub(1), i.nth("core", 1), i.nth("overlays", 1)
 				var relative []observed
 				if m.mode == "eof" || m.mode == "hang" {
-					relative = append(relative, i.nth("relative", 1))
+					relative = append(relative, i.nth(name, 1))
 				}
 				waitFor(t, m.said+"\n"+strings.Join(i.lines(i.log), "\n"), func() bool { return i.said(i.log, m.said) })
 				if hub.dead(0) || core.dead(0) || overlays.dead(0) || len(i.starts("core"))+len(i.starts("overlays")) != 2 || len(i.hubLines()) != 1 {
-					t.Fatal("el Relative tocó la sesión", i.lines(i.log))
+					t.Fatal("el opcional tocó la sesión", i.lines(i.log))
 				}
 				switch ending {
 				case "núcleo caído":
@@ -87,19 +103,19 @@ func TestNothingTheRelativeDoesReachesTheSession(t *testing.T) {
 						t.Fatal("queda vivo", child.pid)
 					}
 				}
-				if len(i.starts("relative")) != m.starts {
-					t.Fatal("arranques del Relative", i.starts("relative"))
+				if len(i.starts(name)) != m.starts {
+					t.Fatal("arranques del opcional", i.starts(name))
 				}
 				switch m.mode {
 				case "eof":
-					i.closedBefore("relative", "core")
+					i.closedBefore(name, "core")
 				case "hang":
 					lines := i.lines(i.log)
 					eof := func(name string) int {
 						return slices.IndexFunc(lines, func(l string) bool { return strings.HasSuffix(l, "EOF solicitado: "+name) })
 					}
-					if !i.said(i.log, "Relative no terminó en") || eof("Relative") < 0 || eof("Relative") > eof("núcleo") {
-						t.Fatal("cierre del Relative colgado", lines)
+					if !i.said(i.log, service+" no terminó en") || eof(service) < 0 || eof(service) > eof("núcleo") {
+						t.Fatal("cierre del opcional colgado", lines)
 					}
 				}
 			})
@@ -223,4 +239,78 @@ func TestRelativeOption(t *testing.T) {
 	check("actual", "--relative", "actual")
 	os.Setenv(env, "actual")
 	check("actual")
+}
+
+// Apagado, los mismos procesos y argumentos de hoy. Encendido, solo añade el
+// motor al final; y con él, el Relative suelto no se arranca.
+func TestTheMotorOptionOnlyAddsItsProcess(t *testing.T) {
+	bin := t.TempDir()
+	t.Setenv("VANTARE_NATIVE_DATA_ROOT", t.TempDir())
+	services := func(args ...string) []Service {
+		t.Helper()
+		config, err := parse(append(append([]string{"--instancia", "t"}, args...), "--", "--pipe", "foto"), bin, "", false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, _, _, err := Wiring{}.setup(config)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := range out {
+			out[i].Bootstrap = nil // lleva un número al azar
+		}
+		return out
+	}
+	text := func(list []Service) string { return fmt.Sprintf("%+v", list) }
+	today := services()
+	if got := services("--motor", "ninguno"); text(got) != text(today) {
+		t.Fatal(text(got))
+	}
+	if got := services("--motor", "ninguno", "--relative", "nuevo"); len(got) != len(today)+1 || got[len(today)].Name != "Relative" {
+		t.Fatal(text(got))
+	}
+	base := []string{"--fuente", "pipe:foto", "--control-stdin", "--nucleo", filepath.Join(bin, "vantare-core.exe"), "--producto"}
+	for value, args := range map[string][]string{"todos": base, "relative,fuel-strategy": append(slices.Clone(base), "--widgets", "relative,fuel-strategy")} {
+		want := Service{Name: "Motor", Policy: OptionalPolicy(2), Program: Program{filepath.Join(bin, motorExe), args}}
+		for _, extra := range [][]string{nil, {"--relative", "nuevo"}} {
+			got := services(append([]string{"--motor", value}, extra...)...)
+			if len(got) != len(today)+1 || text(got[:len(today)]) != text(today) || text(got[len(today):]) != text([]Service{want}) {
+				t.Fatal(text(got))
+			}
+		}
+	}
+}
+
+func TestMotorOption(t *testing.T) {
+	const env = "VANTARE_MOTOR_WIDGETS"
+	t.Setenv(env, "")
+	os.Unsetenv(env)
+	check := func(want string, args ...string) {
+		t.Helper()
+		config, err := Parse(args, "bin")
+		if want == "error" {
+			if err == nil {
+				t.Fatalf("aceptado: %q", args)
+			}
+		} else if err != nil || config.Motor != want {
+			t.Fatal(args, config.Motor, err)
+		}
+	}
+	check("")
+	for _, good := range []string{"ninguno", "todos", "relative", "relative,fuel-strategy"} {
+		check(good, "--motor", good)
+	}
+	bads := []string{"", "Todos", "relative,", ",relative", "relative,relative", "todos,relative", "relative,ninguno", "a b", "relative --demo", "../x"}
+	for _, bad := range bads {
+		check("error", "--motor", bad)
+	}
+	check("error", "--motor")
+	for _, bad := range bads {
+		os.Setenv(env, bad)
+		check("error")
+		check("ninguno", "--motor", "ninguno") // la opción manda
+	}
+	os.Setenv(env, "relative")
+	check("relative")
+	check("ninguno", "--motor", "ninguno")
 }

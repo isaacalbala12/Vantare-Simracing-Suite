@@ -47,7 +47,7 @@ function Assert-NativeDistributionLicenseRegistry([string]$Registry,[switch]$Req
 }
 # Distribution boundary: inspect resolved features AND the bytes actually copied.
 function Assert-NativeDistributionFeatures($Features) {
-    if (@($Features | Where-Object { $_ -cin @('qa-e2e','parity-capture','hub-update-qa','qa-license') }).Count) { throw 'QA feature in distribution graph.' }
+    if (@($Features | Where-Object { $_ -cin @('qa-e2e','parity-capture','hub-update-qa','qa-license','desarrollo-sin-derechos') }).Count) { throw 'QA feature in distribution graph.' }
 }
 function Get-NativeKnownTestLicenseMarkers {
     $markers=@()
@@ -75,7 +75,7 @@ function Assert-NativeDistributionStream([IO.Stream]$Stream, [string]$ExpectedRe
         if(-not $ExpectedRegistry){throw 'Missing configured license registry.'}
         Assert-NativeDistributionLicenseRegistry $ExpectedRegistry
     }
-    $markers=@('HUB_QA_','qa-e2e','VANTARE_QA_E2E_NOT_FOR_DISTRIBUTION_1916','qa-rfc8032','VANTARE_QA_','qa-fixture-public','vantare-qa-license','qa_license','VANTARE_MOTOR_QA_','VANTARE_INSTALLER_QA_CONTEXT')
+    $markers=@('HUB_QA_','qa-e2e','VANTARE_QA_E2E_NOT_FOR_DISTRIBUTION_1916','qa-rfc8032','VANTARE_QA_','qa-fixture-public','vantare-qa-license','qa_license','VANTARE_MOTOR_QA_','VANTARE_INSTALLER_QA_CONTEXT','DE DESARROLLO: sin comprobaci')
     $markers+=@(Get-NativeKnownTestLicenseMarkers)
     # Hex has case-insensitive spelling; base64 remains case-sensitive.
     $hexMarkers=@($markers|Where-Object {$_ -cmatch '^[0-9A-F]{64}$'})

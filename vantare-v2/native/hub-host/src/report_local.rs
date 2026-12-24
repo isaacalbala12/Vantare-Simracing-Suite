@@ -10,12 +10,14 @@ use ts_rs::TS;
 
 pub const EXPORT_LIMIT: usize = 64 * 1024;
 pub const EXPORT_NAME: &str = "vantare-report.json";
-pub const BINARIES: [&str; 10] = [
+pub const BINARIES: [&str; 12] = [
     "vantare-hub.exe",
     "vantare.exe",
     "vantare-core.exe",
     "vantare-overlays.exe",
     "vantare-overlays-rune.exe",
+    "vantare-relativo.exe",
+    "vantare-motor-overlays.exe",
     "vantare-engineer.exe",
     "vantare-storage.exe",
     "vantare-workshop.exe",
@@ -270,7 +272,7 @@ mod tests {
     fn both_overlay_images_are_reported_exactly_once() {
         assert_eq!(BINARIES.as_slice(), [
             "vantare-hub.exe", "vantare.exe", "vantare-core.exe",
-            "vantare-overlays.exe", "vantare-overlays-rune.exe",
+            "vantare-overlays.exe", "vantare-overlays-rune.exe", "vantare-relativo.exe", "vantare-motor-overlays.exe",
             "vantare-engineer.exe", "vantare-storage.exe", "vantare-workshop.exe",
             "vantare-grabar-lmu.exe", "vantare-grabar-acc.exe",
         ]);
@@ -287,7 +289,7 @@ mod tests {
             .collect::<std::collections::BTreeSet<_>>().len(), entries.len());
     }
     #[test]
-    fn exactly_ten_fixed_names_and_no_reads_for_missing_links_or_oversized_files() {
+    fn exactly_eleven_fixed_names_and_no_reads_for_missing_links_or_oversized_files() {
         let root = Root::new();
         let mut state = State::default();
         let unavailable = state.collect_at(None, |_| panic!("no directory to read"));
@@ -330,7 +332,7 @@ mod tests {
         let entries = state.collect_at(Some(&root.0), |_| {
             panic!("non-files, links and oversized files must not be read")
         });
-        assert_eq!(entries.len(), 10);
+        assert_eq!(entries.len(), 11);
         assert_eq!(entries[0].state, BinaryState::Unreadable);
         assert_eq!(entries[1].state, BinaryState::Unreadable);
         if linked.is_ok() {

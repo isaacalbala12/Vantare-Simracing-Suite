@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-const Usage = "uso: vantare [--core-bin R] [--overlays-bin R] [--overlays-engine gpui|rune] [--relative actual|nuevo] [--plazo MS] [--reinicios N] [--instancia S] [--launcher-file R] [--launch PERFIL] [--engineer CURSOR] [--engineer-bin R] [-- ARGS-DEL-NÚCLEO [-- ARGS-DE-OVERLAYS [-- ARGS-DE-ENGINEER]]]\n     vantare --parar [--instancia S]"
+const Usage = "uso: vantare [--core-bin R] [--overlays-bin R] [--overlays-engine gpui|rune] [--relative actual|nuevo] [--motor ninguno|todos|WIDGET,...] [--plazo MS] [--reinicios N] [--instancia S] [--launcher-file R] [--launch PERFIL] [--engineer CURSOR] [--engineer-bin R] [-- ARGS-DEL-NÚCLEO [-- ARGS-DE-OVERLAYS [-- ARGS-DE-ENGINEER]]]\n     vantare --parar [--instancia S]"
 
 type Program struct {
 	Path string
@@ -26,7 +26,10 @@ type Config struct {
 	Restarts                                     uint32
 	Instance, LauncherFile, Launch, Installation string
 	// Relative: "nuevo" añade su proceso; "actual" o vacío, lo de siempre.
-	Relative                             string
+	Relative string
+	// Motor: los widgets que pinta vantare-motor-overlays, "todos" o una lista;
+	// "ninguno" o vacío, lo de siempre.
+	Motor                                string
 	HasLauncherFile, HasLaunch, StopOnly bool
 }
 
@@ -38,6 +41,12 @@ func Parse(args []string, binDir string) (Config, error) {
 			return Config{}, fmt.Errorf("VANTARE_RELATIVE_ENGINE: %w", err)
 		}
 		config.Relative = value
+	}
+	if value, ok := os.LookupEnv("VANTARE_MOTOR_WIDGETS"); ok && err == nil && config.Motor == "" {
+		if err := validateMotor(value); err != nil {
+			return Config{}, fmt.Errorf("VANTARE_MOTOR_WIDGETS: %w", err)
+		}
+		config.Motor = value
 	}
 	return config, err
 }
@@ -68,7 +77,7 @@ func parse(args []string, binDir, engineEnv string, hasEngineEnv bool) (Config, 
 			continue
 		}
 		switch flag {
-		case "--core-bin", "--overlays-bin", "--overlays-engine", "--relative", "--engineer-bin", "--engineer", "--plazo", "--reinicios", "--instancia", "--launcher-file", "--launch":
+		case "--core-bin", "--overlays-bin", "--overlays-engine", "--relative", "--motor", "--engineer-bin", "--engineer", "--plazo", "--reinicios", "--instancia", "--launcher-file", "--launch":
 		default:
 			return Config{}, fmt.Errorf("argumento desconocido: %s", flag)
 		}
@@ -92,6 +101,11 @@ func parse(args []string, binDir, engineEnv string, hasEngineEnv bool) (Config, 
 				return Config{}, fmt.Errorf("%s: %w", flag, err)
 			}
 			config.Relative = v
+		case "--motor":
+			if err := validateMotor(v); err != nil {
+				return Config{}, fmt.Errorf("%s: %w", flag, err)
+			}
+			config.Motor = v
 		case "--engineer-bin":
 			engineerBin = v
 		case "--engineer":
@@ -194,6 +208,20 @@ func validateEngine(engine string) error {
 func validateRelative(value string) error {
 	if value != "actual" && value != "nuevo" {
 		return fmt.Errorf("valor inválido %q; se espera actual|nuevo", value)
+	}
+	return nil
+}
+
+// validateMotor solo mira la forma: qué widgets sabe pintar lo dice el motor, y
+// si no conoce uno se para él, no Vantare.
+func validateMotor(value string) error {
+	seen := map[string]bool{}
+	for _, name := range strings.Split(value, ",") {
+		word := name != "" && strings.Trim(name, "abcdefghijklmnopqrstuvwxyz-") == ""
+		if !word || seen[name] || strings.Contains(value, ",") && (name == "todos" || name == "ninguno") {
+			return fmt.Errorf("valor inválido %q; se espera ninguno, todos o widgets separados por comas", value)
+		}
+		seen[name] = true
 	}
 	return nil
 }

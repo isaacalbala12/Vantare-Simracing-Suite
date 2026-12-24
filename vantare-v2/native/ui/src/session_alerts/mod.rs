@@ -2,6 +2,8 @@
 pub mod calendar;
 mod paint;
 mod sound;
+#[cfg(windows)]
+pub(crate) use sound::compartir as compartir_sonido;
 
 use crate::app::{Paint, Wake};
 use std::time::{Duration, Instant};
@@ -113,7 +115,8 @@ impl Widget {
                 && self.settings.volume > 0
                 && let Some(n) = &self.view.active
             {
-                self.sound.play(n.tone(), self.settings.volume);
+                self.sound
+                    .play(&n.sound_key(), n.tone(), self.settings.volume);
             }
         }
         if self.zero_revision != self.view.zero_revision {
@@ -124,7 +127,9 @@ impl Widget {
                 && self.settings.sound_zero
                 && self.settings.volume > 0
             {
-                self.sound.play(model::Tone::Final, self.settings.volume);
+                let clave = self.machine.zero_sound_key();
+                self.sound
+                    .play(&clave, model::Tone::Final, self.settings.volume);
             }
         }
         let counter = self

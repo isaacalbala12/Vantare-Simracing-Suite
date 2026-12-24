@@ -7,6 +7,8 @@
     "vantare-core.exe",
     "vantare-overlays.exe",
     "vantare-overlays-rune.exe",
+    "vantare-relativo.exe",
+    "vantare-motor-overlays.exe",
     "vantare-hub.exe",
     "vantare-engineer.exe",
     "vantare-services.exe",

@@ -22,7 +22,7 @@ try{
     }
     Put-Fixture (Join-Path $packaging 'public-inventory.json') '{"executables":["vantare.exe","vantare-motor.exe","vantare-overlays-rune.exe"],"external_bins":["vantare-overlays-rune.exe"],"resources":[]}'
     Put-Fixture (Join-Path $packaging 'README.md') 'fixture'
-    Put-Fixture (Join-Path $native 'ui/assets/fonts/OFL-Inter.txt') 'fixture'
+    foreach($license in @('OFL-Inter.txt','Rajdhani-OFL.txt','SpaceMono-OFL.txt')){Put-Fixture (Join-Path $native "ui/assets/fonts/$license") 'fixture'}
     Put-Fixture (Join-Path $root 'repo/hub-web/release/package/vantare-hub-ui-win32-x64/fixture.txt') 'fixture'
     # compilar.sh is run for real by Git Bash: this one only writes its output.
     Put-Fixture (Join-Path $root 'repo/core-go/compilar.sh') "mkdir -p `"`$1`"`nprintf 'compilado por Go' > `"`$1/vantare.exe`"`n"

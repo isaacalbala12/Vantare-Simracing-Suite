@@ -356,7 +356,18 @@ func (w Wiring) setup(config Config) (services []Service, workers []Worker, allo
 			workers = append(workers, feed)
 		}
 	}
-	if config.Relative == "nuevo" {
+	motor := config.Motor != "" && config.Motor != "ninguno"
+	if motor {
+		args := []string{"--fuente", "pipe:" + photo, "--control-stdin", "--nucleo", config.Core.Path, "--producto"}
+		if config.Motor != "todos" {
+			args = append(args, "--widgets", config.Motor)
+		}
+		services = append(services, Service{Name: "Motor", Program: Program{filepath.Join(filepath.Dir(config.Core.Path), "vantare-motor-overlays.exe"), args}, Policy: OptionalPolicy(2)})
+	}
+	if motor && config.Relative == "nuevo" {
+		// Solo uno puede quitarle widgets a los overlays.
+		logf("--relative nuevo no se usa: los widgets los pinta el motor")
+	} else if config.Relative == "nuevo" {
 		services = append(services, Service{Name: "Relative", Program: Program{filepath.Join(filepath.Dir(config.Core.Path), "vantare-relativo.exe"),
 			[]string{"--fuente", "pipe:" + photo, "--control-stdin", "--nucleo", config.Core.Path, "--producto"}}, Policy: OptionalPolicy(2)})
 	}

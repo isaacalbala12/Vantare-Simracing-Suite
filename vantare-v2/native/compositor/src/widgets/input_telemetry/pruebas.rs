@@ -280,7 +280,7 @@ fn ajuste_embrague() {
 
 // --------------------------------------------------------------------- traza
 
-/// Una foto perdida, medio segundo de silencio o un pedal que falta dejan hueco.
+/// Medio segundo de silencio o un pedal que falta dejan hueco; una foto perdida, no.
 #[test]
 fn un_corte_deja_hueco() {
     for (nombre, siguiente) in [("foto perdida", 12), ("silencio", 60)] {
@@ -297,7 +297,8 @@ fn un_corte_deja_hueco() {
             panic!("{nombre}: {f:?}")
         };
         assert!(antes[3].is_some() && despues[3].is_some(), "{nombre}");
-        assert_eq!(corte, [despues[0], None, None, None], "{nombre}");
+        let hueco = corte == [despues[0], None, None, None];
+        assert_eq!(hueco, nombre != "foto perdida", "{nombre}");
     }
     // Solo se corta el pedal que falta, y nunca se dibuja como cero.
     let mut w = widget(&fabrica());

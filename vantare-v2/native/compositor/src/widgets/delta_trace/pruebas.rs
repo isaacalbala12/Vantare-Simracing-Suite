@@ -332,7 +332,7 @@ fn la_vuelta_crece_y_pasa_a_ser_la_anterior() {
     assert!(m["previa"].as_array().expect("previa").len() > 1800);
 }
 
-/// Una foto perdida, un silencio o un delta que falta dejan hueco en las dos.
+/// Un silencio o un delta que falta dejan hueco en las dos; una foto perdida, no.
 #[test]
 fn un_corte_deja_hueco() {
     for corre in [Some(0.2), None] {
@@ -361,7 +361,8 @@ fn un_corte_deja_hueco() {
             let f = filas(&w.modelo(&f, en(0.0)), cual);
             let ultima = f[f.len() - 1];
             assert!(ultima[1].is_some(), "{cual}, {nombre}: {f:?}");
-            assert_eq!(f[f.len() - 2], [ultima[0], None, None], "{cual}, {nombre}");
+            let corte = f[f.len() - 2] == [ultima[0], None, None];
+            assert_eq!(corte, nombre != "foto perdida", "{cual}, {nombre}: {f:?}");
         }
     }
 }

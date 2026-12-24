@@ -130,6 +130,7 @@ export async function checkLauncherDensity(
         results.push({ width, height, expanded, ...layout });
       }
     }
+    await checkReorder(page, base);
     await writeFile(
       join(evidence, "launcher-density.json"),
       JSON.stringify(results, null, 2),
@@ -137,4 +138,28 @@ export async function checkLauncherDensity(
   } finally {
     if (viewport) await page.setViewportSize(viewport);
   }
+}
+
+/** Arrastrar y el teclado, en un navegador de verdad. */
+async function checkReorder(page: Page, base: string) {
+  await page.goto(`${base}?escena=launcher-base`);
+  await page.getByRole("button", { name: /^Lanzador$/ }).click();
+  const names = () =>
+    page.locator(".v-launcher-chain li strong").allInnerTexts();
+  await page.locator(".v-launcher-grip").first().waitFor();
+  const before = await names();
+  assert.ok(before.length >= 3, "The fixture profile has three steps");
+  await page
+    .locator(".v-launcher-grip")
+    .first()
+    .dragTo(page.locator(".v-launcher-chain li").nth(2));
+  assert.deepEqual(await names(), [before[1], before[2], before[0]]);
+  await page.getByRole("button", { name: "Descartar", exact: true }).click();
+  assert.deepEqual(await names(), before);
+  await page
+    .getByRole("button", { name: `Bajar ${before[0]}`, exact: true })
+    .focus();
+  await page.keyboard.press("Enter");
+  assert.deepEqual(await names(), [before[1], before[0], before[2]]);
+  await page.getByRole("button", { name: "Guardar", exact: true }).waitFor();
 }

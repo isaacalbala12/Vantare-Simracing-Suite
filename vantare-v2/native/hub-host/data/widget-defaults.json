@@ -28,6 +28,7 @@
     "car-damage-visual": {
       "settings": {
         "kind": "car-damage-visual",
+        "popupOnHit": true,
         "showAero": true,
         "showPercent": true,
         "toggleKey": "",

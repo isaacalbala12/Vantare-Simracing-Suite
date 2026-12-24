@@ -177,6 +177,12 @@ fn revision4_falla_un_minuto_sin_nucleo_no_deja_datos_vivos() {
         canal.pedir(m.demanda()).expect("demanda");
         let (cero, mut foto) = (Instant::now(), escena_de(d.escenas[0]));
         foto.state.source_state = SourceState::Live;
+        // Su escena no trae daños y sin ellos no enseña nada que pueda caducar.
+        if tipo == Kind::CarDamageVisual
+            && let Some(j) = &mut foto.state.player
+        {
+            j.damage.zones = vantare_domain::Quality::Reliable([2; 8]);
+        }
         let mut correr = |m: &mut Mesa<Registro>, segundos: f64, publica: bool| {
             let desde = Instant::now();
             while desde.elapsed().as_secs_f64() < segundos {

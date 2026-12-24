@@ -61,7 +61,7 @@ pub struct ThresholdPatch {
 
 patch!(BroadcastTowerWidgetPatch { row_count: u8 => "some", driver_carousel: bool => "some", show_weather: bool => "some" });
 patch!(CarDamageNumbersWidgetPatch { show_tyres: bool => "some" });
-patch!(CarDamageVisualWidgetPatch { view: DamageView => "some", toggle_key: ToggleKey => "some", show_aero: bool => "some" });
+patch!(CarDamageVisualWidgetPatch { view: DamageView => "some", toggle_key: ToggleKey => "some", show_aero: bool => "some", popup_on_hit: bool => "some" });
 patch!(DeltaTraceWidgetPatch { reference: DeltaReference => "some", window_seconds: u8 => "some" });
 patch!(FastestLapWidgetPatch { show_personal: bool => "some", show_class: bool => "some", show_driver: bool => "some", duration_seconds: u8 => "some" });
 patch!(HeadToHeadWidgetPatch { target: HeadTarget => "some" });

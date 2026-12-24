@@ -637,6 +637,36 @@ struct PlayerDto {
         default = "QualityDto::unavailable",
         skip_serializing_if = "QualityDto::absent"
     )]
+    damage_suspension_wheels: QualityDto<[f64; 4]>,
+    #[serde(
+        default = "QualityDto::unavailable",
+        skip_serializing_if = "QualityDto::absent"
+    )]
+    damage_zones: QualityDto<[u8; 8]>,
+    #[serde(
+        default = "QualityDto::unavailable",
+        skip_serializing_if = "QualityDto::absent"
+    )]
+    damage_part_detached: QualityDto<bool>,
+    #[serde(
+        default = "QualityDto::unavailable",
+        skip_serializing_if = "QualityDto::absent"
+    )]
+    damage_wheels_detached: QualityDto<[bool; 4]>,
+    #[serde(
+        default = "QualityDto::unavailable",
+        skip_serializing_if = "QualityDto::absent"
+    )]
+    damage_repair_s: QualityDto<f64>,
+    #[serde(
+        default = "QualityDto::unavailable",
+        skip_serializing_if = "QualityDto::absent"
+    )]
+    damage_vehicle_file: QualityDto<String>,
+    #[serde(
+        default = "QualityDto::unavailable",
+        skip_serializing_if = "QualityDto::absent"
+    )]
     live_strategy: QualityDto<LiveStrategyDto>,
 }
 
@@ -939,6 +969,12 @@ macro_rules! signal_fields {
                     damage_body: q(&p.damage.body, copied),
                     damage_suspension: q(&p.damage.suspension, copied),
                     damage_tyre_wear: p.damage.tyre_wear.map(|v| q(&v, copied)),
+                    damage_suspension_wheels: q(&p.damage.suspension_wheels, copied),
+                    damage_zones: q(&p.damage.zones, copied),
+                    damage_part_detached: q(&p.damage.part_detached, copied),
+                    damage_wheels_detached: q(&p.damage.wheels_detached, copied),
+                    damage_repair_s: q(&p.damage.repair_s, copied),
+                    damage_vehicle_file: q(&p.damage.vehicle_file, |f| f.as_str().to_owned()),
                 },
                 LiveStrategy => {
                     live_strategy: q(&p.live_strategy, |s| (*s).into()),
@@ -1101,6 +1137,16 @@ fn uq<T: Clone, U>(quality: &QualityDto<T>, f: impl FnOnce(T) -> U) -> d::Qualit
         QualityDto::Estimated(v) => d::Quality::Estimated(f(v.clone())),
         QualityDto::Stale(v) => d::Quality::Stale(f(v.clone())),
         QualityDto::Unavailable | QualityDto::NotRequested => d::Quality::Unavailable,
+    }
+}
+
+/// Un nombre que no lo es llega como si no estuviera.
+fn vehicle_file(q: &QualityDto<String>) -> d::Quality<d::VehicleFile> {
+    match uq(q, |nombre| d::VehicleFile::new(&nombre)) {
+        d::Quality::Reliable(Some(f)) => d::Quality::Reliable(f),
+        d::Quality::Estimated(Some(f)) => d::Quality::Estimated(f),
+        d::Quality::Stale(Some(f)) => d::Quality::Stale(f),
+        _ => d::Quality::Unavailable,
     }
 }
 
@@ -1272,6 +1318,12 @@ fn uplayer(p: &PlayerDto) -> d::Player {
             body: uq(&p.damage_body, id),
             suspension: uq(&p.damage_suspension, id),
             tyre_wear: std::array::from_fn(|i| uq(&p.damage_tyre_wear[i], id)),
+            suspension_wheels: uq(&p.damage_suspension_wheels, id),
+            zones: uq(&p.damage_zones, id),
+            part_detached: uq(&p.damage_part_detached, id),
+            wheels_detached: uq(&p.damage_wheels_detached, id),
+            repair_s: uq(&p.damage_repair_s, id),
+            vehicle_file: vehicle_file(&p.damage_vehicle_file),
         },
     }
 }

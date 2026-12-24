@@ -1,273 +1,308 @@
-//! El dibujo de `native/ui/src/car_damage_visual/mod.rs`: 200 × 272, con la
-//! silueta o las cifras según los ajustes.
+//! La maqueta elegida: la foto del coche con su marco de ocho tramos y, al
+//! abrirse, la tabla. 104 puntos cerrado y 324 abierto, hacia un lado.
 use serde_json::{Value, json};
 use vantare_domain::widget_settings::look::{Accent, Tone};
 
-use super::modelo::{Ajustes, ZONAS};
-use crate::comun::obra::{Diseno, Obra, alfa, caja, con, mapa, texto, visible};
+use super::foto::{self, Foto};
+use super::modelo::Ajustes;
+use crate::comun::obra::{Diseno, Obra, caja, con, lineal, mapa, texto, visible};
 use crate::comun::vantare;
 
-pub const ANCHO: f32 = 200.0;
-pub const ALTO: f32 = 272.0;
+/// El panel del coche, que no se mueve.
+pub const COCHE: f32 = 104.0;
+/// Lo que ocupa el desplegable a su lado.
+pub const COLGANTE: f32 = 220.0;
+pub const ANCHO: f32 = COCHE + COLGANTE;
+/// Sin nada debajo del coche, y con los segundos o el desplegable.
+pub const BAJO: f32 = 164.0;
+pub const ALTO: f32 = 186.0;
+pub const CAJA_DEL_HUB: (f32, f32) = (200.0, 272.0);
+/// El hueco de la foto dentro del panel del coche: x, y, ancho, alto.
+const HUECO: [f32; 4] = [24.0, 15.0, 56.0, 134.0];
 const CONTRATO: &str = include_str!("danos.modelo.json");
-const MARGEN: f32 = 12.0;
-/// Color de cada tono (`tone`).
-const TONOS: [(&str, &str); 4] = [
-    ("grave", "#f25a5a"),
-    ("tocado", "#f59e0b"),
-    ("bien", "#22c55e"),
-    ("sin", "#5a5052"),
+
+const GRIS: &str = "#ffffff2e";
+const AMBAR: &str = "#f59e0b";
+const ROJO: &str = "#ff3b30";
+const VERDE: &str = "#22c55e";
+
+/// Los ocho tramos del marco, en el orden de las zonas: desde el morro por la
+/// izquierda.
+const TRAMOS: [&str; 8] = [
+    "M40 9H64",
+    "M9 49V22A13 13 0 0 1 22 9H32",
+    "M9 57V107",
+    "M9 115V142A13 13 0 0 0 22 155H32",
+    "M40 155H64",
+    "M72 155H82A13 13 0 0 0 95 142V115",
+    "M95 57V107",
+    "M72 9H82A13 13 0 0 1 95 22V49",
 ];
-/// La silueta aprobada, en su cuadro de 120 × 180: 0,88 puntos por unidad desde
-/// (47,2, 70).
-const SILUETA: (f32, f32, f32) = (47.2, 70.0, 0.88);
+
+/// La silueta de antes, para cuando no hay foto, en su cuadro de 120 × 180.
 const CARROCERIA: &str = "M32 34Q30 14 48 9H72Q90 14 88 34L90 58Q85 90 90 122\
                           L88 148Q86 158 76 158H44Q34 158 32 148L30 122Q35 90 30 58Z";
-const JUNTAS: &str = "M60 54V124M30 124H90";
-/// La junta de delante se ve hoy medio punto más fina: el programa actual recorta
-/// su primera media fila de píxeles. Aquí nace ya así, a cualquier tamaño.
-const JUNTA_DELANTERA: &str = "M30 54.2841H90";
 const CABINA: &str = "M52 62Q60 50 68 62V92Q60 98 52 92Z";
 
-fn banda(o: &Obra, a: &Ajustes) -> Value {
-    let dice = if a.prefs.es() {
-        "REVISA EL COCHE"
-    } else {
-        "CHECK YOUR CAR"
-    };
-    visible(
-        json!({
-            "tipo": "caja", "id": "banda",
-            "estilo": o.cuadro([1.0, 1.0, 198.0, 22.0], 9.0, "#b52b35"),
-            "hijos": [texto("banda_texto", dice, con(
-                o.en(MARGEN - 1.0, 1.0 + o.n("fonts.display_baseline"), 180.0, 18.0),
-                json!({ "tipo": o.display(12.0, 1.4, 18.0), "color": o.c("text") }),
-            ))],
-        }),
-        "grave",
-    )
+/// El fondo de un panel Vantare.
+fn panel(o: &Obra, id: &str, [x, y, ancho, alto]: [f32; 4]) -> Value {
+    let mut estilo = o.en(x, y, ancho, alto);
+    estilo["fondo"] = lineal(180.0, &o.var_c("top"), &o.var_c("bottom"));
+    estilo["borde"] = json!({ "ancho": o.px(1.0), "color": o.var_c("border") });
+    estilo["radio"] = json!(o.px(o.var("radius")));
+    caja(id, estilo)
 }
 
-fn cabecera(o: &Obra, a: &Ajustes) -> Vec<Value> {
-    let es = a.prefs.es();
-    let mut nodos = vec![texto(
-        "titulo",
-        if es { "DAÑOS" } else { "DAMAGE" },
-        con(
-            o.en(MARGEN, 31.0, 84.0, 18.0),
-            json!({ "tipo": o.fuente("Inter", 400, 11.0, 0.3, 18.0), "color": o.c("muted") }),
-        ),
-    )];
-    for (id, dice, x, elegida) in [
-        (
-            "ficha_coche",
-            if es { "Coche" } else { "Car" },
-            100.0,
-            !a.cifras,
-        ),
-        (
-            "ficha_cifras",
-            if es { "Cifras" } else { "Values" },
-            144.0,
-            a.cifras,
-        ),
-    ] {
-        let fondo = if elegida {
-            alfa("#e14a54", 0.38)
-        } else {
-            alfa("#ffffff", 0.03)
-        };
-        nodos.push(caja(id, o.cuadro([x, 28.0, 44.0, 24.0], 4.0, &fondo)));
-        if elegida {
-            nodos.push(caja(
-                "ficha_elegida",
-                o.cuadro([x + 1.0, 29.0, 42.0, 22.0], 3.0, "#51272c"),
-            ));
-        }
-        nodos.push(texto(
-            &format!("{id}_texto"),
-            dice,
-            con(
-                o.en(x + 6.0, 32.0, 38.0, 16.0),
-                json!({
-                    "tipo": o.cuerpo(10.0, 16.0),
-                    "color": if elegida { o.c("text") } else { o.c("muted") },
-                }),
-            ),
-        ));
-    }
-    nodos
+/// Aparece y se va en 200 ms, desde el lado del coche.
+fn desliza(o: &Obra, mut nodo: Value, x: f32) -> Value {
+    nodo["entrada"] =
+        json!({ "desde": { "opacidad": 0, "x": o.px(x) }, "transicion": "$mov.desaparecer" });
+    nodo["salida"] =
+        json!({ "hacia": { "opacidad": 0, "x": o.px(x) }, "transicion": "$mov.desaparecer" });
+    nodo
 }
 
-fn coche(o: &Obra, a: &Ajustes) -> Vec<Value> {
-    let (x0, y0, k) = SILUETA;
-    let camino = |id: &str, d: &str, estilo: Value| {
+fn marco(o: &Obra, x: f32) -> Vec<Value> {
+    TRAMOS
+        .iter()
+        .enumerate()
+        .map(|(i, tramo)| {
+            let borde = |ancho: f32, color: &str| json!({ "ancho": o.px(ancho), "color": color });
+            let mut estilo = o.en(x, 0.0, COCHE, BAJO);
+            estilo["borde"] = borde(3.0, GRIS);
+            json!({
+                "tipo": "camino", "id": format!("tramo_{i}"),
+                "vista": [COCHE, BAJO], "camino": tramo, "extremos": "redondo",
+                "estilo": estilo,
+                "estados": [
+                    { "cuando": format!("z{i}=toque"), "estilo": { "borde": borde(5.0, AMBAR) } },
+                    { "cuando": format!("z{i}=fuerte"), "estilo": { "borde": borde(5.0, ROJO) } },
+                ],
+            })
+        })
+        .collect()
+}
+
+fn silueta(o: &Obra, x: f32) -> Value {
+    // Su cuerpo (60 × 149 de los 120 × 180) centrado donde va la foto.
+    const K: f32 = 0.86;
+    let (x0, y0) = (x + 52.0 - 60.0 * K, 82.0 - 83.5 * K);
+    let camino = |id: &str, d: &str, fondo: &str| {
         json!({
             "tipo": "camino", "id": id, "vista": [120, 180], "camino": d,
-            "estilo": con(o.en(x0, y0, 120.0 * k, 180.0 * k), estilo),
+            "estilo": con(o.en(x0, y0, 120.0 * K, 180.0 * K), json!({
+                "fondo": fondo,
+                "borde": { "ancho": o.px(1.0), "color": GRIS },
+            })),
         })
     };
-    let borde = |ancho: f32, color: String| json!({ "ancho": o.px(ancho), "color": color });
-    let mut carroceria = camino(
-        "carroceria",
-        CARROCERIA,
-        json!({
-            "fondo": "$color.zona.{carroceria_tono}",
-            "borde": borde(1.2, alfa("#ffffff", 0.28)),
-        }),
-    );
-    carroceria["estados"] =
-        json!([{ "cuando": "carroceria_intacta", "estilo": { "fondo": alfa("#3a3335", 0.5) } }]);
-    let mut nodos = vec![carroceria];
-    for (i, (x, y)) in [(18.0, 24.0), (92.0, 24.0), (18.0, 118.0), (92.0, 118.0)]
+    let mut hijos = vec![camino("carroceria", CARROCERIA, "#3a3335")];
+    for (i, (rx, ry)) in [(18.0, 24.0), (92.0, 24.0), (18.0, 118.0), (92.0, 118.0)]
         .into_iter()
         .enumerate()
     {
-        nodos.push(caja(
-            &format!("rueda_{i}"),
-            o.cuadro([x0 + x * k, y0 + y * k, 8.8, 24.64], 3.0, "#5a5052"),
+        hijos.push(caja(
+            &format!("llanta_{i}"),
+            o.cuadro([x0 + rx * K, y0 + ry * K, 8.0, 23.0], 3.0, "#5a5052"),
         ));
     }
-    nodos.push(camino(
-        "juntas",
-        JUNTAS,
-        json!({ "borde": borde(2.0, "#110f10".into()) }),
-    ));
-    nodos.push(camino(
-        "junta_delantera",
-        JUNTA_DELANTERA,
-        json!({ "borde": borde(1.5, "#110f10".into()) }),
-    ));
-    nodos.push(camino(
-        "cabina",
-        CABINA,
-        json!({ "fondo": "#0d0b0c", "borde": borde(1.0, alfa("#ffffff", 0.18)) }),
-    ));
-    if a.aero {
-        nodos.push(caja(
-            "aleron",
-            o.cuadro([68.32, 212.56, 63.36, 7.92], 2.0, alfa("#ffffff", 0.09)),
-        ));
-    }
-    if a.aero && a.porcentaje {
-        nodos.push(texto(
-            "aero_perdido",
-            "{aero_perdido}",
-            con(
-                o.en(MARGEN, 62.0, 100.0, 16.0),
-                json!({ "tipo": o.mono(10.0, 16.0), "color": "$color.tono.{aero_tono}" }),
-            ),
-        ));
-    }
-    nodos
+    hijos.push(camino("cabina", CABINA, "#0d0b0c"));
+    visible(
+        json!({ "tipo": "caja", "id": "silueta", "estilo": o.en(0.0, 0.0, ANCHO, ALTO), "hijos": hijos }),
+        "sin_foto",
+    )
 }
 
-fn cifras(o: &Obra, a: &Ajustes) -> Vec<Value> {
-    let rotulos = if a.prefs.es() {
-        ["Aero", "Carrocería", "Suspensión", "Neumáticos"]
-    } else {
-        ["Aero", "Body", "Suspension", "Tyres"]
-    };
-    let mut nodos = Vec::new();
-    let mut y = 62.0;
-    for (i, rotulo) in rotulos.into_iter().enumerate() {
-        if i == 0 && !a.aero {
-            continue;
-        }
-        nodos.push(caja(
-            &format!("raya_{i}"),
-            o.cuadro([MARGEN, y + 39.0, 176.0, 1.0], 0.0, alfa("#ffffff", 0.06)),
+fn coche(o: &Obra, x: f32, con_foto: bool) -> Value {
+    let mut hijos = marco(o, x);
+    hijos.push(silueta(o, x));
+    if con_foto {
+        let [fx, fy, ancho, alto] = HUECO;
+        hijos.push(visible(
+            json!({
+                "tipo": "imagen", "id": "foto", "recurso": "coche",
+                "estilo": o.en(x + fx, fy, ancho, alto),
+            }),
+            "con_foto",
         ));
-        nodos.push(texto(
-            &format!("rotulo_{i}"),
-            rotulo,
-            con(
-                o.en(MARGEN, y, 100.0, 18.0),
-                json!({ "tipo": o.fuente("Inter", 400, 11.0, 0.3, 18.0), "color": o.c("muted") }),
-            ),
-        ));
-        if let Some(zona) = ZONAS.get(i) {
-            nodos.push(texto(
-                zona,
-                &format!("{{{zona}}}"),
-                con(
-                    o.en(88.0, y + 12.0 + o.n("fonts.display_baseline"), 100.0, 24.0),
-                    json!({
-                        "tipo": o.display(22.0, 0.0, 24.0),
-                        "color": format!("$color.tono.{{{zona}_tono}}"),
-                        "alinear_texto": "fin",
-                    }),
+    }
+    for i in 0..4 {
+        let bx = if i % 2 == 0 { 19.0 } else { 80.0 };
+        let by = if i < 2 { 34.0 } else { 100.0 };
+        hijos.push(visible(
+            caja(
+                &format!("barra_{i}"),
+                o.cuadro(
+                    [x + bx, by, 5.0, 26.0],
+                    3.0,
+                    format!("$color.barra.{{s{i}}}"),
                 ),
-            ));
-        } else {
-            for (j, x) in [16.0, 59.0, 102.0, 145.0].into_iter().enumerate() {
-                nodos.push(texto(
-                    &format!("rueda_{j}"),
-                    &format!("{{rueda_{j}}}"),
-                    con(
-                        o.en(x, y + 18.0, 43.0, 16.0),
-                        json!({
-                            "tipo": o.mono(10.0, 16.0),
-                            "color": format!("$color.tono.{{rueda_{j}_tono}}"),
-                        }),
-                    ),
-                ));
-            }
-        }
-        y += 43.0;
+            ),
+            &format!("b{i}"),
+        ));
+    }
+    hijos.push(texto(
+        "abajo",
+        "{abajo}",
+        con(
+            o.en(x, 163.0, COCHE, 19.0),
+            json!({
+                "tipo": o.display(19.0, 0.0, 19.0),
+                "color": o.c("text"),
+                "alinear_texto": "centro",
+            }),
+        ),
+    ));
+    visible(
+        json!({ "tipo": "caja", "id": "coche", "estilo": o.en(0.0, 0.0, ANCHO, ALTO), "hijos": hijos }),
+        "sin_aviso",
+    )
+}
+
+/// La tabla: nombre a la izquierda y dos columnas de cifras de ancho fijo.
+fn tabla(o: &Obra, a: &Ajustes, x: f32) -> Vec<Value> {
+    let dice = |es: &'static str, en: &'static str| a.prefs.dice(es, en);
+    let celda = |id: &str, contenido: &str, [cx, cy, ancho, alto]: [f32; 4], estilo: Value| {
+        texto(id, contenido, con(o.en(x + cx, cy, ancho, alto), estilo))
+    };
+    let cabecera = json!({
+        "tipo": o.cuerpo(9.5, 16.0), "color": o.c("muted"), "alinear_texto": "fin",
+    });
+    let mut nodos = vec![
+        celda(
+            "izq",
+            dice("Izq.", "Left"),
+            [114.0, 38.0, 38.0, 16.0],
+            cabecera.clone(),
+        ),
+        celda(
+            "der",
+            dice("Der.", "Right"),
+            [152.0, 38.0, 38.0, 16.0],
+            cabecera,
+        ),
+        caja(
+            "separador",
+            o.cuadro([x, 98.0, 190.0, 1.0], 0.0, "#ffffff1a"),
+        ),
+    ];
+    let filas = [
+        (dice("Suspensión delantera", "Front suspension"), 54.0),
+        (dice("Suspensión trasera", "Rear suspension"), 74.0),
+        (dice("Aerodinámica", "Aerodynamics"), 103.0),
+        (dice("Carrocería", "Bodywork"), 123.0),
+    ];
+    for (i, (nombre, y)) in filas.into_iter().enumerate() {
+        nodos.push(celda(
+            &format!("nombre_{i}"),
+            nombre,
+            [0.0, y, 114.0, 20.0],
+            json!({ "tipo": o.cuerpo(11.0, 20.0), "color": o.c("text") }),
+        ));
+    }
+    // Aero y carrocería, en la última columna.
+    let cifras = [
+        ("di", 114.0, 54.0),
+        ("dd", 152.0, 54.0),
+        ("ti", 114.0, 74.0),
+        ("td", 152.0, 74.0),
+        ("aero", 152.0, 103.0),
+        ("carroceria", 152.0, 123.0),
+    ];
+    for (campo, cx, y) in cifras {
+        nodos.push(celda(
+            campo,
+            &format!("{{{campo}}}"),
+            [cx, y, 38.0, 20.0],
+            json!({
+                "tipo": o.display(15.0, 0.0, 20.0),
+                "color": format!("$color.cifra.{{{campo}_tono}}"),
+                "alinear_texto": "fin",
+            }),
+        ));
     }
     nodos
 }
 
-pub fn diseno(a: &Ajustes, zoom: f32) -> Diseno {
+/// `izquierda`: el desplegable se abre hacia ese lado y el coche queda a la
+/// derecha de la ventana.
+pub fn diseno(a: &Ajustes, zoom: f32, izquierda: bool, con_foto: bool) -> Diseno {
     let o = Obra::nueva(Tone::Neo, Accent::Red, zoom);
-    let todo = |id: &str, hijos: Vec<Value>| {
-        json!({
-            "tipo": "caja", "id": id, "estilo": o.en(0.0, 0.0, ANCHO, ALTO), "hijos": hijos,
-        })
-    };
-    let vista = if a.cifras {
-        cifras(&o, a)
+    let x = if izquierda { COLGANTE } else { 0.0 };
+    let lado = if izquierda { 8.0 } else { -8.0 };
+
+    let mut cerrado = panel(&o, "cerrado", [x, 0.0, COCHE, BAJO]);
+    cerrado["estados"] = json!([{ "cuando": "con_abajo", "estilo": { "alto": o.px(ALTO) } }]);
+    let cerrado = desliza(&o, visible(cerrado, "cerrado"), 0.0);
+
+    let mut abierto = panel(&o, "abierto", [0.0, 0.0, ANCHO, ALTO]);
+    let (raya, columna) = if izquierda {
+        (ANCHO - 112.0, 12.0)
     } else {
-        coche(&o, a)
+        (112.0, 122.0)
     };
+    let mut hijos = vec![caja(
+        "raya",
+        o.cuadro([raya, 10.0, 1.0, 166.0], 0.0, "#ffffff1a"),
+    )];
+    hijos.extend(tabla(&o, a, columna));
+    abierto["hijos"] = Value::Array(hijos);
+    let abierto = desliza(&o, visible(abierto, "abierto"), lado);
+
     let aviso = json!({
         "tipo": "caja", "id": "aviso_caja", "visible": "con_aviso",
-        "estilo": con(o.en(MARGEN, 62.0, 176.0, 176.0), json!({
+        "estilo": con(o.en(x + 6.0, 6.0, COCHE - 12.0, BAJO - 12.0), json!({
             "direccion": "columna", "justificar": "centro",
         })),
         "hijos": [{
             "tipo": "lista", "id": "aviso", "de": "aviso", "como": "linea", "clave": "id",
             "plantilla": texto("linea", "{linea.texto}", json!({
-                "ancho": o.px(176.0), "alto": o.px(16.0), "encoger": 0,
-                "tipo": o.cuerpo(12.0, 16.0), "color": o.c("text"), "alinear_texto": "centro",
+                "ancho": o.px(COCHE - 12.0), "alto": o.px(15.0), "encoger": 0,
+                "tipo": o.cuerpo(11.0, 15.0), "color": o.c("text"), "alinear_texto": "centro",
             })),
         }],
     });
-    let mut hijos = vec![banda(&o, a)];
-    hijos.extend(cabecera(&o, a));
-    hijos.push(visible(todo("vista", vista), "!con_aviso"));
-    hijos.push(aviso);
-    hijos.push(caja(
-        "raya",
-        o.cuadro([MARGEN, 244.0, 176.0, 1.0], 0.0, alfa("#ffffff", 0.08)),
-    ));
-    hijos.push(texto(
-        "estado",
-        "{estado}",
+    let pausa = texto(
+        "pausa_texto",
+        "{pausa_texto}",
         con(
-            o.en(MARGEN, 248.0, 176.0, 16.0),
-            json!({ "tipo": o.fuente("Inter", 400, 11.0, 0.3, 16.0), "color": o.c("muted") }),
+            o.en(x, ALTO + 2.0, COCHE, 18.0),
+            json!({
+                "tipo": o.fuente("Inter", 600, 11.0, 0.02, 18.0),
+                "color": "#ffffff",
+                "alinear_texto": "centro",
+            }),
         ),
-    ));
-    // El dibujo llega hasta abajo.
-    let panel = vantare::panel_con(
-        &o,
-        ANCHO,
-        vec![o.seccion("cuerpo", ALTO, None, &hijos)],
-        0.0,
     );
-    let colores = |opacidad: f32| mapa(&TONOS.map(|(tono, color)| (tono, alfa(color, opacidad))));
-    let propios = json!({ "tono": colores(1.0), "zona": colores(0.22) });
-    vantare::diseno(&o, ("danos", "danos/1"), &panel, propios, CONTRATO)
+    let raiz = json!({
+        "tipo": "caja", "id": "panel",
+        "estilo": { "ancho": o.px(ANCHO), "alto": o.px(ALTO + crate::comun::obra::PAUSA) },
+        "hijos": [cerrado, abierto, coche(&o, x, con_foto), aviso, pausa],
+    });
+    let nada = "#00000000".to_owned();
+    let colores = json!({
+        "barra": mapa(&[("grave", ROJO.into()), ("tocado", AMBAR.into()), ("bien", nada)]),
+        "cifra": mapa(&[
+            ("grave", ROJO.into()),
+            ("tocado", AMBAR.into()),
+            ("bien", VERDE.into()),
+            ("sin", o.c("muted")),
+        ]),
+    });
+    vantare::diseno(&o, ("danos", "danos/2"), &raiz, colores, CONTRATO)
+}
+
+/// El diseño cargado, con la foto del coche a su tamaño si la hay.
+pub fn cargar(
+    a: &Ajustes,
+    zoom: f32,
+    izquierda: bool,
+    coche: Option<&Foto>,
+) -> Result<crate::receta::Carga, String> {
+    let png = coche.map(|f| foto::png(f, (HUECO[2], HUECO[3]), zoom));
+    let diseno = diseno(a, zoom, izquierda, png.is_some());
+    match &png {
+        Some(png) => diseno.cargar("danos", &[("coche", png)]),
+        None => diseno.cargar("danos", &[]),
+    }
 }

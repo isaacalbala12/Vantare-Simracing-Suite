@@ -10,10 +10,10 @@ use crate::escena::Medidor;
 use crate::escena::capas::Fuente;
 
 /// Azar repetible.
-struct Azar(u32);
+pub(super) struct Azar(pub u32);
 
 impl Azar {
-    fn hasta(&mut self, n: u32) -> u32 {
+    pub fn hasta(&mut self, n: u32) -> u32 {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 17;
         self.0 ^= self.0 << 5;
@@ -58,7 +58,7 @@ impl Azar {
     }
     /// Unos cuantos cambios sobre la foto anterior: nada, una celda, varias,
     /// adelantamientos, coches que entran y salen, pausa, banderas, sesión.
-    fn cambiar(&mut self, foto: &mut Snapshot) {
+    pub fn cambiar(&mut self, foto: &mut Snapshot) {
         let cuantos = [0, 1, 1, 2, 30][self.hasta(5) as usize];
         for _ in 0..cuantos {
             let coches = u32::try_from(foto.state.cars.len()).expect("pocos");
@@ -131,7 +131,7 @@ fn secuencias(d: &Definicion) -> Vec<Snapshot> {
 
 /// Los de fábrica y, si los tiene, los dos aspectos, el tamaño ampliado (sus
 /// barras) y la cápsula del Delta (su recorte).
-fn aspectos(d: &Definicion) -> Vec<Settings> {
+pub(super) fn aspectos(d: &Definicion) -> Vec<Settings> {
     let fabrica = Settings::default_for(d.tipo);
     let mut todos = vec![fabrica.clone()];
     let mut cambios = vec![

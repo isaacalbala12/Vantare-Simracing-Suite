@@ -24,6 +24,8 @@ mod recuperar;
 #[cfg(test)]
 #[allow(clippy::many_single_char_names)] // Pruebas de la revisión independiente.
 mod revision;
+#[cfg(test)]
+mod revision4_coste;
 pub use bucle::{Avisador, Bucle, Suceso};
 pub use medicion::{Distribucion, Medicion};
 mod texto;

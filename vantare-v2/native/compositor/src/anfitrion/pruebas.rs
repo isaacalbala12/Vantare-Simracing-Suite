@@ -1193,6 +1193,7 @@ fn rehacer_muchas_ventanas_sigue_latiendo() {
 }
 
 mod revision3_anfitrion;
+mod revision4_anfitrion;
 
 /// Un programa actual que ya ha tocado algunos pitidos.
 struct Vecino {

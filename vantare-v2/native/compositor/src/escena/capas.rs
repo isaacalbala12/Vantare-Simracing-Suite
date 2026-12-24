@@ -69,7 +69,9 @@ pub enum Alineacion {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Fuente {
     /// Familia registrada por la plataforma (p. ej. "Inter").
-    pub familia: String,
+    /// Compartida: cada dibujo lleva la suya y se copia en cada foto.
+    #[serde(with = "super::trazos::arco")]
+    pub familia: Arc<str>,
     /// 100..=900.
     pub peso: u16,
     pub tamano: f32,

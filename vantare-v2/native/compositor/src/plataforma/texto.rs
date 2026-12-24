@@ -3,7 +3,7 @@ use crate::escena::{
     Medidor,
     capas::{Alineacion, Fuente},
 };
-use std::path::Path;
+use std::{borrow::Cow, path::Path, sync::Arc};
 use windows::{
     Win32::Graphics::DirectWrite::{
         DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_FEATURE,
@@ -16,13 +16,17 @@ use windows::{
         DWRITE_TEXT_RANGE, DWRITE_WORD_WRAPPING_NO_WRAP, DWriteCreateFactory, IDWriteFactory3,
         IDWriteFactory5, IDWriteFontCollection1, IDWriteFontSetBuilder1,
         IDWriteInMemoryFontFileLoader, IDWriteRenderingParams, IDWriteTextFormat,
-        IDWriteTextLayout1,
+        IDWriteTextLayout1, IDWriteTypography,
     },
     core::{Interface, PCWSTR, w},
 };
 
 /// Una maqueta ocupa unos 13 KB (512 ≈ 7 MB); en pantalla hay un centenar.
 const TOPE_MAQUETAS: usize = 256;
+/// Medidas: ocho bytes cada una, y las diferencias repiten valores.
+const TOPE_MEDIDAS: usize = 2048;
+/// Letras distintas: unas decenas por widget.
+const TOPE_FORMATOS: usize = 256;
 const TOPE_GLIFOS: usize = 4096;
 
 /// Caché con tope: al llenarse expulsa la cuarta parte que hace más que no se usa.
@@ -62,7 +66,10 @@ impl<K: std::hash::Hash + Eq, V: Clone> Cache<K, V> {
 }
 
 /// Texto, fuente (con sus medidas en bits), caja y alineación.
-type ClaveMaqueta = (String, String, u16, [u32; 5], [bool; 2], u8);
+type ClaveMaqueta = (String, Arc<str>, u16, [u32; 5], [bool; 2], u8);
+
+/// Fuente (con sus medidas en bits) y alineación.
+type ClaveFormato = (Arc<str>, u16, [u32; 3], bool, u8);
 
 /// De dónde salen los TTF.
 #[derive(Clone, Copy, Debug)]
@@ -151,6 +158,10 @@ pub struct Texto {
     /// La escena mide todos los textos en cada foto: sin esto, `DirectWrite`
     /// recorre la familia y crea formato y maqueta cada vez.
     maquetas: std::cell::RefCell<Cache<ClaveMaqueta, IDWriteTextLayout1>>,
+    /// Lo que mide cada texto suelto: guardar su maqueta echaría a las que se pintan.
+    medidas: std::cell::RefCell<Cache<(ClaveFormato, bool, String), (f32, f32)>>,
+    /// Buscar la cara y crear el formato cuesta más que maquetar una cifra.
+    formatos: std::cell::RefCell<Cache<ClaveFormato, (IDWriteTextFormat, IDWriteTypography)>>,
     pub(super) glifos: std::cell::RefCell<super::glifos::CacheGlifos>,
     pub(super) figuras: super::figuras::CacheTaller,
     #[cfg(test)]
@@ -164,9 +175,36 @@ pub struct Texto {
 
 fn fuente_ausente(fuente: &Fuente) -> Error {
     Error::FuenteNoDisponible {
-        familia: fuente.familia.clone(),
+        familia: fuente.familia.to_string(),
         peso: fuente.peso,
     }
+}
+
+/// Lo que puede acompañar a las cifras sin que el ancho dependa de cuáles son.
+const SIGNOS: &str = "+-−.,: smVL";
+
+/// Con cifras tabulares, «+1.234» mide lo mismo que «+0.000»: así, un número que
+/// cambia en cada foto no se vuelve a medir. Rajdhani no las tiene. La prueba
+/// `las_cifras_tabulares_miden_igual` recorre todas las combinaciones.
+fn con_ceros<'a>(contenido: &'a str, fuente: &Fuente) -> Cow<'a, str> {
+    let numero = contenido
+        .chars()
+        .all(|c| c.is_ascii_digit() || SIGNOS.contains(c));
+    if numero && fuente.tabulares && matches!(&*fuente.familia, "Inter" | "Space Mono") {
+        contenido.replace(|c: char| c.is_ascii_digit(), "0").into()
+    } else {
+        contenido.into()
+    }
+}
+
+fn clave_de_formato(fuente: &Fuente, alineacion: Alineacion) -> ClaveFormato {
+    (
+        fuente.familia.clone(),
+        fuente.peso,
+        [fuente.tamano, fuente.interletra, fuente.interlinea].map(f32::to_bits),
+        fuente.tabulares,
+        alineacion as u8,
+    )
 }
 
 // Misma referencia Inter y redondeo que efficiency/text.rs. El desplazamiento
@@ -210,6 +248,8 @@ impl Texto {
                 fuentes,
                 parametros: factory.CreateRenderingParams()?,
                 maquetas: Cache::nueva(TOPE_MAQUETAS).into(),
+                medidas: Cache::nueva(TOPE_MEDIDAS).into(),
+                formatos: Cache::nueva(TOPE_FORMATOS).into(),
                 glifos: Cache::nueva(TOPE_GLIFOS).into(),
                 figuras: std::cell::RefCell::default(),
                 #[cfg(test)]
@@ -235,7 +275,28 @@ impl Texto {
     pub fn tomar_error_medicion(&self) -> Option<Error> {
         self.error_medicion.borrow_mut().take()
     }
-    fn formato(&self, fuente: &Fuente, alineacion: Alineacion) -> Resultado<IDWriteTextFormat> {
+    fn formato(
+        &self,
+        fuente: &Fuente,
+        alineacion: Alineacion,
+    ) -> Resultado<(IDWriteTextFormat, IDWriteTypography)> {
+        let clave = clave_de_formato(fuente, alineacion);
+        if let Some(formato) = self.formatos.borrow_mut().buscar(&clave) {
+            return Ok(formato);
+        }
+        let formato = (
+            self.crear_formato(fuente, alineacion)?,
+            self.crear_tipografia(fuente)?,
+        );
+        self.formatos.borrow_mut().guardar(clave, formato.clone());
+        Ok(formato)
+    }
+
+    fn crear_formato(
+        &self,
+        fuente: &Fuente,
+        alineacion: Alineacion,
+    ) -> Resultado<IDWriteTextFormat> {
         if ![fuente.tamano, fuente.interletra, fuente.interlinea]
             .iter()
             .all(|v| v.is_finite())
@@ -244,10 +305,10 @@ impl Texto {
         {
             return Err(Error::TextoInvalido);
         }
-        let (nombre, peso) = if fuente.familia == "Inter" {
+        let (nombre, peso) = if &*fuente.familia == "Inter" {
             (format!("Inter W{}", fuente.peso), 400)
         } else {
-            (fuente.familia.clone(), fuente.peso)
+            (fuente.familia.to_string(), fuente.peso)
         };
         let mut nombre: Vec<u16> = nombre.encode_utf16().chain(Some(0)).collect();
         unsafe {
@@ -258,7 +319,7 @@ impl Texto {
                 &raw mut indice,
                 &raw mut existe,
             )?;
-            if !existe.as_bool() && fuente.familia == "Rajdhani" {
+            if !existe.as_bool() && &*fuente.familia == "Rajdhani" {
                 nombre = "Rajdhani SemiBold".encode_utf16().chain(Some(0)).collect();
                 self.fuentes.FindFamilyName(
                     PCWSTR(nombre.as_ptr()),
@@ -275,7 +336,7 @@ impl Texto {
             let mut elegida = None;
             for indice in 0..familia.GetFontCount() {
                 let cara = familia.GetFont(indice)?;
-                if (fuente.familia == "Inter" || cara.GetWeight().0 == i32::from(peso))
+                if (&*fuente.familia == "Inter" || cara.GetWeight().0 == i32::from(peso))
                     && cara.GetStyle() == DWRITE_FONT_STYLE_NORMAL
                     && cara.GetStretch() == DWRITE_FONT_STRETCH_NORMAL
                     && cara.GetSimulations() == DWRITE_FONT_SIMULATIONS_NONE
@@ -307,27 +368,8 @@ impl Texto {
         }
     }
 
-    fn crear_layout(
-        &self,
-        contenido: &str,
-        fuente: &Fuente,
-        formato: &IDWriteTextFormat,
-        ancho: f32,
-        alto: f32,
-    ) -> Resultado<IDWriteTextLayout1> {
-        let caracteres: Vec<u16> = contenido.encode_utf16().collect();
+    fn crear_tipografia(&self, fuente: &Fuente) -> Resultado<IDWriteTypography> {
         unsafe {
-            let layout: IDWriteTextLayout1 = self
-                .factory
-                .CreateTextLayout(&caracteres, formato, ancho, alto)?
-                .cast()?;
-            let rango = DWRITE_TEXT_RANGE {
-                startPosition: 0,
-                length: u32::try_from(caracteres.len())
-                    .map_err(|_| Error::Entrada("Texto demasiado largo"))?,
-            };
-            // GPUI desplaza i*tracking y cuenta también el espacio tras el último carácter.
-            layout.SetCharacterSpacing(0.0, fuente.interletra, 0.0, rango)?;
             let tipografia = self.factory.CreateTypography()?;
             // Fijar una tipografía apaga las variantes por defecto; GPUI las
             // mantiene (`calt` sube «+», «−» y «:» entre cifras en Inter).
@@ -349,7 +391,32 @@ impl Texto {
                 nameTag: DWRITE_FONT_FEATURE_TAG_TABULAR_FIGURES,
                 parameter: u32::from(fuente.tabulares),
             })?;
-            layout.SetTypography(&tipografia, rango)?;
+            Ok(tipografia)
+        }
+    }
+
+    fn crear_layout(
+        &self,
+        contenido: &str,
+        fuente: &Fuente,
+        (formato, tipografia): &(IDWriteTextFormat, IDWriteTypography),
+        ancho: f32,
+        alto: f32,
+    ) -> Resultado<IDWriteTextLayout1> {
+        let caracteres: Vec<u16> = contenido.encode_utf16().collect();
+        unsafe {
+            let layout: IDWriteTextLayout1 = self
+                .factory
+                .CreateTextLayout(&caracteres, formato, ancho, alto)?
+                .cast()?;
+            let rango = DWRITE_TEXT_RANGE {
+                startPosition: 0,
+                length: u32::try_from(caracteres.len())
+                    .map_err(|_| Error::Entrada("Texto demasiado largo"))?,
+            };
+            // GPUI desplaza i*tracking y cuenta también el espacio tras el último carácter.
+            layout.SetCharacterSpacing(0.0, fuente.interletra, 0.0, rango)?;
+            layout.SetTypography(tipografia, rango)?;
             Ok(layout)
         }
     }
@@ -421,15 +488,23 @@ impl Texto {
     }
 
     pub fn medir_resultado(&self, contenido: &str, fuente: &Fuente) -> Resultado<(f32, f32)> {
-        let layout = self.layout(
-            contenido,
-            fuente,
-            1_000_000.0,
-            1_000_000.0,
-            Alineacion::Inicio,
-        )?;
+        let contenido = &*con_ceros(contenido, fuente);
+        let clave = (
+            clave_de_formato(fuente, Alineacion::Inicio),
+            fuente.mayusculas,
+            contenido.to_owned(),
+        );
+        if let Some(medido) = self.medidas.borrow_mut().buscar(&clave) {
+            return Ok(medido);
+        }
+        let sin_tope = 1_000_000.0;
+        let layout = self.maquetar(contenido, fuente, sin_tope, sin_tope, Alineacion::Inicio)?;
+        #[cfg(test)]
+        self.creadas.set(self.creadas.get() + 1);
         let medidas = medidas(&layout)?;
-        Ok((medidas.widthIncludingTrailingWhitespace, medidas.height))
+        let medido = (medidas.widthIncludingTrailingWhitespace, medidas.height);
+        self.medidas.borrow_mut().guardar(clave, medido);
+        Ok(medido)
     }
 }
 fn medidas(layout: &IDWriteTextLayout1) -> Resultado<DWRITE_TEXT_METRICS> {
@@ -498,6 +573,53 @@ mod tests {
         Ok(())
     }
     #[test]
+    fn las_cifras_tabulares_miden_igual() -> Resultado<()> {
+        let texto = Texto::nuevo(Fuentes::Paquete)?;
+        let letras: Vec<char> = ('0'..='9').chain(SIGNOS.chars()).collect();
+        let mut fuentes: Vec<_> = [400, 500, 600, 650, 700, 750, 800]
+            .map(|peso| fuente("Inter", peso))
+            .into();
+        fuentes.push(fuente("Space Mono", 400));
+        for f in &mut fuentes {
+            f.tabulares = true;
+            f.interletra = -0.35;
+            let mide = |t: &str| -> Resultado<u32> {
+                let layout = texto.maquetar(t, f, 1.0e6, 1.0e6, Alineacion::Inicio)?;
+                Ok(medidas(&layout)?.widthIncludingTrailingWhitespace.to_bits())
+            };
+            let mut ceros = std::collections::HashMap::new();
+            // El ancho solo depende de las vecinas; y alguna larga, por la suma.
+            let ternas = letras.iter().flat_map(|a| {
+                let letras = &letras;
+                letras
+                    .iter()
+                    .flat_map(move |b| letras.iter().map(move |c| String::from_iter([a, b, c])))
+            });
+            let largas = [
+                "+12.345s",
+                "−1:23.456",
+                "1:59:07.891",
+                "+98 V",
+                "123.4, 567.8 m",
+            ];
+            for t in ternas.chain(largas.map(String::from)) {
+                let con_ceros = con_ceros(&t, f).into_owned();
+                if t == con_ceros {
+                    continue;
+                }
+                let cero = match ceros.get(&con_ceros) {
+                    Some(ancho) => *ancho,
+                    None => mide(&con_ceros)?,
+                };
+                assert_eq!(mide(&t)?, cero, "{} {}: {t}", f.familia, f.peso);
+                ceros.insert(con_ceros, cero);
+            }
+        }
+        // Y donde no es verdad, no se hace.
+        assert_eq!(con_ceros("+1.234", &fuente("Rajdhani", 600)), "+1.234");
+        Ok(())
+    }
+    #[test]
     fn mide_las_tres_familias_del_paquete_y_rechaza_pesos_inexistentes() -> Resultado<()> {
         let texto = Texto::nuevo(Path::new(concat!(
             env!("CARGO_MANIFEST_DIR"),
@@ -514,7 +636,7 @@ mod tests {
             let fuente = fuente(familia, peso);
             let formato = texto.formato(&fuente, Alineacion::Inicio)?;
             eprintln!("Fuente {familia} {peso}: peso nativo {}", unsafe {
-                formato.GetFontWeight().0
+                formato.0.GetFontWeight().0
             });
             let (unos, alto) = texto.medir_resultado("1111", &fuente)?;
             let (ochos, _) = texto.medir_resultado("8888", &fuente)?;

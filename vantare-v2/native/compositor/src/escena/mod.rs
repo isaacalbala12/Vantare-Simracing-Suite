@@ -898,12 +898,36 @@ impl Escena {
         Ok(viva.muestra(indice_propiedad(propiedad), ahora).0)
     }
 }
+#[cfg(test)]
+impl Escena {
+    /// Lo que se conserva de una foto a otra tiene que ser lo mismo que sale de
+    /// hacer la última de cero.
+    pub(crate) fn comprobar(&self, modelo: &Value, medidor: &dyn Medidor) {
+        assert_eq!(self.modelo.as_deref(), Some(modelo), "el modelo guardado");
+        let conservada = self.maqueta.0.as_ref().expect("maqueta");
+        let cero = Maqueta::al_dia(None, &self.programa, modelo, medidor).expect("de cero");
+        for (a, b) in conservada.planos.iter().zip(&cero.planos) {
+            assert_eq!(a, b, "{}: dato viejo", b.puntero);
+        }
+        assert_eq!(conservada.planos.len(), cero.planos.len(), "capas");
+        assert_eq!(conservada.nodos(), cero.nodos(), "nodos sin soltar");
+        assert_eq!(self.planos, cero.planos, "lo aplicado");
+        assert_eq!(self.vivas.len(), cero.planos.len(), "capas vivas");
+        for p in &cero.planos {
+            assert_eq!(self.vivas[&p.clave].plano, *p, "{}", p.puntero);
+        }
+    }
+}
 /// Deja `viejo` igual que `nuevo` copiando solo lo que cambia.
 fn copiar_cambios(viejo: &mut Value, nuevo: &Value) {
     match (viejo, nuevo) {
-        (Value::Object(a), Value::Object(b)) if a.len() == b.len() && a.keys().eq(b.keys()) => {
-            for (a, b) in a.values_mut().zip(b.values()) {
+        (Value::Object(a), Value::Object(b)) if a.len() == b.len() => {
+            let mismas = a.iter_mut().zip(b).all(|((k, a), (otra, b))| {
                 copiar_cambios(a, b);
+                k == otra
+            });
+            if !mismas {
+                a.clone_from(b);
             }
         }
         (Value::Array(a), Value::Array(b)) => {

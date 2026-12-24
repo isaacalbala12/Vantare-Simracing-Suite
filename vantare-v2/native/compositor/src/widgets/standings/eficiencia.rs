@@ -582,20 +582,27 @@ pub fn modelo(
         "clase": plan.active_class().chars().take(3).collect::<String>().to_uppercase(),
         "rotulo_gap": mejor(Metrica::Gap),
         "al_mejor": plan.board.gap_to_best_lap,
-        "filas": hechas,
+        "filas": [],
         "pie_pista": info(Info::Pista),
         "pie_vueltas": info(Info::Vueltas),
     });
+    // Dentro de `json!` se copiarían todas.
+    m["filas"] = Value::Array(hechas);
     poner_celdas(&mut m, a, &plan.board.footer_cells, momento.zoom);
     m
 }
 
 const NUMERO_DE_FRANJAS: [&str; FRANJAS + 1] = ["f0", "f1", "f2", "f3", "f4", "f5"];
 
-/// Todos los campos de una fila, vacíos.
+/// Todos los campos de una fila, vacíos. Copiarla cuesta la mitad que hacerla.
 fn en_blanco(id: &str) -> Value {
-    json!({
-        "id": id, "franja": false, "franja_clase": "ninguna", "franja_nombre": "",
+    let mut fila = VACIA.with(Value::clone);
+    fila["id"] = json!(id);
+    fila
+}
+
+thread_local!(static VACIA: Value = json!({
+        "id": "", "franja": false, "franja_clase": "ninguna", "franja_nombre": "",
         "jugador": false, "raya": "ninguna", "destello": "ninguno",
         "posicion": "", "dorsal": "", "piloto": "",
         "aviso": "", "aviso_visible": false, "duelo": false,
@@ -603,8 +610,7 @@ fn en_blanco(id: &str) -> Value {
         "clase": "", "intervalo": "", "vuelta": "", "ultima": "",
         "mejor": "", "mejor_sesion": false, "rombo": "", "barrido": "ninguno",
         "en_boxes": false, "pit": "",
-    })
-}
+}));
 
 fn franja_de(clase: &str, n: usize) -> Value {
     let mut f = en_blanco(&format!("franja-{n}-{clase}"));

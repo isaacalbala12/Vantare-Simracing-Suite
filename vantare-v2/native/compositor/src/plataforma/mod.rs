@@ -3,7 +3,7 @@ mod bucle;
 mod captura;
 pub use captura::CapturaSoftware;
 #[cfg(test)]
-mod dibujo;
+pub(crate) mod dibujo;
 mod dpi;
 mod efecto;
 mod figuras;

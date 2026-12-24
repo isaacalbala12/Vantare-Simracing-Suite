@@ -65,7 +65,8 @@ valores), `crecer`, `encoger`, `posicion` (`relativa`|`absoluta`), `arriba`,
 `izquierda`, `derecha`, `abajo`.
 
 Si se omiten, `direccion` es `columna` y `alinear` es `estirar` (STRETCH).
-La posición es relativa, el relleno y hueco son cero; ancho y alto son automáticos.
+La posición es relativa (un hijo `absoluta` se coloca y se mide con la caja de su
+padre), el relleno y hueco son cero; ancho y alto son automáticos.
 En un nodo `texto`, el relleno lateral separa el texto del borde; el de arriba y
 abajo solo agranda la caja (la línea va siempre arriba: muévela con `y`).
 `crecer` vale 0 y `encoger` vale 1. Las propiedades compuestas parten de
@@ -168,7 +169,9 @@ Tipos: `bool`, `texto`, `numero` (solo para estilos acotados, p. ej. `opacidad`)
 La carga devuelve un `Programa` opaco y tipado: resuelve tokens, condiciones,
 rutas, tablas de enumerados y estilos taffy antes de crear la escena. El JSON
 original se conserva solo para recompilar al cambiar receta o sistema; en cada
-foto solo se lee el modelo, con ámbitos de lista prestados. Un cambio inválido
+foto solo se lee el modelo, con ámbitos de lista prestados, y solo se rehace lo que
+lee un campo que ha cambiado: el árbol maquetado se conserva mientras no cambien la
+receta ni el sistema. Un cambio inválido
 no modifica la escena. `Escena::nueva` recibe ese `Programa`; `avanzar` no recibe
 medidor y devuelve `Result`, igual que las entradas con reloj inyectado.
 

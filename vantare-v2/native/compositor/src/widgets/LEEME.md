@@ -32,6 +32,12 @@ actual cierra el motor entero a los 4 s y recupera todos los widgets. Si falla a
 ratos, tras tres tropiezos se queda con el programa actual lo que dure la sesión.
 Oculto no se te llama: al volver recibes la última foto en marcha y la de ahora.
 
+El motor solo rehace lo que cambia: cada nodo recuerda qué campos del modelo leyó, y
+una fila (un elemento de `lista`, por su `clave`) cuyos campos no cambian no cuesta
+nada. Así que no cambies un campo que no se va a ver distinto, da `ancho` a los
+textos que cambian mucho (no se miden) y no metas listas ya hechas dentro de
+`json!`, que las copia: `m["filas"] = Value::Array(filas)`.
+
 Una lista admite 128 elementos y una escena,
 512 capas. No leas ficheros ni la hora.
 
@@ -66,7 +72,13 @@ Al registrarlo, `widgets/pruebas.rs` ya le exige esto; cada fallo dice qué hace
 - foto vacía, pausa, sin fuente, 100 coches, dos idiomas, tres zooms, movimiento
   reducido y cada opción de sus ajustes cambiada en marcha (las listas de
   columnas, no: pruébalas tú);
+- **foto a foto, lo mismo que haciéndola de cero:** todas las escenas de su nombre y
+  mil cambios al azar (`pruebas/incremental.rs`);
 - diez minutos a su frecuencia sin que el modelo crezca ni el motor lo rechace.
+
+El tope de tiempo lo exige `exigir_tope` (`widgets/pruebas.rs`), que espera a que
+la prueba se quede sola. Pasa la foto en un `Arc`, como el anfitrión: la pausa la
+guarda sin copiarla. Ejemplo: `cien_coches_a_tiempo` de `standings`.
 
 Solo tus pruebas y las exigencias: `cargo test --release ... --lib widgets`
 (unos 30 s).

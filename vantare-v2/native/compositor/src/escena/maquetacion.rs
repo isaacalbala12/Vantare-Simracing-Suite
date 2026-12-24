@@ -13,7 +13,7 @@ use crate::receta::{
     },
 };
 use serde_json::Value;
-use std::{borrow::Cow, collections::BTreeSet, rc::Rc, sync::Arc};
+use std::{borrow::Cow, rc::Rc, sync::Arc};
 use taffy::{prelude::*, style::ExpandedDimension};
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -111,6 +111,10 @@ pub(crate) struct Maqueta {
     pub planos: Vec<Rc<Plano>>,
 }
 impl Maqueta {
+    #[cfg(test)]
+    pub fn nodos(&self) -> usize {
+        self.tree.total_node_count()
+    }
     /// `previa` es la maqueta del modelo `antes` con este mismo programa. Lo que
     /// falle con ella se intenta desde cero: manda siempre lo que dé de cero.
     pub fn al_dia(
@@ -495,7 +499,7 @@ impl Expansion<'_> {
             .map(Some)
             .collect();
         let mut igual = previos.len() == lista.len();
-        let mut claves = BTreeSet::new();
+        let mut claves = Vec::with_capacity(lista.len());
         for (i, fila) in lista.iter().enumerate() {
             let valor = fila
                 .get(campo_clave)
@@ -542,11 +546,14 @@ impl Expansion<'_> {
             };
             f.cambian[1] = cambian;
             nodo.hijos.push(hijo?);
-            if !claves.insert(clave_fila) {
-                return Err(ErrorModelo::identidad(&format!("{}/clave", n.puntero)));
-            }
+            claves.push(clave_fila);
         }
         if !igual {
+            // Con las mismas claves de antes no puede haber dos iguales.
+            claves.sort_unstable();
+            if claves.windows(2).any(|par| par[0] == par[1]) {
+                return Err(ErrorModelo::identidad(&format!("{}/clave", n.puntero)));
+            }
             for sobra in previos.into_iter().flatten() {
                 self.soltar(sobra)
                     .map_err(|_| ErrorModelo::layout(&n.puntero))?;

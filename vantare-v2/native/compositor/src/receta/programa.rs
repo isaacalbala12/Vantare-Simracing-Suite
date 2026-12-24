@@ -102,14 +102,19 @@ pub(crate) fn campo(nombre: &str) -> Campo {
 }
 /// Los campos que no valen lo mismo en dos objetos.
 pub(crate) fn cambios(antes: &Value, ahora: &Value) -> Campo {
-    match (antes.as_object(), ahora.as_object()) {
-        (Some(a), Some(b)) if a.len() == b.len() && a.keys().eq(b.keys()) => a
-            .values()
-            .zip(b)
-            .filter(|(a, (_, b))| a != b)
-            .fold(0, |todos, (_, (k, _))| todos | campo(k)),
-        _ => Campo::MAX,
+    let (Some(a), Some(b)) = (antes.as_object(), ahora.as_object()) else {
+        return Campo::MAX;
+    };
+    let mut cambian = if a.len() == b.len() { 0 } else { Campo::MAX };
+    for ((k, a), (otra, b)) in a.iter().zip(b) {
+        if k != otra {
+            return Campo::MAX;
+        }
+        if a != b {
+            cambian |= campo(k);
+        }
     }
+    cambian
 }
 /// Puntero de un dato: solo se escribe si hay error (son miles por foto).
 pub(crate) trait Donde: std::fmt::Display + Copy {}
@@ -276,7 +281,9 @@ pub(crate) struct EstiloBase {
 impl Default for EstiloBase {
     fn default() -> Self {
         Self {
+            // `Static`, la de taffy, mediría a los hijos absolutos con la caja de fuera.
             layout: taffy::Style {
+                position: taffy::Position::Relative,
                 flex_direction: taffy::FlexDirection::Column,
                 align_items: taffy::AlignItems::STRETCH,
                 ..taffy::Style::default()
@@ -536,7 +543,7 @@ pub(crate) enum TipoModelo {
     Texto,
     Numero,
     Enum(Arc<[String]>),
-    Lista(Vec<(String, TipoModelo)>),
+    Lista(Vec<CampoPrograma>),
     /// Pares `x, y` seguidos.
     Puntos,
     /// Señales por muestra.
@@ -544,8 +551,10 @@ pub(crate) enum TipoModelo {
 }
 #[derive(Clone, Debug)]
 pub(crate) struct ContratoPrograma {
-    pub campos: Vec<(String, TipoModelo)>,
+    pub campos: Vec<CampoPrograma>,
 }
+/// Nombre, su bit y su tipo.
+pub(crate) type CampoPrograma = (String, Campo, TipoModelo);
 impl ContratoPrograma {
     /// `antes`, si lo hay, ya pasó por aquí: solo se mira lo que cambia.
     pub fn validar(&self, antes: Option<&Value>, m: &Value) -> Result<(), ErrorModelo> {
@@ -601,14 +610,14 @@ impl std::fmt::Display for Puntero<'_> {
 fn validar_campos(
     antes: Option<&Value>,
     m: &Value,
-    campos: &[(String, TipoModelo)],
+    campos: &[CampoPrograma],
     p: std::fmt::Arguments<'_>,
 ) -> Result<(), ErrorModelo> {
     let cambian = antes.map_or(Campo::MAX, |a| cambios(a, m));
     if cambian == 0 {
         return Ok(());
     }
-    for (k, tipo) in campos.iter().filter(|(k, _)| campo(k) & cambian != 0) {
+    for (k, _, tipo) in campos.iter().filter(|(_, bit, _)| bit & cambian != 0) {
         let p = Puntero(p, k);
         let error = || ErrorModelo::enlace(&p.to_string());
         let dato = m.get(k).ok_or_else(error)?;

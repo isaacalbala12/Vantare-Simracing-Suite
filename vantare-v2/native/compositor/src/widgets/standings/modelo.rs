@@ -429,10 +429,15 @@ fn tabla(b: &Board, a: &Ajustes, es: bool) -> Value {
     Value::Array(filas)
 }
 
-/// Todos los campos de una fila, vacíos.
+/// Todos los campos de una fila, vacíos. Copiarla cuesta la mitad que hacerla.
 fn en_blanco(id: &str) -> Value {
-    json!({
-        "id": id, "separador": false, "sin_vuelta": false, "resalte": "ninguno",
+    let mut fila = VACIA.with(Value::clone);
+    fila["id"] = json!(id);
+    fila
+}
+
+thread_local!(static VACIA: Value = json!({
+        "id": "", "separador": false, "sin_vuelta": false, "resalte": "ninguno",
         "clase": "ninguna", "posicion": "",
         "ganadas": "", "ganadas_tipo": "igual",
         "dorsal": "", "piloto": "", "detalle": "", "en_boxes": false, "box": "",
@@ -444,8 +449,7 @@ fn en_blanco(id: &str) -> Value {
         "ultima": "", "mejor": "", "mejor_tipo": "normal",
         "intervalo": "", "intervalo_tono": "normal", "gap": "", "gap_tono": "normal",
         "sep_clase": "ninguna", "sep_nombre": "", "sep_detalle": "",
-    })
-}
+}));
 
 fn franja(b: &Board, g: usize, vez: usize, es: bool) -> Value {
     let g = &b.groups[g];

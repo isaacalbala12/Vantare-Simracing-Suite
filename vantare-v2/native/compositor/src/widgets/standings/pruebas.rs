@@ -2,6 +2,7 @@
 //! páginas por sesión, los datos raros, los avisos y lo que tarda.
 use std::cell::RefCell;
 use std::path::Path;
+use std::sync::Arc;
 use std::time::Instant;
 
 use serde_json::{Value, json};
@@ -19,7 +20,7 @@ use crate::datos::fuente;
 use crate::escena::Escena;
 use crate::escena::capas::{Dibujo, Instante, Lote, Operacion, Pintura, Rect};
 use crate::plataforma::{CapturaSoftware, Fuentes, Texto, validar_suelto};
-use crate::widgets::{Momento, Widget};
+use crate::widgets::{Momento, Widget, pruebas::exigir_tope};
 
 thread_local! {
     static LETRA: RefCell<Option<Texto>> = const { RefCell::new(None) };
@@ -1138,8 +1139,8 @@ fn la_pausa_congela_la_tabla_y_sigue_a_los_ajustes() {
 
 // --- Lo que tarda y las fotos ------------------------------------------------
 
-/// Modelo y escena con 104 coches de cuatro clases y 30 filas; cambia todo en
-/// cada foto. Imprime los tiempos; valen los de la prueba corrida sola.
+/// Modelo y escena con 104 coches de cuatro clases, con todas las diferencias
+/// cambiando en cada foto.
 #[test]
 fn cien_coches_a_tiempo() {
     let mut foto = tres_clases();
@@ -1161,33 +1162,33 @@ fn cien_coches_a_tiempo() {
                 class_scope: alcance.into(),
                 ..base.clone()
             };
-            let mut w = nuevo(&ajustes);
-            let mut escena = Escena::nueva(w.receta(1.0).expect("receta").receta);
-            let mut tiempos = [Vec::new(), Vec::new()];
-            for paso in 0..400_u32 {
-                foto.sequence += 1;
-                for (i, c) in foto.state.cars.iter_mut().enumerate() {
-                    let segundos = i as f64 * 1.1 + f64::from(paso) * 0.0137;
-                    c.gap_class_leader = Quality::Reliable(Gap::Time { seconds: segundos });
+            exigir_tope(&format!("{nombre}, {filas} filas"), (0.5, 2.0), || {
+                let mut w = nuevo(&ajustes);
+                let mut escena = Escena::nueva(w.receta(1.0).expect("receta").receta);
+                let mut ms = Vec::new();
+                for paso in 0..400_u32 {
+                    foto.sequence += 1;
+                    for (i, c) in foto.state.cars.iter_mut().enumerate() {
+                        let gap = |cada: f64| {
+                            let seconds = i as f64 * cada + f64::from(paso) * 0.0137;
+                            Quality::Reliable(Gap::Time { seconds })
+                        };
+                        (c.gap_leader, c.gap_class_leader) = (gap(1.3), gap(1.1));
+                        (c.gap_ahead, c.gap_class_ahead) = (gap(0.01), gap(0.02));
+                    }
+                    let t = f64::from(paso) * 0.25;
+                    // Como la entrega el anfitrión: compartida.
+                    let compartida = Arc::new(foto.clone());
+                    let reloj = Instant::now();
+                    let m = w.modelo(&compartida, momento(t));
+                    let lote = con_letra(|texto| escena.actualizar(&m, Instante(t), texto))
+                        .expect("escena");
+                    ms.push(reloj.elapsed().as_secs_f64() * 1000.0);
+                    assert!(!lote.operaciones.is_empty(), "no cambia nada que se vea");
                 }
-                let t = f64::from(paso) * 0.25;
-                let reloj = Instant::now();
-                let m = w.modelo(&foto, momento(t));
-                tiempos[0].push(reloj.elapsed().as_secs_f64() * 1000.0);
-                con_letra(|texto| escena.actualizar(&m, Instante(t), texto).expect("escena"));
-                tiempos[1].push(reloj.elapsed().as_secs_f64() * 1000.0);
-            }
-            for (que, mut ms) in ["modelo", "modelo y escena"].into_iter().zip(tiempos) {
-                // Las primeras calientan las cachés de letra.
-                ms.drain(..50);
-                ms.sort_by(f64::total_cmp);
-                println!(
-                    "{nombre}, {filas} filas, {que}: mediana {:.3} ms, p99 {:.3}, peor {:.3}",
-                    ms[ms.len() / 2],
-                    ms[ms.len() * 99 / 100],
-                    ms[ms.len() - 1]
-                );
-            }
+                // Las primeras crean las capas y las letras.
+                ms.split_off(50)
+            });
         }
     }
 }

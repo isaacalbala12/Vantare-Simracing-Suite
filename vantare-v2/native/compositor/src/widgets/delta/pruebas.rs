@@ -15,7 +15,7 @@ use crate::escena::Escena;
 use crate::escena::Medidor;
 use crate::escena::capas::{Dibujo, Fuente, Instante, Lote, Operacion};
 use crate::plataforma::{CapturaSoftware, Fuentes, Texto};
-use crate::widgets::{Momento, Widget};
+use crate::widgets::{Momento, Widget, pruebas::exigir_tope};
 
 fn en(ahora: f64) -> Momento {
     Momento {
@@ -834,38 +834,23 @@ fn cien_coches_a_sesenta() {
         ("barra", con_tamano("bar")),
         ("ampliado", con_tamano("expanded")),
     ] {
-        // Las demás pruebas y compilaciones solo pueden sumar tiempo: se repite
-        // hasta una pasada limpia. Si de verdad tarda más, no sale ninguna.
-        let desde = std::time::Instant::now();
-        loop {
+        exigir_tope(nombre, (0.3, 2.0), || {
             let mut w = delta(&ajustes);
             let mut e = Escena::nueva(w.receta(1.0).expect("receta").receta);
-            let (mut ms, mut calculo) = (Vec::new(), 0.0);
+            let mut ms = Vec::new();
             for i in 0..600_u32 {
                 let t = f64::from(i) / 60.0;
                 let mut foto = con_delta(&base, (t * 0.7).sin() * 0.8);
                 foto.sequence = u64::from(i) + 1;
+                // Como la entrega el anfitrión: compartida.
+                let foto = std::sync::Arc::new(foto);
                 let reloj = std::time::Instant::now();
                 let m = w.modelo(&foto, en(t));
-                calculo += reloj.elapsed().as_secs_f64() * 1000.0;
                 e.actualizar(&m, Instante(t), &texto).expect("escena");
                 ms.push(reloj.elapsed().as_secs_f64() * 1000.0);
             }
-            // Las primeras fotos crean las capas y las letras.
-            ms.drain(..30);
-            ms.sort_by(f64::total_cmp);
-            let mediana = ms[ms.len() / 2];
-            println!(
-                "{nombre}: mediana {mediana:.3} ms, p99 {:.3}, peor {:.3}; el modelo, {:.3} de media",
-                ms[ms.len() * 99 / 100],
-                ms[ms.len() - 1],
-                calculo / 600.0
-            );
-            if mediana <= 0.3 || cfg!(debug_assertions) {
-                break;
-            }
-            assert!(desde.elapsed().as_secs() < 60, "{nombre}: {mediana:.3} ms");
-            std::thread::sleep(std::time::Duration::from_millis(500));
-        }
+            // Las primeras crean las capas y las letras.
+            ms.split_off(30)
+        });
     }
 }

@@ -659,10 +659,10 @@ fn grande(t: &Taller, a: &Ajustes, ancho: f32, y: f32) -> Vec<Value> {
         "tipo": "caja", "id": "numero", "capa": true,
         "estilo": { "alto": o.px(alto), "encoger": 0 },
         "hijos": [t.suelto("cifra", "{numero}", alto, &cifra, false), {
-            // En el flujo y subido: así mide lo que el número.
             "tipo": "caja", "id": "tachado",
             "estilo": {
-                "alto": o.px(2.0), "encoger": 0, "radio": o.px(1.0), "y": o.px(-alto / 2.0),
+                "posicion": "absoluta", "izquierda": 0, "derecha": 0,
+                "arriba": o.px(alto / 2.0), "alto": o.px(2.0), "radio": o.px(1.0),
             },
             "estados": [{ "cuando": "invalida", "estilo": { "fondo": o.color("delta.grey") } }],
         }],

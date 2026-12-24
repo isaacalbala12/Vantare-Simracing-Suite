@@ -66,6 +66,12 @@ type SessionTiming struct {
 	NextStartsAtS        Quality[float64]     `json:"next_starts_at_s" signal:"session_info"`
 }
 
+// Fases de la sesión que usa el núcleo (mGamePhase de rFactor 2 y LMU).
+const (
+	PhaseGreen            = 5
+	PhaseFullCourseYellow = 6 // amarilla general o coche de seguridad
+)
+
 type Session struct {
 	ID            SessionID             `json:"id" required:"true"` // cambia con cada sesión nueva del simulador
 	Kind          Quality[SessionKind]  `json:"kind" signal:"session_info"`
@@ -78,9 +84,9 @@ type Session struct {
 	TrackLengthM  Quality[float64]      `json:"track_length_m" signal:"track_length"`
 	Timing        SessionTiming         `flat:"true"`
 	Weather       Weather               `flat:"true"`
-	// FullCourseYellow es la neutralización que declara la fuente (amarilla
-	// general o coche de seguridad). No viaja por IPC: la usan los consumos.
-	FullCourseYellow bool `json:"-"`
+	// GamePhase es la fase que declara la fuente (mGamePhase); 0, desconocida.
+	// No viaja por IPC: la usan los consumos y el stint.
+	GamePhase uint8 `json:"-"`
 	// MissingPosition es la primera posición de la general que falta porque el
 	// adaptador descartó una fila; 0 = parrilla completa. Tampoco viaja.
 	MissingPosition uint32 `json:"-"`

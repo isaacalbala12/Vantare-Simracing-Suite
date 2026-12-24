@@ -50,6 +50,7 @@ type Core struct {
 	reason        domain.Reason
 
 	trackers  trackers
+	progress  progress
 	derive    deriver
 	seen      map[domain.CarID]struct{}
 	situation situation

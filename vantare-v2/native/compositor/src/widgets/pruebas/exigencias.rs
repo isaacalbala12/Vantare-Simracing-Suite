@@ -4,9 +4,14 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use serde_json::Value;
 use vantare_domain::performance::Level;
+use vantare_domain::widget_settings::Kind;
 
 use super::cuadro::{Cuadro, Visto, abarca, textos};
 use super::*;
+
+/// Datos que el dominio calcula con otros cuando faltan: sin ellos se enseña lo
+/// mismo y está bien. Cada uno, con la prueba propia de que sin los otros sale «—».
+const DERIVADOS: &[(Kind, &str)] = &[(Kind::FuelStrategy, "fuel_laps_left")];
 
 pub struct Examen<'a> {
     pub d: &'a Definicion,
@@ -330,6 +335,10 @@ impl Examen<'_> {
                 let dice =
                     textos(&self.ver("entero", &*nuevo(), 1.0, std::slice::from_ref(&entero)));
                 for camino in &todos {
+                    let ultimo = camino.last().map_or("", String::as_str);
+                    if DERIVADOS.contains(&(self.d.tipo, ultimo)) {
+                        continue;
+                    }
                     for solo_primero in [false, true] {
                         if solo_primero && !camino.iter().any(|c| c == "*") {
                             continue;

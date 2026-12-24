@@ -9,9 +9,14 @@ use vantare_domain::widget_settings::{Kind, Settings};
 use crate::comun::pausa::Foto;
 use crate::receta::Carga;
 
+pub mod car_damage_visual;
 pub mod delta;
+pub mod fuel_strategy;
+pub mod pedals;
 #[cfg(all(test, windows))]
 mod pruebas;
+pub mod racing_flags;
+pub mod radar;
 pub mod relative;
 pub mod standings;
 
@@ -60,6 +65,11 @@ pub struct Definicion {
 static TODOS: &[Definicion] = &[
     relative::DEFINICION,
     delta::DEFINICION,
+    fuel_strategy::DEFINICION,
+    pedals::DEFINICION,
+    racing_flags::DEFINICION,
+    car_damage_visual::DEFINICION,
+    radar::DEFINICION,
     standings::DEFINICION,
 ];
 

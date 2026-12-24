@@ -119,6 +119,35 @@ fn la_pildora_mide_su_texto() {
     }
 }
 
+/// Lo mismo con el fondo de la pastilla de la cápsula.
+#[test]
+fn la_pastilla_mide_su_texto() {
+    let t = Texto::nuevo(Fuentes::Paquete).expect("DirectWrite");
+    let mide = |texto: &str, tamano: f32| {
+        let letra = Fuente {
+            familia: "Inter".into(),
+            peso: 750,
+            tamano,
+            interletra: -0.01 * tamano,
+            interlinea: 21.0,
+            tabulares: true,
+            mayusculas: false,
+        };
+        t.medir(texto, &letra).0
+    };
+    for (flecha, numero) in [
+        ("▼", "+0.214"),
+        ("▲", "-1.938"),
+        ("", "0.000"),
+        ("", "—"),
+        ("▼", "+12.567"),
+    ] {
+        let debe = 40.0 + mide(flecha, 10.0) + mide(numero, 14.0);
+        let es = super::eficiencia::ancho_de_pastilla(flecha, numero);
+        assert!((es - debe).abs() < 0.05, "{numero}: {es} y mide {debe}");
+    }
+}
+
 /// Los formatos sin referencia (la captura del actual solo trae la píldora y el
 /// instrumento), para mirarlos: `<carpeta>/formatos`.
 #[test]
@@ -527,6 +556,20 @@ fn nada_se_sale_de_su_sitio() {
             raya.is_some_and(|w| (70.0..110.0).contains(&w)),
             "tachado: {raya:?}"
         );
+    }
+}
+
+/// Rajdhani va un punto más abajo que las demás letras, también en fila.
+#[test]
+fn el_numero_grande_va_en_su_linea() {
+    let foto = &escena("delta-vantare")[0];
+    for tamano in ["bar", "expanded"] {
+        let d = pintado(&con_tamano(tamano), foto).1;
+        let y = d.iter().find_map(|d| match d {
+            Dibujo::Texto { caja, texto, .. } if texto == "\u{2212}0.214" => Some(caja.y),
+            _ => None,
+        });
+        assert_eq!(y, Some(1.0), "{tamano}");
     }
 }
 

@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"vantare/core/internal/domain"
-	"vantare/core/internal/strategy"
 )
 
 const testLength = 900.0
@@ -367,11 +366,6 @@ func TestVentanaReservaYAhorro(t *testing.T) {
 		if a := plan(12, 30, tank{level: laps * 2, capacity: 26, rate: 2, count: 10, used: -1, at: at}, tank{}, &window{}); a.Alert != alert {
 			t.Fatalf("%.1f vueltas: %+v", laps, a)
 		}
-	}
-	hub := strategy.ReserveStatus{Fuel: strategy.ResourceReserveStatus{Active: true, Kind: "laps", RequestedLaps: 1.5},
-		VirtualEnergy: strategy.ResourceReserveStatus{Active: true, Kind: "amount", RequiredAmount: 12}}
-	if c := (Config{}).WithHubReserve(hub); c.Fuel.Laps != 1.5 || c.Energy.Amount != .12 {
-		t.Fatalf("%+v", c)
 	}
 }
 

@@ -16,6 +16,7 @@ import (
 	"vantare/core/internal/flows"
 	"vantare/core/internal/ipc"
 	"vantare/core/internal/lmu"
+	"vantare/core/internal/planreserve"
 	"vantare/core/internal/rights"
 	"vantare/core/internal/runtimeservice"
 	"vantare/core/internal/services/diagnostics"
@@ -138,7 +139,11 @@ func Serve(ctx context.Context, args Args, product *Product) (err error) {
 	if product != nil {
 		out.host, out.events, out.journal = host, events, journal
 	}
-	c.Strategy = newStrategist(publisher.DemandSource())
+	var reserves *planReserves
+	if root, err := ipc.RootFromEnv(); err == nil {
+		reserves = watchReserves(ctx, filepath.Join(root.Hub(), planreserve.Name))
+	}
+	c.Strategy = newStrategist(publisher.DemandSource(), reserves)
 	return Drive(ctx, c, adapter, speed, publisher.DemandSource(),
 		func(failure error) { fmt.Fprintln(stderr, "núcleo:", failure) }, out.cycle)
 }

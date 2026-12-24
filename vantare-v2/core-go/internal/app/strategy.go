@@ -26,10 +26,13 @@ type strategist struct {
 	laps    livestrategy.RaceLaps
 	noLaps  bool // un pánico al contar vueltas: no se vuelve a intentar
 	mute    func()
+
+	reserves *planReserves // nil, sin reserva
+	choice   reserveChoice
 }
 
-func newStrategist(demand Demand) *strategist {
-	a := &strategist{demand: demand}
+func newStrategist(demand Demand, reserves *planReserves) *strategist {
+	a := &strategist{demand: demand, reserves: reserves}
 	a.reset()
 	a.down = func() {
 		a.reset()
@@ -51,7 +54,13 @@ func (a *strategist) raceLaps(s *domain.Snapshot) {
 
 func (a *strategist) reset() {
 	engine := livestrategy.New(livestrategy.Config{})
+	a.choice = reserveChoice{}
 	a.advise = func(s *domain.Snapshot) domain.Strategy {
+		if a.reserves != nil {
+			if config, changed := a.reserves.reserve(s, &a.choice); changed {
+				engine.SetConfig(config)
+			}
+		}
 		advice := engine.Update(s, s.Origin.ReceivedAt)
 		return advice.Published()
 	}

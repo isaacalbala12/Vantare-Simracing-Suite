@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"vantare/core/internal/domain"
-	"vantare/core/internal/strategy"
 )
 
 const Version = "vantare.live-strategy.v1"
@@ -30,23 +29,6 @@ const (
 type Reserve struct{ Amount, Laps float64 }
 
 type Config struct{ Fuel, Energy Reserve }
-
-// WithHubReserve toma la reserva del plan aceptado. El Hub expresa VE en puntos.
-func (c Config) WithHubReserve(plan strategy.ReserveStatus) Config {
-	c.Fuel = hubReserve(plan.Fuel, 1)
-	c.Energy = hubReserve(plan.VirtualEnergy, 100)
-	return c
-}
-
-func hubReserve(r strategy.ResourceReserveStatus, scale float64) Reserve {
-	if !r.Active {
-		return Reserve{}
-	}
-	if r.Kind == "laps" {
-		return Reserve{Laps: float64(r.RequestedLaps)}
-	}
-	return Reserve{Amount: float64(r.RequiredAmount) / scale}
-}
 
 type Resource struct {
 	LapsLeft   float64 `json:"laps_left"`
@@ -152,6 +134,9 @@ const (
 )
 
 func New(config Config) *Engine { return &Engine{config: config} }
+
+// SetConfig cambia la reserva sin olvidar lo medido.
+func (e *Engine) SetConfig(config Config) { e.config = config }
 
 func waiting(reason string) Advice {
 	return Advice{Version: Version, Action: Waiting, Confidence: Indicative, Reason: reason}

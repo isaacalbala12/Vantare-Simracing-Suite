@@ -58,7 +58,7 @@ type strategyRun struct {
 }
 
 func newStrategyRun(t *testing.T, demand Demand) *strategyRun {
-	r := &strategyRun{t: t, core: core.New(1), s: newStrategist(demand), racing: racing{id: 1}}
+	r := &strategyRun{t: t, core: core.New(1), s: newStrategist(demand, nil), racing: racing{id: 1}}
 	r.core.Strategy = r.s
 	t.Cleanup(r.core.Close)
 	advise := r.s.advise
@@ -183,7 +183,7 @@ func BenchmarkStrategy(b *testing.B) {
 	for name, demand := range map[string]wants{"sin pedir": 0, "pedido": wantsStrategy} {
 		b.Run(name, func(b *testing.B) {
 			r := racing{id: 1}
-			s := newStrategist(demand)
+			s := newStrategist(demand, nil)
 			o := r.next()
 			photo := domain.Snapshot{Epoch: 1, Origin: o.Origin, State: o.State}
 			for range 20 * 60 * 5 {
@@ -225,7 +225,7 @@ func TestStrategyFollowsThePhotoClock(t *testing.T) {
 // de una por vueltas son las del líder, y fuera de carrera no hay.
 func TestTimedRaceLapsNeedNoDemand(t *testing.T) {
 	last := func(change func(*domain.Session)) domain.Quality[uint32] {
-		c, s, r := core.New(1), newStrategist(wants(0)), racing{id: 1}
+		c, s, r := core.New(1), newStrategist(wants(0), nil), racing{id: 1}
 		defer c.Close()
 		c.Strategy = s
 		for range 2000 { // cien segundos: una vuelta y pico

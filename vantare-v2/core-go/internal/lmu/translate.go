@@ -217,7 +217,7 @@ func (t *translator) trackEnd() {
 		return
 	}
 	now := f.clock.value.Seconds()
-	if !f.over() {
+	if !f.ended() {
 		e.running = when(now, true)
 	} else if e.running.ok {
 		e.at, e.late = when(now, true), now-e.running.value > maxEndDelayS
@@ -325,7 +325,7 @@ func (t *translator) observedCar(v *vehicle, details carNumber, fresh, stale, is
 		PendingPenalties: domain.FromSource(v.penalties, true, stale), PitStops: quality(details.pitStops, stale || !fresh),
 		// La clasificación, no el sitio en la parrilla: una sanción los separa.
 		GridPosition: domain.FromEstimate(v.grid.value, v.grid.ok && isRace && t.frame.grids, stale),
-		TyreCompound: quality(v.compound, stale),
+		TyreCompound: quality(v.compound, stale), Done: v.done(),
 	}
 }
 

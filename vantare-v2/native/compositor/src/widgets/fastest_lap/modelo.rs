@@ -2,13 +2,14 @@
 //! (`native/ui/src/fastest_lap/mod.rs`).
 use serde_json::{Value, json};
 use vantare_domain::fastest_lap::{self, Kind, Records, Timing, Update, ViewModel};
-use vantare_domain::format::{self, Language, PLACEHOLDER, Preferences};
+use vantare_domain::format::{self, PLACEHOLDER, Preferences};
 use vantare_domain::widget_session::Session as Sesion;
 use vantare_domain::widget_settings::fastest_lap::Settings;
 use vantare_domain::{Car, Snapshot, SourceKind, SourceState};
 
 use super::Momento;
-use crate::comun::pausa::Foto;
+use crate::comun::pausa::{Foto, letrero};
+use crate::comun::vantare::clase_de;
 
 /// Lo que tarda en apagarse (y en aparecer).
 pub const TRANSICION_S: f64 = 0.22;
@@ -34,13 +35,6 @@ impl Ajustes {
             piloto: s.show_driver,
             dura: f64::from(s.duration_seconds),
             prefs,
-        }
-    }
-
-    fn dice(&self, es: &'static str, en: &'static str) -> &'static str {
-        match self.prefs.language {
-            Language::Es => es,
-            Language::En => en,
         }
     }
 }
@@ -277,10 +271,10 @@ fn modelo(vuelta: Option<&Vuelta>, a_la_vista: bool, pausa: bool, a: &Ajustes) -
     };
     let personal = vuelta.is_some_and(|v| v.tipo == Kind::Personal);
     let titulo = match vuelta.and_then(|v| v.sesion) {
-        _ if personal => a.dice("TU MEJOR VUELTA", "PERSONAL BEST"),
-        Some(Sesion::Qualifying) => a.dice("POLE PROVISIONAL", "PROVISIONAL POLE"),
-        Some(Sesion::Practice) => a.dice("MEJOR DE LA PRÁCTICA", "PRACTICE BEST"),
-        _ => a.dice("VUELTA RÁPIDA", "FASTEST LAP"),
+        _ if personal => a.prefs.dice("TU MEJOR VUELTA", "PERSONAL BEST"),
+        Some(Sesion::Qualifying) => a.prefs.dice("POLE PROVISIONAL", "PROVISIONAL POLE"),
+        Some(Sesion::Practice) => a.prefs.dice("MEJOR DE LA PRÁCTICA", "PRACTICE BEST"),
+        _ => a.prefs.dice("VUELTA RÁPIDA", "FASTEST LAP"),
     };
     let clase = vuelta.and_then(|v| v.clase.as_deref());
     // En clasificación, lo que queda de sesión.
@@ -288,14 +282,14 @@ fn modelo(vuelta: Option<&Vuelta>, a_la_vista: bool, pausa: bool, a: &Ajustes) -
         || PLACEHOLDER.to_owned(),
         |v| match (v.reloj, v.tiempo.laps) {
             (Some(reloj), _) => format::clock(Some(reloj)),
-            (None, Some(n)) => format!("{} {n}", a.dice("V", "L")),
+            (None, Some(n)) => format!("{} {n}", a.prefs.dice("V", "L")),
             (None, None) => PLACEHOLDER.to_owned(),
         },
     );
     json!({
         "en_garaje": false,
         "pausa": pausa,
-        "pausa_texto": if pausa { a.dice("EN PAUSA", "PAUSED") } else { "" },
+        "pausa_texto": letrero(pausa, a.prefs),
         "a_la_vista": a_la_vista,
         "con_aviso": false,
         "aviso": "",
@@ -312,17 +306,9 @@ fn modelo(vuelta: Option<&Vuelta>, a_la_vista: bool, pausa: bool, a: &Ajustes) -
         "sector_1": sector(0),
         "sector_2": sector(1),
         "sector_3": sector(2),
-        "anterior": a.dice("vs anterior", "vs previous"),
+        "anterior": a.prefs.dice("vs anterior", "vs previous"),
         "vuelta": numero,
     })
-}
-
-fn clase_de(nombre: &str) -> &'static str {
-    let nombre = nombre.to_lowercase();
-    ["hyper", "lmp", "gt"]
-        .into_iter()
-        .find(|c| nombre.contains(c))
-        .unwrap_or("otra")
 }
 
 /// Sin datos o sin acceso: solo el texto, en el panel.

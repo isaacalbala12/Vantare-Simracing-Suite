@@ -29,6 +29,19 @@ pub struct Preferences {
     pub language: Language,
 }
 
+impl Preferences {
+    #[must_use]
+    pub fn es(self) -> bool {
+        self.language == Language::Es
+    }
+
+    /// El texto en el idioma elegido.
+    #[must_use]
+    pub fn dice(self, es: &'static str, en: &'static str) -> &'static str {
+        if self.es() { es } else { en }
+    }
+}
+
 pub fn waiting_text(language: Language, uppercase: bool) -> &'static str {
     use Language::{En, Es};
     match (language, uppercase) {

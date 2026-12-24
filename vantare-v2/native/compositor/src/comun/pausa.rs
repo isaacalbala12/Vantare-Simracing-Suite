@@ -1,8 +1,11 @@
-//! La memoria de la pausa («EN PAUSA», `ui/src/app.rs`): congela lo último
-//! válido de una foto en marcha y solo vale para su sesión.
+//! La memoria de la pausa («EN PAUSA», `ui/src/app.rs`): congela lo último que se
+//! veía en marcha, tuviera o no contenido, y solo vale para su sesión.
 use std::ops::Deref;
 use std::sync::Arc;
 
+use serde_json::Value;
+use vantare_domain::format::Preferences;
+use vantare_domain::freshness::shows_last_live;
 use vantare_domain::{Snapshot, SourceState};
 
 /// Una foto que se puede guardar. La del anfitrión ya viene compartida y no se
@@ -40,7 +43,7 @@ impl Deref for dyn Foto + '_ {
 /// Sin fuente más que esto, lo congelado ya no vale.
 const CADUCA_S: f64 = 30.0;
 
-/// Lo último de una foto en marcha que de verdad tenía contenido.
+/// Lo último que se vio en marcha.
 struct Congelada<A, T> {
     /// Época (fuente y núcleo) y sesión.
     sesion: (u64, u64),
@@ -65,24 +68,34 @@ impl<A, T> Default for Pausa<A, T> {
     }
 }
 
-/// El contenido y si es el de la pausa.
-#[derive(Debug, PartialEq, Eq)]
-pub enum Pintado<T> {
-    EnMarcha(T),
-    EnPausa(T),
+/// Lo que va en `pausa_texto`.
+pub fn letrero(pausa: bool, prefs: Preferences) -> &'static str {
+    if pausa {
+        prefs.dice("EN PAUSA", "PAUSED")
+    } else {
+        ""
+    }
+}
+
+/// Un modelo ya hecho pasa a decir que está en pausa.
+pub fn en_pausa(m: &mut Value, prefs: Preferences) {
+    m["pausa"] = Value::Bool(true);
+    m["pausa_texto"] = letrero(true, prefs).into();
 }
 
 impl<A: Clone + PartialEq, T: Clone> Pausa<A, T> {
-    /// Qué se enseña con esta foto. `calcular` es puro (con otros ajustes se
-    /// repite sobre la foto congelada); `valido` dice si hay algo que congelar.
+    /// Qué se enseña con esta foto y si es lo de la pausa. `calcular` es puro: con
+    /// otros ajustes se repite sobre la foto congelada.
+    ///
+    /// La regla es una para todos: vale lo último visto, aunque fuera «sin coche».
+    /// Volver a lo último con números resucitaría los de cuando conducías.
     pub fn pintar(
         &mut self,
         foto: &dyn Foto,
         ajustes: &A,
         ahora: f64,
         calcular: impl Fn(&Snapshot, &A) -> T,
-        valido: impl Fn(&T) -> bool,
-    ) -> Pintado<T> {
+    ) -> (T, bool) {
         let sesion = (foto.epoch, foto.state.session.id.0);
         self.caducar(foto, sesion, ahora);
         let congelar = |foto: Arc<Snapshot>, contenido: &T| Congelada {
@@ -93,10 +106,13 @@ impl<A: Clone + PartialEq, T: Clone> Pausa<A, T> {
         };
         if foto.state.source_state != SourceState::Paused {
             let contenido = calcular(foto, ajustes);
-            if foto.state.source_state == SourceState::Live && valido(&contenido) {
-                self.congelada = Some(congelar(foto.guardar(), &contenido));
+            if foto.state.source_state == SourceState::Live {
+                // Justo antes de la pausa llegan fotos con los relojes parados: como
+                // en el programa actual, entonces vale la de la propia pausa.
+                self.congelada =
+                    shows_last_live(foto).then(|| congelar(foto.guardar(), &contenido));
             }
-            return Pintado::EnMarcha(contenido);
+            return (contenido, false);
         }
         if let Some(c) = &mut self.congelada {
             // Con otros ajustes se rehace con la misma foto.
@@ -104,16 +120,14 @@ impl<A: Clone + PartialEq, T: Clone> Pausa<A, T> {
                 c.contenido = calcular(&c.foto, ajustes);
                 c.ajustes = ajustes.clone();
             }
-            return Pintado::EnPausa(c.contenido.clone());
+            return (c.contenido.clone(), true);
         }
         // Sin nada congelado, lo que trae la propia foto de pausa.
         let mut viva = foto.ver().clone();
         viva.state.source_state = SourceState::Live;
         let contenido = calcular(&viva, ajustes);
-        if valido(&contenido) {
-            self.congelada = Some(congelar(Arc::new(viva), &contenido));
-        }
-        Pintado::EnPausa(contenido)
+        self.congelada = Some(congelar(Arc::new(viva), &contenido));
+        (contenido, true)
     }
 
     /// Tira lo congelado si ya no es de esta carrera.
@@ -149,44 +163,41 @@ mod tests {
         foto
     }
 
-    /// Contenido: secuencia por el ajuste. Secuencia 0 = sin contenido.
-    fn pintar(p: &mut Pausa<u64, u64>, f: &Snapshot, ajuste: u64, t: f64) -> Pintado<u64> {
-        p.pintar(f, &ajuste, t, |f, a| f.sequence * a, |v| *v > 0)
+    /// Contenido: secuencia por el ajuste, y si es el de la pausa.
+    fn pintar(p: &mut Pausa<u64, u64>, f: &Snapshot, ajuste: u64, t: f64) -> (u64, bool) {
+        p.pintar(f, &ajuste, t, |f, a| f.sequence * a)
     }
 
     #[test]
-    fn congela_lo_ultimo_valido_y_lo_rehace_con_otros_ajustes() {
+    fn congela_lo_ultimo_visto_y_lo_rehace_con_otros_ajustes() {
         use SourceState::{Live, Paused};
         let mut p = Pausa::default();
-        assert_eq!(
-            pintar(&mut p, &foto(Live, 7, 1), 1, 0.0),
-            Pintado::EnMarcha(7)
-        );
-        // Una foto vacía no sustituye a la buena.
-        assert_eq!(
-            pintar(&mut p, &foto(Live, 0, 1), 1, 0.1),
-            Pintado::EnMarcha(0)
-        );
-        assert_eq!(
-            pintar(&mut p, &foto(Paused, 9, 1), 1, 0.2),
-            Pintado::EnPausa(7)
-        );
-        assert_eq!(
-            pintar(&mut p, &foto(Paused, 9, 1), 3, 0.3),
-            Pintado::EnPausa(21)
-        );
+        assert_eq!(pintar(&mut p, &foto(Live, 7, 1), 1, 0.0), (7, false));
+        assert_eq!(pintar(&mut p, &foto(Paused, 9, 1), 1, 0.2), (7, true));
+        assert_eq!(pintar(&mut p, &foto(Paused, 9, 1), 3, 0.3), (21, true));
         // Otra sesión o fuente: lo que traiga la foto.
-        assert_eq!(
-            pintar(&mut p, &foto(Paused, 9, 2), 1, 0.4),
-            Pintado::EnPausa(9)
-        );
+        assert_eq!(pintar(&mut p, &foto(Paused, 9, 2), 1, 0.4), (9, true));
+        // Quedarse sin contenido también es lo último visto.
+        assert_eq!(pintar(&mut p, &foto(Live, 0, 2), 1, 0.5), (0, false));
+        assert_eq!(pintar(&mut p, &foto(Paused, 9, 2), 1, 0.6), (0, true));
+    }
+
+    #[test]
+    fn con_los_relojes_parados_vale_la_foto_de_la_pausa() {
+        use SourceState::{Live, Paused};
+        let mut p = Pausa::default();
+        pintar(&mut p, &foto(Live, 7, 1), 1, 0.0);
+        let mut parada = foto(Live, 8, 1);
+        parada.state.capabilities.driver_inputs = vantare_domain::Capability::WithData;
+        assert_eq!(pintar(&mut p, &parada, 1, 0.1), (8, false));
+        assert_eq!(pintar(&mut p, &foto(Paused, 9, 1), 1, 0.2), (9, true));
     }
 
     #[test]
     fn la_foto_del_anfitrion_no_se_copia() {
         let compartida = Arc::new(foto(SourceState::Live, 7, 1));
         let mut p = Pausa::default();
-        p.pintar(&compartida, &1, 0.0, |f, a| f.sequence * a, |v| *v > 0);
+        p.pintar(&compartida, &1, 0.0, |f, a| f.sequence * a);
         assert_eq!(Arc::strong_count(&compartida), 2);
     }
 
@@ -200,7 +211,7 @@ mod tests {
             pintar(&mut p, &foto(Lost, 0, 1), 1, vuelve - 0.1);
             assert_eq!(
                 pintar(&mut p, &foto(Paused, 9, 1), 1, vuelve),
-                Pintado::EnPausa(esperado)
+                (esperado, true)
             );
         }
     }

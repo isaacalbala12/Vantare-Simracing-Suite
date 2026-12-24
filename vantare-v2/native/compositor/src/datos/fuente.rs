@@ -1,10 +1,10 @@
 //! De dónde salen las fotos: la tubería del núcleo o la escena de demostración.
-use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::Value;
 use vantare_domain::Snapshot;
-use vantare_ipc::{Demand, Signal, Subscriber};
+use vantare_ipc::source::Watch;
+use vantare_ipc::{Demand, Photo, Signal, Subscriber};
 
 /// Escena incluida en el ejecutable para `--demo`.
 pub const DEMO: &str = include_str!("../../../ui/fixtures/relative-vantare.scene.json");
@@ -58,6 +58,8 @@ pub fn fotos_de_escena(texto: &str) -> Result<Vec<Snapshot>, String> {
 /// caer detiene la E/S y se une (`native/ipc/src/subscriber.rs:189`).
 pub struct Canal {
     suscriptor: Subscriber,
+    pedido: Demand,
+    vigia: Watch,
 }
 
 impl Canal {
@@ -72,21 +74,31 @@ impl Canal {
             None => vantare_ipc::default_pipe_name().map_err(|e| e.to_string())?,
         };
         let demanda = demanda_relativo();
-        let suscriptor =
-            Subscriber::connect_requested(&nombre, demanda, |_| true).map_err(|e| e.to_string())?;
-        Ok(Self { suscriptor })
+        let suscriptor = Subscriber::connect_requested(&nombre, demanda.clone(), |_| true)
+            .map_err(|e| e.to_string())?;
+        Ok(Self {
+            vigia: Watch::new(&suscriptor),
+            pedido: demanda,
+            suscriptor,
+        })
     }
 
     /// Cambia lo que se pide al núcleo (las señales de la disposición).
     pub fn pedir(&mut self, demanda: Demand) -> Result<(), String> {
         self.suscriptor
-            .set_demand(demanda)
-            .map_err(|e| e.to_string())
+            .set_demand(demanda.clone())
+            .map_err(|e| e.to_string())?;
+        self.vigia = Watch::new(&self.suscriptor);
+        self.pedido = demanda;
+        Ok(())
     }
 
-    /// Espera hasta `espera` la siguiente foto; `None` si no llega ninguna.
-    pub fn siguiente(&mut self, espera: Duration) -> Option<Arc<Snapshot>> {
-        self.suscriptor.next(espera)
+    /// Espera hasta `espera` la siguiente foto; `None` si no llega ninguna. Si el
+    /// núcleo calla demasiado, la última, caducada o sin fuente. Hay que llamarla
+    /// seguido: el silencio se cuenta aquí.
+    pub fn siguiente(&mut self, espera: Duration) -> Option<Photo> {
+        let llega = self.suscriptor.next_photo(espera);
+        self.vigia.look(&self.suscriptor, llega, &self.pedido)
     }
 
     /// Diagnóstico del host de overlays: el par habla otra versión

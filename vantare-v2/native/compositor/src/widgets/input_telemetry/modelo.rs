@@ -9,21 +9,17 @@
 use std::time::Duration;
 
 use serde_json::{Map, Value, json};
-use vantare_domain::format::{Language, Preferences};
+use vantare_domain::format::Preferences;
 use vantare_domain::input_telemetry::{Sample, SettingsPresentation, Trace, ViewModel};
 use vantare_domain::widget_settings::input_telemetry::Settings;
 use vantare_domain::{CarId, Snapshot, SourceState};
 
 use super::Momento;
-use crate::comun::pausa::{Foto, Pausa, Pintado};
+use crate::comun::obra::ajustado;
+use crate::comun::pausa::{Foto, Pausa, en_pausa};
 
 /// Nombres de los campos del modelo, en el orden del dominio.
 pub const PEDALES: [&str; 3] = ["embrague", "freno", "gas"];
-/// La receta no admite un alto que venga del modelo: el relleno mide la suma de
-/// estos bits (1, 2, 4… píxeles) que el modelo enciende. Caben 1023 píxeles.
-pub const BITS: usize = 10;
-/// Lo que tarda una barra en llegar a su nuevo valor.
-const TRANSICION_S: f64 = 0.08;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Ajustes {
@@ -42,15 +38,6 @@ impl Ajustes {
     pub fn segundos(&self) -> u8 {
         self.ajustes.history_seconds
     }
-
-    fn es(&self) -> bool {
-        self.prefs.language == Language::Es
-    }
-}
-
-/// Bordes a píxel entero, mitades hacia arriba: `efficiency::rect`.
-pub fn ajustado(v: f32, zoom: f32) -> f32 {
-    (v * zoom + 0.5).floor()
 }
 
 /// Altura de un porcentaje en la traza, en puntos.
@@ -62,56 +49,16 @@ pub fn altura(porcentaje: f32) -> f32 {
 type Identidad = (u64, u64, Option<CarId>);
 type Pedales = [Option<f64>; 3];
 
-/// Las barras van al nuevo valor en línea recta, como hoy.
-#[derive(Clone, Copy, Debug, Default)]
-struct Barras {
-    desde: Pedales,
-    hasta: Pedales,
-    empieza: Option<f64>,
-}
-
-impl Barras {
-    fn a(&self, ahora: f64) -> Pedales {
-        let parte = self
-            .empieza
-            .map_or(1.0, |t| ((ahora - t) / TRANSICION_S).clamp(0.0, 1.0));
-        std::array::from_fn(|i| {
-            self.hasta[i].map(|fin| {
-                // Solo es de dónde sale una barra que ya tiene dato.
-                let origen = self.desde[i].unwrap_or(0.0);
-                origen + (fin - origen) * parte
-            })
-        })
-    }
-
-    fn ir(&mut self, nuevos: Pedales, ahora: f64) {
-        if nuevos != self.hasta {
-            *self = Self {
-                desde: self.a(ahora),
-                hasta: nuevos,
-                empieza: Some(ahora),
-            };
-        } else if self.empieza.is_some_and(|t| ahora - t >= TRANSICION_S) {
-            self.empieza = None;
-        }
-    }
-}
-
 #[derive(Default)]
 pub struct Memoria {
     identidad: Option<Identidad>,
     traza: Trace,
     /// El `t` cero de la traza: el de su primera muestra.
     cero: Duration,
-    barras: Barras,
     pausa: Pausa<Ajustes, ViewModel>,
 }
 
 impl Memoria {
-    pub fn en_movimiento(&self) -> bool {
-        self.barras.empieza.is_some()
-    }
-
     pub fn pintar(&mut self, foto: &dyn Foto, a: &Ajustes, momento: Momento) -> Value {
         let identidad = (
             foto.epoch,
@@ -119,8 +66,8 @@ impl Memoria {
             foto.state.player.map(|p| p.car),
         );
         let otra = self.identidad.replace(identidad) != Some(identidad);
-        let en_pausa = foto.state.source_state == SourceState::Paused;
-        if !en_pausa {
+        let parada = foto.state.source_state == SourceState::Paused;
+        if !parada {
             self.seguir_traza(foto, a);
         } else if otra {
             // Abierto ya en pausa (u otra carrera): lo que trae la foto, una vez.
@@ -129,33 +76,14 @@ impl Memoria {
             self.seguir_traza(&viva, a);
         }
         let calcular = |f: &Snapshot, a: &Ajustes| a.ajustes.project(f, a.prefs);
-        let pintado = self.pausa.pintar(foto, a, momento.ahora, calcular, |vm| {
-            vm.pedals.iter().any(Option::is_some)
-                || [&vm.gear, &vm.speed, &vm.rpm]
-                    .iter()
-                    .any(|t| *t != vantare_domain::format::PLACEHOLDER)
-        });
-        let (vm, pausa) = match pintado {
-            Pintado::EnMarcha(vm) => (vm, false),
-            Pintado::EnPausa(vm) => (vm, true),
-        };
-        if otra || pausa || momento.reducido {
-            self.barras = Barras {
-                desde: vm.pedals,
-                hasta: vm.pedals,
-                empieza: None,
-            };
-        } else {
-            self.barras.ir(vm.pedals, momento.ahora);
-        }
-        let mut m = modelo(&vm, self.barras.a(momento.ahora), momento.zoom);
+        let (vm, pausa) = self.pausa.pintar(foto, a, momento.ahora, calcular);
+        let mut m = modelo(&vm, momento.zoom);
         self.poner_traza(&mut m, &vm, a, momento.zoom);
+        let mut m = Value::Object(m);
         if pausa {
-            m.insert("pausa".into(), json!(true));
-            let dice = if a.es() { "EN PAUSA" } else { "PAUSED" };
-            m.insert("pausa_texto".into(), json!(dice));
+            en_pausa(&mut m, a.prefs);
         }
-        Value::Object(m)
+        m
     }
 
     fn seguir_traza(&mut self, foto: &Snapshot, a: &Ajustes) {
@@ -212,16 +140,13 @@ fn historia<'a>(muestras: impl Iterator<Item = (f64, &'a Sample)>, con_embrague:
     Value::Array(fila)
 }
 
-fn modelo(vm: &ViewModel, barras: Pedales, zoom: f32) -> Map<String, Value> {
+fn modelo(vm: &ViewModel, zoom: f32) -> Map<String, Value> {
     let mut m = Map::new();
-    for (pedal, valor) in PEDALES.iter().zip(barras) {
+    for (pedal, valor) in PEDALES.iter().zip(vm.pedals) {
         let alto = valor.map_or(0.0, |v| {
             ajustado(74.0, zoom) - ajustado(74.0 - 64.0 * v as f32 / 100.0, zoom)
         });
-        let alto = (alto as u32).min((1 << BITS) - 1);
-        for i in 0..BITS {
-            m.insert(format!("{pedal}_{i}"), json!(alto >> i & 1 == 1));
-        }
+        m.insert(format!("{pedal}_largo"), json!(alto));
     }
     m.extend(
         [
@@ -246,7 +171,7 @@ fn modelo(vm: &ViewModel, barras: Pedales, zoom: f32) -> Map<String, Value> {
 /// Sin datos o sin acceso: el texto, donde van los avisos.
 pub fn modelo_de_texto(texto: &str, a: &Ajustes) -> Value {
     let vm = a.ajustes.project(&Snapshot::default(), a.prefs);
-    let mut m = modelo(&vm, vm.pedals, 1.0);
+    let mut m = modelo(&vm, 1.0);
     if !texto.is_empty() {
         m.insert("aviso".into(), json!(texto));
     }

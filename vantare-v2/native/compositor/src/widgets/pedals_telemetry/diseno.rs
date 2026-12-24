@@ -4,8 +4,8 @@
 use serde_json::{Value, json};
 use vantare_domain::widget_settings::look::{Accent, Tone};
 
-use super::modelo::{Ajustes, BITS, PEDALES, ajustado};
-use crate::comun::obra::{Diseno, Obra, alfa, con, texto};
+use super::modelo::{Ajustes, PEDALES};
+use crate::comun::obra::{Diseno, Obra, ajustado, alfa, con, texto};
 use crate::comun::vantare;
 
 pub const ANCHO: f32 = 380.0;
@@ -13,15 +13,6 @@ pub const ALTO: f32 = 64.0;
 const CONTRATO: &str = include_str!("instrumentos.modelo.json");
 const COLORES: [&str; 3] = ["#4f8ef7", "#e14a54", "#22c55e"];
 const GRIS: &str = "#6e6668";
-
-/// Caja absoluta con los bordes a píxel entero.
-fn cuadro(o: &Obra, [x, y, ancho, alto]: [f32; 4]) -> Value {
-    let px = |v: f32| ajustado(v, o.zoom);
-    json!({
-        "posicion": "absoluta", "izquierda": px(x), "arriba": px(y),
-        "ancho": px(x + ancho) - px(x), "alto": px(y + alto) - px(y),
-    })
-}
 
 /// Un texto solo en su capa: cambia sin repintar lo demás.
 fn suelto(o: &Obra, id: &str, dice: &str, [x, y, ancho, alto]: [f32; 4], estilo: Value) -> Value {
@@ -34,39 +25,28 @@ fn suelto(o: &Obra, id: &str, dice: &str, [x, y, ancho, alto]: [f32; 4], estilo:
     })
 }
 
-/// Un pedal: su letra, el hueco, el relleno (lo que suman sus bits) y el número.
+/// Un pedal: su letra, el hueco, el relleno (va en 60 ms, en línea recta) y el número.
 fn pedal(o: &Obra, a: &Ajustes, i: usize) -> [Value; 3] {
     let nombre = PEDALES[i];
     let y = 10.0 + i as f32 * 16.0;
-    let letra = if a.es() {
+    let letra = if a.prefs.es() {
         ["E", "F", "A"]
     } else {
         ["C", "B", "T"]
     }[i];
     let display = o.n("fonts.display_baseline");
-    let sitio = cuadro(o, [90.0, y + 2.0, 188.0, 8.0]);
-    let ancho = ajustado(278.0, o.zoom) - ajustado(90.0, o.zoom);
-    let bits: Vec<Value> = (0..BITS)
-        .map(|b| (b, (1_u32 << b) as f32))
-        .filter(|(_, mide)| *mide <= ancho)
-        .map(|(b, mide)| {
-            json!({
-                "tipo": "caja", "id": format!("bit_{b}"),
-                "estilo": { "ancho": 0, "encoger": 0 },
-                "estados": [{ "cuando": format!("{nombre}_{b}"), "estilo": { "ancho": mide } }],
-            })
-        })
-        .collect();
+    let sitio = o.cuadro([90.0, y + 2.0, 188.0, 8.0], 4.0, alfa("#ffffff", 0.08));
     let barra = json!({
         "tipo": "caja", "id": nombre, "capa": true,
-        "estilo": con(sitio.clone(), json!({ "radio": o.px(4.0), "fondo": alfa("#ffffff", 0.08) })),
+        "estilo": sitio,
         "hijos": [{
-            "tipo": "caja", "id": "relleno",
+            "tipo": "barra", "id": "relleno", "crece": "derecha",
             "estilo": {
-                "posicion": "absoluta", "izquierda": 0, "arriba": 0, "alto": sitio["alto"],
-                "direccion": "fila", "radio": o.px(4.0), "fondo": COLORES[i],
+                "posicion": "absoluta", "izquierda": 0, "arriba": 0,
+                "ancho": sitio["ancho"], "alto": sitio["alto"],
+                "radio": o.px(4.0), "fondo": COLORES[i], "largo": format!("{{{nombre}_largo}}"),
             },
-            "hijos": bits,
+            "transiciones": { "largo": { "duracion": 60, "curva": "lineal" } },
         }],
     });
     [
@@ -100,9 +80,13 @@ pub fn diseno(a: &Ajustes, zoom: f32) -> Diseno {
         json!({ "tipo": o.display(36.0, 0.0, 32.0), "color": o.c("text"), "alinear_texto": "centro" }),
     );
     marcha["hijos"][0]["estados"] = json!([{ "cuando": "antiguos", "estilo": { "color": GRIS } }]);
+    let px = |v: f32| ajustado(v, o.zoom);
     let volante = json!({
         "tipo": "imagen", "id": "volante", "recurso": "volante",
-        "estilo": con(cuadro(&o, [320.0, 2.0, 40.0, 40.0]), json!({ "giro": "{giro}" })),
+        "estilo": {
+            "posicion": "absoluta", "izquierda": px(320.0), "arriba": px(2.0),
+            "ancho": px(360.0) - px(320.0), "alto": px(42.0) - px(2.0), "giro": "{giro}",
+        },
         "estados": [{ "cuando": "antiguos", "estilo": { "opacidad": 0.55 } }],
     });
     let mut hijos = vec![

@@ -357,7 +357,7 @@ fn pie(o: &Obra, a: &Ajustes, ancho: f32) -> Value {
     let derecha = |id: &str, campo: &str| vantare::pie_derecha(o, ancho, (id, campo));
     let variante_pie =
         |nombre: &str, hijos: Vec<Value>| vantare::variante_pie(o, ancho, nombre, &hijos);
-    let es = a.prefs.language == vantare_domain::format::Language::Es;
+    let es = a.prefs.es();
     let pastilla = o.g("pill_height");
     let leyenda_pildora = |id: &str, contenido: &str, cual: &str| {
         texto(

@@ -5,16 +5,16 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use vantare_domain::Snapshot;
 use vantare_domain::motion_policy::MotionPolicy;
-use vantare_ipc::Demand;
 use vantare_ipc::layout::{Document, Layout, Presentation};
 use vantare_ipc::relevo::EnlaceMotor;
+use vantare_ipc::{Demand, Photo};
 use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
 };
 
 use super::derechos::Derechos;
+use super::lienzo::Taller;
 use super::mesa::{Cesion, Mesa, Turno};
 use super::opciones::Opciones;
 use super::pantallas::{Ventanas, monitores};
@@ -30,16 +30,18 @@ use crate::plataforma::{Avisador, Bucle, Suceso, reloj};
 const REVISION: f64 = 0.25;
 /// Cada cuánto se mira si el programa actual ya ha soltado lo cedido.
 const ESPERA_ACUSE: f64 = 0.05;
+/// Cada cuánto se mira una tecla elegida, como el programa actual.
+const TECLA: f64 = 0.032;
 /// Cada cuánto se repinta lo mismo para que la plataforma mire la gráfica.
 const VIGILANCIA: f64 = 0.5;
 
 /// Lo que comparten el bucle y el hilo que lee la tubería. Una sola lectura y
 /// una sola descompresión por foto: los widgets reciben el mismo `Arc`.
 #[derive(Default)]
-struct Buzon {
-    foto: Mutex<Option<Arc<Snapshot>>>,
+pub(super) struct Buzon {
+    pub(super) foto: Mutex<Option<Photo>>,
     demanda: Mutex<Option<Demand>>,
-    cerrar: AtomicBool,
+    pub(super) cerrar: AtomicBool,
     incompatible: AtomicBool,
 }
 
@@ -122,8 +124,8 @@ struct Rodaje {
     siguiente: f64,
 }
 
-struct Programa {
-    mesa: Mesa<Ventanas>,
+pub(super) struct Programa<T: Taller> {
+    pub(super) mesa: Mesa<T>,
     documento: Option<Document>,
     presentacion: Option<Presentation>,
     apariencia: Option<PathBuf>,
@@ -132,7 +134,8 @@ struct Programa {
     rodaje: Option<Rodaje>,
     calendario: Option<Calendario>,
     producto: bool,
-    buzon: Arc<Buzon>,
+    pub(super) buzon: Arc<Buzon>,
+    pub(super) monitores: fn() -> Vec<Monitor>,
     pantallas_cambiadas: bool,
 }
 
@@ -235,17 +238,14 @@ pub fn ejecutar(o: &Opciones) -> Result<(), String> {
         })
         .transpose()?;
     let mut programa = Programa {
-        mesa,
         documento,
         presentacion,
         apariencia: std::env::var_os("VANTARE_APPEARANCE_FILE").map(PathBuf::from),
-        aviso_apariencia: String::new(),
         derechos,
         rodaje,
         calendario: ruta.as_deref().map(Calendario::junto_a),
         producto: o.comunes.producto,
-        buzon,
-        pantallas_cambiadas: false,
+        ..Programa::nuevo(mesa, buzon)
     };
     programa.correr(&bucle, lector.as_ref())?;
     programa.buzon.cerrar.store(true, Ordering::Relaxed);
@@ -258,21 +258,45 @@ pub fn ejecutar(o: &Opciones) -> Result<(), String> {
     Ok(())
 }
 
-impl Programa {
-    fn correr(&mut self, bucle: &Bucle, lector: Option<&JoinHandle<()>>) -> Result<(), String> {
+impl<T: Taller> Programa<T> {
+    /// Sin ficheros, derechos ni calendario.
+    pub(super) fn nuevo(mesa: Mesa<T>, buzon: Arc<Buzon>) -> Self {
+        Self {
+            mesa,
+            documento: None,
+            presentacion: None,
+            apariencia: None,
+            aviso_apariencia: String::new(),
+            derechos: None,
+            rodaje: None,
+            calendario: None,
+            producto: false,
+            buzon,
+            monitores,
+            pantallas_cambiadas: false,
+        }
+    }
+
+    pub(super) fn correr(
+        &mut self,
+        bucle: &Bucle,
+        lector: Option<&JoinHandle<()>>,
+    ) -> Result<(), String> {
         let mut siguiente_revision = 0.0;
         let mut siguiente_vigilancia = 0.0;
         let mut turno = Turno::default();
         while !self.buzon.cerrar.load(Ordering::Relaxed) {
             let ahora = reloj().map_err(|e| e.to_string())?.0;
             if let Some(foto) = self.recoger(ahora) {
-                self.mesa.llega(&foto, ahora, Instant::now());
+                self.mesa.traer(&foto.demand);
+                self.mesa.llega(&foto.snapshot, ahora, Instant::now());
             }
             if ahora >= siguiente_revision {
                 siguiente_revision = ahora + REVISION;
                 self.revisar(ahora);
             }
             let (documento, producto) = (self.documento.as_ref(), self.producto);
+            let monitores = self.monitores;
             self.mesa.recuperar(ahora, || {
                 let pantallas = monitores();
                 let layout = disposicion_actual(documento, producto, &pantallas);
@@ -288,6 +312,9 @@ impl Programa {
             let datos = !self.buzon.incompatible.load(Ordering::Relaxed)
                 && lector.is_some_and(|hilo| !hilo.is_finished());
             let esperando = self.mesa.relevar(datos, ahora);
+            let con_tecla = self
+                .mesa
+                .teclas(&vantare_ipc::shortcut::function_key_down, ahora);
             self.mesa.pintar(ahora);
             if self.mesa.hay_fallo() {
                 continue;
@@ -295,6 +322,9 @@ impl Programa {
             let mut limite = siguiente_revision.min(siguiente_vigilancia);
             if esperando {
                 limite = limite.min(ahora + ESPERA_ACUSE);
+            }
+            if con_tecla {
+                limite = limite.min(ahora + TECLA);
             }
             if let Some(r) = &self.rodaje {
                 limite = limite.min(r.siguiente);
@@ -337,7 +367,7 @@ impl Programa {
         Ok(())
     }
 
-    fn recoger(&mut self, ahora: f64) -> Option<Arc<Snapshot>> {
+    fn recoger(&mut self, ahora: f64) -> Option<Photo> {
         if let Some(r) = self.rodaje.as_mut().filter(|r| ahora >= r.siguiente) {
             if f64::from(r.indice) * demo::PASO_S >= demo::DURACION_S {
                 r.indice = 0;
@@ -346,7 +376,7 @@ impl Programa {
             let foto = r.demo.foto(f64::from(r.indice) * demo::PASO_S);
             r.indice += 1;
             r.siguiente = ahora + demo::PASO_S;
-            return Some(Arc::new(foto));
+            return Some(Photo::full(Arc::new(foto)));
         }
         self.buzon.foto.lock().ok().and_then(|mut b| b.take())
     }
@@ -363,7 +393,7 @@ impl Programa {
         }
         let pantallas = std::mem::take(&mut self.pantallas_cambiadas);
         if cambiada || pantallas {
-            let monitores = monitores();
+            let monitores = (self.monitores)();
             let layout = disposicion_actual(self.documento.as_ref(), self.producto, &monitores);
             self.mesa.disponer(layout, monitores, pantallas, ahora);
             if let Ok(mut pedida) = self.buzon.demanda.lock() {

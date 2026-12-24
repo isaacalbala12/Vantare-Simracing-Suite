@@ -1,7 +1,7 @@
 //! La receta validada y las fuentes, dentro del ejecutable.
 use super::diseno::diseno;
 use super::modelo::Ajustes;
-use crate::receta::{self, Carga};
+use crate::receta::Carga;
 use vantare_domain::format::Preferences;
 use vantare_domain::widget_settings::relative::Settings;
 
@@ -52,18 +52,5 @@ pub fn receta() -> Result<Carga, String> {
 
 /// Receta del Relative para estos ajustes y este zoom, validada.
 pub fn receta_de(ajustes: &Ajustes, zoom: f32) -> Result<Carga, String> {
-    let d = diseno(ajustes, zoom);
-    receta::cargar_con_fuentes(
-        ("relativo.receta.json", &d.receta),
-        ("vantare.sistema.json", &d.sistema),
-        ("relativo.modelo.json", d.contrato),
-        &["Inter", "Rajdhani", "Space Mono"],
-    )
-    .map_err(|errores| {
-        errores
-            .iter()
-            .map(ToString::to_string)
-            .collect::<Vec<_>>()
-            .join("\n")
-    })
+    diseno(ajustes, zoom).cargar("relativo", &[])
 }

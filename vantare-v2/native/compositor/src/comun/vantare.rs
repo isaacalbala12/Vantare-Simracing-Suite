@@ -149,6 +149,15 @@ pub fn frenada(ms: f32) -> Value {
     json!({ "duracion": ms, "curva": [1.0 / 3.0, 1, 2.0 / 3.0, 1] })
 }
 
+/// La clase de un coche para `$color.clase.{campo}`.
+pub fn clase_de(nombre: &str) -> &'static str {
+    let nombre = nombre.to_lowercase();
+    ["hyper", "lmp", "gt"]
+        .into_iter()
+        .find(|c| nombre.contains(c))
+        .unwrap_or("otra")
+}
+
 /// Franja de aviso (`Kit::band`); sin aviso solo queda el margen superior.
 pub fn franja(o: &Obra, ancho: f32) -> Value {
     let alto = o.g("banner_height");

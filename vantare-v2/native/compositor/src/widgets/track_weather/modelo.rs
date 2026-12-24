@@ -1,13 +1,14 @@
 //! Los textos de cada foto (`native/ui/src/track_weather/mod.rs`).
 use serde_json::{Value, json};
 use vantare_domain::Snapshot;
-use vantare_domain::format::{Language, PLACEHOLDER, Preferences};
+use vantare_domain::format::{PLACEHOLDER, Preferences};
 use vantare_domain::track_weather::{self, Status, ViewModel};
 use vantare_domain::widget_settings::track_weather::Settings;
 
 use super::Momento;
 use super::diseno::{ALTO_BARRA, ancho_barra};
-use crate::comun::pausa::{Foto, Pausa, Pintado};
+use crate::comun::obra::lineas;
+use crate::comun::pausa::{Foto, Pausa, letrero};
 
 /// Los ajustes del usuario. `showAmbient`, `showTrack`, `showRain` y `showWind`
 /// se guardan, pero no hacen nada, como en el programa actual
@@ -24,14 +25,6 @@ impl Ajustes {
             vertical: ajustes.normalized().vertical,
             prefs,
         }
-    }
-
-    pub fn es(&self) -> bool {
-        self.prefs.language == Language::Es
-    }
-
-    fn dice(&self, es: &'static str, en: &'static str) -> &'static str {
-        if self.es() { es } else { en }
     }
 }
 
@@ -64,13 +57,8 @@ pub struct Memoria {
 
 impl Memoria {
     pub fn pintar(&mut self, foto: &dyn Foto, a: &Ajustes, momento: Momento) -> Value {
-        let pintado = self.pausa.pintar(foto, a, momento.ahora, calcular, |c| {
-            c.vm.status == Status::Ready
-        });
-        match pintado {
-            Pintado::EnMarcha(c) => modelo(&c, false, a, momento.zoom),
-            Pintado::EnPausa(c) => modelo(&c, true, a, momento.zoom),
-        }
+        let (c, pausa) = self.pausa.pintar(foto, a, momento.ahora, calcular);
+        modelo(&c, pausa, a, momento.zoom)
     }
 }
 
@@ -132,12 +120,12 @@ fn modelo(c: &Contenido, pausa: bool, a: &Ajustes, zoom: f32) -> Value {
     let estado = if vm.status != Status::Ready {
         vm.status_text
     } else if mojada {
-        a.dice("PISTA MOJADA", "WET TRACK")
+        a.prefs.dice("PISTA MOJADA", "WET TRACK")
     } else if agua.is_some() {
-        a.dice("SECO", "DRY")
+        a.prefs.dice("SECO", "DRY")
     } else {
         // Hoy dice «SECO» también sin saberlo.
-        a.dice("PISTA SIN DATOS", "NO TRACK DATA")
+        a.prefs.dice("PISTA SIN DATOS", "NO TRACK DATA")
     };
     let pista = cifra(vm, 0)
         .split_whitespace()
@@ -154,14 +142,14 @@ fn modelo(c: &Contenido, pausa: bool, a: &Ajustes, zoom: f32) -> Value {
     };
     let esperando = !a.vertical && matches!(vm.status, Status::Missing | Status::Disconnected);
     let espera = if esperando {
-        a.dice("Esperando a LMU", "Waiting for LMU")
+        a.prefs.dice("Esperando a LMU", "Waiting for LMU")
     } else {
         ""
     };
     json!({
         "en_garaje": false,
         "pausa": pausa,
-        "pausa_texto": if pausa { a.dice("EN PAUSA", "PAUSED") } else { "" },
+        "pausa_texto": letrero(pausa, a.prefs),
         "esperando": esperando,
         "espera_1": espera,
         "espera_2": "",
@@ -176,7 +164,7 @@ fn modelo(c: &Contenido, pausa: bool, a: &Ajustes, zoom: f32) -> Value {
         "con_flecha": con_flecha,
         "flecha": c.rumbo.filter(|_| con_flecha).map(flecha).unwrap_or_default(),
         "agua": if agua == Some(0) && !a.vertical {
-            a.dice("Seca", "Dry")
+            a.prefs.dice("Seca", "Dry")
         } else {
             cifra(vm, 4)
         },
@@ -185,30 +173,15 @@ fn modelo(c: &Contenido, pausa: bool, a: &Ajustes, zoom: f32) -> Value {
     })
 }
 
-/// El aviso en hasta cuatro líneas: la columna es estrecha.
-fn en_lineas(texto: &str, letras: usize) -> [String; 4] {
-    let mut lineas: [String; 4] = Default::default();
-    let mut cual = 0;
-    for palabra in texto.split_whitespace() {
-        let largo = lineas[cual].chars().count();
-        if largo > 0 && largo + 1 + palabra.chars().count() > letras && cual < 3 {
-            cual += 1;
-        }
-        if !lineas[cual].is_empty() {
-            lineas[cual].push(' ');
-        }
-        lineas[cual].push_str(palabra);
-    }
-    lineas
-}
-
 /// Sin datos o sin acceso: solo el texto, donde se espera al simulador.
 pub fn modelo_de_texto(texto: &str, a: &Ajustes) -> Value {
     let mut m = modelo(&calcular(&Snapshot::default(), a), false, a, 1.0);
     if !texto.is_empty() {
         m["esperando"] = json!(true);
-        let lineas = en_lineas(texto, if a.vertical { 17 } else { 36 });
-        for (i, linea) in lineas.iter().enumerate() {
+        // La columna es estrecha.
+        let caben = if a.vertical { 17 } else { 36 };
+        m["espera_1"] = json!("");
+        for (i, linea) in lineas(texto, caben, 4).iter().enumerate() {
             m[format!("espera_{}", i + 1)] = json!(linea);
         }
     }

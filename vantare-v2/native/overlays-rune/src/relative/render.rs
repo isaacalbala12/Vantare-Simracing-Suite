@@ -406,6 +406,7 @@ pub(super) fn header_values(state: &Painter) -> [String; 6] {
         .map(|b| match b {
             Banner::FullCourseYellow => "FCY".into(),
             Banner::LocalYellow(_) => state.labels.yellow.clone(),
+            Banner::OutOfDate => if es { "Datos antiguos" } else { "Data out of date" }.into(),
             Banner::InPits => if es { "En boxes" } else { "In the pits" }.into(),
         })
         .unwrap_or_default();
@@ -927,7 +928,7 @@ fn banner(state: &Painter) -> El {
     let pad = state.options.variant(s).padding_x;
     let (fill, ink, line) = match state.board.banner {
         Some(Banner::FullCourseYellow) => (c.fcy_fill, c.fcy_text, None),
-        Some(Banner::LocalYellow(_)) => (c.yellow_fill, c.yellow_text, Some(c.yellow_line)),
+        Some(Banner::LocalYellow(_) | Banner::OutOfDate) => (c.yellow_fill, c.yellow_text, Some(c.yellow_line)),
         _ => (c.stops_fill, c.text, Some(c.line)),
     };
     let mut node = el()

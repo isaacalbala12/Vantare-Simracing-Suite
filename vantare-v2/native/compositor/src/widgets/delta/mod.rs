@@ -8,7 +8,7 @@ use vantare_domain::widget_settings::{Kind, Settings, delta};
 
 use super::{Definicion, Momento, Widget};
 use crate::comun::pausa::Foto;
-use crate::receta::{self, Carga};
+use crate::receta::Carga;
 
 mod diseno;
 mod eficiencia;
@@ -64,19 +64,7 @@ impl Widget for Delta {
             Look::Eficiencia => eficiencia::diseno(&self.ajustes, zoom),
             Look::Vantare => diseno::diseno(&self.ajustes, zoom),
         };
-        receta::cargar_con_fuentes(
-            ("delta.receta.json", &d.receta),
-            ("delta.sistema.json", &d.sistema),
-            ("delta.modelo.json", d.contrato),
-            &["Inter", "Rajdhani", "Space Mono"],
-        )
-        .map_err(|errores| {
-            errores
-                .iter()
-                .map(ToString::to_string)
-                .collect::<Vec<_>>()
-                .join("\n")
-        })
+        d.cargar("delta", &[])
     }
 
     fn modelo(&mut self, foto: &dyn Foto, momento: Momento) -> Value {

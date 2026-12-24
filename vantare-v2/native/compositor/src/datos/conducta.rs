@@ -3,9 +3,9 @@
 //! hace `--producto`. Sin Windows ni gráficos.
 use std::time::Instant;
 
-use vantare_domain::Snapshot;
 use vantare_domain::performance::{Cadence, Preferences as Rendimiento};
 use vantare_domain::widget_settings::Kind;
+use vantare_domain::{Snapshot, SourceState};
 use vantare_ipc::layout::{Instance, Layout};
 use vantare_ipc::widget_demand::SettingsDemand as _;
 use vantare_ipc::{Demand, Signal};
@@ -18,9 +18,49 @@ use crate::escena::capas::{Lote, Operacion, Propiedad};
 pub struct Ritmo {
     cadencia: Cadence,
     rendimiento: Rendimiento,
+    /// Le tocaba en la foto anterior y ha dejado paso.
+    cede: bool,
+}
+
+/// Las tablas: calcularlas y pintarlas cuesta más que todo lo demás junto.
+fn pesa(tipo: Kind) -> bool {
+    matches!(
+        tipo,
+        Kind::Standings | Kind::Relative | Kind::MulticlassRelative | Kind::BroadcastTower
+    )
 }
 
 impl Ritmo {
+    /// Todos van en el mismo hilo, y cuatro tablas en la misma vuelta retrasan a los
+    /// de 60 veces por segundo: la que coincide con otra (`ocupada`) espera a la foto
+    /// siguiente, una sola vez, y así acaba cada una en la suya. Solo en marcha: en
+    /// pausa las fotos llegan despacio.
+    pub fn toca_repartido(
+        &mut self,
+        layout: &Layout,
+        instancia: &Instance,
+        foto: &Snapshot,
+        cambia_visibilidad: bool,
+        ahora: Instant,
+        ocupada: &mut bool,
+    ) -> bool {
+        let antes = self.cadencia.clone();
+        if !self.toca_a(layout, instancia, foto, cambia_visibilidad, ahora) {
+            return false;
+        }
+        if !pesa(instancia.settings.kind()) {
+            return true;
+        }
+        let en_marcha = antes.follows((foto.epoch, foto.state.source_state))
+            && foto.state.source_state == SourceState::Live;
+        self.cede = *ocupada && en_marcha && !cambia_visibilidad && !self.cede;
+        if self.cede {
+            self.cadencia = antes;
+        }
+        *ocupada |= !self.cede;
+        !self.cede
+    }
+
     /// Si esta foto se pinta. Aparecer o desaparecer no espera turno.
     pub fn toca(
         &mut self,
@@ -358,6 +398,57 @@ mod tests {
         layout.performance.widgets.insert("relative".into(), 1);
         assert!(ritmo.toca(&layout, &foto, false, despues));
         assert!(!ritmo.toca(&layout, &foto, false, despues + Duration::from_millis(500)));
+    }
+
+    /// Las cuatro tablas y los pedales, a sesenta fotos por segundo.
+    #[test]
+    fn las_tablas_se_reparten_y_ninguna_pierde_su_ritmo() {
+        let tipos = [
+            Kind::Standings,
+            Kind::Relative,
+            Kind::Pedals,
+            Kind::MulticlassRelative,
+            Kind::BroadcastTower,
+        ];
+        let layout = con(tipos
+            .iter()
+            .map(|t| instancia(t.name(), Settings::default_for(*t)))
+            .collect());
+        let mut foto = fuente::fotos_de_escena(fuente::DEMO)
+            .expect("demo")
+            .remove(0);
+        foto.state.source_state = SourceState::Live;
+        let inicio = Instant::now();
+        let mut ritmos = tipos.map(|_| Ritmo::default());
+        let mut veces = tipos.map(|_| 0);
+        let mut vuelta = |foto: &Snapshot, n: u64| {
+            let mut ocupada = false;
+            let mut tablas = 0;
+            for (i, r) in ritmos.iter_mut().enumerate() {
+                let ahora = inicio + Duration::from_micros(n * 16_667);
+                let suya = &layout.instances[i];
+                if r.toca_repartido(&layout, suya, foto, false, ahora, &mut ocupada) {
+                    veces[i] += 1;
+                    tablas += usize::from(pesa(tipos[i]));
+                }
+            }
+            (tablas, veces)
+        };
+        assert_eq!(vuelta(&foto, 0).0, 4, "la primera foto no espera");
+        let mut juntas = 0;
+        for i in 1..=600_u64 {
+            let (tablas, _) = vuelta(&foto, i);
+            assert!(i < 60 || tablas <= 2, "{tablas} tablas en la foto {i}");
+            juntas += usize::from(i >= 60 && tablas > 1);
+        }
+        assert!(juntas < 30, "{juntas} vueltas de 540 con dos");
+        let (_, veces) = vuelta(&foto, 601);
+        for (tipo, veces) in tipos.iter().zip(veces) {
+            assert!(veces >= 115, "{tipo:?}: {veces} en diez segundos");
+        }
+        // Pausar no espera turno.
+        foto.state.source_state = SourceState::Paused;
+        assert_eq!(vuelta(&foto, 602).0, 4);
     }
 
     #[test]

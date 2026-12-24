@@ -20,7 +20,7 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 use vantare_domain::Snapshot;
-use vantare_domain::format::{Language, Preferences};
+use vantare_domain::format::Preferences;
 use vantare_domain::standings::{Board, Content, project_cached};
 use vantare_domain::widget_session::Session;
 use vantare_domain::widget_settings::look::Look;
@@ -29,8 +29,8 @@ use vantare_domain::widget_settings::{Kind, Settings};
 
 use super::{Definicion, Momento, Widget};
 use crate::comun::obra::{Diseno, PAUSA};
-use crate::comun::pausa::{Foto, Pausa, Pintado};
-use crate::receta::{self, Carga};
+use crate::comun::pausa::{Foto, Pausa, en_pausa};
+use crate::receta::Carga;
 
 mod diseno;
 mod eficiencia;
@@ -105,10 +105,6 @@ impl Ajustes {
         }
     }
 
-    fn es(&self) -> bool {
-        self.prefs.language == Language::Es
-    }
-
     fn pagina(&self, sesion: Session) -> usize {
         let cual = Session::ALL.iter().position(|s| *s == sesion).unwrap_or(2);
         self.de_sesion[cual]
@@ -116,8 +112,8 @@ impl Ajustes {
 
     fn diseno(&self, pagina: usize, zoom: f32) -> Diseno {
         match &self.paginas[pagina].0 {
-            Pagina::Vantare(a) => diseno::diseno(a, self.es(), zoom),
-            Pagina::Eficiencia(a) => eficiencia::diseno(a, self.es(), zoom),
+            Pagina::Vantare(a) => diseno::diseno(a, self.prefs.es(), zoom),
+            Pagina::Eficiencia(a) => eficiencia::diseno(a, self.prefs.es(), zoom),
         }
     }
 }
@@ -179,7 +175,7 @@ impl Clasificacion {
     }
 
     fn pintar(&mut self, c: &Contenido, momento: Momento, quieta: bool) -> Value {
-        let es = self.ajustes.es();
+        let es = self.ajustes.prefs.es();
         let quieta = quieta || momento.reducido;
         self.pagina = c.pagina;
         match &self.ajustes.paginas[c.pagina].0 {
@@ -219,21 +215,10 @@ impl Widget for Clasificacion {
     }
 
     fn receta(&self, zoom: f32) -> Result<Carga, String> {
-        let d = self.ajustes.diseno(self.pagina, zoom);
-        receta::cargar_con_recursos(
-            ("clasificacion.receta.json", &d.receta),
-            ("clasificacion.sistema.json", &d.sistema),
-            ("clasificacion.modelo.json", d.contrato),
-            &["Inter", "Rajdhani", "Space Mono"],
+        self.ajustes.diseno(self.pagina, zoom).cargar(
+            "clasificacion",
             &[("marca", include_bytes!("marca-24.png"))],
         )
-        .map_err(|errores| {
-            errores
-                .iter()
-                .map(ToString::to_string)
-                .collect::<Vec<_>>()
-                .join("\n")
-        })
     }
 
     fn version_de_receta(&self) -> usize {
@@ -242,27 +227,15 @@ impl Widget for Clasificacion {
 
     fn modelo(&mut self, foto: &dyn Foto, momento: Momento) -> Value {
         let mut pausa = std::mem::take(&mut self.pausa);
-        let hecho = pausa.pintar(
-            foto,
-            &self.ajustes,
-            momento.ahora,
-            |foto, ajustes| self.calcular(foto, ajustes),
-            |c| c.tablero.groups.iter().any(|g| !g.rows.is_empty()),
-        );
+        let (c, quieta) = pausa.pintar(foto, &self.ajustes, momento.ahora, |foto, ajustes| {
+            self.calcular(foto, ajustes)
+        });
         self.pausa = pausa;
-        match hecho {
-            Pintado::EnMarcha(c) => self.pintar(&c, momento, false),
-            Pintado::EnPausa(c) => {
-                let mut m = self.pintar(&c, momento, true);
-                m["pausa"] = json!(true);
-                m["pausa_texto"] = json!(if self.ajustes.es() {
-                    "EN PAUSA"
-                } else {
-                    "PAUSED"
-                });
-                m
-            }
+        let mut m = self.pintar(&c, momento, quieta);
+        if quieta {
+            en_pausa(&mut m, self.ajustes.prefs);
         }
+        m
     }
 
     fn sin_datos(&self, texto: &str) -> Value {
@@ -270,7 +243,7 @@ impl Widget for Clasificacion {
         let pagina = self.pagina;
         let (ajustes, contenido) = &self.ajustes.paginas[pagina];
         let tablero = project_cached(&vacio, self.ajustes.prefs, contenido, None);
-        let es = self.ajustes.es();
+        let es = self.ajustes.prefs.es();
         match ajustes {
             Pagina::Vantare(a) => {
                 let mut m = modelo::modelo(&tablero, a, es);

@@ -11,6 +11,7 @@ use vantare_domain::widget_settings::standings::{Settings, vantare_template};
 use vantare_domain::{SourceState, TyreCompound};
 
 use super::diseno;
+use crate::comun::vantare::clase_de;
 
 /// Cuánto se mantiene un destello; la transición de color sube y baja en otro tanto.
 const DESTELLO_S: f64 = 0.7;
@@ -222,15 +223,6 @@ fn filas_que_caben(b: &Board, a: &Ajustes) -> Vec<(usize, usize)> {
         }
         limite -= 1;
     }
-}
-
-/// Clase de color del kit Vantare (`styles/vantare.json`).
-fn clase_de(nombre: &str) -> &'static str {
-    let nombre = nombre.to_lowercase();
-    ["hyper", "lmp", "gt"]
-        .into_iter()
-        .find(|c| nombre.contains(c))
-        .unwrap_or("otra")
 }
 
 /// Modelo de una foto. Sin fuente, filas fantasma y «Esperando al simulador».

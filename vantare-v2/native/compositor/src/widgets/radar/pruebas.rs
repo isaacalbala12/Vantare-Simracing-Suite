@@ -348,9 +348,13 @@ fn cada_frase() {
     se_acerca.velocity_mps = Reliable([95.0, 0.0]);
     let mut sin_velocidad = se_acerca.clone();
     sin_velocidad.velocity_mps = Quality::Stale([95.0, 0.0]);
+    // Uno de delante que se nos echa encima (frena) no viene por detrás.
+    let mut frena = coche(5, 8.0, 0.0, "LMP2");
+    frena.velocity_mps = Reliable([5.0, 0.0]);
     let (i, d) = (coche(2, 1.0, -3.0, "LMP2"), coche(3, 1.0, 3.0, "LMP2"));
     for (f, es, ingles) in [
         (foto(vec![]), "PISTA LIBRE", "CLEAR TRACK"),
+        (foto(vec![frena]), "PISTA LIBRE", "CLEAR TRACK"),
         (foto(vec![i.clone()]), "COCHE A LA IZQUIERDA", "CAR LEFT"),
         (foto(vec![d.clone()]), "COCHE A LA DERECHA", "CAR RIGHT"),
         (

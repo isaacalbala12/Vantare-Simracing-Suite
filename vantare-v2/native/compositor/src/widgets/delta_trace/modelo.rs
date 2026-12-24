@@ -6,12 +6,13 @@ use std::time::Duration;
 
 use serde_json::{Map, Value, json};
 use vantare_domain::delta_trace::{Details, LapHistory, LapPoint, Trace, project_board};
-use vantare_domain::format::{Language, Preferences};
+use vantare_domain::format::Preferences;
 use vantare_domain::widget_settings::delta_trace::Settings;
 use vantare_domain::{CarId, Snapshot, SourceState};
 
 use super::Momento;
-use crate::comun::pausa::{Foto, Pausa, Pintado};
+use crate::comun::obra::ajustado;
+use crate::comun::pausa::{Foto, Pausa, en_pausa};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Ajustes {
@@ -30,15 +31,6 @@ impl Ajustes {
     pub fn ventana(&self) -> f64 {
         self.ajustes.window_seconds
     }
-
-    pub fn es(&self) -> bool {
-        self.prefs.language == Language::Es
-    }
-}
-
-/// Bordes a píxel entero, mitades hacia arriba: `efficiency::rect`.
-pub fn ajustado(v: f32, zoom: f32) -> f32 {
-    (v * zoom + 0.5).floor()
 }
 
 /// Altura de un delta en la gráfica, en puntos: más de medio segundo se queda en
@@ -80,8 +72,8 @@ impl Memoria {
         );
         let otra = self.identidad.as_ref() != Some(&identidad);
         self.identidad = Some(identidad);
-        let en_pausa = foto.state.source_state == SourceState::Paused;
-        if !en_pausa {
+        let parada = foto.state.source_state == SourceState::Paused;
+        if !parada {
             self.seguir(foto, a);
         } else if otra {
             // Abierto ya en pausa (u otra carrera): lo que trae la foto, una vez.
@@ -99,25 +91,18 @@ impl Memoria {
                 detalles: Details::from(f, a.prefs, &tabla),
             }
         };
-        let pintado = self.pausa.pintar(foto, a, momento.ahora, calcular, |c| {
-            c.valor != vantare_domain::format::PLACEHOLDER || !c.detalles.position.is_empty()
-        });
-        let (c, pausa) = match pintado {
-            Pintado::EnMarcha(c) => (c, false),
-            Pintado::EnPausa(c) => (c, true),
-        };
+        let (c, pausa) = self.pausa.pintar(foto, a, momento.ahora, calcular);
         let mut m = modelo(&c);
         if self.vuelta.points.is_empty() {
             self.poner_reciente(&mut m, c.detalles.invalid, a, momento.zoom);
         } else {
             self.poner_vuelta(&mut m, c.detalles.invalid, momento.zoom);
         }
+        let mut m = Value::Object(m);
         if pausa {
-            m.insert("pausa".into(), json!(true));
-            let dice = if a.es() { "EN PAUSA" } else { "PAUSED" };
-            m.insert("pausa_texto".into(), json!(dice));
+            en_pausa(&mut m, a.prefs);
         }
-        Value::Object(m)
+        m
     }
 
     fn seguir(&mut self, foto: &Snapshot, a: &Ajustes) {

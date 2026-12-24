@@ -467,7 +467,7 @@ fn project_with_previous(
         .iter()
         .filter(|car| car.position.current() == Some(&1))
         .find_map(|car| car.laps.current().copied());
-    let current_lap = leader_laps.map(|laps| laps + 1);
+    let current_lap = leader_laps.map(|laps| laps.saturating_add(1));
     let total = session.laps_total.current().copied();
     let lap = match (race, current_lap, total) {
         (true, Some(lap), Some(total)) => format!("{}/{total}", lap.min(total)),
@@ -1010,7 +1010,9 @@ fn surface(wetness: Option<f64>, prefs: Preferences) -> String {
 fn banner(snapshot: &Snapshot, final_lap: bool) -> Option<Banner> {
     match crate::banner::yellow(snapshot) {
         Some(crate::banner::Yellow::FullCourse) => Some(Banner::FullCourseYellow),
-        Some(crate::banner::Yellow::Sector(sector)) => Some(Banner::LocalYellow(sector + 1)),
+        Some(crate::banner::Yellow::Sector(sector)) => {
+            Some(Banner::LocalYellow(sector.saturating_add(1)))
+        }
         None => final_lap.then_some(Banner::FinalLap),
     }
 }

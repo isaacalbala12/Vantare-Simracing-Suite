@@ -487,10 +487,12 @@ fn panel(t: &Taller, a: &Ajustes) -> Value {
 
 fn nombre(r: Reference, a: &Ajustes) -> &'static str {
     match r {
-        Reference::PersonalBest => a.elige("Mejor", "Best"),
-        Reference::Optimal => a.elige("Óptima", "Optimal"),
-        Reference::Leader => a.elige("Líder", "Leader"),
-        Reference::SessionBest | Reference::PreviousLap => a.elige("No disponible", "Unavailable"),
+        Reference::PersonalBest => a.prefs.dice("Mejor", "Best"),
+        Reference::Optimal => a.prefs.dice("Óptima", "Optimal"),
+        Reference::Leader => a.prefs.dice("Líder", "Leader"),
+        Reference::SessionBest | Reference::PreviousLap => {
+            a.prefs.dice("No disponible", "Unavailable")
+        }
     }
 }
 

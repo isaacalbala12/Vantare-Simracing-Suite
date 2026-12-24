@@ -21,7 +21,7 @@ use crate::escena::capas::{Dibujo, Instante, Lote, Operacion};
 use crate::escena::trazos::{Falta, Recorrido};
 use crate::escena::{Escena, Medidor};
 use crate::plataforma::{CapturaSoftware, Fuentes, Texto};
-use crate::widgets::pruebas::exigir_tope;
+use crate::widgets::pruebas::{exigir_tope, largo};
 
 fn letra() -> Texto {
     Texto::nuevo(Fuentes::Paquete).expect("DirectWrite")
@@ -209,11 +209,8 @@ fn filas(m: &Value) -> Vec<[Option<f64>; 4]> {
         .collect()
 }
 
-fn alto(m: &Value, pedal: &str) -> u32 {
-    (0..modelo::BITS)
-        .filter(|i| m[format!("{pedal}_{i}")] == true)
-        .map(|i| 1 << i)
-        .sum()
+fn alto(m: &Value, pedal: &str) -> f64 {
+    m[format!("{pedal}_largo")].as_f64().expect("largo")
 }
 
 // ------------------------------------------------------------------- ajustes
@@ -274,7 +271,7 @@ fn ajuste_embrague() {
         let m = widget(ajustes).modelo(&f, en(0.0));
         assert_eq!(m["con_embrague"], sale);
         assert_eq!(filas(&m)[1][1].is_some(), sale);
-        assert_eq!(alto(&m, "embrague") > 0, sale);
+        assert_eq!(alto(&m, "embrague") > 0.0, sale);
     }
 }
 
@@ -367,27 +364,27 @@ fn lo_que_falta_se_ensena_como_falta() {
         assert_eq!(m["aviso"], dice);
         assert_eq!((&m["marcha"], &m["velocidad"]), (&json!("—"), &json!("—")));
         assert_eq!(m["revoluciones"], "— rpm");
-        assert_eq!((alto(&m, "gas"), &m["punto_opacidad"]), (0, &json!(0.0)));
+        assert_eq!((alto(&m, "gas"), &m["punto_opacidad"]), (0.0, &json!(0.0)));
         assert_eq!(filas(&m), [] as [[Option<f64>; 4]; 0]);
         textos(&pintar(&*w, &m, &medidor), &medidor);
     }
 }
 
-/// Una barra tarda 80 ms en llegar, sin pasarse; con movimiento reducido, nada.
+/// Una barra tarda 80 ms en llegar, en línea recta: la mueve la compositora.
 #[test]
 fn las_barras_se_mueven_y_se_paran() {
+    let medidor = letra();
     let gas = |i, v| foto(i, [Unavailable, Reliable(0.0), Reliable(v)]);
     let mut w = widget(&fabrica());
-    let mut alto_en = |i, v, t, reducido| {
-        let momento = Momento { reducido, ..en(t) };
-        let m = w.modelo(&gas(i, v), momento);
-        (alto(&m, "gas"), w.activo())
-    };
-    assert_eq!(alto_en(0, 1.0, 0.0, false), (64, false));
-    assert_eq!(alto_en(1, 0.0, 1.0, false), (64, true));
-    assert_eq!(alto_en(2, 0.0, 1.04, false), (32, true));
-    assert_eq!(alto_en(3, 0.0, 1.2, false), (0, false));
-    assert_eq!(alto_en(4, 1.0, 1.3, true), (64, false));
+    let mut e = escena(&*w);
+    let m = w.modelo(&gas(0, 1.0), en(0.0));
+    e.actualizar(&m, Instante(0.0), &medidor).expect("primera");
+    let m = w.modelo(&gas(1, 0.5), en(1.0));
+    let lote = e.actualizar(&m, Instante(1.0), &medidor).expect("baja");
+    let curva = largo(&lote).expect("se anima");
+    assert!((curva.fin - 0.08).abs() < 1e-6 && (curva.final_ - 32.0).abs() < 1e-3);
+    let recta = curva.tramos.iter().all(|t| t.c.abs() + t.d.abs() < 1e-6);
+    assert!(recta && curva.tramos.len() == 1);
 }
 
 // --------------------------------------------------------------------- pausa
@@ -411,7 +408,7 @@ fn la_pausa_congela_y_al_volver_hay_hueco() {
     assert_eq!(f[f.len() - 2][1..], [None; 3]);
     // Abierto ya en pausa: lo que trae la foto.
     let m = widget(&fabrica()).modelo(&con_estado(&quieta(0), SourceState::Paused), en(0.0));
-    assert_eq!((alto(&m, "gas"), filas(&m).len()), (32, 2));
+    assert_eq!((alto(&m, "gas"), filas(&m).len()), (32.0, 2));
 }
 
 // --------------------------------------------------------------- lo que cuesta

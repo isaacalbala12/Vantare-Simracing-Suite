@@ -6,24 +6,14 @@ use std::fmt::Write as _;
 use serde_json::{Value, json};
 use vantare_domain::widget_settings::look::{Accent, Tone};
 
-use super::modelo::{Ajustes, ajustado};
-use crate::comun::obra::{Diseno, Obra, alfa, caja, con, mapa, texto};
+use super::modelo::Ajustes;
+use crate::comun::obra::{Diseno, Obra, ajustado, alfa, caja, con, mapa, texto};
 use crate::comun::vantare;
 
 pub const ANCHO: f32 = 760.0;
 pub const ALTO: f32 = 192.0;
 const CONTRATO: &str = include_str!("historial.modelo.json");
 const GRIS: &str = "#6e6668";
-
-/// Caja absoluta con los bordes a píxel entero.
-fn cuadro(o: &Obra, [x, y, ancho, alto]: [f32; 4], radio: f32, fondo: &str) -> Value {
-    let px = |v: f32| ajustado(v, o.zoom);
-    json!({
-        "posicion": "absoluta", "izquierda": px(x), "arriba": px(y),
-        "ancho": px(x + ancho) - px(x), "alto": px(y + alto) - px(y),
-        "radio": o.px(radio), "fondo": fondo,
-    })
-}
 
 /// Un texto solo en su capa: cambia sin repintar lo demás.
 fn suelto(o: &Obra, id: &str, dice: &str, [x, y, ancho, alto]: [f32; 4], estilo: Value) -> Value {
@@ -45,7 +35,7 @@ fn fondo(o: &Obra, a: &Ajustes) -> Value {
             let sitio = [12.0, 32.0 + 120.0 * parte, 736.0, 1.0];
             caja(
                 &format!("raya_{i}"),
-                cuadro(o, sitio, 0.0, &alfa("#ffffff", opacidad)),
+                o.cuadro(sitio, 0.0, alfa("#ffffff", opacidad)),
             )
         })
         .collect();
@@ -74,7 +64,7 @@ fn fondo(o: &Obra, a: &Ajustes) -> Value {
             "ancho": ancho, "alto": alto, "fondo": alfa("#ffffff", 0.08),
         },
     }));
-    let rotulos = if a.es() {
+    let rotulos = if a.prefs.es() {
         ["+0.25 pierdes", "−0.25 ganas"]
     } else {
         ["+0.25 lost", "−0.25 gained"]
@@ -166,7 +156,7 @@ fn sector(o: &Obra, i: usize) -> [Value; 3] {
     let letra = json!({ "tipo": o.mono(9.0, 14.0), "color": o.c("muted") });
     let barra = json!({
         "tipo": "caja", "id": format!("sector_{n}"), "capa": true,
-        "estilo": cuadro(o, [x, 158.0, 241.3, 4.0], 2.0, &format!("$color.sector.{{sector_{n}}}")),
+        "estilo": o.cuadro([x, 158.0, 241.3, 4.0], 2.0, format!("$color.sector.{{sector_{n}}}")),
     });
     let nombre = suelto(
         o,
@@ -199,7 +189,7 @@ pub fn diseno(a: &Ajustes, zoom: f32) -> Diseno {
     let titulo = json!({ "tipo": o.fuente("Inter", 400, 11.0, 0.3, 18.0), "color": o.c("muted") });
     let movil =
         |id: &str, sitio: [f32; 4], radio: f32, color: &str, x: &str, y: Value, ve: &str| {
-            let mut nodo = caja(id, cuadro(&o, sitio, radio, color));
+            let mut nodo = caja(id, o.cuadro(sitio, radio, color));
             nodo["estilo"]["x"] = json!(x);
             nodo["estilo"]["y"] = y;
             nodo["estilo"]["opacidad"] = json!(ve);
@@ -207,13 +197,13 @@ pub fn diseno(a: &Ajustes, zoom: f32) -> Diseno {
         };
     let valor = json!({
         "tipo": "caja", "id": "valor_caja", "capa": true,
-        "estilo": cuadro(&o, [638.0, 40.0, 102.0, 54.0], 6.0, &alfa("#110f10", 0.85)),
+        "estilo": o.cuadro([638.0, 40.0, 102.0, 54.0], 6.0, alfa("#110f10", 0.85)),
         "hijos": [
             texto("valor", "{valor}", con(
                 o.en(-108.0, 2.0 + display, 202.0, 30.0),
                 json!({ "tipo": o.display(30.0, 0.0, 30.0), "color": "$color.valor.{valor_tono}", "alinear_texto": "fin" }),
             )),
-            texto("cuando", if a.es() { "ahora" } else { "now" }, con(
+            texto("cuando", if a.prefs.es() { "ahora" } else { "now" }, con(
                 o.en(0.0, 34.0, 94.0, 14.0),
                 json!({ "tipo": o.mono(9.0, 14.0), "color": GRIS, "alinear_texto": "fin" }),
             )),

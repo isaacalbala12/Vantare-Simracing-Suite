@@ -7,9 +7,9 @@ use vantare_domain::widget_settings::look::Look;
 use super::diseno::{
     CONTRATO, barra, columnas, con_aviso, en_px, encoger, mensaje, porcentaje, sin_fondo,
 };
-use super::modelo::{ALTO, Ajustes, Aviso, MENSAJE, PEDALES, ajustado, hueco};
+use super::modelo::{ALTO, Ajustes, Aviso, MENSAJE, PEDALES, hueco};
 use crate::comun::eficiencia::{self as comun, APAGADO, Obra, TINTA};
-use crate::comun::obra::{Diseno, alfa, caja, con, lineal, texto};
+use crate::comun::obra::{Diseno, ajustado, alfa, caja, con, lineal, texto};
 
 const PISTA: f32 = 14.0;
 /// Letra de los avisos antes de encogerla.
@@ -44,7 +44,7 @@ fn avisos(o: Obra, a: &Ajustes) -> [Value; 2] {
         );
         con_aviso(linea, |aviso| {
             let larga = aviso
-                .lineas(Look::Eficiencia, a.es())
+                .lineas(Look::Eficiencia, a.prefs.es())
                 .map(ancho_de_linea)
                 .into_iter()
                 .fold(0.0, f32::max);

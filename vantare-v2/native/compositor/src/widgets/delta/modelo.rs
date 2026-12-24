@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use vantare_domain::delta::{
     self, Banner, Board, Event, Pause, Phase, Reference, Sector, SectorTone, Tone,
 };
-use vantare_domain::format::{Language, PLACEHOLDER, Preferences, lap_time, waiting_text};
+use vantare_domain::format::{PLACEHOLDER, Preferences, lap_time, waiting_text};
 use vantare_domain::widget_settings::delta::{
     DELTA_REFERENCE_LEADER, DELTA_REFERENCE_OPTIMAL, DELTA_SIZE_BAR, DELTA_SIZE_EXPANDED,
     DELTA_TEMPLATE_CAPSULE, Settings,
@@ -17,7 +17,8 @@ use vantare_domain::{Snapshot, SourceState};
 use super::diseno;
 use super::eficiencia;
 use super::movimiento::Movimiento;
-use crate::comun::pausa::{Foto, Pausa, Pintado};
+use crate::comun::obra::lineas;
+use crate::comun::pausa::{Foto, Pausa, en_pausa};
 use crate::widgets::Momento;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -70,12 +71,6 @@ impl Ajustes {
             prefs,
         }
     }
-    pub fn es(&self) -> bool {
-        self.prefs.language == Language::Es
-    }
-    pub fn elige(&self, es: &'static str, en: &'static str) -> &'static str {
-        if self.es() { es } else { en }
-    }
 }
 
 /// Borde a píxel entero, como `efficiency::rect` del pintor actual.
@@ -101,13 +96,7 @@ impl Memoria {
     pub fn pintar(&mut self, foto: &dyn Foto, a: &Ajustes, m: Momento) -> Value {
         let t = m.ahora;
         let calcular = |f: &Snapshot, r: &Reference| delta::project_reference(f, a.prefs, *r);
-        let hecho = self
-            .pausa
-            .pintar(foto, &a.referencia, t, calcular, |b| b.player_present);
-        let (b, en_pausa) = match hecho {
-            Pintado::EnMarcha(b) => (b, false),
-            Pintado::EnPausa(b) => (b, true),
-        };
+        let (b, pausa) = self.pausa.pintar(foto, &a.referencia, t, calcular);
         if self.antes.as_ref() != Some(&b) {
             let antes = self.antes.as_ref();
             match a.aspecto {
@@ -142,9 +131,8 @@ impl Memoria {
             }
         };
         self.antes = Some(b);
-        if en_pausa {
-            modelo["pausa"] = json!(true);
-            modelo["pausa_texto"] = json!(a.elige("EN PAUSA", "PAUSED"));
+        if pausa {
+            en_pausa(&mut modelo, a.prefs);
         }
         modelo
     }
@@ -177,26 +165,6 @@ pub fn de_texto(texto: &str, a: &Ajustes) -> Value {
     m
 }
 
-/// Parte por palabras; lo que no quepa sigue en la última línea.
-fn lineas(texto: &str, largo: usize, cuantas: usize) -> Vec<String> {
-    let mut salida = vec![String::new()];
-    for palabra in texto.split_whitespace() {
-        let llenas = salida.len();
-        if let Some(linea) = salida.last_mut() {
-            let junto = linea.chars().count() + 1 + palabra.chars().count();
-            if linea.is_empty() {
-                palabra.clone_into(linea);
-            } else if junto <= largo || llenas == cuantas {
-                linea.push(' ');
-                linea.push_str(palabra);
-            } else {
-                salida.push(palabra.to_owned());
-            }
-        }
-    }
-    salida
-}
-
 // ------------------------------------------------------------------- Vantare
 
 /// Sin número que enseñar: aviso en su lugar.
@@ -219,8 +187,8 @@ fn con_signo(segundos: f64) -> String {
 fn mensaje(b: &Board, a: &Ajustes) -> (&'static str, &'static str) {
     if b.player_present && b.phase == Phase::NoReference {
         (
-            a.elige("SIN REFERENCIA", "NO REFERENCE"),
-            a.elige(
+            a.prefs.dice("SIN REFERENCIA", "NO REFERENCE"),
+            a.prefs.dice(
                 "Completa una vuelta lanzada para empezar",
                 "Complete a flying lap to start",
             ),
@@ -228,15 +196,15 @@ fn mensaje(b: &Board, a: &Ajustes) -> (&'static str, &'static str) {
     } else if matches!(b.source_state, SourceState::Waiting | SourceState::Lost) {
         (
             waiting_text(a.prefs.language, true),
-            a.elige(
+            a.prefs.dice(
                 "Abre el simulador y entra en una sesión",
                 "Open the simulator and join a session",
             ),
         )
     } else {
         (
-            a.elige("SIN COCHE PROPIO", "NO CAR OF YOUR OWN"),
-            a.elige("Modo espectador", "Spectator mode"),
+            a.prefs.dice("SIN COCHE PROPIO", "NO CAR OF YOUR OWN"),
+            a.prefs.dice("Modo espectador", "Spectator mode"),
         )
     }
 }
@@ -260,24 +228,24 @@ fn vantare(b: &Board, a: &Ajustes, mov: &Movimiento, m: Momento) -> Value {
     };
     let detalle = match b.phase {
         _ if calla => "",
-        Phase::Invalid => a.elige(
+        Phase::Invalid => a.prefs.dice(
             "Vuelta invalidada · límites de pista",
             "Lap invalidated · track limits",
         ),
-        Phase::Paused(Pause::Pits) => a.elige("En boxes", "In the pits"),
-        Phase::Paused(Pause::OutLap) => a.elige("Vuelta de salida", "Out lap"),
-        Phase::Paused(Pause::Fcy) => a.elige("FCY · en pausa", "FCY · paused"),
-        _ => a.elige("Predicha ", "Predicted "),
+        Phase::Paused(Pause::Pits) => a.prefs.dice("En boxes", "In the pits"),
+        Phase::Paused(Pause::OutLap) => a.prefs.dice("Vuelta de salida", "Out lap"),
+        Phase::Paused(Pause::Fcy) => a.prefs.dice("FCY · en pausa", "FCY · paused"),
+        _ => a.prefs.dice("Predicha ", "Predicted "),
     };
     let viva = !calla && b.phase == Phase::Live;
-    let vuelta = a.elige("Vuelta", "Lap");
+    let vuelta = a.prefs.dice("Vuelta", "Lap");
     let vuelta = match (b.lap, b.sector) {
         (Some(v), Some(s)) if !calla => format!("{vuelta} {v} · S{s}"),
         (Some(v), None) if !calla => format!("{vuelta} {v}"),
         _ => String::new(),
     };
     let (aviso, aviso_texto) = match b.banner {
-        Some(Banner::InPits) => ("boxes", a.elige("EN BOXES", "IN THE PITS")),
+        Some(Banner::InPits) => ("boxes", a.prefs.dice("EN BOXES", "IN THE PITS")),
         Some(Banner::FullCourseYellow) if !waiting(b) => ("fcy", "FCY"),
         _ => ("ninguno", ""),
     };
@@ -292,7 +260,7 @@ fn vantare(b: &Board, a: &Ajustes, mov: &Movimiento, m: Momento) -> Value {
         "nota": false, "nota_1": "", "nota_2": "", "nota_3": "",
         "escala_menos": menos, "escala_cero": cero, "escala_mas": mas,
         "aviso": aviso, "aviso_visible": aviso != "ninguno", "aviso_texto": aviso_texto,
-        "aviso_derecha": a.elige("delta en pausa", "delta paused"),
+        "aviso_derecha": a.prefs.dice("delta en pausa", "delta paused"),
         "referencia": lap_time(b.reference_lap_s),
         "mensaje": calla, "mensaje_titulo": titulo, "mensaje_pista": pista,
         "numero_tono": tono, "invalida": !calla && b.phase == Phase::Invalid,
@@ -388,7 +356,7 @@ fn sectores(b: &Board, a: &Ajustes) -> Vec<Value> {
                 Sector::Pending => ("ninguno", None),
             };
             let titulo = if matches!(s, Sector::Live(_)) {
-                format!("S{} · {}", i + 1, a.elige("en curso", "live"))
+                format!("S{} · {}", i + 1, a.prefs.dice("en curso", "live"))
             } else {
                 format!("S{}", i + 1)
             };

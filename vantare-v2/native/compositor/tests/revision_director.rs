@@ -1036,3 +1036,72 @@ fn limites_numericos_se_devuelven_como_error_sin_curva_parcial() {
         animacion::ErrorAnimacion::Precision
     );
 }
+
+/// Cambiar todas las filas dos veces seguidas, con las de antes aún yéndose: en el
+/// tope de capas se van ya, y la foto se pinta.
+#[test]
+fn en_el_tope_lo_que_se_va_deja_sitio() {
+    let mut r = lista();
+    let mut segunda = r["raiz"]["hijos"][0].clone();
+    r["raiz"]["hijos"][0]["id"] = json!("a");
+    segunda["id"] = json!("b");
+    r["raiz"]["hijos"].as_array_mut().unwrap().push(segunda);
+    let mut e = escena(&r, &fixture("sistema"));
+    let mut m = fixture("datos");
+    let mut arbol = Arbol::default();
+    for paso in 0..4_u8 {
+        m["filas"] = Value::Array(
+            (0..100)
+                .map(|i| json!({"id":format!("{paso}-{i}"),"texto":"x","clase":"a"}))
+                .collect(),
+        );
+        let t = Instante(f64::from(paso) * 0.05);
+        arbol.aplicar(&e.actualizar(&m, t, &Fijo).expect("se pinta"));
+        assert!(arbol.padres.len() <= 512);
+    }
+}
+
+/// La fila que vuelve a mitad de salida entra como cualquier otra, con su propia
+/// transición, no con una de relleno.
+#[test]
+fn la_que_vuelve_entra_con_su_transicion() {
+    let mut e = escena(&lista(), &fixture("sistema"));
+    let todas = fixture("datos");
+    let mut una = todas.clone();
+    una["filas"].as_array_mut().unwrap().pop();
+    e.actualizar(&todas, Instante(0.0), &Fijo).unwrap();
+    e.actualizar(&una, Instante(10.0), &Fijo).unwrap();
+    let vuelve = e.actualizar(&todas, Instante(10.2), &Fijo).unwrap();
+    let fin = vuelve.operaciones.iter().find_map(|o| match o {
+        Operacion::Animar {
+            propiedad: Propiedad::Opacidad,
+            curva,
+            ..
+        } => Some(curva.fin),
+        _ => None,
+    });
+    assert!(fin.is_some_and(|f| (f - 0.5).abs() < 1e-6), "{fin:?}");
+}
+
+/// El mismo texto pasa de tener un ancho fijo a medir lo que ocupa.
+#[test]
+fn un_ancho_que_era_fijo_se_mide_al_soltarlo() {
+    let mut r = fixture("receta");
+    r["raiz"]["estilo"]["alinear"] = json!("inicio");
+    r["raiz"]["hijos"] = json!([{"tipo":"texto","texto":"Hola",
+        "estilo":{"ancho":"$medida.h","tipo":"$tipo.fila","color":"$color.b"},
+        "estados":[{"cuando":"activo","estilo":{"ancho":"auto"}}]}]);
+    let mut e = escena(&r, &fixture("sistema"));
+    let mut m = fixture("datos");
+    e.actualizar(&m, Instante(0.0), &Fijo).unwrap();
+    m["activo"] = json!(true);
+    let lote = e.actualizar(&m, Instante(1.0), &Fijo).unwrap();
+    let ancho = lote.operaciones.iter().find_map(|o| match o {
+        Operacion::Pintar { dibujos, .. } => dibujos.iter().find_map(|d| match d {
+            Dibujo::Texto { caja, .. } => Some(caja.ancho),
+            _ => None,
+        }),
+        _ => None,
+    });
+    assert!(ancho.is_some_and(|a| (a - 28.0).abs() < 1.0), "{ancho:?}");
+}

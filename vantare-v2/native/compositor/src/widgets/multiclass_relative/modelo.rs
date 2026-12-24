@@ -1,11 +1,12 @@
 //! Los textos de cada fila y del pie (`native/ui/src/multiclass_relative/mod.rs`).
 use serde_json::{Value, json};
 use vantare_domain::Snapshot;
-use vantare_domain::format::{Language, PLACEHOLDER, Preferences};
+use vantare_domain::format::{PLACEHOLDER, Preferences};
 use vantare_domain::multiclass_relative::{ClassMode, Content, Row, ViewModel, project};
 use vantare_domain::widget_settings::multiclass_relative::Settings;
 
-use crate::comun::pausa::{Foto, Pausa, Pintado};
+use crate::comun::pausa::{Foto, Pausa, letrero};
+use crate::comun::vantare::clase_de;
 
 /// Las filas que admite el diseño: ±4.
 pub const MAX_FILAS: usize = 9;
@@ -33,14 +34,6 @@ impl Ajustes {
             prefs,
         }
     }
-
-    fn dice(&self, es: &'static str, en: &'static str) -> &'static str {
-        if self.prefs.language == Language::Es {
-            es
-        } else {
-            en
-        }
-    }
 }
 
 fn calcular(foto: &Snapshot, a: &Ajustes) -> ViewModel {
@@ -54,23 +47,9 @@ pub struct Memoria {
 
 impl Memoria {
     pub fn pintar(&mut self, foto: &dyn Foto, a: &Ajustes, ahora: f64) -> Value {
-        let pintado = self
-            .pausa
-            .pintar(foto, a, ahora, calcular, |vm| !vm.rows.is_empty());
-        match pintado {
-            Pintado::EnMarcha(vm) => modelo(&vm, false, a),
-            Pintado::EnPausa(vm) => modelo(&vm, true, a),
-        }
+        let (vm, pausa) = self.pausa.pintar(foto, a, ahora, calcular);
+        modelo(&vm, pausa, a)
     }
-}
-
-/// Clase de color del kit Vantare (`styles/vantare.json`).
-fn clase_de(nombre: &str) -> &'static str {
-    let nombre = nombre.to_lowercase();
-    ["hyper", "lmp", "gt"]
-        .into_iter()
-        .find(|c| nombre.contains(c))
-        .unwrap_or("otra")
 }
 
 /// El nombre que da el dominio a un coche sin clase.
@@ -82,9 +61,9 @@ fn fila(r: &Row, vm: &ViewModel, a: &Ajustes) -> Value {
     let (aviso, aviso_tipo) = if vm.fcy {
         (String::new(), "ninguno")
     } else if r.nearby {
-        (a.dice("▲ encima", "▲ near").into(), "encima")
+        (a.prefs.dice("▲ encima", "▲ near").into(), "encima")
     } else if r.fast_traffic {
-        (a.dice("▲ cerca", "▲ closing").into(), "cerca")
+        (a.prefs.dice("▲ cerca", "▲ closing").into(), "cerca")
     } else if let Some((texto, buena)) = &r.trend {
         (texto.clone(), if *buena { "buena" } else { "mala" })
     } else {
@@ -145,6 +124,7 @@ fn modelo(vm: &ViewModel, pausa: bool, a: &Ajustes) -> Value {
     let pie = match &vm.status {
         Some(estado) => estado.clone(),
         None if vm.fcy => a
+            .prefs
             .dice(
                 "Gaps congelados · no adelantar",
                 "Frozen gaps · no overtaking",
@@ -152,7 +132,7 @@ fn modelo(vm: &ViewModel, pausa: bool, a: &Ajustes) -> Value {
             .into(),
         None => format!(
             "▲ {rapidos} {}",
-            a.dice(
+            a.prefs.dice(
                 "coches más rápidos a menos de 6 s",
                 "faster cars within 6 s"
             )
@@ -161,9 +141,9 @@ fn modelo(vm: &ViewModel, pausa: bool, a: &Ajustes) -> Value {
     let mut m = json!({
         "en_garaje": false,
         "pausa": pausa,
-        "pausa_texto": if pausa { a.dice("EN PAUSA", "PAUSED") } else { "" },
-        "titulo": a.dice("RELATIVE MULTICLASE", "MULTICLASS RELATIVE"),
-        "contexto": format!("{} {clase} · ±{}", a.dice("Tú en", "You in"), cuantas / 2)
+        "pausa_texto": letrero(pausa, a.prefs),
+        "titulo": a.prefs.dice("RELATIVE MULTICLASE", "MULTICLASS RELATIVE"),
+        "contexto": format!("{} {clase} · ±{}", a.prefs.dice("Tú en", "You in"), cuantas / 2)
             .to_uppercase(),
         // Con los gaps parados, su color se apaga.
         "congelado": vm.fcy,

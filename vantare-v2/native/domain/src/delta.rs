@@ -219,8 +219,8 @@ pub fn project_reference(snapshot: &Snapshot, _prefs: Preferences, reference: Re
         delta_s,
         phase,
         predicted_s,
-        lap: car.and_then(|c| c.laps.current().map(|laps| laps + 1)),
-        sector: car.and_then(|c| c.current_sector.current().map(|s| s + 1)),
+        lap: car.and_then(|c| c.laps.current().map(|laps| laps.saturating_add(1))),
+        sector: car.and_then(|c| c.current_sector.current().map(|s| s.saturating_add(1))),
         sectors: car.map_or_else(Vec::new, |me| sectors(&state.cars, me)),
         best_lap_s: car.and_then(|c| lap_time(&c.best_lap_s)),
     }

@@ -392,5 +392,8 @@ pub mod session_alerts;
 
 pub mod layout;
 pub mod motion_policy;
+#[cfg(windows)]
+#[allow(unsafe_code)] // Estado de una tecla: user32 sin punteros.
+pub mod shortcut;
 pub mod source;
 pub mod widget_demand;

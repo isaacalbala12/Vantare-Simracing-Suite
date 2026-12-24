@@ -6,9 +6,9 @@ use vantare_domain::format::Preferences;
 use vantare_domain::widget_settings::{Kind, Settings, pedals_telemetry};
 
 use super::{Definicion, Momento, Widget};
-use crate::comun::obra::{Diseno, PAUSA};
+use crate::comun::obra::PAUSA;
 use crate::comun::pausa::Foto;
-use crate::receta::{self, Carga};
+use crate::receta::Carga;
 use modelo::{Ajustes, Memoria};
 
 mod diseno;
@@ -52,25 +52,10 @@ impl Widget for Instrumentos {
     }
 
     fn receta(&self, zoom: f32) -> Result<Carga, String> {
-        let Diseno {
-            receta,
-            sistema,
-            contrato,
-        } = diseno::diseno(&self.ajustes, zoom);
-        receta::cargar_con_recursos(
-            ("instrumentos.receta.json", &receta),
-            ("instrumentos.sistema.json", &sistema),
-            ("instrumentos.modelo.json", contrato),
-            &["Inter", "Rajdhani", "Space Mono"],
+        diseno::diseno(&self.ajustes, zoom).cargar(
+            "instrumentos",
             &[("volante", volantes::svg(self.ajustes.volante()))],
         )
-        .map_err(|errores| {
-            errores
-                .iter()
-                .map(ToString::to_string)
-                .collect::<Vec<_>>()
-                .join("\n")
-        })
     }
 
     fn modelo(&mut self, foto: &dyn Foto, momento: Momento) -> Value {
@@ -79,10 +64,5 @@ impl Widget for Instrumentos {
 
     fn sin_datos(&self, texto: &str) -> Value {
         modelo::modelo_de_texto(texto, &self.ajustes)
-    }
-
-    /// Una barra a medio camino llega a su sitio aunque no vengan más fotos.
-    fn activo(&self) -> bool {
-        self.memoria.en_movimiento()
     }
 }

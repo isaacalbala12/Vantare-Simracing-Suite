@@ -8,7 +8,7 @@ use std::collections::HashMap;
 
 use serde_json::{Value, json};
 use vantare_domain::DriverRating;
-use vantare_domain::format::{Language, PLACEHOLDER, Preferences, waiting_text};
+use vantare_domain::format::{PLACEHOLDER, Preferences, waiting_text};
 use vantare_domain::relative::{self, Banner, Board, PitExit, Row, Side};
 use vantare_domain::widget_settings::columns::MAX_CHARS_LIMIT;
 use vantare_domain::widget_settings::look::{Accent, Look, Tone};
@@ -16,7 +16,8 @@ use vantare_domain::widget_settings::relative::{Settings, vantare_template};
 use vantare_domain::{CarId, Snapshot, SourceState};
 
 use super::{diseno, eficiencia};
-use crate::comun::pausa::{Foto, Pausa, Pintado};
+use crate::comun::pausa::{Foto, Pausa, en_pausa};
+use crate::comun::vantare::clase_de;
 
 /// Umbral de `cerca`: menos de un segundo del jugador en valor absoluto.
 const CERCA_S: f64 = 1.0;
@@ -175,10 +176,6 @@ impl Ajustes {
             nombre.to_uppercase()
         }
     }
-
-    fn es(&self) -> bool {
-        self.prefs.language == Language::Es
-    }
 }
 
 /// La tabla común; la misma llamada que hace el widget actual.
@@ -193,7 +190,7 @@ pub fn modelo(foto: &Snapshot, ajustes: &Ajustes) -> Value {
         return eficiencia::modelo(foto, ajustes);
     }
     let board = tablero(foto, ajustes);
-    let es = ajustes.es();
+    let es = ajustes.prefs.es();
     let esperando = !board.player_present
         || matches!(board.source_state, SourceState::Waiting | SourceState::Lost);
     let (aviso, aviso_texto, aviso_derecha) = if esperando {
@@ -303,12 +300,6 @@ pub fn modelo_de_texto(texto: &str, ajustes: &Ajustes) -> Value {
     m
 }
 
-fn coches(tabla: &Value) -> usize {
-    tabla["filas"]
-        .as_array()
-        .map_or(0, |f| f.iter().filter(|f| f["vacio"] != true).count())
-}
-
 /// Lo que dura más que una foto: la tabla congelada en pausa («EN PAUSA»,
 /// `ui/src/app.rs`), los destellos de fila (adelantar, ser adelantado, entrar
 /// en boxes; `relative/motion.rs`) y el pulso de tráfico.
@@ -338,19 +329,13 @@ impl Memoria {
     }
 
     pub fn pintar(&mut self, foto: &dyn Foto, ajustes: &Ajustes, t: f64) -> Value {
-        let hecho = self
-            .pausa
-            .pintar(foto, ajustes, t, modelo, |tabla| coches(tabla) > 0);
-        let mut m = match hecho {
-            Pintado::EnMarcha(m) => m,
-            Pintado::EnPausa(mut m) => {
-                self.destellos.clear();
-                self.pulsando = false;
-                m["pausa"] = json!(true);
-                m["pausa_texto"] = json!(if ajustes.es() { "EN PAUSA" } else { "PAUSED" });
-                return m;
-            }
-        };
+        let (mut m, pausa) = self.pausa.pintar(foto, ajustes, t, modelo);
+        if pausa {
+            self.destellos.clear();
+            self.pulsando = false;
+            en_pausa(&mut m, ajustes.prefs);
+            return m;
+        }
         let reducida = self.reducida;
         self.destellos.retain(|_, (_, fin)| !reducida && t < *fin);
         self.pulsando = false;
@@ -383,7 +368,10 @@ impl Memoria {
                     fila["resalte"] = json!("trafico");
                 }
             }
-            if let Some((destello, _)) = self.destellos.get(&id) {
+            // Eficiencia no tiene el de boxes: el que quedara del otro aspecto sobra.
+            if let Some((destello, _)) = self.destellos.get(&id)
+                && (*destello != "boxes" || boxes)
+            {
                 fila["resalte"] = json!(destello);
             }
             ahora.insert(id, (lado, boxes));
@@ -433,7 +421,7 @@ fn fila_de(
             "trafico": false,
         });
     };
-    let es = ajustes.es();
+    let es = ajustes.prefs.es();
     let delta = fila
         .lap_delta
         .filter(|v| ajustes.tiene(Columna::Vueltas) && *v != 0);
@@ -536,14 +524,6 @@ fn detalle_de(vehiculo: &str, numero: &str, ajustes: &Ajustes) -> String {
 }
 
 /// Clase de color del kit Vantare (`styles/vantare.json`).
-fn clase_de(nombre: &str) -> &'static str {
-    let nombre = nombre.to_lowercase();
-    ["hyper", "lmp", "gt"]
-        .into_iter()
-        .find(|c| nombre.contains(c))
-        .unwrap_or("otra")
-}
-
 fn gap_relativo(foto: &Snapshot, id: CarId) -> Option<f64> {
     foto.state
         .cars
@@ -566,6 +546,16 @@ fn aviso_de(board: &Board, es: bool) -> (&'static str, String, String) {
                 if es { "Amarilla" } else { "Yellow" }
             )
             .to_uppercase(),
+            String::new(),
+        ),
+        Some(Banner::OutOfDate) => (
+            "amarilla",
+            if es {
+                "DATOS ANTIGUOS"
+            } else {
+                "DATA OUT OF DATE"
+            }
+            .to_owned(),
             String::new(),
         ),
         Some(Banner::InPits) => (

@@ -3,6 +3,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import { chromium } from "playwright-core";
+import { toggleTheme } from "./nav.ts";
 import { notificationScenes } from "./visual-diff/notifications.ts";
 import { webQaPreview } from "./web-qa";
 
@@ -70,9 +71,7 @@ try {
   }
   await page.goto(`${server.resolvedUrls?.local[0]}?escena=ajustes-error`);
   await page.getByRole("tab", { name: "General", exact: true }).waitFor();
-  await page
-    .getByRole("button", { name: "Cambiar tema claro u oscuro", exact: true })
-    .click();
+  await toggleTheme(page);
   await page.getByRole("button", { name: /^Notificaciones/ }).click();
   await page.getByText("Error local del Hub", { exact: true }).waitFor();
   await page

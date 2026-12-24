@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { toggleTheme } from "../nav.ts";
 import type { VisualScene } from "./scenes.ts";
 export const notificationScenes: Record<string, VisualScene> = {
   "notificaciones-completa": {
@@ -65,12 +66,7 @@ export const notificationScenes: Record<string, VisualScene> = {
   "notificaciones-completa-vacio": {
     mock: "notificaciones-base",
     async prepare(page) {
-      await page
-        .getByRole("button", {
-          name: "Cambiar tema claro u oscuro",
-          exact: true,
-        })
-        .click();
+      await toggleTheme(page);
       await page.getByRole("button", { name: /^Notificaciones/ }).click();
       await page
         .getByRole("button", {

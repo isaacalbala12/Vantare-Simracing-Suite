@@ -7,8 +7,10 @@ import { chromium } from "playwright-core";
 import { analysisQaNow } from "../src/mock/analysis-scenes.ts";
 import { analysisText as t } from "../src/renderer/i18n/analysis.es.ts";
 import { t as shellText } from "../src/renderer/i18n/es.ts";
+import { frameText } from "./../src/renderer/i18n/frame.ts";
 import { writeAnalysisSheet } from "./analysis-sheet.ts";
 import { checkAnalysisDensity } from "./check-analysis-density.ts";
+import { toggleTheme } from "./nav.ts";
 import { webQaPreview } from "./web-qa.ts";
 
 const output = "D:/VantareServer/evidence/analisis/p1/p1d";
@@ -58,12 +60,7 @@ try {
           .getByRole("tab", { name: t.recordings, exact: true })
           .waitFor();
         if (theme === "light") {
-          await page
-            .getByRole("button", {
-              name: "Cambiar tema claro u oscuro",
-              exact: true,
-            })
-            .click();
+          await toggleTheme(page);
           await page.waitForFunction(
             () => document.documentElement.dataset.scheme === "light",
           );
@@ -128,7 +125,7 @@ try {
         });
         if (width === 900 && scene.startsWith("settings")) {
           const toggle = page.locator(".v-titlebar").getByRole("button", {
-            name: shellText("shell.railToggle"),
+            name: frameText.rail,
             exact: true,
           });
           if ((await toggle.getAttribute("aria-expanded")) === "true")

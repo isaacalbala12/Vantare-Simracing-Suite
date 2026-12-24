@@ -4,6 +4,7 @@ import type { Page } from "playwright-core";
 import { analysisQaNow } from "../src/mock/analysis-scenes.ts";
 import { analysisText as t } from "../src/renderer/i18n/analysis.es.ts";
 import { comparisonText as c } from "../src/renderer/i18n/comparison.es.ts";
+import { foldMenu, toggleTheme } from "./nav.ts";
 
 type Scene = "con" | "mezcla" | "v1";
 export type Case = {
@@ -19,11 +20,10 @@ const pairs = { con: [6, 3], mezcla: [6, 3], v1: [6, 2] } as const;
 export async function open(page: Page, base: string, test: Case) {
   await page.setViewportSize({ width: test.width, height: 1400 });
   await page.goto(`${base}?escena=analysis-qa-sectors-${test.scene}`);
+  if (test.width === 900) await foldMenu(page);
   await page.getByRole("tab", { name: t.recordings, exact: true }).waitFor();
   if (test.theme === "light") {
-    await page
-      .getByRole("button", { name: "Cambiar tema claro u oscuro", exact: true })
-      .click();
+    await toggleTheme(page);
     await page.waitForFunction(
       () => document.documentElement.dataset.scheme === "light",
     );

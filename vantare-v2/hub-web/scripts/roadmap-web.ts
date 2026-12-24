@@ -3,7 +3,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import { chromium } from "playwright-core";
-import { openRoadmap } from "./nav.ts";
+import { openRoadmap, toggleTheme } from "./nav.ts";
 import { webQaPreview } from "./web-qa";
 
 const evidence = resolve(
@@ -33,12 +33,7 @@ try {
       await document.fonts.ready;
     });
     if (scheme === "light") {
-      await page
-        .getByRole("button", {
-          name: "Cambiar tema claro u oscuro",
-          exact: true,
-        })
-        .click();
+      await toggleTheme(page);
       await page.waitForFunction(
         () => document.documentElement.dataset.scheme === "light",
       );

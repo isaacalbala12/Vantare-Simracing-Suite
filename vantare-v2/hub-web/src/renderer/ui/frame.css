@@ -432,11 +432,13 @@
 /* columna de ayuda de las secciones sin rehacer */
 .v-context {
   box-sizing: border-box;
-  width: clamp(280px, 22vw, 400px);
+  /* A 1280 deja 760 px al contenido: menos, y Análisis pierde columnas. */
+  width: clamp(256px, calc(34vw - 179px), 400px);
   flex-shrink: 0;
   padding: var(--space-7);
   overflow: hidden;
   border-left: 1px solid var(--h-hair);
+  background: var(--h-panel);
 }
 .v-context--collapsed {
   display: none;

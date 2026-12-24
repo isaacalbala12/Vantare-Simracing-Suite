@@ -564,9 +564,18 @@ mod tests {
         }
         assert_eq!(texto.creadas.get(), 1);
         // Lo que se sigue usando no se expulsa aunque pasen miles de textos.
-        for n in 0..TOPE_MAQUETAS * 3 {
-            texto.medir_resultado(&n.to_string(), &fuente)?;
+        for n in 0..TOPE_MEDIDAS * 2 {
+            texto.medir_resultado(&format!("x{n}"), &fuente)?;
             texto.medir_resultado("+1,3", &fuente)?;
+        }
+        assert!(texto.medidas.borrow().mapa.len() <= TOPE_MEDIDAS);
+        assert_eq!(texto.creadas.replace(0), 1 + TOPE_MEDIDAS * 2);
+        // Medir no guarda maquetas; las que se pintan tienen su propio tope.
+        assert!(texto.maquetas.borrow().mapa.is_empty());
+        let pintar = |t: &str| texto.layout(t, &fuente, 80.0, 20.0, Alineacion::Inicio);
+        for n in 0..TOPE_MAQUETAS * 3 {
+            pintar(&format!("x{n}"))?;
+            pintar("+1,3")?;
         }
         assert!(texto.maquetas.borrow().mapa.len() <= TOPE_MAQUETAS);
         assert_eq!(texto.creadas.get(), 1 + TOPE_MAQUETAS * 3);

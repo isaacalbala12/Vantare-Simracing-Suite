@@ -9,6 +9,8 @@ use std::collections::BTreeMap;
 pub type Id = String;
 /// Arranques sin abrir con los que una versión a prueba se da por fallida.
 pub const ATTEMPTS: u32 = 3;
+/// Versiones fallidas que se recuerdan; las más antiguas se olvidan.
+const REMEMBERED: usize = 20;
 pub const PRODUCT: &str = "vantare-native";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -189,13 +191,13 @@ impl Doc {
             "regla 5: hay una confirmada por encima del suelo",
         )
     }
-    /// Regla 4: una fallida no cambia nunca. Y el suelo no baja.
+    /// Regla 4: una fallida no cambia nunca, solo se olvida. Y el suelo no baja.
     pub fn check_change(&self, next: &Self) -> Result<(), &'static str> {
         let failed_stays = self
             .generations
             .iter()
             .filter(|(_, entry)| entry.status == Status::Failed)
-            .all(|(id, _)| next.status(id) == Some(Status::Failed));
+            .all(|(id, _)| next.status(id).is_none_or(|now| now == Status::Failed));
         if !failed_stays {
             return Err("regla 4: una fallida ha cambiado");
         }
@@ -377,6 +379,17 @@ fn boot(doc: &mut Doc, session_alive: bool, ready: bool, reserve_usable: bool) {
         }
     }
     doc.active = back;
+    let owner = doc.data.as_deref().and_then(data_owner);
+    let mut failed: Vec<_> = doc
+        .generations
+        .iter()
+        .filter(|(id, entry)| entry.status == Status::Failed && owner != Some(id.as_str()))
+        .map(|(id, entry)| (entry.version, id.clone()))
+        .collect();
+    failed.sort();
+    for (_, id) in failed.iter().rev().skip(REMEMBERED) {
+        doc.generations.remove(id);
+    }
 }
 
 fn confirm(doc: &mut Doc, id: &Id) {

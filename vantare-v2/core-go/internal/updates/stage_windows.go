@@ -39,11 +39,11 @@ func (i *Installer) Stage(ctx context.Context, root string) error {
 	if err != nil {
 		return err
 	}
-	skip := ""
+	skip := failedVersions(root)
 	if rejected != nil {
-		skip = *rejected
+		skip = append(skip, *rejected)
 	}
-	found, err := i.Feed.Check(ctx, view.Version, staging, skip)
+	found, err := i.Feed.Check(ctx, view.Version, staging, skip...)
 	if err != nil {
 		return err
 	}
@@ -104,6 +104,24 @@ func (i *Installer) validatePackage(root, staging string, offer Offer) error {
 		return errors.New("Paquete del feed incompatible")
 	}
 	return nil
+}
+
+// failedVersions son las que install.json recuerda que no llegaron a abrir. Sin
+// documento no hay más que la de update-status.json.
+func failedVersions(root string) (failed []string) {
+	var document struct {
+		Generations map[string]struct{ Version, Status string }
+	}
+	raw, err := ReadLimited(filepath.Join(root, "install.json"), documentLimit)
+	if err != nil || json.Unmarshal(raw, &document) != nil {
+		return nil
+	}
+	for _, generation := range document.Generations {
+		if generation.Status == "failed" {
+			failed = append(failed, generation.Version)
+		}
+	}
+	return failed
 }
 
 func rejectedVersion(status string) (*string, error) {

@@ -124,7 +124,7 @@ func (f Feed) Verify(signed []byte) (Offer, error) {
 
 // Check descarga a staging la publicación válida más nueva que current. Devuelve
 // nil si no hay ninguna o si ctx se cancela entre peticiones.
-func (f Feed) Check(ctx context.Context, current, staging, rejected string) (*Downloaded, error) {
+func (f Feed) Check(ctx context.Context, current, staging string, rejected ...string) (*Downloaded, error) {
 	installed, err := ParseVersion(current)
 	if err != nil {
 		return nil, err
@@ -159,7 +159,7 @@ func (f Feed) Check(ctx context.Context, current, staging, rejected string) (*Do
 			return nil, errors.New("Publicación inválida")
 		}
 		text, found := strings.CutPrefix(*release.TagName, tagPrefix)
-		if !found || *release.Draft || text == rejected {
+		if !found || *release.Draft || slices.Contains(rejected, text) {
 			continue
 		}
 		if version, err := ParseVersion(text); err == nil && version.newer(installed) {

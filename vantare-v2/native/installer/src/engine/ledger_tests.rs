@@ -422,3 +422,24 @@ fn random_sequences_never_break_the_invariants() {
     assert!(steps > 40_000, "{steps}");
     assert!(failures > 500 && rollbacks > 100, "{failures} {rollbacks}");
 }
+
+#[test]
+fn the_failed_versions_are_remembered_up_to_a_limit() {
+    let mut doc = stable();
+    for number in 2..32 {
+        doc = fail(
+            setup(Some(doc), number, u16::try_from(number).expect("patch")),
+            number,
+        );
+        doc = run(Some(doc), &[boot(false, false, true)]);
+    }
+    let failed: Vec<_> = doc
+        .generations
+        .values()
+        .filter(|entry| entry.status == Status::Failed)
+        .filter_map(|entry| entry.version)
+        .collect();
+    assert_eq!(failed.len(), 20);
+    assert_eq!(failed.iter().min(), Some(&version(12)), "las últimas");
+    assert_eq!(doc.active, Some(id(1)));
+}

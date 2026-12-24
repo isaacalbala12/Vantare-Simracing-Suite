@@ -145,16 +145,22 @@ export default function CalendarEntry() {
   const launchState = useCalendarLaunch(state.allowed, launcher.capture, () =>
     preferences.reload(),
   );
+  const [launchFocusRequest, requestLaunchFocus] = useState(0);
+  // El aviso cancelado desaparece: el foco vuelve a «A las …» de la ficha.
+  useLayoutEffect(() => {
+    if (!launchFocusRequest) return;
+    (
+      document.querySelector<HTMLElement>(
+        "[data-calendar-program] button:not(:disabled)",
+      ) ??
+      document.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
+    )?.focus({ preventScroll: true });
+  }, [launchFocusRequest]);
   const cancelLaunch = async (id: string) => {
     if (await launchState.cancel(id)) {
       setActiveTab("upcoming");
       setSelectedSerie(undefined);
-      // El aviso cancelado desaparece: el foco vuelve a la pestaña.
-      requestAnimationFrame(() =>
-        document
-          .querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
-          ?.focus({ preventScroll: true }),
-      );
+      requestLaunchFocus((value) => value + 1);
     }
   };
   const ics = useCalendarIcs(icsOpen, state.allowed);
@@ -390,6 +396,7 @@ export default function CalendarEntry() {
           }}
           onRefresh={() => void state.refresh()}
           busy={state.busy}
+          actions={actions}
           notice={notice}
         />
       );

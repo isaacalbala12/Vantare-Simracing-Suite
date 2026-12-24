@@ -316,6 +316,7 @@ export function SeriesPanel({
               </span>
             )}
             {race.program && (
+              <span data-calendar-program>
               <Button
                 aria-pressed={race.program.on}
                 busy={race.program.busy}
@@ -327,6 +328,7 @@ export function SeriesPanel({
                   ? text.panel.programmed(time(race.program.at))
                   : text.panel.program(time(race.program.at))}
               </Button>
+              </span>
             )}
           </>
         ) : (

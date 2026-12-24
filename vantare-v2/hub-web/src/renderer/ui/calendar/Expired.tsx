@@ -30,6 +30,7 @@ export function Expired({
   onNotifyWeek,
   onRefresh,
   busy,
+  actions,
   notice,
 }: {
   previous: CalendarSchedule | null;
@@ -45,13 +46,18 @@ export function Expired({
   onNotifyWeek: (value: boolean) => void;
   onRefresh: () => void;
   busy: boolean;
+  actions?: ReactNode;
   notice?: ReactNode;
 }) {
   const hint = useId();
   if (!previous)
     return (
       <>
-        <PageHead title={text.missing} detail={text.missingHelp} />
+        <PageHead
+          title={text.missing}
+          detail={text.missingHelp}
+          actions={actions}
+        />
         {notice}
         <Empty
           icon="wifi-off"
@@ -73,32 +79,33 @@ export function Expired({
           weekTitle(Date.parse(previous.validUntil), true),
         )}
         detail={text.expiredHelp(following.length)}
-        actions={
-          <Button onClick={onRefresh} busy={busy}>
-            {text.searchNow}
-          </Button>
-        }
+        actions={actions}
       />
       {notice}
-      {alertsState === "ready" ? (
-        <div className="v-cal-notify">
-          <Switch
-            disabled={notifyDisabled}
-            pending={notifyBusy}
-            onCheckedChange={(value) => {
-              if (!notifyDisabled) onNotifyWeek(value);
-            }}
-            label={text.notifyWeek}
-            checked={notifyWeek}
-            aria-describedby={hint}
-          />
-          <small id={hint} role="status">
-            {notifyDisabledReason ?? text.notifyWeekHelp}
-          </small>
-        </div>
-      ) : (
-        <CalendarAlertsStatus state={alertsState} />
-      )}
+      <div className="v-cal-notify">
+        <Button onClick={onRefresh} busy={busy}>
+          {text.searchNow}
+        </Button>
+        {alertsState === "ready" ? (
+          <>
+            <Switch
+              disabled={notifyDisabled}
+              pending={notifyBusy}
+              onCheckedChange={(value) => {
+                if (!notifyDisabled) onNotifyWeek(value);
+              }}
+              label={text.notifyWeek}
+              checked={notifyWeek}
+              aria-describedby={hint}
+            />
+            <small id={hint} role="status">
+              {notifyDisabledReason ?? text.notifyWeekHelp}
+            </small>
+          </>
+        ) : (
+          <CalendarAlertsStatus state={alertsState} />
+        )}
+      </div>
       <section
         className="h-panel v-cal-table"
         aria-label={text.lastWeek(weekTitle(from, utc))}

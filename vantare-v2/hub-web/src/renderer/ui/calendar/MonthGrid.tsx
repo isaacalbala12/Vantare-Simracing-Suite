@@ -65,8 +65,8 @@ export function MonthGrid({
                 }
               >
                 <button type="button" onClick={() => onDay(day)}>
-                  <b>{datePart(day, "day", utc)}</b>
-                  {ran > 0 && <small>{text.agenda.ran(ran)}</small>}
+                  <b>{datePart(day, "day", utc)}</b>{" "}
+                  {ran > 0 && <small>{text.agenda.ran(ran)}</small>}{" "}
                   {alerts > 0 && <small>{text.agenda.alerts(alerts)}</small>}
                 </button>
                 {events.map(({ series, slots }) => (

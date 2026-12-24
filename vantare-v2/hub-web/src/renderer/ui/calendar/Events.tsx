@@ -163,15 +163,11 @@ export function Events({
                             <button
                               type="button"
                               key={at}
-                              data-gone={at < now || undefined}
                               aria-pressed={on}
-                              disabled={!onToggle || at < now}
-                              aria-disabled={
-                                busy || !onToggle || at < now || undefined
-                              }
+                              disabled={!onToggle}
+                              aria-disabled={busy || !onToggle || undefined}
                               onClick={() => {
-                                if (at >= now && !busy)
-                                  onToggle?.(series.id, at);
+                                if (!busy) onToggle?.(series.id, at);
                               }}
                             >
                               {on && <Glyph name="bell" size={11} />}

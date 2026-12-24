@@ -294,10 +294,6 @@
   background: var(--h-text);
   color: var(--h-panel);
 }
-.h .v-cal-chips button[data-gone] {
-  color: var(--h-text-2);
-  text-decoration: line-through;
-}
 .v-cal-block--open {
   padding-bottom: 0;
   border-bottom: 0;

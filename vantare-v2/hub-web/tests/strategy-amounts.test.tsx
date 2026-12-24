@@ -545,7 +545,7 @@ describe("a recalculation with something fixed", () => {
     ).toBeTruthy();
     expect(screen.getByText("2,0 s más que el automático")).toBeTruthy();
     // the stop with something fixed carries the pin in the list
-    const list = screen.getByRole("table", { name: "Stints y paradas" });
+    const list = screen.getByRole("table", { name: "Tramos y paradas" });
     expect(within(list).getAllByText("fijado por ti")).toHaveLength(1);
     expect(
       within(within(list).getAllByRole("row")[5]).getByText("fijado por ti"),
@@ -724,7 +724,7 @@ describe("the accepted plan keeps what was fixed", () => {
       vePercent: true,
       changeTyres: false,
     });
-    const list = screen.getByRole("table", { name: "Stints y paradas" });
+    const list = screen.getByRole("table", { name: "Tramos y paradas" });
     expect(within(list).getAllByText("fijado por ti")).toHaveLength(1);
   });
 });

@@ -594,12 +594,11 @@ function Result({
     <Button
       ref={againRef}
       variant="ghost"
-      aria-label={t.again}
-      title={t.again}
       disabled={!actions.canCalculate || actions.pending}
       onClick={mustAsk ? () => setAskAgain(true) : actions.calculate}
     >
       <Icon name="refresh" />
+      {t.again}
     </Button>
   );
   const reset = canReset && (

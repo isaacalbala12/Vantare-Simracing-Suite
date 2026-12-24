@@ -30,7 +30,7 @@ afterEach(cleanup);
 
 // What the adjusting of the plan does, seen from the screen. The mock host answers
 // like the real one: `plannedFuji` is Opus' Fuji case with its editable schedule
-// (236 laps, 6 stints, stops on laps 43, 85, 127, 170 and 212).
+// (236 laps, 6 tramos, stops on laps 43, 85, 127, 170 and 212).
 
 function clientFor(
   scene: string,
@@ -220,7 +220,7 @@ describe("adjusting a stint", () => {
     expect(range.getAttribute("max")).toBe("126");
     expect(range.value).toBe("85");
     expect(range.getAttribute("aria-valuetext")).toBe(
-      "Vuelta 85: el stint 2 tiene 42 vueltas y el stint 3, 42 vueltas",
+      "Vuelta 85: el tramo 2 tiene 42 vueltas y el tramo 3, 42 vueltas",
     );
     expect(screen.getByRole("slider", { name: "Arrastra la parada" })).toBe(
       range,
@@ -247,7 +247,7 @@ describe("adjusting a stint", () => {
     ).toBeTruthy();
     expect(slider().value).toBe("90");
     expect(slider().getAttribute("aria-valuetext")).toBe(
-      "Vuelta 90: el stint 2 tiene 47 vueltas y el stint 3, 37 vueltas",
+      "Vuelta 90: el tramo 2 tiene 47 vueltas y el tramo 3, 37 vueltas",
     );
     expect(status()).toBe(
       "Parada 2 en la vuelta 90. Cambios pendientes de recalcular.",
@@ -421,7 +421,7 @@ describe("adjusting a stop", () => {
     expect(earlier.getAttribute("aria-describedby")).toBeTruthy();
     expect(
       screen.getByText(
-        "No se puede adelantar más: el stint anterior se quedaría sin vueltas.",
+        "No se puede adelantar más: el tramo anterior se quedaría sin vueltas.",
       ),
     ).toBeTruthy();
     earlier.focus();
@@ -450,7 +450,7 @@ describe("adjusting a stop", () => {
     expect(screen.getByText("Vuelta 126")).toBeTruthy();
     expect(
       screen.getByText(
-        "No se puede retrasar más: el stint siguiente se quedaría sin vueltas.",
+        "No se puede retrasar más: el tramo siguiente se quedaría sin vueltas.",
       ),
     ).toBeTruthy();
     const sent = calls(request, "strategy.moveStop").length;
@@ -945,7 +945,7 @@ describe("an end of stint with no lap to move to", () => {
     expect(slider().disabled).toBe(true);
     expect(lap().disabled).toBe(true);
     const reason =
-      "Esta parada no se puede mover: los stints vecinos se quedarían sin vueltas.";
+      "Esta parada no se puede mover: los tramos vecinos se quedarían sin vueltas.";
     expect(screen.getByText(reason)).toBeTruthy();
     fireEvent.change(slider(), { target: { value: "2" } });
     expect(calls(request, "strategy.moveBoundary")).toHaveLength(0);
@@ -971,7 +971,7 @@ describe("an end of stint with no lap to move to", () => {
     expect(slider().getAttribute("max")).toBe("235");
     const timeline = screen.getByRole("img", { name: /Línea de tiempo/ });
     expect(timeline.getAttribute("aria-label")).toContain(
-      "17 stints y 16 paradas",
+      "17 tramos y 16 paradas",
     );
   });
 });

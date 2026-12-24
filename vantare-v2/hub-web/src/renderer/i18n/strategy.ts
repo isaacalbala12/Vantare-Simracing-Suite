@@ -4,7 +4,7 @@ const timeText = {
   minutes: (n: number) => `${n} ${n === 1 ? "minuto" : "minutos"}`,
   stops: (n: number) =>
     n === 0 ? "sin paradas" : `${n} ${n === 1 ? "parada" : "paradas"}`,
-  stints: (n: number) => `${n} ${n === 1 ? "stint" : "stints"}`,
+  stints: (n: number) => `${n} ${n === 1 ? "tramo" : "tramos"}`,
 };
 
 export const draftsRecovered = "Lo que tenías a medias sigue aquí.";
@@ -264,7 +264,7 @@ export const strategy = {
     },
     noStops: "Sin paradas",
     table: {
-      stint: "Stint",
+      stint: "Tramo",
       laps: "Vueltas",
       stopAt: "Paras en",
       load: "Cargas",
@@ -285,7 +285,7 @@ export const strategy = {
       sub: "Aún no hay plan para esta estrategia.",
       title: "Calcula tu plan",
       detail: (laps: string) =>
-        `Vantare reparte ${laps === "1" ? "la vuelta" : laps ? `las ${laps} vueltas` : "las vueltas"} en stints y decide en qué vuelta parar y cuánto cargar en cada parada, con los datos de la pestaña Datos.`,
+        `Vantare reparte ${laps === "1" ? "la vuelta" : laps ? `las ${laps} vueltas` : "las vueltas"} en tramos y decide en qué vuelta parar y cuánto cargar en cada parada, con los datos de la pestaña Datos.`,
     },
     changed: {
       heading: "Datos cambiados",
@@ -393,8 +393,8 @@ export const strategy = {
       detail:
         "No hemos podido leer el resultado. Puedes volver a intentarlo o cancelar el cálculo.",
     },
-    list: "Stints y paradas",
-    stint: (n: number) => `Stint ${n}`,
+    list: "Tramos y paradas",
+    stint: (n: number) => `Tramo ${n}`,
     stop: (n: number) => `Parada ${n}`,
     lapsRange: (from: number, to: number) =>
       from === to ? `Vuelta ${from}` : `Vueltas ${from}–${to}`,
@@ -410,7 +410,7 @@ export const strategy = {
       view: "Vista del plan",
       modes: {
         summary: "Resumen",
-        stints: "Ajustar stints",
+        stints: "Ajustar tramos",
         stops: "Ajustar paradas",
       },
       notEditable: "Este plan no se puede ajustar a mano.",
@@ -469,9 +469,9 @@ export const strategy = {
         },
       },
       stints: {
-        heading: "Ajustar stints",
-        sub: "Mueve dónde termina un stint. La parada se mueve con él.",
-        pick: "Elige el stint",
+        heading: "Ajustar tramos",
+        sub: "Mueve dónde termina un tramo. La parada se mueve con él.",
+        pick: "Elige el tramo",
         laps: "Vueltas",
         total: "Total",
         leaves: "Sale con",
@@ -480,7 +480,7 @@ export const strategy = {
         endsIn: "Termina en la vuelta",
         proposal: (lap: number) => `propuesta: ${lap}`,
         valueText: (lap: number, stint: number, laps: number, next: number) =>
-          `Vuelta ${lap}: el stint ${stint} tiene ${lapsWord(laps)} y el stint ${stint + 1}, ${lapsWord(next)}`,
+          `Vuelta ${lap}: el tramo ${stint} tiene ${lapsWord(laps)} y el tramo ${stint + 1}, ${lapsWord(next)}`,
         keys: {
           left: "←",
           right: "→",
@@ -488,11 +488,11 @@ export const strategy = {
           end: "Fin",
           step: "una vuelta ·",
           ends: "al extremo · también puedes arrastrar.",
-          drag: "Cada stint conserva al menos 1 vuelta.",
+          drag: "Cada tramo conserva al menos 1 vuelta.",
         },
         pinned:
-          "Este final de stint no se puede mover: los stints vecinos se quedarían sin vueltas.",
-        last: "El último stint termina con la carrera. Para cambiarlo, mueve el final del stint anterior.",
+          "Este final de tramo no se puede mover: los tramos vecinos se quedarían sin vueltas.",
+        last: "El último tramo termina con la carrera. Para cambiarlo, mueve el final del tramo anterior.",
       },
       stops: {
         heading: "Ajustar paradas",
@@ -505,16 +505,16 @@ export const strategy = {
         lap: "Vuelta de la parada",
         drag: "Arrastra la parada",
         valueText: (lap: number, stop: number, laps: number, next: number) =>
-          `Vuelta ${lap}: el stint ${stop} tiene ${lapsWord(laps)} y el stint ${stop + 1}, ${lapsWord(next)}`,
+          `Vuelta ${lap}: el tramo ${stop} tiene ${lapsWord(laps)} y el tramo ${stop + 1}, ${lapsWord(next)}`,
         range: (from: number, to: number) =>
           `Puede ir entre la vuelta ${from} y la ${to}`,
         was: (lap: number) => `antes en la ${lap} · pendiente de recalcular`,
         atFirst:
-          "No se puede adelantar más: el stint anterior se quedaría sin vueltas.",
+          "No se puede adelantar más: el tramo anterior se quedaría sin vueltas.",
         atLast:
-          "No se puede retrasar más: el stint siguiente se quedaría sin vueltas.",
+          "No se puede retrasar más: el tramo siguiente se quedaría sin vueltas.",
         pinned:
-          "Esta parada no se puede mover: los stints vecinos se quedarían sin vueltas.",
+          "Esta parada no se puede mover: los tramos vecinos se quedarían sin vueltas.",
       },
     },
     card: {

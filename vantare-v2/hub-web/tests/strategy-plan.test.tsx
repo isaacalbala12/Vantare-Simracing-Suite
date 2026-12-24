@@ -579,7 +579,7 @@ describe("result of a calculation", () => {
   it("draws the stints to scale with a diamond for each stop", async () => {
     await showResult();
     const line = screen.getByRole("img", {
-      name: "Línea de tiempo: 6 stints y 5 paradas en 236 vueltas",
+      name: "Línea de tiempo: 6 tramos y 5 paradas en 236 vueltas",
     });
     const stints = Array.from(
       line.querySelectorAll<HTMLElement>("[data-stint]"),
@@ -608,7 +608,7 @@ describe("result of a calculation", () => {
   });
 
   const tableRows = () =>
-    within(screen.getByRole("table", { name: "Stints y paradas" }))
+    within(screen.getByRole("table", { name: "Tramos y paradas" }))
       .getAllByRole("row")
       .slice(1)
       .map((row) => row.textContent ?? "");
@@ -666,7 +666,7 @@ describe("result of a calculation", () => {
     expect(screen.getByText("6:01:04")).toBeTruthy();
     expect(screen.queryByRole("img")).toBeNull();
     expect(
-      screen.queryByRole("table", { name: "Stints y paradas" }),
+      screen.queryByRole("table", { name: "Tramos y paradas" }),
     ).toBeNull();
     expect(
       screen.getByText("Este plan tiene demasiadas paradas para dibujarlo."),
@@ -862,31 +862,31 @@ describe("singular and plural", () => {
     });
   };
 
-  it("a short race with no stops is one stint and no stops, not «1 stints»", async () => {
+  it("a short race with no stops is one stint and no stops, not «1 tramos»", async () => {
     mount("ready", undefined, showing(short(3, 1)));
     await openPlan();
     expect(heading("No hace falta parar: 3 vueltas.")).toBeTruthy();
     expect(
       screen.getByRole("img", {
-        name: "Línea de tiempo: 1 stint y sin paradas en 3 vueltas",
+        name: "Línea de tiempo: 1 tramo y sin paradas en 3 vueltas",
       }),
     ).toBeTruthy();
     const row = within(
-      screen.getByRole("table", { name: "Stints y paradas" }),
+      screen.getByRole("table", { name: "Tramos y paradas" }),
     ).getAllByRole("row")[1].textContent;
     expect(row).toContain("1 a 3");
   });
 
-  it("one stop is «1 parada», two stints «2 stints», and a one-lap stint is «Vuelta»", async () => {
+  it("one stop is «1 parada», two stints «2 tramos», and a one-lap stint is «Vuelta»", async () => {
     mount("ready", undefined, showing(short(2, 2)));
     await openPlan();
     expect(heading("Una parada y 2 vueltas.")).toBeTruthy();
     expect(
       screen.getByRole("img", {
-        name: "Línea de tiempo: 2 stints y 1 parada en 2 vueltas",
+        name: "Línea de tiempo: 2 tramos y 1 parada en 2 vueltas",
       }),
     ).toBeTruthy();
-    const rows = within(screen.getByRole("table", { name: "Stints y paradas" }))
+    const rows = within(screen.getByRole("table", { name: "Tramos y paradas" }))
       .getAllByRole("row")
       .slice(1)
       .map((row) => row.textContent ?? "");
@@ -904,7 +904,7 @@ describe("singular and plural", () => {
     });
     await openPlan();
     expect(
-      screen.getByText(/Vantare reparte la vuelta en stints/),
+      screen.getByText(/Vantare reparte la vuelta en tramos/),
     ).toBeTruthy();
     expect(document.body.textContent).not.toContain("1 vueltas");
   });

@@ -402,7 +402,7 @@ describe("the line against the automatic plan", () => {
     ).toBeTruthy();
     expect(screen.getByText("6,8 s menos que el automático")).toBeTruthy();
     expect(button("Volver todo a automático")).toBeTruthy();
-    const list = screen.getByRole("table", { name: "Stints y paradas" });
+    const list = screen.getByRole("table", { name: "Tramos y paradas" });
     expect(within(list).getAllByText("fijado por ti")).toHaveLength(1);
     expect(within(list).getByText("Las mismas")).toBeTruthy();
     expect(status()).toContain("6,8 s más rápido");

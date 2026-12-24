@@ -155,10 +155,14 @@ fn seguir(
 ) {
     let mut w = estrenar(d, ajustes, Preferences::default());
     let mut e = Escena::nueva(w.receta(zoom).expect("receta").receta);
+    let mut version = w.version_de_receta();
     for (i, foto) in fotos.into_iter().enumerate() {
         let t = f64::from(u32::try_from(i).expect("pocas")) * cada;
         let mut m = w.modelo(&foto, en(t, zoom));
         m["en_garaje"] = Value::Bool(i % 41 == 40);
+        if std::mem::replace(&mut version, w.version_de_receta()) != version {
+            e = Escena::nueva(w.receta(zoom).expect("receta").receta);
+        }
         e.actualizar(&m, Instante(t), texto)
             .unwrap_or_else(|error| panic!("{:?}, paso {i}: {error}", d.tipo));
         e.comprobar(&m, texto);

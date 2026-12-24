@@ -4,8 +4,8 @@ use serde_json::{Value, json};
 
 use vantare_domain::widget_settings::look::{Accent, Tone};
 
+use super::medidas;
 use super::modelo::{Ajustes, AnchoPiloto, Columna, FRANJAS, Modo};
-use super::{medidas, paginas};
 use crate::comun::obra::{Diseno, Obra, caja, con, mapa, texto, visible};
 use crate::comun::vantare;
 
@@ -130,79 +130,37 @@ pub fn alto(a: &Ajustes) -> f32 {
         + g("banner_gap")
 }
 
-/// Las columnas de todas las páginas, sin repetir: las que una página no tenga
-/// van con ancho cero.
-fn todas(paginas: &[&Ajustes]) -> Vec<Columna> {
-    let mut todas = Vec::new();
-    for c in paginas.iter().flat_map(|a| &a.columnas) {
-        if !todas.contains(c) {
-            todas.push(*c);
-        }
-    }
-    todas
-}
-
-pub fn diseno(paginas: &[&Ajustes], es: bool, zoom: f32) -> Diseno {
-    let o = obra(paginas[0], zoom);
-    let columnas = todas(paginas);
-    let comunes = Comunes {
-        columnas: &columnas,
-        cifras: paginas.iter().any(|a| a.sectores_en_cifras()),
-        barras: paginas
-            .iter()
-            .any(|a| a.tiene(Columna::Sectores) && !a.sectores_en_cifras()),
-        franjas: paginas[0].modo == Modo::Multiclase,
-        huecos: if paginas.iter().all(|a| estrecho(ancho(a))) {
-            4
-        } else {
-            5
-        },
-    };
-    let raiz = paginas::fundir(
-        paginas
-            .iter()
-            .map(|a| pagina(&o, a, &comunes, es))
-            .collect(),
-    );
+pub fn diseno(a: &Ajustes, es: bool, zoom: f32) -> Diseno {
+    let o = obra(a, zoom);
     vantare::diseno(
         &o,
         ("clasificacion", "clasificacion/1"),
-        &raiz,
+        &raiz(&o, a, es),
         colores(&o),
         include_str!("clasificacion.modelo.json"),
     )
 }
 
-/// Lo que tiene que ser igual en todas las páginas: decide qué nodos hay.
-struct Comunes<'a> {
-    columnas: &'a [Columna],
-    cifras: bool,
-    barras: bool,
-    franjas: bool,
-    huecos: usize,
-}
-
-fn pagina(o: &Obra, a: &Ajustes, c: &Comunes<'_>, es: bool) -> Value {
-    let (suyas, ancho) = colocar(o, a, ancho_piloto(o, a));
-    let sitio = |columna: Columna| {
-        suyas
-            .iter()
-            .find(|(c, ..)| *c == columna)
-            .map(|(_, x, w)| (*x, *w))
+fn raiz(o: &Obra, a: &Ajustes, es: bool) -> Value {
+    let (columnas, ancho) = colocar(o, a, ancho_piloto(o, a));
+    let huecos = if estrecho(crate::widgets::standings::diseno::ancho(a)) {
+        4
+    } else {
+        5
     };
     let mut secciones = vec![
         franja_de_aviso(o, ancho),
         cabecera(o, ancho, a.marca),
         espera(o, ancho),
-        vantare::esqueleto(o, ancho, c.huecos, None),
+        vantare::esqueleto(o, ancho, huecos, None),
     ];
-    if c.columnas
+    if a.columnas
         .iter()
         .any(|c| matches!(c, Columna::Ultima | Columna::Vueltas | Columna::Sectores))
     {
-        secciones.push(rotulos(o, a, c, &sitio, ancho, es));
+        secciones.push(rotulos(o, a, &columnas, ancho, es));
     }
-    secciones.push(tabla(o, a, c, &sitio, ancho));
+    secciones.push(tabla(o, a, &columnas, ancho));
     secciones.push(pie(o, ancho));
     vantare::panel(o, ancho, secciones)
 }
@@ -423,17 +381,8 @@ fn espera(o: &Obra, ancho: f32) -> Value {
     )
 }
 
-type Sitio<'a> = &'a dyn Fn(Columna) -> Option<(f32, f32)>;
-
 /// Los nombres de las columnas, en el sitio de sus celdas.
-fn rotulos(
-    o: &Obra,
-    a: &Ajustes,
-    c: &Comunes<'_>,
-    sitio: Sitio<'_>,
-    ancho: f32,
-    es: bool,
-) -> Value {
+fn rotulos(o: &Obra, a: &Ajustes, columnas: &[(Columna, f32, f32)], ancho: f32, es: bool) -> Value {
     let alto = if a.con_rotulos() {
         o.g("column_header_height")
     } else {
@@ -446,10 +395,10 @@ fn rotulos(
         o.n("fonts.column_tracking"),
         o.g("column_header_height"),
     );
-    // Una caja sin ancho no pinta nada: así se esconde lo que esta página no tiene.
+    // Una caja sin ancho no pinta nada: así se esconden sin rótulos.
     let rotulo = |id: &str, valor: &str, borde: (f32, f32), derecha: bool| {
         let (x, w) = borde;
-        let (x, w) = match (alto > 0.0 && w > 0.0, derecha) {
+        let (x, w) = match (alto > 0.0, derecha) {
             (false, _) => (0.0, 0.0),
             // Crece hacia el hueco de la columna de al lado, como hoy.
             (true, true) => (x - 40.0, w + 40.0),
@@ -470,8 +419,7 @@ fn rotulos(
     let margen = o.var("padding_x");
     let mut hijos = vec![rotulo("r_p", "P", (margen, o.g("col_position")), true)];
     let punto = o.g("class_dot") + o.g("cell_gap");
-    for &columna in c.columnas {
-        let (x, w) = sitio(columna).unwrap_or((0.0, 0.0));
+    for &(columna, x, w) in columnas {
         let (id, valor, derecha) = match columna {
             Columna::Ganadas => ("r_ganadas", "±", false),
             Columna::Dorsal => ("r_dorsal", if es { "DORSAL" } else { "NO." }, false),
@@ -489,16 +437,13 @@ fn rotulos(
             Columna::Boxes => ("r_boxes", "{rotulo_boxes}", false),
             Columna::Vueltas => ("r_vueltas", if es { "VLT" } else { "LAPS" }, true),
             Columna::Sectores => {
-                let (cifras, paso) = (a.sectores_en_cifras(), o.g("col_gap") + o.g("cell_gap"));
-                if c.cifras {
+                if a.sectores_en_cifras() {
+                    let (w, paso) = (o.g("col_gap"), o.g("col_gap") + o.g("cell_gap"));
                     for (i, valor) in ["S1", "S2", "S3"].into_iter().enumerate() {
-                        let w = if cifras { o.g("col_gap") } else { 0.0 };
                         let id = format!("r_s{}", i + 1);
                         hijos.push(rotulo(&id, valor, (x + i as f32 * paso, w), true));
                     }
-                }
-                if c.barras {
-                    let w = if cifras { 0.0 } else { w };
+                } else {
                     hijos.push(rotulo("r_sectores", "SECT.", (x, w), false));
                 }
                 continue;
@@ -521,7 +466,8 @@ fn rotulos(
     o.seccion("rotulos", alto, Some(("esperando", 0.0)), &[grupo])
 }
 
-fn tabla(o: &Obra, a: &Ajustes, c: &Comunes<'_>, sitio: Sitio<'_>, ancho: f32) -> Value {
+fn tabla(o: &Obra, a: &Ajustes, columnas: &[(Columna, f32, f32)], ancho: f32) -> Value {
+    let franjas = a.modo == Modo::Multiclase;
     let destello = o.n("motion.flash_boost");
     let alto = o.g("row_height");
     let mut celdas = vec![
@@ -547,17 +493,17 @@ fn tabla(o: &Obra, a: &Ajustes, c: &Comunes<'_>, sitio: Sitio<'_>, ancho: f32) -
             o.display(o.n("fonts.position"), 0.0, alto),
             &o.c("muted"),
         ),
-        punto_de_clase(o, sitio),
+        punto_de_clase(o, columnas),
     ];
-    for &columna in c.columnas {
-        celda(o, a, c, columna, sitio(columna), &mut celdas);
+    for &columna in columnas {
+        celda(o, a, columna, &mut celdas);
     }
-    if c.franjas {
+    if franjas {
         separador(o, ancho, &mut celdas);
     }
     let mut filas = vantare::filas(o, ancho, &celdas);
     let mut estados = vec![json!({ "cuando": "fila.sin_vuelta", "estilo": { "opacidad": 0.45 } })];
-    if c.franjas {
+    if franjas {
         estados.push(json!({ "cuando": "fila.separador", "estilo": { "alto": o.px(FRANJA) } }));
     }
     filas["plantilla"]["estados"] = estados.into();
@@ -565,10 +511,11 @@ fn tabla(o: &Obra, a: &Ajustes, c: &Comunes<'_>, sitio: Sitio<'_>, ancho: f32) -
 }
 
 /// Va con el dorsal o, si no hay, con el piloto.
-fn punto_de_clase(o: &Obra, sitio: Sitio<'_>) -> Value {
+fn punto_de_clase(o: &Obra, columnas: &[(Columna, f32, f32)]) -> Value {
     let mut punto = vantare::punto_de_clase(o);
-    let x = sitio(Columna::Dorsal).or_else(|| sitio(Columna::Piloto));
-    let x = x.map_or(0.0, |s| s.0);
+    let en = |columna| columnas.iter().find(|(c, ..)| *c == columna);
+    let x = en(Columna::Dorsal).or_else(|| en(Columna::Piloto));
+    let x = x.map_or(0.0, |(_, x, _)| *x);
     // Como el pintor actual, en píxel entero.
     punto["estilo"]["izquierda"] = json!(o.px(x).round());
     punto
@@ -587,20 +534,9 @@ fn falta(o: &Obra, id: &str, campo: &str, x: f32, ancho: f32) -> Value {
     )
 }
 
-fn celda(
-    o: &Obra,
-    a: &Ajustes,
-    c: &Comunes<'_>,
-    columna: Columna,
-    sitio: Option<(f32, f32)>,
-    celdas: &mut Vec<Value>,
-) {
+fn celda(o: &Obra, a: &Ajustes, (columna, x, w): (Columna, f32, f32), celdas: &mut Vec<Value>) {
     let alto = o.g("row_height");
-    let hay = sitio.is_some();
-    let (x, w) = sitio.unwrap_or((0.0, 0.0));
     let cifras = |id: &str, campo: &str, fuente: Value, color: &str, x: f32, w: f32| {
-        // `cifras` crece 8 puntos a la izquierda: sin columna, que no quede nada.
-        let w = if hay && w > 0.0 { w } else { -8.0 };
         vantare::cifras(o, (id, campo), (x, w, 0.0), fuente, color)
     };
     let mono = o.mono(o.n("fonts.mono"), alto);
@@ -611,11 +547,11 @@ fn celda(
             "{fila.ganadas}",
             con(
                 // Puede crecer hasta la columna siguiente.
-                o.en(x, 0.0, if hay { w + 8.0 } else { 0.0 }, alto),
+                o.en(x, 0.0, w + 8.0, alto),
                 json!({ "tipo": pequena, "color": "$color.ganadas.{fila.ganadas_tipo}" }),
             ),
         )),
-        Columna::Dorsal => celdas.push(dorsal(o, x, w, hay)),
+        Columna::Dorsal => celdas.push(dorsal(o, x, w)),
         Columna::Piloto => celdas.push(piloto(o, a, x, w)),
         Columna::Compuesto => compuesto(o, x, w, celdas),
         Columna::Boxes => {
@@ -640,7 +576,7 @@ fn celda(
             x,
             w,
         )),
-        Columna::Sectores => sectores(o, a, c, x, w, celdas),
+        Columna::Sectores => sectores(o, a, x, w, celdas),
         Columna::Ultima => {
             celdas.push(cifras("ultima", "{fila.ultima}", mono, &o.c("value"), x, w));
         }
@@ -672,19 +608,15 @@ fn celda(
 }
 
 /// El dorsal común, que crece con los números largos (`Kit::chip_width`).
-fn dorsal(o: &Obra, x: f32, w: f32, hay: bool) -> Value {
+fn dorsal(o: &Obra, x: f32, w: f32) -> Value {
     let punto = o.g("class_dot") + o.g("cell_gap");
     let minimo = w - punto;
     let mut nodo = vantare::dorsal(o, x + punto, minimo.max(0.0));
-    if hay && let Some(estilo) = nodo["estilo"].as_object_mut() {
+    if let Some(estilo) = nodo["estilo"].as_object_mut() {
         estilo.insert("ancho".into(), json!("auto"));
         estilo.insert("min_ancho".into(), json!(o.px(minimo)));
         estilo.insert("max_ancho".into(), json!(o.px(minimo + 30.0)));
         estilo.insert("relleno".into(), json!([0, o.px(o.g("number_padding"))]));
-    } else if let Some(estilo) = nodo["estilo"].as_object_mut() {
-        estilo.insert("min_ancho".into(), json!(0));
-        estilo.insert("max_ancho".into(), json!(0));
-        estilo.insert("relleno".into(), json!([0, 0]));
     }
     nodo
 }
@@ -734,7 +666,7 @@ fn piloto(o: &Obra, a: &Ajustes, x: f32, w: f32) -> Value {
 fn compuesto(o: &Obra, x: f32, w: f32, celdas: &mut Vec<Value>) {
     let arriba = (o.g("row_height") - w) / 2.0;
     let lado = o.g("compound_size");
-    let mut aro = caja(
+    let aro = caja(
         "compuesto_aro",
         con(
             o.en(x, arriba, w, w),
@@ -744,9 +676,6 @@ fn compuesto(o: &Obra, x: f32, w: f32, celdas: &mut Vec<Value>) {
             }),
         ),
     );
-    if w <= 0.0 {
-        aro["estilo"]["arriba"] = json!(0);
-    }
     celdas.push(aro);
     let letra = |tamano: f32| o.fuente("Inter", o.n("fonts.bold_weight") as u16, tamano, 0.0, lado);
     let tamano = o.n("fonts.compound");
@@ -765,26 +694,21 @@ fn compuesto(o: &Obra, x: f32, w: f32, celdas: &mut Vec<Value>) {
     celdas.push(falta(o, "compuesto_falta", "{fila.compuesto_falta}", x, w));
 }
 
-fn sectores(o: &Obra, a: &Ajustes, c: &Comunes<'_>, x: f32, w: f32, celdas: &mut Vec<Value>) {
+fn sectores(o: &Obra, a: &Ajustes, x: f32, w: f32, celdas: &mut Vec<Value>) {
     let alto = o.g("row_height");
-    let en_cifras = a.sectores_en_cifras() && w > 0.0;
-    if c.cifras {
+    if a.sectores_en_cifras() {
         let paso = o.g("col_gap") + o.g("cell_gap");
         for i in 0..3_u8 {
-            let w = if en_cifras { o.g("col_gap") } else { -8.0 };
             let n = i + 1;
             celdas.push(vantare::cifras(
                 o,
                 (&format!("s{n}"), &format!("{{fila.s{n}}}")),
-                (x + f32::from(i) * paso, w, 0.0),
+                (x + f32::from(i) * paso, o.g("col_gap"), 0.0),
                 o.mono(o.n("fonts.mono_small"), alto),
                 &format!("$color.cifra.{{fila.m{n}}}"),
             ));
         }
-    }
-    if c.barras {
-        let hay = !en_cifras && w > 0.0;
-        let ancho = if hay { o.g("sector_width") } else { 0.0 };
+    } else {
         for i in 0..3_u8 {
             let sitio = x + f32::from(i) * (o.g("sector_width") + o.g("sector_gap"));
             celdas.push(caja(
@@ -793,7 +717,7 @@ fn sectores(o: &Obra, a: &Ajustes, c: &Comunes<'_>, x: f32, w: f32, celdas: &mut
                     o.en(
                         sitio,
                         (alto - o.g("sector_height")) / 2.0,
-                        ancho,
+                        o.g("sector_width"),
                         o.g("sector_height"),
                     ),
                     json!({
@@ -803,7 +727,6 @@ fn sectores(o: &Obra, a: &Ajustes, c: &Comunes<'_>, x: f32, w: f32, celdas: &mut
                 ),
             ));
         }
-        let w = if hay { w } else { 0.0 };
         celdas.push(falta(o, "sectores_falta", "{fila.sectores_falta}", x, w));
     }
 }

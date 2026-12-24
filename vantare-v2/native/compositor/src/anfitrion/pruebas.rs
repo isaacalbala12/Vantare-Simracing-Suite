@@ -180,6 +180,9 @@ thread_local! {
     /// Milisegundos que tarda el Delta en cada modelo.
     static TARDANZA: Cell<u64> = const { Cell::new(0) };
     static AVERIA: Cell<Averia> = const { Cell::new(Averia::Ninguna) };
+    /// La versión de receta de Pedales y las veces que se le ha pedido.
+    static VERSION: Cell<usize> = const { Cell::new(0) };
+    static RECETAS: Cell<usize> = const { Cell::new(0) };
     /// Qué foto ha recibido cada widget en su última llamada.
     static VISTAS: RefCell<Vec<(Kind, usize)>> = const { RefCell::new(Vec::new()) };
 }
@@ -213,10 +216,16 @@ impl Widget for Doble {
     }
     fn receta(&self, zoom: f32) -> Result<Carga, String> {
         assert!(!self.averia(Averia::Receta), "receta");
+        if self.tipo == Kind::Pedals {
+            RECETAS.set(RECETAS.get() + 1);
+        }
         if self.averia(Averia::RecetaMala) && zoom.to_bits() != 1.0_f32.to_bits() {
             return Err("receta mala".into());
         }
         self.dentro.receta(zoom)
+    }
+    fn version_de_receta(&self) -> usize {
+        VERSION.get()
     }
     fn modelo(&mut self, foto: &dyn crate::comun::pausa::Foto, momento: Momento) -> Value {
         assert!(!self.averia(Averia::Modelo), "modelo");
@@ -989,6 +998,22 @@ fn ajustes_del_relative_llegan_a_su_puesto() {
     p.pasa(1.0, Some(&foto())).expect("sigue");
     assert!(v.borrow().capas.len() < antes && !v.borrow().cerrada);
     assert!(p.al_dia(Kind::Relative));
+}
+
+/// Con otra versión se pide la receta una vez, sobre la misma ventana.
+#[test]
+fn un_widget_puede_pedir_que_se_rehaga_su_receta() {
+    let mut p = Prueba::nueva(&[Kind::Pedals]);
+    let v = p.ventana(Kind::Pedals).expect("ventana");
+    let antes = RECETAS.get();
+    p.pasa(1.0, Some(&otra_foto(1))).expect("sigue");
+    assert_eq!(RECETAS.get(), antes);
+    VERSION.set(1);
+    for n in 2..5 {
+        p.pasa(1.0, Some(&otra_foto(n))).expect("sigue");
+        assert_eq!(RECETAS.get(), antes + 1);
+    }
+    assert!(!v.borrow().cerrada && p.al_dia(Kind::Pedals));
 }
 
 /// Dos del mismo tipo: cada uno con su sitio, escala, opacidad, frecuencia y

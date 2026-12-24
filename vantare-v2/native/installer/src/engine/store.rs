@@ -126,8 +126,21 @@ pub(super) fn mend(root: &Path, channel: &str) -> Result<()> {
     let Stored::Ours(doc) = read(root)? else {
         return Ok(());
     };
-    if doc.channel == channel && copy_lost(root, &doc, &files(root)?)? {
+    if doc.channel != channel {
+        return Ok(());
+    }
+    // Una primera instalación cortada: su carpeta nunca llegó a ser nada, y sin
+    // retirarla sus datos vacíos parecerían los de alguien.
+    let unborn = doc.active.is_none()
+        && !root.join("state.json").try_exists()?
+        && doc
+            .generations
+            .values()
+            .any(|entry| entry.status == Status::Prepared);
+    if copy_lost(root, &doc, &files(root)?)? {
         settle(root, &commit(root, *doc)?, &mut |_| Ok(()))?;
+    } else if unborn {
+        settle(root, &doc, &mut |_| Ok(()))?;
     }
     Ok(())
 }

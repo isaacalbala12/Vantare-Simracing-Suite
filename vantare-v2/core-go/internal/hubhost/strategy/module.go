@@ -31,13 +31,7 @@ func New(files module.Files, dataDir string) *Module {
 }
 
 // Methods implementa [module.Module].
-func (*Module) Methods() []string {
-	return []string{"strategy.open", "strategy.view", "strategy.select", "strategy.create", "strategy.confirm",
-		"strategy.save", "strategy.discard", "strategy.compute", "strategy.cancel", "strategy.moveBoundary",
-		"strategy.moveStop", "strategy.setStopService", "strategy.clearStopServices", "strategy.recalculate",
-		"strategy.resetEdit", "strategy.pickFile", "strategy.accept", "strategy.unaccept", "strategy.showAccepted",
-		"strategy.export", "strategy.exportFile"}
-}
+func (*Module) Methods() []string { return orders.Methods() }
 
 // Topics implementa [module.Module].
 func (*Module) Topics() []string { return nil }
@@ -70,103 +64,73 @@ func (m *Module) serve(h module.Host) bool {
 // call es una petición ya leída.
 type call func(s *state) (any, error)
 
-func answer(value view, err error) (any, error) {
-	if err != nil {
-		return nil, err
-	}
-	return viewReply{value}, nil
-}
-
-// read lee los parámetros antes de mirar nada: una petición mal formada cierra
-// la sesión.
-func read[P any](params json.RawMessage, run func(*state, *P) (any, error)) (call, error) {
-	p := new(P)
-	if err := module.Decode(params, p, "method"); err != nil {
-		return nil, err
-	}
-	return func(s *state) (any, error) { return run(s, p) }, nil
-}
-
-func parse(h module.Host, id uint32, method string, params json.RawMessage) (call, error) {
-	type none = struct{}
-	switch method {
-	case "strategy.open":
-		return read(params, func(s *state, _ *none) (any, error) { return answer(s.open()) })
-	case "strategy.view":
-		return read(params, func(s *state, _ *none) (any, error) { return answer(s.viewOpened()) })
-	case "strategy.select":
-		return read(params, func(s *state, p *selectParams) (any, error) {
-			return answer(s.selectStrategy(p.EventID, p.StrategyID, p.Revision))
-		})
-	case "strategy.create":
-		return read(params, func(s *state, p *createParams) (any, error) { return answer(s.create(p, h.Now())) })
-	case "strategy.confirm":
-		return read(params, func(s *state, p *confirmParams) (any, error) { return answer(s.confirm(p)) })
-	case "strategy.save":
-		return read(params, func(s *state, p *revisionParams) (any, error) { return answer(s.save(p.Revision)) })
-	case "strategy.discard":
-		return read(params, func(s *state, p *revisionParams) (any, error) { return answer(s.discard(p.Revision)) })
-	case "strategy.compute":
-		return read(params, func(s *state, p *computeParams) (any, error) { return answer(s.compute(p)) })
-	case "strategy.cancel":
-		return read(params, func(s *state, p *cancelParams) (any, error) { return answer(s.cancelCalculation(p.ComputeID)) })
-	case "strategy.moveBoundary":
-		return read(params, func(s *state, p *boundaryParams) (any, error) {
-			return answer(s.edit(p.Revision, p.ComputeID, func(e *editing) error { return e.moveBoundary(p.Index, p.Lap) }))
-		})
-	case "strategy.moveStop":
-		return read(params, func(s *state, p *moveParams) (any, error) {
-			return answer(s.edit(p.Revision, p.ComputeID, func(e *editing) error { return e.moveStop(p.Index, p.Delta) }))
-		})
-	case "strategy.setStopService":
-		return read(params, func(s *state, p *stopParams) (any, error) {
-			return answer(s.edit(p.Revision, p.ComputeID, func(e *editing) error {
-				return e.setStopService(p.Index, p.FuelLiters, p.VEPercent, p.ChangeTyres)
-			}))
-		})
-	case "strategy.clearStopServices":
-		return read(params, func(s *state, p *planParams) (any, error) {
-			return answer(s.edit(p.Revision, p.ComputeID, func(e *editing) error { e.clearStopServices(); return nil }))
-		})
-	case "strategy.recalculate":
-		return read(params, func(s *state, p *planParams) (any, error) { return answer(s.recalculate(p.Revision, p.ComputeID)) })
-	case "strategy.resetEdit":
-		return read(params, func(s *state, p *planParams) (any, error) { return answer(s.resetEdit(p.Revision, p.ComputeID)) })
-	case "strategy.pickFile":
-		return read(params, func(s *state, p *pickParams) (any, error) {
-			return answer(s.pickFile(id, p.Mode, p.Revision, h.Now()))
-		})
-	case "strategy.accept":
-		return read(params, func(s *state, p *planParams) (any, error) {
-			return answer(s.accept(p.Revision, p.ComputeID, h.Now()))
-		})
-	case "strategy.unaccept":
-		return read(params, func(s *state, p *revisionParams) (any, error) { return answer(s.unaccept(p.Revision)) })
-	case "strategy.showAccepted":
-		return read(params, func(s *state, p *revisionParams) (any, error) { return answer(s.showAccepted(p.Revision)) })
-	case "strategy.export":
-		return read(params, func(s *state, p *exportParams) (any, error) {
-			text, err := s.exportAsText(p.Revision, &p.Target)
-			if err != nil {
-				return nil, err
-			}
-			return textReply{text}, nil
-		})
-	case "strategy.exportFile":
-		return read(params, func(s *state, p *exportParams) (any, error) {
-			value, err := s.exportToFile(id, p.Revision, p.Target, h.Now())
-			if err != nil {
-				return nil, err
-			}
-			return fileReply{value}, nil
-		})
-	}
-	return nil, module.ErrRejected
+var orders = module.Orders[*state]{
+	"strategy.open": module.Plain(func(s *state, _ module.Call) (any, error) { return module.Reply(s.open()) }),
+	"strategy.view": module.Plain(func(s *state, _ module.Call) (any, error) { return module.Reply(s.viewOpened()) }),
+	"strategy.select": module.On(func(s *state, _ module.Call, p *selectParams) (any, error) {
+		return module.Reply(s.selectStrategy(p.EventID, p.StrategyID, p.Revision))
+	}),
+	"strategy.create": module.On(func(s *state, c module.Call, p *createParams) (any, error) {
+		return module.Reply(s.create(p, c.Now()))
+	}),
+	"strategy.confirm": module.On(func(s *state, _ module.Call, p *confirmParams) (any, error) {
+		return module.Reply(s.confirm(p))
+	}),
+	"strategy.save": module.On(func(s *state, _ module.Call, p *revisionParams) (any, error) {
+		return module.Reply(s.save(p.Revision))
+	}),
+	"strategy.discard": module.On(func(s *state, _ module.Call, p *revisionParams) (any, error) {
+		return module.Reply(s.discard(p.Revision))
+	}),
+	"strategy.compute": module.On(func(s *state, _ module.Call, p *computeParams) (any, error) {
+		return module.Reply(s.compute(p))
+	}),
+	"strategy.cancel": module.On(func(s *state, _ module.Call, p *cancelParams) (any, error) {
+		return module.Reply(s.cancelCalculation(p.ComputeID))
+	}),
+	"strategy.moveBoundary": module.On(func(s *state, _ module.Call, p *boundaryParams) (any, error) {
+		return module.Reply(s.edit(p.Revision, p.ComputeID, func(e *editing) error { return e.moveBoundary(p.Index, p.Lap) }))
+	}),
+	"strategy.moveStop": module.On(func(s *state, _ module.Call, p *moveParams) (any, error) {
+		return module.Reply(s.edit(p.Revision, p.ComputeID, func(e *editing) error { return e.moveStop(p.Index, p.Delta) }))
+	}),
+	"strategy.setStopService": module.On(func(s *state, _ module.Call, p *stopParams) (any, error) {
+		return module.Reply(s.edit(p.Revision, p.ComputeID, func(e *editing) error {
+			return e.setStopService(p.Index, p.FuelLiters, p.VEPercent, p.ChangeTyres)
+		}))
+	}),
+	"strategy.clearStopServices": module.On(func(s *state, _ module.Call, p *planParams) (any, error) {
+		return module.Reply(s.edit(p.Revision, p.ComputeID, func(e *editing) error { e.clearStopServices(); return nil }))
+	}),
+	"strategy.recalculate": module.On(func(s *state, _ module.Call, p *planParams) (any, error) {
+		return module.Reply(s.recalculate(p.Revision, p.ComputeID))
+	}),
+	"strategy.resetEdit": module.On(func(s *state, _ module.Call, p *planParams) (any, error) {
+		return module.Reply(s.resetEdit(p.Revision, p.ComputeID))
+	}),
+	"strategy.pickFile": module.On(func(s *state, c module.Call, p *pickParams) (any, error) {
+		return module.Reply(s.pickFile(c.ID, p.Mode, p.Revision, c.Now()))
+	}),
+	"strategy.accept": module.On(func(s *state, c module.Call, p *planParams) (any, error) {
+		return module.Reply(s.accept(p.Revision, p.ComputeID, c.Now()))
+	}),
+	"strategy.unaccept": module.On(func(s *state, _ module.Call, p *revisionParams) (any, error) {
+		return module.Reply(s.unaccept(p.Revision))
+	}),
+	"strategy.showAccepted": module.On(func(s *state, _ module.Call, p *revisionParams) (any, error) {
+		return module.Reply(s.showAccepted(p.Revision))
+	}),
+	"strategy.export": module.On(func(s *state, _ module.Call, p *exportParams) (any, error) {
+		return module.Reply(s.exportAsText(p.Revision, &p.Target))
+	}),
+	"strategy.exportFile": module.On(func(s *state, c module.Call, p *exportParams) (any, error) {
+		return module.Reply(s.exportToFile(c.ID, p.Revision, p.Target, c.Now()))
+	}),
 }
 
 // Request implementa [module.Module].
 func (m *Module) Request(h module.Host, id uint32, method string, params json.RawMessage) (any, error) {
-	run, err := parse(h, id, method, params)
+	run, err := orders.Read(method, params)
 	if err != nil {
 		return nil, err
 	}
@@ -174,7 +138,9 @@ func (m *Module) Request(h module.Host, id uint32, method string, params json.Ra
 		return nil, module.ErrDenied
 	}
 	defer m.state.keep()
-	return m.dispatch(id, method, run)
+	return m.dispatch(id, method, func(s *state) (any, error) {
+		return run(s, module.Call{Host: h, ID: id, Method: method})
+	})
 }
 
 // Message atiende la respuesta del proceso principal a un diálogo.
@@ -192,7 +158,7 @@ func (m *Module) Message(h module.Host, _ string, message json.RawMessage) error
 		// Quien no se puede servir tampoco puede tener un ticket.
 		s.ticket, err = nil, module.ErrDenied
 	case s.ticket == nil || s.ticket.id != selection.ID:
-		payload, err = answer(s.pickedFile(&selection, h.Now()))
+		payload, err = module.Reply(s.pickedFile(&selection, h.Now()))
 	case m.job != nil:
 		if s.ticket.export != nil {
 			method = "strategy.exportFile"
@@ -200,15 +166,11 @@ func (m *Module) Message(h module.Host, _ string, message json.RawMessage) error
 		s.ticket, err = nil, module.ErrBusy
 	default:
 		now := h.Now()
-		work := func(s *state) (any, error) { return answer(s.pickedFile(&selection, now)) }
+		work := func(s *state) (any, error) { return module.Reply(s.pickedFile(&selection, now)) }
 		if s.ticket.export != nil {
 			method = "strategy.exportFile"
 			work = func(s *state) (any, error) {
-				value, err := s.pickedExport(&selection, now)
-				if err != nil {
-					return nil, err
-				}
-				return fileReply{value}, nil
+				return module.Reply(s.pickedExport(&selection, now))
 			}
 		}
 		if selection.Path == nil {

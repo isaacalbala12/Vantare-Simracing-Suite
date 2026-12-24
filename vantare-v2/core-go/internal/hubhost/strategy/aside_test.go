@@ -160,7 +160,7 @@ func TestADraftOfASilentFileStillOpens(t *testing.T) {
 		t.Fatal("la sesión esperó", err, time.Since(start))
 	}
 	got := b.answered()
-	opened, _ := got.payload.(viewReply)
+	opened, _ := got.payload.(module.Value[view])
 	if got.err != nil || !opened.Value.Dirty || !strings.Contains(names(opened.Value), "Mío") {
 		t.Fatal(got.err, names(opened.Value))
 	}

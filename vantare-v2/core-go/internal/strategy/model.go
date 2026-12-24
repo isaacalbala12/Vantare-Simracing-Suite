@@ -61,7 +61,7 @@ type mounted struct {
 type model struct {
 	input      Input
 	dims       dimensions
-	res        [2]resource // combustible y energía
+	res        resources // combustible y energía
 	levels     []savingLevel
 	fuelWeight float64
 	tyres      tyreModel
@@ -117,24 +117,22 @@ func newModel(input *Input) (*model, error) {
 		c.check(finite(float64(*d)) && *d > scalar.Formation.Seconds.Value, "raceDurationSeconds")
 	}
 	m := &model{input: scalar, dims: dims, pacePoints: pacePoints, paceTail: paceTail}
-	grid := func(capacity, perLap, step F64) resource {
-		consumption := float64(perLap)
-		if len(dims.DriverProfiles) > 0 && perLap == 0 && capacity > 0 {
+	perLap := [2]F64{scalar.FuelPerLapLiters.Value, scalar.VEPerLapPercent.Value}
+	for i, capacity := range []F64{scalar.FuelCapacityLiters.Value, scalar.VECapacityPercent.Value} {
+		consumption := perLap[i]
+		if len(dims.DriverProfiles) > 0 && consumption == 0 && capacity > 0 {
 			consumption = 1
 		}
-		r, err := newResource(float64(capacity), consumption, float64(step), nil, scalar.RaceLaps)
+		step := []F64{scalar.Discretization.FuelLiters, scalar.Discretization.VEPercent}[i]
+		m.res[i], err = newResource(float64(capacity), float64(consumption), float64(step), nil, scalar.RaceLaps)
 		c.do(err)
-		return r
+		m.res[i].perLap = c.units(float64(perLap[i]))
 	}
-	m.res[0] = grid(scalar.FuelCapacityLiters.Value, scalar.FuelPerLapLiters.Value, scalar.Discretization.FuelLiters)
-	m.res[1] = grid(scalar.VECapacityPercent.Value, scalar.VEPerLapPercent.Value, scalar.Discretization.VEPercent)
-	m.res[0].perLap = c.units(float64(scalar.FuelPerLapLiters.Value))
-	m.res[1].perLap = c.units(float64(scalar.VEPerLapPercent.Value))
 	// Las reservas se validan aunque no haya ningún candidato completo.
-	_, err = reserveAmount(input.FuelReserve, float64(scalar.FuelPerLapLiters.Value), scalar.RaceLaps)
-	c.do(err)
-	_, err = reserveAmount(input.VirtualEnergyReserve, float64(scalar.VEPerLapPercent.Value), scalar.RaceLaps)
-	c.do(err)
+	for i, reserve := range input.reserves() {
+		_, err = reserveAmount(reserve, float64(perLap[i]), scalar.RaceLaps)
+		c.do(err)
+	}
 	if w := dims.FuelWeight; w != nil {
 		c.check(w.Presence == "valid", "fuelWeight.presence")
 		c.declared(w.Provenance, w.Confidence)
@@ -357,7 +355,7 @@ func (p *PitCost) times(fuelLiters, vePercent float64, changeTyres bool) (fuel, 
 }
 
 // pit completa una parada con su coste y su desglose.
-func (m *model) pit(requested PitDecision) (PitDecision, float64) {
+func (m *model) pit(requested PitDecision) PitDecision {
 	p := &m.input.PitCost
 	fuel, ve, tyre, service, total := p.times(float64(requested.FuelLiters), float64(requested.VEPercent), requested.ChangeTyres)
 	provenance := map[string]any{"kind": "derived", "sourceId": "strategy.solver.v2"}
@@ -384,5 +382,5 @@ func (m *model) pit(requested PitDecision) (PitDecision, float64) {
 			assumption("pit.virtualEnergy", "duration_seconds", number(ve)),
 			assumption("pit.serviceMode", "pit_service_mode", p.ServiceMode),
 		}}
-	return pit, total
+	return pit
 }

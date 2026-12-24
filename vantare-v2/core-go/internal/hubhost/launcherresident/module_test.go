@@ -22,7 +22,7 @@ func (h *host) Now() time.Time            { return h.now }
 func (h *host) Subscribed(string) bool    { return h.subscribed }
 func (h *host) AccountObservation() any   { return *observation() }
 func (h *host) Emit(_ string, payload any) error {
-	h.views = append(h.views, payload.(valueOf[View]).Value)
+	h.views = append(h.views, payload.(module.Value[View]).Value)
 	return nil
 }
 func (h *host) Send(kind string, payload any) error {
@@ -42,7 +42,7 @@ func TestModuleReviewFlowAndLiveSilence(t *testing.T) {
 		if err != nil {
 			return "", err
 		}
-		return reply.(valueOf[ticketReply]).Value.Ticket, nil
+		return reply.(module.Value[ticketReply]).Value.Ticket, nil
 	}
 	message := func(kind, body string) error { return m.Message(h, kind, json.RawMessage(body)) }
 
@@ -94,7 +94,7 @@ func TestModuleReviewFlowAndLiveSilence(t *testing.T) {
 	}
 	reply, err := request("launcher.resident.get", `{"method":"launcher.resident.get"}`)
 	must(t, err)
-	if view := reply.(valueOf[View]).Value; view.Online || view.Decision != nil {
+	if view := reply.(module.Value[View]).Value; view.Online || view.Decision != nil {
 		t.Error("en pista, vacío")
 	}
 	h.live = false

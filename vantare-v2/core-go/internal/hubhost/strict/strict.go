@@ -20,169 +20,48 @@ import (
 	"vantare/core/internal/jsonx"
 )
 
-var (
-	unmarshaler = reflect.TypeFor[json.Unmarshaler]()
-	rawMessage  = reflect.TypeFor[json.RawMessage]()
-)
+// codec es la lectura de jsonx con las reglas de este paquete: todo campo es
+// obligatorio salvo los punteros y los marcados; `any` y json.Number se leen como
+// en encoding/json.
+var codec = jsonx.Codec{
+	Required: func(f reflect.StructField) bool {
+		tag := f.Tag.Get("strict")
+		return tag == "required" || tag != "default" && f.Type.Kind() != reflect.Pointer
+	},
+	Shape: func(t reflect.Type) jsonx.Decoder {
+		number := t == reflect.TypeFor[json.Number]()
+		if t.Kind() != reflect.Interface && !number {
+			return nil
+		}
+		return func(r *jsonx.Reader, v reflect.Value) error {
+			if number && r.Peek() == 'n' {
+				return errors.New("null no admitido")
+			}
+			return json.Unmarshal(r.Token(), v.Addr().Interface())
+		}
+	},
+}
 
-// Unmarshal decodifica data en v con las reglas de serde.
+// Unmarshal decodifica data en v con las reglas de serde, sobre lo que v ya
+// tenga. Si data no vale, v queda como estaba.
 func Unmarshal(data []byte, v any) error {
-	t := reflect.TypeOf(v)
-	if t == nil || t.Kind() != reflect.Pointer {
+	target := reflect.ValueOf(v)
+	if target.Kind() != reflect.Pointer || target.IsNil() {
 		return errors.New("strict: destino sin puntero")
 	}
-	// Texto roto, anidamiento y números fuera de rango: encoding/json los cambia o
-	// los deja pasar.
+	// Texto roto, anidamiento, números fuera de rango y contenido de más.
 	if err := jsonx.Validate(data); err != nil {
 		return err
 	}
-	d := json.NewDecoder(bytes.NewReader(data))
-	d.UseNumber()
-	if err := check(d, t.Elem()); err != nil {
-		return err
+	next := reflect.New(target.Type().Elem()).Elem()
+	next.Set(target.Elem())
+	r := jsonx.NewReader(data)
+	r.Strict = true
+	if err := codec.Merge(r, next); err != nil {
+		return fmt.Errorf("strict: %w", err)
 	}
-	if _, err := d.Token(); err != io.EOF {
-		return errors.New("strict: sobra contenido")
-	}
-	return json.Unmarshal(data, v)
-}
-
-func check(d *json.Decoder, t reflect.Type) error {
-	var raw json.RawMessage
-	if t == rawMessage || t.Kind() == reflect.Interface {
-		return d.Decode(&raw)
-	}
-	nullable := t.Kind() == reflect.Pointer
-	for t.Kind() == reflect.Pointer {
-		t = t.Elem()
-	}
-	if t == rawMessage {
-		return d.Decode(&raw)
-	}
-	if reflect.PointerTo(t).Implements(unmarshaler) {
-		if err := d.Decode(&raw); err != nil {
-			return err
-		}
-		if string(raw) == "null" {
-			if nullable {
-				return nil
-			}
-			return errors.New("strict: null no admitido")
-		}
-		return reflect.New(t).Interface().(json.Unmarshaler).UnmarshalJSON(raw)
-	}
-	tok, err := d.Token()
-	if err != nil {
-		return err
-	}
-	if tok == nil {
-		if nullable {
-			return nil
-		}
-		return errors.New("strict: null no admitido")
-	}
-	switch t.Kind() {
-	case reflect.Struct:
-		if tok != json.Delim('{') {
-			return fmt.Errorf("strict: %s no es un objeto", t.Name())
-		}
-		fields := fieldsOf(t)
-		seen := make([]bool, len(fields))
-		for d.More() {
-			key, err := d.Token()
-			if err != nil {
-				return err
-			}
-			i := index(fields, key.(string))
-			if i < 0 {
-				return fmt.Errorf("strict: campo desconocido %q", key)
-			}
-			if seen[i] {
-				return fmt.Errorf("strict: campo repetido %q", key)
-			}
-			seen[i] = true
-			if err := check(d, fields[i].t); err != nil {
-				return err
-			}
-		}
-		for i, f := range fields {
-			if f.required && !seen[i] {
-				return fmt.Errorf("strict: falta %q", f.name)
-			}
-		}
-	case reflect.Map:
-		if tok != json.Delim('{') {
-			return errors.New("strict: se esperaba un objeto")
-		}
-		for d.More() {
-			if _, err := d.Token(); err != nil {
-				return err
-			}
-			if err := check(d, t.Elem()); err != nil {
-				return err
-			}
-		}
-	case reflect.Slice, reflect.Array:
-		if tok != json.Delim('[') {
-			return errors.New("strict: se esperaba una lista")
-		}
-		n := 0
-		for ; d.More(); n++ {
-			if err := check(d, t.Elem()); err != nil {
-				return err
-			}
-		}
-		if t.Kind() == reflect.Array && n != t.Len() {
-			return errors.New("strict: longitud de lista")
-		}
-	default:
-		if _, ok := tok.(json.Delim); ok {
-			return errors.New("strict: tipo inesperado")
-		}
-		return nil // el tipo y el rango los comprueba encoding/json
-	}
-	_, err = d.Token()
-	return err
-}
-
-type field struct {
-	name     string
-	t        reflect.Type
-	required bool
-}
-
-func fieldsOf(t reflect.Type) []field {
-	out := make([]field, 0, t.NumField())
-	for i := range t.NumField() {
-		f := t.Field(i)
-		name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
-		if name == "-" {
-			continue
-		}
-		if f.Anonymous && name == "" && f.Type.Kind() == reflect.Struct {
-			out = append(out, fieldsOf(f.Type)...)
-			continue
-		}
-		if !f.IsExported() {
-			continue
-		}
-		if name == "" {
-			name = f.Name
-		}
-		tag := f.Tag.Get("strict")
-		required := tag == "required" || tag != "default" && f.Type.Kind() != reflect.Pointer
-		out = append(out, field{name, f.Type, required})
-	}
-	return out
-}
-
-func index(fields []field, name string) int {
-	for i := range fields {
-		if fields[i].name == name {
-			return i
-		}
-	}
-	return -1
+	target.Elem().Set(next)
+	return nil
 }
 
 // Members recorre en orden los miembros de un objeto, repetidos incluidos, y no

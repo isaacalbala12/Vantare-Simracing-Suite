@@ -6,10 +6,8 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"vantare/core/internal/hubhost/module"
-	"vantare/core/internal/hubhost/testing"
 	"vantare/core/internal/ipc"
 	"vantare/core/internal/services"
 )
@@ -61,10 +59,6 @@ func New(o Options) *Module {
 	return &Module{store: newStore(o.Base), options: o, feed: publisher{layout: o.Layout}}
 }
 
-type valueReply[T any] struct {
-	Value T `json:"value"`
-}
-
 type armReply struct {
 	Value  LaunchView  `json:"value"`
 	Config *ConfigView `json:"config"`
@@ -79,140 +73,147 @@ type refreshed struct {
 	Error *string `json:"error" strict:"required"`
 }
 
-func (*Module) Methods() []string {
-	return []string{"calendar.launchArm", "calendar.launchCancel", "calendar.noticeTest", "calendar.alertsSave",
-		"calendar.icsPrepare", "calendar.icsExport", "calendar.icsReplace", "calendar.historyLoad", "calendar.configLoad",
-		"calendar.utcSet", "calendar.notifyWeekSet", "calendar.followSet", "calendar.load", "calendar.refresh"}
-}
-func (*Module) Topics() []string { return []string{"calendarLaunch"} }
+func (*Module) Methods() []string { return orders.Methods() }
+func (*Module) Topics() []string  { return []string{"calendarLaunch"} }
 
 func (m *Module) notifications() bool {
 	return m.options.NotificationsEnabled == nil || m.options.NotificationsEnabled()
 }
 
-type params struct {
-	Profile          string          `json:"profile" strict:"default"`
-	BaseRevision     string          `json:"baseRevision" strict:"default"`
-	ArmedGeneration  string          `json:"armedGeneration" strict:"default"`
-	Mode             LaunchMode      `json:"mode" strict:"default"`
-	ArmID            string          `json:"armId" strict:"default"`
-	Alerts           json.RawMessage `json:"alerts" strict:"default"`
-	ExpectedRevision string          `json:"expectedRevision" strict:"default"`
-	Scope            string          `json:"scope" strict:"default"`
-	PreparedHash     string          `json:"preparedHash" strict:"default"`
-	SeriesID         string          `json:"seriesId" strict:"default"`
-	ConfirmationID   string          `json:"confirmationId" strict:"default"`
-	Alarm            bool            `json:"alarm" strict:"default"`
-	Utc              bool            `json:"utc" strict:"default"`
-	Enabled          bool            `json:"enabled" strict:"default"`
-	Followed         bool            `json:"followed" strict:"default"`
-	Replace          bool            `json:"replace" strict:"default"`
-	alerts           Alerts
+type expected struct {
+	ExpectedRevision string `json:"expectedRevision"`
+}
+
+type armParams struct {
+	Profile         string     `json:"profile"`
+	BaseRevision    string     `json:"baseRevision"`
+	ArmedGeneration string     `json:"armedGeneration"`
+	Mode            LaunchMode `json:"mode"`
+}
+
+type cancelParams struct {
+	ArmID string `json:"armId"`
+}
+
+type alertsParams struct {
+	Alerts json.RawMessage `json:"alerts"`
+	expected
+	alerts Alerts
+}
+
+type prepareParams struct {
+	Scope string `json:"scope"`
+	Alarm bool   `json:"alarm"`
+}
+
+type replaceParams struct {
+	ConfirmationID string `json:"confirmationId"`
+	Replace        bool   `json:"replace"`
 }
 
 var errParams = errors.New("calendar: petición inválida")
 
-// shapes son los campos de cada método.
-var shapes = map[string]string{
-	"calendar.launchArm": "profile baseRevision armedGeneration mode", "calendar.launchCancel": "armId",
-	"calendar.alertsSave": "alerts expectedRevision", "calendar.icsPrepare": "scope alarm",
-	"calendar.icsExport": "preparedHash", "calendar.icsReplace": "confirmationId replace",
-	"calendar.utcSet": "utc expectedRevision", "calendar.notifyWeekSet": "enabled expectedRevision",
-	"calendar.followSet": "seriesId followed expectedRevision",
-}
-
-func decode(method string, data []byte) (p params, err error) {
-	if err = testing.Exact(data, &p, shapes[method]); err != nil {
-		return p, err
-	}
-	ok := utf8.Valid(data)
-	switch method {
-	case "calendar.launchArm":
-		ok = ok && p.Profile != "" && len(p.Profile) <= profileMax && !strings.ContainsRune(p.Profile, 0) &&
-			validRevision(p.BaseRevision) && validRevision(p.ArmedGeneration) && p.Mode.valid()
-	case "calendar.launchCancel":
-		ok = ok && validRevision(p.ArmID)
-	case "calendar.alertsSave":
-		if p.alerts, err = completeAlerts(p.Alerts); err != nil {
-			return p, err
-		}
-	case "calendar.icsPrepare":
-		ok = ok && slices.Contains([]string{"favs", "events", "all"}, p.Scope)
-	case "calendar.icsReplace":
-		ok = ok && validRevision(p.ConfirmationID)
-	}
+func must(ok bool) error {
 	if !ok {
-		return p, errParams
+		return errParams
 	}
-	return p, nil
+	return nil
 }
 
-func config(view ConfigView, err error) (any, error) {
-	if err != nil {
-		return nil, err
-	}
-	return valueReply[ConfigView]{view}, nil
+func (p *armParams) Check() error {
+	return must(p.Profile != "" && len(p.Profile) <= profileMax && !strings.ContainsRune(p.Profile, 0) &&
+		validRevision(p.BaseRevision) && validRevision(p.ArmedGeneration) && p.Mode.valid())
+}
+
+func (p *cancelParams) Check() error { return must(validRevision(p.ArmID)) }
+
+func (p *alertsParams) Check() (err error) {
+	p.alerts, err = completeAlerts(p.Alerts)
+	return err
+}
+
+func (p *prepareParams) Check() error {
+	return must(slices.Contains([]string{"favs", "events", "all"}, p.Scope))
+}
+
+func (p *replaceParams) Check() error { return must(validRevision(p.ConfirmationID)) }
+
+var orders = module.Orders[*Module]{
+	"calendar.launchArm": module.On(func(m *Module, c module.Call, p *armParams) (any, error) {
+		view, saved, err := m.arm(c, p, c.Now())
+		if err != nil {
+			return nil, err
+		}
+		return armReply{view, saved}, m.publish(c, false)
+	}),
+	"calendar.launchCancel": module.On(func(m *Module, c module.Call, p *cancelParams) (any, error) {
+		m.launch.cancel(p.ArmID)
+		return module.ValueOf(m.launch.view()), m.publish(c, false)
+	}),
+	"calendar.noticeTest": module.Plain(func(m *Module, c module.Call) (any, error) {
+		return m.testNotice(c, c.ID, c.Status(), c.Now())
+	}),
+	"calendar.alertsSave": module.On(func(m *Module, c module.Call, p *alertsParams) (any, error) {
+		return module.Reply(m.saveAlerts(p.alerts, p.ExpectedRevision, c.Now().UnixMilli()))
+	}),
+	"calendar.icsPrepare": module.On(func(m *Module, c module.Call, p *prepareParams) (any, error) {
+		return module.Reply(m.prepareICS(p.Scope, p.Alarm, c.Now().UnixMilli()))
+	}),
+	"calendar.icsExport": module.On(func(*Module, module.Call, *struct {
+		PreparedHash string `json:"preparedHash"`
+	}) (any, error) {
+		return nil, module.ErrUnsupported
+	}),
+	"calendar.icsReplace": module.On(func(*Module, module.Call, *replaceParams) (any, error) {
+		return nil, module.ErrUnsupported
+	}),
+	"calendar.historyLoad": module.Plain(func(m *Module, _ module.Call) (any, error) { return module.Reply(m.history(), nil) }),
+	"calendar.configLoad":  module.Plain(func(m *Module, _ module.Call) (any, error) { return module.Reply(m.loadConfig(), nil) }),
+	"calendar.utcSet": module.On(func(m *Module, _ module.Call, p *struct {
+		Utc bool `json:"utc"`
+		expected
+	}) (any, error) {
+		return module.Reply(m.setUtc(p.Utc, p.ExpectedRevision))
+	}),
+	"calendar.notifyWeekSet": module.On(func(m *Module, _ module.Call, p *struct {
+		Enabled bool `json:"enabled"`
+		expected
+	}) (any, error) {
+		return module.Reply(m.setNotifyWeek(p.Enabled, p.ExpectedRevision))
+	}),
+	"calendar.followSet": module.On(func(m *Module, c module.Call, p *struct {
+		SeriesID string `json:"seriesId"`
+		Followed bool   `json:"followed"`
+		expected
+	}) (any, error) {
+		return module.Reply(m.follow(p.SeriesID, p.Followed, p.ExpectedRevision, c.Now().UnixMilli()))
+	}),
+	"calendar.load":    module.Plain(func(m *Module, _ module.Call) (any, error) { return module.Reply(m.load(), nil) }),
+	"calendar.refresh": module.Plain((*Module).refresh),
 }
 
 // Request implementa [module.Module].
-func (m *Module) Request(h module.Host, id uint32, method string, data json.RawMessage) (any, error) {
-	p, err := decode(method, data)
+func (m *Module) Request(h module.Host, id uint32, method string, params json.RawMessage) (any, error) {
+	run, err := orders.Read(method, params)
 	if err != nil {
 		return nil, err
 	}
-	status := h.Status()
-	if !allowed(status.Access) {
+	if !allowed(h.Status().Access) {
 		return nil, module.ErrDenied
 	}
-	now := h.Now()
-	wall := now.UnixMilli()
-	switch method {
-	case "calendar.launchArm":
-		view, saved, err := m.arm(h, p, now)
-		if err != nil {
-			return nil, err
-		}
-		return armReply{view, saved}, m.publish(h, false)
-	case "calendar.launchCancel":
-		m.launch.cancel(p.ArmID)
-		return valueReply[LaunchView]{m.launch.view()}, m.publish(h, false)
-	case "calendar.noticeTest":
-		return m.testNotice(h, id, status, now)
-	case "calendar.alertsSave":
-		return config(m.saveAlerts(p.alerts, p.ExpectedRevision, wall))
-	case "calendar.icsPrepare":
-		view, err := m.prepareICS(p.Scope, p.Alarm, wall)
-		if err != nil {
-			return nil, err
-		}
-		return valueReply[ICSView]{view}, nil
-	case "calendar.icsExport", "calendar.icsReplace":
-		return nil, module.ErrUnsupported
-	case "calendar.historyLoad":
-		return valueReply[History]{m.history()}, nil
-	case "calendar.configLoad":
-		return valueReply[ConfigView]{m.loadConfig()}, nil
-	case "calendar.utcSet":
-		return config(m.setUtc(p.Utc, p.ExpectedRevision))
-	case "calendar.notifyWeekSet":
-		return config(m.setNotifyWeek(p.Enabled, p.ExpectedRevision))
-	case "calendar.followSet":
-		return config(m.follow(p.SeriesID, p.Followed, p.ExpectedRevision, wall))
-	case "calendar.load":
-		return valueReply[View]{m.load()}, nil
-	}
+	return run(m, module.Call{Host: h, ID: id, Method: method})
+}
+
+func (m *Module) refresh(c module.Call) (any, error) {
 	if m.refreshing {
 		return nil, module.ErrBusy
 	}
+	wall := c.Now().UnixMilli()
 	remote := &module.Remote{Command: ipc.ServicesCommand{Command: ipc.ServicesCommandCalendarRefresh},
 		Done: func(h module.Host, value any, err error) (any, error) {
-			view, err := m.completeRefresh(h, value, err)
-			if err != nil {
-				return nil, err
-			}
-			return valueReply[View]{view}, nil
+			return module.Reply(m.completeRefresh(h, value, err))
 		}}
-	if err := h.Ask(id, method, remote); err != nil {
+	if err := c.Ask(c.ID, c.Method, remote); err != nil {
 		return nil, err
 	}
 	m.refreshing, m.lastPoll = true, &wall
@@ -320,7 +321,7 @@ func (m *Module) testNotice(h module.Host, id uint32, status module.CoreStatus, 
 		return nil, err
 	}
 	// El aviso de muestra va antes del acuse.
-	if err := h.Emit("calendarNotice", valueReply[Notice]{notice}); err != nil {
+	if err := h.Emit("calendarNotice", module.ValueOf(notice)); err != nil {
 		return nil, err
 	}
 	return acceptedReply{true}, nil
@@ -336,7 +337,7 @@ func observation(h module.Host) *ipc.AccountObservation {
 	return nil
 }
 
-func (m *Module) arm(h module.Host, p params, now time.Time) (LaunchView, *ConfigView, error) {
+func (m *Module) arm(h module.Host, p *armParams, now time.Time) (LaunchView, *ConfigView, error) {
 	var none LaunchView
 	if scopeOf(h).stop(p.ArmedGeneration) != "" {
 		return none, nil, module.ErrDenied
@@ -400,7 +401,7 @@ func (m *Module) publish(h module.Host, force bool) error {
 		return nil
 	}
 	m.published = &text
-	return h.Emit("calendarLaunch", valueReply[LaunchView]{view})
+	return h.Emit("calendarLaunch", module.ValueOf(view))
 }
 
 // Subscribe implementa [module.Subscriber].
@@ -497,7 +498,7 @@ func (m *Module) Tick(h module.Host) error {
 	safe := enabled && windows && m.config.Documents.Alerts == "ready"
 	m.cacheCurrent(wall)
 	for _, notice := range m.notices.tick(m.cached, &m.config.Alerts, wall, now, safe, status.Live, localZone) {
-		if err := h.Emit("calendarNotice", valueReply[Notice]{notice}); err != nil {
+		if err := h.Emit("calendarNotice", module.ValueOf(notice)); err != nil {
 			return err
 		}
 	}

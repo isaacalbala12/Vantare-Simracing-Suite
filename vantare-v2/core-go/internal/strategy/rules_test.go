@@ -32,11 +32,19 @@ func TestDominanceKeepsStatesThatCanStillDiffer(t *testing.T) {
 	spent.used = pair{1, 1}
 	heavier := base
 	heavier.tank = pair{11, 10}
+	faster, mounted := base, base
+	faster.evaluation.TotalSeconds = -1
+	mounted.mounted = 1
+	seconds := F64(3600)
 	for name, c := range map[string]struct {
 		m    model
 		l, r state
 		want bool
 	}{
+		"más rápido":                 {model{}, faster, base, true},
+		"más rápido, por duración":   {model{dims: dimensions{RaceDurationSeconds: &seconds}}, faster, base, false},
+		"más lento":                  {model{}, base, faster, false},
+		"compuesto obligatorio":      {model{}, base, mounted, false},
 		"iguales":                    {model{}, base, base, true},
 		"gasto sin reserva en %":     {model{}, spent, base, true},
 		"gasto con % de combustible": {model{input: Input{FuelReserve: percent}}, spent, base, false},
@@ -44,8 +52,16 @@ func TestDominanceKeepsStatesThatCanStillDiffer(t *testing.T) {
 		"más carga sin peso":         {model{}, heavier, base, true},
 		"más carga con peso":         {model{fuelWeight: 0.1}, heavier, base, false},
 	} {
-		if got := dominates(&c.l, &c.r, &c.m, false, 0); got != c.want {
+		rule := newDominance(&c.m, false, 0)
+		if got := rule.over(&c.l, &c.r); got != c.want {
 			t.Error(name, got)
+		}
+	}
+	// Con una parada fijada por delante el nivel tiene que ser el mismo.
+	for fixedStops, want := range []bool{true, false} {
+		rule := newDominance(&model{}, false, fixedStops)
+		if got := rule.over(&heavier, &base); got != want {
+			t.Error("paradas fijadas:", fixedStops, got)
 		}
 	}
 }
@@ -231,6 +247,40 @@ func TestFixedTyreChangeMountsAnotherSet(t *testing.T) {
 		out, err := SolveV2Fixed(context.Background(), &input, []FixedStop{{ChangeTyres: boolp(true)}})
 		if err == nil && out.Result.Feasible && !out.Result.PitStops[0].ChangeTyres {
 			t.Error(str(get(c, "name")), out.Result.PitStops)
+		}
+	}
+}
+
+// Los atajos también miran la cancelación.
+func TestShortcutsStopWhenCancelled(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	input := twelveLaps(t)
+	res, err := scalarResources(&input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	input.DegradationPerLapSeconds, input.PitCost.TyreSeconds = ManualScalar(0), ManualScalar(0)
+	if _, ok, err := singleFuelDecision(context.Background().Done(), &input, &res, -1); !ok || err != nil {
+		t.Fatal("la entrada no usa el atajo", err)
+	}
+	if _, _, err := singleFuelDecision(ctx.Done(), &input, &res, -1); err != errCancelled {
+		t.Error("una sola decisión:", err)
+	}
+	m, err := newModel(&input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := trimLastPit(ctx.Done(), m, DecisionVector{}, limit{millis: -1}); err != errCancelled {
+		t.Error("recorte de la última parada:", err)
+	}
+}
+
+// El replay no engorda el paso: 200 niveles caben y 201 no.
+func TestServiceGridStopsAt200Levels(t *testing.T) {
+	for capacity, want := range map[float64]bool{100: true, 100.5: false} {
+		if _, err := newResource(capacity, 1, 0.5, nil, 10); (err == nil) != want {
+			t.Error(capacity, err)
 		}
 	}
 }

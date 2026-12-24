@@ -25,7 +25,7 @@ func greedySeed(done <-chan struct{}, m *model, deadline limit) (*ReplayResult, 
 		stops = min(*n, math.MaxInt32)
 	}
 	minimumStints = max(minimumStints, stops+1)
-	_, fullPitSeconds := m.pit(PitDecision{FuelLiters: F64(amount(m.res[0].capacity)), VEPercent: F64(amount(m.res[1].capacity)), ChangeTyres: true})
+	_, _, _, _, fullPitSeconds := m.input.PitCost.times(amount(m.res[0].capacity), amount(m.res[1].capacity), true)
 	fastest := m.fastestLap()
 	for _, initialTyre := range m.tyres.initial() {
 		for levelIndex := range m.levels {
@@ -113,7 +113,7 @@ func greedySeed(done <-chan struct{}, m *model, deadline limit) (*ReplayResult, 
 							Index: len(decision.Stints), Laps: laps, Driver: driver.id, SavingLevel: level.Level,
 							Compound: tyre.compound, TyreFitment: tyre.fitment,
 						})}
-						replayed, err := replayModel(m, &trial, &initial, false)
+						replayed, err := replayModel(m, &trial, &initial, false, false)
 						if err != nil {
 							return nil, err
 						}
@@ -126,12 +126,12 @@ func greedySeed(done <-chan struct{}, m *model, deadline limit) (*ReplayResult, 
 						}
 						late := overrun(float64(replayed.Evaluation.TotalSeconds))
 						if (m.fuelWeight != 0 && m.dims.InitialFuelLiters == nil) || late {
-							complete, err := replayModel(m, &trial, nil, true)
+							complete, err := replayModel(m, &trial, nil, true, false)
 							if err != nil {
 								return nil, err
 							}
 							if complete.Feasible {
-								return trimLastPit(done, m, complete, seed)
+								return trimLastPit(done, m, trial, seed)
 							}
 						}
 						// Reserva terminal también en los intermedios: es heurística.
@@ -166,7 +166,7 @@ func greedySeed(done <-chan struct{}, m *model, deadline limit) (*ReplayResult, 
 					last := &trial.Stints[n-1]
 					last.Laps--
 					tyre = choice{last.Compound, last.TyreFitment}
-					r, err := replayModel(m, &trial, &initial, false)
+					r, err := replayModel(m, &trial, &initial, false, false)
 					if err != nil {
 						return nil, err
 					}
@@ -193,7 +193,7 @@ func greedySeed(done <-chan struct{}, m *model, deadline limit) (*ReplayResult, 
 				load := fill.minus(tank)
 				pit := PitDecision{Lap: lap, FuelLiters: F64(amount(load[0])), VEPercent: F64(amount(load[1])),
 					Compound: next.choice.compound, TyreFitment: next.choice.fitment, ChangeTyres: true}
-				_, seconds := m.pit(pit)
+				_, _, _, _, seconds := m.input.PitCost.times(amount(load[0]), amount(load[1]), true)
 				elapsed = float64(replayed.Evaluation.TotalSeconds) + seconds
 				decision.PitStops = append(slices.Clip(decision.PitStops), pit)
 				tank, tyre = fill, next.choice
@@ -205,16 +205,20 @@ func greedySeed(done <-chan struct{}, m *model, deadline limit) (*ReplayResult, 
 
 // trimLastPit quita servicio a la última parada mientras siga llegando la
 // última vuelta a la duración con su reserva.
-func trimLastPit(done <-chan struct{}, m *model, best ReplayResult, deadline limit) (*ReplayResult, error) {
+func trimLastPit(done <-chan struct{}, m *model, best DecisionVector, deadline limit) (*ReplayResult, error) {
+	detailed := func() (*ReplayResult, error) {
+		r, err := replayModel(m, &best, nil, true, true)
+		return &r, err
+	}
 	for _, fuel := range []bool{true, false} {
 		for {
 			if cancelled(done) {
 				return nil, errCancelled
 			}
 			if deadline.exceeded() {
-				return &best, nil
+				return detailed()
 			}
-			trial := DecisionVector{slices.Clone(best.Decision.PitStops), best.Decision.Stints}
+			trial := DecisionVector{slices.Clone(best.PitStops), best.Stints}
 			if len(trial.PitStops) == 0 {
 				break
 			}
@@ -231,15 +235,15 @@ func trimLastPit(done <-chan struct{}, m *model, best ReplayResult, deadline lim
 				break
 			}
 			*amountOf = F64(amount(current - step))
-			replayed, err := replayModel(m, &trial, nil, true)
+			replayed, err := replayModel(m, &trial, nil, true, false)
 			if err != nil {
 				return nil, err
 			}
 			if !replayed.Feasible {
 				break
 			}
-			best = replayed
+			best = trial
 		}
 	}
-	return &best, nil
+	return detailed()
 }

@@ -3,12 +3,12 @@
 package strategy
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -38,34 +38,68 @@ func ParseValue(data []byte) (any, error) {
 	if err := jsonx.Validate(data); err != nil {
 		return nil, err
 	}
-	d := json.NewDecoder(bytes.NewReader(data))
-	d.UseNumber()
-	var v any
-	if err := d.Decode(&v); err != nil {
-		return nil, err
-	}
-	return convert(v)
+	return free(jsonx.NewReader(data))
 }
 
-func convert(v any) (any, error) {
-	var err error
-	switch t := v.(type) {
-	case map[string]any:
-		for k, inner := range t {
-			if t[k], err = convert(inner); err != nil {
-				return nil, err
-			}
-		}
-	case []any:
-		for i, inner := range t {
-			if t[i], err = convert(inner); err != nil {
-				return nil, err
-			}
-		}
-	case json.Number:
-		return number(string(t))
+// free lee un valor libre; en un objeto gana la última copia de una clave.
+func free(r *jsonx.Reader) (any, error) {
+	switch r.Peek() {
+	case '{':
+		out := map[string]any{}
+		err := eachMember(r, func(key string) (err error) {
+			out[key], err = free(r)
+			return err
+		})
+		return out, err
+	case '[':
+		out := []any{}
+		err := eachItem(r, func() error {
+			v, err := free(r)
+			out = append(out, v)
+			return err
+		})
+		return out, err
+	case '"':
+		text, err := r.Text()
+		return string(text), err
 	}
-	return v, nil
+	switch token := string(r.Token()); token {
+	case "null":
+		return nil, nil
+	case "true", "false":
+		return token == "true", nil
+	default:
+		return number(token)
+	}
+}
+
+// eachMember recorre un objeto y eachItem una lista.
+func eachMember(r *jsonx.Reader, read func(key string) error) error {
+	if err := r.Open('{'); err != nil {
+		return err
+	}
+	for r.Next('}') {
+		key, err := r.Key()
+		if err != nil {
+			return err
+		}
+		if err := read(string(key)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func eachItem(r *jsonx.Reader, read func() error) error {
+	if err := r.Open('['); err != nil {
+		return err
+	}
+	for r.Next(']') {
+		if err := read(); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func number(s string) (any, error) {
@@ -101,7 +135,12 @@ func tree(v any) any {
 // un float64 del llamante no se escriba como entero.
 func normalize(v any) any {
 	switch t := v.(type) {
-	case nil, string, bool, int64, F64:
+	case nil, string, bool, int64:
+		return t
+	case F64:
+		if !finite(float64(t)) {
+			return json.Number("NaN") // no se puede escribir: el lector lo rechaza
+		}
 		return t
 	case map[string]any:
 		out := make(map[string]any, len(t))
@@ -116,7 +155,7 @@ func normalize(v any) any {
 		}
 		return out
 	case float64:
-		return F64(t)
+		return normalize(F64(t))
 	case uint64:
 		if t <= math.MaxInt64 {
 			return int64(t)
@@ -198,24 +237,6 @@ func asU64(v any) (uint64, bool) {
 	return uint64(i), ok && i >= 0
 }
 
-func deepCopy(v any) any {
-	switch t := v.(type) {
-	case map[string]any:
-		out := make(map[string]any, len(t))
-		for k, inner := range t {
-			out[k] = deepCopy(inner)
-		}
-		return out
-	case []any:
-		out := make([]any, len(t))
-		for i, inner := range t {
-			out[i] = deepCopy(inner)
-		}
-		return out
-	}
-	return v
-}
-
 func finite(f float64) bool { return !math.IsNaN(f) && !math.IsInf(f, 0) }
 
 // totalCmp es f64::total_cmp.
@@ -232,209 +253,139 @@ func totalCmp(l, r float64) int {
 	return 0
 }
 
-// decodeStrict rellena una estructura como lo hace serde con
+// unmarshalStrict rellena una estructura como lo hace serde con
 // deny_unknown_fields: los campos son obligatorios salvo puntero, `any` o
-// `serde:"default"`; `serde:"flatten"` recoge lo desconocido.
-func decodeStrict(v any, out any) error {
-	return decodeInto(v, reflect.ValueOf(out).Elem())
+// `serde:"default"`, ninguno se repite y `serde:"flatten"` recoge lo
+// desconocido, donde gana la última copia.
+func unmarshalStrict(data []byte, out any) error {
+	if err := jsonx.Validate(data); err != nil {
+		return err
+	}
+	return decode(jsonx.NewReader(data), reflect.ValueOf(out).Elem())
 }
 
-func unmarshalStrict(data []byte, out any) error {
-	v, err := ParseValue(data)
+// decodeStrict es unmarshalStrict de un valor libre.
+func decodeStrict(v any, out any) error {
+	data, err := jsonx.Marshal(v)
 	if err != nil {
 		return err
 	}
-	if err := repeatedField(data, reflect.TypeOf(out)); err != nil {
+	return decode(jsonx.NewReader(data), reflect.ValueOf(out).Elem())
+}
+
+func decode(r *jsonx.Reader, out reflect.Value) error {
+	t := out.Type()
+	next := r.Peek()
+	switch kind := t.Kind(); {
+	case kind == reflect.Pointer && next != 'n':
+		out.Set(reflect.New(t.Elem()))
+		return decode(r, out.Elem())
+	case kind == reflect.Struct && next == '{':
+		return decodeStruct(r, out)
+	case kind == reflect.Slice && next == '[':
+		out.Set(reflect.MakeSlice(t, 0, 0))
+		return eachItem(r, func() error {
+			out.Grow(1)
+			out.SetLen(out.Len() + 1)
+			return decode(r, out.Index(out.Len()-1))
+		})
+	case kind == reflect.Map && next == '{':
+		out.Set(reflect.MakeMap(t))
+		return eachMember(r, func(key string) error {
+			value := reflect.New(t.Elem()).Elem()
+			err := decode(r, value)
+			out.SetMapIndex(reflect.ValueOf(key), value)
+			return err
+		})
+	}
+	v, err := free(r)
+	if err != nil {
 		return err
 	}
-	return decodeStrict(v, out)
-}
-
-// repeatedField rechaza, como serde, un campo de estructura escrito dos veces.
-// En el JSON libre y en lo que recoge `flatten` gana el último. data ya es
-// válido.
-func repeatedField(data []byte, t reflect.Type) error {
-	switch t.Kind() {
-	case reflect.Pointer:
-		return repeatedField(data, t.Elem())
-	case reflect.Slice:
-		var items []json.RawMessage
-		if json.Unmarshal(data, &items) != nil {
-			return nil // decodeStrict dirá que no es una lista
-		}
-		for _, item := range items {
-			if err := repeatedField(item, t.Elem()); err != nil {
-				return err
-			}
-		}
-	case reflect.Struct:
-		d := json.NewDecoder(bytes.NewReader(data))
-		if open, err := d.Token(); err != nil || open != json.Delim('{') {
-			return err
-		}
-		fields := map[string]reflect.Type{}
-		for i := range t.NumField() {
-			name, _, _ := strings.Cut(t.Field(i).Tag.Get("json"), ",")
-			fields[name] = t.Field(i).Type
-		}
-		delete(fields, "-")
-		seen := map[string]bool{}
-		for d.More() {
-			key, err := d.Token()
-			if err != nil {
-				return err
-			}
-			var raw json.RawMessage
-			if err := d.Decode(&raw); err != nil {
-				return err
-			}
-			name, _ := key.(string)
-			field, known := fields[name]
-			if !known {
-				continue
-			}
-			if seen[name] {
-				return fmt.Errorf("duplicate field `%s`", name)
-			}
-			seen[name] = true
-			if err := repeatedField(raw, field); err != nil {
-				return err
-			}
-		}
+	if !set(out, v) {
+		return fmt.Errorf("invalid type: %T, expected %s", v, t)
 	}
 	return nil
 }
 
-func invalidType(v any, want reflect.Type) error {
-	return fmt.Errorf("invalid type: %T, expected %s", v, want)
-}
-
-func decodeInto(v any, out reflect.Value) error {
-	t := out.Type()
-	switch t.Kind() {
-	case reflect.Interface:
-		if v != nil {
+// set pone un valor libre en out si es de su tipo.
+func set(out reflect.Value, v any) bool {
+	ok := false
+	switch out.Kind() {
+	case reflect.Interface, reflect.Pointer:
+		out.SetZero()
+		if ok = v == nil; !ok && out.Kind() == reflect.Interface {
 			out.Set(reflect.ValueOf(v))
-		} else {
-			out.SetZero()
+			ok = true
 		}
-		return nil
-	case reflect.Pointer:
-		if v == nil {
-			out.SetZero()
-			return nil
-		}
-		out.Set(reflect.New(t.Elem()))
-		return decodeInto(v, out.Elem())
 	case reflect.String:
-		s, ok := v.(string)
-		if !ok {
-			return invalidType(v, t)
-		}
+		var s string
+		s, ok = v.(string)
 		out.SetString(s)
 	case reflect.Bool:
-		b, ok := v.(bool)
-		if !ok {
-			return invalidType(v, t)
-		}
+		var b bool
+		b, ok = v.(bool)
 		out.SetBool(b)
 	case reflect.Float64:
-		f, ok := asF64(v)
-		if !ok {
-			return invalidType(v, t)
-		}
+		var f float64
+		f, ok = asF64(v)
 		out.SetFloat(f)
 	case reflect.Int:
-		u, ok := asU64(v)
-		if !ok || u > math.MaxInt64 {
-			return invalidType(v, t)
-		}
+		var u uint64
+		u, ok = asU64(v)
+		ok = ok && u <= math.MaxInt64
 		out.SetInt(int64(u))
 	case reflect.Uint32, reflect.Uint64:
-		u, ok := asU64(v)
-		if !ok || out.OverflowUint(u) {
-			return invalidType(v, t)
-		}
+		var u uint64
+		u, ok = asU64(v)
+		ok = ok && !out.OverflowUint(u)
 		out.SetUint(u)
-	case reflect.Slice:
-		a, ok := v.([]any)
-		if !ok {
-			return invalidType(v, t)
-		}
-		s := reflect.MakeSlice(t, len(a), len(a))
-		for i, inner := range a {
-			if err := decodeInto(inner, s.Index(i)); err != nil {
-				return err
-			}
-		}
-		out.Set(s)
-	case reflect.Map:
-		m, ok := v.(map[string]any)
-		if !ok {
-			return invalidType(v, t)
-		}
-		result := reflect.MakeMapWithSize(t, len(m))
-		for k, inner := range m {
-			value := reflect.New(t.Elem()).Elem()
-			if err := decodeInto(inner, value); err != nil {
-				return err
-			}
-			result.SetMapIndex(reflect.ValueOf(k), value)
-		}
-		out.Set(result)
-	case reflect.Struct:
-		return decodeStruct(v, out)
-	default:
-		return invalidType(v, t)
 	}
-	return nil
+	return ok
 }
 
-func decodeStruct(v any, out reflect.Value) error {
-	t := out.Type()
-	m, ok := v.(map[string]any)
-	if !ok {
-		return invalidType(v, t)
-	}
-	seen := 0
-	flatten := -1
-	known := make(map[string]bool, t.NumField())
+// repeated es un campo escrito dos veces; su rechazo no lleva la ruta.
+type repeated string
+
+func (e repeated) Error() string { return fmt.Sprintf("duplicate field `%s`", string(e)) }
+
+func decodeStruct(r *jsonx.Reader, out reflect.Value) error {
+	list := jsonx.Members(out.Type())
 	out.SetZero()
-	for i := range t.NumField() {
-		field := t.Field(i)
-		rule := field.Tag.Get("serde")
-		if rule == "flatten" {
-			flatten = i
-			continue
-		}
-		name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
-		known[name] = true
-		value, present := m[name]
-		if !present {
-			k := field.Type.Kind()
-			if rule != "default" && k != reflect.Pointer && k != reflect.Interface {
-				return fmt.Errorf("missing field `%s`", name)
-			}
-			continue
-		}
-		seen++
-		if err := decodeInto(value, out.Field(i)); err != nil {
-			return fmt.Errorf("%s: %w", name, err)
-		}
-	}
-	if seen == len(m) {
-		return nil
-	}
+	var seen uint64
 	extra := map[string]any{}
-	for k, value := range m {
-		if !known[k] {
-			if flatten < 0 {
-				return fmt.Errorf("unknown field `%s`", k)
+	err := eachMember(r, func(key string) (err error) {
+		i := slices.IndexFunc(list, func(m jsonx.Member) bool { return m.Name == key })
+		if i < 0 {
+			if !out.FieldByName("Extra").IsValid() {
+				return fmt.Errorf("unknown field `%s`", key)
 			}
-			extra[k] = value
+			extra[key], err = free(r)
+			return err
+		}
+		if seen&(1<<i) != 0 {
+			return repeated(key)
+		}
+		seen |= 1 << i
+		if err := decode(r, out.FieldByIndex(list[i].Index)); err != nil {
+			if _, ok := err.(repeated); ok {
+				return err
+			}
+			return fmt.Errorf("%s: %w", key, err)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	for i, m := range list {
+		if k := m.Field.Type.Kind(); seen&(1<<i) == 0 && k != reflect.Pointer && k != reflect.Interface && m.Field.Tag.Get("serde") != "default" {
+			return fmt.Errorf("missing field `%s`", m.Name)
 		}
 	}
-	out.Field(flatten).Set(reflect.ValueOf(extra))
+	if len(extra) > 0 {
+		out.FieldByName("Extra").Set(reflect.ValueOf(extra))
+	}
 	return nil
 }
 

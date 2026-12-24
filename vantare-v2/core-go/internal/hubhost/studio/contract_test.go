@@ -12,13 +12,14 @@ import (
 	"testing"
 
 	"vantare/core/internal/hubhost/corpustest"
+	"vantare/core/internal/hubhost/module"
 	"vantare/core/internal/hubhost/settings"
 	"vantare/core/internal/hubhost/strict"
 )
 
 func TestCorpus(t *testing.T) {
 	requests := map[string]func() any{
-		"studio.get": func() any { return &none{} }, "studio.visibility": func() any { return &visibilityParams{} },
+		"studio.get": func() any { return &struct{}{} }, "studio.visibility": func() any { return &visibilityParams{} },
 		"studio.add": func() any { return &addParams{} }, "studio.duplicate": func() any { return &idParams{} },
 		"studio.remove": func() any { return &idParams{} }, "studio.instance": func() any { return &instanceParams{} },
 		"studio.geometry": func() any { return &geometryParams{} }, "studio.canvas": func() any { return &canvasParams{} },
@@ -33,7 +34,7 @@ func TestCorpus(t *testing.T) {
 		case m.Name == "studio.add" || m.Name == "studio.duplicate":
 			v = &addedReply{}
 		case m.Where == "response" || m.Name == "studio":
-			v = &valueReply{}
+			v = &module.Value[View]{}
 		case m.Name == "studioConflict":
 			v = &conflictData{}
 		default:
@@ -42,7 +43,7 @@ func TestCorpus(t *testing.T) {
 		}
 		corpustest.Roundtrip(t, m.Where+" "+m.Name, m.Body, v)
 		if m.Where == "request" {
-			if _, err := parse(m.Name, m.Body); err != nil {
+			if _, err := orders.Read(m.Name, m.Body); err != nil {
 				t.Errorf("%s: %v %s", m.Name, err, m.Body)
 			}
 		}

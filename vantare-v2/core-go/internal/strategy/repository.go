@@ -80,54 +80,44 @@ func compactRepository(data []byte) ([]byte, error) {
 	if err := jsonx.Validate(data); err != nil {
 		return nil, fmt.Errorf("invalid_repository_json: %w", err)
 	}
-	d := json.NewDecoder(bytes.NewReader(data))
-	d.UseNumber()
+	r := jsonx.NewReader(data)
 	out := make([]byte, 0, len(data))
 	var value func() error
 	value = func() error {
-		token, err := d.Token()
-		if err != nil {
-			return err
-		}
-		switch t := token.(type) {
-		case json.Delim:
-			out = append(out, byte(t))
+		switch r.Peek() {
+		case '{':
+			out = append(out, '{')
 			keys := map[string]bool{}
-			for n := 0; d.More(); n++ {
-				if n > 0 {
+			err := eachMember(r, func(key string) error {
+				if keys[key] {
+					return fmt.Errorf("duplicate object key %q", key)
+				}
+				if len(keys) > 0 {
 					out = append(out, ',')
 				}
-				if t == '{' {
-					key, err := d.Token()
-					if err != nil {
-						return err
-					}
-					name, _ := key.(string)
-					if keys[name] {
-						return fmt.Errorf("duplicate object key %q", name)
-					}
-					keys[name] = true
-					out = append(appendGoString(out, name), ':')
+				keys[key] = true
+				out = append(appendGoString(out, key), ':')
+				return value()
+			})
+			out = append(out, '}')
+			return err
+		case '[':
+			out = append(out, '[')
+			start := len(out)
+			err := eachItem(r, func() error {
+				if len(out) > start {
+					out = append(out, ',')
 				}
-				if err := value(); err != nil {
-					return err
-				}
-			}
-			end, err := d.Token()
-			if err != nil {
-				return err
-			}
-			delim, _ := end.(json.Delim)
-			out = append(out, byte(delim))
-		case string:
-			out = appendGoString(out, t)
-		case json.Number:
-			out = append(out, t...)
-		case bool:
-			out = strconv.AppendBool(out, t)
-		case nil:
-			out = append(out, "null"...)
+				return value()
+			})
+			out = append(out, ']')
+			return err
+		case '"':
+			text, err := r.Text()
+			out = appendGoString(out, string(text))
+			return err
 		}
+		out = append(out, r.Token()...)
 		return nil
 	}
 	if err := value(); err != nil {

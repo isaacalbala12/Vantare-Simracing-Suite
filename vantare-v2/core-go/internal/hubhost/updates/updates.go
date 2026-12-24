@@ -220,16 +220,8 @@ func (r *Reader) View() View {
 	return v
 }
 
-type viewReply struct {
-	Value View `json:"value"`
-}
-
 type accepted struct {
 	Accepted bool `json:"accepted"`
-}
-
-type event struct {
-	Value View `json:"value"`
 }
 
 // Module atiende updates.* y el tema "updates".
@@ -267,7 +259,7 @@ func (m *Module) Request(h module.Host, _ uint32, method string, params json.Raw
 		return nil, err
 	}
 	if method == "updates.get" {
-		return viewReply{m.view()}, nil
+		return module.ValueOf(m.view()), nil
 	}
 	// Se vuelve a comprobar la generación activa y lo preparado justo antes.
 	// El anfitrión dice si ya hay un cierre pendiente (puede cancelarse).
@@ -290,5 +282,5 @@ func (m *Module) Tick(h module.Host) error {
 		return nil
 	}
 	m.last = h.Now()
-	return h.Emit("updates", event{m.view()})
+	return h.Emit("updates", module.ValueOf(m.view()))
 }

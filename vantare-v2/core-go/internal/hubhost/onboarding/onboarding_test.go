@@ -3,6 +3,7 @@ package onboarding
 import (
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 	"unicode/utf16"
@@ -22,7 +23,7 @@ func TestCorpus(t *testing.T) {
 		case m.Name == "onboardingConflict":
 			v = &conflict{}
 		case m.Name == "onboarding.get", m.Name == "onboarding.finish":
-			v = &viewReply{}
+			v = &module.Value[View]{}
 		default:
 			v = &accepted{}
 		}
@@ -175,6 +176,22 @@ func TestFinishNeedsConfirmedConsents(t *testing.T) {
 		_, err := m.Request(&fakeHost{}, 1, "onboarding.finish", body)
 		if s.finished != c.saved || (err == nil) != (c.saved == 1) {
 			t.Error(name, s.finished, err)
+		}
+	}
+}
+
+// Un valor de más no es un rechazo que se conteste: cierra la sesión, como en Rust.
+func TestAnUnknownValueClosesTheSession(t *testing.T) {
+	for _, body := range []string{
+		`{"method":"onboarding.finish","kit":["delta"],"level":"turbo","show":false,"baseRevision":"r","layoutRevision":null}`,
+		`{"method":"onboarding.finish","kit":["radar"],"level":"balanced","show":false,"baseRevision":"r","layoutRevision":null}`,
+	} {
+		s := &fakeSettings{}
+		m := &Module{Settings: s, Privacy: fakePrivacy{Consent{CrashesDecided: true, UsageDecided: true}}, Launcher: s}
+		_, err := m.Request(&fakeHost{}, 1, "onboarding.finish", json.RawMessage(body))
+		var answered *module.Error
+		if err == nil || errors.As(err, &answered) || s.finished != 0 {
+			t.Error(body, err)
 		}
 	}
 }

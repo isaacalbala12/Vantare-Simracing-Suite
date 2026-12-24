@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -550,6 +551,34 @@ func TestRepeatedInputFieldIsRejected(t *testing.T) {
 		twice := strings.Replace(text, field, field+`:1,`+field, 1)
 		if err := input.UnmarshalJSON([]byte(twice)); err == nil || !strings.Contains(err.Error(), "duplicate field") {
 			t.Fatal(field, err)
+		}
+	}
+	// El rechazo dice la ruta y el campo; con dos fallos sale el primero escrito.
+	for _, c := range []struct{ field, change, want string }{
+		{`"baseLapSeconds"`, `"otra":1,"baseLapSeconds"`, ""},
+		{`"transitSeconds"`, `"otra":1,"transitSeconds"`, "pitCost: unknown field `otra`"},
+		{`"transitSeconds"`, `"transitSeconds":{},"x"`, "pitCost: transitSeconds: missing field `value`"},
+		{`"p95Millis"`, `"p95Millis":-1,"maxIterations"`, "budget: p95Millis: invalid type: int64, expected uint64"},
+		{`"p95Millis"`, `"p95Millis":1.5,"maxIterations"`, "budget: p95Millis: invalid type: jsonx.F64, expected uint64"},
+		{`"raceLaps"`, `"raceLaps":4294967296,"x"`, "raceLaps: invalid type: int64, expected uint32"},
+		{`"transitSeconds"`, `"serviceMode":"parallel","serviceMode"`, "duplicate field `serviceMode`"},
+		{`"raceLaps"`, `"x"`, "missing field `raceLaps`"},
+		{`"formation"`, `"formation":null,"x"`, "formation: invalid type: <nil>, expected strategy.Formation"},
+	} {
+		message := ""
+		if err := input.UnmarshalJSON([]byte(strings.Replace(text, c.field, c.change, 1))); err != nil {
+			message = err.Error()
+		}
+		if message != c.want {
+			t.Errorf("%s: %q, se esperaba %q", c.change, message, c.want)
+		}
+	}
+	// Un número que JSON no puede escribir no se convierte en un campo ausente.
+	for seconds, want := range map[float64]bool{3600: true, math.Inf(1): false} {
+		timed := fuji(t, 40, true, 1)
+		timed.Extra = map[string]any{"raceDurationSeconds": seconds}
+		if _, err := newModel(&timed); (err == nil) != want {
+			t.Error("duración", seconds, err)
 		}
 	}
 	// Lo que recoge flatten y el JSON libre admiten repetidos, como en serde.

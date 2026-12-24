@@ -12,10 +12,6 @@ import (
 	"vantare/core/internal/services"
 )
 
-type reply struct {
-	Value View `json:"value"`
-}
-
 // Options son los efectos que no decide este paquete.
 type Options struct {
 	// Browser abre una URL ya validada en el navegador del usuario.
@@ -39,12 +35,8 @@ func New(options Options) *Module {
 	return &Module{options: options, state: newState(), copy: copyText, wall: ipc.NowMS}
 }
 
-func (*Module) Methods() []string {
-	return []string{"account.get", "account.begin", "account.cancel", "account.copyLink", "account.email",
-		"account.logout", "account.check", "account.photoRefresh", "account.portal", "account.purchase",
-		"account.purchaseStop", "account.deviceReset", "account.retry", "account.back", "account.choose"}
-}
-func (*Module) Topics() []string { return []string{"account"} }
+func (*Module) Methods() []string { return orders.Methods() }
+func (*Module) Topics() []string  { return []string{"account"} }
 
 func (m *Module) view(h module.Host) View {
 	status := h.Status()
@@ -55,24 +47,27 @@ func (m *Module) view(h module.Host) View {
 	return view
 }
 
-func (m *Module) current(h module.Host) (any, error) { return reply{m.view(h)}, nil }
+// current responde con la vista, o con el fallo.
+func (m *Module) current(h module.Host, err error) (any, error) {
+	if err != nil {
+		return nil, err
+	}
+	return module.Reply(m.view(h), nil)
+}
 
 // ask encola una orden de usuario y la anota solo si se acepta.
-func (m *Module) ask(h module.Host, id uint32, method string, op operation, command ipc.ServicesCommand) error {
+func (m *Module) ask(c module.Call, op operation, command ipc.ServicesCommand) error {
 	if err := m.state.canStart(op); err != nil {
 		return err
 	}
 	remote := &module.Remote{
-		Kind:    "account/" + strconv.Itoa(int(op)) + "/" + method,
+		Kind:    "account/" + strconv.Itoa(int(op)) + "/" + c.Method,
 		Command: command,
 		Done: func(h module.Host, value any, err error) (any, error) {
-			if err := m.finish(h, op, value, err, false); err != nil {
-				return nil, err
-			}
-			return m.current(h)
+			return m.current(h, m.finish(h, op, value, err, false))
 		},
 	}
-	if err := h.Ask(id, method, remote); err != nil {
+	if err := c.Ask(c.ID, c.Method, remote); err != nil {
 		return err
 	}
 	m.state.accepted(op, observationOf(command))
@@ -137,141 +132,120 @@ func (m *Module) finish(h module.Host, op operation, value any, failed error, ba
 	return nil
 }
 
-func (m *Module) openPortal(h module.Host, now time.Time) (any, error) {
+func (m *Module) openPortal(now time.Time) error {
 	if err := m.state.canStart(opProfile); err != nil {
-		return nil, err
+		return err
 	}
 	if err := m.state.reserveBrowser(now, false); err != nil {
-		return nil, err
+		return err
 	}
 	raw := portal()
 	if raw == "" {
-		return nil, module.ErrUnsupported
+		return module.ErrUnsupported
 	}
 	url, ok := normalized(raw, portalHosts())
 	if !ok {
-		return nil, module.ErrDenied
+		return module.ErrDenied
 	}
-	if err := m.open(url); err != nil {
-		return nil, err
-	}
-	return m.current(h)
+	return m.open(url)
+}
+
+// asks pide a los servicios la operación que toque.
+func asks(op func(*state) operation) module.Order[*Module] {
+	return module.Plain(func(m *Module, c module.Call) (any, error) { return m.askPlain(c, op(m.state)) })
+}
+
+func always(op operation) func(*state) operation { return func(*state) operation { return op } }
+
+func (m *Module) askPlain(c module.Call, op operation) (any, error) {
+	return nil, m.ask(c, op, ipc.ServicesCommand{Command: opCommands[op]})
+}
+
+var orders = module.Orders[*Module]{
+	"account.get":    module.Plain(func(m *Module, c module.Call) (any, error) { return m.current(c, nil) }),
+	"account.choose": module.Plain(func(m *Module, c module.Call) (any, error) { return m.current(c, m.state.choose()) }),
+	"account.back": module.Plain(func(m *Module, c module.Call) (any, error) {
+		return m.current(c, m.state.back(c.Status().Access))
+	}),
+	"account.purchaseStop": module.Plain(func(m *Module, c module.Call) (any, error) {
+		m.state.stopPurchase("Espera detenida. Puedes comprobar el acceso manualmente.")
+		return m.current(c, nil)
+	}),
+	"account.begin": asks(always(opBegin)),
+	"account.cancel": module.Plain(func(m *Module, c module.Call) (any, error) {
+		if m.state.loggingOut() {
+			return m.current(c, nil)
+		}
+		return m.askPlain(c, opCancel)
+	}),
+	"account.copyLink": asks(always(opCopy)),
+	"account.logout":   asks(always(opLogout)),
+	"account.check": asks(func(s *state) operation {
+		if s.signedIn() {
+			return opCheck
+		}
+		return opStatus
+	}),
+	"account.photoRefresh": asks(always(opProfile)),
+	"account.deviceReset":  asks(always(opReset)),
+	"account.retry":        asks((*state).retryOperation),
+	"account.portal": module.On(func(m *Module, c module.Call, p *struct {
+		Page string `json:"page"`
+	}) (any, error) {
+		if p.Page != "profile" {
+			return nil, errors.New("account: página desconocida")
+		}
+		return m.current(c, m.openPortal(c.Now()))
+	}),
+	"account.purchase": module.On(func(m *Module, c module.Call, p *struct {
+		Product string `json:"product"`
+	}) (any, error) {
+		product, ok := products[p.Product]
+		if !ok {
+			return nil, errors.New("account: producto desconocido")
+		}
+		if err := m.state.canStart(opPurchase); err != nil {
+			return nil, err
+		}
+		if err := m.state.browserAvailable(c.Now(), true); err != nil {
+			return nil, err
+		}
+		return nil, m.ask(c, opPurchase, ipc.ServicesCommand{Command: ipc.ServicesCommandPurchase, Product: product})
+	}),
+	"account.email": module.On(func(m *Module, c module.Call, p *struct {
+		Action EmailIntent `json:"action"`
+	}) (any, error) {
+		switch p.Action.Action {
+		case "open":
+			return m.current(c, m.state.openEmail(p.Action.Mode, c.Now()))
+		case "cancel":
+			if m.state.loggingOut() {
+				return m.current(c, nil)
+			}
+			_, err := m.askPlain(c, opCancel)
+			if err == module.ErrLater {
+				m.state.form = nil
+			}
+			return nil, err
+		}
+		command, err := m.state.emailCommand(p.Action, c.Now())
+		if err != nil {
+			return nil, err
+		}
+		return nil, m.ask(c, opEmail, command)
+	}),
 }
 
 // Request implementa [module.Module].
 func (m *Module) Request(h module.Host, id uint32, method string, params json.RawMessage) (any, error) {
-	var email struct {
-		Action EmailIntent `json:"action"`
-	}
-	var page struct {
-		Page string `json:"page"`
-	}
-	var purchase struct {
-		Product string `json:"product"`
-	}
-	var target any = &struct{}{}
-	switch method {
-	case "account.email":
-		target = &email
-	case "account.portal":
-		target = &page
-	case "account.purchase":
-		target = &purchase
-	}
-	if err := module.Decode(params, target, "method"); err != nil {
-		return nil, err
-	}
-	now := h.Now()
-	s := m.state
-	var op operation
-	switch method {
-	case "account.get":
-		return m.current(h)
-	case "account.choose":
-		if err := s.choose(); err != nil {
-			return nil, err
-		}
-		return m.current(h)
-	case "account.back":
-		if err := s.back(h.Status().Access); err != nil {
-			return nil, err
-		}
-		return m.current(h)
-	case "account.purchaseStop":
-		s.stopPurchase("Espera detenida. Puedes comprobar el acceso manualmente.")
-		return m.current(h)
-	case "account.portal":
-		if page.Page != "profile" {
-			return nil, errors.New("account: página desconocida")
-		}
-		return m.openPortal(h, now)
-	case "account.email":
-		switch email.Action.Action {
-		case "open":
-			if err := s.openEmail(email.Action.Mode, now); err != nil {
-				return nil, err
-			}
-			return m.current(h)
-		case "cancel":
-			if s.loggingOut() {
-				return m.current(h)
-			}
-			err := m.ask(h, id, method, opCancel, ipc.ServicesCommand{Command: ipc.ServicesCommandAccountCancel})
-			if err == module.ErrLater {
-				s.form = nil
-			}
-			return nil, err
-		}
-		command, err := s.emailCommand(email.Action, now)
-		if err != nil {
-			return nil, err
-		}
-		return nil, m.ask(h, id, method, opEmail, command)
-	case "account.purchase":
-		product, ok := products[purchase.Product]
-		if !ok {
-			return nil, errors.New("account: producto desconocido")
-		}
-		if err := s.canStart(opPurchase); err != nil {
-			return nil, err
-		}
-		if err := s.browserAvailable(now, true); err != nil {
-			return nil, err
-		}
-		return nil, m.ask(h, id, method, opPurchase, ipc.ServicesCommand{Command: ipc.ServicesCommandPurchase, Product: product})
-	case "account.begin":
-		op = opBegin
-	case "account.cancel":
-		if s.loggingOut() {
-			return m.current(h)
-		}
-		op = opCancel
-	case "account.copyLink":
-		op = opCopy
-	case "account.logout":
-		op = opLogout
-	case "account.check":
-		op = opStatus
-		if s.signedIn() {
-			op = opCheck
-		}
-	case "account.photoRefresh":
-		op = opProfile
-	case "account.deviceReset":
-		op = opReset
-	case "account.retry":
-		op = s.retryOperation()
-	default:
-		return nil, module.ErrUnsupported
-	}
-	return nil, m.ask(h, id, method, op, ipc.ServicesCommand{Command: opCommands[op]})
+	return orders.Request(m, h, id, method, params)
 }
 
 // Subscribe manda la vista actual.
 func (m *Module) Subscribe(h module.Host, topic string) error {
 	view := m.view(h)
 	m.last = &view
-	return h.Emit(topic, reply{view})
+	return h.Emit(topic, module.ValueOf(view))
 }
 
 // Tick sondea mientras la pantalla mira y publica los cambios.
@@ -307,7 +281,7 @@ func (m *Module) Tick(h module.Host) error {
 		return nil
 	}
 	m.last = &view
-	return h.Emit("account", reply{view})
+	return h.Emit("account", module.ValueOf(view))
 }
 
 // SignedIn dice si los servicios confirman una sesión.

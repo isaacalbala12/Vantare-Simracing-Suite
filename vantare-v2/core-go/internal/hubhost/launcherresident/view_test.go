@@ -155,7 +155,7 @@ func TestOversizedProjectionIsProtected(t *testing.T) {
 	if !view.Protected || len(view.Registrations) != 0 {
 		t.Fatal("sin proteger")
 	}
-	message, err := module.Response(^uint32(0), "launcher.resident.get", valueOf[View]{view})
+	message, err := module.Response(^uint32(0), "launcher.resident.get", module.ValueOf(view))
 	must(t, err)
 	if len(message) >= hubhost.Limit {
 		t.Error(len(message))

@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"vantare/core/internal/hubhost/module"
 )
 
 // hub es una ejecución del módulo para una persona.
@@ -45,7 +47,7 @@ func (b *hub) send(method string, params any) (view, error) {
 		b.t.Fatal(err)
 	}
 	payload, err := b.m.Request(b.h, 1, method, data)
-	got, _ := payload.(viewReply)
+	got, _ := payload.(module.Value[view])
 	return got.Value, err
 }
 

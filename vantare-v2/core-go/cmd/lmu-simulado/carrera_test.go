@@ -2,6 +2,9 @@ package main
 
 import (
 	"bytes"
+	"encoding/binary"
+	"math"
+	"os"
 	"sync"
 	"testing"
 	"time"
@@ -99,5 +102,40 @@ func TestCarreraCreibleParaElNucleo(t *testing.T) {
 	eventos = []lmu.ReplayEvent{{Kind: lmu.ReplayEventShm, Frame: r.imagen}}
 	if s := replay().Snapshot.State; s.SourceState != domain.SourceStateWaiting || len(s.Cars) != 0 {
 		t.Fatalf("menú: estado %v, %d coches", s.SourceState, len(s.Cars))
+	}
+}
+
+// Con un trazado de verdad los coches van por él, sin estirarlo, y la imagen lleva
+// su nombre y su longitud.
+func TestTrazadoDeVerdad(t *testing.T) {
+	const archivo = "../../../native/compositor/src/widgets/track_map/pistas/silverstone-international-circuit.bin"
+	comun, err := plantilla47()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := *comun
+	if err := p.cambiarCircuito("Silverstone International Circuit", 2962.1, archivo); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(archivo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range p.pista.x {
+		cerca := math.Inf(1)
+		for j := 0; j < len(b); j += 4 {
+			x, z := int16(binary.LittleEndian.Uint16(b[j:])), int16(binary.LittleEndian.Uint16(b[j+2:]))
+			cerca = min(cerca, math.Hypot(p.pista.x[i]-float64(x)/4, p.pista.z[i]-float64(z)/4))
+		}
+		if cerca > 6 {
+			t.Fatalf("el metro %d está a %.1f m del trazado", i*10, cerca)
+		}
+	}
+	r := nuevaCarrera(&p, 1, 10)
+	for range 60 {
+		r.avanzar()
+	}
+	if got := leerF64(r.imagen, 1720); got != 2962.1 {
+		t.Errorf("longitud %v", got)
 	}
 }

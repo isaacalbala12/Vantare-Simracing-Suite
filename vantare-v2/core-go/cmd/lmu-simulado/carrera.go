@@ -119,6 +119,23 @@ func cargarPlantilla(archivo string) (*plantilla, error) {
 	return p, nil
 }
 
+// cambiarCircuito pone otro nombre, longitud o trazado; lo vacío se queda como está.
+func (p *plantilla) cambiarCircuito(nombre string, largo float64, trazado string) (err error) {
+	if nombre == "" {
+		nombre = p.pista.nombre
+	}
+	if largo == 0 {
+		largo = p.pista.largo
+	}
+	switch {
+	case trazado != "":
+		p.pista, err = deFichero(nombre, largo, trazado)
+	case nombre != p.pista.nombre || largo != p.pista.largo:
+		p.pista, err = trazar(nombre, largo)
+	}
+	return err
+}
+
 // ampliar añade coches a la parrilla de la grabación, con ranuras y dorsales libres.
 func (p *plantilla) ampliar(coches int) error {
 	n := len(p.numeros)
@@ -140,29 +157,61 @@ func (p *plantilla) ampliar(coches int) error {
 // trazar dibuja un circuito cerrado de la longitud pedida y le pone la
 // velocidad que permite cada curva, con frenadas, para una vuelta de 225 s.
 func trazar(nombre string, largo float64) (circuito, error) {
-	n := int(largo / cajon)
-	if n < 100 {
-		return circuito{}, errors.New("circuito sin longitud")
-	}
 	const finos = 20000
-	var px, pz, d [finos + 1]float64
+	px, pz := make([]float64, finos+1), make([]float64, finos+1)
+	var mide float64
 	for i := range px {
 		a := 2 * math.Pi * float64(i) / finos
 		r := 1 + 0.22*math.Sin(3*a) + 0.09*math.Cos(5*a) + 0.012*math.Sin(17*a)
 		px[i], pz[i] = r*math.Cos(a), r*math.Sin(a)
 		if i > 0 {
-			d[i] = d[i-1] + math.Hypot(px[i]-px[i-1], pz[i]-pz[i-1])
+			mide += math.Hypot(px[i]-px[i-1], pz[i]-pz[i-1])
 		}
 	}
+	for i := range px {
+		px[i], pz[i] = px[i]*largo/mide, pz[i]*largo/mide
+	}
+	return recorrer(nombre, largo, px, pz)
+}
+
+// deFichero es un circuito de verdad: uno de los .bin del Mapa
+// (native/compositor/src/widgets/track_map/pistas), pares i16 en cuartos de metro.
+func deFichero(nombre string, largo float64, archivo string) (circuito, error) {
+	b, err := os.ReadFile(archivo)
+	if err != nil {
+		return circuito{}, err
+	}
+	if len(b) < 12 || len(b)%4 != 0 {
+		return circuito{}, errors.New("no es un trazado: " + archivo)
+	}
+	var px, pz []float64
+	for i := 0; i <= len(b); i += 4 { // el último es otra vez el primero
+		p := b[i%len(b):]
+		px = append(px, float64(int16(binary.LittleEndian.Uint16(p)))/4)
+		pz = append(pz, float64(int16(binary.LittleEndian.Uint16(p[2:])))/4)
+	}
+	return recorrer(nombre, largo, px, pz)
+}
+
+// recorrer reparte los cajones por una línea cerrada, sin mover la línea.
+func recorrer(nombre string, largo float64, px, pz []float64) (circuito, error) {
+	n := int(largo / cajon)
+	if n < 100 {
+		return circuito{}, errors.New("circuito sin longitud")
+	}
+	d := make([]float64, len(px))
+	for i := 1; i < len(px); i++ {
+		d[i] = d[i-1] + math.Hypot(px[i]-px[i-1], pz[i]-pz[i-1])
+	}
 	p := circuito{nombre: nombre, largo: largo, x: make([]float64, n), y: make([]float64, n), z: make([]float64, n), v: make([]float64, n)}
-	escala, k := largo/d[finos], 0
+	escala, k := largo/d[len(d)-1], 0
 	for c := range n {
 		s := float64(c) * cajon / escala
 		for d[k+1] < s {
 			k++
 		}
 		t := (s - d[k]) / (d[k+1] - d[k])
-		p.x[c], p.z[c] = (px[k]+(px[k+1]-px[k])*t)*escala, (pz[k]+(pz[k+1]-pz[k])*t)*escala
+		p.x[c], p.z[c] = px[k]+(px[k+1]-px[k])*t, pz[k]+(pz[k+1]-pz[k])*t
 		p.y[c] = 8 * math.Sin(2*math.Pi*float64(c)/float64(n))
 	}
 	for c := range n {

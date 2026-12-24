@@ -56,6 +56,8 @@ type opciones struct {
 	coches            int
 	numeroCambio      int
 	final             time.Duration
+	circuito, trazado string
+	largo             float64
 }
 
 func main() {
@@ -78,6 +80,9 @@ func main() {
 	flag.IntVar(&o.coches, "coches", 0, "coches en pista, de 47 a 104 (0: los de la grabación)")
 	flag.DurationVar(&o.periodo, "periodo", time.Second/60, "cada cuánto se escribe la imagen; uno distinto del núcleo recorre todos los desfases")
 	flag.DurationVar(&o.final, "final", 0, "cada cuánto acaba una sesión, con su bandera a cuadros (0: no acaba)")
+	flag.StringVar(&o.trazado, "trazado", "", "trazado de verdad: un .bin de native/compositor/src/widgets/track_map/pistas (vacío: uno inventado)")
+	flag.StringVar(&o.circuito, "circuito", "", "nombre del circuito (vacío: el de la grabación)")
+	flag.Float64Var(&o.largo, "largo", 0, "longitud del circuito en metros (0: la de la grabación)")
 	flag.BoolVar(&hijo, "hijo", false, "uso interno: la copia que hace de juego")
 	flag.IntVar(&o.numeroCambio, "cambio", 0, "uso interno: cambios ya hechos")
 	flag.Parse()
@@ -141,7 +146,8 @@ func vigilar(o opciones) error {
 	}
 	for {
 		orden := exec.Command(copia, "-hijo", "-grabacion", o.grabacion, "-marcas", o.marcas,
-			"-coches", fmt.Sprint(o.coches), "-periodo", o.periodo.String(), "-semilla", fmt.Sprint(o.semilla), "-cambios", o.cambios.String(), "-cambio", fmt.Sprint(o.numeroCambio), "-final", o.final.String())
+			"-coches", fmt.Sprint(o.coches), "-periodo", o.periodo.String(), "-semilla", fmt.Sprint(o.semilla), "-cambios", o.cambios.String(), "-cambio", fmt.Sprint(o.numeroCambio), "-final", o.final.String(),
+			"-trazado", o.trazado, "-circuito", o.circuito, "-largo", fmt.Sprint(o.largo))
 		orden.Stdout, orden.Stderr = os.Stdout, os.Stderr
 		entrada, err := orden.StdinPipe()
 		if err != nil {
@@ -278,6 +284,9 @@ func jugar(o opciones) error {
 	}
 	p, err := cargarPlantilla(o.grabacion)
 	if err != nil {
+		return err
+	}
+	if err := p.cambiarCircuito(o.circuito, o.largo, o.trazado); err != nil {
 		return err
 	}
 	if o.coches != 0 {

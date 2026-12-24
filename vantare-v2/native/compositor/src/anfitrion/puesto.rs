@@ -359,9 +359,8 @@ impl<S: Superficie> Puesto<S> {
         if self.apagado() || self.retirado() && e.producto {
             return;
         }
-        let cambia = self.a_medias
-            || disposicion::se_ve(&self.instancia, layout, Some(nueva))
-                != disposicion::se_ve(&self.instancia, layout, self.ultima.as_deref());
+        let cambia = disposicion::se_ve(&self.instancia, layout, Some(nueva))
+            != disposicion::se_ve(&self.instancia, layout, self.ultima.as_deref());
         self.ultima = Some(nueva.clone());
         if nueva.state.source_state == SourceState::Live && self.cubre {
             self.viva = Some(nueva.clone());

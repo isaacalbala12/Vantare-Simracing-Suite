@@ -102,26 +102,100 @@ pub fn exigir_tope(
     }
 }
 
-#[test]
-fn cualquier_widget_pinta_sus_escenas_y_lo_raro() {
-    for d in todos() {
-        exigir(d);
-    }
+/// Lo que se le exige a cada widget, una prueba por exigencia y widget: juntas
+/// tardaban minutos sin optimizar y no se sabía cuál fallaba. El que falte aquí lo
+/// caza `ningun_widget_se_queda_sin_pruebas`.
+macro_rules! por_widget {
+    ($($widget:ident),* $(,)?) => {
+        $(mod $widget {
+            use crate::widgets::$widget::DEFINICION as D;
+
+            #[test]
+            fn pinta_sus_escenas_y_lo_raro() {
+                super::examinar(&D, super::lo_primero);
+            }
+            #[test]
+            fn sin_cada_dato_se_dice() {
+                super::examinar(&D, |e| e.sin_cada_dato());
+            }
+            #[test]
+            fn con_otros_ajustes() {
+                super::examinar(&D, |e| e.otros_ajustes());
+            }
+            #[test]
+            fn diez_minutos_sin_crecer() {
+                super::examinar(&D, |e| e.diez_minutos());
+            }
+            #[test]
+            fn cada_foto_sale_igual_que_de_cero() {
+                super::incremental::cada_foto(&D);
+            }
+            #[test]
+            fn mil_cambios_al_azar_salen_igual_que_de_cero() {
+                super::incremental::mil_cambios(&D);
+            }
+            #[test]
+            fn revision4_la_ventana_ensena_lo_mismo_que_una_nueva() {
+                super::revision4_azar::al_azar(&D, 6, 700);
+            }
+        })*
+
+        #[test]
+        fn ningun_widget_se_queda_sin_pruebas() {
+            let con = [$(crate::widgets::$widget::DEFINICION.tipo),*];
+            let hay: Vec<_> = todos().iter().map(|d| d.tipo).collect();
+            assert_eq!(hay, con, "añade el widget a `por_widget!`, en el orden de `TODOS`");
+        }
+    };
 }
 
-/// Las exigencias, para un widget cualquiera: primero las rápidas.
-fn exigir(d: &Definicion) {
+por_widget!(
+    broadcast_tower,
+    car_damage_visual,
+    delta,
+    delta_trace,
+    fastest_lap,
+    fuel_strategy,
+    head_to_head,
+    input_telemetry,
+    multiclass_relative,
+    pedals,
+    pedals_telemetry,
+    racing_flags,
+    radar,
+    relative,
+    session_alerts,
+    standings,
+    track_map,
+    track_weather,
+);
+
+fn examinar(d: &Definicion, que: impl Fn(&Examen<'_>)) {
     assert!(
         !d.escenas.is_empty(),
         "{:?}: sin escenas en `DEFINICION`",
         d.tipo
     );
     let texto = Texto::nuevo(Fuentes::Paquete).expect("DirectWrite");
-    let examen = Examen { d, texto: &texto };
+    que(&Examen { d, texto: &texto });
+}
+
+/// Todas las exigencias seguidas, para las muestras mal hechas a propósito.
+fn exigir(d: &Definicion) {
+    examinar(d, |examen| {
+        lo_primero(examen);
+        examen.sin_cada_dato();
+        examen.otros_ajustes();
+        examen.diez_minutos();
+    });
+}
+
+/// Las rápidas, que son las que dicen algo más claro.
+fn lo_primero(examen: &Examen<'_>) {
     examen.se_oculta();
     examen.dice_el_aviso();
     examen.crece_entero();
-    let fabrica = Settings::default_for(d.tipo);
+    let fabrica = Settings::default_for(examen.d.tipo);
     for (idioma, zoom, reducido) in [
         (Language::Es, 1.0, false),
         (Language::En, 1.5, false),
@@ -133,9 +207,6 @@ fn exigir(d: &Definicion) {
         };
         examen.escenas(&fabrica, prefs, zoom, reducido);
     }
-    examen.sin_cada_dato();
-    examen.otros_ajustes();
-    examen.diez_minutos();
 }
 
 #[test]

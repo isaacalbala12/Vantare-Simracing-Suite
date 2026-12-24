@@ -1,7 +1,8 @@
 # Cómo pasar un widget al motor
 
 Trabaja solo en `widgets/<nombre>/` y añade dos líneas juntas en `widgets/mod.rs`:
-`pub mod <nombre>;` y `<nombre>::DEFINICION` en `TODOS`. Si te falta algo de
+`pub mod <nombre>;` y `<nombre>::DEFINICION` en `TODOS`; y su nombre en
+`por_widget!` (`widgets/pruebas.rs`), que le pone sus pruebas. Si te falta algo de
 `receta`, `escena`, `plataforma` o `anfitrion`, pídelo: no lo cambies. Copia la
 forma de `relative/mod.rs`; el formato del diseño está en `../../RECETA.md`.
 
@@ -14,6 +15,7 @@ forma de `relative/mod.rs`; el formato del diseño está en `../../RECETA.md`.
 | `modelo` | Los valores de esta foto, ya formateados. `momento.ahora` es el único reloj; con `momento.reducido`, sin destellos |
 | `sin_datos` | El mismo modelo sin datos, con un texto |
 | `activo` | `true` si algo caduca sin foto nueva (un destello) |
+| `tecla` | Solo si tiene una tecla de función que cambia su vista. Ejemplo: `car_damage_visual` |
 | `version_de_receta` | Solo si el diseño cambia con la sesión: otro número y se te vuelve a pedir `receta` sobre la misma ventana. Ejemplo: `standings` |
 
 Todo modelo lleva `en_garaje` (verdadero o falso) y toda receta,
@@ -56,9 +58,11 @@ Una lista admite 128 elementos y una escena,
   `esqueleto`, `pie` y sus variantes, `diseno`. Ejemplo: `datos/diseno.rs`.
 - `eficiencia`: `panel`, `cabecera`, `estado`, `mensaje`, `filas`, `par`,
   `linea_de_pie`, `diseno`. Ejemplo: `datos/eficiencia.rs`.
-- `pausa::Pausa`: congela lo último válido, lo rehace si cambian los ajustes y
-  caduca con otra sesión o 30 s sin fuente. Le das tu función de cálculo y cuándo
-  hay contenido. Ejemplo: `Memoria` en `datos/modelo.rs`.
+- `pausa::Pausa`: congela lo último **visto** (aunque fuera «sin coche»), lo rehace si
+  cambian los ajustes y caduca con otra sesión o 30 s sin fuente. Le das tu función
+  de cálculo y dice si es lo de la pausa; `letrero` y `en_pausa` ponen el texto.
+- `Diseno::cargar`: valida la receta. `Preferences::dice(es, en)`: el texto en su idioma.
+  `vantare::clase_de`, `obra::ajustado` (a píxel entero) y `obra::lineas`.
 
 Cada pieza dice en su comentario qué campos del modelo lee: usa esos nombres. Si
 una casi te sirve, pide el cambio; no la copies.

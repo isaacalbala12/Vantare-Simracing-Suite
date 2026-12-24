@@ -224,10 +224,25 @@ fn la_tecla_de_danos_solo_se_mira_si_lo_pinta_este_programa() {
     // Lo pinta el otro, o no se ve: ni se mira.
     suelto.set(false);
     assert_eq!(pulsa(&mut m, true).0, [""; 0]);
-    suelto.set(true);
-    m.oculto = true;
-    m.disponer(layout.clone(), vec![PANTALLA], false, 0.3);
-    layout.instances[1].visible = false;
-    m.disponer(layout, vec![PANTALLA], false, 0.4);
-    assert_eq!(pulsa(&mut m, true).0, [""; 0]);
+    // Sin nadie con quien repartirse, tampoco mientras está oculto.
+    let mut m = mesa(&[Kind::CarDamageVisual], None);
+    m.disponer(
+        Layout {
+            instances: vec![layout.instances[1].clone()],
+            ..Layout::default()
+        },
+        vec![PANTALLA],
+        false,
+        0.0,
+    );
+    for (oculto, mira) in [(false, true), (true, false)] {
+        m.oculto = oculto;
+        vuelta(
+            &mut m,
+            Some(&foto()),
+            1.0 + f64::from(u8::from(oculto)),
+            cero,
+        );
+        assert_eq!(m.teclas(&|_| false, 3.0), mira);
+    }
 }

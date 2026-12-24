@@ -161,44 +161,25 @@ fn recorrer(d: &Definicion, semilla: u32, pasos: u32, texto: &Texto) -> Result<(
     Ok(())
 }
 
-#[test]
-fn revision4_la_ventana_ensena_lo_mismo_que_una_nueva() {
-    al_azar(6, 700);
-}
-
 /// Veinticuatro mil fotos por widget.
 #[test]
 #[ignore = "larga: revision4_azar_largo -- --ignored"]
 fn revision4_azar_largo() {
-    al_azar(16, 1500);
+    std::thread::scope(|s| {
+        for grupo in todos().chunks(5) {
+            s.spawn(move || grupo.iter().for_each(|d| al_azar(d, 16, 1500)));
+        }
+    });
 }
 
-fn al_azar(semillas: u32, pasos: u32) {
-    let malos: Vec<String> = std::thread::scope(|s| {
-        let hilos: Vec<_> = todos()
-            .chunks(5)
-            .map(|grupo| {
-                s.spawn(move || {
-                    let texto = Texto::nuevo(Fuentes::Paquete).expect("DirectWrite");
-                    let mut malos = Vec::new();
-                    for d in grupo {
-                        for semilla in 0..semillas {
-                            let azar = (semilla + 1).wrapping_mul(0x9E37_79B9);
-                            if let Err(e) = recorrer(d, azar, pasos, &texto) {
-                                malos.push(format!("{} · {semilla}: {e}", d.tipo.name()));
-                            }
-                        }
-                    }
-                    malos
-                })
-            })
-            .collect();
-        hilos
-            .into_iter()
-            .flat_map(|h| h.join().expect("hilo"))
-            .collect()
-    });
-    assert!(malos.is_empty(), "{}", malos.join("\n"));
+pub(super) fn al_azar(d: &Definicion, semillas: u32, pasos: u32) {
+    let texto = Texto::nuevo(Fuentes::Paquete).expect("DirectWrite");
+    for semilla in 0..semillas {
+        let azar = (semilla + 1).wrapping_mul(0x9E37_79B9);
+        if let Err(e) = recorrer(d, azar, pasos, &texto) {
+            panic!("{} · {semilla}: {e}", d.tipo.name());
+        }
+    }
 }
 
 /// Dos coches con el mismo número interno, o ciento treinta: ¿se rechaza la foto

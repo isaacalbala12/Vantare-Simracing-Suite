@@ -181,17 +181,14 @@ fn seguir(
     }
 }
 
-#[test]
-fn cada_foto_sale_igual_que_de_cero() {
+pub(super) fn cada_foto(d: &Definicion) {
     let texto = Texto::nuevo(Fuentes::Paquete).expect("DirectWrite");
-    for d in todos() {
-        let fotos = secuencias(d);
-        assert!(!fotos.is_empty(), "{:?}: sin escenas", d.tipo);
-        for ajustes in aspectos(d) {
-            for zoom in [1.0, 1.3] {
-                let ida_y_vuelta = fotos.iter().chain(fotos.iter().rev()).cloned();
-                seguir(d, &ajustes, (zoom, 0.25), &texto, ida_y_vuelta);
-            }
+    let fotos = secuencias(d);
+    assert!(!fotos.is_empty(), "{:?}: sin escenas", d.tipo);
+    for ajustes in aspectos(d) {
+        for zoom in [1.0, 1.3] {
+            let ida_y_vuelta = fotos.iter().chain(fotos.iter().rev()).cloned();
+            seguir(d, &ajustes, (zoom, 0.25), &texto, ida_y_vuelta);
         }
     }
 }
@@ -248,18 +245,15 @@ fn al_cambiar_de_sistema_o_fallar_se_empieza_de_cero() {
 
 /// Mil cambios al azar en diez minutos y por aspecto, con coches que entran y salen: ni
 /// un dato viejo ni un nodo sin soltar.
-#[test]
-fn mil_cambios_al_azar_salen_igual_que_de_cero() {
+pub(super) fn mil_cambios(d: &Definicion) {
     let texto = Texto::nuevo(Fuentes::Paquete).expect("DirectWrite");
-    for d in todos() {
-        for (semilla, ajustes) in (1_u32..).zip(aspectos(d)) {
-            let mut azar = Azar(semilla * 0x9E37_79B9);
-            let mut foto = escena(d.escenas[0]).remove(0);
-            let fotos = std::iter::repeat_with(|| {
-                azar.cambiar(&mut foto);
-                foto.clone()
-            });
-            seguir(d, &ajustes, (1.0, 0.6), &texto, fotos.take(1000));
-        }
+    for (semilla, ajustes) in (1_u32..).zip(aspectos(d)) {
+        let mut azar = Azar(semilla.wrapping_mul(0x9E37_79B9));
+        let mut foto = escena(d.escenas[0]).remove(0);
+        let fotos = std::iter::repeat_with(|| {
+            azar.cambiar(&mut foto);
+            foto.clone()
+        });
+        seguir(d, &ajustes, (1.0, 0.6), &texto, fotos.take(1000));
     }
 }

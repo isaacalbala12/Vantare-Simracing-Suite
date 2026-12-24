@@ -744,6 +744,13 @@ La autoridad precede al documento y la revisión precede al escaneo pendiente.
 
 ## Preview Rune por foto · v46 / VANTA-138 / #2481
 
+**Desde #3049** (anfitrión en Go, `core-go/internal/hubhost/preview`) la foto la
+hace `vantare-motor-overlays.exe` con la misma orden, por software. Rune queda de
+reserva: si el motor no está, falla o pasa de 5 s, se repite con Rune en otra
+carpeta y con sus 15 s, y se anota en el registro. Qué widgets tiene lo dice el
+motor (código 7, `UNSUPPORTED_WIDGET`); el Hub lo recuerda hasta que se reinicia.
+Lo de abajo sigue valiendo para los dos.
+
 `preview.render` recibe un destino cerrado: `instance { id, baseRevision }` o
 `catalog { widget }`, `scene: "demo"` y escala `"1" | "1.25" | "1.5"`.
 Responde una sola vez con `{width, height, pngBase64}` o un error tipado;

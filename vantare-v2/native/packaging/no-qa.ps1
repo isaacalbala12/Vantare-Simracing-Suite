@@ -75,7 +75,7 @@ function Assert-NativeDistributionStream([IO.Stream]$Stream, [string]$ExpectedRe
         if(-not $ExpectedRegistry){throw 'Missing configured license registry.'}
         Assert-NativeDistributionLicenseRegistry $ExpectedRegistry
     }
-    $markers=@('HUB_QA_','qa-e2e','VANTARE_QA_E2E_NOT_FOR_DISTRIBUTION_1916','qa-rfc8032','VANTARE_QA_','qa-fixture-public','vantare-qa-license')
+    $markers=@('HUB_QA_','qa-e2e','VANTARE_QA_E2E_NOT_FOR_DISTRIBUTION_1916','qa-rfc8032','VANTARE_QA_','qa-fixture-public','vantare-qa-license','qa_license','VANTARE_MOTOR_QA_','VANTARE_INSTALLER_QA_CONTEXT')
     $markers+=@(Get-NativeKnownTestLicenseMarkers)
     # Hex has case-insensitive spelling; base64 remains case-sensitive.
     $hexMarkers=@($markers|Where-Object {$_ -cmatch '^[0-9A-F]{64}$'})
@@ -85,6 +85,7 @@ function Assert-NativeDistributionStream([IO.Stream]$Stream, [string]$ExpectedRe
     # may be adjacent to arbitrary other strings.
     $encoding=[Text.Encoding]::GetEncoding(28591)
     $overlap=($markers|ForEach-Object {$_.Length}|Measure-Object -Maximum).Maximum
+    $overlap=[Math]::Max($overlap,512) # a whole line of build tags
     if($requireRegistry){$overlap=[Math]::Max($overlap,$ExpectedRegistry.Length)}
     $foundRegistry=$false
     $buffer=[byte[]]::new(65536)
@@ -94,6 +95,10 @@ function Assert-NativeDistributionStream([IO.Stream]$Stream, [string]$ExpectedRe
         foreach($marker in $markers) {
             if($text.Contains($marker)){throw 'QA executable in distribution payload.'}
         }
+        # Go records its build tags in every executable, stripped or not. The only one
+        # allowed is what GOFIPS140 adds by itself (compilar.sh); qa_license trusts test
+        # keys. Whole line only: a chunk may end in the middle of it.
+        if($text -cmatch "build`t-tags=(?!fips140v1\.0`n)[^`n]+`n"){throw 'QA executable in distribution payload.'}
         foreach($hex in $hexMarkers) {
             if($text.IndexOf($hex,[StringComparison]::OrdinalIgnoreCase) -ge 0){throw 'QA executable in distribution payload.'}
         }

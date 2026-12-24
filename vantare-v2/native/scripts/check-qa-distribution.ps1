@@ -69,6 +69,7 @@ try {
     # En este job ambos existen siempre: si faltan, Assert-PackageCapacity falla.
     Assert-PackageCapacity (Join-Path $target 'x86_64-pc-windows-msvc/debug/examples/verify-package.exe') (Join-Path $target 'release-package/vantare-native-amd64-package.zip')
     Assert-NativeDistributionTree (Join-Path $target 'release-package/payload')
+    & (Join-Path $native 'packaging/contaminated-package-tests.ps1') -Bin (Join-Path $target 'release-package/payload/bin') -EvidenceDirectory (Join-Path $target ('contaminated-package-'+[guid]::NewGuid().ToString('N')))
     # Rune is shipped as an ordinary product image; packaging does not select it.
     Assert-ExecutableSidecar (Join-Path $target 'release-package/payload/bin/vantare-overlays-rune.exe')
     & (Join-Path $native 'packaging/no-qa-tests.ps1') -EvidenceDirectory (Join-Path $target ('actual-exe-controls-'+[guid]::NewGuid().ToString('N'))) -CleanExecutable (Join-Path $target 'release-package/payload/bin/vantare.exe') -FixtureExecutable (Join-Path $target 'release/vantare-core.exe')
@@ -90,9 +91,10 @@ try {
     }
     if(-not $rejected){throw 'Explicit test license registry escaped real release packaging.'}
     Save-DistributionPhase 'test-registry-candidate' $phase
+    # The Go executables this rejected candidate was going to pack.
     foreach($name in @('vantare-core','vantare-services')) {
         $rejected=$false
-        try {Assert-NativeDistributionBinary (Join-Path $target "x86_64-pc-windows-msvc/release/$name.exe")}
+        try {Assert-NativeDistributionBinary (Join-Path $target "configured-test-package/.build-data/go-bin/$name.exe")}
         catch {if($_.Exception.Message -cne 'QA executable in distribution payload.'){throw};$rejected=$true}
         if(-not $rejected){throw "Configured test license key missing from negative control: $name"}
     }

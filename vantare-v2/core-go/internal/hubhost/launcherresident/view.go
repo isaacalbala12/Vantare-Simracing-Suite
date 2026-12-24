@@ -130,10 +130,6 @@ type View struct {
 	Registrations []shortcuts.Profile `json:"registrations"`
 }
 
-type valueOf[T any] struct {
-	Value T `json:"value"`
-}
-
 func emptyView() View {
 	return View{Ownership: unknownOwnership, Registrations: []shortcuts.Profile{}}
 }
@@ -266,7 +262,7 @@ func fitsFrame(profiles []shortcuts.Profile) bool {
 	for action, label := range actionLabels {
 		view.Decision.Actions = append(view.Decision.Actions, choice{action, label})
 	}
-	message, err := module.Response(math.MaxUint32, "launcher.resident.get", valueOf[View]{view})
+	message, err := module.Response(math.MaxUint32, "launcher.resident.get", module.ValueOf(view))
 	return err == nil && len(message) <= hubhost.Limit-16<<10
 }
 

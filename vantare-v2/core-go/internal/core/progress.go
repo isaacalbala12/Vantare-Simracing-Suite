@@ -51,6 +51,9 @@ type track struct {
 	// marks[k&(markRing-1)] es cuándo pasó por u = k/marksPerLap, para lo ≤ k ≤ hi.
 	marks  [markRing]float64
 	lo, hi int
+	// legs son los tramos que las marcas no cuentan bien, del más viejo al último.
+	legs [8]leg
+	leg  int
 	// Cronómetro, del paso por meta de la distancia: high es la última meta
 	// cruzada, y el resto cuadra el inicio con el tiempo oficial de la vuelta
 	// anterior: el cruce está en (from, to], vacío si no hay nada que cuadrar.
@@ -63,6 +66,15 @@ type track struct {
 	reference, trend float64
 	seenSectors      [2]float64
 	hasRef, hasTrend bool
+}
+
+// leg es un tramo de (u, in) a (u2, out): una parada (u2 = u) o un cambio de
+// ritmo al entrar o salir de boxes (un punto).
+type leg struct{ u, in, u2, out float64 }
+
+func (t *track) addLeg(l leg) {
+	t.leg = (t.leg + 1) % len(t.legs)
+	t.legs[t.leg] = l
 }
 
 func (t *track) done() float64 { return t.u + float64(t.base) }
@@ -144,16 +156,27 @@ func (t *track) sample(now, at, length float64, car *domain.Car, race bool) {
 	if pits && t.pits {
 		speed = pitSpeedMps
 	}
+	turned := pits != t.pits
 	t.pits, t.seen = pits, true
 	if jumped := since < 0 || garage || metres > speed*since+jumpSlackM || since > maxGapS && metres > jumpSlackM; !t.known || jumped {
 		if t.known { // el contador puede estar aún en tránsito
 			t.settled = now + settleS
 		}
-		t.at, t.u, t.base, t.high, t.lo, t.hi = now, at, int(lap), 0, 1, 0
+		t.at, t.u, t.base, t.high, t.lo, t.hi, t.legs = now, at, int(lap), 0, 1, 0, [8]leg{}
 		t.known, t.sure, t.started, t.to = true, false, false, -1
 	} else {
 		if since > 0 || moved == 0 { // sin reloj nuevo no se puede fechar
+			if last := &t.legs[t.leg]; since > 0 && metres < stoppedMps*since {
+				if last.out == t.at && last.u == last.u2 && last.in < last.out {
+					last.out = now // sigue parado
+				} else {
+					t.addLeg(leg{t.u, t.at, t.u, now})
+				}
+			}
 			t.advance(now, since, t.u+moved)
+			if turned {
+				t.addLeg(leg{t.u, now, t.u, now})
+			}
 		}
 		t.reconcile(car.LastLapS)
 	}
@@ -216,6 +239,13 @@ func (t *track) passed(u float64) (float64, bool) {
 	before, after, next := t.marks[k&(markRing-1)], t.at, t.u
 	if k < t.hi {
 		after, next = t.marks[(k+1)&(markRing-1)], float64(k+1)/marksPerLap
+	}
+	for _, l := range t.legs {
+		if u <= l.u && l.u <= next && l.in >= before && l.in <= after {
+			next, after = l.u, l.in
+		} else if u > l.u && l.u2 >= at && l.out >= before && l.out <= after {
+			at, before = l.u2, l.out
+		}
 	}
 	if next <= at {
 		return before, true

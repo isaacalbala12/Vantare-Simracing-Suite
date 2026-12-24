@@ -7,6 +7,9 @@ requisitos: issue #2022 y `RECETA.md`.
 - Miembro del workspace de `native/` (#3048): se compila y prueba con el resto y
   `packaging/build-candidate.ps1` lo mete en el paquete con la característica
   `paquete` (comprueba derechos) y CRT estático.
+- Dos programas: `vantare-relativo` (solo el Relative) y `vantare-motor-overlays`
+  (todos los widgets de `src/widgets`, una ventana por widget y un solo dispositivo
+  gráfico; lo común está en `src/anfitrion`). Añadir un widget: `src/widgets/LEEME.md`.
 - No depende de GPUI ni de `vantare-ui`.
 - Frontera única entre la parte pura y Windows: `src/escena/capas.rs`.
 

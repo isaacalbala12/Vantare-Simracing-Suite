@@ -56,4 +56,4 @@ También compara dos archivos (`-rust a.jsonl -go b.jsonl`) o dos programas que 
 go run ./cmd/lmu-simulado -grabacion ../testdata/rust-port/lmu47-high-rate-60s.tar.gz -duracion 10m
 ```
 
-Crea `LMU_Data` y la REST local con 47 coches; después se arranca `vantare-core --live` y lo lee como si fuera el juego. `-semilla` repite una carrera, `-cambios 30s` fuerza pausas, menús y reaperturas, y `-marcas` anota cuándo se escribe cada instante para medir retraso. No va en el instalador.
+Crea `LMU_Data` y la REST local con 47 coches; después se arranca `vantare-core --live` y lo lee como si fuera el juego. `-semilla` repite una carrera, `-cambios 30s` fuerza pausas, menús y reaperturas, `-final 5m` acaba cada sesión con su bandera a cuadros, y `-marcas` anota cuándo se escribe cada instante para medir retraso. No va en el instalador.

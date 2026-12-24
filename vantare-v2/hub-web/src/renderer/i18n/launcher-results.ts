@@ -19,6 +19,7 @@ export const resultsText = {
   stale: "El perfil ha cambiado desde entonces.",
   notOpened: (name: string) => `${name} no se ha abierto`,
   skip: "Seguir sin él",
+  close: "Cerrar aviso",
   step: (index: number) => `Paso ${index + 1}`,
   states: {
     "not-selected": "Sin seleccionar",

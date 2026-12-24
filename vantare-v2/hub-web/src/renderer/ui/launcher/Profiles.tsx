@@ -269,12 +269,17 @@ export function LauncherProfiles({
     : undefined;
   const failedName =
     profile && failedStep ? apps(profile)[failedStep.index]?.name : undefined;
+  // En «Parar», o si quedó algo sin ejecutar, no hay nada con lo que seguir.
+  const stopped =
+    profile?.options.failure === "stop" ||
+    !!knownResults?.steps.some((step) => step.state === "not-run");
   const results = control && (
     <ResidentResults
       control={control}
       view={view}
       profileId={profile?.id}
       failedName={failedName}
+      stopped={stopped}
       onSkip={failedName ? () => setSkipped(knownResults?.run) : undefined}
     />
   );

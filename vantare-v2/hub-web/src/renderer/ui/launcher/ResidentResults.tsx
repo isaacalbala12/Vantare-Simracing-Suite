@@ -16,6 +16,7 @@ export function ResidentResults({
   profileId,
   failedName,
   onSkip,
+  stopped = false,
 }: {
   control: ResidentControlController;
   view: LauncherView;
@@ -23,6 +24,8 @@ export function ResidentResults({
   /** El programa que no se abrió; con él, hay salida: reintentar o seguir. */
   failedName?: string;
   onSkip?: () => void;
+  /** El lanzamiento se paró: solo se puede cerrar el aviso. */
+  stopped?: boolean;
 }) {
   const help = useId();
   const results = control.results;
@@ -125,7 +128,7 @@ export function ResidentResults({
         ))}
         {onSkip && (
           <Button size="sm" variant="ghost" onClick={onSkip}>
-            {text.skip}
+            {stopped ? text.close : text.skip}
           </Button>
         )}
       </div>

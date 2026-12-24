@@ -108,7 +108,8 @@ export function CanvasStage({
       )
         return;
       measured.current = [node.clientWidth, node.clientHeight];
-      cancel();
+      input.rescaled();
+      drop.cancel();
       setArea((previous) =>
         previous[0] === node.clientWidth && previous[1] === node.clientHeight
           ? previous
@@ -119,7 +120,7 @@ export function CanvasStage({
     const observer = new ResizeObserver(measure);
     observer.observe(node);
     return () => observer.disconnect();
-  }, [cancel]);
+  }, [input.rescaled, drop.cancel]);
   const visible = view.instances;
   const rendered = visible.map((item) => ({
     item,

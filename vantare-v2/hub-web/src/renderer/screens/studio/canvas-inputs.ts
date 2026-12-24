@@ -76,6 +76,11 @@ export function useCanvasInputs(
     latest.current.model.dispatch({ type: "cancel" });
     latest.current.onGuides([null, null]);
   }, [stopLocal]);
+  // El lienzo ha cambiado de tamaño. Solo el arrastre mide en píxeles de
+  // pantalla; una flecha pulsada sigue valiendo.
+  const rescaled = useCallback(() => {
+    if (!held.current) cancel();
+  }, [cancel]);
   const preview = useCallback(
     (box: Box) => {
       const current = state().gesture;
@@ -321,8 +326,9 @@ export function useCanvasInputs(
   useEffect(() => {
     const previous = previousScale.current;
     previousScale.current = scale;
-    if (previous !== scale || !model.enabled) cancel();
-  }, [scale, model.enabled, cancel]);
+    if (!model.enabled) cancel();
+    else if (previous !== scale) rescaled();
+  }, [scale, model.enabled, cancel, rescaled]);
   return {
     pointerDown,
     pointerMove,
@@ -330,6 +336,7 @@ export function useCanvasInputs(
     pointerLost,
     keyDown,
     cancel,
+    rescaled,
     blur: () => {
       if (held.current || pointer.current) cancel();
     },

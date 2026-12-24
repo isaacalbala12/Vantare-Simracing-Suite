@@ -16,6 +16,7 @@ pub mod pedals;
 #[cfg(all(test, windows))]
 mod pruebas;
 pub mod racing_flags;
+pub mod radar;
 pub mod relative;
 pub mod standings;
 
@@ -68,6 +69,7 @@ static TODOS: &[Definicion] = &[
     pedals::DEFINICION,
     racing_flags::DEFINICION,
     car_damage_visual::DEFINICION,
+    radar::DEFINICION,
     standings::DEFINICION,
 ];
 

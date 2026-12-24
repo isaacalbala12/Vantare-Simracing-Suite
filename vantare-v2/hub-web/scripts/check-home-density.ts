@@ -10,11 +10,6 @@ import { homeScenes } from "./visual-diff/home";
 export async function checkHomeDensity(original: Page, base: string) {
   const browser = original.context().browser();
   assert.ok(browser, "Chromium browser is available for the isolated check");
-  const context = await browser.newContext({
-    timezoneId: "Europe/Madrid",
-    locale: "es-ES",
-    reducedMotion: "reduce",
-  });
   const jobs = Object.entries(homeScenes).flatMap(([scene, adapter]) =>
     (
       [
@@ -27,6 +22,13 @@ export async function checkHomeDensity(original: Page, base: string) {
   async function run({ scene, adapter, size }: (typeof jobs)[number]) {
     const [width, height] = size;
     const at = `${scene} ${width}×${height}`;
+    // Un contexto por caso: el reloj falso es del contexto, y cerrar la página
+    // de al lado rompía la instalación («Target page… has been closed»).
+    const context = await browser.newContext({
+      timezoneId: "Europe/Madrid",
+      locale: "es-ES",
+      reducedMotion: "reduce",
+    });
     const page = await context.newPage();
     page.setDefaultTimeout(15000);
     try {
@@ -102,24 +104,20 @@ export async function checkHomeDensity(original: Page, base: string) {
         assert.ok(steps <= 3, `${at}: ${steps} tabuladores hasta Lanzar`);
       }
     } finally {
-      await page.close();
+      await context.close();
     }
   }
-  try {
-    const queue = [...jobs];
-    // Todos los fallos, no el primero: al cerrar antes, los demás lo tapaban.
-    const failures: unknown[] = [];
-    await Promise.all(
-      Array.from({ length: 3 }, async () => {
-        for (let job = queue.shift(); job; job = queue.shift())
-          await run(job).catch((error: unknown) => failures.push(error));
-      }),
-    );
-    if (failures.length > 0) {
-      for (const failure of failures) console.error(failure);
-      throw failures[0];
-    }
-  } finally {
-    await context.close();
+  const queue = [...jobs];
+  // Todos los fallos, no el primero: al cerrar antes, los demás lo tapaban.
+  const failures: unknown[] = [];
+  await Promise.all(
+    Array.from({ length: 3 }, async () => {
+      for (let job = queue.shift(); job; job = queue.shift())
+        await run(job).catch((error: unknown) => failures.push(error));
+    }),
+  );
+  if (failures.length > 0) {
+    for (const failure of failures) console.error(failure);
+    throw failures[0];
   }
 }

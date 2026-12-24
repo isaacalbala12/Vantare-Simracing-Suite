@@ -125,7 +125,7 @@ func (p *Process) Start(job Job, now time.Time) error {
 		} else if fail.Kind != "previewFailed" {
 			return fail
 		}
-		log.Printf("host-preview: %s: %s no arranca; la hace Rune", job.Kind, Motor)
+		log.Printf("host-preview: %s: %s no arranca; se prueba con Rune", job.Kind, Motor)
 	}
 	if fail = p.launch(p.Rune, job, now, fail); fail != nil {
 		return fail
@@ -257,6 +257,6 @@ func (p *Process) fallback(job Job, fail *module.Error, now time.Time) bool {
 		}
 		p.skip[job.Kind] = fail
 	}
-	log.Printf("host-preview: %s: el motor no ha hecho la foto (%s); la hace Rune", job.Kind, why)
+	log.Printf("host-preview: %s: el motor no ha hecho la foto (%s); se prueba con Rune", job.Kind, why)
 	return p.launch(p.Rune, job, now, fail) == nil
 }

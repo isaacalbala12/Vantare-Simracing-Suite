@@ -126,8 +126,6 @@ export const analysisText = {
   off: "La grabación automática está apagada",
   offHelp:
     "Actívala en Ajustes para que Vantare guarde tus vueltas al salir a pista. Todo se guarda solo en tu PC.",
-  offExisting:
-    "No se guardan sesiones nuevas. Tus grabaciones anteriores siguen aquí.",
   settings: "Activar en Ajustes",
   denied: "Análisis no está incluido en tu acceso",
   deniedHelp:

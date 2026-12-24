@@ -71,7 +71,9 @@ function LapItem({
         <>
           <b>
             {formatLapTime(ms, official)}
-            {delta === 0 && <span className="v-sr-only">, {t.yourBest}</span>}
+            {delta === 0 && (
+              <span className="v-sr-only">{`, ${t.yourBest}`}</span>
+            )}
           </b>
           <span className="h-an-lap-delta">
             {delta === null || delta === 0 ? "" : `+${comma(delta / 1000, 2)}`}

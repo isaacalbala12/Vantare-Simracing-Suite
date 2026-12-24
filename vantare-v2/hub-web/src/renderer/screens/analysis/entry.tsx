@@ -21,8 +21,8 @@ import {
   RecordingPruneNotice,
   RecordingStatus,
 } from "../../ui/analysis/RecordingStatus";
+import { NoRecordings, RecordSwitch } from "../../ui/analysis/Screens";
 import { Button } from "../../ui/Button";
-import { Switch } from "../../ui/Forms";
 import {
   Loading,
   MenuButton,
@@ -116,6 +116,8 @@ export default function Analysis({
   const openRow = (row: AnalysisRow) => {
     setTab("laps");
     tried.current.add(row.id);
+    // Elegida una, no se abre otra sola.
+    if (candidate) tried.current.add(candidate.id);
     memory.current = {};
     controller?.open(row);
   };
@@ -131,19 +133,12 @@ export default function Analysis({
   const enabled = settings.view?.general.grabacion ?? true;
   const initial = settings.recordingAtStart;
   const record = (
-    <span className="h-an-record">
-      <span aria-hidden="true">{t.record}</span>
-      <Switch
-        hideLabel
-        label={t.record}
-        checked={enabled}
-        disabled={!settings.view || settings.view.protected || !!settings.error}
-        pending={settings.pending}
-        onCheckedChange={(value) =>
-          settings.update({ field: "grabacion", value })
-        }
-      />
-    </span>
+    <RecordSwitch
+      checked={enabled}
+      disabled={!settings.view || settings.view.protected || !!settings.error}
+      pending={settings.pending}
+      onChange={(value) => settings.update({ field: "grabacion", value })}
+    />
   );
   const statusProps = {
     state,
@@ -264,17 +259,12 @@ export default function Analysis({
               </AnalysisNotice>
             </>
           ) : empty ? (
-            <div className="h-an">
-              <PageHead
-                title={enabled ? t.empty : t.off}
-                detail={enabled ? t.emptyHelp : t.offHelp}
-                actions={record}
-              />
-              <RecordingStatus {...statusProps} />
-              <AnalysisNotice title={t.twoLaps}>
-                <Button onClick={() => navigate("home")}>{t.goHome}</Button>
-              </AnalysisNotice>
-            </div>
+            <NoRecordings
+              enabled={enabled}
+              record={record}
+              status={<RecordingStatus {...statusProps} />}
+              goHome={() => navigate("home")}
+            />
           ) : current === "recordings" || (!state.selected && state.error) ? (
             catalog
           ) : state.selected ? (

@@ -17,7 +17,7 @@ export function SessionVehicle({
   return (
     <>
       {session?.vehicle || <em>{t.car}</em>}
-      {session?.className && ` · ${session.className}`}
+      {session?.className && `, ${session.className}`}
     </>
   );
 }

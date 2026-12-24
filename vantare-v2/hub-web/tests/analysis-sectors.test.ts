@@ -19,9 +19,9 @@ it.each([
   expect(sectorTime(ms)).toBe(text),
 );
 it.each([
-  [184, "+0.184 s"],
-  [-97, "−0.097 s"],
-  [0, "0.000 s"],
+  [184, "+0,184 s"],
+  [-97, "−0,097 s"],
+  [0, "0,000 s"],
 ])("formats the sector difference %i ms with its sign", (ms, text) =>
   expect(sectorDelta(ms)).toBe(text),
 );

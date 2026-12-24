@@ -142,7 +142,7 @@ function RecordingRow({
           : error
             ? t.unreadable
             : t.dash;
-  // Sin el motivo del indicador: cambiaría con la siguiente grabación (#2884).
+  // Sin el motivo del indicador: cambiaría con la siguiente grabación (issue 2884).
   const why =
     status === t.unconfirmed
       ? t.incompleteShort

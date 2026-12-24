@@ -209,7 +209,7 @@ func TestConfirmacionAsimetrica(t *testing.T) {
 		t.Fatalf("%+v", a)
 	}
 	for lap := uint32(16); lap <= 19; lap++ { // llega, pero por los pelos
-		if a := see(lap, 2*float64(total-lap)+float64(.6)); a.Held != Stop || a.MarginLaps < 0 {
+		if a := see(lap, 2*float64(total-lap)+float64(.6)); a.Held != Stop || a.MarginLaps > 0 {
 			t.Fatalf("vuelta %d: %+v", lap, a)
 		}
 	}
@@ -229,12 +229,12 @@ func TestVentanaReservaYAhorro(t *testing.T) {
 	a := plan(13, 30, f, v, &window{})
 	// 7 vueltas hasta parar en la 36: 0,7 + 1 de reserva + margen y colchón.
 	if a.Action != Stop || a.FirstStopLap != 35 || a.LastStopLap != 36 || a.MinimumStops != 1 || a.Alert != AlertShort ||
-		math.Abs(a.Energy.Target-.825) > 1e-8 || math.Abs(a.Energy.Add-.805) > 1e-8 || a.SavingPerLap < .56 || a.SavingPerLap > .57 ||
+		math.Abs(a.Energy.Add-.805) > 1e-8 || a.SavingPerLap != 0 ||
 		a.Reason != "limita la energía virtual" {
 		t.Fatalf("%+v", a)
 	}
 	a = plan(28, 30, f, v, &window{})
-	if a.MinimumStops != 3 || a.LastStopLap != 36 || a.Energy.Target != 1 {
+	if a.MinimumStops != 3 || a.LastStopLap != 36 || math.Abs(a.Energy.Add-.98) > 1e-8 {
 		t.Fatalf("%+v", a)
 	}
 	if a := plan(6, 30, tank{level: .5, capacity: 10, rate: 2, count: 10, used: -1, at: at}, tank{}, &window{}); a.LastStopLap != 0 || a.MinimumStops != -1 {
@@ -465,7 +465,7 @@ func TestVentanaQuietaYMargenPorTiempo(t *testing.T) {
 		if lap == 3 {
 			p.State.Player.Fuel.LevelL.Value = 10
 		}
-		if a = e.Update(&p, 0); a.Shown() != Stop || (lap > 5 && (a.Action != Waiting || a.MarginLaps < confirmMargin || a.MarginLaps > 1)) {
+		if a = e.Update(&p, 0); a.Shown() != Stop || (lap > 5 && (a.Action != Waiting || a.MarginLaps > 0)) {
 			t.Fatalf("vuelta %d: %+v", lap, a)
 		}
 	}

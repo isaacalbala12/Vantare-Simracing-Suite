@@ -18,6 +18,11 @@ type lapMeter struct {
 
 func (m *lapMeter) interrupt() { m.known, m.clean = false, false }
 
+// plunges dice si el nivel cae a cero cuando quedaba más de media vuelta.
+func (m *lapMeter) plunges(level, perLap float64) bool {
+	return level == 0 && m.known && perLap > 0 && m.last > perLap/2
+}
+
 func (m *lapMeter) observe(at position, level float64, ok, pits bool, epsilon float64) {
 	if !ok {
 		m.interrupt()
@@ -137,6 +142,8 @@ const (
 	lapSpread, leastSpread, spreadLaps = 0.029, 0.015, 8
 	// fillLaps se añade a la carga: tras parar, el consejo no debe ser volver.
 	fillLaps = 0.1
+	// maxSaving es lo más que alguien ahorra de verdad por vuelta.
+	maxSaving = 0.12
 )
 
 type tank struct {
@@ -233,19 +240,12 @@ func (t tank) reach(race int, factor float64) reach {
 	if t.rate == 0 {
 		return reach{race, race, race}
 	}
-	rate := t.rate * factor
 	reserve := t.spare(factor)
-	if rate == 0 {
-		if reserve > t.capacity {
-			return reach{}
-		}
-		return reach{race, race, race}
-	}
 	current := 0
-	if first := t.first(factor) + cushionLaps*rate; t.level >= first {
+	if first := t.first(factor) + cushionLaps*t.rate*factor; t.level >= first {
 		current = 1 + t.within(t.level-first, factor, race)
 	}
-	return reach{current, t.within(t.capacity, factor, maxRaceLaps), t.within(t.capacity-reserve, factor, maxRaceLaps)}
+	return reach{current, t.within(t.capacity-2*cushionLaps*t.rate, factor, maxRaceLaps), t.within(t.capacity-reserve, factor, maxRaceLaps)}
 }
 
 // window frena los vaivenes de la ventana: la última vuelta alcanzable y las
@@ -313,12 +313,11 @@ func plan(race int, completed uint32, fuel, energy tank, w *window) Advice {
 		if t.rate == 0 {
 			continue
 		}
-		target := t.capacity
+		add := t.capacity - max(0, t.level-t.needed(last, 1))
 		if a.MinimumStops == 1 {
-			target = min(t.capacity, t.over(float64(race-last), 1)+fillLaps*t.rate+t.spare(1))
+			add = min(add, max(0, t.needed(race, 1)+t.spare(1)+fillLaps*t.rate-t.level))
 		}
-		gauges[i].Target = target
-		gauges[i].Add = max(0, target-max(0, t.level-t.needed(last, 1)))
+		gauges[i].Add = add
 	}
 	canSave := func(factor float64) bool {
 		if a.MinimumStops == 1 {
@@ -327,9 +326,8 @@ func plan(race int, completed uint32, fuel, energy tank, w *window) Advice {
 		r := reachAt(factor)
 		return r.current >= 1 && r.final >= 1 && r.current+r.final+(a.MinimumStops-2)*r.full >= race
 	}
-	if canSave(0) {
-		low, high := 0.0, 1.0
-		for range 14 {
+	if low, high := 1-maxSaving, 1.0; canSave(low) {
+		for range 10 {
 			mid := (low + high) * 0.5
 			if canSave(mid) {
 				low = mid

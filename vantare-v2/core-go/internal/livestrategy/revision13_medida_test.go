@@ -122,6 +122,7 @@ func TestRevision13Medida(t *testing.T) {
 			changes, extra := 0, 0
 			silent, photos := 0, 0
 			odd := map[string]int{}
+			kinds := map[Change]int{}
 			var examples []string
 			for seed := range uint64(n) {
 				r := r13Make(f, seed+1)
@@ -139,6 +140,9 @@ func TestRevision13Medida(t *testing.T) {
 					windowRaces++
 				}
 				worst, window = max(worst, s.worst), max(window, s.windowWorst)
+				for k, v := range s.kinds {
+					kinds[k&-k] += v // si coinciden varios, el más grave
+				}
 				for k := range s.odd {
 					odd[k]++
 				}
@@ -157,8 +161,9 @@ func TestRevision13Medida(t *testing.T) {
 			for _, k := range keys {
 				text += fmt.Sprintf(" · %s %d", k, odd[k])
 			}
-			t.Logf("%s: %d carreras, tirado %d (sin consejo %d), rescate %d, «llegas» falso en %d (peor %.2f v), ventana inalcanzable en %d (peor %.2f v), llegas↔no llegas %.2f/h, todo lo percibido sin eventos %.2f/h, mudo %.1f %%, paradas %d, con alguna de más %d\n  raras (carreras):%s",
-				f.name, n, dry, blind, rescues, falseRaces, worst, windowRaces, window, float64(flips)/hours, float64(changes)/quiet, 100*float64(silent)/float64(max(1, photos)), stops, extra, text)
+			t.Logf("%s: %d carreras, tirado %d (sin consejo %d), rescate %d, «llegas» falso en %d (peor %.2f v), ventana inalcanzable en %d (peor %.2f v), llegas↔no llegas %.2f/h, todo lo percibido sin eventos %.2f/h, mudo %.1f %%, paradas %d, con alguna de más %d\n  raras (carreras):%s\n  cambios por hora: esta vuelta %.2f, ventana %.2f, aviso %.2f, aparece %.2f",
+				f.name, n, dry, blind, rescues, falseRaces, worst, windowRaces, window, float64(flips)/hours, float64(changes)/quiet, 100*float64(silent)/float64(max(1, photos)), stops, extra, text,
+				float64(kinds[ChangeNow])/quiet, float64(kinds[ChangeWindow])/quiet, float64(kinds[ChangeAlert])/quiet, float64(kinds[ChangeVisible])/quiet)
 			for _, e := range examples {
 				t.Log(e)
 			}

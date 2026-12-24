@@ -52,8 +52,7 @@ type Resource struct {
 	LapsLeft   float64 `json:"laps_left"`
 	PerLap     float64 `json:"per_lap"`
 	Dispersion float64 `json:"dispersion"`
-	Target     float64 `json:"target"` // nivel de salida de boxes en la vuelta límite
-	Add        float64 `json:"add"`
+	Add        float64 `json:"add"` // vale igual en toda la ventana
 }
 
 type Alert string
@@ -72,7 +71,8 @@ type Advice struct {
 	Confidence Confidence    `json:"confidence"`
 	ValidUntil time.Duration `json:"valid_until_ns"`
 	// En espera, Held es el último consejo afirmado y Age, hace cuánto lo fue.
-	// Los números siguen el nivel y las vueltas reales con el consumo de antes.
+	// Los números siguen el nivel y las vueltas reales con el consumo de antes;
+	// si dicen lo contrario que Held, margen, parada y carga son los suyos.
 	Held       Action        `json:"held,omitempty"`
 	Age        time.Duration `json:"age_ns,omitempty"`
 	RaceLaps   int           `json:"race_laps"`
@@ -85,7 +85,7 @@ type Advice struct {
 	FirstStopLap uint64  `json:"first_stop_lap,omitempty"`
 	LastStopLap  uint64  `json:"last_stop_lap,omitempty"`
 	MinimumStops int     `json:"minimum_stops"`
-	SavingPerLap float64 `json:"saving_per_lap"` // fracción para quitar una parada
+	SavingPerLap float64 `json:"saving_per_lap"` // fracción para quitar una parada; 0, no es creíble
 	Alert        Alert   `json:"alert,omitempty"`
 }
 
@@ -212,6 +212,10 @@ func (e *Engine) Update(photo *domain.Snapshot, now time.Duration) Advice {
 	f := &s.Player.Fuel
 	level, capacity, fuelOK := levels(f.LevelL, f.CapacityL)
 	energy, _, energyOK := levels(f.Energy, domain.Reliable(1.0))
+	// Un cero de golpe es una lectura mala, salvo que dure.
+	if now-e.liveAt <= holdLimit && (fuelOK && e.fuel.plunges(level, e.last.Fuel.PerLap) || hasEnergy && energyOK && e.energy.plunges(energy, e.last.Energy.PerLap)) {
+		return e.hold("comprobando un nivel a cero", now)
+	}
 	if neutral {
 		e.fuel.interrupt()
 		e.energy.interrupt()
@@ -300,6 +304,9 @@ func (e *Engine) Update(photo *domain.Snapshot, now time.Duration) Advice {
 		return e.wait(a, at.laps, reason, now)
 	}
 	if a.Action == Finish {
+		if e.end.open && a.MarginLaps+float64(race-1) < 1 {
+			return e.drop("reloj a cero: falta que cruce el líder")
+		}
 		// Con dos vueltas la duda ya es grande; se pide además una de sobra.
 		if few && (fuel.count < 2 || (ve.rate > 0 && ve.count < 2) || a.MarginLaps < 1) {
 			return e.wait(a, at.laps, "faltan vueltas limpias para confirmar que llegas", now)
@@ -349,8 +356,9 @@ func (e *Engine) wait(a Advice, lap uint32, reason string, now time.Duration) Ad
 	if e.last.Action == "" {
 		return waiting(reason)
 	}
-	if a.Action != e.last.Action {
-		a.Alert, a.FirstStopLap, a.LastStopLap = e.last.Alert, e.last.FirstStopLap, e.last.LastStopLap
+	if old := &e.last; a.Action != old.Action {
+		a.Alert, a.FirstStopLap, a.LastStopLap, a.MinimumStops = old.Alert, old.FirstStopLap, old.LastStopLap, old.MinimumStops
+		a.MarginLaps, a.SavingPerLap, a.Fuel.Add, a.Energy.Add = old.MarginLaps, old.SavingPerLap, old.Fuel.Add, old.Energy.Add
 	}
 	return e.held(a, reason, now)
 }

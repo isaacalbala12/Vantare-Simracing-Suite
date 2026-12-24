@@ -50,6 +50,11 @@ type raceEnd struct {
 	timed  bool
 	ran    bool // el reloj se ha visto correr
 	over   bool // agotado: ya no se añaden vueltas
+	open   bool // agotado, y al piloto aún le cabe otra antes de que cruce el líder
+	clock  float64
+	at     time.Duration
+	final  uint32       // vueltas del líder al agotarse
+	waved  domain.CarID // de qué líder
 }
 
 // laps devuelve las vueltas que faltan, contando la que está en curso.
@@ -86,7 +91,13 @@ func (r *raceEnd) estimate(s *domain.State, now time.Duration, me *lapTrack, at 
 	if !ok || !finite(clock) || clock < 0 || (clock == 0 && !r.ran) {
 		return 0, "falta el reloj de carrera"
 	}
-	r.ran, r.over = true, clock == 0
+	// Un cero al que le faltaba más de un minuto no es el final.
+	if r.ran && clock == 0 && 0 < r.clock-(now-r.at).Seconds()-60 {
+		return 0, "comprobando el reloj de carrera"
+	}
+	expired := clock == 0 && !r.over
+	r.ran, r.over, r.clock, r.at = true, clock == 0, clock, now
+	r.open = r.open && r.over || expired
 	var leader *domain.Car
 	for i := range s.Cars {
 		if pos, ok := s.Cars[i].Position.Current(); ok && pos == 1 {
@@ -103,12 +114,17 @@ func (r *raceEnd) estimate(s *domain.State, now time.Duration, me *lapTrack, at 
 	mine := float64(at.laps) + at.phase
 	// Al agotarse el reloj, la carrera acaba en el siguiente paso del líder.
 	if leader.ID == me.car {
+		r.open = false
 		return lapsAt(mine, clock, me.fast) + 1, ""
 	}
 	first, ok := r.leader.observe(leader, s.Session.TrackLengthM, now)
 	if !ok || r.leader.fast == 0 {
 		return 0, "falta ritmo o progreso del líder"
 	}
+	if expired || r.leader.car != r.waved {
+		r.final, r.waved = first.laps, r.leader.car
+	}
+	r.open = r.open && first.laps <= r.final && first.laps > at.laps
 	// Nadie da más vueltas que el líder.
 	most := lapsAt(float64(first.laps)+first.phase, clock, r.leader.fast) + 1
 	flag := clock + r.leader.slow + lateStopS

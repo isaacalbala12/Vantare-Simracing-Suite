@@ -875,6 +875,15 @@ fn ventana(m: &mut Value, v: &Vista<'_>, a: &Ajustes) {
     );
 }
 
+/// Con gasolina de sobra se para por la energía: «+0.0 L» confunde.
+fn litros_de_mas(litros: f64) -> String {
+    if litros < 0.05 {
+        String::new()
+    } else {
+        format!(" · +{litros:.1} L")
+    }
+}
+
 fn pie_del_stint(m: &mut Value, v: &Vista<'_>) {
     let f = v.f;
     let stint = v.b.stint;
@@ -888,13 +897,13 @@ fn pie_del_stint(m: &mut Value, v: &Vista<'_>) {
     partes.extend(stint.elapsed_s.map(reloj));
     let derecha = match (v.b.finish, v.plan) {
         (Some(faltan), _) => format!(
-            "{}: {} · +{:.1} L",
+            "{}: {}{}",
             f.di("Para terminar", "To finish"),
             match faltan.stops {
                 1 => f.di("1 parada más", "1 more stop").to_owned(),
                 n => format!("{n} {}", f.di("paradas más", "more stops")),
             },
-            faltan.add_l
+            litros_de_mas(faltan.add_l)
         ),
         (None, Plan::Finish(_)) => f.di("Llegas a meta", "You reach the finish").to_owned(),
         _ => String::new(),
@@ -909,4 +918,13 @@ fn pie_del_stint(m: &mut Value, v: &Vista<'_>) {
             "pie_texto": partes.join(" · "), "pie_derecha": derecha,
         }),
     );
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn sin_litros_que_echar_no_se_dice_cero() {
+        assert_eq!(super::litros_de_mas(0.0), "");
+        assert_eq!(super::litros_de_mas(12.34), " · +12.3 L");
+    }
 }

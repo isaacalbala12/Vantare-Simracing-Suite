@@ -8,8 +8,9 @@ import { homeScenes } from "./visual-diff/home";
  * al botón principal se llega con pocos tabuladores.
  */
 export async function checkHomeDensity(original: Page, base: string) {
-  const browser = original.context().browser();
-  assert.ok(browser, "Chromium browser is available for the isolated check");
+  const chromium = original.context().browser();
+  assert.ok(chromium, "Chromium browser is available for the isolated check");
+  const browser = chromium;
   const jobs = Object.entries(homeScenes).flatMap(([scene, adapter]) =>
     (
       [
@@ -19,11 +20,11 @@ export async function checkHomeDensity(original: Page, base: string) {
       ] as const
     ).map((size) => ({ scene, adapter, size })),
   );
-  const run = async ({ scene, adapter, size }: (typeof jobs)[number]) => {
+  async function run({ scene, adapter, size }: (typeof jobs)[number]) {
     const [width, height] = size;
     const at = `${scene} ${width}×${height}`;
-    // Un contexto por caso: el reloj falso es del contexto, y cerrar la página
-    // de al lado rompía la instalación («Target page… has been closed»).
+    // Un contexto por pantalla: el reloj es del contexto entero, y ponerlo
+    // mientras otra pantalla se cierra hacía fallar a las dos.
     const context = await browser.newContext({
       timezoneId: "Europe/Madrid",
       locale: "es-ES",
@@ -106,7 +107,7 @@ export async function checkHomeDensity(original: Page, base: string) {
     } finally {
       await context.close();
     }
-  };
+  }
   const queue = [...jobs];
   // Todos los fallos, no el primero: al cerrar antes, los demás lo tapaban.
   const failures: unknown[] = [];

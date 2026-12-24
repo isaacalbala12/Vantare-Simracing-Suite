@@ -489,15 +489,14 @@ async function checkIsolatedDialogs(
     0,
     "Ctrl L sends no launch request",
   );
-  // Con la maqueta A el Lanzador ya no tiene columna derecha: se comparan las
-  // que haya.
-  const rails = () =>
-    page
-      .locator(".v-context")
-      .evaluateAll((nodes) => nodes.map((node) => node.className));
-  const rail = await rails();
+  // Las secciones nuevas no tienen columna derecha: tampoco puede aparecer.
+  const rail = () =>
+    page.evaluate(
+      () => document.querySelector(".v-context")?.className ?? "sin columna",
+    );
+  const before = await rail();
   await page.keyboard.press("Control+Alt+b");
-  assert.deepEqual(await rails(), rail);
+  assert.equal(await rail(), before);
   await dialog.waitFor();
   await page.screenshot({
     path: resolve(evidence, "dialog-profile-safety.png"),

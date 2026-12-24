@@ -873,3 +873,6 @@
   font-weight: 650;
   padding-block: 6px;
 }
+.strategy-split:not(:has(.strategy-panel)) {
+  grid-template-columns: minmax(0, 1fr);
+}

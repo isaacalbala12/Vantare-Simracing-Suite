@@ -284,7 +284,7 @@ export const strategy = {
       sub: "Aún no hay plan para esta estrategia.",
       title: "Calcula tu plan",
       detail: (laps: string) =>
-        `Vantare reparte ${laps === "1" ? "la vuelta" : laps ? `las ${laps} vueltas` : "las vueltas"} en stints y decide en qué vuelta parar y cuánto cargar en cada parada, con los datos de la pestaña Carrera.`,
+        `Vantare reparte ${laps === "1" ? "la vuelta" : laps ? `las ${laps} vueltas` : "las vueltas"} en stints y decide en qué vuelta parar y cuánto cargar en cada parada, con los datos de la pestaña Datos.`,
     },
     changed: {
       heading: "Datos cambiados",
@@ -317,21 +317,21 @@ export const strategy = {
       sub: "Tus datos están intactos.",
       title: "No se pudo calcular el plan",
       detail:
-        "Algo falló durante el cálculo. Tus datos no han cambiado. Prueba otra vez; si se repite, revisa los datos de la pestaña Carrera.",
+        "Algo falló durante el cálculo. Tus datos no han cambiado. Prueba otra vez; si se repite, revisa los datos de la pestaña Datos.",
     },
     rejected: {
       heading: "Revisa los datos",
       sub: "El cálculo no ha aceptado alguno de los datos.",
       title: "El cálculo no ha aceptado los datos",
-      detail: "Revisa los datos de la pestaña Carrera y vuelve a calcular.",
-      field: (label: string) => `Revisa «${label}» en la pestaña Carrera.`,
+      detail: "Revisa los datos de la pestaña Datos y vuelve a calcular.",
+      field: (label: string) => `Revisa «${label}» en la pestaña Datos.`,
       inField: "El cálculo no ha aceptado este dato. Revísalo.",
       general: "El cálculo no ha aceptado los datos. Revísalos.",
     },
     noSolution: {
       heading: "Sin plan posible",
       sub: "Con estos datos no se puede terminar la carrera.",
-      hint: "Revisa el depósito, los consumos, la reserva o las vueltas en la pestaña Carrera.",
+      hint: "Revisa el depósito, los consumos, la reserva o las vueltas en la pestaña Datos.",
     },
     certificate: {
       label: "Qué garantiza este plan",

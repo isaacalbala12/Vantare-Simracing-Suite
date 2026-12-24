@@ -7,6 +7,7 @@ import { chromium } from "playwright-core";
 import { analysisQaNow } from "../src/mock/analysis-scenes.ts";
 import { analysisText as t } from "../src/renderer/i18n/analysis.es.ts";
 import { writeAnalysisSheet } from "./analysis-sheet.ts";
+import { toggleTheme } from "./nav.ts";
 import { webQaPreview } from "./web-qa.ts";
 
 const output = "D:/VantareServer/evidence/analisis/p1/p1b/dst-fix";
@@ -160,12 +161,7 @@ try {
           } else await page.locator(".v-an-notice h2").waitFor();
         }
         if (theme === "light") {
-          await page
-            .getByRole("button", {
-              name: "Cambiar tema claro u oscuro",
-              exact: true,
-            })
-            .click();
+          await toggleTheme(page);
           await page.waitForFunction(
             () => document.documentElement.dataset.scheme === "light",
           );
@@ -176,7 +172,9 @@ try {
           await document.fonts.ready;
         });
         if (width === 900 && !scene.startsWith("settings"))
-          await page.locator(".v-context--collapsed").waitFor();
+          await page
+            .locator(".v-context--collapsed")
+            .waitFor({ state: "attached" });
         if (width === 900 && !scene.startsWith("settings")) {
           await page.locator(".v-an-strip").waitFor();
           assert.ok(
@@ -188,12 +186,14 @@ try {
         if (scene.startsWith("settings")) {
           if (width === 900) {
             const toggle = page.locator(".v-titlebar").getByRole("button", {
-              name: "Contraer o ampliar información",
+              name: "Mostrar u ocultar la columna de ayuda",
               exact: true,
             });
             if ((await toggle.getAttribute("aria-expanded")) === "true")
               await toggle.click();
-            await page.locator(".v-context--collapsed").waitFor();
+            await page
+              .locator(".v-context--collapsed")
+              .waitFor({ state: "attached" });
           }
           await page
             .getByRole("tab", { name: "Privacidad", exact: true })

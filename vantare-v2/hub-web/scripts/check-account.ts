@@ -28,7 +28,7 @@ export async function checkAccount(page: Page, base: string, evidence: string) {
         await page
           .getByRole("region", { name: "Perfiles", exact: true })
           .waitFor();
-      assert.equal((await nav.boundingBox())?.width, expanded ? 272 : 76);
+      assert.equal((await nav.boundingBox())?.width, expanded ? 212 : 56);
       const report = await new AxeBuilder({ page })
         .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
         .analyze();
@@ -63,11 +63,10 @@ export async function checkAccount(page: Page, base: string, evidence: string) {
   for (const scheme of ["dark", "light"]) {
     await page.goto(`${base}?escena=visual-${scheme}:cuenta-sesion`);
     await page.locator(".v-sidebar").waitFor();
-    await page.keyboard.press("Control+b");
     await page.getByRole("region", { name: "Perfiles", exact: true }).waitFor();
     await page.locator(".v-sidebar-account, .v-account-link").first().click();
     await page
-      .getByRole("heading", { name: "Isaac Albalá", exact: true })
+      .getByRole("heading", { name: "Marco Vidal", exact: true })
       .waitFor();
     await page.getByText(text.checkoutNotice, { exact: true }).waitFor();
     await page.waitForFunction(

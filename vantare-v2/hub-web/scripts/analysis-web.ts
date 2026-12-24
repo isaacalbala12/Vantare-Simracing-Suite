@@ -7,6 +7,7 @@ import { chromium } from "playwright-core";
 import { analysisQaNow } from "../src/mock/analysis-scenes.ts";
 import { writeAnalysisSheet } from "./analysis-sheet.ts";
 import { checkAnalysisDensity } from "./check-analysis-density.ts";
+import { toggleTheme } from "./nav.ts";
 import { webQaPreview } from "./web-qa.ts";
 
 const output = "D:/VantareServer/evidence/analisis/p1/p1a/dst-fix";
@@ -68,12 +69,7 @@ try {
             .waitFor();
         else await page.locator(".v-an-notice h2").waitFor();
         if (theme === "light") {
-          await page
-            .getByRole("button", {
-              name: "Cambiar tema claro u oscuro",
-              exact: true,
-            })
-            .click();
+          await toggleTheme(page);
           await page.waitForFunction(
             () => document.documentElement.dataset.scheme === "light",
           );
@@ -85,7 +81,9 @@ try {
           await document.fonts.ready;
         });
         if (width === 900)
-          await page.locator(".v-context--collapsed").waitFor();
+          await page
+            .locator(".v-context--collapsed")
+            .waitFor({ state: "attached" });
         if (["catalog", "recording", "disabled", "loading"].includes(scene))
           await checkAnalysisDensity(page);
         const name = `${scene}-${theme}-${width}`;

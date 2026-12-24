@@ -449,6 +449,10 @@
   color: var(--ok);
   background: var(--ok-tint);
 }
+/* En claro, el verde y el ámbar del Calendario son oscuros: fondo claro. */
+[data-scheme="light"] .v-calendar-rail .v-calendar-status {
+  background: color-mix(in srgb, currentColor 8%, white);
+}
 .v-calendar-rail dl {
   display: flex;
   flex-direction: column;

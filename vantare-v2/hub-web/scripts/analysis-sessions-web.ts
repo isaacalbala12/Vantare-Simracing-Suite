@@ -8,6 +8,7 @@ import { analysisQaNow } from "../src/mock/analysis-scenes.ts";
 import { analysisText as t } from "../src/renderer/i18n/analysis.es.ts";
 import { comparisonText } from "../src/renderer/i18n/comparison.es.ts";
 import { writeAnalysisSheet } from "./analysis-sheet.ts";
+import { foldMenu, toggleTheme } from "./nav.ts";
 import { webQaPreview } from "./web-qa.ts";
 
 async function assertSessionColumns(table: Locator, columns: number) {
@@ -53,16 +54,12 @@ export async function checkAnalysisSessions(
         await page.goto(
           `${base}?escena=analysis-qa-sessions${scene === "cross-session" ? "-cross" : ""}`,
         );
+        if (width === 900) await foldMenu(page);
         await page
           .getByRole("tab", { name: t.recordings, exact: true })
           .waitFor();
         if (theme === "light") {
-          await page
-            .getByRole("button", {
-              name: "Cambiar tema claro u oscuro",
-              exact: true,
-            })
-            .click();
+          await toggleTheme(page);
           await page.waitForFunction(
             () => document.documentElement.dataset.scheme === "light",
           );

@@ -2,6 +2,7 @@ import { useId, useState } from "react";
 import type {
   CalendarAlerts,
   CalendarSchedule,
+  CalendarSeries,
 } from "../../contract/generated/calendar";
 import { Icon } from "../assets/icons/Icon";
 import { calendarText } from "../i18n/calendar";
@@ -22,6 +23,7 @@ export function CalendarMineView({
   now,
   utc,
   limit,
+  shown,
   runs = [],
   canLaunch = true,
   onUpcoming,
@@ -34,6 +36,7 @@ export function CalendarMineView({
   schedule: CalendarSchedule;
   alerts: CalendarAlerts;
   following: string[];
+  shown?: { series: CalendarSeries; at: number };
   now: number;
   utc: boolean;
   limit: number;
@@ -48,7 +51,7 @@ export function CalendarMineView({
 }) {
   const launchPendingId = useId();
   const [filter, setFilter] = useState("all");
-  const hero = nextRace(schedule, now, following, limit);
+  const hero = nextRace(schedule, now, following, limit, shown);
   const groups = days(schedule, now, utc, following, alerts, limit)
     .map((day) => ({
       ...day,

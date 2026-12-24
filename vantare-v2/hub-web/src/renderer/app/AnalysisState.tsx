@@ -80,7 +80,7 @@ function useAnalysisRail() {
     };
     let narrow: boolean | undefined;
     const adapt = () => {
-      const next = body.clientWidth < 1100;
+      const next = body.clientWidth < 1040;
       if (next === narrow) return;
       narrow = next;
       set(next || initial.current);

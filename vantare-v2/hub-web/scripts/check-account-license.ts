@@ -32,35 +32,44 @@ export async function checkAccountLicense(
     await page.locator(".v-sidebar").waitFor();
     await page.locator(".v-sidebar-account, .v-account-link").first().click();
     await page
-      .getByRole("heading", { name: "Isaac Albalá", exact: true })
+      .getByRole("heading", { name: "Marco Vidal", exact: true })
       .waitFor();
     await page.evaluate(() => document.fonts.ready);
   };
-  // The menu follows the `core` event: Calendar is hidden while blocked,
-  // locked while unverified and open only for a verified tester.
+  // El menú sigue al evento `core`: Calendario está siempre, pero solo se abre
+  // con el acceso de tester comprobado; si no, dice por qué.
   const calendar = async (
-    expected: "hidden" | "locked" | "open",
+    expected: "closed" | "open",
     scheme: string,
     name: string,
   ) => {
-    const item = page.locator('.v-sidebar [data-nav="calendar"]');
-    const actual =
-      (await item.count()) === 0
-        ? "hidden"
-        : (await item.getAttribute("aria-disabled")) === "true"
-          ? "locked"
-          : "open";
-    assert.equal(actual, expected, `calendar menu ${scheme}/${name}`);
+    await page.locator('.v-sidebar [data-nav="calendar"]').click();
+    const reason = page.getByRole("heading", { name: /^Calendario está/ });
+    if (expected === "closed") await reason.waitFor();
+    else
+      await page
+        .locator(".v-calendar, .v-calendar-page, [role=tab]")
+        .first()
+        .waitFor();
+    assert.equal(
+      await reason.count(),
+      expected === "closed" ? 1 : 0,
+      `calendar menu ${scheme}/${name}`,
+    );
+    await page.locator('.v-sidebar [data-nav="account"]').click();
+    await page
+      .getByRole("heading", { name: "Marco Vidal", exact: true })
+      .waitFor();
   };
   const pill = (name: string) =>
     page
-      .getByRole("region", { name: "Isaac Albalá" })
+      .getByRole("region", { name: "Marco Vidal" })
       .locator(".v-account-pill")
       .getByText(name, { exact: true });
   for (const scheme of ["dark", "light"]) {
     await open(scheme, "cuenta-transicion");
     await pill(text.unverified).waitFor();
-    await calendar("locked", scheme, "sin-verificar");
+    await calendar("closed", scheme, "sin-verificar");
     await state(scheme, "1-sin-verificar");
     await page.getByRole("button", { name: text.check, exact: true }).click();
     await pill(text.testerAccess).waitFor();
@@ -73,7 +82,7 @@ export async function checkAccountLicense(
     await state(scheme, "3-sesion-cerrada");
     await open(scheme, "cuenta-bloqueada-caducada");
     await pill("La credencial ha caducado; comprueba el acceso.").waitFor();
-    await calendar("hidden", scheme, "bloqueada");
+    await calendar("closed", scheme, "bloqueada");
     await state(scheme, "4-bloqueada");
     await page.getByRole("button", { name: text.check, exact: true }).click();
     await pill(text.active).waitFor();

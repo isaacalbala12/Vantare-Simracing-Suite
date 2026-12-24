@@ -57,6 +57,7 @@ export function CalendarLiveView({
   schedule,
   alerts,
   following,
+  shown,
   utc,
   now,
   limit,
@@ -77,6 +78,8 @@ export function CalendarLiveView({
   schedule: CalendarSchedule;
   alerts: CalendarAlerts;
   following: string[];
+  /** La próxima que ya enseñan el menú e Inicio. */
+  shown?: { series: CalendarSeries; at: number };
   utc: boolean;
   now: number;
   limit: number;
@@ -105,7 +108,7 @@ export function CalendarLiveView({
   useEffect(() => {
     onFiltersChange?.({ searchOpen, query, tier, only, vehicle });
   }, [searchOpen, query, tier, only, vehicle, onFiltersChange]);
-  const hero = nextRace(schedule, now, following, limit),
+  const hero = nextRace(schedule, now, following, limit, shown),
     rows = board(schedule, now, following, limit);
   const classes = [
     ...new Set(

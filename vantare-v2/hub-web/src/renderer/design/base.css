@@ -2,6 +2,7 @@
 @import "./generated/theme.css";
 @import "./generated/tokens.css";
 @import "./fonts.css";
+@import "./estilo.css";
 html {
   font-family: var(--font-sans);
   font-size: var(--text-body);

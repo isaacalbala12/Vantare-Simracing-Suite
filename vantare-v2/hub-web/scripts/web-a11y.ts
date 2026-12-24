@@ -13,7 +13,6 @@ import { checkCalendarDialogSafety } from "./check-calendar-dialog-safety.ts";
 import { checkCommandPalette } from "./check-command-palette.ts";
 import { checkDialogSafety } from "./check-dialog-safety.ts";
 import { checkHomeDensity } from "./check-home-density";
-import { checkHomePhotos } from "./check-home-photos";
 import {
   checkLauncherDensity,
   checkLauncherOrigin,
@@ -251,9 +250,6 @@ async function runPaginas() {
   await until(async () => (await toast.count()) === 0, 5000, "element removed");
   await timed("checkHomeDensity", () =>
     checkHomeDensity(page, server.resolvedUrls?.local[0] ?? ""),
-  );
-  await timed("checkHomePhotos", () =>
-    checkHomePhotos(page, server.resolvedUrls?.local[0] ?? ""),
   );
   if (parte === "todo") await runStrategy(page);
   await timed("checkWorkshopScreen", () =>

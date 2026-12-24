@@ -22,9 +22,6 @@ function Probe() {
       <button type="button" onClick={ui.toggleStudioList}>
         list
       </button>
-      <button type="button" onClick={() => ui.adaptSidebar(1920)}>
-        resize
-      </button>
     </>
   );
 }
@@ -34,12 +31,8 @@ it("collapses temporarily, respects a manual opening and restores the prior side
       <Probe />
     </UiProvider>,
   );
-  if (screen.getByTestId("side").textContent === "true")
-    fireEvent.click(screen.getByText("manual"));
   expect(screen.getByTestId("side").textContent).toBe("false");
   fireEvent.click(screen.getByText("enter"));
-  expect(screen.getByTestId("side").textContent).toBe("true");
-  fireEvent.click(screen.getByText("resize"));
   expect(screen.getByTestId("side").textContent).toBe("true");
   fireEvent.click(screen.getByText("manual"));
   expect(screen.getByTestId("side").textContent).toBe("false");

@@ -204,7 +204,7 @@ for (const count of [4, 30]) {
       async prepare(page) {
         await studioScenes["studio-base"].prepare(page);
         const toggle = page.getByRole("button", {
-          name: "Contraer o ampliar información",
+          name: "Mostrar u ocultar la columna de ayuda",
           exact: true,
         });
         if ((await toggle.getAttribute("aria-expanded")) !== String(!collapsed))

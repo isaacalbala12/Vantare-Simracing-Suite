@@ -169,7 +169,8 @@ func TestSectorDistanceProgressAndLimits(t *testing.T) {
 	same(t, "último sector", mutate(func(b []byte) { b[scoringBase+102] = 0 }).vehicles[0].sector, uint8(2))
 	same(t, "S2", mutate(func(b []byte) { b[scoringBase+102] = 2 }).vehicles[0].sector, uint8(1))
 	edited := mutate(func(b []byte) { put64(b, scoringBase+104, -1); put64(b, scoringBase+464, 12.5) })
-	same(t, "distancia negativa", edited.vehicles[0].distance.ok, false)
+	same(t, "distancia algo negativa: la coloca el núcleo", edited.vehicles[0].distance, when(-1.0, true))
+	same(t, "muy negativa", mutate(func(b []byte) { put64(b, scoringBase+104, -100) }).vehicles[0].distance.ok, false)
 	same(t, "cronómetro", edited.vehicles[0].progress, when(12.5, true))
 	for laps, want := range map[int32]optional[uint32]{0: {}, -1: {}, math.MaxInt32: {}, 30: when(uint32(30), true)} {
 		same(t, "vueltas máximas", mutate(func(b []byte) { put32(b, 1716, laps) }).maxLaps, want)

@@ -290,7 +290,7 @@ func (t *translator) observedCar(v *vehicle, details carNumber, fresh, stale, is
 		LastSectorsS: last, BestSectorsS: appendSectors(sectors, best, stale), CurrentSectorsS: appendSectors(sectors, current, stale),
 		EstimatedLapS: domain.FromEstimate(v.estimate.value, v.estimate.ok, stale),
 		LapDistanceM:  quality(v.distance, stale), TrackTimeS: quality(v.progress, stale), CurrentSector: domain.FromSource(v.sector, true, stale),
-		GapLeader: gap(v.timeLeader, v.lapsLeader, isRace, stale), GapAhead: gap(v.timeNext, v.lapsNext, isRace, stale),
+		GapLeader: gap(v.timeLeader, v.lapsLeader, isRace, v.position == 1, stale), GapAhead: gap(v.timeNext, v.lapsNext, isRace, v.position == 1, stale),
 		InPits: domain.FromSource(v.inPit, true, stale), Pose: quality(v.pose, stale), VelocityMps: quality(v.velocity, stale),
 		PendingPenalties: domain.FromSource(v.penalties, true, stale), PitStops: quality(details.pitStops, stale || !fresh),
 	}
@@ -324,11 +324,12 @@ func appendSectors(all *[]domain.Quality[float64], values []optional[float64], s
 	return (*all)[start:len(*all):len(*all)]
 }
 
-func gap(seconds optional[float64], laps uint32, race, stale bool) domain.Quality[domain.Gap] {
+// Un 0 en un coche que no es el primero no es una diferencia: LMU aún no la tiene.
+func gap(seconds optional[float64], laps uint32, race, first, stale bool) domain.Quality[domain.Gap] {
 	if laps > 0 {
 		return domain.FromSource(domain.GapLaps(laps), race, stale)
 	}
-	return domain.FromSource(domain.GapTime(seconds.value), race && seconds.ok, stale)
+	return domain.FromSource(domain.GapTime(seconds.value), race && seconds.ok && (seconds.value > 0 || first), stale)
 }
 
 func (t *translator) observedSession(rest *sessionInfo, fresh, stale bool) domain.Session {

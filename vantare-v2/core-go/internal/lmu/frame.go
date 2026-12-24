@@ -189,6 +189,8 @@ func (f *frame) admit(b []byte, build string) error {
 			used[ti], positions[row[199]] = true, true
 		}
 		n++
+		// Algo negativa junto a meta vale (el núcleo la coloca); más, es boxes.
+		v.distance = when(v.distance.value, v.distance.value >= 0 || f.length.ok && v.distance.value >= -0.01*f.length.value)
 		if i == player {
 			tele := b[telemetryBase+playerTelemetry*telemetryStride:]
 			f.inputs = readInputs(tele)
@@ -291,7 +293,7 @@ func (v *vehicle) read(b []byte) bool {
 		slot: i32(b, 0), driver: driver, name: name, class: class,
 		position: uint32(b[199]), laps: uint32(laps), penalties: uint32(penalties),
 		lapsNext: uint32(next), lapsLeader: uint32(leader), inPit: b[198] == 1,
-		distance: when(distance, distance >= 0), progress: when(progress, finite(progress)), sector: (b[102] + 2) % 3,
+		distance: when(distance, true), progress: when(progress, finite(progress)), sector: (b[102] + 2) % 3,
 		best: positive(best), last: positive(last), estimate: positive(estimate), lapStart: positive(f64(b, 256)),
 		timeNext: when(timeNext, timeNext >= 0), timeLeader: when(timeLeader, timeLeader >= 0),
 		pose: readPose(b, 264, 336), velocity: worldVelocity(b, 288, 336),

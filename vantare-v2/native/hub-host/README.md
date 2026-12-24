@@ -749,7 +749,12 @@ hace `vantare-motor-overlays.exe` con la misma orden, por software. Rune queda d
 reserva: si el motor no está, falla o pasa de 5 s, se repite con Rune en otra
 carpeta y con sus 15 s, y se anota en el registro. Qué widgets tiene lo dice el
 motor (código 7, `UNSUPPORTED_WIDGET`); el Hub lo recuerda hasta que se reinicia.
-Lo de abajo sigue valiendo para los dos.
+
+Una instancia o un widget del catálogo se pintan con datos de ejemplo del paquete
+(`<widget>-default.scene.json`, o lo que diga `example.go`); los elige el
+anfitrión. Las fotos hechas se guardan en memoria (48 u 8 MB) por widget, ajustes
+y datos, y hasta cuatro peticiones esperan turno en vez de recibir Busy.
+Lo de abajo sigue valiendo en lo demás.
 
 `preview.render` recibe un destino cerrado: `instance { id, baseRevision }` o
 `catalog { widget }`, `scene: "demo"` y escala `"1" | "1.25" | "1.5"`.

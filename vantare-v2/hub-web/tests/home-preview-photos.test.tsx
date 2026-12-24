@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type {
+  CanvasView,
   CoreStatus,
   HomeLayoutView,
   HomeView,
@@ -16,6 +17,7 @@ import { createMockHost, hello } from "../src/mock/host";
 import { HostProvider, offline } from "../src/renderer/app/Host";
 import { Client, HostFailure } from "../src/renderer/bridge/client";
 import { HomeLayout, type HomeProps } from "../src/renderer/ui/home/HomeLayout";
+import { LayoutPreview } from "../src/renderer/ui/home/LayoutPreview";
 import { useHomePhotos } from "../src/renderer/ui/home/useHomePhotos";
 import type { PreviewPhoto } from "../src/renderer/ui/studio/previewPhoto";
 
@@ -246,7 +248,7 @@ it.each(["limit", "missing", "protected"] as const)(
   "skips every photo request including studio.get when Home is ineligible: %s",
   async (mode) => {
     if (mode === "limit") {
-      layout.widgets = Array.from({ length: 9 }, () => layout.widgets[0]);
+      layout.widgets = Array.from({ length: 25 }, () => layout.widgets[0]);
     } else {
       layout.state = mode;
     }
@@ -257,7 +259,7 @@ it.each(["limit", "missing", "protected"] as const)(
   },
 );
 it.each(["noDemo", "busy", "tooLarge", "denied", "captureFailed"])(
-  "is all-or-nothing for %s and never retries in the same visit",
+  "leaves only the failed widget as a drawing for %s and retries it on the next visit",
   async (mode) => {
     request.mockImplementation(async (value) => {
       if (value.method === "studio.get")
@@ -276,13 +278,19 @@ it.each(["noDemo", "busy", "tooLarge", "denied", "captureFailed"])(
       return image;
     });
     const ui = mount();
-    await waitFor(() => expect(photos()).toHaveLength(2));
-    await act(async () => {});
-    expect(screen.queryAllByRole("img")).toHaveLength(0);
+    await ready();
+    const made = () =>
+      screen.getAllByRole("img").map((node) => node.hasAttribute("src"));
+    expect(made()).toEqual(snapshot.instances.map((_, i) => i !== 1));
     const attempted = photos().length;
+    expect(attempted).toBe(snapshot.instances.length);
     ui.rerender(<Probe />);
     await act(async () => {});
     expect(photos()).toHaveLength(attempted);
+    ui.rerender(null);
+    ui.rerender(<Probe />);
+    await waitFor(() => expect(made().every(Boolean)).toBe(true));
+    expect(photos()).toHaveLength(attempted * 2);
   },
 );
 it("reuses exactly the last complete set across visits when only position/revision changes", async () => {
@@ -433,28 +441,88 @@ it("composes only confirmed snapshot geometry, preserving valid transparent PNG 
     `data:image/png;base64,${previewTransparentPng}`,
   );
 });
-it("does not expose a corrupt PNG or retry it", async () => {
+it("keeps the whole drawing when every PNG is corrupt, without retrying", async () => {
   decode.mockRejectedValue(new Error("bad PNG"));
   const ui = mount();
-  await waitFor(() => expect(decode).toHaveBeenCalledOnce());
+  await waitFor(() =>
+    expect(decode).toHaveBeenCalledTimes(snapshot.instances.length),
+  );
   expect(screen.queryAllByRole("img")).toHaveLength(0);
   ui.rerender(<Probe />);
   await act(async () => {});
-  expect(photos()).toHaveLength(1);
+  expect(photos()).toHaveLength(snapshot.instances.length);
+});
+it("draws the illustration of the one widget without a photo", () => {
+  const [first, second] = snapshot.instances;
+  const { container } = render(
+    <LayoutPreview
+      layout={layout}
+      photos={{
+        snapshot: {
+          ...snapshot,
+          instances: [first, second],
+          canvas: { width: 1920, height: 1080 } as CanvasView,
+        },
+        photos: new Map([[first.id, { src: "data:,", width: 1, height: 1 }]]),
+      }}
+    />,
+  );
+  const [photo, drawing] = container.querySelectorAll(
+    ".v-home-photo-layer > .v-home-widget",
+  );
+  expect(photo.querySelector("img")).not.toBeNull();
+  expect(photo.querySelector(".v-widget-thumbnail")).toBeNull();
+  expect(drawing.querySelector(".v-widget-thumbnail")).not.toBeNull();
+  expect(drawing.getAttribute("aria-label")).toBeTruthy();
 });
 
-it("captures exactly eight distinct instances even when their kinds repeat", async () => {
-  snapshot.instances = Array.from({ length: 8 }, (_, index) => ({
+it("captures every one of many distinct instances even when their kinds repeat", async () => {
+  snapshot.instances = Array.from({ length: 12 }, (_, index) => ({
     ...structuredClone(snapshot.instances[0]),
     id: `instance-${index}`,
   }));
   layout = readLayout();
   mount();
   await ready();
-  expect(photos()).toHaveLength(8);
+  expect(photos()).toHaveLength(12);
   expect(
     photos().map((r) => r.target.kind === "instance" && r.target.id),
   ).toEqual(snapshot.instances.map((item) => item.id));
+});
+it("photographs only the widgets Home shows, not the hidden ones of the layout", async () => {
+  layout = readLayout();
+  snapshot.instances.splice(1, 0, {
+    ...structuredClone(snapshot.instances[0]),
+    id: "hidden",
+    visible: false,
+  });
+  mount();
+  await waitFor(() =>
+    expect(screen.getAllByRole("img")).toHaveLength(layout.widgets.length),
+  );
+  expect(
+    photos().some(
+      ({ target }) => target.kind === "instance" && target.id === "hidden",
+    ),
+  ).toBe(false);
+});
+it("asks for nothing while the Hub is out of sight and starts when it is first seen", async () => {
+  const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+  mount();
+  await act(async () => {});
+  expect(request).not.toHaveBeenCalled();
+  hidden.mockReturnValue(false);
+  await act(async () => {
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await ready();
+  const attempted = photos().length;
+  hidden.mockReturnValue(true);
+  await act(async () => {
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  expect(screen.getAllByRole("img")).toHaveLength(snapshot.instances.length);
+  expect(photos()).toHaveLength(attempted);
 });
 it("invalidates the retained composition when the instance list changes", async () => {
   const ui = mount();

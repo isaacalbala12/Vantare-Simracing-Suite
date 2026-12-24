@@ -66,7 +66,7 @@ func (h *denying) Status() module.CoreStatus {
 func TestNoCaptureWhileClosingOrForAnotherAccount(t *testing.T) {
 	body := json.RawMessage(`{"method":"preview.render","target":{"kind":"catalog","widget":"delta"},"scene":"demo","scale":"1"}`)
 	c, h := &idle{}, &denying{closing: true, account: "a"}
-	m := &Module{Capturer: c}
+	m := &Module{Capturer: c, Fixtures: fixtures}
 	if _, err := m.Request(h, 1, "preview.render", body); err != module.ErrDenied || c.busy {
 		t.Fatal(err)
 	}

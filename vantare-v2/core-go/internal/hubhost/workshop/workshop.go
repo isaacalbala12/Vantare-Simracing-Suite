@@ -126,8 +126,8 @@ func regularDir(path string) bool {
 // openFixture es variable para probar un cambio justo al abrir.
 var openFixture = os.Open
 
-// readFixture no sigue enlaces ni sale de la raíz.
-func readFixture(root, name string) ([]byte, bool) {
+// ReadFixture lee un archivo suelto de la carpeta; no sigue enlaces ni sale de ella.
+func ReadFixture(root, name string) ([]byte, bool) {
 	if !regularDir(root) || filepath.Base(name) != name {
 		return nil, false
 	}
@@ -192,7 +192,7 @@ func Load(root string, valid func([]byte) bool) *Scenes {
 
 func (s *Scenes) load(name string) (entry, bool) {
 	id, whole, _ := fixtureName(name)
-	data, ok := readFixture(s.root, name)
+	data, ok := ReadFixture(s.root, name)
 	if !ok {
 		return entry{}, false
 	}
@@ -244,7 +244,7 @@ func (s *Scenes) Snapshot(widget studio.WidgetKind, id string, frame uint32) ([]
 	if i < 0 {
 		return nil, ErrInvalid
 	}
-	data, ok := readFixture(s.root, s.entries[i].file)
+	data, ok := ReadFixture(s.root, s.entries[i].file)
 	if !ok {
 		return nil, ErrInvalid
 	}

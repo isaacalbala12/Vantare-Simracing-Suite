@@ -356,6 +356,7 @@ it("regenerates once for confirmed settings of the selected widget, not for anot
   expect(first.kind).toBe("standings");
   const gate = deferred();
   intercept = () => gate.promise;
+  const before = photoElement();
   await act(async () => {
     await studio.execute({
       method: "studio.instance",
@@ -368,9 +369,11 @@ it("regenerates once for confirmed settings of the selected widget, not for anot
     });
   });
   await waitFor(() => expect(photos()).toHaveLength(2));
+  // The previous photo of the same widget waits in place, never the drawing.
+  expect(photoElement()).toBe(before);
   expect(
-    stage().queryByRole("img", { name: /Vista previa real de/ }),
-  ).toBeNull();
+    stage().getByRole("img", { name: /Vista previa real de/ }),
+  ).toBeTruthy();
   expect(
     stage().getByText("Preparando vista previa real…", { exact: true }),
   ).toBeTruthy();
@@ -899,6 +902,39 @@ it("does not rerender automatically when conflict reconciliation returns changed
   expect(
     stage().queryByText("Preparando vista previa real…", { exact: true }),
   ).toBeNull();
+});
+it("never shows the photo of another widget and drops the old one when the new fails", async () => {
+  await mount();
+  await photoReady();
+  const other = view().instances.find((i) => i.kind === "delta");
+  if (!other || other.id === studio.selected) throw Error("Missing fixtures");
+  const gate = deferred();
+  intercept = () => gate.promise;
+  select(other.id);
+  await waitFor(() => expect(photos()).toHaveLength(2));
+  expect(document.querySelector(".v-preview-photo")).toBeNull();
+  await act(async () =>
+    gate.resolve({
+      method: "preview.render",
+      value: { width: 1, height: 1, pngBase64: previewTransparentPng },
+    }),
+  );
+  await photoReady();
+  intercept = async () => {
+    throw new HostFailure({ kind: "previewFailed", reason: "captureFailed" });
+  };
+  await act(async () => {
+    await studio.execute({
+      method: "studio.instance",
+      id: other.id,
+      baseRevision: view().revision,
+      patch: { field: "settings", value: { kind: "delta", accent: "green" } },
+    });
+  });
+  await waitFor(() => expect(photos()).toHaveLength(3));
+  await waitFor(() =>
+    expect(document.querySelector(".v-preview-photo")).toBeNull(),
+  );
 });
 it("discards an in-flight photo when the selected settings change and sends one latest replacement", async () => {
   const old = deferred(),

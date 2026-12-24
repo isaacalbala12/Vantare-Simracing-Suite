@@ -1,5 +1,5 @@
-// Package preview pide una sola imagen al programa de overlays (Rust): sin
-// caché, sin datos en vivo y sin archivos elegidos por el renderer.
+// Package preview pide las fotos de los widgets al programa de overlays (Rust),
+// de una en una: sin datos en vivo y sin archivos elegidos por el renderer.
 package preview
 
 import (
@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"strings"
 	"vantare/core/internal/hubhost/strict"
 
@@ -136,14 +137,27 @@ type Instances interface {
 	PreviewSettings(h module.Host, id, baseRevision string) (studio.WidgetKind, []byte, error)
 }
 
+// waitLimit: cada pantalla pide de una en una; en la cola solo coinciden la que
+// se deja y la que se abre.
+const waitLimit = 4
+
+// order es una petición aceptada que todavía no se ha contestado.
+type order struct {
+	id      uint32
+	account string
+	job     Job
+	key     photoKey
+}
+
 // Module atiende preview.render.
 type Module struct {
 	Studio   Instances
 	Workshop func() *workshop.Scenes
+	Fixtures string // carpeta con los datos de ejemplo
 	Capturer Capturer
-	id       uint32
-	kind     studio.WidgetKind
-	account  string
+	active   order
+	waiting  []order
+	done     cache
 }
 
 func (*Module) Methods() []string { return []string{"preview.render"} }
@@ -164,85 +178,136 @@ func (m *Module) Request(h module.Host, id uint32, _ string, params json.RawMess
 	if !r.Target.valid() {
 		return nil, failed(InvalidInput)
 	}
-	if m.Capturer.Busy() {
+	if len(m.waiting) >= waitLimit {
 		return nil, module.ErrBusy
 	}
 	generation := h.Status().Account()
 	if generation == "" {
 		return nil, module.ErrCoreUnavailable
 	}
-	var (
-		kind     studio.WidgetKind
-		settings []byte
-		snapshot []byte
-		err      error
-	)
+	job := Job{Scale: r.Scale}
 	if r.Target.Kind == "instance" {
-		if kind, settings, err = m.Studio.PreviewSettings(h, *r.Target.ID, *r.Target.BaseRevision); err != nil {
+		var err error
+		if job.Kind, job.Settings, err = m.Studio.PreviewSettings(h, *r.Target.ID, *r.Target.BaseRevision); err != nil {
 			return nil, err
 		}
 	} else {
-		kind = *r.Target.Widget
-		if !kind.Info(access).Allowed {
+		job.Kind = *r.Target.Widget
+		if !job.Kind.Info(access).Allowed {
 			return nil, module.ErrDenied
 		}
-		if r.Target.Kind == "scene" {
-			snapshot, err = m.Workshop().Snapshot(kind, *r.Target.SceneID, *r.Target.Frame)
-			switch err {
-			case nil:
-			case workshop.ErrNoDemo:
-				return nil, failed(NoDemo)
-			default:
-				return nil, failed(InvalidInput)
-			}
-		}
-		d, ok := studio.Defaults(kind)
+		d, ok := studio.Defaults(job.Kind)
 		if !ok {
 			return nil, module.ErrRejected
 		}
-		settings = d.Settings
+		job.Settings = d.Settings
 	}
-	if err := m.Capturer.Start(Job{Kind: kind, Scale: r.Scale, Settings: settings, Snapshot: snapshot}, h.Now()); err != nil {
+	if r.Target.Kind == "scene" {
+		snapshot, err := m.Workshop().Snapshot(job.Kind, *r.Target.SceneID, *r.Target.Frame)
+		switch err {
+		case nil:
+			job.Snapshots = []json.RawMessage{snapshot}
+		case workshop.ErrNoDemo:
+			return nil, failed(NoDemo)
+		default:
+			return nil, failed(InvalidInput)
+		}
+	} else {
+		var fail *module.Error
+		if job.Snapshots, fail = exampleFrames(m.Fixtures, job.Kind); fail != nil {
+			return nil, fail
+		}
+	}
+	o := order{id: id, account: generation, job: job, key: keyOf(job)}
+	if img, ok := m.done.get(o.key); ok {
+		return module.ValueOf(img), nil
+	}
+	if m.Capturer.Busy() {
+		m.waiting = append(m.waiting, o)
+		return nil, module.ErrLater
+	}
+	if err := m.Capturer.Start(job, h.Now()); err != nil {
 		return nil, err
 	}
-	m.id, m.kind, m.account = id, kind, generation
+	m.active = o
 	return nil, module.ErrLater
 }
 
-// Tick entrega la respuesta cuando el programa acaba, caduca o se pierde el permiso.
-func (m *Module) Tick(h module.Host) error {
-	if !m.Capturer.Busy() {
-		return nil
-	}
+// allowed: el permiso se mira al empezar y también mientras se hace.
+func (o *order) allowed(h module.Host) bool {
 	s := h.Status()
-	allowed := !h.Closing() && !s.Live && s.Access.Verified && !s.Access.Blocked &&
-		s.Account() == m.account && m.kind.Info(studio.Access(h)).Allowed
-	var (
-		img  Image
-		fail *module.Error
-	)
-	if !allowed {
-		m.Capturer.Cancel()
-		fail = module.ErrDenied
-	} else {
-		var done bool
-		if img, done, fail = m.Capturer.Poll(h.Now()); !done {
-			return nil
-		}
-	}
-	if fail != nil {
-		return h.Reply(m.id, "preview.render", nil, fail)
-	}
-	return h.Reply(m.id, "preview.render", module.ValueOf(img), nil)
+	return !h.Closing() && !s.Live && s.Access.Verified && !s.Access.Blocked &&
+		s.Account() == o.account && o.job.Kind.Info(studio.Access(h)).Allowed
 }
 
-// Closing cancela la captura en curso y la contesta.
-func (m *Module) Closing(h module.Host) error {
-	if !m.Capturer.Busy() {
-		return nil
+// Tick entrega la foto cuando el programa acaba, caduca o se pierde el permiso,
+// y empieza la siguiente.
+func (m *Module) Tick(h module.Host) error {
+	if m.Capturer.Busy() {
+		var (
+			img  Image
+			fail *module.Error
+		)
+		if !m.active.allowed(h) {
+			m.Capturer.Cancel()
+			fail = module.ErrDenied
+		} else {
+			var done bool
+			if img, done, fail = m.Capturer.Poll(h.Now()); !done {
+				return nil
+			}
+		}
+		if fail == nil {
+			m.done.put(m.active.key, img)
+		}
+		if err := reply(h, m.active.id, img, fail); err != nil {
+			return err
+		}
 	}
-	m.Capturer.Cancel()
-	return h.Reply(m.id, "preview.render", nil, module.ErrDenied)
+	for len(m.waiting) > 0 && !m.Capturer.Busy() {
+		o := m.waiting[0]
+		m.waiting = m.waiting[1:]
+		var err error
+		img, ready := m.done.get(o.key)
+		switch {
+		case !o.allowed(h):
+			ready, err = false, module.ErrDenied
+		case !ready:
+			if err = m.Capturer.Start(o.job, h.Now()); err == nil {
+				m.active = o
+				return nil
+			}
+		}
+		if err := reply(h, o.id, img, err); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func reply(h module.Host, id uint32, img Image, err error) error {
+	if fail, ok := err.(*module.Error); ok && fail == nil {
+		err = nil
+	}
+	if err != nil {
+		return h.Reply(id, "preview.render", nil, err)
+	}
+	return h.Reply(id, "preview.render", module.ValueOf(img), nil)
+}
+
+// Closing cancela la captura en curso y contesta las que esperaban.
+func (m *Module) Closing(h module.Host) error {
+	waiting := m.waiting
+	m.waiting = nil
+	if m.Capturer.Busy() {
+		m.Capturer.Cancel()
+		waiting = append([]order{m.active}, waiting...)
+	}
+	var errs []error
+	for _, o := range waiting {
+		errs = append(errs, reply(h, o.id, Image{}, module.ErrDenied))
+	}
+	return errors.Join(errs...)
 }
 
 // Close mata el proceso hijo y borra sus archivos.

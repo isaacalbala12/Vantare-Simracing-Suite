@@ -3,11 +3,14 @@ package preview
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
+	"fmt"
 	"io"
 	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
+	"strconv"
 	"time"
 
 	"vantare/core/internal/hubhost/module"
@@ -28,11 +31,13 @@ const (
 	Rune  = "vantare-overlays-rune.exe"  // de reserva
 )
 
-// Job es lo que hay que pintar.
+// Job es lo que hay que pintar. Con varias fotos, el widget las ve en orden y se
+// pinta la última.
 type Job struct {
-	Kind               studio.WidgetKind
-	Scale              string
-	Settings, Snapshot []byte
+	Kind      studio.WidgetKind
+	Scale     string
+	Settings  []byte
+	Snapshots []json.RawMessage
 }
 
 // Capturer ejecuta una captura cada vez.
@@ -73,10 +78,34 @@ func (p *Process) Busy() bool { return p.active != nil }
 func Arguments(dir string, job Job) []string {
 	args := []string{"--capture-scene", "--widget", string(job.Kind), "--settings", filepath.Join(dir, "settings.json"),
 		"--scale", job.Scale, "--output", filepath.Join(dir, "image.png")}
-	if job.Snapshot != nil {
-		args = append(args, "--snapshot", filepath.Join(dir, "snapshot.json"))
+	switch len(job.Snapshots) {
+	case 0:
+	case 1:
+		args = append(args, "--snapshot", filepath.Join(dir, "0.json"))
+	default:
+		args = append(args, "--sequence", filepath.Join(dir, "sequence.tsv"))
 	}
 	return args
+}
+
+// frameStep es lo que separa las fotos de una secuencia, en milisegundos: 256
+// caben de sobra en el minuto que admiten los programas.
+const frameStep = 50
+
+// write deja los ajustes y las fotos en la carpeta privada.
+func (job Job) write(dir string) error {
+	if err := os.WriteFile(filepath.Join(dir, "settings.json"), job.Settings, 0o600); err != nil {
+		return err
+	}
+	var rows []byte
+	for i, snapshot := range job.Snapshots {
+		name := strconv.Itoa(i) + ".json"
+		if err := os.WriteFile(filepath.Join(dir, name), snapshot, 0o600); err != nil {
+			return err
+		}
+		rows = fmt.Appendf(rows, "%d\t%s\n", i*frameStep, name)
+	}
+	return os.WriteFile(filepath.Join(dir, "sequence.tsv"), rows, 0o600)
 }
 
 // environment no lleva PATH ni nada de la sesión del Hub.
@@ -162,8 +191,7 @@ func (p *Process) launch(program string, job Job, now time.Time, reserve *module
 }
 
 func (p *Process) spawn(program string, r *running, job Job) *module.Error {
-	if os.WriteFile(filepath.Join(r.dir, "settings.json"), job.Settings, 0o600) != nil ||
-		(job.Snapshot != nil && os.WriteFile(filepath.Join(r.dir, "snapshot.json"), job.Snapshot, 0o600) != nil) {
+	if job.write(r.dir) != nil {
 		return module.ErrIO
 	}
 	var err error

@@ -60,12 +60,13 @@ fn referencia_en_png() {
             .unwrap_or_else(|| Settings::default_for(tipo));
         let mut widget = estrenar(d, &ajustes, Preferences::default());
         // Como el programa actual: el widget ve toda la secuencia en el mismo
-        // instante y se captura cuando está quieto, con los destellos ya apagados. La captura no sabe quitar capas: se dibuja solo lo último.
+        // instante y se captura cuando está quieto, sin destellos ni avisos. La
+        // captura no sabe quitar capas: se dibuja solo lo último.
         let (ultima, antes) = fotos[..p.until].split_last().expect("al menos una foto");
         for foto in antes.iter().chain([ultima]) {
             widget.modelo(foto, en(0.0, 1.0));
         }
-        let modelo = widget.modelo(ultima, en(3.0, 1.0));
+        let modelo = widget.modelo(ultima, en(10.0, 1.0));
         let lote = Escena::nueva(widget.receta(1.0).expect("receta").receta)
             .actualizar(&modelo, Instante(0.0), &lienzo.texto)
             .expect("maquetación");

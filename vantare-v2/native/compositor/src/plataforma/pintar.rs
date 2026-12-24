@@ -4,16 +4,15 @@ use windows::{
     Win32::Graphics::Direct2D::{
         CLSID_D2D1GaussianBlur,
         Common::{
-            D2D_RECT_F, D2D_SIZE_F, D2D1_COLOR_F, D2D1_COMPOSITE_MODE_SOURCE_OVER,
-            D2D1_FIGURE_BEGIN_FILLED, D2D1_FIGURE_END_CLOSED, D2D1_GRADIENT_STOP,
+            D2D_RECT_F, D2D1_COLOR_F, D2D1_COMPOSITE_MODE_SOURCE_OVER, D2D1_FIGURE_BEGIN_FILLED,
+            D2D1_FIGURE_END_CLOSED, D2D1_GRADIENT_STOP,
         },
-        D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1_ARC_SEGMENT, D2D1_ARC_SIZE_SMALL,
-        D2D1_DEVICE_CONTEXT_OPTIONS_NONE, D2D1_EXTEND_MODE_CLAMP, D2D1_GAMMA_2_2,
-        D2D1_GAUSSIANBLUR_PROP_STANDARD_DEVIATION, D2D1_INTERPOLATION_MODE_LINEAR,
-        D2D1_LAYER_PARAMETERS1, D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES, D2D1_PROPERTY_TYPE_FLOAT,
-        D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES, D2D1_SWEEP_DIRECTION_CLOCKWISE,
-        D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE, ID2D1Brush, ID2D1DeviceContext, ID2D1PathGeometry,
-        ID2D1RenderTarget,
+        D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1_DEVICE_CONTEXT_OPTIONS_NONE,
+        D2D1_EXTEND_MODE_CLAMP, D2D1_GAMMA_2_2, D2D1_GAUSSIANBLUR_PROP_STANDARD_DEVIATION,
+        D2D1_INTERPOLATION_MODE_LINEAR, D2D1_LAYER_PARAMETERS1,
+        D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES, D2D1_PROPERTY_TYPE_FLOAT,
+        D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES, D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE, ID2D1Brush,
+        ID2D1DeviceContext, ID2D1PathGeometry, ID2D1RenderTarget,
     },
     core::Interface,
 };
@@ -47,6 +46,9 @@ macro_rules! punto {
     }};
 }
 pub(super) use punto;
+
+/// Rectas por esquina: con 24, menos de 0,02 px de error hasta radio 30.
+const PASOS: u8 = 24;
 
 fn geometria(ctx: &ID2D1DeviceContext, r: Rect, radios: [f32; 4]) -> Resultado<ID2D1PathGeometry> {
     unsafe {
@@ -100,16 +102,20 @@ fn geometria(ctx: &ID2D1DeviceContext, r: Rect, radios: [f32; 4]) -> Resultado<I
         ] {
             sink.AddLine(punto(linea.0, linea.1));
             if radio > 0.0 {
-                sink.AddArc(&D2D1_ARC_SEGMENT {
-                    point: punto(esquina.0, esquina.1),
-                    size: D2D_SIZE_F {
-                        width: radio,
-                        height: radio,
-                    },
-                    rotationAngle: 0.0,
-                    sweepDirection: D2D1_SWEEP_DIRECTION_CLOCKWISE,
-                    arcSize: D2D1_ARC_SIZE_SMALL,
-                });
+                // `AddArc` y `FillRoundedRectangle` lo dejan en unas cuatro cuerdas y se nota.
+                let (dx, dy) = (esquina.0 - linea.0, esquina.1 - linea.1);
+                // La tangente al llegar es el lado; la normal, el otro.
+                let horizontal = (dx > 0.0) == (dy > 0.0);
+                for paso in 1..=PASOS {
+                    let angulo = f32::from(paso) / f32::from(PASOS) * std::f32::consts::FRAC_PI_2;
+                    let (seno, coseno) = angulo.sin_cos();
+                    let (avance, caida) = if horizontal {
+                        (seno, 1.0 - coseno)
+                    } else {
+                        (1.0 - coseno, seno)
+                    };
+                    sink.AddLine(punto(linea.0 + dx * avance, linea.1 + dy * caida));
+                }
             } else {
                 sink.AddLine(punto(esquina.0, esquina.1));
             }
@@ -225,8 +231,8 @@ pub(super) fn dibujar(
                         relleno,
                         borde,
                     } => {
-                        let g = geometria(ctx, *r, *radios)?;
                         if let Some(p) = relleno {
+                            let g = geometria(ctx, *r, *radios)?;
                             ctx.FillGeometry(&g, &pincel(ctx, p, *r)?, None);
                         }
                         if let Some((ancho, p)) = borde {

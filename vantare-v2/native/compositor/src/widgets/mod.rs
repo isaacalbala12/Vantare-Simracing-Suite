@@ -12,6 +12,7 @@ use crate::receta::Carga;
 #[cfg(all(test, windows))]
 mod pruebas;
 pub mod relative;
+pub mod standings;
 
 /// Lo que cambia de una llamada a otra sin ser del usuario ni de la foto.
 #[derive(Clone, Copy, Debug)]
@@ -55,7 +56,7 @@ pub struct Definicion {
     pub escenas: &'static [&'static str],
 }
 
-static TODOS: &[Definicion] = &[relative::DEFINICION];
+static TODOS: &[Definicion] = &[relative::DEFINICION, standings::DEFINICION];
 
 pub fn todos() -> &'static [Definicion] {
     TODOS

@@ -34,11 +34,6 @@ type View struct {
 
 const maxDocument = 5 << 20 // files::MAX_DOCUMENT
 
-// Value es la respuesta de shortcuts.get.
-type Value struct {
-	Value View `json:"value"`
-}
-
 // Sibling es la ruta hermana de los ajustes del lanzador con otra extensión
 // ("resident-status.json", "resident-request.json").
 func Sibling(settings, extension string) string {
@@ -126,5 +121,5 @@ func (m Module) Request(h module.Host, _ uint32, _ string, params json.RawMessag
 	if err := module.Decode(params, &struct{}{}, "method"); err != nil {
 		return nil, err
 	}
-	return Value{Read(m.Files, m.Path, h.Now())}, nil
+	return module.ValueOf(Read(m.Files, m.Path, h.Now())), nil
 }

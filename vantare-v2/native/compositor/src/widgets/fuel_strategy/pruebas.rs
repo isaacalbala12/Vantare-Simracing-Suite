@@ -110,13 +110,15 @@ fn receta(ajustes: &Settings) -> (String, String) {
 // ---- Ajustes ---------------------------------------------------------------
 
 #[test]
-fn los_tres_tamanos_guardados_ensenan_el_mismo_marco() {
+fn los_tres_tamanos_guardados_conservan_su_caja_y_ensenan_lo_mismo() {
     let foto = &llego()[0];
-    for size in ["compact", "standard", "expanded", "no-existe"] {
-        assert_eq!(
-            widget(&vantare(size), Language::Es).tamano(),
-            (260.0, 113.0 + 22.0)
-        );
+    for (size, caja) in [
+        ("compact", (260.0, 137.0 + 22.0)),
+        ("standard", (300.0, 204.0 + 22.0)),
+        ("expanded", (460.0, 440.0 + 22.0)),
+        ("no-existe", (300.0, 204.0 + 22.0)),
+    ] {
+        assert_eq!(widget(&vantare(size), Language::Es).tamano(), caja);
         assert_eq!(
             modelo(foto, &vantare(size)),
             modelo(foto, &vantare("standard"))

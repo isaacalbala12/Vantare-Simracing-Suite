@@ -26,7 +26,17 @@ const TIRA: f32 = 54.5;
 const TEXTO: &str = "#ece8e9";
 const TENUE: &str = "#a59c9f";
 
-pub const TAMANO: (f32, f32) = (ANCHO, ALTO);
+/// La caja del widget: la de siempre (la que da el Hub y la que tiene guardada
+/// quien ya lo colocó), para no cambiarle la escala ni el sitio. El panel se
+/// pinta arriba a la izquierda y el resto queda transparente. El compacto medía
+/// 230, menos que el panel: ese se ensancha a 260.
+pub fn tamano(a: &Ajustes) -> (f32, f32) {
+    match a.widget.size.as_str() {
+        "compact" => (ANCHO, 137.0),
+        "expanded" => (460.0, 440.0),
+        _ => (300.0, 204.0),
+    }
+}
 
 fn obra(a: &Ajustes, zoom: f32) -> Obra {
     Obra::nueva(a.widget.style, a.widget.accent, zoom)

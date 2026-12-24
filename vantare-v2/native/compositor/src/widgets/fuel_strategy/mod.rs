@@ -82,7 +82,7 @@ impl Widget for Combustible {
 
     fn tamano(&self) -> (f32, f32) {
         let (ancho, alto) = match self.ajustes.widget.design_system {
-            Look::Vantare => diseno::TAMANO,
+            Look::Vantare => diseno::tamano(&self.ajustes),
             Look::Eficiencia => eficiencia::TAMANO,
         };
         (ancho, alto + PAUSA)

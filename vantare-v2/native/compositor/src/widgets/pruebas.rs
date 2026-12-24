@@ -62,8 +62,15 @@ fn raras(base: &Snapshot) -> Vec<(&'static str, Snapshot)> {
 
 #[test]
 fn cualquier_widget_pinta_sus_escenas_y_lo_raro() {
-    let texto = Texto::nuevo(Fuentes::Paquete).expect("DirectWrite");
     for d in todos() {
+        exigir(d);
+    }
+}
+
+/// Las exigencias, para un widget cualquiera.
+fn exigir(d: &Definicion) {
+    let texto = Texto::nuevo(Fuentes::Paquete).expect("DirectWrite");
+    {
         assert!(!d.escenas.is_empty(), "{:?}: sin escenas", d.tipo);
         let fabrica = Settings::default_for(d.tipo);
         for (idioma, zoom) in [
@@ -159,3 +166,5 @@ fn escenas_en_png() {
         }
     }
 }
+
+mod revision3_contrato;

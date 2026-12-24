@@ -1058,3 +1058,5 @@ fn la_demanda_cuenta_todas_las_instancias_visibles() {
     layout.instances[1].visible = false;
     assert_eq!(pide(&layout), vantare_ipc::Demand::default());
 }
+
+mod revision3_anfitrion;

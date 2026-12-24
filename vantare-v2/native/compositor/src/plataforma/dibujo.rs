@@ -1473,3 +1473,5 @@ fn el_taller_se_reutiliza() -> Resultado<()> {
     assert_eq!(figuras::mapas_creados(), antes);
     Ok(())
 }
+
+mod revision3_dibujo;

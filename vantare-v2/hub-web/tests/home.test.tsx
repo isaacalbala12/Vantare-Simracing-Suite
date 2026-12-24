@@ -207,14 +207,23 @@ it("con otro perfil elegido lanza ese y no promete Ctrl L", async () => {
 });
 it("elegir otra salida cambia la próxima y su hora", async () => {
   const main = await open("inicio-carrera", /^Tu serie sale|^Corres/u);
-  const row = within(main)
-    .getAllByText(clock("18:30"))
-    .map((node) => node.closest(".h-row"))
-    .find((node) => node instanceof HTMLElement) as HTMLElement;
+  // La hora se lee de la fila: los datos de ejemplo salen en la hora del equipo.
+  const rows = (
+    await within(main).findAllByRole("button", { name: "Corro esta" })
+  ).map((node) => node.closest<HTMLElement>(".h-row"));
+  const row = rows.at(-1) as HTMLElement;
+  const time = /\d{2}:\d{2}/u.exec(row.textContent ?? "")?.[0];
+  expect(time).toBeTruthy();
+  expect(
+    within(main).queryByRole("heading", {
+      level: 1,
+      name: new RegExp(time as string, "u"),
+    }),
+  ).toBeNull();
   fireEvent.click(button(row, "Corro esta"));
   await screen.findByRole("heading", {
     level: 1,
-    name: `Corres a las ${clock("18:30")}, en Sebring.`,
+    name: `Corres a las ${time}, en Sebring.`,
   });
 });
 it("se puede dejar programado y quitarlo", async () => {

@@ -251,7 +251,10 @@ pub fn marca(o: &Obra, h: f32, color: &str) -> Value {
     let alto = o.n("brand.symbol_height");
     json!({
         "tipo": "caja", "id": "marca_grupo",
-        "estilo": { "direccion": "fila", "alinear": "centro", "hueco": o.px(o.n("brand.gap")) },
+        "estilo": {
+            "direccion": "fila", "alinear": "inicio", "encoger": 0, "alto": o.px(h),
+            "hueco": o.px(o.n("brand.gap")),
+        },
         "hijos": [
             {
                 "tipo": "trazo", "id": "marca_simbolo",
@@ -259,12 +262,14 @@ pub fn marca(o: &Obra, h: f32, color: &str) -> Value {
                 "puntos": [[0.0, 1.0], [0.5, 0.0], [1.0, 1.0],
                            [33.0 / 46.0, 1.0], [0.5, 22.0 / 41.0], [13.0 / 46.0, 1.0]],
                 "estilo": {
-                    "ancho": o.px(alto * 46.0 / 41.0), "alto": o.px(alto),
+                    "ancho": o.px(alto * 46.0 / 41.0), "alto": o.px(alto), "encoger": 0,
+                    // A píxel entero, como sale hoy.
+                    "arriba": o.px((h - alto) / 2.0).floor(),
                     "fondo": o.color("brand.symbol"),
                 },
             },
             texto("marca", "VANTARE", json!({
-                "relleno": [o.px(2.0), 0, 0, 0],
+                "arriba": o.px(o.n("fonts.display_baseline")),
                 "tipo": o.display(o.n("brand.size"), o.n("brand.tracking"), h), "color": color,
             })),
         ],

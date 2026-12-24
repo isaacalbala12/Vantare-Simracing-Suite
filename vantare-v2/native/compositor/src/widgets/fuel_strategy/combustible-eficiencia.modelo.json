@@ -19,7 +19,7 @@
     "historial": {
       "lista": {
         "id": "texto",
-        "x": "numero",
+        "x": "numero", "segunda": "bool",
         "y": "numero",
         "vuelta": "texto",
         "consumo": "texto"

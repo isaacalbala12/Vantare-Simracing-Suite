@@ -16,9 +16,9 @@ func TestTransportCorpus(t *testing.T) {
 		case m.Where == "request":
 			corpustest.Roundtrip(t, m.Name, m.Body, &struct{}{})
 		case m.Where == "response" && m.Name == "core.get":
-			corpustest.Roundtrip(t, m.Name, m.Body, &transport.Value{})
+			corpustest.Roundtrip(t, m.Name, m.Body, &module.Value[module.CoreStatus]{})
 		case m.Where == "event" && m.Name == "core":
-			corpustest.Roundtrip(t, m.Name, m.Body, &transport.Value{})
+			corpustest.Roundtrip(t, m.Name, m.Body, &module.Value[module.CoreStatus]{})
 		case m.Where == "event" && m.Name == "simStatus":
 			corpustest.Roundtrip(t, m.Name, m.Body, &transport.SimStatus{})
 		case m.Where == "failure" && m.Name == "incompatible":

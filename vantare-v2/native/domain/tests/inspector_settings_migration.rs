@@ -32,6 +32,10 @@ migration!(
 /// Como las demás, más «popupOnHit», que es nuevo y nace puesto.
 #[test]
 fn car_damage_visual() {
+    assert_eq!(
+        frozen::car_damage_visual::Settings::UNSUPPORTED,
+        native::car_damage_visual::Settings::UNSUPPORTED
+    );
     for input in [
         json!({}),
         json!({"view":"future","toggleKey":"F12","showPercent":false}),

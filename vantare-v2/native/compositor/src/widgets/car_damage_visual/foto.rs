@@ -1,6 +1,6 @@
 //! La foto cenital del coche que llevas, leída de la instalación de LMU del
 //! usuario (`Bin/UI.zip`). Nunca se copia a disco: queda en memoria. Todo lo que
-//! falle aquí (sin juego, zip roto o cambiado, Windows sin webp) deja la silueta.
+//! falle aquí (sin juego, zip roto o cambiado) deja la silueta.
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -297,66 +297,31 @@ fn sacar(
     (bytes.len() == entero && crc.sum() == suma).then_some(bytes)
 }
 
-/// El webp a BGRA premultiplicado con el códec de Windows, recortado a lo que se
-/// ve.
-#[cfg(windows)]
+/// El webp a BGRA premultiplicado, recortado a lo que se ve. Sin el códec de
+/// Windows: es un complemento que no todos los equipos tienen.
 pub fn decodificar(webp: &[u8]) -> Option<Foto> {
-    use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
-
-    // SAFETY: se equilibra abajo, después de soltar los objetos COM.
-    let com = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
-    let foto = wic(webp).ok().flatten();
-    if com.is_ok() {
-        // SAFETY: pareja del `CoInitializeEx` que ha ido bien.
-        unsafe { CoUninitialize() };
+    let mut lector = image_webp::WebPDecoder::new(std::io::Cursor::new(webp)).ok()?;
+    let (ancho, alto) = lector.dimensions();
+    if !(1..=TOPE_LADO).contains(&ancho) || !(1..=TOPE_LADO).contains(&alto) {
+        return None;
     }
-    foto
-}
-
-#[cfg(windows)]
-fn wic(webp: &[u8]) -> windows::core::Result<Option<Foto>> {
-    use windows::Win32::Graphics::Imaging::{
-        CLSID_WICImagingFactory, GUID_WICPixelFormat32bppPBGRA, IWICImagingFactory,
-        WICBitmapDitherTypeNone, WICBitmapPaletteTypeCustom, WICDecodeMetadataCacheOnDemand,
-    };
-    use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
-
-    // SAFETY: llamadas COM con punteros a locales que viven toda la función; el
-    // búfer de salida mide justo `ancho * alto * 4`.
-    unsafe {
-        let fabrica: IWICImagingFactory =
-            CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
-        let flujo = fabrica.CreateStream()?;
-        flujo.InitializeFromMemory(webp)?;
-        let lector = fabrica.CreateDecoderFromStream(
-            &flujo,
-            std::ptr::null(),
-            WICDecodeMetadataCacheOnDemand,
-        )?;
-        let cuadro = lector.GetFrame(0)?;
-        let conversor = fabrica.CreateFormatConverter()?;
-        conversor.Initialize(
-            &cuadro,
-            &GUID_WICPixelFormat32bppPBGRA,
-            WICBitmapDitherTypeNone,
-            None,
-            0.0,
-            WICBitmapPaletteTypeCustom,
-        )?;
-        let (mut ancho, mut alto) = (0, 0);
-        conversor.GetSize(&raw mut ancho, &raw mut alto)?;
-        if !(1..=TOPE_LADO).contains(&ancho) || !(1..=TOPE_LADO).contains(&alto) {
-            return Ok(None);
-        }
-        let mut bgra = vec![0_u8; ancho as usize * alto as usize * 4];
-        conversor.CopyPixels(std::ptr::null(), ancho * 4, &mut bgra)?;
-        Ok(recortar(&Foto { ancho, alto, bgra }))
+    let mut crudo = vec![0_u8; lector.output_buffer_size()?];
+    let canales = if lector.has_alpha() { 4 } else { 3 };
+    lector.read_image(&mut crudo).ok()?;
+    let mut bgra = Vec::with_capacity(ancho as usize * alto as usize * 4);
+    for punto in crudo.chunks_exact(canales) {
+        let alfa = punto.get(3).copied().unwrap_or(255);
+        // `c · alfa / 255`, redondeado: nunca pasa de 255.
+        let premultiplicado =
+            |c: u8| u8::try_from((u16::from(c) * u16::from(alfa) + 127) / 255).unwrap_or(255);
+        bgra.extend([
+            premultiplicado(punto[2]),
+            premultiplicado(punto[1]),
+            premultiplicado(punto[0]),
+            alfa,
+        ]);
     }
-}
-
-#[cfg(not(windows))]
-pub fn decodificar(_webp: &[u8]) -> Option<Foto> {
-    None
+    recortar(&Foto { ancho, alto, bgra })
 }
 
 /// Al rectángulo de lo que no es transparente; sin nada que ver, `None`.

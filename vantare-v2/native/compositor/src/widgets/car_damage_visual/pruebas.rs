@@ -665,8 +665,8 @@ const WEBP: [u8; 40] = [
 ];
 
 #[test]
-fn windows_abre_el_webp() {
-    let coche = foto::decodificar(&WEBP).expect("códec de webp de Windows");
+fn abre_el_webp_sin_ayuda_de_windows() {
+    let coche = foto::decodificar(&WEBP).expect("webp");
     assert_eq!((coche.ancho, coche.alto), (4, 5));
     assert_eq!(coche.bgra[..4], [40, 30, 200, 255]);
     assert_eq!(foto::decodificar(b"no es un webp"), None);

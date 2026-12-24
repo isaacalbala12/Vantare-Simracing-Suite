@@ -138,6 +138,7 @@ func Serve(ctx context.Context, args Args, product *Product) (err error) {
 	if product != nil {
 		out.host, out.events, out.journal = host, events, journal
 	}
+	c.Strategy = newStrategist(publisher.DemandSource())
 	return Drive(ctx, c, adapter, speed, publisher.DemandSource(),
 		func(failure error) { fmt.Fprintln(stderr, "núcleo:", failure) }, out.cycle)
 }

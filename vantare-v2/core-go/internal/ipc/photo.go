@@ -302,6 +302,38 @@ func photoPlayer(dst []byte, p *domain.Player, d Demand) []byte {
 		}
 		dst = append(dst, ']')
 	}
+	if d.Contains(LiveStrategy) {
+		dst = photoOpt(dst, `,"live_strategy":`, p.Strategy, photoStrategy)
+	}
+	return append(dst, '}')
+}
+
+// photoStrategy no escribe los números a cero.
+func photoStrategy(dst []byte, s domain.Strategy) []byte {
+	number := func(key string, v float64) {
+		if v != 0 {
+			dst = photoFloat(append(dst, key...), v)
+		}
+	}
+	count := func(key string, v uint32) {
+		if v != 0 {
+			dst = appendUint(append(dst, key...), v)
+		}
+	}
+	dst = append(append(dst, `{"verdict":"`...), enumName(verdictNames, s.Verdict)...)
+	dst = strconv.AppendBool(append(dst, `","held":`...), s.Held)
+	dst = append(append(dst, `,"reason":"`...), enumName(strategyReasonNames, s.Reason)...)
+	dst = append(append(dst, `","confidence":"`...), enumName(confidenceNames, s.Confidence)...)
+	dst = append(append(append(dst, `","alert":"`...), enumName(strategyAlertNames, s.Alert)...), '"')
+	number(`,"age_s":`, s.AgeS)
+	number(`,"margin_laps":`, s.MarginLaps)
+	count(`,"race_laps":`, s.RaceLaps)
+	count(`,"first_stop_lap":`, s.FirstStopLap)
+	count(`,"last_stop_lap":`, s.LastStopLap)
+	count(`,"stops":`, s.Stops)
+	number(`,"fuel_add_l":`, s.FuelAddL)
+	number(`,"energy_add":`, s.EnergyAdd)
+	number(`,"saving_per_lap":`, s.SavingPerLap)
 	return append(dst, '}')
 }
 

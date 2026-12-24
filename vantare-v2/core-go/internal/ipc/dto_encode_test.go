@@ -262,6 +262,24 @@ type PlayerDTO struct {
 	DamageBody           WireQuality[jsonx.F64]    `json:"damage_body,omitzero"`
 	DamageSuspension     WireQuality[jsonx.F64]    `json:"damage_suspension,omitzero"`
 	DamageTyreWear       [4]WireQuality[jsonx.F64] `json:"damage_tyre_wear,omitzero"`
+	LiveStrategy         WireQuality[StrategyDTO]  `json:"live_strategy,omitzero"`
+}
+
+type StrategyDTO struct {
+	Verdict      string    `json:"verdict"`
+	Held         bool      `json:"held"`
+	Reason       string    `json:"reason"`
+	Confidence   string    `json:"confidence"`
+	Alert        string    `json:"alert"`
+	AgeS         jsonx.F64 `json:"age_s,omitzero"`
+	MarginLaps   jsonx.F64 `json:"margin_laps,omitzero"`
+	RaceLaps     uint32    `json:"race_laps,omitzero"`
+	FirstStopLap uint32    `json:"first_stop_lap,omitzero"`
+	LastStopLap  uint32    `json:"last_stop_lap,omitzero"`
+	Stops        uint32    `json:"stops,omitzero"`
+	FuelAddL     jsonx.F64 `json:"fuel_add_l,omitzero"`
+	EnergyAdd    jsonx.F64 `json:"energy_add,omitzero"`
+	SavingPerLap jsonx.F64 `json:"saving_per_lap,omitzero"`
 }
 
 type StartPhaseDTO string
@@ -673,6 +691,13 @@ func playerToWire(src *domain.Player, delivered Demand) PlayerDTO {
 		for i, q := range src.Damage.TyreWear {
 			dst.DamageTyreWear[i] = toQuality(q, toWireFloat)
 		}
+	}
+	if delivered.Contains(LiveStrategy) && src.Strategy.Level != domain.QualityUnavailable {
+		dst.LiveStrategy = toQuality(src.Strategy, func(s domain.Strategy) StrategyDTO {
+			return StrategyDTO{enumName(verdictNames, s.Verdict), s.Held, enumName(strategyReasonNames, s.Reason),
+				enumName(confidenceNames, s.Confidence), enumName(strategyAlertNames, s.Alert), jsonx.F64(s.AgeS), jsonx.F64(s.MarginLaps),
+				s.RaceLaps, s.FirstStopLap, s.LastStopLap, s.Stops, jsonx.F64(s.FuelAddL), jsonx.F64(s.EnergyAdd), jsonx.F64(s.SavingPerLap)}
+		})
 	}
 	return dst
 }

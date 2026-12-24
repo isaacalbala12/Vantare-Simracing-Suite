@@ -1,0 +1,72 @@
+package app
+
+import (
+	"time"
+
+	"vantare/core/internal/domain"
+	"vantare/core/internal/guard"
+	"vantare/core/internal/ipc"
+	"vantare/core/internal/livestrategy"
+)
+
+// adviceEvery es la cadencia del consejo, en el reloj de las fotos; entre dos
+// cálculos se repite el último.
+const adviceEvery = 200 * time.Millisecond
+
+// strategist pone el consejo de estrategia en las fotos mientras alguien lo pida.
+type strategist struct {
+	demand  Demand
+	advise  func(*domain.Snapshot) domain.Strategy
+	last    domain.Quality[domain.Strategy]
+	at      time.Duration
+	session domain.SessionID
+	car     domain.CarID
+	broken  bool // un pánico: callado hasta otra sesión
+	down    func()
+}
+
+func newStrategist(demand Demand) *strategist {
+	a := &strategist{demand: demand}
+	a.reset()
+	a.down = func() {
+		a.reset()
+		a.broken = true
+	}
+	return a
+}
+
+func (a *strategist) reset() {
+	engine := livestrategy.New(livestrategy.Config{})
+	a.advise = func(s *domain.Snapshot) domain.Strategy {
+		advice := engine.Update(s, s.Origin.ReceivedAt)
+		return advice.Published()
+	}
+	a.last, a.broken = domain.Quality[domain.Strategy]{}, false
+}
+
+// Derive es core.Derivation.
+func (a *strategist) Derive(s *domain.Snapshot) {
+	player := s.State.Player
+	if player == nil || !ipc.DemandFromMask(a.demand.Mask()).Contains(ipc.LiveStrategy) {
+		a.last = domain.Quality[domain.Strategy]{}
+		return
+	}
+	if s.State.Session.ID != a.session || player.Car != a.car {
+		a.session, a.car, a.broken = s.State.Session.ID, player.Car, false
+		a.last = domain.Quality[domain.Strategy]{}
+	}
+	now := s.Origin.ReceivedAt
+	if a.broken {
+		return
+	}
+	if a.last.Level == domain.QualityUnavailable || now < a.at || now-a.at >= adviceEvery {
+		a.at = now
+		a.compute(s)
+	}
+	player.Strategy = a.last
+}
+
+func (a *strategist) compute(s *domain.Snapshot) {
+	defer guard.Catch("estrategia en directo", a.down)
+	a.last = domain.Estimated(a.advise(s))
+}

@@ -27,12 +27,19 @@ type Series interface {
 	Observe(next *domain.Snapshot)
 }
 
+// Derivation añade a la foto un dato derivado fuera del núcleo, antes de
+// publicarla. Con la fuente en pausa no se llama: se conserva el de la foto viva.
+type Derivation interface {
+	Derive(next *domain.Snapshot)
+}
+
 // Core es el dueño de la publicación. Salvo Reader, todo se usa desde una sola
 // goroutine.
 type Core struct {
-	// Events y Series se fijan antes de adquirir; nil = sin ese flujo.
-	Events Events
-	Series Series
+	// Events, Series y Strategy se fijan antes de adquirir; nil = sin ese flujo.
+	Events   Events
+	Series   Series
+	Strategy Derivation
 
 	epoch         uint64
 	demandPending bool
@@ -152,6 +159,12 @@ func (c *Core) Observe(observation *domain.Observation) error {
 		c.situation.reset()
 	}
 	c.situation.update(&next.Snapshot)
+	if c.Strategy != nil && !paused {
+		c.Strategy.Derive(&next.Snapshot)
+		if player := next.State.Player; player != nil && player.Strategy.Level != domain.QualityUnavailable && next.State.SourceState != domain.SourceStateLive {
+			player.Strategy.Level = domain.QualityStale
+		}
+	}
 	c.publish(next)
 	return nil
 }

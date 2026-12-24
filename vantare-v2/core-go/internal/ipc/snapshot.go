@@ -43,6 +43,11 @@ var (
 	flagKindNames    = []string{"green", "yellow", "blue", "red", "white", "black", "checkered", "other"}
 	flagScopeNames   = []string{"session", "sector", "car"}
 	gapNames         = []string{"time", "laps"}
+
+	verdictNames        = []string{"none", "finish", "stop"}
+	strategyReasonNames = []string{"other", "fuel", "energy", "no_window", "fuel_only", "few_laps", "neutral", "rain", "confirming", "leader", "pits"}
+	confidenceNames     = []string{"indicative", "probable", "sure"}
+	strategyAlertNames  = []string{"none", "finish", "short", "soon", "now"}
 )
 
 func enumName[T ~uint8](names []string, v T) string {
@@ -63,6 +68,19 @@ func enumDecoder(names []string) jsonx.Decoder {
 			return protocol("variante desconocida")
 		}
 		v.SetUint(uint64(i))
+		return nil
+	}
+}
+
+// openEnum lee como el primero un nombre que esta versión no conoce: un motivo o
+// un aviso nuevos no dejan sin fotos a un lector de hoy.
+func openEnum(names []string) jsonx.Decoder {
+	return func(r *jsonx.Reader, v reflect.Value) error {
+		text, err := r.Text()
+		if err != nil {
+			return err
+		}
+		v.SetUint(uint64(max(0, slices.IndexFunc(names, func(name string) bool { return name == string(text) }))))
 		return nil
 	}
 }
@@ -89,6 +107,14 @@ func domainDecoder(t reflect.Type) jsonx.Decoder {
 		return enumDecoder(ratingNames)
 	case reflect.TypeFor[domain.TyreCompound]():
 		return enumDecoder(compoundNames)
+	case reflect.TypeFor[domain.Verdict]():
+		return openEnum(verdictNames)
+	case reflect.TypeFor[domain.StrategyReason]():
+		return openEnum(strategyReasonNames)
+	case reflect.TypeFor[domain.StrategyConfidence]():
+		return openEnum(confidenceNames)
+	case reflect.TypeFor[domain.StrategyAlert]():
+		return openEnum(strategyAlertNames)
 	case reflect.TypeFor[domain.Class](): // [id, nombre]
 		return tupleDecoder
 	case reflect.TypeFor[time.Duration]():

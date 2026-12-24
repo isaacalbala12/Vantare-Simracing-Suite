@@ -40,11 +40,12 @@ const (
 	Weather
 	Damage
 	Penalties
+	LiveStrategy
 	signalCount
 )
 
 var signalNames = [signalCount]string{
-	"cars", "session_info", "session_clock", "track_name", "track_length", "laps_remaining", "positions", "lap_count", "lap_times", "gaps", "class_gaps", "relative", "pit_status", "flags", "spatial", "velocity", "pedals", "clutch", "steering", "powertrain", "fuel_level", "fuel_estimate", "delta", "sectors", "lap_progress", "weather", "damage", "penalties",
+	"cars", "session_info", "session_clock", "track_name", "track_length", "laps_remaining", "positions", "lap_count", "lap_times", "gaps", "class_gaps", "relative", "pit_status", "flags", "spatial", "velocity", "pedals", "clutch", "steering", "powertrain", "fuel_level", "fuel_estimate", "delta", "sectors", "lap_progress", "weather", "damage", "penalties", "live_strategy",
 }
 
 func (s Signal) String() string {
@@ -56,7 +57,7 @@ func (s Signal) String() string {
 func (s Signal) bit() uint64 { return 1 << s }
 
 const carSignals = 1<<Cars | 1<<Positions | 1<<LapCount | 1<<LapTimes | 1<<Gaps | 1<<ClassGaps | 1<<Relative | 1<<PitStatus | 1<<Spatial | 1<<Velocity | 1<<Sectors | 1<<LapProgress | 1<<Penalties
-const playerSignals = carSignals | 1<<Pedals | 1<<Clutch | 1<<Steering | 1<<Powertrain | 1<<FuelLevel | 1<<FuelEstimate | 1<<Delta | 1<<Damage
+const playerSignals = carSignals | 1<<Pedals | 1<<Clutch | 1<<Steering | 1<<Powertrain | 1<<FuelLevel | 1<<FuelEstimate | 1<<Delta | 1<<Damage | 1<<LiveStrategy
 const allSignals = 1<<signalCount - 1
 
 type Demand struct {

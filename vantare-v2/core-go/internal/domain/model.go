@@ -239,19 +239,20 @@ type Damage struct {
 }
 
 type Player struct {
-	Car              CarID            `json:"car" required:"true"`
-	Telemetry        Telemetry        `flat:"true"`
-	Fuel             Fuel             `flat:"true"`
-	Damage           Damage           `flat:"true"`
-	DeltaBestS       Quality[float64] `json:"delta_best_s" signal:"delta"` // negativo = más rápido
-	PitLimiterActive Quality[bool]    `json:"pit_limiter_active" signal:"pit_status"`
-	PitStopStopped   Quality[bool]    `json:"pit_stop_stopped" signal:"pit_status"`
-	PitLossS         Quality[float64] `json:"pit_loss_s" absent:"true" signal:"pit_status"`
-	PitService       PitService       `flat:"true"`
-	Stint            Stint            `flat:"true"`
-	DeltaOptimalS    Quality[float64] `json:"delta_optimal_s" absent:"true" signal:"delta"`
-	DeltaLeaderS     Quality[float64] `json:"delta_leader_s" absent:"true" signal:"delta"`
-	LapInvalid       Quality[bool]    `json:"lap_invalid" absent:"true" signal:"delta"`
+	Car              CarID             `json:"car" required:"true"`
+	Telemetry        Telemetry         `flat:"true"`
+	Fuel             Fuel              `flat:"true"`
+	Damage           Damage            `flat:"true"`
+	DeltaBestS       Quality[float64]  `json:"delta_best_s" signal:"delta"` // negativo = más rápido
+	PitLimiterActive Quality[bool]     `json:"pit_limiter_active" signal:"pit_status"`
+	PitStopStopped   Quality[bool]     `json:"pit_stop_stopped" signal:"pit_status"`
+	PitLossS         Quality[float64]  `json:"pit_loss_s" absent:"true" signal:"pit_status"`
+	PitService       PitService        `flat:"true"`
+	Stint            Stint             `flat:"true"`
+	DeltaOptimalS    Quality[float64]  `json:"delta_optimal_s" absent:"true" signal:"delta"`
+	DeltaLeaderS     Quality[float64]  `json:"delta_leader_s" absent:"true" signal:"delta"`
+	LapInvalid       Quality[bool]     `json:"lap_invalid" absent:"true" signal:"delta"`
+	Strategy         Quality[Strategy] `json:"live_strategy" absent:"true" signal:"live_strategy"` // solo si alguien lo pide
 }
 
 type SourceKind uint8

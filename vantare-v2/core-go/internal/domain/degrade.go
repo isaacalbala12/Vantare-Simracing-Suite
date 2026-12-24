@@ -118,6 +118,7 @@ func degradePlayer(p *Player) {
 	stale(&p.DeltaOptimalS)
 	stale(&p.DeltaLeaderS)
 	stale(&p.LapInvalid)
+	stale(&p.Strategy)
 }
 
 func stale[T any](q *Quality[T]) {

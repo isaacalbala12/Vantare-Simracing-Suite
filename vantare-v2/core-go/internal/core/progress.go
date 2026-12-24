@@ -243,7 +243,7 @@ func (t *track) sample(now, at, length float64, car *domain.Car, race bool) {
 func (t *track) advance(now, since, u float64) {
 	if since > 0 {
 		if t.lo > t.hi {
-			t.lo = int(math.Floor(t.u*marksPerLap)) - 1
+			t.lo = int(math.Floor(t.u*marksPerLap)) + 1
 			t.hi = t.lo - 1
 		}
 		// Desde la última: ir marcha atrás no toca lo ya pasado.

@@ -12,6 +12,7 @@ use crate::receta::Carga;
 pub mod car_damage_visual;
 pub mod delta;
 pub mod fuel_strategy;
+pub mod head_to_head;
 pub mod multiclass_relative;
 pub mod pedals;
 #[cfg(all(test, windows))]
@@ -72,6 +73,7 @@ static TODOS: &[Definicion] = &[
     car_damage_visual::DEFINICION,
     radar::DEFINICION,
     multiclass_relative::DEFINICION,
+    head_to_head::DEFINICION,
     standings::DEFINICION,
 ];
 

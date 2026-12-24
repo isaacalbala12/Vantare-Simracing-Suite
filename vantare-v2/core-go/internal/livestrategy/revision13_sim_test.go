@@ -268,6 +268,9 @@ func r13Run(r r13Race) (s r13Score) {
 				}
 			}
 			if want {
+				if target == 0 && addTo == 0 && !through {
+					s.stops++ // le mandan entrar y no cargar nada: también es una parada
+				}
 				in = true
 				me.stopped = 0
 			}

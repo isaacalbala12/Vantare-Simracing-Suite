@@ -142,6 +142,9 @@ const (
 	lapSpread, leastSpread, spreadLaps = 0.029, 0.015, 8
 	// fillLaps se añade a la carga: tras parar, el consejo no debe ser volver.
 	fillLaps = 0.1
+	// leaveLaps es lo que un depósito lleno no da: la salida de boxes y lo que
+	// se mueve el cálculo. Sin él, tras llenar aún faltaría la misma parada.
+	leaveLaps = 0.3
 	// maxSaving es lo más que alguien ahorra de verdad por vuelta.
 	maxSaving = 0.12
 )
@@ -238,14 +241,14 @@ type reach struct{ current, full, final int }
 
 func (t tank) reach(race int, factor float64) reach {
 	if t.rate == 0 {
-		return reach{race, race, race}
+		return reach{race, maxRaceLaps, maxRaceLaps}
 	}
-	reserve := t.spare(factor)
 	current := 0
 	if first := t.first(factor) + cushionLaps*t.rate*factor; t.level >= first {
 		current = 1 + t.within(t.level-first, factor, race)
 	}
-	return reach{current, t.within(t.capacity-2*cushionLaps*t.rate, factor, maxRaceLaps), t.within(t.capacity-reserve, factor, maxRaceLaps)}
+	full := t.capacity - leaveLaps*t.rate
+	return reach{current, t.within(full, factor, maxRaceLaps), t.within(full-t.spare(factor), factor, maxRaceLaps)}
 }
 
 // window frena los vaivenes de la ventana: la última vuelta alcanzable y las
@@ -315,7 +318,7 @@ func plan(race int, completed uint32, fuel, energy tank, w *window) Advice {
 		}
 		add := t.capacity - max(0, t.level-t.needed(last, 1))
 		if a.MinimumStops == 1 {
-			add = min(add, max(0, t.needed(race, 1)+t.spare(1)+fillLaps*t.rate-t.level))
+			add = min(add, max(0, t.over(float64(race-last), 1)+t.spare(1)+fillLaps*t.rate-max(0, t.level-t.needed(last, 1))))
 		}
 		gauges[i].Add = add
 	}

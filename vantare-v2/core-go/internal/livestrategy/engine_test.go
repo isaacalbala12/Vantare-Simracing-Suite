@@ -452,7 +452,7 @@ func TestVentanaQuietaYMargenPorTiempo(t *testing.T) {
 	if b := e.Update(&p, 0); a.FirstStopLap == 0 || b.FirstStopLap != a.FirstStopLap {
 		t.Fatalf("%+v, antes %+v", b, a)
 	}
-	p.State.Session.LapsTotal.Value = 18
+	p.State.Session.LapsTotal.Value = 17
 	if b := e.Update(&p, 0); b.FirstStopLap < a.FirstStopLap+3 {
 		t.Fatalf("%+v, antes %+v", b, a)
 	}

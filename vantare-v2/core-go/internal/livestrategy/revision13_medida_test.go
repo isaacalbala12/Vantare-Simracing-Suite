@@ -143,6 +143,9 @@ func TestRevision13Medida(t *testing.T) {
 				for k, v := range s.kinds {
 					kinds[k&-k] += v // si coinciden varios, el más grave
 				}
+				if s.broken > 0 {
+					odd["la parada no quitó la prometida"]++
+				}
 				for k := range s.odd {
 					odd[k]++
 				}

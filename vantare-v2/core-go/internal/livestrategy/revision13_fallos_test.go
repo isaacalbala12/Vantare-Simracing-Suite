@@ -1,5 +1,3 @@
-//go:build r13fallos
-
 package livestrategy
 
 // Revisión 13: fallos demostrados. Estas pruebas FALLAN a propósito con el

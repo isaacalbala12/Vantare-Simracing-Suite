@@ -3,7 +3,6 @@ package lmu
 import (
 	"log"
 	"math"
-	"strings"
 	"time"
 
 	"vantare/core/internal/domain"
@@ -129,7 +128,7 @@ func (t *translator) observe(buffer []byte, build string, now time.Duration) (do
 		v := &f.vehicles[f.player]
 		details, fresh := t.carDetails(v, now)
 		state.Player = observedPlayer(v, &f.inputs, state.Cars[f.player].ID, stale, inputStale)
-		if isHypercar(v.class) {
+		if domain.VirtualEnergy(v.class) == domain.EnergyUsed {
 			state.Player.Fuel.Energy = quality(details.energy, stale || !fresh)
 		}
 		playerFlag, playerFresh = details.flag, fresh
@@ -387,17 +386,6 @@ func observedPlayer(v *vehicle, in *inputs, id domain.CarID, stale, inputStale b
 		p.Damage.TyreWear[i] = quality(tyre, inputStale)
 	}
 	return p
-}
-
-func isHypercar(class string) bool {
-	for token := range strings.FieldsFuncSeq(class, func(r rune) bool { return !(r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z') }) {
-		for _, alias := range [...]string{"Hyper", "Hypercar", "LMH", "LMDh"} {
-			if strings.EqualFold(token, alias) {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 func observedWeather(f *frame, rest *sessionInfo, stale bool) domain.Weather {

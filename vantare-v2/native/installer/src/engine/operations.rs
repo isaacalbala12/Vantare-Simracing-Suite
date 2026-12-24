@@ -314,7 +314,8 @@ struct Entry<'a> {
     data: Option<PathBuf>,
     from: Source,
     active_usable: bool,
-    /// Sin nada instalado antes no hay a qué volver: entra confirmada.
+    /// Entra confirmada: sin nada instalado antes no hay a qué volver, y la
+    /// misma versión que ya abrió aquí no se estrena.
     trusted: bool,
 }
 impl Entry<'_> {
@@ -556,6 +557,11 @@ pub fn install(
         return Err(refused(Refusal::Older));
     }
     let active_usable = view.state.is_some() && usable_active(&mut view, &root, true)?;
+    // Reparar no es estrenar: la reserva sigue siendo la versión anterior.
+    let repair = before.as_ref().is_some_and(|doc| {
+        doc.active.is_some() && doc.trial().is_none() && doc.active_version() == Some(version)
+    });
+    let reliable = reliable_references(&root);
     // Sin versión que comparar se heredan igual: es una copia y los originales
     // se quedan en su carpeta, que nadie limpia.
     if view.state.is_some() && least.is_none() {
@@ -588,13 +594,15 @@ pub fn install(
             incoming: &incoming,
             data: data.clone(),
             from: Source::Setup,
-            active_usable,
-            trusted: view.state.is_none() && installed_version.is_none(),
+            active_usable: active_usable && !repair,
+            trusted: repair || view.state.is_none() && installed_version.is_none(),
         };
         let next = entry.apply(&root, before.as_ref(), handles, control)?;
         let active = legacy::state_copy(&next)
             .ok_or_else(|| WriteError::new(1, "Falta instalación activa"))?;
-        if !entry.trusted {
+        if repair {
+            status(&root, "current", "Versión reparada", &incoming.version)?;
+        } else if !entry.trusted {
             // Lo que rechazó una vuelta atrás sigue rechazado (#2825).
             status(
                 &root,
@@ -635,6 +643,9 @@ pub fn install(
             return Err(cause);
         }
         (control.warning)(&format!("No se pudo retirar el temporal: {cause}"));
+    }
+    if result.is_ok() && repair {
+        after_confirm(&root, reliable, GATHER_BUDGET, control.warning);
     }
     result
 }

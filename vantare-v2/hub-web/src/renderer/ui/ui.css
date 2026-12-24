@@ -437,6 +437,9 @@ textarea.v-input:read-only {
 }
 .v-popup {
   width: var(--popover-w);
+  /* Flota sobre texto: el panel traslúcido, sobre un fondo opaco. */
+  background: linear-gradient(var(--surface-panel), var(--surface-panel))
+    var(--bg-base);
 }
 .v-tooltip {
   min-width: 0;

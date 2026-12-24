@@ -31,9 +31,6 @@ const STABLE: Duration = Duration::from_secs(30);
 #[rustfmt::skip]
 #[path = "../src/bin/vantare/session.rs"]
 mod session;
-#[cfg(windows)]
-#[path = "../src/bin/vantare/restart.rs"]
-mod restart;
 
 #[cfg(windows)]
 #[path = "lifecycle/characterization.rs"]

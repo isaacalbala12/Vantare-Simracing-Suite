@@ -8609,3 +8609,38 @@ fn revision4_un_state_ilegible_tiene_salida_con_el_mismo_setup() {
         .install(&fixture.package("1.0.0"), Mode::Auto, false, false)
         .expect("salida");
 }
+
+/// La que no llegó a abrir era la única: desinstalar guarda sus datos, que son
+/// los últimos, y un Setup posterior los recupera.
+#[test]
+fn uninstalling_after_a_failure_without_a_way_back_keeps_the_latest_data_for_setup() {
+    let fixture = Fixture::new();
+    let (old, failed) = pending_pair(&fixture);
+    fs::write(old.join("bin/vantare.exe"), b"damaged").expect("no way back");
+    fs::write(failed.join("data/last.bin"), LATEST).expect("latest");
+    assert_eq!(
+        operations::rollback(&fixture.root).expect("nothing to go back to"),
+        operations::BootRecovery::RepairRequired
+    );
+    assert!(matches!(
+        boot::boot(&fixture.root).expect("boot"),
+        Boot::Repair(_)
+    ));
+    let status = disk::read_json(&fixture.root.join("update-status.json"), None).expect("status");
+    let message = status["message"].as_str().expect("message");
+    assert!(message.contains("Setup") && message.contains("tus datos están a salvo"));
+    let cancel = AtomicBool::new(false);
+    let mut control = Control {
+        cancel: &cancel,
+        progress: &mut |_| {},
+        checkpoint: &mut |_| Ok(()),
+        warning: &mut |_| {},
+    };
+    operations::uninstall(&fixture.root, "beta", &mut control, |_| Ok(())).expect("uninstall");
+    let gone = ledger(&fixture.root);
+    assert_eq!((gone.active, gone.fallback), (None, None));
+    fixture
+        .install(&fixture.package("1.0.2"), Mode::Auto, false, false)
+        .expect("setup");
+    assert_eq!(read(&fixture.data().join("last.bin")), LATEST);
+}

@@ -1,14 +1,28 @@
 use super::*;
 
+/// La de `vantare-relativo`: solo el Relative.
 fn r(id: u64, latido: u64) -> Reclamacion {
-    Reclamacion { id, latido }
+    Reclamacion {
+        id,
+        latido,
+        edicion: 0,
+        tipos: bit(Kind::Relative),
+    }
 }
 
 const PINTA: OrdenPrincipal = OrdenPrincipal {
-    pintar: true,
+    cedidos: 0,
     acuse: 0,
+    acusados: 0,
+    edicion: 0,
     matar: false,
 };
+
+impl OrdenPrincipal {
+    fn pintar(&self) -> bool {
+        self.cedidos == 0
+    }
+}
 
 #[test]
 fn cede_al_ver_latir_y_da_el_acuse_despues_de_quitarlo() {
@@ -18,7 +32,7 @@ fn cede_al_ver_latir_y_da_el_acuse_despues_de_quitarlo() {
     assert_eq!(p.paso(500, Some(r(7, 1))), PINTA);
     assert_eq!(p.paso(1000, Some(r(7, 1))), PINTA);
     let cede = p.paso(1500, Some(r(7, 3)));
-    assert!(!cede.pintar && cede.acuse == 0, "{cede:?}");
+    assert!(!cede.pintar() && cede.acuse == 0, "{cede:?}");
     assert_eq!(
         p.paso(1550, Some(r(7, 4))).acuse,
         0,
@@ -30,21 +44,25 @@ fn cede_al_ver_latir_y_da_el_acuse_despues_de_quitarlo() {
 #[test]
 fn recupera_al_soltar_al_colgarse_y_con_otra_reclamacion() {
     let (mut p, orden) = Principal::arrancar(0, Some(r(7, 1)));
-    assert_eq!((orden.pintar, orden.acuse), (false, 7), "aún no ha pintado");
+    assert_eq!(
+        (orden.pintar(), orden.acuse),
+        (false, 7),
+        "aún no ha pintado"
+    );
     assert_eq!(p.paso(500, None), PINTA);
 
     let (mut p, _) = Principal::arrancar(0, Some(r(7, 1)));
     for t in [500, 1000, 1500, 2000, 2500, 3000, 3500] {
-        assert!(!p.paso(t, Some(r(7, 1))).pintar, "{t}");
+        assert!(!p.paso(t, Some(r(7, 1))).pintar(), "{t}");
     }
     let colgado = p.paso(4000, Some(r(7, 1)));
-    assert!(colgado.pintar && colgado.matar && colgado.acuse == 0);
+    assert!(colgado.pintar() && colgado.matar && colgado.acuse == 0);
     assert_eq!(
         p.paso(4500, Some(r(7, 1))),
         PINTA,
         "sin latir no se vuelve a ceder"
     );
-    assert!(!p.paso(5000, Some(r(7, 2))).pintar, "si revive, otra vez");
+    assert!(!p.paso(5000, Some(r(7, 2))).pintar(), "si revive, otra vez");
 
     let (mut p, _) = Principal::arrancar(0, Some(r(7, 1)));
     assert_eq!(
@@ -57,9 +75,9 @@ fn recupera_al_soltar_al_colgarse_y_con_otra_reclamacion() {
 #[test]
 fn lo_que_el_principal_ha_estado_parado_no_cuenta_contra_el_suplente() {
     let (mut p, _) = Principal::arrancar(0, Some(r(7, 1)));
-    assert!(!p.paso(500, Some(r(7, 2))).pintar);
+    assert!(!p.paso(500, Some(r(7, 2))).pintar());
     let tras = p.paso(30_000, Some(r(7, 2)));
-    assert!(!tras.pintar && !tras.matar, "{tras:?}");
+    assert!(!tras.pintar() && !tras.matar, "{tras:?}");
     assert_eq!(p.paso(30_500, Some(r(7, 2))).acuse, 7);
     assert!(!p.paso(31_000, Some(r(7, 2))).matar);
 }
@@ -146,7 +164,7 @@ struct Mundo {
 impl Mundo {
     fn visto(&self) -> Option<Reclamacion> {
         let (id, latido) = self.nuevo.as_ref()?.reclamacion?;
-        Some(Reclamacion { id, latido })
+        Some(r(id, latido))
     }
 
     fn arrancar_gpui(&mut self, azar: &mut Azar) {
@@ -159,7 +177,7 @@ impl Mundo {
             colgado_hasta: 0,
             oculto: azar.una_de(5),
             acuse: orden.acuse,
-            pinta: orden.pintar,
+            pinta: orden.pintar(),
             en_pantalla_hasta: 0,
         });
     }
@@ -178,11 +196,11 @@ impl Mundo {
             self.matados += 1;
         }
         g.acuse = orden.acuse;
-        if g.pinta && !orden.pintar {
+        if g.pinta && !orden.pintar() {
             g.en_pantalla_hasta = self.t + azar.hasta(91);
             self.cesiones += 1;
         }
-        g.pinta = orden.pintar;
+        g.pinta = orden.pintar();
     }
 
     fn paso_nuevo(&mut self, azar: &mut Azar) {
@@ -330,6 +348,8 @@ fn en_miles_de_historias_nunca_los_dos_ni_ninguno() {
     assert!(cesiones > 8000, "{cesiones} cesiones");
     assert!(matados > 500, "{matados} colgados cerrados");
 }
+
+mod varios;
 
 #[cfg(windows)]
 mod procesos;

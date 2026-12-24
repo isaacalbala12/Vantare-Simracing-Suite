@@ -9,7 +9,7 @@ use vantare_domain::Snapshot;
 use vantare_domain::motion_policy::MotionPolicy;
 use vantare_ipc::Demand;
 use vantare_ipc::layout::{Document, Layout, Presentation};
-use vantare_ipc::relevo::EnlaceSuplente;
+use vantare_ipc::relevo::EnlaceMotor;
 use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
 };
@@ -159,7 +159,7 @@ fn conectar(o: &Opciones) -> Result<Conexion, String> {
         let actual = std::env::current_exe()
             .map_err(|e| e.to_string())?
             .with_file_name("vantare-overlays.exe");
-        cesion = Some(Box::new(EnlaceSuplente::nuevo(&nombre, actual)));
+        cesion = Some(Box::new(EnlaceMotor::nuevo(&nombre, actual)));
     }
     Ok(Conexion {
         derechos,
@@ -279,8 +279,8 @@ impl Programa {
             }
             let datos = !self.buzon.incompatible.load(Ordering::Relaxed)
                 && lector.is_some_and(|hilo| !hilo.is_finished());
-            let esperando = self.mesa.relevar(datos);
-            self.mesa.pintar();
+            let esperando = self.mesa.relevar(datos, ahora);
+            self.mesa.pintar(ahora);
             if self.mesa.hay_fallo() {
                 continue;
             }

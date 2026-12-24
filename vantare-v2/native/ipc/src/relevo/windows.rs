@@ -4,7 +4,11 @@
 //!
 //! El aviso lleva el PID de su dueño y solo cuenta si ese proceso vive y es el
 //! ejecutable esperado: un proceso ajeno que ocupe el nombre no puede quitarle
-//! el Relative a nadie.
+//! nada a nadie.
+//!
+//! Hay dos formatos: el 1 es el de `vantare-relativo` (el acuse es de todo el
+//! Relative) y el 2 el del motor, por tipos. El principal publica los dos; quien
+//! no entiende el que lee, no cede ni enseña nada.
 
 #![allow(unsafe_code)]
 
@@ -27,15 +31,22 @@ use windows_sys::Win32::System::Threading::{
     TerminateProcess, WaitForSingleObject,
 };
 
-use super::{OrdenSuplente, Principal, Reclamacion, Suplente, VistoPrincipal};
+use super::sonido::{HUECOS, anotar, identidad};
+use super::{
+    Motor, OrdenMotor, OrdenPrincipal, OrdenSuplente, Principal, Reclamacion, Suplente, Tipos,
+    VistoDesdeMotor, VistoPrincipal, bit,
+};
 use crate::pipe::{Acl, peer, wide};
+use vantare_domain::widget_settings::Kind;
 
 /// Formato del aviso. Otro número es otra versión: no se entiende.
 const VERSION: u64 = 0x5652_4c56_0000_0001;
-/// Versión, PID del dueño y dos datos.
-const CAMPOS: usize = 4;
+/// El del motor: lleva además la edición y los tipos.
+const VERSION_MOTOR: u64 = 0x5652_4c56_0000_0002;
+/// Versión, PID del dueño y tres datos; el formato 1 no usa el último.
+const CAMPOS: usize = 5;
 const BYTES: usize = CAMPOS * size_of::<u64>();
-#[allow(clippy::cast_possible_truncation)] // cuatro campos
+#[allow(clippy::cast_possible_truncation)] // cinco campos
 const MEDIDA: u32 = BYTES as u32;
 
 fn nombre(tuberia: &str, lado: &str) -> Vec<u16> {
@@ -50,8 +61,8 @@ struct Vista(MEMORY_MAPPED_VIEW_ADDRESS);
 
 impl Vista {
     fn de(seccion: &OwnedHandle, acceso: u32) -> io::Result<Self> {
-        // SAFETY: sección viva; se piden `BYTES` desde el principio.
-        let vista = unsafe { MapViewOfFile(seccion.as_raw_handle(), acceso, 0, 0, BYTES) };
+        // SAFETY: sección viva; con 0 se mapea entera, y Windows da páginas enteras.
+        let vista = unsafe { MapViewOfFile(seccion.as_raw_handle(), acceso, 0, 0, 0) };
         if vista.Value.is_null() {
             return Err(io::Error::last_os_error());
         }
@@ -59,7 +70,7 @@ impl Vista {
     }
 
     fn campos(&self) -> &[AtomicU64; CAMPOS] {
-        // SAFETY: la vista mide al menos `BYTES`, está alineada a página y vive
+        // SAFETY: la vista mide al menos una página, está alineada a página y vive
         // lo que `self`; solo se accede por atómicos.
         unsafe { &*self.0.Value.cast::<[AtomicU64; CAMPOS]>() }
     }
@@ -69,6 +80,83 @@ impl Drop for Vista {
     fn drop(&mut self) {
         // SAFETY: dirección devuelta por `MapViewOfFile`, desmontada una vez.
         unsafe { UnmapViewOfFile(self.0) };
+    }
+}
+
+/// Abre o crea una sección solo para el usuario actual, y dice si ya existía.
+fn seccion(nombre: &[u16], medida: u32) -> io::Result<(OwnedHandle, bool)> {
+    let acl = Acl::current_user_only()?;
+    let seguridad = SECURITY_ATTRIBUTES {
+        #[allow(clippy::cast_possible_truncation)] // struct fijo y pequeño
+        nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
+        lpSecurityDescriptor: acl.0,
+        bInheritHandle: 0,
+    };
+    // SAFETY: nombre terminado en NUL; `seguridad` y su ACL viven aquí.
+    let (seccion, error) = unsafe {
+        let seccion = CreateFileMappingW(
+            INVALID_HANDLE_VALUE,
+            &raw const seguridad,
+            PAGE_READWRITE,
+            0,
+            medida,
+            nombre.as_ptr(),
+        );
+        (seccion, GetLastError())
+    };
+    if seccion.is_null() {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: HANDLE recién devuelto y único dueño.
+    let seccion = unsafe { OwnedHandle::from_raw_handle(seccion) };
+    Ok((seccion, error == ERROR_ALREADY_EXISTS))
+}
+
+fn ahora() -> std::time::Duration {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+}
+
+/// La tabla común de avisos ya tocados.
+pub struct Sonidos {
+    /// Marca de este proceso: no la comparte ni con él mismo reiniciado.
+    proceso: u32,
+    vista: Vista,
+    /// Mientras uno de los dos la tenga abierta, la tabla existe.
+    #[allow(dead_code)]
+    seccion: OwnedHandle,
+}
+
+// SAFETY: la vista es memoria compartida a la que solo se accede por atómicos y
+// se desmonta una vez, desde cualquier hilo.
+unsafe impl Send for Sonidos {}
+// SAFETY: igual.
+unsafe impl Sync for Sonidos {}
+
+impl Sonidos {
+    pub fn abrir(tuberia: &str) -> io::Result<Self> {
+        #[allow(clippy::cast_possible_truncation)] // 2 KB
+        let medida = (HUECOS * size_of::<u64>()) as u32;
+        let (seccion, _) = seccion(&nombre(tuberia, "sonidos"), medida)?;
+        Ok(Self {
+            proceso: identidad(&format!("{}/{}", std::process::id(), ahora().as_nanos())),
+            vista: Vista::de(&seccion, FILE_MAP_WRITE | FILE_MAP_READ)?,
+            seccion,
+        })
+    }
+
+    /// Anota que se va a tocar y dice si toca: si ya sonó en el otro programa, no.
+    pub fn toca(&self, clave: &str) -> bool {
+        // SAFETY: la sección mide `HUECOS` y vive lo que `self`; solo atómicos.
+        let tabla =
+            unsafe { std::slice::from_raw_parts(self.vista.0.Value.cast::<AtomicU64>(), HUECOS) };
+        anotar(
+            tabla,
+            self.proceso,
+            identidad(clave),
+            ahora().as_secs() / 60,
+        )
     }
 }
 
@@ -82,32 +170,9 @@ struct Aviso {
 
 impl Aviso {
     /// Falla si el nombre ya existe: nunca se adopta un aviso de otro.
-    fn crear(nombre: &[u16], datos: [u64; 2]) -> io::Result<Self> {
-        let acl = Acl::current_user_only()?;
-        let seguridad = SECURITY_ATTRIBUTES {
-            #[allow(clippy::cast_possible_truncation)] // struct fijo y pequeño
-            nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
-            lpSecurityDescriptor: acl.0,
-            bInheritHandle: 0,
-        };
-        // SAFETY: nombre terminado en NUL; `seguridad` y su ACL viven aquí.
-        let (seccion, error) = unsafe {
-            let seccion = CreateFileMappingW(
-                INVALID_HANDLE_VALUE,
-                &raw const seguridad,
-                PAGE_READWRITE,
-                0,
-                MEDIDA,
-                nombre.as_ptr(),
-            );
-            (seccion, GetLastError())
-        };
-        if seccion.is_null() {
-            return Err(io::Error::last_os_error());
-        }
-        // SAFETY: HANDLE recién devuelto y único dueño.
-        let seccion = unsafe { OwnedHandle::from_raw_handle(seccion) };
-        if error == ERROR_ALREADY_EXISTS {
+    fn crear(nombre: &[u16], version: u64, datos: [u64; 3]) -> io::Result<Self> {
+        let (seccion, ya_existia) = seccion(nombre, MEDIDA)?;
+        if ya_existia {
             return Err(io::ErrorKind::AlreadyExists.into());
         }
         let vista = Vista::de(&seccion, FILE_MAP_WRITE)?;
@@ -115,9 +180,14 @@ impl Aviso {
         campos[1].store(std::process::id().into(), Ordering::Relaxed);
         campos[2].store(datos[0], Ordering::Relaxed);
         campos[3].store(datos[1], Ordering::Relaxed);
+        campos[4].store(datos[2], Ordering::Relaxed);
         // La versión, al final: hasta entonces el aviso no se entiende.
-        campos[0].store(VERSION, Ordering::Release);
+        campos[0].store(version, Ordering::Release);
         Ok(Self { vista, seccion })
+    }
+
+    fn ver(&self, campo: usize) -> u64 {
+        self.vista.campos()[campo].load(Ordering::Acquire)
     }
 
     fn poner(&self, campo: usize, valor: u64) {
@@ -128,8 +198,10 @@ impl Aviso {
 /// Lo que hay bajo un nombre.
 enum Leido {
     Nada,
-    /// PID y los dos datos.
-    Aviso([u64; 3]),
+    /// PID y los tres datos.
+    Aviso([u64; 4]),
+    /// Lo mismo, en el formato del motor.
+    Motor([u64; 4]),
     /// Existe pero no se entiende.
     Ilegible,
 }
@@ -146,10 +218,21 @@ fn leer(nombre: &[u16]) -> Leido {
         return Leido::Ilegible;
     };
     let campos = vista.campos();
-    if campos[0].load(Ordering::Acquire) != VERSION {
-        return Leido::Ilegible;
+    let version = campos[0].load(Ordering::Acquire);
+    let datos = || [1, 2, 3, 4].map(|i| campos[i].load(Ordering::Acquire));
+    match version {
+        VERSION => Leido::Aviso(datos()),
+        VERSION_MOTOR => {
+            // El acuse cambia de reclamación en varios pasos: se lee dos veces.
+            let leido = datos();
+            if campos[2].load(Ordering::Acquire) == leido[1] {
+                Leido::Motor(leido)
+            } else {
+                Leido::Motor([leido[0], 0, leido[2], 0])
+            }
+        }
+        _ => Leido::Ilegible,
     }
-    Leido::Aviso([1, 2, 3].map(|i| campos[i].load(Ordering::Acquire)))
 }
 
 /// El proceso que dice ser dueño de un aviso, recordado mientras no cambie: la
@@ -207,7 +290,7 @@ impl Duenos {
         unsafe {
             if TerminateProcess(dueno.proceso.as_raw_handle(), 1) == 0 {
                 eprintln!(
-                    "relevo: no se pudo cerrar el Relative colgado: {}",
+                    "relevo: no se pudo cerrar el programa colgado: {}",
                     io::Error::last_os_error()
                 );
                 return;
@@ -217,45 +300,113 @@ impl Duenos {
     }
 }
 
-/// Lado de GPUI: lee la reclamación, decide y publica su acuse.
+/// Edición y tipos, en un solo dato para leerlos a la vez.
+fn juntar(edicion: u32, tipos: Tipos) -> u64 {
+    u64::from(edicion) << 32 | u64::from(tipos)
+}
+
+#[allow(clippy::cast_possible_truncation)] // cada mitad cabe en 32 bits
+fn separar(dato: u64) -> (u32, Tipos) {
+    ((dato >> 32) as u32, dato as u32)
+}
+
+/// Los ejecutables que pueden reclamar, cada uno en su formato.
+pub struct Suplentes {
+    pub relativo: PathBuf,
+    pub motor: PathBuf,
+}
+
+struct Reclamantes {
+    relativo: Duenos,
+    motor: Duenos,
+    /// La última reclamación vista es del motor.
+    es_motor: bool,
+}
+
+impl Reclamantes {
+    fn leer(&mut self, nombre: &[u16]) -> Option<Reclamacion> {
+        match leer(nombre) {
+            Leido::Aviso([pid, id, latido, _]) if self.relativo.legitimo(pid) => {
+                self.es_motor = false;
+                Some(Reclamacion {
+                    id,
+                    latido,
+                    edicion: 0,
+                    tipos: bit(Kind::Relative),
+                })
+            }
+            Leido::Motor([pid, id, latido, pedido]) if self.motor.legitimo(pid) => {
+                self.es_motor = true;
+                let (edicion, tipos) = separar(pedido);
+                Some(Reclamacion {
+                    id,
+                    latido,
+                    edicion,
+                    tipos,
+                })
+            }
+            _ => None,
+        }
+    }
+
+    fn terminar(&self) {
+        if self.es_motor {
+            self.motor.terminar();
+        } else {
+            self.relativo.terminar();
+        }
+    }
+}
+
+/// Lado del programa actual: lee la reclamación, decide y publica su acuse.
 pub struct EnlacePrincipal {
-    propio: Vec<u16>,
+    /// En el formato de `vantare-relativo` y en el del motor.
+    propios: [Vec<u16>; 2],
+    avisos: [Option<Aviso>; 2],
     ajeno: Vec<u16>,
-    duenos: Duenos,
+    reclamantes: Reclamantes,
     logica: Principal,
-    aviso: Option<Aviso>,
-    acuse: u64,
+    orden: OrdenPrincipal,
     oculto: bool,
-    pinta: bool,
     origen: Instant,
 }
 
 impl EnlacePrincipal {
-    /// `suplente` es el ejecutable que puede reclamar; `oculto`, cómo arranca
-    /// la bandeja.
-    pub fn arrancar(tuberia: &str, suplente: PathBuf, oculto: bool) -> Self {
+    /// `oculto`: cómo arranca la bandeja.
+    pub fn arrancar(tuberia: &str, suplentes: Suplentes, oculto: bool) -> Self {
         let ajeno = nombre(tuberia, "suplente");
-        let mut duenos = Duenos::nuevo(suplente, PROCESS_TERMINATE);
-        let visto = reclamacion(&ajeno, &mut duenos);
+        let mut reclamantes = Reclamantes {
+            relativo: Duenos::nuevo(suplentes.relativo, PROCESS_TERMINATE),
+            motor: Duenos::nuevo(suplentes.motor, PROCESS_TERMINATE),
+            es_motor: false,
+        };
+        let visto = reclamantes.leer(&ajeno);
         let (logica, orden) = Principal::arrancar(0, visto);
         let mut enlace = Self {
-            propio: nombre(tuberia, "principal"),
+            propios: [
+                nombre(tuberia, "principal"),
+                nombre(tuberia, "principal-motor"),
+            ],
+            avisos: [None, None],
             ajeno,
-            duenos,
+            reclamantes,
             logica,
-            aviso: None,
-            acuse: orden.acuse,
+            orden,
             oculto,
-            pinta: orden.pintar,
             origen: Instant::now(),
         };
         enlace.publicar();
         enlace
     }
 
-    /// Si el Relative es de este proceso.
-    pub fn pinta(&self) -> bool {
-        self.pinta
+    /// Los tipos que pinta otro.
+    pub fn cedidos(&self) -> Tipos {
+        self.orden.cedidos
+    }
+
+    /// Ver [`OrdenPrincipal::a_medias`].
+    pub fn a_medias(&self) -> bool {
+        self.orden.a_medias()
     }
 
     /// Ocultar o mostrar desde la bandeja o Studio.
@@ -264,42 +415,51 @@ impl EnlacePrincipal {
         self.publicar();
     }
 
-    /// Un paso. Devuelve si hay que pintar el Relative.
-    pub fn paso(&mut self) -> bool {
+    /// Un paso. Devuelve los tipos que no hay que pintar.
+    pub fn paso(&mut self) -> Tipos {
         let ahora = u64::try_from(self.origen.elapsed().as_millis()).unwrap_or(u64::MAX);
-        let visto = reclamacion(&self.ajeno, &mut self.duenos);
-        let orden = self.logica.paso(ahora, visto);
-        if orden.matar {
-            eprintln!("relevo: el Relative nuevo no responde; se cierra");
-            self.duenos.terminar();
+        let visto = self.reclamantes.leer(&self.ajeno);
+        self.orden = self.logica.paso(ahora, visto);
+        if self.orden.matar {
+            eprintln!("relevo: el programa nuevo no responde; se cierra");
+            self.reclamantes.terminar();
         }
-        self.acuse = orden.acuse;
         self.publicar();
-        self.pinta = orden.pintar;
-        self.pinta
+        self.orden.cedidos
     }
 
     fn publicar(&mut self) {
-        let datos = [self.acuse, self.oculto.into()];
-        match &self.aviso {
-            Some(aviso) => {
-                aviso.poner(2, datos[0]);
-                aviso.poner(3, datos[1]);
+        let (o, oculto) = (self.orden, u64::from(self.oculto));
+        let motor = self.reclamantes.es_motor;
+        let acuse = |suyo: bool| if suyo { o.acuse } else { 0 };
+        let datos = [
+            (VERSION, [acuse(!motor), oculto, 0]),
+            (
+                VERSION_MOTOR,
+                [acuse(motor), oculto, juntar(o.edicion, o.acusados)],
+            ),
+        ];
+        for ((aviso, nombre), (version, datos)) in
+            self.avisos.iter_mut().zip(&self.propios).zip(datos)
+        {
+            let Some(aviso) = aviso else {
+                // El nombre puede seguir abierto un instante; se reintenta.
+                *aviso = Aviso::crear(nombre, version, datos).ok();
+                continue;
+            };
+            // Los tipos son del acuse que los acompaña: al cambiar de
+            // reclamación, entre medias no hay ninguno.
+            if aviso.ver(2) != datos[0] {
+                aviso.poner(2, 0);
             }
-            // El nombre puede seguir abierto un instante; se reintenta.
-            None => self.aviso = Aviso::crear(&self.propio, datos).ok(),
+            aviso.poner(4, datos[2]);
+            aviso.poner(2, datos[0]);
+            aviso.poner(3, datos[1]);
         }
     }
 }
 
-fn reclamacion(nombre: &[u16], duenos: &mut Duenos) -> Option<Reclamacion> {
-    match leer(nombre) {
-        Leido::Aviso([pid, id, latido]) if duenos.legitimo(pid) => Some(Reclamacion { id, latido }),
-        _ => None,
-    }
-}
-
-/// Lado del programa nuevo: reclama, late y obedece al acuse.
+/// Lado de `vantare-relativo`: reclama, late y obedece al acuse.
 pub struct EnlaceSuplente {
     propio: Vec<u16>,
     ajeno: Vec<u16>,
@@ -333,7 +493,7 @@ impl EnlaceSuplente {
         }
         let principal = match leer(&self.ajeno) {
             Leido::Nada => VistoPrincipal::Ausente,
-            Leido::Aviso([pid, acuse, oculto]) if self.duenos.legitimo(pid) => {
+            Leido::Aviso([pid, acuse, oculto, _]) if self.duenos.legitimo(pid) => {
                 VistoPrincipal::Presente {
                     acuse,
                     oculto: oculto != 0,
@@ -350,7 +510,83 @@ impl EnlaceSuplente {
         } else if self.reclamacion.is_none() {
             self.contador += 1;
             let id = u64::from(std::process::id()) << 32 | self.contador;
-            self.reclamacion = Aviso::crear(&self.propio, [id, 0])
+            self.reclamacion = Aviso::crear(&self.propio, VERSION, [id, 0, 0])
+                .ok()
+                .map(|aviso| (aviso, id, 0));
+        }
+        orden
+    }
+}
+
+/// Lado de `vantare-motor-overlays`: lo mismo, con los tipos que puede pintar.
+pub struct EnlaceMotor {
+    propio: Vec<u16>,
+    ajeno: Vec<u16>,
+    duenos: Duenos,
+    logica: Motor,
+    origen: Instant,
+    /// El aviso, su identificador y su latido.
+    reclamacion: Option<(Aviso, u64, u64)>,
+    contador: u64,
+    /// Abierta desde el principio: lo que toque este programa no se olvida con él.
+    sonidos: Option<Sonidos>,
+}
+
+impl EnlaceMotor {
+    /// `principal` es el ejecutable cuyo acuse vale.
+    pub fn nuevo(tuberia: &str, principal: PathBuf) -> Self {
+        Self {
+            propio: nombre(tuberia, "suplente"),
+            sonidos: Sonidos::abrir(tuberia).ok(),
+            ajeno: nombre(tuberia, "principal-motor"),
+            duenos: Duenos::nuevo(principal, 0),
+            logica: Motor::default(),
+            origen: Instant::now(),
+            reclamacion: None,
+            contador: 0,
+        }
+    }
+
+    /// Si toca tocar este aviso: el programa actual no lo ha tocado ya.
+    pub fn toca_sonar(&self, clave: &str) -> bool {
+        self.sonidos.as_ref().is_none_or(|s| s.toca(clave))
+    }
+
+    /// Un paso, desde el bucle que pinta: cada llamada es un latido. `esconder`
+    /// recibe los tipos que no toca enseñar, **antes** de soltar ninguno.
+    pub fn paso(&mut self, puede: Tipos, esconder: impl FnOnce(Tipos)) -> OrdenMotor {
+        let mut id = 0;
+        if let Some((aviso, suyo, latido)) = &mut self.reclamacion {
+            *latido += 1;
+            aviso.poner(3, *latido);
+            id = *suyo;
+        }
+        let principal = match leer(&self.ajeno) {
+            Leido::Nada => VistoDesdeMotor::Ausente,
+            Leido::Motor([pid, acuse, oculto, cesion]) if self.duenos.legitimo(pid) => {
+                let (edicion, acusados) = separar(cesion);
+                VistoDesdeMotor::Presente {
+                    acuse,
+                    edicion,
+                    acusados,
+                    oculto: oculto != 0,
+                }
+            }
+            _ => VistoDesdeMotor::Ajeno,
+        };
+        let ahora = u64::try_from(self.origen.elapsed().as_millis()).unwrap_or(u64::MAX);
+        let orden = self.logica.paso(ahora, puede, id, principal);
+        esconder(!orden.mostrar);
+        let pedido = juntar(orden.edicion, orden.tipos);
+        if orden.tipos == 0 {
+            self.reclamacion = None;
+        } else if let Some((aviso, _, _)) = &self.reclamacion {
+            aviso.poner(4, pedido);
+        } else {
+            self.contador += 1;
+            let id = u64::from(std::process::id()) << 32 | self.contador;
+            // Si la tiene `vantare-relativo`, falla y se reintenta.
+            self.reclamacion = Aviso::crear(&self.propio, VERSION_MOTOR, [id, 0, pedido])
                 .ok()
                 .map(|aviso| (aviso, id, 0));
         }
@@ -393,16 +629,18 @@ mod tests {
     fn el_aviso_no_se_adopta_se_lee_y_desaparece_al_soltarlo() {
         let n = propio("aviso");
         assert!(matches!(leer(&n), Leido::Nada));
-        let aviso = Aviso::crear(&n, [3, 4]).expect("crear");
+        let aviso = Aviso::crear(&n, VERSION, [3, 4, 5]).expect("crear");
         let yo = u64::from(std::process::id());
-        assert!(matches!(leer(&n), Leido::Aviso([pid, 3, 4]) if pid == yo));
+        assert!(matches!(leer(&n), Leido::Aviso([pid, 3, 4, 5]) if pid == yo));
         aviso.poner(3, 9);
-        assert!(matches!(leer(&n), Leido::Aviso([_, 3, 9])));
-        let segundo = Aviso::crear(&n, [1, 1]).map(drop).expect_err("ocupado");
+        assert!(matches!(leer(&n), Leido::Aviso([_, 3, 9, 5])));
+        let segundo = Aviso::crear(&n, VERSION, [1, 1, 1])
+            .map(drop)
+            .expect_err("ocupado");
         assert_eq!(segundo.kind(), io::ErrorKind::AlreadyExists);
-        assert!(matches!(leer(&n), Leido::Aviso([_, 3, 9])), "lo pisó");
+        assert!(matches!(leer(&n), Leido::Aviso([_, 3, 9, 5])), "lo pisó");
         // Otra versión del formato no se entiende.
-        aviso.poner(0, VERSION + 1);
+        aviso.poner(0, VERSION + 2);
         assert!(matches!(leer(&n), Leido::Ilegible));
         drop(aviso);
         assert!(matches!(leer(&n), Leido::Nada), "quien lee lo mantuvo vivo");
@@ -410,7 +648,7 @@ mod tests {
 
     #[test]
     fn solo_el_usuario_actual_tiene_acceso() {
-        let aviso = Aviso::crear(&propio("acl"), [0, 0]).expect("crear");
+        let aviso = Aviso::crear(&propio("acl"), VERSION, [0, 0, 0]).expect("crear");
         let mut dacl = std::ptr::null_mut();
         let mut descriptor = std::ptr::null_mut();
         // SAFETY: sección viva; punteros de salida válidos.

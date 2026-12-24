@@ -8,7 +8,7 @@ use vantare_domain::Snapshot;
 use vantare_domain::widget_settings::Kind;
 use vantare_ipc::Demand;
 use vantare_ipc::layout::Layout;
-use vantare_ipc::relevo::OrdenSuplente;
+use vantare_ipc::relevo::{EnlaceMotor, OrdenMotor, Tipos, bit};
 
 use super::lienzo::{Superficie, Taller};
 use super::puesto::{Escaparate, Pintado, Puesto};
@@ -17,17 +17,15 @@ use crate::datos::disposicion::{self, Monitor};
 use crate::escena::capas::Instante;
 use crate::widgets::{self, Definicion};
 
-/// Lo único que hoy sabe ceder el programa actual (B3 lo hará por widget).
-const CEDIBLE: Kind = Kind::Relative;
-
-/// El acuerdo con el programa actual. `esconder` se llama antes de soltar nada.
+/// El acuerdo con el programa actual, tipo a tipo. `esconder` recibe los que no
+/// toca enseñar y se llama antes de soltar ninguno.
 pub trait Cesion {
-    fn paso(&mut self, puede: bool, esconder: &mut dyn FnMut()) -> OrdenSuplente;
+    fn paso(&mut self, puede: Tipos, esconder: &mut dyn FnMut(Tipos)) -> OrdenMotor;
 }
 
-impl Cesion for vantare_ipc::relevo::EnlaceSuplente {
-    fn paso(&mut self, puede: bool, esconder: &mut dyn FnMut()) -> OrdenSuplente {
-        vantare_ipc::relevo::EnlaceSuplente::paso(self, puede, esconder)
+impl Cesion for EnlaceMotor {
+    fn paso(&mut self, puede: Tipos, esconder: &mut dyn FnMut(Tipos)) -> OrdenMotor {
+        EnlaceMotor::paso(self, puede, esconder)
     }
 }
 
@@ -40,10 +38,12 @@ pub struct Mesa<T: Taller> {
     pub layout: Layout,
     monitores: Vec<Monitor>,
     producto: bool,
-    /// Sin permisos hasta que se diga otra cosa.
-    con_derechos: bool,
+    /// Los tipos con permiso.
+    permitidos: Tipos,
     cesion: Option<Box<dyn Cesion>>,
-    orden: Option<OrdenSuplente>,
+    orden: OrdenMotor,
+    /// La tubería sigue viva y habla la misma versión.
+    datos: bool,
     /// Lo que dice la bandeja del programa actual; manda sobre `oculto`.
     oculto_actual: Option<bool>,
     pub oculto: bool,
@@ -51,16 +51,15 @@ pub struct Mesa<T: Taller> {
     ultima: Option<Arc<Snapshot>>,
 }
 
-fn esconder<S: Superficie>(puestos: &mut [Puesto<S>]) {
-    for p in puestos.iter_mut().filter(|p| p.tipo() == CEDIBLE) {
+fn esconder<S: Superficie>(puestos: &mut [Puesto<S>], tipos: Tipos) {
+    for p in puestos.iter_mut().filter(|p| tipos & bit(p.tipo()) != 0) {
         p.ensenar(false);
     }
 }
 
 impl<T: Taller> Mesa<T> {
     /// Con `cesion`, las ventanas nacen escondidas: las enseña el acuse del
-    /// programa actual. En producto, lo que este no sabe ceder no se pinta: se
-    /// vería dos veces.
+    /// programa actual, tipo a tipo.
     pub fn nueva(
         taller: T,
         tipos: &[Kind],
@@ -68,22 +67,19 @@ impl<T: Taller> Mesa<T> {
         con_derechos: bool,
         cesion: Option<Box<dyn Cesion>>,
     ) -> Self {
-        let tipos: Vec<Kind> = tipos
-            .iter()
-            .copied()
-            .filter(|t| !producto || *t == CEDIBLE)
-            .collect();
         Self {
             taller,
-            tipos,
+            tipos: tipos.to_vec(),
             catalogo: widgets::definicion,
             puestos: Vec::new(),
             layout: Layout::default(),
             monitores: Vec::new(),
             producto,
-            con_derechos,
+            // Con derechos, ninguno hasta que se diga otra cosa.
+            permitidos: if con_derechos { 0 } else { Tipos::MAX },
             cesion,
-            orden: None,
+            orden: OrdenMotor::default(),
+            datos: false,
             oculto_actual: None,
             oculto: false,
             reducido: false,
@@ -128,16 +124,16 @@ impl<T: Taller> Mesa<T> {
                     prefs,
                     &self.monitores,
                     self.reducido,
-                    !self.con_derechos,
+                    self.permitidos & bit(tipo) != 0,
+                    ahora,
                 );
                 p.heredar(self.ultima.as_ref(), ahora);
                 self.puestos.push(p);
             }
         }
-        if antes.iter().any(|p| p.tipo() == CEDIBLE) {
-            esconder(&mut antes);
-            self.soltar();
-        }
+        // Los que ya no están cierran su ventana antes de soltar nada.
+        drop(antes);
+        self.relevar(self.datos, ahora);
     }
 
     pub fn llega(&mut self, foto: &Arc<Snapshot>, ahora: f64, instante: Instant) {
@@ -157,8 +153,13 @@ impl<T: Taller> Mesa<T> {
     }
 
     pub fn permisos(&mut self, permite: impl Fn(Kind) -> bool, ahora: f64) {
+        self.permitidos = self
+            .tipos
+            .iter()
+            .filter(|t| permite(**t))
+            .fold(0, |t, k| t | bit(*k));
         for p in &mut self.puestos {
-            if p.permitir(permite(p.tipo()), ahora) {
+            if p.permitir(self.permitidos & bit(p.tipo()) != 0, ahora) {
                 self.ultima = None;
             }
         }
@@ -180,15 +181,6 @@ impl<T: Taller> Mesa<T> {
     pub fn repasar(&mut self) {
         for p in &mut self.puestos {
             p.pendiente = true;
-        }
-    }
-
-    /// Esconde y deja lo cedido al programa actual, en ese orden.
-    pub fn soltar(&mut self) {
-        if let Some(cesion) = &mut self.cesion {
-            let puestos = &mut self.puestos;
-            cesion.paso(false, &mut || esconder(puestos));
-            self.orden = None;
         }
     }
 
@@ -218,9 +210,9 @@ impl<T: Taller> Mesa<T> {
                 continue;
             };
             eprintln!("{}: ventana perdida: {e}", self.puestos[i].instancia.id);
-            if self.puestos[i].tipo() == CEDIBLE {
-                self.soltar();
-            }
+            // Primero se suelta, con la ventana escondida, y después se cierra.
+            self.puestos[i].salud.perdida(ahora);
+            self.relevar(self.datos, ahora);
             let sospecha = self.puestos[i].perder(ahora);
             // Si no queda otra en pie, no es cosa de un widget.
             if sospecha || self.puestos.iter().all(|p| p.lienzo.is_none()) {
@@ -264,38 +256,58 @@ impl<T: Taller> Mesa<T> {
             if self.puestos.iter().any(|p| p.salud.puede_reclamar()) {
                 self.puestos[i].apagar("su ventana no vuelve");
             } else {
-                self.soltar();
+                self.relevar(false, ahora);
                 return Err("la gráfica no vuelve".into());
             }
         }
         Ok(())
     }
 
-    /// Un paso del relevo: cada vuelta del bucle que pinta es un latido; si el
-    /// pintado se cuelga, deja de latir. Devuelve si se espera el acuse.
-    /// `datos`: la tubería sigue viva y habla la misma versión.
-    pub fn relevar(&mut self, datos: bool) -> bool {
-        let puede = datos
-            && conducta::relevable_tipo(&self.layout, CEDIBLE)
-            && self
+    /// Los tipos que este programa puede pintar enteros: todas sus ventanas que
+    /// caen en alguna pantalla están al día. Con una sola averiada, los pinta
+    /// todos el programa actual.
+    fn puede(&self, ahora: f64) -> Tipos {
+        let puede = |tipo: &&Kind| {
+            let mut alguna = false;
+            let cedido = self.orden.mostrar & bit(**tipo) != 0;
+            let visibles = self
                 .puestos
                 .iter()
-                .any(|p| p.tipo() == CEDIBLE && p.instancia.visible && p.puede_reclamar());
+                .filter(|p| p.tipo() == **tipo && p.instancia.visible);
+            for p in visibles {
+                let bien = p.puede_reclamar();
+                alguna |= bien;
+                // Una instancia más de un tipo ya cedido: su ventana llega ahora.
+                if !(bien || p.sin_pantalla() || cedido && p.estrenandose(ahora)) {
+                    return false;
+                }
+            }
+            alguna
+        };
+        self.tipos.iter().filter(puede).fold(0, |t, k| t | bit(*k))
+    }
+
+    /// Un paso del relevo: cada vuelta del bucle que pinta es un latido; si el
+    /// pintado se cuelga, deja de latir. Devuelve si se espera algún acuse.
+    /// `datos`: la tubería sigue viva y habla la misma versión.
+    pub fn relevar(&mut self, datos: bool, ahora: f64) -> bool {
+        self.datos = datos;
+        let puede = if datos { self.puede(ahora) } else { 0 };
         let Some(cesion) = &mut self.cesion else {
             return false;
         };
         let puestos = &mut self.puestos;
-        let orden = cesion.paso(puede, &mut || esconder(puestos));
-        self.orden = Some(orden);
+        let orden = cesion.paso(puede, &mut |tipos| esconder(puestos, tipos));
+        self.orden = orden;
         if orden.oculto != self.oculto_actual {
             self.oculto_actual = orden.oculto;
             self.repasar();
         }
-        orden.reclamar && !orden.mostrar && orden.oculto.is_some()
+        orden.tipos != orden.mostrar && orden.oculto.is_some()
     }
 
     /// Pinta lo pendiente y, después, enseña: nunca sale contenido viejo.
-    pub fn pintar(&mut self) {
+    pub fn pintar(&mut self, ahora: f64) {
         let e = Escaparate {
             layout: &self.layout,
             producto: self.producto,
@@ -303,14 +315,14 @@ impl<T: Taller> Mesa<T> {
         };
         let mut atrasado = false;
         for p in &mut self.puestos {
-            let hecho = p.pintar(e, &mut self.taller);
-            atrasado |= hecho == Pintado::Atrasado && p.tipo() == CEDIBLE;
+            atrasado |= p.pintar(e, &mut self.taller) == Pintado::Atrasado;
         }
         if atrasado {
-            self.soltar();
+            self.relevar(self.datos, ahora);
         }
-        if self.orden.is_some_and(|o| o.mostrar) {
-            for p in self.puestos.iter_mut().filter(|p| p.tipo() == CEDIBLE) {
+        let mostrar = self.orden.mostrar;
+        for p in &mut self.puestos {
+            if mostrar & bit(p.tipo()) != 0 && p.puede_reclamar() {
                 p.ensenar(true);
             }
         }
@@ -319,11 +331,10 @@ impl<T: Taller> Mesa<T> {
     pub fn avanzar(&mut self, t: Instante) {
         let mut atrasado = false;
         for p in &mut self.puestos {
-            let hecho = p.avanzar(t, &mut self.taller);
-            atrasado |= hecho == Pintado::Atrasado && p.tipo() == CEDIBLE;
+            atrasado |= p.avanzar(t, &mut self.taller) == Pintado::Atrasado;
         }
         if atrasado {
-            self.soltar();
+            self.relevar(self.datos, t.0);
         }
     }
 

@@ -415,3 +415,26 @@ fn distant_calendar_sleeps_until_threshold_and_still_fires_without_photos() {
     );
     assert_eq!(m.tick(3_300_000, &o).sound_revision, 1);
 }
+
+/// Dos programas con los mismos datos, aunque uno entre más tarde, ponen al
+/// mismo aviso la misma clave; avisos distintos, distinta.
+#[test]
+fn el_mismo_aviso_tiene_la_misma_clave_en_dos_programas() {
+    let options = Options::default();
+    let agenda = [CalendarInput {
+        id: "gt3-1".into(),
+        label: "GT3".into(),
+        starts_at_ms: 600_000,
+    }];
+    let clave = |desde: u64, ahora: u64| {
+        let mut m = Machine::default();
+        m.calendar(&agenda, desde, &options);
+        m.tick(desde, &options);
+        m.calendar(&agenda, ahora, &options);
+        let view = m.tick(ahora, &options);
+        view.active.expect("aviso").sound_key()
+    };
+    let cinco = clave(100_000, 301_000);
+    assert_eq!(cinco, clave(303_000, 304_000));
+    assert_ne!(cinco, clave(541_000, 542_000));
+}

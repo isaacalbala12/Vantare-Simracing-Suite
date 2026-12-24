@@ -8,7 +8,24 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
-use super::super::{EnlacePrincipal, EnlaceSuplente};
+use vantare_domain::widget_settings::Kind;
+
+use super::super::sonido::Sonidos;
+use super::super::{EnlaceMotor, EnlacePrincipal, EnlaceSuplente, Suplentes, Tipos, bit};
+
+/// Este mismo ejecutable hace de los dos suplentes.
+fn suplentes(exe: &std::path::Path) -> Suplentes {
+    Suplentes {
+        relativo: exe.to_owned(),
+        motor: exe.to_owned(),
+    }
+}
+
+impl EnlacePrincipal {
+    fn pinta(&self) -> bool {
+        self.cedidos() == 0
+    }
+}
 
 const VARIABLE: &str = "VANTARE_RELEVO_PRUEBA";
 const PUEDE: u8 = 0;
@@ -156,7 +173,7 @@ fn gpui_hasta(
 fn relevo_entre_dos_procesos_de_verdad() {
     let tuberia = format!("vantare-test-relevo-{}", std::process::id());
     let exe = std::env::current_exe().expect("exe");
-    let mut gpui = EnlacePrincipal::arrancar(&tuberia, exe, false);
+    let mut gpui = EnlacePrincipal::arrancar(&tuberia, suplentes(&exe), false);
     assert!(gpui.pinta());
     let mut hijo = Hijo::arrancar(&tuberia);
     let mut estado = "escondido".to_owned();
@@ -223,7 +240,7 @@ fn relevo_entre_dos_procesos_de_verdad() {
 fn gpui_que_vuelve_respeta_al_que_ya_lo_tiene() {
     let tuberia = format!("vantare-test-relevo-vuelta-{}", std::process::id());
     let exe = std::env::current_exe().expect("exe");
-    let mut gpui = EnlacePrincipal::arrancar(&tuberia, exe.clone(), false);
+    let mut gpui = EnlacePrincipal::arrancar(&tuberia, suplentes(&exe), false);
     let hijo = Hijo::arrancar(&tuberia);
     let mut estado = "escondido".to_owned();
     gpui_hasta(&mut gpui, &hijo, &mut estado, "cesión", |p, e| {
@@ -233,7 +250,7 @@ fn gpui_que_vuelve_respeta_al_que_ya_lo_tiene() {
     // Sin GPUI el nuevo se queda; el que vuelve no llega a pintarlo.
     std::thread::sleep(Duration::from_millis(600));
     assert!(hijo.estados.try_recv().is_err(), "cambió sin GPUI");
-    let mut gpui = EnlacePrincipal::arrancar(&tuberia, exe, true);
+    let mut gpui = EnlacePrincipal::arrancar(&tuberia, suplentes(&exe), true);
     assert!(!gpui.pinta(), "GPUI pintaría encima del nuevo");
     gpui_hasta(&mut gpui, &hijo, &mut estado, "vuelve oculto", |p, e| {
         !p && e == "oculto"
@@ -246,10 +263,106 @@ fn un_proceso_que_no_es_el_programa_nuevo_no_quita_el_relative() {
     let otro = std::env::current_exe()
         .expect("exe")
         .with_file_name("no-es-el-relative.exe");
-    let mut gpui = EnlacePrincipal::arrancar(&tuberia, otro, false);
+    let mut gpui = EnlacePrincipal::arrancar(&tuberia, suplentes(&otro), false);
     let _hijo = Hijo::arrancar(&tuberia);
     for _ in 0..6 {
         std::thread::sleep(Duration::from_millis(250));
-        assert!(gpui.paso(), "cedió a un proceso ajeno");
+        assert_eq!(gpui.paso(), 0, "cedió a un proceso ajeno");
     }
+}
+
+const REL: Tipos = bit(Kind::Relative);
+const TABLA: Tipos = bit(Kind::Standings);
+
+/// Pasos de los dos lados hasta que se cumpla `hasta`, comprobando que ningún
+/// tipo se ve en los dos.
+fn motor_hasta(
+    gpui: &mut EnlacePrincipal,
+    motor: &mut EnlaceMotor,
+    puede: Tipos,
+    hasta: impl Fn(Tipos, Tipos) -> bool,
+) {
+    for _ in 0..100 {
+        let mut escondidos = 0;
+        let orden = motor.paso(puede, |tipos| escondidos = tipos);
+        assert_eq!(escondidos, !orden.mostrar);
+        let cedidos = gpui.paso();
+        assert_eq!(orden.mostrar & !cedidos, 0, "en los dos");
+        if hasta(cedidos, orden.mostrar) {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    panic!("no llega");
+}
+
+/// Con los avisos de verdad: ceder dos, soltar uno, y que el formato de un
+/// programa no lo entienda el otro.
+#[test]
+fn el_motor_cede_por_tipos_y_no_convive_con_vantare_relativo() {
+    let tuberia = format!("vantare-test-relevo-motor-{}", std::process::id());
+    let exe = std::env::current_exe().expect("exe");
+    let mut gpui = EnlacePrincipal::arrancar(&tuberia, suplentes(&exe), false);
+    let mut motor = EnlaceMotor::nuevo(&tuberia, exe.clone());
+    motor_hasta(&mut gpui, &mut motor, REL | TABLA, |c, m| {
+        c == REL | TABLA && m == c
+    });
+    motor_hasta(&mut gpui, &mut motor, TABLA, |c, m| {
+        c == TABLA && m == TABLA
+    });
+    motor_hasta(&mut gpui, &mut motor, REL | TABLA, |_, m| m == REL | TABLA);
+    // El Relative suelto no puede reclamar mientras la tenga el motor.
+    let mut relativo = EnlaceSuplente::nuevo(&tuberia, exe);
+    for _ in 0..20 {
+        assert!(!relativo.paso(true, || {}).mostrar);
+        motor.paso(REL | TABLA, |_| {});
+        assert_eq!(gpui.paso(), REL | TABLA);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    // El motor se va: lo suyo vuelve, y ahora sí, el Relative suelto.
+    drop(motor);
+    assert_eq!(gpui.paso(), 0);
+    let mut visto = false;
+    for _ in 0..100 {
+        visto |= relativo.paso(true, || {}).mostrar;
+        assert!(!visto || gpui.cedidos() == REL);
+        gpui.paso();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(visto && gpui.cedidos() == REL);
+}
+
+/// Un programa solo puede reclamar en su formato: el Relative suelto no se lleva
+/// otros tipos y otro ejecutable no se hace pasar por el motor.
+#[test]
+fn cada_formato_es_de_su_ejecutable() {
+    let tuberia = format!("vantare-test-relevo-formato-{}", std::process::id());
+    let exe = std::env::current_exe().expect("exe");
+    let solo_relativo = Suplentes {
+        relativo: exe.clone(),
+        motor: exe.with_file_name("vantare-motor-overlays.exe"),
+    };
+    let mut gpui = EnlacePrincipal::arrancar(&tuberia, solo_relativo, false);
+    let mut motor = EnlaceMotor::nuevo(&tuberia, exe);
+    for _ in 0..30 {
+        assert_eq!(motor.paso(REL | TABLA, |_| {}).mostrar, 0);
+        assert_eq!(gpui.paso(), 0);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// El que tocó el aviso se muere; el que recupera el widget no lo repite.
+#[test]
+fn un_aviso_sonoro_no_se_repite_aunque_muera_quien_lo_toco() {
+    let tuberia = format!("vantare-test-sonidos-{}", std::process::id());
+    let aviso = "session:1:2/Carrera/5";
+    let actual = Sonidos::abrir(&tuberia).expect("tabla");
+    let motor = Sonidos::abrir(&tuberia).expect("tabla");
+    assert!(motor.toca(aviso));
+    drop(motor);
+    assert!(!actual.toca(aviso), "suena dos veces");
+    let motor = Sonidos::abrir(&tuberia).expect("tabla");
+    assert!(!motor.toca(aviso), "lo repite al reiniciarse");
+    let otro = "session:1:2/Carrera/1";
+    assert!(actual.toca(otro) && !motor.toca(otro));
 }

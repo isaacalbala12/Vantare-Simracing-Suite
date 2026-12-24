@@ -789,11 +789,13 @@ struct LiveScreens {
     required: vantare_ipc::Demand,
 }
 
-/// El Relative cedido sigue al día en su entidad; solo sale de la pantalla.
-fn se_pinta(instance: &crate::layout::Instance, hidden: bool, relative_cedido: bool) -> bool {
-    instance.visible
-        && !hidden
-        && !(relative_cedido && matches!(instance.settings, Settings::Relative(_)))
+/// Lo que pinta este programa: ni lo oculto ni lo que ha cedido (#3048).
+fn se_pinta(
+    instance: &crate::layout::Instance,
+    hidden: bool,
+    cedidos: vantare_ipc::relevo::Tipos,
+) -> bool {
+    instance.visible && !hidden && cedidos & vantare_ipc::relevo::bit(instance.settings.kind()) == 0
 }
 
 struct LiveWidget<T> {
@@ -857,7 +859,7 @@ impl LiveScreens {
         }
     }
 
-    /// Relevo del Relative: repinta solo cuando cambia de manos (#3048).
+    /// Relevo de los widgets: repinta solo cuando alguno cambia de manos (#3048).
     #[cfg(windows)]
     fn relevar(&mut self, cx: &mut App) {
         if self.relevo.paso() {
@@ -871,9 +873,9 @@ impl LiveScreens {
         #[cfg(windows)]
         self.relevo.oculto(self.hidden);
         #[cfg(windows)]
-        let cedido = self.relevo.cedido();
+        let cedidos = self.relevo.cedidos();
         #[cfg(not(windows))]
-        let cedido = false;
+        let cedidos = 0;
         crate::MotionPolicy::apply_layout(layout.reduced_motion, cx);
         if self.layout.performance != layout.performance {
             self.cadences.clear();
@@ -996,7 +998,7 @@ impl LiveScreens {
             }
             let widgets = mine
                 .into_iter()
-                .filter(|(instance, _)| se_pinta(instance, self.hidden, cedido))
+                .filter(|(instance, _)| se_pinta(instance, self.hidden, cedidos))
                 .map(|(instance, at)| {
                     let view = self.widgets[&instance.id].view.clone();
                     PlacedOverlay {
@@ -1250,7 +1252,7 @@ fn run_host<T: Send + 'static>(
             #[cfg(windows)]
             path: host.watched.as_ref().map(|watched| watched.path.clone()),
             hidden: start_hidden,
-            // Antes del primer `apply`: si el Relative nuevo ya lo tiene, ni se pinta.
+            // Antes del primer `apply`: lo que ya tenga un programa nuevo, ni se pinta.
             #[cfg(windows)]
             relevo: relevo::Relevo::nuevo(host.tuberia.as_deref(), start_hidden),
             screens: Vec::new(),
@@ -1365,6 +1367,15 @@ fn run_host<T: Send + 'static>(
                         #[cfg(windows)]
                         watch_screens.borrow_mut().relevar(cx);
                     });
+                    // A medio ceder, un widget no lo pinta nadie: se acaba ya.
+                    #[cfg(windows)]
+                    for _ in 0..3 {
+                        let Some(prisa) = watch_screens.borrow().relevo.prisa() else {
+                            break;
+                        };
+                        cx.background_executor().timer(prisa).await;
+                        cx.update(|cx| watch_screens.borrow_mut().relevar(cx));
+                    }
                     match presentation.poll() {
                         Ok(Some(showing)) => cx.update(|cx| {
                             let mut screens = watch_screens.borrow_mut();
@@ -2560,25 +2571,35 @@ mod tests {
     }
 
     #[test]
-    fn el_relative_cedido_sale_de_la_pantalla_y_nada_mas() {
+    fn lo_cedido_sale_de_la_pantalla_y_nada_mas() {
+        use vantare_ipc::relevo::bit;
         let layout = campaign_layout(
             vec![
                 (Kind::Relative, (0.0, 0.0)),
                 (Kind::Standings, (500.0, 0.0)),
+                (Kind::Relative, (900.0, 0.0)),
             ],
             Preferences::default(),
         );
-        let pintados = |hidden, cedido| {
+        let pintados = |hidden, cedidos| {
             layout
                 .instances
                 .iter()
-                .filter(|i| se_pinta(i, hidden, cedido))
+                .filter(|i| se_pinta(i, hidden, cedidos))
                 .map(|i| i.settings.kind())
                 .collect::<Vec<_>>()
         };
-        assert_eq!(pintados(false, false), [Kind::Relative, Kind::Standings]);
-        assert_eq!(pintados(false, true), [Kind::Standings]);
-        assert!(pintados(true, false).is_empty() && pintados(true, true).is_empty());
+        assert_eq!(
+            pintados(false, 0),
+            [Kind::Relative, Kind::Standings, Kind::Relative]
+        );
+        // Todos los del mismo tipo van juntos.
+        assert_eq!(pintados(false, bit(Kind::Relative)), [Kind::Standings]);
+        assert_eq!(
+            pintados(false, bit(Kind::Standings) | bit(Kind::Radar)),
+            [Kind::Relative, Kind::Relative]
+        );
+        assert!(pintados(true, 0).is_empty() && pintados(true, u32::MAX).is_empty());
     }
 
     /// La bandeja y Studio usan el mismo estado/canal: ocultar desde la

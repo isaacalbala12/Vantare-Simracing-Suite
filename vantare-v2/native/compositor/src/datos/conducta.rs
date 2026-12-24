@@ -258,6 +258,11 @@ impl Salud {
             .is_some_and(|(desde, _)| ahora - desde >= RENDIRSE_S)
     }
 
+    /// Lo último que se le dio no se pudo pintar.
+    pub fn hay_rechazo(&self) -> bool {
+        self.rechazado.is_some()
+    }
+
     pub fn puede_reclamar(&self) -> bool {
         self.al_dia
     }

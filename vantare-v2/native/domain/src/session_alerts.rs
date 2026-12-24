@@ -201,6 +201,16 @@ impl Notice {
             Kind::Threshold(_) => Tone::Mild,
         }
     }
+    /// Lo mismo para el mismo aviso en otro programa: así no suena dos veces.
+    pub fn sound_key(&self) -> String {
+        let kind = match self.kind {
+            Kind::Threshold(minutes) => minutes.to_string(),
+            Kind::Finished { .. } => "finished".into(),
+            Kind::Formation => "formation".into(),
+            Kind::Start => "start".into(),
+        };
+        format!("{}/{}/{kind}", self.event, self.label)
+    }
     pub fn priority(&self) -> u8 {
         match self.kind {
             Kind::Formation | Kind::Start => 0,
@@ -279,6 +289,7 @@ pub struct Machine {
     active: Option<Notice>,
     sound_revision: u64,
     zero_revision: u64,
+    zero_event: String,
 }
 impl Machine {
     /// Fotos nuevas; un hueco suspende los avisos, conservando identidad y deduplicado.
@@ -588,7 +599,7 @@ impl Machine {
     }
     pub fn tick(&mut self, now: u64, options: &Options) -> View {
         self.thresholds(now, options);
-        for c in self.countdowns.values_mut() {
+        for (event, c) in &mut self.countdowns {
             if c.available
                 && c.shown
                 && !c.scheduled
@@ -600,6 +611,7 @@ impl Machine {
             {
                 c.zero_fired = true;
                 self.zero_revision = self.zero_revision.wrapping_add(1);
+                self.zero_event.clone_from(event);
             }
         }
         let valid = |n: &Notice| {
@@ -668,6 +680,10 @@ impl Machine {
             sound_revision: self.sound_revision,
             zero_revision: self.zero_revision,
         }
+    }
+    /// Como [`Notice::sound_key`], del último cero.
+    pub fn zero_sound_key(&self) -> String {
+        format!("{}/zero", self.zero_event)
     }
     /// Próximo umbral absoluto: una agenda lejana no necesita ticks cada segundo.
     pub fn next_wake_at(&self, now: u64, options: &Options) -> Option<u64> {

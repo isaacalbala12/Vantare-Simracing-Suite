@@ -17,6 +17,9 @@ use crate::escena::Escena;
 use crate::escena::capas::Instante;
 use crate::widgets::{Definicion, Momento, Widget};
 
+/// Lo que puede tardar en pintarse por primera vez una instancia nueva sin que
+/// su tipo se dé por averiado.
+const ESTRENO_S: f64 = 0.4;
 /// A la tercera ventana perdida seguida se sospecha de la gráfica común.
 const SOSPECHA: u32 = 3;
 
@@ -69,6 +72,8 @@ pub struct Puesto<S> {
     pub fallo: Option<String>,
     perdidas: u32,
     proximo_intento: f64,
+    /// Desde cuándo se ve en la disposición.
+    desde: f64,
     estado: &'static str,
 }
 
@@ -95,6 +100,7 @@ impl<S: Superficie> Puesto<S> {
         monitores: &[Monitor],
         reducido: bool,
         permitido: bool,
+        ahora: f64,
     ) -> Self {
         let mut puesto = Self {
             instancia: instancia.clone(),
@@ -116,6 +122,7 @@ impl<S: Superficie> Puesto<S> {
             fallo: None,
             perdidas: 0,
             proximo_intento: 0.0,
+            desde: ahora,
             estado: "",
         };
         puesto.estrenar();
@@ -223,6 +230,9 @@ impl<S: Superficie> Puesto<S> {
     ) {
         let otros = self.instancia.settings != instancia.settings || self.prefs != prefs;
         let zoom = self.sitio.zoom;
+        if instancia.visible && !self.instancia.visible {
+            self.desde = ahora;
+        }
         self.instancia.clone_from(instancia);
         self.prefs = prefs;
         if self.apagado() {
@@ -378,9 +388,25 @@ impl<S: Superficie> Puesto<S> {
         })
     }
 
+    /// No cae en ninguna pantalla: no la pinta nadie.
+    pub fn sin_pantalla(&self) -> bool {
+        !self.dentro && !self.apagado()
+    }
+
+    /// Acaba de aparecer y todavía no ha fallado nada.
+    pub fn estrenandose(&self, ahora: f64) -> bool {
+        ahora - self.desde < ESTRENO_S
+            && self.permitido
+            && !self.apagado()
+            && self.fallo.is_none()
+            && self.perdidas == 0
+            && !self.salud.hay_rechazo()
+    }
+
     /// Todo en orden para quitárselo al programa actual.
     pub fn puede_reclamar(&self) -> bool {
         self.permitido
+            && self.fallo.is_none()
             && self.foto.is_some()
             && self.dentro
             && !self.apagado()

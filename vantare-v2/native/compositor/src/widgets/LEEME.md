@@ -21,6 +21,8 @@ Todo modelo lleva `en_garaje` (verdadero o falso) y toda receta,
 **Ya está hecho, no lo programes:** ventana, sitio, escala, opacidad, frecuencia,
 «ocultar fuera de pista», sesiones, permisos, relevo con el programa actual,
 gráfica perdida, pantallas, y qué se pide al núcleo (`native/ipc/src/widget_demand.rs`).
+El sonido no es del widget: hay que pasar por `EnlaceMotor::toca_sonar`, para que
+un aviso no suene también en el programa actual; pídelo si te toca.
 Un pánico apaga solo tu widget, pero cuenta como fallo: un dato que falta se
 enseña como «—», nunca `unwrap`. Una lista admite 128 elementos y una escena,
 512 capas. No leas ficheros ni la hora.

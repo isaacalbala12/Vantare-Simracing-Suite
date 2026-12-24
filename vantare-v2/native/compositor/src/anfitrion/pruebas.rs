@@ -14,7 +14,7 @@ use vantare_domain::widget_settings::{Kind, Settings, relative};
 use vantare_domain::{DrivingSituation, Quality, Snapshot};
 use vantare_ipc::Signal;
 use vantare_ipc::layout::{Instance, Layout, OffTrack};
-use vantare_ipc::relevo::OrdenSuplente;
+use vantare_ipc::relevo::{OrdenMotor, Tipos, bit};
 
 use super::lienzo::{Superficie, Taller};
 use super::mesa::{Cesion, Mesa, Turno};
@@ -344,8 +344,8 @@ impl Prueba {
         self.mesa
             .recuperar(self.ahora, || (layout.clone(), vec![PANTALLA]))?;
         self.mesa.repasar();
-        self.mesa.relevar(true);
-        self.mesa.pintar();
+        self.mesa.relevar(true, self.ahora);
+        self.mesa.pintar(self.ahora);
         Ok(())
     }
 
@@ -723,86 +723,201 @@ fn los_permisos_son_de_cada_widget_y_nada_viejo_vuelve() {
     assert!(p.al_dia(Kind::Delta));
 }
 
-/// Un programa actual que cede en cuanto se le pide.
+/// Un programa actual que da el acuse en el paso siguiente.
 #[derive(Default)]
 struct Acuerdo {
-    /// Si la ventana estaba escondida cuando se soltó, y qué pidió cada paso.
-    pasos: Vec<bool>,
+    /// Lo que se pidió en cada paso.
+    pasos: Vec<Tipos>,
     oculto: bool,
+    /// Ventanas que tienen que estar escondidas al soltar su tipo.
+    ventanas: Vec<(Tipos, Rc<RefCell<Ventana>>)>,
 }
 
-struct Enlace(Rc<RefCell<Acuerdo>>, bool);
+#[derive(Default)]
+struct Enlace {
+    acuerdo: Rc<RefCell<Acuerdo>>,
+    pedidos: Tipos,
+}
 
 impl Cesion for Enlace {
-    fn paso(&mut self, puede: bool, esconder: &mut dyn FnMut()) -> OrdenSuplente {
-        let mostrar = puede && self.1;
-        if !mostrar {
-            esconder();
+    fn paso(&mut self, puede: Tipos, esconder: &mut dyn FnMut(Tipos)) -> OrdenMotor {
+        let mostrar = puede & self.pedidos;
+        esconder(!mostrar);
+        self.pedidos = puede;
+        let mut a = self.acuerdo.borrow_mut();
+        for (tipo, v) in &a.ventanas {
+            assert!(
+                mostrar & tipo != 0 || !v.borrow().visible,
+                "suelta a la vista"
+            );
         }
-        self.1 = puede;
-        self.0.borrow_mut().pasos.push(puede);
-        OrdenSuplente {
-            reclamar: puede,
+        a.pasos.push(puede);
+        OrdenMotor {
+            tipos: puede,
+            edicion: 0,
             mostrar,
-            oculto: Some(self.0.borrow().oculto),
+            oculto: Some(a.oculto),
         }
     }
 }
 
+const REL: Tipos = bit(Kind::Relative);
+const DEL: Tipos = bit(Kind::Delta);
+const PED: Tipos = bit(Kind::Pedals);
+
+impl Prueba {
+    /// En producto, con todo cedido y a la vista.
+    fn cedida(tipos: &[Kind], derechos: bool) -> (Self, Rc<RefCell<Acuerdo>>) {
+        let acuerdo = Rc::<RefCell<Acuerdo>>::default();
+        let enlace = Enlace {
+            acuerdo: acuerdo.clone(),
+            pedidos: 0,
+        };
+        let mut p = Self::con(tipos, true, derechos, Some(Box::new(enlace)));
+        if derechos {
+            p.mesa.permisos(|_| true, 0.0);
+        }
+        p.pasa(1.0, Some(&foto())).expect("pinta escondido");
+        for puesto in &p.mesa.puestos {
+            let v = &puesto.lienzo.as_ref().expect("ventana").superficie.ventana;
+            assert!(!v.borrow().visible && v.borrow().lotes > 0);
+            let suya = (bit(puesto.tipo()), v.clone());
+            acuerdo.borrow_mut().ventanas.push(suya);
+        }
+        p.pasa(0.1, None).expect("reclama");
+        p.pasa(0.1, None).expect("acuse");
+        (p, acuerdo)
+    }
+
+    /// Qué tipos tienen todas sus ventanas a la vista. Nunca a medias.
+    fn a_la_vista(&self) -> Tipos {
+        let (mut si, mut no) = (0, 0);
+        for p in &self.mesa.puestos {
+            let ve = p
+                .lienzo
+                .as_ref()
+                .is_some_and(|l| l.superficie.ventana.borrow().visible);
+            *(if ve { &mut si } else { &mut no }) |= bit(p.tipo());
+        }
+        assert_eq!(si & no, 0, "un tipo a medias");
+        si
+    }
+}
+
 #[test]
-fn en_producto_solo_se_ensena_lo_cedido_y_se_suelta_al_fallar() {
-    let acuerdo = Rc::<RefCell<Acuerdo>>::default();
-    let enlace = Box::new(Enlace(acuerdo.clone(), false));
-    let mut p = Prueba::con(&TIPOS, true, false, Some(enlace));
-    // Lo que el programa actual no sabe ceder saldría dos veces.
-    assert_eq!(p.mesa.puestos.len(), 1);
-    p.pasa(1.0, Some(&foto())).expect("pinta escondido");
-    let v = p.ventana(Kind::Relative).expect("ventana");
-    assert!(!v.borrow().visible && v.borrow().lotes > 0);
-    p.pasa(0.1, None).expect("reclama");
-    p.pasa(0.1, None).expect("acuse");
-    assert!(v.borrow().visible);
+fn en_producto_se_ensena_lo_cedido_y_cada_tipo_se_suelta_solo() {
+    let (mut p, acuerdo) = Prueba::cedida(&TIPOS, false);
+    assert_eq!(p.a_la_vista(), REL | DEL | PED);
     // Un paso por vuelta: es el latido.
     let antes = acuerdo.borrow().pasos.len();
     p.pasa(0.1, None).expect("late");
     assert_eq!(acuerdo.borrow().pasos.len(), antes + 1);
-    // La tubería se cae: se esconde y se suelta.
-    p.mesa.relevar(false);
-    assert!(!v.borrow().visible);
-    assert_eq!(acuerdo.borrow().pasos.last(), Some(&false));
-    for _ in 0..3 {
-        p.pasa(0.1, None).expect("vuelve");
-    }
-    assert!(v.borrow().visible);
-    // Dos Relatives visibles: el actual no sabe ceder solo uno.
-    let mut layout = p.mesa.layout.clone();
-    let mut segundo = instancia(Kind::Relative);
-    segundo.id = "otro".into();
-    layout.instances.push(segundo);
-    p.cambiar(layout.clone(), false);
-    p.pasa(0.1, None).expect("suelta");
-    assert!(!v.borrow().visible);
-    layout.instances.pop();
-    p.cambiar(layout, false);
-    for _ in 0..3 {
-        p.pasa(0.1, None).expect("vuelve");
-    }
-    assert!(v.borrow().visible);
-    // Se pierde la ventana: se suelta en esa misma vuelta.
+    // El Delta falla: solo se suelta el suyo.
+    AVERIA.set(Averia::Modelo);
+    p.pasa(0.1, Some(&otra_foto(1))).expect("sigue");
+    assert_eq!(p.a_la_vista(), REL | PED);
+    assert_eq!(acuerdo.borrow().pasos.last(), Some(&(REL | PED)));
+    // La tubería se cae: se esconde y se suelta todo; al volver, vuelve.
+    p.mesa.relevar(false, p.ahora);
+    assert_eq!(p.a_la_vista(), 0);
+    assert_eq!(acuerdo.borrow().pasos.last(), Some(&0));
+    p.pasa(0.1, None).expect("vuelve");
+    p.pasa(0.1, None).expect("vuelve");
+    assert_eq!(p.a_la_vista(), REL | PED);
+    // Se pierde una ventana: se suelta en esa misma vuelta, y solo ese tipo.
+    let v = p.ventana(Kind::Pedals).expect("ventana");
     v.borrow_mut().perder = true;
-    let otra = otra_foto(2);
-    p.pasa(1.0, Some(&otra)).expect("pierde");
-    assert_eq!(acuerdo.borrow().pasos.last(), Some(&false));
+    p.pasa(1.0, Some(&otra_foto(2))).expect("pierde");
+    assert_eq!(p.a_la_vista(), REL);
+    assert_eq!(acuerdo.borrow().pasos.last(), Some(&REL));
+}
+
+#[test]
+fn un_modelo_malo_suelta_su_tipo_y_vuelve_al_arreglarse() {
+    let (mut p, _) = Prueba::cedida(&TIPOS, false);
+    AVERIA.set(Averia::ModeloMalo);
+    p.pasa(1.0, Some(&otra_foto(1))).expect("sigue");
+    assert_eq!(p.a_la_vista(), REL | PED);
+    AVERIA.set(Averia::Ninguna);
+    for n in 2..5 {
+        p.pasa(1.0, Some(&otra_foto(n))).expect("sigue");
+    }
+    assert_eq!(p.a_la_vista(), REL | DEL | PED);
+}
+
+#[test]
+fn perder_un_permiso_suelta_solo_ese_tipo() {
+    let (mut p, _) = Prueba::cedida(&TIPOS, true);
+    p.mesa.permisos(|t| t != Kind::Pedals, p.ahora);
+    p.pasa(0.1, None).expect("sigue");
+    assert_eq!(p.a_la_vista(), REL | DEL);
+    p.mesa.permisos(|_| true, p.ahora);
+    for n in 1..4 {
+        p.pasa(0.1, Some(&otra_foto(n))).expect("sigue");
+    }
+    assert_eq!(p.a_la_vista(), REL | DEL | PED);
+}
+
+/// Varios del mismo tipo los pinta todos el mismo programa.
+#[test]
+fn con_uno_averiado_se_sueltan_todos_los_de_su_tipo() {
+    let (mut p, acuerdo) = Prueba::cedida(&[Kind::Pedals, Kind::Delta, Kind::Pedals], true);
+    assert_eq!(p.a_la_vista(), DEL | PED);
+    let segunda = |p: &Prueba| {
+        let l = p.mesa.puestos.last().and_then(|p| p.lienzo.as_ref());
+        l.expect("ventana").superficie.ventana.clone()
+    };
+    segunda(&p).borrow_mut().perder = true;
+    p.pasa(0.1, Some(&otra_foto(1))).expect("sigue");
+    assert_eq!(p.a_la_vista(), DEL, "la otra se queda sola");
+    // Se recupera y vuelven las dos juntas.
+    for n in 2..6 {
+        p.pasa(1.0, Some(&otra_foto(n))).expect("sigue");
+    }
+    assert_eq!(p.a_la_vista(), DEL | PED);
+    // Una más del mismo tipo no suelta las que ya hay.
+    let mut layout = p.mesa.layout.clone();
+    let mut tercera = instancia(Kind::Pedals);
+    tercera.id = "tercera".into();
+    layout.instances.push(tercera);
+    let antes = acuerdo.borrow().pasos.len();
+    p.cambiar(layout.clone(), false);
+    p.pasa(0.1, Some(&foto())).expect("sigue");
+    assert_eq!(p.a_la_vista(), DEL | PED);
+    assert!(acuerdo.borrow().pasos[antes..].iter().all(|t| t & PED != 0));
+    // Fuera de las pantallas no la pinta nadie: no cuenta.
+    layout.instances[3].x = 9000.0;
+    p.cambiar(layout.clone(), false);
+    p.pasa(1.0, Some(&foto())).expect("sigue");
+    assert!(acuerdo.borrow().pasos.last().is_some_and(|t| t & PED != 0));
+    // Al quitarlas todas se suelta el tipo.
+    layout
+        .instances
+        .retain(|i| i.settings.kind() != Kind::Pedals);
+    p.cambiar(layout, false);
+    assert_eq!(acuerdo.borrow().pasos.last(), Some(&DEL));
+}
+
+/// Una instancia nueva que no llega a pintarse no deja su tipo a medias.
+#[test]
+fn una_instancia_nueva_que_no_arranca_suelta_su_tipo() {
+    let (mut p, _) = Prueba::cedida(&[Kind::Pedals], false);
+    p.mesa.taller.sin_grafica = true;
+    let mut layout = p.mesa.layout.clone();
+    let mut segunda = instancia(Kind::Pedals);
+    segunda.id = "segunda".into();
+    layout.instances.push(segunda);
+    p.cambiar(layout, false);
+    for _ in 0..6 {
+        p.pasa(0.1, Some(&foto())).expect("sigue");
+    }
+    let v = p.ventana(Kind::Pedals).expect("ventana");
+    assert!(!v.borrow().visible, "se queda a medias");
 }
 
 #[test]
 fn la_bandeja_del_programa_actual_esconde_todo() {
-    let acuerdo = Rc::<RefCell<Acuerdo>>::default();
-    let enlace = Box::new(Enlace(acuerdo.clone(), false));
-    let mut p = Prueba::con(&[Kind::Relative], true, false, Some(enlace));
-    for _ in 0..3 {
-        p.pasa(1.0, Some(&foto())).expect("vuelta");
-    }
+    let (mut p, acuerdo) = Prueba::cedida(&[Kind::Relative], false);
     let antes = p.lotes(Kind::Relative);
     acuerdo.borrow_mut().oculto = true;
     p.pasa(1.0, None).expect("vuelta");

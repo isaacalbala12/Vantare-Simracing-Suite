@@ -99,7 +99,7 @@ fn fabrica() -> windows::core::Result<IWICImagingFactory> {
     unsafe { CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER) }
 }
 
-fn leer(ruta: &Path, (ancho, alto): (u32, u32)) -> Result<Vec<u8>, String> {
+pub(super) fn leer(ruta: &Path, (ancho, alto): (u32, u32)) -> Result<Vec<u8>, String> {
     let mut bytes = vec![0; ancho as usize * alto as usize * 4];
     // SAFETY: `CopyPixels` recibe el largo del destino y no escribe más allá.
     unsafe {

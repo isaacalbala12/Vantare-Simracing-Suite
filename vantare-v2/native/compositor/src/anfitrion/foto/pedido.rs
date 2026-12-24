@@ -228,7 +228,9 @@ fn secuencia(filas: &str, raiz: &Path) -> Result<Vec<(u64, PathBuf)>, Fallo> {
             || archivo.contains(['\t', ':'])
             || !dentro
         {
-            return Err(Fallo::entrada("secuencia fuera de tope, de orden o de sitio"));
+            return Err(Fallo::entrada(
+                "secuencia fuera de tope, de orden o de sitio",
+            ));
         }
         entradas.push((ms, raiz.join(archivo)));
     }

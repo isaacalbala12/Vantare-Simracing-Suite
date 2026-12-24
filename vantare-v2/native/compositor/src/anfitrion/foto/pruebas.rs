@@ -5,6 +5,7 @@ use vantare_domain::SourceState;
 use vantare_domain::widget_settings::Kind;
 
 use super::*;
+use crate::escena::capas::{CapaId, Color, Dibujo, Operacion, Pintura, Rect};
 use crate::widgets::todos;
 
 struct Carpeta(PathBuf);
@@ -133,41 +134,69 @@ fn el_hueco_del_aviso_de_pausa_solo_sale_con_su_aviso() {
     );
 }
 
-/// En un PNG del motor sin convertir, ningún color pasa de su transparencia.
+/// Un círculo naranja al 50 %: por dentro y en el filo, el color es el mismo y
+/// solo cambia la transparencia.
 #[test]
 fn el_color_de_lo_semitransparente_sale_sin_multiplicar() {
     let c = Carpeta::nueva("color");
-    let salida = c.ruta("foto.png");
-    pedir(&[
-        "--widget",
-        "relative",
-        "--settings",
-        &c.dejar("a.json", "{}"),
-        "--snapshot",
-        &c.dejar("foto.json", ejemplo(Kind::Relative)),
-        "--output",
-        &salida,
-    ])
+    let lienzo = CapturaSoftware::nueva(Fuentes::Paquete).expect("WARP");
+    let (id, rect) = (
+        CapaId(1),
+        Rect {
+            x: 0.0,
+            y: 0.0,
+            ancho: 40.0,
+            alto: 40.0,
+        },
+    );
+    let lote = Lote {
+        operaciones: vec![
+            Operacion::Crear {
+                id,
+                padre: None,
+                orden: 0,
+            },
+            Operacion::Colocar { id, rect },
+            Operacion::Pintar {
+                id,
+                dibujos: vec![Dibujo::Rect {
+                    rect,
+                    radios: [20.0; 4],
+                    relleno: Some(Pintura::Solido(Color {
+                        r: 1.0,
+                        g: 0.5,
+                        b: 0.0,
+                        a: 0.5,
+                    })),
+                    borde: None,
+                }],
+            },
+        ],
+    };
+    let salida = c.0.join("foto.png");
+    png::publicar(&salida, (40, 40), |ruta| {
+        lienzo
+            .capturar_a_escala(&lote, Instante(0.0), (40, 40), 1.0, ruta)
+            .map_err(Fallo::captura)
+    })
     .expect("foto");
-    let _com = CapturaSoftware::nueva(Fuentes::Paquete).expect("COM");
-    let bgra = png::leer(Path::new(&salida), lados(&salida)).expect("PNG");
-    let medios: Vec<_> = bgra
+    let bgra = png::leer(&salida, (40, 40)).expect("PNG");
+    let centro = &bgra[(20 * 40 + 20) * 4..][..4];
+    assert!(
+        centro[2] >= 254 && centro[3].abs_diff(128) <= 1,
+        "{centro:?}"
+    );
+    // Con muy poca transparencia no quedan cifras para el color.
+    let filo: Vec<_> = bgra
         .chunks_exact(4)
-        .filter(|p| (1..255).contains(&p[3]))
+        .filter(|p| (30..120).contains(&p[3]))
         .collect();
-    let mayores = medios
-        .iter()
-        .filter(|p| p[..3].iter().any(|c| *c > p[3]))
-        .count();
-    assert!(
-        mayores > 20,
-        "{mayores} de {} píxeles a medias con su color",
-        medios.len()
-    );
-    assert!(
-        bgra.chunks_exact(4)
-            .all(|p| p[3] != 0 || p[..3] == [0, 0, 0])
-    );
+    assert!(filo.len() > 20, "{} píxeles de filo", filo.len());
+    for p in filo {
+        let bien = p[0] == 0 && p[1].abs_diff(128) <= 5 && p[2] >= 250;
+        assert!(bien, "{p:?}");
+    }
+    assert_eq!(bgra[..4], [0; 4], "fuera del círculo no hay nada");
 }
 
 #[test]
@@ -238,11 +267,18 @@ fn lo_que_no_vale_da_su_codigo_y_no_deja_foto() {
                 &c.dejar("i.json", ejemplo(Kind::Relative) + &grande(8 * 1024 * 1024)),
             ),
         ),
-        ("foto que es carpeta", ("--snapshot", &c.0.display().to_string())),
+        (
+            "foto que es carpeta",
+            ("--snapshot", &c.0.display().to_string()),
+        ),
     ] {
         assert_eq!(con(&[cambio]), 2, "{que}");
     }
-    assert_eq!(con(&[("--snapshot", "")]), 3, "sin datos no se inventa nada");
+    assert_eq!(
+        con(&[("--snapshot", "")]),
+        3,
+        "sin datos no se inventa nada"
+    );
     assert_eq!(con(&[("--output", &c.ruta("no/foto.png"))]), 5);
     let hecha = c.dejar("hecha.png", "OTRA FOTO");
     assert_eq!(con(&[("--output", &hecha)]), 5);
@@ -306,12 +342,18 @@ fn una_secuencia_se_mira_en_la_ultima_foto_y_no_sale_de_su_carpeta() {
     ] {
         assert_eq!(con(filas, &["--instance", "uno"]), Err(2), "{filas:?}");
     }
-    assert_eq!(con(&"0\tfoto.json\n".repeat(257), &["--instance", "uno"]), Err(2));
+    assert_eq!(
+        con(&"0\tfoto.json\n".repeat(257), &["--instance", "uno"]),
+        Err(2)
+    );
     assert_eq!(con(bien, &[]), Err(2), "hay dos y no se dice cuál");
     assert_eq!(con(bien, &["--instance", "tres"]), Err(2));
     assert_eq!(con(bien, &["--instance", "uno", "--at-ms", "399"]), Err(2));
     assert_eq!(
-        con(bien, &["--instance", "uno", "--at-ms", "500", "--motion", "true"]),
+        con(
+            bien,
+            &["--instance", "uno", "--at-ms", "500", "--motion", "true"]
+        ),
         Ok(())
     );
     assert_eq!(

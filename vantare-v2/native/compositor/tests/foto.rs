@@ -28,7 +28,10 @@ fn contesta_como_espera_el_hub() {
     std::fs::write(carpeta.join("ajustes.json"), "{}").expect("ajustes");
 
     let (codigo, texto) = foto(&carpeta, "delta", false);
-    assert_eq!((codigo, texto.split(' ').next()), (Some(3), Some("NO_DEMO")));
+    assert_eq!(
+        (codigo, texto.split(' ').next()),
+        (Some(3), Some("NO_DEMO"))
+    );
     let (codigo, texto) = foto(&carpeta, "nada", true);
     assert_eq!(
         (codigo, texto.split(' ').next()),

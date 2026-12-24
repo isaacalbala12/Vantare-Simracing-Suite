@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
-import type { Page } from "playwright-core";
+import type { Locator, Page } from "playwright-core";
 import type { HostToUi, UiToHost } from "../src/contract/generated/contract";
 import { axeClassic } from "./axe-classic";
 import { press, pressKey, until, visible } from "./wait-for";
@@ -18,6 +18,27 @@ const tab = (page: Page, name: string) =>
 const heading = (page: Page, name: string | RegExp) =>
   visible(page.getByRole("heading", { name }));
 const headline = /(vueltas|vuelta)\.$/;
+const PLAN_ORDER = [
+  "⋯Más acciones de archivo",
+  "Exportar",
+  "Calcular de nuevo",
+  "Aceptar propuesta",
+  "Estrategia",
+  "Arrastra la parada",
+  "Parada 1, vuelta 43",
+  "− 1 vuelta",
+  "Vuelta de la parada",
+  "+ 1 vuelta",
+  "Automático",
+  "Automático",
+];
+const RULES_ORDER = [
+  "Salida",
+  "Duración",
+  "Vueltas que vas a dar",
+  "Vuelta de formación",
+  "Depósito",
+];
 
 async function setup(page: Page, scheme: Scheme, zoom: number) {
   await page.addInitScript(
@@ -160,6 +181,7 @@ async function checkMenuEntry(
   await shot("ajustes-funciones-en-pruebas");
 }
 async function verify(page: Page, scene: string, scheme: Scheme) {
+  await uncut(page, scene);
   const scope = page.locator(".strategy-screen");
   assert.equal(await scope.getByRole("status").count(), 1, scene);
   assert.equal(
@@ -195,6 +217,87 @@ async function verify(page: Page, scene: string, scheme: Scheme) {
   );
 }
 
+// Nada se sale de la pantalla ni queda cortado. Los puntos suspensivos son a
+// propósito; lo que se desliza en vertical no está cortado.
+async function uncut(page: Page, scene: string) {
+  const cut = await page.evaluate(() => {
+    const screen = document.querySelector(".strategy-screen") as HTMLElement;
+    const area = screen.getBoundingClientRect();
+    const found: string[] = [];
+    const name = (node: Element) =>
+      `${node.tagName.toLowerCase()}.${String(node.className)} «${node.textContent?.trim().slice(0, 30)}»`;
+    for (const node of screen.querySelectorAll<HTMLElement>("*")) {
+      const box = node.getBoundingClientRect();
+      // lo de 1 px y lo aria-hidden con caja mínima son entradas ocultas
+      if (box.width <= 2 || box.height <= 2 || node.closest(".v-sr-only"))
+        continue;
+      const style = getComputedStyle(node);
+      // fuera: lo oculto a propósito (solo para lector o radios transparentes)
+      if (
+        style.textOverflow === "ellipsis" ||
+        style.visibility === "hidden" ||
+        style.opacity === "0" ||
+        node.closest(
+          '.strategy-file-state:is([data-state="saved"], [data-state="empty"])',
+        )
+      )
+        continue;
+      if (box.left < area.left - 1 || box.right > area.right + 1)
+        found.push(`fuera: ${name(node)}`);
+      const clips = /hidden|clip/.test(style.overflowX + style.overflowY);
+      if (
+        clips &&
+        (node.scrollWidth > node.clientWidth + 1 ||
+          (/hidden|clip/.test(style.overflowY) &&
+            node.scrollHeight > node.clientHeight + 1))
+      )
+        found.push(`cortado: ${name(node)}`);
+      // texto que no cabe en su botón, etiqueta o celda
+      if (
+        node.matches("button, label, th, td, summary, h1, h2") &&
+        node.scrollWidth > node.clientWidth + 1 &&
+        node.clientWidth > 0
+      )
+        found.push(`no cabe: ${name(node)}`);
+    }
+    return found;
+  });
+  assert.deepEqual(cut, [], `${scene}: se sale o se corta`);
+}
+
+// Recorre la pantalla con Tab: devuelve los nombres en orden y exige que cada
+// parada del foco se vea (el control o su etiqueta cambian al tenerlo).
+async function tabThrough(page: Page, from: Locator, stops: number) {
+  await from.focus();
+  const seen: string[] = [];
+  for (let i = 0; i < stops; i++) {
+    await page.keyboard.press("Tab");
+    const stop = await page.evaluate(() => {
+      const node = document.activeElement as HTMLElement;
+      const look = () =>
+        [node, node.parentElement, node.closest("label")]
+          .map((element) => {
+            if (!element) return "";
+            const s = getComputedStyle(element);
+            return [s.outlineStyle, s.outlineWidth, s.boxShadow, s.borderColor];
+          })
+          .join("|");
+      const focused = look();
+      node.blur();
+      const blurred = look();
+      node.focus({ focusVisible: true } as FocusOptions);
+      const label =
+        node.getAttribute("aria-label") ??
+        (node as HTMLInputElement).labels?.[0]?.textContent ??
+        node.textContent;
+      return { name: label?.trim() ?? "", visible: focused !== blurred };
+    });
+    assert(stop.visible, `sin foco visible: «${stop.name}»`);
+    seen.push(stop.name);
+  }
+  return seen;
+}
+
 async function openPlan(page: Page, base: string, scene: string) {
   await navigate(page, base, `strategy-${scene}`);
   await visible(page.locator(".strategy-screen h1"));
@@ -223,6 +326,14 @@ async function planFlow(
   await verify(page, "plan", scheme);
   if (width === 1440) await fits(page);
   await shot("plan");
+
+  // el orden del teclado: acciones, línea de paradas, tabla y panel
+  const order = await tabThrough(
+    page,
+    page.locator(".strategy-menu-name").locator("xpath=ancestor::button"),
+    12,
+  );
+  assert.deepEqual(order, PLAN_ORDER, "orden del teclado en el plan");
 
   // la parada se arrastra sobre la línea, también con el teclado
   const drag = page.getByRole("slider", { name: "Arrastra la parada" });
@@ -271,6 +382,10 @@ async function planFlow(
   await visible(page.getByRole("menu", { name: "Exportar el plan" }));
   await verify(page, "exportar", scheme);
   await page.keyboard.press("Escape");
+  await press(button(page, "Más acciones de archivo"));
+  await visible(page.getByRole("menu", { name: "Más acciones de archivo" }));
+  await verify(page, "menu-archivo", scheme);
+  await page.keyboard.press("Escape");
 }
 
 async function stateScenes(
@@ -292,6 +407,12 @@ async function stateScenes(
     await openPlan(page, base, scene);
     await verify(page, name, scheme);
     await shot(name);
+    const alert = page.locator(".strategy-alert summary");
+    if (await alert.count()) {
+      await pressKey(alert, "Enter");
+      await verify(page, `${name}-aviso`, scheme);
+      await pressKey(alert, "Enter");
+    }
   }
   await openPlan(page, base, "acceptedFujiList");
   await page.locator(".strategy-menu-name").click();
@@ -327,11 +448,23 @@ async function dataAndWizard(
   await press(button(page, "Continuar"));
   // el circuito se elige de la lista, con el teclado también
   const track = page.getByRole("combobox", { name: "Circuito" });
+  await visible(track);
+  assert.deepEqual(
+    await tabThrough(page, track, 3),
+    ["Clase o coche", "Atrás", "Continuar"],
+    "orden del teclado en el asistente",
+  );
   await track.selectOption("Fuji Speedway");
   await page.getByRole("textbox", { name: "Clase o coche" }).fill("Hypercar");
   await verify(page, "asistente", scheme);
   await press(button(page, "Continuar"));
   await verify(page, "asistente-reglas", scheme);
+  const rules = await tabThrough(
+    page,
+    page.getByRole("textbox", { name: "Nombre de la carrera" }),
+    5,
+  );
+  assert.deepEqual(rules, RULES_ORDER, "orden del teclado en las reglas");
   await shot("asistente-reglas");
 }
 

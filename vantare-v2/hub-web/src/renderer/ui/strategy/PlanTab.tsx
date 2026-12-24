@@ -176,9 +176,11 @@ function PlanAlert({ notes }: { notes: AlertNote[] }) {
         event.currentTarget.querySelector("summary")?.focus();
       }}
     >
-      <summary role={first.tone === "error" ? "alert" : undefined}>
+      <summary>
         <Icon name={first.tone === "info" ? "info" : "warn"} />
-        <span>{first.summary}</span>
+        <span role={first.tone === "error" ? "alert" : undefined}>
+          {first.summary}
+        </span>
       </summary>
       <div className="strategy-alert-body">
         {notes.map((note) => (

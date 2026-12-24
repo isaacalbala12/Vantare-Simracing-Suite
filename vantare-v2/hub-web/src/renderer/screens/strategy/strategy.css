@@ -65,11 +65,11 @@
   color: var(--h-accent-ink);
 }
 .strategy-alert summary::after {
-  content: "›";
+  content: "▸";
   color: var(--h-text-2);
 }
 .strategy-alert[open] summary::after {
-  rotate: 90deg;
+  content: "▾";
 }
 /* flota sobre la línea de paradas y la tabla, sin moverlas */
 .strategy-alert-body {

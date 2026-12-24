@@ -14,6 +14,7 @@
     // Estados independientes entre sí, no una máquina de estados.
     clippy::struct_excessive_bools
 )]
+mod confianza;
 // Esa variante no comprueba derechos.
 #[cfg_attr(feature = "desarrollo-sin-derechos", allow(dead_code))]
 mod derechos;

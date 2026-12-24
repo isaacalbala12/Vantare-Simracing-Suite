@@ -176,6 +176,8 @@ enum Averia {
 }
 
 thread_local! {
+    /// Milisegundos que tarda el Delta en cada modelo.
+    static TARDANZA: Cell<u64> = const { Cell::new(0) };
     static AVERIA: Cell<Averia> = const { Cell::new(Averia::Ninguna) };
     /// Qué foto ha recibido cada widget en su última llamada.
     static VISTAS: RefCell<Vec<(Kind, usize)>> = const { RefCell::new(Vec::new()) };
@@ -217,6 +219,9 @@ impl Widget for Doble {
     }
     fn modelo(&mut self, foto: &Snapshot, momento: Momento) -> Value {
         assert!(!self.averia(Averia::Modelo), "modelo");
+        if self.tipo == Kind::Delta {
+            std::thread::sleep(Duration::from_millis(TARDANZA.get()));
+        }
         VISTAS.with_borrow_mut(|v| v.push((self.tipo, std::ptr::from_ref(foto) as usize)));
         let mut m = self.dentro.modelo(foto, momento);
         if self.averia(Averia::ModeloMalo) {
@@ -309,6 +314,7 @@ impl Prueba {
         cesion: Option<Box<dyn Cesion>>,
     ) -> Self {
         AVERIA.set(Averia::Ninguna);
+        TARDANZA.set(0);
         VISTAS.with_borrow_mut(Vec::clear);
         let registro = Registro {
             texto: Rc::new(Texto::nuevo(Fuentes::Paquete).expect("DirectWrite")),
@@ -1057,6 +1063,107 @@ fn la_demanda_cuenta_todas_las_instancias_visibles() {
     assert!(pide(&layout).contains(Signal::Pedals));
     layout.instances[1].visible = false;
     assert_eq!(pide(&layout), vantare_ipc::Demand::default());
+}
+
+/// Uno que falla a ratos acaba con el programa actual, sin que se le siga
+/// calculando; con otra sesión u otros ajustes se le vuelve a dar.
+#[test]
+fn el_que_falla_a_ratos_se_retira_hasta_que_cambie_algo() {
+    let (mut p, _) = Prueba::cedida(&TIPOS, false);
+    let mut n = 0;
+    let mut pasa = |p: &mut Prueba, epoca: u64| {
+        n += 1;
+        let mut otra = (*otra_foto(n)).clone();
+        otra.epoch = epoca;
+        p.pasa(1.0, Some(&Arc::new(otra))).expect("sigue");
+    };
+    let falla = |p: &mut Prueba, pasa: &mut dyn FnMut(&mut Prueba, u64)| {
+        for _ in 0..3 {
+            AVERIA.set(Averia::ModeloMalo);
+            pasa(p, 3);
+            AVERIA.set(Averia::Ninguna);
+            for _ in 0..13 {
+                pasa(p, 3);
+            }
+        }
+    };
+    let epoca = foto().epoch;
+    assert_eq!(epoca, 3);
+    falla(&mut p, &mut pasa);
+    assert_eq!(p.a_la_vista(), REL | PED, "se le sigue dando");
+    VISTAS.with_borrow_mut(Vec::clear);
+    pasa(&mut p, 3);
+    let calculados = VISTAS.with_borrow(|v| v.iter().any(|(t, _)| *t == Kind::Delta));
+    assert!(!calculados, "se calcula para nadie");
+    for _ in 0..3 {
+        pasa(&mut p, 4);
+    }
+    assert_eq!(p.a_la_vista(), REL | DEL | PED, "otra sesión");
+}
+
+/// El lento se apaga en dos fotos y lo suyo vuelve; los demás, como si nada.
+#[test]
+fn el_lento_se_apaga_y_su_tipo_vuelve_al_programa_actual() {
+    let (mut p, acuerdo) = Prueba::cedida(&TIPOS, false);
+    TARDANZA.set(300);
+    for n in 1..5 {
+        p.pasa(0.1, Some(&otra_foto(n))).expect("sigue");
+    }
+    assert!(p.apagado(Kind::Delta));
+    assert_eq!(p.a_la_vista(), REL | PED);
+    assert_eq!(acuerdo.borrow().pasos.last(), Some(&(REL | PED)));
+    let reloj = Instant::now();
+    p.pasa(0.1, Some(&otra_foto(9))).expect("sigue");
+    assert!(reloj.elapsed() < Duration::from_millis(250));
+    // Uno que se atasca de verdad, a la primera.
+    let (mut p, _) = Prueba::cedida(&TIPOS, false);
+    TARDANZA.set(1050);
+    p.pasa(0.1, Some(&otra_foto(1))).expect("sigue");
+    assert!(p.apagado(Kind::Delta) && p.a_la_vista() == REL | PED);
+}
+
+/// Oculto mientras se corre y en pausa al volver: la tabla es la de la pausa, no
+/// la de antes de ocultarse.
+#[test]
+fn al_volver_de_estar_oculto_se_ensena_lo_ultimo() {
+    let mut p = Prueba::nueva(&[Kind::Relative]);
+    p.mesa.oculto = true;
+    for n in 1..4 {
+        p.pasa(1.0, Some(&otra_foto(n))).expect("sigue");
+    }
+    let mut pausa = (*otra_foto(3)).clone();
+    pausa.state.source_state = vantare_domain::SourceState::Paused;
+    p.pasa(1.0, Some(&Arc::new(pausa.clone()))).expect("pausa");
+    p.mesa.oculto = false;
+    p.pasa(1.0, None).expect("vuelve");
+    let ensena = p.mesa.puestos[0].tabla().expect("tabla").clone();
+    let mut w = (widgets::relative::DEFINICION.nuevo)();
+    let momento = |ahora| Momento {
+        ahora,
+        zoom: 1.0,
+        reducido: false,
+    };
+    w.modelo(&otra_foto(3), momento(0.0));
+    let debe = w.modelo(&pausa, momento(5.0));
+    assert_eq!(ensena["filas"], debe["filas"]);
+    assert_eq!(ensena["pausa"], true);
+}
+
+/// Perder la gráfica con muchas ventanas: se late al abrir cada una.
+#[test]
+fn rehacer_muchas_ventanas_sigue_latiendo() {
+    let muchas = [[Kind::Pedals; 6], [Kind::Delta; 6]].concat();
+    let (mut p, acuerdo) = Prueba::cedida(&muchas, false);
+    p.mesa.perder_todas("prueba");
+    let antes = acuerdo.borrow().pasos.len();
+    p.pasa(1.0, Some(&otra_foto(1))).expect("se rehacen");
+    let pasos = acuerdo.borrow().pasos.len() - antes;
+    assert!(pasos > 12, "{pasos} latidos para 12 ventanas");
+    // No ha sido culpa de ningún widget: vuelven sin castigo.
+    for n in 2..4 {
+        p.pasa(0.1, Some(&otra_foto(n))).expect("sigue");
+    }
+    assert_eq!(p.a_la_vista(), DEL | PED);
 }
 
 mod revision3_anfitrion;

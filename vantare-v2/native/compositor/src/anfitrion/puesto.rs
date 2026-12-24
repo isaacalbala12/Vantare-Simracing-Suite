@@ -5,11 +5,12 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use serde_json::{Value, json};
-use vantare_domain::Snapshot;
 use vantare_domain::format::{Language, Preferences, waiting_text};
 use vantare_domain::widget_settings::{Kind, Settings};
+use vantare_domain::{Snapshot, SourceState};
 use vantare_ipc::layout::{Instance, Layout};
 
+use super::confianza::{Confianza, Lentitud, Paso};
 use super::lienzo::{Fallo, Lienzo, Superficie, Taller, grafica};
 use crate::datos::conducta::{self, Cambio, Contenido, REINTENTO_S, Ritmo, Salud};
 use crate::datos::disposicion::{self, Monitor, Sitio};
@@ -62,8 +63,25 @@ pub struct Puesto<S> {
     /// La última foto recibida manda en la visibilidad; la pintada, en la
     /// tabla, a la frecuencia elegida para el widget.
     ultima: Option<Arc<Snapshot>>,
+    /// La última en marcha: sin ella, al volver de estar oculto en pausa se
+    /// vería la tabla de antes de ocultarse.
+    viva: Option<Arc<Snapshot>>,
     foto: Option<Arc<Snapshot>>,
     tabla: Option<Value>,
+    /// Se ve algo de este widget; si no, ni se calcula ni se pinta.
+    visible: bool,
+    /// Hay foto o ajustes que la tabla todavía no recoge.
+    sin_calcular: bool,
+    /// Cuándo se calculó por última vez.
+    calculado: f64,
+    /// Ya se ha pintado oculto: no hay más que hacer hasta que se vea.
+    escondido: bool,
+    confianza: Confianza,
+    /// Época y sesión: en otra se le vuelve a dar confianza.
+    sesion: Option<(u64, u64)>,
+    lentitud: Lentitud,
+    /// Lo que ha tardado en esta vuelta.
+    tarda: f64,
     permitido: bool,
     reducido: bool,
     pub pendiente: bool,
@@ -113,8 +131,17 @@ impl<S: Superficie> Puesto<S> {
             dentro: false,
             ritmo: Ritmo::default(),
             ultima: None,
+            viva: None,
             foto: None,
             tabla: None,
+            visible: false,
+            sin_calcular: false,
+            calculado: f64::MIN,
+            escondido: false,
+            confianza: Confianza::default(),
+            sesion: None,
+            lentitud: Lentitud::default(),
+            tarda: 0.0,
             permitido,
             reducido,
             pendiente: true,
@@ -138,6 +165,11 @@ impl<S: Superficie> Puesto<S> {
     #[cfg(test)]
     pub fn estado(&self) -> &'static str {
         self.estado
+    }
+
+    #[cfg(test)]
+    pub fn tabla(&self) -> Option<&Value> {
+        self.tabla.as_ref()
     }
 
     pub fn apagado(&self) -> bool {
@@ -164,9 +196,14 @@ impl<S: Superficie> Puesto<S> {
             self.instancia.id
         );
         (self.widget, self.lienzo) = (None, None);
-        (self.tabla, self.foto, self.ultima) = (None, None, None);
+        self.olvidar();
         self.fallo = None;
         self.salud = Salud::default();
+    }
+
+    fn olvidar(&mut self) {
+        (self.tabla, self.foto, self.ultima, self.viva) = (None, None, None, None);
+        self.sin_calcular = false;
     }
 
     fn con_widget<R>(&mut self, usar: impl FnOnce(&mut dyn Widget) -> R) -> Option<R> {
@@ -193,22 +230,107 @@ impl<S: Superficie> Puesto<S> {
             self.tabla = None;
             return;
         };
+        self.pendiente = true;
+        self.sin_calcular = !self.visible;
+        if !self.visible {
+            return;
+        }
         let momento = Momento {
             ahora,
             zoom: self.sitio.zoom,
             reducido: self.reducido,
         };
+        let reloj = Instant::now();
         self.tabla = self.con_widget(|w| w.modelo(&foto, momento));
-        self.pendiente = true;
+        self.calculado = ahora;
+        self.tarda += reloj.elapsed().as_secs_f64();
     }
 
-    pub fn llega(&mut self, nueva: &Arc<Snapshot>, layout: &Layout, ahora: f64, instante: Instant) {
-        if self.apagado() {
+    /// Si se ve ahora mismo. Al volver a verse se pone al día: primero con la
+    /// última foto en marcha, un segundo atrás para que no destelle lo que pasó
+    /// mientras no se veía.
+    fn mirar(&mut self, e: Escaparate<'_>, ahora: f64) {
+        let visible = !e.oculto
+            && self.dentro
+            && conducta::contenido(e.producto, self.permitido) != Contenido::Nada
+            && disposicion::se_ve(&self.instancia, e.layout, self.ultima.as_deref());
+        let vuelve = visible && !self.visible;
+        self.visible = visible;
+        if vuelve && self.sin_calcular {
+            if let Some(viva) = self.viva.clone().filter(|_| self.permitido) {
+                let momento = Momento {
+                    ahora: (ahora - 1.0).max(self.calculado),
+                    zoom: self.sitio.zoom,
+                    reducido: self.reducido,
+                };
+                self.con_widget(|w| w.modelo(&viva, momento));
+            }
+            self.calcular(ahora);
+        }
+    }
+
+    /// Lo tiene el programa actual para el resto de la sesión.
+    pub fn retirado(&self) -> bool {
+        self.confianza.agotada()
+    }
+
+    /// Se puede pedir: no acaba de fallar.
+    pub fn de_fiar(&self, ahora: f64) -> bool {
+        self.confianza.hay(ahora)
+    }
+
+    /// Ha dejado de pintar bien, y no por culpa de la gráfica de todos.
+    pub fn tropezar(&mut self, ahora: f64) {
+        if self.confianza.tropezar(ahora) {
+            eprintln!(
+                "{}: falla una y otra vez; se queda con el programa actual hasta que cambien \
+                 sus ajustes o la sesión",
+                self.instancia.id
+            );
+        }
+    }
+
+    /// Lo que ha tardado en esta vuelta: si frena a los demás, se apaga.
+    pub fn cronometrar(&mut self) {
+        let tarda = std::mem::take(&mut self.tarda);
+        if tarda == 0.0 || self.apagado() {
+            return;
+        }
+        match self.lentitud.anotar(tarda) {
+            Paso::Bien => {}
+            Paso::Aviso => eprintln!(
+                "{}: va lento ({:.0} ms en una foto) y frena a los demás",
+                self.instancia.id,
+                tarda * 1000.0
+            ),
+            Paso::Apagar => {
+                self.apagar(&format!("va lento: {:.0} ms en una foto", tarda * 1000.0));
+            }
+        }
+    }
+
+    pub fn llega(
+        &mut self,
+        nueva: &Arc<Snapshot>,
+        e: Escaparate<'_>,
+        ahora: f64,
+        instante: Instant,
+    ) {
+        let layout = e.layout;
+        let sesion = (nueva.epoch, nueva.state.session.id.0);
+        if self.sesion.replace(sesion).is_some_and(|s| s != sesion) {
+            self.confianza = Confianza::default();
+        }
+        if self.apagado() || self.retirado() && e.producto {
             return;
         }
         let cambia = disposicion::se_ve(&self.instancia, layout, Some(nueva))
             != disposicion::se_ve(&self.instancia, layout, self.ultima.as_deref());
         self.ultima = Some(nueva.clone());
+        if nueva.state.source_state == SourceState::Live {
+            self.viva = Some(nueva.clone());
+        }
+        self.mirar(e, ahora);
         if self.permitido
             && self
                 .ritmo
@@ -235,6 +357,10 @@ impl<S: Superficie> Puesto<S> {
         }
         self.instancia.clone_from(instancia);
         self.prefs = prefs;
+        if otros {
+            self.confianza = Confianza::default();
+            self.lentitud = Lentitud::default();
+        }
         if self.apagado() {
             if !otros {
                 return;
@@ -294,7 +420,7 @@ impl<S: Superficie> Puesto<S> {
             self.calcular(ahora);
         } else {
             // Nada de antes vuelve a verse al recuperarlos.
-            (self.tabla, self.foto, self.ultima) = (None, None, None);
+            self.olvidar();
             if !self.apagado() {
                 self.estrenar();
             }
@@ -329,6 +455,7 @@ impl<S: Superficie> Puesto<S> {
     /// La ventana se ha perdido. Devuelve si hay que sospechar de la gráfica.
     pub fn perder(&mut self, ahora: f64) -> bool {
         self.lienzo = None;
+        self.escondido = false;
         self.salud.perdida(ahora);
         self.perdidas += 1;
         self.perdidas == SOSPECHA
@@ -353,6 +480,7 @@ impl<S: Superficie> Puesto<S> {
                 lienzo.superficie.opacidad(self.instancia.opacity);
                 self.lienzo = Some(lienzo);
                 (self.pendiente, self.rehacer) = (true, !propia);
+                self.escondido = false;
             }
             Some(Err(Fallo::Grafica(e) | Fallo::Modelo(e))) => {
                 eprintln!("{}: sin ventana: {e}", self.instancia.id);
@@ -425,10 +553,7 @@ impl<S: Superficie> Puesto<S> {
     fn escaparate(&mut self, e: Escaparate<'_>) -> Option<Value> {
         let idioma = self.prefs.language;
         let contenido = conducta::contenido(e.producto, self.permitido);
-        let visible = !e.oculto
-            && self.dentro
-            && contenido != Contenido::Nada
-            && disposicion::se_ve(&self.instancia, e.layout, self.ultima.as_deref());
+        let visible = self.visible;
         let estado = match (self.permitido, visible) {
             (false, _) => "sin acceso: abre Vantare e inicia sesión",
             (true, false) => "oculto (disposición, sesión, fuera de pista o sin mostrar)",
@@ -453,8 +578,12 @@ impl<S: Superficie> Puesto<S> {
 
     /// Pinta si hay algo pendiente. Un pánico al pintar puede haber dejado una
     /// superficie a medias en la gráfica común: se cambia.
-    pub fn pintar(&mut self, e: Escaparate<'_>, taller: &mut impl Taller) -> Pintado {
-        if self.lienzo.is_none() || !std::mem::take(&mut self.pendiente) {
+    pub fn pintar(&mut self, e: Escaparate<'_>, taller: &mut impl Taller, ahora: f64) -> Pintado {
+        if self.lienzo.is_none() || self.retirado() && e.producto {
+            return Pintado::Bien;
+        }
+        self.mirar(e, ahora);
+        if !std::mem::take(&mut self.pendiente) || self.escondido && !self.visible {
             return Pintado::Bien;
         }
         let Some(m) = self.escaparate(e) else {
@@ -463,6 +592,8 @@ impl<S: Superficie> Puesto<S> {
         if self.salud.repetido(&m) {
             return Pintado::Bien;
         }
+        let (bien, estreno) = (self.salud.puede_reclamar(), self.rehacer);
+        let reloj = Instant::now();
         let hecho = catch_unwind(AssertUnwindSafe(|| {
             let (Some(l), Some(w)) = (&mut self.lienzo, &self.widget) else {
                 return Ok(());
@@ -474,15 +605,23 @@ impl<S: Superficie> Puesto<S> {
                 l.pintar(&m)
             }
         }));
+        // Rehacerlo entero o estrenarlo cuesta más, y no se repite.
+        if bien && !estreno {
+            self.tarda += reloj.elapsed().as_secs_f64();
+        }
         match hecho {
             Ok(Ok(())) => {
                 self.rehacer = false;
+                self.escondido = !self.visible;
                 self.perdidas = 0;
                 self.salud.pintado();
                 return Pintado::Bien;
             }
             // Se conserva lo último bueno, que ya no está al día.
             Ok(Err(Fallo::Modelo(e))) => {
+                if bien {
+                    self.tropezar(ahora);
+                }
                 if self.salud.rechazado(&m) {
                     eprintln!(
                         "{}: modelo rechazado; se conserva lo anterior: {e}",
@@ -504,9 +643,13 @@ impl<S: Superficie> Puesto<S> {
         let Some(l) = &mut self.lienzo else {
             return Pintado::Bien;
         };
+        let bien = self.salud.puede_reclamar();
         match catch_unwind(AssertUnwindSafe(|| l.avanzar(t))) {
             Ok(Ok(())) => return Pintado::Bien,
             Ok(Err(Fallo::Modelo(e))) => {
+                if bien {
+                    self.tropezar(t.0);
+                }
                 if self.salud.rechazado(&Value::Null) {
                     eprintln!(
                         "{}: fotograma rechazado; se conserva lo anterior: {e}",

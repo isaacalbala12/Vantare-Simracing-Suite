@@ -44,12 +44,16 @@ pub struct Mesa<T: Taller> {
     orden: OrdenMotor,
     /// La tubería sigue viva y habla la misma versión.
     datos: bool,
+    latido: Instant,
     /// Lo que dice la bandeja del programa actual; manda sobre `oculto`.
     oculto_actual: Option<bool>,
     pub oculto: bool,
     reducido: bool,
     ultima: Option<Arc<Snapshot>>,
 }
+
+/// Más que esto sin latir dentro de una vuelta, y se late entre widgets.
+const LATIDO_S: f64 = 0.25;
 
 fn esconder<S: Superficie>(puestos: &mut [Puesto<S>], tipos: Tipos) {
     for p in puestos.iter_mut().filter(|p| tipos & bit(p.tipo()) != 0) {
@@ -80,6 +84,7 @@ impl<T: Taller> Mesa<T> {
             cesion,
             orden: OrdenMotor::default(),
             datos: false,
+            latido: Instant::now(),
             oculto_actual: None,
             oculto: false,
             reducido: false,
@@ -138,8 +143,13 @@ impl<T: Taller> Mesa<T> {
 
     pub fn llega(&mut self, foto: &Arc<Snapshot>, ahora: f64, instante: Instant) {
         self.ultima = Some(foto.clone());
+        let e = Escaparate {
+            layout: &self.layout,
+            producto: self.producto,
+            oculto: self.oculto_actual.unwrap_or(self.oculto),
+        };
         for p in &mut self.puestos {
-            p.llega(foto, &self.layout, ahora, instante);
+            p.llega(foto, e, ahora, instante);
         }
     }
 
@@ -205,11 +215,19 @@ impl<T: Taller> Mesa<T> {
         ahora: f64,
         mut mirar: impl FnMut() -> (Layout, Vec<Monitor>),
     ) -> Result<(), String> {
+        // Si caen todas a la vez es la gráfica, no ellos.
+        let es_suya = self
+            .puestos
+            .iter()
+            .any(|p| p.lienzo.is_some() && p.fallo.is_none());
         for i in 0..self.puestos.len() {
             let Some(e) = self.puestos[i].fallo.take() else {
                 continue;
             };
             eprintln!("{}: ventana perdida: {e}", self.puestos[i].instancia.id);
+            if es_suya {
+                self.puestos[i].tropezar(ahora);
+            }
             // Primero se suelta, con la ventana escondida, y después se cierra.
             self.puestos[i].salud.perdida(ahora);
             self.relevar(self.datos, ahora);
@@ -223,7 +241,8 @@ impl<T: Taller> Mesa<T> {
             (self.layout, self.monitores) = mirar();
             let prefs = self.layout.preferences;
             let a_la_vista = self.cesion.is_none();
-            for p in &mut self.puestos {
+            for i in 0..self.puestos.len() {
+                let p = &mut self.puestos[i];
                 if !p.quiere_ventana(ahora) {
                     continue;
                 }
@@ -236,6 +255,8 @@ impl<T: Taller> Mesa<T> {
                     p.disponer(instancia, prefs, &self.monitores, false, ahora);
                 }
                 p.abrir(&mut self.taller, ahora, a_la_vista);
+                // Con muchas, abrirlas todas puede pasar del plazo del latido.
+                self.relevar(self.datos, ahora);
             }
             // Ninguna se abre: el siguiente intento, con otra gráfica.
             if !self.hay_ventana() {
@@ -275,7 +296,7 @@ impl<T: Taller> Mesa<T> {
                 .iter()
                 .filter(|p| p.tipo() == **tipo && p.instancia.visible);
             for p in visibles {
-                let bien = p.puede_reclamar();
+                let bien = p.puede_reclamar() && p.de_fiar(ahora);
                 alguna |= bien;
                 // Una instancia más de un tipo ya cedido: su ventana llega ahora.
                 if !(bien || p.sin_pantalla() || cedido && p.estrenandose(ahora)) {
@@ -292,6 +313,7 @@ impl<T: Taller> Mesa<T> {
     /// `datos`: la tubería sigue viva y habla la misma versión.
     pub fn relevar(&mut self, datos: bool, ahora: f64) -> bool {
         self.datos = datos;
+        self.latido = Instant::now();
         let puede = if datos { self.puede(ahora) } else { 0 };
         let Some(cesion) = &mut self.cesion else {
             return false;
@@ -306,16 +328,29 @@ impl<T: Taller> Mesa<T> {
         orden.tipos != orden.mostrar && orden.oculto.is_some()
     }
 
+    /// Late entre un widget y otro si la vuelta se alarga: rehacer muchas
+    /// ventanas a la vez no es estar colgado.
+    fn latir(&mut self, ahora: f64) {
+        if self.latido.elapsed().as_secs_f64() > LATIDO_S {
+            self.relevar(self.datos, ahora);
+        }
+    }
+
     /// Pinta lo pendiente y, después, enseña: nunca sale contenido viejo.
     pub fn pintar(&mut self, ahora: f64) {
-        let e = Escaparate {
-            layout: &self.layout,
-            producto: self.producto,
-            oculto: self.oculto_actual.unwrap_or(self.oculto),
-        };
         let mut atrasado = false;
-        for p in &mut self.puestos {
-            atrasado |= p.pintar(e, &mut self.taller) == Pintado::Atrasado;
+        for i in 0..self.puestos.len() {
+            let e = Escaparate {
+                layout: &self.layout,
+                producto: self.producto,
+                oculto: self.oculto_actual.unwrap_or(self.oculto),
+            };
+            let p = &mut self.puestos[i];
+            let vivia = !p.apagado();
+            atrasado |= p.pintar(e, &mut self.taller, ahora) == Pintado::Atrasado;
+            p.cronometrar();
+            atrasado |= vivia && p.apagado();
+            self.latir(ahora);
         }
         if atrasado {
             self.relevar(self.datos, ahora);

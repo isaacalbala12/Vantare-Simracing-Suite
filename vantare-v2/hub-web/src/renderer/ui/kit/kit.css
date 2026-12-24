@@ -289,6 +289,10 @@
   white-space: nowrap;
   transition: none;
 }
+/* En claro, un borde que se distinga del panel (#2446). */
+[data-scheme="light"] .h .v-button--neutral {
+  border-color: var(--control-edge);
+}
 .h .v-button-label {
   gap: 7px;
 }

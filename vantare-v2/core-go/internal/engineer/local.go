@@ -88,9 +88,9 @@ func (d *settingsDocument) read() error {
 }
 
 type stamp struct {
-	modified time.Time
-	size     int64
-	ok       bool
+	dir, name string
+	modified  time.Time
+	size      int64
 }
 
 // Local aplica los ajustes y publica engineer-status.json; un fallo local no
@@ -186,14 +186,12 @@ func (l *Local) Poll(radio *Radio, output io.Writer) error {
 func (l *Local) scan() {
 	var stamps []stamp
 	if l.clips != "" {
-		for locale := range localeCodes {
-			for _, intent := range Intents {
-				for _, name := range clipNames(Locale(locale), intent) {
-					var s stamp
-					if info, err := os.Stat(filepath.Join(l.clips, name)); err == nil {
-						s = stamp{info.ModTime(), info.Size(), true}
-					}
-					stamps = append(stamps, s)
+		// Listar las carpetas son cinco llamadas; preguntar por cada archivo, 170.
+		for _, dir := range append([]string{"."}, localeCodes[:]...) {
+			entries, _ := os.ReadDir(filepath.Join(l.clips, dir)) // sin carpeta no hay clips
+			for _, entry := range entries {
+				if info, err := entry.Info(); err == nil && !info.IsDir() {
+					stamps = append(stamps, stamp{dir, info.Name(), info.ModTime(), info.Size()})
 				}
 			}
 		}

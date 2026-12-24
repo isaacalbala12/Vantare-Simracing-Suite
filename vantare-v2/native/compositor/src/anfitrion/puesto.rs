@@ -444,7 +444,9 @@ impl<S: Superficie> Puesto<S> {
             let real = self.lienzo.as_ref().and_then(|l| l.superficie.sitio_real());
             cambio = conducta::tras_pantallas(cambio, real, nuevo);
         }
-        let version = self.con_widget(|w| w.version_de_receta()).unwrap_or_default();
+        let version = self
+            .con_widget(|w| w.version_de_receta())
+            .unwrap_or_default();
         self.rehacer |= cambio == Cambio::Rehacer || self.version != version;
         self.version = version;
         if let Some(l) = &mut self.lienzo {

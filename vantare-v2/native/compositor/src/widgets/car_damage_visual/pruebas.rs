@@ -76,8 +76,7 @@ fn intacta() -> Snapshot {
     d.part_detached = Reliable(false);
     d.wheels_detached = Reliable([false; 4]);
     d.repair_s = Reliable(0.0);
-    d.vehicle_file =
-        VehicleFile::new("99_99_PRUEBA").map_or(Unavailable, Reliable);
+    d.vehicle_file = VehicleFile::new("99_99_PRUEBA").map_or(Unavailable, Reliable);
     foto.state.player = Some(jugador);
     foto
 }
@@ -168,11 +167,9 @@ fn textos(lote: &Lote) -> Vec<(String, f32, f32)> {
                 texto,
                 fuente,
                 ..
-            } if !texto.is_empty() => Some((
-                texto.clone(),
-                medidor.medir(texto, fuente).0,
-                caja.ancho,
-            )),
+            } if !texto.is_empty() => {
+                Some((texto.clone(), medidor.medir(texto, fuente).0, caja.ancho))
+            }
             _ => None,
         })
         .collect()
@@ -243,7 +240,10 @@ fn sin_danos_no_se_escribe_nada() {
 #[test]
 fn cada_zona_pinta_su_tramo() {
     let mut w = widget();
-    let m = w.modelo(&con(|d| d.zones = Reliable([0, 1, 2, 0, 1, 2, 9, 0])), en(0.0));
+    let m = w.modelo(
+        &con(|d| d.zones = Reliable([0, 1, 2, 0, 1, 2, 9, 0])),
+        en(0.0),
+    );
     for (i, nivel) in [
         "nada", "toque", "fuerte", "nada", "toque", "fuerte", "fuerte", "nada",
     ]
@@ -284,9 +284,8 @@ fn barras_de_suspension() {
 
 #[test]
 fn debajo_del_coche() {
-    let dice = |f: &Snapshot, lengua| {
-        widget_en(&fabrica(), lengua).modelo(f, en(0.0))["abajo"].clone()
-    };
+    let dice =
+        |f: &Snapshot, lengua| widget_en(&fabrica(), lengua).modelo(f, en(0.0))["abajo"].clone();
     assert_eq!(dice(&golpe(), Language::Es), "48 s");
     assert_eq!(dice(&toque(), Language::Es), "12 s");
     // 0 segundos o sin ellos, con daños: la gravedad, nunca «0 s».
@@ -332,19 +331,35 @@ fn se_abre_solo_al_empeorar_un_dano() {
     for (que, peor) in [
         ("aero", con(|d| d.aero = Reliable(0.9))),
         ("carrocería", con(|d| d.body = Reliable(0.9))),
-        ("suspensión", con(|d| d.suspension_wheels = Reliable([1.0, 1.0, 0.8, 1.0]))),
+        (
+            "suspensión",
+            con(|d| d.suspension_wheels = Reliable([1.0, 1.0, 0.8, 1.0])),
+        ),
         ("zona", toque()),
         ("pieza", con(|d| d.part_detached = Reliable(true))),
-        ("rueda", con(|d| d.wheels_detached = Reliable([true, false, false, false]))),
+        (
+            "rueda",
+            con(|d| d.wheels_detached = Reliable([true, false, false, false])),
+        ),
     ] {
         assert!(abre(&base, &peor), "{que}");
         assert!(!abre(&peor, &peor), "{que} sin cambios");
         assert!(!abre(&peor, &base), "{que} reparado");
     }
-    assert!(!abre(&base, &con(|d| d.tyre_wear = [Reliable(0.1); 4])), "gomas");
-    assert!(!abre(&base, &con(|d| d.repair_s = Reliable(20.0))), "segundos");
+    assert!(
+        !abre(&base, &con(|d| d.tyre_wear = [Reliable(0.1); 4])),
+        "gomas"
+    );
+    assert!(
+        !abre(&base, &con(|d| d.repair_s = Reliable(20.0))),
+        "segundos"
+    );
     // Al entrar, el coche puede venir ya dañado.
-    assert_eq!(widget().modelo(&golpe(), en(0.0))["abierto"], false, "al entrar");
+    assert_eq!(
+        widget().modelo(&golpe(), en(0.0))["abierto"],
+        false,
+        "al entrar"
+    );
     let mut otra = golpe();
     otra.state.session.id.0 += 1;
     assert!(!abre(&base, &otra), "otra sesión");
@@ -445,9 +460,16 @@ fn un_hueco_largo_borra_y_al_volver_no_abre() {
         t += 0.5;
         m = w.modelo(&sin_servicio(), en(t));
     }
-    assert_eq!((&m["di"], &m["aero"], &m["abajo"]), (&json!("—"), &json!("—"), &json!("")));
+    assert_eq!(
+        (&m["di"], &m["aero"], &m["abajo"]),
+        (&json!("—"), &json!("—"), &json!(""))
+    );
     assert_eq!(m["con_foto"], true, "el coche sigue siendo el mismo");
-    assert_eq!(w.modelo(&golpe(), en(t + 0.5))["abierto"], false, "datos viejos");
+    assert_eq!(
+        w.modelo(&golpe(), en(t + 0.5))["abierto"],
+        false,
+        "datos viejos"
+    );
     // También si nadie ha mirado en un rato.
     let mut w = widget();
     w.modelo(&intacta(), en(0.0));
@@ -556,7 +578,10 @@ fn con_foto_sin_foto_y_con_otro_coche() {
     let mut w = widget();
     let sin_fichero = con(|d| d.vehicle_file = Unavailable);
     let m = w.modelo(&sin_fichero, en(0.0));
-    assert_eq!((&m["con_foto"], &m["sin_foto"]), (&json!(false), &json!(true)));
+    assert_eq!(
+        (&m["con_foto"], &m["sin_foto"]),
+        (&json!(false), &json!(true))
+    );
     let antes = w.version_de_receta();
     let m = w.modelo(&intacta(), en(0.5));
     assert_eq!(m["con_foto"], true);
@@ -683,13 +708,20 @@ fn fichero(nombre: &str, bytes: &[u8]) -> PathBuf {
 #[test]
 fn del_zip_solo_su_entrada_y_uno_roto_no_es_un_error() {
     let pedido = foto::nombre_en_el_zip(VehicleFile::new("99_PRUEBA").expect("nombre"));
-    assert_eq!(pedido, "start/images/cars/topDownRotated/99_PRUEBA_topDown.webp");
+    assert_eq!(
+        pedido,
+        "start/images/cars/topDownRotated/99_PRUEBA_topDown.webp"
+    );
     let en_el_zip = pedido.replace('/', "\\");
     let datos: Vec<u8> = (0..3000_u32).flat_map(u32::to_le_bytes).collect();
     for metodo in [0, 8] {
         let bueno = zip(&en_el_zip, &datos, metodo);
         let ruta = fichero("bueno.zip", &bueno);
-        assert_eq!(foto::entrada(&ruta, &pedido), Some(datos.clone()), "{metodo}");
+        assert_eq!(
+            foto::entrada(&ruta, &pedido),
+            Some(datos.clone()),
+            "{metodo}"
+        );
         assert_eq!(foto::entrada(&ruta, "start/otra.webp"), None);
         for n in [0, 10, bueno.len() / 2, bueno.len() - 1] {
             let ruta = fichero("cortado.zip", &bueno[..n]);
@@ -705,10 +737,17 @@ fn del_zip_solo_su_entrada_y_uno_roto_no_es_un_error() {
         std::fs::remove_file(ruta).expect("borrar");
     }
     let enorme = zip(&en_el_zip, &vec![0; 5 * 1024 * 1024], 8);
-    assert_eq!(foto::entrada(&fichero("enorme.zip", &enorme), &pedido), None);
-    assert_eq!(foto::entrada(&PathBuf::from("no-existe.zip"), &pedido), None);
+    assert_eq!(
+        foto::entrada(&fichero("enorme.zip", &enorme), &pedido),
+        None
+    );
+    assert_eq!(
+        foto::entrada(&PathBuf::from("no-existe.zip"), &pedido),
+        None
+    );
     for nombre in ["bueno", "cortado", "malo", "enorme"] {
-        let ruta = std::env::temp_dir().join(format!("vantare-{}-{nombre}.zip", std::process::id()));
+        let ruta =
+            std::env::temp_dir().join(format!("vantare-{}-{nombre}.zip", std::process::id()));
         let _ = std::fs::remove_file(ruta);
     }
 }
@@ -781,16 +820,16 @@ fn a_la_izquierda_el_coche_va_a_la_derecha_de_la_ventana() {
             })
             .expect("foto")
     };
-    assert_ne!(
-        widget().version_de_receta(),
-        {
-            let mut w = widget();
-            w.lado(true);
-            w.version_de_receta()
-        }
-    );
+    assert_ne!(widget().version_de_receta(), {
+        let mut w = widget();
+        w.lado(true);
+        w.version_de_receta()
+    });
     let diferencia = panel_x(true) - panel_x(false);
-    assert!(diferencia.abs() < 1.0 || (diferencia - 220.0).abs() < 1.0, "{diferencia}");
+    assert!(
+        diferencia.abs() < 1.0 || (diferencia - 220.0).abs() < 1.0,
+        "{diferencia}"
+    );
 }
 
 // --------------------------------------------------------------- lo que cuesta
@@ -873,16 +912,14 @@ fn fotos_con_coches_reales() {
             ("golpe-izquierda-en", golpe(), Language::En, true),
         ] {
             if let Some(j) = &mut f.state.player {
-                j.damage.vehicle_file =
-                    VehicleFile::new(coche).map_or(Unavailable, Reliable);
+                j.damage.vehicle_file = VehicleFile::new(coche).map_or(Unavailable, Reliable);
             }
             let mut w = Danos::nuevo(foto::del_juego);
             w.ajustar(&Settings::CarDamageVisual(fabrica()), idioma(lengua));
             w.lado(izquierda);
             let mut antes = intacta();
             if let Some(j) = &mut antes.state.player {
-                j.damage.vehicle_file =
-                    VehicleFile::new(coche).map_or(Unavailable, Reliable);
+                j.damage.vehicle_file = VehicleFile::new(coche).map_or(Unavailable, Reliable);
             }
             w.modelo(&antes, en(0.0));
             let mut m = if que.starts_with("golpe") {

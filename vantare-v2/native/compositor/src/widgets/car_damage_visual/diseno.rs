@@ -231,8 +231,7 @@ pub fn diseno(a: &Ajustes, zoom: f32, izquierda: bool, con_foto: bool) -> Diseno
     let lado = if izquierda { 8.0 } else { -8.0 };
 
     let mut cerrado = panel(&o, "cerrado", [x, 0.0, COCHE, BAJO]);
-    cerrado["estados"] =
-        json!([{ "cuando": "con_abajo", "estilo": { "alto": o.px(ALTO) } }]);
+    cerrado["estados"] = json!([{ "cuando": "con_abajo", "estilo": { "alto": o.px(ALTO) } }]);
     let cerrado = desliza(&o, visible(cerrado, "cerrado"), 0.0);
 
     let mut abierto = panel(&o, "abierto", [0.0, 0.0, ANCHO, ALTO]);

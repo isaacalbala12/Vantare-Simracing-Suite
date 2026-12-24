@@ -447,7 +447,12 @@ fn muestra(foto: &Foto, (x, y): (usize, usize), origen: (f32, f32), escala: f32)
             0
         }
     };
-    [color(r), color(g), color(b), a.round().clamp(0.0, 255.0) as u8]
+    [
+        color(r),
+        color(g),
+        color(b),
+        a.round().clamp(0.0, 255.0) as u8,
+    ]
 }
 
 fn cerrar_png(ancho: usize, alto: usize, filas: &[u8]) -> Vec<u8> {
@@ -468,7 +473,10 @@ fn cerrar_png(ancho: usize, alto: usize, filas: &[u8]) -> Vec<u8> {
     cabecera.extend([8, 6, 0, 0, 0]);
     trozo(b"IHDR", &cabecera);
     let mut z = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::fast());
-    let datos = z.write_all(filas).and_then(|()| z.finish()).unwrap_or_default();
+    let datos = z
+        .write_all(filas)
+        .and_then(|()| z.finish())
+        .unwrap_or_default();
     trozo(b"IDAT", &datos);
     trozo(b"IEND", &[]);
     png

@@ -66,10 +66,8 @@ fn dato<T: Copy>(q: Quality<T>) -> Option<T> {
 
 pub fn leer(foto: &Snapshot) -> Lectura {
     let estado = &foto.state;
-    let vivo = matches!(
-        estado.source_state,
-        SourceState::Live | SourceState::Paused
-    ) && estado.capabilities.damage == Capability::Fresh;
+    let vivo = matches!(estado.source_state, SourceState::Live | SourceState::Paused)
+        && estado.capabilities.damage == Capability::Fresh;
     let Some(jugador) = estado.player.filter(|_| vivo) else {
         return Lectura::default();
     };
@@ -77,8 +75,7 @@ pub fn leer(foto: &Snapshot) -> Lectura {
     Lectura {
         aero: dato(d.aero).and_then(perdido),
         carroceria: dato(d.body).and_then(perdido),
-        suspension: dato(d.suspension_wheels)
-            .map_or([None; 4], |ruedas| ruedas.map(perdido)),
+        suspension: dato(d.suspension_wheels).map_or([None; 4], |ruedas| ruedas.map(perdido)),
         zonas: dato(d.zones),
         pieza: dato(d.part_detached),
         sueltas: dato(d.wheels_detached),
@@ -143,7 +140,8 @@ struct Retenidos {
 impl Retenidos {
     /// Rellena los huecos cortos de `l` y dice si algún daño ha empeorado.
     fn poner(&mut self, l: &mut Lectura, ahora: f64) -> bool {
-        let sube = |antes: Option<u8>, ahora: Option<u8>| antes.zip(ahora).is_some_and(|(a, b)| b > a);
+        let sube =
+            |antes: Option<u8>, ahora: Option<u8>| antes.zip(ahora).is_some_and(|(a, b)| b > a);
         let antes = self.aero.poner(&mut l.aero, ahora);
         let mut peor = sube(antes, l.aero);
         let antes = self.carroceria.poner(&mut l.carroceria, ahora);
@@ -219,7 +217,11 @@ impl Memoria {
                 self.abierto = Abierto::No;
             }
             // Sin que nadie haya mirado en un rato, lo recordado no se compara.
-            if self.ultima.replace(ahora).is_some_and(|t| ahora - t > HUECO_S) {
+            if self
+                .ultima
+                .replace(ahora)
+                .is_some_and(|t| ahora - t > HUECO_S)
+            {
                 self.retenidos = Retenidos::default();
             }
             let peor = self.retenidos.poner(&mut lectura, ahora);

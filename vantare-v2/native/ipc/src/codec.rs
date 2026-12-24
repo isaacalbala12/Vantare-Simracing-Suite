@@ -1181,7 +1181,10 @@ pub(crate) mod tests {
                 .expect("jugador")
                 .damage
         };
-        assert_eq!(read(&json), rich_snapshot(1, 1).state.player.unwrap().damage);
+        assert_eq!(
+            read(&json),
+            rich_snapshot(1, 1).state.player.unwrap().damage
+        );
         for name in ["..\\otro", "../otro", "a/b", "", &"a".repeat(65)] {
             json["state"]["player"]["damage_vehicle_file"] = serde_json::json!({"reliable": name});
             assert_eq!(read(&json).vehicle_file, Quality::Unavailable, "{name}");

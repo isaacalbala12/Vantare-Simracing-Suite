@@ -118,11 +118,7 @@ pub fn sitio(instancia: &Instance, ajustes: &Ajustes, monitores: &[Monitor]) -> 
 /// monitor; fuera de todos no se muestra. El tamaño guardado fija el zoom por
 /// el ancho y recorta por el alto (`Overlay::painted_size`); como la ventana
 /// del widget actual es de su monitor, nada sale de él.
-pub fn sitio_de(
-    instancia: &Instance,
-    tamano: (f32, f32),
-    monitores: &[Monitor],
-) -> Option<Sitio> {
+pub fn sitio_de(instancia: &Instance, tamano: (f32, f32), monitores: &[Monitor]) -> Option<Sitio> {
     sitio_colgante(instancia, tamano, 0.0, monitores).map(|(sitio, _)| sitio)
 }
 

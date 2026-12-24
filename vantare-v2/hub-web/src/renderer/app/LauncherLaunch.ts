@@ -38,7 +38,8 @@ export function useLauncherLaunch(core: CoreStatus, snapshot?: LauncherView) {
   }, []);
   const warn = (title: string) => {
     if (!alive.current) return;
-    navigate("launcher");
+    // Repetir la orden no es un fallo que arreglar en el Lanzador.
+    if (title !== text.pending && title !== text.running) navigate("launcher");
     toast.add({ title, type: "warn" });
   };
   async function launch(profile?: string, baseRevision?: string) {

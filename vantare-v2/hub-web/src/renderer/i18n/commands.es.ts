@@ -28,6 +28,7 @@ export const commandsText = {
   settingsProtected: "Ajustes de solo lectura",
   settingsLoading: "Leyendo ajustes…",
   live: "No se puede lanzar un perfil mientras estás en pista",
+  missingApp: (app: string) => `Falta ${app}: no aparece en este equipo`,
   unavailable: "Falta algún programa de este perfil",
   changed:
     "Los perfiles han cambiado. Abre de nuevo la paleta y vuelve a intentarlo.",

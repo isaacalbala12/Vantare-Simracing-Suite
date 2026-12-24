@@ -131,6 +131,9 @@ function useRaceState() {
 
   const [dismissed, dismiss] = useState<string>();
   const launch = readLaunch(resident, launcher, request.pending, dismissed);
+  const missing = launcher?.apps.find(
+    (app) => !app.available && profile?.apps.includes(app.id),
+  );
   const access = launcherAccess(core);
   const block: LaunchBlock | undefined = access
     ? { reason: access, fix: "account" }
@@ -149,7 +152,12 @@ function useRaceState() {
                 : !profile.apps.length
                   ? { reason: commandsText.noSteps, fix: "launcher" }
                   : !profile.launchable && launch.kind === "idle"
-                    ? { reason: commandsText.unavailable, fix: "launcher" }
+                    ? {
+                        reason: missing
+                          ? commandsText.missingApp(missing.name)
+                          : commandsText.unavailable,
+                        fix: "launcher",
+                      }
                     : undefined;
   const next = board?.next;
   const armed =

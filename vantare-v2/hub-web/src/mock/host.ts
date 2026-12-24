@@ -88,6 +88,7 @@ export function createMockHostWithTrustedReview(
     },
   };
   const handlers = mockModules.map((module) => module.create(context));
+  if (sceneName === "inicio-sin-conexion") core.services = "unavailable";
   const analysis = analysisScene(context, analysisClock);
   const dispatch = (value: unknown, trusted: boolean): HostToUi | null => {
     if (!isUiMessage(value)) return null;

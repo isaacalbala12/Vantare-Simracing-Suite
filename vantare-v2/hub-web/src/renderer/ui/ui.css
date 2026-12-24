@@ -1072,6 +1072,9 @@ textarea.v-input:read-only {
 /* Issue 2854: más específica que .v-button--ghost:hover, que pintaba un gris y
    dejaba la × blanca casi invisible en claro. */
 .v-window-controls
+  .v-window-button--close:hover:not(:disabled):not([aria-disabled="true"]),
+.h
+  .v-window-controls
   .v-window-button--close:hover:not(:disabled):not([aria-disabled="true"]) {
   color: var(--switch-thumb-on);
   background: var(--window-close-hover);

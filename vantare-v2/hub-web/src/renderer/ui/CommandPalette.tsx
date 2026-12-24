@@ -1,6 +1,5 @@
 import { Combobox } from "@base-ui/react/combobox";
 import {
-  type CSSProperties,
   type ReactNode,
   useEffect,
   useLayoutEffect,
@@ -60,19 +59,17 @@ export function CommandPalette({
   const [query, setQuery] = useState("");
   const committed = useRef(false);
   // Se abre desde «Buscar», también con Ctrl K. Sin menú, centrado arriba.
-  const [anchor, setAnchor] = useState<CSSProperties>();
+  const [anchored, setAnchored] = useState(false);
   useLayoutEffect(() => {
     if (!open) return;
-    const button = document.querySelector("[data-command-trigger]");
-    const box = button?.getBoundingClientRect();
-    setAnchor(
-      box?.width
-        ? ({
-            "--from-left": `${box.left}px`,
-            "--from-top": `${box.top}px`,
-          } as CSSProperties)
-        : undefined,
-    );
+    const box = document
+      .querySelector("[data-command-trigger]")
+      ?.getBoundingClientRect();
+    setAnchored(!!box?.width);
+    if (!box?.width) return;
+    const { style } = document.documentElement;
+    style.setProperty("--command-left", `${box.left}px`);
+    style.setProperty("--command-top", `${box.top}px`);
   }, [open]);
   useEffect(() => {
     if (!open) {
@@ -103,8 +100,7 @@ export function CommandPalette({
         <Dialog.Backdrop className="v-command-backdrop" />
         <Dialog.Popup
           className="h v-command-palette"
-          style={anchor}
-          data-anchored={anchor ? "" : undefined}
+          data-anchored={anchored ? "" : undefined}
           finalFocus={() => {
             if (!committed.current) return true; // Escape: Base UI restores the origin.
             // Base UI resolves an element to its first tabbable child, which

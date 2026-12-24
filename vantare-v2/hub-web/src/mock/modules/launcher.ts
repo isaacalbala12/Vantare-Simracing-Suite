@@ -490,6 +490,11 @@ export function create(context: MockContext): MockHandler {
           profile.launchable = false;
         });
         context.launchForNotice?.(request.profile);
+        if (homeScene(sceneName))
+          context.emit?.({
+            kind: "event",
+            event: { topic: "launcher", value: structuredClone(launcher) },
+          });
         return {
           kind: "response",
           id,

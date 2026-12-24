@@ -1,9 +1,17 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
-import { afterEach, beforeAll, expect, it, vi } from "vitest";
-import core from "../fixtures/core-offline.json";
-import type { CoreStatus, HomeView } from "../src/contract/generated/contract";
+import { CSPProvider } from "@base-ui/react/csp-provider";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import editor from "../fixtures/launcher-editor.json";
+import type { Request } from "../src/contract/generated/contract";
 import corpus from "../src/contract/generated/corpus/home.json";
 import {
   isEvent,
@@ -12,262 +20,296 @@ import {
   isRequest,
 } from "../src/contract/modules/home";
 import { isHostMessage } from "../src/contract/validation";
+import { homeScenes } from "../src/mock/home-scenes";
 import { createMockHost } from "../src/mock/host";
-import { HomeLayout, type HomeProps } from "../src/renderer/ui/home/HomeLayout";
-import { greeting, profileChoice } from "../src/renderer/ui/home/model";
+import { AccountProvider } from "../src/renderer/app/AccountState";
+import { type Drafts, useDrafts } from "../src/renderer/app/drafts";
+import { HostProvider } from "../src/renderer/app/Host";
+import { PilotProvider } from "../src/renderer/app/PilotState";
+import { SettingsProvider } from "../src/renderer/app/SettingsState";
+import { Shell } from "../src/renderer/app/Shell";
+import { UiProvider } from "../src/renderer/app/UiState";
+import { Client } from "../src/renderer/bridge/client";
+import { ReportsProvider } from "../src/renderer/screens/testing/ReportsState";
+import { ToastProvider, TooltipProvider } from "../src/renderer/ui/Layers";
+import { WindowDialogProvider } from "../src/renderer/ui/WindowDialog";
 
-const response = corpus.host[0]?.result;
-const event = corpus.host[1]?.event;
-if (!response || !event) throw new Error("Rust corpus missing Home samples");
-const value = structuredClone(response.value) as HomeView;
-const props = (): HomeProps => ({
-  view: structuredClone(value),
-  core: { ...core, access: { ...core.access, verified: true } } as CoreStatus,
-  name: "Isaac",
-  now: new Date(2026, 8, 30, 16, 30),
-  selected: "",
-  pending: false,
-  records: [],
-  select: vi.fn(),
-  launch: vi.fn(),
-  navigate: vi.fn(),
-  commands: vi.fn(),
-  retry: vi.fn(),
-});
-beforeAll(() => {
+const now = Date.parse("2026-10-08T17:35:00Z");
+let cache: QueryClient;
+let drafts: Drafts;
+let sent: Request[];
+beforeEach(() => {
+  vi.useFakeTimers({ now, toFake: ["Date"] });
   vi.stubGlobal(
     "ResizeObserver",
     class {
       observe() {}
+      unobserve() {}
       disconnect() {}
     },
   );
+  vi.stubGlobal("matchMedia", () => ({
+    matches: false,
+    addEventListener() {},
+    removeEventListener() {},
+  }));
+  sent = [];
+  const request = Client.prototype.request;
+  vi.spyOn(Client.prototype, "request").mockImplementation(function (
+    this: Client,
+    input,
+    onSent,
+  ) {
+    sent.push(input);
+    return request.call(this, input, onSent);
+  });
+  cache = new QueryClient({
+    defaultOptions: {
+      queries: { retry: false, staleTime: Infinity },
+      mutations: { retry: false },
+    },
+  });
 });
-afterEach(cleanup);
-it.each([
-  [11, 59, "Buenos días"],
-  [12, 0, "Buenas tardes"],
-  [19, 59, "Buenas tardes"],
-  [20, 0, "Buenas noches"],
-])("changes the greeting at %i:%i", (h, m, label) => {
-  expect(greeting("Isaac", new Date(2026, 8, 30, h, m))).toBe(
-    `${label}, Isaac`,
+afterEach(() => {
+  cleanup();
+  cache.clear();
+  // Solo lanzamientos comprobados, como en el resto del Hub.
+  expect(sent.map((item) => item.method)).not.toContain("launcher.launch");
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+  window.history.replaceState(null, "", "/");
+});
+function Probe() {
+  drafts = useDrafts();
+  return null;
+}
+async function open(scene: string, title: RegExp | string) {
+  // La escena de prueba entra por Ajustes; se vuelve a Inicio como la persona.
+  window.history.replaceState(null, "", `/?escena=visual-dark:${scene}`);
+  render(
+    <QueryClientProvider client={cache}>
+      <HostProvider>
+        <UiProvider>
+          <CSPProvider disableStyleElements>
+            <TooltipProvider delay={0}>
+              <ToastProvider>
+                <WindowDialogProvider>
+                  <SettingsProvider>
+                    <AccountProvider>
+                      <PilotProvider>
+                        <ReportsProvider>
+                          <Probe />
+                          <Shell />
+                        </ReportsProvider>
+                      </PilotProvider>
+                    </AccountProvider>
+                  </SettingsProvider>
+                </WindowDialogProvider>
+              </ToastProvider>
+            </TooltipProvider>
+          </CSPProvider>
+        </UiProvider>
+      </HostProvider>
+    </QueryClientProvider>,
   );
-  expect(greeting("", new Date())).toBe("Bienvenido a Vantare");
-});
-it("validates the real Rust corpus and rejects unknown fields, unsafe coordinates and foreign favorites", () => {
+  fireEvent.click(await screen.findByRole("button", { name: "Inicio" }));
+  await screen.findByRole(
+    "heading",
+    { level: 1, name: title },
+    { timeout: 8000 },
+  );
+  return screen.getByRole("main");
+}
+const button = (scope: HTMLElement, name: RegExp | string) =>
+  within(scope).getByRole<HTMLButtonElement>("button", { name });
+const clock = (time: string) =>
+  new Intl.DateTimeFormat("es", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(Date.parse(`2026-10-08T${time}:00Z`));
+
+it("valida el mensaje real del núcleo y rechaza lo que no conoce", () => {
+  const [reply, event] = corpus.host;
   expect(isRequest({ method: "home.get" })).toBe(true);
   expect(isRequest({ method: "home.get", path: "elsewhere" })).toBe(false);
-  expect(isReply(response)).toBe(true);
-  expect(isEvent(event)).toBe(true);
+  expect(isReply(reply?.result as never)).toBe(true);
+  expect(isEvent(event?.event as never)).toBe(true);
+  const value = reply?.result?.value;
+  if (!value) throw new Error("Falta la muestra");
   for (const extra of [
     { ...value, settings: {} },
     { ...value, favorite: "unknown" },
     { ...value, sim: { connected: false, track: null, raw: {} } },
-    {
-      ...value,
-      layout: {
-        state: "ready",
-        width: 1920,
-        height: 1080,
-        widgets: [
-          { kind: "standings", x: Infinity, y: 0, w: 160, h: 80, opacity: 100 },
-        ],
-      },
-    },
     { ...value, launch: { kind: "running", text: "x".repeat(481) } },
   ])
     expect(isHome(extra)).toBe(false);
 });
-it("keeps a valid selection, then falls back to favorite and first profile", () => {
-  const profiles = [
-    { id: "a", name: "A", steps: 0, favorite: false, lastLaunchedAt: null },
-    { id: "b", name: "B", steps: 0, favorite: true, lastLaunchedAt: null },
-  ];
-  expect(profileChoice(profiles, "b", "a")).toBe("a");
-  expect(profileChoice(profiles, "b", "gone")).toBe("b");
-  expect(profileChoice(profiles, null)).toBe("a");
-  expect(profileChoice([], null)).toBe("");
-});
-it("opens Launcher for the first profile and Studio for templates, without enabling Stop", async () => {
-  const p = props();
-  render(<HomeLayout {...p} />);
-  await userEvent.click(
-    screen.getByRole("button", { name: "Crear mi primer perfil" }),
-  );
-  expect(p.navigate).toHaveBeenCalledWith("launcher");
-  await userEvent.click(screen.getByRole("button", { name: "Ver plantillas" }));
-  expect(p.navigate).toHaveBeenCalledWith("studio");
-});
-it("retries a blocked access and disables launching", async () => {
-  const p = props();
-  p.core.access.blocked = true;
-  if (!p.view) throw new Error("fixture missing");
-  p.view.profiles = [
-    {
-      id: "fav",
-      name: "Favorito",
-      steps: 1,
-      favorite: true,
-      lastLaunchedAt: null,
-    },
-  ];
-  p.view.favorite = "fav";
-  render(<HomeLayout {...p} />);
-  expect(
-    screen.getByRole<HTMLButtonElement>("button", { name: /Lanzar Favorito/ })
-      .disabled,
-  ).toBe(true);
-  await userEvent.click(screen.getByRole("button", { name: "Reintentar" }));
-  expect(p.retry).toHaveBeenCalledOnce();
-});
-
-it("summarizes visible widgets and keeps Stop disabled with its reason", () => {
-  const p = props();
-  if (!p.view) throw new Error("fixture");
-  p.view.profiles = [
-    { id: "a", name: "A", steps: 1, favorite: true, lastLaunchedAt: null },
-  ];
-  p.view.favorite = "a";
-  p.view.layout.widgets = ["standings", "relative", "delta", "pedals"].map(
-    (kind, i) => ({
-      kind: kind as HomeView["layout"]["widgets"][number]["kind"],
-      x: i * 200,
-      y: 0,
-      w: 160,
-      h: 80,
-      opacity: 100,
-    }),
-  );
-  render(<HomeLayout {...p} />);
-  expect(screen.getByText("+1")).toBeTruthy();
-  expect(
-    screen.getByRole<HTMLButtonElement>("button", { name: "Detener" }).disabled,
-  ).toBe(true);
-  expect(
-    screen.getByTitle("Control de overlays desde Inicio: próximamente"),
-  ).toBeTruthy();
-});
-
-it("shows the resident progress verbatim and the wide-screen favorite details", () => {
-  const p = props();
-  if (!p.view) throw new Error("fixture");
-  p.view.profiles = [
-    {
-      id: "a",
-      name: "Favorito",
-      steps: 3,
-      favorite: true,
-      lastLaunchedAt: null,
-    },
-  ];
-  p.view.favorite = "a";
-  p.view.launch = { kind: "running", text: "2/3 pasos listos" };
-  render(<HomeLayout {...p} />);
-  expect(
-    screen.getByRole<HTMLButtonElement>("button", {
-      name: /Lanzando… 2\/3 pasos listos/,
-    }).disabled,
-  ).toBe(true);
-  expect(screen.getByText("3 pasos de lanzamiento")).toBeTruthy();
-});
-
 it.each([
+  ...homeScenes,
   "inicio-referencia",
   "inicio-base",
   "inicio-vacio",
   "inicio-error",
   "inicio-lanzando",
   "inicio-sin-diseno",
-])("keeps %s inside the generated wire contract", (scene) => {
-  const reply = createMockHost(scene)({
-    kind: "request",
-    id: 1,
-    request: { method: "home.get" },
-  });
-  expect(isHostMessage(reply)).toBe(true);
+])("la escena %s cumple el protocolo", (scene) => {
+  const host = createMockHost(`visual-dark:${scene}`);
+  for (const method of [
+    "home.get",
+    "launcher.get",
+    "launcher.resident.get",
+  ] as const)
+    expect(
+      isHostMessage(host({ kind: "request", id: 1, request: { method } })),
+      method,
+    ).toBe(true);
 });
 
-it("does not offer creation into a protected empty launcher document", () => {
-  const p = props();
-  if (!p.view) throw new Error("fixture");
-  p.view.protected = true;
-  render(<HomeLayout {...p} />);
+it("con próxima carrera: cuándo, dónde, y un botón que lanza el perfil", async () => {
+  const main = await open("inicio-carrera", /^Tu serie sale|^Corres/u);
   expect(
-    screen.getByRole<HTMLButtonElement>("button", {
-      name: "Crear mi primer perfil",
-    }).disabled,
-  ).toBe(true);
-});
-
-it("matches the GPUI Home reference data in Home and Launcher without leaking to other scenes", () => {
-  const host = createMockHost("inicio-base");
-  const home = host({
-    kind: "request",
-    id: 1,
-    request: { method: "home.get" },
-  });
-  const launcher = host({
-    kind: "request",
-    id: 2,
-    request: { method: "launcher.get" },
-  });
-  expect(isHostMessage(home)).toBe(true);
-  expect(isHostMessage(launcher)).toBe(true);
-  if (
-    home?.kind !== "response" ||
-    home.result.method !== "home.get" ||
-    launcher?.kind !== "response" ||
-    launcher.result.method !== "launcher.get"
-  )
-    throw new Error("missing QA projections");
-  const names = ["Carrera LMU", "Streaming Le Mans", "Entreno rápido"];
-  expect(home.result.value.profiles.map((p) => p.name)).toEqual(names);
-  expect(launcher.result.value.profiles.map((p) => p.name)).toEqual(names);
-  expect(home.result.value.favorite).toBe("carrera-lmu");
-  expect(home.result.value.profiles.map((p) => p.lastLaunchedAt)).toEqual([
-    "2026-10-05T18:02:00+02:00",
-    "2026-10-04T20:41:00+02:00",
-    "2026-10-04T20:41:00+02:00",
-  ]);
-  expect(home.result.value.layout.widgets.map((w) => w.kind)).toEqual([
-    "standings",
-    "delta",
-    "relative",
-    "pedals",
-  ]);
-  const normal = createMockHost()({
-    kind: "request",
-    id: 3,
-    request: { method: "home.get" },
-  });
-  if (normal?.kind !== "response" || normal.result.method !== "home.get")
-    throw new Error("missing normal projection");
-  expect(normal.result.value.profiles[0].name).toBe("Creador de Contenido");
-  expect(
-    normal.result.value.profiles.every((p) => p.lastLaunchedAt === null),
-  ).toBe(true);
-});
-it("renders the three reference launches with Launcher tags from the QA data", () => {
-  const reply = createMockHost("inicio-base")({
-    kind: "request",
-    id: 1,
-    request: { method: "home.get" },
-  });
-  if (reply?.kind !== "response" || reply.result.method !== "home.get")
-    throw new Error("missing Home");
-  render(
-    <HomeLayout
-      {...props()}
-      view={reply.result.value}
-      selected="carrera-lmu"
-    />,
-  );
-  for (const name of ["Carrera LMU", "Streaming Le Mans", "Entreno rápido"])
-    expect(screen.getByText(`${name} · último lanzamiento`)).toBeTruthy();
-  expect(screen.getAllByText("Launcher")).toHaveLength(3);
-  expect(screen.queryByText("Todavía no hay actividad")).toBeNull();
-  expect(
-    screen.getByRole("button", { name: /^Lanzar Carrera LMU/ }),
+    within(main).getByRole("heading", { name: "LMGT3 Fixed" }),
   ).toBeTruthy();
+  expect(within(main).getByText("Programas listos")).toBeTruthy();
+  expect(within(main).getByText("Cuatro overlays colocados")).toBeTruthy();
+  const launch = button(main, /^Lanzar Ctrl L/u);
+  await waitFor(() => expect(launch.disabled).toBe(false));
+  fireEvent.click(launch);
+  await waitFor(() =>
+    expect(
+      sent.filter((item) => item.method === "launcher.launchChecked"),
+    ).toEqual([expect.objectContaining({ profile: "carrera-lmu" })]),
+  );
+  // Sigue en Inicio, que cuenta lo que se abre.
+  await screen.findByRole("heading", { level: 1, name: /^Abriendo/u });
+});
+it("elegir otra salida cambia la próxima y su hora", async () => {
+  const main = await open("inicio-carrera", /^Tu serie sale|^Corres/u);
+  const row = within(main)
+    .getAllByText(clock("18:30"))
+    .map((node) => node.closest(".h-row"))
+    .find((node) => node instanceof HTMLElement) as HTMLElement;
+  fireEvent.click(button(row, "Corro esta"));
+  await screen.findByRole("heading", {
+    level: 1,
+    name: `Corres a las ${clock("18:30")}, en Sebring.`,
+  });
+});
+it("se puede dejar programado y quitarlo", async () => {
+  const main = await open("inicio-carrera", /^Tu serie sale|^Corres/u);
+  const program = await within(main).findByRole<HTMLButtonElement>("button", {
+    name: /^Abrir solo a las/u,
+  });
+  await waitFor(() => expect(program.disabled).toBe(false));
+  fireEvent.click(program);
+  fireEvent.click(
+    await within(main).findByRole("button", { name: /^Se abre solo a las/u }),
+  );
+  await within(main).findByRole("button", { name: /^Abrir solo a las/u });
+  expect(sent.map((item) => item.method)).toEqual(
+    expect.arrayContaining(["calendar.launchArm", "calendar.launchCancel"]),
+  );
+});
+it("«Ver la ficha» abre esa salida en el Calendario", async () => {
+  const main = await open("inicio-carrera", /^Tu serie sale|^Corres/u);
+  fireEvent.click(button(main, "Ver la ficha"));
+  await screen.findByRole("dialog", { name: /LMGT3 Fixed/u });
+});
+it("sin serie elegida sigue valiendo: se lanza y se elige salida", async () => {
+  const main = await open("inicio-sin-serie", "¿Cuándo corres?");
+  await waitFor(() =>
+    expect(button(main, /^Lanzar Ctrl L/u).disabled).toBe(false),
+  );
+  expect(
+    within(main).getByRole("heading", { name: "Salen ahora" }),
+  ).toBeTruthy();
+  const [first] = within(main).getAllByRole("button", { name: "Corro esta" });
+  fireEvent.click(first);
+  await screen.findByRole("heading", { level: 1, name: /^Corres/u });
+});
+it("sin acceso al calendario lo dice y deja lanzar", async () => {
+  const main = await open("inicio-sin-calendario", "Todo listo para correr.");
+  expect(
+    within(main).getByText("El calendario de carreras está en pruebas"),
+  ).toBeTruthy();
+  await waitFor(() =>
+    expect(button(main, /^Lanzar Ctrl L/u).disabled).toBe(false),
+  );
+});
+it("sin conexión lo dice arriba y sigue con el horario guardado", async () => {
+  const main = await open("inicio-sin-conexion", /^Tu serie sale|^Corres/u);
+  expect(screen.getByText("Sin conexión")).toBeTruthy();
+  expect(
+    within(main).getByText(/el horario guardado sigue valiendo/u),
+  ).toBeTruthy();
+});
+it("si falta un programa, el botón grande lleva a arreglarlo", async () => {
+  const main = await open("inicio-falta-programa", /^Tu serie sale|^Corres/u);
+  expect(
+    within(main).queryByRole("button", { name: /^Lanzar Ctrl/u }),
+  ).toBeNull();
+  expect(within(main).getByText(/^Falta SimHub/u)).toBeTruthy();
+  fireEvent.click(within(main).getAllByRole("button", { name: "Arreglar" })[0]);
+  await waitFor(() =>
+    expect(
+      screen
+        .getByRole("button", { name: "Lanzador" })
+        .getAttribute("aria-current"),
+    ).toBe("page"),
+  );
+  // En las demás secciones, el menú dice cuántas cosas te necesitan.
+  expect(document.querySelector(".v-nav-count")?.textContent).toBe("1");
+});
+it("si falla el lanzamiento dice qué programa y deja reintentar o dejarlo", async () => {
+  const main = await open("inicio-fallo", "Le Mans Ultimate no se ha abierto.");
+  fireEvent.click(button(main, "Reintentar"));
+  await waitFor(() =>
+    expect(sent.map((item) => item.method)).toContain(
+      "launcher.resident.retry",
+    ),
+  );
+  fireEvent.click(button(main, "Dejarlo así"));
+  await screen.findByRole("heading", {
+    level: 1,
+    name: /^Tu serie sale|^Corres/u,
+  });
+});
+it("una pregunta se responde desde Inicio", async () => {
+  const main = await open(
+    "inicio-pregunta",
+    "CrewChief ya está abierto. ¿Qué hacemos con él?",
+  );
+  for (const name of ["Reiniciarlo", "Cancelar"]) button(main, name);
+  fireEvent.click(button(main, "Usarlo"));
+  await waitFor(() =>
+    expect(sent).toContainEqual(
+      expect.objectContaining({
+        method: "launcher.resident.answer",
+        target: expect.objectContaining({ action: "reuse", decision: "2" }),
+      }),
+    ),
+  );
+});
+it("en pista no ofrece lanzar", async () => {
+  const main = await open("inicio-pista", "Estás en pista.");
+  expect(within(main).queryByRole("button", { name: /^Lanzar/u })).toBeNull();
+  expect(within(main).getByText("Avisos de carreras callados")).toBeTruthy();
+});
+it("la primera vez abre el Lanzador con un perfil nuevo ya empezado", async () => {
+  const main = await open("inicio-primera", "Dos pasos y a correr.");
+  fireEvent.click(button(main, "Crear mi primer perfil"));
+  await waitFor(() => expect(drafts.get("launcher.profile")).toBeTruthy());
+  expect(sent).toContainEqual({ method: "launcher.profile.get", id: null });
+});
+it("no pisa un perfil que ya estaba a medias", async () => {
+  const main = await open("inicio-primera", "Dos pasos y a correr.");
+  const { draft } = editor;
+  const existing = { draft, original: draft, revision: "0", stepKeys: [] };
+  drafts.set("launcher.profile", existing);
+  fireEvent.click(button(main, "Crear mi primer perfil"));
+  expect(sent.map((item) => item.method)).not.toContain("launcher.profile.get");
+  expect(drafts.get<typeof existing>("launcher.profile")?.draft).toBe(draft);
+  drafts.clear();
 });

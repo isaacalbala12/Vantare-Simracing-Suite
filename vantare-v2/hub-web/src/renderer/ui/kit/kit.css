@@ -498,6 +498,10 @@
   background: var(--h-hair);
 }
 
+.h-split:not(:has(> :nth-child(3))) {
+  grid-template-rows: minmax(0, 1fr);
+}
+
 /* la franja que se llena */
 .h-fill {
   --h-tone: var(--h-gray);
@@ -561,9 +565,14 @@
   z-index: -1;
   left: 44%;
   top: 50%;
+  height: min(104px, 82%);
   transform: translateY(-50%) rotate(-12deg);
   color: color-mix(in srgb, var(--h-tone) var(--h-fill-icon), var(--h-card));
   pointer-events: none;
+}
+.h .h-fill-mark svg {
+  width: auto;
+  height: 100%;
 }
 .h .h-fill .v-button:is(.v-button--neutral, .v-button--ghost) {
   border-color: color-mix(in srgb, var(--h-tone) 40%, transparent);

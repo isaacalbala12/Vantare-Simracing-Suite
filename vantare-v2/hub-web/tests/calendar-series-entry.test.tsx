@@ -12,6 +12,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import fixture from "../fixtures/calendar-demo.json";
 import type { CalendarView } from "../src/contract/generated/calendar";
 import { calendarDefaultAlerts } from "../src/contract/generated/calendar";
+import { UiProvider } from "../src/renderer/app/UiState";
 import CalendarEntry from "../src/renderer/screens/calendar/entry";
 import { clock } from "../src/renderer/ui/calendarDate";
 import {
@@ -218,7 +219,11 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 it("uses the last checked stamp and restores focus to the source series on return", () => {
-  render(<CalendarEntry />);
+  render(
+    <UiProvider>
+      <CalendarEntry />
+    </UiProvider>,
+  );
   fireEvent.click(screen.getByRole("button", { name: "Open daily" }));
   expect(document.activeElement).toBe(
     screen.getByRole("heading", { name: fixture.series[0].name }),
@@ -238,7 +243,11 @@ it("uses the last checked stamp and restores focus to the source series on retur
   );
 });
 it("returns to Events without its count and routes the missing-series fallback to Upcoming", () => {
-  const result = render(<CalendarEntry />);
+  const result = render(
+    <UiProvider>
+      <CalendarEntry />
+    </UiProvider>,
+  );
   fireEvent.click(screen.getByRole("button", { name: /Eventos/u }));
   fireEvent.click(screen.getByRole("button", { name: "Open event" }));
   expect(screen.getByRole("button", { name: "Eventos" })).toBeTruthy();
@@ -246,13 +255,21 @@ it("returns to Events without its count and routes the missing-series fallback t
     ...(model.view as CalendarView),
     official: { ...fixture, series: fixture.series.slice(1) },
   };
-  result.rerender(<CalendarEntry />);
+  result.rerender(
+    <UiProvider>
+      <CalendarEntry />
+    </UiProvider>,
+  );
   fireEvent.click(screen.getByRole("button", { name: "Volver" }));
   expect(screen.getByRole("button", { name: "Open daily" })).toBeTruthy();
 });
 it("shows a history failure with an explicit retry inside the series page", () => {
   model.failure = "busy";
-  render(<CalendarEntry />);
+  render(
+    <UiProvider>
+      <CalendarEntry />
+    </UiProvider>,
+  );
   fireEvent.click(screen.getByRole("button", { name: "Open daily" }));
   expect(screen.getByRole("alert")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Reintentar" }));
@@ -262,7 +279,9 @@ it("shows a history failure with an explicit retry inside the series page", () =
 it("navigates from the real drawer to its series and gives focus to the title", () => {
   render(
     <TooltipProvider>
-      <CalendarEntry />
+      <UiProvider>
+        <CalendarEntry />
+      </UiProvider>
     </TooltipProvider>,
   );
   fireEvent.click(screen.getByRole("button", { name: "Ficha" }));
@@ -280,7 +299,9 @@ it("clears the drawer on schedule expiry and never reopens it when a new publica
       <button type="button" role="tab" aria-selected="true">
         Calendar fallback
       </button>
-      <CalendarEntry />
+      <UiProvider>
+        <CalendarEntry />
+      </UiProvider>
     </TooltipProvider>
   );
   const result = render(content());
@@ -304,7 +325,9 @@ it("clears the drawer on schedule expiry and never reopens it when a new publica
 it("returns from a series departure drawer to the exact departure button", async () => {
   render(
     <TooltipProvider>
-      <CalendarEntry />
+      <UiProvider>
+        <CalendarEntry />
+      </UiProvider>
     </TooltipProvider>,
   );
   fireEvent.click(screen.getByRole("button", { name: "Open daily" }));
@@ -319,7 +342,11 @@ it("returns from a series departure drawer to the exact departure button", async
 });
 
 it("connects the series band and global lead controls to typed alert intents", () => {
-  render(<CalendarEntry />);
+  render(
+    <UiProvider>
+      <CalendarEntry />
+    </UiProvider>,
+  );
   fireEvent.click(screen.getByRole("button", { name: "Open daily" }));
   fireEvent.click(
     screen.getByRole("switch", { name: "Avisar por franja horaria" }),
@@ -336,7 +363,11 @@ it("connects the series band and global lead controls to typed alert intents", (
 });
 it("keeps series alert controls read-only when the document cannot be saved", () => {
   model.canAlerts = false;
-  render(<CalendarEntry />);
+  render(
+    <UiProvider>
+      <CalendarEntry />
+    </UiProvider>,
+  );
   fireEvent.click(screen.getByRole("button", { name: "Open daily" }));
   const toggle = screen.getByRole("switch", {
     name: "Avisar por franja horaria",
@@ -351,7 +382,9 @@ it("keeps series alert controls read-only when the document cannot be saved", ()
 it("connects alert edits from the actual drawer to the same typed preferences", () => {
   render(
     <TooltipProvider>
-      <CalendarEntry />
+      <UiProvider>
+        <CalendarEntry />
+      </UiProvider>
     </TooltipProvider>,
   );
   fireEvent.click(screen.getByRole("button", { name: "Ficha" }));
@@ -374,7 +407,9 @@ it("keeps unrelated UTC errors outside Avisos and explains its own conflict with
   model.preferenceIntent = "utc";
   const result = render(
     <TooltipProvider>
-      <CalendarEntry />
+      <UiProvider>
+        <CalendarEntry />
+      </UiProvider>
     </TooltipProvider>,
   );
   fireEvent.click(screen.getByRole("button", { name: /^Avisos\b/ }));
@@ -384,7 +419,9 @@ it("keeps unrelated UTC errors outside Avisos and explains its own conflict with
   model.preferenceIntent = "alerts";
   result.rerender(
     <TooltipProvider>
-      <CalendarEntry />
+      <UiProvider>
+        <CalendarEntry />
+      </UiProvider>
     </TooltipProvider>,
   );
   expect(within(dialog).getByRole("alert").textContent).toContain(
@@ -398,7 +435,9 @@ it("keeps unrelated UTC errors outside Avisos and explains its own conflict with
 it("opens the ICS dialog from the real detail drawer and returns to it on cancel", async () => {
   render(
     <TooltipProvider>
-      <CalendarEntry />
+      <UiProvider>
+        <CalendarEntry />
+      </UiProvider>
     </TooltipProvider>,
   );
   fireEvent.click(screen.getByRole("button", { name: "Ficha" }));
@@ -420,7 +459,9 @@ it("opens the ICS dialog from the real detail drawer and returns to it on cancel
 it("blocks background switches until the active calendar dialog is closed", () => {
   render(
     <TooltipProvider>
-      <CalendarEntry />
+      <UiProvider>
+        <CalendarEntry />
+      </UiProvider>
     </TooltipProvider>,
   );
   fireEvent.click(screen.getByRole("button", { name: /^Avisos\b/ }));
@@ -468,7 +509,9 @@ it("keeps ICS open during export then closes it with a visible saved notice", as
     );
   render(
     <TooltipProvider>
-      <CalendarEntry />
+      <UiProvider>
+        <CalendarEntry />
+      </UiProvider>
       <ToastViewport closeLabel="Cerrar aviso" />
     </TooltipProvider>,
   );
@@ -522,7 +565,9 @@ it.each([true, false])(
       .mockResolvedValueOnce(prepared);
     render(
       <TooltipProvider>
-        <CalendarEntry />
+        <UiProvider>
+          <CalendarEntry />
+        </UiProvider>
         <ToastViewport closeLabel="Cerrar aviso" />
       </TooltipProvider>,
     );

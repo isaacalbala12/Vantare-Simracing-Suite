@@ -315,7 +315,10 @@ it("recalculates only zoom on resize and removes the resize listener when conten
   window.emit("resize");
   window.size = [1920, 1080];
   window.emit("resize");
-  expect(window.webContents.setZoomFactor.mock.calls).toEqual([[0.9], [1]]);
+  expect(window.webContents.setZoomFactor.mock.calls).toEqual([
+    [0.9],
+    [1.2], // La ventana grande amplía sola (maqueta A).
+  ]);
   expect(window.setBackgroundColor).not.toHaveBeenCalled();
   window.webContents.emit("destroyed");
   expect(window.listenerCount("resize")).toBe(0);

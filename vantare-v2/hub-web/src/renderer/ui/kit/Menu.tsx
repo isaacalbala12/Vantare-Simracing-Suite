@@ -68,7 +68,7 @@ export function MenuButton({
                 >
                   {item.icon && <Glyph name={item.icon} size={16} />}
                   <span className="h-menu-text">
-                    <span>{item.label}</span>
+                    <span>{item.label}</span>{" "}
                     {item.detail && <small>{item.detail}</small>}
                   </span>
                   {item.checked ? (

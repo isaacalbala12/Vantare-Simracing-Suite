@@ -24,7 +24,7 @@ import {
 import { shellText } from "../src/renderer/i18n/shell.es";
 import { windowText } from "../src/renderer/i18n/window.es";
 import { IconButton } from "../src/renderer/ui/Button";
-import { TitleBar } from "../src/renderer/ui/Frame";
+import { SectionBar, TitleBar } from "../src/renderer/ui/Frame";
 import { GateFrame } from "../src/renderer/ui/GateFrame";
 import { TooltipProvider } from "../src/renderer/ui/Layers";
 import { OnboardingFrame } from "../src/renderer/ui/onboarding/Frame";
@@ -39,7 +39,10 @@ const files = [
   "ui/gate.css",
   "design/generated/tokens.css",
   "design/base.css",
+  "design/estilo.css",
   "ui/ui.css",
+  "ui/kit/kit.css",
+  "ui/frame.css",
   "ui/onboarding/onboarding.css",
 ] as const;
 const cascade = new Cascade(files);
@@ -83,9 +86,8 @@ function renderHub(withTabs: boolean) {
   render(
     <TooltipProvider>
       <SectionChromeProvider>
+        <SectionBar />
         <TitleBar
-          title="Ajustes"
-          status="Esperando simulador"
           controls={windowButtons()}
           actions={
             <ActionGroup>
@@ -112,6 +114,12 @@ function renderHub(withTabs: boolean) {
   );
   const bar = document.querySelector(".v-titlebar");
   if (!bar) throw new Error("Sin barra de título");
+  return bar;
+}
+/** Las pestañas ya no van en la barra de título: tienen su fila en el panel. */
+function sectionBar() {
+  const bar = document.querySelector<HTMLElement>(".v-section-bar");
+  if (!bar) throw new Error("Sin fila de pestañas");
   return bar;
 }
 function renderOnboarding(scale: number) {
@@ -176,24 +184,11 @@ const focusVisible = <T,>(element: Element, run: () => T) =>
 
 describe("zona de arrastre de la barra (-webkit-app-region)", () => {
   it.each(viewports)(
-    "Hub $width×$height: el hueco arrastra; pestañas, acciones y botones reciben el clic",
+    "Hub $width×$height: la barra arrastra; acciones y botones reciben el clic",
     (viewport) => {
       const bar = renderHub(true);
       const region = (element: Element) => cascade.appRegion(element, viewport);
-      const slot = bar.querySelector(".v-section-tabs-slot");
-      expect(slot, "el hueco central de la barra debe existir").not.toBeNull();
       expect(region(bar)).toBe("drag");
-      expect(region(slot as Element)).toBe("drag");
-      expect(region(bar.querySelector(".v-section-title") as Element)).toBe(
-        "drag",
-      );
-      // Los huecos entre pestañas pertenecen a la lista, que hereda del hueco.
-      expect(region(bar.querySelector(".v-section-tab-list") as Element)).toBe(
-        "drag",
-      );
-      const tabs = within(bar as HTMLElement).getAllByRole("tab");
-      expect(tabs).toHaveLength(2);
-      for (const tab of tabs) expect(region(tab)).toBe("no-drag");
       const { controls, buttons } = controlsOf(bar);
       expect(region(controls)).toBe("no-drag");
       expect(buttons).toHaveLength(3);
@@ -203,11 +198,15 @@ describe("zona de arrastre de la barra (-webkit-app-region)", () => {
       expect(region(within(actions as HTMLElement).getByRole("button"))).toBe(
         "no-drag",
       );
+      // La fila de pestañas es contenido: no arrastra la ventana.
+      const tabs = within(sectionBar()).getAllByRole("tab");
+      expect(tabs).toHaveLength(2);
+      for (const tab of tabs) expect(region(tab)).toBe("no-drag");
     },
   );
 
   it.each(viewports)(
-    "Hub $width×$height: «⋯» y su menú (issue 2896) reciben el clic; la lista y el hueco siguen arrastrando",
+    "Hub $width×$height: «⋯» y su menú (issue 2896) reciben el clic",
     async (viewport) => {
       // La segunda pestaña no cabe: aparece «⋯». jsdom no tiene layout, así que
       // se fijan las cajas (lista de 100 px, Apariencia de 150 a 220 px).
@@ -218,7 +217,8 @@ describe("zona de arrastre de la barra (-webkit-app-region)", () => {
           return { left, right: left + width, width } as DOMRect;
         },
       );
-      const bar = renderHub(true);
+      renderHub(true);
+      const bar = sectionBar();
       const region = (element: Element) => cascade.appRegion(element, viewport);
       const name = shellText.moreSectionTabs("Ajustes");
       const more = within(bar as HTMLElement).getByRole("button", { name });
@@ -226,12 +226,6 @@ describe("zona de arrastre de la barra (-webkit-app-region)", () => {
       // Con el teclado, «⋯» enseña el anillo de foco de los botones del Hub.
       focusVisible(more, () =>
         expect(cascade.outline(more, viewport).visible).toBe(true),
-      );
-      expect(region(bar.querySelector(".v-section-tabs-slot") as Element)).toBe(
-        "drag",
-      );
-      expect(region(bar.querySelector(".v-section-tab-list") as Element)).toBe(
-        "drag",
       );
       for (const tab of within(bar as HTMLElement).getAllByRole("tab"))
         expect(region(tab)).toBe("no-drag");
@@ -247,13 +241,6 @@ describe("zona de arrastre de la barra (-webkit-app-region)", () => {
       await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
     },
   );
-
-  it("Inicio, sin pestañas: el hueco vacío también arrastra", () => {
-    const bar = renderHub(false);
-    expect(within(bar as HTMLElement).queryAllByRole("tab")).toHaveLength(0);
-    const slot = bar.querySelector(".v-section-tabs-slot") as Element;
-    expect(cascade.appRegion(slot, viewports[0] as Viewport)).toBe("drag");
-  });
 
   it.each(viewports)(
     "onboarding $width×$height: la cabecera arrastra; «Saltar» y los botones no",
@@ -315,13 +302,13 @@ describe("altura de los botones de ventana", () => {
   }
 
   it.each(viewports)(
-    "Hub $width×$height: los símbolos quedan a la altura del título y las acciones",
+    "Hub $width×$height: los símbolos quedan a la altura de las acciones",
     (viewport) => {
       const bar = renderHub(true);
       const { controls, buttons } = controlsOf(bar);
       expect(cascade.value(bar, "align-items", viewport)).toBe("center");
       const { height, center } = contentCenter(bar, viewport);
-      expect(height).toBe(52);
+      expect(height).toBe(40);
       // Los botones llenan la barra (sin su línea inferior): su centro es el de la barra.
       expect(cascade.value(controls, "align-self", viewport)).toBe("stretch");
       expect(cascade.value(controls, "height", viewport)).toBe("auto");
@@ -329,7 +316,7 @@ describe("altura de los botones de ventana", () => {
         expect(cascade.value(button, "height", viewport)).toBe("100%");
         expect(cascade.value(button, "min-height", viewport)).toBe("0");
       }
-      expect(center).toBe(25.5);
+      expect(center).toBe(20);
     },
   );
 
@@ -399,7 +386,9 @@ describe("hover de los botones de ventana", () => {
             expect(cascade.substitute(button, background, viewport)).not.toBe(
               "#e81123",
             );
-            expect(background).toBe("var(--hover)");
+            expect(background).toBe(
+              scope === bar ? "var(--h-control-bg)" : "var(--hover)",
+            );
           });
         // Sin ratón encima, Cerrar es transparente.
         expect(cascade.value(close, "background", viewport)).toBe(
@@ -450,16 +439,16 @@ describe("anillos de foco", () => {
     render(<GateFrame controls={windowButtons()}>{null}</GateFrame>);
     const gate = document.querySelector(".v-gate-titlebar") as Element;
     const targets = [
-      ...controlsOf(bar).buttons,
-      ...within(bar as HTMLElement).getAllByRole("tab"),
-      ...controlsOf(gate).buttons,
+      // En la barra nueva el anillo es del color del texto (maqueta A).
+      ...controlsOf(bar).buttons.map((button) => [button, "#faf7f7"] as const),
+      ...controlsOf(gate).buttons.map((button) => [button, "#ff7a82"] as const),
     ];
-    for (const target of targets)
+    for (const [target, ring] of targets)
       focusVisible(target, () => {
         const outline = cascade.outline(target, viewport);
         expect(outline.visible, target.outerHTML).toBe(true);
         expect(cascade.substitute(target, outline.value ?? "", viewport)).toBe(
-          "2px solid #ff7a82",
+          `2px solid ${ring}`,
         );
       });
   });

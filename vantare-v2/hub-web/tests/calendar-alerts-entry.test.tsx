@@ -17,6 +17,7 @@ import {
 } from "../src/contract/generated/calendar";
 import { defaultWindowsNotifications } from "../src/contract/generated/settings";
 import { SectionChromeProvider } from "../src/renderer/app/SectionChrome";
+import { UiProvider } from "../src/renderer/app/UiState";
 import { calendarAlertsText as text } from "../src/renderer/i18n/calendarAlerts";
 import CalendarEntry from "../src/renderer/screens/calendar/entry";
 import { ToastProvider, TooltipProvider } from "../src/renderer/ui/Layers";
@@ -153,7 +154,9 @@ function content() {
   return (
     <TooltipProvider>
       <SectionChromeProvider>
-        <CalendarEntry />
+        <UiProvider>
+          <CalendarEntry />
+        </UiProvider>
       </SectionChromeProvider>
     </TooltipProvider>
   );

@@ -37,8 +37,7 @@ export function MiniLaunch({
         </button>
         {!collapsed && (
           <button type="button" className="v-mini-text" onClick={onOpen}>
-            <b>{title}</b>
-            <small>{detail}</small>
+            <b>{title}</b> <small>{detail}</small>
           </button>
         )}
       </Fill>
@@ -72,7 +71,7 @@ export function MiniProgress({
           aria-label={collapsed ? `${title} · ${openLabel}` : undefined}
           onClick={onOpen}
         >
-          <b>{collapsed ? count || "…" : title}</b>
+          <b>{collapsed ? count || "…" : title}</b>{" "}
           {!collapsed && <small>{detail}</small>}
         </button>
         {!collapsed && count && <span className="v-mini-count">{count}</span>}

@@ -68,8 +68,7 @@ function LaunchButton() {
         onClick={race.start}
       >
         <Glyph name="play" size={16} />
-        {t.actions.launch}
-        <kbd>{t.actions.launchKey}</kbd>
+        {t.actions.launch} <kbd>{t.actions.launchKey}</kbd>
       </Button>
       <MenuButton
         label={t.actions.otherProfile}

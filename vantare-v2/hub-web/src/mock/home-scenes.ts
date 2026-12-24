@@ -31,7 +31,7 @@ export function homeResident(
   launcher: LauncherView,
 ) {
   core.accountGeneration = "a".repeat(64);
-  core.services = scene === "inicio-sin-conexion" ? "unavailable" : "connected";
+  core.services = "connected";
   if (scene === "inicio-sin-calendario") core.access.calendar = false;
   if (scene === "inicio-pista") core.live = true;
   const profile = launcher.profiles[0];

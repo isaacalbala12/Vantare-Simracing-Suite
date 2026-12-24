@@ -31,6 +31,7 @@ import { UiProvider } from "../src/renderer/app/UiState";
 import { Client, HostFailure } from "../src/renderer/bridge/client";
 import { commandsText as text } from "../src/renderer/i18n/commands.es";
 import { zoomText } from "../src/renderer/i18n/zoom.es";
+import { ReportsProvider } from "../src/renderer/screens/testing/ReportsState";
 import type { PaletteCommand } from "../src/renderer/ui/CommandPalette";
 import { ToastProvider, TooltipProvider } from "../src/renderer/ui/Layers";
 import { WindowDialogProvider } from "../src/renderer/ui/WindowDialog";
@@ -56,6 +57,7 @@ beforeEach(() => {
     "ResizeObserver",
     class {
       observe() {}
+      unobserve() {}
       disconnect() {}
     },
   );
@@ -173,7 +175,9 @@ async function mount() {
                   <PilotProvider>
                     <SettingsProvider>
                       <WindowDialogProvider>
-                        <Shell />
+                        <ReportsProvider>
+                          <Shell />
+                        </ReportsProvider>
                       </WindowDialogProvider>
                     </SettingsProvider>
                   </PilotProvider>
@@ -409,7 +413,7 @@ it("updates the cache on a host conflict and announces it", async () => {
   expect(await screen.findByText(text.changed)).toBeTruthy();
 });
 it.each(["Enter", "click"])(
-  "sends once during a held launch despite double %s, then navigates and focuses main",
+  "sends once during a held launch despite double %s, stays in place and focuses main",
   async (input) => {
     const command = await mount();
     let release!: () => void;
@@ -440,6 +444,12 @@ it.each(["Enter", "click"])(
     expect(launchCalls(held)).toHaveLength(1);
     await act(async () => release());
     expect(await screen.findByText(text.sent)).toBeTruthy();
+    // El progreso se ve en el menú y en Inicio: no hace falta cambiar de sección.
+    expect(
+      document
+        .querySelector('.v-sidebar [aria-current="page"]')
+        ?.getAttribute("data-nav"),
+    ).toBe("settings");
     await waitFor(() =>
       expect(document.activeElement).toBe(
         document.querySelector(".v-shell-main"),
@@ -497,9 +507,16 @@ it.each(["strategy", "engineer"])(
       expect(
         document
           .querySelector('.v-sidebar [aria-current="page"]')
-          ?.getAttribute("aria-label"),
-      ).toBe(id === "strategy" ? "Estrategia" : "Ingeniero"),
+          ?.getAttribute("data-nav"),
+      ).toBe("strategy"),
     );
+    // Ingeniero vive dentro de Estrategia: el selector marca cuál se ve.
+    expect(
+      screen.getByRole("button", {
+        name: id === "strategy" ? "Estrategia" : "Ingeniero",
+        pressed: true,
+      }).textContent,
+    ).toBeTruthy();
     await waitFor(() =>
       expect(document.activeElement).toBe(
         document.querySelector(".v-shell-main"),
@@ -550,8 +567,8 @@ it("warns and opens Launcher when the favorite shortcut loses verified access", 
     expect(
       document
         .querySelector('.v-sidebar [aria-current="page"]')
-        ?.getAttribute("aria-label"),
-    ).toBe("Launcher"),
+        ?.getAttribute("data-nav"),
+    ).toBe("launcher"),
   );
   expect(document.querySelector(".v-toast")).toBeTruthy();
 });
@@ -648,7 +665,7 @@ it("does not navigate when Enter selects a blocked destination", async () => {
   const before = document.querySelector('.v-sidebar [aria-current="page"]');
   const user = userEvent.setup();
   await user.type(screen.getByRole("combobox"), "Abre tus apps");
-  const row = screen.getByRole("option", { name: /^Launcher ·/ });
+  const row = screen.getByRole("option", { name: /^Lanzador ·/ });
   expect(row.getAttribute("aria-disabled")).toBe("true");
   await user.keyboard("{ArrowDown}{Enter}");
   expect(document.querySelector('.v-sidebar [aria-current="page"]')).toBe(
@@ -739,7 +756,7 @@ function setAccess(patch: Partial<CoreStatus["access"]> = {}) {
   });
 }
 
-it("takes an open Analysis route back to Home when the beta is disabled", async () => {
+it("explains Analysis in place when the beta is disabled, and activates it from there", async () => {
   await mount();
   fireEvent.keyDown(document.body, { key: "Escape" });
   const settings = cache.getQueryData<SettingsView>(settingsKey);
@@ -758,14 +775,19 @@ it("takes an open Analysis route back to Home when the beta is disabled", async 
     expect(analysis.getAttribute("aria-current")).toBe("page"),
   );
   act(() => cache.setQueryData(settingsKey, preference(false)));
-  await waitFor(() => {
-    expect(screen.queryByRole("button", { name: "Análisis" })).toBeNull();
-    expect(
-      screen
-        .getByRole("button", { name: "Inicio" })
-        .getAttribute("aria-current"),
-    ).toBe("page");
+  await screen.findByRole("heading", {
+    name: "Análisis está en pruebas. ¿Lo activo?",
   });
+  const requests = vi.spyOn(Client.prototype, "request");
+  fireEvent.click(screen.getByRole("button", { name: "Activar" }));
+  await waitFor(() =>
+    expect(requests.mock.calls.map(([request]) => request)).toContainEqual(
+      expect.objectContaining({
+        method: "settings.update",
+        patch: { field: "analisisBeta", value: true },
+      }),
+    ),
+  );
 });
 
 it.each(["nightly", "testers", "master"])(
@@ -805,7 +827,7 @@ function betaSettings(settings: SettingsView) {
 }
 
 it.each(["nightly", "testers", "master"])(
-  "shows Analysis on %s to a tester with the beta, never to anyone else",
+  "opens Analysis on %s to a tester with the beta, never to anyone else",
   async (channel) => {
     await mount();
     fireEvent.keyDown(document.body, { key: "Escape" });
@@ -816,19 +838,26 @@ it.each(["nightly", "testers", "master"])(
       cache.setQueryData(settingsKey, betaSettings(settings));
       setAccess();
     });
-    await screen.findByRole("button", { name: "Análisis" });
+    fireEvent.click(await screen.findByRole("button", { name: "Análisis" }));
+    const closed = () =>
+      screen.queryByRole("heading", { name: "Análisis está en pruebas." });
+    await waitFor(() => expect(closed()).toBeNull());
+    const calls = vi.spyOn(Client.prototype, "request");
     for (const missing of [{ tester: false }, { analysis: false }]) {
       act(() => setAccess(missing));
-      await waitFor(() =>
-        expect(screen.queryByRole("button", { name: "Análisis" })).toBeNull(),
-      );
+      await waitFor(() => expect(closed()).toBeTruthy());
+      calls.mockClear();
+      await act(async () => {});
+      expect(
+        calls.mock.calls.filter(([r]) => r.method.startsWith("analysis.")),
+      ).toHaveLength(0);
       act(() => setAccess());
-      await screen.findByRole("button", { name: "Análisis" });
+      await waitFor(() => expect(closed()).toBeNull());
     }
   },
 );
 
-it("returns from Analysis to Home when the account stops being a tester", async () => {
+it("closes an open Analysis when the account stops being a tester", async () => {
   await mount();
   fireEvent.keyDown(document.body, { key: "Escape" });
   const settings = cache.getQueryData<SettingsView>(settingsKey);
@@ -843,19 +872,9 @@ it("returns from Analysis to Home when the account stops being a tester", async 
     expect(analysis.getAttribute("aria-current")).toBe("page"),
   );
   act(() => setAccess({ tester: false }));
-  await waitFor(() => {
-    expect(screen.queryByRole("button", { name: "Análisis" })).toBeNull();
-    expect(
-      screen
-        .getByRole("button", { name: "Inicio" })
-        .getAttribute("aria-current"),
-    ).toBe("page");
-  });
+  await screen.findByRole("heading", { name: "Análisis está en pruebas." });
+  expect(document.querySelector(".v-analysis")).toBeNull();
 });
-
-// collapsed in jsdom, so the upcoming mark is the lock beside the icon
-const upcoming = (item: HTMLElement | null) =>
-  Boolean(item?.querySelector(".v-nav-lock"));
 
 it("opens the real Strategy screen only for a tester with the beta", async () => {
   await mount();
@@ -867,28 +886,26 @@ it("opens the real Strategy screen only for a tester with the beta", async () =>
     requests.mock.calls.filter(([r]) => r.method.startsWith("strategy."));
   const entry = () =>
     document.querySelector<HTMLElement>('.v-sidebar [data-nav="strategy"]');
-  // nightly with the beta on is no longer enough: upcoming badge, no calls
+  // nightly with the beta on is no longer enough: upcoming screen, no calls
   act(() => {
     cache.setQueryData(["updates"], { ...updates, channel: "nightly" });
     cache.setQueryData(settingsKey, betaSettings(settings));
     setAccess({ tester: false });
   });
   fireEvent.click(entry() as HTMLElement);
-  await waitFor(() => expect(upcoming(entry())).toBe(true));
   await screen.findByText("Plan de paradas");
   expect(strategyCalls()).toHaveLength(0);
   act(() => {
     cache.setQueryData(["updates"], { ...updates, channel: "testers" });
     setAccess();
   });
-  await waitFor(() => expect(upcoming(entry())).toBe(false));
   fireEvent.click(entry() as HTMLElement);
   await waitFor(() => expect(strategyCalls().length).toBeGreaterThan(0));
   expect(entry()?.getAttribute("aria-current")).toBe("page");
 });
 
 it.each(["beta", "tester", "strategy"])(
-  "returns the open Strategy screen to «Próximamente» without the %s",
+  "closes the open Strategy screen without the %s",
   async (lost) => {
     await mount();
     fireEvent.keyDown(document.body, { key: "Escape" });
@@ -900,7 +917,6 @@ it.each(["beta", "tester", "strategy"])(
     });
     const entry = () =>
       document.querySelector<HTMLElement>('.v-sidebar [data-nav="strategy"]');
-    await waitFor(() => expect(upcoming(entry())).toBe(false));
     fireEvent.click(entry() as HTMLElement);
     await waitFor(() =>
       expect(document.querySelector(".strategy-screen")).not.toBeNull(),
@@ -909,8 +925,11 @@ it.each(["beta", "tester", "strategy"])(
       if (lost === "beta") cache.setQueryData(settingsKey, settings);
       else setAccess({ [lost]: false });
     });
-    await screen.findByText("Plan de paradas");
-    await waitFor(() => expect(upcoming(entry())).toBe(true));
+    if (lost === "beta")
+      await screen.findByRole("heading", {
+        name: "Estrategia está en pruebas. ¿La activo?",
+      });
+    else await screen.findByText("Plan de paradas");
     expect(document.querySelector(".strategy-screen")).toBeNull();
     // the closed section asks the host nothing else
     const requests = vi.spyOn(Client.prototype, "request");

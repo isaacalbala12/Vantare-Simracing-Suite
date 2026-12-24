@@ -24,9 +24,9 @@
   transition: opacity var(--h-medium) var(--h-enter);
 }
 .v-command-palette[data-anchored] {
-  top: min(var(--from-top), calc(100vh - 600px));
-  left: var(--from-left);
-  max-height: min(560px, calc(100vh - var(--from-top) - 16px));
+  top: min(var(--command-top), calc(100vh - 600px));
+  left: var(--command-left);
+  max-height: min(560px, calc(100vh - var(--command-top) - 16px));
   transform: none;
 }
 @media (max-height: 839px) {

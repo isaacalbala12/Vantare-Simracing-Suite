@@ -91,6 +91,7 @@ function NavButton({
     >
       {children ?? <Glyph name={item.glyph} />}
       {!collapsed && <span className="v-nav-name">{item.label}</span>}
+      {item.count ? " " : null}
       {!collapsed && item.locked && <Glyph name="lock" size={13} />}
       {!!item.count && <span className="v-nav-count">{item.count}</span>}
     </button>
@@ -185,7 +186,7 @@ export function Sidebar({
         <Glyph name="search" />
         {!collapsed && (
           <>
-            <span className="v-nav-name">{search.label}</span>
+            <span className="v-nav-name">{search.label}</span>{" "}
             <kbd>{search.shortcut}</kbd>
           </>
         )}

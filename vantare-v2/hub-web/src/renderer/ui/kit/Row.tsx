@@ -40,11 +40,11 @@ export function Row({
         <span className="h-row-lead" data-strong={strong}>
           {lead}
         </span>
-      )}
+      )}{" "}
       <span className="h-row-text">
         <span className="h-row-title" data-strong={strong}>
           {title}
-        </span>
+        </span>{" "}
         {detail && <small>{detail}</small>}
       </span>
       {trailing && <span className="h-row-trailing">{trailing}</span>}

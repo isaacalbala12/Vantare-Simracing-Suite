@@ -115,6 +115,7 @@ func main() {
 		fmt.Printf("Vantare Native %s (%s)\n", version, channel)
 		return
 	}
+	runtime.GOMAXPROCS(2) // como el núcleo: con uno por procesador, siete hilos más y nada que hacer
 	// MCI ata cada clip al hilo que lo abrió.
 	runtime.LockOSThread()
 	stop := make(chan struct{})

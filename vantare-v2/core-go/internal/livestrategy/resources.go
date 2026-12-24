@@ -56,22 +56,22 @@ func (m *lapMeter) used() float64 {
 	return max(0, m.start-m.last)
 }
 
-// samples devuelve las vueltas posteriores a una dada, o todas.
-func (m *lapMeter) samples(after uint32, all bool) (s samples) {
+// samples son las vueltas de from a until, sin incluir until.
+func (m *lapMeter) samples(from, until uint32) (s samples) {
 	for i := range m.count { // de antigua a reciente
-		if i = (m.next - m.count + i + len(m.history)) % len(m.history); all || m.laps[i] > after {
+		if i = (m.next - m.count + i + len(m.history)) % len(m.history); m.laps[i] >= from && m.laps[i] < until {
 			s.add(m.history[i])
 		}
 	}
 	return s
 }
 
-// keep olvida las vueltas hasta una dada.
-func (m *lapMeter) keep(after uint32) {
+// keep olvida las vueltas anteriores a una dada.
+func (m *lapMeter) keep(from uint32) {
 	old := *m
 	m.count, m.next = 0, 0
 	for i := range old.count {
-		if old.laps[i] > after {
+		if old.laps[i] >= from {
 			m.history[m.next], m.laps[m.next] = old.history[i], old.laps[i]
 			m.next++
 			m.count++
@@ -153,6 +153,13 @@ func makeTank(level, capacity, used float64, at position, s samples, estimate do
 		rate, sigma = v, max(sigma, lapSpread*v)
 	}
 	return tank{level: level, capacity: capacity, rate: rate, spread: s.high - s.low, sigma: sigma, count: float64(s.count), used: used, at: at, reserve: reserve}
+}
+
+// atLeast sube el consumo si unas vueltas aparte dan claramente más.
+func (t *tank) atLeast(measured samples) {
+	if rate, sigma := measured.typical(); rate > 0 {
+		t.rate = max(t.rate, rate-1.5*sigma/math.Sqrt(float64(measured.count)))
+	}
 }
 
 func (t tank) valid() bool {

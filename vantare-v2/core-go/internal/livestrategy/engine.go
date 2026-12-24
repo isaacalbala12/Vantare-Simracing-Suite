@@ -108,7 +108,9 @@ func (a Advice) Shown() Action {
 const (
 	minSamples = 3
 	// Vueltas que «llegas» se sostiene antes de corregir un «no llegas».
-	confirmLaps = 3
+	confirmLaps   = 3
+	confirmMargin = 0.3 // y con cuántas de sobra
+	always        = math.MaxUint32
 	// holdLimit es lo que un consejo sobrevive sin datos nuevos.
 	holdLimit = 15 * time.Second
 	// Suelo de consumo y techo de tiempo por vuelta tras el coche de seguridad.
@@ -140,18 +142,23 @@ func waiting(reason string) Advice {
 	return Advice{Version: Version, Action: Waiting, Confidence: Indicative, Reason: reason}
 }
 
-// forget olvida el consejo dado: ya no hay carrera a la que aplicarlo.
-func (e *Engine) forget(reason string) Advice {
+// drop olvida el consejo dado.
+func (e *Engine) drop(reason string) Advice {
 	e.last, e.window, e.finish = Advice{}, window{}, steady{}
+	return waiting(reason)
+}
+
+// forget deja también la vuelta en curso: el coche no está corriendo.
+func (e *Engine) forget(reason string) Advice {
 	e.fuel.interrupt()
 	e.energy.interrupt()
-	return waiting(reason)
+	return e.drop(reason)
 }
 
 // hold conserva el último consejo mientras falta un dato de paso.
 func (e *Engine) hold(reason string, now time.Duration) Advice {
 	if e.last.Action == "" || now < e.liveAt || now-e.liveAt > holdLimit {
-		return e.forget(reason)
+		return e.drop(reason)
 	}
 	return e.held(e.last, reason, now)
 }
@@ -216,7 +223,7 @@ func (e *Engine) Update(photo *domain.Snapshot, now time.Duration) Advice {
 	if !e.config.FuelOnly && !energyOK {
 		return e.hold("falta nivel de energía virtual", now)
 	}
-	fuelSamples := e.fuel.samples(0, true)
+	fuelSamples := e.fuel.samples(0, always)
 	if fuelSamples.count < minSamples { // el núcleo pudo empezar antes a medir
 		var history samples
 		for _, v := range f.History {
@@ -228,21 +235,26 @@ func (e *Engine) Update(photo *domain.Snapshot, now time.Duration) Advice {
 			fuelSamples = history
 		}
 	}
-	energySamples := e.energy.samples(0, true)
-	if e.waitWet {
-		// Manda lo medido con la pista de ahora cuando hay bastante; hasta
-		// entonces, el peor consumo de antes o de después.
-		after, afterVE := e.fuel.samples(e.wetLap, false), e.energy.samples(e.wetLap, false)
-		if after.count >= minSamples && (e.config.FuelOnly || afterVE.count >= minSamples) {
-			fuelSamples, energySamples, e.waitWet = after, afterVE, false
-			e.fuel.keep(e.wetLap)
-			e.energy.keep(e.wetLap)
-		}
+	energySamples := e.energy.samples(0, always)
+	after, afterVE := e.fuel.samples(e.wetLap+1, always), e.energy.samples(e.wetLap+1, always)
+	if e.waitWet && after.count >= minSamples && (e.config.FuelOnly || afterVE.count >= minSamples) {
+		// Ya hay bastante medido con la pista de ahora: lo de antes no vale.
+		fuelSamples, energySamples, e.waitWet = after, afterVE, false
+		e.fuel.keep(e.wetLap + 1)
+		e.energy.keep(e.wetLap + 1)
 	}
 	fuel := makeTank(level, capacity, e.fuel.used(), at, fuelSamples, f.PerLapL, e.config.Fuel)
 	var ve tank
 	if !e.config.FuelOnly {
 		ve = makeTank(energy, 1, e.energy.used(), at, energySamples, f.EnergyPerLap, e.config.Energy)
+	}
+	if e.waitWet { // hasta entonces, el peor consumo de los dos
+		fuel.atLeast(e.fuel.samples(0, e.wetLap))
+		fuel.atLeast(after)
+		if !e.config.FuelOnly {
+			ve.atLeast(e.energy.samples(0, e.wetLap))
+			ve.atLeast(afterVE)
+		}
 	}
 	if fuel.rate == 0 || (!e.config.FuelOnly && ve.rate == 0) {
 		return e.hold("faltan vueltas limpias de consumo", now)
@@ -281,8 +293,13 @@ func (e *Engine) Update(photo *domain.Snapshot, now time.Duration) Advice {
 		return e.wait(a, at.laps, reason, now)
 	}
 	if a.Action == Finish {
-		if few { // una media sin vueltas observadas no acota el consumo
-			return e.wait(a, at.laps, "faltan tres vueltas limpias para confirmar que llegas", now)
+		// Con dos vueltas la duda ya es grande; se pide además una de sobra.
+		if few && (fuel.count < 2 || (ve.rate > 0 && ve.count < 2) || a.MarginLaps < 1) {
+			return e.wait(a, at.laps, "faltan vueltas limpias para confirmar que llegas", now)
+		}
+		if e.finish.value == 1 && a.MarginLaps < confirmMargin {
+			e.finish.wait = false
+			return e.wait(a, at.laps, "confirmando margen para llegar", now)
 		}
 		if e.finish.set(0, at.laps, confirmLaps, higher) != 0 {
 			return e.wait(a, at.laps, "confirmando margen para llegar", now)

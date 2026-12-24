@@ -258,17 +258,21 @@ fn la_tira_de_pista_no_multiplica_el_trabajo_de_cada_foto() {
     let mut sin_tira = con_tira.clone();
     sin_tira.tira = false;
     let medir = |a: &Ajustes| {
-        (0..5)
-            .map(|_| {
-                let inicio = Reloj::now();
-                for _ in 0..40 {
-                    std::hint::black_box(modelo(&foto, a));
-                }
-                inicio.elapsed().as_secs_f64() * 1000.0 / 40.0
-            })
-            .fold(f64::INFINITY, f64::min)
+        let inicio = Reloj::now();
+        for _ in 0..40 {
+            std::hint::black_box(modelo(&foto, a));
+        }
+        inicio.elapsed().as_secs_f64() * 1000.0 / 40.0
     };
-    let (con_tira, sin_tira) = (medir(&con_tira), medir(&sin_tira));
+    // Por turnos y la mejor de cada una: si el equipo se carga a mitad, a las dos.
+    let (con_tira, sin_tira) = {
+        let (con, sin) = (&con_tira, &sin_tira);
+        (0..20)
+            .map(|_| (medir(con), medir(sin)))
+            .fold((f64::INFINITY, f64::INFINITY), |m, v| {
+                (m.0.min(v.0), m.1.min(v.1))
+            })
+    };
     println!("modelo por foto: {con_tira:.3} ms con tira, {sin_tira:.3} ms sin tira");
     assert!(
         con_tira < sin_tira * 3.0,

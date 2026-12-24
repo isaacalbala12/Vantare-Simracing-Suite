@@ -145,3 +145,22 @@ func BenchmarkUpdate(b *testing.B) {
 		e.Update(&p, 0)
 	}
 }
+
+func TestDistanciaDelDoblado(t *testing.T) {
+	s := photo().State
+	leader := s.Cars[0]
+	player := leader
+	player.ID = 2
+	player.Position = domain.Reliable(uint32(2))
+	player.Laps = domain.Reliable(uint32(1))
+	player.LapElapsedS = domain.Reliable(25.0)
+	s.Cars = append(s.Cars, player)
+	if got, _, _ := lapsRemaining(&s, &player); got != 9 {
+		t.Fatalf("un piloto puede recuperar las vueltas perdidas: %d", got)
+	}
+	s.Session.LapsTotal = domain.Quality[uint32]{}
+	s.Session.RemainingS = domain.Reliable(96.0)
+	if got, _, _ := lapsRemaining(&s, &player); got != 3 {
+		t.Fatalf("el líder puede mostrar la bandera después del próximo cruce del piloto: %d", got)
+	}
+}

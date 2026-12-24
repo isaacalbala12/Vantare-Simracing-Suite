@@ -10,13 +10,17 @@ const maxRaceLaps = 100000
 
 func lapsRemaining(s *domain.State, player *domain.Car) (int, bool, string) {
 	if total, ok := s.Session.LapsTotal.Current(); ok {
+		if pos, ok := player.Position.Current(); !ok || pos != 1 {
+			// El piloto podría desdoblarse antes de la bandera a cuadros.
+			laps, known := player.Laps.Current()
+			if !known || laps >= total || total-laps > maxRaceLaps {
+				return 0, false, "faltan vueltas restantes del piloto"
+			}
+			return int(total - laps), false, ""
+		}
 		laps, known := s.Session.LapsRemaining.Current()
 		if !known || laps == 0 || laps > total || laps > maxRaceLaps {
 			return 0, false, "faltan vueltas restantes de carrera"
-		}
-		if pos, ok := player.Position.Current(); !ok || pos != 1 {
-			// Un doblado puede cruzar antes que el líder y necesitar otro giro.
-			laps++
 		}
 		return int(laps), false, ""
 	}
@@ -34,7 +38,7 @@ func lapsRemaining(s *domain.State, player *domain.Car) (int, bool, string) {
 	if leader == nil || s.Session.MissingPosition == 1 {
 		return 0, true, "falta el líder"
 	}
-	if remaining == 0 {
+	if remaining == 0 && leader.ID == player.ID {
 		return 1, true, ""
 	}
 	pace, toLine, ok := crossing(leader)
@@ -50,7 +54,12 @@ func lapsRemaining(s *domain.State, player *domain.Car) (int, bool, string) {
 		if !ok {
 			return 0, true, "falta ritmo o progreso del piloto"
 		}
-		flag := toLine + whole*pace
+		// El líder puede tardar hasta otra vuelta tras agotarse el reloj.
+		slow := pace
+		if last, ok := leader.LastLapS.Current(); ok && finite(last) {
+			slow = max(slow, last)
+		}
+		flag := remaining + slow
 		count = max(count, 2+math.Floor((flag-ownLine)/ownPace))
 	}
 	if count > maxRaceLaps {

@@ -79,6 +79,10 @@ type step struct {
 // fakeUI habla como el proceso principal de Electron: deja las respuestas en
 // answers.json y mantiene la ventana abierta hasta que la prueba crea «close».
 func fakeUI() int {
+	// Una versión que no llega a abrir.
+	if _, err := os.Stat(filepath.Join(filepath.Dir(os.Args[0]), "resources", brokenUI)); err == nil {
+		return 3
+	}
 	data := os.Getenv("VANTARE_HUB_DATA_DIR")
 	raw, err := os.ReadFile(filepath.Join(data, "script.json"))
 	var script []step
@@ -204,15 +208,9 @@ type install struct {
 	env                                 []string
 }
 
-// newInstall compila con compilar.sh, monta <raíz>/generations/<id> y deja una
-// licencia de prueba firmada con una clave de un solo uso.
-func newInstall(t *testing.T) *install {
+// compiled son los ejecutables Go de publicación, los de compilar.sh.
+func compiled(t *testing.T, keys string) string {
 	t.Helper()
-	public, private, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	keys := "e2e:" + base64.RawURLEncoding.EncodeToString(public)
 	built := t.TempDir()
 	sh, err := exec.LookPath("sh")
 	if err != nil {
@@ -224,6 +222,19 @@ func newInstall(t *testing.T) *install {
 	if out, err := compile.CombinedOutput(); err != nil {
 		t.Fatal(err, string(out))
 	}
+	return built
+}
+
+// newInstall compila con compilar.sh, monta <raíz>/generations/<id> y deja una
+// licencia de prueba firmada con una clave de un solo uso.
+func newInstall(t *testing.T) *install {
+	t.Helper()
+	public, private, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys := "e2e:" + base64.RawURLEncoding.EncodeToString(public)
+	built := compiled(t, keys)
 
 	// La instalación va al TEMP del usuario, en el disco donde vive el producto:
 	// t.TempDir sigue a GOTMPDIR y en un disco cargado un guardado de derechos
@@ -445,7 +456,11 @@ func (i *install) start(name string, env []string, args ...string) *process {
 		t.Fatal(err)
 	}
 	defer log.Close()
-	cmd := exec.Command(filepath.Join(i.bin, name), args...)
+	image := filepath.Join(i.bin, name)
+	if name == rootLauncher {
+		image = filepath.Join(i.root, name)
+	}
+	cmd := exec.Command(image, args...)
 	cmd.Env = append(slices.Clone(i.env), env...)
 	cmd.Stdout, cmd.Stderr = log, log
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: noWindow}

@@ -37,8 +37,22 @@ foreach ($shell in @('powershell.exe', 'pwsh')) {
 }
 & cargo build --manifest-path native/Cargo.toml -p vantare-installer --no-default-features --example probe-read-matrix --locked --offline -j 4 --target-dir $target
 if ($LASTEXITCODE) { throw 'matrix read probe build failed' }
-& cargo build --manifest-path native/Cargo.toml -p vantare-installer --no-default-features --features write-engine,test-installer --example installer-write-matrix --locked --offline -j 4 --target-dir $target
+& cargo build --manifest-path native/Cargo.toml -p vantare-installer --no-default-features --features write-engine,test-installer --example installer-write-matrix --bin vantare-motor --locked --offline -j 4 --target-dir $target
 if ($LASTEXITCODE) { throw 'matrix writer build failed' }
+# This engine obeys TEST folders and registry: the packaging gate must refuse it.
+. ./native/packaging/no-qa.ps1
+$refused = $false
+try { Assert-NativeDistributionBinary "$target/debug/vantare-motor.exe" }
+catch { if ($_.Exception.Message -cne 'QA executable in distribution payload.') { throw }; $refused = $true }
+if (-not $refused) { throw 'the TEST installation engine passed the packaging gate' }
+# The user's whole journey with the real Go launcher and engine: install, open,
+# the Hub answers, close, update, open the new version, go back.
+$env:VANTARE_MOTOR_TEST = "$target/debug/vantare-motor.exe"
+$env:VANTARE_SETUP_TEST = "$target/debug/examples/installer-write-matrix.exe"
+Push-Location core-go
+try { Invoke-TestsOnNtfs { & go test -count=1 -timeout 10m -v -run '^TestTheUserInstalls' ./cmd/vantare } }
+finally { Pop-Location; Remove-Item Env:VANTARE_MOTOR_TEST, Env:VANTARE_SETUP_TEST }
+if ($LASTEXITCODE) { throw 'installed Go launcher journey failed' }
 & cargo build --manifest-path native/Cargo.toml -p vantare-hub --example boot-confirmation-matrix --locked --offline -j 4 --target-dir $target
 if ($LASTEXITCODE) { throw 'matrix boot confirmation fixture build failed' }
 Invoke-TestsOnNtfs { & cargo test --manifest-path native/Cargo.toml -p vantare-hub --test installed_data_root --features installer-qa --locked --offline -j 4 --target-dir $target }

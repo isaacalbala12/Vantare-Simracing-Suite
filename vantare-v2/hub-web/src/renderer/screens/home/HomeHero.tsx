@@ -68,7 +68,9 @@ function LaunchButton() {
         onClick={race.start}
       >
         <Glyph name="play" size={16} />
-        {t.actions.launch} <kbd>{t.actions.launchKey}</kbd>
+        {t.actions.launch}{" "}
+        {/* Ctrl L lanza siempre el favorito; con otro elegido, no se promete. */}
+        {profile?.favorite && <kbd>{t.actions.launchKey}</kbd>}
       </Button>
       <MenuButton
         label={t.actions.otherProfile}

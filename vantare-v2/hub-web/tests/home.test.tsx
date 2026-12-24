@@ -185,6 +185,26 @@ it("con próxima carrera: cuándo, dónde, y un botón que lanza el perfil", asy
   // Sigue en Inicio, que cuenta lo que se abre.
   await screen.findByRole("heading", { level: 1, name: /^Abriendo/u });
 });
+it("con otro perfil elegido lanza ese y no promete Ctrl L", async () => {
+  const main = await open("inicio-carrera", /^Tu serie sale|^Corres/u);
+  fireEvent.click(button(main, "Lanzar con otro perfil"));
+  fireEvent.click(
+    await screen.findByRole("menuitem", { name: /^Entreno rápido/u }),
+  );
+  const launch = await within(main).findByRole<HTMLButtonElement>("button", {
+    name: "Lanzar",
+  });
+  await waitFor(() => expect(launch.disabled).toBe(false));
+  fireEvent.click(launch);
+  await waitFor(() =>
+    expect(sent).toContainEqual(
+      expect.objectContaining({
+        method: "launcher.launchChecked",
+        profile: "entreno-rapido",
+      }),
+    ),
+  );
+});
 it("elegir otra salida cambia la próxima y su hora", async () => {
   const main = await open("inicio-carrera", /^Tu serie sale|^Corres/u);
   const row = within(main)

@@ -44,7 +44,9 @@ fn retained_paint_preserves_history_after_new_samples_and_loss() {
     let mut widget = populated();
     let retained = widget.paint_samples();
     let original = retained.to_vec();
-    widget.ingest(&observed(242), prefs);
+    let mut late = observed(242);
+    late.origin.received_at += std::time::Duration::from_millis(501);
+    widget.ingest(&late, prefs);
     let next = widget.paint_samples();
     assert_ne!(next.as_ptr(), retained.as_ptr());
     assert_eq!(
@@ -53,7 +55,7 @@ fn retained_paint_preserves_history_after_new_samples_and_loss() {
     );
     assert!(
         next.last().expect("foto nueva").break_before,
-        "se conserva el hueco de secuencia"
+        "se conserva el hueco de tiempo"
     );
     assert_eq!(retained.as_slice(), original);
     let mut lost = observed(243);

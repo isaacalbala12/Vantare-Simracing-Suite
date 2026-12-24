@@ -39,6 +39,18 @@ fn wide(value: impl AsRef<OsStr>) -> Result<Vec<u16>> {
     buffer.push(0);
     Ok(buffer)
 }
+/// Una ruta de archivo para Windows. Sin el prefijo `\\?\` corta en 260
+/// letras, y los datos de la persona pueden pasarse.
+fn long(path: &Path) -> Result<Vec<u16>> {
+    let full = std::path::absolute(path)?;
+    let plain = full.as_os_str();
+    if plain.len() < 240 || plain.to_string_lossy().starts_with(r"\\") {
+        return wide(plain);
+    }
+    let mut verbatim = std::ffi::OsString::from(r"\\?\");
+    verbatim.push(plain);
+    wide(verbatim)
+}
 fn text(value: &[u16]) -> String {
     String::from_utf16_lossy(&value[..value.iter().position(|n| *n == 0).unwrap_or(value.len())])
 }
@@ -493,8 +505,8 @@ fn clear_read_only(path: &Path) -> bool {
     std::fs::set_permissions(path, permissions).is_ok()
 }
 fn move_over(source: &Path, target: &Path) -> windows::core::Result<()> {
-    let source = wide(source.as_os_str()).map_err(|_| failed(123))?;
-    let target = wide(target.as_os_str()).map_err(|_| failed(123))?;
+    let source = long(source).map_err(|_| failed(123))?;
+    let target = long(target).map_err(|_| failed(123))?;
     unsafe {
         MoveFileExW(
             PCWSTR(source.as_ptr()),
@@ -512,7 +524,7 @@ fn rename(
     flags: u32,
 ) -> windows::core::Result<()> {
     use std::os::windows::io::AsRawHandle;
-    let name = wide(target.as_os_str()).map_err(|_| failed(123))?;
+    let name = long(target).map_err(|_| failed(123))?;
     // The structure ends in its name: one zeroed buffer, aligned for the header.
     let size = std::mem::offset_of!(FILE_RENAME_INFO, FileName) + size_of_val(name.as_slice());
     let mut buffer = vec![0_u64; size.div_ceil(size_of::<u64>())];
@@ -556,10 +568,12 @@ pub fn delete_open(file: &std::fs::File) -> Result<()> {
     .map_err(|cause| error(&cause))
 }
 pub fn copy_new(source: &Path, target: &Path) -> Result<()> {
-    let source = wide(source.as_os_str())?;
-    let target = wide(target.as_os_str())?;
-    unsafe { CopyFileW(PCWSTR(source.as_ptr()), PCWSTR(target.as_ptr()), true) }
-        .map_err(|cause| error(&cause))
+    let (from, to) = (long(source)?, long(target)?);
+    unsafe { CopyFileW(PCWSTR(from.as_ptr()), PCWSTR(to.as_ptr()), true) }.map_err(|cause| {
+        let cause = error(&cause);
+        let message = format!("{}: {cause}", source.display());
+        WriteError::new(cause.code, message)
+    })
 }
 pub fn registry_string(
     prefix: &str,
@@ -611,6 +625,31 @@ mod tests {
                 let _ = std::fs::remove_dir_all(&self.0);
             }
         }
+    }
+    /// Un dato de la persona puede tener una ruta de más de 260 letras: las
+    /// licencias apartadas (`binding-….corrupto`) la tienen.
+    #[test]
+    fn a_path_beyond_max_path_is_copied_moved_and_renamed() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let root = std::env::temp_dir().join(format!("vantare-larga-{}", std::process::id()));
+        let folder = root.join("a".repeat(120)).join("b".repeat(120));
+        std::fs::create_dir_all(&folder).expect("folder");
+        let _cleanup = Cleanup(root);
+        let at = |name: &str| folder.join(format!("{name}{}", "c".repeat(60)));
+        std::fs::write(at("origen"), b"dato").expect("source");
+        assert!(at("origen").as_os_str().len() > 300);
+        copy_new(&at("origen"), &at("copia")).expect("copy");
+        assert!(copy_new(&at("origen"), &at("copia")).is_err(), "no replace");
+        move_over(&at("copia"), &at("movida")).expect("move");
+        let file = std::fs::OpenOptions::new()
+            .access_mode(0x0001_0000)
+            .open(at("movida"))
+            .expect("open");
+        rename_open(&file, &at("final")).expect("rename");
+        drop(file);
+        assert_eq!(std::fs::read(at("final")).expect("read"), b"dato");
+        let missing = copy_new(&folder.join("no-esta"), &at("x")).expect_err("missing");
+        assert!(missing.to_string().contains("no-esta"), "{missing}");
     }
     #[test]
     fn environment_shortcut_target_is_expanded_instead_of_returning_raw_path() {

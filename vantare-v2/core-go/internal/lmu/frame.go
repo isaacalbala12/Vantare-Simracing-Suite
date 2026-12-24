@@ -25,9 +25,13 @@ const (
 	// mFrontTireCompoundName y, detrás, el principio de mRearTireCompoundName:
 	// basta para saber si es otro, y así se copia menos.
 	compoundOffset = 620
-	compoundName   = 18
-	compoundSize   = compoundName + 4
-	maxOvertimeS   = 30 * 60
+	compoundName   = 16
+	rearOffset     = compoundOffset + 18
+	rearName       = 2
+	// mCompoundType de cada rueda (TelemWheelV01, cuatro seguidas).
+	wheelCompoundOffset = 848 + 241
+	wheelStride         = 260
+	maxOvertimeS        = 30 * 60
 )
 
 type kind uint8
@@ -91,6 +95,7 @@ type vehicle struct {
 	pose                          optional[domain.Pose]
 	velocity                      optional[[2]float64]
 	checkered                     bool             // mFinishStatus: ya vio la bandera a cuadros
+	retired                       bool             // o abandonó o lo descalificaron
 	grid                          optional[uint32] // mQualification
 	compound                      optional[domain.TyreCompound]
 }
@@ -204,7 +209,7 @@ func (f *frame) admit(b []byte, build string) error {
 			used[ti], positions[row[199]] = true, true
 		}
 		n++
-		v.compound = readCompound(b[telemetryBase+ti*telemetryStride+compoundOffset:][:compoundSize])
+		v.compound = readCompound(b[telemetryBase+ti*telemetryStride:][:telemetryStride])
 		if v.grid.ok {
 			f.grids = f.grids && !grids[v.grid.value]
 			grids[v.grid.value] = true
@@ -287,8 +292,23 @@ func possibleRow(row []byte) bool {
 	return row[199] != 0 && row[199] <= maxVehicles && row[196] <= 1 && row[198] <= 1 && row[102] <= 2
 }
 
-// over dice si LMU da la sesión por acabada: su fase final o, si tarda en ponerla,
-// un coche con la bandera a cuadros y el tiempo o las vueltas agotados.
+// ended dice si la sesión ha acabado: en carrera, para el líder; en las demás, para
+// el piloto, que con el tiempo a cero aún tiene la vuelta que empezó.
+func (f *frame) ended() bool {
+	if !f.over() {
+		return false
+	}
+	if f.kind == race || f.player < 0 {
+		return true
+	}
+	v := &f.vehicles[f.player]
+	return v.done() || v.inPit
+}
+
+func (v *vehicle) done() bool { return v.checkered || v.retired }
+
+// over dice si LMU ha sacado la bandera a cuadros: su fase final o, si tarda en
+// ponerla, un coche que ya la vio y el tiempo o las vueltas agotados.
 func (f *frame) over() bool {
 	if f.phase == phaseOver {
 		return true
@@ -352,7 +372,7 @@ func (v *vehicle) read(b []byte) bool {
 		pose: readPose(b, 264, 336), velocity: worldVelocity(b, 288, 336),
 		pitStopped: when(b[457] == 3, b[457] >= 1 && b[457] <= 4),
 		garage:     when(true, b[507] == 1),
-		checkered:  b[103] == 1,
+		checkered:  b[103] == 1, retired: b[103] == 2 || b[103] == 3,
 	}
 	if grid := i32(b, 460); grid >= 1 && grid <= maxVehicles {
 		v.grid = when(uint32(grid), true)
@@ -419,12 +439,17 @@ func readBody(b []byte, live bool) optional[float64] {
 	return when(1-float64(dents)/(zones*worst), live)
 }
 
-// readCompound lee el compuesto delantero. Si el trasero es otro o el nombre no
-// se conoce, hueco.
-func readCompound(raw []byte) optional[domain.TyreCompound] {
-	raw, rear := raw[:compoundName], raw[compoundName:]
-	if raw[0] == 0 || !bytes.HasPrefix(raw, rear) {
+// readCompound lee el compuesto delantero. LMU deja montar uno en cada esquina: si
+// el trasero o alguna rueda es otro, o el nombre no se conoce, hueco.
+func readCompound(tele []byte) optional[domain.TyreCompound] {
+	raw := tele[compoundOffset:][:compoundName]
+	if raw[0] == 0 || !bytes.HasPrefix(raw, tele[rearOffset:][:rearName]) {
 		return optional[domain.TyreCompound]{}
+	}
+	for wheel := 1; wheel < 4; wheel++ {
+		if tele[wheelCompoundOffset+wheel*wheelStride] != tele[wheelCompoundOffset] {
+			return optional[domain.TyreCompound]{}
+		}
 	}
 	var name [compoundName]byte
 	n := copy(name[:], raw)

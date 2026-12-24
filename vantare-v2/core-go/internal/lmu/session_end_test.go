@@ -15,6 +15,8 @@ type moment struct {
 	laps     uint16 // las del primero de la lista
 	finished bool   // el primero ya vio la bandera a cuadros
 	garage   bool
+	onTrack  bool // el piloto, fuera de boxes
+	mine     byte // mFinishStatus del piloto
 	empty    bool // menú: sin coches
 }
 
@@ -43,6 +45,10 @@ func watch(t *testing.T, s limits, gaps map[int]time.Duration, moments []moment)
 			r[100], r[101] = 0, 0
 			if m.garage && r[196] == 1 {
 				r[507] = 1
+			}
+			if m.onTrack && r[196] == 1 {
+				r[198] = 0
+				r[103] = m.mine
 			}
 		}
 		b[scoringBase+100] = byte(m.laps)
@@ -87,6 +93,18 @@ func TestSessionEndIsPublishedOnce(t *testing.T) {
 		"clasificación": {limits{5, 900, timed}, nil,
 			[]moment{{clock: 899.9, phase: 5}, {clock: 900.1, phase: 8}},
 			[]domain.Quality[float64]{none, domain.Reliable(900.1)}},
+		"clasificación con el piloto en su vuelta": {limits{5, 900, timed}, nil,
+			[]moment{{clock: 899.9, phase: 5, onTrack: true}, {clock: 900.1, phase: 5, onTrack: true, finished: true}, {clock: 900.3, phase: 8, onTrack: true}, {clock: 900.5, phase: 8, onTrack: true, mine: 1}, {clock: 900.7, phase: 8, onTrack: true, mine: 1}},
+			[]domain.Quality[float64]{none, none, none, domain.Reliable(900.5), domain.Reliable(900.5)}},
+		"práctica, y entra en boxes tras la bandera": {practiceLimits, nil,
+			[]moment{{clock: 599.9, phase: 5, onTrack: true}, {clock: 600.1, phase: 8, onTrack: true}, {clock: 600.3, phase: 8}},
+			[]domain.Quality[float64]{none, none, domain.Reliable(600.3)}},
+		"clasificación, el piloto abandona": {limits{5, 900, timed}, nil,
+			[]moment{{clock: 899.9, phase: 5, onTrack: true}, {clock: 900.1, phase: 8, onTrack: true, mine: 2}},
+			[]domain.Quality[float64]{none, domain.Reliable(900.1)}},
+		"carrera, el líder antes que el piloto": {limits{10, 3600, timed}, nil,
+			[]moment{{clock: 3601, phase: 5, laps: 20, onTrack: true}, {clock: 3601.2, phase: 8, laps: 21, finished: true, onTrack: true}},
+			[]domain.Quality[float64]{none, domain.Reliable(3601.2)}},
 		"carrera por tiempo, por la bandera": {limits{10, 3600, timed}, nil,
 			[]moment{{clock: 3601, phase: 5, laps: 20}, {clock: 3601.2, phase: 5, laps: 21, finished: true}, {clock: 3601.4, phase: 8, laps: 21, finished: true}},
 			[]domain.Quality[float64]{none, domain.Reliable(3601.2), domain.Reliable(3601.2)}},
@@ -186,6 +204,10 @@ func TestGridPosition(t *testing.T) {
 			t.Errorf("%s: %+v", name, q)
 		}
 	}
+	last := observe(func(b []byte) { race(b); put32(b, scoringBase+460, 104) })
+	if last[0].GridPosition != domain.Estimated(uint32(104)) {
+		t.Errorf("la última de la parrilla: %+v", last[0].GridPosition)
+	}
 	cars := observe(func(b []byte) { race(b); put32(b, scoringBase+460, -1) })
 	if cars[0].GridPosition.Level != domain.QualityUnavailable || cars[1].GridPosition.Level != domain.QualityEstimated {
 		t.Errorf("sin clasificar: %+v %+v", cars[0].GridPosition, cars[1].GridPosition)
@@ -205,6 +227,9 @@ func TestTyreCompound(t *testing.T) {
 	put(2, "Soft", "Hard")
 	put(3, "P2M", "P2M")
 	put(4, "Hard", "Hard")
+	// Un rival con otro compuesto solo en la rueda trasera derecha.
+	put(5, "Soft", "Soft")
+	raw[telemetryBase+slotRow(raw, 5)*telemetryStride+wheelCompoundOffset+3*wheelStride] = 2
 	partial := make([]byte, objectOutSize)
 	if err := readUsed(partial, raw); err != nil {
 		t.Fatal(err)
@@ -254,6 +279,7 @@ func TestBodyIntegrity(t *testing.T) {
 		{[8]byte{2, 2, 2, 2, 2, 2, 2, 2}, 1, 50, domain.Estimated(0.0)},
 		{[8]byte{}, 1, 50, domain.Estimated(0.875)},
 		{[8]byte{3}, 0, 50, none},
+		{[8]byte{}, 2, 50, none},
 		{[8]byte{}, 0, 0, none},
 	} {
 		copy(tele[544:552], tc.dents[:])

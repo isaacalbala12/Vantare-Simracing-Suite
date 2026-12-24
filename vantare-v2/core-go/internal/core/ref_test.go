@@ -892,9 +892,11 @@ func (c *rCore) deadline() (time.Duration, bool) {
 // equalPhotos compara campo a campo; nil y lista vacía son lo mismo salvo en
 // la parrilla.
 // changed borra lo que Go calcula distinto de Rust a propósito (seguimiento de
-// avance, consumo previsto, stint y mejores sectores): tiene sus propias pruebas.
+// avance, consumo previsto, stint, mejores sectores y vueltas restantes, que en Go
+// son las del piloto): tiene sus propias pruebas.
 func changed(s domain.Snapshot) *domain.Snapshot {
 	s.State = s.State.Clone()
+	s.State.Session.LapsRemaining = domain.Quality[uint32]{}
 	for i := range s.State.Cars {
 		c := &s.State.Cars[i]
 		c.RelativeLaps, c.GapClassLeader, c.GapClassAhead, c.RelativeTrendSPerLap = domain.Quality[int32]{}, domain.Quality[domain.Gap]{}, domain.Quality[domain.Gap]{}, f64Zero

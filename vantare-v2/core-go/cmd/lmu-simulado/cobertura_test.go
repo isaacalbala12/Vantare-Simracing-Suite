@@ -95,7 +95,8 @@ func TestLoQueLlegaDeVerdad(t *testing.T) {
 			if r.pasos%pasosPorScoring != 0 {
 				continue
 			}
-			if r.fase == 8 && acabo == 0 {
+			// En carrera acaba el líder; si no, el piloto: en meta o en boxes.
+			if r.fase == 8 && acabo == 0 && (caso.numero >= 10 || yo.meta || yo.estado >= entrando) {
 				acabo = r.reloj
 			}
 			if acabo > 0 && r.reloj > acabo+60 {

@@ -55,8 +55,19 @@ func eachUsed(b []byte, visit func(from, to int) bool) bool {
 		if player >= 0 && i32(b, at) == player {
 			size = telemetryStride
 		}
-		if !visit(at, at+size) || size == 4 && !visit(at+compoundOffset, at+compoundOffset+compoundSize) {
+		if !visit(at, at+size) {
 			return false
+		}
+		if size == telemetryStride {
+			continue
+		}
+		if !visit(at+compoundOffset, at+compoundOffset+compoundName) || !visit(at+rearOffset, at+rearOffset+rearName) {
+			return false
+		}
+		for wheel := range 4 {
+			if w := at + wheelCompoundOffset + wheel*wheelStride; !visit(w, w+1) {
+				return false
+			}
 		}
 	}
 	return true

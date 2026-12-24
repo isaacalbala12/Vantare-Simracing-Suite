@@ -1,5 +1,3 @@
-//go:build r14fallos
-
 package lmu
 
 import (
@@ -22,6 +20,9 @@ func r14Mark(t *testing.T, clock float64, rival bool) ([]byte, string) {
 	for row := range 47 {
 		r := b[scoringBase+row*scoringStride:]
 		r[103] = 0
+		if r[196] == 1 {
+			r[198] = 0 // en la grabación el piloto está en boxes
+		}
 		if rival && r[196] != 1 {
 			r[103], rival = 1, false
 		}
@@ -31,7 +32,7 @@ func r14Mark(t *testing.T, clock float64, rival bool) ([]byte, string) {
 
 // En clasificación, la vuelta empezada antes del cero cuenta. Que un rival (o un
 // coche parado en su garaje) ya tenga la bandera no acaba la del piloto.
-func TestR14FalloFinDeClasificacionConElPilotoEnSuVuelta(t *testing.T) {
+func TestR14FinDeClasificacionConElPilotoEnSuVuelta(t *testing.T) {
 	var tr translator
 	b, build := r14Mark(t, 899.8, false)
 	see(t, &tr, b, build, ms(200))
@@ -44,7 +45,7 @@ func TestR14FalloFinDeClasificacionConElPilotoEnSuVuelta(t *testing.T) {
 
 // LMU deja montar un compuesto por esquina y lo publica en cada rueda
 // (mWheel[i].mCompoundType, +241); los nombres por eje no lo distinguen.
-func TestR14FalloCompuestoDistintoEnCadaLado(t *testing.T) {
+func TestR14CompuestoDistintoEnCadaLado(t *testing.T) {
 	raw, build := frame47(t)
 	b := slices.Clone(raw)
 	tele := b[telemetryBase+slotRow(b, 0)*telemetryStride:]

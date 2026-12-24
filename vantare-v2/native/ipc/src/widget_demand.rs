@@ -159,7 +159,8 @@ impl SettingsDemand for fastest_lap::Settings {
 impl SettingsDemand for fuel_strategy::Settings {
     fn demand(&self) -> crate::Demand {
         use crate::Signal::{
-            Cars, Flags, FuelEstimate, FuelLevel, LapCount, LapsRemaining, PitStatus, SessionInfo,
+            Cars, Flags, FuelEstimate, FuelLevel, LapCount, LapProgress, LapsRemaining, PitStatus,
+            SessionInfo, TrackLength,
         };
         signals(
             250,
@@ -167,6 +168,8 @@ impl SettingsDemand for fuel_strategy::Settings {
                 FuelLevel,
                 FuelEstimate,
                 LapsRemaining,
+                LapProgress,
+                TrackLength,
                 Cars,
                 LapCount,
                 PitStatus,

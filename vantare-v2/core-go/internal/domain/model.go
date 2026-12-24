@@ -79,8 +79,7 @@ type Session struct {
 	ElapsedS   Quality[float64]      `json:"elapsed_s" signal:"session_clock"`
 	RemainingS Quality[float64]      `json:"remaining_s" signal:"session_clock"`
 	TrackName  Quality[string]       `json:"track_name" signal:"track_name"`
-	// LapsRemaining cuenta la vuelta en curso. Por vueltas, las del líder; por
-	// tiempo, las del piloto, por exceso.
+	// LapsRemaining son las del piloto, contando la que está en curso, por exceso.
 	LapsRemaining Quality[uint32]  `json:"laps_remaining" signal:"laps_remaining"`
 	LapsTotal     Quality[uint32]  `json:"laps_total" signal:"session_info"` // Unavailable si es por tiempo
 	TrackLengthM  Quality[float64] `json:"track_length_m" signal:"track_length"`
@@ -171,7 +170,10 @@ type Car struct {
 	// TrackTimeS es la estimación de la fuente del tiempo de vuelta que
 	// corresponde a la posición, en la escala de EstimatedLapS de este coche.
 	// No es un cronómetro (un coche parado no la mueve) y no viaja por IPC.
-	TrackTimeS    Quality[float64]    `json:"-"`
+	TrackTimeS Quality[float64] `json:"-"`
+	// Done dice que este coche ya terminó: vio la bandera a cuadros o está
+	// retirado. No viaja por IPC.
+	Done          bool                `json:"-"`
 	CurrentSector Quality[uint8]      `json:"current_sector" signal:"sectors"` // desde 0
 	InPits        Quality[bool]       `json:"in_pits" signal:"pit_status"`
 	Pose          Quality[Pose]       `json:"pose" signal:"spatial"`

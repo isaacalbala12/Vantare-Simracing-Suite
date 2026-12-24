@@ -210,6 +210,7 @@ type coche struct {
 	azul                          bool
 	salida                        int  // posición de salida
 	meta                          bool // ya vio la bandera a cuadros
+	acabo                         int  // vueltas dadas al verla
 	golpes                        [8]byte
 }
 
@@ -311,8 +312,8 @@ func (r *carrera) bandera(c *coche) {
 		lider := c == &r.coches[r.orden[0]]
 		agotada = r.fase == 8 || lider && (agotada || r.vueltas > 0 && int(c.s/r.p.pista.largo) >= r.vueltas)
 	}
-	if agotada {
-		c.meta, r.fase = true, 8
+	if agotada && !c.meta {
+		c.meta, c.acabo, r.fase = true, int(c.s/r.p.pista.largo), 8
 	}
 }
 

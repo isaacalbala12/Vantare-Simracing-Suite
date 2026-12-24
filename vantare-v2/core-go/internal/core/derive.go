@@ -32,7 +32,16 @@ func (d *deriver) run(state *domain.State, track *progress) {
 	} else {
 		d.classGaps(state.Cars)
 	}
-	lapsRemaining(&state.Session, state.Cars)
+	player := state.PlayerCar()
+	var mine option
+	if player != nil {
+		if done, _, ok, sure := track.of(player, state.Session.TrackLengthM); ok && sure {
+			mine = option{max(math.Floor(done), 0), true}
+		} else if laps, ok := player.Laps.Current(); ok {
+			mine = option{float64(laps), true}
+		}
+	}
+	lapsRemaining(&state.Session, state.Cars, player, mine)
 }
 
 func (d *deriver) sort() []ranked {
@@ -404,8 +413,11 @@ func byPosition(length domain.Quality[float64], track *progress, car, other *dom
 	return domain.Quality[domain.Gap]{}
 }
 
-// lapsRemaining = vueltas totales − completadas por el líder.
-func lapsRemaining(session *domain.Session, cars []domain.Car) {
+// lapsRemaining cuenta por vueltas las que le quedan al piloto con la que está
+// dando: las suyas hasta el total o, si va doblado, hasta cruzar tras el líder. mine
+// son las que ha completado según la distancia, que no se adelanta ni se retrasa en
+// meta como el contador. Sin piloto, las del líder.
+func lapsRemaining(session *domain.Session, cars []domain.Car, player *domain.Car, mine option) {
 	if current(session.LapsRemaining) {
 		return
 	}
@@ -416,7 +428,19 @@ func lapsRemaining(session *domain.Session, cars []domain.Car) {
 	for i := range cars {
 		if position, ok := cars[i].Position.Current(); ok && position == 1 {
 			if laps, ok := cars[i].Laps.Current(); ok {
-				session.LapsRemaining = domain.Estimated(total - min(total, laps))
+				left := total - min(total, laps)
+				if player != nil && mine.ok {
+					own := total - min(total, uint32(mine.v))
+					switch {
+					case player.Done:
+						left = 0
+					case left == 0:
+						left = min(own, 1)
+					default:
+						left = min(own, left+1)
+					}
+				}
+				session.LapsRemaining = domain.Estimated(left)
 			}
 			return
 		}

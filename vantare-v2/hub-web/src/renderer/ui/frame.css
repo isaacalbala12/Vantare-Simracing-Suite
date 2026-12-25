@@ -315,10 +315,16 @@
 .v-menu .v-section-tab[data-active]:hover {
   background: none;
 }
-.v-menu-body > .v-slide-mark {
+.v-menu :is(.v-menu-items, .v-section-tab-list) > .v-slide-mark {
   border-radius: var(--h-radius);
   background: var(--h-select);
   box-shadow: var(--h-sink-select);
+}
+/* Con un panel abierto, la otra lista no conserva su marca. */
+.v-menu:has([data-flyout-trigger][aria-expanded="true"])
+  :is(.v-menu-items, .v-section-tab-list):not(:has([aria-expanded="true"]))
+  > .v-slide-mark {
+  display: none;
 }
 /* Con un panel abierto, solo su botón queda marcado. */
 .v-menu:has([data-flyout-trigger][aria-expanded="true"])

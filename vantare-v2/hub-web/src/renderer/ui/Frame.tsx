@@ -318,10 +318,10 @@ export function Sidebar({
                   {item.flyout && <Glyph name="chevron-right" size={15} />}
                 </button>
               ))}
+              <SlidingMark />
             </div>
           )}
           <SectionTabsSlot />
-          <SlidingMark />
         </div>
         {!collapsed && (
           <div className="v-menu-footer">

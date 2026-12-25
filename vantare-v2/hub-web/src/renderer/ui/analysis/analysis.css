@@ -478,7 +478,8 @@
 .h-an-dialog .v-card {
   overflow: visible;
   border: 0;
-  background: none;
+  /* La tabla, sobre el fondo de tarjeta: la fila de la mejor vuelta se lee. */
+  background: var(--h-card);
   box-shadow: none;
 }
 .h-an-dialog :is(.v-card-header, .v-card-body) {

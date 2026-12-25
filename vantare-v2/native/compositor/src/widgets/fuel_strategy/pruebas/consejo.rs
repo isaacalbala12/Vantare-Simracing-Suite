@@ -122,7 +122,7 @@ fn la_frase_principal_de_cada_veredicto() {
             s.stops = paradas;
         })
     };
-    for (foto, ingles_, espanol) in [
+    for (foto, ingles_, espanol) in vec![
         (
             sobra(2.39),
             par("You'll make it", "+2.3 laps"),

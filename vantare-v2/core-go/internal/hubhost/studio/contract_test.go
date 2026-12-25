@@ -227,7 +227,7 @@ func TestDuplicateVectors(t *testing.T) {
 
 func TestAdditionalControlVectors(t *testing.T) {
 	cases := generated[[]struct{ Before, Patch, After map[string]any }](t, "studioAdditionalCases")
-	if len(cases) != 52 {
+	if len(cases) != 51 {
 		t.Fatal(len(cases))
 	}
 	for _, c := range cases {

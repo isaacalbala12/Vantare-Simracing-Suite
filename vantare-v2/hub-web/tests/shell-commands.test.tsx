@@ -510,13 +510,16 @@ it.each(["strategy", "engineer"])(
           ?.getAttribute("data-nav"),
       ).toBe("strategy"),
     );
-    // Ingeniero vive dentro de Estrategia: el selector marca cuál se ve.
-    expect(
-      screen.getByRole("button", {
-        name: id === "strategy" ? "Estrategia" : "Ingeniero",
-        pressed: true,
-      }).textContent,
-    ).toBeTruthy();
+    // Ingeniero vive dentro de Estrategia: sin selector aparte.
+    expect(document.querySelector(".v-siblings")).toBeNull();
+    if (id === "engineer")
+      await waitFor(() =>
+        expect(
+          screen
+            .getByRole("tab", { name: "En directo e Ingeniero" })
+            .getAttribute("aria-selected"),
+        ).toBe("true"),
+      );
     await waitFor(() =>
       expect(document.activeElement).toBe(
         document.querySelector(".v-shell-main"),

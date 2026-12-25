@@ -4445,6 +4445,7 @@
               "opacity": 100,
               "settings": {
                 "kind": "car-damage-visual",
+                "popupOnHit": true,
                 "showAero": true,
                 "showPercent": true,
                 "toggleKey": "",
@@ -12034,7 +12035,7 @@
           "field": "settings",
           "value": {
             "kind": "car-damage-visual",
-            "view": "numbers"
+            "popupOnHit": false
           }
         }
       }
@@ -12051,22 +12052,6 @@
           "value": {
             "kind": "car-damage-visual",
             "toggleKey": "f12"
-          }
-        }
-      }
-    },
-    {
-      "id": 1,
-      "kind": "request",
-      "request": {
-        "baseRevision": "0000000000000000000000000000000000000000000000000000000000000000",
-        "id": "widget-1",
-        "method": "studio.instance",
-        "patch": {
-          "field": "settings",
-          "value": {
-            "kind": "car-damage-visual",
-            "showAero": false
           }
         }
       }

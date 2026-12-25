@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   cleanup,
   fireEvent,
@@ -48,12 +49,21 @@ function clientFor(
   });
   return Object.assign(request, { host });
 }
-const shell = (request: ReturnType<typeof clientFor>) => (
-  <SectionChromeProvider>
-    <SectionTabsSlot />
-    <StrategyScreen client={{ request }} />
-  </SectionChromeProvider>
-);
+// una caché por prueba, como la de la app: guarda lo que está a medias
+let cache = new QueryClient();
+afterEach(() => {
+  cache = new QueryClient();
+});
+const shell = (request: ReturnType<typeof clientFor>) => {
+  return (
+    <QueryClientProvider client={cache}>
+      <SectionChromeProvider>
+        <SectionTabsSlot />
+        <StrategyScreen client={{ request }} />
+      </SectionChromeProvider>
+    </QueryClientProvider>
+  );
+};
 function mount(...args: Parameters<typeof clientFor>) {
   const request = clientFor(...args);
   render(shell(request));
@@ -63,12 +73,15 @@ const button = (name: string) => screen.getByRole("button", { name });
 const click = (name: string) => fireEvent.click(button(name));
 function fill(values: Record<string, string>) {
   for (const [name, value] of Object.entries(values))
-    fireEvent.change(screen.getByRole("textbox", { name }), {
-      target: { value },
-    });
+    fireEvent.change(
+      screen.getByRole(name === "Circuito" ? "combobox" : "textbox", { name }),
+      {
+        target: { value },
+      },
+    );
 }
 async function openWizard() {
-  await screen.findByRole("heading", { name: "Tus estrategias" });
+  await screen.findByRole("button", { name: "Nueva estrategia" });
   click("Nueva estrategia");
   click("Continuar");
 }
@@ -84,8 +97,8 @@ function completeWizard() {
   });
   click("Continuar");
   fill({
-    "Nombre del piloto": "Isaac",
-    Iniciales: "IA",
+    "Nombre del piloto": "Marco Vidal",
+    Iniciales: "MV",
     "Ritmo por vuelta": "90,472",
   });
   click("Continuar");
@@ -94,7 +107,7 @@ function completeWizard() {
 
 it.each([
   ["empty", "Aún no tienes estrategias", true],
-  ["ready", "Guardadas", true],
+  ["ready", "Practice", true],
   [
     "recovered",
     "Tu archivo de estrategias estaba dañado y no se podía leer",
@@ -106,9 +119,11 @@ it.each([
   mount(scene);
   await screen.findByText(content, { exact: true });
   expect((button("Guardar") as HTMLButtonElement).disabled).toBe(true);
-  expect(
-    !!screen.queryByRole("button", { name: /^(Nueva estrategia|Empezar)$/ }),
-  ).toBe(canCreate);
+  // «Nueva estrategia» está en el menú de arriba o, sin ninguna, en la página
+  if (scene === "empty")
+    expect(!!screen.queryByRole("button", { name: "Nueva estrategia" })).toBe(
+      canCreate,
+    );
   expect(screen.getAllByRole("status")).toHaveLength(1);
 });
 
@@ -119,19 +134,19 @@ it("marks field and summary errors, retains edits on back, and sends only v63 fi
   expect(screen.getByRole("alert").textContent).toContain("Revisa");
   expect(
     screen
-      .getByRole("textbox", { name: "Circuito" })
+      .getByRole("combobox", { name: "Circuito" })
       .getAttribute("aria-invalid"),
   ).toBe("true");
   fill({ Circuito: "Fuji Speedway" });
   click("Atrás");
   click("Continuar");
   expect(
-    (screen.getByRole("textbox", { name: "Circuito" }) as HTMLInputElement)
+    (screen.getByRole("combobox", { name: "Circuito" }) as HTMLInputElement)
       .value,
   ).toBe("Fuji Speedway");
   completeWizard();
   click("Crear carrera");
-  await screen.findByRole("tab", { name: "Carrera" });
+  await screen.findByRole("tab", { name: "Datos" });
   expect(
     request.mock.calls.find(([r]) => r.method === "strategy.create")?.[0],
   ).toEqual({
@@ -149,8 +164,8 @@ it("marks field and summary errors, retains edits on back, and sends only v63 fi
       pitTransitSeconds: "0",
       startAt: "",
       team: "",
-      driverName: "Isaac",
-      driverInitials: "IA",
+      driverName: "Marco Vidal",
+      driverInitials: "MV",
       variantName: "Seco",
       variantNote: "",
       variantMode: "dry",
@@ -173,7 +188,7 @@ it("keeps the review open when creation fails", async () => {
   completeWizard();
   click("Crear carrera");
   await screen.findByRole("alert");
-  expect(screen.queryByRole("tab", { name: "Carrera" })).toBeNull();
+  expect(screen.queryByRole("tab", { name: "Datos" })).toBeNull();
   expect(
     request.mock.calls.filter(([r]) => r.method === "strategy.create"),
   ).toHaveLength(1);
@@ -189,7 +204,7 @@ it("retries busy once after reading the next view", async () => {
   await openWizard();
   completeWizard();
   click("Crear carrera");
-  await screen.findByRole("tab", { name: "Carrera" });
+  await screen.findByRole("tab", { name: "Datos" });
   expect(request.mock.calls.map(([r]) => r.method).slice(-3)).toEqual([
     "strategy.create",
     "strategy.view",
@@ -325,26 +340,36 @@ it("uses the persisted file and explicit unconfirmed form state for the action m
   ).toBe(true);
 });
 
+// Los datos están siempre a la vista: editar empieza con el primer cambio.
+function edit() {
+  const name = screen.getByRole("textbox", {
+    name: "Nombre de la carrera",
+  }) as HTMLInputElement;
+  const was = name.value;
+  fireEvent.change(name, { target: { value: `${was}x` } });
+  fireEvent.change(name, { target: { value: was } });
+}
 async function openRace() {
-  await screen.findByRole("heading", { name: "Tus estrategias" });
-  click("Continuar");
+  await screen.findByRole("button", { name: "Guardar" });
+  fireEvent.click(screen.getByRole("tab", { name: "Datos" }));
 }
 const field = (name: string) =>
-  screen.getByRole("textbox", { name }) as HTMLInputElement;
+  screen.getByRole(name === "Circuito" ? "combobox" : "textbox", {
+    name,
+  }) as HTMLInputElement;
 
-it("shows four cards from the active form and distinguishes the estimated laps", async () => {
+it("shows the data of the active variant and distinguishes the estimated laps", async () => {
   mount("ready", undefined, false, (view) => {
     if (view.form) view.form.fields.fuelCapacityLiters = "82.0";
     return view;
   });
   await openRace();
-  for (const name of ["Carrera", "Coche", "Boxes", "Piloto"])
-    expect(screen.getByRole("heading", { name })).toBeTruthy();
-  expect(screen.getByText("82 L · 1,83 L/v")).toBeTruthy();
-  expect(screen.getByText("90 min · 3 vueltas")).toBeTruthy();
-  expect(screen.getByText("1:30,472 por vuelta")).toBeTruthy();
-  click("Editar coche");
+  for (const name of ["Coche", "Boxes", "Carrera", "Piloto y estrategia"])
+    expect(screen.getByRole("group", { name })).toBeTruthy();
   expect(field("Depósito").value).toBe("82");
+  expect(field("Vueltas que vas a dar").value).toBe("3");
+  expect(field("Duración").value).toBe("90");
+  expect(screen.getByText(/Vueltas ≈ duración ÷ ritmo/)).toBeTruthy();
   expect(document.body.textContent).not.toMatch(/[a-z]:[\\/]|\\\\/i);
 });
 
@@ -361,7 +386,7 @@ it("explains a null form without showing cards or editing actions", async () => 
 it("shows absent entries without filling them with defaults", async () => {
   mount("noInputs");
   await openRace();
-  click("Editar carrera");
+  edit();
   expect(field("Vueltas que vas a dar").value).toBe("");
   expect(field("Velocidad de repostaje").value).toBe("");
 });
@@ -369,7 +394,7 @@ it("shows absent entries without filling them with defaults", async () => {
 it("keeps invalid edits local, then restores the saved values and the triggering button", async () => {
   const request = mount("ready");
   await openRace();
-  click("Editar coche");
+  edit();
   expect(field("Depósito").value).toBe("82");
   const laps = field("Vueltas que vas a dar");
   expect(laps.readOnly).toBe(false);
@@ -384,9 +409,7 @@ it("keeps invalid edits local, then restores the saved values and the triggering
   }
   fill({ "Ritmo por vuelta": "90,472" });
   expect(laps.value).toBe("3");
-  const date = screen.getByText("Fecha y hora de inicio");
-  expect(date.closest("a, [role=link]")).toBeNull();
-  expect(field("Salida").getAttribute("aria-describedby")).toBe(date.id);
+  expect(field("Salida").title).toBe("Fecha y hora de inicio");
   fill({ Depósito: "" });
   click("Confirmar datos");
   expect(field("Depósito").getAttribute("aria-invalid")).toBe("true");
@@ -395,14 +418,14 @@ it("keeps invalid edits local, then restores the saved values and the triggering
     request.mock.calls.some(([r]) => r.method === "strategy.confirm"),
   ).toBe(false);
   click("Cancelar edición");
-  expect(document.activeElement).toBe(button("Editar coche"));
-  expect(screen.getByText("90 min · 3 vueltas")).toBeTruthy();
+  expect(field("Depósito").value).toBe("82");
+  expect(field("Duración").value).toBe("90");
 });
 
 it("confirms the complete fields of the active variant and uses the returned view", async () => {
   const request = mount("ready");
   await openRace();
-  click("Editar piloto");
+  edit();
   fill({
     "Nombre de la carrera": "Copa Fuji",
     Depósito: "82,50",
@@ -410,7 +433,7 @@ it("confirms the complete fields of the active variant and uses the returned vie
     "Ritmo por vuelta": "91,5",
   });
   click("Confirmar datos");
-  await screen.findByRole("heading", { name: "Copa Fuji" });
+  await screen.findByText("Copa Fuji", { selector: ".strategy-menu-name" });
   expect(
     request.mock.calls.find(([r]) => r.method === "strategy.confirm")?.[0],
   ).toMatchObject({
@@ -440,9 +463,9 @@ it("confirms the complete fields of the active variant and uses the returned vie
       serviceMode: "parallel",
     },
   });
-  expect(screen.getByText("82,5 L · 1,83 L/v")).toBeTruthy();
-  expect(screen.getByText("90 min · 120 vueltas")).toBeTruthy();
-  expect(screen.getByText("1:31,500 por vuelta")).toBeTruthy();
+  expect(field("Depósito").value).toBe("82,5");
+  expect(field("Vueltas que vas a dar").value).toBe("120");
+  expect(field("Ritmo por vuelta").value).toBe("91,5");
   expect(screen.getByRole("status").textContent).toBe("Datos confirmados.");
   expect(screen.getByText("Sin guardar")).toBeTruthy();
 });
@@ -454,7 +477,7 @@ it("keeps the draft visible when confirmation fails", async () => {
       : undefined,
   );
   await openRace();
-  click("Editar carrera");
+  edit();
   fill({ "Nombre de la carrera": "Copa Fuji" });
   expect((button("Guardar") as HTMLButtonElement).disabled).toBe(true);
   click("Confirmar datos");
@@ -469,9 +492,11 @@ it("keeps the draft visible when confirmation fails", async () => {
 it("edits every confirmable value and offers no control for team or variant mode", async () => {
   mount("ready");
   await openRace();
-  click("Editar carrera");
-  // 13 fields − team − variantMode + 15 inputs − serviceMode = 25 text boxes.
-  expect(screen.getAllByRole("textbox")).toHaveLength(25);
+  edit();
+  // 13 fields − team − variantMode − track + 15 inputs − serviceMode = 24.
+  // el circuito se elige de una lista
+  expect(screen.getAllByRole("textbox")).toHaveLength(24);
+  expect(screen.getByRole("combobox", { name: "Circuito" })).toBeTruthy();
   expect(screen.getAllByRole("radio")).toHaveLength(2);
   expect(screen.queryByText(/Equipo|Modo de la estrategia/)).toBeNull();
   expect(
@@ -490,7 +515,7 @@ it("sends the saved variant mode untouched and says the calculation did not acce
     return view;
   });
   await openRace();
-  click("Editar carrera");
+  edit();
   fill({ "Nombre de la carrera": "Copa Fuji" });
   click("Confirmar datos");
   expect((await screen.findByRole("alert")).textContent).toBe(
@@ -505,35 +530,12 @@ it("sends the saved variant mode untouched and says the calculation did not acce
 it("does not mark a focused field without an error as invalid", async () => {
   mount("ready");
   await openRace();
-  click("Editar carrera");
+  edit();
   const deposit = field("Depósito");
   deposit.focus();
   fireEvent.change(deposit, { target: { value: "85" } });
   expect(deposit.getAttribute("aria-invalid")).toBeNull();
   expect(screen.queryByRole("alert")).toBeNull();
-});
-
-it("moves focus to the editing title, which is not a control, and returns it to Editar", async () => {
-  mount("ready");
-  await openRace();
-  click("Editar carrera");
-  const title = screen.getByRole("heading", {
-    name: "Editando los datos de la carrera",
-  });
-  expect(title.getAttribute("tabindex")).toBe("-1");
-  expect(document.activeElement).toBe(title);
-  click("Cancelar edición");
-  expect(document.activeElement).toBe(button("Editar carrera"));
-});
-
-it("returns focus to the Editar button that opened the form after confirming", async () => {
-  mount("ready");
-  await openRace();
-  click("Editar piloto");
-  fill({ "Nombre del piloto": "Pilot Two" });
-  click("Confirmar datos");
-  await screen.findByText("Pilot Two (PI)");
-  expect(document.activeElement).toBe(button("Editar piloto"));
 });
 
 // ---- E4c-1 review: conflict, exact payload, lock, resets and validators ----
@@ -568,7 +570,7 @@ it("keeps the draft and says the data changed when confirming hits a conflict", 
   const { seen, map } = watch();
   mount("ready", editedConflict(seen), false, map);
   await openRace();
-  click("Editar carrera");
+  edit();
   fill({ "Nombre de la carrera": "Mi nombre", Depósito: "90" });
   click("Confirmar datos");
   const alert = await screen.findByRole("alert");
@@ -581,7 +583,9 @@ it("keeps the draft and says the data changed when confirming hits a conflict", 
   expect(document.body.textContent).not.toContain("No se ha guardado");
   click("Cancelar edición");
   expect(screen.queryByRole("alert")).toBeNull();
-  expect(screen.getByRole("heading", { name: "Cambiado fuera" })).toBeTruthy();
+  expect(
+    screen.getByText("Cambiado fuera", { selector: ".strategy-menu-name" }),
+  ).toBeTruthy();
 });
 
 it("resets the editor when the form disappears under it", async () => {
@@ -595,7 +599,7 @@ it("resets the editor when the form disappears under it", async () => {
     map,
   );
   await openRace();
-  click("Editar carrera");
+  edit();
   click("Confirmar datos");
   await screen.findByText("No se pueden mostrar los datos de esta carrera.");
   expect(screen.queryByRole("button", { name: "Cancelar edición" })).toBeNull();
@@ -605,18 +609,16 @@ it("resets the editor when the form disappears under it", async () => {
 it("resets the editor when the client changes", async () => {
   const view = render(shell(clientFor("ready")));
   await openRace();
-  click("Editar carrera");
+  edit();
   view.rerender(shell(clientFor("ready")));
-  expect(
-    await screen.findByRole("button", { name: "Editar carrera" }),
-  ).toBeTruthy();
+  expect(await screen.findByRole("button", { name: "Ver plan" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Cancelar edición" })).toBeNull();
   expect(disabled(button("Más acciones de archivo"))).toBe(false);
 });
 
 const allFields = {
   "Nombre de la carrera": "Copa Fuji",
-  Circuito: "Suzuka",
+  Circuito: "Autodromo Nazionale Monza",
   "Clase o coche": "LMP2",
   Salida: "2026-12-06T13:00:00+01:00",
   Duración: "361",
@@ -624,7 +626,7 @@ const allFields = {
   "Vuelta de formación": "1",
   Depósito: "83,5",
   "Consumo por vuelta": "1,9",
-  "Reserva al final": "0,9",
+  "Reserva de combustible": "0,9",
   "Ritmo por vuelta": "91,5",
   "Energía virtual máxima": "99",
   "Energía virtual por vuelta": "2,4",
@@ -653,15 +655,15 @@ it("sends every field and every input to the right place, all values different",
     return view;
   });
   await openRace();
-  click("Editar carrera");
+  edit();
   fill(allFields);
   fireEvent.click(screen.getByRole("radio", { name: "Uno tras otro" }));
   click("Confirmar datos");
-  await screen.findByRole("heading", { name: "Copa Fuji" });
+  await screen.findByText("Copa Fuji", { selector: ".strategy-menu-name" });
   const sent = confirmSent(request);
   expect(sent.fields).toEqual({
     name: "Copa Fuji",
-    track: "Suzuka",
+    track: "Autodromo Nazionale Monza",
     class: "LMP2",
     durationMinutes: "361",
     fuelCapacityLiters: "83.5",
@@ -709,7 +711,7 @@ it("confirming without changes sends the saved texts as they are", async () => {
     return view;
   });
   await openRace();
-  click("Editar carrera");
+  edit();
   click("Confirmar datos");
   await screen.findByText("Datos confirmados.");
   const sent = confirmSent(request);
@@ -720,12 +722,12 @@ it("confirming without changes sends the saved texts as they are", async () => {
 it("confirming again without changes does not move the revision", async () => {
   const request = mount("ready");
   await openRace();
-  click("Editar carrera");
+  edit();
   fill({ Depósito: "83" });
   click("Confirmar datos");
   await screen.findByText("Datos confirmados.");
   for (let again = 0; again < 2; again++) {
-    click("Editar carrera");
+    edit();
     click("Confirmar datos");
     await waitFor(() =>
       expect(
@@ -745,13 +747,13 @@ it("blocks everything else while the form has unconfirmed data", async () => {
   const request = mount("ready");
   await openRace();
   // an earlier confirmed change makes the file unsaved, so Ctrl+S would be live
-  click("Editar piloto");
+  edit();
   fill({ "Nombre de la carrera": "Copa Fuji" });
   click("Confirmar datos");
   await screen.findByText("Datos confirmados.");
   expect(screen.getByText("Sin guardar")).toBeTruthy();
 
-  click("Editar carrera");
+  edit();
   expect(screen.getByText("Datos sin confirmar")).toBeTruthy();
   fireEvent.keyDown(window, { key: "s", ctrlKey: true });
   expect(request.mock.calls.some(([r]) => r.method === "strategy.save")).toBe(
@@ -759,20 +761,23 @@ it("blocks everything else while the form has unconfirmed data", async () => {
   );
   expect(disabled(button("Más acciones de archivo"))).toBe(true);
   expect(disabled(button("Guardar"))).toBe(true);
-  expect(disabled(button("← Tus estrategias"))).toBe(true);
-  expect(disabled(screen.getByRole("combobox", { name: "Estrategia" }))).toBe(
-    true,
-  );
+  expect(
+    disabled(
+      document
+        .querySelector(".strategy-menu-name")
+        ?.closest("button") as HTMLElement,
+    ),
+  ).toBe(true);
   fireEvent.click(screen.getByRole("tab", { name: "Plan" }));
   expect(
-    screen.getByRole("tab", { name: "Carrera" }).getAttribute("aria-selected"),
+    screen.getByRole("tab", { name: "Datos" }).getAttribute("aria-selected"),
   ).toBe("true");
   expect(button("Confirmar datos")).toBeTruthy();
 
   click("Cancelar edición");
   expect(screen.getByText("Sin guardar")).toBeTruthy();
   expect(disabled(button("Más acciones de archivo"))).toBe(false);
-  click("Editar carrera");
+  edit();
   click("Confirmar datos");
   await screen.findByText("Datos confirmados.");
   expect(screen.getByText("Sin guardar")).toBeTruthy();
@@ -781,7 +786,7 @@ it("blocks everything else while the form has unconfirmed data", async () => {
 it("shows a clean file as saved again after cancelling an edit", async () => {
   mount("ready");
   await openRace();
-  click("Editar carrera");
+  edit();
   expect(screen.getByText("Datos sin confirmar")).toBeTruthy();
   click("Cancelar edición");
   expect(screen.getByText("Guardado")).toBeTruthy();
@@ -795,7 +800,7 @@ it("clears the host error when confirming again, so only one alert shows", async
       : undefined,
   );
   await openRace();
-  click("Editar carrera");
+  edit();
   fill({ "Nombre de la carrera": "Copa Fuji" });
   click("Confirmar datos");
   await screen.findByText("No se ha podido completar la acción.");
@@ -812,11 +817,11 @@ it("clears the host error when confirming again, so only one alert shows", async
 it("aligns the renderer with the host rules: positive rates, control characters, length", async () => {
   const request = mount("ready");
   await openRace();
-  click("Editar carrera");
+  edit();
   fill({
     "Velocidad de repostaje": "0",
     "Velocidad de recarga de energía": "0",
-    Circuito: "Fu\u0007ji",
+    "Clase o coche": "Fu\u0007ji",
     "Nombre de la carrera": "é".repeat(257),
   });
   click("Confirmar datos");
@@ -824,7 +829,7 @@ it("aligns the renderer with the host rules: positive rates, control characters,
   for (const name of [
     "Velocidad de repostaje",
     "Velocidad de recarga de energía",
-    "Circuito",
+    "Clase o coche",
     "Nombre de la carrera",
   ])
     expect(field(name).getAttribute("aria-invalid")).toBe("true");
@@ -839,7 +844,7 @@ it("aligns the renderer with the host rules: positive rates, control characters,
 it("marks empty, non numeric and badly separated numbers in their field", async () => {
   mount("ready");
   await openRace();
-  click("Editar carrera");
+  edit();
   fill({
     "Nombre de la carrera": "",
     Depósito: "abc",
@@ -865,7 +870,7 @@ it("marks empty, non numeric and badly separated numbers in their field", async 
 it("does not block incoherent duration and laps: the plan uses the laps", async () => {
   const request = mount("ready");
   await openRace();
-  click("Editar carrera");
+  edit();
   fill({ Duración: "180", "Vueltas que vas a dar": "3" });
   click("Confirmar datos");
   await screen.findByText("Datos confirmados.");
@@ -877,17 +882,17 @@ it("does not block incoherent duration and laps: the plan uses the laps", async 
 it("does not bring the draft back after cancelling and editing again", async () => {
   mount("ready");
   await openRace();
-  click("Editar carrera");
+  edit();
   fill({ Depósito: "99" });
   click("Cancelar edición");
-  click("Editar carrera");
+  edit();
   expect(field("Depósito").value).toBe("82");
 });
 
 it("sends a single request on a double click on Confirmar datos", async () => {
   const request = mount("ready");
   await openRace();
-  click("Editar carrera");
+  edit();
   fill({ Depósito: "83" });
   const confirm = button("Confirmar datos");
   fireEvent.click(confirm);
@@ -901,7 +906,7 @@ it("sends a single request on a double click on Confirmar datos", async () => {
 it("puts aria-invalid only where the role allows it", async () => {
   mount("noInputs");
   await openRace();
-  click("Editar carrera");
+  edit();
   click("Confirmar datos");
   const group = screen.getByRole("radiogroup", { name: "En la parada" });
   expect(group.getAttribute("aria-invalid")).toBe("true");
@@ -944,7 +949,7 @@ it("confirms again after a conflict with the revision of the replaced view", asy
     map,
   );
   await openRace();
-  click("Editar carrera");
+  edit();
   fill({ Depósito: "90" });
   click("Confirmar datos");
   await screen.findByText(/Los datos de la carrera han cambiado/);
@@ -957,7 +962,7 @@ it("confirms again after a conflict with the revision of the replaced view", asy
   expect(second.revision).not.toBe(first.revision);
   expect(second.fields.fuelCapacityLiters).toBe("90");
   expect(screen.queryByRole("alert")).toBeNull();
-  expect(screen.getByText("90 L · 1,83 L/v")).toBeTruthy();
+  expect(field("Depósito").value).toBe("90");
 });
 
 it("does not keep the draft of one strategy when the new view has another active one", async () => {
@@ -976,7 +981,7 @@ it("does not keep the draft of one strategy when the new view has another active
     map,
   );
   await openRace();
-  click("Editar carrera");
+  edit();
   fill({ "Nombre de la carrera": "Mi nombre", Depósito: "90" });
   click("Confirmar datos");
   expect((await screen.findByRole("alert")).textContent).toMatch(

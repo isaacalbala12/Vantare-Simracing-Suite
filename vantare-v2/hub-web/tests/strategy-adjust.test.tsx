@@ -21,7 +21,6 @@ import {
   editSummary,
   movedStops,
   planAnnouncement,
-  planCard,
   scheduleTimeline,
 } from "../src/renderer/screens/strategy/planText";
 import { StrategyScreen } from "../src/renderer/ui/strategy/StrategyScreen";
@@ -30,7 +29,7 @@ afterEach(cleanup);
 
 // What the adjusting of the plan does, seen from the screen. The mock host answers
 // like the real one: `plannedFuji` is Opus' Fuji case with its editable schedule
-// (236 laps, 6 stints, stops on laps 43, 85, 127, 170 and 212).
+// (236 laps, 6 tramos, stops on laps 43, 85, 127, 170 and 212).
 
 function clientFor(
   scene: string,
@@ -68,7 +67,8 @@ function mount(...args: Parameters<typeof clientFor>) {
 const button = (name: string) => screen.getByRole("button", { name });
 const click = (name: string) => fireEvent.click(button(name));
 const tab = (name: string) => screen.getByRole("tab", { name });
-const heading = (name: string) => screen.findByRole("heading", { name });
+const heading = (name: string | RegExp) =>
+  screen.findByRole("heading", { name });
 const status = () => screen.getByRole("status").textContent;
 const calls = <M extends Request["method"]>(request: Client, method: M) =>
   request.mock.calls
@@ -90,29 +90,35 @@ async function lastView(request: Client) {
 const slider = () => screen.getByRole("slider") as HTMLInputElement;
 const lap = () =>
   screen.getByRole("textbox", {
-    name: "Termina en la vuelta",
+    name: "Vuelta de la parada",
   }) as HTMLInputElement;
 
+// Los datos están siempre a la vista: editar empieza con el primer cambio.
+function edit() {
+  const name = screen.getByRole("textbox", {
+    name: "Nombre de la carrera",
+  }) as HTMLInputElement;
+  const was = name.value;
+  fireEvent.change(name, { target: { value: `${was}x` } });
+  fireEvent.change(name, { target: { value: was } });
+}
 async function openRace() {
-  await screen.findByRole("heading", { name: "Tus estrategias" });
-  click("Continuar");
+  await screen.findByRole("button", { name: "Guardar" });
+  fireEvent.click(screen.getByRole("tab", { name: "Datos" }));
 }
 async function openPlan() {
-  await openRace();
-  fireEvent.click(tab("Plan"));
-  await heading("Plan calculado");
+  await screen.findByRole("button", { name: "Guardar" });
+  await heading(/ (vueltas|vuelta)\.$/);
 }
 async function stints() {
   await openPlan();
-  click("Ajustar stints");
 }
 async function stops() {
   await openPlan();
-  click("Ajustar paradas");
 }
 // Moves the end of stint 2 (the second stop, lap 85) to lap 90.
 async function moveSecondBoundary() {
-  fireEvent.click(screen.getByRole("radio", { name: "Stint 2, 42 vueltas" }));
+  fireEvent.click(screen.getByRole("radio", { name: "Parada 2, vuelta 85" }));
   fireEvent.change(slider(), { target: { value: "90" } });
   await heading("Plan modificado");
 }
@@ -135,28 +141,10 @@ const notSaved =
 
 // ---- the selector ----
 
-describe("the view selector", () => {
-  it("offers Resumen, Ajustar stints and Ajustar paradas when the plan has a schedule", async () => {
-    mount("plannedFuji");
-    await openPlan();
-    const group = screen.getByRole("group", { name: "Vista del plan" });
-    const choices = within(group).getAllByRole("button");
-    expect(choices.map((item) => item.textContent)).toEqual([
-      "Resumen",
-      "Ajustar stints",
-      "Ajustar paradas",
-    ]);
-    expect(button("Resumen").getAttribute("aria-pressed")).toBe("true");
-    expect(button("Ajustar stints").getAttribute("aria-pressed")).toBe("false");
-    // the summary has nothing to adjust yet
-    expect(screen.queryByRole("slider")).toBeNull();
-    expect(screen.queryByText(notSaved)).toBeNull();
-  });
-
+describe("when the plan cannot be adjusted", () => {
   it("is not there when the plan cannot be adjusted by hand, and says why", async () => {
     mount("plannedFujiNoEdit");
     await openPlan();
-    expect(screen.queryByRole("group", { name: "Vista del plan" })).toBeNull();
     expect(
       screen.getByText("Este plan no se puede ajustar a mano."),
     ).toBeTruthy();
@@ -172,7 +160,6 @@ describe("the view selector", () => {
     await openRace();
     fireEvent.click(tab("Plan"));
     await heading("Sin calcular");
-    expect(screen.queryByRole("group", { name: "Vista del plan" })).toBeNull();
   });
 
   it("is not there when the plan has no stop to move", async () => {
@@ -194,7 +181,6 @@ describe("the view selector", () => {
       return view;
     });
     await openPlan();
-    expect(screen.queryByRole("group", { name: "Vista del plan" })).toBeNull();
     expect(
       screen.getByText("Este plan no tiene paradas que ajustar."),
     ).toBeTruthy();
@@ -207,15 +193,13 @@ describe("adjusting a stint", () => {
   it("picks the stint in a group of radio buttons the arrows walk through", async () => {
     mount("plannedFuji");
     await stints();
-    const group = screen.getByRole("group", { name: "Elige el stint" });
-    const radios = within(group).getAllByRole("radio");
+    const radios = screen.getAllByRole("radio", { name: /^Parada/ });
     expect(radios.map((radio) => radio.getAttribute("aria-label"))).toEqual([
-      "Stint 1, 43 vueltas",
-      "Stint 2, 42 vueltas",
-      "Stint 3, 42 vueltas",
-      "Stint 4, 43 vueltas",
-      "Stint 5, 42 vueltas",
-      "Stint 6, 24 vueltas",
+      "Parada 1, vuelta 43",
+      "Parada 2, vuelta 85",
+      "Parada 3, vuelta 127",
+      "Parada 4, vuelta 170",
+      "Parada 5, vuelta 212",
     ]);
     expect((radios[0] as HTMLInputElement).checked).toBe(true);
     const user = userEvent.setup();
@@ -229,25 +213,18 @@ describe("adjusting a stint", () => {
   it("gives the slider the range of its stop and says what is left in each stint", async () => {
     mount("plannedFuji");
     await stints();
-    fireEvent.click(screen.getByRole("radio", { name: "Stint 2, 42 vueltas" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Parada 2, vuelta 85" }));
     const range = slider();
     expect(range.getAttribute("min")).toBe("44");
     expect(range.getAttribute("max")).toBe("126");
     expect(range.value).toBe("85");
     expect(range.getAttribute("aria-valuetext")).toBe(
-      "Vuelta 85: el stint 2 tiene 42 vueltas y el stint 3, 42 vueltas",
+      "Vuelta 85: el tramo 2 tiene 42 vueltas y el tramo 3, 42 vueltas",
     );
-    expect(range.getAttribute("aria-labelledby")).toBeTruthy();
-    expect(screen.getByRole("slider", { name: "Termina en la vuelta" })).toBe(
+    expect(screen.getByRole("slider", { name: "Arrastra la parada" })).toBe(
       range,
     );
     expect(lap().value).toBe("85");
-    // the proposal is on view
-    expect(screen.getByText("propuesta: 85")).toBeTruthy();
-    // a keyboard user is told how to move it
-    expect(
-      screen.getByText(/Cada stint conserva al menos 1 vuelta/),
-    ).toBeTruthy();
   });
 
   it("moves the end of the stint with the plan it acts on, and shows the plan as modified", async () => {
@@ -269,7 +246,7 @@ describe("adjusting a stint", () => {
     ).toBeTruthy();
     expect(slider().value).toBe("90");
     expect(slider().getAttribute("aria-valuetext")).toBe(
-      "Vuelta 90: el stint 2 tiene 47 vueltas y el stint 3, 37 vueltas",
+      "Vuelta 90: el tramo 2 tiene 47 vueltas y el tramo 3, 37 vueltas",
     );
     expect(status()).toBe(
       "Parada 2 en la vuelta 90. Cambios pendientes de recalcular.",
@@ -280,7 +257,7 @@ describe("adjusting a stint", () => {
   it("takes a typed lap with Enter and keeps it inside the range of its stop", async () => {
     const request = mount("plannedFuji");
     await stints();
-    fireEvent.click(screen.getByRole("radio", { name: "Stint 2, 42 vueltas" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Parada 2, vuelta 85" }));
     fireEvent.change(lap(), { target: { value: "500" } });
     fireEvent.keyDown(lap(), { key: "Enter" });
     await heading("Plan modificado");
@@ -299,7 +276,7 @@ describe("adjusting a stint", () => {
   it("ignores what is not a lap when typed, and goes back to the lap it had", async () => {
     const request = mount("plannedFuji");
     await stints();
-    fireEvent.click(screen.getByRole("radio", { name: "Stint 2, 42 vueltas" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Parada 2, vuelta 85" }));
     fireEvent.change(lap(), { target: { value: "abc" } });
     fireEvent.blur(lap());
     expect(lap().value).toBe("85");
@@ -312,7 +289,7 @@ describe("adjusting a stint", () => {
   it("asks only for the latest lap when the slider moves faster than the host answers", async () => {
     const request = mount("plannedFuji");
     await stints();
-    fireEvent.click(screen.getByRole("radio", { name: "Stint 2, 42 vueltas" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Parada 2, vuelta 85" }));
     for (const value of ["86", "87", "88", "89"])
       fireEvent.change(slider(), { target: { value } });
     await waitFor(() => expect(slider().value).toBe("89"));
@@ -330,7 +307,7 @@ describe("adjusting a stint", () => {
         : undefined,
     );
     await stints();
-    fireEvent.click(screen.getByRole("radio", { name: "Stint 2, 42 vueltas" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Parada 2, vuelta 85" }));
     fireEvent.change(slider(), { target: { value: "90" } });
     await screen.findByRole("alert");
     expect(slider().value).toBe("85");
@@ -339,21 +316,10 @@ describe("adjusting a stint", () => {
     ).toBeNull();
   });
 
-  it("does not offer a slider for the last stint, which ends with the race", async () => {
-    const request = mount("plannedFuji");
-    await stints();
-    fireEvent.click(screen.getByRole("radio", { name: "Stint 6, 24 vueltas" }));
-    expect(screen.queryByRole("slider")).toBeNull();
-    expect(
-      screen.getByText(/El último stint termina con la carrera/),
-    ).toBeTruthy();
-    expect(calls(request, "strategy.moveBoundary")).toHaveLength(0);
-  });
-
   it("says the edits are for trying and do not go to the file, before and after the first one", async () => {
     mount("plannedFuji");
     await stints();
-    expect(screen.getAllByText(notSaved)).toHaveLength(1);
+    expect(screen.queryByText(notSaved)).toBeNull();
     await moveSecondBoundary();
     expect(screen.getAllByText(notSaved)).toHaveLength(1);
   });
@@ -361,13 +327,13 @@ describe("adjusting a stint", () => {
   it("marks the amounts of the stop that ends the stint as the previous ones once it moved", async () => {
     mount("plannedFuji");
     await stints();
-    fireEvent.click(screen.getByRole("radio", { name: "Stint 2, 42 vueltas" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Parada 2, vuelta 85" }));
     expect(screen.queryByText("valor anterior")).toBeNull();
     await moveSecondBoundary();
-    // the four figures of the plan and what the stop loads
-    expect(screen.getAllByText("valor anterior")).toHaveLength(5);
+    // las dos cifras del plan y las dos cargas de la parada
+    expect(screen.getAllByText("valor anterior")).toHaveLength(4);
     // the laps are the adjusted ones, not the previous ones
-    expect(screen.getByText("44–90")).toBeTruthy();
+    expect(screen.getByText("44 a 90")).toBeTruthy();
   });
 });
 
@@ -377,8 +343,7 @@ describe("adjusting a stop", () => {
   it("picks the stop in a group of radio buttons and moves it one lap with the plan it acts on", async () => {
     const request = mount("plannedFuji");
     await stops();
-    const group = screen.getByRole("group", { name: "Elige la parada" });
-    expect(within(group).getAllByRole("radio")).toHaveLength(5);
+    expect(screen.getAllByRole("radio", { name: /^Parada/ })).toHaveLength(5);
     const view = await lastView(request);
     await moveSecondStop();
     expect(calls(request, "strategy.moveStop")).toEqual([
@@ -419,8 +384,8 @@ describe("adjusting a stop", () => {
     expect(screen.queryByText("valor anterior")).toBeNull();
     click("+ 1 vuelta");
     await heading("Plan modificado");
-    // four figures of the plan and three values of the stop (the tyres are a row now)
-    expect(screen.getAllByText("valor anterior")).toHaveLength(7);
+    // las dos cifras del plan y las dos cargas de la parada
+    expect(screen.getAllByText("valor anterior")).toHaveLength(4);
   });
 
   it("sends a single request for a double click on + 1 vuelta", async () => {
@@ -455,7 +420,7 @@ describe("adjusting a stop", () => {
     expect(earlier.getAttribute("aria-describedby")).toBeTruthy();
     expect(
       screen.getByText(
-        "No se puede adelantar más: el stint anterior se quedaría sin vueltas.",
+        "No se puede adelantar más: el tramo anterior se quedaría sin vueltas.",
       ),
     ).toBeTruthy();
     earlier.focus();
@@ -484,7 +449,7 @@ describe("adjusting a stop", () => {
     expect(screen.getByText("Vuelta 126")).toBeTruthy();
     expect(
       screen.getByText(
-        "No se puede retrasar más: el stint siguiente se quedaría sin vueltas.",
+        "No se puede retrasar más: el tramo siguiente se quedaría sin vueltas.",
       ),
     ).toBeTruthy();
     const sent = calls(request, "strategy.moveStop").length;
@@ -503,7 +468,7 @@ describe("a plan with pending changes", () => {
     expect(screen.queryByRole("button", { name: "Recalcular" })).toBeNull();
     await moveSecondStop();
     const figures = screen.getByRole("list", { name: "Cifras del plan" });
-    expect(within(figures).getAllByText("valor anterior")).toHaveLength(4);
+    expect(within(figures).getAllByText("valor anterior")).toHaveLength(2);
     expect(within(figures).getByText("6:01:04")).toBeTruthy();
     expect(button("Recalcular")).toBeTruthy();
     expect(button("Restablecer")).toBeTruthy();
@@ -601,11 +566,6 @@ describe("a plan with pending changes", () => {
     // the adjusted schedule is now the plan's, and no faster than the proven one
     expect(screen.getByText("Vuelta 42")).toBeTruthy();
     expect(screen.queryByText(/pendiente de recalcular/)).toBeNull();
-    // it can be adjusted again and the new ids are the ones the requests carry
-    expect(
-      screen.getByRole("heading", { name: "Ajustar paradas" }),
-    ).toBeTruthy();
-    expect(screen.getAllByText(notSaved)).toHaveLength(1);
   });
 
   it("says a recalculated plan has no guarantee, with the same words as a calculated one", async () => {
@@ -618,7 +578,6 @@ describe("a plan with pending changes", () => {
         "Plan recalculado sin garantía de ser el más rápido.",
       ),
     );
-    click("Resumen");
     expect(
       screen.getByText(
         "Plan válido, pero sin garantía de que sea el más rápido",
@@ -689,9 +648,7 @@ describe("a plan with pending changes", () => {
     ).toBeTruthy();
     expect(status()).toBe("Ningún plan termina la carrera con estos datos.");
     click("Restablecer");
-    await heading("Ajustar paradas");
-    expect(screen.getByText("Vuelta 85")).toBeTruthy();
-    click("Resumen");
+    expect(await screen.findByText("Vuelta 85")).toBeTruthy();
     expect(screen.getByText("6:01:04")).toBeTruthy();
   });
 
@@ -822,66 +779,6 @@ describe("a busy host", () => {
 
 // ---- the Plan card in the Carrera tab ----
 
-describe("the plan card in Carrera", () => {
-  it("says what the plan is in a line and leads to the Plan tab", async () => {
-    mount("plannedFuji");
-    await openRace();
-    expect(screen.getByText("Calculado · 6:01:04 · 5 paradas")).toBeTruthy();
-    expect(
-      screen.getByText("Comprobado: es el plan más rápido con estos datos."),
-    ).toBeTruthy();
-    click("Ver plan");
-    await heading("Plan calculado");
-    expect(tab("Plan").getAttribute("aria-selected")).toBe("true");
-  });
-
-  it("says the plan is not the calculated one while it has changes, and what a partial one is", async () => {
-    mount("plannedFuji");
-    await stops();
-    await moveSecondStop();
-    fireEvent.click(tab("Carrera"));
-    expect(
-      screen.getByText("Plan modificado · pendiente de recalcular"),
-    ).toBeTruthy();
-    expect(screen.queryByText(/Comprobado/)).toBeNull();
-  });
-
-  it("is there for a plan with no guarantee, with its warning", async () => {
-    mount("plannedFujiPartial");
-    await openRace();
-    expect(screen.getByText("Calculado · 6:01:04 · 5 paradas")).toBeTruthy();
-    expect(
-      screen.getByText(
-        "Plan válido, pero sin garantía de que sea el más rápido.",
-      ),
-    ).toBeTruthy();
-  });
-
-  it("is not there without a plan, and nothing in its place does nothing", async () => {
-    mount("ready");
-    await openRace();
-    expect(screen.queryByRole("button", { name: "Ver plan" })).toBeNull();
-    expect(screen.queryByText(/Calculado ·/)).toBeNull();
-  });
-
-  it("says when a calculation found no plan", async () => {
-    mount("reasonNoFeasiblePlan");
-    await openRace();
-    // the scene starts with no plan until it is calculated
-    fireEvent.click(tab("Plan"));
-    click("Calcular plan");
-    await heading("Sin plan posible");
-    fireEvent.click(tab("Carrera"));
-    expect(screen.getByText("Sin plan posible")).toBeTruthy();
-    expect(
-      screen.getAllByText("Ningún plan termina la carrera con estos datos.")
-        .length,
-    ).toBeGreaterThan(0);
-    click("Ver plan");
-    await heading("Sin plan posible");
-  });
-});
-
 // ---- a plan that changed is not a file that changed ----
 
 describe("a conflict on the plan", () => {
@@ -920,7 +817,6 @@ describe("a conflict on the plan", () => {
     armed = true;
     if (method === "strategy.moveStop") click("+ 1 vuelta");
     else if (method === "strategy.moveBoundary") {
-      click("Ajustar stints");
       fireEvent.change(slider(), { target: { value: "90" } });
     } else
       click(method === "strategy.recalculate" ? "Recalcular" : "Restablecer");
@@ -1048,16 +944,12 @@ describe("an end of stint with no lap to move to", () => {
     expect(slider().disabled).toBe(true);
     expect(lap().disabled).toBe(true);
     const reason =
-      "Este final de stint no se puede mover: los stints vecinos se quedarían sin vueltas.";
+      "Esta parada no se puede mover: los tramos vecinos se quedarían sin vueltas.";
     expect(screen.getByText(reason)).toBeTruthy();
-    const described = slider().getAttribute("aria-describedby");
-    expect(
-      described && document.getElementById(described)?.textContent,
-    ).toContain(reason);
     fireEvent.change(slider(), { target: { value: "2" } });
     expect(calls(request, "strategy.moveBoundary")).toHaveLength(0);
     // the next one has room
-    fireEvent.click(screen.getByRole("radio", { name: "Stint 2, 1 vuelta" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Parada 2, vuelta 2" }));
     expect(slider().disabled).toBe(false);
     expect(slider().getAttribute("min")).toBe("2");
     expect(screen.queryByText(reason)).toBeNull();
@@ -1070,21 +962,15 @@ describe("an end of stint with no lap to move to", () => {
       withSchedule(Array.from({ length: 16 }, (_, index) => 10 + index * 10)),
     );
     await stints();
-    const group = screen.getByRole("group", { name: "Elige el stint" });
-    const radios = within(group).getAllByRole("radio");
-    expect(radios).toHaveLength(17);
+    const radios = screen.getAllByRole("radio", { name: /^Parada/ });
+    expect(radios).toHaveLength(16);
     fireEvent.click(radios[15]);
     expect(slider().disabled).toBe(false);
     expect(slider().getAttribute("min")).toBe("151");
     expect(slider().getAttribute("max")).toBe("235");
-    fireEvent.click(radios[16]);
-    expect(screen.queryByRole("slider")).toBeNull();
-    expect(
-      screen.getByText(/El último stint termina con la carrera/),
-    ).toBeTruthy();
     const timeline = screen.getByRole("img", { name: /Línea de tiempo/ });
     expect(timeline.getAttribute("aria-label")).toContain(
-      "17 stints y 16 paradas",
+      "17 tramos y 16 paradas",
     );
   });
 });
@@ -1100,7 +986,7 @@ describe("Recalcular right after typing a lap", () => {
     await stints();
     await moveSecondBoundary();
     hold();
-    fireEvent.click(screen.getByRole("radio", { name: "Stint 2, 47 vueltas" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Parada 2, vuelta 90" }));
     fireEvent.change(lap(), { target: { value: "100" } });
     // the click takes the focus from the box: the lap is sent, and the press follows
     fireEvent.blur(lap());
@@ -1204,7 +1090,7 @@ describe("Recalcular right after typing a lap", () => {
     await stints();
     await moveSecondBoundary();
     hold();
-    fireEvent.click(screen.getByRole("radio", { name: "Stint 2, 47 vueltas" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Parada 2, vuelta 90" }));
     fireEvent.change(lap(), { target: { value: "100" } });
     fireEvent.blur(lap());
     const recalculate = button("Recalcular");
@@ -1223,8 +1109,8 @@ describe("Confirmar y calcular with adjustments pending", () => {
     const request = mount("plannedFuji");
     await stops();
     await moveSecondStop();
-    fireEvent.click(tab("Carrera"));
-    click("Editar carrera");
+    fireEvent.click(tab("Datos"));
+    edit();
     // nothing written: the data are confirmed as they are and the calculation is refused
     click("Confirmar y calcular");
     const alert = await screen.findByRole("alert");
@@ -1236,8 +1122,10 @@ describe("Confirmar y calcular with adjustments pending", () => {
     expect(
       screen.queryByRole("button", { name: "Confirmar y calcular" }),
     ).toBeNull();
-    expect(button("Editar carrera")).toBeTruthy();
-    expect(screen.getByText("360 min · 236 vueltas")).toBeTruthy();
+    expect(
+      (screen.getByRole("textbox", { name: "Duración" }) as HTMLInputElement)
+        .value,
+    ).toBe("360");
     // and the adjustments are still there, with their way out
     fireEvent.click(tab("Plan"));
     await heading("Plan modificado");
@@ -1253,7 +1141,7 @@ describe("Confirmar y calcular with adjustments pending", () => {
     );
     await stops();
     await moveSecondStop();
-    fireEvent.click(tab("Carrera"));
+    fireEvent.click(tab("Datos"));
     const user = userEvent.setup();
     await user.click(
       screen.getByRole("button", { name: "Más acciones de archivo" }),
@@ -1362,22 +1250,6 @@ describe("reading the schedule", () => {
         ),
       ).toBeUndefined();
     expect(planAnnouncement(edited, "edited", true)).toBeUndefined();
-  });
-
-  it("writes the card of each kind of plan", async () => {
-    const { plan } = await view();
-    expect(planCard({ ...plan, result: null })).toBeNull();
-    expect(planCard(plan)?.title).toBe("Calculado · 6:01:04 · 5 paradas");
-    expect(planCard({ ...plan, state: "edited" })).toEqual({
-      tag: null,
-      title: "Plan modificado · pendiente de recalcular",
-      certificate: "",
-      notes: [{ tone: "warn", text: "Recalcula para poder aceptar el plan." }],
-      accept: false,
-    });
-    expect(planCard({ ...plan, state: "calculating" })?.title).toBe(
-      "Recalculando el plan…",
-    );
   });
 });
 

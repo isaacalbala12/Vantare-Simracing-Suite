@@ -4,7 +4,7 @@ const timeText = {
   minutes: (n: number) => `${n} ${n === 1 ? "minuto" : "minutos"}`,
   stops: (n: number) =>
     n === 0 ? "sin paradas" : `${n} ${n === 1 ? "parada" : "paradas"}`,
-  stints: (n: number) => `${n} ${n === 1 ? "stint" : "stints"}`,
+  stints: (n: number) => `${n} ${n === 1 ? "tramo" : "tramos"}`,
 };
 
 export const draftsRecovered = "Lo que tenías a medias sigue aquí.";
@@ -12,25 +12,13 @@ export const strategyCloseUnsaved =
   "Tienes una estrategia a medio escribir. Vuelve a cerrar para salir sin guardarla.";
 
 export const strategy = {
-  symbols: { more: "⋯", add: "+", flag: "⚑", next: "›" },
-  returnToCollection: "← Tus estrategias",
-  variantName: (name: string) => `Estrategia «${name}»`,
-  dataReady: "Datos listos",
-  noData: "Sin datos",
+  symbols: { more: "⋯" },
   title: "Estrategia",
-  collection: "Tus estrategias",
-  description:
-    "Prepara el plan de paradas de una carrera con tus propios datos: combustible, energía virtual, neumáticos y boxes.",
   continue: "Continuar",
   back: "Atrás",
+  leave: "Cancelar",
   new: "Nueva estrategia",
-  newDetail: "Cinco pasos: carrera, reglas, piloto y revisión.",
-  start: "Empezar",
   savedRaces: "Guardadas",
-  onDevice: "En el archivo de estrategias de este equipo",
-  opened: "Abierta",
-  counts: (drivers: number, strategies: number) =>
-    `${drivers} ${drivers === 1 ? "piloto" : "pilotos"} · ${strategies} ${strategies === 1 ? "estrategia" : "estrategias"}`,
   empty: "Aún no tienes estrategias",
   emptyDetail:
     "Crea la primera con el asistente o abre un archivo de estrategias que tengas en este equipo.",
@@ -108,8 +96,7 @@ export const strategy = {
   manual: "Con tus datos",
   manualDetail:
     "Combustible, energía virtual, neumáticos y tiempos de boxes escritos a mano. No necesita telemetría.",
-  combination:
-    "Una carrera personalizada: escribe el circuito y la clase o el coche tal como quieras verlos.",
+  combination: "Elige el circuito y escribe la clase o el coche.",
   fuelAndEnergy: "Combustible y energía virtual",
   advanced: "Neumáticos y boxes",
   service: "En la parada",
@@ -137,13 +124,7 @@ export const strategy = {
     `Vueltas ≈ duración ÷ ritmo: unas ${estimate} vueltas. El plan usa las vueltas que indiques.`,
   before: (value: string) => `Antes: ${value}`,
   driverAndStrategy: "Piloto y estrategia",
-  noFormation: "No hay",
-  noWear: "sin desgaste",
-  noLimit: "sin límite",
   together: "Todo a la vez",
-  loads: (fuel: string, energy: string) =>
-    `de ${fuel} L en ${fuel} L · de ${energy} % en ${energy} %`,
-  perLap: (time: string) => `${time} por vuelta`,
   editBlock: (block: string) => `Editar ${block.toLowerCase()}`,
   yourRace: "Tu carrera",
   summaryHelp: "Se guarda al crear la carrera en el último paso.",
@@ -151,6 +132,29 @@ export const strategy = {
   car: "Coche",
   pits: "Boxes",
   plan: "Plan",
+  data: "Datos",
+  live: "En directo e Ingeniero",
+  upcomingLive: {
+    title: "En pista te dirá cuándo parar.",
+    detail:
+      "Próximamente. Solo aconseja: no toca el menú de boxes. Saber si llegas o no llegas será gratis.",
+    live: "Estrategia en directo",
+    lives: [
+      ["Cuándo parar", "La vuelta, la carga y las ruedas de la parada"],
+      ["Si algo cambia", "Amarilla, lluvia o que no llegues"],
+    ],
+    engineer: "Ingeniero",
+    engineers: [
+      ["Habla solo cuando hace falta", "Con frases cortas mientras conduces"],
+      ["Al acabar", "Cada consejo, lo que hiciste y lo que pasó"],
+    ],
+  },
+  pickOne: "Elige una estrategia",
+  pickTrack: "Elige circuito",
+  writtenByHand: (track: string) => `${track} (escrito a mano)`,
+  dataTitle: "Los datos de tu carrera",
+  dataDetail:
+    "El consumo y el ritmo los escribes tú. Cambia lo que quieras y confirma.",
   variant: "Estrategia",
   issue: (n: number) =>
     n === 1
@@ -175,7 +179,7 @@ export const strategy = {
     formationSeconds: "Vuelta de formación",
     fuelCapacityLiters: "Depósito",
     fuelPerLapLiters: "Consumo por vuelta",
-    reserveLaps: "Reserva al final",
+    reserveLaps: "Reserva de combustible",
     veCapacityPercent: "Energía virtual máxima",
     vePerLapPercent: "Energía virtual por vuelta",
     tyreLifeLaps: "Vida del neumático",
@@ -228,16 +232,56 @@ export const strategy = {
       "Los datos de la carrera han cambiado fuera de esta pantalla. Vuelve a calcular el plan.",
     calculate: "Calcular plan",
     again: "Calcular de nuevo",
+    headline: (result: {
+      metrics: { pitCount: number; laps: number } | null;
+    }) => {
+      const { pitCount, laps } = result.metrics ?? { pitCount: 0, laps: 0 };
+      if (!pitCount) return `No hace falta parar: ${lapsWord(laps)}.`;
+      const stops =
+        pitCount === 1
+          ? "Una parada"
+          : `${numberWords[pitCount] ?? pitCount} paradas`;
+      return `${stops} y ${lapsWord(laps)}.`;
+    },
+    noStops: "Sin paradas",
+    // la línea de aviso bajo el título: corta, y el detalle al abrirla
+    alerts: {
+      pending: "Sin recalcular: abre para ver qué cambia",
+      stale: "Los datos han cambiado desde que aceptaste",
+      unreachable: "Con los datos nuevos no llega a meta",
+      reserve: "Con los datos nuevos no queda tu reserva",
+      unchecked: "No sabemos si con los datos nuevos llega a meta",
+      other: "Distinto de tu plan aceptado",
+      slower: "Más lento que el automático",
+      faster: "Más rápido que el automático",
+      same: "Igual de rápido que el automático",
+      unproven: "Sin garantía de ser el más rápido",
+      saved: "Cuándo lo aceptaste",
+      unsaved: "Aceptado, pero sin guardar",
+      fixedPlan: "No se puede ajustar",
+    },
+    table: {
+      stint: "Tramo",
+      laps: "Vueltas",
+      stopAt: "Paras en",
+      load: "Cargas",
+      tyres: "Ruedas",
+      pit: "En boxes",
+      fresh: "Nuevas",
+      same: "Las mismas",
+      finish: "Meta",
+      range: (from: number, to: number) =>
+        from === to ? `${from}` : `${from} a ${to}`,
+    },
     retry: "Reintentar",
     review: "Revisar datos",
     cancel: "Cancelar",
-    eyebrow: (name: string) => `Plan · estrategia «${name}»`,
     uncalculated: {
       heading: "Sin calcular",
       sub: "Aún no hay plan para esta estrategia.",
       title: "Calcula tu plan",
       detail: (laps: string) =>
-        `Vantare reparte ${laps === "1" ? "la vuelta" : laps ? `las ${laps} vueltas` : "las vueltas"} en stints y decide en qué vuelta parar y cuánto cargar en cada parada, con los datos de la pestaña Carrera.`,
+        `Vantare reparte ${laps === "1" ? "la vuelta" : laps ? `las ${laps} vueltas` : "las vueltas"} en tramos y decide en qué vuelta parar y cuánto cargar en cada parada, con los datos de la pestaña Datos.`,
     },
     changed: {
       heading: "Datos cambiados",
@@ -253,14 +297,6 @@ export const strategy = {
       detail:
         "Puedes cancelar cuando quieras: no se guarda nada a medias y tus datos no cambian.",
     },
-    done: {
-      heading: "Plan calculado",
-      noStops: (laps: number) => `Sin paradas para ${lapsWord(laps)}.`,
-      summary: (stints: string, stops: string, laps: number) =>
-        `${stints} y ${stops} para ${lapsWord(laps)}.`,
-      stopsOnly: (stops: string, laps: number) =>
-        `${stops} para ${lapsWord(laps)}.`,
-    },
     unfinished: {
       heading: "Cálculo sin terminar",
       sub: "No se ha encontrado un plan completo.",
@@ -270,21 +306,21 @@ export const strategy = {
       sub: "Tus datos están intactos.",
       title: "No se pudo calcular el plan",
       detail:
-        "Algo falló durante el cálculo. Tus datos no han cambiado. Prueba otra vez; si se repite, revisa los datos de la pestaña Carrera.",
+        "Algo falló durante el cálculo. Tus datos no han cambiado. Prueba otra vez; si se repite, revisa los datos de la pestaña Datos.",
     },
     rejected: {
       heading: "Revisa los datos",
       sub: "El cálculo no ha aceptado alguno de los datos.",
       title: "El cálculo no ha aceptado los datos",
-      detail: "Revisa los datos de la pestaña Carrera y vuelve a calcular.",
-      field: (label: string) => `Revisa «${label}» en la pestaña Carrera.`,
+      detail: "Revisa los datos de la pestaña Datos y vuelve a calcular.",
+      field: (label: string) => `Revisa «${label}» en la pestaña Datos.`,
       inField: "El cálculo no ha aceptado este dato. Revísalo.",
       general: "El cálculo no ha aceptado los datos. Revísalos.",
     },
     noSolution: {
       heading: "Sin plan posible",
       sub: "Con estos datos no se puede terminar la carrera.",
-      hint: "Revisa el depósito, los consumos, la reserva o las vueltas en la pestaña Carrera.",
+      hint: "Revisa el depósito, los consumos, la reserva o las vueltas en la pestaña Datos.",
     },
     certificate: {
       label: "Qué garantiza este plan",
@@ -324,16 +360,10 @@ export const strategy = {
     figures: {
       label: "Cifras del plan",
       duration: "Duración",
-      durationNote: "horas : min : s",
       laps: "Vueltas",
-      asked: "las que pediste",
       stops: "Paradas",
-      allTyres: "todas con ruedas nuevas",
-      noTyres: "sin cambio de ruedas",
-      someTyres: (some: number, all: number) =>
-        `ruedas nuevas en ${some} de ${all}`,
       left: "Sobra al final",
-      askedReserve: (value: string) => `pediste ${value} v`,
+      leftNote: "de sobra al final",
     },
     full: "Carrera completa",
     timeline: (stints: number, stops: number, laps: number) =>
@@ -344,26 +374,14 @@ export const strategy = {
       detail:
         "No hemos podido leer el resultado. Puedes volver a intentarlo o cancelar el cálculo.",
     },
-    list: "Stints y paradas",
-    stint: (n: number) => `Stint ${n}`,
+    list: "Tramos y paradas",
     stop: (n: number) => `Parada ${n}`,
-    lapsRange: (from: number, to: number) =>
-      from === to ? `Vuelta ${from}` : `Vueltas ${from}–${to}`,
     lap: (n: number) => `Vuelta ${n}`,
     lapCount: (n: number) => lapsWord(n),
     leaves: (load: string) => `sale con ${load}`,
     arrives: (load: string) => `llega con ${load}`,
     noLoad: "sin carga",
-    freshTyres: "ruedas nuevas",
-    sameTyres: "mismas ruedas",
-    services: { parallel: "a la vez", sequential: "uno tras otro" },
     adjust: {
-      view: "Vista del plan",
-      modes: {
-        summary: "Resumen",
-        stints: "Ajustar stints",
-        stops: "Ajustar paradas",
-      },
       notEditable: "Este plan no se puede ajustar a mano.",
       noStops: "Este plan no tiene paradas que ajustar.",
       notSaved:
@@ -419,78 +437,25 @@ export const strategy = {
             "Algo falló durante el recálculo. Tus ajustes siguen ahí. Prueba otra vez o pulsa «Restablecer».",
         },
       },
-      stints: {
-        heading: "Ajustar stints",
-        sub: "Mueve dónde termina un stint. La parada se mueve con él.",
-        pick: "Elige el stint",
-        laps: "Vueltas",
-        total: "Total",
-        leaves: "Sale con",
-        arrives: "Llega con",
-        endsWith: "Termina con",
-        endsIn: "Termina en la vuelta",
-        proposal: (lap: number) => `propuesta: ${lap}`,
-        valueText: (lap: number, stint: number, laps: number, next: number) =>
-          `Vuelta ${lap}: el stint ${stint} tiene ${lapsWord(laps)} y el stint ${stint + 1}, ${lapsWord(next)}`,
-        keys: {
-          left: "←",
-          right: "→",
-          home: "Inicio",
-          end: "Fin",
-          step: "una vuelta ·",
-          ends: "al extremo · también puedes arrastrar.",
-          drag: "Cada stint conserva al menos 1 vuelta.",
-        },
-        pinned:
-          "Este final de stint no se puede mover: los stints vecinos se quedarían sin vueltas.",
-        last: "El último stint termina con la carrera. Para cambiarlo, mueve el final del stint anterior.",
-      },
       stops: {
-        heading: "Ajustar paradas",
-        sub: "Mueve una parada o fija a mano lo que se carga en ella.",
-        pick: "Elige la parada",
-        service: "En la parada",
-        move: "Mover la parada",
         earlier: "− 1 vuelta",
         later: "+ 1 vuelta",
+        lap: "Vuelta de la parada",
+        drag: "Arrastra la parada",
+        valueText: (lap: number, stop: number, laps: number, next: number) =>
+          `Vuelta ${lap}: el tramo ${stop} tiene ${lapsWord(laps)} y el tramo ${stop + 1}, ${lapsWord(next)}`,
         range: (from: number, to: number) =>
           `Puede ir entre la vuelta ${from} y la ${to}`,
         was: (lap: number) => `antes en la ${lap} · pendiente de recalcular`,
         atFirst:
-          "No se puede adelantar más: el stint anterior se quedaría sin vueltas.",
+          "No se puede adelantar más: el tramo anterior se quedaría sin vueltas.",
         atLast:
-          "No se puede retrasar más: el stint siguiente se quedaría sin vueltas.",
+          "No se puede retrasar más: el tramo siguiente se quedaría sin vueltas.",
         pinned:
-          "Esta parada no se puede mover: los stints vecinos se quedarían sin vueltas.",
+          "Esta parada no se puede mover: los tramos vecinos se quedarían sin vueltas.",
       },
     },
     card: {
-      eyebrow: "Plan",
-      done: (duration: string, stops: string) =>
-        `Calculado · ${duration} · ${stops}`,
-      accepted: (duration: string, stops: string) => `${duration} · ${stops}`,
-      acceptedOutdated: (duration: string, stops: string) =>
-        `Aceptado · ${duration} · ${stops}`,
-      differs: (difference: string) =>
-        difference
-          ? `Es distinta de tu plan aceptado: ${difference}.`
-          : "Es distinta de tu plan aceptado.",
-      changedOne: (label: string, before: string, after: string) =>
-        `Has cambiado «${label}»: ${before} → ${after}.`,
-      changedMany: (count: number) =>
-        `Has cambiado ${count} datos desde que aceptaste el plan.`,
-      changedHidden: (label: string) =>
-        `Has cambiado «${label}» desde que aceptaste el plan.`,
-      outdatedSame:
-        "Tu plan aceptado está desactualizado; esta propuesta lo pone al día.",
-      changedUnknown: "Han cambiado datos desde que aceptaste el plan.",
-      staleReaches:
-        "Con los datos nuevos sigue llegando a meta, pero puede que ya no sea el más rápido.",
-      staleRecalculate: "Calcula de nuevo y acepta la nueva propuesta.",
-      modified: "Plan modificado · pendiente de recalcular",
-      recalculating: "Recalculando el plan…",
-      noSolution: "Sin plan posible",
-      unfinished: "Cálculo sin terminar",
       view: "Ver plan",
     },
     announce: {
@@ -524,7 +489,6 @@ export const strategy = {
         stale: "Desactualizado",
         unreachable: "No llega a meta",
       },
-      acceptedHeading: "Plan aceptado",
       // on the row of a strategy of the collection
       rowAccepted: "Plan aceptado",
       proposal:
@@ -728,6 +692,18 @@ export const strategy = {
     },
     time: timeText,
   },
+};
+
+const numberWords: Partial<Record<number, string>> = {
+  2: "Dos",
+  3: "Tres",
+  4: "Cuatro",
+  5: "Cinco",
+  6: "Seis",
+  7: "Siete",
+  8: "Ocho",
+  9: "Nueve",
+  10: "Diez",
 };
 
 function lapsWord(laps: number) {

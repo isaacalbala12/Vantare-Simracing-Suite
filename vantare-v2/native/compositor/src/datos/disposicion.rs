@@ -118,11 +118,23 @@ pub fn sitio(instancia: &Instance, ajustes: &Ajustes, monitores: &[Monitor]) -> 
 /// monitor; fuera de todos no se muestra. El tamaño guardado fija el zoom por
 /// el ancho y recorta por el alto (`Overlay::painted_size`); como la ventana
 /// del widget actual es de su monitor, nada sale de él.
-pub fn sitio_de(
+pub fn sitio_de(instancia: &Instance, tamano: (f32, f32), monitores: &[Monitor]) -> Option<Sitio> {
+    sitio_colgante(instancia, tamano, 0.0, None, monitores).map(|(sitio, _)| sitio)
+}
+
+/// Lo mismo cuando parte del ancho (`colgante`) es un desplegable: lo colocado y
+/// su escala son lo demás. Se abre a la derecha; si no cabe y a la izquierda sí,
+/// la ventana empieza antes y lo colocado no se mueve. Dice si es así.
+///
+/// Con `caja`, los tamaños guardados son escalas de ella y no del ancho: el
+/// panel de daños cambió de forma y así conserva la escala que tenía.
+pub fn sitio_colgante(
     instancia: &Instance,
     (ancho, alto): (f32, f32),
+    colgante: f32,
+    caja: Option<(f32, f32)>,
     monitores: &[Monitor],
-) -> Option<Sitio> {
+) -> Option<(Sitio, bool)> {
     let monitor = monitores.iter().find(|m| {
         let (x, y) = (instancia.x * m.escala, instancia.y * m.escala);
         x >= m.x as f32
@@ -130,19 +142,31 @@ pub fn sitio_de(
             && x < (m.x + m.ancho) as f32
             && y < (m.y + m.alto) as f32
     })?;
-    let zoom = instancia.geometry.size.map_or(1.0, |s| s.width / ancho);
+    let zoom = instancia.geometry.size.map_or(1.0, |s| match caja {
+        Some((w, h)) => (s.width / w).min(s.height / h),
+        None => s.width / ancho,
+    });
     let px = |v: f32| (v * monitor.escala).round() as i32;
     let natural = alto * zoom;
     let alto = instancia
         .geometry
         .size
         .map_or(natural, |s| natural.min(s.height));
-    let (x, y) = (px(instancia.x), px(instancia.y));
-    Some(Sitio {
-        x,
-        y,
-        ancho: px(ancho * zoom).min(monitor.x + monitor.ancho - x).max(1),
-        alto: px(alto).min(monitor.y + monitor.alto - y).max(1),
-        zoom,
-    })
+    let (mut x, y) = (px(instancia.x), px(instancia.y));
+    let (entero, cuelga) = (px(ancho * zoom), px(colgante * zoom));
+    let izquierda =
+        colgante > 0.0 && x + entero > monitor.x + monitor.ancho && x - cuelga >= monitor.x;
+    if izquierda {
+        x -= cuelga;
+    }
+    Some((
+        Sitio {
+            x,
+            y,
+            ancho: entero.min(monitor.x + monitor.ancho - x).max(1),
+            alto: px(alto).min(monitor.y + monitor.alto - y).max(1),
+            zoom,
+        },
+        izquierda,
+    ))
 }

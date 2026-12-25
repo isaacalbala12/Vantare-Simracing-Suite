@@ -315,11 +315,7 @@ function ShellContent() {
           siblings={
             relatives && relatives.length > 1 ? (
               <SiblingSwitch
-                label={frameText.within(
-                  menuEntry(section) === "strategy"
-                    ? frameText.sections.strategy
-                    : frameText.tests,
-                )}
+                label={frameText.within(frameText.tests)}
                 value={section}
                 options={relatives.map((item) => ({
                   value: item.section,

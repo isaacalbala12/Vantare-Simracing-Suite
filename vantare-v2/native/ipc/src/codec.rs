@@ -457,6 +457,13 @@ pub(crate) mod tests {
                     Quality::Stale(0.5),
                     Quality::Reliable(0.25),
                 ],
+                suspension_wheels: Quality::Reliable([1.0, 0.75, 0.5, 0.25]),
+                zones: Quality::Reliable([0, 1, 2, 0, 1, 2, 0, 1]),
+                part_detached: Quality::Reliable(true),
+                wheels_detached: Quality::Stale([false, true, false, false]),
+                repair_s: Quality::Estimated(12.5),
+                vehicle_file: vantare_domain::VehicleFile::new("5_24_PRUEBA1")
+                    .map_or(Quality::Unavailable, Quality::Reliable),
             },
         }
     }
@@ -611,6 +618,7 @@ pub(crate) mod tests {
                     body: self.f(),
                     suspension: self.f(),
                     tyre_wear: [self.f(), self.f(), self.f(), self.f()],
+                    ..Damage::default()
                 },
                 delta_best_s: self.f(),
                 // Booleanos consecutivos: calidades distintas entre sí.
@@ -1158,6 +1166,44 @@ pub(crate) mod tests {
                 serde_json::json!(vec!["unavailable"; count]);
             assert!(serde_json::from_value::<SnapshotDto>(malformed).is_err());
         }
+    }
+
+    /// Una foto de antes, sin los daños nuevos, se lee; un fichero de coche que
+    /// no es un nombre llega como si no estuviera.
+    #[test]
+    fn new_damage_fields_are_optional_and_the_vehicle_file_is_only_a_name() {
+        let mut json = serde_json::to_value(SnapshotDto::from(&rich_snapshot(1, 1))).unwrap();
+        let read = |json: &serde_json::Value| {
+            crate::snapshot_from_json(&json.to_string())
+                .expect("foto")
+                .state
+                .player
+                .expect("jugador")
+                .damage
+        };
+        assert_eq!(
+            read(&json),
+            rich_snapshot(1, 1).state.player.unwrap().damage
+        );
+        for name in ["..\\otro", "../otro", "a/b", "", &"a".repeat(65)] {
+            json["state"]["player"]["damage_vehicle_file"] = serde_json::json!({"reliable": name});
+            assert_eq!(read(&json).vehicle_file, Quality::Unavailable, "{name}");
+        }
+        let player = json["state"]["player"].as_object_mut().unwrap();
+        for field in [
+            "damage_suspension_wheels",
+            "damage_zones",
+            "damage_part_detached",
+            "damage_wheels_detached",
+            "damage_repair_s",
+            "damage_vehicle_file",
+        ] {
+            player.remove(field);
+        }
+        let old = read(&json);
+        assert_eq!(old.zones, Quality::Unavailable);
+        assert_eq!(old.repair_s, Quality::Unavailable);
+        assert_eq!(old.aero, Quality::Reliable(0.9));
     }
 
     #[test]

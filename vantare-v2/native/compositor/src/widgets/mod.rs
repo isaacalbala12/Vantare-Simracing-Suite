@@ -73,6 +73,18 @@ pub trait Widget {
     fn ajustar(&mut self, ajustes: &Settings, prefs: Preferences);
     /// Ancho y alto naturales en puntos, con el hueco del aviso de pausa.
     fn tamano(&self) -> (f32, f32);
+    /// Lo que, de `tamano`, cuelga al lado de lo que el usuario ha colocado:
+    /// un desplegable. La ventana lo incluye; su sitio y su escala, no.
+    fn colgante(&self) -> f32 {
+        0.0
+    }
+    /// La caja del Hub a la que se refieren los tamaños guardados, si no es la
+    /// de `tamano`: en ella, el 100 %.
+    fn caja_del_hub(&self) -> Option<(f32, f32)> {
+        None
+    }
+    /// Hacia qué lado cuelga: a la izquierda si a la derecha no cabe.
+    fn lado(&mut self, _izquierda: bool) {}
     /// El diseño para los ajustes de ahora, ya validado.
     fn receta(&self, zoom: f32) -> Result<Carga, String>;
     /// Cambia cuando la receta de antes ya no vale para el último modelo (otras

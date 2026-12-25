@@ -243,7 +243,7 @@ func TestRustDefaults(t *testing.T) {
 			"miniFinal":true,"miniCalendar":true,"miniStart":true,"miniLimit":3,"miniSize":"m","companionFor":null,"style":"neo"`,
 		WidgetKindBroadcastTower:     `"driverCarousel":false,"rowCount":11,"showWeather":false,"showSof":false`,
 		WidgetKindCarDamageNumbers:   `"showTyres":true,"format":"percent"`,
-		WidgetKindCarDamageVisual:    `"showAero":true,"view":"car","toggleKey":"","showPercent":true`,
+		WidgetKindCarDamageVisual:    `"showAero":true,"view":"car","toggleKey":"","showPercent":true,"popupOnHit":true`,
 		WidgetKindDeltaTrace:         `"reference":"best","windowSeconds":4.0,"showSectors":true,"showTrackMap":true`,
 		WidgetKindFastestLap:         `"showPersonal":true,"showClass":true,"durationSeconds":6,"showDriver":true`,
 		WidgetKindHeadToHead:         `"target":"ahead","showSectors":true`,

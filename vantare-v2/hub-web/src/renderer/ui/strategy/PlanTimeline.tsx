@@ -7,103 +7,123 @@ const t = strategy.calc;
 const share = (laps: number, total: number) =>
   `${Number(((laps / total) * 100).toFixed(4))}%`;
 
-// A tick every 1, 2, 5, 10, 20, 25, 50, 100… laps, as few as fit about four labels.
-function ticks(total: number) {
-  const steps = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 5000];
-  const step = steps.find((value) => total / value <= 4) ?? 10000;
-  const marks = [];
-  for (let lap = step; lap < total * 0.92; lap += step) marks.push(lap);
-  return marks;
-}
+// The stop that can be dragged along the line: a native range laid over it, so it
+// also works with the keyboard.
+export type StopDrag = {
+  min: number;
+  max: number;
+  value: number;
+  disabled: boolean;
+  valueText: string;
+  change: (lap: number) => void;
+};
 
-export type TimelineMark = { kind: "stint" | "stop"; index: number };
-
-// The race to scale: one block per stint and a diamond where each stop is.
-// `selected` lights the stint or stop being adjusted; `proposal` holds the laps
-// the stops had in the calculated plan, and the ones that moved leave a ghost.
+// The race to scale: the laps of each stint and a dot where each stop is.
+// `proposal` holds the laps the stops had in the calculated plan, and the ones
+// that moved leave a ghost.
 export function PlanTimeline({
   timeline,
   selected,
   proposal,
   pinned,
+  drag,
+  onSelect,
 }: {
   timeline: StrategyTimeline;
-  selected?: TimelineMark;
+  selected?: number;
   proposal?: readonly number[];
   // the stops with an amount fixed by hand
   pinned?: readonly boolean[];
+  drag?: StopDrag;
+  onSelect?: (stop: number) => void;
 }) {
   const { stints, pits } = timeline;
   const total = stints[stints.length - 1]?.toLap ?? 0;
   if (!total) return null;
+  // With many stints the words do not fit: only the number.
+  const short = stints.length > 7;
+  const laps = (index: number) =>
+    stints[index].toLap - stints[index].fromLap + 1;
+  const lapOf = (index: number) =>
+    index === selected && drag ? drag.value : pits[index].lap;
   return (
-    <div
-      className="strategy-timeline"
-      role="img"
-      aria-label={t.timeline(stints.length, pits.length, total)}
-    >
-      <div className="strategy-timeline-bar">
-        {stints.map((stint, index) => {
-          const laps = stint.toLap - stint.fromLap + 1;
-          return (
-            <div
-              key={stint.fromLap}
-              className="strategy-stint"
-              data-stint=""
-              data-selected={
-                selected?.kind === "stint" && selected.index === index
-                  ? ""
-                  : undefined
-              }
-              style={{
-                left: share(stint.fromLap - 1, total),
-                width: share(laps, total),
-              }}
-            >
-              <b>{`S${index + 1}`}</b>
-              <span>{`${laps} v`}</span>
-            </div>
-          );
-        })}
+    <div className="strategy-timeline-wrap">
+      <div
+        className="strategy-timeline"
+        role="img"
+        aria-label={t.timeline(stints.length, pits.length, total)}
+      >
+        <i className="strategy-timeline-track" />
+        {drag && (
+          <i
+            className="strategy-timeline-band"
+            style={{
+              left: share(drag.min, total),
+              width: share(drag.max - drag.min, total),
+            }}
+          />
+        )}
+        {stints.map((stint, index) => (
+          <span
+            key={stint.fromLap}
+            className="strategy-stint"
+            data-stint=""
+            style={{
+              left: share(stint.fromLap - 1, total),
+              width: share(laps(index), total),
+            }}
+          >
+            {short ? laps(index) : t.lapCount(laps(index))}
+          </span>
+        ))}
         {pits.map((pit, index) => (
-          <div
+          // biome-ignore lint/a11y/useKeyWithClickEvents: the keyboard picks the stop with the radios of the table
+          // biome-ignore lint/a11y/noStaticElementInteractions: same
+          <span
             key={pit.lap}
             className="strategy-stop"
             data-stop=""
-            data-selected={selected?.index === index ? "" : undefined}
-            style={{ left: share(pit.lap, total) }}
+            data-selected={selected === index ? "" : undefined}
+            style={{ left: share(lapOf(index), total) }}
+            onClick={onSelect && (() => onSelect(index))}
           >
+            <b>{lapOf(index)}</b>
+            {pinned?.[index] && <PinMark />}
             <i />
-            <span>
-              {`P${index + 1}`}
-              {pinned?.[index] && <PinMark />}
-            </span>
-          </div>
+          </span>
         ))}
-        {pits.map((pit, index) => {
+        {pits.map((_, index) => {
           const was = proposal?.[index];
-          return was === undefined || was === pit.lap ? null : (
-            <div
+          return was === undefined || was === lapOf(index) ? null : (
+            <span
               key={`was-${was}`}
               className="strategy-stop"
               data-ghost=""
-              aria-hidden="true"
               style={{ left: share(was, total) }}
             >
               <i />
-            </div>
+            </span>
           );
         })}
       </div>
-      <div className="strategy-timeline-axis">
-        <span style={{ left: 0 }}>{1}</span>
-        {ticks(total).map((lap) => (
-          <span key={lap} style={{ left: share(lap, total) }}>
-            {lap}
-          </span>
-        ))}
-        <span style={{ right: 0 }}>{total}</span>
-      </div>
+      {drag && (
+        <input
+          type="range"
+          className="strategy-drag"
+          min={drag.min}
+          max={drag.max}
+          step={1}
+          value={drag.value}
+          disabled={drag.disabled}
+          aria-label={t.adjust.stops.drag}
+          aria-valuetext={drag.valueText}
+          style={{
+            left: share(drag.min, total),
+            width: share(drag.max - drag.min, total),
+          }}
+          onChange={(event) => drag.change(Number(event.target.value))}
+        />
+      )}
     </div>
   );
 }

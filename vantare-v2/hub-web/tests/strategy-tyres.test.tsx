@@ -70,7 +70,8 @@ function mount(...args: Parameters<typeof clientFor>) {
 }
 const button = (name: string) => screen.getByRole("button", { name });
 const click = (name: string) => fireEvent.click(button(name));
-const heading = (name: string) => screen.findByRole("heading", { name });
+const heading = (name: string | RegExp) =>
+  screen.findByRole("heading", { name });
 const status = () => screen.getByRole("status").textContent;
 // the line against the automatic plan (the status line says it too)
 const line = (text: string | RegExp) =>
@@ -88,12 +89,8 @@ async function stops(
   mapView?: MapView,
 ) {
   const request = mount(scene, override, mapView);
-  await screen.findByRole("heading", { name: "Tus estrategias" });
-  click("Continuar");
-  fireEvent.click(screen.getByRole("tab", { name: "Plan" }));
-  await heading("Plan calculado");
-  click("Ajustar paradas");
-  await heading("Ajustar paradas");
+  await screen.findByRole("button", { name: "Guardar" });
+  await heading(/ (vueltas|vuelta)\.$/);
   return request;
 }
 function pick(stop: number, lap: number) {
@@ -114,7 +111,6 @@ async function recalculate() {
   await heading("Plan modificado");
   click("Recalcular");
   await waitFor(() => expect(status()).toContain("recalculado"));
-  click("Resumen");
 }
 // the plan the host gives, with the automatic one `delta` seconds faster (negative:
 // slower) than it: the host's figures, moved
@@ -405,11 +401,10 @@ describe("the line against the automatic plan", () => {
       ),
     ).toBeTruthy();
     expect(screen.getByText("6,8 s menos que el automático")).toBeTruthy();
-    expect(screen.getByText("1 parada con algo fijado")).toBeTruthy();
     expect(button("Volver todo a automático")).toBeTruthy();
-    const list = screen.getByRole("list", { name: "Stints y paradas" });
+    const list = screen.getByRole("table", { name: "Tramos y paradas" });
     expect(within(list).getAllByText("fijado por ti")).toHaveLength(1);
-    expect(within(list).getByText(/mismas ruedas/)).toBeTruthy();
+    expect(within(list).getByText("Las mismas")).toBeTruthy();
     expect(status()).toContain("6,8 s más rápido");
     // keeping them saves time here: the rule of the other case is not said
     expect(screen.queryByText(/solo ahorra tiempo cuando/)).toBeNull();

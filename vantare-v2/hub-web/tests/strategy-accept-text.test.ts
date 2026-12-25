@@ -18,9 +18,7 @@ import {
   durationNote,
   isAcceptedOnly,
   isAcceptedOnView,
-  isCleanProposal,
   isOutdatedSame,
-  planCard,
   secondsText,
   unreachableText,
 } from "../src/renderer/screens/strategy/planText";
@@ -36,7 +34,7 @@ const metrics = {
   fuelReserveRequiredLaps: 0.8,
 };
 const timeline = {
-  pilot: "Isaac",
+  pilot: "Marco Vidal",
   basePaceSeconds: 90.472,
   fuelStartLiters: 82,
   fuelFinishLiters: 2.1,
@@ -265,21 +263,6 @@ describe("what can be accepted", () => {
     expect(canAccept(other)).toBe(true);
   });
 
-  it("is clean only when it is proven with the step asked for", () => {
-    expect(isCleanProposal(plan())).toBe(true);
-    expect(isCleanProposal(plan({ result: result({ degraded: true }) }))).toBe(
-      false,
-    );
-    expect(
-      isCleanProposal(
-        plan({
-          state: "partial",
-          result: result({ certificate: "not_proven" }),
-        }),
-      ),
-    ).toBe(false);
-  });
-
   it("knows the accepted plan is the only one on view when there is no proposal", () => {
     expect(
       isAcceptedOnly(
@@ -298,104 +281,6 @@ describe("what can be accepted", () => {
   });
 });
 
-describe("the card of the Carrera tab", () => {
-  it("offers to accept only a proven proposal with no plan accepted", () => {
-    const card = planCard(plan());
-    expect(card).toMatchObject({
-      tag: { tone: "neutral", text: "Propuesta" },
-      title: "Calculado · 6:01:04 · 5 paradas",
-      certificate: "Comprobado: es el plan más rápido con estos datos.",
-      accept: true,
-      notes: [
-        {
-          tone: "info",
-          text: "Es una propuesta: no se guarda en el archivo hasta que la aceptes.",
-        },
-      ],
-    });
-  });
-
-  it("does not offer it when the plan has no guarantee or another plan is accepted", () => {
-    expect(
-      planCard(
-        plan({
-          state: "partial",
-          result: result({
-            certificate: "not_proven",
-            reason: "searchBudgetExhausted",
-          }),
-        }),
-      )?.accept,
-    ).toBe(false);
-    const other = planCard(
-      plan({
-        accepted: accepted({ compare: { same: false, deltaSeconds: 2 } }),
-      }),
-    );
-    expect(other?.accept).toBe(false);
-    expect(other?.notes).toEqual([
-      {
-        tone: "warn",
-        text: "Es distinta de tu plan aceptado: 2,0 s más lenta.",
-      },
-    ]);
-  });
-
-  it("says the plan is accepted, outdated, or does not reach the finish", () => {
-    const only = (patch: Partial<StrategyAcceptedView>) =>
-      plan({
-        state: "uncalculated",
-        result: null,
-        accepted: accepted(patch),
-      });
-    expect(planCard(only({}))).toMatchObject({
-      tag: { text: "Aceptado" },
-      title: "6:01:04 · 5 paradas",
-      certificate: "Comprobado: es el plan más rápido con estos datos.",
-      accept: false,
-    });
-    const stale = planCard(
-      only({
-        state: "stale",
-        changes: [
-          { field: "basePaceSeconds", before: "90.472", after: "90.9" },
-        ],
-      }),
-    );
-    expect(stale).toMatchObject({
-      tag: { text: "Desactualizado" },
-      title: "Aceptado · 6:01:04 · 5 paradas",
-      certificate: "Has cambiado «Ritmo por vuelta»: 1:30,472 → 1:30,900.",
-    });
-    expect(stale?.notes[0].text).toContain("sigue llegando a meta");
-    const unreachable = planCard(
-      only({
-        state: "staleUnreachable",
-        changes: [
-          { field: "fuelPerLapLiters", before: "1.83", after: "1.85" },
-          { field: "reserveLaps", before: "0.8", after: "1" },
-        ],
-        unreachable: { cause: "resourceExhausted", failLap: null },
-      }),
-    );
-    expect(unreachable).toMatchObject({
-      tag: { text: "No llega a meta" },
-      certificate: "Has cambiado 2 datos desde que aceptaste el plan.",
-    });
-    expect(unreachable?.notes[0].text).toBe(
-      "Se quedaría sin combustible, energía o neumáticos antes de llegar a meta. Calcula de nuevo y acepta la nueva propuesta.",
-    );
-  });
-
-  it("says that a plan being adjusted cannot be accepted yet", () => {
-    expect(planCard(plan({ state: "edited" }))).toMatchObject({
-      title: "Plan modificado · pendiente de recalcular",
-      accept: false,
-      notes: [{ tone: "warn", text: "Recalcula para poder aceptar el plan." }],
-    });
-  });
-});
-
 describe("the proposal with the same calendar as an outdated plan", () => {
   const same = { same: true, deltaSeconds: 101 };
   it("is not the accepted plan on view while the accepted plan is outdated", () => {
@@ -408,22 +293,6 @@ describe("the proposal with the same calendar as an outdated plan", () => {
     const current = plan({ accepted: accepted({ compare: same }) });
     expect(isAcceptedOnView(current)).toBe(true);
     expect(isOutdatedSame(current)).toBe(false);
-  });
-
-  it("says in the card that it brings the outdated plan up to date, and does not accept from there", () => {
-    const card = planCard(
-      plan({ accepted: accepted({ state: "stale", compare: same }) }),
-    );
-    expect(card).toMatchObject({
-      tag: { tone: "neutral", text: "Propuesta" },
-      accept: false,
-      notes: [
-        {
-          tone: "warn",
-          text: "Tu plan aceptado está desactualizado; esta propuesta lo pone al día.",
-        },
-      ],
-    });
   });
 });
 
@@ -450,22 +319,5 @@ describe("the small words", () => {
     expect(changeValue("raceLaps", "1")).toBe("1 vuelta");
     expect(changeValue("tyreLifeLaps", "1")).toBe("1 vuelta");
     expect(changeValue("raceLaps", "236")).toBe("236 vueltas");
-  });
-
-  it("says «ha cambiado» for a datum whose text is too long, and never «0 datos»", () => {
-    const only = (changes: StrategyChange[]) =>
-      planCard(
-        plan({
-          state: "uncalculated",
-          result: null,
-          accepted: accepted({ state: "stale", changes }),
-        }),
-      )?.certificate;
-    expect(only([{ field: "track", before: null, after: null }])).toBe(
-      "Has cambiado «Circuito» desde que aceptaste el plan.",
-    );
-    expect(only([])).toBe("Han cambiado datos desde que aceptaste el plan.");
-    expect(strategy.calc.accept.stale.more(1)).toBe("y otro dato más");
-    expect(strategy.calc.accept.stale.more(2)).toBe("y otros 2 datos");
   });
 });

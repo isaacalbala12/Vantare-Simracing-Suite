@@ -1,4 +1,3 @@
-import { Menu } from "@base-ui/react/menu";
 import { useEffect, useRef, useState } from "react";
 import type { HostError } from "../../../contract/generated/contract";
 import type {
@@ -11,6 +10,7 @@ import type {
 } from "../../../contract/generated/strategy";
 import { useDraft, useDrafts } from "../../app/drafts";
 import { SectionChrome, SectionPanel } from "../../app/SectionChrome";
+import { Glyph } from "../../assets/icons/Glyph";
 import { strategy as t } from "../../i18n/strategy";
 import { amounts } from "../../i18n/strategyAmounts";
 import { planAnnouncement } from "../../screens/strategy/planText";
@@ -49,17 +49,24 @@ import {
   useStrategy,
 } from "../../screens/strategy/useStrategy";
 import { Button } from "../Button";
-import { Select } from "../Forms";
+import { Empty, MenuButton, type MenuEntry, Page, PageHead } from "../kit";
+import { LiveTab } from "./LiveTab";
 import { PlanTab } from "./PlanTab";
-import { type Draft, RaceTab, raceLength } from "./RaceTab";
+import { type Draft, RaceTab } from "./RaceTab";
 import { Wizard } from "./Wizard";
 
 const tabs = [
-  { id: "race", etiqueta: t.race, visible: true },
   { id: "plan", etiqueta: t.plan, visible: true },
+  { id: "data", etiqueta: t.data, visible: true },
+  { id: "live", etiqueta: t.live, visible: true },
 ];
+const editingTabs = [{ ...tabs[0], ariaDisabled: true }, tabs[1], tabs[2]];
 
-const editingTabs = [tabs[0], { ...tabs[1], ariaDisabled: true }];
+// What the Hub already knows of where the person is going to drive.
+export type Known = {
+  // the circuit, only when it is one of the closed list
+  track: string | null;
+};
 
 // how long «Copiado» stays beside the button
 const copiedMs = 4000;
@@ -67,7 +74,13 @@ const copiedMs = 4000;
 type Selection = { eventId: string; strategyId: string };
 type Notice = "importedLegacy" | "recovered";
 
-export function StrategyScreen({ client }: { client: StrategyClient }) {
+export function StrategyScreen({
+  client,
+  known,
+}: {
+  client: StrategyClient;
+  known?: Known;
+}) {
   const {
     view,
     error,
@@ -82,11 +95,11 @@ export function StrategyScreen({ client }: { client: StrategyClient }) {
   } = useStrategy(client);
   // Lo escrito sobrevive a mirar otra sección y a relanzarse el núcleo.
   const drafts = useDrafts();
-  const [screen, setScreen] = useDraft<"collection" | "wizard" | "race">(
+  const [screen, setScreen] = useDraft<"wizard" | "race">(
     "strategy.screen",
-    "collection",
+    "race",
   );
-  const [tab, setTab] = useDraft("strategy.tab", "race");
+  const [tab, setTab] = useDraft("strategy.tab", "plan");
   const [editing, setEditing] = useDraft("strategy.editing", false);
   const [draft, setDraft] = useDraft<Draft | undefined>(
     "strategy.draft",
@@ -96,7 +109,7 @@ export function StrategyScreen({ client }: { client: StrategyClient }) {
   const [refusals, setRefusals] = useState(0);
   // the button that sent us to Carrera is gone: its title takes the focus
   const [focusRaceTitle, setFocusRaceTitle] = useState(false);
-  const raceTitle = useRef<HTMLHeadingElement>(null);
+  const raceTitle = useRef<HTMLDivElement>(null);
   // see `PlanActions.keptFixed`
   const keptFixed = useRef<string | null>(null);
   const [confirmConflict, setConfirmConflict] = useState<HostError>();
@@ -114,7 +127,7 @@ export function StrategyScreen({ client }: { client: StrategyClient }) {
     ({ id }) => id === view?.activeStrategyId,
   );
   const actions = view && fileActions(view, editing);
-  const showRace = screen === "race" && !!active && !!variant;
+  const showRace = screen !== "wizard" && !!active && !!variant;
   const conflict = error?.kind === "strategyConflict";
   const editConflict = conflict && error === confirmConflict;
   const adjustConflict = conflict && error === planConflict;
@@ -183,13 +196,13 @@ export function StrategyScreen({ client }: { client: StrategyClient }) {
     if (!editing && plan.state === "error" && plan.errorField) {
       setDraft({ form: sent.form, field: plan.errorField });
       setEditing(true);
-      setTab("race");
+      setTab("data");
     }
   }, [plan, editing, setDraft, setEditing, setTab]);
 
   useEffect(() => {
-    if (focusRaceTitle && tab === "race" && raceTitle.current) {
-      raceTitle.current.focus();
+    if (focusRaceTitle && tab === "data" && raceTitle.current) {
+      raceTitle.current.querySelector("h1")?.focus();
       setFocusRaceTitle(false);
     }
   }, [focusRaceTitle, tab]);
@@ -214,11 +227,11 @@ export function StrategyScreen({ client }: { client: StrategyClient }) {
   function closeWizard() {
     drafts.remove("strategy.form.wizard");
     drafts.remove("strategy.step");
-    setScreen("collection");
+    setScreen("race");
   }
-  // To the Carrera tab; with a field, the editor opens with that field marked.
+  // To the Datos tab; with a field, the editor opens with that field marked.
   function review(field: StrategyField | null) {
-    setTab("race");
+    setTab("data");
     if (field && view?.form) {
       setAnnouncement("");
       setDraft({ form: view.form, field });
@@ -238,7 +251,7 @@ export function StrategyScreen({ client }: { client: StrategyClient }) {
     setDraft({ form, field: error.field });
     setRefusals((count) => count + 1);
     setEditing(true);
-    setTab("race");
+    setTab("data");
   }
   // Starts the calculation with this form. Returns whether the host took it;
   // when it did, the screen moves to the plan. On a conflict the host's view
@@ -524,7 +537,8 @@ export function StrategyScreen({ client }: { client: StrategyClient }) {
     ) {
       setDismissed(undefined);
       setBlocked(undefined);
-      setScreen("collection");
+      setScreen("race");
+      setTab("plan");
     }
     if (
       mode === "saveAs" &&
@@ -535,7 +549,7 @@ export function StrategyScreen({ client }: { client: StrategyClient }) {
   }
   function enterRace() {
     setBlocked(undefined);
-    setTab("race");
+    setTab("plan");
     setScreen("race");
   }
   async function select(next: Selection, from: StrategyView) {
@@ -610,404 +624,322 @@ export function StrategyScreen({ client }: { client: StrategyClient }) {
     error &&
     !conflict &&
     error.kind !== "strategyInvalidStopService" &&
-    (error.kind === "strategyEditPending" && showRace && tab === "race"
+    (error.kind === "strategyEditPending" && showRace && tab === "data"
       ? t.calc.adjust.pendingFromRace
       : error.kind in t.errors
         ? t.errors[error.kind as keyof typeof t.errors]
         : t.errors.other);
+  // Arriba: las estrategias guardadas, las acciones del archivo y guardar.
+  const menus = view && actions && (
+    <>
+      {view.events.length > 0 && (
+        <MenuButton
+          label={t.savedRaces}
+          align="end"
+          disabled={editing || pending}
+          items={[
+            ...view.events.map(
+              (event): MenuEntry => ({
+                id: event.id,
+                label: event.name,
+                detail: [
+                  event.track,
+                  event.class,
+                  event.acceptedPlan === "stale" && t.calc.accept.tags.stale,
+                  event.acceptedPlan === "accepted" &&
+                    t.calc.accept.rowAccepted,
+                ]
+                  .filter(Boolean)
+                  .join(", "),
+                checked: event.id === active?.id,
+                disabled: !event.strategies.length,
+                onSelect: () => selectEvent(event),
+              }),
+            ),
+            { id: "line", separator: true },
+            {
+              id: "new",
+              label: t.new,
+              icon: "plus",
+              disabled: view.dirty || view.state === "protected",
+              onSelect: () => setScreen("wizard"),
+            },
+          ]}
+        >
+          <span className="strategy-menu-name">
+            {active?.name ?? t.savedRaces}
+          </span>
+        </MenuButton>
+      )}
+      <MenuButton
+        label={t.more}
+        align="end"
+        chevron={false}
+        variant="ghost"
+        disabled={editing || pending}
+        items={[
+          {
+            id: "saveAs",
+            label: t.saveAs,
+            disabled: pending || !actions.saveAs,
+            onSelect: () => void pick("saveAs"),
+          },
+          {
+            id: "open",
+            label: t.open,
+            disabled: pending || !actions.open,
+            onSelect: () => void pick("open"),
+          },
+          { id: "line", separator: true },
+          {
+            id: "discard",
+            label: t.discard,
+            danger: true,
+            disabled: pending || !actions.discard,
+            onSelect: () => void discard(),
+          },
+        ]}
+      >
+        <span aria-hidden="true">{t.symbols.more}</span>
+        <span className="v-sr-only">{t.more}</span>
+      </MenuButton>
+      <span className="strategy-file-state" data-state={actions.status}>
+        <strong>{t.file[actions.status]}</strong>
+        {view.file && (
+          <span className="strategy-filename" title={view.file.name}>
+            {view.file.name}
+          </span>
+        )}
+      </span>
+      <Button
+        aria-keyshortcuts="Control+S"
+        disabled={pending || !actions.save}
+        onClick={() => void save()}
+      >
+        {t.save}
+      </Button>
+    </>
+  );
+  const fileNotices = view && (
+    <>
+      {view.state === "protected" && (
+        <div className="strategy-notice" data-tone="warn" role="alert">
+          <strong>{t.protected}</strong>
+          <p>{t.protectedDetail}</p>
+          <Button
+            size="sm"
+            disabled={pending}
+            onClick={() => void pick("open")}
+          >
+            {t.openOther}
+          </Button>
+        </div>
+      )}
+      {(view.state === "importedLegacy" || view.state === "recovered") &&
+        dismissed !== view.state && (
+          <div
+            className="strategy-notice"
+            data-tone={view.state === "recovered" ? "warn" : "info"}
+            role={view.state === "recovered" ? "alert" : undefined}
+          >
+            <strong>
+              {view.state === "recovered" ? t.recovered : t.imported}
+            </strong>
+            <p>
+              {view.state === "recovered"
+                ? t.recoveredDetail
+                : t.importedDetail}
+            </p>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => setDismissed(view.state as Notice)}
+            >
+              {t.understood}
+            </Button>
+          </div>
+        )}
+    </>
+  );
   return (
     <>
       <SectionChrome
         title={t.title}
         rail={false}
-        tabs={showRace ? (editing ? editingTabs : tabs) : undefined}
+        tabs={screen === "wizard" ? undefined : editing ? editingTabs : tabs}
         activeTab={tab}
         onTabChange={setTab}
       />
-      <div className="strategy-screen">
-        {view && actions && (
-          <div className="strategy-filebar">
-            <span className="strategy-file-state" data-state={actions.status}>
-              <strong>{t.file[actions.status]}</strong>
-              {view.file && (
-                <span className="strategy-filename" title={view.file.name}>
-                  {view.file.name}
-                </span>
-              )}
-            </span>
-            <Button
-              size="sm"
-              aria-keyshortcuts="Control+S"
-              disabled={pending || !actions.save}
-              onClick={() => void save()}
-            >
-              {t.save}
-            </Button>
-            <Menu.Root modal={false}>
-              <Menu.Trigger
-                disabled={editing || pending}
-                aria-label={t.more}
-                className="v-button v-button--neutral v-button--sm"
-              >
-                {t.symbols.more}
-              </Menu.Trigger>
-              <Menu.Portal>
-                <Menu.Positioner
-                  className="v-positioner"
-                  align="end"
-                  sideOffset={6}
-                >
-                  <Menu.Popup className="v-popup" aria-label={t.fileActions}>
-                    <Menu.Item
-                      className="v-option"
-                      disabled={pending || !actions.saveAs}
-                      onClick={() => void pick("saveAs")}
-                    >
-                      {t.saveAs}
-                    </Menu.Item>
-                    <Menu.Item
-                      className="v-option"
-                      disabled={pending || !actions.open}
-                      onClick={() => void pick("open")}
-                    >
-                      {t.open}
-                    </Menu.Item>
-                    <Menu.Separator />
-                    <Menu.Item
-                      className="v-option"
-                      disabled={pending || !actions.discard}
-                      onClick={() => void discard()}
-                    >
-                      {t.discard}
-                    </Menu.Item>
-                  </Menu.Popup>
-                </Menu.Positioner>
-              </Menu.Portal>
-            </Menu.Root>
+      <Page>
+        <div className="strategy-screen" data-editing={editing}>
+          <div
+            role="status"
+            className={
+              conflict && !editConflict ? "strategy-notice" : "v-sr-only"
+            }
+            data-tone="error"
+          >
+            {conflict && !editConflict
+              ? adjustConflict
+                ? t.calc.adjust.conflict
+                : t.conflict
+              : announcement}
           </div>
-        )}
-        <div
-          role="status"
-          className={
-            conflict && !editConflict ? "strategy-notice" : "v-sr-only"
-          }
-          data-tone="error"
-        >
-          {conflict && !editConflict
-            ? adjustConflict
-              ? t.calc.adjust.conflict
-              : t.conflict
-            : announcement}
-        </div>
-        {editConflict && (
-          <div className="strategy-notice" data-tone="error" role="alert">
-            {editing ? t.confirmConflict : t.calc.changedOutside}
-          </div>
-        )}
-        {fileError && (
-          <div className="strategy-notice" data-tone="error" role="alert">
-            {fileError}
-          </div>
-        )}
-        {view && screen === "wizard" && view.state !== "protected" ? (
-          <Wizard
-            pending={pending}
-            close={closeWizard}
-            create={(form) => void create(form)}
-          />
-        ) : showRace && active && variant && view ? (
-          <div className="strategy-race" data-editing={editing}>
-            <div className="strategy-race-head">
-              <Button
-                size="sm"
-                variant="ghost"
-                disabled={editing || pending}
-                onClick={() => setScreen("collection")}
-              >
-                {t.returnToCollection}
-              </Button>
-              <div>
-                <h2 ref={raceTitle} tabIndex={-1}>
-                  {active.name}
-                </h2>
-                <p>
-                  {[
-                    active.class,
-                    active.track,
-                    view.form && raceLength(view.form),
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </p>
-              </div>
-              {active.strategies.length > 1 ? (
-                <Select
-                  label={t.variant}
-                  value={variant.id}
-                  options={active.strategies.map(({ id, name }) => ({
-                    label: name,
-                    value: id,
-                  }))}
-                  pending={pending}
-                  disabled={editing}
-                  onChange={(strategyId) =>
-                    void select({ eventId: active.id, strategyId }, view)
-                  }
-                />
-              ) : (
-                <span className="strategy-chip">{variant.name}</span>
-              )}
+          {editConflict && (
+            <div className="strategy-notice" data-tone="error" role="alert">
+              {editing ? t.confirmConflict : t.calc.changedOutside}
             </div>
-            {dirtyNotice}
-            <SectionPanel activeTab={tab}>
-              {tab === "race" && (
-                <RaceTab
-                  // the draft belongs to one strategy: another one starts clean
-                  key={`${active.id}/${variant.id}/${refusals}`}
-                  form={view.form}
-                  editing={editing}
-                  draft={draft}
-                  draftKey={`${active.id}/${variant.id}`}
-                  pending={pending}
-                  plan={view.plan}
-                  accept={acceptPlan}
-                  viewPlan={() => setTab("plan")}
-                  edit={() => {
-                    setBlocked(undefined);
-                    clearError();
-                    setAnnouncement("");
-                    setDraft(undefined);
-                    setEditing(true);
-                  }}
-                  cancel={closeEditor}
-                  clearError={clearError}
-                  confirm={confirm}
-                  calculate={(form) => calculate(form, true)}
-                />
-              )}
-              {tab === "plan" && (
-                <PlanTab
-                  key={`${active.id}/${variant.id}`}
-                  plan={view.plan}
-                  form={view.form}
-                  name={variant.name}
-                  actions={{
-                    canCalculate: !!view.form,
-                    pending,
-                    calculate: () => view.form && void calculate(view.form),
-                    cancel: () => void strategyCancel(act, view.plan),
-                    unreadable: pollFailed,
-                    readAgain: retryPoll,
-                    review,
-                    keptFixed,
-                    strategyKey: `${active.id}/${variant.id}`,
-                    edit: {
-                      moveBoundary,
-                      moveStop,
-                      recalculate: () => void recalculate(),
-                      reset: () => void resetEdit(),
-                      setStopService,
-                      clearStopServices,
-                    },
-                    acceptance: {
-                      accept: () => void acceptPlan(),
-                      showAccepted: () => void showAccepted(),
-                      unaccept: () => void removeAccepted(),
-                      fresh: firstAccept && view.plan.accepted?.saved === false,
-                    },
-                    export: {
-                      available: target !== null,
-                      proposal: target?.kind === "proposal",
-                      state: exported,
-                      pending,
-                      copy: () => void exportAs("text"),
-                      save: () => void exportAs("file"),
-                      retry: () =>
-                        void exportAs(
-                          exported.status === "failed" ? exported.via : "file",
-                        ),
-                      dismiss: () => setExported(exportIdle),
-                    },
-                  }}
-                />
-              )}
-            </SectionPanel>
-          </div>
-        ) : view ? (
-          <div className="strategy-collection">
-            <header>
-              <div className="strategy-kicker">{t.title}</div>
-              <h2>{t.collection}</h2>
-              <p>{t.description}</p>
-            </header>
-            {view.state === "protected" && (
-              <div className="strategy-notice" data-tone="warn" role="alert">
-                <strong>{t.protected}</strong>
-                <p>{t.protectedDetail}</p>
-                <Button
-                  size="sm"
-                  disabled={pending}
-                  onClick={() => void pick("open")}
-                >
-                  {t.openOther}
-                </Button>
-              </div>
-            )}
-            {(view.state === "importedLegacy" || view.state === "recovered") &&
-              dismissed !== view.state && (
-                <div
-                  className="strategy-notice"
-                  data-tone={view.state === "recovered" ? "warn" : "info"}
-                  role={view.state === "recovered" ? "alert" : undefined}
-                >
-                  <strong>
-                    {view.state === "recovered" ? t.recovered : t.imported}
-                  </strong>
-                  <p>
-                    {view.state === "recovered"
-                      ? t.recoveredDetail
-                      : t.importedDetail}
-                  </p>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => setDismissed(view.state as Notice)}
-                  >
-                    {t.understood}
-                  </Button>
-                </div>
-              )}
-            {dirtyNotice}
-            {view.state !== "protected" &&
-              (view.events.length ? (
-                <>
-                  <div className="strategy-hero">
-                    {active && variant && (
-                      <section className="strategy-card strategy-continue">
-                        <div className="strategy-kicker">{t.continue}</div>
-                        <h3>{active.name}</h3>
-                        <p>
-                          {active.class}
-                          {" · "}
-                          {active.track}
-                        </p>
-                        <div className="strategy-actions">
-                          <span className="strategy-chip">
-                            {t.variantName(variant.name)}
-                          </span>
-                          <Button variant="primary" onClick={enterRace}>
-                            {t.continue}
-                          </Button>
-                        </div>
-                      </section>
-                    )}
-                    <section className="strategy-card">
-                      <span className="strategy-avatar" aria-hidden="true">
-                        {t.symbols.add}
-                      </span>
-                      <h3>{t.new}</h3>
-                      <p>{t.newDetail}</p>
-                      <Button
-                        size="sm"
-                        disabled={pending || view.dirty}
-                        onClick={() => setScreen("wizard")}
-                      >
-                        {t.start}
-                      </Button>
-                    </section>
-                  </div>
-                  <section className="strategy-saved">
-                    <div className="strategy-saved-head">
-                      <h3>{t.savedRaces}</h3>
-                      <span>{view.events.length}</span>
-                      <p>{t.onDevice}</p>
-                    </div>
-                    <ul>
-                      {view.events.map((event) => (
-                        <li key={event.id}>
-                          <button
-                            type="button"
-                            className="strategy-row"
-                            data-active={event.id === active?.id}
-                            disabled={pending || !event.strategies.length}
-                            onClick={() => selectEvent(event)}
-                          >
-                            <span
-                              className="strategy-avatar"
-                              aria-hidden="true"
+          )}
+          {fileError && (
+            <div className="strategy-notice" data-tone="error" role="alert">
+              {fileError}
+            </div>
+          )}
+          {view && screen === "wizard" && view.state !== "protected" ? (
+            <Wizard
+              pending={pending}
+              known={known}
+              close={closeWizard}
+              create={(form) => void create(form)}
+            />
+          ) : view ? (
+            <>
+              {fileNotices}
+              {dirtyNotice}
+              <SectionPanel activeTab={tab}>
+                {tab === "live" ? (
+                  <LiveTab />
+                ) : showRace && active && variant ? (
+                  tab === "data" ? (
+                    <RaceTab
+                      // the draft belongs to one strategy: another starts clean
+                      key={`${active.id}/${variant.id}/${refusals}`}
+                      title={raceTitle}
+                      menus={menus}
+                      form={view.form}
+                      plan={view.plan}
+                      editing={editing}
+                      draft={draft}
+                      draftKey={`${active.id}/${variant.id}`}
+                      pending={pending}
+                      viewPlan={() => setTab("plan")}
+                      edit={() => {
+                        setBlocked(undefined);
+                        clearError();
+                        setAnnouncement("");
+                        setDraft(undefined);
+                        setEditing(true);
+                      }}
+                      cancel={closeEditor}
+                      clearError={clearError}
+                      confirm={confirm}
+                      calculate={(form) => calculate(form, true)}
+                    />
+                  ) : (
+                    <PlanTab
+                      key={`${active.id}/${variant.id}`}
+                      plan={view.plan}
+                      form={view.form}
+                      actions={{
+                        menus,
+                        variant: {
+                          value: variant.id,
+                          name: variant.name,
+                          options: active.strategies,
+                          select: (strategyId) =>
+                            void select(
+                              { eventId: active.id, strategyId },
+                              view,
+                            ),
+                        },
+                        canCalculate: !!view.form,
+                        pending,
+                        calculate: () => view.form && void calculate(view.form),
+                        cancel: () => void strategyCancel(act, view.plan),
+                        unreadable: pollFailed,
+                        readAgain: retryPoll,
+                        review,
+                        keptFixed,
+                        strategyKey: `${active.id}/${variant.id}`,
+                        edit: {
+                          moveBoundary,
+                          moveStop,
+                          recalculate: () => void recalculate(),
+                          reset: () => void resetEdit(),
+                          setStopService,
+                          clearStopServices,
+                        },
+                        acceptance: {
+                          accept: () => void acceptPlan(),
+                          showAccepted: () => void showAccepted(),
+                          unaccept: () => void removeAccepted(),
+                          fresh:
+                            firstAccept && view.plan.accepted?.saved === false,
+                        },
+                        export: {
+                          available: target !== null,
+                          proposal: target?.kind === "proposal",
+                          state: exported,
+                          pending,
+                          copy: () => void exportAs("text"),
+                          save: () => void exportAs("file"),
+                          retry: () =>
+                            void exportAs(
+                              exported.status === "failed"
+                                ? exported.via
+                                : "file",
+                            ),
+                          dismiss: () => setExported(exportIdle),
+                        },
+                      }}
+                    />
+                  )
+                ) : (
+                  <>
+                    <PageHead
+                      title={
+                        view.state === "protected"
+                          ? t.title
+                          : view.events.length
+                            ? t.pickOne
+                            : t.empty
+                      }
+                      actions={menus}
+                    />
+                    {view.state !== "protected" && !view.events.length && (
+                      <Empty
+                        icon="route"
+                        title={t.new}
+                        detail={t.emptyDetail}
+                        action={
+                          <>
+                            <Button
+                              variant="primary"
+                              disabled={pending}
+                              onClick={() => setScreen("wizard")}
                             >
-                              {t.symbols.flag}
-                            </span>
-                            <span className="strategy-row-title">
-                              <strong>{event.name}</strong>
-                              <small>
-                                {event.class}
-                                {" · "}
-                                {event.track}
-                              </small>
-                            </span>
-                            <span>
-                              {t.counts(event.drivers, event.strategies.length)}
-                            </span>
-                            <span className="strategy-row-data">
-                              {event.acceptedPlan !== "none" && (
-                                <span
-                                  className="strategy-state"
-                                  data-tone={
-                                    event.acceptedPlan === "stale"
-                                      ? "warn"
-                                      : "ok"
-                                  }
-                                >
-                                  {event.acceptedPlan === "stale"
-                                    ? t.calc.accept.tags.stale
-                                    : t.calc.accept.rowAccepted}
-                                </span>
-                              )}
-                            </span>
-                            <span>
-                              {event.id === active?.id && (
-                                <span className="strategy-chip">
-                                  {t.opened}
-                                </span>
-                              )}
-                            </span>
-                            <span aria-hidden="true">{t.symbols.next}</span>
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  </section>
-                </>
-              ) : (
-                <div className="strategy-empty">
-                  <span className="strategy-avatar" aria-hidden="true">
-                    {t.symbols.flag}
-                  </span>
-                  <h3>{t.empty}</h3>
-                  <p>{t.emptyDetail}</p>
-                  <div className="strategy-actions">
-                    <Button
-                      variant="primary"
-                      disabled={pending}
-                      onClick={() => setScreen("wizard")}
-                    >
-                      {t.new}
-                    </Button>
-                    <Button
-                      disabled={pending}
-                      onClick={() => void pick("open")}
-                    >
-                      {t.open}
-                    </Button>
-                  </div>
-                </div>
-              ))}
-          </div>
-        ) : (
-          !error && <p>{t.loading}</p>
-        )}
-      </div>
+                              <Glyph name="plus" size={15} />
+                              {t.new}
+                            </Button>
+                            <Button
+                              disabled={pending}
+                              onClick={() => void pick("open")}
+                            >
+                              {t.open}
+                            </Button>
+                          </>
+                        }
+                      />
+                    )}
+                  </>
+                )}
+              </SectionPanel>
+            </>
+          ) : (
+            !error && <p>{t.loading}</p>
+          )}
+        </div>
+      </Page>
     </>
   );
 }

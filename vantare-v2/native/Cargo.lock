@@ -6562,6 +6562,7 @@ name = "vantare-compositor"
 version = "0.0.0"
 dependencies = [
  "flate2",
+ "image-webp",
  "serde",
  "serde_json",
  "taffy 0.15.1",

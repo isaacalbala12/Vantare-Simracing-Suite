@@ -1,8 +1,8 @@
 import {
-  Fragment,
   type ReactNode,
   useCallback,
   useEffect,
+  useId,
   useRef,
   useState,
 } from "react";
@@ -23,6 +23,7 @@ import {
   automaticCompare,
   automaticFigure,
   canAccept,
+  cannotReach,
   certificateNotice,
   clock,
   differsFromAccepted,
@@ -32,40 +33,40 @@ import {
   isAcceptedOnView,
   isOutdatedSame,
   keptInParallel,
-  lapTime,
   load,
   movedStops,
-  pinnedCount,
   pitIsPinned,
-  planSubtitle,
   planSummary,
   reserveFigure,
-  reserveNote,
   scheduleTimeline,
   type Tag,
-  tyresNote,
 } from "../../screens/strategy/planText";
 import {
   finishFigures,
   fixedStops,
   fixedSummary,
+  pitTime,
   stopIsFixed,
 } from "../../screens/strategy/stopAmounts";
 import { Button } from "../Button";
+import { Select } from "../Forms";
+import { PageHead } from "../kit";
 import { FixedNoPlan } from "./FixedNoPlan";
 import {
   AcceptedLine,
   AcceptedMenu,
+  acceptedLine,
   CompareCard,
   ConfirmCard,
   ProposalLine,
   proposalLine,
   StaleNotice,
   StateTag,
+  staleLine,
 } from "./PlanAccept";
-import { type EditActions, StintEditor, StopEditor } from "./PlanAdjust";
+import { type EditActions, StopPanel, useBoundaryTarget } from "./PlanAdjust";
 import { type ExportActions, ExportMenu, ExportNotice } from "./PlanExport";
-import { PlanTimeline, type TimelineMark } from "./PlanTimeline";
+import { PlanTimeline } from "./PlanTimeline";
 import { AgainCard, AutomaticLine, PinnedTag } from "./StopAmounts";
 
 const t = strategy.calc;
@@ -100,45 +101,103 @@ export type PlanActions = {
   strategyKey: string;
   acceptance: AcceptActions;
   export: ExportActions;
+  // the saved strategies, the file actions and Guardar, next to the title
+  menus: ReactNode;
+  // the variant on view, and the others of the race
+  variant: {
+    value: string;
+    name: string;
+    options: readonly { id: string; name: string }[];
+    select: (id: string) => void;
+  };
 };
 
 function Heading({
   state,
-  name,
   title,
   sub,
   actions,
+  menus,
   tag,
 }: {
   state: string;
-  name: string;
   title: string;
-  sub: string;
+  sub?: ReactNode;
   actions?: ReactNode;
+  menus: ReactNode;
   tag?: Tag | null;
 }) {
   // The heading takes focus by script when the plan changes under a keyboard
   // user (the button they pressed is gone): it is not a control, so no ring.
-  const heading = useRef<HTMLHeadingElement>(null);
+  const wrap = useRef<HTMLDivElement>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: refocus only when the state changes
   useEffect(() => {
     const active = document.activeElement;
-    if (!active || active === document.body) heading.current?.focus();
+    if (!active || active === document.body)
+      wrap.current?.querySelector("h1")?.focus();
   }, [state]);
   return (
-    <header className="strategy-plan-head">
-      <div>
-        <div className="strategy-kicker">{t.eyebrow(name)}</div>
-        <div className="strategy-plan-title">
-          <h2 ref={heading} tabIndex={-1}>
-            {title}
-          </h2>
-          {tag && <StateTag tag={tag} />}
-        </div>
-        <p>{sub}</p>
+    <div className="strategy-plan-head" ref={wrap}>
+      <PageHead
+        title={title}
+        actions={
+          <>
+            {menus}
+            {actions}
+          </>
+        }
+      />
+      <div className="strategy-sub">
+        {tag && <StateTag tag={tag} />}
+        {sub}
       </div>
-      {actions && <div className="strategy-actions">{actions}</div>}
-    </header>
+    </div>
+  );
+}
+
+type AlertNote = {
+  summary: string;
+  tone: "info" | "warn" | "error";
+  node: ReactNode;
+};
+
+// Una línea que no empuja la tabla: el detalle se abre por encima.
+function PlanAlert({ notes }: { notes: AlertNote[] }) {
+  const box = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    const outside = (event: PointerEvent) => {
+      const node = box.current;
+      if (node?.open && !node.contains(event.target as Node)) node.open = false;
+    };
+    document.addEventListener("pointerdown", outside, true);
+    return () => document.removeEventListener("pointerdown", outside, true);
+  }, []);
+  const [first] = notes;
+  if (!first) return null;
+  return (
+    <details
+      ref={box}
+      className="strategy-alert"
+      data-tone={first.tone}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || !event.currentTarget.open) return;
+        event.stopPropagation();
+        event.currentTarget.open = false;
+        event.currentTarget.querySelector("summary")?.focus();
+      }}
+    >
+      <summary>
+        <Icon name={first.tone === "info" ? "info" : "warn"} />
+        <span role={first.tone === "error" ? "alert" : undefined}>
+          {first.summary}
+        </span>
+      </summary>
+      <div className="strategy-alert-body">
+        {notes.map((note) => (
+          <div key={note.summary}>{note.node}</div>
+        ))}
+      </div>
+    </details>
   );
 }
 
@@ -169,152 +228,142 @@ function Empty({
   );
 }
 
-function Figure({
-  label,
-  value,
-  note,
-  stale,
-  staleLabel,
-}: {
-  label: string;
-  value: string;
-  note?: string;
-  // the figure is that of the plan before the edit, or of old data
-  stale: boolean;
-  staleLabel: string;
-}) {
-  return (
-    <li
-      className="strategy-card strategy-figure"
-      data-stale={stale || undefined}
-    >
-      <span>{label}</span>
-      {stale && <em>{staleLabel}</em>}
-      <b>{value}</b>
-      {note && <small>{note}</small>}
-    </li>
-  );
-}
-
+// The time of the race and what is left: what the line of stops does not say.
 function Figures({
   result,
-  form,
   stale,
   staleLabel,
   durationText,
-  fixedCount = 0,
 }: {
   result: StrategyCalculationView;
-  form: StrategyComputeForm | null;
   stale: boolean;
   staleLabel: string;
   // what the duration says of the accepted plan, or of the automatic one
   durationText?: string;
-  // the stops of the plan that carry an amount fixed by hand
-  fixedCount?: number;
 }) {
-  const { metrics, timeline } = result;
+  const { metrics } = result;
   if (!metrics) return null;
   const f = t.figures;
-  const asked = Number(form?.inputs.raceLaps);
   return (
     <ul className="strategy-figures" aria-label={f.label}>
-      <Figure
-        label={f.duration}
-        value={clock(metrics.totalSeconds)}
-        note={durationText ?? f.durationNote}
-        stale={stale}
-        staleLabel={staleLabel}
-      />
-      <Figure
-        label={f.laps}
-        value={String(metrics.laps)}
-        note={asked === metrics.laps ? f.asked : undefined}
-        stale={stale}
-        staleLabel={staleLabel}
-      />
-      <Figure
-        label={f.stops}
-        value={String(metrics.pitCount)}
-        note={
-          fixedCount > 0
-            ? amounts.figure.fixedStops(fixedCount)
-            : timeline
-              ? tyresNote(timeline.pits)
-              : undefined
-        }
-        stale={stale}
-        staleLabel={staleLabel}
-      />
-      <Figure
-        label={f.left}
-        value={reserveFigure(metrics.fuelReserveRealLaps)}
-        note={reserveNote(metrics, timeline?.fuelFinishLiters)}
-        stale={stale}
-        staleLabel={staleLabel}
-      />
+      {[
+        [f.duration, clock(metrics.totalSeconds), durationText],
+        [f.left, reserveFigure(metrics.fuelReserveRealLaps), undefined],
+      ].map(([label, value, note]) => (
+        <li key={label} data-stale={stale || undefined}>
+          <span className="v-sr-only">{label}</span>
+          <b>{value}</b>
+          {label === f.left && <small>{f.leftNote}</small>}
+          {note && <small>{note}</small>}
+          {stale && <em>{staleLabel}</em>}
+        </li>
+      ))}
     </ul>
   );
 }
 
-function Legs({
+// One row per stint; the radio of its stop picks what the panel shows.
+function PlanTable({
   timeline,
   stale,
+  edit,
+  index,
+  onSelect,
+  shown,
 }: {
   timeline: StrategyTimeline;
   stale: boolean;
+  edit: StrategyEditView | null;
+  index: number;
+  onSelect: (stop: number) => void;
+  // the lap on view of the stop picked, which may still be going to the host
+  shown?: number;
 }) {
+  const name = useId();
+  const c = t.table;
   const last = timeline.stints.length - 1;
+  const start = load(timeline.fuelStartLiters, timeline.veStartPercent);
+  const finish = load(timeline.fuelFinishLiters, timeline.veFinishPercent);
   return (
-    <ol
-      className="strategy-legs"
+    <table
+      className="strategy-table"
       aria-label={t.list}
       data-stale={stale || undefined}
     >
-      {timeline.stints.map((stint, index) => {
-        const pit = timeline.pits[index];
-        const laps = stint.toLap - stint.fromLap + 1;
-        const start = load(timeline.fuelStartLiters, timeline.veStartPercent);
-        const finish = load(
-          timeline.fuelFinishLiters,
-          timeline.veFinishPercent,
-        );
-        return (
-          <Fragment key={stint.fromLap}>
-            <li className="strategy-leg" data-kind="stint">
-              <span className="strategy-tag">{t.stint(index + 1)}</span>
-              <strong>{t.lapsRange(stint.fromLap, stint.toLap)}</strong>
-              <span>{t.lapCount(laps)}</span>
-              <span>{`${timeline.pilot} · ${lapTime(timeline.basePaceSeconds)}`}</span>
-              <span>
-                {[
-                  index === 0 && start && t.leaves(start),
-                  index === last && finish && t.arrives(finish),
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </span>
-            </li>
-            {pit && (
-              <li className="strategy-leg" data-kind="stop">
-                <span className="strategy-tag">{t.stop(index + 1)}</span>
-                <strong>{t.lap(pit.lap)}</strong>
-                <span>{t.services[pit.service]}</span>
-                <span>
-                  {`${addedLoad(pit)} · ${pit.changeTyres ? t.freshTyres : t.sameTyres}`}
-                  {pitIsPinned(pit) && (
-                    <>
-                      {" "}
+      <thead>
+        <tr>
+          <th>{c.stint}</th>
+          <th>{c.laps}</th>
+          <th>{c.stopAt}</th>
+          <th>{c.load}</th>
+          <th>{c.tyres}</th>
+          <th>{c.pit}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {timeline.stints.map((stint, row) => {
+          const pit = timeline.pits[row];
+          const stop = edit?.stops[row];
+          const lap = row === index && shown !== undefined ? shown : pit?.lap;
+          return (
+            <tr
+              key={stint.fromLap}
+              data-selected={pit && edit && row === index ? "" : undefined}
+              onClick={pit && edit ? () => onSelect(row) : undefined}
+            >
+              <th scope="row">{row + 1}</th>
+              <td>
+                {c.range(stint.fromLap, stint.toLap)}
+                {row === 0 && start && <small>{t.leaves(start)}</small>}
+              </td>
+              {pit ? (
+                <>
+                  <td>
+                    {edit && stop ? (
+                      <label className="strategy-pick">
+                        <input
+                          type="radio"
+                          name={name}
+                          aria-label={`${t.stop(row + 1)}, ${t.lap(stop.lap).toLowerCase()}${stopIsFixed(stop) ? `, ${amounts.pinnedStop}` : ""}`}
+                          checked={row === index}
+                          onChange={() => onSelect(row)}
+                        />
+                        {t.lap(lap)}
+                      </label>
+                    ) : (
+                      t.lap(pit.lap)
+                    )}
+                  </td>
+                  <td>
+                    {addedLoad(pit)}
+                    {/* con ajuste manda lo que dice el host; sin él, las marcas del plan */}
+                    {(stop ? stopIsFixed(stop) : pitIsPinned(pit)) && (
                       <PinnedTag />
-                    </>
-                  )}
-                </span>
-              </li>
-            )}
-          </Fragment>
-        );
-      })}
-    </ol>
+                    )}
+                  </td>
+                  <td>{pit.changeTyres ? c.fresh : c.same}</td>
+                  <td>
+                    {pitTime(stop?.pitSeconds ?? pit.pitSeconds)}
+                    {stop && stop.pitSeconds !== pit.pitSeconds && (
+                      <small>
+                        {amounts.pitBefore(pitTime(pit.pitSeconds))}
+                      </small>
+                    )}
+                  </td>
+                </>
+              ) : (
+                <>
+                  <td>{c.finish}</td>
+                  <td colSpan={3}>
+                    {row === last && finish && t.arrives(finish)}
+                  </td>
+                </>
+              )}
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
   );
 }
 
@@ -336,33 +385,6 @@ function Notice({ result }: { result: StrategyCalculationView }) {
         ))}
       </div>
     </section>
-  );
-}
-
-type Mode = "summary" | "stints" | "stops";
-
-function ViewSelector({
-  mode,
-  onChange,
-}: {
-  mode: Mode;
-  onChange: (mode: Mode) => void;
-}) {
-  const modes = t.adjust.modes;
-  return (
-    <fieldset className="strategy-modes">
-      <legend className="v-sr-only">{t.adjust.view}</legend>
-      {(Object.keys(modes) as Mode[]).map((key) => (
-        <button
-          key={key}
-          type="button"
-          aria-pressed={mode === key}
-          onClick={() => onChange(key)}
-        >
-          {modes[key]}
-        </button>
-      ))}
-    </fieldset>
   );
 }
 
@@ -437,30 +459,37 @@ function Recalculating({ actions }: { actions: PlanActions }) {
 function Result({
   plan,
   result,
-  form,
-  name,
   actions,
   only = false,
 }: {
   plan: StrategyPlanView;
   result: StrategyCalculationView;
-  form: StrategyComputeForm | null;
-  name: string;
   actions: PlanActions;
   // only the accepted plan is on view: there is no proposal and nothing to adjust
   only?: boolean;
 }) {
   const { state, edit } = plan;
   const { timeline } = result;
-  const [mode, setMode] = useState<Mode>("summary");
   const [selected, setSelected] = useState(0);
   // A press on Recalcular waits for the lap that is still going to the host, and
   // then goes: it is never lost, and never goes before the move it follows.
-  const [unsettled, setUnsettled] = useState(false);
+  const [typing, setTyping] = useState(false);
   const [wantsRecalculation, setWantsRecalculation] = useState(false);
-  const settle = useCallback((now: boolean) => setUnsettled(now), []);
   // a lap the host refused takes with it the press that was waiting for it
   const dropPress = useCallback(() => setWantsRecalculation(false), []);
+  const recalculating = state === "calculating";
+  const busy = actions.pending || recalculating;
+  const stops = edit?.stops.length ?? 0;
+  const adjustable = !!edit && !!timeline && !!result.metrics && stops > 0;
+  const index = Math.max(0, Math.min(selected, stops - 1));
+  const [target, setTarget] = useBoundaryTarget(
+    index,
+    edit?.stops[index]?.lap,
+    actions.pending,
+    actions.edit.moveBoundary,
+    dropPress,
+  );
+  const unsettled = target !== undefined || typing;
   const recalculate = actions.edit.recalculate;
   const isEdited = plan.state === "edited";
   useEffect(() => {
@@ -469,12 +498,7 @@ function Result({
     if (isEdited) recalculate();
   }, [wantsRecalculation, unsettled, isEdited, recalculate]);
   const edited = state === "edited";
-  const recalculating = state === "calculating";
-  const busy = actions.pending || recalculating;
   const canReset = !!edit?.canReset && !recalculating;
-  const stops = edit?.stops.length ?? 0;
-  const adjustable = !!edit && !!timeline && !!result.metrics && stops > 0;
-  const view: Mode = adjustable ? mode : "summary";
   // the plan accepted, and what the plan on view is next to it
   const { accepted } = plan;
   const acceptance = actions.acceptance;
@@ -537,9 +561,8 @@ function Result({
   const restore = useRef<"accept" | "menu" | null>(null);
   // the question goes when what it asks about is no longer there
   const asks =
-    view === "summary" &&
-    ((confirm === "replace" && differs) ||
-      (confirm === "remove" && showsAccepted));
+    (confirm === "replace" && differs) ||
+    (confirm === "remove" && showsAccepted);
   useEffect(() => {
     if (confirm && !asks) setConfirm(null);
   }, [confirm, asks]);
@@ -573,13 +596,10 @@ function Result({
       setConfirm("remove");
     }
   }
-  // stint i and stop i are the two ends of the same boundary: one selection
-  const index = Math.min(selected, view === "stops" ? stops - 1 : stops);
-  const mark: TimelineMark | undefined =
-    view === "summary"
-      ? undefined
-      : { kind: view === "stops" ? "stop" : "stint", index };
   const shown = timeline ? scheduleTimeline(timeline, edit) : null;
+  const certificate = certificateNotice(result);
+  // only a proven plan with nothing to warn of is said in one line under the title
+  const cleanProven = certificate.tone === "ok";
   // faster, the same or slower than the automatic plan, when the host gave its figures
   const compare =
     fixedCount > 0 ? automaticCompare(result, edit?.automatic) : null;
@@ -659,8 +679,8 @@ function Result({
     return (
       <>
         <Heading
+          menus={actions.menus}
           state={state}
-          name={name}
           title={amounts.noPlan.heading}
           sub={amounts.noPlan.sub}
           actions={
@@ -698,8 +718,8 @@ function Result({
     return (
       <>
         <Heading
+          menus={actions.menus}
           state={state}
-          name={name}
           title={t.noSolution.heading}
           sub={t.noSolution.sub}
         />
@@ -722,8 +742,8 @@ function Result({
     return (
       <>
         <Heading
+          menus={actions.menus}
           state={state}
-          name={name}
           title={t.unfinished.heading}
           sub={t.unfinished.sub}
           actions={asking ? undefined : again}
@@ -749,16 +769,7 @@ function Result({
             ? [editSummary(moves), fixedSummary(edit)].filter(Boolean).join(" ")
             : fixedSummary(edit) || editSummary(moves),
         ]
-      : view === "stints"
-        ? [t.adjust.stints.heading, t.adjust.stints.sub]
-        : view === "stops"
-          ? [t.adjust.stops.heading, t.adjust.stops.sub]
-          : [
-              showsAccepted
-                ? strategy.calc.accept.acceptedHeading
-                : t.done.heading,
-              planSubtitle(result),
-            ];
+      : [t.headline(result), ""];
   const headActions = recalculating ? undefined : edited ? (
     <>
       {reset}
@@ -804,20 +815,172 @@ function Result({
   );
   // the state of the plan, next to its title (only in the summary)
   const tag: Tag | null =
-    edited || recalculating || view !== "summary"
+    edited || recalculating
       ? null
       : showsAccepted && accepted
         ? acceptedTag(accepted)
         : acceptable
           ? { tone: "neutral", text: strategy.calc.accept.tags.proposal }
           : null;
+  const variant = actions.variant;
+  const panelIndex = adjustable ? index : undefined;
+  const stop = edit?.stops[index];
+  const shownLap = target ?? stop?.lap ?? 0;
+  const drag =
+    adjustable && stop
+      ? {
+          min: stop.minLap,
+          max: stop.maxLap,
+          value: shownLap,
+          disabled: recalculating || stop.minLap === stop.maxLap,
+          valueText: t.adjust.stops.valueText(
+            shownLap,
+            index + 1,
+            shownLap - (stop.minLap - 1),
+            stop.maxLap + 1 - shownLap,
+          ),
+          change: setTarget,
+        }
+      : undefined;
+  // Lo que hay que saber del plan: una sola línea, con el detalle al abrirla.
+  // El primero que haya pone el título.
+  const quiet = !edited && !recalculating;
+  const notes: AlertNote[] = [
+    edit && edited
+      ? {
+          summary: t.alerts.pending,
+          tone: "warn" as const,
+          node: <EditNotices edit={edit} edited recalculating />,
+        }
+      : null,
+    quiet && outdated && accepted
+      ? {
+          summary: staleLine(accepted),
+          tone: cannotReach(accepted.unreachable)
+            ? ("error" as const)
+            : ("warn" as const),
+          node: (
+            <StaleNotice
+              accepted={accepted}
+              canCalculate={actions.canCalculate}
+              pending={actions.pending}
+              calculate={actions.calculate}
+              review={() => actions.review(null)}
+            />
+          ),
+        }
+      : null,
+    quiet && other && accepted && !asks
+      ? {
+          summary: t.alerts.other,
+          tone: "info" as const,
+          node: (
+            <CompareCard
+              accepted={accepted}
+              proposal={proposalLine(accepted, planSummary(result))}
+              back={acceptance.showAccepted}
+              pending={actions.pending}
+            />
+          ),
+        }
+      : null,
+    quiet && compare
+      ? {
+          summary: t.alerts[compare.kind],
+          tone:
+            compare.kind === "slower" ? ("warn" as const) : ("info" as const),
+          node: (
+            <AutomaticLine
+              compare={compare}
+              why={keptInParallel(timeline)}
+              clear={() => void clearAll()}
+              disabled={actions.pending}
+            />
+          ),
+        }
+      : null,
+    quiet && !outdated && !cleanProven
+      ? {
+          summary: t.alerts.unproven,
+          tone: "warn" as const,
+          node: <Notice result={result} />,
+        }
+      : null,
+    quiet && acceptable && !other && result.certificate !== "proven"
+      ? {
+          summary: t.alerts.unproven,
+          tone: "warn" as const,
+          node: <ProposalLine unproven />,
+        }
+      : null,
+    quiet && showsAccepted && !outdated && accepted
+      ? {
+          summary: acceptedLine(accepted),
+          tone: "info" as const,
+          node: (
+            <AcceptedLine
+              accepted={accepted}
+              pending={actions.pending}
+              undo={acceptance.fresh ? acceptance.unaccept : undefined}
+            />
+          ),
+        }
+      : null,
+    !edit && shown
+      ? {
+          summary: t.alerts.fixedPlan,
+          tone: "info" as const,
+          node: (
+            <p className="strategy-help">
+              {only ? strategy.calc.accept.noAdjust : t.adjust.notEditable}
+            </p>
+          ),
+        }
+      : null,
+  ].filter((note) => note !== null);
+  const figures = (
+    <Figures
+      result={result}
+      stale={edited || recalculating || outdated}
+      staleLabel={
+        outdated && !edited && !recalculating
+          ? strategy.calc.accept.oldData
+          : t.adjust.previous
+      }
+      durationText={
+        other
+          ? durationNote(accepted?.compare ?? null)
+          : compare
+            ? automaticFigure(compare)
+            : undefined
+      }
+    />
+  );
   return (
     <>
       <Heading
+        menus={actions.menus}
         state={`${state}/${tag?.text ?? ""}`}
-        name={name}
         title={title}
-        sub={sub}
+        sub={
+          <>
+            {sub ||
+              (quiet && !outdated && cleanProven ? (
+                // el porqué de la garantía, al pasar el ratón o con lector
+                <section
+                  aria-label={t.certificate.label}
+                  title={certificate.details.join(" ")}
+                >
+                  {certificate.title}
+                  <span className="v-sr-only">
+                    {" "}
+                    {certificate.details.join(" ")}
+                  </span>
+                </section>
+              ) : null)}
+            <PlanAlert notes={notes} />
+          </>
+        }
         actions={headActions}
         tag={tag}
       />
@@ -846,54 +1009,10 @@ function Result({
       )}
       {askCard}
       {edit && (
-        <EditNotices
-          edit={edit}
-          edited={edited}
-          recalculating={recalculating}
-        />
+        <EditNotices edit={edit} edited={false} recalculating={recalculating} />
       )}
-      {!edited &&
-        !recalculating &&
-        view === "summary" &&
-        (outdated && accepted ? (
-          <StaleNotice
-            accepted={accepted}
-            canCalculate={actions.canCalculate}
-            pending={actions.pending}
-            calculate={actions.calculate}
-            review={() => actions.review(null)}
-          />
-        ) : (
-          <Notice result={result} />
-        ))}
-      {!edited && !recalculating && view === "summary" && compare && (
-        <AutomaticLine
-          compare={compare}
-          why={keptInParallel(timeline)}
-          clear={() => void clearAll()}
-          disabled={actions.pending}
-        />
-      )}
-      {!edited && !recalculating && view === "summary" && (
+      {!edited && !recalculating && (
         <>
-          {acceptable && !other && (
-            <ProposalLine unproven={result.certificate !== "proven"} />
-          )}
-          {showsAccepted && !outdated && accepted && (
-            <AcceptedLine
-              accepted={accepted}
-              pending={actions.pending}
-              undo={acceptance.fresh ? acceptance.unaccept : undefined}
-            />
-          )}
-          {other && accepted && !asks && (
-            <CompareCard
-              accepted={accepted}
-              proposal={proposalLine(accepted, planSummary(result))}
-              back={acceptance.showAccepted}
-              pending={actions.pending}
-            />
-          )}
           {asks && accepted && (
             <ConfirmCard
               kind={confirm === "replace" ? "replace" : "remove"}
@@ -907,96 +1026,96 @@ function Result({
           )}
         </>
       )}
-      {(view === "summary" || edited || recalculating) && (
-        <Figures
-          result={result}
-          form={form}
-          stale={edited || recalculating || (outdated && view === "summary")}
-          staleLabel={
-            outdated && !edited && !recalculating
-              ? strategy.calc.accept.oldData
-              : t.adjust.previous
-          }
-          durationText={
-            other && view === "summary"
-              ? durationNote(accepted?.compare ?? null)
-              : compare
-                ? automaticFigure(compare)
-                : undefined
-          }
-          fixedCount={pinnedCount(timeline)}
-        />
-      )}
       {shown ? (
         <>
-          <section className="strategy-card strategy-timeline-card">
-            <div className="strategy-timeline-head">
-              <h3>{t.full}</h3>
-              {adjustable && <ViewSelector mode={view} onChange={setMode} />}
+          <section className="strategy-card strategy-line-card">
+            <div className="strategy-line-name">
+              {variant.options.length > 1 ? (
+                <Select
+                  label={strategy.variant}
+                  hideLabel
+                  value={variant.value}
+                  options={variant.options.map(({ id, name }) => ({
+                    label: name,
+                    value: id,
+                  }))}
+                  pending={actions.pending}
+                  onChange={variant.select}
+                />
+              ) : (
+                <strong>{variant.name}</strong>
+              )}
             </div>
-            {edit && stops === 0 && (
-              <p className="strategy-help">{t.adjust.noStops}</p>
-            )}
-            {!edit && (
-              <p className="strategy-help">
-                {only ? strategy.calc.accept.noAdjust : t.adjust.notEditable}
-              </p>
-            )}
             <PlanTimeline
               timeline={shown}
-              selected={mark}
+              selected={panelIndex}
               proposal={proposal}
               pinned={pinned}
+              drag={drag}
+              onSelect={adjustable ? setSelected : undefined}
             />
+            {figures}
           </section>
-          {view === "stints" && edit && (
-            <>
-              <StintEditor
-                edit={edit}
+          <div className="strategy-split">
+            <section className="strategy-card strategy-table-card">
+              <PlanTable
                 timeline={shown}
-                proposal={proposal}
+                stale={edited || recalculating}
+                edit={adjustable ? edit : null}
                 index={index}
                 onSelect={setSelected}
-                busy={actions.pending}
-                locked={recalculating}
-                stale={edited || recalculating}
-                move={actions.edit.moveBoundary}
-                onUnsettled={settle}
-                onRefused={dropPress}
+                shown={target}
               />
-              {!edited && <p className="strategy-help">{t.adjust.notSaved}</p>}
-            </>
-          )}
-          {view === "stops" && edit && (
-            <>
-              <StopEditor
-                edit={edit}
-                timeline={timeline ?? shown}
-                proposal={proposal}
-                index={index}
-                onSelect={setSelected}
-                busy={actions.pending}
-                locked={recalculating}
-                stale={edited || recalculating}
-                steps={result.steps}
-                finish={
-                  !edited && index === stops - 1 && timeline
-                    ? finishFigures(timeline, edit.automatic)
-                    : undefined
-                }
-                move={actions.edit.moveStop}
-                set={actions.edit.setStopService}
-                clear={fixedCount > 0 ? () => void clearAll() : undefined}
-              />
-              {!edited && <p className="strategy-help">{t.adjust.notSaved}</p>}
-            </>
-          )}
-          {view === "summary" && (
-            <Legs timeline={shown} stale={edited || recalculating} />
-          )}
+            </section>
+            {adjustable && edit && timeline && stop ? (
+              <section className="strategy-card strategy-panel">
+                <h2>
+                  {t.stop(index + 1)}
+                  <small>{t.lap(shownLap).toLowerCase()}</small>
+                </h2>
+                <StopPanel
+                  edit={edit}
+                  timeline={timeline}
+                  proposal={proposal}
+                  index={index}
+                  busy={actions.pending}
+                  locked={recalculating}
+                  stale={edited || recalculating}
+                  steps={result.steps}
+                  finish={
+                    !edited && index === stops - 1
+                      ? finishFigures(timeline, edit.automatic)
+                      : undefined
+                  }
+                  shown={shownLap}
+                  moveTo={setTarget}
+                  move={actions.edit.moveStop}
+                  set={actions.edit.setStopService}
+                  // con la comparación en pantalla el botón ya está allí
+                  clear={
+                    fixedCount > 0 && (edited || !compare)
+                      ? () => void clearAll()
+                      : undefined
+                  }
+                  onDraft={setTyping}
+                />
+              </section>
+            ) : (
+              edit &&
+              stops === 0 && (
+                <section className="strategy-card strategy-panel">
+                  <h2>{t.noStops}</h2>
+                  <p className="strategy-help">{t.adjust.noStops}</p>
+                </section>
+              )
+            )}
+          </div>
         </>
       ) : (
-        <p className="strategy-too-long">{t.tooLong}</p>
+        <section className="strategy-card strategy-line-card">
+          <p className="strategy-too-long">{t.tooLong}</p>
+          {figures}
+        </section>
       )}
     </>
   );
@@ -1005,12 +1124,10 @@ function Result({
 export function PlanTab({
   plan,
   form,
-  name,
   actions,
 }: {
   plan: StrategyPlanView;
   form: StrategyComputeForm | null;
-  name: string;
   actions: PlanActions;
 }) {
   const state = plan.state;
@@ -1034,7 +1151,7 @@ export function PlanTab({
     </Button>
   );
   const heading = (title: string, sub: string) => (
-    <Heading state={state} name={name} title={title} sub={sub} />
+    <Heading menus={actions.menus} state={state} title={title} sub={sub} />
   );
 
   // no proposal on view but a plan accepted: that plan is what the tab shows
@@ -1049,8 +1166,6 @@ export function PlanTab({
             edit: null,
           }}
           result={plan.accepted.result}
-          form={form}
-          name={name}
           actions={actions}
           only
         />
@@ -1091,13 +1206,7 @@ export function PlanTab({
       if (plan.result)
         return (
           <div className="strategy-plan">
-            <Result
-              plan={plan}
-              result={plan.result}
-              form={form}
-              name={name}
-              actions={actions}
-            />
+            <Result plan={plan} result={plan.result} actions={actions} />
           </div>
         );
       return (
@@ -1217,13 +1326,7 @@ export function PlanTab({
       // calculated, partial and edited
       return plan.result ? (
         <div className="strategy-plan">
-          <Result
-            plan={plan}
-            result={plan.result}
-            form={form}
-            name={name}
-            actions={actions}
-          />
+          <Result plan={plan} result={plan.result} actions={actions} />
         </div>
       ) : null;
   }

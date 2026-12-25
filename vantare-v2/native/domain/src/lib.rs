@@ -50,7 +50,7 @@ pub use model::{
     Car, CarId, Class, ClassId, Damage, Driver, DriverId, DriverRating, DrivingSituation, Fuel,
     Gap, Origin, PitService, Player, Pose, Session, SessionId, SessionKind, SessionState, Snapshot,
     Source, SourceKind, SourceState, State, Stint, Telemetry, TyreCompound, UNKNOWN_SIMULATOR,
-    Weather, degrade,
+    VehicleFile, Weather, degrade,
 };
 pub use quality::Quality;
 pub use scope::Scope;

@@ -23,6 +23,8 @@ vi.mock("../src/renderer/app/Host", async (original) => ({
   ...(await original<typeof import("../src/renderer/app/Host")>()),
   useHost: () => ({ client: state.client, hello: {} }),
 }));
+// El circuito conocido sale de la carrera: aquí no hay ninguna.
+vi.mock("../src/renderer/app/Race", () => ({ useRace: () => ({}) }));
 vi.mock("../src/renderer/app/SettingsState", () => ({
   useSettings: () => ({ view: { general: { analisisBeta: true } } }),
 }));
@@ -56,6 +58,8 @@ const tree = (cache: QueryClient, section: "strategy" | "home") => (
 async function writeInTheWizard() {
   const host = createMockHost("strategy-empty");
   state.client = {
+    listen: () => () => {},
+    subscribe: () => () => {},
     request: async (request: Request) => {
       const reply = host({ kind: "request", id: 1, request });
       if (reply?.kind === "response") return reply.result;
@@ -67,10 +71,10 @@ async function writeInTheWizard() {
   const cache = new QueryClient();
   cache.setQueryData(coreKey, connected);
   const view = render(tree(cache, "strategy"));
-  await screen.findByRole("heading", { name: "Tus estrategias" });
+  await screen.findByRole("button", { name: "Nueva estrategia" });
   fireEvent.click(screen.getByRole("button", { name: "Nueva estrategia" }));
   fireEvent.click(screen.getByRole("button", { name: "Continuar" }));
-  fireEvent.change(screen.getByRole("textbox", { name: "Circuito" }), {
+  fireEvent.change(screen.getByRole("combobox", { name: "Circuito" }), {
     target: { value: "Fuji Speedway" },
   });
   return { cache, view };
@@ -80,7 +84,7 @@ async function expectKept() {
   await act(async () => {
     await new Promise((done) => setTimeout(done, 200));
   });
-  const field = screen.queryByRole("textbox", { name: "Circuito" });
+  const field = screen.queryByRole("combobox", { name: "Circuito" });
   expect((field as HTMLInputElement | null)?.value).toBe("Fuji Speedway");
 }
 

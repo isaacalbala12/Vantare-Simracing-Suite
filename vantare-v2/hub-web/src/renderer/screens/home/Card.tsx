@@ -1,10 +1,12 @@
 import type { HomeView } from "../../../contract/generated/contract";
+import type { HomeMark } from "../../../contract/generated/home";
 import { useNewProfile } from "../../app/new-profile";
 import { useRace } from "../../app/Race";
 import { useUi } from "../../app/UiState";
 import { Glyph } from "../../assets/icons/Glyph";
 import { and, homeText as t } from "../../i18n/home";
 import { circuit, duration, raceText } from "../../i18n/race";
+import { classNames } from "../../ui/calendar/format";
 import { clock } from "../../ui/calendarDate";
 import {
   Checklist,
@@ -22,6 +24,7 @@ import { Button, MenuButton, type MenuEntry } from "../../ui/kit";
 import { raceMinutes } from "../calendar/rows";
 import { useSeek } from "./attention";
 import { stepChecks, useBefore, useDuring } from "./checks";
+import { circuitFacts } from "./marks";
 import { type HomeMoment, sortAnswers } from "./view";
 
 const minute = 60_000;
@@ -307,9 +310,11 @@ function timelineParts(
 export function HomeCard({
   moment,
   home,
+  marks = [],
 }: {
   moment: Exclude<HomeMoment, "loading">;
   home?: HomeView;
+  marks?: readonly HomeMark[];
 }) {
   const race = useRace();
   const { next, launch, profile, block, now, utc } = race;
@@ -407,7 +412,18 @@ export function HomeCard({
       }
       side={
         kind && (next || live) ? (
-          <CircuitPanel art={art} kind={kind} named={!live} />
+          <CircuitPanel
+            art={art}
+            kind={kind}
+            named={!live}
+            facts={circuitFacts(
+              marks,
+              track,
+              next ? classNames(next.series) : [],
+              now,
+              utc,
+            )}
+          />
         ) : undefined
       }
     />

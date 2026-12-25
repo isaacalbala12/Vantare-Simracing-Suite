@@ -4,12 +4,30 @@ import type { HomeView, UiToHost } from "../../contract/generated/contract";
 import { homeNaturalSizes } from "../../contract/generated/home";
 import type { MockContext, MockHandler } from "../context";
 import { homeScene } from "../home-scenes";
+
+const homeMarksSample = [
+  {
+    track: "Circuit de Spa-Francorchamps",
+    class: "LMGT3",
+    bestMs: 138_204,
+    lastAtMs: Date.parse("2026-10-05T18:00:00Z"),
+  },
+  {
+    track: "Sebring International Raceway",
+    class: "LMGT3",
+    bestMs: 122_418,
+    lastAtMs: Date.parse("2026-09-26T18:00:00Z"),
+  },
+];
 export function create({ sceneName, core }: MockContext): MockHandler {
   if (sceneName.startsWith("inicio-")) {
     core.access.verified = true;
     core.access.blocked = false;
     core.access.tester = true;
-    if (homeScene(sceneName)) core.access.strategy = true;
+    if (homeScene(sceneName)) {
+      core.access.strategy = true;
+      core.access.analysis = true;
+    }
     core.rights = "connected";
   }
   const value: HomeView = {
@@ -80,7 +98,18 @@ export function create({ sceneName, core }: MockContext): MockHandler {
   }
   if (sceneName === "inicio-sin-diseno")
     value.layout = { state: "missing", width: 1920, height: 1080, widgets: [] };
+  // Tus marcas, como las da el núcleo: nada sin el derecho de Análisis.
+  const marks = () =>
+    homeScene(sceneName) && core.access.analysis
+      ? structuredClone(homeMarksSample)
+      : [];
   return (m: UiToHost) => {
+    if (m.kind === "subscribe" && m.topic === "homeMarks")
+      return {
+        kind: "event",
+        event: { topic: "homeMarks", value: { marks: marks() } },
+      };
+    if (m.kind === "unsubscribe" && m.topic === "homeMarks") return null;
     if (m.kind === "subscribe" && m.topic === "home")
       return sceneName === "inicio-cargando"
         ? null

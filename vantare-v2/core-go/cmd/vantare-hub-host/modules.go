@@ -69,9 +69,11 @@ func assemble(args hubhost.Args, directory, channel string, confirm hubhost.Conf
 		return document.Fields, document.Observed != nil, err
 	}
 	editor := studio.New(files, env.Layout)
+	recordings := analysis.New(env.Recordings)
 	modules := []module.Module{
 		account.New(account.Options{Browser: browser.Open, IdentityChanging: profile.Forget}),
-		analysis.New(env.Recordings),
+		recordings,
+		analysis.NewMarks(recordings, env.DataDir),
 		calendar.New(calendar.Options{Base: env.DataDir, Layout: env.Layout, NotificationsEnabled: config.NotificationsEnabled,
 			Launcher: resident.ForCalendar(apps, link.AccountObservation)}),
 		&diagnostics.Module{Protected: func() bool { return config.View().Protected }},

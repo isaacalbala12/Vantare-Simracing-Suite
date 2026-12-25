@@ -2,6 +2,7 @@ import {
   homeCanvasMin,
   homeCoordinateLimit,
   homeDateLimit,
+  homeMarksLimit,
   homeOpacityMax,
   homeProgressLimit,
   homeRevisionPattern,
@@ -126,6 +127,27 @@ export const isRequest = (v: Record<string, unknown>) =>
   v.method === "home.get" && exact(v, ["method"]);
 export const isReply = (v: Record<string, unknown>) =>
   v.method === "home.get" && exact(v, ["method", "value"]) && isHome(v.value);
+// El núcleo corta los textos de una sesión a 256 bytes.
+const sessionText = 256;
+const isMarks = (v: unknown) =>
+  record(v) &&
+  exact(v, ["marks"]) &&
+  Array.isArray(v.marks) &&
+  v.marks.length <= homeMarksLimit &&
+  v.marks.every(
+    (m) =>
+      record(m) &&
+      exact(m, ["track", "class", "bestMs", "lastAtMs"]) &&
+      text(m.track, sessionText) &&
+      text(m.class, sessionText) &&
+      (m.bestMs === null || integer(m.bestMs)) &&
+      // Milisegundos: no caben en 32 bits.
+      typeof m.lastAtMs === "number" &&
+      Number.isSafeInteger(m.lastAtMs) &&
+      m.lastAtMs >= 0,
+  );
 export const isEvent = (v: Record<string, unknown>) =>
-  v.topic === "home" && exact(v, ["topic", "value"]) && isHome(v.value);
+  exact(v, ["topic", "value"]) &&
+  ((v.topic === "home" && isHome(v.value)) ||
+    (v.topic === "homeMarks" && isMarks(v.value)));
 export const isError = (_v: Record<string, unknown>) => false;

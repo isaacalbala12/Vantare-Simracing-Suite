@@ -132,7 +132,11 @@ const clock = (time: string) =>
   }).format(Date.parse(`2026-10-08T${time}:00Z`));
 
 it("valida el mensaje real del núcleo y rechaza lo que no conoce", () => {
-  const [reply, event] = corpus.host;
+  const [reply, event, marks] = corpus.host;
+  expect(isEvent(marks?.event as never)).toBe(true);
+  expect(
+    isEvent({ topic: "homeMarks", value: { marks: [{ track: "Spa" }] } }),
+  ).toBe(false);
   expect(isRequest({ method: "home.get" })).toBe(true);
   expect(isRequest({ method: "home.get", path: "elsewhere" })).toBe(false);
   expect(isReply(reply?.result as never)).toBe(true);
@@ -195,9 +199,13 @@ it("con próxima carrera: cuánto falta, qué está listo y un botón que lanza"
     "Estrategia En carreras cortas no hace falta",
     "Aviso 10 min antes",
   ]);
-  // El circuito, sin marcas todavía: ni hueco vacío ni «próximamente».
+  // El circuito, con tus marcas en él.
   const track = within(main).getByRole("complementary", { name: "Circuito" });
-  expect(track.textContent).toBe("Sebring");
+  await waitFor(() =>
+    expect(track.textContent).toBe(
+      "SebringTu mejor, LMGT32:02.418Última vezhace 12 días",
+    ),
+  );
   const launch = button(main, /^Lanzar Carrera LMU/u);
   await waitFor(() => expect(launch.disabled).toBe(false));
   fireEvent.click(launch);
@@ -311,7 +319,7 @@ it("con tu foto, el circuito la enseña con su nombre", async () => {
     });
     const panel = photo.closest("aside") as HTMLElement;
     expect(panel.dataset.kind).toBe("photo");
-    expect(panel.textContent).toBe("Sebring");
+    expect(panel.textContent).toContain("SebringTu mejor, LMGT32:02.418");
     expect(panel.querySelector("svg")).toBeNull();
   } finally {
     delete (window as { vantare?: unknown }).vantare;
@@ -483,6 +491,14 @@ it("con el juego abierto se mueven los overlays en vez de lanzar", async () => {
   within(region(main, "Antes de salir")).getByText("Abiertos los 4");
   button(main, "Mover overlays");
   expect(within(main).queryByRole("button", { name: /^Lanzar/u })).toBeNull();
+});
+it("bajo el circuito, tu mejor vuelta y la última vez", async () => {
+  const main = await open("inicio-pista", "Sebring International Raceway");
+  const track = within(main).getByRole("complementary", { name: "Circuito" });
+  await within(track).findByText("2:02.418");
+  expect(track.textContent).toBe(
+    "Tu mejor, LMGT32:02.418Última vezhace 12 días",
+  );
 });
 it("en pista no ofrece lanzar ni preparar", async () => {
   const main = await open("inicio-pista", "Sebring International Raceway");

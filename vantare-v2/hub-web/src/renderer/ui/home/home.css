@@ -297,6 +297,10 @@
   color: var(--h-text-2);
   font-size: 13px;
 }
+/* Sobre la foto, el gris del tema no se lee. */
+.h-home-circuit[data-kind="photo"] dt {
+  color: color-mix(in srgb, white 82%, transparent);
+}
 .h-home-facts dd {
   margin: 0;
   font-weight: 550;

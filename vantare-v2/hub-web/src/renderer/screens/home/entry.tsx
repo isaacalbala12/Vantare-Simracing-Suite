@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { HomeView } from "../../../contract/generated/contract";
+import type { HomeMark } from "../../../contract/generated/home";
 import { useHost } from "../../app/Host";
 import { useRace } from "../../app/Race";
 import { SectionChrome } from "../../app/SectionChrome";
@@ -41,6 +42,24 @@ function useHome() {
   }, [client]);
   return view;
 }
+/** Tus marcas por circuito; llegan solas cuando hay una grabación nueva. */
+function useMarks() {
+  const { client } = useHost();
+  const [marks, setMarks] = useState<readonly HomeMark[]>([]);
+  useEffect(() => {
+    if (!client) return;
+    const off = client.listen((message) => {
+      if (message.kind === "event" && message.event.topic === "homeMarks")
+        setMarks(message.event.value.marks);
+    });
+    const unsubscribe = client.subscribe("homeMarks");
+    return () => {
+      unsubscribe();
+      off();
+    };
+  }, [client]);
+  return marks;
+}
 const unread: HomeView = {
   sim: { connected: false, track: null },
   profiles: [],
@@ -54,6 +73,7 @@ const unread: HomeView = {
 export default function Home() {
   const race = useRace();
   const home = useHome();
+  const marks = useMarks();
   const moment = homeMoment(race, home);
   return (
     <>
@@ -63,7 +83,7 @@ export default function Home() {
           <Loading label={t.loading} rows={6} />
         ) : (
           <HomeFrame>
-            <HomeCard moment={moment} home={home} />
+            <HomeCard moment={moment} home={home} marks={marks} />
             <Starts moment={moment} />
           </HomeFrame>
         )}

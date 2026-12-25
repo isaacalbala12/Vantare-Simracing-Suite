@@ -2,10 +2,12 @@ import type { Page } from "playwright-core";
 
 /** Abre una pantalla desde el menú, como la persona. */
 export async function openRoadmap(page: Page) {
-  await page.getByRole("button", { name: "Pruebas y novedades" }).click();
-  const news = page.getByRole("button", { name: "Novedades", exact: true });
-  // Sin acceso a Pruebas, la entrada del menú ya es la de Novedades.
-  if (await news.count()) await news.click();
+  const home = page.locator('[data-nav="home"]');
+  await home.click();
+  const news = page.locator('[data-menu="roadmap"]');
+  // Con el menú plegado, el icono de la sección abierta lo enseña.
+  if (!(await news.isVisible())) await home.click();
+  await news.click();
 }
 export const foldName = /^(Plegar|Desplegar) el menú/;
 /** El botón de claro u oscuro ya no está en el menú: se cambia desde Ctrl K. */

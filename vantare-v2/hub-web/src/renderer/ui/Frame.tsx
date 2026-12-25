@@ -1,9 +1,8 @@
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useState } from "react";
 import { SectionRailSlot, SectionTabsSlot } from "../app/SectionChrome";
 import { Mark } from "../assets/brand/Mark";
 import { Glyph, type GlyphName } from "../assets/icons/Glyph";
 import { Icon, type IconName } from "../assets/icons/Icon";
-import { shellText } from "../i18n/shell.es";
 import { IconButton } from "./Button";
 import { TrackedCaps } from "./TrackedCaps";
 import "./kit/kit.css";
@@ -269,9 +268,8 @@ export function Sidebar({
       </div>
       <div
         className="v-menu"
-        role="toolbar"
+        role="group"
         aria-label={title}
-        aria-orientation="vertical"
         data-shown={shown || undefined}
         onClick={(event) => {
           // Elegir un apartado cierra el menú flotante; las flechas, no.

@@ -165,12 +165,14 @@ function ShellContent() {
         setFloating(false);
     };
     document.addEventListener("pointerdown", outside, true);
-    // El foco entra en el menú para recorrerlo con las flechas.
-    document
-      .querySelector<HTMLElement>(
-        '.v-menu [role="tab"][aria-selected="true"], .v-menu button',
-      )
-      ?.focus();
+    // El foco entra en el menú, en lo que ya está elegido: enfocar otra pestaña
+    // la elegiría.
+    const menu = document.querySelector(".v-menu");
+    (
+      menu?.querySelector<HTMLElement>(
+        '[role="tab"][aria-selected="true"], [aria-current="page"]',
+      ) ?? menu?.querySelector<HTMLElement>("button:not([role=tab])")
+    )?.focus();
     return () => document.removeEventListener("pointerdown", outside, true);
   }, [floating]);
   // The frame retains its subscription across screen changes.

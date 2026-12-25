@@ -625,37 +625,6 @@
 .strategy-field > small[data-error="true"] {
   color: var(--h-accent-ink);
 }
-.strategy-input {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-.strategy-input :is(input, select) {
-  box-sizing: border-box;
-  width: 100%;
-  min-width: 0;
-  height: var(--h-button-s);
-  padding: 0 8px;
-  border: 1px solid var(--h-border);
-  border-radius: var(--h-radius-s);
-  background: var(--h-control-bg);
-  color: var(--h-text);
-  font: inherit;
-  font-variant-numeric: tabular-nums;
-}
-.strategy-input select option {
-  background: var(--h-popover);
-  color: var(--h-text);
-}
-.strategy-input [aria-invalid="true"] {
-  border-color: var(--h-accent);
-}
-.strategy-input > span {
-  flex: none;
-  color: var(--h-text-2);
-  font-size: var(--h-small);
-}
 .strategy-service > div {
   display: flex;
   gap: 12px;
@@ -743,6 +712,30 @@
   gap: 16px;
   min-width: 0;
   padding-bottom: 8px;
+}
+.strategy-wizard .strategy-kicker {
+  color: var(--h-text-2);
+  font-size: var(--h-small);
+  font-weight: 600;
+}
+.strategy-wizard-main > h2 {
+  margin: -12px 0 0;
+  font-size: 20px;
+  font-weight: 650;
+  line-height: 1.3;
+  outline: none;
+}
+.strategy-wizard-main > p {
+  margin: -8px 0 0;
+  color: var(--h-text-2);
+}
+.strategy-wizard .strategy-card {
+  padding: 12px 14px;
+}
+.strategy-wizard .strategy-card h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 650;
 }
 .strategy-summary {
   align-self: start;
@@ -844,34 +837,49 @@
   height: 1.25em;
 }
 
+/* Un solo marco: el del campo, con la unidad dentro. */
 .strategy-input {
-  position: relative;
+  box-sizing: border-box;
   display: flex;
   min-width: 0;
+  height: var(--h-button-s);
   align-items: center;
-  min-height: var(--control-h);
   border: 1px solid var(--h-border-strong);
-  border-radius: var(--radius-md);
-  background: var(--surface-panel);
+  border-radius: var(--h-radius-s);
+  background: var(--h-card);
 }
-.strategy-input:has(input[aria-invalid="true"]) {
-  border-color: color-mix(in srgb, var(--err) 45%, var(--h-text));
+.strategy-input:has([aria-invalid="true"]) {
+  border-color: var(--h-accent);
 }
 .strategy-input:has(:focus-visible) {
   outline: 2px solid var(--focus-ring);
-  outline-offset: -4px;
+  outline-offset: 1px;
 }
-.strategy-input input:focus-visible {
+.strategy-input :is(input, select):focus-visible {
   outline: none;
 }
-.strategy-input input {
+.strategy-input :is(input, select) {
+  box-sizing: border-box;
   width: 100%;
   min-width: 0;
-  padding: 6px 8px;
+  height: 100%;
+  padding: 0 8px;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  color: var(--h-text);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+}
+.strategy-input select option {
+  background: var(--h-popover);
+  color: var(--h-text);
 }
 .strategy-input > :where(span) {
+  flex: none;
   padding-inline-end: 8px;
   color: var(--h-text-2);
+  font-size: var(--h-small);
   white-space: nowrap;
 }
 

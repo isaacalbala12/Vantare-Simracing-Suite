@@ -163,10 +163,20 @@ type AlertNote = {
 
 // Una línea que no empuja la tabla: el detalle se abre por encima.
 function PlanAlert({ notes }: { notes: AlertNote[] }) {
+  const box = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    const outside = (event: PointerEvent) => {
+      const node = box.current;
+      if (node?.open && !node.contains(event.target as Node)) node.open = false;
+    };
+    document.addEventListener("pointerdown", outside, true);
+    return () => document.removeEventListener("pointerdown", outside, true);
+  }, []);
   const [first] = notes;
   if (!first) return null;
   return (
     <details
+      ref={box}
       className="strategy-alert"
       data-tone={first.tone}
       onKeyDown={(event) => {

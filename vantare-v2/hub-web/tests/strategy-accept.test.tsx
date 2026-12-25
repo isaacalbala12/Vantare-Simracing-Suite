@@ -590,6 +590,13 @@ describe("an outdated accepted plan", () => {
     expect(line.open).toBe(true);
     fireEvent.keyDown(line, { key: "Escape" });
     expect(line.open).toBe(false);
+    fireEvent.click(line.querySelector("summary") as HTMLElement);
+    fireEvent.pointerDown(
+      line.querySelector(".strategy-alert-body") as Element,
+    );
+    expect(line.open).toBe(true);
+    fireEvent.pointerDown(document.body);
+    expect(line.open).toBe(false);
   });
 
   it("says the lap when the host sends it", async () => {

@@ -988,7 +988,9 @@ async function mountLive(sim = true) {
   return mounted;
 }
 async function turnOn() {
-  await waitFor(() => expect(liveButton().hasAttribute("disabled")).toBe(false));
+  await waitFor(() =>
+    expect(liveButton().hasAttribute("disabled")).toBe(false),
+  );
   fireEvent.click(liveButton());
   await pass(0);
 }
@@ -999,10 +1001,7 @@ it("keeps «En vivo» off and says why until the simulator is open", async () =>
   expect(liveButton().hasAttribute("disabled")).toBe(true);
   expect(
     liveButton().closest("fieldset.v-studio-disabled-hint"),
-  ).toHaveProperty(
-    "ariaLabel",
-    "Abre Le Mans Ultimate para ver tus datos",
-  );
+  ).toHaveProperty("ariaLabel", "Abre Le Mans Ultimate para ver tus datos");
   expect(livePhotos()).toHaveLength(0);
   simOpen = true;
   await pass(2000);

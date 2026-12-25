@@ -32,12 +32,23 @@ var tracks = index([][]string{
 })
 
 // LMP2 y LMP2_ELMS no son la misma clase: gastan distinto.
-var classes = index([][]string{
+var classRows = [][]string{
 	{"Hyper", "Hypercar", "LMH", "LMDh"},
 	{"GT3", "LMGT3"},
 	{"GTE", "LMGTE"},
 	{"LMP2_ELMS", "LMP2 (ELMS)"},
-})
+}
+
+var classes = index(classRows)
+
+// ClassLabel es como llama el calendario a la clase que escribe LMU: el segundo
+// nombre de su fila. La que no está se queda como viene.
+func ClassLabel(name string) string {
+	if row, known := classes[plain(name)]; known {
+		return classRows[row][1]
+	}
+	return name
+}
 
 func SameTrack(a, b string) bool { return same(tracks, a, b) }
 func SameClass(a, b string) bool { return same(classes, a, b) }

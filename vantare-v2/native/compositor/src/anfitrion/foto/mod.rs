@@ -92,6 +92,7 @@ fn hacer_con(args: &[OsString]) -> Result<(), Fallo> {
         &fotos,
         pedido.instante(&fotos)?,
         pedido.reducido,
+        pedido.completo,
     )?;
     let tamano = cuadro.pixeles(pedido.escala)?;
     png::comprobar_salida(&pedido.salida)?;
@@ -116,12 +117,13 @@ impl Cuadro {
         fotos: &[(u64, Arc<Snapshot>)],
         hasta: f64,
         reducido: bool,
+        completo: bool,
     ) -> Result<Self, Fallo> {
         let definicion = definicion(ajustes.kind()).ok_or_else(Fallo::sin_widget)?;
         let mut widget = (definicion.nuevo)();
         widget.ajustar(ajustes, prefs);
-        // La foto del Hub enseña el widget entero con datos de muestra.
-        widget.completar(true);
+        // La foto enseña el widget entero, salvo que se pida lo que se ve sin pagar.
+        widget.completar(completo);
         let mut visto = None;
         let en = |ahora| Momento {
             ahora,

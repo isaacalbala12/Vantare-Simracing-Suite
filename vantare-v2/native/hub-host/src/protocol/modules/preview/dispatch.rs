@@ -1,5 +1,5 @@
 use super::{HostError, HostToUi, Pipe, Reply, Request, Session, frame, io};
-use crate::preview::{PreviewError, PreviewImage};
+use crate::preview::{PreviewError, PreviewImage, PreviewScene, PreviewSource};
 pub(super) fn message(id: u32, result: Result<PreviewImage, HostError>) -> HostToUi {
     let message = match result {
         Ok(value) => HostToUi::Response {
@@ -25,10 +25,32 @@ pub(super) fn dispatch(
     id: u32,
     request: &Request,
 ) -> io::Result<()> {
+    // Este anfitrión no tiene fotos en vivo: nunca hay datos que ofrecer.
+    if matches!(request, Request::PreviewLive {}) {
+        return frame::write(
+            pipe,
+            &HostToUi::Response {
+                id,
+                result: Reply::PreviewLive {
+                    value: PreviewSource { available: false },
+                },
+            },
+        );
+    }
     let result = (|| {
-        let Request::PreviewRender { target, scale, .. } = request else {
+        let Request::PreviewRender {
+            target,
+            scene,
+            scale,
+        } = request
+        else {
             return Err(HostError::Rejected);
         };
+        if *scene != PreviewScene::Demo {
+            return Err(HostError::PreviewFailed {
+                reason: PreviewError::Unavailable,
+            });
+        }
         let access = super::studio::access(session);
         if session.current.live || access.is_none() || session.closing.is_some() {
             return Err(HostError::Denied);

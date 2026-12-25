@@ -1,5 +1,11 @@
 package module
 
+import (
+	"time"
+
+	"vantare/core/internal/domain"
+)
+
 // LinkState es el estado de un enlace con el núcleo.
 type LinkState string
 
@@ -58,6 +64,12 @@ func (s CoreStatus) Equal(o CoreStatus) bool {
 	}
 	s.AccountGeneration, o.AccountGeneration = nil, nil
 	return s == o
+}
+
+// LiveFrame es una foto completa del núcleo y cuándo llegó.
+type LiveFrame struct {
+	At       time.Time
+	Snapshot *domain.Snapshot
 }
 
 // CloseReason dice por qué se cierra el Hub.

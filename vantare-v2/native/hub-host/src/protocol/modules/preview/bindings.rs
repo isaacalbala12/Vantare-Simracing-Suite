@@ -10,6 +10,7 @@ pub(crate) fn typescript() -> String {
     declare::<PreviewScale>(&mut text);
     declare::<PreviewError>(&mut text);
     declare::<PreviewImage>(&mut text);
+    declare::<PreviewSource>(&mut text);
     crate::protocol::bindings::constants!(
         &mut text,
         "previewLimits",
@@ -44,11 +45,29 @@ pub(crate) fn corpus() -> serde_json::Value {
             png_base64: PNG.into(),
         },
     })];
+    host.push(sample_response(Reply::PreviewLive {
+        value: PreviewSource { available: true },
+    }));
     host.extend(errors().map(|reason| HostToUi::Failure {
         id: 1,
         error: HostError::PreviewFailed { reason },
     }));
     let ui = vec![
+        UiToHost::Request {
+            id: 1,
+            request: Request::PreviewLive {},
+        },
+        UiToHost::Request {
+            id: 1,
+            request: Request::PreviewRender {
+                target: PreviewTarget::Instance {
+                    id: "widget-1".into(),
+                    base_revision: "0".repeat(64),
+                },
+                scene: PreviewScene::Live,
+                scale: PreviewScale::One,
+            },
+        },
         UiToHost::Request {
             id: 1,
             request: Request::PreviewRender {

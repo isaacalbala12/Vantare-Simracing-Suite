@@ -122,7 +122,7 @@ fn el_hueco_del_aviso_de_pausa_solo_sale_con_su_aviso() {
     let pausa = Arc::new(foto);
     let prefs = Preferences::default();
     let pixeles = |fotos: &[(u64, Arc<Snapshot>)]| {
-        let cuadro = Cuadro::preparar(&ajustes, prefs, fotos, 0.1, true).expect("cuadro");
+        let cuadro = Cuadro::preparar(&ajustes, prefs, fotos, 0.1, true, true).expect("cuadro");
         cuadro.pixeles(1.0).expect("tamaño")
     };
     assert_eq!(
@@ -133,6 +133,44 @@ fn el_hueco_del_aviso_de_pausa_solo_sale_con_su_aviso() {
         pixeles(&[(0, marcha), (100, pausa)]),
         natural(Kind::Relative, &ajustes, 1.0, true)
     );
+}
+
+/// En vivo sin derecho: la foto no enseña más que la pista (`--completo false`).
+#[test]
+fn sin_pagar_la_foto_no_lleva_lo_de_pago() {
+    let mut carrera = crate::datos::fuente::fotos_de_escena(include_str!(
+        "../../widgets/fuel_strategy/llego.scene.json"
+    ))
+    .expect("escena")
+    .remove(0);
+    carrera.state.driving_situation = vantare_domain::DrivingSituation::OnTrack;
+    let fotos = [(0, Arc::new(carrera))];
+    let ajustes = Settings::default_for(Kind::FuelStrategy);
+    let talla = |mas: &[&str]| {
+        let base = [
+            "--widget",
+            "fuel-strategy",
+            "--settings",
+            "a.json",
+            "--output",
+            "a.png",
+        ];
+        let args: Vec<_> = base.iter().chain(mas).map(OsString::from).collect();
+        let pedido = Pedido::leer(&args).expect("pedido");
+        Cuadro::preparar(
+            &ajustes,
+            Preferences::default(),
+            &fotos,
+            0.0,
+            true,
+            pedido.completo,
+        )
+        .expect("cuadro")
+        .modelo["talla"]
+            .clone()
+    };
+    assert_eq!(talla(&[]), "completa");
+    assert_eq!(talla(&["--completo", "false"]), "gratis");
 }
 
 /// Un círculo naranja al 50 %: por dentro y en el filo, el color es el mismo y

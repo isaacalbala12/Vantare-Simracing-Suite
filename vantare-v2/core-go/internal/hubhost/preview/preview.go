@@ -1,5 +1,6 @@
 // Package preview pide las fotos de los widgets al programa de overlays (Rust),
-// de una en una: sin datos en vivo y sin archivos elegidos por el renderer.
+// de una en una: con datos de ejemplo o los del simulador, nunca con archivos
+// elegidos por el renderer.
 package preview
 
 import (
@@ -9,7 +10,9 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"time"
 	"vantare/core/internal/hubhost/strict"
+	"vantare/core/internal/ipc"
 
 	"vantare/core/internal/hubhost/module"
 	"vantare/core/internal/hubhost/studio"
@@ -20,6 +23,8 @@ const (
 	PNGLimit  = 512 * 1024
 	AxisLimit = 4096
 	TimeoutMs = 15_000
+	// liveWait: lo que se espera a la primera foto completa al encender «En vivo».
+	liveWait = 3 * time.Second
 )
 
 // Las razones de previewFailed.
@@ -80,8 +85,25 @@ func (t *Target) valid() bool {
 // Request es preview.render.
 type Request struct {
 	Target Target `json:"target"`
-	Scene  string `json:"scene"` // demo
+	Scene  string `json:"scene"` // demo o live (solo instance)
 	Scale  string `json:"scale"` // 1, 1.25 o 1.5: es el argumento --scale
+}
+
+// Source es la respuesta de preview.live.
+type Source struct {
+	Available bool `json:"available"`
+}
+
+// liveCore es lo que se usa del enlace con el núcleo para «En vivo».
+type liveCore interface {
+	SourceConnected(now time.Time) bool
+	LiveFrames(now time.Time) []module.LiveFrame
+}
+
+// source es el enlace con el núcleo si hay un simulador dando datos.
+func source(h module.Host) (liveCore, bool) {
+	core, ok := h.Core().(liveCore)
+	return core, ok && core.SourceConnected(h.Now())
 }
 
 // Image es la respuesta.
@@ -147,6 +169,8 @@ type order struct {
 	account string
 	job     Job
 	key     photoKey
+	live    bool      // con datos del simulador: no se guarda
+	since   time.Time // cuándo se pidió
 }
 
 // Module atiende preview.render.
@@ -160,19 +184,29 @@ type Module struct {
 	done     cache
 }
 
-func (*Module) Methods() []string { return []string{"preview.render"} }
+func (*Module) Methods() []string { return []string{"preview.live", "preview.render"} }
 func (*Module) Topics() []string  { return nil }
 
-func (m *Module) Request(h module.Host, id uint32, _ string, params json.RawMessage) (any, error) {
+func (m *Module) Request(h module.Host, id uint32, method string, params json.RawMessage) (any, error) {
+	if method == "preview.live" {
+		var empty struct{}
+		if err := module.Decode(params, &empty, "method"); err != nil {
+			return nil, err
+		}
+		_, available := source(h)
+		return module.ValueOf(Source{available && studio.Access(h) != nil && !h.Closing()}), nil
+	}
 	var r Request
 	if err := module.Decode(params, &r, "method"); err != nil {
 		return nil, err
 	}
-	if !r.Target.shape() || r.Scene != "demo" || (r.Scale != "1" && r.Scale != "1.25" && r.Scale != "1.5") {
+	live := r.Scene == "live" && r.Target.Kind == "instance"
+	if !r.Target.shape() || (r.Scene != "demo" && !live) || (r.Scale != "1" && r.Scale != "1.25" && r.Scale != "1.5") {
 		return nil, module.ErrRejected
 	}
 	access := studio.Access(h)
-	if h.Status().Live || access == nil || h.Closing() {
+	// Con datos de ejemplo no se pinta en pista; en vivo sí, al ritmo que pide el Hub.
+	if (h.Status().Live && !live) || access == nil || h.Closing() {
 		return nil, module.ErrDenied
 	}
 	if !r.Target.valid() {
@@ -212,32 +246,82 @@ func (m *Module) Request(h module.Host, id uint32, _ string, params json.RawMess
 		default:
 			return nil, failed(InvalidInput)
 		}
-	} else {
+	} else if !live {
 		var fail *module.Error
 		if job.Snapshots, fail = exampleFrames(m.Fixtures, job.Kind); fail != nil {
 			return nil, fail
 		}
 	}
-	o := order{id: id, account: generation, job: job, key: keyOf(job)}
-	if img, ok := m.done.get(o.key); ok {
+	o := order{id: id, account: generation, job: job, key: keyOf(job), live: live, since: h.Now()}
+	if live {
+		core, ok := source(h)
+		if !ok {
+			return nil, failed(NoDemo)
+		}
+		// Sin pagar, lo mismo que se ve en pista.
+		o.job.Basic = !access.AllowsFullWidget(string(job.Kind))
+		core.LiveFrames(h.Now())
+	} else if img, ok := m.done.get(o.key); ok {
 		return module.ValueOf(img), nil
 	}
-	if m.Capturer.Busy() {
+	if m.Capturer.Busy() || len(m.waiting) > 0 {
 		m.waiting = append(m.waiting, o)
 		return nil, module.ErrLater
 	}
-	if err := m.Capturer.Start(job, h.Now()); err != nil {
+	ready, err := o.fill(h)
+	if err != nil {
+		return nil, err
+	}
+	if !ready {
+		m.waiting = append(m.waiting, o)
+		return nil, module.ErrLater
+	}
+	if err := m.Capturer.Start(o.job, h.Now()); err != nil {
 		return nil, err
 	}
 	m.active = o
 	return nil, module.ErrLater
 }
 
+// fill pone en un pedido en vivo las fotos del momento, con sus tiempos reales.
+// false: todavía no ha llegado ninguna.
+func (o *order) fill(h module.Host) (bool, error) {
+	if !o.live {
+		return true, nil
+	}
+	core, ok := source(h)
+	if !ok {
+		return false, failed(NoDemo)
+	}
+	frames := core.LiveFrames(h.Now())
+	if len(frames) == 0 {
+		if h.Now().Sub(o.since) >= liveWait {
+			return false, failed(NoDemo)
+		}
+		return false, nil
+	}
+	o.job.Snapshots, o.job.Times = nil, nil
+	for _, f := range frames {
+		data, err := ipc.SnapshotToJSON(f.Snapshot)
+		if err != nil {
+			return false, failed(CaptureFailed)
+		}
+		o.job.Snapshots = append(o.job.Snapshots, data)
+		o.job.Times = append(o.job.Times, f.At.Sub(frames[0].At).Milliseconds())
+	}
+	return true, nil
+}
+
 // allowed: el permiso se mira al empezar y también mientras se hace.
 func (o *order) allowed(h module.Host) bool {
 	s := h.Status()
-	return !h.Closing() && !s.Live && s.Access.Verified && !s.Access.Blocked &&
-		s.Account() == o.account && o.job.Kind.Info(studio.Access(h)).Allowed
+	if h.Closing() || (s.Live && !o.live) || !s.Access.Verified || s.Access.Blocked || s.Account() != o.account {
+		return false
+	}
+	access := studio.Access(h)
+	// Si el derecho completo se pierde a media foto, la entera no se entrega.
+	return o.job.Kind.Info(access).Allowed &&
+		(!o.live || o.job.Basic || access.AllowsFullWidget(string(o.job.Kind)))
 }
 
 // Tick entrega la foto cuando el programa acaba, caduca o se pierde el permiso,
@@ -257,7 +341,7 @@ func (m *Module) Tick(h module.Host) error {
 				return nil
 			}
 		}
-		if fail == nil {
+		if fail == nil && !m.active.live {
 			m.done.put(m.active.key, img)
 		}
 		if err := reply(h, m.active.id, img, fail); err != nil {
@@ -266,18 +350,30 @@ func (m *Module) Tick(h module.Host) error {
 	}
 	for len(m.waiting) > 0 && !m.Capturer.Busy() {
 		o := m.waiting[0]
-		m.waiting = m.waiting[1:]
-		var err error
-		img, ready := m.done.get(o.key)
+		var (
+			img   Image
+			ready bool
+			err   error
+		)
+		if !o.live {
+			img, ready = m.done.get(o.key)
+		}
 		switch {
 		case !o.allowed(h):
 			ready, err = false, module.ErrDenied
 		case !ready:
-			if err = m.Capturer.Start(o.job, h.Now()); err == nil {
-				m.active = o
-				return nil
+			var filled bool
+			if filled, err = o.fill(h); err == nil {
+				if !filled {
+					return nil // la primera foto en vivo está al llegar
+				}
+				if err = m.Capturer.Start(o.job, h.Now()); err == nil {
+					m.active, m.waiting = o, m.waiting[1:]
+					return nil
+				}
 			}
 		}
+		m.waiting = m.waiting[1:]
 		if err := reply(h, o.id, img, err); err != nil {
 			return err
 		}

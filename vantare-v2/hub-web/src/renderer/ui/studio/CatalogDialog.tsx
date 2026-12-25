@@ -207,7 +207,7 @@ export function CatalogDialog({
                             <button
                               key={widget.kind}
                               type="button"
-                              className="v-studio-catalog-widget"
+                              className="v-studio-catalog-widget v-choice-key"
                               data-kind={widget.kind}
                               aria-label={label}
                               aria-disabled={!!block}

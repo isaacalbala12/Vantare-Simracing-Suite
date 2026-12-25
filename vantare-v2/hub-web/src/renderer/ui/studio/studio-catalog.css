@@ -116,9 +116,6 @@
   border: 0;
 }
 .v-studio-catalog-dialog .v-studio-catalog-widget {
-  border-radius: var(--h-radius-l);
-  background: var(--h-section);
-  border: 1px solid var(--h-border);
   color: var(--h-text);
   font: inherit;
   padding: 8px;

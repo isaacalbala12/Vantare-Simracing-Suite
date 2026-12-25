@@ -8,10 +8,10 @@ export const notificationScenes: Record<string, VisualScene> = {
       const target = new URL(page.url());
       target.searchParams.set("escena", "notificaciones-cinco");
       await page.goto(target.href);
-      await page.getByRole("button", { name: /^Notificaciones/ }).click();
+      await page.getByRole("button", { name: /^Avisos/ }).click();
       await page
         .getByRole("button", {
-          name: "Ver todas las notificaciones",
+          name: "Ver todos los avisos",
           exact: true,
         })
         .click();
@@ -63,10 +63,10 @@ export const notificationScenes: Record<string, VisualScene> = {
     mock: "notificaciones-base",
     async prepare(page) {
       await toggleTheme(page);
-      await page.getByRole("button", { name: /^Notificaciones/ }).click();
+      await page.getByRole("button", { name: /^Avisos/ }).click();
       await page
         .getByRole("button", {
-          name: "Ver todas las notificaciones",
+          name: "Ver todos los avisos",
           exact: true,
         })
         .click();
@@ -86,7 +86,7 @@ export const notificationScenes: Record<string, VisualScene> = {
     mock: "notificaciones-base",
     async prepare(page) {
       await page.getByRole("button", { name: "Inicio", exact: true }).click();
-      await page.getByRole("button", { name: /^Notificaciones/ }).click();
+      await page.getByRole("button", { name: /^Avisos/ }).click();
       await page.getByText("Todo al día", { exact: true }).waitFor();
     },
   },

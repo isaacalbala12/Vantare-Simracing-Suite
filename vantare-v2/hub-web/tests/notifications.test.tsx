@@ -141,7 +141,7 @@ it("renders accessible panel actions and the empty state", async () => {
   await user.click(screen.getByRole("button", { name: "Ver Launcher" }));
   expect(open).toHaveBeenCalledWith(records[0].id, "launcher");
   await user.click(
-    screen.getByRole("button", { name: "Ver todas las notificaciones" }),
+    screen.getByRole("button", { name: "Ver todos los avisos" }),
   );
   expect(full).toHaveBeenCalledOnce();
   view.rerender(<NotificationsLayout {...props} records={[]} />);
@@ -166,13 +166,13 @@ it("keeps full-view filters inside the notification card and usable by keyboard"
     </QueryClientProvider>,
   );
   expect(
-    screen.getByRole("button", { name: "Todas" }).getAttribute("aria-pressed"),
+    screen.getByRole("button", { name: "Todos" }).getAttribute("aria-pressed"),
   ).toBe("true");
   expect(screen.queryByRole("button", { name: "Beta" })).toBeNull();
   const unread = screen.getByRole("button", { name: "Sin leer · 0" });
-  expect(
-    screen.getByRole("region", { name: "Notificaciones" }).contains(unread),
-  ).toBe(true);
+  expect(screen.getByRole("region", { name: "Avisos" }).contains(unread)).toBe(
+    true,
+  );
   expect(screen.queryByRole("tab")).toBeNull();
   await user.click(unread);
   await user.keyboard("{End}{Enter}");
@@ -236,8 +236,8 @@ it("observes only explicit unexpected failures and test replies, deduplicating b
   expect(result.current.records[0]).toMatchObject({
     source: "system",
     severity: "info",
-    title: "Notificación de prueba",
-    text: "Se envió la notificación de prueba.",
+    title: "Aviso de prueba",
+    text: "Se envió el aviso de prueba.",
   });
   const id = result.current.records[0].id;
   act(() =>
@@ -251,7 +251,7 @@ it("observes only explicit unexpected failures and test replies, deduplicating b
   expect(result.current.records[0]).toMatchObject({
     id,
     severity: "warning",
-    text: "La notificación de prueba falló.",
+    text: "El aviso de prueba falló.",
   });
   unmount();
   expect(unsubscribe).toHaveBeenCalledTimes(2);
@@ -368,7 +368,7 @@ it("returns Beta to All when tester access is lost", async () => {
   await waitFor(() =>
     expect(
       screen
-        .getByRole("button", { name: "Todas" })
+        .getByRole("button", { name: "Todos" })
         .getAttribute("aria-pressed"),
     ).toBe("true"),
   );

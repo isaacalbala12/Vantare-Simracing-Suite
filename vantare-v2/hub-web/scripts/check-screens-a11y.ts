@@ -149,13 +149,11 @@ const screens: Screen[] = [
   },
   {
     id: "notificaciones",
-    name: "Notificaciones",
+    name: "Avisos",
     mock: "notificaciones-base",
     prepare: async (page) => {
       await page.locator(".v-notification-bell").click();
-      await page
-        .getByRole("dialog", { name: "Notificaciones", exact: true })
-        .waitFor();
+      await page.getByRole("dialog", { name: "Avisos", exact: true }).waitFor();
     },
   },
   {

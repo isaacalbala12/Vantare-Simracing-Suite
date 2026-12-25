@@ -343,15 +343,15 @@ for (const [kind, button, section] of [
 scenes["dialog-topbar-notifications"] = {
   mock: "notificaciones-base",
   async prepare(page) {
-    await page.getByRole("button", { name: /^Notificaciones/ }).click();
+    await page.getByRole("button", { name: /^Avisos/ }).click();
     await page.locator(".v-notifications--compact").waitFor();
   },
   async cleanup(page) {
     if (process.env.VANTARE_DIALOG_AUDIT_PHASE === "after") {
-      await page.getByRole("dialog", { name: /^Notificaciones/ }).focus();
+      await page.getByRole("dialog", { name: /^Avisos/ }).focus();
       await page.keyboard.press("Escape");
       const bell = page.getByRole("button", {
-        name: "Notificaciones",
+        name: "Avisos",
         exact: true,
       });
       await until(

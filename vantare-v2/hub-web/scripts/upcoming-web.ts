@@ -61,10 +61,10 @@ try {
       );
       assert.equal(await page.getByRole("textbox").count(), 0);
       await page
-        .getByRole("button", { name: "Ver Roadmap", exact: true })
+        .getByRole("button", { name: "Ver Novedades", exact: true })
         .click();
       await page
-        .getByRole("heading", { name: "Roadmap", exact: true })
+        .getByRole("heading", { name: "Novedades", exact: true })
         .waitFor();
     }
   }

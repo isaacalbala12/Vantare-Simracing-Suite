@@ -30,7 +30,7 @@ try {
     );
     await page.getByRole("tab", { name: "General", exact: true }).waitFor();
     await page.getByRole("button", { name: "Inicio", exact: true }).click();
-    await page.getByRole("button", { name: /^Notificaciones/ }).click();
+    await page.getByRole("button", { name: /^Avisos/ }).click();
     const panel = page.locator(".v-notifications--compact");
     await panel.getByText("Todo al día", { exact: true }).waitFor();
     await page.evaluate(async () => {
@@ -72,10 +72,10 @@ try {
   await page.goto(`${server.resolvedUrls?.local[0]}?escena=ajustes-error`);
   await page.getByRole("tab", { name: "General", exact: true }).waitFor();
   await toggleTheme(page);
-  await page.getByRole("button", { name: /^Notificaciones/ }).click();
+  await page.getByRole("button", { name: /^Avisos/ }).click();
   await page.getByText("Error local del Hub", { exact: true }).waitFor();
   await page
-    .getByRole("button", { name: "Ver todas las notificaciones", exact: true })
+    .getByRole("button", { name: "Ver todos los avisos", exact: true })
     .click();
   const full = page.locator(".v-notifications--full");
   await full.waitFor();
@@ -104,7 +104,7 @@ try {
     await page.getByRole("tab", { name: "General", exact: true }).waitFor();
     await notificationScenes["notificaciones-completa-vacio"].prepare(page);
     const card = page.locator(".v-notifications--full");
-    await card.getByRole("button", { name: "Todas", exact: true }).waitFor();
+    await card.getByRole("button", { name: "Todos", exact: true }).waitFor();
     assert.equal(
       await page.getByRole("tab").count(),
       0,

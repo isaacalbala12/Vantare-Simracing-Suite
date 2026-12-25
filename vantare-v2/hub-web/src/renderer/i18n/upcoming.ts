@@ -1,10 +1,10 @@
 export const upcoming = {
   soon: "Próximamente",
   canDo: "Qué podrás hacer",
-  follow: "Síguelo en el Roadmap",
+  follow: "Síguelo en Novedades",
   phases: "Preparar · En pista · Revisar",
   help: "Consulta los avances y las novedades del módulo.",
-  roadmap: "Ver Roadmap",
+  roadmap: "Ver Novedades",
   strategy: {
     title: "Estrategia",
     description: "Prepara tus decisiones antes de salir a pista.",

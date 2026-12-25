@@ -51,8 +51,9 @@ it("waits for the menu opening callback before selecting Remove and pressing Ent
     getByRole: () => ({ first: () => cancel }),
   };
   const page = {
-    locator: () => ({ first: () => card }),
-    getByRole: (role: string) => (role === "menu" ? menu : dialog),
+    // El perfil a la vista se maneja por su «Más acciones», no por una lista.
+    getByRole: (role: string) =>
+      role === "menu" ? menu : role === "button" ? card : dialog,
     keyboard: {
       press: async (key: string) => {
         if (key === "Enter") {

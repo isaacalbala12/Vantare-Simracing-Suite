@@ -72,7 +72,9 @@ const scene = (
           .evaluate((element) => element.clientWidth - 40 <= 900);
         if (compact) {
           assert.equal(
-            await strip.evaluate((element) => (element as HTMLElement).offsetWidth),
+            await strip.evaluate(
+              (element) => (element as HTMLElement).offsetWidth,
+            ),
             72,
           );
           // The catalog deliberately makes this background strip inert. Its Add

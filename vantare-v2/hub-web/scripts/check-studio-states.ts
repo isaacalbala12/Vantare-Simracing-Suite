@@ -37,8 +37,9 @@ export async function checkStudioStates(
       await until(
         // offsetWidth: por debajo de 1280 la app se ve escalada.
         async () =>
-          (await strip.evaluate((node) => (node as HTMLElement).offsetWidth)) ===
-          72,
+          (await strip.evaluate(
+            (node) => (node as HTMLElement).offsetWidth,
+          )) === 72,
         5000,
         "compact Studio strip",
       );

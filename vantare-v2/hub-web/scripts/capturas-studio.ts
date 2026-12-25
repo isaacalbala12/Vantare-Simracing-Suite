@@ -73,7 +73,10 @@ const screens: Record<
   lienzo: { mock: "studio-canvas", prepare: canvas },
   "lienzo-conflicto": { mock: "studio-canvas-conflict", prepare: canvas },
   "lienzo-solo-lectura": { mock: "studio-canvas-readonly", prepare: canvas },
-  "lienzo-sin-monitor": { mock: "studio-canvas-monitor-missing", prepare: canvas },
+  "lienzo-sin-monitor": {
+    mock: "studio-canvas-monitor-missing",
+    prepare: canvas,
+  },
   anadir: { mock: "studio-base", prepare: add },
   "anadir-free": { mock: "studio-pro-bloqueado", prepare: add },
   taller: {

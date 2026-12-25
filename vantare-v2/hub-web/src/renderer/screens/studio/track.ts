@@ -3,7 +3,6 @@ import type {
   InstancePatch,
   OverlayInstance,
 } from "../../../contract/generated/studio";
-import { studioText as t } from "../../i18n/studio";
 import { useStudio } from "./state";
 export const trackSessions = ["practice", "qualifying", "race"] as const;
 export function useTrack(item: OverlayInstance) {

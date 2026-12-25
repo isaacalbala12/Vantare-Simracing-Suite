@@ -1,14 +1,12 @@
 // Las tres cosas que solo puede hacer Electron o el anfitrión: la carpeta de
 // LMU, la ventana oculta de las miniaturas y saber si se está en pista.
 import { BrowserWindow } from "electron";
-import type { HostToUi, UiToHost } from "../../contract/generated/contract";
+import type { HostToUi } from "../../contract/generated/contract";
+import type { HostLink } from "../host";
 import { thumbnailScript } from "./thumbnail-script";
 
 /** Pregunta al anfitrión una vez; lo encontrado vale para toda la sesión. */
-export function lmuInstall(host: {
-  send: (message: UiToHost) => void;
-  listen: (receive: (message: HostToUi) => void) => () => void;
-}) {
+export function lmuInstall(host: Pick<HostLink, "askPhotosFolder">) {
   let answer: Promise<string | null> | undefined;
   return () => {
     answer ??= new Promise<string | null>((resolve) => {
@@ -18,11 +16,8 @@ export function lmuInstall(host: {
         if (path === null) answer = undefined;
         resolve(path);
       };
-      const stop = host.listen((message) => {
-        if (message.kind === "photosFolder") done(message.path);
-      });
       const timer = setTimeout(done, 20_000, null);
-      host.send({ kind: "photosFolderRequest" });
+      const stop = host.askPhotosFolder(done);
     });
     return answer;
   };

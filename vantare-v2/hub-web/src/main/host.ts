@@ -12,7 +12,7 @@ import {
   isHostMessage,
   isUiMessage,
 } from "../contract/validation";
-import { record } from "../contract/validation-common";
+import { exact, record } from "../contract/validation-common";
 import { createMockHostWithTrustedReview, helloForScene } from "./mock-host";
 import { mockAllowed } from "./security";
 export type Hello = Extract<HostToUi, { kind: "hello" }>;
@@ -20,8 +20,21 @@ export interface HostLink {
   hello: Promise<Hello>;
   send: (value: UiToHost, flushed?: () => void) => void;
   listen: (receive: (value: HostToUi) => void) => () => void;
+  /**
+   * Pregunta dónde está LMU y avisa a quien pregunta. La ruta no pasa por
+   * `listen`: así no hay forma de que llegue a la pantalla.
+   */
+  askPhotosFolder: (receive: (path: string | null) => void) => () => void;
   close: () => void;
 }
+const folderAnswer = (
+  value: unknown,
+): value is { kind: "photosFolder"; path: string | null } =>
+  record(value) &&
+  value.kind === "photosFolder" &&
+  exact(value, ["kind", "path"]) &&
+  (value.path === null ||
+    (typeof value.path === "string" && value.path.length <= 32767));
 export function createHost(): HostLink {
   const listeners = new Set<(value: HostToUi) => void>();
   const emit = (value: HostToUi) => {
@@ -47,6 +60,10 @@ export function createHost(): HostLink {
         listeners.add(receive);
         return () => listeners.delete(receive);
       },
+      askPhotosFolder: (receive) => {
+        const timer = setTimeout(receive, 0, null);
+        return () => clearTimeout(timer);
+      },
       close: () => listeners.clear(),
     };
   }
@@ -61,6 +78,7 @@ export function createHost(): HostLink {
     !/^[0-9a-f]{64}$/.test(token)
   )
     throw new Error("Host bootstrap unavailable");
+  const folderListeners = new Set<(path: string | null) => void>();
   const socket = connect(`\\\\.\\pipe\\${name}`);
   let pending = Buffer.alloc(0);
   let settled = false;
@@ -104,6 +122,10 @@ export function createHost(): HostLink {
         return;
       }
       pending = pending.subarray(length + 4);
+      if (folderAnswer(value)) {
+        for (const receive of folderListeners) receive(value.path);
+        continue;
+      }
       if (!isHostMessage(value)) {
         // Well-formed frame and JSON but the content breaks the contract: a
         // fault of this one reply, not of the connection (#2697).
@@ -147,9 +169,17 @@ export function createHost(): HostLink {
       listeners.add(receive);
       return () => listeners.delete(receive);
     },
+    askPhotosFolder: (receive) => {
+      folderListeners.add(receive);
+      write({ kind: "photosFolderRequest" });
+      return () => {
+        folderListeners.delete(receive);
+      };
+    },
     close: () => {
       clearTimeout(timer);
       listeners.clear();
+      folderListeners.clear();
       socket.destroy();
     },
   };

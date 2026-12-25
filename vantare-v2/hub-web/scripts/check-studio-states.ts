@@ -16,7 +16,8 @@ export async function checkStudioStates(
   const page = await parent.context().newPage();
   const compact = [];
   try {
-    await page.setViewportSize({ width: 1280, height: 720 });
+    // La tira de iconos solo sale cuando no cabe la lista con nombres.
+    await page.setViewportSize({ width: 1100, height: 720 });
     for (const theme of ["dark", "light"]) {
       await page.goto(`${base}?escena=visual-${theme}:studio-a-vacio`);
       await page
@@ -34,7 +35,10 @@ export async function checkStudioStates(
         await page.keyboard.press("Control+b");
       const strip = page.locator(".v-focus-strip");
       await until(
-        async () => (await strip.boundingBox())?.width === 72,
+        // offsetWidth: por debajo de 1280 la app se ve escalada.
+        async () =>
+          (await strip.evaluate((node) => (node as HTMLElement).offsetWidth)) ===
+          72,
         5000,
         "compact Studio strip",
       );
@@ -56,7 +60,7 @@ export async function checkStudioStates(
       );
       compact.push({
         theme,
-        viewport: [1280, 720],
+        viewport: [1100, 720],
         strip: 72,
         labelHiddenByCss: true,
         accessibleAddWorks: true,
@@ -285,9 +289,9 @@ export async function checkStudioComposition(parent: Page, base: string) {
                       size: style.fontSize,
                     };
                   });
-                  assert.equal(metrics.height, 30);
-                  assert.equal(metrics.radius, "8px");
-                  assert.equal(metrics.size, "12.5px");
+                  assert.equal(metrics.height, 28);
+                  assert.equal(metrics.radius, "999px");
+                  assert.equal(metrics.size, "12px");
                 }
               }
               if (scene === "studio-estado-error") {

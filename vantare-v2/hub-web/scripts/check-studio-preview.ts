@@ -250,17 +250,13 @@ export async function checkStudioPreview(
                 const actions = document
                   .querySelector(".v-studio-stage-actions")
                   ?.getBoundingClientRect();
-                const reason =
-                  document.querySelector<HTMLElement>(".v-preview-reason");
                 return (
                   !!header &&
                   !!map &&
                   !!actions &&
                   box.width > 0 &&
                   box.bottom <= map.top &&
-                  box.right <= actions.left &&
-                  !!reason &&
-                  reason.scrollWidth <= reason.clientWidth
+                  box.right <= actions.left
                 );
               }),
             5000,

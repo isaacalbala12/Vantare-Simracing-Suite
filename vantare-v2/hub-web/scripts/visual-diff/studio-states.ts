@@ -69,10 +69,10 @@ const scene = (
       if (await strip.count()) {
         const compact = await page
           .locator(".v-studio-focus")
-          .evaluate((element) => element.clientWidth - 48 <= 1120);
+          .evaluate((element) => element.clientWidth - 40 <= 900);
         if (compact) {
           assert.equal(
-            await strip.evaluate((element) => element.clientWidth),
+            await strip.evaluate((element) => (element as HTMLElement).offsetWidth),
             72,
           );
           // The catalog deliberately makes this background strip inert. Its Add

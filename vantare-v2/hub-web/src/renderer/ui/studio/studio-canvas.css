@@ -110,8 +110,9 @@
   overflow: auto;
   overscroll-behavior: contain;
   scrollbar-width: none;
-  border: 1px solid var(--h-border);
-  border-bottom: 0;
+  /* Contorno y no borde: el lienzo no pierde ancho. */
+  outline: 1px solid var(--h-border);
+  outline-offset: -1px;
   border-radius: var(--h-radius-panel) var(--h-radius-panel) 0 0;
   background: var(--h-panel);
 }

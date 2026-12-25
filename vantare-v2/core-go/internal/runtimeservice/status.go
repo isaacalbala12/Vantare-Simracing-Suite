@@ -62,7 +62,29 @@ type status struct {
 	Counts           counts             `json:"counts"`
 	LastPrune        pruneReport        `json:"lastPrune"`
 	directory        string
+	// owner y generation: con varias tomas solo escribe la más nueva.
+	owner      *statusOwner
+	generation uint64
 }
+
+// statusOwner reparte recording-status.json entre la toma que se cierra y la
+// que se abre.
+type statusOwner struct {
+	mu     sync.Mutex
+	latest uint64
+}
+
+func (o *statusOwner) claim(generation uint64) {
+	if o == nil {
+		return
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.latest = max(o.latest, generation)
+}
+
+// superseded dice si otra toma más nueva ya escribe el archivo. Con mu tomado.
+func (s *status) superseded() bool { return s.owner != nil && s.generation < s.owner.latest }
 
 func text(s string) *string { return &s }
 
@@ -237,6 +259,15 @@ func (s *status) writeWithGate(g *gate) bool {
 // un hilo lento no retiene al cierre. Solo un stopped que ya está en disco
 // cancela lo pendiente (#2916).
 func (s *status) persist(g *gate) error {
+	if s.owner != nil {
+		s.owner.mu.Lock()
+		old := s.superseded()
+		s.owner.mu.Unlock()
+		// Antes de tocar el disco: con la carpeta perdida no se reintenta siempre.
+		if old {
+			return nil
+		}
+	}
 	b, err := jsonx.Marshal(s)
 	if err != nil {
 		return err
@@ -263,6 +294,13 @@ func (s *status) persist(g *gate) error {
 		g.mu.Lock()
 		defer g.mu.Unlock()
 		if !stopped && g.cancelled {
+			return nil
+		}
+	}
+	if s.owner != nil {
+		s.owner.mu.Lock()
+		defer s.owner.mu.Unlock()
+		if s.superseded() {
 			return nil
 		}
 	}

@@ -36,6 +36,7 @@ type Derivation interface {
 // Core es el dueño de la publicación. Salvo Reader, todo se usa desde una sola
 // goroutine.
 type Core struct {
+	disconnected bool
 	// Events, Series y Strategy se fijan antes de adquirir; nil = sin ese flujo.
 	Events   Events
 	Series   Series
@@ -113,15 +114,23 @@ func (c *Core) Step(adapter domain.Adapter, now time.Duration) error {
 	switch {
 	case err != nil:
 		if errors.Is(err, domain.ErrDisconnected) {
+			c.disconnected = true
 			c.publishStale(domain.ReasonDisconnected)
 		}
 	case ok:
-		err = c.Observe(&observation)
+		// Antes de Observe no: la foto publicada aún sería la de antes del corte.
+		if err = c.Observe(&observation); err == nil {
+			c.disconnected = false
+		}
 	}
 	c.Tick(now)
 	c.refreshDemand()
 	return err
 }
+
+// Disconnected: desde que el adaptador perdió la fuente no ha llegado ninguna
+// observación. La foto publicada conserva lo último visto.
+func (c *Core) Disconnected() bool { return c.disconnected }
 
 // Observe funde y publica una observación, sin quedarse con ella ni cambiarla.
 // Si devuelve Reject no se publica nada.

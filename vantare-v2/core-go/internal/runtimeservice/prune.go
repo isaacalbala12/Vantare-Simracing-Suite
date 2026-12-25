@@ -372,21 +372,26 @@ func (r *pruneReport) record(c candidate, reason string, blocked error) {
 	r.Items = append(r.Items, item)
 }
 
-func prune(directory string, now time.Time, maxRecordings, maxBytes uint64) (pruneReport, error) {
+// keep son bases que se están cerrando: cuentan, pero no se tocan.
+func prune(directory string, now time.Time, maxRecordings, maxBytes uint64, keep ...string) (pruneReport, error) {
+	kept := func(c candidate) bool {
+		base := strings.TrimSuffix(c.name, ".wal")
+		return slices.ContainsFunc(keep, func(path string) bool { return strings.EqualFold(filepath.Base(path), base) })
+	}
 	found, _, err := scan(directory)
 	if err != nil {
 		return pruneReport{}, err
 	}
 	report := pruneReport{AtMs: millis(now), Items: []pruneItem{}}
 	for _, c := range found {
-		if c.orphan && now.Sub(c.modified) > orphanMinAge {
+		if c.orphan && !kept(c) && now.Sub(c.modified) > orphanMinAge {
 			report.record(c, "huérfano", nil)
 		}
 	}
 	// Las que nunca tuvieron muestras no ocupan plaza. La de otro Vantare abierto
 	// no se deja retener.
 	for _, c := range found {
-		if !c.empty {
+		if !c.empty || kept(c) {
 			continue
 		}
 		if guard, _, err := claim(c.path); err == nil {
@@ -406,7 +411,7 @@ func prune(directory string, now time.Time, maxRecordings, maxBytes uint64) (pru
 	// cumple no justifica perder ninguna grabación.
 	blocked, left := map[string]error{}, report.counts
 	for _, c := range found {
-		if c.orphan {
+		if c.orphan || kept(c) {
 			continue
 		}
 		guard, _, err := claim(c.path)
@@ -420,7 +425,7 @@ func prune(directory string, now time.Time, maxRecordings, maxBytes uint64) (pru
 	}
 	countReachable, bytesReachable := left.Recordings+1 <= maxRecordings, left.Bytes <= maxBytes
 	for _, c := range found {
-		if c.orphan {
+		if c.orphan || kept(c) {
 			continue
 		}
 		overCount := report.counts.Recordings+1 > maxRecordings

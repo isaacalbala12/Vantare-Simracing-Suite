@@ -141,6 +141,7 @@ type sinks struct{ calls []string }
 func (s *sinks) note(call string)                    { s.calls = append(s.calls, call) }
 func (s *sinks) Check(*domain.Snapshot)              { s.note("series") }
 func (s *sinks) CheckStorage()                       { s.note("storage") }
+func (s *sinks) SetDisconnected(bool)                {}
 func (s *sinks) RecordingEvent() *ipc.RecordingEvent { return &ipc.RecordingEvent{StartedAtMs: 7} }
 func (s *sinks) SetRecordingEvent(e *ipc.RecordingEvent) {
 	s.note("aviso " + strconv.FormatUint(e.StartedAtMs, 10))
@@ -180,9 +181,9 @@ func TestEveryPhotoReachesEveryOutput(t *testing.T) {
 func TestTheCoreFeedsSeriesAndEvents(t *testing.T) {
 	c := core.New(1)
 	defer c.Close()
-	series, journal := &runtimeservice.SeriesRecording{}, flows.NewJournal(flows.Cursor{Epoch: 1})
+	series, journal := runtimeservice.StartSessions("", 1, nil, false), flows.NewJournal(flows.Cursor{Epoch: 1})
 	connect(c, series, journal)
-	if c.Series != &series.Series || c.Events != journal {
+	if c.Series != series || c.Events != journal {
 		t.Error("el núcleo no alimenta series y eventos")
 	}
 	bare := core.New(1)

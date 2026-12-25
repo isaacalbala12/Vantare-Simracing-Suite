@@ -1,4 +1,5 @@
-// Propietario de una grabación por arranque, fuera del camino de adquisición.
+// Una grabación (una toma): abrir, alimentar y cerrar. Quién abre una por cada
+// sesión del juego está en sessions.go.
 
 package runtimeservice
 
@@ -50,62 +51,114 @@ type SeriesRecording struct {
 	epoch        uint64
 	stored       bool // storage ha confirmado al menos un bloque (#2953)
 	hasLosses    bool
+	opening      bool // abriéndose en segundo plano
+	// backlog guarda las órdenes de sesión hasta que hay proceso.
+	backlog []flows.SessionEvent
 }
 
 // StartSeriesRecording: directory "" no graba. Todo fallo de arranque degrada
 // solo la grabación, nunca el núcleo.
 func StartSeriesRecording(directory string, epoch uint64, helper func() (string, error)) *SeriesRecording {
-	r := &SeriesRecording{epoch: epoch}
-	if directory == "" {
-		return r
+	r := newTake(directory != "")
+	r.epoch = epoch
+	if r.queue != nil {
+		r.requested = true
+		r.attach(openTake(takeRequest{directory: directory, epoch: epoch, helper: helper, queue: r.queue, losses: r.Series.Losses()}))
 	}
-	r.requested = true
-	// ADR 0111 T2b: el supervisor relanza con los mismos argumentos, así que el
-	// núcleo nunca usa un enlace, una unión o un archivo como carpeta.
-	if info, err := os.Lstat(directory); err == nil && !isFolder(info) {
-		log.Print("grabación de series desactivada: la carpeta no es una carpeta normal")
-		r.failed = true
-		return r
-	}
-	previous := readPreviousStatus(directory)
-	current := newStatus(directory, epoch, pruneReport{})
-	cause, err := r.start(&current, directory, epoch, helper)
-	if err != nil {
-		log.Printf("grabación de series desactivada: %v", err)
-		r.failed = true
-		current.State, current.Cause = "degraded", text(cause)
-	}
-	current.Previous = previous
-	current.write()
-	r.status = &current
 	return r
 }
 
+// newTake deja la toma muestreando en su cola, todavía sin archivo ni proceso:
+// lo que llegue mientras se abre espera ahí.
+func newTake(record bool) *SeriesRecording {
+	r := &SeriesRecording{}
+	if record {
+		// Solo falla con una capacidad mala o ya suscrita.
+		r.queue, _ = r.Series.Subscribe(seriesQueue)
+	}
+	return r
+}
+
+// takeRequest es lo que hace falta para abrir sin tocar la toma, que sigue en
+// manos del bucle.
+type takeRequest struct {
+	directory string
+	epoch     uint64
+	helper    func() (string, error)
+	queue     *flows.ChunkQueue
+	losses    *flows.SeriesLosses
+	// keep son los archivos que se están cerrando: la poda no los toca.
+	keep       []string
+	owner      *statusOwner
+	generation uint64
+}
+
+type openedTake struct {
+	worker  *flows.SeriesWorker
+	status  *status
+	pending *pendingStatus
+}
+
+// openTake crea la grabación en disco y publica su estado. Toca disco y lanza
+// un proceso: nunca desde el bucle una vez en marcha.
+func openTake(q takeRequest) (out openedTake) {
+	// ADR 0111 T2b: el supervisor relanza con los mismos argumentos, así que el
+	// núcleo nunca usa un enlace, una unión o un archivo como carpeta.
+	if info, err := os.Lstat(q.directory); err == nil && !isFolder(info) {
+		log.Print("grabación de series desactivada: la carpeta no es una carpeta normal")
+		q.queue.Close()
+		return out
+	}
+	current := newStatus(q.directory, q.epoch, pruneReport{})
+	worker, cause, err := q.start(&current)
+	if err != nil {
+		log.Printf("grabación de series desactivada: %v", err)
+		q.queue.Close()
+		current.State, current.Cause = "degraded", text(cause)
+	} else {
+		out.pending = spawnStatus()
+	}
+	// Desde aquí, el archivo de estado es de esta toma.
+	q.owner.claim(q.generation)
+	current.owner, current.generation = q.owner, q.generation
+	current.Previous = readPreviousStatus(q.directory)
+	// Lo que no entre ahora se reintenta: el estado anterior ya no es verdad.
+	if !current.writeWithGate(nil) && q.owner != nil {
+		if out.pending == nil {
+			out.pending = spawnStatus()
+		}
+		out.pending.replace(current)
+	}
+	out.worker, out.status = worker, &current
+	return out
+}
+
 // start devuelve, con el error, la causa que se publica.
-func (r *SeriesRecording) start(current *status, directory string, epoch uint64, helper func() (string, error)) (string, error) {
+func (q takeRequest) start(current *status) (*flows.SeriesWorker, string, error) {
 	const badFolder = "directorio inválido"
+	directory := q.directory
 	if err := os.MkdirAll(directory, 0o777); err != nil {
-		return badFolder, err
+		return nil, badFolder, err
 	}
 	cleanTemporary(directory)
-	report, err := prune(directory, time.Now(), maxRecordings, maxBytes)
+	report, err := prune(directory, time.Now(), maxRecordings, maxBytes, q.keep...)
 	if err != nil {
 		log.Printf("poda de grabaciones: %v; el arranque continúa", err)
 		current.State, current.Cause = "degraded", text("poda incompleta")
 	} else {
-		*current = newStatus(directory, epoch, report)
+		*current = newStatus(directory, q.epoch, report)
 		if report.quotaUnmet {
 			current.State, current.Cause = "degraded", text("cuota no alcanzada")
 		}
 	}
-	executable, err := helper()
+	executable, err := q.helper()
 	if err != nil {
-		return "helper ausente", err
+		return nil, "helper ausente", err
 	}
 	if err := validateVolume(directory); err != nil {
-		return "volumen sin enlaces duros (NTFS/ReFS)", err
+		return nil, "volumen sin enlaces duros (NTFS/ReFS)", err
 	}
-	path := filepath.Join(directory, fmt.Sprintf("series-%d-%d.duckdb", epoch, os.Getpid()))
+	path := filepath.Join(directory, fmt.Sprintf("series-%d-%d.duckdb", q.epoch, os.Getpid()))
 	for {
 		taken := false
 		for _, candidate := range []string{path, wal(path)} {
@@ -113,7 +166,7 @@ func (r *SeriesRecording) start(current *status, directory string, epoch uint64,
 			case err == nil:
 				taken = true
 			case !errors.Is(err, fs.ErrNotExist):
-				return badFolder, err
+				return nil, badFolder, err
 			}
 		}
 		if !taken {
@@ -121,18 +174,24 @@ func (r *SeriesRecording) start(current *status, directory string, epoch uint64,
 		}
 		path = filepath.Join(directory, fmt.Sprintf("series-%d-%d.duckdb", time.Now().UnixNano(), os.Getpid()))
 	}
-	queue, err := r.Series.Subscribe(seriesQueue)
+	worker, err := flows.StartSeriesWorker(executable, path, q.queue, q.losses)
 	if err != nil {
-		return writerDown, err
+		return nil, "helper ausente", err
 	}
-	worker, err := flows.StartSeriesWorker(executable, path, queue, r.Series.Losses())
-	if err != nil {
-		queue.Close()
-		return "helper ausente", err
-	}
-	r.worker, r.queue, r.pending = worker, queue, spawnStatus()
 	current.File = text(filepath.Base(path))
-	return "", nil
+	return worker, "", nil
+}
+
+// attach entrega a la toma lo abierto y lo que pasó mientras se abría.
+func (r *SeriesRecording) attach(o openedTake) {
+	r.worker, r.status, r.pending = o.worker, o.status, o.pending
+	r.failed = o.worker == nil
+	if r.worker != nil {
+		for _, event := range r.backlog {
+			r.worker.TrySessionEvent(event)
+		}
+	}
+	r.backlog, r.opening = nil, false
 }
 
 func wallMs() uint64 { return millis(time.Now()) }
@@ -140,10 +199,16 @@ func wallMs() uint64 { return millis(time.Now()) }
 // Check corre con cada foto nueva.
 func (r *SeriesRecording) Check(snapshot *domain.Snapshot) {
 	r.CheckStorage()
-	if !r.failed && r.worker != nil && r.worker.SessionEventsEnabled() {
-		r.events = r.tracker.Observe(r.events[:0], snapshot, wallMs())
-		for _, event := range r.events {
+	if r.failed || r.worker == nil && !r.opening || r.worker != nil && !r.worker.SessionEventsEnabled() {
+		return
+	}
+	r.events = r.tracker.Observe(r.events[:0], snapshot, wallMs())
+	for _, event := range r.events {
+		switch {
+		case r.worker != nil:
 			r.worker.TrySessionEvent(event)
+		case len(r.backlog) < 64:
+			r.backlog = append(r.backlog, event)
 		}
 	}
 }

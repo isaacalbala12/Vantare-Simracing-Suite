@@ -131,7 +131,8 @@ func Serve(ctx context.Context, args Args, product *Product) (err error) {
 	if product == nil {
 		directory = ""
 	}
-	series := runtimeservice.StartSeriesRecording(directory, epoch, runtimeservice.StorageHelperPath)
+	// Con una reproducción no hay sesiones de juego que separar: una sola toma.
+	series := runtimeservice.StartSessions(directory, epoch, runtimeservice.StorageHelperPath, args.Live)
 	defer series.Finish()
 	connect(c, series, journal)
 
@@ -149,8 +150,8 @@ func Serve(ctx context.Context, args Args, product *Product) (err error) {
 }
 
 // connect hace que el núcleo alimente las series y los eventos.
-func connect(c *core.Core, series *runtimeservice.SeriesRecording, journal *flows.Journal) {
-	c.Series = &series.Series
+func connect(c *core.Core, series *runtimeservice.Sessions, journal *flows.Journal) {
+	c.Series = series
 	if journal != nil {
 		c.Events = journal
 	}
@@ -162,6 +163,7 @@ type outputs struct {
 	series interface {
 		Check(*domain.Snapshot)
 		CheckStorage()
+		SetDisconnected(bool)
 		RecordingEvent() *ipc.RecordingEvent
 	}
 	host   interface{ Publish(*domain.Snapshot) }
@@ -179,6 +181,7 @@ type outputs struct {
 }
 
 func (o *outputs) cycle(c *core.Core, fresh bool) error {
+	o.series.SetDisconnected(c.Disconnected())
 	// Sin juego no hay fotos nuevas y la caída de storage se publica igual.
 	if !fresh {
 		o.series.CheckStorage()

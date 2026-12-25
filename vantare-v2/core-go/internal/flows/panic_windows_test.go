@@ -41,6 +41,16 @@ func TestAPanicInTheSeriesWorkerDegradesOnlyTheRecording(t *testing.T) {
 	}
 }
 
+// deepStack deja la pila de esta goroutine crecida. En los procesadores con AMX,
+// Windows anota un puntero nulo en más pila de la que Go le reserva y pisa memoria
+// ajena (golang/go#81238). Con sitio de sobra la prueba no corrompe el proceso.
+//
+//go:noinline
+func deepStack() byte {
+	var room [64 << 10]byte
+	return room[len(os.Args)]
+}
+
 // Un pánico del dueño de eventos no deja tomado el cerrojo que Publish espera.
 func TestAPanicInTheEventOwnerNeverBlocksPublish(t *testing.T) {
 	h := &EventHost{requests: make(chan ownerRequest, 1), wake: make(chan struct{}, 1), stopped: make(chan struct{})}
@@ -48,7 +58,10 @@ func TestAPanicInTheEventOwnerNeverBlocksPublish(t *testing.T) {
 	h.workers.Add(1)
 	owner := &eventOwner{host: h} // sin journal: absorb entra en pánico
 	h.wake <- struct{}{}
-	guard.Go("dueño de eventos", func() { h.own(owner) })
+	guard.Go("dueño de eventos", func() {
+		deepStack()
+		h.own(owner)
+	})
 	done := make(chan struct{})
 	go func() { h.workers.Wait(); close(done) }()
 	finished(t, done)

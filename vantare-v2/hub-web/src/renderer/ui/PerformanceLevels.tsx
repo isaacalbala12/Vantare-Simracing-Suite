@@ -10,7 +10,6 @@ import {
 import { Icon } from "../assets/icons/Icon";
 import { t } from "../i18n/es";
 import { performanceText as text } from "../i18n/performance.es";
-import { TrackedCaps } from "./TrackedCaps";
 
 import "./performance.css";
 
@@ -183,7 +182,7 @@ export function PerformancePanel({
         <header className="v-performance-header">
           <h2>
             <Icon name="pulse" />
-            <TrackedCaps>{t("track.level")}</TrackedCaps>
+            {t("track.level")}
           </h2>
           <span>
             {text.applied} {t(`track.${track.level}`)}
@@ -198,7 +197,7 @@ export function PerformancePanel({
         <header className="v-performance-header">
           <h2>
             <Icon name="v-sliders" />
-            <TrackedCaps>{text.table}</TrackedCaps>
+            {text.table}
           </h2>
         </header>
         <FrequencyTable value={track.level} />
@@ -211,14 +210,11 @@ export function PerformancePanel({
 
 export function PerformanceStatus({ track }: { track: TrackView }) {
   return (
-    <>
-      <span className="v-performance-pill">{t(`track.${track.level}`)}</span>
-      <p className="v-performance-count">
-        {track.customWidgets}{" "}
-        {track.customWidgets === 1
-          ? text.ownFrequencySingular
-          : text.ownFrequency}
-      </p>
-    </>
+    <p className="h-note">
+      {track.customWidgets}{" "}
+      {track.customWidgets === 1
+        ? text.ownFrequencySingular
+        : text.ownFrequency}
+    </p>
   );
 }

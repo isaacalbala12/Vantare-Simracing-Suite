@@ -3,7 +3,6 @@ import type { TestingView } from "../../contract/generated/contract";
 import { Icon } from "../assets/icons/Icon";
 import { testingCommunityText as text } from "../i18n/testing-community";
 import { TestingCard } from "./TestingLayout";
-import { TrackedCaps } from "./TrackedCaps";
 import "./testing-community.css";
 
 export function TestingCommunityView({
@@ -22,7 +21,7 @@ export function TestingCommunityView({
       <TestingCard>
         <h2>
           <Icon name="pulse" />
-          <TrackedCaps>{text.reports}</TrackedCaps>
+          {text.reports}
         </h2>
         {reports.length ? (
           reports.map((report) => (

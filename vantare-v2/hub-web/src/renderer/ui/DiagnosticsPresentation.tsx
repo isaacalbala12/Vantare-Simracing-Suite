@@ -6,7 +6,6 @@ import { t } from "../i18n/es";
 import { Button } from "./Button";
 import { Table } from "./Data";
 import { Segmented } from "./Forms";
-import { TrackedCaps } from "./TrackedCaps";
 import "./diagnostics.css";
 export function DiagnosticsLayout({ children }: { children: ReactNode }) {
   return <div className="v-diagnostics">{children}</div>;
@@ -71,7 +70,7 @@ export function DiagnosticHealth({
     <section className="v-diagnostic-health" aria-label={text.state}>
       <h2>
         <Icon name="pulse" />
-        <TrackedCaps>{text.state}</TrackedCaps>
+        {text.state}
       </h2>
       <div className="v-diagnostic-health-grid">
         {items.map((item) => (
@@ -117,7 +116,7 @@ export function DiagnosticLog({
     >
       <h2>
         <Icon name="v-testing" />
-        <TrackedCaps>{t("diagnostics.observed")}</TrackedCaps>
+        {t("diagnostics.observed")}
       </h2>
       <div className="v-diagnostic-log-body">
         <div className="v-diagnostic-log-filters">

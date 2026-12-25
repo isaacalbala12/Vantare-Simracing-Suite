@@ -4,7 +4,6 @@ import { Mark } from "../assets/brand/Mark";
 import { Glyph, type GlyphName } from "../assets/icons/Glyph";
 import { Icon, type IconName } from "../assets/icons/Icon";
 import { IconButton } from "./Button";
-import { TrackedCaps } from "./TrackedCaps";
 import "./kit/kit.css";
 import "./frame.css";
 /** Barra de arriba: menú, atrás y adelante; estado, campana y ventana. */
@@ -425,7 +424,7 @@ export function RailBlock({
     <section className="v-rail-block">
       <h2>
         <Icon name={icon} />
-        <TrackedCaps>{title}</TrackedCaps>
+        {title}
       </h2>
       <div className="v-rail-block-body">{children}</div>
     </section>

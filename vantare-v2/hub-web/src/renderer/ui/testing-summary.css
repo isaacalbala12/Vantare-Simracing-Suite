@@ -21,12 +21,11 @@
       color-mix(in srgb, var(--text-on-accent) 7.0588%, transparent) 7.485px
         8.485px
     ),
-    var(--grad-hero-wash), var(--grad-hero);
-  box-shadow: inset 0 1px var(--hero-light);
+    var(--surface-1), var(--surface-1);
 }
 .v-testing-summary-hero h2 {
   margin: 0;
-  font: 600 28px / 32px var(--font-display);
+  font: 600 28px / 32px var(--font-sans);
 }
 .v-testing-summary-hero p {
   margin: 0;
@@ -35,8 +34,7 @@
   color: var(--text-2);
 }
 .v-testing-summary-hero .v-testing-summary-eyebrow {
-  font: 400 11px / 11px var(--font-mono);
-  letter-spacing: 0.4px;
+  font: 400 11px / 11px var(--font-sans);
   color: var(--text-3);
 }
 .v-testing-summary-hero > .v-button {

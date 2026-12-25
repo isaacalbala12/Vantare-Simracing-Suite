@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import { Icon, type IconName } from "../assets/icons/Icon";
 import { RailBlock } from "./Frame";
-import { TrackedCaps } from "./TrackedCaps";
 import "./testing-layout.css";
 
 export function TestingLayout({
@@ -59,7 +58,7 @@ export function TestingCard({
       {title && (
         <h2>
           <Icon name="v-testing" />
-          <TrackedCaps>{title}</TrackedCaps>
+          {title}
         </h2>
       )}
       {children}

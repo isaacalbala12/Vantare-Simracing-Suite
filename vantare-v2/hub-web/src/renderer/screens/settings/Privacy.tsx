@@ -289,7 +289,7 @@ export function Privacy() {
           {t("privacy.conflictHelp")}
         </Callout>
       )}
-      <SettingGroup number={1} title={text.shared}>
+      <SettingGroup title={text.shared}>
         <SettingRow
           label={t("privacy.crashes")}
           description={t("privacy.crashesHelp")}
@@ -327,7 +327,7 @@ export function Privacy() {
       )}
       <RecordingSettings />
       {core.access.tester && (
-        <SettingGroup number={3} title={t("privacy.betaFeatures")}>
+        <SettingGroup title={t("privacy.betaFeatures")}>
           <SettingRow
             label={t("privacy.analysisBeta")}
             description={t("privacy.analysisBetaHelp")}

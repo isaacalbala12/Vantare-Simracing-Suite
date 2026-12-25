@@ -7,28 +7,18 @@ import {
   type ReactNode,
   useRef,
 } from "react";
-import { TrackedCaps } from "./TrackedCaps";
 export function SettingGroup({
-  number,
   title,
   children,
   surface = true,
 }: {
   surface?: boolean;
-  number: number;
   title: string;
   children: ReactNode;
 }) {
   return (
     <section className="v-setting-group">
-      <h2
-        className="v-setting-group-title"
-        aria-label={`${String(number).padStart(2, "0")} ${title}`}
-      >
-        <span>{String(number).padStart(2, "0")}</span>
-        <TrackedCaps>{title}</TrackedCaps>
-        <i aria-hidden="true" />
-      </h2>
+      <h2 className="v-setting-group-title">{title}</h2>
       <div
         className={
           surface ? "v-card v-setting-group-card" : "v-setting-group-content"

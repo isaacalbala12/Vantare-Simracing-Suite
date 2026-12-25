@@ -69,7 +69,7 @@ export function Appearance() {
   const scheme = appearance.scheme === "system" ? system : appearance.scheme;
   return (
     <>
-      <SettingGroup number={1} title={t("appearance.scheme")} surface={false}>
+      <SettingGroup title={t("appearance.scheme")} surface={false}>
         <SchemePicker
           palette={appearance.palette}
           disabled={disabled}
@@ -87,7 +87,7 @@ export function Appearance() {
           }}
         />
       </SettingGroup>
-      <SettingGroup number={2} title={t("appearance.themes")} surface={false}>
+      <SettingGroup title={t("appearance.themes")} surface={false}>
         <PalettePicker
           label={t("appearance.themes")}
           value={appearance.palette}
@@ -101,7 +101,7 @@ export function Appearance() {
           onChange={(value) => state.update({ field: "palette", value })}
         />
       </SettingGroup>
-      <SettingGroup number={3} title={t("general.interface")}>
+      <SettingGroup title={t("general.interface")}>
         <SettingRow
           label={t("appearance.contrast")}
           description={t("appearance.contrastHelp")}
@@ -158,7 +158,7 @@ export function Appearance() {
           />
         </SettingRow>
       </SettingGroup>
-      <SettingGroup number={4} title={t("appearance.motion")}>
+      <SettingGroup title={t("appearance.motion")}>
         <SettingRow
           label={t("appearance.reduce")}
           description={t("appearance.reduceHelp")}

@@ -8,7 +8,7 @@
   color: var(--text-3);
 }
 .v-roadmap-header h1 {
-  font: 600 28px / 32px var(--font-display);
+  font: 600 28px / 32px var(--font-sans);
   color: var(--text-1);
   margin: 0 0 2px;
 }
@@ -22,9 +22,7 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  font: 600 15px / 15px var(--font-display);
-  letter-spacing: 1.6px;
-  text-transform: uppercase;
+  font: 600 15px / 15px var(--font-sans);
   color: var(--text-1);
   margin: 0;
 }
@@ -55,7 +53,7 @@
   padding: 14px;
   border: 1px solid var(--line-1);
   border-radius: 10px;
-  background: var(--grad-neo);
+  background: var(--surface-1);
   gap: 10px;
 }
 .v-roadmap-list {
@@ -83,14 +81,14 @@
       transparent 0 7.485px,
       var(--line-1) 7.485px 8.485px
     ),
-    var(--grad-hero-wash), var(--grad-hero);
+    var(--surface-1), var(--surface-1);
 }
 .v-roadmap-hero h2 {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   overflow: hidden;
-  font: 600 26px / 30px var(--font-display);
+  font: 600 26px / 30px var(--font-sans);
   color: var(--text-1);
 }
 .v-roadmap-current-body {
@@ -119,8 +117,7 @@
   padding-top: 8px;
 }
 .v-roadmap-counts span {
-  font: 11px var(--font-mono);
-  text-transform: uppercase;
+  font: 11px var(--font-sans);
 }
 .v-roadmap-counts p {
   margin-top: 8px;
@@ -132,7 +129,7 @@
   gap: 8px;
   border: 1px solid var(--line-1);
   border-radius: 10px;
-  background: var(--grad-neo);
+  background: var(--surface-1);
   margin-bottom: 10px;
 }
 .v-roadmap-item strong {
@@ -165,7 +162,6 @@
 .v-roadmap-hero {
   min-height: 172px;
   box-sizing: border-box;
-  box-shadow: inset 0 1px 0 var(--hero-light);
 }
 .v-roadmap-hero strong {
   font-size: 12px;
@@ -180,25 +176,17 @@
 }
 .v-roadmap-lane,
 .v-roadmap-item {
-  box-shadow: inset 0 1px 0 var(--neo-light);
 }
 .v-roadmap-counts span {
   display: block;
   line-height: 11px;
-  letter-spacing: 0.4px;
 }
 
 .v-roadmap-lane,
 .v-roadmap-item {
-  box-shadow:
-    inset 0 1px 0 var(--neo-light),
-    var(--shadow-account);
 }
 [data-palette="classic"] .v-roadmap-lane,
 [data-palette="classic"] .v-roadmap-item {
-  box-shadow:
-    inset 0 1px 0 var(--neo-light),
-    var(--shadow-account-classic);
 }
 
 .v-shell-main > .v-content-stack:has(.v-roadmap) {

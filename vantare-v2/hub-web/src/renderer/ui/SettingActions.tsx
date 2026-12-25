@@ -7,6 +7,3 @@ export function SettingActions({ children }: { children: ReactNode }) {
 export function ShortcutGroups({ children }: { children: ReactNode }) {
   return <div className="v-shortcut-groups">{children}</div>;
 }
-export function ShortcutRail({ children }: { children: ReactNode }) {
-  return <div className="v-shortcut-rail">{children}</div>;
-}

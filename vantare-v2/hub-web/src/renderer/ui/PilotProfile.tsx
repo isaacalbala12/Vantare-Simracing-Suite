@@ -15,7 +15,6 @@ import { Button } from "./Button";
 import { type Option, Select } from "./Forms";
 import { RailBlock } from "./Frame";
 import { initials } from "./initials";
-import { TrackedCaps } from "./TrackedCaps";
 import "./pilot-profile.css";
 
 export function PilotLayout({
@@ -259,7 +258,7 @@ export function PilotPreview({ fields }: { fields: PilotFields }) {
           {fields.publicName.trim() || text.namePlaceholder}
         </h3>
         <div className="v-pilot-preview-country">
-          <TrackedCaps>{country ?? text.countryPlaceholder}</TrackedCaps>
+          {country ?? text.countryPlaceholder}
         </div>
       </div>
       <p data-empty={!fields.description.trim() || undefined}>
@@ -278,15 +277,11 @@ export function PilotPreview({ fields }: { fields: PilotFields }) {
       </div>
       <dl>
         <div>
-          <dt>
-            <TrackedCaps>{text.car}</TrackedCaps>
-          </dt>
+          <dt>{text.car}</dt>
           <dd>{fields.favoriteCar.trim() || text.empty}</dd>
         </div>
         <div>
-          <dt>
-            <TrackedCaps>{text.team}</TrackedCaps>
-          </dt>
+          <dt>{text.team}</dt>
           <dd>{fields.favoriteTeam.trim() || text.empty}</dd>
         </div>
       </dl>
@@ -322,17 +317,5 @@ export function PilotAccountLink({ onOpen }: { onOpen: () => void }) {
         {text.openAccount}
       </Button>
     </div>
-  );
-}
-export function PilotRail() {
-  return (
-    <>
-      <RailBlock title={text.privateTitle} icon="v-helmet">
-        <p>{text.privateHelp}</p>
-      </RailBlock>
-      <RailBlock title={text.flagTitle} icon="flag">
-        <p>{text.flagHelp}</p>
-      </RailBlock>
-    </>
   );
 }

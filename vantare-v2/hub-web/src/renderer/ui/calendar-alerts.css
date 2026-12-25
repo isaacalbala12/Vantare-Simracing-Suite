@@ -37,7 +37,7 @@
 }
 .v-calendar-alerts > header h2 {
   margin: 0;
-  font: 600 26px / 28px var(--font-display);
+  font: 600 26px / 28px var(--font-sans);
 }
 .v-calendar-alerts :where(header) p {
   margin: 0;
@@ -83,9 +83,7 @@
 }
 .v-calendar-alerts-caption h3 {
   margin: 0;
-  font: 600 11px / 11px var(--font-display);
-  letter-spacing: 1.8px;
-  text-transform: uppercase;
+  font: 600 11px / 11px var(--font-sans);
 }
 .v-calendar-alerts-caption > span {
   font-size: 12px;
@@ -232,7 +230,7 @@
   border-radius: 8px;
   background: var(--calendar-toast-badge);
   color: var(--calendar-toast-badge-text);
-  font: 700 13px / 17px var(--font-mono);
+  font: 700 13px / 17px var(--font-sans);
 }
 .v-calendar-alerts-toast-body > div {
   flex: 1;

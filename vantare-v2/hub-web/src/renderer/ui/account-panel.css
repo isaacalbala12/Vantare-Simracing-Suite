@@ -1,8 +1,12 @@
-.v-account-page {
+/* Cuenta: una columna de paneles lisos. */
+.v-account-page,
+.v-account-rail {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
   min-width: 0;
+  width: 100%;
+  max-width: 860px;
 }
 .v-account-page p,
 .v-account-rail p {
@@ -11,403 +15,203 @@
 .v-account-hero {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 16px;
-  min-height: 132px;
-  padding: 16px 22px;
-  border: 1px solid var(--hero-ring);
-  border-radius: 10px;
-  background:
-    repeating-linear-gradient(
-      135deg,
-      transparent 0 7.485px,
-      var(--hero-stripe) 7.485px 8.485px
-    ),
-    var(--grad-hero-wash), var(--grad-hero);
-  box-shadow: inset 0 1px var(--hero-light);
+  padding: 16px;
+  border: 1px solid var(--h-border);
+  border-radius: var(--h-radius-panel);
+  background: var(--h-card);
 }
-.v-account-avatar {
+.v-account-avatar,
+.v-account-avatar .v-avatar {
   flex: none;
   width: 64px;
   height: 64px;
-}
-.v-account-avatar .v-avatar {
-  width: 64px;
-  height: 64px;
-  font-size: 26px;
-  font-weight: 750;
-  background: linear-gradient(160deg, var(--surface-2), var(--bg-base));
+  font-size: 22px;
+  font-weight: 650;
 }
 .v-account-identity {
   display: flex;
-  flex: 1;
+  flex: 1 1 200px;
   min-width: 0;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
 }
-.v-account-identity h1 {
-  margin: 0;
-  font-family: var(--font-display);
-  font-size: 32px;
-  font-weight: 600;
-  line-height: 36px;
+.h .v-account-identity h1 {
+  font-size: var(--h-title);
+  font-weight: 650;
+  line-height: 1.2;
 }
-.v-account-identity > p {
-  font-size: 12.5px;
-  color: var(--text-3);
-  line-height: round(nearest, calc(1em * 1.618034), 1px);
+.v-account-identity > p,
+.v-account-card p,
+.v-account-rail p,
+.v-account-checkout-note {
+  color: var(--h-text-2);
+  font-size: var(--h-control);
 }
-
 .v-account-identity-actions,
 .v-account-photo-actions {
   display: flex;
-  gap: 6px;
+  align-items: center;
+  justify-content: flex-end;
   flex-wrap: wrap;
+  gap: 6px;
+}
+.v-account-photo-actions {
+  justify-content: flex-start;
 }
 .v-account-identity-actions {
-  justify-content: flex-end;
-  flex-direction: column;
-  max-width: 45%;
+  flex: 1 1 100%;
 }
-
+.v-account-checkout-note {
+  flex: 1 1 100%;
+  order: 1;
+  text-align: right;
+}
 .v-account-pill {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  flex: none;
   align-self: flex-start;
-  height: 28px;
+  flex: none;
+  min-height: 24px;
   padding: 0 10px;
-  border: 1px solid var(--line-2);
-  border-radius: 4px;
-  background: transparent;
-  color: var(--text-2);
-  font-size: 12px;
-  font-weight: 500;
-  line-height: round(nearest, calc(1em * 1.618034), 1px);
-  white-space: nowrap;
+  border-radius: var(--h-radius-pill);
+  background: var(--h-control-bg);
+  font-size: var(--h-small);
+  font-weight: 600;
 }
 .v-account-pill.is-success {
-  color: var(--ok);
-  border-color: transparent;
-  background: var(--ok-tint);
+  color: var(--h-ok);
 }
-.v-account-card {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  min-width: 0;
-  padding: 20px;
-  border: 1px solid var(--line-1);
-  border-radius: 10px;
-  background: var(--grad-neo);
-  box-shadow:
-    inset 0 1px var(--neo-light),
-    var(--shadow-neo);
-}
-:where(:root:not([data-palette="vantare"])) .v-account-card {
-  box-shadow:
-    inset 0 1px var(--neo-light),
-    var(--shadow-neo-classic);
-}
-/* GPUI TextStyle::line_height_in_pixels rounds each font line to pixels. */
-.v-account-card h2 {
-  margin: 0;
-  font: 600 16px / 1.618034 var(--font-sans);
-  line-height: round(nearest, calc(1em * 1.618034), 1px);
-}
-.v-account-card > p {
-  font-size: 13px;
-  line-height: round(nearest, calc(1em * 1.618034), 1px);
-  color: var(--text-2);
+.v-account-purchase:empty {
+  display: none;
 }
 .v-account-overview {
-  display: flex;
-  gap: 12px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
 }
-.v-account-overview > .v-account-card {
-  flex: 1;
-  padding: 16px;
+.v-account-card,
+.v-account-rail .v-rail-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 16px;
+  border: 1px solid var(--h-border);
+  border-radius: var(--h-radius-panel);
+  background: var(--h-card);
+}
+.h .v-account-card h2,
+.h .v-account-rail .v-rail-block h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0;
+  color: var(--h-text);
+  font: 600 var(--h-heading) / 1.4 var(--font-sans);
+}
+.v-account-rail .v-rail-block-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 0;
 }
 .v-account-founders {
   display: flex;
   flex-direction: column;
   gap: 6px;
 }
-.v-account-founders > strong {
-  font-size: 14px;
-  font-weight: 600;
-  line-height: round(nearest, calc(1em * 1.618034), 1px);
-  color: var(--text-2);
-}
-.v-account-founders > p {
-  font-size: 12px;
-  line-height: round(nearest, calc(1em * 1.618034), 1px);
-  color: var(--text-2);
-}
-
 .v-account-founders > div {
   display: flex;
-  gap: 6px;
-}
-.v-account-modules {
-  gap: 16px;
-}
-.v-account-card .v-account-card-title {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font: 600 15px / 15px var(--font-display);
-  color: var(--text-2);
-}
-.v-account-card-title > svg {
-  width: 16px;
-  height: 16px;
-}
-.v-account-module {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 54px;
-  border-bottom: 1px solid var(--line-1);
-}
-.v-account-module + .v-account-module {
-  margin-top: 4px;
-}
-.v-account-module-icon {
-  align-self: flex-start;
-  margin-top: 11px;
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  margin-left: 6px;
-  border-radius: 6px;
-  background: var(--surface-3);
-  color: var(--text-3);
-}
-.v-account-module-icon > svg {
-  width: 18px;
-  height: 18px;
-}
-.v-account-module > div {
-  padding-block: 8px;
-  flex: 1;
-  min-width: 0;
-}
-.v-account-module strong {
-  font-size: 13.5px;
-  font-weight: 650;
-  line-height: round(nearest, calc(1em * 1.618034), 1px);
-  display: block;
-}
-.v-account-module p {
-  font-size: 12px;
-  line-height: round(nearest, calc(1em * 1.618034), 1px);
-  color: var(--text-3);
-}
-.v-account-news {
-  padding: 12px 0;
-  border-bottom: 1px solid var(--line-1);
-}
-.v-account-news strong {
-  font-size: 13px;
-  font-weight: 600;
-}
-.v-account-news p {
-  font-size: 12px;
-  color: var(--text-3);
-}
-.v-account-notice {
-  padding: 13px 17px;
-  border: 1px solid color-mix(in srgb, var(--warn) 13%, transparent);
-  border-radius: 14px;
-  background: color-mix(in srgb, var(--warn) 6%, transparent);
-  color: var(--text-3);
-  font-size: 12px;
-  line-height: 18px;
-}
-.v-account-rail .v-rail-block-body {
-  gap: 8px;
-}
-.v-account-meta {
-  height: 10px;
-  letter-spacing: 0.4px;
-  font-family: var(--font-mono);
-  font-size: 10px;
-  line-height: 10px;
-  text-transform: uppercase;
-  color: var(--text-3);
-}
-.v-account-rail dl {
-  display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
   gap: 4px;
-  margin: 0;
 }
-
-.v-account-rail dl > div:last-child {
-  border: 0;
+.h .v-account-founders [aria-pressed="true"] {
+  background: var(--h-muted);
 }
-.v-account-rail dt {
-  width: 112px;
-  flex: none;
-  font-size: 12.5px;
-  font-weight: 500;
-  color: var(--text-3);
-}
-.v-account-rail dd {
-  /* A long date wraps instead of leaving the rail (B3). */
-  text-wrap: pretty;
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  margin: 0;
-  font-size: 12.5px;
-  line-height: 15px;
-  min-width: 0;
-}
-.v-account-rail i {
-  display: block;
-  flex: none;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--text-caption);
-}
-.v-account-rail i.is-active {
-  background: var(--ok);
-}
-
-.v-account-device {
-  width: 100%;
-  min-height: 65px;
+.v-account-module,
+.v-account-news {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 10px 12px;
-  border: 1px solid var(--line-1);
-  border-radius: 12px;
-  /* account.rs: legacy_rgba(0xffff_ff04): theme ink at alpha 4/255. */
-  background: color-mix(in srgb, var(--text-1) 1.568627%, transparent);
-  /* The device body uses a 10px gap; its outer meta group uses 8px. */
-  margin-bottom: 2px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--h-hair);
 }
-.v-account-device.is-verified {
-  border-color: color-mix(in srgb, var(--ok) 20%, transparent);
+.v-account-module:last-child,
+.v-account-news:last-child {
+  border-bottom: 0;
 }
-.v-account-device > b {
+.v-account-module > div {
+  flex: 1;
+  min-width: 0;
+}
+.v-account-news {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+.v-account-module-icon {
   display: grid;
-  place-items: center;
   flex: none;
-  width: 34px;
-  height: 34px;
-  border-radius: 9px;
-  background: var(--surface-2);
-  border: 1px solid var(--line-1);
-  font-size: 10.5px;
-  color: var(--text-3);
+  place-items: center;
+  width: 20px;
+  color: var(--h-text-2);
+}
+.v-account-module .v-account-pill {
+  align-self: center;
+}
+.v-account-notice {
+  padding: 10px 14px;
+  border: 1px solid var(--h-warn);
+  border-radius: var(--h-radius-l);
+  color: var(--h-text);
+  font-size: var(--h-control);
+}
+.v-account-rail dl {
+  width: 100%;
+  margin: 0;
+}
+.v-account-rail dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--h-hair);
+}
+.v-account-rail dl > div:last-child {
+  border-bottom: 0;
+}
+.v-account-rail dt {
+  color: var(--h-text-2);
+}
+.v-account-rail dd {
+  margin: 0;
+  text-align: right;
+}
+.v-account-rail i {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--h-text-2);
+}
+.v-account-rail i.is-active {
+  background: var(--h-ok);
+}
+.v-account-device {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 12px;
 }
 .v-account-device > div {
   flex: 1;
   min-width: 0;
 }
-.v-account-device strong {
-  display: block;
-  font-size: 13px;
-  font-weight: 650;
-  line-height: round(nearest, calc(1em * 1.618034), 1px);
-}
-.v-account-device p {
-  margin-top: 3px;
-  font-size: 11.5px;
-  line-height: round(nearest, calc(1em * 1.618034), 1px);
-  color: var(--text-3);
-}
-.v-account-rail .v-rail-block-body > p:not(.v-account-notice) {
-  font-size: 13px;
-  line-height: round(nearest, calc(1em * 1.618034), 1px);
-  color: var(--text-3);
-}
-/* GPUI account_plan / Adapt::show_optional: density B begins below 820 px. */
-@media (max-height: 819px) {
-  .v-account-page {
-    gap: 10px;
-  }
-  .v-account-contribution {
-    display: none;
-  }
-  .v-account-modules {
-    padding: 16px;
-    gap: 8px;
-  }
-  .v-account-modules > p {
-    display: none;
-  }
-  .v-account-module {
-    min-height: 32px;
-  }
-  .v-account-module p {
-    display: none;
-  }
-  .v-account-module-icon {
-    align-self: center;
-    width: 18px;
-    height: 18px;
-    margin: 0;
-    background: transparent;
-  }
-  .v-account-module > div {
-    padding-block: 0;
-  }
-  .v-account-module strong {
-    font-size: 13px;
-    font-weight: 500;
-  }
-  .v-account-identity h1 {
-    font-size: 26px;
-    line-height: 30px;
-  }
-  .v-account-hero {
-    min-height: 100px;
-  }
-}
 @media (max-width: 1100px) {
-  .v-account-contribution {
-    display: none;
+  .v-account-overview {
+    grid-template-columns: minmax(0, 1fr);
   }
-  .v-account-identity-actions {
-    max-width: 40%;
-  }
-  .v-account-identity h1 {
-    font-size: 26px;
-    line-height: 30px;
-  }
-}
-
-.v-account-page .v-button--sm,
-.v-account-rail .v-button--sm {
-  font: 600 12px / 18px var(--font-sans);
-  border-color: var(--line-1);
-  background: transparent;
-  color: var(--text-2);
-}
-.v-account-identity > .v-account-pill {
-  align-self: flex-start;
-  margin-top: 8px;
-}
-.v-account-founders > p + p {
-  color: var(--text-3);
-}
-.v-account-rail dl > div {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 42px;
-  padding-block: 6px;
-  border-bottom: 1px solid var(--line-1);
-}
-
-.v-account-checkout-note {
-  font: 400 11.5px / 18px var(--font-sans);
-  color: var(--text-3);
 }

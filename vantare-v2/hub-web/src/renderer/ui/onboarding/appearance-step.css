@@ -124,7 +124,7 @@
   height: calc(118 * var(--ob-unit));
   padding: calc(16 * var(--ob-unit));
   border-radius: calc(10 * var(--ob-unit));
-  background: var(--grad-hero);
+  background: var(--surface-1);
   border: 1px solid var(--hero-ring);
   display: flex;
   flex-direction: column;
@@ -133,7 +133,6 @@
 .v-ob-look-race > small {
   font-size: calc(9.5 * var(--ob-unit));
   font-weight: 700;
-  letter-spacing: calc(1.4 * var(--ob-unit));
 }
 .v-ob-look-race > div {
   display: flex;
@@ -142,7 +141,7 @@
   gap: calc(10 * var(--ob-unit));
 }
 .v-ob-look-race strong {
-  font-family: var(--font-display);
+  font-family: var(--font-sans);
   font-size: calc(30 * var(--ob-unit));
   line-height: calc(30 * var(--ob-unit));
   font-weight: 600;
@@ -163,7 +162,7 @@
   padding: calc(12 * var(--ob-unit));
   border: 1px solid var(--line-1);
   border-radius: calc(10 * var(--ob-unit));
-  background: var(--grad-neo);
+  background: var(--surface-1);
   display: flex;
   flex-direction: column;
   gap: calc(6 * var(--ob-unit));
@@ -177,7 +176,7 @@
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
-  font-family: var(--font-display);
+  font-family: var(--font-sans);
   font-size: calc(24 * var(--ob-unit));
   line-height: 1;
   font-weight: 600;
@@ -265,13 +264,6 @@
 .v-ob-look-art .v-appearance-preview-main > strong {
   font-size: calc(15 * var(--ob-unit));
   line-height: calc(22.5 * var(--ob-unit));
-}
-
-.v-ob-look-race .v-tracked-caps-letters {
-  gap: calc(1.4 * var(--ob-unit));
-}
-.v-ob-art-caption .v-tracked-caps-letters {
-  gap: calc(1.08 * var(--ob-unit));
 }
 
 .v-ob-look-art > .v-ob-art-caption {

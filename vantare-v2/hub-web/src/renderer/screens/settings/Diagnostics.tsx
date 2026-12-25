@@ -94,7 +94,7 @@ export function Diagnostics() {
         configured={privacy.data?.reportingConfigured}
         prepared={Boolean(view.report)}
       />
-      <SettingGroup number={2} title={text.local}>
+      <SettingGroup title={text.local}>
         <SettingRow label={text.sanitized} description={text.safe}>
           <Button
             variant="primary"

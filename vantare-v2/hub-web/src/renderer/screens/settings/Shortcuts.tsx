@@ -45,7 +45,7 @@ export function Shortcuts() {
   ] as const;
   return (
     <>
-      <SettingGroup number={1} title={t("shortcuts.global")}>
+      <SettingGroup title={t("shortcuts.global")}>
         {query.isPending ? (
           <Skeleton label={t("settings.loading")} />
         ) : query.isError || query.data?.protected ? (
@@ -96,7 +96,7 @@ export function Shortcuts() {
           </SettingActions>
         )}
       </SettingGroup>
-      <SettingGroup number={2} title={t("shortcuts.hub")}>
+      <SettingGroup title={t("shortcuts.hub")}>
         {hub.map(([label, key]) => (
           <SettingRow
             key={label}

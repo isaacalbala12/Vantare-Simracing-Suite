@@ -79,7 +79,6 @@
   color: inherit;
   font: inherit;
   text-align: left;
-  letter-spacing: inherit;
 }
 .h .v-cal-star {
   display: grid;
@@ -286,7 +285,6 @@
   font-size: 22px;
   font-weight: 700;
   line-height: 1.1;
-  letter-spacing: var(--h-figures);
   font-variant-numeric: tabular-nums;
 }
 .v-cal-panel-body {

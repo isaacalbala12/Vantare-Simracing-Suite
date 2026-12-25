@@ -23,12 +23,12 @@
 .v-an-catalog-usage {
   margin: 0;
   color: var(--text-2);
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   font-size: var(--text-small);
   text-align: end;
 }
 .v-an-status-message > span:last-child:not(.v-badge) {
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
 }
 .v-an-strip.v-an-status-strip:not([data-rail-collapsed]) {
   display: none;

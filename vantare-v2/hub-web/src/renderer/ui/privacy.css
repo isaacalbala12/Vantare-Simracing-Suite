@@ -76,7 +76,6 @@
 
 /* Orbit numbered meta and off-track inset, scoped to this settings page. */
 .v-privacy .v-setting-group-title > span:first-child {
-  letter-spacing: 0.4px;
 }
 .v-privacy .v-switch:not([data-checked]) {
   box-shadow: inset 0 2px 1px color(from var(--button-shadow) srgb r g b / 40%);

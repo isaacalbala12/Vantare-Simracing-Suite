@@ -92,7 +92,7 @@ export function Account() {
   return (
     <PilotLayout preview={<PilotPreview fields={draft} />}>
       {sessionNotice}
-      <SettingGroup number={1} title={text.photoGroup} surface={false}>
+      <SettingGroup title={text.photoGroup} surface={false}>
         <PilotCard>
           <PilotPhoto fields={draft}>
             <Button
@@ -144,12 +144,12 @@ export function Account() {
         </PilotCard>
       </SettingGroup>
       {photoError && <Callout tone="err" title={t("pilot.photoFailed")} />}
-      <SettingGroup number={2} title={text.detailsGroup} surface={false}>
+      <SettingGroup title={text.detailsGroup} surface={false}>
         <PilotCard>
           <PilotDetails fields={draft} pending={state.busy} edit={edit} />
         </PilotCard>
       </SettingGroup>
-      <SettingGroup number={3} title={text.simulatorsGroup} surface={false}>
+      <SettingGroup title={text.simulatorsGroup} surface={false}>
         <PilotCard>
           <PilotSimulators
             fields={draft}
@@ -203,7 +203,7 @@ export function Account() {
           {t("pilot.save")}
         </Button>
       </PilotSaveBar>
-      <SettingGroup number={4} title={text.accountGroup} surface={false}>
+      <SettingGroup title={text.accountGroup} surface={false}>
         <PilotCard>
           <PilotAccountLink onOpen={() => navigate("account")} />
         </PilotCard>

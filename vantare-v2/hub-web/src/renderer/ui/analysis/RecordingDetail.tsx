@@ -34,7 +34,6 @@ import {
   analysisText as t,
 } from "../../i18n/analysis.es";
 import { Badge, Card } from "../Data";
-import { TrackedCaps } from "../TrackedCaps";
 import { RecordingChart } from "./RecordingChart";
 import { SectorCells } from "./SectorCells";
 import { SessionTrack, SessionVehicle } from "./SessionIdentity";
@@ -300,7 +299,7 @@ export function AnalysisLaps({
             )}
           </div>
           <div className="v-an-laps-card">
-            <Card title={<TrackedCaps>{t.laps}</TrackedCaps>}>
+            <Card title={t.laps}>
               <div className="v-an-tablewrap">
                 <table
                   className={`v-table v-an-table v-an-laps${sectors ? " v-an-laps--sectors" : ""}`}

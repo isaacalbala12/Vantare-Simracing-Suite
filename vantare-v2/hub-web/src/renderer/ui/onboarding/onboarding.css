@@ -63,7 +63,6 @@
   color: var(--text-3);
   font-size: calc(10.9 * var(--ob-unit));
   font-weight: 600;
-  letter-spacing: calc(1.5 * var(--ob-unit));
 }
 .v-ob-duration > span:first-child {
   width: calc(14 * var(--ob-unit));
@@ -93,7 +92,7 @@
 .v-ob-copy h1 {
   margin: 0;
   white-space: pre-line;
-  font-family: var(--font-display);
+  font-family: var(--font-sans);
   font-size: calc(76 * var(--ob-unit));
   line-height: 0.9;
   font-weight: 600;
@@ -236,7 +235,6 @@
   color: var(--text-3);
   font-size: calc(9.6 * var(--ob-unit));
   font-weight: 700;
-  letter-spacing: calc(1.7 * var(--ob-unit));
 }
 .v-ob-assistant-label > span[aria-hidden="true"] {
   width: calc(7 * var(--ob-unit));
@@ -511,7 +509,7 @@
   top: calc(180 * var(--ob-unit));
   color: var(--ob-raw-000000);
   opacity: 0.15;
-  font-family: var(--font-display);
+  font-family: var(--font-sans);
   font-size: calc(300 * var(--ob-unit));
   font-weight: 600;
   line-height: 0.9;
@@ -525,7 +523,6 @@
   background: color-mix(in srgb, var(--ob-raw-000000) 40%, transparent);
   font-size: calc(10.88 * var(--ob-unit));
   font-weight: 700;
-  letter-spacing: calc(1.08 * var(--ob-unit));
 }
 .v-ob-radar-art {
   display: flex;
@@ -663,7 +660,7 @@
 }
 .v-ob-kit-title {
   margin: 0;
-  font-family: var(--font-display);
+  font-family: var(--font-sans);
   font-size: calc(28 * var(--ob-unit));
   line-height: 1;
   font-weight: 600;
@@ -770,17 +767,6 @@
 .v-onboarding
   .v-ob-style[aria-pressed="true"]:is(:hover, :active):not(:disabled) {
   background: var(--ob-c-190d0e);
-}
-
-.v-ob-assistant-label .v-tracked-caps-letters {
-  gap: calc(1.7 * var(--ob-unit));
-}
-.v-ob-art-caption .v-tracked-caps-letters {
-  gap: calc(1.08 * var(--ob-unit));
-}
-
-.v-ob-duration .v-tracked-caps-letters {
-  gap: calc(1.5 * var(--ob-unit));
 }
 
 /* GPUI's hero shadow also shades these footer fills. Keep the action enabled. */

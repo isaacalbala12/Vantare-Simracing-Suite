@@ -23,7 +23,7 @@
   gap: 16px;
 }
 .v-launcher-removal h2 {
-  font: 600 24px var(--font-display);
+  font: 600 24px var(--font-sans);
   margin: 0;
 }
 .v-launcher-removal p {
@@ -35,7 +35,7 @@
 .v-launcher-catalog {
   border: 1px solid var(--line-1);
   border-radius: 14px;
-  background: var(--grad-neo);
+  background: var(--surface-1);
   overflow: hidden;
 }
 .v-launcher-catalog > header {
@@ -47,12 +47,10 @@
 }
 .v-launcher-catalog > header h2 {
   margin: 0;
-  font: 600 15px var(--font-display);
-  letter-spacing: 1.6px;
-  text-transform: uppercase;
+  font: 600 15px var(--font-sans);
 }
 .v-launcher-catalog > header > span {
-  font: 500 12px var(--font-mono);
+  font: 500 12px var(--font-sans);
   color: var(--text-3);
 }
 .v-launcher-catalog-body {

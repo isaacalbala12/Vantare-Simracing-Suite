@@ -23,10 +23,7 @@
   padding: 0;
   border: 1px solid var(--line-1);
   border-radius: 10px;
-  background: var(--grad-neo);
-  box-shadow:
-    inset 0 1px 0 var(--neo-light),
-    var(--shadow-neo);
+  background: var(--surface-1);
 }
 .v-notifications > header,
 .v-notifications-content > header,
@@ -36,7 +33,7 @@
   gap: 10px;
 }
 .v-notifications h1 {
-  font: 600 22px / 1.618 var(--font-display);
+  font: 600 22px / 1.618 var(--font-sans);
   margin: 0;
   white-space: nowrap;
 }
@@ -50,8 +47,6 @@
   border-radius: 4px;
   color: var(--text-2);
   font: 600 10.5px / 12px var(--font-sans);
-  letter-spacing: 0.7px;
-  text-transform: uppercase;
   white-space: nowrap;
 }
 :where(.v-notifications > header, .v-notifications-content > header) > button {
@@ -95,7 +90,6 @@
 }
 .v-notifications-filters .v-segment[data-pressed] {
   background: var(--surface-elevated);
-  box-shadow: inset 0 1px 0 var(--neo-light);
   border-radius: 4px;
 }
 .v-notifications-history {

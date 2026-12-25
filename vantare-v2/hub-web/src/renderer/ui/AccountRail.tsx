@@ -41,7 +41,6 @@ export function AccountRail({ value, pending, demo, act }: AccountPanelProps) {
   return (
     <div className="v-account-rail">
       <RailBlock title={text.sessionTitle} icon="key">
-        <span className="v-account-meta">{text.yourSession}</span>
         <dl>
           {rows.map(([label, content], index) => (
             <div key={label}>
@@ -56,7 +55,6 @@ export function AccountRail({ value, pending, demo, act }: AccountPanelProps) {
         {tester && license?.untilMs != null && <p>{text.renewsOnline}</p>}
       </RailBlock>
       <RailBlock title={text.devices} icon="v-monitor">
-        <span className="v-account-meta">{text.thisComputer}</span>
         <div className={`v-account-device${verified ? " is-verified" : ""}`}>
           <b>{text.pc}</b>
           <div>

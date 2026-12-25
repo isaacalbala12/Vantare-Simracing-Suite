@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import "./kit.css";
+import "./pagina.css";
 
 /** Una pantalla: ocupa todo el alto del panel y no se desliza entera. */
 export function Page({

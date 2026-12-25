@@ -63,11 +63,8 @@
   padding: 20px;
   border: 1px solid var(--line-1);
   border-radius: 10px;
-  background: var(--grad-neo);
+  background: var(--surface-1);
   /* GPUI neo_card uses Gaussian sigma 28 (CSS blur 56). */
-  box-shadow:
-    inset 0 1px var(--neo-light),
-    var(--shadow-account);
 }
 .v-testing-card h2 {
   display: flex;
@@ -78,8 +75,6 @@
   font-size: 15px;
   font-weight: 600;
   line-height: 16px;
-  letter-spacing: 1.6px;
-  text-transform: uppercase;
 }
 .v-testing-card h2 svg {
   width: 16px;

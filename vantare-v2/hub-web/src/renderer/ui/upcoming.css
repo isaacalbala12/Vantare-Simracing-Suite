@@ -18,9 +18,8 @@
 .v-upcoming-roadmap {
   border: 1px solid var(--line-1);
   border-radius: 10px;
-  background: var(--grad-neo);
+  background: var(--surface-1);
   padding: 20px;
-  box-shadow: inset 0 1px 0 var(--neo-light);
 }
 .v-upcoming-intro {
   flex: none;
@@ -99,9 +98,7 @@
   display: flex;
   gap: 10px;
   align-items: center;
-  font: 600 15px / 15px var(--font-display);
-  letter-spacing: 1.6px;
-  text-transform: uppercase;
+  font: 600 15px / 15px var(--font-sans);
 }
 
 .v-upcoming-preview {
@@ -161,16 +158,10 @@
 .v-upcoming-intro,
 .v-upcoming-features section,
 .v-upcoming-roadmap {
-  box-shadow:
-    inset 0 1px 0 var(--neo-light),
-    var(--shadow-account);
 }
 [data-palette="classic"] .v-upcoming-intro,
 [data-palette="classic"] .v-upcoming-features section,
 [data-palette="classic"] .v-upcoming-roadmap {
-  box-shadow:
-    inset 0 1px 0 var(--neo-light),
-    var(--shadow-account-classic);
 }
 .v-shell-main:has(.v-upcoming) > .v-content-stack {
   height: 100%;

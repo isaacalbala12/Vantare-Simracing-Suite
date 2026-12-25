@@ -9,10 +9,7 @@
 .v-performance-level {
   border: 1px solid var(--line-1);
   border-radius: 10px;
-  background: var(--grad-neo);
-  box-shadow:
-    inset 0 1px 0 var(--neo-light),
-    var(--shadow-neo);
+  background: var(--surface-1);
 }
 .v-performance-card {
   padding: 20px;
@@ -31,9 +28,7 @@
   align-items: center;
   gap: 10px;
   margin: 0;
-  font: 600 15px / 15px var(--font-display);
-  letter-spacing: 1.6px;
-  text-transform: uppercase;
+  font: 600 15px / 15px var(--font-sans);
 }
 .v-performance-header h2 svg {
   width: 16px;
@@ -84,7 +79,7 @@
   justify-content: space-between;
 }
 .v-performance-level-title > span {
-  font: 400 16px / 22px var(--font-mono);
+  font: 400 16px / 22px var(--font-sans);
   color: var(--text-3);
 }
 .v-performance-meter {
@@ -183,7 +178,6 @@
 /* orbit::meta uses its font size as line height and tracks characters. */
 .v-performance .v-performance-level-title > span {
   line-height: 16px;
-  letter-spacing: 0.4px;
 }
 .v-performance .v-frequency-table [data-current] {
   background: color-mix(in srgb, var(--accent-bright) 7.843137%, transparent);

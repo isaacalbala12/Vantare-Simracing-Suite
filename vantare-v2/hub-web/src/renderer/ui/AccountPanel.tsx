@@ -19,7 +19,6 @@ import {
 import { Button } from "./Button";
 import { Avatar } from "./Data";
 import { initials } from "./initials";
-import { TrackedCaps } from "./TrackedCaps";
 import "./account-panel.css";
 export interface AccountPanelProps {
   value: AccountView;
@@ -49,6 +48,7 @@ export function AccountPanel({
   onNewsReload,
   tester = false,
   strategyOpen = false,
+  children,
 }: {
   news?: readonly ReleaseNote[];
   newsError?: string;
@@ -58,6 +58,8 @@ export function AccountPanel({
   tester?: boolean;
   // «Estrategia» is open for this tester (beta on): the host still says «soon»
   strategyOpen?: boolean;
+  /** Sesión, dispositivo y soporte, al final de la misma columna. */
+  children?: ReactNode;
 } & AccountPanelProps) {
   const actionDescription = useId();
   const purchaseDescription = useId();
@@ -241,7 +243,10 @@ export function AccountPanel({
         <section className="v-account-card">
           <h2>{text.beta}</h2>
           <p>{testerAccess ? text.betaHelpTester : text.betaHelp}</p>
-          <span className="v-account-pill">{plan}</span>
+          {/* Sin verificar, el plan ya va en la cabecera. */}
+          {verified && plan !== text.verified && (
+            <span className="v-account-pill">{plan}</span>
+          )}
           {!testerAccess && (
             <div
               className="v-account-founders"
@@ -278,7 +283,7 @@ export function AccountPanel({
       <section className="v-account-card v-account-modules">
         <h2 className="v-account-card-title">
           <Icon name="v-studio" />
-          <TrackedCaps>{text.modules}</TrackedCaps>
+          {text.modules}
         </h2>
         <p>{tester ? text.modulesHelpTester : text.modulesHelp}</p>
         <div>
@@ -312,7 +317,7 @@ export function AccountPanel({
       <section className="v-account-card">
         <h2 className="v-account-card-title">
           <Icon name="v-download" />
-          <TrackedCaps>{text.news}</TrackedCaps>
+          {text.news}
         </h2>
         {newsError ? (
           <>
@@ -336,6 +341,7 @@ export function AccountPanel({
           <p>{text.noNews}</p>
         )}
       </section>
+      {children}
     </div>
   );
 }

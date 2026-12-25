@@ -255,10 +255,10 @@ describe("public component behavior", () => {
   });
 });
 
-it("keeps tracked captions readable as complete accessible headings", () => {
+it("los títulos de grupo y de columna se leen enteros", () => {
   render(
     <>
-      <SettingGroup number={1} title="Interfaz">
+      <SettingGroup title="Interfaz">
         <p>Preferencias</p>
       </SettingGroup>
       <RailBlock title="Diagnóstico" icon="v-monitor">
@@ -266,7 +266,7 @@ it("keeps tracked captions readable as complete accessible headings", () => {
       </RailBlock>
     </>,
   );
-  expect(screen.getByRole("heading", { name: "01 Interfaz" })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Interfaz" })).toBeTruthy();
   expect(screen.getByRole("heading", { name: "Diagnóstico" })).toBeTruthy();
 });
 

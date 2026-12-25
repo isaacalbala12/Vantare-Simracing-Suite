@@ -6,7 +6,6 @@ import {
 import { Icon } from "../assets/icons/Icon";
 import { t } from "../i18n/es";
 import { updatesText as text } from "../i18n/updates.es";
-import { TrackedCaps } from "./TrackedCaps";
 import "./updates.css";
 export function UpdatesLayout({ children }: { children: ReactNode }) {
   return <div className="v-updates">{children}</div>;
@@ -90,7 +89,7 @@ export function ReleaseNews({ view }: { view: UpdatesView }) {
     <section className="v-release-news" aria-label={t("updates.notes")}>
       <h2>
         <Icon name="v-download" />
-        <TrackedCaps>{t("updates.notes")}</TrackedCaps>
+        {t("updates.notes")}
       </h2>
       <div className="v-release-news-body">
         <div className="v-release-installed">

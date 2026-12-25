@@ -9,7 +9,7 @@ export function RecordingSettings() {
   const initial = state.recordingAtStart;
   const value = state.view?.general.grabacion;
   return (
-    <SettingGroup number={2} title={t.recordingGroup}>
+    <SettingGroup title={t.recordingGroup}>
       <SettingRow label={t.record} description={t.recordHelp}>
         <Switch
           hideLabel

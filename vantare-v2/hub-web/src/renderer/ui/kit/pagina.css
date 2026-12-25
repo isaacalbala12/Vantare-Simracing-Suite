@@ -1,0 +1,84 @@
+/* Las piezas de siempre (grupos, filas, avisos) dentro de una pantalla nueva. */
+.h-page:has(.h-ajustes) > :is(.h-head, .v-callout) {
+  width: 100%;
+  max-width: 860px;
+}
+.h .v-settings-search .v-input {
+  height: auto;
+  border-radius: var(--h-radius-pill);
+}
+.h-ajustes {
+  width: 100%;
+  max-width: 860px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.h .h-note {
+  color: var(--h-text-2);
+  font-size: var(--h-small);
+}
+.h .v-setting-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.h .v-setting-group-title {
+  margin: 0;
+  color: var(--h-text);
+  font: 600 var(--h-heading) / 1.4 var(--font-sans);
+  letter-spacing: var(--h-tracking);
+  text-transform: none;
+}
+.h .v-card,
+.h .v-setting-group-card {
+  overflow: hidden;
+  border: 1px solid var(--h-border);
+  border-radius: var(--h-radius-panel);
+  background: var(--h-card);
+  box-shadow: none;
+}
+.h .v-setting-group-card > :not(.v-setting-row) {
+  margin: 10px 16px;
+}
+.h .v-setting-group .v-setting-row,
+.h .v-setting-row {
+  min-height: var(--h-row);
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--h-hair);
+}
+.h .v-setting-row:last-child {
+  border-bottom: 0;
+}
+.h .v-setting-group .v-setting-label {
+  font-size: 13.5px;
+}
+.h .v-muted,
+.h .v-setting-group .v-muted {
+  color: var(--h-text-2);
+}
+.h .v-callout {
+  padding: 12px 16px;
+  border-color: var(--h-border-strong);
+  border-radius: var(--h-radius-l);
+  background: var(--h-card);
+}
+.h .v-callout--warn {
+  border-color: var(--h-warn);
+}
+.h .v-callout--err {
+  border-color: var(--h-accent-ink);
+}
+.h .v-keycap,
+.h .v-badge,
+.h .v-pill {
+  border: 0;
+  border-radius: 6px;
+  background: var(--h-control-bg);
+  font-family: var(--font-sans);
+}
+.h textarea.v-input {
+  width: 100%;
+  min-height: 160px;
+  padding: 10px 12px;
+}

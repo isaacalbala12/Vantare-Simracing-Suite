@@ -235,7 +235,7 @@
   white-space: normal;
 }
 .v-an-number {
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   white-space: nowrap;
 }
 @container (width < 760px) {
@@ -268,13 +268,12 @@
   margin: 0 0 var(--space-1);
   line-height: var(--space-5);
   color: var(--text-3);
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   font-size: var(--text-micro);
-  text-transform: uppercase;
 }
 .v-an-heading h1 {
   margin: 0;
-  font-family: var(--font-display);
+  font-family: var(--font-sans);
   font-size: calc(var(--text-title) / 2);
   line-height: var(--space-10);
   font-weight: 600;
@@ -300,7 +299,6 @@
   line-height: var(--space-5);
   font-family: var(--font-sans);
   font-weight: 500;
-  text-transform: uppercase;
   font-size: var(--text-micro);
   color: var(--text-3);
 }
@@ -311,7 +309,7 @@
   gap: var(--space-1);
 }
 .v-an-stats strong {
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   font-size: calc(var(--text-small) * 2);
   line-height: var(--space-10);
   font-weight: 400;
@@ -342,9 +340,8 @@
 }
 .v-an-chart h2 {
   margin: 0;
-  font-family: var(--font-display);
+  font-family: var(--font-sans);
   font-size: var(--text-card-title);
-  text-transform: uppercase;
   color: var(--text-2);
 }
 .v-an-chart-help {
@@ -367,7 +364,7 @@
 .v-an-chart li {
   text-align: center;
   font-size: var(--text-micro);
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   color: var(--text-3);
 }
 .v-an-bar-lane {
@@ -402,7 +399,7 @@
   stroke-dasharray: 4 4;
 }
 .v-an-laps-card .v-card-header h2 {
-  font-family: var(--font-display);
+  font-family: var(--font-sans);
   font-size: var(--text-card-title);
 }
 .v-an-laps-card .v-card-body {
@@ -417,8 +414,7 @@
 }
 .v-an-laps .v-an-lap-column {
   height: var(--control-h);
-  font-family: var(--font-display);
-  text-transform: uppercase;
+  font-family: var(--font-sans);
   font-size: var(--text-small);
 }
 .v-an-laps .v-an-lap-label {
@@ -477,7 +473,7 @@
   gap: var(--space-5);
 }
 .v-an-technical dd {
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   overflow-wrap: anywhere;
 }
 .v-an-technical summary:focus-visible,

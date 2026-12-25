@@ -87,15 +87,3 @@ export function MailConsent({
     </div>
   );
 }
-export function PrivacyRail() {
-  return (
-    <div className="v-privacy-rail">
-      <RailBlock title={text.what} icon="v-shield">
-        <p>{text.whatHelp}</p>
-      </RailBlock>
-      <RailBlock title={text.never} icon="v-lock">
-        <p>{text.neverHelp}</p>
-      </RailBlock>
-    </div>
-  );
-}

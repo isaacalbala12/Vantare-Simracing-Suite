@@ -64,7 +64,7 @@ export function General() {
   }
   return (
     <GeneralGroups>
-      <SettingGroup number={1} title={t("general.interface")}>
+      <SettingGroup title={t("general.interface")}>
         <SettingRow
           label={t("general.language")}
           description={t("general.languageHelp")}
@@ -103,7 +103,7 @@ export function General() {
           />
         </SettingRow>
       </SettingGroup>
-      <SettingGroup number={2} title={t("general.start")}>
+      <SettingGroup title={t("general.start")}>
         <SettingRow
           label={t("general.startup")}
           description={
@@ -135,7 +135,7 @@ export function General() {
           {toggle("minimized", t("general.minimized"), view.general.minimized)}
         </SettingRow>
       </SettingGroup>
-      <SettingGroup number={3} title={t("general.overlays")}>
+      <SettingGroup title={t("general.overlays")}>
         {!view.track.exists && (
           <Callout title={t("track.waiting")}>{t("track.waitingHelp")}</Callout>
         )}
@@ -152,7 +152,7 @@ export function General() {
           />
         </SettingRow>
       </SettingGroup>
-      <SettingGroup number={4} title={t("general.notices")}>
+      <SettingGroup title={t("general.notices")}>
         <SettingRow
           label={t("general.updates")}
           description={t("general.updatesHelp")}

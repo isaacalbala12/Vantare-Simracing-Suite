@@ -6,7 +6,6 @@ import type {
 import { Icon } from "../assets/icons/Icon";
 import { roadmap as text } from "../i18n/roadmap";
 import { Tooltip } from "./Layers";
-import { TrackedCaps } from "./TrackedCaps";
 import "./roadmap.css";
 
 const lanes = ["next", "now", "done"] as const;
@@ -41,7 +40,7 @@ function Heading({
   return (
     <h2 className="v-roadmap-heading">
       <Icon name={icon} />
-      <TrackedCaps>{children}</TrackedCaps>
+      {children}
     </h2>
   );
 }

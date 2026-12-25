@@ -14,7 +14,7 @@
   padding: 20px;
   border: 1px solid var(--line-1);
   border-radius: 10px;
-  background: var(--grad-neo);
+  background: var(--surface-1);
 }
 .v-calendar-clock {
   display: flex;
@@ -37,7 +37,7 @@
 }
 .v-calendar-expired h2 {
   margin: 0;
-  font-family: var(--font-display);
+  font-family: var(--font-sans);
   font-size: 24px;
   line-height: 26px;
   font-weight: 600;
@@ -124,7 +124,7 @@
 .v-calendar-week-title h2 {
   margin: 0;
   color: var(--text-1);
-  font-family: var(--font-display);
+  font-family: var(--font-sans);
   font-size: 19px;
   font-weight: 600;
 }
@@ -147,10 +147,8 @@
   display: flex;
   align-items: center;
   padding-left: 14px;
-  font-family: var(--font-display);
+  font-family: var(--font-sans);
   font-size: 11px;
-  letter-spacing: 2px;
-  text-transform: uppercase;
   color: var(--text-caption);
 }
 .v-calendar-week-days > div {
@@ -161,15 +159,13 @@
   border-left: 1px solid var(--line-1);
 }
 .v-calendar-week-days small {
-  font-family: var(--font-display);
+  font-family: var(--font-sans);
   font-size: 11px;
-  letter-spacing: 2px;
-  text-transform: uppercase;
   line-height: 12px;
   color: var(--text-caption);
 }
 .v-calendar-week-days strong {
-  font-family: var(--font-display);
+  font-family: var(--font-sans);
   font-size: 19px;
   font-weight: 600;
   line-height: 21px;
@@ -190,16 +186,13 @@
   padding: 0 14px;
   border-bottom: 1px solid var(--line-1);
   background: var(--surface-2);
-  font-family: var(--font-display);
+  font-family: var(--font-sans);
   font-size: 11px;
-  letter-spacing: 2px;
-  text-transform: uppercase;
   color: var(--text-caption);
 }
 .v-calendar-group span {
   font-family: var(--font-sans);
   font-size: 11.5px;
-  letter-spacing: normal;
   text-transform: none;
 }
 .v-calendar-week-row {
@@ -323,7 +316,7 @@
 }
 .v-calendar-missing h2 {
   margin: 0;
-  font-family: var(--font-display);
+  font-family: var(--font-sans);
   font-size: 26px;
 }
 .v-calendar-missing p {
@@ -359,7 +352,7 @@
 }
 .v-calendar-header h1 {
   margin: 0;
-  font-family: var(--font-display);
+  font-family: var(--font-sans);
   font-size: 28px;
   line-height: 30px;
   font-weight: 600;
@@ -414,12 +407,10 @@
   gap: 10px;
   margin: 0;
   color: var(--text-1);
-  font-family: var(--font-display);
+  font-family: var(--font-sans);
   font-size: 14px;
   line-height: 18px;
   font-weight: 600;
-  letter-spacing: 2.2px;
-  text-transform: uppercase;
 }
 .v-calendar-rail h2 svg {
   width: 15px;
@@ -562,7 +553,7 @@
   text-overflow: ellipsis;
 }
 .v-calendar-alert-item b {
-  font: 600 13px / 17px var(--font-mono);
+  font: 600 13px / 17px var(--font-sans);
 }
 
 :is(.v-calendar, .v-calendar-rail) .v-button--neutral {

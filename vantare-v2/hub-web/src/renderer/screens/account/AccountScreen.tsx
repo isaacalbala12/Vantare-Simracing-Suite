@@ -9,6 +9,7 @@ import { AccountPanel } from "../../ui/AccountPanel";
 import { AccountRail } from "../../ui/AccountRail";
 import { Button } from "../../ui/Button";
 import { Callout, Skeleton } from "../../ui/Data";
+import { Page } from "../../ui/kit";
 export function AccountScreen() {
   const state = useAccount();
   const { client, hello } = useHost();
@@ -44,11 +45,8 @@ export function AccountScreen() {
       }
     : undefined;
   return (
-    <>
-      <SectionChrome
-        title={text.title}
-        rail={props ? <AccountRail {...props} /> : undefined}
-      />
+    <Page scroll>
+      <SectionChrome title={text.title} rail={false} />
       {props ? (
         <AccountPanel
           {...props}
@@ -61,7 +59,9 @@ export function AccountScreen() {
             settings?.general.analisisBeta,
           )}
           onNewsReload={() => void news.refetch()}
-        />
+        >
+          <AccountRail {...props} />
+        </AccountPanel>
       ) : state.error ? (
         <Callout title={state.error}>
           <Button onClick={state.reload}>{text.reload}</Button>
@@ -69,6 +69,6 @@ export function AccountScreen() {
       ) : (
         <Skeleton label={text.title} />
       )}
-    </>
+    </Page>
   );
 }

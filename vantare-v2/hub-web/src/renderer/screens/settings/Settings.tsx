@@ -13,17 +13,11 @@ import { AppearanceGroups } from "../../ui/AppearanceGroups";
 import { Button } from "../../ui/Button";
 import { Callout, Skeleton } from "../../ui/Data";
 import { SearchInput } from "../../ui/Forms";
-import { SectionPageHeader, StatusAnnouncement } from "../../ui/Frame";
-import { PilotRail } from "../../ui/PilotProfile";
-import { PrivacyRail } from "../../ui/PrivacyPresentation";
+import { StatusAnnouncement } from "../../ui/Frame";
+import { Page, PageHead } from "../../ui/kit";
 import { ShortcutGroups } from "../../ui/SettingActions";
 import { ActionGroup, ContentStack } from "../../ui/ShellLayout";
-import { UpdatesRailContent } from "../../ui/UpdatesRailContent";
-import { AppearanceRail } from "./AppearanceRail";
-import { DiagnosticsRail } from "./DiagnosticsRail";
-import { GeneralRail } from "./GeneralRail";
-import { PerformanceRail } from "./PerformanceRail";
-import { ShortcutsRail } from "./ShortcutsRail";
+import { SettingsExtras } from "./Extras";
 
 const Account = lazy(() =>
   import("./Account").then((module) => ({ default: module.Account })),
@@ -183,7 +177,7 @@ export function Settings() {
     : (visible[0]?.value ?? "");
   const failure = state.error?.detail.kind;
   return (
-    <ContentStack>
+    <Page scroll>
       <SectionChrome
         title={t("settings.title")}
         tabs={items.map((item) => ({
@@ -193,32 +187,9 @@ export function Settings() {
         }))}
         activeTab={selected}
         onTabChange={setTab}
-        rail={
-          selected === "account" ? (
-            <PilotRail />
-          ) : selected === "general" ? (
-            <GeneralRail
-              onUpdates={() => {
-                setSearch("");
-                setTab("updates");
-              }}
-            />
-          ) : selected === "appearance" ? (
-            <AppearanceRail />
-          ) : selected === "performance" ? (
-            <PerformanceRail />
-          ) : selected === "updates" ? (
-            <UpdatesRailContent />
-          ) : selected === "shortcuts" ? (
-            <ShortcutsRail />
-          ) : selected === "privacy" ? (
-            <PrivacyRail />
-          ) : selected === "diagnostics" ? (
-            <DiagnosticsRail />
-          ) : undefined
-        }
+        rail={false}
       />
-      <SectionPageHeader
+      <PageHead
         title={
           (
             items.find((item) => item.value === selected) ??
@@ -226,14 +197,15 @@ export function Settings() {
             items[1]
           ).label
         }
-        description={settingsDescriptions[selected || tab]}
-        search={
-          <SearchInput
-            label={t("settings.search")}
-            clearLabel={t("settings.clearSearch")}
-            value={search}
-            onChange={setSearch}
-          />
+        actions={
+          <div className="v-settings-search">
+            <SearchInput
+              label={t("settings.search")}
+              clearLabel={t("settings.clearSearch")}
+              value={search}
+              onChange={setSearch}
+            />
+          </div>
         }
       />
       <StatusAnnouncement>{`${t("settings.results")}: ${visible.length}`}</StatusAnnouncement>
@@ -310,11 +282,14 @@ export function Settings() {
         />
       ) : visible.length ? (
         <SectionPanel activeTab={selected}>
-          {visible.find((item) => item.value === selected)?.content}
+          <div className="h-ajustes">
+            {visible.find((item) => item.value === selected)?.content}
+            <SettingsExtras tab={selected} />
+          </div>
         </SectionPanel>
       ) : (
         <Callout title={t("settings.noResults")} />
       )}
-    </ContentStack>
+    </Page>
   );
 }

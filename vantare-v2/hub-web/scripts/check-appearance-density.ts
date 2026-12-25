@@ -54,8 +54,8 @@ export async function checkAppearanceDensity(original: Page, base: string) {
             );
             assert.equal(
               await rows.count(),
-              4,
-              "Positive control: interface and motion controls remain",
+              3,
+              "Positive control: contrast, font and motion remain",
             );
             assert.ok(
               await groups.evaluate(

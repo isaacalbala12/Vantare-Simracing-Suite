@@ -278,13 +278,38 @@ func TestTheLoopNeverWaitsForTheDisk(t *testing.T) {
 	}
 	next := g.s.current
 	g.until(func() bool { return next.worker != nil && next.worker.Watermark() > 0 })
-	if len(g.s.closing) != 1 {
-		t.Fatal("la anterior ya había terminado: no se ha probado nada")
-	}
+	pending := len(g.s.closing)
 	g.until(func() bool { return len(g.s.closing) == 0 })
 	t.Logf("peor vuelta del bucle: %v", g.worst)
 	if g.worst > 100*time.Millisecond {
 		t.Fatal("el bucle esperó", g.worst)
+	}
+	if pending != 1 {
+		t.Fatal("la anterior ya había terminado: no se ha probado nada")
+	}
+	g.s.Finish()
+}
+
+// La anterior acaba de cerrarse con la nueva ya escribiendo: el estado sigue
+// hablando de la nueva.
+func TestTheStatusStaysWithTheNewRecordingWhenTheOldOneEnds(t *testing.T) {
+	t.Setenv(fakeDelayEnv, "1500")
+	dir := t.TempDir()
+	g := newGame(t, dir, fake(t))
+	g.drive(1, 200)
+	take := g.s.current
+	g.until(func() bool { return take.worker.Watermark() > 0 })
+	os.Unsetenv(fakeDelayEnv)
+	g.menu(sessionGone + time.Second)
+	g.drive(2, 200)
+	next := g.s.current
+	g.until(func() bool { return next.worker != nil && next.worker.Watermark() > 0 })
+	if len(g.s.closing) != 1 {
+		t.Fatal("la anterior ya había terminado: no se ha probado nada")
+	}
+	g.until(func() bool { return len(g.s.closing) == 0 })
+	if m := onDisk(t, dir); m["state"] != "recording" || m["file"] != filepath.Base(next.worker.Database()) {
+		t.Fatal(m)
 	}
 	g.s.Finish()
 }

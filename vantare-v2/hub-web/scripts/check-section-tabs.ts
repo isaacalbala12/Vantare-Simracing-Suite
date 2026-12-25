@@ -266,6 +266,12 @@ async function otrasPantallas(browser: Browser, base: string) {
             await page.locator('[data-menu="testing"]').click();
         }
         // La escena arranca en Ajustes: sus pestañas se van al montar la otra.
+        // Análisis llega solo: esperar su pestaña, no la ausencia de las otras,
+        // que se cumple también antes de que Ajustes se haya montado.
+        if (!("nav" in item))
+          await page
+            .getByRole("tab", { name: "Vueltas", includeHidden: true })
+            .waitFor({ state: "attached" });
         await page
           .locator('.v-menu [data-tab-id="account"]')
           .waitFor({ state: "detached" });

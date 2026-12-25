@@ -61,7 +61,8 @@ export function FloatingPanel({
             className="h h-popup v-flyout"
             finalFocus={() => opener() ?? true}
           >
-            <header>
+            {/* un div: fuera de `main`, un `header` sería otra cabecera de página */}
+            <div className="v-flyout-head">
               <Popover.Title className="v-flyout-title">{title}</Popover.Title>
               <span className="v-flyout-count">{count}</span>
               {action && (
@@ -75,7 +76,7 @@ export function FloatingPanel({
                   <Glyph name="plus" size={15} />
                 </button>
               )}
-            </header>
+            </div>
             <div className="v-flyout-rows">{children}</div>
             {footer && (
               <button

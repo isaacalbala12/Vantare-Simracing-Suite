@@ -253,6 +253,7 @@ export function Sidebar({
               key={item.id}
               item={item}
               active={active === item.id}
+              expanded={collapsed && active === item.id ? floating : undefined}
               onSelect={choose}
             />
           ))}

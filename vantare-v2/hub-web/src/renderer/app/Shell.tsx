@@ -90,7 +90,6 @@ function ShellContent() {
   const attention = useAttention().filter((item) => item.needs).length;
   const race = useRace();
   const center = useNotifications();
-  const narrow = useNarrow();
   // Plegado, el menú de sección se abre flotando; y el panel de Próximas.
   const [floating, setFloating] = useState(false);
   const [upcomingOpen, setUpcoming] = useState(false);
@@ -140,6 +139,7 @@ function ShellContent() {
       ? (account.photo ?? undefined)
       : undefined;
   const ui = useUi((state) => state);
+  const narrow = useNarrow();
   const folded = ui.sidebarCollapsed || narrow;
   // En una ventana estrecha no hay sitio para desplegarlo: se abre flotando.
   const toggleMenu = () => {

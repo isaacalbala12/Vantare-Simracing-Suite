@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import type { Page } from "playwright-core";
-import { openRoadmap } from "./nav.ts";
+import { openRoadmap, sectionTab } from "./nav.ts";
 
 export async function checkRoadmapDensity(page: Page, base: string) {
   const original = page.viewportSize();
@@ -31,7 +31,7 @@ export async function checkRoadmapDensity(page: Page, base: string) {
               .first()
               .click();
           for (const tab of ["Circuito", "Tablero", "Temporada"]) {
-            await page.getByRole("tab", { name: tab, exact: true }).click();
+            await sectionTab(page, tab);
             const title = page.locator(".v-roadmap-header h1");
             assert.equal(
               await title.evaluate((node) => getComputedStyle(node).fontSize),

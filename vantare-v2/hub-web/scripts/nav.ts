@@ -34,3 +34,15 @@ export async function foldMenu(page: Page) {
     await page.keyboard.press("Control+b");
   await page.locator(".v-sidebar--collapsed").waitFor();
 }
+/** Un apartado de la sección abierta; plegado, antes se abre el menú flotante. */
+export async function sectionTab(page: Page, name: string) {
+  const tab = page.getByRole("tab", {
+    name,
+    exact: true,
+    includeHidden: true,
+  });
+  await tab.waitFor({ state: "attached" });
+  if (!(await tab.isVisible()))
+    await page.locator(".v-rail [aria-expanded]").click();
+  await tab.click();
+}

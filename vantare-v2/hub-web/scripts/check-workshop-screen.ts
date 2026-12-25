@@ -9,6 +9,7 @@ import type {
 } from "../src/contract/generated/contract";
 import type { PreviewImage } from "../src/contract/generated/preview";
 import { workshopCatalog } from "../src/mock/modules/workshop";
+import { sectionTab } from "./nav.ts";
 import { until } from "./wait-for";
 
 type Scheme = "dark" | "light";
@@ -350,7 +351,7 @@ export async function checkWorkshopScreen(
         );
         if (collapsed !== (shot === "barra-plegada"))
           await page.keyboard.press("Control+b");
-        await page.getByRole("tab", { name: "Taller", exact: true }).click();
+        await sectionTab(page, "Taller");
         const trigger = await show(page, shot);
         if (zoom === 125)
           await until(

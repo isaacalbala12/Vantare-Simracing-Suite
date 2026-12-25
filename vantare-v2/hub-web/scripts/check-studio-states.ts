@@ -213,7 +213,17 @@ export async function checkStudioComposition(parent: Page, base: string) {
                 async () =>
                   Math.abs(
                     ((await sidebar.boundingBox())?.width ?? 0) -
-                      (expanded ? 212 : 56),
+                      // Tira de 70; desplegado, además el menú y su margen.
+                      (expanded
+                        ? 78 +
+                          Math.min(
+                            280,
+                            Math.max(
+                              232,
+                              (page.viewportSize()?.width ?? 0) * 0.3 - 152,
+                            ),
+                          )
+                        : 70),
                   ) < 1,
                 5000,
                 "Studio sidebar settled",

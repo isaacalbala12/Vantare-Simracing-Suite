@@ -229,6 +229,9 @@
   font: 500 14px / 1.4 var(--font-sans);
   text-align: left;
 }
+.h .v-menu-search kbd {
+  color: var(--h-text);
+}
 .v-menu-search:hover {
   color: var(--h-text);
 }
@@ -348,6 +351,9 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.v-account-link[aria-current="page"] small {
+  color: var(--h-text);
 }
 .v-account-text small {
   color: var(--h-text-2);
@@ -548,4 +554,26 @@
 .v-shell:has(.v-menu [data-flyout-trigger][aria-expanded="true"])
   .v-content-stack {
   opacity: 0.35;
+}
+/* A 720 de alto no sobra nada: barra más baja y menos margen. */
+@media (max-height: 759px) {
+  .v-shell {
+    --h-topbar: 44px;
+  }
+  .v-shell-main:has(.h-page) {
+    padding-block: 12px;
+  }
+}
+/* El lienzo de Studio recupera en margen el ancho que se lleva la tira. */
+.v-shell:has(.v-studio-focus-layout[data-view="canvas"]) {
+  --h-menu: 224px;
+}
+.v-shell:has(.v-studio-focus-layout[data-view="canvas"]) .v-shell-column {
+  margin-right: 4px;
+}
+/* A 1280 el margen lateral vuelve a 20: con 24 Estrategia se sale. */
+@media (max-width: 1359px) {
+  .v-shell {
+    --h-gutter: 20px;
+  }
 }

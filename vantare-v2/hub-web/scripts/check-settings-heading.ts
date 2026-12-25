@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import type { Page } from "playwright-core";
+import { sectionTab } from "./nav.ts";
 
 /**
  * Ajustes: el buscador no puede tapar el subtítulo de la sección (#2633).
@@ -32,7 +33,9 @@ export async function checkSettingsHeading(page: Page, base: string) {
     for (const [width, height] of sizes) {
       await page.setViewportSize({ width, height });
       await page.goto(`${base}?escena=ajustes-con-diseno`);
-      await page.getByRole("tab", { name: "General", exact: true }).waitFor();
+      await page
+        .getByRole("tab", { name: "General", exact: true, includeHidden: true })
+        .waitFor({ state: "attached" });
       const sidebar = page.locator(".v-sidebar");
       if (
         await sidebar.evaluate((node) =>
@@ -51,7 +54,7 @@ export async function checkSettingsHeading(page: Page, base: string) {
           document.documentElement.dataset.scheme = value;
         }, scheme);
         for (const tab of tabs) {
-          await page.getByRole("tab", { name: tab, exact: true }).click();
+          await sectionTab(page, tab);
           await page.getByRole("tabpanel").waitFor();
           const geometry = await page
             .locator(".v-settings-heading")

@@ -12,6 +12,10 @@
   justify-content: space-between;
   gap: 12px;
 }
+.v-testing-heading > button {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
 .v-testing-heading h1 {
   margin: 0;
   font-family: Rajdhani, sans-serif;
@@ -36,10 +40,6 @@
   }
   .v-testing-heading p {
     display: none;
-  }
-  .v-testing-heading > button {
-    white-space: nowrap;
-    flex-shrink: 0;
   }
 }
 .v-testing-toolbar {

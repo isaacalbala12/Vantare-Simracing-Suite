@@ -45,7 +45,11 @@ export async function checkStudioTrackComposition(parent: Page, base: string) {
                 Math.abs(
                   (await nav.evaluate((node) =>
                     Number.parseFloat(getComputedStyle(node).width),
-                  )) - (expanded ? 212 : 56),
+                  )) -
+                    // Por debajo de 1100 px el menú solo se abre flotando.
+                    (expanded && width >= 1100
+                      ? 78 + Math.min(280, Math.max(232, width * 0.3 - 152))
+                      : 70),
                 ) < 1,
               5000,
               "Studio sidebar settled",

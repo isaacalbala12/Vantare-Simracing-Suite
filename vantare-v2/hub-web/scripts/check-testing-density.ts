@@ -10,9 +10,8 @@ export async function checkTestingDensity(page: Page, base: string) {
     ]) {
       await page.setViewportSize({ width, height });
       await page.goto(`${base}?escena=testing-tester-reference`);
-      await page
-        .getByRole("button", { name: "Pruebas y novedades", exact: true })
-        .click();
+      await page.locator('[data-nav="home"]').click();
+      await page.locator('[data-menu="testing"]').click();
       await page.locator(".v-testing-summary").waitFor();
       for (const scheme of ["dark", "light"]) {
         await page.evaluate((value) => {

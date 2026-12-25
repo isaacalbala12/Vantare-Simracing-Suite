@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { useUi } from "../../app/UiState";
 import { studioText as t } from "../../i18n/studio";
 import { canvasText } from "../../i18n/studio-canvas";
@@ -36,11 +36,14 @@ export function StudioFocus() {
   const navigate = useUi((value) => value.navigate);
   const canvasSidebar = useUi((value) => value.canvasSidebar);
   const listCollapsed = useUi((value) => value.studioListCollapsed);
+  // El menú de sección se pliega para el lienzo y, sin sitio, en todo Studio.
+  const tight = useTight();
+  const folds = state.canvasMode || tight;
   useEffect(() => {
-    if (!state.canvasMode) return;
+    if (!folds) return;
     canvasSidebar(true);
     return () => canvasSidebar(false);
-  }, [state.canvasMode, canvasSidebar]);
+  }, [folds, canvasSidebar]);
   return (
     <div className="v-studio-focus">
       <div
@@ -159,5 +162,18 @@ export function StudioFocus() {
         </div>
       </div>
     </div>
+  );
+}
+
+/** Por debajo de 1360 px Studio no cabe junto al menú de sección. */
+const tightQuery = "(max-width: 1359px)";
+function useTight() {
+  return useSyncExternalStore(
+    (change) => {
+      const media = window.matchMedia?.(tightQuery);
+      media?.addEventListener("change", change);
+      return () => media?.removeEventListener("change", change);
+    },
+    () => window.matchMedia?.(tightQuery).matches ?? false,
   );
 }

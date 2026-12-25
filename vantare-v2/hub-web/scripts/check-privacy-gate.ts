@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "playwright-core";
 import { privacyGateText as text } from "../src/renderer/i18n/privacy-gate.es.ts";
+import AxeBuilder from "./axe.ts";
 import { until } from "./wait-for.ts";
 
 export async function checkPrivacyGate(

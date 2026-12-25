@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "playwright-core";
 import { accountLimits } from "../src/contract/generated/account.ts";
 import { accessText as text } from "../src/renderer/i18n/access.es.ts";
 import { windowText } from "../src/renderer/i18n/window.es.ts";
+import AxeBuilder from "./axe.ts";
 import { accessScenes } from "./visual-diff/access.ts";
 import { until } from "./wait-for.ts";
 export async function checkAccessGate(

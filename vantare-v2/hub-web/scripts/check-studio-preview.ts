@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import AxeBuilder from "@axe-core/playwright";
 import type { Browser, Page } from "playwright-core";
 import tokens from "../design/tokens.json";
 import { studioText } from "../src/renderer/i18n/studio";
+import AxeBuilder from "./axe.ts";
 import { until } from "./wait-for";
 
 const text = studioText.preview;

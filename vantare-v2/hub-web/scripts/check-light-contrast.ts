@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "playwright-core";
+import AxeBuilder from "./axe.ts";
 import { visualScenes } from "./visual-diff/scenes.ts";
 
 export const contrastScenes = [

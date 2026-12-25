@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import AxeBuilder from "@axe-core/playwright";
 import { chromium } from "playwright-core";
 import { pilotLimits } from "../src/contract/generated/contract.ts";
 import { t } from "../src/renderer/i18n/es.ts";
 import { pilotText } from "../src/renderer/i18n/pilot.es.ts";
+import AxeBuilder from "./axe.ts";
 import { checkPhotoRejection } from "./check-photo-rejection.ts";
 import { toggleTheme } from "./nav.ts";
 import { until } from "./wait-for.ts";

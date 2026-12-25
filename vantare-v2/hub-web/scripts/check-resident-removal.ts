@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "playwright-core";
 import { residentOrderReceiptTimeoutMs } from "../src/contract/generated/launcher_resident.ts";
 import { removalText as text } from "../src/renderer/i18n/launcher-removal.ts";
 import { removalFinishedWaitMs } from "../src/renderer/screens/launcher/resident-removal-model.ts";
+import AxeBuilder from "./axe.ts";
 import { openProfileRemovalWithKeyboard } from "./check-dialog-safety.ts";
 import {
   assertControlCaption,

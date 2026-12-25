@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import AxeBuilder from "@axe-core/playwright";
 import type { Locator, Page } from "playwright-core";
 import type {
   CoreStatus,
@@ -9,6 +8,7 @@ import type {
 } from "../src/contract/generated/contract";
 import type { PreviewImage } from "../src/contract/generated/preview";
 import { workshopCatalog } from "../src/mock/modules/workshop";
+import AxeBuilder from "./axe.ts";
 import { sectionTab } from "./nav.ts";
 import { until } from "./wait-for";
 

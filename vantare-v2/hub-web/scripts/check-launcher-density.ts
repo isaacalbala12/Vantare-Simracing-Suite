@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "playwright-core";
+import AxeBuilder from "./axe.ts";
 import { openLauncher, openProfilesPanel } from "./nav";
 
 /** CSS must be exercised by Chromium; jsdom does not evaluate these media rules. */

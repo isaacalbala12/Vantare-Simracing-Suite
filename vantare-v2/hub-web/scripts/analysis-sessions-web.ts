@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import AxeBuilder from "@axe-core/playwright";
 import type { Locator, Page } from "playwright-core";
 import { analysisQaNow } from "../src/mock/analysis-scenes.ts";
 import { analysisText as t } from "../src/renderer/i18n/analysis.es.ts";
 import { comparisonText } from "../src/renderer/i18n/comparison.es.ts";
 import { assertFits, openAnalysis, toRecordings } from "./analysis-open.ts";
+import AxeBuilder from "./axe.ts";
 import { press, visible } from "./wait-for.ts";
 
 async function assertSessionColumns(table: Locator) {

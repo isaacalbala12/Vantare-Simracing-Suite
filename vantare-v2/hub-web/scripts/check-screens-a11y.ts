@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "playwright-core";
+import AxeBuilder from "./axe.ts";
 import { openCalendar } from "./calendar-steps.ts";
 import { openLauncher, openRoadmap } from "./nav";
 import { accountScenes } from "./visual-diff/account.ts";

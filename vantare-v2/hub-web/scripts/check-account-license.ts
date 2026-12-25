@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
-import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "playwright-core";
 import { accessText } from "../src/renderer/i18n/access.es.ts";
 import {
   foundersCopy,
   accountText as text,
 } from "../src/renderer/i18n/account.es.ts";
+import AxeBuilder from "./axe.ts";
 
 /**
  * Account/license QA scenes of the simulated Hub (mock/modules/account-license.ts):

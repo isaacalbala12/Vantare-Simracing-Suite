@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import AxeBuilder from "@axe-core/playwright";
 import { chromium } from "playwright-core";
 import { t } from "../src/renderer/i18n/es";
+import AxeBuilder from "./axe.ts";
 import { toggleTheme } from "./nav.ts";
 import { until } from "./wait-for.ts";
 import { webQaPreview } from "./web-qa";

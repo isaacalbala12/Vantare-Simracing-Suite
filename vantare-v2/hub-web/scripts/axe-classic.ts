@@ -1,5 +1,5 @@
-import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "playwright-core";
+import AxeBuilder from "./axe.ts";
 
 // axe en modo clásico (`setLegacyMode(true)`): mismas reglas y mismo contexto,
 // pero el análisis corre dentro de la página sin el viaje de resultados

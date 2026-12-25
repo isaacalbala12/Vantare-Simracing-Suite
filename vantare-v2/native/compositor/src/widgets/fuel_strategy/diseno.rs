@@ -272,6 +272,16 @@ fn centro(o: &Obra) -> Vec<Value> {
             "#111111",
         ),
     ]);
+    // El número de stint, en el hueco que la tira le deja.
+    hijos.push(linea(
+        o,
+        "stint",
+        "{stint}",
+        [X, 55.0, tira::NUMERO as f32 - 4.0, 12.0],
+        letra(o, 500, 10.0, 12.0),
+        TENUE,
+        "inicio",
+    ));
     for (id, campo, alinear) in [("motivo", "{motivo}", "inicio"), ("edad", "{edad}", "fin")] {
         hijos.push(linea(
             o,

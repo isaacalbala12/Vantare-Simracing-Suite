@@ -455,7 +455,7 @@ fn gratis_ensena_la_respuesta_y_los_recursos_y_nada_de_pago() {
         (&m["comb_nivel"], &m["ene_nivel"]),
         (&"47,7 L".into(), &"57,0 %".into())
     );
-    for campo in ["linea_izq", "linea_der", "motivo", "edad"] {
+    for campo in ["linea_izq", "linea_der", "motivo", "edad", "stint"] {
         assert_eq!(m[campo], "", "{campo}");
     }
     for campo in ["apagadas", "quedan", "ventana", "sin_gasolina", "ahora"] {
@@ -534,7 +534,7 @@ fn sin_derecho_nada_de_pago_llega_al_modelo() {
             let m = a.modelo(foto, en(0.0));
             assert_eq!(m, b.modelo(&otro_pago(foto.clone()), en(0.0)), "foto {i}");
             assert!(m["talla"].as_str().expect("talla").starts_with("gratis"));
-            for campo in ["linea_izq", "linea_der", "motivo", "edad"] {
+            for campo in ["linea_izq", "linea_der", "motivo", "edad", "stint"] {
                 assert_eq!(m[campo], "", "foto {i}: {campo}");
             }
             for campo in [
@@ -672,6 +672,7 @@ fn parada(vuelta: u32, hechas: u32, primera: u32, ultima: u32, se_acaba: Option<
             ultima,
             se_acaba,
         },
+        numero: false,
     }
     .puntos()
 }
@@ -727,7 +728,7 @@ fn sin_la_posicion_en_la_vuelta_no_se_pinta_el_relleno() {
 
 #[test]
 fn sin_las_vueltas_del_stint_la_tira_empieza_en_la_que_va() {
-    let mut foto = carrera();
+    let mut foto = sin_numero(carrera());
     jugador(&mut foto).stint.laps = Quality::Unavailable;
     let m = es(&foto);
     let gris = cuadrados(&puntos(&m, "quedan"));
@@ -745,6 +746,7 @@ fn llegando_van_la_bandera_y_las_que_sobran_con_su_fraccion() {
             ultima: 39,
             sobran: 2.3,
         },
+        numero: false,
     }
     .puntos();
     assert_eq!(cuadrados(&p.verdes_hechas).len(), 10);
@@ -778,6 +780,7 @@ fn un_stint_largo_cabe_siempre() {
                         ultima: vueltas,
                         sobran: 3.4,
                     },
+                    numero: false,
                 }
                 .puntos(),
             ];
@@ -865,6 +868,134 @@ fn si_cambia_el_recurso_que_manda_el_punto_le_sigue() {
         c.iter().map(|(a, b)| b - a).sum::<f32>()
     };
     assert!(rojo(&b) < rojo(&a), "{} y {}", rojo(&a), rojo(&b));
+}
+
+// ---- El número de stint ----------------------------------------------------
+
+/// Con las paradas hechas que se digan.
+fn con_paradas(mut foto: Snapshot, paradas: Quality<u32>) -> Snapshot {
+    let coche = jugador(&mut foto).car;
+    for c in &mut foto.state.cars {
+        if c.id == coche {
+            c.pit_stops = paradas;
+        }
+    }
+    foto
+}
+
+fn sin_numero(foto: Snapshot) -> Snapshot {
+    con_paradas(foto, Quality::Unavailable)
+}
+
+/// Los cuadrados de todos los colores, de izquierda a derecha.
+fn tira_entera(m: &Value) -> Vec<(f32, f32)> {
+    let mut todos: Vec<_> = [
+        "apagadas",
+        "quedan",
+        "ventana",
+        "sin_gasolina",
+        "verdes_hechas",
+        "verdes",
+        "verdes_sobran",
+    ]
+    .iter()
+    .flat_map(|campo| cuadrados(&puntos(m, campo)))
+    .collect();
+    todos.sort_by(|a, b| a.0.total_cmp(&b.0));
+    todos
+}
+
+fn extremos(m: &Value) -> (f32, f32) {
+    tira_entera(m)
+        .iter()
+        .fold((f32::MAX, f32::MIN), |(a, b), c| (a.min(c.0), b.max(c.1)))
+}
+
+#[test]
+fn el_numero_de_stint_va_delante_de_la_tira_y_le_quita_solo_su_hueco() {
+    for foto in [carrera(), consejo(llega)] {
+        let sin = es(&sin_numero(foto.clone()));
+        assert_eq!(sin["stint"], "");
+        let (izquierda, derecha) = extremos(&sin);
+        cerca(izquierda, 2.0);
+        for (paradas, texto) in [(0, "S1"), (1, "S2"), (11, "S12"), (98, "S99")] {
+            let foto = con_paradas(foto.clone(), Quality::Reliable(paradas));
+            let m = es(&foto);
+            assert_eq!(m["stint"], texto);
+            assert_eq!(ingles(&foto)["stint"], texto);
+            let (a, b) = extremos(&m);
+            cerca(a, 2.0 + 23.0);
+            cerca(b, f64::from(derecha));
+        }
+        // Con tres cifras no cabe: como si no se supiera.
+        assert_eq!(es(&con_paradas(foto, Quality::Reliable(99))), sin);
+    }
+}
+
+#[test]
+fn donde_no_hay_tira_no_hay_numero_de_stint() {
+    for (caso, foto) in [
+        ("entra", consejo(|s| s.alert = Alert::Now)),
+        ("aviso", consejo(|s| s.reason = Reason::Rain)),
+        ("sin veredicto", consejo(|s| s.verdict = Verdict::None)),
+        ("repostando", llego()[5].clone()),
+        ("práctica", de_sesion(carrera(), SessionKind::Practice)),
+        ("esperando", Snapshot::default()),
+    ] {
+        assert_eq!(es(&foto)["stint"], "", "{caso}");
+    }
+    let foto = con_paradas(carrera(), Quality::Reliable(11));
+    assert_eq!(gratis(&foto, Language::Es).0["stint"], "");
+}
+
+/// El rectángulo de la capa que pinta un texto, en píxeles del panel.
+fn sitio(lote: &Lote, texto: &str) -> (f32, f32) {
+    let id = lote
+        .operaciones
+        .iter()
+        .find_map(|o| match o {
+            Operacion::Pintar { id, dibujos } => dibujos
+                .iter()
+                .any(|d| matches!(d, Dibujo::Texto { texto: t, .. } if t == texto))
+                .then_some(*id),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("«{texto}» no se pinta"));
+    lote.operaciones
+        .iter()
+        .find_map(|o| match o {
+            Operacion::Colocar { id: i, rect } if *i == id => Some((rect.x, rect.ancho)),
+            _ => None,
+        })
+        .expect("colocado")
+}
+
+#[test]
+fn el_numero_de_stint_cabe_y_la_tira_no_lo_pisa_con_ningun_zoom() {
+    let medidor = Texto::nuevo(Fuentes::Paquete).expect("DirectWrite");
+    let foto = con_paradas(carrera(), Quality::Reliable(87));
+    // Sin vueltas hechas la primera es la que va: su borde es lo que más sale.
+    let mut primera = foto.clone();
+    jugador(&mut primera).stint.laps = Quality::Unavailable;
+    for zoom in [1.0, 1.25, 1.5] {
+        for foto in [&foto, &primera] {
+            let mut w = widget(&vantare("standard"), Language::Es);
+            let m = w.modelo(foto, Momento { zoom, ..en(0.0) });
+            let lote = Escena::nueva(w.receta(zoom).expect("receta").receta)
+                .actualizar(&m, Instante(0.0), &medidor)
+                .expect("escena");
+            let (x, ancho) = sitio(&lote, "S88");
+            let letras = mide(&lote, "S88", &medidor);
+            assert!(letras <= ancho, "{zoom}: {letras} en {ancho}");
+            // La tira va 2 puntos antes del margen de 11; su borde sobresale 1,5.
+            let mut puntos_x = extremos(&m).0;
+            for p in puntos(&m, "ahora").chunks(2) {
+                puntos_x = puntos_x.min(p[0] - 0.75);
+            }
+            let tira = (9.0 + puntos_x) * zoom;
+            assert!(x + letras < tira, "{zoom}: {} y {tira}", x + letras);
+        }
+    }
 }
 
 // ---- Que quepa --------------------------------------------------------------

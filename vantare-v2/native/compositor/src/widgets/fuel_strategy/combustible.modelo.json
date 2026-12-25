@@ -24,6 +24,7 @@
     "edad": "texto",
     "carga_barra": "bool",
     "carga_largo": "numero",
+    "stint": "texto",
     "apagadas": "puntos",
     "quedan": "puntos",
     "ventana": "puntos",

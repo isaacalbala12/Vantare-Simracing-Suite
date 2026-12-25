@@ -167,7 +167,7 @@ fn vacio() -> Value {
         "frase1": "", "frase2": "", "frase_sola": true, "atenuado": false,
         "hay_confianza": false, "confianza": "baja",
         "linea_izq": "", "linea_der": "", "motivo": "", "edad": "",
-        "carga_barra": false, "carga_largo": 0,
+        "carga_barra": false, "carga_largo": 0, "stint": "",
     });
     poner(
         &mut m,
@@ -626,15 +626,19 @@ fn tira(
         .as_ref()
         .and_then(|p| p.stint.laps.current().copied())
         .unwrap_or(0);
+    // Más de dos cifras no caben; sin número, la tira ocupa todo.
+    let stint = board.stint.number.filter(|n| *n < 100);
     let p = Tira {
         vuelta,
         hechas,
         meta,
+        numero: stint.is_some(),
     }
     .puntos();
     poner(
         m,
         json!({
+            "stint": stint.map_or_else(String::new, |n| format!("S{n}")),
             "apagadas": p.apagadas, "quedan": p.quedan, "ventana": p.ventana,
             "sin_gasolina": p.sin_gasolina, "verdes_hechas": p.verdes_hechas,
             "verdes": p.verdes, "verdes_sobran": p.verdes_sobran, "ahora": p.ahora,

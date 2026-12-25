@@ -8,7 +8,16 @@ export function assertRendererIsolation(result: {
   assert.equal(result.node, "undefined", "Node leaked into the renderer");
   assert.deepEqual(
     [...result.bridge].sort(),
-    ["connect", "mounted", "photos", "platform", "reviewTrust", "viewport"],
+    [
+      "connect",
+      "mounted",
+      "onPlace",
+      "photos",
+      "place",
+      "platform",
+      "reviewTrust",
+      "viewport",
+    ],
     "Unexpected public preload surface",
   );
 }

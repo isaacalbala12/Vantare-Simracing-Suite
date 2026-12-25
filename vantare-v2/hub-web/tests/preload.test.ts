@@ -41,7 +41,9 @@ describe("preload connection", () => {
     expect(bridge.sort()).toEqual([
       "connect",
       "mounted",
+      "onPlace",
       "photos",
+      "place",
       "platform",
       "reviewTrust",
       "viewport",

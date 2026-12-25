@@ -215,7 +215,6 @@
   padding: 0 7px 0 5px;
   border-radius: var(--radius-pill);
   background: var(--surface-panel);
-  backdrop-filter: blur(6px);
   border: 1px solid var(--edge);
   font-size: 10.5px;
   font-weight: 600;

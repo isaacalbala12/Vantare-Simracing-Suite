@@ -139,6 +139,7 @@
 :root[data-palette="vantare"][data-scheme] .v-onboarding {
   --accent: var(--h-start);
   --ob-c-d80000: var(--h-start);
+  --ob-c-7a0b15: color-mix(in oklch, var(--h-start) 70%, black);
 }
 [data-palette="vantare"][data-scheme="dark"] {
   --h-bg: oklch(0.2039 0.0025 248);

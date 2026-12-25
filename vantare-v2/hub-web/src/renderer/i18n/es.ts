@@ -388,9 +388,6 @@ export const settingsText = {
   "appearance.mono": "Mono",
   "appearance.contrast": "Contraste",
   "appearance.contrastHelp": "Legibilidad del texto secundario y los bordes",
-  "appearance.opacity": "Opacidad del cristal",
-  "appearance.opacityHelp":
-    "Avisos flotantes; menús, tarjetas, barras y diálogos opacos",
   "appearance.font": "Fuente de interfaz",
   "appearance.fontHelp": "Menús, controles y textos",
   "appearance.monoFont": "Fuente monoespaciada",

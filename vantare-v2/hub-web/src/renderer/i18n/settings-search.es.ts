@@ -6,7 +6,7 @@ export const settingsSearchTerms: Readonly<Record<string, string>> = {
   general:
     "aplicación zoom idioma densidad inicio windows minimizado avisos notificaciones widgets unidades métrico imperial overlays ocultar fuera de pista garaje boxes pausa replay",
   appearance:
-    "paleta grafito carmín harness noche le mans piedra cálida contraste opacidad cristal fuentes",
+    "paleta grafito carmín harness noche le mans piedra cálida contraste fuentes",
   performance:
     "máximo alto equilibrado ahorro mínimo personalizado cadencia widgets hz frecuencia",
   updates: "versión instalada canal novedades stable testers nightly rollback",

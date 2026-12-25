@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import {
   contrastRange,
-  glassOpacityRange,
   interfaceFonts,
   monoFonts,
   palettes,
@@ -15,15 +14,9 @@ import { Segmented, Select, Slider, Switch } from "../../ui/Forms";
 import { PalettePicker } from "../../ui/PalettePicker";
 import { SchemePicker } from "../../ui/SchemePicker";
 
-function AppearanceSlider({
-  field,
-  label,
-}: {
-  field: "contrast" | "glassOpacity";
-  label: string;
-}) {
+function ContrastSlider({ label }: { label: string }) {
   const state = useSettings();
-  const value = state.view?.appearance[field] ?? 100;
+  const value = state.view?.appearance.contrast ?? 100;
   const [preview, setPreview] = useState(value);
   useEffect(() => {
     if (!state.pending) setPreview(value);
@@ -34,20 +27,20 @@ function AppearanceSlider({
       hideLabel
       variant="appearance"
       value={preview}
-      min={field === "contrast" ? contrastRange[0] : glassOpacityRange[0]}
-      max={field === "contrast" ? contrastRange[1] : glassOpacityRange[1]}
+      min={contrastRange[0]}
+      max={contrastRange[1]}
       disabled={state.view?.protected || Boolean(state.error)}
       pending={state.pending}
       onChange={(value) => {
         setPreview(value);
         if (state.view)
           applyAppearance(
-            { ...state.view.appearance, [field]: value },
+            { ...state.view.appearance, contrast: value },
             state.view.general.density,
             state.view.zoom,
           );
       }}
-      onValueCommitted={(value) => state.update({ field, value })}
+      onValueCommitted={(value) => state.update({ field: "contrast", value })}
     />
   );
 }
@@ -106,16 +99,7 @@ export function Appearance() {
           label={t("appearance.contrast")}
           description={t("appearance.contrastHelp")}
         >
-          <AppearanceSlider field="contrast" label={t("appearance.contrast")} />
-        </SettingRow>
-        <SettingRow
-          label={t("appearance.opacity")}
-          description={t("appearance.opacityHelp")}
-        >
-          <AppearanceSlider
-            field="glassOpacity"
-            label={t("appearance.opacity")}
-          />
+          <ContrastSlider label={t("appearance.contrast")} />
         </SettingRow>
         <SettingRow
           label={t("appearance.font")}

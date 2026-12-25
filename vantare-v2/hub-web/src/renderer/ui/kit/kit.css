@@ -271,7 +271,7 @@
 }
 
 /* botones */
-.h .v-button {
+:is(.h, .v-dialog, .v-toast, .v-notifications) .v-button {
   min-width: 0;
   min-height: var(--h-button);
   padding: 0 13px;
@@ -290,64 +290,71 @@
   transition: none;
 }
 /* En claro, un borde que se distinga del panel (tarea 2446). */
-[data-scheme="light"] .h .v-button--neutral {
+[data-scheme="light"]
+  :is(.h, .v-dialog, .v-toast, .v-notifications)
+  .v-button--neutral {
   border-color: var(--control-edge);
 }
-.h .v-button-label {
+:is(.h, .v-dialog, .v-toast, .v-notifications) .v-button-label {
   gap: 7px;
 }
-.h .v-button:hover:not(:disabled):not([aria-disabled="true"]) {
+:is(.h, .v-dialog, .v-toast, .v-notifications)
+  .v-button:hover:not(:disabled):not([aria-disabled="true"]) {
   background: var(--h-control-hover);
 }
-.h .v-button:active:not(:disabled):not([aria-disabled="true"]) {
+:is(.h, .v-dialog, .v-toast, .v-notifications)
+  .v-button:active:not(:disabled):not([aria-disabled="true"]) {
   background: var(--h-control-hover);
 }
-.h .v-button--ghost {
+:is(.h, .v-dialog, .v-toast, .v-notifications) .v-button--ghost {
   padding: 0 9px;
   border-color: transparent;
   background: transparent;
   color: var(--h-text-2);
 }
-.h .v-button--ghost:hover:not(:disabled):not([aria-disabled="true"]) {
+:is(.h, .v-dialog, .v-toast, .v-notifications)
+  .v-button--ghost:hover:not(:disabled):not([aria-disabled="true"]) {
   background: var(--h-control-bg);
   color: var(--h-text);
 }
-.h .v-button--primary {
+:is(.h, .v-dialog, .v-toast, .v-notifications) .v-button--primary {
   border-color: transparent;
   background: var(--h-start);
   color: var(--h-on-start);
   font-size: 14px;
   font-weight: 700;
 }
-.h .v-button--primary:hover:not(:disabled):not([aria-disabled="true"]) {
+:is(.h, .v-dialog, .v-toast, .v-notifications)
+  .v-button--primary:hover:not(:disabled):not([aria-disabled="true"]) {
   background: var(--h-start-hover);
 }
-.h .v-button--strong {
+:is(.h, .v-dialog, .v-toast, .v-notifications) .v-button--strong {
   border-color: transparent;
   background: var(--h-text);
   color: var(--h-panel);
 }
-.h .v-button--strong:hover:not(:disabled):not([aria-disabled="true"]) {
+:is(.h, .v-dialog, .v-toast, .v-notifications)
+  .v-button--strong:hover:not(:disabled):not([aria-disabled="true"]) {
   background: color-mix(in srgb, var(--h-text) 88%, var(--h-panel));
 }
-.h .v-button--danger {
+:is(.h, .v-dialog, .v-toast, .v-notifications) .v-button--danger {
   background: transparent;
   color: var(--h-accent-ink);
 }
-.h .v-button--sm {
+:is(.h, .v-dialog, .v-toast, .v-notifications) .v-button--sm {
   min-height: var(--h-button-s);
   padding: 0 10px;
   font-size: var(--h-small);
 }
-.h .v-button--sm.v-button--ghost {
+:is(.h, .v-dialog, .v-toast, .v-notifications) .v-button--sm.v-button--ghost {
   padding: 0 7px;
 }
-.h .v-button--lg {
+:is(.h, .v-dialog, .v-toast, .v-notifications) .v-button--lg {
   min-height: var(--h-button-l);
   padding: 0 18px;
   font-size: 15px;
 }
-.h .v-button.h-menu-only {
+:is(.h, .v-dialog, .v-toast, .v-notifications) .v-button.h-menu-only {
   width: var(--h-button);
   padding: 0;
 }
@@ -355,16 +362,20 @@
 .h-joined {
   display: flex;
 }
-.h .h-joined > .v-button:first-child {
+:is(.h, .v-dialog, .v-toast, .v-notifications)
+  .h-joined
+  > .v-button:first-child {
   flex: 1;
   border-radius: var(--h-radius-pill) 0 0 var(--h-radius-pill);
 }
-.h .h-joined > .v-button:last-child {
+:is(.h, .v-dialog, .v-toast, .v-notifications)
+  .h-joined
+  > .v-button:last-child {
   width: 38px;
   border-radius: 0 var(--h-radius-pill) var(--h-radius-pill) 0;
   border-left: 1px solid color-mix(in srgb, black 22%, transparent);
 }
-.h kbd {
+:is(.h, .v-dialog, .v-toast, .v-notifications) kbd {
   padding: 3px 5px;
   border: 0;
   border-radius: 5px;
@@ -373,13 +384,13 @@
   font: 500 11px / 1 var(--font-sans);
   white-space: nowrap;
 }
-.h .v-button--primary kbd {
+:is(.h, .v-dialog, .v-toast, .v-notifications) .v-button--primary kbd {
   background: color-mix(in srgb, black 22%, transparent);
   color: inherit;
 }
 
 /* controles */
-.h .v-input {
+:is(.h, .v-dialog, .v-toast, .v-notifications) .v-input {
   min-height: calc(32px * var(--density));
   padding: 0 11px;
   border: 1px solid transparent;
@@ -389,28 +400,28 @@
   color: var(--h-text);
   font: 400 13px / 1.4 var(--font-sans);
 }
-.h .v-input::placeholder {
+:is(.h, .v-dialog, .v-toast, .v-notifications) .v-input::placeholder {
   color: var(--h-text-2);
 }
-.h .v-switch {
+:is(.h, .v-dialog, .v-toast, .v-notifications) .v-switch {
   background: var(--h-muted);
   transition: background var(--h-short);
 }
-.h .v-switch[data-checked] {
+:is(.h, .v-dialog, .v-toast, .v-notifications) .v-switch[data-checked] {
   background: var(--h-switch-on);
 }
-.h .v-switch-thumb {
+:is(.h, .v-dialog, .v-toast, .v-notifications) .v-switch-thumb {
   background: white;
   transition: transform var(--h-short) var(--h-enter);
 }
-.h .v-segmented {
+:is(.h, .v-dialog, .v-toast, .v-notifications) .v-segmented {
   padding: 3px;
   gap: 2px;
   border-radius: var(--h-radius-pill);
   background: var(--h-section);
   box-shadow: inset 0 0 0 1px var(--h-hair);
 }
-.h .v-segment {
+:is(.h, .v-dialog, .v-toast, .v-notifications) .v-segment {
   min-height: 26px;
   padding: 0 11px;
   border: 0;
@@ -419,7 +430,7 @@
   color: var(--h-text-2);
   font: 500 12px / 1.4 var(--font-sans);
 }
-.h .v-segment[data-pressed] {
+:is(.h, .v-dialog, .v-toast, .v-notifications) .v-segment[data-pressed] {
   background: var(--h-muted);
   color: var(--h-text);
   font-weight: 600;

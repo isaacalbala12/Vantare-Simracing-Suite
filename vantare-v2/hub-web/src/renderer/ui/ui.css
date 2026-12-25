@@ -426,20 +426,13 @@ textarea.v-input:read-only {
 }
 .v-popup,
 .v-tooltip {
-  color: var(--text-1);
-  background: var(--surface-panel);
-  border: 1px solid var(--line-3);
-  border-radius: var(--radius-lg);
-  padding: var(--space-2);
-  min-width: var(--field-w);
-  max-height: 60vh;
-  overflow: auto;
+  min-width: 0;
+  border-radius: var(--h-radius-s);
+  padding: 6px 10px;
+  font-size: var(--h-small);
 }
 .v-popup {
   width: var(--popover-w);
-  /* Flota sobre texto: el panel traslúcido, sobre un fondo opaco. */
-  background: linear-gradient(var(--surface-panel), var(--surface-panel))
-    var(--bg-base);
 }
 .v-tooltip {
   min-width: 0;
@@ -451,16 +444,16 @@ textarea.v-input:read-only {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  min-height: var(--option-h);
-  padding-inline: var(--space-5);
-  border-radius: var(--radius-sm);
+  min-height: 32px;
+  padding-inline: 10px;
+  border-radius: var(--h-radius-s);
   cursor: pointer;
 }
 .v-option[data-highlighted] {
-  background: var(--hover);
+  background: var(--h-control-bg);
 }
 .v-option[data-selected] {
-  background: var(--grad-nav-active);
+  background: var(--h-muted);
 }
 .v-backdrop {
   position: fixed;
@@ -481,14 +474,15 @@ textarea.v-input:read-only {
   max-width: 90vw;
   max-height: min(85vh, calc(100vh - var(--topbar-h) - 32px));
   overflow: auto;
-  padding: var(--space-9);
+  padding: 20px 22px;
   display: flex;
   flex-direction: column;
-  gap: var(--space-7);
-  color: var(--text-1);
-  background: var(--surface-1);
-  border: 1px solid var(--line-3);
-  border-radius: var(--radius-xl);
+  gap: 14px;
+  color: var(--h-text);
+  background: var(--h-popover);
+  border: 1px solid var(--h-border-strong);
+  box-shadow: var(--h-shadow);
+  border-radius: var(--h-radius-float);
 }
 .v-dialog h2 {
   font-size: var(--text-field);
@@ -505,11 +499,12 @@ textarea.v-input:read-only {
   width: var(--popover-w);
 }
 .v-toast {
-  padding: var(--space-7);
-  color: var(--text-1);
-  background: var(--surface-panel);
-  border: 1px solid var(--line-3);
-  border-radius: var(--radius-lg);
+  padding: 12px 16px;
+  color: var(--h-text);
+  background: var(--h-popover);
+  border: 1px solid var(--h-border-strong);
+  box-shadow: var(--h-shadow);
+  border-radius: var(--h-radius-l);
 }
 .v-page-header {
   display: flex;

@@ -33,10 +33,6 @@ export const notificationScenes: Record<string, VisualScene> = {
         await full.locator('article[data-unread="true"]').count(),
         3,
       );
-      await page
-        .getByRole("heading", { name: "Centro operativo", exact: true })
-        .waitFor();
-      await page.locator(".v-notifications-profile").nth(1).waitFor();
       assert.equal(
         await page.locator(".v-notification-bell-count").textContent(),
         "3",
@@ -112,10 +108,6 @@ notificationScenes["notificaciones-completa-expandida"] = {
         document.querySelector(".v-sidebar")?.getBoundingClientRect().width ===
         272,
     );
-    await page
-      .getByRole("heading", { name: "Centro operativo", exact: true })
-      .waitFor();
-    await page.locator(".v-notifications-profile").nth(1).waitFor();
     await page.mouse.move(1000, 890);
     await page.evaluate(
       () =>

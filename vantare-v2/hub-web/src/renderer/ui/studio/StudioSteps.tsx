@@ -63,10 +63,7 @@ function Steps({
               {t.appearance}
             </Tabs.Tab>
           </Tooltip>
-          <Tabs.Tab
-            value="track"
-            aria-disabled={readOnly || undefined}
-          >
+          <Tabs.Tab value="track" aria-disabled={readOnly || undefined}>
             {t.track}
           </Tabs.Tab>
           <Tooltip

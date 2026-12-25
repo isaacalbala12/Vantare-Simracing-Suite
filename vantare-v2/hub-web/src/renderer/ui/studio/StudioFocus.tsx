@@ -92,77 +92,79 @@ export function StudioFocus() {
           )}
           <div className="v-studio-work">
             <div className="v-studio-main">
-          {state.canvasMode && view ? (
-            selected || (view.state === "ready" && view.canvas) ? (
-              <CanvasStage
-                view={view}
-                selected={selected}
-                onSelect={model.select}
-                catalogOpen={catalogOpen}
-                onCatalogOpenChange={model.setCatalogOpen}
-                actions={
-                  <Button
-                    size="sm"
-                    variant="neutral"
-                    onClick={() => state.setCanvasMode(false)}
-                  >
-                    {canvasText.done}
-                  </Button>
-                }
-              />
-            ) : (
-              <EmptyCanvas model={model} />
-            )
-          ) : view?.state === "missing" ? (
-            <section
-              className="v-studio-unavailable"
-              aria-label={t.missing}
-              tabIndex={-1}
-            >
-              <Callout title={t.missing}>{t.missingHelp}</Callout>
-            </section>
-          ) : selected && view ? (
-            <>
-              {(selected.locked || view.plan === "unverified") && (
-                <Callout
-                  title={
-                    view.plan === "unverified" ? t.verifyWidget : t.lockedWidget
-                  }
-                  actions={
-                    <Button onClick={() => navigate("account")}>
-                      {t.plans}
-                    </Button>
-                  }
-                />
-              )}
-              <StudioStage model={model} />
-            </>
-          ) : view?.state === "protected" ? (
-            <ReadonlyStudio />
-          ) : view ? (
-            <EmptyStudio model={model} />
-          ) : !state.failure ? (
-            <LoadingStudio />
-          ) : null}
-          {view?.state === "ready" && <ActionNotice />}
-            </div>
-          {view && view.state !== "missing" && selected && (
-            <div
-              className="v-studio-temporary"
-              aria-busy={state.pending}
-              hidden={state.canvasMode}
-              inert={state.canvasMode || undefined}
-            >
-              {selected &&
-                (view.state === "protected" ? (
-                  <ReadonlyStudio>
-                    <StudioInspector item={selected} readOnly />
-                  </ReadonlyStudio>
+              {state.canvasMode && view ? (
+                selected || (view.state === "ready" && view.canvas) ? (
+                  <CanvasStage
+                    view={view}
+                    selected={selected}
+                    onSelect={model.select}
+                    catalogOpen={catalogOpen}
+                    onCatalogOpenChange={model.setCatalogOpen}
+                    actions={
+                      <Button
+                        size="sm"
+                        variant="neutral"
+                        onClick={() => state.setCanvasMode(false)}
+                      >
+                        {canvasText.done}
+                      </Button>
+                    }
+                  />
                 ) : (
-                  <StudioInspector item={selected} />
-                ))}
+                  <EmptyCanvas model={model} />
+                )
+              ) : view?.state === "missing" ? (
+                <section
+                  className="v-studio-unavailable"
+                  aria-label={t.missing}
+                  tabIndex={-1}
+                >
+                  <Callout title={t.missing}>{t.missingHelp}</Callout>
+                </section>
+              ) : selected && view ? (
+                <>
+                  {(selected.locked || view.plan === "unverified") && (
+                    <Callout
+                      title={
+                        view.plan === "unverified"
+                          ? t.verifyWidget
+                          : t.lockedWidget
+                      }
+                      actions={
+                        <Button onClick={() => navigate("account")}>
+                          {t.plans}
+                        </Button>
+                      }
+                    />
+                  )}
+                  <StudioStage model={model} />
+                </>
+              ) : view?.state === "protected" ? (
+                <ReadonlyStudio />
+              ) : view ? (
+                <EmptyStudio model={model} />
+              ) : !state.failure ? (
+                <LoadingStudio />
+              ) : null}
+              {view?.state === "ready" && <ActionNotice />}
             </div>
-          )}
+            {view && view.state !== "missing" && selected && (
+              <div
+                className="v-studio-temporary"
+                aria-busy={state.pending}
+                hidden={state.canvasMode}
+                inert={state.canvasMode || undefined}
+              >
+                {selected &&
+                  (view.state === "protected" ? (
+                    <ReadonlyStudio>
+                      <StudioInspector item={selected} readOnly />
+                    </ReadonlyStudio>
+                  ) : (
+                    <StudioInspector item={selected} />
+                  ))}
+              </div>
+            )}
           </div>
         </div>
       </div>

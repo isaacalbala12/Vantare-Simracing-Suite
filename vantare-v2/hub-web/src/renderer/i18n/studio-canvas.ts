@@ -2,7 +2,6 @@ export const canvasText = {
   expandList: "Ampliar lista de widgets",
   collapseList: "Contraer lista de widgets",
   view: "Vista",
-  openMini: "Abrir el lienzo desde la miniatura",
   noCanvasTitle: "No se puede abrir este diseño",
   noCanvasHelp:
     "Vuelve a cargar. Si sigue igual, el archivo puede estar dañado o no ser compatible.",

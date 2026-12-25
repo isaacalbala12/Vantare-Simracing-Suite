@@ -415,7 +415,11 @@ export function Workshop({
   }
 
   const rail = (
-    <aside className="h v-workshop-rail" aria-label={t.rail} onKeyDown={keyboard}>
+    <aside
+      className="h v-workshop-rail"
+      aria-label={t.rail}
+      onKeyDown={keyboard}
+    >
       <section>
         <h2>{t.frameTitle}</h2>
         <div className="v-workshop-number">

@@ -26,19 +26,6 @@ export function AppearanceStep({ item }: { item: OverlayInstance }) {
   if (!s || !model.readable || !("designSystem" in s))
     return <p>{t.appearanceUnavailable}</p>;
   const { disabled, paidLocked, pending, saving, patch } = model;
-  const brand =
-    s.kind === "standings" ? (
-      <dl className="v-studio-appearance-brand">
-        <dt>{t.widgetBrand}</dt>
-        <dd>
-          {s.brandVisible === undefined
-            ? t.brandAuto
-            : s.brandVisible
-              ? t.brandShown
-              : t.brandHidden}
-        </dd>
-      </dl>
-    ) : null;
   const color =
     s.designSystem === "vantare" ? (
       <Group
@@ -91,7 +78,6 @@ export function AppearanceStep({ item }: { item: OverlayInstance }) {
             <small id={transparentHelp}>{t.transparentHelp}</small>
           </div>
         )}
-        {s.kind === "standings" && brand}
       </Group>
     ) : null;
   let middle: ReactNode;
@@ -100,10 +86,7 @@ export function AppearanceStep({ item }: { item: OverlayInstance }) {
     (s.kind === "standings" || s.kind === "delta")
   ) {
     middle = (
-      <Group
-        title={t.widgetDesign}
-        active={saving === "design"}
-      >
+      <Group title={t.widgetDesign} active={saving === "design"}>
         {s.kind === "standings" ? (
           <ChoiceCards<StandingsTemplate>
             label={t.widgetDesign}
@@ -141,7 +124,6 @@ export function AppearanceStep({ item }: { item: OverlayInstance }) {
             }
           />
         )}
-        {brand}
       </Group>
     );
   } else if (
@@ -150,10 +132,7 @@ export function AppearanceStep({ item }: { item: OverlayInstance }) {
   ) {
     const kind = s.kind;
     middle = (
-      <Group
-        title={t.tablePreset}
-        active={saving === "preset"}
-      >
+      <Group title={t.tablePreset} active={saving === "preset"}>
         <ChoiceCards
           action
           label={t.tablePreset}

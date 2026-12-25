@@ -49,37 +49,6 @@
 .v-studio-view-switch :where([aria-pressed="true"]) .v-icon {
   color: var(--accent-bright);
 }
-.v-studio-minimap {
-  position: absolute;
-  z-index: 2;
-  inset: auto 12px 12px auto;
-  inline-size: 150px;
-  block-size: 84px;
-  background: var(--surface-panel);
-  border: 1px solid var(--edge);
-  border-radius: var(--radius-md);
-  overflow: clip;
-  cursor: pointer;
-}
-.v-studio-minimap:hover {
-  border-color: var(--accent);
-}
-.v-studio-minimap i {
-  position: absolute;
-  background: var(--ill-ink-2);
-  border-radius: 2px;
-}
-.v-studio-minimap i[data-selected="true"] {
-  background: var(--accent);
-}
-.v-studio-minimap span {
-  position: absolute;
-  inset: auto auto 6px 8px;
-  background: var(--surface-panel);
-  padding: 1px 5px;
-  border-radius: 4px;
-  font-size: 11px;
-}
 .v-focus-strip footer button {
   color: var(--text-1);
   text-decoration: underline;

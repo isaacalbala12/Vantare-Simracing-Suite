@@ -286,8 +286,7 @@ export function CanvasStage({
                   width: canvas[0] * scale,
                   height: canvas[1] * scale,
                 }}
-              >
-              </div>
+              ></div>
               {rendered.map(({ item, box }) => {
                 const active = item.id === selected?.id,
                   name = widgetName(item, view);

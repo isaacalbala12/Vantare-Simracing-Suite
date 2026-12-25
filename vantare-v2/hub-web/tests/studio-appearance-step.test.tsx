@@ -82,9 +82,8 @@ it.each(kinds)("keeps the same one-field accent patch for %s", async (kind) => {
   const user = userEvent.setup();
   await user.click(screen.getByRole("radio", { name: t.accentGreen }));
   lastPatch({ kind, accent: "green" });
-  expect(screen.queryByText(t.widgetBrand) !== null).toBe(
-    kind === "standings",
-  );
+  // La marca no se elige aquí: no se enseña un dato que no se puede tocar.
+  expect(screen.queryByText(t.widgetBrand)).toBeNull();
 });
 it.each(kinds)(
   "selects Look by real keyboard and keeps focus for %s",

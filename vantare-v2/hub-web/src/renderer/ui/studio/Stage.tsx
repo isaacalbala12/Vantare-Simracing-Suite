@@ -19,7 +19,6 @@ export function Stage({
   pending,
   onShow,
   actions,
-  canvasPreview,
 }: {
   item: OverlayInstance;
   view: StudioView;
@@ -28,7 +27,6 @@ export function Stage({
   pending: boolean;
   onShow: () => void;
   actions?: ReactNode;
-  canvasPreview?: ReactNode;
 }) {
   const photo = usePreviewPhoto(item, view);
   const p = t.preview;
@@ -276,7 +274,6 @@ export function Stage({
         <span className="v-sr-only" role="status" aria-atomic="true">
           {announcement}
         </span>
-        {canvasPreview}
         {!item.visible && (
           <div className="v-focus-hidden">
             <span>

@@ -27,6 +27,16 @@ const testing =
   };
 const bell: Act = (page) => page.locator(".v-notification-bell").click();
 
+/** Pulsa «Empezar» y «Continuar» hasta el paso pedido. */
+const steps =
+  (count: number): Act =>
+  async (page) => {
+    for (let step = 0; step < count; step++) {
+      await page.getByRole("button", { name: /^(Empezar|Continuar)/u }).click();
+      await page.clock.runFor(900);
+    }
+  };
+
 const states: [string, string, Act?][] = [
   ["ajustes-general", "ajustes-con-diseno", tab("General")],
   ["ajustes-apariencia", "ajustes-con-diseno", tab("Apariencia")],
@@ -105,10 +115,10 @@ const states: [string, string, Act?][] = [
   ["hoja-de-ruta", "roadmap-base", openRoadmap],
   ["hoja-de-ruta-error", "roadmap-error", openRoadmap],
   ["primera-bienvenida", "onboarding-0"],
-  ["primera-paso-3", "onboarding-3"],
-  ["primera-paso-5", "onboarding-5"],
-  ["primera-paso-6", "onboarding-6"],
-  ["primera-paso-7", "onboarding-7"],
+  ["primera-simulador", "onboarding-0", steps(1)],
+  ["primera-como-corres", "onboarding-0", steps(2)],
+  ["primera-paso-privacidad", "onboarding-6"],
+  ["primera-fin", "onboarding-7"],
   ["primera-cuenta", "onboarding-cuenta-tester"],
   ["primera-correo", "onboarding-correo-con-permiso"],
 ];
@@ -136,7 +146,11 @@ for (const size of sizes)
       page.setDefaultTimeout(8000);
       try {
         await page.clock.install({ time: new Date("2026-10-08T17:35:00Z") });
-        await page.goto(`${base}?escena=visual-${scheme}:${scene}`);
+        // Las puertas y la primera vez no salen con el prefijo de las visuales.
+        const bare = /^(primera|puerta)-/u.test(name);
+        await page.goto(
+          `${base}?escena=${bare ? "" : `visual-${scheme}:`}${scene}`,
+        );
         await page.locator("h1, h2").first().waitFor();
         await page.clock.runFor(1500);
         await act?.(page);

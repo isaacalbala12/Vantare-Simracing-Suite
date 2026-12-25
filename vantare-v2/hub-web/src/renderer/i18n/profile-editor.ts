@@ -80,5 +80,5 @@ export const profileText = {
   invalidName: `Nombre: indica entre 1 y ${profileLimits.name} bytes sin NUL`,
   limit: `Pasos: el perfil admite como máximo ${profileLimits.steps} pasos`,
   unsaved: "Guarda o cancela el perfil antes de cerrar o reiniciar la ventana.",
-  step: (index: number) => `PASO ${index + 1}`,
+  step: (index: number) => `Paso ${index + 1}`,
 } as const;

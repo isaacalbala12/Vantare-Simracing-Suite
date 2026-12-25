@@ -124,9 +124,7 @@ it("reuses appearance selectors and immediately reflects palette and scheme prop
   });
   fireEvent.click(screen.getByRole("button", { name: "Claro" }));
   expect(update).toHaveBeenLastCalledWith({ field: "scheme", value: "light" });
-  expect(
-    screen.getByText("VISTA PREVIA · VANTARE CLÁSICO · CLARO"),
-  ).toBeTruthy();
+  expect(screen.getByText("Vista previa: Vantare clásico, claro")).toBeTruthy();
 });
 it("keeps account status behind props without adding a login action", () => {
   const view = render(<AccountStep />);

@@ -345,7 +345,7 @@ it("never offers a plan to a tester on the Account step", async () => {
   expect(plans()).toEqual([]);
   // Only the tester pass takes the plans' place, with nothing to press.
   const art = document.querySelector(".v-ob-art");
-  expect(art?.querySelector("h2")?.textContent).toBe("TESTER");
+  expect(art?.querySelector("h2")?.textContent).toBe("Tester");
   expect(art?.querySelectorAll("button, a")).toHaveLength(0);
   view.account({ signedIn: true, checking: false, blocked: false });
   expect(plans()).toHaveLength(2);
@@ -538,7 +538,7 @@ it("preserves choices through consent and finishes an absent layout once on doub
     screen.queryByRole("button", { name: "Editar en Overlays Studio" }),
   ).toBeNull();
   expect(commitMail).toHaveBeenCalledOnce();
-  expect(screen.getByText("6 widgets · 2 Pro")).toBeTruthy();
+  expect(screen.getByText("6 widgets, 2 Pro")).toBeTruthy();
   await waitFor(() => expect(prepare.hasAttribute("disabled")).toBe(false));
   fireEvent.click(prepare);
   fireEvent.click(prepare);
@@ -791,7 +791,7 @@ it("never writes consent or finishes from an Enter held across steps", async () 
   fireEvent.keyDown(frame, { key: "Enter" });
   for (let i = 0; i < 3; i++)
     fireEvent.keyDown(frame, { key: "Enter", repeat: true });
-  expect(screen.getByRole("heading", { name: "A TU GUSTO." })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "A tu gusto." })).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Continuar" }));
   const consent = await screen.findByRole("button", { name: "Terminar" });
   await waitFor(() => expect(consent.hasAttribute("disabled")).toBe(false));

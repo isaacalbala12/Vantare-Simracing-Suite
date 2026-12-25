@@ -11,7 +11,7 @@ export const accountText = {
   sessionHelp: "Tu sesión de Vantare",
   active: "Acceso verificado · activo",
   testerAccess: "Tester · acceso gratuito durante la beta",
-  testerTitle: "TESTER",
+  testerTitle: "Tester",
   testerLead: "acceso gratuito durante la beta",
   verified: "Acceso verificado",
   unverified: "Acceso sin verificar",

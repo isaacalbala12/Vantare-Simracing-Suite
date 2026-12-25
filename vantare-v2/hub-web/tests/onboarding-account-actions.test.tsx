@@ -105,7 +105,7 @@ async function mount(
   fireEvent.click(screen.getByRole("button", { name: "Continuar" }));
   fireEvent.click(screen.getByRole("button", { name: "Continuar" }));
   if (scene.includes("cuenta-tester"))
-    await screen.findByRole("heading", { name: "TESTER" });
+    await screen.findByRole("heading", { name: "Tester" });
   else if (configured) {
     await waitFor(() =>
       expect(
@@ -142,7 +142,7 @@ it("opens the existing email form and retains the current wizard step", async ()
   expect(
     screen.queryByRole("button", { name: "Continuar con Discord" }),
   ).toBeNull();
-  expect(screen.getByRole("heading", { name: /GUARDA TU/ })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: /Guarda tu/ })).toBeTruthy();
   expect(
     fake.request.mock.calls.some(
       ([r]) =>
@@ -259,7 +259,7 @@ it.each([
     expect(
       Array.from(art?.querySelectorAll("button") ?? [], (n) => n.textContent),
     ).toEqual(["Elegir Pro", "Elegir Pro Plus"]);
-    expect(screen.queryByRole("heading", { name: "TESTER" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Tester" })).toBeNull();
     expect(screen.queryByText(accountText.betaHelpTester)).toBeNull();
   },
 );

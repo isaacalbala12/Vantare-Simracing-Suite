@@ -3,7 +3,7 @@ export const shellText = {
   sidebarCollapse: "Contraer barra",
   sidebarExpand: "Expandir barra",
   profiles: "Perfiles",
-  testerBadge: "TESTER",
+  testerBadge: "Tester",
   testerAccess: "Acceso de tester",
   freeBeta: "Beta gratuita",
   studioName: "Overlays Studio",

@@ -135,10 +135,13 @@
   font-size: calc(16 * var(--ob-unit));
   font-weight: 600;
 }
+.v-onboarding .v-button {
+  border-radius: var(--h-radius-pill);
+}
 .v-onboarding .v-ob-button--primary {
-  background: var(--ob-c-f3eeee);
-  border-color: var(--text-1);
-  color: var(--ob-c-1c1719);
+  background: var(--h-start);
+  border-color: transparent;
+  color: var(--h-on-start);
 }
 .v-onboarding .v-ob-skip {
   height: calc(36 * var(--ob-unit));
@@ -166,8 +169,8 @@
   gap: calc(12 * var(--ob-unit));
 }
 .v-ob-next kbd {
-  background: var(--ob-c-ded9db);
-  color: var(--ob-c-1c1719);
+  background: color-mix(in srgb, black 22%, transparent);
+  color: inherit;
   border-radius: calc(4 * var(--ob-unit));
   padding: calc(4 * var(--ob-unit));
   font-family: var(--font-sans);
@@ -666,15 +669,6 @@
   font-weight: 600;
   color: var(--ob-raw-faf7f7);
 }
-.v-ob-kit-total {
-  padding: calc(6 * var(--ob-unit)) calc(9 * var(--ob-unit));
-  border: 1px solid color-mix(in srgb, var(--ob-raw-ffffff) 22%, transparent);
-  border-radius: calc(6 * var(--ob-unit));
-  background: color-mix(in srgb, var(--ob-raw-000000) 30%, transparent);
-  color: var(--ob-raw-ffffff);
-  font-size: calc(10 * var(--ob-unit));
-  font-weight: 700;
-}
 .v-ob-kit-screen {
   position: relative;
   width: 100%;
@@ -758,7 +752,7 @@
   background: var(--ob-c-121011);
 }
 .v-onboarding .v-ob-button--primary:is(:hover, :active):not(:disabled) {
-  background: var(--ob-c-f3eeee);
+  background: var(--h-start-hover);
 }
 .v-onboarding .v-ob-back:is(:hover, :active):not(:disabled),
 .v-onboarding .v-ob-skip:is(:hover, :active):not(:disabled) {

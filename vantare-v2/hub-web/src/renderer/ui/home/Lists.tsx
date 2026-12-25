@@ -87,7 +87,12 @@ export function StartRow({
       </time>
       <Thumb art={art} />
       <div>
-        <button type="button" onClick={onOpen} title={openLabel}>
+        <button
+          type="button"
+          onClick={onOpen}
+          title={openLabel}
+          data-long={name.length > 24 || undefined}
+        >
           {name}
         </button>{" "}
         <small>{detail}</small>

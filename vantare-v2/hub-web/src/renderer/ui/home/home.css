@@ -47,7 +47,6 @@
   border-radius: 18px;
   background: var(--h-card);
   box-shadow: var(--h-home-lift);
-  container-type: size;
 }
 .h-home-race[data-side] {
   grid-template-columns: minmax(0, 1fr) clamp(236px, 27%, 360px);
@@ -425,6 +424,21 @@
   color: var(--h-text-2);
 }
 
+/* La ventana más estrecha: columnas más prietas para que el nombre quepa. */
+@media (max-width: 1359px) {
+  .h-home-low li {
+    gap: 10px;
+  }
+  .h-home-low time {
+    flex-basis: 46px;
+  }
+  .h-home-thumb {
+    flex-basis: 40px;
+  }
+  .h .h-home-low li > div > button[data-long] {
+    font-size: 13px;
+  }
+}
 /* La ventana más baja: menos aire, nada cortado. */
 @media (max-height: 859px) {
   .h-home {

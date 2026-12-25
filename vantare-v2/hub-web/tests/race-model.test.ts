@@ -19,6 +19,7 @@ import {
 } from "../src/renderer/app/race-model";
 import { circuit, countdown, raceText } from "../src/renderer/i18n/race";
 import { nextRace } from "../src/renderer/screens/calendar/rows";
+import { raceClock } from "../src/renderer/ui/home/countdown";
 
 const schedule = calendarReference().official;
 if (!schedule) throw new Error("Falta el horario de ejemplo");
@@ -187,6 +188,34 @@ describe("seguir con la carrera", () => {
       at: first.at,
     });
     expect(race).toMatchObject({ at: first.at, chosen: true });
+  });
+});
+
+describe("lo grande", () => {
+  const minute = 60_000;
+  const clockAt = (left: number) => {
+    const now = at("12:00");
+    const start = now + left;
+    return raceClock(start, start + 11 * minute, start + 3 * minute, now, true);
+  };
+  it("con horas dice horas y minutos; la última hora, el reloj", () => {
+    expect(clockAt(505 * minute)).toMatchObject({
+      text: "8 h 25 min",
+      caption: "para entrar",
+      words: true,
+    });
+    expect(clockAt(59 * minute + 59_000)).toMatchObject({
+      text: "59:59",
+      words: false,
+      hot: false,
+    });
+    expect(clockAt(59_000)).toMatchObject({ text: "0:59", hot: true });
+  });
+  it("a más de un día, el día y cuánto falta", () => {
+    expect(clockAt(1_441 * minute)).toMatchObject({
+      text: "Mañana",
+      caption: "Faltan 1 día",
+    });
   });
 });
 

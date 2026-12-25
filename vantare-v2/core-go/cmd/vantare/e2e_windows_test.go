@@ -394,6 +394,21 @@ func (i *install) photos(name string) {
 	}
 }
 
+// started espera a que estén en marcha: Engineer arranca con su propio permiso,
+// algo después de que conteste el Hub.
+func (i *install) started(launcher *process, names ...string) {
+	i.t.Helper()
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		running := i.processes()
+		if !slices.ContainsFunc(names, func(name string) bool { return running[name] == 0 }) {
+			return
+		}
+		if time.Now().After(deadline) {
+			i.t.Fatal("no estaba todo en marcha", running, "\n"+launcher.output())
+		}
+	}
+}
+
 // processes son los PID cuya imagen está dentro de la instalación.
 func (i *install) processes() map[string]uint32 {
 	i.t.Helper()
@@ -627,16 +642,11 @@ func TestEverythingTogetherOverAReplay(t *testing.T) {
 	launcher := launch()
 	bridge := host()
 	answers := i.answers(launcher, bridge)
-	running := i.processes()
+	i.started(launcher, "vantare.exe", "vantare-core.exe", "vantare-engineer.exe", "vantare-overlays.exe", "vantare-motor-overlays.exe")
 	i.photos(photo)
 	i.closeWindow()
 	bridge.wait(t)
 	check(t, answers, want)
-	for _, name := range []string{"vantare.exe", "vantare-core.exe", "vantare-engineer.exe", "vantare-overlays.exe", "vantare-motor-overlays.exe"} {
-		if running[name] == 0 {
-			t.Errorf("%s no estaba en marcha: %v", name, running)
-		}
-	}
 	// Engineer consume el journal del núcleo y confirma su cursor, y ningún hijo
 	// se cae ni se reinicia.
 	if saved, err := os.ReadFile(cursor); err != nil || len(saved) == 0 {
@@ -658,9 +668,7 @@ func TestEverythingTogetherOverAReplay(t *testing.T) {
 	launcher = launch()
 	bridge = host()
 	i.answers(launcher, bridge)
-	if running = i.processes(); running["vantare-core.exe"] == 0 || running["vantare-engineer.exe"] == 0 {
-		t.Fatal("no estaba todo en marcha", running)
-	}
+	i.started(launcher, "vantare-core.exe", "vantare-engineer.exe")
 	launcher.kill(t)
 	// Los hijos del lanzador mueren con él; el puente lo cierra su dueño.
 	i.waitGone("lanzador muerto", "vantare-hub.exe", "vantare-hub-ui.exe")

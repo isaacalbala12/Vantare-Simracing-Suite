@@ -103,10 +103,10 @@ export async function checkStudioPlace(
     assert.ok(from);
     await page.mouse.move(from.x + 5, from.y + 5);
     await page.mouse.down();
-    await page.mouse.move(from.x + 5, from.y + 605, { steps: 5 });
+    await page.mouse.move(from.x + 5, from.y - 595, { steps: 5 });
     await page.mouse.up();
     const to = await title.boundingBox();
-    assert.ok(to && to.y > from.y + 500, "the bar is draggable");
+    assert.ok(to && to.y < from.y - 500, "the bar is draggable");
     await page.mouse.move(to.x + 5, to.y + 5);
     await page.mouse.down();
     await page.mouse.move(from.x + 5, from.y + 5, { steps: 5 });

@@ -22,7 +22,7 @@ func (h *marksHost) Emit(topic string, payload any) error {
 	if topic != marksTopic {
 		return fmt.Errorf("tema %s", topic)
 	}
-	h.sent = append(h.sent, payload.(MarksView))
+	h.sent = append(h.sent, payload.(module.Value[MarksView]).Value)
 	return nil
 }
 

@@ -10,6 +10,7 @@ import (
 	"time"
 	"vantare/core/internal/hubhost/module"
 
+	"vantare/core/internal/hubhost/analysis"
 	"vantare/core/internal/hubhost/corpustest"
 	"vantare/core/internal/ipc"
 	"vantare/core/internal/launcher"
@@ -19,6 +20,11 @@ func TestCorpus(t *testing.T) {
 	for _, m := range corpustest.Messages(t, "home") {
 		if m.Where == "request" {
 			corpustest.Roundtrip(t, m.Name, m.Body, &struct{}{})
+			continue
+		}
+		// El mismo contrato lleva las marcas, que las atiende Análisis.
+		if m.Name == "homeMarks" {
+			corpustest.Roundtrip(t, m.Name, m.Body, &module.Value[analysis.MarksView]{})
 			continue
 		}
 		corpustest.Roundtrip(t, m.Name, m.Body, &module.Value[View]{})

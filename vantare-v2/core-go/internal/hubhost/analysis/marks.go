@@ -406,5 +406,5 @@ func (m *Marks) publish(h module.Host, always bool) error {
 		return nil
 	}
 	m.sent = data
-	return h.Emit(marksTopic, view)
+	return h.Emit(marksTopic, module.ValueOf(view))
 }

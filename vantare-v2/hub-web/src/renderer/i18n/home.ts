@@ -13,6 +13,10 @@ export const homeText = {
   race: "Tu próxima carrera",
   circuit: "Circuito",
   captured: "Tu captura de LMU",
+  marks: {
+    best: (name: string) => (name ? `Tu mejor, ${name}` : "Tu mejor"),
+    last: "Última vez",
+  },
   /** Lo grande cuando no hay cuenta atrás, y lo que va debajo. */
   phrase: {
     first: "Dos pasos y a correr",

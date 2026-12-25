@@ -174,6 +174,26 @@ fn layout_preview(path: &Path) -> HomeLayoutView {
 fn layout_preview(_path: &Path) -> HomeLayoutView {
     HomeLayoutView::empty(HomePreviewState::Missing)
 }
+/// Tu mejor vuelta y tu última vez en un circuito con una clase.
+#[cfg_attr(any(test, feature = "bindings"), derive(TS))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct HomeMark {
+    pub track: String,
+    pub class: String,
+    pub best_ms: Option<u32>,
+    #[cfg_attr(any(test, feature = "bindings"), ts(type = "number"))]
+    pub last_at_ms: u64,
+}
+/// Tope de marcas en un aviso.
+pub const MARKS_LIMIT: usize = 256;
+/// Las lee el anfitrión de Go; este contesta vacío.
+#[cfg_attr(any(test, feature = "bindings"), derive(TS))]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HomeMarks {
+    pub marks: Vec<HomeMark>,
+}
 #[cfg_attr(any(test, feature = "bindings"), derive(TS))]
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

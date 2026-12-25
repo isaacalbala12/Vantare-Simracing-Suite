@@ -94,8 +94,8 @@ export async function openProfileRemovalWithKeyboard(page: Page) {
     5000,
     "profile card receives focus before opening its menu",
   );
-  // Flecha abajo: abre el menú también con el aviso del residente delante.
-  await page.keyboard.press("ArrowDown");
+  // Enter, también con la pregunta del residente delante: no debe cerrarla.
+  await page.keyboard.press("Enter");
   const menu = page.getByRole("menu");
   await menu.waitFor();
   // ProfileCardActions.onOpenChangeComplete focuses this first item. Waiting

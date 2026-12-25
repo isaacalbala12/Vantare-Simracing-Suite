@@ -125,6 +125,21 @@
   --h-on-start: white;
   --h-switch-on: var(--h-start);
 }
+/* Lo elegido y las muestras del tema, también en burdeos. */
+[data-palette="vantare"][data-scheme] {
+  --selection: var(--h-accent);
+}
+[data-palette="vantare"][data-scheme]:is(
+  .v-palette-orb,
+  .v-mini-scheme,
+  .v-ob-look-swatch
+) {
+  --accent: var(--h-start);
+}
+:root[data-palette="vantare"][data-scheme] .v-onboarding {
+  --accent: var(--h-start);
+  --ob-c-d80000: var(--h-start);
+}
 [data-palette="vantare"][data-scheme="dark"] {
   --h-bg: oklch(0.2039 0.0025 248);
   --h-side: oklch(0.2348 0.0041 264.5);

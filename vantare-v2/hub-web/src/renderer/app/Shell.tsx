@@ -11,7 +11,6 @@ import { accountText } from "../i18n/account.es";
 import { commandsText } from "../i18n/commands.es";
 import { paletteNames, t } from "../i18n/es";
 import { frameText } from "../i18n/frame";
-import { notices as notificationsText } from "../i18n/notifications";
 import { zoomText } from "../i18n/zoom.es";
 import { RendererQa } from "../qa/entry";
 import { useAttention } from "../screens/home/attention";
@@ -66,13 +65,24 @@ import { RaceProvider, useRace } from "./Race";
 import { RaceMini } from "./RaceMini";
 import { RecordingStoppedNotice } from "./RecordingStoppedNotice";
 import { RegisteredScreen } from "./ScreenRegistry";
-import { RailToggle } from "./SectionChrome";
+import { RailToggle, sectionIcons } from "./SectionChrome";
 import { useSettings } from "./SettingsState";
 import { type Section, useUi } from "./UiState";
 import { UpcomingFlyout } from "./UpcomingFlyout";
 import { useUpdates } from "./UpdatesState";
 import { WindowControls } from "./WindowControls";
 
+/** Los apartados de Ajustes, para el menú de la cuenta. */
+const settingsTabs = [
+  "account",
+  "general",
+  "appearance",
+  "performance",
+  "shortcuts",
+  "updates",
+  "privacy",
+  "diagnostics",
+] as const;
 export function Shell() {
   return (
     <NotificationsProvider>
@@ -390,17 +400,15 @@ function ShellContent() {
   const title =
     items.find((item) => item.id === ui.section)?.label ??
     (ui.section === "account" ? accountText.title : t("settings.title"));
+  // La cuenta se abre desde Ajustes y los avisos desde Inicio: su menú sigue ahí.
   const active =
-    section === "account" || section === "notifications"
-      ? ""
-      : menuEntry(section);
+    section === "account"
+      ? "settings"
+      : section === "notifications"
+        ? "home"
+        : menuEntry(section);
   const menuTitle =
-    menu.find((item) => item.id === active)?.label ??
-    (section === "settings"
-      ? frameText.settings
-      : section === "account"
-        ? accountText.title
-        : notificationsText.title);
+    menu.find((item) => item.id === active)?.label ?? frameText.settings;
   const tester =
     core.access.verified && !core.access.blocked && core.access.tester;
   const unread = filtered(center.records, "unread", tester).length;
@@ -430,6 +438,7 @@ function ShellContent() {
             id: "notices",
             label: frameText.notices,
             glyph: "bell",
+            current: section === "notifications",
             count: unread,
             run: () => ui.notices(true),
           },
@@ -453,7 +462,19 @@ function ShellContent() {
               ]
             : []),
         ]
-      : undefined;
+      : section === "account"
+        ? settingsTabs.map((tab) => ({
+            id: tab,
+            label: t(`settings.${tab}`),
+            glyph: sectionIcons[tab],
+            current: tab === "account",
+            run: () => {
+              if (tab === "account") return;
+              query.setQueryData(["settings", "target"], tab);
+              navigate("settings");
+            },
+          }))
+        : undefined;
   return (
     <ShellLayout
       collapsed={folded}

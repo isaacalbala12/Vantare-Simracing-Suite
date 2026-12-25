@@ -211,6 +211,26 @@ async function miniLaunch() {
   });
 }
 
+describe("Menú de la cuenta", () => {
+  it("conserva los apartados de Ajustes y lleva al elegido", async () => {
+    const hook = mount("ajustes-con-diseno", <Hub />);
+    await loaded(hook);
+    const link = await waitFor(() => {
+      const found = document.querySelector<HTMLElement>('[data-nav="account"]');
+      if (!found) throw new Error("Falta el acceso a la cuenta");
+      return found;
+    });
+    fireEvent.click(link);
+    const entry = (id: string) =>
+      document.querySelector<HTMLElement>(`[data-menu="${id}"]`);
+    await waitFor(() =>
+      expect(entry("account")?.getAttribute("aria-current")).toBe("page"),
+    );
+    fireEvent.click(entry("privacy") as HTMLElement);
+    await screen.findByRole("heading", { level: 1, name: "Privacidad" });
+  });
+});
+
 describe("SettingsState through createMockHost and a real MessageChannel", () => {
   it("continues zooming on held-key repeats after each write completes", async () => {
     const request = vi.spyOn(Client.prototype, "request");

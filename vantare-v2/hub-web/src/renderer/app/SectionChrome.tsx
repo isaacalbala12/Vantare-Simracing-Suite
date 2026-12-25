@@ -25,7 +25,7 @@ export interface SectionTab {
   flyout?: boolean;
 }
 /** Icono de cada apartado; sin él, solo el nombre. */
-const icons: Record<string, GlyphName> = {
+export const sectionIcons: Record<string, GlyphName> = {
   upcoming: "clock",
   calendar: "calendar",
   mine: "flag",
@@ -50,7 +50,7 @@ const icons: Record<string, GlyphName> = {
   board: "clipboard-check",
   season: "calendar",
   summary: "layers",
-  report: "triangle-alert",
+  reports: "triangle-alert",
   questionnaires: "clipboard-check",
   community: "headphones",
   triage: "check",
@@ -160,7 +160,7 @@ export function SectionChrome({
                 aria-label={title ?? shellText.sectionTabs}
               >
                 {visibleTabs.map((tab) => {
-                  const icon = icons[tab.id];
+                  const icon = sectionIcons[tab.id];
                   return (
                     <Fragment key={tab.id}>
                       <Tabs.Tab

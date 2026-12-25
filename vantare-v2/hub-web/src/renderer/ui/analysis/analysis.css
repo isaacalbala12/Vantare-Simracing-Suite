@@ -238,6 +238,7 @@
   }
 }
 .v-an-recording {
+  display: grid;
   gap: var(--space-5);
 }
 
@@ -283,7 +284,7 @@
   grid-auto-columns: minmax(var(--space-10), 1fr);
   gap: var(--space-2);
   margin: 0;
-  padding: 0 var(--space-7) var(--space-5);
+  padding: var(--space-7) var(--space-7) var(--space-5);
   list-style: none;
 }
 .v-an-chart li {

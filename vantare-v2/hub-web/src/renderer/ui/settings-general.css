@@ -14,7 +14,10 @@
   background: var(--surface-2);
 }
 
-.v-settings-general .v-zoom-step {
+/* un solo marco: el del conjunto */
+.v-settings-general .v-zoom .v-button.v-zoom-step {
+  border-color: transparent;
+  border-radius: 0;
   color: var(--text-3);
   font-size: 16px;
   font-weight: 700;
@@ -22,13 +25,6 @@
 
 .v-settings-general .v-zoom-reset {
   border-color: var(--line-1);
-}
-
-.v-settings-general .v-segmented {
-  box-shadow: inset 0 2px 1px var(--button-shadow);
-}
-
-.v-settings-general .v-segment[data-pressed] {
 }
 
 /* settings/view/rail.rs uses the settings text helper (22 px × 1.5). */

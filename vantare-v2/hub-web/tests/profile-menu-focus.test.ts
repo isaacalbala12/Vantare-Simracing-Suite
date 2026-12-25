@@ -56,7 +56,8 @@ it("waits for the menu opening callback before selecting Remove and pressing Ent
       role === "menu" ? menu : role === "button" ? card : dialog,
     keyboard: {
       press: async (key: string) => {
-        if (key === "Enter") {
+        // El primero abre el menú desde su botón.
+        if (key === "Enter" && active !== "card") {
           enter++;
           if (active !== "Remove")
             throw new Error("Enter reached the wrong menu item");

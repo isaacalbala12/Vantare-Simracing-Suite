@@ -44,6 +44,10 @@ export async function sectionTab(page: Page, name: string) {
   await tab.waitFor({ state: "attached" });
   await openSectionMenu(page);
   await tab.click();
+  // Elegido el apartado, el menú flotante no se queda tapando la pantalla.
+  await page
+    .locator(".v-sidebar[data-floating]")
+    .waitFor({ state: "detached" });
 }
 /** Con el menú de sección plegado, lo abre flotando. */
 export async function openSectionMenu(page: Page) {

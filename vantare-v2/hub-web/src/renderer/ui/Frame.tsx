@@ -273,17 +273,6 @@ export function Sidebar({
         role="group"
         aria-label={title}
         data-shown={shown || undefined}
-        onClick={(event) => {
-          // Elegir un apartado cierra el menú flotante; las flechas, no.
-          if (
-            floating &&
-            event.target instanceof Element &&
-            event.target.closest(
-              '[role="tab"]:not([data-flyout-trigger]), .v-menu-item:not([data-flyout-trigger])',
-            )
-          )
-            onFloating(false);
-        }}
         onKeyDown={(event) => arrows(event, ".v-menu-item")}
       >
         {!collapsed && (

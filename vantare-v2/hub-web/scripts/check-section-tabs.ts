@@ -171,8 +171,14 @@ async function casoAjustes(browser: Browser, base: string, caso: Caso) {
       await abrirMenu(page);
       const tab = page.getByRole("tab", { name, exact: true });
       await tab.click({ timeout: 5000 });
+      // El menú se ha cerrado con el clic: la elegida está, pero escondida.
+      const chosen = page.getByRole("tab", {
+        name,
+        exact: true,
+        includeHidden: true,
+      });
       await until(
-        async () => (await tab.getAttribute("aria-selected")) === "true",
+        async () => (await chosen.getAttribute("aria-selected")) === "true",
         5000,
         `${label}: el clic selecciona «${name}»`,
       );

@@ -1,22 +1,6 @@
-// En una frase, hasta diez se escribe en letra.
-const numbers = [
-  "cero",
-  "una",
-  "dos",
-  "tres",
-  "cuatro",
-  "cinco",
-  "seis",
-  "siete",
-  "ocho",
-  "nueve",
-  "diez",
-];
 export const launcherText = {
-  importedOrigin: "Importado · origen no verificado",
+  importedOrigin: "Importado, origen no verificado",
   importedShort: "Importado",
-  runningOptionsReadOnly:
-    "Solo lectura durante el lanzamiento. Podrás cambiar estos ajustes cuando termine.",
   title: "Lanzador",
   profilesTab: "Perfiles",
   summaryTab: "Resumen",
@@ -29,12 +13,6 @@ export const launcherText = {
   favoriteOf: (name: string) => `Favorito: ${name}`,
   photo: "Cambiar foto",
   back: "Volver",
-  heading: (name: string, apps: number) =>
-    apps === 0
-      ? `«${name}» todavía no abre nada.`
-      : apps === 1
-        ? `«${name}» abre una cosa.`
-        : `«${name}» abre ${numbers[apps] ?? apps} cosas en orden.`,
   runningHeading: (name: string) => `Abriendo «${name}».`,
   opened: (done: number, total: number) => `${done} de ${total} abiertas`,
   emptyTitle: "Crea tu primer perfil.",
@@ -44,10 +22,11 @@ export const launcherText = {
     "Viene de fuera de Vantare. Antes de abrir nada verás qué va a ejecutar.",
   more: (name: string) => `Más acciones de ${name}`,
   moreSymbol: "⋯",
-  find: "Buscar",
+  find: "Buscar programas",
   launchProfile: (name: string) => `Lanzar ${name}`,
   scanning: "Buscando programas. Espera a que termine.",
-  cancel: "Cancelar",
+  cancel: "Cancelar lanzamiento",
+  runningOptionsReadOnly: "No se cambia mientras se está abriendo.",
   unavailable: "No aparece",
   optionsTitle: "Opciones",
   nextOptions: "Opciones para la próxima vez",
@@ -73,7 +52,7 @@ export const launcherText = {
   moveUp: (name: string) => `Subir ${name}`,
   moveDown: (name: string) => `Bajar ${name}`,
   removeStep: (name: string) => `Quitar ${name}`,
-  save: "Guardar",
+  save: "Guardar perfil",
   discard: "Descartar",
   launch: "Lanzar",
   launchUnavailable:

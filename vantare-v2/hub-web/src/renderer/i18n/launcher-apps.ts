@@ -24,7 +24,7 @@ export const appText = {
   detect: "Buscar otra vez",
   detecting: "Buscando…",
   detectionBusy: "Ya está buscando",
-  reload: "Recargar",
+  reload: "Volver a cargar",
   search: "Buscar programas",
   empty: "Sin programas",
   add: "Añadir programa",

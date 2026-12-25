@@ -18,6 +18,7 @@ import { Button, IconButton } from "../Button";
 import { Callout } from "../Data";
 import { Checkbox, Input, Select, Switch, Textarea } from "../Forms";
 import { Page, PageHead } from "../kit";
+import { shake, useRowDrag } from "../kit/motion";
 import { WindowAlertDialog as BaseAlertDialog } from "../WindowDialog";
 import "./lanzador.css";
 export function ProfileEditorFields({
@@ -59,7 +60,7 @@ export function ProfileEditorFields({
   resident: boolean;
   registration?: string;
 }) {
-  const dragged = useRef<number>(undefined);
+  const drag = useRowDrag(pending, onReorder);
   function delay(index: number, value: number) {
     if (!Number.isInteger(value) || value < 0 || value > profileLimits.delay)
       return;
@@ -174,23 +175,15 @@ export function ProfileEditorFields({
                 {draft.advanced ? text.basic : text.advanced}
               </Button>
             </div>
-            <div className="v-profile-step-list">
+            <div className="v-profile-step-list" {...drag.list}>
               {draft.steps.map((step, index) => (
                 <fieldset
                   key={rowKeys[index]}
                   disabled={pending}
                   className="v-profile-step"
                   draggable={!pending}
-                  onDragStart={() => {
-                    dragged.current = index;
-                  }}
-                  onDragOver={(event) => event.preventDefault()}
-                  onDrop={(event) => {
-                    event.preventDefault();
-                    if (dragged.current !== undefined)
-                      onReorder(dragged.current, index);
-                    dragged.current = undefined;
-                  }}
+                  {...drag.row(index)}
+                  onDragStart={drag.start(index)}
                 >
                   <legend className="v-sr-only">{text.step(index)}</legend>
                   <span className="v-profile-step-number" aria-hidden="true">
@@ -368,6 +361,7 @@ export function ProfileEditorFields({
                     retries <= profileLimits.retries
                   )
                     onPolicy({ retries });
+                  else shake(event.currentTarget);
                 }}
               />
               <Input
@@ -385,6 +379,7 @@ export function ProfileEditorFields({
                     firstStepDelay <= profileLimits.delay
                   )
                     onPolicy({ firstStepDelay });
+                  else shake(event.currentTarget);
                 }}
               />
               {(registration || !resident) && (

@@ -6,13 +6,18 @@
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { chromium, type Page } from "playwright-core";
-import { openLauncher } from "./nav";
+import { openLauncher, sectionTab } from "./nav";
 import { collectPageFailures } from "./page-failures";
 import { webQaPreview } from "./web-qa";
 
 const only = process.argv.find((a) => a.startsWith("--solo="))?.slice(7) ?? "";
 const output = resolve(process.argv[2] ?? "test-results/capturas-lanzador");
+const apartado = (name: string) => (page: Page) => sectionTab(page, name);
 const states: [string, string, ((page: Page) => Promise<void>)?][] = [
+  ["resumen", "launcher-base", apartado("Resumen")],
+  ["resumen-falta", "inicio-falta-programa", apartado("Resumen")],
+  ["ultimos", "launcher-base", apartado("Últimos arranques")],
+  ["ultimos-fallo", "inicio-fallo", apartado("Últimos arranques")],
   ["normal", "inicio-carrera"],
   ["abriendo", "inicio-abriendo"],
   ["pregunta", "inicio-pregunta"],

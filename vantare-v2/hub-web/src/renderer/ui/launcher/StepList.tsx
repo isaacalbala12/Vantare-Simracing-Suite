@@ -1,4 +1,3 @@
-import { useRef } from "react";
 import type {
   LauncherApp,
   ProfileStep,
@@ -10,6 +9,7 @@ import { launcherText as text } from "../../i18n/launcher";
 import { resultsText } from "../../i18n/launcher-results";
 import { IconButton } from "../Button";
 import { MenuButton } from "../kit";
+import { shake, useRowDrag } from "../kit/motion";
 import { AppMark } from "./Profiles";
 
 /** Los pasos en la propia ficha: orden, espera, quitar y añadir. */
@@ -35,10 +35,14 @@ export function StepList({
   onRemove: (index: number) => void;
   onAdd: (appId: string) => void;
 }) {
-  const dragged = useRef<number>(undefined);
+  const drag = useRowDrag(disabled, onMove);
   return (
     <>
-      <ol className="v-launcher-chain" aria-label={resultsText.steps}>
+      <ol
+        className="v-launcher-chain"
+        aria-label={resultsText.steps}
+        {...drag.list}
+      >
         {steps.map((step, index) => {
           const app = apps.find((item) => item.id === step.appId) ?? {
             id: step.appId,
@@ -47,23 +51,12 @@ export function StepList({
           };
           const state = states[index];
           return (
-            <li
-              key={keys[index]}
-              onDragOver={(event) => event.preventDefault()}
-              onDrop={(event) => {
-                event.preventDefault();
-                if (!disabled && dragged.current !== undefined)
-                  onMove(dragged.current, index);
-                dragged.current = undefined;
-              }}
-            >
+            <li key={keys[index]} {...drag.row(index)}>
               <span
                 className="v-launcher-grip"
                 aria-hidden="true"
                 draggable={!disabled}
-                onDragStart={() => {
-                  dragged.current = index;
-                }}
+                onDragStart={drag.start(index)}
               />
               <AppMark app={app} small />
               <strong>{app.name}</strong>
@@ -90,6 +83,7 @@ export function StepList({
                       value <= profileLimits.delay
                     )
                       onDelay(index, value);
+                    else shake(event.currentTarget);
                   }}
                 />
                 <span aria-hidden="true">{text.secondsUnit}</span>

@@ -304,6 +304,8 @@ it("lo resuelto en «Pendiente» se desvanece antes de irse", async () => {
   await waitFor(() => expect(missing()).toBeUndefined());
 });
 it("con tu foto, el circuito la enseña con su nombre", async () => {
+  // Con el equipo cargado, la sección tarda en llegar más de lo que se espera.
+  await import("../src/renderer/screens/launcher/entry");
   await open("inicio-carrera", "LMGT3 Fixed");
   // El anfitrión ya está conectado: esto solo pone las fotos.
   window.vantare = {
@@ -363,15 +365,15 @@ it("el último minuto va en rojo", async () => {
   expect(timer().textContent).toBe("0:32");
   expect(timer().dataset.hot).toBe("true");
 });
-it("la carrera se queda hasta que arranca, sin prometer que aún se entra", async () => {
+it("la carrera se queda hasta que arranca y dice hasta cuándo se entra", async () => {
   const main = await open("inicio-carrera", "LMGT3 Fixed");
   travel("18:02:30");
   expect(
     within(main).getByRole("heading", { level: 1, name: "LMGT3 Fixed" }),
   ).toBeTruthy();
   expect(timer().textContent).toBe("8:30");
-  within(main).getByText("para que arranque. Ya ha empezado la práctica");
-  expect(main.textContent).not.toMatch(/Aún puedes entrar/u);
+  const until = `para que arranque. Puedes entrar hasta las ${clock("18:09")}`;
+  within(main).getByText(until);
   // Ya no hay aviso que poner ni nada que programar.
   expect(within(main).queryByText("Aviso")).toBeNull();
   expect(
@@ -381,11 +383,14 @@ it("la carrera se queda hasta que arranca, sin prometer que aún se entra", asyn
   expect(
     [...main.querySelectorAll("time")].map((node) => node.textContent),
   ).not.toContain(clock("18:00"));
-  travel("18:04:00");
-  within(main).getByText("para que arranque. Ya ha empezado la clasificación");
+  travel("18:08:59");
+  within(main).getByText(until);
+  // LMU cierra la entrada dos minutos antes de la carrera.
+  travel("18:09:00");
+  within(main).getByText("para que arranque. Ya no se puede entrar");
   travel("18:11:00");
   await waitFor(() => expect(timer().textContent).not.toBe("0:00"));
-  expect(main.textContent).not.toMatch(/Ya ha empezado/u);
+  expect(main.textContent).not.toMatch(/se puede entrar/u);
 });
 it("a más de un día dice el día y cuánto falta", async () => {
   const main = await open("inicio-dias", "10 Hours of Road Atlanta");

@@ -196,7 +196,7 @@ describe("lo grande", () => {
   const clockAt = (left: number) => {
     const now = at("12:00");
     const start = now + left;
-    return raceClock(start, start + 11 * minute, start + 3 * minute, now, true);
+    return raceClock(start, start + 11 * minute, start + 9 * minute, now, true);
   };
   it("con horas dice horas y minutos; la última hora, el reloj", () => {
     expect(clockAt(505 * minute)).toMatchObject({

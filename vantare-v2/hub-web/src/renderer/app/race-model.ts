@@ -23,6 +23,8 @@ export const minute = 60_000;
 const reachable = 4 * minute;
 /** Hasta dónde se busca una salida con aviso antes de proponer la más cercana. */
 const alertWindow = 3 * 60 * minute;
+/** LMU cierra la entrada cuando empieza su margen antes de la carrera. */
+const entryMargin = 2 * minute;
 const day = 24 * 60 * minute;
 /**
  * Todo lo que queda por salir: las series de cada hora, hoy y mañana; los
@@ -50,6 +52,8 @@ export interface Start {
 }
 export interface NextRace extends Start {
   raceAt: number;
+  /** Hasta cuándo deja entrar LMU. */
+  closesAt: number;
   endAt: number;
   /** Cuándo avisa el Hub, si esta salida tiene aviso. */
   alertTime?: number;
@@ -69,6 +73,7 @@ export function describeRace(
     ...start,
     chosen,
     raceAt,
+    closesAt: Math.max(at, raceAt - entryMargin),
     endAt: raceAt + raceMinutes(series) * minute,
     alertTime: alertAt(schedule, series, at, alerts, limit)
       ? at - alerts.leadMin * minute

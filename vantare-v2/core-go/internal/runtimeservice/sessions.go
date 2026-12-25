@@ -16,8 +16,10 @@ import (
 )
 
 const (
-	// sessionGone es cuánto seguido sin sesión la da por terminada.
-	sessionGone = 10 * time.Second
+	// sessionGone es cuánto seguido sin sesión la da por terminada. Entre
+	// práctica, clasificación y carrera LMU pasa por el menú de 5 a 10 s, más en
+	// un PC lento: eso no parte la grabación.
+	sessionGone = 45 * time.Second
 	// closeRoom: de los 15 s de un cierre, lo que se reserva para cerrar la toma
 	// que aún se está abriendo. Todo lo demás se le espera.
 	closeRoom = 3 * time.Second

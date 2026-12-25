@@ -186,7 +186,8 @@ func TestGaragePauseAndSessionChangesStayInOneRecording(t *testing.T) {
 	}
 	g.menu(sessionGone - time.Second)
 	g.drive(2, 100)
-	g.menu(sessionGone - time.Second)
+	// El menú de LMU entre clasificación y carrera, en un PC lento.
+	g.menu(20 * time.Second)
 	g.drive(3, 100)
 	if g.s.current != take || len(recordings(t, dir)) != 1 {
 		t.Fatal("se partió", recordings(t, dir))

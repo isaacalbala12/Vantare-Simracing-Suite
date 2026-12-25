@@ -1,7 +1,7 @@
 import { homeText as t } from "../../i18n/home";
 import { duration } from "../../i18n/race";
 import { capital } from "../calendar/format";
-import { civilDay } from "../calendarDate";
+import { civilDay, clock } from "../calendarDate";
 
 export interface RaceClock {
   text: string;
@@ -16,12 +16,13 @@ export function digits(seconds: number) {
 }
 /**
  * Lo grande: con días, el día; con horas, horas y minutos; en la última hora, el
- * reloj; pasada la hora de entrar, lo que queda para que arranque.
+ * reloj; pasada la hora de entrar, lo que queda para que arranque y hasta cuándo
+ * se puede entrar.
  */
 export function raceClock(
   at: number,
   raceAt: number,
-  practiceEnd: number,
+  closesAt: number,
   now: number,
   utc: boolean,
 ): RaceClock {
@@ -29,7 +30,8 @@ export function raceClock(
   if (left <= 0)
     return {
       text: digits((raceAt - now) / 1000),
-      caption: now < practiceEnd ? t.clock.practice : t.clock.qualifying,
+      caption:
+        now < closesAt ? t.clock.open(clock(closesAt, utc)) : t.clock.closed,
       words: false,
       hot: false,
     };

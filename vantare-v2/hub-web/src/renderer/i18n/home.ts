@@ -36,8 +36,9 @@ export const homeText = {
   clock: {
     enter: "para entrar",
     start: "para que arranque",
-    practice: "para que arranque. Ya ha empezado la práctica",
-    qualifying: "para que arranque. Ya ha empezado la clasificación",
+    open: (time: string) =>
+      `para que arranque. Puedes entrar hasta las ${time}`,
+    closed: "para que arranque. Ya no se puede entrar",
     tomorrow: "Mañana",
     left: (days: number, hours: number) =>
       `Faltan ${days} ${days === 1 ? "día" : "días"}${hours ? ` y ${hours} h` : ""}`,

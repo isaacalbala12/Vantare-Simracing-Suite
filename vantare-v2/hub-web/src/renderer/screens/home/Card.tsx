@@ -333,9 +333,6 @@ export function HomeCard({
   const kind = useArt(art);
   // Con la carrera a la vista van su nombre, la cuenta y la tira.
   const shown = live ? undefined : next;
-  const practice =
-    (shown?.series.sessions.find((s) => s.name === "practice")?.durationMin ??
-      3) * minute;
   const steps = launch.kind !== "idle" ? launch.steps : [];
   const list = live
     ? { title: t.check.during, items: during }
@@ -398,7 +395,7 @@ export function HomeCard({
           <Countdown
             at={shown.at}
             raceAt={shown.raceAt}
-            practiceEnd={shown.at + practice}
+            closesAt={shown.closesAt}
             utc={utc}
           />
         ) : (

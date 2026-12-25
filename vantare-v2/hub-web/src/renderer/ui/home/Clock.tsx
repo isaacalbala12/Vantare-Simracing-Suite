@@ -6,16 +6,16 @@ import "./home.css";
 export function Countdown({
   at,
   raceAt,
-  practiceEnd,
+  closesAt,
   utc,
 }: {
   at: number;
   raceAt: number;
-  practiceEnd: number;
+  closesAt: number;
   utc: boolean;
 }) {
   const now = useVisibleNow(1000);
-  const clock = raceClock(at, raceAt, practiceEnd, now, utc);
+  const clock = raceClock(at, raceAt, closesAt, now, utc);
   return (
     <div className="h-home-clock">
       <span

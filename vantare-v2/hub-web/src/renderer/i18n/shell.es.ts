@@ -10,7 +10,5 @@ export const shellText = {
   strategyName: "Estrategia",
   engineerName: "Ingeniero",
   launchProfile: (name: string) => `Lanzar perfil ${name}`,
-  waitingSimulator: "Esperando simulador",
-  simulatorConnected: "LMU conectado",
   sectionTabs: "Pestañas de la sección",
 } as const;

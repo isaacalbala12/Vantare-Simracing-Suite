@@ -3,7 +3,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Page } from "playwright-core";
 import { record } from "../src/contract/validation-common.ts";
-import { shellText } from "../src/renderer/i18n/shell.es.ts";
+import { frameText } from "../src/renderer/i18n/frame.ts";
 import { checkPrivacyHost } from "./check-privacy-host.ts";
 import { checkTrackHost } from "./check-track-host.ts";
 import { until } from "./wait-for.ts";
@@ -275,7 +275,7 @@ export async function checkSettingsHost(
 export async function waitForIsolatedCore(page: Page) {
   await page
     .getByRole("status")
-    .filter({ hasText: shellText.waitingSimulator })
+    .filter({ hasText: frameText.offTrack })
     .waitFor();
   await page.getByRole("tab", { name: "Diagnóstico", exact: true }).click();
   await until(

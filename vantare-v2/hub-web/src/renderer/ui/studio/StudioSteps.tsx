@@ -49,7 +49,11 @@ function Steps({
       }}
     >
       <div className="v-studio-steps-header">
-        <Tabs.List aria-label={t.inspectorTabs} activateOnFocus>
+        <Tabs.List
+          className="v-track"
+          aria-label={t.inspectorTabs}
+          activateOnFocus
+        >
           <Tooltip
             id={hasAppearance ? undefined : `${hint}-appearance`}
             label={hasAppearance ? t.appearance : t.soonTooltip}

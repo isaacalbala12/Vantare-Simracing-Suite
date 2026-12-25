@@ -29,6 +29,7 @@ import {
   tyreLines,
 } from "../../screens/strategy/stopAmounts";
 import { Button } from "../Button";
+import { SlidingMark } from "../SlidingMark";
 
 // What the screen asks of the host to fix an amount. It resolves to `undefined`
 // when the request was not taken (another action was running), to the host's
@@ -182,9 +183,9 @@ function AmountRow(row: Row) {
         {rowName(amount)}
         {fixed !== null && <PinnedTag />}
       </span>
-      <fieldset className="strategy-amount-mode" disabled={disabled}>
+      <fieldset className="strategy-amount-mode v-track" disabled={disabled}>
         <legend className="v-sr-only">{how}</legend>
-        <label>
+        <label data-chosen={fixed === null || undefined}>
           <input
             type="radio"
             name={name}
@@ -196,7 +197,7 @@ function AmountRow(row: Row) {
           />
           {amounts.auto}
         </label>
-        <label>
+        <label data-chosen={fixed !== null || undefined}>
           <input
             type="radio"
             name={name}
@@ -205,6 +206,7 @@ function AmountRow(row: Row) {
           />
           {amounts.manual}
         </label>
+        <SlidingMark />
       </fieldset>
       <div className="strategy-amount-value">
         {fixed === null ? (
@@ -336,7 +338,7 @@ function TyresRow({
     .filter(Boolean)
     .join(" ");
   const choice = (value: boolean | null, label: string, on: boolean) => (
-    <label>
+    <label data-chosen={on || undefined}>
       <input
         type="radio"
         name={id}
@@ -357,10 +359,11 @@ function TyresRow({
         {amounts.tyres.name}
         {changeTyres !== null && <PinnedTag />}
       </span>
-      <fieldset className="strategy-amount-mode" disabled={disabled}>
+      <fieldset className="strategy-amount-mode v-track" disabled={disabled}>
         <legend className="v-sr-only">{amounts.tyres.how(index + 1)}</legend>
         {choice(null, amounts.tyres.change, changeTyres !== false)}
         {choice(false, amounts.tyres.keep, changeTyres === false)}
+        <SlidingMark />
       </fieldset>
       <div className="strategy-amount-value">
         {changeTyres === null && <small>{amounts.decided}</small>}

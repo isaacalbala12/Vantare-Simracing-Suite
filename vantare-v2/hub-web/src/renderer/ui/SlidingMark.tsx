@@ -6,6 +6,8 @@ const chosen = [
   '[aria-current="page"]',
   '[aria-selected="true"]',
   '[aria-pressed="true"]',
+  // radios: `checked` no es un atributo que se pueda observar
+  "[data-chosen]",
 ];
 const watched = [
   "aria-current",
@@ -13,6 +15,7 @@ const watched = [
   "aria-pressed",
   "aria-expanded",
   "data-shown",
+  "data-chosen",
 ];
 
 /**

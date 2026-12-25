@@ -194,7 +194,7 @@ function TableContent({
         >
           <h3>{text.sessions}</h3>
           <Tabs.List
-            className="v-studio-content-sessions"
+            className="v-studio-content-sessions v-track"
             aria-label={text.sessions}
             activateOnFocus
           >

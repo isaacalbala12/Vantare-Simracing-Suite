@@ -13,8 +13,6 @@
   font-weight: 600;
 }
 .v-studio-content-sessions {
-  display: flex;
-  gap: 6px;
   margin-bottom: 8px;
   overflow-x: auto;
 }
@@ -23,14 +21,13 @@
   min-height: 30px;
   padding: 4px 8px;
   border: 0;
-  border-bottom: 2px solid transparent;
+  border-radius: var(--h-radius-key-s);
   color: var(--h-text-2);
   background: none;
   cursor: pointer;
 }
 .v-studio-content-sessions [aria-selected="true"] {
-  border-bottom-color: var(--h-accent);
-  color: var(--text-1);
+  color: var(--h-text);
 }
 .v-studio-content-table-grid {
   display: flex;

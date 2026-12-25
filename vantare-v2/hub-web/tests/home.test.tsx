@@ -233,29 +233,80 @@ it("con otro perfil elegido lanza ese y no promete Ctrl L", async () => {
     ),
   );
 });
+const row = (main: HTMLElement, name: string) => {
+  const rows = within(main)
+    .getAllByRole("button", { name })
+    .map((node) => node.closest("li") as HTMLElement);
+  // Una sola fila por serie y día.
+  expect(rows.filter((item) => !item.querySelector("time small"))).toHaveLength(
+    1,
+  );
+  return rows[0] as HTMLElement;
+};
+/** Abre las horas de una fila y devuelve las del menú. */
+async function hours(main: HTMLElement, name: string) {
+  fireEvent.click(button(row(main, name), `Elegir a qué hora de ${name}`));
+  return screen.findAllByRole("menuitem");
+}
+const entry = (main: HTMLElement) =>
+  within(main).getByText("Entras").closest("li")?.textContent;
+
 it("elegir otra salida cambia la carrera de arriba", async () => {
   const main = await open("inicio-carrera", "LMGT3 Fixed");
-  fireEvent.click(
-    button(main, `Elegir WEC Weekly, hoy a las ${clock("18:00")}`),
-  );
+  const [first] = await hours(main, "WEC Weekly");
+  fireEvent.click(first as HTMLElement);
   await within(main).findByRole("heading", { level: 1, name: "WEC Weekly" });
 });
-it("las salidas seguidas de una serie van en una fila y «Elegir» abre las horas", async () => {
+it("una fila por serie con todas sus horas, sin repetir la elegida", async () => {
   const main = await open("inicio-carrera", "LMGT3 Fixed");
-  const line = `La misma, luego ${clock("18:30")} y ${clock("18:45")}`;
-  const row = within(main).getByText(line).closest("li") as HTMLElement;
-  expect(row.querySelector("time")?.textContent).toBe(clock("18:15"));
-  fireEvent.click(button(row, "Elegir a qué hora de LMGT3 Fixed"));
-  const hours = await screen.findAllByRole("menuitem");
-  expect(hours.map((item) => item.textContent?.trim())).toEqual(
-    ["18:15", "18:30", "18:45"].map(clock),
+  const line = () =>
+    row(main, "LMGT3 Fixed").textContent?.replace(/\s+/gu, " ");
+  expect(line()).toContain(
+    `La misma, luego ${clock("18:15")}, ${clock("18:30")} y más`,
   );
-  fireEvent.click(hours[1] as HTMLElement);
-  await waitFor(() =>
-    expect(
-      within(main).getByText("Entras").closest("li")?.textContent,
-    ).toContain(clock("18:30")),
+  const items = await hours(main, "LMGT3 Fixed");
+  const times = items.map((item) => item.textContent?.trim());
+  expect(times.length).toBeGreaterThan(3);
+  // La de arriba no vuelve a salir abajo.
+  expect(times).not.toContain(clock("18:00"));
+  fireEvent.click(
+    items.find((item) => item.textContent?.trim() === clock("18:15")) as Node,
   );
+  await waitFor(() => expect(entry(main)).toContain(clock("18:15")));
+  expect(line()).not.toContain(clock("18:15"));
+  expect(line()).toContain(clock("18:00"));
+});
+it("lo resuelto en «Pendiente» se desvanece antes de irse", async () => {
+  const main = await open("inicio-pendientes", "LMGT3 Fixed");
+  const pending = region(main, "Pendiente en el Hub");
+  const missing = () =>
+    within(pending).queryByText("OBS Studio no aparece")?.closest("li");
+  await within(pending).findByText("OBS Studio no aparece");
+  fireEvent.click(button(pending, "Buscar: OBS Studio no aparece"));
+  await waitFor(() => expect(missing()?.dataset.leaving).toBe("true"));
+  await waitFor(() => expect(missing()).toBeUndefined());
+});
+it("con tu foto, el circuito la enseña con su nombre", async () => {
+  await open("inicio-carrera", "LMGT3 Fixed");
+  // El anfitrión ya está conectado: esto solo pone las fotos.
+  window.vantare = {
+    photos: async () => ({ id: "a".repeat(32), choice: "chosen" }),
+  } as unknown as Window["vantare"];
+  try {
+    fireEvent.click(screen.getByRole("button", { name: "Lanzador" }));
+    await screen.findByRole("tab", { name: "Últimos arranques" });
+    fireEvent.click(screen.getByRole("button", { name: "Inicio" }));
+    await screen.findByRole("heading", { level: 1, name: "LMGT3 Fixed" });
+    const photo = await screen.findByRole("img", {
+      name: "Tu captura de LMU",
+    });
+    const panel = photo.closest("aside") as HTMLElement;
+    expect(panel.dataset.kind).toBe("photo");
+    expect(panel.textContent).toBe("Sebring");
+    expect(panel.querySelector("svg")).toBeNull();
+  } finally {
+    delete (window as { vantare?: unknown }).vantare;
+  }
 });
 it("se puede dejar programado y quitarlo", async () => {
   const main = await open("inicio-carrera", "LMGT3 Fixed");
@@ -442,6 +493,9 @@ it("sin serie elegida sigue valiendo: se lanza y se elige salida", async () => {
       name: /^Elegir /u,
     })[0] as HTMLElement,
   );
+  // Si la fila tiene varias horas, se elige una.
+  const [first] = screen.queryAllByRole("menuitem");
+  if (first) fireEvent.click(first);
   await waitFor(() => expect(screen.queryByRole("timer")).toBeTruthy());
 });
 it("sin acceso al calendario enseña tus perfiles y deja lanzar", async () => {

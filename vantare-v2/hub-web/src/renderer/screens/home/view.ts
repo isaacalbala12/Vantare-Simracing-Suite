@@ -24,7 +24,7 @@ export function homeMoment(race: RaceState, home?: HomeView): HomeMoment {
     !race.launcher.protected
   )
     return "first";
-  return race.list.length ? "choose" : "ready";
+  return race.upcoming.length ? "choose" : "ready";
 }
 /** La respuesta que sigue adelante va en el botón grande; las demás, al lado. */
 export function sortAnswers(actions: { id: ResidentAction }[]) {

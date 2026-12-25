@@ -1,5 +1,5 @@
 import { useRace } from "../../app/Race";
-import { groupStarts, type StartGroup } from "../../app/race-model";
+import { pickRows, type StartGroup } from "../../app/race-model";
 import { useUi } from "../../app/UiState";
 import { and, homeText as t } from "../../i18n/home";
 import { circuit, duration, raceText } from "../../i18n/race";
@@ -13,7 +13,7 @@ import {
   Lower,
   StartRow,
 } from "../../ui/home/Lists";
-import { useRows } from "../../ui/home/motion";
+import { useLeaving, useRows } from "../../ui/home/motion";
 import { Button } from "../../ui/kit";
 import { raceMinutes } from "../calendar/rows";
 import { useReports } from "../testing/ReportsState";
@@ -65,6 +65,7 @@ function StartLine({ group }: { group: StartGroup }) {
   const { series, times } = group;
   const [first, ...later] = times;
   const day = dayWord(first, now, utc);
+  const hours = later.map((at) => clock(at, utc));
   const same = !!next && series.id === next.series.id;
   const name = circuit(series.track).name;
   const when = `${day ? day.toLowerCase() : "hoy"} a las ${clock(first, utc)}`;
@@ -74,7 +75,7 @@ function StartLine({ group }: { group: StartGroup }) {
   };
   return (
     <StartRow
-      id={`${series.id}:${first}`}
+      id={`${series.id}:${group.day}`}
       time={clock(first, utc)}
       day={day || undefined}
       art={{
@@ -85,11 +86,12 @@ function StartLine({ group }: { group: StartGroup }) {
       name={series.name}
       detail={
         later.length
-          ? `${same ? t.lists.theSame : name}, ${t.lists.after(later.map((at) => clock(at, utc)))}`
+          ? `${same ? t.lists.theSame : name},`
           : same
             ? t.lists.same
             : `${name}, ${duration(raceMinutes(series))}`
       }
+      times={later.length ? t.lists.after(hours) : undefined}
       openLabel={t.actions.sheet}
       onOpen={() => openRace(series.id, first)}
       action={
@@ -119,21 +121,22 @@ function StartLine({ group }: { group: StartGroup }) {
 }
 export function Starts({ moment }: { moment: HomeMoment }) {
   const race = useRace();
-  const pending = usePending();
+  // Lo resuelto se desvanece antes de que lo demás haga sitio.
+  const pending = useLeaving(usePending());
   const base = useRows();
-  const { calendar, list, next, utc, profile, launcher } = race;
+  const { calendar, upcoming, following, next, utc, profile, launcher } = race;
   const live = moment === "live";
   const ok = calendar.allowed && !calendar.failed && !calendar.missing;
   // Sin carrera arriba queda sitio para dos filas más.
   const count = base + (!next && !live && moment !== "ready" ? 2 : 0);
+  const aside = !!pending.length && !live;
   const groups = ok
-    ? groupStarts(
-        list,
-        (a, b) => civilDay(a, 0, utc) === civilDay(b, 0, utc),
-      ).slice(0, count * 2)
+    ? pickRows(upcoming, following, aside ? count : count * 2, (at) =>
+        civilDay(at, 0, utc),
+      )
     : [];
   const line = (group: StartGroup) => (
-    <StartLine key={`${group.series.id}:${group.times[0]}`} group={group} />
+    <StartLine key={`${group.series.id}:${group.day}`} group={group} />
   );
   const message = !calendar.allowed
     ? t.empty.noAccess
@@ -158,7 +161,7 @@ export function Starts({ moment }: { moment: HomeMoment }) {
     ? t.lists.live
     : !next
       ? t.lists.now
-      : list[0] && list[0].at < next.at
+      : groups[0] && groups[0].times[0] < next.at
         ? t.lists.other
         : t.lists.next;
   const first = groups.length ? (
@@ -205,36 +208,36 @@ export function Starts({ moment }: { moment: HomeMoment }) {
     />
   );
   const later = groups.slice(count);
-  const second =
-    pending.length && !live ? (
-      <Column
-        title={t.lists.pending}
-        rows={pending.slice(0, count).map((item) => (
-          <InfoRow
-            key={item.id}
-            id={item.id}
-            icon={item.icon}
-            need={item.needs}
-            title={item.title}
-            detail={item.detail}
-            action={
-              <Button
-                size="sm"
-                busy={"busy" in item.action && item.action.busy}
-                aria-label={`${item.action.label}: ${item.title}`}
-                onClick={item.action.run}
-              >
-                {item.action.label}
-              </Button>
-            }
-          />
-        ))}
-      />
-    ) : !groups.length ? (
-      <Column title={t.lists.upcoming} rows={[]} empty={why} />
-    ) : later.length ? (
-      <Column title={t.lists.later} rows={later.map(line)} />
-    ) : null;
+  const second = aside ? (
+    <Column
+      title={t.lists.pending}
+      rows={pending.slice(0, count).map((item) => (
+        <InfoRow
+          key={item.id}
+          id={item.id}
+          leaving={item.leaving}
+          icon={item.icon}
+          need={item.needs}
+          title={item.title}
+          detail={item.detail}
+          action={
+            <Button
+              size="sm"
+              busy={"busy" in item.action && item.action.busy}
+              aria-label={`${item.action.label}: ${item.title}`}
+              onClick={item.action.run}
+            >
+              {item.action.label}
+            </Button>
+          }
+        />
+      ))}
+    />
+  ) : !groups.length ? (
+    <Column title={t.lists.upcoming} rows={[]} empty={why} />
+  ) : later.length ? (
+    <Column title={t.lists.later} rows={later.map(line)} />
+  ) : null;
   return (
     <Lower>
       {first}

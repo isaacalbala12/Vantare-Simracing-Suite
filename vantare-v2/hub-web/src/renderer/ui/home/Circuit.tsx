@@ -53,7 +53,7 @@ export function CircuitPanel({
   const name = named && art.track ? circuit(art.track).name : "";
   const drawing = kind === "trace" ? trazado(art.track) : undefined;
   return (
-    <aside className="h-home-circuit" aria-label={t.circuit}>
+    <aside className="h-home-circuit" aria-label={t.circuit} data-kind={kind}>
       <div className="h-home-pic" data-kind={kind}>
         {drawing ? (
           <Trace path={drawing.path} />

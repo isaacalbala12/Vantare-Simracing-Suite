@@ -14,7 +14,7 @@ import { calendarReference } from "../src/mock/calendar-reference";
 import {
   comingStarts,
   findNext,
-  groupStarts,
+  pickRows,
   readLaunch,
 } from "../src/renderer/app/race-model";
 import { circuit, countdown, raceText } from "../src/renderer/i18n/race";
@@ -219,31 +219,72 @@ describe("lo grande", () => {
   });
 });
 
-describe("groupStarts", () => {
-  const series = (id: string) => ({ id }) as CalendarSeries;
-  const sameDay = (a: number, b: number) =>
-    Math.floor(a / 100) === Math.floor(b / 100);
-  it("junta las seguidas de una serie, hasta tres y sin cambiar de día", () => {
-    const list = [
-      ["a", 1],
-      ["a", 2],
-      ["a", 3],
-      ["a", 4],
-      ["b", 5],
-      ["a", 6],
-      ["a", 100],
-    ].map(([id, time]) => ({
-      series: series(id as string),
-      at: time as number,
+describe("filas de Inicio", () => {
+  const hour = 3_600_000;
+  const quarter = hour / 4;
+  const now = Date.parse("2026-10-08T17:00:00Z");
+  const day = (at: number) => Math.floor(at / (24 * hour));
+  const series = (id: string, eventKind = "daily") =>
+    ({
+      id,
+      name: id,
+      eventKind,
+      recurrence: { kind: "interval" },
+    }) as CalendarSeries;
+  const every = (item: CalendarSeries, step: number, times: number) =>
+    Array.from({ length: times }, (_, index) => ({
+      series: item,
+      at: now + step * (index + 1),
     }));
-    expect(
-      groupStarts(list, sameDay).map((row) => [row.series.id, row.times]),
-    ).toEqual([
-      ["a", [1, 2, 3]],
-      ["a", [4]],
-      ["b", [5]],
-      ["a", [6]],
-      ["a", [100]],
-    ]);
+  const quick = series("cada-15");
+  const slow = series("cada-2h");
+  const rest = ["c", "d", "e", "f", "g"].flatMap((id) =>
+    every(series(id), hour, 40),
+  );
+  const saturday = {
+    series: series("sabado", "special"),
+    at: Date.parse("2026-10-10T16:30:00Z"),
+  };
+  const list = [
+    ...every(quick, quarter, 160),
+    ...every(slow, 2 * hour, 20),
+    ...rest,
+    saturday,
+  ];
+  const ids = (rows: { series: CalendarSeries }[]) =>
+    rows.map((row) => row.series.id);
+
+  it("una fila por serie y día, aunque otra se meta en medio", () => {
+    const rows = pickRows(list, ["cada-15", "cada-2h"], 8, day);
+    expect(rows).toHaveLength(8);
+    expect(new Set(rows.map((row) => `${row.series.id}:${row.day}`)).size).toBe(
+      8,
+    );
+    const first = rows.find((row) => row.series.id === "cada-15");
+    // Todas las horas de ese día van dentro de su fila.
+    expect(first?.times).toHaveLength(27);
+    expect(first?.times[0]).toBe(now + quarter);
+    // Salen ordenadas por su próxima hora.
+    expect(rows.map((row) => row.times[0])).toEqual(
+      rows.map((row) => row.times[0]).sort((a, b) => a - b),
+    );
+  });
+  it("con pocas filas entran tus series antes que las demás", () => {
+    expect(ids(pickRows(list, ["cada-2h"], 3, day))).toContain("cada-2h");
+    expect(ids(pickRows(list, ["g"], 2, day))).toContain("g");
+  });
+  it("siguiendo una sola, se completa con las demás hasta llenar", () => {
+    const rows = pickRows(list, ["cada-15"], 12, day);
+    expect(rows).toHaveLength(12);
+    expect(new Set(ids(rows)).size).toBe(8);
+  });
+  it("sin seguir ninguna salen las de todas", () => {
+    const rows = pickRows(list, [], 6, day);
+    expect(rows).toHaveLength(6);
+    expect(new Set(ids(rows)).size).toBe(6);
+  });
+  it("el evento del sábado se ve aunque hoy haya muchas salidas", () => {
+    for (const following of [[], ["cada-15"], ["cada-15", "cada-2h"]])
+      expect(ids(pickRows(list, following, 3, day))).toContain("sabado");
   });
 });

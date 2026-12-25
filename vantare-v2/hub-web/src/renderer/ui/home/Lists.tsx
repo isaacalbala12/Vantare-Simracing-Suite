@@ -2,11 +2,17 @@ import type { ReactNode } from "react";
 import { Glyph, type GlyphName } from "../../assets/icons/Glyph";
 import { MenuButton, type MenuEntry } from "../kit";
 import { type Art, Thumb } from "./Circuit";
+import { useFlip } from "./motion";
 import "./home.css";
 
 /** Las dos columnas de debajo, siempre iguales. */
 export function Lower({ children }: { children: ReactNode }) {
-  return <div className="h-home-low">{children}</div>;
+  const ref = useFlip<HTMLDivElement>();
+  return (
+    <div className="h-home-low" ref={ref}>
+      {children}
+    </div>
+  );
 }
 export function Column({
   title,
@@ -65,6 +71,7 @@ export function StartRow({
   art,
   name,
   detail,
+  times,
   onOpen,
   openLabel,
   action,
@@ -75,6 +82,8 @@ export function StartRow({
   art: Art;
   name: string;
   detail: string;
+  /** Las demás horas: nunca se cortan; antes se recorta lo de delante. */
+  times?: string;
   onOpen: () => void;
   openLabel: string;
   action: ReactNode;
@@ -95,7 +104,15 @@ export function StartRow({
         >
           {name}
         </button>{" "}
-        <small>{detail}</small>
+        <small data-split={times ? "" : undefined}>
+          {times ? (
+            <>
+              <span>{detail}</span> <span>{times}</span>
+            </>
+          ) : (
+            detail
+          )}
+        </small>
       </div>
       {action}
     </li>
@@ -105,6 +122,7 @@ export function InfoRow({
   id,
   icon,
   need = false,
+  leaving = false,
   title,
   detail,
   action,
@@ -112,12 +130,19 @@ export function InfoRow({
   id: string;
   icon: GlyphName;
   need?: boolean;
+  /** Ya resuelta: se va. */
+  leaving?: boolean;
   title: string;
   detail: string;
   action: ReactNode;
 }) {
   return (
-    <li data-f={id} data-need={need || undefined}>
+    <li
+      data-f={id}
+      data-need={need || undefined}
+      data-leaving={leaving || undefined}
+      inert={leaving}
+    >
       <Glyph name={icon} size={17} />
       <div>
         <b>{title}</b> <small>{detail}</small>

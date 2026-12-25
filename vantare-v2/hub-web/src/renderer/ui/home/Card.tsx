@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Glyph, type GlyphName } from "../../assets/icons/Glyph";
 import { homeText as t } from "../../i18n/home";
+import { useFlip } from "./motion";
 import "./home.css";
 
 /**
@@ -107,8 +108,9 @@ export function Timeline({
 }: {
   parts: ({ point: Point } | { span: Span })[];
 }) {
+  const ref = useFlip<HTMLOListElement>();
   return (
-    <ol className="h-home-timeline">
+    <ol className="h-home-timeline" ref={ref}>
       {parts.map((part) =>
         "point" in part ? (
           <li

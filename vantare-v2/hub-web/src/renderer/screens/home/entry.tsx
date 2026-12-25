@@ -5,7 +5,6 @@ import { useRace } from "../../app/Race";
 import { SectionChrome } from "../../app/SectionChrome";
 import { homeText as t } from "../../i18n/home";
 import { HomeFrame } from "../../ui/home/Hero";
-import { useFlip } from "../../ui/home/motion";
 import { Loading, Page } from "../../ui/kit";
 import { HomeCard } from "./Card";
 import { Starts } from "./Starts";
@@ -55,7 +54,6 @@ const unread: HomeView = {
 export default function Home() {
   const race = useRace();
   const home = useHome();
-  const frame = useFlip<HTMLDivElement>();
   const moment = homeMoment(race, home);
   return (
     <>
@@ -64,7 +62,7 @@ export default function Home() {
         {moment === "loading" ? (
           <Loading label={t.loading} rows={6} />
         ) : (
-          <HomeFrame frame={frame}>
+          <HomeFrame>
             <HomeCard moment={moment} home={home} />
             <Starts moment={moment} />
           </HomeFrame>

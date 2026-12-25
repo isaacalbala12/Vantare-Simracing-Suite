@@ -257,6 +257,26 @@
 .h-home-facts {
   padding: 12px 20px 16px;
 }
+/* Con tu foto, llega a los cuatro bordes y el nombre se lee encima. */
+.h-home-circuit[data-kind="photo"] {
+  position: relative;
+  justify-content: flex-end;
+}
+.h-home-circuit[data-kind="photo"] > .h-home-pic {
+  position: absolute;
+  inset: 0;
+}
+.h-home-circuit[data-kind="photo"] > .h-home-facts {
+  position: relative;
+  padding-top: 48px;
+  background: linear-gradient(
+    to top,
+    color-mix(in srgb, black 82%, transparent),
+    color-mix(in srgb, black 55%, transparent) 55%,
+    transparent
+  );
+  color: white;
+}
 .h .h-home-facts p {
   font-size: 22px;
   font-weight: 600;
@@ -413,6 +433,27 @@
 .h .h-home-low li > div > button:hover {
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+.h-home-low li > div > small[data-split] {
+  display: flex;
+  gap: 0.3em;
+}
+.h-home-low small[data-split] > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.h-home-low small[data-split] > span:last-child {
+  flex: none;
+}
+/* Lo resuelto se va antes de que lo demás haga sitio. */
+.h-home-low li[data-leaving] {
+  animation: h-home-leave 120ms ease-out forwards;
+}
+@keyframes h-home-leave {
+  to {
+    opacity: 0;
+    transform: translateX(12px);
+  }
 }
 /* «Elegir», en voz baja hasta que la fila se toca. */
 .h .h-home-low li:is(:hover, :focus-within) .v-button--ghost:not(:disabled) {

@@ -17,7 +17,7 @@ import {
 import { CircuitPanel, useArt } from "../../ui/home/Circuit";
 import { Countdown } from "../../ui/home/Clock";
 import { dayWord } from "../../ui/home/countdown";
-import { Actions, Joined, TitleRow } from "../../ui/home/Hero";
+import { Actions, focusActions, Joined, TitleRow } from "../../ui/home/Hero";
 import { Button, MenuButton, type MenuEntry } from "../../ui/kit";
 import { raceMinutes } from "../calendar/rows";
 import { useSeek } from "./attention";
@@ -226,8 +226,10 @@ function useRaceMenu(): MenuEntry[] {
   const race = useRace();
   const openRace = useUi((state) => state.openRace);
   const navigate = useUi((state) => state.navigate);
-  const { next, list, now, utc } = race;
+  const { next, upcoming, following, now, utc } = race;
   if (!next) return [];
+  const mine = upcoming.filter((item) => following.includes(item.series.id));
+  const list = (mine.length ? mine : [...upcoming]).sort((a, b) => a.at - b.at);
   return [
     ...list.slice(0, 5).map(({ series, at }): MenuEntry => {
       const day = dayWord(at, now, utc);
@@ -240,7 +242,10 @@ function useRaceMenu(): MenuEntry[] {
             ? t.lists.same
             : `${circuit(series.track).name}, ${duration(raceMinutes(series))}`,
         trailing: day ? `${day} ${time}` : time,
-        onSelect: () => race.choose(series.id, at),
+        onSelect: () => {
+          race.choose(series.id, at);
+          focusActions();
+        },
       };
     }),
     { id: "line", separator: true },

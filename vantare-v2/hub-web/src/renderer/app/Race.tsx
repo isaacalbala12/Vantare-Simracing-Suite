@@ -36,11 +36,18 @@ import {
   launcherSelectionKey,
   useLauncherSnapshot,
 } from "../screens/launcher/state";
+import { civilDay } from "../ui/calendarDate";
 import { useVisibleNow } from "../ui/useVisibleNow";
 import { coreKey, offline } from "./Host";
 import { launcherAccess, useLauncherLaunch } from "./LauncherLaunch";
 import { useLauncherRequest } from "./LauncherRequest";
-import { comingStarts, findNext, minute, readLaunch } from "./race-model";
+import {
+  comingStarts,
+  findNext,
+  minute,
+  readLaunch,
+  upcomingStarts,
+} from "./race-model";
 import { useUi } from "./UiState";
 
 export type * from "./race-model";
@@ -101,6 +108,7 @@ function useRaceState() {
   // Las salidas caen en minuto justo: basta con recalcular una vez por minuto.
   const tick = Math.floor(now / minute);
   const following = preferences.config?.following ?? view?.following;
+  const utc = preferences.config?.utc ?? view?.utc ?? false;
   const held = useRef<{ id: string; at: number }>(undefined);
   const alerts = preferences.config?.alerts;
   const board = useMemo(() => {
@@ -133,22 +141,15 @@ function useRaceState() {
     held.current = next && { id: next.series.id, at: next.at };
     const other = (item: { at: number; series: { id: string } }) =>
       !next || item.at !== next.at || item.series.id !== next.series.id;
-    const all = (series: readonly string[]) =>
-      comingStarts(
-        schedule,
-        at,
-        series,
-        calendarStartsLimit,
-        Infinity,
-        Infinity,
-      ).filter(other);
-    const own = all(mine);
     return {
       following: mine,
       next,
-      // Todo lo que aún no ha salido; Inicio coge lo que le cabe. Si tus
-      // series no dan más, salen las de todas.
-      list: own.length ? own : all([]),
+      upcoming: upcomingStarts(
+        schedule,
+        at,
+        civilDay(at, 2, utc),
+        calendarStartsLimit,
+      ).filter(other),
       coming: comingStarts(
         schedule,
         next ? Math.max(at, next.at - minute) : at,
@@ -159,7 +160,7 @@ function useRaceState() {
         .filter(other)
         .slice(0, 5),
     };
-  }, [view, tick, following, alerts, chosen]);
+  }, [view, tick, following, alerts, chosen, utc]);
 
   const [dismissed, dismiss] = useState<string>();
   const launch = readLaunch(resident, launcher, request.pending, dismissed);
@@ -207,7 +208,7 @@ function useRaceState() {
     now,
     core,
     offline: core.services === "unavailable",
-    utc: preferences.config?.utc ?? view?.utc ?? false,
+    utc,
     calendar: {
       allowed: calendar.allowed,
       loading: calendar.allowed && !calendar.loaded && !calendar.failure,
@@ -219,8 +220,8 @@ function useRaceState() {
     next,
     /** Lo que sale después; sin serie elegida, lo que sale de todas. */
     coming: board?.coming ?? [],
-    /** Las filas de Inicio: cada salida que queda. */
-    list: board?.list ?? [],
+    /** Cada salida que queda; Inicio las junta en filas. */
+    upcoming: board?.upcoming ?? [],
     following: board?.following ?? [],
     channels: alerts?.channels,
     /** Con cuánto avisa el Hub antes de una salida. */

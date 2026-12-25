@@ -11,6 +11,7 @@ import type {
 } from "../../contract/generated/contract";
 import {
   alertAt,
+  daily,
   leadMinutes,
   nextStart,
   raceMinutes,
@@ -22,6 +23,27 @@ export const minute = 60_000;
 const reachable = 4 * minute;
 /** Hasta dónde se busca una salida con aviso antes de proponer la más cercana. */
 const alertWindow = 3 * 60 * minute;
+const day = 24 * 60 * minute;
+/**
+ * Todo lo que queda por salir: las series de cada hora, hoy y mañana; los
+ * eventos, a una semana vista.
+ */
+export function upcomingStarts(
+  schedule: CalendarSchedule,
+  now: number,
+  tomorrowEnd: number,
+  limit: number,
+): Start[] {
+  return schedule.series.flatMap((series) =>
+    starts(
+      schedule,
+      series,
+      now + minute,
+      daily(series) ? tomorrowEnd : now + 7 * day,
+      limit,
+    ).map((at) => ({ series, at })),
+  );
+}
 export interface Start {
   series: CalendarSeries;
   at: number;
@@ -115,8 +137,6 @@ export function comingStarts(
   following: readonly string[],
   limit: number,
   count: number,
-  /** Sin serie elegida: cuántas salidas de cada una. */
-  each = 1,
 ): Start[] {
   const mine = schedule.series.filter((item) => following.includes(item.id));
   return (mine.length ? mine : schedule.series)
@@ -128,7 +148,7 @@ export function comingStarts(
         now + (series.recurrence.kind === "interval" ? 6 : 48) * 60 * minute,
         limit,
       )
-        .slice(0, mine.length ? count : each)
+        .slice(0, mine.length ? count : 1)
         .map((at) => ({ series, at })),
     )
     .sort(
@@ -137,28 +157,56 @@ export function comingStarts(
     .slice(0, count);
 }
 
-/** Las salidas seguidas de una serie en el mismo día van en una sola fila. */
 export interface StartGroup {
   series: CalendarSeries;
+  /** El día, para que la fila siga siendo la misma al pasar las horas. */
+  day: number;
   times: number[];
 }
-const groupLimit = 3;
-export function groupStarts(
+/**
+ * Las filas de Inicio: una por serie y día, con su próxima hora delante. Si no
+ * caben todas, primero entran los eventos (que no se queden enterrados), luego
+ * tus series, las demás y por último los días siguientes. Salen por hora.
+ */
+export function pickRows(
   list: readonly Start[],
-  sameDay: (a: number, b: number) => boolean,
+  following: readonly string[],
+  count: number,
+  dayOf: (at: number) => number,
 ): StartGroup[] {
-  const rows: StartGroup[] = [];
-  for (const { series, at } of list) {
-    const last = rows[rows.length - 1];
-    if (
-      last?.series.id === series.id &&
-      last.times.length < groupLimit &&
-      sameDay(last.times[0], at)
-    )
-      last.times.push(at);
-    else rows.push({ series, times: [at] });
+  const groups = new Map<string, StartGroup>();
+  const seen = new Set<string>();
+  const next = new Set<StartGroup>();
+  const byTime = (a: StartGroup, b: StartGroup) =>
+    a.times[0] - b.times[0] || a.series.name.localeCompare(b.series.name, "es");
+  for (const { series, at } of [...list].sort((a, b) => a.at - b.at)) {
+    const day = dayOf(at);
+    const key = `${series.id}:${day}`;
+    const group = groups.get(key);
+    if (group) group.times.push(at);
+    else {
+      const first = { series, day, times: [at] };
+      groups.set(key, first);
+      if (!seen.has(series.id)) next.add(first);
+      seen.add(series.id);
+    }
   }
-  return rows;
+  // Los eventos ajenos no echan a tus series: como mucho un tercio.
+  let others = Math.max(1, Math.floor(count / 3));
+  const ranked = [...groups.values()].sort(byTime).map((group) => {
+    const mine = following.includes(group.series.id);
+    let rank = mine ? 4 : 5;
+    if (next.has(group)) {
+      rank = mine ? 2 : 3;
+      if (!daily(group.series) && (mine || others-- > 0)) rank = mine ? 0 : 1;
+    }
+    return { group, rank };
+  });
+  return ranked
+    .sort((a, b) => a.rank - b.rank)
+    .slice(0, count)
+    .map((item) => item.group)
+    .sort(byTime);
 }
 
 export interface LaunchStep {

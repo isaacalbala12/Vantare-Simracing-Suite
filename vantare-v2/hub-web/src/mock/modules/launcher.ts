@@ -210,6 +210,13 @@ export function create(context: MockContext): MockHandler {
   let reservedProfile: string | undefined;
   let subscribed = false;
   return (value: UiToHost): HostToUi | null | undefined => {
+    if (
+      sceneName === "inicio-pendientes" &&
+      value.kind === "request" &&
+      value.request.method === "launcher.scan"
+    )
+      for (const app of launcher.apps)
+        if (app.id === "obs") app.available = true;
     const application = appReply(value);
     if (application !== undefined) {
       if (

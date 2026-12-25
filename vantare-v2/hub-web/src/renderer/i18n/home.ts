@@ -149,7 +149,8 @@ export const homeText = {
     profiles: "Tus perfiles",
     upcoming: "Próximas salidas",
     same: "La misma, otra salida",
-    after: (times: readonly string[]) => `luego ${and(times)}`,
+    after: (times: readonly string[]) =>
+      `luego ${times.length > 2 ? `${times[0]}, ${times[1]} y más` : and(times)}`,
     theSame: "La misma",
   },
   empty: {

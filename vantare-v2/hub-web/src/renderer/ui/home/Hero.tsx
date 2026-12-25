@@ -1,4 +1,4 @@
-import { type ReactNode, type Ref, useEffect, useRef } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 import "./home.css";
 
 /** Botón grande y su menú de perfiles, pegados. */
@@ -45,18 +45,8 @@ export function focusActions() {
   );
 }
 /** La pantalla entera: tarjeta y listas. */
-export function HomeFrame({
-  frame,
-  children,
-}: {
-  frame: Ref<HTMLDivElement>;
-  children: ReactNode;
-}) {
-  return (
-    <div className="h-home" ref={frame}>
-      {children}
-    </div>
-  );
+export function HomeFrame({ children }: { children: ReactNode }) {
+  return <div className="h-home">{children}</div>;
 }
 export function TitleRow({
   name,

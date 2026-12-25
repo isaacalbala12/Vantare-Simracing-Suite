@@ -34,6 +34,7 @@ import { CalendarBandControls } from "../CalendarBandControls";
 import { clock } from "../calendarDate";
 import { Switch } from "../Forms";
 import { Foto } from "../kit/Foto";
+import { FotoMenu } from "../kit/FotoMenu";
 import { classNames, dayName, hhmm, tierName } from "./format";
 import { LaunchButton } from "./LaunchButton";
 import { Phases } from "./Phases";
@@ -139,6 +140,7 @@ export function SeriesPanel({
   return (
     <section className="h-panel v-cal-panel" aria-label={text.panel.label}>
       <div className="v-cal-panel-photo">
+        <FotoMenu para={`serie:${series.id}`} label={text.panel.more} />
         <Foto
           para={`serie:${series.id}`}
           ancho={420}

@@ -20,7 +20,7 @@ export const controlText = {
   completed: "Ha terminado.",
   cancelled: "Se ha cancelado.",
   failed: "Ha terminado con un fallo.",
-  cleanupFailed: "No se pudieron cerrar todas las aplicaciones.",
+  cleanupFailed: "No se pudieron cerrar todos los programas.",
   unavailable: "No se puede conectar con Vantare.",
   unsupported: "Esta versión de Vantare no permite probar ni cancelar.",
   account: "La ejecución pertenece a otra sesión de cuenta.",
@@ -28,7 +28,7 @@ export const controlText = {
     "Necesitas permisos vigentes y estar fuera de pista para probar el perfil.",
   busy: "Hay otro lanzamiento en marcha. Espera antes de volver a probar.",
   changed: "El perfil ha cambiado. Revísalo.",
-  scanning: "Espera a que termine la detección de aplicaciones.",
+  scanning: "Espera a que termine la detección de programas.",
   active: "No hay nada que cancelar.",
   rejection: {
     ...residentText.rejection,

@@ -77,6 +77,7 @@ export const calendarHubText = {
   },
   panel: {
     label: "Ficha de la serie",
+    more: "Más sobre esta serie",
     toTrack: (left: string) => `${left} para salir`,
     choose: "Elige salida",
     enter: "entras",

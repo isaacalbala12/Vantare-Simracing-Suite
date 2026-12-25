@@ -332,7 +332,7 @@ it.each([true, false])(
     });
     expect(present).toHaveBeenCalledTimes(1);
     expect(present.mock.calls[0][0].title).toBe(
-      launcher ? "Aplicaciones listas" : "Actualización lista",
+      launcher ? "Programas listos" : "Actualización lista",
     );
   },
 );

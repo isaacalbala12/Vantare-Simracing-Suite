@@ -19,6 +19,6 @@ export const actionText = {
     "El Launcher ha cambiado en otro proceso. Revisa el estado antes de reintentar.",
   failed: "No se pudo guardar el cambio. Vuelve a intentarlo.",
   retryFailed: "Reintentar si no abre",
-  closeOnExit: "Cerrar mis apps al salir de Vantare",
+  closeOnExit: "Cerrar mis programas al salir de Vantare",
   startup: "Iniciar con Windows",
 } as const;

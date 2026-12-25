@@ -1,7 +1,7 @@
 import type { RemovalReason } from "../screens/launcher/resident-removal-model";
 export const removalText = {
   scope:
-    "Solo se comprueban las aplicaciones que abrió Vantare, no las que abriste tú.",
+    "Solo se comprueban los programas que abrió Vantare, no los que abriste tú.",
   sending: "Enviando la solicitud de borrado…",
   queued: "Solicitud en cola; todavía no se ha confirmado el borrado.",
   accepted: "Solicitud aceptada; esperando la confirmación del borrado.",
@@ -27,9 +27,9 @@ export const removalText = {
     "document-unavailable":
       "El perfil o su documento no están disponibles para comprobar el borrado.",
     "ownership-unknown":
-      "Propiedad desconocida. No se puede comprobar si quedan aplicaciones propias abiertas.",
+      "Propiedad desconocida. No se puede comprobar si quedan programas propios abiertos.",
     "owned-live":
-      "Vantare aún tiene aplicaciones propias abiertas de este perfil. Ciérralas antes de eliminarlo.",
+      "Vantare aún tiene programas propios abiertos de este perfil. Ciérralos antes de eliminarlo.",
     "write-conflict":
       "Los perfiles han cambiado desde otro sitio. No se ha confirmado el borrado.",
     io: "No se ha podido guardar el borrado del perfil.",

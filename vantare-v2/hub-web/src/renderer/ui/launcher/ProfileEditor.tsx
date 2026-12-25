@@ -37,7 +37,6 @@ export function ProfileEditorFields({
   focusName = false,
   onDiscard,
   onReorder,
-  aside,
   resident,
   registration,
 }: {
@@ -57,8 +56,6 @@ export function ProfileEditorFields({
   focusName?: boolean;
   onDiscard: () => void;
   onReorder: (from: number, to: number) => void;
-  /** La lista de perfiles, que sigue a la vista mientras se edita. */
-  aside?: ReactNode;
   resident: boolean;
   registration?: string;
 }) {
@@ -88,18 +85,18 @@ export function ProfileEditorFields({
     onChange({ policy: { ...draft.policy, ...patch } });
   return (
     <Page>
+      <div>
+        <Button size="sm" variant="ghost" disabled={pending} onClick={onCancel}>
+          <Glyph name="chevron-left" size={14} />
+          {text.back}
+        </Button>
+      </div>
       <PageHead
-        title={text.title}
-        detail={text.help}
+        title={draft.name.trim() || text.title}
         actions={
-          <>
-            <Button variant="ghost" disabled={pending} onClick={onCancel}>
-              {text.cancel}
-            </Button>
-            <Button variant="primary" busy={pending} onClick={onSave}>
-              {text.save}
-            </Button>
-          </>
+          <Button variant="primary" busy={pending} onClick={onSave}>
+            {text.save}
+          </Button>
         }
       />
       {error && (
@@ -120,8 +117,7 @@ export function ProfileEditorFields({
           }
         />
       )}
-      <div className={aside ? "v-launcher-split" : "v-launcher-single"}>
-        {aside}
+      <div className="v-launcher-single">
         <section
           className="v-launcher-card v-profile-editor"
           aria-label={text.title}

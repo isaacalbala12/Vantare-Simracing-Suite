@@ -78,7 +78,7 @@ it.each(["unsupported", "unknown"] as const)(
       screen.getByText(
         kind === "unknown"
           ? "No hay datos de la última vez."
-          : "Esta versión de Vantare no dice qué pasó con cada aplicación.",
+          : "Esta versión de Vantare no dice qué pasó con cada programa.",
       ),
     ).toBeTruthy();
     for (const button of screen.getAllByRole("button")) {

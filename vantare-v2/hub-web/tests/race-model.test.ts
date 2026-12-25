@@ -11,6 +11,7 @@ import type {
 } from "../src/contract/generated/contract";
 import { calendarReference } from "../src/mock/calendar-reference";
 import {
+  afterStarts,
   comingStarts,
   findNext,
   readLaunch,
@@ -155,4 +156,18 @@ it("escribe la cuenta atrás y los circuitos como se leen", () => {
   expect(raceText.remaining(51 * 3_600_000)).toBe("2 días y 3 h");
   expect(circuit("Sebring (WEC)")).toEqual({ name: "Sebring", layout: "WEC" });
   expect(circuit("Imola")).toEqual({ name: "Imola", layout: undefined });
+});
+
+describe("afterStarts", () => {
+  it("con varias series, una tarjeta de cada una", () => {
+    const list = afterStarts(schedule, at("17:35"), [], limit);
+    expect(list).toHaveLength(3);
+    expect(new Set(list.map((item) => item.series.id)).size).toBe(3);
+  });
+  it("siguiendo una sola, sus siguientes salidas sin la de la foto", () => {
+    const [shown] = comingStarts(schedule, at("17:35"), [lmgt3], limit, 1);
+    const list = afterStarts(schedule, at("17:35"), [lmgt3], limit, shown);
+    expect(list.map((item) => item.series.id)).toEqual([lmgt3, lmgt3, lmgt3]);
+    expect(list.map((item) => item.at)).not.toContain(shown?.at);
+  });
 });

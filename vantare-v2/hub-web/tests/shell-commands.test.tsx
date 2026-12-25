@@ -667,7 +667,7 @@ it("does not navigate when Enter selects a blocked destination", async () => {
   act(() => cache.setQueryData(coreKey, core));
   const before = document.querySelector('.v-sidebar [aria-current="page"]');
   const user = userEvent.setup();
-  await user.type(screen.getByRole("combobox"), "Abre tus apps");
+  await user.type(screen.getByRole("combobox"), "Abre tus programas");
   const row = screen.getByRole("option", { name: /^Lanzador ·/ });
   expect(row.getAttribute("aria-disabled")).toBe("true");
   await user.keyboard("{ArrowDown}{Enter}");

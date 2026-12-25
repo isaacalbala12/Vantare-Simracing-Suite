@@ -1,11 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import {
-  type ReactNode,
-  type RefObject,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 import {
   profileLimits,
   type ResidentView,
@@ -29,7 +23,11 @@ import {
 } from "./editor-state";
 import { mergeDraft } from "./merge-draft";
 import { profileFailure } from "./profile-errors";
-import { launcherKey, useLauncherSnapshot } from "./state";
+import {
+  launcherKey,
+  launcherSelectionKey,
+  useLauncherSnapshot,
+} from "./state";
 
 function argumentLoss(value: EditorSnapshot): number {
   return value.original.steps.filter(
@@ -44,7 +42,6 @@ function argumentLoss(value: EditorSnapshot): number {
   ).length;
 }
 export function ProfileEditor({
-  aside,
   status,
   inline,
 }: {
@@ -53,7 +50,6 @@ export function ProfileEditor({
     actions: RefObject<{ save: () => void; retry: () => void } | null>;
     onError: (error: string | undefined) => void;
   };
-  aside?: ReactNode;
   status?: ResidentView;
 }) {
   const { client } = useHost();
@@ -205,6 +201,13 @@ export function ProfileEditor({
       if (!alive.current) return;
       if (reply.method === "launcher.profile.save") {
         query.setQueryData(launcherKey, reply.value);
+        // Se vuelve a la ficha del perfil guardado, también si es nuevo o copia.
+        const saved =
+          reply.value.profiles.find((item) => item.id === draft.id) ??
+          reply.value.profiles.find(
+            (item) => !view.profiles.some((old) => old.id === item.id),
+          );
+        if (saved) query.setQueryData(launcherSelectionKey, saved.id);
         set(null);
         toast.add({ title: text.saved });
       }
@@ -334,7 +337,6 @@ export function ProfileEditor({
         error={error}
         canRetry={!current.preparedDuplicate}
         focusName={current.preparedDuplicate}
-        aside={aside}
         resident={status?.online ?? view.resident}
         registration={
           current.draft.hotkey

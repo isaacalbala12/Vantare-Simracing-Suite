@@ -44,10 +44,10 @@ export const notices = {
   busy: "Vantare está ocupado.",
   failure: "No se pudo completar la acción.",
   launchFailed: "Error del Launcher",
-  launchReady: "Aplicaciones listas",
+  launchReady: "Programas listos",
   launchReadyBody: (profile?: string) =>
     profile
-      ? `${profile} · Aplicaciones listas`
+      ? `${profile} · Programas listos`
       : "La cadena de lanzamiento ha terminado correctamente.",
   residentFailure:
     "El residente del Launcher comunica un error. Revísalo en Launcher.",

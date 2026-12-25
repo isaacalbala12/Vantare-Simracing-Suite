@@ -374,7 +374,7 @@ export function LauncherProfiles({
           <div>
             <Button size="sm" variant="ghost" onClick={onBack}>
               <Glyph name="chevron-left" size={14} />
-              {text.summaryTab}
+              {text.back}
             </Button>
           </div>
         )}
@@ -535,20 +535,7 @@ export function LauncherProfiles({
         {view.protected && <Callout tone="warn" title={text.protected} />}
         {accepted && <Callout title={text.queued} />}
         {profile ? (
-          <div className="v-launcher-split">
-            <ProfileList
-              view={view}
-              current={profile.id}
-              disabled={pending || view.running}
-              launchDisabled={
-                !!control?.busy || view.protected || pending || accepted
-              }
-              triggeredActions={onAction}
-              onSelect={onSelect}
-              onLaunch={onLaunch}
-              onEdit={onEdit}
-              onNew={onNew}
-            />
+          <div className="v-launcher-single">
             <section
               className="v-launcher-card"
               aria-label={
@@ -582,6 +569,7 @@ export function LauncherProfiles({
                   align="end"
                   chevron={false}
                   disabled={pending || view.protected || view.running}
+                  mark={text.moreSymbol}
                   items={items.map((id) => ({
                     id,
                     label:
@@ -601,9 +589,7 @@ export function LauncherProfiles({
                       id === "duplicate" && !canDuplicate(view, profile),
                     onSelect: () => onAction(profile, id),
                   }))}
-                >
-                  {text.moreSymbol}
-                </MenuButton>
+                />
               </header>
               <div className="v-launcher-card-body">
                 {(notice || missing.length > 0) && (

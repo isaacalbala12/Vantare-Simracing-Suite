@@ -14,7 +14,10 @@ import { isHostMessage, isUiMessage } from "../src/contract/validation";
 import { createMockHost } from "../src/mock/host";
 import { launcherText as text } from "../src/renderer/i18n/launcher";
 import { TooltipProvider } from "../src/renderer/ui/Layers";
-import { LauncherProfiles } from "../src/renderer/ui/launcher/Profiles";
+import {
+  LauncherProfiles,
+  ProfileList,
+} from "../src/renderer/ui/launcher/Profiles";
 
 afterEach(cleanup);
 function mount(view: LauncherView = structuredClone(fixture)) {
@@ -31,6 +34,13 @@ function mount(view: LauncherView = structuredClone(fixture)) {
           onSelect={onSelect}
           onLaunch={onLaunch}
           onReload={vi.fn()}
+        />
+        {/* La lista vive ahora en el panel «Perfiles» del armazón. */}
+        <ProfileList
+          view={view}
+          disabled={false}
+          launchDisabled={false}
+          onSelect={onSelect}
         />
       </TooltipProvider>
     </CSPProvider>,

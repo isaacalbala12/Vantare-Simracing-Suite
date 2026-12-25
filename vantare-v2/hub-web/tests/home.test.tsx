@@ -212,7 +212,8 @@ it("elegir otra salida cambia la próxima y su hora", async () => {
   const rows = (
     await within(main).findAllByRole("button", { name: "Corro esta" })
   ).map((node) => node.closest<HTMLElement>("li"));
-  const row = rows.at(-1) as HTMLElement;
+  // La primera tarjeta: las demás pueden ser ya de otro día.
+  const row = rows[0] as HTMLElement;
   const time = /\d{2}:\d{2}/u.exec(row.textContent ?? "")?.[0];
   expect(time).toBeTruthy();
   expect(

@@ -43,7 +43,7 @@ it("enables emitted preferences and explains completion and Windows delivery", (
   }
   expect(
     screen.getByText(
-      /Al terminar correctamente la cadena, avisa de aplicaciones listas/,
+      /Al terminar correctamente la cadena, avisa de programas listos/,
     ),
   ).toBeTruthy();
   expect(

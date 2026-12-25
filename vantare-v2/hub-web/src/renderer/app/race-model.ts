@@ -122,6 +122,28 @@ export function comingStarts(
     .slice(0, count);
 }
 
+/**
+ * Las tarjetas de «Después»: series distintas, cada una con su próxima salida.
+ * Con una sola serie, sus siguientes salidas. No repite la de la foto grande.
+ */
+export function afterStarts(
+  schedule: CalendarSchedule,
+  now: number,
+  following: readonly string[],
+  limit: number,
+  shown?: Start,
+): Start[] {
+  const all = comingStarts(schedule, now, following, limit, Infinity).filter(
+    (item) =>
+      !shown || item.at !== shown.at || item.series.id !== shown.series.id,
+  );
+  const first = all.filter(
+    (item, index) =>
+      all.findIndex((other) => other.series.id === item.series.id) === index,
+  );
+  return (first.length > 1 ? first : all).slice(0, 3);
+}
+
 export interface LaunchStep {
   key: string;
   name: string;

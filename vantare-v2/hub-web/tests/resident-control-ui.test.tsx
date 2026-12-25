@@ -140,7 +140,7 @@ it.each(["accepted", "rejected", "unknown", "finished"] as const)(
     if (kind === "unknown") expect(status).toContain("Resultado desconocido");
     if (kind === "finished")
       expect(status).toBe(
-        "Cancelación: No se pudieron cerrar todas las aplicaciones.",
+        "Cancelación: No se pudieron cerrar todos los programas.",
       );
   },
 );
@@ -172,7 +172,7 @@ it("keeps original result indices when a middle application is absent from the c
     screen.getByRole("list", { name: "Lo que abre, en orden" }),
   ).getAllByRole("listitem");
   expect(rows).toHaveLength(3);
-  expect(rows[1].textContent).toContain("Aplicación fuera del catálogo");
+  expect(rows[1].textContent).toContain("Programa fuera del catálogo");
   expect(rows[1].textContent).toContain("Falló");
   expect(rows[2].textContent).toContain("OBS Studio");
   expect(rows[2].textContent).toContain("No ejecutado");

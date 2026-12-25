@@ -21,7 +21,7 @@ import {
   type ProfileCardAction,
 } from "../../ui/launcher/ProfileActions";
 import { LauncherOptions } from "../../ui/launcher/ProfileOptions";
-import { LauncherProfiles, ProfileList } from "../../ui/launcher/Profiles";
+import { LauncherProfiles } from "../../ui/launcher/Profiles";
 import { LauncherSummary } from "../../ui/launcher/Summary";
 import { snapshot, useProfileEditorState } from "./editor-state";
 import { ProfileEditor } from "./ProfileEditor";
@@ -310,27 +310,7 @@ export function Launcher({
     }
   }, [removedProfile, view]);
   if (editor.value && !editor.value.inline)
-    return (
-      <ProfileEditor
-        status={status}
-        aside={
-          view && (
-            <ProfileList
-              view={view}
-              current={editor.value.draft.id ?? undefined}
-              disabled={editor.value.pending}
-              launchDisabled
-              // Cambiar de perfil cierra el editor, y con cambios pregunta antes.
-              onSelect={(id) => {
-                if (id === editor.value?.draft.id) return;
-                setSelected(id);
-                editor.close();
-              }}
-            />
-          )
-        }
-      />
-    );
+    return <ProfileEditor status={status} />;
   if (!view)
     return error ? (
       <Callout

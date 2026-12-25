@@ -1,9 +1,9 @@
-import { type ReactNode, useState } from "react";
+import type { ReactNode } from "react";
 import type { PhotoKey } from "../../../contract/photos-bridge";
 import { homeText as t } from "../../i18n/home";
-import { MenuButton, type MenuEntry } from "../kit";
+import type { MenuEntry } from "../kit";
 import { Foto } from "../kit/Foto";
-import { FotoPicker } from "../kit/FotoPicker";
+import { FotoMenu } from "../kit/FotoMenu";
 import "./home.css";
 
 const decorative = "";
@@ -28,7 +28,6 @@ export function PhotoHero({
   menuLabel?: string;
   children?: ReactNode;
 }) {
-  const [picking, setPicking] = useState(false);
   return (
     <section className="h-home-hero" aria-label={t.hero.label}>
       <Foto
@@ -47,29 +46,7 @@ export function PhotoHero({
           <div className="h-home-hero-actions">{children}</div>
         </div>
       </Foto>
-      <div className="h-home-hero-menu">
-        <MenuButton
-          label={menuLabel}
-          size="sm"
-          align="end"
-          chevron={false}
-          mark="…"
-          items={[
-            ...(menu ?? []),
-            {
-              id: "photo",
-              label: t.hero.photo,
-              icon: "eye",
-              onSelect: () => setPicking(true),
-            },
-          ]}
-        />
-      </div>
-      <FotoPicker
-        para={para}
-        open={picking}
-        onClose={() => setPicking(false)}
-      />
+      <FotoMenu para={para} label={menuLabel} items={menu} />
     </section>
   );
 }

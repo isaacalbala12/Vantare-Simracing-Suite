@@ -9,12 +9,12 @@ export const commandsText = {
   launch: (name: string) => `Lanzar ${name}`,
   running: "Ya se está abriendo un perfil",
   loading: "Leyendo tus perfiles…",
-  scanning: "Buscando aplicaciones del perfil…",
+  scanning: "Buscando programas del perfil…",
   noResident:
     "Vantare no puede abrir programas ahora. Ábrelo desde su acceso directo",
   noProfile: "Aún no tienes ningún perfil",
   protected: "El archivo de perfiles está protegido. Míralo en el Lanzador",
-  noSteps: "Este perfil está vacío: añade una aplicación",
+  noSteps: "Este perfil está vacío: añade un programa",
   accessUnavailable: "No se pudo verificar el acceso",
   unread: "No se han podido leer tus perfiles",
   readFailed:
@@ -47,7 +47,7 @@ export const commandsText = {
   meta: {
     home: "Tu resumen",
     studio: "Editor",
-    launcher: "Abre tus apps",
+    launcher: "Abre tus programas",
     calendar: "Carreras de LMU",
     strategy: "Planificador",
     engineer: "Radio",

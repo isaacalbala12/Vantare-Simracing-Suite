@@ -6,7 +6,7 @@ import { useNewProfile } from "../../app/new-profile";
 import { type LaunchStep, useRace } from "../../app/Race";
 import { useSettings } from "../../app/SettingsState";
 import { useUi } from "../../app/UiState";
-import { Glyph, type GlyphName } from "../../assets/icons/Glyph";
+import type { GlyphName } from "../../assets/icons/Glyph";
 import { calendarText } from "../../i18n/calendar";
 import { calendarHubText as hubText } from "../../i18n/calendarHub";
 import { homeText as t } from "../../i18n/home";
@@ -273,7 +273,7 @@ function cardTime(at: number, now: number, utc: boolean) {
 export function Coming() {
   const race = useRace();
   const openRace = useUi((state) => state.openRace);
-  const { calendar, coming, next, now, utc, following } = race;
+  const { calendar, after, next, now, utc, following } = race;
   const title = race.core.live
     ? t.sections.after
     : next
@@ -287,7 +287,7 @@ export function Coming() {
     : city
       ? hubText.head.of(city)
       : hubText.head.local;
-  const cards = calendar.allowed && !calendar.failed ? coming.slice(0, 3) : [];
+  const cards = calendar.allowed && !calendar.failed ? after : [];
   return (
     <After
       title={title}
@@ -306,7 +306,6 @@ export function Coming() {
         onOpen: () => openRace(series.id, at),
         action: (
           <Button size="sm" onClick={() => race.choose(series.id, at)}>
-            <Glyph name="check" size={14} />
             {t.actions.race}
           </Button>
         ),

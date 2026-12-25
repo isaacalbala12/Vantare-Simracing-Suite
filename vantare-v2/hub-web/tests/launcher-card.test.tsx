@@ -170,6 +170,6 @@ it("entra por el resumen, abre un perfil y vuelve", async () => {
     within(cards).getByRole("button", { name: /^Creador de Contenido /u }),
   );
   await ready();
-  fireEvent.click(screen.getByRole("button", { name: text.summaryTab }));
+  fireEvent.click(screen.getByRole("button", { name: text.back }));
   await screen.findByRole("list", { name: text.yourProfiles });
 });

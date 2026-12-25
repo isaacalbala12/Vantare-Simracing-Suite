@@ -80,7 +80,6 @@ export const homeText = {
     missing: (app: string) => `Falta ${app}`,
     left: (time: string) => `${time} para entrar`,
     more: "Más sobre esta carrera",
-    photo: "Cambiar foto",
     moreProfile: "Más sobre este perfil",
   },
   actions: {

@@ -235,6 +235,7 @@
 }
 /* La foto de la serie, con su nombre y la cuenta atrás encima. */
 .v-cal-panel-photo {
+  position: relative;
   flex: none;
   height: clamp(116px, 19vh, 200px);
 }

@@ -28,6 +28,7 @@ export const launcherText = {
   yesterday: "Ayer",
   favoriteOf: (name: string) => `Favorito: ${name}`,
   photo: "Cambiar foto",
+  back: "Volver",
   heading: (name: string, apps: number) =>
     apps === 0
       ? `«${name}» todavía no abre nada.`
@@ -45,12 +46,12 @@ export const launcherText = {
   moreSymbol: "⋯",
   find: "Buscar",
   launchProfile: (name: string) => `Lanzar ${name}`,
-  scanning: "Buscando aplicaciones. Espera a que termine.",
+  scanning: "Buscando programas. Espera a que termine.",
   cancel: "Cancelar",
   unavailable: "No aparece",
   optionsTitle: "Opciones",
   nextOptions: "Opciones para la próxima vez",
-  alreadyRunning: "Si una app ya está abierta",
+  alreadyRunning: "Si un programa ya está abierto",
   firstDelay: "Esperar antes de empezar",
   retries: "Reintentos si no abre",
   failure: "Si una no se abre",
@@ -65,7 +66,7 @@ export const launcherText = {
   seconds: (value: number) => `${value} s`,
   newProfile: "Nuevo perfil",
   applications: "Programas",
-  addApp: "Añadir aplicación",
+  addApp: "Añadir programa",
   wait: "espera",
   secondsUnit: "s",
   delayOf: (name: string) => `Espera antes de ${name}, en segundos`,
@@ -76,7 +77,7 @@ export const launcherText = {
   discard: "Descartar",
   launch: "Lanzar",
   launchUnavailable:
-    "Revisa las aplicaciones del perfil y abre Vantare para poder lanzarlo.",
+    "Revisa los programas del perfil y abre Vantare para poder lanzarlo.",
   favoriteKey: "Ctrl L",
   edit: "Editar perfil",
   rehearse: "Probar sin el juego",

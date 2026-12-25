@@ -1,11 +1,11 @@
 import type { ResidentStepState } from "../../contract/generated/launcher_resident";
 export const resultsText = {
   summary: (mode: string, outcome: string) => `${mode} · ${outcome}`,
-  missingApp: "Aplicación fuera del catálogo",
+  missingApp: "Programa fuera del catálogo",
   steps: "Lo que abre, en orden",
   title: "Última vez",
   unknown: "No hay datos de la última vez.",
-  unsupported: "Esta versión de Vantare no dice qué pasó con cada aplicación.",
+  unsupported: "Esta versión de Vantare no dice qué pasó con cada programa.",
   unavailable: "No hay un resultado confirmado que se pueda repetir.",
   profile: "Lanzamiento del perfil",
   rehearsal: "Prueba sin el juego",

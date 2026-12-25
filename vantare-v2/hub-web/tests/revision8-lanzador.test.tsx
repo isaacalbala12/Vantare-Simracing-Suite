@@ -30,6 +30,7 @@ import {
   ToastViewport,
   TooltipProvider,
 } from "../src/renderer/ui/Layers";
+import { openMore } from "./helpers/launcher-profiles";
 
 beforeAll(async () => {
   await import("../src/mock/host");
@@ -88,9 +89,7 @@ it.each([false, true])(
       </QueryClientProvider>,
     );
     const user = userEvent.setup();
-    fireEvent.contextMenu(
-      await screen.findByRole("button", { name: /^Creador de Contenido/ }),
-    );
+    await openMore("Creador de Contenido");
     await user.click(
       await screen.findByRole("menuitem", { name: actionText.duplicate }),
     );
@@ -113,6 +112,9 @@ it.each([false, true])(
         ),
       ).toHaveLength(1),
     );
-    await screen.findByRole("button", { name: /^Copia para el domingo/ });
+    await screen.findByRole("heading", {
+      level: 1,
+      name: /«Copia para el domingo»/,
+    });
   },
 );

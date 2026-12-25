@@ -1,5 +1,6 @@
 export const fotos = {
   title: "Elegir foto",
+  change: "Cambiar foto",
   auto: "Automática",
   none: "Sin foto",
   otherFolder: "Otra carpeta",

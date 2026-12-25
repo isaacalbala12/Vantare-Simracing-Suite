@@ -39,7 +39,13 @@ import { useVisibleNow } from "../ui/useVisibleNow";
 import { coreKey, offline } from "./Host";
 import { launcherAccess, useLauncherLaunch } from "./LauncherLaunch";
 import { useLauncherRequest } from "./LauncherRequest";
-import { comingStarts, findNext, minute, readLaunch } from "./race-model";
+import {
+  afterStarts,
+  comingStarts,
+  findNext,
+  minute,
+  readLaunch,
+} from "./race-model";
 import { useUi } from "./UiState";
 
 export type * from "./race-model";
@@ -105,7 +111,12 @@ function useRaceState() {
     const at = tick * minute;
     const { schedule } = publication(view, at, calendarSeriesLimit);
     if (!schedule)
-      return { following: following ?? [], coming: [], missing: true };
+      return {
+        following: following ?? [],
+        coming: [],
+        after: [],
+        missing: true,
+      };
     const mine = following ?? [];
     const notices = alerts ?? {
       ...calendarDefaultAlerts,
@@ -124,6 +135,13 @@ function useRaceState() {
     return {
       following: mine,
       next,
+      after: afterStarts(
+        schedule,
+        next ? next.at - minute : at,
+        mine,
+        calendarStartsLimit,
+        next,
+      ),
       coming: comingStarts(
         schedule,
         next ? next.at - minute : at,
@@ -197,6 +215,8 @@ function useRaceState() {
     next,
     /** Lo que sale después; sin serie elegida, lo que sale de todas. */
     coming: board?.coming ?? [],
+    /** Las tarjetas de «Después», en Inicio. */
+    after: board?.after ?? [],
     following: board?.following ?? [],
     channels: alerts?.channels,
     choose: (id: string, at: number) => choose({ id, at }),

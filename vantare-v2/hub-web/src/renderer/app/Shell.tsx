@@ -12,8 +12,6 @@ import { commandsText } from "../i18n/commands.es";
 import { paletteNames, t } from "../i18n/es";
 import { frameText } from "../i18n/frame";
 import { notices as notificationsText } from "../i18n/notifications";
-import { shellText } from "../i18n/shell.es";
-import { upcoming } from "../i18n/upcoming";
 import { zoomText } from "../i18n/zoom.es";
 import { RendererQa } from "../qa/entry";
 import { useAttention } from "../screens/home/attention";

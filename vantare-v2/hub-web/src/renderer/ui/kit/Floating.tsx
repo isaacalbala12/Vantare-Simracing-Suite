@@ -31,6 +31,7 @@ export function FloatingPanel({
     document.querySelector<HTMLElement>(`[data-flyout-trigger="${trigger}"]`);
   return (
     <Popover.Root
+      modal={false}
       open={open}
       onOpenChange={(next, details) => {
         // Pulsar otra vez quien lo abre ya lo cierra él.

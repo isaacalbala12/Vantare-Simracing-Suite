@@ -157,56 +157,59 @@ export function SectionChrome({
                 className="v-section-tab-list"
                 aria-label={title ?? shellText.sectionTabs}
               >
-                {visibleTabs.map((tab) => (
-                  <Fragment key={tab.id}>
-                    <Tabs.Tab
-                      aria-disabled={tab.ariaDisabled || undefined}
-                      aria-describedby={
-                        tab.description
-                          ? `${sectionTabId(tab.id)}-description`
-                          : undefined
-                      }
-                      aria-haspopup={tab.flyout ? "dialog" : undefined}
-                      aria-expanded={
-                        tab.flyout ? targets.flyout === tab.id : undefined
-                      }
-                      title={tab.description}
-                      value={tab.id}
-                      data-tab-id={tab.id}
-                      data-flyout-trigger={tab.flyout ? tab.id : undefined}
-                      className="v-section-tab"
-                      id={sectionTabId(tab.id)}
-                      aria-controls={
-                        activeTab === tab.id
-                          ? sectionPanelId(tab.id)
-                          : undefined
-                      }
-                      onPointerDown={() => {
-                        pressed.current = activeTab === tab.id;
-                      }}
-                      onClick={() => {
-                        const was = pressed.current ?? activeTab === tab.id;
-                        pressed.current = undefined;
-                        if (tab.flyout && was)
-                          targets.setFlyout(
-                            targets.flyout === tab.id ? undefined : tab.id,
-                          );
-                      }}
-                    >
-                      {icons[tab.id] && <Glyph name={icons[tab.id]!} />}
-                      <span className="v-nav-name">{tab.etiqueta}</span>
-                      {tab.flyout && <Glyph name="chevron-right" size={15} />}
-                    </Tabs.Tab>
-                    {tab.description && (
-                      <span
-                        className="v-sr-only"
-                        id={`${sectionTabId(tab.id)}-description`}
+                {visibleTabs.map((tab) => {
+                  const icon = icons[tab.id];
+                  return (
+                    <Fragment key={tab.id}>
+                      <Tabs.Tab
+                        aria-disabled={tab.ariaDisabled || undefined}
+                        aria-describedby={
+                          tab.description
+                            ? `${sectionTabId(tab.id)}-description`
+                            : undefined
+                        }
+                        aria-haspopup={tab.flyout ? "dialog" : undefined}
+                        aria-expanded={
+                          tab.flyout ? targets.flyout === tab.id : undefined
+                        }
+                        title={tab.description}
+                        value={tab.id}
+                        data-tab-id={tab.id}
+                        data-flyout-trigger={tab.flyout ? tab.id : undefined}
+                        className="v-section-tab"
+                        id={sectionTabId(tab.id)}
+                        aria-controls={
+                          activeTab === tab.id
+                            ? sectionPanelId(tab.id)
+                            : undefined
+                        }
+                        onPointerDown={() => {
+                          pressed.current = activeTab === tab.id;
+                        }}
+                        onClick={() => {
+                          const was = pressed.current ?? activeTab === tab.id;
+                          pressed.current = undefined;
+                          if (tab.flyout && was)
+                            targets.setFlyout(
+                              targets.flyout === tab.id ? undefined : tab.id,
+                            );
+                        }}
                       >
-                        {tab.description}
-                      </span>
-                    )}
-                  </Fragment>
-                ))}
+                        {icon && <Glyph name={icon} />}
+                        <span className="v-nav-name">{tab.etiqueta}</span>
+                        {tab.flyout && <Glyph name="chevron-right" size={15} />}
+                      </Tabs.Tab>
+                      {tab.description && (
+                        <span
+                          className="v-sr-only"
+                          id={`${sectionTabId(tab.id)}-description`}
+                        >
+                          {tab.description}
+                        </span>
+                      )}
+                    </Fragment>
+                  );
+                })}
               </Tabs.List>
             </Tabs.Root>,
             targets.tabs,

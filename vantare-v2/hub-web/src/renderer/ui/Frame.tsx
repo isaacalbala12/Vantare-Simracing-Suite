@@ -267,6 +267,7 @@ export function Sidebar({
           )}
         </div>
       </div>
+      {/* biome-ignore lint/a11y/useSemanticElements: no es un formulario; un fieldset no toca. */}
       <div
         className="v-menu"
         role="group"

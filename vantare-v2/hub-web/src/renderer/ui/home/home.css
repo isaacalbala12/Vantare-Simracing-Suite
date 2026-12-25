@@ -378,7 +378,7 @@
 .h-home-low li {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 12px;
   height: var(--h-home-row);
   border-bottom: 1px solid var(--h-hair);
 }
@@ -393,7 +393,7 @@
   color: var(--h-accent-ink);
 }
 .h-home-low time {
-  flex: 0 0 58px;
+  flex: 0 0 52px;
   font-weight: 600;
   line-height: 1.25;
   font-variant-numeric: tabular-nums;
@@ -404,7 +404,7 @@
 }
 .h-home-thumb {
   position: relative;
-  flex: 0 0 48px;
+  flex: 0 0 44px;
   height: calc(var(--h-home-row) - 16px);
   overflow: hidden;
   border-radius: 8px;

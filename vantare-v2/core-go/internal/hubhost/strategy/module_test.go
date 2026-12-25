@@ -106,6 +106,8 @@ func sample(method string) string {
 		with("revision", zeros, "computeId", 1, "index", 0, "delta", 1)
 	case "strategy.setStopService":
 		with("revision", zeros, "computeId", 1, "index", 0, "fuelLiters", nil, "vePercent", 1.5, "changeTyres", true)
+	case "strategy.useComparison":
+		with("revision", zeros, "computeId", 1, "stops", 1)
 	case "strategy.pickFile":
 		with("revision", zeros, "mode", "open")
 	case "strategy.export", "strategy.exportFile":

@@ -2888,6 +2888,15 @@ fn every_strategy_request(view: &StrategyView) -> Vec<Request> {
             mode: StrategyFileMode::SaveAs,
             revision: revision.clone(),
         },
+        Request::StrategyCompare {
+            revision: revision.clone(),
+            compute_id: 7,
+        },
+        Request::StrategyUseComparison {
+            revision: revision.clone(),
+            compute_id: 7,
+            stops: 1,
+        },
         Request::StrategyAccept {
             revision: revision.clone(),
             compute_id,
@@ -2942,7 +2951,7 @@ fn without_the_strategy_right_every_request_is_denied_even_for_a_tester_with_ana
     sent.sort();
     declared.sort();
     assert_eq!(sent, declared, "one request per Strategy method");
-    assert_eq!(declared.len(), 21);
+    assert_eq!(declared.len(), 23);
 
     let path = fixture.0.join("hub").join("strategy-v2.json");
     let saved = std::fs::read(&path).unwrap();

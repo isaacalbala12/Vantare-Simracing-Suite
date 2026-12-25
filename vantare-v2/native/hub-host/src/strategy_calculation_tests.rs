@@ -390,7 +390,8 @@ fn the_reason_names_are_the_documented_wire_values() {
             "searchBudgetExhausted",
             "fineGridNoFallback",
             "constraintsUnsatisfiable",
-            "noFeasiblePlan"
+            "noFeasiblePlan",
+            "chosenStopCount"
         ])
     );
     assert!(

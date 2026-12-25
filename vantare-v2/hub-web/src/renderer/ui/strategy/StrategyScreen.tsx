@@ -32,11 +32,13 @@ import { strategyConfirm } from "../../screens/strategy/strategyConfirm";
 import { strategyCreate } from "../../screens/strategy/strategyCreate";
 import {
   strategyClearStopServices,
+  strategyCompare,
   strategyMoveBoundary,
   strategyMoveStop,
   strategyRecalculate,
   strategyResetEdit,
   strategySetStopService,
+  strategyUseComparison,
 } from "../../screens/strategy/strategyEdit";
 import {
   type ExportState,
@@ -481,6 +483,32 @@ export function StrategyScreen({
     planAnswered(result);
     if (result && "value" in result) setAnnouncement(t.calc.announce.reset);
   }
+  // The comparison is apart from the plan: the host answers it in the view.
+  async function compare() {
+    if (!view) return;
+    setAnnouncement("");
+    const result = await strategyCompare(act, view.plan);
+    planAnswered(result);
+  }
+  async function closeComparison() {
+    if (!view?.comparison) return;
+    setAnnouncement("");
+    await act({
+      method: "strategy.cancel",
+      computeId: view.comparison.computeId,
+    });
+  }
+  async function applyCompared(stops: number) {
+    if (!view?.comparison) return;
+    setAnnouncement("");
+    const result = await strategyUseComparison(
+      act,
+      view.comparison.computeId,
+      stops,
+    );
+    planAnswered(result);
+    if (result && "value" in result) setAnnouncement(t.calc.versus.used(stops));
+  }
   // One recalculation at a time. It waits for the action that is running (a lap
   // that was just typed), and then asks for the plan the host has by then.
   const recalculating = useRef(false);
@@ -875,6 +903,13 @@ export function StrategyScreen({
                           unaccept: () => void removeAccepted(),
                           fresh:
                             firstAccept && view.plan.accepted?.saved === false,
+                        },
+                        compare: {
+                          view: view.comparison,
+                          start: () => void compare(),
+                          close: () => void closeComparison(),
+                          use: (stops) => void applyCompared(stops),
+                          announce: setAnnouncement,
                         },
                         export: {
                           available: target !== null,

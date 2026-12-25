@@ -108,6 +108,12 @@ var orders = module.Orders[*state]{
 	"strategy.resetEdit": module.On(func(s *state, _ module.Call, p *planParams) (any, error) {
 		return module.Reply(s.resetEdit(p.Revision, p.ComputeID))
 	}),
+	"strategy.compare": module.On(func(s *state, _ module.Call, p *planParams) (any, error) {
+		return module.Reply(s.compare(p.Revision, p.ComputeID))
+	}),
+	"strategy.useComparison": module.On(func(s *state, _ module.Call, p *useParams) (any, error) {
+		return module.Reply(s.useComparison(p.Revision, p.ComputeID, p.Stops))
+	}),
 	"strategy.pickFile": module.On(func(s *state, c module.Call, p *pickParams) (any, error) {
 		return module.Reply(s.pickFile(c.ID, p.Mode, p.Revision, c.Now()))
 	}),

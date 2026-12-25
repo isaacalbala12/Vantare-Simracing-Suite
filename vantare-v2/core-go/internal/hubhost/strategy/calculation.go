@@ -303,6 +303,7 @@ type outcome struct {
 	editing       *editing
 	fail          *failure
 	recalculation *recalculation
+	comparison    *compared
 }
 
 type job func(context.Context) outcome
@@ -320,6 +321,8 @@ type calculation struct {
 	worker     *worker
 	view       planView
 	editing    *editing
+	// comparison va aparte del plan; nil si no se está comparando.
+	comparison *comparisonView
 }
 
 func (c *calculation) running() bool { return c.worker != nil }
@@ -329,6 +332,11 @@ func (c *calculation) editPending() bool { return c.editing != nil && c.editing.
 // cancel solo cancela el cálculo que se nombra; otro id es antiguo y se ignora.
 // Un recálculo cancelado deja la edición pendiente, como estaba.
 func (c *calculation) cancel(id uint32) {
+	// También cierra una comparación ya calculada.
+	if c.comparison != nil && c.comparison.ComputeID == id {
+		c.dropComparison()
+		return
+	}
 	if c.view.State != planCalculating || !c.names(id) {
 		return
 	}
@@ -346,7 +354,7 @@ func (c *calculation) names(id uint32) bool {
 
 func (c *calculation) invalidate(edited bool) {
 	c.stopWorker()
-	c.editing = nil
+	c.editing, c.comparison = nil, nil
 	state := planUncalculated
 	if edited && c.view.State != planUncalculated {
 		state = planPendingChanges
@@ -373,7 +381,7 @@ func (c *calculation) start(run job) error {
 	if err != nil {
 		return err
 	}
-	c.editing = nil
+	c.editing, c.comparison = nil, nil
 	c.view = planView{State: planCalculating, ComputeID: &id}
 	return nil
 }
@@ -396,7 +404,7 @@ func (c *calculation) recalculateWith(run job) error {
 		return err
 	}
 	view.ComputeID, view.State = &id, planCalculating
-	c.view = view
+	c.view, c.comparison = view, nil
 	return nil
 }
 
@@ -431,6 +439,7 @@ func (c *calculation) edit(id uint32, change func(*editing) error) (bool, error)
 	if err := change(c.editing); err != nil {
 		return false, err
 	}
+	c.dropComparison()
 	c.showEdit(&id)
 	return true, nil
 }
@@ -443,7 +452,12 @@ func (c *calculation) reset(id uint32) bool {
 	if c.view.State == planCalculating {
 		c.stopWorker()
 	}
-	c.editing.reset()
+	c.dropComparison()
+	if previous := c.editing.previous; previous != nil && !c.editing.changedSinceBase() {
+		c.editing = previous
+	} else {
+		c.editing.reset()
+	}
 	c.showEdit(&id)
 	return true
 }
@@ -470,6 +484,12 @@ func (c *calculation) finish(out outcome, ok bool) *core.Document {
 	}
 	id := w.id
 	switch {
+	case c.comparison != nil && c.comparison.ComputeID == id:
+		if ok && out.comparison != nil {
+			c.comparison.State, c.comparison.Fewer, c.comparison.More = comparisonReady, out.comparison.fewer, out.comparison.more
+		} else {
+			c.comparison.State = comparisonFailed
+		}
 	case ok && out.recalculation != nil:
 		if c.editing != nil {
 			c.editing.apply(out.recalculation)

@@ -131,6 +131,9 @@ pub struct StrategyView {
     pub active_strategy_id: Option<String>,
     pub dirty: bool,
     pub plan: StrategyPlanView,
+    /// The plan on view next to the best one with another number of stops;
+    /// `null` when nothing is being compared. It never changes `plan`.
+    pub comparison: Option<Box<StrategyComparison>>,
     /// The file the document lives in: its name, never its path. `null` before
     /// the session opens.
     pub file: Option<StrategyFile>,
@@ -145,6 +148,51 @@ pub struct StrategyView {
     /// the event keeps (tank, pit loss, reserve laps, and the pace and consumption
     /// without stored inputs) as the document writes a number (`82.0`).
     pub form: Option<Box<StrategyComputeForm>>,
+}
+
+/// The answer of `strategy.compare`, apart from the plan.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(any(test, feature = "bindings"), derive(TS))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct StrategyComparison {
+    /// Names the comparison: `strategy.cancel` closes it with this id.
+    pub compute_id: u32,
+    pub state: StrategyComparisonState,
+    /// One stop fewer; `null` while calculating or when that number cannot be.
+    pub fewer: Option<StrategyAlternative>,
+    /// One stop more.
+    pub more: Option<StrategyAlternative>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(any(test, feature = "bindings"), derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub enum StrategyComparisonState {
+    Calculating,
+    Ready,
+    Failed,
+}
+
+/// The best plan with `stops` stops, or why there is none.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(any(test, feature = "bindings"), derive(TS))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct StrategyAlternative {
+    pub stops: u32,
+    pub unavailable: Option<StrategyAlternativeReason>,
+    pub result: Option<Box<StrategyCalculationView>>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(any(test, feature = "bindings"), derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub enum StrategyAlternativeReason {
+    /// The rules of the race do not allow that number of stops.
+    Rules,
+    /// No plan with that number of stops reaches the finish.
+    NoPlan,
+    /// The search stopped before finding one.
+    NotFound,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -407,6 +455,8 @@ impl State {
             active_strategy_id,
             dirty: self.dirty(),
             plan: self.plan_view(),
+            // This host does not compare plans: it refuses `strategy.compare`.
+            comparison: None,
             file: self.file(),
             form,
         }

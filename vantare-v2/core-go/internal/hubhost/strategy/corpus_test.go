@@ -35,8 +35,10 @@ func TestCorpus(t *testing.T) {
 				target = &moveParams{}
 			case "strategy.setStopService":
 				target = &stopParams{}
-			case "strategy.clearStopServices", "strategy.recalculate", "strategy.resetEdit", "strategy.accept":
+			case "strategy.clearStopServices", "strategy.recalculate", "strategy.resetEdit", "strategy.accept", "strategy.compare":
 				target = &planParams{}
+			case "strategy.useComparison":
+				target = &useParams{}
 			case "strategy.pickFile":
 				target = &pickParams{}
 			case "strategy.export", "strategy.exportFile":

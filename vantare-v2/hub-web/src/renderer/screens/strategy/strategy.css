@@ -928,3 +928,56 @@
 .strategy-split:not(:has(.strategy-panel)) {
   grid-template-columns: minmax(0, 1fr);
 }
+
+/* comparar dos planes */
+.strategy-versus-lines {
+  display: grid;
+  flex: none;
+  grid-template-columns: minmax(180px, 210px) minmax(0, 1fr);
+  align-items: center;
+  gap: 4px 16px;
+  padding: 8px 16px;
+}
+.strategy-versus-lines small {
+  display: block;
+  margin-top: 4px;
+  color: var(--h-text-2);
+}
+.strategy-versus-lines .strategy-stop {
+  cursor: default;
+}
+.strategy-versus-details {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 18px;
+}
+.strategy-amount-mode > label:has(input:disabled) {
+  opacity: 0.5;
+  cursor: default;
+}
+.strategy-versus {
+  table-layout: fixed;
+}
+.strategy-versus-stint {
+  width: 62px;
+}
+.strategy-versus :is(th, td) {
+  padding-inline: 8px;
+}
+.strategy-versus td > span {
+  display: block;
+}
+.strategy-versus thead th[scope="colgroup"] {
+  font-size: inherit;
+  color: var(--h-text);
+}
+.strategy-versus thead th b {
+  margin-left: 8px;
+  color: var(--h-text-2);
+  font-weight: 500;
+}
+.strategy-versus thead th[scope="colgroup"] + th[scope="colgroup"],
+.strategy-versus thead tr:last-child th:nth-child(5),
+.strategy-versus tbody td:nth-child(6) {
+  border-left: 1px solid var(--h-border-strong);
+}

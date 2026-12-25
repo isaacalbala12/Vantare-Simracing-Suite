@@ -347,6 +347,7 @@ export const strategy = {
         constraintsUnsatisfiable:
           "Las reglas del evento o el calendario editado no lo permiten",
         noFeasiblePlan: "No hay plan posible con estos datos y pasos",
+        chosenStopCount: "Has elegido tú el número de paradas",
       },
       searchStopped: "La búsqueda se detuvo antes de encontrar un plan",
       steps: (fuel: string, energy: string) =>
@@ -454,6 +455,39 @@ export const strategy = {
         pinned:
           "Esta parada no se puede mover: los tramos vecinos se quedarían sin vueltas.",
       },
+    },
+    versus: {
+      action: "Comparar",
+      calculating: "Comparando…",
+      searching: "Buscando el mejor plan con otras paradas",
+      failed: "No se pudo comparar",
+      unchanged: "Tu plan no ha cambiado.",
+      none: "No hay otro plan con el que comparar",
+      mine: "Tu plan",
+      choose: "Comparar con un plan de",
+      table: "Los dos planes, tramo a tramo",
+      back: "Volver",
+      use: "Usar este plan",
+      mineFaster: (amount: string) => `Tu plan es ${amount} más rápido`,
+      otherFaster: (stops: number, amount: string) =>
+        `Con ${timeText.stops(stops)} ganas ${amount}`,
+      same: (stops: number) => `Con ${timeText.stops(stops)} tardas lo mismo`,
+      pit: (amount: string, less: boolean) =>
+        `${amount} ${less ? "menos" : "más"} en boxes`,
+      pitSame: "Mismo tiempo en boxes",
+      spare: (other: string, mine: string) =>
+        `Sobran ${other} al final, en tu plan ${mine}`,
+      unproven: "Sin garantía de ser el más rápido",
+      unavailable: (stops: number, why: "rules" | "noPlan" | "notFound") =>
+        `${timeText.stops(stops)}: ${
+          {
+            rules: "las reglas de la carrera no lo permiten",
+            noPlan: "no llega con esa carga",
+            notFound: "no se encontró a tiempo",
+          }[why]
+        }`,
+      used: (stops: number) =>
+        `Ahora ves el plan de ${timeText.stops(stops)}. Con «Restablecer» vuelves al anterior.`,
     },
     card: {
       view: "Ver plan",

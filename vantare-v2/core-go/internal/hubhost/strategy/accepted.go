@@ -38,7 +38,8 @@ func planIsValid(plan *acceptedPlan) bool {
 		}
 	case certNotProven:
 		// La pantalla solo admite estos dos para un plan con calendario.
-		if result.Reason == nil || *result.Reason != reasonBudget && *result.Reason != reasonFineGrid {
+		if result.Reason == nil || *result.Reason != reasonBudget && *result.Reason != reasonFineGrid &&
+			*result.Reason != reasonChosenStops {
 			return false
 		}
 	default:

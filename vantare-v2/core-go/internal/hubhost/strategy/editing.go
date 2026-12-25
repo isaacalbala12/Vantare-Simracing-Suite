@@ -38,6 +38,8 @@ type editing struct {
 	automatic         *automaticPlan
 	automaticSchedule core.EditedPlan
 	grid              core.Discretization
+	// previous es el plan que había antes de «usar este plan».
+	previous *editing
 }
 
 func clonePlan(p core.EditedPlan) core.EditedPlan {
@@ -94,8 +96,7 @@ func (e *editing) view() editView {
 	if e.base.Result != nil && e.base.Result.Timeline != nil {
 		pits = e.base.Result.Timeline.Pits
 	}
-	out := editView{Error: e.err, Cause: e.cause,
-		CanReset: e.pending || !reflect.DeepEqual(e.shown, e.base)}
+	out := editView{Error: e.err, Cause: e.cause, CanReset: e.changedSinceBase() || e.previous != nil}
 	from := uint32(1)
 	for _, laps := range e.edited.Stints {
 		out.Stints = append(out.Stints, stint{from, from + laps - 1})
@@ -155,6 +156,9 @@ func (e *editing) view() editView {
 	}
 	return out
 }
+
+// changedSinceBase: hay algo que restablecer dentro de este plan.
+func (e *editing) changedSinceBase() bool { return e.pending || !reflect.DeepEqual(e.shown, e.base) }
 
 // planView es lo que se enseña sin trabajo en curso.
 func (e *editing) planView(id *uint32) planView {

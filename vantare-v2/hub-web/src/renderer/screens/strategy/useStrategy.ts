@@ -82,6 +82,14 @@ export function fileActions(view: StrategyView, unconfirmed = false) {
   } as const;
 }
 
+// The calculation the host is doing (a plan or a comparison), or null.
+function working(view: StrategyView) {
+  if (view.plan.state === "calculating") return view.plan.computeId;
+  return view.comparison?.state === "calculating"
+    ? view.comparison.computeId
+    : null;
+}
+
 export function useStrategy(client: StrategyClient) {
   const [view, setView] = useState<StrategyView>();
   const [error, setError] = useState<HostError>();
@@ -125,8 +133,9 @@ export function useStrategy(client: StrategyClient) {
 
   // While the host calculates, ask for the view until it says otherwise. An
   // answer is used only if nothing else replaced the view meanwhile.
-  const calculating = view?.plan.state === "calculating";
-  const computeId = view?.plan.computeId;
+  // a comparison is calculated the same way, apart from the plan
+  const calculating = !!view && working(view) !== null;
+  const computeId = view ? working(view) : null;
   // a failure to read belongs to the calculation it happened in
   useEffect(() => {
     if (!calculating) setPollFailed(false);
@@ -141,7 +150,7 @@ export function useStrategy(client: StrategyClient) {
     async function poll() {
       const asked = current.current;
       // cancelled or finished, and the screen not yet redrawn: nothing to ask
-      if (!running.current && asked?.plan.state === "calculating") {
+      if (!running.current && asked && working(asked) !== null) {
         const read = await send(client, { method: "strategy.view" });
         if (stopped || session.current !== token) return;
         if (current.current === asked) {
@@ -156,8 +165,7 @@ export function useStrategy(client: StrategyClient) {
             const fresh = read.value;
             if (
               fresh.revision !== asked?.revision ||
-              fresh.plan.state !== "calculating" ||
-              fresh.plan.computeId !== asked.plan.computeId
+              working(fresh) !== working(asked)
             ) {
               current.current = fresh;
               setView(fresh);

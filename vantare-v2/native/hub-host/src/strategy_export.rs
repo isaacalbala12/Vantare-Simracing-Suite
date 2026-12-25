@@ -281,6 +281,9 @@ fn guarantee(result: &StrategyCalculationView) -> Option<Vec<String>> {
                     Some(StrategyReason::FineGridNoFallback) => {
                         "Con pasos de carga tan finos no se pudo completar el cálculo; prueba con pasos más gruesos"
                     }
+                    Some(StrategyReason::ChosenStopCount) => {
+                        "El número de paradas se eligió a mano al comparar planes"
+                    }
                     _ => "La búsqueda se detuvo antes de poder comprobarlo",
                 }
                 .to_owned(),

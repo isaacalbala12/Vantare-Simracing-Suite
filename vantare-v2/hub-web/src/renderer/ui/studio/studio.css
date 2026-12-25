@@ -135,7 +135,7 @@
 }
 .v-studio-footer small {
   margin-left: auto;
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   font-size: 10px;
   color: var(--text-3);
 }
@@ -190,8 +190,6 @@
   gap: 8px;
   font-size: 12px;
   font-weight: 600;
-  letter-spacing: 2px;
-  text-transform: uppercase;
   margin: 0 0 12px;
 }
 .v-studio-obs :where(h3) svg {
@@ -523,10 +521,8 @@
 .v-studio-catalog h3,
 .v-studio-suggestions h3 {
   color: var(--text-2);
-  font-family: var(--font-display);
+  font-family: var(--font-sans);
   font-size: 12px;
-  letter-spacing: 1px;
-  text-transform: uppercase;
 }
 .v-studio-catalog-grid {
   display: grid;

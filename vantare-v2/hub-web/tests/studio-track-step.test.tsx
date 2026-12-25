@@ -21,7 +21,6 @@ import {
   StudioProvider,
   useStudio,
 } from "../src/renderer/screens/studio/state";
-import { sessionsSummary } from "../src/renderer/screens/studio/track";
 import { TooltipProvider } from "../src/renderer/ui/Layers";
 import { StudioFocus } from "../src/renderer/ui/studio/StudioFocus";
 
@@ -108,38 +107,12 @@ async function openTrack() {
   await userEvent.setup().click(screen.getByRole("tab", { name: t.track }));
   return screen.findByRole("slider", { name: t.opacity });
 }
-it.each([
-  [0, "Ninguna sesión"],
-  [1, "Solo en práctica"],
-  [2, "Solo en qualy"],
-  [3, "Práctica y qualy"],
-  [4, "Solo en carrera"],
-  [5, "Práctica y carrera"],
-  [6, "Qualy y carrera"],
-  [7, "Práctica, qualy y carrera"],
-] as const)(
-  "summarises session combination %s without invented defaults",
-  (mask, expected) => {
-    expect(
-      sessionsSummary({
-        showIn: {
-          practice: !!(mask & 1),
-          qualifying: !!(mask & 2),
-          race: !!(mask & 4),
-        },
-      }),
-    ).toBe(expected);
-  },
-);
-it("keeps position and size read-only and gives a reason for placing being unavailable", async () => {
+it("offers no position controls outside the canvas", async () => {
   mount();
   await openTrack();
-  expect(screen.getByText(t.placeSummary(338, 304))).toBeTruthy();
   expect(screen.getAllByRole("slider")).toHaveLength(1);
   expect(screen.queryByRole("spinbutton")).toBeNull();
-  expect(
-    screen.getByRole("button", { name: t.edit }).hasAttribute("disabled"),
-  ).toBe(true);
+  expect(screen.queryByRole("button", { name: t.edit })).toBeNull();
   expect(screen.queryByRole("button", { name: t.remove })).toBeNull();
 });
 it("formats opacity with its unit and keeps session indicators decorative", async () => {
@@ -154,21 +127,21 @@ it("formats opacity with its unit and keeps session indicators decorative", asyn
     expect(button.querySelector('svg[aria-hidden="true"]')).toBeTruthy();
     expect(button.getAttribute("aria-pressed")).toBe("true");
   }
-  const place = screen.getByRole("region", { name: t.placeGroup });
-  expect(
-    within(place)
-      .getByRole("button", { name: t.edit })
-      .hasAttribute("disabled"),
-  ).toBe(true);
 });
-it("writes visibility with the observed revision and updates its summary", async () => {
+it("writes visibility with the observed revision and updates its switch", async () => {
   const requests = vi.spyOn(Client.prototype, "request");
   mount();
   await openTrack();
   await userEvent
     .setup()
     .click(screen.getByRole("switch", { name: t.visibleOnTrack }));
-  await screen.findByText(t.trackVisibilitySummary(false, 100));
+  await waitFor(() =>
+    expect(
+      screen
+        .getByRole("switch", { name: t.visibleOnTrack })
+        .getAttribute("aria-checked"),
+    ).toBe("false"),
+  );
   expect(
     requests.mock.calls.some(
       ([r]) =>
@@ -186,7 +159,13 @@ it("writes only the session flag being toggled, preserving the other two", async
   await userEvent
     .setup()
     .click(screen.getByRole("button", { name: t.practiceShort }));
-  await screen.findByText("Qualy y carrera");
+  await waitFor(() =>
+    expect(
+      screen
+        .getByRole("button", { name: t.practiceShort })
+        .getAttribute("aria-pressed"),
+    ).toBe("false"),
+  );
   const request = requests.mock.calls.find(
     ([r]) => r.method === "studio.instance",
   )?.[0];
@@ -260,7 +239,7 @@ it("keeps a drag local and saves opacity once on pointer release", async () => {
   });
   await within(
     screen.getByRole("region", { name: t.visibilityGroup }),
-  ).findByText(t.trackVisibilitySummary(true, 80));
+  ).findByText(t.opacityValue(80));
   expect(
     requests.mock.calls
       .filter(([r]) => r.method === "studio.instance")

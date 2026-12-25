@@ -46,7 +46,7 @@ export function StudioFocus() {
     return () => canvasSidebar(false);
   }, [folds, canvasSidebar]);
   return (
-    <div className="v-studio-focus">
+    <div className="h v-studio-focus">
       <div
         className="v-studio-focus-layout"
         data-missing={view?.state === "missing"}
@@ -90,6 +90,8 @@ export function StudioFocus() {
               hasConservedWidgets={hasConservedWidgets}
             />
           )}
+          <div className="v-studio-work">
+            <div className="v-studio-main">
           {state.canvasMode && view ? (
             selected || (view.state === "ready" && view.canvas) ? (
               <CanvasStage
@@ -143,6 +145,7 @@ export function StudioFocus() {
             <LoadingStudio />
           ) : null}
           {view?.state === "ready" && <ActionNotice />}
+            </div>
           {view && view.state !== "missing" && selected && (
             <div
               className="v-studio-temporary"
@@ -160,6 +163,7 @@ export function StudioFocus() {
                 ))}
             </div>
           )}
+          </div>
         </div>
       </div>
     </div>

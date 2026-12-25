@@ -37,7 +37,6 @@ export function AppearanceStep({ item }: { item: OverlayInstance }) {
               ? t.brandShown
               : t.brandHidden}
         </dd>
-        <dd>{t.brandReadOnly}</dd>
       </dl>
     ) : null;
   const color =
@@ -103,7 +102,6 @@ export function AppearanceStep({ item }: { item: OverlayInstance }) {
     middle = (
       <Group
         title={t.widgetDesign}
-        help={t.designHelp}
         active={saving === "design"}
       >
         {s.kind === "standings" ? (
@@ -154,7 +152,6 @@ export function AppearanceStep({ item }: { item: OverlayInstance }) {
     middle = (
       <Group
         title={t.tablePreset}
-        help={t.tablePresetHint}
         active={saving === "preset"}
       >
         <ChoiceCards
@@ -183,7 +180,6 @@ export function AppearanceStep({ item }: { item: OverlayInstance }) {
     middle = (
       <Group
         title={t.formatGroup}
-        help={t.formatHelp}
         active={saving === "format" || saving === "bar"}
       >
         <ChoiceCards<DeltaSize>
@@ -215,7 +211,6 @@ export function AppearanceStep({ item }: { item: OverlayInstance }) {
     middle = (
       <Group
         title={t.formatGroup}
-        help={t.formatHelp}
         active={saving === "format" || saving === "bar"}
       >
         <ChoiceCards<TableSize>
@@ -256,7 +251,7 @@ export function AppearanceStep({ item }: { item: OverlayInstance }) {
       aria-disabled={disabled || pending || undefined}
       data-pending={pending}
     >
-      <Group title={t.widgetLook} help={t.lookHelp} active={saving === "look"}>
+      <Group title={t.widgetLook} active={saving === "look"}>
         <ChoiceCards
           label={t.widgetLook}
           value={s.designSystem}
@@ -276,9 +271,6 @@ export function AppearanceStep({ item }: { item: OverlayInstance }) {
           }
         />
         {paidLocked && <p>{catalog.freePart}</p>}
-        <p>
-          {s.designSystem === "vantare" ? t.lookToEficiencia : t.lookToVantare}
-        </p>
       </Group>
       {middle}
       {color}
@@ -304,13 +296,11 @@ export function AppearanceStep({ item }: { item: OverlayInstance }) {
 }
 function Group({
   title,
-  help,
   children,
   active,
 }: {
   active?: boolean;
   title: string;
-  help?: string;
   children: ReactNode;
 }) {
   return (
@@ -319,10 +309,7 @@ function Group({
       aria-label={title}
       data-active={active}
     >
-      <h2>
-        {title}
-        {help && <small>{help}</small>}
-      </h2>
+      <h2>{title}</h2>
       {children}
     </section>
   );

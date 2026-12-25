@@ -331,6 +331,17 @@ impl Prueba {
         derechos: bool,
         cesion: Option<Box<dyn Cesion>>,
     ) -> Self {
+        Self::para(&TIPOS, tipos, producto, derechos, cesion)
+    }
+
+    /// Con `lanzados` en el programa y `tipos` en la disposición.
+    fn para(
+        lanzados: &[Kind],
+        tipos: &[Kind],
+        producto: bool,
+        derechos: bool,
+        cesion: Option<Box<dyn Cesion>>,
+    ) -> Self {
         AVERIA.set(Averia::Ninguna);
         TARDANZA.set(0);
         VISTAS.with_borrow_mut(Vec::clear);
@@ -341,7 +352,7 @@ impl Prueba {
             sin_grafica: false,
             nacen_rotas: false,
         };
-        let mut mesa = Mesa::nueva(registro, &TIPOS, producto, derechos, cesion);
+        let mut mesa = Mesa::nueva(registro, lanzados, producto, derechos, cesion);
         mesa.catalogo = catalogo;
         mesa.disponer(disposicion(tipos), vec![PANTALLA], false, 0.0);
         Self {
@@ -1365,4 +1376,49 @@ fn un_corte_de_permisos_no_repite_el_aviso() {
     );
     // Lo único que se ve después del corte es el del último minuto.
     assert!(despues[0] >= 139.0, "{despues:?}");
+}
+
+/// «Llego o no llego»: lo de pago lo dan los derechos, sin reiniciar nada.
+#[test]
+fn lo_de_pago_llega_y_se_va_sin_reiniciar() {
+    const FUEL: [Kind; 1] = [Kind::FuelStrategy];
+    let mut carrera =
+        fuente::fotos_de_escena(include_str!("../widgets/fuel_strategy/llego.scene.json"))
+            .expect("escena")
+            .remove(0);
+    carrera.state.driving_situation = DrivingSituation::OnTrack;
+    let carrera = Arc::new(carrera);
+    let mut p = Prueba::para(&FUEL, &FUEL, false, true, None);
+    let linea = |p: &Prueba| {
+        let tabla = p.mesa.puestos[0].tabla().expect("tabla").clone();
+        (tabla["talla"].clone(), tabla["linea_izq"].clone())
+    };
+    // Permitido y sin saber nada de lo de pago: lo mínimo.
+    p.mesa.permisos(|_| true, 0.0);
+    p.pasa(1.0, Some(&carrera)).expect("arranca");
+    assert_eq!(linea(&p), ("gratis".into(), "".into()));
+    let gratis = p.ventana(Kind::FuelStrategy).expect("ventana");
+    // Gana Pro.
+    p.mesa.completar(|_| true, p.ahora);
+    p.pasa(1.0, None).expect("Pro");
+    let (talla, izq) = linea(&p);
+    assert_eq!(talla, "completa");
+    assert_ne!(izq, "", "con Pro se dice cuándo parar");
+    let pro = p.ventana(Kind::FuelStrategy).expect("ventana");
+    assert!(!Rc::ptr_eq(&gratis, &pro), "ventana nueva");
+    // Caduca: fuera al momento, sin esperar otra foto ni conservar la ventana.
+    p.mesa.completar(|_| false, p.ahora);
+    assert_eq!(linea(&p), ("gratis".into(), "".into()));
+    assert!(p.ventana(Kind::FuelStrategy).is_none());
+    p.pasa(1.0, None).expect("Free");
+    assert!(!Rc::ptr_eq(
+        &pro,
+        &p.ventana(Kind::FuelStrategy).expect("ventana")
+    ));
+    // Perderlo todo y volver con Pro de golpe: nace ya entero.
+    p.mesa.permisos(|_| false, p.ahora);
+    p.mesa.completar(|_| true, p.ahora);
+    p.mesa.permisos(|_| true, p.ahora);
+    p.pasa(1.0, Some(&carrera)).expect("vuelve");
+    assert_eq!(linea(&p).0, "completa");
 }

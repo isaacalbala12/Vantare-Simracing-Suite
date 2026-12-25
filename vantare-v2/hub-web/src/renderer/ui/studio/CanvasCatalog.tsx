@@ -10,7 +10,7 @@ import { studioDropText as drop } from "../../i18n/studio-drop";
 import type { useCatalogInputs } from "../../screens/studio/catalog-inputs";
 import { Button, IconButton } from "../Button";
 import { SearchInput } from "../Forms";
-import { catalogBlock, catalogGroups } from "./catalog-model";
+import { catalogBlock, catalogGroups, partlyPaid } from "./catalog-model";
 import { WidgetThumb } from "./Widgets";
 import "./studio-drop.css";
 
@@ -123,6 +123,9 @@ export function CanvasCatalog({
                         </strong>
                         <small id={`${id}-about-${widget.kind}`}>
                           {widget.about}
+                          {widget.allowed &&
+                            partlyPaid(view.plan, widget.kind) &&
+                            `. ${text.freePart}`}
                         </small>
                         {reason && (
                           <small id={`${id}-${widget.kind}`}>{reason}</small>

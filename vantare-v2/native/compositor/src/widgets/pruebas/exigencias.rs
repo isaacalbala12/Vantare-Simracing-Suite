@@ -459,6 +459,7 @@ impl Examen<'_> {
         let fotos = escena(self.d.escenas[0]);
         for (caso, ajustes) in variantes {
             let mut w = (self.d.nuevo)();
+            w.completar(true);
             // Nace con los de fábrica y se cambia en marcha, como desde Studio.
             w.ajustar(&fabrica, Preferences::default());
             w.modelo(&fotos[0], en(0.0, 1.0));

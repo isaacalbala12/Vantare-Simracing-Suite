@@ -66,6 +66,7 @@ fn lados(png: &str) -> (u32, u32) {
 fn natural(tipo: Kind, ajustes: &Settings, escala: f32, aviso: bool) -> (u32, u32) {
     let mut widget = (definicion(tipo).expect("registrado").nuevo)();
     widget.ajustar(ajustes, Preferences::default());
+    widget.completar(true);
     let (ancho, alto) = widget.tamano();
     let alto = if aviso { alto } else { alto - 22.0 };
     (

@@ -73,7 +73,13 @@ func (c CatalogAccess) AllowsWidget(id string) bool {
 	if c == CatalogAccessPro || c == CatalogAccessFounders {
 		return true
 	}
-	return id == "standings" || id == "relative" || id == "delta" || id == "pedals"
+	// fuel-strategy se ve con una parte gratis; qué enseña lo decide el anfitrión de overlays.
+	return id == "standings" || id == "relative" || id == "delta" || id == "pedals" || id == "fuel-strategy"
+}
+
+// AllowsFullWidget es el widget con todo: fuel-strategy tiene una parte gratis.
+func (c CatalogAccess) AllowsFullWidget(id string) bool {
+	return c == CatalogAccessPro || c == CatalogAccessFounders || id != "fuel-strategy" && c.AllowsWidget(id)
 }
 func (c CatalogAccess) AllowsModule(key string) bool {
 	return c != CatalogAccessLaunchV1 || key == "vantare.module.calendar"

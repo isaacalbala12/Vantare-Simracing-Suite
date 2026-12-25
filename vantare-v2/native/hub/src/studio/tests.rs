@@ -808,7 +808,7 @@ fn catalog_groups_locked_widgets_under_pro_and_keeps_plan_widgets_addable() {
                 for &kind in &group.kinds {
                     assert_eq!(
                         group.kind == GroupKind::Locked,
-                        !catalog.allows_widget(kind.name()),
+                        !catalog.allows_full_widget(kind.name()),
                         "{kind:?} en {catalog:?}"
                     );
                     if group.kind == GroupKind::Locked {

@@ -418,6 +418,7 @@ impl<T: Taller> Programa<T> {
         }
         if let Some(d) = &mut self.derechos {
             d.revisar(self.mesa.tipos());
+            self.mesa.completar(|tipo| d.completo(tipo), ahora);
             self.mesa.permisos(|tipo| d.permite(tipo), ahora);
         }
         self.mesa.caducar(ahora);

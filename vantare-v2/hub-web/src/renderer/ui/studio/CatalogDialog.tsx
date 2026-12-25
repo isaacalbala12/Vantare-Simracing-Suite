@@ -11,7 +11,7 @@ import { Button } from "../Button";
 import { Callout, Keycap, Skeleton } from "../Data";
 import { SearchInput } from "../Forms";
 import { WindowDialog as Dialog } from "../WindowDialog";
-import { catalogBlock, catalogGroups } from "./catalog-model";
+import { catalogBlock, catalogGroups, partlyPaid } from "./catalog-model";
 import { useCatalogPhotos } from "./useCatalogPhotos";
 import { WidgetThumb } from "./Widgets";
 import "./studio-catalog.css";
@@ -189,9 +189,14 @@ export function CatalogDialog({
                           // The owned pill is painted by CSS, so it can only be
                           // appended: a scrolled card clips it away from the
                           // visible run and the name must survive both states.
+                          const freePart =
+                            widget.allowed && partlyPaid(view.plan, widget.kind)
+                              ? text.freePart
+                              : undefined;
                           const label = [
                             `${t.addShort} ${widget.name}`,
                             widget.about,
+                            freePart,
                             notice,
                             owned > 0 ? t.owned(owned) : undefined,
                           ]
@@ -309,6 +314,7 @@ export function CatalogDialog({
                                 )}
                               </strong>{" "}
                               <small>{widget.about}</small>{" "}
+                              {freePart && <small>{freePart}</small>}{" "}
                               {!widget.allowed ? (
                                 <span className="v-studio-catalog-badge">
                                   <Icon name="lock" />

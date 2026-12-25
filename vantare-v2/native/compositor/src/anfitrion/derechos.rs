@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use vantare_domain::widget_settings::Kind;
-use vantare_ipc::control::Feed;
+use vantare_ipc::control::{Feed, Policy};
 
 /// Derechos del núcleo, como los demás overlays: sin política vigente que
 /// lo permita no se ven datos. Solo se confía en un `vantare-core.exe`
@@ -69,15 +69,31 @@ impl Derechos {
 
     /// Hay política vigente que deja ver este widget.
     pub fn permite(&self, tipo: Kind) -> bool {
-        self.feed.as_ref().is_some_and(|f| {
-            let politica = f.policy();
-            vantare_ipc::control::wall_ms().is_ok_and(|ahora| {
-                politica.current_at(ahora)
-                    && politica.state.permits_access()
-                    && politica.catalog.allows_widget(tipo.name())
-            })
-        })
+        self.politica().is_some_and(|p| permitido(&p.0, p.1, tipo))
     }
+
+    /// La política vigente deja ver también lo de pago de este widget. Sin
+    /// política conocida, no.
+    pub fn completo(&self, tipo: Kind) -> bool {
+        self.politica().is_some_and(|p| entero(&p.0, p.1, tipo))
+    }
+
+    fn politica(&self) -> Option<(Policy, u64)> {
+        let politica = self.feed.as_ref()?.policy();
+        Some((politica, vantare_ipc::control::wall_ms().ok()?))
+    }
+}
+
+fn vigente(politica: &Policy, ahora: u64) -> bool {
+    politica.current_at(ahora) && politica.state.permits_access()
+}
+
+fn permitido(politica: &Policy, ahora: u64, tipo: Kind) -> bool {
+    vigente(politica, ahora) && politica.catalog.allows_widget(tipo.name())
+}
+
+fn entero(politica: &Policy, ahora: u64, tipo: Kind) -> bool {
+    vigente(politica, ahora) && politica.catalog.allows_full_widget(tipo.name())
 }
 
 /// `%LOCALAPPDATA%\Programs\*\generations\*\bin\vantare-core.exe`, del más
@@ -102,4 +118,48 @@ fn instalados() -> Vec<PathBuf> {
         .collect();
     nucleos.sort_by_key(|n| std::cmp::Reverse(n.0));
     nucleos.into_iter().map(|(_, p)| p).collect()
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+    use vantare_ipc::control::AccessState::{Active, Expired, Grace, Revoked};
+    use vantare_ipc::control::CatalogAccess::{Founders, Free, LaunchV1, Pro};
+
+    #[test]
+    fn lo_de_pago_solo_con_un_derecho_vigente_de_pago() {
+        let politica = |catalog, state| Policy {
+            version: vantare_ipc::control::VERSION,
+            epoch: 1,
+            revision: 1,
+            checked_at_ms: 10_000,
+            signed_until_ms: Some(11_000),
+            state,
+            catalog,
+            ..Policy::default()
+        };
+        let vista = |p: &Policy, ahora| {
+            (
+                permitido(p, ahora, Kind::FuelStrategy),
+                entero(p, ahora, Kind::FuelStrategy),
+            )
+        };
+        for (catalogo, estado, esperado) in [
+            (Free, Active, (true, false)),
+            (LaunchV1, Active, (true, false)),
+            (Pro, Active, (true, true)),
+            (Founders, Active, (true, true)),
+            (Pro, Grace, (true, true)),
+            (Pro, Expired, (false, false)),
+            (Pro, Revoked, (false, false)),
+        ] {
+            let p = politica(catalogo, estado);
+            assert_eq!(vista(&p, 10_000), esperado, "{catalogo:?} {estado:?}");
+        }
+        // Caducada, rancia o sin conocer: nada.
+        let pro = politica(Pro, Active);
+        assert_eq!(vista(&pro, 11_000), (false, false));
+        assert_eq!(vista(&pro, 13_000), (false, false));
+        assert_eq!(vista(&Policy::default(), 0), (false, false));
+    }
 }

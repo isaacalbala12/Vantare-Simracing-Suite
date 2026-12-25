@@ -44,6 +44,8 @@ const LATE_TRAS_S: f64 = 1.0;
 
 struct Combustible {
     ajustes: Ajustes,
+    /// Lo guardado por el usuario, para rehacer `ajustes` si cambia el derecho.
+    elegidos: fuel_strategy::Settings,
     pausa: Pausa<Ajustes, Value>,
     /// Desde cuándo hay que entrar esta vuelta.
     bajo_desde: Option<f64>,
@@ -58,7 +60,9 @@ impl Combustible {
                 &fuel_strategy::Settings::default(),
                 Preferences::default(),
                 1.0,
-            ),
+            )
+            .limitar(false),
+            elegidos: fuel_strategy::Settings::default(),
             pausa: Pausa::default(),
             bajo_desde: None,
             memoria: RefCell::default(),
@@ -76,8 +80,22 @@ fn modelo_de(foto: &Snapshot, ajustes: &Ajustes, memoria: &mut Memoria, ahora: f
 impl Widget for Combustible {
     fn ajustar(&mut self, ajustes: &Settings, prefs: Preferences) {
         if let Settings::FuelStrategy(ajustes) = ajustes {
-            self.ajustes = Ajustes::de(ajustes, prefs, self.ajustes.zoom);
+            self.elegidos.clone_from(ajustes);
+            self.ajustes =
+                Ajustes::de(ajustes, prefs, self.ajustes.zoom).limitar(self.ajustes.completo);
         }
+    }
+
+    fn completar(&mut self, completo: bool) -> bool {
+        if completo == self.ajustes.completo {
+            return false;
+        }
+        self.ajustes =
+            Ajustes::de(&self.elegidos, self.ajustes.prefs, self.ajustes.zoom).limitar(completo);
+        // Nada calculado con lo de antes vuelve a verse.
+        (self.pausa, self.bajo_desde) = (Pausa::default(), None);
+        self.memoria = RefCell::default();
+        true
     }
 
     fn tamano(&self) -> (f32, f32) {

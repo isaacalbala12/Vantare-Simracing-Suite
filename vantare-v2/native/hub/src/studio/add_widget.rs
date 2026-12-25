@@ -415,7 +415,7 @@ pub(super) fn locked_note(access: Option<Access>) -> String {
     // Del catálogo real del plan: si cambia, el texto no miente.
     let included: Vec<&str> = ORDER
         .iter()
-        .filter(|kind| access.catalog.allows_widget(kind.name()))
+        .filter(|kind| access.catalog.allows_full_widget(kind.name()))
         .map(|kind| kind.label())
         .collect();
     let plan = match access.catalog {

@@ -3,6 +3,7 @@ import type {
   OverlayInstance,
   WidgetSettingsPatch,
 } from "../../../contract/generated/studio";
+import { partlyPaid } from "../../ui/studio/catalog-model";
 import { useStudio } from "./state";
 
 export function useAppearance(item: OverlayInstance) {
@@ -28,6 +29,11 @@ export function useAppearance(item: OverlayInstance) {
   return {
     readable: view?.state === "ready",
     disabled,
+    /** Lo de pago de este widget, fuera del plan. */
+    paidLocked: partlyPaid(
+      view?.plan ?? "unverified",
+      item.settings?.kind ?? "",
+    ),
     pending: state.pending,
     saving,
     patch,

@@ -969,19 +969,36 @@ fn free_plan_cannot_edit_paid_fuel_settings() {
     std::fs::write(&path, &bytes).unwrap();
     let mut state = State::new(path.clone());
     let view = state.view(Some(CatalogAccess::Free));
-    assert!(view.instances[0].locked);
-    let update =
-        serde_json::from_value(serde_json::json!({"kind":"fuel-strategy","historyRows":3}))
-            .unwrap();
-    assert!(matches!(
-        state.edit(
-            Edit::Instance("widget-1".into(), InstancePatch::Settings(Box::new(update))),
-            &view.revision,
-            Some(CatalogAccess::Free)
-        ),
-        Err(HostError::Denied)
-    ));
+    assert!(!view.instances[0].locked);
+    let edit = |setting: serde_json::Value| {
+        let mut patch = serde_json::json!({"kind":"fuel-strategy"});
+        patch
+            .as_object_mut()
+            .unwrap()
+            .extend(setting.as_object().unwrap().clone());
+        Edit::Instance(
+            "widget-1".into(),
+            InstancePatch::Settings(Box::new(serde_json::from_value(patch).unwrap())),
+        )
+    };
+    for paid in [
+        serde_json::json!({"historyRows":3}),
+        serde_json::json!({"showProjection":false}),
+        serde_json::json!({"designSystem":"eficiencia"}),
+    ] {
+        assert!(matches!(
+            state.edit(edit(paid), &view.revision, Some(CatalogAccess::Free)),
+            Err(HostError::Denied)
+        ));
+    }
     assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    state
+        .edit(
+            edit(serde_json::json!({"size":"compact"})),
+            &view.revision,
+            Some(CatalogAccess::Free),
+        )
+        .unwrap();
 }
 
 #[test]

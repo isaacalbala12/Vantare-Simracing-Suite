@@ -744,11 +744,16 @@ func TestFreePlanCannotEditPaidFuelSettings(t *testing.T) {
 	object0(t, at(document, "instances", 0))["settings"] = map[string]any{"kind": "fuel-strategy"}
 	bytes := replace(t, path, document)
 	view := m.view(free)
-	if !view.Instances[0].Locked {
-		t.Fatal("abierto")
+	if view.Instances[0].Locked {
+		t.Fatal("la parte gratis está bloqueada")
 	}
-	refused(t, m, setting(t, `{"kind":"fuel-strategy","historyRows":3}`), view.Revision, free, "denied")
+	for _, paid := range []string{`"historyRows":3`, `"showProjection":false`, `"designSystem":"eficiencia"`} {
+		refused(t, m, setting(t, `{"kind":"fuel-strategy",`+paid+`}`), view.Revision, free, "denied")
+	}
 	unchanged(t, path, bytes)
+	// Lo que también se ve gratis sí se cambia, y con Pro todo.
+	view = apply(t, m, setting(t, `{"kind":"fuel-strategy","size":"compact"}`), view.Revision, free)
+	apply(t, m, setting(t, `{"kind":"fuel-strategy","historyRows":3}`), view.Revision, pro)
 }
 
 // Bytes exactos que escribe Rust.

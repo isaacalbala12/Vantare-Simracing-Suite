@@ -8,8 +8,10 @@ import type {
 } from "../../../contract/generated/studio";
 import { studioWidgetOptions } from "../../../contract/generated/studio";
 import { studioText as t } from "../../i18n/studio";
+import { studioCatalogText as catalog } from "../../i18n/studio-catalog";
 import { useStudio } from "../../screens/studio/state";
 import { Select, Switch } from "../Forms";
+import { partlyPaid } from "./catalog-model";
 import "./appearance.css";
 
 const deltaFormats: Record<DeltaSize, string> = {
@@ -44,6 +46,7 @@ export function AppearanceInspector({ item }: { item: OverlayInstance }) {
   const settings = item.settings;
   const disabled = item.locked || view.plan === "unverified";
   const blocked = state.pending || disabled;
+  const paidLocked = partlyPaid(view.plan, settings.kind);
   const patch = (value: WidgetSettingsPatch) => {
     if (blocked) return;
     void state.execute({
@@ -142,10 +145,13 @@ export function AppearanceInspector({ item }: { item: OverlayInstance }) {
             onCheckedChange={(showBar) => patch({ kind: "delta", showBar })}
           />
         )}
+      {paidLocked && <p className="v-muted">{catalog.freePart}</p>}
       <Select
         label={t.widgetLook}
         value={settings.designSystem}
-        disabled={disabled}
+        disabled={
+          disabled || (paidLocked && settings.designSystem === "vantare")
+        }
         pending={state.pending}
         options={[
           { value: "eficiencia", label: t.lookEficiencia },

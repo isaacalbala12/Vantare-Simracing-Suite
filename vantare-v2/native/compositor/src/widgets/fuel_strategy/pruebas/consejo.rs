@@ -8,13 +8,17 @@ use vantare_domain::format::Language;
 use vantare_domain::live_strategy::{Alert, Confidence, LiveStrategy, Reason, Verdict};
 use vantare_domain::{Quality, SessionKind, Snapshot};
 
+use super::super::DEFINICION;
 use super::super::modelo::{Ajustes, Memoria, modelo as calcular};
 use super::super::tira::{Meta, Puntos, Tira};
 use super::{alto, de_sesion, en, jugador, llego, prefs, t, textos, vantare, widget};
 use crate::escena::capas::{Dibujo, Instante, Lote, Operacion};
 use crate::escena::{Escena, Medidor};
 use crate::plataforma::{CapturaSoftware, Fuentes, Texto};
-use crate::widgets::Momento;
+use crate::widgets::{Momento, Widget};
+use vantare_domain::widget_settings::Settings as Todos;
+use vantare_domain::widget_settings::fuel_strategy::Settings;
+use vantare_domain::widget_settings::look::Look;
 
 const METROS: f64 = 13626.0;
 
@@ -344,8 +348,8 @@ fn sin_veredicto_el_motivo_es_la_frase_y_no_hay_numeros_de_consejo() {
             );
             assert_eq!(m["hay_confianza"], false);
         }
-        // Gratis dice lo mismo: es la respuesta.
-        assert_eq!(frase(&gratis(&foto, Language::Es).0), espanol);
+        // El motivo es de pago: gratis solo dice que está calculando.
+        assert_eq!(frase(&gratis(&foto, Language::Es).0), "Calculando");
     }
 }
 
@@ -457,6 +461,156 @@ fn gratis_ensena_la_respuesta_y_los_recursos_y_nada_de_pago() {
     for campo in ["apagadas", "quedan", "ventana", "sin_gasolina", "ahora"] {
         assert_eq!(m[campo], Value::Array(Vec::new()), "{campo}");
     }
+}
+
+/// Lo gratis, visto como lo ve el anfitrión: nadie le ha dado lo de pago.
+fn widget_gratis(ajustes: &Settings) -> Box<dyn Widget> {
+    let mut w = (DEFINICION.nuevo)();
+    w.ajustar(&Todos::FuelStrategy(ajustes.clone()), prefs(Language::Es));
+    w
+}
+
+/// La misma foto con otros datos de pago: cuándo parar, cuántas veces, cuánto
+/// cargar, ahorro, motivo, edad y el repostaje.
+fn otro_pago(mut foto: Snapshot) -> Snapshot {
+    let j = jugador(&mut foto);
+    if let Some(mut s) = j.live_strategy.current().copied() {
+        s.first_stop_lap += 3;
+        s.last_stop_lap += 7;
+        s.fuel_add_l += 41.0;
+        s.energy_add += 0.21;
+        s.saving_per_lap += 0.04;
+        if s.stops >= 2 {
+            s.stops += 4;
+        } else if s.verdict == Verdict::Stop {
+            s.stops = 2;
+        }
+        s.age_s += 33.0;
+        if s.alert != Alert::Now && s.verdict != Verdict::Finish {
+            s.alert = if s.alert == Alert::Soon {
+                Alert::Short
+            } else {
+                Alert::Soon
+            };
+        }
+        if s.reason != Reason::Other {
+            s.reason = Reason::Rain;
+        }
+        j.live_strategy = match j.live_strategy {
+            Quality::Stale(_) => Quality::Stale(s),
+            _ => Quality::Estimated(s),
+        };
+    }
+    foto
+}
+
+#[test]
+fn sin_derecho_nada_de_pago_llega_al_modelo() {
+    let mut fotos = llego();
+    fotos.push(consejo(|s| {
+        s.stops = 3;
+        s.margin_laps = -60.0;
+    }));
+    fotos.push(consejo(|s| {
+        s.held = true;
+        s.age_s = 40.0;
+    }));
+    fotos.push(consejo(|s| s.alert = Alert::Now));
+    fotos.push(consejo(|s| s.verdict = Verdict::None));
+    fotos.push(de_sesion(carrera(), SessionKind::Practice));
+    let mut pausa = carrera();
+    pausa.state.source_state = vantare_domain::SourceState::Paused;
+    fotos.push(pausa);
+    // Aunque el documento pida Eficiencia, que enseña paradas, cargas e historial.
+    let eficiencia = Settings {
+        design_system: Look::Eficiencia,
+        history_rows: 8,
+        ..Settings::default()
+    };
+    for ajustes in [vantare("standard"), vantare("expanded"), eficiencia] {
+        for (i, foto) in fotos.iter().enumerate() {
+            let mut a = widget_gratis(&ajustes);
+            let mut b = widget_gratis(&ajustes);
+            let m = a.modelo(foto, en(0.0));
+            assert_eq!(m, b.modelo(&otro_pago(foto.clone()), en(0.0)), "foto {i}");
+            assert!(m["talla"].as_str().expect("talla").starts_with("gratis"));
+            for campo in ["linea_izq", "linea_der", "motivo", "edad"] {
+                assert_eq!(m[campo], "", "foto {i}: {campo}");
+            }
+            for campo in [
+                "apagadas",
+                "quedan",
+                "ventana",
+                "sin_gasolina",
+                "verdes_hechas",
+                "verdes",
+                "verdes_sobran",
+                "ahora",
+            ] {
+                assert_eq!(m[campo], Value::Array(Vec::new()), "foto {i}: {campo}");
+            }
+            assert_eq!(
+                (&m["bandera"], &m["carga_barra"]),
+                (&false.into(), &false.into())
+            );
+            for campo in ["historial", "paradas", "necesario", "meta"] {
+                assert!(m.get(campo).is_none(), "foto {i}: {campo} de Eficiencia");
+            }
+        }
+    }
+}
+
+#[test]
+fn sin_derecho_el_repostaje_no_dice_cuanto_se_carga() {
+    let boxes = llego()
+        .into_iter()
+        .find(|f| es(f)["titulo"] == "Repostando")
+        .expect("escena de repostaje");
+    let m = widget_gratis(&vantare("standard")).modelo(&boxes, en(0.0));
+    assert_eq!(m["titulo"], "Repostando");
+    for campo in ["detalle", "linea_izq", "linea_der", "motivo"] {
+        assert_eq!(m[campo], "", "{campo}");
+    }
+    assert_eq!(
+        (&m["carga_barra"], &m["carga_largo"]),
+        (&false.into(), &0.into())
+    );
+}
+
+#[test]
+fn sin_derecho_varias_paradas_solo_es_no_llegas() {
+    let foto = consejo(|s| {
+        s.stops = 3;
+        s.margin_laps = -60.0;
+    });
+    let m = widget_gratis(&vantare("standard")).modelo(&foto, en(0.0));
+    assert_eq!(dice(&m), par("No llegas", "por 60,0 vueltas"));
+}
+
+#[test]
+fn ganar_y_perder_lo_de_pago_cambia_el_mismo_widget() {
+    let eficiencia = Settings {
+        design_system: Look::Eficiencia,
+        ..Settings::default()
+    };
+    let mut w = widget_gratis(&eficiencia);
+    let pausa = {
+        let mut f = carrera();
+        f.state.source_state = vantare_domain::SourceState::Paused;
+        f
+    };
+    let gratis = w.modelo(&carrera(), en(0.0));
+    assert_eq!(gratis["talla"], "gratis");
+    assert!(!w.completar(false), "ya estaba sin ello");
+    assert!(w.completar(true));
+    assert!(w.modelo(&carrera(), en(1.0)).get("historial").is_some());
+    assert_eq!(w.tamano().0, 523.0, "su aspecto guardado vuelve");
+    assert!(w.completar(false));
+    // En pausa, la tabla de cuando había Pro ya no existe.
+    let m = w.modelo(&pausa, en(2.0));
+    assert!(m.get("historial").is_none(), "{m}");
+    assert_eq!(m["linea_izq"], "");
+    assert_eq!(w.tamano().0, 300.0);
 }
 
 #[test]

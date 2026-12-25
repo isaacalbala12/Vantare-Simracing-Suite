@@ -136,6 +136,19 @@ pub(super) fn apply(
         return Err(HostError::Denied);
     }
     patch.validate()?;
+    // Con la parte gratis de un widget no se tocan los ajustes de la de pago.
+    if !access.is_some_and(|a| a.allows_full_widget(kind.id())) {
+        let asked = serde_json::to_value(patch).map_err(|_| HostError::Io)?;
+        if ["historyRows", "showProjection"]
+            .iter()
+            .any(|key| asked.get(key).is_some())
+            || asked
+                .get("designSystem")
+                .is_some_and(|look| look != "vantare")
+        {
+            return Err(HostError::Denied);
+        }
+    }
     let old = serde_json::to_value(typed_settings(kind, &stored)?.ok_or(HostError::Denied)?)
         .map_err(|_| HostError::Io)?;
     let threshold = match patch {

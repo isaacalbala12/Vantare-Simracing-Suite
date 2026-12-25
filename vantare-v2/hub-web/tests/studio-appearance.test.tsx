@@ -10,6 +10,7 @@ import {
 } from "../src/contract/generated/studio";
 import { frequencyFor } from "../src/contract/studio-frequency";
 import { studioText as t } from "../src/renderer/i18n/studio";
+import { studioCatalogText as catalogText } from "../src/renderer/i18n/studio-catalog";
 import { AppearanceInspector } from "../src/renderer/ui/studio/AppearanceInspector";
 
 const state = vi.hoisted(() => ({
@@ -130,6 +131,8 @@ it.each(["locked", "unverified"])("blocks writes when %s", async (reason) => {
 it.each(["standings", "relative", "delta", "pedals", "fuel-strategy"] as const)(
   "sends only designSystem for %s using keyboard selection",
   async (kind) => {
+    // En fuel-strategy, Eficiencia es de pago.
+    if (kind === "fuel-strategy") state.view.plan = "pro";
     mount(instance(kind));
     const user = userEvent.setup();
     const lookControl = screen.getByRole("combobox", { name: t.widgetLook });
@@ -747,3 +750,23 @@ it("does not present a default design from a protected layout", () => {
   expect(screen.queryByRole("combobox", { name: t.widgetDesign })).toBeNull();
   expect(screen.getByText(t.appearanceUnavailable)).toBeTruthy();
 });
+
+it.each(["free", "launch"])(
+  "keeps the paid look of fuel-strategy locked on the %s plan",
+  (plan) => {
+    state.view.plan = plan;
+    mount(instance("fuel-strategy"));
+    expect(screen.getByText(catalogText.freePart)).toBeTruthy();
+    expect(
+      screen
+        .getByRole("combobox", { name: t.widgetLook })
+        .hasAttribute("disabled"),
+    ).toBe(true);
+    // Lo que también se ve gratis sigue a mano.
+    expect(
+      screen
+        .getByRole("combobox", { name: t.widgetStyle })
+        .hasAttribute("disabled"),
+    ).toBe(false);
+  },
+);

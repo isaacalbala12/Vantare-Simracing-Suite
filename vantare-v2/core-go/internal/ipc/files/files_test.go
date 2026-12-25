@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 func write(t *testing.T, path, text string) {
@@ -194,6 +195,26 @@ func TestOpenReaderDoesNotBlockReplacement(t *testing.T) {
 		t.Fatalf("con un lector abierto: %v", err)
 	}
 	wantContent(t, path, "new")
+}
+
+// Un antivirus o una copia abren el documento sin compartir el borrado: guardar
+// espera a que lo suelten, y si no lo sueltan falla sin tocarlo.
+func TestABriefHolderDoesNotLoseTheSave(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "document.json")
+	write(t, path, "old")
+	holder, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	released := make(chan error, 1)
+	time.AfterFunc(30*time.Millisecond, func() { released <- holder.Close() })
+	if err := Save(path, []byte("new"), Observed([]byte("old")), DefaultOptions()); err != nil {
+		t.Fatalf("ocupado un momento: %v", err)
+	}
+	wantContent(t, path, "new")
+	if err := <-released; err != nil {
+		t.Fatal(err)
+	}
 }
 
 func broken([]byte) ([]byte, error) { return nil, NewFailure(InvalidInput, "invalid fixture") }

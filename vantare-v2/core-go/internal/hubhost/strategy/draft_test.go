@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"vantare/core/internal/hubhost/module"
+	"vantare/core/internal/ipc/files"
 )
 
 // hub es una ejecución del módulo para una persona.
@@ -301,6 +302,33 @@ func TestAFailedDraftWriteBothersNobody(t *testing.T) {
 	b.must("strategy.view", nil)
 	b.must("strategy.save", &revisionParams{Revision: edited.Revision})
 	b.close()
+}
+
+// Con el archivo ocupado más de lo que aguanta un guardado, la última edición
+// entra en cuanto lo sueltan, sin otro cambio que la empuje.
+func TestADraftHeldByAnotherProgramIsWrittenLater(t *testing.T) {
+	r := newRoot(t)
+	b := startHub(t, r, "ana")
+	edited := b.edit("Primera")
+	path := b.m.state.draft.writer.path("ana")
+	holds := func(text string) bool {
+		data, err := files.ReadOptional(path, draftLimit)
+		return err == nil && strings.Contains(string(data), text)
+	}
+	waitFor(t, "primera edición", func() bool { return holds("Primera") })
+	holder, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fields := eventFields()
+	fields.Name, fields.FuelCapacityLiters = "Segunda", "82"
+	event := edited.Events[0]
+	b.must("strategy.confirm", &confirmParams{event.ID, event.Strategies[0].ID, edited.Revision, fields, nil})
+	time.Sleep(draftDelay + 900*time.Millisecond)
+	if err := holder.Close(); err != nil {
+		t.Fatal(err)
+	}
+	t.Log("en disco a los", waitFor(t, "segunda edición", func() bool { return holds("Segunda") }))
 }
 
 func TestDraftsAreKeptForAFewPeople(t *testing.T) {

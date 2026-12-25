@@ -57,6 +57,12 @@ func openLock(path, base string, nonBlocking bool) (*os.File, error) {
 	return nil, fmt.Errorf("bloquear %s: %w", path, errors.Join(err, closeErr))
 }
 
+// held: otro programa tiene abierto el archivo.
+func held(err error) bool {
+	return errors.Is(err, windows.ERROR_ACCESS_DENIED) || errors.Is(err, windows.ERROR_SHARING_VIOLATION) ||
+		errors.Is(err, windows.ERROR_LOCK_VIOLATION)
+}
+
 // replaceFile es el rename de std: MoveFileEx y, si el destino está abierto,
 // renombrado con semántica POSIX.
 func replaceFile(from, to string) error {

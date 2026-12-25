@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
+	"time"
 )
 
 const MaxDocument = 5 << 20
@@ -185,13 +186,20 @@ func persist(path string, data []byte, mode Mode, opt Options, beforeRename func
 			return fmt.Errorf("preparar reemplazo de %s: %w", path, err)
 		}
 	}
-	if err = compare(path, mode, opt.Limit); err != nil {
-		return err
+	// Un antivirus o una copia pueden tener el documento abierto un momento: se
+	// repite con espera corta (unos 130 ms en total), comparando cada vez.
+	for wait := time.Millisecond; ; wait *= 2 {
+		if err = compare(path, mode, opt.Limit); err != nil {
+			return err
+		}
+		if err = replaceFile(tmp, path); err == nil {
+			return nil
+		}
+		if !held(err) || wait > 64*time.Millisecond {
+			return fmt.Errorf("reemplazar %s: %w", path, err)
+		}
+		time.Sleep(wait)
 	}
-	if err = replaceFile(tmp, path); err != nil {
-		return fmt.Errorf("reemplazar %s: %w", path, err)
-	}
-	return nil
 }
 func cleanOrphans(base string) {
 	dir := filepath.Dir(base)

@@ -41,6 +41,10 @@ const (
 	// Un borrador ocupado (antivirus, copia) se reintenta un rato corto.
 	draftRetry    = 100 * time.Millisecond
 	draftAttempts = 6
+	// Uno que no ha entrado se vuelve a escribir al cabo de draftAgain, y si sigue
+	// sin entrar, cada vez más tarde hasta draftAgainMax.
+	draftAgain    = time.Second
+	draftAgainMax = time.Minute
 )
 
 // draftHeader es la primera línea del archivo; detrás van los bytes del documento.
@@ -70,6 +74,9 @@ type drafts struct {
 	pending          map[string]*draftOp // por archivo
 	wake, stop, done chan struct{}
 	closed           bool
+	// failure es el último fallo anotado, para no repetirlo en cada intento; solo
+	// lo toca flush.
+	failure string
 }
 
 // stem es el principio del nombre de los borradores de person.
@@ -106,9 +113,12 @@ func (w *drafts) put(file string, op *draftOp) {
 }
 func (w *drafts) run() {
 	defer close(w.done)
+	var again <-chan time.Time
+	wait := draftAgain
 	for {
 		select {
 		case <-w.wake:
+		case <-again:
 		case <-w.stop:
 			w.flush()
 			return
@@ -117,7 +127,12 @@ func (w *drafts) run() {
 		case <-time.After(draftDelay):
 		case <-w.stop:
 		}
-		w.flush()
+		if w.flush() {
+			again, wait = nil, draftAgain
+		} else {
+			again = time.After(wait)
+			wait = min(2*wait, draftAgainMax)
+		}
 	}
 }
 
@@ -133,18 +148,33 @@ func (w *drafts) close() {
 	}
 }
 
-func (w *drafts) flush() {
+// flush escribe lo pendiente; false si algo no ha entrado, que sigue pendiente
+// salvo que ya haya otra cosa para ese archivo.
+func (w *drafts) flush() bool {
 	w.disk.Lock()
 	defer w.disk.Unlock()
 	w.mu.Lock()
 	batch := w.pending
 	w.pending = map[string]*draftOp{}
 	w.mu.Unlock()
+	failure := ""
 	for file, op := range batch {
-		if err := w.write(file, op); err != nil {
-			log.Printf("vantare: no se pudo escribir %s: %v", filepath.Base(file), err)
+		err := w.write(file, op)
+		if err == nil {
+			continue
 		}
+		failure = fmt.Sprintf("vantare: no se pudo escribir %s: %v", filepath.Base(file), err)
+		if failure != w.failure {
+			log.Print(failure)
+		}
+		w.mu.Lock()
+		if _, newer := w.pending[file]; !newer {
+			w.pending[file] = op
+		}
+		w.mu.Unlock()
 	}
+	w.failure = failure
+	return failure == ""
 }
 
 func (w *drafts) write(path string, op *draftOp) error {
@@ -173,7 +203,11 @@ func (w *drafts) write(path string, op *draftOp) error {
 	if err := files.Save(path, data, files.Replace, files.Options{Limit: draftLimit}); err != nil {
 		return err
 	}
-	return w.evict(path)
+	// El borrador ya está: no poder quitar uno viejo no obliga a repetirlo.
+	if err := w.evict(path); err != nil {
+		log.Printf("vantare: no se pudo quitar un borrador antiguo: %v", err)
+	}
+	return nil
 }
 
 // draftEntry es un archivo de borrador en disco.

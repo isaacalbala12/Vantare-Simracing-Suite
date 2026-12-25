@@ -51,7 +51,7 @@ fn analysis_rights_are_checked_on_every_request() {
                         id: 7,
                         result: Reply::AnalysisCatalog {
                             recordings: vec![],
-                            max: 256
+                            max: 600
                         }
                     }
                 );

@@ -11,6 +11,7 @@ export function assertRendererIsolation(result: {
     [
       "connect",
       "mounted",
+      "obs",
       "onPlace",
       "photos",
       "place",

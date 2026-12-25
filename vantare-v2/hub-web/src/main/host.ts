@@ -6,6 +6,7 @@ import {
   invalidResponseFailure,
   readReplyEnvelope,
 } from "../contract/local-failure";
+import type { ObsStatus } from "../contract/obs-bridge";
 import {
   bounded,
   FRAME_LIMIT,
@@ -30,8 +31,18 @@ export interface HostLink {
   askOverlayMonitor: (
     receive: (monitor: OverlayMonitor | null) => void,
   ) => () => void;
+  /** Si la ventana de «Publicar en OBS» está abierta. */
+  askObsStatus: (receive: (status: ObsStatus | null) => void) => () => void;
   close: () => void;
 }
+const obsAnswer = (
+  value: unknown,
+): value is { kind: "studioObs" } & ObsStatus =>
+  record(value) &&
+  value.kind === "studioObs" &&
+  exact(value, ["kind", "running", "engine"]) &&
+  typeof value.running === "boolean" &&
+  typeof value.engine === "boolean";
 const folderAnswer = (
   value: unknown,
 ): value is { kind: "photosFolder"; path: string | null } =>
@@ -89,6 +100,11 @@ export function createHost(): HostLink {
         });
         return () => clearTimeout(timer);
       },
+      // Sin núcleo de mentira que abra ventanas: se dice que no está.
+      askObsStatus: (receive) => {
+        const timer = setTimeout(receive, 0, { running: false, engine: true });
+        return () => clearTimeout(timer);
+      },
       close: () => listeners.clear(),
     };
   }
@@ -105,6 +121,7 @@ export function createHost(): HostLink {
     throw new Error("Host bootstrap unavailable");
   const folderListeners = new Set<(path: string | null) => void>();
   const monitorListeners = new Set<(monitor: OverlayMonitor | null) => void>();
+  const obsListeners = new Set<(status: ObsStatus | null) => void>();
   const socket = connect(`\\\\.\\pipe\\${name}`);
   let pending = Buffer.alloc(0);
   let settled = false;
@@ -154,6 +171,11 @@ export function createHost(): HostLink {
       }
       if (monitorAnswer(value)) {
         for (const receive of monitorListeners) receive(value.monitor);
+        continue;
+      }
+      if (obsAnswer(value)) {
+        const { running, engine } = value;
+        for (const receive of obsListeners) receive({ running, engine });
         continue;
       }
       if (!isHostMessage(value)) {
@@ -213,11 +235,19 @@ export function createHost(): HostLink {
         monitorListeners.delete(receive);
       };
     },
+    askObsStatus: (receive) => {
+      obsListeners.add(receive);
+      write({ kind: "studioObsRequest" });
+      return () => {
+        obsListeners.delete(receive);
+      };
+    },
     close: () => {
       clearTimeout(timer);
       listeners.clear();
       folderListeners.clear();
       monitorListeners.clear();
+      obsListeners.clear();
       socket.destroy();
     },
   };

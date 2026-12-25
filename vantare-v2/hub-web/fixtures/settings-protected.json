@@ -7,7 +7,8 @@
     "launcher": true,
     "toasts": false,
     "grabacion": true,
-    "analisisBeta": false
+    "analisisBeta": false,
+    "obs": false
   },
   "appearance": {
     "palette": "vantare",

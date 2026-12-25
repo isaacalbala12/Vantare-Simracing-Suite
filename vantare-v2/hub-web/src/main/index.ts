@@ -26,6 +26,7 @@ import {
   launcherReviewChannel,
   reviewTicket,
 } from "../contract/launcher-review-bridge";
+import { obsChannel } from "../contract/obs-bridge";
 import { isPhotosRequest, photosChannel } from "../contract/photos-bridge";
 import {
   placeChannel,
@@ -298,6 +299,7 @@ async function start() {
     ipcMain.removeListener("vantare:mounted", contentMounted);
     ipcMain.removeHandler(launcherReviewChannel);
     ipcMain.removeHandler(photosChannel);
+    ipcMain.removeHandler(obsChannel);
     thumbnails.close();
     removeReview();
     removeMissedClose();
@@ -789,6 +791,19 @@ async function start() {
   ipcMain.handle(photosChannel, (event, message: unknown) =>
     trustedFrame(event) && isPhotosRequest(message)
       ? hubPhotos.request(message)
+      : null,
+  );
+  ipcMain.handle(obsChannel, (event) =>
+    trustedFrame(event) && compatible
+      ? new Promise((resolve) => {
+          const done = (status: unknown) => {
+            clearTimeout(timer);
+            release();
+            resolve(status);
+          };
+          const timer = setTimeout(done, 2000, null);
+          const release = host.askObsStatus(done);
+        })
       : null,
   );
   ipcMain.handle(placeChannel, (event, command: unknown) => {

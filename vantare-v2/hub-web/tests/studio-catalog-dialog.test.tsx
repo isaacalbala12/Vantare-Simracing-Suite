@@ -277,14 +277,13 @@ it("explains unavailable More actions without sending anything, then opens Remov
   const trigger = await screen.findByRole("button", { name: text.moreLabel });
   await userEvent.click(trigger);
   const menu = await screen.findByRole("menu");
-  for (const name of [t.edit, t.obs]) {
-    const item = within(menu).getByRole("menuitem", { name: new RegExp(name) });
-    expect(item.getAttribute("aria-disabled")).toBe("true");
-    fireEvent.click(item);
-  }
+  const place = within(menu).getByRole("menuitem", {
+    name: new RegExp(t.edit),
+  });
+  expect(place.getAttribute("aria-disabled")).toBe("true");
+  fireEvent.click(place);
   // Sin la aplicación (navegador) «Colocar en pantalla» no puede abrirse.
   expect(within(menu).getByText(placeText.appOnly)).toBeTruthy();
-  expect(within(menu).getByText(text.moreObsHelp)).toBeTruthy();
   expect(
     requests.mock.calls.some(([request]) => request.method === "studio.remove"),
   ).toBe(false);
@@ -390,8 +389,9 @@ it("keeps unavailable More actions in the arrow-key order without activating or 
   expect(place.getAttribute("aria-disabled")).toBe("true");
   await user.keyboard("{Enter}{ArrowDown}");
   expect(document.activeElement).toBe(obs);
-  expect(obs.getAttribute("aria-disabled")).toBe("true");
-  await user.keyboard(" {ArrowDown}");
+  // «Publicar en OBS» siempre se puede abrir (studio-obs.test).
+  expect(obs.getAttribute("aria-disabled")).toBeNull();
+  await user.keyboard("{ArrowDown}");
   expect(document.activeElement).toBe(
     within(menu).getByRole("menuitem", { name: /Eliminar Standings/ }),
   );

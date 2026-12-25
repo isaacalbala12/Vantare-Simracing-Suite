@@ -20,7 +20,6 @@ import { Icon } from "../../assets/icons/Icon";
 import { homeText } from "../../i18n/home";
 import { workshopText as t } from "../../i18n/workshop";
 import { Button } from "../Button";
-import { Keycap } from "../Data";
 import { previewAuthority } from "./previewPhoto";
 import { usePreviewPhoto } from "./usePreviewPhoto";
 
@@ -79,7 +78,7 @@ function Picker({
   children: ReactNode;
   onChange: (value: string) => void;
 }) {
-  const heading = count && count !== t.loose ? `${label} · ${count}` : label;
+  const heading = count && count !== t.loose ? `${label}, ${count}` : label;
   return (
     <div className="v-workshop-picker">
       <Button
@@ -416,7 +415,7 @@ export function Workshop({
   }
 
   const rail = (
-    <aside className="v-workshop-rail" aria-label={t.rail} onKeyDown={keyboard}>
+    <aside className="h v-workshop-rail" aria-label={t.rail} onKeyDown={keyboard}>
       <section>
         <h2>{t.frameTitle}</h2>
         <div className="v-workshop-number">
@@ -485,23 +484,16 @@ export function Workshop({
           </Button>
         </fieldset>
         {why && <p id={note}>{why}</p>}
-        <p>
-          <Keycap>{t.leftKey}</Keycap> <Keycap>{t.rightKey}</Keycap> {t.keyHelp}{" "}
-          <Keycap>{t.first}</Keycap> {t.firstKeyHelp}
-        </p>
-        <p>{t.frameHelp}</p>
       </section>
       <section>
         <h2>{t.scene}</h2>
         {scene ? (
           <>
             <strong>{scene.label}</strong>
-            <span>{`${loose ? t.loose : t.scene} de ${widgetName} · ${t.count(frames, "fotograma", "fotogramas")}`}</span>
             <div className="v-workshop-watch">
               <span>{t.watching}</span>
               <p>{scene.watchFor ?? t.noWatch}</p>
             </div>
-            <p>{t.factory}</p>
             <div className="v-workshop-id">
               <span>{t.identifier}</span>
               <code>{scene.id}</code>
@@ -521,7 +513,7 @@ export function Workshop({
       <SectionChrome {...chrome} rail={rail} />
       <SectionPanel activeTab="workshop">
         <section
-          className="v-workshop"
+          className="h v-workshop"
           aria-label={t.title}
           onKeyDown={keyboard}
         >
@@ -591,7 +583,7 @@ export function Workshop({
                 return (
                   items.length > 0 && (
                     <Select.Group key={String(photos)}>
-                      <Select.GroupLabel>{`${photos ? "Fotos sueltas" : "Escenas"} · ${items.length}`}</Select.GroupLabel>
+                      <Select.GroupLabel>{`${photos ? "Fotos sueltas" : "Escenas"} (${items.length})`}</Select.GroupLabel>
                       {items.map((item) => (
                         <Option
                           key={item.id}
@@ -631,11 +623,11 @@ export function Workshop({
               <strong>
                 {pending && image ? t.previousPhoto : t.photo}
                 {scene && (!pending || image)
-                  ? ` · ${loose ? t.loose.toLowerCase() : `fotograma ${pending ? displayedFrame : n}`}`
+                  ? `, ${loose ? t.loose.toLowerCase() : `fotograma ${pending ? displayedFrame : n}`}`
                   : ""}
               </strong>
               {image && photo.image && (
-                <small>{`${photo.image.width} × ${photo.image.height} px · a 1×`}</small>
+                <small>{`${photo.image.width} × ${photo.image.height} px`}</small>
               )}
             </figcaption>
             <div className="v-workshop-photo-area">

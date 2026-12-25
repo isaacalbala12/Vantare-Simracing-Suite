@@ -79,9 +79,13 @@ const screens: Record<
   taller: {
     mock: "studio-base",
     prepare: async (page) => {
-      await page
-        .getByRole("tab", { name: workshopText.title, exact: true })
-        .click();
+      const tab = page.getByRole("tab", {
+        name: workshopText.title,
+        exact: true,
+      });
+      // A 1280 Studio pliega el menú: hay que abrirlo.
+      if (!(await tab.isVisible())) await page.keyboard.press("Control+b");
+      await tab.click();
       await page.locator(".v-workshop").waitFor();
     },
   },

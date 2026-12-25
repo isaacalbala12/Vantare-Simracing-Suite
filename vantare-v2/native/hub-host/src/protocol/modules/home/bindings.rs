@@ -50,7 +50,10 @@ pub(crate) fn typescript() -> String {
             serde_json::json!(crate::home::PROGRESS_LIMIT),
         ),
         ("homeDateLimit", serde_json::json!(crate::home::DATE_LIMIT)),
-        ("homeMarksLimit", serde_json::json!(crate::home::MARKS_LIMIT)),
+        (
+            "homeMarksLimit",
+            serde_json::json!(crate::home::MARKS_LIMIT),
+        ),
         (
             "homeWidgetLimit",
             serde_json::json!(crate::home::layout::WIDGET_LIMIT),

@@ -25,7 +25,10 @@ import (
 )
 
 const (
-	maxRecordings   = 256
+	maxRecordings = 256
+	// catalogMax son las grabaciones que se listan: las 500 que guarda el
+	// núcleo y las que la poda no haya podido borrar.
+	catalogMax      = 600
 	maxFrame        = 2 * 1024 * 1024
 	helperTimeout   = 30 * time.Second
 	analysisVersion = "series-summary.v1" // ipc::series::ANALYSIS_VERSION
@@ -42,6 +45,7 @@ type ErrorCode string
 // Códigos de [Error].
 const (
 	Locked       ErrorCode = "analysisLocked"
+	Closing      ErrorCode = "analysisClosing"
 	Incompatible ErrorCode = "analysisIncompatible"
 	Unreadable   ErrorCode = "analysisUnreadable"
 	Missing      ErrorCode = "analysisNotFound"
@@ -141,8 +145,8 @@ func Recordings(root string) ([]string, error) {
 		name := entry.Name()
 		if files.Ordinary(filepath.Join(root, name), info) && len(name) > len(".duckdb") && strings.EqualFold(filepath.Ext(name), ".duckdb") {
 			paths = append(paths, filepath.Join(root, name))
-			if len(paths) > maxRecordings {
-				return nil, fail(Limit, "Más de 256 grabaciones")
+			if len(paths) > catalogMax {
+				return nil, fail(Limit, "Más de 600 grabaciones")
 			}
 		}
 	}

@@ -103,6 +103,7 @@ export const analysisText = {
   lostValue: (part: keyof typeof lostPart, cause?: keyof typeof lostCause) =>
     cause ? `${lostPart[part]} ${lostCause[cause]}` : lostPart[part],
   locked: "Abierta por otro programa",
+  closing: "Se está terminando de guardar",
   incompatible: "De otra versión",
   unreadable: "No se puede leer",
   recording: "Grabando ahora",
@@ -137,6 +138,8 @@ export const analysisText = {
   recordingTitle: "Esta sesión se está grabando ahora",
   recordingHelp:
     "Podrás abrirla en cuanto salgas de la sesión o cierres el juego. Mientras tanto, puedes ver las grabaciones anteriores.",
+  closingTitle: "Se está terminando de guardar",
+  closingHelp: "Se abrirá sola en unos segundos.",
   lockedTitle: "Otro programa tiene abierta esta grabación",
   lockedHelp:
     "Cierra el programa que la está usando (por ejemplo, una copia de seguridad) y vuelve a intentarlo.",

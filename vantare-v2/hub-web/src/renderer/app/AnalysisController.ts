@@ -156,6 +156,25 @@ export class AnalysisController {
     }
     return undefined;
   }
+  /** La que Vantare está terminando de guardar se vuelve a pedir hasta que
+   * entra; el host deja de llamarlo así si no acaba nunca. */
+  private async requestWhenSaved(
+    request: AnalysisRequest,
+    generation: number,
+    waiting: () => void,
+  ) {
+    while (this.active && generation === this.generation) {
+      try {
+        return await this.request(request, generation);
+      } catch (e) {
+        if (failure(e) !== "analysisClosing") throw e;
+        if (!this.active || generation !== this.generation) break;
+        waiting();
+        await this.pause();
+      }
+    }
+    return undefined;
+  }
   private enqueue(work: () => Promise<void>) {
     this.lane = this.lane
       .then(work)
@@ -308,12 +327,28 @@ export class AnalysisController {
       )
         return;
       try {
-        const r = await this.request(
+        const r = await this.requestWhenSaved(
           { method: "analysis.inspect", id },
           generation,
+          () => {
+            if (this.value.rowErrors[id] !== "analysisClosing")
+              this.publish({
+                rowErrors: {
+                  ...this.value.rowErrors,
+                  [id]: "analysisClosing",
+                },
+              });
+          },
         );
         if (r?.method === "analysis.inspect" && generation === this.generation)
-          this.publish({ inspections: { ...this.value.inspections, [id]: r } });
+          this.publish({
+            inspections: { ...this.value.inspections, [id]: r },
+            rowErrors: Object.fromEntries(
+              Object.entries(this.value.rowErrors).filter(
+                ([key]) => key !== id,
+              ),
+            ),
+          });
       } catch (e) {
         if (generation === this.generation)
           this.publish({
@@ -342,9 +377,10 @@ export class AnalysisController {
       await this.close();
       if (row.recording || generation !== this.generation) return;
       try {
-        const r = await this.request(
+        const r = await this.requestWhenSaved(
           { method: "analysis.open", id: row.id },
           generation,
+          () => this.publish({ error: "analysisClosing", opening: false }),
         );
         if (r?.method !== "analysis.open") return;
         const { session, ...opened } = r;
@@ -355,6 +391,7 @@ export class AnalysisController {
         }
         this.publish({
           opened,
+          error: undefined,
           opening: false,
           pair: initialPair(opened.laps),
         });

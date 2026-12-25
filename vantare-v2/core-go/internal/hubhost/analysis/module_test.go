@@ -448,3 +448,51 @@ func TestARecordingReplacedBeforeOpeningIsRefused(t *testing.T) {
 		}
 	}
 }
+
+// Ocupada, de un núcleo en marcha y recién escrita: la está terminando de
+// guardar Vantare. Si no, es de otro programa.
+func TestABusyRecordingOfTheRunningCoreIsBeingSaved(t *testing.T) {
+	for name, tc := range map[string]struct {
+		alive bool
+		age   time.Duration
+		want  string
+	}{
+		"cerrándose":       {true, 0, "analysisClosing"},
+		"núcleo parado":    {false, 0, "analysisLocked"},
+		"de hace una hora": {true, time.Hour, "analysisLocked"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m, h, root := setup(t)
+			m.alive = func(string) bool { return tc.alive }
+			path := recording(t, root, "series-1700000000000-1.duckdb", map[string]string{"ready": `["error","locked","x"]`})
+			at := time.Now().Add(-tc.age)
+			if err := os.Chtimes(path, at, at); err != nil {
+				t.Fatal(err)
+			}
+			for _, method := range []string{"analysis.inspect", "analysis.open"} {
+				id := ids(t, m, h)[0]
+				if r := run(t, m, h, method, `,"id":"`+id+`"`); kind(r.err) != tc.want {
+					// inspect dice «ocupada» en su estado, no como error.
+					reply, ok := r.payload.(inspectReply)
+					if tc.want != "analysisLocked" || !ok || reply.State != "locked" {
+						t.Error(method, r.err, r.payload)
+					}
+				}
+			}
+		})
+	}
+}
+
+// El núcleo guarda 500: el catálogo tiene que listarlas, y alguna más que la
+// poda no haya podido borrar.
+func TestTheCatalogHoldsEverythingTheCoreKeeps(t *testing.T) {
+	m, h, root := setup(t)
+	for i := range 520 {
+		if err := os.WriteFile(filepath.Join(root, fmt.Sprintf("series-%d-1.duckdb", i+1)), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := len(ids(t, m, h)); got != 520 {
+		t.Fatal(got)
+	}
+}

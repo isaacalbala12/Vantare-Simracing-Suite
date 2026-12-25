@@ -23,8 +23,8 @@ import (
 const (
 	marksTopic = "homeMarks"
 	marksFile  = "analysis-marks.json"
-	// Caben las 256 grabaciones del disco y otras tantas ya borradas.
-	marksEntries = 512
+	// Caben las 600 grabaciones del catálogo y otras tantas ya borradas.
+	marksEntries = 1200
 	marksLimit   = 1 << 20
 	// marksSent acota el mensaje: circuitos por clases da muchas menos.
 	marksSent = 256

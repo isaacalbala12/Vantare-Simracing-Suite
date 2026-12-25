@@ -18,7 +18,8 @@ import (
 )
 
 const (
-	maxRecordings = 200
+	// Desde que hay una por sesión del juego, 500 (antes 200, una por arranque).
+	maxRecordings = 500
 	maxBytes      = 5 << 30
 	orphanMinAge  = 10 * time.Minute
 	maxPruneItems = 50

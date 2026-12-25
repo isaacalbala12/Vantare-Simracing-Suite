@@ -107,7 +107,7 @@ it("loads status after the catalog without holding the catalog or reader open", 
     request: async ({ method }) => {
       calls.push(method);
       if (method === "analysis.catalog")
-        return { method, recordings: [], max: 256 };
+        return { method, recordings: [], max: 600 };
       if (method === "analysis.status") return { method, status };
       if (method === "analysis.cancel") return { method, cancelled: false };
       throw Error(method);
@@ -130,7 +130,7 @@ it("keeps catalog data available when status fails", async () => {
   const controller = new AnalysisController({
     request: async ({ method }) => {
       if (method === "analysis.catalog")
-        return { method, recordings: [], max: 256 };
+        return { method, recordings: [], max: 600 };
       if (method === "analysis.cancel") return { method, cancelled: false };
       throw Error("status unavailable");
     },
@@ -225,7 +225,7 @@ it("retains the status and the last deletion batch during a second catalog load"
   const controller = new AnalysisController({
     request: async ({ method }) => {
       if (method === "analysis.catalog")
-        return { method, recordings: [], max: 256 };
+        return { method, recordings: [], max: 600 };
       if (method === "analysis.cancel") return { method, cancelled: false };
       if (method === "analysis.status") {
         statusReads++;
@@ -285,7 +285,7 @@ it("refreshes after 12 seconds, preserves a good result on errors, and does not 
       abort?: AbortSignal,
     ): Promise<Reply> => {
       if (method === "analysis.catalog")
-        return { method, recordings: [], max: 256 };
+        return { method, recordings: [], max: 600 };
       if (method === "analysis.cancel") return { method, cancelled: false };
       if (method !== "analysis.status") throw Error(method);
       read++;
@@ -377,7 +377,7 @@ it("la lista pasa de grabando a legible sin reiniciar", async () => {
         if (method === "analysis.catalog")
           return {
             method,
-            max: 256,
+            max: 600,
             recordings: [
               {
                 id: closed ? "nuevo" : "viejo",
@@ -425,4 +425,37 @@ it("a recording closed between sessions is not an error because the disk was nea
   expect(closed(null)).toBe("idle");
   expect(closed("quotaUnmet")).toBe("quotaUnmet");
   expect(closed("pruneIncomplete")).toBe("idle");
+});
+
+it("la que se está terminando de guardar se dice y se abre sola al acabar", async () => {
+  let saved = false;
+  const seen: (string | undefined)[] = [];
+  const controller = new AnalysisController({
+    request: async ({ method }) => {
+      if (method === "analysis.cancel") return { method, cancelled: false };
+      if (method === "analysis.status") return { method, status: null };
+      if (method === "analysis.catalog")
+        return { method, recordings: [], max: 600 };
+      if (method === "analysis.open") {
+        if (!saved) throw new HostFailure({ kind: "analysisClosing" });
+        return { method, session: "s", laps: [] } as unknown as Reply;
+      }
+      throw Error(method);
+    },
+  });
+  controller.subscribe(() => seen.push(controller.snapshot().error));
+  controller.open({
+    id: "a",
+    startedAtMs: 1,
+    sizeBytes: 1,
+    recording: false,
+  });
+  await vi.waitFor(() =>
+    expect(controller.snapshot().error).toBe("analysisClosing"),
+  );
+  saved = true;
+  await vi.waitFor(() => expect(controller.snapshot().opened).toBeDefined(), {
+    timeout: 3000,
+  });
+  expect(controller.snapshot().error).toBeUndefined();
 });

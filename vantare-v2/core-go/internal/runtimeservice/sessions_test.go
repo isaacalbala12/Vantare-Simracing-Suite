@@ -562,3 +562,36 @@ func TestThirtySessionsLeaveNothingBehind(t *testing.T) {
 	}
 	g.s.Finish()
 }
+
+// Conduciendo mientras el archivo tarda en abrirse no se pierde nada.
+func TestASlowOpeningWhileDrivingLosesNothing(t *testing.T) {
+	release := make(chan struct{})
+	slow := false
+	helper := fake(t)
+	dir := t.TempDir()
+	g := newGame(t, dir, func() (string, error) {
+		if slow {
+			<-release
+		}
+		return helper()
+	})
+	g.drive(1, 200)
+	g.leave()
+	slow = true
+	// Unos 100 s de vuelta a 120 fotos por segundo.
+	var before, after runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&before)
+	g.drive(2, 12_000)
+	runtime.GC()
+	runtime.ReadMemStats(&after)
+	status, _ := g.s.current.Series.Status()
+	t.Logf("%d bloques esperando, %d KiB", status.Attempted, (after.HeapAlloc-before.HeapAlloc)>>10)
+	close(release)
+	if status.Dropped != 0 || status.Attempted < 150 {
+		t.Fatal("huecos:", status.Dropped, status.Attempted)
+	}
+	next := g.s.current
+	g.until(func() bool { return next.worker != nil && next.worker.Watermark() == status.Attempted })
+	g.s.Finish()
+}

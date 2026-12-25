@@ -49,7 +49,7 @@ func TestStatusDocumentIsByteExact(t *testing.T) {
 	s.File = text("series-42.duckdb")
 	s.write()
 	got, _ := os.ReadFile(dir + "/" + statusFile)
-	want := `{"schema":"vantare.recording-status.v1","state":"recording","file":"series-42.duckdb","startedAtMs":42,"cause":null,"durableWatermark":null,"attempted":null,"limits":{"maxRecordings":200,"maxBytes":5368709120},"counts":{"recordings":0,"bytes":0},"lastPrune":{"atMs":7,"items":[]}}`
+	want := `{"schema":"vantare.recording-status.v1","state":"recording","file":"series-42.duckdb","startedAtMs":42,"cause":null,"durableWatermark":null,"attempted":null,"limits":{"maxRecordings":500,"maxBytes":5368709120},"counts":{"recordings":0,"bytes":0},"lastPrune":{"atMs":7,"items":[]}}`
 	if string(got) != want {
 		t.Fatalf("%s", got)
 	}

@@ -138,13 +138,15 @@ function RecordingRow({
     ? t.recording
     : inspection
       ? t[inspection.state]
-      : error === "analysisLocked"
-        ? t.locked
-        : error === "analysisIncompatible"
-          ? t.incompatible
-          : error
-            ? t.unreadable
-            : t.dash;
+      : error === "analysisClosing"
+        ? t.closing
+        : error === "analysisLocked"
+          ? t.locked
+          : error === "analysisIncompatible"
+            ? t.incompatible
+            : error
+              ? t.unreadable
+              : t.dash;
   // Sin el motivo del indicador: cambiaría con la siguiente grabación (issue 2884).
   const why =
     status === t.unconfirmed
@@ -363,19 +365,21 @@ export function analysisErrorText(
 ): readonly [string, string] {
   return recording
     ? [t.recordingTitle, t.recordingHelp]
-    : kind === "analysisLocked"
-      ? [t.lockedTitle, t.lockedHelp]
-      : kind === "analysisIncompatible"
-        ? [t.incompatibleTitle, t.incompatibleHelp]
-        : kind === "analysisNotFound"
-          ? [t.missingTitle, t.missingHelp]
-          : kind === "analysisChanged"
-            ? [t.changedTitle, t.changedHelp]
-            : kind === "analysisTooLarge"
-              ? [t.largeTitle, t.largeHelp]
-              : kind === "analysisTimeout"
-                ? [t.timeoutTitle, t.timeoutHelp]
-                : [t.unreadableTitle, t.unreadableHelp];
+    : kind === "analysisClosing"
+      ? [t.closingTitle, t.closingHelp]
+      : kind === "analysisLocked"
+        ? [t.lockedTitle, t.lockedHelp]
+        : kind === "analysisIncompatible"
+          ? [t.incompatibleTitle, t.incompatibleHelp]
+          : kind === "analysisNotFound"
+            ? [t.missingTitle, t.missingHelp]
+            : kind === "analysisChanged"
+              ? [t.changedTitle, t.changedHelp]
+              : kind === "analysisTooLarge"
+                ? [t.largeTitle, t.largeHelp]
+                : kind === "analysisTimeout"
+                  ? [t.timeoutTitle, t.timeoutHelp]
+                  : [t.unreadableTitle, t.unreadableHelp];
 }
 
 export function AnalysisError({
@@ -394,12 +398,14 @@ export function AnalysisError({
   updates: () => void;
 }) {
   const [title, help] = analysisErrorText(kind, recording);
+  const closing = kind === "analysisClosing";
   const onlyBack =
     recording ||
+    closing ||
     ["analysisNotFound", "analysisChanged", "analysisTooLarge"].includes(kind);
   return (
     <AnalysisNotice
-      icon={recording || kind === "analysisLocked" ? "lock" : "x"}
+      icon={recording || closing || kind === "analysisLocked" ? "lock" : "x"}
       title={title}
       headless={headless}
       help={help}

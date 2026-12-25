@@ -164,6 +164,8 @@ func approxMs(lap *Lap) *uint32 {
 
 // job es una orden para el trabajador. answered y method son solo del módulo.
 type job struct {
+	// ours: si está ocupada, la tiene Vantare.
+	ours     bool
 	id       uint32
 	method   string
 	kind     string // inspect, open, compare, close
@@ -339,6 +341,9 @@ func (w *worker) read(j *job) (*Reader, Summary, []SessionSummary, *module.Error
 		}
 	}
 	if err != nil {
+		if j.ours && code(err) == Locked {
+			err = fail(Closing, "La grabación se está terminando de guardar")
+		}
 		log.Printf("host-analysis: %s: %v", code(err), err)
 		return nil, Summary{}, nil, hostError(err)
 	}

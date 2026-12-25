@@ -48,11 +48,11 @@ var at2000 = time.Unix(2000, 0)
 
 func TestPruneReservesTheNewRecordingAndRemovesOldestFirst(t *testing.T) {
 	s := newScratch(t)
-	for i := range 201 {
+	for i := range maxRecordings + 1 {
 		s.file(fmt.Sprintf("series-%03d-1.duckdb", i), 1, i)
 	}
 	r := pruned(t, s.dir, at2000, maxRecordings, maxBytes)
-	if r.counts.Recordings != 199 || len(r.Items) != 2 || r.Items[0].Name != "series-000-1.duckdb" ||
+	if r.counts.Recordings != maxRecordings-1 || len(r.Items) != 2 || r.Items[0].Name != "series-000-1.duckdb" ||
 		r.Items[1].Name != "series-001-1.duckdb" || r.Items[0].Reason != "cuota de nº" {
 		t.Fatalf("%+v", r)
 	}

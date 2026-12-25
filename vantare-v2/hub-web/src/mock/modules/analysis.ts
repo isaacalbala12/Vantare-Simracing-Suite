@@ -128,7 +128,7 @@ export function create({ core, sceneName }: MockContext): MockHandler {
                     startedAtMs: 1700000120000,
                     durableWatermark: "1200",
                     attempted: "1200",
-                    limits: { maxRecordings: 200, maxBytes: 5368709120 },
+                    limits: { maxRecordings: 500, maxBytes: 5368709120 },
                     lastPrune: {
                       atMs: 1700000100000,
                       items: [

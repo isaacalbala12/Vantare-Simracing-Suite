@@ -19,7 +19,6 @@ import (
 )
 
 const (
-	catalogMax = 256
 	frameLimit = 1 << 20 // hubhost.Limit
 	jobTimeout = 40 * time.Second
 	// Abrir una carrera de 24 h lee decenas de miles de bloques. Cada petición
@@ -207,6 +206,25 @@ func (m *Module) recordingFile() string {
 	return ""
 }
 
+// closingWindow es lo que puede llevar sin escribirse una base que el núcleo
+// está cerrando: su cierre tiene 15 s.
+const closingWindow = time.Minute
+
+// finishing dice si, de estar ocupada, la grabación es de un núcleo en marcha
+// que la acaba de escribir: la está terminando de guardar, no es otro programa.
+func (m *Module) finishing(path string) bool {
+	name := filepath.Base(path)
+	if !databaseName(name) || !m.alive(name) {
+		return false
+	}
+	for _, file := range []string{path, path + ".wal"} {
+		if stamp, err := stampOf(file); err == nil && time.Since(time.Unix(0, stamp.modified)) < closingWindow {
+			return true
+		}
+	}
+	return false
+}
+
 func (m *Module) catalog() ([]Row, error) {
 	if m.pending != nil {
 		return nil, module.ErrBusy
@@ -285,6 +303,7 @@ func (m *Module) start(j *job, now time.Time) error {
 			return failure(Locked)
 		}
 		j.path, j.created = path, stamp.created
+		j.ours = m.finishing(path)
 		if j.kind == "open" {
 			m.endSession()
 			if j.token, err = services.RandomID(); err != nil {

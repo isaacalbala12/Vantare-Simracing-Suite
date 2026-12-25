@@ -92,7 +92,7 @@ está marcado como **no verificado**.
 | --- | --- | --- |
 | `data/` hoy, sin grabaciones | 8,5 MB (más del 97 % es caché de gráficos que se regenera sola) | **Medido** en 119 perfiles reales de este servidor |
 | Tamaño de una grabación | 20–26 MB por hora de pista | **Estimado** leyendo el código; ninguna grabación real medida (pendiente de G5 de Análisis) |
-| Tope | 200 grabaciones o 5 GiB | Constantes del código |
+| Tope | 500 grabaciones o 5 GiB (200 hasta el 25-dic-2026: desde entonces hay una por sesión del juego, no por arranque) | Constantes del código |
 | Disco al tope (activa + anterior) | 10 GiB fijos | Calculado |
 | Por cada generación huérfana | +5 GiB | Calculado |
 | Trabajo de cada actualización al tope | escribir 5 GiB y leer 20 GiB | Calculado a partir de `write_fs.rs:269-287`; el **tiempo real no está medido** |

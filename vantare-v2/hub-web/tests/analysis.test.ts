@@ -126,7 +126,7 @@ describe("analysis contract", () => {
     expect(
       isReply({
         method: "analysis.catalog",
-        max: 256,
+        max: 600,
         recordings: [
           {
             id: "a".repeat(64),
@@ -183,7 +183,7 @@ describe("analysis contract", () => {
       expect(
         isReply({
           method: "analysis.catalog",
-          max: 256,
+          max: 600,
           recordings: [{ ...row, recording }],
         }),
       ).toBe(true);
@@ -191,7 +191,7 @@ describe("analysis contract", () => {
       expect(
         isReply({
           method: "analysis.catalog",
-          max: 256,
+          max: 600,
           recordings: [{ ...row, recording }],
         }),
       ).toBe(false);

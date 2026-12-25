@@ -101,7 +101,7 @@ export function analysisScene(context: MockContext, clock = Date.now) {
               startedAtMs: clock() - 20 * 60_000,
               durableWatermark: null,
               attempted: null,
-              limits: { maxRecordings: 200, maxBytes: 5_000_000_000 },
+              limits: { maxRecordings: 500, maxBytes: 5_000_000_000 },
               lastPrune: { atMs: clock() - 40 * 60_000, items: [] },
               ...(restarted && {
                 previous: {
@@ -126,7 +126,7 @@ export function analysisScene(context: MockContext, clock = Date.now) {
               startedAtMs: clock() - 20 * 60_000,
               durableWatermark: null,
               attempted: null,
-              limits: { maxRecordings: 200, maxBytes: 5_000_000_000 },
+              limits: { maxRecordings: 500, maxBytes: 5_000_000_000 },
               lastPrune: { atMs: clock() - 40 * 60_000, items: [] },
             },
           },
@@ -162,7 +162,7 @@ export function analysisScene(context: MockContext, clock = Date.now) {
               (name === "status-recordingPreviousDay" ? 86_400_000 : 0),
             durableWatermark: null,
             attempted: null,
-            limits: { maxRecordings: 200, maxBytes: 5_000_000_000 },
+            limits: { maxRecordings: 500, maxBytes: 5_000_000_000 },
             lastPrune: {
               atMs: clock() - 40 * 60_000,
               items:
@@ -222,7 +222,7 @@ export function analysisScene(context: MockContext, clock = Date.now) {
         id,
         result: {
           method: request.method,
-          max: 256,
+          max: 600,
           recordings:
             name === "empty" || name === "disabled-empty"
               ? []

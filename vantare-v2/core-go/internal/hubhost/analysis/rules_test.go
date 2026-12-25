@@ -200,7 +200,7 @@ func TestCatalogRules(t *testing.T) {
 	if len(rows) != 3 || rows[0].StartedAtMs < 1_750_000_000_000 || rows[2].StartedAtMs != 1700000000005 {
 		t.Fatalf("%+v", rows)
 	}
-	for i := range maxRecordings - 2 {
+	for i := range catalogMax - 2 {
 		os.WriteFile(filepath.Join(root, fmt.Sprintf("series-%d-2.duckdb", i+1)), nil, 0o600)
 	}
 	if _, err := call(t, m, h, 1, "analysis.catalog", ""); kind(err) != "analysisTooMany" {

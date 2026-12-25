@@ -314,6 +314,26 @@ func TestTheStatusStaysWithTheNewRecordingWhenTheOldOneEnds(t *testing.T) {
 	g.s.Finish()
 }
 
+// Vantare arranca con el reloj adelantado y Windows lo atrasa: las grabaciones
+// siguientes no pueden quedar fechadas antes del arranque, o el Hub daría por
+// muerto a quien las escribe.
+func TestEveryRecordingIsDatedAfterTheStartOfTheCore(t *testing.T) {
+	ahead := millis(time.Now().Add(time.Hour))
+	dir := t.TempDir()
+	g := &game{t: t, at: time.Now()}
+	g.s = StartSessions(dir, ahead, fake(t), true)
+	g.s.now = func() time.Time { return g.at }
+	g.drive(1, 200)
+	g.leave()
+	g.drive(2, 200)
+	next := g.s.current
+	g.until(func() bool { return next.worker != nil && next.worker.Watermark() > 0 })
+	if next.epoch < ahead {
+		t.Fatal("la segunda queda antes del arranque:", next.epoch, ahead)
+	}
+	g.s.Finish()
+}
+
 // Lo que llegó al ayudante falso: la base termina cerrada del todo.
 func closedCleanly(t *testing.T, path string) {
 	t.Helper()

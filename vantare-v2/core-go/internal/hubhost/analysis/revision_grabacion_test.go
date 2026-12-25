@@ -7,10 +7,10 @@ import (
 	"time"
 )
 
-// Vantare arranca con el reloj adelantado y Windows lo corrige después. La
-// época de cada grabación ya no es la del arranque: la de la segunda sesión
-// queda antes del nacimiento del proceso y el Hub da por muerto a quien graba.
-func TestAClockSetBackDoesNotHideTheRecordingInProgress(t *testing.T) {
+// Un PID reutilizado nace después de la época de la grabación: esa no la
+// escribe nadie. Contra el reloj atrasado responde el núcleo, que fecha cada
+// toma desde su arranque (runtimeservice, TestEveryRecordingIsDated...).
+func TestAProcessBornLaterDoesNotOwnARecording(t *testing.T) {
 	image, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -22,7 +22,7 @@ func TestAClockSetBackDoesNotHideTheRecordingInProgress(t *testing.T) {
 	if !own(now) {
 		t.Fatal("control: el proceso que graba está vivo")
 	}
-	if !own(now.Add(-time.Hour)) {
-		t.Fatal("el proceso está vivo y grabando, y el Hub dice que no")
+	if own(now.Add(-time.Hour)) {
+		t.Fatal("un proceso nacido después pasa por quien grababa")
 	}
 }

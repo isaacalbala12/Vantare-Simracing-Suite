@@ -73,7 +73,7 @@ func TestClosingVantareDuringASlowOpeningKeepsTheSession(t *testing.T) {
 	g := newGame(t, dir, func() (string, error) {
 		if slow {
 			defer close(opened)
-			time.Sleep(openWait + 2*time.Second)
+			time.Sleep(7 * time.Second)
 		}
 		return helper()
 	})

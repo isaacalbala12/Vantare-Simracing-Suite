@@ -314,7 +314,25 @@ func (s *status) persist(g *gate) error {
 }
 
 // Espera entre dos intentos cuando el disco no deja escribir.
-const statusRetry = 500 * time.Millisecond
+const (
+	statusRetry    = 500 * time.Millisecond
+	statusRetryMax = 30 * time.Second
+)
+
+// retryStatus insiste con un «stopped» que no entró: con el núcleo vivo, el
+// estado anterior diría para siempre que se sigue grabando. Para cuando entra o
+// cuando una toma más nueva es dueña del archivo. Nadie lo espera: al apagar
+// solo cuentan los intentos ya hechos.
+func retryStatus(s status, g *gate) {
+	guard.Go("reintento del estado de grabación", func() {
+		for wait := statusRetry; ; wait = min(2*wait, statusRetryMax) {
+			time.Sleep(wait)
+			if s.persist(g) == nil {
+				return
+			}
+		}
+	})
+}
 
 const (
 	phaseOpen      int32 = iota

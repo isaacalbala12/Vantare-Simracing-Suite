@@ -307,9 +307,22 @@ func (w *SeriesWorker) recreate(pipe *storagePipe, database string, attempt int)
 		return false, nil
 	}
 	path := filepath.Join(filepath.Dir(database),
-		fmt.Sprintf("series-%d-%d.duckdb", time.Now().UnixNano()+int64(attempt)+1, os.Getpid()))
+		fmt.Sprintf("series-%d-%d.duckdb", retryEpochNs(database)+uint64(attempt)+1, os.Getpid()))
 	err := w.startReplacement(pipe, path, "--create")
 	return err == nil, err
+}
+
+// retryEpochNs conserva la época del nombre ocupado, en nanosegundos: la hora
+// de ahora puede ser anterior al arranque si Windows ha atrasado el reloj.
+func retryEpochNs(database string) uint64 {
+	var epoch uint64
+	if _, err := fmt.Sscanf(filepath.Base(database), "series-%d-", &epoch); err != nil {
+		return uint64(time.Now().UnixNano())
+	}
+	if epoch < 100_000_000_000_000 {
+		epoch *= 1_000_000
+	}
+	return epoch
 }
 
 func (w *SeriesWorker) current() *storageProcess {

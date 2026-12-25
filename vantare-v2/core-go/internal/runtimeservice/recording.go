@@ -59,7 +59,7 @@ type SeriesRecording struct {
 // StartSeriesRecording: directory "" no graba. Todo fallo de arranque degrada
 // solo la grabación, nunca el núcleo.
 func StartSeriesRecording(directory string, epoch uint64, helper func() (string, error)) *SeriesRecording {
-	r := newTake(directory != "")
+	r := newTake(directory != "", seriesQueue)
 	r.epoch = epoch
 	if r.queue != nil {
 		r.requested = true
@@ -70,11 +70,11 @@ func StartSeriesRecording(directory string, epoch uint64, helper func() (string,
 
 // newTake deja la toma muestreando en su cola, todavía sin archivo ni proceso:
 // lo que llegue mientras se abre espera ahí.
-func newTake(record bool) *SeriesRecording {
+func newTake(record bool, capacity int) *SeriesRecording {
 	r := &SeriesRecording{}
 	if record {
 		// Solo falla con una capacidad mala o ya suscrita.
-		r.queue, _ = r.Series.Subscribe(seriesQueue)
+		r.queue, _ = r.Series.Subscribe(capacity)
 	}
 	return r
 }
@@ -159,7 +159,7 @@ func (q takeRequest) start(current *status) (*flows.SeriesWorker, string, error)
 		return nil, "volumen sin enlaces duros (NTFS/ReFS)", err
 	}
 	path := filepath.Join(directory, fmt.Sprintf("series-%d-%d.duckdb", q.epoch, os.Getpid()))
-	for {
+	for taken64 := uint64(0); ; {
 		taken := false
 		for _, candidate := range []string{path, wal(path)} {
 			switch _, err := os.Stat(candidate); {
@@ -172,7 +172,9 @@ func (q takeRequest) start(current *status) (*flows.SeriesWorker, string, error)
 		if !taken {
 			break
 		}
-		path = filepath.Join(directory, fmt.Sprintf("series-%d-%d.duckdb", time.Now().UnixNano(), os.Getpid()))
+		// Nombre ocupado: la misma época en nanosegundos, nunca otra hora.
+		taken64++
+		path = filepath.Join(directory, fmt.Sprintf("series-%d-%d.duckdb", q.epoch*1_000_000+taken64, os.Getpid()))
 	}
 	worker, err := flows.StartSeriesWorker(executable, path, q.queue, q.losses)
 	if err != nil {
@@ -338,7 +340,9 @@ func (r *SeriesRecording) finishWith(close closer) {
 	}
 	if !written && r.status != nil {
 		r.status.State = "stopped"
-		r.status.writeWithGate(g)
+		if !r.status.writeWithGate(g) {
+			retryStatus(*r.status, g)
+		}
 	}
 }
 

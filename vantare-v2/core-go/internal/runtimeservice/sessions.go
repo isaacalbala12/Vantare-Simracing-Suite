@@ -18,9 +18,9 @@ import (
 const (
 	// sessionGone es cuánto seguido sin sesión la da por terminada.
 	sessionGone = 10 * time.Second
-	// openWait: al apagar, lo que se espera a una toma a medio abrir. Sale del
-	// mismo plazo que su cierre.
-	openWait = 5 * time.Second
+	// closeRoom: de los 15 s de un cierre, lo que se reserva para cerrar la toma
+	// que aún se está abriendo. Todo lo demás se le espera.
+	closeRoom = 3 * time.Second
 )
 
 // Sessions es la grabación del producto. Sin relevo (reproducción, sin carpeta)
@@ -38,6 +38,10 @@ type Sessions struct {
 	goneSince    time.Time
 	gone         time.Duration
 	now          func() time.Time
+	// La época de cada toma es la del arranque más lo que lleva en marcha: si
+	// Windows atrasa el reloj, ninguna queda antes de que naciera el proceso.
+	epoch   uint64
+	started time.Time
 
 	opening <-chan openedTake
 	closing []closingTake
@@ -53,8 +57,9 @@ type closingTake struct {
 // StartSessions abre la primera toma antes de que arranque el bucle. relay
 // false deja una sola toma por arranque.
 func StartSessions(directory string, epoch uint64, helper func() (string, error), relay bool) *Sessions {
-	s := &Sessions{directory: directory, helper: helper, relay: relay && directory != "", gone: sessionGone, now: time.Now}
-	s.current = newTake(directory != "")
+	s := &Sessions{directory: directory, helper: helper, relay: relay && directory != "", gone: sessionGone, now: time.Now,
+		epoch: epoch, started: time.Now()}
+	s.current = newTake(directory != "", seriesQueue)
 	s.current.epoch = epoch
 	if directory != "" {
 		s.current.requested = true
@@ -124,7 +129,7 @@ func (s *Sessions) CheckStorage() {
 func (s *Sessions) open() {
 	take := s.current
 	take.requested, take.opening = true, true
-	take.epoch = millis(time.Now())
+	take.epoch = s.epoch + uint64(time.Since(s.started).Milliseconds())
 	s.generation++
 	request, result := s.request(), make(chan openedTake, 1)
 	s.opening = result
@@ -143,7 +148,9 @@ func (s *Sessions) close() {
 	if old.worker != nil {
 		database = old.worker.Database()
 	}
-	s.current = newTake(true)
+	// Cola larga: conduciendo, una apertura lenta no deja huecos. Solo ocupa
+	// lo que se acumule (unos 2 MiB llena, algo más de dos minutos).
+	s.current = newTake(true, flows.MaxQueuedChunks)
 	done := make(chan *previousRecording, 1)
 	s.closing = append(s.closing, closingTake{database, done})
 	log.Print("grabación: fin de sesión; se cierra y queda lista")
@@ -202,7 +209,7 @@ func (s *Sessions) Finish() {
 		select {
 		case opened := <-s.opening:
 			s.current.attach(opened)
-		case <-time.After(openWait):
+		case <-time.After(time.Until(deadline) - closeRoom):
 			log.Print("grabación: la apertura no termina; el cierre no la espera")
 		}
 		s.opening = nil

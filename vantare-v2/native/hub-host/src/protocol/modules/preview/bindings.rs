@@ -55,21 +55,6 @@ pub(crate) fn corpus() -> serde_json::Value {
     let ui = vec![
         UiToHost::Request {
             id: 1,
-            request: Request::PreviewLive {},
-        },
-        UiToHost::Request {
-            id: 1,
-            request: Request::PreviewRender {
-                target: PreviewTarget::Instance {
-                    id: "widget-1".into(),
-                    base_revision: "0".repeat(64),
-                },
-                scene: PreviewScene::Live,
-                scale: PreviewScale::One,
-            },
-        },
-        UiToHost::Request {
-            id: 1,
             request: Request::PreviewRender {
                 target: PreviewTarget::Scene {
                     widget: crate::studio::WidgetKind::Standings,
@@ -99,6 +84,22 @@ pub(crate) fn corpus() -> serde_json::Value {
                 },
                 scene: PreviewScene::Demo,
                 scale: PreviewScale::Half,
+            },
+        },
+        // Al final: las pruebas toman la primera petición de cada método.
+        UiToHost::Request {
+            id: 1,
+            request: Request::PreviewLive {},
+        },
+        UiToHost::Request {
+            id: 1,
+            request: Request::PreviewRender {
+                target: PreviewTarget::Instance {
+                    id: "widget-1".into(),
+                    base_revision: "0".repeat(64),
+                },
+                scene: PreviewScene::Live,
+                scale: PreviewScale::One,
             },
         },
     ];

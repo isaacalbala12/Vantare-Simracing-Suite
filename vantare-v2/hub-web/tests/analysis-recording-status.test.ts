@@ -361,3 +361,54 @@ it("uses a successful idle or clean stop even when the catalog still has an olde
     "recording",
   );
 });
+
+it("la lista pasa de grabando a legible sin reiniciar", async () => {
+  let closed = false;
+  let tick = () => {};
+  const controller = new AnalysisController(
+    {
+      request: async ({ method }) => {
+        if (method === "analysis.cancel") return { method, cancelled: false };
+        if (method === "analysis.status")
+          return {
+            method,
+            status: { ...status, state: closed ? "stopped" : "recording" },
+          };
+        if (method === "analysis.catalog")
+          return {
+            method,
+            max: 256,
+            recordings: [
+              {
+                id: closed ? "nuevo" : "viejo",
+                startedAtMs: 10,
+                sizeBytes: 1,
+                recording: !closed,
+              },
+            ],
+          };
+        throw Error(method);
+      },
+    },
+    {
+      setTimeout: ((run: () => void) => {
+        tick = run;
+        return 1;
+      }) as typeof setTimeout,
+      clearTimeout: () => {},
+    },
+  );
+  controller.load();
+  await vi.waitFor(() =>
+    expect(controller.snapshot().recordingStatus?.state).toBe("recording"),
+  );
+  expect(controller.snapshot().rows[0]?.recording).toBe(true);
+  closed = true;
+  tick();
+  await vi.waitFor(() =>
+    expect(controller.snapshot().rows[0]).toMatchObject({
+      id: "nuevo",
+      recording: false,
+    }),
+  );
+});

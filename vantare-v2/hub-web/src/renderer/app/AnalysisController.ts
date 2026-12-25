@@ -68,6 +68,8 @@ export class AnalysisController {
   private statusVisible = true;
   private statusTimer?: ReturnType<typeof setTimeout>;
   private statusFlight?: AbortController;
+  /** Qué grabación decía el último estado que se escribe, y si ya paró. */
+  private written?: string;
   private visible = new Set<string>();
   private lane: Promise<void> = Promise.resolve();
   private timer?: ReturnType<typeof setTimeout>;
@@ -228,11 +230,13 @@ export class AnalysisController {
       if (
         reply.method === "analysis.status" &&
         generation === this.statusGeneration
-      )
+      ) {
         this.publish({
           recordingStatus: reply.status,
           recordingStatusPending: false,
         });
+        this.followRecording(reply.status);
+      }
     } catch {
       // The first failure can be shown. Later failures keep the last good result.
       if (
@@ -248,6 +252,46 @@ export class AnalysisController {
         }, recordingStatusIntervalMs);
       }
     }
+  }
+  /** Una grabación que se cierra o empieza cambia la lista sin reiniciar. */
+  private followRecording(status: AnalysisRecordingStatus | null) {
+    const stopped = status?.state === "stopped";
+    const written = `${status?.startedAtMs}:${stopped}`;
+    const changed = this.written !== undefined && this.written !== written;
+    this.written = written;
+    if (changed || (stopped && this.value.rows.some((row) => row.recording)))
+      this.refreshRows();
+  }
+  /** Relee el catálogo sin cerrar lo abierto. El host da identificadores
+   * nuevos: lo ya leído se reconoce por su fecha. */
+  private refreshRows() {
+    const generation = this.generation;
+    this.enqueue(async () => {
+      if (generation !== this.generation || this.value.loading) return;
+      try {
+        const r = await this.request(
+          { method: "analysis.catalog" },
+          generation,
+        );
+        if (r?.method !== "analysis.catalog" || generation !== this.generation)
+          return;
+        const rows = [...r.recordings].sort(
+          (a, b) => b.startedAtMs - a.startedAtMs,
+        );
+        const same = (old?: AnalysisRow) =>
+          old && rows.find((row) => row.startedAtMs === old.startedAtMs);
+        const inspections: Record<string, Inspection> = {};
+        for (const old of this.value.rows) {
+          const row = same(old);
+          const read = this.value.inspections[old.id];
+          if (row && read) inspections[row.id] = read;
+        }
+        const selected = same(this.value.selected) ?? this.value.selected;
+        this.publish({ rows, inspections, rowErrors: {}, selected });
+      } catch {
+        // La lista de antes sigue valiendo; volver a entrar la relee.
+      }
+    });
   }
   visibleRow = (id: string, visible: boolean) => {
     if (visible) this.visible.add(id);

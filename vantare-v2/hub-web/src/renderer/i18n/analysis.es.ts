@@ -66,7 +66,8 @@ export const analysisText = {
   close: "Cerrar",
   liveNow: "Se está grabando ahora",
   noReadable: "Aún no hay ninguna grabación que abrir",
-  noReadableHelp: "Podrás verla en cuanto salgas de pista.",
+  noReadableHelp:
+    "Podrás verla en cuanto salgas de la sesión o cierres el juego.",
   noLaps: "Esta grabación no tiene vueltas",
   needTwo: "Hace falta otra vuelta para comparar",
   needTwoHelp: "Elige como A y B dos vueltas completas de esta grabación.",
@@ -135,7 +136,7 @@ export const analysisText = {
     "Análisis necesita tu cuenta de Vantare verificada. Tus grabaciones siguen guardadas en este PC.",
   recordingTitle: "Esta sesión se está grabando ahora",
   recordingHelp:
-    "Podrás abrirla en cuanto salgas de pista o cierres el juego. Mientras tanto, puedes ver las grabaciones anteriores.",
+    "Podrás abrirla en cuanto salgas de la sesión o cierres el juego. Mientras tanto, puedes ver las grabaciones anteriores.",
   lockedTitle: "Otro programa tiene abierta esta grabación",
   lockedHelp:
     "Cierra el programa que la está usando (por ejemplo, una copia de seguridad) y vuelve a intentarlo.",

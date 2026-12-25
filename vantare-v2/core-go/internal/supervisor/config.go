@@ -28,7 +28,7 @@ type Config struct {
 	// Relative: "nuevo" añade su proceso; "actual" o vacío, lo de siempre.
 	Relative string
 	// Motor: los widgets que pinta vantare-motor-overlays, "todos" o una lista;
-	// "ninguno" o vacío, lo de siempre.
+	// "ninguno", solo los overlays de antes. Parse pone "todos" si nadie elige.
 	Motor                                string
 	HasLauncherFile, HasLaunch, StopOnly bool
 }
@@ -47,6 +47,11 @@ func Parse(args []string, binDir string) (Config, error) {
 			return Config{}, fmt.Errorf("VANTARE_MOTOR_WIDGETS: %w", err)
 		}
 		config.Motor = value
+	}
+	// De fábrica pinta el motor y los overlays de antes quedan de reserva. Solo
+	// ellos saben cederle los widgets: con otros se pintaría todo dos veces.
+	if err == nil && config.Motor == "" && config.Relative != "nuevo" && filepath.Base(config.Overlays.Path) == "vantare-overlays.exe" {
+		config.Motor = "todos"
 	}
 	return config, err
 }

@@ -296,7 +296,9 @@ func TestMotorOption(t *testing.T) {
 			t.Fatal(args, config.Motor, err)
 		}
 	}
-	check("")
+	check("todos") // de fábrica
+	check("", "--relative", "nuevo")
+	check("", "--overlays-bin", "otros.exe")
 	for _, good := range []string{"ninguno", "todos", "relative", "relative,fuel-strategy"} {
 		check(good, "--motor", good)
 	}

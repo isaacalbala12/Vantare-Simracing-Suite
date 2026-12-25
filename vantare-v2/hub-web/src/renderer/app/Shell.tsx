@@ -175,19 +175,33 @@ function ShellContent() {
     };
     // Las pestañas llegan por un portal: su clic no sube por React hasta el menú,
     // así que se mira en el documento. Las flechas no cierran.
+    const entry = (event: Event) =>
+      event.target instanceof Element &&
+      !!event.target.closest(
+        '.v-menu :is([role="tab"], .v-menu-item):not([data-flyout-trigger], [aria-disabled="true"])',
+      );
+    const close = () => {
+      setFloating(false);
+      // Lo pulsado se esconde con el menú: el foco vuelve a su icono.
+      document.querySelector<HTMLElement>(".v-rail [aria-expanded]")?.focus();
+    };
+    // Al pulsar ya se elige, y la pantalla nueva puede quitar esa pestaña antes de
+    // soltar: entonces no hay clic. Se recuerda y se cierra al soltar.
+    let pressed = false;
+    const press = (event: PointerEvent) => {
+      pressed = event.button === 0 && entry(event);
+    };
+    const release = () => {
+      // Después del clic, que en los botones del menú es lo que navega.
+      if (pressed) setTimeout(close);
+      pressed = false;
+    };
     const chosen = (event: MouseEvent) => {
-      if (
-        event.target instanceof Element &&
-        event.target.closest(
-          '.v-menu :is([role="tab"], .v-menu-item):not([data-flyout-trigger], [aria-disabled="true"])',
-        )
-      ) {
-        setFloating(false);
-        // Lo pulsado se esconde con el menú: el foco vuelve a su icono.
-        document.querySelector<HTMLElement>(".v-rail [aria-expanded]")?.focus();
-      }
+      if (entry(event)) close();
     };
     document.addEventListener("pointerdown", outside, true);
+    document.addEventListener("pointerdown", press, true);
+    document.addEventListener("pointerup", release);
     document.addEventListener("click", chosen);
     // El foco entra en el menú, en lo que ya está elegido: enfocar otra pestaña
     // la elegiría.
@@ -199,6 +213,8 @@ function ShellContent() {
     )?.focus();
     return () => {
       document.removeEventListener("pointerdown", outside, true);
+      document.removeEventListener("pointerdown", press, true);
+      document.removeEventListener("pointerup", release);
       document.removeEventListener("click", chosen);
     };
   }, [floating]);

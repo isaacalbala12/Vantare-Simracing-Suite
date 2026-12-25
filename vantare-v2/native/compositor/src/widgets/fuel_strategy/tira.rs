@@ -17,6 +17,8 @@ pub const ALTO: f64 = 9.0;
 /// Margen alrededor para el borde de la vuelta en curso.
 pub const BORDE: f64 = 2.0;
 pub const BANDERA: f64 = 13.0;
+/// Lo que la tira deja libre por la izquierda para «S12» y su separación.
+pub const NUMERO: f64 = 23.0;
 const HUECO: f64 = 2.0;
 const HUECO_BANDERA: f64 = 4.0;
 /// Menos que esto, un cuadrado no se ve.
@@ -44,6 +46,8 @@ pub struct Tira {
     /// Ya completadas en este stint; 0 si no se sabe.
     pub hechas: u32,
     pub meta: Meta,
+    /// Lleva el número de stint delante: empieza más a la derecha.
+    pub numero: bool,
 }
 
 /// Cada color es un camino aparte: `x, y` seguidos.
@@ -153,6 +157,8 @@ impl Tira {
             }
         };
         let cuantas_sobran = |k: i64| ((sobran - PIZCA) / k as f64).ceil().max(0.0) as i64;
+        let margen = if self.numero { NUMERO } else { 0.0 };
+        let util = ANCHO - margen;
         // Lo que ocupa la bandera sale de la cuenta de cuadrados.
         let bloque = |con_sobra: bool| {
             if llegada {
@@ -162,7 +168,7 @@ impl Tira {
             }
         };
         let caben =
-            ((ANCHO - bloque(cuantas_sobran(1) > 0) + HUECO) / (MINIMO + HUECO)).floor() as i64;
+            ((util - bloque(cuantas_sobran(1) > 0) + HUECO) / (MINIMO + HUECO)).floor() as i64;
         let mut hechas = i64::from(self.hechas).min(vuelta - 1);
         let por_venir = fin - vuelta + 1;
         // Primero se recortan las hechas; si aún no caben, cada cuadrado vale
@@ -184,7 +190,7 @@ impl Tira {
         } else {
             total - 1
         };
-        let ancho = (ANCHO
+        let ancho = (util
             - bloque(de_sobra > 0)
             - HUECO * huecos as f64
             - if llegada { HUECO } else { 0.0 } * f64::from(u8::from(de_sobra == 0)))
@@ -194,7 +200,7 @@ impl Tira {
             ancho,
             ..Puntos::default()
         };
-        let mut x = BORDE;
+        let mut x = BORDE + margen;
         for g in principales {
             let en_curso = g.desde <= vuelta && vuelta <= g.hasta;
             let pasada = g.hasta < vuelta;

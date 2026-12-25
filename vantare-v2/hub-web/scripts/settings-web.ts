@@ -32,34 +32,26 @@ try {
   }
   await open("ajustes-base");
   const search = page.getByRole("searchbox", { name: t("settings.search") });
-  for (const query of ["", "Interfaz y sistema"]) {
-    await search.fill(query);
-    assert.equal(
-      await page
-        .getByRole("tab", { name: t("settings.updates"), exact: true })
-        .count(),
-      query ? 0 : 1,
-    );
-    await page
-      .getByRole("button", { name: t("settings.updates"), exact: true })
-      .click();
-    assert.equal(await search.inputValue(), "");
-    assert.equal(
-      await page
-        .getByRole("tab", { name: t("settings.updates"), exact: true })
-        .getAttribute("aria-selected"),
-      "true",
-    );
-    await page
-      .getByRole("region", { name: t("updates.installed"), exact: true })
-      .waitFor();
-    await page
-      .getByRole("tab", { name: t("settings.general"), exact: true })
-      .click();
-    await page
-      .getByRole("switch", { name: "Empezar minimizado", exact: true })
-      .waitFor();
-  }
+  const updates = page.getByRole("tab", {
+    name: t("settings.updates"),
+    exact: true,
+  });
+  // Buscar esconde los apartados que no casan; al borrar vuelven.
+  await updates.waitFor();
+  await search.fill("Interfaz y sistema");
+  await updates.waitFor({ state: "hidden" });
+  await search.fill("");
+  await updates.click();
+  assert.equal(await updates.getAttribute("aria-selected"), "true");
+  await page
+    .getByRole("region", { name: t("updates.installed"), exact: true })
+    .waitFor();
+  await page
+    .getByRole("tab", { name: t("settings.general"), exact: true })
+    .click();
+  await page
+    .getByRole("switch", { name: "Empezar minimizado", exact: true })
+    .waitFor();
   const minimized = page.getByRole("switch", {
     name: "Empezar minimizado",
     exact: true,

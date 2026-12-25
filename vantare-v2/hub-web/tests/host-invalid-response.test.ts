@@ -111,6 +111,24 @@ it("discards, logs and keeps the socket when the envelope cannot be read", () =>
   expect(seen).toEqual([validFailure]);
   host.close();
 });
+it("gives the LMU folder only to who asked, never to the listeners or the log", () => {
+  const { host, socket } = start();
+  const answers: (string | null)[] = [];
+  const stop = host.askPhotosFolder((path) => answers.push(path));
+  const sent = socket.write.mock.calls.at(-1)?.[0] as Buffer;
+  expect(JSON.parse(sent.subarray(4).toString())).toEqual({
+    kind: "photosFolderRequest",
+  });
+  socket.emit("data", frame({ kind: "photosFolder", path: secret }));
+  socket.emit("data", frame({ kind: "photosFolder", path: 7 }));
+  stop();
+  socket.emit("data", frame({ kind: "photosFolder", path: null }));
+  expect(answers).toEqual([secret]);
+  expect(seen).toEqual([]);
+  expect(logged()).not.toContain("secreto");
+  expect(socket.destroyed).toBe(false);
+  host.close();
+});
 it("logs only the kind and the id, never the message content", () => {
   const { host, socket } = start();
   socket.emit("data", frame(invalidReply(3)));

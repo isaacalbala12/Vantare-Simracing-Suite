@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import {
   defaultZoom,
   type LauncherView,
@@ -11,34 +11,30 @@ import { accountText } from "../i18n/account.es";
 import { commandsText } from "../i18n/commands.es";
 import { paletteNames, t } from "../i18n/es";
 import { frameText } from "../i18n/frame";
-import { shellText } from "../i18n/shell.es";
-import { upcoming } from "../i18n/upcoming";
+import { notices as notificationsText } from "../i18n/notifications";
 import { zoomText } from "../i18n/zoom.es";
 import { RendererQa } from "../qa/entry";
 import { useAttention } from "../screens/home/attention";
-import {
-  launcherSelectionKey,
-  useLauncherSnapshot,
-} from "../screens/launcher/state";
+import { filtered } from "../screens/notifications/center";
 import { NotificationsPopover } from "../screens/notifications/NotificationsPopover";
-import { NotificationsProvider } from "../screens/notifications/NotificationsState";
+import {
+  NotificationsProvider,
+  useNotifications,
+} from "../screens/notifications/NotificationsState";
 import { IconButton } from "../ui/Button";
 import { Avatar, Callout } from "../ui/Data";
 import {
   CommandPalette,
   ContextRail,
+  type MenuItem,
   PageHeader,
-  SectionBar,
-  SiblingSwitch,
   Sidebar,
-  SidebarProfiles,
   StatusMark,
   TitleBar,
 } from "../ui/Frame";
 import { hubShortcut, isZoomAction } from "../ui/hub-shortcuts";
 import { initials } from "../ui/initials";
 import { ToastViewport } from "../ui/Layers";
-import { profileTint } from "../ui/launcher/profileColor";
 import { SaveWarnings } from "../ui/SaveWarnings";
 import {
   ActionGroup,
@@ -46,6 +42,7 @@ import {
   InfoList,
   ShellLayout,
 } from "../ui/ShellLayout";
+import { useNarrow } from "../ui/useNarrow";
 import { currentZoomLimit, useWindowZoomLimit } from "../ui/window-zoom";
 import { useAccountSession } from "./AccountSession";
 import { useAccount } from "./AccountState";
@@ -64,15 +61,15 @@ import {
   strategyOpen,
   visible,
 } from "./navigation";
-import { useNewProfile } from "./new-profile";
 import { profileCommands } from "./profile-commands";
-import { RaceProvider } from "./Race";
+import { RaceProvider, useRace } from "./Race";
 import { RaceMini } from "./RaceMini";
 import { RecordingStoppedNotice } from "./RecordingStoppedNotice";
 import { RegisteredScreen } from "./ScreenRegistry";
 import { RailToggle } from "./SectionChrome";
 import { useSettings } from "./SettingsState";
 import { type Section, useUi } from "./UiState";
+import { UpcomingFlyout } from "./UpcomingFlyout";
 import { useUpdates } from "./UpdatesState";
 import { WindowControls } from "./WindowControls";
 
@@ -90,8 +87,11 @@ function ShellContent() {
   const zoomLimit = useWindowZoomLimit();
   const host = useHost();
   const attention = useAttention().filter((item) => item.needs).length;
-  const newProfile = useNewProfile();
-  const { selected: selectedProfile } = useLauncherSnapshot();
+  const race = useRace();
+  const center = useNotifications();
+  // Plegado, el menú de sección se abre flotando; y el panel de Próximas.
+  const [floating, setFloating] = useState(false);
+  const [upcomingOpen, setUpcoming] = useState(false);
   const query = useQueryClient();
   const settings = useSettings();
   // keeps the updates view loaded and live for the whole window
@@ -138,6 +138,86 @@ function ShellContent() {
       ? (account.photo ?? undefined)
       : undefined;
   const ui = useUi((state) => state);
+  // Por debajo, el menú no cabe en ninguna sección.
+  const narrow = useNarrow(1099);
+  const tight = useNarrow(1359);
+  const folded = ui.sidebarCollapsed || narrow;
+  // En una ventana estrecha no hay sitio para desplegarlo: se abre flotando.
+  const toggleMenu = () => {
+    if (narrow) setFloating((open) => !open);
+    else {
+      setFloating(false);
+      ui.toggleSidebar();
+    }
+  };
+  // biome-ignore lint/correctness/useExhaustiveDependencies: al cambiar de sección se cierran.
+  useEffect(() => {
+    setFloating(false);
+    setUpcoming(false);
+  }, [ui.section]);
+  // Análisis pierde columnas junto al menú: ahí entra plegado antes.
+  const { canvasSidebar } = ui;
+  const foldsAnalysis = ui.section === "analysis" && tight;
+  useEffect(() => {
+    if (!foldsAnalysis) return;
+    canvasSidebar(true);
+    return () => canvasSidebar(false);
+  }, [foldsAnalysis, canvasSidebar]);
+  // El menú flotante se cierra al pulsar fuera o al elegir un apartado.
+  useEffect(() => {
+    if (!floating) return;
+    const outside = (event: PointerEvent) => {
+      if (
+        event.target instanceof Element &&
+        !event.target.closest(".v-sidebar,.v-popup,.h-popup,.v-titlebar")
+      )
+        setFloating(false);
+    };
+    // Las pestañas llegan por un portal: su clic no sube por React hasta el menú,
+    // así que se mira en el documento. Las flechas no cierran.
+    const entry = (event: Event) =>
+      event.target instanceof Element &&
+      !!event.target.closest(
+        '.v-menu :is([role="tab"], .v-menu-item):not([data-flyout-trigger], [aria-disabled="true"])',
+      );
+    const close = () => {
+      setFloating(false);
+      // Lo pulsado se esconde con el menú: el foco vuelve a su icono.
+      document.querySelector<HTMLElement>(".v-rail [aria-expanded]")?.focus();
+    };
+    // Al pulsar ya se elige, y la pantalla nueva puede quitar esa pestaña antes de
+    // soltar: entonces no hay clic. Se recuerda y se cierra al soltar.
+    let pressed = false;
+    const press = (event: PointerEvent) => {
+      pressed = event.button === 0 && entry(event);
+    };
+    const release = () => {
+      // Después del clic, que en los botones del menú es lo que navega.
+      if (pressed) setTimeout(close);
+      pressed = false;
+    };
+    const chosen = (event: MouseEvent) => {
+      if (entry(event)) close();
+    };
+    document.addEventListener("pointerdown", outside, true);
+    document.addEventListener("pointerdown", press, true);
+    document.addEventListener("pointerup", release);
+    document.addEventListener("click", chosen);
+    // El foco entra en el menú, en lo que ya está elegido: enfocar otra pestaña
+    // la elegiría.
+    const menu = document.querySelector(".v-menu");
+    (
+      menu?.querySelector<HTMLElement>(
+        '[role="tab"][aria-selected="true"], [aria-current="page"]',
+      ) ?? menu?.querySelector<HTMLElement>("button:not([role=tab])")
+    )?.focus();
+    return () => {
+      document.removeEventListener("pointerdown", outside, true);
+      document.removeEventListener("pointerdown", press, true);
+      document.removeEventListener("pointerup", release);
+      document.removeEventListener("click", chosen);
+    };
+  }, [floating]);
   // The frame retains its subscription across screen changes.
   const {
     data: launcher,
@@ -234,6 +314,13 @@ function ShellContent() {
       if (event.key === "Escape") {
         ui.commands(false);
         ui.notices(false);
+        // Con un panel encima, Escape cierra ese primero.
+        if (floating && !event.defaultPrevented && !upcomingOpen) {
+          setFloating(false);
+          document
+            .querySelector<HTMLElement>(".v-rail [aria-current=page]")
+            ?.focus();
+        }
         return;
       }
       const action = hubShortcut(event);
@@ -260,7 +347,7 @@ function ShellContent() {
       )
         return;
       event.preventDefault();
-      if (action === "sidebar") ui.toggleSidebar();
+      if (action === "sidebar") toggleMenu();
       if (action === "context") ui.toggleRail();
       if (action === "notifications") ui.notices(!ui.noticesOpen);
       if (action === "launch") void launchFavorite();
@@ -303,32 +390,74 @@ function ShellContent() {
   const title =
     items.find((item) => item.id === ui.section)?.label ??
     (ui.section === "account" ? accountText.title : t("settings.title"));
-  const relatives = family(section)?.filter(
-    (item) => item.section !== "testing" || inTest,
-  );
+  const active =
+    section === "account" || section === "notifications"
+      ? ""
+      : menuEntry(section);
+  const menuTitle =
+    menu.find((item) => item.id === active)?.label ??
+    (section === "settings"
+      ? frameText.settings
+      : section === "account"
+        ? accountText.title
+        : notificationsText.title);
+  const tester =
+    core.access.verified && !core.access.blocked && core.access.tester;
+  const unread = filtered(center.records, "unread", tester).length;
+  // Los apartados de Inicio; los demás son las pestañas de cada pantalla.
+  const entries: MenuItem[] | undefined =
+    active === "home"
+      ? [
+          {
+            id: "summary",
+            label: frameText.summary,
+            glyph: "layers",
+            current: section === "home",
+            run: () => navigate("home"),
+          },
+          ...(race.calendar.allowed
+            ? [
+                {
+                  id: "upcoming",
+                  label: frameText.upcoming,
+                  glyph: "calendar" as const,
+                  flyout: { id: "upcoming", open: upcomingOpen },
+                  run: () => setUpcoming((open) => !open),
+                },
+              ]
+            : []),
+          {
+            id: "notices",
+            label: frameText.notices,
+            glyph: "bell",
+            count: unread,
+            run: () => ui.notices(true),
+          },
+          {
+            id: "roadmap",
+            label: frameText.sections.roadmap,
+            glyph: "flag",
+            current: section === "roadmap",
+            locked: lock("roadmap", core.access),
+            run: () => navigate("roadmap"),
+          },
+          ...(inTest
+            ? [
+                {
+                  id: "testing",
+                  label: frameText.sections.tests,
+                  glyph: "clipboard-check" as const,
+                  current: section === "testing",
+                  run: () => navigate("testing"),
+                },
+              ]
+            : []),
+        ]
+      : undefined;
   return (
     <ShellLayout
-      collapsed={ui.sidebarCollapsed}
+      collapsed={folded}
       toasts={<ToastViewport closeLabel={t("shell.close")} inline />}
-      bar={
-        <SectionBar
-          siblings={
-            relatives && relatives.length > 1 ? (
-              <SiblingSwitch
-                label={frameText.within(frameText.tests)}
-                value={section}
-                options={relatives.map((item) => ({
-                  value: item.section,
-                  label: item.label,
-                }))}
-                onChange={(value) => {
-                  if (isSection(value)) navigate(value);
-                }}
-              />
-            ) : undefined
-          }
-        />
-      }
       header={
         <TitleBar
           controls={<WindowControls />}
@@ -336,9 +465,9 @@ function ShellContent() {
             <>
               <IconButton
                 variant="ghost"
-                label={ui.sidebarCollapsed ? frameText.unfold : frameText.fold}
-                aria-expanded={!ui.sidebarCollapsed}
-                onClick={ui.toggleSidebar}
+                label={folded ? frameText.unfold : frameText.fold}
+                aria-expanded={!folded || floating}
+                onClick={toggleMenu}
               >
                 <Glyph name="panel-left" />
               </IconButton>
@@ -479,7 +608,7 @@ function ShellContent() {
                     label: t("shell.sidebar"),
                     icon: "v-side",
                     shortcut: commandsText.shortcut.sidebar,
-                    run: ui.toggleSidebar,
+                    run: toggleMenu,
                   },
                   {
                     id: "rail",
@@ -563,88 +692,65 @@ function ShellContent() {
         />
       }
       sidebar={
-        <Sidebar
-          label={t("shell.navigation")}
-          items={menu.map((item) => {
-            const locked =
-              item.id === "launcher" || item.id === "studio"
-                ? lock(item.id, core.access)
-                : undefined;
-            return {
+        <div className="v-shell-nav">
+          <Sidebar
+            label={t("shell.navigation")}
+            items={menu.map((item) => ({
               ...item,
-              locked,
+              locked:
+                item.id === "launcher" || item.id === "studio"
+                  ? lock(item.id, core.access)
+                  : undefined,
               count:
                 item.id === "home" && ui.section !== "home"
                   ? attention
                   : undefined,
-            };
-          })}
-          footer={[
-            {
-              id: inTest ? "testing" : "roadmap",
-              label: frameText.tests,
-              glyph: "clipboard-check",
-              locked: inTest ? undefined : lock("roadmap", core.access),
-            },
-            {
-              id: "settings",
-              label: frameText.settings,
-              glyph: "sliders-horizontal",
-            },
-          ]}
-          active={
-            section === "roadmap" && !inTest ? "roadmap" : menuEntry(section)
-          }
-          collapsed={ui.sidebarCollapsed}
-          onSelect={(id) => {
-            if (isSection(id)) navigate(id);
-          }}
-          search={{
-            label: frameText.search,
-            shortcut: frameText.searchKey,
-            run: () => ui.commands(true),
-          }}
-          profiles={
-            launcher?.profiles.length ? (
-              <SidebarProfiles
-                label={frameText.profiles}
-                add={{
-                  label: frameText.newProfile,
-                  run: () => void newProfile(),
-                }}
-                selected={section === "launcher" ? selectedProfile : undefined}
-                profiles={launcher.profiles.map((profile) => ({
-                  tint: profileTint(profile.apps),
-                  id: profile.id,
-                  name: profile.name,
-                  label: frameText.openProfile(profile.name),
-                  favorite: profile.favorite ? frameText.favorite : undefined,
-                  open: () => {
-                    query.setQueryData(launcherSelectionKey, profile.id);
-                    navigate("launcher");
-                  },
-                }))}
-              />
-            ) : undefined
-          }
-          launch={<RaceMini collapsed={ui.sidebarCollapsed} />}
-          account={{
-            label: accountText.navigationLabel(
-              profileName.trim() ? initials(profileName) : "",
-            ),
-            name: profileName || t("shell.anonymous"),
-            plan: core.access.tester
-              ? frameText.plan.tester
-              : frameText.plan.free,
-            avatar: (
-              <Avatar
-                label={profileName || t("shell.anonymous")}
-                initials={initials(profileName)}
-                src={profilePhoto}
-              />
-            ),
-          }}
-        />
+            }))}
+            footer={[
+              {
+                id: "settings",
+                label: frameText.settings,
+                glyph: "sliders-horizontal",
+              },
+            ]}
+            active={active}
+            current={section}
+            collapsed={folded}
+            floating={floating}
+            onFloating={setFloating}
+            onSelect={(id) => {
+              if (isSection(id)) navigate(id);
+            }}
+            search={{
+              label: frameText.search,
+              shortcut: frameText.searchKey,
+              run: () => ui.commands(true),
+            }}
+            title={menuTitle}
+            entries={entries}
+            launch={(collapsed) => <RaceMini collapsed={collapsed} />}
+            account={{
+              label: accountText.navigationLabel(
+                profileName.trim() ? initials(profileName) : "",
+              ),
+              name: profileName || t("shell.anonymous"),
+              plan: core.access.tester
+                ? frameText.plan.tester
+                : frameText.plan.free,
+              avatar: (
+                <Avatar
+                  label={profileName || t("shell.anonymous")}
+                  initials={initials(profileName)}
+                  src={profilePhoto}
+                />
+              ),
+            }}
+          />
+          <UpcomingFlyout
+            open={upcomingOpen}
+            onClose={() => setUpcoming(false)}
+          />
+        </div>
       }
       rail={
         isUpcoming(ui.section) ? null : (

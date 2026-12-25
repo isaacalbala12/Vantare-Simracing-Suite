@@ -6,7 +6,6 @@ import {
 export function ShellLayout({
   header,
   sidebar,
-  bar,
   rail,
   toasts,
   collapsed = false,
@@ -14,7 +13,6 @@ export function ShellLayout({
 }: {
   header: ReactNode;
   sidebar: ReactNode;
-  bar?: ReactNode;
   rail: ReactNode;
   toasts?: ReactNode;
   collapsed?: boolean;
@@ -25,7 +23,6 @@ export function ShellLayout({
     <SectionChromeProvider>
       <div className="v-shell" data-collapsed={collapsed || undefined}>
         <div className="v-shell-column">
-          {bar}
           <div className="v-shell-body">
             <div className="v-content-column">
               <main className="v-shell-main" tabIndex={-1}>

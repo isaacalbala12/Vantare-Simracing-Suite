@@ -2,10 +2,12 @@ import type { Page } from "playwright-core";
 
 /** Abre una pantalla desde el menú, como la persona. */
 export async function openRoadmap(page: Page) {
-  await page.getByRole("button", { name: "Pruebas y novedades" }).click();
-  const news = page.getByRole("button", { name: "Novedades", exact: true });
-  // Sin acceso a Pruebas, la entrada del menú ya es la de Novedades.
-  if (await news.count()) await news.click();
+  const home = page.locator('[data-nav="home"]');
+  await home.click();
+  const news = page.locator('[data-menu="roadmap"]');
+  // Con el menú plegado, el icono de la sección abierta lo enseña.
+  if (!(await news.isVisible())) await home.click();
+  await news.click();
 }
 export const foldName = /^(Plegar|Desplegar) el menú/;
 /** El botón de claro u oscuro ya no está en el menú: se cambia desde Ctrl K. */
@@ -31,4 +33,30 @@ export async function foldMenu(page: Page) {
   if (!(await page.locator(".v-sidebar--collapsed").count()))
     await page.keyboard.press("Control+b");
   await page.locator(".v-sidebar--collapsed").waitFor();
+}
+/** Un apartado de la sección abierta; plegado, antes se abre el menú flotante. */
+export async function sectionTab(page: Page, name: string) {
+  const tab = page.getByRole("tab", {
+    name,
+    exact: true,
+    includeHidden: true,
+  });
+  await tab.waitFor({ state: "attached" });
+  await openSectionMenu(page);
+  await tab.click();
+  // Elegido el apartado, el menú flotante no se queda tapando la pantalla.
+  await page
+    .locator(".v-sidebar[data-floating]")
+    .waitFor({ state: "detached" });
+}
+/** Con el menú de sección plegado, lo abre flotando. */
+export async function openSectionMenu(page: Page) {
+  if (!(await page.locator(".v-menu").isVisible()))
+    await page.locator(".v-rail [aria-expanded]").click();
+}
+/** La pantalla está montada: su pestaña existe, aunque el menú esté plegado. */
+export async function tabReady(page: Page, name: string) {
+  await page
+    .getByRole("tab", { name, exact: true, includeHidden: true })
+    .waitFor({ state: "attached" });
 }

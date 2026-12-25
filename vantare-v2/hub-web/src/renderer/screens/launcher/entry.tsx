@@ -34,7 +34,12 @@ function LauncherContent() {
       <SectionChrome
         title={text.title}
         tabs={[
-          { id: "profiles", etiqueta: text.profilesTab, visible: true },
+          {
+            id: "profiles",
+            etiqueta: text.profilesTab,
+            visible: true,
+            flyout: true,
+          },
           { id: "applications", etiqueta: text.applications, visible: true },
         ]}
         activeTab={activeTab}

@@ -1,15 +1,16 @@
 /* Armazón de la maqueta A: barra de arriba, menú y panel. */
 .v-shell {
-  --shell-gap: 12px;
   --topbar-h: var(--h-topbar);
   height: 100vh;
   overflow: hidden;
   display: grid;
-  grid-template: var(--h-topbar) minmax(0, 1fr) / var(--h-nav) minmax(0, 1fr);
+  grid-template:
+    var(--h-topbar) minmax(0, 1fr) / calc(var(--h-rail) + var(--h-menu) + 8px)
+    minmax(0, 1fr);
   background: var(--h-bg);
 }
 .v-shell[data-collapsed] {
-  grid-template-columns: var(--h-nav-folded) minmax(0, 1fr);
+  grid-template-columns: var(--h-rail) minmax(0, 1fr);
 }
 .v-shell,
 .v-shell * {
@@ -25,21 +26,25 @@
   display: flex;
   align-items: center;
   gap: 4px;
-  padding: 0 0 0 12px;
+  padding: 0;
   -webkit-app-region: drag;
 }
+.v-mark {
+  width: 30px;
+  height: 30px;
+  flex: none;
+  margin: 0 16px 0 20px;
+  display: grid;
+  place-items: center;
+  border-radius: 9px;
+  background: var(--h-text);
+  color: var(--h-bg);
+}
 .v-titlebar-navigation {
-  box-sizing: border-box;
-  width: calc(var(--h-nav) - 22px);
   display: flex;
   align-items: center;
+  gap: 4px;
   -webkit-app-region: no-drag;
-}
-.v-titlebar-navigation > :first-child {
-  margin-right: auto;
-}
-.v-shell[data-collapsed] .v-titlebar-navigation {
-  width: auto;
 }
 .v-titlebar-actions {
   margin-left: auto;
@@ -53,9 +58,9 @@
   gap: 4px;
 }
 .v-titlebar :is(.v-titlebar-navigation, .v-titlebar-actions) .v-button {
-  width: 32px;
-  min-width: 32px;
-  min-height: 30px;
+  width: 34px;
+  min-width: 34px;
+  min-height: 34px;
   padding: 0;
   border: 0;
   border-radius: var(--h-radius-s);
@@ -110,154 +115,265 @@
   flex: none;
 }
 
-/* menú */
-.v-sidebar {
+/* tira de iconos y menú de la sección */
+.v-shell-nav {
   grid-area: 2 / 1;
-  box-sizing: border-box;
+  min-width: 0;
   min-height: 0;
-  padding: 4px 10px 10px;
   display: flex;
   flex-direction: column;
 }
-.v-sidebar hr {
-  flex: none;
-  width: auto;
-  margin: 8px 2px;
-  border: 0;
-  border-top: 1px solid var(--h-hair);
+.v-sidebar {
+  flex: 1;
+  min-height: 0;
+  display: flex;
 }
-.v-nav-sections,
-.v-sidebar-footer {
+.v-rail {
+  box-sizing: border-box;
+  width: var(--h-rail);
+  flex: none;
+  min-height: 0;
+  padding: 2px 0 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  overflow: hidden auto;
+  scrollbar-width: none;
+}
+.v-rail-sections,
+.v-rail-end {
   flex: none;
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  align-items: center;
 }
-.v-sidebar-footer {
+.v-rail-sections {
+  gap: clamp(2px, 1.4vh, 12px);
+}
+.v-rail-end {
   margin-top: auto;
   padding-top: 8px;
+  gap: 4px;
 }
 .v-nav-item {
   box-sizing: border-box;
-  width: 100%;
-  height: var(--h-row-s);
+  width: 44px;
+  height: 44px;
   flex: none;
-  padding: 0 10px;
-  display: flex;
-  align-items: center;
-  gap: 11px;
+  position: relative;
+  padding: 0;
+  display: grid;
+  place-items: center;
   border: 0;
-  border-radius: var(--h-radius);
+  border-radius: 14px;
   background: none;
   color: var(--h-text-2);
-  font: 500 var(--h-body) / 1.4 var(--font-sans);
-  letter-spacing: inherit;
-  text-align: left;
 }
 .v-nav-item:hover {
   background: var(--h-row-hover);
   color: var(--h-text);
 }
-.v-nav-item[aria-current="page"],
-.v-nav-item[data-on] {
-  background: var(--h-control-bg);
+.v-nav-item[aria-current="page"] {
+  background: var(--h-control-hover);
   color: var(--h-text);
 }
 .v-nav-item[aria-disabled="true"] {
   opacity: 0.55;
   cursor: default;
 }
+.v-nav-count {
+  position: absolute;
+  top: 4px;
+  right: 5px;
+  color: var(--h-accent-ink);
+  font: 650 11px / 1 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+}
+.v-menu {
+  box-sizing: border-box;
+  width: var(--h-menu);
+  flex: none;
+  min-height: 0;
+  margin: 0 8px 10px 0;
+  display: none;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--h-border);
+  border-radius: var(--h-radius-panel);
+  background: var(--h-side);
+}
+.v-menu[data-shown] {
+  display: flex;
+}
+.v-sidebar[data-floating] .v-menu {
+  position: fixed;
+  z-index: 20;
+  top: var(--h-topbar);
+  bottom: 0;
+  left: var(--h-rail);
+  box-shadow: var(--h-shadow);
+}
+.v-menu-search {
+  box-sizing: border-box;
+  height: 40px;
+  flex: none;
+  margin: 12px 12px 0;
+  padding: 0 10px 0 13px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: 0;
+  border-radius: var(--h-radius);
+  background: var(--h-control-bg);
+  color: var(--h-text-2);
+  font: 500 14px / 1.4 var(--font-sans);
+  text-align: left;
+}
+.h .v-menu-search kbd {
+  color: var(--h-text);
+}
+.v-menu-search:hover {
+  color: var(--h-text);
+}
+.v-shell .v-menu-title {
+  flex: none;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--h-hair);
+  font-size: 20px;
+  font-weight: 550;
+  letter-spacing: -0.018em;
+}
+.v-menu-body {
+  flex: 1;
+  min-height: 0;
+  padding: 12px;
+  overflow: auto;
+}
+.v-menu-items,
+.v-menu .v-section-tab-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+/* En Novedades y Pruebas, sus pestañas van debajo de los apartados de Inicio. */
+.v-menu-items + .v-section-tabs-slot:not(:empty) {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--h-hair);
+}
+.v-menu-item,
+.v-menu .v-section-tab {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: calc(40px * var(--density));
+  flex: none;
+  padding: 6px 12px 6px 16px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border: 0;
+  border-radius: var(--h-radius);
+  background: none;
+  color: var(--h-text);
+  font: 500 14px / 1.3 var(--font-sans);
+  letter-spacing: inherit;
+  text-align: left;
+  white-space: normal;
+}
+.v-menu-item:hover,
+.v-menu .v-section-tab:hover {
+  background: var(--h-control-bg);
+}
+.v-menu-item[aria-current="page"],
+.v-menu-item[aria-expanded="true"],
+.v-menu .v-section-tab[data-active] {
+  background: var(--h-select);
+  color: var(--h-on-select);
+}
+/* Con un panel abierto, solo su botón queda marcado. */
+.v-menu:has([data-flyout-trigger][aria-expanded="true"])
+  :is(.v-menu-item, .v-section-tab):not([aria-expanded="true"]):is(
+    [aria-current="page"],
+    [data-active]
+  ) {
+  background: var(--h-control-bg);
+  color: var(--h-text);
+}
+.v-menu-item[aria-disabled="true"],
+.v-menu .v-section-tab[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: default;
+}
 .v-nav-name {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
-.v-nav-count {
-  color: var(--h-accent-ink);
+.v-menu-badge {
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  border-radius: var(--h-radius-pill);
+  background: var(--h-control-hover);
   font-size: var(--h-small);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
-.v-nav-star svg {
-  fill: currentColor;
-}
-.v-nav-heading {
+.v-menu-footer {
   flex: none;
-  position: relative;
-  height: 28px;
-  padding-left: 10px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--h-hair);
+}
+.v-account-link {
+  width: 100%;
+  height: auto;
+  min-height: 44px;
+  padding: 6px 8px;
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  color: var(--h-text-2);
-  font-size: var(--h-small);
-  font-weight: 500;
-}
-.v-sidebar-profiles {
-  flex: 0 1 auto;
-  min-height: calc(28px + var(--h-row-s));
-  position: relative;
-  display: flex;
-  flex-direction: column;
-}
-.v-sidebar-profile-list {
-  min-height: 0;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-/* «Hay más» arriba y abajo: sombra translúcida, el perfil de debajo se lee. */
-.v-sidebar-profiles .v-nav-heading::after,
-.v-sidebar-profiles::after {
-  content: "";
-  position: absolute;
-  z-index: 1;
-  inset-inline: 0;
-  height: 10px;
-  display: none;
-  pointer-events: none;
-}
-.v-sidebar-profiles .v-nav-heading::after {
-  top: 100%;
-  background: linear-gradient(to bottom, var(--h-border-strong), transparent);
-}
-.v-sidebar-profiles::after {
-  bottom: 0;
-  background: linear-gradient(to top, var(--h-border-strong), transparent);
-}
-.v-sidebar-profiles[data-more-above="true"] .v-nav-heading::after,
-.v-sidebar-profiles[data-more="true"]::after {
-  display: block;
+  gap: 10px;
+  text-align: left;
 }
 .v-account-link > span:first-child {
   display: flex;
 }
+.v-account-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  color: var(--h-text);
+  font: 550 14px / 1.3 var(--font-sans);
+}
+.v-account-text .v-nav-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.v-account-link[aria-current="page"] small {
+  color: var(--h-text);
+}
+.v-account-text small {
+  color: var(--h-text-2);
+  font-weight: 450;
+}
 .v-sidebar .v-avatar {
-  width: 22px;
-  height: 22px;
-  margin: 0 -2px 0 -3px;
+  width: 28px;
+  height: 28px;
+  margin: 0;
   flex: none;
   border-radius: var(--h-radius-s);
   background: var(--h-muted);
   color: var(--h-text);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 650;
 }
-.v-sidebar--collapsed .v-nav-item {
-  position: relative;
+.v-rail .v-account-link {
+  width: 44px;
   padding: 0;
   justify-content: center;
-}
-.v-sidebar--collapsed .v-avatar {
-  margin: 0;
-}
-.v-sidebar--collapsed .v-nav-count {
-  position: absolute;
-  top: 3px;
-  right: 4px;
 }
 
 /* reloj de la carrera, en todas las secciones menos Inicio */
@@ -316,7 +432,11 @@
 .v-mini-go:hover:not(:disabled) {
   background: color-mix(in oklch, var(--h-tone), black 26%);
 }
-.v-sidebar--collapsed .v-mini .h-fill-band {
+.v-rail .v-mini {
+  width: 44px;
+  margin: 0;
+}
+.v-rail .v-mini .h-fill-band {
   min-height: 36px;
   padding: 1px;
   justify-content: center;
@@ -331,58 +451,13 @@
   isolation: isolate;
   min-width: 0;
   min-height: 0;
-  margin: 0 8px 8px 0;
+  margin: 0 10px 10px 0;
   display: flex;
   flex-direction: column;
   overflow: hidden;
   border: 1px solid var(--h-border);
   border-radius: var(--h-radius-panel);
   background: var(--h-panel);
-}
-.v-section-bar {
-  flex: none;
-  height: 38px;
-  padding: 0 var(--h-gutter);
-  display: flex;
-  align-items: center;
-  gap: 20px;
-  border-bottom: 1px solid var(--h-hair);
-}
-.v-section-bar:not(:has(.v-siblings, [role="tab"])) {
-  display: none;
-}
-.v-shell .v-section-tabs-slot {
-  margin-left: 0;
-  -webkit-app-region: no-drag;
-}
-.v-shell .v-section-tab {
-  height: 38px;
-  color: var(--h-text-2);
-  font-size: var(--h-body);
-  font-weight: 500;
-}
-.v-shell .v-section-tab:hover,
-.v-shell .v-section-tab[data-active] {
-  color: var(--h-text);
-}
-.v-shell .v-section-tab[data-active] {
-  font-weight: 600;
-}
-.v-shell .v-section-tab[data-active]::after {
-  background: var(--h-text);
-}
-.v-section-bar .v-section-tabs-more {
-  flex: none;
-  align-self: center;
-  min-width: 30px;
-  min-height: 28px;
-  padding: 0;
-  color: var(--h-text-2);
-  font-size: 18px;
-  line-height: 1;
-}
-.v-section-bar .v-section-tabs-more[hidden] {
-  display: none;
 }
 .v-shell-body {
   flex: 1;
@@ -401,16 +476,13 @@
 /* Las secciones sin rehacer miden su alto con `100vh - --topbar-h`: aquí dentro
    vale todo lo que el armazón ocupa de alto (barra, margen y borde). */
 .v-shell-main {
-  --topbar-h: 50px;
+  --topbar-h: 64px;
   position: relative;
   flex: 1;
   min-width: 0;
   min-height: 0;
   padding: 16px 20px 18px;
   overflow: auto;
-}
-.v-section-bar:has(.v-siblings, [role="tab"]) + .v-shell-body .v-shell-main {
-  --topbar-h: 88px;
 }
 .v-shell-main:has(.h-page) {
   padding: 14px var(--h-gutter) var(--h-gutter);
@@ -478,7 +550,30 @@
 .v-backdrop {
   background: var(--h-veil);
 }
-.v-sidebar-profile-icon {
-  display: inline-flex;
-  color: var(--app-color, inherit);
+/* con un panel flotante abierto, el contenido se apaga como en la maqueta */
+.v-shell:has(.v-menu [data-flyout-trigger][aria-expanded="true"])
+  .v-content-stack {
+  opacity: 0.35;
+}
+/* A 720 de alto no sobra nada: barra más baja y menos margen. */
+@media (max-height: 759px) {
+  .v-shell {
+    --h-topbar: 44px;
+  }
+  .v-shell-main:has(.h-page) {
+    padding-block: 12px;
+  }
+}
+/* El lienzo de Studio recupera en margen el ancho que se lleva la tira. */
+.v-shell:has(.v-studio-focus-layout[data-view="canvas"]) {
+  --h-menu: 224px;
+}
+.v-shell:has(.v-studio-focus-layout[data-view="canvas"]) .v-shell-column {
+  margin-right: 4px;
+}
+/* A 1280 el margen lateral vuelve a 20: con 24 Estrategia se sale. */
+@media (max-width: 1359px) {
+  .v-shell {
+    --h-gutter: 20px;
+  }
 }

@@ -19,8 +19,8 @@ async function checkControlBorders(page: Page, base: string) {
     {
       scene: "launcher-base",
       buttons: [
-        [/Nuevo perfil$/, "rgb(122, 112, 115)", "rgba(255, 255, 255, 0.12)"],
-        [/^Editar perfil$/, "rgb(122, 112, 115)", "rgba(255, 255, 255, 0.12)"],
+        [/Nuevo perfil$/, "rgb(122, 112, 115)", "rgba(0, 0, 0, 0)"],
+        [/^Editar perfil$/, "rgb(122, 112, 115)", "rgba(0, 0, 0, 0)"],
       ],
     },
     {

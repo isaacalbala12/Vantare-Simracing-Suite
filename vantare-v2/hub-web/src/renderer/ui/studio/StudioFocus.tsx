@@ -5,6 +5,7 @@ import { canvasText } from "../../i18n/studio-canvas";
 import { useStudioFocus } from "../../screens/studio/focus";
 import { Button } from "../Button";
 import { Callout } from "../Data";
+import { useNarrow } from "../useNarrow";
 import { ActionNotice } from "./ActionNotice";
 import { CanvasStage } from "./CanvasStage";
 import { CatalogDialog } from "./CatalogDialog";
@@ -36,11 +37,14 @@ export function StudioFocus() {
   const navigate = useUi((value) => value.navigate);
   const canvasSidebar = useUi((value) => value.canvasSidebar);
   const listCollapsed = useUi((value) => value.studioListCollapsed);
+  // El menú de sección se pliega para el lienzo y, sin sitio, en todo Studio.
+  const tight = useNarrow(1359);
+  const folds = state.canvasMode || tight;
   useEffect(() => {
-    if (!state.canvasMode) return;
+    if (!folds) return;
     canvasSidebar(true);
     return () => canvasSidebar(false);
-  }, [state.canvasMode, canvasSidebar]);
+  }, [folds, canvasSidebar]);
   return (
     <div className="v-studio-focus">
       <div

@@ -332,7 +332,7 @@ export async function checkStudioCanvas(
             assert.ok(
               Math.round((plane.width / 1920) * 10000) / 100 >=
                 (sidebar === "closed" ? (width === 1440 ? 60.42 : 52.08) : 40),
-              "fit stays legible",
+              `fit stays legible ${width} ${sidebar} ${(plane.width / 19.2).toFixed(2)} vw=${viewport.width}x${viewport.height}`,
             );
             assert.ok(
               Math.abs(

@@ -103,7 +103,7 @@ export async function checkCommandPalette(
     );
     assert.equal(
       await page
-        .locator('.v-sidebar [aria-current="page"]')
+        .locator('.v-rail [aria-current="page"]')
         .getAttribute("data-nav"),
       "settings",
       "Lanzar no cambia de sección: el progreso sale en el menú",

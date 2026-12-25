@@ -1,4 +1,3 @@
-import { Menu } from "@base-ui/react/menu";
 import { Tabs } from "@base-ui/react/tabs";
 import {
   createContext,
@@ -11,7 +10,7 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
-import { Glyph } from "../assets/icons/Glyph";
+import { Glyph, type GlyphName } from "../assets/icons/Glyph";
 import { shellText } from "../i18n/shell.es";
 import { IconButton } from "../ui/Button";
 
@@ -21,7 +20,43 @@ export interface SectionTab {
   visible: boolean;
   ariaDisabled?: boolean;
   description?: string;
+  /** Al pulsarla ya elegida abre su panel flotante. */
+  flyout?: boolean;
 }
+/** Icono de cada apartado; sin él, solo el nombre. */
+const icons: Record<string, GlyphName> = {
+  upcoming: "clock",
+  calendar: "calendar",
+  mine: "flag",
+  events: "signpost",
+  profiles: "folder",
+  applications: "sliders-horizontal",
+  studio: "layers",
+  workshop: "pencil",
+  plan: "route",
+  data: "chart-line",
+  live: "play",
+  account: "user",
+  general: "sliders-horizontal",
+  appearance: "eye",
+  performance: "gauge",
+  shortcuts: "keyboard",
+  updates: "refresh-cw",
+  privacy: "shield",
+  diagnostics: "triangle-alert",
+  circuit: "route",
+  board: "clipboard-check",
+  season: "calendar",
+  summary: "layers",
+  report: "triangle-alert",
+  questionnaires: "clipboard-check",
+  community: "headphones",
+  triage: "check",
+  recordings: "folder",
+  laps: "clock",
+  compare: "chart-line",
+  map: "route",
+};
 
 const Context = createContext<
   | {
@@ -33,6 +68,8 @@ const Context = createContext<
       setRail: (node: HTMLDivElement | null) => void;
       setRailActive: (active: boolean) => void;
       setRailHidden: (hidden: boolean) => void;
+      flyout: string | undefined;
+      setFlyout: (flyout: string | undefined) => void;
     }
   | undefined
 >(undefined);
@@ -42,6 +79,7 @@ export function SectionChromeProvider({ children }: { children: ReactNode }) {
   const [rail, setRail] = useState<HTMLDivElement | null>(null);
   const [railActive, setRailActive] = useState(false);
   const [railHidden, setRailHidden] = useState(false);
+  const [flyout, setFlyout] = useState<string>();
   const value = useMemo(
     () => ({
       tabs,
@@ -52,8 +90,10 @@ export function SectionChromeProvider({ children }: { children: ReactNode }) {
       setRail,
       setRailActive,
       setRailHidden,
+      flyout,
+      setFlyout,
     }),
-    [tabs, rail, railActive, railHidden],
+    [tabs, rail, railActive, railHidden, flyout],
   );
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }
@@ -90,65 +130,12 @@ export function SectionChrome({
     };
   }, [active, hidden, setActive, setHidden]);
   const visibleTabs = tabs?.filter((tab) => tab.visible) ?? [];
-  const tabList = useRef<HTMLDivElement>(null);
-  // Issue 2896: pestañas que no caben enteras; el menú «⋯» las ofrece al ratón.
-  const [clipped, setClipped] = useState<readonly string[]>([]);
-  const chosen = useRef<HTMLElement | null>(null);
-  // The selected tab is revealed when the selection or the row width changes
-  // (menu, keyboard, sidebar rail links, search, window or sidebar resize),
-  // never on a scroll: a scroll is the user (or a click) reaching another tab.
-  const selected = useRef(activeTab);
-  const width = useRef<number>(undefined);
-  useLayoutEffect(() => {
-    selected.current = activeTab;
-    if (activeTab)
-      revealClipped(document.getElementById(sectionTabId(activeTab)));
-  }, [activeTab]);
-  useLayoutEffect(() => {
-    if (!targets.tabs || !tabs?.length) return;
-    const list = tabList.current;
-    if (!list || typeof ResizeObserver === "undefined") return;
-    // Keep clipped tabs in the keyboard order; focusing one scrolls it fully into view.
-    const observedTabs = list.querySelectorAll('[role="tab"]');
-    const update = () => {
-      const bounds = list.getBoundingClientRect();
-      const next: string[] = [];
-      for (const tab of observedTabs) {
-        const box = tab.getBoundingClientRect();
-        // 1 px of slack: with fractional zoom (90 %, 110 %, Windows 125 %) the
-        // scroll snaps to device pixels and a whole tab can sit ~0.5 px out.
-        const out = box.left < bounds.left - 1 || box.right > bounds.right + 1;
-        tab.toggleAttribute("data-clipped", out);
-        const id = tab.getAttribute("data-tab-id");
-        if (out && id) next.push(id);
-      }
-      setClipped((current) =>
-        current.join(" ") === next.join(" ") ? current : next,
-      );
-      return bounds.width;
-    };
-    const resize = () => {
-      const current = update();
-      if (current === width.current) return;
-      width.current = current;
-      if (selected.current)
-        revealClipped(document.getElementById(sectionTabId(selected.current)));
-    };
-    const observer = new ResizeObserver(resize);
-    observer.observe(list);
-    for (const tab of observedTabs) observer.observe(tab);
-    list.addEventListener("scroll", update, { passive: true });
-    resize();
-    return () => {
-      observer.disconnect();
-      list.removeEventListener("scroll", update);
-    };
-  }, [targets.tabs, tabs]);
-  const hiddenTabs = visibleTabs.filter((tab) => clipped.includes(tab.id));
-  // «Más pestañas de Ajustes»: el nombre de la pantalla es su título de sección.
-  const moreLabel = title
-    ? shellText.moreSectionTabs(title)
-    : shellText.sectionTabs;
+  // Si la pestaña ya estaba elegida al apretar: con `activateOnFocus` el clic
+  // llega cuando ya lo está.
+  const pressed = useRef<boolean>(undefined);
+  const { setFlyout } = targets;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: cambiar de pestaña cierra el panel.
+  useLayoutEffect(() => setFlyout(undefined), [activeTab, setFlyout]);
   return (
     <>
       {targets.tabs && visibleTabs.length
@@ -163,99 +150,67 @@ export function SectionChrome({
                   onTabChange?.(value);
               }}
               className="v-section-tabs"
+              orientation="vertical"
             >
               <Tabs.List
-                ref={tabList}
                 activateOnFocus
                 className="v-section-tab-list"
                 aria-label={title ?? shellText.sectionTabs}
-                onFocusCapture={(event) => {
-                  if (event.target instanceof HTMLElement)
-                    event.target.closest('[role="tab"]')?.scrollIntoView?.({
-                      block: "nearest",
-                      inline: "nearest",
-                    });
-                }}
               >
-                {visibleTabs.map((tab) => (
-                  <Fragment key={tab.id}>
-                    <Tabs.Tab
-                      aria-disabled={tab.ariaDisabled || undefined}
-                      aria-describedby={
-                        tab.description
-                          ? `${sectionTabId(tab.id)}-description`
-                          : undefined
-                      }
-                      title={tab.description}
-                      value={tab.id}
-                      data-tab-id={tab.id}
-                      className="v-section-tab"
-                      id={sectionTabId(tab.id)}
-                      aria-controls={
-                        activeTab === tab.id
-                          ? sectionPanelId(tab.id)
-                          : undefined
-                      }
-                    >
-                      {tab.etiqueta}
-                    </Tabs.Tab>
-                    {tab.description && (
-                      <span
-                        className="v-sr-only"
-                        id={`${sectionTabId(tab.id)}-description`}
-                      >
-                        {tab.description}
-                      </span>
-                    )}
-                  </Fragment>
-                ))}
-              </Tabs.List>
-              {/* Fuera de la tablist: una tablist solo contiene pestañas. */}
-              <Menu.Root
-                modal={false}
-                onOpenChange={(open) => {
-                  if (open) chosen.current = null;
-                }}
-              >
-                <Menu.Trigger
-                  className="v-button v-button--ghost v-section-tabs-more"
-                  aria-label={moreLabel}
-                  title={moreLabel}
-                  hidden={!hiddenTabs.length}
-                >
-                  <span aria-hidden="true">{shellText.moreSymbol}</span>
-                </Menu.Trigger>
-                <Menu.Portal>
-                  <Menu.Positioner
-                    className="v-positioner"
-                    align="end"
-                    sideOffset={6}
-                  >
-                    <Menu.Popup
-                      className="v-popup v-section-tabs-menu"
-                      aria-label={moreLabel}
-                      // The chosen tab receives focus, so it scrolls into view.
-                      finalFocus={() => chosen.current ?? true}
-                    >
-                      {hiddenTabs.map((tab) => (
-                        <Menu.Item
-                          key={tab.id}
-                          className="v-option"
-                          disabled={tab.ariaDisabled}
-                          onClick={() => {
-                            chosen.current = document.getElementById(
-                              sectionTabId(tab.id),
+                {visibleTabs.map((tab) => {
+                  const icon = icons[tab.id];
+                  return (
+                    <Fragment key={tab.id}>
+                      <Tabs.Tab
+                        aria-disabled={tab.ariaDisabled || undefined}
+                        aria-describedby={
+                          tab.description
+                            ? `${sectionTabId(tab.id)}-description`
+                            : undefined
+                        }
+                        aria-haspopup={tab.flyout ? "dialog" : undefined}
+                        aria-expanded={
+                          tab.flyout ? targets.flyout === tab.id : undefined
+                        }
+                        title={tab.description}
+                        value={tab.id}
+                        data-tab-id={tab.id}
+                        data-flyout-trigger={tab.flyout ? tab.id : undefined}
+                        className="v-section-tab"
+                        id={sectionTabId(tab.id)}
+                        aria-controls={
+                          activeTab === tab.id
+                            ? sectionPanelId(tab.id)
+                            : undefined
+                        }
+                        onPointerDown={() => {
+                          pressed.current = activeTab === tab.id;
+                        }}
+                        onClick={() => {
+                          const was = pressed.current ?? activeTab === tab.id;
+                          pressed.current = undefined;
+                          if (tab.flyout && was)
+                            targets.setFlyout(
+                              targets.flyout === tab.id ? undefined : tab.id,
                             );
-                            onTabChange?.(tab.id);
-                          }}
+                        }}
+                      >
+                        {icon && <Glyph name={icon} />}
+                        <span className="v-nav-name">{tab.etiqueta}</span>
+                        {tab.flyout && <Glyph name="chevron-right" size={15} />}
+                      </Tabs.Tab>
+                      {tab.description && (
+                        <span
+                          className="v-sr-only"
+                          id={`${sectionTabId(tab.id)}-description`}
                         >
-                          {tab.etiqueta}
-                        </Menu.Item>
-                      ))}
-                    </Menu.Popup>
-                  </Menu.Positioner>
-                </Menu.Portal>
-              </Menu.Root>
+                          {tab.description}
+                        </span>
+                      )}
+                    </Fragment>
+                  );
+                })}
+              </Tabs.List>
             </Tabs.Root>,
             targets.tabs,
           )
@@ -263,15 +218,6 @@ export function SectionChrome({
       {targets.rail && rail ? createPortal(rail, targets.rail) : null}
     </>
   );
-}
-/** Scrolls a clipped tab fully into the tab list, without moving the page. */
-function revealClipped(tab: HTMLElement | null) {
-  if (!tab?.hasAttribute("data-clipped")) return;
-  tab.scrollIntoView?.({
-    block: "nearest",
-    inline: "nearest",
-    container: "nearest",
-  } as ScrollIntoViewOptions);
 }
 const sectionTabId = (id: string) =>
   `hub-section-tab-${encodeURIComponent(id)}`;
@@ -326,6 +272,16 @@ export function SectionRailSlot({ fallback }: { fallback: ReactNode }) {
       <div hidden={chrome.railActive}>{fallback}</div>
     </>
   );
+}
+
+/** Panel flotante que abre una pestaña: quién lo pinta lo cierra con `close`. */
+export function useSectionFlyout(tab: string) {
+  // Sin armazón (una pantalla suelta) no hay pestaña que lo abra.
+  const chrome = useContext(Context);
+  return {
+    open: chrome?.flyout === tab,
+    close: () => chrome?.setFlyout(undefined),
+  };
 }
 
 /** The frame removes its rail only while the mounted screen explicitly opts out. */

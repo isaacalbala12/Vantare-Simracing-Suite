@@ -12,6 +12,10 @@
   justify-content: space-between;
   gap: 12px;
 }
+.v-testing-heading > button {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
 .v-testing-heading h1 {
   margin: 0;
   font-family: Rajdhani, sans-serif;
@@ -36,10 +40,6 @@
   }
   .v-testing-heading p {
     display: none;
-  }
-  .v-testing-heading > button {
-    white-space: nowrap;
-    flex-shrink: 0;
   }
 }
 .v-testing-toolbar {
@@ -224,33 +224,6 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
-/* GPUI Choice::Tabs: 13.5 px / 650, 14 px side padding, 4 px between options.
-   Keep the existing Settings chrome unchanged. */
-.v-section-tabs:has(> .v-section-tab-list[aria-label="Testing Center"]) {
-  display: flex;
-  align-items: center;
-}
-.v-section-tab-list[aria-label="Testing Center"] {
-  /* Match the reference group origin; the frame title is 9 px narrower in web. */
-  margin-inline-start: 9px;
-  width: max-content;
-  max-width: 100%;
-  height: 39px;
-  gap: 4px;
-  border-bottom: 1px solid var(--line-1);
-}
-.v-section-tab-list[aria-label="Testing Center"] .v-section-tab {
-  height: 38px;
-  padding-inline: 14px;
-  font-size: 13.5px;
-  font-weight: 650;
-}
-.v-section-tab-list[aria-label="Testing Center"]
-  .v-section-tab[data-active]::after {
-  left: 10px;
-  right: 10px;
-}
-
 /* The structured report keeps its optional fields side by side, as GPUI does. */
 .v-testing-compose .v-field {
   gap: 8px;

@@ -6,6 +6,7 @@
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { chromium, type Page } from "playwright-core";
+import { openRoadmap } from "./nav";
 import { collectPageFailures } from "./page-failures";
 import { webQaPreview } from "./web-qa";
 
@@ -113,10 +114,10 @@ async function shoot({ size, scheme, state, section, extra }: Job) {
     await page.locator('[data-nav="home"]').waitFor();
     await page.locator(`[data-nav="home"]`).click();
     await page.locator(".h-head h1").waitFor();
-    if (section === "roadmap") {
-      await page.locator('[data-nav="testing"]').click();
-      await page.locator(".v-siblings button").last().click();
-    } else if (section) await page.locator(`[data-nav="${section}"]`).click();
+    if (section === "roadmap") await openRoadmap(page);
+    else if (section === "testing")
+      await page.locator('[data-menu="testing"]').click();
+    else if (section) await page.locator(`[data-nav="${section}"]`).click();
     await page
       .locator(".v-shell-main .v-skeleton")
       .first()

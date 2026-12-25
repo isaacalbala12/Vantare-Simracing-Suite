@@ -8,15 +8,14 @@ import { resolve } from "node:path";
 import { chromium, type Page } from "playwright-core";
 import { analysisQaNow } from "../src/mock/analysis-scenes.ts";
 import { assertFits } from "./analysis-open.ts";
-import { toggleTheme } from "./nav.ts";
+import { sectionTab, tabReady, toggleTheme } from "./nav.ts";
 import { collectPageFailures } from "./page-failures";
 import { press, visible } from "./wait-for.ts";
 import { webQaPreview } from "./web-qa";
 
 const only = process.argv.find((a) => a.startsWith("--solo="))?.slice(7) ?? "";
 const output = resolve(process.argv[2] ?? "test-results/capturas-analisis");
-const tab = (page: Page, name: string) =>
-  press(page.getByRole("tab", { name, exact: true }));
+const tab = sectionTab;
 const list = async (page: Page) => {
   await tab(page, "Grabaciones");
   await visible(page.locator(".h-an-table tbody tr").first());
@@ -181,10 +180,7 @@ for (const size of sizes)
       try {
         await page.clock.setFixedTime(analysisQaNow);
         await page.goto(`${base}?escena=analysis-qa-${scene}`);
-        await visible(
-          page.getByRole("tab", { name: "Grabaciones", exact: true }),
-          8000,
-        );
+        await tabReady(page, "Grabaciones");
         if (scheme === "light") {
           await toggleTheme(page);
           await page.waitForFunction(

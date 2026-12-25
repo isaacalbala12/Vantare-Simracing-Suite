@@ -17,8 +17,10 @@ import {
   profileLimits,
 } from "../../../contract/generated/contract";
 import type { ResidentStepState } from "../../../contract/generated/launcher_resident";
+import { useSectionFlyout } from "../../app/SectionChrome";
 import { Glyph } from "../../assets/icons/Glyph";
 import { Icon, type IconName } from "../../assets/icons/Icon";
+import { frameText } from "../../i18n/frame";
 import { launcherText as text } from "../../i18n/launcher";
 import { actionText } from "../../i18n/launcher-actions";
 import { controlText } from "../../i18n/launcher-control";
@@ -27,6 +29,7 @@ import type { ResidentControlController } from "../../screens/launcher/resident-
 import { Button } from "../Button";
 import { Callout } from "../Data";
 import { MenuButton, Page, PageHead } from "../kit";
+import { FloatingPanel } from "../kit/Floating";
 import { Tooltip } from "../Layers";
 import { type ProfileCardAction, ProfileCardActions } from "./ProfileActions";
 import { colorApp, profileTint } from "./profileColor";
@@ -79,7 +82,10 @@ export function ProfileList({
   onLaunch,
   onEdit,
   onNew,
+  label,
 }: {
+  /** Nombre de la lista cuando hay dos a la vista (la del panel flotante). */
+  label?: string;
   view: LauncherView;
   current?: string;
   disabled: boolean;
@@ -91,7 +97,8 @@ export function ProfileList({
   onSelect: (id: string) => void;
   onLaunch?: (profile: LauncherProfile) => void;
   onEdit?: (id: string) => void;
-  onNew?: () => void;
+  /** `null` quita el botón: el panel flotante lo lleva arriba. */
+  onNew?: (() => void) | null;
 }) {
   const summary = (item: LauncherProfile) => {
     if (item.imported) return text.importedOrigin;
@@ -102,7 +109,10 @@ export function ProfileList({
     return text.summary(names.slice(0, 3), names.length - 3);
   };
   return (
-    <nav className="v-launcher-profiles" aria-label={text.yourProfiles}>
+    <nav
+      className="v-launcher-profiles"
+      aria-label={label ?? text.yourProfiles}
+    >
       {view.profiles.map((item) => {
         const row = (
           <button
@@ -169,13 +179,15 @@ export function ProfileList({
           </div>
         );
       })}
-      <Button
-        className="v-launcher-new"
-        disabled={!onNew || disabled || view.protected}
-        onClick={onNew}
-      >
-        {text.newProfile}
-      </Button>
+      {onNew !== null && (
+        <Button
+          className="v-launcher-new"
+          disabled={!onNew || disabled || view.protected}
+          onClick={onNew}
+        >
+          {text.newProfile}
+        </Button>
+      )}
     </nav>
   );
 }
@@ -226,6 +238,7 @@ export function LauncherProfiles({
   cardActions?: ReactNode;
 }) {
   const help = useId();
+  const flyout = useSectionFlyout("profiles");
   const rehearseButton = useRef<HTMLButtonElement>(null);
   const cancelledHere = useRef(false);
   const showCancel = !!(view.running || control?.cancelTarget);
@@ -314,8 +327,45 @@ export function LauncherProfiles({
     "trigger",
     "remove",
   ];
+  // Lo mismo que la lista de la pantalla; al elegir algo se cierra.
+  const closing =
+    <T extends unknown[]>(run?: (...args: T) => void) =>
+    (...args: T) => {
+      flyout.close();
+      run?.(...args);
+    };
   return (
     <div className="v-launcher-page v-launcher-fill">
+      <FloatingPanel
+        open={flyout.open}
+        onClose={flyout.close}
+        trigger="profiles"
+        title={frameText.profiles}
+        count={view.profiles.length}
+        action={
+          onNew && !pending && !view.running && !view.protected
+            ? { label: frameText.newProfile, run: closing(onNew) }
+            : undefined
+        }
+      >
+        <ProfileList
+          label={frameText.profilesPanel}
+          view={view}
+          current={profile?.id}
+          disabled={pending || view.running}
+          launchDisabled={
+            !!control?.busy || view.protected || pending || accepted
+          }
+          triggeredActions={(item, action) => {
+            if (action === "remove" || action === "duplicate") flyout.close();
+            onAction(item, action);
+          }}
+          onSelect={closing(onSelect)}
+          onLaunch={closing(onLaunch)}
+          onEdit={onEdit && closing(onEdit)}
+          onNew={null}
+        />
+      </FloatingPanel>
       <Page>
         <PageHead
           title={

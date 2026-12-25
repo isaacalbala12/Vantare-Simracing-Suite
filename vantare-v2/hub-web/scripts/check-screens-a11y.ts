@@ -126,9 +126,8 @@ const screens: Screen[] = [
     name: "Testing Center · Resumen",
     mock: "testing-tester-reference",
     prepare: async (page) => {
-      await mainNav(page)
-        .getByRole("button", { name: "Pruebas y novedades", exact: true })
-        .click();
+      await mainNav(page).locator('[data-nav="home"]').click();
+      await page.locator('[data-menu="testing"]').click();
       await page.locator(".v-testing-summary").waitFor();
     },
   },

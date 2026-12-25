@@ -191,7 +191,7 @@ it("opens on Vueltas and moves between the two tabs by keyboard", async () => {
   const laps = screen.getByRole("tab", { name: "Vueltas" });
   expect(laps.getAttribute("aria-selected")).toBe("true");
   laps.focus();
-  await userEvent.keyboard("{ArrowRight}");
+  await userEvent.keyboard("{ArrowDown}");
   expect(
     screen
       .getByRole("tab", { name: "Grabaciones" })

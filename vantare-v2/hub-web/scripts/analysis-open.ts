@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import type { Page } from "playwright-core";
 import { analysisText as at } from "../src/renderer/i18n/analysis.es.ts";
-import { foldMenu, toggleTheme } from "./nav.ts";
-import { press, visible } from "./wait-for.ts";
+import { foldMenu, sectionTab, tabReady, toggleTheme } from "./nav.ts";
 
 export type View = { width: number; height?: number; theme: "dark" | "light" };
 
@@ -16,7 +15,7 @@ export async function openAnalysis(
   await page.setViewportSize({ width, height });
   await page.goto(`${base}?escena=analysis-qa-${scene}`);
   if (width < 1280) await foldMenu(page);
-  await visible(page.getByRole("tab", { name: at.recordings, exact: true }));
+  await tabReady(page, at.recordings);
   if (theme === "light") {
     await toggleTheme(page);
     await page.waitForFunction(
@@ -25,8 +24,7 @@ export async function openAnalysis(
   }
 }
 
-export const toRecordings = (page: Page) =>
-  press(page.getByRole("tab", { name: at.recordings, exact: true }));
+export const toRecordings = (page: Page) => sectionTab(page, at.recordings);
 
 /** Nada se sale de lado y ninguna letra baja de 11 px. */
 export async function assertFits(page: Page, name: string) {

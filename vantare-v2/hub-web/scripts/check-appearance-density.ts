@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import type { Page } from "playwright-core";
+import { sectionTab } from "./nav.ts";
 
 export async function checkAppearanceDensity(original: Page, base: string) {
   const browser = original.context().browser();
@@ -15,9 +16,7 @@ export async function checkAppearanceDensity(original: Page, base: string) {
       try {
         await page.setViewportSize({ width, height });
         await page.goto(`${base}?escena=visual-dark:ajustes-con-diseno`);
-        await page
-          .getByRole("tab", { name: "Apariencia", exact: true })
-          .click();
+        await sectionTab(page, "Apariencia");
         await page
           .locator(".v-appearance-groups .v-setting-row")
           .first()
@@ -77,9 +76,7 @@ export async function checkAppearanceDensity(original: Page, base: string) {
                 await row.evaluate((node) => getComputedStyle(node).minHeight),
                 height < 820 ? "38px" : "44px",
               );
-            await page
-              .getByRole("tab", { name: "Atajos", exact: true })
-              .click();
+            await sectionTab(page, "Atajos");
             const shortcutDescriptions = page.locator(
               ".v-setting-row > div:first-child > p.v-muted",
             );
@@ -93,9 +90,7 @@ export async function checkAppearanceDensity(original: Page, base: string) {
                 await description.isVisible(),
                 "Appearance density must never hide shortcut warnings or scope text",
               );
-            await page
-              .getByRole("tab", { name: "Apariencia", exact: true })
-              .click();
+            await sectionTab(page, "Apariencia");
             await groups.waitFor();
           }
         }

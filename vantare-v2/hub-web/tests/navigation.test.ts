@@ -139,7 +139,9 @@ it("the menu always names the same six sections", () => {
     "Análisis",
   ]);
   expect(menuEntry("engineer")).toBe("strategy");
-  expect(menuEntry("roadmap")).toBe("testing");
+  // Novedades y Pruebas son apartados de Inicio.
+  expect(menuEntry("roadmap")).toBe("home");
+  expect(menuEntry("testing")).toBe("home");
   expect(menuEntry("home")).toBe("home");
 });
 it("says why a section stays closed, and never opens it without the right", () => {

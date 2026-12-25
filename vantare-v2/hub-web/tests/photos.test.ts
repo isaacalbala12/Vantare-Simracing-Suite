@@ -24,11 +24,7 @@ import {
   photoUrl,
   photoWidth,
 } from "../src/contract/photos-bridge";
-import {
-  isHostMessage,
-  isUiMessage,
-  postHostMessageToRenderer,
-} from "../src/contract/validation";
+import { isHostMessage, isUiMessage } from "../src/contract/validation";
 import { folderLimits, readFolder } from "../src/main/photos/folder";
 import { imageSize } from "../src/main/photos/image";
 import { photos } from "../src/main/photos/photos";
@@ -378,12 +374,10 @@ describe("lo que cruza", () => {
   it("la pantalla ni pide ni recibe la carpeta de LMU", () => {
     const ask = { kind: "photosFolderRequest" };
     const answer = { kind: "photosFolder", path: "C:\\Juegos\\LMU" };
-    expect(isUiMessage(ask)).toBe(true);
+    // Fuera del contrato de la pantalla: si llegara por ahí, se rechaza.
+    expect(isUiMessage(ask)).toBe(false);
     expect(isRendererMessage(ask)).toBe(false);
-    expect(isHostMessage(answer)).toBe(true);
-    const post = vi.fn();
-    postHostMessageToRenderer(answer as never, post);
-    expect(post).not.toHaveBeenCalled();
+    expect(isHostMessage(answer)).toBe(false);
   });
   it("las peticiones de la pantalla son cerradas", () => {
     expect(isPhotosRequest({ op: "show", key: "perfil:pro" })).toBe(true);

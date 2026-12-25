@@ -117,7 +117,6 @@ export function isRendererMessage(value: unknown): value is Exclude<
       | "ready"
       | "pickedExecutable"
       | "pickedStrategyFile"
-      | "photosFolderRequest"
       | "reviewContentRequest"
       | "reviewDecision";
   }

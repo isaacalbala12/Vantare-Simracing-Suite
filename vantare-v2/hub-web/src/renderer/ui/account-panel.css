@@ -391,12 +391,6 @@
   background: transparent;
   color: var(--text-2);
 }
-.v-sidebar--collapsed .v-sidebar-footer .v-account-link[aria-current="page"] {
-  background: var(--bg-sidebar);
-  border-color: var(--line-2);
-  border-radius: 10px;
-}
-
 .v-account-identity > .v-account-pill {
   align-self: flex-start;
   margin-top: 8px;

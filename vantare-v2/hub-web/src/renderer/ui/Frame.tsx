@@ -1,10 +1,10 @@
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { SectionRailSlot, SectionTabsSlot } from "../app/SectionChrome";
+import { Mark } from "../assets/brand/Mark";
 import { Glyph, type GlyphName } from "../assets/icons/Glyph";
 import { Icon, type IconName } from "../assets/icons/Icon";
 import { shellText } from "../i18n/shell.es";
 import { IconButton } from "./Button";
-import { Segmented } from "./Forms";
 import { TrackedCaps } from "./TrackedCaps";
 import "./kit/kit.css";
 import "./frame.css";
@@ -22,6 +22,7 @@ export function TitleBar({
 }) {
   return (
     <header className="h v-titlebar">
+      <Mark />
       {navigation && <div className="v-titlebar-navigation">{navigation}</div>}
       <div className="v-titlebar-actions">
         {status}
@@ -58,22 +59,46 @@ export interface NavItem {
   /** Cosas que te necesitan en esa sección. */
   count?: number;
 }
-function NavButton({
+/** Apartado del menú de una sección que no sale de sus pestañas (Inicio). */
+export interface MenuItem extends Omit<NavItem, "id"> {
+  id: string;
+  current?: boolean;
+  /** Abre un panel flotante: identidad de ese panel y si está abierto. */
+  flyout?: { id: string; open: boolean };
+  run: () => void;
+}
+/** Flechas arriba y abajo, Inicio y Fin entre los botones de una lista. */
+function arrows(event: React.KeyboardEvent<HTMLElement>, selector: string) {
+  if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+  const buttons = Array.from(
+    event.currentTarget.querySelectorAll<HTMLButtonElement>(selector),
+  );
+  const index = buttons.indexOf(event.target as HTMLButtonElement);
+  if (index < 0) return;
+  event.preventDefault();
+  const next =
+    event.key === "Home"
+      ? 0
+      : event.key === "End"
+        ? buttons.length - 1
+        : (index + (event.key === "ArrowDown" ? 1 : -1) + buttons.length) %
+          buttons.length;
+  buttons[next]?.focus();
+}
+function RailButton({
   item,
   active,
-  collapsed,
   tabIndex,
+  expanded,
   onFocus,
   onSelect,
-  children,
 }: {
   item: NavItem;
   active: boolean;
-  collapsed: boolean;
   tabIndex?: number;
+  expanded?: boolean;
   onFocus?: () => void;
   onSelect: (id: string) => void;
-  children?: ReactNode;
 }) {
   return (
     <button
@@ -81,51 +106,92 @@ function NavButton({
       className="v-nav-item"
       data-nav={item.id}
       aria-current={active ? "page" : undefined}
-      aria-label={
-        collapsed
-          ? [item.label, item.count].filter(Boolean).join(" ")
-          : undefined
-      }
+      aria-expanded={expanded}
+      aria-label={[item.label, item.count].filter(Boolean).join(" ")}
       aria-disabled={item.locked ? true : undefined}
-      title={item.locked ?? (collapsed ? item.label : undefined)}
+      title={item.locked ?? item.label}
       tabIndex={tabIndex}
       onFocus={onFocus}
       onClick={() => {
         if (!item.locked) onSelect(item.id);
       }}
     >
-      {children ?? <Glyph name={item.glyph} />}
-      {!collapsed && <span className="v-nav-name">{item.label}</span>}
-      {item.count ? " " : null}
-      {!collapsed && item.locked && <Glyph name="lock" size={13} />}
+      <Glyph name={item.glyph} size={18} />
       {!!item.count && <span className="v-nav-count">{item.count}</span>}
     </button>
   );
 }
+interface Account {
+  label: string;
+  name: string;
+  plan: string;
+  avatar: ReactNode;
+}
+function AccountLink({
+  account,
+  active,
+  folded,
+  onSelect,
+}: {
+  account: Account;
+  active: boolean;
+  folded: boolean;
+  onSelect: (id: string) => void;
+}) {
+  return (
+    <button
+      type="button"
+      className="v-nav-item v-account-link"
+      data-nav="account"
+      aria-current={active ? "page" : undefined}
+      aria-label={folded ? account.label : undefined}
+      title={folded ? account.name : undefined}
+      onClick={() => onSelect("account")}
+    >
+      <span aria-hidden={!folded}>{account.avatar}</span>
+      {!folded && (
+        <span className="v-account-text">
+          <span className="v-nav-name">{account.name}</span>{" "}
+          <small>{account.plan}</small>
+        </span>
+      )}
+    </button>
+  );
+}
+/** Tira de iconos y menú de la sección. Plegado, el menú se abre flotando. */
 export function Sidebar({
   label,
   items,
   footer,
   active,
+  current,
   collapsed,
+  floating,
+  onFloating,
   onSelect,
   search,
-  profiles,
+  title,
+  entries,
   launch,
   account,
 }: {
   label: string;
   items: NavItem[];
   footer: NavItem[];
+  /** Icono marcado. */
   active: string;
+  /** Pantalla abierta: la cuenta no tiene icono propio. */
+  current: string;
   collapsed: boolean;
+  floating: boolean;
+  onFloating: (open: boolean) => void;
   onSelect: (id: string) => void;
   search: { label: string; shortcut: string; run: () => void };
-  profiles?: ReactNode;
-  launch?: ReactNode;
-  account: { label: string; name: string; plan: string; avatar: ReactNode };
+  title: string;
+  entries?: MenuItem[];
+  launch?: (collapsed: boolean) => ReactNode;
+  account: Account;
 }) {
-  const nav = useRef<HTMLElement>(null);
   const ids = items.map((item) => item.id);
   const [cursor, setCursor] = useState({ active, id: active });
   const focused =
@@ -134,233 +200,151 @@ export function Sidebar({
       : ids.includes(active)
         ? active
         : ids[0];
-  // Un solo salto de tabulador para las secciones; dentro, con las flechas.
-  function navigate(event: React.KeyboardEvent<HTMLElement>) {
-    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
-    const buttons = Array.from(
-      nav.current?.querySelectorAll<HTMLButtonElement>(
-        ".v-nav-sections > [data-nav]",
-      ) ?? [],
-    );
-    const index = buttons.indexOf(event.target as HTMLButtonElement);
-    if (index < 0) return;
-    event.preventDefault();
-    const next =
-      event.key === "Home"
-        ? 0
-        : event.key === "End"
-          ? buttons.length - 1
-          : (index + (event.key === "ArrowDown" ? 1 : -1) + buttons.length) %
-            buttons.length;
-    const target = buttons[next];
-    if (target) {
-      setCursor({ active, id: target.dataset.nav ?? active });
-      target.focus();
-    }
+  function choose(id: string) {
+    // Plegado, el icono de la sección abierta enseña sus apartados.
+    if (collapsed && id === active) onFloating(!floating);
+    else onSelect(id);
   }
+  const shown = !collapsed || floating;
   return (
     <nav
       aria-label={label}
       className={`h v-sidebar${collapsed ? " v-sidebar--collapsed" : ""}`}
-      ref={nav}
-      onKeyDown={navigate}
+      data-floating={(collapsed && floating) || undefined}
     >
-      <div className="v-nav-sections">
-        {items.map((item) => (
-          <NavButton
-            key={item.id}
-            item={item}
-            active={active === item.id}
-            collapsed={collapsed}
-            tabIndex={focused === item.id ? 0 : -1}
-            onFocus={() => setCursor({ active, id: item.id })}
-            onSelect={onSelect}
-          />
-        ))}
-      </div>
-      <hr />
-      <button
-        type="button"
-        className="v-nav-item"
-        data-command-trigger=""
-        aria-label={collapsed ? search.label : undefined}
-        title={collapsed ? `${search.label} (${search.shortcut})` : undefined}
-        aria-haspopup="dialog"
-        onClick={search.run}
+      <div
+        className="v-rail"
+        role="toolbar"
+        aria-label={label}
+        aria-orientation="vertical"
+        onKeyDown={(event) => arrows(event, ".v-rail-sections > [data-nav]")}
       >
-        <Glyph name="search" />
-        {!collapsed && (
-          <>
-            <span className="v-nav-name">{search.label}</span>{" "}
-            <kbd>{search.shortcut}</kbd>
-          </>
-        )}
-      </button>
-      <hr />
-      {!collapsed && profiles}
-      <div className="v-sidebar-footer">
-        {launch}
-        {footer.map((item) => (
-          <NavButton
-            key={item.id}
-            item={item}
-            active={active === item.id}
-            collapsed={collapsed}
-            onSelect={onSelect}
-          />
-        ))}
-        <button
-          type="button"
-          className="v-nav-item v-account-link"
-          data-nav="account"
-          aria-current={active === "account" ? "page" : undefined}
-          aria-label={collapsed ? account.label : undefined}
-          onClick={() => onSelect("account")}
-        >
-          <span aria-hidden={!collapsed}>{account.avatar}</span>
-          {!collapsed && (
+        <div className="v-rail-sections">
+          {items.map((item) => (
+            <RailButton
+              key={item.id}
+              item={item}
+              active={active === item.id}
+              expanded={collapsed && active === item.id ? floating : undefined}
+              tabIndex={focused === item.id ? 0 : -1}
+              onFocus={() => setCursor({ active, id: item.id })}
+              onSelect={choose}
+            />
+          ))}
+        </div>
+        <div className="v-rail-end">
+          {collapsed && (
             <>
-              <span className="v-nav-name">{account.name}</span>{" "}
-              <small>{account.plan}</small>
+              <button
+                type="button"
+                className="v-nav-item"
+                data-command-trigger=""
+                aria-label={search.label}
+                title={`${search.label} (${search.shortcut})`}
+                aria-haspopup="dialog"
+                onClick={search.run}
+              >
+                <Glyph name="search" size={18} />
+              </button>
+              {launch?.(true)}
             </>
           )}
-        </button>
+          {footer.map((item) => (
+            <RailButton
+              key={item.id}
+              item={item}
+              active={active === item.id}
+              onSelect={choose}
+            />
+          ))}
+          {collapsed && (
+            <AccountLink
+              account={account}
+              active={current === "account"}
+              folded
+              onSelect={onSelect}
+            />
+          )}
+        </div>
       </div>
-    </nav>
-  );
-}
-/** Perfiles del menú: pulsar uno lo abre en el Lanzador. */
-export function SidebarProfiles({
-  label,
-  add,
-  profiles,
-  selected,
-}: {
-  label: string;
-  add: { label: string; run: () => void };
-  profiles: {
-    id: string;
-    name: string;
-    label: string;
-    favorite?: string;
-    /** Color del icono: el de la aplicación que manda en el Lanzador. */
-    tint?: string;
-    open: () => void;
-  }[];
-  selected?: string;
-}) {
-  const { list, more } = useMoreProfiles();
-  return (
-    <section
-      className="v-sidebar-profiles"
-      aria-label={label}
-      data-more={more.below ? "true" : undefined}
-      data-more-above={more.above ? "true" : undefined}
-    >
-      <div className="v-nav-heading">
-        <span>{label}</span>
-        <IconButton
-          size="sm"
-          variant="ghost"
-          label={add.label}
-          onClick={add.run}
-        >
-          <Glyph name="plus" size={15} />
-        </IconButton>
-      </div>
-      <div className="v-sidebar-profile-list" ref={list}>
-        {profiles.map((profile) => (
+      <div
+        className="v-menu"
+        role="toolbar"
+        aria-label={title}
+        aria-orientation="vertical"
+        data-shown={shown || undefined}
+        onClick={(event) => {
+          // Elegir un apartado cierra el menú flotante; las flechas, no.
+          if (
+            floating &&
+            event.target instanceof Element &&
+            event.target.closest(
+              '[role="tab"]:not([data-flyout-trigger]), .v-menu-item:not([data-flyout-trigger])',
+            )
+          )
+            onFloating(false);
+        }}
+        onKeyDown={(event) => arrows(event, ".v-menu-item")}
+      >
+        {!collapsed && (
           <button
             type="button"
-            className="v-nav-item v-sidebar-profile"
-            key={profile.id}
-            aria-label={profile.label}
-            data-on={selected === profile.id || undefined}
-            title={profile.name}
-            onClick={profile.open}
+            className="v-menu-search"
+            data-command-trigger=""
+            aria-haspopup="dialog"
+            onClick={search.run}
           >
-            <span className="v-sidebar-profile-icon" data-tint={profile.tint}>
-              <Glyph name="rocket" size={15} />
-            </span>
-            <span className="v-nav-name">{profile.name}</span>
-            {profile.favorite && (
-              <span className="v-nav-star" title={profile.favorite}>
-                <Glyph name="star" size={13} />
-              </span>
-            )}
+            <Glyph name="search" />
+            <span className="v-nav-name">{search.label}</span>{" "}
+            <kbd>{search.shortcut}</kbd>
           </button>
-        ))}
+        )}
+        <p className="v-menu-title">{title}</p>
+        <div className="v-menu-body">
+          {entries && (
+            <div className="v-menu-items">
+              {entries.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className="v-menu-item"
+                  data-menu={item.id}
+                  data-flyout-trigger={item.flyout?.id}
+                  aria-current={item.current ? "page" : undefined}
+                  aria-haspopup={item.flyout ? "dialog" : undefined}
+                  aria-expanded={item.flyout?.open}
+                  aria-disabled={item.locked ? true : undefined}
+                  title={item.locked}
+                  onClick={() => {
+                    if (!item.locked) item.run();
+                  }}
+                >
+                  <Glyph name={item.glyph} />
+                  <span className="v-nav-name">{item.label}</span>{" "}
+                  {item.locked && <Glyph name="lock" size={13} />}
+                  {!!item.count && (
+                    <span className="v-menu-badge">{item.count}</span>
+                  )}
+                  {item.flyout && <Glyph name="chevron-right" size={15} />}
+                </button>
+              ))}
+            </div>
+          )}
+          <SectionTabsSlot />
+        </div>
+        {!collapsed && (
+          <div className="v-menu-footer">
+            {launch?.(false)}
+            <AccountLink
+              account={account}
+              active={current === "account"}
+              folded={false}
+              onSelect={onSelect}
+            />
+          </div>
+        )}
       </div>
-    </section>
-  );
-}
-/**
- * Avisos de «hay más» de la lista de perfiles: `below` mientras se pueda bajar,
- * `above` cuando ya no se está arriba (issue 2649). Mide después de pintar.
- */
-function useMoreProfiles() {
-  const list = useRef<HTMLDivElement>(null);
-  const [more, setMore] = useState({ above: false, below: false });
-  useEffect(() => {
-    const node = list.current;
-    if (!node) return;
-    const update = () => {
-      const above = node.scrollTop > 1;
-      const below = node.scrollHeight - node.scrollTop - node.clientHeight > 1;
-      setMore((current) =>
-        current.above === above && current.below === below
-          ? current
-          : { above, below },
-      );
-    };
-    update();
-    node.addEventListener("scroll", update, { passive: true });
-    // jsdom (pruebas) no tiene ResizeObserver; el Hub sí.
-    const observer =
-      typeof ResizeObserver === "undefined"
-        ? undefined
-        : new ResizeObserver(update);
-    observer?.observe(node);
-    for (const child of Array.from(node.children)) observer?.observe(child);
-    window.addEventListener("resize", update);
-    return () => {
-      node.removeEventListener("scroll", update);
-      window.removeEventListener("resize", update);
-      observer?.disconnect();
-    };
-  });
-  return { list, more };
-}
-/** Selector provisional entre pantallas que ya son de la misma sección. */
-export function SiblingSwitch({
-  label,
-  value,
-  options,
-  onChange,
-}: {
-  label: string;
-  value: string;
-  options: { value: string; label: string }[];
-  onChange: (value: string) => void;
-}) {
-  return (
-    <div className="h v-siblings">
-      <Segmented
-        label={label}
-        value={value}
-        options={options}
-        onChange={onChange}
-      />
-    </div>
-  );
-}
-/** Lo de arriba del panel: apartados y pestañas de la sección. Sin nada, no ocupa. */
-export function SectionBar({ siblings }: { siblings?: ReactNode }) {
-  return (
-    <section className="v-section-bar" aria-label={shellText.sectionTabs}>
-      {siblings}
-      <SectionTabsSlot />
-    </section>
+    </nav>
   );
 }
 export function ContextRail({

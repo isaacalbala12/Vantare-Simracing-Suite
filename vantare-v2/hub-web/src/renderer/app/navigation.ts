@@ -95,8 +95,7 @@ export const menu: readonly {
   { id: "analysis", glyph: "chart-line", label: frameText.sections.analysis },
 ];
 /**
- * Pantallas de hoy que ya viven dentro de otra sección. Mientras no se rehagan,
- * el armazón pone un selector arriba para pasar de una a otra.
+ * Pantallas de hoy que viven dentro de otra sección; su nombre en el buscador.
  */
 const families: readonly { section: Section; label: string }[][] = [
   [
@@ -109,11 +108,13 @@ export function family(section: Section) {
     group.some((item) => item.section === section),
   );
 }
-/** Qué entrada del menú queda marcada en cada pantalla. */
+/** Qué icono queda marcado en cada pantalla. */
 export function menuEntry(section: Section): Section {
   // el Ingeniero es una pestaña de Estrategia, no una pantalla aparte
   if (section === "engineer") return "strategy";
-  return family(section)?.[0]?.section ?? section;
+  // Novedades y Pruebas son apartados de Inicio
+  if (family(section)) return "home";
+  return section;
 }
 /** Por qué una sección del menú no se abre; sin definir, se abre. */
 export type Closed = "beta" | "tester" | "blocked";

@@ -8,7 +8,7 @@
  */
 :root {
   /* letra */
-  --h-title: 24px;
+  --h-title: 20px;
   --h-heading: 14px;
   --h-body: 13px;
   --h-control: 12.5px;
@@ -16,20 +16,23 @@
   --h-tracking: -0.01em;
   --h-figures: -0.035em;
   /* medidas */
-  --h-topbar: 40px;
-  --h-nav: 212px;
-  --h-nav-folded: 56px;
-  --h-gutter: 20px;
+  --h-topbar: 52px;
+  --h-rail: 70px;
+  /* 280 de la maqueta a 1440; a 1280 cede sitio al contenido. */
+  --h-menu: clamp(232px, calc(30vw - 152px), 280px);
+  --h-gutter: 24px;
   --h-row: calc(46px * var(--density));
   --h-row-s: calc(34px * var(--density));
-  --h-button: calc(34px * var(--density));
+  --h-button: calc(36px * var(--density));
   --h-button-s: calc(28px * var(--density));
   --h-button-l: 44px;
-  --h-radius: 8px;
-  --h-radius-s: 7px;
-  --h-radius-l: 10px;
-  --h-radius-panel: 12px;
-  --h-radius-popup: 11px;
+  --h-radius: 13px;
+  --h-radius-s: 10px;
+  --h-radius-l: 15px;
+  --h-radius-panel: 18px;
+  --h-radius-popup: 18px;
+  --h-radius-float: 22px;
+  --h-radius-pill: 999px;
   /* movimiento: abrir 200, cerrar 120, grande 300; las pestañas, al instante */
   --h-short: 120ms;
   --h-medium: 200ms;
@@ -63,9 +66,15 @@
   /* Casi todos los acentos son claros: más oscuro, la letra blanca se lee. */
   --h-start: color-mix(in srgb, var(--accent-fill) 76%, black);
   --h-on-start: var(--text-on-accent);
+  --h-start-hover: color-mix(in srgb, var(--h-start) 92%, black);
+  /* Opción elegida del menú; el interruptor sigue el verde salvo en Vantare. */
+  --h-select: var(--h-start);
+  --h-on-select: var(--h-on-start);
+  --h-switch-on: var(--h-ok);
   --h-focus: var(--text-1);
 }
 [data-palette][data-scheme="dark"] {
+  --h-side: var(--surface-1);
   --h-panel: color-mix(in srgb, var(--bg-window) 45%, var(--surface-1));
   --h-card: var(--surface-1);
   --h-popover: var(--surface-2);
@@ -85,6 +94,7 @@
   --h-fill-ink: white;
 }
 [data-palette][data-scheme="light"] {
+  --h-side: white;
   --h-panel: color-mix(in srgb, var(--bg-window) 30%, white);
   --h-card: white;
   --h-popover: white;
@@ -107,25 +117,33 @@
   --h-start: var(--accent-fill);
 }
 
-/* Tema Vantare: los valores de la maqueta. */
+/* Tema Vantare: los valores de la maqueta (`hub-cristal`, sin cristal). */
+[data-palette="vantare"] {
+  /* burdeos; al pasar, un tono más claro */
+  --h-start: oklch(0.445 0.1587 17.8);
+  --h-start-hover: oklch(0.4963 0.1717 15.7);
+  --h-on-start: white;
+  --h-switch-on: var(--h-start);
+}
 [data-palette="vantare"][data-scheme="dark"] {
-  --h-bg: oklch(0.1466 0.0015 286.15);
-  --h-panel: oklch(0.1859 0.0017 286.15);
-  --h-card: oklch(0.2077 0.0018 286.15);
-  --h-popover: oklch(0.2431 0.0019 286.15);
-  --h-muted: oklch(0.3305 0.0023 286.15);
-  --h-text: oklch(0.9702 0.0006 286.15);
-  --h-text-2: oklch(0.683 0.006 286);
-  --h-border: color-mix(in srgb, white 8%, transparent);
-  --h-border-strong: color-mix(in srgb, white 12%, transparent);
-  --h-hair: color-mix(in srgb, white 6%, transparent);
-  --h-accent: oklch(0.654 0.232 28);
-  --h-accent-ink: oklch(0.701 0.186 25);
-  /* El rojo de la maqueta con letra blanca da 3,5:1; este da 4,5:1. */
-  --h-start: oklch(0.583 0.218 27.5);
+  --h-bg: oklch(0.2039 0.0025 248);
+  --h-side: oklch(0.2348 0.0041 264.5);
+  --h-panel: oklch(0.1583 0.0027 248);
+  --h-card: oklch(0.1959 0.0033 260);
+  --h-popover: oklch(0.2433 0.0041 264.5);
+  --h-muted: oklch(0.3305 0.004 264.5);
+  --h-text: oklch(0.9636 0.0027 106.4);
+  --h-text-2: oklch(0.69 0.004 264.5);
+  --h-border: color-mix(in srgb, white 7%, transparent);
+  --h-border-strong: color-mix(in srgb, white 14%, transparent);
+  --h-hair: color-mix(in srgb, white 7%, transparent);
+  --h-accent: oklch(0.577 0.2 18);
+  /* el burdeos como letra no se lee sobre negro: rosa */
+  --h-accent-ink: oklch(0.737 0.162 16.8);
 }
 [data-palette="vantare"][data-scheme="light"] {
-  --h-bg: oklch(0.971 0.001 106);
+  --h-bg: oklch(0.945 0.002 106);
+  --h-side: oklch(0.985 0.001 106);
   --h-panel: oklch(0.991 0.001 106);
   --h-muted: oklch(0.895 0.003 90);
   --h-text: oklch(0.235 0.003 90);
@@ -133,9 +151,8 @@
   --h-border: color-mix(in srgb, black 8.5%, transparent);
   --h-border-strong: color-mix(in srgb, black 12%, transparent);
   --h-hair: color-mix(in srgb, black 6.5%, transparent);
-  --h-accent: oklch(0.56 0.2 27);
-  --h-accent-ink: oklch(0.52 0.2 25);
-  --h-start: oklch(0.56 0.2 27);
+  --h-accent: oklch(0.496 0.17 16);
+  --h-accent-ink: oklch(0.445 0.159 17.8);
 }
 
 /*
@@ -144,6 +161,20 @@
  * parezcan otro programa. En hsl: hay código y pruebas que leen el color como
  * rgb. Se borra cuando no quede ninguna.
  */
+/* Lo antiguo pinta con los acentos de sus tokens: burdeos también. */
+[data-palette="vantare"] :is(.v-shell-column, .v-popup) {
+  --accent: var(--h-start);
+  --accent-fill: var(--h-start);
+  --accent-bright: var(--h-accent-ink);
+  --accent-tint: color-mix(in srgb, var(--h-start) 24%, transparent);
+  --text-on-accent: white;
+  --grad-button: linear-gradient(var(--h-start), var(--h-start));
+  --grad-button-hover: linear-gradient(
+    var(--h-start-hover),
+    var(--h-start-hover)
+  );
+  --grad-brand: var(--grad-button);
+}
 [data-palette="vantare"][data-scheme="dark"] :is(.v-shell-column, .v-popup) {
   --bg-base: hsl(240 3.3% 4.2%);
   --surface-1: hsl(240 1.9% 9.4%);

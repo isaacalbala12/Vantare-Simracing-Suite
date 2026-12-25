@@ -664,94 +664,6 @@ textarea.v-input:read-only {
   }
 }
 
-.v-section-tabs-slot {
-  flex: 1;
-  min-width: 0;
-  align-self: stretch;
-  margin-left: 12px;
-  overflow: hidden;
-  /* Issue 2854: el hueco libre de la barra arrastra la ventana; las pestañas y los
-     botones siguen siendo no-drag por sus propias reglas. */
-  -webkit-app-region: drag;
-  /* Issue 2896: el hueco entre pestañas se estrecha cuando falta sitio. */
-  container: section-tabs / inline-size;
-}
-.v-section-tabs,
-.v-section-tab-list {
-  height: 100%;
-  min-width: 0;
-}
-.v-section-tabs {
-  display: flex;
-  align-items: stretch;
-  gap: 6px;
-}
-.v-section-tab-list {
-  display: flex;
-  flex: 0 1 auto;
-  flex-wrap: nowrap;
-  gap: 20px;
-  overflow-x: auto;
-  /* Allow for fractional scrollWidth rounding when focusing the last tab. */
-  padding-inline-end: 1px;
-  /* Issue 2897: la lista es el offsetParent de sus pestañas. Base UI coloca la
-     pestaña elegida al montar sumando offsetLeft hasta la lista; sin esto suma
-     también la distancia de la lista a la ventana y, con la barra lateral
-     abierta, desplaza la lista 23 px y esconde «Cuenta». */
-  position: relative;
-}
-.v-section-tab {
-  position: relative;
-  flex: none;
-  height: 52px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--text-3);
-  font-family: var(--font-sans);
-  font-size: 13px;
-  font-weight: 400;
-  white-space: nowrap;
-  -webkit-app-region: no-drag;
-}
-.v-section-tab:hover {
-  color: var(--text-2);
-}
-.v-section-tab[data-clipped] {
-  opacity: 0;
-  pointer-events: none;
-}
-/* Issue 2896 (A1): con menos de 760 px de hueco, 16 px entre pestañas en todas
-   las pantallas. A 1280 caben las 8 de Ajustes; a 1440 sigue en 20 px. */
-@container section-tabs (width < 760px) {
-  .v-section-tab-list {
-    gap: 16px;
-  }
-}
-/* El menú puede asomar sobre la barra arrastrable: que reciba el clic. */
-.v-section-tabs-menu {
-  -webkit-app-region: no-drag;
-}
-.v-section-tab[data-active] {
-  color: var(--text-1);
-}
-.v-section-tab[data-active]::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 2px;
-  border-radius: 2px;
-  background: var(--grad-brand);
-}
-.v-sidebar--collapsed .v-sidebar-footer .v-badge {
-  display: none;
-}
-.v-sidebar--collapsed .v-sidebar-footer .v-content-stack {
-  gap: 2px;
-}
-
 .v-sr-only,
 .v-settings-search label {
   position: absolute;
@@ -1126,10 +1038,6 @@ textarea.v-input:read-only {
   min-height: 38px;
 }
 
-.v-section-tab[aria-disabled="true"] {
-  color: var(--text-3);
-  cursor: default;
-}
 .v-badge--dot {
   border: 0;
   border-radius: var(--radius-pill);

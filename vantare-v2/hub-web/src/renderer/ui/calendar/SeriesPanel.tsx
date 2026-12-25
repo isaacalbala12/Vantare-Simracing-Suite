@@ -33,11 +33,13 @@ import {
 import { CalendarBandControls } from "../CalendarBandControls";
 import { clock } from "../calendarDate";
 import { Switch } from "../Forms";
-import { Fill } from "../kit/Fill";
+import { Foto } from "../kit/Foto";
 import { classNames, dayName, hhmm, tierName } from "./format";
 import { LaunchButton } from "./LaunchButton";
 import { Phases } from "./Phases";
 import "./calendar.css";
+
+const decorative = "";
 
 export function SeriesPanel({
   schedule,
@@ -136,36 +138,44 @@ export function SeriesPanel({
   const left = chosen === undefined ? undefined : chosen - now;
   return (
     <section className="h-panel v-cal-panel" aria-label={text.panel.label}>
-      <Fill
-        color={raceText.color(series)}
-        progress={left === undefined ? 0 : 1 - left / 3_600_000}
-      >
-        <div className="v-cal-panel-title">
-          <h2>{series.name}</h2>
-          <small>
-            {[
-              name + (layout ? ` ${layout}` : ""),
-              classNames(series).join(", "),
-            ]
-              .filter(Boolean)
-              .join(", ")}
-          </small>
-          {series.source === "racecontrol" && (
-            <small>{text.panel.fallback}</small>
-          )}
-        </div>
-        {left !== undefined && (
-          <div className="v-cal-panel-clock">
-            <strong
-              role="timer"
-              aria-label={text.panel.toTrack(raceText.remaining(left))}
-            >
-              {countdown(left)}
-            </strong>
-            <small>{tierName(series)}</small>
+      <div className="v-cal-panel-photo">
+        <Foto
+          para={`serie:${series.id}`}
+          ancho={420}
+          alto={180}
+          alt={decorative}
+          nivel={raceText.level(series)}
+          circuito={series.track}
+        >
+          <div className="v-cal-panel-head">
+            <div className="v-cal-panel-title">
+              <h2>{series.name}</h2>
+              <small>
+                {[
+                  name + (layout ? ` ${layout}` : ""),
+                  classNames(series).join(", "),
+                ]
+                  .filter(Boolean)
+                  .join(", ")}
+              </small>
+              {series.source === "racecontrol" && (
+                <small>{text.panel.fallback}</small>
+              )}
+            </div>
+            {left !== undefined && (
+              <div className="v-cal-panel-clock">
+                <strong
+                  role="timer"
+                  aria-label={text.panel.toTrack(raceText.remaining(left))}
+                >
+                  {countdown(left)}
+                </strong>
+                <small>{tierName(series)}</small>
+              </div>
+            )}
           </div>
-        )}
-      </Fill>
+        </Foto>
+      </div>
       <div className="v-cal-panel-body">
         {notice}
         <div className="v-cal-block">

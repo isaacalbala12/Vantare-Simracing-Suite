@@ -112,6 +112,10 @@
 .v-cal-count {
   color: var(--h-text-2);
 }
+/* «en 8 h 25 min» no cabe en una línea: parte antes que pisar las horas. */
+.v-cal-when small {
+  white-space: normal;
+}
 .v-cal-when {
   display: flex;
   flex-direction: column;
@@ -151,8 +155,8 @@
 }
 .h .v-cal-hour[data-alert] {
   border-color: transparent;
-  background: var(--h-text);
-  color: var(--h-panel);
+  background: var(--h-start);
+  color: var(--h-on-start);
 }
 .h .v-cal-later {
   position: absolute;
@@ -190,11 +194,22 @@
   color: var(--h-warn);
 }
 
+/* Entre una hora y la siguiente tiene que haber aire: la línea gana sitio a
+   las columnas de la izquierda antes de que se toquen. */
+@media (max-width: 1599px) {
+  .v-cal-row:not(.v-cal-row--day) {
+    grid-template-columns: 28px minmax(0, 170px) 70px minmax(0, 1fr);
+  }
+}
+
 /* A 1280 la línea de horas necesita el sitio: columnas y horas más juntas. */
 @media (max-width: 1399px) {
-  .v-cal-row,
+  .v-cal-split {
+    grid-template-columns: minmax(0, 1fr) 300px;
+  }
+  .v-cal-row:not(.v-cal-row--day),
   .v-cal-row--day {
-    grid-template-columns: 28px minmax(0, 170px) 82px minmax(0, 1fr);
+    grid-template-columns: 28px minmax(0, 150px) 70px minmax(0, 1fr);
     gap: 6px;
     padding: 0 6px;
   }
@@ -217,6 +232,30 @@
 .v-cal-panel .h-fill,
 .v-cal-events .h-fill {
   border-radius: 0;
+}
+/* La foto de la serie, con su nombre y la cuenta atrás encima. */
+.v-cal-panel-photo {
+  flex: none;
+  height: clamp(116px, 19vh, 200px);
+}
+.v-cal-panel-photo .h-foto {
+  border-radius: 0;
+}
+.v-cal-panel-photo .h-foto-velo {
+  padding: 10px 14px;
+}
+.v-cal-panel-photo .h-foto > svg {
+  inset: 8% 6% 44% 50%;
+  width: 44%;
+  height: 48%;
+}
+.v-cal-panel-head {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+}
+.h .v-cal-panel-photo :is(h2, small, strong) {
+  color: white;
 }
 .v-cal-panel-title {
   flex: 1;

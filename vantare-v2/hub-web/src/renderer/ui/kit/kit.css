@@ -662,24 +662,21 @@
   background: var(--h-control-bg);
 }
 .v-flyout-thumb {
-  --h-tone: var(--h-gray);
+  flex: none;
   width: 40px;
   height: 40px;
-  flex: none;
+}
+.v-flyout-thumb .h-foto {
   border-radius: 12px;
-  background: var(--h-tone);
 }
-.v-flyout-thumb[data-color="orange"] {
-  --h-tone: var(--h-orange);
+/* En pequeño no lleva texto encima: sin velo y con el circuito centrado. */
+.v-flyout-thumb .h-foto-velo {
+  display: none;
 }
-.v-flyout-thumb[data-color="blue"] {
-  --h-tone: var(--h-blue);
-}
-.v-flyout-thumb[data-color="violet"] {
-  --h-tone: var(--h-violet);
-}
-.v-flyout-thumb[data-color="pink"] {
-  --h-tone: var(--h-pink);
+.v-flyout-thumb .h-foto > svg {
+  inset: 14%;
+  width: 72%;
+  height: 72%;
 }
 .v-flyout-text {
   min-width: 0;

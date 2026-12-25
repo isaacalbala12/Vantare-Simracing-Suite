@@ -599,23 +599,6 @@ func TestEverythingTogetherOverAReplay(t *testing.T) {
 	// La observación de cuenta llega por su propio lector, después de los derechos.
 	connected := []string{`"accountGeneration":"`, `"photos":"connected"`, `"rights":"connected"`, `"services":"connected"`,
 		`"verified":true`}
-	script := []step{corpusRequest(t, "core.get", connected...)}
-	for _, method := range []string{"home.get", "account.get", "analysis.status", "calendar.load", "diagnostics.get",
-		"launcher.get", "launcher.resident.get", "mail.get", "notifications.test", "onboarding.get", "pilot.load",
-		"preview.render", "privacy.get", "report.localPrepare", "roadmap.cached", "settings.get", "shortcuts.get",
-		"strategy.view", "studio.get", "testing.refresh", "triage.prepare", "updates.get", "window.minimize",
-		"workshop.catalog"} {
-		script = append(script, corpusRequest(t, method))
-	}
-	i.plan(script)
-
-	launcher := launch()
-	bridge := host()
-	answers := i.answers(launcher, bridge)
-	running := i.processes()
-	i.photos(photo)
-	i.closeWindow()
-	bridge.wait(t)
 	// Sin cuenta iniciada, sin ventana y sin demo de overlays, estos contestan
 	// con su fallo; Inicio solo da por conectado un simulador en directo.
 	want := map[string][]string{
@@ -626,11 +609,28 @@ func TestEverythingTogetherOverAReplay(t *testing.T) {
 		"window.minimize": {`"error":{"kind":"unsupported"}`}, "preview.render": {`"reason":"noDemo"`},
 		"report.localPrepare": {`"core":"connected"`},
 	}
-	for _, s := range script {
-		if want[s.Method] == nil {
-			want[s.Method] = []string{`"kind":"response"`}
+	script := []step{corpusRequest(t, "core.get", connected...)}
+	for _, method := range []string{"home.get", "account.get", "analysis.status", "calendar.load", "diagnostics.get",
+		"launcher.get", "launcher.resident.get", "mail.get", "notifications.test", "onboarding.get", "pilot.load",
+		"preview.render", "privacy.get", "report.localPrepare", "roadmap.cached", "settings.get", "shortcuts.get",
+		"strategy.view", "studio.get", "testing.refresh", "triage.prepare", "updates.get", "window.minimize",
+		"workshop.catalog"} {
+		if want[method] == nil {
+			want[method] = []string{`"kind":"response"`}
 		}
+		// Con el equipo cargado, la cuenta se pierde un instante y vuelve: se
+		// pregunta hasta que contesta lo suyo.
+		script = append(script, corpusRequest(t, method, want[method]...))
 	}
+	i.plan(script)
+
+	launcher := launch()
+	bridge := host()
+	answers := i.answers(launcher, bridge)
+	running := i.processes()
+	i.photos(photo)
+	i.closeWindow()
+	bridge.wait(t)
 	check(t, answers, want)
 	for _, name := range []string{"vantare.exe", "vantare-core.exe", "vantare-engineer.exe", "vantare-overlays.exe", "vantare-motor-overlays.exe"} {
 		if running[name] == 0 {

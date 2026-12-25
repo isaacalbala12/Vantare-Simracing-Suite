@@ -1037,12 +1037,6 @@ textarea.v-input:read-only {
 .v-preview-seal[data-warning="true"] > span:first-child {
   color: var(--warn-text);
 }
-.v-preview-seal .v-preview-reason {
-  color: var(--text-caption);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  display: block;
-}
 .v-preview-info {
   width: 28px;
   height: 28px;

@@ -99,11 +99,11 @@ func TestLivePhotosTakeTheCoreSequenceAndAreNeverCached(t *testing.T) {
 		t.Fatal("preguntar si hay simulador no enciende las fotos completas")
 	}
 	for i := range uint32(2) {
-		if _, err := m.Request(h, i+1, "preview.render", render("delta", "live")); err != module.ErrLater {
+		if _, err := m.Request(h, i+1, "preview.render", render("delta-trace", "live")); err != module.ErrLater {
 			t.Fatal(err)
 		}
 		finish(t, m, h)
-		if h.got[i+1] != "delta" {
+		if h.got[i+1] != "delta-trace" {
 			t.Fatal(h.got)
 		}
 	}
@@ -125,6 +125,21 @@ func TestLivePhotosTakeTheCoreSequenceAndAreNeverCached(t *testing.T) {
 	}
 	if rows, _ := os.ReadFile(filepath.Join(dir, "sequence.tsv")); string(rows) != "0\t0.json\n900\t1.json\n2500\t2.json\n" {
 		t.Fatalf("tiempos reales: %q", rows)
+	}
+}
+
+// Cada foto completa va a disco: la historia, solo para quien la dibuja.
+func TestLiveSendsOnlyTheLastPhotoToWidgetsWithoutHistory(t *testing.T) {
+	m, p, h := liveSetup()
+	if _, err := m.Request(h, 1, "preview.render", render("delta", "live")); err != module.ErrLater {
+		t.Fatal(err)
+	}
+	job := p.jobs[0]
+	if len(job.Snapshots) != 1 || !slices.Equal(job.Times, []int64{0}) {
+		t.Fatal(len(job.Snapshots), job.Times)
+	}
+	if s, err := ipc.SnapshotFromSavedJSON(job.Snapshots[0]); err != nil || s.Sequence != 3 {
+		t.Fatal("no es la última", err)
 	}
 }
 

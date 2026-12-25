@@ -300,6 +300,10 @@ func (o *order) fill(h module.Host) (bool, error) {
 		}
 		return false, nil
 	}
+	// Cada foto completa va a disco: solo se pasa la historia a los que la dibujan.
+	if !examples[o.job.Kind].all {
+		frames = frames[len(frames)-1:]
+	}
 	o.job.Snapshots, o.job.Times = nil, nil
 	for _, f := range frames {
 		data, err := ipc.SnapshotToJSON(f.Snapshot)

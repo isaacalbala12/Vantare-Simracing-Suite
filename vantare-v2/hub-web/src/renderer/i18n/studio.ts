@@ -34,8 +34,7 @@ export const studioText = {
     photoLabel: (name: string) =>
       `Vista previa real de ${name}, foto con datos de ejemplo`,
     drawingLabel: (name: string) => `Dibujo orientativo de ${name}`,
-    size: (width: number, height: number, percent: number) =>
-      percent < 100 ? `Reducida al ${percent} %` : `${width} × ${height} px`,
+    size: (percent: number) => `Reducida al ${percent} %`,
     conflictTitle: "El diseño ha cambiado en otro proceso.",
     conflictBody:
       "Se ha cargado la versión actual y se ha retirado la foto anterior, que ya no correspondía.",

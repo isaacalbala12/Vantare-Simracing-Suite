@@ -1015,6 +1015,7 @@ textarea.v-input:read-only {
   min-width: 0;
 }
 .v-preview-seal {
+  flex: none;
   display: inline-flex;
   align-items: center;
   gap: 7px;
@@ -1147,11 +1148,12 @@ textarea.v-input:read-only {
   gap: 10px;
   margin-left: 6px;
   white-space: nowrap;
-  flex: none;
+  min-width: 0;
+  overflow: hidden;
   font-size: 11.5px;
   color: var(--text-caption);
 }
-.v-preview-stage .v-preview-metadata > span:first-child {
+.v-preview-stage .v-preview-size {
   font: 10.5px var(--font-mono);
   letter-spacing: 0.02em;
 }

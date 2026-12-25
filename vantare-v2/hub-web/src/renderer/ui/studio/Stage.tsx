@@ -216,9 +216,10 @@ export function Stage({
             </Popover.Root>
             {shown && photo.image && (
               <div className="v-preview-metadata">
-                <span>
-                  {p.size(photo.image.width, photo.image.height, percent)}
-                </span>
+                {/* A tamaño real ya lo dice el título. */}
+                {percent < 100 && (
+                  <span className="v-preview-size">{p.size(percent)}</span>
+                )}
                 <span>
                   <i />
                   {p.transparent}

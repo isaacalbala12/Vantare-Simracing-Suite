@@ -27,6 +27,10 @@ async function checkList(page: Page, test: Case) {
     assert.equal(await table.count(), 0);
     return;
   }
+  // Hasta que llega la comparación nueva, la pantalla mantiene la anterior.
+  const legend = page.locator(".h-an-legend");
+  await visible(legend.locator(".v-an-series-a", { hasText: c.lapLine(a) }));
+  await visible(legend.locator(".v-an-series-b", { hasText: c.lapLine(b) }));
   await visible(table);
   const rows = await table.locator("tbody tr").allTextContents();
   assert.equal(rows.length, 3);

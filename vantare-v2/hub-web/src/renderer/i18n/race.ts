@@ -44,8 +44,13 @@ export function circuit(track: string) {
   const match = /^(.*?)\s*\((.+)\)\s*$/u.exec(track);
   return { name: match?.[1] ?? track, layout: match?.[2] };
 }
+/** El nivel que da el color a una serie; los especiales, el suyo. */
+function level(series: CalendarSeries) {
+  return series.eventKind === "special" ? "event" : series.tier;
+}
 export const raceText = {
   color,
+  level,
   within: (ms: number) => `en ${remaining(ms)}`,
   remaining,
   favorite: "Tu perfil favorito",

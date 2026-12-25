@@ -170,10 +170,11 @@ it.each([
 it("con próxima carrera: cuándo, dónde, y un botón que lanza el perfil", async () => {
   const main = await open("inicio-carrera", /^Tu serie sale|^Corres/u);
   expect(
-    within(main).getByRole("heading", { name: "LMGT3 Fixed" }),
+    within(main).getByRole("heading", { name: /^LMGT3 Fixed, a las/u }),
   ).toBeTruthy();
-  expect(within(main).getByText("Programas listos")).toBeTruthy();
-  expect(within(main).getByText("Cuatro overlays colocados")).toBeTruthy();
+  // Lo que está bien no se dice.
+  expect(within(main).queryByText("Programas listos")).toBeNull();
+  expect(within(main).queryByText(/overlays? colocados?/u)).toBeNull();
   const launch = button(main, /^Lanzar Ctrl L/u);
   await waitFor(() => expect(launch.disabled).toBe(false));
   fireEvent.click(launch);
@@ -210,7 +211,7 @@ it("elegir otra salida cambia la próxima y su hora", async () => {
   // La hora se lee de la fila: los datos de ejemplo salen en la hora del equipo.
   const rows = (
     await within(main).findAllByRole("button", { name: "Corro esta" })
-  ).map((node) => node.closest<HTMLElement>(".h-row"));
+  ).map((node) => node.closest<HTMLElement>("li"));
   const row = rows.at(-1) as HTMLElement;
   const time = /\d{2}:\d{2}/u.exec(row.textContent ?? "")?.[0];
   expect(time).toBeTruthy();
@@ -221,10 +222,12 @@ it("elegir otra salida cambia la próxima y su hora", async () => {
     }),
   ).toBeNull();
   fireEvent.click(button(row, "Corro esta"));
-  await screen.findByRole("heading", {
-    level: 1,
-    name: `Corres a las ${time}, en Sebring.`,
+  await within(main).findByRole("heading", {
+    name: new RegExp(`, a las ${time}$`, "u"),
   });
+  expect(
+    screen.getByRole("heading", { level: 1, name: /^Corres/u }),
+  ).toBeTruthy();
 });
 it("se puede dejar programado y quitarlo", async () => {
   const main = await open("inicio-carrera", /^Tu serie sale|^Corres/u);
@@ -243,7 +246,10 @@ it("se puede dejar programado y quitarlo", async () => {
 });
 it("«Ver la ficha» abre esa salida en el Calendario", async () => {
   const main = await open("inicio-carrera", /^Tu serie sale|^Corres/u);
-  fireEvent.click(button(main, "Ver la ficha"));
+  fireEvent.click(button(main, "Más sobre esta carrera"));
+  fireEvent.click(
+    await screen.findByRole("menuitem", { name: "Ver la ficha" }),
+  );
   // La ficha ya no es una ventana flotante: va fija a la derecha del Calendario.
   const sheet = await screen.findByRole("region", {
     name: "Ficha de la serie",
@@ -379,7 +385,9 @@ it("si no se pueden leer los perfiles no se queda cargando", async () => {
 it("en pista no ofrece lanzar", async () => {
   const main = await open("inicio-pista", "Estás en pista.");
   expect(within(main).queryByRole("button", { name: /^Lanzar/u })).toBeNull();
-  expect(within(main).getByText("Avisos de carreras callados")).toBeTruthy();
+  expect(
+    within(main).queryByRole("region", { name: "Antes de salir" }),
+  ).toBeNull();
 });
 it("la primera vez abre el Lanzador con un perfil nuevo ya empezado", async () => {
   const main = await open("inicio-primera", "Dos pasos y a correr.");

@@ -1,6 +1,6 @@
 /* La foto de coche (o el circuito sobre el color de la serie) con su velo. */
 .h-foto {
-  /* Los niveles del calendario; sin nivel (o intermedio), gris. */
+  /* Los niveles del calendario; sin nivel (o semanal), gris. */
   --h-foto-color: var(--h-gray);
   position: relative;
   isolation: isolate;
@@ -12,13 +12,16 @@
   color: white;
 }
 .h-foto[data-nivel="beginner"] {
-  --h-foto-color: var(--h-orange);
+  --h-foto-color: var(--calendar-filter-beginner);
+}
+.h-foto[data-nivel="intermediate"] {
+  --h-foto-color: var(--calendar-filter-intermediate);
 }
 .h-foto[data-nivel="advanced"] {
-  --h-foto-color: color-mix(in oklab, var(--h-orange) 40%, gold);
+  --h-foto-color: var(--calendar-filter-advanced);
 }
 .h-foto[data-nivel="event"] {
-  --h-foto-color: var(--h-accent, var(--accent-fill));
+  --h-foto-color: var(--calendar-tier-event);
 }
 .h-foto > img {
   position: absolute;

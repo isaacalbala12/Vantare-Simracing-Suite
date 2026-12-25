@@ -6,11 +6,15 @@ import { useNewProfile } from "../../app/new-profile";
 import { type LaunchStep, useRace } from "../../app/Race";
 import { useSettings } from "../../app/SettingsState";
 import { useUi } from "../../app/UiState";
-import type { GlyphName } from "../../assets/icons/Glyph";
+import { Glyph, type GlyphName } from "../../assets/icons/Glyph";
+import { calendarText } from "../../i18n/calendar";
+import { calendarHubText as hubText } from "../../i18n/calendarHub";
 import { homeText as t } from "../../i18n/home";
 import { circuit, duration, raceText } from "../../i18n/race";
-import { clock, datePart } from "../../ui/calendarDate";
+import { capital, cityName, dayName } from "../../ui/calendar/format";
+import { clock } from "../../ui/calendarDate";
 import { FirstStep } from "../../ui/home/Hero";
+import { After, Strip } from "../../ui/home/Lists";
 import {
   Button,
   Empty,
@@ -20,12 +24,10 @@ import {
   Section,
 } from "../../ui/kit";
 import { raceMinutes } from "../calendar/rows";
-import { useNotifications } from "../notifications/NotificationsState";
 import { useReports } from "../testing/ReportsState";
 import { useAttention } from "./attention";
-import { whenText } from "./view";
 
-const shown = 4;
+const stripShown = 4;
 const stepLook: Record<LaunchStep["state"], [GlyphName, RowTone, boolean?]> = {
   "not-selected": ["minus", "quiet"],
   pending: ["circle", "quiet"],
@@ -38,21 +40,24 @@ const stepLook: Record<LaunchStep["state"], [GlyphName, RowTone, boolean?]> = {
 };
 export function OpeningSteps({ steps }: { steps: LaunchStep[] }) {
   return (
-    <Section title={t.sections.opening} count={steps.length}>
-      {steps.map((step) => {
+    <Strip
+      title={t.sections.opening}
+      rows={steps.map((step) => {
         const [icon, tone, spin] = stepLook[step.state];
-        return (
-          <Row
-            key={step.key}
-            icon={icon}
-            tone={tone}
-            spin={spin}
-            title={step.name}
-            detail={raceText.steps[step.state]}
-          />
-        );
+        return {
+          id: step.key,
+          row: (
+            <Row
+              icon={icon}
+              tone={tone}
+              spin={spin}
+              title={step.name}
+              detail={raceText.steps[step.state]}
+            />
+          ),
+        };
       })}
-    </Section>
+    />
   );
 }
 /** Estrategia aceptada para este circuito; solo lee lo que ya está abierto. */
@@ -81,193 +86,109 @@ function usePlan(track: string | undefined) {
   );
   return { event };
 }
-function Overlays({ home }: { home?: HomeView }) {
-  const navigate = useUi((state) => state.navigate);
-  const widgets = home?.layout.widgets ?? [];
-  return (
-    <Row
-      icon={widgets.length ? "check" : "circle-help"}
-      tone={widgets.length ? "ok" : "warn"}
-      title={
-        widgets.length
-          ? t.before.overlays(widgets.length)
-          : home?.layout.state === "protected"
-            ? t.before.overlaysUnknown
-            : t.before.noOverlays
-      }
-      detail={
-        widgets.length
-          ? [...new Set(widgets.map((item) => t.widgets[item.kind]))]
-              .slice(0, 5)
-              .join(", ")
-          : t.before.noOverlaysDetail
-      }
-      action={
-        <Button size="sm" variant="ghost" onClick={() => navigate("studio")}>
-          {t.actions.move}
-        </Button>
-      }
-    />
-  );
+interface Todo {
+  id: string;
+  icon: GlyphName;
+  tone: RowTone;
+  title: string;
+  detail?: string;
+  action: { label: string; busy?: boolean; run: () => void };
 }
-/** En pista no hay nada que preparar: se dice qué está pasando solo. */
-export function During({ home }: { home?: HomeView }) {
-  const settings = useSettings();
-  const { core } = useRace();
-  const general = settings.view?.general;
-  const recorded = !closed("analysis", core.access, general?.analisisBeta);
-  return (
-    <Section title={t.sections.during}>
-      <Overlays home={home} />
-      {recorded && general && (
-        <Row
-          icon={general.grabacion ? "check" : "minus"}
-          tone={general.grabacion ? "ok" : "quiet"}
-          title={general.grabacion ? t.before.recording : t.before.notRecording}
-          detail={
-            general.grabacion
-              ? t.before.recordingDetail
-              : t.before.notRecordingDetail
-          }
-        />
-      )}
-      <Row
-        icon="check"
-        tone="ok"
-        title={t.before.quiet}
-        detail={t.before.quietDetail}
-      />
-    </Section>
-  );
-}
-export function BeforeStart({ home }: { home?: HomeView }) {
+/** Lo que falta antes de salir; lo que está bien no se dice. */
+function useBefore(home?: HomeView): Todo[] {
   const race = useRace();
   const navigate = useUi((state) => state.navigate);
   const openRace = useUi((state) => state.openRace);
   const newProfile = useNewProfile();
-  const { launcher, profile, next, now, utc, channels } = race;
+  const { launcher, profile, next } = race;
   const plan = usePlan(next?.series.track);
-  const apps = (profile?.apps ?? []).flatMap(
-    (id) => launcher?.apps.find((app) => app.id === id) ?? [],
-  );
-  const missing = apps.find((app) => !app.available);
+  const missing = (profile?.apps ?? [])
+    .flatMap((id) => launcher?.apps.find((app) => app.id === id) ?? [])
+    .find((app) => !app.available);
   const long = next ? raceMinutes(next.series) : 0;
-  const ways = channels
-    ? (["windows", "inTrack", "sound"] as const)
-        .filter((key) => channels[key])
-        .map((key) => t.before.channels[key])
-        .join(t.hero.and)
-    : "";
-  return (
-    <Section title={t.sections.before}>
-      {profile ? (
-        <Row
-          icon={
-            launcher?.scanning
-              ? "loader-circle"
-              : missing
-                ? "triangle-alert"
-                : "check"
-          }
-          spin={launcher?.scanning}
-          tone={launcher?.scanning ? "quiet" : missing ? "needs" : "ok"}
-          title={
-            launcher?.scanning
-              ? t.before.scanning
-              : missing
-                ? t.before.missing(missing.name)
-                : t.before.apps
-          }
-          detail={apps.map((app) => app.name).join(", ")}
-          action={
-            <Button
-              size="sm"
-              variant={missing ? "neutral" : "ghost"}
-              onClick={() => race.openProfile(profile.id)}
-            >
-              {missing ? t.actions.fix.launcher : t.actions.change}
-            </Button>
-          }
-        />
-      ) : (
-        <Row
-          icon="circle-help"
-          tone="warn"
-          title={t.before.noProfile}
-          detail={t.before.noProfileDetail}
-          action={
-            <Button size="sm" onClick={() => void newProfile()}>
-              {t.actions.fix.new}
-            </Button>
-          }
-        />
-      )}
-      <Overlays home={home} />
-      {plan?.event ? (
-        <Row
-          icon="check"
-          tone="ok"
-          title={t.before.planned}
-          detail={plan.event.name}
-          action={
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => navigate("strategy")}
-            >
-              {t.actions.plan}
-            </Button>
-          }
-        />
-      ) : plan && long >= 60 ? (
-        <Row
-          icon="circle-help"
-          tone="warn"
-          title={t.before.unplanned}
-          detail={t.before.unplannedDetail(duration(long))}
-          action={
-            <Button size="sm" onClick={() => navigate("strategy")}>
-              {t.actions.prepare}
-            </Button>
-          }
-        />
-      ) : null}
-      {next &&
-        (next.alertTime ? (
-          <Row
-            icon="check"
-            tone="ok"
-            title={t.before.alert(clock(next.alertTime, utc))}
-            detail={ways || t.before.noChannels}
-            action={
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => openRace(next.series.id, next.at)}
-              >
-                {t.actions.change}
-              </Button>
-            }
-          />
-        ) : (
-          <Row
-            icon="circle"
-            title={t.before.noAlert}
-            detail={t.before.noAlertDetail(whenText(next.at, now, utc))}
-            action={
-              <Button
-                size="sm"
-                onClick={() => openRace(next.series.id, next.at)}
-              >
-                {t.actions.remind}
-              </Button>
-            }
-          />
-        ))}
-    </Section>
-  );
+  const items: Todo[] = [];
+  // Si el botón grande ya es «Arreglar» o «Crear perfil», no se repite aquí.
+  const said = !home?.sim.connected && !!race.block?.fix;
+  if (!said && !profile)
+    items.push({
+      id: "profile",
+      icon: "circle-help",
+      tone: "warn",
+      title: t.before.noProfile,
+      detail: t.before.noProfileDetail,
+      action: { label: t.actions.fix.new, run: () => void newProfile() },
+    });
+  else if (!said && profile && missing && !launcher?.scanning)
+    items.push({
+      id: "missing",
+      icon: "triangle-alert",
+      tone: "needs",
+      title: t.before.missing(missing.name),
+      action: {
+        label: t.actions.fix.launcher,
+        run: () => race.openProfile(profile.id),
+      },
+    });
+  items.push(...overlays(home, () => navigate("studio")));
+  if (plan && !plan.event && long >= 60)
+    items.push({
+      id: "plan",
+      icon: "circle-help",
+      tone: "warn",
+      title: t.before.unplanned(duration(long)),
+      action: { label: t.actions.prepare, run: () => navigate("strategy") },
+    });
+  if (next && !next.alertTime)
+    items.push({
+      id: "alert",
+      icon: "circle",
+      tone: "quiet",
+      title: t.before.noAlert,
+      action: {
+        label: t.actions.remind,
+        run: () => openRace(next.series.id, next.at),
+      },
+    });
+  return items;
 }
-export function Waiting({ quiet }: { quiet: boolean }) {
+function overlays(home: HomeView | undefined, open: () => void): Todo[] {
+  if (!home || home.layout.widgets.length) return [];
+  return [
+    {
+      id: "overlays",
+      icon: "circle-help",
+      tone: "warn",
+      title:
+        home.layout.state === "protected"
+          ? t.before.overlaysUnknown
+          : t.before.noOverlays,
+      action: { label: t.actions.place, run: open },
+    },
+  ];
+}
+/** En pista no hay nada que preparar: solo lo que no está pasando. */
+function useDuring(home?: HomeView): Todo[] {
+  const settings = useSettings();
+  const navigate = useUi((state) => state.navigate);
+  const { core } = useRace();
+  const general = settings.view?.general;
+  const items = overlays(home, () => navigate("studio"));
+  if (
+    !closed("analysis", core.access, general?.analisisBeta) &&
+    general &&
+    !general.grabacion
+  )
+    items.push({
+      id: "recording",
+      icon: "minus",
+      tone: "quiet",
+      title: t.before.notRecording,
+      action: { label: t.actions.change, run: () => navigate("settings") },
+    });
+  return items;
+}
+/** Lo que te espera y se puede resolver con un botón. */
+function useWaiting(quiet: boolean): Todo[] {
   const { profile } = useRace();
   // Lo que falla del perfil elegido ya sale en «Antes de salir».
   const attention = useAttention().filter(
@@ -275,24 +196,60 @@ export function Waiting({ quiet }: { quiet: boolean }) {
   );
   const { participation, access } = useReports();
   const navigate = useUi((state) => state.navigate);
+  const items: Todo[] = attention.flatMap((item) =>
+    item.action
+      ? [
+          {
+            id: item.id,
+            icon: item.icon,
+            tone: item.needs && !quiet ? "needs" : "quiet",
+            title: item.title,
+            detail: item.detail,
+            action: item.action,
+          },
+        ]
+      : [],
+  );
   const pending = access.tester
     ? participation.questionnaires.find((item) => item.score === null)
     : undefined;
-  const count = attention.length + (pending ? 1 : 0);
+  if (pending)
+    items.push({
+      id: "questionnaire",
+      icon: "clipboard-check",
+      tone: "quiet",
+      title: t.attention.questionnaire,
+      detail: pending.title,
+      action: { label: t.actions.answer, run: () => navigate("testing") },
+    });
+  return items;
+}
+/** La franja entre la foto y «Después»; sin nada que hacer, no existe. */
+export function Attention({
+  home,
+  moment,
+}: {
+  home?: HomeView;
+  moment: "track" | "busy" | "calm";
+}) {
+  const before = useBefore(home);
+  const during = useDuring(home);
+  const waiting = useWaiting(moment !== "calm");
+  const prepare = moment === "track" ? during : moment === "calm" ? before : [];
+  const items = [...prepare, ...(moment === "track" ? [] : waiting)];
+  if (!items.length) return null;
   return (
-    <Section
-      title={quiet ? t.sections.canWait : t.sections.waiting}
-      count={count}
-    >
-      {attention.slice(0, pending ? shown - 1 : shown).map((item) => (
-        <Row
-          key={item.id}
-          icon={item.icon}
-          tone={item.needs && !quiet ? "needs" : "quiet"}
-          title={item.title}
-          detail={item.detail}
-          action={
-            item.action && (
+    <Strip
+      title={prepare.length ? t.sections.before : t.sections.waiting}
+      rows={items.slice(0, stripShown).map((item) => ({
+        id: item.id,
+        row: (
+          <Row
+            icon={item.icon}
+            tone={item.tone}
+            title={item.title}
+            detail={item.detail}
+            action={
               <Button
                 size="sm"
                 busy={item.action.busy}
@@ -300,58 +257,60 @@ export function Waiting({ quiet }: { quiet: boolean }) {
               >
                 {item.action.label}
               </Button>
-            )
-          }
-        />
-      ))}
-      {pending && (
-        <Row
-          icon="clipboard-check"
-          title={t.attention.questionnaire}
-          detail={pending.title}
-          action={
-            <Button size="sm" onClick={() => navigate("testing")}>
-              {t.actions.answer}
-            </Button>
-          }
-        />
-      )}
-      {!count && (
-        <Empty
-          icon="check"
-          title={t.attention.clear}
-          detail={t.attention.clearDetail}
-        />
-      )}
-    </Section>
+            }
+          />
+        ),
+      }))}
+    />
   );
+}
+/** «20:20» si es hoy; si no, con el día delante. */
+function cardTime(at: number, now: number, utc: boolean) {
+  const day = dayName(at, now, utc);
+  const time = clock(at, utc);
+  return day === calendarText.today ? time : `${capital(day)} ${time}`;
 }
 export function Coming() {
   const race = useRace();
-  const navigate = useUi((state) => state.navigate);
+  const openRace = useUi((state) => state.openRace);
   const { calendar, coming, next, now, utc, following } = race;
+  const title = race.core.live
+    ? t.sections.after
+    : next
+      ? t.sections.next
+      : following.length
+        ? t.sections.comingMine
+        : t.sections.coming;
+  const city = cityName();
+  const zone = utc
+    ? hubText.head.utc
+    : city
+      ? hubText.head.of(city)
+      : hubText.head.local;
+  const cards = calendar.allowed && !calendar.failed ? coming.slice(0, 3) : [];
   return (
-    <Section
-      title={
-        race.core.live
-          ? t.sections.after
-          : next
-            ? t.sections.else
-            : following.length
-              ? t.sections.comingMine
-              : t.sections.coming
-      }
-      action={
-        calendar.allowed && (
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() => navigate("calendar")}
-          >
-            {t.actions.all}
+    <After
+      title={title}
+      zone={cards.length ? t.zone(zone) : undefined}
+      cards={cards.map(({ series, at }) => ({
+        id: `${series.id}:${at}`,
+        para: `serie:${series.id}`,
+        nivel: raceText.level(series),
+        circuito: series.track,
+        title: series.name,
+        detail: [
+          cardTime(at, now, utc),
+          circuit(series.track).name,
+          duration(raceMinutes(series)),
+        ].join(", "),
+        onOpen: () => openRace(series.id, at),
+        action: (
+          <Button size="sm" onClick={() => race.choose(series.id, at)}>
+            <Glyph name="check" size={14} />
+            {t.actions.race}
           </Button>
-        )
-      }
+        ),
+      }))}
     >
       {!calendar.allowed ? (
         <Empty
@@ -365,29 +324,6 @@ export function Coming() {
           retry={calendar.reload}
           retryLabel={t.actions.tryAgain}
         />
-      ) : coming.length ? (
-        coming.slice(0, shown).map(({ series, at }) => (
-          <Row
-            key={`${series.id}:${at}`}
-            lead={clock(at, utc)}
-            title={series.name}
-            detail={[
-              circuit(series.track).name,
-              following.length
-                ? undefined
-                : series.classes.map((item) => item.name).join(", "),
-              duration(raceMinutes(series)),
-            ]
-              .filter(Boolean)
-              .join(t.hero.separator)}
-            trailing={raceText.within(at - now)}
-            action={
-              <Button size="sm" onClick={() => race.choose(series.id, at)}>
-                {t.actions.race}
-              </Button>
-            }
-          />
-        ))
       ) : (
         <Empty
           icon={race.offline ? "wifi-off" : "calendar"}
@@ -405,99 +341,7 @@ export function Coming() {
           }
         />
       )}
-    </Section>
-  );
-}
-export function Last({ home }: { home?: HomeView }) {
-  const { client } = useHost();
-  const { core, now } = useRace();
-  const settings = useSettings();
-  const navigate = useUi((state) => state.navigate);
-  const { records, read } = useNotifications();
-  const analysis = !closed(
-    "analysis",
-    core.access,
-    settings.view?.general.analisisBeta,
-  );
-  const { data: recordings } = useQuery({
-    queryKey: ["home", "recordings"],
-    enabled: !!client && analysis && !core.live,
-    staleTime: 0,
-    queryFn: async () => {
-      const reply = await client?.request({ method: "analysis.catalog" });
-      return reply?.method === "analysis.catalog" ? reply.recordings : [];
-    },
-  });
-  const items = [
-    ...(home?.profiles ?? []).flatMap((profile) => {
-      const at = Date.parse(profile.lastLaunchedAt ?? "");
-      return Number.isFinite(at)
-        ? [
-            {
-              id: `profile:${profile.id}`,
-              at,
-              title: t.last.launched(profile.name),
-              open: () => navigate("launcher"),
-            },
-          ]
-        : [];
-    }),
-    ...(recordings ?? [])
-      .filter((item) => !item.recording)
-      .map((item) => ({
-        id: `recording:${item.id}`,
-        at: item.startedAtMs,
-        title: t.last.recorded,
-        open: () => navigate("analysis"),
-      })),
-    ...records.map((record) => ({
-      id: `notice:${record.id}`,
-      at: record.occurredAt,
-      title: record.title,
-      open: () => {
-        read(record.id);
-        navigate(
-          record.action === "launcher"
-            ? "launcher"
-            : record.action === "settings:updates"
-              ? "settings"
-              : record.action === "testing:reports"
-                ? "testing"
-                : "notifications",
-          record.action === "testing:reports" ? "reports" : undefined,
-        );
-      },
-    })),
-  ]
-    .sort((a, b) => b.at - a.at)
-    .slice(0, shown);
-  const day = (at: number) => {
-    const days = Math.round(
-      (new Date(now).setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) /
-        86_400_000,
-    );
-    return days <= 0
-      ? t.last.today
-      : days === 1
-        ? t.last.yesterday
-        : `${datePart(at, "day", false)} ${datePart(at, "month", false)}`;
-  };
-  return (
-    <Section title={t.sections.last}>
-      {items.length ? (
-        items.map((item) => (
-          <Row
-            key={item.id}
-            lead={`${day(item.at)} ${clock(item.at, false)}`}
-            title={item.title}
-            strong={false}
-            onOpen={item.open}
-          />
-        ))
-      ) : (
-        <Empty icon="clock" title={t.last.empty} detail={t.last.emptyDetail} />
-      )}
-    </Section>
+    </After>
   );
 }
 export function FirstSteps({ home }: { home?: HomeView }) {

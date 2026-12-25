@@ -26,6 +26,7 @@ export function Foto({
   /** Ancho y alto a los que se pinta, en píxeles CSS. */
   ancho: number;
   alto: number;
+  /** Vacío si lo de alrededor ya dice qué es: entonces es solo adorno. */
   alt: string;
   /** Nombre del circuito tal como lo da el calendario o el juego. */
   circuito?: string;
@@ -47,7 +48,7 @@ export function Foto({
     <div
       className="h-foto"
       data-nivel={nivel}
-      {...(photo ? {} : { role: "img", "aria-label": alt })}
+      {...(!photo && alt ? { role: "img", "aria-label": alt } : {})}
     >
       {photo ? (
         <img

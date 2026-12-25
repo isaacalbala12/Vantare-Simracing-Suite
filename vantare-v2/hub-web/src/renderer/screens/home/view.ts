@@ -2,9 +2,9 @@ import type {
   HomeView,
   ResidentAction,
 } from "../../../contract/generated/contract";
-import type { NextRace, RaceState } from "../../app/Race";
+import type { RaceState } from "../../app/Race";
 import { homeText as t } from "../../i18n/home";
-import { circuit, duration, raceText } from "../../i18n/race";
+import { raceText } from "../../i18n/race";
 import { clock, datePart } from "../../ui/calendarDate";
 
 const hour = 3_600_000;
@@ -88,20 +88,21 @@ export function headline(
     case "race": {
       if (!next) return { title: t.heads.waiting, detail: "" };
       const when = whenText(next.at, now, race.utc);
+      const left = next.at - now;
+      const soon =
+        left < hour
+          ? t.heads.soon(Math.max(1, Math.ceil(left / 60_000)))
+          : when;
+      const mine = next.chosen || next.alertTime !== undefined;
       return {
         title: connected
           ? t.heads.openRace(when)
-          : t.heads.race(
-              when,
-              circuit(next.series.track).name,
-              next.chosen || next.alertTime !== undefined,
-            ),
+          : (mine ? t.heads.race : t.heads.series)(soon),
         detail: connected
           ? t.leads.open
           : race.offline
             ? t.leads.offline
-            : (race.block?.reason ??
-              (next.at - now > hour ? t.leads.early : t.leads.ready)),
+            : (race.block?.reason ?? ""),
       };
     }
     case "choose":
@@ -127,28 +128,6 @@ export function headline(
               : t.leads.ready,
       };
   }
-}
-/** «Sebring · WEC · carrera de 20 min · reglaje fijo» */
-export function raceDetail({ series }: NextRace) {
-  const { name, layout } = circuit(series.track);
-  const minutes = series.sessions.find(
-    (item) => item.name === "race",
-  )?.durationMin;
-  return [
-    layout ? `${name} ${layout}` : name,
-    minutes ? t.hero.race(duration(minutes)) : undefined,
-    t.hero.setup[series.setup],
-  ]
-    .filter(Boolean)
-    .join(t.hero.separator);
-}
-export function raceEyebrow({ series }: NextRace) {
-  return [
-    t.hero.tiers[series.tier],
-    series.classes.map((item) => item.name).join(t.hero.and),
-  ]
-    .filter(Boolean)
-    .join(t.hero.separator);
 }
 /** La respuesta que sigue adelante va en el botón grande; las demás, debajo. */
 export function sortAnswers(actions: { id: ResidentAction }[]) {

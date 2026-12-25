@@ -496,6 +496,11 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+.h-menu-head {
+  padding: 6px 10px 2px;
+  color: var(--h-text-2);
+  font-size: var(--h-small);
+}
 .h-menu-line {
   height: 1px;
   margin: 5px 0;

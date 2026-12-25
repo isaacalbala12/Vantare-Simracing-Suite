@@ -4,17 +4,14 @@ import { useHost } from "../../app/Host";
 import { useRace } from "../../app/Race";
 import { SectionChrome } from "../../app/SectionChrome";
 import { homeText as t } from "../../i18n/home";
-import { Loading, Page, PageHead, Split } from "../../ui/kit";
+import { Loading, Page, PageHead } from "../../ui/kit";
 import { HomeHero } from "./HomeHero";
 import {
-  BeforeStart,
+  Attention,
   Coming,
-  During,
   FirstSteps,
-  Last,
   Later,
   OpeningSteps,
-  Waiting,
 } from "./HomeLists";
 import { headline, homeMoment } from "./view";
 
@@ -73,32 +70,26 @@ export default function Home() {
     <>
       <SectionChrome title={t.title} rail={false} />
       <Page>
-        <PageHead title={title} detail={detail} />
+        <PageHead title={title} detail={detail || undefined} />
         {moment === "loading" ? (
           <Loading label={t.loading} rows={6} />
         ) : moment === "first" ? (
           <>
             <FirstSteps home={home} />
-            <Split>
-              <Coming />
-              <Later />
-            </Split>
+            <Coming />
+            <Later />
           </>
         ) : (
           <>
             <HomeHero moment={moment} home={home} />
-            <Split>
-              {race.launch.kind !== "idle" && race.launch.steps.length ? (
-                <OpeningSteps steps={race.launch.steps} />
-              ) : moment === "track" ? (
-                <During home={home} />
-              ) : (
-                <BeforeStart home={home} />
-              )}
-              <Waiting quiet={busy} />
-              <Coming />
-              <Last home={home} />
-            </Split>
+            {race.launch.kind !== "idle" && !!race.launch.steps.length && (
+              <OpeningSteps steps={race.launch.steps} />
+            )}
+            <Attention
+              home={home}
+              moment={moment === "track" ? "track" : busy ? "busy" : "calm"}
+            />
+            <Coming />
           </>
         )}
       </Page>

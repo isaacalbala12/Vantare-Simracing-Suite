@@ -1,21 +1,17 @@
 import type { HomeView } from "../../../contract/generated/contract";
+import type { PhotoKey } from "../../../contract/photos-bridge";
 import { useNewProfile } from "../../app/new-profile";
 import { useRace } from "../../app/Race";
 import { useUi } from "../../app/UiState";
 import { Glyph } from "../../assets/icons/Glyph";
 import { homeText as t } from "../../i18n/home";
-import { circuit, countdown, raceText } from "../../i18n/race";
+import { circuit, countdown, duration, raceText } from "../../i18n/race";
 import { clock } from "../../ui/calendarDate";
-import { Hero, HeroNote, Hours, Joined, Pair } from "../../ui/home/Hero";
-import { timeline } from "../../ui/home/timeline";
+import { Joined } from "../../ui/home/Hero";
+import { PhotoHero } from "../../ui/home/PhotoHero";
 import { Button, MenuButton, type MenuEntry } from "../../ui/kit";
-import {
-  type HomeMoment,
-  raceDetail,
-  raceEyebrow,
-  sortAnswers,
-  whenText,
-} from "./view";
+import { raceMinutes } from "../calendar/rows";
+import { type HomeMoment, sortAnswers, whenText } from "./view";
 
 /** Lanzar con el perfil a la vista; si no se puede, el botón lleva a arreglarlo. */
 function LaunchButton() {
@@ -92,54 +88,14 @@ function OverlaysButton() {
     </Button>
   );
 }
-function RaceLinks() {
-  const race = useRace();
-  const openRace = useUi((state) => state.openRace);
-  const navigate = useUi((state) => state.navigate);
-  const { next, coming, now, utc } = race;
-  if (!next) return null;
-  return (
-    <>
-      <Button
-        size="sm"
-        variant="ghost"
-        onClick={() => openRace(next.series.id, next.at)}
-      >
-        {t.actions.details}
-      </Button>
-      <MenuButton
-        label={t.actions.otherRace}
-        size="sm"
-        variant="ghost"
-        items={[
-          ...coming.map(
-            ({ series, at }): MenuEntry => ({
-              id: `${series.id}:${at}`,
-              label: series.name,
-              detail: circuit(series.track).name,
-              icon: "flag",
-              trailing: whenText(at, now, utc).replace(/^a las /u, ""),
-              onSelect: () => race.choose(series.id, at),
-            }),
-          ),
-          { id: "line", separator: true },
-          {
-            id: "all",
-            label: t.actions.allStarts,
-            icon: "calendar",
-            onSelect: () => navigate("calendar"),
-          },
-        ]}
-      >
-        {t.actions.otherRace}
-      </MenuButton>
-    </>
-  );
+/** El perfil que se va a abrir, para su foto. */
+function profileKey(id: string | undefined): PhotoKey {
+  return `perfil:${id ?? "ninguno"}`;
 }
 function LaunchHero() {
   const race = useRace();
   const navigate = useUi((state) => state.navigate);
-  const { launch, next, now, utc } = race;
+  const { launch, next, profile, now, utc } = race;
   if (launch.kind === "idle") return null;
   const total = launch.steps.length;
   const left = next ? next.at - now : undefined;
@@ -152,11 +108,10 @@ function LaunchHero() {
       !answers.some((action) => race.canAnswer(action)));
   const [main, ...rest] = answers;
   return (
-    <Hero
-      color="blue"
-      progress={total ? launch.ready / total : 0}
-      icon="rocket"
-      eyebrow={launch.profile || t.hero.profile}
+    <PhotoHero
+      para={next ? `serie:${next.series.id}` : profileKey(profile?.id)}
+      nivel={next && raceText.level(next.series)}
+      track={next?.series.track}
       title={
         launch.current
           ? launch.kind === "failed"
@@ -164,17 +119,17 @@ function LaunchHero() {
             : launch.current
           : raceText.mini[launch.kind]
       }
-      detail={
-        next ? `${next.series.name}, ${whenText(next.at, now, utc)}` : undefined
-      }
-      figure={total ? `${launch.ready}/${total}` : undefined}
-      figureDetail={
+      line={[
+        launch.profile || t.hero.profile,
+        total ? `${launch.ready}/${total} ${t.hero.opened}` : undefined,
+        next ? `${next.series.name} ${whenText(next.at, now, utc)}` : undefined,
         left !== undefined && left < 86_400_000
           ? t.hero.left(countdown(left))
-          : t.hero.opened
-      }
-      figureLabel={`${launch.ready}/${total} ${t.hero.opened}`}
-      footer={<NextHours />}
+          : undefined,
+      ]
+        .filter(Boolean)
+        .join(", ")}
+      menu={[]}
     >
       {launch.kind === "question" ? (
         elsewhere || !main ? (
@@ -189,6 +144,15 @@ function LaunchHero() {
           </Button>
         ) : (
           <>
+            {rest.map((action) => (
+              <Button
+                key={action}
+                size="lg"
+                onClick={() => race.answer(action)}
+              >
+                {raceText.answers[action]}
+              </Button>
+            ))}
             <Button
               variant="primary"
               size="lg"
@@ -196,29 +160,20 @@ function LaunchHero() {
             >
               {raceText.answers[main]}
             </Button>
-            {rest.length > 0 && (
-              <Pair>
-                {rest.map((action) => (
-                  <Button key={action} onClick={() => race.answer(action)}>
-                    {raceText.answers[action]}
-                  </Button>
-                ))}
-              </Pair>
-            )}
           </>
         )
       ) : launch.kind === "failed" ? (
         <>
+          <Button size="lg" onClick={race.dismiss}>
+            {t.actions.dismiss}
+          </Button>
+          <Button size="lg" onClick={() => navigate("launcher")}>
+            {t.actions.fix.launcher}
+          </Button>
           <Button variant="primary" size="lg" onClick={race.retry}>
             <Glyph name="refresh-cw" size={16} />
             {t.actions.retry}
           </Button>
-          <Pair>
-            <Button onClick={race.dismiss}>{t.actions.dismiss}</Button>
-            <Button onClick={() => navigate("launcher")}>
-              {t.actions.fix.launcher}
-            </Button>
-          </Pair>
         </>
       ) : race.cancel ? (
         <Button
@@ -230,29 +185,10 @@ function LaunchHero() {
           {t.actions.cancel}
         </Button>
       ) : null}
-    </Hero>
+    </PhotoHero>
   );
 }
-function NextHours() {
-  const race = useRace();
-  const { next, now, utc } = race;
-  if (!next) return null;
-  const practice =
-    next.series.sessions.find((item) => item.name === "practice")
-      ?.durationMin ?? 0;
-  return (
-    <Hours
-      value={timeline(
-        next,
-        now,
-        practice,
-        race.launch.kind === "idle" ? race.program?.at : undefined,
-      )}
-      format={(at) => clock(at, utc)}
-      programmed={!!race.program?.on}
-    />
-  );
-}
+
 export function HomeHero({
   moment,
   home,
@@ -261,54 +197,83 @@ export function HomeHero({
   home?: HomeView;
 }) {
   const race = useRace();
-  const { next, now, profile, program, launcher, utc } = race;
-  if (moment === "track")
-    return (
-      <Hero
-        color={next ? raceText.color(next.series) : "orange"}
-        progress={1}
-        track={home?.sim.track ?? undefined}
-        icon="flag"
-        eyebrow={t.hero.onTrack}
-        title={home?.sim.track ?? "Le Mans Ultimate"}
-      >
-        <OverlaysButton />
-      </Hero>
-    );
+  const openRace = useUi((state) => state.openRace);
+  const navigate = useUi((state) => state.navigate);
+  const { next, coming, now, profile, program, launcher, utc } = race;
   if (moment === "question" || moment === "failed" || moment === "opening")
     return <LaunchHero />;
-  if (moment === "race" && next) {
-    const left = next.at - now;
+  if (moment === "track")
     return (
-      <Hero
-        color={raceText.color(next.series)}
-        progress={1 - left / 3_600_000}
-        track={next.series.track}
-        icon="flag"
-        eyebrow={raceEyebrow(next)}
-        title={next.series.name}
-        detail={raceDetail(next)}
-        links={<RaceLinks />}
-        figure={countdown(left)}
-        figureDetail={t.hero.toTrack}
-        figureLabel={`${raceText.remaining(left)} ${t.hero.toTrack}`}
-        footer={<NextHours />}
+      <PhotoHero
+        para={next ? `serie:${next.series.id}` : profileKey(profile?.id)}
+        nivel={next && raceText.level(next.series)}
+        track={home?.sim.track ?? undefined}
+        title={home?.sim.track ?? "Le Mans Ultimate"}
+        line={t.hero.onTrack}
       >
-        {home?.sim.connected ? <OverlaysButton /> : <LaunchButton />}
+        <OverlaysButton />
+      </PhotoHero>
+    );
+  if (moment === "race" && next) {
+    const others: MenuEntry[] = [
+      {
+        id: "details",
+        label: t.actions.details,
+        icon: "flag",
+        onSelect: () => openRace(next.series.id, next.at),
+      },
+      {
+        id: "other",
+        heading: t.actions.otherRace,
+        items: [
+          ...coming.map(
+            ({ series, at }): MenuEntry => ({
+              id: `${series.id}:${at}`,
+              label: series.name,
+              detail: circuit(series.track).name,
+              trailing: whenText(at, now, utc).replace(/^a las /u, ""),
+              onSelect: () => race.choose(series.id, at),
+            }),
+          ),
+          {
+            id: "all",
+            label: t.actions.allStarts,
+            icon: "calendar",
+            onSelect: () => navigate("calendar"),
+          },
+        ],
+      },
+    ];
+    return (
+      <PhotoHero
+        para={`serie:${next.series.id}`}
+        nivel={raceText.level(next.series)}
+        track={next.series.track}
+        title={t.hero.race(next.series.name, whenText(next.at, now, utc))}
+        line={t.hero.line(
+          circuit(next.series.track).name,
+          duration(raceMinutes(next.series)),
+          clock(next.raceAt, utc),
+        )}
+        menu={others}
+      >
         {program && !home?.sim.connected && (
           <Button
+            size="lg"
             aria-pressed={program.on}
+            aria-label={(program.on ? t.actions.openingAt : t.actions.openAt)(
+              clock(program.at, utc),
+            )}
             busy={program.busy}
             disabled={program.disabled}
             onClick={program.toggle}
           >
-            <Glyph name={program.on ? "check" : "clock"} size={15} />
-            {program.on
-              ? t.actions.openingAt(clock(program.at, utc))
-              : t.actions.openAt(clock(program.at, utc))}
+            <Glyph name={program.on ? "check" : "clock"} size={16} />
+            {t.actions.at(clock(program.at, utc))}
           </Button>
         )}
-      </Hero>
+        {home?.sim.connected ? <OverlaysButton /> : <LaunchButton />}
+      </PhotoHero>
     );
   }
   // Sin carrera elegida: el perfil, que se puede lanzar igual.
@@ -316,18 +281,13 @@ export function HomeHero({
     (id) => launcher?.apps.find((app) => app.id === id)?.name ?? id,
   );
   return (
-    <Hero
-      color="blue"
-      progress={0}
-      icon="rocket"
-      eyebrow={t.hero.profile}
+    <PhotoHero
+      para={profileKey(profile?.id)}
       title={profile?.name ?? t.before.noProfile}
-      detail={apps?.length ? apps.join(", ") : t.before.noProfileDetail}
+      line={apps?.length ? apps.join(", ") : t.before.noProfileDetail}
+      menuLabel={t.hero.moreProfile}
     >
       {home?.sim.connected ? <OverlaysButton /> : <LaunchButton />}
-      {profile && !race.block && !home?.sim.connected && (
-        <HeroNote>{t.hero.openAll}</HeroNote>
-      )}
-    </Hero>
+    </PhotoHero>
   );
 }

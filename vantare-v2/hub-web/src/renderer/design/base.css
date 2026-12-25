@@ -3,6 +3,7 @@
 @import "./generated/tokens.css";
 @import "./fonts.css";
 @import "./estilo.css";
+@import "./generated/calendar-tokens.css";
 html {
   font-family: var(--font-sans);
   font-size: var(--text-body);

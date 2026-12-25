@@ -12,13 +12,11 @@ import type {
 import { calendarReference } from "../src/mock/calendar-reference";
 import {
   comingStarts,
-  describeRace,
   findNext,
   readLaunch,
 } from "../src/renderer/app/race-model";
 import { circuit, countdown, raceText } from "../src/renderer/i18n/race";
 import { nextRace } from "../src/renderer/screens/calendar/rows";
-import { timeline } from "../src/renderer/ui/home/timeline";
 
 const schedule = calendarReference().official;
 if (!schedule) throw new Error("Falta el horario de ejemplo");
@@ -78,58 +76,6 @@ describe("próxima carrera", () => {
     expect(nextRace(schedule, at("17:35"), [lmgt3], limit, shown)?.at).toBe(
       at("18:00"),
     );
-  });
-});
-
-describe("línea de horas", () => {
-  const series = schedule.series.find((item) => item.id === lmgt3);
-  if (!series) throw new Error("Falta la serie");
-  const race = {
-    ...describeRace(schedule, { series, at: at("18:00") }, none, limit),
-    alertTime: at("17:50"),
-  };
-  it("separa los puntos según el tiempo real", () => {
-    const { moments, cutStart, cutEnd } = timeline(
-      race,
-      at("17:35"),
-      3,
-      at("17:57"),
-    );
-    expect([cutStart, cutEnd]).toEqual([0, 0]);
-    const total = race.endAt - at("17:35");
-    for (const moment of moments)
-      expect(moment.x).toBeCloseTo(
-        ((moment.at - at("17:35")) / total) * 100,
-        6,
-      );
-  });
-  it("ningún rótulo pisa a otro y los importantes siempre salen", () => {
-    for (let minute = 35; minute < 60; minute++) {
-      const { moments } = timeline(race, at(`17:${minute}`), 3, at("17:57"));
-      for (const side of ["above", "below"]) {
-        const row = moments.filter((item) => item.label === side);
-        row.forEach((item, index) => {
-          const next = row[index + 1];
-          if (next) expect(next.x - item.x).toBeGreaterThanOrEqual(9.2);
-        });
-      }
-      for (const key of ["now", "enter", "race"])
-        expect(moments.find((item) => item.key === key)?.label).not.toBe(
-          "none",
-        );
-    }
-  });
-  it("corta lo que queda lejos en vez de aplastar el resto", () => {
-    const early = timeline(race, at("12:00"), 3, at("17:57"));
-    expect(early.cutStart).toBeGreaterThan(0);
-    expect(early.moments[0]).toMatchObject({ key: "now", x: 0 });
-    const long = timeline(
-      { ...race, endAt: race.raceAt + 6 * 3_600_000 },
-      at("17:35"),
-      3,
-    );
-    expect(long.cutEnd).toBeGreaterThan(0);
-    expect(long.moments.at(-1)).toMatchObject({ key: "end", x: 100 });
   });
 });
 

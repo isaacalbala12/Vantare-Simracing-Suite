@@ -259,7 +259,18 @@ async function otrasPantallas(browser: Browser, base: string) {
           if (item.pantalla === "Testing")
             await page.locator('[data-menu="testing"]').click();
         }
-        await page.locator(".v-menu [role=tab]").first().waitFor();
+        // La escena arranca en Ajustes: sus pestañas se van al montar la otra.
+        await page
+          .locator('.v-menu [data-tab-id="account"]')
+          .waitFor({ state: "detached" });
+        await page
+          .locator(".v-menu [role=tab]")
+          .first()
+          .waitFor({ state: "attached" });
+        // Studio entra con el menú plegado si no hay sitio.
+        if (item.pantalla === "Studio")
+          await page.locator(".v-studio-focus").waitFor();
+        await abrirMenu(page);
         const tabs = (
           await page.locator(".v-menu [role=tab]").allTextContents()
         ).map((text) => text.trim());

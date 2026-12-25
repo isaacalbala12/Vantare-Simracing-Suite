@@ -10,16 +10,18 @@ use windows::{
                 SetThreadDpiAwarenessContext,
             },
             WindowsAndMessaging::{
-                CreateWindowExW, DefWindowProcW, DestroyWindow, HWND_TOPMOST, IsWindowVisible,
-                LWA_ALPHA, PostQuitMessage, RegisterClassW, SW_HIDE, SWP_NOACTIVATE, SWP_NOMOVE,
-                SWP_NOSIZE, SWP_SHOWWINDOW, SetLayeredWindowAttributes, SetWindowPos, ShowWindow,
+                CreateWindowExW, DefWindowProcW, DestroyWindow, HWND_BOTTOM, HWND_TOPMOST,
+                IsWindowVisible, LWA_ALPHA, PostQuitMessage, RegisterClassW, SW_HIDE,
+                SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW,
+                SetLayeredWindowAttributes, SetWindowPos, ShowWindow, WINDOW_EX_STYLE, WINDOWPOS,
                 WM_CLOSE, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_MOUSEACTIVATE, WM_NCHITTEST,
-                WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP,
-                WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+                WM_WINDOWPOSCHANGING, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+                WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
+                WS_POPUP,
             },
         },
     },
-    core::w,
+    core::{PCWSTR, w},
 };
 
 thread_local! {
@@ -59,16 +61,62 @@ impl Drop for ContextoDpi {
     }
 }
 
+/// Cómo es cada clase de ventana y dónde queda en el orden de ventanas. Lo de
+/// la colocación está todo aquí.
+struct Estilo {
+    clase: PCWSTR,
+    titulo: PCWSTR,
+    extendido: WINDOW_EX_STYLE,
+    plano: HWND,
+    procedimiento: unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT,
+}
+
+fn estilo(obs: bool) -> Estilo {
+    // Atraviesa el ratón, no coge el foco (ni sale así en la barra de tareas ni
+    // en Alt+Tab) y la compone DirectComposition con transparencia.
+    let comun = WS_EX_NOREDIRECTIONBITMAP | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_LAYERED;
+    if obs {
+        // OBS no lista ventanas `WS_EX_TOOLWINDOW` ni invisibles, y en
+        // automático solo usa la captura moderna, la única que conserva la
+        // transparencia, si la clase contiene «Chrome»
+        // (`wgc_partial_match_classes`); con la otra saldría en negro.
+        // Va al fondo: el piloto no la ve por encima de nada.
+        Estilo {
+            clase: w!("VantareObsChrome"),
+            titulo: w!("Vantare OBS"),
+            extendido: comun,
+            plano: HWND_BOTTOM,
+            procedimiento: al_fondo,
+        }
+    } else {
+        Estilo {
+            clase: w!("VantareCompositor2022"),
+            titulo: w!("VANTA-140 compositor"),
+            extendido: comun | WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
+            plano: HWND_TOPMOST,
+            procedimiento,
+        }
+    }
+}
+
 pub(super) struct Ventana {
+    obs: bool,
     pub hwnd: HWND,
     pub dpi: f32,
 }
 
 impl Ventana {
-    pub fn nueva(x: i32, y: i32, ancho: i32, alto: i32, a_la_vista: bool) -> Resultado<Self> {
+    pub fn nueva(
+        x: i32,
+        y: i32,
+        ancho: i32,
+        alto: i32,
+        a_la_vista: bool,
+        obs: bool,
+    ) -> Resultado<Self> {
         let _dpi = ContextoDpi::nuevo()?;
         // SAFETY: clase sin estado compartido, HWND usado exclusivamente en este hilo.
-        let ventana = unsafe { Self::crear(x, y, ancho, alto) }?;
+        let ventana = unsafe { Self::crear(x, y, ancho, alto, obs) }?;
         ventana.ensenar(a_la_vista)?;
         Ok(ventana)
     }
@@ -83,7 +131,7 @@ impl Ventana {
             if a_la_vista {
                 SetWindowPos(
                     self.hwnd,
-                    Some(HWND_TOPMOST),
+                    Some(estilo(self.obs).plano),
                     0,
                     0,
                     0,
@@ -97,13 +145,14 @@ impl Ventana {
         Ok(())
     }
 
-    unsafe fn crear(x: i32, y: i32, ancho: i32, alto: i32) -> Resultado<Self> {
+    unsafe fn crear(x: i32, y: i32, ancho: i32, alto: i32, obs: bool) -> Resultado<Self> {
         unsafe {
             let instancia = GetModuleHandleW(None)?;
+            let estilo = estilo(obs);
             let clase = WNDCLASSW {
                 hInstance: instancia.into(),
-                lpszClassName: w!("VantareCompositor2022"),
-                lpfnWndProc: Some(procedimiento),
+                lpszClassName: estilo.clase,
+                lpfnWndProc: Some(estilo.procedimiento),
                 ..Default::default()
             };
             if RegisterClassW(&raw const clase) == 0 {
@@ -113,14 +162,9 @@ impl Ventana {
                 }
             }
             let hwnd = CreateWindowExW(
-                WS_EX_NOREDIRECTIONBITMAP
-                    | WS_EX_TOPMOST
-                    | WS_EX_TOOLWINDOW
-                    | WS_EX_NOACTIVATE
-                    | WS_EX_TRANSPARENT
-                    | WS_EX_LAYERED,
-                clase.lpszClassName,
-                w!("VANTA-140 compositor"),
+                estilo.extendido,
+                estilo.clase,
+                estilo.titulo,
                 WS_POPUP,
                 x,
                 y,
@@ -132,6 +176,7 @@ impl Ventana {
                 None,
             )?;
             let ventana = Self {
+                obs,
                 hwnd,
                 dpi: f32::from(
                     u16::try_from(GetDpiForWindow(hwnd))
@@ -139,7 +184,7 @@ impl Ventana {
                 ),
             };
             SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA)?;
-            SetWindowPos(hwnd, Some(HWND_TOPMOST), x, y, ancho, alto, SWP_NOACTIVATE)?;
+            SetWindowPos(hwnd, Some(estilo.plano), x, y, ancho, alto, SWP_NOACTIVATE)?;
             Ok(ventana)
         }
     }
@@ -180,7 +225,7 @@ unsafe extern "system" fn procedimiento(
                     rect.top,
                     rect.right - rect.left,
                     rect.bottom - rect.top,
-                    SWP_NOACTIVATE | windows::Win32::UI::WindowsAndMessaging::SWP_NOZORDER,
+                    SWP_NOACTIVATE | SWP_NOZORDER,
                 )
             } {
                 eprintln!("WM_DPICHANGED: {error}");
@@ -195,6 +240,80 @@ unsafe extern "system" fn procedimiento(
         }
         _ => unsafe { DefWindowProcW(hwnd, mensaje, wparam, lparam) },
     }
+}
+
+/// La de OBS se queda al fondo pida lo que pida quien la mueva.
+unsafe extern "system" fn al_fondo(
+    hwnd: HWND,
+    mensaje: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    if mensaje == WM_WINDOWPOSCHANGING {
+        // SAFETY: Win32 pasa un WINDOWPOS válido y modificable en este mensaje.
+        let posicion = unsafe { &mut *(lparam.0 as *mut WINDOWPOS) };
+        posicion.hwndInsertAfter = HWND_BOTTOM;
+        posicion.flags &= !SWP_NOZORDER;
+    }
+    // SAFETY: los mismos argumentos que ha dado Windows.
+    unsafe { procedimiento(hwnd, mensaje, wparam, lparam) }
+}
+
+#[cfg(test)]
+#[test]
+fn las_ventanas_de_los_overlays_no_cambian_y_la_de_obs_se_puede_capturar() {
+    // Sin crear ninguna ventana: los mismos bits que había antes de `--obs`.
+    let overlay = estilo(false);
+    assert_eq!(
+        overlay.extendido,
+        WS_EX_NOREDIRECTIONBITMAP
+            | WS_EX_TOPMOST
+            | WS_EX_TOOLWINDOW
+            | WS_EX_NOACTIVATE
+            | WS_EX_TRANSPARENT
+            | WS_EX_LAYERED
+    );
+    assert_eq!(overlay.extendido.0, 0x0828_00A8);
+    assert_eq!(overlay.plano, HWND_TOPMOST);
+    // SAFETY: literales terminados en nulo.
+    unsafe {
+        assert_eq!(overlay.clase.to_string().unwrap(), "VantareCompositor2022");
+        assert_eq!(overlay.titulo.to_string().unwrap(), "VANTA-140 compositor");
+    }
+
+    let obs = estilo(true);
+    assert_eq!(
+        obs.extendido,
+        WS_EX_NOREDIRECTIONBITMAP | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_LAYERED
+    );
+    assert_eq!(obs.plano, HWND_BOTTOM);
+    // SAFETY: literales terminados en nulo.
+    unsafe {
+        assert!(obs.clase.to_string().unwrap().contains("Chrome"));
+        assert_eq!(obs.titulo.to_string().unwrap(), "Vantare OBS");
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn la_de_obs_vuelve_al_fondo_aunque_la_suban() {
+    let mut posicion = WINDOWPOS {
+        hwndInsertAfter: HWND_TOPMOST,
+        flags: SWP_NOZORDER,
+        ..WINDOWPOS::default()
+    };
+    // Llamada directa al procedimiento: no crea ninguna ventana.
+    // SAFETY: `posicion` vive durante la llamada; con un HWND nulo no hay ventana que tocar.
+    unsafe {
+        al_fondo(
+            HWND::default(),
+            WM_WINDOWPOSCHANGING,
+            WPARAM(0),
+            LPARAM((&raw mut posicion) as isize),
+        )
+    };
+    assert_eq!(posicion.hwndInsertAfter, HWND_BOTTOM);
+    assert!(!posicion.flags.contains(SWP_NOZORDER));
 }
 
 #[cfg(test)]

@@ -67,28 +67,33 @@ fn region(sitio: Sitio) -> RECT {
 /// Una ventana de Windows por widget, todas con el mismo dispositivo y las
 /// mismas letras.
 #[derive(Default)]
-pub struct Ventanas(Option<Grafica>);
+pub struct Ventanas {
+    grafica: Option<Grafica>,
+    /// La que captura OBS, en vez de las de los overlays.
+    pub obs: bool,
+}
 
 impl Taller for Ventanas {
     type Superficie = Plataforma;
 
     fn abrir(&mut self, sitio: Sitio, a_la_vista: bool) -> Resultado<Plataforma> {
-        let grafica = match &self.0 {
+        let grafica = match &self.grafica {
             Some(g) => g.clone(),
             None => self
-                .0
+                .grafica
                 .insert(Grafica::nueva(Fuentes::Paquete, false)?)
                 .clone(),
         };
         let opciones = Opciones {
             oculta: !a_la_vista,
+            obs: self.obs,
             ..Opciones::default()
         };
         Plataforma::en(&grafica, Modo::Monitor, region(sitio), opciones)
     }
 
     fn caducar(&mut self) {
-        if let Some(g) = &self.0 {
+        if let Some(g) = &self.grafica {
             g.caducar();
         }
     }
@@ -97,6 +102,10 @@ impl Taller for Ventanas {
 impl Superficie for Plataforma {
     fn texto(&self) -> &Texto {
         &self.texto
+    }
+
+    fn texto_compartido(&self) -> std::rc::Rc<Texto> {
+        self.texto.clone()
     }
 
     fn aplicar(&mut self, lote: &Lote) -> Resultado<()> {

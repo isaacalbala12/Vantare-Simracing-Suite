@@ -196,7 +196,7 @@ it("keeps Laps and Map visible, keyboard reachable and inert before opening", as
       ?.textContent,
   ).toBe("Abre una grabación para ver sus vueltas");
   await userEvent.click(screen.getByRole("tab", { name: "Grabaciones" }));
-  await userEvent.keyboard("{ArrowRight}{Enter} ");
+  await userEvent.keyboard("{ArrowDown}{Enter} ");
   expect(document.activeElement).toBe(laps);
   expect(
     screen

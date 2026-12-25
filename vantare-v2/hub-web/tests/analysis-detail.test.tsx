@@ -104,7 +104,7 @@ it("keeps unavailable Laps keyboard reachable, described, and inert without nati
     "Abre una grabación para ver sus vueltas",
   );
   await userEvent.click(screen.getByRole("tab", { name: "Grabaciones" }));
-  await userEvent.keyboard("{ArrowRight}");
+  await userEvent.keyboard("{ArrowDown}");
   expect(document.activeElement).toBe(laps);
   const before = request.mock.calls.length;
   await userEvent.keyboard("{Enter} ");

@@ -20,11 +20,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   SectionChrome,
   SectionChromeProvider,
+  SectionTabsSlot,
 } from "../src/renderer/app/SectionChrome";
-import { shellText } from "../src/renderer/i18n/shell.es";
 import { windowText } from "../src/renderer/i18n/window.es";
 import { IconButton } from "../src/renderer/ui/Button";
-import { SectionBar, TitleBar } from "../src/renderer/ui/Frame";
+import { TitleBar } from "../src/renderer/ui/Frame";
 import { GateFrame } from "../src/renderer/ui/GateFrame";
 import { TooltipProvider } from "../src/renderer/ui/Layers";
 import { OnboardingFrame } from "../src/renderer/ui/onboarding/Frame";
@@ -86,7 +86,11 @@ function renderHub(withTabs: boolean) {
   render(
     <TooltipProvider>
       <SectionChromeProvider>
-        <SectionBar />
+        <div className="h v-sidebar">
+          <div className="v-menu" data-shown="true">
+            <SectionTabsSlot />
+          </div>
+        </div>
         <TitleBar
           controls={windowButtons()}
           actions={
@@ -116,11 +120,11 @@ function renderHub(withTabs: boolean) {
   if (!bar) throw new Error("Sin barra de título");
   return bar;
 }
-/** Las pestañas ya no van en la barra de título: tienen su fila en el panel. */
-function sectionBar() {
-  const bar = document.querySelector<HTMLElement>(".v-section-bar");
-  if (!bar) throw new Error("Sin fila de pestañas");
-  return bar;
+/** Las pestañas van en el menú de sección, no en la barra de título. */
+function sectionMenu() {
+  const menu = document.querySelector<HTMLElement>(".v-menu");
+  if (!menu) throw new Error("Sin menú de sección");
+  return menu;
 }
 function renderOnboarding(scale: number) {
   render(
@@ -198,47 +202,10 @@ describe("zona de arrastre de la barra (-webkit-app-region)", () => {
       expect(region(within(actions as HTMLElement).getByRole("button"))).toBe(
         "no-drag",
       );
-      // La fila de pestañas es contenido: no arrastra la ventana.
-      const tabs = within(sectionBar()).getAllByRole("tab");
+      // El menú de sección es contenido: no arrastra la ventana.
+      const tabs = within(sectionMenu()).getAllByRole("tab");
       expect(tabs).toHaveLength(2);
-      for (const tab of tabs) expect(region(tab)).toBe("no-drag");
-    },
-  );
-
-  it.each(viewports)(
-    "Hub $width×$height: «⋯» y su menú (issue 2896) reciben el clic",
-    async (viewport) => {
-      // La segunda pestaña no cabe: aparece «⋯». jsdom no tiene layout, así que
-      // se fijan las cajas (lista de 100 px, Apariencia de 150 a 220 px).
-      vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
-        function (this: Element) {
-          const left = this.matches('[role="tab"]:last-of-type') ? 150 : 0;
-          const width = this.matches(".v-section-tab-list") ? 100 : 70;
-          return { left, right: left + width, width } as DOMRect;
-        },
-      );
-      renderHub(true);
-      const bar = sectionBar();
-      const region = (element: Element) => cascade.appRegion(element, viewport);
-      const name = shellText.moreSectionTabs("Ajustes");
-      const more = within(bar as HTMLElement).getByRole("button", { name });
-      expect(region(more)).toBe("no-drag");
-      // Con el teclado, «⋯» enseña el anillo de foco de los botones del Hub.
-      focusVisible(more, () =>
-        expect(cascade.outline(more, viewport).visible).toBe(true),
-      );
-      for (const tab of within(bar as HTMLElement).getAllByRole("tab"))
-        expect(region(tab)).toBe("no-drag");
-      await userEvent.setup().click(more);
-      const menu = await screen.findByRole("menu", { name });
-      // El menú se pinta fuera de la barra, pero asoma 2-3 px sobre ella.
-      expect(bar.contains(menu)).toBe(false);
-      expect(region(menu)).toBe("no-drag");
-      const items = within(menu).getAllByRole("menuitem");
-      expect(items.map((item) => item.textContent)).toEqual(["Apariencia"]);
-      for (const item of items) expect(region(item)).toBe("no-drag");
-      await userEvent.setup().keyboard("{Escape}");
-      await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+      for (const tab of tabs) expect(region(tab)).not.toBe("drag");
     },
   );
 
@@ -308,7 +275,7 @@ describe("altura de los botones de ventana", () => {
       const { controls, buttons } = controlsOf(bar);
       expect(cascade.value(bar, "align-items", viewport)).toBe("center");
       const { height, center } = contentCenter(bar, viewport);
-      expect(height).toBe(40);
+      expect(height).toBe(52);
       // Los botones llenan la barra (sin su línea inferior): su centro es el de la barra.
       expect(cascade.value(controls, "align-self", viewport)).toBe("stretch");
       expect(cascade.value(controls, "height", viewport)).toBe("auto");
@@ -316,7 +283,7 @@ describe("altura de los botones de ventana", () => {
         expect(cascade.value(button, "height", viewport)).toBe("100%");
         expect(cascade.value(button, "min-height", viewport)).toBe("0");
       }
-      expect(center).toBe(20);
+      expect(center).toBe(26);
     },
   );
 

@@ -457,16 +457,15 @@ describe("SettingsState through createMockHost and a real MessageChannel", () =>
       }
     },
   );
-  it("keeps the rail list and count updated after leaving Launcher without duplicate wire watches", async () => {
+  it("keeps the profile panel updated after leaving Launcher without duplicate wire watches", async () => {
     const wire = vi.spyOn(MessagePort.prototype, "postMessage");
     const hook = mount("launcher-ready", <Hub />);
     await loaded(hook);
-    await screen.findAllByRole("button", { name: /^Abrir el perfil/ });
     const count = (kind: string) =>
       wire.mock.calls.filter(
         ([message]) => message.kind === kind && message.topic === "launcher",
       ).length;
-    expect(count("subscribe")).toBe(1);
+    await waitFor(() => expect(count("subscribe")).toBe(1));
     fireEvent.click(screen.getByRole("button", { name: "Lanzador" }));
     await screen.findAllByRole("button", { name: /Nuevo perfil/ });
     fireEvent.click(screen.getByRole("button", { name: "Ajustes" }));
@@ -483,106 +482,19 @@ describe("SettingsState through createMockHost and a real MessageChannel", () =>
         baseRevision: view.revision,
       });
     });
+    fireEvent.click(screen.getByRole("button", { name: "Lanzador" }));
+    fireEvent.click(await screen.findByRole("tab", { name: "Perfiles" }));
+    const panel = await screen.findByRole("navigation", {
+      name: "Perfiles, panel",
+    });
     await waitFor(() =>
-      expect(document.querySelectorAll(".v-sidebar-profile")).toHaveLength(
+      expect(panel.querySelectorAll(".v-launcher-profile-row")).toHaveLength(
         view.profiles.length + 1,
       ),
     );
+    expect(count("subscribe")).toBe(1);
   });
-  // Issue 2649: el «hay más» de los perfiles de la barra lateral avisa arriba y
-  // abajo, cada uno solo mientras queda algo que desplazar hacia ese lado.
-  // jsdom no tiene layout: la lista mide lo que se le fija aquí (sin reloj).
-  it("marks the rail profile cues above and below from the list scroll", async () => {
-    const hook = mount("launcher-ready", <Hub />);
-    await loaded(hook);
-    await screen.findAllByRole("button", { name: /^Abrir el perfil/ });
-    const section = document.querySelector<HTMLElement>(".v-sidebar-profiles");
-    const list = document.querySelector<HTMLElement>(".v-sidebar-profile-list");
-    if (!section || !list) throw new Error("Missing rail profiles");
-    const box = { scrollTop: 0, scrollHeight: 86, clientHeight: 59 };
-    for (const key of Object.keys(box) as (keyof typeof box)[])
-      Object.defineProperty(list, key, {
-        configurable: true,
-        get: () => box[key],
-      });
-    const at = (scrollTop: number, scrollHeight = 86) => {
-      box.scrollTop = scrollTop;
-      box.scrollHeight = scrollHeight;
-      act(() => {
-        list.dispatchEvent(new Event("scroll"));
-      });
-      return [section.dataset.moreAbove ?? null, section.dataset.more ?? null];
-    };
-    // 1280×720: 27 px por desplazar (dos perfiles de 42 px en 59 px).
-    expect(at(0)).toEqual([null, "true"]);
-    expect(at(14)).toEqual(["true", "true"]);
-    expect(at(27)).toEqual(["true", null]);
-    // Restos de redondeo (≤ 1 px) no encienden ningún aviso.
-    expect(at(1)).toEqual([null, "true"]);
-    expect(at(26)).toEqual(["true", null]);
-    // Todo cabe: ningún aviso.
-    expect(at(0, 59)).toEqual([null, null]);
-  });
-  it.each([
-    "noSteps",
-    "noResident",
-    "scanning",
-    "loading",
-    "readFailed",
-    "unlaunchable",
-  ])("does not send a rail launch and explains %s", async (reason) => {
-    const request = vi.spyOn(Client.prototype, "request");
-    const hook = mount("launcher-ready", <Hub />);
-    await loaded(hook);
-    const button = await miniLaunch();
-    const cache = caches.at(-1);
-    if (!cache) throw new Error("Missing cache");
-    await waitFor(() =>
-      expect(cache.getQueryState(["launcher"])?.fetchStatus).toBe("idle"),
-    );
-    const view = structuredClone(
-      cache.getQueryData<LauncherView>(["launcher"]),
-    );
-    if (!view) throw new Error("Missing snapshot");
-    if (reason === "noSteps") view.profiles[0].apps = [];
-    if (reason === "noResident") view.resident = false;
-    if (reason === "scanning") view.scanning = true;
-    if (reason === "unlaunchable") view.profiles[0].launchable = false;
-    act(() => {
-      cache.setQueryData(["launcher"], view);
-      const query = cache
-        .getQueryCache()
-        .find({ queryKey: ["launcher"], exact: true });
-      if (!query) throw new Error("Missing query");
-      if (reason === "loading") query.setState({ fetchStatus: "fetching" });
-      if (reason === "readFailed")
-        query.setState({
-          status: "error",
-          error: new Error("QA read failure"),
-        });
-      fireEvent.click(button);
-    });
-    expect(
-      request.mock.calls.filter(
-        ([value]) => value.method === "launcher.launchChecked",
-      ),
-    ).toHaveLength(0);
-    const labels = {
-      noSteps: "Este perfil está vacío: añade una aplicación",
-      noResident:
-        "Vantare no puede abrir programas ahora. Ábrelo desde su acceso directo",
-      scanning: "Buscando aplicaciones del perfil…",
-      loading: "Leyendo tus perfiles…",
-      readFailed:
-        "No se pudieron leer los perfiles. Cierra y vuelve a abrir la paleta para reintentar.",
-      unlaunchable: "Falta algún programa de este perfil",
-    };
-    await waitFor(() =>
-      expect(document.querySelector(".v-toast")?.textContent).toContain(
-        labels[reason as keyof typeof labels],
-      ),
-    );
-  });
+
   it("does not change the selected profile when the host declines a rail launch", async () => {
     const original = Client.prototype.request;
     vi.spyOn(Client.prototype, "request").mockImplementation(function (

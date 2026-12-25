@@ -309,6 +309,7 @@
   color: var(--h-text-2);
 }
 .h .v-button--ghost:hover:not(:disabled):not([aria-disabled="true"]) {
+  background: var(--h-control-bg);
   color: var(--h-text);
 }
 .h .v-button--primary {

@@ -155,7 +155,7 @@ describe("profile editor", () => {
     fireEvent.change(name, { target: { value: "Cambio con flechas" } });
     // Se edita dentro de «Perfiles»: ya no hay una tercera pestaña «Perfil».
     act(() => screen.getByRole("tab", { name: /^Perfiles$/ }).focus());
-    await user.keyboard("{ArrowRight}");
+    await user.keyboard("{ArrowDown}");
     await screen.findByRole("alertdialog", { name: text.discardTitle });
     fireEvent.click(screen.getByRole("button", { name: text.keepEditing }));
     expect(

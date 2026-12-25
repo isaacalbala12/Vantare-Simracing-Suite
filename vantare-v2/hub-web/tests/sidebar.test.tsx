@@ -1,21 +1,25 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { Sidebar, SidebarProfiles } from "../src/renderer/ui/Frame";
-import { TooltipProvider } from "../src/renderer/ui/Layers";
+import { SectionChromeProvider } from "../src/renderer/app/SectionChrome";
+import { Sidebar } from "../src/renderer/ui/Frame";
 
 afterEach(cleanup);
-function mount(collapsed: boolean) {
+function mount(collapsed: boolean, floating = false) {
   const select = vi.fn(),
     search = vi.fn(),
-    open = vi.fn(),
-    add = vi.fn();
+    float = vi.fn(),
+    entry = vi.fn(),
+    locked = vi.fn();
   render(
-    <TooltipProvider>
+    <SectionChromeProvider>
       <Sidebar
         label="Navegación"
         active="launcher"
+        current="launcher"
         collapsed={collapsed}
+        floating={floating}
+        onFloating={float}
         items={[
           { id: "home", label: "Inicio", glyph: "house", count: 2 },
           { id: "launcher", label: "Lanzador", glyph: "rocket" },
@@ -31,21 +35,17 @@ function mount(collapsed: boolean) {
         ]}
         onSelect={select}
         search={{ label: "Buscar", shortcut: "Ctrl K", run: search }}
-        profiles={
-          <SidebarProfiles
-            label="Perfiles"
-            add={{ label: "Nuevo perfil", run: add }}
-            profiles={[
-              {
-                id: "a",
-                name: "Carrera LMU",
-                label: "Abrir el perfil Carrera LMU",
-                favorite: "Favorito",
-                open,
-              },
-            ]}
-          />
-        }
+        title="Lanzador"
+        entries={[
+          { id: "a", label: "Resumen", glyph: "layers", run: entry },
+          {
+            id: "b",
+            label: "Novedades",
+            glyph: "flag",
+            locked: "Acceso sin verificar",
+            run: locked,
+          },
+        ]}
         account={{
           label: "MV, cuenta",
           name: "Marco Vidal",
@@ -53,41 +53,51 @@ function mount(collapsed: boolean) {
           avatar: <i />,
         }}
       />
-    </TooltipProvider>,
+    </SectionChromeProvider>,
   );
-  return { select, search, open, add };
+  return { select, search, float, entry, locked };
 }
-it("se recorre con las flechas con un solo salto de tabulador", () => {
+const button = (name: string | RegExp) => screen.getByRole("button", { name });
+
+it("la tira se recorre con las flechas con un solo salto de tabulador", () => {
   const { select } = mount(false);
-  const launcher = screen.getByRole("button", { name: "Lanzador" });
+  const launcher = button("Lanzador");
   expect(launcher.getAttribute("aria-current")).toBe("page");
   expect(launcher.tabIndex).toBe(0);
-  const home = screen.getByRole("button", { name: /^Inicio/u });
+  expect(launcher.title).toBe("Lanzador");
+  const home = button(/^Inicio/u);
   expect(home.tabIndex).toBe(-1);
+  launcher.focus();
   fireEvent.keyDown(launcher, { key: "ArrowUp" });
   expect(document.activeElement).toBe(home);
+  expect(home.tabIndex).toBe(0);
+  fireEvent.keyDown(home, { key: "End" });
+  expect(document.activeElement).toBe(button("Studio"));
   fireEvent.click(home);
   expect(select).toHaveBeenCalledWith("home");
 });
-it("una sección bloqueada dice por qué y no se abre", () => {
-  const { select } = mount(false);
-  const studio = screen.getByRole("button", { name: "Studio" });
-  expect(studio.getAttribute("aria-disabled")).toBe("true");
-  expect(studio.title).toBe("Acceso sin verificar");
-  fireEvent.click(studio);
+it("una sección o un apartado bloqueado dice por qué y no se abre", () => {
+  const { select, locked } = mount(false);
+  for (const name of ["Studio", /^Novedades/u]) {
+    const item = button(name);
+    expect(item.getAttribute("aria-disabled")).toBe("true");
+    expect(item.title).toBe("Acceso sin verificar");
+    fireEvent.click(item);
+  }
   expect(select).not.toHaveBeenCalled();
+  expect(locked).not.toHaveBeenCalled();
 });
-it("abre el buscador, un perfil y uno nuevo", () => {
-  const { search, open, add } = mount(false);
-  fireEvent.click(screen.getByRole("button", { name: /^Buscar/u }));
-  fireEvent.click(
-    screen.getByRole("button", { name: "Abrir el perfil Carrera LMU" }),
-  );
-  fireEvent.click(screen.getByRole("button", { name: "Nuevo perfil" }));
-  for (const run of [search, open, add]) expect(run).toHaveBeenCalledOnce();
+it("abre el buscador y un apartado, y la cuenta lleva nombre y plan", () => {
+  const { search, entry, select } = mount(false);
+  fireEvent.click(button(/^Buscar/u));
+  fireEvent.click(button("Resumen"));
+  fireEvent.click(button(/^Marco Vidal/u));
+  expect(search).toHaveBeenCalledOnce();
+  expect(entry).toHaveBeenCalledOnce();
+  expect(select).toHaveBeenCalledWith("account");
 });
-it("plegado conserva los nombres para el lector y esconde los perfiles", () => {
-  mount(true);
+it("plegado conserva los nombres y el icono activo abre el menú flotando", () => {
+  const { float, select } = mount(true);
   for (const name of [
     "Inicio 2",
     "Lanzador",
@@ -95,40 +105,34 @@ it("plegado conserva los nombres para el lector y esconde los perfiles", () => {
     "Ajustes",
     "MV, cuenta",
   ])
-    expect(screen.getByRole("button", { name })).toBeTruthy();
-  expect(screen.queryByRole("region", { name: "Perfiles" })).toBeNull();
+    expect(button(name)).toBeTruthy();
+  expect(button("Lanzador").getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(button("Lanzador"));
+  expect(float).toHaveBeenCalledWith(true);
+  expect(select).not.toHaveBeenCalled();
 });
-it("si la sección abierta no está en la lista, el tabulador entra por la primera", () => {
-  const item = (id: string, label: string) => ({
-    id,
-    label,
-    glyph: "house" as const,
-  });
+it("si la sección abierta no está en la tira, el tabulador entra por la primera", () => {
   render(
-    <Sidebar
-      label="Secciones"
-      active="oculta"
-      collapsed={false}
-      items={[item("a", "Uno"), item("b", "Dos")]}
-      footer={[]}
-      onSelect={() => {}}
-      search={{ label: "Buscar", shortcut: "Ctrl K", run: () => {} }}
-      account={{ label: "Cuenta", name: "", plan: "", avatar: null }}
-    />,
+    <SectionChromeProvider>
+      <Sidebar
+        label="Secciones"
+        active=""
+        current="account"
+        collapsed={false}
+        floating={false}
+        onFloating={() => {}}
+        items={[
+          { id: "a", label: "Uno", glyph: "house" },
+          { id: "b", label: "Dos", glyph: "house" },
+        ]}
+        footer={[]}
+        onSelect={() => {}}
+        search={{ label: "Buscar", shortcut: "Ctrl K", run: () => {} }}
+        title="Cuenta"
+        account={{ label: "Cuenta", name: "", plan: "", avatar: null }}
+      />
+    </SectionChromeProvider>,
   );
-  const first = screen.getByRole("button", { name: "Uno" });
-  const last = screen.getByRole("button", { name: "Dos" });
-  expect(first.tabIndex).toBe(0);
-  first.focus();
-  for (const [key, target] of [
-    ["ArrowDown", last],
-    ["Home", first],
-    ["End", last],
-    ["ArrowUp", first],
-  ] as const) {
-    fireEvent.keyDown(document.activeElement as Element, { key });
-    expect(document.activeElement).toBe(target);
-    expect(target.tabIndex).toBe(0);
-  }
-  expect(last.tabIndex).toBe(-1);
+  expect(button("Uno").tabIndex).toBe(0);
+  expect(button("Dos").tabIndex).toBe(-1);
 });

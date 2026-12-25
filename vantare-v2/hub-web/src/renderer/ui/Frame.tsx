@@ -386,22 +386,6 @@ export function PageHeader({
     </div>
   );
 }
-export function SectionPageHeader({
-  title,
-  description,
-  search,
-}: {
-  title: string;
-  description?: string;
-  search?: ReactNode;
-}) {
-  return (
-    <div className="v-settings-heading">
-      <PageHeader title={title} description={description} />
-      {search && <div className="v-settings-search">{search}</div>}
-    </div>
-  );
-}
 export function StatusAnnouncement({ children }: { children: ReactNode }) {
   return (
     <p className="v-sr-only" role="status" aria-live="polite">
@@ -428,22 +412,5 @@ export function RailBlock({
       </h2>
       <div className="v-rail-block-body">{children}</div>
     </section>
-  );
-}
-export function RailVersion({ children }: { children: ReactNode }) {
-  return <strong className="v-rail-version">{children}</strong>;
-}
-export function RailShortcut({
-  label,
-  children,
-}: {
-  label: string;
-  children: ReactNode;
-}) {
-  return (
-    <div className="v-rail-shortcut">
-      <span>{label}</span>
-      {children}
-    </div>
   );
 }

@@ -16,9 +16,6 @@
 .v-shortcut-groups .v-setting-group-title > span:first-child {
   line-height: 15px;
 }
-.v-shortcut-rail .v-rail-block {
-  border-bottom: 0;
-}
 
 /* GPUI section_row retains the last divider; numbered meta tracks at 0.4 px. */
 .v-shortcut-groups .v-setting-group .v-setting-row:last-child {

@@ -159,24 +159,7 @@
   border-color: var(--accent);
   background: color-mix(in srgb, var(--accent) 10%, transparent);
 }
-.v-pilot-simulator-box {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 14px;
-  height: 14px;
-  border: 1px solid var(--line-3);
-  border-radius: 3px;
-}
-.v-pilot-simulator-box svg {
-  width: 12px;
-  height: 12px;
-}
-.v-pilot-simulator[data-checked] .v-pilot-simulator-box {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--text-on-accent);
-}
+
 .v-pilot-savebar {
   display: flex;
   align-items: center;

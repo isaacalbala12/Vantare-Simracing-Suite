@@ -32,9 +32,6 @@
 }
 
 /* settings/view/rail.rs uses the settings text helper (22 px × 1.5). */
-.v-settings-general-rail .v-rail-version {
-  line-height: 1.5;
-}
 
 .v-settings-general .v-setting-important-help {
   margin: 2.5px 0 0;

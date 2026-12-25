@@ -24,12 +24,7 @@ button:disabled,
 .v-error {
   color: var(--err);
 }
-.v-caption {
-  color: var(--text-caption);
-  font-size: var(--text-micro);
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
-}
+
 .v-button {
   display: inline-flex;
   position: relative;
@@ -622,14 +617,6 @@ textarea.v-input:read-only {
   }
 }
 
-.v-card-grid {
-  display: grid;
-  grid-template-columns: repeat(
-      auto-fit,
-      minmax(min(100%, var(--field-w)), 1fr)
-    );
-  gap: var(--space-4);
-}
 .v-shell .v-content-stack {
   gap: var(--shell-gap);
 }
@@ -671,34 +658,10 @@ textarea.v-input:read-only {
   white-space: nowrap;
   border: 0;
 }
-.v-settings-heading {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
-}
-.v-settings-heading .v-page-header {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
-}
+
 /* The title block must shrink with the header so the subtitle clips inside it
    instead of painting under the search field. */
-.v-settings-heading .v-page-header > div {
-  min-width: 0;
-}
-.v-settings-heading h1 {
-  font-size: 28px;
-  line-height: 32px;
-}
-.v-settings-heading .v-page-header p {
-  margin: 2px 0 0;
-  font-size: 14px;
-  line-height: 20px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
+
 .v-settings-search {
   width: 300px;
   flex: none;
@@ -721,18 +684,6 @@ textarea.v-input:read-only {
 }
 .v-settings-search .v-field {
   gap: 0;
-}
-@media (min-height: 1000px) {
-  .v-settings-heading h1 {
-    font-size: 32px;
-    line-height: 36px;
-  }
-}
-@media (max-height: 819px) {
-  .v-settings-heading h1 {
-    font-size: 24px;
-    line-height: 28px;
-  }
 }
 
 .v-settings-search .v-field {
@@ -873,20 +824,7 @@ textarea.v-input:read-only {
   flex-direction: column;
   align-items: flex-start;
 }
-.v-rail-version {
-  color: var(--text-1);
-  font-size: 22px;
-  font-weight: 700;
-  line-height: 1.3;
-}
-.v-rail-shortcut {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  min-height: 42px;
-  width: 100%;
-  gap: 12px;
-}
+
 .v-shell .v-context:has(.v-rail-block) {
   padding: 6px 0 18px;
   overflow-y: auto;

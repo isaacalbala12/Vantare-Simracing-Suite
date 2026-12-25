@@ -32,9 +32,7 @@
   flex-wrap: wrap;
   gap: 10px;
 }
-.v-launcher-run-results .v-launcher-retry-help {
-  font-size: 12px;
-}
+
 .v-launcher-retry-actions .v-button[aria-disabled="true"] {
   opacity: var(--disabled-opacity);
   cursor: not-allowed;

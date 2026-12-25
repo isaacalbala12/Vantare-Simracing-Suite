@@ -62,12 +62,6 @@
   font: 500 14px / 1.618034 var(--font-sans);
   color: var(--text-1);
 }
-.v-context:has(.v-privacy-rail) .v-rail-block-body p {
-  line-height: 1.5;
-}
-.v-privacy-rail .v-rail-block:last-child {
-  border-bottom: 0;
-}
 
 .v-privacy-mail .v-button[aria-busy="true"] .v-button-label,
 .v-privacy-policy .v-button[aria-busy="true"] .v-button-label {

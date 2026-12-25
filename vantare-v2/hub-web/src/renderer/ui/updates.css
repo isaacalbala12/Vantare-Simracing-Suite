@@ -161,9 +161,6 @@
   font-weight: 700;
   color: var(--text-1);
 }
-.v-context:has(.v-update-rail) .v-rail-block-body p {
-  line-height: 19px;
-}
 
 .v-update-pill--accent {
   border: 0;
@@ -173,7 +170,4 @@
 
 .v-release-installed .v-update-pill {
   align-self: flex-start;
-}
-.v-update-rail .v-rail-block:last-child {
-  border-bottom: 0;
 }

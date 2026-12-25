@@ -12,6 +12,8 @@ import { WindowDialog as Dialog } from "../WindowDialog";
 import { askPhotos, photosChanged, usePhoto } from "./fotos-store";
 import "./foto.css";
 
+const decorative = "";
+
 /** La ventana de elegir la foto de una serie o un perfil. */
 export function FotoPicker({
   para,
@@ -98,7 +100,8 @@ function Choices({ para, onClose }: { para: PhotoKey; onClose: () => void }) {
               >
                 <img
                   src={photoUrl(id, 320)}
-                  alt=""
+                  // El botón ya la nombra.
+                  alt={decorative}
                   width={320}
                   height={180}
                   loading="lazy"

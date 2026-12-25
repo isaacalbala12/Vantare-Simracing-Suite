@@ -412,3 +412,17 @@ it("la lista pasa de grabando a legible sin reiniciar", async () => {
     }),
   );
 });
+
+it("a recording closed between sessions is not an error because the disk was near its limit", () => {
+  const closed = (cause: "quotaUnmet" | "pruneIncomplete" | null) =>
+    recordingIndicator(
+      { ...status, state: "stopped", cause },
+      true,
+      true,
+      false,
+      false,
+    );
+  expect(closed(null)).toBe("idle");
+  expect(closed("quotaUnmet")).toBe("quotaUnmet");
+  expect(closed("pruneIncomplete")).toBe("idle");
+});

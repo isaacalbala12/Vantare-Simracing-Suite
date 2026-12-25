@@ -1,9 +1,11 @@
 //! ViewModel del radar: coches cercanos en el marco del jugador.
 
-use crate::{Capability, CarId, Snapshot, SourceState};
+use crate::{Capability, CarId, DrivingSituation, Snapshot, SourceState};
 
 /// Mitad del lado del cuadrado que cubre el radar.
 const RANGE_M: f64 = 36.0;
+/// Por debajo de esto, un coche en boxes está parado.
+const STOPPED_MPS: f64 = 1.0;
 /// Dos coches se solapan si están a menos de un largo en la marcha...
 const OVERLAP_AHEAD_M: f64 = 5.0;
 /// ...y como máximo a un carril de distancia lateral (incluye 4 m).
@@ -11,12 +13,15 @@ const OVERLAP_SIDE_M: f64 = 4.0;
 const NEAR_M: f64 = 10.0;
 
 #[derive(Clone, Debug, PartialEq)]
+#[allow(clippy::struct_excessive_bools)] // Hechos independientes, no un estado.
 pub struct ViewModel {
     pub capability: Capability,
     pub available: bool,
     pub cars: Vec<Car>,
     pub overlap_left: bool,
     pub overlap_right: bool,
+    /// En el garaje o parado en boxes: no hay pista de la que decir que está libre.
+    pub stopped: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -43,6 +48,7 @@ pub fn project(snapshot: &Snapshot) -> ViewModel {
         cars: Vec::new(),
         overlap_left: false,
         overlap_right: false,
+        stopped: state.driving_situation == DrivingSituation::Garage,
     };
     if state.source_state != SourceState::Live {
         return vm;
@@ -54,6 +60,12 @@ pub fn project(snapshot: &Snapshot) -> ViewModel {
         return vm;
     };
     vm.available = state.capabilities.spatial >= Capability::WithData;
+    // Sin velocidad conocida, en boxes se da por parado.
+    vm.stopped |= me.in_pits.current() == Some(&true)
+        && me
+            .velocity_mps
+            .current()
+            .is_none_or(|v| v[0].hypot(v[1]) < STOPPED_MPS);
     let (sin, cos) = origin.yaw_rad.sin_cos();
 
     for car in state.cars.iter().filter(|car| car.id != me.id) {

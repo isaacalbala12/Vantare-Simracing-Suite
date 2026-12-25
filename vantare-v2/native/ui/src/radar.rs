@@ -237,6 +237,7 @@ fn phrase(vm: &ViewModel, es: bool) -> String {
         (true, true, true, false) => "Three wide",
         (true, true, false, false) => "Car left",
         (true, false, true, false) => "Car right",
+        (_, _, _, _) if vm.stopped => "",
         (_, _, _, true) => "Pista libre",
         (_, _, _, false) => "Clear track",
     })

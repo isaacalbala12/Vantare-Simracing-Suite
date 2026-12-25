@@ -400,6 +400,50 @@ fn cada_frase() {
 
 /// Más coches de los que admite el motor: el radar sigue.
 #[test]
+fn en_el_garaje_o_parado_en_boxes_no_se_afirma_pista_libre() {
+    use vantare_domain::DrivingSituation;
+    let parado = |garaje: bool, en_boxes: bool, velocidad: Quality<[f64; 2]>| {
+        // El de al lado, a la distancia de un hueco de garaje: no solapa.
+        let mut f = foto(vec![coche(2, 0.0, 6.0, "GT3")]);
+        if garaje {
+            f.state.driving_situation = DrivingSituation::Garage;
+        }
+        let yo = f
+            .state
+            .cars
+            .iter_mut()
+            .find(|c| c.id == CarId(1))
+            .expect("yo");
+        yo.in_pits = Reliable(en_boxes);
+        yo.velocity_mps = velocidad;
+        f
+    };
+    let quieto = Reliable([0.0, 0.0]);
+    for f in [
+        parado(true, false, quieto),
+        parado(false, true, quieto),
+        parado(false, true, Quality::Unavailable),
+    ] {
+        let m = ver(&f);
+        assert_eq!(
+            (m["frase"].as_str(), m["con_frase"].as_bool()),
+            (Some(""), Some(false))
+        );
+    }
+    // Rodando por el carril, o parado en la pista, se sigue diciendo.
+    for f in [
+        parado(false, true, Reliable([15.0, 0.0])),
+        parado(false, false, quieto),
+    ] {
+        assert_eq!(ver(&f)["frase"], "PISTA LIBRE");
+    }
+    // Con un coche solapado, el aviso manda también en boxes.
+    let mut f = parado(false, true, quieto);
+    f.state.cars[1].pose = foto(vec![coche(2, 0.0, 3.0, "GT3")]).state.cars[1].pose;
+    assert_eq!(ver(&f)["frase"], "COCHE A LA DERECHA");
+}
+
+#[test]
 fn con_200_coches_encima_no_se_congela() {
     let rivales = (2..202).map(|i| coche(i, 3.0, 2.0, "LMP2")).collect();
     let mut w = widget(&fabrica());

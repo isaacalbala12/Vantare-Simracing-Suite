@@ -49,8 +49,11 @@ impl SettingsDemand for pedals::Settings {
 impl SettingsDemand for radar::Settings {
     #[allow(clippy::unused_self)] // Contrato común de demanda por renderer.
     fn demand(&self) -> crate::Demand {
-        use crate::Signal::{LapCount, LapProgress, Spatial, TrackLength, Velocity};
-        signals(33, &[Spatial, Velocity, LapCount, LapProgress, TrackLength])
+        use crate::Signal::{LapCount, LapProgress, PitStatus, Spatial, TrackLength, Velocity};
+        let mut demand = signals(33, &[Spatial, Velocity, LapCount, LapProgress, TrackLength]);
+        // Solo para saber si se está parado en boxes.
+        demand.request(PitStatus, 250);
+        demand
     }
 }
 

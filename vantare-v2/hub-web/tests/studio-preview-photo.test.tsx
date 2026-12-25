@@ -42,6 +42,8 @@ let requests: Request[];
 let intercept: ((request: PhotoRequest) => Promise<Reply>) | undefined;
 let readState: StudioView["state"] | undefined;
 let readView: ((value: StudioView) => StudioView) | undefined;
+// «En vivo»: si hay simulador, sin pasar por el anfitrión de mentira.
+let simOpen: boolean | undefined;
 const clients = new Set<Client>();
 const decode = vi.fn<() => Promise<void>>();
 const decodeDescriptor = Object.getOwnPropertyDescriptor(
@@ -85,6 +87,7 @@ beforeEach(() => {
   intercept = undefined;
   readState = undefined;
   readView = undefined;
+  simOpen = undefined;
   decode.mockReset().mockResolvedValue(undefined);
   Object.defineProperty(HTMLImageElement.prototype, "decode", {
     configurable: true,
@@ -121,6 +124,11 @@ beforeEach(() => {
   ) {
     requests.push(value);
     if (value.method === "preview.render" && intercept) return intercept(value);
+    if (value.method === "preview.live" && simOpen !== undefined)
+      return Promise.resolve({
+        method: "preview.live",
+        value: { available: simOpen },
+      });
     const result = request.call(this, value, onSent);
     return value.method === "studio.get"
       ? result.then((reply) => {
@@ -953,4 +961,156 @@ it("discards an in-flight photo when the selected settings change and sends one 
   await photoReady();
   expect(decode).toHaveBeenCalledTimes(1);
   expect(photos()).toHaveLength(2);
+});
+
+const image: Reply = {
+  method: "preview.render",
+  value: { width: 1, height: 1, pngBase64: previewTransparentPng },
+};
+const livePhotos = () => photos().filter((r) => r.scene === "live");
+const liveButton = () => stage().getByRole("button", { name: "En vivo" });
+const exampleButton = () => stage().getByRole("button", { name: "Ejemplo" });
+const pass = (ms: number) =>
+  act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+function hide(hidden: boolean) {
+  vi.spyOn(document, "hidden", "get").mockReturnValue(hidden);
+  fireEvent(document, new Event("visibilitychange"));
+}
+// Relojes falsos antes de montar: la pregunta por el simulador también los usa.
+async function mountLive(sim = true) {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  simOpen = sim;
+  intercept = async () => image;
+  const mounted = await mount("preview-live");
+  await photoReady();
+  return mounted;
+}
+async function turnOn() {
+  await waitFor(() =>
+    expect(liveButton().hasAttribute("disabled")).toBe(false),
+  );
+  fireEvent.click(liveButton());
+  await pass(0);
+}
+
+it("keeps «En vivo» off and says why until the simulator is open", async () => {
+  await mountLive(false);
+  await pass(5000);
+  expect(liveButton().hasAttribute("disabled")).toBe(true);
+  expect(
+    liveButton().closest("fieldset.v-studio-disabled-hint"),
+  ).toHaveProperty("ariaLabel", "Abre Le Mans Ultimate para ver tus datos");
+  expect(livePhotos()).toHaveLength(0);
+  simOpen = true;
+  await pass(2000);
+  expect(liveButton().hasAttribute("disabled")).toBe(false);
+});
+
+it("takes one live photo per second, never two at once and without announcing", async () => {
+  await mountLive();
+  await turnOn();
+  expect(liveButton().getAttribute("aria-pressed")).toBe("true");
+  expect(livePhotos()).toHaveLength(1);
+  expect(livePhotos()[0].target).toMatchObject({
+    kind: "instance",
+    baseRevision: view().revision,
+  });
+  await pass(900);
+  expect(livePhotos()).toHaveLength(1);
+  await pass(200);
+  expect(livePhotos()).toHaveLength(2);
+  const shown = photoElement();
+  const slow = deferred();
+  intercept = () => slow.promise;
+  await pass(6000);
+  expect(livePhotos()).toHaveLength(3);
+  // La anterior se queda y no se anuncia nada.
+  expect(photoElement()).toBe(shown);
+  expect(stage().queryByText("Preparando vista previa real…")).toBeNull();
+  for (const status of stage().queryAllByRole("status"))
+    expect(status.textContent).toBe("");
+  intercept = async () => image;
+  await act(async () => slow.resolve(image));
+  await pass(10);
+  expect(livePhotos()).toHaveLength(4);
+  fireEvent.click(exampleButton());
+  await pass(5000);
+  expect(livePhotos()).toHaveLength(4);
+});
+
+it("slows to one photo every three seconds on track", async () => {
+  await mountLive();
+  act(() => {
+    const core = cache.getQueryData<CoreStatus>(coreKey);
+    cache.setQueryData(coreKey, { ...core, live: true });
+  });
+  await turnOn();
+  expect(livePhotos()).toHaveLength(1);
+  await pass(2900);
+  expect(livePhotos()).toHaveLength(1);
+  await pass(200);
+  expect(livePhotos()).toHaveLength(2);
+});
+
+it("stops completely while the window is hidden and after leaving Studio", async () => {
+  const mounted = await mountLive();
+  await turnOn();
+  act(() => hide(true));
+  const before = requests.length;
+  await pass(10_000);
+  expect(requests).toHaveLength(before);
+  act(() => hide(false));
+  await pass(100);
+  expect(livePhotos()).toHaveLength(2);
+  mounted.unmount();
+  const after = requests.length;
+  await pass(10_000);
+  expect(requests).toHaveLength(after);
+});
+
+it("goes back to the example when the simulator closes and says it once", async () => {
+  await mountLive();
+  await turnOn();
+  simOpen = false;
+  await pass(2100);
+  expect(exampleButton().getAttribute("aria-pressed")).toBe("true");
+  expect(liveButton().hasAttribute("disabled")).toBe(true);
+  const note = "Ya no llegan datos del juego. Se muestra el ejemplo.";
+  expect(stage().getAllByText(note)).toHaveLength(1);
+  const count = livePhotos().length;
+  simOpen = true;
+  await pass(5000);
+  // No vuelve a encenderse solo, y la elección nueva borra el aviso.
+  expect(livePhotos()).toHaveLength(count);
+  await turnOn();
+  expect(stage().queryByText(note)).toBeNull();
+});
+
+it("returns to the example after three failed photos in a row", async () => {
+  await mountLive();
+  await turnOn();
+  const fail = async (): Promise<Reply> => {
+    throw new HostFailure({ kind: "previewFailed", reason: "captureFailed" });
+  };
+  const shown = photoElement();
+  intercept = fail;
+  await pass(2000);
+  expect(photoElement()).toBe(shown);
+  intercept = async () => image;
+  await pass(1000);
+  intercept = fail;
+  await pass(2000);
+  expect(liveButton().getAttribute("aria-pressed")).toBe("true");
+  await pass(1000);
+  expect(exampleButton().getAttribute("aria-pressed")).toBe("true");
+  expect(
+    stage().getByText(
+      "No se han podido pintar tus datos. Se muestra el ejemplo.",
+    ),
+  ).toBeTruthy();
+  const count = livePhotos().length;
+  await pass(5000);
+  expect(livePhotos()).toHaveLength(count);
 });

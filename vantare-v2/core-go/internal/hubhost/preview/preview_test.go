@@ -23,6 +23,10 @@ func TestCorpus(t *testing.T) {
 		var v any
 		switch m.Where {
 		case "request":
+			if m.Name == "preview.live" {
+				corpustest.Roundtrip(t, m.Name, m.Body, &struct{}{})
+				continue
+			}
 			r := &Request{}
 			v = r
 			corpustest.Roundtrip(t, m.Name, m.Body, v)
@@ -32,6 +36,9 @@ func TestCorpus(t *testing.T) {
 			continue
 		case "response":
 			v = &module.Value[Image]{}
+			if m.Name == "preview.live" {
+				v = &module.Value[Source]{}
+			}
 		default:
 			v = &reason{}
 		}

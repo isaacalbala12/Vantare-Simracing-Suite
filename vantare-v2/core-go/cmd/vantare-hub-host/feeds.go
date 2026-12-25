@@ -21,10 +21,7 @@ func openLink(photo, directory string) (*corelink.Link, *ipc.Subscriber, error) 
 	if err != nil {
 		return nil, nil, err
 	}
-	// La cadencia solo limita las fotos seguidas: un cambio de estado llega ya.
-	var demand ipc.Demand
-	demand.Request(ipc.SessionInfo, 1000)
-	source, err := ipc.ConnectRequested(photo, demand, accept)
+	source, err := ipc.ConnectRequested(photo, corelink.SourceDemand(), accept)
 	if err != nil {
 		photos.Close()
 		return nil, nil, err

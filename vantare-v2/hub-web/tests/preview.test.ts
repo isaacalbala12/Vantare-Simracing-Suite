@@ -44,6 +44,20 @@ describe("Rune preview contract", () => {
         },
       }),
     ).toBe(true);
+    // En vivo, solo un widget del diseño; la consulta no lleva nada más.
+    expect(
+      isRequest({
+        ...request,
+        scene: "live",
+        target: {
+          kind: "instance",
+          id: "widget-1",
+          baseRevision: "0".repeat(64),
+        },
+      }),
+    ).toBe(true);
+    expect(isRequest({ method: "preview.live" })).toBe(true);
+    expect(isRequest({ method: "preview.live", id: "widget-1" })).toBe(false);
   });
   it("bounds image data and dimensions and accepts a transparent PNG", () => {
     const value = { width: 1, height: 1, pngBase64: previewTransparentPng };

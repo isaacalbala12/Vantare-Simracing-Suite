@@ -20,7 +20,7 @@ const MAX_TOTAL: u64 = 64 * 1024 * 1024;
 /// La instancia que se inventa para `--widget`.
 const SUELTA: &str = "capture";
 
-const CLAVES: [&str; 11] = [
+const CLAVES: [&str; 12] = [
     "--layout",
     "--widget",
     "--settings",
@@ -32,6 +32,7 @@ const CLAVES: [&str; 11] = [
     "--at-ms",
     "--wall-ms",
     "--motion",
+    "--completo",
 ];
 
 /// De dónde salen los ajustes.
@@ -60,6 +61,8 @@ pub struct Pedido {
     hasta_ms: Option<u64>,
     /// Sin `--motion true`, lo que queda cuando todo se ha posado.
     pub reducido: bool,
+    /// Con `--completo false`, sin lo de pago: como en pista sin derecho.
+    pub completo: bool,
 }
 
 impl Pedido {
@@ -126,6 +129,11 @@ impl Pedido {
             "true" => false,
             _ => return Err(Fallo::entrada("motion: true/false")),
         };
+        let completo = match texto("--completo")?.unwrap_or("true") {
+            "true" => true,
+            "false" => false,
+            _ => return Err(Fallo::entrada("completo: true/false")),
+        };
         let salida = ruta("--output")
             .filter(|s| s.extension().is_some_and(|e| e == "png"))
             .ok_or_else(|| Fallo::entrada("falta --output con un .png"))?;
@@ -136,6 +144,7 @@ impl Pedido {
             escala,
             hasta_ms,
             reducido,
+            completo,
         })
     }
 

@@ -38,6 +38,8 @@ type Job struct {
 	Scale     string
 	Settings  []byte
 	Snapshots []json.RawMessage
+	Times     []int64 // ms de cada foto; sin ellos, una cada frameStep
+	Basic     bool    // sin lo de pago; solo lo sabe hacer el motor
 }
 
 // Capturer ejecuta una captura cada vez.
@@ -78,6 +80,9 @@ func (p *Process) Busy() bool { return p.active != nil }
 func Arguments(dir string, job Job) []string {
 	args := []string{"--capture-scene", "--widget", string(job.Kind), "--settings", filepath.Join(dir, "settings.json"),
 		"--scale", job.Scale, "--output", filepath.Join(dir, "image.png")}
+	if job.Basic {
+		args = append(args, "--completo", "false")
+	}
 	switch len(job.Snapshots) {
 	case 0:
 	case 1:
@@ -103,7 +108,11 @@ func (job Job) write(dir string) error {
 		if err := os.WriteFile(filepath.Join(dir, name), snapshot, 0o600); err != nil {
 			return err
 		}
-		rows = fmt.Appendf(rows, "%d\t%s\n", i*frameStep, name)
+		ms := int64(i * frameStep)
+		if job.Times != nil {
+			ms = job.Times[i]
+		}
+		rows = fmt.Appendf(rows, "%d\t%s\n", ms, name)
 	}
 	return os.WriteFile(filepath.Join(dir, "sequence.tsv"), rows, 0o600)
 }
@@ -148,10 +157,13 @@ func (p *Process) Start(job Job, now time.Time) error {
 	if fail == nil {
 		if fail = p.launch(p.Motor, job, now, nil); fail == nil {
 			return nil
-		} else if fail.Kind != "previewFailed" {
+		} else if fail.Kind != "previewFailed" || job.Basic {
 			return fail
 		}
 		log.Printf("host-preview: %s: %s no arranca; se prueba con Rune", job.Kind, Motor)
+	}
+	if job.Basic {
+		return failed(Unavailable) // Rune lo pintaría entero
 	}
 	if fail = p.launch(p.Rune, job, now, fail); fail != nil {
 		return fail
@@ -260,7 +272,7 @@ func (p *Process) Poll(now time.Time) (img Image, done bool, fail *module.Error)
 		}
 	}
 	p.Cancel()
-	if r.reserve == nil && fail != nil && p.fallback(r.job, fail, now) {
+	if r.reserve == nil && fail != nil && !r.job.Basic && p.fallback(r.job, fail, now) {
 		return Image{}, false, nil
 	}
 	if fail != nil && fail.Data == (reason{Unsupported}) {

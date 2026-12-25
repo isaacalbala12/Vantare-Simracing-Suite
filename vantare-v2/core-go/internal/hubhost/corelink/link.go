@@ -54,6 +54,7 @@ type Link struct {
 	source  Photos // suscripción propia, aparte de la que Inicio enciende y apaga
 	rights  Rights
 	watched heard
+	live    live // fotos completas, solo con «En vivo»
 
 	requests  chan request
 	replies   chan response
@@ -255,7 +256,9 @@ func (l *Link) Catalog() (ipc.CatalogAccess, bool) {
 func (l *Link) SourceConnected(now time.Time) bool {
 	photo, ok := l.source.Next()
 	live := ok && connected(photo)
-	return l.watched.observe(l.source.Activity(), ok, live, now)
+	source := l.watched.observe(l.source.Activity(), ok, live, now)
+	l.keep(photo, source, now)
+	return source
 }
 
 // connected: una fuente en directo pausada o atascada sigue siendo dueña de sus

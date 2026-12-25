@@ -63,6 +63,8 @@ export function usePreviewPhoto(
   source: OverlayInstance | SceneTarget | undefined,
   view?: StudioView,
   sceneEnabled = true,
+  // Mientras «En vivo» enseña la suya, no se piden fotos de ejemplo.
+  paused = false,
 ) {
   const scene = source?.kind === "scene" ? source : undefined;
   const item = source?.kind === "scene" ? undefined : source;
@@ -131,6 +133,7 @@ export function usePreviewPhoto(
   }, []);
 
   useEffect(() => {
+    if (paused) return;
     const last = previous.current;
     const changed =
       !last ||
@@ -272,6 +275,7 @@ export function usePreviewPhoto(
     owner,
     execute,
     cache,
+    paused,
   ]);
 
   return {

@@ -22,12 +22,19 @@ export const studioText = {
     ],
     drawingHelp:
       "Un dibujo que indica la forma del widget. Los colores, textos y tamaños exactos pueden ser distintos en pista.",
+    liveHelp:
+      "Una foto de este widget con tus datos del juego, hecha por el mismo motor que lo pinta en pista.",
+    liveFacts: [
+      "No va fluido: se rehace cada pocos segundos.",
+      "Los cuadros grises son zonas transparentes: ahí se verá el juego.",
+    ],
+    liveLabel: (name: string) =>
+      `Vista previa real de ${name}, con tus datos del juego`,
     transparent: "Transparente",
     photoLabel: (name: string) =>
       `Vista previa real de ${name}, foto con datos de ejemplo`,
     drawingLabel: (name: string) => `Dibujo orientativo de ${name}`,
-    size: (width: number, height: number, percent: number) =>
-      percent < 100 ? `Reducida al ${percent} %` : `${width} × ${height} px`,
+    size: (percent: number) => `Reducida al ${percent} %`,
     conflictTitle: "El diseño ha cambiado en otro proceso.",
     conflictBody:
       "Se ha cargado la versión actual y se ha retirado la foto anterior, que ya no correspondía.",
@@ -171,7 +178,11 @@ export const studioText = {
   hidden: "Oculto",
   showWidget: "Mostrar widget",
   hideWidget: "Ocultar widget",
-  liveHelp: "Disponible cuando las vistas sean en vivo",
+  liveHelp: "Abre Le Mans Ultimate para ver tus datos",
+  liveEnded: {
+    closed: "Ya no llegan datos del juego. Se muestra el ejemplo.",
+    failed: "No se han podido pintar tus datos. Se muestra el ejemplo.",
+  },
   loading: "Cargando Studio…",
   missing: "Studio no disponible",
   missingHelp: "El diseño se crea al arrancar los overlays.",

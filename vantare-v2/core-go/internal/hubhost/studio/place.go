@@ -24,12 +24,15 @@ type monitorAnswer struct {
 }
 
 // Kinds implementa [module.Messenger].
-func (*Module) Kinds() []string { return []string{monitorKind} }
+func (*Module) Kinds() []string { return []string{monitorKind, obsKind} }
 
 // Message contesta con el monitor del lienzo, o null si no hay diseño que abrir.
-func (m *Module) Message(h module.Host, _ string, message json.RawMessage) error {
+func (m *Module) Message(h module.Host, kind string, message json.RawMessage) error {
 	if err := module.Decode(message, &struct{}{}, "kind"); err != nil {
 		return err
+	}
+	if kind == obsKind {
+		return m.obsStatus(h)
 	}
 	var found *PlaceMonitor
 	if o, err := m.open(); err == nil {

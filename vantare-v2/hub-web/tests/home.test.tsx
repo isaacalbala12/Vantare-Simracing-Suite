@@ -212,9 +212,12 @@ it("elegir otra salida cambia la próxima y su hora", async () => {
   const rows = (
     await within(main).findAllByRole("button", { name: "Corro esta" })
   ).map((node) => node.closest<HTMLElement>("li"));
-  // La primera tarjeta: las demás pueden ser ya de otro día.
-  const row = rows[0] as HTMLElement;
-  const time = /\d{2}:\d{2}/u.exec(row.textContent ?? "")?.[0];
+  const hour = (node?: HTMLElement | null) =>
+    /\d{2}:\d{2}/u.exec(node?.textContent ?? "")?.[0];
+  // La primera a otra hora: dos series distintas pueden salir a la vez.
+  const now = hour(within(main).getByRole("heading", { level: 1 }));
+  const row = rows.find((item) => hour(item) !== now) as HTMLElement;
+  const time = hour(row);
   expect(time).toBeTruthy();
   expect(
     within(main).queryByRole("heading", {

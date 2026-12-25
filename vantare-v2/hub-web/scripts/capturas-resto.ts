@@ -1,6 +1,6 @@
 /**
  * Capturas de Ajustes, Cuenta, Avisos, buscador, ventanas, Pruebas y novedades,
- * Primera vez y Análisis.
+ * Primera vez, Estrategia y Análisis.
  *   bun scripts/capturas-resto.ts <carpeta> [--solo=texto]
  * Oscuro a 1280×800 y 1440×900; claro a 1440×900.
  */
@@ -18,6 +18,8 @@ const output = resolve(process.argv[2] ?? "test-results/capturas-resto");
 const tab = (name: string) => (page: Page) => sectionTab(page, name);
 const account: Act = (page) =>
   page.locator(".v-sidebar-account, .v-account-link").first().click();
+const strategy: Act = (page) => page.locator('[data-nav="strategy"]').click();
+const analysis: Act = (page) => page.locator(".h-an-laps").waitFor();
 const testing =
   (name?: string): Act =>
   async (page) => {
@@ -54,7 +56,7 @@ const states: [string, string, Act?][] = [
     tab("Actualizaciones"),
   ],
   ["ajustes-privacidad", "ajustes-con-diseno", tab("Privacidad")],
-  ["ajustes-privacidad-uso", "privacidad-uso", tab("Privacidad")],
+  ["puerta-datos-de-uso", "privacidad-uso"],
   ["ajustes-diagnostico", "diagnostico-observado", tab("Diagnóstico")],
   ["ajustes-cuenta", "ajustes-con-diseno", tab("Cuenta")],
   ["ajustes-protegidos", "ajustes-protegidos", tab("General")],
@@ -65,19 +67,30 @@ const states: [string, string, Act?][] = [
   ["cuenta-desconectada", "cuenta-desconectada", account],
   ["cuenta-error", "cuenta-error", account],
   ["cuenta-limite", "cuenta-limite-dispositivos", account],
-  ["puerta-caducada", "cuenta-bloqueada-caducada"],
-  ["puerta-revocada", "cuenta-bloqueada-revocada"],
   ["puerta-acceso", "acceso-sin-servicios"],
-  ["puerta-privacidad", "privacidad-puerta-protegida"],
   ["avisos-panel", "notificaciones-base", bell],
   [
     "avisos-todos",
     "notificaciones-base",
     async (page) => {
-      await bell(page);
-      await page.getByRole("button", { name: /^Ver todo/ }).click();
+      await page.keyboard.press("Control+k");
+      await page.locator("[data-command-palette]").fill("Avisos");
+      await page.keyboard.press("Enter");
     },
   ],
+  ["estrategia", "strategy-base", strategy],
+  ["analisis-vueltas", "analysis-qa-sessions", analysis],
+  [
+    "analisis-datos",
+    "analysis-qa-sessions",
+    async (page) => {
+      await analysis(page);
+      await page.getByRole("button", { name: "Datos", exact: true }).click();
+    },
+  ],
+  ["analisis-bloqueada", "analysis-qa-locked"],
+  ["analisis-ilegible", "analysis-qa-unreadable"],
+  ["analisis-abriendo", "analysis-qa-opening"],
   ["buscador", "inicio-carrera", (page) => page.keyboard.press("Control+k")],
   [
     "ventana-eliminar",
@@ -111,9 +124,7 @@ const states: [string, string, Act?][] = [
     testing("Comunidad"),
   ],
   ["pruebas-sin-acceso", "testing-reference", testing()],
-  ["pruebas-sin-conexion", "testing-offline", testing()],
   ["hoja-de-ruta", "roadmap-base", openRoadmap],
-  ["hoja-de-ruta-error", "roadmap-error", openRoadmap],
   ["primera-bienvenida", "onboarding-0"],
   ["primera-simulador", "onboarding-0", steps(1)],
   ["primera-como-corres", "onboarding-0", steps(2)],
@@ -147,7 +158,8 @@ for (const size of sizes)
       try {
         await page.clock.install({ time: new Date("2026-10-08T17:35:00Z") });
         // Las puertas y la primera vez no salen con el prefijo de las visuales.
-        const bare = /^(primera|puerta)-/u.test(name);
+        const bare = /^(primera|puerta|analisis)-/u.test(name);
+        if (bare) await page.emulateMedia({ colorScheme: scheme as "dark" });
         await page.goto(
           `${base}?escena=${bare ? "" : `visual-${scheme}:`}${scene}`,
         );

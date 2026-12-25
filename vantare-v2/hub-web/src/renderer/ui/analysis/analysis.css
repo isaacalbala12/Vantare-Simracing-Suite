@@ -489,3 +489,8 @@
 .h-an-dialog .v-card-header {
   display: none;
 }
+/* «mejor», sobre la fila teñida: en verde se quedaba en 4,26 de contraste. */
+.h-an-dialog .v-an-laps td.v-an-gain {
+  color: var(--h-text);
+  font-weight: 700;
+}

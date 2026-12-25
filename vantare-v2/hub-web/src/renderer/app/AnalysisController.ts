@@ -68,8 +68,8 @@ export class AnalysisController {
   private statusVisible = true;
   private statusTimer?: ReturnType<typeof setTimeout>;
   private statusFlight?: AbortController;
-  /** Qué grabación decía el último estado que se escribe, y si ya paró. */
-  private written?: string;
+  /** Inicio de la grabación que el último estado daba por en curso. */
+  private writing?: number;
   private visible = new Set<string>();
   private lane: Promise<void> = Promise.resolve();
   private timer?: ReturnType<typeof setTimeout>;
@@ -253,13 +253,13 @@ export class AnalysisController {
       }
     }
   }
-  /** Una grabación que se cierra o empieza cambia la lista sin reiniciar. */
+  /** Una grabación que se cierra pasa a poderse abrir sin reiniciar. */
   private followRecording(status: AnalysisRecordingStatus | null) {
     const stopped = status?.state === "stopped";
-    const written = `${status?.startedAtMs}:${stopped}`;
-    const changed = this.written !== undefined && this.written !== written;
-    this.written = written;
-    if (changed || (stopped && this.value.rows.some((row) => row.recording)))
+    const writing = status && !stopped ? status.startedAtMs : undefined;
+    const ended = this.writing !== undefined && writing !== this.writing;
+    this.writing = writing;
+    if (ended || (stopped && this.value.rows.some((row) => row.recording)))
       this.refreshRows();
   }
   /** Relee el catálogo sin cerrar lo abierto. El host da identificadores

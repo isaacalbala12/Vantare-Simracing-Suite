@@ -23,7 +23,8 @@ async function checkControlBorders(page: Page, base: string) {
     {
       scene: "studio-estado-protegido-error",
       buttons: [
-        [/^Volver a cargar$/, "rgb(122, 112, 115)", "rgba(255, 255, 255, 0.1)"],
+        // Botón del kit: en oscuro se distingue por el relleno, sin borde.
+        [/^Volver a cargar$/, "rgb(122, 112, 115)", "rgba(0, 0, 0, 0)"],
       ],
     },
     {

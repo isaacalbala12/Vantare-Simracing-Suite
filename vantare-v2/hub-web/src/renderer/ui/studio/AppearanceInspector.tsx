@@ -119,7 +119,6 @@ export function AppearanceInspector({ item }: { item: OverlayInstance }) {
                 ? t.brandShown
                 : t.brandHidden}
           </dd>
-          <dd className="v-muted">{t.brandReadOnly}</dd>
         </dl>
       )}
       {(settings.kind === "pedals" ||

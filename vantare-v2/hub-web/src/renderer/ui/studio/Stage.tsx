@@ -19,7 +19,6 @@ export function Stage({
   pending,
   onShow,
   actions,
-  canvasPreview,
 }: {
   item: OverlayInstance;
   view: StudioView;
@@ -28,7 +27,6 @@ export function Stage({
   pending: boolean;
   onShow: () => void;
   actions?: ReactNode;
-  canvasPreview?: ReactNode;
 }) {
   const photo = usePreviewPhoto(item, view);
   const p = t.preview;
@@ -60,19 +58,6 @@ export function Stage({
             : photo.status === "busy"
               ? p.busy
               : p.drawing;
-  const reason = preparing
-    ? ""
-    : real
-      ? p.example
-      : photo.status === "noDemo"
-        ? p.noDemo
-        : ["unavailable", "graphicsDisabled"].includes(photo.status)
-          ? p.unavailable
-          : photo.status === "denied"
-            ? p.protected
-            : photo.status === "studioConflict"
-              ? p.changed
-              : p.fallback;
   const announcement =
     preparing || photo.status === "denied" || photo.status === "studioConflict"
       ? ""
@@ -167,7 +152,6 @@ export function Stage({
                 />
               </span>
               <b>{title}</b>
-              {reason && <span className="v-preview-reason">{reason}</span>}
             </span>
             <Popover.Root modal={false}>
               <Popover.Trigger
@@ -290,7 +274,6 @@ export function Stage({
         <span className="v-sr-only" role="status" aria-atomic="true">
           {announcement}
         </span>
-        {canvasPreview}
         {!item.visible && (
           <div className="v-focus-hidden">
             <span>
@@ -311,24 +294,6 @@ export function Stage({
             </Button>
           </div>
         )}
-        <footer>
-          <span>{t.sceneLabel}</span>
-          <DisabledHint label={t.scenesSoon}>
-            <fieldset aria-label={t.sceneLabel}>
-              {t.scenes.map((scene) => (
-                <Button
-                  key={scene}
-                  size="sm"
-                  variant="ghost"
-                  disabled
-                  aria-pressed={scene === "Boxes"}
-                >
-                  {scene}
-                </Button>
-              ))}
-            </fieldset>
-          </DisabledHint>
-        </footer>
       </section>
     </>
   );

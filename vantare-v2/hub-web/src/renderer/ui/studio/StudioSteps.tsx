@@ -1,10 +1,9 @@
 import { Tabs } from "@base-ui/react/tabs";
-import { useId, useRef, useState } from "react";
+import { useId, useState } from "react";
 import type { OverlayInstance } from "../../../contract/generated/studio";
 import { Icon } from "../../assets/icons/Icon";
 import { studioText as t } from "../../i18n/studio";
 import { useStudio } from "../../screens/studio/state";
-import { Button } from "../Button";
 import { Spinner } from "../Data";
 import { Tooltip } from "../Layers";
 import { AppearanceStep } from "./AppearanceStep";
@@ -31,7 +30,6 @@ function Steps({
   const hint = useId();
   const hasAppearance = !!item.settings && "designSystem" in item.settings;
   const [step, setStep] = useState(hasAppearance ? "appearance" : "track");
-  const track = useRef<HTMLButtonElement>(null);
   if (state.view?.state !== "ready" && !readOnly)
     return <p>{t.appearanceUnavailable}</p>;
   const disabled = readOnly || item.locked || state.view?.plan === "unverified";
@@ -62,20 +60,10 @@ function Steps({
               }
               aria-disabled={readOnly || !hasAppearance || undefined}
             >
-              <span className="v-step-number" aria-hidden="true">
-                {t.stepNumbers[0]}
-              </span>
               {t.appearance}
             </Tabs.Tab>
           </Tooltip>
-          <Tabs.Tab
-            value="track"
-            ref={track}
-            aria-disabled={readOnly || undefined}
-          >
-            <span className="v-step-number" aria-hidden="true">
-              {t.stepNumbers[1]}
-            </span>
+          <Tabs.Tab value="track" aria-disabled={readOnly || undefined}>
             {t.track}
           </Tabs.Tab>
           <Tooltip
@@ -87,9 +75,6 @@ function Steps({
               aria-describedby={item.settings ? undefined : `${hint}-content`}
               aria-disabled={readOnly || !item.settings || undefined}
             >
-              <span className="v-step-number" aria-hidden="true">
-                {t.stepNumbers[2]}
-              </span>
               {t.content}
               {!item.settings && (
                 <small aria-hidden="true">{t.contentSoonBadge}</small>
@@ -101,6 +86,9 @@ function Steps({
           role="status"
           className="v-step-save"
           data-failed={!readOnly && !!state.failure}
+          data-quiet={
+            !readOnly && !state.pending && !state.failure && !disabled
+          }
         >
           {readOnly ? (
             t.readOnly
@@ -121,24 +109,9 @@ function Steps({
               t.lockedWidget
             )
           ) : (
-            <>
-              <span className="v-step-save-drawing">{t.autoSaved}</span>
-              <span className="v-step-save-photo">{t.preview.saved}</span>
-            </>
+            t.autoSaved
           )}
         </div>
-        {!readOnly && step === "appearance" && (
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => {
-              setStep("track");
-              track.current?.focus();
-            }}
-          >
-            {t.next}
-          </Button>
-        )}
       </div>
       {readOnly ? (
         <p className="v-studio-readonly-note">{t.appearanceUnavailable}</p>

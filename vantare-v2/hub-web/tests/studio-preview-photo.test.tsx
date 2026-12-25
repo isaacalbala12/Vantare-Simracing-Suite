@@ -217,38 +217,22 @@ it("requests one fixed-scale instance photo with the current revision and no Stu
   ).toBe(true);
 });
 it.each([
-  ["noDemo", "Dibujo orientativo", "este widget aún no tiene foto real", false],
-  [
-    "graphicsDisabled",
-    "Dibujo orientativo",
-    "la foto real no está disponible en este equipo",
-    false,
-  ],
-  [
-    "unavailable",
-    "Dibujo orientativo",
-    "la foto real no está disponible en este equipo",
-    false,
-  ],
-  [
-    "gpuUnavailable",
-    "No se pudo generar la foto",
-    "se muestra el dibujo",
-    true,
-  ],
-  ["captureFailed", "No se pudo generar la foto", "se muestra el dibujo", true],
-  ["timeout", "La foto ha tardado demasiado", "se muestra el dibujo", true],
-  ["tooLarge", "La foto es demasiado grande", "se muestra el dibujo", false],
-  ["invalidInput", "No se pudo generar la foto", "se muestra el dibujo", false],
-  ["busy", "Hay otra vista previa en curso", "se muestra el dibujo", true],
+  ["noDemo", "Dibujo orientativo", false],
+  ["graphicsDisabled", "Dibujo orientativo", false],
+  ["unavailable", "Dibujo orientativo", false],
+  ["gpuUnavailable", "No se pudo generar la foto", true],
+  ["captureFailed", "No se pudo generar la foto", true],
+  ["timeout", "La foto ha tardado demasiado", true],
+  ["tooLarge", "La foto es demasiado grande", false],
+  ["invalidInput", "No se pudo generar la foto", false],
+  ["busy", "Hay otra vista previa en curso", true],
 ] as const)(
   "shows the approved %s fallback without automatic retries",
-  async (reason, title, detail, retry) => {
+  async (reason, title, retry) => {
     await mount(`preview-${reason}`);
     await waitFor(() =>
       expect(stage().getByText(title, { exact: true })).toBeTruthy(),
     );
-    expect(stage().getByText(`· ${detail}`, { exact: true })).toBeTruthy();
     expect(
       stage().queryByRole("button", {
         name: "Volver a generar la vista previa real",
@@ -421,11 +405,6 @@ it("regenerates once for confirmed settings of the selected widget, not for anot
   transitions.push(...observer.takeRecords());
   observer.disconnect();
   expect(transitions.every((record) => record.oldValue === "true")).toBe(true);
-  expect(
-    stage().queryByText("· este widget aún no tiene foto real", {
-      exact: true,
-    }),
-  ).toBeNull();
 });
 it("keeps a transparent PNG as a real photo with one accessible image and one announcement", async () => {
   await mount();
@@ -458,7 +437,7 @@ it("does not offer regeneration after Denied", async () => {
   await mount();
   await waitFor(() =>
     expect(
-      stage().getByText("· sin foto mientras el diseño esté protegido", {
+      stage().getByText("Dibujo orientativo", {
         exact: true,
       }),
     ).toBeTruthy(),
@@ -649,7 +628,7 @@ it("withdraws the photo and sends no preview request when the document becomes p
     stage().queryByRole("img", { name: /Vista previa real de/ }),
   ).toBeNull();
   expect(
-    stage().getByText("· sin foto mientras el diseño esté protegido", {
+    stage().getByText("Dibujo orientativo", {
       exact: true,
     }),
   ).toBeTruthy();
@@ -700,7 +679,7 @@ it("describes a photo reduced to 68 percent without upscaling or another request
   await mount();
   await photoReady();
   expect(
-    await stage().findByText("338 × 304 px · reducida al 68 %", {
+    await stage().findByText("Reducida al 68 %", {
       exact: true,
     }),
   ).toBeTruthy();
@@ -730,11 +709,6 @@ it("keeps the same photo after moving its own instance without rendering again",
   expect(image.closest(".v-preview-stage")?.getAttribute("data-photo")).toBe(
     "true",
   );
-  expect(
-    stage().queryByText("· este widget aún no tiene foto real", {
-      exact: true,
-    }),
-  ).toBeNull();
   expect(photos()).toHaveLength(1);
 });
 it("accepts an in-flight photo after another widget changes the global revision", async () => {
@@ -890,7 +864,7 @@ it("does not rerender automatically when conflict reconciliation returns changed
     requests.filter((request) => request.method === "studio.get"),
   ).toHaveLength(2);
   expect(
-    stage().getByText("· foto retirada porque el diseño cambió", {
+    stage().getByText("Dibujo orientativo", {
       exact: true,
     }),
   ).toBeTruthy();

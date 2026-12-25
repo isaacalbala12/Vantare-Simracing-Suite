@@ -71,7 +71,7 @@ it.each(["standings", "relative", "delta", "pedals", "fuel-strategy"] as const)(
       patch: { field: "settings", value: { kind, accent: "green" } },
     });
     expect(screen.getByText(t.appearancePreviewNote)).toBeTruthy();
-    expect(screen.queryByText(t.brandReadOnly) !== null).toBe(
+    expect(screen.queryByText(t.widgetBrand) !== null).toBe(
       kind === "standings",
     );
   },

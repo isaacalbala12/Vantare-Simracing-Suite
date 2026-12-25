@@ -52,7 +52,7 @@ export function CanvasResolution({
         aria-label={t.resolution}
         aria-disabled={!enabled}
       >
-        {canvas?.source !== "custom" ? `${t.monitor} · ` : ""}
+        {canvas?.source !== "custom" ? `${t.monitor}: ` : ""}
         {`${size.width} × ${size.height} ▾`}
       </Popover.Trigger>
       <Popover.Portal>
@@ -98,8 +98,8 @@ export function CanvasResolution({
               >
                 <strong>
                   {monitorPreset
-                    ? `${monitor.width} × ${monitor.height} · ${monitor.width / monitor.height > 2 ? t.ultrawide : t.widescreen}`
-                    : `${t.monitor} · ${monitor.width} × ${monitor.height}`}
+                    ? `${monitor.width} × ${monitor.height}, ${monitor.width / monitor.height > 2 ? t.ultrawide : t.widescreen}`
+                    : `${t.monitor}: ${monitor.width} × ${monitor.height}`}
                 </strong>
                 {monitorPreset && <small>{t.monitor}</small>}
               </Radio.Root>
@@ -112,7 +112,7 @@ export function CanvasResolution({
                     className="v-performance-level"
                     aria-disabled={!enabled}
                   >
-                    <strong>{`${w} × ${h} · ${w / h > 2 ? t.ultrawide : t.widescreen}`}</strong>
+                    <strong>{`${w} × ${h}, ${w / h > 2 ? t.ultrawide : t.widescreen}`}</strong>
                   </Radio.Root>
                 ))}
             </RadioGroup>

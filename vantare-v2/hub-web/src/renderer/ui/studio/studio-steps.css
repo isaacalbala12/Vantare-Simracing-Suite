@@ -5,90 +5,65 @@
   color: var(--text-caption);
 }
 
-.v-studio-temporary:has(.v-studio-steps) {
-  max-height: none;
-  overflow: visible;
-  border-top: 0;
-}
 .v-studio-steps {
   flex: none;
 }
 .v-studio-steps-header {
+  position: sticky;
+  z-index: 2;
+  top: 0;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 4px;
-  border-bottom: 1px solid var(--edge);
-  min-height: 46px;
+  gap: 8px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--h-hair);
+  background: var(--h-card);
 }
 .v-studio-steps-header > [role="tablist"] {
   display: flex;
-  align-items: center;
-  gap: 4px;
-  flex: none;
+  flex: 1;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--h-radius-pill);
+  background: var(--h-section);
+  box-shadow: inset 0 0 0 1px var(--h-hair);
 }
 .v-studio-steps-header [role="tab"] {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 46px;
-  padding: 0 14px 0 4px;
-  position: relative;
-  color: var(--text-3);
-  font-size: 14px;
-  font-weight: 500;
   appearance: none;
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 0 10px;
   border: 0;
+  border-radius: var(--h-radius-pill);
   background: none;
+  color: var(--h-text-2);
+  font: 500 var(--h-control) / 1.4 var(--font-sans);
   cursor: pointer;
 }
 .v-studio-steps-header [role="tab"][aria-selected="true"] {
-  color: var(--text-1);
-}
-.v-studio-steps-header [role="tab"][aria-selected="true"]::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 8px;
-  bottom: -1px;
-  height: 2px;
-  background: var(--grad-brand);
-  border-radius: 2px;
-}
-.v-step-number {
-  width: 24px;
-  height: 24px;
-  flex: none;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  font: 11px var(--font-mono);
-  background: var(--surface-2);
-  border: 1px solid var(--edge);
-  color: var(--text-2);
-}
-[role="tab"][aria-selected="true"] > .v-step-number {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--ill-white);
+  background: var(--h-muted);
+  color: var(--h-text);
+  font-weight: 600;
 }
 .v-studio-steps-header [role="tab"][aria-disabled="true"] {
   opacity: 0.55;
   cursor: not-allowed;
 }
 .v-studio-steps-header :where([role="tab"]) small {
-  font-size: 10.5px;
-  border-radius: 999px;
-  padding: 3px 6px;
-  background: var(--surface-2);
+  color: var(--h-text-2);
   white-space: nowrap;
 }
 .v-step-save {
-  margin-left: auto;
-  font-size: 12px;
-  color: var(--text-caption);
   display: flex;
   align-items: center;
   gap: 6px;
+  color: var(--h-text-2);
+  font-size: var(--h-small);
 }
 .v-step-save[data-failed="true"] {
   color: var(--err);
@@ -98,40 +73,33 @@
   height: 13px;
   flex: none;
 }
-.v-studio-steps-header > .v-button {
-  flex: none;
+/* «Guardado» ya se ve en la lista: aquí solo lo que pide atención. */
+.v-step-save[data-quiet="true"] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 .v-studio-appearance-groups {
-  display: grid;
-  grid-template-columns: 1fr 1.25fr 1fr;
-  gap: 14px;
-  margin-top: 14px;
-}
-.v-studio-appearance-group {
-  background: var(--grad-neo);
-  border: 1px solid var(--edge);
-  border-radius: var(--radius-xl);
-  padding: 14px 16px 16px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  box-shadow: inset 0 1px 0 var(--neo-light);
+}
+.v-studio-appearance-group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
   min-width: 0;
+  padding: 12px 0 14px;
+}
+.v-studio-appearance-group + .v-studio-appearance-group {
+  border-top: 1px solid var(--h-hair);
 }
 .v-studio-appearance-group h2 {
-  font-size: 13.5px;
-  font-weight: 600;
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
   margin: 0;
-}
-.v-studio-appearance-group h2 small {
-  font-weight: 400;
-  color: var(--text-caption);
-  font-size: 12px;
-  white-space: nowrap;
+  font-size: var(--h-body);
+  font-weight: 600;
 }
 .v-studio-appearance-group p {
   margin: 0;
@@ -152,9 +120,9 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 .v-choice-card {
-  border-radius: var(--radius-lg);
-  border: 1px solid var(--edge);
-  background: var(--surface-1);
+  border-radius: var(--h-radius-s);
+  border: 1px solid var(--h-border);
+  background: var(--h-section);
   color: var(--text-1);
   padding: 7px 7px 8px;
   display: flex;
@@ -193,10 +161,8 @@
   white-space: nowrap;
 }
 .v-choice-card[aria-checked="true"] {
-  border-color: var(--accent);
-  box-shadow:
-    0 0 0 1px var(--accent),
-    0 8px 20px var(--accent-tint);
+  border-color: var(--h-accent);
+  box-shadow: 0 0 0 1px var(--h-accent);
 }
 .v-choice-card strong > svg {
   width: 16px;
@@ -224,8 +190,8 @@
   height: 24px;
   padding: 0 9px;
   border-radius: 999px;
-  background: var(--grad-button);
-  color: var(--ill-white);
+  background: var(--h-start);
+  color: var(--h-on-start);
   font-size: 11.5px;
   font-weight: 600;
   display: flex;
@@ -295,47 +261,12 @@
   opacity: 0.45;
   cursor: not-allowed;
 }
-.v-studio-appearance-brand {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 4px 8px;
-  padding-top: 10px;
-  border-top: 1px solid var(--edge);
-  margin: auto 0 0;
-  font-size: 13px;
-}
-.v-studio-appearance-brand dt {
-  font-weight: 600;
-}
-.v-studio-appearance-brand dd {
-  margin: 0;
-}
-.v-studio-appearance-brand dd:last-child {
-  grid-column: 1 / -1;
-  font-size: 12px;
-  color: var(--text-caption);
-}
 .v-studio-appearance-groups[data-pending="true"] > section {
   opacity: 0.7;
 }
 .v-studio-appearance-groups[data-pending="true"] > section[data-active="true"] {
   opacity: 1;
 }
-@container studio-focus (max-width: 820px) {
-  .v-studio-appearance-groups {
-    grid-template-columns: 1fr 1fr;
-  }
-  .v-studio-appearance-groups > section:last-child:nth-child(3) {
-    grid-column: 1 / -1;
-  }
-  .v-studio-steps-header {
-    flex-wrap: wrap;
-  }
-  .v-step-save {
-    font-size: 11px;
-  }
-}
-
 .v-studio-appearance-group .v-switch-field {
   justify-content: space-between;
   min-height: 30px;

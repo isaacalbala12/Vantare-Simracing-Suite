@@ -28,7 +28,7 @@ export function widgetStatus(item: OverlayInstance) {
         : t.noSessions,
   ]
     .filter(Boolean)
-    .join(" · ");
+    .join(", ");
 }
 export function VisibilityIcon({ visible }: { visible: boolean }) {
   return (

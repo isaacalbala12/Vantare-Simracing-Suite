@@ -8,7 +8,7 @@ import { studioText as t } from "../../i18n/studio";
 import { studioCatalogText as text } from "../../i18n/studio-catalog";
 import { useStudio } from "../../screens/studio/state";
 import { Button } from "../Button";
-import { Callout, Keycap, Skeleton } from "../Data";
+import { Callout, Skeleton } from "../Data";
 import { SearchInput } from "../Forms";
 import { WindowDialog as Dialog } from "../WindowDialog";
 import { catalogBlock, catalogGroups, partlyPaid } from "./catalog-model";
@@ -57,7 +57,7 @@ export function CatalogDialog({
         <Dialog.Backdrop className="v-backdrop v-studio-catalog-backdrop" />
         <Dialog.Popup
           ref={popup}
-          className="v-dialog v-studio-catalog-dialog"
+          className="h v-dialog v-studio-catalog-dialog"
           initialFocus={() =>
             popup.current?.querySelector<HTMLInputElement>("input") ?? false
           }
@@ -77,7 +77,6 @@ export function CatalogDialog({
           <div className="v-studio-catalog-head">
             <div>
               <Dialog.Title>{t.catalog}</Dialog.Title>
-              <Dialog.Description>{text.catalogHelp}</Dialog.Description>
             </div>
             <Dialog.Close
               render={<Button variant="ghost" />}
@@ -345,45 +344,33 @@ export function CatalogDialog({
                   ),
               )}
           </div>
-          <footer>
-            <span className="v-studio-catalog-plan">
-              {view?.plan === "unverified"
-                ? t.verify
-                : view?.catalog.some((widget) => !widget.allowed)
-                  ? t.planNote(
+          {(view?.plan === "unverified" ||
+            view?.catalog.some((widget) => !widget.allowed)) && (
+            <footer>
+              <span className="v-studio-catalog-plan">
+                {view.plan === "unverified"
+                  ? t.verify
+                  : t.planNote(
                       t.planNames[view.plan],
                       text.catalogIncludedCount(
                         view.catalog.filter((widget) => widget.allowed).length,
                       ),
                       view.catalog.filter((widget) => !widget.allowed).length,
-                    )
-                  : view
-                    ? text.catalogAllIncluded(
-                        t.planNames[view.plan],
-                        view.catalog.length,
-                      )
-                    : null}
-            </span>
-            {view?.catalog.some((widget) => !widget.allowed) && (
-              <Button
-                size="sm"
-                onClick={() => {
-                  onOpenChange(false);
-                  onPlans();
-                }}
-              >
-                {t.plans}
-              </Button>
-            )}
-            <span className="v-studio-catalog-keys">
-              <Keycap>{text.catalogMoveKeys}</Keycap>
-              {text.catalogMove}
-              <Keycap>{text.catalogEnterKey}</Keycap>
-              {text.catalogKeyAdd}
-              <Keycap>{text.catalogEscapeKey}</Keycap>
-              {text.catalogKeyClose}
-            </span>
-          </footer>
+                    )}
+              </span>
+              {view.catalog.some((widget) => !widget.allowed) && (
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    onOpenChange(false);
+                    onPlans();
+                  }}
+                >
+                  {t.plans}
+                </Button>
+              )}
+            </footer>
+          )}
         </Dialog.Popup>
       </Dialog.Portal>
     </Dialog.Root>

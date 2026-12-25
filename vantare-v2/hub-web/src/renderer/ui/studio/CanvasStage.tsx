@@ -286,9 +286,7 @@ export function CanvasStage({
                   width: canvas[0] * scale,
                   height: canvas[1] * scale,
                 }}
-              >
-                <span>{`${canvas[0]} × ${canvas[1]} · ${view.canvas.source === "monitor" ? t.monitorSource : t.customSource}`}</span>
-              </div>
+              ></div>
               {rendered.map(({ item, box }) => {
                 const active = item.id === selected?.id,
                   name = widgetName(item, view);
@@ -351,9 +349,9 @@ export function CanvasStage({
                         >
                           {name}
                           {outside
-                            ? ` · ${t.outside}`
+                            ? `, ${t.outside.toLowerCase()}`
                             : !item.visible
-                              ? ` · ${t.hidden}`
+                              ? `, ${t.hidden.toLowerCase()}`
                               : ""}
                         </span>
                         {active && (
@@ -413,7 +411,7 @@ export function CanvasStage({
                     <WidgetThumb kind={drop.visual.kind} fit="fill" />
                   </span>
                   <strong>
-                    {`${view.catalog.find((widget) => widget.kind === drop.visual?.kind)?.name ?? ""} · ${studioDropText.release}`}
+                    {`${view.catalog.find((widget) => widget.kind === drop.visual?.kind)?.name ?? ""}: ${studioDropText.release}`}
                   </strong>
                 </div>
               )}
@@ -470,7 +468,7 @@ export function CanvasStage({
                     }}
                   >
                     {t.coordinates(box.x, box.y)}
-                    {guides.some((v) => v !== null) ? ` · ${t.snap}` : ""}
+                    {guides.some((v) => v !== null) ? `, ${t.snap}` : ""}
                   </span>
                 </>
               )}
@@ -524,7 +522,7 @@ export function CanvasStage({
                 >
                   {t.position(box.x, box.y, box.size.width, box.size.height)}
                   {selected.canvasPlacement === "outside"
-                    ? ` · ${t.outside}`
+                    ? `, ${t.outside.toLowerCase()}`
                     : ""}
                 </output>
                 <CanvasTools

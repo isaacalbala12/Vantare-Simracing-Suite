@@ -49,37 +49,6 @@
 .v-studio-view-switch :where([aria-pressed="true"]) .v-icon {
   color: var(--accent-bright);
 }
-.v-studio-minimap {
-  position: absolute;
-  z-index: 2;
-  inset: auto 12px 12px auto;
-  inline-size: 150px;
-  block-size: 84px;
-  background: var(--surface-panel);
-  border: 1px solid var(--edge);
-  border-radius: var(--radius-md);
-  overflow: clip;
-  cursor: pointer;
-}
-.v-studio-minimap:hover {
-  border-color: var(--accent);
-}
-.v-studio-minimap i {
-  position: absolute;
-  background: var(--ill-ink-2);
-  border-radius: 2px;
-}
-.v-studio-minimap i[data-selected="true"] {
-  background: var(--accent);
-}
-.v-studio-minimap span {
-  position: absolute;
-  inset: auto auto 6px 8px;
-  background: var(--surface-panel);
-  padding: 1px 5px;
-  border-radius: 4px;
-  font-size: 11px;
-}
 .v-focus-strip footer button {
   color: var(--text-1);
   text-decoration: underline;
@@ -110,9 +79,11 @@
   overflow: auto;
   overscroll-behavior: contain;
   scrollbar-width: none;
-  border: 0;
-  border-radius: 0;
-  background: var(--bg-window);
+  /* Contorno y no borde: el lienzo no pierde ancho. */
+  outline: 1px solid var(--h-border);
+  outline-offset: -1px;
+  border-radius: var(--h-radius-panel) var(--h-radius-panel) 0 0;
+  background: var(--h-panel);
 }
 .v-studio-canvas-space {
   position: relative;
@@ -140,7 +111,7 @@
   position: absolute;
   inset-inline-end: 8px;
   inset-block-end: 6px;
-  font: 11px var(--font-mono);
+  font: 11px var(--font-sans);
   color: var(--text-caption);
 }
 .v-studio-canvas-widget {
@@ -263,7 +234,7 @@
 .v-studio-canvas-guide em {
   position: absolute;
   inset: 4px auto auto 4px;
-  font: 10.5px var(--font-mono);
+  font: 10.5px var(--font-sans);
   color: var(--text-on-accent);
   background: var(--accent);
   padding: 1px 5px;
@@ -281,7 +252,7 @@
   position: absolute;
   z-index: 5;
   pointer-events: none;
-  font: 11px var(--font-mono);
+  font: 11px var(--font-sans);
   background: var(--surface-elevated);
   padding: 3px 8px;
   border-radius: 5px;
@@ -297,11 +268,11 @@
   gap: 4px;
   flex-wrap: wrap;
   min-block-size: 44px;
-  padding: 4px 6px;
-  border: 1px solid var(--edge);
-  border-radius: 0;
-  background: var(--surface-1);
-  color: var(--text-2);
+  padding: 4px 8px;
+  border: 1px solid var(--h-border);
+  border-radius: 0 0 var(--h-radius-panel) var(--h-radius-panel);
+  background: var(--h-card);
+  color: var(--h-text-2);
   white-space: nowrap;
 }
 /* Ancho fijo: si los números o «Guardado» cambian de largo, la barra saltaría de
@@ -310,7 +281,8 @@
   min-inline-size: 10ch;
 }
 .v-studio-canvas-position {
-  font: 11px var(--font-mono);
+  font: 11px var(--font-sans);
+  font-variant-numeric: tabular-nums;
   flex: none;
   min-inline-size: 27ch;
 }
@@ -336,7 +308,7 @@
   cursor: not-allowed;
 }
 .v-studio-canvas-zoom > output {
-  font: 12px var(--font-mono);
+  font: 12px var(--font-sans);
   min-inline-size: 40px;
   text-align: center;
 }
@@ -477,7 +449,7 @@
   text-align: center;
 }
 .v-canvas-empty-message h2 {
-  font: 700 28px / 1 var(--font-display);
+  font: 700 28px / 1 var(--font-sans);
 }
 .v-canvas-empty-message p {
   color: var(--text-2);
@@ -538,7 +510,7 @@
 .v-canvas-widget-dim {
   position: absolute;
   inset: calc(100% + 6px) 0 auto auto;
-  font: 10.5px var(--font-mono);
+  font: 10.5px var(--font-sans);
   background: var(--surface-panel);
   padding: 1px 6px;
   border-radius: 4px;
@@ -568,7 +540,7 @@
 .v-canvas-empty-plane > span {
   position: absolute;
   inset: auto 8px 6px auto;
-  font: 11px var(--font-mono);
+  font: 11px var(--font-sans);
   color: var(--text-caption);
 }
 .v-studio-canvas-feedback [role="alert"]:not(:empty) {

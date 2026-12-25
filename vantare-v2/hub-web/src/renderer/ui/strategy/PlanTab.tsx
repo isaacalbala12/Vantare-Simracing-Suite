@@ -65,6 +65,7 @@ import {
   staleLine,
 } from "./PlanAccept";
 import { type EditActions, StopPanel, useBoundaryTarget } from "./PlanAdjust";
+import { type CompareActions, PlanCompare } from "./PlanCompare";
 import { type ExportActions, ExportMenu, ExportNotice } from "./PlanExport";
 import { PlanTimeline } from "./PlanTimeline";
 import { AgainCard, AutomaticLine, PinnedTag } from "./StopAmounts";
@@ -100,6 +101,7 @@ export type PlanActions = {
   // the strategy on view
   strategyKey: string;
   acceptance: AcceptActions;
+  compare: CompareActions;
   export: ExportActions;
   // the saved strategies, the file actions and Guardar, next to the title
   menus: ReactNode;
@@ -529,6 +531,15 @@ function Result({
       againRef.current?.focus();
     }
   }, [asking]);
+  // Closing the comparison takes the focus back to the button that opened it.
+  const comparison = only ? null : actions.compare.view;
+  const comparing = comparison !== null;
+  const compareRef = useRef<HTMLButtonElement>(null);
+  const wasComparing = useRef(comparing);
+  useEffect(() => {
+    if (wasComparing.current && !comparing) compareRef.current?.focus();
+    wasComparing.current = comparing;
+  }, [comparing]);
   // the fixed «no plan» screen was on view (see `fixedNoPlan`)
   const kept = actions.keptFixed;
   const keptHere = kept.current === actions.strategyKey;
@@ -675,6 +686,28 @@ function Result({
     } else if (edit?.cause != null || fixedCount > 0)
       kept.current = actions.strategyKey;
   });
+  if (comparison && timeline && result.metrics)
+    return (
+      <PlanCompare
+        comparison={comparison}
+        mine={{
+          timeline: scheduleTimeline(timeline, edit),
+          totalSeconds: result.metrics.totalSeconds,
+          spareLaps: result.metrics.fuelReserveRealLaps,
+        }}
+        head={(title, sub, buttons) => (
+          <Heading
+            menus={actions.menus}
+            state={`compare/${comparison.state}`}
+            title={title}
+            sub={sub}
+            actions={buttons}
+          />
+        )}
+        actions={actions.compare}
+        pending={actions.pending}
+      />
+    );
   if (fixedNoPlan && edit)
     return (
       <>
@@ -787,6 +820,16 @@ function Result({
       {reset}
       {exporting.available && (
         <ExportMenu actions={exporting} triggerRef={exportRef} />
+      )}
+      {edit && timeline && result.metrics && !only && (
+        <Button
+          ref={compareRef}
+          variant="ghost"
+          disabled={actions.pending}
+          onClick={actions.compare.start}
+        >
+          {strategy.calc.versus.action}
+        </Button>
       )}
       {again}
       {acceptable && !asks && (

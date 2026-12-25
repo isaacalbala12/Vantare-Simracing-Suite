@@ -8,6 +8,7 @@
         "value": {
           "activeEventId": "event-1",
           "activeStrategyId": "variant-1",
+          "comparison": null,
           "dirty": false,
           "events": [
             {
@@ -89,6 +90,7 @@
         "value": {
           "activeEventId": null,
           "activeStrategyId": null,
+          "comparison": null,
           "dirty": false,
           "events": [],
           "file": {
@@ -117,6 +119,7 @@
         "value": {
           "activeEventId": null,
           "activeStrategyId": null,
+          "comparison": null,
           "dirty": false,
           "events": [],
           "file": {
@@ -145,6 +148,7 @@
         "value": {
           "activeEventId": null,
           "activeStrategyId": null,
+          "comparison": null,
           "dirty": false,
           "events": [],
           "file": {
@@ -173,6 +177,7 @@
         "value": {
           "activeEventId": null,
           "activeStrategyId": null,
+          "comparison": null,
           "dirty": false,
           "events": [],
           "file": {
@@ -201,6 +206,7 @@
         "value": {
           "activeEventId": "event-1",
           "activeStrategyId": "variant-1",
+          "comparison": null,
           "dirty": false,
           "events": [
             {
@@ -282,6 +288,7 @@
         "value": {
           "activeEventId": "event-1",
           "activeStrategyId": "variant-1",
+          "comparison": null,
           "dirty": false,
           "events": [
             {
@@ -363,6 +370,7 @@
         "value": {
           "activeEventId": "event-1",
           "activeStrategyId": "variant-1",
+          "comparison": null,
           "dirty": true,
           "events": [
             {
@@ -444,6 +452,7 @@
         "value": {
           "activeEventId": "event-1",
           "activeStrategyId": "variant-1",
+          "comparison": null,
           "dirty": true,
           "events": [
             {
@@ -525,6 +534,7 @@
         "value": {
           "activeEventId": "event-1",
           "activeStrategyId": "variant-1",
+          "comparison": null,
           "dirty": false,
           "events": [
             {
@@ -606,6 +616,7 @@
         "value": {
           "activeEventId": "event-1",
           "activeStrategyId": "variant-1",
+          "comparison": null,
           "dirty": false,
           "events": [
             {
@@ -684,6 +695,7 @@
         "current": {
           "activeEventId": "event-1",
           "activeStrategyId": "variant-1",
+          "comparison": null,
           "dirty": false,
           "events": [
             {
@@ -919,6 +931,7 @@
         "value": {
           "activeEventId": "event-1",
           "activeStrategyId": "variant-1",
+          "comparison": null,
           "dirty": true,
           "events": [
             {
@@ -1000,6 +1013,7 @@
         "value": {
           "activeEventId": "event-1",
           "activeStrategyId": "variant-1",
+          "comparison": null,
           "dirty": true,
           "events": [
             {
@@ -1194,6 +1208,7 @@
         "value": {
           "activeEventId": "event-1",
           "activeStrategyId": "variant-1",
+          "comparison": null,
           "dirty": true,
           "events": [
             {
@@ -1285,6 +1300,7 @@
         "value": {
           "activeEventId": "event-1",
           "activeStrategyId": "variant-1",
+          "comparison": null,
           "dirty": true,
           "events": [
             {
@@ -1366,6 +1382,7 @@
         "value": {
           "activeEventId": "event-1",
           "activeStrategyId": "variant-1",
+          "comparison": null,
           "dirty": true,
           "events": [
             {
@@ -1447,6 +1464,7 @@
         "value": {
           "activeEventId": "event-1",
           "activeStrategyId": "variant-1",
+          "comparison": null,
           "dirty": true,
           "events": [
             {
@@ -1528,6 +1546,501 @@
         "value": {
           "activeEventId": "event-1",
           "activeStrategyId": "variant-1",
+          "comparison": null,
+          "dirty": true,
+          "events": [
+            {
+              "acceptedPlan": "none",
+              "class": "GT3",
+              "drivers": 1,
+              "hasInputs": true,
+              "id": "event-1",
+              "name": "Practice",
+              "strategies": [
+                {
+                  "id": "variant-1",
+                  "name": "Base"
+                },
+                {
+                  "id": "variant-2",
+                  "name": "Alternative"
+                }
+              ],
+              "track": "Fuji"
+            }
+          ],
+          "file": {
+            "name": "strategy-v2.json"
+          },
+          "form": {
+            "fields": {
+              "class": "GT3",
+              "driverInitials": "PI",
+              "driverName": "Pilot",
+              "durationMinutes": "90",
+              "fuelCapacityLiters": "82",
+              "name": "Practice",
+              "pitTransitSeconds": "25",
+              "startAt": "",
+              "team": "",
+              "track": "Fuji",
+              "variantMode": "dry",
+              "variantName": "Base",
+              "variantNote": ""
+            },
+            "inputs": {
+              "basePaceSeconds": "90.472",
+              "degradationSeconds": "0",
+              "formationSeconds": "0",
+              "fuelPerLapLiters": "1.83",
+              "fuelStep": "1",
+              "raceLaps": "3",
+              "refuelRate": "1",
+              "reserveLaps": "1",
+              "serviceMode": "parallel",
+              "tyreLifeLaps": "30",
+              "tyreServiceSeconds": "10",
+              "veCapacityPercent": "100",
+              "vePerLapPercent": "5",
+              "veRate": "1",
+              "veStep": "1"
+            }
+          },
+          "plan": {
+            "accepted": null,
+            "computeId": null,
+            "edit": null,
+            "error": null,
+            "errorField": null,
+            "result": null,
+            "state": "uncalculated"
+          },
+          "revision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "state": "ready"
+        }
+      }
+    },
+    {
+      "id": 1,
+      "kind": "response",
+      "result": {
+        "method": "strategy.compare",
+        "value": {
+          "activeEventId": "event-1",
+          "activeStrategyId": "variant-1",
+          "comparison": {
+            "computeId": 9,
+            "fewer": null,
+            "more": null,
+            "state": "calculating"
+          },
+          "dirty": true,
+          "events": [
+            {
+              "acceptedPlan": "none",
+              "class": "GT3",
+              "drivers": 1,
+              "hasInputs": true,
+              "id": "event-1",
+              "name": "Practice",
+              "strategies": [
+                {
+                  "id": "variant-1",
+                  "name": "Base"
+                },
+                {
+                  "id": "variant-2",
+                  "name": "Alternative"
+                }
+              ],
+              "track": "Fuji"
+            }
+          ],
+          "file": {
+            "name": "strategy-v2.json"
+          },
+          "form": {
+            "fields": {
+              "class": "GT3",
+              "driverInitials": "PI",
+              "driverName": "Pilot",
+              "durationMinutes": "90",
+              "fuelCapacityLiters": "82",
+              "name": "Practice",
+              "pitTransitSeconds": "25",
+              "startAt": "",
+              "team": "",
+              "track": "Fuji",
+              "variantMode": "dry",
+              "variantName": "Base",
+              "variantNote": ""
+            },
+            "inputs": {
+              "basePaceSeconds": "90.472",
+              "degradationSeconds": "0",
+              "formationSeconds": "0",
+              "fuelPerLapLiters": "1.83",
+              "fuelStep": "1",
+              "raceLaps": "3",
+              "refuelRate": "1",
+              "reserveLaps": "1",
+              "serviceMode": "parallel",
+              "tyreLifeLaps": "30",
+              "tyreServiceSeconds": "10",
+              "veCapacityPercent": "100",
+              "vePerLapPercent": "5",
+              "veRate": "1",
+              "veStep": "1"
+            }
+          },
+          "plan": {
+            "accepted": null,
+            "computeId": null,
+            "edit": null,
+            "error": null,
+            "errorField": null,
+            "result": null,
+            "state": "uncalculated"
+          },
+          "revision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "state": "ready"
+        }
+      }
+    },
+    {
+      "id": 1,
+      "kind": "response",
+      "result": {
+        "method": "strategy.view",
+        "value": {
+          "activeEventId": "event-1",
+          "activeStrategyId": "variant-1",
+          "comparison": {
+            "computeId": 9,
+            "fewer": {
+              "result": null,
+              "stops": 0,
+              "unavailable": "noPlan"
+            },
+            "more": {
+              "result": {
+                "certificate": "proven",
+                "degraded": false,
+                "metrics": {
+                  "fuelReserveRealLaps": 10,
+                  "fuelReserveRequiredLaps": 1,
+                  "laps": 3,
+                  "pitCount": 1,
+                  "totalSeconds": 301
+                },
+                "reason": null,
+                "steps": {
+                  "fuelLiters": 1,
+                  "vePercent": 1
+                },
+                "timeline": {
+                  "basePaceSeconds": 90,
+                  "fuelFinishLiters": 24,
+                  "fuelStartLiters": 30,
+                  "pilot": "Pilot",
+                  "pits": [
+                    {
+                      "changeTyres": true,
+                      "fuelLiters": 3,
+                      "lap": 2,
+                      "pinned": {
+                        "changeTyres": false,
+                        "fuelLiters": false,
+                        "vePercent": false
+                      },
+                      "pitSeconds": 52,
+                      "service": "parallel",
+                      "vePercent": 5
+                    }
+                  ],
+                  "stints": [
+                    {
+                      "fromLap": 1,
+                      "toLap": 2
+                    },
+                    {
+                      "fromLap": 3,
+                      "toLap": 3
+                    }
+                  ],
+                  "veFinishPercent": 85,
+                  "veStartPercent": 100
+                }
+              },
+              "stops": 1,
+              "unavailable": null
+            },
+            "state": "ready"
+          },
+          "dirty": true,
+          "events": [
+            {
+              "acceptedPlan": "none",
+              "class": "GT3",
+              "drivers": 1,
+              "hasInputs": true,
+              "id": "event-1",
+              "name": "Practice",
+              "strategies": [
+                {
+                  "id": "variant-1",
+                  "name": "Base"
+                },
+                {
+                  "id": "variant-2",
+                  "name": "Alternative"
+                }
+              ],
+              "track": "Fuji"
+            }
+          ],
+          "file": {
+            "name": "strategy-v2.json"
+          },
+          "form": {
+            "fields": {
+              "class": "GT3",
+              "driverInitials": "PI",
+              "driverName": "Pilot",
+              "durationMinutes": "90",
+              "fuelCapacityLiters": "82",
+              "name": "Practice",
+              "pitTransitSeconds": "25",
+              "startAt": "",
+              "team": "",
+              "track": "Fuji",
+              "variantMode": "dry",
+              "variantName": "Base",
+              "variantNote": ""
+            },
+            "inputs": {
+              "basePaceSeconds": "90.472",
+              "degradationSeconds": "0",
+              "formationSeconds": "0",
+              "fuelPerLapLiters": "1.83",
+              "fuelStep": "1",
+              "raceLaps": "3",
+              "refuelRate": "1",
+              "reserveLaps": "1",
+              "serviceMode": "parallel",
+              "tyreLifeLaps": "30",
+              "tyreServiceSeconds": "10",
+              "veCapacityPercent": "100",
+              "vePerLapPercent": "5",
+              "veRate": "1",
+              "veStep": "1"
+            }
+          },
+          "plan": {
+            "accepted": null,
+            "computeId": null,
+            "edit": null,
+            "error": null,
+            "errorField": null,
+            "result": null,
+            "state": "uncalculated"
+          },
+          "revision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "state": "ready"
+        }
+      }
+    },
+    {
+      "id": 1,
+      "kind": "response",
+      "result": {
+        "method": "strategy.view",
+        "value": {
+          "activeEventId": "event-1",
+          "activeStrategyId": "variant-1",
+          "comparison": {
+            "computeId": 9,
+            "fewer": {
+              "result": null,
+              "stops": 0,
+              "unavailable": "rules"
+            },
+            "more": {
+              "result": null,
+              "stops": 2,
+              "unavailable": "notFound"
+            },
+            "state": "ready"
+          },
+          "dirty": true,
+          "events": [
+            {
+              "acceptedPlan": "none",
+              "class": "GT3",
+              "drivers": 1,
+              "hasInputs": true,
+              "id": "event-1",
+              "name": "Practice",
+              "strategies": [
+                {
+                  "id": "variant-1",
+                  "name": "Base"
+                },
+                {
+                  "id": "variant-2",
+                  "name": "Alternative"
+                }
+              ],
+              "track": "Fuji"
+            }
+          ],
+          "file": {
+            "name": "strategy-v2.json"
+          },
+          "form": {
+            "fields": {
+              "class": "GT3",
+              "driverInitials": "PI",
+              "driverName": "Pilot",
+              "durationMinutes": "90",
+              "fuelCapacityLiters": "82",
+              "name": "Practice",
+              "pitTransitSeconds": "25",
+              "startAt": "",
+              "team": "",
+              "track": "Fuji",
+              "variantMode": "dry",
+              "variantName": "Base",
+              "variantNote": ""
+            },
+            "inputs": {
+              "basePaceSeconds": "90.472",
+              "degradationSeconds": "0",
+              "formationSeconds": "0",
+              "fuelPerLapLiters": "1.83",
+              "fuelStep": "1",
+              "raceLaps": "3",
+              "refuelRate": "1",
+              "reserveLaps": "1",
+              "serviceMode": "parallel",
+              "tyreLifeLaps": "30",
+              "tyreServiceSeconds": "10",
+              "veCapacityPercent": "100",
+              "vePerLapPercent": "5",
+              "veRate": "1",
+              "veStep": "1"
+            }
+          },
+          "plan": {
+            "accepted": null,
+            "computeId": null,
+            "edit": null,
+            "error": null,
+            "errorField": null,
+            "result": null,
+            "state": "uncalculated"
+          },
+          "revision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "state": "ready"
+        }
+      }
+    },
+    {
+      "id": 1,
+      "kind": "response",
+      "result": {
+        "method": "strategy.view",
+        "value": {
+          "activeEventId": "event-1",
+          "activeStrategyId": "variant-1",
+          "comparison": {
+            "computeId": 9,
+            "fewer": null,
+            "more": null,
+            "state": "failed"
+          },
+          "dirty": true,
+          "events": [
+            {
+              "acceptedPlan": "none",
+              "class": "GT3",
+              "drivers": 1,
+              "hasInputs": true,
+              "id": "event-1",
+              "name": "Practice",
+              "strategies": [
+                {
+                  "id": "variant-1",
+                  "name": "Base"
+                },
+                {
+                  "id": "variant-2",
+                  "name": "Alternative"
+                }
+              ],
+              "track": "Fuji"
+            }
+          ],
+          "file": {
+            "name": "strategy-v2.json"
+          },
+          "form": {
+            "fields": {
+              "class": "GT3",
+              "driverInitials": "PI",
+              "driverName": "Pilot",
+              "durationMinutes": "90",
+              "fuelCapacityLiters": "82",
+              "name": "Practice",
+              "pitTransitSeconds": "25",
+              "startAt": "",
+              "team": "",
+              "track": "Fuji",
+              "variantMode": "dry",
+              "variantName": "Base",
+              "variantNote": ""
+            },
+            "inputs": {
+              "basePaceSeconds": "90.472",
+              "degradationSeconds": "0",
+              "formationSeconds": "0",
+              "fuelPerLapLiters": "1.83",
+              "fuelStep": "1",
+              "raceLaps": "3",
+              "refuelRate": "1",
+              "reserveLaps": "1",
+              "serviceMode": "parallel",
+              "tyreLifeLaps": "30",
+              "tyreServiceSeconds": "10",
+              "veCapacityPercent": "100",
+              "vePerLapPercent": "5",
+              "veRate": "1",
+              "veStep": "1"
+            }
+          },
+          "plan": {
+            "accepted": null,
+            "computeId": null,
+            "edit": null,
+            "error": null,
+            "errorField": null,
+            "result": null,
+            "state": "uncalculated"
+          },
+          "revision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "state": "ready"
+        }
+      }
+    },
+    {
+      "id": 1,
+      "kind": "response",
+      "result": {
+        "method": "strategy.useComparison",
+        "value": {
+          "activeEventId": "event-1",
+          "activeStrategyId": "variant-1",
+          "comparison": null,
           "dirty": true,
           "events": [
             {
@@ -1609,6 +2122,7 @@
         "value": {
           "activeEventId": "event-1",
           "activeStrategyId": "variant-1",
+          "comparison": null,
           "dirty": true,
           "events": [
             {
@@ -1876,6 +2390,7 @@
         "value": {
           "activeEventId": "event-1",
           "activeStrategyId": "variant-1",
+          "comparison": null,
           "dirty": true,
           "events": [
             {
@@ -2143,6 +2658,7 @@
         "value": {
           "activeEventId": "event-1",
           "activeStrategyId": "variant-1",
+          "comparison": null,
           "dirty": true,
           "events": [
             {
@@ -2410,6 +2926,7 @@
         "value": {
           "activeEventId": "event-1",
           "activeStrategyId": "variant-1",
+          "comparison": null,
           "dirty": true,
           "events": [
             {
@@ -2677,6 +3194,7 @@
         "value": {
           "activeEventId": "event-1",
           "activeStrategyId": "variant-1",
+          "comparison": null,
           "dirty": true,
           "events": [
             {
@@ -2928,6 +3446,7 @@
         "value": {
           "activeEventId": "event-1",
           "activeStrategyId": "variant-1",
+          "comparison": null,
           "dirty": true,
           "events": [
             {
@@ -3169,6 +3688,7 @@
         "value": {
           "activeEventId": "event-1",
           "activeStrategyId": "variant-1",
+          "comparison": null,
           "dirty": true,
           "events": [
             {
@@ -3432,6 +3952,7 @@
         "value": {
           "activeEventId": "event-1",
           "activeStrategyId": "variant-1",
+          "comparison": null,
           "dirty": true,
           "events": [
             {
@@ -3699,6 +4220,7 @@
         "value": {
           "activeEventId": "event-1",
           "activeStrategyId": "variant-1",
+          "comparison": null,
           "dirty": true,
           "events": [
             {
@@ -3914,6 +4436,7 @@
         "value": {
           "activeEventId": "event-1",
           "activeStrategyId": "variant-1",
+          "comparison": null,
           "dirty": true,
           "events": [
             {
@@ -4181,6 +4704,7 @@
         "value": {
           "activeEventId": "event-1",
           "activeStrategyId": "variant-1",
+          "comparison": null,
           "dirty": true,
           "events": [
             {
@@ -4448,6 +4972,7 @@
         "value": {
           "activeEventId": "event-1",
           "activeStrategyId": "variant-1",
+          "comparison": null,
           "dirty": true,
           "events": [
             {
@@ -4715,6 +5240,7 @@
         "value": {
           "activeEventId": "event-1",
           "activeStrategyId": "variant-1",
+          "comparison": null,
           "dirty": true,
           "events": [
             {
@@ -4982,6 +5508,7 @@
         "value": {
           "activeEventId": "event-1",
           "activeStrategyId": "variant-1",
+          "comparison": null,
           "dirty": true,
           "events": [
             {
@@ -5197,6 +5724,7 @@
         "value": {
           "activeEventId": "event-1",
           "activeStrategyId": "variant-1",
+          "comparison": null,
           "dirty": true,
           "events": [
             {
@@ -5460,6 +5988,7 @@
         "value": {
           "activeEventId": "event-1",
           "activeStrategyId": "variant-1",
+          "comparison": null,
           "dirty": true,
           "events": [
             {
@@ -5723,6 +6252,7 @@
         "value": {
           "activeEventId": "event-1",
           "activeStrategyId": "variant-1",
+          "comparison": null,
           "dirty": true,
           "events": [
             {
@@ -5986,6 +6516,7 @@
         "value": {
           "activeEventId": "event-1",
           "activeStrategyId": "variant-1",
+          "comparison": null,
           "dirty": true,
           "events": [
             {
@@ -6249,6 +6780,7 @@
         "value": {
           "activeEventId": "event-1",
           "activeStrategyId": "variant-1",
+          "comparison": null,
           "dirty": true,
           "events": [
             {
@@ -6457,6 +6989,7 @@
         "value": {
           "activeEventId": "event-1",
           "activeStrategyId": "variant-1",
+          "comparison": null,
           "dirty": true,
           "events": [
             {
@@ -6720,6 +7253,7 @@
         "value": {
           "activeEventId": "event-1",
           "activeStrategyId": "variant-1",
+          "comparison": null,
           "dirty": true,
           "events": [
             {
@@ -6882,6 +7416,7 @@
         "value": {
           "activeEventId": "event-1",
           "activeStrategyId": "variant-1",
+          "comparison": null,
           "dirty": true,
           "events": [
             {
@@ -7044,6 +7579,7 @@
         "value": {
           "activeEventId": "event-1",
           "activeStrategyId": "variant-1",
+          "comparison": null,
           "dirty": true,
           "events": [
             {
@@ -7141,6 +7677,7 @@
         "value": {
           "activeEventId": "event-1",
           "activeStrategyId": "variant-1",
+          "comparison": null,
           "dirty": true,
           "events": [
             {
@@ -7232,6 +7769,7 @@
         "value": {
           "activeEventId": "event-1",
           "activeStrategyId": "variant-1",
+          "comparison": null,
           "dirty": true,
           "events": [
             {
@@ -7323,6 +7861,7 @@
         "value": {
           "activeEventId": "event-1",
           "activeStrategyId": "variant-1",
+          "comparison": null,
           "dirty": true,
           "events": [
             {
@@ -7414,6 +7953,7 @@
         "value": {
           "activeEventId": "event-1",
           "activeStrategyId": "variant-1",
+          "comparison": null,
           "dirty": true,
           "events": [
             {
@@ -7551,6 +8091,7 @@
         "value": {
           "activeEventId": "event-1",
           "activeStrategyId": "variant-1",
+          "comparison": null,
           "dirty": true,
           "events": [
             {
@@ -7804,6 +8345,7 @@
         "value": {
           "activeEventId": "event-1",
           "activeStrategyId": "variant-1",
+          "comparison": null,
           "dirty": true,
           "events": [
             {
@@ -8057,6 +8599,7 @@
         "value": {
           "activeEventId": "event-1",
           "activeStrategyId": "variant-1",
+          "comparison": null,
           "dirty": true,
           "events": [
             {
@@ -8310,6 +8853,7 @@
         "value": {
           "activeEventId": "event-1",
           "activeStrategyId": "variant-1",
+          "comparison": null,
           "dirty": true,
           "events": [
             {
@@ -8463,6 +9007,7 @@
         "value": {
           "activeEventId": "event-1",
           "activeStrategyId": "variant-1",
+          "comparison": null,
           "dirty": true,
           "events": [
             {
@@ -8609,6 +9154,7 @@
         "value": {
           "activeEventId": "event-1",
           "activeStrategyId": "variant-1",
+          "comparison": null,
           "dirty": true,
           "events": [
             {
@@ -8755,6 +9301,7 @@
         "value": {
           "activeEventId": "event-1",
           "activeStrategyId": "variant-1",
+          "comparison": null,
           "dirty": true,
           "events": [
             {
@@ -8901,6 +9448,7 @@
         "value": {
           "activeEventId": "event-1",
           "activeStrategyId": "variant-1",
+          "comparison": null,
           "dirty": true,
           "events": [
             {
@@ -9047,6 +9595,7 @@
         "value": {
           "activeEventId": "event-1",
           "activeStrategyId": "variant-1",
+          "comparison": null,
           "dirty": true,
           "events": [
             {
@@ -9241,6 +9790,7 @@
         "value": {
           "activeEventId": "event-1",
           "activeStrategyId": "variant-1",
+          "comparison": null,
           "dirty": false,
           "events": [
             {
@@ -9322,6 +9872,7 @@
         "value": {
           "activeEventId": "event-1",
           "activeStrategyId": "variant-1",
+          "comparison": null,
           "dirty": false,
           "events": [
             {
@@ -9739,6 +10290,25 @@
         "computeId": 7,
         "method": "strategy.resetEdit",
         "revision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+    },
+    {
+      "id": 1,
+      "kind": "request",
+      "request": {
+        "computeId": 7,
+        "method": "strategy.compare",
+        "revision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+    },
+    {
+      "id": 1,
+      "kind": "request",
+      "request": {
+        "computeId": 9,
+        "method": "strategy.useComparison",
+        "revision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "stops": 2
       }
     },
     {

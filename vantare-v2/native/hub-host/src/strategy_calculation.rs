@@ -270,6 +270,8 @@ pub enum StrategyReason {
     ConstraintsUnsatisfiable,
     /// The search finished and no plan fits the race.
     NoFeasiblePlan,
+    /// The person picked the number of stops when comparing two plans.
+    ChosenStopCount,
 }
 
 impl StrategyReason {
@@ -278,6 +280,7 @@ impl StrategyReason {
         Self::FineGridNoFallback,
         Self::ConstraintsUnsatisfiable,
         Self::NoFeasiblePlan,
+        Self::ChosenStopCount,
     ];
 }
 

@@ -126,6 +126,23 @@ pub enum Request {
         #[serde(rename = "computeId")]
         compute_id: u32,
     },
+    /// Looks for the best plan with one stop fewer and one more than the plan
+    /// `computeId` names, with the same data and rules.
+    #[serde(rename = "strategy.compare")]
+    StrategyCompare {
+        revision: String,
+        #[serde(rename = "computeId")]
+        compute_id: u32,
+    },
+    /// Puts on view as the proposal the compared plan with `stops` stops.
+    /// `computeId` is the one of the comparison.
+    #[serde(rename = "strategy.useComparison")]
+    StrategyUseComparison {
+        revision: String,
+        #[serde(rename = "computeId")]
+        compute_id: u32,
+        stops: u32,
+    },
     /// Asks for «Abrir otro archivo…» (`open`) or «Guardar como…» (`saveAs`). The
     /// host only records a ticket and acknowledges with the current view; the main
     /// process opens the dialog and answers with `PickedStrategyFile`.
@@ -226,6 +243,14 @@ pub enum Reply {
     },
     #[serde(rename = "strategy.resetEdit")]
     StrategyResetEdit {
+        value: crate::strategy::StrategyView,
+    },
+    #[serde(rename = "strategy.compare")]
+    StrategyCompare {
+        value: crate::strategy::StrategyView,
+    },
+    #[serde(rename = "strategy.useComparison")]
+    StrategyUseComparison {
         value: crate::strategy::StrategyView,
     },
     /// The acknowledgement (the current view) and, later, the final answer.

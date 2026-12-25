@@ -13,7 +13,7 @@ use vantare_domain::widget_settings::track_map::Settings;
 use vantare_domain::{SessionKind, Snapshot};
 
 use super::Momento;
-use super::pistas::Espera;
+use super::pistas::{self, Espera};
 use crate::comun::obra::partir;
 use crate::comun::pausa::{Foto, Pausa, letrero};
 
@@ -183,11 +183,13 @@ fn rotulos(foto: &Snapshot, a: &Ajustes) -> [String; 3] {
         .track_name
         .current()
         .map_or(if es { "CIRCUITO" } else { "TRACK" }, String::as_str);
-    let largo = s
+    let metros = s
         .track_length_m
         .current()
-        .filter(|v| v.is_finite() && **v > 0.0)
-        .map_or_else(String::new, |v| format!(" · {:.3} KM", v / 1000.0));
+        .copied()
+        .filter(|v| v.is_finite() && *v > 0.0);
+    let nombre = pistas::corto(nombre, metros).unwrap_or(nombre);
+    let largo = metros.map_or_else(String::new, |v| format!(" · {:.3} KM", v / 1000.0));
     let sesion = match (s.kind.current(), es) {
         (Some(SessionKind::Race), true) => "CARRERA",
         (Some(SessionKind::Race), false) => "RACE",

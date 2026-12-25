@@ -7,6 +7,8 @@ use vantare_domain::{CarId, Pose, Quality, Snapshot, SourceState};
 struct Pista {
     recinto: &'static str,
     trazado: &'static str,
+    /// El que cabe en la cabecera del mapa.
+    corto: &'static str,
     /// La que declara el juego.
     largo_m: f64,
     /// Pares `i16` (x, y) en cuartos de metro, en el mundo del juego y repartidos
@@ -15,10 +17,11 @@ struct Pista {
 }
 
 macro_rules! pistas {
-    ($($recinto:literal, $trazado:literal, $largo:literal, $fichero:literal;)*) => {
+    ($($recinto:literal, $trazado:literal, $corto:literal, $largo:literal, $fichero:literal;)*) => {
         &[$(Pista {
             recinto: $recinto,
             trazado: $trazado,
+            corto: $corto,
             largo_m: $largo,
             datos: include_bytes!(concat!("pistas/", $fichero, ".bin")),
         }),*]
@@ -29,28 +32,28 @@ macro_rules! pistas {
 /// Spa: solo cambian los boxes.
 #[rustfmt::skip]
 static PISTAS: &[Pista] = pistas![
-    "Algarve International Circuit", "Algarve International Circuit", 4635.3, "algarve-international-circuit";
-    "Autodromo Enzo e Dino Ferrari", "Autodromo Enzo e Dino Ferrari", 4900.7, "autodromo-enzo-e-dino-ferrari";
-    "Autodromo Nazionale Monza", "Autodromo Nazionale Monza", 5780.6, "autodromo-nazionale-monza";
-    "Autodromo Nazionale Monza", "Monza Curva Grande Circuit", 5745.1, "monza-curva-grande-circuit";
-    "Autódromo José Carlos Pace", "Autódromo José Carlos Pace", 4273.2, "autodromo-jose-carlos-pace";
-    "Bahrain International Circuit", "Bahrain International Circuit", 5386.8, "bahrain-international-circuit";
-    "Bahrain International Circuit", "Bahrain Outer Circuit", 3511.1, "bahrain-outer-circuit";
-    "Circuit de Barcelona", "Circuit de Barcelona", 4655.1, "circuit-de-barcelona";
-    "Circuit de Spa-Francorchamps", "Circuit de Spa-Francorchamps", 6981.6, "circuit-de-spa-francorchamps";
-    "Circuit de Spa-Francorchamps", "Circuit de Spa-Francorchamps Endurance", 6981.6, "circuit-de-spa-francorchamps";
-    "Circuit de la Sarthe", "Circuit de la Sarthe", 13624.0, "circuit-de-la-sarthe";
-    "Circuit de la Sarthe", "Circuit de la Sarthe Mulsanne", 13560.9, "circuit-de-la-sarthe-mulsanne";
-    "Circuit of the Americas", "Circuit of the Americas", 5497.4, "circuit-of-the-americas";
-    "Circuit of the Americas", "COTA National Circuit", 3707.0, "cota-national-circuit";
-    "Daytona International Speedway", "Daytona International Speedway Road Course", 5733.8, "daytona-international-speedway-road-course";
-    "Fuji Speedway", "Fuji Speedway", 4535.8, "fuji-speedway";
-    "Fuji Speedway", "Fuji Speedway Classic", 4502.0, "fuji-speedway-classic";
-    "Lusail International Circuit", "Lusail Short Circuit", 3676.3, "lusail-short-circuit";
-    "Paul Ricard Circuit", "Paul Ricard - 1A-V2", 5758.3, "paul-ricard-1a-v2";
-    "Sebring International Raceway", "Sebring International Raceway", 5820.3, "sebring-international-raceway";
-    "Silverstone Circuit", "Silverstone International Circuit", 2962.1, "silverstone-international-circuit";
-    "WeatherTech Raceway Laguna Seca", "WeatherTech Raceway Laguna Seca", 3590.4, "weathertech-raceway-laguna-seca";
+    "Algarve International Circuit", "Algarve International Circuit", "Portimão", 4635.3, "algarve-international-circuit";
+    "Autodromo Enzo e Dino Ferrari", "Autodromo Enzo e Dino Ferrari", "Imola", 4900.7, "autodromo-enzo-e-dino-ferrari";
+    "Autodromo Nazionale Monza", "Autodromo Nazionale Monza", "Monza", 5780.6, "autodromo-nazionale-monza";
+    "Autodromo Nazionale Monza", "Monza Curva Grande Circuit", "Curva Grande", 5745.1, "monza-curva-grande-circuit";
+    "Autódromo José Carlos Pace", "Autódromo José Carlos Pace", "Interlagos", 4273.2, "autodromo-jose-carlos-pace";
+    "Bahrain International Circuit", "Bahrain International Circuit", "Bahrain", 5386.8, "bahrain-international-circuit";
+    "Bahrain International Circuit", "Bahrain Outer Circuit", "Bahrain Outer", 3511.1, "bahrain-outer-circuit";
+    "Circuit de Barcelona", "Circuit de Barcelona", "Barcelona", 4655.1, "circuit-de-barcelona";
+    "Circuit de Spa-Francorchamps", "Circuit de Spa-Francorchamps", "Spa", 6981.6, "circuit-de-spa-francorchamps";
+    "Circuit de Spa-Francorchamps", "Circuit de Spa-Francorchamps Endurance", "Spa Endurance", 6981.6, "circuit-de-spa-francorchamps";
+    "Circuit de la Sarthe", "Circuit de la Sarthe", "Le Mans", 13624.0, "circuit-de-la-sarthe";
+    "Circuit de la Sarthe", "Circuit de la Sarthe Mulsanne", "Mulsanne", 13560.9, "circuit-de-la-sarthe-mulsanne";
+    "Circuit of the Americas", "Circuit of the Americas", "COTA", 5497.4, "circuit-of-the-americas";
+    "Circuit of the Americas", "COTA National Circuit", "COTA National", 3707.0, "cota-national-circuit";
+    "Daytona International Speedway", "Daytona International Speedway Road Course", "Daytona", 5733.8, "daytona-international-speedway-road-course";
+    "Fuji Speedway", "Fuji Speedway", "Fuji", 4535.8, "fuji-speedway";
+    "Fuji Speedway", "Fuji Speedway Classic", "Fuji Classic", 4502.0, "fuji-speedway-classic";
+    "Lusail International Circuit", "Lusail Short Circuit", "Lusail Short", 3676.3, "lusail-short-circuit";
+    "Paul Ricard Circuit", "Paul Ricard - 1A-V2", "Paul Ricard", 5758.3, "paul-ricard-1a-v2";
+    "Sebring International Raceway", "Sebring International Raceway", "Sebring", 5820.3, "sebring-international-raceway";
+    "Silverstone Circuit", "Silverstone International Circuit", "Silverstone Int.", 2962.1, "silverstone-international-circuit";
+    "WeatherTech Raceway Laguna Seca", "WeatherTech Raceway Laguna Seca", "Laguna Seca", 3590.4, "weathertech-raceway-laguna-seca";
 ];
 
 /// Dos trazados del mismo recinto se llevan 33 m o más.
@@ -86,11 +89,25 @@ fn mismo(a: &str, b: &str) -> bool {
     limpio(a) == limpio(b)
 }
 
-fn del_paquete(nombre: &str, largo_m: f64) -> Option<Vec<Punto>> {
-    let pista = PISTAS.iter().find(|p| {
+fn pista(nombre: &str, largo_m: f64) -> Option<&'static Pista> {
+    PISTAS.iter().find(|p| {
         (p.largo_m - largo_m).abs() <= LARGO_M
             && (mismo(p.trazado, nombre) || mismo(p.recinto, nombre))
-    })?;
+    })
+}
+
+/// El nombre corto de un circuito del programa; sin longitud, solo si el nombre
+/// basta para saber cuál es.
+pub fn corto(nombre: &str, largo_m: Option<f64>) -> Option<&'static str> {
+    let por_nombre = || PISTAS.iter().find(|p| mismo(p.trazado, nombre));
+    largo_m
+        .and_then(|largo| pista(nombre, largo))
+        .or_else(por_nombre)
+        .map(|p| p.corto)
+}
+
+fn del_paquete(nombre: &str, largo_m: f64) -> Option<Vec<Punto>> {
+    let pista = pista(nombre, largo_m)?;
     let metros = |a, b| f64::from(i16::from_le_bytes([a, b])) / 4.0;
     let (pares, _) = pista.datos.as_chunks::<4>();
     Some(

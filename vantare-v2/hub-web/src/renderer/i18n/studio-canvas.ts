@@ -28,9 +28,9 @@ export const canvasText = {
   saving: "Guardando…",
   failedShort: "No se ha guardado",
   readonlyShort: "Solo lectura",
-  liveReadOnly: "Solo lectura mientras los overlays están en pista.",
+  liveReadOnly: "Solo lectura mientras estás en pista.",
   liveReadOnlyHelp:
-    "Puedes mirar la distribución, pero no moverla. Deja de mostrar en pista para editar.",
+    "Puedes mirar la distribución, pero no moverla. Vuelve al garaje para editar.",
   proportions: "Proporción",
   center: "Centro",
   dismiss: "Entendido",

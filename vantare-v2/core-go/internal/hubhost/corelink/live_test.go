@@ -1,6 +1,7 @@
 package corelink
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -32,6 +33,42 @@ func running(cars int) *domain.Snapshot {
 	s.State.SourceState = domain.SourceStateLive
 	s.State.Cars = make([]domain.Car, cars)
 	return &s
+}
+
+type policyFake struct{ policy ipc.Policy }
+
+func (p *policyFake) Policy() ipc.Policy                          { return p.policy }
+func (p *policyFake) AccountObservation() *ipc.AccountObservation { return nil }
+func (p *policyFake) Close() error                                { return nil }
+
+// En pista es conducir: en garaje, pausa o repetición hay sesión y nada más.
+func TestOnTrackMeansDriving(t *testing.T) {
+	feed := &feedFake{}
+	rights := &policyFake{ipc.Policy{Epoch: 1, Live: true}}
+	l := &Link{photos: feed, source: feed, rights: rights}
+	now := time.Unix(1000, 0)
+	check := func(name string, live, session bool) {
+		t.Helper()
+		if s := l.Status(now); s.Live != live || s.Session != session {
+			t.Error(name, s.Live, s.Session)
+		}
+	}
+	check("sesión sin fotos todavía", false, true)
+	for _, c := range []struct {
+		at   domain.DrivingSituation
+		live bool
+	}{
+		{domain.DrivingSituationUnknown, false}, {domain.DrivingSituationGarage, false}, {domain.DrivingSituationOnTrack, true},
+		{domain.DrivingSituationReplay, false}, {domain.DrivingSituationOnTrack, true}, {domain.DrivingSituationPaused, false},
+		{domain.DrivingSituationOnTrack, true},
+	} {
+		feed.next = running(1)
+		feed.next.State.DrivingSituation = c.at
+		check(fmt.Sprint(c.at), c.live, true)
+	}
+	check("entre fotos sigue en pista", true, true)
+	rights.policy.Live = false
+	check("acabó la sesión", false, false)
 }
 
 func TestLiveFramesAreKeptOnlyWhileAsked(t *testing.T) {

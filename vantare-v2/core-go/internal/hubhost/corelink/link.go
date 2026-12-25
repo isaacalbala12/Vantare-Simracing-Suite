@@ -54,6 +54,7 @@ type Link struct {
 	source  Photos // suscripción propia, aparte de la que Inicio enciende y apaga
 	rights  Rights
 	watched heard
+	driving bool // la última foto está en pista
 	live    live // fotos completas, solo con «En vivo»
 
 	requests  chan request
@@ -256,6 +257,9 @@ func (l *Link) Catalog() (ipc.CatalogAccess, bool) {
 func (l *Link) SourceConnected(now time.Time) bool {
 	photo, ok := l.source.Next()
 	live := ok && connected(photo)
+	if ok {
+		l.driving = photo.State.DrivingSituation == domain.DrivingSituationOnTrack
+	}
 	source := l.watched.observe(l.source.Activity(), ok, live, now)
 	l.keep(photo, source, now)
 	return source
@@ -285,10 +289,11 @@ func (l *Link) Status(now time.Time) module.CoreStatus {
 	l.observeAccount(generation)
 	l.observeAuthority(access)
 	l.SourceConnected(now)
+	// La señal vacía solo recibe latidos; el feed autenticado ya trae si hay
+	// sesión. Dónde está el piloto lo dicen las fotos.
+	session := policy.Epoch > 0 && policy.Live
 	status := module.CoreStatus{Photos: module.Unavailable, Rights: module.Unavailable, Services: module.Unavailable, Access: access,
-		// La señal vacía solo recibe latidos; el feed autenticado ya trae si se
-		// está en pista.
-		Live: policy.Epoch > 0 && policy.Live}
+		Live: session && l.driving, Session: session}
 	if generation != "" {
 		status.AccountGeneration, status.Person = &generation, person
 	}

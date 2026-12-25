@@ -499,10 +499,10 @@ func (s *Session) expireDeferred(now time.Time) error {
 	return nil
 }
 
-// sourceConnected: Live llega de los derechos y el resto de las fotos: basta una.
+// sourceConnected: Session llega de los derechos y el resto de las fotos: basta una.
 func (s *Session) sourceConnected(now time.Time) bool {
 	// Siempre se pregunta: el enlace de fotos nota así su propio silencio.
-	return s.core.SourceConnected(now) || s.current.Live
+	return s.core.SourceConnected(now) || s.current.Session
 }
 
 // SettleClose: la X gana su código cuando se resuelve, no cuando se pulsa (#2935).

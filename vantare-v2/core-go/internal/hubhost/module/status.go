@@ -33,7 +33,11 @@ type CoreStatus struct {
 	Rights            LinkState  `json:"rights"`
 	Services          LinkState  `json:"services"`
 	Access            AccessView `json:"access"`
-	Live              bool       `json:"live"`
+	// Live: conduciendo. Garaje, pausa y repetición no cuentan.
+	Live bool `json:"live"`
+	// Session: hay una sesión del simulador en marcha, también en el garaje. No
+	// sale hacia la interfaz.
+	Session bool `json:"-"`
 	// Person es la huella estable de la cuenta (ipc.AccountObservation.Person).
 	// No sale hacia la interfaz.
 	Person string `json:"-"`

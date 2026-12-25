@@ -149,15 +149,17 @@ func (r *rig) request(id string, method string) {
 
 func TestCloseCodes(t *testing.T) {
 	for name, c := range map[string]struct {
-		source, live, accept bool
-		code                 uint8
+		source, live, session, accept bool
+		code                          uint8
 	}{
 		"ventana sin juego": {accept: true, code: 0},
 		"ventana con juego": {source: true, accept: true, code: 11},
-		"ventana en pista":  {live: true, accept: true, code: 11},
+		"ventana en pista":  {live: true, session: true, accept: true, code: 11},
+		// Aún sin fotos: el Hub se suelta, no se lleva los overlays.
+		"ventana en garaje": {session: true, accept: true, code: 11},
 	} {
 		r := newRig(t, false)
-		r.core.source, r.core.status.Live = c.source, c.live
+		r.core.source, r.core.status.Live, r.core.status.Session = c.source, c.live, c.session
 		r.tick()
 		r.take()
 		r.request("1", "window.close")
@@ -170,6 +172,20 @@ func TestCloseCodes(t *testing.T) {
 			t.Errorf("%s: %d", name, r.s.ExitCode())
 		}
 	}
+}
+
+// En el garaje el Hub sigue; al salir a rodar se cierra solo.
+func TestTheHubStaysInTheGarageAndLeavesOnTrack(t *testing.T) {
+	r := newRig(t, false)
+	r.tick()
+	r.core.status.Session = true
+	r.now = r.now.Add(time.Second)
+	r.tick()
+	r.expect()
+	r.core.status.Live = true
+	r.now = r.now.Add(time.Second)
+	r.tick()
+	r.expect(`{"kind":"closeRequested","reason":"live"}`)
 }
 
 func TestLiveAndOwnerEOFOutrankTheWindow(t *testing.T) {

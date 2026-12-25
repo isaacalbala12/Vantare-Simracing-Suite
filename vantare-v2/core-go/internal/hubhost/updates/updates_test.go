@@ -134,17 +134,17 @@ func TestRestartNeedsActiveGenerationAndSameRoot(t *testing.T) {
 
 type restartHost struct {
 	module.Host
-	live, closing bool
-	posted        int
-	observed      module.Observed
+	session, closing bool
+	posted           int
+	observed         module.Observed
 }
 
-func (h *restartHost) Status() module.CoreStatus    { return module.CoreStatus{Live: h.live} }
+func (h *restartHost) Status() module.CoreStatus    { return module.CoreStatus{Session: h.session} }
 func (h *restartHost) Closing() bool                { return h.closing }
 func (h *restartHost) Post(func(module.Host) error) { h.posted++ }
 func (h *restartHost) Observed() *module.Observed   { return &h.observed }
 
-// Ni en pista ni con un cierre pendiente se pide el reinicio.
+// Ni con una sesión en marcha, tampoco en el garaje, ni con un cierre pendiente se pide el reinicio.
 func TestRestartIsRefusedOnTrackOrClosing(t *testing.T) {
 	m := &Module{Open: func() *Reader { return &Reader{view: View{RestartAvailable: true}} }}
 	for name, c := range map[string]struct {
@@ -152,7 +152,7 @@ func TestRestartIsRefusedOnTrackOrClosing(t *testing.T) {
 		posted int
 	}{
 		"parado":   {posted: 1},
-		"en pista": {host: restartHost{live: true}},
+		"garaje":   {host: restartHost{session: true}},
 		"cerrando": {host: restartHost{closing: true}},
 	} {
 		h := c.host

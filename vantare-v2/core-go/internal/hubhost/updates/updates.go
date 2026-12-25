@@ -263,7 +263,8 @@ func (m *Module) Request(h module.Host, _ uint32, method string, params json.Raw
 	}
 	// Se vuelve a comprobar la generación activa y lo preparado justo antes.
 	// El anfitrión dice si ya hay un cierre pendiente (puede cancelarse).
-	ok := !h.Closing() && !h.Status().Live && m.Open().View().RestartAvailable
+	// Reiniciar corta la sesión del simulador: tampoco en el garaje.
+	ok := !h.Closing() && !h.Status().Session && m.Open().View().RestartAvailable
 	if ok {
 		h.Post(func(h module.Host) error { return h.RequestClose(module.CloseRestart) })
 	} else {

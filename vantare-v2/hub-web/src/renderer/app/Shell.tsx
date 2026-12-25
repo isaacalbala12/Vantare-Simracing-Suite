@@ -163,7 +163,7 @@ function ShellContent() {
     canvasSidebar(true);
     return () => canvasSidebar(false);
   }, [foldsAnalysis, canvasSidebar]);
-  // El menú flotante se cierra al pulsar fuera.
+  // El menú flotante se cierra al pulsar fuera o al elegir un apartado.
   useEffect(() => {
     if (!floating) return;
     const outside = (event: PointerEvent) => {
@@ -173,7 +173,22 @@ function ShellContent() {
       )
         setFloating(false);
     };
+    // Las pestañas llegan por un portal: su clic no sube por React hasta el menú,
+    // así que se mira en el documento. Las flechas no cierran.
+    const chosen = (event: MouseEvent) => {
+      if (
+        event.target instanceof Element &&
+        event.target.closest(
+          '.v-menu :is([role="tab"], .v-menu-item):not([data-flyout-trigger], [aria-disabled="true"])',
+        )
+      ) {
+        setFloating(false);
+        // Lo pulsado se esconde con el menú: el foco vuelve a su icono.
+        document.querySelector<HTMLElement>(".v-rail [aria-expanded]")?.focus();
+      }
+    };
     document.addEventListener("pointerdown", outside, true);
+    document.addEventListener("click", chosen);
     // El foco entra en el menú, en lo que ya está elegido: enfocar otra pestaña
     // la elegiría.
     const menu = document.querySelector(".v-menu");
@@ -182,7 +197,10 @@ function ShellContent() {
         '[role="tab"][aria-selected="true"], [aria-current="page"]',
       ) ?? menu?.querySelector<HTMLElement>("button:not([role=tab])")
     )?.focus();
-    return () => document.removeEventListener("pointerdown", outside, true);
+    return () => {
+      document.removeEventListener("pointerdown", outside, true);
+      document.removeEventListener("click", chosen);
+    };
   }, [floating]);
   // The frame retains its subscription across screen changes.
   const {

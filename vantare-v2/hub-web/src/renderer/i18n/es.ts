@@ -205,6 +205,7 @@ export const settingsText = {
   "diagnostics.prepare": "Preparar informe",
   "diagnostics.copy": "Copiar informe",
   "diagnostics.copied": "Informe copiado",
+  "common.copied": "Copiado",
   "diagnostics.failed": "No se pudo preparar o copiar el informe",
   "diagnostics.safe":
     "Solo estados técnicos observados, sin rutas, cuenta ni mensajes privados.",

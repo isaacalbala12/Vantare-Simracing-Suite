@@ -109,9 +109,6 @@
   color: var(--text-3);
 }
 .v-calendar-serie-minutes b {
-  padding: 2px 6px;
-  border-radius: 5px;
-  background: var(--surface-3);
   color: var(--text-1);
   font: 700 14px / 22px var(--font-sans);
 }

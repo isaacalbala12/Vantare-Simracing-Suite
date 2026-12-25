@@ -99,7 +99,9 @@ const openers: Record<string, (page: Page) => Promise<void>> = {
   proximas: openCalendar,
   avisos: async (page) => {
     await openCalendar(page);
-    await page.getByRole("button", { name: "Avisos", exact: true }).click();
+    await page
+      .getByRole("button", { name: "Configurar avisos", exact: true })
+      .click();
   },
   ics: async (page) => {
     await openCalendar(page);
@@ -208,7 +210,7 @@ export async function checkCalendarDialogSafety(owner: Page, base: string) {
     await scene(page, base, "avisos");
     assert.equal(await page.locator(".v-sidebar[inert]").count(), 1);
     const timing = page.getByRole("button", {
-      name: /^A las /u,
+      name: /^Abrir a las /u,
       includeHidden: true,
     });
     const timingBox = await timing.boundingBox();
@@ -226,7 +228,7 @@ export async function checkCalendarDialogSafety(owner: Page, base: string) {
 
     // Positive arm/cancel verifies that both new methods are really counted.
     await scene(page, base, "proximas");
-    await page.getByRole("button", { name: /^A las /u }).click();
+    await page.getByRole("button", { name: /^Abrir a las /u }).click();
     await until(
       async () => (await launchCount(page)) === 1,
       5000,
@@ -243,7 +245,7 @@ export async function checkCalendarDialogSafety(owner: Page, base: string) {
       5000,
       "positive calendar.launchCancel",
     );
-    await page.getByRole("button", { name: /^A las /u }).focus();
+    await page.getByRole("button", { name: /^Abrir a las /u }).focus();
     await page.keyboard.press("Tab");
     assert.equal(await launchCount(page), 2, "Tab does not arm again");
 

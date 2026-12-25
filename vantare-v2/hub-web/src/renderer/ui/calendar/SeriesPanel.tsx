@@ -300,11 +300,11 @@ export function SeriesPanel({
               {[
                 [text.panel.races, history.count.replace(/ carreras$/u, "")],
                 [text.panel.best, history.best],
-                // «P7 · +2 SR» son dos datos: puesto y seguridad.
+                // «P7, +2 SR» son dos datos: puesto y seguridad.
                 [text.panel.mean, history.mean.replace(/^P(\d+).*$/u, "$1.º")],
                 [
                   calendarSeriesText.security,
-                  history.mean.replace(/^.*· /u, ""),
+                  history.mean.replace(/^.*, /u, ""),
                 ],
               ].map(([label, value]) => (
                 <div key={label}>

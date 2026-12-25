@@ -95,7 +95,7 @@ export function Agenda({
           ),
         };
   const none = <p className="v-cal-note">{text.agenda.noFavorites}</p>;
-  let title: string, detail: string, body: ReactNode;
+  let title: string, detail: string | undefined, body: ReactNode;
   const empty = (past: boolean) => (
     <p className="v-cal-note">
       {past ? text.agenda.missingPast : text.agenda.unpublished}
@@ -111,7 +111,6 @@ export function Agenda({
         month: "long",
       }).replace(",", ""),
     );
-    detail = text.agenda.dayDetail;
     const schedule = published.find(
       (s) =>
         s && Date.parse(s.validFrom) < next && Date.parse(s.validUntil) > day,
@@ -151,7 +150,7 @@ export function Agenda({
     const schedule = published.find(
       (s) => s && Date.parse(s.validFrom) === start,
     );
-    detail = offset < 0 && schedule ? text.agenda.past : text.agenda.weekDetail;
+    detail = offset < 0 && schedule ? text.agenda.past : undefined;
     const list = schedule && filtered(schedule);
     body = !list ? (
       empty(offset < 0)
@@ -187,7 +186,6 @@ export function Agenda({
     );
     const first = new Date(model.first);
     title = `${calendarMonthText.months[first.getUTCMonth()]} ${first.getUTCFullYear()}`;
-    detail = text.agenda.monthDetail;
     body = (
       <MonthGrid
         model={model}

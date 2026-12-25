@@ -4,8 +4,6 @@ import {
 } from "../../contract/generated/calendar";
 export const calendarIcsText = {
   title: "Añadir a mi calendario",
-  subtitle:
-    "Tus carreras en Google Calendar, Apple Calendar u Outlook, con la hora de tu zona.",
   close: "Cerrar (Esc)",
   what: "Qué añadir",
   how: "Cómo",
@@ -13,33 +11,27 @@ export const calendarIcsText = {
     {
       id: "favs",
       label: "Mis favoritas",
-      hint: "Semanales y especiales: cada tanda. Diarias: solo las salidas con aviso (las de cada 15 min llenarían tu calendario).",
+      hint: "Los eventos enteros y las diarias con aviso.",
     },
     {
       id: "events",
       label: "Solo eventos semanales y especiales",
-      hint: "Todas las tandas de los eventos de la semana.",
+      hint: "Todas sus tandas de la semana.",
     },
     {
       id: "all",
       label: "Todas las series",
-      hint: "Eventos con todas sus tandas y las diarias que caen en tus avisos.",
+      hint: "Eventos y las diarias con aviso.",
     },
   ] as const,
   alarm: "Incluir recordatorio del calendario",
-  alarmHint: (lead: number) =>
-    `${lead} min antes, además del aviso de Vantare.`,
-  subscription: "Suscripción · próximamente",
-  subscriptionHint:
-    "Se actualizaría sola cada semana; necesita servidor y cuenta.",
+  alarmHint: (lead: number) => `${lead} min antes.`,
   file: "Descargar archivo .ics",
   fileHint: "Una sola vez; no se actualiza.",
   preview: (n: number) =>
-    `Vista previa · ${n} evento${n === 1 ? "" : "s"} esta semana`,
+    `Vista previa: ${n} evento${n === 1 ? "" : "s"} esta semana`,
   previewPending: "Vista previa",
-  expiry: `La preparación caduca a los ${calendarIcsPreparedMaxAgeMs / 60_000} min o al terminar el horario.`,
-  day: (label: string) => `${label} · `,
-  destination: "Elige dónde guardar el archivo .ics.",
+  day: (label: string) => `${label}, `,
   cancel: "Cancelar",
   replaceTitle: "¿Reemplazar?",
   replaceDescription: `Ya existe un archivo con ese nombre. Reemplazarlo sustituirá su contenido por el calendario que has revisado. Si el archivo cambia, volveremos a pedir confirmación. Esta confirmación caduca en ${calendarIcsConfirmationMaxAgeMs / 60_000} min.`,

@@ -211,7 +211,7 @@ it("launches and programs only the next race, and respects the block", () => {
   const { unmount } = show(<Panel />);
   fireEvent.click(screen.getByRole("button", { name: /^Lanzar/u }));
   expect(race.value.start).toHaveBeenCalledOnce();
-  fireEvent.click(screen.getByRole("button", { name: "A las 17:57" }));
+  fireEvent.click(screen.getByRole("button", { name: "Abrir a las 17:57" }));
   expect(toggle).toHaveBeenCalledOnce();
   unmount();
   race.value = {
@@ -238,7 +238,7 @@ it("shows and launches your next race even beyond the first eight departures", (
     screen.getByRole("button", { name: "20:00" }).getAttribute("aria-pressed"),
   ).toBe("true");
   screen.getByRole("button", { name: /^Lanzar/u });
-  screen.getByRole("button", { name: "A las 19:57" });
+  screen.getByRole("button", { name: "Abrir a las 19:57" });
 });
 it("toggles the daily band from the ficha and only when it can be saved", () => {
   const band = vi.fn();

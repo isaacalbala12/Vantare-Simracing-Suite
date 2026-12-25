@@ -91,7 +91,6 @@ export function CalendarAlertsDialog(p: Props) {
           <header>
             <div>
               <Dialog.Title>{text.title}</Dialog.Title>
-              <p>{text.subtitle}</p>
             </div>
             <IconButton label={text.close} variant="ghost" onClick={p.onClose}>
               <Icon name="x" />
@@ -107,9 +106,8 @@ export function CalendarAlertsDialog(p: Props) {
               <div className="v-calendar-alerts-columns">
                 <section>
                   <Caption>{text.lead}</Caption>
-                  <p>{text.leadScope}</p>
                   <Segmented
-                    label={`${text.lead}. ${text.leadScope}`}
+                    label={text.lead}
                     value={String(p.alerts.leadMin)}
                     disabled={disabled || legacy}
                     pending={p.busy}
@@ -126,9 +124,9 @@ export function CalendarAlertsDialog(p: Props) {
                     }}
                   />
                   <Caption>{text.where}</Caption>
-                  <p role="status">
-                    {p.windowsDisabledReason ?? text.deliveryScope}
-                  </p>
+                  {p.windowsDisabledReason && (
+                    <p role="status">{p.windowsDisabledReason}</p>
+                  )}
                   {(
                     [
                       ["windows", text.windows, text.windowsHint],
@@ -222,29 +220,15 @@ export function CalendarAlertsDialog(p: Props) {
                     !p.launchControl.armed && (
                       <p role="status">{calendarLaunchText.stored}</p>
                     )}
-                  <Caption>{text.what}</Caption>
-                  <div className="v-calendar-alerts-help">
-                    <b>{text.daily}</b>
-                    <p>{text.dailyHelp}</p>
-                    <b>{text.events}</b> {text.eventsHelp}
-                  </div>
                 </section>
                 <section>
                   {!p.windowsDisabledReason && (
                     <>
                       <Caption>{text.sample}</Caption>
-                      <p>{text.previewScope}</p>
                       <Preview {...p} />
                     </>
                   )}
-                  <Caption
-                    hint={text.count(
-                      p.alerts.bands.length,
-                      p.alerts.slots.length,
-                    )}
-                  >
-                    {text.yours}
-                  </Caption>
+                  <Caption>{text.yours}</Caption>
                   <div className="v-calendar-alerts-list">
                     {p.alerts.bands
                       .filter(
@@ -416,11 +400,10 @@ export function CalendarAlertsDialog(p: Props) {
     </Dialog.Root>
   );
 }
-function Caption({ children, hint }: { children: ReactNode; hint?: string }) {
+function Caption({ children }: { children: ReactNode }) {
   return (
     <div className="v-calendar-alerts-caption">
       <h3>{children}</h3>
-      {hint && <span>{hint}</span>}
     </div>
   );
 }

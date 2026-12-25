@@ -262,7 +262,7 @@
   align-items: flex-end;
   gap: 12px;
 }
-.h .v-cal-panel-photo :is(h2, small, strong) {
+.h .v-cal-panel-photo .h-foto:has(> img) :is(h2, small, strong) {
   color: white;
 }
 .v-cal-panel-title {
@@ -329,10 +329,9 @@
   font: 600 12px / 1 var(--font-sans);
   font-variant-numeric: tabular-nums;
 }
+/* La hora elegida se hunde; la letra sigue legible en claro. */
 .h .v-cal-chips button[aria-pressed="true"] {
-  background: var(--h-select);
-  color: var(--h-on-select);
-  box-shadow: var(--h-sink-select);
+  color: var(--h-text);
 }
 .v-cal-block--open {
   padding-bottom: 0;
@@ -660,7 +659,7 @@
 }
 .v-cal-events .h-fill-band {
   align-items: flex-start;
-  min-height: 96px;
+  box-shadow: inset 3px 0 0 var(--h-tone);
 }
 .h .v-cal-events .v-cal-star {
   color: inherit;

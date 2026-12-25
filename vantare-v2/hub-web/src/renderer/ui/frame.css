@@ -472,16 +472,16 @@
   place-items: center;
   border: 0;
   border-radius: var(--h-radius-key-s);
-  background: color-mix(in oklch, var(--h-tone), black 34%);
-  box-shadow: var(--h-key-primary);
-  color: white;
+  background: var(--h-key-bg);
+  box-shadow: var(--h-key);
+  color: var(--h-text);
 }
 .v-mini-go:active:not(:disabled) {
   transform: translateY(2px);
   box-shadow: var(--h-sink-select);
 }
 .v-mini-go:hover:not(:disabled) {
-  background: color-mix(in oklch, var(--h-tone), black 26%);
+  background: var(--h-key-hover);
 }
 .v-rail .v-mini {
   width: 44px;

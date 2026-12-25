@@ -148,7 +148,9 @@ it.each([
         </QueryClientProvider>,
       );
       fireEvent.click(
-        screen.getByRole("button", { name: `A las ${utc ? inUtc : madrid}` }),
+        screen.getByRole("button", {
+          name: `Abrir a las ${utc ? inUtc : madrid}`,
+        }),
       );
       expect(model.arm).toHaveBeenLastCalledWith({
         kind: "once",

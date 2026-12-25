@@ -55,7 +55,7 @@ const states: Record<string, [string, ((page: Page) => Promise<void>)?]> = {
     "plannedFuji",
     async (page) => {
       await compare(/Tu plan es/)(page);
-      await click(page, "Usar este plan");
+      await click(page, "Cambiar a 6 paradas");
       await heading(page, /Seis paradas/);
     },
   ],

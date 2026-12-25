@@ -467,16 +467,16 @@ export const strategy = {
       choose: "Comparar con un plan de",
       table: "Los dos planes, tramo a tramo",
       back: "Volver",
-      use: "Usar este plan",
+      use: (stops: number) => `Cambiar a ${timeText.stops(stops)}`,
       mineFaster: (amount: string) => `Tu plan es ${amount} más rápido`,
       otherFaster: (stops: number, amount: string) =>
         `Con ${timeText.stops(stops)} ganas ${amount}`,
       same: (stops: number) => `Con ${timeText.stops(stops)} tardas lo mismo`,
-      pit: (amount: string, less: boolean) =>
-        `${amount} ${less ? "menos" : "más"} en boxes`,
+      pit: (stops: number, amount: string, less: boolean) =>
+        `${amount} ${less ? "menos" : "más"} en boxes con ${timeText.stops(stops)}`,
       pitSame: "Mismo tiempo en boxes",
       spare: (other: string, mine: string) =>
-        `Sobran ${other} al final, en tu plan ${mine}`,
+        `Te sobrarían ${other} al final; en tu plan, ${mine}`,
       unproven: "Sin garantía de ser el más rápido",
       unavailable: (stops: number, why: "rules" | "noPlan" | "notFound") =>
         `${timeText.stops(stops)}: ${

@@ -1332,7 +1332,7 @@ export function create(context: MockContext): MockHandler {
     | undefined;
   let editing: Editing | undefined;
   let recalculating: number | undefined;
-  // the plan on view before «Usar este plan», which «Restablecer» brings back
+  // the plan on view before «Cambiar a N paradas», which «Restablecer» brings back
   let beforeUse: StrategyPlanView | undefined;
   let generation = context.core.accountGeneration;
   // «Abrir otro archivo…» / «Guardar como…»: one ticket at a time, as in the host

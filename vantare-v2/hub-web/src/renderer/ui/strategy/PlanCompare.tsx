@@ -57,14 +57,14 @@ export function answer(mine: Mine, other: StrategyAlternative) {
         : t.otherFaster(other.stops, span(delta));
   const pit = pitSum(result.timeline.pits) - pitSum(mine.timeline.pits);
   const details = [
-    Math.abs(pit) < 0.5 ? t.pitSame : t.pit(span(pit), pit < 0),
+    Math.abs(pit) < 0.5 ? t.pitSame : t.pit(other.stops, span(pit), pit < 0),
     t.spare(
       reserveFigure(result.metrics.fuelReserveRealLaps),
       reserveFigure(mine.spareLaps),
     ),
     ...(result.certificate === "proven" ? [] : [t.unproven]),
   ];
-  return { title, details };
+  return { title, details, faster: delta <= -0.5 };
 }
 
 function Cells({ timeline, row }: { timeline: StrategyTimeline; row: number }) {
@@ -148,11 +148,11 @@ export function PlanCompare({
       {back}
       {ready && other && (
         <Button
-          variant="primary"
+          variant={said?.faster ? "primary" : "neutral"}
           disabled={pending}
           onClick={() => actions.use(other.stops)}
         >
-          {t.use}
+          {t.use(other.stops)}
         </Button>
       )}
     </>

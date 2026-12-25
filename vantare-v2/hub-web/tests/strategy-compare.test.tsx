@@ -63,8 +63,11 @@ describe("comparar dos planes", () => {
   it("elige el más rápido y deja ver el otro", async () => {
     await compare("plannedFujiCompareFaster", "Con 4 paradas ganas 0:12");
     expect(radio("4 paradas").checked).toBe(true);
+    // el burdeos, solo cuando se gana
+    expect(button("Cambiar a 4 paradas").className).toContain("primary");
     fireEvent.click(radio("6 paradas"));
     await heading("Tu plan es 0:41 más rápido");
+    expect(button("Cambiar a 6 paradas").className).not.toContain("primary");
   });
 
   it("dice cuándo tardan lo mismo y cuándo no hay garantía", async () => {
@@ -80,7 +83,7 @@ describe("comparar dos planes", () => {
       "No hay otro plan con el que comparar",
     );
     screen.getByText("6 paradas: las reglas de la carrera no lo permiten");
-    expect(screen.queryByRole("button", { name: "Usar este plan" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Cambiar a/ })).toBeNull();
   });
 
   it("calculando se cancela y el foco vuelve a «Comparar»", async () => {
@@ -101,7 +104,7 @@ describe("comparar dos planes", () => {
 
   it("usar el otro plan y restablecer vuelve al de antes", async () => {
     const { request } = await compare("plannedFuji", /Tu plan es/);
-    fireEvent.click(button("Usar este plan"));
+    fireEvent.click(button("Cambiar a 6 paradas"));
     await heading("Seis paradas y 236 vueltas.");
     expect(request.mock.calls.map(([r]) => r)).toContainEqual(
       expect.objectContaining({ method: "strategy.useComparison", stops: 6 }),
@@ -112,7 +115,7 @@ describe("comparar dos planes", () => {
 
   it("con un plan aceptado, usar el otro no lo sustituye hasta aceptar", async () => {
     await compare("acceptedFujiNew", /Tu plan es|ganas/);
-    fireEvent.click(button("Usar este plan"));
+    fireEvent.click(button("Cambiar a 6 paradas"));
     await heading("Seis paradas y 236 vueltas.");
     fireEvent.click(button("Aceptar propuesta"));
     await screen.findByText("¿Sustituir tu plan aceptado por esta propuesta?");

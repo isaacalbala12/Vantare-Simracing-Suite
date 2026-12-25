@@ -87,9 +87,6 @@ export async function checkStudioCanvas(
         true,
         "Layout local fits without truncation",
       );
-      const caption = await page
-        .locator(".v-focus-layout-name small")
-        .boundingBox();
       const titleBox = await title.boundingBox();
       const collapse = await page
         .getByRole("button", { name: t.collapseList, exact: true })
@@ -97,16 +94,13 @@ export async function checkStudioCanvas(
       const info = await page
         .getByRole("button", { name: studioText.localHelp, exact: true })
         .boundingBox();
-      assert.ok(caption && titleBox && collapse && info);
+      assert.ok(titleBox && collapse && info);
       assert.ok(
         titleBox.y >=
           Math.max(collapse.y + collapse.height, info.y + info.height) - 1,
         "name has its own full-width row",
       );
-      assert.ok(
-        collapse.x > caption.x && info.x > collapse.x,
-        "controls follow LAYOUT",
-      );
+      assert.ok(info.x > collapse.x, "info follows the collapse control");
       assert.equal(await page.getByText(t.note, { exact: true }).count(), 0);
       if (scene === "studio-canvas") {
         await title.evaluate((node) => {

@@ -56,9 +56,9 @@ export async function checkStudioCatalogDrop(
         await page.getByRole("radio", { name: /^3440 × 1440/ }).click();
         await until(
           async () =>
-            (
-              (await page.locator(".v-studio-canvas-plane").textContent()) ?? ""
-            ).includes("3440 × 1440"),
+            (await page
+              .locator(".v-studio-canvas-plane")
+              .getAttribute("data-canvas-width")) === "3440",
           10000,
           "ultrawide canvas",
         );

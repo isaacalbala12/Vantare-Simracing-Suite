@@ -49,7 +49,6 @@ export function LayoutStrip({ model }: { model: ReturnTypeOfStudioFocus }) {
           <Icon name="v-studio" />
         </span>
         <div>
-          <small>{t.layoutLabel}</small>
           {state.canvasMode ? (
             <BaseTooltip.Root
               onOpenChange={(open, details) => {
@@ -236,17 +235,11 @@ export function LayoutStrip({ model }: { model: ReturnTypeOfStudioFocus }) {
           <span>{t.add}</span>
         </Button>
       </Tooltip>
-      <footer>
-        <Icon name="v-studio" />
-        <span>
-          {state.canvasMode ? canvasText.placementHint : t.placementHint}
-        </span>
-        {!state.canvasMode && (
-          <button type="button" onClick={() => state.setCanvasMode(true)}>
-            {canvasText.openLink}
-          </button>
-        )}
-      </footer>
+      {state.canvasMode && (
+        <footer>
+          <span>{canvasText.placementHint}</span>
+        </footer>
+      )}
     </aside>
   );
 }

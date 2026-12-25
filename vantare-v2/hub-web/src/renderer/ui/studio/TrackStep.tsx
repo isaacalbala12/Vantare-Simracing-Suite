@@ -6,15 +6,10 @@ import type {
 import { studioLimits } from "../../../contract/generated/studio";
 import { Icon } from "../../assets/icons/Icon";
 import { studioText as t } from "../../i18n/studio";
-import {
-  sessionsSummary,
-  trackSessions,
-  useTrack,
-} from "../../screens/studio/track";
+import { trackSessions, useTrack } from "../../screens/studio/track";
 import { Button } from "../Button";
 import { Select, Slider, Switch } from "../Forms";
 import { AdditionalBehavior } from "./AdditionalWidgetFields";
-import { DisabledHint } from "./DisabledHint";
 import { FrequencyControls } from "./FrequencyControls";
 import { SessionAlertBehavior } from "./SessionAlertFields";
 import "./studio-track-step.css";
@@ -39,8 +34,6 @@ export function TrackStep({ item }: { item: OverlayInstance }) {
     <div className="v-studio-track-groups" data-pending={pending}>
       <Group
         title={t.visibilityGroup}
-        summary={t.trackVisibilitySummary(item.visible, item.opacity)}
-        visible={item.visible}
         active={saving === "visible" || saving === "opacity"}
       >
         <div className="v-studio-track-pair">
@@ -74,8 +67,6 @@ export function TrackStep({ item }: { item: OverlayInstance }) {
       </Group>
       <Group
         title={t.whenGroup}
-        summary={sessionsSummary(item)}
-        visible={trackSessions.some((key) => item.showIn[key])}
         active={saving === "showIn" || saving === "offTrack"}
       >
         <fieldset className="v-studio-track-sessions" aria-label={t.showIn}>
@@ -122,20 +113,6 @@ export function TrackStep({ item }: { item: OverlayInstance }) {
           />
         </div>
       </Group>
-      <Group
-        title={t.placeGroup}
-        placement
-        summary={t.placeSummary(item.size.width, item.size.height)}
-        visible={false}
-      >
-        <p>{t.placeHelp}</p>
-        <DisabledHint label={t.editHelp}>
-          <Button disabled size="sm">
-            <Icon name="v-studio" />
-            {t.edit}
-          </Button>
-        </DisabledHint>
-      </Group>
       <FrequencyControls item={item} model={model} />
       <AdditionalBehavior item={item} />
       <SessionAlertBehavior item={item} />
@@ -144,29 +121,20 @@ export function TrackStep({ item }: { item: OverlayInstance }) {
 }
 function Group({
   title,
-  summary,
-  visible,
   active,
-  placement,
   children,
 }: {
   title: string;
-  summary: string;
-  visible?: boolean;
   active?: boolean;
-  placement?: boolean;
   children: ReactNode;
 }) {
   return (
     <section
-      className={`v-studio-track-group${placement ? " v-studio-track-group--placement" : ""}`}
+      className="v-studio-track-group"
       aria-label={title}
       data-active={active}
     >
       <h3>{title}</h3>
-      <div className="v-studio-track-group-summary" data-visible={visible}>
-        {summary}
-      </div>
       {children}
     </section>
   );

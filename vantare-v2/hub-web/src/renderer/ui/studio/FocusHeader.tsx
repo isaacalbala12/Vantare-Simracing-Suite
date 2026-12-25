@@ -34,10 +34,6 @@ export function FocusHeader({
   return (
     <header className="v-focus-header">
       <div className="v-focus-heading">
-        <small>
-          {info?.category ??
-            (view.state === "ready" && !item ? t.local : undefined)}
-        </small>
         <h1>
           {item ? (
             <>

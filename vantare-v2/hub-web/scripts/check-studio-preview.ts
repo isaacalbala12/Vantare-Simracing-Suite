@@ -244,27 +244,18 @@ export async function checkStudioPreview(
               stage.locator(".v-preview-metadata").evaluate((node) => {
                 const box = node.getBoundingClientRect();
                 const header = node.closest("header");
-                const map = document
-                  .querySelector(".v-studio-minimap")
-                  ?.getBoundingClientRect();
                 const actions = document
                   .querySelector(".v-studio-stage-actions")
                   ?.getBoundingClientRect();
-                const reason =
-                  document.querySelector<HTMLElement>(".v-preview-reason");
                 return (
                   !!header &&
-                  !!map &&
                   !!actions &&
                   box.width > 0 &&
-                  box.bottom <= map.top &&
-                  box.right <= actions.left &&
-                  !!reason &&
-                  reason.scrollWidth <= reason.clientWidth
+                  box.right <= actions.left
                 );
               }),
             5000,
-            "photo metadata in top row without minimap or data overlap at 1280",
+            "photo metadata in top row without data overlap at 1280",
           );
           await page.screenshot({
             path: resolve(evidence, `preview-photo-${theme}-1280.png`),

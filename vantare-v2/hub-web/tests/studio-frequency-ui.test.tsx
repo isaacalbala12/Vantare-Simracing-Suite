@@ -230,16 +230,6 @@ it("does not accept Hz while the previous opacity is only a local draft, then us
   const visibility = screen.getByRole("region", {
     name: studio.visibilityGroup,
   });
-  expect(
-    within(visibility).getByText(
-      studio.trackVisibilitySummary(true, initial.instances[0].opacity),
-    ),
-  ).toBeTruthy();
-  expect(
-    within(visibility).queryByText(
-      studio.trackVisibilitySummary(true, opacity),
-    ),
-  ).toBeNull();
   const hz = within(choices()).getByRole("button", { name: text.hz(10) });
   await user.click(hz);
   await user.keyboard("{Enter}");
@@ -255,7 +245,7 @@ it("does not accept Hz while the previous opacity is only a local draft, then us
     resolve({ method: "studio.instance", value: confirmed }),
   );
   expect(
-    within(visibility).getByText(studio.trackVisibilitySummary(true, opacity)),
+    within(visibility).getByText(studio.opacityValue(opacity)),
   ).toBeTruthy();
   expect(document.activeElement).toBe(hz);
   await user.keyboard("{Enter}");

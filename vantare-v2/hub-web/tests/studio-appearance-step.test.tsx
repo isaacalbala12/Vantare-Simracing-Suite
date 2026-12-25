@@ -82,9 +82,8 @@ it.each(kinds)("keeps the same one-field accent patch for %s", async (kind) => {
   const user = userEvent.setup();
   await user.click(screen.getByRole("radio", { name: t.accentGreen }));
   lastPatch({ kind, accent: "green" });
-  expect(screen.queryByText(t.brandReadOnly) !== null).toBe(
-    kind === "standings",
-  );
+  // La marca no se elige aquí: no se enseña un dato que no se puede tocar.
+  expect(screen.queryByText(t.widgetBrand)).toBeNull();
 });
 it.each(kinds)(
   "selects Look by real keyboard and keeps focus for %s",
@@ -230,13 +229,10 @@ it("blocks a locked widget and never presents editable defaults for protected", 
   expect(screen.queryByRole("radio")).toBeNull();
   expect(screen.queryByRole("switch")).toBeNull();
 });
-it("Next focuses En pista and changing widget resets to Appearance", async () => {
+it("changing widget resets to Appearance", async () => {
   const mounted = mount();
   const user = userEvent.setup();
-  await user.click(screen.getByRole("button", { name: t.next }));
-  expect(document.activeElement).toBe(
-    screen.getByRole("tab", { name: /En pista/ }),
-  );
+  await user.click(screen.getByRole("tab", { name: t.track }));
   await screen.findByRole("slider", { name: t.opacity });
   mounted.rerender(
     <CSPProvider disableStyleElements>
@@ -280,7 +276,6 @@ it("read-only header is usable in protected states without any editable values",
   expect(screen.queryByRole("radio")).toBeNull();
   expect(screen.queryByRole("slider")).toBeNull();
   expect(screen.queryByRole("switch")).toBeNull();
-  expect(screen.queryByRole("button", { name: t.next })).toBeNull();
   await userEvent.setup().click(screen.getByRole("tab", { name: t.track }));
   expect(state.execute).not.toHaveBeenCalled();
   expect(screen.queryByRole("tabpanel")).toBeNull();

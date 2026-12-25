@@ -20,12 +20,17 @@ export function useCopied() {
   };
 }
 
-/** El texto de un botón de copiar: pasa a «Copiado ✓» sin cambiar de ancho. */
+/**
+ * El texto de un botón de copiar: pasa a «✓ Copiado» sin cambiar de ancho. El ✓
+ * ocupa el sitio del icono; sin icono, va delante del texto.
+ */
 export function CopyLabel({
   copied,
+  icon,
   children,
 }: {
   copied: boolean;
+  icon?: ReactNode;
   children: ReactNode;
 }) {
   return (
@@ -35,11 +40,14 @@ export function CopyLabel({
     >
       {copied ? (
         <span>
-          {t("common.copied")}
           <Glyph name="check" size={14} />
+          {t("common.copied")}
         </span>
       ) : (
-        <span>{children}</span>
+        <span>
+          {icon}
+          {children}
+        </span>
       )}
     </span>
   );

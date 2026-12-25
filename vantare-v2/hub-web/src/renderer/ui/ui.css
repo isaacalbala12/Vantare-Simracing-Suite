@@ -185,7 +185,7 @@ button:disabled,
   align-items: center;
   gap: var(--space-3);
 }
-/* «Copiar» y «Copiado ✓» ocupan lo mismo: el otro texto reserva su ancho. */
+/* «Copiar» y «✓ Copiado» ocupan lo mismo: el otro texto reserva su ancho. */
 .v-copy {
   display: inline-flex;
   flex-direction: column;
@@ -198,6 +198,7 @@ button:disabled,
 }
 .v-copy::after {
   content: attr(data-other);
+  padding-left: 21px;
   height: 0;
   overflow: hidden;
   visibility: hidden;

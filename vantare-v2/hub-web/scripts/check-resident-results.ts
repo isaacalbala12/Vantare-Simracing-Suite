@@ -11,12 +11,13 @@ import {
   assertControlCaption,
   observeResidentControls,
 } from "./check-resident-control.ts";
+import { openLauncher } from "./nav";
 import { until } from "./wait-for.ts";
 
 export async function prepareResidentResults(page: Page, state: string) {
   await observeResidentControls(page);
   if (state === "timeout") await page.clock.install();
-  await page.getByRole("button", { name: /^Lanzador$/ }).click();
+  await openLauncher(page);
   await page
     .getByRole("region", { name: "Creador de Contenido", exact: true })
     .waitFor();
@@ -156,7 +157,7 @@ export async function checkResidentResults(owner: Page, base: string) {
   try {
     // Sin ningún lanzamiento previo no sale nada de «Última vez».
     await page.goto(`${base}?escena=visual-dark:launcher-base`);
-    await page.getByRole("button", { name: /^Lanzador$/ }).click();
+    await openLauncher(page);
     await page.locator(".v-launcher-chain li").first().waitFor();
     assert.equal(await page.locator(".v-launcher-run-results").count(), 0);
     for (const state of [

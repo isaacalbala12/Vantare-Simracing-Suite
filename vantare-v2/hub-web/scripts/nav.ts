@@ -60,3 +60,13 @@ export async function tabReady(page: Page, name: string) {
     .getByRole("tab", { name, exact: true, includeHidden: true })
     .waitFor({ state: "attached" });
 }
+/** El Lanzador entra por el resumen: a la ficha se va al apartado «Perfiles».
+ * Con las flechas, que no abren su panel flotante. */
+export async function openLauncher(page: Page) {
+  await page.getByRole("button", { name: /^Lanzador$/ }).click();
+  await tabReady(page, "Resumen");
+  await openSectionMenu(page);
+  await page
+    .getByRole("tab", { name: "Resumen", exact: true })
+    .press("ArrowDown");
+}

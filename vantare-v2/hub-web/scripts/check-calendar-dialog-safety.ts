@@ -265,7 +265,7 @@ export async function checkCalendarDialogSafety(owner: Page, base: string) {
 
     await page.goto(`${base}?escena=launcher-aplicaciones`);
     await page.getByRole("button", { name: /^Lanzador$/ }).click();
-    await page.getByRole("tab", { name: "Aplicaciones", exact: true }).click();
+    await page.getByRole("tab", { name: "Programas", exact: true }).click();
     const origin = page.getByRole("button", {
       name: /^Editar OBS Studio/,
       exact: true,

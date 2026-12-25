@@ -6,6 +6,7 @@
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { chromium, type Page } from "playwright-core";
+import { openLauncher } from "./nav";
 import { collectPageFailures } from "./page-failures";
 import { webQaPreview } from "./web-qa";
 
@@ -31,7 +32,7 @@ const states: [string, string, ((page: Page) => Promise<void>)?][] = [
     "aplicaciones",
     "launcher-aplicaciones",
     async (page) => {
-      await page.getByRole("tab", { name: "Aplicaciones" }).click();
+      await page.getByRole("tab", { name: "Programas" }).click();
       await page.locator(".v-launcher-table tbody tr").first().waitFor();
     },
   ],
@@ -62,7 +63,7 @@ for (const size of sizes)
       try {
         await page.clock.install({ time: new Date("2026-10-08T17:35:00Z") });
         await page.goto(`${base}?escena=visual-${scheme}:${scene}`);
-        await page.locator('[data-nav="launcher"]').click();
+        await openLauncher(page);
         await page.locator(".h-head h1").waitFor();
         await page.clock.runFor(1500);
         await act?.(page);

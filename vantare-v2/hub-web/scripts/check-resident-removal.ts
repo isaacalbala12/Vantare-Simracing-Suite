@@ -9,12 +9,13 @@ import {
   assertControlCaption,
   observeResidentControls,
 } from "./check-resident-control.ts";
+import { openLauncher } from "./nav";
 import { until } from "./wait-for.ts";
 export async function prepareResidentRemoval(page: Page, state: string) {
   await observeResidentControls(page);
   if (state === "timeout" || state === "accepted-expired")
     await page.clock.install();
-  await page.getByRole("button", { name: /^Lanzador$/ }).click();
+  await openLauncher(page);
   await page
     .getByRole("region", { name: "Creador de Contenido", exact: true })
     .waitFor();

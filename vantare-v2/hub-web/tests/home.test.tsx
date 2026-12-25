@@ -405,3 +405,15 @@ it("no pisa un perfil que ya estaba a medias", async () => {
   expect(drafts.get<typeof existing>("launcher.profile")?.draft).toBe(draft);
   drafts.clear();
 });
+
+it("«Lo último» está ahora en el Lanzador, en «Últimos arranques»", async () => {
+  await open("inicio-carrera", /^Tu serie sale|^Corres/u);
+  fireEvent.click(screen.getByRole("button", { name: "Lanzador" }));
+  fireEvent.click(
+    await screen.findByRole("tab", { name: "Últimos arranques" }),
+  );
+  await screen.findByRole("heading", { name: "Últimos arranques" });
+  expect(
+    (await screen.findAllByRole("button", { name: /» abierto/u })).length,
+  ).toBeGreaterThan(0);
+});

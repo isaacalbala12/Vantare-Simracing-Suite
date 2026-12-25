@@ -3,6 +3,7 @@ import type { Page } from "playwright-core";
 import { residentOrderReceiptTimeoutMs } from "../src/contract/generated/launcher_resident.ts";
 import { residentText as text } from "../src/renderer/i18n/launcher-resident.ts";
 import { openProfileRemovalWithKeyboard } from "./check-dialog-safety.ts";
+import { openLauncher } from "./nav";
 import { until } from "./wait-for.ts";
 
 function recordAnswerRequests() {
@@ -29,7 +30,7 @@ export async function observeResidentAnswers(page: Page) {
 }
 
 export async function checkResidentAnswerInert(page: Page) {
-  await page.getByRole("button", { name: /^Lanzador$/ }).click();
+  await openLauncher(page);
   const drawer = page.locator(".v-launcher-resident-drawer");
   await drawer.waitFor();
   // Use the real confirmation layer. The profile editor itself is an inline tab.

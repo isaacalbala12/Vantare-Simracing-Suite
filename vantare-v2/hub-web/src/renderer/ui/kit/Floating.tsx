@@ -34,9 +34,10 @@ export function FloatingPanel({
       modal={false}
       open={open}
       onOpenChange={(next, details) => {
-        // Pulsar otra vez quien lo abre ya lo cierra él.
+        // Pulsar otra vez quien lo abre ya lo cierra él; Escape, siempre.
         if (
           !next &&
+          details.reason !== "escape-key" &&
           details.event.target instanceof Node &&
           opener()?.contains(details.event.target)
         )

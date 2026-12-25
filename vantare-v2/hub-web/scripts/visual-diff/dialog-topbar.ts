@@ -224,7 +224,7 @@ scenes["dialog-topbar-app-remove"] = {
   mock: "launcher-borrar-app",
   async prepare(page) {
     await launcher(page);
-    await page.getByRole("tab", { name: "Aplicaciones", exact: true }).click();
+    await page.getByRole("tab", { name: "Programas", exact: true }).click();
     await page
       .getByRole("button", { name: /^Eliminar / })
       .first()
@@ -243,7 +243,7 @@ scenes["dialog-topbar-app-edit"] = {
   mock: "launcher-aplicaciones",
   async prepare(page) {
     await page.getByRole("button", { name: /^Lanzador$/ }).click();
-    await page.getByRole("tab", { name: "Aplicaciones", exact: true }).click();
+    await page.getByRole("tab", { name: "Programas", exact: true }).click();
     await page.getByRole("button", { name: /^Editar OBS Studio/ }).click();
     await page
       .getByRole("dialog", {

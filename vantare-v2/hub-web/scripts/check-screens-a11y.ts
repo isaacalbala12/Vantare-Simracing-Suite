@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "playwright-core";
 import { openCalendar } from "./calendar-steps.ts";
-import { openRoadmap } from "./nav.ts";
+import { openLauncher, openRoadmap } from "./nav";
 import { accountScenes } from "./visual-diff/account.ts";
 import { homeScenes } from "./visual-diff/home.ts";
 
@@ -65,43 +65,50 @@ const screens: Screen[] = [
     mock: scene.mock,
     prepare: scene.prepare,
   })),
-  {
-    id: "launcher-perfiles",
-    name: "Launcher · Perfiles",
-    mock: "launcher-base",
-
-    prepare: async (page) => {
-      await mainNav(page)
-        .getByRole("button", { name: /^Lanzador$/ })
-        .click();
-      await page.locator(".v-launcher-profiles").waitFor();
-      await selectTab(page, "Perfiles");
+  ...["launcher-base", "launcher-importado"].flatMap<Screen>((mock) => [
+    {
+      id: `launcher-resumen-${mock}`,
+      name: `Launcher · Resumen ${mock}`,
+      mock,
+      prepare: async (page) => {
+        await mainNav(page)
+          .getByRole("button", { name: /^Lanzador$/ })
+          .click();
+        await page.locator(".v-launcher-summary").waitFor();
+      },
     },
-  },
-  {
-    id: "launcher-perfiles-importado",
-    name: "Launcher · Perfiles importados",
-    mock: "launcher-importado",
-
-    prepare: async (page) => {
-      await mainNav(page)
-        .getByRole("button", { name: /^Lanzador$/ })
-        .click();
-      await page.locator(".v-launcher-profiles").waitFor();
-      await selectTab(page, "Perfiles");
+    {
+      id: `launcher-perfiles-${mock}`,
+      name: `Launcher · Perfiles ${mock}`,
+      mock,
+      prepare: async (page) => {
+        await openLauncher(page);
+        await page.locator(".v-launcher-profiles").waitFor();
+      },
     },
-  },
+  ]),
   {
     id: "launcher-aplicaciones",
-    name: "Launcher · Aplicaciones",
+    name: "Launcher · Programas",
     mock: "launcher-aplicaciones",
 
     prepare: async (page) => {
       await mainNav(page)
         .getByRole("button", { name: /^Lanzador$/ })
         .click();
-      await page.locator(".v-launcher-profiles").waitFor();
-      await selectTab(page, "Aplicaciones");
+      await selectTab(page, "Programas");
+    },
+  },
+  {
+    id: "launcher-arranques",
+    name: "Launcher · Últimos arranques",
+    mock: "launcher-base",
+
+    prepare: async (page) => {
+      await mainNav(page)
+        .getByRole("button", { name: /^Lanzador$/ })
+        .click();
+      await selectTab(page, "Últimos arranques");
     },
   },
   ...settingsTabs.map<Screen>((tab) => ({

@@ -3,9 +3,8 @@ import type { Page } from "playwright-core";
 import { homeScenes } from "./visual-diff/home";
 
 /**
- * Inicio con la maqueta A, en cada estado y tamaño: nada se sale ni se corta,
- * los paneles de una fila miden lo mismo, la línea de horas no pisa rótulos y
- * al botón principal se llega con pocos tabuladores.
+ * Inicio en cada estado y tamaño: nada se sale ni se corta y al botón
+ * principal se llega con pocos tabuladores.
  */
 export async function checkHomeDensity(original: Page, base: string) {
   const chromium = original.context().browser();
@@ -56,39 +55,9 @@ export async function checkHomeDensity(original: Page, base: string) {
         const cut = [...home.querySelectorAll("button, h1, h2")]
           .filter((node) => node.scrollWidth > node.clientWidth + 1)
           .map((node) => node.textContent?.slice(0, 40));
-        const sections = [
-          ...home.querySelectorAll(".h-split > .h-section"),
-        ].map((node) => box(node));
-        const uneven = sections.filter((section, index) => {
-          const pair = sections[index % 2 ? index - 1 : index + 1];
-          return pair && Math.abs(pair.height - section.height) > 1;
-        }).length;
-        const labels = [
-          ...home.querySelectorAll(
-            '.v-hours li:not([data-label="none"]) > span',
-          ),
-        ].map((node) => box(node));
-        const overlap = labels.some((one, index) =>
-          labels
-            .slice(index + 1)
-            .some(
-              (two) =>
-                one.left < two.right &&
-                two.left < one.right &&
-                one.top < two.bottom &&
-                two.top < one.bottom,
-            ),
-        );
-        const strip = home.querySelector(".v-hours");
-        const spill =
-          !!strip && labels.some((label) => label.bottom > box(strip).bottom);
-        return { outside, cut, uneven, overlap, spill };
+        return { outside, cut };
       });
-      assert.deepEqual(
-        found,
-        { outside: [], cut: [], uneven: 0, overlap: false, spill: false },
-        at,
-      );
+      assert.deepEqual(found, { outside: [], cut: [] }, at);
       if (scene === "inicio-carrera") {
         // El contenido va antes que el menú: revisión, «13 tabuladores».
         await page.locator(".v-shell-main").focus();

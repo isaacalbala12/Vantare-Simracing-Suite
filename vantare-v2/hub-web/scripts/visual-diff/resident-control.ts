@@ -6,6 +6,7 @@ import {
   checkResidentControlInert,
   observeResidentControls,
 } from "../check-resident-control.ts";
+import { openLauncher } from "../nav";
 import type { VisualScene } from "./scenes.ts";
 export const residentControlScenes: Record<string, VisualScene> = {};
 for (const state of [
@@ -25,7 +26,7 @@ for (const state of [
     async prepare(page) {
       await observeResidentControls(page);
       if (state === "unknown") await page.clock.install();
-      await page.getByRole("button", { name: /^Lanzador$/ }).click();
+      await openLauncher(page);
       await page
         .getByRole("heading", {
           name:

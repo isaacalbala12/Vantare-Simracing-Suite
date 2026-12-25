@@ -23,7 +23,7 @@ export async function checkSidebarProfiles(page: Page, base: string) {
       await page.goto(`${base}?escena=visual-dark:launcher-base`);
       await page.locator(".v-rail").waitFor();
       await page.getByRole("button", { name: /^Lanzador$/ }).click();
-      await page.locator(".v-launcher-page").waitFor({ state: "attached" });
+      await page.locator(".v-launcher-summary").waitFor({ state: "attached" });
       await page.evaluate(() => document.fonts.ready.then(() => undefined));
 
       const rail = await page

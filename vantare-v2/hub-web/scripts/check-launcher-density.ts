@@ -3,6 +3,7 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "playwright-core";
+import { openLauncher } from "./nav";
 
 /** CSS must be exercised by Chromium; jsdom does not evaluate these media rules. */
 export async function checkLauncherOrigin(
@@ -20,7 +21,7 @@ export async function checkLauncherOrigin(
     ] as const) {
       await page.setViewportSize({ width, height });
       await page.goto(`${base}?escena=visual-light:launcher-importado`);
-      await page.getByRole("button", { name: /^Lanzador$/ }).click();
+      await openLauncher(page);
       await page.locator(".v-launcher-profiles").waitFor();
       const layout = await page.locator(".v-launcher-page").evaluate((node) =>
         [...node.querySelectorAll<HTMLElement>(".v-launcher-profile-row")].map(
@@ -81,7 +82,7 @@ export async function checkLauncherDensity(
     ]) {
       await page.setViewportSize({ width, height });
       await page.goto(`${base}?escena=launcher-base`);
-      await page.getByRole("button", { name: /^Lanzador$/ }).click();
+      await openLauncher(page);
       await page.locator(".v-launcher-profiles").waitFor();
       for (const expanded of [false, true]) {
         const sidebar = page.locator(".v-sidebar");
@@ -145,7 +146,7 @@ export async function checkLauncherDensity(
 /** Arrastrar y el teclado, en un navegador de verdad. */
 async function checkReorder(page: Page, base: string) {
   await page.goto(`${base}?escena=launcher-base`);
-  await page.getByRole("button", { name: /^Lanzador$/ }).click();
+  await openLauncher(page);
   const names = () =>
     page.locator(".v-launcher-chain li strong").allInnerTexts();
   await page.locator(".v-launcher-grip").first().waitFor();
@@ -170,7 +171,7 @@ async function checkReorder(page: Page, base: string) {
 async function checkTintContrast(page: Page, base: string) {
   for (const scheme of ["dark", "light"]) {
     await page.goto(`${base}?escena=visual-${scheme}:inicio-carrera`);
-    await page.getByRole("button", { name: /^Lanzador$/ }).click();
+    await openLauncher(page);
     await page.locator(".v-launcher-profile-row[data-tint]").first().waitFor();
     const { violations } = await new AxeBuilder({ page })
       .setLegacyMode()

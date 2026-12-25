@@ -62,9 +62,7 @@ export function NotificationPopover({
         >
           <Glyph name="bell" />
           {unread > 0 && (
-            <span className="v-notification-bell-count" aria-hidden="true">
-              {unread}
-            </span>
+            <span className="v-notification-bell-dot" aria-hidden="true" />
           )}
         </Popover.Trigger>
         <Popover.Portal>

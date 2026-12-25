@@ -206,16 +206,12 @@
 .v-notification-bell {
   position: relative;
 }
-.v-notification-bell-count {
+.v-notification-bell-dot {
   position: absolute;
-  top: 1px;
-  right: -1px;
-  min-width: 16px;
-  height: 16px;
-  padding: 0 3px;
-  border-radius: 8px;
-  background: var(--h-start);
-  color: var(--h-on-start);
-  font: 700 10px / 16px var(--font-sans);
-  text-align: center;
+  top: 7px;
+  right: 7px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--h-accent);
 }

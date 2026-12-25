@@ -411,7 +411,6 @@ function ShellContent() {
     menu.find((item) => item.id === active)?.label ?? frameText.settings;
   const tester =
     core.access.verified && !core.access.blocked && core.access.tester;
-  const unread = filtered(center.records, "unread", tester).length;
   // Los apartados de Inicio; los demás son las pestañas de cada pantalla.
   const entries: MenuItem[] | undefined =
     active === "home"
@@ -439,7 +438,6 @@ function ShellContent() {
             label: frameText.notices,
             glyph: "bell",
             current: section === "notifications",
-            count: unread,
             run: () => ui.notices(true),
           },
           {

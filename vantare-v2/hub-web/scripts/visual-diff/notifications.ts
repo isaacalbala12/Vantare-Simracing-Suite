@@ -34,8 +34,8 @@ export const notificationScenes: Record<string, VisualScene> = {
         3,
       );
       assert.equal(
-        await page.locator(".v-notification-bell-count").textContent(),
-        "3",
+        await page.locator(".v-notification-bell").getAttribute("aria-label"),
+        "Avisos del Hub 3",
       );
       const geometry = await full.evaluate((card) => {
         const main = card.closest(".v-shell-main");

@@ -880,6 +880,8 @@ it("closes an open Analysis when the account stops being a tester", async () => 
 });
 
 it("opens the real Strategy screen only for a tester with the beta", async () => {
+  // loaded on entry; ahead of time here, so the wait does not time the import
+  await import("../src/renderer/screens/strategy/entry");
   await mount();
   fireEvent.keyDown(document.body, { key: "Escape" });
   const settings = cache.getQueryData<SettingsView>(settingsKey);

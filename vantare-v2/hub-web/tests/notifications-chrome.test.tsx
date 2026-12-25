@@ -42,7 +42,7 @@ function Seed() {
     </button>
   );
 }
-it("updates the bell count with read state and tester visibility", async () => {
+it("updates the bell dot with read state and tester visibility", async () => {
   vi.spyOn(host, "useHost").mockReturnValue({});
   const query = cache();
   const { container } = render(
@@ -57,10 +57,13 @@ it("updates the bell count with read state and tester visibility", async () => {
   );
   await waitFor(() =>
     expect(
-      container.querySelector(".v-notification-bell-count")?.textContent,
-    ).toBe("3"),
+      screen.getByRole("button", { name: "Avisos del Hub 3" }),
+    ).toBeTruthy(),
   );
-  expect(screen.getByRole("button", { name: /^Avisos/ })).toBeTruthy();
+  // a la vista, solo un punto; el número, para el lector de pantalla
+  expect(container.querySelector(".v-notification-bell-dot")?.textContent).toBe(
+    "",
+  );
   act(() =>
     query.setQueryData(host.coreKey, {
       ...host.offline,
@@ -74,9 +77,9 @@ it("updates the bell count with read state and tester visibility", async () => {
   );
   await waitFor(() =>
     expect(
-      container.querySelector(".v-notification-bell-count")?.textContent,
-    ).toBe("2"),
+      screen.getByRole("button", { name: "Avisos del Hub 2" }),
+    ).toBeTruthy(),
   );
   await userEvent.click(screen.getByRole("button", { name: "Leer todos" }));
-  expect(container.querySelector(".v-notification-bell-count")).toBeNull();
+  expect(container.querySelector(".v-notification-bell-dot")).toBeNull();
 });

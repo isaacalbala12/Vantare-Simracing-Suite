@@ -333,6 +333,8 @@ it("se puede dejar programado y quitarlo", async () => {
   );
 });
 it("el nombre de una salida abre su ficha en el Calendario", async () => {
+  // La sección se carga al entrar; aquí, antes, para no medir cuánto tarda.
+  await import("../src/renderer/screens/calendar/entry");
   const main = await open("inicio-carrera", "LMGT3 Fixed");
   fireEvent.click(
     within(main).getAllByRole("button", {

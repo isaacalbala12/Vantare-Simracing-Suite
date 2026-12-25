@@ -1,4 +1,5 @@
 import type { Page } from "playwright-core";
+import { until } from "./wait-for.ts";
 
 /** Abre una pantalla desde el menú, como la persona. */
 export async function openRoadmap(page: Page) {
@@ -66,9 +67,19 @@ export async function openLauncher(page: Page) {
   await page.getByRole("button", { name: /^Lanzador$/ }).click();
   await tabReady(page, "Resumen");
   await openSectionMenu(page);
-  await page
-    .getByRole("tab", { name: "Resumen", exact: true })
-    .press("ArrowDown");
+  const profiles = page.getByRole("tab", { name: "Perfiles", exact: true });
+  // La ventana de una pregunta coge el foco al abrirse y puede llevarse la
+  // flecha: se repite hasta que el apartado está elegido.
+  await until(
+    async () => {
+      await page
+        .getByRole("tab", { name: "Resumen", exact: true })
+        .press("ArrowDown");
+      return (await profiles.getAttribute("aria-selected")) === "true";
+    },
+    10000,
+    "apartado «Perfiles» del Lanzador",
+  );
 }
 /** Dentro de un perfil la lista solo está en el panel flotante «Perfiles». */
 export async function openProfilesPanel(page: Page) {

@@ -7,29 +7,38 @@ export function Joined({ children }: { children: ReactNode }) {
 }
 /**
  * Los botones de la tarjeta. Si el que tenía el foco desaparece al cambiar el
- * estado, el foco pasa al primero de los nuevos.
+ * estado, el foco pasa al primero de los nuevos; mientras no haya ninguno, al
+ * título, y de ahí al botón en cuanto aparezca.
  */
-export function Actions({
-  step,
-  children,
-}: {
-  step: string;
-  children: ReactNode;
-}) {
+export function Actions({ children }: { children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const inside = useRef(false);
   useEffect(() => {
-    const note = (event: FocusEvent) => {
-      inside.current = !!ref.current?.contains(event.target as Node);
+    const note = (event: Event) => {
+      const target = event.target as HTMLElement;
+      // El título de la tarjeta solo guarda el sitio: no cuenta como salir.
+      if (target.tagName === "H1") return;
+      inside.current = !!ref.current?.contains(target);
     };
     document.addEventListener("focusin", note);
-    return () => document.removeEventListener("focusin", note);
+    document.addEventListener("pointerdown", note, true);
+    return () => {
+      document.removeEventListener("focusin", note);
+      document.removeEventListener("pointerdown", note, true);
+    };
   }, []);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: al cambiar de paso.
   useEffect(() => {
-    if (inside.current && document.activeElement === document.body)
-      ref.current?.querySelector<HTMLElement>("button:not(:disabled)")?.focus();
-  }, [step]);
+    if (!inside.current) return;
+    const home = ref.current?.closest(".h-home");
+    const title = home?.querySelector<HTMLElement>("h1");
+    const at = document.activeElement;
+    if (at !== document.body && at !== title) return;
+    const button = ref.current?.querySelector<HTMLElement>(
+      "button:not(:disabled)",
+    );
+    if (button) button.focus();
+    else if (at === document.body) title?.focus();
+  });
   return (
     <div ref={ref} className="h-home-actions">
       {children}

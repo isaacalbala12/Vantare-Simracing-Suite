@@ -118,7 +118,6 @@ function CardActions({
   const navigate = useUi((state) => state.navigate);
   const { launch, program, launcher, profile, utc } = race;
   const question = launch.kind === "question" ? launch.question : undefined;
-  const step = `${launch.kind}:${!!home?.sim.connected}`;
   if (moment === "first") return null;
   if (question) {
     const answers = sortAnswers(question.actions);
@@ -128,7 +127,7 @@ function CardActions({
       !answers.some((action) => race.canAnswer(action));
     const [main, ...rest] = answers;
     return (
-      <Actions step={step}>
+      <Actions>
         {elsewhere || !main ? (
           <Button
             variant="primary"
@@ -160,7 +159,7 @@ function CardActions({
   }
   if (launch.kind === "failed")
     return (
-      <Actions step={step}>
+      <Actions>
         <Button variant="primary" size="lg" onClick={race.retry}>
           <Glyph name="refresh-cw" size={16} />
           {t.actions.retry(launch.current ?? "")}
@@ -177,7 +176,7 @@ function CardActions({
     );
   if (launch.kind === "opening")
     return (
-      <Actions step={step}>
+      <Actions>
         {race.cancel && (
           <Button
             size="lg"
@@ -195,7 +194,7 @@ function CardActions({
     (id) => launcher?.apps.find((app) => app.id === id)?.available === false,
   );
   return (
-    <Actions step={step}>
+    <Actions>
       {running ? (
         <Button size="lg" onClick={() => navigate("studio")}>
           <Glyph name="layers" size={16} />

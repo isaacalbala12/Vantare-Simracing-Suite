@@ -213,6 +213,15 @@ it("con próxima carrera: cuánto falta, qué está listo y un botón que lanza"
     ).toBeNull(),
   );
 });
+it("al lanzar, el foco no se pierde aunque el botón desaparezca", async () => {
+  const main = await open("inicio-carrera", "LMGT3 Fixed");
+  const launch = button(main, /^Lanzar Carrera LMU/u);
+  await waitFor(() => expect(launch.disabled).toBe(false));
+  act(() => launch.focus());
+  fireEvent.click(launch);
+  await waitFor(() => expect(launch.isConnected).toBe(false));
+  expect(main.contains(document.activeElement)).toBe(true);
+});
 it("con otro perfil elegido lanza ese y no promete Ctrl L", async () => {
   const main = await open("inicio-carrera", "LMGT3 Fixed");
   fireEvent.click(button(main, "Cambiar de perfil"));

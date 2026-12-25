@@ -173,7 +173,18 @@ export function LayoutStrip({ model }: { model: ReturnTypeOfStudioFocus }) {
                     id={`${addHint}-name-${index}`}
                   >
                     <strong>{widgetName(item, view)}</strong>{" "}
-                    {!state.canvasMode && <small>{widgetStatus(item)}</small>}
+                    {!state.canvasMode && (
+                      // «Visible» a secas ya lo dice el ojo: solo se lee.
+                      <small
+                        className={
+                          widgetStatus(item) === t.visible
+                            ? "v-sr-only"
+                            : undefined
+                        }
+                      >
+                        {widgetStatus(item)}
+                      </small>
+                    )}
                   </span>
                 </button>
                 <IconButton

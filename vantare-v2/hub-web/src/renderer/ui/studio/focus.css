@@ -423,3 +423,8 @@
     font-size: 0;
   }
 }
+
+/* En el lienzo el tamaño ya se ve en el widget y en la barra de abajo. */
+.v-studio-focus[data-view="canvas"] .v-focus-heading p {
+  display: none;
+}

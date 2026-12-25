@@ -194,7 +194,7 @@ export const studioText = {
   reconfirm:
     "Revisa el diseño y vuelve a solicitar esta acción para repetirla.",
   retry: "Reintentar guardado",
-  discard: "Descartar",
+  discard: "Descartar el cambio",
   reload: "Volver a cargar",
   content: "Contenido",
   appearance: "Apariencia",
@@ -207,7 +207,7 @@ export const studioText = {
   qualifying: "Mostrar en qualy",
   race: "Mostrar en carrera",
   offTrack: "Fuera de pista",
-  inherit: "Heredar global",
+  inherit: "Ajuste general",
   always: "Siempre visible",
   offHide: "Ocultar",
   search: "Buscar widget",

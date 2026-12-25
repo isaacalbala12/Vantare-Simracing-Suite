@@ -15,6 +15,7 @@ import {
   canvasReducer,
   projectedBox,
 } from "./gesture-state";
+import { usePlace } from "./place";
 import { useStudio } from "./state";
 
 export function useCanvas(view: StudioView) {
@@ -25,7 +26,10 @@ export function useCanvas(view: StudioView) {
     queryFn: async () => offline,
     enabled: false,
   });
+  // Mientras se coloca en pantalla, el lienzo del Hub solo mira.
+  const { placing } = usePlace();
   const enabled =
+    !placing &&
     !core.live &&
     core.rights === "connected" &&
     core.access.verified &&

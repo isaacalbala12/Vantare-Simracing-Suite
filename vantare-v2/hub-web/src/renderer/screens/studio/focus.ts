@@ -4,6 +4,7 @@ import { studioAddKinds } from "../../../contract/generated/studio";
 import { coreKey, offline } from "../../app/Host";
 import { useUi } from "../../app/UiState";
 import { hubKeys } from "../../ui/hub-shortcuts";
+import { usePlace } from "./place";
 import { initialStudioSelection } from "./selection";
 import { useStudio } from "./state";
 
@@ -52,9 +53,11 @@ export function useStudioFocus() {
       enabled: false,
       subscribed: state.canvasMode,
     }).data ?? offline;
+  const { placing } = usePlace();
   const canvasReadOnly =
     state.canvasMode &&
-    (core.live ||
+    (placing ||
+      core.live ||
       core.rights !== "connected" ||
       !core.access.verified ||
       state.needsRead);

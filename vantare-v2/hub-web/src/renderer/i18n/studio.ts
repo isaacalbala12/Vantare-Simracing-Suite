@@ -142,8 +142,7 @@ export const studioText = {
   obs: "Publicar en OBS",
   obsHelp: "Próximamente. Usa captura de ventana en OBS",
   edit: "Colocar en pantalla",
-  editHelp:
-    "Pronto podrás mover y cambiar el tamaño de los overlays sobre el juego.",
+  editHelp: "Muévelos y cambia su tamaño sobre el juego",
   show: "Mostrar en pista",
   hide: "Dejar de mostrar",
   add: "Añadir widget",

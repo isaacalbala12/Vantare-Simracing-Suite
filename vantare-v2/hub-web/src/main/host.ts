@@ -14,6 +14,7 @@ import {
 } from "../contract/validation";
 import { exact, record } from "../contract/validation-common";
 import { createMockHostWithTrustedReview, helloForScene } from "./mock-host";
+import type { OverlayMonitor } from "./place";
 import { mockAllowed } from "./security";
 export type Hello = Extract<HostToUi, { kind: "hello" }>;
 export interface HostLink {
@@ -25,6 +26,10 @@ export interface HostLink {
    * `listen`: así no hay forma de que llegue a la pantalla.
    */
   askPhotosFolder: (receive: (path: string | null) => void) => () => void;
+  /** Igual, para el monitor del lienzo: solo lo usa la ventana de colocar. */
+  askOverlayMonitor: (
+    receive: (monitor: OverlayMonitor | null) => void,
+  ) => () => void;
   close: () => void;
 }
 const folderAnswer = (
@@ -35,6 +40,16 @@ const folderAnswer = (
   exact(value, ["kind", "path"]) &&
   (value.path === null ||
     (typeof value.path === "string" && value.path.length <= 32767));
+const monitorAnswer = (
+  value: unknown,
+): value is { kind: "studioMonitor"; monitor: OverlayMonitor | null } =>
+  record(value) &&
+  value.kind === "studioMonitor" &&
+  exact(value, ["kind", "monitor"]) &&
+  (value.monitor === null ||
+    (record(value.monitor) &&
+      exact(value.monitor, ["x", "y", "width", "height"]) &&
+      Object.values(value.monitor).every(Number.isFinite)));
 export function createHost(): HostLink {
   const listeners = new Set<(value: HostToUi) => void>();
   const emit = (value: HostToUi) => {
@@ -64,6 +79,16 @@ export function createHost(): HostLink {
         const timer = setTimeout(receive, 0, null);
         return () => clearTimeout(timer);
       },
+      // El monitor de mentira: el principal a 1920 × 1080 y sin escala.
+      askOverlayMonitor: (receive) => {
+        const timer = setTimeout(receive, 0, {
+          x: 0,
+          y: 0,
+          width: 1920,
+          height: 1080,
+        });
+        return () => clearTimeout(timer);
+      },
       close: () => listeners.clear(),
     };
   }
@@ -79,6 +104,7 @@ export function createHost(): HostLink {
   )
     throw new Error("Host bootstrap unavailable");
   const folderListeners = new Set<(path: string | null) => void>();
+  const monitorListeners = new Set<(monitor: OverlayMonitor | null) => void>();
   const socket = connect(`\\\\.\\pipe\\${name}`);
   let pending = Buffer.alloc(0);
   let settled = false;
@@ -124,6 +150,10 @@ export function createHost(): HostLink {
       pending = pending.subarray(length + 4);
       if (folderAnswer(value)) {
         for (const receive of folderListeners) receive(value.path);
+        continue;
+      }
+      if (monitorAnswer(value)) {
+        for (const receive of monitorListeners) receive(value.monitor);
         continue;
       }
       if (!isHostMessage(value)) {
@@ -176,10 +206,18 @@ export function createHost(): HostLink {
         folderListeners.delete(receive);
       };
     },
+    askOverlayMonitor: (receive) => {
+      monitorListeners.add(receive);
+      write({ kind: "studioMonitorRequest" });
+      return () => {
+        monitorListeners.delete(receive);
+      };
+    },
     close: () => {
       clearTimeout(timer);
       listeners.clear();
       folderListeners.clear();
+      monitorListeners.clear();
       socket.destroy();
     },
   };

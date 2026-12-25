@@ -19,6 +19,7 @@ import { UiProvider } from "../src/renderer/app/UiState";
 import { Client } from "../src/renderer/bridge/client";
 import { studioText as t } from "../src/renderer/i18n/studio";
 import { studioCatalogText as text } from "../src/renderer/i18n/studio-catalog";
+import { placeText } from "../src/renderer/i18n/studio-place";
 import {
   StudioProvider,
   useStudio,
@@ -281,7 +282,8 @@ it("explains unavailable More actions without sending anything, then opens Remov
     expect(item.getAttribute("aria-disabled")).toBe("true");
     fireEvent.click(item);
   }
-  expect(within(menu).getByText(text.moreEditHelp)).toBeTruthy();
+  // Sin la aplicación (navegador) «Colocar en pantalla» no puede abrirse.
+  expect(within(menu).getByText(placeText.appOnly)).toBeTruthy();
   expect(within(menu).getByText(text.moreObsHelp)).toBeTruthy();
   expect(
     requests.mock.calls.some(([request]) => request.method === "studio.remove"),

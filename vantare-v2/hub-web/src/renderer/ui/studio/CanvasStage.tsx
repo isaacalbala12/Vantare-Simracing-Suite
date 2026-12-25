@@ -16,6 +16,7 @@ import { Icon } from "../../assets/icons/Icon";
 import { studioText } from "../../i18n/studio";
 import { canvasText as t } from "../../i18n/studio-canvas";
 import { studioDropText } from "../../i18n/studio-drop";
+import { placeText } from "../../i18n/studio-place";
 import { useCanvas } from "../../screens/studio/canvas";
 import { useCanvasInputs } from "../../screens/studio/canvas-inputs";
 import { useCatalogInputs } from "../../screens/studio/catalog-inputs";
@@ -25,6 +26,7 @@ import {
   previewOrigin,
 } from "../../screens/studio/geometry";
 import { boxOf } from "../../screens/studio/gesture-state";
+import { closePlace, usePlace } from "../../screens/studio/place";
 import { useStudio } from "../../screens/studio/state";
 import { Button, IconButton } from "../Button";
 import { Callout, Keycap } from "../Data";
@@ -55,16 +57,20 @@ export function CanvasStage({
   actions,
   catalogOpen = false,
   onCatalogOpenChange = () => {},
+  inPlace = false,
 }: {
   view: StudioView;
   selected?: OverlayInstance;
   onSelect: (id: string) => void;
-  actions: ReactNode;
+  actions?: ReactNode;
+  /** Sobre el propio juego: escala 1:1, sin marco ni herramientas. */
+  inPlace?: boolean;
   catalogOpen?: boolean;
   onCatalogOpenChange?: (open: boolean) => void;
 }) {
   const studio = useStudio(),
     model = useCanvas(view);
+  const { placing } = usePlace();
   const viewport = useRef<HTMLDivElement>(null);
   const plane = useRef<HTMLDivElement>(null);
   const [area, setArea] = useState<Pair>([1, 1]),
@@ -77,8 +83,11 @@ export function CanvasStage({
     ? [view.canvas.width, view.canvas.height]
     : [1, 1];
   const percent = canvasZoomSteps[zoom];
-  const scale =
-    percent === null ? (fitCanvas(area, canvas) ?? 1) : percent / 100;
+  const scale = inPlace
+    ? 1
+    : percent === null
+      ? (fitCanvas(area, canvas) ?? 1)
+      : percent / 100;
   const input = useCanvasInputs(model, viewport, scale, onSelect, setGuides);
   const drop = useCatalogInputs(
     view,
@@ -145,7 +154,12 @@ export function CanvasStage({
   const gesturing = !!model.snapshot.gesture || !!drop.visual;
   // The coordinate frame belongs to the gesture, not to its moving draft.
   // Otherwise crossing zero moves the plane underneath a captured pointer.
-  const shift = gesturing ? idleShift.current : proposedShift;
+  // En pantalla el lienzo empieza donde empieza el monitor.
+  const shift: Pair = inPlace
+    ? [0, 0]
+    : gesturing
+      ? idleShift.current
+      : proposedShift;
   useLayoutEffect(() => {
     if (!gesturing) idleShift.current = proposedShift;
   }, [gesturing, proposedShift[0], proposedShift[1]]);
@@ -220,7 +234,7 @@ export function CanvasStage({
           )}
         </p>
         <p role="status" className="v-studio-canvas-status">
-          {!notice && model.snapshot.saved ? t.saved : ""}
+          {!inPlace && !notice && model.snapshot.saved ? t.saved : ""}
         </p>
       </div>
       {!view.canvas ? (
@@ -249,7 +263,15 @@ export function CanvasStage({
         </>
       ) : (
         <>
-          {!model.enabled && notice !== "uncertain" && (
+          {placing && !inPlace && (
+            <div className="v-studio-canvas-readonly" role="status">
+              {placeText.placing}
+              <Button size="sm" onClick={closePlace}>
+                {placeText.finish}
+              </Button>
+            </div>
+          )}
+          {!placing && !model.enabled && notice !== "uncertain" && (
             <div className="v-studio-canvas-readonly" role="status">
               {studio.needsRead ? (
                 t.uncertain
@@ -479,7 +501,7 @@ export function CanvasStage({
               </span>
             )}
           </div>
-          {view.instances.length === 0 && !catalogOpen && (
+          {!inPlace && view.instances.length === 0 && !catalogOpen && (
             <div className="v-canvas-empty-message">
               <h2>{t.emptyTitle}</h2>
               <p>{model.enabled ? t.emptyHelp : t.readOnly}</p>
@@ -512,7 +534,7 @@ export function CanvasStage({
               }
             />
           )}
-          <footer role="toolbar" aria-label={t.tools}>
+          <footer hidden={inPlace} role="toolbar" aria-label={t.tools}>
             {selected && box ? (
               <>
                 <output

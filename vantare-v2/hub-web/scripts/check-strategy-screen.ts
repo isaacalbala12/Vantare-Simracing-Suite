@@ -202,6 +202,21 @@ async function verify(page: Page, scene: string, scheme: Scheme) {
     !/[a-z]:[\\/]|\\\\|(^|\s)\/(?:[^\s]+\/)+/im.test(text),
     `path displayed: ${scene}`,
   );
+  // A mitad del fundido de un menú el contraste no es el que se ve al abrirlo.
+  await until(
+    () =>
+      page.evaluate(() =>
+        document
+          .getAnimations()
+          .every(
+            (item) =>
+              item.playState !== "running" ||
+              item.effect?.getTiming().iterations === Infinity,
+          ),
+      ),
+    5000,
+    `animaciones acabadas: ${scene}`,
+  );
   const { violations } = await axeClassic(
     page,
     [".strategy-screen", '[role="menu"]'],

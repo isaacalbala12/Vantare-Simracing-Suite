@@ -90,10 +90,7 @@ func (s *Sessions) Check(snapshot *domain.Snapshot) {
 	s.cars = len(state.Cars) > 0 && state.SourceState != domain.SourceStateLost
 	s.live = state.SourceState == domain.SourceStateLive && state.PlayerCar() != nil
 	s.CheckStorage()
-	// Sin sesión, una toma recién relevada no apunta nada de la que ya acabó.
-	if !s.absent() {
-		s.current.Check(snapshot)
-	}
+	s.current.Check(snapshot)
 }
 
 // CheckStorage corre en cada vuelta del bucle: recoge lo de segundo plano y

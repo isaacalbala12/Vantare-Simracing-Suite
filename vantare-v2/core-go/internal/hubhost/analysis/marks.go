@@ -367,6 +367,10 @@ func (m *Marks) store(out marksRead, now time.Time) {
 			// Cortada por la pista o por Análisis: se repite en cuanto se pueda.
 			m.queue = append([]string{out.name}, m.queue...)
 			return
+		// El núcleo publica la grabación antes de acabar de cerrar la base.
+		case Locked:
+			m.skip[out.name] = now.Add(m.rescan)
+			return
 		default:
 			m.skip[out.name] = now.Add(m.retry)
 			return

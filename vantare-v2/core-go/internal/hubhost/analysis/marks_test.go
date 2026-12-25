@@ -205,13 +205,15 @@ func TestMarksUnreadableIsNotRetriedUntilItChanges(t *testing.T) {
 
 func TestMarksLockedIsRetriedLater(t *testing.T) {
 	r := marksSetup(t)
+	r.m.rescan = time.Minute
 	recording(t, r.root, "a.duckdb", map[string]string{"ready": `["error","locked","ocupada"]`})
 	r.settle()
 	r.settle()
 	if r.reads != 1 {
 		t.Fatalf("lecturas: %d", r.reads)
 	}
-	r.h.skew = r.m.retry + time.Second
+	// Ocupada suele ser un cierre a medias: se vuelve pronto, no en minutos.
+	r.h.skew = r.m.rescan + time.Second
 	r.settle()
 	if r.reads != 2 {
 		t.Fatalf("no reintenta: %d", r.reads)

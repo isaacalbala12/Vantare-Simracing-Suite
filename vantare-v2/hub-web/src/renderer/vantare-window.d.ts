@@ -18,6 +18,8 @@ interface Window {
     onPlace?(
       receive: (state: import("../contract/place-bridge").PlaceState) => void,
     ): () => void;
+    /** «Publicar en OBS»: si la ventana que captura OBS está abierta. */
+    obs?(): Promise<import("../contract/obs-bridge").ObsStatus | null>;
     /** The real content mounted; Main may then confirm the boot (ISA-2785). */
     mounted?(): void;
   };

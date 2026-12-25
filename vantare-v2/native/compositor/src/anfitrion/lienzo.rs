@@ -1,8 +1,11 @@
 //! Una escena sobre una superficie: lo que no se puede pintar deja lo anterior.
+use std::rc::Rc;
+
 use serde_json::Value;
+use vantare_ipc::layout::Layout;
 
 use crate::datos::conducta::sin_movimiento;
-use crate::datos::disposicion::Sitio;
+use crate::datos::disposicion::{Monitor, Sitio};
 use crate::escena::Escena;
 use crate::escena::capas::{Instante, Lote};
 use crate::plataforma::{Resultado, Texto, reloj};
@@ -10,6 +13,8 @@ use crate::plataforma::{Resultado, Texto, reloj};
 /// La ventana de un widget. En las pruebas, un registro sin ventana.
 pub trait Superficie {
     fn texto(&self) -> &Texto;
+    /// El mismo, para quien reparte esta superficie entre varios.
+    fn texto_compartido(&self) -> Rc<Texto>;
     fn aplicar(&mut self, lote: &Lote) -> Resultado<()>;
     /// Un fallo la dejó inservible: hay que abrir otra.
     fn invalida(&self) -> bool;
@@ -27,6 +32,10 @@ pub trait Taller {
     fn abrir(&mut self, sitio: Sitio, a_la_vista: bool) -> Resultado<Self::Superficie>;
     /// Ya no se confía en la gráfica: todos pasarán a otra.
     fn caducar(&mut self);
+    /// Antes de colocar los puestos. Solo le importa a la ventana única.
+    fn disponer(&mut self, _layout: &Layout, _monitores: &[Monitor]) -> Resultado<()> {
+        Ok(())
+    }
 }
 
 /// El modelo no se puede pintar (se conserva lo anterior) o la ventana se ha

@@ -128,6 +128,9 @@ impl<T: Taller> Mesa<T> {
         ahora: f64,
     ) {
         (self.layout, self.monitores) = (layout, monitores);
+        if let Err(e) = self.taller.disponer(&self.layout, &self.monitores) {
+            eprintln!("ventana de OBS: {e}");
+        }
         let mut antes = std::mem::take(&mut self.puestos);
         let prefs = self.layout.preferences;
         for instancia in disposicion::instancias(&self.layout, &self.tipos) {

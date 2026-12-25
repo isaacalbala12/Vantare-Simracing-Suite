@@ -20,11 +20,12 @@ use super::confianza;
 use super::lienzo::{Superficie, Taller};
 use super::mesa::{Cesion, Mesa, Turno};
 use super::opciones;
+use super::programa::releva;
 use crate::datos::conducta::RENDIRSE_S;
 use crate::datos::disposicion::{Monitor, Sitio};
 use crate::datos::fuente;
 use crate::escena::Escena;
-use crate::escena::capas::{CapaId, Instante, Lote, Operacion, Rect};
+use crate::escena::capas::{CapaId, Instante, Lote, Operacion, Propiedad, Rect};
 use crate::plataforma::{Bucle, Error, Fuentes, Resultado, Suceso, Texto, reloj, validar_sobre};
 use crate::receta::Carga;
 use crate::widgets::{self, Definicion, Momento, Widget};
@@ -40,6 +41,8 @@ struct Ventana {
     sitio: Option<Sitio>,
     recolocada: usize,
     opacidad: Cell<f32>,
+    /// La opacidad fijada en cada capa.
+    fundidas: BTreeMap<CapaId, f32>,
     /// El próximo lote pierde la gráfica.
     perder: bool,
     /// El próximo lote entra en pánico.
@@ -98,6 +101,9 @@ impl Superficie for Lamina {
     fn texto(&self) -> &Texto {
         &self.texto
     }
+    fn texto_compartido(&self) -> Rc<Texto> {
+        self.texto.clone()
+    }
     fn aplicar(&mut self, lote: &Lote) -> Resultado<()> {
         let mut v = self.ventana.borrow_mut();
         assert!(!std::mem::take(&mut v.reventar), "reventón al pintar");
@@ -110,6 +116,16 @@ impl Superficie for Lamina {
         }
         validar_sobre(&self.texto, v.capas.clone(), lote)?;
         anotar(&mut v.capas, lote);
+        for op in &lote.operaciones {
+            if let Operacion::Fijar {
+                id,
+                propiedad: Propiedad::Opacidad,
+                valor,
+            } = op
+            {
+                v.fundidas.insert(*id, *valor);
+            }
+        }
         v.lotes += 1;
         Ok(())
     }
@@ -1214,6 +1230,7 @@ fn rehacer_muchas_ventanas_sigue_latiendo() {
 mod averias;
 mod revision3_anfitrion;
 mod revision4_anfitrion;
+mod unica_obs;
 
 /// Un programa actual que ya ha tocado algunos pitidos.
 struct Vecino {

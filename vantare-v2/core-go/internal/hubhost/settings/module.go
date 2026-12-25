@@ -203,6 +203,8 @@ func (s *Settings) apply(p Patch, current *store) (func() error, error) {
 		err = decode(&general.Grabacion)
 	case "analisisBeta":
 		err = decode(&general.AnalisisBeta)
+	case "obs":
+		err = decode(&general.Obs)
 	case "palette":
 		err = choice(&appearance.Palette, palettes)
 	case "scheme":

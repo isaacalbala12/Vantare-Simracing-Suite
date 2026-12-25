@@ -54,6 +54,7 @@ type Policy struct {
 //	Engineer    | parado hasta volver a abrir Vantare  | parado
 //	Relative    | parado hasta volver a abrir Vantare  | parado
 //	Motor       | parado hasta volver a abrir Vantare  | parado
+//	OBS         | parado hasta apagarlo y encenderlo   | parado
 //	diagnóstico | nunca se reinicia                    | parado
 //
 // Al cerrar, solo matar al núcleo o a un worker cambia el código de salida.
@@ -128,11 +129,15 @@ type child struct {
 	at       time.Time
 	attempts uint32
 	revoked  bool
+	// unwanted: su ajuste está apagado; no corre, y al volver empieza de cero.
+	unwanted bool
 	// Primer aviso de ejecutable retenido; cero tras una ejecución estable.
 	heldSince time.Time
 }
 
-func (c child) enabled(permitted bool) bool { return c.policy.Restart != WhilePermitted || permitted }
+func (c child) enabled(permitted bool) bool {
+	return !c.unwanted && (c.policy.Restart != WhilePermitted || permitted)
+}
 
 type eventKind uint8
 
@@ -194,6 +199,10 @@ func NewSession(policies []Policy, grace time.Duration, now time.Time) *Session 
 	slices.SortStableFunc(s.order, func(a, b int) int { return int(policies[a].CloseOrder) - int(policies[b].CloseOrder) })
 	return s
 }
+
+// want enciende o apaga un proceso según su ajuste; surte efecto en el
+// siguiente paso.
+func (s *Session) want(i int, wanted bool) { s.children[i].unwanted = !wanted }
 
 func (s *Session) step(e event, now time.Time) (actions []action) {
 	switch e.kind {
@@ -350,6 +359,10 @@ func (s *Session) advance(now time.Time, actions []action) []action {
 	} else {
 		for i := range s.children {
 			c := &s.children[i]
+			// Apagado tras agotar sus reinicios: encenderlo lo reintenta.
+			if c.unwanted && c.state == reaped {
+				c.reset(now)
+			}
 			enabled := c.enabled(s.permitted)
 			switch {
 			case c.state == waiting && enabled && !now.Before(c.at):

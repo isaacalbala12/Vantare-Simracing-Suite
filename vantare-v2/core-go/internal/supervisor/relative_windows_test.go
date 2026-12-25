@@ -241,8 +241,9 @@ func TestRelativeOption(t *testing.T) {
 	check("actual")
 }
 
-// Apagado, los mismos procesos y argumentos de hoy. Encendido, solo añade el
-// motor al final; y con él, el Relative suelto no se arranca.
+// Apagado, los mismos procesos y argumentos de hoy. Encendido, solo añade al
+// final el motor y la ventana de OBS (parada hasta que se encienda su ajuste);
+// y con él, el Relative suelto no se arranca.
 func TestTheMotorOptionOnlyAddsItsProcess(t *testing.T) {
 	bin := t.TempDir()
 	t.Setenv("VANTARE_NATIVE_DATA_ROOT", t.TempDir())
@@ -274,7 +275,13 @@ func TestTheMotorOptionOnlyAddsItsProcess(t *testing.T) {
 		want := Service{Name: "Motor", Policy: OptionalPolicy(2), Program: Program{filepath.Join(bin, motorExe), args}}
 		for _, extra := range [][]string{nil, {"--relative", "nuevo"}} {
 			got := services(append([]string{"--motor", value}, extra...)...)
-			if len(got) != len(today)+1 || text(got[:len(today)]) != text(today) || text(got[len(today):]) != text([]Service{want}) {
+			if len(got) != len(today)+2 || text(got[:len(today)]) != text(today) || text(got[len(today):len(today)+1]) != text([]Service{want}) {
+				t.Fatal(text(got))
+			}
+			// La de OBS pinta todos los widgets, sea cual sea la lista del motor.
+			obs := got[len(today)+1]
+			if obs.Name != "OBS" || obs.Policy != OptionalPolicy(2) || obs.Program.Path != filepath.Join(bin, motorExe) ||
+				!slices.Equal(obs.Program.Args, append(slices.Clone(base), "--obs")) || obs.Wanted == nil || obs.Wanted() {
 				t.Fatal(text(got))
 			}
 		}

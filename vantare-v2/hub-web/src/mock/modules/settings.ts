@@ -25,6 +25,7 @@ function apply(view: SettingsView, patch: SettingsPatch): SettingsView {
     case "toasts":
     case "grabacion":
     case "analisisBeta":
+    case "obs":
       return {
         ...view,
         general: { ...view.general, [patch.field]: patch.value },

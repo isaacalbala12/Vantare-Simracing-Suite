@@ -15,8 +15,6 @@ export const studioCatalogText = {
   catalogUnavailable: "Disponible próximamente",
   moreLabel: "Más acciones",
   more: "Más",
-  moreSoon: "Próximamente",
-  moreObsHelp: "Mientras tanto, usa «Captura de ventana» en OBS Studio.",
   moreRemove: (name: string) => `Eliminar ${name}…`,
   moreRemoveHelp: "Se quita del layout. Puedes recuperarlo con Deshacer.",
 };

@@ -19,6 +19,7 @@ use super::mesa::{Cesion, Mesa, Turno};
 use super::opciones::Opciones;
 use super::pantallas::{Ventanas, monitores};
 use super::sonido::{Altavoz, Calendario};
+use super::unica::Unica;
 use crate::datos::conducta;
 use crate::datos::demo::{self, Demo};
 use crate::datos::disposicion::Monitor;
@@ -158,9 +159,8 @@ fn conectar(o: &Opciones) -> Result<Conexion, String> {
     let derechos = None;
     #[cfg(not(feature = "desarrollo-sin-derechos"))]
     let derechos = Some(Derechos::nuevos(&nombre, o.comunes.nucleo.clone()));
-    // Solo en producto convive con el programa actual (#3048).
     let mut cesion: Option<Box<dyn Cesion>> = None;
-    if o.comunes.producto {
+    if releva(o) {
         let actual = std::env::current_exe()
             .map_err(|e| e.to_string())?
             .with_file_name("vantare-overlays.exe");
@@ -173,12 +173,28 @@ fn conectar(o: &Opciones) -> Result<Conexion, String> {
     })
 }
 
+/// Solo en producto convive con el programa actual (#3048). La ventana de OBS
+/// no le quita widgets a nadie ni espera cesiones: pinta junto a quien pinte.
+pub(super) fn releva(o: &Opciones) -> bool {
+    o.comunes.producto && !o.obs
+}
+
 /// # Errors
 /// Lo que impide arrancar o seguir: disposición ilegible, tubería o gráfica.
 pub fn ejecutar(o: &Opciones) -> Result<(), String> {
     // SAFETY: antes de crear ventanas o consultar monitores; si ya estaba fijado, se ignora.
     let _ya_fijado =
         unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+    let mut ventanas = Ventanas::default();
+    ventanas.obs = o.obs;
+    if o.obs {
+        montar(o, Unica::nueva(ventanas))
+    } else {
+        montar(o, ventanas)
+    }
+}
+
+fn montar<T: Taller>(o: &Opciones, taller: T) -> Result<(), String> {
     // La demostración no lee la disposición del usuario salvo que se le dé.
     let ruta = match (&o.comunes.layout, o.comunes.demo) {
         (Some(ruta), _) => Some(ruta.clone()),
@@ -217,7 +233,7 @@ pub fn ejecutar(o: &Opciones) -> Result<(), String> {
             siguiente: 0.0,
         });
     let mut mesa = Mesa::nueva(
-        Ventanas::default(),
+        taller,
         &o.widgets,
         o.comunes.producto,
         derechos.is_some(),

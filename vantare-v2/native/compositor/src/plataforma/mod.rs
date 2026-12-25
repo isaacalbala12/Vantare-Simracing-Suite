@@ -200,6 +200,8 @@ pub struct Opciones {
     pub repeticion_finita: Option<f64>,
     /// Las ventanas nacen escondidas; ver [`Plataforma::ensenar`].
     pub oculta: bool,
+    /// La ventana que captura OBS: ver `ventana::estilo`.
+    pub obs: bool,
 }
 
 impl Opciones {
@@ -441,6 +443,7 @@ impl Plataforma {
             region.right - region.left,
             region.bottom - region.top,
             !self.opciones.oculta,
+            self.opciones.obs,
         )?;
         // SAFETY: HWND vivo, visuales y dispositivo pertenecen al hilo creador.
         let (target, raiz) = unsafe {

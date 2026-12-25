@@ -19,6 +19,7 @@ type Preferences struct {
 	Toasts              bool   `json:"toasts" strict:"default"`
 	Grabacion           bool   `json:"grabacion" strict:"default"`
 	AnalisisBeta        bool   `json:"analisisBeta" strict:"default"`
+	Obs                 bool   `json:"obs" strict:"default"`
 }
 
 // Appearance es la apariencia; un documento puede traer solo parte.

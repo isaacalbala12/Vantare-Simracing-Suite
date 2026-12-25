@@ -146,8 +146,6 @@ export const studioText = {
   live: "En vivo",
   saved: "Guardado",
   saving: "Guardando…",
-  obs: "Publicar en OBS",
-  obsHelp: "Próximamente. Usa captura de ventana en OBS",
   edit: "Colocar en pantalla",
   editHelp: "Muévelos y cambia su tamaño sobre el juego",
   show: "Mostrar en pista",

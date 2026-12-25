@@ -5,6 +5,7 @@ import {
   reviewTicket,
 } from "../contract/launcher-review-bridge";
 
+import { obsChannel } from "../contract/obs-bridge";
 import { isPhotosRequest, photosChannel } from "../contract/photos-bridge";
 import {
   type PlaceCommand,
@@ -31,6 +32,9 @@ contextBridge.exposeInMainWorld("vantare", {
       // Only a reply from Main can confirm that the decision was sent.
       return "interrupted";
     }
+  },
+  obs() {
+    return ipcRenderer.invoke(obsChannel);
   },
   place(command: PlaceCommand) {
     return ipcRenderer.invoke(placeChannel, command);

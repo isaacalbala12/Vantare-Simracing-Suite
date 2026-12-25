@@ -82,7 +82,7 @@ for (const expanded of [false, true]) {
         await menu
           .getByRole("menuitem", { name: /^Publicar en OBS/ })
           .getAttribute("aria-disabled"),
-        "true",
+        null,
       );
       await menu.getByRole("menuitem", { name: /^Eliminar Delta/ }).waitFor();
       await page.keyboard.press("End");

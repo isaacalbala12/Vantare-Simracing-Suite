@@ -31,6 +31,8 @@ type Module struct {
 	path  string
 	// Monitors lee los monitores del equipo.
 	Monitors func() []Monitor
+	// OBSWindow dice si la ventana de «Publicar en OBS» está abierta.
+	OBSWindow func() bool
 	// El historial son disposiciones enteras y muere si otro escribe.
 	undo, redo [][]byte
 	revision   string
@@ -48,7 +50,7 @@ var _ interface {
 
 // New edita la disposición de path.
 func New(files module.Files, path string) *Module {
-	return &Module{files: files, path: path, Monitors: snapshotMonitors}
+	return &Module{files: files, path: path, Monitors: snapshotMonitors, OBSWindow: obsWindow}
 }
 
 // view es el estado actual. Si la disposición cambió por fuera, el historial se

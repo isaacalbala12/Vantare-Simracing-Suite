@@ -32,6 +32,10 @@ type Service struct {
 	handle    windows.Handle
 	// ReadyRoot: instalación donde se publica que la sesión está abierta.
 	ReadyRoot string
+	// Wanted: si su ajuste está encendido; nil, siempre.
+	Wanted func() bool
+	// Env: variables que se añaden a las heredadas.
+	Env []string
 }
 
 func (s *Service) spawn() error {
@@ -42,6 +46,7 @@ func (s *Service) spawn() error {
 		key, _, _ := strings.Cut(entry, "=")
 		return strings.EqualFold(key, "VANTARE_BOOT_TOKEN")
 	})
+	cmd.Env = append(cmd.Env, s.Env...)
 	if s.BootToken != "" {
 		cmd.Env = append(cmd.Env, "VANTARE_BOOT_TOKEN="+s.BootToken)
 	}
@@ -195,6 +200,11 @@ func supervise(services []Service, workers []Worker, stopEvent, closingEvent, hu
 		d.fail(setupError)
 	}
 	for {
+		for i, s := range d.services {
+			if s.Wanted != nil {
+				d.machine.want(i, s.Wanted())
+			}
+		}
 		if !d.machine.stopping {
 			if d.openHub != 0 && hubIndex >= 0 {
 				if ready, err := signaled(d.openHub); err != nil {
@@ -384,7 +394,7 @@ func (d *driver) observe() {
 }
 
 func (d *driver) wait(timeout time.Duration) {
-	var handles [8]windows.Handle
+	var handles [16]windows.Handle
 	waiting := handles[:0]
 	listen := !d.machine.stopping && d.stop != 0
 	if listen {

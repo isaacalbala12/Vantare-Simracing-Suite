@@ -13,6 +13,7 @@ import { EmptyCanvas } from "./EmptyCanvas";
 import { EmptyStudio } from "./EmptyStudio";
 import { FocusHeader } from "./FocusHeader";
 import { LayoutStrip } from "./LayoutStrip";
+import { PlaceProblem } from "./PlaceProblem";
 import { RemoveWidget } from "./RemoveWidget";
 import { StudioStage } from "./StudioStage";
 import { LoadingStudio, ReadonlyStudio, StudioFeedback } from "./StudioStates";
@@ -84,6 +85,7 @@ export function StudioFocus() {
           ) : !state.failure ? (
             <span className="v-skeleton" aria-hidden="true" />
           ) : null}
+          <PlaceProblem />
           {!unavailableCanvas && (
             <StudioFeedback
               model={model}

@@ -6,6 +6,12 @@ import {
 } from "../contract/launcher-review-bridge";
 
 import { isPhotosRequest, photosChannel } from "../contract/photos-bridge";
+import {
+  type PlaceCommand,
+  type PlaceState,
+  placeChannel,
+  placeStateChannel,
+} from "../contract/place-bridge";
 
 let connecting = false;
 contextBridge.exposeInMainWorld("vantare", {
@@ -25,6 +31,16 @@ contextBridge.exposeInMainWorld("vantare", {
       // Only a reply from Main can confirm that the decision was sent.
       return "interrupted";
     }
+  },
+  place(command: PlaceCommand) {
+    return ipcRenderer.invoke(placeChannel, command);
+  },
+  onPlace(receive: (state: PlaceState) => void) {
+    const listener = (_event: unknown, state: PlaceState) => receive(state);
+    ipcRenderer.on(placeStateChannel, listener);
+    return () => {
+      ipcRenderer.removeListener(placeStateChannel, listener);
+    };
   },
   viewport() {
     // Client area in DIP, excluding Windows' invisible resize frame. The visual

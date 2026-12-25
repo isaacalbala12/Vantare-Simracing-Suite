@@ -595,6 +595,12 @@
   overflow: clip;
   clip-path: inset(50%);
 }
+.v-studio-canvas-readonly:has(> button) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
 .v-studio-canvas-readonly strong,
 .v-studio-canvas-readonly small {
   display: block;

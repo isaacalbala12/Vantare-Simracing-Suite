@@ -175,6 +175,12 @@ async function prepare(
         setPermissionRequestHandler: vi.fn(),
         setPermissionCheckHandler: vi.fn(),
       },
+      // La partición de la ventana de colocar.
+      fromPartition: () => ({
+        protocol: { handle: vi.fn() },
+        setPermissionRequestHandler: vi.fn(),
+        setPermissionCheckHandler: vi.fn(),
+      }),
     },
     shell: {},
     Notification: {},

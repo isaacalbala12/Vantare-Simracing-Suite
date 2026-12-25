@@ -11,6 +11,13 @@ interface Window {
       import("../contract/launcher-review-bridge").LauncherReviewResult
     >;
     viewport(): { width: number; height: number };
+    /** "Colocar en pantalla": Main contesta a `open` y obedece el resto. */
+    place?(
+      command: import("../contract/place-bridge").PlaceCommand,
+    ): Promise<unknown>;
+    onPlace?(
+      receive: (state: import("../contract/place-bridge").PlaceState) => void,
+    ): () => void;
     /** The real content mounted; Main may then confirm the boot (ISA-2785). */
     mounted?(): void;
   };

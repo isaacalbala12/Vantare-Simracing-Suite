@@ -6,6 +6,8 @@ import type {
 } from "../../../contract/generated/studio";
 import { studioText as t } from "../../i18n/studio";
 import { studioCatalogText as text } from "../../i18n/studio-catalog";
+import { placeText } from "../../i18n/studio-place";
+import { openPlace, usePlace } from "../../screens/studio/place";
 import { Button } from "../Button";
 import { MoreActionIcon } from "./MoreActionIcon";
 import { widgetName } from "./Widgets";
@@ -26,6 +28,16 @@ export function MoreMenu({
 }) {
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
+  const { placing } = usePlace();
+  const placeReason = !window.vantare?.place
+    ? placeText.appOnly
+    : readOnly && !placing
+      ? t.readOnly
+      : view.state !== "ready" || !view.canvas
+        ? text.catalogProtected
+        : view.plan === "unverified"
+          ? t.verifyWidget
+          : undefined;
   const reason = readOnly
     ? t.readOnly
     : view.state !== "ready"
@@ -61,17 +73,16 @@ export function MoreMenu({
             {/* Base UI useMenuItem keeps disabled entries focusable. */}
             <Menu.Item
               className="v-option v-studio-more-item"
-              disabled
-              closeOnClick={false}
+              disabled={!!placeReason || placing}
               aria-describedby={`${id}-edit`}
+              onClick={() => {
+                if (!placeReason && !placing) void openPlace();
+              }}
             >
               <MoreActionIcon action="place" />
               <span>
-                <strong>
-                  {t.edit}
-                  <span className="v-studio-more-soon">{text.moreSoon}</span>
-                </strong>
-                <small id={`${id}-edit`}>{text.moreEditHelp}</small>
+                <strong>{t.edit}</strong>
+                <small id={`${id}-edit`}>{placeReason ?? t.editHelp}</small>
               </span>
             </Menu.Item>
             <Menu.Item

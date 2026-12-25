@@ -37,6 +37,7 @@ import { checkStrategyScreen } from "./check-strategy-screen";
 import { checkStudioCanvas } from "./check-studio-canvas.ts";
 import { checkStudioCatalogDrop } from "./check-studio-catalog-drop.ts";
 import { checkStudioCatalogPhotos } from "./check-studio-catalog-photos";
+import { checkStudioPlace } from "./check-studio-place";
 import { checkStudioPreview } from "./check-studio-preview";
 import { checkStudioStates } from "./check-studio-states.ts";
 import { checkTestingDensity } from "./check-testing-density.ts";
@@ -396,6 +397,9 @@ async function runPaginas() {
   }
   await timed("checkStudioCanvas", () =>
     checkStudioCanvas(page, server.resolvedUrls?.local[0] ?? "", evidence),
+  );
+  await timed("checkStudioPlace", () =>
+    checkStudioPlace(page, server.resolvedUrls?.local[0] ?? "", evidence),
   );
   await timed("checkStudioCatalogDrop", () =>
     checkStudioCatalogDrop(page, server.resolvedUrls?.local[0] ?? "", evidence),

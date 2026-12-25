@@ -16,8 +16,6 @@ export const studioCatalogText = {
   moreLabel: "Más acciones",
   more: "Más",
   moreSoon: "Próximamente",
-  moreEditHelp:
-    "Pronto podrás mover y cambiar el tamaño de los overlays sobre el juego.",
   moreObsHelp: "Mientras tanto, usa «Captura de ventana» en OBS Studio.",
   moreRemove: (name: string) => `Eliminar ${name}…`,
   moreRemoveHelp: "Se quita del layout. Puedes recuperarlo con Deshacer.",

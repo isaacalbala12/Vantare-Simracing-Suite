@@ -27,6 +27,11 @@ import {
   reviewTicket,
 } from "../contract/launcher-review-bridge";
 import { isPhotosRequest, photosChannel } from "../contract/photos-bridge";
+import {
+  placeChannel,
+  placeMode,
+  placeStateChannel,
+} from "../contract/place-bridge";
 import { bounded, postHostMessageToRenderer } from "../contract/validation";
 import { es } from "../renderer/i18n/es";
 import { appText } from "../renderer/i18n/launcher-apps";
@@ -44,6 +49,7 @@ import { notificationDelivery } from "./notification-delivery";
 import { observeOperationNoticeSafely } from "./operation-notices";
 import { lmuInstall, thumbnailWindow, trackWatch } from "./photos/electron";
 import { photos } from "./photos/photos";
+import { isPlaceId, placement, placeRelay, sharedTopics } from "./place";
 import { reportExportSession } from "./report-export";
 import {
   assetPath,
@@ -125,7 +131,7 @@ async function start() {
     thumbnail: thumbnails.make,
     paused: track.live,
   });
-  protocol.handle("app", async (request) => {
+  const serveApp = async (request: Request) => {
     if (request.url.startsWith("app://hub/foto/"))
       return hubPhotos.serve(request.url);
     const relative = assetPath(request.url);
@@ -144,11 +150,18 @@ async function start() {
     } catch {
       return new Response(null, { status: 404 });
     }
-  });
-  session.defaultSession.setPermissionRequestHandler(
-    (_contents, _permission, callback) => callback(false),
-  );
-  session.defaultSession.setPermissionCheckHandler(() => false);
+  };
+  protocol.handle("app", serveApp);
+  // La ventana de colocar va en su propia partición: el zoom de Chromium es por
+  // origen y sesión, y el del Hub la sacaría de la escala 1:1.
+  const placeSession = session.fromPartition(placeMode);
+  placeSession.protocol.handle("app", serveApp);
+  for (const each of [session.defaultSession, placeSession]) {
+    each.setPermissionRequestHandler((_contents, _permission, callback) =>
+      callback(false),
+    );
+    each.setPermissionCheckHandler(() => false);
+  }
   Menu.setApplicationMenu(null);
   nativeTheme.themeSource = hello.theme.scheme;
   const colors = resolveTheme(hello.theme);
@@ -242,6 +255,8 @@ async function start() {
   const calendarNotices = notices.calendar;
   const removeHostFailure = host.listen((message) => {
     track.observe(message);
+    if (track.live()) place.close("live");
+    else if (message.kind === "closeRequested") place.close("done");
     if (!currentWindow.isDestroyed())
       observeOperationNoticeSafely(notices.operations, message);
     if (
@@ -271,7 +286,11 @@ async function start() {
     )
       window?.destroy();
   });
+  // Muere con el Hub: si no, mantendría viva la aplicación.
+  currentWindow.once("closed", () => place.close("done"));
   contents.once("destroyed", () => {
+    place.close("done");
+    ipcMain.removeHandler(placeChannel);
     currentWindow.removeListener("resize", resize);
     nativeTheme.removeListener("updated", repaint);
     disconnect?.();
@@ -296,6 +315,61 @@ async function start() {
       request: { method: "window.close" },
     });
   });
+  const shared = sharedTopics();
+  const place = placement<BrowserWindow>({
+    displays: () =>
+      screen.getAllDisplays().map((display) => ({
+        id: display.id,
+        bounds: display.bounds,
+        scaleFactor: display.scaleFactor,
+        physical: screen.dipToScreenRect(null, display.bounds),
+      })),
+    screen,
+    askMonitor: host.askOverlayMonitor,
+    create: createPlaceWindow,
+    live: track.live,
+    changed: (state) => {
+      if (!contents.isDestroyed()) contents.send(placeStateChannel, state);
+    },
+    refocus: () => {
+      if (!currentWindow.isDestroyed() && !currentWindow.isMinimized())
+        currentWindow.focus();
+    },
+  });
+  function createPlaceWindow(bounds: Electron.Rectangle) {
+    const preferences = webPreferences(
+      join(import.meta.dirname, "../preload/index.cjs"),
+      !app.isPackaged,
+    );
+    const created = new BrowserWindow({
+      ...bounds,
+      show: false,
+      title: "Vantare · Hub",
+      frame: false,
+      transparent: true,
+      backgroundColor: "#00000000",
+      hasShadow: false,
+      resizable: false,
+      movable: false,
+      minimizable: false,
+      maximizable: false,
+      fullscreenable: false,
+      skipTaskbar: true,
+      webPreferences: { ...preferences, partition: placeMode },
+    });
+    created.setAlwaysOnTop(true, "screen-saver");
+    // Con escalas distintas por monitor, Windows ajusta a la segunda.
+    created.setBounds(bounds);
+    created.setBounds(bounds);
+    const inside = created.webContents;
+    inside.on("will-navigate", denyNavigation);
+    inside.on("will-redirect", denyNavigation);
+    inside.setWindowOpenHandler(() => ({ action: "deny" }));
+    const url = new URL(devUrl ?? "app://hub/");
+    url.searchParams.set("modo", placeMode);
+    void created.loadURL(url.href).catch(() => place.close("failed"));
+    return created;
+  }
   const pickerIds = internalIds();
   const pickStrategyFile = strategyFilePicker(
     async (mode, suggestedName) => {
@@ -346,21 +420,52 @@ async function start() {
     Date.now,
     pickerIds,
   );
-  function trustedFrame(event: IpcMainEvent | Electron.IpcMainInvokeEvent) {
+  function trustedFrame(
+    event: IpcMainEvent | Electron.IpcMainInvokeEvent,
+    from: Electron.WebContents | undefined = contents,
+  ) {
     const frame = event.senderFrame;
-    return !contents.isDestroyed() &&
+    return from &&
+      !from.isDestroyed() &&
       frame &&
       !frame.isDestroyed() &&
       !frame.detached &&
-      event.sender === contents &&
-      frame === contents.mainFrame &&
+      event.sender === from &&
+      frame === from.mainFrame &&
       allowed(frame.url)
       ? frame
       : undefined;
   }
+  const placeContents = () => place.window()?.webContents;
+  // La ventana de colocar recibe su propio canal, con lo justo.
+  const connectPlace = (event: IpcMainEvent) => {
+    const frame = placeContents() && trustedFrame(event, placeContents());
+    if (!frame || !compatible) return;
+    const { port1, port2 } = new MessageChannelMain();
+    const release = placeRelay({
+      port: port1,
+      send: host.send,
+      listen: host.listen,
+      shared,
+    });
+    place.holds(release);
+    frame.postMessage("vantare:port", null, [port2]);
+    port1.postMessage(
+      settings
+        ? {
+            ...hello,
+            theme: {
+              ...hello.theme,
+              palette: settings.appearance.palette,
+              scheme: settings.appearance.scheme,
+            },
+          }
+        : hello,
+    );
+  };
   const connectRenderer = (event: IpcMainEvent) => {
     const frame = trustedFrame(event);
-    if (!frame) return;
+    if (!frame) return connectPlace(event);
     disconnect?.();
     const { port1, port2 } = new MessageChannelMain();
     let portAlive = true;
@@ -396,7 +501,11 @@ async function start() {
       calendarQa?.now,
     );
     const unsubscribe = host.listen((message) => {
-      if ("id" in message && message.id === HOST_BACKGROUND_ID) return;
+      if (
+        "id" in message &&
+        (message.id === HOST_BACKGROUND_ID || isPlaceId(message.id))
+      )
+        return;
       const observed = calendarNotices.observe(message);
       if (!observed) return;
       message = observed;
@@ -450,6 +559,7 @@ async function start() {
       pickExecutable.cancel();
       pickStrategyFile.cancel();
       port1.close();
+      shared.drop("hub", host.send);
       copies.clear();
       reportExport.close();
       calendarExport.close();
@@ -649,7 +759,7 @@ async function start() {
         console.error("HUB_QA_CLOSE_ALLOWED");
       if (data.kind === "closeAnswer" && data.allow)
         host.send(data, () => window?.destroy());
-      else host.send(data);
+      else if (shared.pass("hub", data)) host.send(data);
     });
     port1.start();
     try {
@@ -681,6 +791,19 @@ async function start() {
       ? hubPhotos.request(message)
       : null,
   );
+  ipcMain.handle(placeChannel, (event, command: unknown) => {
+    if (trustedFrame(event)) {
+      if (command === "open")
+        return compatible && disconnect ? place.open() : "failed";
+      if (command === "close") place.close("done");
+    } else if (placeContents() && trustedFrame(event, placeContents())) {
+      if (command === "ready") place.ready();
+      else if (command === "beat") place.beat();
+      else if (command === "close") place.close("done");
+      else if (command === "fail") place.close("failed");
+    }
+    return null;
+  });
   contents.on(
     "did-frame-navigate",
     (_event, _url, _code, _status, mainFrame) => {

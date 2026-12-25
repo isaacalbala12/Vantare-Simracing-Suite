@@ -2,6 +2,7 @@ import { CSPProvider } from "@base-ui/react/csp-provider";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { lazy, Suspense, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { placeMode } from "../contract/place-bridge";
 import { AccountGate } from "./app/AccountGate";
 import { AccountProvider } from "./app/AccountState";
 import { DraftCloseGuard } from "./app/DraftCloseGuard";
@@ -23,6 +24,9 @@ import { WindowDialogProvider } from "./ui/WindowDialog";
 import "./design/base.css";
 import "./ui/ui.css";
 
+const placing = new URLSearchParams(location.search).get("modo") === placeMode;
+if (placing) document.documentElement.dataset.mode = placeMode;
+const Place = lazy(() => import("./screens/studio/place-entry"));
 const Specimen = lazy(() =>
   import("./app/Specimen").then((module) => ({ default: module.Specimen })),
 );
@@ -85,7 +89,7 @@ function App() {
             <TooltipProvider delay={400}>
               <ToastProvider>
                 <WindowDialogProvider>
-                  <Content />
+                  {placing ? <PlaceContent /> : <Content />}
                 </WindowDialogProvider>
               </ToastProvider>
             </TooltipProvider>
@@ -93,6 +97,16 @@ function App() {
         </UiProvider>
       </HostProvider>
     </QueryClientProvider>
+  );
+}
+/** La ventana de "Colocar en pantalla": solo el lienzo, sin el resto del Hub. */
+function PlaceContent() {
+  const { hello } = useHost();
+  if (!hello) return null;
+  return (
+    <Suspense fallback={null}>
+      <Place />
+    </Suspense>
   );
 }
 const root = document.getElementById("root");

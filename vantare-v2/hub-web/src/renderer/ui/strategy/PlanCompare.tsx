@@ -82,8 +82,8 @@ function Cells({ timeline, row }: { timeline: StrategyTimeline; row: number }) {
     <>
       <td>{strategy.calc.lap(pit.lap)}</td>
       <td>
-        {pit.fuelLiters > 0 && <span>+{liters(pit.fuelLiters)}</span>}
-        {pit.vePercent > 0 && <span>+{percent(pit.vePercent)}</span>}
+        {pit.fuelLiters > 0 && <span>{`+${liters(pit.fuelLiters)}`}</span>}
+        {pit.vePercent > 0 && <span>{`+${percent(pit.vePercent)}`}</span>}
       </td>
       <td>{pit.changeTyres ? c.fresh : c.same}</td>
       <td>{pitTime(pit.pitSeconds)}</td>
@@ -222,10 +222,11 @@ export function PlanCompare({
                       {c.stint}
                     </th>
                     <th colSpan={4} scope="colgroup">
-                      {t.mine} <b>{clock(mine.totalSeconds)}</b>
+                      {`${t.mine} `}
+                      <b>{clock(mine.totalSeconds)}</b>
                     </th>
                     <th colSpan={4} scope="colgroup">
-                      {strategy.calc.time.stops(other.stops)}{" "}
+                      {`${strategy.calc.time.stops(other.stops)} `}
                       <b>{clock(total(other))}</b>
                     </th>
                   </tr>

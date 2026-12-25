@@ -27,6 +27,12 @@ const tab = (page: Page, name: string) =>
 const heading = (page: Page, name: string | RegExp) =>
   page.getByRole("heading", { name }).waitFor();
 
+// la comparación ya contestada, con el titular que la resume
+const compare = (title: RegExp) => async (page: Page) => {
+  await click(page, "Comparar");
+  await heading(page, title);
+};
+
 // escena del mock y lo que hay que pulsar para llegar al estado
 const states: Record<string, [string, ((page: Page) => Promise<void>)?]> = {
   "plan-calculado": ["plannedFuji"],
@@ -36,6 +42,23 @@ const states: Record<string, [string, ((page: Page) => Promise<void>)?]> = {
   "plan-distinto": ["acceptedFujiNew"],
   "plan-parcial": ["plannedFujiPartial"],
   "plan-sin-calcular": ["ready"],
+  "comparar-tu-plan-gana": ["plannedFuji", compare(/Tu plan es/)],
+  "comparar-ganas": ["plannedFujiCompareFaster", compare(/ganas/)],
+  "comparar-sin-garantia": [
+    "plannedFujiCompareUnproven",
+    compare(/Tu plan es/),
+  ],
+  "comparar-reglas": ["plannedFujiCompareRules", compare(/No hay otro plan/)],
+  "comparar-calculando": ["plannedFujiCompareHold", compare(/Comparando/)],
+  "comparar-fallo": ["plannedFujiCompareFail", compare(/No se pudo comparar/)],
+  "comparar-usado": [
+    "plannedFuji",
+    async (page) => {
+      await compare(/Tu plan es/)(page);
+      await click(page, "Usar este plan");
+      await heading(page, /Seis paradas/);
+    },
+  ],
   "plan-calculando": [
     "calculatingHold",
     async (page) => {

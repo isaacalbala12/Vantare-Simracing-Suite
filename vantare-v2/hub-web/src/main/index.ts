@@ -26,9 +26,11 @@ import {
   launcherReviewChannel,
   reviewTicket,
 } from "../contract/launcher-review-bridge";
+import { isPhotosRequest, photosChannel } from "../contract/photos-bridge";
 import { bounded, postHostMessageToRenderer } from "../contract/validation";
 import { es } from "../renderer/i18n/es";
 import { appText } from "../renderer/i18n/launcher-apps";
+import { fotos } from "../renderer/i18n/photos";
 import { paintWindow, resolveTheme, zoomWindow } from "./appearance";
 import { calendarExportSession } from "./calendar-export";
 import { calendarExportQa } from "./calendar-export-qa";
@@ -40,6 +42,8 @@ import { executablePicker, internalIds } from "./launcher-picker";
 import { launcherReview } from "./launcher-review";
 import { notificationDelivery } from "./notification-delivery";
 import { observeOperationNoticeSafely } from "./operation-notices";
+import { lmuInstall, thumbnailWindow, trackWatch } from "./photos/electron";
+import { photos } from "./photos/photos";
 import { reportExportSession } from "./report-export";
 import {
   assetPath,
@@ -104,7 +108,26 @@ async function start() {
   const compatible = hello.version === HOST_PROTOCOL_VERSION;
   if (compatible) host.send({ kind: "hello", version: HOST_PROTOCOL_VERSION });
   const renderer = resolve(import.meta.dirname, "../renderer");
+  const thumbnails = thumbnailWindow();
+  const track = trackWatch(thumbnails.close);
+  let photosParent: BrowserWindow | undefined;
+  const hubPhotos = photos({
+    directory: join(dataDir, "hub-ui"),
+    lmuInstall: lmuInstall(host),
+    pickDirectory: async () => {
+      if (!photosParent || photosParent.isDestroyed()) return undefined;
+      const picked = await dialog.showOpenDialog(photosParent, {
+        title: fotos.otherFolder,
+        properties: ["openDirectory"],
+      });
+      return picked.canceled ? undefined : picked.filePaths[0];
+    },
+    thumbnail: thumbnails.make,
+    paused: track.live,
+  });
   protocol.handle("app", async (request) => {
+    if (request.url.startsWith("app://hub/foto/"))
+      return hubPhotos.serve(request.url);
     const relative = assetPath(request.url);
     if (!relative) return new Response(null, { status: 403 });
     const file = resolve(renderer, relative);
@@ -141,6 +164,9 @@ async function start() {
     ),
   });
   const currentWindow = window;
+  photosParent = currentWindow;
+  // Sin la ventana principal, la oculta no puede mantener vivo el Hub.
+  currentWindow.once("closed", thumbnails.close);
   const contents = currentWindow.webContents;
   let settings: SettingsView | undefined;
   const repaint = () => {
@@ -215,6 +241,7 @@ async function start() {
   });
   const calendarNotices = notices.calendar;
   const removeHostFailure = host.listen((message) => {
+    track.observe(message);
     if (!currentWindow.isDestroyed())
       observeOperationNoticeSafely(notices.operations, message);
     if (
@@ -251,6 +278,8 @@ async function start() {
     ipcMain.removeListener("vantare:connect", connectRenderer);
     ipcMain.removeListener("vantare:mounted", contentMounted);
     ipcMain.removeHandler(launcherReviewChannel);
+    ipcMain.removeHandler(photosChannel);
+    thumbnails.close();
     removeReview();
     removeMissedClose();
     removeHostFailure();
@@ -647,6 +676,11 @@ async function start() {
       ? review.open(ticket)
       : "unavailable";
   });
+  ipcMain.handle(photosChannel, (event, message: unknown) =>
+    trustedFrame(event) && isPhotosRequest(message)
+      ? hubPhotos.request(message)
+      : null,
+  );
   contents.on(
     "did-frame-navigate",
     (_event, _url, _code, _status, mainFrame) => {

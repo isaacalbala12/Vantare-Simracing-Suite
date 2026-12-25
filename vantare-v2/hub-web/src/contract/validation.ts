@@ -33,6 +33,7 @@ export function isUiMessage(value: unknown): value is UiToHost {
     case "hello":
       return exact(value, ["kind", "version"]) && integer(value.version);
     case "ready":
+    case "photosFolderRequest":
       return exact(value, ["kind"]);
     case "closeAnswer":
       return (
@@ -63,13 +64,24 @@ export function postHostMessageToRenderer(
   message: HostToUi,
   postMessage: (message: HostToUi) => void,
 ): void {
-  if (message.kind === "reviewContent" || message.kind === "reviewFailure")
+  // La carpeta de LMU es una ruta: se queda en Main, como la revisión.
+  if (
+    message.kind === "reviewContent" ||
+    message.kind === "reviewFailure" ||
+    message.kind === "photosFolder"
+  )
     return;
   postMessage(message);
 }
 export function isHostMessage(value: unknown): value is HostToUi {
   if (!record(value)) return false;
   switch (value.kind) {
+    case "photosFolder":
+      return (
+        exact(value, ["kind", "path"]) &&
+        (value.path === null ||
+          (typeof value.path === "string" && value.path.length <= 32767))
+      );
     case "reviewContent":
       return (
         exact(value, ["kind", "pages"]) &&

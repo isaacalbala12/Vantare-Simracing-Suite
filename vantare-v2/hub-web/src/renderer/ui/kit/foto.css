@@ -1,0 +1,105 @@
+/* La foto de coche (o el circuito sobre el color de la serie) con su velo. */
+.h-foto {
+  --h-foto-color: var(--surface-elevated);
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  width: 100%;
+  height: 100%;
+  border-radius: var(--h-radius-panel, 12px);
+  background: color-mix(in srgb, var(--h-foto-color) 42%, black);
+  color: white;
+}
+.h-foto[data-nivel="beginner"] {
+  --h-foto-color: var(--calendar-tier-beginner);
+}
+.h-foto[data-nivel="intermediate"] {
+  --h-foto-color: var(--calendar-tier-intermediate);
+}
+.h-foto[data-nivel="advanced"] {
+  --h-foto-color: var(--calendar-tier-advanced);
+}
+.h-foto[data-nivel="event"] {
+  --h-foto-color: var(--calendar-tier-event);
+}
+.h-foto > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.h-foto > svg {
+  position: absolute;
+  inset: 12% 8% 18% 36%;
+  width: 56%;
+  height: 70%;
+  fill: none;
+  stroke: color-mix(in srgb, white 45%, transparent);
+  stroke-width: 2px;
+  stroke-linejoin: round;
+}
+.h-foto > svg path {
+  vector-effect: non-scaling-stroke;
+}
+/* Oscurece de abajo arriba: el texto blanco se lee sobre cualquier foto. */
+.h-foto-velo {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  padding: 16px 20px;
+  background: linear-gradient(
+    to top,
+    color-mix(in srgb, black 82%, transparent),
+    color-mix(in srgb, black 58%, transparent) 45%,
+    transparent 80%
+  );
+}
+.h-foto-velo :is(h1, h2, h3, p, small) {
+  margin: 0;
+  color: white;
+}
+
+.v-dialog.h-fotos {
+  width: min(760px, 90vw);
+}
+.h-fotos-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 3px;
+  overflow: auto;
+  list-style: none;
+  min-height: 0;
+}
+.h-fotos-grid button {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: var(--h-radius, 8px);
+  overflow: hidden;
+  background: var(--surface-elevated);
+  cursor: pointer;
+}
+.h-fotos-grid button[aria-pressed="true"] {
+  border-color: var(--accent-bright);
+}
+.h-fotos-grid button:focus-visible {
+  outline: 2px solid var(--accent-bright);
+  outline-offset: 1px;
+}
+.h-fotos-grid img {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+}
+
+.h-fotos .v-button[aria-pressed="true"] {
+  border-color: var(--accent-bright);
+}

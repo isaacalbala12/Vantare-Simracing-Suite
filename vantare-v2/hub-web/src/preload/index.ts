@@ -5,9 +5,15 @@ import {
   reviewTicket,
 } from "../contract/launcher-review-bridge";
 
+import { isPhotosRequest, photosChannel } from "../contract/photos-bridge";
+
 let connecting = false;
 contextBridge.exposeInMainWorld("vantare", {
   platform: process.platform,
+  async photos(request: unknown) {
+    if (!isPhotosRequest(request)) return null;
+    return await ipcRenderer.invoke(photosChannel, request);
+  },
   async reviewTrust(...args: unknown[]) {
     const ticket = reviewTicket(args);
     if (!ticket) return "unavailable";

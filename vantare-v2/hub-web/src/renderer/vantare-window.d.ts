@@ -1,6 +1,9 @@
 interface Window {
   vantare?: {
     platform: string;
+    photos?(
+      request: import("../contract/photos-bridge").PhotosRequest,
+    ): Promise<unknown>;
     connect(): Promise<void>;
     reviewTrust(
       ticket: string,

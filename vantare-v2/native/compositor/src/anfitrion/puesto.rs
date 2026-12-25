@@ -97,6 +97,8 @@ pub struct Puesto<S> {
     /// Lo que ha gastado de procesador en esta vuelta.
     tarda: f64,
     permitido: bool,
+    /// El derecho incluye lo de pago de este tipo.
+    completo: bool,
     reducido: bool,
     pub pendiente: bool,
     rehacer: bool,
@@ -133,7 +135,7 @@ impl<S: Superficie> Puesto<S> {
         prefs: Preferences,
         monitores: &[Monitor],
         reducido: bool,
-        permitido: bool,
+        (permitido, completo): (bool, bool),
         ahora: f64,
     ) -> Self {
         let mut puesto = Self {
@@ -164,6 +166,7 @@ impl<S: Superficie> Puesto<S> {
             lentitud: Lentitud::default(),
             tarda: 0.0,
             permitido,
+            completo,
             reducido,
             pendiente: true,
             rehacer: false,
@@ -203,6 +206,7 @@ impl<S: Superficie> Puesto<S> {
         let nuevo = catch_unwind(AssertUnwindSafe(|| {
             let mut widget = (self.definicion.nuevo)();
             widget.ajustar(&self.instancia.settings, self.prefs);
+            widget.completar(self.completo);
             widget.lado(self.izquierda);
             widget.recordar(&self.dados);
             widget
@@ -495,6 +499,30 @@ impl<S: Superficie> Puesto<S> {
             }
         }
         !permitido
+    }
+
+    /// Lo de pago, ganado o perdido en marcha. Si cambia lo que se ve, la tabla
+    /// y la ventana de antes se tiran: se rehacen sin reiniciar.
+    pub fn completar(&mut self, completo: bool, monitores: &[Monitor], ahora: f64) {
+        if self.completo == completo {
+            return;
+        }
+        self.completo = completo;
+        if self.con_widget(|w| w.completar(completo)) != Some(true) {
+            return;
+        }
+        (self.tabla, self.foto, self.lienzo) = (None, None, None);
+        self.proximo_intento = ahora;
+        self.escondido = false;
+        (self.sitio, self.dentro) = self.colocar(monitores);
+        self.version = self
+            .con_widget(|w| w.version_de_receta())
+            .unwrap_or_default();
+        self.pendiente = true;
+        if self.permitido {
+            self.foto.clone_from(&self.ultima);
+            self.calcular(ahora);
+        }
     }
 
     /// Una foto que llegó antes de que existiera este puesto.

@@ -71,6 +71,12 @@ pub trait Widget {
     /// Los ajustes del usuario: al nacer y cada vez que cambian. Lo que recuerde
     /// (la tabla de la pausa) sigue valiendo.
     fn ajustar(&mut self, ajustes: &Settings, prefs: Preferences);
+    /// Si el derecho del usuario incluye lo de pago. Lo dice el anfitrión, nunca
+    /// los ajustes, y sin decirlo es que no. Solo lo mira quien tiene una parte
+    /// gratis. Dice si cambia lo que se ve.
+    fn completar(&mut self, _completo: bool) -> bool {
+        false
+    }
     /// Ancho y alto naturales en puntos, con el hueco del aviso de pausa.
     fn tamano(&self) -> (f32, f32);
     /// Lo que, de `tamano`, cuelga al lado de lo que el usuario ha colocado:

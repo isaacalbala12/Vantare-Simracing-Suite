@@ -184,8 +184,14 @@ it("keeps Pro cards focusable, marked and inert for mouse and keyboard", async (
   const requests = vi.spyOn(Client.prototype, "request");
   mount("studio-pro-bloqueado");
   const dialog = await openCatalog();
-  const card = await within(dialog).findByRole("button", {
+  // Fuel y stint se abre gratis en parte, y lo dice.
+  const fuel = await within(dialog).findByRole("button", {
     name: catalogCardName("Fuel y stint"),
+  });
+  expect(fuel.getAttribute("aria-disabled")).toBe("false");
+  expect(within(fuel).getByText(text.freePart)).toBeTruthy();
+  const card = within(dialog).getByRole("button", {
+    name: catalogCardName("Radar"),
   });
   expect(card.getAttribute("aria-disabled")).toBe("true");
   expect(

@@ -8,6 +8,7 @@ import type {
 } from "../../../contract/generated/studio";
 import { studioWidgetOptions } from "../../../contract/generated/studio";
 import { studioText as t } from "../../i18n/studio";
+import { studioCatalogText as catalog } from "../../i18n/studio-catalog";
 import { useAppearance } from "../../screens/studio/appearance";
 import { Segmented, Switch } from "../Forms";
 import { AccentSwatches } from "./AccentSwatches";
@@ -24,7 +25,7 @@ export function AppearanceStep({ item }: { item: OverlayInstance }) {
   const s = item.settings;
   if (!s || !model.readable || !("designSystem" in s))
     return <p>{t.appearanceUnavailable}</p>;
-  const { disabled, pending, saving, patch } = model;
+  const { disabled, paidLocked, pending, saving, patch } = model;
   const brand =
     s.kind === "standings" ? (
       <dl className="v-studio-appearance-brand">
@@ -267,12 +268,14 @@ export function AppearanceStep({ item }: { item: OverlayInstance }) {
               art: "look-eficiencia",
             },
           ]}
-          disabled={disabled}
+          // Eficiencia es de pago; quien ya lo tenga puede volver a Vantare.
+          disabled={disabled || (paidLocked && s.designSystem === "vantare")}
           pending={pending}
           onChange={(designSystem) =>
             void patch({ kind: s.kind, designSystem }, "look")
           }
         />
+        {paidLocked && <p>{catalog.freePart}</p>}
         <p>
           {s.designSystem === "vantare" ? t.lookToEficiencia : t.lookToVantare}
         </p>

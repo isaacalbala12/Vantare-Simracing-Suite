@@ -19,6 +19,8 @@ export const studioCatalogText = {
   catalogAllIncluded: (plan: string, count: number) =>
     `${plan} incluye los ${count} widgets.`,
   catalogPro: "Incluido en Pro",
+  freePart:
+    "Gratis: si llegas y «Entra en esta vuelta». Con Pro: cuándo parar, cuánto cargar y ahorro.",
   catalogProtected: "No disponible mientras el diseño esté protegido.",
   catalogUnavailable: "Disponible próximamente",
   moreLabel: "Más acciones",

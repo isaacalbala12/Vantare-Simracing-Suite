@@ -34,6 +34,7 @@ fn prefs(language: Language) -> Preferences {
 fn widget(ajustes: &Settings, language: Language) -> Box<dyn Widget> {
     let mut w = (DEFINICION.nuevo)();
     w.ajustar(&Todos::FuelStrategy(ajustes.clone()), prefs(language));
+    w.completar(true);
     w
 }
 

@@ -95,6 +95,7 @@ fn modelo(c: &Contenido, pausa: bool, a: &Ajustes, zoom: f32) -> Value {
             })
         })
         .collect();
+    let frase = frase(vm, a.prefs.es()).to_uppercase();
     json!({
         "en_garaje": false,
         "pausa": pausa,
@@ -105,8 +106,8 @@ fn modelo(c: &Contenido, pausa: bool, a: &Ajustes, zoom: f32) -> Value {
         "luz_izquierda": vm.overlap_left,
         "luz_derecha": vm.overlap_right,
         "coches": coches,
-        "con_frase": a.frases || !vm.available,
-        "frase": frase(vm, a.prefs.es()).to_uppercase(),
+        "con_frase": a.frases && !frase.is_empty() || !vm.available,
+        "frase": frase,
         "al_lado": vm.overlap_left || vm.overlap_right,
     })
 }
@@ -147,6 +148,7 @@ fn frase(vm: &ViewModel, es: bool) -> String {
             "{} · +{kmh:.0} km/h",
             dice("Se acerca detrás", "Closing behind")
         ),
+        None if vm.stopped => String::new(),
         None => dice("Pista libre", "Clear track").into(),
     }
 }

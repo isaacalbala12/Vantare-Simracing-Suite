@@ -10,6 +10,7 @@ use vantare_domain::fuel_strategy::{
 use vantare_domain::live_strategy::{Alert, Confidence, LiveStrategy, Reason, Verdict};
 use vantare_domain::widget_session::Session;
 use vantare_domain::widget_settings::fuel_strategy::Settings;
+use vantare_domain::widget_settings::look::Look;
 use vantare_domain::{Quality, Snapshot, SourceState, TyreCompound};
 
 use super::diseno;
@@ -26,7 +27,7 @@ pub struct Ajustes {
     pub prefs: Preferences,
     pub zoom: f32,
     /// Con lo de pago: cuándo parar, cuánto cargar, ahorro, motivo y tira.
-    /// Hoy el widget entero es de pago, así que nadie lo pone a falso.
+    /// Gratis queda si llegas y «Entra en esta vuelta».
     pub completo: bool,
 }
 
@@ -38,6 +39,17 @@ impl Ajustes {
             zoom,
             completo: true,
         }
+    }
+
+    /// Lo que deja ver el derecho. Sin lo de pago el aspecto es siempre el
+    /// Vantare: Eficiencia es entero de pago (paradas, cargas e historial).
+    #[must_use]
+    pub fn limitar(mut self, completo: bool) -> Self {
+        self.completo = completo;
+        if !completo {
+            self.widget.design_system = Look::Vantare;
+        }
+        self
     }
 
     pub fn frases(&self) -> Frases {
@@ -444,7 +456,12 @@ fn en_carrera(
 ) {
     let f = a.frases();
     let roja = s.alert == Alert::Now && s.verdict != Verdict::Finish;
-    let (titulo, detalle) = respuesta(s, f);
+    // Cuántas paradas quedan ya es estrategia: gratis solo se dice que no llegas.
+    let s_visto = LiveStrategy {
+        stops: if a.completo { s.stops } else { s.stops.min(1) },
+        ..*s
+    };
+    let (titulo, detalle) = respuesta(&s_visto, f);
     m["atenuado"] = json!(s.held);
     if roja {
         m["roja"] = json!(true);
@@ -456,8 +473,9 @@ fn en_carrera(
         frase(
             m,
             match s.reason {
+                // El motivo es de pago.
+                _ if !a.completo || razon.is_empty() => f.di("Calculando", "Working it out"),
                 Reason::Fuel | Reason::Energy => f.di("Calculando", "Working it out"),
-                _ if razon.is_empty() => f.di("Calculando", "Working it out"),
                 _ => razon,
             },
         );
@@ -658,6 +676,11 @@ fn repostando(m: &mut Value, service: &Service, a: &Ajustes) {
             .to_owned()
         }),
     );
+    if !a.completo {
+        // Cuánto se carga y con cuánto sales es de pago; el tiempo que falta, con ello.
+        m["detalle"] = json!("");
+        return;
+    }
     let cargado = creible(service.added_l);
     let objetivo = creible(service.target_l);
     m["linea_izq"] = json!(match (cargado, objetivo) {

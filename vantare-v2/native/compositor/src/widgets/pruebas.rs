@@ -15,6 +15,7 @@ use crate::plataforma::{CapturaSoftware, Fuentes, Texto, validar_suelto};
 fn estrenar(d: &Definicion, ajustes: &Settings, prefs: Preferences) -> Box<dyn Widget> {
     let mut widget = (d.nuevo)();
     widget.ajustar(ajustes, prefs);
+    widget.completar(true);
     widget
 }
 

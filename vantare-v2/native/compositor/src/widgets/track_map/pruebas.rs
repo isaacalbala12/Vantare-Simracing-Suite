@@ -361,6 +361,38 @@ fn la_cabecera() {
     assert_eq!(ver(&f, &puntos, &fabrica())["circuito"], "CIRCUITO");
 }
 
+/// Ningún circuito del juego sale cortado, lo publique por recinto o por trazado.
+#[test]
+fn los_nombres_de_los_circuitos_caben_en_la_cabecera() {
+    let medidor = letra();
+    let puntos = largo();
+    let circuitos: Vec<_> = pistas::todas().map(|p| (p.0, p.1, p.2)).collect();
+    assert_eq!(circuitos.len(), 22);
+    for (recinto, trazado, largo_m) in circuitos {
+        for nombre in [recinto, trazado] {
+            for (idioma_, tipo) in [
+                (Language::Es, SessionKind::Qualifying),
+                (Language::En, SessionKind::Qualifying),
+                (Language::Es, SessionKind::Race),
+            ] {
+                let mut f = foto(1, &puntos, 0);
+                f.state.session.track_name = Reliable(nombre.into());
+                f.state.session.track_length_m = Reliable(largo_m);
+                f.state.session.kind = Reliable(tipo);
+                f.state.session.remaining_s = Reliable(5999.0);
+                f.state.session.laps_total = Reliable(388);
+                f.state.cars[0].laps = Reliable(388);
+                let mut w = widget_en(&fabrica(), idioma_);
+                let m = w.modelo(&f, en(0.0));
+                let circuito = m["circuito"].as_str().expect("circuito");
+                assert!(!circuito.contains('…'), "{circuito}");
+                // Falla si algún texto mide más que su caja.
+                textos(&pintar(&*w, &m, &medidor), &medidor);
+            }
+        }
+    }
+}
+
 /// Más de lo que admite el motor: se recorta, y el jugador sigue.
 #[test]
 fn con_300_coches_y_10000_puntos_no_se_congela() {

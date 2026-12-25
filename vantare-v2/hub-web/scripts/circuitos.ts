@@ -42,7 +42,9 @@ export function outline(data: Buffer) {
 export async function circuits() {
   const table = await readFile(new URL("pistas.rs", source), "utf8");
   const rows = [
-    ...table.matchAll(/^\s*"([^"]+)", "([^"]+)", [\d.]+, "([a-z0-9-]+)";/gm),
+    ...table.matchAll(
+      /^\s*"([^"]+)", "([^"]+)", "[^"]+", [\d.]+, "([a-z0-9-]+)";/gm,
+    ),
   ];
   if (!rows.length) throw new Error("No track table in pistas.rs");
   const tracks = new Map<string, { names: Set<string>; path: string }>();

@@ -48,6 +48,8 @@ pub struct Mesa<T: Taller> {
     producto: bool,
     /// Los tipos con permiso.
     permitidos: Tipos,
+    /// Los tipos con lo de pago.
+    completos: Tipos,
     cesion: Option<Box<dyn Cesion>>,
     orden: OrdenMotor,
     /// La tubería sigue viva y habla la misma versión.
@@ -93,6 +95,7 @@ impl<T: Taller> Mesa<T> {
             producto,
             // Con derechos, ninguno hasta que se diga otra cosa.
             permitidos: if con_derechos { 0 } else { Tipos::MAX },
+            completos: if con_derechos { 0 } else { Tipos::MAX },
             cesion,
             orden: OrdenMotor::default(),
             datos: false,
@@ -144,7 +147,10 @@ impl<T: Taller> Mesa<T> {
                     prefs,
                     &self.monitores,
                     self.reducido,
-                    self.permitidos & bit(tipo) != 0,
+                    (
+                        self.permitidos & bit(tipo) != 0,
+                        self.completos & bit(tipo) != 0,
+                    ),
                     ahora,
                 );
                 p.cubrir(&self.traida, instancia);
@@ -213,6 +219,19 @@ impl<T: Taller> Mesa<T> {
             if p.permitir(self.permitidos & bit(p.tipo()) != 0, ahora) {
                 self.ultima = None;
             }
+        }
+    }
+
+    /// Qué tipos incluyen lo de pago. Antes que `permisos`, para que un widget
+    /// recién permitido nazca ya con lo suyo.
+    pub fn completar(&mut self, completo: impl Fn(Kind) -> bool, ahora: f64) {
+        self.completos = self
+            .tipos
+            .iter()
+            .filter(|t| completo(**t))
+            .fold(0, |t, k| t | bit(*k));
+        for p in &mut self.puestos {
+            p.completar(self.completos & bit(p.tipo()) != 0, &self.monitores, ahora);
         }
     }
 

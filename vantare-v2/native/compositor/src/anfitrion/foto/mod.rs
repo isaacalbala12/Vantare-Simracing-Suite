@@ -120,6 +120,8 @@ impl Cuadro {
         let definicion = definicion(ajustes.kind()).ok_or_else(Fallo::sin_widget)?;
         let mut widget = (definicion.nuevo)();
         widget.ajustar(ajustes, prefs);
+        // La foto del Hub enseña el widget entero con datos de muestra.
+        widget.completar(true);
         let mut visto = None;
         let en = |ahora| Momento {
             ahora,

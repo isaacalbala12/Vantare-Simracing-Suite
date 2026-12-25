@@ -353,6 +353,22 @@ func sameJSON(a, b fields) bool {
 		reflect.DeepEqual(left, right)
 }
 
+// paidSettings dice si el parche toca algo de la parte de pago de un widget con
+// parte gratis: historial, proyección o el aspecto Eficiencia.
+func paidSettings(patch settingsPatch) bool {
+	for name, raw := range patch.fields {
+		switch name {
+		case "historyRows", "showProjection":
+			return true
+		case "designSystem":
+			if string(raw) != `"`+string(domain.LookVantare)+`"` {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // writeSettings aplica un parche a una instancia; false si no cambia nada.
 func writeSettings(instance fields, patch settingsPatch, access *ipc.CatalogAccess) (bool, error) {
 	stored, err := object(instance, "settings")
@@ -368,6 +384,9 @@ func writeSettings(instance fields, patch settingsPatch, access *ipc.CatalogAcce
 	}
 	if err := patch.validate(); err != nil {
 		return false, err
+	}
+	if !access.AllowsFullWidget(string(kind)) && paidSettings(patch) {
+		return false, module.ErrDenied
 	}
 	current, err := typedSettings(kind, stored)
 	if err != nil {

@@ -32,7 +32,7 @@ impl Access {
     pub(crate) fn widget_lock(self, kind: vantare_ui::Kind) -> Option<&'static str> {
         if !self.verified || self.blocked {
             Some("Acceso sin verificar")
-        } else if !self.catalog.allows_widget(kind.name()) {
+        } else if !self.catalog.allows_full_widget(kind.name()) {
             Some("Incluida en Pro")
         } else {
             None

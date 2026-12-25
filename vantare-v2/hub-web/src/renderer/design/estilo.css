@@ -70,7 +70,7 @@
   --h-accent: var(--accent-fill);
   --h-accent-ink: var(--accent-bright);
   /* Casi todos los acentos son claros: más oscuro, la letra blanca se lee. */
-  --h-start: color-mix(in srgb, var(--accent-fill) 76%, black);
+  --h-start: color-mix(in srgb, var(--accent-fill) 64%, black);
   --h-on-start: var(--text-on-accent);
   --h-start-hover: color-mix(in srgb, var(--h-start) 92%, black);
   /* Opción elegida del menú; el interruptor sigue el verde salvo en Vantare. */

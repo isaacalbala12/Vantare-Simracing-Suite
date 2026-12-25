@@ -218,8 +218,10 @@ function result(value: unknown): boolean {
         : oneOf(value.reason, [
             "searchBudgetExhausted",
             "fineGridNoFallback",
-            "chosenStopCount",
-          ])) &&
+          ]) ||
+          // the person picked the number of stops when comparing two plans
+          (value.certificate === "not_proven" &&
+            value.reason === "chosenStopCount")) &&
     (value.reason === null || oneOf(value.reason, strategyReasons)) &&
     record(value.steps) &&
     exact(value.steps, ["fuelLiters", "vePercent"]) &&

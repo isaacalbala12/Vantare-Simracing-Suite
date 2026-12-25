@@ -905,6 +905,15 @@ fn reason_samples(dirty: &StrategyView) -> Vec<HostToUi> {
                 false,
             ),
         ),
+        view(
+            StrategyPlanState::Partial,
+            result(
+                Some(StrategyCertificate::NotProven),
+                false,
+                StrategyReason::ChosenStopCount,
+                true,
+            ),
+        ),
     ]
 }
 

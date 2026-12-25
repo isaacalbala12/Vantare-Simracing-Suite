@@ -21,6 +21,7 @@ const headline = /(vueltas|vuelta)\.$/;
 const PLAN_ORDER = [
   "⋯Más acciones de archivo",
   "Exportar",
+  "Comparar",
   "Calcular de nuevo",
   "Aceptar propuesta",
   "Estrategia",
@@ -331,7 +332,7 @@ async function planFlow(
   const order = await tabThrough(
     page,
     page.locator(".strategy-menu-name").locator("xpath=ancestor::button"),
-    12,
+    13,
   );
   assert.deepEqual(order, PLAN_ORDER, "orden del teclado en el plan");
 
@@ -386,6 +387,39 @@ async function planFlow(
   await visible(page.getByRole("menu", { name: "Más acciones de archivo" }));
   await verify(page, "menu-archivo", scheme);
   await page.keyboard.press("Escape");
+}
+
+// Comparar dos planes: cada respuesta, con axe, y el foco de vuelta al botón.
+async function compareScenes(
+  page: Page,
+  base: string,
+  scheme: Scheme,
+  shot: Shot,
+) {
+  for (const [scene, name, title] of [
+    ["plannedFuji", "comparar", "Tu plan es 0:23 más rápido"],
+    ["plannedFujiCompareRules", "comparar-reglas", /No hay otro plan/],
+    ["plannedFujiCompareHold", "comparar-calculando", "Comparando…"],
+    ["plannedFujiCompareFail", "comparar-fallo", "No se pudo comparar"],
+  ] as const) {
+    await openPlan(page, base, scene);
+    await press(button(page, "Comparar"));
+    await heading(page, title);
+    await verify(page, name, scheme);
+    await shot(name);
+    await press(
+      button(page, name === "comparar-calculando" ? "Cancelar" : "Volver"),
+    );
+    await heading(page, "Cinco paradas y 236 vueltas.");
+    await until(
+      () =>
+        button(page, "Comparar").evaluate(
+          (node) => node === document.activeElement,
+        ),
+      10000,
+      "foco al volver de comparar",
+    );
+  }
 }
 
 async function stateScenes(
@@ -512,6 +546,7 @@ export async function checkStrategyScreen(
           const shot = shots(page, scheme, width);
           await planFlow(page, base, scheme, width, shot);
           await stateScenes(page, base, scheme, shot);
+          await compareScenes(page, base, scheme, shot);
           await dataAndWizard(page, base, scheme, shot);
         });
       await on(scheme, 1440, 900, 100, (page) =>

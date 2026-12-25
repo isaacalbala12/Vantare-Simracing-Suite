@@ -276,7 +276,7 @@ func (s *state) view() view {
 	return view{
 		Revision: s.revision, State: s.status, Events: events,
 		ActiveEventID: activeEvent, ActiveStrategyID: activeStrategy,
-		Dirty: s.dirty(), Plan: s.planView(), File: file,
+		Dirty: s.dirty(), Plan: s.planView(), Comparison: s.calc.comparison, File: file,
 		Form: s.form(activeEvent, activeStrategy),
 	}
 }

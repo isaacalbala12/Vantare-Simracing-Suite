@@ -85,6 +85,8 @@ const (
 	reasonFineGrid      planReason = "fineGridNoFallback"
 	reasonUnsatisfiable planReason = "constraintsUnsatisfiable"
 	reasonNoPlan        planReason = "noFeasiblePlan"
+	// reasonChosenStops: la persona eligió el número de paradas al comparar.
+	reasonChosenStops planReason = "chosenStopCount"
 
 	serviceParallel   pitService = "parallel"
 	serviceSequential pitService = "sequential"
@@ -128,7 +130,7 @@ func (c *certificate) UnmarshalJSON(data []byte) error {
 	return strict.Enum(c, data, certProven, certNotProven, certNoSolution)
 }
 func (r *planReason) UnmarshalJSON(data []byte) error {
-	return strict.Enum(r, data, reasonBudget, reasonFineGrid, reasonUnsatisfiable, reasonNoPlan)
+	return strict.Enum(r, data, reasonBudget, reasonFineGrid, reasonUnsatisfiable, reasonNoPlan, reasonChosenStops)
 }
 func (s *pitService) UnmarshalJSON(data []byte) error {
 	return strict.Enum(s, data, serviceParallel, serviceSequential)
@@ -216,6 +218,7 @@ type view struct {
 	ActiveStrategyID *string            `json:"activeStrategyId"`
 	Dirty            bool               `json:"dirty"`
 	Plan             planView           `json:"plan"`
+	Comparison       *comparisonView    `json:"comparison"`
 	File             *fileName          `json:"file"`
 	Form             *ComputeForm       `json:"form"`
 }
@@ -491,6 +494,12 @@ type stopParams struct {
 	FuelLiters  *Number `json:"fuelLiters" strict:"required"`
 	VEPercent   *Number `json:"vePercent" strict:"required"`
 	ChangeTyres *bool   `json:"changeTyres" strict:"required"`
+}
+
+type useParams struct {
+	Revision  string `json:"revision"`
+	ComputeID uint32 `json:"computeId"`
+	Stops     uint32 `json:"stops"`
 }
 
 type pickParams struct {

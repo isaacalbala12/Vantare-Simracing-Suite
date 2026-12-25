@@ -28,7 +28,7 @@ export async function checkNotificationFocus(owner: Page, base: string) {
     const bell = page.locator(".v-notification-bell");
     await bell.click();
     const popup = page.getByRole("dialog", {
-      name: "Avisos",
+      name: "Avisos del Hub",
       exact: true,
     });
     await popup.waitFor();

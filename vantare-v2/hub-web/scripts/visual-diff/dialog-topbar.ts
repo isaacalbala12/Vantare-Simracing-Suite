@@ -351,7 +351,7 @@ scenes["dialog-topbar-notifications"] = {
       await page.getByRole("dialog", { name: /^Avisos/ }).focus();
       await page.keyboard.press("Escape");
       const bell = page.getByRole("button", {
-        name: "Avisos",
+        name: "Avisos del Hub",
         exact: true,
       });
       await until(

@@ -153,7 +153,9 @@ const screens: Screen[] = [
     mock: "notificaciones-base",
     prepare: async (page) => {
       await page.locator(".v-notification-bell").click();
-      await page.getByRole("dialog", { name: "Avisos", exact: true }).waitFor();
+      await page
+        .getByRole("dialog", { name: "Avisos del Hub", exact: true })
+        .waitFor();
     },
   },
   {

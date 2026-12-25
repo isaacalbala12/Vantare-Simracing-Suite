@@ -1,5 +1,7 @@
 export const notices = {
   title: "Avisos",
+  // la campana: en Calendario ya hay otro botón «Avisos»
+  bell: "Avisos del Hub",
   all: "Todos",
   unread: "Sin leer",
   launcher: "Launcher",

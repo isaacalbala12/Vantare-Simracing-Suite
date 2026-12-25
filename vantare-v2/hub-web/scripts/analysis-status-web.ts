@@ -52,10 +52,16 @@ export async function checkRecordingStatus(
         else await visible(indicator.getByText(t[kind], { exact: true }));
         if (scene === "recordingPreviousDay")
           await visible(indicator.getByText(/^Empezó el 16 nov/));
-        if (scene === "folderUnusable")
+        if (scene === "folderUnusable") {
+          // Se dice una vez, donde irían las grabaciones.
           await visible(
-            indicator.getByText(t.folderUnusableHelp, { exact: true }),
+            page.getByRole("heading", { name: t.folderUnusable, exact: true }),
           );
+          assert.equal(
+            await page.getByText(t.folderUnusableHelp, { exact: true }).count(),
+            1,
+          );
+        }
         if (scene === "quotaUnmet")
           await visible(indicator.getByText(t.quotaUnmetHelp, { exact: true }));
         if (scene === "pendingOff" || scene === "pendingOn") {

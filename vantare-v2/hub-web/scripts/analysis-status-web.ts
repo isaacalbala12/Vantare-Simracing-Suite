@@ -92,7 +92,7 @@ export async function checkRecordingStatus(
             3,
           );
           // La cuota va escrita una vez, en la cabecera.
-          await visible(page.getByText(t.quota(200, 5_000_000_000)));
+          await visible(page.getByText(t.quota(500, 5_000_000_000)));
           await press(page.getByRole("button", { name: t.acknowledge }));
           await page
             .getByText(t.pruneTitle(3), { exact: true })

@@ -227,7 +227,7 @@ export function analysisScene(context: MockContext, clock = Date.now) {
             name === "empty" || name === "disabled-empty"
               ? []
               : Array.from(
-                  { length: name === "status-limit" ? 200 : 10 },
+                  { length: name === "status-limit" ? 500 : 10 },
                   (_, index) => ({
                     id: String(index).padStart(64, "0"),
                     startedAtMs: (() => {

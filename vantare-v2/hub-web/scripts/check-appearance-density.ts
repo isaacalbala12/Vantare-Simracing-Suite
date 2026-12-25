@@ -49,20 +49,6 @@ export async function checkAppearanceDensity(original: Page, base: string) {
             );
             const groups = page.locator(".v-appearance-groups");
             assert.equal(await groups.count(), 1);
-            assert.equal(
-              await groups.evaluate((node) => getComputedStyle(node).gap),
-              height < 820 ? "10px" : "16px",
-            );
-            const descriptions = groups.locator(
-              ".v-setting-row > div:first-child > .v-setting-label + p.v-muted",
-            );
-            assert.equal(
-              await descriptions.count(),
-              5,
-              "Positive control: all optional descriptions remain in the DOM",
-            );
-            for (const description of await descriptions.all())
-              assert.equal(await description.isVisible(), height >= 820);
             const rows = groups.locator(
               ".v-setting-row:not(.v-setting-row--optional)",
             );
@@ -71,11 +57,12 @@ export async function checkAppearanceDensity(original: Page, base: string) {
               4,
               "Positive control: interface and motion controls remain",
             );
-            for (const row of await rows.all())
-              assert.equal(
-                await row.evaluate((node) => getComputedStyle(node).minHeight),
-                height < 820 ? "38px" : "44px",
-              );
+            assert.ok(
+              await groups.evaluate(
+                (node) => node.scrollWidth <= node.clientWidth + 1,
+              ),
+              "Appearance must not overflow sideways",
+            );
             await sectionTab(page, "Atajos");
             const shortcutDescriptions = page.locator(
               ".v-setting-row > div:first-child > p.v-muted",

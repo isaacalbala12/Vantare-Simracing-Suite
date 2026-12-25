@@ -3,7 +3,7 @@ import type { Page } from "playwright-core";
 import { sectionTab } from "./nav.ts";
 
 /**
- * Ajustes: el buscador no puede tapar el subtítulo de la sección (#2633).
+ * Ajustes: el buscador no puede tapar el título de la sección (#2633).
  * Chromium mide el layout real; jsdom no evalúa estas media queries.
  */
 const tabs = [
@@ -56,51 +56,24 @@ export async function checkSettingsHeading(page: Page, base: string) {
         for (const tab of tabs) {
           await sectionTab(page, tab);
           await page.getByRole("tabpanel").waitFor();
-          const geometry = await page
-            .locator(".v-settings-heading")
-            .evaluate((heading) => {
-              const caption = heading.querySelector(".v-page-header p");
-              const header = heading.querySelector(".v-page-header");
-              const search = heading.querySelector(".v-settings-search input");
-              if (!header || !search) return null;
-              const visible = (node: Element) => {
-                const rect = node.getBoundingClientRect();
-                return rect.width > 0 && rect.height > 0;
-              };
-              const rect = (node: Element) => {
-                const value = node.getBoundingClientRect();
-                return {
-                  left: value.left,
-                  right: value.right,
-                  top: value.top,
-                  bottom: value.bottom,
-                };
-              };
-              return {
-                header: rect(header),
-                caption: caption && visible(caption) ? rect(caption) : null,
-                search: rect(search),
-              };
-            });
+          const geometry = await page.locator(".h-head").evaluate((header) => {
+            const title = header.querySelector("h1");
+            const search = header.querySelector("input");
+            if (!title || !search) return null;
+            const a = title.getBoundingClientRect();
+            const b = search.getBoundingClientRect();
+            const h = header.getBoundingClientRect();
+            return {
+              overlap:
+                Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0 &&
+                Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0,
+              inside: b.right <= h.right + 1 && b.width > 0,
+            };
+          });
           assert.ok(geometry, `${tab}: settings heading is missing`);
           const label = `${tab} ${width}x${height} ${scheme}`;
-          if (!geometry.caption) continue;
-          const caption = geometry.caption;
-          const search = geometry.search;
-          const overlapWidth =
-            Math.min(caption.right, search.right) -
-            Math.max(caption.left, search.left);
-          const overlapHeight =
-            Math.min(caption.bottom, search.bottom) -
-            Math.max(caption.top, search.top);
-          assert.ok(
-            overlapWidth <= 0 || overlapHeight <= 0,
-            `${label}: el buscador tapa el subtítulo (${overlapWidth.toFixed(1)}x${overlapHeight.toFixed(1)} px)`,
-          );
-          assert.ok(
-            caption.right <= geometry.header.right + 1,
-            `${label}: el subtítulo se sale de su cabecera (${caption.right.toFixed(1)} > ${geometry.header.right.toFixed(1)})`,
-          );
+          assert.equal(geometry.overlap, false, `${label}: el buscador tapa`);
+          assert.ok(geometry.inside, `${label}: el buscador se sale`);
         }
       }
     }

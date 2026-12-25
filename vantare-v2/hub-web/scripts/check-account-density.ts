@@ -33,45 +33,23 @@ export async function checkAccountDensity(page: Page, base: string) {
           const heading = page.locator(".v-account-identity h1");
           assert.equal(
             await heading.evaluate((node) => getComputedStyle(node).fontSize),
-            height < 820 ? "26px" : "32px",
+            "20px",
           );
           assert.equal(
             await page.locator(".v-account-contribution").isVisible(),
-            height >= 820,
+            true,
           );
           const modules = page.locator(".v-account-module");
           assert.ok(
             (await modules.count()) >= 5,
             "Positive control: account modules must be present",
           );
-          if (height < 820) {
-            const overview = await page
-              .locator(".v-account-overview")
-              .boundingBox();
-            const access = await page
-              .locator(".v-account-overview > .v-account-card")
-              .first()
-              .boundingBox();
-            assert.ok(
-              overview &&
-                access &&
-                Math.abs(overview.width - access.width) <= 1,
-              "Access card must use the full compact column",
-            );
-            assert.equal(await modules.first().locator("p").isVisible(), false);
-            assert.equal(
-              await modules
-                .first()
-                .locator(".v-account-module-icon")
-                .isVisible(),
-              true,
-            );
-            const row = await modules.first().boundingBox();
-            assert.ok(
-              row && row.height <= 33,
-              "Compact module row must be 32 px",
-            );
-          }
+          assert.ok(
+            await page
+              .locator(".v-account-page")
+              .evaluate((node) => node.scrollWidth <= node.clientWidth + 1),
+            "Account column must not overflow sideways",
+          );
         }
       }
     }

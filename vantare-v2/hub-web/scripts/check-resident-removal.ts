@@ -52,8 +52,7 @@ export async function prepareResidentRemoval(page: Page, state: string) {
         await page.getByText(text.removed, { exact: true }).waitFor();
         assert.equal(
           await page
-            .locator(".v-launcher-profiles")
-            .getByRole("button", { name: /^Creador de Contenido/ })
+            .getByRole("region", { name: /^Creador de Contenido/ })
             .count(),
           0,
         );
@@ -89,8 +88,7 @@ export async function prepareResidentRemoval(page: Page, state: string) {
           await until(
             () =>
               page
-                .locator(".v-launcher-profile")
-                .first()
+                .getByRole("button", { name: /^Más acciones de / })
                 .evaluate((node) => node === document.activeElement),
             5000,
             "expired removal releases the dialog and returns focus",
@@ -100,8 +98,7 @@ export async function prepareResidentRemoval(page: Page, state: string) {
         }
         assert.equal(
           await page
-            .locator(".v-launcher-profiles")
-            .getByRole("button", { name: /^Creador de Contenido/ })
+            .getByRole("region", { name: /^Creador de Contenido/ })
             .count(),
           1,
         );

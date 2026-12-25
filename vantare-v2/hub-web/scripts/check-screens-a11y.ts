@@ -83,7 +83,7 @@ const screens: Screen[] = [
       mock,
       prepare: async (page) => {
         await openLauncher(page);
-        await page.locator(".v-launcher-profiles").waitFor();
+        await page.locator(".v-launcher-card").waitFor();
       },
     },
   ]),

@@ -3,7 +3,7 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "playwright-core";
-import { openLauncher } from "./nav";
+import { openLauncher, openProfilesPanel } from "./nav";
 
 /** CSS must be exercised by Chromium; jsdom does not evaluate these media rules. */
 export async function checkLauncherOrigin(
@@ -22,8 +22,8 @@ export async function checkLauncherOrigin(
       await page.setViewportSize({ width, height });
       await page.goto(`${base}?escena=visual-light:launcher-importado`);
       await openLauncher(page);
-      await page.locator(".v-launcher-profiles").waitFor();
-      const layout = await page.locator(".v-launcher-page").evaluate((node) =>
+      await openProfilesPanel(page);
+      const layout = await page.locator(".v-flyout").evaluate((node) =>
         [...node.querySelectorAll<HTMLElement>(".v-launcher-profile-row")].map(
           (row) => {
             const bounds = row.getBoundingClientRect();
@@ -83,7 +83,7 @@ export async function checkLauncherDensity(
       await page.setViewportSize({ width, height });
       await page.goto(`${base}?escena=launcher-base`);
       await openLauncher(page);
-      await page.locator(".v-launcher-profiles").waitFor();
+      await page.locator(".v-launcher-card").waitFor();
       for (const expanded of [false, true]) {
         const sidebar = page.locator(".v-sidebar");
         const current = await sidebar.evaluate(
@@ -100,34 +100,22 @@ export async function checkLauncherDensity(
         const layout = await page
           .locator(".v-launcher-page")
           .evaluate((node) => {
-            const list = node.querySelector<HTMLElement>(
-              ".v-launcher-profiles",
-            );
+            const card = node.querySelector<HTMLElement>(".v-launcher-card");
             const main = node.closest<HTMLElement>(".v-shell-main");
-            if (!list || !main) throw new Error("Launcher layout missing");
-            const bounds = list.getBoundingClientRect();
+            if (!card || !main) throw new Error("Launcher layout missing");
+            const page = card.closest<HTMLElement>(".h-page");
             return {
               overflowX: main.scrollWidth - main.clientWidth,
-              listHeight: bounds.height,
-              listHidden: list.scrollHeight - list.clientHeight,
-              rows: [
-                ...list.querySelectorAll<HTMLElement>(
-                  ".v-launcher-profile-row",
-                ),
-              ].map((row) => {
-                const box = row.getBoundingClientRect();
-                return (
-                  box.top >= bounds.top - 1 && box.bottom <= bounds.bottom + 1
-                );
-              }),
+              card: card.getBoundingClientRect().width,
+              room: page?.getBoundingClientRect().width ?? 0,
+              tall: card.getBoundingClientRect().height,
             };
           });
-        assert.equal(layout.rows.length, 2, "The fixture has two profiles");
         assert.ok(layout.overflowX <= 1, `Sideways scroll at ${width}`);
-        // #2626: la lista no puede quedar aplastada ni con perfiles partidos.
+        // La ficha ocupa todo el ancho y no queda aplastada (#2626).
         assert.ok(
-          layout.listHidden <= 1 && layout.rows.every(Boolean),
-          `Profiles clipped at ${width}x${height} (expanded=${expanded})`,
+          layout.card >= layout.room - 1 && layout.tall > 200,
+          `Profile card squashed at ${width}x${height} (expanded=${expanded})`,
         );
         results.push({ width, height, expanded, ...layout });
       }
@@ -172,6 +160,7 @@ async function checkTintContrast(page: Page, base: string) {
   for (const scheme of ["dark", "light"]) {
     await page.goto(`${base}?escena=visual-${scheme}:inicio-carrera`);
     await openLauncher(page);
+    await openProfilesPanel(page);
     await page.locator(".v-launcher-profile-row[data-tint]").first().waitFor();
     const { violations } = await new AxeBuilder({ page })
       .setLegacyMode()

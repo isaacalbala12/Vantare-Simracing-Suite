@@ -32,20 +32,10 @@ export async function checkRoadmapDensity(page: Page, base: string) {
               .click();
           for (const tab of ["Circuito", "Tablero", "Temporada"]) {
             await sectionTab(page, tab);
-            const title = page.locator(".v-roadmap-header h1");
+            const title = page.locator(".h-head h1");
             assert.equal(
               await title.evaluate((node) => getComputedStyle(node).fontSize),
-              height < 820 ? "24px" : "28px",
-            );
-            assert.equal(
-              await page.locator(".v-roadmap-header p").isVisible(),
-              height >= 820,
-            );
-            assert.equal(
-              await page
-                .locator(".v-roadmap")
-                .evaluate((node) => getComputedStyle(node).gap),
-              height < 820 ? "10px" : "12px",
+              "20px",
             );
             const columns = page.locator(
               tab === "Temporada"

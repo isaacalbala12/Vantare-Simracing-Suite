@@ -18,10 +18,7 @@ async function checkControlBorders(page: Page, base: string) {
   const cases = [
     {
       scene: "launcher-base",
-      buttons: [
-        [/Nuevo perfil$/, "rgb(122, 112, 115)", "rgba(0, 0, 0, 0)"],
-        [/^Editar perfil$/, "rgb(122, 112, 115)", "rgba(0, 0, 0, 0)"],
-      ],
+      buttons: [[/^Editar perfil$/, "rgb(122, 112, 115)", "rgba(0, 0, 0, 0)"]],
     },
     {
       scene: "studio-estado-protegido-error",
@@ -31,10 +28,7 @@ async function checkControlBorders(page: Page, base: string) {
     },
     {
       scene: "ajustes-aplicacion",
-      buttons: [
-        [/^Enviar prueba$/, "rgb(122, 112, 115)", "rgba(255, 255, 255, 0.15)"],
-        [/^Copiar informe$/, "rgb(122, 112, 115)", "rgba(255, 255, 255, 0.15)"],
-      ],
+      buttons: [[/^Enviar prueba$/, "rgb(122, 112, 115)", "rgba(0, 0, 0, 0)"]],
     },
   ] as const;
 

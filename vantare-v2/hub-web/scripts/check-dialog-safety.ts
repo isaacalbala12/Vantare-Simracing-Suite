@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import type { Page } from "playwright-core";
 import { actionText } from "../src/renderer/i18n/launcher-actions.ts";
 import { openCalendar } from "./calendar-steps.ts";
+import { openProfilesPanel } from "./nav.ts";
 import { launcherScenes } from "./visual-diff/launcher.ts";
 import { until } from "./wait-for.ts";
 
@@ -32,6 +33,7 @@ export async function checkProfileContextKeys(page: Page) {
         { capture: true, signal: abort.signal },
       );
   });
+  await openProfilesPanel(page);
   const card = page.locator(".v-launcher-profile").first();
   try {
     if (await page.getByRole("menu").count())
@@ -78,7 +80,8 @@ export async function checkProfileContextKeys(page: Page) {
 
 /** Runs in the existing Chromium web job, not jsdom, without any new server/dependency. */
 export async function openProfileRemovalWithKeyboard(page: Page) {
-  const card = page.locator(".v-launcher-profile").first();
+  // Las acciones del perfil a la vista salen de su «…».
+  const card = page.getByRole("button", { name: /^Más acciones de / });
   // Base UI queues the card's initial focus on a microtask plus an animation
   // frame, and that queued focus takes it back after a single focus() call.
   // Focus inside the observation so every attempt is checked against a
@@ -91,7 +94,8 @@ export async function openProfileRemovalWithKeyboard(page: Page) {
     5000,
     "profile card receives focus before opening its menu",
   );
-  await page.keyboard.press("Shift+F10");
+  // Flecha abajo: abre el menú también con el aviso del residente delante.
+  await page.keyboard.press("ArrowDown");
   const menu = page.getByRole("menu");
   await menu.waitFor();
   // ProfileCardActions.onOpenChangeComplete focuses this first item. Waiting

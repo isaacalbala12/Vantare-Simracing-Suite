@@ -33,6 +33,8 @@ export async function checkPrivacyGate(
       const report = await new AxeBuilder({ page })
         .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
         .analyze();
+      for (const violation of report.violations)
+        for (const node of violation.nodes) console.log(node.target, node.html);
       reports.push({ scene, scheme, violations: report.violations });
       await writeFile(
         resolve(evidence, "privacy-axe.json"),

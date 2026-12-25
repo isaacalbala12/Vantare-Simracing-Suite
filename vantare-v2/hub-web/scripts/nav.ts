@@ -70,3 +70,9 @@ export async function openLauncher(page: Page) {
     .getByRole("tab", { name: "Resumen", exact: true })
     .press("ArrowDown");
 }
+/** Dentro de un perfil la lista solo está en el panel flotante «Perfiles». */
+export async function openProfilesPanel(page: Page) {
+  await openSectionMenu(page);
+  await page.getByRole("tab", { name: "Perfiles", exact: true }).click();
+  await page.locator(".v-flyout .v-launcher-profiles").waitFor();
+}

@@ -31,14 +31,15 @@ export async function checkTestingDensity(page: Page, base: string) {
               })
               .first()
               .click();
-          const header = page.locator(".v-testing-heading");
+          const header = page.locator(".h-head");
           assert.equal(
             await header
               .locator("h1")
               .evaluate((node) => getComputedStyle(node).fontSize),
-            height < 820 ? "24px" : "28px",
+            "20px",
           );
-          assert.equal(await header.locator("p").isVisible(), height >= 820);
+          // Lo que se envía o no se envía se dice siempre.
+          assert.equal(await header.locator("p").isVisible(), true);
           const diagnostic = header.getByRole("button", {
             name: "Diagnóstico local",
             exact: true,

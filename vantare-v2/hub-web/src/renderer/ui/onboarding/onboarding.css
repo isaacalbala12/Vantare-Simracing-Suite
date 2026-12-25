@@ -138,6 +138,10 @@
 .v-onboarding .v-button {
   border-radius: var(--h-radius-pill);
 }
+/* Junto a los botones de ventana, «Saltar» recibe el clic hasta las esquinas. */
+.v-onboarding .v-button.v-ob-skip {
+  border-radius: 6px;
+}
 .v-onboarding .v-ob-button--primary {
   background: var(--h-start);
   border-color: transparent;

@@ -22,7 +22,9 @@ pub enum Reply {
     #[serde(rename = "preview.render")]
     PreviewRender { value: crate::preview::PreviewImage },
     #[serde(rename = "preview.live")]
-    PreviewLive { value: crate::preview::PreviewSource },
+    PreviewLive {
+        value: crate::preview::PreviewSource,
+    },
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(any(test, feature = "bindings"), derive(TS))]

@@ -290,6 +290,12 @@
 :is(.h, .v-dialog, .v-toast, .v-notifications) .v-button--ghost {
   padding: 0 9px;
 }
+:where(.h, .v-dialog, .v-toast, .v-notifications)
+  .v-button--ghost:hover:where(
+    :not(:active, [aria-pressed="true"], [aria-expanded="true"])
+  ):not(:disabled):not([aria-disabled="true"]) {
+  background: var(--h-control-bg);
+}
 :is(.h, .v-dialog, .v-toast, .v-notifications) .v-button--primary {
   font-size: 14px;
   font-weight: 700;

@@ -114,7 +114,7 @@ button:disabled,
   box-shadow: none;
 }
 .v-button--ghost:hover:not(:disabled):not([aria-disabled="true"]) {
-  background: var(--h-control-bg);
+  background: var(--hover);
   color: var(--h-text);
 }
 .v-button--ghost:is(:active, [aria-pressed="true"], [aria-expanded="true"]):not(

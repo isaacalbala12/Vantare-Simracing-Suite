@@ -2,7 +2,6 @@ import type { ReactNode } from "react";
 import { t } from "../i18n/es";
 import { privacyText as text } from "../i18n/privacy.es";
 import { Button } from "./Button";
-import { RailBlock } from "./Frame";
 import "./privacy.css";
 export function PrivacyLayout({ children }: { children: ReactNode }) {
   return <div className="v-privacy">{children}</div>;

@@ -17,7 +17,7 @@ import {
   Switch,
   Tabs,
 } from "../src/renderer/ui/Forms";
-import { RailBlock, Sidebar } from "../src/renderer/ui/Frame";
+import { RailBlock } from "../src/renderer/ui/Frame";
 import { Dialog, TooltipProvider } from "../src/renderer/ui/Layers";
 
 function Demo() {

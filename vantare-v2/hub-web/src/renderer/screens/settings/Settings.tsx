@@ -16,8 +16,12 @@ import { SearchInput } from "../../ui/Forms";
 import { StatusAnnouncement } from "../../ui/Frame";
 import { Page, PageHead } from "../../ui/kit";
 import { ShortcutGroups } from "../../ui/SettingActions";
+import {
+  SettingsColumn,
+  SettingsExtras,
+  SettingsSearchBox,
+} from "../../ui/SettingsExtras";
 import { ActionGroup, ContentStack } from "../../ui/ShellLayout";
-import { SettingsExtras } from "./Extras";
 
 const Account = lazy(() =>
   import("./Account").then((module) => ({ default: module.Account })),
@@ -198,14 +202,14 @@ export function Settings() {
           ).label
         }
         actions={
-          <div className="v-settings-search">
+          <SettingsSearchBox>
             <SearchInput
               label={t("settings.search")}
               clearLabel={t("settings.clearSearch")}
               value={search}
               onChange={setSearch}
             />
-          </div>
+          </SettingsSearchBox>
         }
       />
       <StatusAnnouncement>{`${t("settings.results")}: ${visible.length}`}</StatusAnnouncement>
@@ -282,10 +286,10 @@ export function Settings() {
         />
       ) : visible.length ? (
         <SectionPanel activeTab={selected}>
-          <div className="h-ajustes">
+          <SettingsColumn>
             {visible.find((item) => item.value === selected)?.content}
             <SettingsExtras tab={selected} />
-          </div>
+          </SettingsColumn>
         </SectionPanel>
       ) : (
         <Callout title={t("settings.noResults")} />

@@ -1,7 +1,6 @@
 import {
   type CSSProperties,
   type ReactNode,
-  useEffect,
   useId,
   useLayoutEffect,
   useMemo,

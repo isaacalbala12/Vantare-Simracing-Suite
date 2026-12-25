@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import corpus from "../src/contract/generated/corpus/strategy.json";
 import { isReply, isRequest } from "../src/contract/modules/strategy";
 import { createMockHost } from "../src/mock/host";
-import { requestOf, requests } from "./strategy-corpus";
+import { requestOf } from "./strategy-corpus";
 
 const compute = requestOf("strategy.compute");
 if (compute?.method !== "strategy.compute" || !compute.form)

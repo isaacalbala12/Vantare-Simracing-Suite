@@ -12,7 +12,6 @@ import {
   observeResidentControls,
 } from "./check-resident-control.ts";
 import { openLauncher } from "./nav";
-import { until } from "./wait-for.ts";
 
 export async function prepareResidentResults(page: Page, state: string) {
   await observeResidentControls(page);

@@ -37,14 +37,12 @@ import { Shell } from "../src/renderer/app/Shell";
 import { UiProvider, useUi } from "../src/renderer/app/UiState";
 import { WindowControls } from "../src/renderer/app/WindowControls";
 import { Client, HostFailure } from "../src/renderer/bridge/client";
-import { appearanceText } from "../src/renderer/i18n/appearance.es";
 import { t } from "../src/renderer/i18n/es";
 import { privacyText } from "../src/renderer/i18n/privacy.es";
 import { supportText } from "../src/renderer/i18n/support";
 import { Account } from "../src/renderer/screens/settings/Account";
 import { Appearance } from "../src/renderer/screens/settings/Appearance";
 import { Diagnostics } from "../src/renderer/screens/settings/Diagnostics";
-import { SettingsExtras } from "../src/renderer/screens/settings/Extras";
 import { General } from "../src/renderer/screens/settings/General";
 import { Performance } from "../src/renderer/screens/settings/Performance";
 import { Privacy } from "../src/renderer/screens/settings/Privacy";
@@ -58,6 +56,7 @@ import {
   ToastViewport,
   TooltipProvider,
 } from "../src/renderer/ui/Layers";
+import { SettingsExtras } from "../src/renderer/ui/SettingsExtras";
 import { ShellLayout } from "../src/renderer/ui/ShellLayout";
 
 type Guard = Parameters<Client["setCloseGuard"]>[0];

@@ -1,5 +1,5 @@
 import { Popover } from "@base-ui/react/popover";
-import { type ReactNode, useId } from "react";
+import type { ReactNode } from "react";
 import {
   type CalendarAlerts,
   type CalendarBand,

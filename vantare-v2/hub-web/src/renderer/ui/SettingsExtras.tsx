@@ -1,21 +1,22 @@
 // Lo que antes vivía en la columna derecha y no se repite en ningún apartado.
 import { useQuery } from "@tanstack/react-query";
-import { discordSupportUrl } from "../../../shared/support";
-import { useDiagnostics } from "../../app/DiagnosticsState";
-import { coreKey, offline } from "../../app/Host";
-import { lock } from "../../app/navigation";
-import { useSettings } from "../../app/SettingsState";
-import { useUi } from "../../app/UiState";
-import { appearanceText } from "../../i18n/appearance.es";
-import { diagnosticsText } from "../../i18n/diagnostics.es";
-import { t } from "../../i18n/es";
-import { pilotText } from "../../i18n/pilot.es";
-import { privacyText } from "../../i18n/privacy.es";
-import { supportText } from "../../i18n/support";
-import { Button } from "../../ui/Button";
-import { SettingGroup, SettingRow } from "../../ui/Data";
-import { Textarea } from "../../ui/Forms";
-import { PerformanceStatus } from "../../ui/PerformanceLevels";
+import type { ReactNode } from "react";
+import { discordSupportUrl } from "../../shared/support";
+import { useDiagnostics } from "../app/DiagnosticsState";
+import { coreKey, offline } from "../app/Host";
+import { lock } from "../app/navigation";
+import { useSettings } from "../app/SettingsState";
+import { useUi } from "../app/UiState";
+import { appearanceText } from "../i18n/appearance.es";
+import { diagnosticsText } from "../i18n/diagnostics.es";
+import { t } from "../i18n/es";
+import { pilotText } from "../i18n/pilot.es";
+import { privacyText } from "../i18n/privacy.es";
+import { supportText } from "../i18n/support";
+import { Button } from "./Button";
+import { SettingGroup, SettingRow } from "./Data";
+import { Textarea } from "./Forms";
+import { PerformanceStatus } from "./PerformanceLevels";
 
 function Support() {
   return (
@@ -112,4 +113,14 @@ export function SettingsExtras({ tab }: { tab: string }) {
     default:
       return null;
   }
+}
+
+/** La columna de Ajustes. */
+export function SettingsColumn({ children }: { children: ReactNode }) {
+  return <div className="h-ajustes">{children}</div>;
+}
+
+/** El buscador de la cabecera: ancho fijo y la etiqueta solo leída. */
+export function SettingsSearchBox({ children }: { children: ReactNode }) {
+  return <div className="v-settings-search">{children}</div>;
 }

@@ -13,7 +13,6 @@ import { t } from "../i18n/es";
 import { pilotText as text } from "../i18n/pilot.es";
 import { Button } from "./Button";
 import { type Option, Select } from "./Forms";
-import { RailBlock } from "./Frame";
 import { initials } from "./initials";
 import "./pilot-profile.css";
 

@@ -1,4 +1,3 @@
-import type { ReactNode } from "react";
 import type {
   AnalysisLap,
   AnalysisSessionSummary,
@@ -22,7 +21,6 @@ import {
   type SectorIndex,
   sectorBests,
 } from "../../app/analysis-sectors";
-import { Icon } from "../../assets/icons/Icon";
 import {
   decimal,
   deltaTime,
@@ -36,7 +34,6 @@ import {
 import { Badge, Card } from "../Data";
 import { RecordingChart } from "./RecordingChart";
 import { SectorCells } from "./SectorCells";
-import { SessionTrack, SessionVehicle } from "./SessionIdentity";
 import { useRecordingClock } from "./useRecordingClock";
 import "./analysis.css";
 

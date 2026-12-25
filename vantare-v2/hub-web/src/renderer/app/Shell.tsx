@@ -469,9 +469,7 @@ function ShellContent() {
             glyph: sectionIcons[tab],
             current: tab === "account",
             run: () => {
-              if (tab === "account") return;
-              query.setQueryData(["settings", "target"], tab);
-              navigate("settings");
+              if (tab !== "account") ui.openSettings(tab);
             },
           }))
         : undefined;

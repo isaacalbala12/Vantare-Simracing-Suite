@@ -16,6 +16,10 @@ interface UiState {
   raceRequested?: { id: string; at?: number };
   openRace: (id: string, at?: number) => void;
   consumeRace: () => void;
+  /** Apartado que debe enseñar Ajustes, también si ya está abierto. */
+  settingsRequested?: string;
+  openSettings: (tab: string) => void;
+  consumeSettings: () => void;
   studioLastSelected: string | null;
   rememberStudio: (id: string) => void;
   sidebarCollapsed: boolean;
@@ -64,6 +68,13 @@ export function createUi() {
         raceRequested: { id, at },
       })),
     consumeRace: () => set({ raceRequested: undefined }),
+    openSettings: (settingsRequested) =>
+      set((state) => ({
+        ...visit(state, "settings"),
+        commandsOpen: false,
+        settingsRequested,
+      })),
+    consumeSettings: () => set({ settingsRequested: undefined }),
     studioLastSelected: null,
     rememberStudio: (studioLastSelected) => set({ studioLastSelected }),
     // El menú lleva los nombres a la vista; se pliega solo si la persona quiere.

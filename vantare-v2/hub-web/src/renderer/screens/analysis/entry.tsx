@@ -1,4 +1,3 @@
-import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import type { AnalysisRow } from "../../../contract/generated/analysis";
 import { useAnalysis } from "../../app/AnalysisState";
@@ -46,7 +45,7 @@ export default function Analysis({
   const state = useAnalysis();
   const settings = useSettings();
   const navigate = useUi((s) => s.navigate);
-  const cache = useQueryClient();
+  const goSettings = useUi((s) => s.openSettings);
   const dismissed = useUi((s) => s.acknowledgedAnalysisPrune);
   const acknowledge = useUi((s) => s.acknowledgeAnalysisPrune);
   const [tab, setTab] = useState<Tab>("laps");
@@ -155,10 +154,6 @@ export default function Analysis({
       settings.pending || settings.view?.protected || !!settings.error,
     clock,
     timeZone,
-  };
-  const goSettings = (target: string) => {
-    cache.setQueryData(["settings", "target"], target);
-    navigate("settings");
   };
   const batch = deletedRecordings(state.recordingStatus);
   const rowName = (row: AnalysisRow) =>

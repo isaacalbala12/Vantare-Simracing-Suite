@@ -1,8 +1,8 @@
-import { useQueryClient } from "@tanstack/react-query";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { usePilot } from "../../app/PilotState";
 import { SectionChrome, SectionPanel } from "../../app/SectionChrome";
 import { useSettings } from "../../app/SettingsState";
+import { useUi } from "../../app/UiState";
 import { settingsText, t } from "../../i18n/es";
 import { settingsDescriptions } from "../../i18n/settings-frame.es";
 import {
@@ -50,14 +50,16 @@ const Diagnostics = lazy(() =>
 export function Settings() {
   const state = useSettings();
   const pilot = usePilot();
-  const cache = useQueryClient();
-  const [tab, setTab] = useState(
-    () => cache.getQueryData<string>(["settings", "target"]) ?? "general",
-  );
-  useEffect(() => {
-    cache.removeQueries({ queryKey: ["settings", "target"], exact: true });
-  }, [cache]);
+  const requested = useUi((ui) => ui.settingsRequested);
+  const consume = useUi((ui) => ui.consumeSettings);
+  const [tab, setTab] = useState(requested ?? "general");
   const [search, setSearch] = useState("");
+  useEffect(() => {
+    if (!requested) return;
+    setSearch("");
+    setTab(requested);
+    consume();
+  }, [requested, consume]);
 
   const loading = <Skeleton label={t("settings.loading")} />;
   const items = [

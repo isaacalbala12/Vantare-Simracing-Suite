@@ -5,7 +5,7 @@ import type {
 } from "../contract/generated/contract";
 import type { MockContext } from "./context";
 
-/** Estados de Inicio con la maqueta A. La hora la fija quien hace la captura. */
+/** Estados de Inicio. La hora la fija quien hace la captura. */
 export const homeScenes = [
   "inicio-carrera",
   "inicio-sin-serie",
@@ -19,6 +19,12 @@ export const homeScenes = [
   "inicio-sin-calendario",
   "inicio-falta-programa",
   "inicio-pendientes",
+  "inicio-preparar",
+  "inicio-dias",
+  "inicio-ultimo",
+  "inicio-empezado",
+  "inicio-sin-horario",
+  "inicio-plan-anticuado",
 ] as const;
 export const homeScene = (name: string) =>
   homeScenes.some((scene) => scene === name);

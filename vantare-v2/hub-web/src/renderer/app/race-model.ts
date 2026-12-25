@@ -53,7 +53,11 @@ export function describeRace(
       : undefined,
   };
 }
-/** La elegida; si no, la primera de tus series con aviso; si no, la más cercana. */
+/**
+ * La elegida; si no, la primera de tus series con aviso; si no, la más cercana.
+ * Ni la elegida ni la que ya se estaba enseñando se sueltan hasta que arrancan:
+ * a la hora de entrar aún hay práctica y clasificación.
+ */
 export function findNext(
   schedule: CalendarSchedule,
   now: number,
@@ -61,17 +65,26 @@ export function findNext(
   alerts: CalendarAlerts,
   limit: number,
   chosen?: { id: string; at: number },
+  held?: { id: string; at: number },
 ): NextRace | undefined {
-  if (chosen && chosen.at > now) {
-    const series = schedule.series.find((item) => item.id === chosen.id);
-    if (series)
-      return describeRace(
-        schedule,
-        { series, at: chosen.at },
-        alerts,
-        limit,
-        true,
-      );
+  const keep = (start: { id: string; at: number }, mine: boolean) => {
+    const series = schedule.series.find((item) => item.id === start.id);
+    if (!series) return undefined;
+    const race = describeRace(
+      schedule,
+      { series, at: start.at },
+      alerts,
+      limit,
+      mine,
+    );
+    return race.raceAt > now ? race : undefined;
+  };
+  const picked = chosen && keep(chosen, true);
+  if (picked) return picked;
+  // Solo cuando ya no la propondría: antes, un aviso nuevo puede adelantar otra.
+  if (held && held.at < now + reachable && following.includes(held.id)) {
+    const race = keep(held, false);
+    if (race) return race;
   }
   const mine = schedule.series.filter((item) => following.includes(item.id));
   const sort = (list: Start[]) =>
@@ -102,6 +115,8 @@ export function comingStarts(
   following: readonly string[],
   limit: number,
   count: number,
+  /** Sin serie elegida: cuántas salidas de cada una. */
+  each = 1,
 ): Start[] {
   const mine = schedule.series.filter((item) => following.includes(item.id));
   return (mine.length ? mine : schedule.series)
@@ -113,7 +128,7 @@ export function comingStarts(
         now + (series.recurrence.kind === "interval" ? 6 : 48) * 60 * minute,
         limit,
       )
-        .slice(0, mine.length ? count : 1)
+        .slice(0, mine.length ? count : each)
         .map((at) => ({ series, at })),
     )
     .sort(
@@ -122,26 +137,28 @@ export function comingStarts(
     .slice(0, count);
 }
 
-/**
- * Las tarjetas de «Después»: series distintas, cada una con su próxima salida.
- * Con una sola serie, sus siguientes salidas. No repite la de la foto grande.
- */
-export function afterStarts(
-  schedule: CalendarSchedule,
-  now: number,
-  following: readonly string[],
-  limit: number,
-  shown?: Start,
-): Start[] {
-  const all = comingStarts(schedule, now, following, limit, Infinity).filter(
-    (item) =>
-      !shown || item.at !== shown.at || item.series.id !== shown.series.id,
-  );
-  const first = all.filter(
-    (item, index) =>
-      all.findIndex((other) => other.series.id === item.series.id) === index,
-  );
-  return (first.length > 1 ? first : all).slice(0, 3);
+/** Las salidas seguidas de una serie en el mismo día van en una sola fila. */
+export interface StartGroup {
+  series: CalendarSeries;
+  times: number[];
+}
+const groupLimit = 3;
+export function groupStarts(
+  list: readonly Start[],
+  sameDay: (a: number, b: number) => boolean,
+): StartGroup[] {
+  const rows: StartGroup[] = [];
+  for (const { series, at } of list) {
+    const last = rows[rows.length - 1];
+    if (
+      last?.series.id === series.id &&
+      last.times.length < groupLimit &&
+      sameDay(last.times[0], at)
+    )
+      last.times.push(at);
+    else rows.push({ series, times: [at] });
+  }
+  return rows;
 }
 
 export interface LaunchStep {

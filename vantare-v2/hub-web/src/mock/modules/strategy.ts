@@ -1275,7 +1275,22 @@ export function create(context: MockContext): MockHandler {
   function shown(): StrategyView {
     const view = structuredClone(current);
     view.plan = { ...view.plan, accepted: acceptedView() };
+    // Inicio con un plan hecho con otros datos.
+    const outdated = context.sceneName === "inicio-plan-anticuado";
     if (beforeUse && view.plan.edit) view.plan.edit.canReset = true;
+    if (outdated)
+      view.events = [
+        {
+          id: "event-1",
+          name: "Sebring",
+          class: "GT3",
+          track: "Sebring",
+          drivers: 1,
+          strategies: [{ id: "variant-1", name: "Base" }],
+          hasInputs: true,
+          acceptedPlan: "stale",
+        },
+      ];
     view.events = view.events.map((event) => {
       const marks = event.strategies
         .map((variant) => {
@@ -1293,7 +1308,7 @@ export function create(context: MockContext): MockHandler {
         : marks.length
           ? "accepted"
           : "none";
-      return { ...event, acceptedPlan };
+      return outdated ? event : { ...event, acceptedPlan };
     });
     return view;
   }

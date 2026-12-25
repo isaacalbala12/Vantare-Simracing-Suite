@@ -1,214 +1,450 @@
-/* Inicio: la foto grande, la franja de lo que falta y lo que viene después. */
-
-.h-home-hero {
-  position: relative;
-  flex: 1 1 300px;
-  min-height: 300px;
+/*
+ * Inicio: la tarjeta de la carrera (cuánto falta, qué está listo, el circuito)
+ * y dos listas iguales debajo. Medidas de la maqueta aprobada (25-dic).
+ */
+.v-shell-main:has(.h-home) {
+  padding: 18px;
 }
-.h-home-hero > .h-foto {
-  position: absolute;
-  inset: 0;
-  border-radius: 20px;
-}
-.h-home-hero .h-foto-velo {
-  padding: 26px 28px;
-}
-/* El circuito de fondo no compite con los botones. */
-.h-home-hero .h-foto > svg {
-  inset: 8% 6% 32% 46%;
-  width: 48%;
-  height: 60%;
-}
-.h-home-hero-row {
+.h-home {
+  --h-home-lift:
+    inset 0 1px 0 color-mix(in srgb, white 9%, transparent),
+    0 0 0 1px color-mix(in srgb, black 60%, transparent),
+    0 8px 20px color-mix(in srgb, black 50%, transparent);
+  --h-home-well: color-mix(in srgb, var(--h-card) 70%, black);
+  --h-home-row: 60px;
+  --h-home-line: 52px;
+  flex: 1;
+  min-height: 0;
   display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 14px 24px;
-}
-.h-home-hero-text {
-  flex: 1 1 360px;
-  min-width: 0;
-}
-.h .h-home-hero h2 {
-  margin: 0;
-  font-size: 34px;
-  font-weight: 600;
-  line-height: 1.1;
-  overflow-wrap: anywhere;
-}
-.h .h-home-hero p {
-  margin-top: 7px;
-  color: color-mix(in srgb, white 88%, transparent);
+  flex-direction: column;
+  gap: 16px;
   font-size: 15px;
+  line-height: 1.35;
 }
-.h-home-hero-actions {
+[data-scheme="light"] .h-home {
+  --h-home-lift:
+    0 0 0 1px color-mix(in srgb, black 11%, transparent),
+    0 4px 12px color-mix(in srgb, black 12%, transparent);
+  --h-home-well: color-mix(in srgb, var(--h-card) 96%, black);
+}
+.h-home small {
+  font-size: 13px;
+  color: var(--h-text-2);
+}
+.h .h-home h1,
+.h .h-home h2,
+.h .h-home p {
+  margin: 0;
+}
+
+/* ---------- la tarjeta ---------- */
+.h-home-race {
+  flex: 1 1 0;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  overflow: hidden;
+  border-radius: 18px;
+  background: var(--h-card);
+  box-shadow: var(--h-home-lift);
+  container-type: size;
+}
+.h-home-race[data-side] {
+  grid-template-columns: minmax(0, 1fr) clamp(236px, 27%, 360px);
+}
+.h-home-race[data-short] {
+  flex: 0 0 min(400px, 55vh);
+}
+.h-home-in {
+  min-width: 0;
+  min-height: 0;
+  padding: 18px 24px 16px;
+  display: grid;
+  grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: 14px 28px;
+}
+.h-home-in[data-head] {
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+.h-home-title {
+  grid-column: 1 / -1;
   display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 32px;
+}
+.h .h-home-title h1 {
+  overflow: hidden;
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.022em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.h-home-title > small {
+  margin-left: auto;
+  white-space: nowrap;
+}
+.h-home-go {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
   gap: 10px;
 }
-/* Sobre una foto, los botones se leen con fondo oscuro, en cualquier tema. */
-.h .h-home-hero .v-button:not(.v-button--primary) {
-  border-color: transparent;
-  background: color-mix(in srgb, black 58%, transparent);
-  color: white;
+.h-home-clock {
+  margin-block: auto;
 }
-.h .h-home-hero .v-button:not(.v-button--primary):hover:not(:disabled) {
-  background: color-mix(in srgb, black 74%, transparent);
+.h .h-home-big {
+  display: block;
+  margin-left: -0.045em;
+  font-size: min(9.5vw, 15.5vh, 158px);
+  font-weight: 600;
+  line-height: 0.96;
+  letter-spacing: -0.05em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
-.h-home-hero-actions:empty {
-  display: none;
+.h .h-home-big[data-words] {
+  margin-left: -0.03em;
+  font-size: min(5vw, 9vh, 84px);
+  line-height: 1.02;
+  letter-spacing: -0.04em;
+  white-space: normal;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
 }
-
-/* franja de lo que falta */
-.h-home-strip {
-  flex: none;
+/* Un nombre largo de circuito no se sale de su columna. */
+.h .h-home-big[data-long] {
+  font-size: min(3vw, 5.5vh, 52px);
+}
+.h-home-big[data-hot] {
+  color: var(--h-accent-ink);
+}
+.h-home-cap {
+  display: block;
+  margin-top: 6px;
+  color: var(--h-text-2);
+}
+.h-home-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0 16px;
-  padding: 4px 14px;
-  border-radius: var(--h-radius-panel);
-  background: var(--h-section);
-  box-shadow: inset 0 0 0 1px var(--h-hair);
+  gap: 10px;
 }
-.h .h-home-strip h2 {
-  margin: 0;
-  font-size: var(--h-small);
-  font-weight: 600;
-  color: var(--h-text-2);
+.h-home-actions:empty {
+  display: none;
 }
-.h-home-strip ul {
-  flex: 1 1 320px;
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
-  column-gap: 20px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
+.h-home-actions .h-joined {
+  max-width: 100%;
 }
-.h-home-strip .h-row {
-  border: 0;
+.h-home-actions .h-joined .v-button-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-/* después */
-.h-home-after {
-  flex: none;
-}
-.h-home-after header {
+/* lo de esta carrera */
+.h-home-check {
+  min-width: 0;
+  min-height: 0;
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  margin-bottom: 10px;
+  flex-direction: column;
+  justify-content: center;
 }
-.h .h-home-after h2 {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 550;
+.h .h-home-check h2,
+.h .h-home-low h2 {
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
 }
-.h-home-after header small {
-  color: var(--h-text-2);
+.h .h-home-check h2 {
+  padding-bottom: 4px;
 }
-.h-home-after ul {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 20px;
+.h-home-check ul,
+.h-home-low ul,
+.h-home-timeline {
   margin: 0;
   padding: 0;
   list-style: none;
 }
-.h-home-after li {
-  position: relative;
+.h-home-check li {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-height: var(--h-home-line);
+  border-top: 1px solid var(--h-hair);
+}
+.h-home-check li > svg {
+  flex: none;
+  color: var(--h-text-2);
+}
+.h-home-check li > div,
+.h-home-low li > div {
+  flex: 1;
   min-width: 0;
 }
-.h .h-home-after li > button:not(.v-button) {
+.h-home-check li > div > * {
   display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.h-home-check b,
+.h-home-low b {
+  font-weight: 550;
+}
+.h-home-check li[data-tone="ok"] > svg {
+  color: var(--h-ok);
+}
+.h-home-check li[data-tone="bad"] > svg,
+.h-home-check li[data-tone="bad"] small {
+  color: var(--h-accent-ink);
+}
+.h-home-check li[data-tone="now"] > svg,
+.h-home-check li[data-tone="now"] small {
+  color: var(--h-text);
+}
+.h-home-check li[data-tone="now"] small {
+  font-weight: 600;
+}
+
+/* el circuito, de borde a borde */
+.h-home-circuit {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--h-home-well);
+  box-shadow: inset 1px 0 0 var(--h-hair);
+}
+.h-home-pic {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+.h-home-pic[data-kind="trace"] {
+  margin: 22px 24px 6px;
+}
+.h-home-pic > .h-foto,
+.h-home-thumb > .h-foto {
+  position: absolute;
+  inset: 0;
+  border-radius: 0;
+}
+.h-home-pic .h-foto-velo,
+.h-home-thumb .h-foto-velo {
+  display: none;
+}
+.h-home-pic > svg,
+.h-home-thumb > svg {
+  position: absolute;
+  inset: 0;
   width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: var(--h-text);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.h-home-pic > svg path,
+.h-home-thumb > svg path {
+  vector-effect: non-scaling-stroke;
+}
+.h-home-facts {
+  padding: 12px 20px 16px;
+}
+.h .h-home-facts p {
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.022em;
+  overflow-wrap: anywhere;
+}
+.h-home-facts dl {
+  margin: 6px 0 0;
+}
+.h-home-facts dl div {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  white-space: nowrap;
+}
+.h-home-facts dt {
+  color: var(--h-text-2);
+  font-size: 13px;
+}
+.h-home-facts dd {
+  margin: 0;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+}
+
+/* la salida, en orden y sin fingir escala */
+.h-home-timeline {
+  grid-column: 1 / -1;
+  display: flex;
+  min-width: 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--h-hair);
+}
+.h-home-timeline li {
+  flex: none;
+}
+.h-home-timeline b {
+  display: block;
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 26px;
+  letter-spacing: -0.022em;
+  font-variant-numeric: tabular-nums;
+}
+.h-home-timeline small {
+  display: block;
+  height: 18px;
+  overflow: hidden;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.h-home-timeline li[data-past] b {
+  color: var(--h-text-2);
+}
+.h-home-timeline li[data-span] {
+  flex: 1 1 0;
+  min-width: 0;
+  margin: 0 14px;
+  text-align: center;
+}
+.h-home-timeline li[data-span="short"] {
+  flex: 0 0 22px;
+  margin: 0 12px;
+}
+.h-home-timeline i {
+  display: block;
+  height: 0;
+  margin: 3px 0 2px;
+  border-top: 2px solid var(--h-border-strong);
+}
+.h-home-timeline li[data-now] i {
+  border-color: var(--h-accent-ink);
+}
+
+/* ---------- las dos columnas iguales ---------- */
+.h-home-low {
+  flex: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 0 40px;
+  padding: 0 24px;
+}
+.h-home-race[data-short] + .h-home-low {
+  flex: 1;
+  align-content: start;
+}
+.h-home-low section {
+  min-width: 0;
+}
+.h-home-low header {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 7px;
+  border-bottom: 1px solid var(--h-hair);
+}
+.h-home-low li {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  height: var(--h-home-row);
+  border-bottom: 1px solid var(--h-hair);
+}
+.h-home-low li:last-child {
+  border-bottom: 0;
+}
+.h-home-low li > svg {
+  flex: none;
+  color: var(--h-text-2);
+}
+.h-home-low li[data-need] > svg {
+  color: var(--h-accent-ink);
+}
+.h-home-low time {
+  flex: 0 0 58px;
+  font-weight: 600;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+}
+.h-home-low time small {
+  display: block;
+  font-weight: 450;
+}
+.h-home-thumb {
+  position: relative;
+  flex: 0 0 48px;
+  height: calc(var(--h-home-row) - 16px);
+  overflow: hidden;
+  border-radius: 8px;
+}
+.h-home-thumb > svg {
+  stroke: var(--h-text-2);
+  stroke-width: 1.8px;
+}
+.h-home-low li > div > * {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.h .h-home-low li > div > button {
   padding: 0;
   border: 0;
   background: none;
   color: inherit;
   font: inherit;
-  text-align: left;
-}
-.h-home-card-photo {
-  display: block;
-  height: clamp(84px, 15vh, 180px);
-  margin-bottom: 9px;
-}
-.h-home-card-photo .h-foto {
-  border-radius: var(--h-radius-panel);
-}
-/* Debajo no hay texto: la foto va limpia. */
-.h-home-card-photo .h-foto-velo {
-  display: none;
-}
-.h-home-card-photo .h-foto > svg {
-  inset: 14% 25%;
-  width: 50%;
-  height: 72%;
-}
-.h-home-after li b {
-  display: block;
-  overflow: hidden;
-  font-size: 15px;
   font-weight: 550;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  text-align: left;
+  cursor: pointer;
 }
-.h-home-after li small {
-  display: block;
+.h .h-home-low li > div > button:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+/* «Elegir», en voz baja hasta que la fila se toca. */
+.h .h-home-low li:is(:hover, :focus-within) .v-button--ghost:not(:disabled) {
+  background: var(--h-control-bg);
+  color: var(--h-text);
+}
+.h-home-empty p {
+  padding: 14px 0 10px;
   color: var(--h-text-2);
 }
-/* «Corro esta», a mano sobre la foto. */
-.h .h-home-after li > .v-button {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  border-color: transparent;
-  background: color-mix(in srgb, black 66%, transparent);
-  color: white;
-}
-.h .h-home-after li > .v-button:hover {
-  background: color-mix(in srgb, black 82%, transparent);
-}
 
-/* primera vez */
-.v-first-step {
-  flex: 1;
-  min-height: 60px;
-  padding-inline: 6px;
-  display: flex;
-  align-items: center;
-  gap: 16px;
-}
-.v-first-step > svg {
-  color: var(--h-soft);
-}
-.v-first-step > div {
-  flex: 1;
-  min-width: 0;
-}
-.h .v-first-step h2 {
-  font-size: 16px;
-  font-weight: 600;
-}
-.h .v-first-step small {
-  font-size: var(--h-body);
-}
-/* La ventana más pequeña: menos aire, nada cortado. */
-@media (max-height: 839px) {
-  .h-home-hero {
-    flex-basis: 240px;
-    min-height: 240px;
-  }
-  .h .h-home-hero h2 {
-    font-size: 28px;
+/* La ventana más baja: menos aire, nada cortado. */
+@media (max-height: 859px) {
+  .h-home {
+    --h-home-row: 56px;
+    --h-home-line: 47px;
   }
 }
 @media (max-height: 759px) {
-  .h-home-card-photo {
-    height: 76px;
+  .h-home {
+    --h-home-row: 50px;
+    --h-home-line: 43px;
+  }
+}
+/* Ventana alta: la cifra y sus botones van juntos, sin un hueco en medio. */
+@media (min-height: 1000px) {
+  .h-home-go {
+    justify-content: center;
+    gap: 40px;
+  }
+  .h-home-clock {
+    margin-block: 0;
   }
 }

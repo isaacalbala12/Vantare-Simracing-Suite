@@ -4,16 +4,12 @@ import { useHost } from "../../app/Host";
 import { useRace } from "../../app/Race";
 import { SectionChrome } from "../../app/SectionChrome";
 import { homeText as t } from "../../i18n/home";
-import { Loading, Page, PageHead } from "../../ui/kit";
-import { HomeHero } from "./HomeHero";
-import {
-  Attention,
-  Coming,
-  FirstSteps,
-  Later,
-  OpeningSteps,
-} from "./HomeLists";
-import { headline, homeMoment } from "./view";
+import { HomeFrame } from "../../ui/home/Hero";
+import { useFlip } from "../../ui/home/motion";
+import { Loading, Page } from "../../ui/kit";
+import { HomeCard } from "./Card";
+import { Starts } from "./Starts";
+import { homeMoment } from "./view";
 
 function useHome() {
   const { client } = useHost();
@@ -59,38 +55,19 @@ const unread: HomeView = {
 export default function Home() {
   const race = useRace();
   const home = useHome();
+  const frame = useFlip<HTMLDivElement>();
   const moment = homeMoment(race, home);
-  const { title, detail } = headline(moment, race, home);
-  const busy =
-    moment === "track" ||
-    moment === "opening" ||
-    moment === "question" ||
-    moment === "failed";
   return (
     <>
       <SectionChrome title={t.title} rail={false} />
       <Page>
-        <PageHead title={title} detail={detail || undefined} />
         {moment === "loading" ? (
           <Loading label={t.loading} rows={6} />
-        ) : moment === "first" ? (
-          <>
-            <FirstSteps home={home} />
-            <Coming />
-            <Later />
-          </>
         ) : (
-          <>
-            <HomeHero moment={moment} home={home} />
-            {race.launch.kind !== "idle" && !!race.launch.steps.length && (
-              <OpeningSteps steps={race.launch.steps} />
-            )}
-            <Attention
-              home={home}
-              moment={moment === "track" ? "track" : busy ? "busy" : "calm"}
-            />
-            <Coming />
-          </>
+          <HomeFrame frame={frame}>
+            <HomeCard moment={moment} home={home} />
+            <Starts moment={moment} />
+          </HomeFrame>
         )}
       </Page>
     </>

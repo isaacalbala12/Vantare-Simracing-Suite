@@ -6,28 +6,17 @@
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { chromium, type Page } from "playwright-core";
+import { homeScenes as homeNames } from "../src/mock/home-scenes.ts";
 import { openRoadmap } from "./nav";
 import { collectPageFailures } from "./page-failures";
+import { homeScenes as homeSteps } from "./visual-diff/home.ts";
 import { webQaPreview } from "./web-qa";
 
 const flag = (name: string) =>
   process.argv.find((item) => item.startsWith(`--${name}=`))?.split("=")[1];
 const output = resolve(process.argv[2] ?? "test-results/capturas-inicio");
 const only = flag("solo") ?? "";
-const states = [
-  "carrera",
-  "sin-serie",
-  "sin-conexion",
-  "abriendo",
-  "pregunta",
-  "fallo",
-  "falta-programa",
-  "pendientes",
-  "abierto",
-  "pista",
-  "primera",
-  "sin-calendario",
-];
+const states = homeNames.map((name) => name.replace(/^inicio-/u, ""));
 const sections = [
   "calendar",
   "launcher",
@@ -46,11 +35,11 @@ const extras: Record<string, (page: Page) => Promise<void>> = {
     await page.locator(".v-command-palette").waitFor();
   },
   "menu-perfiles": async (page) => {
-    await page.getByRole("button", { name: "Lanzar con otro perfil" }).click();
+    await page.getByRole("button", { name: "Cambiar de perfil" }).click();
     await page.getByRole("menu").waitFor();
   },
   "menu-otra-carrera": async (page) => {
-    await page.getByRole("button", { name: "Otra carrera" }).click();
+    await page.getByRole("button", { name: "Cambiar de carrera" }).click();
     await page.getByRole("menu").waitFor();
   },
   avisos: async (page) => {
@@ -63,8 +52,10 @@ const extras: Record<string, (page: Page) => Promise<void>> = {
   },
 };
 const sizes = [
+  { name: "1280x720", width: 1280, height: 720, scale: 1 },
   { name: "1280x800", width: 1280, height: 800, scale: 1 },
   { name: "1440x900", width: 1440, height: 900, scale: 1 },
+  { name: "1920x1080", width: 1920, height: 1080, scale: 1 },
   { name: "2560x1440", width: 1600, height: 900, scale: 1.6 },
 ];
 const server = flag("url") ? undefined : await webQaPreview();
@@ -109,11 +100,9 @@ async function shoot({ size, scheme, state, section, extra }: Job) {
   const page = await context.newPage();
   const failures = collectPageFailures(page);
   try {
-    await page.clock.install({ time: new Date("2026-10-08T17:35:00Z") });
     await page.goto(`${base}?escena=visual-${scheme}:inicio-${state}`);
     await page.locator('[data-nav="home"]').waitFor();
-    await page.locator(`[data-nav="home"]`).click();
-    await page.locator(".h-head h1").waitFor();
+    await homeSteps[`inicio-${state}`]?.prepare(page);
     if (section === "roadmap") await openRoadmap(page);
     else if (section === "testing")
       await page.locator('[data-menu="testing"]').click();

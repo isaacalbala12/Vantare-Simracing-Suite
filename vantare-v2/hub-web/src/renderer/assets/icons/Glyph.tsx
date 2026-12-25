@@ -21,6 +21,7 @@ const glyphs = {
   "check": <><path d="M20 6 9 17l-5-5"/></>,
   "triangle-alert": <><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></>,
   "circle": <><circle cx="12" cy="12" r="10"/></>,
+  "circle-dot": <><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="1"/></>,
   "circle-help": <><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></>,
   "loader-circle": <><path d="M21 12a9 9 0 1 1-6.219-8.56"/></>,
   "minus": <><path d="M5 12h14"/></>,

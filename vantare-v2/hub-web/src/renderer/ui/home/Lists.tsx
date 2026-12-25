@@ -1,82 +1,123 @@
 import type { ReactNode } from "react";
-import type { PhotoKey } from "../../../contract/photos-bridge";
-import { Foto } from "../kit/Foto";
+import { Glyph, type GlyphName } from "../../assets/icons/Glyph";
+import { MenuButton, type MenuEntry } from "../kit";
+import { type Art, Thumb } from "./Circuit";
 import "./home.css";
 
-const decorative = "";
-
-/** La franja corta: lo que falta antes de salir o lo que se está abriendo. */
-export function Strip({
+/** Las dos columnas de debajo, siempre iguales. */
+export function Lower({ children }: { children: ReactNode }) {
+  return <div className="h-home-low">{children}</div>;
+}
+export function Column({
   title,
+  tag,
+  empty,
   rows,
 }: {
   title: string;
-  rows: { id: string; row: ReactNode }[];
+  tag?: string;
+  /** Lo que se dice cuando no hay filas. */
+  empty?: ReactNode;
+  rows: ReactNode[];
 }) {
   return (
-    <section className="h-home-strip" aria-label={title}>
-      <h2>{title}</h2>
-      <ul>
-        {rows.map(({ id, row }) => (
-          <li key={id}>{row}</li>
-        ))}
-      </ul>
+    <section aria-label={title}>
+      <header>
+        <h2>{title}</h2>
+        {tag && <small>{tag}</small>}
+      </header>
+      {rows.length ? (
+        <ul>{rows}</ul>
+      ) : (
+        <div className="h-home-empty">{empty}</div>
+      )}
     </section>
   );
 }
-
-export interface RaceCard {
-  id: string;
-  para: PhotoKey;
-  nivel: string;
-  circuito: string;
-  title: string;
-  detail: string;
-  onOpen: () => void;
-  action: ReactNode;
-}
-/** «Después»: tarjetas con foto, o lo que haya que decir si no hay. */
-export function After({
-  title,
-  zone,
-  cards,
-  children,
+/** «Elegir» de una fila con varias horas: se ve corto y se lee entero. */
+export function HoursButton({
+  text,
+  label,
+  items,
 }: {
-  title: string;
-  zone?: string;
-  cards: RaceCard[];
-  children?: ReactNode;
+  text: string;
+  label: string;
+  items: MenuEntry[];
 }) {
   return (
-    <section className="h-home-after" aria-label={title}>
-      <header>
-        <h2>{title}</h2>
-        {zone && <small>{zone}</small>}
-      </header>
-      {cards.length ? (
-        <ul>
-          {cards.map((card) => (
-            <li key={card.id}>
-              <button type="button" onClick={card.onOpen}>
-                <span className="h-home-card-photo">
-                  <Foto
-                    para={card.para}
-                    ancho={380}
-                    alto={150}
-                    alt={decorative}
-                    nivel={card.nivel}
-                    circuito={card.circuito}
-                  />
-                </span>
-                <b>{card.title}</b> <small>{card.detail}</small>
-              </button>
-              {card.action}
-            </li>
-          ))}
-        </ul>
-      ) : (
-        children
-      )}
-    </section>
+    <MenuButton
+      label={label}
+      variant="ghost"
+      size="sm"
+      align="end"
+      chevron={false}
+      items={items}
+    >
+      <span aria-hidden="true">{text}</span>
+      <span className="v-sr-only">{label}</span>
+    </MenuButton>
+  );
+}
+export function StartRow({
+  id,
+  time,
+  day,
+  art,
+  name,
+  detail,
+  onOpen,
+  openLabel,
+  action,
+}: {
+  id: string;
+  time: string;
+  day?: string;
+  art: Art;
+  name: string;
+  detail: string;
+  onOpen: () => void;
+  openLabel: string;
+  action: ReactNode;
+}) {
+  return (
+    <li data-f={id}>
+      <time>
+        {time}
+        {day && <small>{day}</small>}
+      </time>
+      <Thumb art={art} />
+      <div>
+        <button type="button" onClick={onOpen} title={openLabel}>
+          {name}
+        </button>{" "}
+        <small>{detail}</small>
+      </div>
+      {action}
+    </li>
+  );
+}
+export function InfoRow({
+  id,
+  icon,
+  need = false,
+  title,
+  detail,
+  action,
+}: {
+  id: string;
+  icon: GlyphName;
+  need?: boolean;
+  title: string;
+  detail: string;
+  action: ReactNode;
+}) {
+  return (
+    <li data-f={id} data-need={need || undefined}>
+      <Glyph name={icon} size={17} />
+      <div>
+        <b>{title}</b> <small>{detail}</small>
+      </div>
+      {action}
+    </li>
   );
 }

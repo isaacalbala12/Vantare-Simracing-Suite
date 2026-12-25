@@ -1,6 +1,4 @@
 import type { CalendarSeries } from "../../contract/generated/calendar";
-import type { ResidentAction } from "../../contract/generated/contract";
-import type { LaunchStep } from "../app/race-model";
 import type { FillColor } from "../ui/kit/Fill";
 
 const minute = 60_000;
@@ -57,24 +55,4 @@ export const raceText = {
   launch: "Lanzar",
   launchProfile: (name: string) => `Lanzar ${name}`,
   mini: { opening: "Abriendo", question: "Te espera", failed: "No se abrió" },
-  steps: {
-    "not-selected": "No se abre esta vez",
-    pending: "En espera",
-    waiting: "En espera",
-    launching: "Abriendo",
-    ready: "Listo",
-    failed: "No se abrió",
-    cancelled: "Cancelado",
-    "not-run": "No se abrió",
-  } satisfies Record<LaunchStep["state"], string>,
-  answers: {
-    trust: "Revisar",
-    reuse: "Usarlo",
-    restart: "Reiniciarlo",
-    cancel: "Cancelar",
-    stop: "Parar",
-    continue: "Seguir sin él",
-    leave: "Dejarlos abiertos",
-    "close-started": "Cerrar los que abrí",
-  } satisfies Record<ResidentAction, string>,
 };

@@ -9,6 +9,7 @@ export function create({ sceneName, core }: MockContext): MockHandler {
     core.access.verified = true;
     core.access.blocked = false;
     core.access.tester = true;
+    if (homeScene(sceneName)) core.access.strategy = true;
     core.rights = "connected";
   }
   const value: HomeView = {
@@ -67,7 +68,8 @@ export function create({ sceneName, core }: MockContext): MockHandler {
     ...widget,
     ...homeNaturalSizes[widget.kind],
   }));
-  if (sceneName === "inicio-abierto")
+  if (sceneName === "inicio-preparar") value.layout.widgets = [];
+  if (sceneName === "inicio-abierto" || sceneName === "inicio-empezado")
     value.sim = { connected: true, track: "Sebring International Raceway" };
   if (sceneName === "inicio-pista")
     value.sim.track = "Sebring International Raceway";

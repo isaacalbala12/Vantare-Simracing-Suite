@@ -2,6 +2,7 @@
 import { CSPProvider } from "@base-ui/react/csp-provider";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -167,15 +168,37 @@ it.each([
     ).toBe(true);
 });
 
-it("con próxima carrera: cuándo, dónde, y un botón que lanza el perfil", async () => {
-  const main = await open("inicio-carrera", /^Tu serie sale|^Corres/u);
-  expect(
-    within(main).getByRole("heading", { name: /^LMGT3 Fixed, a las/u }),
-  ).toBeTruthy();
-  // Lo que está bien no se dice.
-  expect(within(main).queryByText("Programas listos")).toBeNull();
-  expect(within(main).queryByText(/overlays? colocados?/u)).toBeNull();
-  const launch = button(main, /^Lanzar Ctrl L/u);
+/** Pasa el tiempo con el Hub abierto: los relojes leen la hora al despertar. */
+function travel(time: string) {
+  vi.setSystemTime(Date.parse(`2026-10-08T${time}Z`));
+  act(() => {
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+}
+const region = (main: HTMLElement, name: string) =>
+  within(main).getByRole("region", { name });
+const rows = (scope: HTMLElement) =>
+  within(scope)
+    .getAllByRole("listitem")
+    .map((node) => node.textContent?.replace(/\s+/gu, " ").trim());
+const timer = () => screen.getByRole("timer");
+
+it("con próxima carrera: cuánto falta, qué está listo y un botón que lanza", async () => {
+  const main = await open("inicio-carrera", "LMGT3 Fixed");
+  expect(timer().textContent).toBe("25:00");
+  expect(within(main).getByText("para entrar")).toBeTruthy();
+  const before = region(main, "Antes de salir");
+  await within(before).findByText("En carreras cortas no hace falta");
+  expect(rows(before)).toEqual([
+    "Programas Los 4 están en el PC",
+    "Overlays 4 colocados",
+    "Estrategia En carreras cortas no hace falta",
+    "Aviso 10 min antes",
+  ]);
+  // El circuito, sin marcas todavía: ni hueco vacío ni «próximamente».
+  const track = within(main).getByRole("complementary", { name: "Circuito" });
+  expect(track.textContent).toBe("Sebring");
+  const launch = button(main, /^Lanzar Carrera LMU/u);
   await waitFor(() => expect(launch.disabled).toBe(false));
   fireEvent.click(launch);
   await waitFor(() =>
@@ -183,17 +206,21 @@ it("con próxima carrera: cuándo, dónde, y un botón que lanza el perfil", asy
       sent.filter((item) => item.method === "launcher.launchChecked"),
     ).toEqual([expect.objectContaining({ profile: "carrera-lmu" })]),
   );
-  // Sigue en Inicio, que cuenta lo que se abre.
-  await screen.findByRole("heading", { level: 1, name: /^Abriendo/u });
+  // Sigue en Inicio, que ya no ofrece lanzar otra vez.
+  await waitFor(() =>
+    expect(
+      within(main).queryByRole("button", { name: /^Lanzar Carrera/u }),
+    ).toBeNull(),
+  );
 });
 it("con otro perfil elegido lanza ese y no promete Ctrl L", async () => {
-  const main = await open("inicio-carrera", /^Tu serie sale|^Corres/u);
-  fireEvent.click(button(main, "Lanzar con otro perfil"));
+  const main = await open("inicio-carrera", "LMGT3 Fixed");
+  fireEvent.click(button(main, "Cambiar de perfil"));
   fireEvent.click(
     await screen.findByRole("menuitem", { name: /^Entreno rápido/u }),
   );
   const launch = await within(main).findByRole<HTMLButtonElement>("button", {
-    name: "Lanzar",
+    name: "Lanzar Entreno rápido",
   });
   await waitFor(() => expect(launch.disabled).toBe(false));
   fireEvent.click(launch);
@@ -206,102 +233,154 @@ it("con otro perfil elegido lanza ese y no promete Ctrl L", async () => {
     ),
   );
 });
-it("elegir otra salida cambia la próxima y su hora", async () => {
-  const main = await open("inicio-carrera", /^Tu serie sale|^Corres/u);
-  // La hora se lee de la fila: los datos de ejemplo salen en la hora del equipo.
-  const rows = (
-    await within(main).findAllByRole("button", { name: "Corro esta" })
-  ).map((node) => node.closest<HTMLElement>("li"));
-  const hour = (node?: HTMLElement | null) =>
-    /\d{2}:\d{2}/u.exec(node?.textContent ?? "")?.[0];
-  // La primera a otra hora: dos series distintas pueden salir a la vez.
-  const now = hour(within(main).getByRole("heading", { level: 1 }));
-  const row = rows.find((item) => hour(item) !== now) as HTMLElement;
-  const time = hour(row);
-  expect(time).toBeTruthy();
-  expect(
-    within(main).queryByRole("heading", {
-      level: 1,
-      name: new RegExp(time as string, "u"),
-    }),
-  ).toBeNull();
-  fireEvent.click(button(row, "Corro esta"));
-  await within(main).findByRole("heading", {
-    name: new RegExp(`, a las ${time}$`, "u"),
-  });
-  expect(
-    screen.getByRole("heading", { level: 1, name: /^Corres/u }),
-  ).toBeTruthy();
+it("elegir otra salida cambia la carrera de arriba", async () => {
+  const main = await open("inicio-carrera", "LMGT3 Fixed");
+  fireEvent.click(
+    button(main, `Elegir WEC Weekly, hoy a las ${clock("18:00")}`),
+  );
+  await within(main).findByRole("heading", { level: 1, name: "WEC Weekly" });
+});
+it("las salidas seguidas de una serie van en una fila y «Elegir» abre las horas", async () => {
+  const main = await open("inicio-carrera", "LMGT3 Fixed");
+  const line = `La misma, luego ${clock("18:30")} y ${clock("18:45")}`;
+  const row = within(main).getByText(line).closest("li") as HTMLElement;
+  expect(row.querySelector("time")?.textContent).toBe(clock("18:15"));
+  fireEvent.click(button(row, "Elegir a qué hora de LMGT3 Fixed"));
+  const hours = await screen.findAllByRole("menuitem");
+  expect(hours.map((item) => item.textContent?.trim())).toEqual(
+    ["18:15", "18:30", "18:45"].map(clock),
+  );
+  fireEvent.click(hours[1] as HTMLElement);
+  await waitFor(() =>
+    expect(
+      within(main).getByText("Entras").closest("li")?.textContent,
+    ).toContain(clock("18:30")),
+  );
 });
 it("se puede dejar programado y quitarlo", async () => {
-  const main = await open("inicio-carrera", /^Tu serie sale|^Corres/u);
+  const main = await open("inicio-carrera", "LMGT3 Fixed");
   const program = await within(main).findByRole<HTMLButtonElement>("button", {
-    name: /^Abrir solo a las/u,
+    name: `Abrir solo a las ${clock("17:57")}`,
   });
   await waitFor(() => expect(program.disabled).toBe(false));
   fireEvent.click(program);
   fireEvent.click(
-    await within(main).findByRole("button", { name: /^Se abre solo a las/u }),
+    await within(main).findByRole("button", { name: "No abrir solo" }),
   );
   await within(main).findByRole("button", { name: /^Abrir solo a las/u });
   expect(sent.map((item) => item.method)).toEqual(
     expect.arrayContaining(["calendar.launchArm", "calendar.launchCancel"]),
   );
 });
-it("«Ver la ficha» abre esa salida en el Calendario", async () => {
-  const main = await open("inicio-carrera", /^Tu serie sale|^Corres/u);
-  fireEvent.click(button(main, "Más sobre esta carrera"));
+it("el nombre de una salida abre su ficha en el Calendario", async () => {
+  const main = await open("inicio-carrera", "LMGT3 Fixed");
   fireEvent.click(
-    await screen.findByRole("menuitem", { name: "Ver la ficha" }),
+    within(main).getAllByRole("button", {
+      name: "WEC Weekly",
+    })[0] as HTMLElement,
   );
-  // La ficha ya no es una ventana flotante: va fija a la derecha del Calendario.
   const sheet = await screen.findByRole("region", {
     name: "Ficha de la serie",
   });
   expect(
-    within(sheet).getByRole("heading", { name: "LMGT3 Fixed" }),
+    within(sheet).getByRole("heading", { name: "WEC Weekly" }),
   ).toBeTruthy();
 });
-it("sin serie elegida sigue valiendo: se lanza y se elige salida", async () => {
-  const main = await open("inicio-sin-serie", "¿Cuándo corres?");
-  await waitFor(() =>
-    expect(button(main, /^Lanzar Ctrl L/u).disabled).toBe(false),
-  );
+it("el último minuto va en rojo", async () => {
+  await open("inicio-carrera", "LMGT3 Fixed");
+  expect(timer().dataset.hot).toBeUndefined();
+  travel("17:59:28");
+  expect(timer().textContent).toBe("0:32");
+  expect(timer().dataset.hot).toBe("true");
+});
+it("la carrera se queda hasta que arranca, sin prometer que aún se entra", async () => {
+  const main = await open("inicio-carrera", "LMGT3 Fixed");
+  travel("18:02:30");
   expect(
-    within(main).getByRole("heading", { name: "Salen ahora" }),
+    within(main).getByRole("heading", { level: 1, name: "LMGT3 Fixed" }),
   ).toBeTruthy();
-  const [first] = within(main).getAllByRole("button", { name: "Corro esta" });
-  fireEvent.click(first);
-  await screen.findByRole("heading", { level: 1, name: /^Corres/u });
-});
-it("sin acceso al calendario lo dice y deja lanzar", async () => {
-  const main = await open("inicio-sin-calendario", "Todo listo para correr.");
+  expect(timer().textContent).toBe("8:30");
+  within(main).getByText("para que arranque. Ya ha empezado la práctica");
+  expect(main.textContent).not.toMatch(/Aún puedes entrar/u);
+  // Ya no hay aviso que poner ni nada que programar.
+  expect(within(main).queryByText("Aviso")).toBeNull();
   expect(
-    within(main).getByText("El calendario de carreras está en pruebas"),
-  ).toBeTruthy();
-  await waitFor(() =>
-    expect(button(main, /^Lanzar Ctrl L/u).disabled).toBe(false),
-  );
-});
-it("sin horario vigente lo dice en vez de «no hay más salidas»", async () => {
-  vi.setSystemTime(Date.parse("2026-12-24T17:35:00Z"));
-  const main = await open("inicio-carrera", "Todo listo para correr.");
-  await within(main).findByText("Aún no está el horario de esta semana");
-});
-it("sin conexión lo dice arriba y sigue con el horario guardado", async () => {
-  const main = await open("inicio-sin-conexion", /^Tu serie sale|^Corres/u);
-  expect(screen.getByText("Sin conexión")).toBeTruthy();
-  expect(
-    within(main).getByText(/el horario guardado sigue valiendo/u),
-  ).toBeTruthy();
-});
-it("si falta un programa, el botón grande lleva a arreglarlo", async () => {
-  const main = await open("inicio-falta-programa", /^Tu serie sale|^Corres/u);
-  expect(
-    within(main).queryByRole("button", { name: /^Lanzar Ctrl/u }),
+    within(main).queryByRole("button", { name: /^Abrir solo/u }),
   ).toBeNull();
-  expect(within(main).getByText(/^Falta SimHub/u)).toBeTruthy();
-  fireEvent.click(within(main).getAllByRole("button", { name: "Arreglar" })[0]);
+  // Las listas no repiten salidas que ya han pasado.
+  expect(
+    [...main.querySelectorAll("time")].map((node) => node.textContent),
+  ).not.toContain(clock("18:00"));
+  travel("18:04:00");
+  within(main).getByText("para que arranque. Ya ha empezado la clasificación");
+  travel("18:11:00");
+  await waitFor(() => expect(timer().textContent).not.toBe("0:00"));
+  expect(main.textContent).not.toMatch(/Ya ha empezado/u);
+});
+it("a más de un día dice el día y cuánto falta", async () => {
+  const main = await open("inicio-dias", "10 Hours of Road Atlanta");
+  expect(timer().textContent).toBe("Sábado");
+  within(main).getByText("Faltan 1 día y 22 h");
+  // Sin trazado ni foto, el hueco del circuito desaparece.
+  expect(
+    within(main).queryByRole("complementary", { name: "Circuito" }),
+  ).toBeNull();
+  // Sin más salidas de tus series, salen las de todas.
+  expect(
+    within(main).getByRole("heading", { name: "Otras salidas" }),
+  ).toBeTruthy();
+});
+it("lo que falta se dice en su fila, con su botón", async () => {
+  const main = await open("inicio-preparar", "WEC Weekly");
+  const before = region(main, "Antes de salir");
+  await within(before).findByText("Sin plan para 1 h 40 min");
+  within(before).getByText("Ninguno colocado");
+  within(before).getByText("No te avisamos de esta");
+  button(before, "Colocar: Overlays");
+  button(before, "Avisarme: Aviso");
+  fireEvent.click(button(before, "Preparar: Estrategia"));
+  await waitFor(() =>
+    expect(
+      screen
+        .getByRole("button", { name: "Estrategia" })
+        .getAttribute("aria-current"),
+    ).toBe("page"),
+  );
+});
+it("un plan hecho con otros datos se dice y se revisa", async () => {
+  const main = await open("inicio-plan-anticuado", "LMGT3 Fixed");
+  const before = region(main, "Antes de salir");
+  await within(before).findByText("El plan es de otros datos");
+  button(before, "Revisar: Estrategia");
+});
+it("lo del Hub va en «Pendiente en el Hub», no arriba", async () => {
+  const main = await open("inicio-pendientes", "LMGT3 Fixed");
+  const pending = region(main, "Pendiente en el Hub");
+  await within(pending).findByText("Versión 0.0.989 lista");
+  expect(
+    [...pending.querySelectorAll("li b")].map((node) => node.textContent),
+  ).toEqual([
+    "Versión 0.0.989 lista",
+    "OBS Studio no aparece",
+    "«Liga nocturna», sin revisar",
+  ]);
+  expect(region(main, "Antes de salir").textContent).not.toMatch(/OBS|Liga/u);
+  fireEvent.click(button(pending, /^Instalar/u));
+  await waitFor(() =>
+    expect(sent.map((item) => item.method)).toContain("updates.restart"),
+  );
+});
+it("si falta un programa lo busca, y si no aparece lleva al perfil", async () => {
+  const main = await open("inicio-falta-programa", "LMGT3 Fixed");
+  within(region(main, "Antes de salir")).getByText("SimHub no aparece");
+  // Una sola vez: ni en «Pendiente en el Hub» ni en otro sitio.
+  expect(within(main).getAllByText("SimHub no aparece")).toHaveLength(1);
+  expect(within(main).queryByRole("button", { name: /^Lanzar/u })).toBeNull();
+  fireEvent.click(button(main, "Buscar SimHub"));
+  fireEvent.click(
+    await within(main).findByRole("button", { name: "Arreglar" }),
+  );
+  expect(sent.map((item) => item.method)).toContain("launcher.scan");
   await waitFor(() =>
     expect(
       screen
@@ -309,48 +388,25 @@ it("si falta un programa, el botón grande lleva a arreglarlo", async () => {
         .getAttribute("aria-current"),
     ).toBe("page"),
   );
-  // En las demás secciones, el menú dice cuántas cosas te necesitan.
   expect(document.querySelector(".v-nav-count")?.textContent).toBe("1");
 });
-it("«Te espera» junta lo pendiente: lo que frena algo, primero", async () => {
-  const main = await open("inicio-pendientes", /^Tu serie sale|^Corres/u);
-  const section = within(main)
-    .getByRole("heading", { name: "Te espera" })
-    .closest("section") as HTMLElement;
-  await within(section).findByText("¿Instalo la versión 0.0.989?");
-  expect(
-    [...section.querySelectorAll(".h-row-title")].map((n) => n.textContent),
-  ).toEqual([
-    "¿Instalo la versión 0.0.989?",
-    "OBS Studio no aparece. ¿Lo busco?",
-    "¿Te fías del perfil «Liga nocturna»?",
-  ]);
-  fireEvent.click(button(section, "Instalar"));
-  await waitFor(() =>
-    expect(sent.map((item) => item.method)).toContain("updates.restart"),
-  );
-});
-it("si falla el lanzamiento dice qué programa y deja reintentar o dejarlo", async () => {
-  const main = await open("inicio-fallo", "Le Mans Ultimate no se ha abierto.");
-  fireEvent.click(button(main, "Reintentar"));
+it("si falla el lanzamiento la lista dice cuál y deja reintentar o seguir", async () => {
+  const main = await open("inicio-fallo", "LMGT3 Fixed");
+  within(region(main, "Carrera LMU")).getByText("No se ha abierto");
+  fireEvent.click(button(main, "Reintentar Le Mans Ultimate"));
   await waitFor(() =>
     expect(sent.map((item) => item.method)).toContain(
       "launcher.resident.retry",
     ),
   );
-  fireEvent.click(button(main, "Dejarlo así"));
-  await screen.findByRole("heading", {
-    level: 1,
-    name: /^Tu serie sale|^Corres/u,
-  });
+  fireEvent.click(button(main, "Seguir sin él"));
+  await within(main).findByRole("region", { name: "Antes de salir" });
 });
 it("una pregunta se responde desde Inicio", async () => {
-  const main = await open(
-    "inicio-pregunta",
-    "CrewChief ya está abierto. ¿Qué hacemos con él?",
-  );
-  for (const name of ["Reiniciarlo", "Cancelar"]) button(main, name);
-  fireEvent.click(button(main, "Usarlo"));
+  const main = await open("inicio-pregunta", "LMGT3 Fixed");
+  within(region(main, "Abriendo Carrera LMU")).getByText("Ya estaba abierto");
+  for (const name of ["Cerrarlo y reabrir", "Cancelar"]) button(main, name);
+  fireEvent.click(button(main, "Usar el que está abierto"));
   await waitFor(() =>
     expect(sent).toContainEqual(
       expect.objectContaining({
@@ -359,6 +415,52 @@ it("una pregunta se responde desde Inicio", async () => {
       }),
     ),
   );
+});
+it("con el juego abierto se mueven los overlays en vez de lanzar", async () => {
+  const main = await open("inicio-abierto", "LMGT3 Fixed");
+  within(region(main, "Antes de salir")).getByText("Abiertos los 4");
+  button(main, "Mover overlays");
+  expect(within(main).queryByRole("button", { name: /^Lanzar/u })).toBeNull();
+});
+it("en pista no ofrece lanzar ni preparar", async () => {
+  const main = await open("inicio-pista", "Sebring International Raceway");
+  expect(within(main).queryByRole("button", { name: /^Lanzar/u })).toBeNull();
+  const during = region(main, "Mientras ruedas");
+  within(during).getByText("Se están grabando");
+  await within(main).findByRole("heading", { name: "Cuando acabes" });
+});
+it("sin serie elegida sigue valiendo: se lanza y se elige salida", async () => {
+  const main = await open("inicio-sin-serie", "¿Cuándo corres?");
+  await waitFor(() =>
+    expect(button(main, /^Lanzar Carrera LMU/u).disabled).toBe(false),
+  );
+  expect(
+    within(main).getByRole("heading", { name: "Salen ahora" }),
+  ).toBeTruthy();
+  fireEvent.click(
+    within(main).getAllByRole("button", {
+      name: /^Elegir /u,
+    })[0] as HTMLElement,
+  );
+  await waitFor(() => expect(screen.queryByRole("timer")).toBeTruthy());
+});
+it("sin acceso al calendario enseña tus perfiles y deja lanzar", async () => {
+  const main = await open("inicio-sin-calendario", "Todo listo para correr");
+  within(main).getByText("El calendario de carreras está en pruebas.");
+  fireEvent.click(button(main, "Elegir Entreno rápido"));
+  await within(main).findByRole("button", { name: "Lanzar Entreno rápido" });
+});
+it("sin horario vigente lo dice en vez de «no hay más salidas»", async () => {
+  const main = await open("inicio-sin-horario", "Todo listo para correr");
+  within(main).getByText(
+    "El horario de esta semana aún no está. Se busca solo.",
+  );
+  within(main).getByRole("heading", { name: "Tus perfiles" });
+});
+it("sin conexión lo dice y sigue con el horario guardado", async () => {
+  const main = await open("inicio-sin-conexion", "LMGT3 Fixed");
+  expect(screen.getByText("Sin conexión")).toBeTruthy();
+  within(main).getByText("Horario guardado");
 });
 it("si no se pueden leer los perfiles no se queda cargando", async () => {
   const request = vi.mocked(Client.prototype.request).getMockImplementation();
@@ -378,40 +480,33 @@ it("si no se pueden leer los perfiles no se queda cargando", async () => {
   ) {
     return topic === "launcher" ? () => {} : subscribe.call(this, topic);
   });
-  const main = await open("inicio-carrera", /^Tu serie sale|^Corres/u);
-  expect(
-    within(main).getByText("No se han podido leer tus perfiles"),
-  ).toBeTruthy();
-  expect(
-    within(main).getAllByRole("button", { name: "Arreglar" }),
-  ).toBeTruthy();
+  const main = await open("inicio-carrera", "LMGT3 Fixed");
+  within(region(main, "Antes de salir")).getByText(
+    "No se han podido leer tus perfiles",
+  );
+  button(main, "Arreglar");
 });
-it("en pista no ofrece lanzar", async () => {
-  const main = await open("inicio-pista", "Estás en pista.");
-  expect(within(main).queryByRole("button", { name: /^Lanzar/u })).toBeNull();
-  expect(
-    within(main).queryByRole("region", { name: "Antes de salir" }),
-  ).toBeNull();
-});
-it("la primera vez abre el Lanzador con un perfil nuevo ya empezado", async () => {
-  const main = await open("inicio-primera", "Dos pasos y a correr.");
-  fireEvent.click(button(main, "Crear mi primer perfil"));
+it("la primera vez lleva sus dos pasos en la lista y empieza un perfil nuevo", async () => {
+  const main = await open("inicio-primera", "Dos pasos y a correr");
+  const before = region(main, "Antes de salir");
+  button(before, "Elegir: Overlays");
+  fireEvent.click(button(before, "Crear perfil: Perfil"));
   await waitFor(() => expect(drafts.get("launcher.profile")).toBeTruthy());
   expect(sent).toContainEqual({ method: "launcher.profile.get", id: null });
 });
 it("no pisa un perfil que ya estaba a medias", async () => {
-  const main = await open("inicio-primera", "Dos pasos y a correr.");
+  const main = await open("inicio-primera", "Dos pasos y a correr");
   const { draft } = editor;
   const existing = { draft, original: draft, revision: "0", stepKeys: [] };
   drafts.set("launcher.profile", existing);
-  fireEvent.click(button(main, "Crear mi primer perfil"));
+  fireEvent.click(button(main, "Crear perfil: Perfil"));
   expect(sent.map((item) => item.method)).not.toContain("launcher.profile.get");
   expect(drafts.get<typeof existing>("launcher.profile")?.draft).toBe(draft);
   drafts.clear();
 });
 
 it("«Lo último» está ahora en el Lanzador, en «Últimos arranques»", async () => {
-  await open("inicio-carrera", /^Tu serie sale|^Corres/u);
+  await open("inicio-carrera", "LMGT3 Fixed");
   fireEvent.click(screen.getByRole("button", { name: "Lanzador" }));
   fireEvent.click(
     await screen.findByRole("tab", { name: "Últimos arranques" }),

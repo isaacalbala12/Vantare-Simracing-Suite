@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import launcherFixture from "../fixtures/launcher-base.json";
 import {
   type CalendarAlerts,
+  type CalendarSeries,
   calendarStartsLimit as limit,
 } from "../src/contract/generated/calendar";
 import type {
@@ -11,9 +12,9 @@ import type {
 } from "../src/contract/generated/contract";
 import { calendarReference } from "../src/mock/calendar-reference";
 import {
-  afterStarts,
   comingStarts,
   findNext,
+  groupStarts,
   readLaunch,
 } from "../src/renderer/app/race-model";
 import { circuit, countdown, raceText } from "../src/renderer/i18n/race";
@@ -54,12 +55,16 @@ describe("próxima carrera", () => {
     expect(race?.at).toBe(at("18:00"));
     expect(race?.alertTime).toBe(at("17:50"));
   });
-  it("la elegida manda hasta que sale", () => {
+  it("la elegida manda hasta que arranca", () => {
     const chosen = { id: lmgt3, at: at("19:00") };
     const race = findNext(schedule, at("17:35"), [], none, limit, chosen);
     expect(race).toMatchObject({ at: at("19:00"), chosen: true });
+    // A las 19:00 se entra; la carrera arranca a las 19:11.
+    expect(findNext(schedule, at("19:00"), [], none, limit, chosen)?.at).toBe(
+      at("19:00"),
+    );
     expect(
-      findNext(schedule, at("19:00"), [], none, limit, chosen),
+      findNext(schedule, at("19:11"), [], none, limit, chosen),
     ).toBeUndefined();
   });
   it("sin seguir ninguna serie ofrece las de todas, una por serie", () => {
@@ -158,16 +163,58 @@ it("escribe la cuenta atrás y los circuitos como se leen", () => {
   expect(circuit("Imola")).toEqual({ name: "Imola", layout: undefined });
 });
 
-describe("afterStarts", () => {
-  it("con varias series, una tarjeta de cada una", () => {
-    const list = afterStarts(schedule, at("17:35"), [], limit);
-    expect(list).toHaveLength(3);
-    expect(new Set(list.map((item) => item.series.id)).size).toBe(3);
+describe("seguir con la carrera", () => {
+  const find = (time: string, held?: { id: string; at: number }) =>
+    findNext(schedule, at(time), [lmgt3], none, limit, undefined, held);
+  it("la que ya se enseñaba no se suelta hasta que arranca", () => {
+    const first = find("17:35");
+    if (!first) throw new Error("Falta la salida");
+    const held = { id: first.series.id, at: first.at };
+    for (const later of [first.at - 2 * 60_000, first.raceAt - 1])
+      expect(
+        findNext(schedule, later, [lmgt3], none, limit, undefined, held)?.at,
+      ).toBe(first.at);
+    expect(
+      findNext(schedule, first.raceAt, [lmgt3], none, limit, undefined, held)
+        ?.at,
+    ).toBeGreaterThan(first.at);
   });
-  it("siguiendo una sola, sus siguientes salidas sin la de la foto", () => {
-    const [shown] = comingStarts(schedule, at("17:35"), [lmgt3], limit, 1);
-    const list = afterStarts(schedule, at("17:35"), [lmgt3], limit, shown);
-    expect(list.map((item) => item.series.id)).toEqual([lmgt3, lmgt3, lmgt3]);
-    expect(list.map((item) => item.at)).not.toContain(shown?.at);
+  it("la elegida tampoco, aunque haya pasado la hora de entrar", () => {
+    const first = find("17:35");
+    if (!first) throw new Error("Falta la salida");
+    const race = findNext(schedule, first.raceAt - 1, [], none, limit, {
+      id: first.series.id,
+      at: first.at,
+    });
+    expect(race).toMatchObject({ at: first.at, chosen: true });
+  });
+});
+
+describe("groupStarts", () => {
+  const series = (id: string) => ({ id }) as CalendarSeries;
+  const sameDay = (a: number, b: number) =>
+    Math.floor(a / 100) === Math.floor(b / 100);
+  it("junta las seguidas de una serie, hasta tres y sin cambiar de día", () => {
+    const list = [
+      ["a", 1],
+      ["a", 2],
+      ["a", 3],
+      ["a", 4],
+      ["b", 5],
+      ["a", 6],
+      ["a", 100],
+    ].map(([id, time]) => ({
+      series: series(id as string),
+      at: time as number,
+    }));
+    expect(
+      groupStarts(list, sameDay).map((row) => [row.series.id, row.times]),
+    ).toEqual([
+      ["a", [1, 2, 3]],
+      ["a", [4]],
+      ["b", [5]],
+      ["a", [6]],
+      ["a", [100]],
+    ]);
   });
 });

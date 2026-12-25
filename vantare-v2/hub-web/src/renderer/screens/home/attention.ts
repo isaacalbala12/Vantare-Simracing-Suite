@@ -1,12 +1,16 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { coreKey, offline, useHost } from "../../app/Host";
 import { useUi } from "../../app/UiState";
 import { useUpdates } from "../../app/UpdatesState";
 import type { GlyphName } from "../../assets/icons/Glyph";
 import { homeText } from "../../i18n/home";
 import { useToastManager } from "../../ui/Layers";
-import { launcherSelectionKey, useLauncherSnapshot } from "../launcher/state";
+import {
+  launcherKey,
+  launcherSelectionKey,
+  useLauncherSnapshot,
+} from "../launcher/state";
 
 const t = homeText.attention;
 export interface Attention {
@@ -16,9 +20,36 @@ export interface Attention {
   detail: string;
   /** Frena algo hasta que la persona actúe: cuenta en el menú y va en rojo. */
   needs: boolean;
-  /** Perfil al que le falta un programa. */
+  /** Perfil al que le falta un programa, y cuál es. */
   missingIn?: string;
+  app?: string;
   action?: { label: string; busy?: boolean; run: () => void };
+}
+/**
+ * «Buscar» rastrea el equipo, como el Lanzador. Si ya se ha buscado y sigue sin
+ * aparecer, el botón pasa a llevar al perfil para elegir el fichero.
+ */
+export function useSeek() {
+  const { client } = useHost();
+  const cache = useQueryClient();
+  const [sought, setSought] = useState<string[]>([]);
+  const scan = useMutation({
+    mutationFn: async (_app: string) => {
+      const reply = await client?.request({ method: "launcher.scan" });
+      if (reply?.method === "launcher.scan")
+        cache.setQueryData(launcherKey, reply.value);
+    },
+    onSettled: (_data, _error, app) => setSought((list) => [...list, app]),
+  });
+  return (app: string, label: string, fix: () => void) =>
+    sought.includes(app)
+      ? { seeking: false, label: homeText.actions.fix.launcher, run: fix }
+      : {
+          seeking: true,
+          label,
+          busy: scan.isPending,
+          run: () => scan.mutate(app),
+        };
 }
 /** Lo que espera a la persona. Lo usan Inicio y el número del menú. */
 export function useAttention(): Attention[] {
@@ -97,6 +128,7 @@ export function useAttention(): Attention[] {
         detail: t.missingDetail(profile.name),
         needs: !busy,
         missingIn: profile.id,
+        app: missing.id,
         action: {
           label: homeText.actions.fix.launcher,
           run: () => open(profile.id),

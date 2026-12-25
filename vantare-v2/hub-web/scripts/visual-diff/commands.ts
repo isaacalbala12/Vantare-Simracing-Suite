@@ -11,7 +11,7 @@ export const commandScenes: Record<string, VisualScene> = Object.fromEntries(
           await page
             .getByRole("button", { name: "Inicio", exact: true })
             .click();
-          await page.locator(".h-home-after").waitFor();
+          await page.locator(".h-home-low").waitFor();
           await page.keyboard.press("Control+k");
           const search = page.locator("[data-command-palette]");
           await search.waitFor();

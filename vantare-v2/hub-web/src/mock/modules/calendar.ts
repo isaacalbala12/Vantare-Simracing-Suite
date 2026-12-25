@@ -135,6 +135,34 @@ export function create(context: MockContext): MockHandler {
   };
   if (liveReference || context.sceneName === "calendar-notice-reference")
     config.alerts = structuredClone(alertsReference) as CalendarAlerts;
+  // Inicio: cada estado mueve lo justo de la publicación de muestra.
+  if (homeWithCalendar(context.sceneName)) {
+    // La franja de aviso empieza a las 18:00 UTC en cualquier zona horaria.
+    const evening = new Date("2026-10-08T18:00:00Z");
+    for (const band of config.alerts.bands) {
+      band.from = evening.getHours() * 60 + evening.getMinutes();
+      band.to = Math.min(band.from + 180, 1440);
+    }
+  }
+  if (context.sceneName === "inicio-preparar") {
+    value.following = ["weekly-wec-weekly"];
+    config.alerts.bands = [];
+    config.alerts.slots = [];
+  }
+  if (context.sceneName === "inicio-dias") {
+    value.following = ["weekly-10-hours-of-road-atlanta"];
+    for (const series of value.official?.series ?? [])
+      if (series.id === value.following[0])
+        series.recurrence = {
+          kind: "weekly-slots",
+          intervalMinutes: 0,
+          days: ["Sat"],
+          timesUTC: ["16:30"],
+        };
+  }
+  if (context.sceneName === "inicio-sin-horario") {
+    value.official = value.fallback = value.previous = null;
+  }
   config.utc = value.utc;
   config.following = [...value.following];
   let counter = 1;

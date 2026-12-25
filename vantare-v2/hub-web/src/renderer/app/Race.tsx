@@ -5,6 +5,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import {
@@ -39,13 +40,7 @@ import { useVisibleNow } from "../ui/useVisibleNow";
 import { coreKey, offline } from "./Host";
 import { launcherAccess, useLauncherLaunch } from "./LauncherLaunch";
 import { useLauncherRequest } from "./LauncherRequest";
-import {
-  afterStarts,
-  comingStarts,
-  findNext,
-  minute,
-  readLaunch,
-} from "./race-model";
+import { comingStarts, findNext, minute, readLaunch } from "./race-model";
 import { useUi } from "./UiState";
 
 export type * from "./race-model";
@@ -63,7 +58,8 @@ function useRaceState() {
   });
   const section = useUi((state) => state.section);
   const navigate = useUi((state) => state.navigate);
-  const calendar = useCalendar();
+  // Al minuto: los segundos los cuenta cada reloj, sin repintar lo demás.
+  const calendar = useCalendar(minute);
   const preferences = useCalendarPreferences(calendar.allowed);
   const { reload } = preferences;
   // El Calendario guarda con su propia copia: al salir de él se vuelve a leer.
@@ -105,6 +101,7 @@ function useRaceState() {
   // Las salidas caen en minuto justo: basta con recalcular una vez por minuto.
   const tick = Math.floor(now / minute);
   const following = preferences.config?.following ?? view?.following;
+  const held = useRef<{ id: string; at: number }>(undefined);
   const alerts = preferences.config?.alerts;
   const board = useMemo(() => {
     if (!view) return undefined;
@@ -114,7 +111,7 @@ function useRaceState() {
       return {
         following: following ?? [],
         coming: [],
-        after: [],
+        list: [],
         missing: true,
       };
     const mine = following ?? [];
@@ -131,28 +128,35 @@ function useRaceState() {
       notices,
       calendarStartsLimit,
       chosen,
+      held.current,
     );
+    held.current = next && { id: next.series.id, at: next.at };
+    const other = (item: { at: number; series: { id: string } }) =>
+      !next || item.at !== next.at || item.series.id !== next.series.id;
+    const all = (series: readonly string[]) =>
+      comingStarts(
+        schedule,
+        at,
+        series,
+        calendarStartsLimit,
+        Infinity,
+        Infinity,
+      ).filter(other);
+    const own = all(mine);
     return {
       following: mine,
       next,
-      after: afterStarts(
-        schedule,
-        next ? next.at - minute : at,
-        mine,
-        calendarStartsLimit,
-        next,
-      ),
+      // Todo lo que aún no ha salido; Inicio coge lo que le cabe. Si tus
+      // series no dan más, salen las de todas.
+      list: own.length ? own : all([]),
       coming: comingStarts(
         schedule,
-        next ? next.at - minute : at,
+        next ? Math.max(at, next.at - minute) : at,
         mine,
         calendarStartsLimit,
         6,
       )
-        .filter(
-          (item) =>
-            !next || item.at !== next.at || item.series.id !== next.series.id,
-        )
+        .filter(other)
         .slice(0, 5),
     };
   }, [view, tick, following, alerts, chosen]);
@@ -215,10 +219,12 @@ function useRaceState() {
     next,
     /** Lo que sale después; sin serie elegida, lo que sale de todas. */
     coming: board?.coming ?? [],
-    /** Las tarjetas de «Después», en Inicio. */
-    after: board?.after ?? [],
+    /** Las filas de Inicio: cada salida que queda. */
+    list: board?.list ?? [],
     following: board?.following ?? [],
     channels: alerts?.channels,
+    /** Con cuánto avisa el Hub antes de una salida. */
+    leadMinutes: alerts?.leadMin ?? calendarDefaultAlerts.leadMin,
     choose: (id: string, at: number) => choose({ id, at }),
 
     launcher,

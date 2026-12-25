@@ -3,25 +3,19 @@ import type {
   ResidentAction,
 } from "../../../contract/generated/contract";
 import type { RaceState } from "../../app/Race";
-import { homeText as t } from "../../i18n/home";
-import { raceText } from "../../i18n/race";
-import { clock, datePart } from "../../ui/calendarDate";
 
-const hour = 3_600_000;
 export type HomeMoment =
   | "loading"
-  | "first"
-  | "question"
-  | "failed"
-  | "opening"
-  | "track"
+  | "live"
+  | "launch"
   | "race"
+  | "first"
   | "choose"
   | "ready";
 /** Qué momento es. Lo que te necesita gana a lo que viene. */
 export function homeMoment(race: RaceState, home?: HomeView): HomeMoment {
-  if (race.core.live) return "track";
-  if (race.launch.kind !== "idle") return race.launch.kind;
+  if (race.core.live) return "live";
+  if (race.launch.kind !== "idle") return "launch";
   if (race.reading || !home || race.calendar.loading) return "loading";
   if (race.next) return "race";
   if (
@@ -30,106 +24,9 @@ export function homeMoment(race: RaceState, home?: HomeView): HomeMoment {
     !race.launcher.protected
   )
     return "first";
-  return race.coming.length ? "choose" : "ready";
+  return race.list.length ? "choose" : "ready";
 }
-export function whenText(at: number, now: number, utc: boolean) {
-  const day = (value: number) => {
-    const date = new Date(value);
-    return utc
-      ? Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate())
-      : Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
-  };
-  const days = (day(at) - day(now)) / 86_400_000;
-  const time = clock(at, utc);
-  return days <= 0
-    ? t.when.today(time)
-    : days === 1
-      ? t.when.tomorrow(time)
-      : t.when.day(
-          `${datePart(at, "weekday", utc)} ${datePart(at, "day", utc)}`,
-          time,
-        );
-}
-export function headline(
-  moment: HomeMoment,
-  race: RaceState,
-  home?: HomeView,
-): { title: string; detail: string } {
-  const { launch, next, now } = race;
-  const current = "current" in launch ? (launch.current ?? "") : "";
-  const left = next ? raceText.remaining(next.at - now) : undefined;
-  const connected = home?.sim.connected;
-  switch (moment) {
-    case "loading":
-      return { title: t.heads.waiting, detail: "" };
-    case "first":
-      return { title: t.heads.first, detail: t.leads.first };
-    case "track":
-      return { title: t.heads.track, detail: t.leads.track };
-    case "question": {
-      const kind =
-        launch.kind === "question" ? launch.question.kind : "generic";
-      const text = t.heads.question[kind];
-      return {
-        title: typeof text === "function" ? text(current) : text,
-        detail: t.leads.question,
-      };
-    }
-    case "failed":
-      return {
-        title: t.heads.failed(current),
-        detail: t.leads.failed(left),
-      };
-    case "opening":
-      return {
-        title: t.heads.opening(launch.kind === "opening" ? launch.profile : ""),
-        detail: t.leads.opening,
-      };
-    case "race": {
-      if (!next) return { title: t.heads.waiting, detail: "" };
-      const when = whenText(next.at, now, race.utc);
-      const left = next.at - now;
-      const soon =
-        left < hour
-          ? t.heads.soon(Math.max(1, Math.ceil(left / 60_000)))
-          : when;
-      const mine = next.chosen || next.alertTime !== undefined;
-      return {
-        title: connected
-          ? t.heads.openRace(when)
-          : (mine ? t.heads.race : t.heads.series)(soon),
-        detail: connected
-          ? t.leads.open
-          : race.offline
-            ? t.leads.offline
-            : (race.block?.reason ?? ""),
-      };
-    }
-    case "choose":
-      return {
-        title: connected ? t.heads.open : t.heads.choose,
-        detail: race.offline ? t.leads.offline : t.leads.choose,
-      };
-    case "ready":
-      return {
-        title: connected
-          ? t.heads.open
-          : race.block
-            ? t.heads.waiting
-            : t.heads.ready,
-        detail: race.block
-          ? race.block.reason
-          : race.calendar.failed
-            ? t.leads.calendarFailed
-            : race.calendar.allowed
-              ? race.offline
-                ? t.leads.offlineEmpty
-                : t.leads.noSchedule
-              : t.leads.ready,
-      };
-  }
-}
-/** La respuesta que sigue adelante va en el botón grande; las demás, debajo. */
+/** La respuesta que sigue adelante va en el botón grande; las demás, al lado. */
 export function sortAnswers(actions: { id: ResidentAction }[]) {
   const order: ResidentAction[] = [
     "reuse",

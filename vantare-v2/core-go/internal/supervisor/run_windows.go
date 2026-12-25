@@ -307,7 +307,12 @@ func (w Wiring) setup(config Config) (services []Service, workers []Worker, allo
 		}
 	}
 	data, dataErr := dataRoot()
-	var hubArgs []string
+	motor := config.Motor != "" && config.Motor != "ninguno"
+	var hubArgs, hubEnv []string
+	if !motor {
+		// El Hub lo dice en «Publicar en OBS»: sin motor no hay ventana.
+		hubEnv = []string{"VANTARE_SIN_MOTOR=1"}
+	}
 	if config.Installation != "" && dataErr == nil {
 		config.Core.Args, hubArgs = w.installedRecording(config.Installation, data, photo, config.Core.Args)
 	} else if dataErr == nil {
@@ -349,7 +354,7 @@ func (w Wiring) setup(config Config) (services []Service, workers []Worker, allo
 		if !lowerHex(token, 32) {
 			return nil, workers, nil, errors.New("Token de arranque inválido")
 		}
-		services = append(services, Service{Name: "Hub", Program: Program{filepath.Join(filepath.Dir(config.Core.Path), "vantare-hub.exe"), hubArgs}, Policy: consumer(HubPolicy(config.Restarts)), BootToken: token, ReadyRoot: config.Installation})
+		services = append(services, Service{Name: "Hub", Program: Program{filepath.Join(filepath.Dir(config.Core.Path), "vantare-hub.exe"), hubArgs}, Policy: consumer(HubPolicy(config.Restarts)), BootToken: token, ReadyRoot: config.Installation, Env: hubEnv})
 		if w.StartFeed != nil {
 			var feed Worker
 			feed, err = w.StartFeed(config.Installation)
@@ -359,13 +364,23 @@ func (w Wiring) setup(config Config) (services []Service, workers []Worker, allo
 			workers = append(workers, feed)
 		}
 	}
-	motor := config.Motor != "" && config.Motor != "ninguno"
 	if motor {
+		program := filepath.Join(filepath.Dir(config.Core.Path), "vantare-motor-overlays.exe")
 		args := []string{"--fuente", "pipe:" + photo, "--control-stdin", "--nucleo", config.Core.Path, "--producto"}
+		obs := append(slices.Clone(args), "--obs")
 		if config.Motor != "todos" {
 			args = append(args, "--widgets", config.Motor)
 		}
-		services = append(services, Service{Name: "Motor", Program: Program{filepath.Join(filepath.Dir(config.Core.Path), "vantare-motor-overlays.exe"), args}, Policy: OptionalPolicy(2)})
+		services = append(services, Service{Name: "Motor", Program: Program{program, args}, Policy: OptionalPolicy(2)})
+		// La ventana de OBS: el mismo programa, con todos los widgets y aparte,
+		// solo mientras su ajuste esté encendido.
+		if dataErr == nil {
+			hub := filepath.Join(data, "VantareNative", "hub")
+			if config.Installation != "" {
+				hub = filepath.Join(data, "hub")
+			}
+			services = append(services, Service{Name: "OBS", Program: Program{program, obs}, Policy: OptionalPolicy(2), Wanted: obsWanted(hub)})
+		}
 	}
 	if motor && config.Relative == "nuevo" {
 		// Solo uno puede quitarle widgets a los overlays.
@@ -404,13 +419,48 @@ func recordingEnabled(hub string) bool {
 	if err != nil {
 		return true
 	}
+	enabled, ok := generalSetting(raw, "grabacion")
+	return !ok || enabled
+}
+
+// generalSetting lee un interruptor de «general» en los ajustes del Hub.
+func generalSetting(raw []byte, key string) (bool, bool) {
 	var value map[string]any
 	if json.Unmarshal(bytes.TrimPrefix(raw, []byte{0xef, 0xbb, 0xbf}), &value) != nil {
-		return true
+		return false, false
 	}
 	general, _ := value["general"].(map[string]any)
-	enabled, ok := general["grabacion"].(bool)
-	return !ok || enabled
+	enabled, ok := general[key].(bool)
+	return enabled, ok
+}
+
+// obsWanted sigue «Publicar en OBS» en marcha: mira la fecha del archivo de
+// ajustes y solo lo lee si ha cambiado. Sin él, o sin el campo, apagado.
+func obsWanted(hub string) func() bool {
+	path := filepath.Join(hub, "hub-settings.json")
+	var changed time.Time
+	var size int64
+	var wanted bool
+	return func() bool {
+		info, err := os.Stat(path)
+		if err != nil {
+			// Un fallo pasajero no apaga lo que está en marcha.
+			if os.IsNotExist(err) {
+				changed, wanted = time.Time{}, false
+			}
+			return wanted
+		}
+		if info.ModTime().Equal(changed) && info.Size() == size {
+			return wanted
+		}
+		raw, err := readLimited(path, 32*1024)
+		if err != nil {
+			return wanted
+		}
+		changed, size = info.ModTime(), info.Size()
+		wanted, _ = generalSetting(raw, "obs")
+		return wanted
+	}
 }
 
 func (w Wiring) installedRecording(root, data, photo string, core []string) ([]string, []string) {

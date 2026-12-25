@@ -71,7 +71,15 @@ const screens: Record<
       page.getByRole("tab", { name: t.content, exact: true }).click(),
   },
   lienzo: { mock: "studio-canvas", prepare: canvas },
-  "lienzo-conflicto": { mock: "studio-canvas-conflict", prepare: canvas },
+  "lienzo-conflicto": {
+    mock: "studio-canvas-conflict",
+    prepare: async (page) => {
+      await canvas(page);
+      await page.locator("[data-canvas-move]").first().focus();
+      await page.keyboard.press("ArrowRight");
+      await page.getByText(canvasText.changed).waitFor();
+    },
+  },
   "lienzo-solo-lectura": { mock: "studio-canvas-readonly", prepare: canvas },
   "lienzo-sin-monitor": {
     mock: "studio-canvas-monitor-missing",

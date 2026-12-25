@@ -15,18 +15,16 @@ export const canvasText = {
   fitShort: "Encajar",
   anchorShort: "Anclar",
   done: "Listo",
-  note: "Dibujos orientativos · la vista previa real los sustituirá",
+  note: "Dibujos orientativos: la vista previa real los sustituirá",
   emptyTitle: "Tu pantalla está vacía",
   emptyHelp:
     "Añade un widget y aparecerá aquí, en un hueco libre. Después lo arrastras a su sitio.",
   anchorHelp: "Lo pega a una esquina, un borde o el centro de la pantalla.",
   openLink: "abrir el lienzo",
   coordinates: (x: number, y: number) =>
-    `x ${Math.round(x)} · y ${Math.round(y)}`,
+    `x ${Math.round(x)}, y ${Math.round(y)}`,
   resolution: "Resolución del lienzo",
   monitor: "Tu monitor",
-  monitorSource: "monitor",
-  customSource: "personalizado",
   savedShort: "Guardado",
   saving: "Guardando…",
   failedShort: "No se ha guardado",
@@ -55,7 +53,7 @@ export const canvasText = {
     "El anfitrión no ha podido determinar el lienzo. Vuelve a cargar el diseño.",
   readOnly:
     "Solo lectura: no se puede editar con el simulador en pista, sin derechos verificados o con el documento protegido.",
-  help: "Arrastra para mover. Flechas: mover · Alt + flechas: tamaño · Mayús: paso mayor · Esc: cancelar el gesto.",
+  help: "Arrastra para mover. Flechas: mover. Alt + flechas: tamaño. Mayús: paso mayor. Esc: cancelar el gesto.",
   move: (name: string) => `Mover ${name}`,
   resize: (name: string, handle: string) => `Redimensionar ${name}: ${handle}`,
   handles: [
@@ -71,7 +69,7 @@ export const canvasText = {
   outside: "Fuera del lienzo",
   hidden: "Oculto en pista",
   position: (x: number, y: number, w: number, h: number) =>
-    `x ${Math.round(x)} · y ${Math.round(y)} · ${Math.round(w)} × ${Math.round(h)}`,
+    `x ${Math.round(x)}, y ${Math.round(y)}, ${Math.round(w)} × ${Math.round(h)} px`,
   changed:
     "El diseño ha cambiado; revisa la posición. Se ha descartado el gesto sin reenviarlo.",
   failed:

@@ -137,7 +137,7 @@ func (i *installed) pack(version string, broken bool) (archive, sha string) {
 		"bin/vantare.exe": filepath.Join(i.built, "vantare.exe"), "bin/vantare-core.exe": filepath.Join(i.built, "vantare-core.exe"),
 		"bin/vantare-services.exe": filepath.Join(i.built, "vantare-services.exe"), "bin/vantare-engineer.exe": filepath.Join(i.built, "vantare-engineer.exe"),
 		"bin/vantare-hub.exe": filepath.Join(i.built, "vantare-hub-host.exe"), "bin/vantare-motor.exe": filepath.Join(i.built, "vantare-motor.exe"),
-		"bin/vantare-overlays.exe": self, "hub-ui/vantare-hub-ui.exe": self,
+		"bin/vantare-overlays.exe": self, "bin/vantare-motor-overlays.exe": self, "hub-ui/vantare-hub-ui.exe": self,
 	} {
 		raw, err := os.ReadFile(source)
 		if err != nil {

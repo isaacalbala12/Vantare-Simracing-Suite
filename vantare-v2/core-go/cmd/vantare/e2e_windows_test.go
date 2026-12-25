@@ -45,7 +45,7 @@ func TestMain(m *testing.M) {
 	switch strings.ToLower(filepath.Base(os.Args[0])) {
 	case "vantare-hub-ui.exe":
 		os.Exit(fakeUI())
-	case "vantare-overlays.exe":
+	case "vantare-overlays.exe", "vantare-motor-overlays.exe":
 		_, _ = io.Copy(io.Discard, os.Stdin)
 		os.Exit(0)
 	case "vantare-motor.exe":
@@ -293,6 +293,7 @@ func newInstall(t *testing.T) *install {
 	}
 	executable("bin/vantare-hub.exe", filepath.Join(built, "vantare-hub-host.exe"))
 	executable("bin/vantare-overlays.exe", self)
+	executable("bin/vantare-motor-overlays.exe", self)
 	executable("bin/vantare-motor.exe", self)
 	executable("hub-ui/vantare-hub-ui.exe", self)
 	write("hub-ui/resources/app.asar", []byte("inert"))
@@ -631,7 +632,7 @@ func TestEverythingTogetherOverAReplay(t *testing.T) {
 		}
 	}
 	check(t, answers, want)
-	for _, name := range []string{"vantare.exe", "vantare-core.exe", "vantare-engineer.exe", "vantare-overlays.exe"} {
+	for _, name := range []string{"vantare.exe", "vantare-core.exe", "vantare-engineer.exe", "vantare-overlays.exe", "vantare-motor-overlays.exe"} {
 		if running[name] == 0 {
 			t.Errorf("%s no estaba en marcha: %v", name, running)
 		}
@@ -650,7 +651,7 @@ func TestEverythingTogetherOverAReplay(t *testing.T) {
 	i.start("vantare.exe", nil, "--parar", "--instancia", instance).wait(t)
 	launcher.wait(t)
 	i.waitGone("cierre ordenado")
-	logged(t, launcher, "núcleo cerrado", "overlays cerrado", "Engineer cerrado")
+	logged(t, launcher, "núcleo cerrado", "overlays cerrado", "Motor cerrado", "Engineer cerrado")
 
 	// Otra vez, matando al lanzador por su PID con todo en marcha.
 	i.plan(script[:2])

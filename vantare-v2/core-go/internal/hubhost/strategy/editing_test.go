@@ -244,6 +244,38 @@ func TestRecalculate(t *testing.T) {
 	}
 }
 
+// «El más rápido» es del horario que halló la búsqueda, no del que pone la
+// persona; de vuelta en el suyo, lo vuelve a ser.
+func TestMovedStopsAreNoLongerTheFastest(t *testing.T) {
+	e := editable(t)
+	if *e.planView(nil).Result.Certificate != certProven {
+		t.Fatal("el plan de partida no está comprobado")
+	}
+	stop := e.view().Stops[0]
+	lap := stop.Lap + 1
+	if stop.Lap > stop.MinLap {
+		lap = stop.Lap - 1
+	}
+	recalculateAt := func(lap uint32) planView {
+		t.Helper()
+		if err := e.moveBoundary(0, lap); err != nil {
+			t.Fatal(err)
+		}
+		if !run(t, e) {
+			t.Fatal("sin plan con esa parada")
+		}
+		return e.planView(nil)
+	}
+	moved := recalculateAt(lap)
+	if moved.State != planPartial || *moved.Result.Certificate != certNotProven || *moved.Result.Reason != reasonChosenStops {
+		t.Fatal(moved.State, moved.Result.Certificate, moved.Result.Reason)
+	}
+	back := recalculateAt(stop.Lap)
+	if back.State != planCalculated || *back.Result.Certificate != certProven || back.Result.Reason != nil {
+		t.Fatal(back.State, back.Result.Certificate, back.Result.Reason)
+	}
+}
+
 func TestScheduleWithoutSolutionAndErrors(t *testing.T) {
 	e := editable(t)
 	base := e.planView(nil)

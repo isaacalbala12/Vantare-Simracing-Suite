@@ -85,7 +85,7 @@ const (
 	reasonFineGrid      planReason = "fineGridNoFallback"
 	reasonUnsatisfiable planReason = "constraintsUnsatisfiable"
 	reasonNoPlan        planReason = "noFeasiblePlan"
-	// reasonChosenStops: la persona eligió el número de paradas al comparar.
+	// reasonChosenStops: las paradas las puso la persona, al comparar o a mano.
 	reasonChosenStops planReason = "chosenStopCount"
 
 	serviceParallel   pitService = "parallel"

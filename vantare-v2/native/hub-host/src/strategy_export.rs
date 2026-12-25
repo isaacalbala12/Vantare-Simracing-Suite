@@ -282,7 +282,7 @@ fn guarantee(result: &StrategyCalculationView) -> Option<Vec<String>> {
                         "Con pasos de carga tan finos no se pudo completar el cálculo; prueba con pasos más gruesos"
                     }
                     Some(StrategyReason::ChosenStopCount) => {
-                        "El número de paradas se eligió a mano al comparar planes"
+                        "Las paradas se eligieron a mano"
                     }
                     _ => "La búsqueda se detuvo antes de poder comprobarlo",
                 }

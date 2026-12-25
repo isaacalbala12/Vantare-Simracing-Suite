@@ -347,7 +347,7 @@ export const strategy = {
         constraintsUnsatisfiable:
           "Las reglas del evento o el calendario editado no lo permiten",
         noFeasiblePlan: "No hay plan posible con estos datos y pasos",
-        chosenStopCount: "Has elegido tú el número de paradas",
+        chosenStopCount: "Las paradas las has elegido tú",
       },
       searchStopped: "La búsqueda se detuvo antes de encontrar un plan",
       steps: (fuel: string, energy: string) =>

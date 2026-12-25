@@ -82,7 +82,8 @@ func TestFixedAmountsAreOfTheSessionUntilAccepted(t *testing.T) {
 
 	proposal := recalculated(t, s)
 	pits := proposal.Plan.Result.Timeline.Pits
-	if proposal.Plan.State != planCalculated || pits[0].FuelLiters != *amount || pits[0].Pinned != (pinned{FuelLiters: true}) ||
+	// roomy ha movido las paradas: ya no puede decir que es el más rápido.
+	if proposal.Plan.State != planPartial || *proposal.Plan.Result.Reason != reasonChosenStops || pits[0].FuelLiters != *amount || pits[0].Pinned != (pinned{FuelLiters: true}) ||
 		bytes.Contains(s.doc.Bytes(), []byte("pinned")) {
 		t.Fatalf("%+v", pits[0])
 	}

@@ -181,7 +181,7 @@ func guaranteeLines(result *calculationView) []string {
 			lines[1] = "Con pasos de carga tan finos no se pudo completar el cálculo; prueba con pasos más gruesos"
 		}
 		if result.Reason != nil && *result.Reason == reasonChosenStops {
-			lines[1] = "El número de paradas se eligió a mano al comparar planes"
+			lines[1] = "Las paradas se eligieron a mano"
 		}
 		if result.Degraded {
 			line := "El paso de carga es más grueso que el que pediste"

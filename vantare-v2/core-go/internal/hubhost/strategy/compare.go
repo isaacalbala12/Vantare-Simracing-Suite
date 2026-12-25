@@ -169,11 +169,9 @@ func (c *calculation) use(id, stops uint32) (bool, error) {
 	next.previous = c.editing
 	// «El más rápido con estos datos» solo vale con ese número de paradas, que
 	// ahora ha elegido la persona.
-	if result := *next.shown.Result; result.Certificate != nil && *result.Certificate == certProven {
-		certificate, reason := certNotProven, reasonChosenStops
-		result.Certificate, result.Reason = &certificate, &reason
-		next.shown.Result, next.base.Result, next.shown.State, next.base.State = &result, &result, planPartial, planPartial
-	}
+	chosenByHand(&next.shown)
+	chosenByHand(&next.base)
+	next.optimal = core.EditedPlan{}
 	c.comparison = nil
 	c.editing = &next
 	if c.nextID++; c.nextID == 0 {

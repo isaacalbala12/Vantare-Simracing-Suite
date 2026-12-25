@@ -40,6 +40,20 @@ type editing struct {
 	grid              core.Discretization
 	// previous es el plan que había antes de «usar este plan».
 	previous *editing
+	// optimal es el horario que halló la búsqueda libre: solo ese puede decir que
+	// es el más rápido. Vacío si las paradas las eligió la persona.
+	optimal core.EditedPlan
+}
+
+// chosenByHand quita «el más rápido con estos datos» de un plan comprobado con
+// las paradas que puso la persona.
+func chosenByHand(view *planView) {
+	if view.Result == nil || view.Result.Certificate == nil || *view.Result.Certificate != certProven {
+		return
+	}
+	result, certificate, reason := *view.Result, certNotProven, reasonChosenStops
+	result.Certificate, result.Reason = &certificate, &reason
+	view.Result, view.State = &result, planPartial
 }
 
 func clonePlan(p core.EditedPlan) core.EditedPlan {
@@ -88,6 +102,7 @@ func newEditing(input *core.Input, solved *core.SolverOutcome, view *planView, p
 		baseSchedule: schedule, edited: clonePlan(schedule),
 		fixed: make([]core.FixedStop, len(schedule.PitStopLaps)), baseFixed: make([]core.FixedStop, len(schedule.PitStopLaps)),
 		automatic: figuresOf(view), automaticSchedule: clonePlan(schedule), grid: grid,
+		optimal: clonePlan(schedule),
 	}
 }
 
@@ -325,6 +340,9 @@ func (e *editing) apply(done *recalculation) {
 		err := done.err
 		e.err = &err
 		return
+	}
+	if !samePlan(e.edited, e.optimal) {
+		chosenByHand(&done.view)
 	}
 	if done.feasible {
 		e.base = done.view

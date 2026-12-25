@@ -1,10 +1,11 @@
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect } from "react";
 import { useUi } from "../../app/UiState";
 import { studioText as t } from "../../i18n/studio";
 import { canvasText } from "../../i18n/studio-canvas";
 import { useStudioFocus } from "../../screens/studio/focus";
 import { Button } from "../Button";
 import { Callout } from "../Data";
+import { useNarrow } from "../useNarrow";
 import { ActionNotice } from "./ActionNotice";
 import { CanvasStage } from "./CanvasStage";
 import { CatalogDialog } from "./CatalogDialog";
@@ -37,7 +38,7 @@ export function StudioFocus() {
   const canvasSidebar = useUi((value) => value.canvasSidebar);
   const listCollapsed = useUi((value) => value.studioListCollapsed);
   // El menú de sección se pliega para el lienzo y, sin sitio, en todo Studio.
-  const tight = useTight();
+  const tight = useNarrow(1359);
   const folds = state.canvasMode || tight;
   useEffect(() => {
     if (!folds) return;
@@ -162,18 +163,5 @@ export function StudioFocus() {
         </div>
       </div>
     </div>
-  );
-}
-
-/** Por debajo de 1360 px Studio no cabe junto al menú de sección. */
-const tightQuery = "(max-width: 1359px)";
-function useTight() {
-  return useSyncExternalStore(
-    (change) => {
-      const media = window.matchMedia?.(tightQuery);
-      media?.addEventListener("change", change);
-      return () => media?.removeEventListener("change", change);
-    },
-    () => window.matchMedia?.(tightQuery).matches ?? false,
   );
 }

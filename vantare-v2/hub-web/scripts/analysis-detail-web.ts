@@ -7,7 +7,7 @@ import { chromium } from "playwright-core";
 import { analysisQaNow } from "../src/mock/analysis-scenes.ts";
 import { analysisText as t } from "../src/renderer/i18n/analysis.es.ts";
 import { writeAnalysisSheet } from "./analysis-sheet.ts";
-import { toggleTheme } from "./nav.ts";
+import { openSectionMenu, sectionTab, tabReady, toggleTheme } from "./nav.ts";
 import { webQaPreview } from "./web-qa.ts";
 
 const output = "D:/VantareServer/evidence/analisis/p1/p1b/dst-fix";
@@ -82,7 +82,7 @@ try {
           exact: true,
         });
         const laps = page.getByRole("tab", { name: t.laps, exact: true });
-        await recordings.waitFor();
+        await tabReady(page, t.recordings);
         if (scene === "readonly") {
           assert.equal(await laps.getAttribute("aria-disabled"), "true");
           assert.equal(await laps.getAttribute("disabled"), null);
@@ -92,8 +92,9 @@ try {
             await page.locator(`[id="${description}"]`).textContent(),
             t.openFirst,
           );
+          await openSectionMenu(page);
           await recordings.focus();
-          await page.keyboard.press("ArrowRight");
+          await page.keyboard.press("ArrowDown");
           assert.equal(
             await laps.evaluate(
               (element) => element === document.activeElement,
@@ -113,9 +114,7 @@ try {
             .getByRole("navigation", { name: "Navegación principal" })
             .getByRole("button", { name: "Ajustes", exact: true })
             .click();
-          await page
-            .getByRole("tab", { name: "Privacidad", exact: true })
-            .click();
+          await sectionTab(page, "Privacidad");
           const recording = page.getByRole("switch", {
             name: t.record,
             exact: true,
@@ -195,6 +194,7 @@ try {
               .locator(".v-context--collapsed")
               .waitFor({ state: "attached" });
           }
+          await openSectionMenu(page);
           await page
             .getByRole("tab", { name: "Privacidad", exact: true })
             .scrollIntoViewIfNeeded();

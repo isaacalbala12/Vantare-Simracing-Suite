@@ -4,7 +4,7 @@ import type { Page } from "playwright-core";
 import { analysisQaNow } from "../src/mock/analysis-scenes.ts";
 import { analysisText as t } from "../src/renderer/i18n/analysis.es.ts";
 import { comparisonText as c } from "../src/renderer/i18n/comparison.es.ts";
-import { foldMenu, toggleTheme } from "./nav.ts";
+import { foldMenu, sectionTab, tabReady, toggleTheme } from "./nav.ts";
 
 type Scene = "con" | "mezcla" | "v1";
 export type Case = {
@@ -21,7 +21,7 @@ export async function open(page: Page, base: string, test: Case) {
   await page.setViewportSize({ width: test.width, height: 1400 });
   await page.goto(`${base}?escena=analysis-qa-sectors-${test.scene}`);
   if (test.width === 900) await foldMenu(page);
-  await page.getByRole("tab", { name: t.recordings, exact: true }).waitFor();
+  await tabReady(page, t.recordings);
   if (test.theme === "light") {
     await toggleTheme(page);
     await page.waitForFunction(
@@ -48,7 +48,7 @@ export async function open(page: Page, base: string, test: Case) {
       .getByRole("button", { name: c.select("B", b) })
       .last()
       .click();
-    await page.getByRole("tab", { name: c.tab, exact: true }).click();
+    await sectionTab(page, c.tab);
     await page.locator(".v-an-trace").first().waitFor();
   }
 }

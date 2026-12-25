@@ -10,7 +10,7 @@ import { t as shellText } from "../src/renderer/i18n/es.ts";
 import { frameText } from "./../src/renderer/i18n/frame.ts";
 import { writeAnalysisSheet } from "./analysis-sheet.ts";
 import { checkAnalysisDensity } from "./check-analysis-density.ts";
-import { toggleTheme } from "./nav.ts";
+import { openSectionMenu, sectionTab, tabReady, toggleTheme } from "./nav.ts";
 import { webQaPreview } from "./web-qa.ts";
 
 const output = "D:/VantareServer/evidence/analisis/p1/p1d";
@@ -56,9 +56,7 @@ try {
             : 900,
         });
         await page.goto(`${base}?escena=analysis-qa-${scene}`);
-        await page
-          .getByRole("tab", { name: t.recordings, exact: true })
-          .waitFor();
+        await tabReady(page, t.recordings);
         if (theme === "light") {
           await toggleTheme(page);
           await page.waitForFunction(
@@ -70,9 +68,7 @@ try {
             .getByRole("navigation", { name: "Navegación principal" })
             .getByRole("button", { name: "Ajustes", exact: true })
             .click();
-          await page
-            .getByRole("tab", { name: "Privacidad", exact: true })
-            .click();
+          await sectionTab(page, "Privacidad");
           const recording = page.getByRole("switch", {
             name: t.record,
             exact: true,
@@ -82,16 +78,12 @@ try {
             await recording.click();
             await page.getByText(t.pendingOff, { exact: true }).waitFor();
             if (scene === "settings-return") {
-              await page
-                .getByRole("tab", { name: "General", exact: true })
-                .click();
+              await sectionTab(page, "General");
               assert.equal(
                 await page.getByText(t.pendingOff, { exact: true }).count(),
                 0,
               );
-              await page
-                .getByRole("tab", { name: "Privacidad", exact: true })
-                .click();
+              await sectionTab(page, "Privacidad");
               await page.getByText(t.pendingOff, { exact: true }).waitFor();
             }
             assert.equal(
@@ -130,6 +122,7 @@ try {
           });
           if ((await toggle.getAttribute("aria-expanded")) === "true")
             await toggle.click();
+          await openSectionMenu(page);
           const privacy = page.getByRole("tab", {
             name: "Privacidad",
             exact: true,

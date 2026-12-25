@@ -44,6 +44,7 @@ import {
   InfoList,
   ShellLayout,
 } from "../ui/ShellLayout";
+import { useNarrow } from "../ui/useNarrow";
 import { currentZoomLimit, useWindowZoomLimit } from "../ui/window-zoom";
 import { useAccountSession } from "./AccountSession";
 import { useAccount } from "./AccountState";
@@ -139,7 +140,9 @@ function ShellContent() {
       ? (account.photo ?? undefined)
       : undefined;
   const ui = useUi((state) => state);
-  const narrow = useNarrow();
+  // Por debajo, el menú no cabe en ninguna sección.
+  const narrow = useNarrow(1099);
+  const tight = useNarrow(1359);
   const folded = ui.sidebarCollapsed || narrow;
   // En una ventana estrecha no hay sitio para desplegarlo: se abre flotando.
   const toggleMenu = () => {
@@ -154,6 +157,14 @@ function ShellContent() {
     setFloating(false);
     setUpcoming(false);
   }, [ui.section]);
+  // Análisis pierde columnas junto al menú: ahí entra plegado antes.
+  const { canvasSidebar } = ui;
+  const foldsAnalysis = ui.section === "analysis" && tight;
+  useEffect(() => {
+    if (!foldsAnalysis) return;
+    canvasSidebar(true);
+    return () => canvasSidebar(false);
+  }, [foldsAnalysis, canvasSidebar]);
   // El menú flotante se cierra al pulsar fuera.
   useEffect(() => {
     if (!floating) return;
@@ -761,18 +772,5 @@ function ShellContent() {
         <RendererQa />
       </ContentStack>
     </ShellLayout>
-  );
-}
-
-/** Por debajo de este ancho (o con mucho zoom) el menú de sección no cabe. */
-const narrowQuery = "(max-width: 1099px)";
-function useNarrow() {
-  return useSyncExternalStore(
-    (change) => {
-      const media = window.matchMedia?.(narrowQuery);
-      media?.addEventListener("change", change);
-      return () => media?.removeEventListener("change", change);
-    },
-    () => window.matchMedia?.(narrowQuery).matches ?? false,
   );
 }

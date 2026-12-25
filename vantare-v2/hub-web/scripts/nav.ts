@@ -42,7 +42,17 @@ export async function sectionTab(page: Page, name: string) {
     includeHidden: true,
   });
   await tab.waitFor({ state: "attached" });
-  if (!(await tab.isVisible()))
-    await page.locator(".v-rail [aria-expanded]").click();
+  await openSectionMenu(page);
   await tab.click();
+}
+/** Con el menú de sección plegado, lo abre flotando. */
+export async function openSectionMenu(page: Page) {
+  if (!(await page.locator(".v-menu").isVisible()))
+    await page.locator(".v-rail [aria-expanded]").click();
+}
+/** La pantalla está montada: su pestaña existe, aunque el menú esté plegado. */
+export async function tabReady(page: Page, name: string) {
+  await page
+    .getByRole("tab", { name, exact: true, includeHidden: true })
+    .waitFor({ state: "attached" });
 }

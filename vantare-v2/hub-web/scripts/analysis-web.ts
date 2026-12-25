@@ -7,7 +7,7 @@ import { chromium } from "playwright-core";
 import { analysisQaNow } from "../src/mock/analysis-scenes.ts";
 import { writeAnalysisSheet } from "./analysis-sheet.ts";
 import { checkAnalysisDensity } from "./check-analysis-density.ts";
-import { toggleTheme } from "./nav.ts";
+import { tabReady, toggleTheme } from "./nav.ts";
 import { webQaPreview } from "./web-qa.ts";
 
 const output = "D:/VantareServer/evidence/analisis/p1/p1a/dst-fix";
@@ -47,9 +47,7 @@ try {
         console.log(`Captura ${scene} ${theme} ${width}`);
         await page.setViewportSize({ width, height: 900 });
         await page.goto(`${base}?escena=analysis-qa-${scene}`);
-        await page
-          .getByRole("tab", { name: "Grabaciones", exact: true })
-          .waitFor();
+        await tabReady(page, "Grabaciones");
         if (["catalog", "recording", "disabled"].includes(scene)) {
           await page.getByText("Completa", { exact: true }).first().waitFor();
           for (const label of ["Hoy", "Ayer", "Esta semana", "Antes"])

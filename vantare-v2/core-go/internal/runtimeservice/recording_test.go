@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -19,7 +20,11 @@ import (
 	"vantare/core/internal/ipc"
 )
 
-const fakeEnv = "VANTARE_FAKE_STORAGE"
+const (
+	fakeEnv      = "VANTARE_FAKE_STORAGE"
+	fakeDelayEnv = "VANTARE_FAKE_FINISH_MS"
+	fakeDieEnv   = "VANTARE_FAKE_DIE_ON_FINISH"
+)
 
 func TestMain(m *testing.M) {
 	if os.Getenv(fakeEnv) != "" {
@@ -63,6 +68,13 @@ func fakeStorageProcess() int {
 		case `"lap"`:
 			say(`["ack-lap",%d,%d,%d,%d]`, body.Epoch, body.Session, body.Car, body.Lap)
 		case `"finish"`:
+			// Para el relevo: un cierre lento y un ayudante que muere en él.
+			if ms, _ := strconv.Atoi(os.Getenv(fakeDelayEnv)); ms > 0 {
+				time.Sleep(time.Duration(ms) * time.Millisecond)
+			}
+			if os.Getenv(fakeDieEnv) != "" {
+				return 1
+			}
 			say(`["finished",%s,true,%s]`, watermark, command[1])
 		case `"stop"`:
 			return 0

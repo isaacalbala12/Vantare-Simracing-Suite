@@ -1,6 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { testingQuestionnairesText as questionnaires } from "../src/renderer/i18n/testing-questionnaires";
-import { testingSummaryText as summary } from "../src/renderer/i18n/testing-summary";
 import { testingText } from "../src/renderer/screens/testing/es";
 
 afterEach(() => {
@@ -58,25 +57,5 @@ it("los recuentos del Testing Center distinguen uno de varios", () => {
     "0 cuestionarios cargados (últimos 10)",
     "1 cuestionario cargado (últimos 10)",
     "2 cuestionarios cargados (últimos 10)",
-  ]);
-  expect([1, 2].map(summary.reports)).toEqual([
-    "1 informe cargado (últimos 20)",
-    "2 informes cargados (últimos 20)",
-  ]);
-  expect([1, 2].map(summary.receipts)).toEqual([
-    "1 recibo de informe en esta sesión",
-    "2 recibos de informes en esta sesión",
-  ]);
-  expect([1, 2].map(testingText.loadedReports)).toEqual([
-    "1 informe cargado",
-    "2 informes cargados",
-  ]);
-  expect([1, 2].map(testingText.acceptedReports)).toEqual([
-    "1 aceptado",
-    "2 aceptados",
-  ]);
-  expect([1, 2].map(testingText.fixedReports)).toEqual([
-    "1 arreglado",
-    "2 arreglados",
   ]);
 });

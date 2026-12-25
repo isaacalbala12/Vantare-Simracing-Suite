@@ -1,10 +1,9 @@
-import { useQuery } from "@tanstack/react-query";
 import type {
   RoadmapItem,
   RoadmapPublication,
 } from "../../contract/generated/contract";
-import { Icon } from "../assets/icons/Icon";
 import { roadmap as text } from "../i18n/roadmap";
+import { Page, PageHead } from "./kit";
 import { Tooltip } from "./Layers";
 import "./roadmap.css";
 
@@ -23,26 +22,14 @@ function Item({ item }: { item: RoadmapItem }) {
       <strong>{item.title}</strong>
       <p>{item.body}</p>
       <p>
-        {item.version ?? text.noVersion}
-        {" · "}
-        {item.dueDate ?? text.noDate}
+        {[item.version, item.dueDate].filter(Boolean).join(", ") ||
+          `${text.noVersion}, ${text.noDate}`}
       </p>
     </article>
   );
 }
-function Heading({
-  children,
-  icon = "v-roadmap",
-}: {
-  children: string;
-  icon?: "v-roadmap" | "v-calendar" | "layers" | "check";
-}) {
-  return (
-    <h2 className="v-roadmap-heading">
-      <Icon name={icon} />
-      {children}
-    </h2>
-  );
+function Heading({ children }: { children: string }) {
+  return <h2 className="v-roadmap-heading">{children}</h2>;
 }
 export function RoadmapLayout({
   publication: p,
@@ -105,7 +92,7 @@ export function RoadmapLayout({
     );
   const season = (
     <section className="v-roadmap-lane v-roadmap-season">
-      <Heading icon="v-calendar">{text.season}</Heading>
+      <Heading>{text.season}</Heading>
       <p>{text.schedule}</p>
       {p && (
         <p>
@@ -120,56 +107,42 @@ export function RoadmapLayout({
     </section>
   );
   return (
-    <div className="v-roadmap">
-      <header className="v-roadmap-header">
-        <h1>{text.title}</h1>
-        <p>{text.subtitle}</p>
-      </header>
-      <p role="status">{status}</p>
-      {view !== "board" && hero}
-      {view === "season" ? season : board}
-    </div>
+    <Page>
+      <PageHead title={text.title} detail={text.subtitle} />
+      <div className="v-roadmap">
+        <p role="status">{status}</p>
+        {view !== "board" && hero}
+        {view === "season" ? season : board}
+        {view === "circuit" && p && <Areas publication={p} />}
+      </div>
+    </Page>
   );
 }
 
-export function RoadmapRail() {
-  const { data: p = null } = useQuery<RoadmapPublication | null>({
-    queryKey: ["roadmap"],
-    queryFn: async () => null,
-    enabled: false,
-  });
+/** Avance por área: cuántas tareas hay entregadas de cada una. */
+function Areas({ publication }: { publication: RoadmapPublication }) {
   const groups = new Map<string, { done: number; total: number }>();
-  for (const item of p?.items ?? []) {
+  for (const item of publication.items) {
     const area = item.area ?? text.noAreas;
     const g = groups.get(area) ?? { done: 0, total: 0 };
     g.total++;
     if (item.section === "done") g.done++;
     groups.set(area, g);
   }
+  if (!groups.size) return null;
   return (
-    <div className="v-roadmap-rail">
-      <section>
-        <Heading icon="layers">{text.areas}</Heading>
-        {groups.size ? (
-          [...groups]
-            .sort(([a], [b]) => a.localeCompare(b))
-            .map(([area, g]) => (
-              <p
-                key={area}
-              >{`${area} · ${g.done}/${g.total} ${text.completed} · ${Math.floor((g.done * 100) / g.total)}%`}</p>
-            ))
-        ) : (
-          <p>{text.noAreas}</p>
-        )}
-      </section>
-      <section>
-        <Heading icon="check">{text.delivered}</Heading>
-        {items(p, "done").length ? (
-          items(p, "done").map((item) => <Item key={item.id} item={item} />)
-        ) : (
-          <p>{text.noDelivered}</p>
-        )}
-      </section>
-    </div>
+    <section className="v-roadmap-areas" aria-label={text.areas}>
+      <Heading>{text.areas}</Heading>
+      <dl>
+        {[...groups]
+          .sort(([a], [b]) => a.localeCompare(b))
+          .map(([area, g]) => (
+            <div key={area}>
+              <dt>{area}</dt>
+              <dd>{`${g.done}/${g.total} ${text.completed}`}</dd>
+            </div>
+          ))}
+      </dl>
+    </section>
   );
 }

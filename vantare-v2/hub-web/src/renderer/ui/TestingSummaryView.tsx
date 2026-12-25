@@ -1,11 +1,7 @@
 import type { ReactNode } from "react";
 import { testingSummaryText as text } from "../i18n/testing-summary";
 import { Button } from "./Button";
-import {
-  TestingCard,
-  TestingRailLayout,
-  TestingRailSection,
-} from "./TestingLayout";
+import { TestingCard } from "./TestingLayout";
 import "./testing-summary.css";
 
 export function TestingSummaryView({
@@ -20,7 +16,6 @@ export function TestingSummaryView({
   return (
     <div className="v-testing-summary">
       <section className="v-testing-summary-hero">
-        <p className="v-testing-summary-eyebrow">{text.eyebrow}</p>
         <h2>{text.title}</h2>
         <p className="v-testing-summary-help">
           {sendingAvailable ? text.help : text.helpLocal}
@@ -38,33 +33,6 @@ export function TestingSummaryView({
         </TestingCard>
       </div>
       {children}
-    </div>
-  );
-}
-
-export function TestingSummaryRail({
-  count,
-  receipts,
-}: {
-  count: number;
-  receipts: number;
-}) {
-  return (
-    <div className="v-testing-summary-rail">
-      <TestingRailLayout>
-        <TestingRailSection title={text.participation} icon="pulse">
-          <div className="v-testing-summary-counts">
-            <p>{text.reports(count)}</p>
-            <p>{text.receipts(receipts)}</p>
-          </div>
-        </TestingRailSection>
-        <TestingRailSection title={text.badges}>
-          <p>{text.badgesHelp}</p>
-        </TestingRailSection>
-        <TestingRailSection title={text.week} icon="clock">
-          <p>{text.weekHelp}</p>
-        </TestingRailSection>
-      </TestingRailLayout>
     </div>
   );
 }

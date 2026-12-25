@@ -160,12 +160,6 @@ it("tells on each tab what is really sent and never mentions contributions while
   expect(screen.getByText(testingCommunityText.empty)).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: /^Recargar$/ }));
   await screen.findByText("QA · documentación de una prueba · En revisión");
-  tab("Resumen");
-  // A loaded report is not a receipt: nothing was sent in this session.
-  expect(screen.getByText("1 informe cargado (últimos 20)")).toBeTruthy();
-  expect(screen.getByText("0 recibos de informes en esta sesión")).toBeTruthy();
-  tab("Informes");
-  expect(screen.getByText(/^1 informe cargado · 0 aceptados · /)).toBeTruthy();
 });
 it("acknowledges a successful refresh even when there are no reports", async () => {
   window.history.replaceState(null, "", "/?escena=testing-tester-reports");

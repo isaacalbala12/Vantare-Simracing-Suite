@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
-import { Icon, type IconName } from "../assets/icons/Icon";
-import { RailBlock } from "./Frame";
+import { Icon } from "../assets/icons/Icon";
+import { Page, PageHead } from "./kit";
 import "./testing-layout.css";
 
 export function TestingLayout({
@@ -17,32 +17,17 @@ export function TestingLayout({
   children: ReactNode;
 }) {
   return (
-    <div className="v-testing">
-      <div className="v-testing-heading">
-        <div>
-          <h1>{title}</h1>
-          <p>{description}</p>
-        </div>
-        {tools}
+    <Page scroll>
+      <PageHead title={title} detail={description} actions={tools} />
+      <div className="v-testing">
+        {toolbar}
+        {children}
       </div>
-      {toolbar}
-      {children}
-    </div>
+    </Page>
   );
 }
-export function TestingToolbar({
-  title,
-  children,
-}: {
-  title: string;
-  children: ReactNode;
-}) {
-  return (
-    <div className="v-testing-toolbar">
-      <h2>{title}</h2>
-      {children}
-    </div>
-  );
+export function TestingToolbar({ children }: { children: ReactNode }) {
+  return <div className="v-testing-toolbar">{children}</div>;
 }
 export function TestingCard({
   title,
@@ -71,26 +56,6 @@ export function TestingNotes({ children }: { children: ReactNode }) {
 export function TestingFinePrint({ children }: { children: ReactNode }) {
   return <p className="v-testing-fine-print">{children}</p>;
 }
-export function TestingRailSection({
-  title,
-  icon = "v-testing",
-  children,
-}: {
-  title: string;
-  icon?: IconName;
-  children: ReactNode;
-}) {
-  return (
-    <RailBlock title={title} icon={icon}>
-      {children}
-    </RailBlock>
-  );
-}
-
-export function TestingRailLayout({ children }: { children: ReactNode }) {
-  return <div className="v-testing-rail">{children}</div>;
-}
-
 export function TestingFieldPair({ children }: { children: ReactNode }) {
   return <div className="v-testing-compose-pair">{children}</div>;
 }

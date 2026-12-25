@@ -4,12 +4,7 @@ import { testingAnswerNoteMaxChars } from "../../contract/generated/contract";
 import { testingQuestionnairesText as text } from "../i18n/testing-questionnaires";
 import { Button } from "./Button";
 import { Textarea } from "./Forms";
-import {
-  TestingCard,
-  TestingFinePrint,
-  TestingRailLayout,
-  TestingRailSection,
-} from "./TestingLayout";
+import { TestingCard, TestingFinePrint } from "./TestingLayout";
 import "./testing-questionnaires.css";
 
 export function TestingQuestionnairesView({
@@ -98,17 +93,5 @@ export function TestingQuestionnairesView({
         </TestingCard>
       )}
     </div>
-  );
-}
-export function TestingQuestionnairesRail({ count }: { count: number }) {
-  return (
-    <TestingRailLayout>
-      <TestingRailSection title={text.openClosed}>
-        <p>{text.count(count)}</p>
-      </TestingRailSection>
-      <TestingRailSection title={text.results} icon="pulse">
-        <p>{text.resultsHelp}</p>
-      </TestingRailSection>
-    </TestingRailLayout>
   );
 }

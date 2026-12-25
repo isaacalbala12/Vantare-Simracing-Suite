@@ -2,8 +2,6 @@ import { useEffect, useState } from "react";
 import { SectionChrome, SectionPanel } from "../../app/SectionChrome";
 import { useUi } from "../../app/UiState";
 import { Callout } from "../../ui/Data";
-import { TestingQuestionnairesRail } from "../../ui/TestingQuestionnairesView";
-import { TestingSummaryRail } from "../../ui/TestingSummaryView";
 import { TestingCommunity } from "./Community";
 import { testingText as text } from "./es";
 import { TestingQuestionnaires } from "./Questionnaires";
@@ -11,14 +9,11 @@ import { useReports } from "./ReportsState";
 import { reportSendingAvailable } from "./report-sending";
 import { TestingSummary } from "./Summary";
 import { Reports, type ReportsView } from "./Testing";
-import { TestingRail } from "./TestingRail";
 import { useTestingTabs } from "./TestingTabs";
 
 export default function TestingEntry() {
   const {
     access,
-    participation,
-    sessionReceipts,
     refresh,
     available,
     busy,
@@ -58,20 +53,7 @@ export default function TestingEntry() {
         tabs={tabs}
         activeTab={active}
         onTabChange={change}
-        rail={
-          active === "summary" || active === "community" ? (
-            <TestingSummaryRail
-              count={participation.reports.length}
-              receipts={sessionReceipts.length}
-            />
-          ) : active === "questionnaires" ? (
-            <TestingQuestionnairesRail
-              count={participation.questionnaires.length}
-            />
-          ) : (
-            <TestingRail />
-          )
-        }
+        rail={false}
       />
       <SectionPanel activeTab={active}>
         {sessionDiscarded && (

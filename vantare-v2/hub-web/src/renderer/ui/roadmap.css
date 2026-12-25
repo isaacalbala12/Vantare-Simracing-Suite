@@ -1,42 +1,25 @@
 .v-roadmap {
   display: flex;
+  flex: 1;
   flex-direction: column;
-  height: 100%;
   min-height: 0;
   gap: 12px;
-  font-size: 12px;
-  color: var(--text-3);
-}
-.v-roadmap-header h1 {
-  font: 600 28px / 32px var(--font-sans);
-  color: var(--text-1);
-  margin: 0 0 2px;
+  color: var(--h-text-2);
 }
 .v-roadmap p {
   margin: 0;
 }
-.v-roadmap-header p {
-  font-size: 14px;
-}
-.v-roadmap-heading {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font: 600 15px / 15px var(--font-sans);
-  color: var(--text-1);
-  margin: 0;
-}
-.v-roadmap-heading svg {
-  width: 16px;
-  height: 16px;
-  color: var(--text-3);
+.h .v-roadmap-heading {
+  color: var(--h-text);
+  font-size: var(--h-heading);
+  font-weight: 600;
 }
 .v-roadmap-board {
   display: flex;
-  flex-direction: column;
   flex: 1;
+  flex-direction: column;
   min-height: 0;
-  gap: 12px;
+  gap: 10px;
 }
 .v-roadmap-lanes {
   display: flex;
@@ -44,63 +27,60 @@
   min-height: 0;
   gap: 12px;
 }
-.v-roadmap-lane {
+.v-roadmap-lane,
+.v-roadmap-hero,
+.v-roadmap-areas {
   display: flex;
   flex-direction: column;
+  gap: 8px;
+  padding: 14px;
+  border: 1px solid var(--h-border);
+  border-radius: var(--h-radius-panel);
+  background: var(--h-card);
+}
+.v-roadmap-lane {
   flex: 1;
   min-width: 0;
   min-height: 0;
-  padding: 14px;
-  border: 1px solid var(--line-1);
-  border-radius: 10px;
-  background: var(--surface-1);
-  gap: 10px;
 }
 .v-roadmap-list {
   overflow: auto;
-  scrollbar-width: none;
 }
-.v-roadmap-season {
-  padding: 20px;
-  gap: 16px;
-}
-.v-roadmap-list::-webkit-scrollbar {
-  display: none;
-}
-.v-roadmap-hero {
-  flex: none;
-  padding: 20px;
+.v-roadmap-item {
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  border: 1px solid var(--hero-ring);
-  border-radius: 10px;
-  background:
-    repeating-linear-gradient(
-      135deg,
-      transparent 0 7.485px,
-      var(--line-1) 7.485px 8.485px
-    ),
-    var(--surface-1), var(--surface-1);
+  gap: 4px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--h-hair);
 }
-.v-roadmap-hero h2 {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-  font: 600 26px / 30px var(--font-sans);
-  color: var(--text-1);
+.v-roadmap-item:last-child {
+  border-bottom: 0;
+}
+.v-roadmap-item strong {
+  color: var(--h-text);
+  font-size: 13.5px;
+}
+.v-roadmap-item p {
+  font-size: var(--h-control);
+}
+.v-roadmap-season {
+  overflow: auto;
+}
+.v-roadmap-hero,
+.v-roadmap-areas {
+  flex: none;
+}
+.v-roadmap-hero > strong {
+  font-size: var(--h-small);
+}
+.h .v-roadmap-hero h2 {
+  color: var(--h-text);
+  font-size: var(--h-title);
+  font-weight: 650;
 }
 .v-roadmap-current-body {
   display: none;
 }
-.v-roadmap-hero h2 .v-tooltip-trigger {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-}
-/* GPUI orbit/adapt.rs: Density::A starts at a logical window height of 1000. */
 @media (min-height: 1000px) {
   .v-roadmap-current-body {
     display: block;
@@ -109,116 +89,29 @@
 .v-roadmap-counts {
   display: flex;
   gap: 12px;
-  margin-top: 10px;
 }
 .v-roadmap-counts > div {
   flex: 1;
-  border-top: 2px solid var(--line-3);
-  padding-top: 8px;
+  padding-top: 6px;
+  border-top: 2px solid var(--h-border-strong);
 }
-.v-roadmap-counts span {
-  font: 11px var(--font-sans);
-}
-.v-roadmap-counts p {
-  margin-top: 8px;
-}
-.v-roadmap-item {
-  padding: 12px;
+.v-roadmap-areas dl {
   display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
+  gap: 6px 28px;
+  margin: 0;
+}
+.v-roadmap-areas dl > div {
+  display: flex;
   gap: 8px;
-  border: 1px solid var(--line-1);
-  border-radius: 10px;
-  background: var(--surface-1);
-  margin-bottom: 10px;
 }
-.v-roadmap-item strong {
-  font-size: 15px;
-  color: var(--text-1);
+.v-roadmap-areas dt {
+  color: var(--h-text);
 }
-
-.v-roadmap-rail {
-  font-size: 12px;
-  color: var(--text-3);
-  display: flex;
-  flex-direction: column;
-  gap: 24px;
-}
-.v-roadmap-rail section {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-.v-roadmap-rail p {
+.v-roadmap-areas dd {
   margin: 0;
 }
-
-.v-roadmap {
-  line-height: 18px;
-}
-.v-roadmap-header p {
-  line-height: 20px;
-}
-.v-roadmap-hero {
-  min-height: 172px;
-  box-sizing: border-box;
-}
-.v-roadmap-hero strong {
-  font-size: 12px;
-  font-weight: 600;
-}
-.v-roadmap-counts {
-  margin-top: 0;
-  padding-top: 12px;
-}
-.v-roadmap-hero h2 {
-  margin: 0;
-}
-.v-roadmap-lane,
-.v-roadmap-item {
-}
-.v-roadmap-counts span {
-  display: block;
-  line-height: 11px;
-}
-
-.v-roadmap-lane,
-.v-roadmap-item {
-}
-[data-palette="classic"] .v-roadmap-lane,
-[data-palette="classic"] .v-roadmap-item {
-}
-
-.v-shell-main > .v-content-stack:has(.v-roadmap) {
+[role="tabpanel"]:has(> .h-page > .v-roadmap) {
   height: 100%;
   min-height: 0;
-}
-.v-shell-main [role="tabpanel"]:has(> .v-roadmap) {
-  flex: 1;
-  min-height: 0;
-}
-
-.v-roadmap-hero {
-  gap: 16px;
-}
-.v-roadmap-hero > strong,
-.v-roadmap-hero > p {
-  line-height: 1.618;
-}
-
-/* GPUI roadmap.rs uses Adapt::gap and neo_page_header (density B). */
-@media (max-height: 819px) {
-  .v-roadmap,
-  .v-roadmap-board,
-  .v-roadmap-lanes {
-    gap: 10px;
-  }
-  .v-roadmap-header h1 {
-    font-size: 24px;
-    line-height: 28px;
-    margin-bottom: 0;
-  }
-  .v-roadmap-header p {
-    display: none;
-  }
 }

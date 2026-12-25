@@ -6,30 +6,21 @@ import {
   receiptTime,
   SessionReportReceipts,
 } from "../src/renderer/ui/SessionReportReceipts";
-import {
-  TestingSummaryRail,
-  TestingSummaryView,
-} from "../src/renderer/ui/TestingSummaryView";
+import { TestingSummaryView } from "../src/renderer/ui/TestingSummaryView";
 
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
 });
-it("opens the new report action and displays real account/session counts without global statistics", () => {
+it("opens the new report action", () => {
   const open = vi.fn();
   render(
-    <>
-      <TestingSummaryView sendingAvailable onNewReport={open}>
-        <div />
-      </TestingSummaryView>
-      <TestingSummaryRail count={3} receipts={2} />
-    </>,
+    <TestingSummaryView sendingAvailable onNewReport={open}>
+      <div />
+    </TestingSummaryView>,
   );
   fireEvent.click(screen.getByRole("button", { name: text.newReport }));
   expect(open).toHaveBeenCalledOnce();
-  expect(screen.getByText(text.reports(3))).toBeTruthy();
-  expect(screen.getByText(text.receipts(2))).toBeTruthy();
-  expect(screen.getByText(text.weekHelp)).toBeTruthy();
 });
 it("only invites to share a contribution while reports can be sent", () => {
   const view = (sendingAvailable: boolean) => (

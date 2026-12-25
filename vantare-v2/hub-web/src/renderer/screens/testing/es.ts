@@ -70,16 +70,6 @@ export const testingText = {
   emptyHelp: "Inicia sesión y recarga para consultar tus informes.",
   unknownState: "Estado no disponible",
   fixedIn: "Arreglado en",
-  yourReports: "Tus informes",
-  loadedReports: (n: number) =>
-    `${n} ${n === 1 ? "informe cargado" : "informes cargados"}`,
-  acceptedReports: (n: number) => `${n} ${n === 1 ? "aceptado" : "aceptados"}`,
-  fixedReports: (n: number) => `${n} ${n === 1 ? "arreglado" : "arreglados"}`,
-  channelUnavailable: "Canal no disponible",
-  conversation: "Conversación",
-  conversationHelp:
-    "Respuestas, informes parecidos y apoyo a otros informes · Próximamente",
-  goodReport: "Un buen informe",
   goodReportHelp:
     "Cuenta qué hiciste, qué esperabas y qué ocurrió. Añade una captura si ayuda y revisa los datos personales.",
   goodReportLocalHelp:

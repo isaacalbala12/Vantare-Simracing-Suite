@@ -82,7 +82,10 @@ type Marks struct {
 	stop context.CancelFunc
 	read chan marksRead // no nil mientras hay una lectura en marcha
 
-	sent []byte
+	// Lo último mandado, y con qué: sin cambios no se vuelve a montar la lista.
+	sent    []byte
+	changed bool
+	owner   string
 }
 
 // NewMarks usa las grabaciones, el ayudante y los derechos de Análisis.
@@ -149,7 +152,7 @@ func (m *Marks) load() {
 	if m.entries != nil {
 		return
 	}
-	m.entries = map[string]entry{}
+	m.entries, m.changed = map[string]entry{}, true
 	data, err := files.ReadOptional(m.path, marksLimit)
 	var document marksDocument
 	// Dañado, enorme o de otra versión: se rehace sin decir nada.
@@ -158,7 +161,9 @@ func (m *Marks) load() {
 	}
 }
 
+// save guarda lo que acaba de cambiar.
 func (m *Marks) save() {
+	m.changed = true
 	data, err := json.Marshal(marksDocument{1, m.entries})
 	if err == nil {
 		err = files.Save(m.path, data, files.Replace, files.Options{Limit: marksLimit})
@@ -394,10 +399,18 @@ func (m *Marks) publish(h module.Host, always bool) error {
 	if !always && !h.Subscribed(marksTopic) {
 		return nil
 	}
+	owner := ""
+	if allowed(h) {
+		owner = h.Status().Owner()
+	}
+	if !always && !m.changed && owner == m.owner {
+		return nil
+	}
 	view := MarksView{[]Mark{}}
-	if owner := h.Status().Owner(); allowed(h) && owner != "" {
+	if owner != "" {
 		view = m.view(owner)
 	}
+	m.changed, m.owner = false, owner
 	data, err := json.Marshal(view)
 	if err != nil {
 		return err

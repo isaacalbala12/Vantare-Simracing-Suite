@@ -6,6 +6,7 @@ import { useSettings } from "../../app/SettingsState";
 import { diagnosticsText as text } from "../../i18n/diagnostics.es";
 import { t } from "../../i18n/es";
 import { Button } from "../../ui/Button";
+import { CopyLabel, useCopied } from "../../ui/Copied";
 import { Callout, SettingGroup, SettingRow, Skeleton } from "../../ui/Data";
 import {
   DiagnosticHealth,
@@ -18,6 +19,7 @@ export function Diagnostics() {
   const [filter, setFilter] = useState("all");
   const [search, setSearch] = useState("");
   const cache = useQueryClient();
+  const reportCopy = useCopied();
   const { client } = useHost();
   const settings = useSettings();
   const { query, prepare, copy } = useDiagnostics({
@@ -112,9 +114,13 @@ export function Diagnostics() {
             <Button
               size="sm"
               busy={copy.isPending}
-              onClick={() => copy.mutate()}
+              onClick={() =>
+                copy.mutate(undefined, { onSuccess: reportCopy.flash })
+              }
             >
-              {t("diagnostics.copy")}
+              <CopyLabel copied={reportCopy.copied}>
+                {t("diagnostics.copy")}
+              </CopyLabel>
             </Button>
           </SettingRow>
         )}

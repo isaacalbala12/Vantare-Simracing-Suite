@@ -126,6 +126,20 @@
   min-height: 36px;
   font: 500 14px / 21px var(--font-sans);
 }
+.v-diagnostic-empty {
+  margin: 0;
+  padding: 16px;
+  font: 400 13px / 19.5px var(--font-sans);
+  color: var(--text-3);
+}
+
+/* GPUI center >= 1100; main content excludes its two 24px insets. */
+@container (min-width: 1052px) {
+  .v-diagnostic-health-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
 .v-diagnostic-log-filters .v-input::placeholder {
   color: var(--text-3);
   opacity: 1;

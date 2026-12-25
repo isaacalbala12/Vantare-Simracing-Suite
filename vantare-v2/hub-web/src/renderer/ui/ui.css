@@ -53,6 +53,10 @@ button:disabled,
 /* En claro, un borde que se distinga del panel (tarea 2446). */
 [data-scheme="light"] :is(.v-button--neutral, .v-key) {
   border-color: var(--control-edge);
+  /* el borde ya dibuja el contorno: sin el anillo de la sombra */
+  --h-key:
+    inset 0 -2px 0 color-mix(in srgb, black 13%, transparent),
+    0 2px 3px color-mix(in srgb, black 18%, transparent);
 }
 :is(.v-button, .v-key):hover:not(:disabled):not([aria-disabled="true"]) {
   background: var(--h-key-hover);
@@ -136,9 +140,6 @@ button:disabled,
     transform var(--h-short) var(--h-slide),
     box-shadow var(--h-short);
 }
-[data-scheme="light"] .v-choice-key.v-choice-key {
-  border-color: var(--control-edge);
-}
 .v-choice-key.v-choice-key:is(
   :active,
   [data-checked],
@@ -183,6 +184,23 @@ button:disabled,
   align-items: center;
   gap: var(--space-3);
 }
+/* «Copiar» y «Copiado ✓» ocupan lo mismo: el otro texto reserva su ancho. */
+.v-copy {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+}
+.v-copy > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.v-copy::after {
+  content: attr(data-other);
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
 .v-button[aria-busy="true"] .v-button-label {
   opacity: 0;
 }
@@ -218,10 +236,7 @@ button:disabled,
 .v-input.v-select-trigger:is(:disabled, [aria-disabled="true"]) {
   box-shadow: none;
 }
-[data-scheme="light"] .v-input {
-  border-color: var(--control-edge);
-}
-[data-scheme="dark"] .v-input {
+[data-scheme] .v-input {
   border-color: var(--h-border);
 }
 .v-input:disabled {

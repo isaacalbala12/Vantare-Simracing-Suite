@@ -23,11 +23,6 @@
 .v-studio-steps-header > [role="tablist"] {
   display: flex;
   flex: 1;
-  gap: 2px;
-  padding: 3px;
-  border-radius: var(--h-radius-pill);
-  background: var(--h-section);
-  box-shadow: inset 0 0 0 1px var(--h-hair);
 }
 .v-studio-steps-header [role="tab"] {
   appearance: none;
@@ -39,14 +34,13 @@
   min-height: 28px;
   padding: 0 10px;
   border: 0;
-  border-radius: var(--h-radius-pill);
+  border-radius: var(--h-radius-key-s);
   background: none;
   color: var(--h-text-2);
   font: 500 var(--h-control) / 1.4 var(--font-sans);
   cursor: pointer;
 }
 .v-studio-steps-header [role="tab"][aria-selected="true"] {
-  background: var(--h-muted);
   color: var(--h-text);
   font-weight: 600;
 }

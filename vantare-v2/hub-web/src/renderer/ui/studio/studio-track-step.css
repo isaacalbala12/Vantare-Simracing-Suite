@@ -84,13 +84,6 @@
   gap: 6px;
   flex-wrap: wrap;
 }
-.h .v-studio-track-sessions .v-button {
-  border-color: var(--h-border-strong);
-}
-.h .v-studio-track-sessions .v-button[aria-pressed="true"] {
-  background: var(--h-muted);
-  color: var(--h-text);
-}
 .v-studio-track-sessions .v-button svg {
   inline-size: 13px;
   block-size: 13px;

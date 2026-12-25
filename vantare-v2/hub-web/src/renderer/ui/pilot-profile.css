@@ -148,16 +148,15 @@
   gap: 8px;
   height: 32px;
   padding: 0 14px;
-  border: 1px solid var(--line-2);
-  border-radius: 999px;
-  background: transparent;
-  color: var(--text-2);
+  border-radius: var(--h-radius-key-s);
+  color: var(--h-text);
   font: 500 12px / 18px var(--font-sans);
   cursor: pointer;
 }
-.v-pilot-simulator[data-checked] {
-  border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 10%, transparent);
+.v-key.v-pilot-simulator[data-checked] {
+  background: var(--h-select);
+  color: var(--h-on-select);
+  box-shadow: var(--h-sink-select);
 }
 
 .v-pilot-savebar {
@@ -435,10 +434,6 @@
 
 /* Frozen pilot/view.rs: Orbit numbered meta, eyebrow and compact photo action. */
 .v-pilot-editor .v-setting-group-title > span:first-child {
-}
-.v-pilot-photo-actions .v-button--sm {
-  color: var(--text-2);
-  border-color: var(--line-1);
 }
 .v-pilot-preview-heading > strong {
   font-weight: 600;

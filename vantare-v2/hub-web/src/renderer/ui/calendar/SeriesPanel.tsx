@@ -186,6 +186,7 @@ export function SeriesPanel({
             {picks.map((value) => (
               <button
                 type="button"
+                className="v-key"
                 key={value}
                 aria-pressed={value === chosen}
                 onClick={() => onPick(value)}

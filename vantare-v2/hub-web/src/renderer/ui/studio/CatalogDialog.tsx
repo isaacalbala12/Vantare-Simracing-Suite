@@ -15,6 +15,7 @@ import { catalogBlock, catalogGroups, partlyPaid } from "./catalog-model";
 import { useCatalogPhotos } from "./useCatalogPhotos";
 import { WidgetThumb } from "./Widgets";
 import "./studio-catalog.css";
+import { SlidingMark } from "../SlidingMark";
 
 export function CatalogDialog({
   open,
@@ -96,7 +97,7 @@ export function CatalogDialog({
               />
             </div>
             <fieldset
-              className="v-studio-catalog-categories"
+              className="v-studio-catalog-categories v-track"
               aria-label={text.catalogCategories}
             >
               {studioCategories.map((label, index) => (
@@ -110,6 +111,7 @@ export function CatalogDialog({
                   {label}
                 </Button>
               ))}
+              <SlidingMark />
             </fieldset>
           </div>
           {photos.photos.size > 0 && (
@@ -205,7 +207,7 @@ export function CatalogDialog({
                             <button
                               key={widget.kind}
                               type="button"
-                              className="v-studio-catalog-widget"
+                              className="v-studio-catalog-widget v-choice-key"
                               data-kind={widget.kind}
                               aria-label={label}
                               aria-disabled={!!block}

@@ -69,10 +69,6 @@
   display: inline-flex;
   min-width: 0;
   margin: 0;
-  padding: var(--space-1);
-  border: 1px solid var(--line-2);
-  border-radius: var(--radius-md);
-  background: var(--surface-2);
 }
 
 .strategy-amount-mode:disabled {
@@ -103,13 +99,12 @@
 }
 
 .strategy-amount-mode > label:has(:checked) {
-  background: var(--surface-3);
   font-weight: 650;
-  color: var(--text-1);
+  color: var(--h-text);
 }
 
-.strategy-amount[data-fixed] .strategy-amount-mode > label:has(:checked) {
-  background: color-mix(in srgb, var(--accent) 22%, var(--surface-panel));
+.strategy-amount[data-fixed] .strategy-amount-mode > .v-slide-mark {
+  background: color-mix(in srgb, var(--h-accent) 30%, var(--h-key-bg));
 }
 
 .strategy-amount-mode > label:has(:focus-visible) {

@@ -25,7 +25,13 @@ button:disabled,
   color: var(--err);
 }
 
-.v-button {
+/*
+ * La tecla: todo lo que se pulsa. Los colores y el relieve, en `design/estilo.css`.
+ * Sube en reposo, baja 2 px al pulsar (y mientras sigue pulsada o abierta) y
+ * apagada es plana.
+ */
+.v-button,
+.v-key {
   display: inline-flex;
   position: relative;
   align-items: center;
@@ -34,52 +40,167 @@ button:disabled,
   min-height: calc(var(--control-h) * var(--density));
   min-width: var(--chip-h);
   padding: 0 var(--space-5);
-  border: 1px solid var(--control-edge);
-  border-radius: var(--radius-sm);
-  color: var(--text-1);
-  background: var(--surface-1);
-  transition: background var(--dur-fast);
+  border: 1px solid transparent;
+  border-radius: var(--h-radius-key);
+  color: var(--h-text);
+  background: var(--h-key-bg);
+  box-shadow: var(--h-key);
+  transition:
+    background var(--h-short),
+    transform var(--h-short) var(--h-slide),
+    box-shadow var(--h-short);
 }
-.v-button:hover:not(:disabled):not([aria-disabled="true"]) {
-  background: var(--surface-3);
+/* En claro, un borde que se distinga del panel (tarea 2446). */
+[data-scheme="light"] :is(.v-button--neutral, .v-key) {
+  border-color: var(--control-edge);
+  /* el borde ya dibuja el contorno: sin el anillo de la sombra */
+  --h-key:
+    inset 0 -2px 0 color-mix(in srgb, black 13%, transparent),
+    0 2px 3px color-mix(in srgb, black 18%, transparent);
 }
-.v-button:active:not(:disabled):not([aria-disabled="true"]) {
-  background: var(--active);
+:is(.v-button, .v-key):hover:not(:disabled):not([aria-disabled="true"]) {
+  background: var(--h-key-hover);
+}
+:is(.v-button, .v-key):is(
+  :active,
+  [aria-pressed="true"],
+  [aria-expanded="true"],
+  [data-checked]
+):not(:disabled):not([aria-disabled="true"]) {
+  transform: translateY(2px);
+  background: var(--h-key-down);
+  box-shadow: var(--h-sink);
 }
 .v-button--primary {
-  background: var(--grad-button);
-  color: var(--text-on-accent);
-  border-color: var(--accent-bright);
+  background: var(--h-start);
+  color: var(--h-on-start);
+  box-shadow: var(--h-key-primary);
 }
 .v-button--primary:hover:not(:disabled):not([aria-disabled="true"]) {
-  background: var(--grad-button-hover);
+  background: var(--h-start-hover);
 }
-.v-button--neutral {
-  background: transparent;
-  color: var(--text-1);
+.v-button--primary:is(
+  :active,
+  [aria-pressed="true"],
+  [aria-expanded="true"]
+):not(:disabled):not([aria-disabled="true"]) {
+  background: var(--h-key-primary-down);
+  box-shadow: var(--h-sink-select);
 }
-.v-button--neutral:hover:not(:disabled):not([aria-disabled="true"]) {
-  background: var(--hover);
+.v-button--strong {
+  background: var(--h-text);
+  color: var(--h-panel);
+  box-shadow: var(--h-key-primary);
 }
+.v-button--strong:hover:not(:disabled):not([aria-disabled="true"]) {
+  background: color-mix(in srgb, var(--h-text) 88%, var(--h-panel));
+}
+.v-button--strong:is(
+  :active,
+  [aria-pressed="true"],
+  [aria-expanded="true"]
+):not(:disabled):not([aria-disabled="true"]) {
+  background: color-mix(in srgb, var(--h-text) 80%, var(--h-panel));
+  box-shadow: var(--h-sink);
+}
+.v-button--danger {
+  /* algo hacia la letra: sobre la tecla, el acento solo no llega a 4,5:1 */
+  color: color-mix(in srgb, var(--h-accent-ink) 70%, var(--h-text));
+}
+/* Suave: plano hasta que se pulsa. */
 .v-button--ghost {
-  background: transparent;
   border-color: transparent;
+  background: transparent;
+  color: var(--h-text-2);
+  box-shadow: none;
 }
 .v-button--ghost:hover:not(:disabled):not([aria-disabled="true"]) {
   background: var(--hover);
+  color: var(--h-text);
 }
-.v-button--danger {
-  background: var(--err-tint);
-  color: var(--err);
-  border-color: var(--err);
+.v-button--ghost:is(:active, [aria-pressed="true"], [aria-expanded="true"]):not(
+  :disabled
+):not([aria-disabled="true"]) {
+  color: var(--h-text);
+}
+:is(.v-button, .v-key):is(:disabled, [aria-disabled="true"], [data-disabled]) {
+  box-shadow: none;
 }
 .v-button--sm {
   min-height: var(--pill-h);
+  border-radius: var(--h-radius-key-s);
+}
+/* Tarjetas que se pulsan para elegir: levantadas, y la elegida hundida. */
+.v-choice-key.v-choice-key {
+  border: 1px solid transparent;
+  border-radius: var(--h-radius-key);
+  background: var(--h-card);
+  box-shadow: var(--h-key);
+  cursor: pointer;
+  transition:
+    transform var(--h-short) var(--h-slide),
+    box-shadow var(--h-short);
+}
+.v-choice-key.v-choice-key:is(
+  :active,
+  [data-checked],
+  [aria-checked="true"],
+  [aria-pressed="true"],
+  [data-selected="true"]
+):not(:disabled):not([data-disabled]):not([aria-disabled="true"]) {
+  transform: translateY(2px);
+  border-color: var(--h-accent);
+  box-shadow: var(--h-sink);
+}
+.v-choice-key.v-choice-key:is(
+  :disabled,
+  [data-disabled],
+  [aria-disabled="true"]
+) {
+  box-shadow: none;
+}
+/* Un grupo de una sola elección: el mismo carril hundido que los segmentos. */
+.v-track {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border: 0;
+  border-radius: var(--h-radius-key);
+  background: var(--h-well);
+  box-shadow: var(--h-sink);
+}
+.v-track .v-button.v-button.v-button {
+  transform: none;
+  border-color: transparent;
+  border-radius: var(--h-radius-key-s);
+  background: transparent;
+  box-shadow: none;
+}
+.v-track > .v-slide-mark {
+  border-radius: var(--h-radius-key-s);
 }
 .v-button-label {
   display: inline-flex;
   align-items: center;
   gap: var(--space-3);
+}
+/* «Copiar» y «Copiado ✓» ocupan lo mismo: el otro texto reserva su ancho. */
+.v-copy {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+}
+.v-copy > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.v-copy::after {
+  content: attr(data-other);
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
 }
 .v-button[aria-busy="true"] .v-button-label {
   opacity: 0;
@@ -91,29 +212,49 @@ button:disabled,
   width: var(--field-w);
   min-height: 39px;
   padding: 0 13px;
-  border: 1px solid var(--line-2);
-  border-radius: 6px;
-  background: var(--surface-2);
-  box-shadow: inset 0 1px 2px var(--button-shadow);
-  color: var(--text-2);
+  border: 1px solid transparent;
+  border-radius: var(--h-radius-key-s);
+  background: var(--h-well);
+  box-shadow: var(--h-sink);
+  color: var(--h-text);
   font: 500 14px / 21px var(--font-sans);
 }
-.v-input:hover:not(:disabled) {
-  border-color: var(--line-3);
+/* El desplegable no es un campo: se pulsa, así que es una tecla. */
+.v-input.v-select-trigger {
+  background: var(--h-key-bg);
+  box-shadow: var(--h-key);
+}
+.v-input.v-select-trigger:hover:not(:disabled):not([aria-disabled="true"]) {
+  background: var(--h-key-hover);
+}
+.v-input.v-select-trigger:is(:active, [aria-expanded="true"]):not(
+  :disabled
+):not([aria-disabled="true"]) {
+  transform: translateY(2px);
+  background: var(--h-key-down);
+  box-shadow: var(--h-sink);
+}
+.v-input.v-select-trigger:is(:disabled, [aria-disabled="true"]) {
+  box-shadow: none;
+}
+[data-scheme] .v-input {
+  border-color: var(--h-border);
 }
 .v-input:disabled {
   opacity: 0.45;
+  box-shadow: none;
 }
 textarea.v-input {
   min-height: var(--textarea-h);
 }
 .v-input[data-invalid],
-.v-input[aria-invalid="true"] {
+.v-input[aria-invalid="true"],
+[data-scheme] .v-input[aria-invalid="true"] {
   border-color: var(--err);
 }
 input.v-input:read-only,
 textarea.v-input:read-only {
-  color: var(--text-3);
+  color: var(--h-text-2);
 }
 .v-field {
   display: flex;
@@ -146,13 +287,15 @@ textarea.v-input:read-only {
   padding: 3px;
   border: 0;
   border-radius: 11px;
-  background: var(--surface-3);
+  background: var(--h-muted);
+  box-shadow: var(--h-sink);
 }
 .v-switch-thumb {
   width: 16px;
   height: 16px;
-  background: var(--text-3);
+  background: var(--h-text-2);
   border-radius: 50%;
+  box-shadow: var(--h-key);
 }
 .v-switch[data-checked] {
   background: var(--accent);
@@ -190,22 +333,28 @@ textarea.v-input:read-only {
   border-radius: var(--radius-pill);
   background: var(--text-1);
 }
+/* Segmentos: un carril hundido y la marca, que es la tecla. */
 .v-segmented {
   display: inline-flex;
-  padding: var(--space-1);
-  gap: var(--space-1);
-  border-radius: var(--radius-md);
-  background: var(--surface-1);
+  padding: 3px;
+  gap: 2px;
+  border-radius: var(--h-radius-key);
+  background: var(--h-well);
+  box-shadow: var(--h-sink);
 }
 .v-segment {
   min-height: var(--segment-h);
   padding: 0 var(--space-5);
-  border-radius: var(--radius-sm);
-  color: var(--text-3);
+  border: 0;
+  border-radius: var(--h-radius-key-s);
+  background: none;
+  color: var(--h-text-2);
 }
 .v-segment[data-pressed] {
-  background: var(--grad-nav-active);
-  color: var(--text-1);
+  color: var(--h-text);
+}
+.v-segmented > .v-slide-mark {
+  border-radius: var(--h-radius-key-s);
 }
 .v-choice {
   min-height: var(--control-h);
@@ -217,9 +366,10 @@ textarea.v-input:read-only {
   justify-content: center;
   width: var(--chip-h);
   height: var(--chip-h);
-  border: 1px solid var(--text-3);
-  background: var(--surface-1);
+  border: 1px solid var(--h-text-2);
+  background: var(--h-well);
   border-radius: var(--radius-xs);
+  box-shadow: var(--h-sink);
 }
 .v-checkbox[data-checked],
 .v-checkbox[data-indeterminate] {
@@ -246,6 +396,11 @@ textarea.v-input:read-only {
   gap: var(--space-7);
   border-bottom: 1px solid var(--line-2);
 }
+.v-tabs > .v-slide-mark {
+  border-radius: 0;
+  background: none;
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
 .v-tab {
   min-height: var(--control-h);
   color: var(--text-3);
@@ -253,7 +408,6 @@ textarea.v-input:read-only {
 }
 .v-tab[data-active] {
   color: var(--text-1);
-  border-bottom: 2px solid var(--accent);
 }
 .v-tab-panel {
   padding-block: var(--space-7);
@@ -670,17 +824,6 @@ textarea.v-input:read-only {
   width: 100%;
   height: 39px;
   min-height: 39px;
-  padding: 0 13px;
-  border: 1px solid var(--line-2);
-  border-radius: 6px;
-  background: var(--surface-2);
-  color: var(--text-2);
-  font-size: 14px;
-}
-.v-settings-search .v-input::placeholder {
-  color: var(--text-3);
-  font-size: 13px;
-  font-weight: 400;
 }
 .v-settings-search .v-field {
   gap: 0;
@@ -736,35 +879,23 @@ textarea.v-input:read-only {
   font-size: 12px;
   line-height: 16.8px;
 }
-.v-setting-group .v-segmented {
-  padding: 3px;
-  gap: 2.5px;
-  border-radius: 6px;
-  background: var(--surface-2);
-}
 .v-setting-group .v-segment {
   min-height: 29px;
   font-size: 12px;
   font-weight: 650;
-  border-radius: 8px;
-}
-.v-setting-group .v-segment[data-pressed] {
-  background: var(--surface-elevated);
 }
 .v-zoom {
   width: 156px;
   height: 44px;
-  gap: 0;
-  border-radius: 12px;
-  overflow: hidden;
+  gap: 2px;
+  border: 0;
+  border-radius: var(--h-radius-key);
 }
 .v-zoom > span {
   width: 44px;
   flex-shrink: 0;
 }
 .v-zoom-step {
-  border: 0;
-  border-radius: 0;
   width: 44px;
   height: 44px;
   padding: 0;
@@ -775,8 +906,13 @@ textarea.v-input:read-only {
   padding: 0;
   font-size: 13px;
   font-weight: 700;
-  border-radius: 0;
-  border-inline: 1px solid var(--line-2);
+  border-radius: 5px;
+}
+.v-zoom > span:first-of-type .v-button {
+  border-radius: var(--h-radius-key) 5px 5px var(--h-radius-key);
+}
+.v-zoom > span:last-of-type .v-button {
+  border-radius: 5px var(--h-radius-key) var(--h-radius-key) 5px;
 }
 .v-keycap {
   min-height: 18px;
@@ -835,20 +971,14 @@ textarea.v-input:read-only {
 }
 .v-button--sm {
   min-height: 34px;
-  border-radius: 999px;
   font-size: 12px;
   font-weight: 500;
 }
 .v-button--primary {
   min-height: 36px;
-  border: 0;
-  border-radius: 10px;
   padding-inline: 16px;
   font-size: 15px;
   font-weight: 600;
-  box-shadow:
-    inset 0 1px 0 var(--button-highlight),
-    0 1px 2px var(--button-shadow);
 }
 .v-shell .v-setting-group .v-badge {
   min-height: 28px;
@@ -953,7 +1083,7 @@ textarea.v-input:read-only {
 
 .v-badge--dot {
   border: 0;
-  border-radius: var(--radius-pill);
+  border-radius: 6px;
   color: var(--text-1);
   background: var(--surface-2);
 }
@@ -1020,10 +1150,9 @@ textarea.v-input:read-only {
   align-items: center;
   gap: 7px;
   height: 28px;
-  padding: 0 11px 0 9px;
-  border-radius: 999px;
+  padding: 0 9px;
+  border-radius: 6px;
   background: var(--surface-panel);
-  border: 1px solid var(--edge);
   color: var(--text-2);
   font-size: 12px;
   white-space: nowrap;
@@ -1066,24 +1195,13 @@ textarea.v-input:read-only {
 }
 .v-preview-regenerate.v-button {
   height: 28px;
+  min-height: 28px;
   padding: 0 11px;
-  border-radius: 999px;
-  border: 1px solid var(--edge);
-  background: var(--surface-2);
-  color: var(--text-1);
   font-size: 12px;
   font-weight: 500;
   white-space: nowrap;
   gap: 6px;
   flex: none;
-}
-.v-preview-regenerate.v-button:hover {
-  background: var(--surface-3);
-}
-.v-preview-regenerate.v-button[aria-disabled="true"] {
-  background: var(--surface-1);
-  color: var(--text-2);
-  cursor: default;
 }
 .v-preview-stage .v-preview-regenerate svg {
   width: 12px;

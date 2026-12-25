@@ -10,6 +10,7 @@ import { AppearanceStep } from "./AppearanceStep";
 import { ContentStep } from "./ContentStep";
 import { TrackStep } from "./TrackStep";
 import "./studio-steps.css";
+import { SlidingMark } from "../SlidingMark";
 export function StudioSteps({
   item,
   readOnly = false,
@@ -48,7 +49,11 @@ function Steps({
       }}
     >
       <div className="v-studio-steps-header">
-        <Tabs.List aria-label={t.inspectorTabs} activateOnFocus>
+        <Tabs.List
+          className="v-track"
+          aria-label={t.inspectorTabs}
+          activateOnFocus
+        >
           <Tooltip
             id={hasAppearance ? undefined : `${hint}-appearance`}
             label={hasAppearance ? t.appearance : t.soonTooltip}
@@ -81,6 +86,7 @@ function Steps({
               )}
             </Tabs.Tab>
           </Tooltip>
+          <SlidingMark />
         </Tabs.List>
         <div
           role="status"

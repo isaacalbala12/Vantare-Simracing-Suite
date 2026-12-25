@@ -127,16 +127,13 @@
   height: calc(52 * var(--ob-unit));
   min-height: 0;
   padding: 0 calc(26 * var(--ob-unit));
-  border: 1px solid var(--ob-c-3e3538);
-  border-radius: calc(10 * var(--ob-unit));
+  border: 1px solid transparent;
+  border-radius: var(--h-radius-key);
   background: var(--ob-c-121011);
   color: var(--text-1);
-  box-shadow: none;
+  box-shadow: var(--h-key);
   font-size: calc(16 * var(--ob-unit));
   font-weight: 600;
-}
-.v-onboarding .v-button {
-  border-radius: var(--h-radius-pill);
 }
 /* Junto a los botones de ventana, «Saltar» recibe el clic hasta las esquinas. */
 .v-onboarding .v-button.v-ob-skip {
@@ -144,14 +141,14 @@
 }
 .v-onboarding .v-ob-button--primary {
   background: var(--h-start);
-  border-color: transparent;
   color: var(--h-on-start);
+  box-shadow: var(--h-key-primary);
 }
 .v-onboarding .v-ob-skip {
   height: calc(36 * var(--ob-unit));
   padding: 0 calc(12 * var(--ob-unit));
   background: transparent;
-  border-color: transparent;
+  box-shadow: none;
 }
 .v-onboarding .v-ob-back,
 .v-onboarding .v-ob-next {
@@ -160,7 +157,7 @@
 .v-onboarding .v-ob-back {
   justify-content: flex-start;
   background: transparent;
-  border-color: transparent;
+  box-shadow: none;
   padding: 0 calc(16 * var(--ob-unit));
 }
 .v-ob-hidden {
@@ -791,4 +788,13 @@
 }
 .v-ob-kit-widget > .v-widget-thumbnail[data-fallback="true"] {
   opacity: 1;
+}
+
+/* Pulsada o elegida, hundida como cualquier tecla. */
+.v-onboarding
+  .v-ob-button.v-button:is(:active, [aria-pressed="true"]):not(:disabled):not(
+    [aria-disabled="true"]
+  ) {
+  transform: translateY(2px);
+  box-shadow: var(--h-sink);
 }

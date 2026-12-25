@@ -57,9 +57,9 @@
 :where(.v-notifications > header, .v-notifications-content > header) > button {
   margin-left: auto;
 }
-.v-notifications button {
+.v-notifications button:not(.v-button, .v-segment) {
   border: 0;
-  border-radius: var(--h-radius-pill);
+  border-radius: var(--h-radius-key-s);
   background: none;
   color: var(--h-text-2);
   font: 500 var(--h-small) / 1.4 var(--font-sans);

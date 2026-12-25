@@ -191,7 +191,7 @@ export function PilotSimulators({
         {pilotSimulatorOptions.map(([id, label]) => (
           <Checkbox.Root
             key={id}
-            className="v-pilot-simulator"
+            className="v-key v-pilot-simulator"
             checked={fields.simulators.includes(id)}
             aria-disabled={pending || undefined}
             onCheckedChange={(checked) => {

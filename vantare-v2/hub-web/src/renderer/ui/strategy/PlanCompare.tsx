@@ -14,6 +14,7 @@ import {
 } from "../../screens/strategy/planText";
 import { pitTime } from "../../screens/strategy/stopAmounts";
 import { Button } from "../Button";
+import { SlidingMark } from "../SlidingMark";
 import { PlanTimeline } from "./PlanTimeline";
 
 const t = strategy.calc.versus;
@@ -178,10 +179,13 @@ export function PlanCompare({
             <strong>{t.mine}</strong>
             <PlanTimeline timeline={mine.timeline} />
             <div>
-              <fieldset className="strategy-amount-mode">
+              <fieldset className="strategy-amount-mode v-track">
                 <legend className="v-sr-only">{t.choose}</legend>
                 {sides.map((side) => (
-                  <label key={side.stops}>
+                  <label
+                    key={side.stops}
+                    data-chosen={side.stops === other?.stops || undefined}
+                  >
                     <input
                       type="radio"
                       name={name}
@@ -195,6 +199,7 @@ export function PlanCompare({
                     {strategy.calc.time.stops(side.stops)}
                   </label>
                 ))}
+                <SlidingMark />
               </fieldset>
               {sides.map(
                 (side) =>

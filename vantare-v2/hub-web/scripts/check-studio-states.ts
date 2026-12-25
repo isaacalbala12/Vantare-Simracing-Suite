@@ -291,7 +291,8 @@ export async function checkStudioComposition(parent: Page, base: string) {
                     };
                   });
                   assert.equal(metrics.height, 28);
-                  assert.equal(metrics.radius, "999px");
+                  // tecla pequeña (antes píldora)
+                  assert.equal(metrics.radius, "10px");
                   assert.equal(metrics.size, "12px");
                 }
               }

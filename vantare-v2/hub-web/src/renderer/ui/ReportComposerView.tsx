@@ -19,6 +19,7 @@ import {
   TestingFinePrint,
 } from "./TestingLayout";
 import "./testing-report.css";
+import { SlidingMark } from "./SlidingMark";
 
 interface Props {
   sendingAvailable: boolean;
@@ -112,7 +113,7 @@ export function ReportComposerView(p: Props) {
             onChange={(module) => p.onEdit({ module })}
           />
           <fieldset
-            className="v-testing-report-kind"
+            className="v-testing-report-kind v-track"
             aria-label={text.kind}
             aria-describedby={
               !p.canChooseBug || !p.canChooseSuggestion ? kindHelp : undefined
@@ -134,6 +135,7 @@ export function ReportComposerView(p: Props) {
             >
               {text.suggestion}
             </Button>
+            <SlidingMark />
           </fieldset>
         </div>
         {(!p.canChooseBug || !p.canChooseSuggestion) && (

@@ -5,12 +5,14 @@ import { EmailForm } from "../screens/account/EmailForm";
 import { AccessBoundary } from "../ui/AccessBoundary";
 import { AccessCallout } from "../ui/AccessForm";
 import { Button } from "../ui/Button";
+import { CopyLabel, useCopied } from "../ui/Copied";
 import { useAccount } from "./AccountState";
 import { HubMounted } from "./HubMounted";
 import { WindowControls } from "./WindowControls";
 import "../screens/account/access.css";
 export function AccountGate({ children }: { children: ReactNode }) {
   const { value, pending, error, act, reload } = useAccount();
+  const linkCopy = useCopied();
   const content = useRef<HTMLDivElement>(null);
   const gate = value?.gate;
   const canBack =
@@ -169,9 +171,15 @@ export function AccountGate({ children }: { children: ReactNode }) {
               <div className="v-access-copy">
                 <Button
                   disabled={pending}
-                  onClick={() => void act({ method: "account.copyLink" })}
+                  onClick={() =>
+                    void act({ method: "account.copyLink" }).then(
+                      linkCopy.flash,
+                    )
+                  }
                 >
-                  {text.copy}
+                  <CopyLabel copied={linkCopy.copied && value.copyLink.copied}>
+                    {text.copy}
+                  </CopyLabel>
                 </Button>
                 {value.copyLink.copied && <p>{text.copied}</p>}
               </div>

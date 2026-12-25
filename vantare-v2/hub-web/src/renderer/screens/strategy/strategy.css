@@ -845,8 +845,18 @@
   height: var(--h-button-s);
   align-items: center;
   border: 1px solid var(--h-border-strong);
-  border-radius: var(--h-radius-s);
-  background: var(--h-card);
+  border-radius: var(--h-radius-key-s);
+  background: var(--h-well);
+  box-shadow: var(--h-sink);
+}
+/* El desplegable se pulsa: tecla, no campo. */
+.strategy-input:has(select) {
+  border-color: transparent;
+  background: var(--h-key-bg);
+  box-shadow: var(--h-key);
+}
+[data-scheme="light"] .strategy-input:has(select) {
+  border-color: var(--h-border-strong);
 }
 .strategy-input:has([aria-invalid="true"]) {
   border-color: var(--h-accent);

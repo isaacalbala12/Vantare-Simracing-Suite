@@ -127,11 +127,6 @@
   font: 500 14px / 20px var(--font-sans);
   height: 36px;
   padding: 0 16px;
-  border: 1px solid var(--line-2);
-  border-radius: 8px;
-  background: var(--surface-1);
-  color: var(--text-1);
-  cursor: pointer;
 }
 @media (max-width: 1099px) {
   .v-upcoming-features {

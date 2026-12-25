@@ -199,15 +199,18 @@
   min-height: 30px;
   padding: 0 8px;
   gap: 4px;
-  border-radius: 7px;
-  background: var(--surface-2);
-  border: 1px solid var(--line-2);
+  border-radius: var(--h-radius-key-s);
   font: 500 12px / 16px var(--font-sans);
+}
+/* La que no se pulsa no tiene relieve. */
+.v-calendar-serie-info {
+  border-radius: 6px;
+  background: var(--h-control-bg);
 }
 .v-calendar-serie-chips :is(.v-button, .v-calendar-serie-info)[data-alert],
 .v-calendar-serie-fixed :is(.v-button, .v-calendar-serie-info)[data-alert] {
-  background: var(--accent-tint);
-  border-color: var(--hero-ring);
+  background: var(--h-select);
+  color: var(--h-on-select);
 }
 .v-calendar-serie-chips :is(.v-button, .v-calendar-serie-info)[data-next] {
   border: 2px solid var(--text-1);

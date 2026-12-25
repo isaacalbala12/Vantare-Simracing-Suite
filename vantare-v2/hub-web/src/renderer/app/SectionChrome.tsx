@@ -14,6 +14,7 @@ import { createPortal } from "react-dom";
 import { Glyph, type GlyphName } from "../assets/icons/Glyph";
 import { shellText } from "../i18n/shell.es";
 import { IconButton } from "../ui/Button";
+import { SlidingMark } from "../ui/SlidingMark";
 
 export interface SectionTab {
   id: string;
@@ -207,6 +208,7 @@ export function SectionChrome({
                     </Fragment>
                   );
                 })}
+                <SlidingMark />
               </Tabs.List>
             </Tabs.Root>,
             targets.tabs,

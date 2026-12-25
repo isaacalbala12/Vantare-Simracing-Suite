@@ -1,0 +1,16 @@
+body {
+  margin: 0;
+  background: var(--bg-window);
+}
+.muestra {
+  padding: 24px;
+}
+.muestra-rejilla {
+  display: grid;
+  grid-template-columns: repeat(3, 440px);
+  gap: 16px;
+  margin-top: 16px;
+}
+.muestra-rejilla > div {
+  height: 248px;
+}

@@ -2,7 +2,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { type ReactNode, useState } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import type { AnalysisRequest } from "../src/contract/generated/analysis";
 import type { HostToUi, Reply } from "../src/contract/generated/contract";
@@ -12,11 +11,10 @@ import { AnalysisController } from "../src/renderer/app/AnalysisController";
 import * as host from "../src/renderer/app/Host";
 import {
   SectionChromeProvider,
-  SectionRailSlot,
   SectionTabsSlot,
 } from "../src/renderer/app/SectionChrome";
 import * as settings from "../src/renderer/app/SettingsState";
-import { UiProvider, useUi } from "../src/renderer/app/UiState";
+import { UiProvider } from "../src/renderer/app/UiState";
 import { type Client, HostFailure } from "../src/renderer/bridge/client";
 import { lapTime } from "../src/renderer/i18n/analysis.es";
 import { recordingStatusText as statusText } from "../src/renderer/i18n/recording-status.es";
@@ -67,7 +65,6 @@ function mount(
   enabled = true,
   clock = () => analysisQaNow,
   timeZone = "UTC",
-  rail?: ReactNode,
   listen?: Client["listen"],
 ) {
   vi.spyOn(host, "useHost").mockReturnValue({
@@ -89,7 +86,6 @@ function mount(
         <TooltipProvider>
           <SectionChromeProvider>
             <SectionTabsSlot />
-            {rail}
             <Analysis clock={clock} timeZone={timeZone} />
           </SectionChromeProvider>
         </TooltipProvider>
@@ -97,6 +93,8 @@ function mount(
     </QueryClientProvider>,
   );
 }
+const toList = async () =>
+  userEvent.click(await screen.findByRole("tab", { name: "Grabaciones" }));
 afterEach(() => {
   cleanup();
   observers.length = 0;
@@ -111,6 +109,7 @@ it("formats approximate times with one decimal and carries rounding", () => {
 it("loads newest first, groups by local day, never invents car names and does not inspect offscreen rows", async () => {
   const request = bridge();
   mount(request);
+  await toList();
   await screen.findAllByText("Coche sin identificar");
   expect(screen.getAllByText("Coche sin identificar")).toHaveLength(10);
   expect(screen.queryByText(/Coche #/)).toBeNull();
@@ -135,6 +134,7 @@ it("loads newest first, groups by local day, never invents car names and does no
 it("filters locally and clears search by keyboard", async () => {
   const request = bridge();
   mount(request);
+  await toList();
   await screen.findAllByText("Coche sin identificar");
   const before = request.mock.calls.length;
   await userEvent.type(screen.getByRole("searchbox"), "unknown");
@@ -145,13 +145,12 @@ it("filters locally and clears search by keyboard", async () => {
   expect(screen.getAllByText("Coche sin identificar")).toHaveLength(10);
   expect(request.mock.calls.length).toBe(before);
 });
-it("renders the four relative groups, concise dates and unidentified fallback text", async () => {
+it("lists the date in words, concise, and the unidentified fallback text", async () => {
   mount();
+  await toList();
   await screen.findAllByText("Coche sin identificar");
-  for (const label of ["Hoy", "Ayer", "Esta semana", "Antes"])
-    expect(screen.getByText(label)).toBeTruthy();
-  expect(screen.getByText("18:42", { selector: "time" })).toBeTruthy();
-  expect(screen.getByText("21:10", { selector: "time" })).toBeTruthy();
+  for (const label of ["Hoy, 18:42", "Ayer, 21:10"])
+    expect(screen.getByText(label, { selector: "time" })).toBeTruthy();
   expect(
     screen.getAllByText("Circuito sin identificar", { selector: "em" }),
   ).toHaveLength(10);
@@ -180,40 +179,25 @@ it.each([
         : reply;
     });
     mount(request, true, true, () => Date.parse("2026-11-17T00:30:00Z"), zone);
-    expect(await screen.findByText(label)).toBeTruthy();
-    expect(screen.getByText(time, { selector: "time" })).toBeTruthy();
+    await toList();
+    expect(
+      await screen.findByText(`${label}, ${time}`, { selector: "time" }),
+    ).toBeTruthy();
   },
 );
-it("keeps Laps and Map visible, keyboard reachable and inert before opening", async () => {
-  const request = bridge();
-  mount(request);
-  await screen.findAllByText("Coche sin identificar");
+it("opens on Vueltas and moves between the two tabs by keyboard", async () => {
+  mount();
+  await screen.findByRole("button", { name: "Datos" });
   const laps = screen.getByRole("tab", { name: "Vueltas" });
-  expect(laps.getAttribute("aria-disabled")).toBe("true");
-  expect(laps.hasAttribute("disabled")).toBe(false);
-  expect(
-    document.getElementById(laps.getAttribute("aria-describedby") ?? "")
-      ?.textContent,
-  ).toBe("Abre una grabación para ver sus vueltas");
-  await userEvent.click(screen.getByRole("tab", { name: "Grabaciones" }));
-  await userEvent.keyboard("{ArrowDown}{Enter} ");
-  expect(document.activeElement).toBe(laps);
+  expect(laps.getAttribute("aria-selected")).toBe("true");
+  laps.focus();
+  await userEvent.keyboard("{ArrowDown}");
   expect(
     screen
       .getByRole("tab", { name: "Grabaciones" })
       .getAttribute("aria-selected"),
   ).toBe("true");
-  expect(
-    screen
-      .getByRole("tab", { name: "Mapa · Próximamente" })
-      .getAttribute("aria-disabled"),
-  ).toBe("true");
-  expect(
-    screen.getByRole("tab", { name: "Comparar" }).getAttribute("aria-disabled"),
-  ).toBe("true");
-  expect(request.mock.calls.some(([r]) => r.method === "analysis.open")).toBe(
-    false,
-  );
+  await screen.findAllByText("Coche sin identificar");
 });
 it("inspects visible rows in series, retries Busy after 500ms, and cancels the queue on exit", async () => {
   vi.useFakeTimers();
@@ -270,6 +254,7 @@ it("abandons Busy retry when its row leaves view", async () => {
 it("renders every row state including current recording without opening it", async () => {
   const request = bridge();
   mount(request);
+  await toList();
   await screen.findAllByText("Coche sin identificar");
   await act(async () => {
     for (const o of observers) o.receive([{ isIntersecting: true }]);
@@ -283,9 +268,10 @@ it("renders every row state including current recording without opening it", asy
   ])
     expect(await screen.findAllByText(text)).toBeTruthy();
   expect(screen.getAllByText("Grabando ahora")).toBeTruthy();
-  expect(request.mock.calls.some(([r]) => r.method === "analysis.open")).toBe(
-    false,
-  );
+  // La lista no abre ninguna: solo la entrada en Vueltas abre la más nueva.
+  expect(
+    request.mock.calls.filter(([r]) => r.method === "analysis.open").length,
+  ).toBeLessThanOrEqual(1);
 });
 it("does no reader work without permission", () => {
   const request = bridge();
@@ -298,15 +284,20 @@ it("does no reader work without permission", () => {
 it.each([
   ["empty", true, "Todavía no hay grabaciones"],
   ["disabled-empty", false, "La grabación automática está apagada"],
-  [
-    "disabled",
-    false,
-    "No se guardan sesiones nuevas. Tus grabaciones anteriores siguen aquí.",
-  ],
   ["catalog-error", true, "No se puede leer la carpeta de grabaciones"],
 ] as const)("renders list state %s", async (scene, enabled, text) => {
   mount(bridge(scene), true, enabled);
   expect(await screen.findByText(text)).toBeTruthy();
+});
+it("says in Grabaciones that new sessions are not saved while recording is off", async () => {
+  mount(bridge("disabled"), true, false);
+  await toList();
+  expect(await screen.findByText(statusText.disabledHelp)).toBeTruthy();
+  expect(
+    screen
+      .getByRole("switch", { name: "Grabar mis vueltas" })
+      .getAttribute("aria-checked"),
+  ).toBe("false");
 });
 it("says in the main area why there are no recordings when their folder is not a folder", async () => {
   mount(bridge("status-folderUnusable"));
@@ -343,6 +334,7 @@ it("shows the unusable folder as an error and measures no space without limits",
     selector: "[role=status]",
   });
   expect(said.closest(".v-badge")?.classList).toContain("v-badge--err");
+  await toList();
   await screen.findAllByText("Circuito sin identificar");
   // Ni el bloque «Espacio» del panel ni la línea de uso de la tira.
   expect(screen.queryByText(statusText.space)).toBeNull();
@@ -359,10 +351,17 @@ it("shows the loading skeleton after 300ms and cancels on unmount", async () => 
         } as Reply),
   );
   const ui = mount(request);
+  await act(async () => {
+    screen.getByRole("tab", { name: "Grabaciones" }).click();
+  });
   await act(() => vi.advanceTimersByTimeAsync(299));
-  expect(screen.queryByText("Buscando grabaciones…")).toBeNull();
+  expect(
+    screen.queryByRole("status", { name: "Buscando grabaciones…" }),
+  ).toBeNull();
   await act(() => vi.advanceTimersByTimeAsync(1));
-  expect(screen.getAllByText("Buscando grabaciones…")).toHaveLength(2);
+  expect(
+    screen.getByRole("status", { name: "Buscando grabaciones…" }),
+  ).toBeTruthy();
   ui.unmount();
   expect(request).toHaveBeenLastCalledWith({ method: "analysis.cancel" });
 });
@@ -478,43 +477,10 @@ it.each([
           : reply;
       }),
     );
+    await toList();
     expect(await screen.findByText(copy)).toBeTruthy();
   },
 );
-
-function DelayedRail() {
-  const [mounted, setMounted] = useState(false);
-  const collapsed = useUi((s) => s.railCollapsed);
-  const toggle = useUi((s) => s.toggleRail);
-  return (
-    <>
-      <button type="button" onClick={toggle}>
-        Plegar rail
-      </button>
-      <button type="button" onClick={() => setMounted(true)}>
-        Montar rail
-      </button>
-      {mounted && !collapsed && <SectionRailSlot fallback={null} />}
-    </>
-  );
-}
-
-it("does not focus the deletion list if its target mounts after the open request", async () => {
-  mount(bridge("status-limit"), true, true, undefined, "UTC", <DelayedRail />);
-  const see = await screen.findByRole("button", { name: statusText.seePrune });
-  await userEvent.click(screen.getByRole("button", { name: "Plegar rail" }));
-  await userEvent.click(see);
-  await act(
-    () =>
-      new Promise<void>((resolve) => requestAnimationFrame(() => resolve())),
-  );
-  const mountButton = screen.getByRole("button", { name: "Montar rail" });
-  await userEvent.click(mountButton);
-  expect(
-    await screen.findByText(/3 grabaciones para dejar sitio/),
-  ).toBeTruthy();
-  expect(document.activeElement).toBe(mountButton);
-});
 
 it("shows the deletion notice again only when a new batch arrives", async () => {
   const catalog = bridge();
@@ -539,30 +505,38 @@ it("shows the deletion notice again only when a new batch arrives", async () => 
   });
   const title = statusText.pruneTitle(3);
   mount(request);
+  await toList();
   await userEvent.click(
     await screen.findByRole("button", { name: statusText.acknowledge }),
   );
   expect(screen.queryByText(title)).toBeNull();
-  const reload = async (count: number) => {
+  const reads = () =>
+    request.mock.calls.filter(([input]) => input.method === "analysis.status")
+      .length;
+  const reload = async () => {
+    const before = reads();
     const row = (
       await screen.findAllByRole("button", { name: /Circuito sin identificar/ })
     )[1];
     await userEvent.click(row);
-    await screen.findByText("Detalle técnico de la grabación");
-    await userEvent.click(screen.getByRole("tab", { name: "Grabaciones" }));
-    await waitFor(() =>
-      expect(
-        request.mock.calls.filter(
-          ([input]) => input.method === "analysis.status",
-        ),
-      ).toHaveLength(count),
-    );
+    await screen.findByRole("button", { name: "Datos" });
+    await toList();
+    await waitFor(() => expect(reads()).toBeGreaterThan(before));
   };
-  await reload(2);
+  await reload();
   expect(screen.queryByText(title)).toBeNull();
   batch = 1;
-  await reload(3);
+  await reload();
   expect(await screen.findByText(title)).toBeTruthy();
+});
+it("lists what was deleted when asked, with focus on it", async () => {
+  mount(bridge("status-limit"));
+  await toList();
+  await userEvent.click(
+    await screen.findByRole("button", { name: statusText.seePrune }),
+  );
+  const list = await screen.findByText(/3 grabaciones para dejar sitio/);
+  expect(document.activeElement).toBe(list);
 });
 
 it("updates the live title in place, pauses in the background and stops on exit", async () => {
@@ -604,7 +578,6 @@ it("updates the live title in place, pauses in the background and stops on exit"
     true,
     undefined,
     "UTC",
-    undefined,
     (listener) => {
       receive = listener;
       return unsubscribe;
@@ -648,4 +621,34 @@ it("updates the live title in place, pauses in the background and stops on exit"
   resolveLast?.();
   await tick(36_000);
   expect(reads).toBe(4);
+});
+
+it("turns recording off from the list", async () => {
+  const update = vi.fn();
+  vi.spyOn(host, "useHost").mockReturnValue({
+    client: { request: bridge() } as unknown as Client,
+  });
+  vi.spyOn(settings, "useSettings").mockReturnValue({
+    view: { general: { grabacion: true }, protected: false },
+    update,
+  } as unknown as ReturnType<typeof settings.useSettings>);
+  const cache = new QueryClient();
+  cache.setQueryData(host.coreKey, { ...host.offline, access });
+  render(
+    <QueryClientProvider client={cache}>
+      <UiProvider>
+        <TooltipProvider>
+          <SectionChromeProvider>
+            <SectionTabsSlot />
+            <Analysis clock={() => analysisQaNow} timeZone="UTC" />
+          </SectionChromeProvider>
+        </TooltipProvider>
+      </UiProvider>
+    </QueryClientProvider>,
+  );
+  await toList();
+  await userEvent.click(
+    screen.getByRole("switch", { name: "Grabar mis vueltas" }),
+  );
+  expect(update).toHaveBeenCalledWith({ field: "grabacion", value: false });
 });

@@ -544,11 +544,9 @@ it.each([
       </QueryClientProvider>,
     );
     const text = await screen.findByText(words, undefined, { timeout: 5000 });
-    // The scene opens Analysis: wait for its lazy screen and its list, so the
+    // The scene opens Analysis: wait for its lazy screen and its laps, so the
     // navigation below never races them.
-    await screen.findAllByText("Circuito sin identificar", undefined, {
-      timeout: 5000,
-    });
+    await screen.findByRole("button", { name: "Datos" }, { timeout: 5000 });
     const main = screen.getByRole("main");
     expect(main.contains(text)).toBe(true);
     const sidebar = within(screen.getByRole("navigation"));

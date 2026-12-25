@@ -11,7 +11,6 @@ import {
   initialPair,
   type Pair,
   retainZoom,
-  timedLaps,
 } from "./analysis-comparison";
 export type Compared = Extract<
   AnalysisReply,
@@ -334,12 +333,6 @@ export class AnalysisController {
     pair[side] = index;
     this.publish({ pair });
     if (this.value.compareView) this.compare();
-  };
-  bestPair = () => {
-    const [a, b] = timedLaps(this.value.opened?.laps ?? []);
-    if (!a || !b) return;
-    this.publish({ pair: { a: a.index, b: b.index } });
-    this.compare();
   };
   zoom = (zoom?: [number, number]) => this.publish({ zoom });
   cancelComparison = () => {

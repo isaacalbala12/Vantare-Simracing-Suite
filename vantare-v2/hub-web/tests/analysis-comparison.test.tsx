@@ -27,20 +27,19 @@ import {
 import * as host from "../src/renderer/app/Host";
 import {
   SectionChromeProvider,
-  SectionRailSlot,
   SectionTabsSlot,
 } from "../src/renderer/app/SectionChrome";
 import * as settings from "../src/renderer/app/SettingsState";
 import { UiProvider } from "../src/renderer/app/UiState";
 import { type Client, HostFailure } from "../src/renderer/bridge/client";
+import { analysisText as at } from "../src/renderer/i18n/analysis.es";
 import { comparisonText as t } from "../src/renderer/i18n/comparison.es";
 import Analysis from "../src/renderer/screens/analysis/entry";
+import { Comparison } from "../src/renderer/ui/analysis/Comparison";
 import {
   ComparisonPlot,
   tracePath,
 } from "../src/renderer/ui/analysis/ComparisonPlot";
-import { ComparisonRail } from "../src/renderer/ui/analysis/ComparisonRail";
-import { CompareAction } from "../src/renderer/ui/analysis/LapChoices";
 import { TooltipProvider } from "../src/renderer/ui/Layers";
 import { controlledAnalysisHost } from "./analysis-controlled-host";
 
@@ -71,7 +70,7 @@ function bridge(scene = "compare") {
       }),
   );
 }
-function mount(request = bridge(), withRail = false) {
+function mount(request = bridge()) {
   vi.spyOn(host, "useHost").mockReturnValue({
     client: { request } as unknown as Client,
   });
@@ -96,7 +95,6 @@ function mount(request = bridge(), withRail = false) {
         <TooltipProvider>
           <SectionChromeProvider>
             <SectionTabsSlot />
-            {withRail && <SectionRailSlot fallback={null} />}
             <Analysis clock={() => analysisQaNow} timeZone="UTC" />
           </SectionChromeProvider>
         </TooltipProvider>
@@ -120,48 +118,40 @@ afterEach(() => {
   vi.useRealTimers();
 });
 async function open() {
-  await userEvent.click(
-    (
-      await screen.findAllByRole("button", { name: /Circuito sin identificar/ })
-    )[1],
-  );
-  await screen.findByText("Detalle técnico de la grabación");
+  // La pantalla abre sola la grabación más nueva y la compara.
+  await screen.findByRole("button", { name: "Datos" });
 }
-async function compare() {
-  await userEvent.click(screen.getByRole("button", { name: t.compare }));
-}
-it("selects exclusive A/B, swaps them, allows sealed gaps, and describes inert incomplete choices", async () => {
+const choice = (side: string, lap: number) =>
+  screen.getByRole("button", { name: t.select(side, lap) });
+const compared = (request: ReturnType<typeof bridge>) =>
+  request.mock.calls.filter(([r]) => r.method === "analysis.compare");
+it("opens with the second best against the best already compared", async () => {
+  const request = bridge();
+  mount(request);
+  await screen.findByRole("img", { name: t.speed });
+  expect(compared(request)).toHaveLength(1);
+  const first = compared(request)[0][0];
+  // Vuelta 9 (la segunda) como A y vuelta 7 (la mejor) como B.
+  expect(first).toMatchObject({ a: 8, b: 6 });
+});
+it("selects exclusive A/B, allows sealed gaps and offers no choice on incomplete laps", async () => {
   const request = bridge();
   mount(request);
   await open();
-  const choice = (side: string, lap: number) =>
-    screen.getByRole("button", { name: t.select(side, lap) });
-  const unavailable = choice(t.a, 1);
-  expect(unavailable.hasAttribute("disabled")).toBe(false);
-  expect(unavailable.getAttribute("aria-disabled")).toBe("true");
-  expect(
-    document.getElementById(unavailable.getAttribute("aria-describedby") ?? "")
-      ?.textContent,
-  ).toBe(t.unavailable);
-  unavailable.focus();
-  await userEvent.keyboard("{Enter} ");
-  expect(unavailable.getAttribute("aria-pressed")).toBe("false");
+  await screen.findByRole("img", { name: t.speed });
+  expect(screen.queryByRole("button", { name: t.select(t.a, 1) })).toBeNull();
   await userEvent.click(choice(t.a, 9));
   await userEvent.click(choice(t.b, 7));
   await userEvent.click(choice(t.a, 7));
   expect(choice(t.b, 9).getAttribute("aria-pressed")).toBe("true");
   await userEvent.click(choice(t.a, 5));
   expect(choice(t.a, 5).getAttribute("aria-pressed")).toBe("true");
-  await compare();
-  await screen.findByRole("img", { name: t.speed });
-  expect(screen.getAllByText(t.noDelta).length).toBeGreaterThan(0);
-  expect(
-    screen.getByRole("tab", { name: t.tab }).getAttribute("aria-selected"),
-  ).toBe("true");
-  const last = request.mock.calls
-    .filter(([r]) => r.method === "analysis.compare")
-    .at(-1)?.[0];
-  expect(last).toMatchObject({ a: 4, b: 8 });
+  await waitFor(() =>
+    expect(compared(request).at(-1)?.[0]).toMatchObject({ a: 4, b: 8 }),
+  );
+  await waitFor(() =>
+    expect(screen.getAllByText(t.noDelta).length).toBeGreaterThan(0),
+  );
   const paths = screen
     .getByRole("img", { name: t.speed })
     .querySelectorAll("path.v-an-trace-line");
@@ -172,11 +162,10 @@ it("selects exclusive A/B, swaps them, allows sealed gaps, and describes inert i
     document.querySelector(".v-an-values-table")?.hasAttribute("open"),
   ).toBe(false);
 });
-it("compares and exchanges selectors using native keyboard controls and individual elapsed axes", async () => {
+it("compares and exchanges laps using native keyboard controls and individual elapsed axes", async () => {
   const request = bridge();
   mount(request);
   await open();
-  await compare();
   const svg = await screen.findByRole("img", { name: t.speed });
   const before = svg.querySelector("path.v-an-series-b")?.getAttribute("d");
   await userEvent.click(screen.getByRole("button", { name: t.time }));
@@ -184,63 +173,58 @@ it("compares and exchanges selectors using native keyboard controls and individu
     before,
   );
   await userEvent.click(screen.getByRole("button", { name: t.swap }));
+  await waitFor(() => expect(compared(request)).toHaveLength(2));
+  expect(compared(request).at(-1)?.[0]).toMatchObject({ a: 6, b: 8 });
+  choice(t.a, 9).focus();
+  await userEvent.keyboard("{Enter}");
   await waitFor(() =>
-    expect(
-      request.mock.calls.filter(([r]) => r.method === "analysis.compare"),
-    ).toHaveLength(2),
+    expect(compared(request).at(-1)?.[0]).toMatchObject({ a: 8 }),
   );
-  const selector = screen.getByRole("combobox", { name: t.a });
-  await userEvent.click(selector);
-  await userEvent.keyboard("{Home}{ArrowDown}{Enter}");
+  choice(t.a, 5).focus();
+  await userEvent.keyboard(" ");
   await waitFor(() =>
-    expect(
-      request.mock.calls.filter(([r]) => r.method === "analysis.compare"),
-    ).toHaveLength(3),
+    expect(compared(request).at(-1)?.[0]).toMatchObject({ a: 4 }),
   );
 });
+it("says an incomparable pair cannot be compared and leaves the list to choose another", async () => {
+  const request = bridge("compare-error");
+  mount(request);
+  await open();
+  expect(
+    await screen.findByRole("heading", { name: t.incomparable }),
+  ).toBeTruthy();
+  const before = compared(request).length;
+  await userEvent.click(choice(t.a, 9));
+  await waitFor(() => expect(compared(request).length).toBeGreaterThan(before));
+});
 it.each([
-  ["compare-error", t.incomparable, t.back],
-  ["compare-timeout", t.timeout, t.reopen],
-  ["compare-cancelled", t.cancelled, t.reopen],
+  ["compare-timeout", t.timeout],
+  ["compare-cancelled", t.cancelled],
 ])(
   "renders approved %s and retries invalid sessions with the same pair on a new token",
-  async (scene, title, button) => {
+  async (scene, title) => {
     const request = bridge(scene);
     mount(request);
     await open();
-    await compare();
     expect(await screen.findByRole("heading", { name: title })).toBeTruthy();
-    const first = request.mock.calls
-      .map(([r]) => r)
-      .find((r) => r.method === "analysis.compare");
-    await userEvent.click(
-      within(
-        screen
-          .getByRole("heading", { name: title })
-          .closest(".v-an-notice") as HTMLElement,
-      ).getByRole("button", { name: button }),
+    const first = compared(request)[0][0];
+    await userEvent.click(screen.getByRole("button", { name: t.reopen }));
+    await screen.findByRole("img", { name: t.speed });
+    const calls = compared(request).map(([r]) => r);
+    expect(calls).toHaveLength(2);
+    expect(calls[1]).toMatchObject({
+      a: first?.method === "analysis.compare" ? first.a : -1,
+      b: first?.method === "analysis.compare" ? first.b : -1,
+    });
+    expect((calls[1] as { session: string }).session).not.toBe(
+      (calls[0] as { session: string }).session,
     );
-    if (button === t.back)
-      expect(screen.getByText("Detalle técnico de la grabación")).toBeTruthy();
-    else {
-      await screen.findByRole("img", { name: t.speed });
-      const calls = request.mock.calls
-        .map(([r]) => r)
-        .filter((r) => r.method === "analysis.compare");
-      expect(calls).toHaveLength(2);
-      expect(calls[1]).toMatchObject({
-        a: first?.method === "analysis.compare" ? first.a : -1,
-        b: first?.method === "analysis.compare" ? first.b : -1,
-      });
-      expect(calls[1].session).not.toBe(calls[0].session);
-    }
   },
 );
 it("keeps the old result while changing a pending pair, cancels and reopens silently", async () => {
   const request = bridge("compare-loading");
   mount(request);
   await open();
-  await compare();
   await screen.findByRole("img", { name: t.speed });
   await userEvent.click(screen.getByRole("button", { name: t.swap }));
   await screen.findByRole("status", { name: t.updating });
@@ -251,7 +235,7 @@ it("keeps the old result while changing a pending pair, cancels and reopens sile
     ).toHaveLength(2),
   );
   expect(screen.queryByRole("heading", { name: t.cancelled })).toBeNull();
-  expect(document.querySelector(".v-an-traces[data-updating]")).toBeTruthy();
+  expect(document.querySelector(".h-an-traces[data-updating]")).toBeTruthy();
   const calls = request.mock.calls
     .map(([r]) => r)
     .filter((r) => r.method === "analysis.compare");
@@ -271,6 +255,7 @@ it("keeps the old result while changing a pending pair, cancels and reopens sile
   ).toBeTruthy();
 });
 it("retries Busy with a wait on one reader lane and cancels on unmount", async () => {
+  vi.useFakeTimers();
   const real = bridge();
   let busy = true;
   const request = vi.fn((r: AnalysisRequest) =>
@@ -279,40 +264,20 @@ it("retries Busy with a wait on one reader lane and cancels on unmount", async (
       : real(r),
   );
   const ui = mount(request);
-  await open();
-  vi.useFakeTimers();
-  act(() => {
-    screen.getByRole("button", { name: t.compare }).click();
-  });
-  await act(async () => {
-    await Promise.resolve();
-  });
-  expect(
-    request.mock.calls.filter(([r]) => r.method === "analysis.compare"),
-  ).toHaveLength(1);
+  const attempts = () =>
+    request.mock.calls.filter(([r]) => r.method === "analysis.compare").length;
+  for (let i = 0; i < 10 && !attempts(); i++)
+    await act(() => vi.advanceTimersByTimeAsync(0));
+  expect(attempts()).toBe(1);
   await act(() => vi.advanceTimersByTimeAsync(499));
-  expect(
-    request.mock.calls.filter(([r]) => r.method === "analysis.compare"),
-  ).toHaveLength(1);
+  expect(attempts()).toBe(1);
   busy = false;
   await act(() => vi.advanceTimersByTimeAsync(1));
-  expect(
-    request.mock.calls.filter(([r]) => r.method === "analysis.compare"),
-  ).toHaveLength(2);
+  expect(attempts()).toBe(2);
   ui.unmount();
   expect(request).toHaveBeenLastCalledWith({ method: "analysis.cancel" });
 });
-it("quick comparison picks the two fastest timed laps; fewer than two is described and inert", async () => {
-  const request = bridge();
-  const c = new AnalysisController({ request });
-  c.load();
-  await waitFor(() => expect(c.snapshot().loading).toBe(false));
-  c.open(c.snapshot().rows[1]);
-  await waitFor(() => expect(c.snapshot().opened).toBeTruthy());
-  c.bestPair();
-  await waitFor(() => expect(c.snapshot().comparison).toBeTruthy());
-  expect(c.snapshot().pair).toEqual({ a: 6, b: 8 });
-  c.dispose();
+it("asks for another lap when there are fewer than two timed laps", async () => {
   const real = bridge();
   const short = vi.fn(async (r: AnalysisRequest) => {
     const result = await real(r);
@@ -323,10 +288,11 @@ it("quick comparison picks the two fastest timed laps; fewer than two is describ
   mount(short);
   await open();
   expect(
-    screen
-      .getByRole("button", { name: t.compare })
-      .getAttribute("aria-disabled"),
-  ).toBe("true");
+    await screen.findByRole("heading", { level: 1, name: at.needTwo }),
+  ).toBeTruthy();
+  expect(short.mock.calls.some(([r]) => r.method === "analysis.compare")).toBe(
+    false,
+  );
 });
 it("never bridges segments or missing elapsed; subtracts overlapping gaps without changing u64 strings", async () => {
   const points = [
@@ -428,57 +394,51 @@ it("cuts the delta line where the distance goes back, without shading it as a ga
   ];
   const path = tracePath(retreat, axis, (n) => n);
   expect(path.match(/M/g)).toHaveLength(2);
-  expect(path).toContain("M352.00,3.00");
-  expect(path).not.toContain("L352.00,3.00");
+  expect(path).toContain("M325.00,3.00");
+  expect(path).not.toContain("L325.00,3.00");
   const monotone = retreat.map((p) => ({ ...p, segment: 0 }));
   expect(tracePath(monotone, axis, (n) => n).match(/M/g)).toHaveLength(1);
 });
-it("explains the unavailable quick comparison without removing it from keyboard order", async () => {
-  const c = new AnalysisController({ request: bridge() });
-  render(<CompareAction state={c.snapshot()} controller={c} quick />);
-  const button = screen.getByRole("button", { name: t.quick });
-  expect(button.getAttribute("aria-disabled")).toBe("true");
-  expect(button.hasAttribute("disabled")).toBe(false);
-  expect(
-    document.getElementById(button.getAttribute("aria-describedby") ?? "")
-      ?.textContent,
-  ).toBe(t.quickHelp);
-  button.focus();
-  await userEvent.keyboard("{Enter} ");
-  expect(document.activeElement).toBe(button);
-  expect(c.snapshot().compareView).toBeUndefined();
-  c.dispose();
-});
-it("shows the known pair while initially loading and never labels a failed new pair with the previous result", async () => {
+it("keeps the chosen pair while loading and never shows the previous result for a failed pair", async () => {
   const c = new AnalysisController({ request: bridge() });
   c.load();
   await waitFor(() => expect(c.snapshot().loading).toBe(false));
   c.open(c.snapshot().rows[1]);
   await waitFor(() => expect(c.snapshot().opened).toBeTruthy());
-  const rail = render(
-    <ComparisonRail
-      state={{ ...c.snapshot(), pair: { a: 8, b: 6 }, comparing: true }}
-    />,
+  const view = (state: ReturnType<typeof c.snapshot>) => (
+    <TooltipProvider>
+      <Comparison state={state} updates={() => {}} timeZone="UTC" />
+    </TooltipProvider>
   );
-  expect(screen.getByText(t.line(t.a, 9))).toBeTruthy();
-  expect(screen.getByText(t.line(t.b, 7))).toBeTruthy();
-  expect(screen.getAllByText(t.loading)).toHaveLength(2);
+  const ui = render(
+    view({ ...c.snapshot(), pair: { a: 8, b: 6 }, comparing: true }),
+  );
+  const pressed = (side: string, lap: number) =>
+    screen
+      .getByRole("button", { name: t.select(side, lap) })
+      .getAttribute("aria-pressed");
+  expect(pressed(t.a, 9)).toBe("true");
+  expect(pressed(t.b, 7)).toBe("true");
+  expect(
+    screen.getByRole("heading", { level: 1, name: t.loading }),
+  ).toBeTruthy();
   c.compare();
   await waitFor(() => expect(c.snapshot().comparison).toBeTruthy());
-  rail.rerender(
-    <ComparisonRail
-      state={{
-        ...c.snapshot(),
-        pair: { a: 6, b: 8 },
-        compareError: "analysisTimeout",
-        comparing: false,
-      }}
-    />,
+  ui.rerender(
+    view({
+      ...c.snapshot(),
+      pair: { a: 6, b: 8 },
+      compareError: "analysisTimeout",
+      comparing: false,
+    }),
   );
-  expect(screen.getByText(t.line(t.a, 7))).toBeTruthy();
-  expect(screen.getByText(t.line(t.b, 9))).toBeTruthy();
-  expect(screen.queryByText(t.line(t.a, 13))).toBeNull();
-  expect(screen.getAllByText(t.noDelta)).toHaveLength(2);
+  expect(pressed(t.a, 7)).toBe("true");
+  expect(pressed(t.b, 9)).toBe("true");
+  expect(
+    screen.getByRole("heading", { level: 1, name: t.noHeadline }),
+  ).toBeTruthy();
+  expect(screen.queryByRole("img", { name: t.speed })).toBeNull();
+  expect(screen.queryByRole("button", { name: /km.*s$/ })).toBeNull();
   c.dispose();
 });
 it("waits for both the abandoned reader and cancel acknowledgement before reopening, ignoring a late result", async () => {
@@ -527,9 +487,8 @@ it("waits for both the abandoned reader and cancel acknowledgement before reopen
 });
 
 it("exposes every trace value to keyboard and table, centers a 250 m window and resets the whole lap", async () => {
-  mount(bridge(), true);
+  mount();
   await open();
-  await compare();
   const slider = await screen.findByRole("slider", { name: t.cursor });
   expect(slider.getAttribute("aria-valuetext")).toContain("Velocidad A");
   expect(slider.getAttribute("aria-valuetext")).toContain("Freno B");
@@ -549,8 +508,11 @@ it("exposes every trace value to keyboard and table, centers a 250 m window and 
   expect(slider.parentElement?.hasAttribute("data-cursor-dismissed")).toBe(
     false,
   );
-  const choices = screen.getAllByRole("button", { name: /km.*s$/ });
-  expect(choices).toHaveLength(3);
+  const choices = within(
+    screen.getByRole("region", { name: t.changes }),
+  ).getAllByRole("button");
+  expect(choices.length).toBeGreaterThanOrEqual(3);
+  for (const item of choices) expect(item.textContent).toMatch(/km.*s$/);
   await userEvent.click(choices[0]);
   const from = Number(slider.getAttribute("min"));
   expect(Number(slider.getAttribute("max")) - from).toBe(250);
@@ -619,7 +581,6 @@ it("exposes gap coordinates and dash meanings outside SVG, with native keyboard 
   mount();
   await open();
   await userEvent.click(screen.getByRole("button", { name: t.select(t.a, 5) }));
-  await compare();
   const slider = await screen.findByRole("slider", { name: t.cursor });
   expect(
     await screen.findByText("Sin datos entre 2 323 m y 2 520 m en A"),
@@ -737,7 +698,6 @@ it.each(["unmount", "cancel"])(
     const h = controlledAnalysisHost();
     const ui = mount(h.request);
     await open();
-    await compare();
     await waitFor(() => expect(h.pending()).toBe(true));
     const session = h.sessions[0];
     expect(session).toBeTruthy();
@@ -763,7 +723,6 @@ it.each(["unmount", "cancel"])(
     const h = controlledAnalysisHost(true);
     const ui = mount(h.request);
     await open();
-    await compare();
     await waitFor(() => expect(h.pending()).toBe(true));
     if (action === "unmount") ui.unmount();
     else
@@ -786,7 +745,6 @@ it.each(["analysisCancelled", "analysisTimeout"] as const)(
     const h = controlledAnalysisHost();
     mount(h.request);
     await open();
-    await compare();
     await waitFor(() => expect(h.pending()).toBe(true));
     const old = h.sessions[0];
     act(() => h.fail(kind));
@@ -868,4 +826,55 @@ it("forgets a session the host no longer recognizes before returning to the list
   c.dispose();
   await nextTurn();
   expect(h.outstanding.size).toBe(0);
+});
+it("opens with a sentence that says where you lose, from the worst 250 m", async () => {
+  const request = bridge();
+  mount(request);
+  await open();
+  await screen.findByRole("img", { name: t.speed });
+  const title = screen.getByRole("heading", { level: 1 }).textContent ?? "";
+  expect(title).toMatch(
+    /^Pierdes \d+,\d{2} s entre \d+,\d{2} y \d+,\d{2} km$|^No pierdes/,
+  );
+});
+it("keeps A and B when you go to Grabaciones and come back", async () => {
+  const request = bridge();
+  mount(request);
+  await open();
+  await screen.findByRole("img", { name: t.speed });
+  await userEvent.click(choice(t.a, 5));
+  await waitFor(() =>
+    expect(compared(request).at(-1)?.[0]).toMatchObject({ a: 4 }),
+  );
+  await userEvent.click(screen.getByRole("tab", { name: "Grabaciones" }));
+  await screen.findByRole("columnheader", { name: at.state });
+  await userEvent.click(screen.getByRole("tab", { name: "Vueltas" }));
+  await waitFor(() =>
+    expect(choice(t.a, 5).getAttribute("aria-pressed")).toBe("true"),
+  );
+  await waitFor(() =>
+    expect(compared(request).at(-1)?.[0]).toMatchObject({ a: 4, b: 6 }),
+  );
+});
+it("changes recording from the header menu and offers the whole list", async () => {
+  const request = bridge();
+  mount(request);
+  await open();
+  await userEvent.click(screen.getByRole("button", { name: /18:42|Hoy|Spa/ }));
+  const items = await screen.findAllByRole("menuitem");
+  await userEvent.click(items[2]);
+  await waitFor(() =>
+    expect(
+      request.mock.calls.filter(([r]) => r.method === "analysis.open"),
+    ).toHaveLength(2),
+  );
+  await userEvent.click(
+    await screen.findByRole("button", { name: /Ayer|Hoy|\d/, expanded: false }),
+  );
+  await userEvent.click(await screen.findByRole("menuitem", { name: at.all }));
+  expect(
+    screen
+      .getByRole("tab", { name: "Grabaciones" })
+      .getAttribute("aria-selected"),
+  ).toBe("true");
 });

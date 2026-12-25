@@ -69,25 +69,14 @@ const handler = vi.fn();
 
 function renderCatalog(state: AnalysisSnapshot) {
   return render(
-    <AnalysisCatalog
-      state={state}
-      enabled
-      settings={handler}
-      clock={clock}
-      timeZone={timeZone}
-    />,
+    <AnalysisCatalog state={state} clock={clock} timeZone={timeZone} />,
   );
 }
 
 function renderLaps(state: AnalysisSnapshot) {
   return render(
     <TooltipProvider>
-      <AnalysisLaps
-        state={state}
-        updates={handler}
-        clock={clock}
-        timeZone={timeZone}
-      />
+      <AnalysisLaps state={state} clock={clock} timeZone={timeZone} />
     </TooltipProvider>,
   );
 }
@@ -115,10 +104,10 @@ it("shows the latest session identity but uses the older session's faster offici
   }
   const { unmount } = renderCatalog(state);
   const row = screen.getByRole("button", {
-    name: /Spa.*Porsche.*GT3.*\+1 sesión$/,
+    name: /^Ver Spa, Porsche.*GT3, \+1 sesión/,
   });
-  expect(row.getAttribute("aria-description")).toContain("1 sesión más");
-  expect(within(row).getByText("+1 sesión").getAttribute("title")).toContain(
+  const cells = row.closest("tr") as HTMLTableRowElement;
+  expect(within(cells).getByText("+1 sesión").getAttribute("title")).toContain(
     "1 sesión más",
   );
   expect(screen.queryByText("Monza")).toBeNull();
@@ -164,7 +153,7 @@ it("preserves the v1 catalog and flat detail with unidentified names and approxi
   expect(table.tBodies[0].querySelector('[scope="rowgroup"]')).toBeNull();
   expect(
     screen.getByRole("heading", {
-      name: "Circuito sin identificar · Coche sin identificar",
+      name: "Circuito sin identificar, Coche sin identificar",
     }),
   ).toBeTruthy();
   expect(table.caption?.textContent).toContain(
@@ -198,17 +187,12 @@ it("groups crossings by the reply indices and omits the approximate note for off
   opened.laps.push({ ...opened.laps[0], index: 9, lap: 9, session: null });
   render(
     <TooltipProvider>
-      <AnalysisLaps
-        state={state}
-        updates={handler}
-        clock={clock}
-        timeZone={timeZone}
-      />
+      <AnalysisLaps state={state} clock={clock} timeZone={timeZone} />
     </TooltipProvider>,
   );
   const table = screen.getByRole("table") as HTMLTableElement;
   expect(
-    screen.getByRole("heading", { name: "Spa · Porsche 911 GT3 R · GT3" }),
+    screen.getByRole("heading", { name: "Spa, Porsche 911 GT3 R, GT3" }),
   ).toBeTruthy();
   expect(screen.getAllByText(/Warm-up/).length).toBeGreaterThan(0);
   const groups = [...table.tBodies];
@@ -234,17 +218,12 @@ it("keeps session identities in the groups when the circuit differs", () => {
   opened.sessions[1].trackName = "Monza";
   render(
     <TooltipProvider>
-      <AnalysisLaps
-        state={state}
-        updates={handler}
-        clock={clock}
-        timeZone={timeZone}
-      />
+      <AnalysisLaps state={state} clock={clock} timeZone={timeZone} />
     </TooltipProvider>,
   );
   const headers = screen
     .getByRole("table")
-    .querySelectorAll('th[scope="rowgroup"][colspan="12"]');
+    .querySelectorAll('th[scope="rowgroup"][colspan="11"]');
   expect(headers[0]?.textContent).toContain("Spa · Porsche 911 GT3 R · GT3");
   expect(headers[1]?.textContent).toContain("Monza · Porsche 911 GT3 R · GT3");
 });
@@ -301,7 +280,7 @@ it("uses the latest date for identity and preserves original session indices for
   ).toBeTruthy();
   unmount();
   renderLaps(state);
-  expect(screen.getByRole("heading", { name: /Spa · Porsche/ })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: /Spa, Porsche/ })).toBeTruthy();
   const table = screen.getByRole("table") as HTMLTableElement;
   const [recent, older] = table.tBodies;
   expect(recent.textContent).toContain("Carrera");

@@ -1,29 +1,17 @@
 import type { SectorsWhy } from "../app/analysis-sectors";
-import { decimal, deltaTime, lapTime, analysisText as t } from "./analysis.es";
+import { comma, decimal, analysisText as t } from "./analysis.es";
 export const comparisonText = {
-  tab: "Comparar",
   crossSession: (a: string, b: string) => `${a} (A) / ${b} (B)`,
-  title: "Comparar vueltas",
-  compare: "Comparar A y B",
-  selectFirst: "Elige A y B en Vueltas para compararlas",
-  choices: "Comparar",
   a: "A",
   b: "B",
   swap: "Intercambiar A y B",
   swapSymbol: "⇅",
-  select: (side: string, lap: number) => `Seleccionar ${side}: vuelta ${lap}`,
+  select: (side: string, lap: number) => `Vuelta ${lap} como ${side}`,
   unavailable: "Esta vuelta está incompleta o sin cerrar",
-  quick: "Mi mejor contra la segunda mejor",
-  quickInfo:
-    "A es la vuelta que quieres mejorar; B, la referencia. Lo normal es poner tu mejor vuelta como B.",
-  selectionHelp:
-    "Marca A (la que analizas) y B (la referencia) y pulsa Comparar",
-  quickHelp:
-    "Necesitas dos vueltas completas con tiempo para usar esta comparación",
-  back: "Volver a Vueltas",
+  back: "Volver a la lista",
   reopen: "Reabrir y comparar",
   incomparable: "Estas vueltas no se pueden comparar",
-  incomparableHelp: "Elige otras dos vueltas de esta grabación",
+  incomparableHelp: "Elige otras dos vueltas de la lista",
   cancelled: "La comparación se ha cancelado",
   cancelledHelp: "Reabre la grabación para volver a comparar estas vueltas",
   timeout: "La comparación ha tardado demasiado",
@@ -37,7 +25,10 @@ export const comparisonText = {
   throttle: "Acelerador",
   brake: "Freno",
   delta: "Diferencia A−B",
-  positive: "s · + A pierde",
+  deltaShort: "Diferencia",
+  positive: "s, + A pierde",
+  timeAxis:
+    "«Tiempo» pone las trazas sobre el tiempo de cada vuelta; la diferencia se sigue calculando por distancia.",
   noData: "sin datos",
   gapNotice: (from: number, to: number, side: string) =>
     `Sin datos entre ${metres(from)} y ${metres(to)} en ${side}`,
@@ -57,19 +48,19 @@ export const comparisonText = {
   cursor: "Explorar todos los valores de A y B",
   cursorHelp: "Usa las flechas izquierda y derecha para recorrer las trazas.",
   changes: "Dónde cambia más",
-  whole: "Ver vuelta entera",
-  changesHelp:
-    "Tramos de 250 m con más diferencia. Pulsa uno para centrar las trazas. Los nombres de curva llegarán con el mapa.",
-  summary: "Resumen",
-  difference: "Diferencia",
-  slower: "A es más lenta que B.",
-  faster: "A es más rápida que B.",
-  equal: "A y B tienen el mismo tiempo aproximado.",
-  how: "Cómo leerlo",
-  legend:
-    "Línea continua carmín: A. Línea discontinua gris: B. Las dos se alinean por la distancia recorrida en la vuelta.",
-  timeHelp:
-    "«Tiempo» pone las trazas sobre el tiempo de cada vuelta; la diferencia se sigue calculando por distancia.",
+  whole: "Ver entera",
+  interval: "Tramos de 250 m. Pulsa uno para verlo de cerca.",
+  lapLine: (lap?: number) => `Vuelta ${lap ?? t.dash}`,
+  losesAt: (time: string, where: string) => `Pierdes ${time} ${where}`,
+  between: (from: string, to: string) => `entre ${from} y ${to} km`,
+  noLoss: "No pierdes tiempo en ningún tramo",
+  noHeadline: "No se puede saber dónde pierdes",
+  totals: (a: number, b: number, best: boolean, diff: string) =>
+    `Vuelta ${a} contra ${best ? `tu mejor, la ${b}` : `la ${b}`}: ${diff}.`,
+  slowerBy: (time: string) => `${time} más lenta en total`,
+  fasterBy: (time: string) => `${time} más rápida en total`,
+  sameTime: "igual en total",
+  minus: "A−B",
   bySector: "Por sector",
   sectorTable: "Tiempo de A y B en cada sector y diferencia A−B",
   recordingWithoutSectors:
@@ -87,27 +78,19 @@ export const comparisonText = {
     })[why],
   noneHaveSectors: "Ninguna de las dos vueltas tiene sectores.",
   sectorsHelp:
-    "Los sectores solo van en números: todavía no sabemos en qué punto de la pista empieza cada uno, así que no se marcan en las gráficas.",
+    "Los sectores solo van en números: todavía no sabemos en qué punto de la pista empieza cada uno.",
   line: (side: string, lap?: number) => `${side} · vuelta ${lap ?? t.dash}`,
-  lapOption: (
-    lap: number,
-    ms: number | null,
-    gap: boolean,
-    delta: number | null,
-    official = false,
-  ) =>
-    `Vuelta ${lap}${gap ? "\nsin tiempo · con huecos" : ` · ${lapTime(ms, official)}${delta === 0 ? "\ntu mejor vuelta" : delta === null ? "" : `\n${deltaTime(delta)}`}`}`,
 };
 export const metres = (n: number) =>
   `${n.toLocaleString("es-ES", { maximumFractionDigits: 0, useGrouping: "always" }).replaceAll(".", " ")} m`;
 export const axisLabel = (n: number, time: boolean) =>
   time ? `${decimal(n)} s` : n >= 1000 ? `${decimal(n / 1000)} km` : metres(n);
 export const seconds = (n: number | null | undefined) =>
-  n == null ? t.dash : `${n >= 0 ? "+" : ""}${n.toFixed(3)} s`;
+  n == null ? t.dash : `${n >= 0 ? "+" : ""}${comma(n, 3)} s`;
 export const compareValue = (n: number | null | undefined, unit: string) =>
   n == null ? t.dash : `${decimal(n)} ${unit}`;
 export const distanceInterval = (from: number, to: number) =>
   `${(from / 1000).toLocaleString("es-ES", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} – ${(to / 1000).toLocaleString("es-ES", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} km`;
 
 export const changeSeconds = (n: number) =>
-  `${n < 0 ? "−" : "+"}${Math.abs(n).toFixed(2)} s`;
+  `${n < 0 ? "−" : "+"}${comma(Math.abs(n), 2)} s`;

@@ -19,6 +19,7 @@ import (
 	"vantare/core/internal/hubhost/module"
 	"vantare/core/internal/hubhost/notifications"
 	"vantare/core/internal/hubhost/onboarding"
+	"vantare/core/internal/hubhost/photos"
 	"vantare/core/internal/hubhost/pilot"
 	"vantare/core/internal/hubhost/preview"
 	"vantare/core/internal/hubhost/privacy"
@@ -48,7 +49,7 @@ func assemble(args hubhost.Args, directory, channel string, confirm hubhost.Conf
 	if err := os.MkdirAll(env.DataDir, 0o755); err != nil {
 		return hubhost.Assembly{}, err
 	}
-	link, photos, err := openLink(args.Pipe, directory)
+	link, feed, err := openLink(args.Pipe, directory)
 	if err != nil {
 		return hubhost.Assembly{}, err
 	}
@@ -74,11 +75,12 @@ func assemble(args hubhost.Args, directory, channel string, confirm hubhost.Conf
 		calendar.New(calendar.Options{Base: env.DataDir, Layout: env.Layout, NotificationsEnabled: config.NotificationsEnabled,
 			Launcher: resident.ForCalendar(apps, link.AccountObservation)}),
 		&diagnostics.Module{Protected: func() bool { return config.View().Protected }},
-		&home.Module{Reader: home.Reader{Launcher: env.Launcher, Layout: env.Layout, Version: services.Version, Document: layout}, Photos: photos},
+		&home.Module{Reader: home.Reader{Launcher: env.Launcher, Layout: env.Layout, Version: services.Version, Document: layout}, Photos: feed},
 		apps,
 		resident,
 		notifications.Module{},
 		first,
+		photos.New(env.Launcher),
 		profile,
 		&preview.Module{
 			Studio:   editor,

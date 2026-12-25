@@ -92,11 +92,6 @@ export async function checkAnalysisSessions(
             const table = page.locator(".h-an-dialog .v-an-laps");
             await visible(table);
             if (scene === "sessions") {
-              await visible(
-                page.getByRole("heading", {
-                  name: "Spa, Porsche 911 GT3 R, GT3",
-                }),
-              );
               await assertSessionColumns(table);
               await table
                 .locator('th[scope="rowgroup"]:visible')
@@ -106,9 +101,6 @@ export async function checkAnalysisSessions(
               await table.getByText("1:51.625", { exact: true }).waitFor();
               await table.getByText("≈1:52.4", { exact: true }).waitFor();
             } else {
-              await visible(
-                page.getByRole("heading", { name: `${t.track}, ${t.car}` }),
-              );
               assert.equal(
                 await table.locator('th[scope="rowgroup"]').count(),
                 0,

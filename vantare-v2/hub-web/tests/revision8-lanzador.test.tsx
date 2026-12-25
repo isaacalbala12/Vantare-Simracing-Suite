@@ -24,6 +24,7 @@ import { Client } from "../src/renderer/bridge/client";
 import { actionText } from "../src/renderer/i18n/launcher-actions";
 import { profileText as text } from "../src/renderer/i18n/profile-editor";
 import LauncherEntry from "../src/renderer/screens/launcher/entry";
+import { launcherSelectionKey } from "../src/renderer/screens/launcher/state";
 import {
   ToastProvider,
   ToastViewport,
@@ -46,6 +47,12 @@ afterEach(() => {
   vi.unstubAllGlobals();
   window.history.replaceState(null, "", "/");
 });
+// Se llega a la ficha de un perfil, no al resumen (cualquier selección vale: si
+// no existe, la ficha enseña el favorito).
+function chosen(cache: QueryClient) {
+  cache.setQueryData(launcherSelectionKey, "abierto");
+  return cache;
+}
 function Screens() {
   const [visible, setVisible] = useState(true);
   return (
@@ -67,7 +74,7 @@ it.each([false, true])(
     const requests = vi.spyOn(Client.prototype, "request");
     window.history.replaceState(null, "", "/?escena=launcher-editor-ready");
     render(
-      <QueryClientProvider client={new QueryClient()}>
+      <QueryClientProvider client={chosen(new QueryClient())}>
         <HostProvider>
           <CSPProvider disableStyleElements>
             <ToastProvider>

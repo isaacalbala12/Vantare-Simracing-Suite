@@ -22,6 +22,7 @@ import {
 } from "../../ui/launcher/ProfileActions";
 import { LauncherOptions } from "../../ui/launcher/ProfileOptions";
 import { LauncherProfiles, ProfileList } from "../../ui/launcher/Profiles";
+import { LauncherSummary } from "../../ui/launcher/Summary";
 import { snapshot, useProfileEditorState } from "./editor-state";
 import { ProfileEditor } from "./ProfileEditor";
 import { useProfileAction } from "./profile-actions";
@@ -53,7 +54,10 @@ export function Launcher({
   control,
   removal,
   status,
+  summary = false,
 }: {
+  /** Las tarjetas de todos los perfiles en vez de la ficha de uno. */
+  summary?: boolean;
   status?: ResidentView;
   control?: ResidentControlController;
   removal: ResidentRemovalController;
@@ -341,7 +345,19 @@ export function Launcher({
     ) : (
       <Skeleton label={text.loading} />
     );
-  return (
+  function select(id: string) {
+    if (!card.dirty) return setSelected(id);
+    if (id === inlineId) return;
+    next.current = id;
+    editor.close();
+  }
+  function open(id: string) {
+    select(id);
+    editor.setTab("profiles");
+  }
+  const favorite =
+    view.profiles.find((item) => item.favorite) ?? view.profiles[0];
+  const feedback = (
     <>
       {action.failure && (
         <ProfileActionFeedback
@@ -353,6 +369,69 @@ export function Launcher({
         />
       )}
       <RemovalFeedback control={removal} />
+    </>
+  );
+  const removalDialog = (
+    <CheckedRemovalDialog
+      name={removing?.profile.name}
+      target={removing?.target}
+      control={removal}
+      onClose={() => {
+        setRemoving(undefined);
+        removal.dismiss();
+      }}
+    />
+  );
+  if (summary)
+    return (
+      <>
+        {card.saver}
+        <LauncherSummary
+          headingRef={heading}
+          view={view}
+          disabled={pending || action.pending || view.running}
+          notices={
+            <>
+              {feedback}
+              {error && (
+                <Callout
+                  tone="err"
+                  title={error}
+                  actions={
+                    <Button disabled={pending} onClick={() => void reload()}>
+                      {text.reload}
+                    </Button>
+                  }
+                />
+              )}
+              {view.protected && <Callout tone="warn" title={text.protected} />}
+            </>
+          }
+          launch={
+            favorite && {
+              profile: favorite,
+              disabled:
+                !!control?.busy ||
+                !favorite.launchable ||
+                view.protected ||
+                view.running ||
+                pending,
+              run: () => {
+                open(favorite.id);
+                void launch(favorite);
+              },
+            }
+          }
+          onOpen={open}
+          onAction={profileAction}
+          onNew={() => void openEditor(null)}
+        />
+        {removalDialog}
+      </>
+    );
+  return (
+    <>
+      {feedback}
       {card.saver}
       <LauncherProfiles
         steps={card.render}
@@ -381,11 +460,10 @@ export function Launcher({
         accepted={accepted}
         control={control}
         onAction={profileAction}
-        onSelect={(id) => {
-          if (!card.dirty) return setSelected(id);
-          if (id === inlineId) return;
-          next.current = id;
-          editor.close();
+        onSelect={select}
+        onBack={() => {
+          setSelected("");
+          editor.setTab("summary");
         }}
         onEdit={(id) => void openEditor(id)}
         onNew={() => void openEditor(null)}
@@ -393,15 +471,7 @@ export function Launcher({
         onLaunch={(profile) => void launch(profile)}
         onReload={() => void reload()}
       />
-      <CheckedRemovalDialog
-        name={removing?.profile.name}
-        target={removing?.target}
-        control={removal}
-        onClose={() => {
-          setRemoving(undefined);
-          removal.dismiss();
-        }}
-      />
+      {removalDialog}
     </>
   );
 }

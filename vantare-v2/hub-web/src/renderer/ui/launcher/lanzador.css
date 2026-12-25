@@ -475,3 +475,81 @@
 .v-launcher-grip::before {
   content: "⠿";
 }
+
+/* resumen: una tarjeta con foto por perfil */
+.v-launcher-summary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.v-launcher-summary li {
+  position: relative;
+  min-width: 0;
+}
+.h .v-launcher-summary-open {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+.v-launcher-summary-photo {
+  position: relative;
+  isolation: isolate;
+  display: block;
+  height: clamp(120px, 27vh, 270px);
+  margin-bottom: 10px;
+}
+.v-launcher-summary-photo .h-foto {
+  border-radius: var(--h-radius-panel);
+}
+.v-launcher-summary-photo .h-foto-velo {
+  display: none;
+}
+/* Sin foto, el perfil se reconoce por el color y el dibujo de su programa. */
+.v-launcher-summary-photo[data-tint] .h-foto {
+  --h-foto-color: var(--app-color);
+}
+.v-launcher-summary-photo .v-launcher-watermark {
+  z-index: 1;
+  right: 24px;
+  height: 56%;
+  color: color-mix(in srgb, white 55%, transparent);
+  opacity: 1;
+}
+.v-launcher-summary-photo:has(img) .v-launcher-watermark {
+  display: none;
+}
+.v-launcher-summary b {
+  display: block;
+  font-size: 15px;
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+.v-launcher-summary small {
+  display: block;
+  color: var(--h-text-2);
+}
+.h .v-launcher-summary-star {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 16px;
+  background: color-mix(in srgb, black 58%, transparent);
+  color: white;
+}
+.v-launcher-summary-star[aria-pressed="true"] svg {
+  fill: currentColor;
+}

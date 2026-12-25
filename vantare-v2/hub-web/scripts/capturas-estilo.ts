@@ -113,9 +113,15 @@ const screens: Record<string, (page: Page) => Promise<void>> = {
     await page.getByRole("menu").waitFor();
   },
   "lanzador-resumen": (page) => section(page, "launcher"),
+  "lanzador-perfiles": async (page) => {
+    await section(page, "launcher");
+    await tab(page, "Perfiles");
+  },
   "lanzador-perfil": async (page) => {
     await section(page, "launcher");
     await tab(page, "Perfiles");
+    await page.locator(".v-flyout").waitFor();
+    await page.keyboard.press("Escape");
   },
   "lanzador-programas": async (page) => {
     await section(page, "launcher");
@@ -208,7 +214,9 @@ async function shoot({ theme, photos, state, screen }: Job) {
     await page.evaluate(() => document.fonts.ready.then(() => undefined));
     await page.clock.runFor(900);
     await page.mouse.move(0, 0);
-    if (screen !== "inicio-menu" && screen !== "inicio-proximas")
+    if (
+      !["inicio-menu", "inicio-proximas", "lanzador-perfiles"].includes(screen)
+    )
       await page.evaluate(() =>
         (document.activeElement as HTMLElement)?.blur(),
       );

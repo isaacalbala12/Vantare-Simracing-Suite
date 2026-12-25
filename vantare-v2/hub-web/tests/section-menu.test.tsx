@@ -76,12 +76,10 @@ it("se recorren con flechas arriba y abajo; la desactivada no se elige", async (
   await user.keyboard("{ArrowUp}{ArrowUp}");
   expect(document.activeElement).toBe(tab("general"));
 });
-it("la que tiene panel lo abre al pulsarla ya elegida, no al elegirla", async () => {
+it("la que tiene panel lo abre al pulsarla y lo cierra al volver a pulsarla", async () => {
   const user = userEvent.setup();
   render(<Screen />);
   const state = () => screen.getByRole("status").textContent;
-  await user.click(tab("general"));
-  expect(state()).toBe("cerrado");
   await user.click(tab("general"));
   expect(state()).toBe("abierto");
   expect(tab("general").getAttribute("aria-expanded")).toBe("true");

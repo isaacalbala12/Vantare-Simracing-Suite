@@ -9,6 +9,7 @@ import {
   useState,
 } from "react";
 import type { LauncherProfile } from "../../../contract/generated/contract";
+import { launcherText } from "../../i18n/launcher";
 import { actionText as text } from "../../i18n/launcher-actions";
 import { Button } from "../Button";
 import { Callout } from "../Data";
@@ -22,7 +23,9 @@ export function ProfileCardActions({
   disabled,
   canDuplicate,
   onAction,
+  onPhoto,
 }: {
+  onPhoto?: () => void;
   children: ReactElement<HTMLAttributes<HTMLElement>>;
   profile: LauncherProfile;
   triggered: boolean;
@@ -142,6 +145,17 @@ export function ProfileCardActions({
                 {item.label}
               </Menu.Item>
             ))}
+            {onPhoto && (
+              <Menu.Item
+                className="v-option"
+                onClick={() => {
+                  setOpen(false);
+                  onPhoto();
+                }}
+              >
+                {launcherText.photo}
+              </Menu.Item>
+            )}
           </Menu.Popup>
         </Menu.Positioner>
       </Menu.Portal>

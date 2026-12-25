@@ -21,6 +21,7 @@ import { Client } from "../src/renderer/bridge/client";
 import { removalText } from "../src/renderer/i18n/launcher-removal";
 import { profileText as text } from "../src/renderer/i18n/profile-editor";
 import LauncherEntry from "../src/renderer/screens/launcher/entry";
+import { launcherSelectionKey } from "../src/renderer/screens/launcher/state";
 import {
   ToastProvider,
   ToastViewport,
@@ -71,6 +72,8 @@ function mount(scene = "launcher-editor-ready") {
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
   caches.push(cache);
+  // Se llega a la ficha de un perfil, no al resumen.
+  cache.setQueryData(launcherSelectionKey, "abierto");
   render(
     <QueryClientProvider client={cache}>
       <HostProvider>

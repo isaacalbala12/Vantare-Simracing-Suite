@@ -19,6 +19,15 @@ export const launcherText = {
     "Solo lectura durante el lanzamiento. Podrás cambiar estos ajustes cuando termine.",
   title: "Lanzador",
   profilesTab: "Perfiles",
+  summaryTab: "Resumen",
+  summaryTitle: "Tus perfiles",
+  recentTab: "Últimos arranques",
+  recentEmpty: "Todavía no has lanzado ningún perfil",
+  launched: (name: string) => `«${name}» abierto`,
+  today: "Hoy",
+  yesterday: "Ayer",
+  favoriteOf: (name: string) => `Favorito: ${name}`,
+  photo: "Cambiar foto",
   heading: (name: string, apps: number) =>
     apps === 0
       ? `«${name}» todavía no abre nada.`
@@ -55,7 +64,7 @@ export const launcherText = {
   disabled: "No",
   seconds: (value: number) => `${value} s`,
   newProfile: "Nuevo perfil",
-  applications: "Aplicaciones",
+  applications: "Programas",
   addApp: "Añadir aplicación",
   wait: "espera",
   secondsUnit: "s",

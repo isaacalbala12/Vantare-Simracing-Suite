@@ -35,6 +35,7 @@ import { removalText } from "../src/renderer/i18n/launcher-removal";
 import { residentText } from "../src/renderer/i18n/launcher-resident";
 import { profileText as text } from "../src/renderer/i18n/profile-editor";
 import LauncherEntry from "../src/renderer/screens/launcher/entry";
+import { launcherSelectionKey } from "../src/renderer/screens/launcher/state";
 import {
   ToastProvider,
   ToastViewport,
@@ -99,6 +100,8 @@ function mount(scene = "launcher-editor-ready") {
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
   caches.push(cache);
+  // Se llega a la ficha de un perfil, no al resumen.
+  cache.setQueryData(launcherSelectionKey, "abierto");
   render(
     <QueryClientProvider client={cache}>
       <HostProvider>
@@ -149,7 +152,7 @@ describe("profile editor", () => {
     mount();
     const user = userEvent.setup();
     await screen.findByRole("heading", { name: /Creador de Contenido/ });
-    expect(screen.getByRole("tab", { name: "Aplicaciones" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Programas" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Editar perfil" }));
     const name = await screen.findByRole("textbox", { name: text.name });
     fireEvent.change(name, { target: { value: "Cambio con flechas" } });

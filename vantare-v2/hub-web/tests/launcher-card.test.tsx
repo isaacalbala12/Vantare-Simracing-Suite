@@ -23,6 +23,7 @@ import { Client } from "../src/renderer/bridge/client";
 import { launcherText as text } from "../src/renderer/i18n/launcher";
 import { resultsText } from "../src/renderer/i18n/launcher-results";
 import LauncherEntry from "../src/renderer/screens/launcher/entry";
+import { launcherSelectionKey } from "../src/renderer/screens/launcher/state";
 import {
   ToastProvider,
   ToastViewport,
@@ -45,6 +46,12 @@ afterEach(() => {
   vi.unstubAllGlobals();
   window.history.replaceState(null, "", "/");
 });
+// Se llega a la ficha de un perfil, no al resumen (cualquier selección vale: si
+// no existe, la ficha enseña el favorito).
+function chosen(cache: QueryClient) {
+  cache.setQueryData(launcherSelectionKey, "abierto");
+  return cache;
+}
 function Screens() {
   const [visible, setVisible] = useState(true);
   return (
@@ -60,11 +67,11 @@ function Screens() {
     </>
   );
 }
-function mount() {
+function mount(client = chosen(new QueryClient())) {
   const requests = vi.spyOn(Client.prototype, "request");
   window.history.replaceState(null, "", "/?escena=launcher-editor-ready");
   render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={client}>
       <HostProvider>
         <CSPProvider disableStyleElements>
           <ToastProvider>
@@ -137,7 +144,7 @@ it("el cambio de espera sigue al salir y volver, y «Descartar» lo deshace", as
   fireEvent.click(screen.getByRole("button", { name: "Otra sección" }));
   fireEvent.click(screen.getByRole("button", { name: "Otra sección" }));
   await waitFor(() => expect(delay().value).toBe("7"));
-  fireEvent.click(screen.getByRole("tab", { name: "Aplicaciones" }));
+  fireEvent.click(screen.getByRole("tab", { name: "Programas" }));
   expect(screen.queryByRole("alertdialog")).toBeNull();
   fireEvent.click(screen.getByRole("tab", { name: "Perfiles" }));
   await waitFor(() => expect(delay().value).toBe("7"));
@@ -153,4 +160,16 @@ it("quita una aplicación desde la ficha", async () => {
   );
   expect(names()).toHaveLength(2);
   expect(screen.getByRole("button", { name: text.save })).toBeTruthy();
+});
+
+it("entra por el resumen, abre un perfil y vuelve", async () => {
+  mount(new QueryClient());
+  const cards = await screen.findByRole("list", { name: text.yourProfiles });
+  expect(screen.queryByRole("list", { name: resultsText.steps })).toBeNull();
+  fireEvent.click(
+    within(cards).getByRole("button", { name: /^Creador de Contenido /u }),
+  );
+  await ready();
+  fireEvent.click(screen.getByRole("button", { name: text.summaryTab }));
+  await screen.findByRole("list", { name: text.yourProfiles });
 });

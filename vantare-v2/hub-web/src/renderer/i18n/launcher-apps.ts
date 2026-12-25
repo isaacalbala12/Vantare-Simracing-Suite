@@ -10,8 +10,8 @@ export const appText = {
   unsaved: "Guarda o descarta el borrador antes de cerrar la ventana.",
   method: (category: string, steam: boolean) =>
     `${category}, ${steam ? "Steam" : "Ejecutable"}`,
-  title: "Aplicaciones",
-  allFound: "Todas tus aplicaciones están en su sitio.",
+  title: "Programas",
+  allFound: "Todos tus programas están en su sitio.",
   someMissing: (name: string, rest: number) =>
     rest
       ? `${name} y ${rest} más no aparecen.`

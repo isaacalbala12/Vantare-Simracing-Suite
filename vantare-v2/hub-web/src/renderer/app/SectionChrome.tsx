@@ -1,12 +1,13 @@
 import { Tabs } from "@base-ui/react/tabs";
 import {
   createContext,
+  type Dispatch,
   Fragment,
   type ReactNode,
+  type SetStateAction,
   useContext,
   useLayoutEffect,
   useMemo,
-  useRef,
   useState,
 } from "react";
 import { createPortal } from "react-dom";
@@ -29,6 +30,7 @@ const icons: Record<string, GlyphName> = {
   calendar: "calendar",
   mine: "flag",
   events: "signpost",
+  recent: "clock",
   profiles: "folder",
   applications: "sliders-horizontal",
   studio: "layers",
@@ -69,7 +71,7 @@ const Context = createContext<
       setRailActive: (active: boolean) => void;
       setRailHidden: (hidden: boolean) => void;
       flyout: string | undefined;
-      setFlyout: (flyout: string | undefined) => void;
+      setFlyout: Dispatch<SetStateAction<string | undefined>>;
     }
   | undefined
 >(undefined);
@@ -130,12 +132,12 @@ export function SectionChrome({
     };
   }, [active, hidden, setActive, setHidden]);
   const visibleTabs = tabs?.filter((tab) => tab.visible) ?? [];
-  // Si la pestaña ya estaba elegida al apretar: con `activateOnFocus` el clic
-  // llega cuando ya lo está.
-  const pressed = useRef<boolean>(undefined);
   const { setFlyout } = targets;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: cambiar de pestaña cierra el panel.
-  useLayoutEffect(() => setFlyout(undefined), [activeTab, setFlyout]);
+  // Cambiar de pestaña cierra el panel, salvo que sea la que lo abre.
+  useLayoutEffect(
+    () => setFlyout((current) => (current === activeTab ? current : undefined)),
+    [activeTab, setFlyout],
+  );
   return (
     <>
       {targets.tabs && visibleTabs.length
@@ -183,13 +185,8 @@ export function SectionChrome({
                             ? sectionPanelId(tab.id)
                             : undefined
                         }
-                        onPointerDown={() => {
-                          pressed.current = activeTab === tab.id;
-                        }}
                         onClick={() => {
-                          const was = pressed.current ?? activeTab === tab.id;
-                          pressed.current = undefined;
-                          if (tab.flyout && was)
+                          if (tab.flyout)
                             targets.setFlyout(
                               targets.flyout === tab.id ? undefined : tab.id,
                             );

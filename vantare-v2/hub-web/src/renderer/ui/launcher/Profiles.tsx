@@ -46,7 +46,7 @@ const glyphs: Record<string, IconName> = {
   "custom:vantare": "mark",
 };
 /** El dibujo grande del fondo, con el icono de la aplicación que da el color. */
-function Watermark({ apps }: { apps: readonly string[] }) {
+export function Watermark({ apps }: { apps: readonly string[] }) {
   const glyph = profileTint(apps) && glyphs[colorApp(apps) ?? ""];
   return glyph ? (
     <span className="v-launcher-watermark" aria-hidden="true">
@@ -191,7 +191,7 @@ export function ProfileList({
     </nav>
   );
 }
-function canDuplicate(view: LauncherView, item: LauncherProfile) {
+export function canDuplicate(view: LauncherView, item: LauncherProfile) {
   return (
     view.profiles.length < launcherLimits.profiles &&
     new TextEncoder().encode(item.name + profileCopySuffix).length <=
@@ -216,7 +216,10 @@ export function LauncherProfiles({
   options,
   steps,
   cardActions,
+  onBack,
 }: {
+  /** Volver al resumen de tarjetas. */
+  onBack?: () => void;
   headingRef?: Ref<HTMLHeadingElement>;
   view: LauncherView;
   selected?: string;
@@ -367,6 +370,14 @@ export function LauncherProfiles({
         />
       </FloatingPanel>
       <Page>
+        {onBack && (
+          <div>
+            <Button size="sm" variant="ghost" onClick={onBack}>
+              <Glyph name="chevron-left" size={14} />
+              {text.summaryTab}
+            </Button>
+          </div>
+        )}
         <PageHead
           title={
             !profile

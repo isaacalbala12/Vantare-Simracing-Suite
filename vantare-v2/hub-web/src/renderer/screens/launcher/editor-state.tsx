@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import {
   createContext,
   type Dispatch,
@@ -20,6 +21,7 @@ import { profileText as text } from "../../i18n/profile-editor";
 import { useToastManager } from "../../ui/Layers";
 import { DiscardProfileDialog } from "../../ui/launcher/ProfileEditor";
 import { ProfileActionProvider } from "./profile-actions";
+import { launcherSelectionKey } from "./state";
 export interface EditorSnapshot extends ProfileEditorView {
   original: ProfileDraft;
   pending: boolean;
@@ -47,10 +49,11 @@ export function snapshot(
     stepKeys: value.draft.steps.map(() => crypto.randomUUID()),
   };
 }
+export type LauncherTab = "summary" | "profiles" | "applications" | "recent";
 const EditorContext = createContext<{
-  tab: "profiles" | "applications";
-  navigate: (tab: "profiles" | "applications") => void;
-  setTab: Dispatch<SetStateAction<"profiles" | "applications">>;
+  tab: LauncherTab;
+  navigate: (tab: LauncherTab) => void;
+  setTab: Dispatch<SetStateAction<LauncherTab>>;
   value: EditorSnapshot | null;
   set: Dispatch<SetStateAction<EditorSnapshot | null>>;
   update: (patch: Partial<ProfileDraft>) => void;
@@ -78,10 +81,13 @@ export function ProfileEditorProvider({ children }: { children: ReactNode }) {
     if (value?.unseen) set({ ...value, unseen: false, restored: true });
   }, [value, set]);
   const [confirmClose, setConfirmClose] = useState(false);
-  const [tab, setTab] = useState<"profiles" | "applications">("profiles");
-  const requestedTab = useRef<"profiles" | "applications" | undefined>(
-    undefined,
+  // Sin haber elegido perfil se entra por el resumen; si alguien pidió uno
+  // (Inicio, un aviso), por su ficha.
+  const query = useQueryClient();
+  const [tab, setTab] = useState<LauncherTab>(() =>
+    query.getQueryData(launcherSelectionKey) ? "profiles" : "summary",
   );
+  const requestedTab = useRef<LauncherTab | undefined>(undefined);
   const finishClose = () => {
     if (requestedTab.current) setTab(requestedTab.current);
     requestedTab.current = undefined;
@@ -111,7 +117,7 @@ export function ProfileEditorProvider({ children }: { children: ReactNode }) {
     if (isDirty(value)) setConfirmClose(true);
     else finishClose();
   };
-  const navigate = (target: "profiles" | "applications") => {
+  const navigate = (target: LauncherTab) => {
     if (value?.pending) return;
     // Lo cambiado en la ficha sigue ahí al volver: no hay que preguntar.
     if (!value || value.inline) {

@@ -626,13 +626,15 @@ export function CanvasStage({
             >
               {notice
                 ? t.failedShort
-                : !model.enabled
-                  ? t.readonlyShort
-                  : model.pending
-                    ? t.saving
-                    : model.snapshot.saved
-                      ? t.savedShort
-                      : ""}
+                : placing
+                  ? ""
+                  : !model.enabled
+                    ? t.readonlyShort
+                    : model.pending
+                      ? t.saving
+                      : model.snapshot.saved
+                        ? t.savedShort
+                        : ""}
             </span>
             <div className="v-studio-canvas-zoom">
               <IconButton

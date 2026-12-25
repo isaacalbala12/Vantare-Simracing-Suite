@@ -43,6 +43,7 @@ export const CHECKS_PAGINAS = [
   "checkMainScreens",
   "checkLightContrast",
   "checkStudioCanvas",
+  "checkStudioPlace",
   "checkStudioCatalogDrop",
 ] as const;
 

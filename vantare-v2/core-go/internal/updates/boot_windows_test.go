@@ -434,8 +434,8 @@ func TestReadyNeedsThisTokenAndALiveChild(t *testing.T) {
 	}
 	write(t, filepath.Join(root, "session-ready"), []byte("ccdd"))
 	alive := &child{done: make(chan struct{})}
+	start := time.Now() // antes que la cuenta atrás: si no, puede medir de menos
 	time.AfterFunc(200*time.Millisecond, func() { close(alive.done) })
-	start := time.Now()
 	if ready(root, alive, "aabb") || time.Since(start) < 200*time.Millisecond {
 		t.Fatal("no esperó a la sesión viva")
 	}

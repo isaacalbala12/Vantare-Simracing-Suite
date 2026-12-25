@@ -127,7 +127,11 @@ pub(super) fn about(kind: Kind) -> (&'static str, Category, &'static str) {
             Driving,
             "proximidad lateral spotter",
         ),
-        Kind::CarDamageVisual => ("Silueta con las zonas dañadas", Car, "golpes aerodinámica"),
+        Kind::CarDamageVisual => (
+            "Tu coche con los daños por tramos, segundos de reparación y desplegable",
+            Car,
+            "golpes aerodinámica",
+        ),
         Kind::CarDamageNumbers => (
             "Daño por zona, en porcentaje",
             Car,

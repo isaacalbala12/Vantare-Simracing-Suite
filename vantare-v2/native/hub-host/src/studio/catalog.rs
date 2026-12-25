@@ -110,7 +110,7 @@ impl WidgetKind {
             Self::Radar => ("radar", "Radar", "Pilotaje", "Coches a tu alrededor, vistos desde arriba"),
             Self::Pedals => ("pedals", "Pedales", "Pilotaje", "Acelerador, freno y embrague al instante"),
             Self::Delta => ("delta", "Delta", "Pilotaje", "Ganas o pierdes contra tu mejor vuelta"),
-            Self::CarDamageVisual => ("car-damage-visual", "Daños del coche", "Coche", "Silueta con las zonas dañadas"),
+            Self::CarDamageVisual => ("car-damage-visual", "Daños del coche", "Coche", "Tu coche con los daños por tramos, segundos de reparación y desplegable"),
             Self::InputTelemetry => ("input-telemetry", "Telemetría de entrada", "Pilotaje", "Volante y pedales superpuestos"),
             Self::MulticlassRelative => ("multiclass-relative", "Relative multiclase", "Carrera", "Relative con el color de cada clase"),
             Self::BroadcastTower => ("broadcast-tower", "Torre de posiciones", "Carrera", "Torre compacta estilo retransmisión"),

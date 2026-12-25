@@ -56,7 +56,7 @@ var metadata = map[WidgetKind]struct{ name, category, about string }{
 	Radar:              {"Radar", "Pilotaje", "Coches a tu alrededor, vistos desde arriba"},
 	Pedals:             {"Pedales", "Pilotaje", "Acelerador, freno y embrague al instante"},
 	Delta:              {"Delta", "Pilotaje", "Ganas o pierdes contra tu mejor vuelta"},
-	CarDamageVisual:    {"Daños del coche", "Coche", "Silueta con las zonas dañadas"},
+	CarDamageVisual:    {"Daños del coche", "Coche", "Tu coche con los daños por tramos, segundos de reparación y desplegable"},
 	InputTelemetry:     {"Telemetría de entrada", "Pilotaje", "Volante y pedales superpuestos"},
 	MulticlassRelative: {"Relative multiclase", "Carrera", "Relative con el color de cada clase"},
 	BroadcastTower:     {"Torre de posiciones", "Carrera", "Torre compacta estilo retransmisión"},

@@ -1150,6 +1150,9 @@ textarea.v-input:read-only {
   align-items: center;
   gap: 7px;
   height: 28px;
+  padding: 0 9px;
+  border-radius: 6px;
+  background: var(--surface-panel);
   color: var(--text-2);
   font-size: 12px;
   white-space: nowrap;

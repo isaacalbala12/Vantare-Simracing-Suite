@@ -53,7 +53,7 @@ export function SchemePicker({
     >
       {options.map((option) => (
         <Radio.Root
-          className="v-scheme-card"
+          className="v-scheme-card v-choice-key"
           key={option.value}
           value={option.value}
           aria-label={option.label}

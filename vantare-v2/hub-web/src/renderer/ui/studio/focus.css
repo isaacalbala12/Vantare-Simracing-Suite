@@ -102,10 +102,6 @@
   flex-wrap: wrap;
   gap: 2px;
 }
-.h .v-focus-filters .v-button[aria-pressed="true"] {
-  background: var(--h-muted);
-  color: var(--h-text);
-}
 .v-studio-list {
   display: flex;
   flex-direction: column;
@@ -296,10 +292,6 @@
 .v-focus-stage > header svg {
   width: 14px;
   height: 14px;
-}
-.h .v-focus-stage .v-button[aria-pressed="true"] {
-  background: var(--h-muted);
-  color: var(--h-text);
 }
 .v-focus-drawing {
   position: relative;

@@ -3,7 +3,8 @@
  * Con el tema Vantare valen exactamente lo de la maqueta; con los otros ocho
  * salen de sus propios colores (generated/tokens.css), así que los nueve temas,
  * el contraste, la letra, el tamaño y la densidad siguen funcionando.
- * Sin sombras, brillos ni degradados. `tokens.json` no se toca: es la
+ * Relieve sin brillo ni degradados: aquí se define y de aquí salen la tecla,
+ * lo hundido y la tarjeta levantada. `tokens.json` no se toca: es la
  * exportación del Hub nativo y todavía la usan las secciones sin rehacer.
  */
 :root {
@@ -33,6 +34,11 @@
   --h-radius-popup: 18px;
   --h-radius-float: 22px;
   --h-radius-pill: 999px;
+  /* tecla: la normal, y la pequeña en proporción */
+  --h-radius-key: 14px;
+  --h-radius-key-s: 10px;
+  /* la marca: arranque rápido y frenada suave */
+  --h-slide: cubic-bezier(0.2, 0.75, 0.25, 1);
   /* movimiento: abrir 200, cerrar 120, grande 300; las pestañas, al instante */
   --h-short: 120ms;
   --h-medium: 200ms;
@@ -72,6 +78,11 @@
   --h-on-select: var(--h-on-start);
   --h-switch-on: var(--h-ok);
   --h-focus: var(--text-1);
+  --h-key-primary-down: color-mix(in srgb, var(--h-start) 82%, black);
+  /* lo elegido en color (menú) se hunde sin perder el tono */
+  --h-sink-select:
+    inset 0 3px 7px color-mix(in srgb, black 55%, transparent),
+    inset 0 0 0 1px color-mix(in srgb, black 25%, transparent);
 }
 [data-palette][data-scheme="dark"] {
   --h-side: var(--surface-1);
@@ -92,6 +103,31 @@
   --h-fill: 34%;
   --h-fill-icon: 54%;
   --h-fill-ink: white;
+  /* relieve: la tecla sale del color de la tarjeta y de la letra del tema */
+  --h-key-bg: color-mix(in srgb, var(--h-text) 13%, var(--h-card));
+  --h-key-hover: color-mix(in srgb, var(--h-text) 18%, var(--h-card));
+  --h-key-down: color-mix(in srgb, black 28%, var(--h-card));
+  /* lo elegido sin color (tira de iconos): más hondo que el fondo */
+  --h-press: color-mix(in srgb, black 50%, var(--h-bg));
+  --h-well: color-mix(in srgb, black 30%, var(--h-card));
+  --h-key:
+    inset 0 1px 0 color-mix(in srgb, white 15%, transparent),
+    inset 0 -2px 0 color-mix(in srgb, black 38%, transparent),
+    0 0 0 1px color-mix(in srgb, black 50%, transparent),
+    0 2px 4px color-mix(in srgb, black 60%, transparent);
+  --h-key-primary:
+    inset 0 1px 0 color-mix(in srgb, white 20%, transparent),
+    inset 0 -2px 0 color-mix(in srgb, black 36%, transparent),
+    0 0 0 1px color-mix(in srgb, black 50%, transparent),
+    0 2px 4px color-mix(in srgb, black 60%, transparent);
+  --h-sink:
+    inset 0 3px 6px color-mix(in srgb, black 65%, transparent),
+    inset 0 0 0 1px color-mix(in srgb, black 50%, transparent),
+    0 1px 0 color-mix(in srgb, white 7%, transparent);
+  --h-lift:
+    inset 0 1px 0 color-mix(in srgb, white 9%, transparent),
+    0 0 0 1px color-mix(in srgb, black 60%, transparent),
+    0 8px 20px color-mix(in srgb, black 45%, transparent);
 }
 [data-palette][data-scheme="light"] {
   --h-side: white;
@@ -111,6 +147,25 @@
   --h-fill: 30%;
   --h-fill-icon: 38%;
   --h-fill-ink: oklch(0.17 0.005 286);
+  --h-key-bg: color-mix(in srgb, var(--h-bg) 8%, white);
+  --h-key-hover: color-mix(in srgb, var(--h-bg) 45%, white);
+  --h-key-down: color-mix(in srgb, black 6%, var(--h-bg));
+  --h-press: color-mix(in srgb, black 8%, var(--h-bg));
+  --h-well: color-mix(in srgb, var(--h-bg) 35%, white);
+  --h-key:
+    inset 0 -2px 0 color-mix(in srgb, black 13%, transparent),
+    0 0 0 1px color-mix(in srgb, black 22%, transparent),
+    0 2px 3px color-mix(in srgb, black 18%, transparent);
+  --h-key-primary:
+    inset 0 1px 0 color-mix(in srgb, white 20%, transparent),
+    inset 0 -2px 0 color-mix(in srgb, black 32%, transparent),
+    0 2px 3px color-mix(in srgb, black 28%, transparent);
+  --h-sink:
+    inset 0 3px 5px color-mix(in srgb, black 18%, transparent),
+    inset 0 0 0 1px color-mix(in srgb, black 10%, transparent);
+  --h-lift:
+    0 0 0 1px color-mix(in srgb, black 11%, transparent),
+    0 4px 12px color-mix(in srgb, black 12%, transparent);
 }
 
 [data-palette="classic"] {
@@ -156,6 +211,10 @@
   --h-accent: oklch(0.577 0.2 18);
   /* el burdeos como letra no se lee sobre negro: rosa */
   --h-accent-ink: oklch(0.737 0.162 16.8);
+  --h-key-bg: oklch(0.33 0.009 268);
+  --h-key-hover: oklch(0.372 0.01 270);
+  --h-key-down: oklch(0.196 0.004 264);
+  --h-well: oklch(0.187 0.004 264);
 }
 [data-palette="vantare"][data-scheme="light"] {
   --h-bg: oklch(0.945 0.002 106);
@@ -169,6 +228,10 @@
   --h-hair: color-mix(in srgb, black 6.5%, transparent);
   --h-accent: oklch(0.496 0.17 16);
   --h-accent-ink: oklch(0.445 0.159 17.8);
+  --h-key-bg: oklch(0.988 0.002 106);
+  --h-key-hover: oklch(0.952 0.004 95);
+  --h-key-down: oklch(0.894 0.006 95);
+  --h-well: oklch(0.965 0.003 84);
 }
 
 /*
@@ -225,4 +288,38 @@
   --h-violet: oklch(0.7 0.14 300);
   --h-pink: oklch(0.7 0.14 355);
   --h-gray: oklch(0.7 0.02 286);
+}
+
+/* Barra de desplazamiento fina, la misma en todo el Hub. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--h-text-2) 55%, transparent)
+    transparent;
+}
+
+/* La marca de lo elegido (`ui/SlidingMark`): detrás de su grupo y sin tocarlo. */
+[data-slide] {
+  position: relative;
+  isolation: isolate;
+}
+.v-slide-mark {
+  position: absolute;
+  z-index: -1;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  border-radius: var(--h-radius-key-s);
+  background: var(--h-key-bg);
+  box-shadow: var(--h-key);
+  pointer-events: none;
+  visibility: hidden;
+}
+.v-slide-mark[data-on] {
+  visibility: visible;
+}
+.v-slide-mark[data-ready] {
+  transition:
+    transform var(--h-medium) var(--h-slide),
+    width var(--h-medium) var(--h-slide),
+    height var(--h-medium) var(--h-slide);
 }

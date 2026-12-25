@@ -16,9 +16,6 @@
   min-width: 0;
   gap: 4px;
 }
-.v-testing-report-kind .v-button[aria-pressed="true"] {
-  background: var(--surface-3);
-}
 .v-testing-report input.v-input {
   min-height: 38px;
 }
@@ -104,34 +101,9 @@
   height: 38px;
   font-size: 15px;
   font-weight: 600;
-  border-radius: 10px;
-  border-color: transparent;
-  background: var(--grad-button);
-  color: var(--text-on-accent);
 }
 
 /* GPUI applies disabled alpha to the painted face and the glyphs independently. */
-.v-testing-report .v-testing-report-send.v-button--primary:disabled {
-  isolation: isolate;
-  background: transparent;
-  color: color-mix(
-    in srgb,
-    var(--text-on-accent) var(--testing-disabled),
-    transparent
-  );
-  border-color: transparent;
-  box-shadow: none;
-  opacity: 1;
-}
-.v-testing-report .v-testing-report-send.v-button--primary:disabled::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  border-radius: inherit;
-  background: var(--grad-button);
-  opacity: var(--disabled-opacity);
-}
 
 /* GPUI checkbox: carmine face and ink tick. Override Testing's unqualified face. */
 .v-testing-report .v-checkbox[data-checked] {

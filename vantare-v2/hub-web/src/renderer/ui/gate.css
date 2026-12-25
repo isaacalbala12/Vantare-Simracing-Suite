@@ -86,7 +86,6 @@
 
 .v-privacy-question .v-button {
   padding-inline: 16px;
-  border-radius: var(--radius-md);
   font: 500 14px / 1.618034 var(--font-sans);
 }
 .v-privacy-question .v-button:focus-visible {
@@ -115,16 +114,4 @@
   border-color: var(--accent);
   background: var(--accent);
   color: var(--text-1);
-}
-
-/* Entrar y privacidad: botones redondos y el burdeos para seguir. */
-.v-gate .v-button,
-.v-access .v-button:not(.v-access-link),
-.v-privacy-question .v-button {
-  border-radius: var(--h-radius-pill);
-}
-.v-access .v-button--primary {
-  border-color: transparent;
-  background: var(--h-start);
-  color: var(--h-on-start);
 }

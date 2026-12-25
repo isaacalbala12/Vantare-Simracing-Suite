@@ -7,6 +7,7 @@ import type {
 import { Icon } from "../../assets/icons/Icon";
 import { studioText as t } from "../../i18n/studio";
 import { Button } from "../Button";
+import { SlidingMark } from "../SlidingMark";
 import { DisabledHint } from "./DisabledHint";
 import { useLivePhoto } from "./useLivePhoto";
 import { usePreviewPhoto } from "./usePreviewPhoto";
@@ -251,30 +252,35 @@ export function Stage({
             {actions}
             <fieldset aria-label={t.dataLabel}>
               <span>{t.dataLabel}</span>
-              <Button
-                size="sm"
-                variant="ghost"
-                aria-pressed={!live.on}
-                onClick={live.stop}
-              >
-                {t.example}
-              </Button>
-              {live.available ? (
+              <div className="v-track">
                 <Button
                   size="sm"
                   variant="ghost"
-                  aria-pressed={live.on}
-                  onClick={live.start}
+                  aria-pressed={!live.on}
+                  onClick={live.stop}
                 >
-                  {t.live}
+                  {t.example}
                 </Button>
-              ) : (
-                <DisabledHint label={item.locked ? t.lockedWidget : t.liveHelp}>
-                  <Button size="sm" variant="ghost" disabled>
+                {live.available ? (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    aria-pressed={live.on}
+                    onClick={live.start}
+                  >
                     {t.live}
                   </Button>
-                </DisabledHint>
-              )}
+                ) : (
+                  <DisabledHint
+                    label={item.locked ? t.lockedWidget : t.liveHelp}
+                  >
+                    <Button size="sm" variant="ghost" disabled>
+                      {t.live}
+                    </Button>
+                  </DisabledHint>
+                )}
+                <SlidingMark />
+              </div>
             </fieldset>
           </div>
           <span className="v-preview-live-note" role="status">

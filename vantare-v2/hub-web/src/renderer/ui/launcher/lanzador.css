@@ -89,7 +89,6 @@
 }
 .h .v-button.v-launcher-new {
   min-height: 42px;
-  border-style: dashed;
   color: var(--h-text-2);
 }
 

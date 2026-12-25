@@ -117,18 +117,23 @@
   font-weight: 500;
 }
 .v-studio-empty-quick > button {
-  border-radius: var(--radius-lg);
-  background: var(--surface-2);
-  border: 1px solid var(--edge);
+  border: 0;
+  border-radius: var(--h-radius-key);
+  background: var(--h-key-bg);
+  box-shadow: var(--h-key);
   padding: 8px;
   text-align: left;
   display: flex;
   flex-direction: column;
   gap: 7px;
   position: relative;
-  color: var(--text-1);
+  color: var(--h-text);
   cursor: pointer;
   min-width: 0;
+}
+.v-studio-empty-quick > button:active:not([aria-disabled="true"]) {
+  transform: translateY(2px);
+  box-shadow: var(--h-sink);
 }
 .v-studio-empty-quick .v-widget-preview {
   height: 92px;
@@ -156,9 +161,9 @@
   top: 14px;
   height: 26px;
   padding: 0 10px;
-  border-radius: var(--radius-pill);
-  background: var(--grad-button);
-  color: var(--text-on-accent);
+  border-radius: var(--h-radius-key-s);
+  background: var(--h-start);
+  color: var(--h-on-start);
   font-size: 12px;
   font-weight: 600;
   display: flex;
@@ -172,8 +177,7 @@
   height: 12px;
 }
 .v-studio-empty-quick button:hover {
-  border-color: var(--line-3);
-  background: var(--surface-3);
+  background: var(--h-key-hover);
 }
 .v-studio-empty-quick button:is(:hover, :focus-visible) > span {
   opacity: 1;

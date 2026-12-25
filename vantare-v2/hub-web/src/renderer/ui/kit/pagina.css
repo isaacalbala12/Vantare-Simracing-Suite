@@ -5,7 +5,6 @@
 }
 .h .v-settings-search .v-input {
   height: auto;
-  border-radius: var(--h-radius-pill);
 }
 .h-ajustes {
   width: 100%;
@@ -36,7 +35,7 @@
   border: 1px solid var(--h-border);
   border-radius: var(--h-radius-panel);
   background: var(--h-card);
-  box-shadow: none;
+  box-shadow: var(--h-lift);
 }
 .h .v-setting-group-card > :not(.v-setting-row) {
   margin: 10px 16px;

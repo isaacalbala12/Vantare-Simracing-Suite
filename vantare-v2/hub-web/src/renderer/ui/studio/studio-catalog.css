@@ -85,22 +85,12 @@
 .v-studio-catalog-categories {
   display: flex;
   flex-wrap: wrap;
-  gap: 0;
   margin: 0;
-  padding: 3px;
-  border: 1px solid var(--h-hair);
-  border-radius: var(--h-radius-pill);
-  background: var(--h-section);
 }
 .h .v-studio-catalog-categories .v-button {
   min-height: 28px;
   padding: 0 10px;
-  border: 0;
   font-size: 12px;
-}
-.h .v-studio-catalog-categories .v-button[aria-pressed="true"] {
-  background: var(--h-muted);
-  color: var(--h-text);
 }
 .v-studio-catalog-body {
   flex: 1;

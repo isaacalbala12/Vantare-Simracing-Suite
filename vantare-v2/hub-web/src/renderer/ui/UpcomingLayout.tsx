@@ -49,7 +49,7 @@ export function UpcomingLayout({
           </div>
         </div>
         <p>{text.help}</p>
-        <button type="button" onClick={onRoadmap}>
+        <button type="button" className="v-key" onClick={onRoadmap}>
           {text.roadmap}
         </button>
       </section>

@@ -97,7 +97,10 @@ export function LayoutStrip({ model }: { model: ReturnTypeOfStudioFocus }) {
         )}
       </div>
       {view && view.instances.length >= 9 && (
-        <fieldset className="v-focus-filters" aria-label={t.filterLabel}>
+        <fieldset
+          className="v-focus-filters v-track"
+          aria-label={t.filterLabel}
+        >
           {(["all", "visible", "hidden"] as const).map((value) => (
             <Button
               key={value}
@@ -112,6 +115,7 @@ export function LayoutStrip({ model }: { model: ReturnTypeOfStudioFocus }) {
               {t.filters[value]}
             </Button>
           ))}
+          <SlidingMark />
         </fieldset>
       )}
       <section className="v-studio-list" aria-label={t.title} tabIndex={-1}>
@@ -245,3 +249,4 @@ export function LayoutStrip({ model }: { model: ReturnTypeOfStudioFocus }) {
 }
 
 import { canvasText } from "../../i18n/studio-canvas";
+import { SlidingMark } from "../SlidingMark";

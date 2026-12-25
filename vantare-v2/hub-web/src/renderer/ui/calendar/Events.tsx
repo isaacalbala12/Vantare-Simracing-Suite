@@ -165,6 +165,7 @@ export function Events({
                           return (
                             <button
                               type="button"
+                              className="v-key"
                               key={at}
                               aria-pressed={on}
                               disabled={!onToggle}

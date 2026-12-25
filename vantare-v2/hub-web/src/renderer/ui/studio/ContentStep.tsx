@@ -29,6 +29,7 @@ import {
 import { ContentNumber, Group } from "./ContentControls";
 import { SessionAlertFields } from "./SessionAlertFields";
 import "./studio-content.css";
+import { SlidingMark } from "../SlidingMark";
 
 type Model = ReturnType<typeof useAppearance>;
 const defaultNameMaxChars = 16; // GPUI sessions.rs uses this fallback for a missing limit.
@@ -202,6 +203,7 @@ function TableContent({
                 {sessionNames[session]}
               </Tabs.Tab>
             ))}
+            <SlidingMark />
           </Tabs.List>
           {(Object.keys(sessionNames) as ColumnSession[]).map((session) => (
             <Tabs.Panel key={session} value={session}>

@@ -62,7 +62,7 @@ export function PerformanceLevels({
 
         return (
           <Radio.Root
-            className="v-performance-level"
+            className="v-performance-level v-choice-key"
             key={level}
             value={level}
             aria-label={t(`track.${level}`)}
@@ -89,7 +89,7 @@ export function PerformanceLevels({
       {variant !== "onboarding" && (
         <button
           type="button"
-          className="v-performance-level v-performance-custom"
+          className="v-performance-level v-performance-custom v-choice-key"
           disabled={Boolean(studioLock)}
           aria-description={studioLock}
           onClick={onStudio}

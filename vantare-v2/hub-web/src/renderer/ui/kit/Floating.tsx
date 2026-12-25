@@ -70,7 +70,7 @@ export function FloatingPanel({
               {action && (
                 <button
                   type="button"
-                  className="v-flyout-action"
+                  className="v-key v-flyout-action"
                   aria-label={action.label}
                   title={action.label}
                   onClick={action.run}

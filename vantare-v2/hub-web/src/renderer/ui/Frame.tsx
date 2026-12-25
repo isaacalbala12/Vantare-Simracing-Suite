@@ -6,6 +6,7 @@ import { Icon, type IconName } from "../assets/icons/Icon";
 import { IconButton } from "./Button";
 import "./kit/kit.css";
 import "./frame.css";
+import { SlidingMark } from "./SlidingMark";
 /** Barra de arriba: menú, atrás y adelante; estado, campana y ventana. */
 export function TitleBar({
   navigation,
@@ -265,6 +266,7 @@ export function Sidebar({
             />
           )}
         </div>
+        <SlidingMark />
       </div>
       {/* biome-ignore lint/a11y/useSemanticElements: no es un formulario; un fieldset no toca. */}
       <div
@@ -319,6 +321,7 @@ export function Sidebar({
             </div>
           )}
           <SectionTabsSlot />
+          <SlidingMark />
         </div>
         {!collapsed && (
           <div className="v-menu-footer">

@@ -3,7 +3,6 @@ import { useLayoutEffect, useRef } from "react";
 /** Lo elegido, por orden: el que abre un panel manda sobre la sección. */
 const chosen = [
   '[data-flyout-trigger][aria-expanded="true"]',
-  '[aria-expanded="true"]:not([data-flyout-trigger])',
   '[aria-current="page"]',
   '[aria-selected="true"]',
   '[aria-pressed="true"]',

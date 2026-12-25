@@ -35,10 +35,6 @@
 .v-privacy-policy .v-button {
   padding: 0 16px;
   min-height: 36px;
-  border: 0;
-  background: transparent;
-  box-shadow: none;
-  color: var(--text-1);
   font: 500 14px / 21px var(--font-sans);
 }
 .v-privacy-mail {
@@ -55,12 +51,7 @@
 .v-privacy-mail .v-button {
   width: 100%;
   min-height: 36px;
-  border: 1px solid var(--line-3);
-  border-radius: 8px;
-  background: transparent;
-  box-shadow: none;
   font: 500 14px / 1.618034 var(--font-sans);
-  color: var(--text-1);
 }
 
 .v-privacy-mail .v-button[aria-busy="true"] .v-button-label,

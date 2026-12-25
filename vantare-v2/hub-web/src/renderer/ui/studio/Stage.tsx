@@ -8,6 +8,7 @@ import { Icon } from "../../assets/icons/Icon";
 import { studioText as t } from "../../i18n/studio";
 import { Button } from "../Button";
 import { DisabledHint } from "./DisabledHint";
+import { useLivePhoto } from "./useLivePhoto";
 import { usePreviewPhoto } from "./usePreviewPhoto";
 import { VisibilityIcon, WidgetPreview } from "./Widgets";
 
@@ -28,7 +29,18 @@ export function Stage({
   onShow: () => void;
   actions?: ReactNode;
 }) {
-  const photo = usePreviewPhoto(item, view);
+  const live = useLivePhoto(item, view);
+  const example = usePreviewPhoto(item, view, true, live.on);
+  // Hasta que llega la primera en vivo se queda la de ejemplo.
+  const photo = live.photo
+    ? {
+        ...example,
+        status: "photo" as const,
+        src: live.photo.src,
+        image: live.photo,
+        retrying: false,
+      }
+    : example;
   const p = t.preview;
   const real = photo.status === "photo";
   const preparing = photo.status === "preparing";
@@ -38,13 +50,15 @@ export function Stage({
     photo.status,
   );
   const retry =
-    [
+    !live.on &&
+    ([
       "gpuUnavailable",
       "captureFailed",
       "timeout",
       "busy",
       "studioConflict",
-    ].includes(photo.status) || photo.retrying;
+    ].includes(photo.status) ||
+      photo.retrying);
   const title = preparing
     ? p.preparing
     : real
@@ -58,8 +72,13 @@ export function Stage({
             : photo.status === "busy"
               ? p.busy
               : p.drawing;
+  // En vivo no se anuncia nada en cada foto; al salir solo, lo dice su aviso.
   const announcement =
-    preparing || photo.status === "denied" || photo.status === "studioConflict"
+    live.on ||
+    live.ended ||
+    preparing ||
+    photo.status === "denied" ||
+    photo.status === "studioConflict"
       ? ""
       : real
         ? p.announcements.photo
@@ -86,26 +105,25 @@ export function Stage({
     if (real && retryFocused.current) info.current?.focus();
     if (!preparing) retryFocused.current = false;
   }, [real, preparing]);
+  const width = photo.image?.width;
+  const height = photo.image?.height;
   useEffect(() => {
     const node = fit.current;
-    if (!node || !photo.image) return;
-    const image = photo.image;
+    if (!node || !width || !height) return;
     const measure = () => {
       const box = node.getBoundingClientRect();
       setPercent(
-        Math.floor(
-          Math.min(1, box.width / image.width, box.height / image.height) * 100,
-        ),
+        Math.floor(Math.min(1, box.width / width, box.height / height) * 100),
       );
     };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(node);
     return () => observer.disconnect();
-  }, [photo.image]);
+  }, [width, height]);
   return (
     <>
-      {photo.status === "studioConflict" && (
+      {!live.on && photo.status === "studioConflict" && (
         <section
           className="v-studio-state-feedback v-preview-conflict"
           role="status"
@@ -175,12 +193,20 @@ export function Stage({
                   >
                     <div role="note">
                       <b>{p.helpTitle}</b>
-                      <p>{real ? p.photoHelp : p.drawingHelp}</p>
+                      <p>
+                        {live.photo
+                          ? p.liveHelp
+                          : real
+                            ? p.photoHelp
+                            : p.drawingHelp}
+                      </p>
                       {real && (
                         <ul>
-                          {p.photoFacts.map((fact) => (
-                            <li key={fact}>{fact}</li>
-                          ))}
+                          {(live.photo ? p.liveFacts : p.photoFacts).map(
+                            (fact) => (
+                              <li key={fact}>{fact}</li>
+                            ),
+                          )}
                         </ul>
                       )}
                     </div>
@@ -224,21 +250,46 @@ export function Stage({
             {actions}
             <fieldset aria-label={t.dataLabel}>
               <span>{t.dataLabel}</span>
-              <Button size="sm" variant="ghost" aria-pressed="true">
+              <Button
+                size="sm"
+                variant="ghost"
+                aria-pressed={!live.on}
+                onClick={live.stop}
+              >
                 {t.example}
               </Button>
-              <DisabledHint label={t.liveHelp}>
-                <Button size="sm" variant="ghost" disabled>
+              {live.available ? (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  aria-pressed={live.on}
+                  onClick={live.start}
+                >
                   {t.live}
                 </Button>
-              </DisabledHint>
+              ) : (
+                <DisabledHint label={item.locked ? t.lockedWidget : t.liveHelp}>
+                  <Button size="sm" variant="ghost" disabled>
+                    {t.live}
+                  </Button>
+                </DisabledHint>
+              )}
             </fieldset>
           </div>
+          <span className="v-preview-live-note" role="status">
+            {live.ended ? t.liveEnded[live.ended] : ""}
+          </span>
         </header>
         <div
           className="v-focus-drawing"
           role="img"
-          aria-label={shown ? p.photoLabel(name) : p.drawingLabel(name)}
+          aria-label={
+            live.photo
+              ? p.liveLabel(name)
+              : shown
+                ? p.photoLabel(name)
+                : p.drawingLabel(name)
+          }
           aria-describedby={description}
         >
           {shown && photo.image ? (
@@ -269,7 +320,7 @@ export function Stage({
           )}
         </div>
         <span className="v-sr-only" id={description}>
-          {shown ? p.photoHelp : p.drawingHelp}
+          {live.photo ? p.liveHelp : shown ? p.photoHelp : p.drawingHelp}
         </span>
         <span className="v-sr-only" role="status" aria-atomic="true">
           {announcement}

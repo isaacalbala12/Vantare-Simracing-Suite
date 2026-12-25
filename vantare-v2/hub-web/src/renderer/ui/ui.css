@@ -1001,6 +1001,13 @@ textarea.v-input:read-only {
 .v-preview-stage > header {
   z-index: 3;
 }
+/* Aviso de que «En vivo» se ha apagado solo: debajo de sus botones. */
+.v-preview-stage > header > .v-preview-live-note {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  color: var(--text-2);
+}
 .v-preview-stage > header > .v-preview-source {
   display: flex;
   align-items: center;

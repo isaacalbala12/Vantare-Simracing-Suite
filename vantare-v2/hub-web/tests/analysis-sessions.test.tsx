@@ -10,6 +10,7 @@ import { offline } from "../src/renderer/app/Host";
 import { analysisText } from "../src/renderer/i18n/analysis.es";
 import { AnalysisCatalog } from "../src/renderer/ui/analysis/Analysis";
 import { Comparison } from "../src/renderer/ui/analysis/Comparison";
+import { LapList } from "../src/renderer/ui/analysis/LapList";
 import { AnalysisLaps } from "../src/renderer/ui/analysis/RecordingDetail";
 import { TooltipProvider } from "../src/renderer/ui/Layers";
 
@@ -88,11 +89,14 @@ function expectRecordingBest(state: AnalysisSnapshot, time: string) {
     "Mejor vuelta de la grabación",
   );
   unmount();
-  renderLaps(state);
-  const best = screen.getByText(analysisText.best, { selector: "dt" });
-  expect(best.nextElementSibling?.querySelector("strong")?.textContent).toBe(
-    time,
+  // El mejor de la grabación se lee en la cabecera de la lista de vueltas.
+  render(
+    <TooltipProvider>
+      <LapList state={state} clock={clock} timeZone={timeZone} />
+    </TooltipProvider>,
   );
+  expect(screen.getByText(analysisText.bestShort(time))).toBeTruthy();
+  cleanup();
 }
 
 it("shows the latest session identity but uses the older session's faster official time in both views", () => {
@@ -145,17 +149,13 @@ it("preserves the v1 catalog and flat detail with unidentified names and approxi
   expect(screen.getByText("Coche sin identificar").tagName).toBe("EM");
   unmount();
   expectRecordingBest(state, "≈1:51.6");
+  renderLaps(state);
   expect(
     screen.getByText(analysisText.approximate, { selector: "p" }),
   ).toBeTruthy();
   const table = screen.getByRole("table") as HTMLTableElement;
   expect(table.tBodies).toHaveLength(1);
   expect(table.tBodies[0].querySelector('[scope="rowgroup"]')).toBeNull();
-  expect(
-    screen.getByRole("heading", {
-      name: "Circuito sin identificar, Coche sin identificar",
-    }),
-  ).toBeTruthy();
   expect(table.caption?.textContent).toContain(
     "Tiempos aproximados, no oficiales.",
   );
@@ -191,9 +191,6 @@ it("groups crossings by the reply indices and omits the approximate note for off
     </TooltipProvider>,
   );
   const table = screen.getByRole("table") as HTMLTableElement;
-  expect(
-    screen.getByRole("heading", { name: "Spa, Porsche 911 GT3 R, GT3" }),
-  ).toBeTruthy();
   expect(screen.getAllByText(/Warm-up/).length).toBeGreaterThan(0);
   const groups = [...table.tBodies];
   expect(groups).toHaveLength(3);
@@ -280,7 +277,6 @@ it("uses the latest date for identity and preserves original session indices for
   ).toBeTruthy();
   unmount();
   renderLaps(state);
-  expect(screen.getByRole("heading", { name: /Spa, Porsche/ })).toBeTruthy();
   const table = screen.getByRole("table") as HTMLTableElement;
   const [recent, older] = table.tBodies;
   expect(recent.textContent).toContain("Carrera");

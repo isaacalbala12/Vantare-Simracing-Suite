@@ -551,3 +551,17 @@
     inline-size: 120px;
   }
 }
+/* «Datos»: sin cajas dentro de la ventana; la tabla va sobre el fondo. */
+.h-an-dialog .v-card {
+  overflow: visible;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+.h-an-dialog :is(.v-card-header, .v-card-body) {
+  padding-inline: 0;
+  border: 0;
+}
+.h-an-dialog .v-card-header {
+  display: none;
+}

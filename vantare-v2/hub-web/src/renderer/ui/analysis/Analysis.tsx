@@ -40,8 +40,11 @@ export function AnalysisNotice({
   children,
   icon = "pulse",
   loading = false,
+  headless = false,
 }: {
   title: string;
+  /** El título ya es el de la pantalla. */
+  headless?: boolean;
   loading?: boolean;
   icon?: IconName;
   help?: string;
@@ -51,7 +54,7 @@ export function AnalysisNotice({
     <div className="h-panel v-an-notice">
       <div>
         {loading ? <Spinner label={title} /> : <Icon name={icon} />}
-        <h2>{title}</h2>
+        {!headless && <h2>{title}</h2>}
         {help && <p>{help}</p>}
         <div className="v-an-actions">{children}</div>
       </div>
@@ -353,20 +356,12 @@ export function AnalysisCatalog({
   );
 }
 
-export function AnalysisError({
-  kind,
-  recording,
-  back,
-  retry,
-  updates,
-}: {
-  kind: HostError["kind"];
-  recording: boolean;
-  back: () => void;
-  retry: () => void;
-  updates: () => void;
-}) {
-  const [title, help] = recording
+/** Qué ha pasado y qué se puede hacer, según el fallo. */
+export function analysisErrorText(
+  kind: HostError["kind"],
+  recording: boolean,
+): readonly [string, string] {
+  return recording
     ? [t.recordingTitle, t.recordingHelp]
     : kind === "analysisLocked"
       ? [t.lockedTitle, t.lockedHelp]
@@ -381,6 +376,24 @@ export function AnalysisError({
               : kind === "analysisTimeout"
                 ? [t.timeoutTitle, t.timeoutHelp]
                 : [t.unreadableTitle, t.unreadableHelp];
+}
+
+export function AnalysisError({
+  kind,
+  recording,
+  back,
+  retry,
+  updates,
+  headless = false,
+}: {
+  headless?: boolean;
+  kind: HostError["kind"];
+  recording: boolean;
+  back: () => void;
+  retry: () => void;
+  updates: () => void;
+}) {
+  const [title, help] = analysisErrorText(kind, recording);
   const onlyBack =
     recording ||
     ["analysisNotFound", "analysisChanged", "analysisTooLarge"].includes(kind);
@@ -388,6 +401,7 @@ export function AnalysisError({
     <AnalysisNotice
       icon={recording || kind === "analysisLocked" ? "lock" : "x"}
       title={title}
+      headless={headless}
       help={help}
     >
       {!onlyBack && (

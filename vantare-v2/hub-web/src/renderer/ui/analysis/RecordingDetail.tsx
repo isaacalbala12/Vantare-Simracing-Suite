@@ -211,68 +211,21 @@ export function AnalysisLaps({
       session.vehicle === latest?.vehicle &&
       session.className === latest?.className,
   );
-  const metrics: [string, ReactNode, string][] = [
-    [
-      t.best,
-      formatLapTime(best.ms, best.official),
-      bestLap ? t.lapNumber(bestLap.lap) : t.dash,
-    ],
-    [
-      t.mean,
-      formatLapTime(summary.mean, summary.meanOfficial),
-      t.meanHelp(summary.complete),
-    ],
-    [
-      t.laps,
-      String(opened?.laps.length ?? 0),
-      t.lapCounts(summary.complete, summary.gaps, summary.withoutTime),
-    ],
-    [
-      t.maxSpeed,
-      summary.maxSpeed === null ? (
-        t.dash
-      ) : (
-        <>
-          {decimal(summary.maxSpeed)} <small>{t.kmh}</small>
-        </>
-      ),
-      summary.fastest ? t.lapNumber(summary.fastest.lap) : t.dash,
-    ],
-  ];
   return (
     <div className="v-an-layout v-an-recording">
-      <div className="v-an-heading">
-        <div>
-          <p className="v-an-heading-meta">
-            {state.selected
-              ? `${recordingDateLabel(state.selected.startedAtMs, now, timeZone)}, ${size(state.selected.sizeBytes)}`
-              : t.dash}
-          </p>
-          <h2>
-            <SessionTrack session={latest} />
-            {", "}
-            <SessionVehicle session={latest} />
-          </h2>
-          {latest && (
-            <div className="v-an-session-meta">
-              <SessionMeta session={latest} />
-            </div>
-          )}
-        </div>
-      </div>
+      {/* Circuito, coche y tiempos ya están detrás: aquí solo lo que no. */}
+      <p className="v-an-heading-meta">
+        {state.selected
+          ? `${recordingDateLabel(state.selected.startedAtMs, now, timeZone)}, ${size(state.selected.sizeBytes)}`
+          : t.dash}
+      </p>
+      {opened && (
+        <p className="v-an-heading-meta">
+          {t.lapCounts(summary.complete, summary.gaps, summary.withoutTime)}
+        </p>
+      )}
       {opened ? (
         <>
-          <dl className="v-an-stats">
-            {metrics.map(([label, value, help]) => (
-              <div className="v-card" key={label}>
-                <dt>{label}</dt>
-                <dd>
-                  <strong>{value}</strong>
-                  <small>{help}</small>
-                </dd>
-              </div>
-            ))}
-          </dl>
           <RecordingChart
             pair={state.pair}
             laps={opened.laps}

@@ -105,6 +105,28 @@ export async function checkRecordingStatus(
       }
     }
   }
+  // Los tres momentos sin vueltas que enseñar también pasan por axe.
+  for (const scheme of ["dark", "light"] as const) {
+    for (const [scene, title] of [
+      ["opening", a.opening],
+      ["locked", a.lockedTitle],
+      ["unreadable", a.unreadableTitle],
+    ] as const) {
+      const name = `${scene}-${scheme}`;
+      console.log(name);
+      await openAnalysis(page, base, scene, {
+        width: 1280,
+        theme: scheme,
+        height: 800,
+      });
+      await visible(page.getByRole("heading", { level: 1, name: title }));
+      const report = await axeClassic(page, [".v-shell"]);
+      results.push({ name, violations: report.violations });
+      assert.deepEqual(report.violations, [], name);
+      if (process.env.ANALYSIS_SHOTS === "1")
+        await page.screenshot({ path: resolve(output, `${name}.png`) });
+    }
+  }
   await writeFile(
     resolve(output, "axe-summary.json"),
     JSON.stringify(results, null, 2),

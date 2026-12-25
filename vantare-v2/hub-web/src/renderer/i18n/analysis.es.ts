@@ -61,7 +61,6 @@ export const analysisText = {
   twoLaps: "Con dos vueltas ya puedes ver dónde pierdes tiempo.",
   pick: "Elegir grabación",
   all: "Todas las grabaciones",
-  recordingName: "Grabación",
   data: "Datos",
   dataTitle: "Datos de la grabación",
   close: "Cerrar",
@@ -212,7 +211,7 @@ export const analysisText = {
   lapNumber: (lap: number) => `vuelta ${lap}`,
   meanHelp: (count: number) => `de ${count} vueltas completas`,
   lapCounts: (complete: number, gaps: number, without: number) =>
-    `${complete} completas · ${gaps} con huecos · ${without} sin tiempo`,
+    `${complete} completas, ${gaps} con huecos, ${without} sin tiempo`,
   chartHelp: (lap: number) =>
     `segundos más lenta que la vuelta ${lap} · sin barra = vuelta sin tiempo`,
   recordingGroup: "Grabación de vueltas",

@@ -41,7 +41,12 @@ import { Button, IconButton } from "../Button";
 import { Spinner } from "../Data";
 import { Segmented } from "../Forms";
 import { PageHead } from "../kit";
-import { AnalysisError, AnalysisNotice, RecordingHealth } from "./Analysis";
+import {
+  AnalysisError,
+  AnalysisNotice,
+  analysisErrorText,
+  RecordingHealth,
+} from "./Analysis";
 import {
   ComparisonPlot,
   plotLeft,
@@ -518,7 +523,10 @@ export function Comparison({
   const leave = back ?? (() => controller?.load());
   const failed = state.error;
   const head = failed
-    ? { title: at.recordingName, detail: undefined }
+    ? {
+        title: analysisErrorText(failed, !!state.selected?.recording)[0],
+        detail: undefined,
+      }
     : headline(state);
   return (
     <div className="h-an">
@@ -531,6 +539,7 @@ export function Comparison({
         </AnalysisNotice>
       ) : failed ? (
         <AnalysisError
+          headless
           kind={failed}
           recording={!!state.selected?.recording}
           back={leave}

@@ -117,7 +117,7 @@ it("opens the host mock, renders approximate reduced signals and closes its toke
   await openData();
   await screen.findByText("Detalle técnico de la grabación");
   const data = within(document.querySelector(".h-an-dialog") as HTMLElement);
-  expect(data.getByText("≈1:51.6", { selector: "strong" })).toBeTruthy();
+  expect(screen.getByText(/≈1:51\.6/, { selector: "small" })).toBeTruthy();
   const bestRow = data
     .getByRole("rowheader", { name: "Vuelta 7" })
     .closest("tr");
@@ -130,9 +130,8 @@ it("opens the host mock, renders approximate reduced signals and closes its toke
       .getByRole("meter", { name: "Acelerador %" })
       .getAttribute("value"),
   ).toBe("0.7");
-  expect(data.getByText("de 10 vueltas completas")).toBeTruthy();
   expect(
-    data.getByText("10 completas · 1 con huecos · 3 sin tiempo"),
+    data.getByText("10 completas, 1 con huecos, 3 sin tiempo"),
   ).toBeTruthy();
   expect(
     data.getByRole("heading", { name: "Diferencia con tu mejor vuelta" }),
@@ -212,12 +211,6 @@ it("shows no invented zero for missing speed and no best lap for incomplete data
     screen.getByText("Velocidad máx.", { selector: "dt" }).nextElementSibling
       ?.textContent,
   ).toBe("—");
-  await openData();
-  expect(
-    screen
-      .getAllByText("Velocidad máx.")[1]
-      .parentElement?.querySelector("strong")?.textContent,
-  ).toBe("—");
 });
 it("does not open the database of the current recording", async () => {
   const request = bridge();
@@ -258,10 +251,12 @@ it.each([
       }),
     );
     await selectRow();
-    const heading = await screen.findByRole("heading", { name: title });
-    const parent = heading.parentElement;
-    if (!parent) throw Error("missing error container");
-    expect(within(parent).getAllByRole("button")).toHaveLength(actions);
+    // El título de la pantalla dice qué ha pasado, una sola vez.
+    await screen.findByRole("heading", { level: 1, name: title });
+    expect(screen.getAllByRole("heading", { name: title })).toHaveLength(1);
+    const notice = document.querySelector<HTMLElement>(".v-an-notice");
+    if (!notice) throw Error("missing error container");
+    expect(within(notice).getAllByRole("button")).toHaveLength(actions);
     expect(
       screen.getAllByRole("button", { name: "Volver a la lista" }),
     ).toHaveLength(1);

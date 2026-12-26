@@ -52,7 +52,7 @@ import {
 } from "../../screens/strategy/useStrategy";
 import { Button } from "../Button";
 import { Empty, MenuButton, type MenuEntry, Page, PageHead } from "../kit";
-import { LiveTab } from "./LiveTab";
+import type { OverlayCheck } from "./BeforeStart";
 import { PlanTab } from "./PlanTab";
 import { type Draft, RaceTab } from "./RaceTab";
 import { Wizard } from "./Wizard";
@@ -60,9 +60,8 @@ import { Wizard } from "./Wizard";
 const tabs = [
   { id: "plan", etiqueta: t.plan, visible: true },
   { id: "data", etiqueta: t.data, visible: true },
-  { id: "live", etiqueta: t.live, visible: true },
 ];
-const editingTabs = [{ ...tabs[0], ariaDisabled: true }, tabs[1], tabs[2]];
+const editingTabs = [{ ...tabs[0], ariaDisabled: true }, tabs[1]];
 
 // What the Hub already knows of where the person is going to drive.
 export type Known = {
@@ -79,9 +78,11 @@ type Notice = "importedLegacy" | "recovered";
 export function StrategyScreen({
   client,
   known,
+  overlay,
 }: {
   client: StrategyClient;
   known?: Known;
+  overlay?: OverlayCheck;
 }) {
   const {
     view,
@@ -112,6 +113,8 @@ export function StrategyScreen({
   // the button that sent us to Carrera is gone: its title takes the focus
   const [focusRaceTitle, setFocusRaceTitle] = useState(false);
   const raceTitle = useRef<HTMLDivElement>(null);
+  // «Cambiar en Datos» lleva el foco a la reserva, sin marcarla como error
+  const [focusReserve, setFocusReserve] = useState(false);
   // see `PlanActions.keptFixed`
   const keptFixed = useRef<string | null>(null);
   const [confirmConflict, setConfirmConflict] = useState<HostError>();
@@ -208,6 +211,13 @@ export function StrategyScreen({
       setFocusRaceTitle(false);
     }
   }, [focusRaceTitle, tab]);
+  useEffect(() => {
+    if (!focusReserve || tab !== "data") return;
+    document
+      .querySelector<HTMLElement>('.strategy-screen [id$="-reserveLaps"]')
+      ?.focus();
+    setFocusReserve(false);
+  }, [focusReserve, tab]);
 
   // Lo escrito en el editor ya está en el host, o se ha descartado.
   function endEditing() {
@@ -835,9 +845,7 @@ export function StrategyScreen({
               {fileNotices}
               {dirtyNotice}
               <SectionPanel activeTab={tab}>
-                {tab === "live" ? (
-                  <LiveTab />
-                ) : showRace && active && variant ? (
+                {showRace && active && variant ? (
                   tab === "data" ? (
                     <RaceTab
                       // the draft belongs to one strategy: another starts clean
@@ -887,6 +895,11 @@ export function StrategyScreen({
                         unreadable: pollFailed,
                         readAgain: retryPoll,
                         review,
+                        overlay,
+                        changeReserve: () => {
+                          setTab("data");
+                          setFocusReserve(true);
+                        },
                         keptFixed,
                         strategyKey: `${active.id}/${variant.id}`,
                         edit: {

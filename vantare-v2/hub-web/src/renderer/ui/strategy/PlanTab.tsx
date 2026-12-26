@@ -51,6 +51,7 @@ import {
 import { Button } from "../Button";
 import { Select } from "../Forms";
 import { PageHead } from "../kit";
+import { BeforeStart, type OverlayCheck } from "./BeforeStart";
 import { FixedNoPlan } from "./FixedNoPlan";
 import {
   AcceptedLine,
@@ -93,6 +94,9 @@ export type PlanActions = {
   readAgain: () => void;
   // to the Carrera tab; with a field, the editor opens with that field marked
   review: (field: StrategyField | null) => void;
+  // «Antes de salir»: el overlay, si se sabe, y la reserva, que se cambia en Datos
+  overlay?: OverlayCheck;
+  changeReserve: () => void;
   edit: EditActions;
   // The strategy whose «no plan with what you fixed» screen was on view. It lives
   // in the screen, not in the tab: leaving the tab unmounts the plan, and the
@@ -462,11 +466,13 @@ function Result({
   plan,
   result,
   actions,
+  reserveLaps,
   only = false,
 }: {
   plan: StrategyPlanView;
   result: StrategyCalculationView;
   actions: PlanActions;
+  reserveLaps?: number;
   // only the accepted plan is on view: there is no proposal and nothing to adjust
   only?: boolean;
 }) {
@@ -1160,8 +1166,23 @@ function Result({
           {figures}
         </section>
       )}
+      {showsAccepted && !edited && !recalculating && (
+        <BeforeStart
+          overlay={actions.overlay}
+          reserveLaps={reserveLaps}
+          changeReserve={actions.changeReserve}
+          disabled={actions.pending}
+        />
+      )}
     </>
   );
+}
+
+// la reserva escrita en Datos; sin dato o sin número, no se enseña
+function reserveOf(form: StrategyComputeForm | null) {
+  const text = form?.inputs.reserveLaps.trim();
+  const laps = text ? Number(text.replace(",", ".")) : Number.NaN;
+  return Number.isFinite(laps) ? laps : undefined;
 }
 
 export function PlanTab({
@@ -1210,6 +1231,7 @@ export function PlanTab({
           }}
           result={plan.accepted.result}
           actions={actions}
+          reserveLaps={reserveOf(form)}
           only
         />
       </div>
@@ -1249,7 +1271,12 @@ export function PlanTab({
       if (plan.result)
         return (
           <div className="strategy-plan">
-            <Result plan={plan} result={plan.result} actions={actions} />
+            <Result
+              plan={plan}
+              result={plan.result}
+              actions={actions}
+              reserveLaps={reserveOf(form)}
+            />
           </div>
         );
       return (
@@ -1369,7 +1396,12 @@ export function PlanTab({
       // calculated, partial and edited
       return plan.result ? (
         <div className="strategy-plan">
-          <Result plan={plan} result={plan.result} actions={actions} />
+          <Result
+            plan={plan}
+            result={plan.result}
+            actions={actions}
+            reserveLaps={reserveOf(form)}
+          />
         </div>
       ) : null;
   }

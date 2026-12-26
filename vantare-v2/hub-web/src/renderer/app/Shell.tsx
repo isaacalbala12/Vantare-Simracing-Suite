@@ -554,7 +554,6 @@ function ShellContent() {
                     "launcher",
                     "studio",
                     "strategy",
-                    "engineer",
                     "analysis",
                     "testing",
                     "roadmap",

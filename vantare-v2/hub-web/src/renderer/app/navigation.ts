@@ -110,7 +110,7 @@ export function family(section: Section) {
 }
 /** Qué icono queda marcado en cada pantalla. */
 export function menuEntry(section: Section): Section {
-  // el Ingeniero es una pestaña de Estrategia, no una pantalla aparte
+  // el Ingeniero aún no tiene pantalla: lleva a Estrategia
   if (section === "engineer") return "strategy";
   // Novedades y Pruebas son apartados de Inicio
   if (family(section)) return "home";

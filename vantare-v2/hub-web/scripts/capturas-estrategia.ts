@@ -15,6 +15,7 @@ const flag = (name: string) =>
 const output = resolve(process.argv[2] ?? "test-results/capturas-estrategia");
 const only = flag("solo") ?? "";
 const sizes = [
+  { name: "1280x720", width: 1280, height: 720, scale: 1 },
   { name: "1280x800", width: 1280, height: 800, scale: 1 },
   { name: "1440x900", width: 1440, height: 900, scale: 1 },
   { name: "2560x1440", width: 1600, height: 900, scale: 1.6 },
@@ -134,7 +135,13 @@ const states: Record<string, [string, ((page: Page) => Promise<void>)?]> = {
   protegido: ["protected"],
   danado: ["recovered"],
   importado: ["importedLegacy"],
-  "en-directo": ["ready", (page) => tab(page, "En directo e Ingeniero")],
+  "plan-aceptado-recien": [
+    "plannedFuji",
+    async (page) => {
+      await click(page, "Aceptar propuesta");
+      await heading(page, /vueltas\.$/);
+    },
+  ],
 };
 
 await mkdir(output, { recursive: true });

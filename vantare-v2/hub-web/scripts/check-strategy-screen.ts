@@ -459,9 +459,6 @@ async function stateScenes(
   await verify(page, "guardadas", scheme);
   await shot("guardadas");
   await page.keyboard.press("Escape");
-  await press(tab(page, "En directo e Ingeniero"));
-  await verify(page, "en-directo", scheme);
-  await shot("en-directo");
 }
 
 async function dataAndWizard(

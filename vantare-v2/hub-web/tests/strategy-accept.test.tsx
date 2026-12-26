@@ -109,8 +109,7 @@ describe("a proposal", () => {
     expect(stateTag()).toBe("Propuesta");
     expect(button("Aceptar propuesta")).toBeTruthy();
     // the Ingeniero is not there yet (the export has its own tests)
-    // el único «Ingeniero» es el nombre de su pestaña
-    expect(screen.getAllByText(/Ingeniero/)).toHaveLength(1);
+    expect(screen.queryByText(/Ingeniero/)).toBeNull();
     expect(screen.getAllByRole("status")).toHaveLength(1);
   });
 
@@ -139,8 +138,7 @@ describe("a proposal", () => {
     ).toBeTruthy();
     expect(screen.queryByText(proposalLine)).toBeNull();
     expect(maybe("Aceptar propuesta")).toBeNull();
-    // el único «Ingeniero» es el nombre de su pestaña
-    expect(screen.getAllByText(/Ingeniero/)).toHaveLength(1);
+    expect(screen.queryByText(/Ingeniero/)).toBeNull();
     // the plan stays as it was
     expect(screen.getByText("6:01:04")).toBeTruthy();
     // the heading takes the focus the pressed button leaves
@@ -180,8 +178,7 @@ describe("a proposal", () => {
     );
     expect(line.closest("p")?.className).toBe("strategy-line");
     expect(maybe("Deshacer")).toBeNull();
-    // el único «Ingeniero» es el nombre de su pestaña
-    expect(screen.getAllByText(/Ingeniero/)).toHaveLength(1);
+    expect(screen.queryByText(/Ingeniero/)).toBeNull();
   });
 
   it("can be accepted with no guarantee, and says so before and after", async () => {
@@ -262,8 +259,7 @@ describe("the accepted plan of an opened file", () => {
     expect(
       screen.getByText("Para ajustar las paradas, calcula el plan de nuevo."),
     ).toBeTruthy();
-    // el único «Ingeniero» es el nombre de su pestaña
-    expect(screen.getAllByText(/Ingeniero/)).toHaveLength(1);
+    expect(screen.queryByText(/Ingeniero/)).toBeNull();
   });
 
   it("is also what the plan of a file with a plan accepted without guarantee says", async () => {

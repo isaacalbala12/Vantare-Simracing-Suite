@@ -993,3 +993,22 @@
 .strategy-versus tbody td:nth-child(6) {
   border-left: 1px solid var(--h-border-strong);
 }
+
+/* «Antes de salir»: las dos filas en paralelo, para no quitar sitio a la tabla */
+.strategy-before {
+  flex: none;
+}
+.strategy-before .h-apartado-card {
+  display: flex;
+  flex-wrap: wrap;
+}
+.strategy-before .h-apartado-card > * {
+  flex: 1 1 360px;
+}
+.strategy-before .h-apartado-card > * + * {
+  border-top: 0;
+  border-left: 1px solid var(--h-hair);
+}
+.strategy-before .h-fila-text {
+  flex-basis: 180px;
+}

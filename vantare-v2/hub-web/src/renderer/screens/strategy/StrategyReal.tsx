@@ -6,6 +6,7 @@ import { StrategyScreen } from "../../ui/strategy/StrategyScreen";
 import { circuitFor } from "./circuits";
 import "./strategy.css";
 import "./strategyAmounts.css";
+import { useOverlayCheck } from "./useOverlayCheck";
 
 type Hub = Pick<Client, "request" | "listen" | "subscribe">;
 
@@ -14,9 +15,11 @@ type Hub = Pick<Client, "request" | "listen" | "subscribe">;
 export default function Strategy({ client }: { client: Hub }) {
   const race = useRace();
   const playing = usePlayingTrack(client);
+  const overlay = useOverlayCheck(client);
   return (
     <StrategyScreen
       client={client}
+      overlay={overlay}
       known={{ track: circuitFor(playing ?? race.next?.series.track) }}
     />
   );

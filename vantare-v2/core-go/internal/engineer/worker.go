@@ -79,7 +79,7 @@ func (r *Radio) Configure(settings ipc.EngineerSettings2) (bool, error) {
 	}
 	r.locale, _ = ParseLocale(settings.Locale)
 	r.settings, r.connection, r.voiceError = settings, ipc.EngineerConnectionWaiting, ""
-	if !settings.Enabled {
+	if !r.spotterOn() {
 		r.spotter = ipc.SpotterDisabled
 	}
 	return true, nil
@@ -98,7 +98,7 @@ func (r *Radio) Clear() error {
 	r.presentation = nil
 	r.connection, r.telemetryPlayer = ipc.EngineerConnectionDisconnected, false
 	r.spotter = ipc.SpotterDisabled
-	if r.settings.Enabled {
+	if r.spotterOn() {
 		r.spotter = ipc.SpotterWaitingSource
 	}
 	return r.cancelAudio()
@@ -163,8 +163,14 @@ func clearOutput(output io.Writer) error {
 	return err
 }
 
+func (r *Radio) spotterOn() bool { return r.settings.Enabled && r.settings.Spotter }
+
+// enabled dice si el piloto quiere ese aviso. «Estrategia» se guarda, pero aún
+// no tiene ninguna frase que filtrar.
 func (r *Radio) enabled(intent Intent) bool {
 	switch intent {
+	case CarLeft, CarRight, ThreeWide:
+		return r.settings.Spotter
 	case FuelOne, FuelTwo, FuelHalf:
 		return r.settings.Families.Fuel
 	case Yellow, Blue:
@@ -216,7 +222,7 @@ func (r *Radio) Ingest(snapshot *domain.Snapshot, applied *Applied, now time.Dur
 	}
 	r.telemetryPlayer = snapshot.State.PlayerCar() != nil
 	r.spotter = ipc.SpotterDisabled
-	if r.settings.Enabled {
+	if r.spotterOn() {
 		r.spotter = spotterAvailability(snapshot)
 	}
 	for _, message := range messages {

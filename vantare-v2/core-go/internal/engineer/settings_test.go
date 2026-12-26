@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"vantare/core/internal/domain"
 	"vantare/core/internal/ipc"
 )
 
@@ -64,5 +66,35 @@ func TestSettingsMoveFromV1ToV2(t *testing.T) {
 	d = settingsDocument{path: path, settings: DefaultSettings()}
 	if next() == nil || d.settings != DefaultSettings() || d.settings.Volume != 100 {
 		t.Fatal("sin nada válido", d.settings)
+	}
+}
+
+// Los coches de al lado se apagan solos, sin llevarse el resto; estrategia no
+// tiene frases y apagarla no calla nada.
+func TestSpotterAndStrategySwitches(t *testing.T) {
+	s := moving()
+	s.State.Flags = domain.Reliable([]domain.Flag{yellow(session)})
+	said := func(change func(*ipc.EngineerSettings2)) ([]string, ipc.Spotter) {
+		t.Helper()
+		r := radio(t, LocaleEs, "")
+		configure(t, r, change)
+		var out bytes.Buffer
+		ingest(t, r, s, Applied{}, 0, &out)
+		var all []string
+		for _, line := range spoken(lines(t, &out)) {
+			all = append(all, line["intent"].(string))
+		}
+		return all, r.Status(0, nil).Spotter
+	}
+	all, state := said(func(*ipc.EngineerSettings2) {})
+	if !slices.Contains(all, "flags.yellow") || !slices.ContainsFunc(all, func(key string) bool { return strings.HasPrefix(key, "spotter.") }) || state != ipc.SpotterReady {
+		t.Fatal("la foto de la prueba no da los dos avisos", all, state)
+	}
+	without, state := said(func(c *ipc.EngineerSettings2) { c.Spotter = false })
+	if !slices.Equal(without, []string{"flags.yellow"}) || state != ipc.SpotterDisabled {
+		t.Fatal(without, state)
+	}
+	if still, _ := said(func(c *ipc.EngineerSettings2) { c.Strategy = false }); !slices.Equal(still, all) {
+		t.Fatal(still, all)
 	}
 }

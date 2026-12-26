@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // «Antes de salir», con el plan aceptado: el overlay según los diseños de Studio
-// y la reserva de Datos. Y lo que llevaba al Ingeniero acaba en Plan.
+// y la reserva de Datos.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   cleanup,
@@ -9,18 +9,15 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Request, StudioView } from "../src/contract/generated/contract";
 import { createMockHost } from "../src/mock/host";
-import { useDraft } from "../src/renderer/app/drafts";
 import {
   SectionChromeProvider,
   SectionTabsSlot,
 } from "../src/renderer/app/SectionChrome";
 import { UiProvider, useUi } from "../src/renderer/app/UiState";
 import { HostFailure } from "../src/renderer/bridge/client";
-import Engineer from "../src/renderer/screens/engineer/entry";
 import { useOverlayCheck } from "../src/renderer/screens/strategy/useOverlayCheck";
 import { StrategyScreen } from "../src/renderer/ui/strategy/StrategyScreen";
 
@@ -144,45 +141,4 @@ describe("Antes de salir", () => {
     await waitFor(() => expect(document.activeElement).toBe(field));
     expect(field.getAttribute("aria-invalid")).toBeNull();
   });
-});
-
-// lo escrito en otra visita: la pestaña Datos
-function ToData() {
-  const [, setTab] = useDraft("strategy.tab", "plan");
-  return (
-    <button type="button" onClick={() => setTab("data")}>
-      datos
-    </button>
-  );
-}
-function KeptTab() {
-  const [tab] = useDraft("strategy.tab", "plan");
-  return <p data-testid="tab">{tab}</p>;
-}
-function OldLink() {
-  const [open, setOpen] = useState(false);
-  return open ? (
-    <Engineer />
-  ) : (
-    <button type="button" onClick={() => setOpen(true)}>
-      abrir
-    </button>
-  );
-}
-
-it("takes what led to the Engineer to Plan", async () => {
-  render(
-    <QueryClientProvider client={new QueryClient()}>
-      <UiProvider>
-        <ToData />
-        <OldLink />
-        <KeptTab />
-        <Where />
-      </UiProvider>
-    </QueryClientProvider>,
-  );
-  fireEvent.click(screen.getByText("datos"));
-  fireEvent.click(screen.getByText("abrir"));
-  await waitFor(() => expect(where()).toBe("strategy"));
-  expect(screen.getByTestId("tab").textContent).toBe("plan");
 });

@@ -2,19 +2,18 @@ import { Icon, type IconName } from "../assets/icons/Icon";
 import { upcoming as text } from "../i18n/upcoming";
 import "./upcoming.css";
 
-const icons: Record<"strategy" | "engineer", [IconName, IconName, IconName]> = {
+const icons: Record<"strategy", [IconName, IconName, IconName]> = {
   strategy: ["v-launch", "v-gauge", "v-sliders"],
-  engineer: ["v-engineer", "v-side", "v-testing"],
 };
 export function UpcomingLayout({
   module,
   onRoadmap,
 }: {
-  module: "strategy" | "engineer";
+  module: "strategy";
   onRoadmap: () => void;
 }) {
   const content = text[module];
-  const icon = module === "strategy" ? "v-strategy" : "v-engineer";
+  const icon = "v-strategy";
   return (
     <div className="v-upcoming">
       <section className="v-upcoming-intro">

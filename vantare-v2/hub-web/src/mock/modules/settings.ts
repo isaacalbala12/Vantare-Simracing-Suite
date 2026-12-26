@@ -58,11 +58,16 @@ export function create(context: MockContext): MockHandler {
     settings.track.exists = true;
   if (sceneName === "ajustes-layout-protegido") settings.track.protected = true;
   // Inicio enseña la fila de Estrategia, que hoy es de quien tiene la beta.
-  if (sceneName === "strategy-menu" || homeScene(sceneName))
+  if (
+    sceneName === "strategy-menu" ||
+    sceneName.startsWith("ingeniero-") ||
+    homeScene(sceneName)
+  )
     settings.general.analisisBeta = true;
   // «Funciones en pruebas» belongs to testers on any channel: these scenes are one.
   if (
     sceneName === "strategy-menu" ||
+    sceneName.startsWith("ingeniero-") ||
     sceneName.startsWith("privacidad-beta-")
   ) {
     core.rights = "connected";

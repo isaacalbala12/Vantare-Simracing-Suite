@@ -6,6 +6,7 @@ import {
   menu,
   menuEntry,
   navigation,
+  railMenu,
   strategyOpen,
   visible,
 } from "../src/renderer/app/navigation";
@@ -118,27 +119,40 @@ it.each([false, undefined])(
     ).toBe(false);
   },
 );
-it("never opens Engineer, even for a tester with the beta on", () => {
-  expect(lock("engineer", tester, true)).toBe("Próximamente");
+it.each([
+  ["a tester with the right and the beta on", tester, true, true],
+  ["the beta off", tester, false, false],
+  ["a tester without the right", { ...tester, engineer: false }, true, false],
+  ["a non-tester", { ...tester, tester: false }, true, false],
+])("opens Engineer only for %s", (_, access, beta, open) => {
+  const has = (list: readonly { id: string }[]) =>
+    list.some(({ id }) => id === "engineer");
+  expect(visible("engineer", access, beta)).toBe(open);
+  expect(has(navigation(access, beta))).toBe(open);
+  expect(has(railMenu(access, beta))).toBe(open);
+  expect(lock("engineer", access, beta)).toBe(
+    open ? undefined : "Próximamente",
+  );
 });
 it("names the future modules in Spanish", () => {
   const names = Object.fromEntries(
-    navigation(anonymous, true).map(({ id, label }) => [id, label]),
+    navigation(tester, true).map(({ id, label }) => [id, label]),
   );
   expect(names.strategy).toBe("Estrategia");
   expect(names.engineer).toBe("Ingeniero");
 });
 
-it("the menu always names the same six sections", () => {
+it("the menu names its sections in order", () => {
   expect(menu.map((item) => item.label)).toEqual([
     "Inicio",
     "Calendario",
     "Lanzador",
     "Studio",
     "Estrategia",
+    "Ingeniero",
     "Análisis",
   ]);
-  expect(menuEntry("engineer")).toBe("strategy");
+  expect(menuEntry("engineer")).toBe("engineer");
   // Novedades y Pruebas son apartados de Inicio.
   expect(menuEntry("roadmap")).toBe("home");
   expect(menuEntry("testing")).toBe("home");

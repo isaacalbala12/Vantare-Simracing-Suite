@@ -1,14 +1,15 @@
-// El Ingeniero aún no tiene pantalla propia: lo que llevaba a él va a Plan.
-import { useLayoutEffect } from "react";
-import { useDraft } from "../../app/drafts";
-import { useUi } from "../../app/UiState";
+import { lazy, Suspense } from "react";
+import { engineer as text } from "../../i18n/engineer.es";
+import { Loading } from "../../ui/kit/State";
+
+// Se carga al abrir la sección, nunca al arrancar. Quién la ve lo decide
+// `visible` en app/navigation: el armazón no llega aquí sin ese derecho.
+const Engineer = lazy(() => import("../../ui/engineer/Engineer"));
 
 export default function Screen() {
-  const navigate = useUi((state) => state.navigate);
-  const [, setTab] = useDraft("strategy.tab", "plan");
-  useLayoutEffect(() => {
-    setTab("plan");
-    navigate("strategy");
-  }, [navigate, setTab]);
-  return null;
+  return (
+    <Suspense fallback={<Loading label={text.loading} />}>
+      <Engineer />
+    </Suspense>
+  );
 }

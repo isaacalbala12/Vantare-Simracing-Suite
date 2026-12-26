@@ -58,6 +58,8 @@ export const sectionIcons: Record<string, GlyphName> = {
   laps: "clock",
   compare: "chart-line",
   map: "route",
+  voice: "headphones",
+  said: "clock",
 };
 
 const Context = createContext<

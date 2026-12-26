@@ -65,6 +65,7 @@ import {
   menu,
   menuEntry,
   navigation,
+  railMenu,
   strategyOpen,
   visible,
 } from "./navigation";
@@ -272,8 +273,7 @@ function ShellContent() {
     pending: profileWaiting,
   } = useLauncherLaunch(core, launcher);
   const isUpcoming = (section: Section) =>
-    section === "engineer" ||
-    (section === "strategy" && !strategyOpen(core.access, analisisBeta));
+    section === "strategy" && !strategyOpen(core.access, analisisBeta);
   const items = navigation(core.access, analisisBeta).map((item) =>
     isUpcoming(item.id) ? { ...item, locked: undefined } : item,
   );
@@ -292,8 +292,9 @@ function ShellContent() {
         },
       ];
   const inTest = visible("testing", core.access);
-  // Las seis del menú se abren siempre: si falta algo, la pantalla lo explica.
-  const inMenu = (section: Section) => menu.some((item) => item.id === section);
+  // Las del menú se abren siempre: si falta algo, la pantalla lo explica.
+  const rail = railMenu(core.access, analisisBeta);
+  const inMenu = (section: Section) => rail.some((item) => item.id === section);
   function navigate(section: Section) {
     if (
       closed(section, core.access, analisisBeta) ||
@@ -554,6 +555,7 @@ function ShellContent() {
                     "launcher",
                     "studio",
                     "strategy",
+                    "engineer",
                     "analysis",
                     "testing",
                     "roadmap",
@@ -742,7 +744,7 @@ function ShellContent() {
         <div className="v-shell-nav">
           <Sidebar
             label={t("shell.navigation")}
-            items={menu.map((item) => ({
+            items={rail.map((item) => ({
               ...item,
               locked:
                 item.id === "launcher" || item.id === "studio"

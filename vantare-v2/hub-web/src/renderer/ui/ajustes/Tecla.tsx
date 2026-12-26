@@ -8,6 +8,23 @@ const editing = "cvxazysdprw";
 
 export type Pressed = Chord & { meta: boolean };
 
+/** El formato que entienden el Lanzador y el Ingeniero: «ctrl+alt+1». */
+export const hotkey = (chord: Chord) =>
+  [chord.ctrl && "ctrl", chord.alt && "alt", chord.shift && "shift", chord.key]
+    .filter(Boolean)
+    .join("+");
+export const shown = (value: string) =>
+  value
+    .split("+")
+    .map((part) =>
+      part === "shift"
+        ? "Mayús"
+        : part.length === 1
+          ? part.toUpperCase()
+          : part[0]?.toUpperCase() + part.slice(1),
+    )
+    .join(" ");
+
 export function reserved(chord: Pressed) {
   return (
     chord.meta || (chord.ctrl && !chord.alt && editing.includes(chord.key))
@@ -27,6 +44,8 @@ export function Tecla({
   onChange,
   onRemove,
   onProblem,
+  functionKeys,
+  onListening,
 }: {
   name: string;
   value?: string;
@@ -36,10 +55,22 @@ export function Tecla({
   onChange: (chord: Chord) => void;
   onRemove?: () => void;
   onProblem: (problem?: string) => void;
+  /** También F1 a F11 y F13 a F24 solas; `help` dice qué vale. */
+  functionKeys?: { help: string; f12: string };
+  onListening?: (listening: boolean) => void;
 }) {
   const [listening, setListening] = useState(false);
-  const latest = useRef({ taken, onChange, onRemove, onProblem });
-  latest.current = { taken, onChange, onRemove, onProblem };
+  const latest = useRef({
+    taken,
+    onChange,
+    onRemove,
+    onProblem,
+    functionKeys,
+  });
+  latest.current = { taken, onChange, onRemove, onProblem, functionKeys };
+  const heard = useRef(onListening);
+  heard.current = onListening;
+  useEffect(() => heard.current?.(listening), [listening]);
   useEffect(() => {
     if (!listening) return;
     const stop = () => {
@@ -66,11 +97,19 @@ export function Tecla({
       const letter = /^[a-z]$/i.test(event.key)
         ? event.key.toLowerCase()
         : undefined;
-      const pressed = digit ?? letter;
+      const functions = latest.current.functionKeys;
+      const bare = !event.ctrlKey && !event.altKey && !event.metaKey;
+      const fn =
+        functions && /^F([1-9]|1\d|2[0-4])$/.test(event.key)
+          ? event.key.toLowerCase()
+          : undefined;
+      if (fn === "f12") return latest.current.onProblem(functions?.f12);
+      const pressed = fn ?? digit ?? letter;
       if (!pressed || event.getModifierState("AltGraph"))
-        return latest.current.onProblem(text.needsKey);
-      if (!event.ctrlKey && !event.altKey && !event.metaKey)
-        return latest.current.onProblem(text.needsModifier);
+        return latest.current.onProblem(functions?.help ?? text.needsKey);
+      // Una F va sola; lo demás, con Ctrl o Alt.
+      if (fn ? !bare || event.shiftKey : bare)
+        return latest.current.onProblem(functions?.help ?? text.needsModifier);
       const chord = {
         key: pressed,
         ctrl: event.ctrlKey,

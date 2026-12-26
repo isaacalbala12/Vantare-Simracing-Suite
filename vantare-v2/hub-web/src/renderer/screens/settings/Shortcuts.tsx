@@ -7,7 +7,13 @@ import { comun, keys as text } from "../../i18n/ajustes.es";
 import { t } from "../../i18n/es";
 import { Ajuste } from "../../ui/ajustes/Ajuste";
 import { Hoja } from "../../ui/ajustes/Hoja";
-import { type Pressed, reserved, Tecla } from "../../ui/ajustes/Tecla";
+import {
+  hotkey,
+  type Pressed,
+  reserved,
+  shown,
+  Tecla,
+} from "../../ui/ajustes/Tecla";
 import { Button } from "../../ui/Button";
 import { Keycap, Skeleton } from "../../ui/Data";
 import {
@@ -23,24 +29,6 @@ import {
   watchChords,
 } from "../../ui/hub-shortcuts";
 import { Apartado, Fila } from "../../ui/kit/Apartado";
-
-/** El formato que entiende el Lanzador: «ctrl+alt+1». */
-const hotkey = (chord: Chord) =>
-  [chord.alt && "alt", chord.ctrl && "ctrl", chord.shift && "shift", chord.key]
-    .filter(Boolean)
-    .join("+")
-    .replace("alt+ctrl", "ctrl+alt");
-const shown = (value: string) =>
-  value
-    .split("+")
-    .map((part) =>
-      part === "shift"
-        ? "Mayús"
-        : part.length === 1
-          ? part.toUpperCase()
-          : part[0]?.toUpperCase() + part.slice(1),
-    )
-    .join(" ");
 
 /** Las mismas que rechaza el Lanzador para una tecla global. */
 const globalReserved = "cvxazysopwnqrtfhdebuilkj";

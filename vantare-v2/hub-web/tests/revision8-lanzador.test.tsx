@@ -112,9 +112,8 @@ it.each([false, true])(
         ),
       ).toHaveLength(1),
     );
-    await screen.findByRole("heading", {
-      level: 1,
-      name: /«Copia para el domingo»/,
-    });
+    // De vuelta en la ficha: su título es el nombre del perfil.
+    await screen.findByRole("button", { name: "Editar perfil" });
+    screen.getByRole("heading", { level: 1, name: /Copia para el domingo/ });
   },
 );

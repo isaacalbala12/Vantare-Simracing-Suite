@@ -99,7 +99,7 @@ async function confirmRemoval(scene: string) {
   return {
     dialog,
     confirm: within(dialog).getByRole("button", {
-      name: "Eliminar",
+      name: "Eliminar perfil",
     }),
   };
 }
@@ -207,7 +207,9 @@ it("requires reconfirmation with a fresh revision after a conflict, never blind 
   await openMore("Creador de Contenido");
   fireEvent.click(await screen.findByRole("menuitem", { name: "Eliminar" }));
   const fresh = await screen.findByRole("dialog", { name: "Eliminar perfil" });
-  fireEvent.click(within(fresh).getByRole("button", { name: "Eliminar" }));
+  fireEvent.click(
+    within(fresh).getByRole("button", { name: "Eliminar perfil" }),
+  );
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull(), {
     timeout: 3000,
   });

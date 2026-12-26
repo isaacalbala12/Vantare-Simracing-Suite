@@ -207,12 +207,6 @@ export function OnboardingFrame(p: FrameProps) {
           <span className="v-ob-wordmark" role="img" aria-label={t.brand} />
         </div>
         <div className="v-ob-header-space" />
-        <div className="v-ob-duration">
-          <span>
-            <Icon name="clock" />
-          </span>
-          {t.lessMinute}
-        </div>
         <Button
           className={`v-ob-button v-ob-skip ${p.step >= 6 ? "v-ob-hidden" : ""}`}
           tabIndex={p.step >= 6 ? -1 : 0}

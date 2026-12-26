@@ -9,7 +9,7 @@ export const removalText = {
     "Borrado desconocido. Falta la confirmación; no se volverá a enviar automáticamente.",
   removed: "Perfil borrado.",
   close: "Cerrar",
-  confirm: "Eliminar",
+  confirm: "Eliminar perfil",
   title: "Eliminar perfil",
   message: (name: string) =>
     `¿Eliminar «${name}»? Esta acción no se puede deshacer.`,

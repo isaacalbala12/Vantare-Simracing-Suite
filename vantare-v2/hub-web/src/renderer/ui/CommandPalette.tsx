@@ -218,7 +218,6 @@ export function CommandPalette({
           <footer className="v-command-footer">
             <span>{text.navigate}</span>
             <span>{text.execute}</span>
-            <span>{text.lockedHelp}</span>
           </footer>
         </Dialog.Popup>
       </Dialog.Portal>

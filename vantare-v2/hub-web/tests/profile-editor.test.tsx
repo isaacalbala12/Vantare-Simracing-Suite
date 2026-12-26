@@ -496,7 +496,7 @@ describe("profile editor", () => {
       name: actionText.removeTitle,
     });
     fireEvent.click(
-      within(dialog).getByRole("button", { name: actionText.remove }),
+      within(dialog).getByRole("button", { name: removalText.confirm }),
     );
     await waitFor(
       () =>

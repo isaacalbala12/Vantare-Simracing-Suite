@@ -14,7 +14,7 @@ export const actionText = {
   discard: "Descartar",
   removeTitle: "Eliminar perfil",
   removeMessage: (id: string) =>
-    `Eliminar perfil ${id}? Esta accion no se puede deshacer.`,
+    `Eliminar perfil ${id}? Esta acción no se puede deshacer.`,
   conflict:
     "El Launcher ha cambiado en otro proceso. Revisa el estado antes de reintentar.",
   failed: "No se pudo guardar el cambio. Vuelve a intentarlo.",

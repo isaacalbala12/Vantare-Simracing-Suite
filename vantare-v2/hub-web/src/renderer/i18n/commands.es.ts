@@ -4,7 +4,6 @@ export const commandsText = {
   actions: "Hacer",
   navigate: "↑↓ navegar",
   execute: "↵ ejecutar",
-  lockedHelp: "Los destinos bloqueados muestran el motivo",
   profile: "Abre sus programas",
   launch: (name: string) => `Lanzar ${name}`,
   running: "Ya se está abriendo un perfil",

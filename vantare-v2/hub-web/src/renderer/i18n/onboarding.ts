@@ -1,7 +1,6 @@
 export const onboardingText = {
   brand: "VANTARE",
   setup: "Configuración inicial",
-  lessMinute: "Menos de 1 minuto",
   skip: "Saltar",
   back: "← Atrás",
   enter: "Enter",
@@ -67,7 +66,6 @@ export const onboardingText = {
     "Para resistencia añado Combustible y Clima.",
     "Para streaming añado Torre de TV, Mapa y Pedals.",
   ],
-  assistantCaption: "Vanta, asistente de configuración",
 };
 
 export const onboardingChoicesText = {

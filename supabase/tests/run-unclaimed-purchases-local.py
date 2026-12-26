@@ -87,7 +87,7 @@ with tempfile.TemporaryDirectory(prefix='vantare-1506-') as tmp:
         if args.deno_bin:
             result = subprocess.run([args.deno_bin, 'test', '--frozen', '--allow-read', '--allow-env',
                 '--allow-run=' + str(BIN / 'psql.exe' if os.name == 'nt' else BIN / 'psql'),
-                '--config', str(ROOT / 'supabase/functions/deno.json'),
+                '--config', str(ROOT / 'supabase/tests/license-e2e-deno.json'),
                 str(ROOT / 'supabase/tests/unclaimed-purchases-e2e.ts')],
                 env={**ENV, 'UNCLAIMED_PSQL': str(BIN / ('psql.exe' if os.name == 'nt' else 'psql')),
                      'UNCLAIMED_PORT': str(port), 'NO_COLOR': '1'},

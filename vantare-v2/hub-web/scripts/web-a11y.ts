@@ -61,8 +61,8 @@ const evidence = resolve(
   process.env.VANTARE_HUB_EVIDENCE ?? "test-results/web",
 );
 await mkdir(evidence, { recursive: true });
-// --parte=todo (por defecto, local) | paginas | analisis: el workflow reparte
-// la línea de páginas y la de análisis (+ Estrategia) en jobs distintos.
+// --parte=todo (por defecto, local) | paginas | paginas-1 | paginas-2 | analisis:
+// el workflow reparte las dos mitades de páginas y el análisis (+ Estrategia).
 const parte = leerParte(process.argv);
 const server = await webQaPreview();
 const browser = await chromium.launch();
@@ -136,6 +136,10 @@ async function runPaginas() {
   const page = await context.newPage();
   failures = collectPageFailures(page);
   page.setDefaultTimeout(20000);
+  if (parte !== "paginas-2") await runPaginas1(page);
+  if (parte !== "paginas-1") await runPaginas2(page);
+}
+async function runPaginas1(page: Page) {
   await page.goto(`${server.resolvedUrls?.local[0]}?escena=specimen`);
   await page.getByRole("heading", { name: "Componentes Vantare" }).waitFor();
   await page.evaluate(() => {
@@ -311,6 +315,8 @@ async function runPaginas() {
   await timed("checkNotificationFocus", () =>
     checkNotificationFocus(page, server.resolvedUrls?.local[0] ?? ""),
   );
+}
+async function runPaginas2(page: Page) {
   await timed("checkPrivacyGate", () =>
     checkPrivacyGate(page, server.resolvedUrls?.local[0] ?? "", evidence),
   );
@@ -395,12 +401,15 @@ async function runPaginas() {
   await writeFile(
     resolve(evidence, "interactions.json"),
     JSON.stringify({
-      nestedSelect: true,
-      sliderKeyboardFocus: true,
-      virtualTable: true,
-      menuKeyboard: true,
-      commandPalette: true,
-      toast: true,
+      // La segunda mitad sola no ha pasado por el specimen.
+      ...(parte !== "paginas-2" && {
+        nestedSelect: true,
+        sliderKeyboardFocus: true,
+        virtualTable: true,
+        menuKeyboard: true,
+        commandPalette: true,
+        toast: true,
+      }),
       privacyGate: true,
       accessGate: true,
       onboarding: true,

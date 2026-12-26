@@ -3,10 +3,11 @@
  * Sin imports de Playwright: lo lee también un test de cobertura.
  *
  * Cada nombre es el que `timed(...)` imprime como `[tiempo]`. La parte
- * `paginas` incluye además lo que la página principal hace sin `timed`
- * (axe del specimen, diálogo, menú, paleta, aviso y axe de Studio).
+ * `paginas` es la suma de `paginas-1` y `paginas-2`, que CI ejecuta a la vez.
+ * Lo que la página principal hace sin `timed` va con su mitad: axe del specimen,
+ * diálogo, menú, paleta y aviso en la primera; axe de Studio en la segunda.
  */
-export const CHECKS_PAGINAS = [
+export const CHECKS_PAGINAS_1 = [
   "checkNativeAccessLayer",
   "checkHomeDensity",
   "checkWorkshopScreen",
@@ -28,6 +29,10 @@ export const CHECKS_PAGINAS = [
   "checkCalendarDialogSafety",
   "checkCommandPalette",
   "checkNotificationFocus",
+] as const;
+
+/** Segunda mitad: acceso, cuenta, bienvenida y Studio. Parte por tiempo (~4,7 min cada una en CI). */
+export const CHECKS_PAGINAS_2 = [
   "checkPrivacyGate",
   "checkAccessGate",
   "checkAccount",
@@ -44,6 +49,11 @@ export const CHECKS_PAGINAS = [
   "checkStudioCatalogDrop",
 ] as const;
 
+export const CHECKS_PAGINAS = [
+  ...CHECKS_PAGINAS_1,
+  ...CHECKS_PAGINAS_2,
+] as const;
+
 /** Análisis (contexto propio) y Estrategia (contextos propios): no usan la página principal. */
 export const CHECKS_ANALISIS = [
   "checkAnalysisComparison",
@@ -53,18 +63,27 @@ export const CHECKS_ANALISIS = [
   "checkStrategyScreen",
 ] as const;
 
-export type Parte = "todo" | "paginas" | "analisis";
+const PARTES = [
+  "todo",
+  "paginas",
+  "paginas-1",
+  "paginas-2",
+  "analisis",
+] as const;
+export type Parte = (typeof PARTES)[number];
 
 export function leerParte(argv: readonly string[]): Parte {
   const valor = argv.find((arg) => arg.startsWith("--parte="))?.slice(8);
   if (valor === undefined) return "todo";
-  if (valor === "todo" || valor === "paginas" || valor === "analisis")
-    return valor;
-  throw new Error(`--parte=${valor}: usa todo, paginas o analisis`);
+  const parte = PARTES.find((nombre) => nombre === valor);
+  if (parte) return parte;
+  throw new Error(`--parte=${valor}: usa ${PARTES.join(", ")}`);
 }
 
 export function checksDe(parte: Parte): readonly string[] {
   if (parte === "paginas") return CHECKS_PAGINAS;
+  if (parte === "paginas-1") return CHECKS_PAGINAS_1;
+  if (parte === "paginas-2") return CHECKS_PAGINAS_2;
   if (parte === "analisis") return CHECKS_ANALISIS;
   return [...CHECKS_PAGINAS, ...CHECKS_ANALISIS];
 }

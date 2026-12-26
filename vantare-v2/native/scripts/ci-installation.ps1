@@ -53,6 +53,27 @@ Push-Location core-go
 try { Invoke-TestsOnNtfs { & go test -count=1 -timeout 10m -v -run '^TestTheUserInstalls' ./cmd/vantare } }
 finally { Pop-Location; Remove-Item Env:VANTARE_MOTOR_TEST, Env:VANTARE_SETUP_TEST }
 if ($LASTEXITCODE) { throw 'installed Go launcher journey failed' }
+# The Go recording tests need the real storage helper; `core-go` has no Rust and skips them.
+$duck = Join-Path $env:LOCALAPPDATA 'Vantare/duckdb-1.5.5'
+if (-not (Test-Path -LiteralPath (Join-Path $duck 'duckdb.dll'))) { throw 'official DuckDB library missing' }
+$previousPath = $env:PATH
+$env:DUCKDB_LIB_DIR = $duck
+try {
+    & cargo build --manifest-path native/Cargo.toml -p vantare-storage --no-default-features --bin vantare-storage --locked --offline -j 4 --target-dir $target
+    if ($LASTEXITCODE) { throw 'storage helper build failed' }
+    $storage = "$target/debug/vantare-storage.exe"
+    if (-not (Test-Path -LiteralPath $storage)) { throw 'storage helper missing' }
+    $env:PATH = "$duck;$env:PATH"
+    $env:VANTARE_STORAGE_TEST_EXE = $storage
+    $env:VANTARE_ANALYSIS_STORAGE = $storage
+    Push-Location core-go
+    try { Invoke-TestsOnNtfs { & go test -count=1 -timeout 10m ./internal/flows ./internal/hubhost/analysis ./internal/runtimeservice } }
+    finally { Pop-Location }
+    if ($LASTEXITCODE) { throw 'Go recording tests with the real storage helper failed' }
+} finally {
+    $env:PATH = $previousPath
+    Remove-Item Env:DUCKDB_LIB_DIR, Env:VANTARE_STORAGE_TEST_EXE, Env:VANTARE_ANALYSIS_STORAGE -ErrorAction SilentlyContinue
+}
 & cargo build --manifest-path native/Cargo.toml -p vantare-hub --example boot-confirmation-matrix --locked --offline -j 4 --target-dir $target
 if ($LASTEXITCODE) { throw 'matrix boot confirmation fixture build failed' }
 Invoke-TestsOnNtfs { & cargo test --manifest-path native/Cargo.toml -p vantare-hub --test installed_data_root --features installer-qa --locked --offline -j 4 --target-dir $target }

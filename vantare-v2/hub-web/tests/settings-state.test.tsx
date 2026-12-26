@@ -1446,19 +1446,19 @@ describe("notification preferences", () => {
   });
 });
 
+function LeaveAndReturn() {
+  const [visible, setVisible] = useState(true);
+  return (
+    <>
+      <button type="button" onClick={() => setVisible(!visible)}>
+        Salir y volver
+      </button>
+      {visible && <Performance />}
+    </>
+  );
+}
 it("says when recording will change, also after leaving the page", async () => {
-  function Back() {
-    const [visible, setVisible] = useState(true);
-    return (
-      <>
-        <button type="button" onClick={() => setVisible(!visible)}>
-          Salir y volver
-        </button>
-        {visible && <Performance />}
-      </>
-    );
-  }
-  const hook = mount("ajustes-base", <Back />);
+  const hook = mount("ajustes-base", <LeaveAndReturn />);
   await loaded(hook);
   const name = { name: trackText.record };
   fireEvent.click(await screen.findByRole("switch", name));

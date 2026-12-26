@@ -31,21 +31,13 @@ try {
     await page.evaluate(() => document.fonts.ready);
   }
   await open("ajustes-base");
-  const search = page.getByRole("searchbox", { name: t("settings.search") });
-  const updates = page.getByRole("tab", {
-    name: t("settings.updates"),
+  const help = page.getByRole("tab", {
+    name: t("settings.help"),
     exact: true,
   });
-  // Buscar esconde los apartados que no casan; al borrar vuelven.
-  await updates.waitFor();
-  await search.fill("Interfaz y sistema");
-  await updates.waitFor({ state: "hidden" });
-  await search.fill("");
-  await updates.click();
-  assert.equal(await updates.getAttribute("aria-selected"), "true");
-  await page
-    .getByRole("region", { name: t("updates.installed"), exact: true })
-    .waitFor();
+  await help.click();
+  assert.equal(await help.getAttribute("aria-selected"), "true");
+  await page.getByText("Informe para soporte", { exact: true }).waitFor();
   await page
     .getByRole("tab", { name: t("settings.general"), exact: true })
     .click();
@@ -64,25 +56,10 @@ try {
   );
   await page.getByRole("heading", { name: "General", exact: true }).focus();
   await page.keyboard.press("Control+=");
-  await until(
-    async () =>
-      (
-        await page
-          .getByRole("button", { name: "Restablecer tamaño de la interfaz" })
-          .textContent()
-      )?.includes("110") ?? false,
-    5000,
-    "zoom confirmation",
-  );
-  await page
-    .getByRole("button", { name: "Restablecer tamaño de la interfaz" })
-    .click();
-  await until(
-    async () =>
-      (await page.evaluate(() => document.documentElement.style.zoom)) === "1",
-    5000,
-    "zoom reset",
-  );
+  const zoom = () => page.evaluate(() => document.documentElement.style.zoom);
+  await until(async () => (await zoom()) === "1.1", 5000, "zoom confirmation");
+  await page.keyboard.press("Control+0");
+  await until(async () => (await zoom()) === "1", 5000, "zoom reset");
   await page.keyboard.press("Control+Alt+b");
   await page.keyboard.press("Control+k");
   await page
@@ -122,7 +99,7 @@ try {
     assert.deepEqual(report.violations, [], `General/${scheme}`);
   }
   await page.getByRole("tab", { name: "Apariencia", exact: true }).click();
-  await page.getByRole("radio", { name: "Iris", exact: true }).click();
+  await page.getByRole("radio", { name: "Lirio", exact: true }).click();
   await until(
     async () =>
       (await page.evaluate(() => document.documentElement.dataset.palette)) ===
@@ -130,7 +107,7 @@ try {
     5000,
     "palette confirmation",
   );
-  await page.getByRole("radio", { name: "Claro", exact: true }).click();
+  await page.getByRole("button", { name: "Claro", exact: true }).click();
   await until(
     async () =>
       (await page.evaluate(() => document.documentElement.dataset.scheme)) ===
@@ -147,7 +124,7 @@ try {
     "slider commit",
   );
   await page
-    .getByRole("group", { name: "Fuente de interfaz", exact: true })
+    .getByRole("group", { name: "Letra", exact: true })
     .getByRole("button", { name: "Arial", exact: true })
     .click();
   await until(
@@ -175,9 +152,7 @@ try {
   );
   assert.deepEqual(appearance.violations, [], "Appearance");
   await open("ajustes-con-diseno");
-  await page
-    .getByRole("tab", { name: "Rendimiento en pista", exact: true })
-    .click();
+  await page.getByRole("tab", { name: "En pista", exact: true }).click();
   await page.getByRole("radio", { name: "Ahorro", exact: true }).click();
   await until(
     async () =>
@@ -245,20 +220,17 @@ try {
     resolve(evidence, "axe.json"),
     JSON.stringify(reports, null, 2),
   );
-  await page.getByRole("tab", { name: "Actualizaciones", exact: true }).click();
-  await page.getByText("Entorno de desarrollo", { exact: true }).waitFor();
-  assert.equal(
-    await page
-      .getByRole("button", { name: "Instalar y reiniciar", exact: true })
-      .count(),
-    0,
-  );
+  await page.getByRole("tab", { name: "Versión y ayuda", exact: true }).click();
+  await page
+    .getByText("Esta copia no se actualiza sola", { exact: true })
+    .waitFor();
+  const restart = () =>
+    page.getByRole("button", { name: "Reiniciar e instalar", exact: true });
+  assert.equal(await restart().count(), 0);
   await page.screenshot({ path: resolve(evidence, "updates-development.png") });
   await open("actualizacion-lista");
-  await page.getByRole("tab", { name: "Actualizaciones", exact: true }).click();
-  await page
-    .getByRole("button", { name: "Instalar y reiniciar", exact: true })
-    .waitFor();
+  await page.getByRole("tab", { name: "Versión y ayuda", exact: true }).click();
+  await restart().waitFor();
   const updateReport = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
     .analyze();
@@ -269,57 +241,29 @@ try {
     violations: updateReport.violations,
   });
   await page.screenshot({ path: resolve(evidence, "updates-ready.png") });
-  await page
-    .getByRole("button", { name: "Instalar y reiniciar", exact: true })
-    .click();
+  await restart().click();
   await writeFile(
     resolve(evidence, "axe.json"),
     JSON.stringify(reports, null, 2),
   );
-  await open("ajustes-conflicto");
-  await minimized.click();
-  const conflict = page
-    .getByRole("alert")
-    .filter({ hasText: "Los ajustes han cambiado" });
-  await conflict.waitFor();
-  assert.equal(await minimized.isDisabled(), true);
-  assert.equal(
+  for (const scene of ["ajustes-conflicto", "ajustes-error"]) {
+    await open(scene);
+    await minimized.click();
     await page
-      .getByRole("switch", { name: "Avisos de actualización", exact: true })
-      .getAttribute("aria-checked"),
-    "false",
-  );
-  await page
-    .getByRole("button", { name: "Reintentar guardado", exact: true })
-    .click();
-  await conflict.waitFor({ state: "hidden" });
-  assert.equal(await minimized.getAttribute("aria-checked"), "true");
-  assert.equal(
-    await page
-      .getByRole("switch", { name: "Avisos de actualización", exact: true })
-      .getAttribute("aria-checked"),
-    "false",
-  );
-  await open("ajustes-error");
-  await minimized.click();
-  const failure = page
-    .getByRole("alert")
-    .filter({ hasText: "No se pudo guardar" });
-  await failure.waitFor();
-  assert.equal(await minimized.getAttribute("aria-checked"), "false");
-  await page
-    .getByRole("button", { name: "Descartar cambio pendiente", exact: true })
-    .click();
-  await failure.waitFor({ state: "hidden" });
+      .getByRole("alert")
+      .filter({ hasText: "No se ha podido guardar. Se queda como estaba." })
+      .waitFor();
+    await until(
+      async () => (await minimized.getAttribute("aria-checked")) === "false",
+      5000,
+      `${scene}: vuelve a lo guardado`,
+    );
+  }
   await open("ajustes-protegidos");
-  await page.getByText("Documento protegido", { exact: true }).waitFor();
+  await page
+    .getByText("Tus ajustes no se pueden cambiar ahora", { exact: true })
+    .waitFor();
   assert.equal(await minimized.isDisabled(), true);
-  assert.equal(
-    await page
-      .getByRole("button", { name: "Aumentar tamaño de la interfaz" })
-      .isDisabled(),
-    true,
-  );
   await page.screenshot({ path: resolve(evidence, "protected.png") });
   await page.goto(
     `${server.resolvedUrls?.local[0]}?escena=componentes-incompatibles`,
@@ -342,8 +286,7 @@ try {
         updates: true,
         performance: true,
         shortcuts: true,
-        conflictRetry: true,
-        discard: true,
+        revertsOnFailure: true,
         protected: true,
         errors,
       },

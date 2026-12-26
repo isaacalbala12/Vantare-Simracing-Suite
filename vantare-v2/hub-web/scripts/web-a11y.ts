@@ -7,7 +7,7 @@ import { checkAccessGate } from "./check-access-gate.ts";
 import { checkAccessStates } from "./check-access-states.ts";
 import { checkAccount } from "./check-account.ts";
 import { checkAccountDensity } from "./check-account-density.ts";
-import { checkAppearanceDensity } from "./check-appearance-density";
+import { checkAjustes } from "./check-ajustes.ts";
 import { checkCalendarDensity } from "./check-calendar-density";
 import { checkCalendarDialogSafety } from "./check-calendar-dialog-safety.ts";
 import { checkCommandPalette } from "./check-command-palette.ts";
@@ -24,7 +24,6 @@ import {
   checkOnboarding,
   checkOnboardingGuardedExit,
 } from "./check-onboarding.ts";
-import { checkPerformanceDensity } from "./check-performance-density";
 import { checkPrivacyGate } from "./check-privacy-gate.ts";
 import { checkResidentAnswer } from "./check-resident-answer.ts";
 import { checkResidentControls } from "./check-resident-control.ts";
@@ -259,13 +258,8 @@ async function runPaginas() {
   await timed("checkTestingDensity", () =>
     checkTestingDensity(page, server.resolvedUrls?.local[0] ?? ""),
   );
-  const { checkSettingsDensity } = await import("./check-settings-density.ts");
-  await timed("checkSettingsDensity", () =>
-    checkSettingsDensity(page, server.resolvedUrls?.local[0] ?? ""),
-  );
-  const { checkSettingsHeading } = await import("./check-settings-heading.ts");
-  await timed("checkSettingsHeading", () =>
-    checkSettingsHeading(page, server.resolvedUrls?.local[0] ?? ""),
+  await timed("checkAjustes", () =>
+    checkAjustes(page, server.resolvedUrls?.local[0] ?? ""),
   );
   const { checkSectionTabs } = await import("./check-section-tabs.ts");
   await timed("checkSectionTabs", () =>
@@ -279,9 +273,6 @@ async function runPaginas() {
   );
   await timed("checkSidebarProfiles", () =>
     checkSidebarProfiles(page, server.resolvedUrls?.local[0] ?? ""),
-  );
-  await timed("checkAppearanceDensity", () =>
-    checkAppearanceDensity(page, server.resolvedUrls?.local[0] ?? ""),
   );
   await timed("checkDialogSafety", () =>
     checkDialogSafety(page, server.resolvedUrls?.local[0] ?? "", evidence),
@@ -313,9 +304,6 @@ async function runPaginas() {
   );
   await timed("checkCalendarDialogSafety", () =>
     checkCalendarDialogSafety(page, server.resolvedUrls?.local[0] ?? ""),
-  );
-  await timed("checkPerformanceDensity", () =>
-    checkPerformanceDensity(page, server.resolvedUrls?.local[0] ?? ""),
   );
   await timed("checkCommandPalette", () =>
     checkCommandPalette(page, server.resolvedUrls?.local[0] ?? ""),

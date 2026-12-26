@@ -3,7 +3,6 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Page } from "playwright-core";
 import { record } from "../src/contract/validation-common.ts";
-import { t } from "../src/renderer/i18n/es.ts";
 import { until } from "./wait-for.ts";
 export async function checkTrackHost(
   page: Page,
@@ -34,44 +33,35 @@ export async function checkTrackHost(
       }
     };
     assert.equal(await missing(), true);
-    assert.equal(
-      await page
-        .getByRole("switch", { name: "Ocultar fuera de pista", exact: true })
-        .getAttribute("aria-disabled"),
-      "true",
-    );
+    await page.getByRole("tab", { name: "En pista", exact: true }).click();
     await page
-      .getByRole("tab", { name: "Rendimiento en pista", exact: true })
-      .click();
-    await page.getByText(t("track.waiting"), { exact: true }).waitFor();
-    assert.equal(
-      await page
-        .getByRole("radio", { name: "Ahorro", exact: true })
-        .getAttribute("aria-disabled"),
-      "true",
-    );
+      .getByText("Todavía no tienes overlays", { exact: true })
+      .waitFor();
+    assert.equal(await page.getByRole("radio").count(), 0);
     await page.reload();
+    await page.getByRole("tab", { name: "En pista", exact: true }).click();
     await page
-      .getByRole("tab", { name: "Rendimiento en pista", exact: true })
-      .click();
-    await page.getByText(t("track.waiting"), { exact: true }).waitFor();
+      .getByText("Todavía no tienes overlays", { exact: true })
+      .waitFor();
     assert.equal(await missing(), true);
     await page.screenshot({
       path: join(evidence, "layout-missing-native.png"),
     });
     return;
   }
+  await page.getByRole("tab", { name: "En pista", exact: true }).click();
   await page
-    .getByRole("switch", { name: "Ocultar fuera de pista", exact: true })
+    .getByRole("switch", {
+      name: "Ocultar los overlays fuera de pista",
+      exact: true,
+    })
     .click();
   await until(
     async () => (await layout()).hideOffTrack === true,
     5000,
     "visibility persisted to layout",
   );
-  await page
-    .getByRole("tab", { name: "Rendimiento en pista", exact: true })
-    .click();
+  await page.getByRole("tab", { name: "En pista", exact: true }).click();
   await page.getByRole("radio", { name: "Ahorro", exact: true }).click();
   await until(
     async () => {
@@ -83,21 +73,26 @@ export async function checkTrackHost(
   );
   await page.screenshot({ path: join(evidence, "performance-native.png") });
   await page.getByRole("tab", { name: "Atajos", exact: true }).click();
-  await page.getByText(t("shortcuts.global"), { exact: true }).waitFor();
+  await page.getByText("Con Vantare delante", { exact: true }).waitFor();
   await page.screenshot({ path: join(evidence, "shortcuts-native.png") });
   await page.reload();
+  await page.getByRole("tab", { name: "En pista", exact: true }).click();
   await page
-    .getByRole("switch", { name: "Ocultar fuera de pista", exact: true })
+    .getByRole("switch", {
+      name: "Ocultar los overlays fuera de pista",
+      exact: true,
+    })
     .waitFor();
   assert.equal(
     await page
-      .getByRole("switch", { name: "Ocultar fuera de pista", exact: true })
+      .getByRole("switch", {
+        name: "Ocultar los overlays fuera de pista",
+        exact: true,
+      })
       .getAttribute("aria-checked"),
     "true",
   );
-  await page
-    .getByRole("tab", { name: "Rendimiento en pista", exact: true })
-    .click();
+  await page.getByRole("tab", { name: "En pista", exact: true }).click();
   assert.equal(
     await page
       .getByRole("radio", { name: "Ahorro", exact: true })

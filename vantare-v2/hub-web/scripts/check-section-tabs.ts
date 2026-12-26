@@ -16,11 +16,10 @@ const AJUSTES = [
   "Cuenta",
   "General",
   "Apariencia",
-  "Rendimiento en pista",
+  "En pista",
   "Atajos",
-  "Actualizaciones",
   "Privacidad",
-  "Diagnóstico",
+  "Versión y ayuda",
 ] as const;
 interface Caso {
   ventana: readonly [number, number];
@@ -127,9 +126,9 @@ async function abrirAjustes(browser: Browser, base: string, caso: Caso) {
   await abrirMenu(page);
   await page.getByRole("tablist", { name: "Ajustes" }).waitFor();
   await until(
-    async () => (await page.locator(".v-menu [role=tab]").count()) === 8,
+    async () => (await page.locator(".v-menu [role=tab]").count()) === 7,
     5000,
-    "8 pestañas de Ajustes",
+    "7 pestañas de Ajustes",
   );
   return { context, page };
 }
@@ -189,7 +188,7 @@ async function casoAjustes(browser: Browser, base: string, caso: Caso) {
     await abrirMenu(page);
     await page.getByRole("tab", { selected: true }).focus();
     const keys = [
-      ["End", "Diagnóstico"],
+      ["End", "Versión y ayuda"],
       ...quedan
         .slice(0, -1)
         .reverse()

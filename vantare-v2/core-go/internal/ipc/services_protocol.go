@@ -19,6 +19,7 @@ type ServicesCommand struct {
 	Selection                    TriageSelection `wire:"selection" required:"true"`
 	PreviewID                    string          `wire:"preview_id" required:"true"`
 	Fields                       ReportFields    `wire:"fields" required:"true"`
+	ConfirmEmail                 string          `wire:"confirm_email" required:"true"`
 	DraftSaveExpectedRevision    *string         `wire:"expected_revision"`
 	DraftDiscardExpectedRevision *string         `wire:"expected_revision"`
 }
@@ -44,6 +45,9 @@ const (
 	ServicesCommandProbe                  = "Probe"
 	ServicesCommandPurchase               = "Purchase"
 	ServicesCommandDeviceReset            = "DeviceReset"
+	ServicesCommandCloudAccount           = "CloudAccount"
+	ServicesCommandCloudAccountDelete     = "CloudAccountDelete"
+	ServicesCommandBillingPortal          = "BillingPortal"
 	ServicesCommandCalendarRefresh        = "CalendarRefresh"
 	ServicesCommandRoadmapCached          = "RoadmapCached"
 	ServicesCommandRoadmapRefresh         = "RoadmapRefresh"
@@ -86,6 +90,9 @@ var servicesCommandFields = map[string][]string{
 	ServicesCommandProbe:                  nil,
 	ServicesCommandPurchase:               {"Product"},
 	ServicesCommandDeviceReset:            nil,
+	ServicesCommandCloudAccount:           nil,
+	ServicesCommandCloudAccountDelete:     {"ConfirmEmail"},
+	ServicesCommandBillingPortal:          nil,
 	ServicesCommandCalendarRefresh:        nil,
 	ServicesCommandRoadmapCached:          nil,
 	ServicesCommandRoadmapRefresh:         nil,
@@ -274,6 +281,7 @@ type ServicesReply struct {
 	Profile              *AccountProfile     `wire:"profile"`
 	ExpiresAt            *uint64             `wire:"expires_at"`
 	Pending              bool                `wire:"pending" required:"true"`
+	Cloud                CloudResult         `wire:"cloud" required:"true"`
 }
 
 const (
@@ -298,6 +306,9 @@ const (
 	ServicesReplyAccount        = "Account"
 	ServicesReplyError          = "Error"
 	ServicesReplyDeviceLimit    = "DeviceLimit"
+	ServicesReplyCloudAccount   = "CloudAccount"
+	ServicesReplyBillingPortal  = "BillingPortal"
+	ServicesReplyDeviceCooldown = "DeviceCooldown"
 )
 
 var servicesReplyFields = map[string][]string{
@@ -306,6 +317,9 @@ var servicesReplyFields = map[string][]string{
 	ServicesReplyMailConsent:    {"Consent", "Locale", "Revision"},
 	ServicesReplyPilot:          {"State", "Message"},
 	ServicesReplyCheckout:       {"URL"},
+	ServicesReplyCloudAccount:   {"Cloud"},
+	ServicesReplyBillingPortal:  {"URL"},
+	ServicesReplyDeviceCooldown: {"ExpiresAt"},
 	ServicesReplyLicense:        {"Policy", "Message"},
 	ServicesReplyStatus:         {"AccountConfigured", "Message"},
 	ServicesReplyClosed:         nil,

@@ -46,6 +46,10 @@ func (a *App) licenseReply(command string) (ipc.ServicesReply, error) {
 		return none, err
 	}
 	if err := license.ResetDevice(a.dataSession.Request(a.http, a.bridge, a.account, now), device); err != nil {
+		var cooldown license.CooldownError
+		if errors.As(err, &cooldown) {
+			return ipc.ServicesReply{Result: ipc.ServicesReplyDeviceCooldown, ExpiresAt: &cooldown.UntilMs}, nil
+		}
 		return none, err
 	}
 	policy, err := a.coreCommand(ipc.ControlCommandRead, "")

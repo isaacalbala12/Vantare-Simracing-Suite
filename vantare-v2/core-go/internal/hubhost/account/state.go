@@ -23,6 +23,9 @@ const (
 	opStatus
 	opPoll
 	opLicenseStatus
+	opCloud
+	opDelete
+	opBilling
 )
 
 var opCommands = map[operation]string{
@@ -31,6 +34,8 @@ var opCommands = map[operation]string{
 	opCheck: ipc.ServicesCommandLicenseRenew, opProfile: ipc.ServicesCommandAccountProfileRefresh,
 	opReset: ipc.ServicesCommandDeviceReset, opStatus: ipc.ServicesCommandStatus,
 	opPoll: ipc.ServicesCommandAccountPoll, opLicenseStatus: ipc.ServicesCommandLicenseStatus,
+	opCloud: ipc.ServicesCommandCloudAccount, opDelete: ipc.ServicesCommandCloudAccountDelete,
+	opBilling: ipc.ServicesCommandBillingPortal,
 }
 
 type request struct {
@@ -57,10 +62,13 @@ type state struct {
 	browserAfter     time.Time
 	abandoned        map[request]bool
 	emailRetryAt     time.Time
+	cloud            CloudView
+	cloudWanted      bool
+	deviceResetAt    *uint64
 }
 
 func newState() *state {
-	return &state{reducer: newReducer(), pending: map[operation]bool{}, abandoned: map[request]bool{}}
+	return &state{reducer: newReducer(), pending: map[operation]bool{}, abandoned: map[request]bool{}, cloud: noCloud()}
 }
 
 func channel() string {
@@ -139,6 +147,8 @@ func (s *state) view(access module.AccessView, now time.Time, wall uint64) View 
 		Purchase:             PurchaseView{now.Before(s.purchaseUntil), s.purchaseMessage},
 		Portal:               portal() != "",
 		Channel:              channel(),
+		Cloud:                s.cloud,
+		DeviceResetAtMs:      s.deviceResetAt,
 	}
 	out.CopyLink.Copied = out.CopyLink.Available && r.linkCopied
 	if email != nil {
@@ -160,7 +170,12 @@ func (s *state) observePolicy(policy ipc.Policy, now time.Time) {
 
 func (s *state) nextBackground(now time.Time) operation {
 	switch r := &s.reducer; {
-	case s.background != 0 || now.Before(s.due):
+	case s.background != 0:
+		return 0
+	// La pantalla de Cuenta espera: no aguanta al siguiente sondeo de licencia.
+	case s.cloudWanted && s.signedIn() && len(s.pending) == 0:
+		return opCloud
+	case now.Before(s.due):
 		return 0
 	case !s.statusDone:
 		return opStatus
@@ -178,6 +193,9 @@ func (s *state) backgroundAccepted(op operation, now time.Time) {
 	s.background = op
 	if op == opProfile {
 		s.profileRequested = true
+	}
+	if op == opCloud {
+		s.cloudWanted = false
 	}
 	interval := LicensePollMs * time.Millisecond
 	if op == opPoll {
@@ -198,7 +216,7 @@ func (s *state) canStart(op operation) error {
 		return module.ErrBusy
 	case op == opCopy && !s.canCopy():
 		return module.ErrDenied
-	case (op == opPurchase || op == opProfile || op == opReset) && !s.signedIn():
+	case (op == opPurchase || op == opProfile || op == opReset || op == opDelete || op == opBilling) && !s.signedIn():
 		return module.ErrDenied
 	}
 	return nil
@@ -216,10 +234,14 @@ func (s *state) accepted(op operation, o observation) {
 	s.reducer.requested(o)
 	s.pending[op] = true
 	s.notice = nil
+	if op == opDelete {
+		s.cloud.Deletion = deletionWorking
+	}
 	if op == opBegin || op == opLogout {
 		s.name, s.photo, s.form = "", nil, nil
 		s.profileRequested, s.logoutUncertain = false, false
 		s.purchaseUntil = time.Time{}
+		s.forgetCloud()
 	}
 	if op == opCancel {
 		s.form = nil
@@ -317,6 +339,9 @@ func (s *state) checkoutOpened(now time.Time) {
 func (s *state) failed(op operation, cause error, background bool, now time.Time) {
 	current := s.acceptsCompletion(op, background)
 	s.retire(op, background)
+	if current && s.cloudFailed(op) {
+		return
+	}
 	if !current || background && (cause == error(module.ErrBusy) || cause == error(module.ErrDenied)) {
 		return
 	}
@@ -367,6 +392,12 @@ func expected(op operation, result string) bool {
 		return op == opPurchase
 	case ipc.ServicesReplyLicense, ipc.ServicesReplyLicenseFailure, ipc.ServicesReplyDeviceLimit:
 		return op == opCheck || op == opReset
+	case ipc.ServicesReplyDeviceCooldown:
+		return op == opReset
+	case ipc.ServicesReplyCloudAccount:
+		return op == opCloud || op == opDelete
+	case ipc.ServicesReplyBillingPortal:
+		return op == opBilling
 	case ipc.ServicesReplyLicenseStatus:
 		return op == opLicenseStatus
 	case ipc.ServicesReplyClosed:
@@ -406,6 +437,7 @@ func (s *state) observeAccount(reply *ipc.ServicesReply, op operation) {
 	}
 	if session == ipc.AccountSessionSignedOut {
 		s.name, s.photo, s.logoutUncertain = "", nil, false
+		s.forgetCloud()
 	}
 	known := session == ipc.AccountSessionSignedIn || session == ipc.AccountSessionNeedsSignIn
 	if known && reply.Profile != nil {
@@ -427,6 +459,10 @@ func (s *state) complete(op operation, raw ipc.ServicesReply, background bool, n
 		return module.ErrDenied
 	}
 	s.retire(op, background)
+	if op == opCloud || op == opDelete || op == opBilling {
+		s.completeCloud(op, raw)
+		return nil
+	}
 	if s.logoutUncertain && background && op == opPoll && raw.Result == ipc.ServicesReplyAccount &&
 		(raw.AccountSession == ipc.AccountSessionSignedIn || raw.AccountSession == ipc.AccountSessionNeedsSignIn) {
 		s.reducer.session.observe(raw.AccountSession, false)
@@ -449,8 +485,11 @@ func (s *state) complete(op operation, raw ipc.ServicesReply, background bool, n
 			s.emailRetryAt = s.form.retryAt
 		}
 		s.needPoll = reply.Stage == ipc.EmailStageAuthorizing
+	case ipc.ServicesReplyDeviceCooldown:
+		s.deviceResetAt = reply.ExpiresAt
+		s.reducer.transition = idle
 	case ipc.ServicesReplyLicense:
-		s.deviceLimit = false
+		s.deviceLimit, s.deviceResetAt = false, nil
 		s.needPoll = s.reducer.renewalAcknowledged(&reply)
 		s.notice = nonEmpty(reply.Message)
 	case ipc.ServicesReplyDeviceLimit:

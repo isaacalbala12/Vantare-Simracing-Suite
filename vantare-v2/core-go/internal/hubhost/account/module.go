@@ -116,6 +116,17 @@ func (m *Module) finish(h module.Host, op operation, value any, failed error, ba
 			return err
 		}
 		m.state.reducer.linkCopied = true
+	case ipc.ServicesReplyCloudAccount:
+		// Cuenta eliminada: el perfil de piloto y lo de la identidad se olvidan.
+		if answer.Cloud.SignedOut && m.options.IdentityChanging != nil {
+			m.options.IdentityChanging()
+		}
+	case ipc.ServicesReplyBillingPortal:
+		url, ok := normalized(answer.URL, checkoutHosts)
+		if !ok {
+			return module.ErrDenied
+		}
+		return m.open(url)
 	case ipc.ServicesReplyCheckout:
 		if err := m.state.reserveBrowser(now, true); err != nil {
 			return err
@@ -167,6 +178,20 @@ var orders = module.Orders[*Module]{
 	"account.back": module.Plain(func(m *Module, c module.Call) (any, error) {
 		return m.current(c, m.state.back(c.Status().Access))
 	}),
+	"account.refresh": module.Plain(func(m *Module, c module.Call) (any, error) {
+		m.state.wantCloud()
+		return m.current(c, nil)
+	}),
+	"account.delete": module.On(func(m *Module, c module.Call, p *struct {
+		ConfirmEmail ConfirmEmail `json:"confirmEmail"`
+	}) (any, error) {
+		if err := m.state.canDelete(string(p.ConfirmEmail)); err != nil {
+			return nil, err
+		}
+		return nil, m.ask(c, opDelete, ipc.ServicesCommand{
+			Command: ipc.ServicesCommandCloudAccountDelete, ConfirmEmail: string(p.ConfirmEmail),
+		})
+	}),
 	"account.purchaseStop": module.Plain(func(m *Module, c module.Call) (any, error) {
 		m.state.stopPurchase("Espera detenida. Puedes comprobar el acceso manualmente.")
 		return m.current(c, nil)
@@ -192,10 +217,19 @@ var orders = module.Orders[*Module]{
 	"account.portal": module.On(func(m *Module, c module.Call, p *struct {
 		Page string `json:"page"`
 	}) (any, error) {
-		if p.Page != "profile" {
-			return nil, errors.New("account: página desconocida")
+		switch p.Page {
+		case "profile":
+			return m.current(c, m.openPortal(c.Now()))
+		case "billing":
+			if err := m.state.canStart(opBilling); err != nil {
+				return nil, err
+			}
+			if err := m.state.reserveBrowser(c.Now(), false); err != nil {
+				return nil, err
+			}
+			return nil, m.ask(c, opBilling, ipc.ServicesCommand{Command: ipc.ServicesCommandBillingPortal})
 		}
-		return m.current(c, m.openPortal(c.Now()))
+		return nil, errors.New("account: página desconocida")
 	}),
 	"account.purchase": module.On(func(m *Module, c module.Call, p *struct {
 		Product string `json:"product"`

@@ -300,6 +300,12 @@ func (a *App) execute(command ipc.ServicesCommand) (ipc.ServicesReply, error) {
 		return a.triageReply(command)
 	case ipc.ServicesCommandPurchase:
 		return a.purchaseReply(command.Product)
+	case ipc.ServicesCommandCloudAccount:
+		return a.cloudReply(a.cloudGet()), nil
+	case ipc.ServicesCommandCloudAccountDelete:
+		return a.cloudReply(a.cloudDelete(command.ConfirmEmail)), nil
+	case ipc.ServicesCommandBillingPortal:
+		return a.billingPortal()
 	case ipc.ServicesCommandLicenseStatus, ipc.ServicesCommandLicenseRenew, ipc.ServicesCommandLicenseRenewAutomatic,
 		ipc.ServicesCommandDeviceReset:
 		return a.licenseReply(command.Command)

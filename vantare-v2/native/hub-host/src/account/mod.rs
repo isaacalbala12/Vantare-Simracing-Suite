@@ -181,6 +181,9 @@ impl State {
             },
             portal: platform::portal().is_some(),
             channel: vantare_ipc::product::CHANNEL.into(),
+            // La cuenta del servidor solo la atiende el puente Go.
+            cloud: CloudView::default(),
+            device_reset_at_ms: None,
         }
     }
     pub fn observe_policy(&mut self, policy: control::Policy, now: Instant) {

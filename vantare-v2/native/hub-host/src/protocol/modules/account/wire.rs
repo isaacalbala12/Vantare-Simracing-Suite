@@ -36,6 +36,13 @@ pub enum Request {
     AccountBack {},
     #[serde(rename = "account.choose")]
     AccountChoose {},
+    #[serde(rename = "account.refresh")]
+    AccountRefresh {},
+    #[serde(rename = "account.delete")]
+    AccountDelete {
+        #[serde(rename = "confirmEmail")]
+        confirm_email: crate::account::ConfirmEmail,
+    },
 }
 #[cfg_attr(any(test, feature = "bindings"), derive(TS))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -71,6 +78,10 @@ pub enum Reply {
     AccountBack { value: crate::account::AccountView },
     #[serde(rename = "account.choose")]
     AccountChoose { value: crate::account::AccountView },
+    #[serde(rename = "account.refresh")]
+    AccountRefresh { value: crate::account::AccountView },
+    #[serde(rename = "account.delete")]
+    AccountDelete { value: crate::account::AccountView },
 }
 #[cfg_attr(any(test, feature = "bindings"), derive(TS))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

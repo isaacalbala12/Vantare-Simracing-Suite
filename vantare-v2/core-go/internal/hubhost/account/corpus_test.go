@@ -24,6 +24,10 @@ func TestCorpus(t *testing.T) {
 			target = &struct {
 				Page string `json:"page"`
 			}{}
+		case m.Name == "account.delete":
+			target = &struct {
+				ConfirmEmail ConfirmEmail `json:"confirmEmail"`
+			}{}
 		case m.Name == "account.purchase":
 			target = &struct {
 				Product string `json:"product"`

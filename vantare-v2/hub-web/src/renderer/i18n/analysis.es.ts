@@ -215,7 +215,7 @@ export const analysisText = {
   lapCounts: (complete: number, gaps: number, without: number) =>
     `${complete} completas, ${gaps} con huecos, ${without} sin tiempo`,
   chartHelp: (lap: number) =>
-    `segundos más lenta que la vuelta ${lap} · sin barra = vuelta sin tiempo`,
+    `segundos más lenta que la vuelta ${lap}; sin barra = vuelta sin tiempo`,
   recordingGroup: "Grabación de vueltas",
   record: "Grabar mis vueltas",
   recordHelp:

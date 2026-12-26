@@ -67,7 +67,7 @@ export const recordingStatusText = {
     `${when}: ${count === 1 ? "1 grabación" : `${count} grabaciones`} para dejar sitio`,
   seePrune: "Ver grabaciones borradas",
   acknowledge: "Cerrar aviso",
-  notification: "Análisis · espacio",
+  notification: "Análisis, espacio",
   notice: (count: number) =>
     count === 1
       ? "Se borró una grabación antigua para seguir grabando."

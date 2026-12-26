@@ -62,7 +62,7 @@ export const onboardingStepsText = {
   ram: (n: number) => `${n} GB`,
   levelCaption: "Nivel de cadencia de los widgets",
   recommendedLevel: (label: string) =>
-    `Ahora en ${label} · recomendado para tu PC`,
+    `Ahora en ${label}, recomendado para tu PC`,
   maximumSay: "Máximo: usa más recursos del PC.",
   minimumSay: "Mínimo: usa los menos recursos posibles.",
   fixedSay: (label: string) => `Nivel fijado: ${label}.`,
@@ -81,7 +81,7 @@ export const onboardingStepsText = {
   accountLocal:
     "Si no inicias sesión ahora, te lo pediremos al terminar. Tu configuración se guarda en este PC.",
   accountBlocked: "Acceso bloqueado",
-  accountUnconfirmed: "Cuenta conectada · plan sin confirmar",
+  accountUnconfirmed: "Cuenta conectada, plan sin confirmar",
   accountPlan: (label: string) => `Tu plan: ${label}`,
   crashes: "Enviar informes de fallos",
   crashesHint: "Ayúdanos a corregir errores.",
@@ -114,7 +114,7 @@ export const onboardingStepsText = {
   feedUsage: "Solo esto, y anónimo.",
   feedCrashes: "Solo fallos, con permiso.",
   feedNothing: "Nada. Está apagado.",
-  anonymous: "Identificador aleatorio de instalación · sin nombre",
+  anonymous: "Identificador aleatorio de instalación, sin nombre",
   feedRows: [
     ["Páginas y funciones", "Uso de la app"],
     ["Tipos de widgets", "Sin contenido"],

@@ -3,7 +3,7 @@ export const calendarDetailText = {
   close: "Cerrar (Esc)",
   series: "Ver serie",
   daily: (n: number) => `Diaria, cada ${n} min`,
-  special: "Especial · fin de semana",
+  special: "Especial de fin de semana",
   weekly: "Semanal",
   license: (s: string) => `, licencia ${s}`,
   choose: "Elige salida",

@@ -16,7 +16,7 @@ export const appText = {
     rest
       ? `${name} y ${rest} más no aparecen.`
       : `${name} no aparece. El resto, sí.`,
-  columns: ["Programa", "Tipo", "Se abre con", "La usan", "Estado", "Acciones"],
+  columns: ["Programa", "Tipo", "Se abre con", "Lo usan", "Estado", "Acciones"],
   noProfile: "Ningún perfil",
   installed: "Instalado",
   detected: "Detectado",
@@ -32,7 +32,7 @@ export const appText = {
   editor: "Programa, borrador sin guardar",
   name: "Nombre",
   nameHelp: "Nombre visible en el catálogo",
-  customArguments: "Argumentos personalizados · edición no disponible",
+  customArguments: "Argumentos personalizados, edición no disponible",
   defaultArguments: "Argumentos del programa",
   executable: "Ejecutable",
   executableHelp:

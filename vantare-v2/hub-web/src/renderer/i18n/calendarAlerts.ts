@@ -76,13 +76,13 @@ export const calendarAlertsText = {
     band: string,
     next: string | undefined,
   ) =>
-    `${track} · carrera ${race} min${band}. ${next ? `Si no llegas, la siguiente sale a las ${next}.` : "Si no llegas, la siguiente sale unos minutos después."}`,
+    `${track}, carrera ${race} min${band}. ${next ? `Si no llegas, la siguiente sale a las ${next}.` : "Si no llegas, la siguiente sale unos minutos después."}`,
   launch: "Lanzar perfil",
   detail: "Ver ficha",
   snooze: "Posponer 5′",
   legacy:
     "Hay avisos antiguos que debes revisar antes de guardarlos. Puedes quitar los avisos que ya no necesites.",
-  invalidSlot: "Fecha no válida · puedes quitar este aviso.",
+  invalidSlot: "Fecha no válida, puedes quitar este aviso.",
   previewMissing: "Ejemplo del Calendario",
   previewMissingHelp:
     "Descarga un horario vigente para ver una salida real. La prueba usa un ejemplo fijo.",

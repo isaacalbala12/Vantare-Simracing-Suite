@@ -36,6 +36,14 @@ export function useRowDrag(
         );
         if (to !== drag.to) setDrag({ ...drag, to });
       },
+      // En la lista, no en la fila: la de destino se ha apartado y bajo el
+      // puntero queda el hueco.
+      onDrop: (event: DragEvent<HTMLElement>) => {
+        event.preventDefault();
+        if (!disabled && drag && drag.to !== drag.from)
+          onMove(drag.from, drag.to);
+        setDrag(undefined);
+      },
     },
     row: (index: number) => ({
       "data-drag":
@@ -48,12 +56,6 @@ export function useRowDrag(
               : drag.to <= index && index < drag.from
                 ? "down"
                 : "rest",
-      onDrop: (event: DragEvent<HTMLElement>) => {
-        event.preventDefault();
-        if (!disabled && drag)
-          onMove(drag.from, drag.to === drag.from ? index : drag.to);
-        setDrag(undefined);
-      },
       onDragEnd: () => setDrag(undefined),
     }),
   };

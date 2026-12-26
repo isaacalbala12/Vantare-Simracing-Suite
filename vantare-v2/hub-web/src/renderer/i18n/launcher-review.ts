@@ -8,7 +8,7 @@ export const residentReviewText = {
   description:
     "Este perfil viene de fuera de Vantare. Antes de abrir nada, revisa qué hará.",
   profileLabel: "Perfil por revisar",
-  chip: "Importado · origen no verificado",
+  chip: "Importado, origen no verificado",
   meta: (apps: string[]) =>
     `${apps.length} ${apps.length === 1 ? "paso" : "pasos"} · ${apps.join(", ")}`,
   names:

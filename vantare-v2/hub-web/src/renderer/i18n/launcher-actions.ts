@@ -8,7 +8,7 @@ export const actionText = {
   favorite: "Marcar como favorito",
   unfavorite: "Quitar de favoritos",
   trigger: "Al abrir LMU",
-  triggered: "LMU · activado",
+  triggered: "LMU activado",
   cancel: "Cancelar",
   retry: "Reintentar guardado",
   discard: "Descartar",

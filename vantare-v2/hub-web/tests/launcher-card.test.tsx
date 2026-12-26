@@ -4,6 +4,7 @@ import { CSPProvider } from "@base-ui/react/csp-provider";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   cleanup,
+  createEvent,
   fireEvent,
   render,
   screen,
@@ -104,8 +105,20 @@ it("reordena arrastrando y guarda el orden nuevo", async () => {
   const rows = within(list()).getAllByRole("listitem");
   const grip = rows[0].querySelector(".v-launcher-grip");
   if (!grip) throw new Error("missing grip");
+  // Las filas se apartan: al soltar, bajo el puntero está el hueco de la lista.
+  vi.spyOn(list(), "getBoundingClientRect").mockReturnValue(
+    DOMRect.fromRect({ width: 300, height: rows.length * 30 }),
+  );
+  const at = (type: "dragOver" | "drop", clientY: number) => {
+    const event = createEvent[type](list());
+    Object.defineProperty(event, "clientY", { value: clientY });
+    fireEvent(list(), event);
+  };
   fireEvent.dragStart(grip);
-  fireEvent.drop(rows[2]);
+  at("dragOver", 75);
+  expect(rows.map((row) => row.dataset.drag)).toEqual(["moving", "up", "up"]);
+  at("drop", 75);
+  expect(rows[1].dataset.drag).toBeUndefined();
   expect(names()).toEqual([before[1], before[2], before[0]]);
   expect(saved(requests)).toHaveLength(0);
   fireEvent.click(screen.getByRole("button", { name: text.save }));

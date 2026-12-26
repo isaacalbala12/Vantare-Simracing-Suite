@@ -335,7 +335,7 @@ export function useStrategyForm(
         {help.length > 0 && (
           <small id={`${inputId}-help`} data-error={!!errors[key]}>
             {errors[key] && <Icon name="alert" />}
-            {help.join(", ")}
+            {help.join(help[0]?.endsWith(".") ? " " : ". ")}
           </small>
         )}
       </div>

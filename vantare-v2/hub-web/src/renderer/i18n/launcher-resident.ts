@@ -59,6 +59,6 @@ export const residentText = {
     registered: "Registrado en Windows",
     inactive: "Sin registro activo",
     error: "No se pudo registrar el atajo en Windows.",
-    unconfirmed: "Registro no confirmado · abre Vantare desde el instalador",
+    unconfirmed: "Registro no confirmado: abre Vantare desde el instalador",
   } satisfies Record<RegistrationState, string>,
 };

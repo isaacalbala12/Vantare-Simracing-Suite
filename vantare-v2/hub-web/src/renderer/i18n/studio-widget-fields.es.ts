@@ -30,5 +30,5 @@ export const studioWidgetFieldsText = {
   color: "Color del texto (#RRGGBB)",
   invalidColor: "Introduce un color hexadecimal con # y seis cifras.",
   vertical: "Columna vertical",
-  preserved: (value: string) => `${value} · valor conservado`,
+  preserved: (value: string) => `${value}, valor conservado`,
 };

@@ -357,7 +357,7 @@ describe("adjusting a stop", () => {
     ]);
     expect(screen.getByText("Vuelta 86")).toBeTruthy();
     expect(
-      screen.getByText("antes en la 85 · pendiente de recalcular"),
+      screen.getByText("antes en la 85, pendiente de recalcular"),
     ).toBeTruthy();
     expect(status()).toBe(
       "Parada 2 en la vuelta 86. Cambios pendientes de recalcular.",

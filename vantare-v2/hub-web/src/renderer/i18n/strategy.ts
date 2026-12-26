@@ -442,7 +442,7 @@ export const strategy = {
           `Vuelta ${lap}: el tramo ${stop} tiene ${lapsWord(laps)} y el tramo ${stop + 1}, ${lapsWord(next)}`,
         range: (from: number, to: number) =>
           `Puede ir entre la vuelta ${from} y la ${to}`,
-        was: (lap: number) => `antes en la ${lap} · pendiente de recalcular`,
+        was: (lap: number) => `antes en la ${lap}, pendiente de recalcular`,
         atFirst:
           "No se puede adelantar más: el tramo anterior se quedaría sin vueltas.",
         atLast:

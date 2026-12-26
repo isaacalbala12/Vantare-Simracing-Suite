@@ -165,7 +165,7 @@ it.each(blockedPhrases)(
       [
         "Decisión de lanzamiento",
         "×",
-        "Importado · origen no verificado",
+        "Importado, origen no verificado",
         "Creador de Contenido",
         "3 pasos · Le Mans Ultimate, OBS Studio, Spotify",
         "Bloqueado por seguridad",
@@ -204,7 +204,7 @@ it("keeps the unavailable screen exactly as it was", () => {
       "Decisión de lanzamiento",
       "×",
       "Este perfil viene de fuera de Vantare. Antes de abrir nada, revisa qué hará.",
-      "Importado · origen no verificado",
+      "Importado, origen no verificado",
       "Creador de Contenido",
       "3 pasos · Le Mans Ultimate, OBS Studio, Spotify",
       "Los nombres de los pasos los escribió quien creó el perfil y pueden no coincidir con lo que se abre. La revisión te enseña, en una ventana de Windows, el programa y los argumentos reales de cada paso.",

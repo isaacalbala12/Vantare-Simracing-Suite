@@ -704,7 +704,7 @@ it("commits the chosen cadence and kit after going back from Appearance, with a 
   const view = await accountPage(true);
   fireEvent.click(screen.getByRole("button", { name: "Ahora no" }));
   expect(
-    screen.getByText("Ahora en Ahorro · recomendado para tu PC"),
+    screen.getByText("Ahora en Ahorro, recomendado para tu PC"),
   ).toBeTruthy();
   fireEvent.click(screen.getByRole("radio", { name: "Alto" }));
   fireEvent.click(screen.getByRole("button", { name: "Continuar" }));
@@ -881,7 +881,7 @@ it("matches GPUI summary_status: disabled usage is a dash, enabled crashes a che
   // The account is mandatory: a guest's plan is pending, never confirmed.
   const plan = screen.getByText("Plan").parentElement;
   expect(plan?.querySelector("dd")?.textContent).toBe(
-    "Sin sesión · te la pediremos al terminar",
+    "Sin sesión, te la pediremos al terminar",
   );
   expect(plan?.querySelector("span")?.textContent).toBe("—");
   expect(screen.queryByText(/sin cuenta/i)).toBeNull();

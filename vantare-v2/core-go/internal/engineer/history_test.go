@@ -233,3 +233,26 @@ func TestAStuckHistoryDoesNotHoldTheRadio(t *testing.T) {
 		t.Fatal("lo perdido no se anota", len(names), lost)
 	}
 }
+
+// «Callado» y «a volumen 0» suenan igual (nada), pero no se cuentan igual.
+func TestHistoryTellsMutedFromSilentVolume(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "engineer-history")
+	for id, muted := range map[domain.SessionID]bool{1: true, 2: false} {
+		r := radio(t, LocaleEs, "fixture")
+		r.voice = &fakeVoice{}
+		configure(t, r, func(c *ipc.EngineerSettings2) { c.Volume = 0 })
+		stop := r.KeepHistory(dir)
+		if muted {
+			check(t, r.ToggleMute())
+			r.session = sessionKey{1000, id} // no es una sesión nueva: sigue callado
+		}
+		var out bytes.Buffer
+		ingest(t, r, fuelSession(1000, id), Applied{}, 0, &out)
+		stop()
+		read, err := ReadHistory(filepath.Join(dir, fmt.Sprintf("1000-%d.jsonl", id)))
+		check(t, err)
+		if len(read.Lines) != 1 || read.Lines[0].Muted != muted {
+			t.Errorf("callado %v: %+v", muted, read.Lines)
+		}
+	}
+}

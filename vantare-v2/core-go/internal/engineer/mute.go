@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -65,6 +66,19 @@ func (winKeyboard) pressed() bool {
 	}
 	ok, _, _ := peekMessage.Call(uintptr(unsafe.Pointer(&message)), 0, wmHotkey, wmHotkey, pmRemove)
 	return ok != 0
+}
+
+// ProbeKey dice si Windows deja registrar la tecla: la registra y la suelta al
+// momento. La usa el Hub al elegirla.
+func ProbeKey(key launcher.Hotkey) error {
+	runtime.LockOSThread() // el registro es del hilo que lo hace
+	defer runtime.UnlockOSThread()
+	board := winKeyboard{}
+	if err := board.register(key); err != nil {
+		return err
+	}
+	board.release()
+	return nil
 }
 
 // ParseMuteKey admite F1 a F11 y F13 a F24 solas, o modificadores más una letra

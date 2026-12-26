@@ -63,6 +63,8 @@ type HistoryLine struct {
 	Audio  ipc.AudioOutcome `json:"audio,omitempty"` // alert y audio
 	// alert y audio: el final del sonido es el del último aviso con ese id
 	ID uint64 `json:"id,omitempty"`
+	// alert: la tecla lo tenía callado (sin ella, `disabled` es volumen 0)
+	Muted bool `json:"muted,omitempty"`
 	// lost: líneas que no cupieron en la cola de escritura
 	Count uint64 `json:"count,omitempty"`
 }

@@ -166,7 +166,8 @@ func (r *Radio) record(m *Message, audio ipc.AudioOutcome) {
 	}
 	key := sessionKey{m.subject.epoch, m.subject.session}
 	entry := historyEntry{key: key, header: HistoryLine{AtMs: nowMs()}, line: HistoryLine{Kind: "alert", ID: r.deliveryID,
-		Intent: message.Intent, Locale: message.Locale, Text: message.Text, Audio: audio}}
+		Intent: message.Intent, Locale: message.Locale, Text: message.Text, Audio: audio,
+		Muted: r.muted && audio == ipc.AudioOutcomeDisabled}}
 	if now := r.moment; now.key == key {
 		entry.header.Track, entry.header.Type, entry.header.ClockS = now.track, now.kind, now.clock
 		entry.line.ClockS, entry.line.Laps = now.clock, now.laps

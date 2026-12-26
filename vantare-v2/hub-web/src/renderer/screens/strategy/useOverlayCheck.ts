@@ -19,7 +19,9 @@ export function useOverlayCheck(
       .request({ method: "studio.get" })
       .then((reply) => {
         if (!active || reply.method !== "studio.get") return;
-        // sin diseño legible no se sabe: no se dice nada
+        // sin ningún diseño todavía, no está colocado; si no se puede leer, no
+        // se sabe y no se dice nada
+        if (reply.value.state === "missing") return setFound({ state: "none" });
         if (reply.value.state !== "ready") return;
         const mine = reply.value.instances.filter(
           (item) => item.kind === "fuel-strategy",

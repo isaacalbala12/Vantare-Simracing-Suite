@@ -1169,7 +1169,8 @@ function Result({
       {showsAccepted && !edited && !recalculating && (
         <BeforeStart
           overlay={actions.overlay}
-          reserveLaps={reserveLaps}
+          // con el plan desfasado, la de Datos ya no es la suya
+          reserveLaps={outdated ? undefined : reserveLaps}
           changeReserve={actions.changeReserve}
           disabled={actions.pending}
         />

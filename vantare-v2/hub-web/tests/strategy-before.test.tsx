@@ -72,7 +72,7 @@ describe("Antes de salir", () => {
     const box = await beforeBox();
     await waitFor(() => expect(box.textContent).toContain("Colocado"));
     expect(box.textContent).toMatch(
-      /Reserva al llegar\d*.*(vuelta|Sin reserva)/,
+      /Reserva de combustible\d*.*(vuelta|Sin reserva)/,
     );
     expect(screen.queryByRole("button", { name: /Studio/ })).toBeNull();
   });
@@ -87,6 +87,22 @@ describe("Antes de salir", () => {
       await screen.findByRole("button", { name: "Colocarlo en Studio" }),
     );
     expect(where()).toBe("studio");
+  });
+
+  it("offers it too when there is no design yet", async () => {
+    mount("acceptedFuji", (view) => {
+      view.state = "missing";
+      view.instances = [];
+    });
+    expect(
+      await screen.findByRole("button", { name: "Colocarlo en Studio" }),
+    ).toBeTruthy();
+  });
+
+  it("does not put today's reserve next to an outdated plan", async () => {
+    mount("acceptedStale");
+    const box = await beforeBox();
+    expect(box.textContent).not.toContain("Reserva");
   });
 
   it("does not call it placed when it is hidden in the race", async () => {

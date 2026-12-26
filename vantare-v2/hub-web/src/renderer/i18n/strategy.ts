@@ -216,7 +216,7 @@ export const strategy = {
       },
       place: "Colocarlo en Studio",
       openStudio: "Abrir Studio",
-      reserve: "Reserva al llegar",
+      reserve: "Reserva de combustible",
       reserveValue: (laps: number, shown: string) =>
         laps === 0
           ? "Sin reserva"

@@ -7,6 +7,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         // Static imports resolve before entry(), including /S. Both installer
         // binaries only import OS DLLs: do not search the download/current dir.
         println!("cargo:rustc-link-arg-bins=/DEPENDENTLOADFLAG:0x800");
+        // The engine orders run with the rights of whoever asks: never elevate.
+        // With `ui`, gpui already links its own manifest and two do not fit.
+        if env::var_os("CARGO_FEATURE_UI").is_none() {
+            println!("cargo:rustc-link-arg-bin=vantare-motor=/MANIFEST:EMBED");
+            println!("cargo:rustc-link-arg-bin=vantare-motor=/MANIFESTUAC:level='asInvoker'");
+        }
     }
     println!("cargo:rerun-if-env-changed=VANTARE_VERSION");
     let version = env::var("VANTARE_VERSION").unwrap_or_else(|_| "0.0.0".into());

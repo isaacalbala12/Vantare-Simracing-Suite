@@ -1,0 +1,276 @@
+//! Clasificación. El cálculo es el de `vantare_domain::standings`, el mismo del
+//! widget actual (`native/ui/src/standings`); aquí se eligen las filas, se
+//! formatean los textos y se recuerda lo que destella.
+//!
+//! Las columnas cambian con la sesión (#1564): hay una **página** por cada juego
+//! de columnas distinto y la receta es la de la que toca (`version_de_receta`).
+#![allow(
+    clippy::cast_possible_truncation, // Medidas de unos miles de puntos.
+    clippy::cast_precision_loss,
+    clippy::cast_sign_loss,
+    clippy::many_single_char_names, // Geometría: x, w, y; `o`, la obra; `a`, los ajustes.
+    // Un diseño declarativo se lee mejor entero que troceado.
+    clippy::too_many_lines,
+    // La obra se pasa igual en los dos aspectos.
+    clippy::trivially_copy_pass_by_ref
+)]
+
+use std::cell::{Cell, RefCell};
+use std::sync::Arc;
+
+use serde_json::{Value, json};
+use vantare_domain::Snapshot;
+use vantare_domain::format::Preferences;
+use vantare_domain::standings::{Board, Content, project_cached};
+use vantare_domain::widget_session::Session;
+use vantare_domain::widget_settings::look::Look;
+use vantare_domain::widget_settings::standings::Settings as Opciones;
+use vantare_domain::widget_settings::{Kind, Settings};
+
+use super::{Definicion, Momento, Widget};
+use crate::comun::obra::{Diseno, PAUSA};
+use crate::comun::pausa::{Foto, Pausa, en_pausa};
+use crate::receta::Carga;
+
+mod diseno;
+mod eficiencia;
+mod medidas;
+mod modelo;
+#[cfg(all(test, windows))]
+mod pruebas;
+
+pub const DEFINICION: Definicion = Definicion {
+    tipo: Kind::Standings,
+    nuevo: || Box::new(Clasificacion::nueva()),
+    escenas: &[
+        "standings-vantare",
+        "standings-vantare-carrera",
+        "standings-default",
+        "standings-functional-battle",
+        "standings-functional-combined",
+        "standings-functional-personal-best",
+        "standings-functional-pit",
+        "standings-functional-position",
+        "standings-functional-session-best",
+        "standings-functional-window",
+    ],
+};
+
+/// Los ajustes de una sesión, listos para pintar en cada aspecto.
+#[derive(Clone, Debug, PartialEq)]
+enum Pagina {
+    Vantare(modelo::Ajustes),
+    Eficiencia(Box<eficiencia::Ajustes>),
+}
+
+/// Ajustes del usuario ya resueltos para las tres sesiones.
+#[derive(Clone, Debug, PartialEq)]
+struct Ajustes {
+    prefs: Preferences,
+    /// Juegos de columnas distintos (de uno a tres).
+    paginas: Vec<(Pagina, Content)>,
+    /// La página de cada sesión, en el orden de `Session::ALL`.
+    de_sesion: [usize; 3],
+}
+
+impl Ajustes {
+    fn de(opciones: &Opciones, prefs: Preferences) -> Self {
+        let todas = opciones.normalized();
+        let mut paginas: Vec<(Pagina, Content)> = Vec::new();
+        let de_sesion = Session::ALL.map(|sesion| {
+            let mut suyas = todas.clone();
+            match sesion {
+                Session::Practice => {
+                    suyas.columns = todas.practice_columns.clone().or(suyas.columns);
+                }
+                Session::Qualifying => {
+                    suyas.columns = todas.qualifying_columns.clone().or(suyas.columns);
+                }
+                Session::Race => {}
+            }
+            let pagina = match suyas.design_system {
+                Look::Vantare => Pagina::Vantare(modelo::Ajustes::de(&suyas)),
+                Look::Eficiencia => Pagina::Eficiencia(Box::new(eficiencia::Ajustes::de(&suyas))),
+            };
+            let nueva = (pagina, eficiencia::contenido(&suyas));
+            paginas.iter().position(|p| *p == nueva).unwrap_or_else(|| {
+                paginas.push(nueva);
+                paginas.len() - 1
+            })
+        });
+        Self {
+            prefs,
+            paginas,
+            de_sesion,
+        }
+    }
+
+    fn pagina(&self, sesion: Session) -> usize {
+        let cual = Session::ALL.iter().position(|s| *s == sesion).unwrap_or(2);
+        self.de_sesion[cual]
+    }
+
+    fn diseno(&self, pagina: usize, zoom: f32) -> Diseno {
+        match &self.paginas[pagina].0 {
+            Pagina::Vantare(a) => diseno::diseno(a, self.prefs.es(), zoom),
+            Pagina::Eficiencia(a) => eficiencia::diseno(a, self.prefs.es(), zoom),
+        }
+    }
+}
+
+/// Lo calculado de una foto; barato de copiar.
+#[derive(Clone)]
+struct Contenido {
+    tablero: Arc<Board>,
+    pagina: usize,
+    /// Fuente y sesión, y número de la foto.
+    sesion: (u64, u64),
+    secuencia: u64,
+}
+
+struct Clasificacion {
+    ajustes: Ajustes,
+    /// La página de lo último enseñado: de ella son la receta y `sin_datos`.
+    pagina: usize,
+    pausa: Pausa<Ajustes, Contenido>,
+    /// La última conocida: sin dato de sesión se sigue con ella.
+    sesion: Cell<Session>,
+    /// El tablero anterior: el dominio solo rehace lo que cambia.
+    anterior: RefCell<Option<Arc<Board>>>,
+    vantare: modelo::Memoria,
+    eficiencia: eficiencia::Memoria,
+}
+
+impl Clasificacion {
+    fn nueva() -> Self {
+        Self {
+            ajustes: Ajustes::de(&Opciones::default(), Preferences::default()),
+            pagina: 0,
+            pausa: Pausa::default(),
+            sesion: Cell::new(Session::Race),
+            anterior: RefCell::default(),
+            vantare: modelo::Memoria::default(),
+            eficiencia: eficiencia::Memoria::default(),
+        }
+    }
+
+    fn calcular(&self, foto: &Snapshot, ajustes: &Ajustes) -> Contenido {
+        let sesion = Session::of(&foto.state.session.kind).unwrap_or(self.sesion.get());
+        self.sesion.set(sesion);
+        let pagina = ajustes.pagina(sesion);
+        let mut anterior = self.anterior.borrow_mut();
+        let tablero = project_cached(
+            foto,
+            ajustes.prefs,
+            &ajustes.paginas[pagina].1,
+            anterior.as_ref(),
+        );
+        *anterior = Some(tablero.clone());
+        Contenido {
+            tablero,
+            pagina,
+            sesion: (foto.epoch, foto.state.session.id.0),
+            secuencia: foto.sequence,
+        }
+    }
+
+    fn pintar(&mut self, c: &Contenido, momento: Momento, quieta: bool) -> Value {
+        let es = self.ajustes.prefs.es();
+        let quieta = quieta || momento.reducido;
+        self.pagina = c.pagina;
+        match &self.ajustes.paginas[c.pagina].0 {
+            Pagina::Vantare(a) => {
+                let mut m = modelo::modelo(&c.tablero, a, es);
+                self.vantare
+                    .destellar(&mut m, &c.tablero, c.sesion, momento.ahora, quieta);
+                m
+            }
+            Pagina::Eficiencia(a) => {
+                eficiencia::modelo(c, a, es, momento, &mut self.eficiencia, quieta)
+            }
+        }
+    }
+}
+
+impl Widget for Clasificacion {
+    fn ajustar(&mut self, ajustes: &Settings, prefs: Preferences) {
+        if let Settings::Standings(ajustes) = ajustes {
+            self.ajustes = Ajustes::de(ajustes, prefs);
+            self.pagina = self.ajustes.pagina(self.sesion.get());
+        }
+    }
+
+    fn tamano(&self) -> (f32, f32) {
+        // La ventana sirve para las tres sesiones: la página más grande.
+        let (ancho, alto) = self
+            .ajustes
+            .paginas
+            .iter()
+            .map(|(p, _)| match p {
+                Pagina::Vantare(a) => (diseno::ancho(a), diseno::alto(a)),
+                Pagina::Eficiencia(a) => (a.ancho_total(), a.alto_maximo()),
+            })
+            .fold((0.0_f32, 0.0_f32), |a, b| (a.0.max(b.0), a.1.max(b.1)));
+        (ancho, alto + PAUSA)
+    }
+
+    fn receta(&self, zoom: f32) -> Result<Carga, String> {
+        self.ajustes.diseno(self.pagina, zoom).cargar(
+            "clasificacion",
+            &[("marca", include_bytes!("marca-24.png"))],
+        )
+    }
+
+    fn version_de_receta(&self) -> usize {
+        self.pagina
+    }
+
+    fn modelo(&mut self, foto: &dyn Foto, momento: Momento) -> Value {
+        let mut pausa = std::mem::take(&mut self.pausa);
+        let (c, quieta) = pausa.pintar(foto, &self.ajustes, momento.ahora, |foto, ajustes| {
+            self.calcular(foto, ajustes)
+        });
+        self.pausa = pausa;
+        let mut m = self.pintar(&c, momento, quieta);
+        if quieta {
+            en_pausa(&mut m, self.ajustes.prefs);
+        }
+        m
+    }
+
+    fn sin_datos(&self, texto: &str) -> Value {
+        let vacio = Snapshot::default();
+        let pagina = self.pagina;
+        let (ajustes, contenido) = &self.ajustes.paginas[pagina];
+        let tablero = project_cached(&vacio, self.ajustes.prefs, contenido, None);
+        let es = self.ajustes.prefs.es();
+        match ajustes {
+            Pagina::Vantare(a) => {
+                let mut m = modelo::modelo(&tablero, a, es);
+                modelo::avisar(&mut m, texto);
+                m
+            }
+            Pagina::Eficiencia(a) => {
+                let c = Contenido {
+                    tablero,
+                    pagina,
+                    sesion: (0, 0),
+                    secuencia: 0,
+                };
+                let momento = Momento {
+                    ahora: 0.0,
+                    zoom: 1.0,
+                    reducido: true,
+                };
+                let mut memoria = eficiencia::Memoria::default();
+                let mut m = eficiencia::modelo(&c, a, es, momento, &mut memoria, true);
+                m["mensaje"] = json!(texto);
+                m
+            }
+        }
+    }
+
+    fn activo(&self) -> bool {
+        self.vantare.activa() || self.eficiencia.activa()
+    }
+}

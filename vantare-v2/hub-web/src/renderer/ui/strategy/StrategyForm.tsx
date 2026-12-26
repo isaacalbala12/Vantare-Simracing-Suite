@@ -1,11 +1,11 @@
 import { useCallback, useId, useState } from "react";
-import type {
-  StrategyComputeForm,
-  StrategyField,
-} from "../../../contract/generated/strategy";
+import type { StrategyComputeForm } from "../../../contract/generated/strategy";
 import { strategyLimits } from "../../../contract/generated/strategy";
+import { useDraft } from "../../app/drafts";
 import { Icon } from "../../assets/icons/Icon";
 import { strategy as t } from "../../i18n/strategy";
+import { circuits } from "../../screens/strategy/circuits";
+import { shake } from "../kit/motion";
 
 // Fields with a control. `team` and `variantMode` travel with the document but
 // have no control: the manual calculation only supports the dry mode.
@@ -197,23 +197,15 @@ export function formValues(form: StrategyComputeForm): Values {
 // marked: they are the data that changed since the plan was accepted.
 export function SummaryRows({
   rows,
-  changed,
 }: {
-  rows: readonly (readonly [string, string, (readonly StrategyField[])?])[];
-  changed?: ReadonlySet<StrategyField>;
+  rows: readonly (readonly [string, string])[];
 }) {
   return (
     <dl className="strategy-summary-rows">
-      {rows.map(([label, value, fields]) => (
+      {rows.map(([label, value]) => (
         <div key={label}>
           <dt>{label}</dt>
-          <dd>
-            {value && fields?.some((field) => changed?.has(field)) ? (
-              <mark className="strategy-changed">{value}</mark>
-            ) : (
-              value || "—"
-            )}
-          </dd>
+          <dd>{value || "—"}</dd>
         </div>
       ))}
     </dl>
@@ -221,14 +213,27 @@ export function SummaryRows({
 }
 
 // `rejected` marks fields from the start: the calculation did not accept them.
-export function useStrategyForm(initialValues: Values, rejected?: Errors) {
-  const [values, setValues] = useState(initialValues);
+// What is typed is kept under `key`; until then the fields follow `initialValues`.
+export function useStrategyForm(
+  key: string,
+  initialValues: Values,
+  rejected?: Errors,
+) {
+  const [typed, setTyped] = useDraft<Values | undefined>(key, undefined);
+  // un circuito sin elegir toma el conocido, aunque llegue después
+  const values = typed
+    ? { ...typed, track: typed.track || initialValues.track }
+    : initialValues;
   const [errors, setErrors] = useState<Errors>(rejected ?? {});
 
-  const focusErrors = useCallback(
-    (node: HTMLDivElement | null) => node?.focus(),
-    [],
-  );
+  const focusErrors = useCallback((node: HTMLDivElement | null) => {
+    if (!node) return;
+    node.focus();
+    for (const bad of document.querySelectorAll<HTMLElement>(
+      '.strategy-field [aria-invalid="true"]',
+    ))
+      shake(bad);
+  }, []);
   const [attempt, setAttempt] = useState(0);
   const id = useId();
   const v = values;
@@ -252,47 +257,85 @@ export function useStrategyForm(initialValues: Values, rejected?: Errors) {
   }
 
   function change(key: Field, value: string) {
-    setValues((prev) => ({ ...prev, [key]: value }));
+    setTyped({ ...values, [key]: value });
     if (errors[key] && !validation(key, value))
       setErrors((prev) => ({ ...prev, [key]: undefined }));
   }
 
-  function field(key: Field, before?: string) {
+  // `compact`: in the data tab the help is read by the screen reader and on
+  // hover, only errors and what changed take a line.
+  function field(
+    key: Field,
+    before?: string,
+    options: { compact?: boolean; changed?: boolean } = {},
+  ) {
     if (key === "serviceMode") return choiceField();
+    const note = (t.help as Partial<Record<Field, string>>)[key];
     const help = [
-      errors[key] || (t.help as Partial<Record<Field, string>>)[key],
+      errors[key] || (options.compact ? undefined : note),
       before && t.before(before),
     ].filter(Boolean);
     const inputId = `${id}-${key}`;
+    const shared = {
+      id: inputId,
+      value: v[key],
+      title: options.compact ? note : undefined,
+      "aria-describedby": help.length ? `${inputId}-help` : undefined,
+      "aria-invalid": errors[key] ? true : undefined,
+    };
     return (
       <div
         className="strategy-field"
         data-wide={key === "name" || key === "driverName" || undefined}
         key={key}
       >
-        <label htmlFor={inputId}>{t.labels[key]}</label>
+        <label htmlFor={inputId}>
+          {options.changed ? (
+            <mark className="strategy-changed">{t.labels[key]}</mark>
+          ) : (
+            t.labels[key]
+          )}
+        </label>
         <div className="strategy-input">
-          <input
-            id={inputId}
-            value={v[key]}
-            inputMode={
-              units[key]
-                ? integers.has(key)
-                  ? "numeric"
-                  : "decimal"
-                : undefined
-            }
-            aria-describedby={help.length ? `${inputId}-help` : undefined}
-            aria-invalid={errors[key] ? true : undefined}
-            placeholder={key === "variantNote" ? t.optional : undefined}
-            onChange={(event) => change(key, event.currentTarget.value)}
-          />
+          {key === "track" ? (
+            <select
+              {...shared}
+              onChange={(event) => change(key, event.currentTarget.value)}
+            >
+              <option value="">{t.pickTrack}</option>
+              {circuits.map((circuit) => (
+                <option key={circuit.value} value={circuit.value}>
+                  {circuit.label}
+                </option>
+              ))}
+              {
+                // a plan written before the list keeps its text
+                !!v.track &&
+                  !circuits.some((circuit) => circuit.value === v.track) && (
+                    <option value={v.track}>{t.writtenByHand(v.track)}</option>
+                  )
+              }
+            </select>
+          ) : (
+            <input
+              {...shared}
+              inputMode={
+                units[key]
+                  ? integers.has(key)
+                    ? "numeric"
+                    : "decimal"
+                  : undefined
+              }
+              placeholder={key === "variantNote" ? t.optional : undefined}
+              onChange={(event) => change(key, event.currentTarget.value)}
+            />
+          )}
           {units[key] && <span>{units[key]}</span>}
         </div>
         {help.length > 0 && (
           <small id={`${inputId}-help`} data-error={!!errors[key]}>
             {errors[key] && <Icon name="alert" />}
-            {help.join(" · ")}
+            {help.join(help[0]?.endsWith(".") ? " " : ". ")}
           </small>
         )}
       </div>

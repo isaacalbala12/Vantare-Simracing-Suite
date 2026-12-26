@@ -28,6 +28,8 @@ pub mod files;
 pub mod paths;
 /// Identidad de producto compartida por todos los binarios.
 pub mod product;
+/// Relevo del Relative entre los overlays y el programa nuevo (#3048).
+pub mod relevo;
 /// Codec y análisis puros de series, independientes del DTO de fotos.
 pub mod series;
 /// DTO del proceso de servicios, sin HTTP ni credenciales.
@@ -390,5 +392,8 @@ pub mod session_alerts;
 
 pub mod layout;
 pub mod motion_policy;
+#[cfg(windows)]
+#[allow(unsafe_code)] // Estado de una tecla: user32 sin punteros.
+pub mod shortcut;
 pub mod source;
 pub mod widget_demand;

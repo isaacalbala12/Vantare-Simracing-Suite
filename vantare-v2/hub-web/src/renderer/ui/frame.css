@@ -1,0 +1,630 @@
+/* Armazón de la maqueta A: barra de arriba, menú y panel. */
+.v-shell {
+  --topbar-h: var(--h-topbar);
+  height: 100vh;
+  overflow: hidden;
+  display: grid;
+  grid-template:
+    var(--h-topbar) minmax(0, 1fr) / calc(var(--h-rail) + var(--h-menu) + 8px)
+    minmax(0, 1fr);
+  background: var(--h-bg);
+}
+.v-shell[data-collapsed] {
+  grid-template-columns: var(--h-rail) minmax(0, 1fr);
+}
+/* barra de arriba */
+.v-titlebar {
+  grid-area: 1 / 1 / 2 / -1;
+  box-sizing: border-box;
+  height: var(--h-topbar);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  -webkit-app-region: drag;
+}
+.v-mark {
+  width: 30px;
+  height: 30px;
+  flex: none;
+  margin: 0 16px 0 20px;
+  display: grid;
+  place-items: center;
+  border-radius: 9px;
+  background: var(--h-text);
+  color: var(--h-bg);
+}
+.v-titlebar-navigation {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  -webkit-app-region: no-drag;
+}
+.v-titlebar-actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  -webkit-app-region: no-drag;
+}
+.v-titlebar
+  :is(.v-titlebar-navigation, .v-titlebar-actions)
+  .v-button:hover:not(:disabled) {
+  background: var(--h-control-bg);
+}
+.v-titlebar
+  :is(.v-titlebar-navigation, .v-titlebar-actions)
+  .v-button:active:not(:disabled) {
+  box-shadow: var(--h-sink);
+}
+/* El de plegar el menú está «abierto» casi siempre: no se queda hundido. */
+.v-titlebar .v-titlebar-navigation .v-button.v-button[aria-expanded="true"] {
+  transform: none;
+  background: transparent;
+  box-shadow: none;
+}
+.v-titlebar .v-actions {
+  flex-wrap: nowrap;
+  gap: 4px;
+}
+.v-titlebar :is(.v-titlebar-navigation, .v-titlebar-actions) .v-button {
+  width: 34px;
+  min-width: 34px;
+  min-height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--h-radius-s);
+  background: transparent;
+  color: var(--h-text-2);
+}
+.v-titlebar-line {
+  width: 1px;
+  height: 16px;
+  margin: 0 4px 0 6px;
+  background: var(--h-border-strong);
+}
+.v-simulator-pill {
+  height: 28px;
+  padding: 0 10px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--h-text-2);
+  font-size: var(--h-small);
+  white-space: nowrap;
+}
+.v-simulator-pill i {
+  box-sizing: border-box;
+  width: 7px;
+  height: 7px;
+  border: 1.5px solid var(--h-text-2);
+  border-radius: 9px;
+}
+.v-simulator-pill[data-on] {
+  color: var(--h-text);
+}
+.v-simulator-pill[data-on] i {
+  border-color: var(--h-ok);
+  background: var(--h-ok);
+}
+/* Los botones de ventana llenan la barra; sus símbolos quedan a la altura del resto. */
+.v-titlebar > .v-window-controls {
+  align-self: stretch;
+  height: auto;
+}
+.v-titlebar > .v-window-controls .v-window-button {
+  transform: none;
+  box-shadow: none;
+  width: 46px;
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  color: var(--h-text-2);
+}
+.v-host-issue .v-titlebar {
+  flex: none;
+}
+
+/* tira de iconos y menú de la sección */
+.v-shell-nav {
+  grid-area: 2 / 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.v-sidebar {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.v-rail {
+  box-sizing: border-box;
+  width: var(--h-rail);
+  flex: none;
+  min-height: 0;
+  padding: 2px 0 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  overflow: hidden auto;
+  scrollbar-width: none;
+}
+.v-rail-sections,
+.v-rail-end {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.v-rail-sections {
+  gap: clamp(2px, 1.4vh, 12px);
+}
+.v-rail-end {
+  margin-top: auto;
+  padding-top: 8px;
+  gap: 4px;
+}
+.v-nav-item {
+  box-sizing: border-box;
+  width: 44px;
+  height: 44px;
+  flex: none;
+  position: relative;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 14px;
+  background: none;
+  color: var(--h-text-2);
+}
+.v-nav-item:hover {
+  background: var(--h-row-hover);
+  color: var(--h-text);
+}
+.v-nav-item:active {
+  box-shadow: var(--h-sink);
+}
+.v-nav-item[aria-current="page"] {
+  color: var(--h-text);
+}
+.v-rail > .v-slide-mark {
+  border-radius: var(--h-radius-key);
+  background: var(--h-press);
+  box-shadow: var(--h-sink);
+}
+.v-nav-item[aria-disabled="true"] {
+  opacity: 0.55;
+  cursor: default;
+}
+.v-nav-count {
+  position: absolute;
+  top: 4px;
+  right: 5px;
+  color: var(--h-accent-ink);
+  font: 650 11px / 1 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+}
+.v-menu {
+  box-sizing: border-box;
+  width: var(--h-menu);
+  flex: none;
+  min-height: 0;
+  margin: 0 8px 10px 0;
+  display: none;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--h-border);
+  border-radius: var(--h-radius-panel);
+  background: var(--h-side);
+  box-shadow: var(--h-lift);
+}
+.v-menu[data-shown] {
+  display: flex;
+}
+.v-sidebar[data-floating] .v-menu {
+  position: fixed;
+  z-index: 20;
+  top: var(--h-topbar);
+  bottom: 0;
+  left: var(--h-rail);
+  box-shadow: var(--h-shadow);
+}
+.v-menu-search {
+  box-sizing: border-box;
+  height: 40px;
+  flex: none;
+  margin: 12px 12px 0;
+  padding: 0 10px 0 13px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: 0;
+  border-radius: var(--h-radius);
+  background: var(--h-well);
+  box-shadow: var(--h-sink);
+  color: var(--h-text-2);
+  font: 500 14px / 1.4 var(--font-sans);
+  text-align: left;
+}
+.h .v-menu-search kbd {
+  color: var(--h-text);
+}
+.v-menu-search:hover {
+  color: var(--h-text);
+}
+.v-shell .v-menu-title {
+  flex: none;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--h-hair);
+  font-size: 20px;
+  font-weight: 550;
+  letter-spacing: -0.018em;
+}
+.v-menu-body {
+  flex: 1;
+  min-height: 0;
+  padding: 12px;
+  overflow: auto;
+}
+.v-menu-items,
+.v-menu .v-section-tab-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+/* En Novedades y Pruebas, sus pestañas van debajo de los apartados de Inicio. */
+.v-menu-items + .v-section-tabs-slot:not(:empty) {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--h-hair);
+}
+.v-menu-item,
+.v-menu .v-section-tab {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: calc(40px * var(--density));
+  flex: none;
+  padding: 6px 12px 6px 16px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border: 0;
+  border-radius: var(--h-radius);
+  background: none;
+  color: var(--h-text);
+  font: 500 14px / 1.3 var(--font-sans);
+  letter-spacing: inherit;
+  text-align: left;
+  white-space: normal;
+}
+.v-menu-item:hover,
+.v-menu .v-section-tab:hover {
+  background: var(--h-control-bg);
+}
+.v-menu-item[aria-current="page"],
+.v-menu-item[aria-expanded="true"],
+.v-menu .v-section-tab[data-active] {
+  color: var(--h-on-select);
+}
+.v-menu-item[aria-current="page"]:hover,
+.v-menu-item[aria-expanded="true"]:hover,
+.v-menu .v-section-tab[data-active]:hover {
+  background: none;
+}
+.v-menu :is(.v-menu-items, .v-section-tab-list) > .v-slide-mark {
+  border-radius: var(--h-radius);
+  background: var(--h-select);
+  box-shadow: var(--h-sink-select);
+}
+/* Con un panel abierto, la otra lista no conserva su marca. */
+.v-menu:has([data-flyout-trigger][aria-expanded="true"])
+  :is(.v-menu-items, .v-section-tab-list):not(:has([aria-expanded="true"]))
+  > .v-slide-mark {
+  display: none;
+}
+/* Con un panel abierto, solo su botón queda marcado. */
+.v-menu:has([data-flyout-trigger][aria-expanded="true"])
+  :is(.v-menu-item, .v-section-tab):not([aria-expanded="true"]):is(
+    [aria-current="page"],
+    [data-active]
+  ) {
+  background: var(--h-control-bg);
+  color: var(--h-text);
+}
+.v-menu-item:active,
+.v-menu .v-section-tab:active {
+  box-shadow: var(--h-sink);
+}
+.v-menu-item[aria-disabled="true"],
+.v-menu .v-section-tab[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: default;
+}
+.v-nav-name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.v-menu-badge {
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  border-radius: var(--h-radius-pill);
+  background: var(--h-control-hover);
+  font-size: var(--h-small);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.v-menu-footer {
+  flex: none;
+  padding: 10px 12px;
+  border-top: 1px solid var(--h-hair);
+}
+.v-account-link {
+  width: 100%;
+  height: auto;
+  min-height: 44px;
+  padding: 6px 8px;
+  display: flex;
+  gap: 10px;
+  text-align: left;
+}
+.v-account-link > span:first-child {
+  display: flex;
+}
+.v-account-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  color: var(--h-text);
+  font: 550 14px / 1.3 var(--font-sans);
+}
+.v-account-text .v-nav-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.v-account-link[aria-current="page"] small {
+  color: var(--h-text);
+}
+.v-account-text small {
+  color: var(--h-text-2);
+  font-weight: 450;
+}
+.v-sidebar .v-avatar {
+  width: 28px;
+  height: 28px;
+  margin: 0;
+  flex: none;
+  border-radius: var(--h-radius-s);
+  background: var(--h-muted);
+  color: var(--h-text);
+  font-size: 12px;
+  font-weight: 650;
+}
+.v-menu-footer .v-account-link[aria-current="page"] {
+  background: var(--h-key-down);
+  box-shadow: var(--h-sink);
+}
+.v-rail .v-account-link {
+  width: 44px;
+  padding: 0;
+  justify-content: center;
+}
+
+/* reloj de la carrera, en todas las secciones menos Inicio */
+.v-mini {
+  margin-bottom: 8px;
+}
+.v-mini .h-fill-band {
+  padding: 8px 12px;
+}
+.v-mini-text {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  letter-spacing: inherit;
+}
+.v-mini-text b {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+}
+.v-mini-text b span {
+  margin-left: 6px;
+  font-size: 12px;
+  font-weight: 450;
+}
+.v-mini-text :is(b, small) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.v-mini-count {
+  font-size: 18px;
+  font-weight: 650;
+  letter-spacing: var(--h-figures);
+  font-variant-numeric: tabular-nums;
+}
+.v-mini-go {
+  width: 34px;
+  height: 34px;
+  flex: none;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: var(--h-radius-key-s);
+  background: var(--h-key-bg);
+  box-shadow: var(--h-key);
+  color: var(--h-text);
+}
+.v-mini-go:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: var(--h-sink-select);
+}
+.v-mini-go:hover:not(:disabled) {
+  background: var(--h-key-hover);
+}
+.v-rail .v-mini {
+  width: 44px;
+  margin: 0;
+}
+.v-rail .v-mini .h-fill-band {
+  min-height: 36px;
+  padding: 1px;
+  justify-content: center;
+}
+
+/* panel */
+.v-shell-column {
+  grid-area: 2 / 2;
+  position: relative;
+  /* Los diálogos y el buscador salen de aquí y pasan por encima del menú. */
+  z-index: 1;
+  isolation: isolate;
+  min-width: 0;
+  min-height: 0;
+  margin: 0 10px 10px 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--h-border);
+  border-radius: var(--h-radius-panel);
+  background: var(--h-panel);
+}
+.v-shell-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+}
+.v-content-column {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+/* Las secciones sin rehacer miden su alto con `100vh - --topbar-h`: aquí dentro
+   vale todo lo que el armazón ocupa de alto (barra, margen y borde). */
+.v-shell-main {
+  --topbar-h: 64px;
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  padding: 16px 20px 18px;
+  overflow: auto;
+}
+.v-shell-main:has(.h-page) {
+  padding: 14px var(--h-gutter) var(--h-gutter);
+}
+.v-shell-main:has(.h-page:not(.h-page--scroll)) > .v-content-stack {
+  height: 100%;
+}
+.v-shell-main .h-page {
+  flex: 1 1 auto;
+}
+.v-shell-toast-anchor {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.v-shell-toast-anchor .v-toast-viewport {
+  position: absolute;
+  bottom: 20px;
+  right: 20px;
+  max-width: calc(100% - 40px);
+  pointer-events: auto;
+}
+
+/* columna de ayuda de las secciones sin rehacer */
+.v-context {
+  box-sizing: border-box;
+  /* A 1280 deja 760 px al contenido: menos, y Análisis pierde columnas. */
+  width: clamp(256px, calc(34vw - 179px), 400px);
+  flex-shrink: 0;
+  padding: var(--space-7);
+  overflow: hidden;
+  border-left: 1px solid var(--h-hair);
+  background: var(--h-panel);
+}
+.v-context--collapsed {
+  display: none;
+}
+
+/* ventanas flotantes, avisos y diálogos, iguales en todo el Hub */
+.v-popup {
+  border-color: var(--h-border-strong);
+  border-radius: var(--h-radius-popup);
+  background: var(--h-popover);
+  box-shadow: var(--h-shadow);
+  transform-origin: var(--transform-origin);
+  transition:
+    opacity var(--h-medium) var(--h-enter),
+    transform var(--h-medium) var(--h-enter);
+}
+.v-popup[data-starting-style] {
+  opacity: 0;
+  transform: scale(0.97) translateY(-4px);
+}
+.v-popup[data-ending-style] {
+  opacity: 0;
+  transform: scale(0.98);
+  transition-duration: var(--h-short);
+}
+.v-toast {
+  border-color: var(--h-border-strong);
+  border-radius: var(--h-radius-popup);
+  background: var(--h-popover);
+  box-shadow: var(--h-shadow);
+}
+.v-backdrop {
+  background: var(--h-veil);
+}
+/* con un panel flotante abierto, el contenido se apaga como en la maqueta */
+.v-shell:has(.v-menu [data-flyout-trigger][aria-expanded="true"])
+  .v-content-stack {
+  opacity: 0.35;
+}
+/* A 720 de alto no sobra nada: barra más baja y menos margen. */
+@media (max-height: 759px) {
+  .v-shell {
+    --h-topbar: 44px;
+  }
+  .v-shell-main:has(.h-page) {
+    padding-block: 12px;
+  }
+}
+/* El lienzo de Studio recupera en margen el ancho que se lleva la tira. */
+.v-shell:has(.v-studio-focus-layout[data-view="canvas"]) {
+  --h-menu: 224px;
+}
+.v-shell:has(.v-studio-focus-layout[data-view="canvas"]) .v-shell-column {
+  margin-right: 4px;
+}
+/* A 1280 el margen lateral vuelve a 20: con 24 Estrategia se sale. */
+@media (max-width: 1359px) {
+  .v-shell {
+    --h-gutter: 20px;
+  }
+}

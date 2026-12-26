@@ -7,6 +7,7 @@ import type {
   UiToHost,
 } from "../../contract/generated/contract";
 import type { MockContext, MockHandler } from "../context";
+import { homeScene } from "../home-scenes";
 
 function apply(view: SettingsView, patch: SettingsPatch): SettingsView {
   switch (patch.field) {
@@ -25,6 +26,7 @@ function apply(view: SettingsView, patch: SettingsPatch): SettingsView {
     case "toasts":
     case "grabacion":
     case "analisisBeta":
+    case "obs":
       return {
         ...view,
         general: { ...view.general, [patch.field]: patch.value },
@@ -55,10 +57,17 @@ export function create(context: MockContext): MockHandler {
   )
     settings.track.exists = true;
   if (sceneName === "ajustes-layout-protegido") settings.track.protected = true;
-  if (sceneName === "strategy-menu") settings.general.analisisBeta = true;
+  // Inicio enseña la fila de Estrategia, que hoy es de quien tiene la beta.
+  if (
+    sceneName === "strategy-menu" ||
+    sceneName.startsWith("ingeniero-") ||
+    homeScene(sceneName)
+  )
+    settings.general.analisisBeta = true;
   // «Funciones en pruebas» belongs to testers on any channel: these scenes are one.
   if (
     sceneName === "strategy-menu" ||
+    sceneName.startsWith("ingeniero-") ||
     sceneName.startsWith("privacidad-beta-")
   ) {
     core.rights = "connected";

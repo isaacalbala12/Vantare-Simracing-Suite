@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, expect, it } from "vitest";
+// Loaded up front: compiling it inside waitFor raced its one-second limit.
+import "../src/mock/calendar-runs";
 import { useCalendarQARuns } from "../src/renderer/qa/calendar-runs";
 
 afterEach(cleanup);

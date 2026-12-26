@@ -26,6 +26,7 @@ import {
 } from "../src/renderer/app/Host";
 import { PilotProvider } from "../src/renderer/app/PilotState";
 import {
+  SectionChromeProvider,
   SectionRailSlot,
   SectionTabsSlot,
 } from "../src/renderer/app/SectionChrome";
@@ -37,23 +38,22 @@ import { Shell } from "../src/renderer/app/Shell";
 import { UiProvider, useUi } from "../src/renderer/app/UiState";
 import { WindowControls } from "../src/renderer/app/WindowControls";
 import { Client, HostFailure } from "../src/renderer/bridge/client";
-import { appearanceText } from "../src/renderer/i18n/appearance.es";
+import { cuentaText } from "../src/renderer/i18n/account.es";
+import {
+  help,
+  privacy as privacyPage,
+  track as trackText,
+} from "../src/renderer/i18n/ajustes.es";
 import { t } from "../src/renderer/i18n/es";
-import { privacyText } from "../src/renderer/i18n/privacy.es";
-import { supportText } from "../src/renderer/i18n/support";
-import { Account } from "../src/renderer/screens/settings/Account";
+import { AccountScreen } from "../src/renderer/screens/account/AccountScreen";
 import { Appearance } from "../src/renderer/screens/settings/Appearance";
-import { AppearanceRail } from "../src/renderer/screens/settings/AppearanceRail";
-import { Diagnostics } from "../src/renderer/screens/settings/Diagnostics";
-import { DiagnosticsRail } from "../src/renderer/screens/settings/DiagnosticsRail";
 import { General } from "../src/renderer/screens/settings/General";
-import { GeneralRail } from "../src/renderer/screens/settings/GeneralRail";
+import { Help } from "../src/renderer/screens/settings/Help";
 import { Performance } from "../src/renderer/screens/settings/Performance";
 import { Privacy } from "../src/renderer/screens/settings/Privacy";
 import { Settings } from "../src/renderer/screens/settings/Settings";
 import { Shortcuts } from "../src/renderer/screens/settings/Shortcuts";
-import { Updates } from "../src/renderer/screens/settings/Updates";
-import { RecordingSettings } from "../src/renderer/ui/analysis/RecordingSettings";
+import { ReportsProvider } from "../src/renderer/screens/testing/ReportsState";
 import {
   ToastProvider,
   ToastViewport,
@@ -187,6 +187,29 @@ async function conflict(hook: ReturnType<typeof mount>) {
     expect(hook.result.current.error?.detail.kind).toBe("conflict"),
   );
 }
+const Cuenta = () => (
+  <SectionChromeProvider>
+    <AccountScreen />
+  </SectionChromeProvider>
+);
+/** Cuenta y Ajustes como las reparte el armazón. */
+function CuentaOrSettings({ start = "account" }: { start?: string }) {
+  const section = useUi((state) => state.section);
+  const navigate = useUi((state) => state.navigate);
+  useEffect(() => navigate(start as "account"), [navigate, start]);
+  return (
+    <>
+      <button type="button" onClick={() => navigate("settings")}>
+        Ir a Ajustes
+      </button>
+      {section === "account" ? (
+        <Cuenta />
+      ) : section === "settings" ? (
+        <Settings />
+      ) : null}
+    </>
+  );
+}
 function Outside() {
   const navigate = useUi((state) => state.navigate);
   return (
@@ -196,10 +219,47 @@ function Outside() {
   );
 }
 
+/** El armazón con lo que Inicio necesita alrededor, como en main.tsx. */
+function Hub() {
+  return (
+    <ReportsProvider>
+      <Shell />
+    </ReportsProvider>
+  );
+}
+/** El botón de lanzar del menú, a la vista en todas las secciones menos Inicio. */
+async function miniLaunch() {
+  return waitFor(() => {
+    const button = document.querySelector<HTMLButtonElement>(".v-mini-go");
+    if (!button) throw new Error("Falta el botón de lanzar del menú");
+    return button;
+  });
+}
+
+describe("Menú de la cuenta", () => {
+  it("conserva los apartados de Ajustes y lleva al elegido", async () => {
+    const hook = mount("ajustes-con-diseno", <Hub />);
+    await loaded(hook);
+    const link = await waitFor(() => {
+      const found = document.querySelector<HTMLElement>('[data-nav="account"]');
+      if (!found) throw new Error("Falta el acceso a la cuenta");
+      return found;
+    });
+    fireEvent.click(link);
+    const entry = (id: string) =>
+      document.querySelector<HTMLElement>(`[data-menu="${id}"]`);
+    await waitFor(() =>
+      expect(entry("account")?.getAttribute("aria-current")).toBe("page"),
+    );
+    fireEvent.click(entry("privacy") as HTMLElement);
+    await screen.findByRole("heading", { level: 1, name: "Privacidad" });
+  });
+});
+
 describe("SettingsState through createMockHost and a real MessageChannel", () => {
   it("continues zooming on held-key repeats after each write completes", async () => {
     const request = vi.spyOn(Client.prototype, "request");
-    const hook = mount("ajustes-con-diseno", <Shell />);
+    const hook = mount("ajustes-con-diseno", <Hub />);
     await loaded(hook);
     fireEvent.keyDown(window, { key: "+", ctrlKey: true });
     await waitFor(() => {
@@ -222,7 +282,7 @@ describe("SettingsState through createMockHost and a real MessageChannel", () =>
   });
   it("zooms from an editable dialog without moving focus or bypassing the pending write guard", async () => {
     const pending = hold("settings.update");
-    const hook = mount("ajustes-con-diseno", <Shell />);
+    const hook = mount("ajustes-con-diseno", <Hub />);
     await loaded(hook);
     fireEvent.keyDown(window, { key: "k", ctrlKey: true });
     const dialog = await screen.findByRole("dialog");
@@ -251,7 +311,7 @@ describe("SettingsState through createMockHost and a real MessageChannel", () =>
   });
   it("keeps a failed zoom write guarded while its editable dialog stays open", async () => {
     const request = vi.spyOn(Client.prototype, "request");
-    const hook = mount("ajustes-error", <Shell />);
+    const hook = mount("ajustes-error", <Hub />);
     await loaded(hook);
     fireEvent.keyDown(window, { key: "k", ctrlKey: true });
     const dialog = await screen.findByRole("dialog");
@@ -298,11 +358,9 @@ describe("SettingsState through createMockHost and a real MessageChannel", () =>
   });
   it("rechecks the revision of a painted sidebar button before sending", async () => {
     const request = vi.spyOn(Client.prototype, "request");
-    const hook = mount("launcher-ready", <Shell />);
+    const hook = mount("launcher-ready", <Hub />);
     await loaded(hook);
-    const button = (
-      await screen.findAllByRole("button", { name: /^Lanzar perfil/ })
-    )[0];
+    const button = await miniLaunch();
     await waitFor(() =>
       expect(caches.at(-1)?.getQueryState(["launcher"])?.fetchStatus).toBe(
         "idle",
@@ -326,11 +384,9 @@ describe("SettingsState through createMockHost and a real MessageChannel", () =>
     );
   });
   it("accepts the host's conflicting snapshot without retrying a sidebar launch", async () => {
-    const hook = mount("launcher-ready", <Shell />);
+    const hook = mount("launcher-ready", <Hub />);
     await loaded(hook);
-    const button = (
-      await screen.findAllByRole("button", { name: /^Lanzar perfil/ })
-    )[0];
+    const button = await miniLaunch();
     await waitFor(() =>
       expect(caches.at(-1)?.getQueryState(["launcher"])?.fetchStatus).toBe(
         "idle",
@@ -368,11 +424,9 @@ describe("SettingsState through createMockHost and a real MessageChannel", () =>
   it("launches a sidebar profile with its read revision, with one pending guard shared by Ctrl L", async () => {
     const pending = hold("launcher.launchChecked");
     const request = vi.spyOn(Client.prototype, "request");
-    const hook = mount("launcher-ready", <Shell />);
+    const hook = mount("launcher-ready", <Hub />);
     await loaded(hook);
-    const button = (
-      await screen.findAllByRole("button", { name: /^Lanzar perfil/ })
-    )[0];
+    const button = await miniLaunch();
     await waitFor(() =>
       expect(caches.at(-1)?.getQueryState(["launcher"])?.fetchStatus).toBe(
         "idle",
@@ -405,11 +459,9 @@ describe("SettingsState through createMockHost and a real MessageChannel", () =>
     "does not send sidebar launches with %s",
     async (reason) => {
       const request = vi.spyOn(Client.prototype, "request");
-      const hook = mount("launcher-ready", <Shell />);
+      const hook = mount("launcher-ready", <Hub />);
       await loaded(hook);
-      const button = (
-        await screen.findAllByRole("button", { name: /^Lanzar perfil/ })
-      )[0];
+      const button = await miniLaunch();
       await waitFor(() =>
         expect(caches.at(-1)?.getQueryState(["launcher"])?.fetchStatus).toBe(
           "idle",
@@ -447,19 +499,16 @@ describe("SettingsState through createMockHost and a real MessageChannel", () =>
       }
     },
   );
-  it("keeps the rail list and count updated after leaving Launcher without duplicate wire watches", async () => {
+  it("keeps the profile panel updated after leaving Launcher without duplicate wire watches", async () => {
     const wire = vi.spyOn(MessagePort.prototype, "postMessage");
-    const hook = mount("launcher-ready", <Shell />);
+    const hook = mount("launcher-ready", <Hub />);
     await loaded(hook);
-    await screen.findAllByRole("button", { name: /^Lanzar perfil/ });
     const count = (kind: string) =>
       wire.mock.calls.filter(
         ([message]) => message.kind === kind && message.topic === "launcher",
       ).length;
-    expect(count("subscribe")).toBe(1);
-    fireEvent.click(
-      screen.getByRole("button", { name: /^Launcher(, ?\d+)?$/ }),
-    );
+    await waitFor(() => expect(count("subscribe")).toBe(1));
+    fireEvent.click(screen.getByRole("button", { name: "Lanzador" }));
     await screen.findAllByRole("button", { name: /Nuevo perfil/ });
     fireEvent.click(screen.getByRole("button", { name: "Ajustes" }));
     await screen.findByRole("heading", { name: "General" });
@@ -475,110 +524,19 @@ describe("SettingsState through createMockHost and a real MessageChannel", () =>
         baseRevision: view.revision,
       });
     });
+    fireEvent.click(screen.getByRole("button", { name: "Lanzador" }));
+    fireEvent.click(await screen.findByRole("tab", { name: "Perfiles" }));
+    const panel = await screen.findByRole("navigation", {
+      name: "Perfiles, panel",
+    });
     await waitFor(() =>
-      expect(document.querySelectorAll(".v-sidebar-profile")).toHaveLength(
+      expect(panel.querySelectorAll(".v-launcher-profile-row")).toHaveLength(
         view.profiles.length + 1,
       ),
     );
-    expect(document.querySelector(".v-nav-count")?.textContent).toBe(
-      String(view.profiles.length + 1),
-    );
+    expect(count("subscribe")).toBe(1);
   });
-  // Issue 2649: el «hay más» de los perfiles de la barra lateral avisa arriba y
-  // abajo, cada uno solo mientras queda algo que desplazar hacia ese lado.
-  // jsdom no tiene layout: la lista mide lo que se le fija aquí (sin reloj).
-  it("marks the rail profile cues above and below from the list scroll", async () => {
-    const hook = mount("launcher-ready", <Shell />);
-    await loaded(hook);
-    await screen.findAllByRole("button", { name: /^Lanzar perfil/ });
-    const section = document.querySelector<HTMLElement>(".v-sidebar-profiles");
-    const list = document.querySelector<HTMLElement>(".v-sidebar-profile-list");
-    if (!section || !list) throw new Error("Missing rail profiles");
-    const box = { scrollTop: 0, scrollHeight: 86, clientHeight: 59 };
-    for (const key of Object.keys(box) as (keyof typeof box)[])
-      Object.defineProperty(list, key, {
-        configurable: true,
-        get: () => box[key],
-      });
-    const at = (scrollTop: number, scrollHeight = 86) => {
-      box.scrollTop = scrollTop;
-      box.scrollHeight = scrollHeight;
-      act(() => {
-        list.dispatchEvent(new Event("scroll"));
-      });
-      return [section.dataset.moreAbove ?? null, section.dataset.more ?? null];
-    };
-    // 1280×720: 27 px por desplazar (dos perfiles de 42 px en 59 px).
-    expect(at(0)).toEqual([null, "true"]);
-    expect(at(14)).toEqual(["true", "true"]);
-    expect(at(27)).toEqual(["true", null]);
-    // Restos de redondeo (≤ 1 px) no encienden ningún aviso.
-    expect(at(1)).toEqual([null, "true"]);
-    expect(at(26)).toEqual(["true", null]);
-    // Todo cabe: ningún aviso.
-    expect(at(0, 59)).toEqual([null, null]);
-  });
-  it.each([
-    "noSteps",
-    "noResident",
-    "scanning",
-    "loading",
-    "readFailed",
-    "unlaunchable",
-  ])("does not send a rail launch and explains %s", async (reason) => {
-    const request = vi.spyOn(Client.prototype, "request");
-    const hook = mount("launcher-ready", <Shell />);
-    await loaded(hook);
-    const button = (
-      await screen.findAllByRole("button", { name: /^Lanzar perfil/ })
-    )[0];
-    const cache = caches.at(-1);
-    if (!cache) throw new Error("Missing cache");
-    await waitFor(() =>
-      expect(cache.getQueryState(["launcher"])?.fetchStatus).toBe("idle"),
-    );
-    const view = structuredClone(
-      cache.getQueryData<LauncherView>(["launcher"]),
-    );
-    if (!view) throw new Error("Missing snapshot");
-    if (reason === "noSteps") view.profiles[0].apps = [];
-    if (reason === "noResident") view.resident = false;
-    if (reason === "scanning") view.scanning = true;
-    if (reason === "unlaunchable") view.profiles[0].launchable = false;
-    act(() => {
-      cache.setQueryData(["launcher"], view);
-      const query = cache
-        .getQueryCache()
-        .find({ queryKey: ["launcher"], exact: true });
-      if (!query) throw new Error("Missing query");
-      if (reason === "loading") query.setState({ fetchStatus: "fetching" });
-      if (reason === "readFailed")
-        query.setState({
-          status: "error",
-          error: new Error("QA read failure"),
-        });
-      fireEvent.click(button);
-    });
-    expect(
-      request.mock.calls.filter(
-        ([value]) => value.method === "launcher.launchChecked",
-      ),
-    ).toHaveLength(0);
-    const labels = {
-      noSteps: "Este perfil no tiene pasos de lanzamiento",
-      noResident: "El Launcher no está disponible",
-      scanning: "Buscando aplicaciones del perfil…",
-      loading: "Leyendo los perfiles del Launcher…",
-      readFailed:
-        "No se pudieron leer los perfiles. Cierra y vuelve a abrir la paleta para reintentar.",
-      unlaunchable: "Este perfil tiene aplicaciones pendientes de configurar",
-    };
-    await waitFor(() =>
-      expect(document.querySelector(".v-toast")?.textContent).toContain(
-        labels[reason as keyof typeof labels],
-      ),
-    );
-  });
+
   it("does not change the selected profile when the host declines a rail launch", async () => {
     const original = Client.prototype.request;
     vi.spyOn(Client.prototype, "request").mockImplementation(function (
@@ -589,11 +547,9 @@ describe("SettingsState through createMockHost and a real MessageChannel", () =>
         return Promise.reject(new HostFailure({ kind: "rejected" }));
       return original.call(this, value);
     });
-    const hook = mount("launcher-ready", <Shell />);
+    const hook = mount("launcher-ready", <Hub />);
     await loaded(hook);
-    const button = (
-      await screen.findAllByRole("button", { name: /^Lanzar perfil/ })
-    )[0];
+    const button = await miniLaunch();
     const cache = caches.at(-1);
     if (!cache) throw new Error("Missing cache");
     await waitFor(() =>
@@ -614,19 +570,17 @@ describe("SettingsState through createMockHost and a real MessageChannel", () =>
     "shares a pending launch lease when %s is clicked first",
     async (first) => {
       const gate = hold("launcher.launchChecked");
-      const hook = mount("launcher-ready", <Shell />);
+      const hook = mount("launcher-ready", <Hub />);
       await loaded(hook);
-      await screen.findAllByRole("button", { name: /^Lanzar perfil/ });
-      fireEvent.click(
-        screen.getByRole("button", { name: /^Launcher(, ?\d+)?$/ }),
-      );
+      await miniLaunch();
+      fireEvent.click(screen.getByRole("button", { name: "Lanzador" }));
       await waitFor(() =>
         expect(document.querySelector(".v-launcher-launch")).toBeTruthy(),
       );
       const launch =
         document.querySelector<HTMLButtonElement>(".v-launcher-launch");
       if (!launch) throw new Error("Missing Launcher launch button");
-      const rail = screen.getAllByRole("button", { name: /^Lanzar perfil/ })[0];
+      const rail = await miniLaunch();
       await waitFor(() =>
         expect(caches.at(-1)?.getQueryState(["launcher"])?.fetchStatus).toBe(
           "idle",
@@ -653,7 +607,7 @@ describe("SettingsState through createMockHost and a real MessageChannel", () =>
         return Promise.reject(new HostFailure({ kind: "io" }));
       return original.call(this, value);
     });
-    const hook = mount("launcher-ready", <Shell />);
+    const hook = mount("launcher-ready", <Hub />);
     await loaded(hook);
     fireEvent.keyDown(window, { key: "l", ctrlKey: true });
     await waitFor(() =>
@@ -740,11 +694,20 @@ describe("SettingsState through createMockHost and a real MessageChannel", () =>
     expect(hook.result.current.view?.appearance.palette).toBe("vantare");
   });
   it("keeps an error and recovery actions visible outside Settings", async () => {
+    // Inicio mide su tamaño y jsdom no trae ResizeObserver.
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
     const hook = mount(
       "ajustes-error",
       <>
         <Outside />
-        <Shell />
+        <Hub />
       </>,
     );
     await loaded(hook);
@@ -768,7 +731,7 @@ describe("SettingsState through createMockHost and a real MessageChannel", () =>
   });
   it("does not relaunch a favorite on repeated keydown or while pending", async () => {
     const pending = hold("launcher.launchChecked");
-    const hook = mount("launcher-ready", <Shell />);
+    const hook = mount("launcher-ready", <Hub />);
     await loaded(hook);
     fireEvent.keyDown(window, { key: "l", ctrlKey: true, repeat: true });
     expect(pending.calls()).toBe(0);
@@ -779,14 +742,14 @@ describe("SettingsState through createMockHost and a real MessageChannel", () =>
   });
   it("does not dispatch the favorite shortcut without verified access", async () => {
     const pending = hold("launcher.launchChecked");
-    const hook = mount("ajustes-base", <Shell />);
+    const hook = mount("ajustes-base", <Hub />);
     await loaded(hook);
     fireEvent.keyDown(window, { key: "l", ctrlKey: true });
     expect(pending.calls()).toBe(0);
   });
   it("never launches with extended modifiers or AltGr, with a positive Ctrl L control", async () => {
     const pending = hold("launcher.launchChecked");
-    const hook = mount("launcher-ready", <Shell />);
+    const hook = mount("launcher-ready", <Hub />);
     await loaded(hook);
     fireEvent.keyDown(window, { key: "l", ctrlKey: true, altKey: true });
     fireEvent.keyDown(window, { key: "l", ctrlKey: true, shiftKey: true });
@@ -804,7 +767,7 @@ describe("SettingsState through createMockHost and a real MessageChannel", () =>
     await act(async () => pending.release());
   });
   it("does not toggle the sidebar or palette again when a key is held", async () => {
-    const hook = mount("launcher-ready", <Shell />);
+    const hook = mount("launcher-ready", <Hub />);
     await loaded(hook);
     const sidebar = () => document.querySelector(".v-sidebar")?.className;
     const before = sidebar();
@@ -823,122 +786,56 @@ describe("SettingsState through createMockHost and a real MessageChannel", () =>
 });
 
 describe("saving keeps keyboard controls focusable", () => {
-  it("keeps radio focus through two arrows and ignores changes while pending", async () => {
+  it.each([
+    ["Claro u oscuro", "Claro"],
+    ["Espacio entre filas", "Compacto"],
+    ["Letra", "Segoe UI"],
+  ])("keeps %s focused through two arrows while saving", async (group, key) => {
     const pending = hold("settings.update");
     const hook = mount("ajustes-base", <Appearance />);
     await loaded(hook);
-    const group = screen.getByRole("radiogroup", {
-      name: t("appearance.scheme"),
-    });
-    const radio = screen.getByRole("radio", {
-      name: t("appearance.dark"),
-    });
-    radio.focus();
-    await userEvent.setup().keyboard("{ArrowLeft}{ArrowLeft}");
-    expect(group.contains(document.activeElement)).toBe(true);
-    expect(document.activeElement).not.toBe(document.body);
-    await waitFor(() => expect(pending.calls()).toBe(1));
-    await act(async () => pending.release());
-    await waitFor(() => expect(hook.result.current.pending).toBe(false));
-  });
-  it("keeps segmented focus through two arrows while saving", async () => {
-    const pending = hold("settings.update");
-    const hook = mount("ajustes-base", <General />);
-    await loaded(hook);
     const user = userEvent.setup();
-    await user.click(
-      screen.getByRole("button", { name: t("general.compact") }),
-    );
+    await user.click(screen.getByRole("button", { name: key }));
     await waitFor(() => expect(hook.result.current.pending).toBe(true));
     await user.keyboard("{ArrowRight}{ArrowRight}");
     expect(
       screen
-        .getByRole("group", { name: t("general.density") })
+        .getByRole("group", { name: group })
         .contains(document.activeElement),
     ).toBe(true);
     await waitFor(() => expect(pending.calls()).toBe(1));
     await act(async () => pending.release());
   });
-  it("keeps the interface font segmented control focusable through two arrows", async () => {
-    const pending = hold("settings.update");
-    const hook = mount("ajustes-base", <Appearance />);
+  it("says it in the row of the setting that failed and goes back to what is saved", async () => {
+    const hook = mount("ajustes-error", <General />);
     await loaded(hook);
-    const user = userEvent.setup();
-    await user.click(
-      screen.getByRole("button", { name: t("appearance.segoe") }),
+    const control = screen.getByRole("switch", { name: "Empezar minimizado" });
+    await userEvent.setup().click(control);
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe(
+      "No se ha podido guardar. Se queda como estaba.",
     );
-    await waitFor(() => expect(hook.result.current.pending).toBe(true));
-    await user.keyboard("{ArrowRight}{ArrowRight}");
-    expect(
-      screen
-        .getByRole("group", { name: t("appearance.font") })
-        .contains(document.activeElement),
-    ).toBe(true);
-    await waitFor(() => expect(pending.calls()).toBe(1));
-    await act(async () => pending.release());
-  });
-  it("keeps the select focusable while its selection is saving", async () => {
-    const pending = hold("settings.update");
-    const hook = mount("ajustes-base", <Appearance />);
-    await loaded(hook);
-    const user = userEvent.setup();
-    const select = screen.getByRole("combobox", {
-      name: t("appearance.monoFont"),
-    });
-    await user.click(select);
-    await user.click(
-      await screen.findByRole("option", { name: t("appearance.consolas") }),
+    expect(alert.closest("[data-fila]")?.getAttribute("data-fila")).toBe(
+      "minimized",
     );
-    await waitFor(() => expect(hook.result.current.pending).toBe(true));
-    expect(select.hasAttribute("disabled")).toBe(false);
-    await user.keyboard("{ArrowDown}{ArrowDown}");
-    expect(document.activeElement).not.toBe(document.body);
-    await waitFor(() => expect(pending.calls()).toBe(1));
-    await act(async () => pending.release());
+    expect(control.getAttribute("aria-checked")).toBe("false");
+    await waitFor(() => expect(hook.result.current.error).toBeUndefined());
+    expect(await hook.guard("window")).toBe(true);
   });
 });
 
 describe("visual QA avatar projection", () => {
   it("loads the demo name without requiring a visit to Account", async () => {
     const request = vi.spyOn(Client.prototype, "request");
-    const hook = mount("visual-dark:ajustes-con-diseno", <Shell />);
+    const hook = mount("visual-dark:ajustes-con-diseno", <Hub />);
     await loaded(hook);
-    expect((await screen.findByLabelText("Isaac Albalá")).textContent).toBe(
-      "IA",
+    expect((await screen.findByLabelText("Marco Vidal")).textContent).toBe(
+      "MV",
     );
     expect(screen.getByRole("heading", { name: /^General$/ })).toBeTruthy();
     expect(
       request.mock.calls.some(([request]) => request.method === "pilot.load"),
     ).toBe(false);
-  });
-});
-
-describe("Appearance context preview", () => {
-  it("reads the saved profile without launching or writing anything", async () => {
-    const request = vi.spyOn(Client.prototype, "request");
-    const hook = mount("ajustes-base", <AppearanceRail />);
-    await loaded(hook);
-    await screen.findByText("Creador de Contenido");
-    expect(screen.getByText(appearanceText.apps(3))).toBeTruthy();
-    expect(
-      request.mock.calls.filter(([value]) => value.method === "launcher.get"),
-    ).toHaveLength(1);
-    expect(
-      request.mock.calls.some(([value]) =>
-        [
-          "launcher.launchChecked",
-          "launcher.favorite",
-          "profile.save",
-          "settings.update",
-        ].includes(value.method),
-      ),
-    ).toBe(false);
-  });
-  it("does not project profile details from a protected Launcher", async () => {
-    const hook = mount("launcher-protected", <AppearanceRail />);
-    await loaded(hook);
-    await screen.findByText(appearanceText.noProfile);
-    expect(screen.queryByText("Creador de Contenido")).toBeNull();
   });
 });
 
@@ -958,11 +855,11 @@ describe("Rendimiento y atajos over the simulated host", () => {
     );
   });
   it("saves hide off track independently of other preferences", async () => {
-    const hook = mount("ajustes-con-diseno", <General />);
+    const hook = mount("ajustes-con-diseno", <Performance />);
     await loaded(hook);
     await userEvent
       .setup()
-      .click(screen.getByRole("switch", { name: t("track.hide") }));
+      .click(screen.getByRole("switch", { name: trackText.hide }));
     await waitFor(() =>
       expect(hook.result.current.view?.track.hideOffTrack).toBe(true),
     );
@@ -973,27 +870,13 @@ describe("Rendimiento y atajos over the simulated host", () => {
     const hook = mount("ajustes-base", <Shortcuts />);
     await loaded(hook);
     await screen.findByText("Ctrl Alt F8");
-    expect(
-      screen.getByRole("heading", { name: "01 Globales con el juego" }),
-    ).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "02 En el Hub" })).toBeTruthy();
-    expect(screen.queryByRole("heading", { name: "03 En Studio" })).toBeNull();
-    for (const action of [
-      "save",
-      "undo",
-      "redo",
-      "duplicate",
-      "delete",
-      "move",
-    ] as const)
-      expect(screen.queryByText(t(`shortcuts.${action}`))).toBeNull();
-    expect(screen.getByText("Buscar en Vantare")).toBeTruthy();
+    for (const heading of [
+      "Lanzar un perfil, también con el juego delante",
+      "Con Vantare delante",
+    ])
+      expect(screen.getByRole("heading", { name: heading })).toBeTruthy();
     for (const label of ["Ctrl +", "Ctrl −", "Ctrl 0", "Ctrl Mayús N"])
       expect(screen.getByText(label)).toBeTruthy();
-    expect(
-      screen.queryByRole("button", { name: t("settings.reload") }),
-    ).toBeNull();
-    expect(screen.queryByText(t("general.zoom"))).toBeNull();
     expect(
       request.mock.calls.some(([value]) => value.method === "shortcuts.get"),
     ).toBe(true);
@@ -1003,30 +886,46 @@ describe("Rendimiento y atajos over the simulated host", () => {
       ),
     ).toBe(false);
   });
+  it("changes a Hub key, refuses the ones in use and restores the default", async () => {
+    localStorage.clear();
+    const hook = mount("ajustes-base", <Shortcuts />);
+    await loaded(hook);
+    const user = userEvent.setup();
+    const sidebar = () =>
+      screen.getByRole("button", { name: /^Plegar el menú: / });
+    await user.click(sidebar());
+    fireEvent.keyDown(window, { key: "k", code: "KeyK", ctrlKey: true });
+    expect(
+      screen.getByText("Ctrl K ya abre el buscador. Pulsa otra."),
+    ).toBeTruthy();
+    fireEvent.keyDown(window, { key: "v", code: "KeyV", ctrlKey: true });
+    expect(screen.getByText("Ctrl V es de Windows. Pulsa otra.")).toBeTruthy();
+    fireEvent.keyDown(window, { key: "j", code: "KeyJ" });
+    expect(screen.getByText("Añade Ctrl o Alt.")).toBeTruthy();
+    fireEvent.keyDown(window, { key: "j", code: "KeyJ", ctrlKey: true });
+    await waitFor(() => expect(sidebar().textContent).toBe("Ctrl J"));
+    await user.click(screen.getByRole("button", { name: "Volver a Ctrl B" }));
+    expect(sidebar().textContent).toBe("Ctrl B");
+    localStorage.clear();
+  });
 });
 
 describe("shortcut reference state", () => {
   it("shows the native empty profile row only in visual QA", async () => {
     const hook = mount("visual-dark:ajustes-con-diseno", <Shortcuts />);
     await loaded(hook);
-    await screen.findByText("Atajos de perfiles");
-    expect(screen.getByText(t("shortcuts.empty"))).toBeTruthy();
-    expect(
-      screen.getAllByRole("button", { name: t("shortcuts.edit") }),
-    ).toHaveLength(1);
+    await screen.findByText("Todavía no tienes perfiles");
     expect(screen.queryByText("Ctrl Alt F8")).toBeNull();
   });
 });
 
 describe("layout availability and shortcut read failures", () => {
-  it("waits for the core's initial layout without sending a write", async () => {
+  it("offers no level until the core has a layout", async () => {
     const request = vi.spyOn(Client.prototype, "request");
     const hook = mount("ajustes-base", <Performance />);
     await loaded(hook);
-    await screen.findByText(t("track.waiting"));
-    const option = screen.getByRole("radio", { name: t("track.economy") });
-    expect(option.getAttribute("aria-disabled")).toBe("true");
-    await userEvent.setup().click(option);
+    await screen.findByText(trackText.noDesign);
+    expect(screen.queryByRole("radio")).toBeNull();
     expect(
       request.mock.calls.filter(
         ([value]) => value.method === "settings.update",
@@ -1036,20 +935,16 @@ describe("layout availability and shortcut read failures", () => {
   it("does not edit a protected layout", async () => {
     const hook = mount("ajustes-layout-protegido", <Performance />);
     await loaded(hook);
-    await screen.findByText(t("track.protected"));
-    expect(
-      screen
-        .getByRole("radio", { name: t("track.economy") })
-        .getAttribute("aria-disabled"),
-    ).toBe("true");
+    await screen.findByText(trackText.badDesign);
+    expect(screen.queryByRole("radio")).toBeNull();
   });
   it("shows shortcut failures with an explicit reload action", async () => {
     const hook = mount("atajos-error", <Shortcuts />);
     await loaded(hook);
-    await screen.findByText(t("shortcuts.protected"));
+    await screen.findByText("No se pueden leer tus perfiles");
     expect(
-      screen.getAllByRole("button", { name: t("settings.reload") }).length,
-    ).toBeGreaterThan(0);
+      screen.getByRole("button", { name: "Volver a leerlos" }),
+    ).toBeTruthy();
   });
   it("keeps level keyboard focus even with the core offline", async () => {
     const hook = mount("ajustes-con-diseno", <Performance />);
@@ -1064,15 +959,15 @@ describe("layout availability and shortcut read failures", () => {
   });
 });
 
-describe("Actualizaciones over the simulated host", () => {
+describe("Versión over the simulated host", () => {
+  const restart = () => screen.queryByRole("button", { name: help.restart });
   it("reads staged information and sends one restart request", async () => {
     const request = vi.spyOn(Client.prototype, "request");
-    const hook = mount("actualizacion-lista", <Updates />);
+    const hook = mount("actualizacion-lista", <Help />);
     await loaded(hook);
-    const button = await screen.findByRole("button", {
-      name: t("updates.restart"),
-    });
-    await userEvent.setup().click(button);
+    await userEvent
+      .setup()
+      .click(await screen.findByRole("button", { name: help.restart }));
     await waitFor(() =>
       expect(
         request.mock.calls.filter(
@@ -1081,42 +976,31 @@ describe("Actualizaciones over the simulated host", () => {
       ).toHaveLength(1),
     );
   });
-  it("announces a vetoed restart inline without covering the page", async () => {
+  it("announces a vetoed restart in its row", async () => {
     let veto: Parameters<Client["onCloseVeto"]>[0] | undefined;
     vi.spyOn(Client.prototype, "onCloseVeto").mockImplementation((listener) => {
       veto = listener;
       return () => {};
     });
-    const hook = mount("actualizacion-lista", <Updates />);
+    const hook = mount("actualizacion-lista", <Help />);
     await loaded(hook);
-    await screen.findByRole("button", { name: t("updates.restart") });
+    await screen.findByRole("button", { name: help.restart });
     act(() => veto?.("restart"));
-    expect(screen.getByText(t("updates.restartVeto"))).toBeTruthy();
-    expect(
-      screen.getByRole("region", { name: t("updates.installed") }),
-    ).toBeTruthy();
-    expect(
-      screen.getByRole("button", { name: t("updates.restart") }),
-    ).toBeTruthy();
+    expect(screen.getByText(help.restartVeto)).toBeTruthy();
+    expect(restart()).toBeTruthy();
   });
   it("shows a read error and keeps reload available", async () => {
-    const hook = mount("actualizacion-error", <Updates />);
+    const hook = mount("actualizacion-error", <Help />);
     await loaded(hook);
-    await screen.findByText(t("updates.invalid"));
-    expect(
-      screen.getByRole("button", { name: t("settings.reload") }),
-    ).toBeDefined();
-    expect(
-      screen.queryByRole("button", { name: t("updates.restart") }),
-    ).toBeNull();
+    await screen.findByText(help.invalid);
+    expect(restart()).toBeNull();
   });
   it("does not offer installation in a development checkout", async () => {
-    const hook = mount("ajustes-base", <Updates />);
+    const hook = mount("ajustes-base", <Help />);
     await loaded(hook);
-    await screen.findByText(t("updates.development"));
-    expect(
-      screen.queryByRole("button", { name: t("updates.restart") }),
-    ).toBeNull();
+    await screen.findByText(help.loose);
+    expect(restart()).toBeNull();
+    expect(screen.queryByRole("button", { name: help.search })).toBeNull();
   });
   it("vetoes restart if a settings save failed but permits Live", async () => {
     const hook = mount("ajustes-error");
@@ -1131,24 +1015,26 @@ describe("Actualizaciones over the simulated host", () => {
 describe("Privacidad and Diagnóstico over the simulated host", () => {
   it("keeps choices reachable during a transient cleanup lock", async () => {
     mount("privacidad-limpieza-ocupada", <Privacy />);
-    await screen.findByText(t("privacy.cleanupBusy"));
-    const choice = screen.getByRole("switch", { name: t("privacy.crashes") });
+    await screen.findByText(privacyPage.cleanup);
+    const choice = screen.getByRole("switch", { name: privacyPage.crashes });
     expect(choice.hasAttribute("disabled")).toBe(false);
     await userEvent.setup().click(choice);
     await waitFor(() =>
       expect(choice.getAttribute("aria-checked")).toBe("true"),
     );
-    expect(screen.queryByText(t("privacy.cleanupBusy"))).toBeNull();
+    await waitFor(() =>
+      expect(screen.queryByText(privacyPage.cleanup)).toBeNull(),
+    );
   });
   it("acknowledges a durable choice with cleanup pending without conflict or unsaved guard", async () => {
     const hook = mount("privacidad-limpieza-error", <Privacy />);
     const choice = await screen.findByRole("switch", {
-      name: t("privacy.crashes"),
+      name: privacyPage.crashes,
     });
     await userEvent.setup().click(choice);
-    await screen.findAllByText(t("privacy.cleanup"));
+    await screen.findByText(privacyPage.cleanup);
     expect(choice.getAttribute("aria-checked")).toBe("true");
-    expect(screen.queryByText(t("privacy.conflict"))).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
     expect(await hook.guard("window")).toBe(true);
   });
   it("saves an explicit local choice without enabling the other permission", async () => {
@@ -1156,7 +1042,7 @@ describe("Privacidad and Diagnóstico over the simulated host", () => {
     await loaded(hook);
     const user = userEvent.setup();
     const crashes = await screen.findByRole("switch", {
-      name: t("privacy.crashes"),
+      name: privacyPage.crashes,
     });
     await user.click(crashes);
     await waitFor(() =>
@@ -1164,84 +1050,65 @@ describe("Privacidad and Diagnóstico over the simulated host", () => {
     );
     expect(
       screen
-        .getByRole("switch", { name: t("privacy.usage") })
+        .getByRole("switch", { name: privacyPage.usage })
         .getAttribute("aria-checked"),
     ).toBe("false");
-    const mail = await screen.findByRole("button", {
-      name: privacyText.enable,
-    });
-    await waitFor(() =>
-      expect(mail.getAttribute("aria-disabled")).not.toBe("true"),
-    );
+    const mail = screen.getByRole("switch", { name: privacyPage.mail });
+    await waitFor(() => expect(mail.hasAttribute("data-disabled")).toBe(false));
     await user.click(mail);
-    await screen.findByRole("button", { name: privacyText.disable });
+    await waitFor(() => expect(mail.getAttribute("aria-checked")).toBe("true"));
   });
   it("loads the visual settings session email choice and keeps its actions keyboard usable", async () => {
     const request = vi.spyOn(Client.prototype, "request");
     const hook = mount("visual-dark:ajustes-con-diseno", <Privacy />);
     await loaded(hook);
-    await screen.findByText(privacyText.optional);
-    expect(screen.queryByText(privacyText.signIn)).toBeNull();
-    const enable = screen.getByRole("button", { name: privacyText.enable });
-    const refresh = screen.getByRole("button", { name: privacyText.refresh });
-    const policy = screen.getByRole("button", { name: t("privacy.policy") });
-    for (const button of [enable, refresh, policy]) {
-      expect(button.getAttribute("aria-disabled")).not.toBe("true");
-      expect(button.hasAttribute("disabled")).toBe(false);
-    }
+    const mail = await screen.findByRole("switch", { name: privacyPage.mail });
+    await waitFor(() => expect(mail.hasAttribute("data-disabled")).toBe(false));
     const user = userEvent.setup();
-    enable.focus();
-    await user.keyboard("{Enter}");
-    await screen.findByRole("button", { name: privacyText.disable });
-    await user.click(refresh);
-    await waitFor(() =>
-      expect(refresh.getAttribute("aria-disabled")).not.toBe("true"),
-    );
-    expect(
-      request.mock.calls.filter(([value]) => value.method === "mail.get")
-        .length,
-    ).toBeGreaterThanOrEqual(2);
+    mail.focus();
+    await user.keyboard(" ");
+    await waitFor(() => expect(mail.getAttribute("aria-checked")).toBe("true"));
     expect(
       request.mock.calls
         .filter(([value]) => value.method === "mail.set")
         .map(([value]) => value),
     ).toEqual([{ method: "mail.set", consent: true, source: "settings" }]);
-    for (const label of ["privacy.crashes", "privacy.usage"] as const)
+    for (const name of [privacyPage.crashes, privacyPage.usage])
       expect(
-        screen
-          .getByRole("switch", { name: t(label) })
-          .getAttribute("aria-checked"),
+        screen.getByRole("switch", { name }).getAttribute("aria-checked"),
       ).toBe("false");
-    policy.focus();
-    expect(document.activeElement).toBe(policy);
   });
   it("keeps the unknown email choice in other visual scenes", async () => {
     const hook = mount("visual-dark:privacidad-uso", <Privacy />);
     await loaded(hook);
-    await screen.findByText(privacyText.signIn);
-    expect(screen.queryByText(privacyText.optional)).toBeNull();
+    await screen.findByText(privacyPage.mailSignIn);
+    expect(
+      screen
+        .getByRole("switch", { name: privacyPage.mail })
+        .getAttribute("aria-checked"),
+    ).toBe("false");
   });
   it("retries only the failed privacy field after a conflict", async () => {
     const hook = mount("privacidad-conflicto", <Privacy />);
     await loaded(hook);
     const user = userEvent.setup();
     const crashes = await screen.findByRole("switch", {
-      name: t("privacy.crashes"),
+      name: privacyPage.crashes,
     });
     await user.click(crashes);
-    await screen.findByText(t("privacy.conflict"));
+    await screen.findByRole("alert");
     expect(
       screen
-        .getByRole("switch", { name: t("privacy.usage") })
+        .getByRole("switch", { name: privacyPage.usage })
         .getAttribute("aria-checked"),
     ).toBe("true");
-    await user.click(screen.getByRole("button", { name: t("settings.retry") }));
+    await user.click(screen.getByRole("button", { name: "Reintentar" }));
     await waitFor(() =>
       expect(crashes.getAttribute("aria-checked")).toBe("true"),
     );
     expect(
       screen
-        .getByRole("switch", { name: t("privacy.usage") })
+        .getByRole("switch", { name: privacyPage.usage })
         .getAttribute("aria-checked"),
     ).toBe("true");
   });
@@ -1249,66 +1116,47 @@ describe("Privacidad and Diagnóstico over the simulated host", () => {
     const hook = mount("privacidad-ocupada", <Privacy />);
     await loaded(hook);
     const crashes = await screen.findByRole("switch", {
-      name: t("privacy.crashes"),
+      name: privacyPage.crashes,
     });
     await userEvent.setup().click(crashes);
-    await screen.findAllByText(t("privacy.failed"));
+    await screen.findByRole("alert");
     expect(crashes.getAttribute("aria-checked")).toBe("false");
     await userEvent
       .setup()
-      .click(screen.getByRole("button", { name: t("settings.discard") }));
+      .click(screen.getByRole("button", { name: "Descartar" }));
     await waitFor(() =>
-      expect(
-        screen.queryByRole("button", { name: t("settings.retry") }),
-      ).toBeNull(),
+      expect(screen.queryByRole("button", { name: "Reintentar" })).toBeNull(),
     );
   });
-  it("retries the same email choice after failure and keeps the error visible", async () => {
+  it("puts the email switch back and says so when the change fails", async () => {
     const request = vi.spyOn(Client.prototype, "request");
     const hook = mount("privacidad-mail-error", <Privacy />);
     await loaded(hook);
-    const enable = await screen.findByRole("button", {
-      name: privacyText.enable,
-    });
-    await waitFor(() =>
-      expect(enable.getAttribute("aria-disabled")).not.toBe("true"),
-    );
-    await userEvent.setup().click(enable);
-    await screen.findByText(t("privacy.mailFailed"));
-    await userEvent
-      .setup()
-      .click(screen.getByRole("button", { name: privacyText.retry }));
-    await waitFor(() =>
-      expect(
-        request.mock.calls.filter(([value]) => value.method === "mail.set"),
-      ).toHaveLength(2),
-    );
-    for (const [value] of request.mock.calls.filter(
-      ([value]) => value.method === "mail.set",
-    ))
-      expect(value).toEqual({
-        method: "mail.set",
-        consent: true,
-        source: "settings",
-      });
+    const mail = await screen.findByRole("switch", { name: privacyPage.mail });
+    await waitFor(() => expect(mail.hasAttribute("data-disabled")).toBe(false));
+    await userEvent.setup().click(mail);
+    await screen.findByText(privacyPage.mailFailed);
+    expect(mail.getAttribute("aria-checked")).toBe("false");
+    expect(
+      request.mock.calls.filter(([value]) => value.method === "mail.set"),
+    ).toHaveLength(1);
   });
   it("shows a refused privacy policy action inline", async () => {
     const hook = mount("ajustes-base", <Privacy />);
     await loaded(hook);
     await userEvent
       .setup()
-      .click(screen.getByRole("button", { name: t("privacy.policy") }));
-    await screen.findByText(t("privacy.policyFailed"));
+      .click(screen.getByRole("button", { name: "Leerla" }));
+    await screen.findByText(privacyPage.policyFailed);
   });
   it("does not infer email permission while services are unavailable", async () => {
     const request = vi.spyOn(Client.prototype, "request");
     const hook = mount("ajustes-base", <Privacy />);
     await loaded(hook);
-    await screen.findByText(t("privacy.mailUnavailable"));
-    const control = screen.getByRole("button", { name: privacyText.enable });
-    expect(control.getAttribute("aria-disabled")).toBe("true");
+    await screen.findByText(privacyPage.mailOffline);
+    const control = screen.getByRole("switch", { name: privacyPage.mail });
     await userEvent.setup().click(control);
-    expect(control.textContent).toBe(privacyText.enable);
+    expect(control.getAttribute("aria-checked")).toBe("false");
     expect(
       request.mock.calls.filter(([value]) => value.method === "mail.set"),
     ).toHaveLength(0);
@@ -1317,8 +1165,8 @@ describe("Privacidad and Diagnóstico over the simulated host", () => {
     const request = vi.spyOn(Client.prototype, "request");
     const hook = mount("privacidad-protegida", <Privacy />);
     await loaded(hook);
-    await screen.findByText(t("settings.protected"));
-    const control = screen.getByRole("switch", { name: t("privacy.crashes") });
+    await screen.findByText("Tus ajustes no se pueden cambiar ahora");
+    const control = screen.getByRole("switch", { name: privacyPage.crashes });
     expect(control.getAttribute("aria-disabled")).toBe("true");
     await userEvent.setup().click(control);
     expect(
@@ -1327,27 +1175,16 @@ describe("Privacidad and Diagnóstico over the simulated host", () => {
   });
   it("prepares an allow-listed report then requests copy", async () => {
     const request = vi.spyOn(Client.prototype, "request");
-    const hook = mount(
-      "diagnostico-observado",
-      <>
-        <Diagnostics />
-        <DiagnosticsRail />
-      </>,
-    );
+    const hook = mount("diagnostico-observado", <Help />);
     await loaded(hook);
     const user = userEvent.setup();
-    const prepare = await screen.findByRole("button", {
-      name: t("diagnostics.prepare"),
-    });
     expect(
-      screen.queryByRole("button", { name: t("diagnostics.copy") }),
+      screen.queryByRole("textbox", { name: help.reportLabel }),
     ).toBeNull();
-    await user.click(prepare);
-    await screen.findByRole("textbox", { name: t("diagnostics.preview") });
-    await user.click(
-      screen.getByRole("button", { name: t("diagnostics.copy") }),
-    );
-    await screen.findByText(t("diagnostics.copied"));
+    await user.click(await screen.findByRole("button", { name: help.see }));
+    await screen.findByRole("textbox", { name: help.reportLabel });
+    await user.click(screen.getByRole("button", { name: help.copy }));
+    await screen.findByRole("button", { name: t("common.copied") });
     expect(
       request.mock.calls.filter(
         ([value]) => value.method === "diagnostics.copy",
@@ -1370,175 +1207,93 @@ describe("window controls over the simulated bridge", () => {
   });
 });
 
-describe("General context rail", () => {
-  it("prepares and copies through the host, and opens Updates", async () => {
-    const request = vi.spyOn(Client.prototype, "request");
-    const onUpdates = vi.fn();
-    const hook = mount(
-      "diagnostico-observado",
-      <GeneralRail onUpdates={onUpdates} />,
-    );
+describe("Soporte en Versión y ayuda", () => {
+  it("mantiene a mano el enlace de Discord", async () => {
+    const hook = mount("ajustes-base", <Help />);
     await loaded(hook);
-    // Issue 3036: el soporte está a mano junto al informe que se pega allí.
-    expect(
-      screen.getByRole("link", { name: supportText.discord }),
-    ).toBeTruthy();
-    const copy = await screen.findByRole("button", {
-      name: t("diagnostics.copy"),
-    });
-    expect(copy.hasAttribute("disabled")).toBe(true);
-    const user = userEvent.setup();
-    const prepare = await screen.findByRole("button", {
-      name: t("diagnostics.prepare"),
-    });
-    await waitFor(() => expect(prepare.hasAttribute("disabled")).toBe(false));
-    await user.click(prepare);
-    await waitFor(() => expect(copy.hasAttribute("disabled")).toBe(false));
-    await user.click(copy);
-    await screen.findByText(t("diagnostics.copied"));
-    expect(
-      request.mock.calls.filter(
-        ([value]) => value.method === "diagnostics.prepare",
-      ),
-    ).toHaveLength(1);
-    expect(
-      request.mock.calls.filter(
-        ([value]) => value.method === "diagnostics.copy",
-      ),
-    ).toHaveLength(1);
-    await user.click(
-      screen.getByRole("button", { name: t("settings.updates") }),
-    );
-    expect(onUpdates).toHaveBeenCalledOnce();
+    // Issue 3036: el soporte está en Ajustes y en Cuenta.
+    expect(screen.getByRole("link", { name: help.discordAction })).toBeTruthy();
   });
 });
 
-describe("pilot editor over the simulated host", () => {
+/** El coche favorito del formulario de datos de piloto, ya abierto. */
+async function pilotCar() {
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: /^(Cambiar|Rellenar) tus datos$/,
+    }),
+  );
+  return screen.getByRole("textbox", {
+    name: cuentaText.car,
+  }) as HTMLInputElement;
+}
+const savePilot = () =>
+  screen.getByRole("button", { name: cuentaText.pilotSave });
+const field = (name: string) =>
+  screen.getByRole("textbox", { name }) as HTMLInputElement;
+
+describe("pilot data over the simulated host", () => {
   it("saves with the loaded revision, reloads the ACK and discards later edits", async () => {
     const request = vi.spyOn(Client.prototype, "request");
-    mount("cuenta-base", <Account />);
-    const name = await screen.findByRole("textbox", { name: t("pilot.name") });
-    await waitFor(() =>
-      expect((name as HTMLInputElement).value).toBe("Piloto QA"),
-    );
-    fireEvent.change(name, { target: { value: "Ana QA" } });
-    await userEvent
-      .setup()
-      .click(screen.getByRole("button", { name: t("pilot.save") }));
+    mount("cuenta-base", <Cuenta />);
+    fireEvent.change(await pilotCar(), { target: { value: "Coche QA" } });
+    await userEvent.setup().click(savePilot());
     await waitFor(() =>
       expect(
-        screen
-          .getByRole("button", { name: t("pilot.save") })
-          .hasAttribute("disabled"),
-      ).toBe(true),
+        screen.queryByRole("textbox", { name: cuentaText.car }),
+      ).toBeNull(),
     );
     expect(
       request.mock.calls.some(
         ([r]) =>
           r.method === "pilot.save" &&
           r.baseRevision === "1" &&
-          r.fields.publicName === "Ana QA",
+          r.fields.favoriteCar === "Coche QA",
       ),
     ).toBe(true);
-    fireEvent.change(name, { target: { value: "Borrador" } });
+    const car = await pilotCar();
+    fireEvent.change(car, { target: { value: "Otra edición" } });
     await userEvent
       .setup()
-      .click(screen.getByRole("button", { name: t("pilot.discard") }));
-    expect((name as HTMLInputElement).value).toBe("Ana QA");
+      .click(screen.getByRole("button", { name: cuentaText.cancel }));
+    expect((await pilotCar()).value).toBe("Coche QA");
   });
   it.each(["cuenta-error", "cuenta-ocupada", "cuenta-conflicto"])(
     "preserves the draft after %s and reloads only explicitly",
     async (scene) => {
-      mount(scene, <Account />);
-      const name = await screen.findByRole("textbox", {
-        name: t("pilot.name"),
-      });
-      fireEvent.change(name, { target: { value: "Borrador QA" } });
-      await userEvent
-        .setup()
-        .click(screen.getByRole("button", { name: t("pilot.save") }));
-      await screen.findAllByText(t("pilot.failed"));
-      expect((name as HTMLInputElement).value).toBe("Borrador QA");
+      mount(scene, <Cuenta />);
+      const car = await pilotCar();
+      fireEvent.change(car, { target: { value: "Borrador QA" } });
+      await userEvent.setup().click(savePilot());
+      await screen.findByText(t("pilot.failed"));
+      expect(car.value).toBe("Borrador QA");
       await userEvent
         .setup()
         .click(screen.getByRole("button", { name: t("pilot.reload") }));
       await waitFor(() =>
-        expect((name as HTMLInputElement).value).toBe("Piloto QA"),
+        expect(screen.queryByText(t("pilot.failed"))).toBeNull(),
       );
+      expect(document.body.textContent).not.toContain("Borrador QA");
       if (scene === "cuenta-conflicto")
-        expect(
-          (
-            screen.getByRole("textbox", {
-              name: t("pilot.team"),
-            }) as HTMLInputElement
-          ).value,
-        ).toBe("Cambio concurrente QA");
+        expect(field(cuentaText.team).value).toBe("Cambio concurrente QA");
     },
   );
   it("retries a stale pilot revision preserving both the draft and concurrent fields", async () => {
-    mount("cuenta-conflicto", <Account />);
-    const name = await screen.findByRole("textbox", { name: t("pilot.name") });
-    fireEvent.change(name, { target: { value: "Mi borrador" } });
+    mount("cuenta-conflicto", <Cuenta />);
+    fireEvent.change(await pilotCar(), { target: { value: "Mi borrador" } });
     const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: t("pilot.save") }));
+    await user.click(savePilot());
     await user.click(
       await screen.findByRole("button", { name: t("pilot.retry") }),
     );
-    await screen.findByText(t("pilot.saved"));
-    expect((name as HTMLInputElement).value).toBe("Mi borrador");
-    expect(
-      (
-        screen.getByRole("textbox", {
-          name: t("pilot.team"),
-        }) as HTMLInputElement
-      ).value,
-    ).toBe("Cambio concurrente QA");
-  });
-  it.each([
-    ["coche", "account"],
-    ["garaje", "general"],
-    ["HARNESS", "appearance"],
-    [" ca\u0301lida ", "appearance"],
-    ["cadencia", "performance"],
-    [" rollback ", "updates"],
-    ["rehacer", "shortcuts"],
-    ["posthog", "privacy"],
-    ["telemetry", "diagnostics"],
-    ["Tu perfil de piloto", "account"],
-    ["Interfaz y sistema", "general"],
-    ["Colores, contraste y fuentes", "appearance"],
-    ["Nivel y frecuencia de tus widgets", "performance"],
-    ["Combinaciones globales", "shortcuts"],
-    ["Versión, canal y novedades", "updates"],
-    ["Fallos y uso opcional", "privacy"],
-    ["Fuentes, datos y registros", "diagnostics"],
-  ] as const)("finds the GPUI synonym %s in %s", async (query, tab) => {
-    mount(
-      "cuenta-base",
-      <ShellLayout header={<SectionTabsSlot />} sidebar={null} rail={null}>
-        <Settings />
-      </ShellLayout>,
-    );
-    const search = await screen.findByRole("searchbox", {
-      name: t("settings.search"),
-    });
-    search.focus();
-    fireEvent.change(search, { target: { value: query } });
+    // Guardado: el formulario se cierra y la ficha lleva las dos cosas.
     await waitFor(() => {
-      expect(
-        screen
-          .getByRole("tab", { name: t(`settings.${tab}`) })
-          .getAttribute("aria-selected"),
-      ).toBe("true");
+      expect(document.body.textContent).toContain("Mi borrador");
+      expect(document.body.textContent).toContain("Cambio concurrente QA");
+      expect(screen.queryByText(t("pilot.failed"))).toBeNull();
     });
-    expect(document.activeElement).toBe(search);
-    expect((search as HTMLInputElement).value).toBe(query);
-    await userEvent
-      .setup()
-      .click(screen.getByRole("button", { name: t("settings.clearSearch") }));
-    expect(screen.getAllByRole("tab")).toHaveLength(8);
   });
-  it("retains draft when changing tabs and searches without accents", async () => {
+  it("keeps the pilot draft after leaving Cuenta and points back to it from Ajustes", async () => {
     mount(
       "cuenta-base",
       <ShellLayout
@@ -1546,42 +1301,38 @@ describe("pilot editor over the simulated host", () => {
         sidebar={null}
         rail={<SectionRailSlot fallback={null} />}
       >
-        <Settings />
+        <CuentaOrSettings />
       </ShellLayout>,
     );
-    await screen.findByRole("tab", {
-      name: t("settings.account"),
-    });
-    await userEvent
-      .setup()
-      .click(screen.getByRole("tab", { name: t("settings.account") }));
-    const name = await screen.findByRole("textbox", { name: t("pilot.name") });
-    fireEvent.change(name, { target: { value: "Pendiente QA" } });
-    await userEvent
-      .setup()
-      .click(screen.getByRole("tab", { name: t("settings.general") }));
-    fireEvent.change(
-      screen.getByRole("searchbox", { name: t("settings.search") }),
-      { target: { value: "pais" } },
-    );
-    const restored = await screen.findByRole("textbox", {
-      name: t("pilot.name"),
-    });
-    expect((restored as HTMLInputElement).value).toBe("Pendiente QA");
-    fireEvent.change(
-      screen.getByRole("searchbox", { name: t("settings.search") }),
-      { target: { value: "zzzzzz" } },
-    );
-    await screen.findByText(t("settings.noResults"));
+    fireEvent.change(await pilotCar(), { target: { value: "Pendiente QA" } });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Ir a Ajustes" }));
     await screen.findByText(t("pilot.unsaved"));
-    expect(screen.getByText(`${t("settings.results")}: 0`)).toBeTruthy();
+    await user.click(
+      screen.getByRole("button", { name: t("settings.account") }),
+    );
+    expect(
+      (
+        (await screen.findByRole("textbox", {
+          name: cuentaText.car,
+        })) as HTMLInputElement
+      ).value,
+    ).toBe("Pendiente QA");
+  });
+  it("opens Cuenta from its Ajustes tab", async () => {
+    mount(
+      "cuenta-base",
+      <ShellLayout header={<SectionTabsSlot />} sidebar={null} rail={null}>
+        <CuentaOrSettings start="settings" />
+      </ShellLayout>,
+    );
     await userEvent
       .setup()
-      .click(screen.getByRole("button", { name: t("settings.clearSearch") }));
-    expect(screen.getAllByRole("tab")).toHaveLength(8);
+      .click(await screen.findByRole("tab", { name: t("settings.account") }));
+    expect(await screen.findByText(cuentaText.pilotTitle)).toBeTruthy();
   });
   it("keeps a reachable reload action when the core is disconnected", async () => {
-    mount("cuenta-desconectada", <Account />);
+    mount("cuenta-desconectada", <Cuenta />);
     await screen.findByText(t("pilot.unavailable"));
     const reload = screen.getByRole("button", { name: t("settings.reload") });
     reload.focus();
@@ -1597,9 +1348,8 @@ describe("pilot editor over the simulated host", () => {
       guards.push(guard);
       return add.call(this, guard);
     });
-    mount("cuenta-base", <Account />);
-    const name = await screen.findByRole("textbox", { name: t("pilot.name") });
-    fireEvent.change(name, { target: { value: "Pendiente" } });
+    mount("cuenta-base", <Cuenta />);
+    fireEvent.change(await pilotCar(), { target: { value: "Pendiente" } });
     expect(await guards[0]("window")).toBe(false);
     let allowed = false;
     await act(async () => {
@@ -1622,14 +1372,14 @@ describe("restart feedback", () => {
       "actualizacion-lista",
       <>
         <RestartVeto guard={guard} />
-        <Updates />
+        <Help />
       </>,
     );
     const restart = await screen.findByRole("button", {
-      name: t("updates.restart"),
+      name: help.restart,
     });
     await userEvent.setup().click(restart);
-    await screen.findByText(t("updates.restartVeto"));
+    await screen.findByText(help.restartVeto);
     await waitFor(() =>
       expect(
         sent.mock.calls.some(
@@ -1638,176 +1388,91 @@ describe("restart feedback", () => {
       ).toBe(true),
     );
     expect(guard).toHaveBeenCalledWith("restart");
-    expect(screen.getByText(t("updates.restartVeto"))).toBeTruthy();
+    expect(screen.getByText(help.restartVeto)).toBeTruthy();
   });
   it("shows closing after accepted restart until the real window closes", async () => {
-    mount("actualizacion-lista", <Updates />);
+    mount("actualizacion-lista", <Help />);
     await userEvent
       .setup()
-      .click(await screen.findByRole("button", { name: t("updates.restart") }));
-    await screen.findByRole("button", { name: t("updates.restarting") });
+      .click(await screen.findByRole("button", { name: help.restart }));
+    await screen.findByRole("button", { name: help.restarting });
   });
 });
 
-describe("honest notification preferences", () => {
-  it.each([false, true])(
-    "allows changing emitted internal preferences from saved=%s",
-    async (saved) => {
-      const calls = vi.spyOn(Client.prototype, "request");
-      const hook = mount("ajustes-base", <General />);
-      await loaded(hook);
-      for (const field of ["updates", "launcher"] as const) {
-        if (hook.result.current.view?.general[field] !== saved) {
-          act(() => hook.result.current.update({ field, value: saved }));
-          await waitFor(() =>
-            expect(hook.result.current.view?.general[field]).toBe(saved),
-          );
-        }
-      }
-      calls.mockClear();
-      for (const field of ["updates", "launcher"] as const) {
-        const control = screen.getByRole("switch", {
-          name: t(`general.${field}`),
-        });
-        expect(control.getAttribute("aria-checked")).toBe(String(saved));
-        expect(control.getAttribute("aria-disabled")).not.toBe("true");
-        expect(control.getAttribute("aria-description")).toBe(
-          t(`general.${field}Help`),
-        );
-        expect(screen.getByText(t(`general.${field}Help`))).toBeTruthy();
-        fireEvent.click(control);
-        await waitFor(() =>
-          expect(hook.result.current.view?.general[field]).toBe(!saved),
-        );
-      }
-      expect(
-        calls.mock.calls.filter(([r]) => r.method === "settings.update"),
-      ).toHaveLength(2);
-    },
-  );
-  it("keeps the Windows switch editable for the manual test and explains its limit", async () => {
+describe("notification preferences", () => {
+  it("saves each notice on its own", async () => {
+    const calls = vi.spyOn(Client.prototype, "request");
+    const hook = mount("ajustes-base", <General />);
+    await loaded(hook);
+    for (const [name, field] of [
+      ["Cuando haya una versión nueva", "updates"],
+      ["Cuando el Lanzador acabe o falle", "launcher"],
+    ] as const) {
+      const before = hook.result.current.view?.general[field];
+      fireEvent.click(screen.getByRole("switch", { name }));
+      await waitFor(() =>
+        expect(hook.result.current.view?.general[field]).toBe(!before),
+      );
+    }
+    expect(
+      calls.mock.calls.filter(([r]) => r.method === "settings.update"),
+    ).toHaveLength(2);
+  });
+  it("offers the test notice only while Windows notices are on", async () => {
     const calls = vi.spyOn(Client.prototype, "request");
     const hook = mount("ajustes-base", <General />);
     await loaded(hook);
     vi.stubGlobal("vantare", { platform: "win32" });
-    const control = screen.getByRole("switch", { name: t("general.toasts") });
-    expect(control.getAttribute("aria-description")).toBe(
-      t("general.toastsHelp"),
-    );
-    expect(screen.getByText(t("general.toastsHelp"))).toBeTruthy();
-    expect(hook.result.current.view?.general.toasts).toBe(true);
+    const control = screen.getByRole("switch", { name: "Avisos de Windows" });
+    const test = () =>
+      screen.queryByRole("button", { name: "Enviar uno de prueba" });
     await userEvent.setup().click(control);
     await waitFor(() =>
       expect(hook.result.current.view?.general.toasts).toBe(false),
     );
-    expect(
-      screen.queryByRole("button", { name: t("general.testNotice") }),
-    ).toBeNull();
+    expect(test()).toBeNull();
     await userEvent.setup().click(control);
     await waitFor(() =>
       expect(hook.result.current.view?.general.toasts).toBe(true),
     );
-    const test = screen.getByRole("button", { name: t("general.testNotice") });
-    await userEvent.setup().click(test);
-    await waitFor(() =>
-      expect(
-        calls.mock.calls.some(([r]) => r.method === "notifications.test"),
-      ).toBe(true),
+    await userEvent.setup().click(test() as HTMLElement);
+    // El host simulado lo rechaza: se dice dónde mirar.
+    await screen.findByText(
+      "Windows no ha enseñado el aviso. Mira si tiene puesto «No molestar».",
     );
+    expect(
+      calls.mock.calls.some(([r]) => r.method === "notifications.test"),
+    ).toBe(true);
   });
 });
 
-it("saves recording through the settings CAS independently of analysis access and can undo", async () => {
-  const hook = mount("ajustes-base", <Privacy />);
-  const recording = await screen.findByRole("switch", {
-    name: "Grabar mis vueltas",
-  });
-  expect(hook.result.current.view?.general.grabacion).toBe(true);
-  fireEvent.click(recording);
-  await waitFor(() =>
-    expect(hook.result.current.view?.general.grabacion).toBe(false),
-  );
-  expect(
-    screen.getByText("Se apagará la próxima vez que arranque Vantare"),
-  ).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Deshacer" }));
-  await waitFor(() =>
-    expect(hook.result.current.view?.general.grabacion).toBe(true),
-  );
-  expect(
-    screen.queryByText("Se apagará la próxima vez que arranque Vantare"),
-  ).toBeNull();
-});
-
-function RecordingReturn() {
+function LeaveAndReturn() {
   const [visible, setVisible] = useState(true);
   return (
     <>
       <button type="button" onClick={() => setVisible(!visible)}>
-        Toggle recording settings
+        Salir y volver
       </button>
-      {visible && <RecordingSettings />}
+      {visible && <Performance />}
     </>
   );
 }
-it("keeps the next-start recording notice and its undo value after leaving Privacy", async () => {
-  const hook = mount("ajustes-base", <RecordingReturn />);
+it("says when recording will change, also after leaving the page", async () => {
+  const hook = mount("ajustes-base", <LeaveAndReturn />);
   await loaded(hook);
-  const recording = await screen.findByRole("switch", {
-    name: "Grabar mis vueltas",
-  });
-  fireEvent.click(recording);
+  const name = { name: trackText.record };
+  fireEvent.click(await screen.findByRole("switch", name));
   await waitFor(() =>
     expect(hook.result.current.view?.general.grabacion).toBe(false),
   );
-  fireEvent.click(
-    screen.getByRole("button", { name: "Toggle recording settings" }),
-  );
-  expect(
-    screen.queryByText("Se apagará la próxima vez que arranque Vantare"),
-  ).toBeNull();
-  fireEvent.click(
-    screen.getByRole("button", { name: "Toggle recording settings" }),
-  );
-  expect(
-    screen.getByText("Se apagará la próxima vez que arranque Vantare"),
-  ).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Deshacer" }));
+  expect(screen.getByText(trackText.recordOff)).toBeTruthy();
+  const leave = screen.getByRole("button", { name: "Salir y volver" });
+  fireEvent.click(leave);
+  fireEvent.click(leave);
+  expect(screen.getByText(trackText.recordOff)).toBeTruthy();
+  fireEvent.click(screen.getByRole("switch", name));
   await waitFor(() =>
     expect(hook.result.current.view?.general.grabacion).toBe(true),
   );
-  expect(
-    screen.queryByText("Se apagará la próxima vez que arranque Vantare"),
-  ).toBeNull();
-});
-it("disables recording Undo when the confirmed settings become protected", async () => {
-  const hook = mount("ajustes-base", <RecordingSettings />);
-  await loaded(hook);
-  fireEvent.click(
-    await screen.findByRole("switch", { name: "Grabar mis vueltas" }),
-  );
-  await waitFor(() =>
-    expect(hook.result.current.view?.general.grabacion).toBe(false),
-  );
-  await act(async () => {
-    caches[caches.length - 1].setQueryData(settingsKey, {
-      ...hook.result.current.view,
-      protected: true,
-    });
-  });
-  const undo = screen.getByRole("button", {
-    name: "Deshacer",
-  }) as HTMLButtonElement;
-  await waitFor(() => {
-    expect(hook.result.current.view?.protected).toBe(true);
-    expect(undo.disabled).toBe(true);
-  });
-  const before = postedMethods.filter(
-    (method) => method === "settings.update",
-  ).length;
-  await userEvent.click(undo);
-  expect(
-    postedMethods.filter((method) => method === "settings.update"),
-  ).toHaveLength(before);
-  expect(hook.result.current.view?.general.grabacion).toBe(false);
+  expect(screen.queryByText(trackText.recordOff)).toBeNull();
 });

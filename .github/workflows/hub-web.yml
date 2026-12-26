@@ -41,8 +41,14 @@ jobs:
       - name: Verify settings field guard
         run: bun scripts/settings-field-guard.ts
   web-pages:
-    # Páginas del Hub en Chromium (a11y + interacciones) y ajustes; 20 deja margen y corta un cuelgue.
+    # Páginas del Hub en Chromium (a11y + interacciones), en dos mitades a la vez, y
+    # ajustes; 20 deja margen y corta un cuelgue.
+    name: web-pages (${{ matrix.mitad }}/2)
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        mitad: [1, 2]
     env:
       ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
     runs-on: ubuntu-latest
@@ -130,8 +136,9 @@ jobs:
           echo "::error::Chromium no quedó operativo tras tres intentos; revisa el log de los intentos anteriores."
           exit 1
       - run: bun run build
-      - run: bun scripts/web-a11y.ts --parte=paginas
-      - run: bun scripts/settings-web.ts
+      - run: bun scripts/web-a11y.ts --parte=paginas-${{ matrix.mitad }}
+      - if: matrix.mitad == 1
+        run: bun scripts/settings-web.ts
   web-analysis:
     # Análisis y Estrategia en Chromium; 20 deja margen y corta un cuelgue.
     timeout-minutes: 20

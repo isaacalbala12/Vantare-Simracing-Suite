@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import {
   mkdtemp,
+  open,
   readdir,
   readFile,
   realpath,
@@ -94,7 +95,7 @@ describe("local report export stays in main", () => {
       "binaries",
       "uninstrumentedSections",
     ]);
-    expect(payload.diagnostic.binaries).toHaveLength(10);
+    expect(payload.diagnostic.binaries).toHaveLength(12);
     expect(payload.diagnostic.binaries).toContainEqual(
       expect.objectContaining({ name: "vantare-overlays.exe" }),
     );
@@ -249,6 +250,29 @@ describe("local report export stays in main", () => {
       const actual = await realpath(root);
       expect(actual.startsWith((await realpath(tmpdir())) + sep)).toBe(true);
       await rm(actual, { recursive: true });
+    }
+  });
+  it("si la escritura directa falla a medias, no deja un archivo roto y se puede repetir", async () => {
+    const root = await mkdtemp(join(tmpdir(), "report-export-partial-"));
+    const target = join(root, "vantare-report.json");
+    const unsupported = async () => {
+      throw Object.assign(new Error("unsupported"), { code: "ENOTSUP" });
+    };
+    try {
+      await expect(
+        saveReport(target, '{"local":true}', unsupported, async (path) => {
+          const file = await open(path, "wx");
+          file.sync = async () => {
+            throw Object.assign(new Error("full"), { code: "ENOSPC" });
+          };
+          return file;
+        }),
+      ).rejects.toMatchObject({ code: "ENOSPC" });
+      expect(await readdir(root)).toEqual([]);
+      await saveReport(target, '{"local":true}', unsupported);
+      expect(await readFile(target, "utf8")).toBe('{"local":true}');
+    } finally {
+      await rm(root, { recursive: true });
     }
   });
   it("publishes complete bytes exclusively and cleans temporary files on conflicts", async () => {

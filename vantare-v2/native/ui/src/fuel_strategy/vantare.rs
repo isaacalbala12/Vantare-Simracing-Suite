@@ -758,7 +758,7 @@ fn stint_footer(board: &Board, w: &Words, out: &mut Vec<Line>) {
     }
     let right = match (board.finish, board.plan) {
         (Some(finish), _) => Some(format!(
-            "{}: {} · +{:.1} L",
+            "{}: {}{}",
             w.pick("Para terminar", "To finish"),
             match (finish.stops, w.es) {
                 (1, true) => "1 parada más".to_owned(),
@@ -766,7 +766,12 @@ fn stint_footer(board: &Board, w: &Words, out: &mut Vec<Line>) {
                 (n, true) => format!("{n} paradas más"),
                 (n, false) => format!("{n} more stops"),
             },
-            finish.add_l
+            // Con gasolina de sobra se para por la energía: «+0.0 L» confunde.
+            if finish.add_l < 0.05 {
+                String::new()
+            } else {
+                format!(" · +{:.1} L", finish.add_l)
+            }
         )),
         (None, Plan::Finish(_)) => Some(w.pick("Llegas a meta", "You reach the finish").into()),
         _ => None,

@@ -11,7 +11,6 @@ import {
   initialPair,
   type Pair,
   retainZoom,
-  timedLaps,
 } from "./analysis-comparison";
 export type Compared = Extract<
   AnalysisReply,
@@ -69,6 +68,8 @@ export class AnalysisController {
   private statusVisible = true;
   private statusTimer?: ReturnType<typeof setTimeout>;
   private statusFlight?: AbortController;
+  /** Inicio de la grabación que el último estado daba por en curso. */
+  private writing?: number;
   private visible = new Set<string>();
   private lane: Promise<void> = Promise.resolve();
   private timer?: ReturnType<typeof setTimeout>;
@@ -155,6 +156,25 @@ export class AnalysisController {
     }
     return undefined;
   }
+  /** La que Vantare está terminando de guardar se vuelve a pedir hasta que
+   * entra; el host deja de llamarlo así si no acaba nunca. */
+  private async requestWhenSaved(
+    request: AnalysisRequest,
+    generation: number,
+    waiting: () => void,
+  ) {
+    while (this.active && generation === this.generation) {
+      try {
+        return await this.request(request, generation);
+      } catch (e) {
+        if (failure(e) !== "analysisClosing") throw e;
+        if (!this.active || generation !== this.generation) break;
+        waiting();
+        await this.pause();
+      }
+    }
+    return undefined;
+  }
   private enqueue(work: () => Promise<void>) {
     this.lane = this.lane
       .then(work)
@@ -229,11 +249,13 @@ export class AnalysisController {
       if (
         reply.method === "analysis.status" &&
         generation === this.statusGeneration
-      )
+      ) {
         this.publish({
           recordingStatus: reply.status,
           recordingStatusPending: false,
         });
+        this.followRecording(reply.status);
+      }
     } catch {
       // The first failure can be shown. Later failures keep the last good result.
       if (
@@ -250,6 +272,46 @@ export class AnalysisController {
       }
     }
   }
+  /** Una grabación que se cierra pasa a poderse abrir sin reiniciar. */
+  private followRecording(status: AnalysisRecordingStatus | null) {
+    const stopped = status?.state === "stopped";
+    const writing = status && !stopped ? status.startedAtMs : undefined;
+    const ended = this.writing !== undefined && writing !== this.writing;
+    this.writing = writing;
+    if (ended || (stopped && this.value.rows.some((row) => row.recording)))
+      this.refreshRows();
+  }
+  /** Relee el catálogo sin cerrar lo abierto. El host da identificadores
+   * nuevos: lo ya leído se reconoce por su fecha. */
+  private refreshRows() {
+    const generation = this.generation;
+    this.enqueue(async () => {
+      if (generation !== this.generation || this.value.loading) return;
+      try {
+        const r = await this.request(
+          { method: "analysis.catalog" },
+          generation,
+        );
+        if (r?.method !== "analysis.catalog" || generation !== this.generation)
+          return;
+        const rows = [...r.recordings].sort(
+          (a, b) => b.startedAtMs - a.startedAtMs,
+        );
+        const same = (old?: AnalysisRow) =>
+          old && rows.find((row) => row.startedAtMs === old.startedAtMs);
+        const inspections: Record<string, Inspection> = {};
+        for (const old of this.value.rows) {
+          const row = same(old);
+          const read = this.value.inspections[old.id];
+          if (row && read) inspections[row.id] = read;
+        }
+        const selected = same(this.value.selected) ?? this.value.selected;
+        this.publish({ rows, inspections, rowErrors: {}, selected });
+      } catch {
+        // La lista de antes sigue valiendo; volver a entrar la relee.
+      }
+    });
+  }
   visibleRow = (id: string, visible: boolean) => {
     if (visible) this.visible.add(id);
     else this.visible.delete(id);
@@ -265,12 +327,28 @@ export class AnalysisController {
       )
         return;
       try {
-        const r = await this.request(
+        const r = await this.requestWhenSaved(
           { method: "analysis.inspect", id },
           generation,
+          () => {
+            if (this.value.rowErrors[id] !== "analysisClosing")
+              this.publish({
+                rowErrors: {
+                  ...this.value.rowErrors,
+                  [id]: "analysisClosing",
+                },
+              });
+          },
         );
         if (r?.method === "analysis.inspect" && generation === this.generation)
-          this.publish({ inspections: { ...this.value.inspections, [id]: r } });
+          this.publish({
+            inspections: { ...this.value.inspections, [id]: r },
+            rowErrors: Object.fromEntries(
+              Object.entries(this.value.rowErrors).filter(
+                ([key]) => key !== id,
+              ),
+            ),
+          });
       } catch (e) {
         if (generation === this.generation)
           this.publish({
@@ -299,9 +377,10 @@ export class AnalysisController {
       await this.close();
       if (row.recording || generation !== this.generation) return;
       try {
-        const r = await this.request(
+        const r = await this.requestWhenSaved(
           { method: "analysis.open", id: row.id },
           generation,
+          () => this.publish({ error: "analysisClosing", opening: false }),
         );
         if (r?.method !== "analysis.open") return;
         const { session, ...opened } = r;
@@ -312,6 +391,7 @@ export class AnalysisController {
         }
         this.publish({
           opened,
+          error: undefined,
           opening: false,
           pair: initialPair(opened.laps),
         });
@@ -334,12 +414,6 @@ export class AnalysisController {
     pair[side] = index;
     this.publish({ pair });
     if (this.value.compareView) this.compare();
-  };
-  bestPair = () => {
-    const [a, b] = timedLaps(this.value.opened?.laps ?? []);
-    if (!a || !b) return;
-    this.publish({ pair: { a: a.index, b: b.index } });
-    this.compare();
   };
   zoom = (zoom?: [number, number]) => this.publish({ zoom });
   cancelComparison = () => {

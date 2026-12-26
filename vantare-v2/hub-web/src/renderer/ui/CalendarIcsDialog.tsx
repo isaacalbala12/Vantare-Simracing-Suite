@@ -63,15 +63,12 @@ export function CalendarIcsDialog(p: Props) {
         <Dialog.Backdrop className="v-calendar-ics-backdrop" />
         <Dialog.Popup
           className="v-calendar v-calendar-ics"
-          aria-describedby={`${id}-description`}
+          aria-describedby={undefined}
           finalFocus={p.returnFocus ?? true}
         >
           <header>
             <div>
               <Dialog.Title>{text.title}</Dialog.Title>
-              <Dialog.Description id={`${id}-description`}>
-                {text.subtitle}
-              </Dialog.Description>
             </div>
             <IconButton
               label={text.close}
@@ -168,12 +165,6 @@ export function CalendarIcsDialog(p: Props) {
               </section>
               <section>
                 <h3>{text.how}</h3>
-                <div className="v-calendar-ics-card v-calendar-ics-subscription">
-                  <span>
-                    <strong>{text.subscription}</strong>
-                    <span>{text.subscriptionHint}</span>
-                  </span>
-                </div>
                 <div className="v-calendar-ics-card" data-selected>
                   <i className="v-calendar-ics-file-dot" aria-hidden="true" />
                   <span>
@@ -206,11 +197,7 @@ export function CalendarIcsDialog(p: Props) {
             </div>
           </div>
           <footer>
-            <span>
-              {text.destination}
-              <br />
-              <span id={`${id}-expiry`}>{text.expiry}</span>
-            </span>
+            <span />
             <Button
               size="sm"
               aria-disabled={p.exporting || undefined}
@@ -224,7 +211,6 @@ export function CalendarIcsDialog(p: Props) {
               aria-disabled={!p.view || p.busy}
               aria-busy={p.busy}
               ref={download}
-              aria-describedby={`${id}-expiry`}
               onClick={() => {
                 if (p.view && !p.busy) p.onDownload();
               }}

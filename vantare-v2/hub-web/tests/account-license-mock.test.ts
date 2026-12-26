@@ -68,7 +68,7 @@ describe("unverified → verified → signed out", () => {
       verified: true,
       blocked: false,
       plan: { kind: "verified" },
-      notice: "Derechos verificados y guardados por el núcleo",
+      notice: "Acceso comprobado",
     });
     expect(calendar(after)).toBe("included");
     expect(after.modules.map((m) => m.status).slice(3)).toEqual([
@@ -128,19 +128,19 @@ describe("unverified → verified → signed out", () => {
       verified: false,
       blocked: false,
       plan: { kind: "unverified" },
-      notice: "No se pudo verificar la política de acceso",
+      notice: "No se ha podido comprobar tu acceso",
     });
   });
 });
 
 describe("blocked account causes (hub-host navigation.rs:29-38)", () => {
   const transient = [
-    ["cuenta-bloqueada-no-disponible", "No se pudo verificar la política"],
-    ["cuenta-bloqueada-caducada", "La credencial ha caducado"],
-    ["cuenta-bloqueada-recuperar", "Necesitas conexión"],
+    ["cuenta-bloqueada-no-disponible", "No se ha podido comprobar tu acceso"],
+    ["cuenta-bloqueada-caducada", "Hace falta volver a comprobar"],
+    ["cuenta-bloqueada-recuperar", "Conéctate a Internet"],
   ] as const;
   const permanent = [
-    ["cuenta-bloqueada-reloj", "El reloj está detrás"],
+    ["cuenta-bloqueada-reloj", "La fecha de este PC"],
     ["cuenta-bloqueada-revocada", "Acceso bloqueado"],
     ["cuenta-bloqueada-actualizar", "Actualiza la app"],
   ] as const;
@@ -175,7 +175,7 @@ describe("device, photo and portal", () => {
       verified: false,
       plan: { kind: "unverified" },
       deviceLimit: false,
-      notice: "Dispositivo liberado; solicite una credencial nueva",
+      notice: "Tu cuenta ya no está en el otro equipo",
     });
     expect(flow.pushed()).toMatchObject({ verified: false, tester: false });
     flow.view({ method: "account.check" });
@@ -190,7 +190,7 @@ describe("device, photo and portal", () => {
     expect(flow.pushed()).toMatchObject({ verified: false });
     vi.advanceTimersByTime(2 * 3_600_000);
     expect(flow.view({ method: "account.deviceReset" }).notice).toBe(
-      "Dispositivo liberado; solicite una credencial nueva",
+      "Tu cuenta ya no está en el otro equipo",
     );
     expect(flow.view({ method: "account.check" })).toMatchObject({
       verified: true,
@@ -203,11 +203,11 @@ describe("device, photo and portal", () => {
     expect(flow.view({ method: "account.check" })).toMatchObject({
       verified: false,
       deviceLimit: true,
-      notice: "límite de dispositivos",
+      notice: "Tu cuenta está en otro equipo",
     });
     expect(flow.view({ method: "account.deviceReset" })).toMatchObject({
       deviceLimit: false,
-      notice: "Dispositivo liberado; solicite una credencial nueva",
+      notice: "Tu cuenta ya no está en el otro equipo",
     });
     expect(flow.view({ method: "account.check" })).toMatchObject({
       verified: true,

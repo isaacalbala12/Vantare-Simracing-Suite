@@ -126,8 +126,6 @@ pub(super) enum Event {
     Started(usize),
     SpawnFailed(usize),
     Exited { child: usize, success: bool },
-    Detached(usize),
-    OpenHub(usize),
     Killed { child: usize, reaped: bool },
     Stop(Reason),
 }
@@ -205,17 +203,6 @@ impl Session {
             }
             Event::Started(index) => self.children[index].state = ChildState::Alive(now),
             Event::SpawnFailed(index) => self.failed(index, Duration::ZERO, now, &mut actions),
-            Event::Detached(index) => {
-                if !self.stopping() {
-                    self.children[index].state = ChildState::Reaped;
-                }
-            }
-            Event::OpenHub(index) => {
-                if !self.stopping() && self.children[index].state == ChildState::Reaped {
-                    self.children[index].state = ChildState::Waiting(now);
-                    self.children[index].restarts.attempts = 0;
-                }
-            }
             Event::Exited {
                 child: index,
                 success,

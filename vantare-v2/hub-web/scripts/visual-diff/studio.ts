@@ -204,7 +204,7 @@ for (const count of [4, 30]) {
       async prepare(page) {
         await studioScenes["studio-base"].prepare(page);
         const toggle = page.getByRole("button", {
-          name: "Contraer o ampliar información",
+          name: "Mostrar u ocultar la columna de ayuda",
           exact: true,
         });
         if ((await toggle.getAttribute("aria-expanded")) !== String(!collapsed))
@@ -468,7 +468,7 @@ studioScenes["studio-a-estructura"] = {
       await page.keyboard.press("ArrowLeft");
       await page
         .getByRole("button", {
-          name: new RegExp(`^Delta Visible · ${value} %`),
+          name: new RegExp(`^Delta Visible, ${value} %`),
         })
         .waitFor();
     }
@@ -513,7 +513,7 @@ studioScenes["studio-a-apariencia"] = {
       await page.keyboard.press("ArrowLeft");
       await page
         .getByRole("button", {
-          name: new RegExp(`^Delta Visible · ${value} %`),
+          name: new RegExp(`^Delta Visible, ${value} %`),
         })
         .waitFor();
     }
@@ -563,7 +563,7 @@ studioScenes["studio-a-pista"] = {
     await page.getByRole("tab", { name: "En pista", exact: true }).click();
     await page
       .getByRole("region", { name: "Visibilidad", exact: true })
-      .getByText("Visible · 85 %", { exact: true })
+      .getByText("85 %", { exact: true })
       .waitFor();
   },
 };

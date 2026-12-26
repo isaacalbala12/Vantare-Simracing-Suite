@@ -42,6 +42,8 @@ let requests: Request[];
 let intercept: ((request: PhotoRequest) => Promise<Reply>) | undefined;
 let readState: StudioView["state"] | undefined;
 let readView: ((value: StudioView) => StudioView) | undefined;
+// «En vivo»: si hay simulador, sin pasar por el anfitrión de mentira.
+let simOpen: boolean | undefined;
 const clients = new Set<Client>();
 const decode = vi.fn<() => Promise<void>>();
 const decodeDescriptor = Object.getOwnPropertyDescriptor(
@@ -85,6 +87,7 @@ beforeEach(() => {
   intercept = undefined;
   readState = undefined;
   readView = undefined;
+  simOpen = undefined;
   decode.mockReset().mockResolvedValue(undefined);
   Object.defineProperty(HTMLImageElement.prototype, "decode", {
     configurable: true,
@@ -121,6 +124,11 @@ beforeEach(() => {
   ) {
     requests.push(value);
     if (value.method === "preview.render" && intercept) return intercept(value);
+    if (value.method === "preview.live" && simOpen !== undefined)
+      return Promise.resolve({
+        method: "preview.live",
+        value: { available: simOpen },
+      });
     const result = request.call(this, value, onSent);
     return value.method === "studio.get"
       ? result.then((reply) => {
@@ -217,38 +225,22 @@ it("requests one fixed-scale instance photo with the current revision and no Stu
   ).toBe(true);
 });
 it.each([
-  ["noDemo", "Dibujo orientativo", "este widget aún no tiene foto real", false],
-  [
-    "graphicsDisabled",
-    "Dibujo orientativo",
-    "la foto real no está disponible en este equipo",
-    false,
-  ],
-  [
-    "unavailable",
-    "Dibujo orientativo",
-    "la foto real no está disponible en este equipo",
-    false,
-  ],
-  [
-    "gpuUnavailable",
-    "No se pudo generar la foto",
-    "se muestra el dibujo",
-    true,
-  ],
-  ["captureFailed", "No se pudo generar la foto", "se muestra el dibujo", true],
-  ["timeout", "La foto ha tardado demasiado", "se muestra el dibujo", true],
-  ["tooLarge", "La foto es demasiado grande", "se muestra el dibujo", false],
-  ["invalidInput", "No se pudo generar la foto", "se muestra el dibujo", false],
-  ["busy", "Hay otra vista previa en curso", "se muestra el dibujo", true],
+  ["noDemo", "Dibujo orientativo", false],
+  ["graphicsDisabled", "Dibujo orientativo", false],
+  ["unavailable", "Dibujo orientativo", false],
+  ["gpuUnavailable", "No se pudo generar la foto", true],
+  ["captureFailed", "No se pudo generar la foto", true],
+  ["timeout", "La foto ha tardado demasiado", true],
+  ["tooLarge", "La foto es demasiado grande", false],
+  ["invalidInput", "No se pudo generar la foto", false],
+  ["busy", "Hay otra vista previa en curso", true],
 ] as const)(
   "shows the approved %s fallback without automatic retries",
-  async (reason, title, detail, retry) => {
+  async (reason, title, retry) => {
     await mount(`preview-${reason}`);
     await waitFor(() =>
       expect(stage().getByText(title, { exact: true })).toBeTruthy(),
     );
-    expect(stage().getByText(`· ${detail}`, { exact: true })).toBeTruthy();
     expect(
       stage().queryByRole("button", {
         name: "Volver a generar la vista previa real",
@@ -356,6 +348,7 @@ it("regenerates once for confirmed settings of the selected widget, not for anot
   expect(first.kind).toBe("standings");
   const gate = deferred();
   intercept = () => gate.promise;
+  const before = photoElement();
   await act(async () => {
     await studio.execute({
       method: "studio.instance",
@@ -368,9 +361,11 @@ it("regenerates once for confirmed settings of the selected widget, not for anot
     });
   });
   await waitFor(() => expect(photos()).toHaveLength(2));
+  // The previous photo of the same widget waits in place, never the drawing.
+  expect(photoElement()).toBe(before);
   expect(
-    stage().queryByRole("img", { name: /Vista previa real de/ }),
-  ).toBeNull();
+    stage().getByRole("img", { name: /Vista previa real de/ }),
+  ).toBeTruthy();
   expect(
     stage().getByText("Preparando vista previa real…", { exact: true }),
   ).toBeTruthy();
@@ -418,11 +413,6 @@ it("regenerates once for confirmed settings of the selected widget, not for anot
   transitions.push(...observer.takeRecords());
   observer.disconnect();
   expect(transitions.every((record) => record.oldValue === "true")).toBe(true);
-  expect(
-    stage().queryByText("· este widget aún no tiene foto real", {
-      exact: true,
-    }),
-  ).toBeNull();
 });
 it("keeps a transparent PNG as a real photo with one accessible image and one announcement", async () => {
   await mount();
@@ -455,7 +445,7 @@ it("does not offer regeneration after Denied", async () => {
   await mount();
   await waitFor(() =>
     expect(
-      stage().getByText("· sin foto mientras el diseño esté protegido", {
+      stage().getByText("Dibujo orientativo", {
         exact: true,
       }),
     ).toBeTruthy(),
@@ -646,7 +636,7 @@ it("withdraws the photo and sends no preview request when the document becomes p
     stage().queryByRole("img", { name: /Vista previa real de/ }),
   ).toBeNull();
   expect(
-    stage().getByText("· sin foto mientras el diseño esté protegido", {
+    stage().getByText("Dibujo orientativo", {
       exact: true,
     }),
   ).toBeTruthy();
@@ -697,7 +687,7 @@ it("describes a photo reduced to 68 percent without upscaling or another request
   await mount();
   await photoReady();
   expect(
-    await stage().findByText("338 × 304 px · reducida al 68 %", {
+    await stage().findByText("Reducida al 68 %", {
       exact: true,
     }),
   ).toBeTruthy();
@@ -727,11 +717,6 @@ it("keeps the same photo after moving its own instance without rendering again",
   expect(image.closest(".v-preview-stage")?.getAttribute("data-photo")).toBe(
     "true",
   );
-  expect(
-    stage().queryByText("· este widget aún no tiene foto real", {
-      exact: true,
-    }),
-  ).toBeNull();
   expect(photos()).toHaveLength(1);
 });
 it("accepts an in-flight photo after another widget changes the global revision", async () => {
@@ -887,7 +872,7 @@ it("does not rerender automatically when conflict reconciliation returns changed
     requests.filter((request) => request.method === "studio.get"),
   ).toHaveLength(2);
   expect(
-    stage().getByText("· foto retirada porque el diseño cambió", {
+    stage().getByText("Dibujo orientativo", {
       exact: true,
     }),
   ).toBeTruthy();
@@ -899,6 +884,39 @@ it("does not rerender automatically when conflict reconciliation returns changed
   expect(
     stage().queryByText("Preparando vista previa real…", { exact: true }),
   ).toBeNull();
+});
+it("never shows the photo of another widget and drops the old one when the new fails", async () => {
+  await mount();
+  await photoReady();
+  const other = view().instances.find((i) => i.kind === "delta");
+  if (!other || other.id === studio.selected) throw Error("Missing fixtures");
+  const gate = deferred();
+  intercept = () => gate.promise;
+  select(other.id);
+  await waitFor(() => expect(photos()).toHaveLength(2));
+  expect(document.querySelector(".v-preview-photo")).toBeNull();
+  await act(async () =>
+    gate.resolve({
+      method: "preview.render",
+      value: { width: 1, height: 1, pngBase64: previewTransparentPng },
+    }),
+  );
+  await photoReady();
+  intercept = async () => {
+    throw new HostFailure({ kind: "previewFailed", reason: "captureFailed" });
+  };
+  await act(async () => {
+    await studio.execute({
+      method: "studio.instance",
+      id: other.id,
+      baseRevision: view().revision,
+      patch: { field: "settings", value: { kind: "delta", accent: "green" } },
+    });
+  });
+  await waitFor(() => expect(photos()).toHaveLength(3));
+  await waitFor(() =>
+    expect(document.querySelector(".v-preview-photo")).toBeNull(),
+  );
 });
 it("discards an in-flight photo when the selected settings change and sends one latest replacement", async () => {
   const old = deferred(),
@@ -943,4 +961,156 @@ it("discards an in-flight photo when the selected settings change and sends one 
   await photoReady();
   expect(decode).toHaveBeenCalledTimes(1);
   expect(photos()).toHaveLength(2);
+});
+
+const image: Reply = {
+  method: "preview.render",
+  value: { width: 1, height: 1, pngBase64: previewTransparentPng },
+};
+const livePhotos = () => photos().filter((r) => r.scene === "live");
+const liveButton = () => stage().getByRole("button", { name: "En vivo" });
+const exampleButton = () => stage().getByRole("button", { name: "Ejemplo" });
+const pass = (ms: number) =>
+  act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+function hide(hidden: boolean) {
+  vi.spyOn(document, "hidden", "get").mockReturnValue(hidden);
+  fireEvent(document, new Event("visibilitychange"));
+}
+// Relojes falsos antes de montar: la pregunta por el simulador también los usa.
+async function mountLive(sim = true) {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  simOpen = sim;
+  intercept = async () => image;
+  const mounted = await mount("preview-live");
+  await photoReady();
+  return mounted;
+}
+async function turnOn() {
+  await waitFor(() =>
+    expect(liveButton().hasAttribute("disabled")).toBe(false),
+  );
+  fireEvent.click(liveButton());
+  await pass(0);
+}
+
+it("keeps «En vivo» off and says why until the simulator is open", async () => {
+  await mountLive(false);
+  await pass(5000);
+  expect(liveButton().hasAttribute("disabled")).toBe(true);
+  expect(
+    liveButton().closest("fieldset.v-studio-disabled-hint"),
+  ).toHaveProperty("ariaLabel", "Abre Le Mans Ultimate para ver tus datos");
+  expect(livePhotos()).toHaveLength(0);
+  simOpen = true;
+  await pass(2000);
+  expect(liveButton().hasAttribute("disabled")).toBe(false);
+});
+
+it("takes one live photo per second, never two at once and without announcing", async () => {
+  await mountLive();
+  await turnOn();
+  expect(liveButton().getAttribute("aria-pressed")).toBe("true");
+  expect(livePhotos()).toHaveLength(1);
+  expect(livePhotos()[0].target).toMatchObject({
+    kind: "instance",
+    baseRevision: view().revision,
+  });
+  await pass(900);
+  expect(livePhotos()).toHaveLength(1);
+  await pass(200);
+  expect(livePhotos()).toHaveLength(2);
+  const shown = photoElement();
+  const slow = deferred();
+  intercept = () => slow.promise;
+  await pass(6000);
+  expect(livePhotos()).toHaveLength(3);
+  // La anterior se queda y no se anuncia nada.
+  expect(photoElement()).toBe(shown);
+  expect(stage().queryByText("Preparando vista previa real…")).toBeNull();
+  for (const status of stage().queryAllByRole("status"))
+    expect(status.textContent).toBe("");
+  intercept = async () => image;
+  await act(async () => slow.resolve(image));
+  await pass(10);
+  expect(livePhotos()).toHaveLength(4);
+  fireEvent.click(exampleButton());
+  await pass(5000);
+  expect(livePhotos()).toHaveLength(4);
+});
+
+it("slows to one photo every three seconds on track", async () => {
+  await mountLive();
+  act(() => {
+    const core = cache.getQueryData<CoreStatus>(coreKey);
+    cache.setQueryData(coreKey, { ...core, live: true });
+  });
+  await turnOn();
+  expect(livePhotos()).toHaveLength(1);
+  await pass(2900);
+  expect(livePhotos()).toHaveLength(1);
+  await pass(200);
+  expect(livePhotos()).toHaveLength(2);
+});
+
+it("stops completely while the window is hidden and after leaving Studio", async () => {
+  const mounted = await mountLive();
+  await turnOn();
+  act(() => hide(true));
+  const before = requests.length;
+  await pass(10_000);
+  expect(requests).toHaveLength(before);
+  act(() => hide(false));
+  await pass(100);
+  expect(livePhotos()).toHaveLength(2);
+  mounted.unmount();
+  const after = requests.length;
+  await pass(10_000);
+  expect(requests).toHaveLength(after);
+});
+
+it("goes back to the example when the simulator closes and says it once", async () => {
+  await mountLive();
+  await turnOn();
+  simOpen = false;
+  await pass(2100);
+  expect(exampleButton().getAttribute("aria-pressed")).toBe("true");
+  expect(liveButton().hasAttribute("disabled")).toBe(true);
+  const note = "Ya no llegan datos del juego. Se muestra el ejemplo.";
+  expect(stage().getAllByText(note)).toHaveLength(1);
+  const count = livePhotos().length;
+  simOpen = true;
+  await pass(5000);
+  // No vuelve a encenderse solo, y la elección nueva borra el aviso.
+  expect(livePhotos()).toHaveLength(count);
+  await turnOn();
+  expect(stage().queryByText(note)).toBeNull();
+});
+
+it("returns to the example after three failed photos in a row", async () => {
+  await mountLive();
+  await turnOn();
+  const fail = async (): Promise<Reply> => {
+    throw new HostFailure({ kind: "previewFailed", reason: "captureFailed" });
+  };
+  const shown = photoElement();
+  intercept = fail;
+  await pass(2000);
+  expect(photoElement()).toBe(shown);
+  intercept = async () => image;
+  await pass(1000);
+  intercept = fail;
+  await pass(2000);
+  expect(liveButton().getAttribute("aria-pressed")).toBe("true");
+  await pass(1000);
+  expect(exampleButton().getAttribute("aria-pressed")).toBe("true");
+  expect(
+    stage().getByText(
+      "No se han podido pintar tus datos. Se muestra el ejemplo.",
+    ),
+  ).toBeTruthy();
+  const count = livePhotos().length;
+  await pass(5000);
+  expect(livePhotos()).toHaveLength(count);
 });

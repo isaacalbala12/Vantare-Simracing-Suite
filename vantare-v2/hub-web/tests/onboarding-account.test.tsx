@@ -111,7 +111,7 @@ it("uses Access's initial read, follows its topic and releases it on leaving the
   );
   update({ ...account(), session: "signedIn", verified: false });
   expect(document.querySelector(".v-ob-account > p")?.textContent).toBe(
-    "Cuenta conectada · plan sin confirmar",
+    "Cuenta conectada, plan sin confirmar",
   );
   update({
     ...account(),

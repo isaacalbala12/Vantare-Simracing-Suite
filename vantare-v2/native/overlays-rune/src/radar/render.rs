@@ -330,6 +330,7 @@ fn phrase(vm: &ViewModel, es: bool) -> String {
         (true, true, false) => "Three wide",
         (true, false, false) => "Car left",
         (false, true, false) => "Car right",
+        (_, _, _) if vm.stopped => "",
         (_, _, true) => "Pista libre",
         (_, _, false) => "Clear track",
     }
@@ -344,6 +345,7 @@ mod tests {
 
     fn scene() -> ViewModel {
         ViewModel {
+            stopped: false,
             capability: Capability::Fresh,
             available: true,
             cars: vec![Car {

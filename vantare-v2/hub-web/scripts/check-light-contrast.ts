@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "playwright-core";
+import AxeBuilder from "./axe.ts";
 import { visualScenes } from "./visual-diff/scenes.ts";
 
 export const contrastScenes = [
@@ -18,33 +18,19 @@ async function checkControlBorders(page: Page, base: string) {
   const cases = [
     {
       scene: "launcher-base",
-      buttons: [
-        [/Nuevo perfil$/, "rgb(122, 112, 115)", "rgba(255, 255, 255, 0.1)"],
-        [/^Aplicaciones$/, "rgb(122, 112, 115)", "rgba(255, 255, 255, 0.1)"],
-        [/^Editar perfil$/, "rgb(96, 86, 88)", "rgba(255, 255, 255, 0.1)"],
-        [
-          /^Reintentar fallidos$/,
-          "rgb(96, 86, 88)",
-          "rgba(255, 255, 255, 0.1)",
-        ],
-        [
-          /^Repetir los mismos pasos$/,
-          "rgb(96, 86, 88)",
-          "rgba(255, 255, 255, 0.1)",
-        ],
-      ],
+      buttons: [[/^Editar perfil$/, "rgb(122, 112, 115)", "rgba(0, 0, 0, 0)"]],
     },
     {
       scene: "studio-estado-protegido-error",
       buttons: [
-        [/^Volver a cargar$/, "rgb(122, 112, 115)", "rgba(255, 255, 255, 0.1)"],
+        // Botón del kit: en oscuro se distingue por el relleno, sin borde.
+        [/^Volver a cargar$/, "rgb(122, 112, 115)", "rgba(0, 0, 0, 0)"],
       ],
     },
     {
       scene: "ajustes-aplicacion",
       buttons: [
-        [/^Enviar prueba$/, "rgb(122, 112, 115)", "rgba(255, 255, 255, 0.15)"],
-        [/^Copiar informe$/, "rgb(122, 112, 115)", "rgba(255, 255, 255, 0.15)"],
+        [/^Enviar uno de prueba$/, "rgb(122, 112, 115)", "rgba(0, 0, 0, 0)"],
       ],
     },
   ] as const;

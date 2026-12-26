@@ -9,8 +9,10 @@
   padding: 0;
   gap: 0;
   overflow: hidden;
-  border-color: var(--edge);
-  box-shadow: var(--shadow-account);
+  border-color: var(--h-border-strong);
+  border-radius: var(--h-radius-float);
+  background: var(--h-popover);
+  box-shadow: var(--h-shadow);
 }
 .v-studio-catalog-dialog > .v-studio-catalog-head {
   display: flex;
@@ -19,15 +21,10 @@
   padding: 22px 24px 0;
 }
 .v-studio-catalog-dialog > .v-studio-catalog-head h2 {
-  font-family: var(--font-display);
-  font-size: 28px;
-  font-weight: 700;
-  line-height: 1;
-}
-.v-studio-catalog-dialog > .v-studio-catalog-head p {
-  color: var(--text-caption);
-  font-size: 13px;
-  margin-top: 6px;
+  font-family: var(--font-sans);
+  font-size: var(--h-title);
+  font-weight: 650;
+  line-height: 1.2;
 }
 .v-studio-catalog-head > button {
   margin-left: auto;
@@ -84,31 +81,16 @@
   width: 100%;
   height: 38px;
   min-height: 38px;
-  background: var(--surface-1);
-  border-color: var(--edge);
-  border-radius: var(--radius-md);
-  box-shadow: none;
 }
 .v-studio-catalog-categories {
   display: flex;
   flex-wrap: wrap;
-  gap: 0;
   margin: 0;
-  padding: 3px;
-  border: 1px solid var(--edge);
-  border-radius: var(--radius-md);
-  background: var(--surface-2);
 }
-.v-studio-catalog-categories .v-button {
+.h .v-studio-catalog-categories .v-button {
   min-height: 28px;
   padding: 0 10px;
-  border: 0;
-  border-radius: var(--radius-sm);
   font-size: 12px;
-}
-.v-studio-catalog-categories [aria-pressed="true"] {
-  background: var(--hover);
-  color: var(--text-1);
 }
 .v-studio-catalog-body {
   flex: 1;
@@ -121,11 +103,9 @@
 }
 .v-studio-catalog-body h3 {
   margin: 0 0 10px;
-  color: var(--text-3);
-  font-size: 10.5px;
-  letter-spacing: 0.16em;
-  font-family: var(--font-mono);
-  text-transform: uppercase;
+  color: var(--h-text);
+  font-size: var(--h-heading);
+  font-weight: 600;
 }
 .v-studio-catalog-dialog .v-studio-catalog-grid {
   display: grid;
@@ -136,9 +116,8 @@
   border: 0;
 }
 .v-studio-catalog-dialog .v-studio-catalog-widget {
-  border-radius: var(--radius-lg);
-  background: var(--surface-2);
-  border: 1px solid var(--edge);
+  color: var(--h-text);
+  font: inherit;
   padding: 8px;
   text-align: left;
   display: flex;
@@ -223,7 +202,6 @@
   padding: 0 7px 0 5px;
   border-radius: var(--radius-pill);
   background: var(--surface-panel);
-  backdrop-filter: blur(6px);
   border: 1px solid var(--edge);
   font-size: 10.5px;
   font-weight: 600;
@@ -313,6 +291,10 @@
   line-height: 1.35;
   min-height: 32px;
 }
+/* La parte gratis y de pago se lee entera. */
+.v-studio-catalog-dialog .v-studio-catalog-widget > small ~ small {
+  -webkit-line-clamp: unset;
+}
 .v-studio-catalog-widget:hover {
   border-color: var(--line-3);
   background: var(--surface-3);
@@ -395,15 +377,6 @@
   appearance: none;
   display: none;
 }
-.v-studio-catalog-keys {
-  margin-left: auto;
-  display: inline-flex;
-  flex: none;
-  white-space: nowrap;
-  align-items: center;
-  flex-wrap: nowrap;
-  gap: 6px;
-}
 .v-popup.v-studio-more {
   width: 320px;
   min-width: 0;
@@ -431,7 +404,7 @@
   gap: 8px;
   font-size: 13.5px;
   font-weight: 500;
-  color: var(--text-2);
+  color: var(--text-1);
 }
 .v-studio-more .v-studio-more-item small {
   display: block;
@@ -448,11 +421,6 @@
 }
 .v-studio-more-item.v-studio-more-remove:not([aria-disabled="true"]) strong {
   color: var(--err);
-}
-.v-studio-more-soon {
-  color: var(--text-3);
-  font-size: 10.5px;
-  font-weight: 500;
 }
 .v-studio-more-separator {
   border: 0;

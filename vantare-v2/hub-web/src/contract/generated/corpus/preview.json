@@ -13,6 +13,16 @@
       }
     },
     {
+      "id": 1,
+      "kind": "response",
+      "result": {
+        "method": "preview.live",
+        "value": {
+          "available": true
+        }
+      }
+    },
+    {
       "error": {
         "kind": "previewFailed",
         "reason": "invalidInput"
@@ -113,6 +123,27 @@
         "method": "preview.render",
         "scale": "1.5",
         "scene": "demo",
+        "target": {
+          "baseRevision": "0000000000000000000000000000000000000000000000000000000000000000",
+          "id": "widget-1",
+          "kind": "instance"
+        }
+      }
+    },
+    {
+      "id": 1,
+      "kind": "request",
+      "request": {
+        "method": "preview.live"
+      }
+    },
+    {
+      "id": 1,
+      "kind": "request",
+      "request": {
+        "method": "preview.render",
+        "scale": "1",
+        "scene": "live",
         "target": {
           "baseRevision": "0000000000000000000000000000000000000000000000000000000000000000",
           "id": "widget-1",

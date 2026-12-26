@@ -40,7 +40,7 @@
 .v-testing-diagnostic-card h2,
 .v-testing-diagnostic-card h3 {
   margin: 0;
-  font: 600 15px / 15px var(--font-display);
+  font: 600 15px / 15px var(--font-sans);
 }
 .v-testing-diagnostic-body {
   padding: 12px 20px;

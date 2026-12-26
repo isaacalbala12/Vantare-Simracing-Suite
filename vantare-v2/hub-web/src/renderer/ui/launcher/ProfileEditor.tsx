@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useRef } from "react";
 import type {
   LauncherApp,
   ProfileDraft,
@@ -12,15 +12,15 @@ import {
   profileRunning,
 } from "../../../contract/generated/contract";
 import { oneOf } from "../../../contract/validation-common";
-import { Icon } from "../../assets/icons/Icon";
+import { Glyph } from "../../assets/icons/Glyph";
 import { profileText as text } from "../../i18n/profile-editor";
-import { Button } from "../Button";
-import { Callout, Keycap } from "../Data";
+import { Button, IconButton } from "../Button";
+import { Callout } from "../Data";
 import { Checkbox, Input, Select, Switch, Textarea } from "../Forms";
-import { Tooltip } from "../Layers";
+import { Page, PageHead } from "../kit";
+import { shake, useRowDrag } from "../kit/motion";
 import { WindowAlertDialog as BaseAlertDialog } from "../WindowDialog";
-import { AppMark, Circuit } from "./Profiles";
-import "./editor.css";
+import "./lanzador.css";
 export function ProfileEditorFields({
   draft,
   apps,
@@ -37,6 +37,9 @@ export function ProfileEditorFields({
   canRetry = true,
   focusName = false,
   onDiscard,
+  onReorder,
+  resident,
+  registration,
 }: {
   draft: ProfileDraft;
   apps: LauncherApp[];
@@ -53,8 +56,11 @@ export function ProfileEditorFields({
   canRetry?: boolean;
   focusName?: boolean;
   onDiscard: () => void;
+  onReorder: (from: number, to: number) => void;
+  resident: boolean;
+  registration?: string;
 }) {
-  const decorationHint = useId();
+  const drag = useRowDrag(pending, onReorder);
   function delay(index: number, value: number) {
     if (!Number.isInteger(value) || value < 0 || value > profileLimits.delay)
       return;
@@ -64,23 +70,36 @@ export function ProfileEditorFields({
       ),
     });
   }
+  const running = { ask: text.ask, reuse: text.reuse, restart: text.restart };
+  const failure = { ask: text.ask, stop: text.stop, continue: text.keepGoing };
+  const close = {
+    ask: text.ask,
+    leave: text.leave,
+    closeStarted: text.closeStarted,
+  };
+  const retry = {
+    ask: text.ask,
+    failed: text.failedSteps,
+    all: text.wholeChain,
+  };
+  const onPolicy = (patch: Partial<ProfilePolicy>) =>
+    onChange({ policy: { ...draft.policy, ...patch } });
   return (
-    <div className="v-profile-editor">
-      <header className="v-launcher-heading">
-        <div>
-          <h1>{text.title}</h1>
-          <p>{text.help}</p>
-        </div>
-        <div className="v-launcher-actions">
-          <Button disabled={pending} onClick={onCancel}>
-            {text.cancel}
-          </Button>
+    <Page>
+      <div>
+        <Button size="sm" variant="ghost" disabled={pending} onClick={onCancel}>
+          <Glyph name="chevron-left" size={14} />
+          {text.back}
+        </Button>
+      </div>
+      <PageHead
+        title={draft.name.trim() || text.title}
+        actions={
           <Button variant="primary" busy={pending} onClick={onSave}>
-            <Icon name="play" />
             {text.save}
           </Button>
-        </div>
-      </header>
+        }
+      />
       {error && (
         <Callout
           tone="err"
@@ -99,363 +118,278 @@ export function ProfileEditorFields({
           }
         />
       )}
-      <section
-        className="v-profile-form"
-        aria-label={text.title}
-        aria-busy={pending}
-      >
-        <Input
-          label={text.name}
-          autoFocus={focusName}
-          value={draft.name}
-          maxLength={profileLimits.name}
-          disabled={pending}
-          onChange={(event) => onChange({ name: event.currentTarget.value })}
-        />
-        <div className="v-profile-favorite">
-          <Switch
-            label={text.favorite}
-            checked={draft.favorite}
-            disabled={pending}
-            onCheckedChange={(favorite) => onChange({ favorite })}
-          />
-        </div>
-        <div className="v-profile-decorations">
-          <div>
-            <span>{text.color}</span>
-            <Tooltip id={`${decorationHint}-color`} label={text.colorSoon}>
-              <span>
-                <Button
-                  disabled
-                  focusableWhenDisabled
-                  aria-describedby={`${decorationHint}-color`}
-                >
-                  {text.soon}
-                </Button>
-              </span>
-            </Tooltip>
-          </div>
-          <div>
-            <span>{text.circuit}</span>
-            <Tooltip id={`${decorationHint}-circuit`} label={text.circuitSoon}>
-              <span>
-                <Button
-                  disabled
-                  focusableWhenDisabled
-                  aria-describedby={`${decorationHint}-circuit`}
-                >
-                  {text.soon}
-                </Button>
-              </span>
-            </Tooltip>
-          </div>
-        </div>
-        <Input
-          label={text.description}
-          value={draft.description}
-          maxLength={profileLimits.description}
-          disabled={pending}
-          onChange={(event) =>
-            onChange({ description: event.currentTarget.value })
-          }
-        />
-        {draft.advanced && (
-          <Textarea
-            label={text.notes}
-            value={draft.notes}
-            maxLength={profileLimits.notes}
-            disabled={pending}
-            onChange={(event) => onChange({ notes: event.currentTarget.value })}
-          />
-        )}
-        <div className="v-profile-step-heading">
-          <h2>{text.steps}</h2>
-          <Button
-            variant="ghost"
-            aria-label={text.mode}
-            aria-pressed={draft.advanced}
-            disabled={pending}
-            onClick={() => onChange({ advanced: !draft.advanced })}
-          >
-            {draft.advanced ? text.basic : text.advanced}
-          </Button>
-        </div>
-        <div className="v-profile-step-list">
-          {draft.steps.map((step, index) => (
-            <fieldset
-              key={rowKeys[index]}
-              disabled={pending}
-              className="v-profile-step"
-            >
-              <legend>{text.step(index)}</legend>
-              <Select
-                label={text.stepApp}
-                value={step.appId}
+      <div className="v-launcher-single">
+        <section
+          className="v-launcher-card v-profile-editor"
+          aria-label={text.title}
+          aria-busy={pending}
+        >
+          <div className="v-launcher-card-body v-profile-form">
+            <div className="v-profile-names">
+              <Input
+                label={text.name}
+                autoFocus={focusName}
+                value={draft.name}
+                maxLength={profileLimits.name}
                 disabled={pending}
-                options={apps.map((app) => ({
-                  value: app.id,
-                  label: app.name,
-                  disabled: !app.available,
-                }))}
-                onChange={(appId) =>
-                  onChange({
-                    steps: draft.steps.map((step, i) =>
-                      i === index ? { ...step, appId } : step,
-                    ),
-                  })
+                onChange={(event) =>
+                  onChange({ name: event.currentTarget.value })
                 }
               />
               <Input
-                label={text.stepDelay}
+                label={text.description}
+                value={draft.description}
+                maxLength={profileLimits.description}
+                disabled={pending}
+                onChange={(event) =>
+                  onChange({ description: event.currentTarget.value })
+                }
+              />
+              <Switch
+                label={text.favorite}
+                checked={draft.favorite}
+                disabled={pending}
+                onCheckedChange={(favorite) => onChange({ favorite })}
+              />
+            </div>
+            {draft.advanced && (
+              <Textarea
+                label={text.notes}
+                value={draft.notes}
+                maxLength={profileLimits.notes}
+                disabled={pending}
+                onChange={(event) =>
+                  onChange({ notes: event.currentTarget.value })
+                }
+              />
+            )}
+            <div className="v-profile-step-heading">
+              <h2>{text.steps}</h2>
+              <Button
+                variant="ghost"
+                aria-label={text.mode}
+                aria-pressed={draft.advanced}
+                disabled={pending}
+                onClick={() => onChange({ advanced: !draft.advanced })}
+              >
+                {draft.advanced ? text.basic : text.advanced}
+              </Button>
+            </div>
+            <div className="v-profile-step-list" {...drag.list}>
+              {draft.steps.map((step, index) => (
+                <fieldset
+                  key={rowKeys[index]}
+                  disabled={pending}
+                  className="v-profile-step"
+                  draggable={!pending}
+                  {...drag.row(index)}
+                  onDragStart={drag.start(index)}
+                >
+                  <legend className="v-sr-only">{text.step(index)}</legend>
+                  <span className="v-profile-step-number" aria-hidden="true">
+                    {index + 1}
+                  </span>
+                  <Select
+                    label={text.stepApp}
+                    hideLabel
+                    value={step.appId}
+                    disabled={pending}
+                    options={apps.map((app) => ({
+                      value: app.id,
+                      label: app.name,
+                      disabled: !app.available,
+                    }))}
+                    onChange={(appId) =>
+                      onChange({
+                        steps: draft.steps.map((step, i) =>
+                          i === index ? { ...step, appId } : step,
+                        ),
+                      })
+                    }
+                  />
+                  <span className="v-profile-step-wait">
+                    <span aria-hidden="true">{text.wait}</span>
+                    <Input
+                      label={text.stepDelay}
+                      type="number"
+                      min={0}
+                      max={profileLimits.delay}
+                      value={step.delaySeconds}
+                      onChange={(event) =>
+                        delay(index, Number(event.currentTarget.value))
+                      }
+                    />
+                    <span aria-hidden="true">{text.secondsUnit}</span>
+                  </span>
+                  <IconButton
+                    variant="ghost"
+                    label={text.up}
+                    disabled={pending || index === 0}
+                    onClick={() => onMove(index, -1)}
+                  >
+                    <span className="v-profile-step-up">
+                      <Glyph name="chevron-down" size={15} />
+                    </span>
+                  </IconButton>
+                  <IconButton
+                    variant="ghost"
+                    label={text.down}
+                    disabled={pending || index === draft.steps.length - 1}
+                    onClick={() => onMove(index, 1)}
+                  >
+                    <Glyph name="chevron-down" size={15} />
+                  </IconButton>
+                  <IconButton
+                    variant="ghost"
+                    label={text.remove}
+                    disabled={pending}
+                    onClick={() => onRemove(index)}
+                  >
+                    <Glyph name="x" size={15} />
+                  </IconButton>
+                  {draft.advanced && (
+                    <p className="v-muted">
+                      {step.hasCustomArguments
+                        ? text.customArguments
+                        : text.defaultArguments}
+                    </p>
+                  )}
+                </fieldset>
+              ))}
+            </div>
+            <Button
+              variant="ghost"
+              disabled={pending || draft.steps.length >= profileLimits.steps}
+              onClick={onAdd}
+            >
+              {text.addStep}
+            </Button>
+            <h2>{text.behavior}</h2>
+            <div className="v-profile-behavior">
+              <Input
+                label={text.hotkey}
+                value={draft.hotkey}
+                maxLength={profileLimits.hotkey}
+                disabled={pending}
+                onChange={(event) =>
+                  onChange({ hotkey: event.currentTarget.value })
+                }
+              />
+              <Checkbox
+                label={text.startup}
+                checked={draft.startup}
+                disabled={pending}
+                onCheckedChange={(startup) =>
+                  onChange({ startup: startup === true })
+                }
+              />
+              <Select
+                label={text.failure}
+                value={draft.policy.failure}
+                options={profileFailures.map((value) => ({
+                  value,
+                  label: failure[value],
+                }))}
+                disabled={pending}
+                onChange={(value) => {
+                  if (oneOf(value, profileFailures))
+                    onPolicy({ failure: value });
+                }}
+              />
+              <Select
+                label={text.running}
+                value={draft.policy.alreadyRunning}
+                options={profileRunning.map((value) => ({
+                  value,
+                  label: running[value],
+                }))}
+                disabled={pending}
+                onChange={(value) => {
+                  if (oneOf(value, profileRunning))
+                    onPolicy({ alreadyRunning: value });
+                }}
+              />
+              <Select
+                label={text.cancelPolicy}
+                value={draft.policy.cancel}
+                options={profileCloses.map((value) => ({
+                  value,
+                  label: close[value],
+                }))}
+                disabled={pending}
+                onChange={(value) => {
+                  if (oneOf(value, profileCloses)) onPolicy({ cancel: value });
+                }}
+              />
+              <Select
+                label={text.exitPolicy}
+                value={draft.policy.exit}
+                options={profileCloses.map((value) => ({
+                  value,
+                  label: close[value],
+                }))}
+                disabled={pending}
+                onChange={(value) => {
+                  if (oneOf(value, profileCloses)) onPolicy({ exit: value });
+                }}
+              />
+              <Select
+                label={text.retryPolicy}
+                value={draft.policy.retry}
+                options={profileRetries.map((value) => ({
+                  value,
+                  label: retry[value],
+                }))}
+                disabled={pending}
+                onChange={(value) => {
+                  if (oneOf(value, profileRetries)) onPolicy({ retry: value });
+                }}
+              />
+              <Input
+                label={text.retries}
+                description={text.retriesHelp}
+                type="number"
+                min={0}
+                max={profileLimits.retries}
+                value={draft.policy.retries}
+                disabled={pending}
+                onChange={(event) => {
+                  const retries = Number(event.currentTarget.value);
+                  if (
+                    Number.isInteger(retries) &&
+                    retries >= 0 &&
+                    retries <= profileLimits.retries
+                  )
+                    onPolicy({ retries });
+                  else shake(event.currentTarget);
+                }}
+              />
+              <Input
+                label={text.firstDelay}
                 type="number"
                 min={0}
                 max={profileLimits.delay}
-                value={step.delaySeconds}
-                onChange={(event) =>
-                  delay(index, Number(event.currentTarget.value))
-                }
+                value={draft.policy.firstStepDelay}
+                disabled={pending}
+                onChange={(event) => {
+                  const firstStepDelay = Number(event.currentTarget.value);
+                  if (
+                    Number.isInteger(firstStepDelay) &&
+                    firstStepDelay >= 0 &&
+                    firstStepDelay <= profileLimits.delay
+                  )
+                    onPolicy({ firstStepDelay });
+                  else shake(event.currentTarget);
+                }}
               />
-              {draft.advanced && (
-                <p className="v-muted">
-                  {step.hasCustomArguments
-                    ? text.customArguments
-                    : text.defaultArguments}
-                </p>
+              {(registration || !resident) && (
+                <p className="v-muted">{registration ?? text.noResident}</p>
               )}
-              <div className="v-launcher-actions">
-                <Button
-                  disabled={pending || index === 0}
-                  onClick={() => onMove(index, -1)}
-                >
-                  {text.up}
-                </Button>
-                <Button
-                  disabled={pending || index === draft.steps.length - 1}
-                  onClick={() => onMove(index, 1)}
-                >
-                  {text.down}
-                </Button>
-                <Button
-                  variant="ghost"
-                  disabled={pending}
-                  onClick={() => onRemove(index)}
-                >
-                  {text.remove}
-                </Button>
-              </div>
-            </fieldset>
-          ))}
-        </div>
-        <Button
-          variant="ghost"
-          disabled={pending || draft.steps.length >= profileLimits.steps}
-          onClick={onAdd}
-        >
-          {text.addStep}
-        </Button>
-      </section>
-    </div>
-  );
-}
-export function ProfileEditorRailFields({
-  draft,
-  apps,
-  pending,
-  resident,
-  registration,
-  onChange,
-  onPolicy,
-}: {
-  draft: ProfileDraft;
-  apps: LauncherApp[];
-  pending: boolean;
-  resident: boolean;
-  registration?: string;
-  onChange: (patch: Partial<ProfileDraft>) => void;
-  onPolicy: (patch: Partial<ProfilePolicy>) => void;
-}) {
-  const running = { ask: text.ask, reuse: text.reuse, restart: text.restart };
-  const failure = { ask: text.ask, stop: text.stop, continue: text.keepGoing };
-  const close = {
-    ask: text.ask,
-    leave: text.leave,
-    closeStarted: text.closeStarted,
-  };
-  const retry = {
-    ask: text.ask,
-    failed: text.failedSteps,
-    all: text.wholeChain,
-  };
-  return (
-    <div className="v-profile-rail">
-      <section>
-        <h2>
-          <Icon name="v-launch" />
-          {text.preview}
-        </h2>
-        <div className="v-profile-preview">
-          <Circuit />
-          <strong>{draft.name}</strong>
-          <p>{draft.description}</p>
-          <div className="v-profile-preview-apps">
-            {draft.steps.map((step, index) => {
-              const app = apps.find((app) => app.id === step.appId);
-              return app ? (
-                // biome-ignore lint/suspicious/noArrayIndexKey: Stateless preview badges describe each occurrence of an application.
-                <AppMark app={app} small key={`${index}-${app.id}`} />
-              ) : null;
-            })}
+            </div>
           </div>
-          <div className="v-profile-preview-keys">
-            {draft.hotkey
-              .split("+")
-              .map((key) => key.trim().toLowerCase())
-              .filter(Boolean)
-              .map((key, index) => (
-                // biome-ignore lint/suspicious/noArrayIndexKey: Read-only keycap slots may repeat while the shortcut text is being edited.
-                <Keycap key={`${index}-${key}`}>
-                  {(
-                    {
-                      ctrl: "Ctrl",
-                      control: "Ctrl",
-                      alt: "Alt",
-                      shift: "Shift",
-                      meta: "Win",
-                      win: "Win",
-                    } as Record<string, string>
-                  )[key] ?? key.toUpperCase()}
-                </Keycap>
-              ))}
-          </div>
-        </div>
-      </section>
-      <section>
-        <h2>
-          <Icon name="v-sliders" />
-          {text.behavior}
-        </h2>
-        <div className="v-profile-behavior">
-          <p>{text.launchOptions}</p>
-          <Input
-            label={text.hotkey}
-            value={draft.hotkey}
-            maxLength={profileLimits.hotkey}
-            disabled={pending}
-            onChange={(event) =>
-              onChange({ hotkey: event.currentTarget.value })
-            }
-          />
-          <div>
-            <p>{text.startup}</p>
-            <Checkbox
-              label={text.startup}
-              checked={draft.startup}
-              disabled={pending}
-              onCheckedChange={(startup) =>
-                onChange({ startup: startup === true })
-              }
-            />
-          </div>
-          <Select
-            label={text.failure}
-            value={draft.policy.failure}
-            options={profileFailures.map((value) => ({
-              value,
-              label: failure[value],
-            }))}
-            disabled={pending}
-            onChange={(value) => {
-              if (oneOf(value, profileFailures)) onPolicy({ failure: value });
-            }}
-          />
-          <Select
-            label={text.running}
-            value={draft.policy.alreadyRunning}
-            options={profileRunning.map((value) => ({
-              value,
-              label: running[value],
-            }))}
-            disabled={pending}
-            onChange={(value) => {
-              if (oneOf(value, profileRunning))
-                onPolicy({ alreadyRunning: value });
-            }}
-          />
-          <Select
-            label={text.cancelPolicy}
-            value={draft.policy.cancel}
-            options={profileCloses.map((value) => ({
-              value,
-              label: close[value],
-            }))}
-            disabled={pending}
-            onChange={(value) => {
-              if (oneOf(value, profileCloses)) onPolicy({ cancel: value });
-            }}
-          />
-          <Select
-            label={text.exitPolicy}
-            value={draft.policy.exit}
-            options={profileCloses.map((value) => ({
-              value,
-              label: close[value],
-            }))}
-            disabled={pending}
-            onChange={(value) => {
-              if (oneOf(value, profileCloses)) onPolicy({ exit: value });
-            }}
-          />
-          <Select
-            label={text.retryPolicy}
-            value={draft.policy.retry}
-            options={profileRetries.map((value) => ({
-              value,
-              label: retry[value],
-            }))}
-            disabled={pending}
-            onChange={(value) => {
-              if (oneOf(value, profileRetries)) onPolicy({ retry: value });
-            }}
-          />
-          <Input
-            label={text.retries}
-            description={text.retriesHelp}
-            type="number"
-            min={0}
-            max={profileLimits.retries}
-            value={draft.policy.retries}
-            disabled={pending}
-            onChange={(event) => {
-              const retries = Number(event.currentTarget.value);
-              if (
-                Number.isInteger(retries) &&
-                retries >= 0 &&
-                retries <= profileLimits.retries
-              )
-                onPolicy({ retries });
-            }}
-          />
-          <Input
-            label={text.firstDelay}
-            type="number"
-            min={0}
-            max={profileLimits.delay}
-            value={draft.policy.firstStepDelay}
-            disabled={pending}
-            onChange={(event) => {
-              const firstStepDelay = Number(event.currentTarget.value);
-              if (
-                Number.isInteger(firstStepDelay) &&
-                firstStepDelay >= 0 &&
-                firstStepDelay <= profileLimits.delay
-              )
-                onPolicy({ firstStepDelay });
-            }}
-          />
-          <p>{registration ?? (resident ? text.resident : text.noResident)}</p>
-        </div>
-      </section>
-    </div>
+        </section>
+      </div>
+    </Page>
   );
 }
 

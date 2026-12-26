@@ -6,6 +6,7 @@ import { studioFrequencyText as text } from "../../i18n/studio-frequency.es";
 import type { useTrack } from "../../screens/studio/track";
 import { Button } from "../Button";
 import "./studio-frequency.css";
+import { SlidingMark } from "../SlidingMark";
 
 export function FrequencyControls({
   item,
@@ -38,7 +39,7 @@ export function FrequencyControls({
           </div>
           <fieldset
             aria-describedby={help}
-            className="v-studio-frequency-choices"
+            className="v-studio-frequency-choices v-track"
           >
             <legend className="v-sr-only">{text.choices}</legend>
             {[null, ...studioFrequencyOptions.choices].map((value) => (
@@ -57,8 +58,11 @@ export function FrequencyControls({
                 {value === null ? text.inherit : text.hz(value)}
               </Button>
             ))}
+            <SlidingMark />
           </fieldset>
-          <p id={help}>{preserved ? text.preserved : text.inheritHelp}</p>
+          <p id={help} className={preserved ? undefined : "v-sr-only"}>
+            {preserved ? text.preserved : text.inheritHelp}
+          </p>
         </>
       )}
     </section>

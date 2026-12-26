@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import type { Page } from "playwright-core";
+import { openRoadmap, sectionTab } from "./nav.ts";
 
 export async function checkRoadmapDensity(page: Page, base: string) {
   const original = page.viewportSize();
@@ -10,7 +11,7 @@ export async function checkRoadmapDensity(page: Page, base: string) {
     ]) {
       await page.setViewportSize({ width, height });
       await page.goto(`${base}?escena=roadmap-base`);
-      await page.getByRole("button", { name: "Roadmap", exact: true }).click();
+      await openRoadmap(page);
       await page.locator(".v-roadmap").waitFor();
       for (const scheme of ["dark", "light"]) {
         await page.evaluate((value) => {
@@ -25,26 +26,16 @@ export async function checkRoadmapDensity(page: Page, base: string) {
           )
             await page
               .getByRole("button", {
-                name: /^(Contraer o ampliar navegación|Contraer barra)$/,
+                name: /^(Plegar|Desplegar) el menú/,
               })
               .first()
               .click();
           for (const tab of ["Circuito", "Tablero", "Temporada"]) {
-            await page.getByRole("tab", { name: tab, exact: true }).click();
-            const title = page.locator(".v-roadmap-header h1");
+            await sectionTab(page, tab);
+            const title = page.locator(".h-head h1");
             assert.equal(
               await title.evaluate((node) => getComputedStyle(node).fontSize),
-              height < 820 ? "24px" : "28px",
-            );
-            assert.equal(
-              await page.locator(".v-roadmap-header p").isVisible(),
-              height >= 820,
-            );
-            assert.equal(
-              await page
-                .locator(".v-roadmap")
-                .evaluate((node) => getComputedStyle(node).gap),
-              height < 820 ? "10px" : "12px",
+              "20px",
             );
             const columns = page.locator(
               tab === "Temporada"

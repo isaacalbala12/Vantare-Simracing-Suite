@@ -8,7 +8,7 @@ export const calendarEventsText = {
   nextTag: "siguiente",
   finished: "Terminado esta semana",
   today: "HOY",
-  tomorrow: "MAÑANA",
+  tomorrow: "Mañana",
   gone: (count: number) => `${count} ya salieron`,
   format: "Formato",
   team: "Equipos",

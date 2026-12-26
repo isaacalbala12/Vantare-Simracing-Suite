@@ -3,6 +3,8 @@
 //! las de `standings-formatting.ts` de producción (`to_fixed` viene del port de
 //! paridad de ISA-1410).
 
+use std::fmt::Write as _;
+
 use crate::{Gap, SessionKind};
 
 pub const PLACEHOLDER: &str = "—";
@@ -27,6 +29,19 @@ pub struct Preferences {
     pub language: Language,
 }
 
+impl Preferences {
+    #[must_use]
+    pub fn es(self) -> bool {
+        self.language == Language::Es
+    }
+
+    /// El texto en el idioma elegido.
+    #[must_use]
+    pub fn dice(self, es: &'static str, en: &'static str) -> &'static str {
+        if self.es() { es } else { en }
+    }
+}
+
 pub fn waiting_text(language: Language, uppercase: bool) -> &'static str {
     use Language::{En, Es};
     match (language, uppercase) {
@@ -45,12 +60,17 @@ pub(crate) fn whole(value: f64) -> u64 {
 
 /// `Number.prototype.toFixed`: ante un empate exacto redondea hacia arriba
 /// (Rust lo haría al par: 0.125 → "0.12").
+pub(crate) fn to_fixed(value: f64, decimals: usize) -> String {
+    fixed_between("", value, decimals, "")
+}
+
+/// Lo mismo entre dos textos, escrito de una vez: son cientos por foto.
 #[allow(
     clippy::cast_possible_truncation,
     clippy::cast_possible_wrap,
     clippy::float_cmp
 )] // la igualdad exacta es la regla
-pub(crate) fn to_fixed(value: f64, decimals: usize) -> String {
+pub(crate) fn fixed_between(prefix: &str, value: f64, decimals: usize, suffix: &str) -> String {
     let scale = 10f64.powi(decimals as i32);
     let scaled = value.abs() * scale;
     // An exact decimal tie must also be representable in binary: the
@@ -58,17 +78,17 @@ pub(crate) fn to_fixed(value: f64, decimals: usize) -> String {
     // alone can round a neighbouring f64 into a false tie.
     let period = 2_f64.powi(-(decimals as i32));
     let tie = value.abs().rem_euclid(period) == period / 2.0;
-    let text = if tie {
-        format!("{:.*}", decimals, (scaled.floor() + 1.0) / scale)
+    let magnitude = if tie {
+        (scaled.floor() + 1.0) / scale
     } else {
-        format!("{:.*}", decimals, value.abs())
+        value.abs()
     };
     // JS conserva el signo aunque el resultado redondee a cero (-0.00).
-    if value < 0.0 {
-        format!("-{text}")
-    } else {
-        text
-    }
+    let sign = if value < 0.0 { "-" } else { "" };
+    let mut text = String::with_capacity(16);
+    // Escribir en un `String` no falla.
+    let _ = write!(text, "{prefix}{sign}{magnitude:.decimals$}{suffix}");
+    text
 }
 
 /// `m:ss.mmm`.
@@ -105,7 +125,7 @@ pub fn clock(seconds: Option<f64>) -> String {
 pub fn seconds_difference(seconds: Option<f64>) -> String {
     match seconds {
         Some(s) if s.is_finite() && s != 0.0 => {
-            format!("{}{}s", if s > 0.0 { "+" } else { "" }, to_fixed(s, 2))
+            fixed_between(if s > 0.0 { "+" } else { "" }, s, 2, "s")
         }
         _ => PLACEHOLDER.into(),
     }

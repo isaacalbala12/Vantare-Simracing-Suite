@@ -37,7 +37,7 @@
 }
 .v-calendar-ics :where(header) h2 {
   margin: 0;
-  font: 600 26px / 28px var(--font-display);
+  font: 600 26px / 28px var(--font-sans);
 }
 .v-calendar-ics :where(header) p {
   margin: 0;
@@ -73,9 +73,7 @@
 }
 .v-calendar-ics h3 {
   margin: 0 0 8px;
-  font: 600 10.5px / 11px var(--font-display);
-  letter-spacing: 1.8px;
-  text-transform: uppercase;
+  font: 600 11px / 11px var(--font-sans);
   color: var(--text-2);
 }
 .v-calendar-ics-options {
@@ -122,10 +120,6 @@
 .v-calendar-ics-alarm {
   margin-top: 12px;
 }
-.v-calendar-ics-subscription {
-  margin-bottom: 8px;
-  opacity: 0.7;
-}
 .v-calendar-ics-file-dot {
   flex: none;
   display: flex;
@@ -161,7 +155,7 @@
   color: var(--text-3);
 }
 .v-calendar-ics-entry time {
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   color: var(--text-2);
 }
 .v-calendar-ics-entry > span:last-child {

@@ -16,6 +16,7 @@ import {
 } from "../src/contract/generated/studio";
 import { frequencyFor } from "../src/contract/studio-frequency";
 import { studioText as t } from "../src/renderer/i18n/studio";
+import { studioCatalogText as catalogText } from "../src/renderer/i18n/studio-catalog";
 import { TooltipProvider } from "../src/renderer/ui/Layers";
 import { StudioSteps } from "../src/renderer/ui/studio/StudioSteps";
 
@@ -82,9 +83,8 @@ it.each(kinds)("keeps the same one-field accent patch for %s", async (kind) => {
   const user = userEvent.setup();
   await user.click(screen.getByRole("radio", { name: t.accentGreen }));
   lastPatch({ kind, accent: "green" });
-  expect(screen.queryByText(t.brandReadOnly) !== null).toBe(
-    kind === "standings",
-  );
+  // La marca no se elige aquí: no se enseña un dato que no se puede tocar.
+  expect(screen.queryByText("Marca")).toBeNull();
 });
 it.each(kinds)(
   "selects Look by real keyboard and keeps focus for %s",
@@ -230,13 +230,10 @@ it("blocks a locked widget and never presents editable defaults for protected", 
   expect(screen.queryByRole("radio")).toBeNull();
   expect(screen.queryByRole("switch")).toBeNull();
 });
-it("Next focuses En pista and changing widget resets to Appearance", async () => {
+it("changing widget resets to Appearance", async () => {
   const mounted = mount();
   const user = userEvent.setup();
-  await user.click(screen.getByRole("button", { name: t.next }));
-  expect(document.activeElement).toBe(
-    screen.getByRole("tab", { name: /En pista/ }),
-  );
+  await user.click(screen.getByRole("tab", { name: t.track }));
   await screen.findByRole("slider", { name: t.opacity });
   mounted.rerender(
     <CSPProvider disableStyleElements>
@@ -280,8 +277,112 @@ it("read-only header is usable in protected states without any editable values",
   expect(screen.queryByRole("radio")).toBeNull();
   expect(screen.queryByRole("slider")).toBeNull();
   expect(screen.queryByRole("switch")).toBeNull();
-  expect(screen.queryByRole("button", { name: t.next })).toBeNull();
   await userEvent.setup().click(screen.getByRole("tab", { name: t.track }));
   expect(state.execute).not.toHaveBeenCalled();
   expect(screen.queryByRole("tabpanel")).toBeNull();
+});
+
+type Kind = (typeof kinds)[number];
+/** Un widget con esos valores guardados. */
+function saved(kind: Kind, values: Record<string, unknown>) {
+  const value = item(kind);
+  value.settings = { ...value.settings, ...values } as WidgetSettings;
+  return value;
+}
+it.each(["free", "launch"])(
+  "Eficiencia de Fuel sigue cerrada con el plan %s, y lo gratis a mano",
+  async (plan) => {
+    state.view.plan = plan;
+    mount(item("fuel-strategy"));
+    const look = screen.getByRole("radio", { name: t.lookEficiencia });
+    expect(screen.getByText(catalogText.freePart)).toBeTruthy();
+    expect(look.getAttribute("aria-disabled")).toBe("true");
+    const user = userEvent.setup();
+    await user.click(look);
+    expect(state.execute).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: t.styleNeutral }));
+    lastPatch({ kind: "fuel-strategy", style: "neutro" });
+  },
+);
+it("quien ya tiene Eficiencia en Fuel puede volver a Vantare sin pagar", async () => {
+  state.view.plan = "free";
+  mount(saved("fuel-strategy", { designSystem: "eficiencia" }));
+  await userEvent
+    .setup()
+    .click(screen.getByRole("radio", { name: t.lookVantare }));
+  lastPatch({ kind: "fuel-strategy", designSystem: "vantare" });
+});
+it.each(kinds)(
+  "con la cuenta sin verificar no se escribe en %s",
+  async (kind) => {
+    state.view.plan = "unverified";
+    mount(item(kind));
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("radio", { name: t.lookEficiencia }));
+    await user.click(screen.getByRole("radio", { name: t.accentGreen }));
+    await user.click(screen.getByRole("button", { name: t.styleNeutral }));
+    for (const control of screen.queryAllByRole("switch"))
+      await user.click(control);
+    expect(state.execute).not.toHaveBeenCalled();
+  },
+);
+it("un widget sin ajustes no enseña valores inventados", () => {
+  mount({ ...item("standings"), settings: null });
+  const tab = screen.getByRole("tab", { name: /^Apariencia/ });
+  expect(tab.getAttribute("aria-disabled")).toBe("true");
+  expect(tab.getAttribute("aria-selected")).toBe("false");
+  expect(screen.queryByRole("radio", { name: t.lookVantare })).toBeNull();
+});
+it("Delta lee y escribe el fondo y la barra de diferencia", async () => {
+  mount(
+    saved("delta", {
+      size: "bar",
+      showBar: false,
+      transparentBackground: true,
+    }),
+  );
+  const user = userEvent.setup();
+  const bar = screen.getByRole("switch", { name: t.deltaDifferenceBar });
+  const clear = screen.getByRole("switch", { name: t.transparentBackground });
+  expect(bar.getAttribute("aria-checked")).toBe("false");
+  expect(clear.getAttribute("aria-checked")).toBe("true");
+  await user.click(bar);
+  lastPatch({ kind: "delta", showBar: true });
+  await user.click(clear);
+  lastPatch({ kind: "delta", transparentBackground: false });
+});
+it("la cápsula de Delta no tiene barra, y en Eficiencia no hay formato ni fondo", () => {
+  mount(saved("delta", { size: "pill" }));
+  expect(
+    screen.queryByRole("switch", { name: t.deltaDifferenceBar }),
+  ).toBeNull();
+  cleanup();
+  mount(saved("delta", { size: "bar", designSystem: "eficiencia" }));
+  expect(screen.queryByRole("switch")).toBeNull();
+  expect(screen.queryByRole("radiogroup", { name: t.deltaFormat })).toBeNull();
+});
+it("Fuel enseña el formato guardado, solo en Vantare", () => {
+  mount(saved("fuel-strategy", { size: "expanded" }));
+  expect(
+    screen
+      .getByRole("radio", { name: t.formatExpanded })
+      .getAttribute("aria-checked"),
+  ).toBe("true");
+  cleanup();
+  mount(saved("fuel-strategy", { designSystem: "eficiencia" }));
+  expect(screen.queryByRole("radiogroup", { name: t.fuelFormat })).toBeNull();
+});
+it("el diseño solo se elige en Eficiencia de Standings y Delta", () => {
+  for (const kind of kinds) {
+    mount(item(kind));
+    expect(
+      screen.queryByRole("radiogroup", { name: t.widgetDesign }),
+    ).toBeNull();
+    cleanup();
+    mount(saved(kind, { designSystem: "eficiencia" }));
+    expect(
+      screen.queryByRole("radiogroup", { name: t.widgetDesign }) !== null,
+    ).toBe(kind === "standings" || kind === "delta");
+    cleanup();
+  }
 });

@@ -8,13 +8,14 @@ import { studioText as t } from "../../i18n/studio";
 import { studioCatalogText as text } from "../../i18n/studio-catalog";
 import { useStudio } from "../../screens/studio/state";
 import { Button } from "../Button";
-import { Callout, Keycap, Skeleton } from "../Data";
+import { Callout, Skeleton } from "../Data";
 import { SearchInput } from "../Forms";
 import { WindowDialog as Dialog } from "../WindowDialog";
-import { catalogBlock, catalogGroups } from "./catalog-model";
+import { catalogBlock, catalogGroups, partlyPaid } from "./catalog-model";
 import { useCatalogPhotos } from "./useCatalogPhotos";
 import { WidgetThumb } from "./Widgets";
 import "./studio-catalog.css";
+import { SlidingMark } from "../SlidingMark";
 
 export function CatalogDialog({
   open,
@@ -57,7 +58,7 @@ export function CatalogDialog({
         <Dialog.Backdrop className="v-backdrop v-studio-catalog-backdrop" />
         <Dialog.Popup
           ref={popup}
-          className="v-dialog v-studio-catalog-dialog"
+          className="h v-dialog v-studio-catalog-dialog"
           initialFocus={() =>
             popup.current?.querySelector<HTMLInputElement>("input") ?? false
           }
@@ -77,7 +78,6 @@ export function CatalogDialog({
           <div className="v-studio-catalog-head">
             <div>
               <Dialog.Title>{t.catalog}</Dialog.Title>
-              <Dialog.Description>{text.catalogHelp}</Dialog.Description>
             </div>
             <Dialog.Close
               render={<Button variant="ghost" />}
@@ -97,7 +97,7 @@ export function CatalogDialog({
               />
             </div>
             <fieldset
-              className="v-studio-catalog-categories"
+              className="v-studio-catalog-categories v-track"
               aria-label={text.catalogCategories}
             >
               {studioCategories.map((label, index) => (
@@ -111,6 +111,7 @@ export function CatalogDialog({
                   {label}
                 </Button>
               ))}
+              <SlidingMark />
             </fieldset>
           </div>
           {photos.photos.size > 0 && (
@@ -189,9 +190,14 @@ export function CatalogDialog({
                           // The owned pill is painted by CSS, so it can only be
                           // appended: a scrolled card clips it away from the
                           // visible run and the name must survive both states.
+                          const freePart =
+                            widget.allowed && partlyPaid(view.plan, widget.kind)
+                              ? text.freePart
+                              : undefined;
                           const label = [
                             `${t.addShort} ${widget.name}`,
                             widget.about,
+                            freePart,
                             notice,
                             owned > 0 ? t.owned(owned) : undefined,
                           ]
@@ -201,7 +207,7 @@ export function CatalogDialog({
                             <button
                               key={widget.kind}
                               type="button"
-                              className="v-studio-catalog-widget"
+                              className="v-studio-catalog-widget v-choice-key"
                               data-kind={widget.kind}
                               aria-label={label}
                               aria-disabled={!!block}
@@ -309,6 +315,7 @@ export function CatalogDialog({
                                 )}
                               </strong>{" "}
                               <small>{widget.about}</small>{" "}
+                              {freePart && <small>{freePart}</small>}{" "}
                               {!widget.allowed ? (
                                 <span className="v-studio-catalog-badge">
                                   <Icon name="lock" />
@@ -339,45 +346,33 @@ export function CatalogDialog({
                   ),
               )}
           </div>
-          <footer>
-            <span className="v-studio-catalog-plan">
-              {view?.plan === "unverified"
-                ? t.verify
-                : view?.catalog.some((widget) => !widget.allowed)
-                  ? t.planNote(
+          {(view?.plan === "unverified" ||
+            view?.catalog.some((widget) => !widget.allowed)) && (
+            <footer>
+              <span className="v-studio-catalog-plan">
+                {view.plan === "unverified"
+                  ? t.verify
+                  : t.planNote(
                       t.planNames[view.plan],
                       text.catalogIncludedCount(
                         view.catalog.filter((widget) => widget.allowed).length,
                       ),
                       view.catalog.filter((widget) => !widget.allowed).length,
-                    )
-                  : view
-                    ? text.catalogAllIncluded(
-                        t.planNames[view.plan],
-                        view.catalog.length,
-                      )
-                    : null}
-            </span>
-            {view?.catalog.some((widget) => !widget.allowed) && (
-              <Button
-                size="sm"
-                onClick={() => {
-                  onOpenChange(false);
-                  onPlans();
-                }}
-              >
-                {t.plans}
-              </Button>
-            )}
-            <span className="v-studio-catalog-keys">
-              <Keycap>{text.catalogMoveKeys}</Keycap>
-              {text.catalogMove}
-              <Keycap>{text.catalogEnterKey}</Keycap>
-              {text.catalogKeyAdd}
-              <Keycap>{text.catalogEscapeKey}</Keycap>
-              {text.catalogKeyClose}
-            </span>
-          </footer>
+                    )}
+              </span>
+              {view.catalog.some((widget) => !widget.allowed) && (
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    onOpenChange(false);
+                    onPlans();
+                  }}
+                >
+                  {t.plans}
+                </Button>
+              )}
+            </footer>
+          )}
         </Dialog.Popup>
       </Dialog.Portal>
     </Dialog.Root>

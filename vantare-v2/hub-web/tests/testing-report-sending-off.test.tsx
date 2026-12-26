@@ -25,7 +25,6 @@ import {
   Reports,
   type ReportsView,
 } from "../src/renderer/screens/testing/Testing";
-import { TestingRail } from "../src/renderer/screens/testing/TestingRail";
 import { ToastProvider } from "../src/renderer/ui/Layers";
 
 let cache: QueryClient;
@@ -64,7 +63,6 @@ async function mount(scene: string, view?: ReportsView, extra?: ReactNode) {
               <Ready />
               <Reports view={view} />
               {extra}
-              <TestingRail />
             </ReportsProvider>
           </AccountProvider>
         </ToastProvider>

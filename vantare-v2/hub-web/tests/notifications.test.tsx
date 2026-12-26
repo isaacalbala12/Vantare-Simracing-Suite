@@ -138,16 +138,18 @@ it("renders accessible panel actions and the empty state", async () => {
     screen.getByRole("button", { name: "Marcar todo como leído" }),
   );
   expect(read).toHaveBeenCalledWith();
-  await user.click(screen.getByRole("button", { name: "Ver Launcher" }));
+  await user.click(screen.getByRole("button", { name: "Ver Lanzador" }));
   expect(open).toHaveBeenCalledWith(records[0].id, "launcher");
   await user.click(
-    screen.getByRole("button", { name: "Ver todas las notificaciones" }),
+    screen.getByRole("button", { name: "Ver todos los avisos" }),
   );
   expect(full).toHaveBeenCalledOnce();
   view.rerender(<NotificationsLayout {...props} records={[]} />);
   expect(screen.getByText("Todo al día")).toBeTruthy();
   expect(
-    screen.getByRole("button", { name: "Limpiar" }).hasAttribute("disabled"),
+    screen
+      .getByRole("button", { name: "Borrar avisos" })
+      .hasAttribute("disabled"),
   ).toBe(true);
 });
 
@@ -166,13 +168,13 @@ it("keeps full-view filters inside the notification card and usable by keyboard"
     </QueryClientProvider>,
   );
   expect(
-    screen.getByRole("button", { name: "Todas" }).getAttribute("aria-pressed"),
+    screen.getByRole("button", { name: "Todos" }).getAttribute("aria-pressed"),
   ).toBe("true");
   expect(screen.queryByRole("button", { name: "Beta" })).toBeNull();
-  const unread = screen.getByRole("button", { name: "Sin leer · 0" });
-  expect(
-    screen.getByRole("region", { name: "Notificaciones" }).contains(unread),
-  ).toBe(true);
+  const unread = screen.getByRole("button", { name: "Sin leer" });
+  expect(screen.getByRole("region", { name: "Avisos" }).contains(unread)).toBe(
+    true,
+  );
   expect(screen.queryByRole("tab")).toBeNull();
   await user.click(unread);
   await user.keyboard("{End}{Enter}");
@@ -236,8 +238,8 @@ it("observes only explicit unexpected failures and test replies, deduplicating b
   expect(result.current.records[0]).toMatchObject({
     source: "system",
     severity: "info",
-    title: "Notificación de prueba",
-    text: "Se envió la notificación de prueba.",
+    title: "Aviso de prueba",
+    text: "Se envió el aviso de prueba.",
   });
   const id = result.current.records[0].id;
   act(() =>
@@ -251,7 +253,7 @@ it("observes only explicit unexpected failures and test replies, deduplicating b
   expect(result.current.records[0]).toMatchObject({
     id,
     severity: "warning",
-    text: "La notificación de prueba falló.",
+    text: "El aviso de prueba falló.",
   });
   unmount();
   expect(unsubscribe).toHaveBeenCalledTimes(2);
@@ -321,13 +323,11 @@ for (const action of ["launcher", "testing:reports"] as const) {
       await screen.findByText(notice.title);
       expect(
         screen.queryByRole("button", {
-          name: action === "launcher" ? "Ver Launcher" : "Ver informes",
+          name: action === "launcher" ? "Ver Lanzador" : "Ver informes",
         }),
       ).toBeNull();
       expect(screen.getByText("1 sin leer")).toBeTruthy();
-      expect(screen.getByLabelText("Sección actual").textContent).toBe(
-        "settings",
-      );
+      expect(screen.getByLabelText("Sección actual").textContent).toBe("home");
     },
   );
 }
@@ -339,9 +339,9 @@ it("opens an allowed notification destination and then marks it read", async () 
       input={notice}
     />,
   );
-  await user.click(await screen.findByRole("button", { name: "Ver Launcher" }));
+  await user.click(await screen.findByRole("button", { name: "Ver Lanzador" }));
   expect(screen.getByLabelText("Sección actual").textContent).toBe("launcher");
-  expect(screen.getByText("0 sin leer")).toBeTruthy();
+  expect(screen.queryByText("0 sin leer")).toBeNull();
 });
 it("returns Beta to All when tester access is lost", async () => {
   const user = userEvent.setup();
@@ -370,13 +370,13 @@ it("returns Beta to All when tester access is lost", async () => {
   await waitFor(() =>
     expect(
       screen
-        .getByRole("button", { name: "Todas" })
+        .getByRole("button", { name: "Todos" })
         .getAttribute("aria-pressed"),
     ).toBe("true"),
   );
   expect(screen.queryByRole("button", { name: "Beta" })).toBeNull();
   expect(screen.queryByText(notice.title)).toBeNull();
-  expect(screen.getByText("0 sin leer")).toBeTruthy();
+  expect(screen.queryByText("0 sin leer")).toBeNull();
 });
 
 it("activates a full notification with Enter/Space and keeps inner actions independent", async () => {
@@ -406,7 +406,7 @@ it("activates a full notification with Enter/Space and keeps inner actions indep
   await user.keyboard(" ");
   expect(open).toHaveBeenCalledExactlyOnceWith(record.id, "launcher");
   open.mockClear();
-  await user.click(screen.getByRole("button", { name: "Ver Launcher" }));
+  await user.click(screen.getByRole("button", { name: "Ver Lanzador" }));
   expect(open).toHaveBeenCalledExactlyOnceWith(record.id, "launcher");
   open.mockClear();
   await user.click(screen.getByRole("button", { name: "Marcar leído" }));

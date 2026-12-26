@@ -2,7 +2,6 @@
 import {
   act,
   cleanup,
-  fireEvent,
   render,
   screen,
   waitFor,
@@ -88,10 +87,8 @@ async function lastView(request: Client) {
   if (!seen?.plan) throw Error("no view yet");
   return seen;
 }
-async function openPlan(title = "Plan calculado") {
-  await screen.findByRole("heading", { name: "Tus estrategias" });
-  fireEvent.click(button("Continuar"));
-  fireEvent.click(tab("Plan"));
+async function openPlan(title: string | RegExp = / (vueltas|vuelta)\.$/) {
+  await screen.findByRole("button", { name: "Guardar" });
   await screen.findByRole("heading", { name: title });
 }
 // a held answer: `release()` lets it go
@@ -103,7 +100,7 @@ function gate() {
   return { held, release };
 }
 async function open(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(button("Exportar"));
+  await user.click(button("Exportar plan"));
   return screen.findByRole("menu", { name: "Exportar el plan" });
 }
 const asText = /^Copiar como texto/;
@@ -141,7 +138,7 @@ describe("the menu «Exportar»", () => {
   it("has no warning on the accepted plan", async () => {
     const user = userEvent.setup();
     mount("acceptedFuji");
-    await openPlan("Plan aceptado");
+    await openPlan();
     const menu = await open(user);
     expect(within(menu).queryByText(/propuesta sin aceptar/)).toBeNull();
     expect(within(menu).getAllByRole("menuitem")).toHaveLength(2);
@@ -151,7 +148,7 @@ describe("the menu «Exportar»", () => {
     const user = userEvent.setup();
     mount("plannedFuji");
     await openPlan();
-    const trigger = button("Exportar");
+    const trigger = button("Exportar plan");
     trigger.focus();
     await user.keyboard("{ArrowDown}");
     const [first, second] = await screen.findAllByRole("menuitem");
@@ -168,7 +165,7 @@ describe("the menu «Exportar»", () => {
   it("is not offered when there is no plan yet", async () => {
     const request = mount("ready");
     await openPlan("Sin calcular");
-    expect(maybe("Exportar")).toBeNull();
+    expect(maybe("Exportar plan")).toBeNull();
     expect(calls(request, "strategy.export")).toHaveLength(0);
   });
 
@@ -176,24 +173,22 @@ describe("the menu «Exportar»", () => {
     const user = userEvent.setup();
     mount("plannedFujiNoSolution");
     await openPlan();
-    await user.click(button("Ajustar paradas"));
     await user.click(button("+ 1 vuelta"));
     await user.click(await screen.findByRole("button", { name: "Recalcular" }));
     await screen.findByRole("heading", { name: "Sin plan posible" });
-    expect(maybe("Exportar")).toBeNull();
+    expect(maybe("Exportar plan")).toBeNull();
   });
 
   it("is not offered while the stops are adjusted and not recalculated", async () => {
     const user = userEvent.setup();
     mount("plannedFuji");
     await openPlan();
-    expect(button("Exportar")).toBeTruthy();
-    await user.click(button("Ajustar paradas"));
+    expect(button("Exportar plan")).toBeTruthy();
     await user.click(
       await screen.findByRole("button", { name: /^\+ 1 vuelta/ }),
     );
     await screen.findByRole("heading", { name: "Plan modificado" });
-    expect(maybe("Exportar")).toBeNull();
+    expect(maybe("Exportar plan")).toBeNull();
   });
 });
 
@@ -224,7 +219,7 @@ describe("copying as text", () => {
     // the menu is closed and the focus is on the button
     expect(screen.queryByRole("menu")).toBeNull();
     await waitFor(() =>
-      expect(document.activeElement).toBe(button("Exportar")),
+      expect(document.activeElement).toBe(button("Exportar plan")),
     );
     expect(screen.queryByRole("alert")).toBeNull();
   });
@@ -232,7 +227,7 @@ describe("copying as text", () => {
   it("asks for the accepted plan when that is the one on view", async () => {
     const user = userEvent.setup();
     const request = mount("acceptedFuji");
-    await openPlan("Plan aceptado");
+    await openPlan();
     const view = await lastView(request);
     await open(user);
     await user.click(await screen.findByRole("menuitem", { name: asText }));
@@ -351,7 +346,7 @@ describe("saving as a spreadsheet", () => {
     expect(screen.queryByText("Elige dónde guardar el archivo")).toBeNull();
     // the button is back, with the focus
     await waitFor(() =>
-      expect(document.activeElement).toBe(button("Exportar")),
+      expect(document.activeElement).toBe(button("Exportar plan")),
     );
     expect(screen.getAllByRole("status")).toHaveLength(1);
     expect(screen.queryByRole("alert")).toBeNull();
@@ -360,14 +355,14 @@ describe("saving as a spreadsheet", () => {
     await user.click(button("Cerrar aviso"));
     expect(screen.queryByText("Plan exportado")).toBeNull();
     await waitFor(() =>
-      expect(document.activeElement).toBe(button("Exportar")),
+      expect(document.activeElement).toBe(button("Exportar plan")),
     );
   });
 
   it("asks for the accepted plan when that is the one on view", async () => {
     const user = userEvent.setup();
     const request = mount("acceptedFuji");
-    await openPlan("Plan aceptado");
+    await openPlan();
     const view = await lastView(request);
     await open(user);
     await user.click(await screen.findByRole("menuitem", { name: asFile }));
@@ -394,7 +389,7 @@ describe("saving as a spreadsheet", () => {
     expect(screen.queryByText("Elige dónde guardar el archivo")).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.queryByText("Plan exportado")).toBeNull();
-    expect(button("Exportar").getAttribute("aria-disabled")).toBeNull();
+    expect(button("Exportar plan").getAttribute("aria-disabled")).toBeNull();
   });
 
   it("is not an alarm when the window stayed open too long", async () => {
@@ -412,7 +407,7 @@ describe("saving as a spreadsheet", () => {
     expect(status()).toBe(
       "No se guardó nada: la ventana para guardar se cerró.",
     );
-    expect(button("Exportar").getAttribute("aria-disabled")).toBeNull();
+    expect(button("Exportar plan").getAttribute("aria-disabled")).toBeNull();
   });
 
   it.each([
@@ -495,9 +490,9 @@ describe("saving as a spreadsheet", () => {
       expect(screen.getAllByRole("status")).toHaveLength(1);
       // the plan is as it was, and the button is free again
       expect(
-        screen.getByRole("heading", { name: "Plan calculado" }),
+        screen.getByRole("heading", { name: / (vueltas|vuelta)\.$/ }),
       ).toBeTruthy();
-      expect(button("Exportar").getAttribute("aria-disabled")).toBeNull();
+      expect(button("Exportar plan").getAttribute("aria-disabled")).toBeNull();
       const again = within(alert).queryByRole("button", {
         name: /^(Elegir|Volver)/,
       });
@@ -520,7 +515,7 @@ describe("saving as a spreadsheet", () => {
       );
       expect(screen.queryByRole("alert")).toBeNull();
       await waitFor(() =>
-        expect(document.activeElement).toBe(button("Exportar")),
+        expect(document.activeElement).toBe(button("Exportar plan")),
       );
     },
   );
@@ -559,7 +554,7 @@ describe("when the plan of the host is another one", () => {
     await screen.findByRole("heading", { name: "Sin calcular" });
     expect(status()).toBe("El plan ha cambiado. Te mostramos el actual.");
     // the view is the host's: nothing is exported from it any more
-    expect(maybe("Exportar")).toBeNull();
+    expect(maybe("Exportar plan")).toBeNull();
     expect(screen.queryByText("Elige dónde guardar el archivo")).toBeNull();
     expect(screen.queryByText("Plan exportado")).toBeNull();
     noPath();
@@ -574,7 +569,7 @@ describe("when the plan of the host is another one", () => {
     await screen.findByText("Plan exportado");
     // accepting makes the plan on view the accepted one: the notice was about the proposal
     await user.click(button("Aceptar propuesta"));
-    await screen.findByRole("heading", { name: "Plan aceptado" });
+    await screen.findByRole("heading", { name: / (vueltas|vuelta)\.$/ });
     expect(screen.queryByText("Plan exportado")).toBeNull();
   });
 
@@ -588,7 +583,7 @@ describe("when the plan of the host is another one", () => {
       const view = await lastView(request);
       expect(view.plan.computeId).not.toBe(first.plan.computeId);
     });
-    await screen.findByRole("heading", { name: "Plan calculado" });
+    await screen.findByRole("heading", { name: / (vueltas|vuelta)\.$/ });
     const view = await lastView(request);
     await open(user);
     await user.click(await screen.findByRole("menuitem", { name: asText }));
@@ -611,10 +606,8 @@ describe("the notice of an export belongs to the strategy it was about", () => {
     const request = mount("acceptedFujiList", {
       override: failWith("strategy.exportFile", { kind: "strategyFileInUse" }),
     });
-    await screen.findByRole("heading", { name: "Tus estrategias" });
-    await user.click(screen.getByRole("button", { name: /Fuji 6 Horas/ }));
-    fireEvent.click(tab("Plan"));
-    await screen.findByRole("heading", { name: "Plan aceptado" });
+    await screen.findByRole("button", { name: "Guardar" });
+    await screen.findByRole("heading", { name: / (vueltas|vuelta)\.$/ });
     await open(user);
     await user.click(await screen.findByRole("menuitem", { name: asFile }));
     const alert = await screen.findByRole("alert");
@@ -622,10 +615,13 @@ describe("the notice of an export belongs to the strategy it was about", () => {
       within(alert).getByRole("button", { name: "Volver a intentarlo" }),
     ).toBeTruthy();
     // the other strategy has an accepted plan too: its target is the very same
-    await user.click(button("← Tus estrategias"));
-    await user.click(screen.getByRole("button", { name: /Le Mans 24 Horas/ }));
-    fireEvent.click(tab("Plan"));
-    await screen.findByRole("heading", { name: "Plan aceptado" });
+    await user.click(
+      document.querySelector(".strategy-menu-name") as HTMLElement,
+    );
+    await user.click(
+      await screen.findByRole("menuitem", { name: /Le Mans 24 Horas/ }),
+    );
+    await screen.findByRole("heading", { name: / (vueltas|vuelta)\.$/ });
     expect(screen.queryByRole("alert")).toBeNull();
     expect(maybe("Volver a intentarlo")).toBeNull();
     expect(maybe("Cerrar aviso")).toBeNull();
@@ -635,23 +631,6 @@ describe("the notice of an export belongs to the strategy it was about", () => {
     await user.click(await screen.findByRole("menuitem", { name: asFile }));
     await screen.findByRole("alert");
     expect(calls(request, "strategy.exportFile")).toHaveLength(before + 1);
-  });
-
-  it("is gone when the person goes back to the collection and returns to the same strategy", async () => {
-    const user = userEvent.setup();
-    mount("acceptedFuji");
-    await screen.findByRole("heading", { name: "Tus estrategias" });
-    await user.click(button("Continuar"));
-    fireEvent.click(tab("Plan"));
-    await screen.findByRole("heading", { name: "Plan aceptado" });
-    await open(user);
-    await user.click(await screen.findByRole("menuitem", { name: asFile }));
-    await screen.findByText("Plan exportado");
-    await user.click(button("← Tus estrategias"));
-    await user.click(button("Continuar"));
-    fireEvent.click(tab("Plan"));
-    await screen.findByRole("heading", { name: "Plan aceptado" });
-    expect(screen.queryByText("Plan exportado")).toBeNull();
   });
 });
 
@@ -663,7 +642,7 @@ describe("which plan is exported", () => {
     const request = mount("plannedFuji");
     await openPlan();
     await user.click(button("Aceptar propuesta"));
-    await screen.findByRole("heading", { name: "Plan aceptado" });
+    await screen.findByRole("heading", { name: / (vueltas|vuelta)\.$/ });
     const view = await lastView(request);
     // the proposal is still on view, and it is the accepted plan
     expect(view.plan.result).not.toBeNull();

@@ -1,21 +1,44 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState, useSyncExternalStore } from "react";
 import { coreKey, offline, useHost } from "../../app/Host";
 import { lock } from "../../app/navigation";
 import { useUi } from "../../app/UiState";
+import { comun, keys as text } from "../../i18n/ajustes.es";
 import { t } from "../../i18n/es";
-import { Button } from "../../ui/Button";
+import { Ajuste } from "../../ui/ajustes/Ajuste";
+import { Hoja } from "../../ui/ajustes/Hoja";
 import {
-  Callout,
-  Keycap,
-  SettingGroup,
-  SettingRow,
-  Skeleton,
-} from "../../ui/Data";
-import { SettingActions } from "../../ui/SettingActions";
-import { shortcutsText } from "./shortcuts.es";
+  hotkey,
+  type Pressed,
+  reserved,
+  shown,
+  Tecla,
+} from "../../ui/ajustes/Tecla";
+import { Button } from "../../ui/Button";
+import { Keycap, Skeleton } from "../../ui/Data";
+import {
+  type Chord,
+  chords,
+  chordText,
+  defaultChords,
+  type Rebindable,
+  rebindable,
+  resetsZoom,
+  sameChord,
+  setChord,
+  watchChords,
+} from "../../ui/hub-shortcuts";
+import { Apartado, Fila } from "../../ui/kit/Apartado";
+
+/** Las mismas que rechaza el Lanzador para una tecla global. */
+const globalReserved = "cvxazysopwnqrtfhdebuilkj";
+
 export function Shortcuts() {
   const { client } = useHost();
+  const cache = useQueryClient();
   const navigate = useUi((ui) => ui.navigate);
+  const hub = useSyncExternalStore(watchChords, chords);
+  const [problem, setProblem] = useState<{ row: string; text: string }>();
   const core =
     useQuery({
       queryKey: coreKey,
@@ -33,80 +56,157 @@ export function Shortcuts() {
       return reply.value;
     },
   });
-  const hub = [
-    ["favorite", "shortcuts.ctrlL"],
-    ["search", "shell.ctrlK"],
-    ["sidebar", "shell.ctrlB"],
-    ["rail", "shell.ctrlAltB"],
-    ["notifications", "shortcuts.ctrlShiftN"],
-    ["zoomIn", "shortcuts.zoomIn"],
-    ["zoomOut", "shortcuts.zoomOut"],
-    ["zoomReset", "shortcuts.zoomReset"],
-  ] as const;
+  const profiles = query.data?.profiles ?? [];
+  const save = useMutation({
+    mutationFn: async ({ id, value }: { id: string; value: string }) => {
+      const read = await client?.request({
+        method: "launcher.profile.get",
+        id,
+      });
+      if (read?.method !== "launcher.profile.get")
+        throw new Error("profile unavailable");
+      const reply = await client?.request({
+        method: "launcher.profile.save",
+        draft: { ...read.value.draft, hotkey: value },
+        baseRevision: read.value.revision,
+      });
+      if (reply?.method !== "launcher.profile.save")
+        throw new Error("profile not saved");
+    },
+    onSettled: () =>
+      Promise.all([
+        cache.invalidateQueries({ queryKey: ["shortcuts"] }),
+        cache.invalidateQueries({ queryKey: ["launcher"] }),
+      ]),
+  });
+  /** Lo que ya usa esa combinación, contando Vantare y los perfiles. */
+  function used(chord: Pressed, self: string) {
+    const action = rebindable.find(
+      (item) => item !== self && sameChord(hub[item], chord),
+    );
+    if (action) return text.used(chordText(chord), text.taken[action]);
+    if (resetsZoom(chord)) return text.used(chordText(chord), text.taken.zoom);
+    const other = profiles.find(
+      (item) => item.id !== self && item.hotkey === hotkey(chord),
+    );
+    if (other) return text.used(chordText(chord), text.launches(other.name));
+  }
+  function hubTaken(action: Rebindable) {
+    return (chord: Pressed) =>
+      reserved(chord) ? text.windows(chordText(chord)) : used(chord, action);
+  }
+  function profileTaken(id: string) {
+    return (chord: Pressed) =>
+      chord.meta ||
+      (chord.ctrl && !chord.alt && globalReserved.includes(chord.key))
+        ? text.windows(chordText(chord))
+        : used(chord, id);
+  }
+  const problemIn = (row: string) =>
+    problem?.row === row ? problem.text : undefined;
+  const report = (row: string) => (value?: string) =>
+    setProblem(value ? { row, text: value } : undefined);
+  function changeHub(action: Rebindable, chord?: Chord) {
+    if (!setChord(action, chord))
+      setProblem({ row: action, text: comun.notSaved });
+  }
   return (
-    <>
-      <SettingGroup number={1} title={t("shortcuts.global")}>
+    <Hoja>
+      <Apartado title={text.profiles}>
         {query.isPending ? (
           <Skeleton label={t("settings.loading")} />
         ) : query.isError || query.data?.protected ? (
-          <Callout
-            tone="warn"
-            title={t("shortcuts.protected")}
-            actions={
-              <Button onClick={() => void query.refetch()}>
-                {t("settings.reload")}
-              </Button>
-            }
-          />
-        ) : query.data?.profiles.length ? (
-          query.data.profiles.map((profile) => (
-            <SettingRow
-              key={profile.id}
-              label={profile.name}
-              description={t(`shortcuts.${profile.state}`)}
+          <Fila
+            bad
+            id="profiles"
+            title={text.unreadable}
+            detail={text.unreadableHelp}
+          >
+            <Button onClick={() => void query.refetch()}>{text.reload}</Button>
+          </Fila>
+        ) : !profiles.length ? (
+          <Fila id="profiles" title={text.noProfiles}>
+            <Button
+              disabled={Boolean(launcherLock)}
+              aria-description={launcherLock}
+              onClick={() => navigate("launcher")}
             >
-              <Keycap>{profile.hotkey}</Keycap>
-            </SettingRow>
-          ))
+              {text.noProfilesAction}
+            </Button>
+          </Fila>
         ) : (
-          <SettingRow
-            label={shortcutsText.profiles}
-            description={t("shortcuts.empty")}
-          >
-            <Button
-              size="sm"
-              disabled={Boolean(launcherLock)}
-              aria-description={launcherLock}
-              onClick={() => navigate("launcher")}
-            >
-              {t("shortcuts.edit")}
-            </Button>
-          </SettingRow>
+          profiles.map((profile, index) => {
+            const row = profile.id;
+            const notSaved = save.isError && save.variables?.id === row;
+            const rejected = profile.state === "error";
+            return (
+              <Ajuste
+                key={row}
+                id={index === 0 ? "profiles" : `profile-${row}`}
+                title={profile.name}
+                failed={notSaved}
+                bad={Boolean(problemIn(row)) || rejected}
+                detail={problemIn(row) ?? (rejected ? text.failed : undefined)}
+              >
+                <Tecla
+                  name={profile.name}
+                  value={profile.hotkey ? shown(profile.hotkey) : undefined}
+                  disabled={Boolean(launcherLock)}
+                  busy={save.isPending && save.variables?.id === row}
+                  taken={profileTaken(row)}
+                  onProblem={report(row)}
+                  onChange={(chord) =>
+                    save.mutate({ id: row, value: hotkey(chord) })
+                  }
+                  onRemove={
+                    profile.hotkey
+                      ? () => save.mutate({ id: row, value: "" })
+                      : undefined
+                  }
+                />
+              </Ajuste>
+            );
+          })
         )}
-        {Boolean(query.data?.profiles.length) && !query.data?.protected && (
-          <SettingActions>
-            <Button
-              size="sm"
-              disabled={Boolean(launcherLock)}
-              aria-description={launcherLock}
-              onClick={() => navigate("launcher")}
+      </Apartado>
+      <Apartado title={text.hub}>
+        {rebindable.map((action) => {
+          const changed = !sameChord(hub[action], defaultChords[action]);
+          return (
+            <Ajuste
+              key={action}
+              id={action}
+              title={text[action]}
+              bad={Boolean(problemIn(action))}
+              detail={problemIn(action)}
             >
-              {t("shortcuts.edit")}
-            </Button>
-          </SettingActions>
-        )}
-      </SettingGroup>
-      <SettingGroup number={2} title={t("shortcuts.hub")}>
-        {hub.map(([label, key]) => (
-          <SettingRow
-            key={label}
-            label={shortcutsText[label]}
-            description={t("shortcuts.hubHelp")}
-          >
-            <Keycap>{t(key)}</Keycap>
-          </SettingRow>
-        ))}
-      </SettingGroup>
-    </>
+              {changed && (
+                <Button
+                  variant="ghost"
+                  disabled={Boolean(
+                    used({ ...defaultChords[action], meta: false }, action),
+                  )}
+                  onClick={() => changeHub(action)}
+                >
+                  {text.restore(chordText(defaultChords[action]))}
+                </Button>
+              )}
+              <Tecla
+                name={text[action]}
+                value={chordText(hub[action])}
+                taken={hubTaken(action)}
+                onProblem={report(action)}
+                onChange={(chord) => changeHub(action, chord)}
+              />
+            </Ajuste>
+          );
+        })}
+        <Fila title={text.zoom}>
+          <Keycap>{"Ctrl +"}</Keycap>
+          <Keycap>{"Ctrl −"}</Keycap>
+          <Keycap>{"Ctrl 0"}</Keycap>
+        </Fila>
+      </Apartado>
+    </Hoja>
   );
 }

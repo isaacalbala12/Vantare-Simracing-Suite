@@ -19,7 +19,7 @@ function renderAt(instant: string, endsAt = "2026-11-26T18:00:00Z") {
     />,
   );
 }
-const banner = () => screen.queryByText("PRECIO DE LANZAMIENTO");
+const banner = () => screen.queryByText("Precio de lanzamiento");
 const buttons = () =>
   screen.getAllByRole("button").map((button) => button.textContent);
 const texts = (container: HTMLElement, selector: string) =>
@@ -28,8 +28,8 @@ const texts = (container: HTMLElement, selector: string) =>
 it("shows the launch offer up to the last second", () => {
   const { container } = renderAt("2026-11-26T17:59:59Z");
   expect(banner()).toBeTruthy();
-  expect(screen.getByText("HASTA EL 26 NOV")).toBeTruthy();
-  expect(screen.getAllByText("PRIMER MES")).toHaveLength(2);
+  expect(screen.getByText("Hasta el 26 NOV")).toBeTruthy();
+  expect(screen.getAllByText("Primer mes")).toHaveLength(2);
   expect(texts(container, ".v-ob-plan-price strong")).toEqual([
     "3,99 €/mes",
     "6,99 €/mes",
@@ -46,7 +46,7 @@ it.each(["2026-11-26T18:00:00Z", "2026-11-27T12:00:00Z"])(
     const { container } = renderAt(instant);
     expect(banner()).toBeNull();
     expect(container.textContent).not.toMatch(
-      /HASTA EL|PRIMER MES|3,99|6,99|normal/i,
+      /HASTA EL|Primer mes|3,99|6,99|normal/i,
     );
     expect(container.querySelector(".v-ob-plans-heading, s")).toBeNull();
     expect(texts(container, ".v-ob-plan-price strong")).toEqual([
@@ -56,7 +56,7 @@ it.each(["2026-11-26T18:00:00Z", "2026-11-27T12:00:00Z"])(
     // Sin el título del banner, los planes suben un nivel: no se salta ninguno.
     expect(
       screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent),
-    ).toEqual(["PRO", "PRO PLUS"]);
+    ).toEqual(["Pro", "Pro Plus"]);
   },
 );
 
@@ -87,7 +87,7 @@ it.each([
   ["2027-04-10T22:00:00Z", "10 ABR"],
 ])("announces the last valid day of an offer ending %s", (endsAt, label) => {
   renderAt("2026-11-20T12:00:00Z", endsAt);
-  expect(screen.getByText(`HASTA EL ${label}`)).toBeTruthy();
+  expect(screen.getByText(`Hasta el ${label}`)).toBeTruthy();
 });
 
 // El Hub no puede anunciar una oferta que el cobro ya no aplica, ni al revés.

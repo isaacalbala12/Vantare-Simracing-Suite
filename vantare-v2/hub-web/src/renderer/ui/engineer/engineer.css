@@ -1,0 +1,199 @@
+/* La maqueta «pantallas»: una tarjeta con lo único grande y, debajo, listas. */
+.h-eng {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.h-eng-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 20px 32px;
+  padding: 28px 24px;
+  border: 1px solid var(--h-border);
+  border-radius: var(--h-radius-panel);
+  background: var(--h-card);
+  box-shadow: var(--h-lift);
+}
+.h-eng-empty {
+  grid-template-columns: minmax(0, 1fr);
+}
+.h-eng-now {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+.h-eng-now p {
+  margin: 0;
+  text-wrap: pretty;
+}
+.h-eng-big {
+  font: 700 56px / 1.1 var(--font-sans);
+  letter-spacing: -0.03em;
+}
+.h-eng-big[data-long] {
+  font-size: 34px;
+}
+.h-eng-cap {
+  color: var(--h-text-2);
+}
+.h-eng-warn {
+  color: var(--h-accent-ink);
+}
+.h-eng-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 20px;
+}
+.h-eng-sound {
+  min-width: 0;
+}
+.h-eng-sound h2,
+.h-eng-race h2 {
+  margin: 0;
+  font: 600 var(--h-heading) / 1.4 var(--font-sans);
+  letter-spacing: var(--h-tracking);
+}
+.h-eng-sound h2 {
+  padding-bottom: 8px;
+}
+.h-eng-sound .h-fila {
+  border-top: 1px solid var(--h-hair);
+  padding-inline: 0;
+}
+.h-eng-sound .h-fila-text {
+  flex: 1 1 110px;
+}
+.h-eng-sound .v-slider {
+  width: 260px;
+}
+.h-eng-sound .v-slider-track {
+  background: var(--h-press);
+}
+[data-palette="vantare"] .h-eng-sound .v-slider-indicator {
+  background: var(--accent);
+}
+.h-eng-sound .v-slider-value {
+  display: none;
+}
+.h-eng-low {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
+  align-items: start;
+  gap: 18px;
+}
+/* Con selector o sin él, las dos tarjetas empiezan a la misma altura. */
+.h-eng-low .h-apartado > header {
+  min-height: 36px;
+}
+.h-eng-alert {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 9px 18px;
+}
+.h-eng-alert + .h-eng-alert {
+  border-top: 1px solid var(--h-hair);
+}
+.h-eng-alert time {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.h-eng-alert strong {
+  font-weight: 550;
+}
+.h-eng-alert small,
+.h-eng-alert > span {
+  color: var(--h-text-2);
+  font-size: var(--h-small);
+  font-weight: 400;
+}
+.h-eng-alert small {
+  display: block;
+}
+.h-eng-race {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+.h-eng-race > span {
+  margin-left: auto;
+  color: var(--h-text-2);
+  font-size: var(--h-small);
+}
+.h-eng-timeline {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.h-eng-axis span {
+  grid-column: 2;
+  grid-row: 1;
+  justify-self: center;
+  color: var(--h-text-2);
+  font-size: var(--h-small);
+}
+.h-eng-axis span:first-child {
+  justify-self: start;
+}
+.h-eng-axis span:last-child {
+  justify-self: end;
+}
+.h-eng-timeline button,
+.h-eng-axis {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr) 32px;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+}
+.h-eng-timeline button {
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  border-bottom: 1px solid var(--h-hair);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.h-eng-timeline button[data-dim] {
+  color: var(--h-text-2);
+}
+.h-eng-timeline button > span {
+  position: relative;
+  height: 14px;
+  margin-right: 3px;
+}
+.h-eng-timeline i {
+  position: absolute;
+  top: 0;
+  width: 3px;
+  height: 14px;
+  border-radius: 2px;
+  background: currentColor;
+}
+.h-eng-timeline em {
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.h-eng-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr));
+  column-gap: 32px;
+}
+@media (max-width: 1100px) {
+  .h-eng-hero {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

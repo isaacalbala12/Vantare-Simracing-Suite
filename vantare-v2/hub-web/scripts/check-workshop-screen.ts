@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import AxeBuilder from "@axe-core/playwright";
 import type { Locator, Page } from "playwright-core";
 import type {
   CoreStatus,
@@ -9,6 +8,8 @@ import type {
 } from "../src/contract/generated/contract";
 import type { PreviewImage } from "../src/contract/generated/preview";
 import { workshopCatalog } from "../src/mock/modules/workshop";
+import AxeBuilder from "./axe.ts";
+import { sectionTab } from "./nav.ts";
 import { until } from "./wait-for";
 
 type Scheme = "dark" | "light";
@@ -350,7 +351,7 @@ export async function checkWorkshopScreen(
         );
         if (collapsed !== (shot === "barra-plegada"))
           await page.keyboard.press("Control+b");
-        await page.getByRole("tab", { name: "Taller", exact: true }).click();
+        await sectionTab(page, "Taller");
         const trigger = await show(page, shot);
         if (zoom === 125)
           await until(
@@ -420,6 +421,15 @@ export async function checkWorkshopScreen(
         // Base UI's nonmodal portal redirects focus from these hidden sentinels.
         if (trigger)
           axe.exclude('[data-base-ui-focus-guard][aria-hidden="true"]');
+        // Sin lista abierta no puede quedar ninguno: la que se acaba de cerrar
+        // tarda un poco en desmontarse, y si no lo hace es un fallo.
+        else
+          await until(
+            async () =>
+              (await page.locator("[data-base-ui-focus-guard]").count()) === 0,
+            5000,
+            `closed picker unmounted (Workshop ${scheme}/${shot})`,
+          );
         assert.deepEqual(
           (await axe.analyze()).violations,
           [],

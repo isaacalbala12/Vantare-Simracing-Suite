@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import type {
   StrategyEditView,
   StrategyServiceSteps,
@@ -8,10 +8,41 @@ import { strategy } from "../../i18n/strategy";
 import { amounts } from "../../i18n/strategyAmounts";
 import { stopIsFixed, tyreLines } from "../../screens/strategy/stopAmounts";
 import { Button } from "../Button";
-import { Choices } from "./PlanAdjust";
 import { type AmountActions, PinMark, StopAmounts } from "./StopAmounts";
 
 const t = strategy.calc;
+
+// A group of radio buttons to pick the stop.
+function Choices({
+  label,
+  choices,
+  value,
+  onChange,
+}: {
+  label: string;
+  choices: { label: string; text: React.ReactNode }[];
+  value: number;
+  onChange: (index: number) => void;
+}) {
+  const name = useId();
+  return (
+    <fieldset className="strategy-choices">
+      <legend className="v-sr-only">{label}</legend>
+      {choices.map((choice, index) => (
+        <label key={choice.label} className="strategy-choice">
+          <input
+            type="radio"
+            name={name}
+            aria-label={choice.label}
+            checked={index === value}
+            onChange={() => onChange(index)}
+          />
+          {choice.text}
+        </label>
+      ))}
+    </fieldset>
+  );
+}
 
 // What the screen shows when a recalculation with fixed amounts found no plan:
 // there is no timeline to draw, so only the way out (the stop the crate points at,

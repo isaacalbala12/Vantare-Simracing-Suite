@@ -22,6 +22,7 @@
             "grabacion": true,
             "launcher": true,
             "minimized": false,
+            "obs": false,
             "onboarding_completed": true,
             "toasts": true,
             "updates": true
@@ -68,6 +69,7 @@
             "grabacion": true,
             "launcher": true,
             "minimized": false,
+            "obs": false,
             "onboarding_completed": true,
             "toasts": true,
             "updates": true
@@ -114,6 +116,7 @@
             "grabacion": true,
             "launcher": true,
             "minimized": false,
+            "obs": false,
             "onboarding_completed": true,
             "toasts": true,
             "updates": true
@@ -160,6 +163,7 @@
             "grabacion": true,
             "launcher": true,
             "minimized": false,
+            "obs": false,
             "onboarding_completed": true,
             "toasts": true,
             "updates": true
@@ -203,6 +207,7 @@
             "grabacion": true,
             "launcher": true,
             "minimized": false,
+            "obs": false,
             "onboarding_completed": true,
             "toasts": true,
             "updates": true
@@ -333,6 +338,18 @@
         "method": "settings.update",
         "patch": {
           "field": "analisisBeta",
+          "value": true
+        }
+      }
+    },
+    {
+      "id": 1,
+      "kind": "request",
+      "request": {
+        "baseRevision": "0000000000000000000000000000000000000000000000000000000000000000",
+        "method": "settings.update",
+        "patch": {
+          "field": "obs",
           "value": true
         }
       }

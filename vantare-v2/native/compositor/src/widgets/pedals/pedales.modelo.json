@@ -1,0 +1,19 @@
+{ "modelo": "pedales/1",
+  "campos": {
+    "en_garaje": "bool",
+    "pausa": "bool",
+    "pausa_texto": "texto",
+    "aviso": {"enum": ["ninguno", "limitador", "desconectado", "antiguos", "sin_datos"]},
+    "aviso_1": "texto",
+    "aviso_2": "texto",
+    "sin_mensaje": "bool",
+    "mensaje": {"lista": {"id": "texto", "texto": "texto"}},
+    "pico": "numero",
+    "pico_opacidad": "numero",
+    "embrague_texto": "texto",
+    "embrague_largo": "numero",
+    "freno_texto": "texto",
+    "freno_largo": "numero",
+    "gas_texto": "texto",
+    "gas_largo": "numero"
+  } }

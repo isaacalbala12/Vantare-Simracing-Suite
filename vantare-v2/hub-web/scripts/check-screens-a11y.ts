@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "playwright-core";
+import AxeBuilder from "./axe.ts";
+import { openCalendar } from "./calendar-steps.ts";
+import { openLauncher, openRoadmap } from "./nav";
 import { accountScenes } from "./visual-diff/account.ts";
-import { calendarScenes } from "./visual-diff/calendar-scenes.ts";
 import { homeScenes } from "./visual-diff/home.ts";
 
 /**
@@ -49,58 +50,63 @@ async function selectTab(page: Page, name: string) {
 const settingsTabs = [
   "General",
   "Apariencia",
-  "Rendimiento en pista",
+  "En pista",
   "Atajos",
-  "Actualizaciones",
   "Privacidad",
-  "Diagnóstico",
-  "Cuenta",
+  "Versión y ayuda",
 ] as const;
 
 const screens: Screen[] = [
-  {
-    id: "inicio",
-    name: "Inicio",
-    mock: "inicio-base",
-    prepare: (page) => homeScenes["inicio-base"].prepare(page),
-  },
-  {
-    id: "launcher-perfiles",
-    name: "Launcher · Perfiles",
-    mock: "launcher-base",
-
-    prepare: async (page) => {
-      await mainNav(page)
-        .getByRole("button", { name: /^Launcher(, ?\d+)?$/ })
-        .click();
-      await page.locator(".v-launcher-profiles").waitFor();
-      await selectTab(page, "Perfiles");
+  ...Object.entries(homeScenes).map(([id, scene]) => ({
+    id,
+    name: `Inicio · ${id}`,
+    mock: scene.mock,
+    prepare: scene.prepare,
+  })),
+  ...["launcher-base", "launcher-importado"].flatMap<Screen>((mock) => [
+    {
+      id: `launcher-resumen-${mock}`,
+      name: `Launcher · Resumen ${mock}`,
+      mock,
+      prepare: async (page) => {
+        await mainNav(page)
+          .getByRole("button", { name: /^Lanzador$/ })
+          .click();
+        await page.locator(".v-launcher-summary").waitFor();
+      },
     },
-  },
-  {
-    id: "launcher-perfiles-importado",
-    name: "Launcher · Perfiles importados",
-    mock: "launcher-importado",
-
-    prepare: async (page) => {
-      await mainNav(page)
-        .getByRole("button", { name: /^Launcher(, ?\d+)?$/ })
-        .click();
-      await page.locator(".v-launcher-profiles").waitFor();
-      await selectTab(page, "Perfiles");
+    {
+      id: `launcher-perfiles-${mock}`,
+      name: `Launcher · Perfiles ${mock}`,
+      mock,
+      prepare: async (page) => {
+        await openLauncher(page);
+        await page.locator(".v-launcher-card").waitFor();
+      },
     },
-  },
+  ]),
   {
     id: "launcher-aplicaciones",
-    name: "Launcher · Aplicaciones",
+    name: "Launcher · Programas",
     mock: "launcher-aplicaciones",
 
     prepare: async (page) => {
       await mainNav(page)
-        .getByRole("button", { name: /^Launcher(, ?\d+)?$/ })
+        .getByRole("button", { name: /^Lanzador$/ })
         .click();
-      await page.locator(".v-launcher-profiles").waitFor();
-      await selectTab(page, "Aplicaciones");
+      await selectTab(page, "Programas");
+    },
+  },
+  {
+    id: "launcher-arranques",
+    name: "Launcher · Últimos arranques",
+    mock: "launcher-base",
+
+    prepare: async (page) => {
+      await mainNav(page)
+        .getByRole("button", { name: /^Lanzador$/ })
+        .click();
+      await selectTab(page, "Últimos arranques");
     },
   },
   ...settingsTabs.map<Screen>((tab) => ({
@@ -113,21 +119,30 @@ const screens: Screen[] = [
       await selectTab(page, tab);
     },
   })),
+  // «Cuenta» abre su pantalla: aquí se mira sin sesión, sin panel de pestaña.
+  {
+    id: "ajustes-cuenta",
+    name: "Ajustes · Cuenta",
+    mock: "ajustes-con-diseno",
+    prepare: async (page) => {
+      await page.getByRole("tab", { name: "Cuenta", exact: true }).click();
+      await page.locator(".v-cuenta").waitFor();
+    },
+  },
   {
     id: "calendario",
     name: "Calendario · Próximas",
     mock: "calendar-live-reference",
 
-    prepare: (page) => calendarScenes["calendario-r6-proximas"].prepare(page),
+    prepare: openCalendar,
   },
   {
     id: "testing",
     name: "Testing Center · Resumen",
     mock: "testing-tester-reference",
     prepare: async (page) => {
-      await mainNav(page)
-        .getByRole("button", { name: "Testing Center", exact: true })
-        .click();
+      await mainNav(page).locator('[data-nav="home"]').click();
+      await page.locator('[data-menu="testing"]').click();
       await page.locator(".v-testing-summary").waitFor();
     },
   },
@@ -136,20 +151,18 @@ const screens: Screen[] = [
     name: "Roadmap",
     mock: "roadmap-base",
     prepare: async (page) => {
-      await mainNav(page)
-        .getByRole("button", { name: "Roadmap", exact: true })
-        .click();
+      await openRoadmap(page);
       await page.locator(".v-roadmap").waitFor();
     },
   },
   {
     id: "notificaciones",
-    name: "Notificaciones",
+    name: "Avisos",
     mock: "notificaciones-base",
     prepare: async (page) => {
       await page.locator(".v-notification-bell").click();
       await page
-        .getByRole("dialog", { name: "Notificaciones", exact: true })
+        .getByRole("dialog", { name: "Avisos del Hub", exact: true })
         .waitFor();
     },
   },
@@ -181,34 +194,60 @@ export async function scanMainScreens(
   base: string,
 ): Promise<ScreenResult[]> {
   const results: ScreenResult[] = [];
-  await page.setViewportSize({ width: 1440, height: 900 });
-  for (const screen of screens) {
-    for (const scheme of ["light", "dark"]) {
-      await page.goto(`${base}?escena=visual-${scheme}:${screen.mock}`);
-      await screen.prepare(page);
-      await page.evaluate((value) => {
-        document.documentElement.dataset.scheme = value;
-      }, scheme);
-      await settled(page);
-      const report = await new AxeBuilder({ page }).analyze();
-      results.push({
-        screen: screen.name,
-        id: screen.id,
-        scheme,
-        violations: report.violations.map((violation) => ({
-          id: violation.id,
-          impact: violation.impact ?? null,
-          help: violation.help,
-          targets: violation.nodes.flatMap((node) =>
-            node.target.map((target) =>
-              typeof target === "string" ? target : JSON.stringify(target),
-            ),
-          ),
-          html: violation.nodes.slice(0, 3).map((node) => node.html),
-        })),
-      });
-    }
-  }
+  const browser = page.context().browser();
+  if (!browser) throw new Error("Hace falta el navegador de Playwright");
+  const jobs = screens.flatMap((screen, order) =>
+    ["light", "dark"].map((scheme) => ({ screen, scheme, order })),
+  );
+  const sorted: { order: number; result: ScreenResult }[] = [];
+  // Cada pantalla en su contexto: el reloj de una no llega a la siguiente.
+  await Promise.all(
+    Array.from({ length: 3 }, async () => {
+      for (let job = jobs.shift(); job; job = jobs.shift()) {
+        const { screen, scheme, order } = job;
+        const context = await browser.newContext({
+          viewport: { width: 1440, height: 900 },
+        });
+        try {
+          const page = await context.newPage();
+          page.setDefaultTimeout(20000);
+          await page.goto(`${base}?escena=visual-${scheme}:${screen.mock}`);
+          await screen.prepare(page);
+          await page.evaluate((value) => {
+            document.documentElement.dataset.scheme = value;
+          }, scheme);
+          await settled(page);
+          const report = await new AxeBuilder({ page }).analyze();
+          sorted.push({
+            order,
+            result: {
+              screen: screen.name,
+              id: screen.id,
+              scheme,
+              violations: report.violations.map((violation) => ({
+                id: violation.id,
+                impact: violation.impact ?? null,
+                help: violation.help,
+                targets: violation.nodes.flatMap((node) =>
+                  node.target.map((target) =>
+                    typeof target === "string"
+                      ? target
+                      : JSON.stringify(target),
+                  ),
+                ),
+                html: violation.nodes.slice(0, 3).map((node) => node.html),
+              })),
+            },
+          });
+        } finally {
+          await context.close();
+        }
+      }
+    }),
+  );
+  results.push(
+    ...sorted.sort((a, b) => a.order - b.order).map(({ result }) => result),
+  );
   return results;
 }
 

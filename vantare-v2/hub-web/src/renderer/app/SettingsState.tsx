@@ -123,9 +123,16 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         setError(undefined);
         return true;
       }
-      return failed.current === undefined;
+      if (failed.current === undefined) return true;
+      // El aviso del fallo ya se habrá ido: se repite, o la X parece rota.
+      toast.add({
+        title: t("settings.failed"),
+        description: t("settings.failedHelp"),
+        type: "err",
+      });
+      return false;
     });
-  }, [client]);
+  }, [client, toast]);
   useEffect(() => {
     if (!query.data) return;
     const view = query.data;

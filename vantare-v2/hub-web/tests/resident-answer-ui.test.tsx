@@ -174,7 +174,7 @@ it.each([
   ],
   [
     "unsupported",
-    "Respuesta rechazada. No se ha aplicado. El residente actual no admite esta operación.",
+    "Respuesta rechazada. No se ha aplicado. Esta versión de Vantare no lo permite.",
   ],
 ] as const)("renders the literal %s explanation", (reason, expected) => {
   mount({

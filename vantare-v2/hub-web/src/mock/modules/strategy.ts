@@ -7,10 +7,12 @@ import corpus from "../../contract/generated/corpus/strategy.json";
 import type {
   StrategyAcceptedMark,
   StrategyAcceptedView,
+  StrategyAlternative,
   StrategyAmountLimits,
   StrategyAutomaticPlan,
   StrategyCalculationView,
   StrategyChange,
+  StrategyComparison,
   StrategyEditCause,
   StrategyEditError,
   StrategyExportFileValue,
@@ -434,7 +436,7 @@ function fujiPlan(unproven: boolean): StrategyPlanView {
         fuelReserveRequiredLaps: 0.8,
       },
       timeline: {
-        pilot: "Isaac",
+        pilot: "Marco Vidal",
         basePaceSeconds: 90.472,
         fuelStartLiters: 82,
         fuelFinishLiters: 2.1,
@@ -470,6 +472,76 @@ function fujiPlan(unproven: boolean): StrategyPlanView {
       cause: null,
       automatic: null,
     },
+  };
+}
+
+// QA: the best plan with another number of stops, `delta` seconds from the plan
+// on view. Stints are even: the mock does not solve anything.
+function otherPlan(
+  plan: StrategyPlanView,
+  stops: number,
+  delta: number,
+  proven: boolean,
+): StrategyAlternative {
+  const result = structuredClone(plan.result);
+  const laps = result?.metrics?.laps ?? 0;
+  if (!result?.metrics || !result.timeline || !laps)
+    return { stops, unavailable: "notFound", result: null };
+  const ends = Array.from({ length: stops + 1 }, (_, index) =>
+    Math.round(((index + 1) * laps) / (stops + 1)),
+  );
+  const pit = result.timeline.pits[0];
+  result.certificate = proven ? "proven" : "not_proven";
+  result.reason = proven ? null : "searchBudgetExhausted";
+  result.metrics.totalSeconds += delta;
+  result.metrics.pitCount = stops;
+  result.metrics.fuelReserveRealLaps = 0.4;
+  result.timeline.stints = ends.map((toLap, index) => ({
+    fromLap: (ends[index - 1] ?? 0) + 1,
+    toLap,
+  }));
+  result.timeline.pits = ends.slice(0, -1).map((lap) => ({
+    ...structuredClone(pit),
+    lap,
+    fuelLiters: Math.round((pit.fuelLiters * 6) / (stops + 1)),
+    vePercent: Math.round((pit.vePercent * 6) / (stops + 1)),
+    pitSeconds: 52,
+  }));
+  return { stops, unavailable: null, result };
+}
+
+const without = (
+  stops: number,
+  unavailable: "rules" | "noPlan",
+): StrategyAlternative => ({ stops, unavailable, result: null });
+
+// QA: what each comparison scene answers. By default the plan of Fuji: one stop
+// fewer does not reach the finish and one more is slower.
+function comparisonOf(
+  plan: StrategyPlanView,
+  computeId: number,
+  scenario: string,
+): StrategyComparison {
+  const count = plan.result?.metrics?.pitCount ?? 0;
+  const failed = scenario === "plannedFujiCompareFail";
+  let fewer: StrategyAlternative | null =
+    count > 0 ? without(count - 1, "noPlan") : null;
+  let more: StrategyAlternative | null = otherPlan(plan, count + 1, 23, true);
+  if (scenario === "plannedFujiCompareFaster") {
+    fewer = otherPlan(plan, count - 1, -12, true);
+    more = otherPlan(plan, count + 1, 41, true);
+  } else if (scenario === "plannedFujiCompareRules") {
+    fewer = without(count - 1, "rules");
+    more = without(count + 1, "rules");
+  } else if (scenario === "plannedFujiCompareSame")
+    more = otherPlan(plan, count + 1, 0, true);
+  else if (scenario === "plannedFujiCompareUnproven")
+    more = otherPlan(plan, count + 1, 23, false);
+  return {
+    computeId,
+    state: failed ? "failed" : "ready",
+    fewer: failed ? null : fewer,
+    more: failed ? null : more,
   };
 }
 
@@ -534,8 +606,8 @@ function fujiDocument(view: StrategyView): StrategyView {
       durationMinutes: "360",
       fuelCapacityLiters: "82.0",
       pitTransitSeconds: "25.0",
-      driverName: "Isaac Albalá",
-      driverInitials: "IA",
+      driverName: "Marco Vidal",
+      driverInitials: "MV",
       variantName: "Seco",
     });
     Object.assign(next.form.inputs, {
@@ -1203,6 +1275,22 @@ export function create(context: MockContext): MockHandler {
   function shown(): StrategyView {
     const view = structuredClone(current);
     view.plan = { ...view.plan, accepted: acceptedView() };
+    // Inicio con un plan hecho con otros datos.
+    const outdated = context.sceneName === "inicio-plan-anticuado";
+    if (beforeUse && view.plan.edit) view.plan.edit.canReset = true;
+    if (outdated)
+      view.events = [
+        {
+          id: "event-1",
+          name: "Sebring",
+          class: "GT3",
+          track: "Sebring",
+          drivers: 1,
+          strategies: [{ id: "variant-1", name: "Base" }],
+          hasInputs: true,
+          acceptedPlan: "stale",
+        },
+      ];
     view.events = view.events.map((event) => {
       const marks = event.strategies
         .map((variant) => {
@@ -1220,7 +1308,7 @@ export function create(context: MockContext): MockHandler {
         : marks.length
           ? "accepted"
           : "none";
-      return { ...event, acceptedPlan };
+      return outdated ? event : { ...event, acceptedPlan };
     });
     return view;
   }
@@ -1230,6 +1318,7 @@ export function create(context: MockContext): MockHandler {
     savedAccepts = structuredClone(accepts);
   }
   function restore() {
+    beforeUse = undefined;
     current = structuredClone(saved);
     forms = structuredClone(savedForms);
     accepts = structuredClone(savedAccepts);
@@ -1258,6 +1347,8 @@ export function create(context: MockContext): MockHandler {
     | undefined;
   let editing: Editing | undefined;
   let recalculating: number | undefined;
+  // the plan on view before «Cambiar a N paradas», which «Restablecer» brings back
+  let beforeUse: StrategyPlanView | undefined;
   let generation = context.core.accountGeneration;
   // «Abrir otro archivo…» / «Guardar como…»: one ticket at a time, as in the host
   const primaryFile = "strategy-v2.json";
@@ -1542,6 +1633,8 @@ export function create(context: MockContext): MockHandler {
       request.method !== "strategy.clearStopServices" &&
       request.method !== "strategy.recalculate" &&
       request.method !== "strategy.resetEdit" &&
+      request.method !== "strategy.compare" &&
+      request.method !== "strategy.useComparison" &&
       request.method !== "strategy.save" &&
       request.method !== "strategy.pickFile" &&
       request.method !== "strategy.accept" &&
@@ -1742,6 +1835,123 @@ export function create(context: MockContext): MockHandler {
         });
     }
 
+    // anything that may change the plan or the data drops the comparison
+    if (
+      request.method !== "strategy.view" &&
+      request.method !== "strategy.cancel" &&
+      request.method !== "strategy.save" &&
+      request.method !== "strategy.compare" &&
+      request.method !== "strategy.useComparison"
+    )
+      current.comparison = null;
+    if (
+      request.method === "strategy.compute" ||
+      request.method === "strategy.select" ||
+      request.method === "strategy.confirm"
+    )
+      beforeUse = undefined;
+    if (request.method === "strategy.compare") {
+      if (request.computeId !== current.plan.computeId)
+        return failure({ kind: "strategyConflict", current: shown() });
+      if (current.comparison?.state === "calculating")
+        return failure({ kind: "busy" });
+      if (!current.plan.edit || !current.plan.result?.metrics)
+        return failure({ kind: "rejected" });
+      current.comparison = {
+        computeId: ++computeSequence,
+        state: "calculating",
+        fewer: null,
+        more: null,
+      };
+      return {
+        kind: "response",
+        id,
+        result: { method: request.method, value: shown() },
+      };
+    }
+    if (request.method === "strategy.useComparison") {
+      const compared = current.comparison;
+      const chosen = [compared?.fewer, compared?.more].find(
+        (side) => side?.stops === request.stops,
+      );
+      if (compared?.computeId !== request.computeId || !chosen?.result)
+        return failure({ kind: "strategyConflict", current: shown() });
+      const result = structuredClone(chosen.result);
+      const stops = result.timeline?.pits ?? [];
+      const model = current.plan.edit?.stops[0];
+      if (!model || !result.timeline) return failure({ kind: "rejected" });
+      if (result.certificate === "proven") {
+        result.certificate = "not_proven";
+        result.reason = "chosenStopCount";
+      }
+      beforeUse = structuredClone(current.plan);
+      current.plan = {
+        ...current.plan,
+        state: "partial",
+        computeId: ++computeSequence,
+        result,
+        edit: {
+          stints: result.timeline.stints,
+          stops: stops.map((pit, index) => ({
+            ...structuredClone(model),
+            lap: pit.lap,
+            minLap: (stops[index - 1]?.lap ?? 0) + 1,
+            maxLap: (stops[index + 1]?.lap ?? result.metrics?.laps ?? 0) - 1,
+            fuelLiters: pit.fuelLiters,
+            vePercent: pit.vePercent,
+            pitSeconds: pit.pitSeconds,
+          })),
+          canReset: true,
+          error: null,
+          cause: null,
+          automatic: null,
+        },
+      };
+      editing = startEditing(current.plan, fuji);
+      current.comparison = null;
+      return {
+        kind: "response",
+        id,
+        result: { method: request.method, value: shown() },
+      };
+    }
+    if (
+      request.method === "strategy.cancel" &&
+      current.comparison?.computeId === request.computeId
+    ) {
+      current.comparison = null;
+      return {
+        kind: "response",
+        id,
+        result: { method: request.method, value: shown() },
+      };
+    }
+    if (
+      request.method === "strategy.view" &&
+      current.comparison?.state === "calculating" &&
+      // QA: this comparison never ends until it is cancelled
+      scenario !== "plannedFujiCompareHold"
+    )
+      current.comparison = comparisonOf(
+        current.plan,
+        current.comparison.computeId,
+        scenario,
+      );
+    if (
+      request.method === "strategy.resetEdit" &&
+      beforeUse &&
+      !editing?.pending &&
+      request.computeId === current.plan.computeId
+    ) {
+      current.plan = { ...beforeUse, computeId: request.computeId };
+      beforeUse = undefined;
+      editing = startEditing(current.plan, fuji);
+      return {
+        kind: "response",
+        id,
+        result: { method: request.method, value: shown() },
+      };
+    }
     if (
       request.method === "strategy.moveBoundary" ||
       request.method === "strategy.moveStop" ||

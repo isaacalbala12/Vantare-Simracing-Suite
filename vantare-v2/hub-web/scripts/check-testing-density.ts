@@ -10,9 +10,8 @@ export async function checkTestingDensity(page: Page, base: string) {
     ]) {
       await page.setViewportSize({ width, height });
       await page.goto(`${base}?escena=testing-tester-reference`);
-      await page
-        .getByRole("button", { name: "Testing Center", exact: true })
-        .click();
+      await page.locator('[data-nav="home"]').click();
+      await page.locator('[data-menu="testing"]').click();
       await page.locator(".v-testing-summary").waitFor();
       for (const scheme of ["dark", "light"]) {
         await page.evaluate((value) => {
@@ -27,19 +26,20 @@ export async function checkTestingDensity(page: Page, base: string) {
           )
             await page
               .getByRole("button", {
-                name: /^(Contraer o ampliar navegación|Contraer barra)$/,
+                name: /^(Plegar|Desplegar) el menú/,
                 exact: true,
               })
               .first()
               .click();
-          const header = page.locator(".v-testing-heading");
+          const header = page.locator(".h-head");
           assert.equal(
             await header
               .locator("h1")
               .evaluate((node) => getComputedStyle(node).fontSize),
-            height < 820 ? "24px" : "28px",
+            "20px",
           );
-          assert.equal(await header.locator("p").isVisible(), height >= 820);
+          // Lo que se envía o no se envía se dice siempre.
+          assert.equal(await header.locator("p").isVisible(), true);
           const diagnostic = header.getByRole("button", {
             name: "Diagnóstico local",
             exact: true,

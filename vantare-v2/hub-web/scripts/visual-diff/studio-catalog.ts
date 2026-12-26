@@ -18,7 +18,7 @@ async function studioDelta(page: Page, expanded: boolean) {
   )
     await page.keyboard.press("Control+b");
   await until(
-    async () => (await sidebar.boundingBox())?.width === (expanded ? 272 : 76),
+    async () => (await sidebar.boundingBox())?.width === (expanded ? 212 : 56),
     5000,
     "sidebar before opening a modal",
   );
@@ -59,15 +59,6 @@ for (const expanded of [false, true]) {
           icon.x + icon.width < field.x + 38,
         "Search icon stays left of the placeholder in the full-height field",
       );
-      const keys = dialog.locator(".v-studio-catalog-keys");
-      assert.equal(
-        await keys.evaluate((node) => getComputedStyle(node).whiteSpace),
-        "nowrap",
-      );
-      assert.ok(
-        await keys.evaluate((node) => node.scrollWidth <= node.clientWidth),
-        "Keyboard footer fits on one line",
-      );
       await until(
         () =>
           dialog
@@ -91,7 +82,7 @@ for (const expanded of [false, true]) {
         await menu
           .getByRole("menuitem", { name: /^Publicar en OBS/ })
           .getAttribute("aria-disabled"),
-        "true",
+        null,
       );
       await menu.getByRole("menuitem", { name: /^Eliminar Delta/ }).waitFor();
       await page.keyboard.press("End");

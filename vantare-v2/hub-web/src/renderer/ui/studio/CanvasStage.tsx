@@ -16,6 +16,7 @@ import { Icon } from "../../assets/icons/Icon";
 import { studioText } from "../../i18n/studio";
 import { canvasText as t } from "../../i18n/studio-canvas";
 import { studioDropText } from "../../i18n/studio-drop";
+import { placeText } from "../../i18n/studio-place";
 import { useCanvas } from "../../screens/studio/canvas";
 import { useCanvasInputs } from "../../screens/studio/canvas-inputs";
 import { useCatalogInputs } from "../../screens/studio/catalog-inputs";
@@ -25,6 +26,7 @@ import {
   previewOrigin,
 } from "../../screens/studio/geometry";
 import { boxOf } from "../../screens/studio/gesture-state";
+import { closePlace, usePlace } from "../../screens/studio/place";
 import { useStudio } from "../../screens/studio/state";
 import { Button, IconButton } from "../Button";
 import { Callout, Keycap } from "../Data";
@@ -55,16 +57,20 @@ export function CanvasStage({
   actions,
   catalogOpen = false,
   onCatalogOpenChange = () => {},
+  inPlace = false,
 }: {
   view: StudioView;
   selected?: OverlayInstance;
   onSelect: (id: string) => void;
-  actions: ReactNode;
+  actions?: ReactNode;
+  /** Sobre el propio juego: escala 1:1, sin marco ni herramientas. */
+  inPlace?: boolean;
   catalogOpen?: boolean;
   onCatalogOpenChange?: (open: boolean) => void;
 }) {
   const studio = useStudio(),
     model = useCanvas(view);
+  const { placing } = usePlace();
   const viewport = useRef<HTMLDivElement>(null);
   const plane = useRef<HTMLDivElement>(null);
   const [area, setArea] = useState<Pair>([1, 1]),
@@ -77,8 +83,11 @@ export function CanvasStage({
     ? [view.canvas.width, view.canvas.height]
     : [1, 1];
   const percent = canvasZoomSteps[zoom];
-  const scale =
-    percent === null ? (fitCanvas(area, canvas) ?? 1) : percent / 100;
+  const scale = inPlace
+    ? 1
+    : percent === null
+      ? (fitCanvas(area, canvas) ?? 1)
+      : percent / 100;
   const input = useCanvasInputs(model, viewport, scale, onSelect, setGuides);
   const drop = useCatalogInputs(
     view,
@@ -108,7 +117,8 @@ export function CanvasStage({
       )
         return;
       measured.current = [node.clientWidth, node.clientHeight];
-      cancel();
+      input.rescaled();
+      drop.cancel();
       setArea((previous) =>
         previous[0] === node.clientWidth && previous[1] === node.clientHeight
           ? previous
@@ -119,7 +129,7 @@ export function CanvasStage({
     const observer = new ResizeObserver(measure);
     observer.observe(node);
     return () => observer.disconnect();
-  }, [cancel]);
+  }, [input.rescaled, drop.cancel]);
   const visible = view.instances;
   const rendered = visible.map((item) => ({
     item,
@@ -144,7 +154,12 @@ export function CanvasStage({
   const gesturing = !!model.snapshot.gesture || !!drop.visual;
   // The coordinate frame belongs to the gesture, not to its moving draft.
   // Otherwise crossing zero moves the plane underneath a captured pointer.
-  const shift = gesturing ? idleShift.current : proposedShift;
+  // En pantalla el lienzo empieza donde empieza el monitor.
+  const shift: Pair = inPlace
+    ? [0, 0]
+    : gesturing
+      ? idleShift.current
+      : proposedShift;
   useLayoutEffect(() => {
     if (!gesturing) idleShift.current = proposedShift;
   }, [gesturing, proposedShift[0], proposedShift[1]]);
@@ -219,7 +234,7 @@ export function CanvasStage({
           )}
         </p>
         <p role="status" className="v-studio-canvas-status">
-          {!notice && model.snapshot.saved ? t.saved : ""}
+          {!inPlace && !notice && model.snapshot.saved ? t.saved : ""}
         </p>
       </div>
       {!view.canvas ? (
@@ -248,7 +263,15 @@ export function CanvasStage({
         </>
       ) : (
         <>
-          {!model.enabled && notice !== "uncertain" && (
+          {placing && !inPlace && (
+            <div className="v-studio-canvas-readonly" role="status">
+              {placeText.placing}
+              <Button size="sm" onClick={closePlace}>
+                {placeText.finish}
+              </Button>
+            </div>
+          )}
+          {!placing && !model.enabled && notice !== "uncertain" && (
             <div className="v-studio-canvas-readonly" role="status">
               {studio.needsRead ? (
                 t.uncertain
@@ -285,9 +308,7 @@ export function CanvasStage({
                   width: canvas[0] * scale,
                   height: canvas[1] * scale,
                 }}
-              >
-                <span>{`${canvas[0]} × ${canvas[1]} · ${view.canvas.source === "monitor" ? t.monitorSource : t.customSource}`}</span>
-              </div>
+              ></div>
               {rendered.map(({ item, box }) => {
                 const active = item.id === selected?.id,
                   name = widgetName(item, view);
@@ -350,9 +371,9 @@ export function CanvasStage({
                         >
                           {name}
                           {outside
-                            ? ` · ${t.outside}`
+                            ? `, ${t.outside.toLowerCase()}`
                             : !item.visible
-                              ? ` · ${t.hidden}`
+                              ? `, ${t.hidden.toLowerCase()}`
                               : ""}
                         </span>
                         {active && (
@@ -412,7 +433,7 @@ export function CanvasStage({
                     <WidgetThumb kind={drop.visual.kind} fit="fill" />
                   </span>
                   <strong>
-                    {`${view.catalog.find((widget) => widget.kind === drop.visual?.kind)?.name ?? ""} · ${studioDropText.release}`}
+                    {`${view.catalog.find((widget) => widget.kind === drop.visual?.kind)?.name ?? ""}: ${studioDropText.release}`}
                   </strong>
                 </div>
               )}
@@ -469,7 +490,7 @@ export function CanvasStage({
                     }}
                   >
                     {t.coordinates(box.x, box.y)}
-                    {guides.some((v) => v !== null) ? ` · ${t.snap}` : ""}
+                    {guides.some((v) => v !== null) ? `, ${t.snap}` : ""}
                   </span>
                 </>
               )}
@@ -480,7 +501,7 @@ export function CanvasStage({
               </span>
             )}
           </div>
-          {view.instances.length === 0 && !catalogOpen && (
+          {!inPlace && view.instances.length === 0 && !catalogOpen && (
             <div className="v-canvas-empty-message">
               <h2>{t.emptyTitle}</h2>
               <p>{model.enabled ? t.emptyHelp : t.readOnly}</p>
@@ -513,7 +534,7 @@ export function CanvasStage({
               }
             />
           )}
-          <footer role="toolbar" aria-label={t.tools}>
+          <footer hidden={inPlace} role="toolbar" aria-label={t.tools}>
             {selected && box ? (
               <>
                 <output
@@ -523,7 +544,7 @@ export function CanvasStage({
                 >
                   {t.position(box.x, box.y, box.size.width, box.size.height)}
                   {selected.canvasPlacement === "outside"
-                    ? ` · ${t.outside}`
+                    ? `, ${t.outside.toLowerCase()}`
                     : ""}
                 </output>
                 <CanvasTools
@@ -605,13 +626,15 @@ export function CanvasStage({
             >
               {notice
                 ? t.failedShort
-                : !model.enabled
-                  ? t.readonlyShort
-                  : model.pending
-                    ? t.saving
-                    : model.snapshot.saved
-                      ? t.savedShort
-                      : ""}
+                : placing
+                  ? ""
+                  : !model.enabled
+                    ? t.readonlyShort
+                    : model.pending
+                      ? t.saving
+                      : model.snapshot.saved
+                        ? t.savedShort
+                        : ""}
             </span>
             <div className="v-studio-canvas-zoom">
               <IconButton

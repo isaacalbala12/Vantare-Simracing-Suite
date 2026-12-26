@@ -12,6 +12,7 @@ import { type ReactNode, useEffect, useId, useState } from "react";
 import { Icon } from "../assets/icons/Icon";
 import { Button } from "./Button";
 import "./appearance-controls.css";
+import { SlidingMark } from "./SlidingMark";
 export interface Option {
   value: string;
   label: string;
@@ -253,7 +254,7 @@ export function Slider({
         {formatValue
           ? (_formatted, values) => formatValue(values[0])
           : variant === "appearance"
-            ? (_formatted, values) => `${values[0]}%`
+            ? (_formatted, values) => `${values[0]} %`
             : undefined}
       </BaseSlider.Value>
       <BaseSlider.Control className="v-slider-control">
@@ -306,6 +307,7 @@ export function Segmented({
           {option.label}
         </Toggle>
       ))}
+      <SlidingMark />
     </ToggleGroup>
   );
 }
@@ -394,7 +396,7 @@ export function Tabs({
             {item.label}
           </BaseTabs.Tab>
         ))}
-        <BaseTabs.Indicator className="v-tab-indicator" />
+        <SlidingMark />
       </BaseTabs.List>
       {items.map((item) => (
         <BaseTabs.Panel

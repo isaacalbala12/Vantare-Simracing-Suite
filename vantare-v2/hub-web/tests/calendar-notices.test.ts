@@ -126,7 +126,7 @@ describe("main Calendar presenter", () => {
 
     expect(present).toHaveBeenCalledWith({
       title: expect.stringContaining("<b>LMGT3</b> sale a las"),
-      body: "Spa · carrera 30 min · en 10 min",
+      body: "Spa, carrera 30 min, en 10 min",
       silent: false,
     });
 
@@ -306,7 +306,7 @@ it("formats the frozen GPUI week and duration labels without OS actions", () => 
       },
       1000,
     ).body,
-  ).toBe("Spa · carrera 1 h 40 min · en 10 min");
+  ).toBe("Spa, carrera 1 h 40 min, en 10 min");
 });
 it("keeps the main-process test clock independent of the visual bank date", () => {
   const core = structuredClone(coreFixture) as CoreStatus;
@@ -482,7 +482,7 @@ it("uses the later host clock when formatting a departure across a minute bounda
   });
   expect(present).toHaveBeenCalledWith({
     title: expect.any(String),
-    body: "Spa · carrera 30 min · en 10 min",
+    body: "Spa, carrera 30 min, en 10 min",
     silent: true,
   });
 });

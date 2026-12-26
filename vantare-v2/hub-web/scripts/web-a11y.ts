@@ -1,19 +1,18 @@
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import AxeBuilder from "@axe-core/playwright";
 import { chromium, type Locator, type Page } from "playwright-core";
+import AxeBuilder from "./axe.ts";
 import { checkAccessGate } from "./check-access-gate.ts";
 import { checkAccessStates } from "./check-access-states.ts";
 import { checkAccount } from "./check-account.ts";
 import { checkAccountDensity } from "./check-account-density.ts";
-import { checkAppearanceDensity } from "./check-appearance-density";
+import { checkAjustes } from "./check-ajustes.ts";
 import { checkCalendarDensity } from "./check-calendar-density";
 import { checkCalendarDialogSafety } from "./check-calendar-dialog-safety.ts";
 import { checkCommandPalette } from "./check-command-palette.ts";
 import { checkDialogSafety } from "./check-dialog-safety.ts";
 import { checkHomeDensity } from "./check-home-density";
-import { checkHomePhotos } from "./check-home-photos";
 import {
   checkLauncherDensity,
   checkLauncherOrigin,
@@ -25,7 +24,6 @@ import {
   checkOnboarding,
   checkOnboardingGuardedExit,
 } from "./check-onboarding.ts";
-import { checkPerformanceDensity } from "./check-performance-density";
 import { checkPrivacyGate } from "./check-privacy-gate.ts";
 import { checkResidentAnswer } from "./check-resident-answer.ts";
 import { checkResidentControls } from "./check-resident-control.ts";
@@ -38,6 +36,7 @@ import { checkStrategyScreen } from "./check-strategy-screen";
 import { checkStudioCanvas } from "./check-studio-canvas.ts";
 import { checkStudioCatalogDrop } from "./check-studio-catalog-drop.ts";
 import { checkStudioCatalogPhotos } from "./check-studio-catalog-photos";
+import { checkStudioPlace } from "./check-studio-place";
 import { checkStudioPreview } from "./check-studio-preview";
 import { checkStudioStates } from "./check-studio-states.ts";
 import { checkTestingDensity } from "./check-testing-density.ts";
@@ -62,8 +61,8 @@ const evidence = resolve(
   process.env.VANTARE_HUB_EVIDENCE ?? "test-results/web",
 );
 await mkdir(evidence, { recursive: true });
-// --parte=todo (por defecto, local) | paginas | analisis: el workflow reparte
-// la línea de páginas y la de análisis (+ Estrategia) en jobs distintos.
+// --parte=todo (por defecto, local) | paginas | paginas-1 | paginas-2 | analisis:
+// el workflow reparte las dos mitades de páginas y el análisis (+ Estrategia).
 const parte = leerParte(process.argv);
 const server = await webQaPreview();
 const browser = await chromium.launch();
@@ -137,6 +136,10 @@ async function runPaginas() {
   const page = await context.newPage();
   failures = collectPageFailures(page);
   page.setDefaultTimeout(20000);
+  if (parte !== "paginas-2") await runPaginas1(page);
+  if (parte !== "paginas-1") await runPaginas2(page);
+}
+async function runPaginas1(page: Page) {
   await page.goto(`${server.resolvedUrls?.local[0]}?escena=specimen`);
   await page.getByRole("heading", { name: "Componentes Vantare" }).waitFor();
   await page.evaluate(() => {
@@ -252,9 +255,6 @@ async function runPaginas() {
   await timed("checkHomeDensity", () =>
     checkHomeDensity(page, server.resolvedUrls?.local[0] ?? ""),
   );
-  await timed("checkHomePhotos", () =>
-    checkHomePhotos(page, server.resolvedUrls?.local[0] ?? ""),
-  );
   if (parte === "todo") await runStrategy(page);
   await timed("checkWorkshopScreen", () =>
     checkWorkshopScreen(page, server.resolvedUrls?.local[0] ?? ""),
@@ -262,13 +262,8 @@ async function runPaginas() {
   await timed("checkTestingDensity", () =>
     checkTestingDensity(page, server.resolvedUrls?.local[0] ?? ""),
   );
-  const { checkSettingsDensity } = await import("./check-settings-density.ts");
-  await timed("checkSettingsDensity", () =>
-    checkSettingsDensity(page, server.resolvedUrls?.local[0] ?? ""),
-  );
-  const { checkSettingsHeading } = await import("./check-settings-heading.ts");
-  await timed("checkSettingsHeading", () =>
-    checkSettingsHeading(page, server.resolvedUrls?.local[0] ?? ""),
+  await timed("checkAjustes", () =>
+    checkAjustes(page, server.resolvedUrls?.local[0] ?? ""),
   );
   const { checkSectionTabs } = await import("./check-section-tabs.ts");
   await timed("checkSectionTabs", () =>
@@ -282,9 +277,6 @@ async function runPaginas() {
   );
   await timed("checkSidebarProfiles", () =>
     checkSidebarProfiles(page, server.resolvedUrls?.local[0] ?? ""),
-  );
-  await timed("checkAppearanceDensity", () =>
-    checkAppearanceDensity(page, server.resolvedUrls?.local[0] ?? ""),
   );
   await timed("checkDialogSafety", () =>
     checkDialogSafety(page, server.resolvedUrls?.local[0] ?? "", evidence),
@@ -317,15 +309,14 @@ async function runPaginas() {
   await timed("checkCalendarDialogSafety", () =>
     checkCalendarDialogSafety(page, server.resolvedUrls?.local[0] ?? ""),
   );
-  await timed("checkPerformanceDensity", () =>
-    checkPerformanceDensity(page, server.resolvedUrls?.local[0] ?? ""),
-  );
   await timed("checkCommandPalette", () =>
     checkCommandPalette(page, server.resolvedUrls?.local[0] ?? ""),
   );
   await timed("checkNotificationFocus", () =>
     checkNotificationFocus(page, server.resolvedUrls?.local[0] ?? ""),
   );
+}
+async function runPaginas2(page: Page) {
   await timed("checkPrivacyGate", () =>
     checkPrivacyGate(page, server.resolvedUrls?.local[0] ?? "", evidence),
   );
@@ -401,18 +392,24 @@ async function runPaginas() {
   await timed("checkStudioCanvas", () =>
     checkStudioCanvas(page, server.resolvedUrls?.local[0] ?? "", evidence),
   );
+  await timed("checkStudioPlace", () =>
+    checkStudioPlace(page, server.resolvedUrls?.local[0] ?? "", evidence),
+  );
   await timed("checkStudioCatalogDrop", () =>
     checkStudioCatalogDrop(page, server.resolvedUrls?.local[0] ?? "", evidence),
   );
   await writeFile(
     resolve(evidence, "interactions.json"),
     JSON.stringify({
-      nestedSelect: true,
-      sliderKeyboardFocus: true,
-      virtualTable: true,
-      menuKeyboard: true,
-      commandPalette: true,
-      toast: true,
+      // La segunda mitad sola no ha pasado por el specimen.
+      ...(parte !== "paginas-2" && {
+        nestedSelect: true,
+        sliderKeyboardFocus: true,
+        virtualTable: true,
+        menuKeyboard: true,
+        commandPalette: true,
+        toast: true,
+      }),
       privacyGate: true,
       accessGate: true,
       onboarding: true,

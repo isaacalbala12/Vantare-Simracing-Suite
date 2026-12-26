@@ -50,19 +50,19 @@ const blockedText: Record<
   { text: string; transient: boolean }
 > = {
   unavailable: {
-    text: "No se pudo verificar la política de acceso",
+    text: "No se ha podido comprobar tu acceso",
     transient: true,
   },
   expired: {
-    text: "La credencial ha caducado; comprueba el acceso.",
+    text: "Hace falta volver a comprobar tu plan.",
     transient: true,
   },
   recovery: {
-    text: "Necesitas conexión para recuperar el acceso; comprueba el acceso o inicia sesión.",
+    text: "Conéctate a Internet para comprobar tu plan.",
     transient: true,
   },
   clockBehind: {
-    text: "El reloj está detrás de la frontera de seguridad guardada. Comprueba la fecha del equipo; puede ser necesario esperar antes de recuperar el acceso. La frontera guardada está fuera del rango de fechas.",
+    text: "La fecha de este PC va atrasada. Ponla en hora y vuelve a probar.",
     transient: false,
   },
   revoked: { text: "Acceso bloqueado", transient: false },
@@ -72,10 +72,10 @@ const blockedText: Record<
   },
 };
 export const accountMessages = {
-  renewed: "Derechos verificados y guardados por el núcleo", // services/src/app.rs:158
-  unverified: "No se pudo verificar la política de acceso", // AccessState::Unavailable
-  deviceFreed: "Dispositivo liberado; solicite una credencial nueva", // app.rs:229
-  deviceLimit: "límite de dispositivos", // services/src/error.rs:62 (renovación, 409 device_limit)
+  renewed: "Acceso comprobado", // services/src/app.rs:158
+  unverified: "No se ha podido comprobar tu acceso", // AccessState::Unavailable
+  deviceFreed: "Tu cuenta ya no está en el otro equipo", // app.rs:229
+  deviceLimit: "Tu cuenta está en otro equipo", // internal/services/error.go (renovación, 409 device_limit)
   resetFailed: "No se pudo completar el acceso. Inténtalo de nuevo.", // account/mod.rs failed(): rate_limit del reinicio
   loggedOut: "Sesión cerrada en este dispositivo", // app.rs:827
   purchaseExpired:
@@ -116,6 +116,16 @@ export const liveAccountScenes = [
   "cuenta-compra-completada",
   "cuenta-compra-expira",
   "cuenta-limite-dispositivos",
+  "cuenta-equipo-espera",
+  "cuenta-gratis",
+  "cuenta-pro",
+  "cuenta-largo",
+  "cuenta-sin-foto",
+  "cuenta-servidor-sin",
+  "cuenta-a-medias",
+  "cuenta-nube-falla",
+  "cuenta-piloto-vacio",
+  "cuenta-borrado-cortado",
   "acceso-navegador-completa",
   "acceso-correo-verificado",
   ...Object.keys(blockedScenes),
@@ -138,6 +148,13 @@ export function initialPolicy(
   if (blocked)
     return { state: blocked, grant: pro, term: noTerm, renews: true };
   switch (scene) {
+    case "cuenta-largo":
+    case "cuenta-sin-foto":
+    case "cuenta-servidor-sin":
+    case "cuenta-a-medias":
+    case "cuenta-nube-falla":
+    case "cuenta-piloto-vacio":
+    case "cuenta-borrado-cortado":
     case "cuenta-tester":
       return { state: "active", grant: tester, term: testerTerm, renews: true };
     case "cuenta-tester-caduca":
@@ -174,6 +191,10 @@ export function initialPolicy(
       return { state: "none", grant: noGrant, term: noTerm, renews: false };
     case "cuenta-transicion":
       return { state: "none", grant: tester, term: testerTerm, renews: true };
+    case "cuenta-gratis":
+    case "cuenta-pro":
+      return { state: "active", grant: pro, term: noTerm, renews: true };
+    case "cuenta-equipo-espera":
     case "cuenta-limite-dispositivos":
       return {
         state: "none",

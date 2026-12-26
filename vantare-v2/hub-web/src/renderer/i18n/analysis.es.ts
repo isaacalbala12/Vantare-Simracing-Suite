@@ -18,14 +18,11 @@ export const analysisText = {
   title: "Análisis",
   recordings: "Grabaciones",
   laps: "Vueltas",
-  openFirst: "Abre una grabación para ver sus vueltas",
   today: "Hoy",
   yesterday: "Ayer",
   week: "Esta semana",
   older: "Antes",
   open: "Abrir",
-  map: "Mapa · Próximamente",
-  intro: "Tus sesiones grabadas en este PC. Abre una para ver sus vueltas.",
   track: "Circuito sin identificar",
   car: "Coche sin identificar",
   moreSessions: (count: number) =>
@@ -44,11 +41,41 @@ export const analysisText = {
   closingPosition: (position: number) =>
     `Posición al cerrar la sesión: ${position}`,
   dash: "—",
-  search: "Buscar circuito o coche…",
+  search: "Circuito, coche o sesión",
   clear: "Borrar búsqueda",
   noResults: "Ninguna grabación coincide con la búsqueda",
   date: "Fecha",
-  vehicle: "Circuito y coche",
+  when2: "Cuándo",
+  vehicle: "Coche",
+  session: "Sesión",
+  see: "Ver vueltas",
+  seeRecording: (name: string) => `Ver vueltas: ${name}`,
+  recordingsCount: (count: number) =>
+    count === 1 ? "1 grabación" : `${count} grabaciones`,
+  used: (size: string) => `Ocupan ${size}.`,
+  incompleteShort: "Se cortó antes de acabar; lo grabado vale",
+  unreadableShort: "El archivo parece dañado",
+  incompatibleShort: "Actualiza Vantare para abrirla",
+  goHome: "Ir a Inicio",
+  twoLaps: "Con dos vueltas ya puedes ver dónde pierdes tiempo.",
+  pick: "Elegir grabación",
+  all: "Todas las grabaciones",
+  data: "Ver datos",
+  dataTitle: "Datos de la grabación",
+  close: "Cerrar",
+  liveNow: "Se está grabando ahora",
+  noReadable: "Aún no hay ninguna grabación que abrir",
+  noReadableHelp:
+    "Podrás verla en cuanto salgas de la sesión o cierres el juego.",
+  noLaps: "Esta grabación no tiene vueltas",
+  needTwo: "Hace falta otra vuelta para comparar",
+  needTwoHelp: "Elige como A y B dos vueltas completas de esta grabación.",
+  ideal: "Con tus mejores sectores",
+  lapsTitle: "Vueltas",
+  bestShort: (time: string) => `mejor ${time}`,
+  yourBest: "mejor vuelta",
+  sessionColumn: "Vueltas",
+
   best: "Mejor vuelta",
   size: "Tamaño",
   state: "Estado",
@@ -75,6 +102,7 @@ export const analysisText = {
   lostValue: (part: keyof typeof lostPart, cause?: keyof typeof lostCause) =>
     cause ? `${lostPart[part]} ${lostCause[cause]}` : lostPart[part],
   locked: "Abierta por otro programa",
+  closing: "Se está terminando de guardar",
   incompatible: "De otra versión",
   unreadable: "No se puede leer",
   recording: "Grabando ahora",
@@ -90,16 +118,13 @@ export const analysisText = {
   steps: "Sales a pista → se graba sola → al terminar la abres aquí.",
   loading: "Buscando grabaciones…",
   opening: "Leyendo vueltas…",
-  openingHelp:
-    "Con grabaciones largas puede tardar unos segundos. Puedes seguir usando el resto de Vantare.",
+  openingHelp: "Puede tardar unos segundos.",
   cancel: "Cancelar",
   retry: "Volver a intentar",
   back: "Volver a la lista",
   off: "La grabación automática está apagada",
   offHelp:
-    "Actívala en Ajustes para que Vantare guarde tus vueltas al salir a pista. Todo se guarda solo en tu PC.",
-  offExisting:
-    "No se guardan sesiones nuevas. Tus grabaciones anteriores siguen aquí.",
+    "Enciéndela para que Vantare guarde tus vueltas al salir a pista. Todo se guarda solo en tu PC.",
   settings: "Activar en Ajustes",
   denied: "Análisis no está incluido en tu acceso",
   deniedHelp:
@@ -110,7 +135,9 @@ export const analysisText = {
     "Análisis necesita tu cuenta de Vantare verificada. Tus grabaciones siguen guardadas en este PC.",
   recordingTitle: "Esta sesión se está grabando ahora",
   recordingHelp:
-    "Podrás abrirla en cuanto salgas de pista o cierres el juego. Mientras tanto, puedes ver las grabaciones anteriores.",
+    "Podrás abrirla en cuanto salgas de la sesión o cierres el juego. Mientras tanto, puedes ver las grabaciones anteriores.",
+  closingTitle: "Se está terminando de guardar",
+  closingHelp: "Se abrirá sola en unos segundos.",
   lockedTitle: "Otro programa tiene abierta esta grabación",
   lockedHelp:
     "Cierra el programa que la está usando (por ejemplo, una copia de seguridad) y vuelve a intentarlo.",
@@ -145,7 +172,7 @@ export const analysisText = {
   speed: "Velocidad km/h",
   throttle: "Acelerador %",
   brake: "Freno %",
-  data: "Datos",
+  dataColumn: "Datos",
   incomplete: "Incompleta",
   gap: "Con huecos",
   unsealed: "Sin cerrar",
@@ -186,9 +213,9 @@ export const analysisText = {
   lapNumber: (lap: number) => `vuelta ${lap}`,
   meanHelp: (count: number) => `de ${count} vueltas completas`,
   lapCounts: (complete: number, gaps: number, without: number) =>
-    `${complete} completas · ${gaps} con huecos · ${without} sin tiempo`,
+    `${complete} completas, ${gaps} con huecos, ${without} sin tiempo`,
   chartHelp: (lap: number) =>
-    `segundos más lenta que la vuelta ${lap} · sin barra = vuelta sin tiempo`,
+    `segundos más lenta que la vuelta ${lap}; sin barra = vuelta sin tiempo`,
   recordingGroup: "Grabación de vueltas",
   record: "Grabar mis vueltas",
   recordHelp:
@@ -230,12 +257,14 @@ export function sectorTime(ms: number) {
 }
 /** Diferencia de sector con signo y tres decimales: `+0.184 s`. */
 export const sectorDelta = (ms: number) =>
-  `${ms < 0 ? "−" : ms > 0 ? "+" : ""}${(Math.abs(ms) / 1000).toFixed(3)} s`;
+  `${ms < 0 ? "−" : ms > 0 ? "+" : ""}${comma(Math.abs(ms) / 1000, 3)} s`;
+export const comma = (n: number, places: number) =>
+  n.toFixed(places).replace(".", ",");
 export const decimal = (n: number) =>
   n.toLocaleString("es-ES", { maximumFractionDigits: 1 });
 export const size = (bytes: number) => `${decimal(bytes / 1_000_000)} MB`;
 export const deltaTime = (ms: number) =>
-  `≈${ms >= 0 ? "+" : ""}${(ms / 1000).toFixed(1)}`;
+  `≈${ms >= 0 ? "+" : ""}${comma(ms / 1000, 1)}`;
 export const percentage = (value: number) => `${decimal(value * 100)} %`;
 export const date = (ms: number, timeZone = recordingZone()) =>
   new Date(ms).toLocaleString("es-ES", {

@@ -35,7 +35,7 @@ async function sidebar(page: Page, expanded: boolean) {
       ),
     };
   });
-  assert.equal(bounds.width, expanded ? 272 : 76);
+  assert.equal(bounds.width, expanded ? 212 : 56);
   assert.equal(
     bounds.columnLeft,
     bounds.width,

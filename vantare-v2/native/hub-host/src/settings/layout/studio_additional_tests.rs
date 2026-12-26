@@ -7,7 +7,7 @@ use serde_json::json;
 #[test]
 fn all_48_controls_match_native_vectors_with_one_write_and_undo() {
     let vectors = cases::vectors();
-    assert_eq!(vectors.len(), 52);
+    assert_eq!(vectors.len(), 51);
     for case in vectors {
         let (_root, layout_path, _) = fixture();
         let mut document = layout(&layout_path);

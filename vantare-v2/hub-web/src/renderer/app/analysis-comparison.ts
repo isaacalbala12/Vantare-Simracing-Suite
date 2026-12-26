@@ -11,16 +11,10 @@ export const timedLaps = (laps: AnalysisLap[]) =>
   laps
     .filter((lap) => validLapTime(lap) !== null)
     .sort((a, b) => (validLapTime(a) ?? 0) - (validLapTime(b) ?? 0));
+/** Al abrir ya vienen comparadas la segunda mejor (A) y la mejor (B). */
 export function initialPair(laps: AnalysisLap[]): Pair {
-  const timed = timedLaps(laps);
-  return {
-    a: laps
-      .filter(
-        (lap) => validLapTime(lap) !== null && lap.index !== timed[0]?.index,
-      )
-      .at(-1)?.index,
-    b: timed.length > 1 ? timed[0].index : undefined,
-  };
+  const [best, second] = timedLaps(laps);
+  return second ? { a: second.index, b: best.index } : {};
 }
 export function commonRanges(data: Compared) {
   let ranges = [data.distanceRange];
@@ -144,7 +138,7 @@ export function comparisonAxis(
     gaps,
   };
 }
-export function biggestChanges(data: Compared) {
+export function biggestChanges(data: Compared, limit = 3) {
   const points = data.delta ?? [];
   const candidates = new Set<number>();
   // Extremes of a 250 m difference lie near its piecewise-linear breakpoints.
@@ -184,5 +178,11 @@ export function biggestChanges(data: Compared) {
         ? a.from - b.from
         : Math.abs(b.delta) - Math.abs(a.delta),
     )
-    .slice(0, 3);
+    .slice(0, limit);
+}
+/** El tramo de 250 m donde A pierde más, o nada si no pierde en ninguno. */
+export function worstLoss(data: Compared) {
+  return biggestChanges(data, Number.POSITIVE_INFINITY)
+    .filter((range) => range.delta > 0)
+    .sort((a, b) => b.delta - a.delta)[0];
 }

@@ -12,6 +12,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import fixture from "../fixtures/calendar-demo.json";
 import type { CalendarView } from "../src/contract/generated/calendar";
 import { calendarDefaultAlerts } from "../src/contract/generated/calendar";
+import { UiProvider } from "../src/renderer/app/UiState";
 import CalendarEntry from "../src/renderer/screens/calendar/entry";
 import { clock } from "../src/renderer/ui/calendarDate";
 import {
@@ -126,13 +127,14 @@ vi.mock("../src/renderer/app/SectionChrome", () => ({
   ),
   SectionPanel: ({ children }: { children: ReactNode }) => children,
 }));
-vi.mock("../src/renderer/ui/CalendarFrame", () => ({
-  CalendarFrame: ({
-    children,
+vi.mock("../src/renderer/app/Race", () => ({
+  useRace: () => ({ next: undefined, choose: vi.fn(), start: vi.fn() }),
+}));
+vi.mock("../src/renderer/ui/calendar/HeadActions", () => ({
+  HeadActions: ({
     onAlerts,
     onExport,
   }: {
-    children: ReactNode;
     onAlerts: () => void;
     onExport: () => void;
   }) => (
@@ -143,46 +145,34 @@ vi.mock("../src/renderer/ui/CalendarFrame", () => ({
       <button type="button" onClick={onExport}>
         Exportar ICS
       </button>
-      {children}
     </>
   ),
 }));
-vi.mock("../src/renderer/ui/CalendarRail", () => ({
-  CalendarRail: () => null,
-}));
-vi.mock("../src/renderer/ui/CalendarLiveView", () => ({
-  CalendarLiveView: ({
-    onSerie,
-    onDetail,
-  }: {
-    onSerie: (id: string) => void;
-    onDetail?: (id: string) => void;
-  }) => (
-    <>
-      <button
-        type="button"
-        data-calendar-series={fixture.series[0].id}
-        onClick={() => onSerie(fixture.series[0].id)}
-      >
-        Open daily
-      </button>
-      <button type="button" onClick={() => onDetail?.(fixture.series[0].id)}>
-        Ficha
-      </button>
-    </>
+vi.mock("../src/renderer/ui/calendar/Upcoming", () => ({
+  noFilters: { only: "all", tier: "all", vehicle: "all", query: "" },
+  Upcoming: ({ onSelect }: { onSelect: (id: string, at?: number) => void }) => (
+    <button type="button" onClick={() => onSelect(fixture.series[0].id)}>
+      Elegir serie
+    </button>
   ),
 }));
-vi.mock("../src/renderer/ui/CalendarEventsView", () => ({
-  CalendarEventsView: ({ onSerie }: { onSerie: (id: string) => void }) => (
+vi.mock("../src/renderer/ui/calendar/Events", () => ({
+  Events: ({ onSeries }: { onSeries: (id: string) => void }) => (
     <button
       type="button"
       data-calendar-series={fixture.series[0].id}
-      onClick={() => onSerie(fixture.series[0].id)}
+      onClick={() => onSeries(fixture.series[0].id)}
     >
       Open event
     </button>
   ),
 }));
+/** La página de la serie se abre desde la ficha. */
+const openSeries = () => {
+  const button = screen.getByRole("button", { name: "Ver toda la semana" });
+  button.focus();
+  fireEvent.click(button);
+};
 beforeEach(() => {
   const from = Date.parse(fixture.validFrom);
   model.now = from + 12 * 3600_000;
@@ -217,9 +207,13 @@ beforeEach(() => {
   model.alertsState = "ready";
 });
 afterEach(cleanup);
-it("uses the last checked stamp and restores focus to the source series on return", () => {
-  render(<CalendarEntry />);
-  fireEvent.click(screen.getByRole("button", { name: "Open daily" }));
+it("uses the last checked stamp and returns to the ficha from the series", () => {
+  render(
+    <UiProvider>
+      <CalendarEntry />
+    </UiProvider>,
+  );
+  openSeries();
   expect(document.activeElement).toBe(
     screen.getByRole("heading", { name: fixture.series[0].name }),
   );
@@ -233,94 +227,71 @@ it("uses the last checked stamp and restores focus to the source series on retur
   fireEvent.click(
     screen.getAllByRole("button", { name: "Próximas" }).at(-1) as HTMLElement,
   );
-  expect(document.activeElement).toBe(
-    screen.getByRole("button", { name: "Open daily" }),
-  );
+  expect(
+    screen.getByRole("button", { name: "Ver toda la semana" }),
+  ).toBeTruthy();
 });
 it("returns to Events without its count and routes the missing-series fallback to Upcoming", () => {
-  const result = render(<CalendarEntry />);
+  const result = render(
+    <UiProvider>
+      <CalendarEntry />
+    </UiProvider>,
+  );
   fireEvent.click(screen.getByRole("button", { name: /Eventos/u }));
   fireEvent.click(screen.getByRole("button", { name: "Open event" }));
-  expect(screen.getByRole("button", { name: "Eventos" })).toBeTruthy();
+  expect(screen.getAllByRole("button", { name: "Eventos" })).toHaveLength(2);
   model.view = {
     ...(model.view as CalendarView),
     official: { ...fixture, series: fixture.series.slice(1) },
   };
-  result.rerender(<CalendarEntry />);
+  result.rerender(
+    <UiProvider>
+      <CalendarEntry />
+    </UiProvider>,
+  );
   fireEvent.click(screen.getByRole("button", { name: "Volver" }));
-  expect(screen.getByRole("button", { name: "Open daily" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Elegir serie" })).toBeTruthy();
 });
 it("shows a history failure with an explicit retry inside the series page", () => {
   model.failure = "busy";
-  render(<CalendarEntry />);
-  fireEvent.click(screen.getByRole("button", { name: "Open daily" }));
+  render(
+    <UiProvider>
+      <CalendarEntry />
+    </UiProvider>,
+  );
+  openSeries();
   expect(screen.getByRole("alert")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Reintentar" }));
   expect(model.reload).toHaveBeenCalledOnce();
 });
 
-it("navigates from the real drawer to its series and gives focus to the title", () => {
+it("shows in the ficha the departure picked on the series page", () => {
   render(
     <TooltipProvider>
-      <CalendarEntry />
+      <UiProvider>
+        <CalendarEntry />
+      </UiProvider>
     </TooltipProvider>,
   );
-  fireEvent.click(screen.getByRole("button", { name: "Ficha" }));
-  expect(screen.getByRole("dialog")).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Ver serie" }));
-  expect(screen.queryByRole("dialog")).toBeNull();
-  expect(document.activeElement).toBe(
-    screen.getByRole("heading", { name: fixture.series[0].name }),
-  );
-});
-
-it("clears the drawer on schedule expiry and never reopens it when a new publication arrives", async () => {
-  const content = () => (
-    <TooltipProvider>
-      <button type="button" role="tab" aria-selected="true">
-        Calendar fallback
-      </button>
-      <CalendarEntry />
-    </TooltipProvider>
-  );
-  const result = render(content());
-  const trigger = screen.getByRole("button", { name: "Ficha" });
-  trigger.focus();
-  fireEvent.click(trigger);
-  expect(screen.getByRole("dialog")).toBeTruthy();
-  const publication = model.view;
-  model.view = undefined;
-  result.rerender(content());
-  expect(screen.queryByRole("dialog")).toBeNull();
-  await vi.waitFor(() =>
-    expect(document.activeElement).toBe(
-      screen.getByRole("tab", { name: "Calendar fallback" }),
-    ),
-  );
-  model.view = publication;
-  result.rerender(content());
-  expect(screen.queryByRole("dialog")).toBeNull();
-});
-it("returns from a series departure drawer to the exact departure button", async () => {
-  render(
-    <TooltipProvider>
-      <CalendarEntry />
-    </TooltipProvider>,
-  );
-  fireEvent.click(screen.getByRole("button", { name: "Open daily" }));
-  const trigger = screen
+  openSeries();
+  const departure = screen
     .getAllByRole("button")
-    .find((node) => /^\d{2}:\d{2}$/.test(node.textContent ?? ""));
-  if (!trigger) throw new Error("series departure missing");
-  trigger.focus();
-  fireEvent.click(trigger);
-  fireEvent.click(screen.getByRole("button", { name: "Cerrar (Esc)" }));
-  await vi.waitFor(() => expect(document.activeElement).toBe(trigger));
+    .filter((node) => /^\d{2}:\d{2}$/.test(node.textContent ?? ""))[2];
+  if (!departure) throw new Error("series departure missing");
+  const hour = departure.textContent ?? "";
+  fireEvent.click(departure);
+  expect(
+    screen.getByRole("button", { name: hour, pressed: true }),
+  ).toBeTruthy();
 });
 
 it("connects the series band and global lead controls to typed alert intents", () => {
-  render(<CalendarEntry />);
-  fireEvent.click(screen.getByRole("button", { name: "Open daily" }));
+  render(
+    <UiProvider>
+      <CalendarEntry />
+    </UiProvider>,
+  );
+  openSeries();
   fireEvent.click(
     screen.getByRole("switch", { name: "Avisar por franja horaria" }),
   );
@@ -336,8 +307,12 @@ it("connects the series band and global lead controls to typed alert intents", (
 });
 it("keeps series alert controls read-only when the document cannot be saved", () => {
   model.canAlerts = false;
-  render(<CalendarEntry />);
-  fireEvent.click(screen.getByRole("button", { name: "Open daily" }));
+  render(
+    <UiProvider>
+      <CalendarEntry />
+    </UiProvider>,
+  );
+  openSeries();
   const toggle = screen.getByRole("switch", {
     name: "Avisar por franja horaria",
   });
@@ -348,15 +323,16 @@ it("keeps series alert controls read-only when the document cannot be saved", ()
   expect(model.alert).not.toHaveBeenCalled();
 });
 
-it("connects alert edits from the actual drawer to the same typed preferences", () => {
+it("connects alert edits from the ficha to the same typed preferences", () => {
   render(
     <TooltipProvider>
-      <CalendarEntry />
+      <UiProvider>
+        <CalendarEntry />
+      </UiProvider>
     </TooltipProvider>,
   );
-  fireEvent.click(screen.getByRole("button", { name: "Ficha" }));
   fireEvent.click(
-    screen.getByRole("switch", { name: "Avisar por franja horaria" }),
+    screen.getByRole("switch", { name: "Avisarme de esta serie" }),
   );
   expect(model.band).toHaveBeenCalledWith(fixture.series[0].id, {
     seriesId: fixture.series[0].id,
@@ -365,6 +341,7 @@ it("connects alert edits from the actual drawer to the same typed preferences", 
     days: "all",
     mode: "each",
   });
+  fireEvent.click(screen.getByRole("button", { name: "Franja" }));
   fireEvent.click(screen.getByRole("button", { name: "15′" }));
   expect(model.alert).toHaveBeenCalledWith({ kind: "lead", value: 15 });
 });
@@ -374,7 +351,9 @@ it("keeps unrelated UTC errors outside Avisos and explains its own conflict with
   model.preferenceIntent = "utc";
   const result = render(
     <TooltipProvider>
-      <CalendarEntry />
+      <UiProvider>
+        <CalendarEntry />
+      </UiProvider>
     </TooltipProvider>,
   );
   fireEvent.click(screen.getByRole("button", { name: /^Avisos\b/ }));
@@ -384,7 +363,9 @@ it("keeps unrelated UTC errors outside Avisos and explains its own conflict with
   model.preferenceIntent = "alerts";
   result.rerender(
     <TooltipProvider>
-      <CalendarEntry />
+      <UiProvider>
+        <CalendarEntry />
+      </UiProvider>
     </TooltipProvider>,
   );
   expect(within(dialog).getByRole("alert").textContent).toContain(
@@ -395,16 +376,15 @@ it("keeps unrelated UTC errors outside Avisos and explains its own conflict with
   ).toBeNull();
 });
 
-it("opens the ICS dialog from the real detail drawer and returns to it on cancel", async () => {
+it("opens the ICS dialog from the header and returns to it on cancel", async () => {
   render(
     <TooltipProvider>
-      <CalendarEntry />
+      <UiProvider>
+        <CalendarEntry />
+      </UiProvider>
     </TooltipProvider>,
   );
-  fireEvent.click(screen.getByRole("button", { name: "Ficha" }));
-  const trigger = screen.getByRole("button", {
-    name: "Añadir a mi calendario",
-  });
+  const trigger = screen.getByRole("button", { name: "Exportar ICS" });
   trigger.focus();
   fireEvent.click(trigger);
   expect(
@@ -420,7 +400,9 @@ it("opens the ICS dialog from the real detail drawer and returns to it on cancel
 it("blocks background switches until the active calendar dialog is closed", () => {
   render(
     <TooltipProvider>
-      <CalendarEntry />
+      <UiProvider>
+        <CalendarEntry />
+      </UiProvider>
     </TooltipProvider>,
   );
   fireEvent.click(screen.getByRole("button", { name: /^Avisos\b/ }));
@@ -468,7 +450,9 @@ it("keeps ICS open during export then closes it with a visible saved notice", as
     );
   render(
     <TooltipProvider>
-      <CalendarEntry />
+      <UiProvider>
+        <CalendarEntry />
+      </UiProvider>
       <ToastViewport closeLabel="Cerrar aviso" />
     </TooltipProvider>,
   );
@@ -522,7 +506,9 @@ it.each([true, false])(
       .mockResolvedValueOnce(prepared);
     render(
       <TooltipProvider>
-        <CalendarEntry />
+        <UiProvider>
+          <CalendarEntry />
+        </UiProvider>
         <ToastViewport closeLabel="Cerrar aviso" />
       </TooltipProvider>,
     );

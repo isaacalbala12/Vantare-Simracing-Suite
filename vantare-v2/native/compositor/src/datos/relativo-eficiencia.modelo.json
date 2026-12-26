@@ -1,0 +1,20 @@
+{
+  "modelo": "relativo-eficiencia/1",
+  "campos": {
+    "en_garaje": "bool", "pausa": "bool", "pausa_texto": "texto",
+    "hay_meta": "bool", "pista": "texto", "pista_viejo": "bool",
+    "insignia": "texto", "insignia_viejo": "bool",
+    "hay_estado": "bool", "estado": "texto", "mensaje": "texto",
+    "filas": { "lista": {
+      "id": "texto", "raya": "bool", "posicion": "texto", "dorsal": "texto", "piloto": "texto",
+      "posicion_larga": "bool", "con_vueltas": "bool", "vueltas": "texto", "gap": "texto", "mejor": "texto", "ultima": "texto",
+      "clase": { "enum": ["hyper", "lmp2", "lmp3", "gt3", "otra", "ninguna"] },
+      "resalte": { "enum": ["ninguno", "jugador", "gana", "pierde"] },
+      "jugador": "bool", "posicion_viejo": "bool", "gap_viejo": "bool", "mejor_viejo": "bool", "ultima_viejo": "bool"
+    } },
+    "hay_pie": "bool", "hay_celdas": "bool",
+    "celdas": { "lista": { "id": "texto", "etiqueta": "texto", "valor": "texto" } },
+    "hay_sesion": "bool", "sesion": "texto", "hay_aire": "bool", "aire": "texto",
+    "hay_temperatura": "bool", "temperatura": "texto", "hay_viento": "bool", "viento": "texto"
+  }
+}

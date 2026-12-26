@@ -42,8 +42,7 @@
   width: calc(16 * var(--ob-unit));
   height: calc(16 * var(--ob-unit));
 }
-.v-ob-mark svg,
-.v-ob-duration svg {
+.v-ob-mark svg {
   width: 100%;
   height: 100%;
 }
@@ -55,19 +54,6 @@
 }
 .v-ob-header-space {
   flex: 1;
-}
-.v-ob-duration {
-  display: flex;
-  align-items: center;
-  gap: calc(8 * var(--ob-unit));
-  color: var(--text-3);
-  font-size: calc(10.9 * var(--ob-unit));
-  font-weight: 600;
-  letter-spacing: calc(1.5 * var(--ob-unit));
-}
-.v-ob-duration > span:first-child {
-  width: calc(14 * var(--ob-unit));
-  height: calc(14 * var(--ob-unit));
 }
 .v-ob-body {
   display: flex;
@@ -93,7 +79,7 @@
 .v-ob-copy h1 {
   margin: 0;
   white-space: pre-line;
-  font-family: var(--font-display);
+  font-family: var(--font-sans);
   font-size: calc(76 * var(--ob-unit));
   line-height: 0.9;
   font-weight: 600;
@@ -128,24 +114,28 @@
   height: calc(52 * var(--ob-unit));
   min-height: 0;
   padding: 0 calc(26 * var(--ob-unit));
-  border: 1px solid var(--ob-c-3e3538);
-  border-radius: calc(10 * var(--ob-unit));
+  border: 1px solid transparent;
+  border-radius: var(--h-radius-key);
   background: var(--ob-c-121011);
   color: var(--text-1);
-  box-shadow: none;
+  box-shadow: var(--h-key);
   font-size: calc(16 * var(--ob-unit));
   font-weight: 600;
 }
+/* Junto a los botones de ventana, «Saltar» recibe el clic hasta las esquinas. */
+.v-onboarding .v-button.v-ob-skip {
+  border-radius: 6px;
+}
 .v-onboarding .v-ob-button--primary {
-  background: var(--ob-c-f3eeee);
-  border-color: var(--text-1);
-  color: var(--ob-c-1c1719);
+  background: var(--h-start);
+  color: var(--h-on-start);
+  box-shadow: var(--h-key-primary);
 }
 .v-onboarding .v-ob-skip {
   height: calc(36 * var(--ob-unit));
   padding: 0 calc(12 * var(--ob-unit));
   background: transparent;
-  border-color: transparent;
+  box-shadow: none;
 }
 .v-onboarding .v-ob-back,
 .v-onboarding .v-ob-next {
@@ -154,7 +144,7 @@
 .v-onboarding .v-ob-back {
   justify-content: flex-start;
   background: transparent;
-  border-color: transparent;
+  box-shadow: none;
   padding: 0 calc(16 * var(--ob-unit));
 }
 .v-ob-hidden {
@@ -167,8 +157,8 @@
   gap: calc(12 * var(--ob-unit));
 }
 .v-ob-next kbd {
-  background: var(--ob-c-ded9db);
-  color: var(--ob-c-1c1719);
+  background: color-mix(in srgb, black 22%, transparent);
+  color: inherit;
   border-radius: calc(4 * var(--ob-unit));
   padding: calc(4 * var(--ob-unit));
   font-family: var(--font-sans);
@@ -236,7 +226,6 @@
   color: var(--text-3);
   font-size: calc(9.6 * var(--ob-unit));
   font-weight: 700;
-  letter-spacing: calc(1.7 * var(--ob-unit));
 }
 .v-ob-assistant-label > span[aria-hidden="true"] {
   width: calc(7 * var(--ob-unit));
@@ -506,16 +495,6 @@
   justify-content: center;
   gap: calc(24 * var(--ob-unit));
 }
-.v-ob-watermark {
-  position: absolute;
-  top: calc(180 * var(--ob-unit));
-  color: var(--ob-raw-000000);
-  opacity: 0.15;
-  font-family: var(--font-display);
-  font-size: calc(300 * var(--ob-unit));
-  font-weight: 600;
-  line-height: 0.9;
-}
 .v-ob-art-caption {
   position: relative;
   padding: calc(8 * var(--ob-unit)) calc(14 * var(--ob-unit));
@@ -525,7 +504,6 @@
   background: color-mix(in srgb, var(--ob-raw-000000) 40%, transparent);
   font-size: calc(10.88 * var(--ob-unit));
   font-weight: 700;
-  letter-spacing: calc(1.08 * var(--ob-unit));
 }
 .v-ob-radar-art {
   display: flex;
@@ -663,20 +641,11 @@
 }
 .v-ob-kit-title {
   margin: 0;
-  font-family: var(--font-display);
+  font-family: var(--font-sans);
   font-size: calc(28 * var(--ob-unit));
   line-height: 1;
   font-weight: 600;
   color: var(--ob-raw-faf7f7);
-}
-.v-ob-kit-total {
-  padding: calc(6 * var(--ob-unit)) calc(9 * var(--ob-unit));
-  border: 1px solid color-mix(in srgb, var(--ob-raw-ffffff) 22%, transparent);
-  border-radius: calc(6 * var(--ob-unit));
-  background: color-mix(in srgb, var(--ob-raw-000000) 30%, transparent);
-  color: var(--ob-raw-ffffff);
-  font-size: calc(10 * var(--ob-unit));
-  font-weight: 700;
 }
 .v-ob-kit-screen {
   position: relative;
@@ -761,7 +730,7 @@
   background: var(--ob-c-121011);
 }
 .v-onboarding .v-ob-button--primary:is(:hover, :active):not(:disabled) {
-  background: var(--ob-c-f3eeee);
+  background: var(--h-start-hover);
 }
 .v-onboarding .v-ob-back:is(:hover, :active):not(:disabled),
 .v-onboarding .v-ob-skip:is(:hover, :active):not(:disabled) {
@@ -770,17 +739,6 @@
 .v-onboarding
   .v-ob-style[aria-pressed="true"]:is(:hover, :active):not(:disabled) {
   background: var(--ob-c-190d0e);
-}
-
-.v-ob-assistant-label .v-tracked-caps-letters {
-  gap: calc(1.7 * var(--ob-unit));
-}
-.v-ob-art-caption .v-tracked-caps-letters {
-  gap: calc(1.08 * var(--ob-unit));
-}
-
-.v-ob-duration .v-tracked-caps-letters {
-  gap: calc(1.5 * var(--ob-unit));
 }
 
 /* GPUI's hero shadow also shades these footer fills. Keep the action enabled. */
@@ -807,4 +765,13 @@
 }
 .v-ob-kit-widget > .v-widget-thumbnail[data-fallback="true"] {
   opacity: 1;
+}
+
+/* Pulsada o elegida, hundida como cualquier tecla. */
+.v-onboarding
+  .v-ob-button.v-button:is(:active, [aria-pressed="true"]):not(:disabled):not(
+    [aria-disabled="true"]
+  ) {
+  transform: translateY(2px);
+  box-shadow: var(--h-sink);
 }

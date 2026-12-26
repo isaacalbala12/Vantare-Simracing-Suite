@@ -156,7 +156,18 @@ export function ResidentInbox({
         scope="notice"
         modal={false}
         open={open}
-        onOpenChange={(value) => {
+        onOpenChange={(value, change) => {
+          // Enter o Espacio en un botón de la página llegan como un clic sin
+          // ratón: no es pulsar fuera, y cerrarse aquí le quitaba el foco.
+          if (
+            !value &&
+            change.reason === "outside-press" &&
+            change.event instanceof MouseEvent &&
+            change.event.detail === 0
+          ) {
+            change.cancel();
+            return;
+          }
           if (!value) setDismissed(identity);
         }}
       >

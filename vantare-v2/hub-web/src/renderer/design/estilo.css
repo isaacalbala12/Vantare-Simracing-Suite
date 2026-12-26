@@ -1,0 +1,349 @@
+/*
+ * Estilo de la maqueta A. Papeles que usan el armazón y `ui/kit`.
+ * Con el tema Vantare valen exactamente lo de la maqueta; con los otros ocho
+ * salen de sus propios colores (generated/tokens.css), así que los nueve temas,
+ * el contraste, la letra, el tamaño y la densidad siguen funcionando.
+ * Relieve sin brillo ni degradados: aquí se define y de aquí salen la tecla,
+ * lo hundido y la tarjeta levantada. `tokens.json` no se toca: es la
+ * exportación del Hub nativo y todavía la usan las secciones sin rehacer.
+ */
+:root {
+  /* letra */
+  --h-title: 20px;
+  --h-heading: 14px;
+  --h-body: 13px;
+  --h-control: 12.5px;
+  --h-small: 12px;
+  --h-tracking: -0.01em;
+  --h-figures: -0.035em;
+  /* medidas */
+  --h-topbar: 52px;
+  --h-rail: 70px;
+  /* 280 de la maqueta a 1440; a 1280 cede sitio al contenido. */
+  --h-menu: clamp(232px, calc(30vw - 152px), 280px);
+  --h-gutter: 24px;
+  --h-row: calc(46px * var(--density));
+  --h-row-s: calc(34px * var(--density));
+  --h-button: calc(36px * var(--density));
+  --h-button-s: calc(28px * var(--density));
+  --h-button-l: 44px;
+  --h-radius: 13px;
+  --h-radius-s: 10px;
+  --h-radius-l: 15px;
+  --h-radius-panel: 18px;
+  --h-radius-popup: 18px;
+  --h-radius-float: 22px;
+  --h-radius-pill: 999px;
+  /* tecla: la normal, y la pequeña en proporción */
+  --h-radius-key: 14px;
+  --h-radius-key-s: 10px;
+  /* la marca: arranque rápido y frenada suave */
+  --h-slide: cubic-bezier(0.2, 0.75, 0.25, 1);
+  /* movimiento: abrir 200, cerrar 120, grande 300; las pestañas, al instante */
+  --h-short: 120ms;
+  --h-medium: 200ms;
+  --h-long: 300ms;
+  --h-enter: cubic-bezier(0.215, 0.61, 0.355, 1);
+  --h-exit: cubic-bezier(0.55, 0.055, 0.675, 0.19);
+}
+[data-motion="reduced"] {
+  --h-short: 0ms;
+  --h-medium: 0ms;
+  --h-long: 0ms;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --h-short: 0ms;
+    --h-medium: 0ms;
+    --h-long: 0ms;
+  }
+}
+
+/* Papeles comunes a todos los temas. */
+[data-palette] {
+  --h-bg: var(--bg-window);
+  --h-text: var(--text-1);
+  --h-text-2: var(--text-caption);
+  --h-border: var(--line-2);
+  --h-border-strong: var(--line-3);
+  --h-hair: var(--line-1);
+  --h-accent: var(--accent-fill);
+  --h-accent-ink: var(--accent-bright);
+  /* Casi todos los acentos son claros: más oscuro, la letra blanca se lee. */
+  --h-start: color-mix(in srgb, var(--accent-fill) 64%, black);
+  --h-on-start: var(--text-on-accent);
+  --h-start-hover: color-mix(in srgb, var(--h-start) 92%, black);
+  /* Opción elegida del menú; el interruptor sigue el verde salvo en Vantare. */
+  --h-select: var(--h-start);
+  --h-on-select: var(--h-on-start);
+  --h-switch-on: var(--h-ok);
+  --h-focus: var(--text-1);
+  --h-key-primary-down: color-mix(in srgb, var(--h-start) 82%, black);
+  /* lo elegido en color (menú) se hunde sin perder el tono */
+  --h-sink-select:
+    inset 0 3px 7px color-mix(in srgb, black 55%, transparent),
+    inset 0 0 0 1px color-mix(in srgb, black 25%, transparent);
+}
+[data-palette][data-scheme="dark"] {
+  --h-side: var(--surface-1);
+  --h-panel: color-mix(in srgb, var(--bg-window) 45%, var(--surface-1));
+  --h-card: var(--surface-1);
+  --h-popover: var(--surface-2);
+  --h-muted: var(--surface-elevated);
+  --h-control-bg: color-mix(in srgb, white 8%, transparent);
+  --h-control-hover: color-mix(in srgb, white 11%, transparent);
+  --h-section: color-mix(in srgb, white 3.5%, transparent);
+  --h-row-hover: color-mix(in srgb, white 2.5%, transparent);
+  --h-ok: oklch(0.7 0.15 155);
+  --h-warn: oklch(0.82 0.16 78);
+  --h-shadow: 0 10px 30px color-mix(in srgb, black 35%, transparent);
+  --h-veil: color-mix(in srgb, black 55%, transparent);
+  /* la franja que se llena */
+  --h-fill-tint: 17%;
+  --h-fill: 34%;
+  --h-fill-icon: 54%;
+  --h-fill-ink: white;
+  /* relieve: la tecla sale del color de la tarjeta y de la letra del tema */
+  --h-key-bg: color-mix(in srgb, var(--h-text) 13%, var(--h-card));
+  --h-key-hover: color-mix(in srgb, var(--h-text) 18%, var(--h-card));
+  --h-key-down: color-mix(in srgb, black 28%, var(--h-card));
+  /* lo elegido sin color (tira de iconos): más hondo que el fondo */
+  --h-press: color-mix(in srgb, black 50%, var(--h-bg));
+  --h-well: color-mix(in srgb, black 30%, var(--h-card));
+  --h-key:
+    inset 0 1px 0 color-mix(in srgb, white 15%, transparent),
+    inset 0 -2px 0 color-mix(in srgb, black 38%, transparent),
+    0 0 0 1px color-mix(in srgb, black 50%, transparent),
+    0 2px 4px color-mix(in srgb, black 60%, transparent);
+  --h-key-primary:
+    inset 0 1px 0 color-mix(in srgb, white 20%, transparent),
+    inset 0 -2px 0 color-mix(in srgb, black 36%, transparent),
+    0 0 0 1px color-mix(in srgb, black 50%, transparent),
+    0 2px 4px color-mix(in srgb, black 60%, transparent);
+  --h-sink:
+    inset 0 3px 6px color-mix(in srgb, black 65%, transparent),
+    inset 0 0 0 1px color-mix(in srgb, black 50%, transparent),
+    0 1px 0 color-mix(in srgb, white 7%, transparent);
+  --h-lift:
+    inset 0 1px 0 color-mix(in srgb, white 9%, transparent),
+    0 0 0 1px color-mix(in srgb, black 60%, transparent),
+    0 8px 20px color-mix(in srgb, black 45%, transparent);
+}
+[data-palette][data-scheme="light"] {
+  --h-side: white;
+  --h-panel: color-mix(in srgb, var(--bg-window) 30%, white);
+  --h-card: white;
+  --h-popover: white;
+  --h-muted: color-mix(in srgb, var(--bg-window) 88%, black);
+  --h-control-bg: color-mix(in srgb, black 5.5%, transparent);
+  --h-control-hover: color-mix(in srgb, black 8%, transparent);
+  --h-section: color-mix(in srgb, black 3%, transparent);
+  --h-row-hover: color-mix(in srgb, black 2.2%, transparent);
+  --h-ok: oklch(0.52 0.14 155);
+  --h-warn: oklch(0.48 0.14 45);
+  --h-shadow: 0 10px 30px color-mix(in srgb, black 12%, transparent);
+  --h-veil: color-mix(in srgb, black 35%, transparent);
+  --h-fill-tint: 13%;
+  --h-fill: 30%;
+  --h-fill-icon: 38%;
+  --h-fill-ink: oklch(0.17 0.005 286);
+  --h-key-bg: color-mix(in srgb, var(--h-bg) 8%, white);
+  --h-key-hover: color-mix(in srgb, var(--h-bg) 45%, white);
+  --h-key-down: color-mix(in srgb, black 6%, var(--h-bg));
+  --h-press: color-mix(in srgb, black 8%, var(--h-bg));
+  --h-well: color-mix(in srgb, var(--h-bg) 35%, white);
+  --h-key:
+    inset 0 -2px 0 color-mix(in srgb, black 13%, transparent),
+    0 0 0 1px color-mix(in srgb, black 22%, transparent),
+    0 2px 3px color-mix(in srgb, black 18%, transparent);
+  --h-key-primary:
+    inset 0 1px 0 color-mix(in srgb, white 20%, transparent),
+    inset 0 -2px 0 color-mix(in srgb, black 32%, transparent),
+    0 2px 3px color-mix(in srgb, black 28%, transparent);
+  --h-sink:
+    inset 0 3px 5px color-mix(in srgb, black 18%, transparent),
+    inset 0 0 0 1px color-mix(in srgb, black 10%, transparent);
+  --h-lift:
+    0 0 0 1px color-mix(in srgb, black 11%, transparent),
+    0 4px 12px color-mix(in srgb, black 12%, transparent);
+}
+
+[data-palette="classic"] {
+  --h-start: var(--accent-fill);
+}
+
+/* Tema Vantare: los valores de la maqueta (`hub-cristal`, sin cristal). */
+[data-palette="vantare"] {
+  /* burdeos; al pasar, un tono más claro */
+  --h-start: oklch(0.445 0.1587 17.8);
+  --h-start-hover: oklch(0.4963 0.1717 15.7);
+  --h-on-start: white;
+  --h-switch-on: var(--h-start);
+}
+/* Lo elegido y las muestras del tema, también en burdeos. */
+[data-palette="vantare"][data-scheme] {
+  --selection: var(--h-accent);
+}
+[data-palette="vantare"][data-scheme]:is(.v-palette-orb, .v-ob-look-swatch) {
+  --accent: var(--h-start);
+}
+:root[data-palette="vantare"][data-scheme] .v-onboarding {
+  --accent: var(--h-start);
+  --ob-c-d80000: var(--h-start);
+  --ob-c-7a0b15: color-mix(in oklch, var(--h-start) 70%, black);
+}
+[data-palette="vantare"][data-scheme="dark"] {
+  --h-bg: oklch(0.2039 0.0025 248);
+  --h-side: oklch(0.2348 0.0041 264.5);
+  --h-panel: oklch(0.1583 0.0027 248);
+  --h-card: oklch(0.1959 0.0033 260);
+  --h-popover: oklch(0.2433 0.0041 264.5);
+  --h-muted: oklch(0.3305 0.004 264.5);
+  --h-text: oklch(0.9636 0.0027 106.4);
+  --h-text-2: oklch(0.69 0.004 264.5);
+  --h-border: color-mix(in srgb, white 7%, transparent);
+  --h-border-strong: color-mix(in srgb, white 14%, transparent);
+  --h-hair: color-mix(in srgb, white 7%, transparent);
+  --h-accent: oklch(0.577 0.2 18);
+  /* el burdeos como letra no se lee sobre negro: rosa */
+  --h-accent-ink: oklch(0.737 0.162 16.8);
+  --h-key-bg: oklch(0.33 0.009 268);
+  --h-key-hover: oklch(0.372 0.01 270);
+  --h-key-down: oklch(0.196 0.004 264);
+  --h-well: oklch(0.187 0.004 264);
+}
+[data-palette="vantare"][data-scheme="light"] {
+  --h-bg: oklch(0.945 0.002 106);
+  --h-side: oklch(0.985 0.001 106);
+  --h-panel: oklch(0.991 0.001 106);
+  --h-muted: oklch(0.895 0.003 90);
+  --h-text: oklch(0.235 0.003 90);
+  --h-text-2: oklch(0.465 0.005 90);
+  --h-border: color-mix(in srgb, black 8.5%, transparent);
+  --h-border-strong: color-mix(in srgb, black 12%, transparent);
+  --h-hair: color-mix(in srgb, black 6.5%, transparent);
+  --h-accent: oklch(0.496 0.17 16);
+  --h-accent-ink: oklch(0.445 0.159 17.8);
+  --h-key-bg: oklch(0.988 0.002 106);
+  --h-key-hover: oklch(0.952 0.004 95);
+  --h-key-down: oklch(0.894 0.006 95);
+  --h-well: oklch(0.965 0.003 84);
+}
+
+/*
+ * Las secciones sin rehacer pintan con los nombres antiguos. Dentro del
+ * armazón, el tema Vantare les da los grises de la maqueta para que no
+ * parezcan otro programa. En hsl: hay código y pruebas que leen el color como
+ * rgb. Se borra cuando no quede ninguna.
+ */
+/* Lo antiguo pinta con los acentos de sus tokens: burdeos también. */
+[data-palette="vantare"]
+  :is(.v-shell-column, .v-popup, .v-place, .v-dialog, .v-calendar) {
+  --accent: var(--h-start);
+  --accent-fill: var(--h-start);
+  --accent-bright: var(--h-accent-ink);
+  --accent-tint: color-mix(in srgb, var(--h-start) 24%, transparent);
+  --text-on-accent: white;
+  --grad-button: linear-gradient(var(--h-start), var(--h-start));
+  --grad-button-hover: linear-gradient(
+    var(--h-start-hover),
+    var(--h-start-hover)
+  );
+  --grad-brand: var(--grad-button);
+}
+[data-palette="vantare"][data-scheme="dark"]
+  :is(.v-shell-column, .v-popup, .v-place, .v-dialog, .v-calendar.v-calendar) {
+  /* el fondo de las vistas previas, sin tinte rojizo */
+  --ill-ground: hsl(240 1.9% 7.5%);
+  --bg-base: hsl(240 3.3% 4.2%);
+  --surface-1: hsl(240 1.9% 9.4%);
+  --surface-2: hsl(240 1.6% 12.7%);
+  --surface-3: hsl(240 1.3% 16.6%);
+  --surface-elevated: hsl(240 1.2% 21.1%);
+  --grad-neo: linear-gradient(var(--surface-1), var(--surface-1));
+  --grad-nav-active: linear-gradient(
+    var(--surface-elevated),
+    var(--surface-elevated)
+  );
+}
+[data-palette="vantare"][data-scheme="light"]
+  :is(.v-shell-column, .v-popup, .v-place, .v-dialog, .v-calendar.v-calendar) {
+  /* el fondo de las vistas previas, sin tinte rojizo */
+  --ill-ground: hsl(59 2.8% 92%);
+  --bg-base: hsl(59 3.8% 96.1%);
+  --surface-1: white;
+  --surface-2: hsl(59 2.8% 94.6%);
+  --surface-3: hsl(59 3.2% 90.6%);
+  --surface-elevated: hsl(44 4.1% 86.1%);
+  --grad-neo: linear-gradient(var(--surface-1), var(--surface-1));
+  --grad-nav-active: linear-gradient(
+    var(--surface-elevated),
+    var(--surface-elevated)
+  );
+}
+
+/* Colores para distinguir cosas (clases de coche, lanzamiento). */
+:root {
+  --h-orange: oklch(0.7 0.14 50);
+  --h-blue: oklch(0.7 0.14 240);
+  --h-violet: oklch(0.7 0.14 300);
+  --h-pink: oklch(0.7 0.14 355);
+  --h-gray: oklch(0.7 0.02 286);
+}
+
+/* Barra de desplazamiento fina, la misma en todo el Hub. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--h-text-2) 55%, transparent)
+    transparent;
+}
+
+/* La marca de lo elegido (`ui/SlidingMark`): detrás de su grupo y sin tocarlo. */
+[data-slide] {
+  position: relative;
+  isolation: isolate;
+}
+.v-slide-mark {
+  position: absolute;
+  z-index: -1;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  border-radius: var(--h-radius-key-s);
+  background: var(--h-key-bg);
+  box-shadow: var(--h-key);
+  pointer-events: none;
+  visibility: hidden;
+}
+.v-slide-mark[data-on] {
+  visibility: visible;
+}
+.v-slide-mark[data-ready] {
+  transition:
+    transform var(--h-medium) var(--h-slide),
+    width var(--h-medium) var(--h-slide),
+    height var(--h-medium) var(--h-slide);
+}
+
+/* Bosque, Océano y Lirio en oscuro, con más color (maqueta de Ajustes). */
+[data-palette="grove"][data-scheme="dark"] {
+  --bg-window: oklch(0.2203 0.0301 160.8);
+  --surface-1: oklch(0.2872 0.0413 161.3);
+  --accent-fill: oklch(0.5209 0.1001 155.8);
+  --h-side: oklch(0.1812 0.0225 163.3);
+  --h-key-bg: oklch(0.3986 0.0655 158.6);
+}
+[data-palette="ocean"][data-scheme="dark"] {
+  --bg-window: oklch(0.2176 0.0336 240);
+  --surface-1: oklch(0.2849 0.0473 239.6);
+  --accent-fill: oklch(0.5287 0.096 233.5);
+  --h-side: oklch(0.1795 0.0267 239.5);
+  --h-key-bg: oklch(0.3911 0.0688 238.8);
+}
+[data-palette="iris"][data-scheme="dark"] {
+  --bg-window: oklch(0.1963 0.0546 294);
+  --surface-1: oklch(0.2545 0.0777 292.9);
+  --accent-fill: oklch(0.5314 0.1586 294.4);
+  --h-side: oklch(0.1594 0.0413 292.7);
+  --h-key-bg: oklch(0.351 0.1142 292.2);
+}

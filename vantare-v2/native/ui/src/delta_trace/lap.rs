@@ -55,13 +55,18 @@ mod tests {
     fn lost_or_missing_samples_cannot_bridge_a_gap() {
         let mut h = History::default();
         h.push(&photo(1, 1, 0.1));
-        h.push(&photo(3, 1, 0.2));
-        assert!(h.points[1].cut);
-        let mut s = photo(4, 1, 0.3);
+        // Un número que falta no es un corte; medio segundo sin fotos, sí.
+        h.push(&photo(3, 1, 0.15));
+        assert!(!h.points[1].cut);
+        let mut late = photo(4, 1, 0.2);
+        late.origin.received_at += std::time::Duration::from_millis(501);
+        h.push(&late);
+        assert!(h.points[2].cut);
+        let mut s = photo(5, 1, 0.3);
         s.state.player.as_mut().expect("jugador").delta_best_s = Quality::Unavailable;
         h.push(&s);
-        h.push(&photo(5, 1, 0.4));
-        assert!(h.points[2].cut);
+        h.push(&photo(6, 1, 0.4));
+        assert!(h.points[3].cut);
         s.state.source_state = SourceState::Lost;
         h.push(&s);
         assert!(h.points.is_empty());

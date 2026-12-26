@@ -5,9 +5,27 @@ import {
   reviewTicket,
 } from "../contract/launcher-review-bridge";
 
+import { obsChannel } from "../contract/obs-bridge";
+import { isPhotosRequest, photosChannel } from "../contract/photos-bridge";
+import {
+  type PlaceCommand,
+  type PlaceState,
+  placeChannel,
+  placeStateChannel,
+} from "../contract/place-bridge";
+import { isVersionRequest, versionChannel } from "../contract/version-bridge";
+
 let connecting = false;
 contextBridge.exposeInMainWorld("vantare", {
   platform: process.platform,
+  async photos(request: unknown) {
+    if (!isPhotosRequest(request)) return null;
+    return await ipcRenderer.invoke(photosChannel, request);
+  },
+  async version(request: unknown) {
+    if (!isVersionRequest(request)) return null;
+    return await ipcRenderer.invoke(versionChannel, request);
+  },
   async reviewTrust(...args: unknown[]) {
     const ticket = reviewTicket(args);
     if (!ticket) return "unavailable";
@@ -19,6 +37,19 @@ contextBridge.exposeInMainWorld("vantare", {
       // Only a reply from Main can confirm that the decision was sent.
       return "interrupted";
     }
+  },
+  obs() {
+    return ipcRenderer.invoke(obsChannel);
+  },
+  place(command: PlaceCommand) {
+    return ipcRenderer.invoke(placeChannel, command);
+  },
+  onPlace(receive: (state: PlaceState) => void) {
+    const listener = (_event: unknown, state: PlaceState) => receive(state);
+    ipcRenderer.on(placeStateChannel, listener);
+    return () => {
+      ipcRenderer.removeListener(placeStateChannel, listener);
+    };
   },
   viewport() {
     // Client area in DIP, excluding Windows' invisible resize frame. The visual

@@ -14,7 +14,7 @@
 }
 .v-ob-plans-heading h2 {
   margin: 0;
-  font-family: var(--font-display);
+  font-family: var(--font-sans);
   font-size: calc(30 * var(--ob-unit));
   line-height: 0.9;
   font-weight: 600;
@@ -51,7 +51,7 @@
 }
 .v-ob-plan-heading :is(h2, h3) {
   margin: 0;
-  font-family: var(--font-display);
+  font-family: var(--font-sans);
   font-size: calc(24 * var(--ob-unit));
   line-height: 0.9;
   font-weight: 600;

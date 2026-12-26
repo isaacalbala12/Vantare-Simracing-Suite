@@ -3,7 +3,8 @@ import { writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { Page } from "playwright-core";
 import { actionText } from "../src/renderer/i18n/launcher-actions.ts";
-import { calendarScenes } from "./visual-diff/calendar-scenes.ts";
+import { openCalendar } from "./calendar-steps.ts";
+import { openProfilesPanel } from "./nav.ts";
 import { launcherScenes } from "./visual-diff/launcher.ts";
 import { until } from "./wait-for.ts";
 
@@ -32,6 +33,7 @@ export async function checkProfileContextKeys(page: Page) {
         { capture: true, signal: abort.signal },
       );
   });
+  await openProfilesPanel(page);
   const card = page.locator(".v-launcher-profile").first();
   try {
     if (await page.getByRole("menu").count())
@@ -78,7 +80,8 @@ export async function checkProfileContextKeys(page: Page) {
 
 /** Runs in the existing Chromium web job, not jsdom, without any new server/dependency. */
 export async function openProfileRemovalWithKeyboard(page: Page) {
-  const card = page.locator(".v-launcher-profile").first();
+  // Las acciones del perfil a la vista salen de su «…».
+  const card = page.getByRole("button", { name: /^Más acciones de / });
   // Base UI queues the card's initial focus on a microtask plus an animation
   // frame, and that queued focus takes it back after a single focus() call.
   // Focus inside the observation so every attempt is checked against a
@@ -91,7 +94,8 @@ export async function openProfileRemovalWithKeyboard(page: Page) {
     5000,
     "profile card receives focus before opening its menu",
   );
-  await page.keyboard.press("Shift+F10");
+  // Enter, también con la pregunta del residente delante: no debe cerrarla.
+  await page.keyboard.press("Enter");
   const menu = page.getByRole("menu");
   await menu.waitFor();
   // ProfileCardActions.onOpenChangeComplete focuses this first item. Waiting
@@ -201,7 +205,6 @@ export async function checkDialogZoom(page: Page, base: string) {
     name: "Campo del diálogo",
     exact: true,
   });
-  const reset = page.locator(".v-zoom-reset");
   const writes = () =>
     page.evaluate(() => Reflect.get(window, "dialogZoomWrites") as number[]);
   const launches = () =>
@@ -224,9 +227,11 @@ export async function checkDialogZoom(page: Page, base: string) {
     );
   const settled = async (value: string) => {
     await until(
-      async () =>
-        (await reset.textContent()) === value &&
-        (await page.locator(".v-zoom").getAttribute("aria-busy")) !== "true",
+      () =>
+        page.evaluate(
+          (zoom) => document.documentElement.style.zoom === zoom,
+          String(Number.parseInt(value, 10) / 100),
+        ),
       5000,
       `zoom ${value} saved through Settings`,
     );
@@ -489,9 +494,14 @@ async function checkIsolatedDialogs(
     0,
     "Ctrl L sends no launch request",
   );
-  const rail = await page.locator(".v-context").getAttribute("class");
+  // Las secciones nuevas no tienen columna derecha: tampoco puede aparecer.
+  const rail = () =>
+    page.evaluate(
+      () => document.querySelector(".v-context")?.className ?? "sin columna",
+    );
+  const before = await rail();
   await page.keyboard.press("Control+Alt+b");
-  assert.equal(await page.locator(".v-context").getAttribute("class"), rail);
+  assert.equal(await rail(), before);
   await dialog.waitFor();
   await page.screenshot({
     path: resolve(evidence, "dialog-profile-safety.png"),
@@ -527,7 +537,7 @@ async function checkIsolatedDialogs(
   );
 
   await page.goto(`${base}?escena=visual-dark:calendar-launch-reference`);
-  await calendarScenes["calendario-proximas-contraida"].prepare(page);
+  await openCalendar(page);
   const calendarIntents = () =>
     page.evaluate(
       () =>
@@ -546,7 +556,7 @@ async function checkIsolatedDialogs(
             method === "calendar.launchCancel",
         ).length,
     );
-  await page.getByRole("button", { name: /Lanzar a las/u }).click();
+  await page.getByRole("button", { name: /^Abrir a las /u }).click();
   await until(
     async () => (await calendarIntents()) === 1,
     5000,
@@ -562,7 +572,7 @@ async function checkIsolatedDialogs(
   );
 
   await page.goto(`${base}?escena=visual-dark:ajustes-con-diseno`);
-  await page.locator('.v-search input[type="search"]').waitFor();
+  await page.locator(".v-ajustes").waitFor();
   await page.keyboard.press("Control+k");
   const search = page.getByRole("dialog").getByRole("combobox");
   await search.focus();

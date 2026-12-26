@@ -17,7 +17,9 @@ import {
 } from "../src/contract/generated/calendar";
 import { defaultWindowsNotifications } from "../src/contract/generated/settings";
 import { SectionChromeProvider } from "../src/renderer/app/SectionChrome";
+import { UiProvider } from "../src/renderer/app/UiState";
 import { calendarAlertsText as text } from "../src/renderer/i18n/calendarAlerts";
+import { detailDepartures } from "../src/renderer/screens/calendar/detail";
 import CalendarEntry from "../src/renderer/screens/calendar/entry";
 import { ToastProvider, TooltipProvider } from "../src/renderer/ui/Layers";
 
@@ -95,47 +97,32 @@ vi.mock("../src/renderer/screens/calendar/CalendarQARuns", () => ({
 vi.mock("../src/renderer/screens/calendar/CalendarHistory", () => ({
   useCalendarHistory: () => ({ reload: vi.fn() }),
 }));
-vi.mock("../src/renderer/ui/CalendarFrame", () => ({
-  CalendarFrame: ({
-    children,
-    onAlerts,
-  }: {
-    children: ReactNode;
-    onAlerts: () => void;
-  }) => (
-    <>
-      <button type="button" onClick={onAlerts}>
-        Avisos
-      </button>
-      {children}
-    </>
-  ),
-}));
-vi.mock("../src/renderer/ui/CalendarLiveView", () => ({
-  CalendarLiveView: ({
-    onSerie,
-    onDetail,
-    launchButtonRef,
-  }: {
-    onSerie: (id: string) => void;
-    onDetail: (id: string) => void;
-    launchButtonRef: import("react").Ref<HTMLButtonElement>;
-  }) => (
-    <>
-      {!api.hideLaunch && (
-        <button type="button" ref={launchButtonRef}>
-          Lanzar a las 20:00
-        </button>
-      )}
-      <button type="button" onClick={() => onSerie(fixture.series[0].id)}>
-        Open series
-      </button>
-      <button type="button" onClick={() => onDetail(fixture.series[0].id)}>
-        Open detail
-      </button>
-    </>
-  ),
-}));
+vi.mock("../src/renderer/app/Race", () => {
+  // La próxima carrera del armazón: la primera salida de la primera serie.
+  const at = () =>
+    detailDepartures(
+      fixture,
+      fixture.series[0],
+      Date.parse(fixture.validFrom) + 12 * 3600000,
+      10000,
+    )[0];
+  return {
+    useRace: () => ({
+      next: { series: { id: fixture.series[0].id }, at: at() },
+      program: api.hideLaunch
+        ? undefined
+        : {
+            at: Date.parse("2026-07-02T20:00:00Z"),
+            on: false,
+            toggle: vi.fn(),
+          },
+      choose: vi.fn(),
+      start: vi.fn(),
+    }),
+  };
+});
+const openSeries = () =>
+  fireEvent.click(screen.getByRole("button", { name: "Ver toda la semana" }));
 afterEach(() => {
   cleanup();
   api.request.mockReset();
@@ -153,7 +140,9 @@ function content() {
   return (
     <TooltipProvider>
       <SectionChromeProvider>
-        <CalendarEntry />
+        <UiProvider>
+          <CalendarEntry />
+        </UiProvider>
       </SectionChromeProvider>
     </TooltipProvider>
   );
@@ -181,7 +170,7 @@ it.each(["protected", "unavailable"] as const)(
     });
     render(content());
     await act(async () => {});
-    const trigger = screen.getByRole("button", { name: /^Avisos\b/ });
+    const trigger = screen.getByRole("button", { name: /^Configurar avisos/ });
     trigger.focus();
     fireEvent.click(trigger);
     expect(
@@ -199,7 +188,7 @@ it.each(["protected", "unavailable"] as const)(
     fireEvent.keyDown(dialog, { key: "Escape" });
     await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await vi.waitFor(() => expect(document.activeElement).toBe(trigger));
-    fireEvent.click(screen.getByRole("button", { name: "Open series" }));
+    openSeries();
     expect(screen.getByText(text[state])).toBeTruthy();
     expect(
       screen.queryByRole("switch", { name: "Avisar por franja horaria" }),
@@ -207,10 +196,9 @@ it.each(["protected", "unavailable"] as const)(
     fireEvent.click(
       screen.getAllByRole("button", { name: "Próximas" }).at(-1) as HTMLElement,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Open detail" }));
     expect(screen.getByText(text[state])).toBeTruthy();
     expect(
-      screen.queryByRole("switch", { name: "Avisar por franja horaria" }),
+      screen.queryByRole("switch", { name: "Avisarme de esta serie" }),
     ).toBeNull();
     expect(api.request.mock.calls.map(([request]) => request.method)).toEqual([
       "calendar.configLoad",
@@ -242,7 +230,7 @@ it.each([true, false])(
     );
     render(content());
     await act(async () => {});
-    fireEvent.click(screen.getByRole("button", { name: /^Avisos\b/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Configurar avisos/ }));
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: text.test }));
     });
@@ -286,7 +274,7 @@ it("persists desktop channels with the observed revision and blocks duplicate wr
   );
   render(content());
   await act(async () => {});
-  fireEvent.click(screen.getByRole("button", { name: /^Avisos\b/ }));
+  fireEvent.click(screen.getByRole("button", { name: /^Configurar avisos/ }));
   await vi.waitFor(() =>
     expect(document.activeElement).toBe(
       screen.getByRole("button", { name: text.close }),
@@ -420,7 +408,7 @@ it.each([false, true])(
     expect(week.getAttribute("aria-checked")).toBe("true");
     expect(week.getAttribute("aria-disabled")).toBe("true");
     fireEvent.click(week);
-    fireEvent.click(screen.getByRole("button", { name: /^Avisos\b/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Configurar avisos/ }));
     await act(async () => {});
     for (const label of [text.windows, text.sound]) {
       const channel = screen.getByRole("checkbox", { name: label });
@@ -475,7 +463,7 @@ it.each(["loading", "error"] as const)(
     });
     render(content());
     await act(async () => {});
-    fireEvent.click(screen.getByRole("button", { name: /^Avisos\b/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Configurar avisos/ }));
     await act(async () => {});
     expect(
       screen.getAllByText(
@@ -484,7 +472,6 @@ it.each(["loading", "error"] as const)(
     ).toBeGreaterThan(0);
     if (state === "error")
       expect(screen.queryByText(text.windowsLoading)).toBeNull();
-    expect(screen.queryByText(text.deliveryScope)).toBeNull();
     expect(screen.queryByText(text.sample)).toBeNull();
     expect(api.noticeAllowed).toHaveBeenLastCalledWith(false);
   },
@@ -505,11 +492,10 @@ it("gates noticeTest at the entry while General is off and re-enables it live", 
   });
   const ui = render(content());
   await act(async () => {});
-  fireEvent.click(screen.getByRole("button", { name: /^Avisos\b/ }));
+  fireEvent.click(screen.getByRole("button", { name: /^Configurar avisos/ }));
   await act(async () => {});
   expect(api.noticeAllowed).toHaveBeenLastCalledWith(false);
   expect(screen.queryByText(text.sample)).toBeNull();
-  expect(screen.queryByText(text.deliveryScope)).toBeNull();
   api.toasts = true;
   ui.rerender(content());
   expect(api.noticeAllowed).toHaveBeenLastCalledWith(true);
@@ -581,7 +567,7 @@ it("deactivation waits for a fresh config and saves false with that revision", a
   });
   render(content());
   await act(async () => {});
-  fireEvent.click(screen.getByRole("button", { name: /^Avisos\b/ }));
+  fireEvent.click(screen.getByRole("button", { name: /^Configurar avisos/ }));
   await act(async () =>
     fireEvent.click(
       screen.getByRole("switch", { name: /Lanzar .* autom\u00e1ticamente/u }),
@@ -618,7 +604,7 @@ it("canceling a scheduled launch restores focus to the timing button", async () 
   cancel.focus();
   await act(async () => fireEvent.click(cancel));
   expect(document.activeElement).toBe(
-    screen.getByRole("button", { name: "Lanzar a las 20:00" }),
+    screen.getByRole("button", { name: "Abrir a las 20:00" }),
   );
 });
 
@@ -633,7 +619,7 @@ it("warns instead of silently ignoring deactivation when the fresh alerts revisi
   }));
   render(content());
   await act(async () => {});
-  fireEvent.click(screen.getByRole("button", { name: /^Avisos\b/ }));
+  fireEvent.click(screen.getByRole("button", { name: /^Configurar avisos/ }));
   await act(async () =>
     fireEvent.click(
       screen.getByRole("switch", { name: /Lanzar .* autom\u00e1ticamente/u }),
@@ -660,7 +646,7 @@ it("does not defer focus indefinitely when the real timing button has unmounted"
   });
   const ui = render(content());
   await act(async () => {});
-  const timing = screen.getByRole("button", { name: "Lanzar a las 20:00" });
+  const timing = screen.getByRole("button", { name: "Abrir a las 20:00" });
   fireEvent.click(
     screen.getByRole("button", { name: "Cancelar lanzamiento puntual" }),
   );
@@ -697,7 +683,7 @@ it("a new installation can use Windows alerts without an off-in-General warning"
   });
   render(content());
   await act(async () => {});
-  fireEvent.click(screen.getByRole("button", { name: /^Avisos\b/ }));
+  fireEvent.click(screen.getByRole("button", { name: /^Configurar avisos/ }));
   await act(async () => {});
   expect(screen.queryByText(text.windowsDisabled)).toBeNull();
   expect(

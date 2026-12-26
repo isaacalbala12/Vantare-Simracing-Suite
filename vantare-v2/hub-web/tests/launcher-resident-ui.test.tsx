@@ -78,7 +78,7 @@ describe("resident decisions are read-only", () => {
       ?.split(" ")
       .map((id) => document.getElementById(id)?.textContent);
     expect(notes).toContain(
-      "El residente actual no permite responder desde este Hub.",
+      "Esta versión de Vantare no permite responder desde aquí.",
     );
     for (const [label, handler] of [
       ["Minimizar", minimize],
@@ -125,7 +125,7 @@ describe("resident decisions are read-only", () => {
   it("removes stale decisions and displays only a closed error state", () => {
     const mounted = mount({ ...view, error: true, decision: null });
     expect(
-      screen.getByText("El residente ha informado de un error."),
+      screen.getByText("Vantare ha tenido un error al lanzar."),
     ).toBeTruthy();
     mounted.rerender(
       <CSPProvider disableStyleElements>
@@ -144,7 +144,7 @@ describe("resident decisions are read-only", () => {
     );
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(
-      screen.queryByText("El residente ha informado de un error."),
+      screen.queryByText("Vantare ha tenido un error al lanzar."),
     ).toBeNull();
   });
 });

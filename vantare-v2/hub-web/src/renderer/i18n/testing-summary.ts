@@ -1,7 +1,6 @@
 export const testingSummaryText = {
   description:
     "Tus cuestionarios y tus informes. Las respuestas a los cuestionarios se envían al guardarlas.",
-  eyebrow: "CUESTIONARIOS POR VERSIÓN",
   title: "Tu experiencia cuenta",
   help: "Consulta los cuestionarios publicados y comparte una contribución. Tus respuestas son privadas.",
   helpLocal:
@@ -13,15 +12,6 @@ export const testingSummaryText = {
     "Las solicitudes de respuesta y validación estarán disponibles próximamente.",
   thanks: "Gracias a los probadores",
   thanksHelp: "Los agradecimientos estarán disponibles próximamente.",
-  participation: "Tu participación",
-  reports: (n: number) =>
-    `${n} ${n === 1 ? "informe cargado" : "informes cargados"} (últimos 20)`,
-  receipts: (n: number) =>
-    `${n} ${n === 1 ? "recibo de informe" : "recibos de informes"} en esta sesión`,
-  badges: "Insignias",
-  badgesHelp: "La primera versión no asigna insignias ni niveles.",
-  week: "Esta semana",
-  weekHelp: "No hay estadísticas globales publicadas.",
   sessionReports: "Tus informes, paso a paso",
   refreshReports: "Recargar informes",
   receiptHelp:

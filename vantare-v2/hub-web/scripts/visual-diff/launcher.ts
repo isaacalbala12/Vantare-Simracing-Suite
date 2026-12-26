@@ -1,18 +1,19 @@
 import assert from "node:assert/strict";
 import { launcherText as text } from "../../src/renderer/i18n/launcher.ts";
+import { openLauncher } from "../nav";
 import { until } from "../wait-for.ts";
 import type { VisualScene } from "./scenes.ts";
 export const launcherScenes: Record<string, VisualScene> = {
   "launcher-base": {
     mock: "launcher-base",
     async prepare(page) {
-      await page.getByRole("button", { name: /^Launcher(, ?\d+)?$/ }).click();
+      await openLauncher(page);
       await page
         .getByRole("heading", { name: /Creador de Contenido/ })
         .waitFor();
       const toggle = page
         .getByRole("button", {
-          name: /^(Contraer o ampliar navegación|Contraer barra)$/,
+          name: /^(Plegar|Desplegar) el menú/,
           exact: true,
         })
         .first();
@@ -114,9 +115,9 @@ launcherScenes["launcher-aplicaciones"] = {
   mock: "launcher-aplicaciones",
   async prepare(page) {
     await launcherScenes["launcher-base"].prepare(page);
-    await page.getByRole("tab", { name: "Aplicaciones", exact: true }).click();
+    await page.getByRole("tab", { name: "Programas", exact: true }).click();
     await page
-      .getByRole("heading", { name: "Aplicaciones", exact: true })
+      .getByRole("heading", { name: "Programas", exact: true })
       .first()
       .waitFor();
     await page
@@ -149,13 +150,13 @@ launcherScenes["launcher-decision"] = {
   async prepare(page) {
     const toggle = page
       .getByRole("button", {
-        name: /^(Contraer o ampliar navegación|Contraer barra)$/,
+        name: /^(Plegar|Desplegar) el menú/,
         exact: true,
       })
       .first();
     if ((await toggle.getAttribute("aria-expanded")) === "true")
       await toggle.click();
-    await page.getByRole("button", { name: /^Launcher(, ?\d+)?$/ }).click();
+    await openLauncher(page);
     await page
       .getByRole("dialog")
       .filter({ hasText: "Decisión de lanzamiento" })

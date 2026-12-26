@@ -202,7 +202,7 @@ it.each(["degraded", "stopped"] as const)(
     openHub();
     await screen.findByText(words);
     expect(notices()).toHaveLength(1);
-    expect(screen.getByRole("button", { name: "Entendido" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Cerrar aviso" })).toBeTruthy();
     expect(host.reads).toBe(1);
   },
 );
@@ -247,11 +247,11 @@ it.each(silent)("says nothing when %s", async (_, value) => {
   const { cache } = openHub();
   await read(cache);
   expect(notices()).toHaveLength(0);
-  expect(screen.queryByRole("button", { name: "Entendido" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Cerrar aviso" })).toBeNull();
 });
 
 const dismiss = () =>
-  fireEvent.click(screen.getByRole("button", { name: "Entendido" }));
+  fireEvent.click(screen.getByRole("button", { name: "Cerrar aviso" }));
 const stored = () =>
   localStorage.getItem("vantare.analysis.recording-stopped.dismissed");
 /** Opens the Hub, waits for the status and says how many notices it shows. */
@@ -288,7 +288,7 @@ it.each([
   "says after a restart that the recording before stopped, while %s (#2916)",
   async (_, current) => {
     expect(await noticesOnOpening(before(current))).toBe(1);
-    expect(screen.getByRole("button", { name: "Entendido" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Cerrar aviso" })).toBeTruthy();
   },
 );
 
@@ -376,7 +376,7 @@ it.each([
 it("is dismissed for good: the next opening does not repeat that recording", async () => {
   openHub();
   await screen.findByText(words);
-  fireEvent.click(screen.getByRole("button", { name: "Entendido" }));
+  fireEvent.click(screen.getByRole("button", { name: "Cerrar aviso" }));
   expect(notices()).toHaveLength(0);
   expect(document.activeElement).toBe(screen.getByRole("main"));
   cleanup();
@@ -389,7 +389,7 @@ it("is dismissed for good: the next opening does not repeat that recording", asy
 it("speaks again for another recording after one was dismissed", async () => {
   openHub();
   await screen.findByText(words);
-  fireEvent.click(screen.getByRole("button", { name: "Entendido" }));
+  fireEvent.click(screen.getByRole("button", { name: "Cerrar aviso" }));
   cleanup();
   host.status = status("stopped", "writerDown", 9_000);
   openHub();
@@ -412,7 +412,7 @@ it("still shows and can be dismissed when storage fails", async () => {
   const set = vi.spyOn(Storage.prototype, "setItem").mockImplementation(fail);
   openHub();
   await screen.findByText(words);
-  fireEvent.click(screen.getByRole("button", { name: "Entendido" }));
+  fireEvent.click(screen.getByRole("button", { name: "Cerrar aviso" }));
   expect(notices()).toHaveLength(0);
   expect(get).toHaveBeenCalled();
   expect(set).toHaveBeenCalledTimes(1);
@@ -544,11 +544,9 @@ it.each([
       </QueryClientProvider>,
     );
     const text = await screen.findByText(words, undefined, { timeout: 5000 });
-    // The scene opens Analysis: wait for its lazy screen and its list, so the
+    // The scene opens Analysis: wait for its lazy screen and its laps, so the
     // navigation below never races them.
-    await screen.findAllByText("Circuito sin identificar", undefined, {
-      timeout: 5000,
-    });
+    await screen.findByRole("button", { name: "Ver datos" }, { timeout: 5000 });
     const main = screen.getByRole("main");
     expect(main.contains(text)).toBe(true);
     const sidebar = within(screen.getByRole("navigation"));
@@ -556,7 +554,7 @@ it.each([
     expect(notices()).toHaveLength(0);
     fireEvent.click(sidebar.getByRole("button", { name: /^Inicio/ }));
     expect(notices()).toHaveLength(1);
-    fireEvent.click(screen.getByRole("button", { name: "Entendido" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cerrar aviso" }));
     expect(notices()).toHaveLength(0);
     expect(document.activeElement).toBe(main);
   },

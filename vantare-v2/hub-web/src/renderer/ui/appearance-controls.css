@@ -1,76 +1,3 @@
-.v-appearance-groups {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  overflow: hidden;
-  padding-bottom: 14px;
-}
-.v-appearance-groups .v-setting-group-title,
-.v-appearance-groups .v-setting-group-title > span:first-child {
-  line-height: 15px;
-}
-.v-schemes {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
-}
-.v-scheme-card {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  height: 124px;
-  padding: 10px;
-  border: 1px solid var(--line-3);
-  border-radius: 8px;
-  background: transparent;
-  color: var(--text-1);
-  font: 500 14px / 24px var(--font-sans);
-  cursor: pointer;
-}
-.v-scheme-preview {
-  display: flex;
-  width: 100%;
-  height: 64px;
-  flex: none;
-  border-radius: 6px;
-  overflow: hidden;
-}
-.v-mini-scheme {
-  display: flex;
-  flex: 1;
-  min-width: 0;
-  background: var(--bg-window);
-}
-.v-mini-scheme > i {
-  width: 22%;
-  background: var(--surface-1);
-}
-.v-mini-scheme > span {
-  display: flex;
-  flex: 1;
-  min-width: 0;
-  flex-direction: column;
-  gap: 6px;
-  padding: 8px;
-}
-.v-mini-scheme > span > i {
-  height: 5px;
-  border-radius: 2px;
-  background: var(--surface-3);
-}
-.v-mini-scheme b {
-  flex: 1;
-  border-radius: 4px;
-  background: var(--grad-neo);
-}
-.v-mini-scheme em {
-  width: 28px;
-  height: 8px;
-  border-radius: 3px;
-  background: var(--accent);
-}
 .v-palettes {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -85,10 +12,7 @@
   padding: 15px 14px;
   border: 1px solid var(--line-1);
   border-radius: 10px;
-  background: var(--grad-neo);
-  box-shadow:
-    inset 0 1px 0 var(--neo-light),
-    var(--shadow-neo);
+  background: var(--surface-1);
   color: var(--text-1);
   font: 500 13px var(--font-sans);
   cursor: pointer;
@@ -112,11 +36,6 @@
     var(--bg-window) calc(50% + var(--orb-size) / 2)
   );
 }
-.v-scheme-card[data-checked],
-.v-palette-card[data-checked] {
-  box-shadow: inset 0 0 0 2px var(--selection);
-}
-.v-scheme-card[data-disabled],
 .v-palette-card[data-disabled] {
   opacity: 0.45;
   cursor: default;
@@ -133,7 +52,8 @@
   flex: none;
   text-align: right;
   color: var(--text-2);
-  font: 400 16px var(--font-sans);
+  font-size: var(--h-body, 14px);
+  font-variant-numeric: tabular-nums;
 }
 .v-slider--appearance .v-slider-control {
   width: 176px;
@@ -143,7 +63,7 @@
 .v-slider--appearance .v-slider-track {
   height: 6px;
   border-radius: 3px;
-  background: var(--text-1);
+  background: var(--h-press, var(--surface-elevated));
 }
 .v-slider--appearance .v-slider-thumb {
   width: 14px;
@@ -157,23 +77,11 @@
   background: var(--accent);
 }
 @media (min-height: 1000px) {
-  .v-scheme-card {
-    height: 148px;
-  }
-  .v-scheme-preview {
-    height: 88px;
-  }
   .v-palette-orb {
     --orb-size: 26px;
   }
 }
 @media (max-height: 819px) {
-  .v-scheme-card {
-    height: 92px;
-  }
-  .v-scheme-preview {
-    height: 44px;
-  }
   .v-palette-card {
     padding-block: 12px;
   }
@@ -185,16 +93,12 @@
   overflow: hidden;
   border: 1px solid var(--line-1);
   border-radius: 10px;
-  background: var(--grad-neo);
-  box-shadow:
-    inset 0 1px 0 var(--neo-light),
-    var(--shadow-neo);
+  background: var(--surface-1);
 }
 .v-appearance-preview-palette {
   padding: 8px 10px;
   color: var(--text-3);
-  font: 400 10px / 10px var(--font-mono);
-  text-transform: uppercase;
+  font: 400 10px / 10px var(--font-sans);
 }
 .v-appearance-preview-body {
   display: flex;
@@ -209,7 +113,7 @@
   background: var(--surface-2);
 }
 .v-appearance-preview-nav > span {
-  font: 400 9px var(--font-mono);
+  font: 400 9px var(--font-sans);
   color: var(--text-1);
 }
 .v-appearance-preview-nav > div {
@@ -252,14 +156,13 @@
   border: 1px solid var(--hero-ring);
   border-radius: 10px;
   background:
-    var(--grad-hero-wash),
+    var(--surface-1),
     repeating-linear-gradient(
       135deg,
       transparent 0 7.49px,
       var(--hero-stripe) 7.49px 8.49px
     ),
-    var(--grad-hero);
-  box-shadow: inset 0 1px 0 var(--hero-light);
+    var(--surface-1);
 }
 .v-appearance-preview-hero > strong {
   overflow: hidden;
@@ -271,9 +174,7 @@
 }
 .v-appearance-preview-hero small {
   color: var(--text-2);
-  font: 400 10px / 14px var(--font-mono);
-  text-transform: uppercase;
-  letter-spacing: 1px;
+  font: 400 10px / 14px var(--font-sans);
 }
 .v-appearance-preview-sim {
   display: flex;
@@ -294,49 +195,18 @@
   color: var(--ok);
 }
 
-.v-appearance-groups .v-input.v-select-trigger {
-  background: color-mix(
-    in srgb,
-    var(--text-1) calc(7 / 255 * 100%),
-    transparent
-  );
-}
-
 .v-context:has(.v-appearance-preview) .v-rail-block-body p {
   line-height: 19px;
 }
 
 /* Settings only: numbered meta and the square scissor edges visible in GPUI's miniatures. */
-.v-appearance-groups .v-setting-group-title > span:first-child {
-  letter-spacing: 0.4px;
-}
-.v-appearance-groups .v-scheme-preview {
-  border-radius: 0;
-}
-.v-appearance-groups .v-segmented {
-  box-shadow: inset 0 2px 1px var(--button-shadow);
-}
-.v-appearance-groups .v-segment[data-pressed] {
-  box-shadow: inset 0 1px 0 var(--neo-light);
-}
-.v-appearance-groups .v-switch:not([data-checked]) {
-  box-shadow: inset 0 2px 1px color(from var(--button-shadow) srgb r g b / 40%);
-}
-.v-appearance-groups .v-slider--appearance .v-slider-value {
-  line-height: 1.618034;
-}
-.v-appearance-groups .v-slider--appearance .v-slider-control {
-  height: 20px;
-}
 
 /* settings_appearance_preview calls Orbit text (phi) and meta (size-sized lines).
    Keep these rules out of the onboarding's reuse of AppearancePreview. */
 .v-context .v-appearance-preview-palette {
-  letter-spacing: 0.4px;
 }
 .v-context .v-appearance-preview-nav > span {
   line-height: 9px;
-  letter-spacing: 0.4px;
 }
 .v-context .v-appearance-preview-nav > div,
 .v-context .v-appearance-preview-main > strong,
@@ -349,7 +219,6 @@
 }
 .v-context .v-appearance-preview-hero small {
   line-height: 10px;
-  letter-spacing: 0.4px;
 }
 .v-context:has(.v-appearance-preview) .v-rail-block-body p {
   line-height: 1.5;
@@ -374,19 +243,3 @@
 }
 /* Frozen GPUI settings/view.rs:82-116,825-832: density B omits only
    Appearance's optional row descriptions, with 38 px rows and 10 px gaps. */
-@media (max-height: 819px) {
-  .v-appearance-groups {
-    gap: 10px;
-  }
-  .v-appearance-groups .v-setting-group .v-setting-row {
-    min-height: 38px;
-    padding-block: 5px;
-  }
-  .v-appearance-groups
-    .v-setting-row
-    > div:first-child
-    > .v-setting-label
-    + p.v-muted {
-    display: none;
-  }
-}

@@ -1,12 +1,11 @@
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { pathToFileURL } from "node:url";
 import { chromium, type Page } from "playwright-core";
 import { analysisQaNow } from "../src/mock/analysis-scenes";
 import { analysisText as a } from "../src/renderer/i18n/analysis.es";
 import { recordingStatusText as t } from "../src/renderer/i18n/recording-status.es";
-import { writeAnalysisSheet } from "./analysis-sheet";
+import { openAnalysis, toRecordings } from "./analysis-open.ts";
 import { axeClassic } from "./axe-classic";
 import { press, visible } from "./wait-for";
 import { webQaPreview } from "./web-qa";
@@ -30,62 +29,43 @@ export async function checkRecordingStatus(
   page: Page,
   base: string,
   output: string,
-  reference?: Page,
 ) {
   await mkdir(output, { recursive: true });
   await page.clock.setFixedTime(analysisQaNow);
   const results = [];
-  const figures = [];
   for (const width of [1280, 900]) {
-    const ref = `07-reference-${width}.png`;
-    if (reference) {
-      await reference.setViewportSize({ width: 1400, height: 1000 });
-      await reference.goto(
-        pathToFileURL(
-          "D:/VantareServer/evidence/analisis/maquetas/07-estado-y-borrado.html",
-        ).href,
-      );
-      await reference.evaluate(() => document.fonts.ready);
-      await reference
-        .locator(width === 900 ? ".win.narrow" : ".win:not(.narrow)")
-        .screenshot({ path: resolve(output, ref) });
-    }
-    for (const scheme of ["dark", "light"]) {
+    for (const scheme of ["dark", "light"] as const) {
       for (const scene of scenes) {
         const name = `${scene}-${scheme}-${width}`;
         console.log(name);
-        await page.setViewportSize({ width, height: 980 });
-        await page.goto(`${base}?escena=analysis-qa-status-${scene}`);
-        await visible(
-          page.getByRole("tab", { name: a.recordings, exact: true }),
-        );
-        if (scheme === "light") {
-          await press(
-            page.getByRole("button", { name: "Cambiar tema claro u oscuro" }),
-          );
-          await page.waitForFunction(
-            () => document.documentElement.dataset.scheme === "light",
-          );
-        }
-        const indicator = page.locator(
-          width === 900
-            ? ".v-an-status-strip .v-an-status-message"
-            : ".v-context .v-an-status-message",
-        );
+        await openAnalysis(page, base, `status-${scene}`, {
+          width,
+          theme: scheme,
+          height: 800,
+        });
+        await toRecordings(page);
+        // El estado va bajo la cabecera de Grabaciones; sin nada raro, solo se oye.
+        const indicator = page.locator(".h-an-status[data-kind], [data-kind]");
         const kind = scene === "recordingPreviousDay" ? "recording" : scene;
-        await visible(indicator.getByText(t[kind], { exact: true }));
+        if (kind === "idle")
+          assert.equal(await indicator.getByText(t.idle).count(), 1);
+        else await visible(indicator.getByText(t[kind], { exact: true }));
         if (scene === "recordingPreviousDay")
           await visible(indicator.getByText(/^Empezó el 16 nov/));
-        if (scene === "folderUnusable")
+        if (scene === "folderUnusable") {
+          // Se dice una vez, donde irían las grabaciones.
           await visible(
-            indicator.getByText(t.folderUnusableHelp, { exact: true }),
+            page.getByRole("heading", { name: t.folderUnusable, exact: true }),
           );
+          assert.equal(
+            await page.getByText(t.folderUnusableHelp, { exact: true }).count(),
+            1,
+          );
+        }
         if (scene === "quotaUnmet")
           await visible(indicator.getByText(t.quotaUnmetHelp, { exact: true }));
         if (scene === "pendingOff" || scene === "pendingOn") {
-          await visible(
-            indicator.locator("..").getByRole("button", { name: a.undo }),
-          );
+          await visible(indicator.getByRole("button", { name: a.undo }));
           assert.equal(await page.getByText(a.off, { exact: true }).count(), 0);
         }
         if (scene === "limit") {
@@ -96,7 +76,7 @@ export async function checkRecordingStatus(
         const report = await axeClassic(page, [".v-shell"]);
         results.push({ name, violations: report.violations });
         assert.deepEqual(report.violations, [], name);
-        if (reference)
+        if (process.env.ANALYSIS_SHOTS === "1")
           await page.screenshot({ path: resolve(output, `${name}.png`) });
         if (scene === "limit") {
           const see = page.getByRole("button", { name: t.seePrune });
@@ -111,50 +91,46 @@ export async function checkRecordingStatus(
             await page.locator(".v-an-prune-list li:visible").count(),
             3,
           );
-          assert.equal(
-            await page
-              .getByRole("meter", { name: a.recordings })
-              .getAttribute("aria-valuetext"),
-            t.count(200, 200),
-          );
-          assert.equal(
-            await page
-              .getByRole("meter", { name: a.size })
-              .getAttribute("aria-valuetext"),
-            t.bytes(4_900_000_000, 5_000_000_000),
-          );
+          // La cuota va escrita una vez, en la cabecera.
+          await visible(page.getByText(t.quota(500, 5_000_000_000)));
           await press(page.getByRole("button", { name: t.acknowledge }));
           await page
             .getByText(t.pruneTitle(3), { exact: true })
             .waitFor({ state: "hidden" });
-          assert.equal(
-            await page.locator(".v-an-prune-list li:visible").count(),
-            3,
-          );
           await press(page.locator(".v-notification-bell"));
           await visible(page.getByText(t.notification, { exact: true }));
           await visible(page.getByText(t.notice(3), { exact: true }));
-          if (reference)
-            await page.screenshot({
-              path: resolve(output, `notification-${scheme}-${width}.png`),
-            });
           await page.keyboard.press("Escape");
         }
-        figures.push(
-          `<section><h2>${name}</h2><div><figure><figcaption>Maqueta 07</figcaption><img alt="Maqueta 07" src="${ref}"></figure><figure><figcaption>Hub</figcaption><img alt="${name}" src="${name}.png"></figure></div></section>`,
-        );
       }
+    }
+  }
+  // Los tres momentos sin vueltas que enseñar también pasan por axe.
+  for (const scheme of ["dark", "light"] as const) {
+    for (const [scene, title] of [
+      ["opening", a.opening],
+      ["locked", a.lockedTitle],
+      ["unreadable", a.unreadableTitle],
+    ] as const) {
+      const name = `${scene}-${scheme}`;
+      console.log(name);
+      await openAnalysis(page, base, scene, {
+        width: 1280,
+        theme: scheme,
+        height: 800,
+      });
+      await visible(page.getByRole("heading", { level: 1, name: title }));
+      const report = await axeClassic(page, [".v-shell"]);
+      results.push({ name, violations: report.violations });
+      assert.deepEqual(report.violations, [], name);
+      if (process.env.ANALYSIS_SHOTS === "1")
+        await page.screenshot({ path: resolve(output, `${name}.png`) });
     }
   }
   await writeFile(
     resolve(output, "axe-summary.json"),
     JSON.stringify(results, null, 2),
   );
-  if (reference)
-    await writeAnalysisSheet(
-      output,
-      `<!doctype html><html lang="es"><meta charset="utf-8"><title>P1c · Grabación</title><style>body{font:16px system-ui;margin:24px}section>div{display:grid;grid-template-columns:1fr 1fr;gap:16px}figure{margin:0}img{width:100%}section{margin-block:40px}</style><h1>P1c frente a la maqueta 07</h1>${figures.join("")}</html>`,
-    );
 }
 
 if (import.meta.main) {
@@ -175,9 +151,7 @@ if (import.meta.main) {
       await checkRecordingStatus(
         await context.newPage(),
         base,
-        process.env.VANTARE_ANALYSIS_EVIDENCE ??
-          "D:/VantareServer/evidence/analisis/p1/p1c",
-        await context.newPage(),
+        resolve("test-results/web/analysis-recording-status"),
       );
     } finally {
       await browser.close();

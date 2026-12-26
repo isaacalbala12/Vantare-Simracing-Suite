@@ -1,14 +1,3 @@
-.v-privacy {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  overflow: hidden;
-  padding-bottom: 14px;
-}
-.v-privacy .v-setting-group-title,
-.v-privacy .v-setting-group-title > span:first-child {
-  line-height: 15px;
-}
 .v-privacy-note {
   margin: 0;
   padding: 12px 20px;
@@ -35,49 +24,11 @@
 .v-privacy-policy .v-button {
   padding: 0 16px;
   min-height: 36px;
-  border: 0;
-  background: transparent;
-  box-shadow: none;
-  color: var(--text-1);
   font: 500 14px / 21px var(--font-sans);
 }
-.v-privacy-mail {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 20px;
-}
-.v-privacy-mail p {
-  margin: 0;
-  font: 400 13px / 1.618034 var(--font-sans);
-  color: var(--text-2);
-}
-.v-privacy-mail .v-button {
-  width: 100%;
-  min-height: 36px;
-  border: 1px solid var(--line-3);
-  border-radius: 8px;
-  background: transparent;
-  box-shadow: none;
-  font: 500 14px / 1.618034 var(--font-sans);
-  color: var(--text-1);
-}
-.v-context:has(.v-privacy-rail) .v-rail-block-body p {
-  line-height: 1.5;
-}
-.v-privacy-rail .v-rail-block:last-child {
-  border-bottom: 0;
-}
 
-.v-privacy-mail .v-button[aria-busy="true"] .v-button-label,
 .v-privacy-policy .v-button[aria-busy="true"] .v-button-label {
   opacity: 1;
 }
 
 /* Orbit numbered meta and off-track inset, scoped to this settings page. */
-.v-privacy .v-setting-group-title > span:first-child {
-  letter-spacing: 0.4px;
-}
-.v-privacy .v-switch:not([data-checked]) {
-  box-shadow: inset 0 2px 1px color(from var(--button-shadow) srgb r g b / 40%);
-}

@@ -218,7 +218,10 @@ function result(value: unknown): boolean {
         : oneOf(value.reason, [
             "searchBudgetExhausted",
             "fineGridNoFallback",
-          ])) &&
+          ]) ||
+          // the person picked the number of stops when comparing two plans
+          (value.certificate === "not_proven" &&
+            value.reason === "chosenStopCount")) &&
     (value.reason === null || oneOf(value.reason, strategyReasons)) &&
     record(value.steps) &&
     exact(value.steps, ["fuelLiters", "vePercent"]) &&
@@ -568,6 +571,31 @@ function plan(value: unknown): boolean {
       return false;
   }
 }
+// A plan with another number of stops: its figures, or why there is none.
+function alternative(value: unknown): boolean {
+  return (
+    value === null ||
+    (record(value) &&
+      exact(value, ["stops", "unavailable", "result"]) &&
+      count(value.stops) &&
+      (value.unavailable === null
+        ? result(value.result)
+        : oneOf(value.unavailable, ["rules", "noPlan", "notFound"]) &&
+          value.result === null))
+  );
+}
+function comparison(value: unknown): boolean {
+  if (value === null) return true;
+  return (
+    record(value) &&
+    exact(value, ["computeId", "state", "fewer", "more"]) &&
+    computeId(value.computeId) &&
+    oneOf(value.state, ["calculating", "ready", "failed"]) &&
+    alternative(value.fewer) &&
+    alternative(value.more) &&
+    (value.state === "ready" || (value.fewer === null && value.more === null))
+  );
+}
 // The accepted plan belongs to the active variant, whose event says so in the
 // collection: stale exactly when the plan is.
 function acceptedAgrees(value: Record<string, unknown>): boolean {
@@ -596,9 +624,11 @@ function view(value: unknown): boolean {
       "activeStrategyId",
       "dirty",
       "plan",
+      "comparison",
       "file",
       "form",
     ]) &&
+    comparison(value.comparison) &&
     revision(value.revision) &&
     file(value.file) &&
     oneOf(value.state, strategyStates) &&
@@ -614,7 +644,7 @@ function view(value: unknown): boolean {
     (value.form === null ||
       (value.activeEventId !== null &&
         value.activeStrategyId !== null &&
-        form(value.form)))
+        isStrategyForm(value.form)))
   );
 }
 const fieldKeys = [
@@ -659,6 +689,9 @@ const solverKeys = [
   "serviceMode",
 ] satisfies (keyof StrategySolverFields)[];
 
+/** Every field of the form, as the screens keep it while it is typed. */
+export const strategyFormKeys = [...fieldKeys, ...solverKeys];
+
 function solverInputs(value: unknown): boolean {
   return (
     record(value) &&
@@ -667,7 +700,7 @@ function solverInputs(value: unknown): boolean {
   );
 }
 
-function form(value: unknown): boolean {
+export function isStrategyForm(value: unknown): boolean {
   return (
     record(value) &&
     exact(value, ["fields", "inputs"]) &&
@@ -778,7 +811,7 @@ export function isRequest(value: Record<string, unknown>): boolean {
         id(value.eventId) &&
         id(value.strategyId) &&
         revision(value.revision) &&
-        form(value.form)
+        isStrategyForm(value.form)
       );
     case "strategy.cancel":
       return (
@@ -820,6 +853,14 @@ export function isRequest(value: Record<string, unknown>): boolean {
         (value.vePercent === null || signed(value.vePercent)) &&
         (value.changeTyres === null || typeof value.changeTyres === "boolean")
       );
+    case "strategy.useComparison":
+      return (
+        exact(value, ["method", "revision", "computeId", "stops"]) &&
+        revision(value.revision) &&
+        computeId(value.computeId) &&
+        count(value.stops)
+      );
+    case "strategy.compare":
     case "strategy.clearStopServices":
     case "strategy.recalculate":
     case "strategy.resetEdit":

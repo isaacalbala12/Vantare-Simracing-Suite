@@ -16,7 +16,7 @@ export const testingScenes: Record<string, VisualScene> = {
     async prepare(page) {
       await page
         .getByRole("navigation", { name: "Navegación principal" })
-        .getByRole("button", { name: "Testing Center", exact: true })
+        .getByRole("button", { name: "Pruebas y novedades", exact: true })
         .click();
       await page.getByRole("tab", { name: "Comunidad", exact: true }).click();
       await page.getByRole("button", { name: "Recargar", exact: true }).click();
@@ -44,7 +44,7 @@ export const testingScenes: Record<string, VisualScene> = {
       const before = await settingsTabsStyle(page);
       await page
         .getByRole("navigation", { name: "Navegación principal" })
-        .getByRole("button", { name: "Testing Center", exact: true })
+        .getByRole("button", { name: "Pruebas y novedades", exact: true })
         .click();
       await page.getByRole("tab", { name: "Informes", exact: true }).click();
       await page
@@ -57,7 +57,7 @@ export const testingScenes: Record<string, VisualScene> = {
         throw new Error("Testing styles changed Settings tabs");
       await page
         .getByRole("navigation", { name: "Navegación principal" })
-        .getByRole("button", { name: "Testing Center", exact: true })
+        .getByRole("button", { name: "Pruebas y novedades", exact: true })
         .click();
       await page.getByRole("tab", { name: "Informes", exact: true }).click();
       await page
@@ -72,7 +72,7 @@ export const testingScenes: Record<string, VisualScene> = {
     async prepare(page) {
       await page
         .getByRole("navigation", { name: "Navegación principal" })
-        .getByRole("button", { name: "Testing Center", exact: true })
+        .getByRole("button", { name: "Pruebas y novedades", exact: true })
         .click();
       await page
         .getByRole("tab", { name: "Cuestionarios", exact: true })
@@ -101,7 +101,7 @@ export const testingScenes: Record<string, VisualScene> = {
     async prepare(page) {
       await page
         .getByRole("navigation", { name: "Navegación principal" })
-        .getByRole("button", { name: "Testing Center", exact: true })
+        .getByRole("button", { name: "Pruebas y novedades", exact: true })
         .click();
       await page
         .getByRole("heading", { name: "Tu experiencia cuenta", exact: true })
@@ -114,7 +114,7 @@ export const testingScenes: Record<string, VisualScene> = {
     async prepare(page) {
       await page
         .getByRole("navigation", { name: "Navegación principal" })
-        .getByRole("button", { name: "Testing Center", exact: true })
+        .getByRole("button", { name: "Pruebas y novedades", exact: true })
         .click();
       await page.getByRole("tab", { name: "Informes", exact: true }).click();
       await page
@@ -159,7 +159,7 @@ export const testingScenes: Record<string, VisualScene> = {
     async prepare(page) {
       await page
         .getByRole("navigation", { name: "Navegación principal" })
-        .getByRole("button", { name: "Testing Center", exact: true })
+        .getByRole("button", { name: "Pruebas y novedades", exact: true })
         .click();
       await page.getByRole("tab", { name: "Informes", exact: true }).click();
       await page

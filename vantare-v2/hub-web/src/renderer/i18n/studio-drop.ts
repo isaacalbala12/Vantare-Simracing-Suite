@@ -9,5 +9,5 @@ export const studioDropText = {
   cancel: "Arrastre cancelado. No se ha añadido ningún widget.",
   added: (name: string) => `${name} añadido al lienzo.`,
   readonly:
-    "No puedes añadir mientras los overlays estén en pista o falte acceso al diseño.",
+    "No puedes añadir mientras estés en pista o falte acceso al diseño.",
 };

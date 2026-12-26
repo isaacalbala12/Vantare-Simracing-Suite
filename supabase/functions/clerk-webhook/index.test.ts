@@ -1,6 +1,7 @@
 import { assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import { Webhook } from "npm:standardwebhooks@1.0.0";
 import { handleClerkWebhook, parseClerkUserEvent } from "./index.ts";
+import { world } from "../_shared/account-deletion-fixture.ts";
 
 const secret = "whsec_" + btoa("clerk-test-signing-key-32-bytes!!!");
 const config = {
@@ -90,6 +91,12 @@ Deno.test("Clerk deletion cleanup must finish before ACK; duplicate delivery ret
   let cleanups = 0;
   const deps = {
     config,
+    // El cobro tiene sus propias pruebas en billing.test.ts.
+    billing: {
+      environment: "production" as const,
+      polar: world({}).polar,
+      store: world({}).store,
+    },
     apply: () => {
       applies++;
       return Promise.resolve();

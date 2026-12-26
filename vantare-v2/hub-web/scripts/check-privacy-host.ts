@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Page } from "playwright-core";
+import { help, privacy } from "../src/renderer/i18n/ajustes.es.ts";
 import { t } from "../src/renderer/i18n/es.ts";
 import { until } from "./wait-for.ts";
 
@@ -15,7 +16,7 @@ export async function checkPrivacyHost(
     .getByRole("tab", { name: t("settings.privacy"), exact: true })
     .click();
   const crashes = page.getByRole("switch", {
-    name: t("privacy.crashes"),
+    name: privacy.crashes,
     exact: true,
   });
   await crashes.waitFor();
@@ -33,7 +34,7 @@ export async function checkPrivacyHost(
     "explicit crash consent persisted by Rust",
   );
   const mail = page.getByRole("switch", {
-    name: t("privacy.mail"),
+    name: privacy.mail,
     exact: true,
   });
   assert.equal(await mail.getAttribute("aria-disabled"), "true");
@@ -45,13 +46,11 @@ export async function checkPrivacyHost(
     "explicit crash consent revoked by Rust",
   );
   await page
-    .getByRole("tab", { name: t("settings.diagnostics"), exact: true })
+    .getByRole("tab", { name: t("settings.help"), exact: true })
     .click();
-  await page
-    .getByRole("button", { name: t("diagnostics.prepare"), exact: true })
-    .click();
+  await page.getByRole("button", { name: help.see, exact: true }).click();
   const report = page.getByRole("textbox", {
-    name: t("diagnostics.preview"),
+    name: help.reportLabel,
     exact: true,
   });
   await report.waitFor();
@@ -60,9 +59,7 @@ export async function checkPrivacyHost(
   assert.ok(parsed && typeof parsed === "object");
   assert.equal(text.includes("D:"), false);
   assert.equal(text.includes("access_token"), false);
-  await page
-    .getByRole("button", { name: t("diagnostics.copy"), exact: true })
-    .click();
-  await page.getByText(t("diagnostics.copied"), { exact: true }).waitFor();
+  await page.getByRole("button", { name: help.copy, exact: true }).click();
+  await page.getByText(t("common.copied"), { exact: true }).waitFor();
   await page.screenshot({ path: join(evidence, "diagnostics-native.png") });
 }

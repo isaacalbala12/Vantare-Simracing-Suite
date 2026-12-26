@@ -17,6 +17,7 @@ import {
   openPilotPhoto,
 } from "../screens/settings/pilot-photo";
 import { useAccountSession } from "./AccountSession";
+import { useDrafts } from "./drafts";
 import { useHost } from "./Host";
 
 interface State {
@@ -30,7 +31,10 @@ interface State {
   choosePhoto(file: File): Promise<void>;
   cropPhoto(crop: PhotoCrop | ((current: PhotoCrop) => PhotoCrop)): void;
   cancelPhoto(): void;
-  applyPhoto(): void;
+  /** Deja el recorte en el borrador y lo devuelve. */
+  applyPhoto(): string | undefined;
+  /** Vuelve a abrir en el recorte la foto ya guardada. */
+  cropSaved(): void;
   view?: PilotView;
   draft?: PilotFields;
   busy: boolean;
@@ -39,12 +43,44 @@ interface State {
   lastSaved: boolean;
   closeVeto: boolean;
   load(): Promise<void>;
-  save(): Promise<void>;
+  /** Guarda el borrador; `patch` son los cambios que van directos. */
+  save(patch?: Partial<PilotFields>): Promise<void>;
   retry(): Promise<void>;
   discard(): void;
   edit(fields: PilotFields | ((current: PilotFields) => PilotFields)): void;
 }
+export const pilotDraft = "pilot";
+export interface PilotKept {
+  base: PilotFields;
+  draft: PilotFields;
+}
+/** Sobre lo último guardado, solo lo que la persona cambió. */
+function reapply(latest: PilotFields, { base, draft }: PilotKept) {
+  const fields = structuredClone(latest);
+  const apply = <K extends keyof PilotFields>(key: K) => {
+    if (JSON.stringify(base[key]) !== JSON.stringify(draft[key]))
+      fields[key] = structuredClone(draft[key]);
+  };
+  for (const key of Object.keys(base) as (keyof PilotFields)[]) apply(key);
+  return fields;
+}
 const Context = createContext<State | undefined>(undefined);
+/** Lee el perfil una vez por sesión, desde donde haga falta enseñarlo. */
+export function useAutoLoadPilot(enabled: boolean) {
+  const { available, sessionGeneration, view, load } = usePilot();
+  const { client } = useHost();
+  const attempted = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (!available) {
+      attempted.current = undefined;
+      return;
+    }
+    if (client && enabled && !view && attempted.current !== sessionGeneration) {
+      attempted.current = sessionGeneration;
+      void load();
+    }
+  }, [client, enabled, available, sessionGeneration, view, load]);
+}
 export function usePilot() {
   const state = useContext(Context);
   if (!state) throw new Error("PilotProvider missing");
@@ -121,6 +157,12 @@ export function PilotProvider({ children }: { children: ReactNode }) {
       }
     }
   }
+  function cropSaved() {
+    const saved = view?.fields.photo;
+    if (!saved) return;
+    const bytes = Uint8Array.from(atob(saved), (c) => c.charCodeAt(0));
+    void choosePhoto(new File([bytes], "foto.jpg", { type: "image/jpeg" }));
+  }
   function applyPhoto() {
     if (!currentSession() || !photo || saving.current) return;
     try {
@@ -128,6 +170,7 @@ export function PilotProvider({ children }: { children: ReactNode }) {
       setDraft((current) => current && { ...current, photo: value });
       setLastSaved(false);
       cancelPhoto();
+      return value;
     } catch {
       setPhotoError(true);
     }
@@ -149,31 +192,53 @@ export function PilotProvider({ children }: { children: ReactNode }) {
   unsaved.current = dirty || busy;
   hasChanges.current = dirty;
   const operation = useRef<Promise<void> | undefined>(undefined);
-  const invalidate = useCallback(() => {
+  // Lo cambiado, sin la foto, queda apuntado por si hay que salir a pista.
+  const drafts = useDrafts();
+  const kept = useSyncExternalStore(drafts.subscribe, () =>
+    drafts.get<PilotKept>(pilotDraft),
+  );
+  useEffect(() => {
+    if (!view || !draft) return;
+    const base = { ...view.fields, photo: null };
+    const changed = { ...draft, photo: null };
+    drafts.set(
+      pilotDraft,
+      JSON.stringify(base) === JSON.stringify(changed)
+        ? undefined
+        : { base, draft: changed },
+    );
+  }, [drafts, view, draft]);
+  // Abandona lo que esté en marcha; lo escrito se queda.
+  const suspend = useCallback(() => {
     epoch.current++;
-    if (hasChanges.current) setSessionDiscarded(true);
-    cancelPhoto();
     saving.current = false;
     operation.current = undefined;
+    setBusy(false);
+  }, []);
+  // Otra persona: no queda nada de la anterior.
+  const invalidate = useCallback(() => {
+    suspend();
+    if (hasChanges.current) setSessionDiscarded(true);
+    cancelPhoto();
     unsaved.current = false;
     hasChanges.current = false;
     setView(undefined);
     setDraft(undefined);
-    setBusy(false);
     setError(false);
     setLastSaved(false);
     setCloseVeto(false);
-  }, [cancelPhoto]);
+  }, [suspend, cancelPhoto]);
   useLayoutEffect(() => {
     active.current = !!client;
     let observed = session.getSnapshot().generation;
     invalidate();
     const stop = session.subscribe(() => {
       const next = session.getSnapshot();
-      if (next.generation !== observed || !next.ready) {
+      if (next.generation !== observed) {
         observed = next.generation;
+        drafts.set(pilotDraft, undefined);
         invalidate();
-      }
+      } else if (!next.ready) suspend();
     });
     return () => {
       active.current = false;
@@ -181,7 +246,7 @@ export function PilotProvider({ children }: { children: ReactNode }) {
       stop();
       cancelPhoto();
     };
-  }, [client, session, invalidate, cancelPhoto]);
+  }, [client, session, invalidate, suspend, cancelPhoto, drafts]);
   useEffect(() => {
     if (!client) return;
     return client.addCloseGuard(async (reason) => {
@@ -223,23 +288,31 @@ export function PilotProvider({ children }: { children: ReactNode }) {
       if (!current()) return;
       if (reply?.method !== "pilot.load") throw new Error("pilot unavailable");
       setView(reply.value);
-      setDraft(structuredClone(reply.value.fields));
+      const recovered = !view && drafts.get<PilotKept>(pilotDraft);
+      setDraft(
+        recovered
+          ? reapply(reply.value.fields, recovered)
+          : structuredClone(reply.value.fields),
+      );
       unsaved.current = false;
       hasChanges.current = false;
       setCloseVeto(false);
       setLastSaved(false);
     });
   }
-  async function save() {
-    if (
-      photoLoading.current ||
-      photoResource.current ||
-      !view ||
-      !draft ||
-      !isPilotFields(draft)
-    )
+  // Un perfil recuperado se abre solo: así se ve y la X lo tiene en cuenta.
+  const recover = useRef(load);
+  recover.current = load;
+  useEffect(() => {
+    if (client && kept && !view && snapshot.ready) void recover.current();
+  }, [client, kept, view, snapshot.ready]);
+  async function save(patch?: Partial<PilotFields>) {
+    if (photoLoading.current || photoResource.current || !view || !draft)
       return;
-    const fields = structuredClone(draft);
+    const fields = { ...structuredClone(draft), ...patch };
+    if (!isPilotFields(fields)) return;
+    // Si falla, «Reintentar» tiene que llevar también estos cambios.
+    if (patch && currentSession()) setDraft(structuredClone(fields));
     await run(async (current) => {
       const reply = await client?.request({
         method: "pilot.save",
@@ -271,12 +344,7 @@ export function PilotProvider({ children }: { children: ReactNode }) {
       const latest = await client?.request({ method: "pilot.load" });
       if (!current()) return;
       if (latest?.method !== "pilot.load") throw new Error("pilot unavailable");
-      const fields = structuredClone(latest.value.fields);
-      const apply = <K extends keyof PilotFields>(key: K) => {
-        if (JSON.stringify(base[key]) !== JSON.stringify(intent[key]))
-          fields[key] = structuredClone(intent[key]);
-      };
-      for (const key of Object.keys(base) as (keyof PilotFields)[]) apply(key);
+      const fields = reapply(latest.value.fields, { base, draft: intent });
       setView(latest.value);
       setDraft(fields);
       const saved = await client?.request({
@@ -309,6 +377,7 @@ export function PilotProvider({ children }: { children: ReactNode }) {
           if (currentSession()) cancelPhoto();
         },
         applyPhoto,
+        cropSaved,
         cropPhoto: (crop) => {
           if (currentSession() && !saving.current)
             setPhoto(

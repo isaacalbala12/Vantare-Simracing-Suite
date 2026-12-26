@@ -19,7 +19,13 @@ pub(super) fn dispatch(
         },
     )
 }
-pub(super) fn subscribe(session: &mut Session, pipe: &mut Pipe, _topic: Topic) -> io::Result<()> {
+pub(super) fn subscribe(session: &mut Session, pipe: &mut Pipe, topic: Topic) -> io::Result<()> {
+    if topic == Topic::HomeMarks {
+        let event = Event::HomeMarks {
+            value: crate::home::HomeMarks::default(),
+        };
+        return frame::write(pipe, &HostToUi::Event { event });
+    }
     let sim = session.core.home_status(true);
     let value = session.home_state.view(sim);
     frame::write(

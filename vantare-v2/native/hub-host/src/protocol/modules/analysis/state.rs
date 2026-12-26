@@ -32,7 +32,7 @@ use std::{collections::BTreeMap, path::PathBuf, time::UNIX_EPOCH};
 #[cfg(any(test, feature = "bindings"))]
 use ts_rs::TS;
 
-pub const CATALOG_MAX: u16 = 256;
+pub const CATALOG_MAX: u16 = 600;
 
 pub struct State {
     root: PathBuf,

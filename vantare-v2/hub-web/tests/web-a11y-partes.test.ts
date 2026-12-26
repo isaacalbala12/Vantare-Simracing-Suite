@@ -41,6 +41,21 @@ describe("partes de web-a11y.ts", () => {
     expect(new Set(checksDe("todo"))).toEqual(enElArchivo);
   });
 
+  it("CI ejecuta las dos mitades de páginas y el análisis, sin dejar nada fuera", () => {
+    const flujo = readFileSync(
+      resolve(import.meta.dirname, "../../../.github/workflows/hub-web.yml"),
+      "utf8",
+    );
+    expect(flujo).toContain("mitad: [1, 2]");
+    expect(flujo).toMatch(/--parte=paginas-\$\{\{ matrix\.mitad \}\}/);
+    expect(flujo).toContain("--parte=analisis");
+    const enCi = (["paginas-1", "paginas-2", "analisis"] as const).flatMap(
+      (parte) => checksDe(parte),
+    );
+    expect(enCi.length).toBe(new Set(enCi).size);
+    expect(new Set(enCi)).toEqual(enElArchivo);
+  });
+
   it("detecta checks sobrantes o ausentes y valida el parámetro", () => {
     expect(() =>
       comprobarEjecutados("analisis", CHECKS_ANALISIS),
@@ -53,6 +68,7 @@ describe("partes de web-a11y.ts", () => {
     ).toThrow();
     expect(leerParte([])).toBe("todo");
     expect(leerParte(["--parte=paginas"])).toBe("paginas");
+    expect(leerParte(["--parte=paginas-2"])).toBe("paginas-2");
     expect(() => leerParte(["--parte=x"])).toThrow();
   });
 });

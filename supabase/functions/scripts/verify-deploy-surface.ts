@@ -21,6 +21,7 @@ const recognizedFunctions = new Set([
   // Review candidate, absent from all deploy wrappers.
   "testing-report-submit",
   "clerk-webhook",
+  "native-account", // Despliegue explícito; sin wrapper.
   "billing-reconcile",
   "owner-alert-receiver", // Explicit deployment after review; no wrapper activation.
   "billing-report-promotion",

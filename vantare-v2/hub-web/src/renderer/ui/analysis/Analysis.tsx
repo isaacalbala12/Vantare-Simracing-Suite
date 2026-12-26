@@ -5,11 +5,7 @@ import type {
   AnalysisController,
   AnalysisSnapshot,
 } from "../../app/AnalysisController";
-import {
-  recordingGroup,
-  recordingGroups,
-  recordingZone,
-} from "../../app/analysis-dates";
+import { recordingZone } from "../../app/analysis-dates";
 import {
   lostBlocks,
   orderedSessions,
@@ -25,117 +21,94 @@ import { Icon, type IconName } from "../../assets/icons/Icon";
 import {
   date,
   lapTime,
-  recordingDate,
   recordingDateLabel,
+  sessionType,
   size,
   analysisText as t,
 } from "../../i18n/analysis.es";
 import { recordingStatusText } from "../../i18n/recording-status.es";
 import { Button } from "../Button";
-import { Badge, Callout, Skeleton, Spinner } from "../Data";
+import { Spinner } from "../Data";
 import { SearchInput } from "../Forms";
-import { RailBlock, SectionPageHeader } from "../Frame";
-import { SessionTrack, SessionVehicle } from "./SessionIdentity";
+import { Failure, Loading, PageHead } from "../kit";
 import "./analysis.css";
 import { useRecordingClock } from "./useRecordingClock";
-export function AnalysisRail({
-  state,
-  clock = Date.now,
-  timeZone = recordingZone(),
-}: {
-  state?: AnalysisSnapshot;
-  clock?: () => number;
-  timeZone?: string;
-}) {
-  const now = useRecordingClock(clock, timeZone);
-  const row = state?.selected;
-  const opened = state?.opened;
-  const latest = orderedSessions(opened?.sessions)[0]?.session;
-  // Issue 2871: lo que guardó una grabación sin cierre confirmado.
-  const saved = opened && !opened.finished ? savedLaps(opened.laps) : undefined;
-  // Issue 2883: «Completa» solo si se confirmó el final y no se perdió nada.
-  const lost = opened && lostBlocks(opened);
-  const complete = !!opened?.finished && !lost;
-  // Issue 2884: el motivo va justo bajo «Estado», que es lo que explica.
-  const failure =
-    row && !complete ? saveFailure(state?.recordingStatus, row.id) : undefined;
-  return (
-    <>
-      {row && opened && (
-        <RailBlock icon="pulse" title={t.thisRecording}>
-          <dl className="v-an-recording-meta">
-            {[
-              [t.date, recordingDateLabel(row.startedAtMs, now, timeZone)],
-              [t.circuit, <SessionTrack key="track" session={latest} />],
-              [t.carLabel, <SessionVehicle key="car" session={latest} />],
-              [t.laps, opened.laps.length],
-              [t.size, size(row.sizeBytes)],
-              [
-                t.state,
-                <Badge key="state" dot tone={complete ? "ok" : "warn"}>
-                  {complete ? t.complete : t.unconfirmed}
-                </Badge>,
-              ],
-              ...(failure ? [[t.reason, t.saveFailure[failure]]] : []),
-              ...(saved
-                ? [[t.saved, t.savedUntil(saved.complete, saved.partial)]]
-                : []),
-              ...(lost
-                ? [
-                    [
-                      t.lost,
-                      t.lostValue(lost.part, untoldCause(lost.cause, failure)),
-                    ],
-                  ]
-                : []),
-            ].map(([label, value]) => (
-              <div key={String(label)}>
-                <dt>{label}</dt>
-                <dd>{value}</dd>
-              </div>
-            ))}
-          </dl>
-        </RailBlock>
-      )}
-    </>
-  );
-}
+
 export function AnalysisNotice({
   title,
   help,
   children,
   icon = "pulse",
   loading = false,
+  headless = false,
 }: {
   title: string;
+  /** El título ya es el de la pantalla. */
+  headless?: boolean;
   loading?: boolean;
   icon?: IconName;
   help?: string;
   children?: ReactNode;
 }) {
   return (
-    <div className="v-card v-an-notice">
+    <div className="h-panel v-an-notice">
       <div>
         {loading ? <Spinner label={title} /> : <Icon name={icon} />}
-        <h2>{title}</h2>
+        {!headless && <h2>{title}</h2>}
         {help && <p>{help}</p>}
         <div className="v-an-actions">{children}</div>
       </div>
     </div>
   );
 }
+
+/** Solo cuando algo faltó: qué se guardó, qué se perdió y por qué. */
+export function RecordingHealth({ state }: { state: AnalysisSnapshot }) {
+  const row = state.selected;
+  const opened = state.opened;
+  if (!row || !opened) return null;
+  // Issue 2871: lo que guardó una grabación sin cierre confirmado.
+  const saved = !opened.finished ? savedLaps(opened.laps) : undefined;
+  // Issue 2883: «Completa» solo si se confirmó el final y no se perdió nada.
+  const lost = lostBlocks(opened);
+  if (opened.finished && !lost) return null;
+  // Issue 2884: el motivo va justo tras «Estado», que es lo que explica.
+  const failure = saveFailure(state.recordingStatus, row.id);
+  return (
+    <dl className="h-an-health">
+      {[
+        [t.state, t.unconfirmed],
+        ...(failure ? [[t.reason, t.saveFailure[failure]]] : []),
+        ...(saved
+          ? [[t.saved, t.savedUntil(saved.complete, saved.partial)]]
+          : []),
+        ...(lost
+          ? [[t.lost, t.lostValue(lost.part, untoldCause(lost.cause, failure))]]
+          : []),
+      ].map(([label, value]) => (
+        <div key={label}>
+          <dt>{label}</dt>
+          <dd>{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 function RecordingRow({
   row,
   state,
   controller,
   now,
   timeZone,
+  open,
 }: {
   row: AnalysisRow;
   state: AnalysisSnapshot;
   controller?: AnalysisController;
   now: number;
   timeZone: string;
+  open: (row: AnalysisRow) => void;
 }) {
   const ref = useRef<HTMLTableRowElement>(null);
   useEffect(() => {
@@ -160,118 +133,106 @@ function RecordingRow({
     readable ? inspection.bestLapApproxMs : null,
   );
   const more = readable ? Math.max(0, inspection.sessions.length - 1) : 0;
-  const description = date(row.startedAtMs, timeZone);
   const error = state.rowErrors[row.id];
   const status = row.recording
     ? t.recording
     : inspection
       ? t[inspection.state]
-      : error === "analysisLocked"
-        ? t.locked
-        : error === "analysisIncompatible"
-          ? t.incompatible
-          : error
-            ? t.unreadable
-            : t.dash;
+      : error === "analysisClosing"
+        ? t.closing
+        : error === "analysisLocked"
+          ? t.locked
+          : error === "analysisIncompatible"
+            ? t.incompatible
+            : error
+              ? t.unreadable
+              : t.dash;
+  // Sin el motivo del indicador: cambiaría con la siguiente grabación (issue 2884).
+  const why =
+    status === t.unconfirmed
+      ? t.incompleteShort
+      : status === t.unreadable
+        ? t.unreadableShort
+        : status === t.incompatible
+          ? t.incompatibleShort
+          : undefined;
+  const track = latest?.trackName;
+  const car = [latest?.vehicle, latest?.className].filter(Boolean).join(" · ");
+  const name = [
+    track || t.track,
+    car || t.car,
+    ...(more ? [t.moreSessions(more)] : []),
+    date(row.startedAtMs, timeZone),
+  ].join(", ");
   return (
-    <tr ref={ref} onClick={() => controller?.open(row)}>
+    <tr ref={ref} onClick={() => open(row)}>
       <td>
         <time
           dateTime={new Date(row.startedAtMs).toISOString()}
           title={date(row.startedAtMs, timeZone)}
         >
-          {recordingDate(row.startedAtMs, now, timeZone)}
+          {recordingDateLabel(row.startedAtMs, now, timeZone)}
         </time>
       </td>
-      <td>
-        <button
-          type="button"
-          className="v-an-open"
-          aria-description={
-            more ? `${description}. ${t.moreSessionsHelp(more)}.` : description
-          }
-          onClick={(event) => {
-            event.stopPropagation();
-            controller?.open(row);
-          }}
-        >
-          {latest?.trackName ? (
-            <strong>{latest.trackName}</strong>
-          ) : (
-            <em>{t.track}</em>
-          )}
-          {latest?.vehicle || latest?.className ? (
-            <span>
-              <SessionVehicle session={latest} />
-            </span>
-          ) : (
-            <em>{t.car}</em>
-          )}
-          {more > 0 && (
-            <small title={t.moreSessionsHelp(more)}>
-              {t.moreSessions(more)}
-            </small>
-          )}
-        </button>
+      <td className="h-an-track">
+        {track ? <strong>{track}</strong> : <em>{t.track}</em>}
+        {more > 0 && (
+          <small title={t.moreSessionsHelp(more)}>{t.moreSessions(more)}</small>
+        )}
       </td>
-      <td className="v-an-secondary">{readable ? inspection.laps : t.dash}</td>
+      <td className="h-an-car">{car ? car : <em>{t.car}</em>}</td>
+      <td className="h-an-session-col">{sessionType(latest) ?? t.dash}</td>
+      <td className="h-an-number">{readable ? inspection.laps : t.dash}</td>
       <td
-        className="v-an-secondary v-an-number"
+        className="h-an-number h-an-best"
         aria-description={best.ms !== null ? t.recordingBest : undefined}
       >
         {lapTime(best.ms, best.official)}
       </td>
-      <td className="v-an-number">{size(row.sizeBytes)}</td>
-      <td>
-        <Badge
-          dot
-          tone={
-            row.recording || status === t.unreadable
-              ? "err"
-              : status === t.complete
-                ? "ok"
-                : status === t.unconfirmed
-                  ? "warn"
-                  : "neutral"
-          }
-        >
-          {status}
-        </Badge>
+      <td className="h-an-number h-an-size">{size(row.sizeBytes)}</td>
+      <td className="h-an-status" data-status={status}>
+        <span>{status}</span>
+        {why && <small>{why}</small>}
       </td>
-      <td>
-        <Icon
-          name={
-            row.recording || inspection?.state === "locked"
-              ? "lock"
-              : "i-chevron"
-          }
-        />
+      <td className="h-an-open">
+        <Button
+          size="sm"
+          aria-label={t.seeRecording(name)}
+          onClick={(event) => {
+            event.stopPropagation();
+            open(row);
+          }}
+        >
+          {t.see}
+        </Button>
       </td>
     </tr>
   );
 }
+
 export function AnalysisCatalog({
   state,
   controller,
-  enabled,
-  settings,
-  statusStrip,
-  pruneNotice,
+  actions,
+  enabled = true,
+  status,
+  notice,
+  open = (row) => controller?.open(row),
   clock = Date.now,
   timeZone = recordingZone(),
 }: {
   state: AnalysisSnapshot;
   controller?: AnalysisController;
-  enabled: boolean;
-  settings: () => void;
-  statusStrip?: ReactNode;
-  pruneNotice?: ReactNode;
+  actions?: ReactNode;
+  enabled?: boolean;
+  status?: ReactNode;
+  notice?: ReactNode;
+  open?: (row: AnalysisRow) => void;
   clock?: () => number;
   timeZone?: string;
 }) {
   const now = useRecordingClock(clock, timeZone);
   const [search, setSearch] = useState("");
-  const [how, setHow] = useState(false);
   const [showLoading, setShowLoading] = useState(false);
   useEffect(() => {
     if (!state.loading) {
@@ -285,89 +246,39 @@ export function AnalysisCatalog({
   const rows = state.rows.filter((row) => {
     const latest = orderedSessions(state.inspections[row.id]?.sessions)[0]
       ?.session;
-    return `${latest?.trackName || t.track} ${latest?.vehicle || t.car} ${latest?.className ?? ""} ${date(row.startedAtMs, timeZone)}`
+    return [
+      latest?.trackName || t.track,
+      latest?.vehicle || t.car,
+      latest?.className,
+      sessionType(latest),
+      date(row.startedAtMs, timeZone),
+    ]
+      .join(" ")
       .toLocaleLowerCase("es")
       .includes(needle);
   });
-  const groups = recordingGroups.filter((group) =>
-    rows.some(
-      (row) => recordingGroup(row.startedAtMs, now, timeZone) === group,
-    ),
-  );
+  const total = state.rows.reduce((sum, row) => sum + row.sizeBytes, 0);
+  const limits = state.recordingStatus?.limits;
+  const known = !state.loading && !state.error && state.rows.length > 0;
   return (
-    <div className="v-an-layout">
-      <SectionPageHeader
-        title={t.recordings}
-        description={t.intro}
-        search={
-          state.rows.length > 0 && (
-            <SearchInput
-              label={t.search}
-              clearLabel={t.clear}
-              value={search}
-              onChange={setSearch}
-            />
-          )
-        }
+    <div className="h-an">
+      <PageHead
+        title={known ? t.recordingsCount(state.rows.length) : t.recordings}
+        detail={[
+          known ? t.used(size(total)) : "",
+          known && limits && limits.maxRecordings > 0
+            ? recordingStatusText.quota(limits.maxRecordings, limits.maxBytes)
+            : "",
+        ]
+          .filter(Boolean)
+          .join(" ")}
+        actions={actions}
       />
-      {statusStrip}
-      {pruneNotice}
-      {state.recordingStatus && !state.loading && !state.error && (
-        <p className="v-an-catalog-usage">
-          {recordingStatusText.catalogUsage(
-            state.rows.length,
-            state.rows.reduce((total, row) => total + row.sizeBytes, 0),
-          )}
-        </p>
-      )}
-      {!enabled && state.rows.length > 0 && (
-        <Callout
-          title={t.off}
-          actions={<Button onClick={settings}>{t.settings}</Button>}
-        >
-          {t.offExisting}
-        </Callout>
-      )}
+      {status}
+      {notice}
       {state.loading ? (
         showLoading ? (
-          <>
-            <p role="status">{t.loading}</p>
-            <div className="v-card v-an-tablewrap">
-              <table
-                className="v-table v-an-table v-an-catalog"
-                aria-busy="true"
-              >
-                <caption className="v-sr-only">{t.loading}</caption>
-                <CatalogColumns />
-                <tbody>
-                  {["a", "b", "c", "d", "e", "f", "g"].map((id) => (
-                    <tr key={id}>
-                      {[
-                        "date",
-                        "car",
-                        "laps",
-                        "best",
-                        "size",
-                        "state",
-                        "arrow",
-                      ].map((key) => (
-                        <td
-                          key={key}
-                          className={
-                            key === "laps" || key === "best"
-                              ? "v-an-secondary"
-                              : undefined
-                          }
-                        >
-                          <Skeleton label={t.loading} />
-                        </td>
-                      ))}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </>
+          <Loading label={t.loading} rows={6} />
         ) : null
       ) : state.error && folderUnusable(state.recordingStatus) ? (
         // Not a passing failure: trying again would not turn a link into a folder.
@@ -377,79 +288,97 @@ export function AnalysisCatalog({
           help={recordingStatusText.folderUnusableHelp}
         />
       ) : state.error ? (
-        <AnalysisNotice icon="x" title={t.catalogTitle} help={t.catalogHelp}>
-          <Button onClick={controller?.load}>{t.retry}</Button>
-        </AnalysisNotice>
-      ) : !state.rows.length ? (
-        <AnalysisNotice
-          icon={enabled ? "pulse" : "stop"}
-          title={enabled ? t.empty : t.off}
-          help={enabled ? t.emptyHelp : t.offHelp}
-        >
-          <Button
-            variant={enabled ? "neutral" : "primary"}
-            onClick={enabled ? () => setHow(!how) : settings}
-          >
-            {enabled ? t.how : t.settings}
-          </Button>
-          {how && <p>{t.steps}</p>}
-        </AnalysisNotice>
-      ) : !rows.length ? (
-        <AnalysisNotice title={t.noResults} />
+        <Failure
+          title={t.catalogTitle}
+          detail={t.catalogHelp}
+          retry={controller?.load}
+          retryLabel={t.retry}
+        />
       ) : (
-        <div className="v-card v-an-tablewrap">
-          <table className="v-table v-an-table v-an-catalog">
-            <caption className="v-sr-only">{t.recordings}</caption>
-            <CatalogColumns />
-            {groups.map((group) => (
-              <tbody key={group}>
-                <tr className="v-an-day">
-                  <th colSpan={2} scope="rowgroup">
-                    {t[group]}
-                  </th>
-                </tr>
-                {rows
-                  .filter(
-                    (r) =>
-                      recordingGroup(r.startedAtMs, now, timeZone) === group,
-                  )
-                  .map((row) => (
-                    <RecordingRow
-                      key={row.id}
-                      row={row}
-                      state={state}
-                      controller={controller}
-                      now={now}
-                      timeZone={timeZone}
-                    />
-                  ))}
-              </tbody>
-            ))}
-          </table>
-        </div>
+        <>
+          <div className="h-an-search">
+            <SearchInput
+              label={t.search}
+              clearLabel={t.clear}
+              value={search}
+              onChange={setSearch}
+            />
+          </div>
+          {!rows.length ? (
+            <AnalysisNotice title={t.noResults} />
+          ) : (
+            <section className="h-panel h-an-tablepanel">
+              <div className="h-an-scroll">
+                <table className="h-an-table">
+                  <caption className="v-sr-only">{t.recordings}</caption>
+                  <thead>
+                    <tr>
+                      {[
+                        [t.when2],
+                        [t.circuit],
+                        [t.vehicle, "h-an-car"],
+                        [t.session, "h-an-session-col"],
+                        [t.sessionColumn, "h-an-number"],
+                        [t.best, "h-an-number"],
+                        [t.size, "h-an-number h-an-size"],
+                        [t.state],
+                        [t.open, "h-an-open"],
+                      ].map(([label, name]) => (
+                        <th scope="col" key={label} className={name}>
+                          {name === "h-an-open" ? (
+                            <span className="v-sr-only">{label}</span>
+                          ) : (
+                            label
+                          )}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rows.map((row) => (
+                      <RecordingRow
+                        key={row.id}
+                        row={row}
+                        state={state}
+                        controller={controller}
+                        now={now}
+                        timeZone={timeZone}
+                        open={open}
+                      />
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
+        </>
       )}
     </div>
   );
 }
 
-function CatalogColumns() {
-  return (
-    <thead>
-      <tr>
-        {[t.date, t.vehicle, t.laps, t.best, t.size, t.state, t.open].map(
-          (label, i) => (
-            <th
-              scope="col"
-              key={label}
-              className={i === 2 || i === 3 ? "v-an-secondary" : undefined}
-            >
-              {i === 6 ? <span className="v-sr-only">{label}</span> : label}
-            </th>
-          ),
-        )}
-      </tr>
-    </thead>
-  );
+/** Qué ha pasado y qué se puede hacer, según el fallo. */
+export function analysisErrorText(
+  kind: HostError["kind"],
+  recording: boolean,
+): readonly [string, string] {
+  return recording
+    ? [t.recordingTitle, t.recordingHelp]
+    : kind === "analysisClosing"
+      ? [t.closingTitle, t.closingHelp]
+      : kind === "analysisLocked"
+        ? [t.lockedTitle, t.lockedHelp]
+        : kind === "analysisIncompatible"
+          ? [t.incompatibleTitle, t.incompatibleHelp]
+          : kind === "analysisNotFound"
+            ? [t.missingTitle, t.missingHelp]
+            : kind === "analysisChanged"
+              ? [t.changedTitle, t.changedHelp]
+              : kind === "analysisTooLarge"
+                ? [t.largeTitle, t.largeHelp]
+                : kind === "analysisTimeout"
+                  ? [t.timeoutTitle, t.timeoutHelp]
+                  : [t.unreadableTitle, t.unreadableHelp];
 }
 
 export function AnalysisError({
@@ -458,35 +387,26 @@ export function AnalysisError({
   back,
   retry,
   updates,
+  headless = false,
 }: {
+  headless?: boolean;
   kind: HostError["kind"];
   recording: boolean;
   back: () => void;
   retry: () => void;
   updates: () => void;
 }) {
-  const [title, help] = recording
-    ? [t.recordingTitle, t.recordingHelp]
-    : kind === "analysisLocked"
-      ? [t.lockedTitle, t.lockedHelp]
-      : kind === "analysisIncompatible"
-        ? [t.incompatibleTitle, t.incompatibleHelp]
-        : kind === "analysisNotFound"
-          ? [t.missingTitle, t.missingHelp]
-          : kind === "analysisChanged"
-            ? [t.changedTitle, t.changedHelp]
-            : kind === "analysisTooLarge"
-              ? [t.largeTitle, t.largeHelp]
-              : kind === "analysisTimeout"
-                ? [t.timeoutTitle, t.timeoutHelp]
-                : [t.unreadableTitle, t.unreadableHelp];
+  const [title, help] = analysisErrorText(kind, recording);
+  const closing = kind === "analysisClosing";
   const onlyBack =
     recording ||
+    closing ||
     ["analysisNotFound", "analysisChanged", "analysisTooLarge"].includes(kind);
   return (
     <AnalysisNotice
-      icon={recording || kind === "analysisLocked" ? "lock" : "x"}
+      icon={recording || closing || kind === "analysisLocked" ? "lock" : "x"}
       title={title}
+      headless={headless}
       help={help}
     >
       {!onlyBack && (

@@ -1,0 +1,84 @@
+/* "Colocar en pantalla": ventana transparente del tamaño del monitor. */
+html[data-mode="colocar"],
+html[data-mode="colocar"] body,
+html[data-mode="colocar"] #root {
+  background: transparent;
+  margin: 0;
+  overflow: hidden;
+  user-select: none;
+}
+.v-place {
+  position: fixed;
+  inset: 0;
+  /* Velo oscuro en cualquier tema: detrás está el juego. */
+  background: color-mix(in srgb, black 35%, transparent);
+}
+.v-place .v-studio-canvas-stage {
+  position: absolute;
+  inset: 0;
+  display: block;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+.v-place .v-studio-canvas-viewport {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  overflow: hidden;
+}
+/* El lienzo del monitor es la propia pantalla: sin fondo ni rejilla. */
+.v-place .v-studio-canvas-plane {
+  background: none;
+  outline: 0;
+}
+.v-place .v-studio-canvas-plane::before {
+  content: none;
+}
+.v-place footer {
+  display: none;
+}
+.v-place .v-studio-canvas-feedback {
+  position: absolute;
+  z-index: 3;
+  inset-inline: 0;
+  inset-block-end: 84px;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+.v-place .v-studio-canvas-feedback [role="alert"] {
+  pointer-events: auto;
+}
+.v-place .v-studio-canvas-feedback [role="alert"]:not(:empty) {
+  padding: 8px 14px;
+  border-radius: 8px;
+  background: var(--surface-elevated);
+}
+.v-place-bar {
+  position: fixed;
+  z-index: 4;
+  bottom: 24px;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px 6px 16px;
+  border: 1px solid var(--line-2);
+  border-radius: 12px;
+  background: var(--surface-elevated);
+  cursor: move;
+  touch-action: none;
+  white-space: nowrap;
+}
+.v-place-bar h1 {
+  margin: 0 8px 0 0;
+  font-size: 14px;
+}

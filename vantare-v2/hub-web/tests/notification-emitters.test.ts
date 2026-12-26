@@ -195,7 +195,7 @@ it("publishes Applications ready only after a scoped Finished and keeps it in th
   expect(h.records()).toHaveLength(1);
   expect(h.records()[0]).toEqual(
     expect.objectContaining({
-      title: "Aplicaciones listas",
+      title: "Programas listos",
       source: "launcher",
       action: "launcher",
       unread: true,

@@ -62,7 +62,6 @@ export function applyAppearance(
   root.dataset.density = density;
   root.dataset.motion = appearance.reducedMotion ? "reduced" : "full";
   root.style.setProperty("--contrast", String(appearance.contrast / 100));
-  root.style.setProperty("--glass", String(appearance.glassOpacity / 100));
   root.style.setProperty("--font-sans", sans[appearance.interfaceFont]);
   root.style.setProperty("--font-mono", mono[appearance.monoFont]);
   const colors = tokens.themes[appearance.palette][scheme];
@@ -76,9 +75,10 @@ export function applyAppearance(
       `--${name}`,
       alpha(colors[name], appearance.contrast / 100),
     );
+  // Sin cristal: el color del tema viene al 80 % y aquí va entero.
   root.style.setProperty(
     "--surface-panel",
-    alpha(colors["surface-panel"], appearance.glassOpacity / 80),
+    alpha(colors["surface-panel"], 100 / 80),
   );
   if (!window.vantare) {
     const { width, height } = viewportSize();

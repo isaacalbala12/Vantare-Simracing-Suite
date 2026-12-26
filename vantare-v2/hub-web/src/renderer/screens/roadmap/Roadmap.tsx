@@ -4,7 +4,7 @@ import type { RoadmapPublication } from "../../../contract/generated/contract";
 import { useHost } from "../../app/Host";
 import { SectionChrome, SectionPanel } from "../../app/SectionChrome";
 import { roadmap as text } from "../../i18n/roadmap";
-import { RoadmapLayout, RoadmapRail } from "../../ui/RoadmapLayout";
+import { RoadmapLayout } from "../../ui/RoadmapLayout";
 import { pollRoadmap } from "./poll";
 export function Roadmap() {
   const { client } = useHost();
@@ -60,7 +60,7 @@ export function Roadmap() {
         ]}
         activeTab={view}
         onTabChange={setView}
-        rail={<RoadmapRail />}
+        rail={false}
       />
       <SectionPanel activeTab={view}>
         <RoadmapLayout publication={publication} status={status} view={view} />

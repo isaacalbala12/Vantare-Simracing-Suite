@@ -2,6 +2,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   cleanup,
+  fireEvent,
   render,
   screen,
   waitFor,
@@ -84,46 +85,40 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
-const selectRow = async (index = 1) =>
-  userEvent.click(
+const toList = async () =>
+  userEvent.click(await screen.findByRole("tab", { name: "Grabaciones" }));
+const selectRow = async (index = 1) => {
+  await toList();
+  await userEvent.click(
     (
       await screen.findAllByRole("button", { name: /Circuito sin identificar/ })
     )[index],
   );
-it("keeps unavailable Laps keyboard reachable, described, and inert without native disabled", async () => {
+};
+const openData = async () =>
+  userEvent.click(await screen.findByRole("button", { name: "Ver datos" }));
+it("opens on Vueltas with the newest recording and both tabs live", async () => {
   const request = bridge();
   mount(request);
-  await screen.findAllByText("Coche sin identificar");
-  const laps = screen.getByRole("tab", { name: "Vueltas" });
-  expect(laps.hasAttribute("disabled")).toBe(false);
-  expect(laps.getAttribute("aria-disabled")).toBe("true");
-  const description = laps.getAttribute("aria-describedby");
-  expect(description).toBeTruthy();
-  expect(document.getElementById(description ?? "")?.textContent).toBe(
-    "Abre una grabación para ver sus vueltas",
-  );
-  await userEvent.click(screen.getByRole("tab", { name: "Grabaciones" }));
-  await userEvent.keyboard("{ArrowRight}");
-  expect(document.activeElement).toBe(laps);
-  const before = request.mock.calls.length;
-  await userEvent.keyboard("{Enter} ");
-  expect(request.mock.calls.length).toBe(before);
+  await screen.findByRole("button", { name: "Ver datos" });
   expect(
-    screen
-      .getByRole("tab", { name: "Grabaciones" })
-      .getAttribute("aria-selected"),
+    screen.getByRole("tab", { name: "Vueltas" }).getAttribute("aria-selected"),
   ).toBe("true");
+  expect(screen.queryByRole("tab", { name: /Mapa|Comparar/ })).toBeNull();
+  // La grabación que se está grabando (la primera) no se abre sola.
+  expect(
+    request.mock.calls.filter(([r]) => r.method === "analysis.open"),
+  ).toHaveLength(1);
 });
 it("opens the host mock, renders approximate reduced signals and closes its token on returning", async () => {
   const request = bridge();
   mount(request);
   await selectRow();
+  await openData();
   await screen.findByText("Detalle técnico de la grabación");
-  expect(
-    screen.getByRole("tab", { name: "Vueltas" }).getAttribute("aria-disabled"),
-  ).toBeNull();
-  expect(screen.getByText("≈1:51.6", { selector: "strong" })).toBeTruthy();
-  const bestRow = screen
+  const data = within(document.querySelector(".h-an-dialog") as HTMLElement);
+  expect(screen.getByText(/≈1:51\.6/, { selector: "small" })).toBeTruthy();
+  const bestRow = data
     .getByRole("rowheader", { name: "Vuelta 7" })
     .closest("tr");
   if (!bestRow) throw Error("missing best row");
@@ -135,42 +130,34 @@ it("opens the host mock, renders approximate reduced signals and closes its toke
       .getByRole("meter", { name: "Acelerador %" })
       .getAttribute("value"),
   ).toBe("0.7");
-  expect(screen.getByText("de 10 vueltas completas")).toBeTruthy();
   expect(
-    screen.getByText("10 completas · 1 con huecos · 3 sin tiempo"),
+    data.getByText("10 completas, 1 con huecos, 3 sin tiempo"),
   ).toBeTruthy();
   expect(
-    screen.getByRole("heading", { name: "Diferencia con tu mejor vuelta" }),
+    data.getByRole("heading", { name: "Diferencia con tu mejor vuelta" }),
   ).toBeTruthy();
-  expect(screen.getAllByRole("img")).toHaveLength(14);
-  expect(screen.getByRole("button", { name: "Comparar A y B" })).toBeTruthy();
-  expect(
-    screen.getByRole("tab", { name: "Comparar" }).getAttribute("aria-disabled"),
-  ).toBeNull();
-  expect(screen.getAllByText("Incompleta").length).toBeGreaterThan(0);
-  expect(screen.getByText("Con huecos")).toBeTruthy();
-  expect(screen.getByText("≈ parte estimada")).toBeTruthy();
-  expect(screen.getByText("Sin cerrar")).toBeTruthy();
-  await userEvent.click(
-    screen.getByRole("button", { name: "Volver a la lista" }),
-  );
+  expect(data.getAllByRole("img")).toHaveLength(14);
+  expect(data.getAllByText("Incompleta").length).toBeGreaterThan(0);
+  expect(data.getByText("Con huecos")).toBeTruthy();
+  expect(data.getByText("≈ parte estimada")).toBeTruthy();
+  expect(data.getByText("Sin cerrar")).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Cerrar" }));
+  await toList();
   await waitFor(() =>
     expect(
       request.mock.calls.some(([r]) => r.method === "analysis.close"),
     ).toBe(true),
   );
-  expect(
-    screen.getByRole("tab", { name: "Vueltas" }).getAttribute("aria-disabled"),
-  ).toBe("true");
 });
 it.each([
-  ["UTC", "Hoy · 16:05 · 21,4 MB"],
-  ["Europe/Madrid", "Hoy · 17:05 · 21,4 MB"],
+  ["UTC", "Hoy, 16:05, 21,4 MB"],
+  ["Europe/Madrid", "Hoy, 17:05, 21,4 MB"],
 ])(
   "uses the injected clock and zone %s in the recording heading",
   async (zone, metadata) => {
     mount(bridge(), zone);
     await selectRow();
+    await openData();
     expect(await screen.findByText(metadata)).toBeTruthy();
   },
 );
@@ -188,6 +175,7 @@ it("keeps technical counters folded and preserves u64 strings exactly", async ()
   });
   mount(request);
   await selectRow();
+  await openData();
   const summary = await screen.findByText("Detalle técnico de la grabación");
   const details = summary.closest("details");
   expect(details?.open).toBe(false);
@@ -218,9 +206,9 @@ it("shows no invented zero for missing speed and no best lap for incomplete data
     }),
   );
   await selectRow();
-  await screen.findByText("Detalle técnico de la grabación");
+  await screen.findByRole("button", { name: "Ver datos" });
   expect(
-    screen.getByText("Velocidad máx.").parentElement?.querySelector("strong")
+    screen.getByText("Velocidad máx.", { selector: "dt" }).nextElementSibling
       ?.textContent,
   ).toBe("—");
 });
@@ -231,9 +219,18 @@ it("does not open the database of the current recording", async () => {
   expect(
     await screen.findByText("Esta sesión se está grabando ahora"),
   ).toBeTruthy();
-  expect(request.mock.calls.some(([r]) => r.method === "analysis.open")).toBe(
-    false,
-  );
+  // La fila que se graba es la primera: nunca se pide abrirla.
+  const catalog = await request({ method: "analysis.catalog" });
+  const live =
+    catalog.method === "analysis.catalog"
+      ? catalog.recordings.find((row) => row.recording)?.id
+      : undefined;
+  expect(live).toBeTruthy();
+  expect(
+    request.mock.calls.some(
+      ([r]) => r.method === "analysis.open" && r.id === live,
+    ),
+  ).toBe(false);
 });
 it.each([
   ["analysisChanged", "La grabación ha cambiado", 1],
@@ -254,10 +251,12 @@ it.each([
       }),
     );
     await selectRow();
-    const heading = await screen.findByRole("heading", { name: title });
-    const parent = heading.parentElement;
-    if (!parent) throw Error("missing error container");
-    expect(within(parent).getAllByRole("button")).toHaveLength(actions);
+    // El título de la pantalla dice qué ha pasado, una sola vez.
+    await screen.findByRole("heading", { level: 1, name: title });
+    expect(screen.getAllByRole("heading", { name: title })).toHaveLength(1);
+    const notice = document.querySelector<HTMLElement>(".v-an-notice");
+    if (!notice) throw Error("missing error container");
+    expect(within(notice).getAllByRole("button")).toHaveLength(actions);
     expect(
       screen.getAllByRole("button", { name: "Volver a la lista" }),
     ).toHaveLength(1);
@@ -293,8 +292,7 @@ it("cancels an in-flight opening before reloading the list", async () => {
     return real(r);
   });
   mount(request);
-  await selectRow();
-  await screen.findByText("Leyendo vueltas…");
+  await screen.findByRole("button", { name: "Cancelar" });
   await userEvent.click(screen.getByRole("button", { name: "Cancelar" }));
   await screen.findAllByText("Coche sin identificar");
   expect(screen.queryByText("Leyendo vueltas…")).toBeNull();
@@ -310,7 +308,6 @@ it("closes a late open token after unmount", async () => {
       : real(r),
   );
   const ui = mount(request);
-  await selectRow();
   await waitFor(() =>
     expect(request.mock.calls.some(([r]) => r.method === "analysis.open")).toBe(
       true,
@@ -366,3 +363,38 @@ it("closes the preceding token before opening a different recording", async () =
     "analysis.close",
   ]);
 });
+
+it("renders the 1300 laps of a 24 h race", async () => {
+  const real = bridge();
+  const request = vi.fn(async (r: AnalysisRequest) => {
+    const reply = await real(r);
+    if (reply.method !== "analysis.open" || !("laps" in reply)) return reply;
+    const laps = Array.from({ length: 1300 }, (_, i) => ({
+      ...reply.laps[i % reply.laps.length],
+      index: i,
+      lap: i + 1,
+    }));
+    return { ...reply, laps };
+  });
+  const start = performance.now();
+  mount(request);
+  await waitFor(
+    () =>
+      expect(
+        document.querySelectorAll(".h-an-lap").length,
+      ).toBeGreaterThanOrEqual(1300),
+    { timeout: 60_000 },
+  );
+  console.info(
+    `1300 laps: ${Math.round(performance.now() - start)} ms (jsdom)`,
+  );
+  // Choosing a lap renders the list again.
+  const choice = document.querySelector<HTMLButtonElement>(
+    ".h-an-lap .h-an-choice[aria-pressed='false']",
+  );
+  if (!choice) throw Error("no comparable lap");
+  const pick = performance.now();
+  fireEvent.click(choice);
+  await waitFor(() => expect(choice.getAttribute("aria-pressed")).toBe("true"));
+  console.info(`choose a lap: ${Math.round(performance.now() - pick)} ms`);
+}, 120_000);

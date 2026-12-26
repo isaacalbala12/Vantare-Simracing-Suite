@@ -1,17 +1,57 @@
 import assert from "node:assert/strict";
 import { writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "playwright-core";
 import { accessText } from "../src/renderer/i18n/access.es.ts";
 import {
-  foundersCopy,
-  accountText as text,
+  accountText,
+  cuentaText as text,
 } from "../src/renderer/i18n/account.es.ts";
+import AxeBuilder from "./axe.ts";
 import { checkAccountLicense } from "./check-account-license.ts";
 import { accountScenes } from "./visual-diff/account.ts";
 export async function checkAccount(page: Page, base: string, evidence: string) {
-  const reports = [];
+  const reports: { state: string; violations: unknown[] }[] = [];
+  const check = async (state: string) => {
+    const report = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
+      .analyze();
+    reports.push({ state, violations: report.violations });
+    await writeFile(
+      resolve(evidence, "account-axe.json"),
+      JSON.stringify(reports, null, 2),
+    );
+    assert.deepEqual(report.violations, [], `account ${state}`);
+    // axe no mide el contraste sobre un degradado, como el de los botones.
+    const recoloured = await page
+      .locator(".v-button-label")
+      .evaluateAll((labels) =>
+        labels
+          .filter(
+            (label) =>
+              label.parentElement &&
+              getComputedStyle(label).color !==
+                getComputedStyle(label.parentElement).color,
+          )
+          .map((label) => label.textContent),
+      );
+    assert.deepEqual(recoloured, [], `button label colour ${state}`);
+  };
+  const exact = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  const open = async (scheme: string, scene: string) => {
+    await page.goto(`${base}?escena=visual-${scheme}:${scene}`);
+    await page.locator(".v-sidebar").waitFor();
+    await page.locator(".v-sidebar-account, .v-account-link").first().click();
+    await page
+      .getByRole("heading", { name: "Marco Vidal", exact: true })
+      .waitFor();
+    await page.waitForFunction(
+      (expected) => document.documentElement.dataset.scheme === expected,
+      scheme,
+    );
+    await page.evaluate(() => document.fonts.ready);
+  };
   for (const scheme of ["dark", "light"]) {
     await page.goto(`${base}?escena=visual-${scheme}:cuenta-base`);
     await accountScenes["cuenta-base"].prepare(page);
@@ -24,133 +64,58 @@ export async function checkAccount(page: Page, base: string, evidence: string) {
         )) !== expanded
       )
         await page.keyboard.press("Control+b");
-      if (expanded)
-        await page
-          .getByRole("region", { name: "Perfiles", exact: true })
-          .waitFor();
-      assert.equal((await nav.boundingBox())?.width, expanded ? 272 : 76);
-      const report = await new AxeBuilder({ page })
-        .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
-        .analyze();
-      reports.push({ scheme, expanded, violations: report.violations });
-      await writeFile(
-        resolve(evidence, "account-axe.json"),
-        JSON.stringify(reports, null, 2),
-      );
-      assert.deepEqual(
-        report.violations,
-        [],
-        `account ${scheme}, expanded=${expanded}`,
-      );
+      // Tira de 70; desplegado, además el menú de sección (280) y su margen.
+      assert.equal((await nav.boundingBox())?.width, expanded ? 358 : 70);
+      await check(`${scheme}/expanded=${expanded}`);
     }
-  }
-  const safety: { scheme: string; state: string; violations: unknown[] }[] = [];
-  const check = async (scheme: string, state: string) => {
-    const report = await new AxeBuilder({ page })
-      .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
-      .analyze();
-    safety.push({ scheme, state, violations: report.violations });
-    await writeFile(
-      resolve(evidence, "account-safety-axe.json"),
-      JSON.stringify(safety, null, 2),
-    );
-    assert.deepEqual(
-      report.violations,
-      [],
-      `account safety ${scheme}/${state}`,
-    );
-  };
-  for (const scheme of ["dark", "light"]) {
-    await page.goto(`${base}?escena=visual-${scheme}:cuenta-sesion`);
-    await page.locator(".v-sidebar").waitFor();
-    await page.keyboard.press("Control+b");
-    await page.getByRole("region", { name: "Perfiles", exact: true }).waitFor();
-    await page.locator(".v-sidebar-account, .v-account-link").first().click();
+    // Comprar y dejar de esperar.
+    await open(scheme, "cuenta-gratis");
     await page
-      .getByRole("heading", { name: "Isaac Albalá", exact: true })
-      .waitFor();
-    await page.getByText(text.checkoutNotice, { exact: true }).waitFor();
-    await page.waitForFunction(
-      (expected) => document.documentElement.dataset.scheme === expected,
-      scheme,
-    );
-    await page.evaluate(() => document.fonts.ready);
-    await check(scheme, "signedIn");
+      .getByRole("radio", { name: new RegExp(text.tariffs.proMonthly.name) })
+      .check({ force: true });
+    await check(`${scheme}/free`);
     await page.screenshot({
-      path: resolve(evidence, `account-live-${scheme}.png`),
+      path: resolve(evidence, `account-free-${scheme}.png`),
     });
-    await page.getByRole("button", { name: text.monthly, exact: true }).click();
-    await page.getByText(text.purchaseWaiting, { exact: true }).waitFor();
-    for (const name of [text.monthly, text.annual, foundersCopy.ES.button])
-      assert.equal(
-        await page.getByRole("button", { name, exact: true }).isDisabled(),
-        true,
-      );
-    await check(scheme, "purchaseWaiting");
-    await page
-      .getByRole("button", { name: text.stopPurchase, exact: true })
-      .click();
-    await page
-      .getByText("Espera detenida. Puedes comprobar el acceso manualmente.", {
-        exact: true,
-      })
-      .waitFor();
-    await page.getByRole("button", { name: text.reset, exact: true }).click();
+    await exact(text.tariffs.proMonthly.buy).click();
+    await page.getByText(text.waiting, { exact: true }).waitFor();
+    assert.equal(await page.getByRole("radio").count(), 0);
+    await check(`${scheme}/purchaseWaiting`);
+    await exact(text.stopWaiting).click();
+    await page.getByRole("radio").first().waitFor();
+    // Eliminar: el botón no deja confirmar sin el correo.
+    await exact(text.deleteAction).click();
     const dialog = page.getByRole("alertdialog", {
-      name: text.reset,
+      name: text.deleteTitle,
       exact: true,
     });
-    await dialog.getByText(text.resetDescription, { exact: true }).waitFor();
-    await check(scheme, "deviceResetConfirmation");
+    const hold = dialog.getByRole("button", {
+      name: text.deleteHold,
+      exact: true,
+    });
+    assert.equal(await hold.isDisabled(), true);
+    await dialog.getByRole("textbox").fill("marco@ejemplo.com");
+    assert.equal(await hold.isDisabled(), false);
+    await check(`${scheme}/delete`);
     await page.screenshot({
-      path: resolve(evidence, `account-reset-${scheme}.png`),
+      path: resolve(evidence, `account-delete-${scheme}.png`),
     });
     await dialog
       .getByRole("button", { name: text.cancel, exact: true })
       .click();
     await dialog.waitFor({ state: "detached" });
-    await page.getByRole("button", { name: text.reset, exact: true }).click();
-    await page
-      .getByRole("alertdialog")
-      .getByRole("button", { name: text.resetConfirm, exact: true })
-      .click();
-    await page.getByRole("alertdialog").waitFor({ state: "detached" });
-    await page.getByRole("button", { name: "EN", exact: true }).click();
-    await page
-      .getByRole("button", { name: foundersCopy.EN.button, exact: true })
-      .waitFor();
-    await page.getByRole("button", { name: text.logout, exact: true }).click();
+    // Datos de piloto en edición.
+    await exact(text.pilotEdit).click();
+    await check(`${scheme}/pilotForm`);
+    await exact(text.cancel).click();
+    await exact(accountText.logout).click();
     await page
       .getByRole("button", { name: accessText.email, exact: true })
       .waitFor();
-    await page.goto(`${base}?escena=visual-${scheme}:cuenta-founders`);
-    await page.locator(".v-sidebar-account, .v-account-link").first().click();
-    await page.getByText(text.foundersOwned, { exact: true }).waitFor();
-    await page.waitForFunction(
-      (expected) => document.documentElement.dataset.scheme === expected,
-      scheme,
-    );
-    await page.evaluate(() => document.fonts.ready);
-    for (const name of [text.monthly, text.annual, foundersCopy.ES.button])
-      assert.equal(
-        await page.getByRole("button", { name, exact: true }).isDisabled(),
-        true,
-      );
-    await check(scheme, "founders");
+    await open(scheme, "cuenta-founders");
+    await page.getByText(text.foundersPlan, { exact: true }).waitFor();
+    assert.equal(await page.getByRole("radio").count(), 0);
+    await check(`${scheme}/founders`);
   }
   await checkAccountLicense(page, base, evidence);
-  await writeFile(
-    resolve(evidence, "account-interactions.json"),
-    JSON.stringify({
-      avatar: true,
-      closedPurchase: true,
-      stopPurchase: true,
-      localLanguage: true,
-      logoutGate: true,
-      purchaseWaitingGuard: true,
-      foundersGuard: true,
-      checkoutNotice: true,
-      deviceResetCancelAndConfirm: true,
-    }),
-  );
 }

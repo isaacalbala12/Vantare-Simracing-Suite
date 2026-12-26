@@ -2,7 +2,6 @@ import { useRef, useState } from "react";
 import { privacyGateText as text } from "../i18n/privacy-gate.es";
 import { Button } from "./Button";
 import { Checkbox } from "./Forms";
-import { TrackedCaps } from "./TrackedCaps";
 import { WindowDialog as Dialog } from "./WindowDialog";
 export function PrivacyQuestion({
   usage,
@@ -44,7 +43,7 @@ export function PrivacyQuestion({
               aria-label={usage ? text.usageLabel : text.crashesLabel}
             >
               <Dialog.Title className="v-privacy-question-title">
-                <TrackedCaps>{text.title}</TrackedCaps>
+                {text.title}
               </Dialog.Title>
               <div className="v-privacy-question-body">
                 <h2>{usage ? text.usageQuestion : text.crashesQuestion}</h2>

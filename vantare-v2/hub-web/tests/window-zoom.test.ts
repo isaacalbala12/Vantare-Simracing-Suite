@@ -1,5 +1,10 @@
 import { expect, it } from "vitest";
-import { effectiveZoom, windowZoomLimit, zoomStep } from "../src/window-zoom";
+import {
+  autoScale,
+  effectiveZoom,
+  windowZoomLimit,
+  zoomStep,
+} from "../src/window-zoom";
 
 // The same physical-size/DPI cases as gpui_windows/events.rs. Electron's
 // getContentSize is already in DIP, so remove the OS scale before the policy.
@@ -50,3 +55,19 @@ it("accepts sub-thousandth rounding at the ceiling but not a genuinely unreachab
   expect(zoomStep(100, 1, 109.9995)).toBe(110);
   expect(zoomStep(100, 1, 109.998)).toBe(100);
 });
+
+it.each([
+  [1280, 800, 1],
+  [1440, 900, 1],
+  [1920, 1080, 1.2],
+  [2560, 1440, 1.6],
+  [3840, 2160, 1.75],
+])(
+  "en %dx%d todo crece %f veces, sin pasar del límite",
+  (width, height, scale) => {
+    expect(autoScale(width, height)).toBeCloseTo(scale);
+    expect(
+      windowZoomLimit(width, height) / autoScale(width, height),
+    ).toBeGreaterThanOrEqual(100);
+  },
+);

@@ -78,7 +78,7 @@ export function Reports({
       }
       toolbar={
         view !== "diagnostic" && (
-          <TestingToolbar title={text.title}>
+          <TestingToolbar>
             {canList && (
               <Button
                 onClick={() => {
@@ -200,6 +200,13 @@ export function Reports({
         )
       ) : (
         <ReportComposer onDiscard={() => setDiscardOpen(true)} />
+      )}
+      {(view === "local" || view === "compose") && (
+        <TestingFinePrint>
+          {reportSendingAvailable
+            ? text.goodReportHelp
+            : text.goodReportLocalHelp}
+        </TestingFinePrint>
       )}
       {state.receipt && (
         <Callout title={text.received}>

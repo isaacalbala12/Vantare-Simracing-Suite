@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
-import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "playwright-core";
 import { residentText } from "../src/renderer/i18n/launcher-resident.ts";
 import { residentReviewText as text } from "../src/renderer/i18n/launcher-review.ts";
+import AxeBuilder from "./axe.ts";
 import { until } from "./wait-for.ts";
 
 export const reviewScenes = [
@@ -36,18 +36,19 @@ export async function openReviewScene(
   state: (typeof reviewScenes)[number][0],
   scene: string = state,
 ) {
-  await page.getByRole("button", { name: /^Launcher(, ?\d+)?$/ }).click();
+  // Antes de abrir el panel: pulsar fuera de él lo cierra.
+  const toggle = page.getByRole("button", {
+    name: /^(Plegar|Desplegar) el menú/,
+    exact: true,
+  });
+  if ((await toggle.getAttribute("aria-expanded")) === "true")
+    await toggle.click();
+  await page.getByRole("button", { name: /^Lanzador$/ }).click();
   const drawer = page.getByRole("dialog", {
     name: residentText.title,
     exact: true,
   });
   await drawer.waitFor();
-  const toggle = page.getByRole("button", {
-    name: "Contraer o ampliar navegación",
-    exact: true,
-  });
-  if ((await toggle.getAttribute("aria-expanded")) === "true")
-    await toggle.click();
   if (scene === "changed-blocked" || !fromHost.includes(state))
     await drawer
       .getByRole("button", { name: text.review, exact: true })

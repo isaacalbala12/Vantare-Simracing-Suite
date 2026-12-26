@@ -1,6 +1,6 @@
 import { Popover } from "@base-ui/react/popover";
 import { type ReactNode, useCallback, useRef } from "react";
-import { Icon } from "../assets/icons/Icon";
+import { Glyph } from "../assets/icons/Glyph";
 import { useWindowDialogSurface, WindowDialogProvider } from "./WindowDialog";
 
 function NotificationPopup({
@@ -60,11 +60,9 @@ export function NotificationPopover({
           aria-label={unread > 0 ? `${label} ${unread}` : label}
           className="v-button v-button--ghost v-notification-bell"
         >
-          <Icon name="i-campana" />
+          <Glyph name="bell" />
           {unread > 0 && (
-            <span className="v-notification-bell-count" aria-hidden="true">
-              {unread}
-            </span>
+            <span className="v-notification-bell-dot" aria-hidden="true" />
           )}
         </Popover.Trigger>
         <Popover.Portal>

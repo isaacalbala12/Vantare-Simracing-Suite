@@ -3,6 +3,7 @@ import type { Page } from "playwright-core";
 import { residentOrderReceiptTimeoutMs } from "../src/contract/generated/launcher_resident.ts";
 import { residentText as text } from "../src/renderer/i18n/launcher-resident.ts";
 import { openProfileRemovalWithKeyboard } from "./check-dialog-safety.ts";
+import { openLauncher } from "./nav";
 import { until } from "./wait-for.ts";
 
 function recordAnswerRequests() {
@@ -29,7 +30,7 @@ export async function observeResidentAnswers(page: Page) {
 }
 
 export async function checkResidentAnswerInert(page: Page) {
-  await page.getByRole("button", { name: /^Launcher(, ?\d+)?$/ }).click();
+  await openLauncher(page);
   const drawer = page.locator(".v-launcher-resident-drawer");
   await drawer.waitFor();
   // Use the real confirmation layer. The profile editor itself is an inline tab.
@@ -100,7 +101,7 @@ export async function checkResidentAnswer(owner: Page, base: string) {
     ] as const) {
       if (state === "unknown") await page.clock.install();
       await page.goto(`${base}?escena=visual-dark:launcher-answer-${state}`);
-      await page.getByRole("button", { name: /^Launcher(, ?\d+)?$/ }).click();
+      await page.getByRole("button", { name: /^Lanzador$/ }).click();
       const popup = page.getByRole("dialog", { name: text.title, exact: true });
       await popup.waitFor();
       const reuse = popup.getByRole("button", {

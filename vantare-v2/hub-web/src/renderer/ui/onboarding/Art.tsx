@@ -3,18 +3,11 @@ import {
   onboardingChoicesText as c,
   onboardingText as t,
 } from "../../i18n/onboarding";
-import { TrackedCaps } from "../TrackedCaps";
 import { Helmet } from "./Helmet";
 export function WelcomeArt({ reducedMotion }: { reducedMotion: boolean }) {
   return (
     <div className="v-ob-welcome-art">
-      <span className="v-ob-watermark" aria-hidden="true">
-        {t.helmet.toUpperCase()}
-      </span>
       <Helmet placement="welcome" width={330} reducedMotion={reducedMotion} />
-      <span className="v-ob-art-caption">
-        <TrackedCaps>{t.assistantCaption}</TrackedCaps>
-      </span>
     </div>
   );
 }

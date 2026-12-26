@@ -76,15 +76,17 @@ export function Head({
       <div className="v-cuenta-photo">
         {face}
         {hubPhoto ? (
-          <MenuButton
-            label={text.photoChange}
-            items={menu}
-            chevron={false}
-            disabled={locked}
-          >
-            <Glyph name="camera" />
-            <span className="v-sr-only">{text.photoChange}</span>
-          </MenuButton>
+          <span className="v-cuenta-camera">
+            <MenuButton
+              label={text.photoChange}
+              items={menu}
+              chevron={false}
+              disabled={locked}
+            >
+              <Glyph name="camera" />
+              <span className="v-sr-only">{text.photoChange}</span>
+            </MenuButton>
+          </span>
         ) : (
           <Button size="sm" disabled={locked} onClick={pick}>
             {text.photoAdd}

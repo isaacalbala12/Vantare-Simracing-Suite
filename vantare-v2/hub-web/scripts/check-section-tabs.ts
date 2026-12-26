@@ -167,7 +167,9 @@ async function casoAjustes(browser: Browser, base: string, caso: Caso) {
       `${label}: la tablist solo contiene pestañas`,
     );
     // Ratón: pulsar cada pestaña. Plegado, elegir cierra el menú.
-    for (const name of [...AJUSTES, ...[...AJUSTES].reverse()]) {
+    // «Cuenta» abre su pantalla: se comprueba aparte, al final.
+    const quedan = AJUSTES.slice(1);
+    for (const name of [...quedan, ...[...quedan].reverse()]) {
       await abrirMenu(page);
       const tab = page.getByRole("tab", { name, exact: true });
       await tab.click({ timeout: 5000 });

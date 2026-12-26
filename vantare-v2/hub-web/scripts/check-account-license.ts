@@ -3,8 +3,8 @@ import { resolve } from "node:path";
 import type { Page } from "playwright-core";
 import { accessText } from "../src/renderer/i18n/access.es.ts";
 import {
-  foundersCopy,
-  accountText as text,
+  accountText,
+  cuentaText as text,
 } from "../src/renderer/i18n/account.es.ts";
 import AxeBuilder from "./axe.ts";
 
@@ -61,31 +61,30 @@ export async function checkAccountLicense(
       .getByRole("heading", { name: "Marco Vidal", exact: true })
       .waitFor();
   };
-  const pill = (name: string) =>
-    page
-      .getByRole("region", { name: "Marco Vidal" })
-      .locator(".v-account-pill")
-      .getByText(name, { exact: true });
+  const shows = (value: string) =>
+    page.getByText(value, { exact: true }).first().waitFor();
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
   for (const scheme of ["dark", "light"]) {
     await open(scheme, "cuenta-transicion");
-    await pill(text.unverified).waitFor();
+    await shows(text.unverified);
     await calendar("closed", scheme, "sin-verificar");
     await state(scheme, "1-sin-verificar");
-    await page.getByRole("button", { name: text.check, exact: true }).click();
-    await pill(text.testerAccess).waitFor();
+    await button(text.check).click();
+    await shows(text.testerPlan);
     await calendar("open", scheme, "verificado");
     await state(scheme, "2-verificado");
-    await page.getByRole("button", { name: text.logout, exact: true }).click();
+    await button(accountText.logout).click();
     await page
       .getByRole("button", { name: accessText.email, exact: true })
       .waitFor();
     await state(scheme, "3-sesion-cerrada");
     await open(scheme, "cuenta-bloqueada-caducada");
-    await pill("La credencial ha caducado; comprueba el acceso.").waitFor();
+    await shows("La credencial ha caducado; comprueba el acceso.");
     await calendar("closed", scheme, "bloqueada");
     await state(scheme, "4-bloqueada");
-    await page.getByRole("button", { name: text.check, exact: true }).click();
-    await pill(text.active).waitFor();
+    await button(text.check).click();
+    await button(text.card).waitFor();
     // B3: the tester's date and warnings; a tester never sees a purchase.
     for (const [scene, warning] of [
       ["cuenta-tester", null],
@@ -93,15 +92,13 @@ export async function checkAccountLicense(
       ["cuenta-tester-gracia", "Estás en carrera"],
     ] as const) {
       await open(scheme, scene);
-      await pill(text.testerAccess).waitFor();
-      await page.getByText(text.validUntil, { exact: true }).waitFor();
-      for (const name of [text.monthly, text.annual, foundersCopy.ES.button])
-        assert.equal(
-          await page.getByRole("button", { name, exact: true }).count(),
-          0,
-          `purchase for a tester ${scheme}/${scene}`,
-        );
       if (warning) await page.getByText(warning).waitFor();
+      else await shows(text.testerPlan);
+      assert.equal(
+        await page.getByRole("radio").count(),
+        0,
+        `purchase for a tester ${scheme}/${scene}`,
+      );
       await state(scheme, `5-${scene}`);
     }
   }

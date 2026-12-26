@@ -368,3 +368,12 @@ it("keeps a failed logout visible without retrying it", async () => {
   ).toHaveLength(1);
   expect(sent).toBeTruthy();
 });
+
+it("puts a half deleted account above everything else", async () => {
+  mount("cuenta-a-medias");
+  const finish = await button(text.finishDelete);
+  const plan = screen.getByText(text.planTitle);
+  expect(
+    finish.compareDocumentPosition(plan) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+});

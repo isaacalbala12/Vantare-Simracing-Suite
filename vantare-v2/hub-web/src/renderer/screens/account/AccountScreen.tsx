@@ -171,6 +171,9 @@ export function AccountScreen() {
     </Apartado>
   );
   const plan = <Plan value={value} disabled={disabled} run={run} />;
+  // Un borrado a medias es lo primero que hay que resolver.
+  const half = status === "incomplete";
+  const removal = <Delete value={value} disabled={disabled} run={run} />;
 
   return (
     <Page scroll>
@@ -222,12 +225,13 @@ export function AccountScreen() {
                 </Fila>
               </Apartado>
             )}
+            {half && removal}
             {value.deviceLimit && devices}
             {plan}
             <Pilot />
             {signIn}
             {!value.deviceLimit && devices}
-            <Delete value={value} disabled={disabled} run={run} />
+            {!half && removal}
           </>
         )}
       </Column>

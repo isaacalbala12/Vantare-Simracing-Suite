@@ -13,6 +13,7 @@ import {
   placeChannel,
   placeStateChannel,
 } from "../contract/place-bridge";
+import { isVersionRequest, versionChannel } from "../contract/version-bridge";
 
 let connecting = false;
 contextBridge.exposeInMainWorld("vantare", {
@@ -20,6 +21,10 @@ contextBridge.exposeInMainWorld("vantare", {
   async photos(request: unknown) {
     if (!isPhotosRequest(request)) return null;
     return await ipcRenderer.invoke(photosChannel, request);
+  },
+  async version(request: unknown) {
+    if (!isVersionRequest(request)) return null;
+    return await ipcRenderer.invoke(versionChannel, request);
   },
   async reviewTrust(...args: unknown[]) {
     const ticket = reviewTicket(args);

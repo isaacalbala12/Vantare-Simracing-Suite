@@ -328,3 +328,26 @@
     width var(--h-medium) var(--h-slide),
     height var(--h-medium) var(--h-slide);
 }
+
+/* Bosque, Océano y Lirio en oscuro, con más color (maqueta de Ajustes). */
+[data-palette="grove"][data-scheme="dark"] {
+  --bg-window: #0d1f16;
+  --surface-1: #163124;
+  --accent-fill: #2f7a50;
+  --h-side: #08150f;
+  --h-key-bg: #24523a;
+}
+[data-palette="ocean"][data-scheme="dark"] {
+  --bg-window: #0a1c28;
+  --surface-1: #112d3f;
+  --accent-fill: #23749a;
+  --h-side: #06131c;
+  --h-key-bg: #1c4a66;
+}
+[data-palette="iris"][data-scheme="dark"] {
+  --bg-window: #170f2b;
+  --surface-1: #251944;
+  --accent-fill: #7454bd;
+  --h-side: #0e091d;
+  --h-key-bg: #3e2b70;
+}

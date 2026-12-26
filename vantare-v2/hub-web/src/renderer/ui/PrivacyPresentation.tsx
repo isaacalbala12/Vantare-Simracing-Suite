@@ -1,11 +1,7 @@
-import type { ReactNode } from "react";
 import { t } from "../i18n/es";
 import { privacyText as text } from "../i18n/privacy.es";
 import { Button } from "./Button";
 import "./privacy.css";
-export function PrivacyLayout({ children }: { children: ReactNode }) {
-  return <div className="v-privacy">{children}</div>;
-}
 export function PrivacyDetails({
   configured,
   pending,
@@ -40,49 +36,5 @@ export function PrivacyDetails({
         </div>
       )}
     </>
-  );
-}
-export function MailConsent({
-  message,
-  consent,
-  intent,
-  pending,
-  available,
-  onChange,
-  onRefresh,
-}: {
-  message: string;
-  consent: boolean;
-  intent?: boolean;
-  pending: boolean;
-  available: boolean;
-  onChange: (value: boolean) => void;
-  onRefresh: () => void;
-}) {
-  return (
-    <div className="v-privacy-mail">
-      <p role="status">{message}</p>
-      <Button
-        aria-busy={pending || undefined}
-        aria-disabled={!available || pending || undefined}
-        onClick={() => {
-          if (available && !pending) onChange(intent ?? !consent);
-        }}
-      >
-        {intent !== undefined
-          ? text.retry
-          : consent
-            ? text.disable
-            : text.enable}
-      </Button>
-      <Button
-        aria-disabled={!available || pending || undefined}
-        onClick={() => {
-          if (available && !pending) onRefresh();
-        }}
-      >
-        {text.refresh}
-      </Button>
-    </div>
   );
 }

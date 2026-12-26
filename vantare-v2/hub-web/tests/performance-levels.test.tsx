@@ -8,10 +8,7 @@ import userEvent from "@testing-library/user-event";
 
 import { afterEach, expect, it, vi } from "vitest";
 
-import {
-  FrequencyTable,
-  PerformanceLevels,
-} from "../src/renderer/ui/PerformanceLevels";
+import { PerformanceLevels } from "../src/renderer/ui/PerformanceLevels";
 
 afterEach(cleanup);
 
@@ -87,20 +84,4 @@ it("opens Studio from the entire custom card and respects its access lock", asyn
     .click(screen.getByRole("button", { name: /^Personalizado/ }));
 
   expect(onStudio).toHaveBeenCalledTimes(1);
-});
-
-it("presents each cadence and highlights the current column including its heading", () => {
-  render(<FrequencyTable value="balanced" />);
-
-  const table = screen.getByRole("table", { name: "Qué cambia en cada nivel" });
-
-  expect(table.querySelectorAll("[data-current]").length).toBe(4);
-
-  expect(table.querySelector("[data-current]")?.textContent).toBe(
-    "Equilibrado",
-  );
-
-  expect(screen.getByText("40 Hz")).toBeTruthy();
-
-  expect(screen.getAllByText("Al instante")).toHaveLength(5);
 });

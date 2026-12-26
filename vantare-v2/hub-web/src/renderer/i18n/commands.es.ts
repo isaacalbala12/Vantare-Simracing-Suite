@@ -55,12 +55,8 @@ export const commandsText = {
     settings: "Preferencias locales",
   },
   shortcut: {
-    sidebar: "Ctrl B",
-    context: "Ctrl Alt B",
-    notices: "Ctrl Mayús N",
     zoomOut: "Ctrl −",
     zoomIn: "Ctrl +",
     zoomReset: "Ctrl 0",
-    launch: "Ctrl L",
   },
 } as const;

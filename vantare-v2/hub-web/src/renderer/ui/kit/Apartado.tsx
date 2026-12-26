@@ -30,8 +30,11 @@ export function Fila({
   title,
   detail,
   bad = false,
+  id,
   children,
 }: {
+  /** Para llegar hasta ella desde el buscador. */
+  id?: string;
   title: ReactNode;
   detail?: ReactNode;
   /** Algo va mal y esta fila lo dice. */
@@ -39,7 +42,7 @@ export function Fila({
   children?: ReactNode;
 }) {
   return (
-    <div className="h-fila" data-bad={bad || undefined}>
+    <div className="h-fila" data-bad={bad || undefined} data-fila={id}>
       <div className="h-fila-text">
         <strong>{title}</strong>
         {detail && <p>{detail}</p>}

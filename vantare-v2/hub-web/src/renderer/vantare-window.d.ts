@@ -20,6 +20,10 @@ interface Window {
     ): () => void;
     /** «Publicar en OBS»: si la ventana que captura OBS está abierta. */
     obs?(): Promise<import("../contract/obs-bridge").ObsStatus | null>;
+    /** Versión instalada: desde cuándo, última búsqueda y descarga. */
+    version?(
+      request: import("../contract/version-bridge").VersionRequest,
+    ): Promise<import("../contract/version-bridge").VersionInfo | null>;
     /** The real content mounted; Main may then confirm the boot (ISA-2785). */
     mounted?(): void;
   };

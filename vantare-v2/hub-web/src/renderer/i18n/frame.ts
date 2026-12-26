@@ -21,7 +21,6 @@ export const frameText = {
   nothingUpcoming: "No hay salidas a la vista",
   settings: "Ajustes",
   search: "Buscar",
-  searchKey: "Ctrl K",
   back: "Atrás",
   forward: "Adelante",
   fold: "Plegar el menú (Ctrl B)",

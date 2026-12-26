@@ -34,35 +34,129 @@ type Action =
   | "zoomOut"
   | "zoomReset";
 const control = { ctrl: true, alt: false, meta: false, shift: false };
-/** GPUI shell/shortcuts.rs and shell/chrome.rs: shell_zoom_key. */
-export const hubBindings: readonly (Binding & {
+
+/** Las teclas que se pueden cambiar en Ajustes. */
+export const rebindable = [
+  "launch",
+  "commands",
+  "sidebar",
+  "context",
+  "notifications",
+] as const;
+export type Rebindable = (typeof rebindable)[number];
+export interface Chord {
+  key: string;
+  ctrl: boolean;
+  alt: boolean;
+  shift: boolean;
+}
+const chord = (key: string, alt = false, shift = false): Chord => ({
+  key,
+  ctrl: true,
+  alt,
+  shift,
+});
+export const defaultChords: Record<Rebindable, Chord> = {
+  launch: chord(hubKeys.launch),
+  commands: chord(hubKeys.commands),
+  sidebar: chord(hubKeys.sidebar),
+  context: chord(hubKeys.sidebar, true),
+  notifications: chord(hubKeys.notifications, false, true),
+};
+const storage = "vantare.hubKeys";
+function stored(): Partial<Record<Rebindable, Chord>> {
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(storage) ?? "{}");
+    const result: Partial<Record<Rebindable, Chord>> = {};
+    for (const action of rebindable) {
+      const item = (value as Record<string, unknown> | null)?.[action] as
+        | Chord
+        | undefined;
+      if (
+        item &&
+        typeof item.key === "string" &&
+        /^[a-z0-9]$/.test(item.key) &&
+        (item.ctrl === true || item.alt === true)
+      )
+        result[action] = {
+          key: item.key,
+          ctrl: item.ctrl === true,
+          alt: item.alt === true,
+          shift: item.shift === true,
+        };
+    }
+    return result;
+  } catch {
+    return {};
+  }
+}
+let current: Record<Rebindable, Chord> | undefined;
+const listeners = new Set<() => void>();
+export function chords(): Record<Rebindable, Chord> {
+  current ??= { ...defaultChords, ...stored() };
+  return current;
+}
+/** Guarda una tecla nueva, o la de fábrica si no se da. Falso si no se pudo. */
+export function setChord(action: Rebindable, value?: Chord) {
+  const next = stored();
+  if (value) next[action] = value;
+  else delete next[action];
+  try {
+    localStorage.setItem(storage, JSON.stringify(next));
+  } catch {
+    return false;
+  }
+  current = undefined;
+  for (const listener of listeners) listener();
+  return true;
+}
+export function watchChords(listener: () => void) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+export function chordText(value: Chord) {
+  return [
+    value.ctrl && "Ctrl",
+    value.alt && "Alt",
+    value.shift && "Mayús",
+    value.key.toUpperCase(),
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+export function sameChord(a: Chord, b: Chord) {
+  return (
+    a.key === b.key &&
+    a.ctrl === b.ctrl &&
+    a.alt === b.alt &&
+    a.shift === b.shift
+  );
+}
+const zoomBindings = zoomKeys.flatMap((key) =>
+  [false, true].map((shift) => ({
+    ...control,
+    key,
+    shift,
+    repeat: true,
+    action: (key === hubKeys.zoomReset
+      ? "zoomReset"
+      : key === hubKeys.zoomOut
+        ? "zoomOut"
+        : "zoomIn") as Action,
+  })),
+);
+export function hubBindings(): readonly (Binding & {
   action: Action;
   repeat?: boolean;
-})[] = [
-  { ...control, key: hubKeys.commands, action: "commands" },
-  { ...control, key: hubKeys.sidebar, action: "sidebar" },
-  { ...control, alt: true, key: hubKeys.sidebar, action: "context" },
-  {
-    ...control,
-    shift: true,
-    key: hubKeys.notifications,
-    action: "notifications",
-  },
-  { ...control, key: hubKeys.launch, action: "launch" },
-  ...zoomKeys.flatMap((key) =>
-    [false, true].map((shift) => ({
-      ...control,
-      key,
-      shift,
-      repeat: true,
-      action: (key === hubKeys.zoomReset
-        ? "zoomReset"
-        : key === hubKeys.zoomOut
-          ? "zoomOut"
-          : "zoomIn") as Action,
-    })),
-  ),
-];
+})[] {
+  const set = chords();
+  return [
+    ...rebindable.map((action) => ({ ...set[action], meta: false, action })),
+    ...zoomBindings,
+  ];
+}
 function matches(binding: Binding, event: KeyboardEvent) {
   return (
     binding.key === event.key.toLowerCase() &&
@@ -74,7 +168,7 @@ function matches(binding: Binding, event: KeyboardEvent) {
 }
 export function hubShortcut(event: KeyboardEvent): Action | undefined {
   if (event.isComposing || event.getModifierState("AltGraph")) return;
-  return hubBindings.find(
+  return hubBindings().find(
     (binding) => matches(binding, event) && (!event.repeat || binding.repeat),
   )?.action;
 }
@@ -91,7 +185,8 @@ const browserKeys = [
   hubKeys.duplicate,
 ];
 const keys = new Set<string>([
-  ...hubBindings.map((binding) => binding.key),
+  ...Object.values(defaultChords).map((binding) => binding.key),
+  ...zoomKeys,
   ...browserKeys,
 ]);
 // Windows may report Spanish AltGr as Control+Alt without AltGraph. Match
@@ -111,5 +206,8 @@ export function dialogShortcut(event: KeyboardEvent) {
     event.target.closest('input,textarea,[contenteditable="true"]')
   )
     return false;
-  return dialogBindings.some((binding) => matches(binding, event));
+  return (
+    hubShortcut(event) !== undefined ||
+    dialogBindings.some((binding) => matches(binding, event))
+  );
 }

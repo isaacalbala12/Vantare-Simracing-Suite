@@ -23,6 +23,10 @@ export type PaletteCommand = {
   meta?: string;
   trail?: string;
   locked?: boolean;
+  /** Otros nombres por los que se encuentra. */
+  words?: string;
+  /** Solo aparece al escribir: son muchos para la lista de entrada. */
+  searchOnly?: boolean;
   shortcut?: string;
   disabled?: boolean;
   run: () => void;
@@ -79,8 +83,9 @@ export function CommandPalette({
   const words = plain(query);
   const filtered = commands
     .filter((item) => {
+      if (item.searchOnly && !words) return false;
       const text = plain(
-        `${item.label} ${item.meta ?? ""} ${item.trail ?? ""}`,
+        `${item.label} ${item.meta ?? ""} ${item.trail ?? ""} ${item.words ?? ""}`,
       );
       return words.split(" ").every((word) => text.includes(word));
     })

@@ -18,8 +18,11 @@ interface UiState {
   consumeRace: () => void;
   /** Apartado que debe enseñar Ajustes, también si ya está abierto. */
   settingsRequested?: string;
-  openSettings: (tab: string) => void;
+  /** Fila a la que hay que llegar, pedida desde el buscador. */
+  settingsRow?: string;
+  openSettings: (tab: string, row?: string) => void;
   consumeSettings: () => void;
+  consumeRow: () => void;
   studioLastSelected: string | null;
   rememberStudio: (id: string) => void;
   sidebarCollapsed: boolean;
@@ -68,18 +71,22 @@ export function createUi() {
         raceRequested: { id, at },
       })),
     consumeRace: () => set({ raceRequested: undefined }),
-    openSettings: (settingsRequested) =>
+    openSettings: (tab, settingsRow) =>
       set((state) =>
         // Cuenta es una pantalla propia, aunque viva en el menú de Ajustes.
-        settingsRequested === "account"
+        tab === "account"
           ? { ...visit(state, "account"), commandsOpen: false }
           : {
               ...visit(state, "settings"),
               commandsOpen: false,
-              settingsRequested,
+              // Actualizaciones y Diagnóstico son ahora una sola página.
+              settingsRequested:
+                tab === "updates" || tab === "diagnostics" ? "help" : tab,
+              settingsRow,
             },
       ),
     consumeSettings: () => set({ settingsRequested: undefined }),
+    consumeRow: () => set({ settingsRow: undefined }),
     studioLastSelected: null,
     rememberStudio: (studioLastSelected) => set({ studioLastSelected }),
     // El menú lleva los nombres a la vista; se pliega solo si la persona quiere.

@@ -12,25 +12,19 @@ import type {
 } from "../../../contract/generated/contract";
 import { useAccountSession } from "../../app/AccountSession";
 import { coreKey, offline, useHost } from "../../app/Host";
-import { useSettings } from "../../app/SettingsState";
 import { HostFailure } from "../../bridge/client";
+import { comun, privacy as text } from "../../i18n/ajustes.es";
 import { t } from "../../i18n/es";
-import { privacyText as text } from "../../i18n/privacy.es";
-import { RecordingSettings } from "../../ui/analysis/RecordingSettings";
+import { Ajuste } from "../../ui/ajustes/Ajuste";
+import { Hoja } from "../../ui/ajustes/Hoja";
 import { Button } from "../../ui/Button";
-import { Callout, SettingGroup, SettingRow, Skeleton } from "../../ui/Data";
+import { Skeleton } from "../../ui/Data";
 import { Switch } from "../../ui/Forms";
-import {
-  MailConsent,
-  PrivacyDetails,
-  PrivacyLayout,
-} from "../../ui/PrivacyPresentation";
-import { ActionGroup } from "../../ui/ShellLayout";
+import { Apartado, Fila } from "../../ui/kit/Apartado";
 
 const key = ["privacy"] as const;
 export function Privacy() {
   const { client } = useHost();
-  const settings = useSettings();
   const session = useAccountSession();
   const { generation, confirmed } = useSyncExternalStore(
     session.subscribe,
@@ -38,7 +32,6 @@ export function Privacy() {
   );
   const cache = useQueryClient();
   const [mailIntent, setMailIntent] = useState<boolean>();
-  const [mailRequested, setMailRequested] = useState(false);
   const mailBusy = useRef(false);
   const [failure, setFailure] = useState<HostFailure>();
   const failed = useRef<PrivacyPatch | undefined>(undefined);
@@ -176,7 +169,6 @@ export function Privacy() {
   });
   useLayoutEffect(() => {
     setMailIntent(undefined);
-    setMailRequested(false);
     mailBusy.current = false;
     changeMail.reset();
     return () =>
@@ -210,163 +202,142 @@ export function Privacy() {
           mailBusy.current = false;
       });
   }
-  function refreshMail() {
-    if (!session.getSnapshot().confirmed || mailBusy.current || mail.isFetching)
-      return;
-    mailBusy.current = true;
-    setMailRequested(true);
-    void mail.refetch().finally(() => {
-      if (session.getSnapshot().generation === generation)
-        mailBusy.current = false;
-    });
-  }
   if (query.isPending) return <Skeleton label={t("settings.loading")} />;
   if (!query.data)
     return (
-      <Callout
-        tone="err"
-        title={t("privacy.failed")}
-        actions={
-          <Button onClick={() => void query.refetch()}>
-            {t("settings.reload")}
-          </Button>
-        }
-      />
+      <Hoja>
+        <Apartado>
+          <Fila bad title={text.failed}>
+            <Button onClick={() => void query.refetch()}>{comun.reload}</Button>
+          </Fila>
+        </Apartado>
+      </Hoja>
     );
   const view = query.data;
   const blocked =
     view.protected || (view.cleanupPending && !view.cleanupBusy) || !!failure;
+  const notSaved = (field: PrivacyPatch["field"]) =>
+    !!failure && failed.current?.field === field;
+  const mailReady = confirmed && core.services === "connected";
+  const mailFailed = changeMail.isError || mail.isError;
+  const toggle = (field: "crashes" | "usage", label: string) => (
+    <Switch
+      hideLabel
+      label={label}
+      checked={view[field]}
+      disabled={blocked}
+      pending={save.isPending}
+      onCheckedChange={(value) => run({ field, value })}
+    />
+  );
   return (
-    <PrivacyLayout>
+    <Hoja>
       {view.protected && (
-        <Callout tone="warn" title={t("settings.protected")}>
-          {t("settings.protectedHelp")}
-        </Callout>
-      )}
-      {view.cleanupPending && (
-        <Callout
-          tone="warn"
-          title={t(
-            view.cleanupBusy ? "privacy.cleanupBusy" : "privacy.cleanup",
-          )}
-          actions={
-            <Button onClick={() => void query.refetch()}>
-              {t("settings.reload")}
-            </Button>
-          }
-        />
+        <Apartado>
+          <Fila bad title={comun.protected} detail={comun.protectedHelp}>
+            <Button onClick={() => void query.refetch()}>{comun.reload}</Button>
+          </Fila>
+        </Apartado>
       )}
       {failure && (
-        <Callout
-          tone="err"
-          title={t(
-            failure.detail.kind === "privacyConflict"
-              ? "privacy.conflict"
-              : "privacy.failed",
-          )}
-          actions={
-            <ActionGroup>
-              <Button
-                busy={save.isPending}
-                onClick={() => {
-                  if (failed.current) run(failed.current);
-                }}
-              >
-                {t("settings.retry")}
-              </Button>
-              <Button
-                onClick={() => {
-                  failed.current = undefined;
-                  setFailure(undefined);
-                  void query.refetch();
-                }}
-              >
-                {t("settings.discard")}
-              </Button>
-            </ActionGroup>
+        <Apartado>
+          <Fila bad title={comun.unsaved}>
+            <Button
+              busy={save.isPending}
+              onClick={() => {
+                if (failed.current) run(failed.current);
+              }}
+            >
+              {comun.retry}
+            </Button>
+            <Button
+              onClick={() => {
+                failed.current = undefined;
+                setFailure(undefined);
+                void query.refetch();
+              }}
+            >
+              {comun.discard}
+            </Button>
+          </Fila>
+        </Apartado>
+      )}
+      <Apartado title={text.optional}>
+        <Ajuste
+          id="crashes"
+          title={text.crashes}
+          detail={text.crashesHelp}
+          failed={notSaved("crashes")}
+        >
+          {toggle("crashes", text.crashes)}
+        </Ajuste>
+        <Ajuste
+          id="usage"
+          title={text.usage}
+          detail={text.usageHelp}
+          failed={notSaved("usage")}
+        >
+          {toggle("usage", text.usage)}
+        </Ajuste>
+        {view.cleanupPending && (
+          <Fila bad title={text.cleanup}>
+            <Button onClick={() => void query.refetch()}>
+              {text.cleanupAction}
+            </Button>
+          </Fila>
+        )}
+        {!view.reportingConfigured && <Fila title={text.notConfigured} />}
+        <Ajuste
+          id="mail"
+          title={text.mail}
+          bad={mailFailed}
+          detail={
+            mailFailed
+              ? text.mailFailed
+              : changeMail.isPending
+                ? text.mailSaving
+                : mailReady && mail.data
+                  ? undefined
+                  : core.services === "connected"
+                    ? text.mailSignIn
+                    : text.mailOffline
           }
         >
-          {t("privacy.conflictHelp")}
-        </Callout>
-      )}
-      <SettingGroup title={text.shared}>
-        <SettingRow
-          label={t("privacy.crashes")}
-          description={t("privacy.crashesHelp")}
-        >
+          {mail.isError && (
+            <Button onClick={() => void mail.refetch()}>{comun.retry}</Button>
+          )}
           <Switch
             hideLabel
-            label={t("privacy.crashes")}
-            checked={view.crashes}
-            disabled={blocked}
-            pending={save.isPending}
-            onCheckedChange={(value) => run({ field: "crashes", value })}
+            label={text.mail}
+            checked={mailIntent ?? (confirmed && !!mail.data?.consent)}
+            disabled={!mailReady || !mail.data}
+            pending={changeMail.isPending || mail.isFetching}
+            onCheckedChange={runMail}
           />
-        </SettingRow>
-        <SettingRow
-          label={t("privacy.usage")}
-          description={t("privacy.usageHelp")}
+        </Ajuste>
+      </Apartado>
+      <Apartado title={text.account}>
+        <Fila title={text.accountRow} detail={text.accountHelp} />
+        <Fila title={text.testing} detail={text.testingHelp} />
+      </Apartado>
+      <Apartado title={text.always}>
+        <Fila title={text.alwaysRow} detail={text.alwaysHelp} />
+      </Apartado>
+      <Apartado title={text.never}>
+        <Fila title={text.neverRow} detail={text.neverHelp} />
+      </Apartado>
+      <Apartado>
+        <Ajuste
+          id="policy"
+          title={text.policy}
+          bad={policy.isError}
+          detail={policy.isError ? text.policyFailed : undefined}
         >
-          <Switch
-            hideLabel
-            label={t("privacy.usage")}
-            checked={view.usage}
-            disabled={blocked}
-            pending={save.isPending}
-            onCheckedChange={(value) => run({ field: "usage", value })}
-          />
-        </SettingRow>
-        <PrivacyDetails
-          configured={view.reportingConfigured}
-          pending={policy.isPending}
-          onPolicy={() => policy.mutate()}
-        />
-      </SettingGroup>
-      {policy.isError && (
-        <Callout tone="err" title={t("privacy.policyFailed")} />
-      )}
-      <RecordingSettings />
-      {core.access.tester && (
-        <SettingGroup title={t("privacy.betaFeatures")}>
-          <SettingRow
-            label={t("privacy.analysisBeta")}
-            description={t("privacy.analysisBetaHelp")}
-          >
-            <Switch
-              hideLabel
-              label={t("privacy.analysisBeta")}
-              checked={settings.view?.general.analisisBeta === true}
-              disabled={
-                !settings.view || settings.view.protected || !!settings.error
-              }
-              pending={settings.pending}
-              onCheckedChange={(value) =>
-                settings.update({ field: "analisisBeta", value })
-              }
-            />
-          </SettingRow>
-        </SettingGroup>
-      )}
-      <MailConsent
-        message={
-          changeMail.isPending
-            ? text.saving
-            : confirmed && mail.data
-              ? text.optional
-              : core.services === "connected"
-                ? text.signIn
-                : t("privacy.mailUnavailable")
-        }
-        consent={confirmed ? (mail.data?.consent ?? false) : false}
-        intent={mailIntent}
-        pending={changeMail.isPending || mail.isFetching}
-        available={confirmed && core.services === "connected"}
-        onChange={runMail}
-        onRefresh={refreshMail}
-      />
-      {(changeMail.isError || (mailRequested && mail.isError)) && (
-        <Callout tone="err" title={t("privacy.mailFailed")} />
-      )}
-    </PrivacyLayout>
+          <Button busy={policy.isPending} onClick={() => policy.mutate()}>
+            {comun.read}
+          </Button>
+        </Ajuste>
+      </Apartado>
+    </Hoja>
   );
 }

@@ -34,6 +34,7 @@ import {
   placeStateChannel,
 } from "../contract/place-bridge";
 import { bounded, postHostMessageToRenderer } from "../contract/validation";
+import { isVersionRequest, versionChannel } from "../contract/version-bridge";
 import { es } from "../renderer/i18n/es";
 import { appText } from "../renderer/i18n/launcher-apps";
 import { fotos } from "../renderer/i18n/photos";
@@ -67,6 +68,7 @@ import {
 } from "./security";
 import { strategyFilePicker } from "./strategy-file-picker";
 import { HOST_BACKGROUND_ID } from "./transport-ids";
+import { versionRequest } from "./version-info";
 import { bindWindowControls } from "./window-controls";
 
 const openPublicPage = externalPages((url) => shell.openExternal(url));
@@ -300,6 +302,7 @@ async function start() {
     ipcMain.removeHandler(launcherReviewChannel);
     ipcMain.removeHandler(photosChannel);
     ipcMain.removeHandler(obsChannel);
+    ipcMain.removeHandler(versionChannel);
     thumbnails.close();
     removeReview();
     removeMissedClose();
@@ -791,6 +794,15 @@ async function start() {
   ipcMain.handle(photosChannel, (event, message: unknown) =>
     trustedFrame(event) && isPhotosRequest(message)
       ? hubPhotos.request(message)
+      : null,
+  );
+  ipcMain.handle(versionChannel, (event, message: unknown) =>
+    trustedFrame(event) && isVersionRequest(message)
+      ? versionRequest(
+          message,
+          process.env.VANTARE_BETA_ROOT,
+          process.execPath,
+        ).catch(() => null)
       : null,
   );
   ipcMain.handle(obsChannel, (event) =>

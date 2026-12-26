@@ -8,6 +8,7 @@ import {
 import { zoomStep } from "../../window-zoom";
 import { Glyph } from "../assets/icons/Glyph";
 import { accountText, cuentaText } from "../i18n/account.es";
+import { ajustes, ajustesIndex } from "../i18n/ajustes.es";
 import { commandsText } from "../i18n/commands.es";
 import { paletteNames, t } from "../i18n/es";
 import { frameText } from "../i18n/frame";
@@ -32,7 +33,13 @@ import {
   StatusMark,
   TitleBar,
 } from "../ui/Frame";
-import { hubShortcut, isZoomAction } from "../ui/hub-shortcuts";
+import {
+  chords,
+  chordText,
+  hubShortcut,
+  isZoomAction,
+  watchChords,
+} from "../ui/hub-shortcuts";
 import { initials } from "../ui/initials";
 import { ToastViewport } from "../ui/Layers";
 import { SaveWarnings } from "../ui/SaveWarnings";
@@ -81,9 +88,8 @@ const settingsTabs = [
   "appearance",
   "performance",
   "shortcuts",
-  "updates",
   "privacy",
-  "diagnostics",
+  "help",
 ] as const;
 export function Shell() {
   return (
@@ -96,6 +102,7 @@ export function Shell() {
   );
 }
 function ShellContent() {
+  const keys = useSyncExternalStore(watchChords, chords);
   const zoomLimit = useWindowZoomLimit();
   const host = useHost();
   const attention = useAttention().filter((item) => item.needs).length;
@@ -634,7 +641,7 @@ function ShellContent() {
                     id: "sidebar",
                     label: t("shell.sidebar"),
                     icon: "v-side",
-                    shortcut: commandsText.shortcut.sidebar,
+                    shortcut: chordText(keys.sidebar),
                     run: toggleMenu,
                   },
                   {
@@ -642,14 +649,14 @@ function ShellContent() {
                     label: commandsText.context,
                     meta: commandsText.contextMeta,
                     icon: "v-side",
-                    shortcut: commandsText.shortcut.context,
+                    shortcut: chordText(keys.context),
                     run: ui.toggleRail,
                   },
                   {
                     id: "notices",
                     label: t("shell.notices"),
                     icon: "v-bell",
-                    shortcut: commandsText.shortcut.notices,
+                    shortcut: chordText(keys.notifications),
                     run: () => ui.notices(true),
                   },
                   {
@@ -688,7 +695,7 @@ function ShellContent() {
                     id: "favorite",
                     label: t("shell.favorite"),
                     icon: "v-launch",
-                    shortcut: commandsText.shortcut.launch,
+                    shortcut: chordText(keys.launch),
                     meta:
                       launchBlocked ??
                       (launcher?.running
@@ -697,6 +704,20 @@ function ShellContent() {
                     disabled: !!launchBlocked || !!launcher?.running,
                     run: () => void launchFavorite(),
                   },
+                  ...ajustesIndex
+                    .filter(
+                      (item) =>
+                        item.row !== "analisisBeta" || core.access.tester,
+                    )
+                    .map((item) => ({
+                      id: `ajuste:${item.page}:${item.row}`,
+                      label: item.label,
+                      words: item.words,
+                      searchOnly: true,
+                      icon: "i-ajustes" as const,
+                      meta: ajustes[item.page],
+                      run: () => ui.openSettings(item.page, item.row),
+                    })),
                   {
                     id: "close",
                     label: t("shell.closeHub"),
@@ -750,7 +771,7 @@ function ShellContent() {
             }}
             search={{
               label: frameText.search,
-              shortcut: frameText.searchKey,
+              shortcut: chordText(keys.commands),
               run: () => ui.commands(true),
             }}
             title={menuTitle}
@@ -796,9 +817,15 @@ function ShellContent() {
                     label: t("shell.version"),
                     value: settings.view?.version ?? t("settings.loading"),
                   },
-                  { label: t("shell.shortcuts"), value: t("shell.ctrlK") },
-                  { label: t("shell.sidebar"), value: t("shell.ctrlB") },
-                  { label: t("shell.railToggle"), value: t("shell.ctrlAltB") },
+                  {
+                    label: t("shell.shortcuts"),
+                    value: chordText(keys.commands),
+                  },
+                  { label: t("shell.sidebar"), value: chordText(keys.sidebar) },
+                  {
+                    label: t("shell.railToggle"),
+                    value: chordText(keys.context),
+                  },
                   { label: t("general.zoom"), value: t("shell.ctrlZoom") },
                 ]}
               />

@@ -36,8 +36,13 @@ func (i *Installer) stage(ctx context.Context, root string, force bool) (held bo
 		return false, err
 	}
 	pending := filepath.Join(staging, "pending.json")
+	progress := progressFile(filepath.Join(root, "update-progress.json"))
 	for _, path := range []string{pending, filepath.Join(root, "boot-pending.json")} {
 		if exists, err := pathExists(path); err != nil || exists {
+			// Ya hay una preparada: quien haya pedido buscar recibe respuesta.
+			if exists {
+				progress.write("ready", nil)
+			}
 			return false, err
 		}
 	}
@@ -50,7 +55,6 @@ func (i *Installer) stage(ctx context.Context, root string, force bool) (held bo
 	if rejected != nil {
 		skip = append(skip, *rejected)
 	}
-	progress := progressFile(filepath.Join(root, "update-progress.json"))
 	progress.write("searching", nil)
 	defer func() {
 		if err != nil {

@@ -1,164 +1,219 @@
 import { useEffect, useState } from "react";
 import {
   contrastRange,
+  densities,
   interfaceFonts,
-  monoFonts,
   palettes,
   schemes,
+  zoomLevels,
 } from "../../../contract/generated/contract";
-import { useSettings } from "../../app/SettingsState";
 import { applyAppearance } from "../../design/appearance";
-import { t } from "../../i18n/es";
-import { SettingGroup, SettingRow } from "../../ui/Data";
-import { Segmented, Select, Slider, Switch } from "../../ui/Forms";
+import { appearance as text } from "../../i18n/ajustes.es";
+import { Ajuste } from "../../ui/ajustes/Ajuste";
+import { EstadoAjustes, Hoja } from "../../ui/ajustes/Hoja";
+import { type Ajustes, useAjustes } from "../../ui/ajustes/useAjustes";
+import { Button } from "../../ui/Button";
+import { Segmented, Slider, Switch } from "../../ui/Forms";
+import { Apartado } from "../../ui/kit/Apartado";
 import { PalettePicker } from "../../ui/PalettePicker";
-import { SchemePicker } from "../../ui/SchemePicker";
 
-function ContrastSlider({ label }: { label: string }) {
-  const state = useSettings();
+function ContrastSlider({ state }: { state: Ajustes }) {
   const value = state.view?.appearance.contrast ?? 100;
   const [preview, setPreview] = useState(value);
   useEffect(() => {
     if (!state.pending) setPreview(value);
   }, [value, state.pending]);
   return (
-    <Slider
-      label={label}
-      hideLabel
-      variant="appearance"
-      value={preview}
-      min={contrastRange[0]}
-      max={contrastRange[1]}
-      disabled={state.view?.protected || Boolean(state.error)}
-      pending={state.pending}
-      onChange={(value) => {
-        setPreview(value);
-        if (state.view)
-          applyAppearance(
-            { ...state.view.appearance, contrast: value },
-            state.view.general.density,
-            state.view.zoom,
-          );
-      }}
-      onValueCommitted={(value) => state.update({ field: "contrast", value })}
-    />
+    <>
+      {preview !== 100 && (
+        <Button
+          variant="ghost"
+          disabled={state.disabled}
+          onClick={() => {
+            setPreview(100);
+            state.change({ field: "contrast", value: 100 });
+          }}
+        >
+          {text.contrastReset}
+        </Button>
+      )}
+      <Slider
+        label={text.contrast}
+        hideLabel
+        variant="appearance"
+        value={preview}
+        min={contrastRange[0]}
+        max={contrastRange[1]}
+        disabled={state.disabled}
+        pending={state.pending}
+        onChange={(value) => {
+          setPreview(value);
+          if (state.view)
+            applyAppearance(
+              { ...state.view.appearance, contrast: value },
+              state.view.general.density,
+              state.view.zoom,
+            );
+        }}
+        onValueCommitted={(value) => state.change({ field: "contrast", value })}
+      />
+    </>
   );
 }
+
 export function Appearance() {
-  const state = useSettings();
-  const [system, setSystem] = useState<"dark" | "light">(() =>
-    matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light",
-  );
-  useEffect(() => {
-    const media = matchMedia("(prefers-color-scheme: dark)");
-    const update = () => setSystem(media.matches ? "dark" : "light");
-    media.addEventListener("change", update);
-    return () => media.removeEventListener("change", update);
-  }, []);
+  const state = useAjustes();
   if (!state.view) return null;
   const view = state.view;
   const appearance = view.appearance;
-  const disabled = view.protected || Boolean(state.error);
-  const scheme = appearance.scheme === "system" ? system : appearance.scheme;
+  const { disabled, pending } = state;
+  const scheme =
+    appearance.scheme === "system"
+      ? matchMedia("(prefers-color-scheme: dark)").matches
+        ? "dark"
+        : "light"
+      : appearance.scheme;
   return (
-    <>
-      <SettingGroup title={t("appearance.scheme")} surface={false}>
-        <SchemePicker
-          palette={appearance.palette}
-          disabled={disabled}
-          pending={state.pending}
-          label={t("appearance.scheme")}
-          value={appearance.scheme}
-          options={schemes.map((value) => ({
-            value,
-            label: t(`appearance.${value}`),
-            disabled,
-          }))}
-          onChange={(next) => {
-            const value = schemes.find((value) => value === next);
-            if (value) state.update({ field: "scheme", value });
-          }}
-        />
-      </SettingGroup>
-      <SettingGroup title={t("appearance.themes")} surface={false}>
-        <PalettePicker
-          label={t("appearance.themes")}
-          value={appearance.palette}
-          scheme={scheme}
-          options={palettes.map((value) => ({
-            value,
-            label: t(`appearance.${value}`),
-          }))}
-          disabled={disabled}
-          pending={state.pending}
-          onChange={(value) => state.update({ field: "palette", value })}
-        />
-      </SettingGroup>
-      <SettingGroup title={t("general.interface")}>
-        <SettingRow
-          label={t("appearance.contrast")}
-          description={t("appearance.contrastHelp")}
-        >
-          <ContrastSlider label={t("appearance.contrast")} />
-        </SettingRow>
-        <SettingRow
-          label={t("appearance.font")}
-          description={t("appearance.fontHelp")}
+    <Hoja>
+      <EstadoAjustes state={state} />
+      <Apartado title={text.color}>
+        <Ajuste
+          id="scheme"
+          title={text.scheme}
+          failed={state.failed === "scheme"}
         >
           <Segmented
-            label={t("appearance.font")}
+            label={text.scheme}
+            options={schemes.map((value) => ({ value, label: text[value] }))}
+            value={appearance.scheme}
+            disabled={disabled}
+            pending={pending}
+            onChange={(next) => {
+              const value = schemes.find((value) => value === next);
+              if (value) state.change({ field: "scheme", value });
+            }}
+          />
+        </Ajuste>
+        <Ajuste
+          id="palette"
+          title={<span className="v-sr-only">{text.theme}</span>}
+          failed={state.failed === "palette"}
+        >
+          <PalettePicker
+            label={text.theme}
+            value={appearance.palette}
+            scheme={scheme}
+            options={palettes.map((value) => ({
+              value,
+              label: text.themes[value],
+            }))}
+            preview={(palette) => (
+              <span
+                className="v-muestra v-palette-preview-colors"
+                data-palette={palette}
+                data-scheme={scheme}
+                aria-hidden="true"
+              >
+                <i />
+                <b />
+                <em />
+              </span>
+            )}
+            disabled={disabled}
+            pending={pending}
+            onChange={(value) => state.change({ field: "palette", value })}
+          />
+        </Ajuste>
+        <Ajuste
+          id="contrast"
+          title={text.contrast}
+          detail={text.contrastHelp}
+          failed={state.failed === "contrast"}
+        >
+          <ContrastSlider state={state} />
+        </Ajuste>
+      </Apartado>
+      <Apartado title={text.size}>
+        <Ajuste
+          id="zoom"
+          title={text.zoom}
+          detail={text.zoomHelp}
+          failed={state.failed === "zoom"}
+        >
+          <Segmented
+            label={text.zoom}
+            options={zoomLevels.map((value) => ({
+              value: String(value),
+              label: `${value} %`,
+            }))}
+            value={String(view.zoom)}
+            disabled={disabled}
+            pending={pending}
+            onChange={(next) => {
+              const value = zoomLevels.find((item) => String(item) === next);
+              if (value) state.change({ field: "zoom", value });
+            }}
+          />
+        </Ajuste>
+        <Ajuste
+          id="density"
+          title={text.density}
+          failed={state.failed === "density"}
+        >
+          <Segmented
+            label={text.density}
+            options={densities.map((value) => ({
+              value,
+              label: text[value],
+            }))}
+            value={view.general.density}
+            disabled={disabled}
+            pending={pending}
+            onChange={(next) => {
+              const value = densities.find((value) => value === next);
+              if (value) state.change({ field: "density", value });
+            }}
+          />
+        </Ajuste>
+        <Ajuste
+          id="interfaceFont"
+          title={text.font}
+          failed={state.failed === "interfaceFont"}
+        >
+          <Segmented
+            label={text.font}
             options={interfaceFonts.map((value) => ({
               value,
-              label: t(`appearance.${value}`),
+              label: text.fonts[value],
             }))}
             value={appearance.interfaceFont}
             disabled={disabled}
-            pending={state.pending}
+            pending={pending}
             onChange={(next) => {
               const value = interfaceFonts.find((value) => value === next);
-              if (value) state.update({ field: "interfaceFont", value });
+              if (value) state.change({ field: "interfaceFont", value });
             }}
           />
-        </SettingRow>
-        <SettingRow
-          optional
-          label={t("appearance.monoFont")}
-          description={t("appearance.monoFontHelp")}
-        >
-          <Select
-            label={t("appearance.monoFont")}
-            hideLabel
-            options={monoFonts.map((value) => ({
-              value,
-              label: t(`appearance.${value}`),
-            }))}
-            value={appearance.monoFont}
-            disabled={disabled}
-            pending={state.pending}
-            onChange={(next) => {
-              const value = monoFonts.find((value) => value === next);
-              if (value) state.update({ field: "monoFont", value });
-            }}
-          />
-        </SettingRow>
-      </SettingGroup>
-      <SettingGroup title={t("appearance.motion")}>
-        <SettingRow
-          label={t("appearance.reduce")}
-          description={t("appearance.reduceHelp")}
+        </Ajuste>
+      </Apartado>
+      <Apartado>
+        <Ajuste
+          id="reducedMotion"
+          title={text.motion}
+          failed={state.failed === "reducedMotion"}
         >
           <Switch
-            label={t("appearance.reduce")}
+            label={text.motion}
             hideLabel
             checked={appearance.reducedMotion}
             disabled={disabled}
-            pending={state.pending && state.field === "reducedMotion"}
+            pending={pending && state.field === "reducedMotion"}
             onCheckedChange={(value) =>
-              state.update({ field: "reducedMotion", value })
+              state.change({ field: "reducedMotion", value })
             }
           />
-        </SettingRow>
-      </SettingGroup>
-    </>
+        </Ajuste>
+      </Apartado>
+    </Hoja>
   );
 }

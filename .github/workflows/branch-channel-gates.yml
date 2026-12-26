@@ -437,16 +437,22 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # La suite general se reparte en dos shards disjuntos y exhaustivos
-        # (`hash:1/2` + `hash:2/2`); telemetría conserva una sola ejecución
+        # La suite general se reparte en cuatro shards disjuntos y exhaustivos
+        # (`hash:1/4`..`hash:4/4`); telemetría conserva una sola ejecución
         # porque ya cabe en la ruta crítica. La cobertura no cambia.
         include:
           - suite: test
-            label: test 1/2
-            partition: hash:1/2
+            label: test 1/4
+            partition: hash:1/4
           - suite: test
-            label: test 2/2
-            partition: hash:2/2
+            label: test 2/4
+            partition: hash:2/4
+          - suite: test
+            label: test 3/4
+            partition: hash:3/4
+          - suite: test
+            label: test 4/4
+            partition: hash:4/4
           - suite: telemetria
             label: telemetria
             partition: ''

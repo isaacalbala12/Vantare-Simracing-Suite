@@ -153,7 +153,7 @@ func TestVoiceWithoutClips(t *testing.T) {
 		t.Fatal("clips necesita carpeta")
 	}
 	r := radio(t, LocaleEs, root)
-	configure(t, r, func(c *ipc.EngineerSettings) { c.Voice = true })
+	configure(t, r, func(c *ipc.EngineerSettings2) { c.Volume = 100 })
 	s := photo()
 	s.State.Player.Fuel.LevelL = domain.Reliable(1.0)
 	var out bytes.Buffer
@@ -169,7 +169,7 @@ func modifiedAt(t *testing.T, path string, stamp time.Time) {
 	check(t, os.Chtimes(path, stamp, stamp))
 }
 
-func settingsJSON(t *testing.T, s ipc.EngineerSettings) []byte {
+func settingsJSON(t *testing.T, s any) []byte {
 	t.Helper()
 	data, err := json.Marshal(s)
 	check(t, err)
@@ -181,9 +181,11 @@ func TestSettingsPollKeepsLastValid(t *testing.T) {
 	d := settingsDocument{path: path, settings: DefaultSettings()}
 	now := time.Now()
 	check(t, d.poll(now))
-	changed := DefaultSettings()
+	factory := ipc.DefaultEngineerSettings()
+	factory.Voice = true
+	changed := factory
 	changed.Enabled = false
-	check(t, os.WriteFile(path, settingsJSON(t, DefaultSettings()), 0o600))
+	check(t, os.WriteFile(path, settingsJSON(t, factory), 0o600))
 	check(t, d.poll(now))
 	stamp := modified(path)
 	write := func(data []byte) {
@@ -196,14 +198,14 @@ func TestSettingsPollKeepsLastValid(t *testing.T) {
 		t.Fatal("releyó antes de 1 s sin cambio de mtime")
 	}
 	check(t, d.poll(now.Add(time.Second)))
-	if d.settings != changed {
+	if d.settings != changed.V2() {
 		t.Fatal("no detectó el cambio")
 	}
 	write([]byte("{"))
-	if d.poll(now.Add(2*time.Second)) == nil || d.settings != changed {
+	if d.poll(now.Add(2*time.Second)) == nil || d.settings != changed.V2() {
 		t.Fatal("JSON roto")
 	}
-	write(settingsJSON(t, DefaultSettings()))
+	write(settingsJSON(t, factory))
 	if d.poll(now.Add(2500*ms)) == nil {
 		t.Fatal("el error sigue visible hasta el siguiente intento")
 	}
@@ -230,7 +232,7 @@ func TestStatusReportWritesOnlyOnChange(t *testing.T) {
 	check(t, os.Mkdir(clips, 0o700))
 	r := radio(t, LocaleEs, clips)
 	seed := DefaultSettings()
-	seed.Voice = true
+	seed.Volume = 100
 	local := NewLocal(filepath.Join(root, "engineer.json"), seed, clips)
 	var out bytes.Buffer
 	check(t, local.Poll(r, &out))

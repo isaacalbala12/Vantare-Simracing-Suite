@@ -32,16 +32,18 @@ func saveControl(path string, expected, data []byte) error {
 	})
 }
 
-// settingsDocument sondea engineer.json: un JSON roto o un archivo retirado
-// conserva lo último válido y se reintenta.
+// settingsDocument sondea engineer-2.json y, mientras no exista, engineer.json
+// (v1), que nunca escribe. Un JSON roto o un archivo retirado conserva lo último
+// válido y se reintenta.
 type settingsDocument struct {
-	path     string
-	data     []byte
+	path     string // el v1
+	data     []byte // del documento en uso
+	v2       bool   // ya se leyó un v2: no se vuelve al v1
 	stamp    time.Time
 	loaded   bool
 	checked  time.Time
 	err      error
-	settings ipc.EngineerSettings
+	settings ipc.EngineerSettings2
 }
 
 func modified(path string) time.Time {
@@ -54,7 +56,10 @@ func modified(path string) time.Time {
 
 // poll relee al cambiar el mtime y, sin cambio, comprueba los bytes cada segundo.
 func (d *settingsDocument) poll(now time.Time) error {
-	stamp := modified(d.path)
+	stamp := modified(ipc.EngineerSettings2Path(d.path))
+	if stamp.IsZero() {
+		stamp = modified(d.path)
+	}
 	if d.loaded && stamp.Equal(d.stamp) && !d.checked.IsZero() && now.Sub(d.checked) < time.Second {
 		return d.err
 	}
@@ -64,26 +69,45 @@ func (d *settingsDocument) poll(now time.Time) error {
 }
 
 func (d *settingsDocument) read() error {
-	data, err := files.ReadOptional(d.path, controlLimit)
+	path := ipc.EngineerSettings2Path(d.path)
+	data, err := files.ReadOptional(path, controlLimit)
 	if err != nil {
 		return err
 	}
-	if d.loaded && (data == nil) == (d.data == nil) && bytes.Equal(data, d.data) {
+	v2 := data != nil || d.v2
+	if !v2 {
+		path = d.path
+		if data, err = files.ReadOptional(path, controlLimit); err != nil {
+			return err
+		}
+	}
+	if d.loaded && v2 == d.v2 && (data == nil) == (d.data == nil) && bytes.Equal(data, d.data) {
 		return nil
 	}
 	settings := d.settings
 	switch {
-	case data != nil:
+	case data == nil:
+		if v2 || d.data != nil {
+			return fmt.Errorf("%s desaparecido", filepath.Base(path))
+		}
+	case v2:
 		if err := json.Unmarshal(data, &settings); err != nil {
 			return err
 		}
-		if err := validateSettings(settings); err != nil {
+		if err := settings.Validate(); err != nil {
 			return err
 		}
-	case d.data != nil:
-		return errors.New("engineer.json desaparecido")
+	default:
+		var v1 ipc.EngineerSettings
+		if err := json.Unmarshal(data, &v1); err != nil {
+			return err
+		}
+		if err := v1.Validate(); err != nil {
+			return err
+		}
+		settings = v1.V2()
 	}
-	d.settings, d.data, d.loaded = settings, data, true
+	d.settings, d.data, d.loaded, d.v2 = settings, data, true, v2
 	return nil
 }
 
@@ -118,7 +142,7 @@ type report struct {
 }
 
 // NewLocal usa settings mientras no exista el documento.
-func NewLocal(path string, settings ipc.EngineerSettings, clips string) *Local {
+func NewLocal(path string, settings ipc.EngineerSettings2, clips string) *Local {
 	assets := map[string]bool{}
 	for _, code := range localeCodes {
 		assets[code] = false

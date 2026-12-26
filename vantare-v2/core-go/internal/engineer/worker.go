@@ -1,7 +1,6 @@
 package engineer
 
 import (
-	"errors"
 	"fmt"
 	"io"
 	"slices"
@@ -19,22 +18,16 @@ const (
 )
 
 // DefaultSettings son los ajustes sin documento.
-func DefaultSettings() ipc.EngineerSettings {
-	return ipc.EngineerSettings{Version: 1, Enabled: true, Locale: "es",
-		Families: ipc.EngineerFamilies{Fuel: true, Flags: true, Pitstops: true, Laps: true}}
-}
-
-func validateSettings(s ipc.EngineerSettings) error {
-	if _, ok := ParseLocale(s.Locale); !ok || s.Version != 1 {
-		return errors.New("versión/locale de Engineer desconocido")
-	}
-	return nil
+func DefaultSettings() ipc.EngineerSettings2 {
+	v1 := ipc.DefaultEngineerSettings()
+	v1.Voice = true
+	return v1.V2()
 }
 
 // Radio reúne selección, texto y voz. No es segura entre goroutines y su E/S no
 // ocurre en la adquisición.
 type Radio struct {
-	settings        ipc.EngineerSettings
+	settings        ipc.EngineerSettings2
 	clipsConfigured bool
 	voiceError      string
 	lastMessage     *ipc.EngineerMessage
@@ -65,14 +58,17 @@ func NewRadio(locale Locale, clips string) (*Radio, error) {
 		return nil, err
 	}
 	settings := DefaultSettings()
-	settings.Locale, settings.Voice = locale.Code(), clips != ""
+	settings.Locale = locale.Code()
+	if clips == "" {
+		settings.Volume = 0
+	}
 	return &Radio{settings: settings, clipsConfigured: clips != "", voice: voice, locale: locale,
 		connection: ipc.EngineerConnectionWaiting, spotter: ipc.SpotterWaitingSource, instanceMs: nowMs()}, nil
 }
 
 // Configure aplica ajustes nuevos retirando antes la cola y la voz anteriores.
-func (r *Radio) Configure(settings ipc.EngineerSettings) (bool, error) {
-	if err := validateSettings(settings); err != nil {
+func (r *Radio) Configure(settings ipc.EngineerSettings2) (bool, error) {
+	if err := settings.Validate(); err != nil {
 		return false, err
 	}
 	if r.settings == settings {
@@ -157,7 +153,7 @@ func (r *Radio) Status(heartbeatMs uint64, assets map[string]bool) ipc.EngineerR
 		Voice: ipc.VoiceStatus{Engine: ipc.VoiceEngineCachedClipsWinmm, ClipsConfigured: r.clipsConfigured,
 			SelectedVoice: r.locale.Voice(), CachedVoices: voices, Error: voiceError},
 		Delivery: ipc.DeliveryStatus{Pending: uint(len(r.queue.pending)), Speaking: r.activeDelivery != 0,
-			TextEnabled: r.settings.Enabled, VoiceRequested: r.settings.Voice,
+			TextEnabled: r.settings.Enabled, VoiceRequested: r.settings.Volume > 0,
 			History: append([]ipc.Delivery{}, r.history...), Evicted: r.evicted},
 	}
 }
@@ -279,7 +275,7 @@ func (r *Radio) Tick(now time.Duration, output io.Writer) error {
 		played := false
 		var playErr error
 		switch {
-		case !r.settings.Voice:
+		case r.settings.Volume == 0:
 		case !r.clipsConfigured:
 			playErr = clipError{"NotFound", "sin carpeta de clips; indicar --clips"}
 		default:

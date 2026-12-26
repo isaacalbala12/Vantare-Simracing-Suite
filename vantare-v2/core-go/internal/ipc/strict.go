@@ -12,6 +12,7 @@ func (ControlCommand) DenyUnknown()         {}
 func (ControlRequest) DenyUnknown()         {}
 func (ControlResponse) DenyUnknown()        {}
 func (EngineerSettings) DenyUnknown()       {}
+func (EngineerSettings2) DenyUnknown()      {}
 func (EngineerMessage) DenyUnknown()        {}
 func (EngineerRuntimeStatus) DenyUnknown()  {}
 func (QuestionScope) DenyUnknown()          {}

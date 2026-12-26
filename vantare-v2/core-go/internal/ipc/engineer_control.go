@@ -1,5 +1,10 @@
 package ipc
 
+import (
+	"path/filepath"
+	"strings"
+)
+
 type EngineerFamilies struct {
 	Fuel     bool `json:"fuel" required:"true"`
 	Flags    bool `json:"flags" required:"true"`
@@ -25,6 +30,52 @@ func (v *EngineerSettings) UnmarshalJSON(data []byte) error {
 	return strictJSON(data, (*wire)(v))
 }
 
+// EngineerSettings2 es engineer-2.json. El v1 (engineer.json) solo se lee: la
+// versión anterior de Vantare lo encuentra intacto.
+type EngineerSettings2 struct {
+	Version  uint8            `json:"version" required:"true"`
+	Enabled  bool             `json:"enabled" required:"true"`
+	Locale   string           `json:"locale" required:"true"`
+	Families EngineerFamilies `json:"families" required:"true"`
+	Spotter  bool             `json:"spotter" required:"true"`
+	Strategy bool             `json:"strategy" required:"true"`
+	Volume   uint8            `json:"volume" required:"true"` // 0 a 100; 0 = sin voz
+	MuteKey  string           `json:"mute_key" required:"true"`
+	Restart  uint64           `json:"restart" required:"true"` // lo sube «Volver a arrancarlo»
+}
+
+func (v *EngineerSettings2) UnmarshalJSON(data []byte) error {
+	type wire EngineerSettings2
+	data, err := normalizeValue(data)
+	if err != nil {
+		return err
+	}
+	return strictJSON(data, (*wire)(v))
+}
+
+func (s EngineerSettings2) Validate() error {
+	if s.Version != 2 || s.Volume > 100 {
+		return protocol("versión o volumen de Engineer desconocido")
+	}
+	return EngineerSettings{Version: 1, Locale: s.Locale}.Validate()
+}
+
+// V2 es lo que un v1 ya hacía, dicho en v2.
+func (s EngineerSettings) V2() EngineerSettings2 {
+	v := EngineerSettings2{Version: 2, Enabled: s.Enabled, Locale: s.Locale, Families: s.Families,
+		Spotter: true, Strategy: true}
+	if s.Voice {
+		v.Volume = 100
+	}
+	return v
+}
+
+// EngineerSettings2Path es el v2 junto al v1: engineer.json → engineer-2.json.
+func EngineerSettings2Path(v1 string) string {
+	extension := filepath.Ext(v1)
+	return strings.TrimSuffix(v1, extension) + "-2" + extension
+}
+
 type EngineerMessage struct {
 	Epoch    uint64 `json:"epoch" required:"true"`
 	Sequence uint64 `json:"sequence" required:"true"`
@@ -36,13 +87,13 @@ type EngineerMessage struct {
 func (v *EngineerMessage) UnmarshalJSON(data []byte) error { return strictJSON(data, v) }
 
 type EngineerStatus struct {
-	Version     uint8            `json:"version" required:"true"`
-	Active      bool             `json:"active" required:"true"`
-	PID         uint32           `json:"pid" required:"true"`
-	Settings    EngineerSettings `json:"settings" required:"true"`
-	Assets      map[string]bool  `json:"assets" required:"true"`
-	LastMessage *EngineerMessage `json:"last_message"`
-	Error       *string          `json:"error"`
+	Version     uint8             `json:"version" required:"true"`
+	Active      bool              `json:"active" required:"true"`
+	PID         uint32            `json:"pid" required:"true"`
+	Settings    EngineerSettings2 `json:"settings" required:"true"`
+	Assets      map[string]bool   `json:"assets" required:"true"`
+	LastMessage *EngineerMessage  `json:"last_message"`
+	Error       *string           `json:"error"`
 }
 
 type EngineerConnection string

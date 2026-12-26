@@ -110,9 +110,11 @@ func ingest(t *testing.T, r *Radio, s *domain.Snapshot, applied Applied, now tim
 	check(t, r.Ingest(s, &applied, now, out))
 }
 
-func configure(t *testing.T, r *Radio, change func(*ipc.EngineerSettings)) {
+// configure parte de todo encendido y sin voz.
+func configure(t *testing.T, r *Radio, change func(*ipc.EngineerSettings2)) {
 	t.Helper()
 	settings := DefaultSettings()
+	settings.Volume = 0
 	change(&settings)
 	_, err := r.Configure(settings)
 	check(t, err)
@@ -123,7 +125,7 @@ func TestSettingsFilterFamiliesLocaleAndVoice(t *testing.T) {
 	s.State.Player.Fuel.LevelL = domain.Reliable(1.0)
 	s.State.Flags = domain.Reliable([]domain.Flag{yellow(session)})
 	r := radio(t, LocaleEs, "")
-	english := func(c *ipc.EngineerSettings) { c.Locale, c.Families.Fuel = "en", false }
+	english := func(c *ipc.EngineerSettings2) { c.Locale, c.Families.Fuel = "en", false }
 	configure(t, r, english)
 	var out bytes.Buffer
 	ingest(t, r, s, Applied{}, 0, &out)
@@ -131,13 +133,13 @@ func TestSettingsFilterFamiliesLocaleAndVoice(t *testing.T) {
 	if len(said) != 1 || said[0]["intent"] != "flags.yellow" || said[0]["locale"] != "en" || said[0]["voice"] != "disabled" {
 		t.Fatal(said)
 	}
-	configure(t, r, func(c *ipc.EngineerSettings) { english(c); c.Enabled = false })
+	configure(t, r, func(c *ipc.EngineerSettings2) { english(c); c.Enabled = false })
 	s.Sequence++
 	ingest(t, r, s, Applied{}, ms, &out)
 	if said := spoken(lines(t, &out)); len(said) != 0 {
 		t.Fatal(said)
 	}
-	configure(t, r, func(c *ipc.EngineerSettings) { english(c); c.Voice = true })
+	configure(t, r, func(c *ipc.EngineerSettings2) { english(c); c.Volume = 100 })
 	s.Sequence++
 	ingest(t, r, s, Applied{}, 2*ms, &out)
 	said = spoken(lines(t, &out))
@@ -604,13 +606,13 @@ func TestPitSettingsGateLimiter(t *testing.T) {
 	s.State.Player.PitLimiterActive = domain.Reliable(false)
 	s.State.Player.Telemetry.SpeedMps = domain.Reliable(10.0)
 	r := radio(t, LocaleEs, "")
-	configure(t, r, func(c *ipc.EngineerSettings) { c.Families.Pitstops = false })
+	configure(t, r, func(c *ipc.EngineerSettings2) { c.Families.Pitstops = false })
 	var out bytes.Buffer
 	ingest(t, r, s, Applied{}, 0, &out)
 	if said := spoken(lines(t, &out)); len(said) != 0 {
 		t.Fatal(said)
 	}
-	configure(t, r, func(*ipc.EngineerSettings) {})
+	configure(t, r, func(*ipc.EngineerSettings2) {})
 	s.Sequence++
 	ingest(t, r, s, Applied{}, ms, &out)
 	if said := spoken(lines(t, &out)); len(said) != 1 || said[0]["intent"] != "pitstops.engage_limiter" {
@@ -639,7 +641,7 @@ func TestStatusConnectionHistoryAndMissingVoice(t *testing.T) {
 	if r.Status(0, nil).Connection != ipc.EngineerConnectionLive {
 		t.Fatal("recuperación")
 	}
-	configure(t, r, func(c *ipc.EngineerSettings) { c.Enabled = false })
+	configure(t, r, func(c *ipc.EngineerSettings2) { c.Enabled = false })
 	s.Sequence++
 	ingest(t, r, s, Applied{}, 502*ms, &out)
 	if r.Status(0, nil).Spotter != ipc.SpotterDisabled {
@@ -651,7 +653,7 @@ func TestStatusConnectionHistoryAndMissingVoice(t *testing.T) {
 	}
 
 	r = radio(t, LocaleEs, "")
-	configure(t, r, func(c *ipc.EngineerSettings) { c.Voice = true })
+	configure(t, r, func(c *ipc.EngineerSettings2) { c.Volume = 100 })
 	s = photo()
 	s.State.Player.Fuel.LevelL = domain.Reliable(1.0)
 	s.State.Flags = domain.Reliable([]domain.Flag{yellow(session)})

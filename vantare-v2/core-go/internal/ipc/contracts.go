@@ -63,7 +63,7 @@ func (s AccessState) Message() string {
 	case AccessStateRevoked:
 		return "Acceso bloqueado"
 	case AccessStateUnavailable:
-		return "No se pudo verificar la política de acceso"
+		return "No se ha podido comprobar tu acceso"
 	case AccessStateUpdateRequired:
 		return VersionErrorMessage
 	}

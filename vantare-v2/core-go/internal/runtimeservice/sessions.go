@@ -89,6 +89,9 @@ func (s *Sessions) Observe(snapshot *domain.Snapshot) { s.current.Series.Observe
 // los coches, así que no basta con mirarla.
 func (s *Sessions) SetDisconnected(disconnected bool) { s.disconnected = disconnected }
 
+// SetGone cambia la espera de [sessionGone]; solo lo usan las pruebas.
+func (s *Sessions) SetGone(after time.Duration) { s.gone = after }
+
 func (s *Sessions) absent() bool { return s.disconnected || !s.cars }
 
 // Check corre con cada foto nueva.

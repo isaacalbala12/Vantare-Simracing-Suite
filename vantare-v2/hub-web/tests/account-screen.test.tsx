@@ -127,6 +127,9 @@ it("moves the account here only after holding the button", async () => {
   await user.click(await button(text.check));
   const use = await button(text.useHere);
   await waitFor(() => expect(use).toHaveProperty("disabled", false));
+  // La fila ya lo cuenta: sin aviso suelto ni otra acción principal al lado.
+  expect(screen.getAllByText(text.elsewhere)).toHaveLength(1);
+  gone(text.check);
   hold(use, holdMs - 100);
   expect(sent("account.deviceReset")).toHaveLength(0);
   hold(use, holdMs);
@@ -259,6 +262,14 @@ async function openDelete(scene = "cuenta-tester") {
     confirm: within(dialog).getByRole("button", { name: text.deleteHold }),
   };
 }
+
+it("says that the pilot data on this PC is deleted too", async () => {
+  const { user } = mount();
+  await user.click(await button(text.deleteAction));
+  expect(
+    within(await screen.findByRole("alertdialog")).getByText(/datos de piloto/),
+  ).toBeTruthy();
+});
 
 it("asks for the email and a held button before deleting", async () => {
   const { user, field, confirm, dialog, sent } = await openDelete();

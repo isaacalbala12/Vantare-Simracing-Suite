@@ -141,7 +141,7 @@ func policyMessage(policy ipc.Policy) string {
 		return message
 	}
 	if policy.State.PermitsAccess() {
-		return "Derechos verificados y guardados por el núcleo"
+		return "Acceso comprobado"
 	}
 	return "Puedes iniciar sesión o comprobar el acceso para recuperarlo."
 }

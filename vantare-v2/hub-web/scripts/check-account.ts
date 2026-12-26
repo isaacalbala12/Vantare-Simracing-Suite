@@ -22,6 +22,20 @@ export async function checkAccount(page: Page, base: string, evidence: string) {
       JSON.stringify(reports, null, 2),
     );
     assert.deepEqual(report.violations, [], `account ${state}`);
+    // axe no mide el contraste sobre un degradado, como el de los botones.
+    const recoloured = await page
+      .locator(".v-button-label")
+      .evaluateAll((labels) =>
+        labels
+          .filter(
+            (label) =>
+              label.parentElement &&
+              getComputedStyle(label).color !==
+                getComputedStyle(label.parentElement).color,
+          )
+          .map((label) => label.textContent),
+      );
+    assert.deepEqual(recoloured, [], `button label colour ${state}`);
   };
   const exact = (name: string) =>
     page.getByRole("button", { name, exact: true });

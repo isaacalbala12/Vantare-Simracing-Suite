@@ -2,7 +2,6 @@ import { useState } from "react";
 import type {
   AccountRequest,
   AccountView,
-  CloudPlanKind,
   Product,
 } from "../../../contract/generated/account";
 import { accountOptions } from "../../../contract/generated/account";
@@ -13,14 +12,7 @@ import {
 } from "../../i18n/account.es";
 import { Button } from "../Button";
 import { Apartado, Fila } from "../kit/Apartado";
-
-/** El plan que se puede afirmar: el del servidor y, sin él, lo que firma la licencia. */
-export function planKind(value: AccountView): CloudPlanKind | undefined {
-  const cloud = value.cloud.account?.plan.kind;
-  if (value.license?.tester) return "tester";
-  if (cloud) return cloud;
-  return value.plan.kind === "founders" ? "founders" : undefined;
-}
+import { planKind } from "./plan-kind";
 
 export function Plan({
   value,
@@ -120,7 +112,7 @@ export function Plan({
             : undefined
         }
       >
-        {!verified && check(text.check)}
+        {!verified && !value.deviceLimit && check(text.check)}
         {billing(text.card)}
       </Fila>
     );

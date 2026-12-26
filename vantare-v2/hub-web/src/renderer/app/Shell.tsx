@@ -7,7 +7,7 @@ import {
 } from "../../contract/generated/contract";
 import { zoomStep } from "../../window-zoom";
 import { Glyph } from "../assets/icons/Glyph";
-import { accountText } from "../i18n/account.es";
+import { accountText, cuentaText } from "../i18n/account.es";
 import { commandsText } from "../i18n/commands.es";
 import { paletteNames, t } from "../i18n/es";
 import { frameText } from "../i18n/frame";
@@ -21,6 +21,7 @@ import {
   useNotifications,
 } from "../screens/notifications/NotificationsState";
 import { IconButton } from "../ui/Button";
+import { planKind } from "../ui/cuenta/plan-kind";
 import { Avatar, Callout } from "../ui/Data";
 import {
   CommandPalette,
@@ -143,6 +144,8 @@ function ShellContent() {
   const signedIn = account?.session === "signedIn";
   useAutoLoadPilot(signedIn && !host.hello?.demo);
   const saved = usePilot().view?.fields;
+  // El servidor solo lo dice cuando se ha abierto Cuenta; hasta entonces, «Beta».
+  const plan = signedIn && account ? planKind(account) : undefined;
   const profileName = host.hello?.demo
     ? (host.hello.demoName ?? "")
     : signedIn
@@ -760,7 +763,9 @@ function ShellContent() {
               name: profileName || t("shell.anonymous"),
               plan: core.access.tester
                 ? frameText.plan.tester
-                : frameText.plan.free,
+                : plan
+                  ? cuentaText.planNames[plan]
+                  : frameText.plan.free,
               avatar: (
                 <Avatar
                   label={profileName || t("shell.anonymous")}

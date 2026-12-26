@@ -40,6 +40,7 @@ func TestAFinishedSessionIsReadableAndMarkedWithoutRestarting(t *testing.T) {
 	dir := t.TempDir()
 	core := runtimeservice.StartSessions(dir, uint64(time.Now().UnixMilli()),
 		func() (string, error) { return exe, nil }, true)
+	core.SetGone(2 * time.Second)
 	var sequence uint64
 	turn := func(cars bool, i int) {
 		sequence++
@@ -87,7 +88,7 @@ func TestAFinishedSessionIsReadableAndMarkedWithoutRestarting(t *testing.T) {
 		}
 	}
 	until("no aparece grabando", func() bool { r, ok := row(); return ok && r.Recording })
-	// El juego se cierra: a los 10 s la toma se releva sola.
+	// El juego se cierra: pasada la espera, la toma se releva sola.
 	core.SetDisconnected(true)
 	until("no queda legible", func() bool { r, ok := row(); return ok && !r.Recording })
 	until("sin marca en Inicio", func() bool {

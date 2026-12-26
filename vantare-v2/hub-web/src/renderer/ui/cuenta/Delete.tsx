@@ -9,7 +9,7 @@ import { Button } from "../Button";
 import { HoldButton } from "../HoldButton";
 import { Apartado, Fila } from "../kit/Apartado";
 import { WindowAlertDialog as Dialog } from "../WindowDialog";
-import { planKind } from "./Plan";
+import { planKind } from "./plan-kind";
 
 /**
  * Eliminar la cuenta. La pantalla no da nada por borrado: enseña lo que el host

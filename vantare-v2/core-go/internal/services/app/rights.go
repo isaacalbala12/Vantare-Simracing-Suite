@@ -56,7 +56,7 @@ func (a *App) licenseReply(command string) (ipc.ServicesReply, error) {
 	if err != nil {
 		return none, err
 	}
-	return ipc.ServicesReply{Result: ipc.ServicesReplyLicense, Policy: policy, Message: "Dispositivo liberado; solicite una credencial nueva"}, nil
+	return ipc.ServicesReply{Result: ipc.ServicesReplyLicense, Policy: policy, Message: "Tu cuenta ya no está en el otro equipo"}, nil
 }
 
 func (a *App) renew(automatic bool) (ipc.ServicesReply, error) {
@@ -122,7 +122,7 @@ func (a *App) renew(automatic bool) (ipc.ServicesReply, error) {
 		diagnostics.RecordOnce(diagnostics.Usage{Event: diagnostics.AccountSignedIn})
 		diagnostics.RecordOnce(diagnostics.Usage{Event: diagnostics.CommercialLicenseObserved})
 	}
-	return ipc.ServicesReply{Result: ipc.ServicesReplyLicense, Policy: policy, Message: "Derechos verificados y guardados por el núcleo"}, nil
+	return ipc.ServicesReply{Result: ipc.ServicesReplyLicense, Policy: policy, Message: "Acceso comprobado"}, nil
 }
 
 // commercial: hay una edición comprada vigente.

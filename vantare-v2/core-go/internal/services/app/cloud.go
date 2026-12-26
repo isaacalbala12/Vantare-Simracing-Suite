@@ -190,16 +190,28 @@ func (a *App) cloudGet() ipc.CloudResult {
 func (a *App) cloudDelete(confirmEmail string) ipc.CloudResult {
 	identity, now, err := a.cloudSession()
 	if err != nil {
+		// Con un intento anterior sin confirmar no se afirma que no se borró nada.
+		if a.store != nil {
+			if _, pending := a.store.Load(deletionMark); !errors.Is(pending, services.ErrNotFound) {
+				return cloudState(ipc.CloudUnconfirmed)
+			}
+		}
 		return cloudState(ipc.CloudFailed)
 	}
 	before := a.marked(identity)
 	if !before && a.store.Save(deletionMark, deletion{identity}) != nil {
 		return cloudState(ipc.CloudFailed)
 	}
-	// refused: el servidor asegura que no ha borrado nada.
+	// refused: este intento no ha borrado nada. De uno anterior sin confirmar no
+	// se sabe, así que entonces no se dice.
 	refused := func(state string) ipc.CloudResult {
 		if !before {
 			a.unmark()
+			return cloudState(state)
+		}
+		switch state {
+		case ipc.CloudFailed, ipc.CloudForbidden, ipc.CloudNotOffered:
+			return cloudState(ipc.CloudUnconfirmed)
 		}
 		return cloudState(state)
 	}

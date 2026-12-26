@@ -59,7 +59,7 @@ var errorTexts = [...]struct{ name, text string }{
 	ErrBridgeUnconfigured:        {"BridgeUnconfigured", "servicio no configurado: falta el puente de identidad"},
 	ErrAuthentication:            {"Authentication", "se requiere iniciar sesión"},
 	ErrDenied:                    {"Denied", "operación no autorizada"},
-	ErrDeviceLimit:               {"DeviceLimit", "límite de dispositivos"},
+	ErrDeviceLimit:               {"DeviceLimit", "Tu cuenta está en otro equipo"},
 	ErrOffline:                   {"Offline", "servicio sin conexión"},
 	ErrInvalidCredential:         {"InvalidCredential", "credencial firmada inválida"},
 	ErrExpired:                   {"Expired", "credencial vencida"},

@@ -219,7 +219,7 @@ func TestDeviceResetNeedsTheACKBeforeCallingTheServer(t *testing.T) {
 			if reply.Result != ipc.ServicesReplyError || len(s.Requests()) != 1 {
 				t.Fatal(reply, s.Requests())
 			}
-		} else if reply.Message != "Dispositivo liberado; solicite una credencial nueva" || s.Requests()[1].URI != "/rest/v1/rpc/reset_active_device" ||
+		} else if reply.Message != "Tu cuenta ya no está en el otro equipo" || s.Requests()[1].URI != "/rest/v1/rpc/reset_active_device" ||
 			!slices.Equal(c.names(), []string{ipc.ControlCommandInvalidate, ipc.ControlCommandRead}) {
 			t.Fatal(reply, c.names())
 		}

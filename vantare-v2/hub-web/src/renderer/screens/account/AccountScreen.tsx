@@ -10,7 +10,8 @@ import { Column, Note, Title } from "../../ui/cuenta/Column";
 import { Delete } from "../../ui/cuenta/Delete";
 import { Head } from "../../ui/cuenta/Head";
 import { Pilot } from "../../ui/cuenta/Pilot";
-import { Plan, planKind } from "../../ui/cuenta/Plan";
+import { Plan } from "../../ui/cuenta/Plan";
+import { planKind } from "../../ui/cuenta/plan-kind";
 import { Callout, Skeleton } from "../../ui/Data";
 import { HoldButton } from "../../ui/HoldButton";
 import { Page } from "../../ui/kit";
@@ -68,7 +69,14 @@ export function AccountScreen() {
         value.error,
         value.notice,
         value.purchase.waiting ? null : value.purchase.message,
-      ].filter((message): message is string => !!message),
+      ]
+        // El otro equipo ya tiene su fila, con lo que se puede hacer.
+        .filter(
+          (message): message is string =>
+            !!message && !(value.deviceLimit && message === text.elsewhere),
+        )
+        // El host los manda sueltos: «servicio sin conexión».
+        .map((message) => message.charAt(0).toUpperCase() + message.slice(1)),
     ),
   ];
   const name =

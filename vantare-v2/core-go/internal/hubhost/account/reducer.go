@@ -181,7 +181,7 @@ func (r *reducer) renewalAcknowledged(reply *ipc.ServicesReply) (poll bool) {
 		if p.State.RequiresAttention() || p.Version != ipc.ControlVersion || p.Revision == 0 {
 			message, ok := outcome.PolicyMessage(p)
 			if !ok {
-				message = "No se pudo verificar la política de acceso"
+				message = "No se ha podido comprobar tu acceso"
 			}
 			r.err = &message
 		}

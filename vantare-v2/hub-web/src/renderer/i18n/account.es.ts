@@ -317,7 +317,8 @@ export const cuentaText = {
   deleteBillingTitle: (plan: string) => `Se cancela tu ${plan}`,
   deleteBilling: "No se te vuelve a cobrar. Lo ya pagado no se devuelve.",
   deleteErasedTitle: "Se borran",
-  deleteErased: "Tu nombre, tu correo, tu foto y los informes que has enviado.",
+  deleteErased:
+    "Tu nombre, tu correo, tu foto, los informes que has enviado y los datos de piloto de este PC.",
   deleteLostTitle: "Pierdes",
   deleteLost: "El acceso a Vantare.",
   deleteLostPro: "El acceso a Vantare, también los días de Pro que te queden.",

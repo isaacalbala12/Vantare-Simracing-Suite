@@ -50,7 +50,7 @@ const blockedText: Record<
   { text: string; transient: boolean }
 > = {
   unavailable: {
-    text: "No se pudo verificar la política de acceso",
+    text: "No se ha podido comprobar tu acceso",
     transient: true,
   },
   expired: {
@@ -72,10 +72,10 @@ const blockedText: Record<
   },
 };
 export const accountMessages = {
-  renewed: "Derechos verificados y guardados por el núcleo", // services/src/app.rs:158
-  unverified: "No se pudo verificar la política de acceso", // AccessState::Unavailable
-  deviceFreed: "Dispositivo liberado; solicite una credencial nueva", // app.rs:229
-  deviceLimit: "límite de dispositivos", // services/src/error.rs:62 (renovación, 409 device_limit)
+  renewed: "Acceso comprobado", // services/src/app.rs:158
+  unverified: "No se ha podido comprobar tu acceso", // AccessState::Unavailable
+  deviceFreed: "Tu cuenta ya no está en el otro equipo", // app.rs:229
+  deviceLimit: "Tu cuenta está en otro equipo", // internal/services/error.go (renovación, 409 device_limit)
   resetFailed: "No se pudo completar el acceso. Inténtalo de nuevo.", // account/mod.rs failed(): rate_limit del reinicio
   loggedOut: "Sesión cerrada en este dispositivo", // app.rs:827
   purchaseExpired:

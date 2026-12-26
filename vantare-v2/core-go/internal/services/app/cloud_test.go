@@ -160,6 +160,31 @@ func TestRetryAfterACutConfirmsWithTheRefresh(t *testing.T) {
 	}
 }
 
+// Tras un intento sin confirmar, un fallo posterior no puede asegurar que no se
+// ha borrado nada: el primero pudo llegar.
+func TestAfterACutNoFailureClaimsNothingWasDeleted(t *testing.T) {
+	for _, second := range []Reply{
+		{503, `{"version":1,"code":"bridge_unavailable"}`},
+		{403, `{"version":1,"code":"forbidden"}`},
+		{404, `{"code":"NOT_FOUND"}`},
+	} {
+		s := Start(t, Reply{500, "{}"}, second)
+		a, _ := cloudApp(t, s)
+		remove(a, t)
+		if result := remove(a, t); result.State != ipc.CloudUnconfirmed || !marked(t, a) {
+			t.Error(second, result)
+		}
+	}
+	// La sesión ya no vale antes siquiera de pedirlo.
+	s := Start(t, Reply{500, "{}"})
+	a, _ := cloudApp(t, s)
+	remove(a, t)
+	a.clock = func() (uint64, error) { return 0, services.ErrClock }
+	if result := remove(a, t); result.State != ipc.CloudUnconfirmed || !marked(t, a) {
+		t.Error(result)
+	}
+}
+
 // El mismo 401 con el usuario vivo no es un borrado.
 func TestA401WithAWorkingRefreshIsNotADeletion(t *testing.T) {
 	for _, retry := range []bool{true, false} {

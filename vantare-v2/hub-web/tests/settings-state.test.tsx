@@ -26,6 +26,7 @@ import {
 } from "../src/renderer/app/Host";
 import { PilotProvider } from "../src/renderer/app/PilotState";
 import {
+  SectionChromeProvider,
   SectionRailSlot,
   SectionTabsSlot,
 } from "../src/renderer/app/SectionChrome";
@@ -37,10 +38,11 @@ import { Shell } from "../src/renderer/app/Shell";
 import { UiProvider, useUi } from "../src/renderer/app/UiState";
 import { WindowControls } from "../src/renderer/app/WindowControls";
 import { Client, HostFailure } from "../src/renderer/bridge/client";
+import { cuentaText } from "../src/renderer/i18n/account.es";
 import { t } from "../src/renderer/i18n/es";
 import { privacyText } from "../src/renderer/i18n/privacy.es";
 import { supportText } from "../src/renderer/i18n/support";
-import { Account } from "../src/renderer/screens/settings/Account";
+import { AccountScreen } from "../src/renderer/screens/account/AccountScreen";
 import { Appearance } from "../src/renderer/screens/settings/Appearance";
 import { Diagnostics } from "../src/renderer/screens/settings/Diagnostics";
 import { General } from "../src/renderer/screens/settings/General";
@@ -183,6 +185,29 @@ async function conflict(hook: ReturnType<typeof mount>) {
   act(() => hook.result.current.update({ field: "minimized", value: true }));
   await waitFor(() =>
     expect(hook.result.current.error?.detail.kind).toBe("conflict"),
+  );
+}
+const Cuenta = () => (
+  <SectionChromeProvider>
+    <AccountScreen />
+  </SectionChromeProvider>
+);
+/** Cuenta y Ajustes como las reparte el armazón. */
+function CuentaOrSettings({ start = "account" }: { start?: string }) {
+  const section = useUi((state) => state.section);
+  const navigate = useUi((state) => state.navigate);
+  useEffect(() => navigate(start as "account"), [navigate, start]);
+  return (
+    <>
+      <button type="button" onClick={() => navigate("settings")}>
+        Ir a Ajustes
+      </button>
+      {section === "account" ? (
+        <Cuenta />
+      ) : section === "settings" ? (
+        <Settings />
+      ) : null}
+    </>
   );
 }
 function Outside() {
@@ -1290,86 +1315,82 @@ describe("Soporte en General", () => {
   });
 });
 
-describe("pilot editor over the simulated host", () => {
+/** El coche favorito del formulario de datos de piloto, ya abierto. */
+async function pilotCar() {
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: /^(Cambiar|Rellenar) tus datos$/,
+    }),
+  );
+  return screen.getByRole("textbox", {
+    name: cuentaText.car,
+  }) as HTMLInputElement;
+}
+const savePilot = () =>
+  screen.getByRole("button", { name: cuentaText.pilotSave });
+const field = (name: string) =>
+  screen.getByRole("textbox", { name }) as HTMLInputElement;
+
+describe("pilot data over the simulated host", () => {
   it("saves with the loaded revision, reloads the ACK and discards later edits", async () => {
     const request = vi.spyOn(Client.prototype, "request");
-    mount("cuenta-base", <Account />);
-    const name = await screen.findByRole("textbox", { name: t("pilot.name") });
-    await waitFor(() =>
-      expect((name as HTMLInputElement).value).toBe("Piloto QA"),
-    );
-    fireEvent.change(name, { target: { value: "Ana QA" } });
-    await userEvent
-      .setup()
-      .click(screen.getByRole("button", { name: t("pilot.save") }));
+    mount("cuenta-base", <Cuenta />);
+    fireEvent.change(await pilotCar(), { target: { value: "Coche QA" } });
+    await userEvent.setup().click(savePilot());
     await waitFor(() =>
       expect(
-        screen
-          .getByRole("button", { name: t("pilot.save") })
-          .hasAttribute("disabled"),
-      ).toBe(true),
+        screen.queryByRole("textbox", { name: cuentaText.car }),
+      ).toBeNull(),
     );
     expect(
       request.mock.calls.some(
         ([r]) =>
           r.method === "pilot.save" &&
           r.baseRevision === "1" &&
-          r.fields.publicName === "Ana QA",
+          r.fields.favoriteCar === "Coche QA",
       ),
     ).toBe(true);
-    fireEvent.change(name, { target: { value: "Borrador" } });
+    const car = await pilotCar();
+    fireEvent.change(car, { target: { value: "Otra edición" } });
     await userEvent
       .setup()
-      .click(screen.getByRole("button", { name: t("pilot.discard") }));
-    expect((name as HTMLInputElement).value).toBe("Ana QA");
+      .click(screen.getByRole("button", { name: cuentaText.cancel }));
+    expect((await pilotCar()).value).toBe("Coche QA");
   });
   it.each(["cuenta-error", "cuenta-ocupada", "cuenta-conflicto"])(
     "preserves the draft after %s and reloads only explicitly",
     async (scene) => {
-      mount(scene, <Account />);
-      const name = await screen.findByRole("textbox", {
-        name: t("pilot.name"),
-      });
-      fireEvent.change(name, { target: { value: "Borrador QA" } });
-      await userEvent
-        .setup()
-        .click(screen.getByRole("button", { name: t("pilot.save") }));
-      await screen.findAllByText(t("pilot.failed"));
-      expect((name as HTMLInputElement).value).toBe("Borrador QA");
+      mount(scene, <Cuenta />);
+      const car = await pilotCar();
+      fireEvent.change(car, { target: { value: "Borrador QA" } });
+      await userEvent.setup().click(savePilot());
+      await screen.findByText(t("pilot.failed"));
+      expect(car.value).toBe("Borrador QA");
       await userEvent
         .setup()
         .click(screen.getByRole("button", { name: t("pilot.reload") }));
       await waitFor(() =>
-        expect((name as HTMLInputElement).value).toBe("Piloto QA"),
+        expect(screen.queryByText(t("pilot.failed"))).toBeNull(),
       );
+      expect(document.body.textContent).not.toContain("Borrador QA");
       if (scene === "cuenta-conflicto")
-        expect(
-          (
-            screen.getByRole("textbox", {
-              name: t("pilot.team"),
-            }) as HTMLInputElement
-          ).value,
-        ).toBe("Cambio concurrente QA");
+        expect(field(cuentaText.team).value).toBe("Cambio concurrente QA");
     },
   );
   it("retries a stale pilot revision preserving both the draft and concurrent fields", async () => {
-    mount("cuenta-conflicto", <Account />);
-    const name = await screen.findByRole("textbox", { name: t("pilot.name") });
-    fireEvent.change(name, { target: { value: "Mi borrador" } });
+    mount("cuenta-conflicto", <Cuenta />);
+    fireEvent.change(await pilotCar(), { target: { value: "Mi borrador" } });
     const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: t("pilot.save") }));
+    await user.click(savePilot());
     await user.click(
       await screen.findByRole("button", { name: t("pilot.retry") }),
     );
-    await screen.findByText(t("pilot.saved"));
-    expect((name as HTMLInputElement).value).toBe("Mi borrador");
-    expect(
-      (
-        screen.getByRole("textbox", {
-          name: t("pilot.team"),
-        }) as HTMLInputElement
-      ).value,
-    ).toBe("Cambio concurrente QA");
+    // Guardado: el formulario se cierra y la ficha lleva las dos cosas.
+    await waitFor(() => {
+      expect(document.body.textContent).toContain("Mi borrador");
+      expect(document.body.textContent).toContain("Cambio concurrente QA");
+      expect(screen.queryByText(t("pilot.failed"))).toBeNull();
+    });
   });
   it.each([
     ["coche", "account"],
@@ -1415,7 +1436,7 @@ describe("pilot editor over the simulated host", () => {
       .click(screen.getByRole("button", { name: t("settings.clearSearch") }));
     expect(screen.getAllByRole("tab")).toHaveLength(8);
   });
-  it("retains draft when changing tabs and searches without accents", async () => {
+  it("keeps the pilot draft after leaving Cuenta and points back to it from Ajustes", async () => {
     mount(
       "cuenta-base",
       <ShellLayout
@@ -1423,42 +1444,44 @@ describe("pilot editor over the simulated host", () => {
         sidebar={null}
         rail={<SectionRailSlot fallback={null} />}
       >
-        <Settings />
+        <CuentaOrSettings />
       </ShellLayout>,
     );
-    await screen.findByRole("tab", {
-      name: t("settings.account"),
-    });
-    await userEvent
-      .setup()
-      .click(screen.getByRole("tab", { name: t("settings.account") }));
-    const name = await screen.findByRole("textbox", { name: t("pilot.name") });
-    fireEvent.change(name, { target: { value: "Pendiente QA" } });
-    await userEvent
-      .setup()
-      .click(screen.getByRole("tab", { name: t("settings.general") }));
+    fireEvent.change(await pilotCar(), { target: { value: "Pendiente QA" } });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Ir a Ajustes" }));
     fireEvent.change(
-      screen.getByRole("searchbox", { name: t("settings.search") }),
-      { target: { value: "pais" } },
-    );
-    const restored = await screen.findByRole("textbox", {
-      name: t("pilot.name"),
-    });
-    expect((restored as HTMLInputElement).value).toBe("Pendiente QA");
-    fireEvent.change(
-      screen.getByRole("searchbox", { name: t("settings.search") }),
+      await screen.findByRole("searchbox", { name: t("settings.search") }),
       { target: { value: "zzzzzz" } },
     );
     await screen.findByText(t("settings.noResults"));
     await screen.findByText(t("pilot.unsaved"));
     expect(screen.getByText(`${t("settings.results")}: 0`)).toBeTruthy();
+    await user.click(
+      screen.getByRole("button", { name: t("settings.account") }),
+    );
+    expect(
+      (
+        (await screen.findByRole("textbox", {
+          name: cuentaText.car,
+        })) as HTMLInputElement
+      ).value,
+    ).toBe("Pendiente QA");
+  });
+  it("opens Cuenta from its Ajustes tab", async () => {
+    mount(
+      "cuenta-base",
+      <ShellLayout header={<SectionTabsSlot />} sidebar={null} rail={null}>
+        <CuentaOrSettings start="settings" />
+      </ShellLayout>,
+    );
     await userEvent
       .setup()
-      .click(screen.getByRole("button", { name: t("settings.clearSearch") }));
-    expect(screen.getAllByRole("tab")).toHaveLength(8);
+      .click(await screen.findByRole("tab", { name: t("settings.account") }));
+    expect(await screen.findByText(cuentaText.pilotTitle)).toBeTruthy();
   });
   it("keeps a reachable reload action when the core is disconnected", async () => {
-    mount("cuenta-desconectada", <Account />);
+    mount("cuenta-desconectada", <Cuenta />);
     await screen.findByText(t("pilot.unavailable"));
     const reload = screen.getByRole("button", { name: t("settings.reload") });
     reload.focus();
@@ -1474,9 +1497,8 @@ describe("pilot editor over the simulated host", () => {
       guards.push(guard);
       return add.call(this, guard);
     });
-    mount("cuenta-base", <Account />);
-    const name = await screen.findByRole("textbox", { name: t("pilot.name") });
-    fireEvent.change(name, { target: { value: "Pendiente" } });
+    mount("cuenta-base", <Cuenta />);
+    fireEvent.change(await pilotCar(), { target: { value: "Pendiente" } });
     expect(await guards[0]("window")).toBe(false);
     let allowed = false;
     await act(async () => {

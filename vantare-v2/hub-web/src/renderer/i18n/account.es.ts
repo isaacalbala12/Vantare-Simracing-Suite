@@ -174,7 +174,9 @@ export const foundersLanguages = {
 } as const;
 
 const day = (ms: number) =>
-  new Intl.DateTimeFormat("es-ES", { day: "numeric", month: "long" }).format(ms);
+  new Intl.DateTimeFormat("es-ES", { day: "numeric", month: "long" }).format(
+    ms,
+  );
 const money = (cents: number, currency: string) =>
   new Intl.NumberFormat("es-ES", {
     style: "currency",
@@ -313,12 +315,10 @@ export const cuentaText = {
   deleteBillingTitle: (plan: string) => `Se cancela tu ${plan}`,
   deleteBilling: "No se te vuelve a cobrar. Lo ya pagado no se devuelve.",
   deleteErasedTitle: "Se borran",
-  deleteErased:
-    "Tu nombre, tu correo, tu foto y los informes que has enviado.",
+  deleteErased: "Tu nombre, tu correo, tu foto y los informes que has enviado.",
   deleteLostTitle: "Pierdes",
   deleteLost: "El acceso a Vantare.",
-  deleteLostPro:
-    "El acceso a Vantare, también los días de Pro que te queden.",
+  deleteLostPro: "El acceso a Vantare, también los días de Pro que te queden.",
   deleteLostFounders: "Founders, y los 50 € no se devuelven.",
   deleteKeptTitle: "Se quedan en este PC",
   deleteKept: "Tus vueltas, tus perfiles, tus overlays y tus ajustes.",

@@ -8,6 +8,7 @@ import corpus from "../../contract/generated/corpus/account.json";
 import { isAccount } from "../../contract/modules/account";
 import { oneOf, record } from "../../contract/validation-common";
 import type { MockContext, MockHandler } from "../context";
+import { cloudScene, noCloud } from "./account-cloud";
 import {
   accountMessages,
   applyPolicy,
@@ -17,7 +18,6 @@ import {
   type Policy,
   renew,
 } from "./account-license";
-import { cloudScene, noCloud } from "./account-cloud";
 import { accountScene } from "./account-scenes";
 
 const DAY_MS = 86_400_000; // reset cooldown: "una vez cada 24 h" (AccountRail device help)
@@ -89,6 +89,8 @@ export function create(context: MockContext): MockHandler {
   }
   if (
     context.sceneName === "cuenta-base" ||
+    // Escenas del perfil de piloto: la persona ha entrado.
+    /^cuenta-(error|ocupada|conflicto|desconectada)$/.test(context.sceneName) ||
     context.sceneName === "cuenta-cambio-sesion" ||
     context.sceneName === "cuenta-sesion" ||
     context.sceneName === "cuenta-founders"
@@ -181,9 +183,7 @@ export function create(context: MockContext): MockHandler {
         ? Date.now() + 20 * 3_600_000
         : null,
     deviceLimit:
-      current.deviceLimit ||
-      context.sceneName === "cuenta-equipo-espera" ||
-      context.sceneName === "cuenta-limite-dispositivos",
+      current.deviceLimit || context.sceneName === "cuenta-equipo-espera",
   };
   const completes = context.sceneName === "cuenta-compra-completada";
   const expires = context.sceneName === "cuenta-compra-expira";

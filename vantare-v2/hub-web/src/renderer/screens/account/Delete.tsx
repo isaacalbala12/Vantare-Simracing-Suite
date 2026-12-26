@@ -108,10 +108,7 @@ export function Delete({
                 onChange={(event) => setTyped(event.currentTarget.value)}
               />
             </label>
-            <p
-              className={working ? undefined : "v-cuenta-error"}
-              role="status"
-            >
+            <p className={working ? undefined : "v-cuenta-error"} role="status">
               {message}
             </p>
             <div className="v-cuenta-actions">

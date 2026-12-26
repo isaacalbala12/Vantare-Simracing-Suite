@@ -1,5 +1,5 @@
-import pilotFixture from "../../../fixtures/pilot-base.json";
 import photoFixture from "../../../fixtures/cuenta-foto.json";
+import pilotFixture from "../../../fixtures/pilot-base.json";
 import visualPilot from "../../../fixtures/pilot-visual.json";
 import type { HostToUi, UiToHost } from "../../contract/generated/contract";
 import accountCorpus from "../../contract/generated/corpus/account.json";

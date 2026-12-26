@@ -307,7 +307,8 @@ export function PilotProvider({ children }: { children: ReactNode }) {
     if (client && kept && !view && snapshot.ready) void recover.current();
   }, [client, kept, view, snapshot.ready]);
   async function save(patch?: Partial<PilotFields>) {
-    if (photoLoading.current || photoResource.current || !view || !draft) return;
+    if (photoLoading.current || photoResource.current || !view || !draft)
+      return;
     const fields = { ...structuredClone(draft), ...patch };
     if (!isPilotFields(fields)) return;
     // Si falla, «Reintentar» tiene que llevar también estos cambios.

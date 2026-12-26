@@ -37,8 +37,7 @@ const instant = (v: unknown) =>
   v >= 0 &&
   v <= Number.MAX_SAFE_INTEGER;
 // La cuenta del servidor. El correo solo viaja aquí; la pantalla lo tapa.
-const orNull = (v: unknown, is: (v: unknown) => boolean) =>
-  v === null || is(v);
+const orNull = (v: unknown, is: (v: unknown) => boolean) => v === null || is(v);
 function cloudPlan(v: unknown): boolean {
   return (
     record(v) &&

@@ -250,6 +250,8 @@ it("the frame never replaces B's published identity with an initial GET from A",
     .mockImplementation(function (this: Client, input, onSent) {
       if (input.method === "account.get")
         return new Promise((resolve) => pending.push(resolve));
+      // Sin perfil de piloto: aquí manda el nombre de la cuenta.
+      if (input.method === "pilot.load") return new Promise(() => {});
       return request.call(this, input, onSent);
     });
   await mount();

@@ -25,9 +25,7 @@ export function AccountScreen() {
   const signedIn = value?.session === "signedIn";
   useAutoLoadPilot(signedIn);
   // Los datos del servidor se piden al entrar y cuando algo suyo cambia.
-  const want = signedIn
-    ? `${value.purchase.waiting}:${value.deviceLimit}`
-    : "";
+  const want = signedIn ? `${value.purchase.waiting}:${value.deviceLimit}` : "";
   const asked = useRef("");
   const { act, pending } = state;
   useEffect(() => {
@@ -132,10 +130,7 @@ export function AccountScreen() {
   );
 
   const connection = (label: string, connected: boolean) => (
-    <Fila
-      title={label}
-      detail={connected ? text.connected : text.notConnected}
-    >
+    <Fila title={label} detail={connected ? text.connected : text.notConnected}>
       {web && (
         <Button
           disabled={disabled}

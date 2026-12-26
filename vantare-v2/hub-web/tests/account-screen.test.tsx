@@ -122,14 +122,16 @@ it("never offers to reset the device; only to use it here when it is elsewhere",
 });
 
 it("moves the account here only after holding the button", async () => {
-  const { sent } = mount("cuenta-limite-dispositivos");
+  const { sent, user } = mount("cuenta-limite-dispositivos");
+  // El host lo dice al comprobar el acceso.
+  await user.click(await button(text.check));
   const use = await button(text.useHere);
   await waitFor(() => expect(use).toHaveProperty("disabled", false));
   hold(use, holdMs - 100);
   expect(sent("account.deviceReset")).toHaveLength(0);
   hold(use, holdMs);
   await waitFor(() => expect(sent("account.deviceReset")).toHaveLength(1));
-  await waitFor(() => expect(sent("account.check")).toHaveLength(1));
+  await waitFor(() => expect(sent("account.check")).toHaveLength(2));
 });
 
 it("says from when this device can be used after a recent change", async () => {
@@ -160,7 +162,9 @@ it.each([
   "buys %s with the closed identifier and can stop waiting",
   async (product, tariff) => {
     const { user, sent } = mount("cuenta-gratis");
-    await user.click(await screen.findByRole("radio", { name: new RegExp(`^${tariff.name}`) }));
+    await user.click(
+      await screen.findByRole("radio", { name: new RegExp(`^${tariff.name}`) }),
+    );
     await user.click(await button(tariff.buy));
     expect(sent("account.purchase")).toEqual([
       { method: "account.purchase", product },
@@ -285,38 +289,42 @@ it("warns a payer that the plan is cancelled and nothing is refunded", async () 
   expect(within(dialog).getByText(text.deleteLostPro)).toBeTruthy();
 });
 
-it.each([
-  "cuenta-borrado-cortado",
-  "rejected",
-])("never says deleted when the deletion is not confirmed (%s)", async (how) => {
-  const { user, field, confirm, dialog, calls } = await openDelete(
-    how === "rejected" ? "cuenta-tester" : how,
-  );
-  if (how === "rejected") {
-    const original = calls.getMockImplementation();
-    calls.mockImplementation(function (
-      this: Client,
-      request: Exclude<Request, { method: "window.close" }>,
-      onSent?: () => void,
-    ) {
-      if (request.method === "account.delete")
-        return Promise.reject(new HostFailure({ kind: "coreUnavailable" }));
-      return original
-        ? original.call(this, request, onSent)
-        : (Client.prototype.request.call(this, request, onSent) as Promise<Reply>);
-    });
-  }
-  await user.type(field, mail);
-  hold(confirm, holdMs);
-  if (how !== "rejected")
-    expect(
-      await within(dialog).findByText(text.deletion.unconfirmed),
-    ).toBeTruthy();
-  expect(document.body.textContent).not.toContain(text.deleted);
-  expect(screen.queryByText(text.enter)).toBeNull();
-  // Sigue pudiendo reintentar.
-  await waitFor(() => expect(confirm).toHaveProperty("disabled", false));
-});
+it.each(["cuenta-borrado-cortado", "rejected"])(
+  "never says deleted when the deletion is not confirmed (%s)",
+  async (how) => {
+    const { user, field, confirm, dialog, calls } = await openDelete(
+      how === "rejected" ? "cuenta-tester" : how,
+    );
+    if (how === "rejected") {
+      const original = calls.getMockImplementation();
+      calls.mockImplementation(function (
+        this: Client,
+        request: Exclude<Request, { method: "window.close" }>,
+        onSent?: () => void,
+      ) {
+        if (request.method === "account.delete")
+          return Promise.reject(new HostFailure({ kind: "coreUnavailable" }));
+        return original
+          ? original.call(this, request, onSent)
+          : (Client.prototype.request.call(
+              this,
+              request,
+              onSent,
+            ) as Promise<Reply>);
+      });
+    }
+    await user.type(field, mail);
+    hold(confirm, holdMs);
+    if (how !== "rejected")
+      expect(
+        await within(dialog).findByText(text.deletion.unconfirmed),
+      ).toBeTruthy();
+    expect(document.body.textContent).not.toContain(text.deleted);
+    expect(screen.queryByText(text.enter)).toBeNull();
+    // Sigue pudiendo reintentar.
+    await waitFor(() => expect(confirm).toHaveProperty("disabled", false));
+  },
+);
 
 it("offers to finish a deletion that was left half way", async () => {
   const { user, field, confirm } = await openDelete("cuenta-a-medias");

@@ -101,9 +101,7 @@ export function Plan({
       />
     );
   else if (kind === "founders")
-    row = (
-      <Fila title={text.foundersPlan}>{billing(text.receipt)}</Fila>
-    );
+    row = <Fila title={text.foundersPlan}>{billing(text.receipt)}</Fila>;
   else if (kind === "pro" || kind === "proPlus")
     row = (
       <Fila

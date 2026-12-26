@@ -45,7 +45,6 @@ import { useNarrow } from "../ui/useNarrow";
 import { currentZoomLimit, useWindowZoomLimit } from "../ui/window-zoom";
 import { useAccountSession } from "./AccountSession";
 import { useAccount } from "./AccountState";
-import { useAutoLoadPilot, usePilot } from "./PilotState";
 import { ClosedSection } from "./ClosedSection";
 import { coreKey, offline, useHost } from "./Host";
 import { HubMounted } from "./HubMounted";
@@ -61,6 +60,7 @@ import {
   strategyOpen,
   visible,
 } from "./navigation";
+import { useAutoLoadPilot, usePilot } from "./PilotState";
 import { profileCommands } from "./profile-commands";
 import { RaceProvider, useRace } from "./Race";
 import { RaceMini } from "./RaceMini";

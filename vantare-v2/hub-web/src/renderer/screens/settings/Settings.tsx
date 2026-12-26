@@ -221,9 +221,7 @@ export function Settings() {
             tone={pilot.error ? "err" : "warn"}
             title={t(pilot.error ? "pilot.failed" : "pilot.unsaved")}
             actions={
-              <Button
-                onClick={() => navigate("account")}
-              >
+              <Button onClick={() => navigate("account")}>
                 {t("settings.account")}
               </Button>
             }

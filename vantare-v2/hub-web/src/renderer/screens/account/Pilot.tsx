@@ -45,8 +45,7 @@ export function Pilot() {
     );
   const editing = !!draft && (open || changed);
   const saved = view?.fields;
-  const filled =
-    !!saved && edited.some((key) => (saved[key]?.length ?? 0) > 0);
+  const filled = !!saved && edited.some((key) => (saved[key]?.length ?? 0) > 0);
   const rows: [string, string][] = saved
     ? [
         [text.country, countryName(saved.country)],
@@ -108,9 +107,7 @@ export function Pilot() {
             </Button>
           </Fila>
         )}
-        {!saved && !pilot.error && (
-          <Fila title={t("settings.loading")} />
-        )}
+        {!saved && !pilot.error && <Fila title={t("settings.loading")} />}
         {editing ? (
           <form
             className="v-cuenta-form"

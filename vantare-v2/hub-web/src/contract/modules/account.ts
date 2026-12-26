@@ -36,6 +36,46 @@ const instant = (v: unknown) =>
   Number.isInteger(v) &&
   v >= 0 &&
   v <= Number.MAX_SAFE_INTEGER;
+// La cuenta del servidor. El correo solo viaja aquí; la pantalla lo tapa.
+const orNull = (v: unknown, is: (v: unknown) => boolean) => v === null || is(v);
+function cloudPlan(v: unknown): boolean {
+  return (
+    record(v) &&
+    exact(v, [
+      "kind",
+      "interval",
+      "paidUntilMs",
+      "renews",
+      "amountCents",
+      "currency",
+    ]) &&
+    oneOf(v.kind, accountOptions.cloudPlans) &&
+    (v.interval === null || oneOf(v.interval, accountOptions.intervals)) &&
+    orNull(v.paidUntilMs, instant) &&
+    bool(v.renews) &&
+    orNull(v.amountCents, integer) &&
+    orNull(v.currency, (c) => typeof c === "string" && /^[A-Za-z]{3}$/.test(c))
+  );
+}
+function cloudAccount(v: unknown): boolean {
+  return (
+    record(v) &&
+    exact(v, ["email", "name", "google", "discord", "password", "plan"]) &&
+    text(v.email, accountLimits.email) &&
+    orNull(v.name, (n) => text(n, accountLimits.name)) &&
+    [v.google, v.discord, v.password].every(bool) &&
+    cloudPlan(v.plan)
+  );
+}
+function cloud(v: unknown): boolean {
+  return (
+    record(v) &&
+    exact(v, ["status", "account", "deletion"]) &&
+    oneOf(v.status, accountOptions.cloudStatuses) &&
+    orNull(v.account, cloudAccount) &&
+    oneOf(v.deletion, accountOptions.deletions)
+  );
+}
 // La licencia solo se cuenta con acceso verificado y no bloqueado.
 function license(v: unknown, verified: boolean): boolean {
   if (v === null) return true;
@@ -118,6 +158,8 @@ export function isAccount(v: unknown): v is AccountView {
       "purchase",
       "portal",
       "channel",
+      "cloud",
+      "deviceResetAtMs",
       ...(Object.hasOwn(v, "person") ? ["person"] : []),
     ])
   )
@@ -139,6 +181,8 @@ export function isAccount(v: unknown): v is AccountView {
     !nullableText(v.error) ||
     !nullableText(v.notice) ||
     !text(v.channel) ||
+    !cloud(v.cloud) ||
+    !orNull(v.deviceResetAtMs, instant) ||
     !license(v.license, v.verified === true && v.blocked === false)
   )
     return false;
@@ -208,7 +252,17 @@ export function isRequest(v: Record<string, unknown>): boolean {
     case "account.email":
       return exact(v, ["method", "action"]) && emailIntent(v.action);
     case "account.portal":
-      return exact(v, ["method", "page"]) && v.page === "profile";
+      return (
+        exact(v, ["method", "page"]) &&
+        (v.page === "profile" || v.page === "billing")
+      );
+    case "account.delete":
+      return (
+        exact(v, ["method", "confirmEmail"]) &&
+        bytes(v.confirmEmail, accountLimits.email) &&
+        v.confirmEmail.length > 0 &&
+        !hasControls(v.confirmEmail)
+      );
     case "account.purchase":
       return (
         exact(v, ["method", "product"]) &&

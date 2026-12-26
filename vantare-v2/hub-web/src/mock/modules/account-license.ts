@@ -116,6 +116,16 @@ export const liveAccountScenes = [
   "cuenta-compra-completada",
   "cuenta-compra-expira",
   "cuenta-limite-dispositivos",
+  "cuenta-equipo-espera",
+  "cuenta-gratis",
+  "cuenta-pro",
+  "cuenta-largo",
+  "cuenta-sin-foto",
+  "cuenta-servidor-sin",
+  "cuenta-a-medias",
+  "cuenta-nube-falla",
+  "cuenta-piloto-vacio",
+  "cuenta-borrado-cortado",
   "acceso-navegador-completa",
   "acceso-correo-verificado",
   ...Object.keys(blockedScenes),
@@ -138,6 +148,13 @@ export function initialPolicy(
   if (blocked)
     return { state: blocked, grant: pro, term: noTerm, renews: true };
   switch (scene) {
+    case "cuenta-largo":
+    case "cuenta-sin-foto":
+    case "cuenta-servidor-sin":
+    case "cuenta-a-medias":
+    case "cuenta-nube-falla":
+    case "cuenta-piloto-vacio":
+    case "cuenta-borrado-cortado":
     case "cuenta-tester":
       return { state: "active", grant: tester, term: testerTerm, renews: true };
     case "cuenta-tester-caduca":
@@ -174,6 +191,10 @@ export function initialPolicy(
       return { state: "none", grant: noGrant, term: noTerm, renews: false };
     case "cuenta-transicion":
       return { state: "none", grant: tester, term: testerTerm, renews: true };
+    case "cuenta-gratis":
+    case "cuenta-pro":
+      return { state: "active", grant: pro, term: noTerm, renews: true };
+    case "cuenta-equipo-espera":
     case "cuenta-limite-dispositivos":
       return {
         state: "none",

@@ -186,6 +186,11 @@ func (h *Http) ProfileImage(u *url.URL) (*Response, error) {
 
 // PostJSON envía value como JSON acotado.
 func (h *Http) PostJSON(u *url.URL, value any, token, anon string) (*Response, error) {
+	return h.PostJSONWithin(u, value, token, anon, httpTimeout)
+}
+
+// PostJSONWithin es PostJSON con otro plazo, para lo que el servidor tarda.
+func (h *Http) PostJSONWithin(u *url.URL, value any, token, anon string, timeout time.Duration) (*Response, error) {
 	if err := h.validate(u); err != nil {
 		return nil, err
 	}
@@ -196,7 +201,7 @@ func (h *Http) PostJSON(u *url.URL, value any, token, anon string) (*Response, e
 	if len(body) > RequestLimit {
 		return nil, ErrTooLarge
 	}
-	return h.do("POST", u, body, ResponseLimit, httpTimeout,
+	return h.do("POST", u, body, ResponseLimit, timeout,
 		"Content-Type", "application/json", "Authorization", bearer(token), "apikey", anon)
 }
 

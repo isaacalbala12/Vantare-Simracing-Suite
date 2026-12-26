@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"time"
 
 	"vantare/core/internal/services"
 )
@@ -100,7 +101,34 @@ func ResetDevice(request DataRequest, device string) error {
 	if response == nil {
 		return services.ErrProtocol
 	}
-	return response.Success()
+	err = response.Success()
+	if err != nil {
+		if until, ok := cooldownUntil(response); ok {
+			return CooldownError{until}
+		}
+	}
+	return err
+}
+
+// CooldownError: la cuenta ya cambió de equipo hace menos de 24 h.
+type CooldownError struct{ UntilMs uint64 }
+
+func (CooldownError) Error() string { return "solo puedes cambiar de equipo una vez cada 24 horas" }
+
+// cooldownUntil lee del cuerpo, ya acotado, desde cuándo se puede volver a pedir.
+func cooldownUntil(response *services.Response) (uint64, bool) {
+	var body struct {
+		Hint    string `json:"hint"`
+		Details string `json:"details"`
+	}
+	if response.JSON(&body) != nil || body.Hint != "device_reset_cooldown" || len(body.Details) > 64 {
+		return 0, false
+	}
+	until, err := time.Parse(time.RFC3339, body.Details)
+	if err != nil || until.Unix() <= 0 {
+		return 0, false
+	}
+	return uint64(until.UnixMilli()), true
 }
 
 func diagnostic(response *services.Response) string {

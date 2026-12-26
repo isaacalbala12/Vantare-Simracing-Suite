@@ -31,7 +31,10 @@ interface State {
   choosePhoto(file: File): Promise<void>;
   cropPhoto(crop: PhotoCrop | ((current: PhotoCrop) => PhotoCrop)): void;
   cancelPhoto(): void;
-  applyPhoto(): void;
+  /** Deja el recorte en el borrador y lo devuelve. */
+  applyPhoto(): string | undefined;
+  /** Vuelve a abrir en el recorte la foto ya guardada. */
+  cropSaved(): void;
   view?: PilotView;
   draft?: PilotFields;
   busy: boolean;
@@ -40,7 +43,8 @@ interface State {
   lastSaved: boolean;
   closeVeto: boolean;
   load(): Promise<void>;
-  save(): Promise<void>;
+  /** Guarda el borrador; `patch` son los cambios que van directos. */
+  save(patch?: Partial<PilotFields>): Promise<void>;
   retry(): Promise<void>;
   discard(): void;
   edit(fields: PilotFields | ((current: PilotFields) => PilotFields)): void;
@@ -61,6 +65,22 @@ function reapply(latest: PilotFields, { base, draft }: PilotKept) {
   return fields;
 }
 const Context = createContext<State | undefined>(undefined);
+/** Lee el perfil una vez por sesión, desde donde haga falta enseñarlo. */
+export function useAutoLoadPilot(enabled: boolean) {
+  const { available, sessionGeneration, view, load } = usePilot();
+  const { client } = useHost();
+  const attempted = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (!available) {
+      attempted.current = undefined;
+      return;
+    }
+    if (client && enabled && !view && attempted.current !== sessionGeneration) {
+      attempted.current = sessionGeneration;
+      void load();
+    }
+  }, [client, enabled, available, sessionGeneration, view, load]);
+}
 export function usePilot() {
   const state = useContext(Context);
   if (!state) throw new Error("PilotProvider missing");
@@ -137,6 +157,12 @@ export function PilotProvider({ children }: { children: ReactNode }) {
       }
     }
   }
+  function cropSaved() {
+    const saved = view?.fields.photo;
+    if (!saved) return;
+    const bytes = Uint8Array.from(atob(saved), (c) => c.charCodeAt(0));
+    void choosePhoto(new File([bytes], "foto.jpg", { type: "image/jpeg" }));
+  }
   function applyPhoto() {
     if (!currentSession() || !photo || saving.current) return;
     try {
@@ -144,6 +170,7 @@ export function PilotProvider({ children }: { children: ReactNode }) {
       setDraft((current) => current && { ...current, photo: value });
       setLastSaved(false);
       cancelPhoto();
+      return value;
     } catch {
       setPhotoError(true);
     }
@@ -279,16 +306,13 @@ export function PilotProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (client && kept && !view && snapshot.ready) void recover.current();
   }, [client, kept, view, snapshot.ready]);
-  async function save() {
-    if (
-      photoLoading.current ||
-      photoResource.current ||
-      !view ||
-      !draft ||
-      !isPilotFields(draft)
-    )
+  async function save(patch?: Partial<PilotFields>) {
+    if (photoLoading.current || photoResource.current || !view || !draft)
       return;
-    const fields = structuredClone(draft);
+    const fields = { ...structuredClone(draft), ...patch };
+    if (!isPilotFields(fields)) return;
+    // Si falla, «Reintentar» tiene que llevar también estos cambios.
+    if (patch && currentSession()) setDraft(structuredClone(fields));
     await run(async (current) => {
       const reply = await client?.request({
         method: "pilot.save",
@@ -353,6 +377,7 @@ export function PilotProvider({ children }: { children: ReactNode }) {
           if (currentSession()) cancelPhoto();
         },
         applyPhoto,
+        cropSaved,
         cropPhoto: (crop) => {
           if (currentSession() && !saving.current)
             setPhoto(

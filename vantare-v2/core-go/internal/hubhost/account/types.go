@@ -132,7 +132,49 @@ type View struct {
 	// interfaz la usa, para saber de quién es lo que hay a medias; falta sin
 	// sesión o mientras el núcleo se relanza.
 	Person string `json:"person,omitempty" strict:"default"`
+	// Cloud es la cuenta del servidor (native-account).
+	Cloud CloudView `json:"cloud"`
+	// DeviceResetAtMs: desde cuándo se puede volver a traer la cuenta aquí.
+	DeviceResetAtMs *uint64 `json:"deviceResetAtMs" strict:"required"`
 }
+
+// Estados de CloudView.Status que no vienen de los servicios.
+const (
+	cloudUnknown = "unknown"
+	cloudLoading = "loading"
+)
+
+// En qué quedó el último borrado pedido.
+const (
+	deletionIdle    = "idle"
+	deletionWorking = "working"
+)
+
+// CloudAccount son los datos de la cuenta que pinta la pantalla.
+type CloudAccount struct {
+	Email    string        `json:"email"`
+	Name     *string       `json:"name" strict:"required"`
+	Google   bool          `json:"google"`
+	Discord  bool          `json:"discord"`
+	Password bool          `json:"password"`
+	Plan     ipc.CloudPlan `json:"plan"`
+}
+
+// CloudView: unknown, loading, ready, notOffered, failed o incomplete.
+type CloudView struct {
+	Status   string        `json:"status"`
+	Account  *CloudAccount `json:"account" strict:"required"`
+	Deletion string        `json:"deletion"`
+}
+
+// ConfirmEmail es el correo escrito para eliminar la cuenta. Nunca se imprime.
+type ConfirmEmail string
+
+// String lo tapa en cualquier registro.
+func (ConfirmEmail) String() string { return "ConfirmEmail([redacted])" }
+
+// GoString, igual.
+func (ConfirmEmail) GoString() string { return "ConfirmEmail([redacted])" }
 
 // EmailIntent es una orden del formulario. Nunca se imprime: lleva credenciales.
 type EmailIntent struct {

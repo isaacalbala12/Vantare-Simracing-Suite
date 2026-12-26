@@ -8,6 +8,7 @@ import corpus from "../../contract/generated/corpus/account.json";
 import { isAccount } from "../../contract/modules/account";
 import { oneOf, record } from "../../contract/validation-common";
 import type { MockContext, MockHandler } from "../context";
+import { cloudScene, noCloud } from "./account-cloud";
 import {
   accountMessages,
   applyPolicy,
@@ -88,6 +89,8 @@ export function create(context: MockContext): MockHandler {
   }
   if (
     context.sceneName === "cuenta-base" ||
+    // Escenas del perfil de piloto: la persona ha entrado.
+    /^cuenta-(error|ocupada|conflicto|desconectada)$/.test(context.sceneName) ||
     context.sceneName === "cuenta-cambio-sesion" ||
     context.sceneName === "cuenta-sesion" ||
     context.sceneName === "cuenta-founders"
@@ -170,6 +173,18 @@ export function create(context: MockContext): MockHandler {
     );
     context.core.access = coreAccess(context.core, policy);
   }
+  current = {
+    ...current,
+    // El host da el enlace a la web de la cuenta en cuanto hay sesión.
+    portal: current.portal || current.session === "signedIn",
+    cloud: cloudScene(context.sceneName, current, policy),
+    deviceResetAtMs:
+      context.sceneName === "cuenta-equipo-espera"
+        ? Date.now() + 20 * 3_600_000
+        : null,
+    deviceLimit:
+      current.deviceLimit || context.sceneName === "cuenta-equipo-espera",
+  };
   const completes = context.sceneName === "cuenta-compra-completada";
   const expires = context.sceneName === "cuenta-compra-expira";
   let timers: Array<ReturnType<typeof setTimeout>> = [];
@@ -209,6 +224,7 @@ export function create(context: MockContext): MockHandler {
       error: null,
       copyLink: { available: false, copied: false },
     };
+    current.cloud = cloudScene(context.sceneName, current, policy);
   };
   let waiting: number | undefined;
   const fail = (
@@ -345,6 +361,8 @@ export function create(context: MockContext): MockHandler {
           deviceLimit: false,
           purchase: { waiting: false, message: null },
           notice: accountMessages.loggedOut,
+          cloud: noCloud(),
+          deviceResetAtMs: null,
         };
         break;
       case "account.check": {
@@ -504,6 +522,41 @@ export function create(context: MockContext): MockHandler {
           },
         };
         break;
+      case "account.refresh":
+        current = {
+          ...current,
+          cloud: cloudScene(context.sceneName, current, policy),
+        };
+        break;
+      case "account.delete": {
+        const { status, account } = current.cloud;
+        if (status !== "ready" && status !== "incomplete")
+          return fail(id, "denied");
+        if (
+          account &&
+          request.confirmEmail.toLowerCase() !== account.email.toLowerCase()
+        )
+          return fail(id, "accountInvalid");
+        if (context.sceneName === "cuenta-borrado-cortado") {
+          current = {
+            ...current,
+            cloud: { ...current.cloud, deletion: "unconfirmed" },
+          };
+          break;
+        }
+        stopTimers();
+        setPolicy({ ...policy, state: "none" });
+        current = {
+          ...current,
+          gate: "choose",
+          session: "signedOut",
+          name: "",
+          photo: null,
+          notice: null,
+          cloud: { ...noCloud(), deletion: "deleted" },
+        };
+        break;
+      }
       case "account.purchaseStop":
         stopTimers();
         current = {

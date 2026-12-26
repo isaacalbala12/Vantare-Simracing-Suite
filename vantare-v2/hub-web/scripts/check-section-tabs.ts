@@ -167,7 +167,9 @@ async function casoAjustes(browser: Browser, base: string, caso: Caso) {
       `${label}: la tablist solo contiene pestañas`,
     );
     // Ratón: pulsar cada pestaña. Plegado, elegir cierra el menú.
-    for (const name of [...AJUSTES, ...[...AJUSTES].reverse()]) {
+    // «Cuenta» abre su pantalla: se comprueba aparte, al final.
+    const quedan = AJUSTES.slice(1);
+    for (const name of [...quedan, ...[...quedan].reverse()]) {
       await abrirMenu(page);
       const tab = page.getByRole("tab", { name, exact: true });
       await tab.click({ timeout: 5000 });
@@ -183,16 +185,16 @@ async function casoAjustes(browser: Browser, base: string, caso: Caso) {
         `${label}: el clic selecciona «${name}»`,
       );
     }
-    // Teclado: Fin, Inicio y las flechas recorren las 8 y la enfocada se ve.
+    // Teclado: Fin y las flechas recorren las pestañas y la enfocada se ve.
     await abrirMenu(page);
     await page.getByRole("tab", { selected: true }).focus();
     const keys = [
       ["End", "Diagnóstico"],
-      ["Home", "Cuenta"],
-      ...AJUSTES.slice(1).map((tab) => ["ArrowDown", tab] as const),
-      ...AJUSTES.slice(0, -1)
+      ...quedan
+        .slice(0, -1)
         .reverse()
         .map((tab) => ["ArrowUp", tab] as const),
+      ...quedan.slice(1).map((tab) => ["ArrowDown", tab] as const),
     ] as const;
     for (const [key, tab] of keys) {
       await page.keyboard.press(key);
@@ -210,6 +212,22 @@ async function casoAjustes(browser: Browser, base: string, caso: Caso) {
     // Arrastre (#2854): la barra de arriba sí; el menú no.
     assert.equal(await region(page, ".v-titlebar"), "drag", label);
     assert.notEqual(await region(page, ".v-menu [role=tab]"), "drag", label);
+    // Subir desde «General» abre Cuenta y el foco se queda en su menú.
+    await abrirMenu(page);
+    await page.getByRole("tab", { name: "General", exact: true }).focus();
+    await page.keyboard.press("ArrowUp");
+    await page.locator(".v-cuenta").waitFor({ state: "attached" });
+    if (await page.locator(".v-menu").isVisible())
+      await until(
+        () =>
+          page.evaluate(
+            () =>
+              document.activeElement?.getAttribute("aria-current") === "page" &&
+              document.activeElement.textContent?.trim() === "Cuenta",
+          ),
+        5000,
+        `${label}: el foco sigue en «Cuenta»`,
+      );
     return { caso: label, pestanas: tabs.length };
   } finally {
     await context.close();

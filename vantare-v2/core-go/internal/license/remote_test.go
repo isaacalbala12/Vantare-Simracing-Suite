@@ -4,6 +4,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/base64"
+	"errors"
 	"strings"
 	"testing"
 
@@ -164,14 +165,18 @@ func TestRenewNeverCallsOutUnconfiguredOrWithABadDevice(t *testing.T) {
 }
 
 type data struct {
-	status      int
-	path, value string
+	status            int
+	body, path, value string
 }
 
 func (d *data) Post(path string, value any) (*services.Response, error) {
 	encoded, err := jsonx.Marshal(value)
 	d.path, d.value = path, string(encoded)
-	return &services.Response{Status: d.status, Body: []byte("{}")}, err
+	body := d.body
+	if body == "" {
+		body = "{}"
+	}
+	return &services.Response{Status: d.status, Body: []byte(body)}, err
 }
 
 func TestResetDeviceUsesTheDataBridgeOnce(t *testing.T) {
@@ -185,5 +190,19 @@ func TestResetDeviceUsesTheDataBridgeOnce(t *testing.T) {
 	bridge.status = 403
 	if err := license.ResetDevice(bridge, device); err != services.ErrDenied {
 		t.Fatalf("rejected reset: %v", err)
+	}
+}
+
+func TestResetDeviceTellsUntilWhenItMustWait(t *testing.T) {
+	bridge := &data{status: 400, body: `{"code":"P0001","hint":"device_reset_cooldown","details":"2026-12-27T10:30:00.000Z"}`}
+	if err := license.ResetDevice(bridge, device); err != (license.CooldownError{UntilMs: 1798367400000}) {
+		t.Fatalf("cooldown: %v", err)
+	}
+	for _, body := range []string{`{"hint":"otra","details":"2026-12-27T10:30:00.000Z"}`, `{"hint":"device_reset_cooldown","details":"mañana"}`, `[]`} {
+		bridge.body = body
+		var wait license.CooldownError
+		if err := license.ResetDevice(bridge, device); err == nil || errors.As(err, &wait) {
+			t.Fatalf("%s: %v", body, err)
+		}
 	}
 }

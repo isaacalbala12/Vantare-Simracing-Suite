@@ -69,11 +69,16 @@ export function createUi() {
       })),
     consumeRace: () => set({ raceRequested: undefined }),
     openSettings: (settingsRequested) =>
-      set((state) => ({
-        ...visit(state, "settings"),
-        commandsOpen: false,
-        settingsRequested,
-      })),
+      set((state) =>
+        // Cuenta es una pantalla propia, aunque viva en el menú de Ajustes.
+        settingsRequested === "account"
+          ? { ...visit(state, "account"), commandsOpen: false }
+          : {
+              ...visit(state, "settings"),
+              commandsOpen: false,
+              settingsRequested,
+            },
+      ),
     consumeSettings: () => set({ settingsRequested: undefined }),
     studioLastSelected: null,
     rememberStudio: (studioLastSelected) => set({ studioLastSelected }),

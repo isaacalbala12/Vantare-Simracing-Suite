@@ -55,7 +55,6 @@ const settingsTabs = [
   "Actualizaciones",
   "Privacidad",
   "Diagnóstico",
-  "Cuenta",
 ] as const;
 
 const screens: Screen[] = [
@@ -121,6 +120,16 @@ const screens: Screen[] = [
       await selectTab(page, tab);
     },
   })),
+  // «Cuenta» abre su pantalla: aquí se mira sin sesión, sin panel de pestaña.
+  {
+    id: "ajustes-cuenta",
+    name: "Ajustes · Cuenta",
+    mock: "ajustes-con-diseno",
+    prepare: async (page) => {
+      await page.getByRole("tab", { name: "Cuenta", exact: true }).click();
+      await page.locator(".v-cuenta").waitFor();
+    },
+  },
   {
     id: "calendario",
     name: "Calendario · Próximas",

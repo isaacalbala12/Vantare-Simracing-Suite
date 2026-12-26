@@ -23,9 +23,6 @@ import {
 } from "../../ui/SettingsExtras";
 import { ActionGroup, ContentStack } from "../../ui/ShellLayout";
 
-const Account = lazy(() =>
-  import("./Account").then((module) => ({ default: module.Account })),
-);
 const General = lazy(() =>
   import("./General").then((module) => ({ default: module.General })),
 );
@@ -50,6 +47,7 @@ const Diagnostics = lazy(() =>
 export function Settings() {
   const state = useSettings();
   const pilot = usePilot();
+  const navigate = useUi((ui) => ui.navigate);
   const requested = useUi((ui) => ui.settingsRequested);
   const consume = useUi((ui) => ui.consumeSettings);
   const [tab, setTab] = useState(requested ?? "general");
@@ -61,15 +59,25 @@ export function Settings() {
     consume();
   }, [requested, consume]);
 
+  // Cuenta es otra pantalla con su propio menú: el foco no se pierde al llegar
+  // desde una pestaña con el teclado.
+  function openAccount() {
+    navigate("account");
+    requestAnimationFrame(() =>
+      document
+        .querySelector<HTMLElement>(".v-menu [aria-current=page]")
+        ?.focus(),
+    );
+  }
   const loading = <Skeleton label={t("settings.loading")} />;
   const items = [
     {
       value: "account",
       label: t("settings.account"),
       content: (
-        <Suspense fallback={loading}>
-          <Account />
-        </Suspense>
+        <Button onClick={() => navigate("account")}>
+          {t("settings.account")}
+        </Button>
       ),
     },
     {
@@ -192,7 +200,9 @@ export function Settings() {
           visible: visible.includes(item),
         }))}
         activeTab={selected}
-        onTabChange={setTab}
+        onTabChange={(value) =>
+          value === "account" ? openAccount() : setTab(value)
+        }
         rail={false}
       />
       <PageHead
@@ -221,12 +231,7 @@ export function Settings() {
             tone={pilot.error ? "err" : "warn"}
             title={t(pilot.error ? "pilot.failed" : "pilot.unsaved")}
             actions={
-              <Button
-                onClick={() => {
-                  setSearch("");
-                  setTab("account");
-                }}
-              >
+              <Button onClick={() => navigate("account")}>
                 {t("settings.account")}
               </Button>
             }

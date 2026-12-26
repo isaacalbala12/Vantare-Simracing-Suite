@@ -7,11 +7,12 @@ export async function checkAccountDensity(page: Page, base: string) {
     for (const [width, height] of [
       [1440, 900],
       [1280, 800],
+      [1280, 720],
     ]) {
       await page.setViewportSize({ width, height });
       await page.goto(`${base}?escena=cuenta-base`);
       await page.locator(".v-account-link").click();
-      await page.locator(".v-account-overview").waitFor();
+      await page.locator(".v-cuenta").waitFor();
       for (const scheme of ["dark", "light"]) {
         await page.evaluate((value) => {
           document.documentElement.dataset.scheme = value;
@@ -30,23 +31,13 @@ export async function checkAccountDensity(page: Page, base: string) {
               })
               .first()
               .click();
-          const heading = page.locator(".v-account-identity h1");
-          assert.equal(
-            await heading.evaluate((node) => getComputedStyle(node).fontSize),
-            "20px",
-          );
-          assert.equal(
-            await page.locator(".v-account-contribution").isVisible(),
-            true,
-          );
-          const modules = page.locator(".v-account-module");
           assert.ok(
-            (await modules.count()) >= 5,
-            "Positive control: account modules must be present",
+            (await page.locator(".h-apartado").count()) >= 4,
+            "Positive control: account sections must be present",
           );
           assert.ok(
             await page
-              .locator(".v-account-page")
+              .locator(".v-cuenta")
               .evaluate((node) => node.scrollWidth <= node.clientWidth + 1),
             "Account column must not overflow sideways",
           );

@@ -6,8 +6,8 @@ import { sectionTab } from "./nav.ts";
  * Ajustes: el buscador no puede tapar el título de la sección (#2633).
  * Chromium mide el layout real; jsdom no evalúa estas media queries.
  */
+// Cuenta no está: es otra pantalla, sin buscador.
 const tabs = [
-  "Cuenta",
   "General",
   "Apariencia",
   "Rendimiento en pista",

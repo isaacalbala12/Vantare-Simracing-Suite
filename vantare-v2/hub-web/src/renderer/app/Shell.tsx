@@ -74,7 +74,7 @@ import { profileCommands } from "./profile-commands";
 import { RaceProvider, useRace } from "./Race";
 import { RaceMini } from "./RaceMini";
 import { RecordingStoppedNotice } from "./RecordingStoppedNotice";
-import { RegisteredScreen } from "./ScreenRegistry";
+import { RegisteredScreen, useScreensAhead } from "./ScreenRegistry";
 import { RailToggle, sectionIcons } from "./SectionChrome";
 import { useSettings } from "./SettingsState";
 import { type Section, useUi } from "./UiState";
@@ -103,6 +103,7 @@ export function Shell() {
   );
 }
 function ShellContent() {
+  useScreensAhead();
   const keys = useSyncExternalStore(watchChords, chords);
   const zoomLimit = useWindowZoomLimit();
   const host = useHost();

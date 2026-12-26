@@ -1,13 +1,15 @@
 import { useQuery } from "@tanstack/react-query";
-import { lazy, Suspense } from "react";
 import { coreKey, offline, useHost } from "../../app/Host";
+import { Loaded, Loader } from "../../app/Loaded";
 import { strategyOpen } from "../../app/navigation";
 import { useSettings } from "../../app/SettingsState";
 import { StrategyEntry } from "../../qa/strategy-entry";
 import { Upcoming } from "../upcoming/Upcoming";
 
 // Loaded when the section opens, never at start-up.
-const Strategy = lazy(() => import("./StrategyReal"));
+const strategy = new Loader(
+  async () => (await import("./StrategyReal")).default,
+);
 
 export default function Screen() {
   const { client } = useHost();
@@ -19,10 +21,6 @@ export default function Screen() {
   });
   const fallback = <Upcoming module="strategy" />;
   if (client && strategyOpen(core.access, settings.view?.general.analisisBeta))
-    return (
-      <Suspense fallback={fallback}>
-        <Strategy client={client} />
-      </Suspense>
-    );
+    return <Loaded loader={strategy} props={{ client }} fallback={fallback} />;
   return <StrategyEntry fallback={fallback} />;
 }

@@ -1,4 +1,5 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
+import { Loaded, Loader } from "../../app/Loaded";
 import { usePilot } from "../../app/PilotState";
 import { SectionChrome, SectionPanel } from "../../app/SectionChrome";
 import { useSettings } from "../../app/SettingsState";
@@ -9,32 +10,15 @@ import { Button } from "../../ui/Button";
 import { Callout, Skeleton } from "../../ui/Data";
 import { Page, PageHead } from "../../ui/kit";
 
-const General = lazy(() =>
-  import("./General").then((module) => ({ default: module.General })),
-);
-const Appearance = lazy(() =>
-  import("./Appearance").then((module) => ({ default: module.Appearance })),
-);
-const Performance = lazy(() =>
-  import("./Performance").then((module) => ({ default: module.Performance })),
-);
-const Shortcuts = lazy(() =>
-  import("./Shortcuts").then((module) => ({ default: module.Shortcuts })),
-);
-const Privacy = lazy(() =>
-  import("./Privacy").then((module) => ({ default: module.Privacy })),
-);
-const Help = lazy(() =>
-  import("./Help").then((module) => ({ default: module.Help })),
-);
-
 const pages = {
-  general: General,
-  appearance: Appearance,
-  performance: Performance,
-  shortcuts: Shortcuts,
-  privacy: Privacy,
-  help: Help,
+  general: new Loader(async () => (await import("./General")).General),
+  appearance: new Loader(async () => (await import("./Appearance")).Appearance),
+  performance: new Loader(
+    async () => (await import("./Performance")).Performance,
+  ),
+  shortcuts: new Loader(async () => (await import("./Shortcuts")).Shortcuts),
+  privacy: new Loader(async () => (await import("./Privacy")).Privacy),
+  help: new Loader(async () => (await import("./Help")).Help),
 };
 type PageId = keyof typeof pages;
 const isPage = (value: string | undefined): value is PageId =>
@@ -97,7 +81,6 @@ export function Settings() {
     );
   }
   const loading = <Skeleton label={t("settings.loading")} />;
-  const Current = pages[tab];
   return (
     <Page scroll>
       <SectionChrome
@@ -139,9 +122,7 @@ export function Settings() {
         />
       ) : (
         <SectionPanel activeTab={tab}>
-          <Suspense fallback={loading}>
-            <Current />
-          </Suspense>
+          <Loaded key={tab} loader={pages[tab]} props={{}} fallback={loading} />
         </SectionPanel>
       )}
     </Page>

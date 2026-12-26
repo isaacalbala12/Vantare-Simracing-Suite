@@ -59,6 +59,16 @@ export function Settings() {
     consume();
   }, [requested, consume]);
 
+  // Cuenta es otra pantalla con su propio menú: el foco no se pierde al llegar
+  // desde una pestaña con el teclado.
+  function openAccount() {
+    navigate("account");
+    requestAnimationFrame(() =>
+      document
+        .querySelector<HTMLElement>(".v-menu [aria-current=page]")
+        ?.focus(),
+    );
+  }
   const loading = <Skeleton label={t("settings.loading")} />;
   const items = [
     {
@@ -191,7 +201,7 @@ export function Settings() {
         }))}
         activeTab={selected}
         onTabChange={(value) =>
-          value === "account" ? navigate("account") : setTab(value)
+          value === "account" ? openAccount() : setTab(value)
         }
         rail={false}
       />

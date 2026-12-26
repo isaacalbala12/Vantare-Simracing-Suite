@@ -126,7 +126,8 @@
   flex: none;
   text-align: right;
   color: var(--text-2);
-  font: 400 16px var(--font-sans);
+  font-size: var(--h-body, 14px);
+  font-variant-numeric: tabular-nums;
 }
 .v-slider--appearance .v-slider-control {
   width: 176px;
@@ -136,7 +137,7 @@
 .v-slider--appearance .v-slider-track {
   height: 6px;
   border-radius: 3px;
-  background: var(--text-1);
+  background: var(--h-press, var(--surface-elevated));
 }
 .v-slider--appearance .v-slider-thumb {
   width: 14px;

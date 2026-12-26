@@ -1,4 +1,4 @@
-// @vitest-environment node
+// @vitest-environment jsdom
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,6 +7,11 @@ import catalog from "../../core-go/internal/hubhost/updates/customer-news.json";
 import { versionRequest } from "../src/main/version-info";
 import { ajustesIndex } from "../src/renderer/i18n/ajustes.es";
 import { newsDates } from "../src/renderer/i18n/news-dates";
+import {
+  hubShortcut,
+  resetsZoom,
+  setChord,
+} from "../src/renderer/ui/hub-shortcuts";
 
 let root = "";
 beforeEach(async () => {
@@ -69,4 +74,32 @@ it("asks the launcher to search or download", async () => {
 it("has one search entry for each row", () => {
   const ids = ajustesIndex.map((item) => `${item.page}:${item.row}`);
   expect(new Set(ids).size).toBe(ids.length);
+});
+
+it("fires a shortcut with Shift and a number, whose character is another", () => {
+  const chord = { key: "1", ctrl: true, alt: false, shift: true };
+  setChord("launch", chord);
+  try {
+    const event = {
+      key: "!",
+      code: "Digit1",
+      ctrlKey: true,
+      altKey: false,
+      metaKey: false,
+      shiftKey: true,
+      repeat: false,
+      isComposing: false,
+      getModifierState: () => false,
+    } as unknown as KeyboardEvent;
+    expect(hubShortcut(event)).toBe("launch");
+  } finally {
+    setChord("launch");
+  }
+});
+
+it("does not let a shortcut take the key that resets the size", () => {
+  const chord = { ctrl: true, alt: false, shift: false };
+  expect(resetsZoom({ ...chord, key: "0" })).toBe(true);
+  expect(resetsZoom({ ...chord, alt: true, key: "0" })).toBe(false);
+  expect(resetsZoom({ ...chord, key: "9" })).toBe(false);
 });

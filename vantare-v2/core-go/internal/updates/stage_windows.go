@@ -39,10 +39,7 @@ func (i *Installer) stage(ctx context.Context, root string, force bool) (held bo
 	progress := progressFile(filepath.Join(root, "update-progress.json"))
 	for _, path := range []string{pending, filepath.Join(root, "boot-pending.json")} {
 		if exists, err := pathExists(path); err != nil || exists {
-			// Ya hay una preparada: quien haya pedido buscar recibe respuesta.
-			if exists {
-				progress.write("ready", nil)
-			}
+			// Ya hay una preparada: no se busca otra.
 			return false, err
 		}
 	}

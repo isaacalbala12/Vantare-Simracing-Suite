@@ -148,6 +148,7 @@ export const keys = {
     sidebar: "ya pliega el menú",
     context: "ya pliega el panel derecho",
     notifications: "ya abre los avisos",
+    zoom: "ya pone el tamaño normal",
   },
   failed: "No funciona. Windows no la ha dejado registrar: elige otra.",
   noProfiles: "Todavía no tienes perfiles",

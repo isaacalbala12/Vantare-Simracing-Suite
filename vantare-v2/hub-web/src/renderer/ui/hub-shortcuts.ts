@@ -134,6 +134,9 @@ export function sameChord(a: Chord, b: Chord) {
     a.shift === b.shift
   );
 }
+/** Ctrl 0 vuelve al tamaño normal, con Mayús o sin ella. */
+export const resetsZoom = (value: Chord) =>
+  value.ctrl && !value.alt && value.key === hubKeys.zoomReset;
 const zoomBindings = zoomKeys.flatMap((key) =>
   [false, true].map((shift) => ({
     ...control,
@@ -157,9 +160,15 @@ export function hubBindings(): readonly (Binding & {
     ...zoomBindings,
   ];
 }
+/** El número de la tecla: con Mayús, `event.key` da otro carácter. */
+export const digitOf = (event: KeyboardEvent) =>
+  /^(?:Digit|Numpad)(\d)$/.exec(event.code)?.[1];
 function matches(binding: Binding, event: KeyboardEvent) {
+  const pressed =
+    (/^\d$/.test(binding.key) ? digitOf(event) : undefined) ??
+    event.key.toLowerCase();
   return (
-    binding.key === event.key.toLowerCase() &&
+    binding.key === pressed &&
     binding.ctrl === event.ctrlKey &&
     binding.alt === event.altKey &&
     binding.meta === event.metaKey &&

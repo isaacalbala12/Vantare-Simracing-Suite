@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { keys as text } from "../../i18n/ajustes.es";
 import { Button } from "../Button";
-import type { Chord } from "../hub-shortcuts";
+import { type Chord, digitOf } from "../hub-shortcuts";
 
 /** Ctrl + letra que Windows y los campos de texto ya usan. */
 const editing = "cvxazysdprw";
@@ -62,7 +62,7 @@ export function Tecla({
       }
       if (["Control", "Alt", "Shift", "Meta", "AltGraph"].includes(event.key))
         return;
-      const digit = /^(?:Digit|Numpad)(\d)$/.exec(event.code)?.[1];
+      const digit = digitOf(event);
       const letter = /^[a-z]$/i.test(event.key)
         ? event.key.toLowerCase()
         : undefined;

@@ -254,7 +254,7 @@ export function Slider({
         {formatValue
           ? (_formatted, values) => formatValue(values[0])
           : variant === "appearance"
-            ? (_formatted, values) => `${values[0]}%`
+            ? (_formatted, values) => `${values[0]} %`
             : undefined}
       </BaseSlider.Value>
       <BaseSlider.Control className="v-slider-control">

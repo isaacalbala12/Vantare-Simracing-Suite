@@ -120,6 +120,8 @@ export function Cambios() {
   const [chosen, setChosen] = useState<Channel>("testers");
   if (!view) return null;
   const channel = tester ? chosen : "master";
+  // Sin notas en el único canal que ve, no hay nada que contar.
+  if (!tester && !versions(view.news, channel).length) return null;
   return (
     <div data-fila="changes">
       <Apartado

@@ -55,6 +55,26 @@ func TestGameOpenHoldsTheDownloadUntilAskedFor(t *testing.T) {
 	}
 }
 
+// Con una versión ya preparada no se busca: la última búsqueda sigue siendo la
+// de antes.
+func TestAReadyVersionKeepsTheLastSearch(t *testing.T) {
+	i := install(t)
+	i.serve(t, 0, nextVersion, nextVersion)
+	if _, err := i.stage(context.Background(), i.root, false); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(i.path("update-progress.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := i.stage(context.Background(), i.root, false); err != nil {
+		t.Fatal(err)
+	}
+	if after, err := os.ReadFile(i.path("update-progress.json")); err != nil || string(after) != string(before) {
+		t.Fatal(string(before), string(after), err)
+	}
+}
+
 func TestRequestIsTakenOnce(t *testing.T) {
 	path := t.TempDir() + `\update-request.json`
 	for body, want := range map[string]string{

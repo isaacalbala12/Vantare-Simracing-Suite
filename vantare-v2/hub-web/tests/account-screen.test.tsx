@@ -124,8 +124,11 @@ it("never offers to reset the device; only to use it here when it is elsewhere",
 it("moves the account here only after holding the button", async () => {
   const { sent, user } = mount("cuenta-limite-dispositivos");
   // El host lo dice al comprobar el acceso.
+  await waitFor(() => expect(sent("account.refresh")).toHaveLength(1));
   await user.click(await button(text.check));
   const use = await button(text.useHere);
+  // Al saberlo, la pantalla vuelve a pedir los datos y se bloquea un momento.
+  await waitFor(() => expect(sent("account.refresh")).toHaveLength(2));
   await waitFor(() => expect(use).toHaveProperty("disabled", false));
   // La fila ya lo cuenta: sin aviso suelto ni otra acción principal al lado.
   expect(screen.getAllByText(text.elsewhere)).toHaveLength(1);

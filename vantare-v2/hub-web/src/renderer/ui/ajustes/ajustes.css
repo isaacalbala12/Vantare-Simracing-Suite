@@ -270,7 +270,7 @@
 }
 .v-version > button {
   display: grid;
-  grid-template-columns: minmax(0, 1.4fr) 1fr 1.6fr auto 16px;
+  grid-template-columns: minmax(0, 1.4fr) 1fr 1.6fr 64px 16px;
   gap: 12px;
   align-items: center;
   width: 100%;

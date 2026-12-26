@@ -17,6 +17,7 @@ import {
   defaultChords,
   type Rebindable,
   rebindable,
+  resetsZoom,
   sameChord,
   setChord,
   watchChords,
@@ -96,6 +97,7 @@ export function Shortcuts() {
       (item) => item !== self && sameChord(hub[item], chord),
     );
     if (action) return text.used(chordText(chord), text.taken[action]);
+    if (resetsZoom(chord)) return text.used(chordText(chord), text.taken.zoom);
     const other = profiles.find(
       (item) => item.id !== self && item.hotkey === hotkey(chord),
     );

@@ -88,9 +88,11 @@ export function Head({
             </MenuButton>
           </span>
         ) : (
-          <Button size="sm" disabled={locked} onClick={pick}>
-            {text.photoAdd}
-          </Button>
+          <span className="v-cuenta-camera">
+            <Button aria-label={text.photoAdd} disabled={locked} onClick={pick}>
+              <Glyph name="camera" />
+            </Button>
+          </span>
         )}
         <input
           hidden

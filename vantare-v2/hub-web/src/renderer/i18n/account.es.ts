@@ -224,6 +224,7 @@ export const cuentaText = {
   renewNow: "Renovar ahora",
   foundersPlan: "Todo Vantare, para siempre",
   receipt: "Ver el recibo",
+  foundersPaid: "Un solo pago, ya hecho.",
   price: (
     name: string,
     cents: number | null,

@@ -10,7 +10,6 @@ import { useUi } from "../app/UiState";
 import { appearanceText } from "../i18n/appearance.es";
 import { diagnosticsText } from "../i18n/diagnostics.es";
 import { t } from "../i18n/es";
-import { pilotText } from "../i18n/pilot.es";
 import { privacyText } from "../i18n/privacy.es";
 import { supportText } from "../i18n/support";
 import { Button } from "./Button";
@@ -98,8 +97,6 @@ function Report() {
 export function SettingsExtras({ tab }: { tab: string }) {
   const { view } = useSettings();
   switch (tab) {
-    case "account":
-      return <p className="h-note">{pilotText.privateHelp}</p>;
     case "general":
       return <Support />;
     case "appearance":

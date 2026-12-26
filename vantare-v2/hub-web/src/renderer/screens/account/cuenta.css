@@ -1,0 +1,228 @@
+.v-cuenta {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  width: 100%;
+  max-width: 860px;
+}
+.v-cuenta-head {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+}
+.v-cuenta-photo {
+  position: relative;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.v-cuenta-photo > :is(img, span[aria-hidden]) {
+  display: grid;
+  place-items: center;
+  width: 104px;
+  height: 104px;
+  border-radius: 28px;
+  object-fit: cover;
+  background: var(--h-control-bg);
+  font-size: 34px;
+  font-weight: 600;
+}
+.v-cuenta-photo > .h-menu-only {
+  position: absolute;
+  right: -8px;
+  bottom: -6px;
+}
+.v-cuenta-who {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.v-cuenta-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.v-cuenta h1 {
+  margin: 0;
+  font-size: 34px;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+}
+.v-cuenta form.v-cuenta-line .v-input {
+  width: 320px;
+  max-width: 100%;
+}
+.v-cuenta-plan {
+  padding: 2px 10px;
+  border-radius: var(--h-radius-pill);
+  background: var(--h-card);
+  font-size: var(--h-small);
+  font-weight: 600;
+}
+.v-cuenta-email {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.v-cuenta-email.is-masked {
+  color: var(--h-text-2);
+  letter-spacing: 0.12em;
+}
+.v-cuenta-error {
+  margin: 0;
+  color: var(--h-accent-ink);
+  font-size: var(--h-small);
+}
+.v-cuenta-data {
+  margin: 0;
+  padding: 4px 0;
+}
+.v-cuenta-data > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 20px;
+  min-height: 40px;
+  padding: 9px 18px;
+}
+.v-cuenta-data dt,
+.v-cuenta-data dd[data-empty] {
+  color: var(--h-text-2);
+  font-weight: 450;
+}
+.v-cuenta-data dt {
+  flex: 0 0 150px;
+}
+.v-cuenta-data dd {
+  margin: 0;
+  min-width: 0;
+  font-weight: 500;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.v-cuenta-form {
+  display: flex;
+  flex-direction: column;
+}
+.v-cuenta-field {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin: 0;
+  padding: 7px 12px 7px 18px;
+  border: 0;
+}
+.v-cuenta-field > :is(span, legend) {
+  float: left;
+  flex: 0 0 150px;
+  color: var(--h-text-2);
+}
+.v-cuenta-field > :is(input, textarea, .v-field, div) {
+  flex: 1;
+  min-width: 0;
+}
+.v-cuenta-field > div:not(.v-field) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.v-cuenta-field textarea.v-input {
+  min-height: 0;
+}
+.v-cuenta-field [aria-pressed="true"] {
+  background: var(--h-press);
+  box-shadow: var(--h-sink);
+  font-weight: 600;
+}
+.v-cuenta-form > .v-cuenta-error {
+  padding: 0 18px;
+}
+.v-cuenta-offers {
+  padding: 12px;
+}
+.v-cuenta-offers fieldset {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.v-cuenta-offers label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px;
+  border: 1px solid var(--h-border);
+  border-radius: var(--h-radius-l);
+  cursor: pointer;
+}
+.v-cuenta-offers label:has(:checked) {
+  background: var(--h-press);
+  box-shadow: var(--h-sink);
+}
+.v-cuenta-offers label:has(:focus-visible) {
+  outline: 2px solid var(--focus-ring);
+}
+.v-cuenta-offers input {
+  position: absolute;
+  opacity: 0;
+}
+.v-cuenta-offers strong {
+  font-size: 24px;
+  font-variant-numeric: tabular-nums;
+}
+.v-cuenta-offers span {
+  color: var(--h-text-2);
+  font-size: var(--h-small);
+}
+.v-cuenta-buy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  padding-top: 12px;
+}
+.v-cuenta-buy p {
+  margin: 0;
+  color: var(--h-text-2);
+  font-size: var(--h-small);
+}
+.v-cuenta-delete ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.v-cuenta-delete li {
+  padding: 9px 0;
+  border-bottom: 1px solid var(--h-hair);
+  color: var(--h-text-2);
+}
+.v-cuenta-delete li b {
+  display: block;
+  color: var(--h-text);
+  font-weight: 550;
+}
+.v-cuenta-delete label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 14px;
+}
+.v-cuenta-delete p {
+  min-height: 20px;
+  margin: 8px 0;
+}
+.v-cuenta-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.v-cuenta-crop .v-pilot-cropper {
+  padding: 0;
+  background: transparent;
+}

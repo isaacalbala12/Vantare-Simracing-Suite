@@ -1,74 +1,247 @@
-import { useQuery } from "@tanstack/react-query";
-import type { SettingsView } from "../../../contract/generated/contract";
+import { useEffect, useRef } from "react";
+import type { AccountRequest } from "../../../contract/generated/account";
 import { useAccount } from "../../app/AccountState";
-import { coreKey, offline, settingsKey, useHost } from "../../app/Host";
-import { strategyOpen } from "../../app/navigation";
+import { useHost } from "../../app/Host";
+import { useAutoLoadPilot, usePilot } from "../../app/PilotState";
 import { SectionChrome } from "../../app/SectionChrome";
-import { accountText as text } from "../../i18n/account.es";
-import { AccountPanel } from "../../ui/AccountPanel";
-import { AccountRail } from "../../ui/AccountRail";
+import { accountText, cuentaText as text } from "../../i18n/account.es";
 import { Button } from "../../ui/Button";
 import { Callout, Skeleton } from "../../ui/Data";
+import { HoldButton } from "../../ui/HoldButton";
 import { Page } from "../../ui/kit";
+import { Apartado, Fila } from "../../ui/kit/Apartado";
+import { Delete } from "./Delete";
+import { Head } from "./Head";
+import { Pilot } from "./Pilot";
+import { Plan, planKind } from "./Plan";
+import "./cuenta.css";
+
+/** Cuenta: quién soy aquí. */
 export function AccountScreen() {
   const state = useAccount();
-  const { client, hello } = useHost();
-  // the same shared reads the menu uses; nothing is requested from here
-  const { data: core = offline } = useQuery({
-    queryKey: coreKey,
-    queryFn: async () => offline,
-    enabled: false,
-  });
-  const { data: settings } = useQuery<SettingsView>({
-    queryKey: settingsKey,
-    enabled: false,
-  });
-  const news = useQuery({
-    queryKey: ["account", "news"],
-    enabled: !!client,
-    retry: false,
-    queryFn: async () => {
-      const reply = await client?.request({ method: "updates.get" });
-      if (reply?.method !== "updates.get")
-        throw new Error("Updates unavailable");
-      return reply.value.news;
-    },
-  });
-  const props = state.value
-    ? {
-        value: state.value,
-        pending: state.pending,
-        pendingMethod: state.pendingMethod,
-        demo: !!hello?.demo,
-        act: state.act,
-        error: state.error,
-      }
+  const { hello } = useHost();
+  const pilot = usePilot();
+  const value = state.value;
+  const signedIn = value?.session === "signedIn";
+  useAutoLoadPilot(signedIn);
+  // Los datos del servidor se piden al entrar y cuando algo suyo cambia.
+  const want = signedIn
+    ? `${value.purchase.waiting}:${value.deviceLimit}`
+    : "";
+  const asked = useRef("");
+  const { act, pending } = state;
+  useEffect(() => {
+    // Sin sesión se olvida: la siguiente persona los vuelve a pedir.
+    if (!want) asked.current = "";
+    if (!want || pending || asked.current === want) return;
+    asked.current = want;
+    void act({ method: "account.refresh" });
+  }, [want, pending, act]);
+
+  if (!value)
+    return (
+      <Page scroll>
+        <SectionChrome title={accountText.title} rail={false} />
+        {state.error ? (
+          <Callout title={state.error}>
+            <Button onClick={state.reload}>{accountText.reload}</Button>
+          </Callout>
+        ) : (
+          <Skeleton label={accountText.title} />
+        )}
+      </Page>
+    );
+
+  const demo = !!hello?.demo;
+  const disabled = pending || demo;
+  const run = (request: AccountRequest) => {
+    if (!disabled) void act(request);
+  };
+  const web = value.portal
+    ? () => run({ method: "account.portal", page: "profile" })
     : undefined;
+  const { status, account } = value.cloud;
+  const kind = planKind(value);
+  const notices = [
+    ...new Set(
+      [
+        state.error,
+        value.error,
+        value.notice,
+        value.purchase.waiting ? null : value.purchase.message,
+      ].filter((message): message is string => !!message),
+    ),
+  ];
+  const name =
+    pilot.view?.fields.publicName.trim() ||
+    account?.name ||
+    value.name ||
+    accountText.connected;
+
+  const logout = (
+    <Button
+      disabled={disabled}
+      onClick={() => run({ method: "account.logout" })}
+    >
+      {value.gate === "loggingOut"
+        ? accountText.loggingOut
+        : accountText.logout}
+    </Button>
+  );
+  const cooldown =
+    value.deviceResetAtMs != null && value.deviceResetAtMs > Date.now()
+      ? value.deviceResetAtMs
+      : undefined;
+  const verified = value.verified && !value.blocked;
+  const devices = (
+    <Apartado title={text.devicesTitle}>
+      {value.deviceLimit && (
+        <Fila
+          bad
+          title={text.elsewhere}
+          detail={cooldown ? text.cooldown(cooldown) : text.elsewhereHelp}
+        >
+          {!cooldown && (
+            <HoldButton
+              variant="primary"
+              disabled={disabled}
+              onConfirm={() =>
+                void act({ method: "account.deviceReset" }).then(() =>
+                  act({ method: "account.check" }),
+                )
+              }
+            >
+              {text.useHere}
+            </HoldButton>
+          )}
+        </Fila>
+      )}
+      <Fila
+        title={text.thisDevice}
+        detail={
+          value.deviceLimit
+            ? text.thisDeviceNone
+            : verified
+              ? text.thisDeviceUsed
+              : text.thisDeviceUnchecked
+        }
+      >
+        {logout}
+      </Fila>
+    </Apartado>
+  );
+
+  const connection = (label: string, connected: boolean) => (
+    <Fila
+      title={label}
+      detail={connected ? text.connected : text.notConnected}
+    >
+      {web && (
+        <Button
+          disabled={disabled}
+          aria-label={
+            connected ? text.removeName(label) : text.connectName(label)
+          }
+          onClick={web}
+        >
+          {connected ? text.remove : text.connect}
+        </Button>
+      )}
+    </Fila>
+  );
+  const signIn = (account || web) && (
+    <Apartado title={text.signInTitle}>
+      {account ? (
+        <>
+          {connection(text.google, account.google)}
+          {connection(text.discord, account.discord)}
+          <Fila
+            title={text.password}
+            detail={account.password ? text.connected : text.notConnected}
+          >
+            {web && (
+              <Button disabled={disabled} onClick={web}>
+                {text.changePassword}
+              </Button>
+            )}
+          </Fila>
+        </>
+      ) : (
+        <Fila title={text.signInOnWeb}>
+          <Button disabled={disabled} onClick={web}>
+            {text.openWeb}
+          </Button>
+        </Fila>
+      )}
+    </Apartado>
+  );
+  const plan = <Plan value={value} disabled={disabled} run={run} />;
+
   return (
     <Page scroll>
-      <SectionChrome title={text.title} rail={false} />
-      {props ? (
-        <AccountPanel
-          {...props}
-          news={news.data}
-          newsError={news.isError ? text.newsFailed : undefined}
-          newsLoading={news.isFetching}
-          tester={core.access.tester}
-          strategyOpen={strategyOpen(
-            core.access,
-            settings?.general.analisisBeta,
-          )}
-          onNewsReload={() => void news.refetch()}
-        >
-          <AccountRail {...props} />
-        </AccountPanel>
-      ) : state.error ? (
-        <Callout title={state.error}>
-          <Button onClick={state.reload}>{text.reload}</Button>
-        </Callout>
-      ) : (
-        <Skeleton label={text.title} />
-      )}
+      <SectionChrome title={accountText.title} rail={false} />
+      <div className="v-cuenta" key={pilot.sessionGeneration}>
+        {notices.map((message) => (
+          <p className="h-note" role="status" key={message}>
+            {message}
+          </p>
+        ))}
+        {!signedIn ? (
+          <Apartado>
+            <Fila
+              title={
+                value.session === "needsSignIn"
+                  ? accountText.reauthenticate
+                  : text.enter
+              }
+              detail={text.enterHelp}
+            >
+              <Button
+                variant="primary"
+                disabled={pending || !value.configured}
+                onClick={() => run({ method: "account.choose" })}
+              >
+                {accountText.login}
+              </Button>
+              {value.session === "needsSignIn" && logout}
+            </Fila>
+          </Apartado>
+        ) : (
+          <>
+            <Head
+              name={name}
+              fallbackPhoto={value.photo ?? undefined}
+              plan={text.planNames[kind ?? "unknown"]}
+              email={account?.email}
+              disabled={disabled}
+              onChangeEmail={web}
+            />
+            {status === "loading" && !account && (
+              <p className="h-note" role="status">
+                {text.loading}
+              </p>
+            )}
+            {status === "failed" && (
+              <Apartado>
+                <Fila bad title={text.loadFailed}>
+                  <Button
+                    disabled={disabled}
+                    onClick={() => run({ method: "account.refresh" })}
+                  >
+                    {text.retry}
+                  </Button>
+                </Fila>
+              </Apartado>
+            )}
+            {value.deviceLimit && devices}
+            {plan}
+            <Pilot />
+            {signIn}
+            {!value.deviceLimit && devices}
+            <Delete value={value} disabled={disabled} run={run} />
+          </>
+        )}
+      </div>
     </Page>
   );
 }

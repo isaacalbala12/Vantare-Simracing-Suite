@@ -4,7 +4,7 @@ export const pilotText = {
   cropLabel: "Recorte de la foto: arrastra para mover, rueda para acercar",
   cropTitle: "Ajusta el recorte",
   cropHelp:
-    "Arrastra para centrar tu cara. Lo que queda dentro del círculo es tu foto.",
+    "Arrastra para centrar tu cara. Lo que queda dentro del cuadro es tu foto.",
   zoomOut: "Alejar",
   zoomIn: "Acercar",
   cropCancel: "Cancelar",

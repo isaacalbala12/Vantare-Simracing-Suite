@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useRef } from "react";
 import { Icon } from "../assets/icons/Icon";
 import { accessText as text } from "../i18n/access.es";
+import { cuentaText } from "../i18n/account.es";
 import { EmailForm } from "../screens/account/EmailForm";
 import { AccessBoundary } from "../ui/AccessBoundary";
 import { AccessCallout } from "../ui/AccessForm";
@@ -135,6 +136,9 @@ export function AccountGate({ children }: { children: ReactNode }) {
                 </div>
                 <p className="v-access-browser-note">{text.browserNote}</p>
               </>
+            )}
+            {value?.cloud.deletion === "deleted" && (
+              <AccessCallout>{cuentaText.deleted}</AccessCallout>
             )}
             {canBack && (
               <Button

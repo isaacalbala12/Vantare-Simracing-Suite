@@ -17,6 +17,7 @@ import {
   type Policy,
   renew,
 } from "./account-license";
+import { cloudScene, noCloud } from "./account-cloud";
 import { accountScene } from "./account-scenes";
 
 const DAY_MS = 86_400_000; // reset cooldown: "una vez cada 24 h" (AccountRail device help)
@@ -170,6 +171,20 @@ export function create(context: MockContext): MockHandler {
     );
     context.core.access = coreAccess(context.core, policy);
   }
+  current = {
+    ...current,
+    // El host da el enlace a la web de la cuenta en cuanto hay sesión.
+    portal: current.portal || current.session === "signedIn",
+    cloud: cloudScene(context.sceneName, current, policy),
+    deviceResetAtMs:
+      context.sceneName === "cuenta-equipo-espera"
+        ? Date.now() + 20 * 3_600_000
+        : null,
+    deviceLimit:
+      current.deviceLimit ||
+      context.sceneName === "cuenta-equipo-espera" ||
+      context.sceneName === "cuenta-limite-dispositivos",
+  };
   const completes = context.sceneName === "cuenta-compra-completada";
   const expires = context.sceneName === "cuenta-compra-expira";
   let timers: Array<ReturnType<typeof setTimeout>> = [];
@@ -209,6 +224,7 @@ export function create(context: MockContext): MockHandler {
       error: null,
       copyLink: { available: false, copied: false },
     };
+    current.cloud = cloudScene(context.sceneName, current, policy);
   };
   let waiting: number | undefined;
   const fail = (
@@ -345,6 +361,8 @@ export function create(context: MockContext): MockHandler {
           deviceLimit: false,
           purchase: { waiting: false, message: null },
           notice: accountMessages.loggedOut,
+          cloud: noCloud(),
+          deviceResetAtMs: null,
         };
         break;
       case "account.check": {
@@ -504,6 +522,41 @@ export function create(context: MockContext): MockHandler {
           },
         };
         break;
+      case "account.refresh":
+        current = {
+          ...current,
+          cloud: cloudScene(context.sceneName, current, policy),
+        };
+        break;
+      case "account.delete": {
+        const { status, account } = current.cloud;
+        if (status !== "ready" && status !== "incomplete")
+          return fail(id, "denied");
+        if (
+          account &&
+          request.confirmEmail.toLowerCase() !== account.email.toLowerCase()
+        )
+          return fail(id, "accountInvalid");
+        if (context.sceneName === "cuenta-borrado-cortado") {
+          current = {
+            ...current,
+            cloud: { ...current.cloud, deletion: "unconfirmed" },
+          };
+          break;
+        }
+        stopTimers();
+        setPolicy({ ...policy, state: "none" });
+        current = {
+          ...current,
+          gate: "choose",
+          session: "signedOut",
+          name: "",
+          photo: null,
+          notice: null,
+          cloud: { ...noCloud(), deletion: "deleted" },
+        };
+        break;
+      }
       case "account.purchaseStop":
         stopTimers();
         current = {

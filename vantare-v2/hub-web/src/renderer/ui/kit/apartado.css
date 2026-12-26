@@ -1,0 +1,56 @@
+.h-apartado > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+.h-apartado > header h2 {
+  margin: 0;
+  color: var(--h-text);
+  font: 600 var(--h-heading) / 1.4 var(--font-sans);
+  letter-spacing: var(--h-tracking);
+}
+.h-apartado-card {
+  overflow: hidden;
+  border: 1px solid var(--h-border);
+  border-radius: var(--h-radius-panel);
+  background: var(--h-card);
+  box-shadow: var(--h-lift);
+}
+.h-apartado-card > * + * {
+  border-top: 1px solid var(--h-hair);
+}
+.h-fila {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 20px;
+  min-height: 56px;
+  padding: 9px 12px 9px 18px;
+}
+.h-fila-text {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+.h-fila-text strong {
+  display: block;
+  font-weight: 550;
+}
+.h-fila-text p {
+  margin: 2px 0 0;
+  color: var(--h-text-2);
+  font-size: var(--h-small);
+  text-wrap: pretty;
+}
+.h-fila[data-bad] .h-fila-text strong {
+  color: var(--h-accent-ink);
+}
+.h-fila-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}

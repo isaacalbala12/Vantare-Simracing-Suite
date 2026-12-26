@@ -45,6 +45,7 @@ import { useNarrow } from "../ui/useNarrow";
 import { currentZoomLimit, useWindowZoomLimit } from "../ui/window-zoom";
 import { useAccountSession } from "./AccountSession";
 import { useAccount } from "./AccountState";
+import { useAutoLoadPilot, usePilot } from "./PilotState";
 import { ClosedSection } from "./ClosedSection";
 import { coreKey, offline, useHost } from "./Host";
 import { HubMounted } from "./HubMounted";
@@ -137,15 +138,21 @@ function ShellContent() {
       unsubscribe?.();
     };
   }, [host.client, query]);
-  // QA identity stays separate from both account data and the editable pilot draft.
+  // El nombre y la foto del Hub mandan; sin ellos, los de la cuenta. La identidad
+  // de QA va aparte de las dos.
+  const signedIn = account?.session === "signedIn";
+  useAutoLoadPilot(signedIn && !host.hello?.demo);
+  const saved = usePilot().view?.fields;
   const profileName = host.hello?.demo
     ? (host.hello.demoName ?? "")
-    : account?.session === "signedIn"
-      ? account.name
+    : signedIn
+      ? saved?.publicName.trim() || account.name
       : "";
   const profilePhoto =
-    !host.hello?.demo && account?.session === "signedIn"
-      ? (account.photo ?? undefined)
+    !host.hello?.demo && signedIn
+      ? saved?.photo
+        ? `data:image/jpeg;base64,${saved.photo}`
+        : (account.photo ?? undefined)
       : undefined;
   const ui = useUi((state) => state);
   // Por debajo, el menú no cabe en ninguna sección.

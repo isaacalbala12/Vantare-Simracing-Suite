@@ -59,11 +59,6 @@ impl Session {
             Request::AccountGet {} => {
                 return Ok(Some(reply(ResponseKind::Get, self.account_view())));
             }
-            Request::AccountRefresh {} => {
-                return Ok(Some(Reply::AccountRefresh {
-                    value: self.account_view(),
-                }));
-            }
             Request::AccountChoose {} => {
                 self.account.choose()?;
                 return Ok(Some(reply(ResponseKind::Choose, self.account_view())));

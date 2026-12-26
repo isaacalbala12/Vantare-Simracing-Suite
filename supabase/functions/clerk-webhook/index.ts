@@ -8,6 +8,16 @@ import { readBoundedRawBody } from "../billing-webhook/index.ts";
 import { computeWebhookPayloadHash } from "../billing-webhook/inbox.ts";
 
 import { cleanupDeletedObjects } from "../_shared/account-erasure.ts";
+import {
+  cancelDeletedAccountBilling,
+  type DeletionStore,
+  deletionStore,
+} from "../_shared/account-deletion.ts";
+import type { BillingEnvironment } from "../_shared/mapping.ts";
+import {
+  type PolarClientDeps,
+  requirePolarEnvironment,
+} from "../_shared/polar.ts";
 
 type Event = {
   type: "user.created" | "user.updated" | "user.deleted";
@@ -65,7 +75,30 @@ export type ClerkWebhookDeps = {
   config?: { issuer: string; signingSecret: string };
   apply?: (args: Record<string, unknown>) => Promise<void>;
   cleanup?: (issuer: string, subject: string) => Promise<void>;
+  billing?: {
+    environment?: BillingEnvironment;
+    polar?: PolarClientDeps;
+    store?: DeletionStore;
+  };
 };
+
+// Mismo camino que el borrado desde el Hub. La cuenta ya está marcada, así que
+// aquí solo falta dejar de cobrar; Svix repite la entrega mientras falle.
+async function cancelBilling(
+  issuer: string,
+  subject: string,
+  deps: NonNullable<ClerkWebhookDeps["billing"]>,
+): Promise<void> {
+  const environment = deps.environment ?? requirePolarEnvironment();
+  const store = deps.store ?? deletionStore();
+  const state = await store.state(issuer, subject, environment, true);
+  await cancelDeletedAccountBilling({
+    state,
+    environment,
+    polar: deps.polar,
+    audit: store.audit(issuer, subject, state.account_id),
+  });
+}
 
 export async function handleClerkWebhook(
   req: Request,
@@ -151,7 +184,18 @@ export async function handleClerkWebhook(
       );
       if (error) throw error;
     }
+    let billingFailed = false;
+    if (event.type === "user.deleted") {
+      try {
+        await cancelBilling(config.issuer, event.subject, deps.billing ?? {});
+      } catch {
+        // Los archivos se borran igualmente; el cobro se reintenta.
+        billingFailed = true;
+        console.warn(JSON.stringify({ event: "clerk_deletion_billing_failed" }));
+      }
+    }
     await (deps.cleanup ?? cleanupDeletedObjects)(config.issuer, event.subject);
+    if (billingFailed) throw new Error("billing_retry_required");
     return jsonResponse({ received: true });
   } catch {
     // Do not acknowledge until the transaction is durable. Svix retries;

@@ -208,7 +208,7 @@ func (a *App) cloudDelete(confirmEmail string) ipc.CloudResult {
 	switch {
 	case errors.Is(err, services.ErrUnconfigured):
 		return refused(ipc.CloudNotOffered)
-	case errors.Is(err, services.ErrTooLarge), errors.Is(err, services.ErrAuthentication), errors.Is(err, services.ErrExpired):
+	case errors.Is(err, services.ErrAuthentication), errors.Is(err, services.ErrExpired):
 		return refused(ipc.CloudFailed)
 	case err != nil:
 		// Pudo llegar: queda la marca para reintentar.

@@ -136,6 +136,7 @@ type Local struct {
 	heartbeatMs   uint64
 	requests      <-chan request // nil sin Background: no hay buzón
 	lastRequest   string
+	mute          muteKey
 }
 
 // report es todo lo que sale en engineer-status.json.
@@ -154,7 +155,8 @@ func NewLocal(path string, settings ipc.EngineerSettings2, clips string) *Local 
 		document: settingsDocument{path: path, settings: settings},
 		path:     filepath.Join(filepath.Dir(path), "engineer-status.json"),
 		clips:    clips,
-		status:   ipc.EngineerStatus{Version: 1, Active: true, PID: uint32(os.Getpid()), Settings: settings, Assets: assets},
+		status: ipc.EngineerStatus{Version: 1, Active: true, PID: uint32(os.Getpid()), Settings: settings, Assets: assets,
+			Mute: ipc.EngineerMute{State: ipc.MuteKeyNone}},
 	}
 	l.save = func(data []byte) error {
 		previous, err := files.ReadOptional(l.path, controlLimit)

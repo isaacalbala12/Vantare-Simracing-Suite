@@ -358,6 +358,12 @@ func statusLine(cursor flows.Cursor, applied engineer.Applied, recording flows.R
 }
 
 func (c *consumer) pipe(stdout io.Writer, stop <-chan struct{}) (err error) {
+	// La tecla de callarlo llega al hilo que la registra.
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	if c.local != nil {
+		defer c.local.ReleaseKey()
+	}
 	granted, err := connectRights(c.options.pipe, c.options.coreImage)
 	if err != nil {
 		return err
@@ -443,6 +449,9 @@ func (c *consumer) pipe(stdout io.Writer, stop <-chan struct{}) (err error) {
 			return err
 		}
 		if c.local != nil {
+			if err := c.local.Keyboard(c.radio, granted.Engineer()); err != nil {
+				return err
+			}
 			c.local.Serve(c.radio, granted.Engineer(), c.now())
 		}
 		if sourceLost {

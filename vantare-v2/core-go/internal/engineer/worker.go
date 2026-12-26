@@ -50,6 +50,21 @@ type Radio struct {
 	log             *historyLog // nil: sin historial en disco
 	moment          moment      // de la última foto
 	activeKey       sessionKey  // sesión del aviso que suena
+	muted           bool        // por la tecla; solo en memoria
+	session         sessionKey  // la última vista en marcha
+}
+
+// ToggleMute calla o devuelve la voz. Callar corta lo que suene; los avisos
+// siguen saliendo escritos.
+func (r *Radio) ToggleMute() error {
+	r.muted = !r.muted
+	if !r.muted {
+		return nil
+	}
+	if r.activeDelivery != 0 {
+		r.queue.finish()
+	}
+	return r.cancelAudio()
 }
 
 // KeepHistory guarda en dir un archivo por sesión; stop espera, con tope, a que
@@ -216,6 +231,11 @@ func (r *Radio) Ingest(snapshot *domain.Snapshot, applied *Applied, now time.Dur
 	revision := [2]uint64{snapshot.Epoch, snapshot.Sequence}
 	if r.revision == nil || *r.revision != revision {
 		r.revision, r.latestAt, r.sourceStale = &revision, now, false
+		// Una sesión nueva empieza hablando.
+		key := sessionKey{snapshot.Epoch, snapshot.State.Session.ID}
+		if snapshot.State.SourceState == domain.SourceStateLive && key != r.session {
+			r.session, r.muted = key, false
+		}
 		if r.log != nil && snapshot.State.SourceState == domain.SourceStateLive {
 			current := momentOf(snapshot)
 			// Ver una sesión ya escrita marca el reinicio sin esperar a un aviso.
@@ -323,7 +343,7 @@ func (r *Radio) Tick(now time.Duration, output io.Writer) error {
 		played := false
 		var playErr error
 		switch {
-		case r.settings.Volume == 0:
+		case r.settings.Volume == 0 || r.muted:
 		case !r.clipsConfigured:
 			playErr = clipError{"NotFound", "sin carpeta de clips; indicar --clips"}
 		default:

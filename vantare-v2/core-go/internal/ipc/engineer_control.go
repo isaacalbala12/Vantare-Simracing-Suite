@@ -54,8 +54,9 @@ func (v *EngineerSettings2) UnmarshalJSON(data []byte) error {
 }
 
 func (s EngineerSettings2) Validate() error {
-	if s.Version != 2 || s.Volume > 100 {
-		return protocol("versión o volumen de Engineer desconocido")
+	// mute_key se copia al estado: sin tope, este no cabría en su límite.
+	if s.Version != 2 || s.Volume > 100 || len(s.MuteKey) > 64 {
+		return protocol("versión, volumen o tecla de Engineer desconocidos")
 	}
 	return EngineerSettings{Version: 1, Locale: s.Locale}.Validate()
 }
@@ -95,6 +96,25 @@ type EngineerStatus struct {
 	LastMessage *EngineerMessage  `json:"last_message"`
 	Error       *string           `json:"error"`
 	Request     *EngineerAnswer   `json:"request"`
+	Mute        EngineerMute      `json:"mute"`
+}
+
+// MuteKeyState es qué pasó con la tecla de callarlo.
+type MuteKeyState string
+
+const (
+	MuteKeyNone       MuteKeyState = "none"
+	MuteKeyRegistered MuteKeyState = "registered"
+	MuteKeyInUse      MuteKeyState = "in_use"
+	MuteKeyInvalid    MuteKeyState = "invalid"
+	MuteKeyFailed     MuteKeyState = "failed"
+)
+
+// EngineerMute es si está callado y con qué tecla.
+type EngineerMute struct {
+	Muted bool         `json:"muted" required:"true"`
+	Key   string       `json:"key" required:"true"`
+	State MuteKeyState `json:"state" required:"true"`
 }
 
 // PreviewResult dice si sonó la última petición del buzón y, si no, por qué.
@@ -105,6 +125,7 @@ const (
 	PreviewNoAccess PreviewResult = "no_access"
 	PreviewDisabled PreviewResult = "disabled"
 	PreviewNoVolume PreviewResult = "volume_zero"
+	PreviewMuted    PreviewResult = "muted"
 	PreviewBusy     PreviewResult = "busy" // está sonando un aviso de verdad
 	PreviewOld      PreviewResult = "old"
 	PreviewUnknown  PreviewResult = "unknown_intent"

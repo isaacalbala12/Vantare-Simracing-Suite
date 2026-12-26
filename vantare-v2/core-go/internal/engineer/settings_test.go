@@ -42,6 +42,7 @@ func TestSettingsMoveFromV1ToV2(t *testing.T) {
 		"", text[:len(text)/2], text + text,
 		strings.Replace(text, `"version":2`, `"version":3`, 1),
 		strings.Replace(text, `"volume":40`, `"volume":101`, 1),
+		strings.Replace(text, `"mute_key":"f9"`, `"mute_key":"`+strings.Repeat("x", 65)+`"`, 1),
 		strings.Replace(text, `"volume":40`, `"volume":400`, 1),
 		strings.Replace(text, `"locale":"en"`, `"locale":"fr"`, 1),
 		strings.Replace(text, `"restart":3`, `"restart":3,"future":1`, 1),

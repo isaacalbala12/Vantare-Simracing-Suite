@@ -170,6 +170,7 @@ func execute(args []string, stdin io.Reader, stdout, stderr io.Writer, stop chan
 	if o.settings != "" {
 		c.local = engineer.NewLocal(o.settings, seed, clips)
 		defer c.local.Background()()
+		defer radio.KeepHistory(filepath.Join(filepath.Dir(o.settings), "engineer-history"))()
 	}
 	if o.pipe == "" {
 		if c.options.pipe, err = ipc.DefaultPipeName(); err != nil {

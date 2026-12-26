@@ -47,6 +47,20 @@ type Radio struct {
 	evicted         uint64
 	activeDelivery  uint64 // 0: nada suena
 	instanceMs      uint64
+	log             *historyLog // nil: sin historial en disco
+	moment          moment      // de la última foto
+	activeKey       sessionKey  // sesión del aviso que suena
+}
+
+// KeepHistory guarda en dir un archivo por sesión; stop espera, con tope, a que
+// salga lo pendiente. Se llama antes de la primera foto.
+func (r *Radio) KeepHistory(dir string) (stop func()) {
+	log := startHistory(dir)
+	r.log = log
+	return func() {
+		r.log = nil
+		log.close()
+	}
 }
 
 func nowMs() uint64 { return uint64(max(time.Now().UnixMilli(), 0)) }
@@ -108,6 +122,9 @@ func (r *Radio) finishAudio(outcome ipc.AudioOutcome) {
 	if i := slices.IndexFunc(r.history, func(d ipc.Delivery) bool { return d.ID == r.activeDelivery }); i >= 0 {
 		r.history[i].Audio = outcome
 	}
+	if r.log != nil && r.activeDelivery != 0 {
+		r.log.put(historyEntry{key: r.activeKey, line: HistoryLine{Kind: "audio", ID: r.activeDelivery, Audio: outcome}})
+	}
 	r.activeDelivery = 0
 }
 
@@ -129,6 +146,17 @@ func (r *Radio) record(m *Message, audio ipc.AudioOutcome) {
 		r.evicted++
 	}
 	r.history = append(r.history, ipc.Delivery{ID: r.deliveryID, Message: message, TextEmitted: true, Audio: audio, SelectedAtMs: nowMs()})
+	if r.log == nil {
+		return
+	}
+	key := sessionKey{m.subject.epoch, m.subject.session}
+	entry := historyEntry{key: key, header: HistoryLine{AtMs: nowMs()}, line: HistoryLine{Kind: "alert", ID: r.deliveryID,
+		Intent: message.Intent, Locale: message.Locale, Text: message.Text, Audio: audio}}
+	if now := r.moment; now.key == key {
+		entry.header.Track, entry.header.Type, entry.header.ClockS = now.track, now.kind, now.clock
+		entry.line.ClockS, entry.line.Laps = now.clock, now.laps
+	}
+	r.log.put(entry)
 }
 
 // Status es la foto publicable; assets dice qué idiomas tienen el pack completo.
@@ -188,6 +216,14 @@ func (r *Radio) Ingest(snapshot *domain.Snapshot, applied *Applied, now time.Dur
 	revision := [2]uint64{snapshot.Epoch, snapshot.Sequence}
 	if r.revision == nil || *r.revision != revision {
 		r.revision, r.latestAt, r.sourceStale = &revision, now, false
+		if r.log != nil && snapshot.State.SourceState == domain.SourceStateLive {
+			current := momentOf(snapshot)
+			// Ver una sesión ya escrita marca el reinicio sin esperar a un aviso.
+			if current.key != r.moment.key {
+				r.log.put(historyEntry{key: current.key, header: HistoryLine{ClockS: current.clock}})
+			}
+			r.moment = current
+		}
 	}
 	if now-r.latestAt >= staleAfter {
 		return r.Tick(now, output)
@@ -311,7 +347,7 @@ func (r *Radio) Tick(now time.Duration, output io.Writer) error {
 		r.record(&message, audio)
 		r.presentation = &message
 		if audio == ipc.AudioOutcomeStarted {
-			r.activeDelivery = r.deliveryID
+			r.activeDelivery, r.activeKey = r.deliveryID, sessionKey{message.subject.epoch, message.subject.session}
 			return nil
 		}
 		r.queue.finish()

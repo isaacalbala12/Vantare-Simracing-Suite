@@ -20,7 +20,20 @@ export function create(context: MockContext): MockHandler {
       : sceneName.startsWith("analysis-qa-")
         ? "nightly"
         : /^privacidad-beta-(nightly|testers|master)$/.exec(sceneName)?.[1];
-  const view = channel ? { ...fixture, channel } : fixture;
+  // Las capturas de Ajustes enseñan una copia instalada con sus novedades.
+  const installed = {
+    ...(updatesReady as UpdatesView),
+    version: "0.1.0.7-testers.2",
+    registrationWarning: null,
+    restartAvailable: false,
+    beta: null,
+  };
+  const view =
+    sceneName === "ajustes-con-diseno"
+      ? installed
+      : channel
+        ? { ...fixture, channel }
+        : fixture;
   return (value: UiToHost): HostToUi | null | undefined => {
     if (value.kind === "subscribe" && value.topic === "updates")
       return {

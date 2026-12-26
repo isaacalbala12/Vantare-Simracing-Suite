@@ -1,5 +1,3 @@
-import { Radio } from "@base-ui/react/radio";
-import { RadioGroup } from "@base-ui/react/radio-group";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import {
@@ -13,21 +11,12 @@ import { useUi } from "../../app/UiState";
 import { comun, track as text } from "../../i18n/ajustes.es";
 import { Ajuste } from "../../ui/ajustes/Ajuste";
 import { EstadoAjustes, Hoja } from "../../ui/ajustes/Hoja";
+import { Niveles } from "../../ui/ajustes/Niveles";
 import { Ritmo } from "../../ui/ajustes/Ritmo";
 import { useAjustes } from "../../ui/ajustes/useAjustes";
 import { Button } from "../../ui/Button";
 import { Switch } from "../../ui/Forms";
 import { Apartado, Fila } from "../../ui/kit/Apartado";
-
-/** Las rayas de cada ritmo: tantas como veces se pinta. */
-function Marks({ hz }: { hz: number }) {
-  return (
-    <span className="v-marcas" aria-hidden="true">
-      <i data-full={!hz || undefined} style={{ ["--n" as string]: hz }} />
-      <em>{hz || text.every}</em>
-    </span>
-  );
-}
 
 function useStill(reduced: boolean) {
   const [system, setSystem] = useState(
@@ -102,34 +91,12 @@ export function Performance() {
           </Ajuste>
         )}
         {track.exists && !track.protected && (
-          <RadioGroup
-            className="v-niveles"
-            aria-label={text.level}
-            aria-busy={state.pending || undefined}
-            disabled={disabled}
+          <Niveles
             value={track.level}
-            onValueChange={(next) => {
-              const value = performanceLevels.find((item) => item === next);
-              if (value && !state.pending)
-                state.change({ field: "performance", value });
-            }}
-          >
-            {performanceLevels.map((item, index) => (
-              <Radio.Root
-                key={item}
-                value={item}
-                className="v-nivel"
-                aria-label={text.levels[item]}
-                aria-description={`${text.widgets}: ${
-                  widgetHz[index] ? text.times(widgetHz[index]) : text.every
-                }. ${text.tables}: ${text.times(tableHz[index] ?? 0)}.`}
-              >
-                <strong>{text.levels[item]}</strong>
-                <Marks hz={widgetHz[index] ?? 0} />
-                <Marks hz={tableHz[index] ?? 0} />
-              </Radio.Root>
-            ))}
-          </RadioGroup>
+            disabled={disabled}
+            pending={state.pending}
+            onChange={(value) => state.change({ field: "performance", value })}
+          />
         )}
         {track.exists && track.customWidgets > 0 && (
           <Fila title={text.own(track.customWidgets)} detail={text.ownHelp}>

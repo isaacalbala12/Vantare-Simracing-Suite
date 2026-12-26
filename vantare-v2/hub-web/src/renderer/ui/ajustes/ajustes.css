@@ -5,6 +5,12 @@
 }
 
 /* Colores: una muestra por tema, con su nombre debajo. */
+.v-ajustes [data-fila="palette"] .h-fila-text {
+  flex: 0;
+}
+.v-ajustes [data-fila="palette"] .h-fila-actions {
+  flex: 1 1 100%;
+}
 .v-ajustes .v-palettes {
   grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
   width: 100%;

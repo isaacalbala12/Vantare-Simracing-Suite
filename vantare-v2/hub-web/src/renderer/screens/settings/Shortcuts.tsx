@@ -212,9 +212,9 @@ export function Shortcuts() {
           );
         })}
         <Fila title={text.zoom}>
-          <Keycap>Ctrl +</Keycap>
-          <Keycap>Ctrl −</Keycap>
-          <Keycap>Ctrl 0</Keycap>
+          <Keycap>{"Ctrl +"}</Keycap>
+          <Keycap>{"Ctrl −"}</Keycap>
+          <Keycap>{"Ctrl 0"}</Keycap>
         </Fila>
       </Apartado>
     </Hoja>

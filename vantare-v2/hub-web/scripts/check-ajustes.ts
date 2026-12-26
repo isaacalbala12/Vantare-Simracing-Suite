@@ -52,15 +52,12 @@ export async function checkAjustes(original: Page, base: string) {
       [1024, 720],
     ]) {
       await page.setViewportSize({ width, height });
-      await page.goto(`${base}?escena=visual-dark:ajustes-con-diseno`);
-      for (const [name, file, row] of paginasDeAjustes) {
-        await sectionTab(page, name);
-        await page.locator(`.v-ajustes [data-fila="${row}"]`).waitFor();
-        await page.evaluate(() => document.fonts.ready);
-        for (const scheme of ["light", "dark"]) {
-          await page.evaluate((value) => {
-            document.documentElement.dataset.scheme = value;
-          }, scheme);
+      for (const scheme of ["light", "dark"]) {
+        await page.goto(`${base}?escena=visual-${scheme}:ajustes-con-diseno`);
+        for (const [name, file, row] of paginasDeAjustes) {
+          await sectionTab(page, name);
+          await page.locator(`.v-ajustes [data-fila="${row}"]`).waitFor();
+          await page.evaluate(() => document.fonts.ready);
           const label = `${name} ${width}x${height} ${scheme}`;
           assert.deepEqual(
             await page.locator(".v-ajustes").evaluate((sheet) => {

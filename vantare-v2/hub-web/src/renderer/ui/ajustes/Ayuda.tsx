@@ -27,6 +27,11 @@ export function Ayuda() {
     }).data ?? offline;
   const view = query.data;
   const links = [core.rights, core.services, core.photos];
+  const linkDown = links.includes("incompatible")
+    ? { title: text.mixed, detail: text.mixedHelp }
+    : links.includes("unavailable")
+      ? { title: text.partDown, detail: text.partDownHelp }
+      : undefined;
   const events = [...(view?.events ?? [])].reverse();
   async function copyReport() {
     try {
@@ -92,23 +97,17 @@ export function Ayuda() {
         </Fila>
       </Apartado>
       <Apartado title={text.faults}>
-        {links.includes("incompatible") ? (
-          <Fila bad title={text.mixed} detail={text.mixedHelp} />
-        ) : links.includes("unavailable") ? (
-          <Fila bad title={text.partDown} detail={text.partDownHelp} />
-        ) : null}
+        {linkDown && <Fila bad {...linkDown} />}
         <div data-fila="faults">
-          {!events.length ? (
-            <Fila title={text.noFaults} />
-          ) : (
-            (all ? events : events.slice(0, faultsShown)).map((event) => (
-              <Fila
-                key={event.sequence}
-                title={text.faultIn[event.section]}
-                detail={text.fault[event.code]}
-              />
-            ))
-          )}
+          {!events.length
+            ? !linkDown && <Fila title={text.noFaults} />
+            : (all ? events : events.slice(0, faultsShown)).map((event) => (
+                <Fila
+                  key={event.sequence}
+                  title={text.faultIn[event.section]}
+                  detail={text.fault[event.code]}
+                />
+              ))}
         </div>
         {!all && events.length > faultsShown && (
           <div className="v-version-more">

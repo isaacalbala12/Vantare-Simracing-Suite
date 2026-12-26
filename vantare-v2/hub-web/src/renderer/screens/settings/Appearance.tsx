@@ -11,6 +11,7 @@ import { applyAppearance } from "../../design/appearance";
 import { appearance as text } from "../../i18n/ajustes.es";
 import { Ajuste } from "../../ui/ajustes/Ajuste";
 import { EstadoAjustes, Hoja } from "../../ui/ajustes/Hoja";
+import { Muestra } from "../../ui/ajustes/Muestra";
 import { type Ajustes, useAjustes } from "../../ui/ajustes/useAjustes";
 import { Button } from "../../ui/Button";
 import { Segmented, Slider, Switch } from "../../ui/Forms";
@@ -96,7 +97,8 @@ export function Appearance() {
         </Ajuste>
         <Ajuste
           id="palette"
-          title={<span className="v-sr-only">{text.theme}</span>}
+          title={text.theme}
+          hideTitle
           failed={state.failed === "palette"}
         >
           <PalettePicker
@@ -107,18 +109,7 @@ export function Appearance() {
               value,
               label: text.themes[value],
             }))}
-            preview={(palette) => (
-              <span
-                className="v-muestra v-palette-preview-colors"
-                data-palette={palette}
-                data-scheme={scheme}
-                aria-hidden="true"
-              >
-                <i />
-                <b />
-                <em />
-              </span>
-            )}
+            preview={(palette) => <Muestra palette={palette} scheme={scheme} />}
             disabled={disabled}
             pending={pending}
             onChange={(value) => state.change({ field: "palette", value })}

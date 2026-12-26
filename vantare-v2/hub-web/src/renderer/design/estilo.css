@@ -331,23 +331,23 @@
 
 /* Bosque, Océano y Lirio en oscuro, con más color (maqueta de Ajustes). */
 [data-palette="grove"][data-scheme="dark"] {
-  --bg-window: #0d1f16;
-  --surface-1: #163124;
-  --accent-fill: #2f7a50;
-  --h-side: #08150f;
-  --h-key-bg: #24523a;
+  --bg-window: oklch(0.2203 0.0301 160.8);
+  --surface-1: oklch(0.2872 0.0413 161.3);
+  --accent-fill: oklch(0.5209 0.1001 155.8);
+  --h-side: oklch(0.1812 0.0225 163.3);
+  --h-key-bg: oklch(0.3986 0.0655 158.6);
 }
 [data-palette="ocean"][data-scheme="dark"] {
-  --bg-window: #0a1c28;
-  --surface-1: #112d3f;
-  --accent-fill: #23749a;
-  --h-side: #06131c;
-  --h-key-bg: #1c4a66;
+  --bg-window: oklch(0.2176 0.0336 240);
+  --surface-1: oklch(0.2849 0.0473 239.6);
+  --accent-fill: oklch(0.5287 0.096 233.5);
+  --h-side: oklch(0.1795 0.0267 239.5);
+  --h-key-bg: oklch(0.3911 0.0688 238.8);
 }
 [data-palette="iris"][data-scheme="dark"] {
-  --bg-window: #170f2b;
-  --surface-1: #251944;
-  --accent-fill: #7454bd;
-  --h-side: #0e091d;
-  --h-key-bg: #3e2b70;
+  --bg-window: oklch(0.1963 0.0546 294);
+  --surface-1: oklch(0.2545 0.0777 292.9);
+  --accent-fill: oklch(0.5314 0.1586 294.4);
+  --h-side: oklch(0.1594 0.0413 292.7);
+  --h-key-bg: oklch(0.351 0.1142 292.2);
 }

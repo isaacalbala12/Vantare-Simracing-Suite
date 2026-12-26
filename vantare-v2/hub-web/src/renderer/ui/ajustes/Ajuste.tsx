@@ -3,6 +3,15 @@ import { comun } from "../../i18n/ajustes.es";
 import { Fila } from "../kit/Apartado";
 import { shake } from "../kit/motion";
 
+/** Lo que acaba de pasar, junto a los botones. */
+export function Aviso({ children }: { children: ReactNode }) {
+  return (
+    <span className="v-ajustes-live" role="status">
+      {children}
+    </span>
+  );
+}
+
 /** Una fila de ajuste. Si no se pudo guardar, lo dice ella y se sacude. */
 export function Ajuste({
   id,
@@ -10,6 +19,7 @@ export function Ajuste({
   detail,
   failed = false,
   bad = false,
+  hideTitle = false,
   children,
 }: {
   id: string;
@@ -17,6 +27,7 @@ export function Ajuste({
   detail?: ReactNode;
   failed?: boolean;
   bad?: boolean;
+  hideTitle?: boolean;
   children?: ReactNode;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -29,7 +40,7 @@ export function Ajuste({
       <Fila
         id={id}
         bad={failed || bad}
-        title={title}
+        title={hideTitle ? <span className="v-sr-only">{title}</span> : title}
         detail={failed ? <span role="alert">{comun.notSaved}</span> : detail}
       >
         {children}

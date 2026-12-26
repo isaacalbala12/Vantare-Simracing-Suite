@@ -2,7 +2,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { coreKey, offline, useHost } from "../../app/Host";
 import { general as text } from "../../i18n/ajustes.es";
-import { Ajuste } from "../../ui/ajustes/Ajuste";
+import { Ajuste, Aviso } from "../../ui/ajustes/Ajuste";
 import { EstadoAjustes, Hoja } from "../../ui/ajustes/Hoja";
 import { useAjustes } from "../../ui/ajustes/useAjustes";
 import { Button } from "../../ui/Button";
@@ -106,9 +106,7 @@ export function General() {
         >
           {view.general.toasts && (
             <>
-              <span className="v-ajustes-live" role="status">
-                {notice.isSuccess ? text.sent : ""}
-              </span>
+              <Aviso>{notice.isSuccess ? text.sent : ""}</Aviso>
               <Button
                 disabled={window.vantare?.platform !== "win32"}
                 busy={notice.isPending}

@@ -76,3 +76,21 @@ func TestMuteKeyIsRetriedWhenItIsFreed(t *testing.T) {
 		t.Fatal(mute.state, keys.calls)
 	}
 }
+
+// Callado en pista y ya fuera del juego, «Probar la voz» suena.
+func TestPreviewIsHeardOnceTheGameIsGone(t *testing.T) {
+	r := radio(t, LocaleEs, "fixture")
+	r.voice = &countedVoice{}
+	configure(t, r, func(c *ipc.EngineerSettings2) { c.Volume = 100 })
+	var out bytes.Buffer
+	s := fuelSession(1, 1)
+	ingest(t, r, s, Applied{}, 0, &out)
+	check(t, r.ToggleMute())
+	if got := r.Preview("fuel.low_1l", 0); got != ipc.PreviewMuted {
+		t.Fatal("en pista", got)
+	}
+	check(t, r.Clear())
+	if got := r.Preview("fuel.low_1l", 0); got != ipc.PreviewPlayed || !r.muted {
+		t.Fatal("fuera", got, r.muted)
+	}
+}

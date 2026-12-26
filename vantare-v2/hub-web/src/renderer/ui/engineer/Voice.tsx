@@ -33,7 +33,8 @@ const levels: Record<"danger" | "normal" | "all", EngineerFamily[]> = {
   normal: ["spotter", "flags", "fuel", "pitstops"],
   all: [...engineerFamilies],
 };
-const latest = 6;
+// Tantos como tipos de aviso: las dos tarjetas acaban a la vez.
+const latest = engineerFamilies.length;
 
 /** La frase que se acaba de probar, mientras suena, y lo que contestó. */
 function usePreview() {
@@ -91,7 +92,13 @@ export function Voice({ state, said }: { state: State; said: () => void }) {
       : preview.sounding
         ? [`«${preview.sounding}»`, text.soundsSo]
         : view.muted
-          ? [text.muted, text.mutedHelp(key)]
+          ? [
+              text.muted,
+              // Sin el juego en marcha, la tecla no es del Ingeniero.
+              view.keyState === "waiting"
+                ? text.mutedWaiting
+                : text.mutedHelp(key),
+            ]
           : [
               text.on,
               missing

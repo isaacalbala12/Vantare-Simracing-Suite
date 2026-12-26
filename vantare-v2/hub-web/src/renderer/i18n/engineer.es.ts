@@ -27,6 +27,7 @@ export const engineer = {
   notRunningHelp:
     "El Ingeniero no responde en este PC. Tus ajustes se guardan y los usará cuando arranque.",
   mutedHelp: (key: string) => `Pulsa ${key} para que vuelva a hablar.`,
+  mutedWaiting: "Volverá a hablar en tu próxima sesión.",
   volumeZero:
     "Con el volumen a cero, los avisos quedan en «Qué te dijo» como «Solo escrito».",
   missingVoice: (voice: string) =>

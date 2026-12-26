@@ -62,7 +62,8 @@ export function create(context: MockContext): MockHandler {
   const scene = sceneName.replace(/^ingeniero-/, "");
   let view = structuredClone(base) as EngineerView;
   view.revision = "1";
-  view.keyState = "registered";
+  // Con el Hub abierto no hay juego en marcha: la tecla espera.
+  view.keyState = "waiting";
   if (scene === "apagado") view.settings.enabled = false;
   if (scene === "callado") view.muted = true;
   if (scene === "sinvoz") {
@@ -137,7 +138,7 @@ export function create(context: MockContext): MockHandler {
             method: "engineer.preview",
             result: !view.running
               ? "notRunning"
-              : view.muted
+              : view.muted && view.keyState !== "waiting"
                 ? "muted"
                 : view.settings.volume === 0
                   ? "volumeZero"

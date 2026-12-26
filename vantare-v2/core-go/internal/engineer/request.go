@@ -109,7 +109,8 @@ func (r *Radio) Preview(intent string, now time.Duration) ipc.PreviewResult {
 		return ipc.PreviewUnknown
 	case !r.settings.Enabled:
 		return ipc.PreviewDisabled
-	case r.muted:
+	// Sin el juego en marcha, la tecla no puede devolverle la voz: probar, suena.
+	case r.muted && r.connection == ipc.EngineerConnectionLive:
 		return ipc.PreviewMuted
 	case r.settings.Volume == 0:
 		return ipc.PreviewNoVolume

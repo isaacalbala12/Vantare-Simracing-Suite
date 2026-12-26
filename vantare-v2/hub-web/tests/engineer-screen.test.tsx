@@ -110,6 +110,13 @@ it("picks a lone function key, warns about F12 and keeps the old one if taken", 
   expect(key().textContent).toBe("F8");
 });
 
+it("does not send to a key that only works with the game open", async () => {
+  mount("callado");
+  await ready(text.muted);
+  expect(screen.getByText(text.mutedWaiting)).toBeTruthy();
+  expect(screen.queryByText(text.mutedHelp("F8"))).toBeNull();
+});
+
 it("sets the level with one press", async () => {
   const host = mount("encendido");
   await ready(text.on);

@@ -70,6 +70,12 @@
 .h-eng-sound .v-slider {
   width: 260px;
 }
+.h-eng-sound .v-slider-track {
+  background: var(--h-press);
+}
+[data-palette="vantare"] .h-eng-sound .v-slider-indicator {
+  background: var(--accent);
+}
 .h-eng-sound .v-slider-value {
   display: none;
 }
@@ -78,6 +84,10 @@
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
   align-items: start;
   gap: 18px;
+}
+/* Con selector o sin él, las dos tarjetas empiezan a la misma altura. */
+.h-eng-low .h-apartado > header {
+  min-height: 36px;
 }
 .h-eng-alert {
   display: grid;

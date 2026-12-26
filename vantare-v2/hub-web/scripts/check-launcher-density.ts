@@ -140,9 +140,10 @@ async function checkReorder(page: Page, base: string) {
   await page.locator(".v-launcher-grip").first().waitFor();
   const before = await names();
   assert.ok(before.length >= 3, "The fixture profile has three steps");
+  // Primero encima: puede desplazar la página y mover las filas.
+  await page.locator(".v-launcher-grip").first().hover();
   const third = await page.locator(".v-launcher-chain li").nth(2).boundingBox();
   assert.ok(third, "The third step is on screen");
-  await page.locator(".v-launcher-grip").first().hover();
   await page.mouse.down();
   await page.mouse.move(third.x + 80, third.y + third.height / 2, { steps: 8 });
   // Como una persona: las filas ya se han apartado cuando suelta.

@@ -36,7 +36,6 @@ type Http struct {
 // NewHTTP solo admite HTTPS.
 func NewHTTP() *Http {
 	t := http.DefaultTransport.(*http.Transport).Clone()
-	t.DisableCompression = true
 	t.MaxResponseHeaderBytes = 64 * 1024
 	t.MaxIdleConnsPerHost = 1
 	// HTTP/1.1, como ureq en Rust.

@@ -348,7 +348,7 @@ func TestLogoutDuringCorrectionKeepsTheFutureTombstone(t *testing.T) {
 	rejected(t, o.installUnordered(early, wall(120), 0), services.ErrDenied)
 	blocked := advance(t, o, photo(false), 120, 0)
 	if blocked.State.Kind != ipc.AccessStateClockBehind || blocked.State.UntilMs != 200_000 || blocked.State.PermitsAccess() ||
-		!strings.Contains(blocked.State.Message(), "frontera") {
+		!strings.Contains(blocked.State.Message(), "va atrasada") {
 		t.Fatalf("diagnostic: %+v", blocked)
 	}
 	must(t, o.InstallOnline(next, wall(201), 0))

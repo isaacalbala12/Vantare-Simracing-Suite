@@ -4,7 +4,8 @@
 begin;
 
 -- Anotación de cada efecto externo. Va por identidad de Clerk y sin UUID de
--- cuenta porque se escribe después de la marca de borrado. Sin correo ni nombre.
+-- cuenta ni clave ajena porque se escribe después de la marca de borrado, y una
+-- tabla colgada de la cuenta exige una barrera que lo impide. Sin correo ni nombre.
 create table private.account_deletion_log (
   id bigint generated always as identity primary key,
   issuer text not null,
@@ -13,8 +14,7 @@ create table private.account_deletion_log (
   target_hash text check (target_hash ~ '^[0-9a-f]{64}$'),
   outcome text not null check (outcome in ('started', 'succeeded', 'unknown', 'failed')),
   provider_status integer check (provider_status between 100 and 599),
-  at timestamptz not null default clock_timestamp(),
-  foreign key (issuer, subject) references public.account_identities(issuer, subject) on delete restrict
+  at timestamptz not null default clock_timestamp()
 );
 create index account_deletion_log_identity on private.account_deletion_log(issuer, subject, at);
 revoke all on table private.account_deletion_log from public, anon, authenticated, service_role;

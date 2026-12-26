@@ -620,15 +620,6 @@ CREATE TRIGGER web_purchase_erasure_tombstone AFTER INSERT OR UPDATE OF deleted_
 
 --
 
--- Name: account_deletion_log account_deletion_log_issuer_subject_fkey; Type: FK CONSTRAINT; Schema: private; Owner: -
---
-
-ALTER TABLE ONLY private.account_deletion_log
-    ADD CONSTRAINT account_deletion_log_issuer_subject_fkey FOREIGN KEY (issuer, subject) REFERENCES public.account_identities(issuer, subject) ON DELETE RESTRICT;
-
-
---
-
 -- Name: clerk_deleted_objects clerk_deleted_objects_issuer_subject_fkey; Type: FK CONSTRAINT; Schema: private; Owner: -
 --
 

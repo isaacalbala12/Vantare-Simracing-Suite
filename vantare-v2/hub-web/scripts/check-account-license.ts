@@ -80,7 +80,7 @@ export async function checkAccountLicense(
       .waitFor();
     await state(scheme, "3-sesion-cerrada");
     await open(scheme, "cuenta-bloqueada-caducada");
-    await shows("La credencial ha caducado; comprueba el acceso.");
+    await shows("Hace falta volver a comprobar tu plan.");
     await calendar("closed", scheme, "bloqueada");
     await state(scheme, "4-bloqueada");
     await button(text.check).click();

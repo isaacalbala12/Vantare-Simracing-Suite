@@ -328,7 +328,7 @@ func TestRenewInstallsOnlyThroughTheCore(t *testing.T) {
 	}
 	core.reject[ipc.ControlCommandInstallOnline] = ipc.Rejected
 	core.state = ipc.AccessStateClockBehind
-	if reply = a.Handle(command(ipc.ServicesCommandLicenseRenewAutomatic)); reply.Result != ipc.ServicesReplyLicense || !strings.HasPrefix(reply.Message, "El reloj está detrás") {
+	if reply = a.Handle(command(ipc.ServicesCommandLicenseRenewAutomatic)); reply.Result != ipc.ServicesReplyLicense || !strings.HasPrefix(reply.Message, "La fecha de este PC") {
 		t.Fatal(reply)
 	}
 	if reply = a.Handle(command(ipc.ServicesCommandLicenseRenew)); reply.Result != ipc.ServicesReplyDeviceLimit {

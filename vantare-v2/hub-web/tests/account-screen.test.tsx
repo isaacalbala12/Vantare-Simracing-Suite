@@ -393,7 +393,7 @@ it("says why access is blocked even when the server reports a plan", async () =>
   mount("cuenta-bloqueada-caducada");
   await button(text.check);
   expect(
-    screen.getByText("La credencial ha caducado; comprueba el acceso."),
+    screen.getByText("Hace falta volver a comprobar tu plan."),
   ).toBeTruthy();
 });
 

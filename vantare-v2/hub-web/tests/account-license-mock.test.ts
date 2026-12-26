@@ -136,11 +136,11 @@ describe("unverified → verified → signed out", () => {
 describe("blocked account causes (hub-host navigation.rs:29-38)", () => {
   const transient = [
     ["cuenta-bloqueada-no-disponible", "No se ha podido comprobar tu acceso"],
-    ["cuenta-bloqueada-caducada", "La credencial ha caducado"],
-    ["cuenta-bloqueada-recuperar", "Necesitas conexión"],
+    ["cuenta-bloqueada-caducada", "Hace falta volver a comprobar"],
+    ["cuenta-bloqueada-recuperar", "Conéctate a Internet"],
   ] as const;
   const permanent = [
-    ["cuenta-bloqueada-reloj", "El reloj está detrás"],
+    ["cuenta-bloqueada-reloj", "La fecha de este PC"],
     ["cuenta-bloqueada-revocada", "Acceso bloqueado"],
     ["cuenta-bloqueada-actualizar", "Actualiza la app"],
   ] as const;

@@ -54,15 +54,15 @@ const blockedText: Record<
     transient: true,
   },
   expired: {
-    text: "La credencial ha caducado; comprueba el acceso.",
+    text: "Hace falta volver a comprobar tu plan.",
     transient: true,
   },
   recovery: {
-    text: "Necesitas conexión para recuperar el acceso; comprueba el acceso o inicia sesión.",
+    text: "Conéctate a Internet para comprobar tu plan.",
     transient: true,
   },
   clockBehind: {
-    text: "El reloj está detrás de la frontera de seguridad guardada. Comprueba la fecha del equipo; puede ser necesario esperar antes de recuperar el acceso. La frontera guardada está fuera del rango de fechas.",
+    text: "La fecha de este PC va atrasada. Ponla en hora y vuelve a probar.",
     transient: false,
   },
   revoked: { text: "Acceso bloqueado", transient: false },

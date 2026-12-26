@@ -53,13 +53,13 @@ func (s AccessState) NeedsRecovery() bool {
 func (s AccessState) Message() string {
 	switch s.Kind {
 	case AccessStateUnconfigured:
-		return "Servicio de derechos no configurado"
+		return "Esta copia no puede comprobar tu plan."
 	case AccessStateExpired:
-		return "La credencial ha caducado; comprueba el acceso."
+		return "Hace falta volver a comprobar tu plan."
 	case AccessStateRecoveryRequired:
-		return "Necesitas conexión para recuperar el acceso; comprueba el acceso o inicia sesión."
+		return "Conéctate a Internet para comprobar tu plan."
 	case AccessStateClockBehind:
-		return "El reloj está detrás de la frontera de seguridad guardada. Comprueba la fecha del equipo; puede ser necesario esperar antes de recuperar el acceso."
+		return "La fecha de este PC va atrasada. Ponla en hora y vuelve a probar."
 	case AccessStateRevoked:
 		return "Acceso bloqueado"
 	case AccessStateUnavailable:

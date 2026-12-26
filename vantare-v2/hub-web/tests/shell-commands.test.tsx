@@ -195,7 +195,7 @@ async function mount() {
     { timeout: 5000 },
   );
   fireEvent.keyDown(document.body, { key: "k", ctrlKey: true });
-  await screen.findByRole("combobox");
+  await screen.findByRole("combobox", { name: "Buscar o ejecutar un comando" });
   await waitFor(() => {
     expect(cache.getQueryState(["launcher"])?.fetchStatus).toBe("idle");
     expect(
@@ -231,8 +231,8 @@ it.each([
   async (name, expected) => {
     showAccountIdentity = true;
     await mount();
-    fireEvent.keyDown(screen.getByRole("combobox"), { key: "Escape" });
-    await waitFor(() => expect(screen.queryByRole("combobox")).toBeNull());
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "Buscar o ejecutar un comando" }), { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("combobox", { name: "Buscar o ejecutar un comando" })).toBeNull());
     act(() => publishAccount({ name, photo: null }));
     const button = await screen.findByRole("button", {
       name: expected,
@@ -436,7 +436,7 @@ it.each(["Enter", "click"])(
         return send.call(this, request);
       });
     const user = userEvent.setup();
-    await user.type(screen.getByRole("combobox"), command.label);
+    await user.type(screen.getByRole("combobox", { name: "Buscar o ejecutar un comando" }), command.label);
     if (input === "Enter") await user.keyboard("{Enter}{Enter}");
     else
       await user.dblClick(
@@ -501,7 +501,7 @@ it.each(["strategy", "engineer"])(
     ).toBe(false);
     const user = userEvent.setup();
     await user.type(
-      screen.getByRole("combobox"),
+      screen.getByRole("combobox", { name: "Buscar o ejecutar un comando" }),
       id === "strategy" ? text.strategy : text.engineer,
     );
     await user.keyboard("{Enter}");
@@ -655,7 +655,7 @@ it.each([
   ["Radio", text.engineer],
 ])("finds the native help text %s", async (query, label) => {
   await mount();
-  await userEvent.setup().type(screen.getByRole("combobox"), query);
+  await userEvent.setup().type(screen.getByRole("combobox", { name: "Buscar o ejecutar un comando" }), query);
   expect(
     screen.getByRole("option", { name: new RegExp(`^${label} ·`) }),
   ).toBeTruthy();
@@ -669,14 +669,14 @@ it("does not navigate when Enter selects a blocked destination", async () => {
   act(() => cache.setQueryData(coreKey, core));
   const before = document.querySelector('.v-sidebar [aria-current="page"]');
   const user = userEvent.setup();
-  await user.type(screen.getByRole("combobox"), "Abre tus programas");
+  await user.type(screen.getByRole("combobox", { name: "Buscar o ejecutar un comando" }), "Abre tus programas");
   const row = screen.getByRole("option", { name: /^Lanzador ·/ });
   expect(row.getAttribute("aria-disabled")).toBe("true");
   await user.keyboard("{ArrowDown}{Enter}");
   expect(document.querySelector('.v-sidebar [aria-current="page"]')).toBe(
     before,
   );
-  expect(screen.getByRole("combobox")).toBeTruthy();
+  expect(screen.getByRole("combobox", { name: "Buscar o ejecutar un comando" })).toBeTruthy();
 });
 
 it("returns focus to the opener on Escape without navigating", async () => {
@@ -689,7 +689,7 @@ it("returns focus to the opener on Escape without navigating", async () => {
   if (!origin) throw new Error("Missing origin");
   origin.focus();
   fireEvent.keyDown(origin, { key: "k", ctrlKey: true });
-  await screen.findByRole("combobox");
+  await screen.findByRole("combobox", { name: "Buscar o ejecutar un comando" });
   await user.keyboard("{Escape}");
   await waitFor(() => expect(document.activeElement).toBe(origin));
 });
@@ -804,18 +804,16 @@ it.each(["nightly", "testers", "master"])(
       cache.setQueryData(["updates"], { ...updates, channel });
       setAccess({ tester: false });
     });
-    fireEvent.click(screen.getByRole("tab", { name: "Privacidad" }));
-    await screen.findByRole("switch", { name: "Enviar informes de fallos" });
+    // La opción de testers vive ahora en General.
+    await screen.findByRole("switch", { name: "Empezar minimizado" });
     expect(screen.queryByText("Funciones en pruebas")).toBeNull();
     act(() => setAccess());
     await screen.findByText("Funciones en pruebas");
     expect(
-      screen.getByRole("switch", { name: "Análisis y Estrategia (beta)" }),
+      screen.getByRole("switch", { name: "Análisis y Estrategia" }),
     ).toBeTruthy();
     expect(
-      screen.getByText(
-        "Activa Análisis y Estrategia en el menú. Son funciones en pruebas para testers: pueden cambiar o fallar.",
-      ),
+      screen.getByText("Salen en el menú. Pueden cambiar o fallar."),
     ).toBeTruthy();
     act(() => setAccess({ tester: false }));
     await waitFor(() =>

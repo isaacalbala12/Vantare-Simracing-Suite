@@ -17,6 +17,7 @@ export function assertRendererIsolation(result: {
       "place",
       "platform",
       "reviewTrust",
+      "version",
       "viewport",
     ],
     "Unexpected public preload surface",

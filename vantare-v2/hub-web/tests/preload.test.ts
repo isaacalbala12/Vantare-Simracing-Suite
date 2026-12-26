@@ -47,6 +47,7 @@ describe("preload connection", () => {
       "place",
       "platform",
       "reviewTrust",
+      "version",
       "viewport",
     ]);
     expect(() =>

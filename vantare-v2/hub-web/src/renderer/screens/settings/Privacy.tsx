@@ -154,6 +154,8 @@ export function Privacy() {
       if (reply?.method !== "mail.set") throw new HostFailure({ kind: "io" });
       return reply.value;
     },
+    // Si no se pudo, el interruptor vuelve a lo guardado.
+    onError: () => setMailIntent(undefined),
     onSuccess: (value, started) => {
       if (
         !session.getSnapshot().confirmed ||

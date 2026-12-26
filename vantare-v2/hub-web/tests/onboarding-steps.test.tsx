@@ -117,14 +117,14 @@ it("reuses appearance selectors and immediately reflects palette and scheme prop
   const update = vi.fn();
 
   render(<AppearanceExample update={update} />);
-  fireEvent.click(screen.getByRole("radio", { name: "Vantare clásico" }));
+  fireEvent.click(screen.getByRole("radio", { name: "Clásico" }));
   expect(update).toHaveBeenLastCalledWith({
     field: "palette",
     value: "classic",
   });
   fireEvent.click(screen.getByRole("button", { name: "Claro" }));
   expect(update).toHaveBeenLastCalledWith({ field: "scheme", value: "light" });
-  expect(screen.getByText("Vista previa: Vantare clásico, claro")).toBeTruthy();
+  expect(screen.getByText("Vista previa: Clásico, claro")).toBeTruthy();
 });
 it("keeps account status behind props without adding a login action", () => {
   const view = render(<AccountStep />);

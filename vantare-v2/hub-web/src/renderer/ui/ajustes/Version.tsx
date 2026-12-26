@@ -176,7 +176,7 @@ export function Version() {
   const query = useUpdates();
   if (query.isPending) return <Skeleton label={t("updates.checking")} />;
   const view = query.data;
-  if (!view)
+  if (query.isError || !view)
     return (
       <Apartado>
         <Fila bad id="version" title={text.invalid} detail={text.invalidHelp}>

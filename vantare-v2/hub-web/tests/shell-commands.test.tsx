@@ -231,8 +231,17 @@ it.each([
   async (name, expected) => {
     showAccountIdentity = true;
     await mount();
-    fireEvent.keyDown(screen.getByRole("combobox", { name: "Buscar o ejecutar un comando" }), { key: "Escape" });
-    await waitFor(() => expect(screen.queryByRole("combobox", { name: "Buscar o ejecutar un comando" })).toBeNull());
+    fireEvent.keyDown(
+      screen.getByRole("combobox", { name: "Buscar o ejecutar un comando" }),
+      { key: "Escape" },
+    );
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("combobox", {
+          name: "Buscar o ejecutar un comando",
+        }),
+      ).toBeNull(),
+    );
     act(() => publishAccount({ name, photo: null }));
     const button = await screen.findByRole("button", {
       name: expected,
@@ -436,7 +445,10 @@ it.each(["Enter", "click"])(
         return send.call(this, request);
       });
     const user = userEvent.setup();
-    await user.type(screen.getByRole("combobox", { name: "Buscar o ejecutar un comando" }), command.label);
+    await user.type(
+      screen.getByRole("combobox", { name: "Buscar o ejecutar un comando" }),
+      command.label,
+    );
     if (input === "Enter") await user.keyboard("{Enter}{Enter}");
     else
       await user.dblClick(
@@ -655,7 +667,12 @@ it.each([
   ["Radio", text.engineer],
 ])("finds the native help text %s", async (query, label) => {
   await mount();
-  await userEvent.setup().type(screen.getByRole("combobox", { name: "Buscar o ejecutar un comando" }), query);
+  await userEvent
+    .setup()
+    .type(
+      screen.getByRole("combobox", { name: "Buscar o ejecutar un comando" }),
+      query,
+    );
   expect(
     screen.getByRole("option", { name: new RegExp(`^${label} ·`) }),
   ).toBeTruthy();
@@ -669,14 +686,19 @@ it("does not navigate when Enter selects a blocked destination", async () => {
   act(() => cache.setQueryData(coreKey, core));
   const before = document.querySelector('.v-sidebar [aria-current="page"]');
   const user = userEvent.setup();
-  await user.type(screen.getByRole("combobox", { name: "Buscar o ejecutar un comando" }), "Abre tus programas");
+  await user.type(
+    screen.getByRole("combobox", { name: "Buscar o ejecutar un comando" }),
+    "Abre tus programas",
+  );
   const row = screen.getByRole("option", { name: /^Lanzador ·/ });
   expect(row.getAttribute("aria-disabled")).toBe("true");
   await user.keyboard("{ArrowDown}{Enter}");
   expect(document.querySelector('.v-sidebar [aria-current="page"]')).toBe(
     before,
   );
-  expect(screen.getByRole("combobox", { name: "Buscar o ejecutar un comando" })).toBeTruthy();
+  expect(
+    screen.getByRole("combobox", { name: "Buscar o ejecutar un comando" }),
+  ).toBeTruthy();
 });
 
 it("returns focus to the opener on Escape without navigating", async () => {

@@ -126,6 +126,102 @@ $$;
 
 --
 
+-- Name: native_account_deletion(text, text, text, boolean); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.native_account_deletion(p_issuer text, p_subject text, p_environment text, p_mark boolean) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare account uuid; deleted timestamptz; event text;
+begin
+  if p_issuer is null or p_subject is null or p_mark is null
+    or p_environment is null or p_environment not in ('sandbox', 'production') then
+    raise exception 'account_deletion_invalid' using errcode = '22023';
+  end if;
+  -- Mismo orden de cerrojos que los avisos de Clerk: identidad y después cuenta.
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(p_issuer || chr(31) || p_subject, 0));
+  select i.account_id into account from public.account_identities i
+    where i.issuer = p_issuer and i.subject = p_subject;
+  if account is null then
+    account := private.resolve_account_identity(p_issuer, p_subject);
+  end if;
+
+  if not private.lock_account_write(account) then
+    if exists (select 1 from public.operational_access_assignments a
+      where a.user_id = account and a.role = 'owner' and a.status = 'active') then
+      raise exception 'account_protected' using errcode = '55000';
+    end if;
+    if exists (select 1 from private.admin_account_blocks b where b.account_id = account and b.blocked) then
+      raise exception 'native_account_blocked' using errcode = '42501';
+    end if;
+  end if;
+
+  if not p_mark then
+    if (select count(*) from private.account_deletion_log l
+      where l.issuer = p_issuer and l.subject = p_subject and l.kind = 'request'
+        and l.at > clock_timestamp() - interval '10 minutes') >= 10 then
+      raise exception 'rate_limited' using errcode = '54000';
+    end if;
+    insert into private.account_deletion_log(issuer, subject, kind, outcome)
+      values (p_issuer, p_subject, 'request', 'started');
+  elsif not exists (select 1 from public.account_identities i
+    where i.account_id = account and i.deleted_at is not null) then
+    event := 'native-account-delete:' || account::text;
+    perform public.apply_clerk_user_event(event,
+      encode(sha256(convert_to(event, 'UTF8')), 'hex'),
+      p_issuer, p_subject, 'user.deleted', clock_timestamp(), null);
+  end if;
+
+  select max(i.deleted_at) into deleted from public.account_identities i where i.account_id = account;
+  return jsonb_build_object(
+    'account_id', account,
+    'deleted_at', deleted,
+    -- Todas, también las que aquí constan como canceladas: la función Edge
+    -- pregunta a Polar el estado de cada una antes de cancelar.
+    'subscriptions', coalesce((select jsonb_agg(s.provider_subscription_id order by s.provider_subscription_id)
+      from public.billing_subscriptions s
+      where s.user_id = account and s.environment = p_environment and s.provider = 'polar'), '[]'::jsonb),
+    -- Compras abiertas hace poco: podrían pagarse después del borrado.
+    'checkouts', coalesce((select jsonb_agg(c.id order by c.id) from (
+      select b.provider_checkout_id as id from public.billing_checkout_bindings b
+        where b.user_id = account and b.environment = p_environment
+          and b.created_at > now() - interval '2 days'
+      union
+      select t.provider_checkout_id from public.billing_checkout_attempts t
+        where t.user_id = account and t.environment = p_environment
+          and t.provider_checkout_id is not null and t.created_at > now() - interval '2 days'
+    ) c), '[]'::jsonb)
+  );
+end $$;
+
+
+--
+
+-- Name: native_account_deletion_note(text, text, text, text, text, integer); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.native_account_deletion_note(p_issuer text, p_subject text, p_kind text, p_target_hash text, p_outcome text, p_provider_status integer DEFAULT NULL::integer) RETURNS boolean
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+begin
+  if p_kind is null or p_kind = 'request' then
+    raise exception 'account_deletion_invalid' using errcode = '22023';
+  end if;
+  -- Solo se anotan efectos de una cuenta ya marcada como borrada.
+  if not exists (select 1 from public.account_identities i
+    where i.issuer = p_issuer and i.subject = p_subject and i.deleted_at is not null) then
+    return false;
+  end if;
+  insert into private.account_deletion_log(issuer, subject, kind, target_hash, outcome, provider_status)
+    values (p_issuer, p_subject, p_kind, p_target_hash, p_outcome, p_provider_status);
+  return true;
+end $$;
+
+
+--
+
 -- Name: pilot_profile_load(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -225,6 +321,42 @@ $_$;
 
 --
 
+-- Name: account_deletion_log; Type: TABLE; Schema: private; Owner: -
+--
+
+CREATE TABLE private.account_deletion_log (
+    id bigint NOT NULL,
+    issuer text NOT NULL,
+    subject text NOT NULL,
+    kind text NOT NULL,
+    target_hash text,
+    outcome text NOT NULL,
+    provider_status integer,
+    at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+    CONSTRAINT account_deletion_log_kind_check CHECK ((kind = ANY (ARRAY['request'::text, 'polar_cancel'::text, 'clerk_delete'::text, 'storage_cleanup'::text]))),
+    CONSTRAINT account_deletion_log_outcome_check CHECK ((outcome = ANY (ARRAY['started'::text, 'succeeded'::text, 'unknown'::text, 'failed'::text]))),
+    CONSTRAINT account_deletion_log_provider_status_check CHECK (((provider_status >= 100) AND (provider_status <= 599))),
+    CONSTRAINT account_deletion_log_target_hash_check CHECK ((target_hash ~ '^[0-9a-f]{64}$'::text))
+);
+
+
+--
+
+-- Name: account_deletion_log_id_seq; Type: SEQUENCE; Schema: private; Owner: -
+--
+
+ALTER TABLE private.account_deletion_log ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME private.account_deletion_log_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+
 -- Name: clerk_deleted_objects; Type: TABLE; Schema: private; Owner: -
 --
 
@@ -320,6 +452,15 @@ CREATE TABLE public.profiles (
 
 --
 
+-- Name: account_deletion_log account_deletion_log_pkey; Type: CONSTRAINT; Schema: private; Owner: -
+--
+
+ALTER TABLE ONLY private.account_deletion_log
+    ADD CONSTRAINT account_deletion_log_pkey PRIMARY KEY (id);
+
+
+--
+
 -- Name: clerk_deleted_objects clerk_deleted_objects_pkey; Type: CONSTRAINT; Schema: private; Owner: -
 --
 
@@ -370,6 +511,14 @@ ALTER TABLE ONLY public.account_identities
 
 ALTER TABLE ONLY public.profiles
     ADD CONSTRAINT profiles_pkey PRIMARY KEY (id);
+
+
+--
+
+-- Name: account_deletion_log_identity; Type: INDEX; Schema: private; Owner: -
+--
+
+CREATE INDEX account_deletion_log_identity ON private.account_deletion_log USING btree (issuer, subject, at);
 
 
 --
@@ -467,6 +616,15 @@ CREATE TRIGGER testing_report_purge_admitted_on_delete AFTER UPDATE OF deleted_a
 --
 
 CREATE TRIGGER web_purchase_erasure_tombstone AFTER INSERT OR UPDATE OF deleted_at ON public.account_identities FOR EACH ROW WHEN ((new.deleted_at IS NOT NULL)) EXECUTE FUNCTION private.record_web_purchase_erasure();
+
+
+--
+
+-- Name: account_deletion_log account_deletion_log_issuer_subject_fkey; Type: FK CONSTRAINT; Schema: private; Owner: -
+--
+
+ALTER TABLE ONLY private.account_deletion_log
+    ADD CONSTRAINT account_deletion_log_issuer_subject_fkey FOREIGN KEY (issuer, subject) REFERENCES public.account_identities(issuer, subject) ON DELETE RESTRICT;
 
 
 --
@@ -578,6 +736,24 @@ GRANT ALL ON FUNCTION public.clerk_deletion_upload_completed(p_issuer text, p_su
 
 REVOKE ALL ON FUNCTION public.clerk_deletion_uploads(p_issuer text, p_subject text) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.clerk_deletion_uploads(p_issuer text, p_subject text) TO service_role;
+
+
+--
+
+-- Name: FUNCTION native_account_deletion(p_issuer text, p_subject text, p_environment text, p_mark boolean); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.native_account_deletion(p_issuer text, p_subject text, p_environment text, p_mark boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.native_account_deletion(p_issuer text, p_subject text, p_environment text, p_mark boolean) TO service_role;
+
+
+--
+
+-- Name: FUNCTION native_account_deletion_note(p_issuer text, p_subject text, p_kind text, p_target_hash text, p_outcome text, p_provider_status integer); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.native_account_deletion_note(p_issuer text, p_subject text, p_kind text, p_target_hash text, p_outcome text, p_provider_status integer) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.native_account_deletion_note(p_issuer text, p_subject text, p_kind text, p_target_hash text, p_outcome text, p_provider_status integer) TO service_role;
 
 
 --

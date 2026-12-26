@@ -13,6 +13,7 @@ import (
 	"vantare/core/internal/hubhost/calendar"
 	"vantare/core/internal/hubhost/diagnostics"
 	"vantare/core/internal/hubhost/diskfiles"
+	"vantare/core/internal/hubhost/engineer"
 	"vantare/core/internal/hubhost/home"
 	"vantare/core/internal/hubhost/launcher"
 	"vantare/core/internal/hubhost/launcherresident"
@@ -77,6 +78,7 @@ func assemble(args hubhost.Args, directory, channel string, confirm hubhost.Conf
 		calendar.New(calendar.Options{Base: env.DataDir, Layout: env.Layout, NotificationsEnabled: config.NotificationsEnabled,
 			Launcher: resident.ForCalendar(apps, link.AccountObservation)}),
 		&diagnostics.Module{Protected: func() bool { return config.View().Protected }},
+		engineer.New(files, env.Engineer, env.Launcher),
 		&home.Module{Reader: home.Reader{Launcher: env.Launcher, Layout: env.Layout, Version: services.Version, Document: layout}, Photos: feed},
 		apps,
 		resident,

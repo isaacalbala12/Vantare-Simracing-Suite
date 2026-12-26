@@ -63,13 +63,13 @@ function mount(scene: string, studio?: Change) {
 }
 const fuel = (view: StudioView) =>
   view.instances.filter((item) => item.kind === "fuel-strategy");
-const before = () => screen.findByRole("region", { name: "Antes de salir" });
+const beforeBox = () => screen.findByRole("region", { name: "Antes de salir" });
 const where = () => screen.getByTestId("where").textContent;
 
 describe("Antes de salir", () => {
   it("says the overlay is placed and shows the reserve once", async () => {
     mount("acceptedFuji");
-    const box = await before();
+    const box = await beforeBox();
     await waitFor(() => expect(box.textContent).toContain("Colocado"));
     expect(box.textContent).toMatch(
       /Reserva al llegar\d*.*(vuelta|Sin reserva)/,
@@ -103,7 +103,7 @@ describe("Antes de salir", () => {
     const client = mount("acceptedFuji", (view) => {
       view.state = "protected";
     });
-    const box = await before();
+    const box = await beforeBox();
     await waitFor(() =>
       expect(client.request).toHaveBeenCalledWith({ method: "studio.get" }),
     );
@@ -130,35 +130,37 @@ describe("Antes de salir", () => {
   });
 });
 
+// lo escrito en otra visita: la pestaña Datos
+function ToData() {
+  const [, setTab] = useDraft("strategy.tab", "plan");
+  return (
+    <button type="button" onClick={() => setTab("data")}>
+      datos
+    </button>
+  );
+}
+function KeptTab() {
+  const [tab] = useDraft("strategy.tab", "plan");
+  return <p data-testid="tab">{tab}</p>;
+}
+function OldLink() {
+  const [open, setOpen] = useState(false);
+  return open ? (
+    <Engineer />
+  ) : (
+    <button type="button" onClick={() => setOpen(true)}>
+      abrir
+    </button>
+  );
+}
+
 it("takes what led to the Engineer to Plan", async () => {
-  function Tab() {
-    const [, setTab] = useDraft("strategy.tab", "plan");
-    return (
-      <button type="button" onClick={() => setTab("data")}>
-        datos
-      </button>
-    );
-  }
-  function Kept() {
-    const [tab] = useDraft("strategy.tab", "plan");
-    return <p data-testid="tab">{tab}</p>;
-  }
-  function Old() {
-    const [open, setOpen] = useState(false);
-    return open ? (
-      <Engineer />
-    ) : (
-      <button type="button" onClick={() => setOpen(true)}>
-        abrir
-      </button>
-    );
-  }
   render(
     <QueryClientProvider client={new QueryClient()}>
       <UiProvider>
-        <Tab />
-        <Old />
-        <Kept />
+        <ToData />
+        <OldLink />
+        <KeptTab />
         <Where />
       </UiProvider>
     </QueryClientProvider>,

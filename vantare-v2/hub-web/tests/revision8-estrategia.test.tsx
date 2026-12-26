@@ -14,6 +14,7 @@ import type { Request } from "../src/contract/generated/contract";
 import { createMockHost } from "../src/mock/host";
 import { coreKey, offline } from "../src/renderer/app/Host";
 import { SectionChromeProvider } from "../src/renderer/app/SectionChrome";
+import { UiProvider } from "../src/renderer/app/UiState";
 import { HostFailure } from "../src/renderer/bridge/client";
 import Screen from "../src/renderer/screens/strategy/entry";
 import "../src/renderer/screens/strategy/StrategyReal";
@@ -50,9 +51,11 @@ const connected = {
 };
 const tree = (cache: QueryClient, section: "strategy" | "home") => (
   <QueryClientProvider client={cache}>
-    <SectionChromeProvider>
-      {section === "strategy" ? <Screen /> : <p>Inicio</p>}
-    </SectionChromeProvider>
+    <UiProvider>
+      <SectionChromeProvider>
+        {section === "strategy" ? <Screen /> : <p>Inicio</p>}
+      </SectionChromeProvider>
+    </UiProvider>
   </QueryClientProvider>
 );
 async function writeInTheWizard() {

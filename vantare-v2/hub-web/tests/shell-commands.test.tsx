@@ -489,7 +489,7 @@ it("blocks Ctrl L on a non-editable palette row, with a positive normal-screen c
   expect(calls()[0][0].method).toBe("launcher.launchChecked");
 });
 
-it.each(["strategy", "engineer"])(
+it.each(["strategy"])(
   "keeps the upcoming %s presentation navigable, including the Pro catalog label",
   async (id) => {
     await mount();
@@ -514,7 +514,7 @@ it.each(["strategy", "engineer"])(
     const user = userEvent.setup();
     await user.type(
       screen.getByRole("combobox", { name: "Buscar o ejecutar un comando" }),
-      id === "strategy" ? text.strategy : text.engineer,
+      text.strategy,
     );
     await user.keyboard("{Enter}");
     await waitFor(() =>
@@ -524,16 +524,9 @@ it.each(["strategy", "engineer"])(
           ?.getAttribute("data-nav"),
       ).toBe("strategy"),
     );
-    // Ingeniero vive dentro de Estrategia: sin selector aparte.
     expect(document.querySelector(".v-siblings")).toBeNull();
-    if (id === "engineer")
-      await waitFor(() =>
-        expect(
-          screen
-            .getByRole("tab", { name: "En directo e Ingeniero" })
-            .getAttribute("aria-selected"),
-        ).toBe("true"),
-      );
+    // el Ingeniero ya no se ofrece: no tiene pantalla todavía
+    expect(driver.commands.some((item) => item.id === "engineer")).toBe(false);
     await waitFor(() =>
       expect(document.activeElement).toBe(
         document.querySelector(".v-shell-main"),
@@ -628,7 +621,7 @@ it.each(["verified", "unverified"] as const)(
       }),
     );
     await waitFor(() => {
-      for (const id of ["strategy", "engineer"])
+      for (const id of ["strategy"])
         expect(driver.commands.find((row) => row.id === id)?.meta).toBe(
           text.soon,
         );
@@ -654,7 +647,7 @@ it.each(["unverified", "blocked"])(
       cache.setQueryData(coreKey, core);
     });
     await waitFor(() => {
-      for (const id of ["strategy", "engineer"])
+      for (const id of ["strategy"])
         expect(driver.commands.find((row) => row.id === id)?.meta).toBe(
           text.soon,
         );
@@ -662,21 +655,21 @@ it.each(["unverified", "blocked"])(
   },
 );
 
-it.each([
-  ["Planificador", text.strategy],
-  ["Radio", text.engineer],
-])("finds the native help text %s", async (query, label) => {
-  await mount();
-  await userEvent
-    .setup()
-    .type(
-      screen.getByRole("combobox", { name: "Buscar o ejecutar un comando" }),
-      query,
-    );
-  expect(
-    screen.getByRole("option", { name: new RegExp(`^${label} ·`) }),
-  ).toBeTruthy();
-});
+it.each([["Planificador", text.strategy]])(
+  "finds the native help text %s",
+  async (query, label) => {
+    await mount();
+    await userEvent
+      .setup()
+      .type(
+        screen.getByRole("combobox", { name: "Buscar o ejecutar un comando" }),
+        query,
+      );
+    expect(
+      screen.getByRole("option", { name: new RegExp(`^${label} ·`) }),
+    ).toBeTruthy();
+  },
+);
 
 it("does not navigate when Enter selects a blocked destination", async () => {
   await mount();

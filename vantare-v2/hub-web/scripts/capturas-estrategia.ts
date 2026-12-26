@@ -15,6 +15,7 @@ const flag = (name: string) =>
 const output = resolve(process.argv[2] ?? "test-results/capturas-estrategia");
 const only = flag("solo") ?? "";
 const sizes = [
+  { name: "1280x720", width: 1280, height: 720, scale: 1 },
   { name: "1280x800", width: 1280, height: 800, scale: 1 },
   { name: "1440x900", width: 1440, height: 900, scale: 1 },
   { name: "2560x1440", width: 1600, height: 900, scale: 1.6 },
@@ -37,6 +38,8 @@ const compare = (title: RegExp) => async (page: Page) => {
 const states: Record<string, [string, ((page: Page) => Promise<void>)?]> = {
   "plan-calculado": ["plannedFuji"],
   "plan-aceptado": ["acceptedFuji"],
+  // sin «Llego o no llego» en ningún diseño (se quita de la respuesta)
+  "plan-aceptado-sin-overlay": ["acceptedFuji"],
   "plan-desactualizado": ["acceptedFujiStale"],
   "plan-no-llega": ["acceptedFujiUnreachable"],
   "plan-distinto": ["acceptedFujiNew"],
@@ -134,7 +137,13 @@ const states: Record<string, [string, ((page: Page) => Promise<void>)?]> = {
   protegido: ["protected"],
   danado: ["recovered"],
   importado: ["importedLegacy"],
-  "en-directo": ["ready", (page) => tab(page, "En directo e Ingeniero")],
+  "plan-aceptado-recien": [
+    "plannedFuji",
+    async (page) => {
+      await click(page, "Aceptar propuesta");
+      await heading(page, /vueltas\.$/);
+    },
+  ],
 };
 
 await mkdir(output, { recursive: true });
@@ -160,22 +169,34 @@ async function shoot(
   const page = await context.newPage();
   page.setDefaultTimeout(15000);
   const failures = collectPageFailures(page);
-  await page.addInitScript((scheme) => {
-    const post = MessagePort.prototype.postMessage;
-    MessagePort.prototype.postMessage = function (
-      message: HostToUi | UiToHost,
-      transfer?: StructuredSerializeOptions | Transferable[],
-    ) {
-      if (message?.kind === "hello" && "theme" in message)
-        message = { ...message, theme: { ...message.theme, scheme } };
-      if (
-        message?.kind === "response" &&
-        message.result.method === "settings.get"
-      )
-        message.result.value.appearance.scheme = scheme;
-      Reflect.apply(post, this, [message, transfer]);
-    };
-  }, scheme);
+  await page.addInitScript(
+    ({ scheme, noOverlay }) => {
+      const post = MessagePort.prototype.postMessage;
+      MessagePort.prototype.postMessage = function (
+        message: HostToUi | UiToHost,
+        transfer?: StructuredSerializeOptions | Transferable[],
+      ) {
+        if (message?.kind === "hello" && "theme" in message)
+          message = { ...message, theme: { ...message.theme, scheme } };
+        if (
+          message?.kind === "response" &&
+          message.result.method === "settings.get"
+        )
+          message.result.value.appearance.scheme = scheme;
+        if (
+          noOverlay &&
+          message?.kind === "response" &&
+          message.result.method === "studio.get"
+        )
+          message.result.value.instances =
+            message.result.value.instances.filter(
+              (item) => item.kind !== "fuel-strategy",
+            );
+        Reflect.apply(post, this, [message, transfer]);
+      };
+    },
+    { scheme, noOverlay: state.endsWith("sin-overlay") },
+  );
   try {
     const [scene, act] = states[state];
     await page.goto(`${base}?escena=strategy-${scene}`);

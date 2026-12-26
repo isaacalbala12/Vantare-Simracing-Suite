@@ -16,6 +16,7 @@ import {
   SectionChromeProvider,
   SectionTabsSlot,
 } from "../src/renderer/app/SectionChrome";
+import { UiProvider } from "../src/renderer/app/UiState";
 import { HostFailure } from "../src/renderer/bridge/client";
 import Strategy from "../src/renderer/screens/strategy/StrategyReal";
 
@@ -54,10 +55,12 @@ function mount(sim: Sim, scene = "empty") {
   };
   const tree = () => (
     <QueryClientProvider client={cache}>
-      <SectionChromeProvider>
-        <SectionTabsSlot />
-        <Strategy client={client as never} />
-      </SectionChromeProvider>
+      <UiProvider>
+        <SectionChromeProvider>
+          <SectionTabsSlot />
+          <Strategy client={client as never} />
+        </SectionChromeProvider>
+      </UiProvider>
     </QueryClientProvider>
   );
   const cache = new QueryClient();

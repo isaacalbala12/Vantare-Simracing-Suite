@@ -130,22 +130,6 @@ export const strategy = {
   pits: "Boxes",
   plan: "Plan",
   data: "Datos",
-  live: "En directo e Ingeniero",
-  upcomingLive: {
-    title: "En pista te dirá cuándo parar.",
-    detail:
-      "Próximamente. Solo aconseja: no toca el menú de boxes. Saber si llegas o no llegas será gratis.",
-    live: "Estrategia en directo",
-    lives: [
-      ["Cuándo parar", "La vuelta, la carga y las ruedas de la parada"],
-      ["Si algo cambia", "Amarilla, lluvia o que no llegues"],
-    ],
-    engineer: "Ingeniero",
-    engineers: [
-      ["Habla solo cuando hace falta", "Con frases cortas mientras conduces"],
-      ["Al acabar", "Cada consejo, lo que hiciste y lo que pasó"],
-    ],
-  },
   pickOne: "Elige una estrategia",
   pickTrack: "Elige circuito",
   writtenByHand: (track: string) => `${track} (escrito a mano)`,
@@ -222,6 +206,23 @@ export const strategy = {
   },
   optional: "Opcional",
   calc: {
+    before: {
+      title: "Antes de salir",
+      overlay: "Overlay «Llego o no llego»",
+      overlayState: {
+        placed: "Colocado",
+        hidden: "Colocado, pero no se ve en carrera",
+        none: "Sin colocar. En Studio se llama «Fuel y stint»",
+      },
+      place: "Colocarlo en Studio",
+      openStudio: "Abrir Studio",
+      reserve: "Reserva de combustible",
+      reserveValue: (laps: number, shown: string) =>
+        laps === 0
+          ? "Sin reserva"
+          : `${shown} ${laps === 1 ? "vuelta" : "vueltas"}`,
+      changeReserve: "Cambiar en Datos",
+    },
     confirmAndCalculate: "Confirmar y calcular",
     changedOutside:
       "Los datos de la carrera han cambiado fuera de esta pantalla. Vuelve a calcular el plan.",

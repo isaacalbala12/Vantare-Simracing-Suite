@@ -722,19 +722,6 @@ textarea.v-input:read-only {
   font-size: 0;
   line-height: 0;
 }
-.v-zoom {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.v-zoom {
-  margin: 0;
-  padding: 0;
-  border: 1px solid var(--line-3);
-  border-radius: var(--radius-md);
-  min-inline-size: 0;
-}
 .v-content-stack {
   display: flex;
   flex-direction: column;
@@ -885,36 +872,6 @@ textarea.v-input:read-only {
   font-size: 12px;
   font-weight: 650;
 }
-.v-zoom {
-  width: 156px;
-  height: 44px;
-  gap: 2px;
-  border: 0;
-  border-radius: var(--h-radius-key);
-}
-.v-zoom > span {
-  width: 44px;
-  flex-shrink: 0;
-}
-.v-zoom-step {
-  width: 44px;
-  height: 44px;
-  padding: 0;
-}
-.v-zoom-reset {
-  flex: 1;
-  height: 44px;
-  padding: 0;
-  font-size: 13px;
-  font-weight: 700;
-  border-radius: 5px;
-}
-.v-zoom > span:first-of-type .v-button {
-  border-radius: var(--h-radius-key) 5px 5px var(--h-radius-key);
-}
-.v-zoom > span:last-of-type .v-button {
-  border-radius: 5px var(--h-radius-key) var(--h-radius-key) 5px;
-}
 .v-keycap {
   min-height: 18px;
   padding-inline: 5px;
@@ -1053,13 +1010,6 @@ textarea.v-input:read-only {
 }
 
 @media (max-height: 819px) {
-  .v-settings-general .v-setting-group .v-setting-row {
-    min-height: 38px;
-    padding-block: 5px;
-  }
-  .v-settings-general .v-setting-group .v-setting-row > div > .v-muted {
-    display: none;
-  }
   .v-setting-row--optional {
     display: none;
   }

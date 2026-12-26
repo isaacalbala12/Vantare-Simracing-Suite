@@ -29,7 +29,9 @@ async function checkControlBorders(page: Page, base: string) {
     },
     {
       scene: "ajustes-aplicacion",
-      buttons: [[/^Enviar prueba$/, "rgb(122, 112, 115)", "rgba(0, 0, 0, 0)"]],
+      buttons: [
+        [/^Enviar uno de prueba$/, "rgb(122, 112, 115)", "rgba(0, 0, 0, 0)"],
+      ],
     },
   ] as const;
 

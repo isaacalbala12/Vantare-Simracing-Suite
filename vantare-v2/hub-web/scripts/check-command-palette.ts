@@ -40,7 +40,7 @@ export async function checkCommandPalette(
       };
     });
     await page.goto(`${base}?escena=visual-dark:launcher-ready`);
-    await page.locator('.v-search input[type="search"]').waitFor();
+    await page.locator(".v-shell-main").waitFor();
     await page.keyboard.press("Control+k");
     const search = page.locator("[data-command-palette]");
     await until(

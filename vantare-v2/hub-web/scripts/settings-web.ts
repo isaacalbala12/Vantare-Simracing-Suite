@@ -220,6 +220,8 @@ try {
     resolve(evidence, "axe.json"),
     JSON.stringify(reports, null, 2),
   );
+  // La copia sin instalar.
+  await open("ajustes-conflicto");
   await page.getByRole("tab", { name: "Versión y ayuda", exact: true }).click();
   await page
     .getByText("Esta copia no se actualiza sola", { exact: true })

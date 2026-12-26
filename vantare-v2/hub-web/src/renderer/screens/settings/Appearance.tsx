@@ -5,13 +5,13 @@ import {
   interfaceFonts,
   palettes,
   schemes,
-  zoomLevels,
 } from "../../../contract/generated/contract";
 import { applyAppearance } from "../../design/appearance";
 import { appearance as text } from "../../i18n/ajustes.es";
 import { Ajuste } from "../../ui/ajustes/Ajuste";
 import { EstadoAjustes, Hoja } from "../../ui/ajustes/Hoja";
 import { Muestra } from "../../ui/ajustes/Muestra";
+import { Tamano, useTamanoVisto } from "../../ui/ajustes/Tamano";
 import { type Ajustes, useAjustes } from "../../ui/ajustes/useAjustes";
 import { Button } from "../../ui/Button";
 import { Segmented, Slider, Switch } from "../../ui/Forms";
@@ -64,6 +64,7 @@ function ContrastSlider({ state }: { state: Ajustes }) {
 
 export function Appearance() {
   const state = useAjustes();
+  const seen = useTamanoVisto(state.view?.zoom ?? 100);
   if (!state.view) return null;
   const view = state.view;
   const appearance = view.appearance;
@@ -128,22 +129,14 @@ export function Appearance() {
         <Ajuste
           id="zoom"
           title={text.zoom}
-          detail={text.zoomHelp}
+          detail={seen ?? text.zoomHelp}
           failed={state.failed === "zoom"}
         >
-          <Segmented
-            label={text.zoom}
-            options={zoomLevels.map((value) => ({
-              value: String(value),
-              label: `${value} %`,
-            }))}
-            value={String(view.zoom)}
+          <Tamano
+            value={view.zoom}
             disabled={disabled}
             pending={pending}
-            onChange={(next) => {
-              const value = zoomLevels.find((item) => String(item) === next);
-              if (value) state.change({ field: "zoom", value });
-            }}
+            onChange={(value) => state.change({ field: "zoom", value })}
           />
         </Ajuste>
         <Ajuste

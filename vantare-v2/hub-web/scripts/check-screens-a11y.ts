@@ -50,11 +50,10 @@ async function selectTab(page: Page, name: string) {
 const settingsTabs = [
   "General",
   "Apariencia",
-  "Rendimiento en pista",
+  "En pista",
   "Atajos",
-  "Actualizaciones",
   "Privacidad",
-  "Diagnóstico",
+  "Versión y ayuda",
 ] as const;
 
 const screens: Screen[] = [

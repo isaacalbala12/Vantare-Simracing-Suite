@@ -70,6 +70,7 @@ export const appearance = {
   contrastReset: "Volver a 100 %",
   size: "Tamaño y letra",
   zoom: "Tamaño de todo",
+  zoomSeen: (value: string) => `En esta ventana se ve al ${value} %.`,
   zoomHelp: "También con Ctrl + y Ctrl −.",
   density: "Espacio entre filas",
   compact: "Compacto",

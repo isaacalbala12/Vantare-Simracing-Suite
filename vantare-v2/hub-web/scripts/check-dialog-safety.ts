@@ -205,7 +205,6 @@ export async function checkDialogZoom(page: Page, base: string) {
     name: "Campo del diálogo",
     exact: true,
   });
-  const reset = page.locator(".v-zoom-reset");
   const writes = () =>
     page.evaluate(() => Reflect.get(window, "dialogZoomWrites") as number[]);
   const launches = () =>
@@ -228,9 +227,11 @@ export async function checkDialogZoom(page: Page, base: string) {
     );
   const settled = async (value: string) => {
     await until(
-      async () =>
-        (await reset.textContent()) === value &&
-        (await page.locator(".v-zoom").getAttribute("aria-busy")) !== "true",
+      () =>
+        page.evaluate(
+          (zoom) => document.documentElement.style.zoom === zoom,
+          String(Number.parseInt(value, 10) / 100),
+        ),
       5000,
       `zoom ${value} saved through Settings`,
     );
@@ -571,7 +572,7 @@ async function checkIsolatedDialogs(
   );
 
   await page.goto(`${base}?escena=visual-dark:ajustes-con-diseno`);
-  await page.locator('.v-search input[type="search"]').waitFor();
+  await page.locator(".v-ajustes").waitFor();
   await page.keyboard.press("Control+k");
   const search = page.getByRole("dialog").getByRole("combobox");
   await search.focus();

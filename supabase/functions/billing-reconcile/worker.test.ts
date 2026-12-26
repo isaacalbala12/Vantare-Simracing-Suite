@@ -616,3 +616,85 @@ Deno.test("reconcile subscriptions uses the lifecycle matrix; unknown snapshots 
       recovery: [...lifecycle.recoveryGrants], cycles: [...lifecycle.cycles] }, after, row.id);
   }
 });
+
+// #1506: compra por enlace directo, sin cuenta. Su reembolso no tiene pedido
+// al que aplicarse y nunca lo tendrá mientras nadie asigne la compra.
+function orphanRefundFixture() {
+  let now = new Date("2026-12-27T12:00:00Z");
+  const incidents: string[] = [];
+  let ledgerError: unknown = null;
+  const supabase = {
+    rpc: (name: string, args: Record<string, unknown>) => {
+      if (name === "billing_reconciliation_item_failed") {
+        incidents.push(String(args.p_resource_id));
+      }
+      return Promise.resolve({ data: null, error: null });
+    },
+    from: () => {
+      const chain = {
+        select: () => chain,
+        eq: () => chain,
+        maybeSingle: () =>
+          Promise.resolve({ data: { id: "inbox-1" }, error: null }),
+        insert: () => Promise.resolve({ error: null }),
+      };
+      return chain;
+    },
+  } as unknown as SupabaseClient;
+  const ledger = new MemoryOrderRefundLedger();
+  const recordRefund = ledger.recordRefund.bind(ledger);
+  ledger.recordRefund = (input) =>
+    ledgerError ? Promise.reject(ledgerError) : recordRefund(input);
+  const args = {
+    cursor: { resource: "refunds" as const, page: 1 },
+    environment: "sandbox" as const,
+    supabase,
+    processDeps: {
+      inbox: new MemoryWebhookInbox(() => now),
+      orderRefundLedger: ledger,
+      loadMap: () =>
+        loadPolarProductMap(VALID_POLAR_PRODUCT_MAP_JSON, {
+          environment: "sandbox",
+        }),
+      now: () => now,
+    },
+    page: {
+      maxPage: 1,
+      items: [{
+        id: "refund-orphan",
+        order_id: "order-orphan",
+        status: "succeeded",
+        amount: 599,
+        currency: "usd",
+        created_at: "2026-12-27T10:00:00Z",
+        modified_at: null,
+      }],
+    },
+  };
+  return {
+    args,
+    incidents,
+    ledger,
+    advance: (minutes: number) => {
+      now = new Date(now.getTime() + minutes * 60_000);
+    },
+    failWith: (error: unknown) => {
+      ledgerError = error;
+    },
+  };
+}
+
+Deno.test("#1506 el reembolso de una compra sin cuenta no retiene la conciliación y se vuelve a mirar", async () => {
+  const fixture = orphanRefundFixture();
+  // Más vueltas que reintentos tiene el buzón: ni antes ni después de agotarlos.
+  for (let lap = 0; lap < 8; lap++) {
+    const result = await reconcilePage(fixture.args);
+    assertEquals(result.next, { resource: "disputes", page: 1 });
+    assertEquals(result.failed.length, 0);
+    assertEquals(result.quarantined, 1);
+    fixture.advance(lap % 2 ? 90 : 0);
+  }
+  // Queda apuntado en cada vuelta, no se pierde.
+  assertEquals(fixture.incidents.length, 8);
+  assertEquals(new Set(fixture.incidents), new Set(["refund-orphan"]));
+});

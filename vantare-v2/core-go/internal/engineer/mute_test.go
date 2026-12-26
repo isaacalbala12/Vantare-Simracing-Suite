@@ -6,6 +6,7 @@ import (
 	"runtime"
 	"slices"
 	"testing"
+	"time"
 
 	"golang.org/x/sys/windows"
 	"vantare/core/internal/domain"
@@ -73,11 +74,12 @@ func TestMuteKeySilencesUntilTheNextSession(t *testing.T) {
 	local.mute.keys = keys
 	settings := func(key string) {
 		configure(t, r, func(c *ipc.EngineerSettings2) { c.Volume, c.MuteKey = 100, key })
+		r.connection = ipc.EngineerConnectionLive // la foto siguiente, con el juego en marcha
 	}
 	press := func(granted bool) ipc.EngineerMute {
 		t.Helper()
 		keys.presses = 1
-		check(t, local.Keyboard(r, granted))
+		check(t, local.Keyboard(r, granted, time.Now()))
 		keys.presses = 0
 		return local.status.Mute
 	}
@@ -125,7 +127,7 @@ func TestMuteKeySilencesUntilTheNextSession(t *testing.T) {
 	}
 	press(true)
 	settings("")
-	check(t, local.Keyboard(r, true))
+	check(t, local.Keyboard(r, true, time.Now()))
 	if got := local.status.Mute; got != (ipc.EngineerMute{State: ipc.MuteKeyNone}) {
 		t.Fatal(got)
 	}
@@ -178,16 +180,16 @@ func TestMuteKeyRegistrationIsReal(t *testing.T) {
 		t.Skip("la combinación de prueba está ocupada en este equipo:", err)
 	}
 	var mute muteKey
-	mute.apply("ctrl+shift+alt+9")
+	mute.apply("ctrl+shift+alt+9", time.Now())
 	defer mute.release()
 	if mute.state != ipc.MuteKeyRegistered || mute.board().pressed() {
 		t.Fatal(mute.state)
 	}
 	var second muteKey
-	if second.apply("ctrl+shift+alt+9"); second.state != ipc.MuteKeyInUse {
+	if second.apply("ctrl+shift+alt+9", time.Now()); second.state != ipc.MuteKeyInUse {
 		t.Fatal(second.state)
 	}
-	mute.apply("")
+	mute.apply("", time.Now())
 	if err := other(); err != nil {
 		t.Fatal("no se soltó", err)
 	}

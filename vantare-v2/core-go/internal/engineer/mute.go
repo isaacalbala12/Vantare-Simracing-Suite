@@ -6,6 +6,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -20,6 +21,7 @@ const (
 	wmHotkey     = 0x0312
 	modNoRepeat  = 0x4000
 	pmRemove     = 1
+	muteRetry    = 5 * time.Second // la tecla ocupada puede quedar libre
 )
 
 var (
@@ -86,6 +88,7 @@ type muteKey struct {
 	raw   string
 	held  bool
 	state ipc.MuteKeyState
+	tried time.Time
 }
 
 func (m *muteKey) board() keyboard {
@@ -95,13 +98,16 @@ func (m *muteKey) board() keyboard {
 	return m.keys
 }
 
-// apply suelta la anterior y registra raw; solo actúa cuando cambia.
-func (m *muteKey) apply(raw string) {
-	if raw == m.raw && m.state != "" {
+// apply suelta la anterior y registra raw; solo actúa cuando cambia o, si estaba
+// ocupada, cada muteRetry.
+func (m *muteKey) apply(raw string, now time.Time) {
+	again := raw == m.raw && m.state != ""
+	busy := m.state == ipc.MuteKeyInUse || m.state == ipc.MuteKeyFailed
+	if again && (!busy || now.Sub(m.tried) < muteRetry) {
 		return
 	}
 	m.release()
-	m.raw, m.state = raw, ipc.MuteKeyNone
+	m.raw, m.state, m.tried = raw, ipc.MuteKeyNone, now
 	key, err := ParseMuteKey(raw)
 	switch {
 	case err != nil:
@@ -109,7 +115,9 @@ func (m *muteKey) apply(raw string) {
 	case key == nil:
 	default:
 		if err := m.board().register(*key); err != nil {
-			fmt.Fprintf(os.Stderr, "tecla Engineer %s: %v\n", raw, err)
+			if !again {
+				fmt.Fprintf(os.Stderr, "tecla Engineer %s: %v\n", raw, err)
+			}
 			m.state = ipc.MuteKeyFailed
 			if errors.Is(err, windows.ERROR_HOTKEY_ALREADY_REGISTERED) {
 				m.state = ipc.MuteKeyInUse
@@ -127,14 +135,20 @@ func (m *muteKey) release() {
 	}
 }
 
-// Keyboard registra la tecla de los ajustes y atiende sus pulsaciones. Sin
-// concesión o apagado no se le quita la tecla a nadie.
-func (l *Local) Keyboard(radio *Radio, granted bool) error {
-	wanted := ""
-	if granted && radio.settings.Enabled {
-		wanted = radio.settings.MuteKey
+// Keyboard registra la tecla de los ajustes y atiende sus pulsaciones. Solo se
+// coge con el juego en marcha: fuera de pista es de los demás programas.
+func (l *Local) Keyboard(radio *Radio, granted bool, now time.Time) error {
+	wanted, waiting := radio.settings.MuteKey, false
+	switch {
+	case !granted || !radio.settings.Enabled:
+		wanted = ""
+	case radio.connection != ipc.EngineerConnectionLive:
+		// Mal escrita se dice ya, sin esperar al juego.
+		if key, err := ParseMuteKey(wanted); err == nil && key != nil {
+			wanted, waiting = "", true
+		}
 	}
-	l.mute.apply(wanted)
+	l.mute.apply(wanted, now)
 	// Sin tecla puesta no habría forma de volver a oírlo.
 	if radio.settings.MuteKey == "" {
 		radio.muted = false
@@ -144,7 +158,11 @@ func (l *Local) Keyboard(radio *Radio, granted bool) error {
 			return err
 		}
 	}
-	l.status.Mute = ipc.EngineerMute{Muted: radio.muted, Key: radio.settings.MuteKey, State: l.mute.state}
+	state := l.mute.state
+	if waiting {
+		state = ipc.MuteKeyWaiting
+	}
+	l.status.Mute = ipc.EngineerMute{Muted: radio.muted, Key: radio.settings.MuteKey, State: state}
 	return nil
 }
 

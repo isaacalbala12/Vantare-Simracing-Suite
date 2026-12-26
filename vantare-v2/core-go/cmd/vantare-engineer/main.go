@@ -449,7 +449,7 @@ func (c *consumer) pipe(stdout io.Writer, stop <-chan struct{}) (err error) {
 			return err
 		}
 		if c.local != nil {
-			if err := c.local.Keyboard(c.radio, granted.Engineer()); err != nil {
+			if err := c.local.Keyboard(c.radio, granted.Engineer(), time.Now()); err != nil {
 				return err
 			}
 			c.local.Serve(c.radio, granted.Engineer(), c.now())

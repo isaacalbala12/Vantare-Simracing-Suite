@@ -104,6 +104,7 @@ type MuteKeyState string
 
 const (
 	MuteKeyNone       MuteKeyState = "none"
+	MuteKeyWaiting    MuteKeyState = "waiting" // bien escrita; se coge al arrancar el juego
 	MuteKeyRegistered MuteKeyState = "registered"
 	MuteKeyInUse      MuteKeyState = "in_use"
 	MuteKeyInvalid    MuteKeyState = "invalid"

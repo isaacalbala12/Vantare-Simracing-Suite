@@ -193,6 +193,8 @@ func execute(args []string, stdin io.Reader, stdout, stderr io.Writer, stop chan
 			eof := make(chan struct{})
 			guard.Go("lector de stdin", func() {
 				defer close(eof) // sin lector se para igual
+				// Antes de soltar la parada: el informe se escribe con el proceso vivo.
+				defer guard.Catch("lector de stdin", nil)
 				_, _ = io.Copy(io.Discard, stdin)
 			})
 			select {

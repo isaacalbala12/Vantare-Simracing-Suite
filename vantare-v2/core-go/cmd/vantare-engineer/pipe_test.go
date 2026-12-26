@@ -222,6 +222,9 @@ func (panicReader) Read([]byte) (int, error) { panic("lectura") }
 // crash provoca un pánico en el hilo principal o en el lector de stdin.
 func crash(where, cursor string) {
 	services.PostHogKey = "test"
+	// Con el disco lento, el proceso no puede irse antes de acabar el informe.
+	record := guard.Record
+	guard.Record = func(value any) { time.Sleep(300 * time.Millisecond); record(value) }
 	if where == "rights" {
 		// Como dentro de un lector del Feed: lo recoge y el proceso sigue.
 		func() {

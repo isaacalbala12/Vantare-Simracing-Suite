@@ -2,6 +2,7 @@ package hubhost
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -142,6 +143,16 @@ func TestElectronHelper(t *testing.T) {
 	send(`{"kind":"authenticate","token":"` + token + `"}`)
 	until("hello")
 	send(`{"kind":"hello","version":74}`)
+	if behaviour == "deferred" {
+		start := time.Now()
+		for id := 1; id <= 10; id++ {
+			send(fmt.Sprintf(`{"kind":"request","id":%d,"request":{"method":"fast"}}`, id))
+			until("response")
+		}
+		if time.Since(start) >= 10*ioSlice {
+			os.Exit(7)
+		}
+	}
 	send(`{"kind":"request","id":1,"request":{"method":"core.get"}}`)
 	until("response")
 	if behaviour == "crash" {

@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 	"vantare/core/internal/guard"
@@ -124,6 +125,7 @@ func Run(l Launch) (uint8, error) {
 	}
 	// Cerrada la tubería antes, la interfaz puede irse sola antes de recogerla.
 	release := func() {
+		stop.Set() // suelta ya la lectura en curso
 		_ = conn.Close()
 		_ = child.Close()
 	}
@@ -219,6 +221,50 @@ waiting:
 	}
 }
 
+// nextTurn es lo que la sesión espera antes de volver a mirar los trabajos en
+// marcha, según lo que hace que la interfaz habló. Una respuesta diferida suele
+// ser de lo último que pidió: a poco de pedirlo se mira a menudo, y nunca se
+// entrega con más de una octava parte de retraso. En reposo, cada ioSlice.
+func nextTurn(quiet time.Duration) time.Duration {
+	return min(max(quiet/8, time.Millisecond), ioSlice)
+}
+
+type heard struct {
+	message []byte
+	err     error
+}
+
+// listen lee la tubería en su propia goroutine, que es desde aquí la única que
+// usa reader. Acaba con el primer error, tras entregarlo, o al cerrarse done; una
+// lectura en curso la suelta la parada de la tubería. Sin nadie que recoja un
+// mensaje no lee el siguiente.
+func listen(reader *Reader, input io.Reader, done <-chan struct{}) <-chan heard {
+	out := make(chan heard)
+	guard.Go("lectura de la interfaz", func() {
+		defer close(out)
+		for {
+			message, err := reader.Next(input)
+			if message == nil && err == nil {
+				select {
+				case <-done:
+					return
+				default:
+					continue
+				}
+			}
+			select {
+			case out <- heard{slices.Clone(message), err}:
+			case <-done:
+				return
+			}
+			if err != nil {
+				return
+			}
+		}
+	})
+	return out
+}
+
 func (l Launch) serve(child *process.Child, conn *pipe.Pipe, reader *Reader) (uint8, error) {
 	a, err := l.Assemble()
 	if err != nil {
@@ -229,6 +275,8 @@ func (l Launch) serve(child *process.Child, conn *pipe.Pipe, reader *Reader) (ui
 		a.Core.Close()
 		return 0, err
 	}
+	ended := make(chan struct{})
+	defer close(ended)
 	run := func() error {
 		hello, err := NewHello(a.Boot(), os.Getenv("VANTARE_INTERACTIVE_STARTUP") != "", os.Getenv("VANTARE_BACKGROUND_STARTUP") != "")
 		if err != nil {
@@ -237,41 +285,51 @@ func (l Launch) serve(child *process.Child, conn *pipe.Pipe, reader *Reader) (ui
 		if err := session.Send("hello", hello); err != nil {
 			return err
 		}
+		incoming := listen(reader, conn, ended)
+		pause := time.NewTimer(0)
+		defer pause.Stop()
+		last := time.Now()
 		for !exited(child) {
 			alive, err := session.Tick(time.Now(), l.ControlClosed)
 			if err != nil || !alive {
 				return err
 			}
-			message, err := reader.Next(conn)
-			if err != nil {
-				return err
-			}
-			if message != nil {
-				more, err := session.Receive(message)
+			pause.Reset(nextTurn(time.Since(last)))
+			select {
+			case in, open := <-incoming:
+				if !open {
+					return errUIGone
+				}
+				if in.err != nil {
+					return in.err
+				}
+				more, err := session.Receive(in.message)
 				if err != nil || !more {
 					return err
 				}
+				last = time.Now()
+			case <-pause.C:
 			}
 		}
 		return nil
 	}
-	ended := run()
+	failed := run()
 	session.SettleClose(time.Now())
 	// El dueño puede haberse marchado después de la última mirada.
 	code := codeForOwner(session.ExitCode(), l.Args.Controlled, l.ControlClosed)
 	_ = session.CancelPending()
-	if ended == nil {
+	if failed == nil {
 		if status, done, err := child.Exited(0); done && status != 0 {
-			ended = errUIGone
+			failed = errUIGone
 		} else if err != nil {
-			ended = err
+			failed = err
 		}
 	}
 	released := l.Args.Controlled && l.ControlClosed()
-	code, ended = conclude(code, ended, released)
+	code, failed = conclude(code, failed, released)
 	session.Close()
 	a.Core.Close()
-	return code, ended
+	return code, failed
 }
 
 // IsHubImage: solo la imagen instalada o preparada como vantare-hub.exe arranca.
